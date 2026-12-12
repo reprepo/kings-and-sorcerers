@@ -43,7 +43,7 @@ button {
 }
 button:hover { background: #fff8e4; }
 button:active { background: var(--pergamentti-tumma); }
-button:disabled { opacity: .5; cursor: default; background: none; }
+button:disabled, button[aria-disabled='true'] { opacity: .5; cursor: default; background: none; }
 button[aria-pressed='true'] { background: var(--muste); color: var(--pergamentti-vaalea); }
 button[aria-pressed='mixed'] { background: linear-gradient(to top, var(--muste) 5px, #d6c08d 5px); }
 button.tulossa { outline: 2px dashed var(--sininen); outline-offset: -4px; }
@@ -92,7 +92,7 @@ button small:empty { display: none; }
 .solut.yksi i b { height: 100%; }
 .kunto { font-size: 14px; text-align: right; min-width: 44px; white-space: nowrap; }
 .tila { font-size: 14px; }
-.matkalla { font-size: 14px; color: var(--sininen); font-weight: 600; }
+.matkalla { font-size: 14px; white-space: nowrap; color: var(--sininen); font-weight: 600; }
 .matkalla.tyhja { visibility: hidden; }
 .taistelu { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #3b2a1a66; padding-top: 7px; }
 .otsikkorivi { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -103,10 +103,11 @@ button[data-voima='2'][aria-pressed='true'] { background: var(--sininen); }
 button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .selitys { font-size: 13px; color: #543f29; }
 /* Käskyt ovat paneelin pääasia */
-.kaskyt { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
-.kaskyt button { flex: 1 1 96px; min-height: 42px; border-width: 2px; font-size: 16px; font-weight: 600; line-height: 1.1; white-space: nowrap; background: #fbf0d3; }
+.kaskyt { display: flex; flex-direction: column; gap: 6px; margin: 2px 0; }
+.kaskyt > div { display: flex; gap: 6px; }
+.kaskyt button { flex: 1 1 auto; min-height: 42px; border-width: 2px; padding: 5px 7px; font-size: 15px; font-weight: 600; line-height: 1.1; white-space: nowrap; background: #fbf0d3; }
 .kaskyt button:hover { background: #fffaea; }
-.kaskyt button:disabled { background: none; font-weight: 400; }
+.kaskyt button[aria-disabled='true'] { background: none; font-weight: 400; }
 .kaskyt button[aria-pressed='true'] { background: var(--punainen); border-color: #4d170f; color: #fff3da; }
 
 .loki { position: absolute; right: 12px; bottom: 12px; width: 340px; padding: 10px 6px 10px 12px; }
@@ -125,19 +126,22 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .osoitin .voima2 { background: var(--sininen); }
 .ilmoitus { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--muste); color: #fbf1d8; padding: 7px 14px; border-radius: 3px; max-width: 480px; }
 .kyltit { position: absolute; left: 50%; top: 76px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.kyltti { background: var(--muste); color: #fbf1d8; padding: 6px 8px 6px 16px; border-radius: 3px; display: flex; gap: 14px; align-items: center; white-space: nowrap; pointer-events: auto; }
+.kyltti { background: var(--muste); color: #fbf1d8; padding: 6px 8px 6px 16px; border-radius: 3px; display: flex; gap: 14px; align-items: center; white-space: nowrap; } /* karttaa voi klikata tekstin läpi */
 .kyltti strong { font: 400 22px/1 var(--otsikko); }
 .kyltti.ohje { font-size: 17px; }
 
+/* Kartta näkyy ohjeen läpi */
+.kyltit.vaisty { opacity: .22; }
+
 /* ---- Valikot ---- */
-.ruutu { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; padding: 16px; }
+.ruutu { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; padding: 10px; }
 .alku { background: radial-gradient(circle at 50% 45%, #d9c698, #b39c69); }
 .himmennys { background: #2a1c0e80; }
-.kortti { padding: 22px 34px 26px; display: flex; flex-direction: column; gap: 14px; max-width: 1080px; }
+.kortti { padding: 18px 34px 20px; display: flex; flex-direction: column; gap: 14px; max-width: 1080px; }
 .johdanto { font-size: 17px; max-width: 62ch; }
 .palstat { display: grid; grid-template-columns: 340px 1fr; gap: 40px; margin-top: 6px; }
 .palstat form { display: flex; flex-direction: column; gap: 7px; align-items: stretch; }
-.palstat form .paanappi { margin-top: 16px; }
+.palstat form .paanappi { margin-top: 10px; }
 .palstat label { font-weight: 600; font-size: 13px; color: var(--muste-haalea); }
 .palstat .otsake { margin-top: 8px; }
 .palstat .nopeus > button { flex: 1 1 auto; padding: 5px 6px; white-space: nowrap; font-size: 14px; }
@@ -148,9 +152,10 @@ input::placeholder { color: #75603f; }
 .vaiheet { margin: 8px 0 0; }
 .vaiheet dt { font-weight: 600; font-size: 16px; }
 .vaiheet dd { margin: 1px 0 11px; max-width: 58ch; }
+details { margin-top: 6px; }
 summary { cursor: pointer; font-weight: 600; color: var(--muste-haalea); padding: 2px 0; width: fit-content; }
 summary:hover { color: var(--muste); }
-.ohjeet { display: grid; grid-template-columns: 180px 1fr; gap: 3px 14px; margin: 6px 0 0; font-size: 14px; }
+.ohjeet { display: grid; grid-template-columns: 128px 1fr; gap: 2px 12px; margin: 4px 0 0; font-size: 13px; line-height: 1.25; }
 .ohjeet dt { font-weight: 600; }
 .ohjeet dd { margin: 0; }
 .pino { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }

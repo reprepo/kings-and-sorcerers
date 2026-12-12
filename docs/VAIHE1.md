@@ -35,6 +35,7 @@ Piirto ja käyttöliittymä eivät koskaan näe totuutta, vain `GameView`n.
 
 - Pelaaja valitsee vain määränpään. Peli laskee reitin **pelaajan kartasta** ja piirtää sen kartalle, jo ennen klikkausta, kun komento on valittuna.
 - Piirretty reitti ei paljasta virhettä: se kulkee väärennetyn sillan yli, jos kartassa on sellainen.
+- Reittiä laskettaessa otetaan huomioon myös se maasto, joka näkyy juuri sillä hetkellä reaaliajassa. Se ei jää karttaan. *(oletus)*
 - Yhteydessä olevan joukon reitti päivittyy, kun joukko kiertää esteen. Kaukaisen joukon reitti on se, joka sille käskettiin.
 - Valitun joukon reitti näkyy selvästi. Vahvistamaton reitti näkyy katkoviivana, vaikka joukko ei olisi valittuna.
 - Omia reittipisteitä voi yhä antaa pikavalinnalla Shift + oikea klikkaus. *(oletus)*

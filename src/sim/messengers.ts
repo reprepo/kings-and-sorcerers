@@ -2,6 +2,7 @@
 import { findPath } from './path';
 import { follow, halt, plan } from './movement';
 import { receiveOrder } from './orders';
+import { tripOf } from './routes';
 import { MAP_SIZE, type Vec } from './types';
 import { STATS } from './units';
 import { addUnit, aheadOf, dist, stateOf, vec, type Courier, type CourierTarget, type Order, type RouteLeg, type Unit, type World } from './world';
@@ -81,6 +82,7 @@ function deliverNearby(w: World, u: Unit, c: Courier): void {
     c.reports.push({
       unitId: t.id, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(t),
       stance: t.stance, fight: t.fight, tick: w.tick, ahead: aheadOf(t), chart: t.claimed,
+      trip: tripOf(w, t, t),
     });
     c.found.push({ leg: lastLeg(c.todo[i]), x: t.x, y: t.y });
     c.todo.splice(i, 1);

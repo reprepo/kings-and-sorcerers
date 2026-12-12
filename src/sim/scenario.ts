@@ -7,6 +7,7 @@ import { generateMap, type BridgeSite } from './mapgen';
 import { makeOrder, receiveOrder } from './orders';
 import { findPath, slotsAround } from './path';
 import { Rng } from './rng';
+import { tripOf, updateRoutes } from './routes';
 import { BASE_RADIUS, MAP_SIZE, T, TPS, type Chart, type Team, type UnitKind, type Vec } from './types';
 import { STATS, isSoldier } from './units';
 import { addUnit, dist, tileOf, vec, type Unit, type World } from './world';
@@ -15,8 +16,8 @@ const START_CHART_RADIUS = 13;
 const SAFE_FROM_BASE = 24;   // partiot eivät tule tätä lähemmäs pelaajan linnaa
 const FAKE_ARMY: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer'];
 // Voimat on säädetty niin, että sillan valinnalla on väliä: ks. tests/game.test.ts, tasapaino.
-const BASE_GUARDS: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer', 'archer'];
-const BRIDGE_GUARDS: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer'];
+const BASE_GUARDS: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer', 'archer'];
+const BRIDGE_GUARDS: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer'];
 const PATROL: UnitKind[] = ['swordsman', 'swordsman', 'archer'];
 
 /** Mitä piirroksessa valehdeltiin. Kerrotaan vasta lopuksi. */
@@ -61,8 +62,10 @@ export function createScenario(seed: string): Scenario {
   const belief = createBelief(chart);
   const ghost = addGhost(belief, scout, false, 0);
   ghost.route = [{ seq: scout.orderSeq, chart: scout.claimed, points: [vec(w.bases[0])] }];
+  ghost.trip = tripOf(w, scout, scout);
   say(w, belief, 'Yksi scout on palaamassa tukikohtaan piirroksen kanssa.', 'info');
   observe(w, belief);
+  updateRoutes(w, belief);
   return { world: w, belief, patrols, deception };
 }
 

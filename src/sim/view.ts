@@ -22,6 +22,7 @@ export function buildView(b: Belief, tick: number, result: GameView['result'], b
     pending: b.pending.map((p) => ({
       seq: p.order.seq, kind: p.order.kind, from: { ...p.from }, points: p.order.points.map((q) => ({ ...q })), unitIds: p.unitIds.slice(),
     })),
+    routes: b.routes.slice(),
     log: b.log.slice(), hits: b.hits.slice(),
   };
 }

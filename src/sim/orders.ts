@@ -10,27 +10,32 @@ export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 
 export function makeOrder(w: World, spec: CommandSpec, group: Addressee[], chart: Uint8Array): Order {
   const moving = spec.kind === 'move' || spec.kind === 'attack';
-  const points = moving ? spec.points.map(vec) : [];
+  const t: Targets = moving ? orderTargets(spec.points, group, chart) : { points: [], slots: new Map(), dest: { x: 0, y: 0 } };
   const order: Order = {
-    seq: w.nextSeq++, kind: spec.kind, points, slots: new Map(), strength: spec.strength,
+    seq: w.nextSeq++, kind: spec.kind, points: t.points, slots: t.slots, dest: t.dest, strength: spec.strength,
     targetId: spec.kind === 'attack' ? spec.targetId ?? 0 : 0, chart,
   };
   if (spec.stance !== undefined) order.stance = spec.stance;
   if (spec.fight !== undefined) order.fight = spec.fight;
-  if (moving) {
-    // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun.
-    for (let i = 0; i < points.length - 1; i++) points[i] = slotsAround(chart, points[i], 1)[0] ?? points[i];
-    assignSlots(order, group, chart);
-  }
   return order;
 }
 
+interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec }
+
+/** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. */
+export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array): Targets {
+  // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun.
+  const points = given.map((p, i) => (i < given.length - 1 ? slotsAround(chart, p, 1)[0] ?? p : vec(p)));
+  const spots = slotsAround(chart, points[points.length - 1], Math.max(1, group.length));
+  return { points, slots: assignSlots(points, spots, group), dest: spots[0] };
+}
+
 /** Jakaa ryhmälle omat paikat niin, että miekkamiehet tulevat eteen ja reitit risteävät vähän. */
-function assignSlots(order: Order, group: Addressee[], chart: Uint8Array): void {
-  const center = order.points[order.points.length - 1];
-  const slots = slotsAround(chart, center, group.length);
+function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<number, Vec> {
+  const slots = new Map<number, Vec>();
+  const center = points[points.length - 1];
   let from: Vec;
-  if (order.points.length > 1) from = order.points[order.points.length - 2];
+  if (points.length > 1) from = points[points.length - 2];
   else {
     let x = 0, y = 0;
     for (const u of group) { x += u.x / group.length; y += u.y / group.length; }
@@ -40,12 +45,13 @@ function assignSlots(order: Order, group: Addressee[], chart: Uint8Array): void 
   const dx = len > 0.5 ? (center.x - from.x) / len : 1, dy = len > 0.5 ? (center.y - from.y) / len : 0;
   const along = (v: Vec): number => v.x * dx + v.y * dy;
   const across = (v: Vec): number => v.y * dx - v.x * dy;
-  const rest = slots.slice().sort((a, b) => along(b) - along(a) || across(a) - across(b));
+  const rest = spots.slice().sort((a, b) => along(b) - along(a) || across(a) - across(b));
   for (const pickKind of [(k: UnitKind) => k === 'swordsman', (k: UnitKind) => k === 'archer', (k: UnitKind) => k !== 'swordsman' && k !== 'archer']) {
     const units = group.filter((u) => pickKind(u.kind)).sort((a, b) => across(a) - across(b) || a.id - b.id);
     const mine = rest.splice(0, units.length).sort((a, b) => across(a) - across(b) || along(b) - along(a));
-    units.forEach((u, i) => order.slots.set(u.id, mine[i] ?? center));
+    units.forEach((u, i) => slots.set(u.id, mine[i] ?? center));
   }
+  return slots;
 }
 
 /** Yksikkö saa käskyn. Vanhempi käsky ei kumoa uudempaa, ja asetukset seurataan liikekäskyistä erikseen. */
@@ -73,10 +79,11 @@ export function receiveOrder(w: World, u: Unit, order: Order): void {
   const points = order.points.slice(0, -1).map(vec);
   points.push(vec(order.slots.get(u.id) ?? center));
   // Scout palaa aina lopuksi kotiin.
-  if (u.kind === 'scout' && dist(center, w.bases[u.team]) > BASE_RADIUS - 0.5) points.push(vec(homeSlot(w, u)));
+  const home = u.kind === 'scout' && dist(center, w.bases[u.team]) > BASE_RADIUS - 0.5;
+  if (home) points.push(vec(homeSlot(w, u)));
   u.active = {
     seq: order.seq, kind: order.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
-    points, leg: 0, strength: order.strength, center: vec(center), onsite: false, targetId: order.targetId,
+    points, leg: 0, strength: order.strength, center: vec(center), dest: vec(order.dest), home, onsite: false, targetId: order.targetId,
   };
 }
 

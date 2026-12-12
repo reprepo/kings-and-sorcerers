@@ -391,6 +391,8 @@ export class Match {
       }
       if (this.strength !== 1 && armed) lines.push({ text: STRENGTH_UI[this.strength].label, cls: `voima${this.strength}` });
     }
+    // Ohje väistyy, kun tähdätään sen alle.
+    this.hud.signs.classList.toggle('vaisty', this.input.hover && this.input.y < this.hud.signs.getBoundingClientRect().bottom + 30);
     this.hud.setCursor(lines, this.input.x, this.input.y);
   }
 }

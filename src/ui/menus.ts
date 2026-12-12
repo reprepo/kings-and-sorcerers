@@ -13,13 +13,12 @@ const STEPS: readonly [what: string, how: string][] = [
 const KEYS: readonly [keys: string, what: string][] = [
   ['M, A, F', 'liiku, hyökkää alueelle, fight'],
   ['S, Q', 'seis, kysy tilanne'],
-  ['V, B, N', 'Fire at will, Attack when attacked, Don\'t attack'],
-  ['G', 'fight-tila päälle tai pois'],
+  ['V, B, N, G', 'Fire at will, Attack when attacked, Don\'t attack, fight-tila'],
   ['Z, X, C', 'Normaali, Voimakas, Ehdoton'],
   ['W, E', 'pääkomentaja, vapaa scout'],
   ['Ctrl + 1–9, 1–9', 'tallenna ryhmä, valitse ryhmä'],
   ['Shift + klikkaus', 'lisää valintaan tai poista siitä'],
-  ['Shift + oikea klikkaus', 'omat reittipisteet, käsky lähtee kun päästät Shiftin'],
+  ['Shift + oikea', 'omat reittipisteet, lähetä nostamalla Shift'],
   ['Nuolet, välilyönti', 'siirrä karttaa, näytä linna'],
   ['P, Esc, + ja −', 'tauko, valikko, nopeus'],
 ];
@@ -27,8 +26,10 @@ const list = (cls: string, rows: readonly [string, string][]): HTMLElement =>
   h('dl', { class: cls }, ...rows.flatMap(([k, w]) => [h('dt', {}, k), h('dd', {}, w)]));
 
 function helpSection(): HTMLElement {
-  return h('section', {}, h('h2', {}, 'Näin pelaat'), list('vaiheet', STEPS),
-    h('details', {}, h('summary', {}, 'Pikanäppäimet (vapaaehtoisia)'), list('ohjeet', KEYS)));
+  return h('section', {}, h('h2', {}, 'Näin pelaat'), list('vaiheet', STEPS));
+}
+function shortcuts(): HTMLElement {
+  return h('details', {}, h('summary', {}, 'Pikanäppäimet (vapaaehtoisia)'), list('ohjeet', KEYS));
 }
 
 export class StartMenu {
@@ -48,15 +49,16 @@ export class StartMenu {
     this.picker.set(settings.speed);
     this.start = h('button', { type: 'submit', class: 'paanappi' }, 'Aloita ottelu');
     const form = h('form', {},
+      h('h2', {}, 'Uusi ottelu'),
       h('label', { for: 'seed' }, 'Seed'), this.seed,
       h('p', { class: 'selitys' }, 'Samalla seedillä syntyy aina sama kartta.'),
       h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
-      this.start, this.error,
+      this.start, this.error, shortcuts(),
     );
     form.addEventListener('submit', (e) => { e.preventDefault(); onstart(this.seed.value.trim()); });
     this.el = h('main', { class: 'ruutu alku' },
       h('div', { class: 'pergamentti kortti' },
-        h('h1', {}, 'Uusi ottelu'),
+        h('h1', {}, 'Kings and Sorcerers'),
         h('p', { class: 'johdanto' }, 'Surmaa vihollisen pääkomentaja ja suojele omaasi. Oman komentajasi lähellä joukot tottelevat heti. Kauas käskyn vie lähetti.'),
         h('div', { class: 'palstat' }, form, helpSection()),
       ));
@@ -81,7 +83,7 @@ export class PauseMenu {
           h('div', { class: 'pino' }, this.first,
             h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
             button('Aloita sama kartta alusta', act.restart),
-            button('Lopeta ottelu', act.quit)),
+            button('Lopeta ottelu', act.quit), shortcuts()),
           helpSection()),
       ));
   }

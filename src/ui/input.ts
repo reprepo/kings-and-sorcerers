@@ -79,6 +79,9 @@ export class Input {
 
   private onMove = (e: MouseEvent): void => {
     this.track(e);
+    // Napin nosto voi jäädä kuulematta, jos se tapahtui ikkunan ulkopuolella.
+    if (this.middle && !(e.buttons & 4)) this.middle = null;
+    if (this.box && !(e.buttons & 1)) { this.box = null; this.match.setDragBox(null); }
     if (this.middle) {
       this.match.panBy(this.middle.x - e.clientX, this.middle.y - e.clientY);
       this.middle = { x: e.clientX, y: e.clientY };

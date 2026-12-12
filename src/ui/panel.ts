@@ -68,7 +68,8 @@ export class Panel {
     };
     const stop = button('Seis', () => act.order({ type: 'stop' }), { key: 'S', help: 'Joukko pysähtyy.' });
     this.queryBtn = button('Kysy tilanne', () => act.order({ type: 'query' }), { key: 'Q' });
-    const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': 'Käskyt' }, ...Object.values(this.aims), stop, this.queryBtn);
+    const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': 'Käskyt' }, 
+      h('div', {}, ...Object.values(this.aims)), h('div', {}, stop, this.queryBtn));
 
     const kinds = h('div', { class: 'lajit' });
     for (const k of KINDS) {
@@ -119,7 +120,8 @@ export class Panel {
   }
 
   update(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>, strength: Strength, aim: Aim, scoutFree: boolean): void {
-    this.scoutBtn.disabled = !scoutFree;
+    // Ei disabled-tilaa: sellainen nappi nielisi hiiren noston, jos valintalaatikko päättyy sen päälle.
+    setAttr(this.scoutBtn, 'aria-disabled', String(!scoutFree));
     show(this.box, units.length > 0);
     if (!units.length) return;
     const s = summarize(units, requested);
@@ -152,7 +154,7 @@ export class Panel {
     this.awaiting.classList.toggle('tyhja', s.awaiting === 0); // rivi varaa tilansa aina, jotta napit eivät hypi
     setText(this.awaiting, s.awaiting === s.total
       ? 'Käsky matkalla, ei vielä vahvistettu'
-      : `Käsky matkalla ${s.awaiting} joukolle, ei vielä vahvistettu`);
+      : `Käsky matkalla ${s.awaiting} joukolle`);
 
     show(this.combat, s.armed > 0);
     const boss = units.every((u) => u.kind === 'commander');
@@ -163,8 +165,9 @@ export class Panel {
       show(b, k === 'move' || s.armed > 0);
       setAttr(b, 'aria-pressed', String(aim === k));
     }
-    this.queryBtn.disabled = units.every((u) => u.live);
-    setAttr(this.queryBtn, 'title', this.queryBtn.disabled
+    const inTouch = units.every((u) => u.live);
+    setAttr(this.queryBtn, 'aria-disabled', String(inTouch));
+    setAttr(this.queryBtn, 'title', inTouch
       ? 'Joukot ovat yhteydessä, joten tiedot ovat jo ajan tasalla.'
       : 'Lähetti käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon. Pikanäppäin Q.');
     if (!s.armed) return;

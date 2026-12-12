@@ -1,4 +1,4 @@
-# Pelisuunnitelma (työnimi puuttuu)
+# Kings and Sorcerers: pelisuunnitelma
 
 Päivitetty 12.12.2026
 
@@ -33,10 +33,14 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 
 ## 3\. Komentajat ja lähetit
 
-* **Pääkomentaja** on alun päätukikohdassa. Jos hän kuolee, pelaaja häviää.
+* **Kuningas** on pääkomentaja ja pelaaja itse. Jos hän kuolee, pelaaja häviää.
+* Pelin alussa pelaajalla on vain kuningas, resurssit päärakennukseen ja yksi scout, joka palaa, kun päärakennus on valmis.
+* Kuningas näkyy aina ja kaikkialla, myös kaukana kotoa.
 * Jos kaikki päärakennukset tuhoutuvat, peli jatkuu. Komentaja voi paeta ja rakentaa uuden, jos kultaa ja puuta on.
 * Pääkomentaja liikkuu vapaasti. Rintamalla hän nopeuttaa käskyjä, mutta samalla koko ottelu on vaarassa.
 * Pääkomentajalla on alkupelissä voimakas ase ja paljon hp:tä. Myöhemmin saatavat joukot ovat lopulta paljon häntä voimakkaampia.
+* Joukko tottelee heti aina, kun se näkyy reaaliajassa: kuninkaan tai minikomentajan lähellä tai oman rakennuksen luona. Rakennuksissa voi kouluttaa aina.
+* Minikomentajat koulutetaan päärakennuksessa. Niitä saa olla yksi jokaista päärakennusta kohti.
 * **Minikomentajia** voi kouluttaa myöhemmin. He ovat tavallisia joukkoja kalliimpia.
 * Käsky lähtee aina joukkoa lähimmältä komentajalta. Lähellä olevat joukot tottelevat heti, kaukaiset vasta lähetin saavuttua.
 * Alussa kaikki käskyt tulevat pääkomentajalta, joten kauas niillä kestää. Minikomentajat rintamalla nopeuttavat johtamista.
@@ -50,6 +54,7 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 * Kaikki komennot löytyvät samasta valikosta painikkeina, joten pelaaminen ei vaadi näppäimistöä. Näppäimet ovat vain vapaaehtoisia pikavalintoja. *(pikavalinnat ovat ehdotus)*
 * Pelaaja valitsee vain määränpään, ja reitti piirtyy kartalle automaattisesti. Se lasketaan pelaajan omasta kartasta, joten väärennetty kartta johtaa myös reitin harhaan.
 * Joukon voi käskeä hyökkäämään alueelle.
+* Valikossa on valinta **Palaa kotiin, kun valmis**: joukko kävelee käskyn jälkeen itse kotiin. Kun se tulee näkökenttään, se muuttuu harmaasta haamusta oikeaksi joukoksi, joka näkyy reaaliajassa.
 * **Fight**-komennolla joukko pysähtyy aina taistelemaan, vaikka sillä olisi voimakas käsky mennä jonnekin.
 * Käskyä antaessa valitaan, miten voimakas se on. Tasot ovat normaali, voimakas (ohittaa käytöstilan) ja ehdoton (ohittaa myös fightin). *(kolme tasoa on ehdotus)*
 
@@ -103,7 +108,10 @@ Jos taistelujoukko on mind controlissa, omistaja huomaa sen vain näkemällä: y
 ### Työläiset
 
 * **Worker** koulutetaan päärakennuksesta, ja se vie 1 ruoan.
-* Workerit hakevat puuta ja kultaa. Kultakaivokset syntyvät kartalle satunnaisesti.
+* Workerit hakevat puuta ja kultaa. Työ on automaattinen: kaivos tai metsä → päärakennus → takaisin.
+* Kultakaivokset syntyvät kartalle satunnaisesti, mutta pelaajan aloituspaikan vieressä on aina yksi.
+* Rakennukset maksavat puuta ja kultaa.
+* Scoutit koulutetaan parakeista.
 * Puun voi viedä päärakennukseen tai **lumber milliin**.
 * Workerit rakentavat kaikkia rakennuksia, myös uuden päärakennuksen.
 * Usea worker voi rakentaa samaa rakennusta, mikä nopeuttaa rakentamista.
@@ -149,6 +157,8 @@ Päätitte, että ensin tehdään pieni yksinpelitesti. Vaiheiden 2–6 järjest
 
    * *Kysymys, johon tämä vastaa:* onko vajavaisen tiedon varassa pelaaminen hauskaa?
 2. **Perus-RTS:** resurssit, rakentaminen, taistelu, komentajat
+   * *Osa 1:* kuningas, työläiset, kulta, puu, päärakennus, parakit, maatila ja vihollisen pienet hyökkäykset (säännöt: `docs/VAIHE2.md`)
+   * *Osa 2:* tornit, muurit, blacksmith, lumber mill, minikomentajat, uudet joukot, Brute ja Noble
 3. **Huijaaminen:** sorcerer, writer, mana, loitsut, valejoukot
 4. **Verkkopeli 1 vs. 1**
 5. **2 vs. 2**
@@ -158,6 +168,4 @@ Päätitte, että ensin tehdään pieni yksinpelitesti. Vaiheiden 2–6 järjest
 
 Yksinpelitestiä koskevat kysymykset on ratkaistu, ja vastaukset ovat luvuissa 2 ja 3. Testin tarkat säännöt ovat tiedostossa `docs/VAIHE1.md`.
 
-**Myöhemmin:**
-
-1. Mikä pelin nimi on? (päätetään, kun peliä on pelattu)
+Muita avoimia kysymyksiä ei juuri nyt ole. Uudet lisätään tähän, kun niitä tulee vastaan.

@@ -35,13 +35,21 @@ export function lookAround(w: World, u: Unit): void {
 }
 
 function checkPath(w: World, u: Unit): void {
-  for (let i = u.pathI; i < u.path.length; i++) {
+  // pathI osoittaa oikaisun takia edelle, joten tarkistus alkaa siitä kohdasta, jossa yksikkö oikeasti on.
+  let here = Math.min(u.pathI, u.path.length), best = Infinity;
+  for (let i = here; i >= 0 && i >= u.pathI - LOOK_AHEAD - 1; i--) {
+    if (i >= u.path.length) continue;
+    const d = dist(u, centre(u.path[i]));
+    if (d < best) { best = d; here = i; }
+  }
+  for (let i = here; i < u.path.length; i++) {
     const t = u.path[i];
     if (!knownBlocked(u.nav, t)) continue;
-    if (trusting(w, u) && passable(u.claimed[t])) { cutPath(u, i); return; }
+    if (trusting(w, u) && passable(u.claimed[t])) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
     plan(w, u, u.goal!);
     return;
   }
+  if (u.aim && !lineClear(u.nav, u, u.aim)) { u.pathI = here; u.aim = null; }
 }
 
 /** Kartta valehteli: kävellään esteelle asti ja jäädään siihen. */
@@ -51,19 +59,21 @@ function cutPath(u: Unit, at: number): void {
   u.aim = null;
 }
 
+/** Kartta, jonka mukaan yksikkö suunnittelee reittinsä. Tulos on voimassa vain seuraavaan kutsuun asti. */
+export function believedMap(w: World, u: Unit): Uint8Array {
+  if (!trusting(w, u)) return u.nav;
+  // Kartan väite kuljettavasta ruudusta pitää, vaikka silmät sanoisivat muuta: muuten joukko kiertäisi itse.
+  for (let i = 0; i < planMap.length; i++) planMap[i] = passable(u.claimed[i]) ? u.claimed[i] : u.nav[i];
+  return planMap;
+}
+
 /** Laskee reitin maaliin. */
 export function plan(w: World, u: Unit, goal: Vec): void {
   u.goal = goal;
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
-  let map = u.nav;
   const trust = trusting(w, u);
-  if (trust) {
-    // Kartan väite kuljettavasta ruudusta pitää, vaikka silmät sanoisivat muuta: muuten joukko kiertäisi itse.
-    map = planMap;
-    for (let i = 0; i < map.length; i++) map[i] = passable(u.claimed[i]) ? u.claimed[i] : u.nav[i];
-  }
-  u.path = findPath(map, u, goal);
+  u.path = findPath(believedMap(w, u), u, goal);
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u);
   u.partial = last !== tileOf(goal);
   if (trust) {

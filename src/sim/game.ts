@@ -1,8 +1,8 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän ja types.ts:n.
-import { commandUnits } from './belief';
+import { commandUnits, planRoute } from './belief';
 import { createScenario } from './scenario';
 import { stepScenario } from './sim';
-import type { CommandSpec, Game, GameView, RevealView } from './types';
+import type { CommandSpec, Game, GameView, RevealView, Vec } from './types';
 import { buildView } from './view';
 
 export function createGame(seed: string): Game {
@@ -24,6 +24,9 @@ export function createGame(seed: string): Game {
     },
     view(): GameView {
       return (cached ??= buildView(s.belief, s.world.tick, result, s.world.bases[0], s.world.commanders[0]));
+    },
+    planRoute(unitIds: number[], points: Vec[]): Vec[] {
+      return result ? [] : planRoute(s.belief, unitIds, points);
     },
     reveal(): RevealView {
       if (!result) throw new Error('Totuuden saa nähdä vasta ottelun päätyttyä.');

@@ -10,7 +10,7 @@ import { Stamps } from './stamps';
 
 const INK = 0x33200f, RED = 0xa3200f, CREAM = 0xfbf1d2;
 const PREVIEW = { move: 0xfffbe6, attack: 0xffb7a3, fight: 0xffdf7d } as const;
-const CORNER = 0.8;      // mutkan pyöristys ruutuina
+const CORNER = 1;        // mutkan pyöristys ruutuina
 
 const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -55,7 +55,7 @@ function trace(path: readonly Vec[]): { p: Vec; s: number }[] {
   return out;
 }
 
-interface Style { color: number; halo: number; haloAlpha: number; alpha: number; width: number; on: number; off: number; shift: number }
+interface Style { color: number; halo: number; haloAlpha: number; alpha: number; width: number; core: number; join: number; on: number; off: number; shift: number }
 
 export class RouteLayer {
   readonly view = new Container();
@@ -119,7 +119,7 @@ export class RouteLayer {
       if (s1 - s0 < 0.06) continue;
       const a = at(s0), b = at(s1);
       this.stroke(this.halos, this.nHalo++, this.halo, a, b, st.width * 2.5, st.width * 1.5, st.halo, st.haloAlpha * st.alpha);
-      this.stroke(this.inks, this.nInk++, this.dashes[i % DASHES], a, b, st.width * 1.6, st.width * 0.5, st.color, st.alpha);
+      this.stroke(this.inks, this.nInk++, this.dashes[i % DASHES], a, b, st.width * st.core, st.width * st.join, st.color, st.alpha);
     }
   }
 
@@ -135,19 +135,19 @@ export class RouteLayer {
       const ids = new Set(r.unitIds), from = this.origin(view, ids, r.path, alpha);
       const path = r.path.length > 1 && from ? startAt(r.path, from) : r.path;
       const e = path[path.length - 1], attack = r.kind === 'attack';
-      const strength = chosen ? 1 : 0.62;
+      const strength = chosen ? 1 : 0.68;
       if (path.length > 1) {
-        const base = Math.max(0.1, 2.3 * px) * (chosen ? 1.15 : 0.95);
+        const base = Math.max(0.11, 2.4 * px) * (chosen ? 1.15 : 0.95);
         this.draw(path, {
-          color: attack ? RED : INK, halo: CREAM, haloAlpha: 0.6, alpha: strength, width: base, shift: 0,
-          ...(r.confirmed ? { on: Math.max(0.86, 15 * px), off: Math.max(0.05, 1.2 * px) } : { on: Math.max(0.44, 8.5 * px), off: Math.max(0.36, 7 * px) }),
+          color: attack ? RED : INK, halo: CREAM, haloAlpha: 0.85, alpha: strength, width: base, core: 1.6, join: r.confirmed ? 1.2 : 0.5, shift: 0,
+          ...(r.confirmed ? { on: Math.max(0.5, 9 * px), off: Math.max(0.02, 0.4 * px) } : { on: Math.max(0.44, 8.5 * px), off: Math.max(0.36, 7 * px) }),
         }, 0.3, tail);
       }
       // Samaan paikkaan menevät joukot saavat yhteisen merkin.
       const name: ArtName = attack ? 'goal.attack' : 'goal.move';
       if (done.some((d) => d.name === name && gap(d.e, e) < 0.4)) continue;
       done.push({ e, name });
-      this.ends.put(name, e.x, e.y, mark, strength, (hash(Math.round(e.x * 7), Math.round(e.y * 7)) - 0.5) * 0.3);
+      this.ends.put(name, e.x, e.y, mark * (attack ? 1.1 : 1), chosen ? 1 : 0.85, (hash(Math.round(e.x * 7), Math.round(e.y * 7)) - 0.5) * 0.3);
     }
 
     const pre = o.preview;
@@ -157,7 +157,7 @@ export class RouteLayer {
       const e = path[path.length - 1], on = Math.max(0.4, 8 * px), off = Math.max(0.34, 7 * px);
       if (path.length > 1) {
         this.draw(path, {
-          color: PREVIEW[pre.kind], halo: INK, haloAlpha: 0.62, alpha: 0.95, width: Math.max(0.095, 2.2 * px), on, off,
+          color: PREVIEW[pre.kind], halo: INK, haloAlpha: 0.8, alpha: 1, width: Math.max(0.12, 2.7 * px), core: 2.1, join: 0.7, on, off,
           shift: 1 - (now / 620) % 1, // vedot kulkevat kohti määränpäätä
         }, 0.3, tail);
       }

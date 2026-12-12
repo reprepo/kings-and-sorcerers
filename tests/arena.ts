@@ -1,7 +1,8 @@
 // Testikenttä: tyhjä maa, jonka testi itse muokkaa. Käyttää samaa askelta kuin oikea ottelu.
-import { addGhost, commandUnits, createBelief, observe, type Belief } from '../src/sim/belief';
+import { addGhost, commandUnits, createBelief, observe, planRoute, type Belief } from '../src/sim/belief';
 import { drawDisc, emptyChart } from '../src/sim/chart';
 import { Rng } from '../src/sim/rng';
+import { updateRoutes } from '../src/sim/routes';
 import type { Scenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { MAP_SIZE, T, idx, type CommandSpec, type GameView, type Team, type UnitKind, type Vec } from '../src/sim/types';
@@ -12,6 +13,7 @@ export interface Arena {
   s: Scenario; w: World; b: Belief;
   put(team: Team, kind: UnitKind, x: number, y: number): Unit;
   command(spec: Partial<CommandSpec> & { unitIds: number[] }): void;
+  preview(us: { id: number }[], ...points: Vec[]): Vec[];
   run(steps: number, each?: () => void): void;
   until(cond: () => boolean, limit?: number): number;
   view(): GameView;
@@ -53,11 +55,13 @@ export function arena(chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Arr
       if (kind === 'scout') u.sketch = emptyChart();
       if (team === 0) addGhost(b, u, false, w.tick);
       observe(w, b);
+      updateRoutes(w, b);
       return u;
     },
     command(spec) {
       commandUnits(w, b, { kind: 'move', points: [], strength: 1, ...spec });
     },
+    preview: (us, ...points) => planRoute(b, us.map((u) => u.id), points),
     run(steps, each) { for (let i = 0; i < steps; i++) { a.result ??= stepScenario(s); each?.(); } },
     until(cond, limit = 4000) {
       for (let i = 0; i < limit; i++) { if (cond()) return i; a.run(1); }

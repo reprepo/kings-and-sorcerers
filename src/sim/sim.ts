@@ -4,6 +4,7 @@ import { fightStep, soldiersAlive } from './combat';
 import { stepPatrols } from './enemy';
 import { courierStep } from './messengers';
 import { followOrder, holdPost, lookAround, moveAll } from './movement';
+import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
 import type { GameView } from './types';
@@ -42,6 +43,7 @@ export function stepScenario(s: Scenario): GameView['result'] {
   }
   observe(w, s.belief);
   for (const u of home) hearCourier(w, s.belief, u);
+  updateRoutes(w, s.belief);
 
   if (w.commanders[1].dead) { say(w, s.belief, 'Vihollisen pääkomentaja on kaatunut. Voitto!', 'good'); return 'won'; }
   if (w.commanders[0].dead) { say(w, s.belief, 'Pääkomentaja on kaatunut. Tappio.', 'bad'); return 'lost'; }

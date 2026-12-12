@@ -6,8 +6,9 @@ import { findPath } from './path';
 import { makeOrder, receiveOrder } from './orders';
 import {
   BASE_RADIUS, COMMAND_RADIUS, MAP_SIZE, T, TPS, idx,
-  type Chart, type CommandSpec, type EnemyView, type HitView, type LogEntry, type Stance, type UnitKind, type UnitState, type Vec,
+  type Chart, type CommandSpec, type EnemyView, type HitView, type LogEntry, type RouteView, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
+import { createRouteCache, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { STATS } from './units';
 import { aheadOf, dist, stateOf, vec, type Order, type RouteLeg, type Unit, type World } from './world';
 
@@ -27,6 +28,7 @@ export interface Ghost {
   hp: number; state: UnitState; stance: Stance; fight: boolean;
   live: boolean; seenAt: number; missing: boolean;
   route: RouteLeg[];  // minne joukon pitäisi olla matkalla viimeisen tiedon jälkeen
+  trip: Trip | null;  // viimeksi tiedetty matka piirtämistä varten, kun yhteyttä ei ole
   litX: number; litY: number; // paikka, josta liveTerrain on viimeksi päivitetty
 }
 
@@ -40,10 +42,13 @@ export interface Pending { order: Order; from: Vec; unitIds: number[] }
 
 export interface Belief {
   chart: Chart; chartVersion: number;
+  /** Kartta, jolla käskyt ja reitit suunnitellaan tällä askeleella. null = laskematta. Valmista taulukkoa ei muuteta. */
+  planning: Uint8Array | null;
   ghosts: Map<number, Ghost>;
   pending: Pending[];
   expected: Expected[];
   lights: Light[];
+  routes: RouteView[]; routeCache: RouteCache;
   liveTerrain: Uint8Array; liveTerrainVersion: number;
   enemies: EnemyView[];
   hits: HitView[];
@@ -56,7 +61,7 @@ export interface Belief {
 
 export function createBelief(chart: Chart): Belief {
   return {
-    chart, chartVersion: 1, ghosts: new Map(), pending: [], expected: [], lights: [],
+    chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], lights: [], routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.UNKNOWN), liveTerrainVersion: 1,
     enemies: [], hits: [], log: [], nextLogId: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9,
@@ -71,7 +76,7 @@ export function say(w: World, b: Belief, text: string, tone: LogEntry['tone'], a
 export function addGhost(b: Belief, u: Unit, live: boolean, tick: number): Ghost {
   const g: Ghost = {
     id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.x, py: u.y, hp: u.hp, state: stateOf(u), stance: u.stance, fight: u.fight,
-    live, seenAt: tick, missing: false, route: [], litX: -99, litY: -99,
+    live, seenAt: tick, missing: false, route: [], trip: null, litX: -99, litY: -99,
   };
   b.ghosts.set(u.id, g);
   return g;
@@ -98,7 +103,7 @@ function dropPending(b: Belief, unitId: number, match: (o: Order) => boolean): v
 /** Pelaajan käsky: lähellä olevat tottelevat heti, muille lähtee lähetti. */
 export function commandUnits(w: World, b: Belief, spec: CommandSpec): void {
   const moving = spec.kind === 'move' || spec.kind === 'attack';
-  const points = moving ? spec.points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).map(clampToMap) : [];
+  const points = moving ? validPoints(spec.points) : [];
   if (moving && points.length === 0) return;
   const group: Ghost[] = [];
   for (const id of new Set(spec.unitIds)) {
@@ -108,7 +113,7 @@ export function commandUnits(w: World, b: Belief, spec: CommandSpec): void {
   }
   if (group.length === 0) return;
 
-  const order = makeOrder(w, { ...spec, points }, group, b.chart.terrain.slice());
+  const order = makeOrder(w, { ...spec, points }, group, planningMap(b));
   const far: Ghost[] = [];
   for (const g of group) {
     dropPending(b, g.id, (old) => supersedes(order, old));
@@ -130,13 +135,38 @@ export function commandUnits(w: World, b: Belief, spec: CommandSpec): void {
     say(w, b, isQuery(order) ? 'Lähetti lähti kysymään tilannetta.' : 'Lähetti lähti viemään käskyä.', 'info');
   }
   syncGhosts(w, b);
+  updateRoutes(w, b);
 }
 
 const clampToMap = (p: Vec): Vec => ({ x: Math.max(0.5, Math.min(MAP_SIZE - 0.5, p.x)), y: Math.max(0.5, Math.min(MAP_SIZE - 0.5, p.y)) });
 
+const validPoints = (points: Vec[]): Vec[] => points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).map(clampToMap);
+
+/**
+ * Pelaajan kartta, jonka päällä on oikea maasto niissä ruuduissa, jotka ovat juuri nyt valossa: ne pelaaja näkee itse.
+ * Vain suunnittelua varten. Pelaajan karttaan tämä ei jää, eikä aiemmin nähty pimeä ruutu kelpaa.
+ */
+export function planningMap(b: Belief): Uint8Array {
+  if (b.planning) return b.planning;
+  const map = b.chart.terrain.slice();
+  for (const l of b.lights) {
+    for (let y = Math.max(0, Math.floor(l.y - l.r)); y <= Math.min(MAP_SIZE - 1, Math.floor(l.y + l.r)); y++) {
+      for (let x = Math.max(0, Math.floor(l.x - l.r)); x <= Math.min(MAP_SIZE - 1, Math.floor(l.x + l.r)); x++) {
+        const dx = x + 0.5 - l.x, dy = y + 0.5 - l.y, i = idx(x, y);
+        if (dx * dx + dy * dy <= l.r * l.r && b.liveTerrain[i] !== T.UNKNOWN) map[i] = b.liveTerrain[i];
+      }
+    }
+  }
+  return (b.planning = map);
+}
+
+/** Reitin esikatselu ennen käskyä. */
+export const planRoute = (b: Belief, unitIds: number[], points: Vec[]): Vec[] => previewRoute(b, planningMap(b), unitIds, validPoints(points));
+
 // ---- Joka askel ----
 
 export function observe(w: World, b: Belief): void {
+  b.planning = null;
   buryFallen(w, b);
   syncGhosts(w, b);
   collectSketches(w, b);
@@ -179,13 +209,14 @@ function syncGhosts(w: World, b: Belief): void {
   }
   for (const g of b.ghosts.values()) {
     if (!g.live || g.seenAt === w.tick) continue;
-    const u = w.byId.get(g.id);
+    const u = w.byId.get(g.id) ?? w.fallen.find((f) => f.id === g.id); // kaatuminen yhteyden reunalla ei saa näkyä
     if (u && !u.dead && inTouch(w, u)) continue;
     if (g.kind === 'messenger') { b.ghosts.delete(g.id); continue; }
     // Yhteys katkesi juuri: muistetaan, minne joukko oli menossa.
     g.live = false; g.px = g.x; g.py = g.y;
     const ahead = u ? aheadOf(u) : [];
     g.route = ahead.length ? [{ seq: u!.orderSeq, chart: u!.claimed, points: ahead }] : [];
+    g.trip = u ? tripOf(w, u, g) : null;
   }
 }
 
@@ -215,6 +246,8 @@ function meetAtKeep(w: World, b: Belief, u: Unit): void {
   const ahead = aheadOf(u);
   const unheard = g.route.filter((leg) => !u.received.has(leg.seq));
   g.route = ahead.length ? [{ seq: u.orderSeq, chart: u.claimed, points: ahead }, ...unheard] : unheard;
+  const goal = u.active?.points.at(-1);
+  g.trip = goal && u.active!.leg === u.active!.points.length - 1 && dist(goal, w.bases[0]) <= BASE_RADIUS ? null : tripOf(w, u, u);
 }
 
 function lightTerrain(w: World, b: Belief): void {
@@ -291,7 +324,7 @@ function knownDistance(chart: Uint8Array, a: Vec, b: Vec): number {
 
 /** Kuinka monessa askeleessa lähetin pitäisi ehtiä takaisin. Perustuu vain siihen, mitä pelaaja tietää. */
 function tripLimit(b: Belief, chief: Vec, targets: Ghost[]): number {
-  const chart = b.chart.terrain;
+  const chart = planningMap(b);
   // Samalla käskyllä lähteneet kulkevat yhdessä, joten heistä riittää yksi.
   const legOf = (g: Ghost): number => g.route.at(-1)?.seq ?? 0;
   const rest = targets.filter((g, i) => legOf(g) === 0 || targets.findIndex((o) => legOf(o) === legOf(g)) === i);
@@ -342,6 +375,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit): void {
     g.x = g.px = r.x; g.y = g.py = r.y;
     g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight;
     g.seenAt = r.tick; g.missing = false;
+    g.trip = r.trip;
     const later = g.route.filter((leg) => leg.seq > seq);
     g.route = r.ahead.length ? [{ seq, chart: r.chart, points: r.ahead }, ...later] : later;
   }
@@ -353,6 +387,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit): void {
     dropPending(b, id, (o) => o.seq === seq);
     if (!g || g.live || g.seenAt > c.sentAt) continue;
     g.missing = true;
+    g.trip = null; // koko reitti on katsottu, eikä joukkoa ollut siellä
     lost++;
     lostAt ??= g;
   }

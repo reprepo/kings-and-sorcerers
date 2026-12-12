@@ -1,6 +1,7 @@
 // Totuus: mitä pelissä oikeasti on ja tapahtuu. Pelaaja näkee siitä vain sen, minkä belief.ts päästää läpi.
 import { Rng } from './rng';
 import { idx, type Chart, type CommandSpec, type Stance, type Strength, type Team, type UnitKind, type UnitState, type Vec } from './types';
+import type { Trip } from './routes';
 import { STATS } from './units';
 
 /** Käsky sellaisena kuin se lähtee komentajalta. */
@@ -8,6 +9,7 @@ export interface Order {
   seq: number;
   kind: CommandSpec['kind'];
   points: Vec[];
+  dest: Vec;               // kuljettava ruutu, johon ryhmän keskikohta tulee
   slots: Map<number, Vec>; // jokaisen yksikön oma paikka määränpäässä
   strength: Strength;
   stance?: Stance;
@@ -24,6 +26,8 @@ export interface ActiveOrder {
   leg: number;
   strength: Strength;
   center: Vec;         // määränpää ennen ryhmän jakamista omille paikoille
+  dest: Vec;           // ryhmän keskikohta kuljettavassa ruudussa
+  home: boolean;       // viimeinen piste on scoutin paluu kotiin
   onsite: boolean;     // hyökkäysalueelle on päästy
   targetId: number;
 }
@@ -36,6 +40,7 @@ export interface Report {
   unitId: number; x: number; y: number; hp: number;
   before: UnitState; state: UnitState; stance: Stance; fight: boolean;
   tick: number; ahead: Vec[]; chart: Uint8Array;
+  trip: Trip | null; // matka, jolla joukko on
 }
 /** Lähetin tehtävä. */
 export interface Courier {
