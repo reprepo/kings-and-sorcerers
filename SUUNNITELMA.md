@@ -53,6 +53,7 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 * Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Siinä valitaan käytöstila: **fire at will**, **attack when attacked** tai **don't attack**.
 * Kaikki komennot löytyvät samasta valikosta painikkeina, joten pelaaminen ei vaadi näppäimistöä. Näppäimet ovat vain vapaaehtoisia pikavalintoja. *(pikavalinnat ovat ehdotus)*
 * Pelaaja valitsee vain määränpään, ja reitti piirtyy kartalle automaattisesti. Se lasketaan pelaajan omasta kartasta, joten väärennetty kartta johtaa myös reitin harhaan.
+* Käskyt voi laittaa jonoon pitämällä Shiftiä pohjassa, esimerkiksi: taistele ensin, mene sitten paikkaan X.
 * Joukon voi käskeä hyökkäämään alueelle.
 * Valikossa on valinta **Palaa kotiin, kun valmis**: joukko kävelee käskyn jälkeen itse kotiin. Kun se tulee näkökenttään, se muuttuu harmaasta haamusta oikeaksi joukoksi, joka näkyy reaaliajassa.
 * **Fight**-komennolla joukko pysähtyy aina taistelemaan, vaikka sillä olisi voimakas käsky mennä jonnekin.

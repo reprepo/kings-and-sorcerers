@@ -1,22 +1,67 @@
-// Käskyn muodostaminen ja sen vastaanottaminen. Sama koodi palvelee pelaajaa ja vihollista.
+// Käskyn muodostaminen, vastaanottaminen ja vaiheiden eteneminen. Sama koodi palvelee pelaajaa ja vihollista.
+import { BUILDINGS } from './data';
+import { goHome, halt, lookAround, stampBuildings } from './movement';
 import { slotsAround } from './path';
-import { BASE_RADIUS, type CommandSpec, type UnitKind, type Vec } from './types';
+import { centreOf, centreOfTile, nearestMain, ringSpot, tileRect } from './places';
+import { T, idx, inMap, type CommandSpec, type UnitKind, type Vec } from './types';
 import { isArmed } from './units';
-import { dist, vec, type Order, type Unit, type World } from './world';
-import { lookAround } from './movement';
+import { dist, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
+import { chooseTree, gatherSpot, mineAt } from './workers';
 
 /** Käskyn saaja sellaisena kuin käskijä sen tuntee. */
 export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 
+type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId'> & { kind: CommandSpec['kind'] };
+
+/** Työkäskyn kohde. null = käsky ei tarkoita mitään. */
+export function workTarget(w: World, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; at: Vec } | null {
+  const p = spec.points[0];
+  if (spec.kind === 'gather' && p) {
+    const x = Math.floor(p.x), y = Math.floor(p.y);
+    if (!inMap(x, y)) return null;
+    const tile = idx(x, y);
+    if (chart[tile] === T.FOREST) return { gather: { kind: 'wood', tile }, at: centreOfTile(tile) };
+    const mine = chart[tile] === T.MINE ? mineAt(w, tile) : null;
+    return mine === null ? null : { gather: { kind: 'gold', tile: mine }, at: centreOf(tileRect(mine, 2)) };
+  }
+  if (spec.kind === 'build' && p && spec.building) {
+    const site: Site = { id: 0, kind: spec.building, x: p.x, y: p.y };
+    return { site, at: centreOf({ x: p.x, y: p.y, size: BUILDINGS[spec.building].size }) };
+  }
+  if (spec.kind === 'assist') {
+    const b = w.buildings.find((o) => o.id === spec.buildingId && !o.done);
+    if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
+  }
+  return null;
+}
+
+/** Kaikki käskyn vaiheet järjestyksessä: käsky itse ja sen then-lista. */
+export const stepSpecs = (spec: CommandSpec): StepSpec[] =>
+  [...(spec.kind === 'none' || spec.kind === 'stop' ? [] : [spec]), ...(spec.then ?? [])];
+
 export function makeOrder(w: World, spec: CommandSpec, group: Addressee[], chart: Uint8Array): Order {
-  const moving = spec.kind === 'move' || spec.kind === 'attack';
-  const t: Targets = moving ? orderTargets(spec.points, group, chart) : { points: [], slots: new Map(), dest: { x: 0, y: 0 } };
-  const order: Order = {
-    seq: w.nextSeq++, kind: spec.kind, points: t.points, slots: t.slots, dest: t.dest, strength: spec.strength,
-    targetId: spec.kind === 'attack' ? spec.targetId ?? 0 : 0, chart,
-  };
+  const from = vec(w.commanders[group[0] && w.byId.get(group[0].id)?.team === 1 ? 1 : 0]);
+  const order: Order = { seq: w.nextSeq++, kind: spec.kind, append: spec.append === true, steps: [], chart, from };
+  let at = group; // missä joukko on, kun vaihe alkaa
+  for (const one of stepSpecs(spec)) {
+    const walk = one.kind === 'move' || one.kind === 'attack';
+    const work = walk ? null : workTarget(w, one, chart);
+    if (!walk && !work) continue;
+    const t: Targets = work ? { points: [work.at], slots: new Map(group.map((g) => [g.id, work.at])), dest: work.at } : orderTargets(one.points, at, chart);
+    const step: Step = {
+      id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
+      strength: one.strength, targetId: one.kind === 'attack' ? one.targetId ?? 0 : 0, chart, from,
+    };
+    if (one.fight !== undefined) step.fight = one.fight;
+    if (work?.gather) step.gather = work.gather;
+    if (work?.site) step.site = work.site;
+    order.steps.push(step);
+    at = group.map((g) => ({ ...g, ...t.slots.get(g.id)! }));
+  }
   if (spec.stance !== undefined) order.stance = spec.stance;
-  if (spec.fight !== undefined) order.fight = spec.fight;
+  // Vaiheen oma fight alkaa vasta vaiheen alkaessa.
+  if (spec.fight !== undefined && (spec.kind === 'none' || spec.kind === 'stop')) order.fight = spec.fight;
+  if (spec.returnHome !== undefined) order.returnHome = spec.returnHome;
   return order;
 }
 
@@ -54,42 +99,131 @@ function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<numbe
   return slots;
 }
 
-/** Yksikkö saa käskyn. Vanhempi käsky ei kumoa uudempaa, ja asetukset seurataan liikekäskyistä erikseen. */
+/** Osaako yksikkö tehdä vaiheen. Muut ohittavat sen. */
+export const canDo = (kind: UnitKind, step: Pick<Step, 'kind'>): boolean =>
+  step.kind === 'move' || step.kind === 'attack' || kind === 'worker' || (kind === 'commander' && step.kind !== 'gather');
+
+/**
+ * Yksikkö saa käskyn. Asetukset seurataan liikekäskyistä erikseen. Vaiheiden säännöt, kun lähetit tulevat eri järjestyksessä:
+ * - Korvaava käsky (tai seis) poistaa vain itseään vanhemmat vaiheet. Sitä vanhemmat käskyt eivät enää vaikuta.
+ * - Lisätty käsky menee jonossa vanhempien perään ja uudempien eteen. Jo alkanutta vaihetta se ei keskeytä.
+ * - Jos uudempi vaihe on jo alkanut, korvaavan käskyn omat vaiheet jäävät tekemättä.
+ */
 export function receiveOrder(w: World, u: Unit, order: Order): void {
+  if (u.received.has(order.seq)) return;
   u.received.add(order.seq);
   if (order.stance !== undefined && order.seq > u.stanceSeq) { u.stance = order.stance; u.stanceSeq = order.seq; resetFight(u); }
   if (order.fight !== undefined && order.seq > u.fightSeq) { u.fight = order.fight; u.fightSeq = order.seq; resetFight(u); }
-  if (order.kind === 'none' || order.seq <= u.orderSeq) return;
-
-  u.orderSeq = order.seq;
-  resetFight(u);
-  u.blocked = false; u.blockedAhead = [];
-  u.pauseUntil = 0;
-  u.rejected.clear();
-  u.active = null;
-  u.post = vec(u);
+  const homeNews = order.returnHome !== undefined && order.seq > u.homeSeq;
+  if (homeNews) { u.returnHome = order.returnHome!; u.homeSeq = order.seq; }
   if (u.rooted) return;
-  if (u.nav !== w.terrain) u.nav.set(order.chart);
-  u.claimed = order.chart;
-  u.navTile = -1;
-  lookAround(w, u);
-  if (order.kind === 'stop') return;
+  const steps = order.steps.filter((s) => canDo(u.kind, s));
 
-  const center = order.points[order.points.length - 1];
-  const points = order.points.slice(0, -1).map(vec);
-  points.push(vec(order.slots.get(u.id) ?? center));
-  // Scout palaa aina lopuksi kotiin.
-  const home = u.kind === 'scout' && dist(center, w.bases[u.team]) > BASE_RADIUS - 0.5;
-  if (home) points.push(vec(homeSlot(w, u)));
-  u.active = {
-    seq: order.seq, kind: order.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
-    points, leg: 0, strength: order.strength, center: vec(center), dest: vec(order.dest), home, onsite: false, targetId: order.targetId,
-  };
+  if (order.kind !== 'stop' && order.steps.length === 0) {
+    // Käskynsä jo täyttänyt joukko noudattaa muuttunutta asetusta heti.
+    if (homeNews && u.returnHome) goHome(w, u);
+    else if (homeNews && u.active?.home) { u.active = null; u.post = vec(u); halt(u); }
+    return;
+  }
+  if (order.seq < u.orderSeq) return;
+
+  if (!order.append) {
+    u.orderSeq = order.seq;
+    u.queue = u.queue.filter((s) => s.seq > order.seq);
+    if (u.current && u.current.seq > order.seq) return;
+    // Rakentaja palaa aiempaan työhönsä, mutta pelkkä liikekäsky ja seis lopettavat sen.
+    if (!steps.some((s) => s.site)) u.gather = null;
+    u.queue.unshift(...steps);
+    drop(u);
+  } else {
+    const i = u.queue.findIndex((s) => s.seq > order.seq);
+    u.queue.splice(i < 0 ? u.queue.length : i, 0, ...steps);
+    // Keruu ei lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
+    if (steps.length === 0 || (u.current && u.current.kind !== 'gather')) return;
+    drop(u);
+  }
+  if (!startQueued(w, u) && u.nav !== w.terrain) { adoptChart(w, u, order.chart); }
 }
 
-const homeSlot = (w: World, u: Unit): Vec => w.scoutHomes[u.id % w.scoutHomes.length];
+/** Lopettaa sen, mitä yksikkö on tekemässä. Jono ja jatkuva keruu jäävät. */
+function drop(u: Unit): void {
+  resetFight(u);
+  u.blocked = false; u.blockedAhead = null;
+  u.pauseUntil = 0;
+  u.rejected.clear();
+  u.active = null; u.current = null; u.finished = null; u.stepDone = false;
+  u.build = null; u.worked = 0; u.spot = null; u.misses = 0; u.restUntil = 0;
+  u.post = vec(u);
+}
+
+/** Nykyinen vaihe on valmis tai ohitettu: seuraava, aiempi työ tai koti. */
+export function nextStep(w: World, u: Unit): void {
+  const last = u.current;
+  u.current = null;
+  u.stepDone = false;
+  if (startQueued(w, u)) return;
+  if (last) u.finished = { seq: last.seq, from: last.from };
+  goHome(w, u);
+}
+
+/** Aloittaa jonon ensimmäisen vaiheen, jonka voi aloittaa. */
+function startQueued(w: World, u: Unit): boolean {
+  while (u.queue.length > 0) {
+    const step = u.queue.shift()!;
+    if (beginStep(w, u, step)) return true;
+    u.finished = { seq: step.seq, from: step.from };
+  }
+  return false;
+}
+
+/** Käskyn kartta korvaa sen, mitä yksikkö luuli, ja ympärille katsotaan heti. */
+function adoptChart(w: World, u: Unit, chart: Uint8Array): void {
+  if (u.nav !== w.terrain) { u.nav.set(chart); stampBuildings(w, u.nav); }
+  u.claimed = chart;
+  u.navTile = -1;
+  lookAround(w, u);
+}
+
+/** false = vaihetta ei voi tehdä tai se ei vaadi mitään, joten jatketaan heti seuraavaan. */
+function beginStep(w: World, u: Unit, step: Step): boolean {
+  if (step.fight !== undefined && step.seq >= u.fightSeq) { u.fight = step.fight; u.fightSeq = step.seq; }
+  if (step.gather && u.queue.length > 0) { u.gather = { ...step.gather }; return false; } // työ, johon palataan jonon jälkeen
+  if (step.kind === 'assist' && !w.buildings.some((b) => b.id === step.site!.id && !b.done)) return false;
+  if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
+  u.current = step;
+
+  const center = step.points[step.points.length - 1];
+  const points = step.points.slice(0, -1).map(vec);
+  const work = step.gather || step.site;
+  if (work) {
+    const spot = startWork(w, u, step);
+    if (!spot) {
+      if (step.gather) u.current = null;
+      return true;
+    }
+    points.push(vec(spot));
+  } else points.push(vec(step.slots.get(u.id) ?? center));
+  u.active = {
+    seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
+    points, leg: 0, strength: step.strength, center: vec(center), dest: vec(work ? points[points.length - 1] : step.dest),
+    home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: step.targetId,
+  };
+  return true;
+}
+
+/** Merkitsee työn ja palauttaa paikan, johon ensin kävellään. null = työ alkaa suoraan. */
+function startWork(w: World, u: Unit, step: Step): Vec | null {
+  if (step.site) {
+    u.build = { ...step.site, since: 0 };
+    return (u.spot = ringSpot(w, u, { ...step.site, size: BUILDINGS[step.site.kind].size }));
+  }
+  u.gather = { ...step.gather! };
+  if (u.gather.kind === 'wood') u.gather.tile = chooseTree(w, u, u.gather.tile) ?? u.gather.tile;
+  if (u.carrying && nearestMain(w, u)) return null; // ensin kuorma perille
+  return (u.spot = gatherSpot(w, u));
+}
 
 function resetFight(u: Unit): void {
-  u.target = 0; u.engageFrom = null;
+  u.target = 0; u.siege = 0; u.engageFrom = null;
   u.goal = null; u.path = []; u.aim = null;
 }

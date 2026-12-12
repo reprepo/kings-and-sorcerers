@@ -1,26 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import type { OwnView, UnitKind } from '../src/sim/types';
 import {
-  advance, allSoldiers, applySelection, buildCommand, draftIntent, extendDraft, formatTime, nextFight, nextIdleScout, noteRequest,
-  pickBox, pickNearest, pruneRequests, randomSeed, routeMisses, summarize, type Requested,
+  advance, allSoldiers, applySelection, buildCommand, formatTime, idleUnits, nextFight, nextIdle,
+  nextReturnHome, noteRequest, pickBox, pickNearest, pruneRequests, randomSeed, routeMisses, summarize, type Requested,
 } from '../src/ui/logic';
 import { parseSettings } from '../src/ui/settings';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked',
-  fight: false, live: true, seenAt: 0, missing: false, awaiting: false, ...o,
+  fight: false, returnHome: false, job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], ...o,
 });
 
 describe('valinta', () => {
   const at = (id: number, kind: UnitKind, sx: number, sy: number) => ({ id, kind, sx, sy });
 
-  it('laatikko toimii kaikkiin suuntiin ja jättää lähetin pois, ja komentajan, kun mukana on muita', () => {
+  it('laatikko toimii kaikkiin suuntiin ja jättää lähetin pois, ja kuninkaan, kun mukana on muita', () => {
     const units = [at(1, 'swordsman', 10, 10), at(2, 'commander', 12, 12), at(3, 'messenger', 14, 14), at(4, 'scout', 90, 90)];
     expect(pickBox(units, { x0: 20, y0: 20, x1: 0, y1: 0 })).toEqual([1]);
     expect(pickBox(units, { x0: 11, y0: 11, x1: 20, y1: 20 })).toEqual([2]);
     expect(pickBox([units[1]!, units[3]!], { x0: 0, y0: 0, x1: 99, y1: 99 })).toEqual([4]);
     expect(pickBox([units[2]!], { x0: 0, y0: 0, x1: 99, y1: 99 })).toEqual([]);
+  });
+  it('laatikko suosii sotilaita: työläiset jäävät pois vain, jos mukana on sotilaita', () => {
+    const all = { x0: 0, y0: 0, x1: 99, y1: 99 }, at1 = (i: number, k: UnitKind) => at(i, k, 10, 10);
+    expect(pickBox([at1(1, 'worker'), at1(2, 'archer'), at1(3, 'commander')], all)).toEqual([2]);
+    expect(pickBox([at1(1, 'worker'), at1(3, 'commander')], all)).toEqual([1]);
+    expect(pickBox([at1(1, 'worker'), at1(2, 'archer'), at1(4, 'scout')], all)).toEqual([2, 4]);
+    expect(pickBox([at1(1, 'worker'), at1(3, 'commander'), at1(4, 'scout')], all)).toEqual([1]);
   });
   it('klikkaus osuu lähimpään säteen sisällä', () => {
     const units = [at(1, 'scout', 10, 10), at(2, 'scout', 16, 10)];
@@ -37,10 +44,14 @@ describe('valinta', () => {
   it('joutilaat scoutit käydään läpi vuorotellen', () => {
     const a = unit('scout'), b = unit('scout'), far = unit('scout', { live: false }), busy = unit('scout', { state: 'moving' });
     const own = [a, far, busy, b];
-    expect(nextIdleScout(own, new Set())?.id).toBe(a.id);
-    expect(nextIdleScout(own, new Set([a.id]))?.id).toBe(b.id);
-    expect(nextIdleScout(own, new Set([b.id]))?.id).toBe(a.id);
-    expect(nextIdleScout([busy], new Set())).toBeNull();
+    expect(nextIdle(own, 'scout', new Set())?.id).toBe(a.id);
+    expect(nextIdle(own, 'scout', new Set([a.id]))?.id).toBe(b.id);
+    expect(nextIdle(own, 'scout', new Set([b.id]))?.id).toBe(a.id);
+    expect(nextIdle([busy], 'scout', new Set())).toBeNull();
+  });
+  it('vapaa työläinen on paikallaan, ilman työtä ja yhteydessä', () => {
+    const free = unit('worker'), digging = unit('worker', { job: 'gold' }), far = unit('worker', { live: false });
+    expect(idleUnits([digging, far, free], 'worker')).toEqual([free]);
   });
 });
 
@@ -48,43 +59,26 @@ describe('käskyt', () => {
   const sword = unit('swordsman'), scout = unit('scout'), boss = unit('commander'), mess = unit('messenger');
   const far = unit('archer', { live: false });
   const all = [sword, scout, boss, mess, far];
-  const p = { x: 5, y: 6 };
 
-  it('liike koskee kaikkia paitsi lähettiä, eikä muuta fightia', () => {
-    expect(buildCommand(all, { type: 'move', points: [p] }, 2))
-      .toEqual({ unitIds: [sword.id, scout.id, boss.id, far.id], kind: 'move', points: [p], strength: 2 });
-    expect(buildCommand([mess], { type: 'move', points: [p] }, 1)).toBeNull();
-  });
-  it('F on liike, joka kytkee fightin', () => {
-    expect(buildCommand([sword], { type: 'fight', points: [p] }, 3)).toEqual({ unitIds: [sword.id], kind: 'move', points: [p], strength: 3, fight: true });
-  });
-  it('hyökkäykseen lähtevät vain aseelliset, ja kohde kulkee mukana', () => {
-    expect(buildCommand(all, { type: 'attack', points: [p], targetId: 77 }, 1))
-      .toEqual({ unitIds: [sword.id, boss.id, far.id], kind: 'attack', points: [p], strength: 1, targetId: 77 });
-    expect(buildCommand([scout], { type: 'attack', points: [p] }, 1)).toBeNull();
-  });
-  it('komentaja tottelee kuten sotilas', () => {
-    expect(buildCommand([boss], { type: 'fight', points: [p] }, 2)).toEqual({ unitIds: [boss.id], kind: 'move', points: [p], strength: 2, fight: true });
-    expect(summarize([boss]).armed).toBe(1);
-  });
   it('tilannetta kysytään vain kaukaisilta', () => {
-    expect(buildCommand(all, { type: 'query' }, 1)).toEqual({ unitIds: [far.id], kind: 'none', points: [], strength: 1 });
-    expect(buildCommand([sword], { type: 'query' }, 1)).toBeNull();
+    expect(buildCommand(all, { type: 'query' })).toEqual({ unitIds: [far.id], kind: 'none', points: [], strength: 1 });
+    expect(buildCommand([sword], { type: 'query' })).toBeNull();
   });
   it('käytöstila, fight ja seis', () => {
-    expect(buildCommand(all, { type: 'stance', stance: 'dontAttack' }, 1)).toMatchObject({ kind: 'none', stance: 'dontAttack', unitIds: [sword.id, boss.id, far.id] });
-    expect(buildCommand(all, { type: 'fightMode', on: false }, 1)).toMatchObject({ kind: 'none', fight: false });
-    expect(buildCommand(all, { type: 'stop' }, 1)).toMatchObject({ kind: 'stop', points: [] });
+    expect(buildCommand(all, { type: 'stance', stance: 'dontAttack' })).toMatchObject({ kind: 'none', stance: 'dontAttack', unitIds: [sword.id, boss.id, far.id] });
+    expect(buildCommand(all, { type: 'fightMode', on: false })).toMatchObject({ kind: 'none', fight: false });
+    expect(buildCommand(all, { type: 'stop' })).toMatchObject({ kind: 'stop', points: [] });
   });
-  it('voimakkuus ei koske pelkkiä scouteja, ja pisteet pysyvät kartalla', () => {
-    expect(buildCommand([scout], { type: 'move', points: [{ x: -4, y: 200 }] }, 3)).toMatchObject({ strength: 1, points: [{ x: 0.5, y: 95.5 }] });
+  it('palaa kotiin on asetus kaikille lajeille', () => {
+    const worker = unit('worker');
+    expect(buildCommand([worker, scout, mess], { type: 'returnHome', on: true })).toEqual({ unitIds: [worker.id, scout.id], kind: 'none', points: [], strength: 1, returnHome: true });
   });
 });
 
 describe('pikavalinnat ja esikatselu', () => {
-  it('kaikki sotilaat: myös haamut, ei komentajaa, scoutteja eikä lähettejä', () => {
+  it('kaikki sotilaat: myös haamut, ei kuningasta, työläisiä, scouteja eikä lähettejä', () => {
     const a = unit('swordsman'), b = unit('archer', { live: false, missing: true });
-    expect(allSoldiers([a, unit('commander'), unit('scout'), unit('messenger'), b])).toEqual([a.id, b.id]);
+    expect(allSoldiers([a, unit('commander'), unit('worker'), unit('scout'), unit('messenger'), b])).toEqual([a.id, b.id]);
   });
   it('kertoo, jos reitti päättyy selvästi muualle kuin pyydettiin', () => {
     const to = { x: 10, y: 10 }, path = (x: number) => [{ x: 0, y: 10 }, { x, y: 10 }];
@@ -93,20 +87,6 @@ describe('pikavalinnat ja esikatselu', () => {
     expect(routeMisses(path(6), to, 'fight')).toBe(true);
     expect(routeMisses(path(6), to, 'attack')).toBe(false); // alueelle pääsee
     expect(routeMisses(path(3), to, 'attack')).toBe(true);
-  });
-});
-
-describe('reitti', () => {
-  it('kerää pisteet yhdeksi käskyksi', () => {
-    let d = extendDraft(null, 'move', { x: 1, y: 1 });
-    d = extendDraft(d, 'move', { x: 2, y: 2 });
-    d = extendDraft(d, 'attack', { x: 3, y: 3 }, 9);
-    expect(draftIntent(d!)).toEqual({ type: 'attack', points: [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }], targetId: 9 });
-    expect(extendDraft(d, 'move', { x: 4, y: 4 })).toBeNull();
-  });
-  it('fight säilyy, vaikka reitti jatkuu', () => {
-    const d = extendDraft(extendDraft(null, 'fight', { x: 1, y: 1 }), 'move', { x: 2, y: 2 });
-    expect(d).toMatchObject({ type: 'fight', points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] });
   });
 });
 
@@ -125,7 +105,7 @@ describe('yhteenveto', () => {
   it('muistaa kaukaiselle lähetetyn muutoksen vahvistukseen asti', () => {
     const near = unit('swordsman'), far = unit('swordsman', { live: false });
     const req = new Map<number, Requested>();
-    const spec = buildCommand([near, far], { type: 'stance', stance: 'fireAtWill' }, 1)!;
+    const spec = buildCommand([near, far], { type: 'stance', stance: 'fireAtWill' })!;
     noteRequest(req, [near, far], spec);
     expect([...req.keys()]).toEqual([far.id]);
     far.awaiting = true;
@@ -138,6 +118,22 @@ describe('yhteenveto', () => {
     far.awaiting = false;
     pruneRequests(req, [near, far]);
     expect(req.size).toBe(0);
+  });
+  it('palaa kotiin: sekalainen valinta, matkalla oleva muutos ja vahvistus', () => {
+    const near = unit('swordsman'), far = unit('scout', { live: false, returnHome: true, awaiting: true });
+    const req = new Map<number, Requested>();
+    expect(summarize([near, far]).returnHome).toMatchObject({ count: 1, of: 2, tally: 'some' });
+    expect(nextReturnHome([near, far], req)).toBe(true);
+    expect(nextReturnHome([far], req)).toBe(false);
+    noteRequest(req, [near, far], buildCommand([near, far], { type: 'returnHome', on: false })!);
+    expect(nextReturnHome([far], req)).toBe(true);
+    expect(summarize([near, far], req).returnHome).toMatchObject({ onWayOn: 0, onWayOff: 1 });
+    pruneRequests(req, [near, { ...far, returnHome: false }]);
+    expect(req.size).toBe(0);
+  });
+  it('työ näkyy liikkumisen sijasta, mutta taistelu ja este ensin', () => {
+    const s = summarize([unit('worker', { job: 'gold', state: 'moving' }), unit('worker', { job: 'gold' }), unit('worker', { job: 'wood', state: 'blocked' }), unit('commander', { job: 'build' })]);
+    expect(s.states).toEqual([{ state: 'blocked', count: 1 }, { state: 'build', count: 1 }, { state: 'gold', count: 2 }]);
   });
   it('fight kytkeytyy ensin kaikille ja vasta sitten pois', () => {
     const a = unit('swordsman', { fight: true }), b = unit('swordsman');

@@ -1,17 +1,21 @@
 // Testikenttä: tyhjä maa, jonka testi itse muokkaa. Käyttää samaa askelta kuin oikea ottelu.
 import { addGhost, commandUnits, createBelief, observe, planRoute, type Belief } from '../src/sim/belief';
 import { drawDisc, emptyChart } from '../src/sim/chart';
+import { addBuilding, finishBuilding } from '../src/sim/buildings';
+import { createWaves } from '../src/sim/enemy';
 import { Rng } from '../src/sim/rng';
 import { updateRoutes } from '../src/sim/routes';
 import type { Scenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
-import { MAP_SIZE, T, idx, type CommandSpec, type GameView, type Team, type UnitKind, type Vec } from '../src/sim/types';
+import { MAP_SIZE, T, idx, type BuildingKind, type CommandSpec, type GameView, type Team, type UnitKind, type Vec } from '../src/sim/types';
 import { buildView } from '../src/sim/view';
-import { addUnit, type Unit, type World } from '../src/sim/world';
+import { addUnit, createWorld, type Building, type Unit, type World } from '../src/sim/world';
 
 export interface Arena {
   s: Scenario; w: World; b: Belief;
   put(team: Team, kind: UnitKind, x: number, y: number): Unit;
+  /** Valmis rakennus ilman hintaa. (x, y) on vasen yläruutu. */
+  raise(kind: BuildingKind, x: number, y: number): Building;
   command(spec: Partial<CommandSpec> & { unitIds: number[] }): void;
   preview(us: { id: number }[], ...points: Vec[]): Vec[];
   run(steps: number, each?: () => void): void;
@@ -30,16 +34,18 @@ export function river(t: Uint8Array): void {
 }
 export const FAKE: number[] = [15, 16].flatMap((y) => [40, 41, 42, 43].map((x) => idx(x, y)));
 
-/** chart: 'true' = kartta tunnetaan, 'blank' = vain linnan ympäristö. */
-export function arena(chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Array) => void, lie?: (chart: Uint8Array) => void): Arena {
+/**
+ * chart: 'true' = kartta tunnetaan, 'blank' = vain tukikohdan ympäristö.
+ * Pelaajan valmis päärakennus on ruuduissa 14..16, keskikohta (15.5, 15.5), ja kuningas sen vieressä. Hyökkäyksiä ei tule.
+ */
+export function arena(chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Array) => void, lie?: (chart: Uint8Array) => void, opts: { main?: boolean; mines?: Vec[] } = {}): Arena {
   const terrain = full();
   shape?.(terrain);
   const bases: [Vec, Vec] = [{ x: 15.5, y: 15.5 }, { x: 80.5, y: 80.5 }];
-  for (const b of bases) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) terrain[idx(b.x - 0.5 + dx, b.y - 0.5 + dy)] = T.KEEP;
-  const w: World = {
-    tick: 0, rng: new Rng('kenttä'), terrain, bases, commanders: [null!, null!], units: [], byId: new Map(),
-    nextId: 1, nextSeq: 1, hits: [], fallen: [], scoutHomes: [{ x: 13.5, y: 14.5 }, { x: 13.5, y: 15.5 }, { x: 13.5, y: 16.5 }],
-  };
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) terrain[idx(80 + dx, 80 + dy)] = T.KEEP;
+  const mines = opts.mines ?? [];
+  for (const m of mines) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) terrain[idx(m.x + dx, m.y + dy)] = T.MINE;
+  const w = createWorld(terrain, bases, mines, new Rng('kenttä'));
   const chart = emptyChart();
   drawDisc(chart, terrain, bases[0].x, bases[0].y, chartKind === 'true' ? 200 : 13, 0);
   lie?.(chart.terrain);
@@ -47,7 +53,7 @@ export function arena(chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Arr
   w.commanders[0].stance = 'whenAttacked';
   w.commanders[1].rooted = true;
   const b = createBelief(chart);
-  const s: Scenario = { world: w, belief: b, patrols: [], deception: { fakeBridgeTiles: [], fakeMarks: [], removedMarks: 0 } };
+  const s: Scenario = { world: w, belief: b, patrols: [], waves: { ...createWaves(), nextAt: Infinity }, envoy: null };
   const a: Arena = {
     s, w, b, result: null,
     put(team, kind, x, y) {
@@ -57,6 +63,13 @@ export function arena(chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Arr
       observe(w, b);
       updateRoutes(w, b);
       return u;
+    },
+    raise(kind, x, y) {
+      const o = addBuilding(w, kind, x, y);
+      finishBuilding(w, o);
+      observe(w, b);
+      w.news = []; w.changed = [];
+      return o;
     },
     command(spec) {
       commandUnits(w, b, { kind: 'move', points: [], strength: 1, ...spec });
@@ -71,7 +84,9 @@ export function arena(chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Arr
     own: (u) => a.view().own.find((o) => o.id === u.id),
     texts: () => b.log.map((l) => l.text),
   };
-  a.put(0, 'swordsman', 15.5, 19.5); // ettei ottelu lopu joukkojen loppumiseen
+  if (opts.main ?? true) a.raise('main', 14, 14);
+  observe(w, b);
+  b.log = [];
   return a;
 }
 export const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);

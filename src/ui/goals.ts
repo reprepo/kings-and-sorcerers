@@ -1,0 +1,46 @@
+// Alun ohjaus: yksi lyhyt tavoite kerrallaan. Puhdas logiikka, ei DOMia.
+import { BUILDINGS } from '../sim/data';
+import type { GameView } from '../sim/types';
+import { isSoldier } from './logic';
+
+export interface Goal { title: string; how: string }
+type Info = Pick<GameView, 'own' | 'buildings' | 'resources'>;
+export const GOAL_COUNT = 5;
+
+const ready = (v: Info, kind: string): boolean => v.buildings.some((b) => b.kind === kind && b.progress >= 1);
+const count = (v: Info, f: (k: GameView['own'][number]) => boolean): number => v.own.filter(f).length;
+const DONE: readonly ((v: Info) => boolean)[] = [
+  (v) => ready(v, 'main'),
+  (v) => count(v, (u) => u.kind === 'worker') >= 3,
+  (v) => ready(v, 'farm') && ready(v, 'barracks'),
+  (v) => count(v, (u) => isSoldier(u.kind)) >= 3,
+];
+
+/** Tavoitteen numero. Ei palaa taaksepäin, vaikka rakennus tuhoutuisi. */
+export function goalIndex(v: Info, reached: number): number {
+  let i = reached;
+  while (i < DONE.length && DONE[i]!(v)) i++;
+  return i;
+}
+
+export function goalText(v: Info, i: number): Goal {
+  switch (i) {
+    case 0: {
+      const site = v.buildings.find((b) => b.kind === 'main');
+      const how = !site ? 'Paina alhaalta vasemmalta Päärakennus ja klikkaa sitten paikka kartalta.'
+        : site.builders > 0 ? 'Rakennus on tekeillä. Kuninkaan pitää pysyä paikalla, kunnes se on valmis.'
+          : 'Rakentaminen on kesken. Valitse kuningas ja paina Auta rakentamaan.';
+      return { title: 'Rakenna päärakennus kaivoksen viereen', how };
+    }
+    case 1: return { title: 'Kouluta työläisiä', how: 'Klikkaa päärakennusta ja paina Työläinen. Uudet työläiset hakevat kultaa itse.' };
+    case 2: {
+      const need = (['farm', 'barracks'] as const).filter((k) => !v.buildings.some((b) => b.kind === k)).map((k) => BUILDINGS[k].cost.wood);
+      const how = !need.length ? 'Odota, että rakennukset valmistuvat. Useampi työläinen rakentaa nopeammin.'
+        : v.resources.wood < Math.min(...need) ? 'Tarvitset puuta. Valitse työläinen ja paina Hae puuta.'
+          : 'Valitse työläinen ja paina Maatila tai Parakit. Maatila tuo lisää ruokaa.';
+      return { title: 'Rakenna maatila ja parakit', how };
+    }
+    case 3: return { title: 'Kouluta sotilaita', how: 'Klikkaa parakkeja ja paina Miekkamies tai Jousimies.' };
+    default: return { title: 'Etsi vihollisen kuningas', how: 'Kouluta scout ja lähetä se tutkimaan karttaa. Voitat, kun vihollisen kuningas kuolee.' };
+  }
+}

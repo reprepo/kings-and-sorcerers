@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import type { OwnView, UnitKind } from '../src/sim/types';
+import type { StepIntent } from '../src/ui/logic';
+import { buildSpecs, isEndless, knownQueue, overlapsQueued, pathFrom, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
+
+let id = 0;
+const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
+  id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
+  job: null, carrying: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, ...o,
+});
+const sword = unit('swordsman'), far = unit('archer', { live: false }), scout = unit('scout'), boss = unit('commander'), worker = unit('worker'), mess = unit('messenger');
+const p = { x: 5.5, y: 6.5 }, q = { x: 20.5, y: 21.5 };
+const step = (intent: StepIntent, strength: Step['strength'] = 1, othersMove = false): Step => ({ intent, strength, othersMove });
+const one = (units: OwnView[], intent: StepIntent, strength: Step['strength'] = 1) => buildSpecs(units, [step(intent, strength)], false);
+
+describe('yksi käsky', () => {
+  it('liike koskee kaikkia paitsi lähettiä eikä muuta fightia', () => {
+    expect(one([sword, scout, boss, mess, far], { type: 'move', at: p }, 2))
+      .toEqual([{ unitIds: [sword.id, scout.id, boss.id, far.id], kind: 'move', points: [p], strength: 2 }]);
+    expect(one([mess], { type: 'move', at: p })).toEqual([]);
+  });
+  it('Fight on liike, joka kytkee fightin', () => {
+    expect(one([sword, scout], { type: 'fight', at: p }, 3)).toEqual([{ unitIds: [sword.id, scout.id], kind: 'move', points: [p], strength: 3, fight: true }]);
+    expect(one([scout], { type: 'fight', at: p }, 3)).toEqual([{ unitIds: [scout.id], kind: 'move', points: [p], strength: 1 }]);
+  });
+  it('hyökkäykseen lähtevät vain aseelliset, ja kohde kulkee mukana', () => {
+    expect(one([sword, scout, boss], { type: 'attack', at: p, targetId: 77 })).toEqual([{ unitIds: [sword.id, boss.id], kind: 'attack', points: [p], strength: 1, targetId: 77 }]);
+    expect(one([scout], { type: 'attack', at: p })).toEqual([]);
+  });
+  it('hakeminen koskee työläisiä, ja kuningas auttaa vain työläisen aloittamaa rakennusta', () => {
+    const units = [worker, boss, sword];
+    expect(one(units, { type: 'gather', at: p, what: 'gold' }, 3)).toEqual([{ unitIds: [worker.id], kind: 'gather', points: [p], strength: 1 }]);
+    expect(one(units, { type: 'build', building: 'farm', at: { x: 3, y: 4 } })).toMatchObject([{ unitIds: [worker.id, boss.id], kind: 'build', points: [{ x: 3, y: 4 }], building: 'farm' }]);
+    expect(one([boss], { type: 'build', building: 'farm', at: p })).toEqual([]);
+    expect(one([boss], { type: 'build', building: 'main', at: p })).toHaveLength(1);
+    expect(one(units, { type: 'assist', buildingId: 4, at: p })).toMatchObject([{ unitIds: [worker.id, boss.id], kind: 'assist', points: [], buildingId: 4 }]);
+  });
+  it('pisteet pysyvät kartalla, ja pelkkien scoutien voimakkuus on normaali', () => {
+    expect(one([scout], { type: 'move', at: { x: -4, y: 200 } }, 3)).toMatchObject([{ strength: 1, points: [{ x: 0.5, y: 95.5 }] }]);
+  });
+});
+
+describe('käskyjono', () => {
+  it('kerätyt käskyt lähtevät yhtenä, ja jokaisella on oma voimakkuutensa', () => {
+    expect(buildSpecs([sword, far], [step({ type: 'fight', at: p }, 1), step({ type: 'move', at: q }, 3), step({ type: 'attack', at: p }, 2)], true)).toEqual([{
+      unitIds: [sword.id, far.id], kind: 'move', points: [p], strength: 1, fight: true, append: true,
+      then: [{ kind: 'move', points: [q], strength: 3 }, { kind: 'attack', points: [p], strength: 2 }],
+    }]);
+  });
+  it('jokainen joukko saa vain sille sopivat vaiheet', () => {
+    const specs = buildSpecs([sword, scout], [step({ type: 'move', at: p }), step({ type: 'attack', at: q })], true);
+    expect(specs.map((s) => [s.unitIds, 1 + (s.then?.length ?? 0)])).toEqual([[[sword.id], 2], [[scout.id], 1]]);
+    expect(buildSpecs([scout], [step({ type: 'attack', at: q })], true)).toEqual([]);
+  });
+  it('oikea klikkaus kaivokseen vie muut samaan paikkaan', () => {
+    expect(buildSpecs([worker, sword], [step({ type: 'gather', at: p, what: 'gold' }, 2, true)], false)).toMatchObject([
+      { unitIds: [worker.id], kind: 'gather', strength: 1 }, { unitIds: [sword.id], kind: 'move', points: [p], strength: 2 },
+    ]);
+  });
+  it('haku on aina viimeinen', () => {
+    expect(isEndless([step({ type: 'move', at: p })])).toBe(false);
+    expect(isEndless([step({ type: 'move', at: p }), step({ type: 'gather', at: p, what: 'wood' })])).toBe(true);
+  });
+  it('kerätyt rakennukset varaavat hintansa ja paikkansa', () => {
+    const farm = step({ type: 'build', building: 'farm', at: { x: 10, y: 10 } });
+    expect(unreserved({ gold: 100, wood: 70, foodUsed: 1, foodCap: 2 }, [farm, step({ type: 'move', at: p })])).toEqual({ gold: 40, wood: 10, foodUsed: 1, foodCap: 2 });
+    expect(overlapsQueued([farm], 'main', { x: 8, y: 8 }, 'ok')).toBe('blocked');
+    expect(overlapsQueued([farm], 'main', { x: 7, y: 8 }, 'ok')).toBe('ok');
+    expect(overlapsQueued([], 'main', { x: 8, y: 8 }, 'unknown')).toBe('unknown');
+    expect(stepPlace(farm.intent)).toEqual({ x: 11, y: 11 });
+  });
+  it('nimet ja valittujen tiedetty jono', () => {
+    expect([stepLabel({ type: 'fight', at: p }), stepLabel({ type: 'gather', at: p, what: 'wood' }), stepLabel({ type: 'build', building: 'barracks', at: p })])
+      .toEqual(['Fight', 'Hae puuta', 'Rakenna parakit']);
+    const gold = { resource: () => 'gold' as const, building: () => null };
+    const queue: OwnView['queue'] = [{ kind: 'build', at: p, building: 'farm' }, { kind: 'gather', at: q }];
+    const units = [unit('worker', { queue }), unit('worker', { queue }), unit('worker', { queue: [{ kind: 'move', at: p }] }), unit('worker')];
+    expect(knownQueue(units, [], gold)).toEqual({ count: 2, labels: ['Rakenna maatila', 'Hae kultaa'] });
+    expect(knownQueue([unit('worker')], [], gold)).toBeNull();
+    // Nykyinen käsky on ensimmäisenä, kuten kartalla.
+    const route = { kind: 'move' as const, path: [], unitIds: [units[0]!.id], confirmed: true, stops: [{ at: p, kind: 'build' as const }, ...queue] };
+    expect(knownQueue(units, [route], { resource: () => 'wood', building: () => 'barracks' })).toEqual({ count: 1, labels: ['Rakenna parakit', 'Rakenna maatila', 'Hae puuta'] });
+  });
+  it('fight-vaihe näkyy listassa nimellä Fight, sekä nykyisenä että jonossa', () => {
+    const u = unit('swordsman', { queue: [{ kind: 'move', at: q }, { kind: 'move', at: p, fight: true }] });
+    const route = { kind: 'move' as const, path: [], unitIds: [u.id], confirmed: true, stops: [{ at: p, kind: 'move' as const, fight: true }, ...u.queue] };
+    expect(knownQueue([u], [route], { resource: () => null, building: () => null })!.labels).toEqual(['Fight', 'Liiku', 'Fight']);
+  });
+  it('esikatselu alkaa siitä, mihin nykyiset käskyt päättyvät', () => {
+    const path = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }];
+    expect(pathFrom(path, { x: 4, y: 0.5 })).toEqual([{ x: 4, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]);
+    expect(pathFrom(path, { x: 10, y: 0 })).toEqual([{ x: 10, y: 0 }, { x: 10, y: 10 }]);
+    expect(pathFrom([], p)).toEqual([]);
+  });
+});

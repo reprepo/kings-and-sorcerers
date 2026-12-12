@@ -1,7 +1,8 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
-import type { CommandSpec, OwnView, Stance, Strength, UnitKind, UnitState, Vec } from '../sim/types';
+import type { BuildingKind, CommandSpec, OwnView, Stance, UnitKind, UnitState, Vec } from '../sim/types';
+import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
 export const isSoldier = (k: UnitKind): boolean => k === 'swordsman' || k === 'archer';
@@ -24,12 +25,15 @@ export function pickNearest<U extends { sx: number; sy: number }>(units: readonl
   return best;
 }
 
-/** Laatikon sisällä olevat. Komentaja tulee mukaan vain, jos muita ei ole, jottei häntä lähetetä rintamalle vahingossa. */
+/** Laatikon sisällä olevat. Kuningas tulee mukaan vain, jos muita ei ole, jottei häntä lähetetä rintamalle vahingossa.
+ *  Työläiset jäävät pois, jos mukana on sotilaita, jotta työ ei keskeydy vahingossa. Ilman sotilaita työläiset
+ *  valitaan ilman scouteja, jotka odottelevat usein samassa paikassa. */
 export function pickBox(units: readonly ScreenUnit[], box: Box): number[] {
   const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
   const y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
   const inside = units.filter((u) => isCommandable(u.kind) && u.sx >= x0 && u.sx <= x1 && u.sy >= y0 && u.sy <= y1);
-  const troops = inside.filter((u) => u.kind !== 'commander');
+  const soldiers = inside.some((u) => isSoldier(u.kind)), workers = !soldiers && inside.some((u) => u.kind === 'worker');
+  const troops = inside.filter((u) => (workers ? u.kind === 'worker' : u.kind !== 'commander' && u.kind !== 'worker'));
   return (troops.length ? troops : inside).map((u) => u.id);
 }
 
@@ -50,26 +54,36 @@ export function applySelection(current: ReadonlySet<number>, hit: readonly numbe
 
 export const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>): boolean => a.size === b.size && [...a].every((id) => b.has(id));
 
-/** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Komentaja jää pois. */
+/** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Kuningas jää pois. */
 export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u) => isSoldier(u.kind)).map((u) => u.id);
 
-/** Seuraava yhteydessä oleva joutilas scout nykyisen valinnan jälkeen. */
-export function nextIdleScout(own: readonly OwnView[], selected: ReadonlySet<number>): OwnView | null {
-  const idle = own.filter((u) => u.kind === 'scout' && u.live && u.state === 'idle').sort((a, b) => a.id - b.id);
+/** Yhteydessä olevat, joilla ei ole tehtävää. */
+export const idleUnits = (own: readonly OwnView[], kind: 'scout' | 'worker'): OwnView[] =>
+  own.filter((u) => u.kind === kind && u.live && u.state === 'idle' && u.job === null).sort((a, b) => a.id - b.id);
+
+/** Seuraava joutilas nykyisen valinnan jälkeen. */
+export function nextIdle(own: readonly OwnView[], kind: 'scout' | 'worker', selected: ReadonlySet<number>): OwnView | null {
+  const idle = idleUnits(own, kind);
   if (!idle.length) return null;
   const at = idle.findIndex((u) => selected.has(u.id));
   return idle[(at + 1) % idle.length] ?? null;
 }
 
 // ---- Käskyt ----
+/** Käskyt, joilla on paikka. Nämä voi panna jonoon. Rakennuksen at on vasen yläruutu. */
+export type StepIntent =
+  | { type: 'move' | 'fight'; at: Vec }
+  | { type: 'attack'; at: Vec; targetId?: number }
+  | { type: 'gather'; at: Vec; what: Resource }
+  | { type: 'build'; building: BuildingKind; at: Vec }
+  | { type: 'assist'; buildingId: number; at: Vec };
+/** Käskyt, jotka vaikuttavat heti ja koko jonoon. */
 export type Intent =
-  | { type: 'move'; points: Vec[] }
-  | { type: 'fight'; points: Vec[] }
-  | { type: 'attack'; points: Vec[]; targetId?: number }
   | { type: 'stop' }
   | { type: 'query' }
   | { type: 'stance'; stance: Stance }
-  | { type: 'fightMode'; on: boolean };
+  | { type: 'fightMode'; on: boolean }
+  | { type: 'returnHome'; on: boolean };
 
 export function clampToMap(p: Vec): Vec {
   const c = (v: number): number => Math.min(MAP_SIZE - 0.5, Math.max(0.5, v));
@@ -77,86 +91,64 @@ export function clampToMap(p: Vec): Vec {
 }
 
 /** Joukot, joita käsky koskee. Aseettomia ei lähetetä hyökkäämään, ja tilannetta kysytään vain kaukaisilta. */
-export function recipients(units: readonly OwnView[], type: Intent['type']): OwnView[] {
+export function recipients(units: readonly OwnView[], type: Intent['type'] | StepIntent['type'], building: BuildingKind = 'main'): OwnView[] {
+  if (type === 'build' && !units.some((u) => canStart(u.kind, building))) return [];
   return units.filter((u) => {
     if (!isCommandable(u.kind)) return false;
+    if (type === 'gather') return u.kind === 'worker';
+    if (type === 'build' || type === 'assist') return isBuilder(u.kind); // kuningas auttaa työläisen aloittamaa
     if (type === 'attack' || type === 'stance' || type === 'fightMode') return isArmed(u.kind);
-    if (type === 'fight') return true; // scoutit kulkevat mukana
+    if (type === 'fight') return true; // scoutit ja työläiset kulkevat mukana
     if (type === 'query') return !u.live;
     return true;
   });
 }
 
-/** Rakentaa käskyn valituille, tai null, jos käsky ei koske ketään. */
-export function buildCommand(units: readonly OwnView[], intent: Intent, strength: Strength): CommandSpec | null {
-  const to = recipients(units, intent.type);
-  if (!to.length) return null;
-  const unitIds = to.map((u) => u.id);
-  // Voimakkuus koskee vain taistelujoukkojen matkaa.
-  const s: Strength = to.some((u) => isArmed(u.kind)) ? strength : 1;
+/** Rakentaa heti vaikuttavan käskyn valituille, tai null, jos käsky ei koske ketään. Muut käskyt: queue.ts. */
+export function buildCommand(units: readonly OwnView[], intent: Intent): CommandSpec | null {
+  const unitIds = recipients(units, intent.type).map((u) => u.id);
+  if (!unitIds.length) return null;
+  const spec = { unitIds, points: [], strength: 1 as const };
   switch (intent.type) {
-    case 'move':
-    case 'fight': {
-      if (!intent.points.length) return null;
-      const spec: CommandSpec = { unitIds, kind: 'move', points: intent.points.map(clampToMap), strength: s };
-      if (intent.type === 'fight' && to.some((u) => isArmed(u.kind))) spec.fight = true;
-      return spec;
-    }
-    case 'attack': {
-      if (!intent.points.length) return null;
-      const spec: CommandSpec = { unitIds, kind: 'attack', points: intent.points.map(clampToMap), strength: s };
-      if (intent.targetId !== undefined) spec.targetId = intent.targetId;
-      return spec;
-    }
-    case 'stop': return { unitIds, kind: 'stop', points: [], strength: s };
-    case 'query': return { unitIds, kind: 'none', points: [], strength: s };
-    case 'stance': return { unitIds, kind: 'none', points: [], strength: s, stance: intent.stance };
-    case 'fightMode': return { unitIds, kind: 'none', points: [], strength: s, fight: intent.on };
+    case 'stop': return { ...spec, kind: 'stop' };
+    case 'query': return { ...spec, kind: 'none' };
+    case 'stance': return { ...spec, kind: 'none', stance: intent.stance };
+    case 'fightMode': return { ...spec, kind: 'none', fight: intent.on };
+    case 'returnHome': return { ...spec, kind: 'none', returnHome: intent.on };
   }
 }
 
-// ---- Shiftillä kerättävä reitti ----
-export interface Draft { points: Vec[]; type: 'move' | 'fight' | 'attack'; targetId?: number }
-
-/** Lisää pisteen reittiin. Hyökkäys on aina viimeinen piste, joten sen jälkeen palautetaan null. */
-export function extendDraft(draft: Draft | null, type: Draft['type'], at: Vec, targetId?: number): Draft | null {
-  if (draft?.type === 'attack') return null;
-  const next: Draft = {
-    points: [...(draft?.points ?? []), clampToMap(at)],
-    type: type === 'move' && draft ? draft.type : type,
-  };
-  if (type === 'attack' && targetId !== undefined) next.targetId = targetId;
-  return next;
-}
-
-export const draftIntent = (d: Draft): Intent =>
-  d.type === 'attack' ? { type: 'attack', points: d.points, targetId: d.targetId } : { type: d.type, points: d.points };
-
 // ---- Reitin esikatselu ----
 /** Päättyykö kartasta laskettu reitti selvästi muualle kuin pyydettiin. Hyökkäykselle riittää, että alueelle pääsee. */
-export function routeMisses(path: readonly Vec[], to: Vec, type: Draft['type']): boolean {
+export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['type']): boolean {
   const end = path[path.length - 1];
-  return !end || Math.hypot(end.x - to.x, end.y - to.y) > (type === 'attack' ? ATTACK_AREA_RADIUS : 2.5);
+  return !end || Math.hypot(end.x - to.x, end.y - to.y) > (type === 'attack' ? ATTACK_AREA_RADIUS : type === 'move' || type === 'fight' ? 2.5 : 4);
 }
 
 // ---- Valinnan yhteenveto paneelia varten ----
 /** Vielä vahvistamattomat pyynnöt: mitä kaukaisen joukon tilaksi on käsketty. */
-export interface Requested { stance?: Stance; fight?: boolean }
+export interface Requested { stance?: Stance; fight?: boolean; returnHome?: boolean }
 export type Tally = 'all' | 'some' | 'none';
+export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
+/** Mitä joukko tekee pelaajalle näytettynä: työ kertoo enemmän kuin liikkuminen. */
+export type Activity = UnitState | 'gold' | 'wood' | 'build';
+export const activity = (u: Pick<OwnView, 'state' | 'job'>): Activity =>
+  u.state === 'fighting' || u.state === 'blocked' ? u.state : u.job ?? u.state;
 export interface Summary {
   total: number;
   kinds: { kind: UnitKind; units: OwnView[] }[];
   hp: number; maxHp: number;
   live: number; known: number; missing: number; awaiting: number;
-  states: { state: UnitState; count: number }[];
+  states: { state: Activity; count: number }[];
   armed: number;
   stance: Record<Stance, { count: number; tally: Tally; onWay: number }>;
-  fight: { count: number; tally: Tally; onWayOn: number; onWayOff: number };
+  fight: Switch;
+  returnHome: Switch;
 }
 
 export const STANCES: readonly Stance[] = ['fireAtWill', 'whenAttacked', 'dontAttack'];
-const KIND_ORDER: readonly UnitKind[] = ['commander', 'swordsman', 'archer', 'scout', 'messenger'];
-const STATE_ORDER: readonly UnitState[] = ['fighting', 'blocked', 'moving', 'idle'];
+const KIND_ORDER: readonly UnitKind[] = ['commander', 'swordsman', 'archer', 'scout', 'worker', 'messenger'];
+const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'gold', 'wood', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 
 export function summarize(units: readonly OwnView[], requested: ReadonlyMap<number, Requested> = new Map()): Summary {
@@ -166,7 +158,13 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     const count = armed.filter((u) => u.stance === s).length;
     return { count, tally: tally(count, armed.length), onWay: req.filter((r) => r?.stance === s).length };
   };
-  const fighting = armed.filter((u) => u.fight).length;
+  const toggle = (of: readonly OwnView[], key: 'fight' | 'returnHome'): Switch => {
+    const count = of.filter((u) => u[key]).length, asked = of.map((u) => requested.get(u.id)?.[key]);
+    return {
+      count, of: of.length, tally: tally(count, of.length),
+      onWayOn: asked.filter((v) => v === true).length, onWayOff: asked.filter((v) => v === false).length,
+    };
+  };
   return {
     total: units.length,
     kinds: KIND_ORDER.map((kind) => ({ kind, units: units.filter((u) => u.kind === kind) })).filter((k) => k.units.length),
@@ -176,14 +174,11 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     known: units.filter((u) => !u.live && !u.missing).length,
     missing: units.filter((u) => !u.live && u.missing).length,
     awaiting: units.filter((u) => u.awaiting).length,
-    states: STATE_ORDER.map((state) => ({ state, count: units.filter((u) => u.state === state).length })).filter((s) => s.count),
+    states: STATE_ORDER.map((state) => ({ state, count: units.filter((u) => activity(u) === state).length })).filter((s) => s.count),
     armed: armed.length,
     stance: { fireAtWill: stanceOf('fireAtWill'), whenAttacked: stanceOf('whenAttacked'), dontAttack: stanceOf('dontAttack') },
-    fight: {
-      count: fighting, tally: tally(fighting, armed.length),
-      onWayOn: req.filter((r) => r?.fight === true).length,
-      onWayOff: req.filter((r) => r?.fight === false).length,
-    },
+    fight: toggle(armed, 'fight'),
+    returnHome: toggle(units, 'returnHome'),
   };
 }
 
@@ -191,15 +186,19 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
 export function nextFight(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
   return !units.filter((u) => isArmed(u.kind)).every((u) => requested.get(u.id)?.fight ?? u.fight);
 }
+export function nextReturnHome(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
+  return !units.every((u) => requested.get(u.id)?.returnHome ?? u.returnHome);
+}
 
 /** Kirjaa kaukaisille lähetetyn tilan muutoksen. */
 export function noteRequest(requested: Map<number, Requested>, own: readonly OwnView[], spec: CommandSpec): void {
-  if (spec.stance === undefined && spec.fight === undefined) return;
+  if (spec.stance === undefined && spec.fight === undefined && spec.returnHome === undefined) return;
   for (const u of own) {
     if (u.live || !spec.unitIds.includes(u.id)) continue;
     const r: Requested = { ...requested.get(u.id) };
     if (spec.stance !== undefined) r.stance = spec.stance;
     if (spec.fight !== undefined) r.fight = spec.fight;
+    if (spec.returnHome !== undefined) r.returnHome = spec.returnHome;
     requested.set(u.id, r);
   }
 }
@@ -214,7 +213,8 @@ export function pruneRequests(requested: Map<number, Requested>, own: readonly O
     // Muu käsky voi olla vielä matkalla, vaikka tämä muutos on jo vahvistettu.
     if (r.stance === u.stance) delete r.stance;
     if (r.fight === u.fight) delete r.fight;
-    if (r.stance === undefined && r.fight === undefined) requested.delete(id);
+    if (r.returnHome === u.returnHome) delete r.returnHome;
+    if (!Object.keys(r).length) requested.delete(id);
   }
 }
 

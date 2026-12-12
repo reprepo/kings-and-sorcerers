@@ -1,8 +1,9 @@
 // Reitit ja esikatselu. Viiva koostuu kynänvedoista (kuvat art.ts:ssä), jotka lasketaan määränpäästä taaksepäin:
 // vedot pysyvät paikallaan, kun joukko kulkee, ja viiva vain lyhenee joukon päästä.
 import { Container, Particle, ParticleContainer, Rectangle } from 'pixi.js';
-import { MAP_SIZE, type GameView, type Vec } from '../sim/types';
+import { MAP_SIZE, type GameView, type RouteView, type Vec } from '../sim/types';
 import { DASHES, type Art, type ArtName, type Piece } from './art';
+import type { StopIcon } from './drawings';
 import { U } from './ground';
 import { hash } from './pen';
 import type { Overlay } from './renderer';
@@ -22,7 +23,10 @@ const sway = (p: Vec): Vec => ({
 
 /** Reitin alku siirretään kohtaan from ja jo kuljettu osa jätetään pois. */
 function startAt(path: readonly Vec[], from: Vec): Vec[] {
-  const near = path.slice(1).map((b, i) => {
+  // Jonon reitti voi palata takaisin joukon luo, joten vain alkumatka kelpaa.
+  let last = 1;
+  for (let s = gap(path[0], path[1]); last < path.length - 1 && s < 6; last++) s += gap(path[last], path[last + 1]);
+  const near = path.slice(1, last + 1).map((b, i) => {
     const a = path[i], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy || 1;
     const t = Math.max(0, Math.min(1, ((from.x - a.x) * dx + (from.y - a.y) * dy) / l));
     return Math.hypot(from.x - a.x - dx * t, from.y - a.y - dy * t);
@@ -55,10 +59,69 @@ function trace(path: readonly Vec[]): { p: Vec; s: number }[] {
   return out;
 }
 
+// ---- Saman jonon yhdistäminen ----
+
+type Stop = RouteView['stops'][number];
+/** Jono sellaisena kuin viimeisenä tulevat joukot sen näkevät, ja siitä jo piirretyt viivat. */
+interface Queue { stops: Stop[]; lines: Vec[][]; chosen: boolean }
+
+const iconOf = (s: Stop): StopIcon => (s.kind === 'assist' ? 'build' : s.fight && s.kind === 'move' ? 'attack' : s.kind);
+const SAME = 1.3;        // tätä lähempänä olevat pysähdykset ovat sama paikka
+const alike = (a: Stop, b: Stop): boolean => iconOf(a) === iconOf(b) && gap(a.at, b.at) < SAME;
+
+/** Monesko jonon vaihe on tämän reitin ensimmäinen. -1 = eri jono. */
+function offsetIn(q: readonly Stop[], stops: readonly Stop[]): number {
+  let best = -1, most = 0;
+  for (let d = q.length - 1; d >= 0; d--) {
+    const n = Math.min(stops.length, q.length - d);
+    if (n > most && stops.slice(0, n).every((s, i) => alike(s, q[d + i]))) { best = d; most = n; }
+  }
+  return best;
+}
+
+/** Polun taitekohta, jossa pysähdys on. */
+function cornerAt(path: readonly Vec[], at: Vec, from: number): number {
+  let best = path.length - 1, d = Infinity;
+  for (let i = from; i < path.length; i++) {
+    const q = gap(path[i], at);
+    if (q < 0.6) return i;
+    if (q < d) { d = q; best = i; }
+  }
+  return best;
+}
+
+/** Piste viivoilla, joka on lähimpänä annettua. */
+function nearestOn(lines: readonly Vec[][], p: Vec): { at: Vec; d: number } {
+  let at = p, d = Infinity;
+  for (const l of lines) for (let i = 0; i + 1 < l.length; i++) {
+    const a = l[i], dx = l[i + 1].x - a.x, dy = l[i + 1].y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    const q = { x: a.x + dx * t, y: a.y + dy * t }, e = gap(q, p);
+    if (e < d) { d = e; at = q; }
+  }
+  return { at, d };
+}
+
+/** Jättää pois loppuosan, joka kulkisi jo piirretyn viivan vieressä, ja liittää viivan siihen. */
+function joinTo(path: readonly Vec[], lines: readonly Vec[][]): { path: Vec[]; joined: boolean } {
+  const pts: Vec[] = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], n = Math.max(1, Math.ceil(gap(a, b) / 0.4));
+    for (let k = 1; k <= n; k++) pts.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  let k = pts.length;
+  while (k > 0 && nearestOn(lines, pts[k - 1]).d < 1.1) k--;
+  // Lyhyt mutka viivan vieressä näyttäisi vain piikiltä.
+  if (pts.every((p) => nearestOn(lines, p).d < 2)) return { path: [], joined: true };
+  if (k === pts.length) return { path: [...path], joined: false };
+  return { path: k === 0 ? [] : [...pts.slice(0, k), nearestOn(lines, pts[k]).at], joined: true };
+}
+
 interface Style { color: number; halo: number; haloAlpha: number; alpha: number; width: number; core: number; join: number; on: number; off: number; shift: number }
 
 export class RouteLayer {
   readonly view = new Container();
+  readonly top = new Container();  // numerot näkyvät yksiköiden ja rakennusten päällä
+  private numbers: Stamps;
   private lines: ParticleContainer;
   private halos: Particle[] = [];
   private inks: Particle[] = [];
@@ -79,6 +142,7 @@ export class RouteLayer {
     });
     const marks = new Container();
     this.ends = new Stamps(art, marks);
+    this.numbers = new Stamps(art, this.top);
     this.view.addChild(this.lines, marks);
   }
 
@@ -125,30 +189,87 @@ export class RouteLayer {
 
   frame(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number): void {
     this.nHalo = this.nInk = 0;
-    this.ends.begin();
+    this.ends.begin(); this.numbers.begin();
     const px = 1 / tilePx, mark = Math.max(1, 25 * px), tail = 0.42 * mark;
-    const done: { e: Vec; name: ArtName }[] = [];
+    const done: { e: Vec; name: ArtName }[] = [], spots: { x: number; y: number; n: number; kind: StopIcon; queue: Queue | null; at: Vec }[] = [];
+    /** Numeroitu pysähdys. Eri jonojen sama paikka saa yhden merkin, saman jonon eri vaiheet asettuvat rinnakkain. */
+    const numbered = (n: number, stop: Stop, queue: Queue | null, a: number): void => {
+      const kind = iconOf(stop), y = stop.at.y, size = mark * 0.94;
+      if (queue && spots.some((q) => q.queue !== queue && q.kind === kind && gap(q.at, stop.at) < SAME)) return;
+      let x = stop.at.x;
+      const taken = (): boolean => spots.some((q) => Math.hypot(q.x - x, q.y - y) < 0.9 * mark);
+      while (taken()) x += 0.4 * mark;
+      spots.push({ x, y, n, kind, queue, at: stop.at });
+      this.numbers.put(`stop.${queue ? 'sent' : 'preview'}.${kind}`, x, y, size, a);
+      const text = String(n), k = text.length > 1 ? 0.74 : 1;
+      for (let i = 0; i < text.length; i++) {
+        this.numbers.put(`digit.${Number(text[i])}`, x + (i - (text.length - 1) / 2) * 0.27 * size, y, size * k * 1.05, a, 0, queue ? CREAM : INK);
+      }
+    };
 
-    for (const r of view.routes) {
-      const chosen = r.unitIds.some((id) => o.selected.has(id));
-      if (!r.path.length || (r.confirmed && !chosen)) continue;
+    // Pisin jono ensin: muut saman jonon joukot ovat jo pidemmällä ja jakavat sen numerot ja viivan.
+    const shown = view.routes.map((r) => ({ r, chosen: r.unitIds.some((id) => o.selected.has(id)) }))
+      .filter(({ r, chosen }) => r.path.length > 0 && (chosen || !r.confirmed))
+      .sort((a, b) => Number(b.chosen) - Number(a.chosen) || (b.r.stops?.length ?? 0) - (a.r.stops?.length ?? 0) || Number(b.r.confirmed) - Number(a.r.confirmed));
+    const queues: Queue[] = [];
+    for (const { r, chosen } of shown) {
       const ids = new Set(r.unitIds), from = this.origin(view, ids, r.path, alpha);
       const path = r.path.length > 1 && from ? startAt(r.path, from) : r.path;
-      const e = path[path.length - 1], attack = r.kind === 'attack';
-      const strength = chosen ? 1 : 0.68;
-      if (path.length > 1) {
-        const base = Math.max(0.11, 2.4 * px) * (chosen ? 1.15 : 0.95);
-        this.draw(path, {
-          color: attack ? RED : INK, halo: CREAM, haloAlpha: 0.85, alpha: strength, width: base, core: 1.6, join: r.confirmed ? 1.2 : 0.5, shift: 0,
+      const e = path[path.length - 1], attack = r.kind === 'attack', stops = r.stops ?? [];
+      const line = (pts: readonly Vec[], end: number): void => {
+        if (pts.length < 2) return;
+        this.draw(pts, {
+          color: attack ? RED : INK, halo: CREAM, haloAlpha: 0.85, alpha: chosen ? 1 : 0.68, width: Math.max(0.11, 2.4 * px) * (chosen ? 1.15 : 0.95),
+          core: 1.6, join: r.confirmed ? 1.2 : 0.5, shift: 0,
           ...(r.confirmed ? { on: Math.max(0.5, 9 * px), off: Math.max(0.02, 0.4 * px) } : { on: Math.max(0.44, 8.5 * px), off: Math.max(0.36, 7 * px) }),
-        }, 0.3, tail);
+        }, 0.3, end);
+      };
+
+      /** Jonon vaiheet kohdasta i alkaen. Sama väli edestakaisin piirretään vain kerran. */
+      const legs = (stopsLeft: readonly Stop[], i: number, lines: Vec[][]): void => {
+        for (const s of stopsLeft) {
+          const to = cornerAt(path, s.at, Math.min(i + 1, path.length - 1));
+          if (to <= i) continue;
+          const back = joinTo(path.slice(i, to + 1), lines);
+          if (back.path.length > 1) {
+            const leg = joinTo(back.path.reverse(), lines).path.reverse();
+            line(leg, back.joined ? 0 : tail); lines.push(leg);
+          }
+          i = to;
+        }
+      };
+
+      let offset = -1;
+      const same = queues.find((q) => q.chosen === chosen && (offset = offsetIn(q.stops, stops)) >= 0);
+      if (same) {
+        const first = cornerAt(path, stops[0].at, path.length > 1 ? 1 : 0), shared = Math.min(stops.length, same.stops.length - offset);
+        const head = joinTo(path.slice(0, first + 1), same.lines);
+        line(head.path, head.joined ? 0 : tail);
+        same.lines.push(head.path);
+        if (shared < stops.length) { // tällä joukolla on vielä vaiheita yhteisen osan jälkeen
+          let i = first;
+          for (let k = 1; k < shared; k++) i = cornerAt(path, stops[k].at, Math.min(i + 1, path.length - 1));
+          legs(stops.slice(shared), i, same.lines);
+          same.stops.push(...stops.slice(shared));
+        }
+        continue;
       }
+      if (stops.length > 1 || (chosen && o.queued.length && stops.length)) {
+        const first = cornerAt(path, stops[0].at, path.length > 1 ? 1 : 0), lines = [path.slice(0, first + 1)];
+        line(lines[0], tail);
+        legs(stops.slice(1), first, lines);
+        queues.push({ stops: [...stops], lines, chosen });
+        continue;
+      }
+      line(path, tail);
       // Samaan paikkaan menevät joukot saavat yhteisen merkin.
-      const name: ArtName = attack ? 'goal.attack' : 'goal.move';
+      const fight = attack || !!stops[0]?.fight, name: ArtName = fight ? 'goal.attack' : 'goal.move';
       if (done.some((d) => d.name === name && gap(d.e, e) < 0.4)) continue;
       done.push({ e, name });
-      this.ends.put(name, e.x, e.y, mark * (attack ? 1.1 : 1), chosen ? 1 : 0.85, (hash(Math.round(e.x * 7), Math.round(e.y * 7)) - 0.5) * 0.3);
+      this.ends.put(name, e.x, e.y, mark * (fight ? 1.1 : 1), chosen ? 1 : 0.85, (hash(Math.round(e.x * 7), Math.round(e.y * 7)) - 0.5) * 0.3);
     }
+    for (const q of queues) q.stops.forEach((s, i) => numbered(i + 1, s, q, q.chosen ? 1 : 0.8));
+    const known = Math.max(0, ...queues.map((q) => (q.chosen ? q.stops.length : 0))); // lähettämättömien numerointi jatkuu tästä
 
     const pre = o.preview;
     if (pre && pre.path.length) {
@@ -161,9 +282,12 @@ export class RouteLayer {
           shift: 1 - (now / 620) % 1, // vedot kulkevat kohti määränpäätä
         }, 0.3, tail);
       }
-      this.ends.put(`goal.preview.${pre.kind}`, e.x, e.y, mark * (1 + 0.07 * Math.sin(now / 170)), 1);
+      // Kun hiiri ei osoita uutta kohtaa, viiva päättyy viimeiseen kerättyyn vaiheeseen.
+      const tip = o.queued[o.queued.length - 1];
+      if (!tip || gap(tip.at, e) > 0.6) this.ends.put(`goal.preview.${pre.kind}`, e.x, e.y, mark * (1 + 0.07 * Math.sin(now / 170)), 1);
     }
-    this.ends.end();
+    o.queued.forEach((q, i) => numbered(known + i + 1, q, null, 1));
+    this.ends.end(); this.numbers.end();
     this.commit();
   }
 

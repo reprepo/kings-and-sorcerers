@@ -1,9 +1,10 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
 import { findPath, lineClear } from './path';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS, type Vec } from './types';
-import { STATS, armorFactor, isArmed, isSoldier } from './units';
+import { STATS, armorFactor, isArmed } from './units';
 import { follow, halt, plan, steer } from './movement';
-import { dist, vec, type Unit, type World } from './world';
+import { centreOf, nearestPoint, rectDist, ringSpot } from './places';
+import { dist, vec, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat
 const ASSIST_RADIUS = 5;              // näin lähellä olevaa omaa autetaan
@@ -16,6 +17,7 @@ const PAUSE_REACH = 2;                // tauon aikana vastataan vain viereisille
 const REJECT_TICKS = 3 * TPS;         // saavuttamatonta kohdetta ei yritetä heti uudestaan
 const MAX_CHASE_PATH = 16;
 const THINK_EVERY = 5;
+const BUILDING_ARMOR = 5;
 
 type Mode = 'any' | 'retaliate' | 'none';
 
@@ -69,8 +71,9 @@ export function fightStep(w: World, u: Unit): boolean {
   }
   if (!target) {
     if (u.engageFrom) disengage(u);
-    return false;
+    return siegeStep(w, u);
   }
+  if (u.siege) { u.siege = 0; u.spot = null; }
   approachAndStrike(w, u, target);
   return u.target !== 0;
 }
@@ -97,7 +100,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
   }
   const candidates: { t: Unit; score: number }[] = [];
   for (const t of w.units) {
-    if (t.team === u.team || t.dead) continue;
+    if (t.team === u.team || t.dead || t.safe) continue;
     const d = dist(u, t);
     if (d > maxReach) continue;
     const provoked = t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS && d <= ASSIST_REACH;
@@ -110,7 +113,11 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
     const until = u.rejected.get(t.id);
     if (until !== undefined && d > range) { if (until > w.tick) continue; u.rejected.delete(t.id); }
     let score = d;
-    if (!isArmed(t.kind)) score += 100;
+    if (!isArmed(t.kind)) {
+      // Rakennus, jota jo lyödään, kiinnostaa enemmän kuin kauempana juokseva aseeton.
+      if (u.siege && d > range + 1) continue;
+      score += 100;
+    }
     if (t === current) score -= d <= range ? 3 : 1.5;
     if (onsite && t.id === u.active!.targetId) score -= 1000;
     candidates.push({ t, score });
@@ -171,4 +178,47 @@ function strike(w: World, u: Unit, t: Unit): void {
   if (t.hp <= 0) { t.hp = 0; t.dead = true; }
 }
 
-export const soldiersAlive = (w: World, team: 0 | 1): boolean => w.units.some((u) => u.team === team && isSoldier(u.kind) && !u.dead);
+// ---- Rakennusten kimppuun ----
+// Vain vihollinen hyökkää rakennuksiin, ja vain kun lähellä ei ole muuta lyötävää.
+
+function siegeStep(w: World, u: Unit): boolean {
+  if (u.team !== 1 || u.rooted) return false;
+  let b = u.siege ? w.buildings.find((o) => o.id === u.siege && o.hp > 0) : undefined;
+  if (!b && (u.siege || (w.tick + u.id) % THINK_EVERY === 0)) {
+    b = chooseBuilding(w, u);
+    if (b) { halt(u); u.spot = null; }
+    else if (u.siege) { halt(u); u.spot = null; }
+    u.siege = b ? b.id : 0;
+  }
+  if (!b) return false;
+  const s = STATS[u.kind];
+  if (rectDist(u, b) <= s.range) {
+    if (u.goal) halt(u);
+    u.spot ??= vec(u);
+    if (u.cool <= 0) {
+      u.cool = s.cooldown;
+      b.hp -= w.rng.int(s.dmgMin, s.dmgMax) * armorFactor(BUILDING_ARMOR);
+      const at = nearestPoint(u, b);
+      w.hits.push({ kind: s.range > 2 ? 'arrow' : 'melee', from: vec(u), to: at });
+      w.news.push({ kind: 'attacked', what: b.kind, at: centreOf(b), unitId: 0 });
+    }
+    return true;
+  }
+  // Jokainen hakee oman paikkansa seinän vierestä.
+  if (!u.spot || rectDist(u.spot, b) > s.range) u.spot = ringSpot(w, u, b);
+  if (!u.spot) { u.siege = 0; return false; }
+  if (u.goal !== u.spot) plan(w, u, u.spot);
+  if (follow(w, u)) { halt(u); u.spot = null; u.misses = (u.misses + 1) % 8; }
+  return true;
+}
+
+function chooseBuilding(w: World, u: Unit): Building | undefined {
+  if (engageMode(u) !== 'any') return undefined;
+  let best: Building | undefined, bestD = ACQUIRE_RADIUS;
+  for (const b of w.buildings) {
+    // Vartio ei jätä paikkaansa kauas rakennuksen takia.
+    const d = rectDist(u, b);
+    if (d <= bestD && (u.active || dist(centreOf(b), u.post) <= LEASH)) { best = b; bestD = d; }
+  }
+  return best;
+}

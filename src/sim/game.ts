@@ -1,12 +1,15 @@
-// Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän ja types.ts:n.
-import { commandUnits, planRoute } from './belief';
+// Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
+import { canPlace, commandUnits, planRoute, syncHoldings } from './belief';
+import { cancelTrain, train } from './buildings';
+import { liesOf } from './envoy';
 import { createScenario } from './scenario';
 import { stepScenario } from './sim';
-import type { CommandSpec, Game, GameView, RevealView, Vec } from './types';
+import type { BuildingKind, CommandSpec, Game, GameView, PlaceResult, RevealView, TrainResult, UnitKind, Vec } from './types';
 import { buildView } from './view';
 
 export function createGame(seed: string): Game {
   const s = createScenario(seed);
+  const w = s.world, b = s.belief;
   let result: GameView['result'] = null;
   let cached: GameView | null = null;
 
@@ -19,31 +22,40 @@ export function createGame(seed: string): Game {
     },
     command(spec: CommandSpec): void {
       if (result) return;
-      commandUnits(s.world, s.belief, spec);
+      commandUnits(w, b, spec);
       cached = null;
     },
     view(): GameView {
-      return (cached ??= buildView(s.belief, s.world.tick, result, s.world.bases[0], s.world.commanders[0]));
+      return (cached ??= buildView(b, w.tick, result, w.bases[0], w.commanders[0]));
     },
     planRoute(unitIds: number[], points: Vec[]): Vec[] {
-      return result ? [] : planRoute(s.belief, unitIds, points);
+      return result ? [] : planRoute(b, unitIds, points);
+    },
+    canPlace(kind: BuildingKind, at: Vec): PlaceResult {
+      return canPlace(b, kind, at);
+    },
+    train(buildingId: number, kind: UnitKind): TrainResult {
+      if (result) return 'notPossible';
+      const answer = train(w, buildingId, kind, b.resources.foodUsed);
+      syncHoldings(w, b);
+      cached = null;
+      return answer;
+    },
+    cancelTrain(buildingId: number, index: number): void {
+      if (result) return;
+      cancelTrain(w, buildingId, index);
+      syncHoldings(w, b);
+      cached = null;
     },
     reveal(): RevealView {
       if (!result) throw new Error('Totuuden saa nähdä vasta ottelun päätyttyä.');
-      const { fakeBridgeTiles, fakeMarks, removedMarks } = s.deception;
-      const lies = [
-        'Scoutin piirroksessa oli silta kohdassa, jossa siltaa ei ole.',
-        `Oikean sillan luona ei ollut piirrokseen merkittyä ${fakeMarks.length} joukon armeijaa.`,
-      ];
-      if (removedMarks > 0) {
-        lies.push(removedMarks === 1
-          ? 'Väärän sillan läheltä oli pyyhitty pois yksi oikea vihollinen.'
-          : `Väärän sillan läheltä oli pyyhitty pois ${removedMarks} oikeaa vihollista.`);
-      }
+      const { fakeBridgeTiles, fakeMarks } = s.envoy!.deception;
+      syncHoldings(w, b);
       return {
-        terrain: s.world.terrain.slice(),
-        units: s.world.units.map((u) => ({ team: u.team, kind: u.kind, x: u.x, y: u.y })),
-        fakeBridgeTiles: fakeBridgeTiles.slice(), fakeMarks: fakeMarks.map((p) => ({ ...p })), lies,
+        terrain: w.terrain.slice(),
+        units: w.units.map((u) => ({ team: u.team, kind: u.kind, x: u.x, y: u.y })),
+        buildings: b.buildings.map((o) => ({ ...o })),
+        fakeBridgeTiles: fakeBridgeTiles.slice(), fakeMarks: fakeMarks.map((p) => ({ ...p })), lies: liesOf(s.envoy!),
       };
     },
   };

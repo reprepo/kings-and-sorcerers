@@ -33,8 +33,10 @@ export class LightField {
       for (let j = Math.max(0, Math.ceil(y - reach)); j <= y1; j++) {
         const dy = (j - y) * (j - y), row = j * N;
         for (let i = Math.max(0, Math.ceil(x - reach)); i <= x1; i++) {
-          const d = (r - Math.sqrt((i - x) * (i - x) + dy)) / S;
-          if (d > v[row + i]) v[row + i] = d;
+          const old = v[row + i];
+          if (old >= LIM) continue; // jo kirkas
+          const d2 = (i - x) * (i - x) + dy, need = r - old * S;
+          if (need > 0 && d2 < need * need) v[row + i] = (r - Math.sqrt(d2)) / S;
         }
       }
     }

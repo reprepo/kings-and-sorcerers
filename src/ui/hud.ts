@@ -1,7 +1,9 @@
 // Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
 import type { GameView, LogEntry, Vec } from '../sim/types';
-import type { Aim } from './panel';
 import { button, h, setAttr, setText, show } from './dom';
+import type { Lack } from './economy';
+import { GOAL_COUNT, goalIndex, goalText } from './goals';
+import { icon } from './icons';
 import { formatTime } from './logic';
 import { SPEEDS } from './settings';
 
@@ -19,13 +21,7 @@ export class SpeedPicker {
   set(v: number): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
 }
 
-const AIM_TEXT: Record<Exclude<Aim, null>, string> = {
-  move: 'Klikkaa karttaa: minne joukko liikkuu?',
-  attack: 'Klikkaa karttaa: mille alueelle joukko hyökkää?',
-  fight: 'Klikkaa karttaa: minne joukko etenee fight päällä?',
-};
-
-export interface HudActions { speed(v: number): void; pause(): void; menu(): void; cancelAim(): void; centerOn(p: Vec): void }
+export interface HudActions { speed(v: number): void; pause(): void; menu(): void; cancelAim(): void; centerOn(p: Vec): void; home(): void }
 
 export class Hud {
   readonly top: HTMLElement;
@@ -40,29 +36,46 @@ export class Hud {
   private time = h('span', { class: 'kello', title: 'Ottelun kesto' }, '0:00');
   private pauseBtn: HTMLButtonElement;
   private speed: SpeedPicker;
+  private goalBox: HTMLElement;
+  private goalNo = h('span', { class: 'numero' });
+  private goalTitle = h('strong');
+  private goalHow = h('p');
+  private goal = 0;
+  private stocks: Record<Lack, HTMLElement> = { gold: h('b'), wood: h('b'), food: h('b') };
   private list = h('ol', { role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': 'Tapahtumat' });
   private lastLog = -1;
   private toastUntil = 0;
 
-  constructor(seed: string, private act: HudActions) {
+  constructor(private act: HudActions) {
     this.pauseBtn = button('Tauko', () => act.pause(), { key: 'P' });
     this.pausedSign = h('div', { class: 'kyltti', hidden: true }, h('strong', {}, 'Tauko'), button('Jatka', () => act.pause()));
-    this.aimSign = h('div', { class: 'kyltti ohje', role: 'status', hidden: true }, this.aimText, button('Peru', () => act.cancelAim()));
+    this.aimSign = h('div', { class: 'kyltti ohje', role: 'status', hidden: true },
+      h('div', {}, this.aimText, h('small', {}, 'Pidä Shift pohjassa, niin käsky menee jonoon.')), button('Peru', () => act.cancelAim()));
     this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.aimSign);
     this.speed = new SpeedPicker((v) => act.speed(v));
-    const copy = button('Kopioi', () => {
-      navigator.clipboard?.writeText(seed).then(() => this.say('Seed kopioitu'), () => this.say('Kopiointi ei onnistunut'));
-    });
+    const stock = (k: Lack, title: string): HTMLElement => h('span', { class: 'vara', title }, icon(k), this.stocks[k]);
     this.top = h('header', { class: 'pergamentti ylapalkki' },
-      this.time,
-      h('span', { class: 'seed' }, 'Seed ', h('code', {}, seed), copy),
-      this.speed.el, this.pauseBtn, button('Valikko', () => act.menu(), { key: 'Esc' }),
+      h('div', { class: 'varat', role: 'group', 'aria-label': 'Varat' },
+        stock('gold', 'Kulta'), stock('wood', 'Puu'), stock('food', 'Ruoka: käytössä ja enimmäismäärä. Maatila ja päärakennus tuovat lisää.')),
+      this.time, this.speed.el, this.pauseBtn,
+      button('Koti', () => act.home(), { key: 'Välilyönti', help: 'Näyttää päärakennuksen kartalla.' }),
+      button('Valikko', () => act.menu(), { key: 'Esc' }),
     );
-    this.logBox = h('section', { class: 'pergamentti loki', 'aria-label': 'Tapahtumaloki' }, h('h2', {}, 'Tapahtumat'), this.list);
+    this.goalBox = h('section', { class: 'pergamentti tavoite', 'aria-label': 'Tavoite', hidden: true },
+      h('header', {}, this.goalNo, button('Piilota', () => show(this.goalBox, false), { help: 'Piilottaa tavoitteet tämän ottelun ajaksi.' })),
+      this.goalTitle, this.goalHow);
+    this.logBox = h('div', { class: 'oikea' }, this.goalBox,
+      h('section', { class: 'pergamentti loki', 'aria-label': 'Tapahtumaloki' }, h('h2', {}, 'Tapahtumat'), this.list));
   }
 
   update(view: GameView): void {
     setText(this.time, formatTime(view.tick));
+    const r = view.resources;
+    setText(this.stocks.gold, String(Math.floor(r.gold)));
+    setText(this.stocks.wood, String(Math.floor(r.wood)));
+    setText(this.stocks.food, `${r.foodUsed} / ${r.foodCap}`);
+    this.stocks.food.parentElement!.classList.toggle('taynna', r.foodCap > 0 && r.foodUsed >= r.foodCap);
+    this.updateGoal(view);
     const fresh = view.log.filter((e) => e.id > this.lastLog);
     if (!fresh.length) return;
     // Seurataan uusinta, ellei pelaaja ole itse vierittänyt ylöspäin.
@@ -70,6 +83,25 @@ export class Hud {
     for (const e of fresh) { this.list.append(this.entry(e)); this.lastLog = e.id; }
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();
     if (atEnd) this.list.scrollTop = this.list.scrollHeight;
+  }
+
+  private updateGoal(view: GameView): void {
+    this.goal = goalIndex(view, this.goal);
+    const g = goalText(view, this.goal);
+    setText(this.goalNo, `Tavoite ${this.goal + 1} / ${GOAL_COUNT}`);
+    setText(this.goalTitle, g.title);
+    setText(this.goalHow, g.how);
+  }
+  showGoals(on: boolean): void { show(this.goalBox, on); }
+
+  /** Välähdys puuttuvien varojen kohdalla. */
+  lacking(what: readonly Lack[]): void {
+    for (const k of what) {
+      const el = this.stocks[k].parentElement!;
+      el.classList.remove('puuttuu');
+      void el.offsetWidth; // käynnistää animaation alusta
+      el.classList.add('puuttuu');
+    }
   }
 
   private entry(e: LogEntry): HTMLElement {
@@ -86,13 +118,20 @@ export class Hud {
     setText(this.pauseBtn.firstElementChild!, on ? 'Jatka' : 'Tauko');
     show(this.pausedSign, on);
   }
-  setAim(aim: Aim): void {
-    show(this.aimSign, aim !== null);
-    if (aim) setText(this.aimText, AIM_TEXT[aim]);
+  /** Ohje siitä, mitä kartalta klikataan. null piilottaa sen. */
+  setGuide(text: string | null): void {
+    show(this.aimSign, text !== null);
+    if (text) setText(this.aimText, text);
   }
   say(text: string): void {
     setText(this.toast, text); show(this.toast, true);
     this.toastUntil = performance.now() + 2600;
+  }
+  /** Hiiren vieressä oleva teksti nykäisee, kun klikkaus ei kelpaa. */
+  nudge(): void {
+    this.cursor.classList.remove('nykays');
+    void this.cursor.offsetWidth;
+    this.cursor.classList.add('nykays');
   }
   /** Teksti hiiren vieressä. Tyhjä lista piilottaa sen. */
   setCursor(lines: readonly { text: string; cls: string }[], sx: number, sy: number): void {

@@ -13,9 +13,10 @@ export interface BridgeSite {
 }
 export interface GameMap {
   terrain: Uint8Array;
-  playerBase: Vec; // 3x3-linnan keskikohta
-  enemyBase: Vec;
+  playerBase: Vec; // aukea paikka, josta kuningas aloittaa
+  enemyBase: Vec;  // 3x3-linnan keskikohta
   sites: BridgeSite[];
+  mines: Vec[];    // 2x2-kaivosten vasemmat yläruudut: ensin pelaajan, sitten vihollisen viereinen, loput hajallaan
 }
 
 const N = MAP_SIZE;
@@ -27,6 +28,10 @@ const SITE_CLEAR = 5;
 const MAX_ATTEMPTS = 100;
 const MOUNTAIN_SHARE = 0.18; // osuudet maasta ennen aukeita ja polkuja
 const FOREST_SHARE = 0.42;
+const HOME_MINE = [5, 7] as const; // kaivoksen keskikohdan etäisyys aloituspaikasta
+const WOOD_REACH = 15;             // näin läheltä aloituspaikkaa löytyy aina metsää
+const MINE_GAP = 13;               // kaivosten väli
+const MINE_CLEAR = 3.4;            // aukea kaivoksen ympärillä
 
 const dist = (ax: number, ay: number, bx: number, by: number): number =>
   Math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
@@ -182,6 +187,7 @@ function build(rng: Rng): GameMap | null {
 
   addLakes(rng, terrain, riverDist, open);
   addWilds(rng, terrain, riverDist, open);
+  addHomeWoods(rng, terrain, playerBase, ux, uy);
 
   // Polut linnoista siltojen paikoille ja paikalta toiselle.
   const winding = gradientNoise(rng, 7);
@@ -204,17 +210,87 @@ function build(rng: Rng): GameMap | null {
     }
   }
 
-  // KEEP ennen kyliä ja umpiperiä, jotta linnan alle ei lasketa maata.
-  for (const b of [playerBase, enemyBase]) {
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      terrain[idx(Math.floor(b.x) + dx, Math.floor(b.y) + dy)] = T.KEEP;
-    }
+  // Linna ja lähikaivokset ennen kyliä ja umpiperiä, jotta niiden alle ei lasketa maata.
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    terrain[idx(Math.floor(enemyBase.x) + dx, Math.floor(enemyBase.y) + dy)] = T.KEEP;
   }
+  const mines = [homeMine(rng, playerBase, ux, uy), homeMine(rng, enemyBase, -ux, -uy)];
+  for (const m of mines) putMine(terrain, m);
   addVillages(rng, terrain, riverDist, trail, open, fields);
   fixPockets(terrain, trail, fields, winding, [playerBase, enemyBase]);
 
+  if (!addMines(rng, terrain, riverDist, [playerBase, enemyBase], sites, mines)) return null;
+
   for (const s of sites) if (s.real) for (const i of s.tiles) terrain[i] = T.BRIDGE;
-  return { terrain, playerBase, enemyBase, sites };
+  return { terrain, playerBase, enemyBase, sites, mines };
+}
+
+// ---- Kaivokset ja aloituspaikan metsä ----
+
+const putMine = (terrain: Uint8Array, m: Vec): void => {
+  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) terrain[idx(m.x + dx, m.y + dy)] = T.MINE;
+};
+
+/** Kaivos aukean sisällä sivulla tai takana, ei matkalla silloille. (ux, uy) osoittaa vihollisen suuntaan. */
+function homeMine(rng: Rng, base: Vec, ux: number, uy: number): Vec {
+  const spots: Vec[] = [];
+  const bx = Math.floor(base.x), by = Math.floor(base.y);
+  for (let y = by - 8; y <= by + 7; y++) for (let x = bx - 8; x <= bx + 7; x++) {
+    const dx = x + 1 - base.x, dy = y + 1 - base.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d >= HOME_MINE[0] && d <= HOME_MINE[1] && (dx * ux + dy * uy) / d < 0.2) spots.push({ x, y });
+  }
+  return rng.pick(spots);
+}
+
+/** Istuttaa metsää aukean reunaan, jos sitä ei muuten ole lähellä aloituspaikkaa. */
+function addHomeWoods(rng: Rng, terrain: Uint8Array, base: Vec, ux: number, uy: number): void {
+  const near: number[] = [];
+  for (let i = 0; i < N2; i++) {
+    const p = centre(i), d = dist(p.x, p.y, base.x, base.y);
+    if (d > BASE_CLEAR + 0.3 && d <= WOOD_REACH) near.push(i);
+  }
+  const behind = near.filter((i) => {
+    const p = centre(i);
+    return terrain[i] !== T.WATER && (p.x - base.x) * ux + (p.y - base.y) * uy < 2;
+  });
+  for (let tries = 0; tries < 12 && near.filter((i) => terrain[i] === T.FOREST).length < 45; tries++) {
+    const c = centre(rng.pick(behind));
+    for (const i of near) {
+      const p = centre(i);
+      if (terrain[i] !== T.WATER && dist(p.x, p.y, c.x, c.y) <= 2.7) terrain[i] = T.FOREST;
+    }
+  }
+}
+
+/** Hajallaan olevat kaivokset. Jokaisen ympärille raivataan aukea, joka yltää valmiiksi saavutettavaan maahan. */
+function addMines(rng: Rng, terrain: Uint8Array, riverDist: Float32Array, bases: Vec[], sites: BridgeSite[], mines: Vec[]): boolean {
+  const [own, theirs] = bases.map((b) => flood(terrain, groundBy(b), (k) => k === T.GRASS));
+  const want = rng.int(3, 5);
+  const ends = sites.flatMap((s) => [s.near, s.far]);
+  for (let tries = 0, done = 0; tries < 900; tries++) {
+    if (done === want) return true;
+    const m = { x: rng.int(5, N - 7), y: rng.int(5, N - 7) };
+    const cx = m.x + 1, cy = m.y + 1;
+    if (riverDist[idx(m.x, m.y)] < 6 || ends.some((e) => dist(e.x, e.y, cx, cy) < 9)) continue;
+    if (bases.some((b) => dist(b.x, b.y, cx, cy) < 18) || mines.some((o) => dist(o.x, o.y, m.x, m.y) < MINE_GAP)) continue;
+    const area: number[] = [];
+    let mine = 0, foe = 0, bad = false;
+    for (let y = m.y - 4; y <= m.y + 5; y++) for (let x = m.x - 4; x <= m.x + 5; x++) {
+      const i = idx(x, y), d = dist(x + 0.5, y + 0.5, cx, cy);
+      if (d > MINE_CLEAR + 1) continue;
+      if (terrain[i] === T.WATER || terrain[i] === T.VILLAGE) bad = true;
+      if (d > MINE_CLEAR) continue;
+      area.push(i);
+      if (own[i]) mine++; else if (theirs[i]) foe++;
+    }
+    if (bad || mine + foe === 0) continue;
+    if (done === 0 && mine === 0) continue; // ainakin yhdelle pääsee ilman siltaa
+    for (const i of area) { terrain[i] = T.GRASS; (mine > 0 ? own : theirs)[i] = 1; }
+    putMine(terrain, m);
+    mines.push(m);
+    done++;
+  }
+  return false;
 }
 
 /** Yksi tai kaksi pientä järveä kauas joesta ja aukeista. */
@@ -455,7 +531,7 @@ function components(terrain: Uint8Array, ok: (kind: number) => boolean): number[
   return parts;
 }
 
-/** Maaruutu linnan vieressä. Linnan läpi ei voi kulkea. */
+/** Maaruutu linnan tai aloituspaikan vieressä. Linnan läpi ei voi kulkea. */
 const groundBy = (base: Vec): number => idx(Math.floor(base.x), Math.floor(base.y) + 2);
 
 function isValid(map: GameMap): boolean {
@@ -465,6 +541,16 @@ function isValid(map: GameMap): boolean {
   const mine = flood(terrain, a, ground), theirs = flood(terrain, b, ground);
   if (!mine[a] || !theirs[b] || mine[b]) return false;
   if (terrain.some((k, i) => ground(k) && !mine[i] && !theirs[i])) return false; // umpiperä
+  // Puuta pitää saada läheltä: metsäruutuja, joiden viereen pääsee.
+  let trees = 0;
+  terrain.forEach((k, i) => {
+    const p = centre(i);
+    if (k !== T.FOREST || dist(p.x, p.y, map.playerBase.x, map.playerBase.y) > WOOD_REACH) return;
+    let edge = false;
+    eachNeighbour(i, (j) => { if (mine[j]) edge = true; });
+    if (edge) trees++;
+  });
+  if (trees < 10) return false;
   for (const s of sites) {
     if (!mine[tileOf(s.near)] || !theirs[tileOf(s.far)]) return false;
     if (s.tiles.length < 9 || s.tiles.length > 30) return false;

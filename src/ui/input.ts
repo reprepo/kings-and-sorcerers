@@ -16,6 +16,7 @@ export class Input {
   x = innerWidth / 2; y = innerHeight / 2;
   inside = false;  // hiiri on ikkunassa
   hover = false;   // hiiri on kartan päällä, ei paneelin
+  shift = false;
   private down = new Set<string>();
   private box: Box | null = null;
   private middle: { x: number; y: number } | null = null;
@@ -27,6 +28,7 @@ export class Input {
   constructor(private host: HTMLElement, private match: Match) {
     const o = { signal: this.off.signal };
     host.addEventListener('mousedown', this.onDown, o);
+    addEventListener('mousedown', (e) => this.setShift(e.shiftKey), { ...o, capture: true });
     addEventListener('mousemove', this.onMove, o);
     addEventListener('mouseup', this.onUp, o);
     addEventListener('contextmenu', (e) => e.preventDefault(), o);
@@ -58,13 +60,15 @@ export class Input {
     if (e.button === 1) { this.middle = { x: e.clientX, y: e.clientY }; return; }
     if (m.isOver) return;
     if (e.button === 0) {
-      if (m.aim) {
-        m.commandAt(e.clientX, e.clientY, m.aim, e.shiftKey);
+      if (isRepeat(this.lastOrder, e)) return; // tuplaklikkauksen toinen puolikas ei saa poistaa valintaa eikä toistaa käskyä
+      if (m.isPlacing || m.aim) {
+        if (m.isPlacing) m.placeAt(e.clientX, e.clientY, e.shiftKey);
+        else m.commandAt(e.clientX, e.clientY, m.aim!, e.shiftKey);
         this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
-      } else if (isRepeat(this.lastOrder, e)) return; // tuplaklikkauksen toinen puolikas ei saa poistaa valintaa
-      else this.box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+      } else this.box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
     } else if (e.button === 2) {
-      if (m.aim) m.cancelAim();
+      // Shiftin kanssa oikea klikkaus jatkaa jonoa, vaikka tähtäys olisi yhä päällä.
+      if ((m.aim || m.isPlacing) && !e.shiftKey) m.cancelAim();
       else m.commandAt(e.clientX, e.clientY, 'smart', e.shiftKey);
     }
   };
@@ -73,8 +77,12 @@ export class Input {
     this.x = e.clientX; this.y = e.clientY;
     this.inside = true;
     this.hover = e.target instanceof Node && this.host.contains(e.target);
-    // Shiftin nosto voi jäädä kuulematta, jos se tapahtui muualla.
-    if (!e.shiftKey && this.match.hasDraft) this.match.sendDraft();
+    this.setShift(e.shiftKey);
+  }
+  /** Shiftin nosto voi jäädä kuulematta, joten sen tila luetaan myös hiiren tapahtumista. */
+  private setShift(on: boolean): void {
+    this.shift = on;
+    if (!on) this.match.sendQueue();
   }
 
   private onMove = (e: MouseEvent): void => {
@@ -121,11 +129,12 @@ export class Input {
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
     const m = this.match;
+    this.shift = e.shiftKey;
     if (e.key === 'Escape') { if (!e.repeat) m.escape(); e.preventDefault(); return; }
     if (m.isMenuOpen || e.altKey || e.metaKey) return;
     if (ARROWS[e.key]) { this.down.add(e.key); e.preventDefault(); return; }
-    if (e.key === ' ') {
-      if (t instanceof HTMLButtonElement) return; // näppäimistöllä kohdistettu nappi
+    if (e.key === ' ' || e.key === 'Home') {
+      if (e.key === ' ' && t instanceof HTMLButtonElement) return; // näppäimistöllä kohdistettu nappi
       e.preventDefault();
       m.centerBase();
       return;
@@ -156,6 +165,8 @@ export class Input {
       case 'n': m.order({ type: 'stance', stance: 'dontAttack' }); break;
       case 'g': m.toggleFight(); break;
       case 'e': m.idleScout(); break;
+      case 'r': m.idleWorker(); break;
+      case 'h': m.toggleReturn(); break;
       case 'w': m.selectCommander(); break;
       case 'p': m.togglePause(); break;
       case '+': m.stepSpeed(1); break;
@@ -173,15 +184,16 @@ export class Input {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.down.delete(e.key);
-    if (e.key === 'Shift') this.match.sendDraft();
+    if (e.key === 'Shift') this.setShift(false);
   };
 
-  /** Ikkuna menetti kohdistuksen: näppäinten nostoja ei enää kuulla. Kesken jäänyttä reittiä ei lähetetä. */
+  /** Ikkuna menetti kohdistuksen: näppäinten nostoja ei enää kuulla. Kesken jäänyttä jonoa ei lähetetä. */
   private onBlur = (): void => {
     this.down.clear();
     this.middle = null;
     this.box = null;
     this.match.setDragBox(null);
-    if (this.match.hasDraft) this.match.cancelDraft();
+    this.shift = false;
+    this.match.clearQueue();
   };
 }

@@ -31,7 +31,17 @@ const W = Array.from({ length: S }, (_, s) => {
   return [0.5 * (0.5 - t) ** 2, 0.75 - t * t, 0.5 * (0.5 + t) ** 2];
 });
 
+/** Rantaviivan kannalta: tuntematon, vesi vai maa. */
+const wet = (t: number): number => (t === T.UNKNOWN ? -1 : isWater(t) ? 1 : 0);
+/** Näiden vaihtuminen toisikseen ei piirrä karttaa uudelleen: puu katoaa tai rakennus ilmestyy. */
+const soft = (t: number): boolean => t === T.GRASS || t === T.FOREST || t === T.BUILDING;
 const isWater = (t: number): boolean => t === T.WATER || t === T.BRIDGE;
+
+interface Box { x0: number; y0: number; x1: number; y1: number }
+function grow(b: Box, x: number, y: number): Box {
+  if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y;
+  return b;
+}
 
 /** Yhden maaston (kartan tai todellisuuden) tekstuurit. Päivittää vain muuttuneen alueen. */
 export class TerrainField {
@@ -54,34 +64,41 @@ export class TerrainField {
     this.shape.update(); this.kind.update();
   }
 
+  /** Viimeisimmän päivityksen ruudut, jotka pitää piirtää musteella alusta. */
+  fresh: number[] = [];
+
   /** Palauttaa muuttuneet ruudut. */
   update(next: Uint8Array): number[] {
-    const cur = this.tiles, changed: number[] = [];
-    let x0 = N, y0 = N, x1 = -1, y1 = -1;
+    const cur = this.tiles, changed: number[] = [], shore: Box[] = [];
+    let box: Box | null = null;
+    this.fresh = [];
     for (let i = 0; i < cur.length; i++) {
-      if (cur[i] === next[i]) continue;
-      cur[i] = next[i];
+      const old = cur[i], t = next[i];
+      if (old === t) continue;
+      cur[i] = t;
       changed.push(i);
+      if (!soft(old) || !soft(t)) this.fresh.push(i);
       const x = i % N, y = (i / N) | 0;
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      box = box ? grow(box, x, y) : { x0: x, y0: y, x1: x, y1: y };
+      if (wet(old) === wet(t)) continue; // ranta ei muutu
+      const near = shore.find((b) => x >= b.x0 - 8 && x <= b.x1 + 8 && y >= b.y0 - 8 && y <= b.y1 + 8);
+      if (near) grow(near, x, y); else shore.push({ x0: x, y0: y, x1: x, y1: y });
     }
-    if (changed.length) {
-      this.compute(x0, y0, x1, y1);
-      this.mix();
-      this.shape.update(); this.kind.update();
-    }
+    for (const b of shore) this.compute(b.x0, b.y0, b.x1, b.y1); // kaukana toisistaan olevat alueet erikseen
+    if (shore.length) this.shape.update();
+    if (box) { this.mix(box); this.kind.update(); }
     return changed;
   }
 
   /** Pinnan sävyt: metsä, vuori, piha. Sumennetaan, jotta raja on pehmeä. */
-  private mix(): void {
+  private mix(b: Box): void {
     const t = this.tiles, out = this.kinds;
     const code = (x: number, y: number): number => t[Math.max(0, Math.min(N - 1, y)) * N + Math.max(0, Math.min(N - 1, x))];
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    for (let y = Math.max(0, b.y0 - 1); y <= Math.min(N - 1, b.y1 + 1); y++) for (let x = Math.max(0, b.x0 - 1); x <= Math.min(N - 1, b.x1 + 1); x++) {
       let f = 0, m = 0, v = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const w = (2 - Math.abs(dx)) * (2 - Math.abs(dy)), k = code(x + dx, y + dy);
-        if (k === T.FOREST) f += w; else if (k === T.MOUNTAIN) m += w; else if (k === T.VILLAGE || k === T.KEEP) v += w;
+        if (k === T.FOREST) f += w; else if (k === T.MOUNTAIN) m += w; else if (k === T.VILLAGE || k === T.KEEP || k === T.MINE || k === T.BUILDING) v += w;
       }
       const o = (y * N + x) * 4;
       out[o] = f * 15.9; out[o + 1] = m * 15.9; out[o + 2] = Math.min(255, v * 24); out[o + 3] = 255;

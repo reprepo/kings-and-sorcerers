@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createGame } from '../src/sim/game';
-import { generateMap } from '../src/sim/mapgen';
 import { COMMAND_RADIUS, T } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, FAKE, gap, river, type Arena } from './arena';
@@ -9,7 +7,7 @@ const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messe
 const kill = (u: Unit): void => { u.hp = 0; u.dead = true; };
 const LATE = 'Lähettiä ei ole kuulunut takaisin.';
 
-describe('liikkuva pääkomentaja', () => {
+describe('liikkuva kuningas', () => {
   it('tottelee heti missä tahansa, ja näkymä kertoo hänen nykyisen paikkansa', () => {
     const a = arena();
     const chief = a.w.commanders[0];
@@ -23,8 +21,8 @@ describe('liikkuva pääkomentaja', () => {
     expect(a.own(chief)).toMatchObject({ live: true, state: 'moving' });
   });
 
-  it('yhteys kulkee hänen mukanaan: linnalle jäänyt on haamu, matkalla oleva kuulolla', () => {
-    const a = arena();
+  it('yhteys kulkee hänen mukanaan: taakse jäänyt on haamu, matkalla oleva kuulolla', () => {
+    const a = arena('true', undefined, undefined, { main: false });
     const chief = a.w.commanders[0];
     const stays = a.put(0, 'archer', 20.5, 20.5), far = a.put(0, 'swordsman', 55.5, 15.5);
     expect([a.own(stays)!.live, a.own(far)!.live]).toEqual([true, false]);
@@ -46,38 +44,53 @@ describe('liikkuva pääkomentaja', () => {
     expect(a.own(stays)).toMatchObject({ awaiting: false, stance: 'dontAttack', live: false });
   });
 
-  it('oma linna valaisee, vaikka hän on poissa, mutta siellä olevat joukot eivät ole yhteydessä', () => {
+  it('päärakennus valaisee, ja sen luona olevat joukot tottelevat heti, vaikka hän on poissa', () => {
     const a = arena('blank');
     const chief = a.w.commanders[0];
     const guard = a.put(0, 'swordsman', 19.5, 18.5);
     guard.stance = 'dontAttack';
     a.command({ unitIds: [chief.id], points: [{ x: 60.5, y: 15.5 }] });
     a.until(() => !chief.active);
-    expect(a.view().lights).toContainEqual({ x: 15.5, y: 15.5, px: 15.5, py: 15.5, r: 9 });
+    expect(a.view().lights).toContainEqual({ x: 15.5, y: 15.5, px: 15.5, py: 15.5, r: 11 });
     const foe = a.put(1, 'swordsman', 20.5, 18.5);
     foe.stance = 'dontAttack';
     a.run(1);
     expect(a.view().enemies.map((e) => e.id)).toEqual([foe.id]);
-    expect(a.own(guard)!.live).toBe(false);
     expect(a.texts()).toContain('Tukikohdan lähellä näkyy vihollisia.');
-    const before = a.texts();
+    a.command({ unitIds: [guard.id], points: [{ x: 12.5, y: 18.5 }] });
+    expect(a.own(guard)).toMatchObject({ live: true, awaiting: false, state: 'moving' });
+    expect(couriers(a)).toHaveLength(0);
     kill(guard);
-    a.run(5);
-    expect(a.own(guard)).toBeDefined();
-    expect(a.texts()).toEqual(before);
+    a.run(1);
+    expect(a.own(guard)).toBeUndefined();
+    expect(a.texts()).toContain('Miekkamies kaatui.');
   });
 
-  it('scout luovuttaa piirroksen linnalla, vaikka hän on poissa', () => {
+  it('kaukana oleva haamu muuttuu oikeaksi heti, kun se tulee rakennuksen valoon', () => {
     const a = arena('blank');
     const chief = a.w.commanders[0];
-    const s = a.put(0, 'scout', 13.5, 14.5);
+    chief.x = chief.post.x = 70.5;
+    const u = a.put(0, 'swordsman', 40.5, 15.5);
+    expect(a.own(u)!.live).toBe(false);
+    a.raise('farm', 30, 15);
+    u.x = u.post.x = 38.1;
+    a.run(1);
+    expect(a.own(u)!.live).toBe(false); // 7,1 ruudun päässä maatilasta
+    u.x = u.post.x = 37.9;
+    a.run(1);
+    expect(a.own(u)).toMatchObject({ live: true, x: 37.9 });
+  });
+
+  it('scout luovuttaa piirroksen päärakennuksella, vaikka hän on poissa', () => {
+    const a = arena('blank');
+    const chief = a.w.commanders[0];
+    const s = a.put(0, 'scout', 13.5, 13.5);
     a.command({ unitIds: [s.id], points: [{ x: 15.5, y: 50.5 }] });
     a.command({ unitIds: [chief.id], points: [{ x: 60.5, y: 15.5 }] });
     a.until(() => !s.active && !chief.active);
     expect(a.view().chart.terrain[50 * 96 + 15]).toBe(T.GRASS);
     expect(a.texts()).toContain('Scout palasi ja toi piirroksen.');
-    expect(a.own(s)!.live).toBe(false);
-    expect(gap(a.own(s)!, a.w.bases[0])).toBeLessThanOrEqual(5);
+    expect(gap(a.own(s)!, a.w.bases[0])).toBeLessThanOrEqual(6);
   });
 
   it('pysähtyy väärälle sillalle kuten taistelujoukot', () => {
@@ -87,7 +100,7 @@ describe('liikkuva pääkomentaja', () => {
     a.until(() => chief.blocked);
     expect(chief.x).toBeLessThan(40);
     expect(a.own(chief)!.state).toBe('blocked');
-    expect(a.texts().at(-1)).toBe('Pääkomentaja pysähtyi: reitti on poikki.');
+    expect(a.texts().at(-1)).toBe('Kuningas pysähtyi: reitti on poikki.');
   });
 
   it('taistelee samoilla säännöillä: lyö takaisin, hyökkää käskystä, ohittaa voimakkaalla', () => {
@@ -107,10 +120,10 @@ describe('liikkuva pääkomentaja', () => {
     a.command({ unitIds: [chief.id], kind: 'none', stance: 'whenAttacked' });
     a.until(() => angry.dead);
     expect(chief.hp).toBeLessThan(500);
-    expect(a.texts()).toContain('Pääkomentajan kimppuun on hyökätty!');
+    expect(a.texts()).toContain('Kuninkaan kimppuun on hyökätty!');
   });
 
-  it('vihollisen pääkomentaja pysyy paikallaan, ja oman kuolema kentällä on tappio', () => {
+  it('vihollisen kuningas pysyy paikallaan, ja oman kuolema kentällä on tappio', () => {
     const a = arena();
     const foe = a.w.commanders[1], chief = a.w.commanders[0];
     const u = a.put(0, 'archer', 74, 80.5);
@@ -123,20 +136,6 @@ describe('liikkuva pääkomentaja', () => {
     kill(chief);
     a.run(1);
     expect(a.result).toBe('lost');
-  });
-
-  it('oikeassa ottelussa yhteys mitataan koko ajan hänen paikastaan', () => {
-    const g = createGame('retki');
-    const site = generateMap('retki').sites.find((s) => s.real)!;
-    g.command({ unitIds: g.view().own.filter((o) => o.live).map((o) => o.id), kind: 'move', points: [site.near], strength: 1 });
-    for (let i = 0; i < 700; i++) {
-      g.step();
-      const v = g.view();
-      const chief = v.own.find((o) => o.kind === 'commander')!;
-      expect(v.commander).toEqual({ x: chief.x, y: chief.y });
-      for (const o of v.own) if (o.live) expect(gap(o, v.commander)).toBeLessThanOrEqual(COMMAND_RADIUS);
-    }
-    expect(gap(g.view().commander, g.view().base)).toBeGreaterThan(20);
   });
 });
 

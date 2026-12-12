@@ -1,4 +1,5 @@
-// Puut, vuoret, talot, linnat ja sillat. Yksi kerros musteelle ja toinen väreille.
+// Puut, vuoret, talot, linnat, kaivokset ja sillat. Yksi kerros musteelle ja toinen väreille.
+// Värillinen kaivos piirretään tiedostossa buildings.ts, koska työläiset kulkevat sen edestä ja takaa.
 import { Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
 import { MAP_SIZE, T, type Vec } from '../sim/types';
 import { HOUSES, MOUNTAINS, type Art, type ArtName, type Piece } from './art';
@@ -69,28 +70,30 @@ export function spans(tiles: Uint8Array, only?: readonly number[]): Span[] {
   return out;
 }
 
-/** Linnojen keskiruudut. Osittain piirretty linna sovitetaan kohtaan, johon se mahtuu. */
-export function keeps(tiles: Uint8Array): { x: number; y: number }[] {
-  const left = new Set<number>(), out: { x: number; y: number }[] = [];
-  for (let i = 0; i < tiles.length; i++) if (tiles[i] === T.KEEP) left.add(i);
-  while (left.size) {
-    const [first] = left;
+/** Neliönmuotoisten rakennelmien vasemmat yläruudut. Osittain piirretty sovitetaan kohtaan, johon se mahtuu. */
+export function blocks(tiles: Uint8Array, code: number, size: number): Vec[] {
+  const left = new Set<number>(), out: Vec[] = [];
+  for (let i = 0; i < tiles.length; i++) if (tiles[i] === code) left.add(i);
+  for (const first of left) {
     const fx = first % N, fy = (first / N) | 0;
-    let best = { x: fx, y: fy }, score = -1;
-    for (let y = fy - 1; y <= fy + 1; y++) for (let x = fx - 1; x <= fx + 1; x++) {
+    let best = { x: fx, y: fy }, score = -Infinity;
+    for (let y = fy - size + 1; y <= fy; y++) for (let x = fx - size + 1; x <= fx; x++) {
       let s = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) {
         const t = at(tiles, x + dx, y + dy);
-        s += t === T.KEEP ? 1 : t === T.UNKNOWN ? 0.1 : -1;
+        s += t === code ? 1 : t === T.UNKNOWN ? 0.1 : -1;
       }
       if (s > score) { score = s; best = { x, y }; }
     }
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) left.delete((best.y + dy) * N + best.x + dx);
+    for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) left.delete((best.y + dy) * N + best.x + dx);
     left.delete(first);
     out.push(best);
   }
   return out;
 }
+
+/** Näiden muutokset eivät vaikuta siltojen, linnojen tai kaivosten piirtoon. */
+const SIMPLE = new Set<number>([T.GRASS, T.FOREST, T.BUILDING]);
 
 /** Pehmeä vaihtelu, jolla havu- ja lehtimetsät jakautuvat alueiksi. */
 function grove(x: number, y: number): number {
@@ -103,7 +106,9 @@ function grove(x: number, y: number): number {
 export class FeatureLayer {
   readonly view: ParticleContainer;
   private byTile = new Map<number, Item>();
-  private special: Item[] = [];  // sillat ja linnat
+  private special: Item[] = [];  // sillat, linnat ja kaivokset
+  private was = new Uint8Array(N * N).fill(T.UNKNOWN);
+  private stumps = new Set<number>(); // ruudut, joista puu on hakattu
   private slices: Texture[][] = [];
   private all: Item[] = [];
   private dirty = true;
@@ -118,28 +123,55 @@ export class FeatureLayer {
   }
 
   reset(): void {
-    this.byTile.clear(); this.special = []; this.all = [];
+    this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear();
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
   }
 
-  update(tiles: Uint8Array, changed: readonly number[], base: Vec): void {
-    if (!changed.length) return;
+  /** Palauttaa poistuneiden puiden kuvat, jotta ne voi kaataa näkyvästi. */
+  update(tiles: Uint8Array, changed: readonly number[]): Particle[] {
+    const felled: Particle[] = [];
+    if (!changed.length) return felled;
     const redo = new Set<number>();
+    let simple = true;
     for (const i of changed) {
       const x = i % N, y = (i / N) | 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (x + dx >= 0 && y + dy >= 0 && x + dx < N && y + dy < N) redo.add((y + dy) * N + x + dx);
       }
+      if (!SIMPLE.has(this.was[i]) || !SIMPLE.has(tiles[i])) simple = false;
+      if (this.was[i] === T.FOREST && tiles[i] === T.GRASS && this.look === 'colour') {
+        this.stumps.add(i);
+        const tree = this.byTile.get(i);
+        if (tree) felled.push(tree.p);
+      } else if (tiles[i] !== T.GRASS) this.stumps.delete(i);
+      this.was[i] = tiles[i];
     }
+    const gone = new Set<Item>(), fresh: Item[] = [];
     for (const i of redo) {
-      const item = this.plain(tiles, i);
-      if (item) this.byTile.set(i, item); else this.byTile.delete(i);
+      const old = this.byTile.get(i), item = this.plain(tiles, i);
+      if (old) gone.add(old);
+      if (item) { this.byTile.set(i, item); fresh.push(item); } else this.byTile.delete(i);
     }
-    this.special = [...this.bridges(tiles), ...this.castles(tiles, base)];
-    this.all = [...this.byTile.values(), ...this.special].sort((a, b) => a.order - b.order);
-    this.view.particleChildren = this.all.map((i) => i.p);
+    if (!simple) {
+      for (const it of this.special) gone.add(it);
+      this.special = [...this.bridges(tiles), ...this.castles(tiles), ...this.mines(tiles)];
+      fresh.push(...this.special);
+    }
+    // Vanha lista on jo järjestyksessä: uudet lomitetaan siihen.
+    fresh.sort((a, b) => a.order - b.order);
+    const all: Item[] = [];
+    let k = 0;
+    for (const it of this.all) {
+      if (gone.has(it)) continue;
+      while (k < fresh.length && fresh[k].order < it.order) all.push(fresh[k++]);
+      all.push(it);
+    }
+    while (k < fresh.length) all.push(fresh[k++]);
+    this.all = all;
+    this.view.particleChildren = all.map((i) => i.p);
     this.view.update();
     this.dirty = true;
+    return felled;
   }
 
   private make(piece: Piece, x: number, y: number, scale: number, tile: number, foot: Vec = { x, y }): Item {
@@ -174,6 +206,7 @@ export class FeatureLayer {
       const v = h < 0.16 ? 3 : Math.floor(s * (HOUSES - 1));
       return this.make(this.art.get(name('house', v)), centre.x, centre.y + 0.3, 1, i, centre);
     }
+    if (t === T.GRASS && this.stumps.has(i)) return this.make(this.art.get('stump.colour'), centre.x + jx * 0.42, centre.y + 0.2 + jy * 0.3, 0.9 + h * 0.25, i, centre);
     if (t === T.GRASS && h < 0.085) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const k = at(tiles, x + dx, y + dy);
@@ -214,12 +247,22 @@ export class FeatureLayer {
     return out;
   }
 
-  private castles(tiles: Uint8Array, base: Vec): Item[] {
-    return keeps(tiles).map((k) => {
-      const c = { x: k.x + 0.5, y: k.y + 0.5 };
-      const own = Math.hypot(c.x - base.x, c.y - base.y) < 2.5;
-      const item = this.make(this.art.get(`keep.${own ? 'own' : 'enemy'}.${this.look}`), c.x, c.y, 1, k.y * N + k.x, c);
+  private castles(tiles: Uint8Array): Item[] {
+    return blocks(tiles, T.KEEP, 3).map((k) => {
+      const c = { x: k.x + 1.5, y: k.y + 1.5 };
+      const item = this.make(this.art.get(`keep.enemy.${this.look}`), c.x, c.y, 1, (k.y + 1) * N + k.x + 1, c);
       item.order = c.y + 1.3;
+      return item;
+    });
+  }
+
+  private mines(tiles: Uint8Array): Item[] {
+    if (this.look === 'colour') return [];
+    return blocks(tiles, T.MINE, 2).map((m) => {
+      const c = { x: m.x + 1, y: m.y + 1 };
+      const tile = [0, 1, N, N + 1].map((d) => m.y * N + m.x + d).find((i) => tiles[i] === T.MINE) ?? 0;
+      const item = this.make(this.art.get('mine.ink'), c.x, c.y, 1, tile, c);
+      item.order = c.y + 0.9;
       return item;
     });
   }

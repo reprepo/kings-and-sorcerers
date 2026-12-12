@@ -64,13 +64,28 @@ button small:empty { display: none; }
 .ylapalkki { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 14px; white-space: nowrap; }
 .kello { font: 600 22px/1 var(--teksti); min-width: 66px; text-align: center; }
 .seed { display: flex; align-items: center; gap: 7px; }
+.seed button { margin-left: auto; }
+.kuvake { display: inline-flex; }
+.kuvake svg { display: block; width: 1.2em; height: 1.2em; }
+.varat { display: flex; gap: 6px; }
+.vara { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: 3px; font-size: 17px; }
+.vara b { min-width: 28px; }
+.vara .kuvake svg { width: 22px; height: 22px; }
+.vara.taynna b { color: var(--punainen); }
+.vara.puuttuu { animation: puuttuu 1.2s; }
+@keyframes puuttuu {
+  0%, 40%, 80% { background: var(--punainen); color: #fff3da; }
+  20%, 60%, 100% { background: transparent; color: inherit; }
+}
+@media (prefers-reduced-motion: reduce) { .vara.puuttuu { animation-timing-function: step-end; } }
 
 /* Paneeli ja sen alla pikavalinnat, jotka pysyvät paikallaan */
 .kulma { position: absolute; left: 12px; bottom: 12px; width: 372px; display: flex; flex-direction: column; }
 .paneeli { padding: 10px 14px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 0; border-radius: 3px 3px 0 0; max-height: calc(100vh - 130px); overflow: auto; }
 .pikavalinnat { display: flex; gap: 6px; padding: 9px 10px; }
-.pikavalinnat button { flex: 1 1 auto; padding: 4px 6px; font-size: 14px; white-space: nowrap; }
-.paneeli:not([hidden]) + .pikavalinnat { border-radius: 0 0 3px 3px; }
+.pikavalinnat button { flex: 1 1 0; padding: 3px 4px; font-size: 14px; line-height: 1.1; min-height: 38px; gap: 4px; }
+.maara { background: var(--punainen); color: #fff3da; border-radius: 9px; min-width: 18px; padding: 1px 5px; font-size: 13px; }
+.paneeli:not([hidden]) ~ .pikavalinnat { border-radius: 0 0 3px 3px; }
 .paneeli header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .paneeli header h2 { white-space: nowrap; font: 600 18px/1.2 var(--teksti); }
 .yhteydet { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
@@ -88,17 +103,53 @@ button small:empty { display: none; }
 .solut i.heikko b { background: var(--punainen); }
 .solut i.vanha { border-style: dashed; }
 .solut i.vanha b { opacity: .55; }
-.solut.yksi i { width: 100%; height: 12px; }
-.solut.yksi i b { height: 100%; }
 .kunto { font-size: 14px; text-align: right; min-width: 44px; white-space: nowrap; }
+.jonolista { font-size: 14px; }
+.jonolista b { font-weight: 600; }
+.jonolista.uusi { color: var(--sininen); }
+.jonolista li { display: inline; white-space: nowrap; }
+.jonolista li:not(:last-child)::after { content: ', '; white-space: normal; }
+.jonolista ol { display: inline; margin: 0; padding: 0; list-style: none; }
+.tilarivi { display: flex; align-items: center; gap: 10px; }
+.tilarivi .palkki.vihrea { max-width: 130px; min-width: 30px; margin-left: auto; }
 .tila { font-size: 14px; }
-.matkalla { font-size: 14px; white-space: nowrap; color: var(--sininen); font-weight: 600; }
-.matkalla.tyhja { visibility: hidden; }
+.matkalla { font-size: 14px; white-space: nowrap; }
+.matkalla.kylla { color: var(--sininen); font-weight: 600; }
+.kaukana button { margin-left: auto; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .taistelu { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #3b2a1a66; padding-top: 7px; }
 .otsikkorivi { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .taistelu .ryhma > button { flex: 1 1 0; flex-direction: column; gap: 1px; padding: 4px 4px 6px; font-size: 14px; line-height: 1.15; }
 .taistelu .fight { font-size: 14px; min-height: 28px; padding: 2px 9px 4px; }
 .taistelu .fight .arvo::before { content: '· '; }
+/* Pysyvä valinta, jossa on rasti */
+.kaskyt .koti { flex: 3 1 auto; flex-direction: column; gap: 1px; font-size: 14px; }
+.koti .arvo { font-weight: 400; font-size: 13px; }
+/* Rakentaminen ja koulutus: nimi, hinta ja syy, miksi nappi ei ole käytössä */
+.rakenna { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid #3b2a1a66; padding-top: 7px; }
+.ostot { display: flex; gap: 6px; align-items: stretch; }
+.osto { flex: 1 1 0; flex-direction: column; justify-content: flex-start; gap: 2px; min-width: 0; padding: 6px 2px; border-width: 2px; line-height: 1.15; background: #fbf0d3; }
+.osto .nimi { font-weight: 600; font-size: 14px; }
+.osto small { color: var(--punainen); font-weight: 600; }
+#ui .osto[aria-disabled='true'] { opacity: 1; background: none; border-color: #3b2a1a80; }
+.osto[aria-disabled='true'] .nimi, .osto[aria-disabled='true'] > .hinta { opacity: .55; }
+.osto[aria-pressed='true'] { background: var(--punainen); border-color: #4d170f; color: #fff3da; }
+.yksin .osto { flex-direction: row; justify-content: center; flex-wrap: wrap; gap: 0 14px; }
+.yksin .osto small:not(:empty) { flex-basis: 100%; }
+.hinta { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 0 7px; font-size: 14px; }
+.hinta > span { display: inline-flex; align-items: center; gap: 2px; }
+.osto small .hinta { font-size: 13px; vertical-align: top; }
+.palkki { display: block; height: 12px; border: 1px solid var(--muste); background: #fff8e4; }
+.palkki b { display: block; height: 100%; background: #b98a2c; }
+.palkki.vihrea { flex: 1 1 auto; align-self: center; }
+.palkki.vihrea b { background: var(--vihrea); }
+.heikko .palkki.vihrea b { background: var(--punainen); }
+.tyomaa, .koulutus { display: flex; flex-direction: column; gap: 6px; }
+.jono { display: flex; gap: 4px; }
+.jono button { flex: 1 1 auto; min-width: 0; white-space: nowrap; height: 40px; flex-direction: column; gap: 3px; padding: 3px 0; font-size: 11.5px; letter-spacing: -.3px; line-height: 1; }
+.jono button.tyhja { flex: 1 1 0; border-style: dashed; opacity: .45; }
+.jono i { width: calc(100% - 8px); height: 6px; border: 1px solid var(--muste); background: #fff8e4; }
+.jono i b { display: block; height: 100%; background: #b98a2c; }
+.jono button:hover:not(.tyhja) .nimi { text-decoration: line-through; }
 button[data-voima='2'][aria-pressed='true'] { background: var(--sininen); }
 button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .selitys { font-size: 13px; color: #543f29; }
@@ -109,10 +160,19 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .kaskyt button:hover { background: #fffaea; }
 .kaskyt button[aria-disabled='true'] { background: none; font-weight: 400; }
 .kaskyt button[aria-pressed='true'] { background: var(--punainen); border-color: #4d170f; color: #fff3da; }
+.kaskyt .koti[aria-pressed='true'] { background: var(--muste); border-color: var(--muste); color: var(--pergamentti-vaalea); }
+.kaskyt .koti[aria-pressed='mixed'] { background: linear-gradient(to top, var(--muste) 4px, #d6c08d 4px); }
 
-.loki { position: absolute; right: 12px; bottom: 12px; width: 340px; padding: 10px 6px 10px 12px; }
+.oikea { position: absolute; right: 12px; bottom: 12px; width: 340px; display: flex; flex-direction: column; gap: 8px; }
+.tavoite { padding: 8px 12px 11px 14px; display: flex; flex-direction: column; gap: 2px; }
+.tavoite header { display: flex; align-items: center; justify-content: space-between; }
+.tavoite .numero { font-size: 13px; font-weight: 600; color: var(--muste-haalea); }
+.tavoite header button { min-height: 24px; padding: 1px 8px; font-size: 13px; }
+.tavoite strong { font-size: 17px; line-height: 1.2; }
+.tavoite p { font-size: 14px; }
+.loki { padding: 10px 6px 10px 12px; }
 .loki h2 { font-size: 20px; margin-bottom: 4px; }
-.loki ol { list-style: none; margin: 0; padding: 0 4px 0 0; height: 150px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
+.loki ol { list-style: none; margin: 0; padding: 0 4px 0 0; height: 120px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
 .loki li > * { display: flex; gap: 8px; width: 100%; padding: 3px 5px; text-align: left; justify-content: flex-start; align-items: baseline; border: 0; min-height: 0; background: none; border-left: 3px solid transparent; border-radius: 0; }
 .loki li button:hover { background: var(--pergamentti-vaalea); }
 .loki li button span { text-decoration: underline dotted 1px; text-underline-offset: 3px; }
@@ -123,12 +183,15 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .osoitin { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 14px; white-space: nowrap; }
 .osoitin span { background: var(--muste); color: #fbf1d8; padding: 2px 8px; border-radius: 3px; }
 .osoitin .attack, .osoitin .voima3 { background: var(--punainen); }
+.osoitin.nykays { animation: nykays .3s; }
+@keyframes nykays { 25% { margin-left: -7px; } 50% { margin-left: 7px; } 75% { margin-left: -4px; } }
 .osoitin .voima2 { background: var(--sininen); }
 .ilmoitus { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--muste); color: #fbf1d8; padding: 7px 14px; border-radius: 3px; max-width: 480px; }
 .kyltit { position: absolute; left: 50%; top: 76px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .kyltti { background: var(--muste); color: #fbf1d8; padding: 6px 8px 6px 16px; border-radius: 3px; display: flex; gap: 14px; align-items: center; white-space: nowrap; } /* karttaa voi klikata tekstin läpi */
 .kyltti strong { font: 400 22px/1 var(--otsikko); }
-.kyltti.ohje { font-size: 17px; }
+.kyltti.ohje { font-size: 17px; line-height: 1.25; }
+.kyltti.ohje small { display: block; font-size: 13px; opacity: .85; }
 
 /* Kartta näkyy ohjeen läpi */
 .kyltit.vaisty { opacity: .22; }
@@ -169,13 +232,13 @@ summary:hover { color: var(--muste); }
 .loppu.sivussa h1 { font-size: 34px; }
 .valheet ul { margin: 6px 0 8px; padding-left: 20px; }
 .valheet li { margin-bottom: 5px; }
-/* Ottelun jälkeen tauko, nopeus ja valikko eivät tee mitään */
-.paattynyt .ylapalkki .nopeus, .paattynyt .ylapalkki > button { display: none; }
+/* Ottelun jälkeen nämä eivät tee mitään */
+.paattynyt .ylapalkki .nopeus, .paattynyt .ylapalkki > button, .paattynyt .kulma { display: none; }
 
 @media (min-width: 1700px) and (min-height: 900px) {
   html, body { font-size: 17px; }
   .kulma { width: 420px; }
-  .loki { width: 400px; }
+  .oikea { width: 400px; }
   .loki ol { height: 210px; font-size: 16px; }
   .lajirivi { grid-template-columns: 156px 1fr auto; }
 }

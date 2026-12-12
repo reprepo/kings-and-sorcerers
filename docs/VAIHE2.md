@@ -15,11 +15,14 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 
 - Kuningas on pelaaja itse. Hän näkyy aina reaaliajassa ja näkee ympärilleen kaikkialla, myös kaukana kotoa.
 - Hän voi aloittaa vain päärakennuksen, mutta auttaa minkä tahansa rakentamisessa. Hän rakentaa kolmen työläisen nopeudella.
+- Kuningas paranee hitaasti (2 hp/s), kun häneen ei ole osuttu 10 sekuntiin. Sama koskee vihollisen kuningasta. *(oletus)*
 
 ## Näkyminen
 
 - Omat valmiit rakennukset näkyvät aina reaaliajassa ja valaisevat ympäristönsä (päärakennus 11, muut 7).
-- Oma joukko näkyy reaaliajassa, kun se on kuninkaan `COMMAND_RADIUS`in **tai** oman valmiin rakennuksen valon sisällä. Kun kaukainen joukko palaa tällaiselle alueelle, haamu muuttuu heti oikeaksi joukoksi.
+- Oma joukko näkyy reaaliajassa aina, kun se on alueella, joka näkyy värillisenä. Sellaisen alueen valaisevat kuningas, omat valmiit rakennukset ja joukot, jotka ovat kuninkaan `COMMAND_RADIUS`in tai rakennuksen valon sisällä. Kun kaukainen joukko palaa tällaiselle alueelle, haamu muuttuu heti oikeaksi joukoksi.
+- Toisen joukon valossa seisova joukko näkyy ja tottelee, mutta ei itse valaise lisää. Muuten näkyvyys ketjuuntuisi koko kartan yli. *(oletus)*
+- Jos haamun paikka näkyy ja on tyhjä, joukko merkitään kateissa olevaksi. *(oletus)*
 - Kaikki omat joukot, jotka näkyvät reaaliajassa, tottelevat heti, myös rakennusten luona kuninkaan ollessa poissa. Muille käskyn vie lähetti, joka lähtee kuninkaan tai lähimmän minikomentajan luota.
 - Kouluttaminen rakennuksessa onnistuu aina, vaikka kuningas olisi kaukana.
 
@@ -28,6 +31,18 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 - Joukon valikossa on valinta **Palaa kotiin, kun valmis**. Kun se on päällä, joukko kävelee käskyn jälkeen itse lähimmän oman päärakennuksen luo. Jos päärakennusta ei ole, se kävelee sinne, missä kuningas oli käskyn lähtiessä.
 - Se on asetus, joka säilyy ja muutetaan käskyllä kuten käytöstila. Scouteilla se on alussa päällä, muilla pois. *(oletus)*
 - Taistelu matkalla noudattaa käytöstilaa ja fightia kuten normaali käsky.
+
+## Käskyjono
+
+- Kun käskyn antaa **Shift pohjassa**, se lisätään joukon nykyisten käskyjen perään. Esimerkiksi: käske taistelemaan, pidä Shift pohjassa ja käske paikkaan X. Seuraava käsky alkaa, kun edellinen on valmis.
+- Ilman Shiftiä annettu käsky korvaa koko jonon, ja Seis tyhjentää sen.
+- Shift toimii kaikkien käskyjen kanssa: oikea klikkaus, Liiku, Hyökkää alueelle, Fight, resurssien haku ja rakentaminen.
+- Shift pohjassa annetut käskyt lähtevät yhdessä, kun Shiftin päästää ylös. Kauas ne vie siis yksi lähetti. *(oletus)*
+- **Valmis** tarkoittaa: liikkuminen perillä, hyökkäys tai fight perillä ja alue tyhjä vihollisista, rakennus valmis. Kullan tai puun haku ei lopu itse, joten se voi olla vain viimeinen.
+- Jokaisella vaiheella on oma voimakkuutensa.
+- Jos vaihe ei onnistu (esimerkiksi rakennukselle ei ole varaa), siirrytään seuraavaan. Jos taistelujoukko pysähtyy väärän kartan takia esteelle, jono odottaa uutta käskyä. *(oletus)*
+- "Palaa kotiin, kun valmis" toimii vasta koko jonon jälkeen.
+- Reitti ja numeroidut pysähdyspaikat piirtyvät kartalle koko jonosta.
 
 ## Työläiset ja resurssit
 

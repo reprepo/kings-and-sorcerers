@@ -1,17 +1,16 @@
-// Valittujen joukkojen paneeli vasemmassa alakulmassa.
-import type { OwnView, Stance, Strength, UnitKind, UnitState } from '../sim/types';
+// Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
+import { BUILDINGS } from '../sim/data';
+import type { BuildingKind, BuildingView, OwnView, Resources, Stance, Strength, UnitKind } from '../sim/types';
+import { BuildingPanel, type BuildingActions } from './building-panel';
 import { button, h, setAttr, setText, show } from './dom';
-import { STANCES, summarize, type Intent, type Requested } from './logic';
+import { buildOptions, buildShortage, isBuilder, type Resource } from './economy';
+import { price, setProblem } from './icons';
+import { STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
+import { BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 
-const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = {
-  commander: ['pääkomentaja', 'pääkomentajaa'],
-  swordsman: ['miekkamies', 'miekkamiestä'],
-  archer: ['jousimies', 'jousimiestä'],
-  scout: ['scout', 'scoutia'],
-  messenger: ['lähetti', 'lähettiä'],
-};
-const STATE_NAMES: Record<UnitState, string> = {
+const STATE_NAMES: Record<Activity, string> = {
   idle: 'paikallaan', moving: 'liikkuu', fighting: 'taistelee', blocked: 'este edessä, odottaa käskyä',
+  gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa',
 };
 const STANCE_UI: Record<Stance, { label: string; key: string; help: string }> = {
   fireAtWill: { label: 'Fire at will', key: 'V', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
@@ -24,19 +23,71 @@ export const STRENGTH_UI: Record<Strength, { label: string; key: string; help: s
   3: { label: 'Ehdoton', key: 'C', help: 'Ei pysähdy matkalla taistelemaan mistään syystä.' },
 };
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
-const KINDS: readonly UnitKind[] = ['commander', 'swordsman', 'archer', 'scout'];
+const KINDS: readonly UnitKind[] = ['commander', 'swordsman', 'archer', 'scout', 'worker'];
+const BUILDS: readonly { kind: BuildingKind; help: string }[] = [
+  { kind: 'main', help: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne.' },
+  { kind: 'farm', help: 'Tuo 8 ruokaa.' },
+  { kind: 'barracks', help: 'Kouluttaa miekkamiehiä, jousimiehiä ja scouteja.' },
+];
 
 export type Aim = null | 'move' | 'attack' | 'fight';
 
-export interface PanelActions {
+export interface PanelActions extends BuildingActions {
   order(intent: Intent): void;
   aim(mode: 'move' | 'attack' | 'fight'): void;
   strength(s: Strength): void;
   toggleFight(): void;
+  toggleReturn(): void;
+  gather(what: Resource): void;
+  assist(): void;
+  build(kind: BuildingKind): void;
   onlyKind(kind: UnitKind): void;
   commander(): void;
   soldiers(): void;
   idleScout(): void;
+  idleWorker(): void;
+}
+
+/** Kaikki, mistä paneeli piirretään. */
+export interface PanelState {
+  units: readonly OwnView[];
+  building: BuildingView | null;
+  requested: ReadonlyMap<number, Requested>;
+  strength: Strength;
+  aim: Aim;
+  queue: { labels: string[]; count: number } | null; // valittujen tiedetyt käskyt, nykyinen ensin
+  collected: string[]; // Shift pohjassa kerätyt, vielä lähettämättömät
+  placing: BuildingKind | null;
+  resources: Resources;
+  hasSite: boolean;      // onko jokin oma rakennus kesken
+  soldiers: number;
+  idleScouts: number;
+  idleWorkers: number;
+}
+
+const switchText = (s: Switch): string =>
+  (s.tally === 'all' ? 'päällä' : s.tally === 'some' ? `päällä ${s.count} / ${s.of}` : 'pois')
+  + (s.onWayOn ? ', päälle matkalla' : '') + (s.onWayOff ? ', pois matkalla' : '');
+function setSwitch(b: HTMLElement, value: HTMLElement, s: Switch): void {
+  setAttr(b, 'aria-pressed', s.tally === 'all' ? 'true' : s.tally === 'some' ? 'mixed' : 'false');
+  b.classList.toggle('tulossa', s.onWayOn + s.onWayOff > 0);
+  setText(value, switchText(s));
+}
+
+/** Numeroitu lista käskyistä yhdellä tai kahdella rivillä. */
+class QueueList {
+  private title = h('b');
+  private list = h('ol');
+  readonly el: HTMLElement;
+  constructor(cls: string) { this.el = h('div', { class: `jonolista ${cls}`, hidden: true }, this.title, ' ', this.list); }
+  set(title: string, labels: readonly string[], first: number): void {
+    show(this.el, labels.length > 0);
+    setText(this.title, title);
+    const key = `${first}|${labels.join('|')}`;
+    if (this.list.dataset.key === key) return;
+    this.list.dataset.key = key;
+    this.list.replaceChildren(...labels.map((t, n) => h('li', {}, `${first + n}. ${t}`)));
+  }
 }
 
 export class Panel {
@@ -44,11 +95,17 @@ export class Panel {
   private box: HTMLElement;
   private title = h('h2');
   private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement }>();
-  private live = h('span', { class: 'merkki yhteys' });
-  private known = h('span', { class: 'merkki vanha', title: 'Joukko on kaukana. Näet vain paikan ja kunnon, jotka viimeksi tiedettiin.' });
+  private live = h('span', { class: 'merkki yhteys', title: 'Joukko on lähellä kuningasta tai omaa rakennusta. Se tottelee heti.' });
+  private known = h('span', { class: 'merkki vanha', title: 'Joukko on kaukana. Näet vain paikan ja kunnon, jotka viimeksi tiedettiin. Käskyn vie lähetti.' });
   private missing = h('span', { class: 'merkki kateissa', title: 'Lähetti ei löytänyt joukkoa.' });
   private state = h('p', { class: 'tila' });
-  private awaiting = h('p', { class: 'matkalla' });
+  private soloHp = h('span', { class: 'kunto' });
+  private soloFill = h('b');
+  private soloBar = h('i', { class: 'palkki vihrea' }, this.soloFill);
+  private queue = new QueueList('');
+  private collected = new QueueList('uusi');
+  private awaiting = h('p', { class: 'matkalla', title: 'Lähetti kertoo palattuaan, menikö käsky perille.' });
+  private farRow: HTMLElement;
   private combat = h('div', { class: 'taistelu' });
   private stance = new Map<Stance, { el: HTMLButtonElement; note: HTMLElement }>();
   private fight: HTMLButtonElement;
@@ -57,8 +114,18 @@ export class Panel {
   private strengthHelp = h('p', { class: 'selitys' });
   private aims: Record<'move' | 'attack' | 'fight', HTMLButtonElement>;
   private queryBtn: HTMLButtonElement;
+  private gathers: HTMLButtonElement[];
+  private assistRow: HTMLElement;
+  private home: HTMLButtonElement;
+  private homeState = h('span', { class: 'arvo' });
+  private buildBox: HTMLElement;
+  private builds = new Map<BuildingKind, { el: HTMLButtonElement; note: HTMLElement }>();
   private note = h('p', { class: 'selitys' });
+  private soldierBtn: HTMLButtonElement;
   private scoutBtn: HTMLButtonElement;
+  private workerBtn: HTMLButtonElement;
+  private workerCount = h('b', { class: 'maara' });
+  private building: BuildingPanel;
 
   constructor(act: PanelActions) {
     this.aims = {
@@ -67,10 +134,28 @@ export class Panel {
       fight: button('Fight', () => act.aim('fight'), { key: 'F', help: 'Klikkaa sitten kartalta määränpää. Joukko liikkuu sinne, ja sen fight-tila menee päälle.' }),
     };
     const stop = button('Seis', () => act.order({ type: 'stop' }), { key: 'S', help: 'Joukko pysähtyy.' });
-    this.queryBtn = button('Kysy tilanne', () => act.order({ type: 'query' }), { key: 'Q' });
-    const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': 'Käskyt' }, 
-      h('div', {}, ...Object.values(this.aims)), h('div', {}, stop, this.queryBtn));
+    this.queryBtn = button('Kysy tilanne', () => act.order({ type: 'query' }), { key: 'Q', help: 'Lähetti käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.' });
+    this.gathers = [
+      button('Hae kultaa', () => act.gather('gold'), { help: 'Työläiset menevät lähimmälle kaivokselle. Toisen kaivoksen voit valita klikkaamalla sitä hiiren oikealla.' }),
+      button('Hae puuta', () => act.gather('wood'), { help: 'Työläiset menevät lähimpään metsään. Toisen metsän voit valita klikkaamalla sitä hiiren oikealla.' })];
+    this.assistRow = h('div', {}, button('Auta rakentamaan', () => act.assist(), { help: 'Menee lähimmälle keskeneräiselle rakennukselle. Voit myös klikata työmaata hiiren oikealla.' }));
+    this.home = button('Palaa kotiin, kun valmis', () => act.toggleReturn(), {
+      key: 'H', cls: 'valinta koti', help: 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.',
+    });
+    this.home.append(this.homeState);
+    const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': 'Käskyt' },
+      h('div', {}, ...Object.values(this.aims), ...this.gathers), h('div', {}, stop, this.home), this.assistRow);
+    const buildRow = h('div', { class: 'ostot' });
+    for (const b of BUILDS) {
+      const note = h('small');
+      const el = button(BUILDING_NAMES[b.kind], () => act.build(b.kind), { cls: 'osto', help: b.help });
+      el.append(price(BUILDINGS[b.kind].cost), note);
+      this.builds.set(b.kind, { el, note });
+      buildRow.append(el);
+    }
+    this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': 'Rakenna' }, h('h3', {}, 'Rakenna'), buildRow);
 
+    this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, this.queryBtn);
     const kinds = h('div', { class: 'lajit' });
     for (const k of KINDS) {
       const name = button('', () => act.onlyKind(k), { cls: 'laji', help: 'Valitse vain nämä.' });
@@ -107,21 +192,30 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': 'Valitut joukot', hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      commands, kinds, this.state, this.awaiting, this.combat, this.note,
+      commands, kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
+    this.soldierBtn = button('Kaikki sotilaat', () => act.soldiers(), { help: 'Valitsee kaikki miekkamiehet ja jousimiehet, myös kaukaiset.' });
     this.scoutBtn = button('Vapaa scout', () => act.idleScout(), { key: 'E', help: 'Valitsee vuorotellen scoutit, joilla ei ole tehtävää.' });
-    this.el = h('div', { class: 'kulma' }, this.box,
+    this.workerBtn = button('Vapaa työläinen', () => act.idleWorker(), { key: 'R', help: 'Valitsee vuorotellen työläiset, joilla ei ole työtä.' });
+    this.workerBtn.append(this.workerCount);
+    this.building = new BuildingPanel(act);
+    this.el = h('div', { class: 'kulma' }, this.box, this.building.el,
       h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': 'Valitse joukot' },
-        button('Pääkomentaja', () => act.commander(), { key: 'W', help: 'Valitsee pääkomentajan. Toinen klikkaus näyttää hänet kartalla.' }),
-        button('Kaikki sotilaat', () => act.soldiers(), { help: 'Valitsee kaikki miekkamiehet ja jousimiehet, myös kaukaiset.' }),
-        this.scoutBtn));
+        button('Kuningas', () => act.commander(), { key: 'W', help: 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.' }),
+        this.soldierBtn, this.workerBtn, this.scoutBtn));
   }
 
-  update(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>, strength: Strength, aim: Aim, scoutFree: boolean): void {
+  update(state: PanelState): void {
+    const { units, requested, strength, aim } = state;
     // Ei disabled-tilaa: sellainen nappi nielisi hiiren noston, jos valintalaatikko päättyy sen päälle.
-    setAttr(this.scoutBtn, 'aria-disabled', String(!scoutFree));
+    setAttr(this.soldierBtn, 'aria-disabled', String(!state.soldiers));
+    setAttr(this.scoutBtn, 'aria-disabled', String(!state.idleScouts));
+    setAttr(this.workerBtn, 'aria-disabled', String(!state.idleWorkers));
+    show(this.workerCount, state.idleWorkers > 0);
+    setText(this.workerCount, String(state.idleWorkers));
+    this.building.update(units.length ? null : state.building, state.resources);
     show(this.box, units.length > 0);
     if (!units.length) return;
     const s = summarize(units, requested);
@@ -129,21 +223,28 @@ export class Panel {
     setText(this.title, s.total === 1 ? cap(KIND_NAMES[units[0]!.kind][0]) : `${s.total} valittuna`);
     for (const [kind, r] of this.rows) {
       const k = s.kinds.find((x) => x.kind === kind);
-      show(r.row, !!k);
-      if (!k) continue;
+      show(r.row, !!k && s.total > 1);
+      if (!k || s.total === 1) continue;
       const n = k.units.length;
       setText(r.name, `${n} ${KIND_NAMES[kind][n === 1 ? 0 : 1]}`);
       const hp = k.units.reduce((a, u) => a + u.hp, 0), max = k.units.reduce((a, u) => a + u.maxHp, 0);
-      setText(r.hp, n === 1 ? `${Math.ceil(hp)} / ${max}` : `${percent(hp, max)} %`);
+      setText(r.hp, `${percent(hp, max)} %`);
       while (r.cells.childElementCount > n) r.cells.lastElementChild!.remove();
       while (r.cells.childElementCount < n) r.cells.append(h('i', {}, h('b')));
       k.units.forEach((u, i) => {
         const cell = r.cells.children[i] as HTMLElement;
         const part = percent(u.hp, u.maxHp);
         setAttr(cell, 'class', `${u.live ? '' : 'vanha'} ${part <= 35 ? 'heikko' : ''}`.trim());
-        setAttr(cell.firstElementChild!, 'style', n === 1 ? `width:${part}%` : `height:${part}%`);
+        setAttr(cell.firstElementChild!, 'style', `height:${part}%`);
       });
-      r.cells.classList.toggle('yksi', n === 1);
+    }
+
+    // Yhden joukon kunto mahtuu tilan viereen.
+    show(this.soloBar, s.total === 1); show(this.soloHp, s.total === 1);
+    if (s.total === 1) {
+      setText(this.soloHp, `${Math.ceil(s.hp)} / ${s.maxHp}`);
+      setAttr(this.soloFill, 'style', `width:${percent(s.hp, s.maxHp)}%`);
+      this.soloBar.parentElement!.classList.toggle('heikko', s.hp / s.maxHp <= 0.35);
     }
 
     const only = (n: number): string => (n === s.total ? '' : ` ${n}`);
@@ -151,26 +252,39 @@ export class Panel {
     show(this.known, s.known > 0); setText(this.known, `Viimeisin tieto${only(s.known)}`);
     show(this.missing, s.missing > 0); setText(this.missing, `Kateissa${only(s.missing)}`);
     setText(this.state, 'Tila: ' + s.states.map((x) => (x.count === s.total ? '' : `${x.count} `) + STATE_NAMES[x.state]).join(', '));
-    this.awaiting.classList.toggle('tyhja', s.awaiting === 0); // rivi varaa tilansa aina, jotta napit eivät hypi
-    setText(this.awaiting, s.awaiting === s.total
-      ? 'Käsky matkalla, ei vielä vahvistettu'
-      : `Käsky matkalla ${s.awaiting} joukolle`);
+    // Numerot ovat samat kuin kartalla. Yksittäinen käsky näkyy jo reittinä, joten siitä ei tehdä listaa.
+    const q = state.queue, known = q && (q.labels.length > 1 || state.collected.length) ? q.labels : [];
+    this.queue.set(q && q.count < s.total ? `Käskyt (${q.count} ${q.count === 1 ? 'joukko' : 'joukkoa'}):` : 'Käskyt:', known, 1);
+    this.collected.set('Lisätään, kun päästät Shiftin:', state.collected, known.length + 1);
+    show(this.farRow, s.live < s.total || s.awaiting > 0);
+    this.awaiting.classList.toggle('kylla', s.awaiting > 0);
+    setText(this.awaiting, !s.awaiting ? 'Käskyn vie lähetti' : s.awaiting === s.total ? 'Käsky matkalla' : `Käsky matkalla ${s.awaiting} joukolle`);
 
-    show(this.combat, s.armed > 0);
+    const builders = units.every((u) => isBuilder(u.kind));
+    const gather = builders && units.some((u) => u.kind === 'worker');
+    const fighters = s.armed > 0 && !gather; // kuningas työläisten kanssa on rakentamassa, ei taistelemassa
+    show(this.combat, fighters);
     const boss = units.every((u) => u.kind === 'commander');
-    show(this.note, s.armed === 0 || boss);
-    setText(this.note, boss ? 'Käskyt lähtevät sieltä, missä hän on. Jos hän kuolee, häviät.'
-      : 'Scout ei taistele. Reitin lopuksi se palaa tukikohtaan ja tuo piirroksensa.');
+    const scouts = units.every((u) => u.kind === 'scout');
+    show(this.note, scouts || boss);
+    setText(this.note, boss ? 'Jos kuningas kuolee, häviät.'
+      : 'Scout ei taistele. Sen piirros siirtyy kartallesi, kun se palaa päärakennuksen luo.');
     for (const [k, b] of Object.entries(this.aims)) {
-      show(b, k === 'move' || s.armed > 0);
+      show(b, k === 'move' || fighters);
       setAttr(b, 'aria-pressed', String(aim === k));
     }
-    const inTouch = units.every((u) => u.live);
-    setAttr(this.queryBtn, 'aria-disabled', String(inTouch));
-    setAttr(this.queryBtn, 'title', inTouch
-      ? 'Joukot ovat yhteydessä, joten tiedot ovat jo ajan tasalla.'
-      : 'Lähetti käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon. Pikanäppäin Q.');
-    if (!s.armed) return;
+    for (const b of this.gathers) show(b, gather);
+    show(this.assistRow, builders && state.hasSite && units.some((u) => u.job !== 'build'));
+    setSwitch(this.home, this.homeState, s.returnHome);
+    const options = buildOptions(units);
+    show(this.buildBox, options.length > 0);
+    this.buildBox.classList.toggle('yksin', options.length === 1);
+    for (const [kind, b] of this.builds) {
+      show(b.el, options.includes(kind));
+      setProblem(b.el, b.note, buildShortage(state.resources, kind));
+      setAttr(b.el, 'aria-pressed', String(state.placing === kind));
+    }
+    if (!fighters) return;
 
     for (const [st, b] of this.stance) {
       const v = s.stance[st];
@@ -181,12 +295,7 @@ export class Panel {
       if (v.onWay) parts.push('matkalla');
       setText(b.note, parts.join(', '));
     }
-    const f = s.fight;
-    setAttr(this.fight, 'aria-pressed', f.tally === 'all' ? 'true' : f.tally === 'some' ? 'mixed' : 'false');
-    this.fight.classList.toggle('tulossa', f.onWayOn + f.onWayOff > 0);
-    setText(this.fightState,
-      (f.tally === 'all' ? 'päällä' : f.tally === 'some' ? `päällä ${f.count} / ${s.armed}` : 'pois')
-      + (f.onWayOn ? ', päälle matkalla' : '') + (f.onWayOff ? ', pois matkalla' : ''));
+    setSwitch(this.fight, this.fightState, s.fight);
 
     for (const [st, el] of this.strength) {
       setAttr(el, 'aria-pressed', String(st === strength));
@@ -195,6 +304,3 @@ export class Panel {
     setText(this.strengthHelp, STRENGTH_UI[strength].help);
   }
 }
-
-const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-const percent = (a: number, b: number): number => (b > 0 ? Math.max(a > 0 ? 1 : 0, Math.round((100 * a) / b)) : 0);

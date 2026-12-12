@@ -1,37 +1,54 @@
 // Yksi askel totuutta ja sen jälkeen pelaajan tiedon päivitys.
-import { hearCourier, observe, say } from './belief';
-import { fightStep, soldiersAlive } from './combat';
-import { stepPatrols } from './enemy';
+import { hearCourier, observe, planningMap, say, syncHoldings, type Belief } from './belief';
+import { removeDestroyed, stepConstruction, stepTraining } from './buildings';
+import { emptyChart } from './chart';
+import { fightStep } from './combat';
+import { stepPatrols, stepWaves } from './enemy';
+import { stepEnvoy } from './envoy';
 import { courierStep } from './messengers';
-import { followOrder, holdPost, lookAround, moveAll } from './movement';
+import { followOrder, holdPost, lookAround, moveAll, stampBuildings } from './movement';
+import { exitSpot } from './places';
+import { nextStep } from './orders';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
-import type { GameView } from './types';
-import type { Unit } from './world';
+import { TPS, type GameView } from './types';
+import { STATS } from './units';
+import { nearestMine, workStep, type Crews } from './workers';
+import { addUnit, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
 const SKETCH_EVERY = 5;
+const KING_REST = 10 * TPS;      // näin kauan viimeisestä osumasta kuningas alkaa parantua
+const KING_HEAL = 2 / TPS;       // hp askelta kohti
 
 export function stepScenario(s: Scenario): GameView['result'] {
   const w = s.world;
   w.tick++;
-  w.hits = [];
-  w.fallen = [];
+  w.hits = []; w.fallen = []; w.changed = []; w.news = [];
+  w.plans = 0;
   for (const u of w.units) {
     u.px = u.x; u.py = u.y; u.vx = 0; u.vy = 0;
     if ((w.tick + u.id) % LOOK_EVERY === 0) lookAround(w, u);
   }
   stepPatrols(w, s.patrols);
+  stepWaves(w, s.waves);
 
   const returned: Unit[] = [];
+  const crews: Crews = new Map();
   for (const u of w.units) {
     if (u.dead) continue;
     if (u.courier) { if (courierStep(w, u)) returned.push(u); continue; }
     if (fightStep(w, u) || u.rooted) continue;
-    if (u.active) followOrder(w, u); else holdPost(w, u);
+    if (u.active) followOrder(w, u);
+    else if (!workStep(w, u, crews)) holdPost(w, u);
+    if (u.stepDone) nextStep(w, u);
   }
   moveAll(w);
+  stepConstruction(w, crews);
+  trainUnits(w, s.belief);
+  removeDestroyed(w);
+  if (s.envoy) stepEnvoy(w, s.envoy);
   for (const u of w.units) if (u.sketch && !u.dead && (w.tick + u.id) % SKETCH_EVERY === 0) drawSketch(w, u);
 
   w.fallen = w.units.filter((u) => u.dead);
@@ -43,10 +60,24 @@ export function stepScenario(s: Scenario): GameView['result'] {
   }
   observe(w, s.belief);
   for (const u of home) hearCourier(w, s.belief, u);
+  if (home.length > 0) syncHoldings(w, s.belief); // kertomus voi vapauttaa ruokaa
   updateRoutes(w, s.belief);
 
-  if (w.commanders[1].dead) { say(w, s.belief, 'Vihollisen pääkomentaja on kaatunut. Voitto!', 'good'); return 'won'; }
-  if (w.commanders[0].dead) { say(w, s.belief, 'Pääkomentaja on kaatunut. Tappio.', 'bad'); return 'lost'; }
-  if (!soldiersAlive(w, 0)) { say(w, s.belief, 'Kaikki taistelujoukot ovat kaatuneet. Tappio.', 'bad'); return 'lost'; }
+  for (const k of w.commanders) if (!k.dead && w.tick - k.attackedAt > KING_REST) k.hp = Math.min(STATS.commander.hp, k.hp + KING_HEAL);
+
+  if (w.commanders[1].dead) { say(w, s.belief, 'Vihollisen kuningas on kaatunut. Voitto!', 'good'); return 'won'; }
+  if (w.commanders[0].dead) { say(w, s.belief, 'Kuningas on kaatunut. Tappio.', 'bad'); return 'lost'; }
   return null;
+}
+
+/** Koulutetut joukot tulevat rakennuksen viereen. Ne tuntevat pelaajan kartan. */
+function trainUnits(w: World, b: Belief): void {
+  for (const { kind, from } of stepTraining(w)) {
+    const u = addUnit(w, 0, kind, exitSpot(w, from), planningMap(b).slice());
+    stampBuildings(w, u.nav);
+    if (kind === 'scout') u.sketch = emptyChart();
+    if (kind !== 'worker') continue;
+    const mine = nearestMine(w, u);
+    if (mine !== null) u.gather = { kind: 'gold', tile: mine };
+  }
 }

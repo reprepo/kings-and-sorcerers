@@ -1,6 +1,6 @@
 // Omat ja viholliset, haamut, punaiset merkinnät sekä lyönnit ja nuolet.
 import { Container, Sprite } from 'pixi.js';
-import { MARK_FADE_TICKS, type GameView, type HitView, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingView, type GameView, type HitView, type Job, type OwnView, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import type { Art, ArtName } from './art';
 import { U } from './ground';
 import type { LightField } from './light';
@@ -8,6 +8,12 @@ import { hash } from './pen';
 
 const MIN_PX = 25;          // yksikön pienin leveys ruudulla, kun kartta on kaukana
 const LUNGE_MS = 230;
+const TOOLS = { gold: 'pick', wood: 'axe', build: 'hammer' } as const;
+const SWING_MS = { gold: 980, wood: 1060, build: 640 } as const;
+const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone' } as const;
+// Otteen ja olan paikat ruutuina jaloista, katse oikealle. Samat kohdat kuin piirroksessa.
+const HAND = { x: 0.29, y: -0.46 }, KING_HAND = { x: 0.72, y: -0.72 };
+const LOAD = { gold: { x: -0.24, y: -0.5 }, wood: { x: -0.2, y: -0.42 } } as const;
 
 function sprite(art: Art, name: ArtName, scale = 1): Sprite {
   const p = art.get(name), s = new Sprite(p.texture);
@@ -24,6 +30,9 @@ class Figure {
   private badge: Sprite;
   private hpBack: Sprite;
   private hpFill: Sprite;
+  private tool: Sprite | null = null;   // luodaan vain niille, jotka tarvitsevat
+  private chips: Sprite | null = null;
+  private load: Sprite | null = null;
   private badgeName = '';
   private bodyName = '';
   private face = 1;
@@ -32,6 +41,9 @@ class Figure {
   lunge = { born: -1e9, dx: 0, dy: 0 };
   hurt = -1e9;
   pos: Vec = { x: 0, y: 0 };
+  stillSince = 0;           // hetki, josta alkaen yksikkö on seissyt
+  target: Vec | null = null; // mitä työläinen hakkaa
+  targetAt = -1e9;
   gone = 0;                 // hetki, jolloin yksikkö katosi näkyvistä
 
   constructor(private art: Art, readonly id: number) {
@@ -48,8 +60,11 @@ class Figure {
   set(o: {
     kind: UnitKind; look: 'own' | 'enemy' | 'ghost' | 'mark'; x: number; y: number; dx: number; dy: number; alpha: number;
     selected?: boolean; hp?: number; badge?: 'question' | 'scroll' | 'stop' | ''; now: number; tilePx: number;
+    work?: Job | null; job?: Job | null; carrying?: OwnView['carrying'];
   }): void {
-    const name: ArtName = `unit.${o.kind}.${o.look}`;
+    const work = o.work ?? null;
+    const name: ArtName = work && o.kind === 'worker' ? 'unit.worker.busy'
+      : o.kind === 'worker' && (o.job === 'wood' || o.job === 'build') && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.job}.${o.look}` : `unit.${o.kind}.${o.look}`;
     if (name !== this.bodyName) {
       this.bodyName = name;
       const p = this.art.get(name);
@@ -79,8 +94,33 @@ class Figure {
       const s = Math.sin(l * Math.PI) * 0.34;
       bx += this.lunge.dx * s; by += this.lunge.dy * s; rot += this.face * Math.sin(l * Math.PI) * 0.2;
     }
+    if (work) { // kohotus hitaasti, isku nopeasti
+      const t = (o.now / SWING_MS[work] + hash(this.id, 6)) % 1;
+      const up = t < 0.55 ? 0.5 - 0.5 * Math.cos((t / 0.55) * Math.PI) : t < 0.68 ? 1 - ((t - 0.55) / 0.13) ** 2 : 0;
+      if (this.target && Math.abs(this.target.x - o.x) > 0.2) this.face = Math.sign(this.target.x - o.x);
+      by = -0.05 * up; bx = this.face * (0.06 - 0.12 * up); rot = this.face * (0.1 - 0.2 * up);
+      const king = o.kind === 'commander', hand = king ? KING_HAND : HAND, s = this.tool ??= this.extra();
+      const p = this.art.get(`tool.${TOOLS[work]}`), k = ((p.w * U) / p.texture.width) * (king ? 1.15 : 1);
+      s.texture = p.texture; s.anchor.set(p.ax, p.ay);
+      s.position.set((bx + this.face * hand.x) * U, (by + hand.y) * U);
+      s.scale.set(k * this.face, k);
+      s.rotation = this.face * (1.35 - (work === 'build' ? 1.6 : 2.15) * up);
+      const c = this.chips ??= this.extra(), q = this.art.get(`chips.${CHIPS[work]}`), fly = (t - 0.68) / 0.3;
+      c.visible = fly > 0 && fly < 1;
+      c.texture = q.texture; c.anchor.set(q.ax, q.ay);
+      c.position.set((bx + this.face * (hand.x + 0.55)) * U, (hand.y + 0.1 + 0.22 * fly * fly) * U);
+      c.scale.set(((q.w * U) / q.texture.width) * (0.5 + 0.7 * fly)); c.alpha = 1 - fly * fly;
+    } else if (this.chips) this.chips.visible = false;
+    if (this.tool) this.tool.visible = !!work;
+    if (o.carrying) {
+      const s = this.load ??= this.extra(), p = this.art.get(`carry.${o.carrying}.${live ? 'own' : 'ghost'}`), at = LOAD[o.carrying], k = (p.w * U) / p.texture.width;
+      s.texture = p.texture; s.anchor.set(p.ax, p.ay);
+      s.position.set((bx + this.face * at.x) * U, (by + at.y) * U); s.scale.set(k * this.face, k); s.rotation = rot * 1.3;
+    }
+    if (this.load) this.load.visible = !!o.carrying;
+
     const scale = (this.w * U) / this.body.texture.width;
-    const squash = moving ? 0 : live ? Math.sin(o.now / 620 + hash(this.id, 5) * 6) * 0.012 : 0;
+    const squash = moving || work ? 0 : live ? Math.sin(o.now / 620 + hash(this.id, 5) * 6) * 0.012 : 0;
     this.body.position.set(bx * U, by * U);
     this.body.rotation = rot;
     this.body.scale.set(scale * this.face, scale * (1 + squash));
@@ -118,7 +158,33 @@ class Figure {
     }
   }
 
+  /** Uusi kuva heti vartalon päälle, palkkien alle. */
+  private extra(): Sprite {
+    const s = new Sprite();
+    this.root.addChildAt(s, this.root.getChildIndex(this.body) + 1);
+    return s;
+  }
+
   faceTo(dx: number): void { if (Math.abs(dx) > 0.05) this.face = Math.sign(dx); }
+}
+
+/** Lähin kaivos, puu tai työmaa työläisen vierellä. */
+function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly BuildingView[]): Vec | null {
+  let best: Vec | null = null, d = 2.4;
+  if (job === 'build') {
+    for (const b of buildings) {
+      if (b.progress >= 1) continue;
+      const q = Math.hypot(u.x - Math.max(b.x, Math.min(b.x + b.size, u.x)), u.y - Math.max(b.y, Math.min(b.y + b.size, u.y)));
+      if (q < d) { d = q; best = { x: b.x + b.size / 2, y: b.y + b.size / 2 }; }
+    }
+    return best;
+  }
+  const code = job === 'gold' ? T.MINE : T.FOREST, cx = Math.floor(u.x), cy = Math.floor(u.y);
+  for (let y = Math.max(0, cy - 2); y <= Math.min(MAP_SIZE - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(MAP_SIZE - 1, cx + 2); x++) {
+    const q = Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y);
+    if (tiles[y * MAP_SIZE + x] === code && q < d) { d = q; best = { x: x + 0.5, y: y + 0.5 }; }
+  }
+  return best;
 }
 
 interface Shot { s: Sprite; from: Vec; to: Vec; born: number; ms: number }
@@ -133,6 +199,7 @@ export class UnitLayer {
   private shots: Shot[] = [];
   private booms: Boom[] = [];
   private hitTick = -1;
+  onBuildingHit: (at: Vec, when: number) => void = () => {};
 
   constructor(private art: Art) {}
 
@@ -152,14 +219,20 @@ export class UnitLayer {
     return f;
   }
 
-  frame(view: GameView, alpha: number, selected: ReadonlySet<number>, light: LightField, tilePx: number, now: number): void {
+  frame(view: GameView, alpha: number, selected: ReadonlySet<number>, light: LightField, tiles: Uint8Array, tilePx: number, now: number): void {
     const keep = new Set<string>();
     for (const u of view.own) {
       const key = `o${u.id}`;
       keep.add(key);
       const f = this.figure(key, u.id, u.live ? this.live : this.ghosts);
       const age = Math.max(0, view.tick - u.seenAt) / MARK_FADE_TICKS;
+      const still = u.live && Math.abs(u.x - u.px) + Math.abs(u.y - u.py) < 0.004;
+      if (!still) { f.stillSince = 0; f.target = null; f.targetAt = -1e9; } else f.stillSince ||= now;
+      const work = still && now - f.stillSince > 90 && u.job && u.state !== 'fighting' && u.state !== 'blocked'
+        && (u.kind === 'worker' || u.kind === 'commander') && (!u.carrying || u.job === 'build') ? u.job : null;
+      if (work && now - f.targetAt > 1200) { f.targetAt = now; f.target = workTarget(u, work, tiles, view.buildings); }
       f.set({
+        work: work && f.target ? work : null, job: u.job, carrying: u.carrying,
         kind: u.kind, look: u.live ? 'own' : 'ghost', now, tilePx,
         x: u.live ? u.px + (u.x - u.px) * alpha : u.x, y: u.live ? u.py + (u.y - u.py) * alpha : u.y,
         dx: u.live ? u.x - u.px : 0, dy: u.live ? u.y - u.py : 0,
@@ -235,7 +308,7 @@ export class UnitLayer {
       this.shots.push({ s, from: h.from, to: h.to, born: now, ms });
       land = now + ms;
     }
-    if (whom && whom !== who) whom.hurt = land;
+    if (whom && whom !== who) whom.hurt = land; else if (!whom) this.onBuildingHit(h.to, land);
     const b = sprite(this.art, 'impact');
     b.position.set((h.to.x - (dx / len) * 0.22) * U, (h.to.y - 0.38) * U);
     b.rotation = hash(Math.round(now), Math.round(h.to.x * 10)) * 6;

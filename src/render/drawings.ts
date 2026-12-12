@@ -4,8 +4,8 @@ import { Pen, rand, type Ctx, type Pt } from './pen';
 export type Look = 'ink' | 'colour';
 export type UnitLook = 'own' | 'enemy' | 'ghost' | 'mark';
 
-const INK = '#3b2818';
-const PAPER = '#ecdcb4';
+export const INK = '#3b2818';
+export const PAPER = '#ecdcb4';
 
 // ---- Puut ---- (laatikko 128 x 128, tyvi kohdassa 64, 116)
 
@@ -87,7 +87,7 @@ export function drawTree(c: Ctx, look: Look, v: number): void {
   }
 }
 
-function shade(c: Ctx, x: number, y: number, rx: number, ry: number, a = 0.22): void {
+export function shade(c: Ctx, x: number, y: number, rx: number, ry: number, a = 0.22): void {
   c.save(); c.translate(x, y); c.scale(1, ry / rx);
   const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
   g.addColorStop(0, `rgba(40,34,20,${a})`); g.addColorStop(0.6, `rgba(40,34,20,${a * 0.7})`); g.addColorStop(1, 'rgba(40,34,20,0)');
@@ -196,73 +196,6 @@ export function drawHouse(c: Ctx, look: Look, v: number): void {
   c.restore();
 }
 
-// ---- Linna ---- (laatikko 320 x 320, keskikohta 160, 190)
-
-export function drawKeep(c: Ctx, look: Look, enemy: boolean): void {
-  const ink = look === 'ink';
-  const p = new Pen(c, enemy ? 171 : 170, INK, 1.1);
-  const stone = ink ? PAPER : enemy ? '#b3a495' : '#cfc4ab', dark = ink ? PAPER : enemy ? '#8a7a6d' : '#a3977d';
-  const team = enemy ? (ink ? '#b0473a' : '#b23a2c') : (ink ? '#5a7396' : '#3465a8');
-  const roof = ink ? (enemy ? '#dfae93' : '#c5c5b4') : team;
-  if (!ink) shade(c, 164, 268, 150, 34, 0.3);
-
-  const merlons = (x0: number, x1: number, y: number, n: number, h: number): Pt[] => {
-    const pts: Pt[] = [], w = (x1 - x0) / (n * 2 - 1);
-    for (let i = 0; i < n * 2 - 1; i++) {
-      const yy = i % 2 ? y : y - h;
-      pts.push([x0 + i * w, yy], [x0 + (i + 1) * w, yy]);
-    }
-    return pts;
-  };
-  const bricks = (x0: number, y0: number, x1: number, y1: number, n: number): void => {
-    for (let i = 0; i < n; i++) {
-      const x = x0 + p.r() * (x1 - x0 - 12), y = y0 + p.r() * (y1 - y0);
-      p.line([[x, y], [x + 8 + p.r() * 5, y]], 1.6, ink ? INK : 'rgba(70,52,34,.55)');
-    }
-  };
-  const tower = (x: number, y: number, w: number, h: number, cone: boolean): void => {
-    p.within([[x - w / 2, y], [x - w / 2, y - h], [x + w / 2, y - h], [x + w / 2, y]], stone, 3.6, () => {
-      if (ink) p.hatch([x + w * 0.46, y - h + 8], [x + w * 0.46, y - 4], [-w * 0.26, 3], Math.round(h / 8), 1.7);
-      else p.shape([[x + w * 0.14, y + 4], [x + w * 0.14, y - h], [x + w, y - h], [x + w, y + 4]], dark, 0, INK, 0);
-    }, 0.02);
-    bricks(x - w / 2 + 4, y - h + 20, x + w * 0.2, y - 8, Math.round(h / 16));
-    p.shape([[x - w / 2 - 5, y - h + 4], ...merlons(x - w / 2 - 5, x + w / 2 + 5, y - h - 8, 4, 9), [x + w / 2 + 5, y - h + 4]],
-      stone, 3.4, INK, 0);
-    p.shape([[x - 3.5, y - h * 0.46], [x - 3.5, y - h * 0.46 - 15], [x + 3.5, y - h * 0.46 - 15], [x + 3.5, y - h * 0.46]], INK, 1, INK, 0.3);
-    if (cone) {
-      const top = y - h - 16;
-      p.within([[x - w / 2 - 3, top + 4], [x, top - w * 1.12], [x + w / 2 + 3, top + 4]], roof, 3.6, () => {
-        if (ink) p.hatch([x + 3, top - w * 0.8], [x + w * 0.46, top], [-3, 13], 5, 1.7);
-        else p.shape([[x + 2, top - w * 1.2], [x + w, top + 8], [x + 6, top + 8]], 'rgba(20,20,40,.28)', 0, INK, 0);
-      }, 0.05);
-    }
-  };
-  const wall = (x0: number, x1: number, y: number, h: number): void => {
-    p.within([[x0, y], ...merlons(x0, x1, y - h, 8, 9), [x1, y]], stone, 3.6, () => {
-      if (!ink) p.shape([[x0, y + 3], [x0, y - h * 0.3], [x1, y - h * 0.3], [x1, y + 3]], dark, 0, INK, 0);
-    }, 0);
-    bricks(x0 + 6, y - h + 8, x1, y - 6, 12);
-  };
-  const flag = (x: number, y: number, s: number): void => {
-    p.line([[x, y], [x, y - 46 * s]], 3.2);
-    p.shape([[x + 1, y - 46 * s], [x + 17 * s, y - 43 * s], [x + 33 * s, y - 47 * s], [x + 25 * s, y - 35 * s],
-      [x + 33 * s, y - 25 * s], [x + 16 * s, y - 24 * s], [x + 1, y - 27 * s]], team, 2.8, INK, 0.4);
-  };
-  wall(70, 250, 178, 44);                         // takamuuri
-  tower(68, 190, 42, 78, true); tower(252, 190, 42, 78, true);
-  tower(160, 214, 78, 128, false);                // päätorni
-  flag(160, 70, 1);
-  p.shape([[124, 70], ...merlons(120, 200, 70, 5, 10), [196, 74]], stone, 3.4, INK, 0);
-  wall(58, 262, 266, 52);                         // etumuuri
-  tower(52, 274, 50, 86, true); tower(268, 274, 50, 86, true);
-  // Portti
-  p.shape([[132, 270], [132, 200], ...merlons(130, 190, 200, 4, 9), [188, 200], [188, 270]], stone, 3.6, INK, 0);
-  p.within([[143, 269], [143, 236], [150, 224], [160, 219], [170, 224], [177, 236], [177, 269]], ink ? '#5a4029' : '#4b2f1c', 3, () => {
-    for (let i = 0; i < 4; i++) p.line([[148 + i * 8, 216], [148 + i * 8, 272]], 2, ink ? PAPER : '#85603a');
-    p.line([[140, 244], [180, 244]], 2, ink ? PAPER : '#85603a');
-  }, 0.3);
-}
-
 // ---- Silta ---- (laatikko 384 x 192, kulkusuunta vaakaan, kansi täyttää laatikon korkeudesta 24..168)
 
 export function drawBridge(c: Ctx, look: Look): void {
@@ -305,8 +238,8 @@ export function drawWave(c: Ctx, look: Look, v: number): void {
 
 // ---- Yksiköt ---- (laatikko 128 x 128, jalat kohdassa 64, 118, katse oikealle)
 
-interface Pal { main: string; dark: string; skin: string; steel: string; wood: string; gold: string; horse: string; mane: string; ink: string; paper: string; plume: string }
-const PALS: Record<UnitLook, Pal> = {
+export interface Pal { main: string; dark: string; skin: string; steel: string; wood: string; gold: string; horse: string; mane: string; ink: string; paper: string; plume: string }
+export const PALS: Record<UnitLook, Pal> = {
   own: { main: '#3f74bd', dark: '#28508c', skin: '#f0c79c', steel: '#cdd4d8', wood: '#9a6b3d', gold: '#eebf3f', horse: '#a9744a', mane: '#5a3a24', ink: '#2c1d12', paper: '#f6ecd0', plume: '#f4ead0' },
   enemy: { main: '#c4402f', dark: '#8c2519', skin: '#e9bd92', steel: '#a9a6a4', wood: '#6f4b2e', gold: '#d9a336', horse: '#5d4a40', mane: '#2a1f1a', ink: '#2c1410', paper: '#e9d8bb', plume: '#33241f' },
   ghost: { main: '#94a3ad', dark: '#6f8090', skin: '#eadab2', steel: '#e8dab4', wood: '#cbb48a', gold: '#dcc58c', horse: '#d9c493', mane: '#94794f', ink: '#38240f', paper: '#eddfb8', plume: '#eddfb8' },
@@ -441,22 +374,93 @@ function commander(p: Pen, k: Pal): void {
   p.line([[45, 29], [63, 32], [83, 29]], 2.2);
 }
 
-const FIGURES = { swordsman, archer, scout, messenger, commander };
+/** Hakku, kirves tai vasara pystyssä: ote kohdassa x, y ja terä ylhäällä, isku oikealle. */
+function tool(p: Pen, k: Pal, kind: Tool, x: number, y: number): void {
+  const top = y - (kind === 'hammer' ? 40 : 52);
+  p.line([[x, y + 9], [x, top]], 8, k.ink); p.line([[x, y + 8], [x, top]], 3.8, k.wood);
+  if (kind === 'pick') p.shape([[x - 27, top + 13], [x - 16, top + 1], [x, top - 5], [x + 16, top + 1], [x + 27, top + 13], [x + 14, top + 9], [x, top + 6], [x - 14, top + 9]], k.steel, 3, k.ink, 0.5);
+  else if (kind === 'axe') p.shape([[x - 6, top], [x + 5, top - 1], [x + 20, top - 9], [x + 25, top + 6], [x + 19, top + 22], [x + 5, top + 13], [x - 6, top + 12]], k.steel, 3, k.ink, 0.35);
+  else p.shape([[x - 14, top - 8], [x + 15, top - 8], [x + 15, top + 9], [x - 14, top + 9]], k.steel, 3, k.ink, 0.1);
+}
+
+function workerBody(p: Pen, k: Pal): void {
+  const x = 58, y = 116;
+  body(p, k, x, y, 1);
+  // Nahkaesiliina
+  p.shape([[55, 74], [54, 100], [62, 106], [76, 101], [71, 74]], k.wood, 2.6, k.ink, 0.3);
+  p.line([[56, 88], [66, 90], [74, 87]], 1.8);
+  head(p, k, x + 3, 58, 1.1);
+}
+function strawHat(p: Pen, k: Pal): void {
+  p.shape([[43, 43], [46, 28], [60, 22], [75, 27], [80, 42], [62, 46]], k.gold, 3.2, k.ink, 0.6);
+  p.line([[45, 39], [61, 43], [79, 38]], 4.6, k.main);
+  p.shape([[26, 49], [42, 40], [62, 43], [82, 39], [98, 44], [82, 50], [60, 52], [40, 52]], k.gold, 3.2, k.ink, 0.8);
+  p.line([[36, 47], [46, 45]], 1.6); p.line([[80, 45], [90, 45]], 1.6);
+}
+function worker(p: Pen, k: Pal, what: Tool = 'pick'): void {
+  // Työkalu olalla, jotta työläisen ja hänen työnsä tunnistaa kaukaakin
+  p.c.save(); p.c.translate(90, 82); p.c.rotate(what === 'axe' ? 0.16 : 0.42);
+  tool(p, k, what, 0, 0);
+  p.c.restore();
+  workerBody(p, k); strawHat(p, k);
+  p.line([[70, 78], [80, 87], [90, 83]], 9, k.ink); p.line([[71, 78], [80, 86], [89, 83]], 5, k.main);
+  p.oval(91, 82, 5.5, 5.5, k.skin, 2.6);
+}
+/** Työasento ilman työkalua: kädet edessä. Työkalu on oma kuvansa, joka heilahtaa. */
+function workerBusy(p: Pen, k: Pal): void {
+  workerBody(p, k); strawHat(p, k);
+  p.line([[48, 78], [64, 88], [82, 80]], 9, k.ink); p.line([[49, 78], [64, 87], [81, 80]], 5, k.main);
+  p.line([[70, 76], [80, 82], [88, 78]], 9, k.ink); p.line([[71, 76], [80, 81], [87, 78]], 5, k.main);
+}
+
+const workerWood = (p: Pen, k: Pal): void => worker(p, k, 'axe'), workerBuild = (p: Pen, k: Pal): void => worker(p, k, 'hammer');
+
+const FIGURES = { swordsman, archer, scout, messenger, commander, worker: (p: Pen, k: Pal) => worker(p, k), workerWood, workerBuild, workerBusy };
+export type Tool = 'pick' | 'axe' | 'hammer';
 
 export function drawUnit(c: Ctx, kind: keyof typeof FIGURES, look: UnitLook): void {
-  // Hahmo piirretään ensin erikseen, jotta sille saa vaalean reunan. Reuna erottaa sen taustasta ja naapureista.
-  const k = PALS[look], size = c.canvas.width, t = c.getTransform();
-  const fig = document.createElement('canvas'); fig.width = fig.height = size;
+  haloed(c, look, (f) => { f.translate(4, 5); FIGURES[kind](new Pen(f, 300, PALS[look].ink, 0.7), PALS[look]); }, 0.94);
+}
+
+export function drawTool(c: Ctx, kind: Tool): void { // 80 x 96, ote kohdassa 40, 78
+  haloed(c, 'own', (f) => { const p = new Pen(f, 310, PALS.own.ink, 0.5); tool(p, PALS.own, kind, 40, 72); p.oval(40, 78, 5.5, 5.5, PALS.own.skin, 2.6); });
+}
+
+export function drawCarry(c: Ctx, what: 'gold' | 'wood', look: UnitLook): void { // 72 x 64, olkapää kohdassa 44, 40
+  const k = PALS[look], plain = look === 'ghost';
+  haloed(c, look, (f) => {
+    const p = new Pen(f, 320, k.ink, 0.6);
+    if (what === 'gold') { // säkki, jonka suulla on kultaa
+      p.shape([[14, 30], [6, 44], [12, 57], [30, 60], [46, 56], [51, 42], [43, 28], [30, 25]], plain ? k.wood : '#c79a63', 3.4, k.ink, 0.8);
+      p.hatch([38, 54], [47, 38], [-7, 2], 4, 1.7, k.ink);
+      for (const [x, y, r] of [[19, 23, 7.5], [36, 21, 7.5], [27, 16, 8.5]]) p.oval(x, y, r, r * 0.86, plain ? k.gold : '#ffcf3a', 2.6);
+      if (!plain) p.oval(25, 13.5, 2.4, 1.8, '#fff6cf');
+      p.line([[12, 31], [27, 35], [44, 29]], 3, k.ink);
+    } else { // halkokimppu
+      for (const [x, y] of [[12, 42], [15, 28], [13, 16]] as Pt[]) {
+        p.shape([[x, y - 7], [x + 46, y - 9], [x + 46, y + 5], [x, y + 7]], plain ? k.wood : '#a8733f', 3, k.ink, 0.06);
+        p.line([[x + 12, y], [x + 34, y - 2]], 1.5);
+        p.oval(x + 1, y, 6, 7, plain ? k.gold : '#ecc88c', 2.8); p.oval(x + 1, y, 2.2, 2.8, null, 1.3);
+      }
+      p.line([[42, 4], [45, 26], [42, 49]], 4, plain ? k.ink : '#e9dcb4');
+    }
+  });
+}
+
+/** Piirtää hahmon ja sille vaalean reunan, joka erottaa sen taustasta ja naapureista. */
+function haloed(c: Ctx, look: UnitLook, draw: (f: Ctx) => void, shrink = 1): void {
+  const size = c.canvas.width, tall = c.canvas.height, t = c.getTransform();
+  const fig = document.createElement('canvas'); fig.width = size; fig.height = tall;
   const f = fig.getContext('2d')!;
-  f.scale(size / 128 * 0.94, size / 128 * 0.94); f.translate(4, 5);
-  FIGURES[kind](new Pen(f, 300, k.ink, 0.7), k);
-  const halo = document.createElement('canvas'); halo.width = halo.height = size;
+  f.scale(t.a * shrink, t.d * shrink);
+  draw(f);
+  const halo = document.createElement('canvas'); halo.width = size; halo.height = tall;
   const h = halo.getContext('2d')!;
-  const w = size * (look === 'own' || look === 'enemy' ? 0.02 : 0.026);
+  const w = t.a * 128 * (look === 'own' || look === 'enemy' ? 0.02 : 0.026);
   for (let i = 0; i < 20; i++) h.drawImage(fig, Math.cos(i * 0.3142) * w, Math.sin(i * 0.3142) * w);
   h.globalCompositeOperation = 'source-in';
   h.fillStyle = look === 'own' ? '#fbf5e0' : look === 'enemy' ? '#f7e3c0' : look === 'ghost' ? '#f8eecb' : '#f1e0b6';
-  h.fillRect(0, 0, size, size);
+  h.fillRect(0, 0, size, tall);
   if (look === 'mark') { // Leimasimen epätasainen väri
     const r = rand(77);
     f.setTransform(1, 0, 0, 1, 0, 0);
@@ -525,6 +529,44 @@ export function drawPreviewGoal(c: Ctx, color: string): void { // 64 x 64
   for (const [w, col] of [[12, 'rgba(51,32,15,.8)'], [6.5, color]] as const) {
     p.line([[21, 21], [32, 32], [43, 43]], w, col); p.line([[43, 21], [32, 32], [21, 43]], w, col);
   }
+}
+
+// ---- Käskyjonon numeroidut pysähdykset ----
+
+export type StopIcon = 'move' | 'attack' | 'gather' | 'build';
+const STOP_INK: Record<StopIcon, string> = { move: '#33200f', attack: '#a3200f', gather: '#9a6a12', build: '#7b4a22' };
+const STOP_PALE: Record<StopIcon, string> = { move: '#fffbe6', attack: '#ffb7a3', gather: '#ffe08a', build: '#efc894' };
+
+/** Pyöreä merkki numerolle, kohta 46, 56. Lajin kuva kulmassa. preview = vielä lähettämätön. */
+export function drawStop(c: Ctx, kind: StopIcon, preview: boolean): void { // 112 x 100
+  const p = new Pen(c, 466, '#33200f', 0.6);
+  p.oval(46, 56, 34, 34, preview ? '#33200f' : '#fbf1d2', 0);
+  p.oval(46, 56, 30, 30, preview ? STOP_PALE[kind] : STOP_INK[kind], preview ? 0 : 2.4, '#1f1208');
+  p.oval(46, 56, 25, 25, null, 1.8, preview ? 'rgba(51,32,15,.55)' : 'rgba(251,241,210,.55)');
+  if (kind === 'move') return;
+  const small = (k: Tool, rot: number): void => { c.save(); c.translate(86, 30); c.rotate(rot); c.scale(0.58, 0.58); c.translate(0, 22); tool(new Pen(c, 467, '#2c1d12', 0.5), PALS.own, k, 0, 0); c.restore(); };
+  p.oval(86, 28, 23, 23, '#33200f', 0); p.oval(86, 28, 20, 20, '#fbf1d2', 0);
+  if (kind === 'attack') { c.save(); c.translate(61, 3); c.scale(0.52, 0.52); drawSwords(c); c.restore(); }
+  else small(kind === 'gather' ? 'pick' : 'hammer', 0.5);
+}
+
+const DIGITS: Pt[][][] = [
+  [[[20, 7], [10, 13], [8, 25], [12, 37], [20, 41], [29, 36], [32, 24], [29, 12], [20, 7]]],
+  [[[11, 15], [22, 7], [22, 24], [22, 41]]],
+  [[[10, 15], [16, 7], [27, 9], [30, 18], [22, 28], [9, 40]], [[9, 40], [32, 40]]],
+  [[[10, 10], [20, 6], [29, 13], [26, 21], [17, 23]], [[17, 23], [29, 26], [31, 35], [21, 42], [9, 38]]],
+  [[[24, 7], [8, 30]], [[8, 30], [34, 29]], [[25, 18], [25, 42]]],
+  [[[30, 8], [13, 8]], [[13, 8], [11, 22]], [[11, 22], [23, 19], [31, 28], [27, 39], [17, 42], [9, 38]]],
+  [[[27, 7], [14, 17], [9, 30], [15, 41], [26, 40], [31, 30], [24, 22], [11, 27]]],
+  [[[9, 8], [32, 8]], [[32, 8], [22, 24], [16, 42]]],
+  [[[20, 23], [11, 17], [14, 8], [25, 7], [29, 15], [20, 23], [9, 31], [13, 41], [26, 41], [31, 32], [20, 23]]],
+  [[[29, 20], [17, 26], [9, 18], [14, 8], [25, 7], [31, 16], [28, 31], [17, 42]]],
+];
+/** Valkoinen numero, väri annetaan piirrettäessä. */
+export function drawDigit(c: Ctx, n: number): void { // 40 x 48
+  const p = new Pen(c, 470 + n, '#ffffff', 0.25);
+  // Kaksi vetoa päällekkäin: kynän ohenevat päät eivät jää hennoiksi.
+  for (const l of DIGITS[n]) { p.line(l, 7); p.line([...l].reverse(), 7); }
 }
 
 /** Yksi kynänveto reittiviivaan, valkoinen. */

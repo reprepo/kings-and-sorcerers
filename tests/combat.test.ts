@@ -158,4 +158,16 @@ describe('hyökkäys alueelle ja seis', () => {
     expect(u.x).toBeCloseTo(x, 1);
     expect(a.own(u)!.state).toBe('idle');
   });
+
+  it('kuningas paranee vasta, kun häneen ei ole osuttu 10 sekuntiin', () => {
+    const a = arena();
+    const king = a.w.commanders[0];
+    king.hp = 100; king.attackedAt = a.w.tick;
+    a.run(200);
+    expect(king.hp).toBe(100);
+    a.run(200);
+    expect(king.hp).toBeCloseTo(120, 0);
+    a.run(20 * 300);
+    expect(king.hp).toBe(500);
+  });
 });

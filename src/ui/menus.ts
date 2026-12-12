@@ -5,9 +5,10 @@ import { formatTime } from './logic';
 import type { Settings } from './settings';
 
 const STEPS: readonly [what: string, how: string][] = [
-  ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille. Vasemman alakulman napit valitsevat pääkomentajan, kaikki sotilaat tai vapaan scoutin.'],
-  ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Peli piirtää reitin itse.'],
-  ['Oikea klikkaus', 'Nopein tapa liikkua. Jos kohdalla on vihollinen, joukko hyökkää. Kun käsky on valittuna, oikea klikkaus peruu sen.'],
+  ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille. Vasemman alakulman napit valitsevat kuninkaan, kaikki sotilaat tai joutilaan työläisen.'],
+  ['Rakenna ja kouluta', 'Valitse kuningas tai työläinen ja paina rakennusta paneelista. Klikkaa valmista rakennusta, niin voit kouluttaa joukkoja.'],
+  ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Peli piirtää reitin itse. Pidä Shift pohjassa, niin käsky menee jonoon.'],
+  ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, tai hyökkää, jos kohdalla on vihollinen. Työläinen alkaa hakea kultaa kaivoksesta ja puuta metsästä.'],
   ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
 ];
 const KEYS: readonly [keys: string, what: string][] = [
@@ -15,11 +16,12 @@ const KEYS: readonly [keys: string, what: string][] = [
   ['S, Q', 'seis, kysy tilanne'],
   ['V, B, N, G', 'Fire at will, Attack when attacked, Don\'t attack, fight-tila'],
   ['Z, X, C', 'Normaali, Voimakas, Ehdoton'],
-  ['W, E', 'pääkomentaja, vapaa scout'],
+  ['W, E, R', 'kuningas, vapaa scout, vapaa työläinen'],
+  ['H', 'palaa kotiin, kun valmis'],
   ['Ctrl + 1–9, 1–9', 'tallenna ryhmä, valitse ryhmä'],
   ['Shift + klikkaus', 'lisää valintaan tai poista siitä'],
-  ['Shift + oikea', 'omat reittipisteet, lähetä nostamalla Shift'],
-  ['Nuolet, välilyönti', 'siirrä karttaa, näytä linna'],
+  ['Shift + käsky', 'lisää jonoon, jono lähtee, kun nostat Shiftin'],
+  ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
   ['P, Esc, + ja −', 'tauko, valikko, nopeus'],
 ];
 const list = (cls: string, rows: readonly [string, string][]): HTMLElement =>
@@ -59,7 +61,7 @@ export class StartMenu {
     this.el = h('main', { class: 'ruutu alku' },
       h('div', { class: 'pergamentti kortti' },
         h('h1', {}, 'Kings and Sorcerers'),
-        h('p', { class: 'johdanto' }, 'Surmaa vihollisen pääkomentaja ja suojele omaasi. Oman komentajasi lähellä joukot tottelevat heti. Kauas käskyn vie lähetti.'),
+        h('p', { class: 'johdanto' }, 'Aluksi sinulla on vain kuningas. Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie lähetti.'),
         h('div', { class: 'palstat' }, form, helpSection()),
       ));
   }
@@ -73,7 +75,10 @@ export class PauseMenu {
   readonly el: HTMLElement;
   private first: HTMLButtonElement;
   private picker: SpeedPicker;
-  constructor(act: { resume(): void; speed(v: number): void; restart(): void; quit(): void }) {
+  constructor(seed: string, act: { resume(): void; speed(v: number): void; restart(): void; quit(): void }) {
+    const copy = button('Kopioi', () => {
+      navigator.clipboard?.writeText(seed).then(() => setText(copy.firstElementChild!, 'Kopioitu'), () => setText(copy.firstElementChild!, 'Kopiointi ei onnistunut'));
+    });
     this.first = button('Jatka', act.resume, { key: 'Esc', cls: 'paanappi' });
     this.picker = new SpeedPicker((v) => act.speed(v));
     this.el = h('div', { class: 'ruutu himmennys', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Tauko', hidden: true },
@@ -82,6 +87,7 @@ export class PauseMenu {
         h('div', { class: 'palstat' },
           h('div', { class: 'pino' }, this.first,
             h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
+            h('p', { class: 'seed' }, 'Seed ', h('code', {}, seed), copy),
             button('Aloita sama kartta alusta', act.restart),
             button('Lopeta ottelu', act.quit), shortcuts()),
           helpSection()),
@@ -96,7 +102,7 @@ export class EndScreen {
   private truth: HTMLButtonElement;
   private lies = h('div', { class: 'valheet', hidden: true });
   constructor(o: { won: boolean; reason: string; tick: number; seed: string; reveal(): string[]; fresh(): void; again(): void; quit(): void }) {
-    this.truth = button('Näytä totuus', () => {
+    this.truth = button('Näytä oikea kartta', () => {
       const lies = o.reveal();
       this.lies.replaceChildren(
         h('h2', {}, 'Mikä kartassasi oli väärennetty'),

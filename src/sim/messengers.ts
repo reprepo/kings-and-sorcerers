@@ -2,10 +2,11 @@
 import { findPath } from './path';
 import { follow, halt, plan } from './movement';
 import { receiveOrder } from './orders';
+import { aheadOf } from './places';
 import { tripOf } from './routes';
 import { MAP_SIZE, type Vec } from './types';
 import { STATS } from './units';
-import { addUnit, aheadOf, dist, stateOf, vec, type Courier, type CourierTarget, type Order, type RouteLeg, type Unit, type World } from './world';
+import { addUnit, dist, jobOf, stateOf, vec, type Courier, type CourierTarget, type Order, type RouteLeg, type Unit, type World } from './world';
 
 const DELIVER_RADIUS = 2;
 const CHECKED_RADIUS = 5;   // näin läheltä kuljettu paikka on jo katsottu (näkö on 7)
@@ -81,8 +82,8 @@ function deliverNearby(w: World, u: Unit, c: Courier): void {
     receiveOrder(w, t, c.order);
     c.reports.push({
       unitId: t.id, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(t),
-      stance: t.stance, fight: t.fight, tick: w.tick, ahead: aheadOf(t), chart: t.claimed,
-      trip: tripOf(w, t, t),
+      stance: t.stance, fight: t.fight, returnHome: t.returnHome, job: jobOf(t), carrying: t.carrying,
+      tick: w.tick, ahead: aheadOf(w, t), trip: tripOf(w, t, t), queue: t.queue.slice(),
     });
     c.found.push({ leg: lastLeg(c.todo[i]), x: t.x, y: t.y });
     c.todo.splice(i, 1);

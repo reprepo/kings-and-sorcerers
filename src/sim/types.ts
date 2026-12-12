@@ -59,8 +59,16 @@ export interface CommandSpec {
   returnHome?: boolean; // jos annettu, kytkee "Palaa kotiin, kun valmis" -asetuksen
   building?: BuildingKind; // build
   buildingId?: number;     // assist
+  /** Vaiheet, jotka tehdään tämän käskyn jälkeen järjestyksessä. Koko lista kulkee saman lähetin mukana. */
+  then?: QueueStep[];
+  /** true (Shift pohjassa) = käsky ja sen then-vaiheet lisätään joukon nykyisten käskyjen perään eivätkä korvaa niitä. */
+  append?: boolean;
   targetId?: number;  // attack: ensisijainen kohde, jos se on näkyvissä perillä
 }
+
+/** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
+export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId'>
+  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' };
 
 // ---- Näkymä: kaikki, mitä pelaajalle saa näyttää ----
 /** Oma yksikkö sellaisena kuin pelaaja sen tietää. Jos live on false, paikka on viimeisin tiedetty. */
@@ -72,6 +80,7 @@ export interface OwnView {
   state: UnitState; stance: Stance; fight: boolean; returnHome: boolean;
   job: Job | null;                 // työläisen nykyinen työ
   carrying: 'gold' | 'wood' | null;
+  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; building?: BuildingKind }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
   live: boolean;          // näkyy reaaliajassa ja tottelee heti
   seenAt: number;         // askel, jolta tieto on
   missing: boolean;       // lähetti ei löytänyt joukkoa
@@ -100,6 +109,7 @@ export interface RouteView {
   kind: 'move' | 'attack';
   path: Vec[];        // murtoviiva joukon tiedetystä paikasta määränpäähän, vain taitekohdat
   unitIds: number[];
+  stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
   confirmed: boolean; // false = käsky on vielä lähetin matkassa
 }
 export interface LogEntry { id: number; tick: number; text: string; at?: Vec; tone: 'info' | 'good' | 'bad' }

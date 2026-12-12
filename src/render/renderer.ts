@@ -1,7 +1,8 @@
 // Pelin piirto. Piirtää vain sen, mitä GameView kertoo: musteisen kartan, elävän alueen ja yksiköt.
 import { Container, WebGLRenderer } from 'pixi.js';
-import { MAP_SIZE, type GameView, type RevealView, type Vec } from '../sim/types';
+import { MAP_SIZE, T, type BuildingKind, type GameView, type PlaceResult, type QueueStep, type RevealView, type Vec } from '../sim/types';
 import { loadArt, type Art } from './art';
+import { BuildingLayer } from './buildings';
 import { FeatureLayer } from './features';
 import { Ground, InkProgress, MARGIN, TerrainField, U } from './ground';
 import { LightField } from './light';
@@ -11,11 +12,13 @@ import { UnitLayer } from './units';
 export interface Overlay {
   selected: ReadonlySet<number>;                 // omien yksiköiden id:t
   dragBox: { x0: number; y0: number; x1: number; y1: number } | null; // ruudun pikseleinä
-  draftPoints: Vec[];                            // kerättävät reittipisteet ruutuina
+  queued: { at: Vec; kind: QueueStep['kind']; fight?: boolean }[]; // Shift pohjassa kerätyt vaiheet, joita ei ole vielä lähetetty
   hover: Vec | null;                             // hiiren kohta ruutuina
   aim: null | 'move' | 'attack' | 'fight';       // tähdättävä käsky
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
-  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight'; born: number }[]; // born = performance.now()
+  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build'; born: number }[]; // born = performance.now()
+  selectedBuilding: number | null;               // oman rakennuksen id
+  placing: { kind: BuildingKind; at: Vec; result: PlaceResult } | null; // sijoitettava rakennus, at = vasen yläruutu
 }
 
 const MAX_ZOOM = 60;      // pikseleitä ruutua kohti
@@ -33,6 +36,7 @@ export class Renderer {
   private inkFeatures: FeatureLayer;
   private liveFeatures: FeatureLayer;
   private units: UnitLayer;
+  private buildings: BuildingLayer;
   private orders: OrderLayer;
   private cam = { x: MAP_SIZE / 2, y: MAP_SIZE / 2, zoom: START_ZOOM };
   private size = { w: 1, h: 1, dpr: 1 };
@@ -61,10 +65,12 @@ export class Renderer {
     this.inkFeatures = new FeatureLayer(art, 'ink');
     this.liveFeatures = new FeatureLayer(art, 'colour');
     this.units = new UnitLayer(art);
+    this.buildings = new BuildingLayer(art, this.units.live);
+    this.units.onBuildingHit = (at, when) => this.buildings.hit(at, when);
     this.orders = new OrderLayer(art);
     this.world.addChild(
       this.ground.mesh, this.inkFeatures.view, this.liveFeatures.view,
-      this.units.marks, this.orders.below, this.units.ghosts, this.units.live, this.units.effects, this.orders.above,
+      this.units.marks, this.orders.below, this.units.ghosts, this.units.live, this.units.effects, this.buildings.plan, this.orders.above,
     );
     this.stage.addChild(this.world, this.orders.screen);
     this.stage.eventMode = 'none';
@@ -133,7 +139,7 @@ export class Renderer {
   /** Uusi ottelu: unohdetaan kaikki edellisestä. */
   reset(): void {
     this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear();
-    this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.orders.reset();
+    this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.orders.reset();
     this.chartVersion = this.liveVersion = -1;
     this.revealView = null; this.revealDirty = false; this.placed = false;
     this.cam.zoom = START_ZOOM;
@@ -145,7 +151,7 @@ export class Renderer {
     if (reveal === this.revealView) return;
     this.revealView = reveal;
     this.revealDirty = true;
-    this.units.reset();
+    this.units.reset(); this.buildings.reset();
   }
 
   frame(view: GameView, alpha: number, overlay: Overlay): void {
@@ -156,15 +162,17 @@ export class Renderer {
     if (view.chartVersion !== this.chartVersion) {
       this.chartVersion = view.chartVersion;
       const changed = this.ink.update(view.chart.terrain);
-      if (changed.length) {
-        this.progress.start(changed, now, view.base.x, view.base.y);
-        this.inkFeatures.update(this.ink.tiles, changed, view.base);
-      }
+      if (this.ink.fresh.length) this.progress.start(this.ink.fresh, now, view.base.x, view.base.y);
+      this.inkFeatures.update(this.ink.tiles, changed);
     }
     if (view.liveTerrainVersion !== this.liveVersion || this.revealDirty) {
+      const changed = this.liveField.update(truth ? truth.terrain : view.liveTerrain), playing = !this.revealDirty && this.liveVersion >= 0;
       this.liveVersion = view.liveTerrainVersion;
       this.revealDirty = false;
-      this.liveFeatures.update(this.liveField.tiles, this.liveField.update(truth ? truth.terrain : view.liveTerrain), view.base);
+      const felled = this.liveFeatures.update(this.liveField.tiles, changed);
+      // Puu kaatuu näkyvästi vain, jos se oli jo selvästi valossa. Muuten se oli hakattu aiemmin.
+      if (playing) for (const tree of felled) if (this.light.at(tree.x / U, tree.y / U) > 0.7) this.buildings.fell(tree, now);
+      this.buildings.terrain(this.liveField.tiles);
     }
     const inkMoved = this.progress.frame(now).length > 0;
     const lightMoved = this.light.update(view.lights, a, !!truth);
@@ -172,8 +180,10 @@ export class Renderer {
     this.liveFeatures.frame(this.light, lightMoved, null, false);
 
     const zoom = this.cam.zoom;
+    this.buildings.frame(truth ? truth.buildings : view.buildings, this.light, truth ? null : overlay.selectedBuilding, zoom, now);
     if (truth) this.units.reveal(truth.units, zoom, now);
-    else this.units.frame(view, a, overlay.selected, this.light, zoom, now);
+    else this.units.frame(view, a, overlay.selected, this.light, this.liveField.tiles, zoom, now);
+    this.buildings.place(truth ? null : overlay.placing, view.buildings, this.known, zoom, now);
     this.orders.frame(view, a, overlay, zoom, now, !!truth);
     this.orders.reveal(truth, view, zoom, now);
 
@@ -183,10 +193,16 @@ export class Renderer {
     this.gl.render(this.stage);
   }
 
+  /** Ruudun maasto pelaajan tietojen mukaan: valossa todellisuus, muualla kartta. */
+  private known = (i: number): number => {
+    const live = this.liveField.tiles[i];
+    return live !== T.UNKNOWN && this.light.at(i % MAP_SIZE + 0.5, ((i / MAP_SIZE) | 0) + 0.5) >= 0 ? live : this.ink.tiles[i];
+  };
+
   destroy(): void {
     this.watcher.disconnect();
     this.gl.canvas.remove();
-    this.units.reset();
+    this.units.reset(); this.buildings.reset();
     this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.ground.destroy();
     this.stage.destroy({ children: true });
     this.ink.destroy(); this.liveField.destroy(); this.progress.destroy(); this.light.destroy();

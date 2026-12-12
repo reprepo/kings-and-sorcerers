@@ -42,12 +42,12 @@ describe('generateMap', () => {
     each(({ terrain, playerBase: p, enemyBase: e }) => {
       expect((p.x - 48) * (e.x - 48)).toBeLessThan(0);
       expect((p.y - 48) * (e.y - 48)).toBeLessThan(0);
-      for (const b of [p, e]) {
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          expect(terrain[tile({ x: b.x + dx, y: b.y + dy })]).toBe(T.KEEP);
-        }
+      // Vain vihollisella on linna. Pelaaja aloittaa tyhjältä aukealta.
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        expect(terrain[tile({ x: e.x + dx, y: e.y + dy })]).toBe(T.KEEP);
+        expect(terrain[tile({ x: p.x + dx, y: p.y + dy })]).toBe(T.GRASS);
       }
-      expect(terrain.filter((t) => t === T.KEEP).length).toBe(18);
+      expect(terrain.filter((t) => t === T.KEEP).length).toBe(9);
     });
     expect(new Set(maps.map(({ map: m }) => `${m.playerBase.x < 48}${m.playerBase.y < 48}`)).size).toBe(4);
   });
@@ -91,8 +91,8 @@ describe('generateMap', () => {
         const dx = (i % MAP_SIZE) + 0.5 - c.x, dy = Math.floor(i / MAP_SIZE) + 0.5 - c.y;
         if (dx * dx + dy * dy <= r * r && !ok.includes(t)) throw new Error(`maasto ${t} ruudussa ${i}`);
       });
-      clear(map.playerBase, 11, [T.GRASS, T.KEEP]);
-      clear(map.enemyBase, 11, [T.GRASS, T.KEEP]);
+      clear(map.playerBase, 11, [T.GRASS, T.MINE]);
+      clear(map.enemyBase, 11, [T.GRASS, T.KEEP, T.MINE]);
       for (const s of map.sites) for (const e of [s.near, s.far]) clear(e, 5, [T.GRASS, T.WATER, T.BRIDGE]);
     });
   });
@@ -107,6 +107,55 @@ describe('generateMap', () => {
       const goal = { x: map.enemyBase.x, y: map.enemyBase.y + 2 };
       const path = findPath(map.terrain, { x: map.playerBase.x, y: map.playerBase.y + 2 }, goal);
       expect(path.at(-1)).toBe(tile(goal));
+    });
+  });
+
+  it('sijoittaa kaivokset: yksi kummankin alkupaikan viereen ja 3-5 muualle, kaikki saavutettavissa', () => {
+    const counts = new Set<number>();
+    each((map) => {
+      const { terrain, mines, playerBase: p, enemyBase: e } = map;
+      counts.add(mines.length);
+      expect(mines.length).toBeGreaterThanOrEqual(5);
+      expect(mines.length).toBeLessThanOrEqual(7);
+      expect(terrain.filter((t) => t === T.MINE).length).toBe(4 * mines.length);
+      const centre = (m: Vec): Vec => ({ x: m.x + 1, y: m.y + 1 });
+      const d = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
+      for (const [m, b] of [[mines[0], p], [mines[1], e]]) {
+        expect(d(centre(m), b)).toBeGreaterThanOrEqual(5);
+        expect(d(centre(m), b)).toBeLessThanOrEqual(7);
+      }
+      const mine = reach(withBridges(map, () => false), p), all = reach(terrain, p);
+      mines.forEach((m, k) => {
+        for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) expect(terrain[idx(m.x + x, m.y + y)]).toBe(T.MINE);
+        // Koko kehä on vapaa ja sinne pääsee.
+        for (let y = -1; y <= 2; y++) for (let x = -1; x <= 2; x++) {
+          if (x < 0 || y < 0 || x > 1 || y > 1) expect((k === 0 ? mine : all).has(idx(m.x + x, m.y + y))).toBe(true);
+        }
+        mines.forEach((o, j) => { if (j !== k) expect(d(m, o)).toBeGreaterThan(8); });
+      });
+      expect(mines.slice(2).some((m) => mine.has(idx(m.x - 1, m.y)))).toBe(true); // ainakin yksi ilman siltaa
+    });
+    expect(counts).toEqual(new Set([5, 6, 7]));
+  });
+
+  it('antaa pelaajalle tilaa päärakennukselle kaivoksen vieressä ja metsää kävelymatkan päässä', () => {
+    each(({ terrain, mines, playerBase: p }) => {
+      const m = mines[0];
+      const fits = (x: number, y: number): boolean => [0, 1, 2].every((j) => [0, 1, 2].every((i) => terrain[idx(x + i, y + j)] === T.GRASS));
+      let spots = 0;
+      for (let y = m.y - 7; y <= m.y + 7; y++) for (let x = m.x - 7; x <= m.x + 7; x++) {
+        if (x >= 0 && y >= 0 && x < MAP_SIZE - 3 && y < MAP_SIZE - 3 && Math.hypot(x + 1.5 - m.x - 1, y + 1.5 - m.y - 1) <= 5 && fits(x, y)) spots++;
+      }
+      expect(spots).toBeGreaterThan(8);
+      // Puun viereen pääsee enintään 20 ruudun kävelyllä.
+      const near: number[] = [];
+      terrain.forEach((t, i) => {
+        if (t !== T.FOREST || Math.hypot((i % MAP_SIZE) + 0.5 - p.x, Math.floor(i / MAP_SIZE) + 0.5 - p.y) > 15) return;
+        const way = findPath(terrain, p, { x: (i % MAP_SIZE) + 0.5, y: Math.floor(i / MAP_SIZE) + 0.5 });
+        const end = way.at(-1)!;
+        if (way.length <= 20 && Math.abs((end % MAP_SIZE) - (i % MAP_SIZE)) + Math.abs(Math.floor(end / MAP_SIZE) - Math.floor(i / MAP_SIZE)) === 1) near.push(i);
+      });
+      expect(near.length).toBeGreaterThanOrEqual(8);
     });
   });
 });

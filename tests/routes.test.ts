@@ -71,14 +71,14 @@ describe('reitin esikatselu', () => {
   });
 
   it('ottaa huomioon sen, mikä on juuri nyt valossa, mutta ei kirjoita sitä karttaan', () => {
-    // Tyhjä kartta, jonka päälle pääkomentaja näkee vuoren linnan ja kohteen välissä.
+    // Tyhjä kartta, jonka päälle kuningas näkee vuoren päärakennuksen ja kohteen välissä.
     const wall = (t: Uint8Array): void => { for (let y = 2; y < 40; y++) t[y * 96 + 33] = T.MOUNTAIN; };
     const a = arena('blank', wall);
     const chief = a.w.commanders[0];
     const goal = { x: 40.5, y: 20.5 };
     const u = a.put(0, 'swordsman', 25.5, 20.5);
     const straight = a.preview([chief], goal);
-    expect(straight).toHaveLength(2); // linnalta vuorta ei näe
+    expect(straight).toHaveLength(2); // päärakennukselta vuorta ei näe
     a.command({ unitIds: [chief.id], points: [{ x: 28.5, y: 20.5 }] });
     a.until(() => !chief.active);
     const seen = a.preview([u], goal);
@@ -168,7 +168,7 @@ describe('voimassa olevat reitit', () => {
     expect(a.view().routes).toEqual([]);
   });
 
-  it('yhteydessä: pääkomentajan reitti yltää väärälle sillalle ja katoaa, kun hän pysähtyy', () => {
+  it('yhteydessä: kuninkaan reitti yltää väärälle sillalle ja katoaa, kun hän pysähtyy', () => {
     const a = arena('true', river, lie);
     const chief = a.w.commanders[0];
     a.command({ unitIds: [chief.id], points: [beyond] });
@@ -190,7 +190,7 @@ describe('voimassa olevat reitit', () => {
     expect(a.own(s)!.live).toBe(true);
     a.command({ unitIds: [s.id], points: [{ x: 36.5, y: 10.5 }] });
     expect(routeOf(a.view(), s)!.path.at(-1)).toEqual({ x: 36.5, y: 10.5 });
-    a.until(() => s.active!.leg === 1);
+    a.until(() => s.active!.home);
     a.run(1);
     expect(gap(routeOf(a.view(), s)!.path.at(-1)!, a.w.bases[0])).toBeLessThan(5);
   });

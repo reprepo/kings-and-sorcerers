@@ -1,23 +1,33 @@
 // Piirron testisivu: käsin tehty GameView, jossa on kaikki tapaukset.
-// Osoitteen valinnat: ?scene=play|lie|stress|reveal  &x=&y=&zoom=  &art (kaikki kuvat)  &aim=move|attack|fight  &preview=move|attack|fight (&lieway)
+// Osoitteen valinnat: ?scene=play|lie|stress|reveal|village|stages|fire|big  &x=&y=&zoom=  &art (kaikki kuvat)  &aim=move|attack|fight  &preview=move|attack|fight (&lieway)
 // &all (kaukaisetkin valittuina)  &nosel  &boss (komentaja kävelee)  &still (ei liikettä)
+// village: tukikohta ja työläiset (&fell puita kaatuu, &grow työmaat etenevät), stages: työmaiden vaiheet, fire: vauriot ja romahdus, big: 150 yksikköä ja 20 rakennusta
+// &place=main|barracks|farm &at=x,y &result=ok|blocked|unknown: sijoitettava rakennus  &building=n (n:s rakennus valittuna)  &art=regex &k=2: vain nimetyt kuvat
+// &stages: saman jonon joukot eri vaiheissa (ilman muita)
+// &queue: käskyjono lähetettynä, &shift: vielä lähettämättömät vaiheet (molemmat käyvät yhdessä)
 // Hiiri: raahaus siirtää, rulla zoomaa.
 import { loadArt } from '../src/render/art';
 import { Renderer, type Overlay } from '../src/render/renderer';
 import {
   ATTACK_AREA_RADIUS, MAP_SIZE, MARK_FADE_TICKS, T, TPS,
-  type EnemyView, type GameView, type HitView, type Mark, type OwnView, type RevealView, type RouteView, type UnitKind, type Vec,
+  type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type UnitKind, type Vec,
 } from '../src/sim/types';
+import { BUILDINGS } from '../src/sim/data';
 import { ROWS } from './render-map';
 
 const N = MAP_SIZE, q = new URLSearchParams(location.search), scene = q.get('scene') ?? 'play';
+const num = (k: string, d: number): number => (q.has(k) ? Number(q.get(k)) : d);
 const win = window as never as Record<string, unknown>;
 const truth = Uint8Array.from(ROWS.join(''), (c) => '.t^~=hK'.indexOf(c));
-const VISION: Record<UnitKind, number> = { commander: 9, swordsman: 7, archer: 8, scout: 9, messenger: 7 };
+for (let y = 78; y < 81; y++) truth.fill(T.GRASS, y * N + 77, y * N + 80); // oma päärakennus tulee rakennuslistasta
+for (const [x, y] of [[82, 71], [63, 70], [27, 25], [45, 60]]) for (const i of [y * N + x, (y + 1) * N + x]) truth.fill(T.MINE, i, i + 2);
+const eco = ['village', 'stages', 'fire', 'big'].includes(scene);
+const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7 };
 
 const view: GameView = {
   tick: 4 * MARK_FADE_TICKS, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 76.5 },
   chart: { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map() },
+  resources: { gold: 550, wood: 200, foodUsed: 3, foodCap: 10 }, buildings: [],
   chartVersion: 1, lights: [], liveTerrain: new Uint8Array(N * N).fill(T.UNKNOWN), liveTerrainVersion: 1,
   own: [], enemies: [], pending: [], routes: [], log: [], hits: [],
 };
@@ -64,7 +74,7 @@ const movers: Mover[] = [];
 const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): OwnView => {
   const maxHp = kind === 'commander' ? 500 : 120;
   const u: OwnView = {
-    id: id++, kind, x, y, px: x, py: y, hp: maxHp, maxHp, state: 'idle', stance: 'whenAttacked', fight: false,
+    id: id++, kind, x, y, px: x, py: y, hp: maxHp, maxHp, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null, queue: [],
     live: true, seenAt: view.tick, missing: false, awaiting: false, ...o,
   };
   view.own.push(u);
@@ -75,6 +85,14 @@ const foe = (kind: UnitKind, x: number, y: number, hp = 1): EnemyView => {
   view.enemies.push(u);
   return u;
 };
+const build = (kind: BuildingKind, x: number, y: number, progress = 1, hp = 0.1 + 0.9 * progress, builders = 0): BuildingView => {
+  const info = BUILDINGS[kind];
+  const b: BuildingView = { id: id++, kind, x, y, size: info.size, hp: info.hp * hp, maxHp: info.hp, progress, builders, queue: [] };
+  view.buildings.push(b);
+  for (let j = y; j < y + info.size; j++) truth.fill(T.BUILDING, j * N + x, j * N + x + info.size);
+  return b;
+};
+build('main', 77, 78);
 const selected = new Set<number>();
 const boss = own('commander', 78.5, 76.5, { state: 'moving' });
 if (!q.has('boss')) boss.state = 'idle';
@@ -108,7 +126,8 @@ own('messenger', 70, 64, { live: false, seenAt: view.tick });
 // Kaukaisten joukkojen reitit: vahvistamattomat näkyvät aina, vahvistettu vain valittuna.
 const ghosts = view.own.filter((u) => !u.live);
 const route = (kind: RouteView['kind'], confirmed: boolean, units: OwnView[], path: [number, number][]): RouteView => {
-  const r: RouteView = { kind, confirmed, unitIds: units.map((u) => u.id), path: path.map(([x, y]) => ({ x, y })) };
+  const r: RouteView = { kind, confirmed, unitIds: units.map((u) => u.id), path: path.map(([x, y]) => ({ x, y })), stops: [] };
+  if (r.path.length) r.stops.push({ at: r.path[r.path.length - 1], kind });
   view.routes.push(r);
   return r;
 };
@@ -129,7 +148,7 @@ function walk(d: number): void {
   while (i < WALK.length - 2 && left > Math.hypot(WALK[i + 1].x - WALK[i].x, WALK[i + 1].y - WALK[i].y)) { left -= Math.hypot(WALK[i + 1].x - WALK[i].x, WALK[i + 1].y - WALK[i].y); i++; }
   const a = WALK[i], b = WALK[i + 1], t = Math.min(1, left / Math.hypot(b.x - a.x, b.y - a.y));
   const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-  squadRoute.path = [at, ...WALK.slice(i + 1)];
+  squadRoute.path = [at, ...WALK.slice(i + 1)]; squadRoute.stops = [{ at: WALK[WALK.length - 1], kind: 'move' }];
   squad.forEach((u, k) => { u.px = u.x; u.py = u.y; u.x = at.x + [0, -0.5, 0.7][k]; u.y = at.y + [-0.5, 0.5, 0.3][k]; if (Math.hypot(u.x - u.px, u.y - u.py) > 2) { u.px = u.x; u.py = u.y; } });
 }
 if (scene === 'lie') { // valo osuu valesillan puolikkaaseen
@@ -144,6 +163,70 @@ if (all) {
   while (view.enemies.length < 25) { const i = view.enemies.length; movers.push({ u: foe('swordsman', 70, 70), path: (t) => ({ x: 70 + Math.cos(t * 0.5 + i) * 5, y: 72 + Math.sin(t * 0.4 + i) * 4 }) }); }
 }
 
+// ---- Tukikohta ja työläiset ----
+const growing: BuildingView[] = [], burning: BuildingView[] = [];
+if (eco) {
+  view.own.length = view.enemies.length = view.routes.length = movers.length = 0;
+  selected.clear();
+  if (scene !== 'big') for (const i of [70, 71, 72, 73].flatMap((y) => [78, 79, 80, 81, 82].map((x) => y * N + x))) view.chart.terrain[i] = truth[i];
+  view.own.push(boss);
+  /** Kulkee edestakaisin ja kantaa paluumatkalla. */
+  const hauler = (what: 'gold' | 'wood', a: Vec, b: Vec, phase: number): void => {
+    const u = own('worker', a.x, a.y, { state: 'moving', job: what }), l = Math.hypot(a.x - b.x, a.y - b.y);
+    movers.push({ u, path: (t) => {
+      const s = (t * 2.2 + phase * 2 * l) % (2 * l), back = s > l, k = (back ? 2 * l - s : s) / l;
+      u.carrying = back ? null : what;
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+    } });
+  };
+  const busy = (job: OwnView['job'], x: number, y: number): OwnView => own('worker', x, y, { job });
+  if (scene === 'village' || scene === 'fire') {
+    const hurt = scene === 'fire' ? num('hp', 0) : 1, h = (d: number): number => (hurt === 1 ? 1 : hurt || d);
+    const list = [build('barracks', 70, 72, 1, h(0.3)), build('farm', 83, 80, 1, h(0.45)), build('farm', 86, 80, 1, h(0.6)),
+      build('barracks', 71, 79, 0.72, 0.1 + 0.9 * 0.72, 2), build('farm', 78, 84, 0.4, 0.46, 1), build('farm', 82, 84, 0.1, 0.19, 1)];
+    if (hurt !== 1) { view.buildings[0].hp = 1500 * h(0.17); burning.push(view.buildings[0]); }
+    view.buildings[0].queue.push({ kind: 'worker', progress: 0.4 }); list[0].queue.push({ kind: 'archer', progress: 0.4 });
+    growing.push(list[3], list[4], list[5]);
+    boss.x = boss.px = 75; boss.y = boss.py = 80.4; boss.job = 'build';
+    busy('build', 72.4, 82.5); busy('build', 70.6, 80.7); busy('build', 77.6, 85.2); busy('build', 84.5, 84.8);
+    busy('gold', 81.6, 72.3); busy('gold', 82.6, 73.4); busy('gold', 83.8, 73.5); busy('gold', 84.4, 72); busy('gold', 83, 70.7);
+    busy('wood', 85.6, 70.4); busy('wood', 85.7, 71.6); busy('wood', 88.2, 74.3); busy('wood', 90.4, 76.4);
+    for (let i = 0; i < 4; i++) hauler('gold', { x: 82.8, y: 73.6 }, { x: 80.2, y: 77.7 }, i * 0.25 + 0.1);
+    for (let i = 0; i < 4; i++) hauler('wood', { x: 88, y: 74.8 }, { x: 80.6, y: 78.4 }, i * 0.25);
+    for (let i = 0; i < 3; i++) own('swordsman', 74.2 + i, 76, {});
+    own('archer', 78.2, 77.3); own('swordsman', 78.8, 81.6); own('worker', 80.3, 82.2);
+    own('worker', 64, 73.5, { live: false, carrying: 'gold', job: 'gold', seenAt: view.tick - 0.2 * MARK_FADE_TICKS });
+    own('worker', 66, 76, { live: false, carrying: 'wood', job: 'wood', seenAt: view.tick - 0.6 * MARK_FADE_TICKS });
+    own('worker', 62, 74, { live: false, seenAt: view.tick });
+    mark('worker', 60, 68, 0.1);
+    build('farm', 61, 75, 0.4); // kaukainen työmaa ilman valoa näkyy musteella
+    if (scene === 'fire') { const e = foe('swordsman', 76.6, 80.8); foe('worker', 75, 83); movers.push({ u: e, path: () => ({ x: 76.4, y: 80 }) }); }
+  } else if (scene === 'stages') {
+    view.buildings.length = 0; boss.x = boss.px = 68; boss.y = boss.py = 72;
+    for (let y = 70; y < 84; y++) for (let x = 64; x < 90; x++) truth[y * N + x] = T.GRASS;
+    (['main', 'barracks', 'farm'] as const).forEach((k, i) => [0.05, 0.4, 0.8, 1].forEach((p, j) => build(k, 68 + j * 5, 69 + i * 5, p)));
+    for (let j = 0; j < 4; j++) { own('swordsman', 67.6 + j * 5, 72.6); own('worker', 69.5 + j * 5, 68.8); }
+  } else { // big
+    for (let i = 0; i < 19; i++) build(i % 5 === 0 ? 'barracks' : 'farm', 62 + (i % 7) * 4, 64 + Math.floor(i / 7) * 5 + (i >= 14 ? 10 : 0), i % 6 === 5 ? 0.4 : 1, i % 6 === 2 ? 0.3 : undefined);
+    while (view.own.length < 150) {
+      const i = view.own.length, u = own(i % 3 ? 'worker' : i % 2 ? 'swordsman' : 'archer', 78, 78, { state: 'moving', carrying: i % 3 === 1 ? 'gold' : i % 6 === 2 ? 'wood' : null, hp: i % 4 ? 120 : 70 });
+      movers.push({ u, path: (t) => ({ x: 76 + Math.cos(t * 0.2 + i) * (3 + (i % 12)), y: 77 + Math.sin(t * 0.2 + i) * (3 + (i % 11)) }) });
+    }
+    while (view.enemies.length < 25) { const i = view.enemies.length; movers.push({ u: foe('swordsman', 70, 70), path: (t) => ({ x: 70 + Math.cos(t * 0.5 + i) * 5, y: 72 + Math.sin(t * 0.4 + i) * 4 }) }); }
+  }
+}
+
+// Työläiset hakkaavat metsän reunaa: ruutu kerrallaan ruohoksi sekä todellisuudessa että kartalla.
+const FOREST_EDGE: number[] = [];
+for (let y = 62; y < 76; y++) for (let x = 84; x < 94; x++) if (truth[y * N + x] === T.FOREST) FOREST_EDGE.push(y * N + x);
+FOREST_EDGE.sort((a, b) => Math.hypot(a % N - 86, ((a / N) | 0) - 71) - Math.hypot(b % N - 86, ((b / N) | 0) - 71));
+function fellTree(): void {
+  const i = FOREST_EDGE.shift();
+  if (i === undefined) return;
+  truth[i] = T.GRASS; view.chart.terrain[i] = T.GRASS; view.liveTerrain[i] = T.GRASS;
+  view.chartVersion++; view.liveTerrainVersion++;
+}
+
 // ---- Askellus ----
 function step(): void {
   view.tick++;
@@ -154,7 +237,13 @@ function step(): void {
   for (const u of view.own) if (u.live) u.seenAt = view.tick;
   view.lights = view.own.filter((u) => u.live).map((u) => ({ x: u.x, y: u.y, px: u.px, py: u.py, r: VISION[u.kind] }));
   // Linna valaisee aina. Valojen järjestys vaihtuu tahallaan: piirto ei saa luottaa siihen.
-  view.lights.splice(view.tick % (view.lights.length + 1), 0, { x: view.base.x, y: view.base.y, px: view.base.x, py: view.base.y, r: 9 });
+  for (const b of view.buildings) {
+    if (b.progress < 1) continue;
+    const x = b.x + b.size / 2, y = b.y + b.size / 2;
+    view.lights.splice(view.tick % (view.lights.length + 1), 0, { x, y, px: x, py: y, r: BUILDINGS[b.kind].light });
+  }
+  if (q.has('grow')) for (const b of growing) { b.progress = Math.min(1, b.progress + 0.004); b.hp = b.maxHp * (0.1 + 0.9 * b.progress); if (b.progress === 1) b.builders = 0; }
+  if (q.has('fell') && view.tick % num('fell', 30) === 0) fellTree();
   view.commander = { x: boss.x, y: boss.y };
   let grew = false;
   for (const l of view.lights) {
@@ -165,10 +254,11 @@ function step(): void {
   }
   if (grew) view.liveTerrainVersion++;
   const hits: HitView[] = [];
-  if (view.tick % 26 === 0) hits.push({ kind: 'melee', from: fighters[0], to: foes[0] }, { kind: 'melee', from: foes[1], to: fighters[1] });
-  if (view.tick % 26 === 13) hits.push({ kind: 'melee', from: fighters[1], to: foes[1] }, { kind: 'melee', from: foes[0], to: fighters[0] });
-  if (view.tick % 30 === 5) hits.push({ kind: 'arrow', from: shooter, to: foes[0] });
-  if (view.tick % 30 === 20) hits.push({ kind: 'arrow', from: foes[2], to: fighters[0] });
+  if (scene === 'fire') { if (view.tick % 26 === 0) hits.push({ kind: 'melee', from: { x: 76.4, y: 80 }, to: { x: 77.2, y: 80 } }); }
+  else if (eco) { /* ei taistelua */ } else if (view.tick % 26 === 0) hits.push({ kind: 'melee', from: fighters[0], to: foes[0] }, { kind: 'melee', from: foes[1], to: fighters[1] });
+  if (!eco && view.tick % 26 === 13) hits.push({ kind: 'melee', from: fighters[1], to: foes[1] }, { kind: 'melee', from: foes[0], to: fighters[0] });
+  if (!eco && view.tick % 30 === 5) hits.push({ kind: 'arrow', from: shooter, to: foes[0] });
+  if (!eco && view.tick % 30 === 20) hits.push({ kind: 'arrow', from: foes[2], to: fighters[0] });
   view.hits = hits;
 }
 
@@ -176,7 +266,7 @@ function step(): void {
 const PREVIEW: Vec[] = (q.has('lieway') ? [[75, 78], [74, 62], [77, 45], [71.5, 30.8], [63.5, 25.8], [61, 31]] : [[75, 78], [70, 73.5], [69, 63.5], [61, 66], [53, 58], [47, 49.5], [38, 49.5], [34, 45]]).map(([x, y]) => ({ x, y }));
 
 const reveal: RevealView = {
-  terrain: truth, fakeBridgeTiles: fakeBridge, fakeMarks, lies: ['Testivalhe'],
+  terrain: truth, buildings: view.buildings, fakeBridgeTiles: fakeBridge, fakeMarks, lies: ['Testivalhe'],
   units: [
     ...view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })),
     ...view.enemies.map((u) => ({ team: 1 as const, kind: u.kind, x: u.x, y: u.y })),
@@ -187,9 +277,15 @@ const reveal: RevealView = {
 
 async function main(): Promise<void> {
   if (q.has('art')) {
-    const el = (await loadArt()).atlas.resource as HTMLCanvasElement;
-    document.body.style.cssText = 'overflow:auto;background:#b9c48a';
-    document.body.append(el);
+    const art = await loadArt();
+    document.body.style.cssText = `overflow:auto;background:${q.has('paper') ? '#e3cf9f' : '#b9c48a'}`;
+    if (!q.get('art')) document.body.append(art.atlas.resource as HTMLCanvasElement);
+    else for (const name of art.names.filter((n) => new RegExp(q.get('art')!).test(n))) { // ?art=worker näyttää vain nimetyt
+      const f = art.get(name).texture.frame, el = document.createElement('canvas'), k = num('k', 1);
+      el.width = f.width * k; el.height = f.height * k; el.title = name;
+      el.getContext('2d')!.drawImage(art.atlas.resource as HTMLCanvasElement, f.x, f.y, f.width, f.height, 0, 0, el.width, el.height);
+      document.body.append(el);
+    }
     win.ready = true;
     return;
   }
@@ -197,15 +293,47 @@ async function main(): Promise<void> {
   const renderer = await Renderer.create(host);
   renderer.reset();
   if (scene === 'reveal') renderer.showReveal(reveal);
-  const num = (k: string, d: number): number => (q.has(k) ? Number(q.get(k)) : d);
   renderer.zoomAt(host.clientWidth / 2, host.clientHeight / 2, num('zoom', 32) / 32);
   renderer.centerOn({ x: num('x', 76), y: num('y', 76) });
 
-  const overlay: Overlay = { selected, dragBox: null, draftPoints: [], hover: null, aim: (q.get('aim') as Overlay['aim']) ?? null, preview: null, flashes: [] };
+  const overlay: Overlay = { selected, dragBox: null, queued: [], hover: null, aim: (q.get('aim') as Overlay['aim']) ?? null, preview: null, flashes: [], selectedBuilding: null, placing: null };
+  if (q.has('building')) overlay.selectedBuilding = view.buildings[num('building', 0)].id;
+  const place = q.get('place') as BuildingKind | null;
+  if (place) {
+    const [x, y] = (q.get('at') ?? '74,74').split(',').map(Number);
+    overlay.placing = { kind: place, at: { x, y }, result: (q.get('result') ?? 'ok') as PlaceResult };
+  }
   const pre = q.get('preview') as 'move' | 'attack' | 'fight' | null;
   if (pre) overlay.preview = { kind: pre, path: PREVIEW };
   if (overlay.aim) overlay.hover = { x: num('x', 76), y: num('y', 76) - ATTACK_AREA_RADIUS / 2 };
-  if (q.has('draft')) overlay.draftPoints = [{ x: 70, y: 74 }, { x: 72, y: 70 }, { x: 77, y: 69 }];
+  if (q.has('queue')) { // valittu ryhmä kulkee koko jonon läpi, lisäksi vahvistamaton ja toinen samaan kohtaan päättyvä jono
+    const stops: RouteView['stops'] = [{ at: { x: 74, y: 70.5 }, kind: 'move' }, { at: { x: 68, y: 74 }, kind: 'attack' }, { at: { x: 73, y: 76 }, kind: 'build' }, { at: { x: 82.2, y: 73.4 }, kind: 'gather' }];
+    route('move', true, [boss], [[boss.x, boss.y], ...stops.map((s): [number, number] => [s.at.x, s.at.y])]).stops = stops;
+    selected.clear(); selected.add(boss.id);
+    route('attack', false, [own('worker', 79, 85)], [[79, 85], [74, 84], [68, 74]]).stops = [{ at: { x: 74, y: 84 }, kind: 'assist' }, { at: { x: 68, y: 74 }, kind: 'attack' }];
+  }
+  if (q.has('stages')) { // saman jonon joukot eri vaiheissa: yksi numerosarja ja yksi viiva
+    const A = { x: 73, y: 70 }, B = { x: 83, y: 84 }, C = { x: 73.4, y: 70.6 }, D = { x: 88, y: 77 };
+    const go = (us: OwnView[], confirmed: boolean, stops: RouteView['stops']): void => {
+      const c = { x: us.reduce((a, u) => a + u.x, 0) / us.length, y: us.reduce((a, u) => a + u.y, 0) / us.length };
+      route('move', confirmed, us, [[c.x, c.y], ...stops.flatMap((s, i): [number, number][] => (s.kind === 'attack' && i ? [[79.4, 76.2], [s.at.x, s.at.y]] : [[s.at.x, s.at.y]]))]).stops = stops;
+      for (const u of us) selected.add(u.id);
+    };
+    selected.clear();
+    const near = (p: Vec, d: number): Vec => ({ x: p.x + d, y: p.y - d * 0.6 });
+    const all4 = (d: number): RouteView['stops'] => [{ at: near(A, d), kind: 'move' }, { at: near(B, d), kind: 'move', fight: true }, { at: near(C, d), kind: 'attack' }, { at: near(D, d), kind: 'move' }];
+    go([own('swordsman', 63, 78, { live: false, missing: true })], false, all4(0));
+    go([own('swordsman', 72, 72.5)], true, all4(0.4));
+    go([own('archer', 74.5, 71.2), own('swordsman', 75, 72)], true, all4(-0.4).slice(1));
+    go([own('archer', 82, 82.4)], true, all4(0.3).slice(1));
+    go([own('scout', 80.5, 73)], true, all4(0.2).slice(3));
+  }
+  if (q.has('shift')) {
+    const last = q.has('queue') ? { x: 82.2, y: 73.4 } : { x: boss.x, y: boss.y };
+    overlay.queued = [{ at: { x: 86, y: 78 }, kind: 'move' }, { at: { x: 84.5, y: 83 }, kind: 'attack' }, { at: { x: 76, y: 83.5 }, kind: 'build' }, { at: { x: 86.4, y: 74.6 }, kind: 'gather' }];
+    selected.add(boss.id);
+    overlay.preview = { kind: 'move', path: [last, ...overlay.queued.map((s) => s.at), ...(q.has('hover') ? [{ x: 81, y: 69 }] : [])] };
+  }
   if (q.has('box')) overlay.dragBox = { x0: 300, y0: 250, x1: 640, y1: 480 };
 
   let drag: { x: number; y: number } | null = null;
@@ -225,7 +353,7 @@ async function main(): Promise<void> {
     acc += Math.min(0.25, (now - last) / 1000) * TPS;
     last = now;
     while (acc >= 1) { if (!q.has('still')) step(); acc--; }
-    if (q.has('flash')) overlay.flashes = (['move', 'attack', 'fight'] as const).map((tone, i) => ({ at: { x: 72 + i * 3, y: 73 }, tone, born: now - 180 }));
+    if (q.has('flash')) overlay.flashes = (['move', 'attack', 'fight', 'gather', 'build'] as const).map((tone, i) => ({ at: { x: 70 + i * 3, y: 73 }, tone, born: now - 180 }));
     const t0 = performance.now();
     renderer.frame(view, acc, overlay);
     cpu.push(performance.now() - t0);
@@ -234,7 +362,7 @@ async function main(): Promise<void> {
   };
   requestAnimationFrame(loop);
   Object.assign(win, {
-    dev: { renderer, view, overlay, reveal, chart, step },
+    dev: { renderer, view, overlay, reveal, chart, step, fellTree, burning },
     stats: () => {
       const s = (a: number[]): object => { const b = a.slice(-200).sort((x, y) => x - y); return { p50: b[b.length >> 1], p95: b[Math.floor(b.length * 0.95)], max: b[b.length - 1] }; };
       return { frames: shown, cpu: s(cpu), gap: s(gap) };

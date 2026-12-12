@@ -1,4 +1,4 @@
-// Käskyt ja hiiren palaute: reittipisteet, käskyalue, tähtäys ja valintalaatikko.
+// Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
 import { Container, Graphics } from 'pixi.js';
 import { ATTACK_AREA_RADIUS, COMMAND_RADIUS, type GameView, type RevealView, type Vec } from '../sim/types';
 import type { Art } from './art';
@@ -9,30 +9,7 @@ import { RouteLayer } from './routes';
 import { Stamps } from './stamps';
 
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, BLUE = 0x2b5796, GOLD = 0xc98a1c;
-const TONES = { move: BLUE, attack: RED, fight: GOLD } as const;
-
-/** Vedet katkoviivana pisteiden läpi. px = yksikköä ruudun pikseliä kohti. */
-function dashes(g: Graphics, pts: readonly Vec[], color: number, px: number, alpha = 1): void {
-  const on = Math.max(0.42 * U, 9 * px), off = Math.max(0.27 * U, 6 * px), w = Math.max(0.085 * U, 2.2 * px);
-  const runs: [Vec, Vec][] = [];
-  let phase = 0;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i], b = pts[i + 1];
-    const dx = (b.x - a.x) * U, dy = (b.y - a.y) * U, len = Math.hypot(dx, dy);
-    if (len < 1) continue;
-    const at = (d: number): Vec => {
-      const k = Math.sin((d / len) * Math.PI) * Math.min(0.35 * U, len * 0.03); // viiva kaartuu hieman, kuten käsin vedetty
-      return { x: a.x * U + (dx * d) / len - (dy / len) * k, y: a.y * U + (dy * d) / len + (dx / len) * k };
-    };
-    for (let d = -phase; d < len; d += on + off) if (d + on > 0) runs.push([at(Math.max(0, d)), at(Math.min(len, d + on))]);
-    phase = (phase + len) % (on + off);
-  }
-  if (!runs.length) return;
-  for (const [a, b] of runs) g.moveTo(a.x, a.y).lineTo(b.x, b.y);
-  g.stroke({ width: w * 2.1, color: CREAM, alpha: 0.62 * alpha, cap: 'round' });
-  for (const [a, b] of runs) g.moveTo(a.x, a.y).lineTo(b.x, b.y);
-  g.stroke({ width: w, color, alpha, cap: 'round' });
-}
+const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427 } as const;
 
 function dashedCircle(g: Graphics, c: Vec, r: number, color: number, width: number, alpha: number, turn = 0, gap = 0.45): void {
   const n = Math.max(12, Math.round(r * 5)), step = (Math.PI * 2) / n;
@@ -49,31 +26,30 @@ export class OrderLayer {
   readonly screen = new Graphics();  // ruudun pikseleissä
   private radius = new Graphics();
   private routes: RouteLayer;
-  private draft = new Graphics();
   private live = new Graphics();
   private aimLayer = new Container();
   private aim: Stamps;
   private lies = new Container();
   private lieLines = new Graphics();
   private lieStamps: Stamps;
-  private radiusKey = ''; private draftKey = ''; private lieKey: RevealView | null = null;
+  private radiusKey = ''; private lieKey: RevealView | null = null;
   private lieZoom = 0;
 
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
-    this.below.addChild(this.radius, this.routes.view, this.draft);
+    this.below.addChild(this.radius, this.routes.view);
     const lieImages = new Container();
     this.lies.addChild(lieImages, this.lieLines);
-    this.above.addChild(this.lies, this.live, this.aimLayer);
+    this.above.addChild(this.routes.top, this.lies, this.live, this.aimLayer);
     this.aim = new Stamps(art, this.aimLayer);
     this.lieStamps = new Stamps(art, lieImages);
   }
 
-  reset(): void { this.radiusKey = this.draftKey = ''; this.lieKey = null; }
+  reset(): void { this.radiusKey = ''; this.lieKey = null; }
 
   frame(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
     const px = U / tilePx, zoom = Math.round(Math.log2(tilePx) * 4), big = Math.max(1, 20 / tilePx / 0.8);
-    this.below.visible = !revealed;
+    this.below.visible = this.routes.top.visible = !revealed;
 
     // Käskyalue kulkee komentajan mukana.
     const rk = `${zoom}`;
@@ -88,23 +64,6 @@ export class OrderLayer {
     else this.radius.position.set(view.commander.x * U, view.commander.y * U);
 
     if (!revealed) this.routes.frame(view, alpha, o, tilePx, now);
-
-    // Kerättävät reittipisteet
-    let start: Vec | null = null, n = 0, sx = 0, sy = 0;
-    if (o.draftPoints.length) for (const u of view.own) if (o.selected.has(u.id)) { sx += u.x; sy += u.y; n++; }
-    if (n) start = { x: sx / n, y: sy / n };
-    const dk = o.draftPoints.length ? `${zoom}|${o.draftPoints.map((q) => `${q.x},${q.y}`).join(';')}|${start ? `${start.x.toFixed(1)},${start.y.toFixed(1)}` : ''}` : '';
-    if (dk !== this.draftKey) {
-      this.draftKey = dk;
-      this.draft.clear();
-      if (dk) {
-        dashes(this.draft, start ? [start, ...o.draftPoints] : o.draftPoints, BLUE, px);
-        for (const q of o.draftPoints) {
-          this.draft.circle(q.x * U, q.y * U, Math.max(0.24 * U, 6 * px)).fill(CREAM).stroke({ width: Math.max(0.08 * U, 2 * px), color: BLUE });
-          this.draft.circle(q.x * U, q.y * U, Math.max(0.1 * U, 2.4 * px)).fill(BLUE);
-        }
-      }
-    }
 
     // Painallusten palaute ja tähtäys
     const g = this.live;

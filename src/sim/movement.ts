@@ -1,18 +1,22 @@
 // Suunnistus ja liike. Yksikkö uskoo käskynsä karttaan ja siihen, mitä se itse näkee;
 // oikea maasto vaikuttaa vain siihen, mihin se oikeasti mahtuu.
+import { homeSpot, isHome } from './places';
 import { findPath, lineClear } from './path';
 import { MAP_SIZE, T, TPS, idx, inMap, passable, type Vec } from './types';
 import { STATS, trustsMap } from './units';
 import { dist, tileOf, vec, type Unit, type World } from './world';
 
+const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
+
 const BODY = 0.8;          // yksiköiden vähimmäisväli
 const LOOK_AHEAD = 12;     // montako polun solmua oikaistaan kerralla
 const STUCK_CHECK = 10;    // askelia tarkistusten välillä
+const PLAN_BUDGET = 8;     // näin monta käskyn reittiä lasketaan askeleella, loput jonottavat
 const planMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
 
 const centre = (t: number): Vec => ({ x: (t % MAP_SIZE) + 0.5, y: Math.floor(t / MAP_SIZE) + 0.5 });
 const knownBlocked = (nav: Uint8Array, t: number): boolean => nav[t] !== T.UNKNOWN && !passable(nav[t]);
-/** Taistelujoukko ja pääkomentaja luottavat karttaan, scoutit ja lähetit omiin silmiinsä. */
+/** Taistelujoukko ja kuningas luottavat karttaan, scoutit ja lähetit omiin silmiinsä. */
 const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && u.nav !== w.terrain;
 
 /** Päivittää yksikön tiedon lähiympäristöstä ja tarkistaa, onko loppureitti yhä auki. */
@@ -45,7 +49,8 @@ function checkPath(w: World, u: Unit): void {
   for (let i = here; i < u.path.length; i++) {
     const t = u.path[i];
     if (!knownBlocked(u.nav, t)) continue;
-    if (trusting(w, u) && passable(u.claimed[t])) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
+    // Omista rakennuksista tiedetään aina, joten ne kierretään.
+    if (trusting(w, u) && passable(u.claimed[t]) && u.nav[t] !== T.BUILDING) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
     plan(w, u, u.goal!);
     return;
   }
@@ -63,8 +68,31 @@ function cutPath(u: Unit, at: number): void {
 export function believedMap(w: World, u: Unit): Uint8Array {
   if (!trusting(w, u)) return u.nav;
   // Kartan väite kuljettavasta ruudusta pitää, vaikka silmät sanoisivat muuta: muuten joukko kiertäisi itse.
-  for (let i = 0; i < planMap.length; i++) planMap[i] = passable(u.claimed[i]) ? u.claimed[i] : u.nav[i];
+  for (let i = 0; i < planMap.length; i++) planMap[i] = passable(u.claimed[i]) && u.nav[i] !== T.BUILDING ? u.claimed[i] : u.nav[i];
   return planMap;
+}
+
+/**
+ * Muuttaa maastoa. Omista rakennuksista (known) tietävät heti kaikki omat, muusta vain ne, jotka näkevät paikan.
+ * Vihollinen käyttää totuutta suoraan.
+ */
+export function changeTerrain(w: World, tiles: number[], to: number, known: boolean): void {
+  for (const tile of tiles) { w.terrain[tile] = to; w.changed.push({ tile, known }); }
+  for (const u of w.units) {
+    if (u.nav !== w.terrain) {
+      let news = false;
+      for (const t of tiles) if (u.nav[t] !== to && (known || dist(u, centre(t)) <= STATS[u.kind].sight)) { u.nav[t] = to; news = true; }
+      if (!news) continue;
+    }
+    if (u.goal) checkPath(w, u);
+  }
+}
+
+/** Vie käskyn mukana tulleelle kartalle omat rakennukset sellaisina kuin ne ovat nyt. */
+export function stampBuildings(w: World, nav: Uint8Array): void {
+  for (let i = 0; i < nav.length; i++) {
+    if (nav[i] === T.BUILDING || w.terrain[i] === T.BUILDING) nav[i] = w.terrain[i];
+  }
 }
 
 /** Laskee reitin maaliin. */
@@ -146,19 +174,44 @@ export function followOrder(w: World, u: Unit): void {
   const goal = a.points[a.leg];
   const last = a.leg === a.points.length - 1;
   if (!last && dist(u, goal) < 2) { a.leg++; return; }
-  if (u.goal !== goal) plan(w, u, goal);
+  if (u.goal !== goal) {
+    if (w.plans >= PLAN_BUDGET) return; // suuri joukko lähtee liikkeelle muutaman askeleen aikana
+    w.plans++;
+    plan(w, u, goal);
+  }
   if (!follow(w, u)) return;
   if (u.cut) { block(u); return; }
   if (!last) { a.leg++; return; }
   if (u.partial && trustsMap(u.kind) && dist(u, goal) > 4) { block(u); return; }
+  // Hyökkäys- ja fight-käsky päättyvät vasta, kun alueella ei enää ole ketään: kohteen nähnyt yksikkö ei tule tänne.
+  if (a.kind === 'attack' || u.current?.fight) {
+    a.onsite = true;
+    if (a.arrivedAt === 0) a.arrivedAt = w.tick;
+    if (w.tick - a.arrivedAt < SETTLE_TICKS) return;
+  }
   u.active = null;
   u.post = vec(u);
   halt(u);
+  if (!a.home && !u.build) u.stepDone = true; // rakentaminen alkaa vasta perillä
+}
+
+/** Kun kaikki käskyt on täytetty, joukko kävelee kotiin, jos asetus on päällä. */
+export function goHome(w: World, u: Unit): void {
+  const f = u.finished;
+  if (!u.returnHome || !f || u.active || u.current || u.gather || u.blocked || u.rooted || isHome(w, u, f.from)) return;
+  const spot = homeSpot(w, u, f.from);
+  halt(u);
+  u.active = {
+    seq: f.seq, kind: 'move', points: [spot], leg: 0, strength: 1, center: vec(spot), dest: vec(spot), home: true, from: f.from, onsite: false, arrivedAt: 0, targetId: 0,
+  };
 }
 
 function block(u: Unit): void {
   u.blocked = true;
-  u.blockedAhead = u.active!.points.slice(u.active!.leg);
+  u.build = null; u.spot = null;
+  u.blockedAt = u.current?.id ?? '';
+  u.blockedAhead = { seq: u.active!.seq, chart: u.claimed, points: u.active!.points.slice(u.active!.leg) };
+  u.current = null; // loput vaiheet jäävät odottamaan uutta käskyä
   u.active = null;
   u.post = vec(u);
   halt(u);
@@ -208,6 +261,6 @@ export function moveAll(w: World): void {
   }
 }
 
-/** Lähetit ja matkalla olevat scoutit pujahtavat muiden ohi. */
+/** Lähetit, työssä olevat työläiset ja matkalla olevat scoutit pujahtavat muiden ohi. */
 const solid = (w: World, u: Unit): boolean =>
-  u.kind !== 'messenger' && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;
+  u.kind !== 'messenger' && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;
