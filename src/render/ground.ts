@@ -1,0 +1,404 @@
+// Maan piirto yhdellä varjostimella: pergamentti, musteinen kartta ja elävät värit valojen sisällä.
+// Ruudukosta lasketaan sileä etäisyys rantaviivaan, joten rannat eivät näytä palikoilta.
+import { BufferImageSource, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
+import { MAP_SIZE, T } from '../sim/types';
+import type { Art } from './art';
+import type { LightField } from './light';
+import { rand } from './pen';
+
+/** Maailman yksiköitä ruutua kohti. */
+export const U = 32;
+/** Paperin reunus kartan ulkopuolella ruutuina. */
+export const MARGIN = 2.6;
+
+const N = MAP_SIZE;
+const S = 4;             // etäisyyskentän näytteitä ruutua kohti
+const NS = N * S;
+const FAR = 4;           // etäisyys rajataan tähän (ruutua)
+const SHORE = 0.46;
+
+const fbuf = new Float32Array(1), ibuf = new Uint32Array(fbuf.buffer);
+function toHalf(v: number): number {
+  fbuf[0] = v;
+  const i = ibuf[0], s = (i >>> 16) & 0x8000, e = ((i >>> 23) & 0xff) - 112;
+  if (e <= 0) return s;
+  return s | (e << 10) | ((i >>> 13) & 0x3ff);
+}
+
+/** Painot ruudun ja sen naapurien yhdistämiseen kussakin alinäytteessä (neliöllinen B-splini). */
+const W = Array.from({ length: S }, (_, s) => {
+  const t = (s + 0.5) / S - 0.5;
+  return [0.5 * (0.5 - t) ** 2, 0.75 - t * t, 0.5 * (0.5 + t) ** 2];
+});
+
+const isWater = (t: number): boolean => t === T.WATER || t === T.BRIDGE;
+
+/** Yhden maaston (kartan tai todellisuuden) tekstuurit. Päivittää vain muuttuneen alueen. */
+export class TerrainField {
+  readonly tiles = new Uint8Array(N * N).fill(T.UNKNOWN);
+  private half = new Uint16Array(NS * NS * 2);
+  private kinds = new Uint8Array(N * N * 4);
+  readonly shape = new BufferImageSource({
+    resource: this.half, width: NS, height: NS, format: 'rg16float', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
+  });
+  readonly kind = new BufferImageSource({
+    resource: this.kinds, width: N, height: N, format: 'rgba8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
+  });
+
+  constructor() { this.reset(); }
+
+  reset(): void {
+    this.tiles.fill(T.UNKNOWN);
+    for (let i = 0; i < NS * NS; i++) { this.half[i * 2] = toHalf(-FAR); this.half[i * 2 + 1] = 0; }
+    this.kinds.fill(0);
+    this.shape.update(); this.kind.update();
+  }
+
+  /** Palauttaa muuttuneet ruudut. */
+  update(next: Uint8Array): number[] {
+    const cur = this.tiles, changed: number[] = [];
+    let x0 = N, y0 = N, x1 = -1, y1 = -1;
+    for (let i = 0; i < cur.length; i++) {
+      if (cur[i] === next[i]) continue;
+      cur[i] = next[i];
+      changed.push(i);
+      const x = i % N, y = (i / N) | 0;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (changed.length) {
+      this.compute(x0, y0, x1, y1);
+      this.mix();
+      this.shape.update(); this.kind.update();
+    }
+    return changed;
+  }
+
+  /** Pinnan sävyt: metsä, vuori, piha. Sumennetaan, jotta raja on pehmeä. */
+  private mix(): void {
+    const t = this.tiles, out = this.kinds;
+    const code = (x: number, y: number): number => t[Math.max(0, Math.min(N - 1, y)) * N + Math.max(0, Math.min(N - 1, x))];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let f = 0, m = 0, v = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const w = (2 - Math.abs(dx)) * (2 - Math.abs(dy)), k = code(x + dx, y + dy);
+        if (k === T.FOREST) f += w; else if (k === T.MOUNTAIN) m += w; else if (k === T.VILLAGE || k === T.KEEP) v += w;
+      }
+      const o = (y * N + x) * 4;
+      out[o] = f * 15.9; out[o + 1] = m * 15.9; out[o + 2] = Math.min(255, v * 24); out[o + 3] = 255;
+    }
+  }
+
+  private compute(bx0: number, by0: number, bx1: number, by1: number): void {
+    // Kirjoitetaan alueelle W, lasketaan vähän isommalla alueella C.
+    const wx0 = Math.max(0, bx0 - 6), wy0 = Math.max(0, by0 - 6), wx1 = Math.min(N - 1, bx1 + 6), wy1 = Math.min(N - 1, by1 + 6);
+    const cx0 = Math.max(0, wx0 - 5), cy0 = Math.max(0, wy0 - 5), cx1 = Math.min(N - 1, wx1 + 5), cy1 = Math.min(N - 1, wy1 + 5);
+    const w = cx1 - cx0 + 1, h = cy1 - cy0 + 1;
+    // Tuntematon ruutu saa lähimpien tunnettujen veden tai maan, jolloin rajalle ei synny keksittyä rantaa.
+    const water = new Float32Array(w * h), known = new Float32Array(w * h), state = new Int8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const t = this.tiles[(y + cy0) * N + x + cx0], i = y * w + x;
+      state[i] = t === T.UNKNOWN ? -1 : isWater(t) ? 1 : 0;
+      known[i] = t === T.UNKNOWN ? 0 : 1;
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      const prev = state.slice();
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (prev[y * w + x] >= 0) continue;
+        let a = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const X = x + dx, Y = y + dy;
+          if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
+          const s = prev[Y * w + X];
+          if (s < 0) continue;
+          const k = dx && dy ? 1 : 2;
+          n += k; a += s * k;
+        }
+        if (n) state[y * w + x] = a * 2 > n ? 1 : 0;
+      }
+    }
+    for (let i = 0; i < water.length; i++) water[i] = state[i] > 0 ? 1 : 0;
+
+    const sw = w * S, sh = h * S;
+    const smooth = (src: Float32Array): Float32Array => {
+      const tmp = new Float32Array(sw * h), out = new Float32Array(sw * sh);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const a = src[y * w + Math.max(0, x - 1)], b = src[y * w + x], c = src[y * w + Math.min(w - 1, x + 1)];
+        for (let s = 0; s < S; s++) tmp[y * sw + x * S + s] = a * W[s][0] + b * W[s][1] + c * W[s][2];
+      }
+      for (let y = 0; y < h; y++) {
+        const ya = Math.max(0, y - 1) * sw, yb = y * sw, yc = Math.min(h - 1, y + 1) * sw;
+        for (let s = 0; s < S; s++) {
+          const o = (y * S + s) * sw, k = W[s];
+          for (let x = 0; x < sw; x++) out[o + x] = tmp[ya + x] * k[0] + tmp[yb + x] * k[1] + tmp[yc + x] * k[2];
+        }
+      }
+      return out;
+    };
+    const f = smooth(water), kn = smooth(known);
+
+    // Jokainen näyte tietää lähimmän rantapisteen. Tieto levitetään kahdella pyyhkäisyllä.
+    const px = new Float32Array(sw * sh).fill(1e6), py = new Float32Array(sw * sh).fill(1e6), d2 = new Float32Array(sw * sh).fill(1e12);
+    const offer = (i: number, x: number, y: number, qx: number, qy: number): void => {
+      const d = (x - qx) * (x - qx) + (y - qy) * (y - qy);
+      if (d < d2[i]) { d2[i] = d; px[i] = qx; py[i] = qy; }
+    };
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+      const i = y * sw + x, a = f[i] - SHORE;
+      if (x + 1 < sw) {
+        const b = f[i + 1] - SHORE;
+        if (a > 0 !== b > 0) { const q = x + a / (a - b); offer(i, x, y, q, y); offer(i + 1, x + 1, y, q, y); }
+      }
+      if (y + 1 < sh) {
+        const b = f[i + sw] - SHORE;
+        if (a > 0 !== b > 0) { const q = y + a / (a - b); offer(i, x, y, x, q); offer(i + sw, x, y + 1, x, q); }
+      }
+    }
+    const pull = (i: number, x: number, y: number, dx: number, dy: number): void => {
+      const X = x + dx, Y = y + dy;
+      if (X < 0 || Y < 0 || X >= sw || Y >= sh) return;
+      const j = Y * sw + X;
+      if (px[j] < 1e6) offer(i, x, y, px[j], py[j]);
+    };
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) { const i = y * sw + x; pull(i, x, y, -1, 0); pull(i, x, y, 0, -1); pull(i, x, y, -1, -1); pull(i, x, y, 1, -1); }
+      for (let x = sw - 2; x >= 0; x--) pull(y * sw + x, x, y, 1, 0);
+    }
+    for (let y = sh - 1; y >= 0; y--) {
+      for (let x = sw - 1; x >= 0; x--) { const i = y * sw + x; pull(i, x, y, 1, 0); pull(i, x, y, 0, 1); pull(i, x, y, 1, 1); pull(i, x, y, -1, 1); }
+      for (let x = 1; x < sw; x++) pull(y * sw + x, x, y, -1, 0);
+    }
+
+    for (let y = (wy0 - cy0) * S; y < (wy1 - cy0 + 1) * S; y++) for (let x = (wx0 - cx0) * S; x < (wx1 - cx0 + 1) * S; x++) {
+      const i = y * sw + x, o = ((y + cy0 * S) * NS + x + cx0 * S) * 2;
+      const d = Math.min(FAR, Math.sqrt(d2[i]) / S);
+      this.half[o] = toHalf(f[i] > SHORE ? d : -d);
+      this.half[o + 1] = toHalf(kn[i]);
+    }
+  }
+
+  destroy(): void { this.shape.destroy(); this.kind.destroy(); }
+}
+
+/** Musteen piirtyminen: 0 = ei vielä, 1 = valmis. */
+export class InkProgress {
+  readonly v = new Float32Array(N * N);
+  private born = new Float64Array(N * N);
+  private active: number[] = [];
+  private bytes = new Uint8Array(N * N);
+  readonly texture = new BufferImageSource({
+    resource: this.bytes, width: N, height: N, format: 'r8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
+  });
+
+  reset(): void { this.v.fill(0); this.active = []; this.bytes.fill(0); this.texture.update(); }
+
+  /** Muuttuneet ruudut piirtyvät uudelleen, lähimmät ensin. */
+  start(tiles: number[], now: number, fromX: number, fromY: number): void {
+    const dist = (i: number): number => Math.hypot(i % N + 0.5 - fromX, ((i / N) | 0) + 0.5 - fromY);
+    let near = Infinity, far = 0;
+    for (const i of tiles) { const d = dist(i); near = Math.min(near, d); far = Math.max(far, d); }
+    const per = Math.min(45, 1500 / Math.max(1, far - near)); // ms ruutua kohti
+    const set = new Set(this.active);
+    for (const i of tiles) { this.v[i] = 0; this.born[i] = now + (dist(i) - near) * per; set.add(i); }
+    this.active = [...set];
+  }
+
+  /** Palauttaa tällä kertaa muuttuneet ruudut. */
+  frame(now: number): number[] {
+    if (!this.active.length) return this.active;
+    const was = this.active, left: number[] = [];
+    for (const i of was) {
+      const p = Math.max(0, Math.min(1, (now - this.born[i]) / 650));
+      this.v[i] = p; this.bytes[i] = p * 255;
+      if (p < 1) left.push(i);
+    }
+    this.texture.update();
+    this.active = left;
+    return was;
+  }
+  destroy(): void { this.texture.destroy(); }
+}
+
+/** Toistuva kohina: r ja g pehmeää, b karkeaa, a rakeista. */
+function noiseTexture(): BufferImageSource {
+  const size = 256, out = new Uint8Array(size * size * 4);
+  const layer = (seed: number, base: number, oct: number): Float32Array => {
+    const acc = new Float32Array(size * size);
+    let amp = 1;
+    for (let o = 0, n = base; o < oct; o++, n *= 2, amp *= 0.5) {
+      const r = rand(seed + o * 17), g = Float32Array.from({ length: n * n }, () => r());
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const fx = (x / size) * n, fy = (y / size) * n, ix = fx | 0, iy = fy | 0;
+        const sm = (t: number): number => t * t * (3 - 2 * t);
+        const u = sm(fx - ix), v = sm(fy - iy), X = (ix + 1) % n, Y = (iy + 1) % n;
+        const a = g[iy * n + ix] + (g[iy * n + X] - g[iy * n + ix]) * u, b = g[Y * n + ix] + (g[Y * n + X] - g[Y * n + ix]) * u;
+        acc[y * size + x] += (a + (b - a) * v) * amp;
+      }
+    }
+    let lo = Infinity, hi = -Infinity;
+    for (const q of acc) { lo = Math.min(lo, q); hi = Math.max(hi, q); }
+    return acc.map((q) => (q - lo) / (hi - lo));
+  };
+  const ls = [layer(1, 8, 4), layer(2, 8, 4), layer(3, 32, 3), layer(4, 128, 1)];
+  for (let i = 0; i < size * size; i++) for (let k = 0; k < 4; k++) out[i * 4 + k] = ls[k][i] * 255;
+  return new BufferImageSource({
+    resource: out, width: size, height: size, format: 'rgba8unorm', scaleMode: 'linear', addressMode: 'repeat',
+    autoGenerateMipmaps: true, alphaMode: 'no-premultiply-alpha',
+  });
+}
+
+const VERTEX = `#version 300 es
+in vec2 aPosition;
+out vec2 vP;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+void main() {
+  vP = aPosition / ${U}.0;
+  gl_Position = vec4((uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+}`;
+
+const FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vP;
+out vec4 color;
+uniform sampler2D uNoise, uParchment, uGrass, uWater;
+uniform sampler2D uInkShape, uInkKind, uLiveShape, uLiveKind, uInkTime, uLight;
+uniform float uPx;    // pikseleitä ruutua kohti
+uniform float uTime;
+const float N = ${N}.0;
+const vec3 INK = vec3(0.215, 0.145, 0.085);
+
+// Viiva, jonka keskikohta on kohdassa d = 0 ja puolikas leveys w ruutuina.
+float stroke(float d, float w) {
+  float aa = 0.75 / uPx;
+  return 1.0 - smoothstep(w - aa, w + aa, abs(d));
+}
+float width(float tiles, float px) { return max(tiles, px / uPx); }
+
+void main() {
+  vec2 p = vP;
+  vec4 n1 = texture(uNoise, p / 37.0), n2 = texture(uNoise, p / 11.0), n3 = texture(uNoise, p / 5.0);
+  vec2 wob = (vec2(n2.r, n2.g) - 0.5) * 0.5;
+  vec2 q = p + wob;
+
+  // Pergamentti
+  vec3 paper = texture(uParchment, p / 23.0).rgb;
+  paper *= 0.97 + 0.07 * n1.r;
+  float out_ = max(abs(p.x - N * 0.5), abs(p.y - N * 0.5)) - N * 0.5;
+  float edge = ${MARGIN.toFixed(1)} - out_ + (n2.r - 0.5) * 0.5 + (n3.g - 0.5) * 0.22;
+  paper *= 1.0 - 0.34 * exp(-max(edge, 0.0) * 1.3);
+  vec3 col = paper;
+
+  // ---- Musteinen kartta ----
+  vec2 uv = p / N, uq = q / N;
+  vec2 ik = texture(uInkShape, uq).rg;
+  vec3 ikind = texture(uInkKind, uq).rgb;
+  float prog = texture(uInkTime, uv).r;
+  float drawn = smoothstep(0.0, 0.35, prog * 1.35 - n3.r * 0.6 - n2.b * 0.4);
+  float kn = ik.g + (n1.g - 0.5) * 0.34 + (n3.r - 0.5) * 0.34;
+  float known = smoothstep(0.40, 0.62, kn) * drawn;
+  float rim = smoothstep(0.36, 0.52, kn) * (1.0 - smoothstep(0.52, 0.86, kn)) * drawn;
+  vec3 land = paper * vec3(0.945, 0.925, 0.80);
+  land *= mix(vec3(1.0), vec3(0.86, 0.90, 0.78), ikind.r * 0.75);
+  land *= mix(vec3(1.0), vec3(0.88, 0.83, 0.75), ikind.g * 0.8);
+  land *= 0.96 + 0.08 * n2.b;
+  float d = ik.r + (n3.g - 0.5) * 0.10;
+  vec3 sea = paper * mix(vec3(0.66, 0.75, 0.74), vec3(0.79, 0.84, 0.79), smoothstep(0.0, 1.8, d));
+  vec3 map = mix(land, sea, smoothstep(-0.03, 0.05, d));
+  // Rantaviiva ja sen suuntaiset vesiviivat
+  float inside = smoothstep(0.50, 0.74, kn) * drawn;
+  float press = 0.7 + 0.75 * n3.b;
+  float shore = stroke(d, width(0.048, 0.85) * press);
+  float far = smoothstep(9.0, 20.0, uPx);
+  float lines = stroke(d - 0.34 - (n2.g - 0.5) * 0.1, width(0.022, 0.45)) * 0.62 * smoothstep(0.26, 0.42, n3.r)
+    + stroke(d - 0.68 - (n2.r - 0.5) * 0.16, width(0.018, 0.4)) * 0.42 * smoothstep(0.36, 0.52, n3.g)
+    + stroke(d - 1.08 - (n2.g - 0.5) * 0.2, width(0.015, 0.38)) * 0.28 * smoothstep(0.44, 0.58, n3.r);
+  map = mix(map, INK, shore * 0.92 * inside);
+  map = mix(map, INK, lines * far * inside);
+  col = mix(col, map, known);
+  col *= 1.0 - rim * vec3(0.10, 0.13, 0.17);
+
+  // ---- Elävä väri ----
+  float light = texture(uLight, uv).r * 4.0 - 2.0 + (n2.g - 0.5) * 0.3 + (n3.r - 0.5) * 0.16;
+  vec2 lv = texture(uLiveShape, uq).rg;
+  float seen = smoothstep(0.25, 0.5, lv.g);
+  float lit = smoothstep(0.0, 0.22, light) * seen;
+  if (lit > 0.0) {
+    vec3 lk = texture(uLiveKind, uq).rgb;
+    vec3 grass = texture(uGrass, p / 15.0).rgb;
+    grass *= mix(vec3(0.90, 0.95, 0.84), vec3(1.10, 1.05, 0.96), n1.r);
+    vec3 g = mix(grass, vec3(0.46, 0.59, 0.31) * (0.82 + 0.32 * n2.b), smoothstep(0.1, 0.85, lk.r) * 0.85);
+    g = mix(g, vec3(0.66, 0.61, 0.46) * (0.82 + 0.34 * n2.b), smoothstep(0.1, 0.8, lk.g) * 0.8);
+    g = mix(g, vec3(0.82, 0.71, 0.49) * (0.88 + 0.22 * n3.b), smoothstep(0.35, 0.9, lk.b + (n3.r - 0.5) * 0.4) * 0.75);
+    float e = lv.r + (n3.g - 0.5) * 0.10;
+    g = mix(g, vec3(0.88, 0.80, 0.58) * (0.94 + 0.1 * n3.b), smoothstep(-0.42, -0.2, e + (n2.b - 0.5) * 0.25));
+    vec2 flow = vec2(sin(uTime * 0.5 + p.y * 0.7), cos(uTime * 0.4 + p.x * 0.6)) * 0.12;
+    vec3 w = texture(uWater, (p + flow) / 13.0).rgb;
+    w *= mix(vec3(1.16, 1.12, 1.06), vec3(0.86, 0.91, 0.97), smoothstep(0.0, 1.7, e));
+    float foam = stroke(e - 0.24 - 0.05 * sin(uTime * 1.3 + p.x * 1.1 + p.y * 1.7) - (n2.g - 0.5) * 0.16, width(0.035, 0.5));
+    w = mix(w, vec3(0.95, 0.98, 0.94), foam * 0.75 * smoothstep(0.25, 0.42, n3.r));
+    g = mix(g, w, smoothstep(-0.03, 0.05, e));
+    g = mix(g, vec3(0.17, 0.13, 0.10), stroke(e, width(0.046, 0.85) * press) * 0.9);
+    col = mix(col, g, lit);
+  }
+  // Vesivärin tummempi reuna valon rajalla
+  float halo = smoothstep(-0.5, 0.08, light) * (1.0 - smoothstep(0.08, 0.42, light)) * seen;
+  col *= 1.0 - halo * vec3(0.16, 0.19, 0.22);
+
+  // ---- Kehys ja paperin ulkopuoli ----
+  float frame = out_ + (n2.g - 0.5) * 0.12;
+  if (frame > 0.0) col = mix(paper, paper * vec3(0.93, 0.86, 0.74), 1.0 - smoothstep(0.5, 0.75, frame));
+  float border = stroke(frame, width(0.05, 0.7) * press) + stroke(frame - 0.62, width(0.07, 0.9) * press) + stroke(frame - 0.92, width(0.03, 0.5));
+  // Mitta-asteikko kehyksessä
+  float along = abs(p.x - N * 0.5) > abs(p.y - N * 0.5) ? p.y : p.x;
+  float cell = step(0.5, fract(along / 8.0)) * step(0.14, frame) * step(frame, 0.50) * step(along, N) * step(0.0, along);
+  col = mix(col, INK, clamp(border + cell * 0.62, 0.0, 1.0) * 0.88);
+
+  if (edge < 0.1) {
+    float grain = texture(uNoise, vec2(p.x / 60.0, p.y / 4.5)).r;
+    float fine = texture(uNoise, vec2(p.x / 23.0, p.y / 1.3)).b;
+    float plank = fract(p.y / 7.0 + 0.3);
+    vec3 wood = mix(vec3(0.205, 0.130, 0.080), vec3(0.315, 0.205, 0.125), grain * 0.7 + fine * 0.35);
+    wood *= 0.55 + 0.45 * smoothstep(0.0, 0.03, min(plank, 1.0 - plank));
+    float sh = max(abs(p.x - N * 0.5 - 0.5), abs(p.y - N * 0.5 - 0.7)) - N * 0.5 - ${MARGIN.toFixed(1)};
+    wood *= 0.45 + 0.55 * smoothstep(-0.4, 1.6, sh);
+    col = mix(wood, col * 0.82, smoothstep(0.0, max(0.05, 1.2 / uPx), edge));
+  }
+  color = vec4(col, 1.0);
+}`;
+
+export class Ground {
+  readonly mesh: Mesh<Geometry, Shader>;
+  private uniforms = new UniformGroup({ uPx: { value: 32, type: 'f32' }, uTime: { value: 0, type: 'f32' } });
+  private noise = noiseTexture();
+
+  constructor(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField) {
+    const a = -160 * U, b = (N + 160) * U; // pöytä riittää leveimmillekin näytöille
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([a, a, b, a, b, b, a, b]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    });
+    const shader = new Shader({
+      glProgram: GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'peli-ground' }),
+      resources: {
+        ground: this.uniforms,
+        uNoise: this.noise, uParchment: art.ground['ground.parchment'], uGrass: art.ground['ground.grass'], uWater: art.ground['ground.water'],
+        uInkShape: ink.shape, uInkKind: ink.kind, uLiveShape: live.shape, uLiveKind: live.kind,
+        uInkTime: progress.texture, uLight: light.texture,
+      },
+    });
+    this.mesh = new Mesh({ geometry, shader });
+  }
+
+  frame(px: number, seconds: number): void {
+    this.uniforms.uniforms.uPx = px;
+    this.uniforms.uniforms.uTime = seconds % 1000;
+    this.uniforms.update();
+  }
+
+  destroy(): void {
+    const { geometry, shader } = this.mesh;
+    this.mesh.destroy();
+    geometry.destroy(); shader?.destroy(); this.noise.destroy();
+  }
+}

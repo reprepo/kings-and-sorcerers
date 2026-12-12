@@ -1,0 +1,184 @@
+// Hiiri ja näppäimistö: muuttaa tapahtumat ottelun toiminnoiksi.
+import type { Box } from './logic';
+import type { Match } from './match';
+
+const EDGE_PX = 6;      // reunavierityksen leveys
+const DRAG_PX = 5;      // tätä pidempi veto on laatikko, ei klikkaus
+const DOUBLE_MS = 320;
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+};
+
+const isRepeat = (prev: { t: number; x: number; y: number }, e: MouseEvent): boolean =>
+  performance.now() - prev.t < DOUBLE_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 8;
+
+export class Input {
+  x = innerWidth / 2; y = innerHeight / 2;
+  inside = false;  // hiiri on ikkunassa
+  hover = false;   // hiiri on kartan päällä, ei paneelin
+  private down = new Set<string>();
+  private box: Box | null = null;
+  private middle: { x: number; y: number } | null = null;
+  private lastClick = { t: -Infinity, x: 0, y: 0 };
+  private lastOrder = { t: -Infinity, x: 0, y: 0 }; // klikkaus, joka antoi käskyn
+  private lastKey = { t: -Infinity, key: '' }; // kaksoispainallus keskittää kameran
+  private off = new AbortController();
+
+  constructor(private host: HTMLElement, private match: Match) {
+    const o = { signal: this.off.signal };
+    host.addEventListener('mousedown', this.onDown, o);
+    addEventListener('mousemove', this.onMove, o);
+    addEventListener('mouseup', this.onUp, o);
+    addEventListener('contextmenu', (e) => e.preventDefault(), o);
+    host.addEventListener('wheel', this.onWheel, { ...o, passive: false });
+    document.documentElement.addEventListener('mouseleave', () => { this.inside = false; this.hover = false; }, o);
+    addEventListener('keydown', this.onKey, o);
+    addEventListener('keyup', this.onKeyUp, o);
+    addEventListener('blur', this.onBlur, o);
+  }
+  destroy(): void { this.off.abort(); }
+
+  /** Kameran suunta: nuolet, ja ikkunan reuna, kun hiiri on ikkunassa. */
+  pan(): { x: number; y: number } {
+    let x = 0, y = 0;
+    for (const k of this.down) { const a = ARROWS[k]; if (a) { x += a[0]; y += a[1]; } }
+    if (this.inside && !this.middle && !this.box) {
+      if (this.x < EDGE_PX) x -= 1; else if (this.x >= innerWidth - EDGE_PX) x += 1;
+      if (this.y < EDGE_PX) y -= 1; else if (this.y >= innerHeight - EDGE_PX) y += 1;
+    }
+    return { x: Math.sign(x), y: Math.sign(y) };
+  }
+
+  private onDown = (e: MouseEvent): void => {
+    const m = this.match;
+    if (m.isMenuOpen) return;
+    this.track(e);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    e.preventDefault(); // ei tekstin maalausta eikä keskinapin vieritystilaa
+    if (e.button === 1) { this.middle = { x: e.clientX, y: e.clientY }; return; }
+    if (m.isOver) return;
+    if (e.button === 0) {
+      if (m.aim) {
+        m.commandAt(e.clientX, e.clientY, m.aim, e.shiftKey);
+        this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+      } else if (isRepeat(this.lastOrder, e)) return; // tuplaklikkauksen toinen puolikas ei saa poistaa valintaa
+      else this.box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+    } else if (e.button === 2) {
+      if (m.aim) m.cancelAim();
+      else m.commandAt(e.clientX, e.clientY, 'smart', e.shiftKey);
+    }
+  };
+
+  private track(e: MouseEvent): void {
+    this.x = e.clientX; this.y = e.clientY;
+    this.inside = true;
+    this.hover = e.target instanceof Node && this.host.contains(e.target);
+    // Shiftin nosto voi jäädä kuulematta, jos se tapahtui muualla.
+    if (!e.shiftKey && this.match.hasDraft) this.match.sendDraft();
+  }
+
+  private onMove = (e: MouseEvent): void => {
+    this.track(e);
+    if (this.middle) {
+      this.match.panBy(this.middle.x - e.clientX, this.middle.y - e.clientY);
+      this.middle = { x: e.clientX, y: e.clientY };
+    }
+    if (this.box) {
+      this.box.x1 = e.clientX; this.box.y1 = e.clientY;
+      this.match.setDragBox(this.isDrag() ? { ...this.box } : null);
+    }
+  };
+  private isDrag(): boolean {
+    const b = this.box;
+    return !!b && Math.hypot(b.x1 - b.x0, b.y1 - b.y0) > DRAG_PX;
+  }
+
+  private onUp = (e: MouseEvent): void => {
+    if (e.button === 1) this.middle = null;
+    if (e.button !== 0 || !this.box) return;
+    this.box.x1 = e.clientX; this.box.y1 = e.clientY;
+    const box = this.box, drag = this.isDrag();
+    this.box = null;
+    this.match.setDragBox(null);
+    if (this.match.isOver || this.match.isMenuOpen) return;
+    if (drag) { this.match.boxSelect(box, e.shiftKey); return; }
+    const double = isRepeat(this.lastClick, e);
+    this.match.clickSelect(e.clientX, e.clientY, e.shiftKey, double);
+    this.lastClick = { t: double ? -Infinity : performance.now(), x: e.clientX, y: e.clientY };
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    if (this.match.isMenuOpen) return;
+    const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
+    this.match.zoomAt(e.clientX, e.clientY, Math.exp(-px * 0.0015));
+  };
+
+  private onKey = (e: KeyboardEvent): void => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+    const m = this.match;
+    if (e.key === 'Escape') { if (!e.repeat) m.escape(); e.preventDefault(); return; }
+    if (m.isMenuOpen || e.altKey || e.metaKey) return;
+    if (ARROWS[e.key]) { this.down.add(e.key); e.preventDefault(); return; }
+    if (e.key === ' ') {
+      if (t instanceof HTMLButtonElement) return; // näppäimistöllä kohdistettu nappi
+      e.preventDefault();
+      m.centerBase();
+      return;
+    }
+    if (m.isOver) return;
+
+    const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
+    if (digit) {
+      e.preventDefault();
+      if (e.repeat) return;
+      const n = Number(digit);
+      if (e.ctrlKey) { m.saveGroup(n); return; }
+      m.recallGroup(n, e.shiftKey, this.isDouble(digit));
+      return;
+    }
+    if (e.ctrlKey || e.repeat) return;
+    switch (e.key.toLowerCase()) {
+      case 'm': m.setAim('move'); break;
+      case 'a': m.setAim('attack'); break;
+      case 'f': m.setAim('fight'); break;
+      case 's': m.order({ type: 'stop' }); break;
+      case 'q': m.order({ type: 'query' }); break;
+      case 'z': m.setStrength(1); break;
+      case 'x': m.setStrength(2); break;
+      case 'c': m.setStrength(3); break;
+      case 'v': m.order({ type: 'stance', stance: 'fireAtWill' }); break;
+      case 'b': m.order({ type: 'stance', stance: 'whenAttacked' }); break;
+      case 'n': m.order({ type: 'stance', stance: 'dontAttack' }); break;
+      case 'g': m.toggleFight(); break;
+      case 'e': m.idleScout(); break;
+      case 'w': m.selectCommander(); break;
+      case 'p': m.togglePause(); break;
+      case '+': m.stepSpeed(1); break;
+      case '-': m.stepSpeed(-1); break;
+      default: return;
+    }
+    e.preventDefault();
+  };
+
+  private isDouble(key: string): boolean {
+    const t = performance.now(), double = this.lastKey.key === key && t - this.lastKey.t < DOUBLE_MS;
+    this.lastKey = { t, key };
+    return double;
+  }
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.down.delete(e.key);
+    if (e.key === 'Shift') this.match.sendDraft();
+  };
+
+  /** Ikkuna menetti kohdistuksen: näppäinten nostoja ei enää kuulla. Kesken jäänyttä reittiä ei lähetetä. */
+  private onBlur = (): void => {
+    this.down.clear();
+    this.middle = null;
+    this.box = null;
+    this.match.setDragBox(null);
+    if (this.match.hasDraft) this.match.cancelDraft();
+  };
+}

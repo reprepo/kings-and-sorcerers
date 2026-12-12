@@ -1,0 +1,163 @@
+# Pelisuunnitelma (työnimi puuttuu)
+
+Päivitetty 12.12.2026
+
+**Idea yhdellä lauseella:** keskiaikainen fantasia-RTS selaimessa, jossa rakennat ja komennat tuttuun tapaan, mutta karttasi ja käskysi voivat olla vihollisen väärentämiä.
+
+Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Muut kohdat olette päättäneet itse.
+
+## 1\. Perusasiat
+
+* **Alusta:** web-selain
+* **Pelimuodot:** 1 vs. 1, yhdessä tekoälyä vastaan ja 2 vs. 2
+* **Ottelun kesto:** 20–30 min
+* **Tempo:** valittavissa asetuksista. Verkkopelissä nopeus on kaikilla sama, ja se valitaan ottelua luotaessa *(ehdotus)*
+* **Armeijan koko:** enintään 50–150 yksikköä pelaajaa kohti
+* **Ohjaus:** kaikki liikkuvat joukot, myös valejoukot, liikkuvat hiiren painalluksella kuten Warcraftissa ja Beyond All Reasonissa
+* **Voitto:** vihollisen pääkomentaja kuolee
+
+## 2\. Kartta ja näkyvyys
+
+* Jokaisella ottelulla on oma seed, josta syntyy uniikki kartta.
+* Pelissä on fog of war. Reaaliajassa näkee vain komentajan lähellä olevien omien joukkojen näköetäisyydelle.
+* Kaukana olevista omista joukoista näkyy vain viimeisin tiedetty paikka. Lähetti tai palaava joukko tuo uuden tiedon.
+* Watch-towerit laajentavat näkyvää aluetta.
+* Alue näytetään pelaajalle vasta, kun se on tutkittu.
+* **Scout** piirtää karttaa sieltä, missä se liikkuu. Piirros siirtyy pelaajan kartalle vasta, kun scout palaa johonkin omista tukikohdista.
+* Vain scout piirtää karttaa. Muut joukot näkevät ympärilleen, mutta karttaan ei jää jälkeä.
+* Vihollismerkinnät haalistuvat ajan myötä, maasto pysyy.
+* Jos joukko tulee väärän kartan takia paikkaan, josta ei pääse yli, se pysähtyy ja odottaa uutta käskyä.
+* Ulkoasu on piirrosmainen, ja kuvat tehdään tekoälyllä.
+* Kuvat tehdään valmiiksi sarjaksi (puut, vuoret, kylät, sillat), josta seed kokoaa kartan. Näin ottelu alkaa nopeasti eikä kuvien tekeminen maksa joka kerta. *(ehdotus)*
+* Verkkopelissä seed pysyy palvelimella, jotta kukaan ei voi laskea siitä koko karttaa. *(ehdotus)*
+
+## 3\. Komentajat ja lähetit
+
+* **Pääkomentaja** on alun päätukikohdassa. Jos hän kuolee, pelaaja häviää.
+* Jos kaikki päärakennukset tuhoutuvat, peli jatkuu. Komentaja voi paeta ja rakentaa uuden, jos kultaa ja puuta on.
+* Pääkomentaja liikkuu vapaasti. Rintamalla hän nopeuttaa käskyjä, mutta samalla koko ottelu on vaarassa.
+* Pääkomentajalla on alkupelissä voimakas ase ja paljon hp:tä. Myöhemmin saatavat joukot ovat lopulta paljon häntä voimakkaampia.
+* **Minikomentajia** voi kouluttaa myöhemmin. He ovat tavallisia joukkoja kalliimpia.
+* Käsky lähtee aina joukkoa lähimmältä komentajalta. Lähellä olevat joukot tottelevat heti, kaukaiset vasta lähetin saavuttua.
+* Alussa kaikki käskyt tulevat pääkomentajalta, joten kauas niillä kestää. Minikomentajat rintamalla nopeuttavat johtamista.
+* Pelaaja antaa käskyn tavallisella klikkauksella, ja lähetti lähtee automaattisesti. *(ehdotus)*
+* Tavalliset joukot voivat tappaa lähetin. Pelaajalle kerrotaan vasta, kun aikaa on kulunut eikä lähettiä ole kuulunut takaisin.
+
+### Taistelu ja käskyt
+
+* Taistelu toimii kuten Warcraftissa.
+* Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Siinä valitaan käytöstila: **fire at will**, **attack when attacked** tai **don't attack**.
+* Kaikki komennot löytyvät samasta valikosta painikkeina, joten pelaaminen ei vaadi näppäimistöä. Näppäimet ovat vain vapaaehtoisia pikavalintoja. *(pikavalinnat ovat ehdotus)*
+* Pelaaja valitsee vain määränpään, ja reitti piirtyy kartalle automaattisesti. Se lasketaan pelaajan omasta kartasta, joten väärennetty kartta johtaa myös reitin harhaan.
+* Joukon voi käskeä hyökkäämään alueelle.
+* **Fight**-komennolla joukko pysähtyy aina taistelemaan, vaikka sillä olisi voimakas käsky mennä jonnekin.
+* Käskyä antaessa valitaan, miten voimakas se on. Tasot ovat normaali, voimakas (ohittaa käytöstilan) ja ehdoton (ohittaa myös fightin). *(kolme tasoa on ehdotus)*
+
+## 4\. Huijaaminen
+
+### Sorcerer
+
+Sorcererilla on mana, joka kuluu loitsuihin ja palautuu hitaasti. Tukikohdan **mana fountain** palauttaa sitä nopeammin.
+
+|Loitsu|Vaikutus|Hinta|
+|-|-|-|
+|Mind control|Vihollisen joukko on hetken hallinnassasi|Kallis, scoutteihin halpa|
+|Näkymättömyys, heikko|Piilottaa scouteilta|Halpa|
+|Näkymättömyys, vahva|Piilottaa kaikilta|Kallis|
+
+Taistelujoukoilla mind control kestää esimerkiksi 20–30 sekuntia. *(kesto on ehdotus)*
+
+### Kartan väärentäminen
+
+1. Sorcerer ottaa vihollisen scoutin hallintaansa.
+2. Sorcerer voi tehdä itse pieniä väärennöksiä, esimerkiksi muutaman joukon. **Writer** voi väärentää scoutin karttaan mitä tahansa: joukkoja, rakennuksia ja maastoa, esimerkiksi olemattoman sillan.
+3. Scout palaa tukikohtaansa, ja väärä kartta siirtyy viholliselle.
+
+**Tärkeä sääntö:** hallittu scout ei näe eikä paljasta hallitsijan joukkoja. Muuten vastustaja huomaisi huijauksen heti.
+
+### Käskyn väärentäminen
+
+1. Sorcerer ottaa vihollisen lähetin hallintaansa.
+2. Lähetti ohjataan **writerin** tai komentajan luo.
+3. Writer tai komentaja muokkaa käskyä vapaasti. Käsky näkyy kartalla nuolena, jota siirretään hiirellä. *(nuoli on ehdotus)*
+4. Lähetti jatkaa matkaansa ja vie väärän käskyn perille.
+
+Writer osaa vain väärentää, ei antaa omia käskyjä. Komentajat osaavat molemmat.
+
+### Valejoukot
+
+Valejoukot näyttävät kaukaa oikeilta, myös scoutin piirroksessa. Läheltä (noin 3 ruutua) huomaa, että ne ovat valejoukkoja.
+
+### Paljastuminen
+
+Peli ei kerro väärennöksestä. Huijauksen voi huomata vain näkemällä sorcererin teossa, ja siksi näkymättömyys on tärkeä.
+
+Jos taistelujoukko on mind controlissa, omistaja huomaa sen vain näkemällä: yhteydessä oleva joukko lakkaa tottelemasta. Kaukana olevasta ei kuulu mitään.
+
+## 5\. Talous ja rakentaminen
+
+* Perinteinen tukikohdan rakentaminen
+* **Kulta ja puu:** rakennukset ja joukot
+* **Ruoka:** määrää armeijan enimmäiskoon, kuten Warcraftissa. Maatilat nostavat rajaa.
+
+### Työläiset
+
+* **Worker** koulutetaan päärakennuksesta, ja se vie 1 ruoan.
+* Workerit hakevat puuta ja kultaa. Kultakaivokset syntyvät kartalle satunnaisesti.
+* Puun voi viedä päärakennukseen tai **lumber milliin**.
+* Workerit rakentavat kaikkia rakennuksia, myös uuden päärakennuksen.
+* Usea worker voi rakentaa samaa rakennusta, mikä nopeuttaa rakentamista.
+* Komentaja nopeuttaa rakentamista paljon enemmän kuin worker, mutta voi itse aloittaa vain päärakennuksen.
+
+### Rakennukset
+
+* Sovitut: päärakennus (päätukikohta ja uudet tukikohdat), parakit, scout tower (watch-tower), archer tower, muurit, blacksmith, lumber mill, maatila, mana fountain
+* **Blacksmith** päivittää aseita ja haarniskoja: joukot tekevät enemmän vahinkoa ja ottavat sitä vähemmän.
+* **Archer towerin** voi päivittää **cannon toweriksi**. Se tekee lisävahinkoa miekkamiehiin ja piiritysjoukkoihin, kuten katapultteihin, mutta ei voi hyökätä ilmaan.
+
+### Joukot
+
+* Erikoisjoukot: pääkomentaja, minikomentaja, worker, scout, lähetti, sorcerer, writer, valejoukot
+* Taistelujoukot: miekkamies, jousimies, keihäsmies, ratsuväki, piirityskone
+
+### Factionit
+
+* Pelin alussa valitaan aina toinen kahdesta factionista, **Brute** tai **Noble**.
+* Brutella on voimakkaammat mutta kalliimmat joukot, Noblella halvemmat mutta heikommat.
+* Perusjoukot ovat samat eri arvoilla ja ulkoasulla. Lisäksi kummallakin on kaksi omaa erikoisyksikköä.
+
+|Faction|Yksikkö|Kuvaus|
+|-|-|-|
+|Brute|Jätti|Hyvin kestävä ja hidas. Rikkoo muureja ja lyö montaa kerralla.|
+|Brute|Experimental flying wagon|Saadaan myöhään. Hyvin kallis ja hidas, mutta tekee hyvin paljon vahinkoa. Vain jousimiehet ja archer towerit osuvat siihen.|
+|Noble|Vakooja|Näyttää vihollisen omalta joukolta ja näkee sen alueella.|
+|Noble|M.O.L.E|Ryömii maan alla ja hyökkää nousemalla pintaan. Maan alla siihen osuvat vain räjähdevahinkoa tekevät, kuten tykit ja katapultit. Siitä jää nousseen maan jälki, josta sen huomaa helposti.|
+
+## 6\. Tekniikka *(ehdotus)*
+
+* **TypeScript:** ohjelmointikieli, joka huomaa monet virheet jo ennen pelin käynnistämistä
+* **PixiJS:** nopea 2D-grafiikka selaimessa
+* **Vite:** käynnistää pelin kehityksen aikana ja päivittää muutokset heti
+* **Pelin säännöt erillään piirtämisestä**, jotta ne voi myöhemmin siirtää palvelimelle
+* Jokaisella pelaajalla on kaksi erillistä tietoa: **mikä on totta** ja **mitä pelaaja luulee**. Koko huijaaminen rakentuu tämän varaan, joten se tehdään alusta asti.
+
+## 7\. Vaiheet
+
+Päätitte, että ensin tehdään pieni yksinpelitesti. Vaiheiden 2–6 järjestys on ehdotus.
+
+1. **Yksinpelitesti:** seed-kartta, fog of war, liikkuminen, scoutin piirtämä kartta ja lähetit. Lisäksi yksi valmiiksi väärennetty kartta *(ehdotus)*.
+
+   * *Kysymys, johon tämä vastaa:* onko vajavaisen tiedon varassa pelaaminen hauskaa?
+2. **Perus-RTS:** resurssit, rakentaminen, taistelu, komentajat
+3. **Huijaaminen:** sorcerer, writer, mana, loitsut, valejoukot
+4. **Verkkopeli 1 vs. 1**
+5. **2 vs. 2**
+6. **Tekoälyvastustaja:** viimeisenä, koska huijaavan ja huijattavan tekoälyn tekeminen on vaikeinta
+
+## 8\. Avoimet kysymykset
+
+Yksinpelitestiä koskevat kysymykset on ratkaistu, ja vastaukset ovat luvuissa 2 ja 3. Testin tarkat säännöt ovat tiedostossa `docs/VAIHE1.md`.
+
+**Myöhemmin:**
+
+1. Mikä pelin nimi on? (päätetään, kun peliä on pelattu)

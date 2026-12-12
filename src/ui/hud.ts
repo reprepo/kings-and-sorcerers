@@ -1,0 +1,112 @@
+// Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
+import type { GameView, LogEntry, Vec } from '../sim/types';
+import type { Aim } from './panel';
+import { button, h, setAttr, setText, show } from './dom';
+import { formatTime } from './logic';
+import { SPEEDS } from './settings';
+
+/** Nopeuden valinta. Sama palikka alkuvalikossa, yläpalkissa ja taukovalikossa. */
+export class SpeedPicker {
+  readonly el = h('div', { class: 'ryhma nopeus', role: 'group', 'aria-label': 'Pelin nopeus' });
+  private buttons = new Map<number, HTMLButtonElement>();
+  constructor(onpick: (v: number) => void) {
+    for (const s of SPEEDS) {
+      const b = button(s.label, () => onpick(s.value), { cls: 'valinta' });
+      this.buttons.set(s.value, b);
+      this.el.append(b);
+    }
+  }
+  set(v: number): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+}
+
+const AIM_TEXT: Record<Exclude<Aim, null>, string> = {
+  move: 'Klikkaa karttaa: minne joukko liikkuu?',
+  attack: 'Klikkaa karttaa: mille alueelle joukko hyökkää?',
+  fight: 'Klikkaa karttaa: minne joukko etenee fight päällä?',
+};
+
+export interface HudActions { speed(v: number): void; pause(): void; menu(): void; cancelAim(): void; centerOn(p: Vec): void }
+
+export class Hud {
+  readonly top: HTMLElement;
+  readonly logBox: HTMLElement;
+  readonly cursor = h('div', { class: 'osoitin', hidden: true });
+  readonly toast = h('div', { class: 'ilmoitus', role: 'status', hidden: true });
+  /** Viestit yläpalkin alla: tauko ja se, mitä kartalta pitää nyt klikata. */
+  readonly signs: HTMLElement;
+  private pausedSign: HTMLElement;
+  private aimSign: HTMLElement;
+  private aimText = h('span');
+  private time = h('span', { class: 'kello', title: 'Ottelun kesto' }, '0:00');
+  private pauseBtn: HTMLButtonElement;
+  private speed: SpeedPicker;
+  private list = h('ol', { role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': 'Tapahtumat' });
+  private lastLog = -1;
+  private toastUntil = 0;
+
+  constructor(seed: string, private act: HudActions) {
+    this.pauseBtn = button('Tauko', () => act.pause(), { key: 'P' });
+    this.pausedSign = h('div', { class: 'kyltti', hidden: true }, h('strong', {}, 'Tauko'), button('Jatka', () => act.pause()));
+    this.aimSign = h('div', { class: 'kyltti ohje', role: 'status', hidden: true }, this.aimText, button('Peru', () => act.cancelAim()));
+    this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.aimSign);
+    this.speed = new SpeedPicker((v) => act.speed(v));
+    const copy = button('Kopioi', () => {
+      navigator.clipboard?.writeText(seed).then(() => this.say('Seed kopioitu'), () => this.say('Kopiointi ei onnistunut'));
+    });
+    this.top = h('header', { class: 'pergamentti ylapalkki' },
+      this.time,
+      h('span', { class: 'seed' }, 'Seed ', h('code', {}, seed), copy),
+      this.speed.el, this.pauseBtn, button('Valikko', () => act.menu(), { key: 'Esc' }),
+    );
+    this.logBox = h('section', { class: 'pergamentti loki', 'aria-label': 'Tapahtumaloki' }, h('h2', {}, 'Tapahtumat'), this.list);
+  }
+
+  update(view: GameView): void {
+    setText(this.time, formatTime(view.tick));
+    const fresh = view.log.filter((e) => e.id > this.lastLog);
+    if (!fresh.length) return;
+    // Seurataan uusinta, ellei pelaaja ole itse vierittänyt ylöspäin.
+    const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
+    for (const e of fresh) { this.list.append(this.entry(e)); this.lastLog = e.id; }
+    while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();
+    if (atEnd) this.list.scrollTop = this.list.scrollHeight;
+  }
+
+  private entry(e: LogEntry): HTMLElement {
+    const inner = [h('time', {}, formatTime(e.tick)), h('span', {}, e.text)];
+    const at = e.at;
+    return h('li', { class: e.tone }, at
+      ? h('button', { type: 'button', title: 'Näytä paikka kartalla', onclick: () => this.act.centerOn(at) }, ...inner)
+      : h('div', {}, ...inner));
+  }
+
+  setSpeed(v: number): void { this.speed.set(v); }
+  setPaused(on: boolean): void {
+    setAttr(this.pauseBtn, 'aria-pressed', String(on));
+    setText(this.pauseBtn.firstElementChild!, on ? 'Jatka' : 'Tauko');
+    show(this.pausedSign, on);
+  }
+  setAim(aim: Aim): void {
+    show(this.aimSign, aim !== null);
+    if (aim) setText(this.aimText, AIM_TEXT[aim]);
+  }
+  say(text: string): void {
+    setText(this.toast, text); show(this.toast, true);
+    this.toastUntil = performance.now() + 2600;
+  }
+  /** Teksti hiiren vieressä. Tyhjä lista piilottaa sen. */
+  setCursor(lines: readonly { text: string; cls: string }[], sx: number, sy: number): void {
+    show(this.cursor, lines.length > 0);
+    if (this.toastUntil && performance.now() > this.toastUntil) { show(this.toast, false); this.toastUntil = 0; }
+    if (!lines.length) return;
+    const key = lines.map((l) => l.cls + l.text).join('|');
+    if (this.cursor.dataset.key !== key) {
+      this.cursor.dataset.key = key;
+      this.cursor.replaceChildren(...lines.map((l) => h('span', { class: l.cls }, l.text)));
+    }
+    const w = this.cursor.offsetWidth, hgt = this.cursor.offsetHeight;
+    const x = sx + 18 + w > innerWidth ? sx - w - 12 : sx + 18;
+    const y = sy + 20 + hgt > innerHeight ? sy - hgt - 10 : sy + 20;
+    this.cursor.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+}

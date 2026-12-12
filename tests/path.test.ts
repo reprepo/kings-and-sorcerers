@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest';
+import { findPath, lineClear, slotsAround, walkable } from '../src/sim/path';
+import { Rng } from '../src/sim/rng';
+import { MAP_SIZE, T, idx, inMap, type Vec } from '../src/sim/types';
+
+const N = MAP_SIZE;
+const grass = (): Uint8Array => new Uint8Array(N * N);
+const at = (x: number, y: number): Vec => ({ x: x + 0.5, y: y + 0.5 });
+const wall = (nav: Uint8Array, x: number, y0: number, y1: number, kind: number = T.MOUNTAIN): void => {
+  for (let y = y0; y <= y1; y++) nav[idx(x, y)] = kind;
+};
+const randomNav = (rng: Rng, density: number): Uint8Array =>
+  grass().map(() => (rng.next() < density ? T.FOREST : rng.next() < 0.3 ? T.UNKNOWN : T.GRASS));
+
+function costOf(nav: Uint8Array, from: number, path: number[]): number {
+  let sum = 0, prev = from;
+  for (const i of path) {
+    const dx = (i % N) - (prev % N), dy = Math.floor(i / N) - Math.floor(prev / N);
+    expect(Math.max(Math.abs(dx), Math.abs(dy))).toBe(1);
+    expect(walkable(nav, i % N, Math.floor(i / N))).toBe(true);
+    if (dx !== 0 && dy !== 0) {
+      expect(walkable(nav, (prev % N) + dx, Math.floor(prev / N))).toBe(true);
+      expect(walkable(nav, prev % N, Math.floor(prev / N) + dy)).toBe(true);
+    }
+    sum += (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1) * (nav[i] === T.UNKNOWN ? 1.25 : 1);
+    prev = i;
+  }
+  return sum;
+}
+
+/** Hidas mutta yksinkertainen vertailu: hinnat kaikkiin ruutuihin. */
+function allCosts(nav: Uint8Array, start: number): Float64Array {
+  const d = new Float64Array(N * N).fill(Infinity);
+  d[start] = 0;
+  const queue = [start];
+  const queued = new Uint8Array(N * N);
+  for (let k = 0; k < queue.length; k++) {
+    const i = queue[k], x = i % N, y = Math.floor(i / N);
+    queued[i] = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!walkable(nav, x + dx, y + dy)) continue;
+      if (dx !== 0 && dy !== 0 && !(walkable(nav, x + dx, y) && walkable(nav, x, y + dy))) continue;
+      const j = idx(x + dx, y + dy);
+      const c = d[i] + (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1) * (nav[j] === T.UNKNOWN ? 1.25 : 1);
+      if (c >= d[j] - 1e-9) continue;
+      d[j] = c;
+      if (!queued[j]) { queued[j] = 1; queue.push(j); }
+    }
+  }
+  return d;
+}
+
+describe('findPath', () => {
+  it('kulkee suoraan aukealla', () => {
+    expect(findPath(grass(), at(5, 5), at(9, 5))).toEqual([6, 7, 8, 9].map((x) => idx(x, 5)));
+    expect(findPath(grass(), at(5, 5), at(8, 8))).toEqual([6, 7, 8].map((x) => idx(x, x)));
+    expect(findPath(grass(), at(5, 5), { x: 5.9, y: 5.1 })).toEqual([]);
+  });
+
+  it('ei oikaise kulmasta', () => {
+    const nav = grass();
+    nav[idx(6, 5)] = T.WATER;
+    const path = findPath(nav, at(5, 5), at(6, 6));
+    expect(path).toEqual([idx(5, 6), idx(6, 6)]);
+  });
+
+  it('kiertää tuntemattoman, jos kierto on halvempi, ja muuten oikaisee siitä', () => {
+    const nav = grass();
+    wall(nav, 10, 0, 50, T.UNKNOWN);
+    expect(findPath(nav, at(8, 5), at(12, 5))).toContain(idx(10, 5));
+    const strip = grass();
+    for (let x = 6; x < 30; x++) strip[idx(x, 5)] = T.UNKNOWN;
+    expect(findPath(strip, at(5, 5), at(30, 5)).some((i) => strip[i] === T.UNKNOWN)).toBe(false);
+  });
+
+  it('vie lähimpään saavutettavaan ruutuun, kun maali on esteessä tai saarella', () => {
+    const nav = grass();
+    for (let y = 18; y <= 22; y++) wall(nav, y, 18, 22);
+    expect(findPath(nav, at(5, 20), at(19, 20)).at(-1)).toBe(idx(17, 20));
+    const island = grass();
+    wall(island, 40, 0, N - 1, T.WATER);
+    wall(island, 41, 0, N - 1, T.WATER);
+    expect(findPath(island, at(5, 20), at(60, 20)).at(-1)).toBe(idx(39, 20));
+    expect(findPath(island, at(39, 20), at(60, 20))).toEqual([]);
+  });
+
+  it('pääsee liikkeelle esteruudusta ja kestää kartan ulkopuolen', () => {
+    const nav = grass();
+    nav[idx(5, 5)] = T.MOUNTAIN;
+    expect(findPath(nav, at(5, 5), at(7, 5))).toEqual([idx(6, 5), idx(7, 5)]);
+    expect(findPath(nav, at(5, 5), at(5, 5))).toEqual([]);
+    expect(findPath(nav, at(2, 2), { x: -50, y: 2.5 }).at(-1)).toBe(idx(0, 2));
+    expect(findPath(grass().fill(T.WATER), at(5, 5), at(9, 9))).toEqual([]);
+  });
+
+  it('löytää aina halvimman reitin tai lähimmän ruudun', () => {
+    const rng = new Rng('reitit');
+    for (let k = 0; k < 40; k++) {
+      const nav = randomNav(rng, 0.2 + 0.25 * rng.next());
+      const from = at(rng.int(0, N - 1), rng.int(0, N - 1)), to = at(rng.int(0, N - 1), rng.int(0, N - 1));
+      const start = idx(Math.floor(from.x), Math.floor(from.y)), goal = idx(Math.floor(to.x), Math.floor(to.y));
+      const costs = allCosts(nav, start);
+      const path = findPath(nav, from, to);
+      const end = path.at(-1) ?? start;
+      const away = (i: number): number => ((i % N) + 0.5 - to.x) ** 2 + (Math.floor(i / N) + 0.5 - to.y) ** 2;
+      let nearest = Infinity;
+      costs.forEach((c, i) => { if (c < Infinity) nearest = Math.min(nearest, away(i)); });
+      expect(away(end)).toBe(nearest);
+      if (costs[goal] < Infinity) expect(end).toBe(goal);
+      expect(costOf(nav, start, path)).toBeCloseTo(costs[end], 6);
+    }
+  });
+});
+
+describe('lineClear', () => {
+  it('ottaa huomioon joukon leveyden', () => {
+    const nav = grass();
+    nav[idx(10, 10)] = T.MOUNTAIN;
+    expect(lineClear(nav, at(5, 10), at(15, 10))).toBe(false);
+    expect(lineClear(nav, at(5, 11), at(15, 11))).toBe(true);
+    expect(lineClear(nav, { x: 5, y: 11.2 }, { x: 15, y: 11.2 })).toBe(false);
+    expect(lineClear(nav, { x: 5, y: 11.31 }, { x: 15, y: 11.31 })).toBe(true);
+    expect(lineClear(nav, at(9, 10), at(10, 11))).toBe(false); // kulman ohi vinottain
+    expect(lineClear(nav, at(10, 5), at(10, 9))).toBe(true);
+    expect(lineClear(nav, at(1, 1), { x: -1, y: 1.5 })).toBe(false);
+    nav[idx(10, 10)] = T.UNKNOWN;
+    expect(lineClear(nav, at(5, 10), at(15, 10))).toBe(true);
+  });
+
+  it('vastaa tiheää näytteenottoa', () => {
+    const rng = new Rng('viivat');
+    const nav = randomNav(rng, 0.06);
+    for (let k = 0; k < 3000; k++) {
+      const a = { x: rng.range(1, 90), y: rng.range(1, 90) };
+      const b = { x: a.x + rng.range(-6, 6), y: a.y + rng.range(-6, 6) };
+      let clear = true, deep = true; // deep: osuma myös hieman kapeammalla joukolla
+      for (let i = 0; i <= 400; i++) {
+        const x = a.x + (b.x - a.x) * i / 400, y = a.y + (b.y - a.y) * i / 400;
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+          if (!walkable(nav, Math.floor(x + sx * 0.3), Math.floor(y + sy * 0.3))) clear = false;
+          if (!walkable(nav, Math.floor(x + sx * 0.33), Math.floor(y + sy * 0.33))) deep = false;
+        }
+      }
+      if (!clear) expect(lineClear(nav, a, b)).toBe(false);
+      if (deep) expect(lineClear(nav, a, b)).toBe(true);
+    }
+  });
+});
+
+describe('slotsAround', () => {
+  it('antaa eri ruutuja tiiviinä ryhmänä', () => {
+    const slots = slotsAround(grass(), at(30, 30), 21);
+    expect(slots[0]).toEqual(at(30, 30));
+    expect(new Set(slots.map((s) => `${s.x},${s.y}`)).size).toBe(21);
+    expect(slots.every((s) => (s.x - 30.5) ** 2 + (s.y - 30.5) ** 2 <= 9)).toBe(true);
+  });
+
+  it('ei vie ketään joen väärälle puolelle', () => {
+    const nav = grass();
+    wall(nav, 31, 0, N - 1, T.WATER);
+    expect(slotsAround(nav, at(30, 30), 40).every((s) => s.x < 31)).toBe(true);
+    // Keskikohta vedessä: lähin kuljettava ruutu on uusi keskikohta.
+    for (const s of slotsAround(nav, at(31, 30), 10)) expect(walkable(nav, Math.floor(s.x), Math.floor(s.y))).toBe(true);
+  });
+
+  it('antaa aina pyydetyn määrän', () => {
+    const nav = grass().fill(T.WATER);
+    expect(slotsAround(nav, at(3, 3), 4).length).toBe(4);
+    nav[idx(50, 50)] = nav[idx(51, 50)] = T.GRASS;
+    expect(slotsAround(nav, at(3, 3), 3)).toEqual([at(50, 50), at(51, 50), at(50, 50)]);
+    expect(slotsAround(nav, at(3, 3), 0)).toEqual([]);
+    const corner = slotsAround(grass(), at(0, 0), 60);
+    expect(corner.every((s) => inMap(Math.floor(s.x), Math.floor(s.y)))).toBe(true);
+  });
+});

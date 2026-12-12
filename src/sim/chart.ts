@@ -1,0 +1,72 @@
+import { MAP_SIZE, T, idx, inMap, type Chart } from './types';
+
+export function emptyChart(): Chart {
+  const size = MAP_SIZE * MAP_SIZE;
+  return {
+    terrain: new Uint8Array(size).fill(T.UNKNOWN),
+    seenAt: new Int32Array(size).fill(-1),
+    marks: new Map(),
+  };
+}
+
+/** Piirtää oikean maaston ympyrään (ruudun keskipiste ratkaisee). Palauttaa, muuttuiko maasto. */
+export function drawDisc(chart: Chart, truth: Uint8Array, x: number, y: number, r: number, tick: number): boolean {
+  let changed = false;
+  const y1 = Math.min(MAP_SIZE - 1, Math.floor(y + r));
+  const x1 = Math.min(MAP_SIZE - 1, Math.floor(x + r));
+  for (let ty = Math.max(0, Math.floor(y - r)); ty <= y1; ty++) {
+    const dy = ty + 0.5 - y;
+    for (let tx = Math.max(0, Math.floor(x - r)); tx <= x1; tx++) {
+      const dx = tx + 0.5 - x;
+      if (dx * dx + dy * dy > r * r) continue;
+      const i = idx(tx, ty);
+      if (chart.terrain[i] !== truth[i]) { chart.terrain[i] = truth[i]; changed = true; }
+      chart.seenAt[i] = tick;
+    }
+  }
+  return changed;
+}
+
+/** Milloin kartan tekijä näki paikan viimeksi. -1 = ei koskaan. */
+const seenAtPoint = (chart: Chart, x: number, y: number): number => {
+  const tx = Math.floor(x), ty = Math.floor(y);
+  return inMap(tx, ty) ? chart.seenAt[idx(tx, ty)] : -1;
+};
+
+/**
+ * Siirtää piirroksen kartalle. Uudempi tieto voittaa.
+ * changed koskee maastoa ja merkintöjä, ei pelkkää seenAt-ajan päivittymistä.
+ */
+export function mergeChart(into: Chart, sketch: Chart): { newTiles: number; newMarks: number; changed: boolean } {
+  let newTiles = 0, newMarks = 0, changed = false;
+
+  // Merkinnät ensin, koska vertailu tarvitsee kartan vanhat seenAt-ajat.
+  for (const [id, mark] of into.marks) {
+    if (!sketch.marks.has(id) && seenAtPoint(sketch, mark.x, mark.y) > mark.tick) {
+      into.marks.delete(id);
+      changed = true;
+    }
+  }
+  for (const [id, mark] of sketch.marks) {
+    const old = into.marks.get(id);
+    if (old) {
+      if (mark.tick <= old.tick) continue;
+    } else {
+      // Kartta tietää jo, että paikka on sen jälkeen nähty tyhjänä.
+      if (seenAtPoint(into, mark.x, mark.y) > mark.tick) continue;
+      newMarks++;
+    }
+    into.marks.set(id, { ...mark });
+    changed = true;
+  }
+
+  for (let i = 0; i < into.terrain.length; i++) {
+    if (sketch.seenAt[i] <= into.seenAt[i]) continue;
+    into.seenAt[i] = sketch.seenAt[i];
+    if (into.terrain[i] === sketch.terrain[i]) continue;
+    if (into.terrain[i] === T.UNKNOWN) newTiles++;
+    into.terrain[i] = sketch.terrain[i];
+    changed = true;
+  }
+  return { newTiles, newMarks, changed };
+}
