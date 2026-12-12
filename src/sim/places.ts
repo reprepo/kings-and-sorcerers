@@ -36,11 +36,16 @@ export function ringOf(r: Rect, gap = 1): number[] {
   return out;
 }
 
-/** Lähin oma päärakennus. Keskeneräinen kelpaa vain, jos niin pyydetään. */
-export function nearestMain(w: World, at: Vec, unfinished = false): Building | null {
+/** Pelaajan lähin päärakennus. Keskeneräinen kelpaa vain, jos niin pyydetään. */
+export const nearestMain = (w: World, at: Vec, unfinished = false): Building | null => nearestOf(w, at, (b) => b.kind === 'main' && (b.done || unfinished));
+/** Minne kuorma viedään: päärakennukseen, puu myös lumber milliin. */
+export const nearestDrop = (w: World, at: Vec, what: Gather['kind']): Building | null =>
+  nearestOf(w, at, (b) => b.done && (b.kind === 'main' || (what === 'wood' && b.kind === 'lumberMill')));
+
+function nearestOf(w: World, at: Vec, ok: (b: Building) => boolean): Building | null {
   let best: Building | null = null, bestD = Infinity;
   for (const b of w.buildings) {
-    if (b.kind !== 'main' || !(b.done || unfinished)) continue;
+    if (b.team !== 0 || !ok(b)) continue;
     const d = dist(at, centreOf(b));
     if (d < bestD) { best = b; bestD = d; }
   }
@@ -49,11 +54,11 @@ export function nearestMain(w: World, at: Vec, unfinished = false): Building | n
 
 /** Onko paikka oman valmiin rakennuksen valossa. */
 export const inBuildingLight = (w: World, p: Vec, slack = 0): boolean =>
-  w.buildings.some((b) => b.done && dist(p, centreOf(b)) <= BUILDINGS[b.kind].light + slack);
+  w.buildings.some((b) => b.team === 0 && b.done && BUILDINGS[b.kind].light > 0 && dist(p, centreOf(b)) <= BUILDINGS[b.kind].light + slack);
 
 /** Onko scout niin lähellä päärakennusta, että piirros vaihtaa omistajaa. */
 export const atMain = (w: World, p: Vec): boolean =>
-  w.buildings.some((b) => b.kind === 'main' && b.done && dist(p, centreOf(b)) <= BASE_RADIUS + b.size / 2);
+  w.buildings.some((b) => b.team === 0 && b.kind === 'main' && b.done && dist(p, centreOf(b)) <= BASE_RADIUS + b.size / 2);
 
 /**
  * Paras vierusruutu yksikölle: lähellä ja mieluiten sellainen, johon kukaan muu ei ole menossa.
@@ -109,11 +114,11 @@ export function aheadOf(w: World, u: Unit): RouteLeg[] {
 }
 export const stepLeg = (s: Step): RouteLeg => ({ seq: s.seq, chart: s.chart, points: s.points.map(vec) });
 
-/** Keruukierroksen päät: kaivos tai puu ja lähin päärakennus. */
+/** Keruukierroksen päät: kaivos tai puu ja paikka, johon kuorma viedään. */
 export function workRound(w: World, g: Gather, at: Vec): Vec[] {
-  const main = nearestMain(w, at);
+  const drop = nearestDrop(w, at, g.kind);
   const target = centreOf(tileRect(g.tile, g.kind === 'gold' ? 2 : 1));
-  return main ? [target, centreOf(main)] : [target];
+  return drop ? [target, centreOf(drop)] : [target];
 }
 
 /** Vapaa paikka rakennuksen vieressä uudelle joukolle. */

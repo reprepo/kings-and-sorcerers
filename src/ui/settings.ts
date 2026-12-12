@@ -1,4 +1,6 @@
 // Asetukset, jotka säilyvät selaimessa pelikerrasta toiseen.
+import type { Faction } from '../sim/types';
+
 export const SPEEDS = [
   { value: 0.5, label: 'Hidas' },
   { value: 1, label: 'Normaali' },
@@ -6,17 +8,18 @@ export const SPEEDS = [
   { value: 2, label: 'Hyvin nopea' },
 ] as const;
 
-export interface Settings { seed: string; speed: number }
+export interface Settings { seed: string; speed: number; faction: Faction }
 const KEY = 'peli.asetukset';
 
 /** Tulkitsee tallennetun tekstin. Rikkinäinen tai vieras arvo palautuu oletukseen. */
 export function parseSettings(raw: string | null): Settings {
-  const out: Settings = { seed: '', speed: 1 };
+  const out: Settings = { seed: '', speed: 1, faction: 'brute' };
   if (!raw) return out;
   try {
     const o = JSON.parse(raw) as Partial<Settings> | null;
     if (typeof o?.seed === 'string') out.seed = o.seed.slice(0, 40);
     if (SPEEDS.some((s) => s.value === o?.speed)) out.speed = o!.speed!;
+    if (o?.faction === 'noble') out.faction = 'noble';
   } catch { /* oletukset */ }
   return out;
 }

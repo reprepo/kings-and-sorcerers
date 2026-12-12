@@ -246,7 +246,7 @@ export const PALS: Record<UnitLook, Pal> = {
   mark: { main: '#c2503f', dark: '#a03325', skin: '#f0d9b4', steel: '#f0d9b4', wood: '#d99a7f', gold: '#e4a58a', horse: '#ebc6a3', mane: '#b5503f', ink: '#962a1e', paper: '#f2dfba', plume: '#b5503f' },
 };
 
-function body(p: Pen, k: Pal, x: number, y: number, s: number): void {
+export function body(p: Pen, k: Pal, x: number, y: number, s: number): void {
   // Saappaat ja tunika
   p.oval(x - 8 * s, y - 2 * s, 8 * s, 5 * s, k.mane, 2.6); p.oval(x + 9 * s, y - 2 * s, 8 * s, 5 * s, k.mane, 2.6);
   p.within([[x - 12 * s, y - 45 * s], [x - 20 * s, y - 8 * s], [x, y - 4 * s], [x + 20 * s, y - 8 * s], [x + 12 * s, y - 45 * s]], k.main, 3.4, () => {
@@ -255,56 +255,14 @@ function body(p: Pen, k: Pal, x: number, y: number, s: number): void {
   }, 0.35, k.ink);
 }
 
-function head(p: Pen, k: Pal, x: number, y: number, s: number): void {
+export function head(p: Pen, k: Pal, x: number, y: number, s: number): void {
   p.oval(x, y, 17 * s, 16 * s, k.skin, 3.2);
   p.oval(x + 5 * s, y + 1 * s, 1.9 * s, 2.8 * s, k.ink); p.oval(x + 12.5 * s, y + 1 * s, 1.7 * s, 2.6 * s, k.ink);
   p.line([[x + 5 * s, y + 8 * s], [x + 9 * s, y + 9.5 * s], [x + 12 * s, y + 7.5 * s]], 1.8);
 }
 
-function swordsman(p: Pen, k: Pal): void {
-  const x = 60, y = 116;
-  // Miekka pystyssä takana
-  p.shape([[91, 70], [94, 22], [99, 12], [104, 22], [101, 70]], k.steel, 3, k.ink, 0.1);
-  p.line([[84, 71], [108, 71]], 5.5, k.ink); p.line([[96, 72], [96, 84]], 5.5, k.wood);
-  body(p, k, x, y, 1);
-  p.line([[72, 78], [84, 84], [95, 80]], 9, k.ink); p.line([[73, 78], [84, 83], [94, 79]], 5, k.main);
-  p.oval(96, 80, 5.5, 5.5, k.skin, 2.6);
-  head(p, k, x + 2, 56, 1.1);
-  // Kypärä nenäsuojuksella
-  p.shape([[41, 53], [42, 38], [50, 28], [62, 24], [74, 29], [81, 39], [82, 52], [62, 49]], k.steel, 3.2, k.ink, 0.7);
-  p.line([[73, 49], [74, 60]], 4.6, k.ink); p.line([[73, 48], [74, 58]], 2, k.steel);
-  p.line([[48, 46], [62, 42], [80, 46]], 2);
-  p.oval(62, 22, 4.5, 4.5, k.gold, 2.4);
-  // Kilpi edessä
-  p.within([[26, 70], [40, 66], [56, 70], [55, 90], [41, 107], [27, 91]], k.paper, 3.6, () => {
-    p.shape([[41, 60], [60, 60], [60, 87], [41, 87]], k.main, 0, k.ink, 0);
-    p.shape([[20, 87], [41, 87], [41, 110], [20, 110]], k.main, 0, k.ink, 0);
-  }, 0.5);
-}
-
-function archer(p: Pen, k: Pal): void {
-  const x = 56, y = 116;
-  // Viini selässä
-  p.shape([[30, 92], [22, 52], [34, 49], [42, 88]], k.wood, 3, k.ink, 0.1);
-  for (const q of [22, 28, 33]) { p.line([[q + 2, 54], [q - 1, 38]], 2.4); p.oval(q - 1, 39, 3, 5, k.plume, 1.8); }
-  body(p, k, x, y, 0.95);
-  head(p, k, x + 3, 58, 1.08);
-  // Huppu ja sulka
-  p.shape([[36, 74], [34, 50], [44, 34], [58, 28], [72, 32], [79, 44], [66, 42], [55, 48], [52, 62], [47, 76]], k.main, 3.2, k.ink, 0.7);
-  p.shape([[44, 36], [32, 24], [24, 26], [34, 42]], k.main, 2.8, k.ink, 0.5);
-  p.shape([[60, 30], [66, 14], [80, 6], [76, 20], [66, 31]], k.gold, 2.6, k.ink, 0.6);
-  // Jousi ja nuoli
-  p.line([[86, 42], [104, 56], [109, 78], [103, 100], [84, 112]], 8.5, k.ink);
-  p.line([[87, 43], [103, 57], [108, 78], [102, 99], [86, 111]], 4.2, k.wood);
-  p.line([[86, 42], [80, 78], [84, 112]], 1.8);
-  p.line([[74, 78], [118, 77]], 3.2);
-  p.shape([[116, 71], [126, 77], [116, 83]], k.steel, 2.2, k.ink, 0);
-  p.line([[66, 80], [78, 82], [104, 78]], 8.5, k.ink); p.line([[66, 80], [78, 82], [102, 78]], 4.6, k.main);
-  p.oval(105, 78, 5, 5, k.skin, 2.4);
-}
-
-function scout(p: Pen, k: Pal): void {
-  // Hevonen laukassa
+/** Hevonen laukassa. */
+export function horse(p: Pen, k: Pal): void {
   const leg = (a: Pt, b: Pt, d: Pt): void => { p.line([a, b, d], 10, k.ink); p.line([a, b, d], 5.5, k.horse); p.line([b, d], 4, k.mane); };
   p.shape([[26, 80], [12, 78], [4, 92], [10, 104], [16, 94], [26, 90]], k.mane, 2.8, k.ink, 0.8);
   leg([36, 92], [26, 104], [20, 116]); leg([44, 94], [46, 106], [38, 117]);
@@ -315,6 +273,10 @@ function scout(p: Pen, k: Pal): void {
   p.shape([[101, 36], [103, 26], [109, 36]], k.horse, 2.4, k.ink, 0.1);
   p.oval(110, 48, 2, 2.6, k.ink); p.line([[114, 61], [121, 58]], 1.8);
   p.line([[107, 56], [94, 62], [76, 66]], 2.4);
+}
+
+function scout(p: Pen, k: Pal): void {
+  horse(p, k);
   // Satula ja ratsastaja
   p.shape([[46, 74], [72, 74], [74, 88], [48, 88]], k.gold, 2.8, k.ink, 0.3);
   p.shape([[48, 46], [42, 76], [60, 80], [74, 74], [70, 46]], k.main, 3.2, k.ink, 0.4);
@@ -415,7 +377,7 @@ function workerBusy(p: Pen, k: Pal): void {
 
 const workerWood = (p: Pen, k: Pal): void => worker(p, k, 'axe'), workerBuild = (p: Pen, k: Pal): void => worker(p, k, 'hammer');
 
-const FIGURES = { swordsman, archer, scout, messenger, commander, worker: (p: Pen, k: Pal) => worker(p, k), workerWood, workerBuild, workerBusy };
+const FIGURES = { scout, messenger, commander, worker: (p: Pen, k: Pal) => worker(p, k), workerWood, workerBuild, workerBusy };
 export type Tool = 'pick' | 'axe' | 'hammer';
 
 export function drawUnit(c: Ctx, kind: keyof typeof FIGURES, look: UnitLook): void {
@@ -448,14 +410,14 @@ export function drawCarry(c: Ctx, what: 'gold' | 'wood', look: UnitLook): void {
 }
 
 /** Piirtää hahmon ja sille vaalean reunan, joka erottaa sen taustasta ja naapureista. */
-function haloed(c: Ctx, look: UnitLook, draw: (f: Ctx) => void, shrink = 1): void {
+export function haloed(c: Ctx, look: UnitLook, draw: (f: Ctx) => void, shrink = 1): void {
   const size = c.canvas.width, tall = c.canvas.height, t = c.getTransform();
   const fig = document.createElement('canvas'); fig.width = size; fig.height = tall;
-  const f = fig.getContext('2d')!;
+  const f = fig.getContext('2d', { willReadFrequently: true })!;
   f.scale(t.a * shrink, t.d * shrink);
   draw(f);
   const halo = document.createElement('canvas'); halo.width = size; halo.height = tall;
-  const h = halo.getContext('2d')!;
+  const h = halo.getContext('2d', { willReadFrequently: true })!;
   const w = t.a * 128 * (look === 'own' || look === 'enemy' ? 0.02 : 0.026);
   for (let i = 0; i < 20; i++) h.drawImage(fig, Math.cos(i * 0.3142) * w, Math.sin(i * 0.3142) * w);
   h.globalCompositeOperation = 'source-in';

@@ -1,27 +1,27 @@
 // Suunnistus ja liike. Yksikkö uskoo käskynsä karttaan ja siihen, mitä se itse näkee;
 // oikea maasto vaikuttaa vain siihen, mihin se oikeasti mahtuu.
 import { homeSpot, isHome } from './places';
-import { findPath, lineClear } from './path';
+import { findPath, lineClear, openTo, searchCost } from './path';
 import { MAP_SIZE, T, TPS, idx, inMap, passable, type Vec } from './types';
-import { STATS, trustsMap } from './units';
-import { dist, tileOf, vec, type Unit, type World } from './world';
+import { STATS, layerOf, speedOf, trustsMap, wayOf } from './units';
+import { dist, terrainFor, tileOf, vec, type Unit, type World } from './world';
 
 const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
 
 const BODY = 0.8;          // yksiköiden vähimmäisväli
 const LOOK_AHEAD = 12;     // montako polun solmua oikaistaan kerralla
 const STUCK_CHECK = 10;    // askelia tarkistusten välillä
-const PLAN_BUDGET = 8;     // näin monta käskyn reittiä lasketaan askeleella, loput jonottavat
+const PLAN_BUDGET = 5000;  // näin monta ruutua käskyjen reittihaut saavat käydä läpi askeleella, loput jonottavat
 const planMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
 
 const centre = (t: number): Vec => ({ x: (t % MAP_SIZE) + 0.5, y: Math.floor(t / MAP_SIZE) + 0.5 });
-const knownBlocked = (nav: Uint8Array, t: number): boolean => nav[t] !== T.UNKNOWN && !passable(nav[t]);
-/** Taistelujoukko ja kuningas luottavat karttaan, scoutit ja lähetit omiin silmiinsä. */
-const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && u.nav !== w.terrain;
+const knownBlocked = (u: Unit, t: number): boolean => !openTo(wayOf(u), u.nav[t]);
+/** Taistelujoukko ja komentajat luottavat karttaan, muut omiin silmiinsä. Lentävä ei tarvitse karttaa. */
+const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && u.nav !== w.foe;
 
 /** Päivittää yksikön tiedon lähiympäristöstä ja tarkistaa, onko loppureitti yhä auki. */
 export function lookAround(w: World, u: Unit): void {
-  if (u.nav === w.terrain) return;
+  if (u.nav === w.foe) return;
   const tile = tileOf(u);
   if (tile === u.navTile) return;
   u.navTile = tile;
@@ -48,13 +48,13 @@ function checkPath(w: World, u: Unit): void {
   }
   for (let i = here; i < u.path.length; i++) {
     const t = u.path[i];
-    if (!knownBlocked(u.nav, t)) continue;
-    // Omista rakennuksista tiedetään aina, joten ne kierretään.
+    if (!knownBlocked(u, t)) continue;
+    // Rakennus kierretään: omista tiedetään aina, ja vihollisen muuri on selvästi muuri.
     if (trusting(w, u) && passable(u.claimed[t]) && u.nav[t] !== T.BUILDING) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
     plan(w, u, u.goal!);
     return;
   }
-  if (u.aim && !lineClear(u.nav, u, u.aim)) { u.pathI = here; u.aim = null; }
+  if (u.aim && !lineClear(u.nav, u, u.aim, wayOf(u))) { u.pathI = here; u.aim = null; }
 }
 
 /** Kartta valehteli: kävellään esteelle asti ja jäädään siihen. */
@@ -74,12 +74,16 @@ export function believedMap(w: World, u: Unit): Uint8Array {
 
 /**
  * Muuttaa maastoa. Omista rakennuksista (known) tietävät heti kaikki omat, muusta vain ne, jotka näkevät paikan.
- * Vihollinen käyttää totuutta suoraan.
+ * Vihollinen tuntee aina oman näkökulmansa totuuden (toFoe).
  */
-export function changeTerrain(w: World, tiles: number[], to: number, known: boolean): void {
-  for (const tile of tiles) { w.terrain[tile] = to; w.changed.push({ tile, known }); }
+export function changeTerrain(w: World, tiles: number[], to: number, known: boolean, toFoe = to): void {
+  for (const tile of tiles) {
+    w.terrain[tile] = to; w.foe[tile] = toFoe;
+    w.changed.push({ tile, known });
+    if (known) w.ours.add(tile);
+  }
   for (const u of w.units) {
-    if (u.nav !== w.terrain) {
+    if (u.nav !== w.foe) {
       let news = false;
       for (const t of tiles) if (u.nav[t] !== to && (known || dist(u, centre(t)) <= STATS[u.kind].sight)) { u.nav[t] = to; news = true; }
       if (!news) continue;
@@ -90,9 +94,7 @@ export function changeTerrain(w: World, tiles: number[], to: number, known: bool
 
 /** Vie käskyn mukana tulleelle kartalle omat rakennukset sellaisina kuin ne ovat nyt. */
 export function stampBuildings(w: World, nav: Uint8Array): void {
-  for (let i = 0; i < nav.length; i++) {
-    if (nav[i] === T.BUILDING || w.terrain[i] === T.BUILDING) nav[i] = w.terrain[i];
-  }
+  for (const t of w.ours) nav[t] = w.terrain[t];
 }
 
 /** Laskee reitin maaliin. */
@@ -101,30 +103,31 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
   const trust = trusting(w, u);
-  u.path = findPath(believedMap(w, u), u, goal);
+  u.path = findPath(believedMap(w, u), u, goal, wayOf(u));
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u);
   u.partial = last !== tileOf(goal);
   if (trust) {
-    const i = u.path.findIndex((t) => knownBlocked(u.nav, t));
+    const i = u.path.findIndex((t) => knownBlocked(u, t));
     if (i >= 0) cutPath(u, i);
   }
 }
 
 /** Tähtää kauimpaan polun kohtaan, johon on esteetön linja. */
 function updateAim(w: World, u: Unit): void {
+  const way = wayOf(u);
   while (u.pathI < u.path.length && dist(u, centre(u.path[u.pathI])) < 0.45) u.pathI++;
   const n = u.path.length;
   if (u.pathI >= n) {
     u.aim = !u.cut && !u.partial ? u.goal : null;
     return;
   }
-  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!)) { u.pathI = n; u.aim = u.goal; return; }
+  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = Math.min(n - 1, u.pathI + LOOK_AHEAD); i > u.pathI; i--) {
     const c = centre(u.path[i]);
-    if (lineClear(u.nav, u, c)) { u.pathI = i; u.aim = c; return; }
+    if (lineClear(u.nav, u, c, way)) { u.pathI = i; u.aim = c; return; }
   }
   const next = centre(u.path[u.pathI]);
-  if (dist(u, next) > 2.5 && !lineClear(u.nav, u, next)) { plan(w, u, u.goal!); if (u.pathI < u.path.length) u.aim = centre(u.path[u.pathI]); return; }
+  if (dist(u, next) > 2.5 && !lineClear(u.nav, u, next, way)) { plan(w, u, u.goal!); if (u.pathI < u.path.length) u.aim = centre(u.path[u.pathI]); return; }
   u.aim = next;
 }
 
@@ -141,7 +144,7 @@ export function follow(w: World, u: Unit): boolean {
   if ((w.tick + u.id) % STUCK_CHECK === 0) {
     const moved = Math.abs(u.x - u.checkX) + Math.abs(u.y - u.checkY);
     u.checkX = u.x; u.checkY = u.y;
-    u.stuck = moved < STATS[u.kind].speed * STUCK_CHECK * 0.3 ? u.stuck + 1 : 0;
+    u.stuck = moved < speedOf(u) * STUCK_CHECK * 0.3 ? u.stuck + 1 : 0;
     if (u.stuck >= 2) {
       if (atEnd && d < (u.cut ? 4 : 2.5)) return true; // joku on jo paikalla, jäädään viereen
       u.ghostUntil = w.tick + TPS;
@@ -159,7 +162,7 @@ export function follow(w: World, u: Unit): boolean {
 export function steer(u: Unit, to: Vec): void {
   const d = dist(u, to);
   if (d < 1e-6) return;
-  const step = Math.min(STATS[u.kind].speed, d);
+  const step = Math.min(speedOf(u), d);
   u.vx = ((to.x - u.x) / d) * step;
   u.vy = ((to.y - u.y) / d) * step;
 }
@@ -176,8 +179,8 @@ export function followOrder(w: World, u: Unit): void {
   if (!last && dist(u, goal) < 2) { a.leg++; return; }
   if (u.goal !== goal) {
     if (w.plans >= PLAN_BUDGET) return; // suuri joukko lähtee liikkeelle muutaman askeleen aikana
-    w.plans++;
     plan(w, u, goal);
+    w.plans += searchCost() + 200; // lyhytkin haku maksaa jotain
   }
   if (!follow(w, u)) return;
   if (u.cut) { block(u); return; }
@@ -188,6 +191,7 @@ export function followOrder(w: World, u: Unit): void {
     a.onsite = true;
     if (a.arrivedAt === 0) a.arrivedAt = w.tick;
     if (w.tick - a.arrivedAt < SETTLE_TICKS) return;
+    if (u.autoDig) { u.autoDig = false; u.wantBurrow = false; } // ketään ei löytynyt: nousee silti pintaan
   }
   u.active = null;
   u.post = vec(u);
@@ -227,28 +231,30 @@ export function holdPost(w: World, u: Unit): void {
   if (follow(w, u)) { halt(u); u.post = vec(u); }
 }
 
-const free = (w: World, x: number, y: number): boolean => {
+/** Mahtuuko yksikkö oikeasti pisteeseen. */
+function free(w: World, u: Unit, x: number, y: number): boolean {
   const tx = Math.floor(x), ty = Math.floor(y);
-  return inMap(tx, ty) && passable(w.terrain[idx(tx, ty)]);
-};
+  return inMap(tx, ty) && openTo(wayOf(u), terrainFor(w, u.team)[idx(tx, ty)]);
+}
 
 function shift(w: World, u: Unit, dx: number, dy: number): void {
-  if (free(w, u.x + dx, u.y + dy)) { u.x += dx; u.y += dy; }
-  else if (free(w, u.x + dx, u.y)) u.x += dx;
-  else if (free(w, u.x, u.y + dy)) u.y += dy;
+  const xOk = free(w, u, u.x + dx, u.y), yOk = free(w, u, u.x, u.y + dy);
+  // Vinottain ei pujahdeta kahden kulmittaisen esteen välistä.
+  if ((xOk || yOk) && free(w, u, u.x + dx, u.y + dy)) { u.x += dx; u.y += dy; }
+  else if (xOk) u.x += dx;
+  else if (yOk) u.y += dy;
 }
 
 /** Siirtää yksiköt tämän askeleen verran ja työntää päällekkäiset erilleen. */
 export function moveAll(w: World): void {
   for (const u of w.units) if (u.vx !== 0 || u.vy !== 0) shift(w, u, u.vx, u.vy);
-  const units = w.units;
+  const units = w.units.filter((u) => solid(w, u));
   for (let i = 0; i < units.length; i++) {
     const a = units[i];
-    if (!solid(w, a)) continue;
     for (let j = i + 1; j < units.length; j++) {
       const b = units[j];
       let dx = b.x - a.x, dy = b.y - a.y;
-      if (dx > BODY || dx < -BODY || dy > BODY || dy < -BODY || !solid(w, b)) continue;
+      if (dx > BODY || dx < -BODY || dy > BODY || dy < -BODY || layerOf(a) !== layerOf(b)) continue;
       let d = Math.sqrt(dx * dx + dy * dy);
       if (d >= BODY) continue;
       if (d < 0.01) { dx = (a.id % 2 ? 0.01 : -0.01); dy = ((b.id % 3) - 1) * 0.01; d = Math.sqrt(dx * dx + dy * dy); }
@@ -261,6 +267,6 @@ export function moveAll(w: World): void {
   }
 }
 
-/** Lähetit, työssä olevat työläiset ja matkalla olevat scoutit pujahtavat muiden ohi. */
+/** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. */
 const solid = (w: World, u: Unit): boolean =>
-  u.kind !== 'messenger' && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;
+  u.kind !== 'messenger' && !u.burrowed && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;

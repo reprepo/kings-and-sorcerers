@@ -3,8 +3,9 @@
 import type { Belief, Ghost } from './belief';
 import { believedMap } from './movement';
 import { canDo, orderTargets } from './orders';
-import { findPath, lineClear } from './path';
+import { findPath, lineClear, type Way } from './path';
 import { MAP_SIZE, type RouteView, type Vec } from './types';
+import { wayOf } from './units';
 import { dist, tileOf, vec, type Order, type Step, type Unit, type World } from './world';
 
 const CLUSTER_RADIUS = 10;  // tätä lähempänä toisiaan olevat saavat yhteisen viivan
@@ -16,25 +17,27 @@ type Stop = RouteView['stops'][number];
 
 /** Kaukaisen joukon viimeksi tiedetty vaihe. */
 export interface Trip {
-  id: string; kind: 'move' | 'attack';
+  id: string; kind: 'move' | 'attack'; way: Way;
   map: Uint8Array; from: Vec;
   points: Vec[]; dest: Vec; // points on tyhjä, kun työ on jo alkanut paikalla
   stop: Stop;
 }
 
 /** Yksi vaihe reitillä sen joukon kannalta, jota viiva edustaa. */
-interface Part { id: string; kind: 'move' | 'attack'; map: Uint8Array; points: Vec[]; dest: Vec; stop: Stop }
+interface Part { id: string; kind: 'move' | 'attack'; way: Way; map: Uint8Array; points: Vec[]; dest: Vec; stop: Stop }
 
 interface Turn { p: Vec; i: number } // i = solmun järjestysnumero polulla
 interface LivePlan { path: number[] | null; length: number; key: string; leg: number; turns: Turn[]; tail: Vec[]; at: number }
 interface Cluster { key: string; kind: 'move' | 'attack'; confirmed: boolean; rep: number; ids: number[]; stops: Stop[] }
 
 export interface RouteCache {
-  signature: string; regroupAt: number; clusters: Cluster[];
+  keys: string[]; ids: number[]; live0: boolean[]; // ketkä olivat matkalla viime askeleella ja millä käskyillä
+  names: Map<number, { way: Way; first: string; queue: Step[]; length: number; key: string }>;
+  regroupAt: number; clusters: Cluster[];
   live: Map<number, LivePlan>;
   planned: Map<string, Vec[]>; // reitit, jotka eivät muutu, ennen kuin pelaaja saa uutta tietoa
 }
-export const createRouteCache = (): RouteCache => ({ signature: '', regroupAt: 0, clusters: [], live: new Map(), planned: new Map() });
+export const createRouteCache = (): RouteCache => ({ keys: [], ids: [], live0: [], names: new Map(), regroupAt: 0, clusters: [], live: new Map(), planned: new Map() });
 
 const centre = (t: number): Vec => ({ x: (t % MAP_SIZE) + 0.5, y: Math.floor(t / MAP_SIZE) + 0.5 });
 const sameTile = (a: Vec, b: Vec): boolean => tileOf(a) === tileOf(b);
@@ -42,14 +45,14 @@ const sameTile = (a: Vec, b: Vec): boolean => tileOf(a) === tileOf(b);
 // ---- Reitin laskeminen ----
 
 /** Suoristaa ruutupolun muutamaksi taitekohdaksi. */
-function pull(map: Uint8Array, from: Vec, tiles: number[], start: number, end: Vec): Turn[] {
+function pull(map: Uint8Array, way: Way, from: Vec, tiles: number[], start: number, end: Vec): Turn[] {
   const turns: Turn[] = [];
   const last = tiles.length - 1;
   let anchor = from;
   for (let k = start; k <= last;) {
     let best = k;
     for (let j = k + 1, misses = 0; j <= last && misses < PULL_MISSES; j++) {
-      if (lineClear(map, anchor, j === last ? end : centre(tiles[j]))) { best = j; misses = 0; } else misses++;
+      if (lineClear(map, anchor, j === last ? end : centre(tiles[j]), way)) { best = j; misses = 0; } else misses++;
     }
     anchor = best === last ? end : centre(tiles[best]);
     turns.push({ p: anchor, i: best });
@@ -65,17 +68,17 @@ const pathEnd = (tiles: number[], from: Vec, goal: Vec): Vec => {
 };
 
 /** Reitti pisteiden kautta. Ryhmän viiva viedään lopuksi ryhmän määränpäähän eikä edustajan omaan paikkaan. */
-function legs(map: Uint8Array, from: Vec, points: Vec[], dest: Vec): Vec[] {
+function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec): Vec[] {
   const out: Vec[] = [];
   if (points.length === 0) return out;
   let at = from;
   for (const goal of points) {
-    const tiles = findPath(map, at, goal);
+    const tiles = findPath(map, at, goal, way);
     const end = pathEnd(tiles, at, goal);
-    for (const t of pull(map, at, tiles, 0, end)) out.push(t.p);
+    for (const t of pull(map, way, at, tiles, 0, end)) out.push(t.p);
     at = end;
   }
-  finish(map, from, out, points[points.length - 1], dest);
+  finish(map, way, from, out, points[points.length - 1], dest);
   return out;
 }
 
@@ -84,17 +87,17 @@ function chain(from: Vec, parts: Part[]): Vec[] {
   const out: Vec[] = [];
   let at = from;
   for (const p of parts) {
-    for (const q of legs(p.map, at, p.points, p.dest)) out.push(q);
+    for (const q of legs(p.map, p.way, at, p.points, p.dest)) out.push(q);
     at = out.at(-1) ?? at;
   }
   return out;
 }
 
-function finish(map: Uint8Array, from: Vec, out: Vec[], slot: Vec, dest: Vec): void {
+function finish(map: Uint8Array, way: Way, from: Vec, out: Vec[], slot: Vec, dest: Vec): void {
   const end = out[out.length - 1];
   if (!end || !sameTile(end, slot) || sameTile(end, dest)) return; // ei päästy perille, tai edustaja on jo keskellä
   const before = out[out.length - 2] ?? from;
-  if (lineClear(map, before, dest)) out[out.length - 1] = dest; else if (lineClear(map, end, dest)) out.push(dest);
+  if (lineClear(map, before, dest, way)) out[out.length - 1] = dest; else if (lineClear(map, end, dest, way)) out.push(dest);
 }
 
 const withStart = (from: Vec, rest: Vec[]): Vec[] => (rest.length > 0 ? [vec(from), ...rest] : []);
@@ -109,7 +112,7 @@ export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], poin
   if (group.length === 0 || points.length === 0) return [];
   const t = orderTargets(points, group, map);
   const rep = cluster(group, [])[0].rep;
-  return withStart(rep, legs(map, rep, [...t.points.slice(0, -1), t.slots.get(rep.id)!], t.dest));
+  return withStart(rep, legs(map, wayOf(rep), rep, [...t.points.slice(0, -1), t.slots.get(rep.id)!], t.dest));
 }
 
 // ---- Ryhmät ----
@@ -122,7 +125,7 @@ function cluster(units: Ghost[], previous: number[]): { rep: Ghost; members: Gho
     let rep = rest[0], best = -1;
     for (const u of rest) {
       let n = 0;
-      for (const o of rest) if (dist(u, o) <= CLUSTER_RADIUS) n++;
+      for (const o of rest) { const dx = u.x - o.x, dy = u.y - o.y; if (dx * dx + dy * dy <= CLUSTER_RADIUS * CLUSTER_RADIUS) n++; }
       const score = (u.live ? 1000 : 0) + (previous.includes(u.id) ? 500 : 0) + n;
       if (score > best) { best = score; rep = u; }
     }
@@ -138,8 +141,8 @@ function cluster(units: Ghost[], previous: number[]): { rep: Ghost; members: Gho
 export const stopOf = (s: Step): Stop => ({ at: vec(s.dest), kind: s.kind, ...(s.kind === 'move' && s.fight ? { fight: true } : {}) });
 const lineKind = (s: Step): 'move' | 'attack' => (s.kind === 'attack' ? 'attack' : 'move');
 
-const partOf = (s: Step, unitId: number): Part => ({
-  id: s.id, kind: lineKind(s), map: s.chart, points: [...s.points.slice(0, -1), s.slots.get(unitId) ?? s.points[s.points.length - 1]], dest: s.dest, stop: stopOf(s),
+const partOf = (s: Step, g: Ghost): Part => ({
+  id: s.id, kind: lineKind(s), way: wayOf(g), map: s.chart, points: [...s.points.slice(0, -1), s.slots.get(g.id) ?? s.points[s.points.length - 1]], dest: s.dest, stop: stopOf(s),
 });
 
 /** Tallentaa meneillään olevan vaiheen sellaisena kuin se on nyt, kun yhteys katkeaa tai lähetti tapaa joukon. */
@@ -147,11 +150,11 @@ export function tripOf(w: World, u: Unit, from: Vec): Trip | null {
   const a = u.active, s = u.current;
   if (a) {
     return {
-      id: s?.id ?? `h${a.seq}`, kind: a.kind, map: believedMap(w, u).slice(), from: vec(from), points: a.points.slice(a.leg).map(vec), dest: vec(a.dest),
+      id: s?.id ?? `h${a.seq}`, kind: a.kind, way: wayOf(u), map: believedMap(w, u).slice(), from: vec(from), points: a.points.slice(a.leg).map(vec), dest: vec(a.dest),
       stop: s ? stopOf(s) : { at: vec(a.dest), kind: 'move' },
     };
   }
-  return s ? { id: s.id, kind: 'move', map: s.chart, from: vec(from), points: [], dest: vec(from), stop: stopOf(s) } : null;
+  return s ? { id: s.id, kind: 'move', way: wayOf(u), map: s.chart, from: vec(from), points: [], dest: vec(from), stop: stopOf(s) } : null;
 }
 
 /** Onko käsky muutakin kuin asetuksia tai tilannekysely. */
@@ -198,48 +201,67 @@ function lineOf(w: World, b: Belief, g: Ghost): Line | null {
     if (!u || (!u.active && !(u.current && u.queue.length > 0))) return null;
     const a = u.active, s = u.current;
     const now: Part = {
-      id: s?.id ?? `h${a!.seq}`, kind: a?.kind ?? 'move', map: u.claimed, points: a ? a.points.slice(a.leg) : [], dest: a?.dest ?? u,
+      id: s?.id ?? `h${a!.seq}`, kind: a?.kind ?? 'move', way: wayOf(u), map: u.claimed, points: a ? a.points.slice(a.leg) : [], dest: a?.dest ?? u,
       stop: s ? stopOf(s) : { at: vec(a!.dest), kind: 'move' },
     };
-    return { parts: [now, ...u.queue.map((q) => partOf(q, u.id))], from: g, confirmed: true };
+    return { parts: [now, ...u.queue.map((q) => partOf(q, g))], from: g, confirmed: true };
   }
   const { trip, steps, confirmed } = believed(b, g);
   if (!trip && confirmed) return null; // jouten, keruussa tai esteellä
   if (trip && trip.points.length === 0 && steps.length === 0) return null;
-  const parts = steps.map((s) => partOf(s, g.id));
+  const parts = steps.map((s) => partOf(s, g));
   if (trip) parts.unshift({ ...trip });
   return parts.length > 0 ? { parts, from: trip ? trip.from : g, confirmed } : null;
 }
 
+const firstKind = (w: World, b: Belief, g: Ghost): 'move' | 'attack' => (g.live ? w.byId.get(g.id)!.active?.kind ?? 'move' : lineOf(w, b, g)!.parts[0].kind);
+
+/** Samoja vaiheita tekevät saavat saman avaimen. null = ei reittiä. Vastaa aina lineOf-funktion tulosta, mutta on halvempi. */
+function keyOf(w: World, b: Belief, g: Ghost): string | null {
+  const way = wayOf(g);
+  if (!g.live) {
+    const line = lineOf(w, b, g);
+    return line && (line.confirmed ? '' : '?') + way + ' ' + line.parts.map((p) => p.id).join(' ');
+  }
+  const u = w.byId.get(g.id);
+  if (!u || (!u.active && !(u.current && u.queue.length > 0))) return null;
+  const first = u.current?.id ?? `h${u.active!.seq}`, names = b.routeCache.names;
+  const old = names.get(g.id);
+  if (old && old.way === way && old.first === first && old.queue === u.queue && old.length === u.queue.length) return old.key;
+  const key = [way, first, ...u.queue.map((q) => q.id)].join(' ');
+  names.set(g.id, { way, first, queue: u.queue, length: u.queue.length, key }); // jonoon vain lisätään tai siitä otetaan, joten pituus riittää
+  return key;
+}
+
 export function updateRoutes(w: World, b: Belief): void {
   const c = b.routeCache;
-  const groups = new Map<string, { lines: Map<number, Line>; units: Ghost[] }>();
-  let signature = '';
+  const keys: string[] = [], ids: number[] = [], live0: boolean[] = [];
   for (const g of b.ghosts.values()) {
-    const line = lineOf(w, b, g);
-    if (!line) continue;
-    const key = (line.confirmed ? '' : '?') + line.parts.map((p) => p.id).join(' ');
-    let group = groups.get(key);
-    if (!group) groups.set(key, (group = { lines: new Map(), units: [] }));
-    group.units.push(g);
-    group.lines.set(g.id, line);
-    signature += `${key}:${g.id}${g.live ? 'l' : ''},`;
+    const key = keyOf(w, b, g);
+    if (key !== null) { keys.push(key); ids.push(g.id); live0.push(g.live); }
   }
+  const same = keys.length === c.keys.length && keys.every((k, i) => k === c.keys[i] && ids[i] === c.ids[i] && live0[i] === c.live0[i]);
 
-  if (signature !== c.signature || w.tick >= c.regroupAt) {
+  if (!same || w.tick >= c.regroupAt) {
     const before = c.clusters;
     c.clusters = [];
-    for (const [key, group] of groups) {
-      for (const { rep, members } of cluster(group.units, before.filter((x) => x.key === key).map((x) => x.rep))) {
+    const groups = new Map<string, Ghost[]>();
+    keys.forEach((key, i) => {
+      const units = groups.get(key), g = b.ghosts.get(ids[i])!;
+      if (units) units.push(g); else groups.set(key, [g]);
+    });
+    for (const [key, units] of groups) {
+      for (const { rep, members } of cluster(units, before.filter((x) => x.key === key).map((x) => x.rep))) {
         const ids = members.map((m) => m.id);
         const same = before.find((x) => x.key === key && x.ids.length === ids.length && x.ids.every((id, i) => id === ids[i]));
-        const line = group.lines.get(rep.id)!;
+        const line = lineOf(w, b, rep)!;
         // Aseeton hyökkäyskäskyn saaja liikkuu samaa viivaa kuin muut.
-        const kind = members.some((m) => group.lines.get(m.id)!.parts[0].kind === 'attack') ? 'attack' : 'move';
+        const kind = members.some((m) => firstKind(w, b, m) === 'attack') ? 'attack' : 'move';
         c.clusters.push({ key, kind, confirmed: line.confirmed, rep: rep.id, ids: same ? same.ids : ids, stops: same ? same.stops : line.parts.map((p) => p.stop) });
       }
     }
-    c.signature = signature;
+    c.keys = keys; c.ids = ids; c.live0 = live0;
+    if (c.names.size > 2 * b.ghosts.size + 50) c.names.clear();
     c.regroupAt = w.tick + REGROUP_EVERY;
     const used = new Set(c.clusters.map((x) => x.rep));
     for (const id of c.live.keys()) if (!used.has(id)) c.live.delete(id);
@@ -248,7 +270,7 @@ export function updateRoutes(w: World, b: Belief): void {
 
   const routes: RouteView[] = [];
   for (const x of c.clusters) {
-    const g = b.ghosts.get(x.rep)!, line = groups.get(x.key)!.lines.get(x.rep)!;
+    const g = b.ghosts.get(x.rep)!, line = lineOf(w, b, g)!;
     const u = g.live ? w.byId.get(x.rep)! : null;
     const path = u?.active ? livePath(w, c, u, x.key, line) : stillPath(c, x, line);
     if (path.length < 2) continue;
@@ -276,18 +298,18 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
     (!onWay || (plan.path === u.path && plan.length === u.path.length));
   if (!plan || !fresh) {
     const map = believedMap(w, u), points = line.parts[0].points, dest = a.dest;
-    const tiles = onWay ? u.path : findPath(map, u, points[0]);
+    const way = wayOf(u), tiles = onWay ? u.path : findPath(map, u, points[0], way);
     const end = pathEnd(tiles, u, points[0]);
-    const turns = pull(map, u, tiles, onWay ? Math.min(u.pathI, tiles.length) : 0, end);
+    const turns = pull(map, way, u, tiles, onWay ? Math.min(u.pathI, tiles.length) : 0, end);
     // Kun määränpää näkyy suoraan, pathI on jo polun lopussa: jäljellä on yksi suora.
     if (turns.length === 0 && tiles.length > 0) turns.push({ p: end, i: tiles.length - 1 });
     let tail: Vec[] = [];
     if (u.cut && onWay) tail = [];
     else {
-      if (points.length > 1) tail = legs(map, end, points.slice(1), dest);
+      if (points.length > 1) tail = legs(map, way, end, points.slice(1), dest);
       else if (turns.length > 0) {
         const out = turns.map((t) => t.p);
-        finish(map, u, out, points[0], dest);
+        finish(map, way, u, out, points[0], dest);
         turns[turns.length - 1].p = out[turns.length - 1];
         if (out.length > turns.length) tail = [out[turns.length]];
       }

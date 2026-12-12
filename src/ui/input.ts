@@ -62,11 +62,12 @@ export class Input {
     if (e.button === 0) {
       if (isRepeat(this.lastOrder, e)) return; // tuplaklikkauksen toinen puolikas ei saa poistaa valintaa eikä toistaa käskyä
       if (m.isPlacing || m.aim) {
-        if (m.isPlacing) m.placeAt(e.clientX, e.clientY, e.shiftKey);
+        if (m.isPlacing) m.placeDown(e.clientX, e.clientY, e.shiftKey);
         else m.commandAt(e.clientX, e.clientY, m.aim!, e.shiftKey);
         this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
       } else this.box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
     } else if (e.button === 2) {
+      if (m.isDrawing) { m.stopDrawing(); return; } // ensin perutaan vain kesken oleva veto
       // Shiftin kanssa oikea klikkaus jatkaa jonoa, vaikka tähtäys olisi yhä päällä.
       if ((m.aim || m.isPlacing) && !e.shiftKey) m.cancelAim();
       else m.commandAt(e.clientX, e.clientY, 'smart', e.shiftKey);
@@ -90,6 +91,7 @@ export class Input {
     // Napin nosto voi jäädä kuulematta, jos se tapahtui ikkunan ulkopuolella.
     if (this.middle && !(e.buttons & 4)) this.middle = null;
     if (this.box && !(e.buttons & 1)) { this.box = null; this.match.setDragBox(null); }
+    if (!(e.buttons & 1)) this.match.stopDrawing();
     if (this.middle) {
       this.match.panBy(this.middle.x - e.clientX, this.middle.y - e.clientY);
       this.middle = { x: e.clientX, y: e.clientY };
@@ -106,6 +108,7 @@ export class Input {
 
   private onUp = (e: MouseEvent): void => {
     if (e.button === 1) this.middle = null;
+    if (e.button === 0 && this.match.isDrawing) { this.match.placeUp(e.clientX, e.clientY, e.shiftKey); return; }
     if (e.button !== 0 || !this.box) return;
     this.box.x1 = e.clientX; this.box.y1 = e.clientY;
     const box = this.box, drag = this.isDrag();
@@ -193,6 +196,7 @@ export class Input {
     this.middle = null;
     this.box = null;
     this.match.setDragBox(null);
+    this.match.stopDrawing();
     this.shift = false;
     this.match.clearQueue();
   };

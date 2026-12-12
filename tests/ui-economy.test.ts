@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { idx, MAP_SIZE, T } from '../src/sim/types';
-import type { BuildingKind, BuildingView, GameView, OwnView, UnitKind } from '../src/sim/types';
+import { BUILDINGS, trainInfo, UPGRADES } from '../src/sim/data';
+import type { BuildingKind, BuildingView, GameView, OwnView, ProductKind, TrainResult, UnitKind } from '../src/sim/types';
 import {
-  buildingAt, buildOptions, buildShortage, canStart, knownTile, nearestResource, nearestSite, placementTile, resourceAt, resourceCenter, shortage, trainProblem,
+  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, canStart, enemyBuildingAt, knownTile, nearestResource, nearestSite, placementTile,
+  productInfo, productProblem, productsOf, resourceAt, resourceCenter, shortage,
 } from '../src/ui/economy';
-import { goalIndex, goalText } from '../src/ui/goals';
+import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 
 const unit = (kind: UnitKind): OwnView => ({
   id: 1, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
-  job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [],
+  job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false,
 });
 const building = (kind: BuildingKind, o: Partial<BuildingView> = {}): BuildingView => ({
   id: 1, kind, x: 10, y: 10, size: 3, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [], ...o,
@@ -20,9 +22,14 @@ describe('kuka rakentaa mitä', () => {
     expect(canStart('commander', 'main')).toBe(true);
     expect(canStart('commander', 'farm')).toBe(false);
     expect(buildOptions([unit('commander')])).toEqual(['main']);
-    expect(buildOptions([unit('commander'), unit('worker')])).toEqual(['main', 'farm', 'barracks']);
+    expect(buildOptions([unit('commander'), unit('worker')])).toEqual(BUILD_GROUPS.flatMap((g) => g.kinds));
     expect(buildOptions([unit('worker'), unit('archer')])).toEqual([]);
     expect(buildOptions([])).toEqual([]);
+    expect(buildOptions([unit('minicommander')])).toEqual([]);
+  });
+  it('ryhmissä on jokainen rakennus kerran, paitsi päivityksenä syntyvä cannon tower', () => {
+    const all = Object.keys(BUILDINGS).filter((k) => k !== 'cannonTower').sort();
+    expect(BUILD_GROUPS.flatMap((g) => g.kinds).sort()).toEqual(all);
   });
 });
 
@@ -31,14 +38,47 @@ describe('varat', () => {
     expect(shortage(rich, { gold: 10, wood: 10, food: 10 })).toBeNull();
     expect(shortage({ ...rich, gold: 5, wood: 0 }, { gold: 60, wood: 60 })).toMatchObject({ lacks: ['gold', 'wood'], missing: { gold: 55, wood: 60 }, text: 'Puuttuu 55 kultaa ja 60 puuta' });
     expect(shortage({ ...rich, foodUsed: 9 }, { gold: 0, wood: 0, food: 2 })).toMatchObject({ lacks: ['food'], text: 'Puuttuu 1 ruokaa' });
-    expect(buildShortage({ ...rich, wood: 59 }, 'farm')?.lacks).toEqual(['wood']);
+    expect(buildProblem({ ...rich, wood: 59 }, 'farm', null)?.lacks).toEqual(['wood']);
+    expect(buildProblem({ ...rich, wood: 0 }, 'blacksmith', 'barracks')).toMatchObject({ lacks: [], text: 'Vaatii parakit' });
+    expect(buildProblem(rich, 'workshop', 'blacksmith')?.text).toBe('Vaatii blacksmithin');
   });
-  it('koulutus: keskeneräinen, täysi jono, varat', () => {
-    const q = { kind: 'worker' as const, progress: 0 };
-    expect(trainProblem(rich, building('main'), 'worker')).toBeNull();
-    expect(trainProblem(rich, building('main', { progress: 0.9 }), 'worker')?.text).toBe('Rakennus on kesken');
-    expect(trainProblem(rich, building('main', { queue: [q, q, q, q, q] }), 'worker')?.text).toBe('Jono on täynnä');
-    expect(trainProblem({ ...rich, gold: 0, foodCap: 0 }, building('barracks'), 'archer')?.lacks).toEqual(['gold', 'food']);
+});
+
+describe('koulutus, kehitys ja päivitys', () => {
+  const town = (o: Partial<GameView> = {}): GameView =>
+    ({ resources: rich, buildings: [], upgrades: { weapons: 0, armor: 0 }, faction: 'brute', ...o }) as GameView;
+  const why = (v: GameView, b: BuildingView, kind: ProductKind, result: TrainResult = 'ok') => productProblem(v, b, kind, result)?.text ?? null;
+
+  it('vain oman factionin tuotteet', () => {
+    expect(productsOf('barracks', 'brute')).toContain('giant');
+    expect(productsOf('barracks', 'brute')).not.toContain('spy');
+    expect(productsOf('workshop', 'noble')).toEqual(['catapult', 'mole']);
+    expect(productsOf('blacksmith', 'noble')).toEqual(['weapons', 'armor']);
+    expect(productsOf('farm', 'noble')).toEqual([]);
+  });
+  it('hinta tulee factionin mukaan ja kehityksen hinta seuraavasta tasosta', () => {
+    expect(productInfo(town(), 'swordsman')).toEqual(trainInfo('swordsman', 'brute'));
+    expect(productInfo(town({ faction: 'noble' }), 'swordsman')!.cost.gold).toBeLessThan(productInfo(town(), 'swordsman')!.cost.gold);
+    expect(productInfo(town({ upgrades: { weapons: 1, armor: 0 } }), 'weapons')).toMatchObject({ level: 2, cost: UPGRADES.weapons[1]!.cost });
+    const smith = building('blacksmith', { queue: [{ kind: 'weapons', progress: 0.5 }] });
+    expect(productInfo(town({ buildings: [smith] }), 'weapons')?.level).toBe(2);
+    expect(productInfo(town({ upgrades: { weapons: 3, armor: 0 } }), 'weapons')).toBeNull();
+  });
+  it('syyt sanoin: kesken, täynnä, edellytys, enimmäismäärä ja varat', () => {
+    const q = { kind: 'worker' as const, progress: 0 }, main = building('main'), v = town({ buildings: [main] });
+    expect(why(v, main, 'worker')).toBeNull();
+    expect(why(v, building('main', { progress: 0.9 }), 'worker')).toBe('Rakennus on kesken');
+    expect(why(v, building('main', { queue: [q, q, q, q, q] }), 'worker')).toBe('Jono on täynnä');
+    expect(why(v, main, 'minicommander', 'requires')).toBe('Vaatii parakit');
+    expect(why(town({ buildings: [building('barracks')] }), main, 'minicommander', 'limit')).toBe('Yksi jokaista päärakennusta kohti');
+    expect(why(town({ upgrades: { weapons: 3, armor: 0 } }), building('blacksmith'), 'weapons', 'limit')).toBe('Kaikki tasot valmiina');
+    expect(why(v, building('barracks'), 'swordsman', 'notPossible')).toBe('Tätä ei voi tehdä täällä');
+    expect(productProblem(town({ resources: { ...rich, gold: 0, foodCap: 0 } }), building('barracks'), 'archer', 'gold')?.lacks).toEqual(['gold', 'food']);
+  });
+  it('puuttuva rakennus kerrotaan ennen puuttuvia varoja, eikä keskeneräinen kelpaa', () => {
+    const v = town({ resources: { ...rich, gold: 0 }, buildings: [building('blacksmith', { progress: 0.5 })] });
+    expect(why(v, building('barracks'), 'cavalry', 'gold')).toBe('Vaatii blacksmithin');
+    expect(why(v, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii blacksmithin');
   });
 });
 
@@ -60,6 +100,14 @@ describe('kartta', () => {
     expect(buildingAt([a, b], { x: 13, y: 10 })).toBeNull();
     expect(nearestSite([a, b, c], { x: 11, y: 11 })?.id).toBe(2);
     expect(nearestSite([a], { x: 11, y: 11 })).toBeNull();
+  });
+  it('vihollisen rakennukseen osuu, näkyi se nyt tai vain kartalla', () => {
+    const live = { id: 5, kind: 'barracks' as const, x: 60, y: 60, size: 3, hp: 1, maxHp: 1, progress: 1 };
+    const mark = { id: 6, kind: 'archerTower' as const, x: 70, y: 60, size: 2, tick: 0 };
+    const v = { enemyBuildings: [live], chart: { buildings: new Map([[6, mark]]) } };
+    expect(enemyBuildingAt(v, { x: 61, y: 62.9 })).toEqual({ id: 5, kind: 'barracks', at: { x: 61.5, y: 61.5 } });
+    expect(enemyBuildingAt(v, { x: 71, y: 61 })).toEqual({ id: 6, kind: 'archerTower', at: { x: 71, y: 61 } });
+    expect(enemyBuildingAt(v, { x: 50, y: 50 })).toBeNull();
   });
   it('oikea maasto näkyy vain valossa, muualla oma kartta', () => {
     const v = world();
@@ -98,7 +146,9 @@ describe('alun tavoitteet', () => {
     const base = [building('main'), building('farm'), building('barracks')];
     expect(goalIndex(info(['worker', 'worker', 'worker'], base), 1)).toBe(3);
     expect(goalIndex(info(['worker', 'worker', 'worker', 'archer', 'archer', 'swordsman'], base), 0)).toBe(4);
+    expect(goalIndex(info(['commander'], [building('archerTower')]), 4)).toBe(5);
     expect(goalIndex(info(['commander']), 4)).toBe(4);
+    expect(goalText(info(['commander']), 4).optional).toBe(true);
   });
   it('neuvo riippuu tilanteesta', () => {
     expect(goalText(info([], [building('main', { progress: 0.5 })]), 0).how).toMatch(/kesken/);
@@ -107,6 +157,6 @@ describe('alun tavoitteet', () => {
     expect(goalText(info([], [building('main')], 60), 2).how).toMatch(/Maatila/);
   });
   it('mikään neuvo ei puhu väärennöksestä', () => {
-    for (let i = 0; i < 5; i++) expect(Object.values(goalText(info([]), i)).join(' ')).not.toMatch(/väär|vale|huija/i);
+    for (let i = 0; i < GOAL_COUNT; i++) expect(Object.values(goalText(info([]), i)).join(' ')).not.toMatch(/väär|vale|huija/i);
   });
 });

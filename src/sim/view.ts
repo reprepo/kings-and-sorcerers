@@ -1,14 +1,14 @@
-// Rakentaa pelaajalle näytettävän näkymän. Lukee VAIN pelaajan tietoa (belief), ei koskaan totuutta.
+// Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
+// ajan, factionit, omat kehitystasot, aloituspaikan ja kuninkaan paikan.
 import type { Belief } from './belief';
 import type { GameView, OwnView, Vec } from './types';
 import { centreOf } from './places';
 import { queueOf, stopOf } from './routes';
-import { STATS } from './units';
-import { dist, type Order } from './world';
+import { dist, maxHpOf, type Order, type World } from './world';
 
-/** start = aloituspaikka, jota näytetään tukikohtana, kunnes päärakennus on valmis. */
-export function buildView(b: Belief, tick: number, result: GameView['result'], start: Vec, commander: Vec): GameView {
-  let base = start, nearest = Infinity;
+export function buildView(w: World, b: Belief, result: GameView['result']): GameView {
+  const commander = w.commanders[0];
+  let base = w.bases[0], nearest = Infinity; // aloituspaikka, kunnes päärakennus on valmis
   for (const o of b.buildings) {
     if (o.kind !== 'main' || o.progress < 1) continue;
     const d = dist(centreOf(o), commander);
@@ -20,18 +20,21 @@ export function buildView(b: Belief, tick: number, result: GameView['result'], s
   for (const g of b.ghosts.values()) {
     own.push({
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
-      hp: Math.ceil(g.hp), maxHp: STATS[g.kind].hp, state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
+      hp: Math.ceil(g.hp), maxHp: maxHpOf(w, { team: 0, kind: g.kind }), state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
       job: g.job, carrying: g.carrying,
       queue: queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}) })),
-      live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting.has(g.id),
+      burrowed: g.burrowed, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting.has(g.id),
     });
   }
   return {
-    tick, result, base: { x: base.x, y: base.y }, resources: { ...b.resources },
+    tick: w.tick, result, base: { x: base.x, y: base.y }, faction: w.factions[0], enemyFaction: w.factions[1],
+    resources: { ...b.resources }, upgrades: { ...w.upgrades },
     buildings: b.buildings.map((o) => ({ ...o, queue: o.queue.map((q) => ({ ...q })) })), commander: { x: commander.x, y: commander.y },
+    commandAreas: b.areas.map((a) => ({ ...a })),
     chart: b.chart, chartVersion: b.chartVersion,
     lights: b.lights.map((l) => ({ ...l })), liveTerrain: b.liveTerrain, liveTerrainVersion: b.liveTerrainVersion,
     own, enemies: b.enemies.map((e) => ({ ...e })),
+    enemyBuildings: b.enemyBuildings.map((e) => ({ ...e })), trails: b.trails.slice(),
     pending: b.pending.map((p) => ({
       seq: p.order.seq, kind: p.order.kind, from: { ...p.from }, points: pendingPoints(p.order), unitIds: p.unitIds.slice(),
     })),
@@ -44,5 +47,5 @@ export function buildView(b: Belief, tick: number, result: GameView['result'], s
 function pendingPoints(o: Order): Vec[] {
   const s = o.kind === 'none' || o.kind === 'stop' ? undefined : o.steps[0];
   if (!s || s.kind === 'assist') return [];
-  return s.kind === 'build' && s.site ? [{ x: s.site.x, y: s.site.y }] : s.points.map((p) => ({ ...p }));
+  return s.kind === 'build' && s.site ? (s.tiles ?? [s.site]).map((p) => ({ x: p.x, y: p.y })) : s.points.map((p) => ({ ...p }));
 }

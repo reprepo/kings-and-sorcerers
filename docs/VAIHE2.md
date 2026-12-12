@@ -47,7 +47,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 ## Työläiset ja resurssit
 
 - **Kulta:** työläinen kävelee kaivokselle, kaivaa 4 s, tuo 10 kultaa lähimpään päärakennukseen ja jatkaa samaa itse.
-- **Puu:** työläinen hakkaa metsän puuta 8 s, tuo 10 puuta lähimpään päärakennukseen ja jatkaa samaa itse. Metsäruudussa on 100 puuta. Kun se loppuu, ruudusta tulee ruohoa ja työläinen siirtyy lähimpään puuhun. *(oletus)*
+- **Puu:** työläinen hakkaa metsän puuta 4 s, tuo 10 puuta lähimpään päärakennukseen ja jatkaa samaa itse. Metsäruudussa on 200 puuta. Kun se loppuu, ruudusta tulee ruohoa ja työläinen siirtyy lähimpään puuhun. *(oletus)*
 - Kaivoksen kulta ei lopu vielä. *(oletus)*
 - Uusi työläinen alkaa hakea kultaa itse. Sen voi käskeä puuhun, kultaan tai rakentamaan.
 - Rakentamisen jälkeen työläinen palaa aiempaan työhönsä. *(oletus)*

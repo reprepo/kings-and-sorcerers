@@ -1,0 +1,85 @@
+# Vaihe 3: huijaaminen
+
+Tämä jatkaa aiempia `VAIHE*.md`-tiedostoja. Uusin voittaa. Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, ja kaikki luvut ovat oletuksia. Säännöt ovat samat kaikille pelaajille.
+
+## Uudet yksiköt
+
+| Yksikkö | HP | Nopeus | Näkö | Hinta (kulta/puu/ruoka) | Aika s | Missä |
+|---|---|---|---|---|---|---|
+| Sorcerer | 70 | 2.2 | 8 | 180/60/2 | 30 | Mana fountain |
+| Writer | 50 | 2.0 | 6 | 120/40/1 | 25 | Mana fountain |
+| Valejoukko | 15 | 2.2 | 3 | 10/20/0 | 6 | Workshop |
+
+Kaikki ovat aseettomia. Factionin kertoimet eivät koske niitä. Valejoukkoja saa olla enintään 12 pelaajaa kohti. *(oletus)*
+
+**Mana fountain** (2×2, 120 kultaa, 120 puuta, 35 s, 500 hp, valo 7, vaatii blacksmithin).
+
+## Mana
+
+- Sorcererilla on enintään 100 manaa, alussa 50. Se palautuu 0,5/s ja lisäksi 2,5/s, kun oma valmis mana fountain on enintään 6 ruudun päässä.
+- Pelaaja näkee manan omien sorcererien tiedoissa, kaukaisesta viimeksi tiedetyn.
+
+## Loitsut
+
+Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kävelee ensin lähemmäs. Kaukainen sorcerer saa käskyn lähetiltä kuten muutkin. Loitsujen väli on 1 s.
+
+| Loitsu | Mana | Kantama | Kesto |
+|---|---|---|---|
+| Mind control, scout tai lähetti | 25 | 6 | 60 s |
+| Mind control, muu joukko | 75 | 6 | 25 s |
+| Näkymättömyys, heikko | 15 | 6 | 40 s |
+| Näkymättömyys, vahva | 50 | 6 | 20 s |
+
+- Mind control ei tehoa kuninkaaseen, minikomentajaan, valejoukkoon eikä lentävään. Maan alla olevaan ei voi loitsia. *(oletus)*
+- **Heikko näkymättömyys:** vihollisen scoutit ja vakoojat eivät näe joukkoa eivätkä piirrä sitä.
+- **Vahva näkymättömyys:** kukaan vihollinen ei näe joukkoa eikä ota sitä kohteeksi. Lyönti tai oma loitsu paljastaa sen heti, paitsi että sorcererin mind control ei poista näkymättömyyttä. *(oletus)* Räjähdys osuu myös näkymättömään.
+- Omat näkymättömät näkyvät omistajalle läpikuultavina.
+- Loitsiminen näkyy valon välähdyksenä (`HitView.kind === 'magic'`) kaikille, joiden näkökentässä loitsija ja kohde ovat. Muuta merkkiä siitä ei tule.
+
+## Hallittu yksikkö
+
+- Hallittu joukko tottelee hallitsijaa, ja hallitsija näkee sen omiensa joukossa. Se on hallitsijalle aina yhteydessä ja valaisee ympäristönsä hallitsijalle. *(oletus)*
+- **Omistajalle kerrotaan vain se, minkä hän näkee.** Yhteydessä oleva joukko näkyy hänelle yhä reaaliajassa omana joukkona, mutta se ei tottele. Peli ei kerro syytä. Kaukaisesta ei kuulu mitään.
+- Omistajan käskyt hallitulle joukolle jäävät vaikutuksetta. Peli ei kerro sitä.
+- Omistajan joukot eivät hyökkää sen kimppuun itse, ennen kuin se on lyönyt niitä. Hallitsijan joukot eivät hyökkää sen kimppuun.
+- **Hallittu scout ei näe eikä piirrä hallitsijan joukkoja eikä rakennuksia** hallinnan aikana. Väärennyksen ja hallinnan aikana nähty ei erotu piirroksesta.
+- Hallinta päättyy, kun aika loppuu, hallitsija vapauttaa joukon tai loitsinut sorcerer kuolee. *(viimeinen on oletus)*
+- Vapautunut **scout** palaa itse omaan tukikohtaansa piirroksen kanssa. Vapautunut **lähetti** jatkaa matkaansa käskyineen. Muu joukko jää paikalleen jouten.
+- Kun omistajan scout tai lähetti palaa hallinnan jälkeen, mikään ei kerro, että se oli hallinnassa.
+
+## Kartan väärentäminen
+
+- Kun hallittu scout tai vakooja on enintään 3 ruudun päässä hallitsijan sorcererista tai writerista, sen piirroksen voi avata ja muuttaa.
+- **Sorcerer:** lisää tai poistaa yhteensä enintään 4 joukkomerkintää yhteen piirrokseen. Jokainen maksaa 5 manaa. *(oletus)*
+- **Writer:** muuttaa mitä tahansa ilman rajaa: lisää ja poistaa joukkoja ja rakennuksia ja maalaa maastoa (ruoho, metsä, vuori, vesi, silta, tyhjä).
+- Väärennös tehdään pelin kartalla hiirellä. Muokkaustilassa kartta näyttää scoutin piirroksen, ja paneelissa ovat työkalut. Peli ei pysähdy.
+- Hallitun scoutin piirros ei tule hallitsijan omalle kartalle itsestään, mutta muokkaustilassa sen näkee. *(oletus)*
+
+## Käskyn väärentäminen
+
+- Kun hallittu lähetti on enintään 3 ruudun päässä hallitsijan writerista, kuninkaasta tai minikomentajasta, sen käskyn voi avata ja muuttaa. Sorcerer ei osaa tätä.
+- Käsky näkyy kartalla nuolena. Määränpäätä siirretään hiirellä, ja paneelissa vaihdetaan komento (liiku, hyökkää, seis), voimakkuus ja käytöstila. Väärennetyssä käskyssä on yksi vaihe. *(oletus)*
+- Jos lähetti on jo palaamassa, käskyä ei voi muuttaa.
+- Lähetti vie väärän käskyn perille ja palaa omistajansa komentajan luo. Omistaja kuulee saman kertomuksen kuin jos alkuperäinen käsky olisi mennyt perille. Joukon paikka, kunto ja tila ovat tosia.
+
+## Valejoukot
+
+- Valejoukko näyttää vihollisesta miltä tahansa taistelujoukolta, jonka omistaja valitsee paneelista (aluksi miekkamies). Ulkoasun vaihto vaatii yhteyden.
+- Kun vihollisen yksikkö on enintään 3 ruudun päässä, vihollinen näkee, että se on valejoukko. Scoutin piirrokseen tulee oikea tieto vain samalta etäisyydeltä.
+- Kauempana sen kunto näyttää yhtä täydeltä kuin jäljiteltävän joukon kunto olisi. Vihollisen joukot ja tornit valitsevat sen kohteeksi kuin oikean joukon, mutta tunnistettua valejoukkoa ne pitävät aseettomana.
+- Valejoukot kulkevat hiirellä kuten muutkin joukot.
+
+## Paljastuminen
+
+- Peli ei kerro väärennöksestä, hallinnasta eikä näkymättömyydestä uhrille missään muodossa: ei lokissa, äänessä, merkinnöissä, virheilmoituksissa eikä ajoituksissa.
+- Ottelun lopuksi `reveal()` kertoo kaikkien pelaajien väärennökset lauseina: mitä muutettiin, kenen karttaan tai käskyyn ja milloin.
+
+## Yksinpeli
+
+- Harjoitusottelussa vihollinen on script, jonka voi huijata vain vähän: sen joukot voi ottaa hallintaan, ja valejoukot houkuttelevat niitä. Kunnolla huijattava ja huijaava vastustaja on tekoäly (vaihe 6).
+
+## Pienet parannukset
+
+- **Työläiset pakenevat:** työläinen, johon osutaan tai jonka lähellä (4 ruutua) aseistettu vihollinen on, juoksee lähimmälle omalle päärakennukselle tai tornille ja palaa töihin, kun vihollisia ei ole näkynyt 5 sekuntiin. Rakennuskäskyä tekevä ei pakene ennen osumaa. *(oletus)*
+- **Korjaaminen:** työläinen ja kuningas voivat korjata oman vaurioituneen rakennuksen. Täysi korjaus maksaa 30 % hinnasta ja kestää yhtä kauan kuin 40 % rakentamisesta, molemmat vaurion mukaan. *(oletus)*
+- **Ryhmä pysyy koossa:** samalla käskyllä lähteneet, jotka ovat alussa lähellä toisiaan, kulkevat tuntemattoman alueen samaa reittiä.

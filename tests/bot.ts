@@ -1,41 +1,62 @@
 // Kaavamainen pelaaja tasapainotesteihin: käyttää vain julkista rajapintaa ja sitä, mitä näkymässä on.
 // Ainoa oikopolku on, että se tietää oikean sillan paikan.
+import { expect } from 'vitest';
 import { BUILDINGS } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
-import { MAP_SIZE, T, TPS, type BuildingKind, type GameView, type Vec } from '../src/sim/types';
+import { MAP_SIZE, T, TPS, type BuildingKind, type Faction, type GameView, type OwnView, type TrainableKind, type UnitKind, type Vec } from '../src/sim/types';
 import { gap } from './arena';
 
-export interface Plan { gold: number; wood: number; army: number; barracks: number; soldiers: number; thinkEvery: number; attack: boolean }
-export const SENSIBLE: Plan = { gold: 6, wood: 3, army: 20, barracks: 1, soldiers: 40, thinkEvery: 2 * TPS, attack: true };
+export interface Plan {
+  faction: Faction;
+  gold: number; wood: number;                 // työläisiä kullassa ja puussa
+  mix: Partial<Record<TrainableKind, number>>; // armeijan osuudet
+  army: number;      // näin monen ruoan arvoinen armeija lähtee hyökkäykseen
+  barracks: number; soldiers: number; thinkEvery: number; attack: boolean;
+  smith: boolean;    // blacksmith ja kehitykset
+  towers: number;    // archer towereita tukikohtaan
+  workshop: boolean;
+}
+export const SENSIBLE: Plan = {
+  faction: 'brute', gold: 7, wood: 4, mix: { swordsman: 3, archer: 3, spearman: 1, cavalry: 1 }, army: 44, barracks: 2, soldiers: 90, thinkEvery: 2 * TPS, attack: true,
+  smith: true, towers: 1, workshop: false,
+};
+export interface Outcome { result: GameView['result']; minutes: number; firstSoldier: number; attacks: number }
 
-export function playBot(seed: string, plan: Plan, maxMinutes: number): { result: GameView['result']; minutes: number; firstSoldier: number } {
-  const g = createGame(seed), m = generateMap(seed), { base, own } = g.view(), king = own[0].id;
+const FOOD: Partial<Record<UnitKind, number>> = { swordsman: 2, spearman: 1, archer: 2, cavalry: 3, catapult: 4, giant: 6, flyingWagon: 8, mole: 5 };
+const foodOf = (us: OwnView[]): number => us.reduce((s, u) => s + (FOOD[u.kind] ?? 0), 0);
+
+export function playBot(seed: string, plan: Plan, maxMinutes: number): Outcome {
+  const g = createGame(seed, plan.faction), m = generateMap(seed), { base, own } = g.view(), king = own[0].id;
+  const failed = new Set<string>(); // paikat, joihin rakentaja ei päässyt: niitä ei yritetä uudestaan
   const mine = { x: m.mines[0].x + 1, y: m.mines[0].y + 1 };
   const spot = (kind: BuildingKind, near: Vec, bad: (c: Vec) => number): Vec | null => {
     const half = BUILDINGS[kind].size / 2;
     let best: Vec | null = null, cost = Infinity;
     for (let y = Math.floor(near.y) - 14; y <= near.y + 14; y++) for (let x = Math.floor(near.x) - 14; x <= near.x + 14; x++) {
       const c = { x: x + half, y: y + half }, q = gap(c, near) + bad(c);
-      if (q < cost && g.canPlace(kind, { x, y }) === 'ok') { best = { x, y }; cost = q; }
+      if (q < cost && !failed.has(`${x}/${y}`) && g.canPlace(kind, { x, y }) === 'ok') { best = { x, y }; cost = q; }
     }
     return best;
   };
   const home = spot('main', base, (c) => 3 * Math.abs(gap(c, mine) - 5.5))!;
   const mid = { x: home.x + 1.5, y: home.y + 1.5 };
+  const towards = (k: number): Vec => ({ x: mid.x + (m.enemyBase.x - mid.x) * k, y: mid.y + (m.enemyBase.y - mid.y) * k });
   g.command({ unitIds: [king], kind: 'build', building: 'main', points: [home], strength: 1 });
   const asked = new Set<string>();
-  let firstSoldier = 0, ordered: { kind: BuildingKind; at: number } | null = null;
+  let firstSoldier = 0, attacks = 0, ordered: { kind: BuildingKind; at: number; spot: Vec } | null = null;
 
   while (!g.view().result && g.view().tick < maxMinutes * 60 * TPS) {
     g.step();
-    if (g.view().tick % plan.thinkEvery !== 0) continue;
+    if (g.view().tick % plan.thinkEvery !== 0 || g.view().result) continue;
     const v = g.view(), r = v.resources;
     const main = v.buildings.find((b) => b.kind === 'main' && b.progress === 1);
     if (!main) continue;
     const workers = v.own.filter((u) => u.kind === 'worker'), gold = workers.filter((u) => u.job === 'gold'), wood = workers.filter((u) => u.job === 'wood');
-    const troops = v.own.filter((u) => u.kind === 'swordsman' || u.kind === 'archer'), here = troops.filter((u) => u.live && gap(u, mid) < 22);
+    const troops = v.own.filter((u) => FOOD[u.kind] !== undefined), here = troops.filter((u) => u.live && gap(u, mid) < 22);
     if (troops.length > 0) firstSoldier ||= v.tick / TPS;
+    const count = (k: BuildingKind): number => v.buildings.filter((b) => b.kind === k).length;
+    const minute = v.tick / TPS / 60;
 
     // Talous
     if (workers.length < plan.gold + plan.wood && main.queue.length === 0) g.train(main.id, 'worker');
@@ -48,18 +69,39 @@ export function playBot(seed: string, plan: Plan, maxMinutes: number): { result:
       g.command({ unitIds: [gold[0].id], kind: 'gather', points: [tree], strength: 1 });
     }
     const barracks = v.buildings.filter((b) => b.kind === 'barracks'), site = v.buildings.find((b) => b.progress < 1);
-    if (ordered && (site || v.tick - ordered.at > 20 * TPS)) ordered = null;
-    const want: BuildingKind | null = barracks.length === 0 ? 'barracks' : r.foodCap - r.foodUsed <= 2 + barracks.length * 2 ? 'farm' : barracks.length < plan.barracks ? 'barracks' : null;
+    if (ordered && (site || v.tick - ordered.at > 20 * TPS)) {
+      if (!site && !v.buildings.some((b) => b.x === ordered!.spot.x && b.y === ordered!.spot.y)) failed.add(`${ordered.spot.x}/${ordered.spot.y}`);
+      ordered = null;
+    }
+    const want: BuildingKind | null = barracks.length === 0 ? 'barracks'
+      : r.foodCap - r.foodUsed <= 2 + barracks.length * 3 && r.foodCap < 150 ? 'farm'
+      : plan.smith && minute > 5 && count('blacksmith') === 0 ? 'blacksmith'
+      : minute > 4.5 && count('archerTower') + count('cannonTower') < plan.towers ? 'archerTower'
+      : barracks.length < plan.barracks ? 'barracks'
+      : plan.workshop && minute > 7 && count('lumberMill') === 0 ? 'lumberMill'
+      : plan.workshop && minute > 7 && count('blacksmith') > 0 && count('workshop') === 0 ? 'workshop' : null;
+    // Rakennukseen säästetään, joten armeija odottaa hetken.
+    const saving = want !== null && !site && !ordered && here.length > 3 && (r.gold < BUILDINGS[want].cost.gold || r.wood < BUILDINGS[want].cost.wood);
     if (want && !site && !ordered && gold.length > 1 && r.gold >= BUILDINGS[want].cost.gold && r.wood >= BUILDINGS[want].cost.wood) {
-      const k = want === 'farm' ? -0.12 : 0.12;
-      const at = spot(want, { x: mid.x + (m.enemyBase.x - mid.x) * k, y: mid.y + (m.enemyBase.y - mid.y) * k }, (c) => (gap(c, mine) + gap(c, mid) < gap(mine, mid) + 4 ? 20 : 0) + (gap(c, mid) < 5.5 ? 8 : 0));
-      if (at) { ordered = { kind: want, at: v.tick }; g.command({ unitIds: [gold[0].id], kind: 'build', building: want, points: [at], strength: 1 }); }
+      const front = want === 'barracks' || want === 'archerTower';
+      const at = spot(want, towards(front ? 0.12 : -0.12), (c) => (gap(c, mine) + gap(c, mid) < gap(mine, mid) + 4 ? 20 : 0) + (gap(c, mid) < 5.5 ? 8 : 0));
+      if (at) { ordered = { kind: want, at: v.tick, spot: at }; g.command({ unitIds: [gold[0].id], kind: 'build', building: want, points: [at], strength: 1 }); }
     }
 
-    // Armeija
-    if (here.length < plan.soldiers) for (const b of barracks) if (b.queue.length === 0) {
-      if (troops.filter((u) => u.kind === 'archer').length * 2 >= troops.length || r.wood < 90 || g.train(b.id, 'archer') !== 'ok') g.train(b.id, 'swordsman');
+    // Armeija: koulutetaan sitä, mitä osuuksiin nähden on vähiten.
+    const kinds = Object.entries(plan.mix) as [TrainableKind, number][];
+    const lack = (k: TrainableKind, share: number): number => v.own.filter((u) => u.kind === k).length / share;
+    const order = kinds.slice().sort((a, b) => lack(...a) - lack(...b)).map(([k]) => k);
+    if (foodOf(here) < plan.soldiers && !saving) for (const b of v.buildings) {
+      if (b.queue.length === 0 && b.progress === 1) {
+        // Puuttuvaan lajiin säästetään, mutta vain, jos se on mahdollinen.
+        const k = order.find((o) => !['requires', 'notPossible'].includes(g.canTrain(b.id, o)));
+        if (k) g.train(b.id, k);
+      }
     }
+    const smith = v.buildings.find((b) => b.kind === 'blacksmith' && b.progress === 1);
+    if (plan.smith && smith && smith.queue.length === 0 && foodOf(troops) > 14) g.train(smith.id, v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor');
+
     const foe = v.enemies.find((e) => gap(e, mid) < 18), k = v.own.find((u) => u.id === king)!;
     if (foe) {
       g.command({ unitIds: here.filter((u) => u.state !== 'fighting').map((u) => u.id), kind: 'attack', points: [foe], strength: 1, returnHome: true });
@@ -68,7 +110,8 @@ export function playBot(seed: string, plan: Plan, maxMinutes: number): { result:
       continue;
     }
     const ready = here.filter((u) => u.state === 'idle');
-    if (plan.attack && ready.length >= plan.army) {
+    if (plan.attack && foodOf(ready) >= plan.army) {
+      attacks++;
       const bridge = m.sites.find((s) => s.real)!;
       g.command({ unitIds: ready.map((u) => u.id), kind: 'attack', points: [bridge.near, bridge.far, m.enemyBase], strength: 1, returnHome: false });
     }
@@ -77,5 +120,17 @@ export function playBot(seed: string, plan: Plan, maxMinutes: number): { result:
     for (const u of silent) asked.add(`${u.id}/${u.seenAt}`);
     if (silent.length > 0) g.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
   }
-  return { result: g.view().result, minutes: g.view().tick / TPS / 60, firstSoldier };
+  return { result: g.view().result, minutes: g.view().tick / TPS / 60, firstSoldier, attacks };
+}
+
+/** Testipelaaja voittaa lähes aina ja sopivassa ajassa. Molemmilla factioneilla on oma testitiedosto, jotta ne ajetaan rinnakkain. */
+export function sensibleWins(faction: Faction): void {
+  const games = Array.from({ length: 12 }, (_, i) => playBot(`tasapaino${i}`, { ...SENSIBLE, faction }, 30));
+  const won = games.filter((g) => g.result === 'won').map((g) => g.minutes).sort((a, b) => a - b);
+  expect(won.length).toBeGreaterThanOrEqual(11);
+  expect(won[0]).toBeGreaterThan(9);
+  const middle = won[Math.floor(won.length / 2)];
+  expect(middle).toBeGreaterThan(10);
+  expect(middle).toBeLessThan(18);
+  for (const g of games) expect(g.firstSoldier).toBeLessThan(290); // ennen ensimmäistä hyökkäystä
 }

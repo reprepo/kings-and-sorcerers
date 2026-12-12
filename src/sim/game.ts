@@ -1,14 +1,14 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
-import { canPlace, commandUnits, planRoute, syncHoldings } from './belief';
-import { cancelTrain, train } from './buildings';
+import { buildingView, canPlace, commandUnits, planRoute, syncHoldings } from './belief';
+import { canTrain, cancelTrain, missingFor, train } from './buildings';
 import { liesOf } from './envoy';
 import { createScenario } from './scenario';
 import { stepScenario } from './sim';
-import type { BuildingKind, CommandSpec, Game, GameView, PlaceResult, RevealView, TrainResult, UnitKind, Vec } from './types';
+import type { BuildingKind, CommandSpec, Faction, Game, GameView, PlaceResult, ProductKind, RevealView, TrainResult, Vec } from './types';
 import { buildView } from './view';
 
-export function createGame(seed: string): Game {
-  const s = createScenario(seed);
+export function createGame(seed: string, faction: Faction = 'brute'): Game {
+  const s = createScenario(seed, faction);
   const w = s.world, b = s.belief;
   let result: GameView['result'] = null;
   let cached: GameView | null = null;
@@ -26,7 +26,7 @@ export function createGame(seed: string): Game {
       cached = null;
     },
     view(): GameView {
-      return (cached ??= buildView(b, w.tick, result, w.bases[0], w.commanders[0]));
+      return (cached ??= buildView(w, b, result));
     },
     planRoute(unitIds: number[], points: Vec[]): Vec[] {
       return result ? [] : planRoute(b, unitIds, points);
@@ -34,7 +34,13 @@ export function createGame(seed: string): Game {
     canPlace(kind: BuildingKind, at: Vec): PlaceResult {
       return canPlace(b, kind, at);
     },
-    train(buildingId: number, kind: UnitKind): TrainResult {
+    missingFor(kind: BuildingKind): BuildingKind | null {
+      return missingFor(w, kind);
+    },
+    canTrain(buildingId: number, kind: ProductKind): TrainResult {
+      return result ? 'notPossible' : canTrain(w, buildingId, kind, b.resources.foodUsed);
+    },
+    train(buildingId: number, kind: ProductKind): TrainResult {
       if (result) return 'notPossible';
       const answer = train(w, buildingId, kind, b.resources.foodUsed);
       syncHoldings(w, b);
@@ -50,11 +56,10 @@ export function createGame(seed: string): Game {
     reveal(): RevealView {
       if (!result) throw new Error('Totuuden saa nähdä vasta ottelun päätyttyä.');
       const { fakeBridgeTiles, fakeMarks } = s.envoy!.deception;
-      syncHoldings(w, b);
       return {
         terrain: w.terrain.slice(),
         units: w.units.map((u) => ({ team: u.team, kind: u.kind, x: u.x, y: u.y })),
-        buildings: b.buildings.map((o) => ({ ...o })),
+        buildings: w.buildings.map((o) => ({ ...buildingView(o), team: o.team })),
         fakeBridgeTiles: fakeBridgeTiles.slice(), fakeMarks: fakeMarks.map((p) => ({ ...p })), lies: liesOf(s.envoy!),
       };
     },

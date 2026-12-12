@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { T, idx } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
+import { TREE_WOOD } from '../src/sim/workers';
 import { arena, gap, type Arena } from './arena';
 
 const put = (u: Unit, x: number, y = u.y): void => { u.x = u.px = u.post.x = x; u.y = u.py = u.post.y = y; };
@@ -81,7 +82,7 @@ describe('maaston muutokset', () => {
     put(king, at); a.run(1);
     const u = a.put(0, 'worker', 58.5, 15.5);
     u.gather = { kind: 'wood', tile: idx(tree.x, tree.y) };
-    a.w.chopped.set(idx(tree.x, tree.y), 90);
+    a.w.chopped.set(idx(tree.x, tree.y), TREE_WOOD - 10);
     const [live, chart] = [a.view().liveTerrainVersion, a.view().chartVersion];
     a.until(() => a.w.terrain[idx(tree.x, tree.y)] === T.GRASS);
     a.run(5);
@@ -105,7 +106,8 @@ describe('maaston muutokset', () => {
     a.run(1);
     expect(look()).toEqual([T.GRASS, T.GRASS, T.GRASS, T.GRASS]);
     expect(a.view().chartVersion).toBeGreaterThan(v);
-    expect(foe.nav).toBe(a.w.terrain);
+    expect(foe.nav).toBe(a.w.foe);
+    expect(a.w.foe[t]).toBe(T.GRASS);
     expect(a.texts().at(-1)).toBe('Maatila tuhoutui.');
   });
 });

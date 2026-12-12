@@ -2,11 +2,11 @@
 import { BUILDINGS } from './data';
 import { goHome, halt, lookAround, stampBuildings } from './movement';
 import { slotsAround } from './path';
-import { centreOf, centreOfTile, nearestMain, ringSpot, tileRect } from './places';
-import { T, idx, inMap, type CommandSpec, type UnitKind, type Vec } from './types';
-import { isArmed } from './units';
+import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
+import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, type CommandSpec, type UnitKind, type Vec } from './types';
+import { flies, isArmed } from './units';
 import { dist, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
-import { chooseTree, gatherSpot, mineAt } from './workers';
+import { beginBuild, buildSpot, chooseTree, gatherSpot, mineAt } from './workers';
 
 /** Käskyn saaja sellaisena kuin käskijä sen tuntee. */
 export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
@@ -14,7 +14,7 @@ export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId'> & { kind: CommandSpec['kind'] };
 
 /** Työkäskyn kohde. null = käsky ei tarkoita mitään. */
-export function workTarget(w: World, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; at: Vec } | null {
+export function workTarget(w: World, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
   const p = spec.points[0];
   if (spec.kind === 'gather' && p) {
     const x = Math.floor(p.x), y = Math.floor(p.y);
@@ -26,10 +26,11 @@ export function workTarget(w: World, spec: StepSpec, chart: Uint8Array): { gathe
   }
   if (spec.kind === 'build' && p && spec.building) {
     const site: Site = { id: 0, kind: spec.building, x: p.x, y: p.y };
-    return { site, at: centreOf({ x: p.x, y: p.y, size: BUILDINGS[spec.building].size }) };
+    const at = centreOf({ x: p.x, y: p.y, size: BUILDINGS[spec.building].size });
+    return spec.points.length > 1 ? { site, at, tiles: spec.points.map(vec) } : { site, at };
   }
   if (spec.kind === 'assist') {
-    const b = w.buildings.find((o) => o.id === spec.buildingId && !o.done);
+    const b = w.buildings.find((o) => o.id === spec.buildingId && o.team === 0 && !o.done);
     if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
   }
   return null;
@@ -55,6 +56,8 @@ export function makeOrder(w: World, spec: CommandSpec, group: Addressee[], chart
     if (one.fight !== undefined) step.fight = one.fight;
     if (work?.gather) step.gather = work.gather;
     if (work?.site) step.site = work.site;
+    if (work?.tiles) step.tiles = work.tiles;
+    if (spec.burrow === false) step.surface = true;
     order.steps.push(step);
     at = group.map((g) => ({ ...g, ...t.slots.get(g.id)! }));
   }
@@ -62,6 +65,7 @@ export function makeOrder(w: World, spec: CommandSpec, group: Addressee[], chart
   // Vaiheen oma fight alkaa vasta vaiheen alkaessa.
   if (spec.fight !== undefined && (spec.kind === 'none' || spec.kind === 'stop')) order.fight = spec.fight;
   if (spec.returnHome !== undefined) order.returnHome = spec.returnHome;
+  if (spec.burrow !== undefined) order.burrow = spec.burrow;
   return order;
 }
 
@@ -71,11 +75,23 @@ interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec }
 export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array): Targets {
   // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun.
   const points = given.map((p, i) => (i < given.length - 1 ? slotsAround(chart, p, 1)[0] ?? p : vec(p)));
-  const spots = slotsAround(chart, points[points.length - 1], Math.max(1, group.length));
-  return { points, slots: assignSlots(points, spots, group), dest: spots[0] };
+  const end = points[points.length - 1];
+  const fliers = group.filter((g) => flies(g.kind)), walkers = fliers.length > 0 ? group.filter((g) => !flies(g.kind)) : group;
+  const spots = slotsAround(chart, end, Math.max(1, walkers.length));
+  const slots = assignSlots(points, spots, walkers);
+  // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
+  fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] })));
+  return { points, slots, dest: walkers.length > 0 ? spots[0] : vec(end) };
 }
 
-/** Jakaa ryhmälle omat paikat niin, että miekkamiehet tulevat eteen ja reitit risteävät vähän. */
+const AIR_SLOTS = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [1.2, 1.2], [-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2]];
+export const clampToMap = (p: Vec): Vec => ({ x: Math.max(0.5, Math.min(MAP_SIZE - 0.5, p.x)), y: Math.max(0.5, Math.min(MAP_SIZE - 0.5, p.y)) });
+
+/** Missä rivissä joukko kulkee: lähitaistelijat eteen, jousimiehet niiden taakse, muut perälle. */
+const ROWS: Partial<Record<UnitKind, number>> = { swordsman: 0, giant: 0, mole: 0, spearman: 1, cavalry: 1, archer: 2, catapult: 3 };
+const rowOf = (k: UnitKind): number => ROWS[k] ?? 4;
+
+/** Jakaa ryhmälle omat paikat niin, että lähitaistelijat tulevat eteen ja reitit risteävät vähän. */
 function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<number, Vec> {
   const slots = new Map<number, Vec>();
   const center = points[points.length - 1];
@@ -91,8 +107,8 @@ function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<numbe
   const along = (v: Vec): number => v.x * dx + v.y * dy;
   const across = (v: Vec): number => v.y * dx - v.x * dy;
   const rest = spots.slice().sort((a, b) => along(b) - along(a) || across(a) - across(b));
-  for (const pickKind of [(k: UnitKind) => k === 'swordsman', (k: UnitKind) => k === 'archer', (k: UnitKind) => k !== 'swordsman' && k !== 'archer']) {
-    const units = group.filter((u) => pickKind(u.kind)).sort((a, b) => across(a) - across(b) || a.id - b.id);
+  for (let row = 0; row <= 4; row++) {
+    const units = group.filter((u) => rowOf(u.kind) === row).sort((a, b) => across(a) - across(b) || a.id - b.id);
     const mine = rest.splice(0, units.length).sort((a, b) => across(a) - across(b) || along(b) - along(a));
     units.forEach((u, i) => slots.set(u.id, mine[i] ?? center));
   }
@@ -116,6 +132,7 @@ export function receiveOrder(w: World, u: Unit, order: Order): void {
   if (order.fight !== undefined && order.seq > u.fightSeq) { u.fight = order.fight; u.fightSeq = order.seq; resetFight(u); }
   const homeNews = order.returnHome !== undefined && order.seq > u.homeSeq;
   if (homeNews) { u.returnHome = order.returnHome!; u.homeSeq = order.seq; }
+  if (order.burrow !== undefined && u.kind === 'mole' && order.seq > u.burrowSeq) { u.wantBurrow = order.burrow; u.autoDig = false; u.burrowSeq = order.seq; }
   if (u.rooted) return;
   const steps = order.steps.filter((s) => canDo(u.kind, s));
 
@@ -142,7 +159,7 @@ export function receiveOrder(w: World, u: Unit, order: Order): void {
     if (steps.length === 0 || (u.current && u.current.kind !== 'gather')) return;
     drop(u);
   }
-  if (!startQueued(w, u) && u.nav !== w.terrain) { adoptChart(w, u, order.chart); }
+  if (!startQueued(w, u) && u.nav !== w.foe) { adoptChart(w, u, order.chart); }
 }
 
 /** Lopettaa sen, mitä yksikkö on tekemässä. Jono ja jatkuva keruu jäävät. */
@@ -178,7 +195,7 @@ function startQueued(w: World, u: Unit): boolean {
 
 /** Käskyn kartta korvaa sen, mitä yksikkö luuli, ja ympärille katsotaan heti. */
 function adoptChart(w: World, u: Unit, chart: Uint8Array): void {
-  if (u.nav !== w.terrain) { u.nav.set(chart); stampBuildings(w, u.nav); }
+  if (u.nav !== w.foe) { u.nav.set(chart); stampBuildings(w, u.nav); }
   u.claimed = chart;
   u.navTile = -1;
   lookAround(w, u);
@@ -196,6 +213,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   const points = step.points.slice(0, -1).map(vec);
   const work = step.gather || step.site;
   if (work) {
+    if (step.tiles && !(u.build = beginBuild(w, u, step.site!, step.tiles))) { u.current = null; return false; } // koko muuri on jo valmis
     const spot = startWork(w, u, step);
     if (!spot) {
       if (step.gather) u.current = null;
@@ -208,18 +226,22 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     points, leg: 0, strength: step.strength, center: vec(center), dest: vec(work ? points[points.length - 1] : step.dest),
     home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: step.targetId,
   };
+  // M.O.L.E lähtee hyökkäykseen maan alle, ellei käsketty muuta tai kohde ole jo vieressä.
+  if (u.kind === 'mole' && step.kind === 'attack' && !step.surface && !u.burrowed && (points.length > 1 || dist(u, center) > ATTACK_AREA_RADIUS)) {
+    u.wantBurrow = true; u.autoDig = true;
+  }
   return true;
 }
 
 /** Merkitsee työn ja palauttaa paikan, johon ensin kävellään. null = työ alkaa suoraan. */
 function startWork(w: World, u: Unit, step: Step): Vec | null {
   if (step.site) {
-    u.build = { ...step.site, since: 0 };
-    return (u.spot = ringSpot(w, u, { ...step.site, size: BUILDINGS[step.site.kind].size }));
+    u.build ??= beginBuild(w, u, step.site, undefined);
+    return (u.spot = buildSpot(w, u));
   }
   u.gather = { ...step.gather! };
   if (u.gather.kind === 'wood') u.gather.tile = chooseTree(w, u, u.gather.tile) ?? u.gather.tile;
-  if (u.carrying && nearestMain(w, u)) return null; // ensin kuorma perille
+  if (u.carrying && nearestDrop(w, u, u.carrying)) return null; // ensin kuorma perille
   return (u.spot = gatherSpot(w, u));
 }
 

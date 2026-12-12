@@ -1,0 +1,108 @@
+// Ammukset, osumat ja räjähdykset. Kaikki piirretään joka kuvassa leimoina: mitään ei jää siivottavaksi.
+import { Container } from 'pixi.js';
+import type { HitView, Vec } from '../sim/types';
+import { BLASTS, type Art, type ArtName } from './art';
+import { hash } from './pen';
+import { Stamps } from './stamps';
+
+export const BODY = 0.42;           // vartalon korkeus maasta ruutuina
+const SCORCH_MS = 9000, MAX = 220;
+/** Lentonopeus ruutuina sekunnissa, kaaren korkeus suhteessa matkaan ja kuvan koko. */
+const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, cannon: { speed: 19, arc: 0.07, top: 0.7 }, stone: { speed: 10, arc: 0.36, top: 3.6 }, bomb: { speed: 0, arc: 0, top: 0 } } as const;
+
+interface Shot { kind: Exclude<HitView['kind'], 'melee'>; from: Vec; to: Vec; born: number; ms: number }
+interface Boom { at: Vec; born: number; ms: number; splash: number; fire: number; seed: number; air: boolean }
+
+export class Effects {
+  readonly under = new Container(); // palojäljet maassa
+  readonly over = new Container();
+  private low: Stamps;
+  private high: Stamps;
+  private shots: Shot[] = [];
+  private booms: Boom[] = [];
+  private flashes: { at: Vec; angle: number; born: number }[] = [];
+  private seed = 0;
+
+  constructor(art: Art) { this.low = new Stamps(art, this.under); this.high = new Stamps(art, this.over); }
+  reset(): void { this.shots = []; this.booms = []; this.flashes = []; }
+
+  /** Lisää osuman. lift ja aim ovat lähtö- ja osumakohdan korkeudet maasta. Palauttaa hetken, jolloin isku osuu. */
+  add(h: HitView, from: Vec, aim: number, now: number): number {
+    const to = { x: h.to.x, y: h.to.y - aim }, rise = h.kind === 'bomb' && h.from.x === h.to.x && h.from.y === h.to.y; // pintaan nouseva M.O.L.E räjäyttää maan heti
+    let land = now + (rise ? 0 : 90);
+    if (h.kind !== 'melee' && !rise) {
+      const f = FLIGHT[h.kind], len = Math.hypot(to.x - from.x, to.y - from.y);
+      const ms = h.kind === 'bomb' ? 520 : Math.max(h.kind === 'stone' ? 380 : 120, (len / f.speed) * 1000);
+      if (this.shots.length < MAX) this.shots.push({ kind: h.kind, from, to, born: now, ms });
+      if (h.kind === 'cannon') this.flashes.push({ at: from, angle: Math.atan2(to.y - from.y, to.x - from.x), born: now });
+      land = now + ms;
+    }
+    const dx = to.x - from.x, l = Math.hypot(dx, to.y - from.y) || 1;
+    if (this.booms.length > MAX) this.booms.shift();
+    this.booms.push({
+      at: h.splash > 0 ? { x: h.to.x, y: h.to.y } : { x: to.x - (dx / l) * 0.22, y: to.y }, born: land, ms: h.splash > 0 ? SCORCH_MS : 210,
+      splash: h.splash, fire: rise ? 0.4 : h.kind === 'cannon' || h.kind === 'bomb' ? 1 : h.kind === 'stone' ? 0.55 : 0, seed: this.seed++, air: aim > 1,
+    });
+    return land;
+  }
+  /** Maa pöllähtää: M.O.L.E kaivautuu tai nousee. */
+  burst(at: Vec, size: number, now: number): void { this.booms.push({ at, born: now, ms: 900, splash: size, fire: 0, seed: this.seed++, air: false }); }
+
+  frame(now: number, inView: (x: number, y: number) => boolean): void {
+    const { low, high } = this;
+    low.begin(); high.begin();
+    this.booms = this.booms.filter((b) => now < b.born + b.ms);
+    this.shots = this.shots.filter((s) => now < s.born + s.ms);
+    this.flashes = this.flashes.filter((f) => now < f.born + 520);
+    for (const b of this.booms) if (now >= b.born && inView(b.at.x, b.at.y)) { if (b.splash > 0) this.blast(b, now); else { const t = (now - b.born) / b.ms; high.put('impact', b.at.x, b.at.y, 0.45 + 0.75 * t, 1 - t * t, hash(b.seed, 3) * 6); } }
+    for (const f of this.flashes) {
+      const t = (now - f.born) / 520, co = Math.cos(f.angle), si = Math.sin(f.angle);
+      if (t < 0.2) high.put('muzzle', f.at.x, f.at.y, 0.75 + t * 2, 1 - t, f.angle);
+      for (let i = 0; i < 4; i++) high.put('dust', f.at.x + co * (0.3 + i * 0.28) * (0.5 + t), f.at.y + si * (0.3 + i * 0.28) * (0.5 + t) - 0.35 * t, 0.45 + 0.7 * t, 0.85 * (1 - t), i + t);
+    }
+    for (const s of this.shots) this.shot(s, now);
+    low.end(); high.end();
+  }
+
+  private shot(s: Shot, now: number): void {
+    const t = Math.max(0, (now - s.born) / s.ms), st = this.high;
+    if (s.kind === 'bomb') { // putoaa kiihtyen
+      const q = t * t;
+      st.put('shadow', s.to.x, s.to.y, 0.4 + 0.5 * q, 0.35 + 0.5 * q);
+      st.put('shot.bomb', s.from.x + (s.to.x - s.from.x) * t, s.from.y + (s.to.y - s.from.y) * q, 1, 1, 0.5 * Math.sin(t * 5));
+      return;
+    }
+    const f = FLIGHT[s.kind], arc = Math.min(f.top, Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) * f.arc);
+    const at = (q: number): Vec => ({ x: s.from.x + (s.to.x - s.from.x) * q, y: s.from.y + (s.to.y - s.from.y) * q - arc * 4 * q * (1 - q) });
+    const p = at(t);
+    if (s.kind === 'arrow') { const n = at(t + 0.04); st.put('arrow', p.x, p.y, 1, 1, Math.atan2(n.y - p.y, n.x - p.x)); return; }
+    if (s.kind === 'stone') {
+      st.put('shadow', p.x, s.from.y + (s.to.y - s.from.y) * t + BODY + 0.2, 0.7, 0.6);
+      st.put('shot.stone', p.x, p.y, 1 + 0.35 * Math.sin(t * Math.PI), 1, t * 7);
+      return;
+    }
+    for (let i = 3; i > 0; i--) { const q = at(Math.max(0, t - i * 0.05)); st.put('dust', q.x, q.y, 0.28 + i * 0.05, 0.5 - i * 0.12, i); }
+    st.put('shot.cannon', p.x, p.y, 0.85);
+  }
+
+  /** Räjähdys, jonka koko on splash ruutua: leimahdus, kokkareet, savurengas ja palojälki. */
+  private blast(b: Boom, now: number): void {
+    const age = now - b.born, r = b.splash, st = this.high, { x, y } = b.at, turn = hash(b.seed, 1) * 6;
+    if (!b.air) {
+      const fade = Math.min(1, age / 120) * (b.fire ? Math.min(1, (b.ms - age) / 4000) : Math.max(0, 1 - age / 900));
+      if (fade > 0) this.low.put('scorch', x, y, r * 1.05, fade * (b.fire ? 0.95 : 0.4), turn);
+    }
+    const d = age / 900;
+    if (d < 1 && !b.air) st.put('clods', x, y + 0.15 - 0.7 * Math.sin(Math.min(1, d * 1.15) * Math.PI) * r * 0.5, r * (0.35 + 0.85 * Math.sqrt(d)), d < 0.6 ? 1 : 1 - (d - 0.6) / 0.4);
+    const n = Math.round(7 + r * 3);
+    if (d < 1) for (let i = 0; i < n; i++) {
+      const a = turn + (i / n) * Math.PI * 2, k = r * (0.25 + 0.75 * (1 - (1 - d) ** 2)) * (0.8 + 0.3 * hash(b.seed, i)), name: ArtName = b.fire === 1 && i % 2 ? 'smoke' : 'dust';
+      st.put(name, x + Math.cos(a) * k, y + Math.sin(a) * k * 0.66 - 0.5 * d, (0.55 + 0.75 * d) * (0.55 + r * 0.4), 0.92 * (1 - d) ** 1.1, a + d);
+    }
+    if (b.fire === 1 && d < 1) for (let i = 0; i < 3; i++) st.put('smoke', x + (i - 1) * 0.35 * r, y - 0.3 - 1.5 * d * (1 + i * 0.2), (0.6 + 1.1 * d) * (0.5 + r * 0.45), 0.8 * (1 - d), i + d * 1.4);
+    const f = age / 260;
+    if (b.fire && f < 1) st.put(`blast.${b.seed % BLASTS}`, x, y - 0.15, r * (0.55 + 0.6 * Math.sqrt(f)) * (0.6 + 0.4 * b.fire), f < 0.4 ? 1 : 1 - (f - 0.4) / 0.6, turn);
+    else if (!b.fire && f < 1) st.put('impact', x, y - 0.1, r * (0.7 + 0.9 * f), 1 - f, turn);
+  }
+}
+

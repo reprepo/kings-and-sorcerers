@@ -75,6 +75,11 @@ export class Pen {
     }
   }
 
+  /** Piirtää osan skaalattuna ja siirrettynä. */
+  save(scale: number, dx: number, dy: number, draw: () => void): void {
+    this.c.save(); this.c.translate(dx, dy); this.c.scale(scale, scale); draw(); this.c.restore();
+  }
+
   line(pts: readonly Pt[], w: number, color = this.ink, round = 1): void {
     this.strokeTrace(this.trace(pts, false, round, this.wobble), w, color, true);
   }

@@ -34,7 +34,7 @@ const W = Array.from({ length: S }, (_, s) => {
 /** Rantaviivan kannalta: tuntematon, vesi vai maa. */
 const wet = (t: number): number => (t === T.UNKNOWN ? -1 : isWater(t) ? 1 : 0);
 /** Näiden vaihtuminen toisikseen ei piirrä karttaa uudelleen: puu katoaa tai rakennus ilmestyy. */
-const soft = (t: number): boolean => t === T.GRASS || t === T.FOREST || t === T.BUILDING;
+const soft = (t: number): boolean => t === T.GRASS || t === T.FOREST || t === T.BUILDING || t === T.GATE;
 const isWater = (t: number): boolean => t === T.WATER || t === T.BRIDGE;
 
 interface Box { x0: number; y0: number; x1: number; y1: number }
@@ -98,7 +98,7 @@ export class TerrainField {
       let f = 0, m = 0, v = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const w = (2 - Math.abs(dx)) * (2 - Math.abs(dy)), k = code(x + dx, y + dy);
-        if (k === T.FOREST) f += w; else if (k === T.MOUNTAIN) m += w; else if (k === T.VILLAGE || k === T.KEEP || k === T.MINE || k === T.BUILDING) v += w;
+        if (k === T.FOREST) f += w; else if (k === T.MOUNTAIN) m += w; else if (k === T.VILLAGE || k === T.MINE || k === T.BUILDING || k === T.GATE) v += w;
       }
       const o = (y * N + x) * 4;
       out[o] = f * 15.9; out[o + 1] = m * 15.9; out[o + 2] = Math.min(255, v * 24); out[o + 3] = 255;

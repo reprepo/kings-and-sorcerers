@@ -1,6 +1,8 @@
-// Resurssien pienet kuvat ja hintamerkinnät.
+// Pienet kuvat ja hintamerkinnät.
 import { h, setAttr } from './dom';
 import type { Shortage } from './economy';
+import { buildingIcon, unitIcon } from '../render/icons';
+import type { BuildingKind, Faction, ProductKind, UnitKind } from '../sim/types';
 
 export type IconName = 'gold' | 'wood' | 'food';
 const INK = 'stroke="#3b2a1a" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"';
@@ -14,6 +16,22 @@ const LABELS: Record<IconName, string> = { gold: 'kultaa', wood: 'puuta', food: 
 export function icon(name: IconName): HTMLElement {
   const el = h('span', { class: 'kuvake', 'aria-hidden': 'true' });
   el.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16">${SHAPES[name]}</svg>`;
+  return el;
+}
+
+const TOOLS: Record<'weapons' | 'armor', string> = {
+  weapons: `<path d="M12.8 1.6l1.6 1.6-7 8-2.6-2.6z" fill="#dfe4e6" ${INK}/><path d="M3.4 8.2l4.4 4.4M5 11l-2.9 2.9" fill="none" stroke="#3b2a1a" stroke-width="2" stroke-linecap="round"/>`,
+  armor: `<path d="M8 1.6c1.9 1.3 3.8 1.8 5.6 1.8 0 5.4-1.5 9-5.6 11-4.1-2-5.6-5.6-5.6-11 1.8 0 3.7-.5 5.6-1.8z" fill="#b9c3c9" ${INK}/><path d="M8 3.6v8.6M4.4 6.8h7.2" stroke="#3b2a1a" stroke-width="1.1"/>`,
+};
+/** Piirrosten osoitteet. Jos kuvaa ei ole, nappi näkyy ilman sitä. */
+const picture = (src: string): HTMLElement | null => (src ? h('img', { class: 'kuva', src, alt: '', draggable: 'false' }) : null);
+export const unitPicture = (k: UnitKind, f: Faction): HTMLElement | null => picture(unitIcon(k, f));
+export const buildingPicture = (k: BuildingKind, f: Faction): HTMLElement | null => picture(buildingIcon(k, f));
+export function productPicture(k: ProductKind, f: Faction): HTMLElement | null {
+  if (k === 'cannonTower') return buildingPicture(k, f);
+  if (k !== 'weapons' && k !== 'armor') return unitPicture(k, f);
+  const el = h('span', { class: 'kuva', 'aria-hidden': 'true' });
+  el.innerHTML = `<svg viewBox="0 0 16 16">${TOOLS[k]}</svg>`;
   return el;
 }
 

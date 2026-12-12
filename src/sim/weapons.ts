@@ -1,0 +1,56 @@
+// Osumat: yksi malli kaikille aseille, myös torneille. Ase osuu vain oikeisiin kerroksiin (maa, ilma, maan alla),
+// ja räjähdys satuttaa vain vastapuolta.
+import { centreOf, nearestPoint, rectDist } from './places';
+import type { Team, Vec } from './types';
+import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, layerOf, type Weapon } from './units';
+import { dist, vec, type Building, type Unit, type World } from './world';
+
+export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
+
+/** Voiko vastapuoli huomata yksikön: paljastumaton vakooja näyttää omalta, ja maan alla olevasta kertoo vain tuore kohouma. */
+export function noticeable(w: World, u: Unit): boolean {
+  if (u.dead || u.safe) return false;
+  if (u.kind === 'spy') return w.tick < u.exposedUntil;
+  return !u.burrowed || (u.mound !== null && w.tick - u.mound.tick <= TRAIL_TICKS);
+}
+
+function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): void {
+  t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.power[t.team][t.kind].armor);
+  t.attacker = attacker;
+  t.attackedAt = w.tick;
+  if (t.hp <= 0) { t.hp = 0; t.dead = true; }
+}
+
+function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, attacker: number): void {
+  b.hp -= damage * weapon.building * armorFactor(BUILDING_ARMOR);
+  b.attacker = attacker;
+  b.attackedAt = w.tick;
+  w.news.push({ kind: 'attacked', team: b.team, what: b.kind, at: centreOf(b), unitId: 0 });
+}
+
+/** Räjähdys tai laaja isku: osuu kaikkiin säteen sisällä oleviin vastapuolen yksiköihin ja rakennuksiin. main = se, johon tähdättiin. */
+export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Weapon, damage: number, attacker: number, main?: Unit | Building): void {
+  const share = (t: Unit | Building): number => (main && t !== main ? damage * weapon.around : damage);
+  for (const u of w.units) if (u.team !== team && !u.dead && !u.safe && dist(u, at) <= radius && canHit(weapon, u)) hurtUnit(w, u, weapon, share(u), attacker);
+  for (const b of w.buildings) if (b.team !== team && b.hp > 0 && rectDist(at, b) <= radius) hurtBuilding(w, b, weapon, share(b), attacker);
+}
+
+export const isBuilding = (t: Unit | Building): t is Building => 'builders' in t;
+
+/** Yksi lyönti tai laukaus. power = ampujan vahinkokerroin. */
+export function fire(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, target: Unit | Building): void {
+  const damage = w.rng.int(weapon.dmgMin, weapon.dmgMax) * power;
+  const at = isBuilding(target) ? nearestPoint(from, target) : vec(target);
+  w.hits.push({ kind: weapon.look, from: vec(from), to: at, splash: weapon.splash });
+  if (weapon.speed > 0) w.shots.push({ at, landAt: w.tick + Math.round(dist(from, at) / weapon.speed), team: shooter.team, weapon, damage, attacker: shooter.id });
+  else if (weapon.splash > 0) blast(w, shooter.team, at, weapon.splash, weapon, damage, shooter.id, target);
+  else if (isBuilding(target)) hurtBuilding(w, target, weapon, damage, shooter.id);
+  else hurtUnit(w, target, weapon, damage, shooter.id);
+}
+
+/** Ilmassa olevat kivet osuvat sinne, mihin ne ammuttiin. */
+export function stepShots(w: World): void {
+  if (w.shots.length === 0) return;
+  for (const s of w.shots) if (s.landAt <= w.tick) blast(w, s.team, s.at, s.weapon.splash, s.weapon, s.damage, s.attacker);
+  w.shots = w.shots.filter((s) => s.landAt > w.tick);
+}

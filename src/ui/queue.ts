@@ -11,7 +11,9 @@ export interface Step {
   othersMove?: boolean;   // ne valitut, joille käsky ei sovi, kulkevat samaan paikkaan
 }
 
-/** Paikka, jossa vaihe tapahtuu. Rakennuksella se on keskikohta. */
+/** Rakennuksen ruudut. Muurilinjassa niitä on monta. */
+export const buildTiles = (i: StepIntent & { type: 'build' }): Vec[] => i.tiles ?? [i.at];
+/** Paikka, jossa vaihe tapahtuu. Rakennuksella se on keskikohta, muurilinjalla ensimmäisen palan. */
 export const stepPlace = (i: StepIntent): Vec => (i.type === 'build' ? footprintCenter({ ...i.at, size: BUILDINGS[i.building].size }) : i.at);
 
 function toQueueStep(i: StepIntent, strength: Strength): QueueStep {
@@ -20,7 +22,7 @@ function toQueueStep(i: StepIntent, strength: Strength): QueueStep {
     case 'fight': return { kind: 'move', points: [clampToMap(i.at)], strength, fight: true };
     case 'attack': return { kind: 'attack', points: [clampToMap(i.at)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }) };
     case 'gather': return { kind: 'gather', points: [clampToMap(i.at)], strength: 1 };
-    case 'build': return { kind: 'build', points: [i.at], strength: 1, building: i.building };
+    case 'build': return { kind: 'build', points: buildTiles(i), strength: 1, building: i.building };
     case 'assist': return { kind: 'assist', points: [], strength: 1, buildingId: i.buildingId };
   }
 }
@@ -54,6 +56,20 @@ export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], ap
   });
 }
 
+/**
+ * Portti kesken olevaan muuriin: ensin aloitetut palat valmiiksi, sitten aiemmin käsketyt portit ja tämä, lopuksi muurin
+ * puuttuvat ruudut. Muuten työn alla ollut pala jäisi kesken tai aiemman portin paikalle tulisi muuria.
+ */
+export function gateFirstSteps(gate: Step, sites: readonly { id: number; x: number; y: number; size: number }[], gates: readonly Vec[], rest: readonly Vec[]): Step[] {
+  const step = (intent: StepIntent): Step => ({ intent, strength: gate.strength });
+  return [
+    ...sites.map((b) => step({ type: 'assist', buildingId: b.id, at: footprintCenter(b) })),
+    ...gates.map((at) => step({ type: 'build', building: 'gate', at })),
+    gate,
+    ...(rest.length ? [step({ type: 'build', building: 'wall', at: rest[0]!, tiles: [...rest] })] : []),
+  ];
+}
+
 /** Haku ei lopu itse, joten sen jälkeen ei voi tulla muuta. */
 export const isEndless = (steps: readonly Step[]): boolean => steps.some((s) => s.intent.type === 'gather');
 
@@ -62,8 +78,9 @@ export function unreserved(r: Resources, steps: readonly Step[]): Resources {
   const left = { ...r };
   for (const { intent } of steps) {
     if (intent.type !== 'build') continue;
-    left.gold = Math.max(0, left.gold - BUILDINGS[intent.building].cost.gold);
-    left.wood = Math.max(0, left.wood - BUILDINGS[intent.building].cost.wood);
+    const { cost } = BUILDINGS[intent.building], n = buildTiles(intent).length;
+    left.gold = Math.max(0, left.gold - n * cost.gold);
+    left.wood = Math.max(0, left.wood - n * cost.wood);
   }
   return left;
 }
@@ -72,7 +89,7 @@ export function unreserved(r: Resources, steps: readonly Step[]): Resources {
 export function overlapsQueued(steps: readonly Step[], kind: BuildingKind, at: Vec, result: PlaceResult): PlaceResult {
   const size = BUILDINGS[kind].size;
   const hit = steps.some(({ intent: i }) => i.type === 'build'
-    && at.x < i.at.x + BUILDINGS[i.building].size && i.at.x < at.x + size && at.y < i.at.y + BUILDINGS[i.building].size && i.at.y < at.y + size);
+    && buildTiles(i).some((t) => at.x < t.x + BUILDINGS[i.building].size && t.x < at.x + size && at.y < t.y + BUILDINGS[i.building].size && t.y < at.y + size));
   return hit ? 'blocked' : result;
 }
 
@@ -86,7 +103,7 @@ export function stepLabel(i: StepIntent): string {
     case 'fight': return 'Fight';
     case 'attack': return 'Hyökkää alueelle';
     case 'gather': return gatherLabel(i.what);
-    case 'build': return buildLabel(i.building);
+    case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
     case 'assist': return 'Auta rakentamaan';
   }
 }

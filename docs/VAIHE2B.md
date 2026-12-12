@@ -16,16 +16,23 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Kaikki luvut ovat oletuk
 |---|---|---|---|---|---|---|---|---|
 | Miekkamies | 120 | 10–14 | 3 | 1.3 | 1.1 | 2.2 | 7 | |
 | Keihäsmies | 85 | 7–10 | 1 | 1.4 | 1.6 | 2.2 | 7 | 2,5× vahinko ratsuväkeen |
-| Jousimies | 70 | 8–12 | 0 | 1.5 | 5.5 | 2.3 | 8 | Osuu lentäviin |
-| Ratsuväki | 170 | 14–19 | 2 | 1.3 | 1.2 | 3.9 | 8 | 1,5× vahinko aseettomiin ja jousimiehiin |
-| Katapultti | 130 | 40–55 | 0 | 4.5 | 8.5 | 1.3 | 8 | Räjähdys (säde 1,3), 3× rakennuksiin, ei osu ilmaan, ei ammu alle 2,5 ruudun päähän |
+| Jousimies | 70 | 10–14 | 0 | 1.5 | 5.5 | 2.3 | 8 | Osuu lentäviin, 1,4× vahinko keihäsmiehiin |
+| Ratsuväki | 170 | 14–19 | 2 | 1.3 | 1.2 | 3.9 | 8 | 1,5× vahinko jousimiehiin ja aseettomiin, myös vakoojaan |
+| Katapultti | 130 | 40–55 | 0 | 4.5 | 8.5 | 1.3 | 8 | Räjähdys (säde 1,3), osuu myös maan alle, 3× rakennuksiin, ei osu ilmaan, ei ammu alle 2,5 ruudun päähän |
 | Minikomentaja | 260 | 14–18 | 4 | 1.4 | 1.2 | 2.3 | 8 | Käskyalue 8 ruutua |
-| Jätti (Brute) | 650 | 34–46 | 4 | 2.2 | 1.6 | 1.6 | 7 | Lyö kaikkia 1,6 ruudun säteellä kohteesta, 2,5× rakennuksiin |
-| Flying wagon (Brute) | 900 | 70–90 | 3 | 2.8 | 3.5 | 1.2 | 9 | Lentää kaiken yli, pommi (säde 1,8), osuu vain maahan. Siihen osuvat vain jousimiehet ja archer towerit |
+| Jätti (Brute) | 550 | 28–38 | 2 | 2.2 | 1.6 | 1.6 | 7 | Lyö kaikkia 1,6 ruudun säteellä kohteesta: muut kuin kohde saavat 35 % vahingosta. 2,5× rakennuksiin |
+| Flying wagon (Brute) | 600 | 45–60 | 0 | 2.8 | 3.5 | 1.2 | 9 | Lentää kaiken yli, pommi (säde 1,4), osuu maahan ja maan alle. Siihen osuvat vain jousimiehet ja archer towerit |
 | Vakooja (Noble) | 60 | – | 0 | – | – | 2.4 | 8 | Katso alta |
-| M.O.L.E (Noble) | 420 | 22–30 | 3 | 1.6 | 1.3 | 2.0 | 7 | Katso alta |
+| M.O.L.E (Noble) | 420 | 24–32 | 3 | 1.6 | 1.3 | 2.0 | 7 | Katso alta |
 
 Factionin kertoimet eivät koske omia erikoisyksiköitä.
+
+| Faction | HP | Vahinko | Hinta | Koulutusaika |
+|---|---|---|---|---|
+| Brute | 1,25 | 1,2 | 1,25 | 1,1 |
+| Noble | 0,88 | 0,92 | 0,85 | 0,85 |
+
+Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmies 50/20/1, jousimies 60/30/2, ratsuväki 115/20/3, katapultti 160/140/4, minikomentaja 250/50/4. Omat yksiköt valmiine hintoineen: jätti 380/100/6, flying wagon 700/500/8, vakooja 100/0/1, M.O.L.E 260/160/5.
 
 **Vakooja** näyttää vihollisen silmin omalta joukolta, joten vihollinen ei hyökkää sen kimppuun. Se piirtää karttaa kuten scout ja tuo piirroksen kotiin. Vihollisen kuningas ja tornit huomaavat sen 3 ruudun päästä, ja silloin se on 8 sekuntia tavallinen vihollinen kaikille. *(oletus)*
 
@@ -58,9 +65,18 @@ Factionin kertoimet eivät koske omia erikoisyksiköitä.
 
 - Vihollisella on nyt oikea tukikohta: päärakennus, parakit, muutama maatila, torneja ja vähän muuria portteineen. Rakennukset voi tuhota. Ne piirtyvät kartalle scoutin mukana eivätkä haalistu.
 - Vihollisen kuningas on linnansa luona. Voitto tulee yhä vain hänen kuolemastaan.
+- Vihollisen joukkojen määrä riippuu factionista, jotta vastus on yhtä kova: vartioita on Brutella 0,5- ja Noblella 0,8-kertaisesti, ja hyökkäysryhmän koko on 0,7- tai 1,1-kertainen (vähintään 2). *(oletus)*
 - Hyökkäyksiin tulee uusia joukkoja ajan myötä: keihäsmiehiä 8 minuutista, ratsuväkeä 11 minuutista, katapultti 14 minuutista ja factionin erikoisyksikkö 18 minuutista alkaen.
 - Jos pelaajan parakit on tuhottu tai kaikki tiet on muurattu, hyökkääjät murtavat lähimmän esteen.
 - Jos vihollisen parakit tuhotaan, hyökkäykset pienenevät puoleen. *(oletus)*
+
+## Puu
+
+Puun hakkaaminen kestää 4 s (ennen 8 s), ja metsäruudussa on 200 puuta (ennen 100). Aiemmin kultaa kertyi tuhansia, kun puu oli koko ajan lopussa. *(oletus)*
+
+## Tasapaino
+
+Testipelaaja (`tests/bot.ts`) pelaa järkevän mutta yksinkertaisen ottelun. 180 ottelulla factionia kohti se voitti Brutella 95 % ja Noblella 97 % otteluista. Voiton mediaani oli noin 16 minuuttia, ja useimmat voitot tulivat 12–20 minuutissa.
 
 ## Kohteiden valinta
 

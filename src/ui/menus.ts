@@ -1,14 +1,18 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
+import type { Faction, UnitKind } from '../sim/types';
 import { button, h, setAttr, setText } from './dom';
 import { SpeedPicker } from './hud';
+import { unitPicture } from './icons';
 import { formatTime } from './logic';
+import { FACTION_NAMES, otherFaction } from './names';
 import type { Settings } from './settings';
 
 const STEPS: readonly [what: string, how: string][] = [
-  ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille. Vasemman alakulman napit valitsevat kuninkaan, kaikki sotilaat tai joutilaan työläisen.'],
+  ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille.'],
   ['Rakenna ja kouluta', 'Valitse kuningas tai työläinen ja paina rakennusta paneelista. Klikkaa valmista rakennusta, niin voit kouluttaa joukkoja.'],
-  ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Peli piirtää reitin itse. Pidä Shift pohjassa, niin käsky menee jonoon.'],
-  ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, tai hyökkää, jos kohdalla on vihollinen. Työläinen alkaa hakea kultaa kaivoksesta ja puuta metsästä.'],
+  ['Suojaa tukikohta', 'Tornit ampuvat itse. Muurin vedät hiirellä, ja portista pääsevät vain omat.'],
+  ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Shift pohjassa käsky menee jonoon.'],
+  ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, hyökkää tai hakee sitä, mikä on hiiren kohdalla.'],
   ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
 ];
 const KEYS: readonly [keys: string, what: string][] = [
@@ -34,10 +38,33 @@ function shortcuts(): HTMLElement {
   return h('details', {}, h('summary', {}, 'Pikanäppäimet (vapaaehtoisia)'), list('ohjeet', KEYS));
 }
 
+const CARDS: Record<Faction, { army: string; own: string; kinds: readonly UnitKind[] }> = {
+  brute: { army: 'Voimakkaat ja kalliit joukot', own: 'Lisäksi jätti ja flying wagon', kinds: ['swordsman', 'giant', 'flyingWagon'] },
+  noble: { army: 'Halvat ja heikommat joukot', own: 'Lisäksi vakooja ja M.O.L.E', kinds: ['swordsman', 'spy', 'mole'] },
+};
+/** Kaksi korttia, joista toinen on aina valittuna. Vihollinen saa toisen. */
+class FactionPicker {
+  readonly el: HTMLElement;
+  private cards = new Map<Faction, HTMLButtonElement>();
+  constructor(onpick: (f: Faction) => void) {
+    this.el = h('div', { class: 'puolet', role: 'group', 'aria-label': 'Valitse puolesi' });
+    for (const f of ['brute', 'noble'] as const) {
+      const c = CARDS[f], pictures = c.kinds.map((k) => unitPicture(k, f)).filter((e) => e !== null);
+      const b = h('button', { type: 'button', class: 'puoli', onclick: () => onpick(f) },
+        h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.army), h('span', {}, c.own)),
+        ...(pictures.length ? [h('span', { class: 'kuvat' }, ...pictures)] : []));
+      this.cards.set(f, b);
+      this.el.append(b);
+    }
+  }
+  set(f: Faction): void { for (const [k, b] of this.cards) setAttr(b, 'aria-pressed', String(k === f)); }
+}
+
 export class StartMenu {
   readonly el: HTMLElement;
   private seed: HTMLInputElement;
   private picker: SpeedPicker;
+  private faction: FactionPicker;
   private start: HTMLButtonElement;
   private error = h('p', { class: 'virhe', role: 'alert' });
 
@@ -49,9 +76,11 @@ export class StartMenu {
     this.seed.addEventListener('input', () => { this.settings = { ...this.settings, seed: this.seed.value }; onchange(this.settings); });
     this.picker = new SpeedPicker((speed) => { this.settings = { ...this.settings, speed }; this.picker.set(speed); onchange(this.settings); });
     this.picker.set(settings.speed);
+    this.faction = new FactionPicker((faction) => { this.settings = { ...this.settings, faction }; this.faction.set(faction); onchange(this.settings); });
+    this.faction.set(settings.faction);
     this.start = h('button', { type: 'submit', class: 'paanappi' }, 'Aloita ottelu');
     const form = h('form', {},
-      h('h2', {}, 'Uusi ottelu'),
+      h('h2', {}, 'Ottelu'),
       h('label', { for: 'seed' }, 'Seed'), this.seed,
       h('p', { class: 'selitys' }, 'Samalla seedillä syntyy aina sama kartta.'),
       h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
@@ -61,7 +90,8 @@ export class StartMenu {
     this.el = h('main', { class: 'ruutu alku' },
       h('div', { class: 'pergamentti kortti' },
         h('h1', {}, 'Kings and Sorcerers'),
-        h('p', { class: 'johdanto' }, 'Aluksi sinulla on vain kuningas. Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie lähetti.'),
+        h('p', { class: 'johdanto' }, 'Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie lähetti.'),
+        h('h2', {}, 'Valitse puolesi'), this.faction.el,
         h('div', { class: 'palstat' }, form, helpSection()),
       ));
   }
@@ -75,7 +105,7 @@ export class PauseMenu {
   readonly el: HTMLElement;
   private first: HTMLButtonElement;
   private picker: SpeedPicker;
-  constructor(seed: string, act: { resume(): void; speed(v: number): void; restart(): void; quit(): void }) {
+  constructor(seed: string, faction: Faction, act: { resume(): void; speed(v: number): void; restart(): void; quit(): void }) {
     const copy = button('Kopioi', () => {
       navigator.clipboard?.writeText(seed).then(() => setText(copy.firstElementChild!, 'Kopioitu'), () => setText(copy.firstElementChild!, 'Kopiointi ei onnistunut'));
     });
@@ -87,6 +117,7 @@ export class PauseMenu {
         h('div', { class: 'palstat' },
           h('div', { class: 'pino' }, this.first,
             h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
+            h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[otherFaction(faction)])),
             h('p', { class: 'seed' }, 'Seed ', h('code', {}, seed), copy),
             button('Aloita sama kartta alusta', act.restart),
             button('Lopeta ottelu', act.quit), shortcuts()),
@@ -101,7 +132,7 @@ export class EndScreen {
   readonly el: HTMLElement;
   private truth: HTMLButtonElement;
   private lies = h('div', { class: 'valheet', hidden: true });
-  constructor(o: { won: boolean; reason: string; tick: number; seed: string; reveal(): string[]; fresh(): void; again(): void; quit(): void }) {
+  constructor(o: { won: boolean; reason: string; tick: number; seed: string; faction: Faction; reveal(): string[]; fresh(): void; again(): void; quit(): void }) {
     this.truth = button('Näytä oikea kartta', () => {
       const lies = o.reveal();
       this.lies.replaceChildren(
@@ -117,7 +148,7 @@ export class EndScreen {
       h('div', { class: 'pergamentti kortti' },
         h('h1', {}, o.won ? 'Voitto' : 'Tappio'),
         h('p', { class: 'johdanto' }, o.reason),
-        h('p', {}, 'Kesto ', h('strong', {}, formatTime(o.tick)), ', seed ', h('code', {}, o.seed)),
+        h('p', {}, 'Kesto ', h('strong', {}, formatTime(o.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[o.faction]), ', seed ', h('code', {}, o.seed)),
         this.lies,
         h('div', { class: 'pino' }, this.truth,
           button('Uusi ottelu', o.fresh), button('Sama kartta uudestaan', o.again), button('Alkuvalikkoon', o.quit)),

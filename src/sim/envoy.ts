@@ -6,6 +6,7 @@ import { makeOrder, receiveOrder } from './orders';
 import { findPath, slotsAround } from './path';
 import { centreOf, centreOfTile, nearestMain } from './places';
 import { MAP_SIZE, T, idx, passable, type UnitKind, type Vec } from './types';
+import { drawBuildings } from './scouts';
 import { STATS, isSoldier } from './units';
 import { addUnit, dist, tileOf, vec, type Building, type Unit, type World } from './world';
 import { BUILDINGS } from './data';
@@ -48,7 +49,7 @@ function sendHome(w: World, e: Envoy, u: Unit, main: Building, chart: Uint8Array
 
 /** Pimeä ja rauhallinen paikka sopivan kävelymatkan päässä, mieluiten tutkitun sillan suunnalla. */
 function hidingPlace(w: World, main: Building, towards: Vec): Vec {
-  const lights: { p: Vec; r: number }[] = w.buildings.filter((b) => b.done).map((b) => ({ p: centreOf(b), r: BUILDINGS[b.kind].light }));
+  const lights: { p: Vec; r: number }[] = w.buildings.filter((b) => b.team === 0 && b.done).map((b) => ({ p: centreOf(b), r: BUILDINGS[b.kind].light }));
   for (const u of w.units) if (u.team === 0) lights.push({ p: u, r: STATS[u.kind].sight });
   const foes = w.units.filter((u) => u.team === 1);
   const start = tileOf(slotsAround(w.terrain, centreOf(main), 1)[0]);
@@ -83,6 +84,7 @@ function arrive(w: World, e: Envoy, main: Building): void {
   const looks = walk.filter((_, i) => i % 2 === 0).concat([fake.near, real.near, centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)])]);
   for (const p of looks) drawDisc(sketch, w.terrain, p.x, p.y, sight, w.tick);
   drawDisc(sketch, w.terrain, fake.far.x, fake.far.y, 4, w.tick);
+  for (const p of looks) drawBuildings(w, sketch, p, sight);
   for (const o of w.units) {
     if (o.team === 1 && looks.some((p) => dist(p, o) <= sight)) sketch.marks.set(o.id, { id: o.id, kind: o.kind, x: o.x, y: o.y, tick: w.tick });
   }

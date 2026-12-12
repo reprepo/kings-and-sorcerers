@@ -6,25 +6,41 @@
 // Ankkuri (ax, ay) on kohta, joka osuu ruudun keskelle: puulla tyvi, yksiköllä jalat.
 import '@fontsource/im-fell-english/latin-400.css';
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
-import type { BuildingKind } from '../sim/types';
+import type { BuildingKind, Faction, UnitKind } from '../sim/types';
+import { BUILDINGS } from '../sim/data';
 import * as d from './drawings';
+import * as e from './effects-art';
 import type { Ctx } from './pen';
 import * as s from './structures';
+import * as t from './towers';
+import { drawTroop, type Troop } from './troops';
+import * as w from './workshops';
 
-export const TREES = 6, MOUNTAINS = 5, HOUSES = 4, TUFTS = 3, WAVES = 2, DASHES = 3;
+export const TREES = 6, MOUNTAINS = 5, HOUSES = 4, TUFTS = 3, WAVES = 2, DASHES = 3, TRAILS = 3, BLASTS = 2;
 
 type Look = d.Look;
-type UnitLook = d.UnitLook;
-type Kind = 'commander' | 'worker' | 'swordsman' | 'archer' | 'scout' | 'messenger';
+export type UnitLook = d.UnitLook;
+export type Stage = s.Stage;
+type Side = 'own' | 'enemy';
+/** Nämä näyttävät samalta molemmilla factioneilla. */
+type Shared = 'commander' | 'worker' | 'scout' | 'messenger';
+type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole';
+type Common = Exclude<UnitKind, Shared | Special>;
 export type ArtName =
   | `${'tree' | 'mountain' | 'house' | 'tuft' | 'wave'}.${number}.${Look}`
-  | `keep.enemy.${Look}` | `bridge.${Look}` | `mine.${Look}` | `stump.${Look}`
-  | `building.${BuildingKind}.${s.Stage}.${Look}`
-  | `unit.${Kind}.${UnitLook}` | 'unit.worker.busy' | `unit.worker.${'wood' | 'build'}.${'own' | 'ghost'}`
+  | `bridge.${Look}` | `mine.${Look}` | `stump.${Look}`
+  // Työmaan vaiheet: tontti koon mukaan, muut lajeittain. Valmis rakennus puolen ja joillakin myös factionin mukaan.
+  | `site.${number}.${Look}` | `building.${BuildingKind}.${'frame' | 'almost'}.${Look}`
+  | `building.${BuildingKind}.${Side}.${Look}` | `building.${BuildingKind}.${Faction}.${Side}.${Look}`
+  // Muurin numero: naapurit pohjoisessa 1, idässä 2, etelässä 4, lännessä 8
+  | `wall.${number}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${'low' | Side}.${Look}`
+  | `unit.${Shared | Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}` | 'unit.worker.busy' | `unit.worker.${'wood' | 'build'}.${'own' | 'ghost'}`
+  | `unit.mole.under.${'own' | 'ghost'}`
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
   | 'smoke' | 'dust' | `flame.${number}` | 'ring.building'
-  | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'arrow' | 'impact'
+  | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
+  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
   | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'white' | 'shadow';
 export type GroundName = 'ground.parchment' | 'ground.grass' | 'ground.water';
@@ -41,33 +57,86 @@ interface Def {
 }
 
 const DEFS = new Map<ArtName, Def>();
+const LOOKS = ['ink', 'colour'] as const, SIDES = ['own', 'enemy'] as const, FACTIONS = ['brute', 'noble'] as const;
 const def = (name: ArtName, w: number, h: number, px: number, ax: number, ay: number, tiles: number, draw: Def['draw']): void => {
   DEFS.set(name, { w, h, px, ax: ax / w, ay: ay / h, tiles, draw });
 };
 const times = (n: number, f: (i: number) => void): void => { for (let i = 0; i < n; i++) f(i); };
 
-for (const look of ['ink', 'colour'] as const) {
+for (const look of LOOKS) {
   times(TREES, (i) => def(`tree.${i}.${look}`, 128, 128, 1.25, 64, 112, 1.72, (c) => d.drawTree(c, look, i)));
   times(MOUNTAINS, (i) => def(`mountain.${i}.${look}`, 192, 160, 1.25, 96, 138, 2.1, (c) => d.drawMountain(c, look, i)));
   times(HOUSES, (i) => def(`house.${i}.${look}`, 128, 128, 1.5, 64, 100, 1.75, (c) => d.drawHouse(c, look, i)));
   times(TUFTS, (i) => def(`tuft.${i}.${look}`, 64, 48, 1, 32, 36, 0.6, (c) => d.drawTuft(c, look, i)));
   times(WAVES, (i) => def(`wave.${i}.${look}`, 64, 48, 1, 32, 28, 0.85, (c) => d.drawWave(c, look, i)));
-  def(`keep.enemy.${look}`, 320, 320, 1.2, 160, 200, 4.1, (c) => s.drawKeep(c, look, true));
-  // Rakennuksen ankkuri on sen ruutujen keskikohta.
-  for (const stage of s.STAGES) {
-    for (const kind of ['main', 'barracks'] as const) def(`building.${kind}.${stage}.${look}`, 320, 320, 1.2, 160, 200, 4.1, (c) => s.drawBuilding(c, kind, stage, look));
-    def(`building.farm.${stage}.${look}`, 256, 256, 1.2, 128, 150, 2.9, (c) => s.drawBuilding(c, 'farm', stage, look));
-  }
   def(`mine.${look}`, 256, 256, 1.2, 128, 152, 3, (c) => s.drawMine(c, look));
   def(`stump.${look}`, 64, 48, 1, 32, 38, 0.62, (c) => s.drawStump(c, look));
   def(`bridge.${look}`, 384, 192, 1.1, 192, 96, 4, (c) => d.drawBridge(c, look));
 }
-const SIZE: Record<Kind, number> = { commander: 2.2, worker: 1.65, swordsman: 1.7, archer: 1.7, scout: 1.95, messenger: 1.7 };
-for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
-  for (const kind of ['commander', 'worker', 'swordsman', 'archer', 'scout', 'messenger'] as const) {
-    def(`unit.${kind}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => d.drawUnit(c, kind, look));
+
+// ---- Rakennukset ---- Ankkuri on rakennuksen ruutujen keskikohta.
+interface House { w: number; h: number; ay: number; tiles: number; px: number; perFaction?: boolean; draw: (c: Ctx, st: s.Style, stage: Stage) => void }
+const BIG = { w: 320, h: 320, ay: 200, tiles: 4.1, px: 1.1 }, SMALL = { w: 256, h: 256, ay: 150, tiles: 2.9, px: 1 }, TALL = { w: 256, h: 336, ay: 230, tiles: 2.9, px: 1 };
+const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
+  main: { ...BIG, perFaction: true, draw: s.drawKeep }, barracks: { ...BIG, perFaction: true, draw: s.drawBarracks }, workshop: { ...BIG, perFaction: true, draw: w.drawWorkshop },
+  farm: { ...SMALL, draw: s.drawFarm }, lumberMill: { ...SMALL, draw: w.drawLumberMill }, blacksmith: { ...SMALL, draw: w.drawBlacksmith },
+  scoutTower: { w: 128, h: 288, ay: 222, tiles: 1.45, px: 1.1, draw: t.drawScoutTower },
+  archerTower: { ...TALL, perFaction: true, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
+};
+const isBlock = (kind: BuildingKind): kind is 'wall' | 'gate' => kind === 'wall' || kind === 'gate';
+for (const look of LOOKS) {
+  const plain: s.Style = { look, enemy: false, faction: 'noble' };
+  for (const [kind, f] of Object.entries(HOUSE) as [keyof typeof HOUSE, House][]) {
+    const add = (name: ArtName, st: s.Style, stage: Stage): void => def(name, f.w, f.h, f.px, f.w / 2, f.ay, f.tiles, (c) => f.draw(c, st, stage));
+    // Cannon tower syntyy vain päivittämällä, joten sillä ei ole omia työmaan vaiheita.
+    if (kind === 'main' || kind === 'farm' || kind === 'scoutTower') add(`site.${BUILDINGS[kind].size}.${look}`, plain, 'site');
+    if (kind !== 'cannonTower') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${stage}.${look}`, plain, stage);
+    for (const side of SIDES) {
+      const enemy = side === 'enemy';
+      if (f.perFaction) for (const faction of FACTIONS) add(`building.${kind}.${faction}.${side}.${look}`, { look, enemy, faction }, 'done');
+      else add(`building.${kind}.${side}.${look}`, { ...plain, enemy }, 'done');
+    }
+  }
+  for (const side of ['low', ...SIDES] as const) {
+    const st = { ...plain, enemy: side === 'enemy' }, low = side === 'low';
+    times(16, (m) => def(`wall.${m}.${side}.${look}`, 104, 144, 1.4, 52, 104, 104 / 64, (c) => t.drawWall(c, st, m, low)));
+    for (const way of ['h', 'v'] as const) def(`gate.${way}.${side}.${look}`, 104, 144, 1.4, 52, 104, 104 / 64, (c) => t.drawGate(c, st, way === 'v', low));
   }
 }
+
+/** Rakennuksen kuva. links = muurin naapurit. Vihollisen keskeneräisellä ei ole joukkueen väriä. */
+export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy: boolean, faction: Faction, links = 0): ArtName {
+  const side: Side = enemy ? 'enemy' : 'own';
+  if (stage === 'site') return `site.${BUILDINGS[kind].size}.${look}`;
+  if (isBlock(kind)) {
+    const upright = (links & 5) !== 0 && (links & 10) === 0;
+    return kind === 'wall' ? `wall.${links}.${stage === 'done' ? side : 'low'}.${look}` : `gate.${upright ? 'v' : 'h'}.${stage === 'done' ? side : 'low'}.${look}`;
+  }
+  if (stage !== 'done') return kind === 'cannonTower' ? buildingArt('archerTower', stage, look, enemy, faction) : `building.${kind}.${enemy ? 'frame' : stage}.${look}`;
+  return HOUSE[kind].perFaction ? `building.${kind}.${faction}.${side}.${look}` : `building.${kind}.${side}.${look}`;
+}
+
+// ---- Yksiköt ---- Ankkuri on jalkojen kohdalla.
+const SIZE: Record<Shared, number> = { commander: 2.2, worker: 1.65, scout: 1.95, messenger: 1.7 };
+/** Laatikko w x h, jalat (ax, ay), leveys ruutuina ja piirroksen siirto alas. */
+const TROOP: Record<Troop, { w: number; h: number; ax: number; ay: number; tiles: number; dy?: number }> = {
+  swordsman: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 }, archer: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
+  spearman: { w: 128, h: 160, ax: 62, ay: 144, tiles: 1.75, dy: 32 }, minicommander: { w: 136, h: 160, ax: 72, ay: 144, tiles: 2.15, dy: 32 },
+  cavalry: { w: 176, h: 204, ax: 86, ay: 186, tiles: 2.45, dy: 46 }, catapult: { w: 192, h: 168, ax: 94, ay: 148, tiles: 2.6 },
+  giant: { w: 216, h: 240, ax: 102, ay: 216, tiles: 3 }, flyingWagon: { w: 232, h: 264, ax: 116, ay: 238, tiles: 3.5 },
+  spy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.7 }, mole: { w: 216, h: 168, ax: 98, ay: 148, tiles: 2.7 }, burrowed: { w: 160, h: 104, ax: 80, ay: 70, tiles: 2.1 },
+};
+const troop = (name: ArtName, kind: Troop, faction: Faction, look: UnitLook): void => { const f = TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => drawTroop(c, kind, faction, look, f.dy)); };
+for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
+  for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) def(`unit.${kind}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => d.drawUnit(c, kind, look));
+  for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
+  troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
+  troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
+}
+for (const look of ['own', 'ghost'] as const) troop(`unit.mole.under.${look}`, 'burrowed', 'noble', look);
+const SAME: ReadonlySet<UnitKind> = new Set<UnitKind>(['commander', 'worker', 'scout', 'messenger', 'giant', 'flyingWagon', 'spy', 'mole']);
+/** Yksikön kuva. Osa yksiköistä on samannäköisiä kaikilla. */
+export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtName => (SAME.has(kind) ? `unit.${kind as Shared}.${look}` : `unit.${kind as Common}.${faction}.${look}`);
 // Työnteko: hahmo ilman työkalua, erikseen heilahtava työkalu (ankkuri otteessa) ja lastut. Kantamus kiinnittyy olalle.
 def('unit.worker.busy', 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerBusy', 'own'));
 for (const l of ['own', 'ghost'] as const) {
@@ -82,6 +151,13 @@ def('dust', 64, 64, 1, 32, 32, 1, (c) => s.drawPuff(c, false));
 times(3, (i) => def(`flame.${i}`, 64, 80, 1, 32, 74, 0.8, (c) => s.drawFlame(c, i)));
 def('ring.building', 384, 288, 1, 192, 144, 1, s.drawWideRing);
 def('ring', 128, 80, 1, 64, 40, 1.35, d.drawRing);
+def('badge.mask', 64, 64, 1, 32, 32, 0.55, e.drawMask);
+times(TRAILS, (i) => def(`trail.${i}`, 112, 72, 1, 56, 38, 1.5, (c) => e.drawTrail(c, i)));
+times(BLASTS, (i) => def(`blast.${i}`, 192, 192, 1, 96, 96, 2, (c) => e.drawBlast(c, i)));
+def('clods', 192, 144, 1, 96, 120, 2, e.drawClods);
+def('scorch', 192, 128, 0.7, 96, 64, 2, e.drawScorch);
+def('muzzle', 112, 80, 1, 8, 40, 1.1, e.drawMuzzle);
+for (const b of ['cannon', 'stone', 'bomb'] as const) def(`shot.${b}`, 64, 64, 1, 32, 36, b === 'stone' ? 0.72 : 0.6, (c) => e.drawBall(c, b));
 for (const b of ['question', 'scroll', 'stop'] as const) def(`badge.${b}`, 64, 64, 1, 32, 32, 0.55, (c) => d.drawBadge(c, b));
 def('arrow', 96, 24, 1, 48, 12, 0.95, d.drawArrow);
 def('impact', 96, 96, 1, 48, 48, 0.9, d.drawImpact);
@@ -123,16 +199,15 @@ export interface Piece { texture: Texture; w: number; h: number; ax: number; ay:
 
 export interface Art {
   get(name: ArtName): Piece;
-  names: ArtName[];
   ground: Record<GroundName, CanvasSource>;
-  atlas: CanvasSource;
+  atlases: CanvasSource[];
   destroy(): void;
 }
 
 function canvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
   const el = document.createElement('canvas');
   el.width = w; el.height = h;
-  return [el, el.getContext('2d')!];
+  return [el, el.getContext('2d', { willReadFrequently: true })!]; // piirretään heti suorittimella: muuten työ kasautuu näytönohjaimelle
 }
 
 async function loadImage(name: ArtName | GroundName): Promise<HTMLImageElement | null> {
@@ -143,31 +218,50 @@ async function loadImage(name: ArtName | GroundName): Promise<HTMLImageElement |
   try { await img.decode(); return img; } catch { console.warn(`Kuvaa ei saatu: ${name} (${url})`); return null; }
 }
 
-/** Piirtää kaikki kuvat yhteen atlakseen, jotta ne voi näyttää yhdellä piirtokutsulla. */
+/** Kaikkien kuvien nimet, testisivua varten. */
+export const artNames = (): ArtName[] => [...DEFS.keys()];
+
+/** Piirtää yhden kuvan omalle kankaalleen. */
+export function paint(name: ArtName, scale = 1): HTMLCanvasElement {
+  const f = DEFS.get(name);
+  if (!f) throw new Error(`Kuvaa ei ole: ${name}`);
+  const [el, c] = canvas(Math.round(f.w * f.px * scale), Math.round(f.h * f.px * scale));
+  c.scale(f.px * scale, f.px * scale);
+  f.draw(c);
+  return el;
+}
+
+/** ParticleContainer vaatii, että nämä ovat samassa atlaksessa. */
+const FLAT = /^(tree|mountain|house|tuft|wave|stump|bridge|mine|white|route)/;
+
+/** Piirtää kaikki kuvat muutamaan atlakseen, jotta ne voi näyttää harvoilla piirtokutsuilla. */
 export async function loadArt(): Promise<Art> {
   await document.fonts.load('54px "IM Fell English"').catch(() => undefined);
-  const PAD = 10, WIDTH = 4096;
-  const items = [...DEFS].map(([name, f]) => ({ name, f, w: Math.round(f.w * f.px), h: Math.round(f.h * f.px), x: 0, y: 0 }));
-  items.sort((a, b) => b.h - a.h || b.w - a.w);
+  const PAD = 8, SIZE = 4096;
+  const items = [...DEFS].map(([name, f]) => ({ name, f, flat: FLAT.test(name), w: Math.round(f.w * f.px), h: Math.round(f.h * f.px), x: 0, y: 0, page: 0 }));
+  items.sort((a, b) => Number(b.flat) - Number(a.flat) || b.h - a.h || b.w - a.w);
+  const heights: number[] = [];
   let x = PAD, y = PAD, row = 0;
   for (const it of items) {
-    if (x + it.w + PAD > WIDTH) { x = PAD; y += row + PAD; row = 0; }
+    if (x + it.w + PAD > SIZE || it.h > row && row) { x = PAD; y += row + PAD; row = 0; }
+    if (y + it.h + PAD > SIZE) { x = y = PAD; row = 0; heights.push(0); }
     it.x = x; it.y = y; x += it.w + PAD; row = Math.max(row, it.h);
+    if (!heights.length) heights.push(0);
+    it.page = heights.length - 1; heights[it.page] = Math.max(heights[it.page], y + it.h + PAD);
   }
-  const [sheet, sc] = canvas(WIDTH, y + row + PAD);
-  await Promise.all(items.map(async ({ name, f, w, h, x: ix, y: iy }) => {
-    const img = await loadImage(name);
-    if (img) { sc.drawImage(img, ix, iy, w, h); return; }
-    const [el, c] = canvas(w, h);
-    c.scale(f.px, f.px);
-    f.draw(c);
-    sc.drawImage(el, ix, iy);
-  }));
-  const atlas = new CanvasSource({ resource: sheet, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiply-alpha-on-upload' });
+  const sheets = heights.map((h) => canvas(SIZE, h));
+  const files = await Promise.all(items.map((it) => loadImage(it.name)));
+  let breath = performance.now();
+  for (const [i, { name, w, h, x: ix, y: iy, page }] of items.entries()) {
+    const img = files[i];
+    sheets[page][1].drawImage(img ?? paint(name), ix, iy, w, h);
+    if (performance.now() - breath > 30) { await new Promise((ok) => { setTimeout(ok); }); breath = performance.now(); } // sivu ei jähmety
+  }
+  const atlases = sheets.map(([resource]) => new CanvasSource({ resource, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiply-alpha-on-upload' }));
   const pieces = new Map<ArtName, Piece>();
-  for (const { name, f, w, h, x: ix, y: iy } of items) {
+  for (const { name, f, w, h, x: ix, y: iy, page } of items) {
     pieces.set(name, {
-      texture: new Texture({ source: atlas, frame: new Rectangle(ix, iy, w, h) }),
+      texture: new Texture({ source: atlases[page], frame: new Rectangle(ix, iy, w, h) }),
       w: f.tiles, h: f.tiles * f.h / f.w, ax: f.ax, ay: f.ay,
     });
   }
@@ -179,7 +273,7 @@ export async function loadArt(): Promise<Art> {
     ground[name] = new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', addressMode: 'repeat' });
   }
   return {
-    atlas, ground, names: [...DEFS.keys()],
+    atlases, ground,
     get: (name) => {
       const p = pieces.get(name);
       if (!p) throw new Error(`Kuvaa ei ole: ${name}`);
@@ -187,7 +281,7 @@ export async function loadArt(): Promise<Art> {
     },
     destroy: () => {
       for (const p of pieces.values()) p.texture.destroy();
-      atlas.destroy();
+      for (const a of atlases) a.destroy();
       for (const g of Object.values(ground)) g.destroy();
     },
   };

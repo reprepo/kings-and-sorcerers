@@ -3,17 +3,21 @@
 // &all (kaukaisetkin valittuina)  &nosel  &boss (komentaja kävelee)  &still (ei liikettä)
 // village: tukikohta ja työläiset (&fell puita kaatuu, &grow työmaat etenevät), stages: työmaiden vaiheet, fire: vauriot ja romahdus, big: 150 yksikköä ja 20 rakennusta
 // &place=main|barracks|farm &at=x,y &result=ok|blocked|unknown: sijoitettava rakennus  &building=n (n:s rakennus valittuna)  &art=regex &k=2: vain nimetyt kuvat
+// units: kaikki yksiköt ja muodot (&faction=brute|noble), walls: muurit joka asennossa, siege: piiritys tehosteineen, base: vihollisen tukikohta kartalla ja valossa
+// &drag: vedetty muuri sijoitettavana  &place=scoutTower|archerTower: näkökehä  &icons: käyttöliittymän kuvat
 // &stages: saman jonon joukot eri vaiheissa (ilman muita)
 // &queue: käskyjono lähetettynä, &shift: vielä lähettämättömät vaiheet (molemmat käyvät yhdessä)
 // Hiiri: raahaus siirtää, rulla zoomaa.
-import { loadArt } from '../src/render/art';
+import { artNames, loadArt, paint } from '../src/render/art';
 import { Renderer, type Overlay } from '../src/render/renderer';
 import {
-  ATTACK_AREA_RADIUS, MAP_SIZE, MARK_FADE_TICKS, T, TPS,
-  type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type UnitKind, type Vec,
+  ATTACK_AREA_RADIUS, COMMAND_RADIUS, MAP_SIZE, MARK_FADE_TICKS, T, TPS,
+  type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type UnitKind, type Vec,
 } from '../src/sim/types';
-import { BUILDINGS } from '../src/sim/data';
+import { BUILDINGS, MINI_RADIUS } from '../src/sim/data';
+import { buildingIcon, unitIcon } from '../src/render/icons';
 import { ROWS } from './render-map';
+import { newScene, NEW_SCENES } from './render-2b';
 
 const N = MAP_SIZE, q = new URLSearchParams(location.search), scene = q.get('scene') ?? 'play';
 const num = (k: string, d: number): number => (q.has(k) ? Number(q.get(k)) : d);
@@ -21,12 +25,14 @@ const win = window as never as Record<string, unknown>;
 const truth = Uint8Array.from(ROWS.join(''), (c) => '.t^~=hK'.indexOf(c));
 for (let y = 78; y < 81; y++) truth.fill(T.GRASS, y * N + 77, y * N + 80); // oma päärakennus tulee rakennuslistasta
 for (const [x, y] of [[82, 71], [63, 70], [27, 25], [45, 60]]) for (const i of [y * N + x, (y + 1) * N + x]) truth.fill(T.MINE, i, i + 2);
-const eco = ['village', 'stages', 'fire', 'big'].includes(scene);
-const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7 };
+const eco = ['village', 'stages', 'fire', 'big', ...NEW_SCENES].includes(scene);
+const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7 };
+const faction = (q.get('faction') ?? 'noble') as Faction;
 
 const view: GameView = {
   tick: 4 * MARK_FADE_TICKS, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 76.5 },
-  chart: { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map() },
+  chart: { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map(), buildings: new Map() },
+  faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute', upgrades: { weapons: 0, armor: 0 }, commandAreas: [], enemyBuildings: [], trails: [],
   resources: { gold: 550, wood: 200, foodUsed: 3, foodCap: 10 }, buildings: [],
   chartVersion: 1, lights: [], liveTerrain: new Uint8Array(N * N).fill(T.UNKNOWN), liveTerrainVersion: 1,
   own: [], enemies: [], pending: [], routes: [], log: [], hits: [],
@@ -75,7 +81,7 @@ const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): Ow
   const maxHp = kind === 'commander' ? 500 : 120;
   const u: OwnView = {
     id: id++, kind, x, y, px: x, py: y, hp: maxHp, maxHp, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null, queue: [],
-    live: true, seenAt: view.tick, missing: false, awaiting: false, ...o,
+    live: true, seenAt: view.tick, missing: false, awaiting: false, burrowed: false, ...o,
   };
   view.own.push(u);
   return u;
@@ -165,7 +171,7 @@ if (all) {
 
 // ---- Tukikohta ja työläiset ----
 const growing: BuildingView[] = [], burning: BuildingView[] = [];
-if (eco) {
+if (eco && !NEW_SCENES.includes(scene)) {
   view.own.length = view.enemies.length = view.routes.length = movers.length = 0;
   selected.clear();
   if (scene !== 'big') for (const i of [70, 71, 72, 73].flatMap((y) => [78, 79, 80, 81, 82].map((x) => y * N + x))) view.chart.terrain[i] = truth[i];
@@ -216,6 +222,15 @@ if (eco) {
   }
 }
 
+// ---- Osan 2B näkymät omassa tiedostossaan ----
+let after: ((t: number) => void) | null = null, extraHits: ((tick: number) => HitView[]) | null = null;
+if (NEW_SCENES.includes(scene)) {
+  view.own.length = view.enemies.length = view.routes.length = movers.length = view.buildings.length = 0;
+  view.chart.marks.clear(); selected.clear();
+  view.own.push(boss);
+  ({ after, hits: extraHits } = newScene(scene, { view, truth, own, foe, mark, build, movers, boss, nextId: () => id++, q }));
+}
+
 // Työläiset hakkaavat metsän reunaa: ruutu kerrallaan ruohoksi sekä todellisuudessa että kartalla.
 const FOREST_EDGE: number[] = [];
 for (let y = 62; y < 76; y++) for (let x = 84; x < 94; x++) if (truth[y * N + x] === T.FOREST) FOREST_EDGE.push(y * N + x);
@@ -245,6 +260,8 @@ function step(): void {
   if (q.has('grow')) for (const b of growing) { b.progress = Math.min(1, b.progress + 0.004); b.hp = b.maxHp * (0.1 + 0.9 * b.progress); if (b.progress === 1) b.builders = 0; }
   if (q.has('fell') && view.tick % num('fell', 30) === 0) fellTree();
   view.commander = { x: boss.x, y: boss.y };
+  view.commandAreas = view.own.filter((u) => u.live && (u.kind === 'commander' || u.kind === 'minicommander')).map((u) => ({ x: u.x, y: u.y, px: u.px, py: u.py, r: u.kind === 'commander' ? COMMAND_RADIUS : MINI_RADIUS }));
+  after?.(t);
   let grew = false;
   for (const l of view.lights) {
     for (let y = Math.max(0, Math.floor(l.y - l.r)); y <= Math.min(N - 1, l.y + l.r); y++) for (let x = Math.max(0, Math.floor(l.x - l.r)); x <= Math.min(N - 1, l.x + l.r); x++) {
@@ -254,19 +271,24 @@ function step(): void {
   }
   if (grew) view.liveTerrainVersion++;
   const hits: HitView[] = [];
-  if (scene === 'fire') { if (view.tick % 26 === 0) hits.push({ kind: 'melee', from: { x: 76.4, y: 80 }, to: { x: 77.2, y: 80 } }); }
-  else if (eco) { /* ei taistelua */ } else if (view.tick % 26 === 0) hits.push({ kind: 'melee', from: fighters[0], to: foes[0] }, { kind: 'melee', from: foes[1], to: fighters[1] });
-  if (!eco && view.tick % 26 === 13) hits.push({ kind: 'melee', from: fighters[1], to: foes[1] }, { kind: 'melee', from: foes[0], to: fighters[0] });
-  if (!eco && view.tick % 30 === 5) hits.push({ kind: 'arrow', from: shooter, to: foes[0] });
-  if (!eco && view.tick % 30 === 20) hits.push({ kind: 'arrow', from: foes[2], to: fighters[0] });
-  view.hits = hits;
+  if (scene === 'fire') { if (view.tick % 26 === 0) hits.push({ kind: 'melee', from: { x: 76.4, y: 80 }, to: { x: 77.2, y: 80 }, splash: 0 }); }
+  else if (eco) { /* ei taistelua */ } else if (view.tick % 26 === 0) hits.push({ kind: 'melee', from: fighters[0], to: foes[0], splash: 0 }, { kind: 'melee', from: foes[1], to: fighters[1], splash: 0 });
+  if (!eco && view.tick % 26 === 13) hits.push({ kind: 'melee', from: fighters[1], to: foes[1], splash: 0 }, { kind: 'melee', from: foes[0], to: fighters[0], splash: 0 });
+  if (!eco && view.tick % 30 === 5) hits.push({ kind: 'arrow', from: shooter, to: foes[0], splash: 0 });
+  if (!eco && view.tick % 30 === 20) hits.push({ kind: 'arrow', from: foes[2], to: fighters[0], splash: 0 });
+  view.hits = [...hits, ...(extraHits?.(view.tick) ?? [])];
 }
 
 // Esikatselu valitusta joukosta valesillan (?lieway) tai oikean sillan yli.
 const PREVIEW: Vec[] = (q.has('lieway') ? [[75, 78], [74, 62], [77, 45], [71.5, 30.8], [63.5, 25.8], [61, 31]] : [[75, 78], [70, 73.5], [69, 63.5], [61, 66], [53, 58], [47, 49.5], [38, 49.5], [34, 45]]).map(([x, y]) => ({ x, y }));
 
+/** Lopun totuudessa näkyvä vihollisen linna kartan toisessa kulmassa. */
+function enemyHome(): RevealView['buildings'] {
+  const at: [BuildingKind, number, number][] = [['main', 17, 20], ['barracks', 23, 20], ['farm', 13, 22], ['archerTower', 22, 25], ['wall', 21, 25], ['wall', 20, 25], ['gate', 19, 25], ['wall', 18, 25], ['wall', 17, 25]];
+  return at.map(([kind, x, y], i) => ({ id: 9000 + i, kind, x, y, size: BUILDINGS[kind].size, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [], team: 1 }));
+}
 const reveal: RevealView = {
-  terrain: truth, buildings: view.buildings, fakeBridgeTiles: fakeBridge, fakeMarks, lies: ['Testivalhe'],
+  terrain: truth, buildings: [...view.buildings.map((b) => ({ ...b, team: 0 as const })), ...enemyHome()], fakeBridgeTiles: fakeBridge, fakeMarks, lies: ['Testivalhe'],
   units: [
     ...view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })),
     ...view.enemies.map((u) => ({ team: 1 as const, kind: u.kind, x: u.x, y: u.y })),
@@ -276,15 +298,26 @@ const reveal: RevealView = {
 };
 
 async function main(): Promise<void> {
+  if (q.has('icons')) {
+    document.body.style.cssText = 'overflow:auto;height:auto;background:#3a2a1c';
+    const t = performance.now();
+    for (const f of ['brute', 'noble'] as const) {
+      for (const k of Object.keys(VISION) as UnitKind[]) document.body.append(Object.assign(new Image(64, 64), { src: unitIcon(k, f), title: k }));
+      for (const k of Object.keys(BUILDINGS) as BuildingKind[]) document.body.append(Object.assign(new Image(64, 64), { src: buildingIcon(k, f), title: k }));
+      document.body.append(document.createElement('hr'));
+    }
+    win.iconMs = performance.now() - t; win.ready = true;
+    return;
+  }
   if (q.has('art')) {
-    const art = await loadArt();
-    document.body.style.cssText = `overflow:auto;background:${q.has('paper') ? '#e3cf9f' : '#b9c48a'}`;
-    if (!q.get('art')) document.body.append(art.atlas.resource as HTMLCanvasElement);
-    else for (const name of art.names.filter((n) => new RegExp(q.get('art')!).test(n))) { // ?art=worker näyttää vain nimetyt
-      const f = art.get(name).texture.frame, el = document.createElement('canvas'), k = num('k', 1);
-      el.width = f.width * k; el.height = f.height * k; el.title = name;
-      el.getContext('2d')!.drawImage(art.atlas.resource as HTMLCanvasElement, f.x, f.y, f.width, f.height, 0, 0, el.width, el.height);
-      document.body.append(el);
+    document.body.style.cssText = `overflow:auto;height:auto;background:${q.has('paper') ? '#e3cf9f' : '#b9c48a'}`;
+    if (!q.get('art')) { // atlakset kokonaan ja niiden tekemiseen kulunut aika
+      const t = performance.now(), art = await loadArt();
+      win.artMs = performance.now() - t;
+      for (const a of art.atlases) document.body.append(a.resource as HTMLCanvasElement);
+    } else for (const name of artNames().filter((n) => new RegExp(q.get('art')!).test(n))) { // ?art=worker näyttää vain nimetyt
+      const el = paint(name, num('k', 1));
+      el.title = name; document.body.append(el);
     }
     win.ready = true;
     return;
@@ -301,7 +334,9 @@ async function main(): Promise<void> {
   const place = q.get('place') as BuildingKind | null;
   if (place) {
     const [x, y] = (q.get('at') ?? '74,74').split(',').map(Number);
-    overlay.placing = { kind: place, at: { x, y }, result: (q.get('result') ?? 'ok') as PlaceResult };
+    const result = (q.get('result') ?? 'ok') as PlaceResult, n = q.has('drag') ? 9 : 1;
+    // Vedetty muuri kääntyy kulmassa, ja yksi kohta on varattu.
+    overlay.placing = { kind: place, tiles: Array.from({ length: n }, (_, i) => ({ at: { x: x + Math.min(i, 5), y: y + Math.max(0, i - 5) }, result: n > 1 && i === 3 ? 'blocked' : result })) };
   }
   const pre = q.get('preview') as 'move' | 'attack' | 'fight' | null;
   if (pre) overlay.preview = { kind: pre, path: PREVIEW };

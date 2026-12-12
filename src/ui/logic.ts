@@ -5,8 +5,13 @@ import type { BuildingKind, CommandSpec, OwnView, Stance, UnitKind, UnitState, V
 import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
-export const isSoldier = (k: UnitKind): boolean => k === 'swordsman' || k === 'archer';
-export const isArmed = (k: UnitKind): boolean => isSoldier(k) || k === 'commander';
+const SOLDIERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'mole']);
+export const isSoldier = (k: UnitKind): boolean => SOLDIERS.has(k);
+/** Kuningas ja minikomentajat: joukot heidän lähellään tottelevat heti. */
+export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander';
+export const isArmed = (k: UnitKind): boolean => isSoldier(k) || isLeader(k);
+/** Lentävään osuvat joukoista vain jousimiehet. */
+export const canHit = (k: UnitKind, target: UnitKind): boolean => isArmed(k) && (target !== 'flyingWagon' || k === 'archer');
 /** Lähettejä ei voi valita eikä käskeä. Kaikki muut tottelevat. */
 export const isCommandable = (k: UnitKind): boolean => k !== 'messenger';
 
@@ -14,18 +19,18 @@ export const isCommandable = (k: UnitKind): boolean => k !== 'messenger';
 export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number }
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
-/** Lähin kohde säteen sisällä, tai null. */
-export function pickNearest<U extends { sx: number; sy: number }>(units: readonly U[], sx: number, sy: number, radius: number): U | null {
+/** Lähin kohde säteen sisällä, tai null. tall = montako pikseliä korkea hahmo jatkuu keskikohdasta ylös ja alas. */
+export function pickNearest<U extends { sx: number; sy: number; tall?: number }>(units: readonly U[], sx: number, sy: number, radius: number): U | null {
   let best: U | null = null;
   let bestD = radius * radius;
   for (const u of units) {
-    const d = (u.sx - sx) ** 2 + (u.sy - sy) ** 2;
+    const d = (u.sx - sx) ** 2 + Math.max(0, Math.abs(u.sy - sy) - (u.tall ?? 0)) ** 2;
     if (d <= bestD) { best = u; bestD = d; }
   }
   return best;
 }
 
-/** Laatikon sisällä olevat. Kuningas tulee mukaan vain, jos muita ei ole, jottei häntä lähetetä rintamalle vahingossa.
+/** Laatikon sisällä olevat. Komentajat tulevat mukaan vain, jos muita ei ole, jottei heitä lähetetä rintamalle vahingossa.
  *  Työläiset jäävät pois, jos mukana on sotilaita, jotta työ ei keskeydy vahingossa. Ilman sotilaita työläiset
  *  valitaan ilman scouteja, jotka odottelevat usein samassa paikassa. */
 export function pickBox(units: readonly ScreenUnit[], box: Box): number[] {
@@ -33,7 +38,7 @@ export function pickBox(units: readonly ScreenUnit[], box: Box): number[] {
   const y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
   const inside = units.filter((u) => isCommandable(u.kind) && u.sx >= x0 && u.sx <= x1 && u.sy >= y0 && u.sy <= y1);
   const soldiers = inside.some((u) => isSoldier(u.kind)), workers = !soldiers && inside.some((u) => u.kind === 'worker');
-  const troops = inside.filter((u) => (workers ? u.kind === 'worker' : u.kind !== 'commander' && u.kind !== 'worker'));
+  const troops = inside.filter((u) => (workers ? u.kind === 'worker' : !isLeader(u.kind) && u.kind !== 'worker'));
   return (troops.length ? troops : inside).map((u) => u.id);
 }
 
@@ -54,7 +59,7 @@ export function applySelection(current: ReadonlySet<number>, hit: readonly numbe
 
 export const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>): boolean => a.size === b.size && [...a].every((id) => b.has(id));
 
-/** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Kuningas jää pois. */
+/** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Komentajat jäävät pois. */
 export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u) => isSoldier(u.kind)).map((u) => u.id);
 
 /** Yhteydessä olevat, joilla ei ole tehtävää. */
@@ -69,13 +74,24 @@ export function nextIdle(own: readonly OwnView[], kind: 'scout' | 'worker', sele
   return idle[(at + 1) % idle.length] ?? null;
 }
 
+/** Seuraava komentaja nykyisen valinnan jälkeen: kuningas ensin, sitten minikomentajat. */
+export function nextLeader(own: readonly OwnView[], selected: ReadonlySet<number>): OwnView | null {
+  const all = own.filter((u) => isLeader(u.kind)).sort((a, b) => Number(b.kind === 'commander') - Number(a.kind === 'commander') || a.id - b.id);
+  return all[(all.findIndex((u) => selected.has(u.id)) + 1) % Math.max(1, all.length)] ?? null;
+}
+/** Komentaja, jonka luota lähetti lähtee: lähin tiedetystä paikasta. */
+export function nearestLeader(own: readonly OwnView[], to: Vec): OwnView | null {
+  const d = (u: OwnView): number => Math.hypot(u.x - to.x, u.y - to.y);
+  return own.filter((u) => isLeader(u.kind)).sort((a, b) => d(a) - d(b))[0] ?? null;
+}
+
 // ---- Käskyt ----
-/** Käskyt, joilla on paikka. Nämä voi panna jonoon. Rakennuksen at on vasen yläruutu. */
+/** Käskyt, joilla on paikka. Nämä voi panna jonoon. Rakennuksen at on vasen yläruutu, ja tiles on koko muurilinja. */
 export type StepIntent =
   | { type: 'move' | 'fight'; at: Vec }
   | { type: 'attack'; at: Vec; targetId?: number }
   | { type: 'gather'; at: Vec; what: Resource }
-  | { type: 'build'; building: BuildingKind; at: Vec }
+  | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist'; buildingId: number; at: Vec };
 /** Käskyt, jotka vaikuttavat heti ja koko jonoon. */
 export type Intent =
@@ -83,7 +99,8 @@ export type Intent =
   | { type: 'query' }
   | { type: 'stance'; stance: Stance }
   | { type: 'fightMode'; on: boolean }
-  | { type: 'returnHome'; on: boolean };
+  | { type: 'returnHome'; on: boolean }
+  | { type: 'burrow'; on: boolean };
 
 export function clampToMap(p: Vec): Vec {
   const c = (v: number): number => Math.min(MAP_SIZE - 0.5, Math.max(0.5, v));
@@ -100,6 +117,7 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (type === 'attack' || type === 'stance' || type === 'fightMode') return isArmed(u.kind);
     if (type === 'fight') return true; // scoutit ja työläiset kulkevat mukana
     if (type === 'query') return !u.live;
+    if (type === 'burrow') return u.kind === 'mole';
     return true;
   });
 }
@@ -115,8 +133,12 @@ export function buildCommand(units: readonly OwnView[], intent: Intent): Command
     case 'stance': return { ...spec, kind: 'none', stance: intent.stance };
     case 'fightMode': return { ...spec, kind: 'none', fight: intent.on };
     case 'returnHome': return { ...spec, kind: 'none', returnHome: intent.on };
+    case 'burrow': return { ...spec, kind: 'none', burrow: intent.on };
   }
 }
+
+/** Valittu nappi uuden painalluksen jälkeen: sama nappi peruu valinnan, mutta Shift pohjassa (keep) jatkaa jonoa. */
+export const pressed = <T>(current: T | null, button: T, keep: boolean): T | null => (current === button && !keep ? null : button);
 
 // ---- Reitin esikatselu ----
 /** Päättyykö kartasta laskettu reitti selvästi muualle kuin pyydettiin. Hyökkäykselle riittää, että alueelle pääsee. */
@@ -127,7 +149,7 @@ export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['typ
 
 // ---- Valinnan yhteenveto paneelia varten ----
 /** Vielä vahvistamattomat pyynnöt: mitä kaukaisen joukon tilaksi on käsketty. */
-export interface Requested { stance?: Stance; fight?: boolean; returnHome?: boolean }
+export interface Requested { stance?: Stance; fight?: boolean; returnHome?: boolean; burrow?: boolean }
 export type Tally = 'all' | 'some' | 'none';
 export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
 /** Mitä joukko tekee pelaajalle näytettynä: työ kertoo enemmän kuin liikkuminen. */
@@ -144,10 +166,12 @@ export interface Summary {
   stance: Record<Stance, { count: number; tally: Tally; onWay: number }>;
   fight: Switch;
   returnHome: Switch;
+  burrow: Switch; // vain M.O.L.E:t
 }
 
 export const STANCES: readonly Stance[] = ['fireAtWill', 'whenAttacked', 'dontAttack'];
-const KIND_ORDER: readonly UnitKind[] = ['commander', 'swordsman', 'archer', 'scout', 'worker', 'messenger'];
+export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult',
+  'giant', 'flyingWagon', 'mole', 'spy', 'scout', 'worker'];
 const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'gold', 'wood', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 
@@ -158,8 +182,8 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     const count = armed.filter((u) => u.stance === s).length;
     return { count, tally: tally(count, armed.length), onWay: req.filter((r) => r?.stance === s).length };
   };
-  const toggle = (of: readonly OwnView[], key: 'fight' | 'returnHome'): Switch => {
-    const count = of.filter((u) => u[key]).length, asked = of.map((u) => requested.get(u.id)?.[key]);
+  const toggle = (of: readonly OwnView[], key: 'fight' | 'returnHome' | 'burrow'): Switch => {
+    const count = of.filter((u) => u[key === 'burrow' ? 'burrowed' : key]).length, asked = of.map((u) => requested.get(u.id)?.[key]);
     return {
       count, of: of.length, tally: tally(count, of.length),
       onWayOn: asked.filter((v) => v === true).length, onWayOff: asked.filter((v) => v === false).length,
@@ -179,6 +203,7 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     stance: { fireAtWill: stanceOf('fireAtWill'), whenAttacked: stanceOf('whenAttacked'), dontAttack: stanceOf('dontAttack') },
     fight: toggle(armed, 'fight'),
     returnHome: toggle(units, 'returnHome'),
+    burrow: toggle(units.filter((u) => u.kind === 'mole'), 'burrow'),
   };
 }
 
@@ -189,16 +214,21 @@ export function nextFight(units: readonly OwnView[], requested: ReadonlyMap<numb
 export function nextReturnHome(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
   return !units.every((u) => requested.get(u.id)?.returnHome ?? u.returnHome);
 }
+/** Kaivautuminen: kaikki nousevat vasta, kun kaikki ovat maan alla. */
+export function nextBurrow(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
+  return !units.filter((u) => u.kind === 'mole').every((u) => requested.get(u.id)?.burrow ?? u.burrowed);
+}
 
 /** Kirjaa kaukaisille lähetetyn tilan muutoksen. */
 export function noteRequest(requested: Map<number, Requested>, own: readonly OwnView[], spec: CommandSpec): void {
-  if (spec.stance === undefined && spec.fight === undefined && spec.returnHome === undefined) return;
+  if (spec.stance === undefined && spec.fight === undefined && spec.returnHome === undefined && spec.burrow === undefined) return;
   for (const u of own) {
     if (u.live || !spec.unitIds.includes(u.id)) continue;
     const r: Requested = { ...requested.get(u.id) };
     if (spec.stance !== undefined) r.stance = spec.stance;
     if (spec.fight !== undefined) r.fight = spec.fight;
     if (spec.returnHome !== undefined) r.returnHome = spec.returnHome;
+    if (spec.burrow !== undefined) r.burrow = spec.burrow;
     requested.set(u.id, r);
   }
 }
@@ -214,6 +244,7 @@ export function pruneRequests(requested: Map<number, Requested>, own: readonly O
     if (r.stance === u.stance) delete r.stance;
     if (r.fight === u.fight) delete r.fight;
     if (r.returnHome === u.returnHome) delete r.returnHome;
+    if (r.burrow === u.burrowed) delete r.burrow;
     if (!Object.keys(r).length) requested.delete(id);
   }
 }

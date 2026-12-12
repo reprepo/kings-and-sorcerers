@@ -3,6 +3,7 @@ import { Renderer } from '../render/renderer';
 import { randomSeed } from './logic';
 import { Match } from './match';
 import { StartMenu } from './menus';
+import type { Faction } from '../sim/types';
 import { loadSettings, saveSettings } from './settings';
 
 declare global {
@@ -18,22 +19,22 @@ export class App {
   constructor(private host: HTMLElement, private ui: HTMLElement) {
     this.renderer = Renderer.create(host);
     this.renderer.catch(() => { /* kerrotaan, kun ottelua yritetään aloittaa */ });
-    this.menu = new StartMenu(this.settings, (s) => { this.settings = s; saveSettings(s); }, (seed) => void this.start(seed));
+    this.menu = new StartMenu(this.settings, (s) => { this.settings = s; saveSettings(s); }, (seed) => void this.start(seed, this.settings.faction));
     ui.append(this.menu.el);
     this.menu.focus();
   }
 
-  private async start(seed: string): Promise<void> {
+  private async start(seed: string, faction: Faction): Promise<void> {
     this.menu.busy(true);
     try {
       const renderer = await this.renderer;
       await new Promise((r) => setTimeout(r, 20)); // napin teksti ehtii näkyviin ennen kartan luontia
       this.match?.destroy();
       this.match = null;
-      const match = new Match(seed || randomSeed(), this.settings.speed, renderer, this.host, {
+      const match = new Match(seed || randomSeed(), faction, this.settings.speed, renderer, this.host, {
         speed: (v) => this.setSpeed(v),
-        restart: (s) => void this.start(s),
-        fresh: () => void this.start(''),
+        restart: (s) => void this.start(s, faction),
+        fresh: () => void this.start('', faction),
         quit: () => this.quit(),
       });
       this.match = match;

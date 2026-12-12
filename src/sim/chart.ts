@@ -6,6 +6,7 @@ export function emptyChart(): Chart {
     terrain: new Uint8Array(size).fill(T.UNKNOWN),
     seenAt: new Int32Array(size).fill(-1),
     marks: new Map(),
+    buildings: new Map(),
   };
 }
 
@@ -46,6 +47,15 @@ export function mergeChart(into: Chart, sketch: Chart): { newTiles: number; newM
       into.marks.delete(id);
       changed = true;
     }
+  }
+  for (const [id, b] of into.buildings) {
+    if (!sketch.buildings.has(id) && seenAtPoint(sketch, b.x + b.size / 2, b.y + b.size / 2) > b.tick) { into.buildings.delete(id); changed = true; }
+  }
+  for (const [id, b] of sketch.buildings) {
+    const old = into.buildings.get(id);
+    if (old ? b.tick <= old.tick : seenAtPoint(into, b.x + b.size / 2, b.y + b.size / 2) > b.tick) continue;
+    if (!old || old.kind !== b.kind) changed = true;
+    into.buildings.set(id, { ...b });
   }
   for (const [id, mark] of sketch.marks) {
     const old = into.marks.get(id);

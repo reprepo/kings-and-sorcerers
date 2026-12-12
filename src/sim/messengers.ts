@@ -17,6 +17,13 @@ const ROUTE_SAMPLE = 6;     // reitiltä katsotaan piste näin monen ruudun väl
 const REJECT_TICKS = 60;
 const STRAGGLER_RADIUS = 15; // löytyneen ryhmän puuttuvia etsitään vain näin läheltä
 
+/** Kuningas tai lähin elossa oleva minikomentaja. */
+export function nearestChief(w: World, at: Vec, team: Unit['team'] = 0): Unit {
+  let best = w.commanders[team], bestD = dist(best, at);
+  for (const u of w.units) if (u.kind === 'minicommander' && u.team === team && !u.dead && dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
+  return best;
+}
+
 export function sendCourier(w: World, commander: Unit, order: Order, targets: { id: number; at: Vec; route: RouteLeg[] }[]): Unit {
   const u = addUnit(w, commander.team, 'messenger', commander, order.chart.slice());
   u.claimed = order.chart;
@@ -67,9 +74,9 @@ export function courierStep(w: World, u: Unit): boolean {
     }
   }
   if (!c.home) { c.home = true; halt(u); }
-  const chief = w.commanders[u.team];
+  const chief = nearestChief(w, u);
   if (dist(u, chief) <= HOME_RADIUS) return true;
-  if (!u.goal || dist(u.goal, chief) > 1.5) plan(w, u, vec(chief)); // tietää aina, missä komentaja on
+  if (!u.goal || dist(u.goal, chief) > 1.5) plan(w, u, vec(chief)); // tietää aina, missä komentajat ovat
   if (follow(w, u)) halt(u);
   return false;
 }
@@ -82,7 +89,7 @@ function deliverNearby(w: World, u: Unit, c: Courier): void {
     receiveOrder(w, t, c.order);
     c.reports.push({
       unitId: t.id, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(t),
-      stance: t.stance, fight: t.fight, returnHome: t.returnHome, job: jobOf(t), carrying: t.carrying,
+      stance: t.stance, fight: t.fight, returnHome: t.returnHome, burrowed: t.burrowed, job: jobOf(t), carrying: t.carrying,
       tick: w.tick, ahead: aheadOf(w, t), trip: tripOf(w, t, t), queue: t.queue.slice(),
     });
     c.found.push({ leg: lastLeg(c.todo[i]), x: t.x, y: t.y });

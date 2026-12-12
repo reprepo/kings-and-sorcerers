@@ -1,5 +1,6 @@
 // Koodilla piirretyt rakennukset, niiden työmaat ja kultakaivos. Vain art.ts käyttää näitä.
-import type { BuildingKind } from '../sim/types';
+// Pajat ovat tiedostossa workshops.ts, tornit ja muurit tiedostossa towers.ts.
+import type { Faction } from '../sim/types';
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, rand, type Ctx, type Pt } from './pen';
 
@@ -7,12 +8,21 @@ import { Pen, rand, type Ctx, type Pt } from './pen';
 export const STAGES = ['site', 'frame', 'almost', 'done'] as const;
 export type Stage = (typeof STAGES)[number];
 
-const TIMBER = '#b98a54', PLANK = '#d0a468', EARTH = '#b7935f', STONE = '#cfc4ab', TEAM = '#3465a8', WALL = '#efe0bd', SIDE = '#d3bd92';
+export const TIMBER = '#b98a54', PLANK = '#d0a468', STONE = '#cfc4ab', WALL = '#efe0bd', SIDE = '#d3bd92';
+const EARTH = '#b7935f', TEAM = '#3465a8';
+
+/** Kenen rakennus ja millä tyylillä. */
+export interface Style { look: Look; enemy: boolean; faction: Faction }
+/** Joukkueen väri, katon väri ja katon varjostusviivat. Kartalla vihollinen on punertavaa mustetta. */
+export function teamTone({ look, enemy }: Style): { team: string; roof: string; lines: string } {
+  if (look === 'ink') return enemy ? { team: '#b0473a', roof: '#dfae93', lines: INK } : { team: '#5a7396', roof: '#c5c5b4', lines: INK };
+  return enemy ? { team: '#b23a2c', roof: '#b23a2c', lines: 'rgba(64,14,10,.55)' } : { team: TEAM, roof: TEAM, lines: 'rgba(18,30,60,.55)' };
+}
 
 /** Musteella paperin väri, muuten annettu väri. */
-const tone = (look: Look, color: string): string => (look === 'ink' ? PAPER : color);
+export const tone = (look: Look, color: string): string => (look === 'ink' ? PAPER : color);
 
-function merlons(x0: number, x1: number, y: number, n: number, h: number): Pt[] {
+export function merlons(x0: number, x1: number, y: number, n: number, h: number): Pt[] {
   const pts: Pt[] = [], w = (x1 - x0) / (n * 2 - 1);
   for (let i = 0; i < n * 2 - 1; i++) {
     const yy = i % 2 ? y : y - h;
@@ -22,7 +32,7 @@ function merlons(x0: number, x1: number, y: number, n: number, h: number): Pt[] 
 }
 
 /** Keskeneräisen muurin portaittainen yläreuna. */
-function courses(p: Pen, x0: number, x1: number, y: number, n: number): Pt[] {
+export function courses(p: Pen, x0: number, x1: number, y: number, n: number): Pt[] {
   const pts: Pt[] = [], w = (x1 - x0) / n;
   for (let i = 0; i < n; i++) {
     const yy = y - Math.floor(p.r() * 3) * 6;
@@ -31,12 +41,12 @@ function courses(p: Pen, x0: number, x1: number, y: number, n: number): Pt[] {
   return pts;
 }
 
-function bar(p: Pen, look: Look, a: Pt, b: Pt, w: number, color = PLANK): void {
+export function bar(p: Pen, look: Look, a: Pt, b: Pt, w: number, color = PLANK): void {
   p.line([a, b], w + 4.4, INK, 0); p.line([a, b], w, tone(look, color), 0);
 }
 
 /** Rakennusteline: pystypuut, kulkutasot, ristituet ja tikkaat. */
-function scaffold(p: Pen, look: Look, x0: number, x1: number, y0: number, y1: number, levels: number, ladder = true): void {
+export function scaffold(p: Pen, look: Look, x0: number, x1: number, y0: number, y1: number, levels: number, ladder = true): void {
   const n = Math.max(1, Math.round((x1 - x0) / 46));
   bar(p, look, [x0, y1 - 4], [x0 + (x1 - x0) / n, y0 + (y1 - y0) / levels], 2.4, TIMBER);
   for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n; bar(p, look, [x, y1], [x, y0 - 10], 4.2, TIMBER); }
@@ -47,18 +57,18 @@ function scaffold(p: Pen, look: Look, x0: number, x1: number, y0: number, y1: nu
   for (let y = y1 - 8; y > top + 4; y -= 10) p.line([[lx + 3, y], [lx + 15, y]], 3);
 }
 
-function plankPile(p: Pen, look: Look, x: number, y: number, n = 3): void {
+export function plankPile(p: Pen, look: Look, x: number, y: number, n = 3): void {
   for (let i = 0; i < n; i++) {
     const yy = y - i * 8, d = (i % 2) * 5;
     p.shape([[x + d, yy], [x + d + 2, yy - 8], [x + 50 + d, yy - 10], [x + 50 + d, yy - 2]], tone(look, i % 2 ? PLANK : '#c08f55'), 2.6, INK, 0.05);
   }
 }
-function stonePile(p: Pen, look: Look, x: number, y: number): void {
+export function stonePile(p: Pen, look: Look, x: number, y: number): void {
   for (const [dx, dy] of [[0, 0], [17, 1], [33, 0], [8, -12], [25, -12]]) {
     p.shape([[x + dx - 8, y + dy], [x + dx - 8, y + dy - 12], [x + dx + 8, y + dy - 13], [x + dx + 9, y + dy]], tone(look, STONE), 2.6, INK, 0.2);
   }
 }
-function earth(p: Pen, look: Look, x: number, y: number, rx: number, ry: number): void {
+export function earth(p: Pen, look: Look, x: number, y: number, rx: number, ry: number): void {
   const pts: Pt[] = [];
   for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2, k = 0.92 + p.r() * 0.12; pts.push([x + Math.cos(a) * rx * k, y + Math.sin(a) * ry * k]); }
   p.shape(pts, look === 'ink' ? 'rgba(224,202,152,.8)' : EARTH, 0);
@@ -69,7 +79,7 @@ function earth(p: Pen, look: Look, x: number, y: number, rx: number, ry: number)
 }
 
 /** Tontti: paalut ja naru, perustuskivet ja tarvikkeet. x0..x1, y0..y1 = rakennuksen ruudut. */
-function site(p: Pen, look: Look, x0: number, y0: number, x1: number, y1: number): void {
+export function site(p: Pen, look: Look, x0: number, y0: number, x1: number, y1: number): void {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0, big = w > 200;
   earth(p, look, cx, cy + 4, w * 0.56, h * 0.53);
   // Perustusten kaivanto ja ensimmäiset kivet
@@ -97,12 +107,11 @@ function site(p: Pen, look: Look, x0: number, y0: number, x1: number, y1: number
 
 // ---- Linna ---- (laatikko 320 x 320, keskikohta 160, 200)
 
-export function drawKeep(c: Ctx, look: Look, enemy: boolean, stage: Stage = 'done'): void {
-  const ink = look === 'ink', low = stage === 'frame', done = stage === 'done';
+export function drawKeep(c: Ctx, st: Style, stage: Stage): void {
+  const { look, enemy } = st, ink = look === 'ink', low = stage === 'frame', done = stage === 'done';
   const p = new Pen(c, enemy ? 171 : 170, INK, 1.1);
   const stone = ink ? PAPER : enemy ? '#b3a495' : STONE, dark = ink ? PAPER : enemy ? '#8a7a6d' : '#a3977d';
-  const team = enemy ? (ink ? '#b0473a' : '#b23a2c') : (ink ? '#5a7396' : TEAM);
-  const roof = ink ? (enemy ? '#dfae93' : '#c5c5b4') : team;
+  const { team, roof } = teamTone(st);
   if (stage === 'site') { site(p, look, 48, 88, 272, 296); return; }
   if (!done) earth(p, look, 160, 206, 142, 100);
   if (!ink) shade(c, 164, 268, 150, 34, 0.3);
@@ -170,7 +179,41 @@ export function drawKeep(c: Ctx, look: Look, enemy: boolean, stage: Stage = 'don
     for (let i = 0; i < 4; i++) p.line([[148 + i * 8, 216], [148 + i * 8, 272]], 2, ink ? PAPER : '#85603a');
     p.line([[140, 244], [180, 244]], 2, ink ? PAPER : '#85603a');
   }, 0.3);
-  if (!done) { scaffold(p, look, 240, 296, 196, 284, 2); stonePile(p, look, 88, 296); }
+  if (!done) { scaffold(p, look, 240, 296, 196, 284, 2); stonePile(p, look, 88, 296); return; }
+  if (st.faction === 'brute') { // kallo portin yllä, tukit ja piikit muurin juurella
+    skull(p, look, 160, 205, 1.1);
+    for (const x of [66, 84, 102, 218, 236, 254]) stake(p, look, x, 284, x + (x < 160 ? -9 : 9), 244);
+    for (const [x, y] of [[52, 172], [268, 172]]) for (const f of [-1, 1] as const) tusk(p, look, x + f * 25, y + 8, f);
+  } else { // kultaiset huiput ja pitkät viirit
+    for (const [x, y] of [[68, 48], [252, 48], [52, 114], [268, 114]]) p.oval(x, y, 5, 5, gold(look), 2.6);
+    for (const x of [84, 236]) pennon(p, st, x, 226);
+    p.oval(160, 110, 10, 10, gold(look), 2.8); p.oval(160, 110, 5.6, 5.6, ink ? INK : '#4a5d73', 1.8);
+  }
+}
+
+// ---- Factionin koristeet ----
+
+const gold = (look: Look): string => tone(look, '#eebf3f');
+export function skull(p: Pen, look: Look, x: number, y: number, s: number): void {
+  tusk(p, look, x - 9 * s, y - 3 * s, -1, s * 1.1); tusk(p, look, x + 9 * s, y - 3 * s, 1, s * 1.1);
+  p.shape([[x - 11 * s, y - 4 * s], [x - 7 * s, y - 12 * s], [x + 7 * s, y - 12 * s], [x + 11 * s, y - 4 * s], [x + 6 * s, y + 5 * s], [x + 4 * s, y + 12 * s], [x - 4 * s, y + 12 * s], [x - 6 * s, y + 5 * s]], tone(look, '#f3e8cb'), 2.8, INK, 0.5);
+  for (const d of [-4.5, 4.5]) p.oval(x + d * s, y - 2 * s, 2.6 * s, 3.2 * s, INK);
+}
+export function tusk(p: Pen, look: Look, x: number, y: number, dir: 1 | -1, s = 1): void {
+  p.shape([[x, y + 5 * s], [x + dir * 13 * s, y], [x + dir * 18 * s, y - 14 * s], [x + dir * 9 * s, y - 8 * s], [x, y - 5 * s]], tone(look, '#f3e8cb'), 2.6, INK, 0.6);
+}
+/** Teroitettu paalu. */
+export function stake(p: Pen, look: Look, x: number, y: number, tx: number, ty: number): void {
+  p.shape([[x - 5, y], [tx - 4.5, ty + 10], [tx, ty], [tx + 4.5, ty + 10], [x + 5, y]], tone(look, '#a3713f'), 2.8, INK, 0.05);
+}
+/** Seinästä riippuva kaksikärkinen viiri. */
+export function pennon(p: Pen, st: Style, x: number, y: number, s = 1): void {
+  p.shape([[x - 9 * s, y], [x + 9 * s, y], [x + 9 * s, y + 34 * s], [x, y + 26 * s], [x - 9 * s, y + 34 * s]], teamTone(st).team, 2.6, INK, 0.05);
+  p.line([[x - 10 * s, y], [x + 10 * s, y]], 4.6, INK); p.line([[x - 9 * s, y], [x + 9 * s, y]], 2, gold(st.look)); p.oval(x, y + 13 * s, 3.4 * s, 3.4 * s, gold(st.look), 1.4);
+}
+export function banner(p: Pen, st: Style, x: number, y: number, h: number, s = 1): void {
+  p.line([[x, y], [x, y - h]], 3.6);
+  p.shape([[x + 1, y - h], [x + 20 * s, y - h + 4 * s], [x + 40 * s, y - h - 1], [x + 31 * s, y - h + 12 * s], [x + 40 * s, y - h + 25 * s], [x + 19 * s, y - h + 24 * s], [x + 1, y - h + 21 * s]], teamTone(st).team, 3, INK, 0.4);
 }
 
 // ---- Parakit ---- (laatikko 320 x 320, keskikohta 160, 200)
@@ -181,10 +224,10 @@ function spear(p: Pen, look: Look, a: Pt, b: Pt): void {
   p.shape([[b[0] - uy * 5, b[1] + ux * 5], [b[0] + ux * 17, b[1] + uy * 17], [b[0] + uy * 5, b[1] - ux * 5]], tone(look, '#cdd4d8'), 2.4, INK, 0.1);
 }
 
-function drawBarracks(c: Ctx, look: Look, stage: Stage): void {
-  const ink = look === 'ink', p = new Pen(c, 190, INK, 1), frame = stage === 'frame', done = stage === 'done';
+export function drawBarracks(c: Ctx, st: Style, stage: Stage): void {
+  const { look } = st, ink = look === 'ink', p = new Pen(c, 190, INK, 1), frame = stage === 'frame', done = stage === 'done';
   if (stage === 'site') { site(p, look, 48, 88, 272, 296); return; }
-  const roof = ink ? '#c5c5b4' : TEAM, team = ink ? '#5a7396' : TEAM;
+  const { roof, team, lines } = teamTone(st);
   earth(p, look, 160, 250, 146, 56);
   if (!ink) shade(c, 170, 254, 138, 26, 0.3);
 
@@ -222,16 +265,16 @@ function drawBarracks(c: Ctx, look: Look, stage: Stage): void {
       for (let j = 1; j < 5; j++) {
         const t = j / 5, a: Pt = [ridge[0][0] + (eaves[0][0] - ridge[0][0]) * t, ridge[0][1] + (eaves[0][1] - ridge[0][1]) * t];
         const b: Pt = [ridge[1][0] + (eaves[1][0] - ridge[1][0]) * t, ridge[1][1] + (eaves[1][1] - ridge[1][1]) * t];
-        p.line([a, b], 1.9, ink ? INK : 'rgba(18,30,60,.55)');
-        for (let i = 0; i < 12; i++) { const u = (i + (j % 2) * 0.5) / 12, x = a[0] + (b[0] - a[0]) * u, y = a[1] + (b[1] - a[1]) * u; p.line([[x, y], [x + 5, y + 10]], 1.5, ink ? INK : 'rgba(18,30,60,.45)'); }
+        p.line([a, b], 1.9, lines);
+        for (let i = 0; i < 12; i++) { const u = (i + (j % 2) * 0.5) / 12, x = a[0] + (b[0] - a[0]) * u, y = a[1] + (b[1] - a[1]) * u; p.line([[x, y], [x + 5, y + 10]], 1.5, lines); }
       }
-      if (!ink) { p.line([[86, 89], [246, 81]], 6, 'rgba(190,215,250,.5)'); p.shape([[210, 70], [300, 70], [300, 170], [262, 166]], 'rgba(15,25,60,.22)', 0, INK, 0); }
+      if (!ink) { p.line([[86, 89], [246, 81]], 6, st.enemy ? 'rgba(255,200,180,.45)' : 'rgba(190,215,250,.5)'); p.shape([[210, 70], [300, 70], [300, 170], [262, 166]], 'rgba(20,15,30,.2)', 0, INK, 0); }
     }, 0.02);
   } else {
     for (let i = 0; i < 6; i++) { const t = i / 5; bar(p, look, [ridge[0][0] + (ridge[1][0] - ridge[0][0]) * t, ridge[0][1] - 8 * t], [eaves[0][0] + (eaves[1][0] - eaves[0][0]) * t, eaves[0][1] - 10 * t], 4, TIMBER); }
     bar(p, look, [108, 122], [268, 114], 4); bar(p, look, ridge[0], ridge[1], 5);
     p.within([[82, 84], [156, 80], [176, 118], [190, 120], [202, 162], [134, 166]], roof, 3.6, () => {
-      for (let j = 1; j < 5; j++) p.line([[84 + j * 10, 84 + j * 16], [210 + j * 10, 78 + j * 16]], 1.9, ink ? INK : 'rgba(18,30,60,.55)');
+      for (let j = 1; j < 5; j++) p.line([[84 + j * 10, 84 + j * 16], [210 + j * 10, 78 + j * 16]], 1.9, lines);
     }, 0.02);
   }
   bar(p, look, [84, 82], [28, 168], 5.5, '#8a5f35'); bar(p, look, [84, 82], [134, 168], 5.5, '#8a5f35');
@@ -259,12 +302,20 @@ function drawBarracks(c: Ctx, look: Look, stage: Stage): void {
   bar(p, look, [222, 298], [232, 262], 3.6, TIMBER); bar(p, look, [256, 297], [246, 262], 3.6, TIMBER);
   p.oval(239, 262, 23, 24, tone(look, '#f4ead0'), 3.4); p.oval(239, 262, 15, 16, ink ? null : '#c4402f', 2.2); p.oval(239, 262, 7, 7.5, tone(look, '#f4d34e'), 2);
   p.line([[258, 238], [242, 259]], 4); p.line([[262, 240], [257, 233]], 3.4, ink ? INK : '#f6ecd0');
+  if (st.faction === 'brute') { // sarvet päädyssä ja talja katolla
+    skull(p, look, 85, 92, 1.5);
+    p.shape([[150, 92], [168, 86], [190, 92], [214, 88], [226, 100], [218, 116], [228, 130], [206, 130], [190, 138], [174, 130], [156, 134], [160, 116]], tone(look, '#8f6c48'), 3, INK, 0.6);
+    if (!ink) for (const [x, y] of [[170, 100], [190, 108], [208, 102], [182, 122], [206, 120]]) p.line([[x, y], [x + 4, y + 8]], 2.2, '#5e4630');
+  } else { // viirit pitkällä sivulla ja kultanuppi
+    pennon(p, st, 168, 168, 0.85); pennon(p, st, 240, 163, 0.85);
+    p.oval(84, 78, 6, 6, gold(look), 2.8); p.oval(246, 22, 4.6, 4.6, gold(look), 2.4);
+  }
 }
 
 // ---- Maatila ---- (laatikko 256 x 256, keskikohta 128, 150)
 
-function drawFarm(c: Ctx, look: Look, stage: Stage): void {
-  const ink = look === 'ink', p = new Pen(c, 200, INK, 0.9), frame = stage === 'frame', done = stage === 'done';
+export function drawFarm(c: Ctx, st: Style, stage: Stage): void {
+  const { look } = st, ink = look === 'ink', p = new Pen(c, 200, INK, 0.9), frame = stage === 'frame', done = stage === 'done';
   if (stage === 'site') { site(p, look, 36, 62, 220, 238); return; }
   earth(p, look, 128, 168, 108, 76);
   // Viljapelto edessä oikealla
@@ -318,8 +369,9 @@ function drawFarm(c: Ctx, look: Look, stage: Stage): void {
     for (let i = 0; i < 46; i++) { const u = r(), v = r(), x = 56 + u * 94 + v * 36, y = 60 - u * 8 + v * 62; p.line([[x, y], [x + 5, y + 10]], 1.5, ink ? INK : 'rgba(120,76,22,.6)'); }
   }, 0.5);
   p.line([[58, 60], [28, 128]], 9.5); p.line([[58, 61], [29, 126]], 5, tone(look, '#c79638'));
-  p.within([[48, 188], [48, 154], [54, 147], [62, 147], [69, 154], [69, 190]], ink ? '#5a4029' : TEAM, 2.8, () => { if (done) p.line([[58, 144], [58, 192]], 1.8, ink ? PAPER : '#1f4274'); }, 0.2);
+  p.within([[48, 188], [48, 154], [54, 147], [62, 147], [69, 154], [69, 190]], teamTone(st).team, 2.8, () => { if (done) p.line([[58, 144], [58, 192]], 1.8, ink ? PAPER : INK); }, 0.2);
   if (!done) { scaffold(p, look, 148, 188, 104, 196, 2, false); plankPile(p, look, 40, 222, 3); return; }
+  if (st.enemy) banner(p, st, 146, 56, 40, 0.62);
   // Heinäkasa ja aita
   p.within([[14, 226], [20, 202], [36, 190], [54, 194], [68, 210], [74, 228], [44, 233]], tone(look, '#e9c35a'), 3.2, () => {
     for (let i = 0; i < 12; i++) { const x = 20 + p.r() * 46, y = 198 + p.r() * 28; p.line([[x, y], [x + (x - 44) * 0.25, y + 10]], 1.5, ink ? INK : 'rgba(140,92,26,.65)'); }
@@ -327,12 +379,6 @@ function drawFarm(c: Ctx, look: Look, stage: Stage): void {
   bar(p, look, [58, 222], [78, 182], 3, TIMBER); for (const d of [-5, 0, 5]) p.line([[77 + d, 184], [81 + d, 172]], 3);
   for (const [x, y] of [[98, 246], [142, 243], [186, 237], [232, 230]] as Pt[]) bar(p, look, [x, y], [x, y - 22], 4, TIMBER);
   bar(p, look, [94, 238], [236, 220], 2.6);
-}
-
-export function drawBuilding(c: Ctx, kind: BuildingKind, stage: Stage, look: Look): void {
-  if (kind === 'main') drawKeep(c, look, false, stage);
-  else if (kind === 'barracks') drawBarracks(c, look, stage);
-  else drawFarm(c, look, stage);
 }
 
 // ---- Kultakaivos ---- (laatikko 256 x 256, keskikohta 128, 152)

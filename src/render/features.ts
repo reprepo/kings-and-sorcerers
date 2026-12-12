@@ -1,4 +1,4 @@
-// Puut, vuoret, talot, linnat, kaivokset ja sillat. Yksi kerros musteelle ja toinen väreille.
+// Puut, vuoret, talot, kaivokset ja sillat. Yksi kerros musteelle ja toinen väreille.
 // Värillinen kaivos piirretään tiedostossa buildings.ts, koska työläiset kulkevat sen edestä ja takaa.
 import { Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
 import { MAP_SIZE, T, type Vec } from '../sim/types';
@@ -92,8 +92,8 @@ export function blocks(tiles: Uint8Array, code: number, size: number): Vec[] {
   return out;
 }
 
-/** Näiden muutokset eivät vaikuta siltojen, linnojen tai kaivosten piirtoon. */
-const SIMPLE = new Set<number>([T.GRASS, T.FOREST, T.BUILDING]);
+/** Näiden muutokset eivät vaikuta siltojen tai kaivosten piirtoon. */
+const SIMPLE = new Set<number>([T.GRASS, T.FOREST, T.BUILDING, T.GATE]);
 
 /** Pehmeä vaihtelu, jolla havu- ja lehtimetsät jakautuvat alueiksi. */
 function grove(x: number, y: number): number {
@@ -106,7 +106,7 @@ function grove(x: number, y: number): number {
 export class FeatureLayer {
   readonly view: ParticleContainer;
   private byTile = new Map<number, Item>();
-  private special: Item[] = [];  // sillat, linnat ja kaivokset
+  private special: Item[] = [];  // sillat ja kaivokset
   private was = new Uint8Array(N * N).fill(T.UNKNOWN);
   private stumps = new Set<number>(); // ruudut, joista puu on hakattu
   private slices: Texture[][] = [];
@@ -154,7 +154,7 @@ export class FeatureLayer {
     }
     if (!simple) {
       for (const it of this.special) gone.add(it);
-      this.special = [...this.bridges(tiles), ...this.castles(tiles), ...this.mines(tiles)];
+      this.special = [...this.bridges(tiles), ...this.mines(tiles)];
       fresh.push(...this.special);
     }
     // Vanha lista on jo järjestyksessä: uudet lomitetaan siihen.
@@ -210,7 +210,7 @@ export class FeatureLayer {
     if (t === T.GRASS && h < 0.085) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const k = at(tiles, x + dx, y + dy);
-        if (k === T.WATER || k === T.BRIDGE || k === T.KEEP) return null;
+        if (k === T.WATER || k === T.BRIDGE) return null;
       }
       return this.make(this.art.get(name('tuft', Math.floor(s * 3))), centre.x + jx * 0.8, centre.y + jy * 0.8, 0.8 + s * 0.4, i, centre);
     }
@@ -245,15 +245,6 @@ export class FeatureLayer {
       }
     }
     return out;
-  }
-
-  private castles(tiles: Uint8Array): Item[] {
-    return blocks(tiles, T.KEEP, 3).map((k) => {
-      const c = { x: k.x + 1.5, y: k.y + 1.5 };
-      const item = this.make(this.art.get(`keep.enemy.${this.look}`), c.x, c.y, 1, (k.y + 1) * N + k.x + 1, c);
-      item.order = c.y + 1.3;
-      return item;
-    });
   }
 
   private mines(tiles: Uint8Array): Item[] {

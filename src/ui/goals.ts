@@ -1,19 +1,20 @@
 // Alun ohjaus: yksi lyhyt tavoite kerrallaan. Puhdas logiikka, ei DOMia.
 import { BUILDINGS } from '../sim/data';
-import type { GameView } from '../sim/types';
+import type { BuildingKind, GameView } from '../sim/types';
 import { isSoldier } from './logic';
 
-export interface Goal { title: string; how: string }
+export interface Goal { title: string; how: string; optional?: boolean }
 type Info = Pick<GameView, 'own' | 'buildings' | 'resources'>;
-export const GOAL_COUNT = 5;
+export const GOAL_COUNT = 6;
 
-const ready = (v: Info, kind: string): boolean => v.buildings.some((b) => b.kind === kind && b.progress >= 1);
+const ready = (v: Info, ...kinds: BuildingKind[]): boolean => v.buildings.some((b) => kinds.includes(b.kind) && b.progress >= 1);
 const count = (v: Info, f: (k: GameView['own'][number]) => boolean): number => v.own.filter(f).length;
 const DONE: readonly ((v: Info) => boolean)[] = [
   (v) => ready(v, 'main'),
   (v) => count(v, (u) => u.kind === 'worker') >= 3,
   (v) => ready(v, 'farm') && ready(v, 'barracks'),
   (v) => count(v, (u) => isSoldier(u.kind)) >= 3,
+  (v) => ready(v, 'blacksmith', 'scoutTower', 'archerTower', 'cannonTower'),
 ];
 
 /** Tavoitteen numero. Ei palaa taaksepäin, vaikka rakennus tuhoutuisi. */
@@ -40,7 +41,11 @@ export function goalText(v: Info, i: number): Goal {
           : 'Valitse työläinen ja paina Maatila tai Parakit. Maatila tuo lisää ruokaa.';
       return { title: 'Rakenna maatila ja parakit', how };
     }
-    case 3: return { title: 'Kouluta sotilaita', how: 'Klikkaa parakkeja ja paina Miekkamies tai Jousimies.' };
+    case 3: return { title: 'Kouluta sotilaita', how: 'Klikkaa parakkeja ja paina jotakin sotilasta, esimerkiksi Miekkamies.' };
+    case 4: return {
+      title: 'Rakenna blacksmith tai torneja', optional: true,
+      how: 'Valitse työläinen ja avaa Kehitys tai Puolustus. Blacksmith parantaa aseita, ja tornit suojaavat tukikohtaa.',
+    };
     default: return { title: 'Etsi vihollisen kuningas', how: 'Kouluta scout ja lähetä se tutkimaan karttaa. Voitat, kun vihollisen kuningas kuolee.' };
   }
 }

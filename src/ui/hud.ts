@@ -41,6 +41,8 @@ export class Hud {
   private goalTitle = h('strong');
   private goalHow = h('p');
   private goal = 0;
+  private skip: HTMLButtonElement;
+  private lastView: GameView | null = null;
   private stocks: Record<Lack, HTMLElement> = { gold: h('b'), wood: h('b'), food: h('b') };
   private list = h('ol', { role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': 'Tapahtumat' });
   private lastLog = -1;
@@ -61,8 +63,9 @@ export class Hud {
       button('Koti', () => act.home(), { key: 'Välilyönti', help: 'Näyttää päärakennuksen kartalla.' }),
       button('Valikko', () => act.menu(), { key: 'Esc' }),
     );
+    this.skip = button('Ohita', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); }, { help: 'Näyttää seuraavan tavoitteen.' });
     this.goalBox = h('section', { class: 'pergamentti tavoite', 'aria-label': 'Tavoite', hidden: true },
-      h('header', {}, this.goalNo, button('Piilota', () => show(this.goalBox, false), { help: 'Piilottaa tavoitteet tämän ottelun ajaksi.' })),
+      h('header', {}, this.goalNo, this.skip, button('Piilota', () => show(this.goalBox, false), { help: 'Piilottaa tavoitteet tämän ottelun ajaksi.' })),
       this.goalTitle, this.goalHow);
     this.logBox = h('div', { class: 'oikea' }, this.goalBox,
       h('section', { class: 'pergamentti loki', 'aria-label': 'Tapahtumaloki' }, h('h2', {}, 'Tapahtumat'), this.list));
@@ -86,9 +89,11 @@ export class Hud {
   }
 
   private updateGoal(view: GameView): void {
+    this.lastView = view;
     this.goal = goalIndex(view, this.goal);
     const g = goalText(view, this.goal);
-    setText(this.goalNo, `Tavoite ${this.goal + 1} / ${GOAL_COUNT}`);
+    setText(this.goalNo, `Tavoite ${this.goal + 1} / ${GOAL_COUNT}${g.optional ? ', vapaaehtoinen' : ''}`);
+    show(this.skip, !!g.optional);
     setText(this.goalTitle, g.title);
     setText(this.goalHow, g.how);
   }

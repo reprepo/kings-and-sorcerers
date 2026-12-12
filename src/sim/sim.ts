@@ -2,7 +2,7 @@
 import { hearCourier, observe, planningMap, say, syncHoldings, type Belief } from './belief';
 import { removeDestroyed, stepConstruction, stepTraining } from './buildings';
 import { emptyChart } from './chart';
-import { fightStep } from './combat';
+import { fightStep, stepTowers } from './combat';
 import { stepPatrols, stepWaves } from './enemy';
 import { stepEnvoy } from './envoy';
 import { courierStep } from './messengers';
@@ -12,8 +12,10 @@ import { nextStep } from './orders';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
+import { moleStep, stepSpies, stepTrails } from './special';
 import { TPS, type GameView } from './types';
-import { STATS } from './units';
+import { STATS, sketches } from './units';
+import { stepShots } from './weapons';
 import { nearestMine, workStep, type Crews } from './workers';
 import { addUnit, type Unit, type World } from './world';
 
@@ -31,6 +33,7 @@ export function stepScenario(s: Scenario): GameView['result'] {
     u.px = u.x; u.py = u.y; u.vx = 0; u.vy = 0;
     if ((w.tick + u.id) % LOOK_EVERY === 0) lookAround(w, u);
   }
+  stepShots(w);
   stepPatrols(w, s.patrols);
   stepWaves(w, s.waves);
 
@@ -39,12 +42,16 @@ export function stepScenario(s: Scenario): GameView['result'] {
   for (const u of w.units) {
     if (u.dead) continue;
     if (u.courier) { if (courierStep(w, u)) returned.push(u); continue; }
+    if (u.kind === 'mole' && moleStep(w, u)) continue;
     if (fightStep(w, u) || u.rooted) continue;
     if (u.active) followOrder(w, u);
     else if (!workStep(w, u, crews)) holdPost(w, u);
     if (u.stepDone) nextStep(w, u);
   }
+  stepTowers(w);
   moveAll(w);
+  stepTrails(w);
+  stepSpies(w);
   stepConstruction(w, crews);
   trainUnits(w, s.belief);
   removeDestroyed(w);
@@ -75,7 +82,7 @@ function trainUnits(w: World, b: Belief): void {
   for (const { kind, from } of stepTraining(w)) {
     const u = addUnit(w, 0, kind, exitSpot(w, from), planningMap(b).slice());
     stampBuildings(w, u.nav);
-    if (kind === 'scout') u.sketch = emptyChart();
+    if (sketches(kind)) u.sketch = emptyChart();
     if (kind !== 'worker') continue;
     const mine = nearestMine(w, u);
     if (mine !== null) u.gather = { kind: 'gold', tile: mine };

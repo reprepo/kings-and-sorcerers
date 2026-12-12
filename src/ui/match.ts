@@ -1,25 +1,26 @@
 // Yksi ottelu: pelisilmukka, valinta ja käskyjen antaminen.
 import { createGame } from '../sim/game';
-import type { TrainableKind } from '../sim/data';
-import type { BuildingKind, BuildingView, CommandSpec, Game, GameView, OwnView, PlaceResult, RouteView, Strength, UnitKind, Vec } from '../sim/types';
+import { BUILDINGS, FOOD_MAX } from '../sim/data';
+import type { BuildingKind, BuildingView, CommandSpec, Faction, Game, GameView, OwnView, PlaceResult, ProductKind, RouteView, Strength, UnitKind, Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { h } from './dom';
 import {
-  buildingAt, buildOptions, buildShortage, footprintCenter, isBuilder, nearestResource, nearestSite, PLACE_FAIL, placementTile,
-  resourceAt, resourceCenter, TRAIN_FAIL, trainProblem, type Resource, type Shortage,
+  buildingAt, buildOptions, buildProblem, enemyBuildingAt, footprintCenter, isBuilder, nearestResource, nearestSite, PLACE_FAIL, placementTile,
+  productProblem, resourceAt, resourceCenter, type Resource, type Shortage,
 } from './economy';
 import { Hud } from './hud';
 import { Input } from './input';
 import {
-  advance, allSoldiers, applySelection, buildCommand, idleUnits, isArmed, isCommandable, nextFight,
-  nextIdle, nextReturnHome, noteRequest, pickBox, pickNearest, pruneRequests, recipients, routeMisses, sameSet,
+  advance, allSoldiers, applySelection, buildCommand, canHit, idleUnits, isArmed, isCommandable, isLeader, nearestLeader, nextBurrow, nextFight,
+  nextIdle, nextLeader, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { EndScreen, PauseMenu } from './menus';
-import { BUILDING_NAMES } from './names';
+import { BUILDING_NAMES, leaderFrom } from './names';
 import { Panel, STRENGTH_UI, type Aim } from './panel';
-import { buildSpecs, isEndless, knownQueue, overlapsQueued, pathFrom, stepLabel, stepPlace, unreserved, type Step } from './queue';
+import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, stepLabel, stepPlace, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
+import { affordable, fromNearest, gateInWall, isWallPart, planLine, wallLine, type LinePlan } from './walls';
 
 const FLASH_MS = 1500;
 const PICK_PX = 14;        // pienin osumasäde
@@ -57,7 +58,12 @@ export class Match {
   private collected: Step[] = []; // Shift pohjassa annetut käskyt, lähtevät yhdessä
   private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, flashes: [], selectedBuilding: null, placing: null };
   private previewKey = '';
-  private placedTick = -1;
+  private placedKey = '';
+  private wallFrom: Vec | null = null;          // ruutu, josta muuria vedetään
+  private wallPlan: Vec[] = [];                 // viimeksi käsketyn muurin ruudut
+  private wallGates: Vec[] = [];                // samaan muuriin käsketyt portit
+  private wallCrew = new Set<number>();         // ja sitä rakentavat työläiset
+  private line: LinePlan | null = null;         // sijoitettavat ruudut hiiren kohdalla
   private planned = new Map<string, BuildingKind>(); // käsketyt rakennukset keskikohdan mukaan, paneelin nimiä varten
   private unreachable = false;
   private acc = 0;
@@ -72,22 +78,22 @@ export class Match {
   private pauseMenu: PauseMenu;
   private input: Input;
 
-  constructor(seed: string, private speed: number, private renderer: Renderer, private host: HTMLElement, private act: MatchActions) {
-    this.game = createGame(seed);
+  constructor(seed: string, faction: Faction, private speed: number, private renderer: Renderer, private host: HTMLElement, private act: MatchActions) {
+    this.game = createGame(seed, faction);
     this.view = this.game.view();
     this.hud = new Hud({
       speed: (v) => act.speed(v), pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
       cancelAim: () => this.cancelAim(), home: () => this.centerBase(),
     });
-    this.panel = new Panel({
+    this.panel = new Panel(faction, {
       order: (i) => this.order(i), aim: (m) => this.setAim(m), strength: (s) => this.setStrength(s),
       toggleFight: () => this.toggleFight(), onlyKind: (k) => this.onlyKind(k),
-      commander: () => this.selectCommander(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
+      commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
       idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(),
       gather: (what) => this.gatherNearest(what), assist: () => this.assistNearest(), build: (k) => this.startPlacing(k),
       train: (id, k) => this.train(id, k), cancelTrain: (id, i) => this.cancelTrain(id, i),
     });
-    this.pauseMenu = new PauseMenu(this.game.seed, {
+    this.pauseMenu = new PauseMenu(this.game.seed, faction, {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
     this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.panel.el, this.hud.logBox, this.hud.toast, this.hud.signs, this.hud.cursor);
@@ -160,23 +166,28 @@ export class Match {
     const units = this.units();
     if (!units.length) this.collected = [];
     if (!units.some((u) => isArmed(u.kind) || this.overlay.aim === 'move')) this.overlay.aim = null;
-    if (this.placing && !buildOptions(units).includes(this.placing)) this.placing = null;
+    if (this.placing && !buildOptions(units).includes(this.placing)) this.stopPlacing();
     if (!this.view.buildings.some((b) => b.id === this.building)) this.building = null;
     this.overlay.selected = this.selected;
     this.overlay.selectedBuilding = this.building;
     const queued: RouteView['stops'] = this.collected.map(({ intent: i }) =>
       (i.type === 'fight' ? { at: stepPlace(i), kind: 'move', fight: true } : { at: stepPlace(i), kind: i.type }));
     this.overlay.queued = queued;
-    const { own, buildings, resources } = this.view;
+    const { own, buildings, resources, upgrades } = this.view, left = unreserved(resources, this.collected);
+    const town = this.selectedBuilding(), far = units.find((u) => !u.live);
     this.panel.update({
-      units: this.ended ? [] : units, building: this.ended ? null : this.selectedBuilding(), requested: this.requested,
+      units: this.ended ? [] : units, building: this.ended || !town ? null : { building: town, town: this.view, problem: (k) => this.productProblem(town, k) }, requested: this.requested,
       strength: this.strength, aim: this.overlay.aim, placing: this.placing,
-      resources: unreserved(resources, this.collected), collected: this.collected.map((c) => stepLabel(c.intent)),
+      buildProblem: (k) => buildProblem(left, k, this.game.missingFor(k)), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
-      hasSite: buildings.some((b) => b.progress < 1), soldiers: allSoldiers(own).length,
+      hasSite: buildings.some((b) => b.progress < 1),
+      upgrades: upgrades.weapons + upgrades.armor > 0 || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
+      messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested),
+      leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,
       idleScouts: idleUnits(own, 'scout').length, idleWorkers: idleUnits(own, 'worker').length,
     });
-    this.hud.setGuide(this.placing ? `Klikkaa karttaa: minne ${BUILDING_NAMES[this.placing].toLowerCase()} rakennetaan?`
+    this.hud.setGuide(this.placing === 'wall' ? 'Paina hiiri pohjaan, vedä muuri ja päästä irti.'
+      : this.placing ? `Klikkaa karttaa: minne ${BUILDING_NAMES[this.placing].toLowerCase()} rakennetaan?`
       : this.overlay.aim && AIM_TEXT[this.overlay.aim]);
     this.hud.update(this.view);
     this.host.classList.toggle('tahtays', this.overlay.aim !== null || this.placing !== null);
@@ -193,7 +204,7 @@ export class Match {
     const end = new EndScreen({
       won: result === 'won',
       reason: result === 'won' ? 'Vihollisen kuningas on kuollut.' : 'Kuninkaasi on kuollut.',
-      tick: this.view.tick, seed: this.game.seed,
+      tick: this.view.tick, seed: this.game.seed, faction: this.view.faction,
       reveal: () => {
         const r = this.game.reveal();
         this.renderer.showReveal(r);
@@ -245,13 +256,12 @@ export class Match {
     const a = this.acc;
     return this.view.own.map((u) => {
       const p = this.renderer.tileToScreen(u.live ? { x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a } : u);
-      return { id: u.id, kind: u.kind, sx: p.x, sy: p.y - this.bodyOffset() };
+      return { id: u.id, kind: u.kind, ...this.bodyAt(u.kind, p) };
     });
   }
-  /** Hahmo piirretään jalat paikan kohdalla, joten osumakohta on vartalon keskellä sen yläpuolella. */
-  private bodyOffset(): number {
-    const tile = this.tilePx();
-    return 0.45 * Math.max(1.5 * tile, 25) - 0.3 * tile;
+  /** Hahmo piirretään jalat paikan kohdalla, joten osumakohta on vartalon keskellä sen yläpuolella. Flying wagon on korkealla. */
+  private bodyAt(kind: UnitKind, p: Vec, mark = false): { sx: number; sy: number; tall: number } {
+    return { sx: p.x, sy: p.y - this.renderer.bodyOffset(kind, mark), tall: this.renderer.bodyReach(kind) };
   }
   private tilePx(): number {
     const a = this.renderer.tileToScreen({ x: 0, y: 0 }), b = this.renderer.tileToScreen({ x: 1, y: 0 });
@@ -264,7 +274,7 @@ export class Match {
     if (!sameSet(ids, this.selected)) {
       this.sendQueue();
       this.overlay.aim = null;
-      this.placing = null;
+      this.stopPlacing();
     }
     this.selected = ids;
     this.building = null;
@@ -324,6 +334,13 @@ export class Match {
     this.select(next);
   }
   selectCommander(): void { this.selectOrShow(this.view.own.filter((u) => u.kind === 'commander').map((u) => u.id)); }
+  /** Kuningas ja minikomentajat vuorotellen, heti kartalla näytettyinä. */
+  selectLeader(): void {
+    const u = nextLeader(this.view.own, this.selected);
+    if (!u) return;
+    this.select(new Set([u.id]));
+    this.renderer.centerOn(u);
+  }
   selectSoldiers(): void {
     const ids = allSoldiers(this.view.own);
     if (!ids.length) this.hud.say('Sinulla ei ole sotilaita. Kouluta niitä parakeissa.');
@@ -347,16 +364,17 @@ export class Match {
     const units = this.units();
     if (!units.length) { this.hud.say('Valitse ensin joukkoja'); return; }
     if (mode !== 'move' && !units.some((u) => isArmed(u.kind))) { this.hud.say('Valitut joukot eivät osaa taistella'); return; }
-    this.placing = null;
-    this.overlay.aim = this.overlay.aim === mode ? null : mode;
+    this.stopPlacing();
+    this.overlay.aim = pressed(this.overlay.aim, mode, this.input.shift);
     this.refresh();
   }
   /** Peruu tähtäyksen ja sen, mitä Shift pohjassa on kerätty. */
-  cancelAim(): void { this.overlay.aim = null; this.placing = null; this.collected = []; this.refresh(); }
+  cancelAim(): void { this.overlay.aim = null; this.stopPlacing(); this.collected = []; this.refresh(); }
 
   toggleFight(): void { this.order({ type: 'fightMode', on: nextFight(this.units(), this.requested) }); }
 
   toggleReturn(): void { this.order({ type: 'returnHome', on: nextReturnHome(this.units(), this.requested) }); }
+  toggleBurrow(): void { this.order({ type: 'burrow', on: nextBurrow(this.units(), this.requested) }); }
 
   // ---- Työt ja rakentaminen ----
   /** Työläiset lähimpään tunnettuun kaivokseen tai metsään. Jonossa lähin lasketaan edellisen vaiheen paikasta. */
@@ -376,48 +394,85 @@ export class Match {
 
   startPlacing(kind: BuildingKind): void {
     if (this.ended) return;
-    if (this.placing === kind) { this.cancelAim(); return; }
-    const lack = buildShortage(unreserved(this.view.resources, this.collected), kind);
+    if (pressed(this.placing, kind, this.input.shift) === null) { this.cancelAim(); return; }
+    if (this.placing === kind) return; // jono jatkuu samalla rakennuksella
+    const lack = this.placeLack(kind);
     if (lack) { this.tellShortage(lack); return; }
     this.overlay.aim = null;
+    this.stopPlacing();
     this.placing = kind;
     this.refresh();
   }
+  private stopPlacing(): void { this.placing = null; this.wallFrom = null; this.line = null; }
+  private placeLack(kind: BuildingKind): Shortage | null {
+    return buildProblem(unreserved(this.view.resources, this.collected), kind, this.game.missingFor(kind));
+  }
   private tellShortage(s: Shortage): void {
-    this.hud.say(s.text + (s.lacks.includes('food') ? '. Rakenna maatila.' : ''));
+    this.hud.say(s.text + (!s.lacks.includes('food') ? '' : this.view.resources.foodCap >= FOOD_MAX ? `. Ruokaa voi olla enintään ${FOOD_MAX}.` : '. Rakenna maatila.'));
     this.hud.lacking(s.lacks);
+  }
+
+  /** Ruudut, joihin rakennus tulisi nyt. Muurilla ne ovat vedon alusta hiireen. */
+  private planAt(kind: BuildingKind, mouse: Vec): LinePlan {
+    const at = placementTile(kind, mouse);
+    return planLine(this.wallFrom ? wallLine(this.wallFrom, at) : [at], (t) => this.placeResult(kind, t),
+      Math.max(1, affordable(unreserved(this.view.resources, this.collected), kind)));
   }
   /** Aavemainen rakennus seuraa hiirtä. */
   private updatePlacing(): void {
-    if (!this.placing || !this.input.hover || this.menuOpen) { this.overlay.placing = null; return; }
-    const at = placementTile(this.placing, this.renderer.screenToTile(this.input.x, this.input.y));
-    const old = this.overlay.placing;
-    if (old?.kind === this.placing && old.at.x === at.x && old.at.y === at.y && this.placedTick === this.view.tick) return;
-    this.placedTick = this.view.tick;
-    this.overlay.placing = { kind: this.placing, at, result: this.placeResult(this.placing, at) };
+    if (!this.placing || !(this.input.hover || this.wallFrom) || this.menuOpen) { this.overlay.placing = null; this.line = null; return; }
+    const mouse = this.renderer.screenToTile(this.input.x, this.input.y), at = placementTile(this.placing, mouse);
+    const key = [this.placing, at.x, at.y, this.wallFrom?.x, this.wallFrom?.y, this.view.tick, this.collected.length].join();
+    if (this.line && this.placedKey === key) return;
+    this.placedKey = key;
+    this.line = this.planAt(this.placing, mouse);
+    this.overlay.placing = { kind: this.placing, tiles: this.line.tiles };
   }
   private placeResult(kind: BuildingKind, at: Vec): PlaceResult {
     return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at));
   }
-  placeAt(sx: number, sy: number, shift: boolean): void {
+  private placeFail({ at, result }: LinePlan['tiles'][number]): string {
+    if (this.placing === 'gate' && buildingAt(this.view.buildings, { x: at.x + 0.5, y: at.y + 0.5 })?.kind === 'wall') return 'Muurin tilalle ei voi tehdä porttia. Jätä muuriin aukko.';
+    return result === 'ok' ? '' : PLACE_FAIL[result];
+  }
+  get isDrawing(): boolean { return this.wallFrom !== null; }
+  /** Hiiri painettiin alas. Muuri jää odottamaan vetoa, muut sijoitetaan heti. */
+  placeDown(sx: number, sy: number, shift: boolean): void {
+    if (this.placing === 'wall') this.wallFrom = placementTile('wall', this.renderer.screenToTile(sx, sy));
+    else this.placeAt(sx, sy, shift);
+  }
+  placeUp(sx: number, sy: number, shift: boolean): void {
+    if (!this.wallFrom) return;
+    this.placeAt(sx, sy, shift);
+    this.wallFrom = null;
+  }
+  /** Peruu vedon mutta jää sijoittamaan. */
+  stopDrawing(): void { this.wallFrom = null; }
+
+  private placeAt(sx: number, sy: number, shift: boolean): void {
     const kind = this.placing;
     if (!kind || this.ended) return;
-    const at = placementTile(kind, this.renderer.screenToTile(sx, sy));
-    if (this.placeResult(kind, at) !== 'ok') { this.hud.nudge(); return; } // syy lukee jo hiiren vieressä
-    const lack = buildShortage(unreserved(this.view.resources, this.collected), kind);
+    const { build } = this.planAt(kind, this.renderer.screenToTile(sx, sy));
+    if (!build.length) { this.hud.nudge(); return; } // syy lukee jo hiiren vieressä
+    const lack = this.placeLack(kind);
     if (lack) { this.tellShortage(lack); return; }
-    if (!shift) this.placing = null;
-    this.placedTick = -1; // jonoon kerätty rakennus varaa paikkansa heti
-    this.issue({ type: 'build', building: kind, at }, shift);
+    const builders = recipients(this.units(), 'build', kind), tiles = kind === 'wall' && builders.length ? fromNearest(build, middle(builders)) : build;
+    this.issue({ type: 'build', building: kind, at: tiles[0]!, ...(tiles.length > 1 ? { tiles } : {}) }, shift);
+  }
+  /** Uusi muurinpala tai portti jatkaa kesken olevaa muuria eikä keskeytä sitä. */
+  private continuesWall(intent: StepIntent): boolean {
+    return intent.type === 'build' && isWallPart(intent.building) && this.units().some((u) => this.wallCrew.has(u.id) && (!u.live || u.job === 'build'));
   }
 
-  train(buildingId: number, kind: TrainableKind): void {
+  private productProblem(b: BuildingView, kind: ProductKind): Shortage | null {
+    return productProblem(this.view, b, kind, this.game.canTrain(b.id, kind));
+  }
+  train(buildingId: number, kind: ProductKind): void {
     const b = this.view.buildings.find((x) => x.id === buildingId);
     if (this.ended || !b) return;
-    const problem = trainProblem(this.view.resources, b, kind);
+    const problem = this.productProblem(b, kind);
     if (problem) { this.tellShortage(problem); return; }
-    const result = this.game.train(buildingId, kind);
-    if (result !== 'ok') this.hud.say(TRAIN_FAIL[result]);
+    this.game.train(buildingId, kind);
     this.reload();
   }
   cancelTrain(buildingId: number, index: number): void {
@@ -437,19 +492,40 @@ export class Match {
     if (this.ended) return;
     const step: Step = { intent, strength: this.strength, ...(othersMove ? { othersMove } : {}) };
     if (shift && isEndless(this.collected)) { this.hud.say('Haku ei lopu itse, joten se on aina jonon viimeinen'); return; }
-    const specs = buildSpecs(this.units(), [step], false);
+    const onward = this.continuesWall(intent);
+    if (!onward && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
+    const steps = onward && !shift && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
+    const specs = buildSpecs(this.units(), steps ?? [step], onward && !steps);
     if (!specs.length) { this.hud.say(this.selected.size ? CANNOT[intent.type] ?? 'Valitut joukot eivät osaa taistella' : 'Valitse ensin joukkoja'); return; }
-    if (intent.type === 'build') { const c = stepPlace(intent); this.planned.set(`${c.x},${c.y}`, intent.building); }
+    if (intent.type === 'build' && intent.building === 'wall') this.wallPlan = [...this.wallPlan, ...buildTiles(intent)];
+    if (intent.type === 'build' && intent.building === 'gate') this.wallGates = [...this.wallGates, intent.at];
+    if (intent.type === 'build') for (const at of buildTiles(intent)) {
+      const c = footprintCenter({ ...at, size: BUILDINGS[intent.building].size });
+      this.planned.set(`${c.x},${c.y}`, intent.building);
+    }
     const tone = intent.type === 'assist' ? 'build' : intent.type;
     this.flash(intent.type === 'gather' ? resourceCenter(this.view, intent.at) : stepPlace(intent), tone);
     if (shift) { this.collected = [...this.collected, step]; this.refresh(); return; }
-    this.overlay.aim = null; this.placing = null; this.collected = [];
+    const stay = this.placing === 'wall'; // muuria voi jatkaa heti
+    this.overlay.aim = null; this.collected = [];
+    if (stay) this.wallFrom = null; else this.stopPlacing();
     this.send(specs);
+    if (intent.type === 'build' && isWallPart(intent.building)) for (const s of specs) for (const id of s.unitIds) this.wallCrew.add(id);
+  }
+  /** Portti keskelle muuria, jota vielä rakennetaan. Null, jos portti ei ole suunnitellun muurin kohdalla. */
+  private gateSteps(gate: Step, at: Vec): Step[] | null {
+    const free = (kind: BuildingKind) => (t: Vec): PlaceResult => this.game.canPlace(kind, t), same = (a: Vec) => (b: Vec): boolean => a.x === b.x && a.y === b.y;
+    const gates = this.wallGates.filter((g) => free('gate')(g) === 'ok');
+    const rest = gateInWall(this.wallPlan.filter((t) => !gates.some(same(t))), at, free('wall'));
+    const sites = this.view.buildings.filter((b) => b.progress < 1 && isWallPart(b.kind) && [...this.wallPlan, ...this.wallGates].some(same(b)));
+    return rest && gateFirstSteps(gate, sites, gates, rest);
   }
   private send(specs: readonly CommandSpec[]): void {
     for (const spec of specs) {
       this.game.command(spec);
-      if (!spec.append) noteRequest(this.requested, this.view.own, spec);
+      if (spec.append) continue;
+      noteRequest(this.requested, this.view.own, spec);
+      if (spec.kind !== 'none') for (const id of spec.unitIds) this.wallCrew.delete(id);
     }
     this.reload();
   }
@@ -492,23 +568,25 @@ export class Match {
   }
 
   /** Vihollinen tai vihollismerkintä hiiren kohdalla. */
-  private foeAt(sx: number, sy: number): { id: number; at: Vec } | null {
+  private foeAt(sx: number, sy: number): Foe | null {
     const a = this.acc;
     const visible = new Set(this.view.enemies.map((e) => e.id));
     const foes = [
-      ...this.view.enemies.map((e) => ({ id: e.id, at: { x: e.x, y: e.y }, show: { x: e.px + (e.x - e.px) * a, y: e.py + (e.y - e.py) * a } })),
-      ...[...this.view.chart.marks.values()].filter((m) => !visible.has(m.id)).map((m) => ({ id: m.id, at: { x: m.x, y: m.y }, show: { x: m.x, y: m.y } })),
-    ].map((f) => { const p = this.renderer.tileToScreen(f.show); return { ...f, sx: p.x, sy: p.y - this.bodyOffset() }; });
+      ...this.view.enemies.map((e) => ({ id: e.id, kind: e.kind, mark: false, at: { x: e.x, y: e.y }, show: { x: e.px + (e.x - e.px) * a, y: e.py + (e.y - e.py) * a } })),
+      ...[...this.view.chart.marks.values()].filter((m) => !visible.has(m.id)).map((m) => ({ id: m.id, kind: m.kind, mark: true, at: { x: m.x, y: m.y }, show: { x: m.x, y: m.y } })),
+    ].map((f) => { const p = this.renderer.tileToScreen(f.show); return { ...f, ...this.bodyAt(f.kind, p, f.mark) }; });
     const hit = pickNearest(foes, sx, sy, this.pickRadius());
-    return hit && { id: hit.id, at: hit.at };
+    if (hit) return { id: hit.id, at: hit.at, unit: hit.kind };
+    const b = enemyBuildingAt(this.view, this.renderer.screenToTile(sx, sy));
+    return b && { id: b.id, at: b.at, building: b.kind };
   }
 
   /** Mitä klikkaus tässä kohdassa tarkoittaisi. 'smart' on tavallinen oikea klikkaus. */
-  private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight'): { type: 'move' | 'attack' | 'fight'; at: Vec; foe?: number } {
+  private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight'): { type: 'move' | 'attack' | 'fight'; at: Vec; foe: Foe | null } {
     const seeksFoe = mode === 'smart' || mode === 'attack';
     const foe = seeksFoe && this.units().some((u) => isArmed(u.kind)) ? this.foeAt(sx, sy) : null;
     const type = mode === 'smart' ? (foe ? 'attack' : 'move') : mode;
-    return { type, at: foe?.at ?? this.renderer.screenToTile(sx, sy), foe: foe?.id };
+    return { type, at: foe?.at ?? this.renderer.screenToTile(sx, sy), foe };
   }
 
   /** Reitti, joka syntyisi, jos karttaa klikattaisiin nyt. Lasketaan uudestaan vain, kun jokin siihen vaikuttava muuttuu. */
@@ -519,13 +597,14 @@ export class Match {
       return;
     }
     let intent: StepIntent | null;
-    if (this.placing) intent = this.overlay.placing && { type: 'build', building: this.placing, at: this.overlay.placing.at };
+    if (this.placing) intent = this.line?.tiles[0] ? { type: 'build', building: this.placing, at: this.line.tiles[0].at } : null;
     else {
       const t = this.targetAt(this.input.x, this.input.y, aim ?? 'smart');
       intent = { type: t.type, at: { x: Math.floor(t.at.x) + 0.5, y: Math.floor(t.at.y) + 0.5 } };
     }
     const steps = [...this.collected.map((c) => c.intent), ...(intent && !isEndless(this.collected) ? [intent] : [])];
-    const last = steps[steps.length - 1]!;
+    const last = steps[steps.length - 1];
+    if (!last) return;
     const before = shift ? this.stops() : []; // jono alkaa siitä, mihin nykyiset käskyt päättyvät
     const points = [...before, ...steps.map(stepPlace)];
     const to = recipients(this.units(), last.type, last.type === 'build' ? last.building : undefined);
@@ -553,9 +632,9 @@ export class Match {
   commandAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight', shift: boolean): void {
     if (this.ended || !this.selected.size) return;
     const { type, at, foe } = this.targetAt(sx, sy, mode);
-    if (mode === 'smart') { this.overlay.aim = null; this.placing = null; }
-    const job = mode === 'smart' && foe === undefined ? this.jobAt(at) : null;
-    if (!job) this.issue(type === 'attack' ? { type, at, ...(foe === undefined ? {} : { targetId: foe }) } : { type, at }, shift);
+    if (mode === 'smart') { this.overlay.aim = null; this.stopPlacing(); }
+    const job = mode === 'smart' && !foe ? this.jobAt(at) : null;
+    if (!job) this.issue(type === 'attack' ? { type, at, ...(foe ? { targetId: foe.id } : {}) } : { type, at }, shift);
     else if ('site' in job) this.issue({ type: 'assist', buildingId: job.site.id, at: footprintCenter(job.site) }, shift, true);
     else this.issue({ type: 'gather', what: job.what, at: { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 } }, shift, true);
   }
@@ -580,14 +659,24 @@ export class Match {
       const { aim } = this.overlay;
       if (aim) lines.push({ text: { move: 'Liiku', attack: 'Hyökkää alueelle', fight: 'Fight' }[aim], cls: aim });
       if (this.placing) lines.push({ text: BUILDING_NAMES[this.placing], cls: 'rakennus' });
-      const bad = this.overlay.placing?.result;
-      if (bad && bad !== 'ok') lines.push({ text: PLACE_FAIL[bad], cls: 'attack' });
+      const plan = this.placing && this.line;
+      if (plan && !plan.free && plan.tiles.every((t) => t.result === plan.tiles[0]!.result)) lines.push({ text: this.placeFail(plan.tiles[0]!), cls: 'attack' });
+      else if (plan && this.placing && this.wallFrom) {
+        const n = plan.build.length, { cost } = BUILDINGS[this.placing];
+        lines.push({ text: `${n} ${n === 1 ? 'pala' : 'palaa'}: ${n * cost.gold} kultaa ja ${n * cost.wood} puuta`, cls: 'rakennus' });
+        if (n < plan.free) lines.push({ text: `Varat eivät riitä koko matkalle (${plan.free} palaa)`, cls: 'attack' });
+      }
       if (!aim && !this.placing && this.selected.size) {
         // Metsää on kaikkialla, joten siitä ei muistuteta.
         const job = this.jobAt(this.renderer.screenToTile(this.input.x, this.input.y));
         const idle = this.units().some((u) => isBuilder(u.kind) && u.job !== 'build');
         const hint = !job ? '' : 'site' in job ? (idle ? 'auta rakentamaan' : '') : job.what === 'gold' ? 'hae kultaa' : '';
         if (hint) lines.push({ text: `Oikea klikkaus: ${hint}`, cls: '' });
+      }
+      if (armed && !this.placing && (!aim || aim === 'attack')) {
+        const foe = this.foeAt(this.input.x, this.input.y);
+        if (foe?.building) lines.push({ text: `Vihollisen ${BUILDING_NAMES[foe.building].toLowerCase()}`, cls: 'attack' });
+        else if (foe?.unit && !this.units().some((u) => canHit(u.kind, foe.unit!))) lines.push({ text: 'Vain jousimiehet osuvat lentävään', cls: 'attack' });
       }
       if (this.unreachable) lines.push({ text: 'Kartan mukaan tänne ei pääse', cls: '' });
       const n = this.collected.length;
@@ -599,6 +688,9 @@ export class Match {
     this.hud.setCursor(lines, this.input.x, this.input.y);
   }
 }
+
+/** Vihollinen hiiren kohdalla: joukko tai rakennus. */
+interface Foe { id: number; at: Vec; unit?: UnitKind; building?: BuildingKind }
 
 function middle(units: readonly OwnView[]): Vec {
   const n = Math.max(1, units.length);

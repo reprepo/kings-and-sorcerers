@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { OwnView, UnitKind } from '../src/sim/types';
 import {
-  advance, allSoldiers, applySelection, buildCommand, formatTime, idleUnits, nextFight, nextIdle,
-  nextReturnHome, noteRequest, pickBox, pickNearest, pruneRequests, randomSeed, routeMisses, summarize, type Requested,
+  advance, allSoldiers, applySelection, buildCommand, canHit, formatTime, idleUnits, isSoldier, KIND_ORDER, nearestLeader, nextBurrow, nextFight, nextIdle, nextLeader,
+  nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, randomSeed, routeMisses, summarize, type Requested,
 } from '../src/ui/logic';
+import { bodyHeight, bodyReach } from '../src/render/units';
+import { KIND_NAMES, leaderFrom } from '../src/ui/names';
 import { parseSettings } from '../src/ui/settings';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked',
-  fight: false, returnHome: false, job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], ...o,
+  fight: false, returnHome: false, job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, ...o,
 });
 
 describe('valinta', () => {
@@ -29,10 +31,45 @@ describe('valinta', () => {
     expect(pickBox([at1(1, 'worker'), at1(2, 'archer'), at1(4, 'scout')], all)).toEqual([2, 4]);
     expect(pickBox([at1(1, 'worker'), at1(3, 'commander'), at1(4, 'scout')], all)).toEqual([1]);
   });
+  it('laatikko jättää minikomentajan pois kuten kuninkaan', () => {
+    const all = { x0: 0, y0: 0, x1: 99, y1: 99 }, at1 = (i: number, k: UnitKind) => at(i, k, 10, 10);
+    expect(pickBox([at1(1, 'minicommander'), at1(2, 'spearman'), at1(3, 'commander')], all)).toEqual([2]);
+    expect(pickBox([at1(1, 'minicommander'), at1(3, 'commander')], all)).toEqual([1, 3]);
+  });
+  it('komentajat käydään läpi vuorotellen, kuningas ensin', () => {
+    const mini = unit('minicommander', { x: 50 }), boss = unit('commander'), mini2 = unit('minicommander', { x: 80 });
+    const own = [mini, unit('archer'), boss, mini2];
+    expect(nextLeader(own, new Set())?.id).toBe(boss.id);
+    expect(nextLeader(own, new Set([boss.id]))?.id).toBe(mini.id);
+    expect(nextLeader(own, new Set([mini2.id]))?.id).toBe(boss.id);
+    expect(nextLeader([], new Set())).toBeNull();
+    expect(nearestLeader(own, { x: 60, y: 10 })?.id).toBe(mini.id);
+    expect(nearestLeader([unit('archer')], { x: 60, y: 10 })).toBeNull();
+  });
   it('klikkaus osuu lähimpään säteen sisällä', () => {
     const units = [at(1, 'scout', 10, 10), at(2, 'scout', 16, 10)];
     expect(pickNearest(units, 14, 10, 10)?.id).toBe(2);
     expect(pickNearest(units, 100, 10, 10)).toBeNull();
+  });
+  it('korkeaan hahmoon osuu koko sen korkeudelta', () => {
+    const units = [{ ...at(1, 'giant', 10, 50), tall: 20 }, at(2, 'archer', 40, 50)];
+    expect(pickNearest(units, 10, 78, 10)?.id).toBe(1);
+    expect(pickNearest(units, 10, 81, 10)).toBeNull();
+    expect(pickNearest(units, 40, 78, 10)).toBeNull();
+  });
+  it('sama nappi peruu valinnan, mutta Shift pohjassa jono jatkuu', () => {
+    expect(pressed(null, 'farm', false)).toBe('farm');
+    expect(pressed('farm', 'farm', false)).toBeNull();
+    expect(pressed('farm', 'farm', true)).toBe('farm');
+    expect(pressed('farm', 'barracks', true)).toBe('barracks');
+  });
+  it('lähetin lähtöpaikka on oikeassa sijamuodossa', () => {
+    expect(['commander' as const, 'minicommander' as const, undefined].map(leaderFrom)).toEqual(['kuninkaan', 'minikomentajan', 'kuninkaan']);
+  });
+  it('flying wagonin osumakohta on ilmassa, mutta kartan merkinnän maassa', () => {
+    expect(bodyHeight('flyingWagon')).toBeGreaterThan(2.5);
+    expect(bodyHeight('flyingWagon', true)).toBeLessThan(1.5);
+    expect(bodyReach('giant')).toBeGreaterThan(bodyReach('worker'));
   });
   it('Shift lisää, ja poistaa vasta kun kaikki osutut olivat valittuina', () => {
     const cur = new Set([1, 2]);
@@ -79,6 +116,18 @@ describe('pikavalinnat ja esikatselu', () => {
   it('kaikki sotilaat: myös haamut, ei kuningasta, työläisiä, scouteja eikä lähettejä', () => {
     const a = unit('swordsman'), b = unit('archer', { live: false, missing: true });
     expect(allSoldiers([a, unit('commander'), unit('worker'), unit('scout'), unit('messenger'), b])).toEqual([a.id, b.id]);
+  });
+  it('kaikki taistelevat lajit ovat sotilaita, vakooja ja komentajat eivät', () => {
+    expect(KIND_ORDER.filter(isSoldier)).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'mole']);
+  });
+  it('paneeli tuntee kaikki lajit paitsi lähetin', () => {
+    expect([...KIND_ORDER, 'messenger'].sort()).toEqual(Object.keys(KIND_NAMES).sort());
+  });
+  it('lentävään osuvat joukoista vain jousimiehet', () => {
+    expect(canHit('archer', 'flyingWagon')).toBe(true);
+    expect(canHit('giant', 'flyingWagon')).toBe(false);
+    expect(canHit('giant', 'mole')).toBe(true);
+    expect(canHit('spy', 'archer')).toBe(false);
   });
   it('kertoo, jos reitti päättyy selvästi muualle kuin pyydettiin', () => {
     const to = { x: 10, y: 10 }, path = (x: number) => [{ x: 0, y: 10 }, { x, y: 10 }];
@@ -131,6 +180,19 @@ describe('yhteenveto', () => {
     pruneRequests(req, [near, { ...far, returnHome: false }]);
     expect(req.size).toBe(0);
   });
+  it('kaivautuminen koskee vain M.O.L.E:a, ja kaukaisen pyyntö muistetaan', () => {
+    const up = unit('mole'), far = unit('mole', { live: false, awaiting: true }), other = unit('archer');
+    const spec = buildCommand([up, far, other], { type: 'burrow', on: true })!;
+    expect(spec).toEqual({ unitIds: [up.id, far.id], kind: 'none', points: [], strength: 1, burrow: true });
+    expect(buildCommand([other], { type: 'burrow', on: true })).toBeNull();
+    const req = new Map<number, Requested>();
+    expect(nextBurrow([up, far, other], req)).toBe(true);
+    noteRequest(req, [up, far], spec);
+    expect(nextBurrow([far], req)).toBe(false);
+    expect(summarize([up, far, other], req).burrow).toMatchObject({ of: 2, count: 0, onWayOn: 1 });
+    pruneRequests(req, [{ ...far, burrowed: true }]);
+    expect(req.size).toBe(0);
+  });
   it('työ näkyy liikkumisen sijasta, mutta taistelu ja este ensin', () => {
     const s = summarize([unit('worker', { job: 'gold', state: 'moving' }), unit('worker', { job: 'gold' }), unit('worker', { job: 'wood', state: 'blocked' }), unit('commander', { job: 'build' })]);
     expect(s.states).toEqual([{ state: 'blocked', count: 1 }, { state: 'build', count: 1 }, { state: 'gold', count: 2 }]);
@@ -159,9 +221,11 @@ describe('aika ja asetukset', () => {
     expect(randomSeed()).toMatch(/^[a-z2-9]{7}$/);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
-    expect(parseSettings('{oops')).toEqual({ seed: '', speed: 1 });
-    expect(parseSettings('null')).toEqual({ seed: '', speed: 1 });
-    expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ seed: 'äö', speed: 1 });
-    expect(parseSettings('{"seed":"x","speed":1.5}')).toEqual({ seed: 'x', speed: 1.5 });
+    expect(parseSettings('{oops')).toEqual({ seed: '', speed: 1, faction: 'brute' });
+    expect(parseSettings('null')).toEqual({ seed: '', speed: 1, faction: 'brute' });
+    expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ seed: 'äö', speed: 1, faction: 'brute' });
+    expect(parseSettings('{"seed":"x","speed":1.5}')).toEqual({ seed: 'x', speed: 1.5, faction: 'brute' });
+    expect(parseSettings('{"faction":"noble"}').faction).toBe('noble');
+    expect(parseSettings('{"faction":"orc"}').faction).toBe('brute');
   });
 });

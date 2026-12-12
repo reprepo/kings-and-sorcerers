@@ -1,0 +1,28 @@
+# Vaihe 4: verkkopeli 1 vs. 1
+
+Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Käyttäjän päätös: palvelin toimii pelaajan omalla koneella, kaverit liittyvät samasta verkosta huonekoodilla, eikä tunnuksia tai nettipalvelua tarvita.
+
+## Pelaajalle
+
+- `npm run host` rakentaa pelin ja käynnistää palvelimen. Se tulostaa osoitteen, jonka voi antaa kaverille (`http://192.168.x.x:8080`), ja avaa pelin samasta osoitteesta.
+- Alkuvalikossa on **Verkkopeli**. Yksi luo huoneen ja saa viisikirjaimisen koodin, toinen liittyy koodilla. Huoneen luoja valitsee nopeuden ja seedin, kumpikin oman factioninsa ja nimensä. Ottelu alkaa, kun kaikki ovat valmiita.
+- Nopeus on kaikilla sama, eikä sitä voi muuttaa ottelun aikana.
+- **Tauko:** kumpikin voi pyytää taukoa kolme kertaa. *(oletus)*
+- **Yhteys katkeaa:** peli pysähtyy enintään 60 sekunniksi ja odottaa. Samalla selaimella pääsee takaisin automaattisesti. Jos pelaaja ei palaa, hän häviää. *(oletus)*
+- Pelissä on yksinkertainen tekstichat. *(oletus)*
+- Ottelun voi luovuttaa valikosta.
+- Verkkopelin alussa kummankin palaavan scoutin piirros on tosi. *(oletus)*
+
+## Palvelin
+
+- Node ja `ws`-kirjasto, kansio `src/server`. Sama palvelin jakaa valmiin pelin (`dist`).
+- **Vain palvelin laskee ottelua.** Selain saa pelkän oman pelaajansa `GameView`n ja lähettää vain käskyjä. Seed, totuus ja toisen pelaajan tiedot eivät koskaan lähde palvelimelta ennen ottelun loppua.
+- Viestit: `src/net/protocol.ts`, yhteinen selaimelle ja palvelimelle. Näkymästä lähetetään vain muutokset edelliseen. Isot taulukot (kartta, maasto) lähtevät vain muuttuneilta ruuduilta.
+- Kaistaa saa kulua ottelussa enintään noin 100 kt/s pelaajaa kohti.
+- Palvelin tarkistaa jokaisen viestin: muoto, koko, omat yksiköt ja luvut. Virheellinen viesti hylätään eikä kaada palvelinta. Viestejä saa tulla enintään 60 sekunnissa.
+- Huone poistuu, kun siellä ei ole ollut ketään 5 minuuttiin.
+
+## Selain
+
+- `RemoteGame` toteuttaa saman `Game`-rajapinnan kuin paikallinen ottelu, joten käyttöliittymä toimii molemmissa samalla koodilla. Kyselyt, joihin vastaus tarvitaan heti (`canPlace`, `planRoute`, `canTrain`, `missingFor`), lasketaan selaimessa pelaajan omista tiedoista.
+- Liike on sulavaa, vaikka viestit tulisivat epätasaisesti: näkymiä puskuroidaan noin 100 ms.

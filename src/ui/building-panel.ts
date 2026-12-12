@@ -1,26 +1,28 @@
-// Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus ja jono.
-import { BUILDINGS, QUEUE_MAX, TRAINING, type TrainableKind } from '../sim/data';
-import type { BuildingView, Resources, UnitKind } from '../sim/types';
-import { button, h, setAttr, setText, show } from './dom';
-import { trainProblem } from './economy';
-import { price, setProblem } from './icons';
-import { BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
+// Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
+import { BUILDINGS, QUEUE_MAX } from '../sim/data';
+import type { BuildingKind, BuildingView, Faction, GameView, ProductKind } from '../sim/types';
+import { h, setAttr, setText, show } from './dom';
+import { productInfo, productsOf, type Shortage } from './economy';
+import { productPicture } from './icons';
+import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productHelp, productName } from './names';
+import { Shop, type Offer, type Ware } from './shop';
 
 export interface BuildingActions {
-  train(buildingId: number, kind: TrainableKind): void;
+  train(buildingId: number, kind: ProductKind): void;
   cancelTrain(buildingId: number, index: number): void;
 }
+/** Kaikki, mistä rakennuksen paneeli piirretään. */
+export interface BuildingState {
+  building: BuildingView;
+  town: Pick<GameView, 'buildings' | 'upgrades' | 'faction'>;
+  problem(kind: ProductKind): Shortage | null;
+}
 
-const TRAIN_HELP: Record<TrainableKind, string> = {
-  worker: 'Hakee kultaa ja puuta ja rakentaa. Ei taistele.',
-  swordsman: 'Taistelee läheltä. Kestää paljon.',
-  archer: 'Ampuu kaukaa. Kestää vähän.',
-  scout: 'Nopea ratsastaja, joka piirtää karttaa. Ei taistele.',
-};
-const NOTES = {
-  main: 'Tuo 10 ruokaa. Työläiset tuovat kullan ja puun tänne.',
-  farm: 'Tuo 8 ruokaa. Yksi maatila riittää neljälle sotilaalle.',
-  barracks: '',
+const VERBS: Partial<Record<BuildingKind, string>> = { blacksmith: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' };
+/** Valmiin rakennuksen selitys, jos se on lyhyempi kuin rakennusvalikossa. Tyhjä = ei selitystä. */
+const NOTES: Partial<Record<BuildingKind, string>> = {
+  barracks: '', blacksmith: '', workshop: '', archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä.',
+  lumberMill: 'Myös tänne voi tuoda puuta.', wall: 'Estää kaikkien kulun.', gate: 'Vain omat joukkosi pääsevät läpi.',
 };
 
 export class BuildingPanel {
@@ -33,39 +35,39 @@ export class BuildingPanel {
   private siteText = h('p', { class: 'tila' });
   private siteHelp = h('p', { class: 'selitys' });
   private siteBar = h('b');
-  private training = h('div', { class: 'koulutus' });
-  private options = new Map<TrainableKind, { el: HTMLButtonElement; note: HTMLElement }>();
+  private making = h('div', { class: 'koulutus' });
+  private verb = h('h3');
+  private shop: Shop<ProductKind>;
+  private pictures = new Map<ProductKind, HTMLElement | null>();
   private queueTitle = h('h3');
   private slots: { el: HTMLButtonElement; name: HTMLElement; bar: HTMLElement }[] = [];
   private note = h('p', { class: 'selitys' });
 
-  constructor(act: BuildingActions) {
-    const row = h('div', { class: 'ostot' });
-    for (const kind of [...new Set(Object.values(BUILDINGS).flatMap((b) => b.trains))]) {
-      const t = TRAINING[kind], note = h('small');
-      const el = button(cap(KIND_NAMES[kind][0]), () => act.train(this.id, kind), { cls: 'osto', help: `${TRAIN_HELP[kind]} Valmistuu ${t.seconds} sekunnissa.` });
-      el.append(price({ ...t.cost, food: t.food }), note);
-      this.options.set(kind, { el, note });
-      row.append(el);
+  constructor(faction: Faction, act: BuildingActions) {
+    const wares = new Map<ProductKind, Ware>();
+    for (const b of Object.keys(BUILDINGS) as BuildingKind[]) for (const k of productsOf(b, faction)) {
+      wares.set(k, { name: productName(k), help: productHelp(k), picture: productPicture(k, faction) });
+      this.pictures.set(k, productPicture(k, faction));
     }
-    const queue = h('div', { class: 'jono', role: 'group', 'aria-label': 'Koulutusjono' });
+    this.shop = new Shop(wares, (k) => act.train(this.id, k));
+    const queue = h('div', { class: 'jono', role: 'group', 'aria-label': 'Jono' });
     for (let i = 0; i < QUEUE_MAX; i++) {
-      const bar = h('b');
-      const el = button('', () => act.cancelTrain(this.id, i), {});
-      el.append(h('i', {}, bar));
-      this.slots.push({ el, name: el.firstElementChild as HTMLElement, bar });
+      const bar = h('b'), name = h('span', { class: 'nimi' });
+      const el = h('button', { type: 'button', onclick: () => act.cancelTrain(this.id, i) }, name, h('i', {}, bar));
+      this.slots.push({ el, name, bar });
       queue.append(el);
     }
-    this.training.append(h('h3', {}, 'Kouluta'), row, this.queueTitle, queue);
+    this.making.append(this.verb, this.shop.el, this.shop.detail, this.queueTitle, queue);
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': 'Valittu rakennus', hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),
-      this.site, this.training, this.note);
+      this.site, this.note, this.making);
   }
 
-  update(b: BuildingView | null, r: Resources): void {
-    show(this.el, b !== null);
-    if (!b) return;
+  update(s: BuildingState | null): void {
+    show(this.el, s !== null);
+    if (!s) return;
+    const b = s.building;
     this.id = b.id;
     setText(this.title, BUILDING_NAMES[b.kind]);
     setText(this.hp, `${Math.min(b.maxHp, Math.ceil(b.hp))} / ${b.maxHp}`);
@@ -80,25 +82,40 @@ export class BuildingPanel {
     show(this.siteHelp, !b.builders);
     setText(this.siteHelp, 'Valitse työläinen tai kuningas ja paina Auta rakentamaan. Voit myös klikata työmaata hiiren oikealla.');
 
-    const trains = BUILDINGS[b.kind].trains;
-    show(this.training, ready && trains.length > 0);
-    show(this.note, ready && NOTES[b.kind] !== '');
-    setText(this.note, NOTES[b.kind]);
-    for (const [kind, o] of this.options) {
-      show(o.el, trains.includes(kind));
-      setProblem(o.el, o.note, trainProblem(r, b, kind));
-    }
+    const kinds = productsOf(b.kind, s.town.faction);
+    show(this.making, ready && kinds.length > 0);
+    const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
+    show(this.note, ready && note !== '');
+    setText(this.note, note);
+    if (!ready || !kinds.length) return;
+
+    setText(this.verb, (VERBS[b.kind] ?? 'Kouluta')
+      + (b.kind === 'blacksmith' && s.town.upgrades.weapons + s.town.upgrades.armor > 0 ? `. Nyt aseet ovat tasolla ${s.town.upgrades.weapons} ja haarniskat tasolla ${s.town.upgrades.armor}.` : ''));
+    this.shop.update(new Map(kinds.map((k): [ProductKind, Offer] => {
+      const info = productInfo(s.town, k);
+      return [k, {
+        cost: info?.cost ?? { gold: 0, wood: 0 }, food: info?.food ?? 0, seconds: info?.seconds ?? 0, problem: s.problem(k),
+        ...(isUpgrade(k) && info ? { name: `${productName(k)}, taso\u00a0${info.level}` } : {}),
+      }];
+    })));
     setText(this.queueTitle, b.queue.length ? 'Jono. Klikkaus peruu ja palauttaa hinnan.' : 'Jono on tyhjä');
-    this.slots.forEach((s, i) => {
+    const slots = b.kind === 'archerTower' ? b.queue.length : QUEUE_MAX; // tornilla on vain yksi päivitys
+    show(this.queueTitle, slots > 0);
+    this.slots.forEach((slot, i) => {
       const q = b.queue[i];
+      show(slot.el, i < slots);
       // Ei disabled-tilaa, katso panel.ts.
-      setAttr(s.el, 'aria-disabled', String(!q));
-      s.el.classList.toggle('tyhja', !q);
-      setText(s.name, q ? cap(name(q.kind)) : '');
-      setAttr(s.el, 'title', q ? `Peru ${name(q.kind)}. Hinta palautetaan.` : '');
-      show(s.bar.parentElement!, !!q && i === 0);
-      setAttr(s.bar, 'style', `width:${q ? Math.round(q.progress * 100) : 0}%`);
+      setAttr(slot.el, 'aria-disabled', String(!q));
+      slot.el.classList.toggle('tyhja', !q);
+      if (slot.name.dataset.kind !== (q?.kind ?? '')) {
+        slot.name.dataset.kind = q?.kind ?? '';
+        const pic = q && this.pictures.get(q.kind)?.cloneNode(true);
+        slot.name.replaceChildren(...(pic ? [pic] : q ? [productName(q.kind)] : []));
+      }
+      const what = q && `Peru: ${productName(q.kind)}. Hinta palautetaan.`;
+      setAttr(slot.el, 'title', what ?? ''); setAttr(slot.el, 'aria-label', what ?? 'Tyhjä paikka');
+      show(slot.bar.parentElement!, !!q && i === 0);
+      setAttr(slot.bar, 'style', `width:${q ? Math.round(q.progress * 100) : 0}%`);
     });
   }
 }
-const name = (k: UnitKind): string => KIND_NAMES[k][0];

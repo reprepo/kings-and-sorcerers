@@ -1,29 +1,113 @@
-// Yksiköiden arvot (docs/VAIHE1.md, taulukko "Taistelu", ja docs/VAIHE2.md).
-import { TPS, type UnitKind } from './types';
+// Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
+import { FACTIONS, hasFactionStats, TRAINING } from './data';
+import type { Way } from './path';
+import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
+/** Missä kohde on. Ase osuu vain niihin kerroksiin, jotka sille on annettu. */
+export type Layer = 'ground' | 'air' | 'below';
+
+export interface Weapon {
+  dmgMin: number; dmgMax: number;
+  cooldown: number;          // askelia
+  range: number; minRange: number; // ruutuja
+  splash: number;            // räjähdyksen säde, 0 = osuu vain kohteeseen
+  around: number;            // vahingon osuus niille, jotka ovat säteen sisällä mutta eivät itse kohde
+  hits: readonly Layer[];
+  look: HitView['kind'];
+  speed: number;             // ammuksen nopeus ruutua askeleessa, 0 = osuu heti
+  vs: Partial<Record<UnitKind, number>>; // vahinkokertoimet
+  building: number;          // vahinkokerroin rakennuksiin
+}
 export interface Stats {
-  hp: number; dmgMin: number; dmgMax: number; armor: number;
-  cooldown: number; // askelia
-  range: number;    // ruutuja, 0 = aseeton
+  hp: number; armor: number;
+  range: number;    // aseen kantama ruutuina, 0 = aseeton
   speed: number;    // ruutuja askeleessa
   sight: number;
+  weapon: Weapon | null;
 }
 
-const stats = (hp: number, dmgMin: number, dmgMax: number, armor: number, cdSec: number, range: number, speed: number, sight: number): Stats =>
-  ({ hp, dmgMin, dmgMax, armor, cooldown: Math.round(cdSec * TPS), range, speed: speed / TPS, sight });
+const weapon = (dmgMin: number, dmgMax: number, cdSec: number, range: number, extra: Partial<Weapon> = {}): Weapon => ({
+  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, hits: ['ground'], look: 'melee', speed: 0, vs: {}, building: 1, ...extra,
+});
+const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapon | null = null): Stats =>
+  ({ hp, armor, range: w?.range ?? 0, speed: speed / TPS, sight, weapon: w });
+
+const AIRBORNE: readonly Layer[] = ['ground', 'air'];
+const EXPLOSIVE: readonly Layer[] = ['ground', 'below'];
+/** Katapultin kivi lentää näin nopeasti (ruutua sekunnissa) ja osuu sinne, missä kohde oli. */
+export const STONE_SPEED = 10;
 
 export const STATS: Record<UnitKind, Stats> = {
-  swordsman: stats(120, 10, 14, 3, 1.3, 1.1, 2.2, 7),
-  archer: stats(70, 8, 12, 0, 1.5, 5.5, 2.3, 8),
-  worker: stats(50, 0, 0, 0, 0, 0, 2.2, 6),
-  scout: stats(60, 0, 0, 0, 0, 0, 3.8, 9),
-  messenger: stats(40, 0, 0, 0, 0, 0, 4.2, 7),
-  commander: stats(500, 18, 24, 5, 1.4, 1.2, 2.0, 9),
+  swordsman: stats(120, 3, 2.2, 7, weapon(10, 14, 1.3, 1.1)),
+  spearman: stats(85, 1, 2.2, 7, weapon(7, 10, 1.4, 1.6, { vs: { cavalry: 2.5 } })),
+  archer: stats(70, 0, 2.3, 8, weapon(10, 14, 1.5, 5.5, { hits: AIRBORNE, look: 'arrow', vs: { spearman: 1.4 } })),
+  cavalry: stats(170, 2, 3.9, 8, weapon(14, 19, 1.3, 1.2, { vs: { archer: 1.5, worker: 1.5, scout: 1.5, messenger: 1.5, spy: 1.5 } })),
+  catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: 1.3, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3 })),
+  minicommander: stats(260, 4, 2.3, 8, weapon(14, 18, 1.4, 1.2)),
+  giant: stats(550, 2, 1.6, 7, weapon(28, 38, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
+  flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: 1.4, hits: EXPLOSIVE, look: 'bomb' })),
+  spy: stats(60, 0, 2.4, 8),
+  mole: stats(420, 3, 2.0, 7, weapon(24, 32, 1.6, 1.3)),
+  worker: stats(50, 0, 2.2, 6),
+  scout: stats(60, 0, 3.8, 9),
+  messenger: stats(40, 0, 4.2, 7),
+  commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
 };
 
-export const isSoldier = (k: UnitKind): boolean => k === 'swordsman' || k === 'archer';
-/** Taistelujoukot ja kuningas kulkevat käskynsä kartan mukaan ja pysähtyvät, jos kartta oli väärä. Muut kiertävät itse. */
-export const trustsMap = (k: UnitKind): boolean => isSoldier(k) || k === 'commander';
-export const isArmed = (k: UnitKind): boolean => STATS[k].range > 0;
+/** Tornien aseet. Kantama mitataan tornin keskeltä. */
+export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
+  archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
+  cannonTower: weapon(30, 40, 2.6, 7, { splash: 1.2, hits: EXPLOSIVE, look: 'cannon', vs: { swordsman: 1.75, catapult: 1.75 } }),
+};
+export const BUILDING_ARMOR = 5;
+
+export const BURROW_TICKS = TPS;           // kaivautuminen ja pintaan nousu kestävät tämän
+export const BURROW_SPEED = 1.5 / TPS;
+export const EMERGE = { damage: 60, radius: 1.5 };
+export const TRAIL_TICKS = 20 * TPS;       // kohouma näkyy näin kauan
+export const SPY_NOTICED = 3;              // kuningas ja tornit huomaavat vakoojan näin läheltä
+export const SPY_EXPOSED_TICKS = 8 * TPS;
+
+const ARMOR_STEP = 1.5, WEAPON_STEP = 0.1; // kehitystason vaikutus
+
+export const isTrainable = (k: string): k is TrainableKind => k in TRAINING;
+export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
+/** Kuningas ja minikomentaja: aina yhteydessä, ja lähetit kulkevat heidän luotaan. */
+export const isChief = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander';
+/** Kaikki taistelevat joukot paitsi komentajat. */
+export const isSoldier = (k: UnitKind): boolean => isArmed(k) && !isChief(k);
+/** Piirtää karttaa ja tuo piirroksen kotiin. */
+export const sketches = (k: UnitKind): boolean => k === 'scout' || k === 'spy';
+export const flies = (k: UnitKind): boolean => k === 'flyingWagon';
+/** Taistelujoukot ja komentajat kulkevat käskynsä kartan mukaan ja pysähtyvät, jos kartta oli väärä. Muut kiertävät itse. */
+export const trustsMap = (k: UnitKind): boolean => isArmed(k) && !flies(k);
+
+interface Placed { kind: UnitKind; burrowed: boolean }
+export const layerOf = (u: Placed): Layer => (flies(u.kind) ? 'air' : u.burrowed ? 'below' : 'ground');
+export const wayOf = (u: Placed): Way => (flies(u.kind) ? 'fly' : u.burrowed ? 'dig' : 'walk');
+export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : STATS[u.kind].speed);
+
 /** Panssarin läpi pääsevä osuus vahingosta. */
 export const armorFactor = (armor: number): number => 1 - (0.06 * armor) / (1 + 0.06 * armor);
+
+/** Yhden puolen yksiköiden arvot, joihin faction ja kehitys vaikuttavat. */
+export interface Power { hp: number; armor: number; damage: number }
+export type PowerTable = Record<UnitKind, Power>;
+export const EVEN: Multipliers = { hp: 1, damage: 1 };
+export interface Multipliers { hp: number; damage: number }
+
+export function powerTable(m: Multipliers, levels: Record<UpgradeKind, number>): PowerTable {
+  const out = {} as PowerTable;
+  for (const kind of Object.keys(STATS) as UnitKind[]) {
+    const s = STATS[kind], soldier = hasFactionStats(kind);
+    const special = isTrainable(kind) && TRAINING[kind].faction !== undefined;
+    const f = soldier && !special ? m : EVEN;
+    out[kind] = {
+      hp: Math.round(s.hp * f.hp),
+      armor: s.armor + (soldier ? levels.armor * ARMOR_STEP : 0),
+      damage: f.damage * (soldier ? 1 + levels.weapons * WEAPON_STEP : 1),
+    };
+  }
+  return out;
+}
+export const multipliersOf = (f: Faction): Multipliers => FACTIONS[f];

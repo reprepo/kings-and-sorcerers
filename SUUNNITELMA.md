@@ -154,19 +154,53 @@ Jos taistelujoukko on mind controlissa, omistaja huomaa sen vain näkemällä: y
 
 Päätitte, että ensin tehdään pieni yksinpelitesti. Vaiheiden 2–6 järjestys on ehdotus.
 
-1. **Yksinpelitesti:** seed-kartta, fog of war, liikkuminen, scoutin piirtämä kartta ja lähetit. Lisäksi yksi valmiiksi väärennetty kartta *(ehdotus)*.
+1. **Yksinpelitesti (valmis):** seed-kartta, fog of war, liikkuminen, scoutin piirtämä kartta ja lähetit. Lisäksi yksi valmiiksi väärennetty kartta *(ehdotus)*.
 
    * *Kysymys, johon tämä vastaa:* onko vajavaisen tiedon varassa pelaaminen hauskaa?
 2. **Perus-RTS:** resurssit, rakentaminen, taistelu, komentajat
-   * *Osa 1:* kuningas, työläiset, kulta, puu, päärakennus, parakit, maatila ja vihollisen pienet hyökkäykset (säännöt: `docs/VAIHE2.md`)
-   * *Osa 2:* tornit, muurit, blacksmith, lumber mill, minikomentajat, uudet joukot, Brute ja Noble
+
+   * *Osa 1 (valmis):* kuningas, työläiset, kulta, puu, päärakennus, parakit, maatila ja vihollisen pienet hyökkäykset (säännöt: `docs/VAIHE2.md`)
+   * *Osa 2 (valmis):* tornit, muurit, blacksmith, lumber mill, minikomentajat, uudet joukot, Brute ja Noble (säännöt: `docs/VAIHE2B.md`)
 3. **Huijaaminen:** sorcerer, writer, mana, loitsut, valejoukot
 4. **Verkkopeli 1 vs. 1**
 5. **2 vs. 2**
 6. **Tekoälyvastustaja:** viimeisenä, koska huijaavan ja huijattavan tekoälyn tekeminen on vaikeinta
 
-## 8\. Avoimet kysymykset
+## 8\. Mitä on kesken
+
+Tilanne 12.12.2026 klo 23.
+
+**Valmista ja pelattavissa:** vaihe 1 ja koko vaihe 2. Osa 2 on pelattu selaimessa molemmilla factioneilla. Automaattinen testipelaaja voittaa harjoitusvihollisen Brutella 95 % ja Noblella 97 % otteluista, tavallisesti 12–20 minuutissa.
+
+**Työn alla:** vaiheet 3–6. Niiden säännöt ovat tiedostoissa `docs/VAIHE3.md` – `docs/VAIHE6.md`.
+
+### Vaihe 3: huijaaminen
+
+Vaihetta 3 ei ole aloitettu. Valmiina on vain työkalu, jolla kartan voi väärentää, ja alussa palaavan scoutin väärennetty kartta. Tekemättä ovat:
+
+* sorcerer, mana ja mana fountain
+* mind control ja näkymättömyys (heikko ja vahva)
+* writer sekä kartan ja käskyjen väärentäminen pelaajan omin käsin
+* valejoukot
+* se, miten yksinpelin vihollinen huijaa pelaajaa ja tulee itse huijatuksi
+
+### Vaiheet 4–6
+
+Verkkopeliä, 2 vs. 2 -peliä ja kunnollista tekoälyvastustajaa ei ole aloitettu.
+
+### Pienet puutteet pelattavassa versiossa
+
+* Kuvat on piirretty koodilla. Tekoälyllä tehdyt kuvat puuttuvat.
+* Yksittäinen sotilas voi erota ryhmästään tutkimattomalla alueella ja valita eri reitin.
+* Työläiset eivät pakene vihollista.
+* Rakennuksia ei voi korjata.
+* Firefoxia ei ole kokeiltu.
+
+## 9\. Avoimet kysymykset
 
 Yksinpelitestiä koskevat kysymykset on ratkaistu, ja vastaukset ovat luvuissa 2 ja 3. Testin tarkat säännöt ovat tiedostossa `docs/VAIHE1.md`.
 
-Muita avoimia kysymyksiä ei juuri nyt ole. Uudet lisätään tähän, kun niitä tulee vastaan.
+1. Sopiiko **workshop**, jossa tehdään katapultit, flying wagon ja M.O.L.E? *(ehdotus) Kyllä sopii.*
+2. Sopiiko **portti**, josta vain omat joukot pääsevät muurin läpi? *(ehdotus) Kyllä sopii.*
+3. Onko vajavaisen tiedon varassa pelaaminen hauskaa? Tähän vastataan, kun olette pelanneet. On hauskaa, mutta tehdään niin, että myöhemmin, kun on saanut 40 000 kultaa ja 10 000 puuta, voi valmistaa futuristic tech -rakennuksen, jossa on radiokeskustelu, jonka avulla näkee aina, missä omat joukot ovat.
+

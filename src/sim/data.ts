@@ -26,16 +26,16 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
 export const TRAINING: Record<TrainableKind, TrainInfo> = {
   worker: { cost: { gold: 50, wood: 0 }, food: 1, seconds: 12 },
   scout: { cost: { gold: 60, wood: 0 }, food: 1, seconds: 14 },
-  swordsman: { cost: { gold: 80, wood: 0 }, food: 2, seconds: 16 },
+  swordsman: { cost: { gold: 95, wood: 0 }, food: 2, seconds: 16 },
   spearman: { cost: { gold: 50, wood: 20 }, food: 1, seconds: 13 },
   archer: { cost: { gold: 60, wood: 30 }, food: 2, seconds: 16 },
-  cavalry: { cost: { gold: 140, wood: 20 }, food: 3, seconds: 22, requires: 'blacksmith' },
+  cavalry: { cost: { gold: 115, wood: 20 }, food: 3, seconds: 22, requires: 'blacksmith' },
   catapult: { cost: { gold: 160, wood: 140 }, food: 4, seconds: 32 },
   minicommander: { cost: { gold: 250, wood: 50 }, food: 4, seconds: 40, requires: 'barracks' },
-  giant: { cost: { gold: 260, wood: 60 }, food: 5, seconds: 35, requires: 'blacksmith', faction: 'brute' },
+  giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: 'blacksmith', faction: 'brute' },
   flyingWagon: { cost: { gold: 700, wood: 500 }, food: 8, seconds: 75, requires: 'lumberMill', faction: 'brute' },
   spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: 'blacksmith', faction: 'noble' },
-  mole: { cost: { gold: 300, wood: 200 }, food: 5, seconds: 45, requires: 'lumberMill', faction: 'noble' },
+  mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: 'lumberMill', faction: 'noble' },
 };
 
 /** Blacksmithin kehitystasot: hinta ja aika tasolle 1, 2 ja 3. */
@@ -47,8 +47,8 @@ export const CANNON_UPGRADE: { cost: Cost; seconds: number; requires: BuildingKi
 
 /** Kertoimet taistelujoukoille. Työläiset, scoutit ja kuningas ovat samat kaikilla. */
 export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: number; time: number }> = {
-  brute: { hp: 1.25, damage: 1.2, cost: 1.35, time: 1.1 },
-  noble: { hp: 0.88, damage: 0.92, cost: 0.75, time: 0.85 },
+  brute: { hp: 1.25, damage: 1.2, cost: 1.25, time: 1.1 },
+  noble: { hp: 0.88, damage: 0.92, cost: 0.85, time: 0.85 },
 };
 const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander']);
 export const hasFactionStats = (k: UnitKind): boolean => !SHARED.has(k);

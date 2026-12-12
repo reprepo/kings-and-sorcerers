@@ -1,7 +1,7 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
 import { Container, Graphics } from 'pixi.js';
-import { ATTACK_AREA_RADIUS, COMMAND_RADIUS, type GameView, type RevealView, type Vec } from '../sim/types';
-import type { Art } from './art';
+import { ATTACK_AREA_RADIUS, type GameView, type RevealView, type Vec } from '../sim/types';
+import { unitArt, type Art } from './art';
 import { spans } from './features';
 import { U } from './ground';
 import type { Overlay } from './renderer';
@@ -11,7 +11,7 @@ import { Stamps } from './stamps';
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, BLUE = 0x2b5796, GOLD = 0xc98a1c;
 const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427 } as const;
 
-function dashedCircle(g: Graphics, c: Vec, r: number, color: number, width: number, alpha: number, turn = 0, gap = 0.45): void {
+export function dashedCircle(g: Graphics, c: Vec, r: number, color: number, width: number, alpha: number, turn = 0, gap = 0.45): void {
   const n = Math.max(12, Math.round(r * 5)), step = (Math.PI * 2) / n;
   for (let i = 0; i < n; i++) {
     const a = turn + i * step, b = a + step * (1 - gap);
@@ -24,7 +24,8 @@ export class OrderLayer {
   readonly below = new Container();  // yksiköiden alla
   readonly above = new Container();  // yksiköiden päällä
   readonly screen = new Graphics();  // ruudun pikseleissä
-  private radius = new Graphics();
+  private areas: { g: Graphics; key: string }[] = []; // yksi kehä komentajaa kohti
+  private areaLayer = new Container();
   private routes: RouteLayer;
   private live = new Graphics();
   private aimLayer = new Container();
@@ -32,12 +33,12 @@ export class OrderLayer {
   private lies = new Container();
   private lieLines = new Graphics();
   private lieStamps: Stamps;
-  private radiusKey = ''; private lieKey: RevealView | null = null;
+  private lieKey: RevealView | null = null;
   private lieZoom = 0;
 
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
-    this.below.addChild(this.radius, this.routes.view);
+    this.below.addChild(this.areaLayer, this.routes.view);
     const lieImages = new Container();
     this.lies.addChild(lieImages, this.lieLines);
     this.above.addChild(this.routes.top, this.lies, this.live, this.aimLayer);
@@ -45,23 +46,24 @@ export class OrderLayer {
     this.lieStamps = new Stamps(art, lieImages);
   }
 
-  reset(): void { this.radiusKey = ''; this.lieKey = null; }
+  reset(): void { this.lieKey = null; }
 
   frame(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
     const px = U / tilePx, zoom = Math.round(Math.log2(tilePx) * 4), big = Math.max(1, 20 / tilePx / 0.8);
     this.below.visible = this.routes.top.visible = !revealed;
 
-    // Käskyalue kulkee komentajan mukana.
-    const rk = `${zoom}`;
-    if (rk !== this.radiusKey) {
-      this.radiusKey = rk;
-      this.radius.clear();
-      dashedCircle(this.radius, { x: 0, y: 0 }, COMMAND_RADIUS, CREAM, Math.max(2.6, 3.4 * px), 0.28);
-      dashedCircle(this.radius, { x: 0, y: 0 }, COMMAND_RADIUS, INK, Math.max(1.5, 1.5 * px), 0.5);
-    }
-    const boss = view.own.find((u) => u.kind === 'commander');
-    if (boss?.live) this.radius.position.set((boss.px + (boss.x - boss.px) * alpha) * U, (boss.py + (boss.y - boss.py) * alpha) * U);
-    else this.radius.position.set(view.commander.x * U, view.commander.y * U);
+    // Käskyalueet kulkevat kuninkaan ja minikomentajien mukana.
+    view.commandAreas.forEach((c, i) => {
+      const a = this.areas[i] ??= { g: this.areaLayer.addChild(new Graphics()), key: '' }, key = `${zoom},${c.r}`;
+      if (a.key !== key) {
+        a.key = key;
+        a.g.clear();
+        dashedCircle(a.g, { x: 0, y: 0 }, c.r, CREAM, Math.max(2.6, 3.4 * px), 0.28);
+        dashedCircle(a.g, { x: 0, y: 0 }, c.r, INK, Math.max(1.5, 1.5 * px), 0.5);
+      }
+      a.g.position.set((c.px + (c.x - c.px) * alpha) * U, (c.py + (c.y - c.py) * alpha) * U);
+    });
+    this.areas.forEach((a, i) => { a.g.visible = i < view.commandAreas.length; });
 
     if (!revealed) this.routes.frame(view, alpha, o, tilePx, now);
 
@@ -141,7 +143,7 @@ export class OrderLayer {
       for (const m of group) {
         rad = Math.max(rad, Math.hypot(m.x - c.x, m.y - c.y));
         const mark = [...view.chart.marks.values()].find((k) => Math.hypot(k.x - m.x, k.y - m.y) < 0.3);
-        st.put(`unit.${mark?.kind ?? 'swordsman'}.mark`, m.x, m.y + 0.3, unit, 1);
+        st.put(unitArt(mark?.kind ?? 'swordsman', view.enemyFaction, 'mark'), m.x, m.y + 0.3, unit, 1);
       }
       for (const m of group) st.put('goal.lie', m.x, m.y - 0.35 * unit, unit * 0.95, 0.95);
       tags.push({ c, rad: rad + 1.5 * unit });

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { OwnView, UnitKind } from '../src/sim/types';
 import type { StepIntent } from '../src/ui/logic';
-import { buildSpecs, isEndless, knownQueue, overlapsQueued, pathFrom, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
+import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
-  job: null, carrying: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, ...o,
+  job: null, carrying: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, ...o,
 });
 const sword = unit('swordsman'), far = unit('archer', { live: false }), scout = unit('scout'), boss = unit('commander'), worker = unit('worker'), mess = unit('messenger');
 const p = { x: 5.5, y: 6.5 }, q = { x: 20.5, y: 21.5 };
@@ -69,6 +69,14 @@ describe('käskyjono', () => {
     expect(overlapsQueued([], 'main', { x: 8, y: 8 }, 'unknown')).toBe('unknown');
     expect(stepPlace(farm.intent)).toEqual({ x: 11, y: 11 });
   });
+  it('muurilinja on yksi käsky, jossa on monta ruutua, ja sen hinta lasketaan paloista', () => {
+    const tiles = [{ x: 3, y: 4 }, { x: 4, y: 4 }, { x: 5, y: 4 }], wall: StepIntent = { type: 'build', building: 'wall', at: tiles[0]!, tiles };
+    expect(buildSpecs([worker], [step(wall)], false)).toEqual([{ unitIds: [worker.id], kind: 'build', building: 'wall', points: tiles, strength: 1 }]);
+    expect(unreserved({ gold: 100, wood: 100, foodUsed: 0, foodCap: 0 }, [step(wall)])).toMatchObject({ gold: 85, wood: 70 });
+    expect(overlapsQueued([step(wall)], 'farm', { x: 5, y: 3 }, 'ok')).toBe('blocked');
+    expect(overlapsQueued([step(wall)], 'farm', { x: 6, y: 3 }, 'ok')).toBe('ok');
+    expect(stepLabel(wall)).toBe('Rakenna muuri × 3');
+  });
   it('nimet ja valittujen tiedetty jono', () => {
     expect([stepLabel({ type: 'fight', at: p }), stepLabel({ type: 'gather', at: p, what: 'wood' }), stepLabel({ type: 'build', building: 'barracks', at: p })])
       .toEqual(['Fight', 'Hae puuta', 'Rakenna parakit']);
@@ -91,5 +99,20 @@ describe('käskyjono', () => {
     expect(pathFrom(path, { x: 4, y: 0.5 })).toEqual([{ x: 4, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]);
     expect(pathFrom(path, { x: 10, y: 0 })).toEqual([{ x: 10, y: 0 }, { x: 10, y: 10 }]);
     expect(pathFrom([], p)).toEqual([]);
+  });
+});
+
+describe('portti kesken olevaan muuriin', () => {
+  const gate = step({ type: 'build', building: 'gate', at: { x: 6, y: 5 } });
+  it('aloitettu pala tehdään valmiiksi ennen porttia, ja loput muurista vasta portin jälkeen', () => {
+    const steps = gateFirstSteps(gate, [{ id: 9, x: 1, y: 5, size: 1 }], [], [{ x: 2, y: 5 }, { x: 3, y: 5 }]);
+    expect(buildSpecs([worker], steps, false)).toEqual([{
+      unitIds: [worker.id], kind: 'assist', points: [], strength: 1, buildingId: 9, then: [
+        { kind: 'build', points: [{ x: 6, y: 5 }], strength: 1, building: 'gate' },
+        { kind: 'build', points: [{ x: 2, y: 5 }, { x: 3, y: 5 }], strength: 1, building: 'wall' }],
+    }]);
+  });
+  it('aiemmin käsketty portti ei unohdu, ja valmiiseen muuriin ei jää tyhjää vaihetta', () => {
+    expect(gateFirstSteps(gate, [], [{ x: 4, y: 5 }], []).map((s) => stepPlace(s.intent))).toEqual([{ x: 4.5, y: 5.5 }, { x: 6.5, y: 5.5 }]);
   });
 });

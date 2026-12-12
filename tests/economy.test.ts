@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { BUILDINGS, QUEUE_MAX, TRAINING } from '../src/sim/data';
 import { syncHoldings } from '../src/sim/belief';
 import { cancelTrain, train } from '../src/sim/buildings';
+import { TREE_WOOD } from '../src/sim/workers';
 import { createGame } from '../src/sim/game';
-import { T, TPS, idx, passable, type CommandSpec, type UnitKind, type Vec } from '../src/sim/types';
+import { T, TPS, idx, passable, type CommandSpec, type ProductKind, type Vec } from '../src/sim/types';
 import type { Building, Unit } from '../src/sim/world';
 import { arena, gap, river, type Arena } from './arena';
 
@@ -12,7 +13,7 @@ const MINE = { x: 20, y: 15 };
 const withMine = (): Arena => arena('true', undefined, undefined, { mines: [MINE] });
 const build = (building: 'main' | 'barracks' | 'farm', x: number, y: number): Partial<CommandSpec> => ({ kind: 'build', building, points: [p(x, y)] });
 const rich = (a: Arena): void => { a.w.gold = 5000; a.w.wood = 5000; };
-const order = (a: Arena, b: Building, kind: UnitKind) => { const r = train(a.w, b.id, kind, a.b.resources.foodUsed); syncHoldings(a.w, a.b); return r; };
+const order = (a: Arena, b: Building, kind: ProductKind) => { const r = train(a.w, b.id, kind, a.b.resources.foodUsed); syncHoldings(a.w, a.b); return r; };
 const standsOk = (a: Arena): void => { for (const u of a.w.units) if (!passable(a.w.terrain[idx(Math.floor(u.x), Math.floor(u.y))])) throw new Error(`${u.kind} esteessä`); };
 
 describe('kulta ja puu', () => {
@@ -62,7 +63,7 @@ describe('kulta ja puu', () => {
   it('kun puut loppuvat, työläinen kertoo siitä ja jää jouten', () => {
     const a = arena('true', (t) => { t[idx(21, 15)] = T.FOREST; });
     const u = a.put(0, 'worker', 18.5, 18.5);
-    a.w.chopped.set(idx(21, 15), 90);
+    a.w.chopped.set(idx(21, 15), TREE_WOOD - 10);
     a.command({ unitIds: [u.id], kind: 'gather', points: [p(21.5, 15.5)] });
     a.until(() => a.w.wood === 10);
     a.run(5);
@@ -287,7 +288,7 @@ describe('kouluttaminen', () => {
     }
     a.command({ unitIds: troop.map((u) => u.id), points: [p(25.5, 25.5)] });
     for (const u of troop) expect(u.active).not.toBeNull();
-    expect(a.w.gold).toBeGreaterThan(4700);
+    expect(a.w.gold).toBeGreaterThan(4500);
   });
 
   it('ruoka vapautuu, kun lähetti ei löydä kaatunutta, ei aiemmin', () => {

@@ -8,6 +8,7 @@ import { commandUnits } from '../src/sim/belief';
 import { BASE_RADIUS, COMMAND_RADIUS, T, TPS, idx, type CommandSpec, type Game, type GameView, type Vec } from '../src/sim/types';
 import { addUnit, type Unit } from '../src/sim/world';
 import { buildView } from '../src/sim/view';
+import { centreOf } from '../src/sim/places';
 import { arena, gap } from './arena';
 
 const SEEDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -42,7 +43,8 @@ describe('asetelma', () => {
       run(k % 2 ? 60 * TPS : 0); // myös silloin, kun aloitus viivästyy
       const spot = [[0, 0], [4, 0], [0, -4], [-4, 2]][k % 4];
       commandUnits(w, s.belief, mainSpec(w.commanders[0].id, w.bases[0], spot[0], spot[1]));
-      while (!w.buildings[0]?.done) { expect(w.units.some((u) => u.kind === 'scout')).toBe(false); run(1); }
+      const own = () => w.buildings.find((b) => b.team === 0);
+      while (!own()?.done) { expect(w.units.some((u) => u.kind === 'scout')).toBe(false); run(1); }
       const done = w.tick;
       expect(s.envoy!.unit).not.toBeNull();
       expect(s.belief.ghosts.has(s.envoy!.unit!.id)).toBe(false); // lähtee näkymättömistä
@@ -71,17 +73,17 @@ describe('asetelma', () => {
       for (let r = 0; r < 9 && !s.world.units.some((u) => u.build); r++) for (const [x, y] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r]]) {
         if (!king.build) commandUnits(w, s.belief, mainSpec(king.id, site.near, x, y));
       }
-      for (let i = 0; i < 60 * TPS && !w.buildings.some((b) => b.done); i++) stepScenario(s);
-      expect(w.buildings.some((b) => b.done)).toBe(true);
+      for (let i = 0; i < 60 * TPS && !w.buildings.some((b) => b.team === 0 && b.done); i++) stepScenario(s);
+      expect(w.buildings.some((b) => b.team === 0 && b.done)).toBe(true);
     };
     raise();
-    w.buildings[0].hp = 0;
+    w.buildings.find((b) => b.team === 0)!.hp = 0;
     for (let i = 0; i < 30 * TPS; i++) stepScenario(s);
     expect(s.envoy!.unit!.safe).toBe(true); // piirros on yhä mukana
     raise();
     for (let i = 0; i < 20 * TPS && s.envoy!.unit!.safe; i++) stepScenario(s);
     expect(s.envoy!.unit!.safe).toBe(false);
-    expect(gap(s.envoy!.unit!, { x: w.buildings[0].x + 1.5, y: w.buildings[0].y + 1.5 })).toBeLessThanOrEqual(BASE_RADIUS + 1.5);
+    expect(gap(s.envoy!.unit!, centreOf(w.buildings.find((b) => b.team === 0)!))).toBeLessThanOrEqual(BASE_RADIUS + 1.5);
   });
 });
 
@@ -99,7 +101,7 @@ describe('näkymä ei vuoda totuutta', () => {
   it('viholliset ja osumat näkyvät vain valoissa, omat vain yhteydessä, ja edellinen paikka pitää paikkansa', () => {
     const { s, us } = campaign('vuoto'), w = s.world, m = generateMap('vuoto'), site = realSite('vuoto');
     commandUnits(w, s.belief, { unitIds: us.slice(0, 8).map((u) => u.id), kind: 'attack', points: [site.near, m.enemyBase], strength: 1 });
-    const look = (): GameView => buildView(s.belief, w.tick, null, w.bases[0], w.commanders[0]);
+    const look = (): GameView => buildView(w, s.belief, null);
     let prev = look(), seen = 0;
     for (let i = 0; i < 3000 && !stepScenario(s); i++) {
       const v = look();

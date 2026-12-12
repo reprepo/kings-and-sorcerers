@@ -1,30 +1,71 @@
-// Omat rakennukset työmaavaiheineen, kultakaivokset, kaatuvat puut ja sijoitettavan rakennuksen esikatselu.
+// Omat ja vihollisen rakennukset työmaavaiheineen, kultakaivokset, kaatuvat puut ja sijoitettavan rakennuksen esikatselu.
 // Rakennukset ovat samassa kerroksessa yksiköiden kanssa, joten joukko voi kulkea niiden edestä ja takaa.
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { MAP_SIZE, T, type BuildingKind, type BuildingView, type Vec } from '../sim/types';
+import { MAP_SIZE, T, type BuildingKind, type BuildingView, type Faction, type GameView, type RevealView, type Vec } from '../sim/types';
 import { BUILDINGS } from '../sim/data';
-import type { Art, ArtName } from './art';
+import { buildingArt, type Art, type ArtName, type Stage } from './art';
 import { blocks } from './features';
 import { U } from './ground';
 import type { LightField } from './light';
+import { dashedCircle } from './orders';
 import { hash } from './pen';
 import type { Overlay } from './renderer';
 import { Stamps } from './stamps';
 
-type Stage = 'site' | 'frame' | 'almost' | 'done';
 const stageOf = (progress: number): Stage => (progress >= 1 ? 'done' : progress >= 0.62 ? 'almost' : progress >= 0.22 ? 'frame' : 'site');
 
-/** Kuvan yläreuna vaiheittain, sekä liekkien paikat. Ruutuina keskikohdasta. */
-const SHAPE: Record<BuildingKind, { top: Record<Stage, number>; fires: [number, number, number][] }> = {
-  main: { top: { site: -1.75, frame: -1.6, almost: -2.2, done: -2.75 }, fires: [[-1.1, -0.05, 1], [0.35, -1.15, 1.25], [1.2, -0.55, 0.9], [-0.35, 0.75, 1.1], [-1.0, -1.3, 0.8]] },
-  barracks: { top: { site: -1.75, frame: -1.85, almost: -1.85, done: -2.35 }, fires: [[0.5, -0.75, 1.2], [-0.55, -0.9, 1], [1.1, 0.35, 0.9], [-0.2, -0.3, 1.1], [0.1, 0.6, 0.9]] },
-  farm: { top: { site: -1.35, frame: -1.3, almost: -1.5, done: -1.5 }, fires: [[-0.1, -0.5, 1], [0.35, -0.25, 0.8], [-0.75, 0.5, 0.8], [0.5, 0.7, 0.8], [-0.5, -0.6, 0.8]] },
+/** Kuvan yläreuna vaiheittain (tontti, runko, kesken, valmis) ja liekkien paikat. Ruutuina keskikohdasta. */
+interface Shape { top: [number, number, number, number]; fires: [number, number, number][] }
+const TOWER_FIRES: Shape['fires'] = [[0.1, -1.3, 1], [-0.4, -0.5, 0.9], [0.45, 0.1, 0.9], [-0.1, 0.5, 0.8], [0.35, -0.9, 0.8]];
+const BLOCK: Shape = { top: [-0.7, -0.75, -0.75, -1.2], fires: [[0.05, -0.2, 0.6], [-0.15, 0.15, 0.5], [0.2, 0, 0.5], [0, -0.4, 0.5], [0, 0.2, 0.5]] };
+const SHAPE: Record<BuildingKind, Shape> = {
+  main: { top: [-1.75, -1.6, -2.2, -2.75], fires: [[-1.1, -0.05, 1], [0.35, -1.15, 1.25], [1.2, -0.55, 0.9], [-0.35, 0.75, 1.1], [-1.0, -1.3, 0.8]] },
+  barracks: { top: [-1.75, -1.85, -1.85, -2.35], fires: [[0.5, -0.75, 1.2], [-0.55, -0.9, 1], [1.1, 0.35, 0.9], [-0.2, -0.3, 1.1], [0.1, 0.6, 0.9]] },
+  workshop: { top: [-1.75, -1.5, -1.5, -2.15], fires: [[0.4, -0.7, 1.2], [-0.9, -0.4, 1], [1, 0, 0.9], [-0.3, -0.9, 1], [0.2, 0.5, 0.9]] },
+  farm: { top: [-1.35, -1.3, -1.5, -1.5], fires: [[-0.1, -0.5, 1], [0.35, -0.25, 0.8], [-0.75, 0.5, 0.8], [0.5, 0.7, 0.8], [-0.5, -0.6, 0.8]] },
+  lumberMill: { top: [-1.35, -1.05, -1.1, -1.5], fires: [[0.1, -0.5, 1], [0.55, -0.2, 0.8], [-0.7, 0.6, 0.8], [-0.5, -0.3, 0.8], [0.4, 0.5, 0.8]] },
+  blacksmith: { top: [-1.35, -1.05, -1.05, -1.6], fires: [[0.1, -0.5, 1], [-0.6, -0.2, 0.9], [0.6, 0.1, 0.8], [0, 0.4, 0.8], [0.4, -0.6, 0.8]] },
+  scoutTower: { top: [-0.75, -0.9, -1.9, -2.6], fires: [[0, -1.6, 0.7], [0.1, -0.6, 0.7], [-0.15, 0.1, 0.7], [0.2, -1.1, 0.6], [-0.2, -1.8, 0.6]] },
+  archerTower: { top: [-1.35, -1, -1.9, -2.7], fires: TOWER_FIRES }, cannonTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES },
+  wall: BLOCK, gate: BLOCK,
 };
-const CHIMNEY: Partial<Record<BuildingKind, Vec>> = { farm: { x: 0.2, y: -1.42 } };
+const topOf = (kind: BuildingKind, stage: Stage): number => SHAPE[kind].top[(['site', 'frame', 'almost', 'done'] as const).indexOf(stage)];
+const CHIMNEY: Partial<Record<BuildingKind, Vec>> = { farm: { x: 0.2, y: -1.42 }, blacksmith: { x: 0.64, y: -1.6 } };
 /** Koulutuksen merkit: valo ovessa ja savu hormista tai tornista. */
 const BUSY: Partial<Record<BuildingKind, { door: Vec; smoke: Vec }>> = {
   main: { door: { x: 0, y: 0.62 }, smoke: { x: 0.2, y: -1.75 } }, barracks: { door: { x: -0.94, y: 0.32 }, smoke: { x: 0.56, y: -1.83 } },
+  workshop: { door: { x: -0.88, y: 0.4 }, smoke: { x: 0.3, y: -1.45 } }, blacksmith: { door: { x: 0.55, y: 0.25 }, smoke: { x: 0.64, y: -1.6 } },
 };
+/** Kohta, josta torni ampuu oikealle: jousi aukossa tai tykin suu. */
+const MUZZLE: Partial<Record<BuildingKind, Vec>> = { archerTower: { x: 0.45, y: -1.5 }, cannonTower: { x: 0.78, y: -1.62 } };
+/** Kehät sijoitettaessa: scout tower näkee kauas, archer tower ampuu 7 ruutua. Muilla torneilla ei ole ampumakehää. */
+const SHOOTS: Partial<Record<BuildingKind, number>> = { archerTower: 7, cannonTower: 7 };
+const LINKS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 'scoutTower', 'archerTower', 'cannonTower']);
+const isBlock = (k: BuildingKind): boolean => k === 'wall' || k === 'gate';
+
+/** Ruudut, joihin muuri liittyy. */
+type Links = Set<number>;
+interface Plot { kind: BuildingKind; x: number; y: number; size: number }
+function addLinks(set: Links, list: Iterable<Plot>): Links {
+  for (const b of list) if (LINKS.has(b.kind)) for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) set.add((b.y + j) * MAP_SIZE + b.x + i);
+  return set;
+}
+/** Muurin naapurit bitteinä: pohjoinen 1, itä 2, etelä 4, länsi 8. */
+const maskAt = (s: Links, x: number, y: number): number => (s.has((y - 1) * MAP_SIZE + x) ? 1 : 0) | (s.has(y * MAP_SIZE + x + 1) ? 2 : 0)
+  | (s.has((y + 1) * MAP_SIZE + x) ? 4 : 0) | (s.has(y * MAP_SIZE + x - 1) ? 8 : 0);
+
+/** Kahden ruudun tornin neljännekset, joiden vieressä on muuri lännessä tai idässä: vasen ylä 1, oikea ylä 2, vasen ala 4, oikea ala 8. */
+function sides(s: Links, b: Plot): number {
+  let m = 0;
+  if (b.size === 2 && LINKS.has(b.kind)) for (let j = 0; j < 2; j++) { const row = (b.y + j) * MAP_SIZE + b.x; m |= (s.has(row - 1) ? 1 : 0) << (j * 2) | (s.has(row + 2) ? 2 : 0) << (j * 2); }
+  return m;
+}
+
+/** Missä tiedossa rakennus on: oma, näkyvä vihollinen, vihollisen rakennus kartalla tai lopun totuus. */
+type Mode = 'own' | 'enemy' | 'chart' | 'truth';
+interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolean; faction: Faction; mask: number }
+type InView = (x: number, y: number) => boolean;
+
 const DUST_MS = 800, FALL_MS = 1500;
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 /** Sama raja kuin kartan kuvilla: 0 = muste, 1 = väri. */
@@ -38,91 +79,141 @@ function dress(s: Sprite, art: Art, name: ArtName, width?: number): void {
 
 class House {
   readonly root = new Container();
-  private ring = new Sprite();
-  private ink = new Sprite();
-  private body = new Sprite();
-  private fxLayer = new Container();
-  private fx: Stamps;
-  private bars: Sprite[] = [];
-  private icon = new Sprite();
+  private body = new Sprite();          // väreissä
+  private ink = new Sprite();           // musteella
+  // Nämä luodaan vasta tarvittaessa: muureja voi olla satoja.
+  private ring: Sprite | null = null;
+  private bars: Sprite[] | null = null;
+  private icon: Sprite | null = null;
+  private fx: Stamps | null = null;
   private stage: Stage | null = null;
+  private pictures = '';
   private stageBorn = -1e9;
   private top = -2;
+  private base = 1;                     // kuvan mittakaava
+  private face = 1;
+  private stubs: Sprite[] = [];         // muurin jatkeet tornin taakse
+  private shade = 1;                    // liveosuus viimeksi
   hurt = -1e9;
   gone = 0;
   c: Vec = { x: 0, y: 0 };
 
-  constructor(private art: Art, public b: BuildingView) {
-    this.fx = new Stamps(art, this.fxLayer);
-    dress(this.ring, art, 'ring.building', b.size * 1.66);
-    this.ring.tint = 0xfff07a;
-    this.root.addChild(this.ring, this.ink, this.body, this.fxLayer);
-    for (const tint of [0x2a1a0e, 0xffffff, 0x2a1a0e, 0xe9b13a]) {
-      const s = new Sprite(art.get('white').texture);
-      s.tint = tint; s.anchor.set(this.bars.length % 2 ? 0 : 0.5, 0.5);
-      this.bars.push(s); this.root.addChild(s);
-    }
-    dress(this.icon, art, 'tool.hammer', 0.55);
-    this.icon.anchor.set(0.5); this.icon.rotation = 0.6;
-    this.root.addChild(this.icon);
+  constructor(private art: Art, public e: Entry) {
+    const b = e.b;
+    this.root.addChild(this.ink, this.body);
     this.c = { x: b.x + b.size / 2, y: b.y + b.size / 2 };
     this.root.position.set(this.c.x * U, this.c.y * U);
     this.root.zIndex = b.y + b.size * 0.78;
   }
 
+  get kind(): BuildingKind { return this.e.b.kind; }
   contains(p: Vec, margin: number): boolean {
-    const b = this.b;
+    const b = this.e.b;
     return p.x > b.x - margin && p.y > b.y - margin && p.x < b.x + b.size + margin && p.y < b.y + b.size + margin;
   }
 
   private bar(i: number, y: number, part: number, tint: number, tilePx: number): void {
-    const k = Math.max(1, 15 / tilePx), w = this.b.size * 0.8 * U, h = 0.19 * U * k, [back, fill] = [this.bars[i], this.bars[i + 1]];
+    const bars = this.bars ??= [0x2a1a0e, 0xffffff, 0x2a1a0e, 0xe9b13a].map((t, k) => {
+      const s = new Sprite(this.art.get('white').texture);
+      s.tint = t; s.anchor.set(k % 2 ? 0 : 0.5, 0.5); this.root.addChild(s);
+      return s;
+    });
+    const k = Math.max(1, 15 / tilePx), w = this.e.b.size * 0.8 * U, h = (this.e.b.size > 1 ? 0.19 : 0.14) * U * k, [back, fill] = [bars[i], bars[i + 1]];
     back.visible = fill.visible = true;
     back.position.set(0, y * U); back.scale.set((w + 4 * k) / 8, (h + 4 * k) / 8);
     fill.position.set(-w / 2, y * U); fill.scale.set((w * clamp(part)) / 8, h / 8);
     fill.tint = tint;
   }
 
-  set(b: BuildingView, light: LightField, selected: boolean, tilePx: number, now: number): void {
-    this.b = b;
-    const stage = stageOf(b.progress), shape = SHAPE[b.kind];
-    if (stage !== this.stage) {
-      if (this.stage) this.stageBorn = now; // ensimmäisellä kerralla ei tupruta
-      this.stage = stage;
-      dress(this.body, this.art, `building.${b.kind}.${stage}.colour`);
-      dress(this.ink, this.art, `building.${b.kind}.${stage}.ink`);
+  /** Torni kääntyy kohti kohdettaan. Palauttaa piipun suun. */
+  aim(to: Vec): Vec | null {
+    const m = MUZZLE[this.kind];
+    if (!m) return null;
+    this.face = to.x < this.c.x ? -1 : 1;
+    return { x: this.c.x + this.face * m.x, y: this.c.y + m.y };
+  }
+
+  /** share = kuinka suuri osa väreissä (0..1), loput musteella. */
+  set(e: Entry, share: number, selected: boolean, tilePx: number, now: number): void {
+    this.e = e;
+    const b = e.b, stage = stageOf(b.progress), small = isBlock(b.kind), pictures = `${b.kind}${stage}${e.mask}${e.faction}`;
+    if (pictures !== this.pictures) {
+      if (this.stage && this.stage !== stage) this.stageBorn = now; // ensimmäisellä kerralla ei tupruta
+      this.stage = stage; this.pictures = pictures;
+      dress(this.body, this.art, buildingArt(b.kind, stage, 'colour', e.enemy, e.faction, e.mask));
+      dress(this.ink, this.art, buildingArt(b.kind, stage, 'ink', e.enemy, e.faction, e.mask));
+      this.base = this.ink.scale.y;
+      this.join();
     }
-    this.top = shape.top[stage];
-    const l = lit(light, this.c);
-    this.body.alpha = l; this.body.visible = l > 0;
-    this.ink.alpha = 1 - l; this.ink.visible = l < 1;
-    const k = this.art.get(`building.${b.kind}.${stage}.colour`), base = (k.w * U) / k.texture.width;
-    const pop = (now - this.stageBorn) / 320, hit = (now - this.hurt) / 170;
+    this.top = topOf(b.kind, stage);
+    this.shade = share;
+    this.body.alpha = share; this.body.visible = share > 0 && e.mode !== 'chart';
+    // Näkyvän vihollisen mustekuva on kartan oma merkintä.
+    this.ink.alpha = 1 - share; this.ink.visible = share < 1 && e.mode !== 'enemy';
+    for (const s of this.stubs) { const own = s.label === 'ink' ? this.ink : this.body; s.alpha = own.alpha; s.visible = own.visible; }
+    const base = this.base, pop = (now - this.stageBorn) / 320, hit = (now - this.hurt) / 170;
     const grow = pop < 1 ? 1 - 0.16 * (1 - pop) * Math.cos(pop * 7) : 1;
-    this.body.scale.set(base, base * grow); this.ink.scale.set(base, base * grow);
+    this.body.scale.set(base * this.face, base * grow); this.ink.scale.set(base * this.face, base * grow);
     this.body.tint = hit >= 0 && hit < 1 ? 0xffb09c : 0xffffff;
     this.body.x = hit >= 0 && hit < 1 ? Math.sin(hit * 12) * 0.03 * U : 0;
 
-    this.ring.visible = selected;
+    if (this.ring) this.ring.visible = selected;
+    else if (selected) {
+      this.ring = new Sprite(); dress(this.ring, this.art, 'ring.building', b.size * 1.66); this.ring.tint = 0xfff07a;
+      this.root.addChildAt(this.ring, 0);
+    }
+    if (this.bars) for (const s of this.bars) s.visible = false;
+    if (this.icon) this.icon.visible = false;
+    if (e.mode === 'chart') return; // kartan merkinnästä ei tiedetä kuntoa
     // Keskeneräisen kestopisteet kasvavat työn mukana, joten vaurio on vajaus siihen nähden.
     const hp = b.maxHp > 0 ? b.hp / b.maxHp : 1, health = b.progress < 1 ? Math.min(1, hp / (0.1 + 0.9 * b.progress)) : hp;
-    for (const s of this.bars) s.visible = false;
+    const upgrade = b.kind === 'archerTower' && b.queue[0]?.kind === 'cannonTower' ? b.queue[0].progress : null, work = b.progress < 1 ? b.progress : upgrade;
     let y = this.top - 0.18;
-    const step = 0.36 * Math.max(1, 15 / tilePx);
-    this.icon.visible = b.progress < 1;
-    if (b.progress < 1) {
-      this.bar(2, y, b.progress, 0xf0bb3f, tilePx);
-      this.icon.position.set((-b.size * 0.4 - 0.22) * U, (y + 0.02) * U);
-      this.icon.rotation = b.builders > 0 ? 0.35 + 0.45 * Math.sin(now / 130) : 0.6;
-      y -= step;
+    if (work !== null && e.mode !== 'truth' && (!small || b.builders > 0)) {
+      this.bar(2, y, work, 0xf0bb3f, tilePx);
+      const icon = this.icon ??= this.hammer();
+      icon.visible = !small;
+      icon.position.set((-b.size * 0.4 - 0.22) * U, (y + 0.02) * U);
+      icon.rotation = b.builders > 0 || upgrade !== null ? 0.35 + 0.45 * Math.sin(now / 130) : 0.6;
+      y -= 0.36 * Math.max(1, 15 / tilePx);
     }
     if (health < 0.985 || (selected && b.progress >= 1)) this.bar(0, y, hp, health > 0.55 ? 0x6cae3e : health > 0.28 ? 0xe2a52b : 0xd0402a, tilePx);
 
-    this.effects(stage, health, now);
+    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.queue.length));
+    if (quiet || share <= 0) { this.fx?.begin(); this.fx?.end(); } else this.effects(stage, health, now);
+  }
+
+  /** Torni on ruutujaan kapeampi, joten viereinen muuri jatkuu sen taakse. */
+  private join(): void {
+    for (const s of this.stubs) s.destroy();
+    this.stubs = [];
+    const { b, enemy, faction, mask, mode } = this.e;
+    if (isBlock(b.kind)) return;
+    const single = b.size === 1; // vartiotorni seisoo muurin päällä
+    for (let i = 0; i < (single ? 1 : 4); i++) if (single ? mask : mask & (1 << i)) for (const look of ['ink', 'colour'] as const) {
+      if (look === (mode === 'enemy' || mode === 'truth' ? 'ink' : mode === 'chart' ? 'colour' : '')) continue;
+      const s = new Sprite();
+      dress(s, this.art, buildingArt('wall', 'done', look, enemy, faction, single ? mask : 10));
+      if (!single) s.position.set(((i % 2) - 0.5) * U, ((i >> 1) - 0.5) * U);
+      s.label = look;
+      this.root.addChildAt(s, i >> 1 ? this.stubs.length : 0); this.stubs.push(s);
+    }
+  }
+  private hammer(): Sprite {
+    const s = new Sprite();
+    dress(s, this.art, 'tool.hammer', 0.55); s.anchor.set(0.5);
+    this.root.addChild(s);
+    return s;
+  }
+  private smoke(): Stamps {
+    if (this.fx) return this.fx;
+    const layer = new Container();
+    this.root.addChildAt(layer, this.root.getChildIndex(this.body) + 1);
+    return this.fx = new Stamps(this.art, layer);
   }
 
   private effects(stage: Stage, health: number, now: number): void {
-    const b = this.b, fx = this.fx, R = b.size / 2;
+    const b = this.e.b, fx = this.smoke(), R = b.size / 2;
     fx.begin();
     const puffs = (name: 'smoke' | 'dust', at: Vec, n: number, size: number, rise: number, ms: number, alpha: number): void => {
       for (let i = 0; i < n; i++) {
@@ -130,7 +221,7 @@ class House {
         fx.put(name, at.x + (0.5 * t + 0.1 * Math.sin(t * 7 + i * 2)) * size, at.y - rise * t, size * (0.35 + 0.75 * t), alpha * Math.min(1, t * 6) * (1 - t), t * 1.5 + i);
       }
     };
-    if (stage === 'done' && CHIMNEY[b.kind] && health > 0.5) puffs('dust', CHIMNEY[b.kind]!, 3, 0.5, 1.1, 4200, 0.55);
+    if (stage === 'done' && CHIMNEY[b.kind] && health > 0.5 && this.shade > 0.5) puffs('dust', CHIMNEY[b.kind]!, 3, 0.5, 1.1, 4200, 0.55);
     const busy = stage === 'done' && b.queue.length > 0 && this.body.visible ? BUSY[b.kind] : undefined;
     if (busy) {
       fx.put('glow', busy.door.x, busy.door.y, 1.0 + 0.08 * Math.sin(now / 90) + 0.06 * Math.sin(now / 53), 0.8);
@@ -138,10 +229,10 @@ class House {
     }
     if (health < 0.66) { // mitä huonompi kunto, sitä useampi palo
       const low = stage === 'site' ? 0.45 : stage === 'frame' ? 0.75 : 1;
-      const n = health < 0.2 ? 5 : health < 0.33 ? 4 : health < 0.5 ? 2 : 1;
+      const n = isBlock(b.kind) ? 1 : health < 0.2 ? 5 : health < 0.33 ? 4 : health < 0.5 ? 2 : 1;
       for (let i = n - 1; i >= 0; i--) {
         const [fx0, fy, s] = SHAPE[b.kind].fires[i], at = { x: fx0, y: fy * low };
-        puffs('smoke', { x: at.x, y: at.y - 0.35 }, 4, s * (b.size > 2 ? 1 : 0.75), 1.9, 2300 + i * 170, 0.85);
+        puffs('smoke', { x: at.x, y: at.y - 0.35 }, isBlock(b.kind) ? 2 : 4, s * (b.size > 2 ? 1 : 0.75), isBlock(b.kind) ? 1 : 1.9, 2300 + i * 170, 0.85);
         if (health < 0.5) fx.put(`flame.${Math.floor(now / 115 + i * 1.7) % 3}`, at.x, at.y + 0.1, s * (1 + 0.12 * Math.sin(now / 70 + i * 2)), 1);
       }
     }
@@ -156,22 +247,21 @@ class House {
   /** Romahdus. Palauttaa false, kun jäljellä ei ole enää mitään. */
   collapse(now: number): boolean {
     this.gone ||= now;
-    const t = (now - this.gone) / 1300, R = this.b.size / 2;
+    const t = (now - this.gone) / 1300, R = this.e.b.size / 2, fx = this.smoke();
     if (t >= 1) return false;
-    this.ring.visible = this.icon.visible = false;
-    for (const s of this.bars) s.visible = false;
-    const s = Math.abs(this.body.scale.x);
+    for (const s of [this.ring, this.icon, ...(this.bars ?? [])]) if (s) s.visible = false;
+    const s = Math.abs(this.body.scale.x), n = this.e.b.size > 1 ? 16 : 7;
     for (const pic of [this.body, this.ink]) {
       pic.scale.y = s * Math.max(0.08, 1 - 1.25 * Math.min(1, t * 1.6) ** 2);
       pic.x = Math.sin(now / 22) * 0.05 * U * (1 - t);
     }
     if (t > 0.5) this.body.alpha = this.ink.alpha = Math.min(this.ink.alpha || 1, 1 - (t - 0.5) * 2);
-    this.fx.begin();
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2, r = R * (0.5 + 0.8 * t) * (i % 2 ? 1 : 0.6);
-      this.fx.put(i % 3 ? 'dust' : 'smoke', Math.cos(a) * r, Math.sin(a) * r * 0.7 - 0.6 * t, 1 + 1.3 * t, 0.95 * Math.min(1, t * 8) * (1 - t), i + t);
+    fx.begin();
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, r = R * (0.5 + 0.8 * t) * (i % 2 ? 1 : 0.6);
+      fx.put(i % 3 ? 'dust' : 'smoke', Math.cos(a) * r, Math.sin(a) * r * 0.7 - 0.6 * t, (1 + 1.3 * t) * (n > 7 ? 1 : 0.6), 0.95 * Math.min(1, t * 8) * (1 - t), i + t);
     }
-    this.fx.end();
+    fx.end();
     return true;
   }
 }
@@ -182,25 +272,31 @@ interface Mine { s: Sprite; c: Vec }
 
 export class BuildingLayer {
   readonly plan = new Container();
+  /** Vihollisen rakennukset pelaajan kartalla, musteella. */
+  readonly chart = new Container({ sortableChildren: true });
+  private range = new Graphics();
+  private rangeKey = '';
   private tiles = new Graphics();
-  private ghost = new Sprite();
-  private mark = new Sprite();
-  private houses = new Map<number, House>();
+  private ghosts: Stamps;
+  private houses = new Map<string, House>();
+  private links = { own: new Set<number>(), enemy: new Set<number>() };
+  private linked: unknown = null;
+  faction: Faction = 'noble';
   private mines: Mine[] = [];
   private falling: Falling[] = [];
 
   constructor(private art: Art, private layer: Container) {
-    this.mark.texture = art.get('badge.question').texture; this.mark.anchor.set(0.5);
-    this.plan.addChild(this.tiles, this.ghost, this.mark);
-    this.plan.visible = false;
+    const ghosts = new Container();
+    this.ghosts = new Stamps(art, ghosts);
+    this.plan.addChild(this.range, this.tiles, ghosts);
   }
 
   reset(): void {
     for (const h of this.houses.values()) h.root.destroy({ children: true });
     for (const m of this.mines) m.s.destroy();
     for (const f of this.falling) f.s.destroy();
-    this.houses.clear(); this.mines = []; this.falling = [];
-    this.plan.visible = false;
+    this.houses.clear(); this.mines = []; this.falling = []; this.linked = null; this.rangeKey = '';
+    this.range.clear(); this.tiles.clear(); this.ghosts.begin(); this.ghosts.end();
   }
 
   /** Elävä maasto muuttui: kaivokset etsitään uudelleen. */
@@ -227,20 +323,59 @@ export class BuildingLayer {
     this.falling.push({ s, born: now, side: hash(Math.round(tree.x), Math.round(tree.y), 5) < 0.5 ? -1 : 1, at: { x: tree.x / U, y: tree.y / U } });
   }
 
-  /** Osuma rakennukseen. */
-  hit(at: Vec, when: number): void {
-    for (const h of this.houses.values()) if (!h.gone && h.contains(at, 0.7)) { h.hurt = when; return; }
+  /** Osuma rakennukseen. strict = kohta on rakennuksen ruuduissa. */
+  hit(at: Vec, when: number, strict: boolean): boolean {
+    for (const h of this.houses.values()) if (!h.gone && h.e.mode !== 'chart' && h.contains(at, strict ? 0.02 : 0.7)) { h.hurt = when; return true; }
+    return false;
+  }
+  /** Tornin huippu, jos laukaus lähti tornin ruuduista. */
+  towerTop(from: Vec, to: Vec): Vec | null {
+    for (const h of this.houses.values()) if (!h.gone && h.e.mode !== 'chart' && MUZZLE[h.kind] && h.contains(from, 0.02)) return h.aim(to);
+    return null;
   }
 
-  frame(buildings: readonly BuildingView[], light: LightField, selected: number | null, tilePx: number, now: number): void {
-    const keep = new Set<number>();
-    for (const b of buildings) {
-      keep.add(b.id);
-      let h = this.houses.get(b.id);
-      if (!h) { h = new House(this.art, b); this.houses.set(b.id, h); this.layer.addChild(h.root); }
-      h.set(b, light, b.id === selected, tilePx, now);
+  frame(view: GameView, truth: RevealView | null, light: LightField, selected: number | null, tilePx: number, now: number, inView: InView): void {
+    const source = truth ?? view;
+    if (this.linked !== source) { // muurien liitokset lasketaan kerran askeleessa
+      this.linked = source;
+      const side = (team: number): BuildingView[] => truth!.buildings.filter((b) => b.team === team);
+      this.links = truth ? { own: addLinks(new Set(), side(0)), enemy: addLinks(new Set(), side(1)) }
+        : { own: addLinks(new Set(), view.buildings), enemy: addLinks(addLinks(new Set(), view.enemyBuildings), view.chart.buildings.values()) };
     }
-    for (const [id, h] of this.houses) if (!keep.has(id) && !h.collapse(now)) { h.root.destroy({ children: true }); this.houses.delete(id); }
+    const keep = new Set<string>();
+    const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, share: number): void => {
+      keep.add(key);
+      const links = enemy ? this.links.enemy : this.links.own;
+      const e: Entry = { key, b, mode, enemy, faction: enemy ? view.enemyFaction : view.faction, mask: b.size === 1 ? maskAt(links, b.x, b.y) : sides(links, b) };
+      let h = this.houses.get(key);
+      if (!h) { h = new House(this.art, e); this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
+      h.root.visible = inView(h.c.x, h.c.y) && !(mode === 'chart' && share >= 1);
+      if (h.root.visible) h.set(e, share, mode === 'own' && b.id === selected, tilePx, now); else h.e = e;
+    };
+    if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, 1);
+    else {
+      for (const b of view.buildings) show(`o${b.id}`, b, 'own', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }));
+      const seen = new Map<number, number>();
+      for (const b of view.enemyBuildings) {
+        // Riittää, että jokin kulma on valossa.
+        const lo = 0.2, hi = b.size - 0.2;
+        let share = 0;
+        for (const [dx, dy] of [[b.size / 2, b.size / 2], [lo, lo], [hi, lo], [lo, hi], [hi, hi]]) share = Math.max(share, lit(light, { x: b.x + dx, y: b.y + dy }));
+        if (!view.chart.buildings.has(b.id)) share = 1; // kartalla ei ole vielä mustekuvaa
+        seen.set(b.id, share);
+        show(`e${b.id}`, { ...b, builders: 0, queue: [] }, 'enemy', true, share);
+      }
+      for (const b of view.chart.buildings.values()) {
+        const share = seen.get(b.id) ?? lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 });
+        show(`c${b.id}`, { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] }, 'chart', true, share);
+      }
+    }
+    for (const [key, h] of this.houses) {
+      if (keep.has(key)) continue;
+      // Kartan merkintä ja näkyvistä jäänyt vihollisen rakennus katoavat ilman romahdusta.
+      const fell = h.e.mode === 'own' || (h.e.mode === 'enemy' && lit(light, h.c) > 0.9);
+      if (!fell || !h.root.visible || !h.collapse(now)) { h.root.destroy({ children: true }); this.houses.delete(key); }
+    }
     for (const m of this.mines) { const l = lit(light, m.c); m.s.alpha = l; m.s.visible = l > 0; }
     this.falling = this.falling.filter((f) => {
       const t = (now - f.born) / FALL_MS;
@@ -252,31 +387,55 @@ export class BuildingLayer {
     });
   }
 
-  /** Sijoitettava rakennus hiiren kohdalla. known antaa ruudun maaston sellaisena kuin pelaaja sen tietää. */
-  place(p: Overlay['placing'], buildings: readonly BuildingView[], known: (i: number) => number, tilePx: number, now: number): void {
-    this.plan.visible = !!p;
-    if (!p) return;
-    const size = BUILDINGS[p.kind].size, px = U / tilePx, g = this.tiles, unknown = p.result === 'unknown';
-    const bad: boolean[] = [];
-    for (let i = 0; i < size * size; i++) {
-      const x = p.at.x + (i % size), y = p.at.y + ((i / size) | 0);
-      bad.push(x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE || known(y * MAP_SIZE + x) !== T.GRASS
-        || buildings.some((b) => x >= b.x && y >= b.y && x < b.x + b.size && y < b.y + b.size));
+  /** Sijoitettava rakennus tai muurin pätkä. known antaa ruudun maaston sellaisena kuin pelaaja sen tietää. */
+  place(o: Overlay | null, buildings: readonly BuildingView[], known: (i: number) => number, tilePx: number, now: number): void {
+    const p = o?.placing ?? null, g = this.tiles, st = this.ghosts;
+    this.circles(o, buildings, tilePx);
+    g.clear(); st.begin();
+    if (p) {
+      const size = BUILDINGS[p.kind].size, px = U / tilePx;
+      const joined = isBlock(p.kind) ? addLinks(new Set(this.links.own), p.tiles.map((t) => ({ kind: p.kind, ...t.at, size }))) : null;
+      for (const { at, result } of p.tiles) {
+        const bad: boolean[] = [], unknown = result === 'unknown', ok = result === 'ok';
+        for (let i = 0; i < size * size; i++) {
+          const x = at.x + (i % size), y = at.y + ((i / size) | 0);
+          bad.push(x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE || known(y * MAP_SIZE + x) !== T.GRASS
+            || buildings.some((b) => x >= b.x && y >= b.y && x < b.x + b.size && y < b.y + b.size));
+        }
+        const all = unknown || !bad.includes(true); // jos syy ei ole maastossa, koko ala on punainen
+        for (let i = 0; i < size * size; i++) {
+          const x = (at.x + (i % size)) * U, y = (at.y + ((i / size) | 0)) * U, red = !ok && (all || bad[i]);
+          if (unknown) g.rect(x, y, U, U).fill({ color: 0xf0dfae, alpha: 0.62 });
+          g.roundRect(x + 1.5, y + 1.5, U - 3, U - 3, 4).fill({ color: red ? 0xc8321f : 0x3f9a35, alpha: unknown ? 0.34 : 0.42 })
+            .stroke({ width: Math.max(1.6, 1.5 * px), color: red ? 0x8e1a0e : 0x1f5f20, alpha: 0.85 });
+        }
+        const c = { x: at.x + size / 2, y: at.y + size / 2 };
+        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, joined ? maskAt(joined, at.x, at.y) : 0);
+        st.put(name, c.x, c.y, 1, (unknown ? 0.6 : 0.68) + 0.06 * Math.sin(now / 260), 0, ok ? 0xe4ffd8 : unknown ? 0xffc9ae : 0xff9f8c);
+        if (unknown) st.put('badge.question', c.x, c.y, Math.max(size > 1 ? 0.9 : 0.6, 26 * px / U) / 0.55);
+      }
     }
-    const ok = p.result === 'ok', all = unknown || !bad.includes(true); // jos syy ei ole maastossa, koko ala on punainen
+    st.end();
+  }
+
+  /** Näkö- ja ampumakehä sijoitettavalle ja valitulle tornille. */
+  private circles(o: Overlay | null, buildings: readonly BuildingView[], tilePx: number): void {
+    const p = o?.lightPreview === false ? null : o?.placing, own = buildings.find((b) => b.id === o?.selectedBuilding);
+    const spots: { c: Vec; r: number; light: boolean }[] = [];
+    const add = (kind: BuildingKind, at: Vec, sight: boolean): void => {
+      const c = { x: at.x + BUILDINGS[kind].size / 2, y: at.y + BUILDINGS[kind].size / 2 }, shoots = SHOOTS[kind];
+      if (shoots) spots.push({ c, r: shoots, light: false }); else if (kind === 'scoutTower' && sight) spots.push({ c, r: BUILDINGS[kind].light, light: true });
+    };
+    if (p) for (const t of p.tiles) add(p.kind, t.at, true); else if (own) add(own.kind, own, false);
+    const key = spots.map((s) => `${s.c.x},${s.c.y},${s.r}`).join() + Math.round(Math.log2(tilePx) * 4);
+    if (key === this.rangeKey) return;
+    this.rangeKey = key;
+    const g = this.range, px = U / tilePx;
     g.clear();
-    for (let i = 0; i < size * size; i++) {
-      const x = (p.at.x + (i % size)) * U, y = (p.at.y + ((i / size) | 0)) * U, red = !ok && (all || bad[i]);
-      if (unknown) g.rect(x, y, U, U).fill({ color: 0xf0dfae, alpha: 0.62 });
-      g.roundRect(x + 1.5, y + 1.5, U - 3, U - 3, 4).fill({ color: red ? 0xc8321f : 0x3f9a35, alpha: unknown ? 0.34 : 0.42 })
-        .stroke({ width: Math.max(1.6, 1.5 * px), color: red ? 0x8e1a0e : 0x1f5f20, alpha: 0.85 });
+    for (const { c, r, light } of spots) {
+      g.circle(c.x * U, c.y * U, r * U).fill({ color: light ? 0xffe9a0 : 0xa82a1a, alpha: light ? 0.16 : 0.09 });
+      dashedCircle(g, c, r, 0xfbf1d2, Math.max(4.4, 4 * px), 0.65);
+      dashedCircle(g, c, r, light ? 0xb07a14 : 0xa82a1a, Math.max(2.6, 2.2 * px), 0.95);
     }
-    const c = { x: p.at.x + size / 2, y: p.at.y + size / 2 };
-    dress(this.ghost, this.art, `building.${p.kind}.done.${unknown ? 'ink' : 'colour'}`);
-    this.ghost.position.set(c.x * U, c.y * U);
-    this.ghost.alpha = (unknown ? 0.6 : 0.68) + 0.06 * Math.sin(now / 260);
-    this.ghost.tint = ok ? 0xe4ffd8 : unknown ? 0xffc9ae : 0xff9f8c;
-    this.mark.visible = unknown;
-    if (unknown) { this.mark.position.set(c.x * U, c.y * U); this.mark.scale.set((Math.max(0.9, 26 * px / U) * U) / this.mark.texture.width); }
   }
 }

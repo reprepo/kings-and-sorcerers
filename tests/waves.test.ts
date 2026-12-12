@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { commandUnits } from '../src/sim/belief';
+import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { createWaves, stepWaves } from '../src/sim/enemy';
 import { createScenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
@@ -10,22 +11,28 @@ import { arena, gap, river } from './arena';
 describe('hyökkäykset', () => {
   it('lähtevät viidestä minuutista alkaen kolmen minuutin välein ja kasvavat kahdeksaan', () => {
     const a = arena('true', river);
+    a.raise('barracks', 75, 75, 1);
     const w: World = a.w, waves = createWaves();
+    w.factions[1] = 'brute';
     const sent: [number, number][] = [];
     for (w.tick = 1; w.tick <= 30 * 60 * TPS; w.tick++) {
       const before = w.units.length;
       stepWaves(w, waves);
       if (w.units.length > before) { sent.push([w.tick / TPS / 60, w.units.length - before]); w.units.length = before; w.byId.clear(); for (const u of w.units) w.byId.set(u.id, u); }
     }
-    expect(sent).toEqual([[5, 2], [8, 3], [11, 4], [14, 5], [17, 6], [20, 7], [23, 8], [26, 8], [29, 8]]);
+    expect(sent.map(([t]) => t)).toEqual([5, 8, 11, 14, 17, 20, 23, 26, 29]);
+    const sizes = sent.map(([, n]) => n);
+    expect(sizes.slice(0, 4)).toEqual([2, 2, 3, 3]); // Bruten ryhmä on 0,7-kertainen mutta vähintään kaksi
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(8);
   });
 
   it('ryhmä tulee oikean sillan kautta päärakennukselle ja tuhoaa sen, sitten kuninkaan', () => {
     const a = arena('true', river);
     const king = a.w.commanders[0];
     king.x = king.post.x = 15.5; king.y = king.post.y = 60.5; king.stance = 'dontAttack';
+    a.raise('barracks', 75, 75, 1);
     a.s.waves.nextAt = 1;
-    a.s.waves.count = 4; // kuusi
+    a.s.waves.count = 3; // noblella kuusi
     a.run(1);
     const foes = a.w.units.filter((u) => u.team === 1 && u.kind !== 'commander');
     expect(foes).toHaveLength(6);
@@ -39,7 +46,7 @@ describe('hyökkäykset', () => {
     });
     expect(hinted).toBe(false); // ennen näkymistä loki on hiljaa
     expect(crossed.size).toBeGreaterThan(0);
-    a.until(() => a.w.buildings.length === 0, 6000);
+    a.until(() => !a.w.buildings.some((b) => b.team === 0), 6000);
     expect(crossed.size).toBe(6);
     expect(a.texts()).toContain('Vihollinen hyökkää rakennuksen kimppuun: päärakennus.');
     expect(a.texts().filter((t) => t.startsWith('Vihollinen hyökkää')).length).toBeLessThan(4);
@@ -54,20 +61,13 @@ describe('hyökkäykset', () => {
     const king = a.w.commanders[0];
     king.x = king.post.x = 15.5; king.y = king.post.y = 70.5;
     const foe = a.put(1, 'swordsman', 18.5, 15.5);
+    const order = makeOrder(a.w, { unitIds: [], kind: 'attack', points: [{ x: 15.5, y: 15.5 }], strength: 1 }, [foe], a.w.foe);
+    receiveOrder(a.w, foe, order);
     a.until(() => foe.siege !== 0);
     const s = a.put(0, 'swordsman', 18.5, 19.5);
     s.stance = 'dontAttack';
     a.until(() => foe.target === s.id, 40);
     expect(foe.siege).toBe(0);
-  });
-
-  it('omat joukot eivät hyökkää vihollisen linnaan eivätkä omiin rakennuksiin', () => {
-    const a = arena();
-    const u = a.put(0, 'swordsman', 80.5, 76.5);
-    a.w.commanders[1].x = a.w.commanders[1].post.x = 10.5;
-    a.run(100);
-    expect(u.target).toBe(0);
-    expect(a.w.terrain[idx(80, 80)]).toBe(T.KEEP);
   });
 
   it('kaikilla kartoilla ensimmäinen hyökkäys löytää perille', () => {

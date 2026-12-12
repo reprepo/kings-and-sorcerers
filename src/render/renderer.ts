@@ -1,13 +1,14 @@
 // Pelin piirto. Piirtää vain sen, mitä GameView kertoo: musteisen kartan, elävän alueen ja yksiköt.
 import { Container, WebGLRenderer } from 'pixi.js';
-import { MAP_SIZE, T, type BuildingKind, type GameView, type PlaceResult, type QueueStep, type RevealView, type Vec } from '../sim/types';
+import { MAP_SIZE, T, type BuildingKind, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { loadArt, type Art } from './art';
 import { BuildingLayer } from './buildings';
 import { FeatureLayer } from './features';
 import { Ground, InkProgress, MARGIN, TerrainField, U } from './ground';
 import { LightField } from './light';
 import { OrderLayer } from './orders';
-import { UnitLayer } from './units';
+import { TrailLayer } from './trails';
+import { bodyHeight, bodyReach, UnitLayer } from './units';
 
 export interface Overlay {
   selected: ReadonlySet<number>;                 // omien yksiköiden id:t
@@ -18,7 +19,10 @@ export interface Overlay {
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
   flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build'; born: number }[]; // born = performance.now()
   selectedBuilding: number | null;               // oman rakennuksen id
-  placing: { kind: BuildingKind; at: Vec; result: PlaceResult } | null; // sijoitettava rakennus, at = vasen yläruutu
+  /** Sijoitettava rakennus, at = vasen yläruutu. Vedetyllä muurilla monta kohtaa järjestyksessä, muilla tasan yksi. */
+  placing: { kind: BuildingKind; tiles: { at: Vec; result: PlaceResult }[] } | null;
+  /** Sijoitettavan tornin näkö- ja ampumakehä. Puuttuva = näytetään, false = piilossa. */
+  lightPreview?: boolean;
 }
 
 const MAX_ZOOM = 60;      // pikseleitä ruutua kohti
@@ -37,6 +41,7 @@ export class Renderer {
   private liveFeatures: FeatureLayer;
   private units: UnitLayer;
   private buildings: BuildingLayer;
+  private trails: TrailLayer;
   private orders: OrderLayer;
   private cam = { x: MAP_SIZE / 2, y: MAP_SIZE / 2, zoom: START_ZOOM };
   private size = { w: 1, h: 1, dpr: 1 };
@@ -66,11 +71,14 @@ export class Renderer {
     this.liveFeatures = new FeatureLayer(art, 'colour');
     this.units = new UnitLayer(art);
     this.buildings = new BuildingLayer(art, this.units.live);
-    this.units.onBuildingHit = (at, when) => this.buildings.hit(at, when);
+    this.units.onBuildingHit = (at, when, strict) => this.buildings.hit(at, when, strict);
+    this.units.towerTop = (from, to) => this.buildings.towerTop(from, to);
+    this.trails = new TrailLayer(art);
     this.orders = new OrderLayer(art);
     this.world.addChild(
       this.ground.mesh, this.inkFeatures.view, this.liveFeatures.view,
-      this.units.marks, this.orders.below, this.units.ghosts, this.units.live, this.units.effects, this.buildings.plan, this.orders.above,
+      this.trails.view, this.units.effects.under, this.buildings.chart, this.units.marks, this.orders.below, this.units.ghosts,
+      this.units.live, this.units.air, this.units.effects.over, this.buildings.plan, this.orders.above,
     );
     this.stage.addChild(this.world, this.orders.screen);
     this.stage.eventMode = 'none';
@@ -113,6 +121,11 @@ export class Renderer {
     const c = this.cam;
     return { x: this.size.w / 2 + (p.x - c.x) * c.zoom, y: this.size.h / 2 + (p.y - c.y) * c.zoom };
   }
+  /** Montako pikseliä yksikön kuvan keskikohta on sen paikan yläpuolella. Lentävä vaunu on selvästi korkeammalla. */
+  bodyOffset(kind: UnitKind, mark = false): number { return bodyHeight(kind, mark) * this.unitZoom; }
+  /** Montako pikseliä osuma-alue jatkuu ylös ja alas, jotta myös jätin jalat ja vaunun pallo kelpaavat. */
+  bodyReach(kind: UnitKind): number { return bodyReach(kind) * this.unitZoom; }
+  private get unitZoom(): number { return Math.max(this.cam.zoom, 25 / 1.7); }
   /** Siirtää kameraa: positiivinen dx näyttää lisää oikealta. */
   panBy(dxPx: number, dyPx: number): void {
     this.cam.x += dxPx / this.cam.zoom; this.cam.y += dyPx / this.cam.zoom;
@@ -139,7 +152,7 @@ export class Renderer {
   /** Uusi ottelu: unohdetaan kaikki edellisestä. */
   reset(): void {
     this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear();
-    this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.orders.reset();
+    this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
     this.chartVersion = this.liveVersion = -1;
     this.revealView = null; this.revealDirty = false; this.placed = false;
     this.cam.zoom = START_ZOOM;
@@ -179,11 +192,15 @@ export class Renderer {
     this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved);
     this.liveFeatures.frame(this.light, lightMoved, null, false);
 
-    const zoom = this.cam.zoom;
-    this.buildings.frame(truth ? truth.buildings : view.buildings, this.light, truth ? null : overlay.selectedBuilding, zoom, now);
-    if (truth) this.units.reveal(truth.units, zoom, now);
-    else this.units.frame(view, a, overlay.selected, this.light, this.liveField.tiles, zoom, now);
-    this.buildings.place(truth ? null : overlay.placing, view.buildings, this.known, zoom, now);
+    const zoom = this.cam.zoom, { x: cx, y: cy } = this.cam, hw = this.size.w / 2 / zoom + 3, hh = this.size.h / 2 / zoom;
+    // Korkeat kuvat ulottuvat ylös paikastaan, joten alareunassa on enemmän varaa.
+    const inView = (x: number, y: number): boolean => x > cx - hw && x < cx + hw && y > cy - hh - 3 && y < cy + hh + 6;
+    this.buildings.faction = view.faction;
+    this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, zoom, now, inView);
+    this.trails.frame(truth ? [] : view.trails, view.tick, inView);
+    if (truth) this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView);
+    else this.units.frame(view, a, overlay.selected, this.light, this.liveField.tiles, zoom, now, inView);
+    this.buildings.place(truth ? null : overlay, view.buildings, this.known, zoom, now);
     this.orders.frame(view, a, overlay, zoom, now, !!truth);
     this.orders.reveal(truth, view, zoom, now);
 
