@@ -26,6 +26,7 @@ const SHAPE: Record<BuildingKind, Shape> = {
   lumberMill: { top: [-1.35, -1.05, -1.1, -1.5], fires: [[0.1, -0.5, 1], [0.55, -0.2, 0.8], [-0.7, 0.6, 0.8], [-0.5, -0.3, 0.8], [0.4, 0.5, 0.8]] },
   blacksmith: { top: [-1.35, -1.05, -1.05, -1.6], fires: [[0.1, -0.5, 1], [-0.6, -0.2, 0.9], [0.6, 0.1, 0.8], [0, 0.4, 0.8], [0.4, -0.6, 0.8]] },
   manaFountain: { top: [-1.35, -0.95, -1.1, -1.55], fires: [[0.05, -0.55, 0.9], [-0.7, 0.35, 0.8], [0.65, 0.45, 0.8], [-0.2, 0.7, 0.8], [0.3, -0.1, 0.7]] },
+  futuristicTech: { top: [-1.75, -1.7, -2.2, -3.1], fires: [[-0.9, -0.2, 1], [0.5, -1.1, 1.1], [1.1, -0.3, 0.9], [-0.2, 0.7, 1], [0.1, -1.7, 0.9]] },
   scoutTower: { top: [-0.75, -0.9, -1.9, -2.6], fires: [[0, -1.6, 0.7], [0.1, -0.6, 0.7], [-0.15, 0.1, 0.7], [0.2, -1.1, 0.6], [-0.2, -1.8, 0.6]] },
   archerTower: { top: [-1.35, -1, -1.9, -2.7], fires: TOWER_FIRES }, cannonTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES },
   wall: BLOCK, gate: BLOCK,
@@ -184,7 +185,7 @@ export class House {
     }
     if (health < 0.985 || (selected && b.progress >= 1)) this.bar(0, y, hp, health > 0.55 ? 0x6cae3e : health > 0.28 ? 0xe2a52b : 0xd0402a, tilePx);
 
-    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.kind === 'manaFountain' || b.queue.length));
+    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.kind === 'manaFountain' || b.kind === 'futuristicTech' || b.queue.length));
     if (quiet || share <= 0) { this.fx?.begin(); this.fx?.end(); } else this.effects(stage, health, now);
   }
 
@@ -233,6 +234,13 @@ export class House {
       for (let i = 0; i < n; i++) {
         const t = (now / (busy ? 1500 : 2600) + i / n) % 1, x = Math.sin(i * 2.4 + b.id) * 0.62;
         fx.put('spark', x + 0.08 * Math.sin(t * 6 + i), 0.25 - 1.15 * t, 0.62 * Math.sin(Math.PI * t), 0.95 * this.shade, 0, 0xbfeaff);
+      }
+    }
+    if (b.kind === 'futuristicTech' && stage === 'done' && this.body.visible) {
+      fx.put('glow.white', 0, -2.0, 1.1 + 0.25 * Math.sin(now / 320), 0.55 * this.shade, 0, 0x38e8ff);
+      for (let i = 0; i < 4; i++) {
+        const t = (now / 1600 + i / 4) % 1;
+        fx.put('spark', Math.sin(i * 1.7 + t * 5) * 0.45, -2.0 - 0.55 * t, 0.55 * Math.sin(Math.PI * t), 0.9 * this.shade, 0, 0xc8fbff);
       }
     }
     const busy = stage === 'done' && b.queue.length > 0 && this.body.visible ? BUSY[b.kind] : undefined;

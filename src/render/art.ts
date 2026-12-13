@@ -14,6 +14,7 @@ import * as e from './effects-art';
 import { drawManaFountain } from './fountain';
 import * as m from './magic-art';
 import type { Ctx } from './pen';
+import { drawFuturisticTech } from './radio';
 import * as s from './structures';
 import * as t from './towers';
 import { drawTroop, type Troop } from './troops';
@@ -86,6 +87,7 @@ const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
   main: { ...BIG, perFaction: true, draw: s.drawKeep }, barracks: { ...BIG, perFaction: true, draw: s.drawBarracks }, workshop: { ...BIG, perFaction: true, draw: w.drawWorkshop },
   farm: { ...SMALL, draw: s.drawFarm }, lumberMill: { ...SMALL, draw: w.drawLumberMill }, blacksmith: { ...SMALL, draw: w.drawBlacksmith },
   manaFountain: { ...SMALL, perFaction: true, draw: drawManaFountain },
+  futuristicTech: { ...BIG, draw: drawFuturisticTech },
   scoutTower: { w: 128, h: 288, ay: 222, tiles: 1.45, px: 1.1, draw: t.drawScoutTower },
   archerTower: { ...TALL, perFaction: true, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
 };

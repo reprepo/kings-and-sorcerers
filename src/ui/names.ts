@@ -43,12 +43,12 @@ export const UNIT_HELP: Record<UnitKind, string> = {
 
 export const BUILDING_NAMES: Record<BuildingKind, string> = {
   main: 'Päärakennus', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
-  scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
+  futuristicTech: 'Futuristic tech', scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
 };
 /** Sanan "vaatii" jälkeen tuleva muoto. */
 const NEEDED: Record<BuildingKind, string> = {
   main: 'päärakennuksen', barracks: 'parakit', farm: 'maatilan', lumberMill: 'lumber millin', blacksmith: 'blacksmithin', workshop: 'workshopin', manaFountain: 'mana fountainin',
-  scoutTower: 'scout towerin', archerTower: 'archer towerin', cannonTower: 'cannon towerin', wall: 'muurin', gate: 'portin',
+  futuristicTech: 'futuristic techin', scoutTower: 'scout towerin', archerTower: 'archer towerin', cannonTower: 'cannon towerin', wall: 'muurin', gate: 'portin',
 };
 export const requiresText = (b: BuildingKind): string => `Vaatii ${NEEDED[b]}`;
 
@@ -60,6 +60,7 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   blacksmith: 'Parantaa kaikkien sotilaiden aseita ja haarniskoja.',
   workshop: 'Rakentaa katapultteja, muita koneita ja valejoukkoja.',
   manaFountain: 'Kouluttaa sorcererin. Sorcererin mana palautuu nopeasti sen lähellä.',
+  futuristicTech: 'Radiokeskus: näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman lähettejä.',
   scoutTower: 'Näkee 14 ruudun päähän. Ei ammu.',
   archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä cannon towerin.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Osuu moneen kerralla, mutta ei lentäviin.',

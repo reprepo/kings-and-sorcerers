@@ -151,12 +151,13 @@ function findContact(w: World, b: Belief): Map<number, boolean> {
     const c = centreOf(o);
     b.lights.push({ x: c.x, y: c.y, px: c.x, py: c.y, r: BUILDINGS[o.kind].light });
   }
+  const radio = w.buildings.some((o) => mine(b, o) && o.done && o.kind === 'futuristicTech');
   const rest: Unit[] = [], buildings = b.lights.length;
   for (const list of [w.units, w.fallen]) for (const u of list) {
     const held = holds(b, u); // hallittu on isännälleen aina yhteydessä
     if (!held && !mine(b, u)) continue;
     const g = b.ghosts.get(u.id);
-    if (!held && !primaryTouch(b, u, g?.live && g.primary ? EDGE_SLACK : 0, buildings)) { rest.push(u); continue; }
+    if (!held && !radio && !primaryTouch(b, u, g?.live && g.primary ? EDGE_SLACK : 0, buildings)) { rest.push(u); continue; }
     contact.set(u.id, true);
     if (!u.dead) b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: STATS[u.kind].sight, scout: sketches(u.kind) });
   }
@@ -706,7 +707,7 @@ function seeTrails(w: World, b: Belief): void {
 
 const BUILDING_NAMES: Record<BuildingKind, string> = {
   main: 'Päärakennus', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
-  scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
+  futuristicTech: 'Futuristic tech', scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
 };
 const RESEARCH: Record<UpgradeKind, string> = { weapons: 'Aseiden', armor: 'Haarniskojen' };
 const isWall = (k: BuildingKind | null): boolean => k === 'wall' || k === 'gate';

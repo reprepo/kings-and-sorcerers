@@ -45,7 +45,7 @@ export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
 export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
-  | 'manaFountain' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
+  | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
 export type Job = 'gold' | 'wood' | 'build' | 'repair';
 /** veil = heikko näkymättömyys (scouteilta), cloak = vahva (kaikilta), fireball = tulipallo pisteeseen */
 export type SpellKind = 'mindControl' | 'veil' | 'cloak' | 'fireball';
