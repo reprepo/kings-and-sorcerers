@@ -1,7 +1,6 @@
 // Käskyn väärentäminen: hallitun lähetin käsky nuolena kartalla ja sen sisältö paneelissa.
 import type { GameView, Letter, LetterView, OwnView, Stance, Strength, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
-import { FORGE_FAIL } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
 import { letterFor, letterOf, sameLetter, type LetterDraft } from './letter';
 import { clampToMap, STANCES } from './logic';
@@ -39,9 +38,9 @@ export class LetterMode extends Editor {
   }
 
   protected get changed(): boolean { return !sameLetter(this.first, this.now); }
-  private set(o: Partial<LetterDraft>): void { this.now = { ...this.now, ...o }; this.sync(); }
+  private set(o: Partial<LetterDraft>): void { if (this.sending) return; this.now = { ...this.now, ...o }; this.sync(); }
   protected refresh(): string | null {
-    if (!this.host.game.openLetter(this.unit.id)) return 'Käskyä ei voi enää muuttaa. Muutoksia ei tehty.';
+    if (this.gone(this.host.game.openLetter(this.unit.id))) return 'Käskyä ei voi enää muuttaa. Muutoksia ei tehty.';
     this.sync();
     return null;
   }
@@ -64,6 +63,7 @@ export class LetterMode extends Editor {
     return !!p && Math.hypot(p.x - sx, p.y - sy) < 34;
   }
   down(sx: number, sy: number): void {
+    if (this.sending) return;
     if (this.now.kind === 'stop') { this.host.nudge(); return; }
     const p = this.host.renderer.screenToTile(sx, sy), at = this.now.at;
     this.drag = at && this.onHandle(sx, sy) ? { x: at.x - p.x, y: at.y - p.y } : { x: 0, y: 0 };
@@ -76,16 +76,14 @@ export class LetterMode extends Editor {
   }
   up(): void { this.drag = null; }
   cancelStroke(): boolean { const was = this.drag !== null; this.drag = null; return was; }
-  undo(): void { this.drag = null; this.now = this.first; this.sync(); }
+  undo(): void { if (this.sending) return; this.drag = null; this.now = this.first; this.sync(); }
 
   done(): void {
     this.drag = null;
     const { kind, at, strength, stance } = this.now;
     if (kind !== 'stop' && !at) { this.host.say('Klikkaa ensin kartalta, minne joukko menee'); return; }
     if (!this.changed) { this.host.say('Et ole vielä muuttanut mitään. Peru sulkee tilan.'); return; }
-    const result = this.host.game.forgeLetter(this.unit.id, { kind, at: kind === 'stop' ? null : at, strength, ...(stance ? { stance } : {}) });
-    if (result !== 'ok') { this.host.say(FORGE_FAIL[result]); return; }
-    this.host.close('Käsky on väärennetty. Paina Vapauta, niin lähetti vie sen perille.');
+    if (!this.sending) this.finish(this.host.game.forgeLetter(this.unit.id, { kind, at: kind === 'stop' ? null : at, strength, ...(stance ? { stance } : {}) }), 'Käsky on väärennetty. Paina Vapauta, niin lähetti vie sen perille.');
   }
   destroy(): void { this.host.renderer.showLetter(null); this.el.remove(); }
 

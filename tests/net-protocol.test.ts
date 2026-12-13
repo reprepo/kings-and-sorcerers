@@ -1,0 +1,80 @@
+// Selaimen viestien tarkistus: oikeat kulkevat läpi, roska hylätään eikä mikään kaadu.
+import { describe, expect, it } from 'vitest';
+import { LIMITS, parseClientMessage, parseServerMessage, type ClientMessage } from '../src/net/protocol';
+import { T } from '../src/sim/types';
+
+const parse = (m: unknown): ClientMessage | null => parseClientMessage(JSON.stringify(m));
+const cmd = (spec: Record<string, unknown>) => ({ t: 'cmd', spec: { unitIds: [1], kind: 'move', points: [{ x: 1.5, y: 2 }], strength: 1, ...spec } });
+const point = { x: 1, y: 2 };
+
+const GOOD: ClientMessage[] = [
+  { t: 'create', name: 'Aino', faction: 'brute' }, { t: 'join', code: 'ABCDE', name: 'Eero', faction: 'noble' }, { t: 'rejoin', token: 'abc' },
+  { t: 'leave' }, { t: 'pause' }, { t: 'resume' }, { t: 'resign' }, { t: 'pong' }, { t: 'ready', ready: true }, { t: 'seat', seat: 1 }, { t: 'mode', mode: 'teams' },
+  { t: 'setSeat', seat: 1, use: 'ai', level: 'hard', faction: 'brute' }, { t: 'speed', speed: 1.5 }, { t: 'seed', seed: '' }, { t: 'chat', text: 'Hei!' },
+  { t: 'cmd', spec: { unitIds: [1, 1_000_002], kind: 'attack', points: [point, { x: 3.25, y: 4 }], strength: 3, stance: 'dontAttack', fight: true, returnHome: false, append: true, targetId: 1_000_001,
+    then: [{ kind: 'build', points: [point], strength: 1, building: 'wall' }, { kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: 4 }] } },
+  { t: 'cmd', spec: { unitIds: [], kind: 'none', points: [], strength: 1, burrow: true, looks: 'giant' } },
+  { t: 'train', buildingId: 5, kind: 'cannonTower' }, { t: 'cancelTrain', buildingId: 5, index: 0 }, { t: 'release', unitId: 4 }, { t: 'openSketch', unitId: 4 }, { t: 'openLetter', unitId: 4 },
+  { t: 'forgeSketch', unitId: 4, edits: [{ type: 'terrain', tile: 9215, value: T.UNKNOWN }, { type: 'addMark', kind: 'giant', x: 95.9, y: 0 }, { type: 'removeMark', id: 3 },
+    { type: 'addBuilding', kind: 'main', x: 4, y: 5 }, { type: 'removeBuilding', id: 8 }] },
+  { t: 'forgeLetter', unitId: 4, letter: { kind: 'stop', at: null, strength: 2, stance: 'fireAtWill' } }, { t: 'forgeLetter', unitId: 4, letter: { kind: 'move', at: point, strength: 1 } },
+];
+
+describe('selaimen viestit', () => {
+  it('oikeat viestit säilyvät muuttumattomina', () => { for (const m of GOOD) expect(parse(m)).toEqual(m); });
+
+  it('tuntemattomat kentät jäävät pois', () => {
+    expect(parse({ t: 'ready', ready: true, admin: true })).toEqual({ t: 'ready', ready: true });
+    const m = parseClientMessage('{"t":"cmd","spec":{"unitIds":[1],"kind":"stop","points":[],"strength":1,"__proto__":{"x":1},"gold":999}}');
+    expect(m).toEqual({ t: 'cmd', spec: { unitIds: [1], kind: 'stop', points: [], strength: 1 } });
+    expect(({} as { x?: number }).x).toBeUndefined();
+  });
+
+  it('väärä muoto hylätään', () => {
+    const many = (n: number, v: unknown) => Array.from({ length: n }, () => v);
+    const edit = (e: unknown) => ({ t: 'forgeSketch', unitId: 1, edits: [e] });
+    const bad: unknown[] = [
+      null, 1, 'x', [], {}, { t: 'toString' }, { t: '__proto__' }, { t: 'start' }, { t: 'create' }, { t: 'create', name: 'A', faction: 'orc' }, { t: 'create', name: 'x'.repeat(500), faction: 'brute' },
+      { t: 'join', code: 5, name: 'A', faction: 'brute' }, { t: 'speed', speed: 100 }, { t: 'speed', speed: '1' }, { t: 'seat', seat: 4 }, { t: 'seat', seat: -1 }, { t: 'ready', ready: 1 },
+      { t: 'cmd' }, cmd({ unitIds: 'kaikki' }), cmd({ unitIds: [1.5] }), cmd({ unitIds: [-1] }), cmd({ unitIds: [null] }), cmd({ unitIds: many(LIMITS.units + 1, 1) }), cmd({ kind: 'win' }), cmd({ kind: 'constructor' }),
+      cmd({ points: [null] }), cmd({ points: [{ x: 1 }] }), cmd({ points: [{ x: '1', y: 1 }] }), cmd({ points: [{ x: 1e9, y: 1 }] }), cmd({ points: many(LIMITS.points + 1, point) }), cmd({ points: { length: 1 } }),
+      cmd({ strength: 4 }), cmd({ strength: true }), cmd({ stance: 'kiltti' }), cmd({ fight: 'yes' }), cmd({ fight: null }), cmd({ building: 'toString' }), cmd({ looks: 'lohikäärme' }), cmd({ spell: 'tuli' }),
+      cmd({ then: {} }), cmd({ then: [{ kind: 'stop', points: [], strength: 1 }] }), cmd({ then: [{ kind: 'move', points: [{ x: null, y: 1 }], strength: 1 }] }),
+      cmd({ then: many(LIMITS.steps + 1, { kind: 'move', points: [point], strength: 1 }) }),
+      { t: 'train', buildingId: 1, kind: 'commander' }, { t: 'train', buildingId: '1', kind: 'worker' }, { t: 'cancelTrain', buildingId: 1, index: -1 },
+      edit({ type: 'terrain', tile: 9216, value: 0 }), edit({ type: 'terrain', tile: 1, value: T.MINE }), edit({ type: 'terrain', tile: 1.5, value: 0 }), edit({ type: 'addMark', kind: 'x', x: 1, y: 1 }),
+      edit({ type: 'addMark', kind: 'scout', x: 96, y: 1 }), edit({ type: 'addBuilding', kind: 'scout', x: 1, y: 1 }), edit({ type: 'removeMark' }), edit({ type: 'delete', id: 1 }), edit(null),
+      { t: 'forgeSketch', unitId: 1, edits: many(LIMITS.edits + 1, { type: 'removeMark', id: 1 }) },
+      { t: 'forgeLetter', unitId: 1, letter: { kind: 'build', at: null, strength: 1 } }, { t: 'forgeLetter', unitId: 1, letter: { kind: 'move', strength: 1 } },
+    ];
+    for (const m of bad) expect(parse(m), JSON.stringify(m)?.slice(0, 100)).toBeNull();
+    for (const raw of ['', '{', 'undefined', '{"t":"cmd","spec":{"unitIds":[1],"kind":"move","points":[{"x":1e999,"y":1}],"strength":1}}', 'x'.repeat(LIMITS.message + 1)]) expect(parseClientMessage(raw)).toBeNull();
+  });
+
+  it('satunnaisesti rikottu viesti ei koskaan heitä virhettä', () => {
+    let seed = 7;
+    const rnd = (n: number): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
+    const junk = [null, -1, 1e308, '', 'move', [], {}, [[]], true, { x: 1, y: 1 }, { t: 'cmd' }];
+    const spoil = (v: unknown): unknown => {
+      if (rnd(6) === 0) return junk[rnd(junk.length)];
+      if (Array.isArray(v)) return v.map(spoil);
+      return typeof v === 'object' && v ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 't' ? x : spoil(x)])) : v;
+    };
+    for (let i = 0; i < 4000; i++) {
+      const raw = JSON.stringify(spoil(GOOD[rnd(GOOD.length)])) ?? '';
+      expect(() => parseClientMessage(raw)).not.toThrow();
+      expect(() => parseClientMessage(raw.slice(0, rnd(raw.length + 1)))).not.toThrow();
+    }
+  });
+
+  it('nimi, koodi ja chat siistitään', () => {
+    expect(parse({ t: 'name', name: '  A\u0000\n‮ino   K ' })).toEqual({ t: 'name', name: 'A ino K' });
+    expect(parse({ t: 'name', name: ' \n ' })).toEqual({ t: 'name', name: 'Pelaaja' });
+    expect(parse({ t: 'join', code: ' abc-de ', name: 'x'.repeat(40), faction: 'brute' })).toEqual({ t: 'join', code: 'ABCDE', name: 'x'.repeat(LIMITS.name), faction: 'brute' });
+  });
+
+  it('palvelimen tuntematon viesti ohitetaan', () => {
+    expect(parseServerMessage('{"t":"ping"}')).toEqual({ t: 'ping' });
+    for (const raw of ['', 'null', '[]', '{"t":"valueOf"}', '{"t":3}']) expect(parseServerMessage(raw)).toBeNull();
+  });
+});

@@ -7,14 +7,19 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "build:server": "vite build --ssr src/server/main.ts --outDir dist-server",
+    "host": "vite build && npm run build:server && node dist-server/main.js",
     "test": "vitest run",
     "check": "tsc --noEmit"
   },
   "dependencies": {
     "@fontsource/im-fell-english": "^5.3.1",
-    "pixi.js": "^8.23.0"
+    "pixi.js": "^8.23.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"

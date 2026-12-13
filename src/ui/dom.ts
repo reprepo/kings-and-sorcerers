@@ -26,3 +26,22 @@ export function button(label: string, onclick: (e: MouseEvent) => void, o: { key
 export function setText(el: Element, s: string): void { if (el.textContent !== s) el.textContent = s; }
 export function setAttr(el: Element, name: string, v: string): void { if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
 export function show(el: HTMLElement, on: boolean): void { if (el.hidden === on) el.hidden = !on; }
+
+/** Kopioi tekstin. Lähiverkon http-osoitteessa selain ei anna leikepöytää, joten varalla on vanha tapa. */
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard) { try { await navigator.clipboard.writeText(text); return true; } catch { /* kokeillaan vanhaa tapaa */ } }
+  const box = h('textarea', { readonly: true, style: 'position: fixed; opacity: 0; user-select: text; -webkit-user-select: text' });
+  box.value = text;
+  document.body.append(box);
+  box.select();
+  try { return document.execCommand('copy'); } catch { return false; } finally { box.remove(); }
+}
+export function copyButton(text: () => string, label = 'Kopioi'): HTMLButtonElement {
+  let timer = 0;
+  const b = button(label, () => void copyText(text()).then((ok) => {
+    setText(b.firstElementChild!, ok ? 'Kopioitu' : 'Kopiointi ei onnistunut');
+    clearTimeout(timer);
+    timer = setTimeout(() => setText(b.firstElementChild!, label), 2000) as unknown as number;
+  }));
+  return b;
+}

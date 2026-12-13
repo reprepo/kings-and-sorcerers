@@ -3,7 +3,7 @@ import { createGame } from '../sim/game';
 import { BUILDINGS, FOOD_MAX } from '../sim/data';
 import type { BuildingKind, BuildingView, CommandSpec, Faction, Game, GameView, OwnView, PlaceResult, ProductKind, RouteView, SpellKind, Strength, UnitKind, Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
-import { h } from './dom';
+import { button, h } from './dom';
 import {
   buildingAt, buildOptions, buildProblem, enemyBuildingAt, footprintCenter, isBuilder, nearestResource, nearestSite, PLACE_FAIL, placementTile,
   isDamaged, productProblem, repairCost, resourceAt, resourceCenter, type Resource, type Shortage,
@@ -20,6 +20,11 @@ import {
 import { canForge, castGuide, type SpellTarget, thrallHelp } from './magic';
 import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
+import { NetMenu, NetSign, NetState, RematchBox, type NetLink } from './net-hud';
+import { FORGE_FAIL } from './draft';
+import { endText, pausesText, type EndText } from './online';
+import type { LobbyState } from '../net/client';
+import { ChatBox, type LogTabs } from './chat';
 import { BUILDING_NAMES, leaderFrom } from './names';
 import { Panel, type Aim } from './panel';
 import { STRENGTH_UI } from './panel-text';
@@ -54,6 +59,9 @@ export interface MatchActions {
   fresh(): void;
   quit(): void;
 }
+/** Verkko-ottelun osat, joita paikallisessa ottelussa ei ole. */
+interface Online { link: NetLink; state: NetState; sign: NetSign; menu: NetMenu; chat: ChatBox; tabs: LogTabs; rematch: RematchBox | null }
+const OPEN_MS = 4000; // näin kauan odotetaan, että palvelin lähettää hallitun kartan tai käskyn
 
 export class Match {
   readonly game: Game;
@@ -88,12 +96,14 @@ export class Match {
   private hudBox: HTMLElement;
   private panel: Panel;
   private thralls: ThrallList;
-  private pauseMenu: PauseMenu;
+  private pauseMenu: PauseMenu | null = null;
+  private net: Online | null = null;
+  private opening: { unitId: number; until: number } | null = null; // muokkaustila odottaa palvelimen vastausta
   private input: Input;
 
   constructor(seed: string, faction: Faction, private speed: number, private renderer: Renderer, private host: HTMLElement, private act: MatchActions,
-    make: (seed: string, faction: Faction) => Game = createGame) {
-    this.game = make(seed, faction);
+    make: (seed: string, faction: Faction) => Game = createGame, link: NetLink | null = null) {
+    this.game = link?.game ?? make(seed, faction);
     this.view = this.game.view();
     this.hud = new Hud({
       speed: (v) => act.speed(v), pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
@@ -110,11 +120,12 @@ export class Match {
       looks: (looks) => this.order({ type: 'looks', looks }),
     });
     this.thralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
-    this.pauseMenu = new PauseMenu(this.game.seed, faction, {
+    if (link) this.net = this.goOnline(link);
+    else this.pauseMenu = new PauseMenu(this.game.seed, faction, this.view.enemyFaction, {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
     this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.panel.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.signs, this.hud.cursor);
-    this.el.append(this.hudBox, this.pauseMenu.el);
+    this.el.append(this.hudBox, (this.net?.menu ?? this.pauseMenu!).el);
     // Hiirellä painettu nappi ei jää kohdistetuksi, jottei välilyönti paina sitä uudestaan.
     this.hudBox.addEventListener('click', (e) => {
       if (e.detail > 0 && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
@@ -128,12 +139,14 @@ export class Match {
     this.hud.showGoals(true);
     this.selectCommander(); // alussa on vain kuningas
     this.refresh();
+    if (link) this.setNet(link.lobby.state);
     this.raf = requestAnimationFrame(this.frame);
   }
 
   destroy(): void {
     cancelAnimationFrame(this.raf);
     this.editor?.destroy();
+    if (this.net) this.net.link.game.onForged = null;
     this.renderer.aimSpell(null);
     this.input.destroy();
     this.el.remove();
@@ -144,7 +157,8 @@ export class Match {
     this.raf = requestAnimationFrame(this.frame);
     const dt = Math.max(0, (now - this.last) / 1000);
     this.last = now;
-    if (!this.paused && !this.menuOpen && !this.ended) {
+    if (this.net) this.netFrame(this.net, now);
+    else if (!this.paused && !this.menuOpen && !this.ended) {
       const a = advance(this.acc, dt, this.speed);
       this.acc = a.acc;
       if (a.steps) {
@@ -157,7 +171,7 @@ export class Match {
         }
         if (a.steps > 1) this.view = { ...this.view, hits };
         this.refresh();
-        if (this.view.result) this.finish(this.view.result);
+        if (this.view.result) this.finish(localEnd(this.view.result));
       }
     }
     if (!this.menuOpen) {
@@ -211,7 +225,8 @@ export class Match {
       idleScouts: idleUnits(own, 'scout').length, idleWorkers: idleUnits(own, 'worker').length,
     });
     this.thralls.update(this.ended ? [] : own, this.view.tick);
-    if (this.editor) this.hud.setGuide(this.editor.guide, 'Peli jatkuu koko ajan. Karttaa voi vierittää ja suurentaa kuten aina.');
+    if (this.editor) this.hud.setGuide(this.editor.guide, `${this.net ? '' : 'Peli jatkuu koko ajan. '}Karttaa voi vierittää ja suurentaa kuten aina.`);
+    else if (this.opening) this.hud.setGuide('Avataan muokattavaksi…', '');
     else this.hud.setGuide(this.placing === 'wall' ? 'Paina hiiri pohjaan, vedä muuri ja päästä irti.'
       : this.placing ? `Klikkaa karttaa: minne ${BUILDING_NAMES[this.placing].toLowerCase()} rakennetaan?`
       : this.picking ? (this.picking.type === 'cast' ? castGuide(this.picking.spell) : 'Klikkaa vaurioitunutta omaa rakennusta.')
@@ -220,7 +235,8 @@ export class Match {
     this.host.classList.toggle('tahtays', this.overlay.aim !== null || this.placing !== null || this.picking !== null || this.editor !== null);
   }
 
-  private finish(result: 'won' | 'lost'): void {
+  private finish(text: EndText): void {
+    this.openMenu(false); // verkko-ottelu voi päättyä valikon takana
     this.ended = true;
     this.closeEditor(null);
     this.selected.clear();
@@ -229,37 +245,92 @@ export class Match {
     this.cancelAim();
     this.overlay.dragBox = null;
     this.refresh();
+    if (this.net) this.net.rematch = new RematchBox(this.net.link, () => this.act.quit());
     const end = new EndScreen({
-      won: result === 'won',
-      reason: result === 'won' ? 'Vihollisen kuningas on kuollut.' : 'Kuninkaasi on kuollut.',
+      ...text,
       tick: this.view.tick, seed: this.game.seed, faction: this.view.faction,
-      reveal: () => {
+      reveal: this.net && !this.net.link.game.canReveal ? null : () => {
         const r = this.game.reveal();
         this.renderer.showReveal(r);
         this.renderer.zoomAt(innerWidth / 2, innerHeight / 2, 0.01); // koko kartta näkyviin
         return r.lies;
       },
-      fresh: () => this.act.fresh(), again: () => this.act.restart(this.game.seed), quit: () => this.act.quit(),
+      actions: this.net?.rematch?.parts ?? [
+        button('Uusi ottelu', () => this.act.fresh()), button('Sama kartta uudestaan', () => this.act.restart(this.game.seed)), button('Alkuvalikkoon', () => this.act.quit()),
+      ],
     });
     this.el.append(end.el);
     this.el.classList.add('paattynyt');
     end.focus();
   }
 
+  // ---- Verkko-ottelu ----
+  private goOnline(link: NetLink): Online {
+    const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
+    const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
+    const menu = new NetMenu({ faction: this.view.faction, enemy: this.view.enemyFaction, speed: link.game.speed }, {
+      close: () => this.openMenu(false), pause: () => this.togglePause(), resign: () => lobby.resign(),
+    });
+    game.onForged = (unitId, _, result) => {
+      if (this.editor?.unitId === unitId) this.editor.answer(result);
+      else this.hud.say(result === 'ok' ? 'Väärennös on valmis.' : FORGE_FAIL[result]);
+    };
+    const tabs = this.hud.goOnline(chat, sign.el);
+    chat.update(lobby.state.chat, game.seat);
+    return { link, state: new NetState(game.seat), sign, menu, chat, tabs, rematch: null };
+  }
+  /** Huoneen tila muuttui: yhteys, tauko, viestit tai tulos. */
+  setNet(s: LobbyState): void {
+    const { net } = this;
+    if (!net) return;
+    net.state.update(s);
+    net.menu.update(net.state);
+    net.rematch?.update(s);
+    if (!net.state.online) this.editor?.unanswered();
+    const fresh = s.chat.length ? net.chat.update(s.chat, net.link.game.seat) : [], last = fresh.at(-1);
+    if (net.tabs.arrived(fresh.length) && last) this.hud.say(`${last.name}: ${last.text}`);
+    if (s.error && s.room && !this.ended) { this.hud.say(s.error); net.link.lobby.clearError(); }
+    const { paused, pausesLeft } = net.state;
+    this.hud.setPauseButton(paused ? 'Jatka' : `Tauko (${pausesLeft})`, paused || pausesLeft > 0);
+    if (s.end && s.end.result === null && !this.ended) this.finish(endText(s.end, net.link.game.seat, net.state.nameList));
+  }
+  private netPause(net: Online): void {
+    const n = net.state.notice();
+    if (net.state.paused) { if (!n || n.enabled) net.link.lobby.unpause(); else this.hud.say(n.text); }
+    else if (net.state.pausesLeft) net.link.lobby.pause();
+    else this.hud.say(pausesText(0));
+  }
+  /** Palvelin laskee pelin. Tässä vain siirrytään seuraavaan saapuneeseen näkymään. */
+  private netFrame(net: Online, now: number): void {
+    if (this.ended) { net.sign.update(null); return; }
+    const f = net.link.game.frame(now);
+    this.acc = f.alpha;
+    net.sign.update(net.state.notice());
+    if (f.steps) { this.view = this.game.view(); this.refresh(); }
+    const { end } = net.link.lobby.state;
+    if (this.view.result && end) { this.finish(endText(end, net.link.game.seat, net.state.nameList)); return; }
+    this.keepOpening(now);
+  }
+  openChat(): void { this.net?.tabs.write(); }
+
   get isOver(): boolean { return this.ended; }
+  get isOnline(): boolean { return this.net !== null; }
   get isMenuOpen(): boolean { return this.menuOpen; }
   get aim(): Aim { return this.overlay.aim; }
   get isPlacing(): boolean { return this.placing !== null; }
   get isPicking(): boolean { return this.picking !== null; }
 
-  setSpeed(v: number): void { this.speed = v; this.hud.setSpeed(v); this.pauseMenu.setSpeed(v); }
+  setSpeed(v: number): void { this.speed = v; this.hud.setSpeed(v); this.pauseMenu?.setSpeed(v); }
   stepSpeed(dir: 1 | -1): void {
+    if (this.net) { this.hud.say('Verkkopelin nopeus on sovittu huoneessa.'); return; }
     const i = SPEEDS.findIndex((s) => s.value === this.speed);
     const next = SPEEDS[i + dir];
     if (next) this.act.speed(next.value);
   }
   togglePause(): void {
-    if (this.ended || this.menuOpen) return;
+    if (this.ended) return;
+    if (this.net) { this.netPause(this.net); return; }
+    if (this.menuOpen) return;
     this.paused = !this.paused;
     this.hud.setPaused(this.paused);
   }
@@ -267,14 +338,14 @@ export class Match {
     if (this.ended) return;
     this.menuOpen = on;
     this.hudBox.inert = on;
-    this.pauseMenu.open(on);
+    (this.net?.menu ?? this.pauseMenu!).open(on);
     if (on) { if (!this.editor) this.cancelAim(); this.overlay.dragBox = null; this.refresh(); }
   }
   /** Esc: ensin tähtäys ja kerätty jono, sitten valikko. */
   escape(): void {
     if (this.menuOpen) this.openMenu(false);
     else if (this.editor) { if (!this.editor.cancelStroke()) this.editor.cancel(); }
-    else if (this.overlay.aim || this.placing || this.picking || this.collected.length) this.cancelAim();
+    else if (this.overlay.aim || this.placing || this.picking || this.collected.length || this.opening) this.cancelAim();
     else this.openMenu(true);
   }
 
@@ -401,7 +472,7 @@ export class Match {
   /** Peruu tähtäyksen ja sen, mitä Shift pohjassa on kerätty. */
   cancelAim(): void {
     if (this.editor) { this.editor.cancel(); return; }
-    this.overlay.aim = null; 
+    this.overlay.aim = null; this.opening = null;
     this.stopPlacing(); this.collected = []; this.refresh();
   }
 
@@ -641,13 +712,28 @@ export class Match {
     for (const u of all) this.game.release(u.id);
     this.reload();
   }
+  /** Yrittää avata muokkaustilan, kunnes palvelimen vastaus on saapunut. */
+  private keepOpening(now: number): void {
+    const o = this.opening;
+    if (!o) return;
+    const u = this.view.own.find((x) => x.id === o.unitId);
+    if (this.ended || !u || !this.selected.has(o.unitId)) { this.cancelAim(); return; }
+    if (!canForge(u)) { this.cancelAim(); this.hud.say(thrallHelp(u, this.view.own)); return; }
+    if (u.thrall!.edit!.what === 'sketch' ? this.game.openSketch(u.id) : this.game.openLetter(u.id)) { this.startForging(); return; }
+    if (now > o.until) { this.cancelAim(); this.hud.say('Palvelin ei vastannut. Yritä uudestaan.'); }
+  }
   startForging(): void {
     const u = this.units().find(canForge);
     if (this.ended || this.editor || !u) return;
     this.cancelAim();
-    const host: EditorHost = { game: this.game, renderer: this.renderer, close: (t) => this.closeEditor(t), say: (t) => this.hud.say(t), nudge: () => this.hud.nudge() };
+    const host: EditorHost = { game: this.game, renderer: this.renderer, close: (t) => this.closeEditor(t), say: (t) => this.hud.say(t), nudge: () => this.hud.nudge(), remote: this.net !== null };
     const sketch = u.thrall.edit.what === 'sketch' ? this.game.openSketch(u.id) : null, letter = u.thrall.edit.what === 'order' ? this.game.openLetter(u.id) : null;
     this.editor = sketch ? new SketchMode(host, u, this.view, sketch) : letter ? new LetterMode(host, u, this.view, letter) : null;
+    if (!this.editor && this.net) { // palvelin vastaa hetken päästä
+      this.opening = { unitId: u.id, until: performance.now() + OPEN_MS };
+      this.refresh();
+      return;
+    }
     if (!this.editor) { this.hud.say(thrallHelp({ ...u, thrall: { ...u.thrall, edit: null } }, this.view.own)); return; }
     this.panel.setEditor(this.editor.el);
     this.hudBox.classList.add('muokkaa');
@@ -724,8 +810,8 @@ export class Match {
   private jobAt(p: Vec): { site: BuildingView } | { damaged: BuildingView } | { what: Resource } | null {
     const units = this.units();
     const b = buildingAt(this.view.buildings, p);
-    if (b) return !units.some((u) => isBuilder(u.kind)) ? null : b.progress < 1 ? { site: b } : isDamaged(b) ? { damaged: b } : null;
-    const what = units.some((u) => u.kind === 'worker') ? resourceAt(this.view, p) : null;
+    if (b) return !units.some((u) => isBuilder(u.kind) && !u.thrall) ? null : b.progress < 1 ? { site: b } : isDamaged(b) ? { damaged: b } : null;
+    const what = units.some((u) => u.kind === 'worker' && !u.thrall) ? resourceAt(this.view, p) : null;
     return what && { what };
   }
 
@@ -779,7 +865,7 @@ export class Match {
       if (!aim && !this.placing && !this.picking && this.selected.size) {
         // Metsää on kaikkialla, joten siitä ei muistuteta.
         const job = this.jobAt(this.renderer.screenToTile(this.input.x, this.input.y));
-        const idle = this.units().some((u) => isBuilder(u.kind) && u.job !== 'build');
+        const idle = this.units().some((u) => isBuilder(u.kind) && !u.thrall && u.job !== 'build');
         const hint = !job ? '' : 'damaged' in job ? `korjaa, noin ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? 'auta rakentamaan' : '') : job.what === 'gold' ? 'hae kultaa' : '';
         if (hint) lines.push({ text: `Oikea klikkaus: ${hint}`, cls: '' });
       }
@@ -801,6 +887,9 @@ export class Match {
     this.hud.setCursor(lines, this.input.x, this.input.y);
   }
 }
+
+const localEnd = (result: 'won' | 'lost'): EndText => (result === 'won'
+  ? { title: 'Voitto', tone: 'voitto', reason: 'Vihollisen kuningas on kuollut.' } : { title: 'Tappio', tone: 'tappio', reason: 'Kuninkaasi on kuollut.' });
 
 /** Vihollinen hiiren kohdalla: joukko tai rakennus. */
 interface Foe { id: number; at: Vec; unit?: UnitKind; building?: BuildingKind }

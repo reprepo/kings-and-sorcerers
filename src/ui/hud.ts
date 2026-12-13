@@ -1,5 +1,6 @@
 // Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
 import type { GameView, LogEntry, Vec } from '../sim/types';
+import { LogTabs, type ChatBox } from './chat';
 import { button, h, setAttr, setText, show } from './dom';
 import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
@@ -47,6 +48,8 @@ export class Hud {
   private stocks: Record<Lack, HTMLElement> = { gold: h('b'), wood: h('b'), food: h('b') };
   private list = h('ol', { role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': 'Tapahtumat' });
   private lastLog = -1;
+  private logTitle = h('h2', {}, 'Tapahtumat');
+  private logPanel: HTMLElement;
   private toastUntil = 0;
 
   constructor(private act: HudActions) {
@@ -68,8 +71,8 @@ export class Hud {
     this.goalBox = h('section', { class: 'pergamentti tavoite', 'aria-label': 'Tavoite', hidden: true },
       h('header', {}, this.goalNo, this.skip, button('Piilota', () => show(this.goalBox, false), { help: 'Piilottaa tavoitteet tämän ottelun ajaksi.' })),
       this.goalTitle, this.goalHow);
-    this.logBox = h('div', { class: 'oikea' }, this.goalBox,
-      h('section', { class: 'pergamentti loki', 'aria-label': 'Tapahtumaloki' }, h('h2', {}, 'Tapahtumat'), this.list));
+    this.logPanel = h('section', { class: 'pergamentti loki', 'aria-label': 'Tapahtumaloki' }, this.logTitle, this.list);
+    this.logBox = h('div', { class: 'oikea' }, this.goalBox, this.logPanel);
   }
 
   update(view: GameView): void {
@@ -118,6 +121,21 @@ export class Hud {
       : h('div', {}, ...inner));
   }
 
+  /** Verkko-ottelu: nopeutta ei voi vaihtaa, ja viestit saavat välilehden tapahtumien viereen. */
+  goOnline(chat: ChatBox, sign: HTMLElement): LogTabs {
+    const tabs = new LogTabs(this.list, chat);
+    this.speed.el.remove();
+    this.pausedSign.remove();
+    this.signs.prepend(sign);
+    this.logTitle.replaceWith(tabs.el);
+    this.logPanel.append(chat.el);
+    return tabs;
+  }
+  /** Tauko verkko-ottelussa: jäljellä olevat pyynnöt näkyvät napissa. */
+  setPauseButton(label: string, enabled: boolean): void {
+    setText(this.pauseBtn.firstElementChild!, label);
+    setAttr(this.pauseBtn, 'aria-disabled', String(!enabled));
+  }
   setSpeed(v: number): void { this.speed.set(v); }
   setPaused(on: boolean): void {
     setAttr(this.pauseBtn, 'aria-pressed', String(on));

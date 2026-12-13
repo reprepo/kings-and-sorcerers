@@ -1,7 +1,8 @@
 // Yhteinen sopimus väärentämisen muokkaustiloille (kartta ja käsky). Ottelu ohjaa hiiren tilalle, kunnes se sulkeutuu.
 import type { Renderer } from '../render/renderer';
-import type { Game, GameView, OwnView, ThrallView } from '../sim/types';
+import type { ForgeResult, Game, GameView, OwnView, ThrallView } from '../sim/types';
 import { button, h, setText } from './dom';
+import { FORGE_FAIL } from './draft';
 import { closeReason, secondsLeft } from './magic';
 
 export interface CursorLine { text: string; cls: string }
@@ -11,7 +12,10 @@ export interface EditorHost {
   close(text: string | null): void; // sulkee tilan ja näyttää viestin
   say(text: string): void;
   nudge(): void;                    // klikkaus ei kelvannut, syy lukee hiiren vieressä
+  remote: boolean;                  // vastaukset tulevat palvelimelta viiveellä
 }
+
+const PATIENCE_MS = 3000; // näin kauan verkkopelissä odotetaan pohjaa, ennen kuin tila sulkeutuu
 
 export abstract class Editor {
   readonly el: HTMLElement;
@@ -23,6 +27,8 @@ export abstract class Editor {
   private changes = h('p', { class: 'tila' });
   private doneBtn = button('Valmis', () => this.done(), { cls: 'paanappi', help: 'Lähettää muutokset kerralla.' });
   private undoBtn: HTMLButtonElement | null = null;
+  private missingSince: number | null = null;
+  private sent: string | null = null; // viesti, joka näytetään, kun palvelin hyväksyy muutoksen
 
   constructor(protected host: EditorHost, protected unit: OwnView, view: GameView, title: string) {
     this.view = view;
@@ -36,10 +42,10 @@ export abstract class Editor {
     this.el.append(this.changes, h('div', { class: 'loppunapit' }, ...(this.undoBtn ? [this.undoBtn] : []), button('Peru', () => this.cancel(), { key: 'Esc', help: 'Sulkee tilan. Mitään ei muutu.' }), this.doneBtn));
   }
   protected setStatus(text: string, bad: string | null, changed: boolean): void {
-    setText(this.changes, bad ?? text);
+    setText(this.changes, this.sending ? 'Lähetetään muutoksia…' : bad ?? text);
     this.changes.classList.toggle('virhe', !!bad);
-    this.doneBtn.setAttribute('aria-disabled', String(!!bad || !changed));
-    this.undoBtn?.setAttribute('aria-disabled', String(!changed));
+    this.doneBtn.setAttribute('aria-disabled', String(!!bad || !changed || this.sending));
+    this.undoBtn?.setAttribute('aria-disabled', String(!changed || this.sending));
   }
 
   /** Uusi näkymä joka askeleella. Palauttaa syyn, jos tilan pitää sulkeutua. */
@@ -53,7 +59,38 @@ export abstract class Editor {
     this.timer.classList.toggle('kateissa', s <= 10);
     return this.refresh();
   }
-  cancel(): void { this.host.close(this.changed ? 'Peruttu. Muutoksia ei tehty.' : null); }
+  get unitId(): number { return this.unit.id; }
+  /** Muutokset ovat matkalla palvelimelle. Luonnosta ei silloin muuteta. */
+  get sending(): boolean { return this.sent !== null; }
+  /** Onko pohja poissa lopullisesti. Verkkopelissä se voi puuttua hetken katkoksen jälkeen. */
+  protected gone(base: unknown): boolean {
+    if (base) { this.missingSince = null; return false; }
+    const now = performance.now();
+    this.missingSince ??= now;
+    return now - this.missingSince >= (this.host.remote ? PATIENCE_MS : 0);
+  }
+  /** Muutos annettiin pelille. Verkkopelissä tila sulkeutuu vasta, kun palvelin vastaa. */
+  protected finish(result: ForgeResult, text: string): void {
+    if (result !== 'ok') { this.host.say(FORGE_FAIL[result]); return; }
+    if (!this.host.remote) { this.host.close(text); return; }
+    this.sent = text;
+    this.refresh();
+  }
+  answer(result: ForgeResult): void {
+    const text = this.sent;
+    this.sent = null;
+    if (result === 'ok') { this.host.close(text); return; }
+    this.host.say(FORGE_FAIL[result]);
+    this.refresh();
+  }
+  /** Yhteys katkesi, joten vastausta ei enää tule. */
+  unanswered(): void {
+    if (!this.sending) return;
+    this.sent = null;
+    this.host.say('Yhteys katkesi lähetyksen aikana. Tarkista muutokset ja paina Valmis uudestaan.');
+    this.refresh();
+  }
+  cancel(): void { this.host.close(this.sending ? 'Muutokset lähtivät jo palvelimelle.' : this.changed ? 'Peruttu. Muutoksia ei tehty.' : null); }
 
   protected abstract get changed(): boolean;
   /** Lukee pohjan uudestaan ja päivittää paneelin. Palauttaa syyn, jos se ei enää onnistu. */

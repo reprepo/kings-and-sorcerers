@@ -5,7 +5,7 @@ import { idx, inMap, MAP_SIZE, T } from '../sim/types';
 import type { BuildingKind, Chart, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import {
-  applyDraft, brushTiles, budget, eraseAction, FORGE_FAIL, HOUSE_KINDS, houseSpot, limitFail, markKinds, paintable, sendFail, strokeTiles, TERRAINS, toEdits,
+  applyDraft, brushTiles, budget, eraseAction, HOUSE_KINDS, houseSpot, limitFail, markKinds, paintable, sendFail, strokeTiles, TERRAINS, toEdits,
   type Action, type Budget, type Tool,
 } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
@@ -78,8 +78,8 @@ export class SketchMode extends Editor {
 
   protected refresh(): string | null {
     const sketch = this.host.game.openSketch(this.unit.id);
-    if (!sketch) return 'Karttaa ei voi enää muuttaa. Muutoksia ei tehty.';
-    this.base = sketch;
+    if (this.gone(sketch)) return 'Karttaa ei voi enää muuttaa. Muutoksia ei tehty.';
+    if (sketch) this.base = sketch;
     if (this.edit.by === 'sorcerer' && (this.tool === 'building' || this.tool === 'terrain')) { this.tool = 'mark'; this.stroke = null; }
     this.sync();
     return null;
@@ -152,6 +152,7 @@ export class SketchMode extends Editor {
     return [...(plan.text ? [{ text: plan.text, cls: 'loitsu' }] : []), ...(plan.fail ? [{ text: plan.fail, cls: 'attack' }] : [])];
   }
   down(sx: number, sy: number): void {
+    if (this.sending) return;
     if (this.tool === 'terrain') {
       const p = this.host.renderer.screenToTile(sx, sy);
       this.stroke = { tiles: new Set(), last: p };
@@ -185,16 +186,14 @@ export class SketchMode extends Editor {
     this.stroke = null; this.sync();
     return true;
   }
-  undo(): void { this.stroke = null; this.actions = this.actions.slice(0, -1); this.sync(); }
+  undo(): void { if (this.sending) return; this.stroke = null; this.actions = this.actions.slice(0, -1); this.sync(); }
 
   done(): void {
     this.up();
     const bad = sendFail(this.edit, this.edits);
     if (bad) { this.host.say(bad); return; }
     if (!this.edits.length) { this.host.say('Et ole vielä muuttanut mitään. Peru sulkee tilan.'); return; }
-    const result = this.host.game.forgeSketch(this.unit.id, this.edits);
-    if (result !== 'ok') { this.host.say(FORGE_FAIL[result]); return; }
-    this.host.close(`Kartta on väärennetty. Paina Vapauta, niin ${KIND_NAMES[this.unit.kind][0]} vie sen kotiin.`);
+    if (!this.sending) this.finish(this.host.game.forgeSketch(this.unit.id, this.edits), `Kartta on väärennetty. Paina Vapauta, niin ${KIND_NAMES[this.unit.kind][0]} vie sen kotiin.`);
   }
   destroy(): void { this.host.renderer.showSketch(null); this.el.remove(); }
 

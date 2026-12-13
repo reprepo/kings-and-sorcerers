@@ -150,6 +150,7 @@ export class Input {
       m.centerBase();
       return;
     }
+    if (e.key === 'Enter' && !(t instanceof HTMLButtonElement) && !e.repeat) { m.openChat(); e.preventDefault(); return; }
     if (m.isOver) return;
     if (m.editor) { // joukkoja ei käsketä vahingossa, kun piirretään
       const k = e.key.toLowerCase();

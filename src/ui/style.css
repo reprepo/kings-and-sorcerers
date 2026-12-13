@@ -363,3 +363,63 @@ summary:hover { color: var(--muste); }
 .valheet ol { margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 430px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
 .valheet ol li { margin: 0; padding: 4px 0; }
 .valheet ol li + li { border-top: 1px solid #3b2a1a33; }
+
+/* ---- Verkkopeli ---- */
+.verkkonappi { margin-top: 8px; min-height: 38px; border-width: 2px; font-size: 16px; font-weight: 600; }
+.kortti.verkko { width: min(1080px, 100%); }
+.kortti.odotus { min-width: 420px; align-items: flex-start; }
+.puolikkaat { grid-template-columns: 1fr 1fr; }
+.verkko label { font-weight: 600; font-size: 13px; color: var(--muste-haalea); }
+.verkko .takaisin { align-self: flex-start; }
+.nimirivi { display: grid; grid-template-columns: auto 300px; align-items: center; justify-content: start; gap: 12px; }
+input.koodi { font: 600 24px/1.1 var(--teksti); letter-spacing: 6px; text-transform: uppercase; }
+input.koodi::placeholder { opacity: .45; }
+.huonepaa { display: grid; grid-template-columns: auto 1fr; gap: 44px; align-items: start; border-bottom: 1px solid #3b2a1a66; padding-bottom: 10px; }
+.huonekoodi { font: 600 46px/1 var(--teksti); letter-spacing: 8px; user-select: text; -webkit-user-select: text; }
+.koodirivi { display: flex; align-items: center; gap: 14px; min-height: 46px; }
+.osoite code { font-size: 17px; overflow-wrap: anywhere; }
+.huone .pino { gap: 6px; }
+.huone .nopeus > button { flex: 1 1 auto; }
+.paikat { display: flex; flex-direction: column; gap: 5px; margin-bottom: 4px; }
+.paikka { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; min-height: 52px; border: 1.5px solid #3b2a1a80; border-radius: 3px; background: #fbf0d3; }
+.paikka.oma { border-color: var(--muste); box-shadow: inset 4px 0 0 var(--sininen); }
+.paikka.open { border-style: dashed; background: none; }
+.kuka { flex: 1 1 110px; min-width: 0; line-height: 1.2; }
+.kuka strong, .kuka small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kuka small:empty { display: none; }
+.paikka button { font-size: 14px; padding: 3px 9px; }
+.valmius { min-width: 104px; margin-left: auto; text-align: right; font-size: 14px; color: #543f29; }
+.paikka.ready .valmius { color: var(--vihrea); font-weight: 600; }
+.paikka.lost .valmius { color: var(--punainen); font-weight: 600; }
+.alarivi { display: flex; align-items: center; gap: 18px; border-top: 1px solid #3b2a1a66; padding-top: 10px; }
+.tilanne { flex: 1; text-align: right; font-size: 16px; }
+.alarivi > button:last-child { min-width: 190px; min-height: 46px; }
+.viime { font-weight: 600; }
+
+@media (max-height: 800px) { .paikka { min-height: 44px; padding: 4px 10px; } .paikat { gap: 4px; } }
+
+/* Chat: huoneessa omana palstana, ottelussa tapahtumien välilehtenä */
+.viestit { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.viestit ol { list-style: none; margin: 0; padding: 4px 6px; overflow-y: auto; overflow-wrap: anywhere; font-size: 14px; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; user-select: text; -webkit-user-select: text; }
+.viestit li { padding: 2px 0; }
+.loki .viestit li { padding: 2px 4px; }
+.loki .viestit li b { display: inline; padding: 0; border: 0; font-weight: 600; }
+.viestit li.oma b { color: var(--sininen); }
+.viestit form, .palstat .viestit form { display: flex; flex-direction: row; gap: 6px; }
+.viestit input { font-size: 15px; padding: 3px 8px; min-width: 0; }
+.huone .viestit { flex: 1; }
+.huone .viestit ol { flex: 1 1 0; min-height: 120px; border: 1px solid #3b2a1a66; background: #f3e8cc80; }
+.loki .viestit { padding-right: 6px; }
+.loki .viestit ol { height: 84px; }
+.lokivalinta { margin: 0 6px 6px 0; }
+.lokivalinta button { flex: 1 1 0; font-size: 14px; min-height: 26px; padding: 1px 8px; }
+
+.verkkokyltti { width: 500px; padding: 10px 12px 10px 16px; white-space: normal; }
+.verkkokyltti > div { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.verkkokyltti button { white-space: nowrap; }
+.varmistus { border: 2px solid var(--punainen); border-radius: 3px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.varmistus > div { display: flex; gap: 8px; }
+.varmistus .paanappi { font-size: 15px; padding: 5px 16px; }
+.loppu .pino > button:disabled { opacity: .5; }
+
+@media (min-width: 1700px) and (min-height: 900px) { .loki .viestit ol { height: 168px; font-size: 16px; } }

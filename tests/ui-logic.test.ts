@@ -221,11 +221,13 @@ describe('aika ja asetukset', () => {
     expect(randomSeed()).toMatch(/^[a-z2-9]{7}$/);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
-    expect(parseSettings('{oops')).toEqual({ seed: '', speed: 1, faction: 'brute' });
-    expect(parseSettings('null')).toEqual({ seed: '', speed: 1, faction: 'brute' });
-    expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ seed: 'äö', speed: 1, faction: 'brute' });
-    expect(parseSettings('{"seed":"x","speed":1.5}')).toEqual({ seed: 'x', speed: 1.5, faction: 'brute' });
+    expect(parseSettings('{oops')).toEqual({ seed: '', speed: 1, faction: 'brute', name: '' });
+    expect(parseSettings('null')).toEqual({ seed: '', speed: 1, faction: 'brute', name: '' });
+    expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ seed: 'äö', speed: 1, faction: 'brute', name: '' });
+    expect(parseSettings('{"seed":"x","speed":1.5}')).toEqual({ seed: 'x', speed: 1.5, faction: 'brute', name: '' });
     expect(parseSettings('{"faction":"noble"}').faction).toBe('noble');
     expect(parseSettings('{"faction":"orc"}').faction).toBe('brute');
+    expect(parseSettings('{"name":"Aino"}').name).toBe('Aino');
+    expect(parseSettings('{"name":5}').name).toBe('');
   });
 });

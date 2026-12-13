@@ -1,0 +1,216 @@
+// Yhteys palvelimeen: huone, uudelleenliittyminen ja ottelun viestit. Valikko rakennetaan tämän luokan päälle.
+import { ViewDecoder, unpack } from './codec';
+import {
+  CLOSE, FRAME, LIMITS, PROTOCOL_VERSION, WS_PATH, parseServerMessage,
+  type AiLevel, type ClientMessage, type MatchEnd, type MatchStatus, type Mode, type RoomView,
+} from './protocol';
+import { RemoteGame } from './remote-game';
+import type { Chart, Faction, RevealView } from '../sim/types';
+
+export { RemoteGame } from './remote-game';
+
+const TOKEN_KEY = 'peli.verkkopaikka';
+const RETRY_MS = [300, 700, 1500, 3000];
+const GIVE_UP_MS = 75_000;   // palvelin odottaa 60 s
+const SILENCE_MS = 16_000;   // palvelin lähettää jotain vähintään 5 s välein
+const CHAT_KEPT = 100;
+
+export interface ChatLine { id: number; seat: number; name: string; text: string }
+export interface LobbyState {
+  /** off = ei yhteyttä eikä huonetta, retrying = yhteys katkesi ja sitä yritetään palauttaa */
+  connection: 'off' | 'connecting' | 'online' | 'retrying';
+  room: RoomView | null;       // null = ei huoneessa
+  game: RemoteGame | null;     // käynnissä oleva tai viimeksi päättynyt ottelu. Uusi ottelu = uusi olio
+  status: MatchStatus | null;  // tauko ja puuttuvat pelaajat
+  end: MatchEnd | null;        // ottelun tulos
+  chat: readonly ChatLine[];
+  error: string | null;        // viimeisin virhe suomeksi pelaajalle näytettäväksi
+}
+export interface TokenStore { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
+export interface LobbyOptions { url?: string; store?: TokenStore | null }
+
+const EMPTY: LobbyState = { connection: 'off', room: null, game: null, status: null, end: null, chat: [], error: null };
+const defaultUrl = (): string => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}`;
+const defaultStore = (): TokenStore | null => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
+
+export class LobbyClient {
+  private now: LobbyState = EMPTY;
+  private listeners = new Set<(s: LobbyState) => void>();
+  private ws: WebSocket | null = null;
+  private url: string;
+  private store: TokenStore | null;
+  private token: string | null;
+  private first: ClientMessage | null = null;   // lähtee, kun yhteys aukeaa
+  private tries = 0;
+  private lostAt = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private decoder = new ViewDecoder();
+  private starting: { match: number; seat: number; speed: number } | null = null;
+  private match = 0;
+  private nextChat = 1;
+
+  constructor(o: LobbyOptions = {}) {
+    this.url = o.url ?? defaultUrl();
+    this.store = o.store === undefined ? defaultStore() : o.store;
+    this.token = this.store?.getItem(TOKEN_KEY) ?? null;
+  }
+
+  // ---- Tila ----
+  get state(): LobbyState { return this.now; }
+  /** Kuuntelija saa tilan heti ja aina, kun se muuttuu. Palauttaa peruutuksen. Pelin näkymät eivät tule tätä kautta. */
+  subscribe(fn: (s: LobbyState) => void): () => void {
+    this.listeners.add(fn);
+    fn(this.now);
+    return () => void this.listeners.delete(fn);
+  }
+  private set(patch: Partial<LobbyState>): void {
+    this.now = { ...this.now, ...patch };
+    for (const fn of [...this.listeners]) fn(this.now);
+  }
+  clearError(): void { if (this.now.error) this.set({ error: null }); }
+
+  // ---- Huone ----
+  create(name: string, faction: Faction): void { this.enter({ t: 'create', name, faction }); }
+  join(code: string, name: string, faction: Faction): void { this.enter({ t: 'join', code: code.slice(0, 20), name, faction }); }
+  /** Onko tällä välilehdellä kesken jäänyt huone, johon voi palata. */
+  get canResume(): boolean { return this.token !== null; }
+  /** Palaa huoneeseen sivun lataamisen jälkeen. false = ei ole mihin palata. */
+  resume(): boolean {
+    if (!this.token || this.ws) return false;
+    this.lostAt = performance.now();
+    this.tries = 0;
+    this.open({ t: 'rejoin', token: this.token }, 'connecting');
+    return true;
+  }
+  /** Poistuu huoneesta. Kesken oleva ottelu luovutetaan. */
+  leave(): void { this.send({ t: 'leave' }); this.drop(null); }
+  setName(name: string): void { this.send({ t: 'name', name }); }
+  setFaction(faction: Faction): void { this.send({ t: 'faction', faction }); }
+  setReady(ready: boolean): void { this.send({ t: 'ready', ready }); }
+  takeSeat(seat: number): void { this.send({ t: 'seat', seat }); }
+  // Vain huoneen luoja:
+  setSpeed(speed: number): void { this.send({ t: 'speed', speed }); }
+  setSeed(seed: string): void { this.send({ t: 'seed', seed: seed.slice(0, LIMITS.seed) }); }
+  setMode(mode: Mode): void { this.send({ t: 'mode', mode }); }
+  setAi(seat: number, level: AiLevel, faction: Faction): void { this.send({ t: 'setSeat', seat, use: 'ai', level, faction }); }
+  clearSeat(seat: number): void { this.send({ t: 'setSeat', seat, use: 'open', level: 'normal', faction: 'brute' }); }
+
+  // ---- Ottelu ----
+  say(text: string): void { if (text.trim()) this.send({ t: 'chat', text: text.slice(0, LIMITS.chat) }); }
+  pause(): void { this.send({ t: 'pause' }); }
+  unpause(): void { this.send({ t: 'resume' }); }
+  resign(): void { this.send({ t: 'resign' }); }
+
+  /** Sulkee yhteyden, mutta paikka säilyy hetken: resume() palaa siihen. */
+  close(): void {
+    const token = this.token;
+    this.drop(null);
+    this.remember(token);
+  }
+
+  // ---- Yhteys ----
+  private enter(m: ClientMessage): void {
+    this.drop(null);
+    this.open(m, 'connecting');
+  }
+  private remember(token: string | null): void {
+    this.token = token;
+    try { if (token) this.store?.setItem(TOKEN_KEY, token); else this.store?.removeItem(TOKEN_KEY); } catch { /* yksityinen ikkuna */ }
+  }
+  private send(m: ClientMessage): void { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
+
+  private open(first: ClientMessage, connection: LobbyState['connection']): void {
+    this.first = first;
+    this.set({ connection, error: connection === 'connecting' ? null : this.now.error });
+    const ws = new WebSocket(this.url);
+    ws.binaryType = 'arraybuffer';
+    this.ws = ws;
+    this.guard(ws);
+    ws.onmessage = (e: MessageEvent<string | ArrayBuffer>) => {
+      if (this.ws !== ws) return;
+      this.guard(ws);
+      try {
+        if (typeof e.data === 'string') this.text(e.data); else this.bytes(new Uint8Array(e.data));
+      } catch (err) {
+        console.error(err);
+        this.lost(ws); // epätahtiin joutunut näkymä korjautuu yhdistämällä uudestaan
+      }
+    };
+    ws.onclose = (e) => {
+      if (this.ws !== ws) return;
+      if (e.code === CLOSE.replaced) this.drop('Peli avattiin toisessa ikkunassa.');
+      else if (e.code === CLOSE.flood) this.drop('Palvelin katkaisi yhteyden liian monen viestin takia.');
+      else this.lost(ws);
+    };
+  }
+  /** Hiljaiseksi jäänyt yhteys on poikki, vaikka selain ei sitä huomaisi. */
+  private guard(ws: WebSocket): void {
+    if (this.watchdog) clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => { if (this.ws === ws) this.lost(ws); }, SILENCE_MS);
+  }
+  private lost(ws: WebSocket): void {
+    this.detach();
+    ws.close();
+    const token = this.token;
+    if (!token) { this.drop('Palvelimeen ei saada yhteyttä.'); return; }
+    if (this.now.connection !== 'retrying' && this.now.connection !== 'connecting') { this.lostAt = performance.now(); this.tries = 0; }
+    if (performance.now() - this.lostAt > GIVE_UP_MS) { this.drop('Yhteys palvelimeen katkesi.'); return; }
+    this.set({ connection: 'retrying' });
+    this.timer = setTimeout(() => this.open({ t: 'rejoin', token }, 'retrying'), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)]);
+  }
+  private detach(): void {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.watchdog) clearTimeout(this.watchdog);
+    this.timer = this.watchdog = null;
+    this.ws = null;
+  }
+  /** Huone jää taakse. */
+  private drop(error: string | null): void {
+    const ws = this.ws;
+    this.detach();
+    ws?.close();
+    this.remember(null);
+    this.starting = null;
+    this.match = 0;
+    if (ws || this.now !== EMPTY || error) this.set({ ...EMPTY, error });
+  }
+
+  private text(raw: string): void {
+    const m = parseServerMessage(raw), game = this.now.game;
+    switch (m?.t) {
+      case 'hello':
+        if (m.version !== PROTOCOL_VERSION) this.drop('Peli on päivittynyt. Lataa sivu uudestaan.');
+        else if (this.first) { this.send(this.first); this.first = null; }
+        break;
+      case 'ping': this.send({ t: 'pong' }); break;
+      case 'joined': this.remember(m.token); this.set({ connection: 'online', error: null }); break;
+      case 'room': this.set({ room: m.room }); break;
+      case 'left': this.drop(null); break;
+      case 'error':
+        if (!this.now.room || m.code === 'gone') this.drop(m.text); else this.set({ error: m.text });
+        break;
+      case 'start': this.starting = m; break;
+      case 'status': this.set({ status: m.status }); break;
+      case 'chat': this.set({ chat: [...this.now.chat, { id: this.nextChat++, seat: m.seat, name: m.name, text: m.text }].slice(-CHAT_KEPT) }); break;
+      case 'letter': game?.setLetter(m.unitId, m.letter); break;
+      case 'forged': game?.onForged?.(m.unitId, m.what, m.result); break;
+      case 'over': game?.finish(m.end); this.set({ end: m.end, status: null }); break;
+    }
+  }
+  private bytes(data: Uint8Array): void {
+    const body = data.subarray(1), game = this.now.game;
+    switch (data[0]) {
+      case FRAME.full: {
+        this.decoder = new ViewDecoder();
+        const view = this.decoder.decode(body), s = this.starting!;
+        if (game && this.match === s.match) game.push(view); // sama ottelu jatkuu katkoksen jälkeen
+        else { this.match = s.match; this.set({ game: new RemoteGame(view, s.seat, s.speed, (m) => this.send(m)), end: null }); }
+        break;
+      }
+      case FRAME.delta: { const view = this.decoder.decode(body); game?.push(view); break; }
+      case FRAME.sketch: { const s = unpack(body) as { unitId: number; chart: Chart | null }; game?.setSketch(s.unitId, s.chart); break; }
+      case FRAME.reveal: game?.setReveal(unpack(body) as RevealView); break;
+    }
+  }
+}

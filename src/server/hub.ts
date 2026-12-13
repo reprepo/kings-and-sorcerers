@@ -1,0 +1,305 @@
+// Huoneet ja pelaajat. Ei tunne verkkokirjastoa: yhteys annetaan Conn-oliona.
+import { randomBytes, randomInt } from 'node:crypto';
+import {
+  CLOSE, LAYOUTS, LIMITS, PROTOCOL_VERSION, parseClientMessage,
+  type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
+} from '../net/protocol';
+import type { Faction, Game, MatchSetup } from '../sim/types';
+import { Runner, TIMING, type MatchLike, type Timing } from './runner';
+
+export interface Conn {
+  send(data: string | Uint8Array): void;
+  close(code: number, reason: string): void;
+  readonly buffered: number;
+}
+export interface HubOptions {
+  createMatch: (setup: MatchSetup) => MatchLike;
+  /** Tekoäly paikalle. Ilman tätä tyhjää paikkaa ei voi antaa tekoälylle. */
+  createAi?: (game: Game, level: AiLevel, seed: string) => { think(): void };
+  modes?: Mode[];
+  timing?: Partial<Timing>;
+  maxRooms?: number;
+  emptyRoomMs?: number;   // tyhjä huone poistuu
+  seatHoldMs?: number;    // odotushuoneen paikka säilyy katkoksen yli
+}
+
+const LETTERS = 'ABCDEFHJKLMNPRTUVWXY'; // ilman sekoittuvia: ei G (C), I, O, Q, S eikä Z
+const CODE_LENGTH = 5;
+
+const ERRORS: Record<ErrorCode, string> = {
+  badMessage: 'Palvelin ei ymmärtänyt viestiä.',
+  noRoom: 'Tällä koodilla ei löydy huonetta. Tarkista koodi.',
+  full: 'Huone on täynnä.',
+  started: 'Huoneessa on jo ottelu käynnissä.',
+  gone: 'Huonetta ei enää ole.',
+  tooMany: 'Palvelimella on jo liian monta huonetta. Yritä myöhemmin uudestaan.',
+  slow: 'Lähetät käskyjä liian nopeasti, joten osa jäi tekemättä.',
+  notAllowed: 'Tätä ei voi tehdä nyt.',
+  failed: 'Ottelua ei voitu aloittaa.',
+};
+
+interface Human { kind: 'human'; token: string; name: string; faction: Faction; ready: boolean; conn: Conn | null; room: Room; hold: ReturnType<typeof setTimeout> | null; last: (string | Uint8Array)[] }
+interface Ai { kind: 'ai'; level: AiLevel; faction: Faction }
+type Occupant = Human | Ai | null;
+
+const AI_NAMES: Record<AiLevel, string> = { easy: 'Helppo tekoäly', normal: 'Tavallinen tekoäly', hard: 'Vaikea tekoäly' };
+const tell = (conn: Conn | null, m: ServerMessage): void => conn?.send(JSON.stringify(m));
+const fail = (conn: Conn | null, code: ErrorCode): void => tell(conn, { t: 'error', code, text: ERRORS[code] });
+
+class Room {
+  seats: Occupant[];
+  private mode: Mode = 'duel';
+  private phase: RoomView['phase'] = 'lobby';
+  private speed = 1;
+  private seed = '';
+  private seedBy: Human | null = null;
+  private host: Human | null = null;
+  private runner: Runner | null = null;
+  private playing: (Human | null)[] = []; // ottelun ihmiset paikan mukaan
+  private matches = 0;
+  private cleanup: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(readonly code: string, private hub: Hub) { this.seats = LAYOUTS[this.mode].map(() => null); }
+
+  get humans(): Human[] { return this.seats.filter((s): s is Human => s?.kind === 'human'); }
+  get joinProblem(): ErrorCode | null { return this.phase === 'match' ? 'started' : this.seats.includes(null) ? null : 'full'; }
+
+  add(p: Human): void {
+    this.seats[this.seats.indexOf(null)] = p;
+    this.host ??= p;
+    this.touch();
+    tell(p.conn, { t: 'joined', token: p.token });
+    this.publish();
+  }
+  attach(p: Human, conn: Conn): void {
+    const old = p.conn;
+    p.conn = conn;
+    old?.close(CLOSE.replaced, 'Peli avattiin toisessa ikkunassa.');
+    if (p.hold) clearTimeout(p.hold);
+    p.hold = null;
+    this.touch();
+    tell(conn, { t: 'joined', token: p.token });
+    this.publish();
+    const seat = this.playing.indexOf(p);
+    if (this.phase === 'match') { if (seat >= 0) this.runner!.reconnect(seat); }
+    else if (this.phase === 'over') for (const m of p.last) conn.send(m);
+  }
+  detach(p: Human): void {
+    p.conn = null;
+    p.ready = false;
+    if (this.phase === 'match') this.runner!.disconnect(this.playing.indexOf(p));
+    else this.holdSeat(p);
+    this.touch();
+    this.publish();
+  }
+  private holdSeat(p: Human): void { p.hold ??= setTimeout(() => this.remove(p), this.hub.seatHoldMs); }
+
+  remove(p: Human): void {
+    const i = this.seats.indexOf(p);
+    if (i < 0) return;
+    this.seats[i] = null;
+    if (p.hold) clearTimeout(p.hold);
+    this.hub.forget(p);
+    if (this.host === p) this.host = this.humans.find((h) => h.conn) ?? this.humans[0] ?? null;
+    tell(p.conn, { t: 'left' });
+    p.conn = null;
+    if (this.phase === 'match') this.runner!.giveUp(this.playing.indexOf(p), 'resign');
+    this.touch();
+    this.publish();
+  }
+
+  /** Huone poistuu, kun siellä ei ole ollut ketään vähään aikaan. */
+  private touch(): void {
+    if (this.cleanup) clearTimeout(this.cleanup);
+    this.cleanup = this.humans.some((h) => h.conn) ? null : setTimeout(() => this.hub.close(this), this.hub.emptyRoomMs);
+  }
+  dispose(): void {
+    if (this.cleanup) clearTimeout(this.cleanup);
+    this.runner?.stop();
+    for (const p of this.humans) { if (p.hold) clearTimeout(p.hold); this.hub.forget(p); }
+  }
+
+  // ---- Odotushuone ----
+  receive(p: Human, m: Exclude<ClientMessage, { t: 'create' | 'join' | 'rejoin' | 'pong' }>): void {
+    const seat = this.playing.indexOf(p), live = this.phase === 'match';
+    switch (m.t) {
+      case 'leave': this.remove(p); return;
+      case 'chat':
+        if (m.text) for (const h of this.humans) tell(h.conn, { t: 'chat', seat: this.seats.indexOf(p), name: p.name, text: m.text });
+        return;
+      case 'pause': if (live) this.runner!.pause(seat); return;
+      case 'resume': if (live) this.runner!.resume(seat); return;
+      case 'resign': if (live) this.runner!.giveUp(seat, 'resign'); return;
+      case 'cmd': case 'train': case 'cancelTrain': case 'release': case 'openSketch': case 'forgeSketch': case 'openLetter': case 'forgeLetter':
+        if (live) this.runner!.receive(seat, m);
+        return;
+    }
+    if (live || !this.change(p, m)) { fail(p.conn, 'notAllowed'); return; }
+    this.publish();
+    this.maybeStart();
+  }
+
+  /** Palauttaa false, jos muutosta ei saa tehdä. */
+  private change(p: Human, m: Exclude<LobbyMessage, { t: 'create' | 'join' | 'rejoin' | 'leave' }>): boolean {
+    switch (m.t) {
+      case 'name': p.name = m.name; return true;
+      case 'faction': p.faction = m.faction; p.ready = false; return true;
+      case 'ready': p.ready = m.ready; return true;
+      case 'seat':
+        if (this.seats[m.seat] !== null) return false; // myös paikka, jota ei ole
+        this.seats[this.seats.indexOf(p)] = null;
+        this.seats[m.seat] = p;
+        break;
+      default: {
+        if (p !== this.host) return false;
+        if (m.t === 'setSeat') {
+          const old = this.seats[m.seat];
+          if (old === undefined || old?.kind === 'human' || (m.use === 'ai' && !this.hub.options.createAi)) return false;
+          this.seats[m.seat] = m.use === 'ai' ? { kind: 'ai', level: m.level, faction: m.faction } : null;
+        } else if (m.t === 'mode') {
+          const taken = this.seats.filter((s) => s !== null), size = LAYOUTS[m.mode].length;
+          if (!this.hub.modes.includes(m.mode) || taken.length > size) return false;
+          if (this.seats.length > size) this.seats = taken;
+          while (this.seats.length < size) this.seats.push(null);
+          this.mode = m.mode;
+        } else if (m.t === 'speed') this.speed = m.speed;
+        else { this.seed = m.seed; this.seedBy = m.seed ? p : null; }
+      }
+    }
+    for (const h of this.humans) h.ready = false; // asetelma muuttui: jokainen hyväksyy sen uudestaan
+    return true;
+  }
+
+  publish(): void {
+    const seats = this.seats.map((s, i): SeatView => {
+      const team = LAYOUTS[this.mode][i];
+      if (s?.kind === 'human') return { team, kind: 'human', name: s.name, faction: s.faction, level: null, ready: s.ready, connected: s.conn !== null, host: s === this.host };
+      if (s) return { team, kind: 'ai', name: AI_NAMES[s.level], faction: s.faction, level: s.level, ready: true, connected: true, host: false };
+      return { team, kind: 'open', name: '', faction: 'brute', level: null, ready: false, connected: false, host: false };
+    });
+    for (const p of this.humans) {
+      tell(p.conn, {
+        t: 'room', room: {
+          code: this.code, phase: this.phase, mode: this.mode, modes: this.hub.modes, ai: this.hub.options.createAi !== undefined, speed: this.speed,
+          seats, you: this.seats.indexOf(p), customSeed: this.seed !== '', seed: this.seedBy === p && p === this.host ? this.seed : null,
+        },
+      });
+    }
+  }
+
+  // ---- Ottelu ----
+  private maybeStart(): void {
+    if (this.seats.some((s) => s === null || (s.kind === 'human' && (!s.ready || !s.conn)))) return;
+    const seats = this.seats as (Human | Ai)[], teams = LAYOUTS[this.mode];
+    const seed = this.seed || randomBytes(6).toString('hex');
+    for (const p of this.humans) { p.ready = false; p.last = []; }
+    try {
+      const match = this.hub.options.createMatch({ seed, forgedStart: false, players: seats.map((s, i) => ({ faction: s.faction, team: teams[i], control: 'seat' })) });
+      this.playing = seats.map((s) => (s.kind === 'human' ? s : null));
+      const players = seats.map((s, i) => {
+        const ai = s.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), s.level, randomBytes(6).toString('hex')) : null; // oma siemen, ei kartan
+        return { team: teams[i], human: !ai, ...(ai ? { think: () => ai.think() } : {}) };
+      });
+      this.phase = 'match';
+      this.publish();
+      const playing = this.playing;
+      this.runner = new Runner(match, players, this.speed, seed, ++this.matches, {
+        send: (i, data) => playing[i]?.conn?.send(data),
+        buffered: (i) => playing[i]?.conn?.buffered ?? 0,
+        ended: (results) => {
+          playing.forEach((p, i) => { if (p) { p.last = results[i]; if (!p.conn && this.seats.includes(p)) this.holdSeat(p); } });
+          this.phase = 'over';
+          this.seed = ''; this.seedBy = null; // siemen on nyt kaikkien tiedossa
+          this.publish();
+        },
+      }, { ...TIMING, ...this.hub.options.timing });
+    } catch (e) {
+      console.error('Ottelun aloitus epäonnistui:', e);
+      this.phase = 'lobby';
+      for (const p of this.humans) fail(p.conn, 'failed');
+      this.publish();
+    }
+  }
+}
+
+/** Viestiraja: hetkellinen ryöppy sallitaan, mutta keskiarvo ei ylitä rajaa. */
+class Bucket {
+  private left: number = LIMITS.perSecond;
+  private at = performance.now();
+  dropped = 0;
+  take(): boolean {
+    const now = performance.now();
+    this.left = Math.min(LIMITS.perSecond, this.left + ((now - this.at) / 1000) * LIMITS.perSecond);
+    this.at = now;
+    if (this.left < 1) { this.dropped++; return false; }
+    if (this.left > LIMITS.perSecond / 2) this.dropped = 0;
+    this.left--;
+    return true;
+  }
+}
+const FLOOD = 600; // näin monta hylättyä viestiä peräkkäin katkaisee yhteyden
+
+export class Hub {
+  readonly modes: Mode[];
+  readonly emptyRoomMs: number;
+  readonly seatHoldMs: number;
+  private rooms = new Map<string, Room>();
+  private players = new Map<string, Human>();
+
+  constructor(readonly options: HubOptions) {
+    this.modes = options.modes ?? ['duel'];
+    this.emptyRoomMs = options.emptyRoomMs ?? 5 * 60_000;
+    this.seatHoldMs = options.seatHoldMs ?? 60_000;
+  }
+  get roomCount(): number { return this.rooms.size; }
+
+  /** Uusi yhteys. Palautetut funktiot kutsutaan, kun viesti tulee tai yhteys katkeaa. */
+  connect(conn: Conn): { message(raw: string): void; closed(): void } {
+    let me: Human | null = null;
+    const bucket = new Bucket();
+    const mine = (): Human | null => (me && me.conn === conn ? me : (me = null)); // paikka voi siirtyä toiselle yhteydelle
+    tell(conn, { t: 'hello', version: PROTOCOL_VERSION });
+    const enter = (m: ClientMessage): void => {
+      const p = mine();
+      if (m.t === 'pong') return;
+      if (m.t === 'rejoin') {
+        const old = this.players.get(m.token);
+        if (!old) fail(conn, 'gone');
+        else if (old !== p) { p?.room.remove(p); me = old; old.room.attach(old, conn); }
+      } else if (m.t === 'create' || m.t === 'join') {
+        if (p) { fail(conn, 'notAllowed'); return; }
+        const room = m.t === 'create' ? this.open() : this.rooms.get(m.code), problem = room ? room.joinProblem : m.t === 'create' ? 'tooMany' : 'noRoom';
+        if (!room || problem) { fail(conn, problem ?? 'noRoom'); return; }
+        me = { kind: 'human', token: randomBytes(18).toString('base64url'), name: m.name, faction: m.faction, ready: false, conn, room, hold: null, last: [] };
+        this.players.set(me.token, me);
+        room.add(me);
+      } else if (p) p.room.receive(p, m);
+      else fail(conn, m.t === 'leave' ? 'gone' : 'notAllowed');
+    };
+    return {
+      message: (raw) => {
+        if (!bucket.take()) {
+          if (bucket.dropped === 1) fail(conn, 'slow');
+          if (bucket.dropped === FLOOD) conn.close(CLOSE.flood, 'Liikaa viestejä.');
+          return;
+        }
+        const m = parseClientMessage(raw);
+        if (!m) { fail(conn, 'badMessage'); return; }
+        try { enter(m); } catch (e) { console.error('Viestin käsittely epäonnistui:', e); }
+      },
+      closed: () => { const p = mine(); if (p) p.room.detach(p); },
+    };
+  }
+
+  private open(): Room | null {
+    if (this.rooms.size >= (this.options.maxRooms ?? 50)) return null;
+    let code: string;
+    do code = Array.from({ length: CODE_LENGTH }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
+    const room = new Room(code, this);
+    this.rooms.set(code, room);
+    return room;
+  }
+  forget(p: Human): void { this.players.delete(p.token); }
+  close(room: Room): void { room.dispose(); this.rooms.delete(room.code); }
+  dispose(): void { for (const r of this.rooms.values()) this.close(r); }
+}

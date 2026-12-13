@@ -1,0 +1,244 @@
+// Selaimen ja palvelimen viestit. Yhteistä koodia: ei Nodea eikä DOMia.
+// Selain lähettää vain JSON-tekstiä. Palvelin lähettää JSON-tekstiä ja tavuviestejä, joiden ensimmäinen tavu on FRAME-koodi.
+import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
+import {
+  MAP_SIZE, T,
+  type BuildingKind, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type ProductKind, type QueueStep,
+  type SpellKind, type Stance, type Strength, type Team, type UnitKind, type Vec,
+} from '../sim/types';
+
+export const PROTOCOL_VERSION = 1;
+export const WS_PATH = '/ws';
+
+export const LIMITS = {
+  message: 128 * 1024,   // tavua
+  perSecond: 60,
+  name: 20, seed: 40, chat: 200,
+  units: 400, points: 200, steps: 64, edits: 2000,
+} as const;
+/** Sulkemisen syyt, joiden jälkeen selain ei yritä uudestaan. */
+export const CLOSE = { replaced: 4001, flood: 4002 } as const;
+/** Tavuviestin laji. full = näkymä alusta, delta = muutos edelliseen, sketch = { unitId, chart }. */
+export const FRAME = { full: 1, delta: 2, sketch: 3, reveal: 4 } as const;
+
+// ---- Huone ----
+export const SPEED_VALUES = [0.5, 1, 1.5, 2] as const;
+export type AiLevel = 'easy' | 'normal' | 'hard';
+/** duel = 1 vs. 1, teams = 2 vs. 2. Luku on paikan puoli, ja paikan järjestysnumero on pelaajan numero. */
+export type Mode = 'duel' | 'teams';
+export const LAYOUTS: Record<Mode, readonly Team[]> = { duel: [0, 1], teams: [0, 0, 1, 1] };
+
+export interface SeatView {
+  team: Team; kind: 'open' | 'human' | 'ai';
+  name: string; faction: Faction; level: AiLevel | null; // level vain tekoälyllä
+  ready: boolean; connected: boolean; host: boolean;
+}
+export interface RoomView {
+  code: string;
+  phase: 'lobby' | 'match' | 'over'; // over = ottelu päättyi, ja uusi alkaa, kun kaikki ovat taas valmiita
+  mode: Mode; modes: Mode[]; ai: boolean; // mitä palvelin osaa
+  speed: number;
+  seats: SeatView[];       // paikka listassa on pelaajan numero
+  you: number;
+  customSeed: boolean;     // luoja kirjoitti kartan seedin itse
+  seed: string | null;     // vain luojalle, ja vain, jos hän kirjoitti sen itse
+}
+
+// ---- Ottelu ----
+export interface MatchStatus {
+  paused: { by: number; othersMayResumeIn: number } | null; // millisekunteja
+  waiting: { seat: number; left: number }[];                // katkenneet yhteydet ja odotusaika millisekunteina
+  pausesLeft: number;                                       // omat jäljellä olevat tauot
+}
+export type EndReason = 'king' | 'resign' | 'timeout' | 'error';
+export interface MatchEnd {
+  result: 'won' | 'lost' | null; // null = palvelimen virhe keskeytti ottelun
+  reason: EndReason;
+  by: number | null;  // luovuttanut tai kadonnut pelaaja
+  seed: string;
+}
+
+export type GameMessage =
+  | { t: 'cmd'; spec: CommandSpec }
+  | { t: 'train'; buildingId: number; kind: ProductKind }
+  | { t: 'cancelTrain'; buildingId: number; index: number }
+  | { t: 'release'; unitId: number }
+  | { t: 'openSketch'; unitId: number }
+  | { t: 'forgeSketch'; unitId: number; edits: MapEdit[] }
+  | { t: 'openLetter'; unitId: number }
+  | { t: 'forgeLetter'; unitId: number; letter: Letter };
+
+export type LobbyMessage =
+  | { t: 'create'; name: string; faction: Faction }
+  | { t: 'join'; code: string; name: string; faction: Faction }
+  | { t: 'rejoin'; token: string }
+  | { t: 'leave' }
+  | { t: 'name'; name: string }
+  | { t: 'faction'; faction: Faction }
+  | { t: 'ready'; ready: boolean }
+  | { t: 'seat'; seat: number }                    // siirry tyhjälle paikalle
+  // Vain huoneen luoja:
+  | { t: 'setSeat'; seat: number; use: 'open' | 'ai'; level: AiLevel; faction: Faction }
+  | { t: 'mode'; mode: Mode }
+  | { t: 'speed'; speed: number }
+  | { t: 'seed'; seed: string };                   // tyhjä = arvotaan
+
+export type ClientMessage = LobbyMessage | GameMessage
+  | { t: 'pause' } | { t: 'resume' } | { t: 'resign' }
+  | { t: 'chat'; text: string }
+  | { t: 'pong' };
+
+export type ErrorCode = 'badMessage' | 'noRoom' | 'full' | 'started' | 'gone' | 'tooMany' | 'slow' | 'notAllowed' | 'failed';
+export type ServerMessage =
+  | { t: 'hello'; version: number }
+  | { t: 'joined'; token: string }
+  | { t: 'room'; room: RoomView }
+  | { t: 'left' }
+  | { t: 'error'; code: ErrorCode; text: string }
+  | { t: 'start'; match: number; seat: number; speed: number }
+  | { t: 'status'; status: MatchStatus }
+  | { t: 'chat'; seat: number; name: string; text: string }
+  | { t: 'letter'; unitId: number; letter: LetterView | null }
+  | { t: 'forged'; unitId: number; what: 'sketch' | 'letter'; result: ForgeResult }
+  | { t: 'over'; end: MatchEnd }
+  | { t: 'ping' };
+
+// ---- Tarkistus ----
+// Jokainen lukija palauttaa puhtaan arvon, jossa on vain tunnetut kentät, tai heittää Bad-virheen.
+
+class Bad extends Error {}
+type Raw = Record<string, unknown>;
+type Read<V> = (v: unknown) => V;
+
+const bad = (): never => { throw new Bad(); };
+const record: Read<Raw> = (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Raw : bad());
+const bool: Read<boolean> = (v) => (typeof v === 'boolean' ? v : bad());
+const int = (min: number, max: number): Read<number> => (v) => (Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? v as number : bad());
+const oneOf = <V extends string | number>(...all: readonly V[]): Read<V> => (v) => (all.includes(v as V) ? v as V : bad());
+const list = <V>(read: Read<V>, max: number): Read<V[]> => (v) => (Array.isArray(v) && v.length <= max ? Array.from(v, read) : bad());
+const text = (max: number): Read<string> => (v) => (typeof v === 'string' && v.length <= max ? v : bad());
+
+const id = int(0, 2 ** 40);
+/** Kartan ulkopuolinen piste kelpaa vähän matkaa, koska säännöt siirtävät sen reunalle. */
+const coordinate: Read<number> = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 10 * MAP_SIZE ? v : bad());
+const inside: Read<number> = (v) => (typeof v === 'number' && v >= 0 && v < MAP_SIZE ? v : bad());
+const point: Read<Vec> = (v) => { const o = record(v); return { x: coordinate(o.x), y: coordinate(o.y) }; };
+
+const named = <V extends string>(table: Record<V, unknown>): Read<V> => (v) => (typeof v === 'string' && Object.hasOwn(table, v) ? v as V : bad());
+const UNITS: Record<UnitKind, true> = {
+  commander: true, minicommander: true, worker: true, scout: true, messenger: true, sorcerer: true, writer: true, decoy: true, swordsman: true, spearman: true,
+  archer: true, cavalry: true, catapult: true, giant: true, flyingWagon: true, spy: true, mole: true,
+};
+const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, veil: true, cloak: true };
+const unitKind = named<UnitKind>(UNITS);
+const building = named<BuildingKind>(BUILDINGS);
+const product = named<ProductKind>({ ...TRAINING, ...UPGRADES, cannonTower: true });
+const spell = named<SpellKind>(SPELL_NAMES);
+const faction = oneOf<Faction>('brute', 'noble');
+const stance = oneOf<Stance>('fireAtWill', 'whenAttacked', 'dontAttack');
+const strength = oneOf<Strength>(1, 2, 3);
+const level = oneOf<AiLevel>('easy', 'normal', 'hard');
+const seat = int(0, 3);
+
+/** Vapaaehtoiset kentät: puuttuva jää pois eikä muutu undefined-arvoksi. */
+function optional<V extends object>(o: Raw, reads: { [K in keyof V]?: Read<V[K]> }): Partial<V> {
+  const out: Partial<V> = {};
+  for (const k of Object.keys(reads) as (keyof V & string)[]) if (o[k] !== undefined) out[k] = reads[k]!(o[k]);
+  return out;
+}
+
+const queueStep: Read<QueueStep> = (v) => {
+  const o = record(v);
+  return {
+    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast')(o.kind),
+    points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
+    ...optional<QueueStep>(o, { fight: bool, building, buildingId: id, targetId: id, spell }),
+  };
+};
+const commandSpec: Read<CommandSpec> = (v) => {
+  const o = record(v);
+  return {
+    unitIds: list(id, LIMITS.units)(o.unitIds),
+    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast')(o.kind),
+    points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
+    ...optional<CommandSpec>(o, {
+      stance, fight: bool, returnHome: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
+      then: list(queueStep, LIMITS.steps), append: bool, targetId: id,
+    }),
+  };
+};
+const mapEdit: Read<MapEdit> = (v) => {
+  const o = record(v);
+  switch (o.type) {
+    case 'terrain': return {
+      type: 'terrain', tile: int(0, MAP_SIZE * MAP_SIZE - 1)(o.tile), value: oneOf<number>(T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRIDGE, T.UNKNOWN)(o.value),
+    };
+    case 'addMark': return { type: 'addMark', kind: unitKind(o.kind), x: inside(o.x), y: inside(o.y) };
+    case 'addBuilding': return { type: 'addBuilding', kind: building(o.kind), x: inside(o.x), y: inside(o.y) };
+    case 'removeMark': return { type: 'removeMark', id: id(o.id) };
+    case 'removeBuilding': return { type: 'removeBuilding', id: id(o.id) };
+  }
+  return bad();
+};
+const letter: Read<Letter> = (v) => {
+  const o = record(v);
+  return {
+    kind: oneOf<Letter['kind']>('move', 'attack', 'stop')(o.kind), at: o.at === null ? null : point(o.at), strength: strength(o.strength),
+    ...optional<Letter>(o, { stance }),
+  };
+};
+
+/** Pelaajan kirjoittama teksti ilman ohjausmerkkejä ja turhia välejä. */
+export const cleanText = (s: string, max: number): string => s.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, max).trim();
+export const cleanName = (s: string): string => cleanText(s, LIMITS.name) || 'Pelaaja';
+export const cleanCode = (s: string): string => s.toUpperCase().replace(/[^A-Z]/g, '');
+const name: Read<string> = (v) => cleanName(text(4 * LIMITS.name)(v));
+
+function read(o: Raw): ClientMessage {
+  switch (o.t) {
+    case 'create': return { t: 'create', name: name(o.name), faction: faction(o.faction) };
+    case 'join': return { t: 'join', code: cleanCode(text(20)(o.code)), name: name(o.name), faction: faction(o.faction) };
+    case 'rejoin': return { t: 'rejoin', token: text(64)(o.token) };
+    case 'name': return { t: 'name', name: name(o.name) };
+    case 'faction': return { t: 'faction', faction: faction(o.faction) };
+    case 'ready': return { t: 'ready', ready: bool(o.ready) };
+    case 'seat': return { t: 'seat', seat: seat(o.seat) };
+    case 'setSeat': return { t: 'setSeat', seat: seat(o.seat), use: oneOf<'open' | 'ai'>('open', 'ai')(o.use), level: level(o.level), faction: faction(o.faction) };
+    case 'mode': return { t: 'mode', mode: oneOf<Mode>('duel', 'teams')(o.mode) };
+    case 'speed': return { t: 'speed', speed: oneOf<number>(...SPEED_VALUES)(o.speed) };
+    case 'seed': return { t: 'seed', seed: cleanText(text(4 * LIMITS.seed)(o.seed), LIMITS.seed) };
+    case 'leave': case 'pause': case 'resume': case 'resign': case 'pong': return { t: o.t };
+    case 'chat': return { t: 'chat', text: cleanText(text(4 * LIMITS.chat)(o.text), LIMITS.chat) };
+    case 'cmd': return { t: 'cmd', spec: commandSpec(o.spec) };
+    case 'train': return { t: 'train', buildingId: id(o.buildingId), kind: product(o.kind) };
+    case 'cancelTrain': return { t: 'cancelTrain', buildingId: id(o.buildingId), index: int(0, 100)(o.index) };
+    case 'release': case 'openSketch': case 'openLetter': return { t: o.t, unitId: id(o.unitId) };
+    case 'forgeSketch': return { t: 'forgeSketch', unitId: id(o.unitId), edits: list(mapEdit, LIMITS.edits)(o.edits) };
+    case 'forgeLetter': return { t: 'forgeLetter', unitId: id(o.unitId), letter: letter(o.letter) };
+  }
+  return bad();
+}
+
+/** Selaimen viesti tarkistettuna, tai null, jos muoto on väärä. */
+export function parseClientMessage(raw: string): ClientMessage | null {
+  if (raw.length > LIMITS.message) return null;
+  try {
+    return read(record(JSON.parse(raw)));
+  } catch (e) {
+    if (e instanceof Bad || e instanceof SyntaxError) return null;
+    throw e;
+  }
+}
+
+const SERVER_TYPES: Record<ServerMessage['t'], true> = {
+  hello: true, joined: true, room: true, left: true, error: true, start: true, status: true, chat: true, letter: true, forged: true, over: true, ping: true,
+};
+/** Oman palvelimen viesti. Sisältöön luotetaan, mutta tuntematon laji ohitetaan. */
+export function parseServerMessage(raw: string): ServerMessage | null {
+  try {
+    const o = JSON.parse(raw) as { t?: unknown } | null;
+    return typeof o?.t === 'string' && Object.hasOwn(SERVER_TYPES, o.t) ? o as ServerMessage : null;
+  } catch {
+    return null;
+  }
+}

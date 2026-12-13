@@ -1,27 +1,43 @@
-// Sovelluksen runko: alkuvalikko ja ottelun vaihto.
+// Sovelluksen runko: alkuvalikko, verkkopelin huone ja ottelun vaihto.
+import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { Renderer } from '../render/renderer';
+import { OnlineMenu } from './lobby';
 import { randomSeed } from './logic';
 import { Match } from './match';
 import { StartMenu } from './menus';
+import { codeFromHash } from './online';
 import type { Faction } from '../sim/types';
-import { loadSettings, saveSettings } from './settings';
+import { loadSettings, saveSettings, type Settings } from './settings';
 
 declare global {
   interface Window { __peli?: { game: Match['game']; renderer: Renderer } }
 }
+const NO_WEBGL = 'Ottelua ei voitu aloittaa. Peli tarvitsee selaimen, jossa WebGL on käytössä.';
 
 export class App {
   private settings = loadSettings();
   private renderer: Promise<Renderer>;
   private match: Match | null = null;
   private menu: StartMenu;
+  private lobby = new LobbyClient();
+  private online: OnlineMenu;
+  private shown: RemoteGame | null = null; // verkko-ottelu, joka on avattu tai avautumassa
 
   constructor(private host: HTMLElement, private ui: HTMLElement) {
     this.renderer = Renderer.create(host);
     this.renderer.catch(() => { /* kerrotaan, kun ottelua yritetään aloittaa */ });
-    this.menu = new StartMenu(this.settings, (s) => { this.settings = s; saveSettings(s); }, (seed) => void this.start(seed, this.settings.faction));
-    ui.append(this.menu.el);
-    this.menu.focus();
+    const save = (s: Settings): void => { this.settings = s; saveSettings(s); };
+    this.menu = new StartMenu(this.settings, save, (seed) => void this.start(seed, this.settings.faction), () => this.openOnline(''));
+    this.online = new OnlineMenu(this.lobby, this.settings, save, () => { this.lobby.clearError(); this.quit(); });
+    ui.append(this.menu.el, this.online.el);
+    this.lobby.subscribe((s) => this.onLobby(s));
+    // Kesken jäänyt huone tai kaverilta saatu osoite vie suoraan verkkopeliin.
+    const code = codeFromHash(location.hash);
+    if (this.lobby.resume()) this.openOnline('');
+    else if (code) this.openOnline(code);
+    else this.menu.focus();
+    // Osoite, joka liitetään jo avoinna olevaan peliin, ei lataa sivua uudestaan.
+    addEventListener('hashchange', () => { const c = codeFromHash(location.hash); if (c && !this.match && !this.lobby.state.room) this.openOnline(c); });
   }
 
   private async start(seed: string, faction: Faction): Promise<void> {
@@ -29,23 +45,60 @@ export class App {
     try {
       const renderer = await this.renderer;
       await new Promise((r) => setTimeout(r, 20)); // napin teksti ehtii näkyviin ennen kartan luontia
-      this.match?.destroy();
-      this.match = null;
-      const match = new Match(seed || randomSeed(), faction, this.settings.speed, renderer, this.host, {
+      this.close();
+      this.show(new Match(seed || randomSeed(), faction, this.settings.speed, renderer, this.host, {
         speed: (v) => this.setSpeed(v),
         restart: (s) => void this.start(s, faction),
         fresh: () => void this.start('', faction),
         quit: () => this.quit(),
-      });
-      this.match = match;
-      this.ui.append(match.el);
-      this.menu.el.hidden = true;
+      }), renderer);
       this.menu.busy(false);
-      if (import.meta.env.DEV) window.__peli = { game: match.game, renderer };
     } catch (e) {
       console.error(e);
       this.quit();
-      this.menu.fail('Ottelua ei voitu aloittaa. Peli tarvitsee selaimen, jossa WebGL on käytössä.');
+      this.menu.fail(NO_WEBGL);
+    }
+  }
+  private show(match: Match, renderer: Renderer): void {
+    this.match = match;
+    this.ui.append(match.el);
+    this.menu.el.hidden = true;
+    this.online.el.hidden = true;
+    if (import.meta.env.DEV) window.__peli = { game: match.game, renderer };
+  }
+  private close(): void { this.match?.destroy(); this.match = null; }
+
+  // ---- Verkkopeli ----
+  private openOnline(code: string): void {
+    this.close();
+    this.menu.el.hidden = true;
+    this.online.open(this.settings, code);
+  }
+  private onLobby(s: LobbyState): void {
+    this.online.update(s);
+    if (s.room && location.hash) history.replaceState(null, '', location.pathname + location.search);
+    if (s.game && s.game !== this.shown) { this.shown = s.game; void this.startOnline(s.game); return; }
+    if (!s.room && !s.game) {
+      this.shown = null;
+      // Huone katosi kesken ottelun: syy lukee verkkopelin valikossa. Loppuruutu saa jäädä.
+      if (this.match?.isOnline && !this.match.isOver) { this.openOnline(''); return; }
+    }
+    this.match?.setNet(s);
+  }
+  private async startOnline(game: RemoteGame): Promise<void> {
+    try {
+      const renderer = await this.renderer;
+      if (this.shown !== game) return; // huoneesta ehdittiin poistua
+      this.close();
+      this.show(new Match('', game.view().faction, game.speed, renderer, this.host, {
+        speed: () => { /* nopeus on sovittu huoneessa */ }, restart: () => { /* uusinta alkaa huoneesta */ }, fresh: () => { /* samoin */ },
+        quit: () => { this.lobby.leave(); this.quit(); },
+      }, undefined, { lobby: this.lobby, game, toRoom: () => this.openOnline('') }), renderer);
+    } catch (e) {
+      console.error(e);
+      this.lobby.leave();
+      this.quit();
+      this.menu.fail(NO_WEBGL);
     }
   }
 
@@ -57,9 +110,10 @@ export class App {
   }
 
   private quit(): void {
-    this.match?.destroy();
-    this.match = null;
+    this.close();
+    this.online.el.hidden = true;
     this.menu.el.hidden = false;
+    this.menu.sync(this.settings);
     this.menu.busy(false);
     this.menu.focus();
   }
