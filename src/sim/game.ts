@@ -1,5 +1,5 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
-import { buildingView, canPlace, commandUnits, planRoute, refresh, syncHoldings } from './belief';
+import { buildingView, canPlace, commandUnits, donateResources, planRoute, refresh, syncHoldings } from './belief';
 import { canTrain, cancelTrain, missingFor, train } from './buildings';
 import { forgeLetter, forgeSketch, forgeryLies, openLetter, openSketch } from './deceit';
 import { liesOf } from './envoy';
@@ -17,6 +17,8 @@ export function createMatch(setup: MatchSetup): MatchHandle {
   const s = createScenario(setup);
   const alone = setup.players.filter((p) => p.control === 'seat').length === 1;
   const resigned = new Set<Player>();
+  let version = 0;
+  const dirty = (): number => ++version;
   const match: MatchHandle & { over: boolean } = {
     over: false,
     get tick() { return s.world.tick; },
@@ -35,14 +37,18 @@ export function createMatch(setup: MatchSetup): MatchHandle {
       return game;
     },
   };
-  const seats = setup.players.map((p, i) => (p.control === 'seat' ? createSeat(setup.seed, s, match, i as PlayerId, alone) : null));
+  const seats = setup.players.map((p, i) => (p.control === 'seat' ? createSeat(setup.seed, s, match, i as PlayerId, alone, () => version, dirty) : null));
   return match;
 }
 
-/** Yhden pelaajan paikka. Kaikki tieto tulee hänen omasta käsityksestään. */
-function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId, alone: boolean): Game {
-  const w = s.world, b = w.players[me].belief!;
+/** Yhden pelaajan paikka. Kaikki tieto tulee hänen omasta käsityksestään, tai katsojana liittolaisen käsityksestä. */
+function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId, alone: boolean, getVersion: () => number, dirty: () => number): Game {
+  const w = s.world, player = w.players[me], b = player.belief!;
   let cached: GameView | null = null;
+  let cachedSpectating = false;
+  let cachedVer = -1;
+  const spectating = (): boolean => player.heir !== null;
+  const activeBelief = () => (player.heir !== null ? w.players[player.heir].belief! : b);
 
   return {
     seed,
@@ -51,57 +57,68 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       match.step();
     },
     command(spec: CommandSpec): void {
-      if (match.over) return;
+      if (match.over || spectating()) return;
       commandUnits(w, b, spec);
       cached = null;
     },
     view(): GameView {
-      return cached?.tick === w.tick ? cached : (cached = buildView(w, b));
+      const spec = spectating(), ver = getVersion();
+      if (cached?.tick === w.tick && cachedSpectating === spec && cachedVer === ver) return cached;
+      cachedSpectating = spec;
+      cachedVer = ver;
+      return (cached = buildView(w, activeBelief(), spec));
     },
     planRoute(unitIds: number[], points: Vec[]): Vec[] {
-      return match.over ? [] : planRoute(b, unitIds, points);
+      return match.over || spectating() ? [] : planRoute(b, unitIds, points);
     },
     canPlace(kind: BuildingKind, at: Vec): PlaceResult {
-      return canPlace(b, kind, at);
+      return canPlace(activeBelief(), kind, at);
     },
     missingFor(kind: BuildingKind): BuildingKind | null {
-      return missingFor(w, me, kind);
+      return missingFor(w, player.heir ?? me, kind);
     },
     canTrain(buildingId: number, kind: ProductKind): TrainResult {
-      return match.over ? 'notPossible' : canTrain(w, me, buildingId, kind, b.resources.foodUsed);
+      return match.over || spectating() ? 'notPossible' : canTrain(w, me, buildingId, kind, b.resources.foodUsed);
     },
     train(buildingId: number, kind: ProductKind): TrainResult {
-      if (match.over) return 'notPossible';
+      if (match.over || spectating()) return 'notPossible';
       const answer = train(w, me, buildingId, kind, b.resources.foodUsed);
       syncHoldings(w, b);
       cached = null;
       return answer;
     },
     cancelTrain(buildingId: number, index: number): void {
-      if (match.over) return;
+      if (match.over || spectating()) return;
       cancelTrain(w, me, buildingId, index);
       syncHoldings(w, b);
       cached = null;
     },
     release(unitId: number): void {
       const u = w.byId.get(unitId);
-      if (match.over || !u?.thrall || u.master !== me || u.dead) return;
+      if (match.over || spectating() || !u?.thrall || u.master !== me || u.dead) return;
       release(w, u);
       refresh(w, b);
       cached = null;
     },
+    donate(what: 'gold' | 'wood'): boolean {
+      if (match.over || spectating()) return false;
+      const ok = donateResources(w, me, what);
+      if (ok) { cached = null; dirty(); }
+      return ok;
+    },
     openSketch(unitId: number): Chart | null {
-      return match.over ? null : openSketch(w, me, unitId);
+      return match.over || spectating() ? null : openSketch(w, me, unitId);
     },
     forgeSketch(unitId: number, edits: MapEdit[]): ForgeResult {
-      cached = null; // sorcererin mana ja jäljellä olevat merkinnät muuttuvat
-      return match.over ? 'notPossible' : forgeSketch(w, me, unitId, edits);
+      if (match.over || spectating()) return 'notPossible';
+      cached = null; // sorcererin mana muuttuu
+      return forgeSketch(w, me, unitId, edits);
     },
     openLetter(unitId: number): LetterView | null {
-      return match.over ? null : openLetter(w, me, unitId);
+      return match.over || spectating() ? null : openLetter(w, me, unitId);
     },
     forgeLetter(unitId: number, letter: Letter): ForgeResult {
-      return match.over ? 'notPossible' : forgeLetter(w, me, unitId, letter);
+      return match.over || spectating() ? 'notPossible' : forgeLetter(w, me, unitId, letter);
     },
     reveal(): RevealView {
       if (!match.over) throw new Error('Totuuden saa nähdä vasta ottelun päätyttyä.');

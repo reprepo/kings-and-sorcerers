@@ -219,6 +219,12 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .kyltti strong { font: 400 22px/1 var(--otsikko); }
 .kyltti.ohje { font-size: 17px; line-height: 1.25; }
 .kyltti.ohje small { display: block; font-size: 13px; opacity: .85; }
+.kyltti.katsoja { background: #264838; }
+.kyltti.katsoja small { display: block; font-size: 13px; opacity: .9; }
+.liittolainen { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-left: 1px solid var(--muste-haalea); font-size: 13px; }
+.liittolainen-tila { color: var(--muste-haalea); font-weight: 600; white-space: nowrap; }
+.liittolainen.yhteys .liittolainen-tila { color: var(--vihrea); }
+.liittolainen button { min-height: 26px; padding: 2px 7px; font-size: 12.5px; }
 
 /* Kartta näkyy ohjeen läpi */
 .kyltit.vaisty { opacity: .22; }

@@ -89,7 +89,7 @@ export class Figure {
   }
 
   set(o: {
-    kind: UnitKind; faction: Faction; burrowed?: boolean; look: 'own' | 'enemy' | 'ghost' | 'mark'; x: number; y: number; dx: number; dy: number; alpha: number;
+    kind: UnitKind; faction: Faction; burrowed?: boolean; look: 'own' | 'enemy' | 'ghost' | 'mark'; ally?: boolean; x: number; y: number; dx: number; dy: number; alpha: number;
     selected?: boolean; hp?: number; badge?: 'question' | 'scroll' | 'stop' | ''; now: number; tilePx: number;
     work?: Job | null; job?: Job | null; carrying?: OwnView['carrying'];
     hidden?: OwnView['hidden']; grip?: number | null; // grip = hallinnan jäljellä oleva osuus 0..1
@@ -161,7 +161,7 @@ export class Figure {
     this.body.rotation = rot;
     this.body.scale.set(scale * this.face, scale * (1 + squash));
     const hit = (o.now - this.hurt) / 160;
-    this.body.tint = hit >= 0 && hit < 1 ? 0xff8f78 : 0xffffff;
+    this.body.tint = hit >= 0 && hit < 1 ? 0xff8f78 : o.ally ? 0xa6f0c8 : 0xffffff;
 
     this.body.alpha = o.hidden ? VEIL[o.hidden].body : 1;
     if (o.hidden) this.edge(name, o.hidden, bx, by, rot, 1 + squash, o.now);
@@ -172,11 +172,12 @@ export class Figure {
     this.shadow.visible = (live || this.lift > 0) && !under;
     this.shadow.scale.set((this.w * 0.72 * U) / 64);
     this.shadow.alpha = (this.lift ? 0.85 : 1) * (o.hidden ? 0.5 : 1);
-    this.ring.visible = !!o.selected;
-    if (o.selected) {
+    this.ring.visible = !!o.selected || !!o.ally;
+    if (o.selected || o.ally) {
       const r = this.art.get('ring');
       this.ring.scale.set((r.w * U * Math.max(1, this.w * 0.59)) / r.texture.width);
-      this.ring.tint = live ? 0xfff07a : 0xf4dfa6;
+      this.ring.tint = o.ally ? 0x3ec47c : live ? 0xfff07a : 0xf4dfa6;
+      this.ring.alpha = o.ally ? 0.7 : 1;
     }
 
     const top = (under ? -1.05 : -TOP[o.kind]) - this.lift - 0.06;
@@ -357,6 +358,16 @@ export class UnitLayer {
       });
       if (u.kind === 'spy') f.disguise(!u.thrall); // hallitulla on samassa kohdassa hallinnan merkki
       if (u.kind === 'decoy') f.pretend(u.thrall ? null : u.looks, view.faction, u.kind);
+    }
+    for (const a of view.allyUnits) {
+      const key = `a${a.id}`;
+      keep.add(key);
+      const f = this.figure(key, a.id, ALTITUDE[a.kind] ? this.air : this.live);
+      if (this.seen(f, a, inView)) f.set({
+        kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', ally: true, now, tilePx,
+        x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha,
+        dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1,
+      });
     }
     for (const e of view.enemies) {
       const key = `e${e.id}`;

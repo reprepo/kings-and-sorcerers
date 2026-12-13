@@ -5,6 +5,8 @@
 export const TPS = 20;            // pelin askelia sekunnissa
 export const MAP_SIZE = 96;       // kartan sivu ruutuina
 export const COMMAND_RADIUS = 11; // tätä lähempänä komentajaa käsky menee perille heti
+export const ALLY_LINK_RADIUS = 14; // liittolaisten komentajat tai päärakennukset tätä lähempänä -> tiedot yhdistyvät
+export const DONATE_AMOUNT = 100; // kerrallaan liittolaiselle lahjoitettava määrä
 export const BASE_RADIUS = 5;     // tätä lähempänä tukikohtaa scout luovuttaa piirroksensa
 export const ATTACK_AREA_RADIUS = 6;
 export const MARK_FADE_TICKS = 5 * 60 * TPS; // vihollismerkintä on haalein tämän ikäisenä
@@ -125,6 +127,18 @@ export interface EnemyView {
 }
 /** Vihollisen rakennus, joka näkyy juuri nyt. */
 export interface EnemyBuildingView { id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number }
+/** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai yhdistetyssä valossa). */
+export interface AllyView {
+  id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
+  hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
+}
+/** Liittolaisen rakennus, joka näkyy juuri nyt. */
+export interface AllyBuildingView {
+  id: number; kind: BuildingKind; x: number; y: number; size: number;
+  hp: number; maxHp: number; progress: number; faction: Faction;
+}
+/** Liittolaisen perustiedot: kuninkaan elossaolosta tiedetään aina. */
+export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean }
 /** Maan alla kulkevan M.O.L.E:n jättämä kohouma. Oma näkyy aina, vihollisen vain näkökentässä. team: 0 = katsojan puoli, 1 = vastapuoli. */
 export interface TrailView { x: number; y: number; tick: number; team: Team }
 /** Oma rakennus. Omat rakennukset näkyvät aina reaaliajassa. */
@@ -173,6 +187,10 @@ export interface GameView {
   liveTerrain: Uint8Array;
   liveTerrainVersion: number;
   own: OwnView[];           // sisältää myös näkyvissä olevat lähetit
+  ally: AllyInfo | null;    // null 1 vs. 1 -ottelussa
+  allyUnits: AllyView[];
+  allyBuildings: AllyBuildingView[];
+  spectating: boolean;      // true, kun oma kuningas on kaatunut ja katsotaan liittolaisen näkymää
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
   trails: TrailView[];
@@ -209,7 +227,7 @@ export type ForgeResult = 'ok' | 'far' | 'limit' | 'mana' | 'notPossible';
 /** unknown = paikkaa ei näy kartalla eikä reaaliajassa */
 export type PlaceResult = 'ok' | 'blocked' | 'unknown';
 export type TrainResult = 'ok' | 'gold' | 'wood' | 'food' | 'queueFull' | 'notPossible' | 'requires' | 'limit';
-/** Ottelun asetelma. Kartalla on toistaiseksi yksi aloituspaikka kummallakin puolella. */
+  /** Ottelun asetelma: 1 vs. 1 (2 pelaajaa) tai 2 vs. 2 (4 pelaajaa). */
 export interface MatchSetup {
   seed: string;
   players: { faction: Faction; team: Team; control: 'seat' | 'script' }[]; // paikka listassa on pelaajan numero
@@ -249,6 +267,8 @@ export interface Game {
   cancelTrain(buildingId: number, index: number): void;
   /** Vapauttaa hallitun yksikön heti. */
   release(unitId: number): void;
+  /** Lahjoittaa 100 kultaa tai puuta liittolaiselle, kun yhteys on auki. Palauttaa true, jos onnistui. */
+  donate(what: 'gold' | 'wood'): boolean;
   /** Hallitun scoutin piirros luettavaksi, tai null, jos sorcerer ei ole kantamalla. */
   openSketch(unitId: number): Chart | null;
   /** Muuttaa piirrosta. Joko kaikki muutokset tehdään tai ei yhtäkään. */

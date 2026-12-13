@@ -1,5 +1,5 @@
 // Yksi askel totuutta ja sen jälkeen jokaisen pelaajan tiedon päivitys.
-import { hearCourier, observe, planningMap, say, syncHoldings } from './belief';
+import { hearCourier, linkAllies, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
 import { removeDestroyed, stepConstruction, stepTraining } from './buildings';
 import { emptyChart } from './chart';
 import { fightStep, stepTowers } from './combat';
@@ -18,7 +18,7 @@ import { TPS } from './types';
 import { STATS, sketches } from './units';
 import { stepShots } from './weapons';
 import { fleeStep, nearestMine, workStep, type Crews } from './workers';
-import { addUnit, resultFor, type Player, type Unit, type World } from './world';
+import { addUnit, alliesOf, resultFor, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
 const SKETCH_EVERY = 5;
@@ -69,7 +69,17 @@ export function stepScenario(s: Scenario): boolean {
     for (const u of w.fallen) w.byId.delete(u.id);
     for (const u of home) w.byId.delete(u.id);
   }
-  for (const p of w.players) inform(w, p, home.filter((u) => u.owner === p.id));
+  // Jos toinen kuningas kaatui, omaisuus siirtyy elävälle liittolaiselle.
+  for (const p of w.players) {
+    if (!p.king.dead || p.heir !== null) continue;
+    const heir = alliesOf(w, p.id).find((a) => !a.king.dead);
+    if (!heir) continue;
+    transferEstate(w, p, heir);
+    for (const u of home) if (u.owner === p.id) { u.owner = heir.id; if (!u.thrall) u.master = heir.id; }
+  }
+  for (const p of w.players) if (p.belief && p.heir === null) observeOwn(w, p.belief);
+  linkAllies(w);
+  for (const p of w.players) if (p.belief && p.heir === null) inform(w, p, home.filter((u) => u.owner === p.id));
 
   for (const { king: k } of w.players) if (!k.dead && w.tick - k.attackedAt > KING_REST) k.hp = Math.min(STATS.commander.hp, k.hp + KING_HEAL);
   return resultFor(w, 0) !== null;
@@ -79,7 +89,7 @@ export function stepScenario(s: Scenario): boolean {
 function inform(w: World, p: Player, home: Unit[]): void {
   const b = p.belief;
   if (!b) return;
-  observe(w, b);
+  seeWorld(w, b);
   for (const u of home) hearCourier(w, b, u);
   if (home.length > 0) syncHoldings(w, b); // kertomus voi vapauttaa ruokaa
   updateRoutes(w, b);

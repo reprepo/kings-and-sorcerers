@@ -10,15 +10,15 @@ import { findPath } from './path';
 import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, workRound } from './places';
 import { canDo, clampToMap, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
-  COMMAND_RADIUS, MAP_SIZE, T, TPS, idx,
-  type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type PlaceResult,
+  ALLY_LINK_RADIUS, COMMAND_RADIUS, DONATE_AMOUNT, MAP_SIZE, T, TPS, idx,
+  type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type PlaceResult,
   type PlayerId, type QueueStep, type Resources, type RouteView, type Stance, type UnitKind, type UnitState, type UpgradeKind, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches } from './units';
 import { noticeable } from './weapons';
 import { canStart } from './workers';
-import { asOwned, dist, jobOf, vec, veiled, type Building, type Order, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, dist, jobOf, maxHpOf, vec, veiled, type Building, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -65,12 +65,17 @@ export interface Belief {
   ghosts: Map<number, Ghost>;
   pending: Pending[];
   expected: Expected[];
-  lights: Light[];
+  ownLights: Light[];     // omat valot ennen liittolaisyhteyttä
+  lights: Light[];        // kaikki valot (yhteydessä mukana liittolaisen valot)
+  allyLinked: boolean;    // onko juuri nyt yhteys elävään liittolaiseen
+  allyChartVer: number;   // liittolaisen chartVersion viimeisimmän yhdistämisen jälkeen, -1 = ei yhteyttä
   routes: RouteView[]; routeCache: RouteCache;
   liveTerrain: Uint8Array; liveTerrainVersion: number;
   litBuildings: Set<number>; // rakennukset, joiden ympäristö on jo viety liveTerrainiin
   buildings: BuildingView[];
   resources: Resources;
+  allyUnits: AllyView[];
+  allyBuildings: AllyBuildingView[];
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
   trails: Trail[];        // pelaajan näkemät kohoumat
@@ -85,9 +90,11 @@ export interface Belief {
 
 export function createBelief(me: PlayerId, chart: Chart): Belief {
   return {
-    me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], lights: [], routes: [], routeCache: createRouteCache(),
+    me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], allyLinked: false, allyChartVer: -1,
+    routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Set(), buildings: [], resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
+    allyUnits: [], allyBuildings: [],
     enemies: [], enemyBuildings: [], trails: [], areas: [], hits: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9,
   };
@@ -154,6 +161,7 @@ function findContact(w: World, b: Belief): Map<number, boolean> {
     if (!u.dead) b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: STATS[u.kind].sight, scout: sketches(u.kind) });
   }
   for (const u of rest) if (isLit(b, u, b.ghosts.get(u.id)?.live ? EDGE_SLACK : 0)) contact.set(u.id, false);
+  b.ownLights = b.lights.slice();
   return contact;
 }
 
@@ -246,7 +254,9 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
 
 /** Pelaajan tieto joukoistaan heti käskyn jälkeen, ennen seuraavaa askelta. */
 export function refresh(w: World, b: Belief): void {
+  const prev = b.allyLinked ? b.lights : null;
   syncGhosts(w, b, findContact(w, b));
+  if (prev) b.lights = prev;
   updateRoutes(w, b);
 }
 
@@ -327,17 +337,153 @@ export const planRoute = (b: Belief, unitIds: number[], points: Vec[]): Vec[] =>
 // ---- Joka askel ----
 
 export function observe(w: World, b: Belief): void {
+  observeOwn(w, b);
+  seeWorld(w, b);
+}
+
+/** Ensimmäinen vaihe: omat valot, haamut, piirrokset ja oma maasto. */
+export function observeOwn(w: World, b: Belief): void {
   b.planning = null;
+  b.allyLinked = false;
   drawOwnBuildings(w, b);
   const contact = findContact(w, b);
   buryFallen(w, b, contact);
   syncGhosts(w, b, contact);
   collectSketches(w, b);
   lightTerrain(w, b);
+}
+
+/** Pisteet, joista pelaajan liittolaisyhteys lasketaan: elävät komentajat ja valmiit päärakennukset. */
+function linkPoints(w: World, id: PlayerId): Vec[] {
+  const out: Vec[] = [];
+  for (const u of w.units) if (u.owner === id && !u.dead && isChief(u.kind)) out.push(u);
+  for (const o of w.buildings) if (o.owner === id && o.done && o.kind === 'main') out.push(centreOf(o));
+  return out;
+}
+
+/** Ovatko kaksi samalla puolella pelaavaa elävää liittolaista yhteydessä (<= ALLY_LINK_RADIUS). */
+export function areAlliesLinked(w: World, a: Player, b: Player): boolean {
+  if (a.id === b.id || a.team !== b.team || a.king.dead || b.king.dead) return false;
+  const pa = linkPoints(w, a.id), pb = linkPoints(w, b.id);
+  for (const x of pa) for (const y of pb) if (dist(x, y) <= ALLY_LINK_RADIUS) return true;
+  return false;
+}
+
+/** Yhdistää liittolaisten valot, maaston ja kartat, kun he ovat yhteydessä. */
+export function linkAllies(w: World): void {
+  for (let i = 0; i < w.players.length; i++) {
+    const a = w.players[i];
+    if (!a.belief || a.king.dead || a.heir !== null) continue;
+    for (let j = i + 1; j < w.players.length; j++) {
+      const b = w.players[j];
+      if (a.team !== b.team || !b.belief || b.king.dead || b.heir !== null) continue;
+      const ba = a.belief, bb = b.belief;
+      if (!areAlliesLinked(w, a, b)) { ba.allyChartVer = -1; bb.allyChartVer = -1; continue; }
+      ba.allyLinked = true;
+      bb.allyLinked = true;
+      // Kartat yhdistyvät kumpaankin suuntaan, kun yhteys alkaa tai jommankumman kartta muuttuu.
+      if (ba.allyChartVer !== bb.chartVersion || bb.allyChartVer !== ba.chartVersion) {
+        const ga = mergeChart(ba.chart, bb.chart);
+        for (const t of a.ours) ba.chart.terrain[t] = w.ground[a.team][t];
+        if (ga.changed) ba.chartVersion++;
+        const gb = mergeChart(bb.chart, ba.chart);
+        for (const t of b.ours) bb.chart.terrain[t] = w.ground[b.team][t];
+        if (gb.changed) bb.chartVersion++;
+        ba.allyChartVer = bb.chartVersion;
+        bb.allyChartVer = ba.chartVersion;
+      }
+      ba.lights = [...ba.ownLights, ...bb.ownLights];
+      bb.lights = [...bb.ownLights, ...ba.ownLights];
+      let newsA = false, newsB = false;
+      for (const l of bb.ownLights) if (reveal(w, ba, l, l.r)) newsA = true;
+      for (const l of ba.ownLights) if (reveal(w, bb, l, l.r)) newsB = true;
+      if (newsA) ba.liveTerrainVersion++;
+      if (newsB) bb.liveTerrainVersion++;
+    }
+  }
+}
+
+/** Toinen vaihe: viholliset, liittolaiset, uutiset ja varat yhdistetyillä valoilla. */
+export function seeWorld(w: World, b: Belief): void {
   seeEnemies(w, b);
+  seeAllies(w, b);
   hearNews(w, b);
   noticeLate(w, b);
   syncHoldings(w, b);
+}
+
+/** Lahjoittaa 100 kultaa tai puuta elävälle, yhteydessä olevalle liittolaiselle. */
+export function donateResources(w: World, from: PlayerId, what: 'gold' | 'wood'): boolean {
+  const me = w.players[from], b = me.belief;
+  if (!b || me.king.dead || me.heir !== null || !b.allyLinked) return false;
+  const ally = alliesOf(w, from).find((p) => !p.king.dead && p.heir === null && p.belief);
+  if (!ally || !ally.belief || me[what] < DONATE_AMOUNT) return false;
+  me[what] -= DONATE_AMOUNT;
+  ally[what] += DONATE_AMOUNT;
+  const word = what === 'gold' ? 'kultaa' : 'puuta';
+  say(w, b, `Lahjoitit liittolaiselle ${DONATE_AMOUNT} ${word}.`, 'info');
+  say(w, ally.belief, `Liittolainen lahjoitti sinulle ${DONATE_AMOUNT} ${word}.`, 'good');
+  syncHoldings(w, b);
+  syncHoldings(w, ally.belief);
+  return true;
+}
+
+/** Kuninkaan kaaduttua joukot, rakennukset, resurssit ja kaukaiset haamut siirtyvät elävälle liittolaiselle. */
+export function transferEstate(w: World, fallen: Player, heir: Player): void {
+  fallen.heir = heir.id;
+  heir.gold += fallen.gold;
+  heir.wood += fallen.wood;
+  fallen.gold = 0;
+  fallen.wood = 0;
+
+  const ground = w.ground[heir.team], hb = heir.belief, fb = fallen.belief;
+  for (const o of w.buildings) if (o.owner === fallen.id) o.owner = heir.id;
+  for (const t of fallen.ours) {
+    heir.ours.add(t);
+    if (hb) {
+      hb.chart.terrain[t] = hb.liveTerrain[t] = ground[t];
+      hb.chart.seenAt[t] = w.tick;
+    }
+  }
+  fallen.ours.clear();
+
+  for (const u of w.units) {
+    if (u.dead) continue;
+    if (u.owner === fallen.id) {
+      u.owner = heir.id;
+      if (!u.thrall) u.master = heir.id;
+      u.hp = Math.min(u.hp, maxHpOf(w, u));
+      if (u.courier) {
+        u.courier.order.by = heir.id;
+        if (u.courier.forged) u.courier.forged.by = heir.id;
+      }
+    } else if (u.thrall && u.master === fallen.id) {
+      u.master = heir.id;
+    }
+  }
+  for (const t of w.trails) {
+    if (t.owner === fallen.id) t.owner = heir.id;
+    if (t.master === fallen.id) t.master = heir.id;
+  }
+
+  if (hb && fb) {
+    // Kaukana olleista joukoista liittolainen saa tiedon siitä, missä kaatunut pelaaja luuli niiden olevan.
+    for (const [id, g] of fb.ghosts) {
+      if (g.kind === 'commander' || g.kind === 'messenger' || hb.ghosts.has(id)) continue;
+      hb.ghosts.set(id, { ...g, live: false, primary: false, route: g.route.slice(), queue: g.queue.slice() });
+    }
+    mergeChart(hb.chart, fb.chart);
+    for (const t of heir.ours) hb.chart.terrain[t] = ground[t];
+    hb.chartVersion++;
+    hb.liveTerrainVersion++;
+    for (const p of fb.pending) hb.pending.push({ ...p, seq: hb.nextPending++, unitIds: p.unitIds.slice() });
+    for (const e of fb.expected) hb.expected.push({ ...e, unitIds: e.unitIds.slice() });
+    fb.pending = [];
+    fb.expected = [];
+    fb.ghosts.clear();
+    say(w, hb, 'Liittolaisen kuningas kaatui. Hänen joukkonsa, rakennuksensa ja varansa siirtyivät sinulle.', 'bad', fallen.king);
+    say(w, fb, 'Kuninkaasi kaatui. Olet nyt katsojana liittolaisesi puolella.', 'bad', fallen.king);
+  }
 }
 
 /** Omat rakennukset ja niiden jättämät tyhjät paikat ovat aina pelaajan kartalla oikein. */
@@ -521,6 +667,32 @@ function seeEnemies(w: World, b: Belief): void {
   if (inField) {
     if (w.tick - b.fieldAlarmAt > ALARM_GAP) say(w, b, 'Kuninkaan lähellä näkyy vihollisia.', 'bad', inField);
     b.fieldAlarmAt = w.tick;
+  }
+}
+
+/** Liittolaisen joukot ja rakennukset, jotka ovat valossa (yhteydessä myös liittolaisen valoissa). */
+function seeAllies(w: World, b: Belief): void {
+  const { team } = w.players[b.me], lit = (p: Vec): boolean => isLit(b, p);
+  b.allyUnits = [];
+  b.allyBuildings = [];
+  if (alliesOf(w, b.me).length === 0) return;
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const l of b.lights) { left = Math.min(left, l.x - l.r); right = Math.max(right, l.x + l.r); top = Math.min(top, l.y - l.r); bottom = Math.max(bottom, l.y + l.r); }
+  const outside = (x: number, y: number, size: number): boolean => x > right || x + size < left || y > bottom || y + size < top;
+  for (const u of w.units) {
+    if (u.dead || u.owner === b.me || u.team !== team || outside(u.x, u.y, 0)) continue;
+    if (u.burrowed && !b.allyLinked) continue;
+    if (!lit(u)) continue;
+    b.allyUnits.push({
+      id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
+      hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction,
+    });
+  }
+  for (const o of w.buildings) {
+    if (o.owner === b.me || o.team !== team || outside(o.x, o.y, o.size)) continue;
+    if (!b.lights.some((l) => rectDist(l, o) <= l.r)) continue;
+    const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
+    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction });
   }
 }
 

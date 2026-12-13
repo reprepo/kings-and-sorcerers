@@ -115,7 +115,7 @@ export class Match {
     this.worldAudio = new WorldAudioTracker(this.audio);
     this.hud = new Hud({
       speed: (v) => act.speed(v), pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
-      cancelAim: () => this.cancelAim(), home: () => this.centerBase(),
+      cancelAim: () => this.cancelAim(), home: () => this.centerBase(), donate: (w) => this.donate(w),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
     });
     this.panel = new Panel(faction, {
@@ -206,6 +206,16 @@ export class Match {
 
   /** Näkymä tai valinta muuttui: siivotaan vanhentunut ja päivitetään paneelit. */
   private refresh(): void {
+    const spectating = this.view.spectating && !this.ended;
+    if (spectating) {
+      if (this.editor) this.closeEditor(null);
+      this.selected.clear();
+      this.building = null;
+      this.collected = [];
+      this.overlay.aim = null;
+      this.stopPlacing();
+    }
+    this.panel.el.hidden = spectating;
     const closed = this.editor?.update(this.view);
     if (closed) { this.closeEditor(closed); return; }
     const ids = new Set(this.view.own.map((u) => u.id));
@@ -227,7 +237,7 @@ export class Match {
     const { own, buildings, resources, upgrades } = this.view, left = unreserved(resources, this.collected);
     const town = this.selectedBuilding(), far = units.find((u) => !u.live);
     this.panel.update({
-      units: this.ended ? [] : units, building: this.ended || !town ? null : { building: town, town: this.view, problem: (k) => this.productProblem(town, k) }, requested: this.requested,
+      units: this.frozen ? [] : units, building: this.frozen || !town ? null : { building: town, town: this.view, problem: (k) => this.productProblem(town, k) }, requested: this.requested,
       strength: this.strength, aim: this.overlay.aim, placing: this.placing,
       buildProblem: (k) => buildProblem(left, k, this.game.missingFor(k)), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
@@ -238,7 +248,7 @@ export class Match {
       leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,
       idleScouts: idleUnits(own, 'scout').length, idleWorkers: idleUnits(own, 'worker').length,
     });
-    this.thralls.update(this.ended ? [] : own, this.view.tick);
+    this.thralls.update(this.frozen ? [] : own, this.view.tick);
     if (this.editor) this.hud.setGuide(this.editor.guide, `${this.net ? '' : 'Peli jatkuu koko ajan. '}Karttaa voi vierittää ja suurentaa kuten aina.`);
     else if (this.opening) this.hud.setGuide('Avataan muokattavaksi…', '');
     else this.hud.setGuide(this.placing === 'wall' ? 'Paina hiiri pohjaan, vedä muuri ja päästä irti.'
@@ -337,6 +347,12 @@ export class Match {
   openChat(): void { this.net?.tabs.write(); }
 
   get isOver(): boolean { return this.ended; }
+  private get frozen(): boolean { return this.ended || this.view.spectating; }
+  private donate(what: 'gold' | 'wood'): void {
+    if (this.frozen) return;
+    if (this.game.donate(what)) { this.audio.play('uiClick'); this.reload(); }
+    else { this.audio.play('uiError'); this.hud.say(this.view.ally?.linked ? 'Varat eivät riitä lahjoitukseen' : 'Lahjoittaminen vaatii yhteyden liittolaiseen'); }
+  }
   get isOnline(): boolean { return this.net !== null; }
   get isMenuOpen(): boolean { return this.menuOpen; }
   get aim(): Aim { return this.overlay.aim; }
@@ -406,6 +422,7 @@ export class Match {
 
   /** Vaihtaa valinnan. Kerätyt käskyt koskivat vanhaa valintaa, joten ne lähtevät sille nyt. Tähtäys peruuntuu. */
   private select(ids: Set<number>): void {
+    if (this.frozen) return;
     const changed = !sameSet(ids, this.selected);
     if (changed) {
       this.sendQueue();
@@ -488,7 +505,7 @@ export class Match {
   idleScout(): void { this.selectIdle('scout', 'Yhtään vapaata scoutia ei ole yhteydessä'); }
   idleWorker(): void { this.selectIdle('worker', 'Yhtään vapaata työläistä ei ole'); }
   private selectIdle(kind: 'scout' | 'worker', none: string): void {
-    if (this.ended) return;
+    if (this.frozen) return;
     const s = nextIdle(this.view.own, kind, this.selected);
     if (!s) { this.hud.say(none); return; }
     this.select(new Set([s.id]));
@@ -499,7 +516,7 @@ export class Match {
   setStrength(s: Strength): void { this.strength = s; this.refresh(); }
 
   setAim(mode: 'move' | 'attack' | 'fight'): void {
-    if (this.ended) return;
+    if (this.frozen) return;
     const units = this.units();
     if (!units.length) { this.hud.say('Valitse ensin joukkoja'); return; }
     if (mode !== 'move' && !units.some((u) => isArmed(u.kind))) { this.hud.say('Valitut joukot eivät osaa taistella'); return; }
@@ -536,7 +553,7 @@ export class Match {
   }
 
   startPlacing(kind: BuildingKind): void {
-    if (this.ended) return;
+    if (this.frozen) return;
     if (pressed(this.placing, kind, this.input.shift) === null) { this.cancelAim(); return; }
     if (this.placing === kind) return; // jono jatkuu samalla rakennuksella
     const lack = this.placeLack(kind);
@@ -712,7 +729,7 @@ export class Match {
 
   /** Antaa heti vaikuttavan käskyn valituille. */
   order(intent: Intent): void {
-    if (this.ended) return;
+    if (this.frozen) return;
     const units = this.units();
     const spec = buildCommand(units, intent);
     if (!spec) {
@@ -731,7 +748,7 @@ export class Match {
 
   // ---- Loitsut, korjaaminen ja väärentäminen ----
   private startPicking(mode: PickMode): void {
-    if (this.ended) return;
+    if (this.frozen) return;
     const same = mode.type === 'cast' ? this.picking?.type === 'cast' && this.picking.spell === mode.spell : this.picking?.type === 'repair';
     if (same && !this.input.shift) { this.cancelAim(); return; }
     if (!recipients(this.units(), mode.type).length) { this.hud.say(this.selected.size ? CANNOT[mode.type]! : 'Valitse ensin joukkoja'); return; }
@@ -878,7 +895,7 @@ export class Match {
 
   /** Klikkaus kartalla, joka antaa käskyn tai lisää sen jonoon. */
   commandAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight', shift: boolean): void {
-    if (this.ended || !this.selected.size) return;
+    if (this.frozen || !this.selected.size) return;
     const { type, at, foe } = this.targetAt(sx, sy, mode);
     if (mode === 'smart') { this.overlay.aim = null; this.stopPlacing(); }
     const job = mode === 'smart' && !foe ? this.jobAt(at) : null;

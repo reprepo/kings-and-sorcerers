@@ -3,7 +3,7 @@
 import { LIMITS, type GameMessage, type MatchEnd } from './protocol';
 import { forgeable, localRules, type Local } from './local';
 import {
-  TPS, type BuildingKind, type Chart, type CommandSpec, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit,
+  DONATE_AMOUNT, TPS, type BuildingKind, type Chart, type CommandSpec, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit,
   type PlaceResult, type ProductKind, type RevealView, type TrainResult, type Vec,
 } from '../sim/types';
 
@@ -109,7 +109,12 @@ export class RemoteGame implements Game {
     return answer;
   }
   cancelTrain(buildingId: number, index: number): void { if (!this.over) this.send({ t: 'cancelTrain', buildingId, index }); }
-  release(unitId: number): void { if (!this.over) this.send({ t: 'release', unitId }); }
+  release(unitId: number): void { if (!this.over && !this.current.spectating) this.send({ t: 'release', unitId }); }
+  donate(what: 'gold' | 'wood'): boolean {
+    if (this.over || this.current.spectating || !this.current.ally?.linked || this.current.resources[what] < DONATE_AMOUNT) return false;
+    this.send({ t: 'donate', what });
+    return true;
+  }
 
   // ---- Väärentäminen ----
   openSketch(unitId: number): Chart | null { return this.open(this.sketches, unitId, 'sketch', 'openSketch'); }

@@ -130,7 +130,7 @@ class Room {
       case 'pause': if (live) this.runner!.pause(seat); return;
       case 'resume': if (live) this.runner!.resume(seat); return;
       case 'resign': if (live) this.runner!.giveUp(seat, 'resign'); return;
-      case 'cmd': case 'train': case 'cancelTrain': case 'release': case 'openSketch': case 'forgeSketch': case 'openLetter': case 'forgeLetter':
+      case 'cmd': case 'train': case 'cancelTrain': case 'release': case 'donate': case 'openSketch': case 'forgeSketch': case 'openLetter': case 'forgeLetter':
         if (live) this.runner!.receive(seat, m);
         return;
     }

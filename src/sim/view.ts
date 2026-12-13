@@ -5,9 +5,9 @@ import { editionOf } from './deceit';
 import type { GameView, OwnView, Team, Vec } from './types';
 import { centreOf } from './places';
 import { queueOf, stopOf } from './routes';
-import { dist, maxHpOf, resultFor, rivalsOf, type Order, type Trail, type World } from './world';
+import { alliesOf, dist, maxHpOf, resultFor, rivalsOf, type Order, type Trail, type World } from './world';
 
-export function buildView(w: World, b: Belief): GameView {
+export function buildView(w: World, b: Belief, spectating = false): GameView {
   const me = w.players[b.me], commander = me.king;
   let base = me.base, nearest = Infinity; // aloituspaikka, kunnes päärakennus on valmis
   for (const o of b.buildings) {
@@ -29,6 +29,8 @@ export function buildView(w: World, b: Belief): GameView {
       thrall: held?.thrall ? { until: held.thrall.until, edit: editionOf(w, held) } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting.has(g.id),
     });
   }
+  const mate = alliesOf(w, b.me)[0] ?? null;
+  const ally = mate ? { id: mate.id, faction: mate.faction, kingAlive: !mate.king.dead, linked: b.allyLinked && !mate.king.dead } : null;
   return {
     tick: w.tick, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0].faction,
     resources: { ...b.resources }, upgrades: { ...me.upgrades },
@@ -36,7 +38,11 @@ export function buildView(w: World, b: Belief): GameView {
     commandAreas: b.areas.map((a) => ({ ...a })),
     chart: b.chart, chartVersion: b.chartVersion,
     lights: b.lights.map(({ x, y, px, py, r }) => ({ x, y, px, py, r })), liveTerrain: b.liveTerrain, liveTerrainVersion: b.liveTerrainVersion,
-    own, enemies: b.enemies.map((e) => ({ ...e })),
+    own, ally,
+    allyUnits: b.allyUnits.map((a) => ({ ...a })),
+    allyBuildings: b.allyBuildings.map((a) => ({ ...a })),
+    spectating,
+    enemies: b.enemies.map((e) => ({ ...e })),
     enemyBuildings: b.enemyBuildings.map((e) => ({ ...e })), trails: b.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: trailSide(w, me.team, t) })),
     pending: b.pending.map((p) => ({
       seq: p.seq, kind: p.order.kind, from: { ...p.from }, points: pendingPoints(p.order), unitIds: p.unitIds.slice(),

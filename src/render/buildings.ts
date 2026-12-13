@@ -62,8 +62,8 @@ export function sides(s: Links, b: Plot): number {
   return m;
 }
 
-/** Missä tiedossa rakennus on: oma, näkyvä vihollinen, vihollisen rakennus kartalla tai lopun totuus. */
-type Mode = 'own' | 'enemy' | 'chart' | 'truth';
+/** Missä tiedossa rakennus on: oma, liittolaisen, näkyvä vihollinen, vihollisen rakennus kartalla tai lopun totuus. */
+type Mode = 'own' | 'ally' | 'enemy' | 'chart' | 'truth';
 export interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolean; faction: Faction; mask: number }
 type InView = (x: number, y: number) => boolean;
 
@@ -149,13 +149,13 @@ export class House {
     this.top = topOf(b.kind, stage);
     this.shade = share;
     this.body.alpha = share; this.body.visible = share > 0 && e.mode !== 'chart';
-    // Näkyvän vihollisen mustekuva on kartan oma merkintä.
-    this.ink.alpha = 1 - share; this.ink.visible = share < 1 && e.mode !== 'enemy';
+    // Näkyvän vihollisen mustekuva on kartan oma merkintä. Liittolaisen rakennus näkyy vain valossa.
+    this.ink.alpha = 1 - share; this.ink.visible = share < 1 && e.mode !== 'enemy' && e.mode !== 'ally';
     for (const s of this.stubs) { const own = s.label === 'ink' ? this.ink : this.body; s.alpha = own.alpha; s.visible = own.visible; }
     const base = this.base, pop = (now - this.stageBorn) / 320, hit = (now - this.hurt) / 170;
     const grow = pop < 1 ? 1 - 0.16 * (1 - pop) * Math.cos(pop * 7) : 1;
     this.body.scale.set(base * this.face, base * grow); this.ink.scale.set(base * this.face, base * grow);
-    this.body.tint = hit >= 0 && hit < 1 ? 0xffb09c : 0xffffff;
+    this.body.tint = hit >= 0 && hit < 1 ? 0xffb09c : e.mode === 'ally' ? 0xb2f0cf : 0xffffff;
     this.body.x = hit >= 0 && hit < 1 ? Math.sin(hit * 12) * 0.03 * U : 0;
 
     if (this.ring) this.ring.visible = selected;
@@ -353,13 +353,13 @@ export class BuildingLayer {
       this.linked = source;
       const side = (team: number): BuildingView[] => truth!.buildings.filter((b) => b.team === team);
       this.links = truth ? { own: addLinks(new Set(), side(0)), enemy: addLinks(new Set(), side(1)) }
-        : { own: addLinks(new Set(), view.buildings), enemy: addLinks(addLinks(new Set(), view.enemyBuildings), view.chart.buildings.values()) };
+        : { own: addLinks(addLinks(new Set(), view.buildings), view.allyBuildings), enemy: addLinks(addLinks(new Set(), view.enemyBuildings), view.chart.buildings.values()) };
     }
     const keep = new Set<string>();
-    const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, share: number): void => {
+    const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, share: number, faction?: Faction): void => {
       keep.add(key);
       const links = enemy ? this.links.enemy : this.links.own;
-      const e: Entry = { key, b, mode, enemy, faction: enemy ? view.enemyFaction : view.faction, mask: b.size === 1 ? maskAt(links, b.x, b.y) : sides(links, b) };
+      const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y) : sides(links, b) };
       let h = this.houses.get(key);
       if (!h) { h = new House(this.art, e); this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
       h.root.visible = inView(h.c.x, h.c.y) && !(mode === 'chart' && share >= 1);
@@ -368,6 +368,7 @@ export class BuildingLayer {
     if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, 1);
     else {
       for (const b of view.buildings) show(`o${b.id}`, b, 'own', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }));
+      for (const b of view.allyBuildings) show(`a${b.id}`, { ...b, builders: 0, queue: [] }, 'ally', false, 1, b.faction);
       const seen = new Map<number, number>();
       for (const b of view.enemyBuildings) {
         // Riittää, että jokin kulma on valossa.

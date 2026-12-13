@@ -35,7 +35,7 @@ export function createAi(opts: { seed: string; level: Level }): Ai {
       const beat = Math.floor(now / skill.pace), part = now % skill.pace, half = skill.pace >> 1;
       if (part !== 0 && part !== half) return;
       look(brain.m);
-      if (brain.m.v.result || brain.m.v.own.length === 0) return;
+      if (brain.m.v.result || brain.m.v.spectating || brain.m.v.own.length === 0) return;
       if (part === 0) fight(brain);
       else if (beat % 4 === 0) runEconomy(brain.m, brain.economy);
       else if (beat % 4 === 1) { runTraining(brain.m, brain.training); trainTricksters(brain.m); }

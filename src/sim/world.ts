@@ -120,7 +120,7 @@ export interface Courier {
 export interface Thrall { until: number; by: number; struck: boolean; readonly shadow: Unit } // by = loitsinut sorcerer, struck = on lyönyt omistajan puolta
 
 export interface Unit {
-  readonly id: number; readonly owner: PlayerId; readonly kind: UnitKind;
+  readonly id: number; owner: PlayerId; readonly kind: UnitKind;
   master: PlayerId; team: Team; // kenen käskyjä tottelee ja kenen puolella taistelee. Muu kuin omistaja vain hallinnan aikana
   thrall: Thrall | null;
   x: number; y: number; px: number; py: number;
@@ -217,6 +217,7 @@ export interface Player {
   multipliers: Multipliers; power: PowerTable;
   readonly base: Vec;      // aloituspaikka
   king: Unit;              // sama yksikkö myös kuoltuaan
+  heir: PlayerId | null;   // liittolainen, jolle omaisuus siirtyi kuninkaan kaaduttua (katsojatila)
   ours: Set<number>;       // ruudut, joiden viimeisin rakennus on tai oli oma: niistä tiedetään aina
   belief: Belief | null;   // null = script, joka tuntee maaston aina
   ids: { next: number };   // seuraavan yksikön tai rakennuksen id
@@ -259,7 +260,7 @@ export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: V
   const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
   const players = setups.map(({ team, faction, control, base }, i): Player => ({
     id: i as PlayerId, team, faction, control, base, gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, multipliers: FACTIONS[faction], power: null!,
-    king: null!, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
+    king: null!, heir: null, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
   }));
   players.forEach(refreshPower);
   return {
@@ -274,6 +275,11 @@ export function refreshPower(p: Player): void { p.power = powerTable(p.multiplie
 
 /** Vastapuolen pelaajat. */
 export const rivalsOf = (w: World, team: Team): Player[] => w.players.filter((p) => p.team !== team);
+/** Oman puolen muut pelaajat (liittolaiset). */
+export const alliesOf = (w: World, id: PlayerId): Player[] => {
+  const team = w.players[id].team;
+  return w.players.filter((p) => p.team === team && p.id !== id);
+};
 /** Ottelun tulos puolen kannalta. Puoli häviää, kun sen kaikki kuninkaat ovat kaatuneet. Jos niin käy samalla askeleella kummallekin, kumpikin voittaa. */
 export function resultFor(w: World, team: Team): GameView['result'] {
   const beaten = (side: Team): boolean => w.players.every((p) => p.team !== side || p.king.dead);

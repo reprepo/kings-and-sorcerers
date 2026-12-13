@@ -1,6 +1,6 @@
 // Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
 import type { AudioSettings } from '../audio/engine';
-import type { GameView, LogEntry, Vec } from '../sim/types';
+import { DONATE_AMOUNT, type GameView, type LogEntry, type Vec } from '../sim/types';
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { button, h, setAttr, setText, show } from './dom';
@@ -31,6 +31,7 @@ export interface HudActions {
   cancelAim(): void;
   centerOn(p: Vec): void;
   home(): void;
+  donate?: (what: 'gold' | 'wood') => void;
   audio: AudioSettings;
   setAudio(patch: Partial<AudioSettings>): void;
 }
@@ -43,7 +44,12 @@ export class Hud {
   /** Viestit yläpalkin alla: tauko ja se, mitä kartalta pitää nyt klikata. */
   readonly signs: HTMLElement;
   private pausedSign: HTMLElement;
+  private spectatorSign: HTMLElement;
   private aimSign: HTMLElement;
+  private allyBox: HTMLElement;
+  private allyText = h('span', { class: 'liittolainen-tila' });
+  private donateGold: HTMLButtonElement;
+  private donateWood: HTMLButtonElement;
   private aimText = h('span');
   private aimNote = h('small');
   private time = h('span', { class: 'kello', title: 'Ottelun kesto' }, '0:00');
@@ -67,16 +73,21 @@ export class Hud {
   constructor(private act: HudActions) {
     this.pauseBtn = button('Tauko', () => act.pause(), { key: 'P' });
     this.pausedSign = h('div', { class: 'kyltti', hidden: true }, h('strong', {}, 'Tauko'), button('Jatka', () => act.pause()));
+    this.spectatorSign = h('div', { class: 'kyltti katsoja', role: 'status', hidden: true },
+      h('div', {}, h('strong', {}, 'Katsojatila'), h('small', {}, 'Kuninkaasi kaatui — seuraat liittolaisesi näkymää. Voit yhä kirjoittaa chattiin.')));
     this.aimSign = h('div', { class: 'kyltti ohje', role: 'status', hidden: true },
       h('div', {}, this.aimText, this.aimNote), button('Peru', () => act.cancelAim()));
-    this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.aimSign);
+    this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.spectatorSign, this.aimSign);
+    this.donateGold = button(`+${DONATE_AMOUNT} kultaa`, () => act.donate?.('gold'), { help: `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle.` });
+    this.donateWood = button(`+${DONATE_AMOUNT} puuta`, () => act.donate?.('wood'), { help: `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle.` });
+    this.allyBox = h('div', { class: 'liittolainen', hidden: true }, this.allyText, this.donateGold, this.donateWood);
     this.speed = new SpeedPicker((v) => act.speed(v));
     this.audioControl = new HudAudioControl(act.audio, (p) => act.setAudio(p));
     const stock = (k: Lack, title: string): HTMLElement => h('span', { class: 'vara', title }, icon(k), this.stocks[k]);
     this.top = h('header', { class: 'pergamentti ylapalkki' },
       h('div', { class: 'varat', role: 'group', 'aria-label': 'Varat' },
         stock('gold', 'Kulta'), stock('wood', 'Puu'), stock('food', 'Ruoka: käytössä ja enimmäismäärä. Maatila ja päärakennus tuovat lisää.')),
-      this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
+      this.allyBox, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       button('Koti', () => act.home(), { key: 'Välilyönti', help: 'Näyttää päärakennuksen kartalla.' }),
       button('Valikko', () => act.menu(), { key: 'Esc' }),
     );
@@ -95,6 +106,17 @@ export class Hud {
     setText(this.stocks.wood, String(Math.floor(r.wood)));
     setText(this.stocks.food, `${r.foodUsed} / ${r.foodCap}`);
     this.stocks.food.parentElement!.classList.toggle('taynna', r.foodCap > 0 && r.foodUsed >= r.foodCap);
+    show(this.spectatorSign, view.spectating && view.result === null);
+    show(this.allyBox, view.ally !== null && !view.spectating);
+    if (view.ally && !view.spectating) {
+      const a = view.ally;
+      setText(this.allyText, !a.kingAlive ? 'Liittolainen kaatui' : a.linked ? 'Liittolainen: yhteys' : 'Liittolainen: ei yhteyttä');
+      this.allyBox.classList.toggle('yhteys', a.kingAlive && a.linked);
+      show(this.donateGold, a.kingAlive && a.linked);
+      show(this.donateWood, a.kingAlive && a.linked);
+      setAttr(this.donateGold, 'aria-disabled', String(r.gold < DONATE_AMOUNT));
+      setAttr(this.donateWood, 'aria-disabled', String(r.wood < DONATE_AMOUNT));
+    }
     this.updateGoal(view);
     const fresh = view.log.filter((e) => e.id > this.lastLog);
     if (!fresh.length) return;

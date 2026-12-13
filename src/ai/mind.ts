@@ -42,9 +42,11 @@ export interface Mind {
 
 export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   const v = game.view(), king = v.own.find((u) => u.kind === 'commander'), start = king ? { x: king.x, y: king.y } : { ...v.base };
+  const foeHomes: Vec[] = [{ x: MAP_SIZE - start.x, y: MAP_SIZE - start.y }];
+  if (v.ally) foeHomes.push({ x: MAP_SIZE - start.y, y: MAP_SIZE - start.x });
   const m: Mind = {
     game, skill, dice, v, tick: v.tick, start, home: start, main: null, mine: null,
-    foeHomes: [{ x: MAP_SIZE - start.x, y: MAP_SIZE - start.y }], front: start, king: null, workers: [], soldiers: [], minis: [],
+    foeHomes, front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
   };

@@ -1,6 +1,6 @@
 // Ottelun alku: jokaisella paikalla kuningas aukealla ja scout matkalla kotiin, script linnassaan.
 import { drawDisc, emptyChart } from './chart';
-import { createBelief, observe, say } from './belief';
+import { createBelief, linkAllies, observeOwn, say, seeWorld } from './belief';
 import { BUILDINGS, START } from './data';
 import { createWaves, type Patrol, type Script } from './enemy';
 import { createEnvoy, type Envoy } from './envoy';
@@ -34,11 +34,20 @@ export const practice = (seed: string, faction: Faction = 'brute'): MatchSetup =
 const seenFrom = (team: Team, s: BridgeSite): BridgeSite => (team === 0 ? s : { ...s, near: s.far, far: s.near });
 
 export function createScenario(setup: MatchSetup): Scenario {
-  if (setup.players.length !== 2 || setup.players[0].team === setup.players[1].team) throw new Error('Kartalla on paikka yhdelle pelaajalle kummallakin puolella.');
-  const map = generateMap(setup.seed);
+  const t0 = setup.players.filter((p) => p.team === 0).length, t1 = setup.players.filter((p) => p.team === 1).length;
+  const duel = setup.players.length === 2 && t0 === 1 && t1 === 1;
+  const teams = setup.players.length === 4 && t0 === 2 && t1 === 2 && setup.players.every((p) => p.control === 'seat');
+  if (!duel && !teams) throw new Error('Ottelussa pitää olla joko 1 vs. 1 tai 2 vs. 2 pelaajaa.');
+  const map = generateMap(setup.seed, teams);
   const rng = new Rng(`${setup.seed}/ottelu`);
   for (let i = 0; i < map.terrain.length; i++) if (map.terrain[i] === T.KEEP) map.terrain[i] = T.GRASS; // linnan paikalle nousee päärakennus
-  const w = createWorld(map.terrain, setup.players.map((p) => ({ ...p, base: p.team === 0 ? map.playerBase : map.enemyBase })), map.mines, rng);
+  const teamSlot = [0, 0];
+  const bases = setup.players.map((p) => {
+    if (!teams) return p.team === 0 ? map.playerBase : map.enemyBase;
+    const slot = teamSlot[p.team]++;
+    return map.teamBases![p.team * 2 + slot];
+  });
+  const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng);
   const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
 
   // Paikalla istuvalla on vain kuningas, varat ja kartta aloituspaikan ympäristöstä.
@@ -67,7 +76,11 @@ export function createScenario(setup: MatchSetup): Scenario {
 
   for (const { belief } of seats) {
     say(w, belief!, 'Yksi scout on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.', 'info');
-    observe(w, belief!);
+    observeOwn(w, belief!);
+  }
+  linkAllies(w);
+  for (const { belief } of seats) {
+    seeWorld(w, belief!);
     updateRoutes(w, belief!);
   }
   return s;

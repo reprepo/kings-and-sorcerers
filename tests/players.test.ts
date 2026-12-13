@@ -404,19 +404,22 @@ describe('kaksi pelaajaa puolella', () => {
     a.w.players[1].king.hp = 0; a.w.players[1].king.dead = true;
     a.run(500);
     expect([a.result, a.view(1).result, a.view(3).result]).toEqual([null, null, null]);
-    // Kuninkaansa menettänyt voi yhä käskeä: lähetti palaa hänen viimeiselle paikalleen.
-    const u = a.put(1, 'swordsman', 60.5, 20.5);
-    a.command({ unitIds: [u.id], points: [{ x: 62.5, y: 20.5 }] }, 1);
-    a.run(1000);
+    // Kuninkaansa menettäneen omaisuus on siirtynyt liittolaiselle, ja hän jää katsojaksi.
+    expect(a.w.players[1].heir).toBe(3);
+    expect(a.view(3).ally?.kingAlive).toBe(false);
+    a.run(500);
     a.w.players[3].king.hp = 0; a.w.players[3].king.dead = true;
     a.run(1);
     expect([0, 1, 2, 3].map((id) => a.view(id as PlayerId).result)).toEqual(['won', 'lost', 'won', 'lost']);
   }, 30_000);
 
-  it('kartalla on toistaiseksi paikka vain yhdelle kummallakin puolella', () => {
+  it('ottelu vaatii 1 vs. 1 tai 2 vs. 2 asetelman', () => {
     const seat = { faction: 'brute', control: 'seat' } as const;
     expect(() => createMatch({ seed: 'x', players: [{ ...seat, team: 0 }, { ...seat, team: 0 }] })).toThrow();
-    expect(() => createMatch({ seed: 'x', players: [0, 1, 0, 1].map((team) => ({ ...seat, team: team as Team })) })).toThrow();
+    expect(() => createMatch({ seed: 'x', players: [0, 0, 1].map((team) => ({ ...seat, team: team as Team })) })).toThrow();
+    const m = createMatch({ seed: 'x', players: [0, 0, 1, 1].map((team) => ({ ...seat, team: team as Team })) });
+    expect(m.seat(0).view().ally?.id).toBe(1);
+    expect(m.seat(2).view().ally?.id).toBe(3);
   });
 });
 

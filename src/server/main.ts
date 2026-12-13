@@ -18,7 +18,7 @@ async function main(): Promise<void> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT-muuttujan pitää olla luku väliltä 1–65535.');
   if (!existsSync(join(dist, 'index.html'))) throw new Error('Peliä ei ole rakennettu. Käynnistä komennolla: npm run host');
   await startHost({
-    port, dist, createMatch,
+    port, dist, createMatch, modes: ['duel', 'teams'],
     createAi: (game, level, seed) => { const ai = createAi({ seed, level }); return { think: () => ai.step(game) }; },
   });
   const ips = addresses();

@@ -34,6 +34,7 @@ export const createEnvoy = (w: World, owner: PlayerId, fake: BridgeSite, real: B
 
 /** Lähettää scoutin kotiin, kun päärakennus valmistuu, ja uudestaan, jos se ehti tuhoutua ennen perille pääsyä. */
 export function stepEnvoy(w: World, e: Envoy): void {
+  if (w.players[e.owner].heir !== null) return;
   const u = e.unit;
   if (u && (!u.safe || u.dead || u.active || u.orderSeq !== e.orderSeq || w.tick % 10 !== 0)) return;
   const main = nearestMain(w, e.owner, u ?? w.players[e.owner].king);

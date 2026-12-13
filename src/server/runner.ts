@@ -127,6 +127,7 @@ export class Runner {
         case 'train': g.train(m.buildingId, m.kind); break;
         case 'cancelTrain': g.cancelTrain(m.buildingId, m.index); break;
         case 'release': g.release(m.unitId); break;
+        case 'donate': g.donate(m.what); break;
         case 'forgeSketch':
           this.say(s, { t: 'forged', unitId: m.unitId, what: 'sketch', result: g.forgeSketch(m.unitId, m.edits) });
           this.sendSketch(s, m.unitId);

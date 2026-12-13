@@ -63,6 +63,7 @@ export type GameMessage =
   | { t: 'train'; buildingId: number; kind: ProductKind }
   | { t: 'cancelTrain'; buildingId: number; index: number }
   | { t: 'release'; unitId: number }
+  | { t: 'donate'; what: 'gold' | 'wood' }
   | { t: 'openSketch'; unitId: number }
   | { t: 'forgeSketch'; unitId: number; edits: MapEdit[] }
   | { t: 'openLetter'; unitId: number }
@@ -213,6 +214,7 @@ function read(o: Raw): ClientMessage {
     case 'train': return { t: 'train', buildingId: id(o.buildingId), kind: product(o.kind) };
     case 'cancelTrain': return { t: 'cancelTrain', buildingId: id(o.buildingId), index: int(0, 100)(o.index) };
     case 'release': case 'openSketch': case 'openLetter': return { t: o.t, unitId: id(o.unitId) };
+    case 'donate': return { t: 'donate', what: oneOf<'gold' | 'wood'>('gold', 'wood')(o.what) };
     case 'forgeSketch': return { t: 'forgeSketch', unitId: id(o.unitId), edits: list(mapEdit, LIMITS.edits)(o.edits) };
     case 'forgeLetter': return { t: 'forgeLetter', unitId: id(o.unitId), letter: letter(o.letter) };
   }
