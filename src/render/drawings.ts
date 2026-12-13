@@ -495,9 +495,9 @@ export function drawPreviewGoal(c: Ctx, color: string): void { // 64 x 64
 
 // ---- Käskyjonon numeroidut pysähdykset ----
 
-export type StopIcon = 'move' | 'attack' | 'gather' | 'build';
-const STOP_INK: Record<StopIcon, string> = { move: '#33200f', attack: '#a3200f', gather: '#9a6a12', build: '#7b4a22' };
-const STOP_PALE: Record<StopIcon, string> = { move: '#fffbe6', attack: '#ffb7a3', gather: '#ffe08a', build: '#efc894' };
+export type StopIcon = 'move' | 'attack' | 'gather' | 'build' | 'cast';
+const STOP_INK: Record<StopIcon, string> = { move: '#33200f', attack: '#a3200f', gather: '#9a6a12', build: '#7b4a22', cast: '#6a35ad' };
+const STOP_PALE: Record<StopIcon, string> = { move: '#fffbe6', attack: '#ffb7a3', gather: '#ffe08a', build: '#efc894', cast: '#dcbcff' };
 
 /** Pyöreä merkki numerolle, kohta 46, 56. Lajin kuva kulmassa. preview = vielä lähettämätön. */
 export function drawStop(c: Ctx, kind: StopIcon, preview: boolean): void { // 112 x 100
@@ -509,6 +509,7 @@ export function drawStop(c: Ctx, kind: StopIcon, preview: boolean): void { // 11
   const small = (k: Tool, rot: number): void => { c.save(); c.translate(86, 30); c.rotate(rot); c.scale(0.58, 0.58); c.translate(0, 22); tool(new Pen(c, 467, '#2c1d12', 0.5), PALS.own, k, 0, 0); c.restore(); };
   p.oval(86, 28, 23, 23, '#33200f', 0); p.oval(86, 28, 20, 20, '#fbf1d2', 0);
   if (kind === 'attack') { c.save(); c.translate(61, 3); c.scale(0.52, 0.52); drawSwords(c); c.restore(); }
+  else if (kind === 'cast') { const s: Pt[] = []; for (let i = 0; i < 8; i++) { const a = i * 0.785, d = i % 2 ? 5 : 17; s.push([86 + Math.sin(a) * d, 28 - Math.cos(a) * d]); } p.shape(s, '#9a5fe6', 2.4, '#35175c', 0); }
   else small(kind === 'gather' ? 'pick' : 'hammer', 0.5);
 }
 

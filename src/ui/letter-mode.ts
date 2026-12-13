@@ -1,0 +1,100 @@
+// Käskyn väärentäminen: hallitun lähetin käsky nuolena kartalla ja sen sisältö paneelissa.
+import type { GameView, Letter, LetterView, OwnView, Stance, Strength, Vec } from '../sim/types';
+import { button, h, setAttr, setText, show } from './dom';
+import { FORGE_FAIL } from './draft';
+import { Editor, type CursorLine, type EditorHost } from './editor';
+import { letterFor, letterOf, sameLetter, type LetterDraft } from './letter';
+import { clampToMap, STANCES } from './logic';
+import { STANCE_UI, STRENGTH_UI } from './panel-text';
+
+const KINDS: readonly { kind: Letter['kind']; label: string }[] = [{ kind: 'move', label: 'Liiku' }, { kind: 'attack', label: 'Hyökkää' }, { kind: 'stop', label: 'Seis' }];
+const STRENGTHS: readonly Strength[] = [1, 2, 3];
+
+/** Nappirivi, jossa yksi on valittuna. */
+function choices<K>(label: string, all: readonly { key: K; label: string; help?: string }[], pick: (k: K) => void): { el: HTMLElement; set(k: K): void } {
+  const buttons = all.map((c) => ({ key: c.key, b: button(c.label, () => pick(c.key), { cls: 'valinta', ...(c.help ? { help: c.help } : {}) }) }));
+  return { el: h('div', { class: 'ryhma tyokalut', role: 'group', 'aria-label': label }, ...buttons.map((x) => x.b)), set: (k) => { for (const x of buttons) setAttr(x.b, 'aria-pressed', String(x.key === k)); } };
+}
+
+export class LetterMode extends Editor {
+  readonly guide = 'Muokkaat vihollisen käskyä. Vedä nuolen päätä tai klikkaa uusi paikka.';
+  private first: LetterDraft;
+  private now: LetterDraft;
+  private drag: Vec | null = null; // hiiren ja kahvan väli vedon aikana
+  private kinds = choices('Komento', KINDS.map((k) => ({ key: k.kind, label: k.label })), (kind) => this.set({ kind }));
+  private strengths = choices('Voimakkuus', STRENGTHS.map((s) => ({ key: s, label: STRENGTH_UI[s].label, help: STRENGTH_UI[s].help })), (strength) => this.set({ strength }));
+  private stances = choices<Stance | null>('Käytöstila', [{ key: null, label: 'Ei muutu', help: 'Käsky ei vaihda joukon käytöstilaa.' }, ...STANCES.map((s) => ({ key: s, label: STANCE_UI[s].label, help: STANCE_UI[s].help }))], (stance) => this.set({ stance }));
+  private strengthBox: HTMLElement;
+
+  constructor(host: EditorHost, unit: OwnView, view: GameView, private letter: LetterView) {
+    super(host, unit, view, 'Lähetin käsky');
+    this.first = this.now = letterOf(letter);
+    this.strengthBox = h('div', { class: 'palettirivi' }, h('h3', {}, 'Voimakkuus'), this.strengths.el);
+    const to = h('p', { class: 'tila' });
+    setText(to, letterFor(letter.unitKinds));
+    this.el.append(to, h('h3', {}, 'Komento'), this.kinds.el, this.strengthBox, h('h3', {}, 'Käytöstila'), this.stances.el);
+    this.finishPanel(false);
+    this.frameArrow();
+    this.sync();
+  }
+
+  protected get changed(): boolean { return !sameLetter(this.first, this.now); }
+  private set(o: Partial<LetterDraft>): void { this.now = { ...this.now, ...o }; this.sync(); }
+  protected refresh(): string | null {
+    if (!this.host.game.openLetter(this.unit.id)) return 'Käskyä ei voi enää muuttaa. Muutoksia ei tehty.';
+    this.sync();
+    return null;
+  }
+  private sync(): void {
+    const l = this.now;
+    this.kinds.set(l.kind); this.strengths.set(l.strength); this.stances.set(l.stance);
+    show(this.strengthBox, l.kind !== 'stop');
+    this.setStatus(this.changed ? 'Valmis korvaa alkuperäisen käskyn.' : 'Ei vielä muutoksia.', null, this.changed);
+  }
+
+  frame(sx: number, sy: number, hover: boolean): CursorLine[] {
+    const l = this.now;
+    this.host.renderer.showLetter({ from: this.letter.from, to: l.kind === 'stop' ? null : l.at, kind: l.kind, dragging: this.drag !== null });
+    if (!hover) return [];
+    if (l.kind === 'stop') return [{ text: 'Seis ei tarvitse paikkaa', cls: 'loitsu' }];
+    return [{ text: this.drag ? 'Päästä irti tähän' : this.onHandle(sx, sy) ? 'Vedä nuolen päätä' : 'Klikkaa uusi paikka', cls: 'loitsu' }];
+  }
+  private onHandle(sx: number, sy: number): boolean {
+    const p = this.now.at && this.host.renderer.tileToScreen(this.now.at);
+    return !!p && Math.hypot(p.x - sx, p.y - sy) < 34;
+  }
+  down(sx: number, sy: number): void {
+    if (this.now.kind === 'stop') { this.host.nudge(); return; }
+    const p = this.host.renderer.screenToTile(sx, sy), at = this.now.at;
+    this.drag = at && this.onHandle(sx, sy) ? { x: at.x - p.x, y: at.y - p.y } : { x: 0, y: 0 };
+    this.move(sx, sy);
+  }
+  move(sx: number, sy: number): void {
+    if (!this.drag) return;
+    const p = this.host.renderer.screenToTile(sx, sy);
+    this.set({ at: clampToMap({ x: p.x + this.drag.x, y: p.y + this.drag.y }) });
+  }
+  up(): void { this.drag = null; }
+  cancelStroke(): boolean { const was = this.drag !== null; this.drag = null; return was; }
+  undo(): void { this.drag = null; this.now = this.first; this.sync(); }
+
+  done(): void {
+    this.drag = null;
+    const { kind, at, strength, stance } = this.now;
+    if (kind !== 'stop' && !at) { this.host.say('Klikkaa ensin kartalta, minne joukko menee'); return; }
+    if (!this.changed) { this.host.say('Et ole vielä muuttanut mitään. Peru sulkee tilan.'); return; }
+    const result = this.host.game.forgeLetter(this.unit.id, { kind, at: kind === 'stop' ? null : at, strength, ...(stance ? { stance } : {}) });
+    if (result !== 'ok') { this.host.say(FORGE_FAIL[result]); return; }
+    this.host.close('Käsky on väärennetty. Paina Vapauta, niin lähetti vie sen perille.');
+  }
+  destroy(): void { this.host.renderer.showLetter(null); this.el.remove(); }
+
+  /** Nuoli näkyviin, jos kumpikaan pää ei ole ruudulla. */
+  private frameArrow(): void {
+    const r = this.host.renderer, { from, at } = this.letter;
+    const on = (p: Vec): boolean => { const s = r.tileToScreen(p); return s.x > 400 && s.x < innerWidth - 60 && s.y > 80 && s.y < innerHeight - 60; };
+    if (on(from) && (!at || on(at))) return;
+    r.centerOn(at ? { x: (from.x + at.x) / 2, y: (from.y + at.y) / 2 } : from);
+    for (let i = 0; i < 12 && at && !(on(from) && on(at)); i++) r.zoomAt(innerWidth / 2, innerHeight / 2, 0.88);
+  }
+}

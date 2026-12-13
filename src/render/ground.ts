@@ -206,7 +206,12 @@ export class InkProgress {
     resource: this.bytes, width: N, height: N, format: 'r8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
   });
 
+  /** ms = yhden ruudun piirtymisen kesto. */
+  constructor(private ms = 650) {}
+
   reset(): void { this.v.fill(0); this.active = []; this.bytes.fill(0); this.texture.update(); }
+  /** Kaikki valmiiksi heti. */
+  finish(): void { this.v.fill(1); this.active = []; this.bytes.fill(255); this.texture.update(); }
 
   /** Muuttuneet ruudut piirtyvät uudelleen, lähimmät ensin. */
   start(tiles: number[], now: number, fromX: number, fromY: number): void {
@@ -224,7 +229,7 @@ export class InkProgress {
     if (!this.active.length) return this.active;
     const was = this.active, left: number[] = [];
     for (const i of was) {
-      const p = Math.max(0, Math.min(1, (now - this.born[i]) / 650));
+      const p = Math.max(0, Math.min(1, (now - this.born[i]) / this.ms));
       this.v[i] = p; this.bytes[i] = p * 255;
       if (p < 1) left.push(i);
     }
@@ -282,6 +287,8 @@ uniform sampler2D uNoise, uParchment, uGrass, uWater;
 uniform sampler2D uInkShape, uInkKind, uLiveShape, uLiveKind, uInkTime, uLight;
 uniform float uPx;    // pikseleitä ruutua kohti
 uniform float uTime;
+uniform float uOld;   // 1 = toisen piirros muokkaustilassa
+uniform vec2 uSize;   // näkymän koko pikseleinä
 const float N = ${N}.0;
 const vec3 INK = vec3(0.215, 0.145, 0.085);
 
@@ -304,6 +311,13 @@ void main() {
   float out_ = max(abs(p.x - N * 0.5), abs(p.y - N * 0.5)) - N * 0.5;
   float edge = ${MARGIN.toFixed(1)} - out_ + (n2.r - 0.5) * 0.5 + (n3.g - 0.5) * 0.22;
   paper *= 1.0 - 0.34 * exp(-max(edge, 0.0) * 1.3);
+  if (uOld > 0.5) { // vanha paperi: kellastunut, laikukas ja taitettu
+    paper *= vec3(0.93, 0.85, 0.74) * (0.90 + 0.15 * smoothstep(0.2, 0.8, n1.g));
+    vec2 fold = abs(fract(p / 16.0 + 0.25) - 0.5) * 16.0 + (n3.rg - 0.5) * 0.16;
+    float crease = exp(-min(fold.x, fold.y) * 5.0);
+    paper *= 1.0 - 0.17 * crease;
+    paper += 0.07 * exp(-abs(min(fold.x, fold.y) - 0.35) * 6.0);
+  }
   vec3 col = paper;
 
   // ---- Musteinen kartta ----
@@ -381,21 +395,36 @@ void main() {
     wood *= 0.45 + 0.55 * smoothstep(-0.4, 1.6, sh);
     col = mix(wood, col * 0.82, smoothstep(0.0, max(0.05, 1.2 / uPx), edge));
   }
+  if (uOld > 0.5) { // violetti reunus kertoo, että katsotaan toisen piirrosta
+    vec2 e2 = min(gl_FragCoord.xy, uSize - gl_FragCoord.xy);
+    float rimPx = min(e2.x, e2.y) / uSize.y + (n2.g - 0.5) * 0.012;
+    col = mix(col, vec3(0.42, 0.20, 0.70), 0.78 * exp(-max(rimPx, 0.0) * 24.0));
+    col = mix(col, vec3(0.27, 0.10, 0.48), 1.0 - smoothstep(0.008, 0.013, rimPx));
+  }
   color = vec4(col, 1.0);
 }`;
 
 export class Ground {
   readonly mesh: Mesh<Geometry, Shader>;
-  private uniforms = new UniformGroup({ uPx: { value: 32, type: 'f32' }, uTime: { value: 0, type: 'f32' } });
+  private uniforms = new UniformGroup({ uPx: { value: 32, type: 'f32' }, uTime: { value: 0, type: 'f32' }, uOld: { value: 0, type: 'f32' }, uSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' } });
   private noise = noiseTexture();
 
-  constructor(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField) {
+  private main: Shader;
+  private old: Shader;   // toisen piirros
+
+  constructor(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField, sketch: { field: TerrainField; progress: InkProgress; light: LightField }) {
     const a = -160 * U, b = (N + 160) * U; // pöytä riittää leveimmillekin näytöille
     const geometry = new Geometry({
       attributes: { aPosition: { buffer: new Float32Array([a, a, b, a, b, b, a, b]), format: 'float32x2' } },
       indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
     });
-    const shader = new Shader({
+    this.main = this.shader(art, ink, live, progress, light);
+    this.old = this.shader(art, sketch.field, live, sketch.progress, sketch.light);
+    this.mesh = new Mesh({ geometry, shader: this.main });
+  }
+
+  private shader(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField): Shader {
+    return new Shader({
       glProgram: GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'peli-ground' }),
       resources: {
         ground: this.uniforms,
@@ -404,18 +433,21 @@ export class Ground {
         uInkTime: progress.texture, uLight: light.texture,
       },
     });
-    this.mesh = new Mesh({ geometry, shader });
   }
 
-  frame(px: number, seconds: number): void {
-    this.uniforms.uniforms.uPx = px;
-    this.uniforms.uniforms.uTime = seconds % 1000;
+  /** w ja h ovat näkymän koko näytön pikseleinä. */
+  frame(px: number, seconds: number, sketch: boolean, w: number, h: number): void {
+    const u = this.uniforms.uniforms;
+    u.uPx = px; u.uTime = seconds % 1000; u.uOld = sketch ? 1 : 0;
+    u.uSize[0] = w; u.uSize[1] = h;
+    const shader = sketch ? this.old : this.main;
+    if (this.mesh.shader !== shader) this.mesh.shader = shader;
     this.uniforms.update();
   }
 
   destroy(): void {
-    const { geometry, shader } = this.mesh;
+    const { geometry } = this.mesh;
     this.mesh.destroy();
-    geometry.destroy(); shader?.destroy(); this.noise.destroy();
+    geometry.destroy(); this.main.destroy(); this.old.destroy(); this.noise.destroy();
   }
 }

@@ -1,5 +1,5 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
-import { BUILDINGS, CANNON_UPGRADE, QUEUE_MAX, TRAINING, trainInfo, UPGRADES, type Cost } from '../sim/data';
+import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, QUEUE_MAX, REPAIR, TRAINING, trainInfo, UPGRADES, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, passable, T } from '../sim/types';
 import type { BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { isUpgrade, requiresText } from './names';
@@ -10,7 +10,7 @@ export const canStart = (k: UnitKind, b: BuildingKind): boolean => k === 'worker
 
 export const BUILD_GROUPS: readonly { name: string; kinds: readonly BuildingKind[] }[] = [
   { name: 'Perus', kinds: ['main', 'farm', 'barracks', 'lumberMill'] },
-  { name: 'Kehitys', kinds: ['blacksmith', 'workshop'] },
+  { name: 'Kehitys', kinds: ['blacksmith', 'workshop', 'manaFountain'] },
   { name: 'Puolustus', kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);
@@ -59,7 +59,7 @@ const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = {
   gold: 'Kulta ei riitä', wood: 'Puu ei riitä', food: 'Ruoka ei riitä',
   queueFull: 'Jono on täynnä', notPossible: 'Tätä ei voi tehdä täällä', requires: 'Vaatii toisen rakennuksen', limit: 'Enempää ei voi tehdä',
 };
-const LIMITS: Partial<Record<ProductKind, string>> = { minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä' };
+const LIMITS: Partial<Record<ProductKind, string>> = { minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}` };
 
 /** Miksi tuotetta ei saa juuri nyt, tai null, jos saa. Peli tietää vastauksen, ja tämä kertoo syyn sanoin. */
 export function productProblem(v: Town, b: BuildingView, kind: ProductKind, result: TrainResult): Shortage | null {
@@ -99,6 +99,16 @@ export function enemyBuildingAt(v: { enemyBuildings: readonly EnemyBuildingView[
 export function nearestSite(bs: readonly BuildingView[], from: Vec): BuildingView | null {
   const d = (b: BuildingView): number => { const c = footprintCenter(b); return Math.hypot(c.x - from.x, c.y - from.y); };
   return bs.filter((b) => b.progress < 1).sort((a, b) => d(a) - d(b))[0] ?? null;
+}
+
+// ---- Korjaaminen ----
+export const isDamaged = (b: Pick<BuildingView, 'hp' | 'maxHp' | 'progress'>): boolean => b.progress >= 1 && b.hp < b.maxHp;
+/** Arvio korjauksen hinnasta: osuus rakentamisen hinnasta vaurion mukaan. Cannon towerin hinta on tornin ja päivityksen summa. */
+export function repairCost(b: Pick<BuildingView, 'kind' | 'hp' | 'maxHp'>): Cost {
+  const of = (k: BuildingKind): Cost => BUILDINGS[k].cost, up = CANNON_UPGRADE.cost;
+  const full = b.kind === 'cannonTower' ? { gold: of('archerTower').gold + up.gold, wood: of('archerTower').wood + up.wood } : of(b.kind);
+  const part = REPAIR.cost * Math.max(0, 1 - b.hp / b.maxHp);
+  return { gold: Math.ceil(full.gold * part), wood: Math.ceil(full.wood * part) };
 }
 
 // ---- Resurssit kartalla ----

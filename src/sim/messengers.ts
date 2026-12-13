@@ -4,9 +4,11 @@ import { follow, halt, plan } from './movement';
 import { receiveOrder } from './orders';
 import { aheadOf } from './places';
 import { tripOf } from './routes';
-import { MAP_SIZE, type Vec } from './types';
+import { MAP_SIZE, type PlayerId, type UnitKind, type Vec } from './types';
 import { STATS } from './units';
-import { addUnit, dist, jobOf, stateOf, vec, type Courier, type CourierTarget, type Order, type RouteLeg, type Unit, type World } from './world';
+import { forgeryOf } from './deceit';
+import { shadowOf, stateSeen } from './magic';
+import { addUnit, asOwned, dist, jobOf, stateOf, vec, type Courier, type CourierTarget, type Order, type Report, type RouteLeg, type Unit, type World } from './world';
 
 const DELIVER_RADIUS = 2;
 const CHECKED_RADIUS = 5;   // näin läheltä kuljettu paikka on jo katsottu (näkö on 7)
@@ -17,19 +19,19 @@ const ROUTE_SAMPLE = 6;     // reitiltä katsotaan piste näin monen ruudun väl
 const REJECT_TICKS = 60;
 const STRAGGLER_RADIUS = 15; // löytyneen ryhmän puuttuvia etsitään vain näin läheltä
 
-/** Kuningas tai lähin elossa oleva minikomentaja. */
-export function nearestChief(w: World, at: Vec, team: Unit['team'] = 0): Unit {
-  let best = w.commanders[team], bestD = dist(best, at);
-  for (const u of w.units) if (u.kind === 'minicommander' && u.team === team && !u.dead && dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
+/** Lähin elossa oleva komentaja. Jos kaikki ovat kaatuneet, kuninkaan viimeinen paikka. */
+export function nearestChief(w: World, owner: PlayerId, at: Vec): Unit {
+  let best = w.players[owner].king, bestD = best.dead ? Infinity : dist(best, at);
+  for (const u of w.units) if (u.kind === 'minicommander' && u.owner === owner && !u.dead && dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
   return best;
 }
 
-export function sendCourier(w: World, commander: Unit, order: Order, targets: { id: number; at: Vec; route: RouteLeg[] }[]): Unit {
-  const u = addUnit(w, commander.team, 'messenger', commander, order.chart.slice());
+export function sendCourier(w: World, commander: Unit, order: Order, targets: { id: number; kind: UnitKind; at: Vec; route: RouteLeg[] }[]): Unit {
+  const u = addUnit(w, commander.owner, 'messenger', commander, order.chart.slice());
   u.claimed = order.chart;
   u.courier = {
-    order, checked: [], reports: [], lost: [], found: [], home: false, current: 0, sentAt: w.tick,
-    todo: targets.map((t) => ({ id: t.id, at: vec(t.at), route: t.route, leads: null })),
+    order, forged: null, checked: [], reports: [], lost: [], found: [], home: false, current: 0, sentAt: w.tick,
+    todo: targets.map((t) => ({ id: t.id, kind: t.kind, at: vec(t.at), route: t.route, leads: null })),
   };
   return u;
 }
@@ -74,7 +76,7 @@ export function courierStep(w: World, u: Unit): boolean {
     }
   }
   if (!c.home) { c.home = true; halt(u); }
-  const chief = nearestChief(w, u);
+  const chief = nearestChief(w, u.owner, u);
   if (dist(u, chief) <= HOME_RADIUS) return true;
   if (!u.goal || dist(u.goal, chief) > 1.5) plan(w, u, vec(chief)); // tietää aina, missä komentajat ovat
   if (follow(w, u)) halt(u);
@@ -85,17 +87,29 @@ function deliverNearby(w: World, u: Unit, c: Courier): void {
   for (let i = c.todo.length - 1; i >= 0; i--) {
     const t = w.byId.get(c.todo[i].id);
     if (!t || t.dead || dist(u, t) > DELIVER_RADIUS) continue;
-    const before = stateOf(t);
-    receiveOrder(w, t, c.order);
-    c.reports.push({
-      unitId: t.id, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(t),
-      stance: t.stance, fight: t.fight, returnHome: t.returnHome, burrowed: t.burrowed, job: jobOf(t), carrying: t.carrying,
-      tick: w.tick, ahead: aheadOf(w, t), trip: tripOf(w, t, t), queue: t.queue.slice(),
-    });
+    c.reports.push(deliver(w, t, c));
     c.found.push({ leg: lastLeg(c.todo[i]), x: t.x, y: t.y });
     c.todo.splice(i, 1);
     halt(u);
   }
+}
+
+/** Antaa käskyn. Kertomuksessa joukon paikka ja kunto ovat tosia, mutta tottelemisesta kerrotaan aina se, mitä alkuperäinen käsky olisi saanut aikaan. */
+function deliver(w: World, t: Unit, c: Courier): Report {
+  const before = stateSeen(t);
+  let told = asOwned(t);
+  if (c.forged && told === t) {
+    told = shadowOf(w, t);
+    receiveOrder(w, told, c.order);
+    receiveOrder(w, t, c.forged);
+    forgeryOf(w, c)!.delivered = true;
+  } else receiveOrder(w, t, c.order);
+  return {
+    unitId: t.id, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(told),
+    stance: told.stance, fight: told.fight, returnHome: told.returnHome, burrowed: t.burrowed, job: jobOf(told), carrying: t.carrying,
+    mana: t.mana, veilUntil: told.veilUntil, cloakUntil: told.cloakUntil, looks: t.looks,
+    tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(),
+  };
 }
 
 function visibleTarget(w: World, u: Unit, c: Courier): Unit | null {

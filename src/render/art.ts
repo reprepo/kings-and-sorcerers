@@ -8,8 +8,11 @@ import '@fontsource/im-fell-english/latin-400.css';
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
 import type { BuildingKind, Faction, UnitKind } from '../sim/types';
 import { BUILDINGS } from '../sim/data';
+import { drawFolk, type Folk } from './casters';
 import * as d from './drawings';
 import * as e from './effects-art';
+import { drawManaFountain } from './fountain';
+import * as m from './magic-art';
 import type { Ctx } from './pen';
 import * as s from './structures';
 import * as t from './towers';
@@ -34,10 +37,12 @@ export type ArtName =
   | `building.${BuildingKind}.${Side}.${Look}` | `building.${BuildingKind}.${Faction}.${Side}.${Look}`
   // Muurin numero: naapurit pohjoisessa 1, idässä 2, etelässä 4, lännessä 8
   | `wall.${number}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${'low' | Side}.${Look}`
-  | `unit.${Shared | Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}` | 'unit.worker.busy' | `unit.worker.${'wood' | 'build'}.${'own' | 'ghost'}`
+  | `unit.${Shared | Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}` | `unit.worker.busy${'' | '.enemy'}` | `unit.worker.${'wood' | 'build'}.${'own' | 'ghost'}`
   | `unit.mole.under.${'own' | 'ghost'}`
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
+  // Loitsut: kipinä, välähdys, hallinnan kehä ja merkki, valejoukon kupla ja valkoinen hohto. icon.* vain paneeliin.
+  | 'spark' | 'magic.bolt' | 'magic.flash' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
   | 'smoke' | 'dust' | `flame.${number}` | 'ring.building'
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
   | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
@@ -80,6 +85,7 @@ const BIG = { w: 320, h: 320, ay: 200, tiles: 4.1, px: 1.1 }, SMALL = { w: 256, 
 const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
   main: { ...BIG, perFaction: true, draw: s.drawKeep }, barracks: { ...BIG, perFaction: true, draw: s.drawBarracks }, workshop: { ...BIG, perFaction: true, draw: w.drawWorkshop },
   farm: { ...SMALL, draw: s.drawFarm }, lumberMill: { ...SMALL, draw: w.drawLumberMill }, blacksmith: { ...SMALL, draw: w.drawBlacksmith },
+  manaFountain: { ...SMALL, perFaction: true, draw: drawManaFountain },
   scoutTower: { w: 128, h: 288, ay: 222, tiles: 1.45, px: 1.1, draw: t.drawScoutTower },
   archerTower: { ...TALL, perFaction: true, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
 };
@@ -119,17 +125,19 @@ export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy:
 // ---- Yksiköt ---- Ankkuri on jalkojen kohdalla.
 const SIZE: Record<Shared, number> = { commander: 2.2, worker: 1.65, scout: 1.95, messenger: 1.7 };
 /** Laatikko w x h, jalat (ax, ay), leveys ruutuina ja piirroksen siirto alas. */
-const TROOP: Record<Troop, { w: number; h: number; ax: number; ay: number; tiles: number; dy?: number }> = {
+const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number; tiles: number; dy?: number }> = {
   swordsman: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 }, archer: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
   spearman: { w: 128, h: 160, ax: 62, ay: 144, tiles: 1.75, dy: 32 }, minicommander: { w: 136, h: 160, ax: 72, ay: 144, tiles: 2.15, dy: 32 },
   cavalry: { w: 176, h: 204, ax: 86, ay: 186, tiles: 2.45, dy: 46 }, catapult: { w: 192, h: 168, ax: 94, ay: 148, tiles: 2.6 },
   giant: { w: 216, h: 240, ax: 102, ay: 216, tiles: 3 }, flyingWagon: { w: 232, h: 264, ax: 116, ay: 238, tiles: 3.5 },
   spy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.7 }, mole: { w: 216, h: 168, ax: 98, ay: 148, tiles: 2.7 }, burrowed: { w: 160, h: 104, ax: 80, ay: 70, tiles: 2.1 },
+  sorcerer: { w: 140, h: 172, ax: 62, ay: 155, tiles: 2.02, dy: 44 }, writer: { w: 140, h: 146, ax: 56, ay: 136, tiles: 1.92, dy: 24 }, decoy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
 };
-const troop = (name: ArtName, kind: Troop, faction: Faction, look: UnitLook): void => { const f = TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => drawTroop(c, kind, faction, look, f.dy)); };
+const isFolk = (k: Troop | Folk): k is Folk => k === 'sorcerer' || k === 'writer' || k === 'decoy';
+const troop = (name: ArtName, kind: Troop | Folk, faction: Faction, look: UnitLook): void => { const f = TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => (isFolk(kind) ? drawFolk(c, kind, faction, look, f.dy) : drawTroop(c, kind, faction, look, f.dy))); };
 for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) def(`unit.${kind}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => d.drawUnit(c, kind, look));
-  for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
+  for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'writer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
   troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
 }
@@ -139,6 +147,7 @@ const SAME: ReadonlySet<UnitKind> = new Set<UnitKind>(['commander', 'worker', 's
 export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtName => (SAME.has(kind) ? `unit.${kind as Shared}.${look}` : `unit.${kind as Common}.${faction}.${look}`);
 // Työnteko: hahmo ilman työkalua, erikseen heilahtava työkalu (ankkuri otteessa) ja lastut. Kantamus kiinnittyy olalle.
 def('unit.worker.busy', 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerBusy', 'own'));
+def('unit.worker.busy.enemy', 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerBusy', 'enemy')); // hallittu työläinen
 for (const l of ['own', 'ghost'] as const) {
   def(`unit.worker.wood.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerWood', l));
   def(`unit.worker.build.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerBuild', l));
@@ -146,6 +155,14 @@ for (const l of ['own', 'ghost'] as const) {
 for (const t of ['pick', 'axe', 'hammer'] as const) def(`tool.${t}`, 80, 96, 1.5, 40, 78, (SIZE.worker * 80) / 128, (c) => d.drawTool(c, t));
 for (const g of ['gold', 'wood'] as const) for (const l of ['own', 'ghost'] as const) def(`carry.${g}.${l}`, 72, 64, 1.5, 44, 40, (SIZE.worker * 72) / 128, (c) => d.drawCarry(c, g, l));
 for (const g of ['gold', 'wood', 'stone'] as const) def(`chips.${g}`, 64, 64, 1, 32, 40, 0.9, (c) => s.drawChips(c, g));
+def('spark', 64, 64, 1, 32, 32, 0.5, m.drawSpark);
+def('magic.bolt', 112, 48, 1, 92, 24, 1.3, m.drawBolt);
+def('magic.flash', 128, 128, 1, 64, 64, 1.5, m.drawFlash);
+def('ring.thrall', 128, 80, 1, 64, 40, 1.62, m.drawThrallRing);
+def('badge.mind', 64, 64, 1, 32, 32, 0.7, m.drawMindBadge);
+def('badge.looks', 96, 96, 1, 48, 42, 1.05, m.drawLooksBadge);
+def('glow.white', 64, 64, 1, 32, 32, 1, m.drawGlow);
+for (const i of m.MAGIC_ICONS) def(`icon.${i}`, 128, 128, 1, 64, 64, 1, (c) => m.drawIcon(c, i));
 def('smoke', 64, 64, 1, 32, 32, 1, (c) => s.drawPuff(c, true));
 def('dust', 64, 64, 1, 32, 32, 1, (c) => s.drawPuff(c, false));
 times(3, (i) => def(`flame.${i}`, 64, 80, 1, 32, 74, 0.8, (c) => s.drawFlame(c, i)));
@@ -166,7 +183,7 @@ for (const [kind, color] of [['move', '#fffbe6'], ['attack', '#ffb7a3'], ['fight
   def(`goal.preview.${kind}`, 64, 64, 1, 32, 32, 0.95, (c) => d.drawPreviewGoal(c, color));
 }
 // Käskyjono: merkin ankkuri on numeron keskellä.
-for (const k of ['move', 'attack', 'gather', 'build'] as const) {
+for (const k of ['move', 'attack', 'gather', 'build', 'cast'] as const) {
   def(`stop.sent.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, false));
   def(`stop.preview.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, true));
 }
@@ -199,6 +216,8 @@ export interface Piece { texture: Texture; w: number; h: number; ax: number; ay:
 
 export interface Art {
   get(name: ArtName): Piece;
+  /** Valkoinen reunus kuvan ympärille näkymättömille joukoille: ohut viiva tai pehmeä hohto. Tehdään vasta tarvittaessa. */
+  aura(name: ArtName, strong: boolean): Piece;
   ground: Record<GroundName, CanvasSource>;
   atlases: CanvasSource[];
   destroy(): void;
@@ -216,6 +235,23 @@ async function loadImage(name: ArtName | GroundName): Promise<HTMLImageElement |
   const img = new Image();
   img.src = url;
   try { await img.decode(); return img; } catch { console.warn(`Kuvaa ei saatu: ${name} (${url})`); return null; }
+}
+
+/** Kuvan ääriviivan ulkopuolinen reunus. Keskusta jää tyhjäksi, jotta läpikuultava hahmo näkyy puhtaana. */
+function outlineOf(p: Piece, strong: boolean): Piece {
+  const f = p.texture.frame, k = 0.75, pad = strong ? 14 : 6, w = Math.ceil(f.width * k) + pad * 2, h = Math.ceil(f.height * k) + pad * 2;
+  const [el, c] = canvas(w, h), from = p.texture.source.resource as HTMLCanvasElement;
+  const stamp = (r: number, alpha: number): void => {
+    c.globalAlpha = alpha;
+    for (let i = 0; i < 16; i++) c.drawImage(from, f.x, f.y, f.width, f.height, pad + Math.cos(i * 0.3927) * r, pad + Math.sin(i * 0.3927) * r, f.width * k, f.height * k);
+  };
+  if (strong) for (const [r, a] of [[11, 0.03], [8, 0.05], [5.5, 0.1]]) stamp(r, a);
+  stamp(strong ? 3 : 2.4, 1);
+  c.globalAlpha = 1; c.globalCompositeOperation = 'source-in'; c.fillStyle = '#fff'; c.fillRect(0, 0, w, h);
+  c.globalCompositeOperation = 'destination-out'; c.drawImage(from, f.x, f.y, f.width, f.height, pad, pad, f.width * k, f.height * k);
+  const texture = new Texture({ source: new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiply-alpha-on-upload' }) });
+  const unit = p.w / (f.width * k);
+  return { texture, w: w * unit, h: h * unit, ax: (pad + p.ax * f.width * k) / w, ay: (pad + p.ay * f.height * k) / h };
 }
 
 /** Kaikkien kuvien nimet, testisivua varten. */
@@ -238,7 +274,7 @@ const FLAT = /^(tree|mountain|house|tuft|wave|stump|bridge|mine|white|route)/;
 export async function loadArt(): Promise<Art> {
   await document.fonts.load('54px "IM Fell English"').catch(() => undefined);
   const PAD = 8, SIZE = 4096;
-  const items = [...DEFS].map(([name, f]) => ({ name, f, flat: FLAT.test(name), w: Math.round(f.w * f.px), h: Math.round(f.h * f.px), x: 0, y: 0, page: 0 }));
+  const items = [...DEFS].filter(([name]) => !name.startsWith('icon.')).map(([name, f]) => ({ name, f, flat: FLAT.test(name), w: Math.round(f.w * f.px), h: Math.round(f.h * f.px), x: 0, y: 0, page: 0 }));
   items.sort((a, b) => Number(b.flat) - Number(a.flat) || b.h - a.h || b.w - a.w);
   const heights: number[] = [];
   let x = PAD, y = PAD, row = 0;
@@ -272,14 +308,22 @@ export async function loadArt(): Promise<Art> {
     if (img) c.drawImage(img, 0, 0, 1024, 1024); else GROUND[name](c, 1024);
     ground[name] = new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', addressMode: 'repeat' });
   }
+  const get = (name: ArtName): Piece => {
+    const p = pieces.get(name);
+    if (!p) throw new Error(`Kuvaa ei ole: ${name}`);
+    return p;
+  };
+  const auras = new Map<string, Piece>();
   return {
-    atlases, ground,
-    get: (name) => {
-      const p = pieces.get(name);
-      if (!p) throw new Error(`Kuvaa ei ole: ${name}`);
+    atlases, ground, get,
+    aura: (name, strong) => {
+      const key = `${name}${strong ? '!' : ''}`;
+      let p = auras.get(key);
+      if (!p) { p = outlineOf(get(name), strong); auras.set(key, p); }
       return p;
     },
     destroy: () => {
+      for (const p of auras.values()) p.texture.destroy(true);
       for (const p of pieces.values()) p.texture.destroy();
       for (const a of atlases) a.destroy();
       for (const g of Object.values(ground)) g.destroy();

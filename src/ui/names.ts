@@ -1,5 +1,5 @@
 // Joukkojen, rakennusten ja tuotteiden nimet ja lyhyet kuvaukset.
-import type { BuildingKind, Faction, ProductKind, UnitKind, UpgradeKind } from '../sim/types';
+import type { BuildingKind, Faction, ProductKind, SpellKind, UnitKind, UpgradeKind } from '../sim/types';
 
 export const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = {
   commander: ['kuningas', 'kuningasta'],
@@ -16,6 +16,9 @@ export const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = {
   flyingWagon: ['flying wagon', 'flying wagonia'],
   spy: ['vakooja', 'vakoojaa'],
   mole: ['M.O.L.E', 'M.O.L.E:a'],
+  sorcerer: ['sorcerer', 'sorcereria'],
+  writer: ['writer', 'writeria'],
+  decoy: ['valejoukko', 'valejoukkoa'],
 };
 /** Komentajan nimi sanan "luota" edessä. */
 export const leaderFrom = (k: UnitKind | undefined): string => (k === 'minicommander' ? 'minikomentajan' : 'kuninkaan');
@@ -35,15 +38,18 @@ export const UNIT_HELP: Record<UnitKind, string> = {
   flyingWagon: 'Pommittaa ilmasta. Siihen osuvat vain nuolet.',
   spy: 'Piirtää karttaa, eikä vihollinen tunnista häntä. Ei taistele.',
   mole: 'Kulkee maan alla joukkojen ja muurien ali.',
+  sorcerer: 'Ottaa vihollisen joukkoja hallintaan ja tekee omista näkymättömiä. Ei taistele.',
+  writer: 'Väärentää hallitun scoutin kartan tai lähetin käskyn. Ei taistele.',
+  decoy: 'Näyttää kaukaa oikealta joukolta, läheltä ei. Ei taistele.',
 };
 
 export const BUILDING_NAMES: Record<BuildingKind, string> = {
-  main: 'Päärakennus', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop',
+  main: 'Päärakennus', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
   scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
 };
 /** Sanan "vaatii" jälkeen tuleva muoto. */
 const NEEDED: Record<BuildingKind, string> = {
-  main: 'päärakennuksen', barracks: 'parakit', farm: 'maatilan', lumberMill: 'lumber millin', blacksmith: 'blacksmithin', workshop: 'workshopin',
+  main: 'päärakennuksen', barracks: 'parakit', farm: 'maatilan', lumberMill: 'lumber millin', blacksmith: 'blacksmithin', workshop: 'workshopin', manaFountain: 'mana fountainin',
   scoutTower: 'scout towerin', archerTower: 'archer towerin', cannonTower: 'cannon towerin', wall: 'muurin', gate: 'portin',
 };
 export const requiresText = (b: BuildingKind): string => `Vaatii ${NEEDED[b]}`;
@@ -54,7 +60,8 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   farm: 'Tuo 8 ruokaa.',
   lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen.',
   blacksmith: 'Parantaa kaikkien sotilaiden aseita ja haarniskoja.',
-  workshop: 'Rakentaa katapultteja ja muita koneita.',
+  workshop: 'Rakentaa katapultteja, muita koneita ja valejoukkoja.',
+  manaFountain: 'Kouluttaa sorcererin ja writerin. Sorcererin mana palautuu nopeasti sen lähellä.',
   scoutTower: 'Näkee 14 ruudun päähän. Ei ammu.',
   archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä cannon towerin.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Osuu moneen kerralla, mutta ei lentäviin.',
@@ -69,6 +76,8 @@ export const productName = (k: ProductKind): string =>
 export const productHelp = (k: ProductKind): string =>
   (k === 'weapons' ? 'Jokainen taso lisää sotilaiden vahinkoa 10\u00a0%.' : k === 'armor' ? 'Jokainen taso lisää sotilaille 1,5 panssaria.'
     : k === 'cannonTower' ? `${BUILDING_HELP.cannonTower} Torni ei ammu päivityksen aikana.` : UNIT_HELP[k]);
+
+export const SPELL_NAMES: Record<SpellKind, string> = { mindControl: 'Mind control', veil: 'Heikko näkymättömyys', cloak: 'Vahva näkymättömyys' };
 
 export const FACTION_NAMES: Record<Faction, string> = { brute: 'Brute', noble: 'Noble' };
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');

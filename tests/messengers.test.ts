@@ -71,7 +71,7 @@ describe('käsky lähelle ja kauas', () => {
     const a = arena();
     const u = a.put(0, 'swordsman', 20.5, 15.5);
     a.command({ unitIds: [u.id], points: [{ x: 85.5, y: 15.5 }] });
-    a.until(() => gap(u, a.w.commanders[0]) > COMMAND_RADIUS + 15);
+    a.until(() => gap(u, a.me.king) > COMMAND_RADIUS + 15);
     expect(a.own(u)!.live).toBe(false);
     a.command({ unitIds: [u.id], points: [{ x: 60.5, y: 40.5 }] });
     a.until(() => couriers(a).length === 0);
@@ -117,7 +117,7 @@ describe('epävarma tieto', () => {
     const u = a.put(0, 'swordsman', 50.5, 15.5);
     a.command({ unitIds: [u.id], points: [{ x: 50.5, y: 30.5 }] });
     const before = a.texts();
-    a.until(() => gap(couriers(a)[0], a.w.commanders[0]) > COMMAND_RADIUS + 3);
+    a.until(() => gap(couriers(a)[0], a.me.king) > COMMAND_RADIUS + 3);
     kill(couriers(a)[0]);
     a.run(10 * TPS);
     expect(a.texts()).toEqual(before);
@@ -156,7 +156,7 @@ describe('käskyjen järjestys', () => {
   it('vanhempi käsky ei kumoa uudempaa, ja asetukset seurataan erikseen', () => {
     const a = arena();
     const u = a.put(0, 'swordsman', 45.5, 45.5);
-    const make = (x: number, extra = {}) => makeOrder(a.w, { unitIds: [u.id], kind: 'move', points: [{ x, y: 45.5 }], strength: 1, ...extra }, [u], a.w.terrain);
+    const make = (x: number, extra = {}) => makeOrder(a.w, 0, { unitIds: [u.id], kind: 'move', points: [{ x, y: 45.5 }], strength: 1, ...extra }, [u], a.w.ground[0]);
     const first = make(60.5, { stance: 'dontAttack' }), second = make(30.5);
     receiveOrder(a.w, u, second);
     receiveOrder(a.w, u, first);

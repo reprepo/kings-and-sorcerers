@@ -1,66 +1,118 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
-import { buildingView, canPlace, commandUnits, planRoute, syncHoldings } from './belief';
+import { buildingView, canPlace, commandUnits, planRoute, refresh, syncHoldings } from './belief';
 import { canTrain, cancelTrain, missingFor, train } from './buildings';
+import { forgeLetter, forgeSketch, forgeryLies, openLetter, openSketch } from './deceit';
 import { liesOf } from './envoy';
-import { createScenario } from './scenario';
+import { release } from './magic';
+import { createScenario, practice, type Scenario } from './scenario';
 import { stepScenario } from './sim';
-import type { BuildingKind, CommandSpec, Faction, Game, GameView, PlaceResult, ProductKind, RevealView, TrainResult, Vec } from './types';
-import { buildView } from './view';
+import { T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RevealView, type TrainResult, type Vec } from './types';
+import { buildView, sideOf } from './view';
+import type { Player } from './world';
 
-export function createGame(seed: string, faction: Faction = 'brute'): Game {
-  const s = createScenario(seed, faction);
-  const w = s.world, b = s.belief;
-  let result: GameView['result'] = null;
+/** Harjoitusottelu: pelaaja 0 scriptiä vastaan. */
+export const createGame = (seed: string, faction: Faction = 'brute'): Game => createMatch(practice(seed, faction)).seat(0);
+
+export function createMatch(setup: MatchSetup): MatchHandle {
+  const s = createScenario(setup);
+  const alone = setup.players.filter((p) => p.control === 'seat').length === 1;
+  const resigned = new Set<Player>();
+  const match: MatchHandle & { over: boolean } = {
+    over: false,
+    get tick() { return s.world.tick; },
+    step(): void {
+      if (match.over) return;
+      for (const { king } of resigned) { king.hp = 0; king.dead = true; }
+      match.over = stepScenario(s);
+    },
+    resign(id: PlayerId): void {
+      const p = s.world.players[id];
+      if (p) resigned.add(p);
+    },
+    seat(id: PlayerId): Game {
+      const game = seats[id];
+      if (!game) throw new Error(`Ottelussa ei ole paikkaa pelaajalle ${id}.`);
+      return game;
+    },
+  };
+  const seats = setup.players.map((p, i) => (p.control === 'seat' ? createSeat(setup.seed, s, match, i as PlayerId, alone) : null));
+  return match;
+}
+
+/** Yhden pelaajan paikka. Kaikki tieto tulee hänen omasta käsityksestään. */
+function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId, alone: boolean): Game {
+  const w = s.world, b = w.players[me].belief!;
   let cached: GameView | null = null;
 
   return {
     seed,
     step(): void {
-      if (result) return;
-      result = stepScenario(s);
-      cached = null;
+      if (!alone) throw new Error('Monen paikan ottelu etenee vain MatchHandle.step()-kutsulla.');
+      match.step();
     },
     command(spec: CommandSpec): void {
-      if (result) return;
+      if (match.over) return;
       commandUnits(w, b, spec);
       cached = null;
     },
     view(): GameView {
-      return (cached ??= buildView(w, b, result));
+      return cached?.tick === w.tick ? cached : (cached = buildView(w, b));
     },
     planRoute(unitIds: number[], points: Vec[]): Vec[] {
-      return result ? [] : planRoute(b, unitIds, points);
+      return match.over ? [] : planRoute(b, unitIds, points);
     },
     canPlace(kind: BuildingKind, at: Vec): PlaceResult {
       return canPlace(b, kind, at);
     },
     missingFor(kind: BuildingKind): BuildingKind | null {
-      return missingFor(w, kind);
+      return missingFor(w, me, kind);
     },
     canTrain(buildingId: number, kind: ProductKind): TrainResult {
-      return result ? 'notPossible' : canTrain(w, buildingId, kind, b.resources.foodUsed);
+      return match.over ? 'notPossible' : canTrain(w, me, buildingId, kind, b.resources.foodUsed);
     },
     train(buildingId: number, kind: ProductKind): TrainResult {
-      if (result) return 'notPossible';
-      const answer = train(w, buildingId, kind, b.resources.foodUsed);
+      if (match.over) return 'notPossible';
+      const answer = train(w, me, buildingId, kind, b.resources.foodUsed);
       syncHoldings(w, b);
       cached = null;
       return answer;
     },
     cancelTrain(buildingId: number, index: number): void {
-      if (result) return;
-      cancelTrain(w, buildingId, index);
+      if (match.over) return;
+      cancelTrain(w, me, buildingId, index);
       syncHoldings(w, b);
       cached = null;
     },
+    release(unitId: number): void {
+      const u = w.byId.get(unitId);
+      if (match.over || !u?.thrall || u.master !== me || u.dead) return;
+      release(w, u);
+      refresh(w, b);
+      cached = null;
+    },
+    openSketch(unitId: number): Chart | null {
+      return match.over ? null : openSketch(w, me, unitId);
+    },
+    forgeSketch(unitId: number, edits: MapEdit[]): ForgeResult {
+      cached = null; // sorcererin mana ja jäljellä olevat merkinnät muuttuvat
+      return match.over ? 'notPossible' : forgeSketch(w, me, unitId, edits);
+    },
+    openLetter(unitId: number): LetterView | null {
+      return match.over ? null : openLetter(w, me, unitId);
+    },
+    forgeLetter(unitId: number, letter: Letter): ForgeResult {
+      return match.over ? 'notPossible' : forgeLetter(w, me, unitId, letter);
+    },
     reveal(): RevealView {
-      if (!result) throw new Error('Totuuden saa nähdä vasta ottelun päätyttyä.');
-      const { fakeBridgeTiles, fakeMarks } = s.envoy!.deception;
+      if (!match.over) throw new Error('Totuuden saa nähdä vasta ottelun päätyttyä.');
+      const { team } = w.players[me], told = s.envoys.map((e) => e.deception), fakes = w.forgeries;
       return {
-        terrain: w.terrain.slice(),
-        units: w.units.map((u) => ({ team: u.team, kind: u.kind, x: u.x, y: u.y })),
-        buildings: w.buildings.map((o) => ({ ...buildingView(o), team: o.team })),
-        fakeBridgeTiles: fakeBridgeTiles.slice(), fakeMarks: fakeMarks.map((p) => ({ ...p })), lies: liesOf(s.envoy!),
+        terrain: w.ground[team].slice(),
+        units: w.units.map((u) => ({ team: sideOf(team, w.players[u.owner]), kind: u.kind, x: u.x, y: u.y })),
+        buildings: w.buildings.map((o) => ({ ...buildingView(o), team: sideOf(team, o) })),
+        fakeBridgeTiles: [...told.flatMap((d) => d.fakeBridgeTiles), ...fakes.flatMap((f) => [...f.tiles].filter(([, t]) => t.now === T.BRIDGE).map(([i]) => i))],
+        fakeMarks: [...told.flatMap((d) => d.fakeMarks), ...fakes.flatMap((f) => [...f.marks.values()])].map(({ x, y }) => ({ x, y })),
+        lies: [...s.envoys.flatMap(liesOf), ...forgeryLies(w, me)],
       };
     },
   };

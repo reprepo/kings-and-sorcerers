@@ -3,7 +3,7 @@ import { drawDisc, emptyChart } from '../src/sim/chart';
 import { addBuilding, canPlaceOn, finishBuilding } from '../src/sim/buildings';
 import { commandUnits, observe } from '../src/sim/belief';
 import { generateMap } from '../src/sim/mapgen';
-import { createScenario } from '../src/sim/scenario';
+import { createScenario, practice } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import type { BuildingKind, CommandSpec, Faction, UnitKind } from '../src/sim/types';
 import { buildView } from '../src/sim/view';
@@ -26,12 +26,12 @@ describe('tasapaino', () => {
     for (let k = 0; k < 4; k++) {
       const a = arena();
       a.put(0, 'swordsman', 18.5, 18.5); a.put(0, 'swordsman', 19.5, 18.5);
-      a.s.waves.nextAt = 1 + k * 9;
-      a.run(a.s.waves.nextAt);
-      a.s.waves.nextAt = Infinity;
+      a.s.scripts[0].waves.nextAt = 1 + k * 9;
+      a.run(a.s.scripts[0].waves.nextAt);
+      a.s.scripts[0].waves.nextAt = Infinity;
       a.until(() => !a.w.units.some((u) => u.team === 1 && u.kind !== 'commander'), 3000);
       expect(a.result).toBeNull();
-      expect(a.w.commanders[0].hp).toBeGreaterThan(250);
+      expect(a.me.king.hp).toBeGreaterThan(250);
       expect(a.w.buildings[0].hp).toBe(1500);
     }
   });
@@ -40,27 +40,27 @@ describe('tasapaino', () => {
 describe('nopeus', () => {
   /** Yksi ajo: keskiarvo ja kymmenenneksi pahin askel millisekunteina. */
   function measure(faction: Faction): { average: number; peak: number } {
-    const s = createScenario('nopeus', faction), w = s.world, m = generateMap('nopeus'), at = w.bases[0];
-    const raise = (kind: BuildingKind, x: number, y: number): void => finishBuilding(w, addBuilding(w, kind, x, y));
+    const s = createScenario(practice('nopeus', faction)), w = s.world, m = generateMap('nopeus'), at = w.players[0].base;
+    const raise = (kind: BuildingKind, x: number, y: number): void => finishBuilding(w, addBuilding(w, 0, kind, x, y));
     raise('main', Math.floor(at.x) - 1, Math.floor(at.y) - 1);
     let walls = 0;
     for (let k = 0; k < 80 && walls < 60; k++) for (const [dx, dy] of [[-12 + k, -10], [-12, -10 + k]]) {
       const q = { x: Math.floor(at.x) + dx, y: Math.floor(at.y) + dy };
-      if (walls < 60 && k % 9 !== 4 && canPlaceOn(w.terrain, 'wall', q) === 'ok') { raise('wall', q.x, q.y); walls++; }
+      if (walls < 60 && k % 9 !== 4 && canPlaceOn(w.ground[0], 'wall', q) === 'ok') { raise('wall', q.x, q.y); walls++; }
     }
     expect(walls).toBe(60);
     const chart = emptyChart();
-    drawDisc(chart, w.terrain, at.x, at.y, 30, 0);
+    drawDisc(chart, w.ground[0], at.x, at.y, 30, 0);
     const kinds: UnitKind[] = ['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'worker', 'worker', faction === 'brute' ? 'giant' : 'mole', 'scout', 'archer'];
     const us = Array.from({ length: 200 }, (_, i) => {
       const u = addUnit(w, 0, kinds[i % 10], { x: at.x + 2.5 + (i % 8) * 0.8, y: at.y + 2.5 + Math.floor(i / 8) * 0.3 }, chart.terrain.slice());
       if (u.kind === 'scout') u.sketch = emptyChart();
       return u;
     });
-    observe(w, s.belief);
+    observe(w, w.players[0].belief!);
     const order = (spec: Partial<CommandSpec>, worker: boolean): void =>
-      commandUnits(w, s.belief, { unitIds: us.filter((u) => (u.kind === 'worker') === worker).map((u) => u.id), kind: 'move', points: [], strength: 1, ...spec });
-    const run = (): void => { stepScenario(s); buildView(w, s.belief, null); };
+      commandUnits(w, w.players[0].belief!, { unitIds: us.filter((u) => (u.kind === 'worker') === worker).map((u) => u.id), kind: 'move', points: [], strength: 1, ...spec });
+    const run = (): void => { stepScenario(s); buildView(w, w.players[0].belief!); };
     for (let i = 0; i < 100; i++) run();
     const times: number[] = [];
     for (let i = 0; i < 2000; i++) {

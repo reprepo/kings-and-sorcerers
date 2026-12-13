@@ -4,7 +4,7 @@ import { body, haloed, head, horse, PALS, type Pal, type UnitLook } from './draw
 import { Pen, type Ctx, type Pt } from './pen';
 
 /** Joukon värit ja varusteet. steel on factionin oma metalli. */
-interface Kit extends Pal { brute: boolean; look: 'live' | 'map'; fur: string; furDark: string; horn: string; trim: string; leather: string; shine: string }
+export interface Kit extends Pal { brute: boolean; look: 'live' | 'map'; fur: string; furDark: string; horn: string; trim: string; leather: string; shine: string }
 
 const FUR: Record<UnitLook, Pick<Kit, 'fur' | 'furDark' | 'horn' | 'leather'>> = {
   own: { fur: '#94714c', furDark: '#664a30', horn: '#f3e8cb', leather: '#7a5233' },
@@ -22,12 +22,12 @@ export function kit(look: UnitLook, faction: Faction): Kit {
 
 // ---- Yhteiset osat ----
 
-const arm = (p: Pen, k: Kit, pts: Pt[], w = 9, color = k.main): void => { p.line(pts, w, k.ink); p.line(pts, w - 4, color); };
-const hand = (p: Pen, k: Kit, x: number, y: number, r = 5.4): void => p.oval(x, y, r, r, k.skin, 2.5);
-const rod = (p: Pen, k: Kit, a: Pt, b: Pt, w = 3.4, color = k.wood): void => { p.line([a, b], w + 4.2, k.ink, 0); p.line([a, b], w, color, 0); };
+export const arm = (p: Pen, k: Kit, pts: Pt[], w = 9, color = k.main): void => { p.line(pts, w, k.ink); p.line(pts, w - 4, color); };
+export const hand = (p: Pen, k: Kit, x: number, y: number, r = 5.4): void => p.oval(x, y, r, r, k.skin, 2.5);
+export const rod = (p: Pen, k: Kit, a: Pt, b: Pt, w = 3.4, color = k.wood): void => { p.line([a, b], w + 4.2, k.ink, 0); p.line([a, b], w, color, 0); };
 
 /** Turkisreuna: sahalaitainen kaistale hartioilla. */
-function fur(p: Pen, k: Kit, x: number, y: number, w: number, h: number): void {
+export function fur(p: Pen, k: Kit, x: number, y: number, w: number, h: number): void {
   const pts: Pt[] = [[x - w, y]], n = 7;
   pts.push([x - w * 0.55, y - h * 0.6], [x, y - h * 0.75], [x + w * 0.55, y - h * 0.6], [x + w, y]);
   for (let i = 0; i <= n * 2; i++) pts.push([x + w - (i / (n * 2)) * 2 * w, y + (i % 2 ? h * 0.95 : h * 0.4)]);
@@ -35,7 +35,7 @@ function fur(p: Pen, k: Kit, x: number, y: number, w: number, h: number): void {
   for (let i = 0; i < 6; i++) { const X = x - w * 0.75 + i * w * 0.3; p.line([[X, y - h * 0.25], [X + 2, y + h * 0.3]], 2, k.furDark); }
 }
 /** Sarvi kohdasta (x, y), dir = suunta. */
-function horn(p: Pen, k: Kit, x: number, y: number, dir: 1 | -1, s = 1): void {
+export function horn(p: Pen, k: Kit, x: number, y: number, dir: 1 | -1, s = 1): void {
   p.shape([[x, y + 5 * s], [x + dir * 10 * s, y + 2 * s], [x + dir * 18 * s, y - 8 * s], [x + dir * 17 * s, y - 21 * s], [x + dir * 10 * s, y - 11 * s], [x, y - 6 * s]], k.horn, 2.8, k.ink, 0.6);
 }
 /** Kaareva höyhentöyhtö, joka hulmuaa taakse (vasemmalle). */
@@ -44,7 +44,7 @@ function plume(p: Pen, k: Kit, x: number, y: number, s: number, color: string): 
   p.line([[x - 2 * s, y - 8 * s], [x - 11 * s, y - 16 * s], [x - 23 * s, y - 13 * s]], 1.8, k.ink);
 }
 /** Parta letteinä. */
-function beard(p: Pen, k: Kit, x: number, y: number, s: number): void {
+export function beard(p: Pen, k: Kit, x: number, y: number, s: number): void {
   p.shape([[x - 13 * s, y - 2 * s], [x, y + 3 * s], [x + 14 * s, y - 2 * s], [x + 12 * s, y + 11 * s], [x + 4 * s, y + 21 * s], [x - 8 * s, y + 13 * s]], k.mane, 2.6, k.ink, 0.5);
   p.line([[x + 1 * s, y + 6 * s], [x + 3 * s, y + 17 * s]], 1.8, k.ink);
 }

@@ -74,7 +74,7 @@ describe('reitin esikatselu', () => {
     // Tyhjä kartta, jonka päälle kuningas näkee vuoren päärakennuksen ja kohteen välissä.
     const wall = (t: Uint8Array): void => { for (let y = 2; y < 40; y++) t[y * 96 + 33] = T.MOUNTAIN; };
     const a = arena('blank', wall);
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     const goal = { x: 40.5, y: 20.5 };
     const u = a.put(0, 'swordsman', 25.5, 20.5);
     const straight = a.preview([chief], goal);
@@ -86,7 +86,7 @@ describe('reitin esikatselu', () => {
     const lit = (x: number, y: number): boolean => a.view().lights.some((l) => gap(l, { x: x + 0.5, y: y + 0.5 }) <= l.r);
     for (let i = 1; i < seen.length; i++) for (let k = 0; k <= 100; k++) {
       const x = Math.floor(seen[i - 1].x + ((seen[i].x - seen[i - 1].x) * k) / 100), y = Math.floor(seen[i - 1].y + ((seen[i].y - seen[i - 1].y) * k) / 100);
-      if (lit(x, y)) expect(a.w.terrain[y * 96 + x]).not.toBe(T.MOUNTAIN);
+      if (lit(x, y)) expect(a.w.ground[0][y * 96 + x]).not.toBe(T.MOUNTAIN);
     }
     expect(a.view().chart.terrain[20 * 96 + 33]).toBe(T.UNKNOWN);
     expect(a.view().liveTerrain[20 * 96 + 33]).toBe(T.MOUNTAIN);
@@ -103,7 +103,7 @@ describe('reitin esikatselu', () => {
 
   it('valossa olevaa väärää siltaa ei tarjota: reitti ja käsky kiertävät sen', () => {
     const a = arena('true', river, lie);
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     a.command({ unitIds: [chief.id], points: [beyond] });
     a.until(() => chief.blocked);
     const path = a.preview([chief], beyond);
@@ -140,7 +140,7 @@ describe('reitin esikatselu', () => {
 describe('voimassa olevat reitit', () => {
   it('yhteydessä: yksi viiva ryhmälle, lyhenee matkalla ja katoaa perillä tai seis-käskystä', () => {
     const a = arena('true', river);
-    const us = [...squad(a, 12), a.w.commanders[0]];
+    const us = [...squad(a, 12), a.me.king];
     a.command({ unitIds: ids(us), points: [beyond] });
     expect(a.view().routes).toHaveLength(1);
     expect(a.view().routes[0].unitIds).toHaveLength(13);
@@ -170,7 +170,7 @@ describe('voimassa olevat reitit', () => {
 
   it('yhteydessä: kuninkaan reitti yltää väärälle sillalle ja katoaa, kun hän pysähtyy', () => {
     const a = arena('true', river, lie);
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     a.command({ unitIds: [chief.id], points: [beyond] });
     expect(crossing(routeOf(a.view(), chief)!.path)).toBeLessThan(17);
     a.until(() => chief.blocked);
@@ -179,7 +179,7 @@ describe('voimassa olevat reitit', () => {
 
   it('yhteydessä: kiertävän scoutin reitti päivittyy, ja paluumatka näkyy vasta käännyttyä', () => {
     const a = arena('true', river, lie);
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     chief.x = chief.post.x = 28.5; // väärä silta jää hänen valonsa ulkopuolelle
     a.run(1);
     const s = a.put(0, 'scout', 25.5, 15.5);
@@ -192,7 +192,7 @@ describe('voimassa olevat reitit', () => {
     expect(routeOf(a.view(), s)!.path.at(-1)).toEqual({ x: 36.5, y: 10.5 });
     a.until(() => s.active!.home);
     a.run(1);
-    expect(gap(routeOf(a.view(), s)!.path.at(-1)!, a.w.bases[0])).toBeLessThan(5);
+    expect(gap(routeOf(a.view(), s)!.path.at(-1)!, a.me.base)).toBeLessThan(5);
   });
 
   it('kaukana: vahvistamaton, kunnes lähetti palaa, ja uusi käsky peittää vanhan', () => {

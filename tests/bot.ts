@@ -4,7 +4,7 @@ import { expect } from 'vitest';
 import { BUILDINGS } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
-import { MAP_SIZE, T, TPS, type BuildingKind, type Faction, type GameView, type OwnView, type TrainableKind, type UnitKind, type Vec } from '../src/sim/types';
+import { MAP_SIZE, T, TPS, type BuildingKind, type Faction, type Game, type GameView, type MatchHandle, type OwnView, type PlayerId, type TrainableKind, type UnitKind, type Vec } from '../src/sim/types';
 import { gap } from './arena';
 
 export interface Plan {
@@ -21,15 +21,20 @@ export const SENSIBLE: Plan = {
   faction: 'brute', gold: 7, wood: 4, mix: { swordsman: 3, archer: 3, spearman: 1, cavalry: 1 }, army: 44, barracks: 2, soldiers: 90, thinkEvery: 2 * TPS, attack: true,
   smith: true, towers: 1, workshop: false,
 };
-export interface Outcome { result: GameView['result']; minutes: number; firstSoldier: number; attacks: number }
+export interface Stats { firstSoldier: number; attacks: number }
+export interface Outcome extends Stats { result: GameView['result']; minutes: number }
 
 const FOOD: Partial<Record<UnitKind, number>> = { swordsman: 2, spearman: 1, archer: 2, cavalry: 3, catapult: 4, giant: 6, flyingWagon: 8, mole: 5 };
 const foodOf = (us: OwnView[]): number => us.reduce((s, u) => s + (FOOD[u.kind] ?? 0), 0);
 
-export function playBot(seed: string, plan: Plan, maxMinutes: number): Outcome {
-  const g = createGame(seed, plan.faction), m = generateMap(seed), { base, own } = g.view(), king = own[0].id;
+interface Bot { stats: Stats; think(): void }
+
+/** Pelaa yhtä paikkaa. side = kummalla puolella karttaa se on. Ensimmäinen käsky lähtee heti, loput think-kutsuista. */
+function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
+  const m = generateMap(seed), { base, own } = g.view(), king = own[0].id;
+  const foeBase = side === 0 ? m.enemyBase : m.playerBase;
   const failed = new Set<string>(); // paikat, joihin rakentaja ei päässyt: niitä ei yritetä uudestaan
-  const mine = { x: m.mines[0].x + 1, y: m.mines[0].y + 1 };
+  const mine = { x: m.mines[side].x + 1, y: m.mines[side].y + 1 };
   const spot = (kind: BuildingKind, near: Vec, bad: (c: Vec) => number): Vec | null => {
     const half = BUILDINGS[kind].size / 2;
     let best: Vec | null = null, cost = Infinity;
@@ -41,20 +46,20 @@ export function playBot(seed: string, plan: Plan, maxMinutes: number): Outcome {
   };
   const home = spot('main', base, (c) => 3 * Math.abs(gap(c, mine) - 5.5))!;
   const mid = { x: home.x + 1.5, y: home.y + 1.5 };
-  const towards = (k: number): Vec => ({ x: mid.x + (m.enemyBase.x - mid.x) * k, y: mid.y + (m.enemyBase.y - mid.y) * k });
+  const towards = (k: number): Vec => ({ x: mid.x + (foeBase.x - mid.x) * k, y: mid.y + (foeBase.y - mid.y) * k });
   g.command({ unitIds: [king], kind: 'build', building: 'main', points: [home], strength: 1 });
   const asked = new Set<string>();
-  let firstSoldier = 0, attacks = 0, ordered: { kind: BuildingKind; at: number; spot: Vec } | null = null;
+  const stats: Stats = { firstSoldier: 0, attacks: 0 };
+  let ordered: { kind: BuildingKind; at: number; spot: Vec } | null = null;
 
-  while (!g.view().result && g.view().tick < maxMinutes * 60 * TPS) {
-    g.step();
-    if (g.view().tick % plan.thinkEvery !== 0 || g.view().result) continue;
+  const think = (): void => {
+    if (g.view().tick % plan.thinkEvery !== 0 || g.view().result) return;
     const v = g.view(), r = v.resources;
     const main = v.buildings.find((b) => b.kind === 'main' && b.progress === 1);
-    if (!main) continue;
+    if (!main) return;
     const workers = v.own.filter((u) => u.kind === 'worker'), gold = workers.filter((u) => u.job === 'gold'), wood = workers.filter((u) => u.job === 'wood');
     const troops = v.own.filter((u) => FOOD[u.kind] !== undefined), here = troops.filter((u) => u.live && gap(u, mid) < 22);
-    if (troops.length > 0) firstSoldier ||= v.tick / TPS;
+    if (troops.length > 0) stats.firstSoldier ||= v.tick / TPS;
     const count = (k: BuildingKind): number => v.buildings.filter((b) => b.kind === k).length;
     const minute = v.tick / TPS / 60;
 
@@ -107,20 +112,38 @@ export function playBot(seed: string, plan: Plan, maxMinutes: number): Outcome {
       g.command({ unitIds: here.filter((u) => u.state !== 'fighting').map((u) => u.id), kind: 'attack', points: [foe], strength: 1, returnHome: true });
       if (k.hp > 250 && here.length < 5) g.command({ unitIds: [king], kind: 'attack', points: [foe], strength: 1 });
       else if (gap(foe, k) < 9) g.command({ unitIds: [king], kind: 'move', points: [{ x: k.x + (k.x - foe.x), y: k.y + (k.y - foe.y) }], strength: 2 });
-      continue;
+      return;
     }
     const ready = here.filter((u) => u.state === 'idle');
     if (plan.attack && foodOf(ready) >= plan.army) {
-      attacks++;
+      stats.attacks++;
       const bridge = m.sites.find((s) => s.real)!;
-      g.command({ unitIds: ready.map((u) => u.id), kind: 'attack', points: [bridge.near, bridge.far, m.enemyBase], strength: 1, returnHome: false });
+      g.command({ unitIds: ready.map((u) => u.id), kind: 'attack', points: [...(side === 0 ? [bridge.near, bridge.far] : [bridge.far, bridge.near]), foeBase], strength: 1, returnHome: false });
     }
     // Kauan kuulumattomista kysytään kerran.
     const silent = troops.filter((u) => !u.live && !u.awaiting && v.tick - u.seenAt > 90 * TPS && !asked.has(`${u.id}/${u.seenAt}`));
     for (const u of silent) asked.add(`${u.id}/${u.seenAt}`);
     if (silent.length > 0) g.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
+  };
+  return { stats, think };
+}
+
+/** Harjoitusottelu scriptiä vastaan. */
+export function playBot(seed: string, plan: Plan, maxMinutes: number): Outcome {
+  const g = createGame(seed, plan.faction), bot = createBot(g, seed, 0, plan);
+  while (!g.view().result && g.view().tick < maxMinutes * 60 * TPS) { g.step(); bot.think(); }
+  return { result: g.view().result, minutes: g.view().tick / TPS / 60, ...bot.stats };
+}
+
+/** Botti ottelun jokaisella paikalla. each kutsutaan joka askeleen jälkeen ennen bottien käskyjä. */
+export function playMatch(match: MatchHandle, seed: string, plans: Plan[], maxMinutes: number, each?: (views: GameView[]) => void): Outcome[] {
+  const games = plans.map((_, i) => match.seat(i as PlayerId)), bots = games.map((g, i) => createBot(g, seed, i === 0 ? 0 : 1, plans[i]));
+  while (!match.over && match.tick < maxMinutes * 60 * TPS) {
+    match.step();
+    each?.(games.map((g) => g.view()));
+    for (const b of bots) b.think();
   }
-  return { result: g.view().result, minutes: g.view().tick / TPS / 60, firstSoldier, attacks };
+  return games.map((g, i) => ({ result: g.view().result, minutes: match.tick / TPS / 60, ...bots[i].stats }));
 }
 
 /** Testipelaaja voittaa lähes aina ja sopivassa ajassa. Molemmilla factioneilla on oma testitiedosto, jotta ne ajetaan rinnakkain. */

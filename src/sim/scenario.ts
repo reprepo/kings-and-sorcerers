@@ -1,8 +1,8 @@
-// Ottelun alku: kuningas aukealla, vihollinen linnassaan ja scout matkalla väärennetyn piirroksen kanssa.
+// Ottelun alku: jokaisella paikalla kuningas aukealla ja scout matkalla kotiin, script linnassaan.
 import { drawDisc, emptyChart } from './chart';
-import { createBelief, observe, say, type Belief } from './belief';
+import { createBelief, observe, say } from './belief';
 import { BUILDINGS, START } from './data';
-import { createWaves, type Patrol, type Waves } from './enemy';
+import { createWaves, type Patrol, type Script } from './enemy';
 import { createEnvoy, type Envoy } from './envoy';
 import { generateMap, type BridgeSite } from './mapgen';
 import { slotsAround } from './path';
@@ -10,11 +10,11 @@ import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { ringOf } from './places';
-import { T, TPS, type BuildingKind, type Faction, type UnitKind, type Vec } from './types';
-import { addUnit, createWorld, dist, type Unit, type World } from './world';
+import { T, TPS, type BuildingKind, type Faction, type MatchSetup, type Team, type UnitKind, type Vec } from './types';
+import { addUnit, createWorld, dist, rivalsOf, type Player, type Unit, type World } from './world';
 
 const START_CHART_RADIUS = 13;
-const SAFE_FROM_BASE = 24;   // partiot eivät tule tätä lähemmäs pelaajan aloituspaikkaa
+const SAFE_FROM_BASE = 24;   // partiot eivät tule tätä lähemmäs vastapuolen aloituspaikkaa
 // Voimat on säädetty pelikaavalla, joka rakentaa tukikohdan ja armeijan: ks. tests/balance.test.ts.
 const BASE_GUARDS: UnitKind[] = [...Array<UnitKind>(6).fill('swordsman'), ...Array<UnitKind>(4).fill('spearman'), 'cavalry', 'cavalry', ...Array<UnitKind>(7).fill('archer')];
 const BRIDGE_GUARDS: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer'];
@@ -22,103 +22,124 @@ const BRIDGE_GUARDS: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'sword
 const STRENGTH: Record<Faction, number> = { brute: 0.5, noble: 0.8 };
 const PATROL: UnitKind[] = ['swordsman', 'swordsman', 'archer'];
 
-export interface Scenario { world: World; belief: Belief; patrols: Patrol[]; waves: Waves; envoy: Envoy | null }
+export interface Scenario { world: World; scripts: Script[]; envoys: Envoy[] }
 
-export function createScenario(seed: string, faction: Faction = 'brute'): Scenario {
-  const map = generateMap(seed);
-  const rng = new Rng(`${seed}/ottelu`);
+/** Harjoitusottelu: yksi pelaaja scriptiä vastaan, ja palaavan scoutin piirros on väärennetty. */
+export const practice = (seed: string, faction: Faction = 'brute'): MatchSetup => ({
+  seed, forgedStart: true,
+  players: [{ faction, team: 0, control: 'seat' }, { faction: faction === 'brute' ? 'noble' : 'brute', team: 1, control: 'script' }],
+});
+
+/** Sillan paikka niin, että near on annetulla puolella. */
+const seenFrom = (team: Team, s: BridgeSite): BridgeSite => (team === 0 ? s : { ...s, near: s.far, far: s.near });
+
+export function createScenario(setup: MatchSetup): Scenario {
+  if (setup.players.length !== 2 || setup.players[0].team === setup.players[1].team) throw new Error('Kartalla on paikka yhdelle pelaajalle kummallakin puolella.');
+  const map = generateMap(setup.seed);
+  const rng = new Rng(`${setup.seed}/ottelu`);
   for (let i = 0; i < map.terrain.length; i++) if (map.terrain[i] === T.KEEP) map.terrain[i] = T.GRASS; // linnan paikalle nousee päärakennus
-  const w = createWorld(map.terrain, [map.playerBase, map.enemyBase], map.mines, rng, faction);
-  w.gold = START.gold;
-  w.wood = START.wood;
-  const chart = emptyChart();
-  drawDisc(chart, w.terrain, map.playerBase.x, map.playerBase.y, START_CHART_RADIUS, 0);
+  const w = createWorld(map.terrain, setup.players.map((p) => ({ ...p, base: p.team === 0 ? map.playerBase : map.enemyBase })), map.mines, rng);
+  const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
 
-  // Pelaajalla on vain kuningas.
-  const king = addUnit(w, 0, 'commander', map.playerBase, chart.terrain.slice());
-  w.commanders[0] = king;
+  // Paikalla istuvalla on vain kuningas, varat ja kartta aloituspaikan ympäristöstä.
+  for (const p of seats) {
+    p.gold = START.gold; p.wood = START.wood;
+    const chart = emptyChart();
+    drawDisc(chart, w.ground[p.team], p.base.x, p.base.y, START_CHART_RADIUS, 0);
+    p.king = addUnit(w, p.id, 'commander', p.base, chart.terrain.slice());
+    p.belief = createBelief(p.id, chart);
+  }
 
-  // Vihollinen
-  const fake = map.sites.find((s) => !s.real)!;
-  const real = map.sites.filter((s) => s.real).sort((a, b) => dist(a.near, fake.near) - dist(b.near, fake.near));
-  const guarded = real[rng.int(0, real.length - 1)];
-  placeEnemyBase(w);
-  w.commanders[1] = placeEnemyKing(w);
-  placeSquad(w, inFront(w, 3), scaled(w, BASE_GUARDS));
-  placeSquad(w, guarded.far, scaled(w, BRIDGE_GUARDS));
-  const envoy = createEnvoy(w, fake, real[0]);
-  const patrols = placePatrols(w, fake, guarded, real.find((s) => s !== guarded)!);
+  const sitesOf = (p: Player): { fake: BridgeSite; real: BridgeSite[] } => {
+    const sites = map.sites.map((s) => seenFrom(p.team, s)), fake = sites.find((s) => !s.real)!;
+    return { fake, real: sites.filter((s) => s.real).sort((a, b) => dist(a.near, fake.near) - dist(b.near, fake.near)) };
+  };
+  const forts = scripts.map((me) => {
+    const { fake, real } = sitesOf(rivalsOf(w, me.team)[0]), guarded = real[rng.int(0, real.length - 1)];
+    placeFort(w, me);
+    me.king = placeFortKing(w, me);
+    placeSquad(w, me, inFront(w, me, 3), scaled(me, BASE_GUARDS));
+    placeSquad(w, me, guarded.far, scaled(me, BRIDGE_GUARDS));
+    return { me, fake, guarded, free: real.find((s) => s !== guarded)! };
+  });
+  const envoys = seats.map((p) => { const { fake, real } = sitesOf(p); return createEnvoy(w, p.id, fake, real[0], setup.forgedStart === true); });
+  const s: Scenario = { world: w, scripts: forts.map((f) => ({ owner: f.me.id, patrols: placePatrols(w, f.me, f.fake, f.guarded, f.free), waves: createWaves() })), envoys };
 
-  const belief = createBelief(chart);
-  say(w, belief, 'Yksi scout on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.', 'info');
-  observe(w, belief);
-  updateRoutes(w, belief);
-  return { world: w, belief, patrols, waves: createWaves(), envoy };
+  for (const { belief } of seats) {
+    say(w, belief!, 'Yksi scout on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.', 'info');
+    observe(w, belief!);
+    updateRoutes(w, belief!);
+  }
+  return s;
 }
 
-/** Suunta vihollisen linnasta pelaajan aloituspaikkaan. */
-function forward(w: World): Vec {
-  const a = w.bases[1], b = w.bases[0], d = dist(a, b);
+// ---- Harjoitusvihollisen linna ----
+
+const foeBase = (w: World, me: Player): Vec => rivalsOf(w, me.team)[0].base;
+
+/** Suunta linnasta vastapuolen aloituspaikkaan. */
+function forward(w: World, me: Player): Vec {
+  const a = me.base, b = foeBase(w, me), d = dist(a, b);
   return { x: (b.x - a.x) / d, y: (b.y - a.y) / d };
 }
 
-function inFront(w: World, steps: number): Vec {
-  const c = w.commanders[1], f = forward(w);
+function inFront(w: World, me: Player, steps: number): Vec {
+  const c = me.king, f = forward(w, me);
   return { x: c.x + f.x * steps, y: c.y + f.y * steps };
 }
 
 /** Ryhmä factionin mukaisessa koossa. Lajien suhde säilyy. */
-function scaled(w: World, kinds: UnitKind[]): UnitKind[] {
-  const n = Math.max(1, Math.round(kinds.length * STRENGTH[w.factions[1]]));
+function scaled(me: Player, kinds: UnitKind[]): UnitKind[] {
+  const n = Math.max(1, Math.round(kinds.length * STRENGTH[me.faction]));
   return Array.from({ length: n }, (_, i) => kinds[Math.floor((i * kinds.length) / n)]);
 }
 
 /**
- * Vihollisen tukikohta linnan ympärillä. Paikat ovat suhteessa linnan keskiruutuun: +x ja +y osoittavat pelaajaa kohti.
- * Muuri suojaa vain pelaajan puoleista kulmaa, joten sen voi myös kiertää.
+ * Tukikohta linnan ympärillä. Paikat ovat suhteessa linnan keskiruutuun: +x ja +y osoittavat vastapuolta kohti.
+ * Muuri suojaa vain sen puoleista kulmaa, joten sen voi myös kiertää.
  */
-const ENEMY_BASE: [BuildingKind, number, number][] = [
+const FORT: [BuildingKind, number, number][] = [
   ['barracks', -5, 2], ['farm', -4, -5], ['farm', -1, -6], ['farm', 2, -5],
   ['cannonTower', 4, 4], ['archerTower', 7, -1], ['archerTower', -1, 7],
   ['gate', 8, 4], ['gate', 4, 8],
   ...[2, 3, 5, 6, 7, 8].flatMap((k): [BuildingKind, number, number][] => (k === 8 ? [['wall', 8, 8]] : [['wall', 8, k], ['wall', k, 8]])),
 ];
 
-function placeEnemyBase(w: World): void {
-  const bx = Math.floor(w.bases[1].x), by = Math.floor(w.bases[1].y);
-  const sx = w.bases[0].x > bx ? 1 : -1, sy = w.bases[0].y > by ? 1 : -1;
-  const raise = (kind: BuildingKind, x: number, y: number): void => finishBuilding(w, addBuilding(w, kind, x, y, 1));
+function placeFort(w: World, me: Player): void {
+  const bx = Math.floor(me.base.x), by = Math.floor(me.base.y), foe = foeBase(w, me);
+  const sx = foe.x > bx ? 1 : -1, sy = foe.y > by ? 1 : -1;
+  const raise = (kind: BuildingKind, x: number, y: number): void => finishBuilding(w, addBuilding(w, me.id, kind, x, y));
   raise('main', bx - 1, by - 1);
-  for (const [kind, dx, dy] of ENEMY_BASE) {
+  for (const [kind, dx, dy] of FORT) {
     const size = BUILDINGS[kind].size;
     // (dx, dy) on rakennuksen linnaa lähin kulma peilattuna oikeaan suuntaan.
     const corner = (b: number, s: number, d: number): number => (s > 0 ? b + d : b - d - size + 1);
-    const at = freeSpot(w, kind, { x: corner(bx, sx, dx), y: corner(by, sy, dy) });
+    const at = freeSpot(w, w.ground[me.team], kind, { x: corner(bx, sx, dx), y: corner(by, sy, dy) });
     if (at) raise(kind, at.x, at.y);
   }
   w.news = [];
 }
 
 /** Toivottu paikka tai, jos kaivos tai metsä on tiellä, lähin vapaa. Muuri jätetään silloin pois. */
-function freeSpot(w: World, kind: BuildingKind, at: Vec): Vec | null {
-  if (canPlaceOn(w.terrain, kind, at) === 'ok') return at;
+function freeSpot(w: World, ground: Uint8Array, kind: BuildingKind, at: Vec): Vec | null {
+  if (canPlaceOn(ground, kind, at) === 'ok') return at;
   if (kind === 'wall' || kind === 'gate') return null;
   let best: Vec | null = null, bestD = 5;
   for (let y = at.y - 4; y <= at.y + 4; y++) for (let x = at.x - 4; x <= at.x + 4; x++) {
     const d = dist({ x, y }, at), size = BUILDINGS[kind].size;
     // Rakennusten väliin jää kulkutie.
-    const roomy = canPlaceOn(w.terrain, kind, { x, y }) === 'ok' && ringOf({ x, y, size }).every((t) => w.owner[t] === 0 && w.terrain[t] !== T.MINE);
+    const roomy = canPlaceOn(ground, kind, { x, y }) === 'ok' && ringOf({ x, y, size }).every((t) => w.occupied[t] === 0 && ground[t] !== T.MINE);
     if (d < bestD && roomy) { best = { x, y }; bestD = d; }
   }
   return best;
 }
 
-/** Vihollisen kuningas seisoo linnan edessä pelaajan puolella eikä lähde siitä. */
-function placeEnemyKing(w: World): Unit {
-  const base = w.bases[1], f = forward(w);
-  const spots = slotsAround(w.terrain, base, 24).filter((s) => dist(s, base) < 3);
+/** Kuningas seisoo linnan edessä vastapuolen puolella eikä lähde siitä. */
+function placeFortKing(w: World, me: Player): Unit {
+  const { base } = me, f = forward(w, me);
+  const spots = slotsAround(w.ground[me.team], base, 24).filter((s) => dist(s, base) < 3);
   const along = (s: Vec): number => (s.x - base.x) * f.x + (s.y - base.y) * f.y;
-  const u = addUnit(w, 1, 'commander', spots.reduce((a, b) => (along(b) > along(a) + 1e-9 ? b : a)), w.terrain);
+  const u = addUnit(w, me.id, 'commander', spots.reduce((a, b) => (along(b) > along(a) + 1e-9 ? b : a)));
   u.rooted = true;
   return u;
 }
@@ -127,31 +148,31 @@ function placeEnemyKing(w: World): Unit {
 const distinctSlots = (terrain: Uint8Array, at: Vec, count: number): Vec[] =>
   slotsAround(terrain, at, count).filter((s, i, all) => all.findIndex((o) => o.x === s.x && o.y === s.y) === i);
 
-/** Sijoittaa vihollisryhmän pisteen ympärille, miekkamiehet eteen. */
-function placeSquad(w: World, at: Vec, kinds: UnitKind[]): Unit[] {
-  const f = forward(w);
-  const spots = distinctSlots(w.terrain, at, kinds.length * 2 + 4)
+/** Sijoittaa ryhmän pisteen ympärille, miekkamiehet eteen. */
+function placeSquad(w: World, me: Player, at: Vec, kinds: UnitKind[]): Unit[] {
+  const f = forward(w, me);
+  const spots = distinctSlots(w.ground[me.team], at, kinds.length * 2 + 4)
     .filter((s) => !w.units.some((u) => dist(u, s) < 0.9))
     .slice(0, kinds.length)
     .sort((a, b) => (b.x - a.x) * f.x + (b.y - a.y) * f.y || a.x - b.x);
-  return kinds.map((kind, i) => addUnit(w, 1, kind, spots[i] ?? at, w.terrain));
+  return kinds.map((kind, i) => addUnit(w, me.id, kind, spots[i] ?? at));
 }
 
 /** Partiot eivät pysähdy vartioidulle sillalle, jotta voimat eivät kasaannu sinne. */
-function placePatrols(w: World, fake: BridgeSite, guarded: BridgeSite, free: BridgeSite): Patrol[] {
+function placePatrols(w: World, me: Player, fake: BridgeSite, guarded: BridgeSite, free: BridgeSite): Patrol[] {
   const sec = TPS;
-  // Kohta, joka on pelaajan puolella mutta kaukana aloituspaikasta.
+  // Kohta, joka on vastapuolella mutta kaukana sen aloituspaikasta.
   const outpost = (s: BridgeSite): Vec => {
-    const base = w.bases[0], d = dist(s.near, base), step = Math.max(0, Math.min(7, d - SAFE_FROM_BASE)) / d;
+    const base = foeBase(w, me), d = dist(s.near, base), step = Math.max(0, Math.min(7, d - SAFE_FROM_BASE)) / d;
     return { x: s.near.x + (base.x - s.near.x) * step, y: s.near.y + (base.y - s.near.y) * step };
   };
-  const keep = w.bases[1];
+  const keep = me.base;
   const inland: Vec = { x: (guarded.far.x + keep.x) / 2, y: (guarded.far.y + keep.y) / 2 };
   const routes: { at: Vec; rest: number }[][] = [
     // Pysyy omalla puolella: väärän sillan ranta ja sisämaa.
     [{ at: fake.far, rest: 12 * sec }, { at: inland, rest: 10 * sec }],
     // Käy välillä vartioimattoman sillan yli.
-    [{ at: inFront(w, 12), rest: 45 * sec }, { at: free.far, rest: 15 * sec }, { at: outpost(free), rest: 12 * sec }, { at: free.far, rest: 20 * sec }],
+    [{ at: inFront(w, me, 12), rest: 45 * sec }, { at: free.far, rest: 15 * sec }, { at: outpost(free), rest: 12 * sec }, { at: free.far, rest: 20 * sec }],
   ];
-  return routes.map((stops) => ({ ids: placeSquad(w, stops[0].at, PATROL).map((u) => u.id), stops, i: 0, waitUntil: 0 }));
+  return routes.map((stops) => ({ ids: placeSquad(w, me, stops[0].at, PATROL).map((u) => u.id), stops, i: 0, waitUntil: 0 }));
 }

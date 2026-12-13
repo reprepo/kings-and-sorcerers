@@ -1,18 +1,16 @@
 // Rakennukset: työmaan aloitus, valmistuminen, tuhoutuminen ja joukkojen kouluttaminen.
-import { BUILDINGS, CANNON_UPGRADE, FOOD_MAX, QUEUE_MAX, TRAINING, UPGRADES, trainInfo, type Cost } from './data';
+import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, FOOD_MAX, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, trainInfo, type Cost } from './data';
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
-import { centreOf, inRect, tilesOf, type Rect } from './places';
-import { T, TPS, inMap, type BuildingKind, type PlaceResult, type ProductKind, type Team, type TrainResult, type TrainableKind, type UpgradeKind, type Vec } from './types';
+import { centreOf, inRect, tilesOf } from './places';
+import { T, TPS, inMap, type BuildingKind, type PlaceResult, type PlayerId, type ProductKind, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
 import { isTrainable, layerOf } from './units';
-import { refreshPower, terrainFor, tileOf, vec, type Building, type Unit, type World } from './world';
+import { refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
 
 const START_HP = 0.1;       // työmaan kestopisteet alussa, osuus täysistä
 const HELPER_RATE = 0.6;
 const KING_RATE = 3;
 
-/** Valmis portti on auki vain omistajalleen: muille se on tavallinen rakennus. */
-const openGate = (b: Building): [number, boolean, number] => (b.team === 0 ? [T.GATE, true, T.BUILDING] : [T.BUILDING, false, T.GATE]);
 
 /** Sopiiko rakennus paikkaan annetun kartan mukaan. Tunnettu este voittaa tuntemattoman. */
 export function canPlaceOn(map: Uint8Array, kind: BuildingKind, at: Vec): PlaceResult {
@@ -27,15 +25,15 @@ export function canPlaceOn(map: Uint8Array, kind: BuildingKind, at: Vec): PlaceR
 }
 
 /** Aloittaa työmaan. Paikan pitää olla tyhjä; hinnan maksaa kutsuja. */
-export function addBuilding(w: World, kind: BuildingKind, x: number, y: number, team: Team = 0): Building {
-  const info = BUILDINGS[kind];
+export function addBuilding(w: World, owner: PlayerId, kind: BuildingKind, x: number, y: number): Building {
+  const info = BUILDINGS[kind], p = w.players[owner];
   const b: Building = {
-    id: w.nextId++, team, kind, x, y, size: info.size, hp: info.hp * START_HP, maxHp: info.hp, progress: 0, done: false, builders: 0, queue: [],
+    id: p.ids.next++, owner, team: p.team, kind, x, y, size: info.size, hp: info.hp * START_HP, maxHp: info.hp, progress: 0, done: false, builders: 0, owed: { gold: 0, wood: 0 }, queue: [],
     cool: 0, target: 0, attacker: 0, attackedAt: -1e9,
   };
   w.buildings.push(b);
-  for (const t of tilesOf(b)) w.owner[t] = b.id;
-  changeTerrain(w, tilesOf(b), T.BUILDING, team === 0);
+  for (const t of tilesOf(b)) w.occupied[t] = b.id;
+  changeTerrain(w, tilesOf(b), T.BUILDING, owner);
   for (const u of w.units) if (layerOf(u) === 'ground' && inRect(u, b)) shove(w, u);
   return b;
 }
@@ -43,7 +41,7 @@ export function addBuilding(w: World, kind: BuildingKind, x: number, y: number, 
 /** Siirtää rakennuksen alle jääneen viereen. */
 function shove(w: World, u: Unit): void {
   let best = u as Vec, bestD = Infinity;
-  const map = terrainFor(w, u.team);
+  const map = w.ground[u.team];
   for (const s of slotsAround(map, u, 12)) {
     const d = (s.x - u.x) * (s.x - u.x) + (s.y - u.y) * (s.y - u.y);
     if (d < bestD && openTo('walk', map[tileOf(s)])) { best = s; bestD = d; }
@@ -57,8 +55,8 @@ export function finishBuilding(w: World, b: Building): void {
   b.hp = Math.min(b.maxHp, b.hp + b.maxHp * (1 - START_HP) * (1 - b.progress));
   b.progress = 1;
   b.done = true;
-  if (b.kind === 'gate') changeTerrain(w, tilesOf(b), ...openGate(b));
-  w.news.push({ kind: 'done', team: b.team, what: b.kind, at: centreOf(b), unitId: 0 });
+  if (b.kind === 'gate') changeTerrain(w, tilesOf(b), T.GATE, b.owner, T.BUILDING); // valmis portti on auki vain omistajan puolelle
+  w.news.push({ kind: 'done', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }
 
 /** Vie työmaita eteenpäin sen mukaan, ketkä tällä askeleella rakensivat. */
@@ -66,13 +64,40 @@ export function stepConstruction(w: World, crews: Map<number, { workers: number;
   for (const b of w.buildings) {
     b.builders = 0;
     const crew = crews.get(b.id);
-    if (!crew || b.done) continue;
+    if (!crew) continue;
     b.builders = crew.workers + crew.kings;
     const rate = (crew.workers > 0 ? 1 + (crew.workers - 1) * HELPER_RATE : 0) + crew.kings * KING_RATE;
+    if (b.done) { repair(w, b, rate); continue; }
     const part = Math.min(1 - b.progress, rate / (BUILDINGS[b.kind].seconds * TPS));
     b.progress += part;
     b.hp = Math.min(b.maxHp, b.hp + b.maxHp * (1 - START_HP) * part);
     if (b.progress >= 1 - 1e-9) finishBuilding(w, b);
+  }
+}
+
+// ---- Korjaaminen ----
+
+export const isDamaged = (b: Building): boolean => b.done && b.hp > 0 && b.hp < b.maxHp;
+/** Täyden korjauksen hinta ja kesto sekunteina. Cannon tower on archer tower päivityksineen. */
+function repairInfo(kind: BuildingKind): { cost: Cost; seconds: number } {
+  const { cost, seconds } = BUILDINGS[kind === 'cannonTower' ? 'archerTower' : kind], more = kind === 'cannonTower' ? CANNON_UPGRADE : { cost: { gold: 0, wood: 0 }, seconds: 0 };
+  return { cost: { gold: (cost.gold + more.cost.gold) * REPAIR.cost, wood: (cost.wood + more.cost.wood) * REPAIR.cost }, seconds: (seconds + more.seconds) * REPAIR.time };
+}
+/** Onko varaa jatkaa. Korjaus maksetaan sitä mukaa kuin se etenee. */
+export function canRepair(p: Cost, kind: BuildingKind): boolean {
+  const { cost } = repairInfo(kind);
+  return (p.gold >= 1 || cost.gold === 0) && (p.wood >= 1 || cost.wood === 0);
+}
+
+function repair(w: World, b: Building, rate: number): void {
+  const p = w.players[b.owner], { cost, seconds } = repairInfo(b.kind), part = Math.min(1 - b.hp / b.maxHp, rate / (seconds * TPS));
+  if (b.hp <= 0 || !canRepair(p, b.kind)) return;
+  b.hp = Math.min(b.maxHp, b.hp + b.maxHp * part);
+  if (b.maxHp - b.hp < 1e-6) b.hp = b.maxHp;
+  for (const k of ['gold', 'wood'] as const) {
+    b.owed[k] += cost[k] * part;
+    const pay = Math.min(p[k], Math.floor(b.owed[k] + 1e-9));
+    b.owed[k] -= pay; p[k] -= pay;
   }
 }
 
@@ -82,9 +107,9 @@ export function removeDestroyed(w: World): void {
   if (gone.length === 0) return;
   w.buildings = w.buildings.filter((b) => b.hp > 0);
   for (const b of gone) {
-    for (const t of tilesOf(b)) w.owner[t] = 0;
-    changeTerrain(w, tilesOf(b), T.GRASS, b.team === 0);
-    w.news.push({ kind: 'destroyed', team: b.team, what: b.kind, at: centreOf(b), unitId: 0 });
+    for (const t of tilesOf(b)) w.occupied[t] = 0;
+    changeTerrain(w, tilesOf(b), T.GRASS, b.owner);
+    w.news.push({ kind: 'destroyed', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
   }
 }
 
@@ -93,84 +118,91 @@ export function removeDestroyed(w: World): void {
 const MAX_LEVEL = 3;
 const isUpgrade = (k: ProductKind): k is UpgradeKind => k in UPGRADES;
 
-/** Pelaajan valmis rakennus. */
-export const hasBuilding = (w: World, kind: BuildingKind): boolean => w.buildings.some((b) => b.team === 0 && b.done && b.kind === kind);
+/** Onko pelaajalla valmis rakennus tätä lajia. */
+const hasBuilding = (w: World, owner: PlayerId, kind: BuildingKind): boolean => w.buildings.some((b) => b.owner === owner && b.done && b.kind === kind);
 
-/** Puuttuva edellytys. Rakennuksista tiedetään aina, joten tämä ei paljasta mitään. */
-export function missingFor(w: World, kind: BuildingKind): BuildingKind | null {
+/** Puuttuva edellytys. Omista rakennuksista tiedetään aina, joten tämä ei paljasta mitään. */
+export function missingFor(w: World, owner: PlayerId, kind: BuildingKind): BuildingKind | null {
   const need = kind === 'cannonTower' ? CANNON_UPGRADE.requires : BUILDINGS[kind].requires;
-  return need && !hasBuilding(w, need) ? need : null;
+  return need && !hasBuilding(w, owner, need) ? need : null;
 }
 
-export const foodCap = (w: World): number =>
-  Math.min(FOOD_MAX, w.buildings.reduce((sum, b) => sum + (b.team === 0 && b.done ? BUILDINGS[b.kind].food : 0), 0));
-export const queuedFood = (w: World): number =>
-  w.buildings.reduce((sum, b) => sum + b.queue.reduce((s, q) => s + (isTrainable(q.kind) ? TRAINING[q.kind].food : 0), 0), 0);
-
-const queued = (w: World, kind: ProductKind): number => w.buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === kind).length, 0);
+export const foodCap = (w: World, owner: PlayerId): number =>
+  Math.min(FOOD_MAX, w.buildings.reduce((sum, b) => sum + (b.owner === owner && b.done ? BUILDINGS[b.kind].food : 0), 0));
+const queueOf = (w: World, owner: PlayerId): Product[] => w.buildings.flatMap((b) => (b.owner === owner ? b.queue : []));
+export const queuedFood = (w: World, owner: PlayerId): number => queueOf(w, owner).reduce((sum, q) => sum + (isTrainable(q.kind) ? TRAINING[q.kind].food : 0), 0);
+const queued = (w: World, owner: PlayerId, kind: ProductKind): number => queueOf(w, owner).filter((q) => q.kind === kind).length;
 
 interface Offer { cost: Cost; food: number; seconds: number; requires?: BuildingKind }
 
 function offerOf(w: World, b: Building, kind: ProductKind): Offer | 'notPossible' | 'limit' {
   if (!BUILDINGS[b.kind].makes.includes(kind)) return 'notPossible';
   if (kind === 'cannonTower') return b.queue.length > 0 ? 'limit' : { ...CANNON_UPGRADE, food: 0 };
+  const p = w.players[b.owner];
   if (isUpgrade(kind)) {
-    const level = w.upgrades[kind];
-    return level >= MAX_LEVEL || queued(w, kind) > 0 ? 'limit' : { ...UPGRADES[kind][level], food: 0 }; // yksi taso kerrallaan
+    const level = p.upgrades[kind];
+    return level >= MAX_LEVEL || queued(w, p.id, kind) > 0 ? 'limit' : { ...UPGRADES[kind][level], food: 0 }; // yksi taso kerrallaan
   }
-  const info = trainInfo(kind, w.factions[0]);
-  return info.faction && info.faction !== w.factions[0] ? 'notPossible' : info;
+  const info = trainInfo(kind, p.faction);
+  return info.faction && info.faction !== p.faction ? 'notPossible' : info;
 }
 
+/** Pelaajan joukot, jotka hän itse tuntee: kaukaisen kuolema ei saa näkyä siitä, että raja väljenee. */
+const countOf = (w: World, owner: PlayerId, kind: UnitKind): number => {
+  const b = w.players[owner].belief;
+  return (b ? [...b.ghosts.values()].filter((g) => !g.lost && !g.thrall && g.kind === kind) : w.units.filter((u) => u.owner === owner && u.kind === kind)).length + queued(w, owner, kind as ProductKind);
+};
+
 /** used = ruoka, jonka pelaaja tietää olevan käytössä, jono mukaan lukien. */
-export function canTrain(w: World, buildingId: number, kind: ProductKind, used: number): TrainResult {
-  const b = w.buildings.find((o) => o.id === buildingId && o.team === 0);
+export function canTrain(w: World, owner: PlayerId, buildingId: number, kind: ProductKind, used: number): TrainResult {
+  const p = w.players[owner], b = w.buildings.find((o) => o.id === buildingId && o.owner === owner);
   if (!b || !b.done) return 'notPossible';
   const offer = offerOf(w, b, kind);
   if (offer === 'notPossible') return offer;
-  if (offer !== 'limit' && offer.requires && !hasBuilding(w, offer.requires)) return 'requires';
+  if (offer !== 'limit' && offer.requires && !hasBuilding(w, owner, offer.requires)) return 'requires';
   if (offer === 'limit') return offer;
+  if (kind === 'decoy' && countOf(w, owner, kind) >= DECOY_MAX) return 'limit';
   if (kind === 'minicommander') {
-    const now = w.units.filter((u) => u.team === 0 && u.kind === kind).length + queued(w, kind);
-    if (now >= w.buildings.filter((o) => o.team === 0 && o.done && o.kind === 'main').length) return 'limit';
+    if (countOf(w, owner, kind) >= w.buildings.filter((o) => o.owner === owner && o.done && o.kind === 'main').length) return 'limit';
   }
   if (b.queue.length >= QUEUE_MAX) return 'queueFull';
-  if (w.gold < offer.cost.gold) return 'gold';
-  if (w.wood < offer.cost.wood) return 'wood';
-  if (offer.food > 0 && used + offer.food > foodCap(w)) return 'food';
+  if (p.gold < offer.cost.gold) return 'gold';
+  if (p.wood < offer.cost.wood) return 'wood';
+  if (offer.food > 0 && used + offer.food > foodCap(w, owner)) return 'food';
   return 'ok';
 }
 
-export function train(w: World, buildingId: number, kind: ProductKind, used: number): TrainResult {
-  const answer = canTrain(w, buildingId, kind, used);
+export function train(w: World, owner: PlayerId, buildingId: number, kind: ProductKind, used: number): TrainResult {
+  const answer = canTrain(w, owner, buildingId, kind, used);
   if (answer !== 'ok') return answer;
-  const b = w.buildings.find((o) => o.id === buildingId)!, offer = offerOf(w, b, kind) as Offer;
-  w.gold -= offer.cost.gold;
-  w.wood -= offer.cost.wood;
+  const p = w.players[owner], b = w.buildings.find((o) => o.id === buildingId)!, offer = offerOf(w, b, kind) as Offer;
+  p.gold -= offer.cost.gold;
+  p.wood -= offer.cost.wood;
   b.queue.push({ kind, left: offer.seconds * TPS, total: offer.seconds * TPS, cost: offer.cost });
   return 'ok';
 }
 
-export function cancelTrain(w: World, buildingId: number, index: number): void {
-  const b = w.buildings.find((o) => o.id === buildingId && o.team === 0);
+export function cancelTrain(w: World, owner: PlayerId, buildingId: number, index: number): void {
+  const p = w.players[owner], b = w.buildings.find((o) => o.id === buildingId && o.owner === owner);
   if (!b || !Number.isInteger(index) || index < 0 || index >= b.queue.length) return;
   const [q] = b.queue.splice(index, 1);
-  w.gold += q.cost.gold;
-  w.wood += q.cost.wood;
+  p.gold += q.cost.gold;
+  p.wood += q.cost.wood;
 }
 
 /** Vie jonoja eteenpäin. Palauttaa tällä askeleella valmistuneet joukot ja rakennukset, joista ne tulevat. */
-export function stepTraining(w: World): { kind: TrainableKind; from: Rect }[] {
-  const out: { kind: TrainableKind; from: Rect }[] = [];
+export function stepTraining(w: World): { kind: TrainableKind; from: Building }[] {
+  const out: { kind: TrainableKind; from: Building }[] = [];
   for (const b of w.buildings) {
     const q = b.queue[0];
     if (!q || b.hp <= 0 || --q.left > 0) continue;
     b.queue.shift();
     if (q.kind === 'cannonTower') becomeCannon(w, b);
     else if (isUpgrade(q.kind)) {
-      w.upgrades[q.kind]++;
-      refreshPower(w);
-      w.news.push({ kind: 'researched', team: 0, what: b.kind, research: q.kind, at: centreOf(b), unitId: 0 });
+      const p = w.players[b.owner];
+      p.upgrades[q.kind]++;
+      refreshPower(p);
+      w.news.push({ kind: 'researched', owner: b.owner, what: b.kind, research: q.kind, at: centreOf(b), unitId: 0 });
     } else out.push({ kind: q.kind, from: b });
   }
   return out;
@@ -183,5 +215,5 @@ function becomeCannon(w: World, b: Building): void {
   b.maxHp = max;
   b.kind = 'cannonTower';
   b.cool = 0; b.target = 0;
-  w.news.push({ kind: 'done', team: b.team, what: b.kind, at: centreOf(b), unitId: 0 });
+  w.news.push({ kind: 'done', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }

@@ -11,7 +11,7 @@ import { parseSettings } from '../src/ui/settings';
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked',
-  fight: false, returnHome: false, job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, ...o,
+  fight: false, returnHome: false, job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 
 describe('valinta', () => {

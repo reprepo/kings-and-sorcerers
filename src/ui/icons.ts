@@ -1,7 +1,8 @@
 // Pienet kuvat ja hintamerkinnät.
 import { h, setAttr } from './dom';
 import type { Shortage } from './economy';
-import { buildingIcon, unitIcon } from '../render/icons';
+import { buildingIcon, magicIcon, unitIcon, type MagicIcon } from '../render/icons';
+import { T } from '../sim/types';
 import type { BuildingKind, Faction, ProductKind, UnitKind } from '../sim/types';
 
 export type IconName = 'gold' | 'wood' | 'food';
@@ -32,6 +33,22 @@ export function productPicture(k: ProductKind, f: Faction): HTMLElement | null {
   if (k !== 'weapons' && k !== 'armor') return unitPicture(k, f);
   const el = h('span', { class: 'kuva', 'aria-hidden': 'true' });
   el.innerHTML = `<svg viewBox="0 0 16 16">${TOOLS[k]}</svg>`;
+  return el;
+}
+
+export const magicPicture = (k: MagicIcon): HTMLElement | null => picture(magicIcon(k));
+
+const GROUNDS: Record<number, string> = {
+  [T.GRASS]: '<path d="M3 12c.4-2 .2-3-.8-4.6M4.6 12c0-2.200.5-3.600 1.800-5M9.600 12.600c.2-1.600 0-2.600-.8-4M11.400 12.600c0-2 .6-3.200 2-4.400" fill="none" stroke="#4d6132" stroke-width="1.300" stroke-linecap="round"/>',
+  [T.FOREST]: `<path d="M8 1.6l4.600 6.800H10l3.400 4.200H2.600L6 8.400H3.400z" fill="#5f7a3c" ${INK}/><path d="M8 12.600v2.400" stroke="#3b2a1a" stroke-width="1.800"/>`,
+  [T.MOUNTAIN]: `<path d="M1 13.400L6.200 4l3 4.600 1.800-2.400 4 7.200z" fill="#a39a8c" ${INK}/><path d="M6.200 4l1.600 4-1.400-.6-1.600 1.200z" fill="#f3efe4"/>`,
+  [T.WATER]: '<rect x="1" y="1" width="14" height="14" rx="2" fill="#7fa9b5"/><path d="M2.400 6c1.400-1.600 2.800-1.600 4.200 0s2.800 1.600 4.200 0 2.200-1.400 2.800-.8M2.400 10.600c1.400-1.600 2.800-1.600 4.200 0s2.800 1.600 4.200 0 2.200-1.400 2.800-.8" fill="none" stroke="#23434d" stroke-width="1.200" stroke-linecap="round"/>',
+  [T.BRIDGE]: `<rect x="1" y="1" width="14" height="14" rx="2" fill="#7fa9b5"/><path d="M1 5h14v6H1z" fill="#a8743f" ${INK}/><path d="M4 5v6M7 5v6M10 5v6M13 5v6" stroke="#3b2a1a" stroke-width="1"/>`,
+  [T.UNKNOWN]: '<rect x="1.700" y="1.700" width="12.600" height="12.600" rx="2" fill="#f3e8cc" stroke="#3b2a1a" stroke-width="1.300" stroke-dasharray="2.400 2"/>',
+};
+export function terrainPicture(t: number): HTMLElement {
+  const el = h('span', { class: 'kuva', 'aria-hidden': 'true' });
+  el.innerHTML = `<svg viewBox="0 0 16 16">${GROUNDS[t] ?? ''}</svg>`;
   return el;
 }
 

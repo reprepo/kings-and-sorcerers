@@ -1,20 +1,25 @@
-// Käskyn muodostaminen, vastaanottaminen ja vaiheiden eteneminen. Sama koodi palvelee pelaajaa ja vihollista.
+// Käskyn muodostaminen, vastaanottaminen ja vaiheiden eteneminen. Sama koodi palvelee kaikkia pelaajia.
+import { isDamaged } from './buildings';
 import { BUILDINGS } from './data';
 import { goHome, halt, lookAround, stampBuildings } from './movement';
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
-import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, type CommandSpec, type UnitKind, type Vec } from './types';
+import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
 import { flies, isArmed } from './units';
-import { dist, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
+import { dist, knowsGround, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, chooseTree, gatherSpot, mineAt } from './workers';
+
+/** Hallittu joukko ei tottele omistajaansa, mutta tämä luulee sen saaneen käskyn. Siksi käsky menee varjolle.
+ *  Muuten käsky vaikuttaa vain yksikköön itseensä, joten sen voi antaa myös jäljennökselle. */
+const redirected = (u: Unit, order: Order): Unit => (u.thrall && order.by !== u.master ? u.thrall.shadow : u);
 
 /** Käskyn saaja sellaisena kuin käskijä sen tuntee. */
 export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 
-type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId'> & { kind: CommandSpec['kind'] };
+type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId' | 'spell'> & { kind: CommandSpec['kind'] };
 
-/** Työkäskyn kohde. null = käsky ei tarkoita mitään. */
-export function workTarget(w: World, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
+/** Työkäskyn kohde. null = käsky ei tarkoita mitään. Loitsun paikan täyttää belief: se on kohteen paikka pelaajan tiedon mukaan. */
+export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
   const p = spec.points[0];
   if (spec.kind === 'gather' && p) {
     const x = Math.floor(p.x), y = Math.floor(p.y);
@@ -30,9 +35,14 @@ export function workTarget(w: World, spec: StepSpec, chart: Uint8Array): { gathe
     return spec.points.length > 1 ? { site, at, tiles: spec.points.map(vec) } : { site, at };
   }
   if (spec.kind === 'assist') {
-    const b = w.buildings.find((o) => o.id === spec.buildingId && o.team === 0 && !o.done);
+    const b = w.buildings.find((o) => o.id === spec.buildingId && o.owner === owner && !o.done);
     if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
   }
+  if (spec.kind === 'repair') {
+    const b = w.buildings.find((o) => o.id === spec.buildingId && o.owner === owner && isDamaged(o));
+    if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
+  }
+  if (spec.kind === 'cast' && p && spec.spell) return { at: p };
   return null;
 }
 
@@ -40,19 +50,21 @@ export function workTarget(w: World, spec: StepSpec, chart: Uint8Array): { gathe
 export const stepSpecs = (spec: CommandSpec): StepSpec[] =>
   [...(spec.kind === 'none' || spec.kind === 'stop' ? [] : [spec]), ...(spec.then ?? [])];
 
-export function makeOrder(w: World, spec: CommandSpec, group: Addressee[], chart: Uint8Array): Order {
-  const from = vec(w.commanders[group[0] && w.byId.get(group[0].id)?.team === 1 ? 1 : 0]);
-  const order: Order = { seq: w.nextSeq++, kind: spec.kind, append: spec.append === true, steps: [], chart, from };
+/** seq annetaan vain, kun käsky korvaa toisen: väärennetyllä on alkuperäisen numero. */
+export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: Addressee[], chart: Uint8Array, seq = w.nextSeq++): Order {
+  const from = vec(w.players[owner].king);
+  const order: Order = { seq, by: owner, kind: spec.kind, append: spec.append === true, steps: [], chart, from };
   let at = group; // missä joukko on, kun vaihe alkaa
   for (const one of stepSpecs(spec)) {
     const walk = one.kind === 'move' || one.kind === 'attack';
-    const work = walk ? null : workTarget(w, one, chart);
+    const work = walk ? null : workTarget(w, owner, one, chart);
     if (!walk && !work) continue;
     const t: Targets = work ? { points: [work.at], slots: new Map(group.map((g) => [g.id, work.at])), dest: work.at } : orderTargets(one.points, at, chart);
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
-      strength: one.strength, targetId: one.kind === 'attack' ? one.targetId ?? 0 : 0, chart, from,
+      strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' ? one.targetId ?? 0 : 0, chart, from,
     };
+    if (one.kind === 'cast') step.spell = one.spell;
     if (one.fight !== undefined) step.fight = one.fight;
     if (work?.gather) step.gather = work.gather;
     if (work?.site) step.site = work.site;
@@ -115,9 +127,13 @@ function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<numbe
   return slots;
 }
 
+/** Työ: hallittu ei tee sitä isännälleen. */
+const isWork = (s: Pick<Step, 'kind'>): boolean => s.kind !== 'move' && s.kind !== 'attack' && s.kind !== 'cast';
+/** Tekeekö yksikkö vaiheen. held = vihollisen yksikkö, joka on hallinnassa. */
+export const willDo = (kind: UnitKind, held: boolean, step: Pick<Step, 'kind'>): boolean => canDo(kind, step) && !(held && isWork(step));
 /** Osaako yksikkö tehdä vaiheen. Muut ohittavat sen. */
 export const canDo = (kind: UnitKind, step: Pick<Step, 'kind'>): boolean =>
-  step.kind === 'move' || step.kind === 'attack' || kind === 'worker' || (kind === 'commander' && step.kind !== 'gather');
+  step.kind === 'move' || step.kind === 'attack' || (step.kind === 'cast' ? kind === 'sorcerer' : kind === 'worker' || (kind === 'commander' && step.kind !== 'gather'));
 
 /**
  * Yksikkö saa käskyn. Asetukset seurataan liikekäskyistä erikseen. Vaiheiden säännöt, kun lähetit tulevat eri järjestyksessä:
@@ -125,7 +141,8 @@ export const canDo = (kind: UnitKind, step: Pick<Step, 'kind'>): boolean =>
  * - Lisätty käsky menee jonossa vanhempien perään ja uudempien eteen. Jo alkanutta vaihetta se ei keskeytä.
  * - Jos uudempi vaihe on jo alkanut, korvaavan käskyn omat vaiheet jäävät tekemättä.
  */
-export function receiveOrder(w: World, u: Unit, order: Order): void {
+export function receiveOrder(w: World, given: Unit, order: Order): void {
+  const u = redirected(given, order);
   if (u.received.has(order.seq)) return;
   u.received.add(order.seq);
   if (order.stance !== undefined && order.seq > u.stanceSeq) { u.stance = order.stance; u.stanceSeq = order.seq; resetFight(u); }
@@ -134,7 +151,7 @@ export function receiveOrder(w: World, u: Unit, order: Order): void {
   if (homeNews) { u.returnHome = order.returnHome!; u.homeSeq = order.seq; }
   if (order.burrow !== undefined && u.kind === 'mole' && order.seq > u.burrowSeq) { u.wantBurrow = order.burrow; u.autoDig = false; u.burrowSeq = order.seq; }
   if (u.rooted) return;
-  const steps = order.steps.filter((s) => canDo(u.kind, s));
+  const steps = order.steps.filter((s) => willDo(u.kind, u.thrall !== null, s));
 
   if (order.kind !== 'stop' && order.steps.length === 0) {
     // Käskynsä jo täyttänyt joukko noudattaa muuttunutta asetusta heti.
@@ -159,17 +176,17 @@ export function receiveOrder(w: World, u: Unit, order: Order): void {
     if (steps.length === 0 || (u.current && u.current.kind !== 'gather')) return;
     drop(u);
   }
-  if (!startQueued(w, u) && u.nav !== w.foe) { adoptChart(w, u, order.chart); }
+  if (!startQueued(w, u) && !knowsGround(w, u)) adoptChart(w, u, order.chart);
 }
 
 /** Lopettaa sen, mitä yksikkö on tekemässä. Jono ja jatkuva keruu jäävät. */
-function drop(u: Unit): void {
+export function drop(u: Unit): void {
   resetFight(u);
   u.blocked = false; u.blockedAhead = null;
   u.pauseUntil = 0;
   u.rejected.clear();
   u.active = null; u.current = null; u.finished = null; u.stepDone = false;
-  u.build = null; u.worked = 0; u.spot = null; u.misses = 0; u.restUntil = 0;
+  u.build = null; u.castWait = 0; u.fleeUntil = 0; u.worked = 0; u.spot = null; u.misses = 0; u.restUntil = 0;
   u.post = vec(u);
 }
 
@@ -195,7 +212,7 @@ function startQueued(w: World, u: Unit): boolean {
 
 /** Käskyn kartta korvaa sen, mitä yksikkö luuli, ja ympärille katsotaan heti. */
 function adoptChart(w: World, u: Unit, chart: Uint8Array): void {
-  if (u.nav !== w.foe) { u.nav.set(chart); stampBuildings(w, u.nav); }
+  if (!knowsGround(w, u)) { u.nav.set(chart); stampBuildings(w, u); }
   u.claimed = chart;
   u.navTile = -1;
   lookAround(w, u);
@@ -206,6 +223,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   if (step.fight !== undefined && step.seq >= u.fightSeq) { u.fight = step.fight; u.fightSeq = step.seq; }
   if (step.gather && u.queue.length > 0) { u.gather = { ...step.gather }; return false; } // työ, johon palataan jonon jälkeen
   if (step.kind === 'assist' && !w.buildings.some((b) => b.id === step.site!.id && !b.done)) return false;
+  if (step.kind === 'repair' && !w.buildings.some((b) => b.id === step.site!.id && isDamaged(b))) return false;
   if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
   u.current = step;
 
@@ -237,11 +255,12 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
 function startWork(w: World, u: Unit, step: Step): Vec | null {
   if (step.site) {
     u.build ??= beginBuild(w, u, step.site, undefined);
+    if (step.kind === 'repair') u.build!.repair = true;
     return (u.spot = buildSpot(w, u));
   }
   u.gather = { ...step.gather! };
   if (u.gather.kind === 'wood') u.gather.tile = chooseTree(w, u, u.gather.tile) ?? u.gather.tile;
-  if (u.carrying && nearestDrop(w, u, u.carrying)) return null; // ensin kuorma perille
+  if (u.carrying && nearestDrop(w, u.owner, u, u.carrying)) return null; // ensin kuorma perille
   return (u.spot = gatherSpot(w, u));
 }
 

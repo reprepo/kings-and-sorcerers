@@ -59,17 +59,23 @@ export class Input {
     e.preventDefault(); // ei tekstin maalausta eikä keskinapin vieritystilaa
     if (e.button === 1) { this.middle = { x: e.clientX, y: e.clientY }; return; }
     if (m.isOver) return;
+    if (m.editor) { // muokkaustila saa napit, vieritys ja zoomaus toimivat kuten aina
+      if (e.button === 0) m.editor.down(e.clientX, e.clientY);
+      else if (e.button === 2) m.editor.cancelStroke();
+      return;
+    }
     if (e.button === 0) {
       if (isRepeat(this.lastOrder, e)) return; // tuplaklikkauksen toinen puolikas ei saa poistaa valintaa eikä toistaa käskyä
-      if (m.isPlacing || m.aim) {
+      if (m.isPlacing || m.aim || m.isPicking) {
         if (m.isPlacing) m.placeDown(e.clientX, e.clientY, e.shiftKey);
+        else if (m.isPicking) m.pickAt(e.clientX, e.clientY, e.shiftKey);
         else m.commandAt(e.clientX, e.clientY, m.aim!, e.shiftKey);
         this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
       } else this.box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
     } else if (e.button === 2) {
       if (m.isDrawing) { m.stopDrawing(); return; } // ensin perutaan vain kesken oleva veto
       // Shiftin kanssa oikea klikkaus jatkaa jonoa, vaikka tähtäys olisi yhä päällä.
-      if ((m.aim || m.isPlacing) && !e.shiftKey) m.cancelAim();
+      if ((m.aim || m.isPlacing || m.isPicking) && !e.shiftKey) m.cancelAim();
       else m.commandAt(e.clientX, e.clientY, 'smart', e.shiftKey);
     }
   };
@@ -91,7 +97,8 @@ export class Input {
     // Napin nosto voi jäädä kuulematta, jos se tapahtui ikkunan ulkopuolella.
     if (this.middle && !(e.buttons & 4)) this.middle = null;
     if (this.box && !(e.buttons & 1)) { this.box = null; this.match.setDragBox(null); }
-    if (!(e.buttons & 1)) this.match.stopDrawing();
+    if (!(e.buttons & 1)) { this.match.stopDrawing(); this.match.editor?.up(); }
+    else this.match.editor?.move(e.clientX, e.clientY);
     if (this.middle) {
       this.match.panBy(this.middle.x - e.clientX, this.middle.y - e.clientY);
       this.middle = { x: e.clientX, y: e.clientY };
@@ -108,6 +115,7 @@ export class Input {
 
   private onUp = (e: MouseEvent): void => {
     if (e.button === 1) this.middle = null;
+    if (e.button === 0) this.match.editor?.up();
     if (e.button === 0 && this.match.isDrawing) { this.match.placeUp(e.clientX, e.clientY, e.shiftKey); return; }
     if (e.button !== 0 || !this.box) return;
     this.box.x1 = e.clientX; this.box.y1 = e.clientY;
@@ -143,6 +151,16 @@ export class Input {
       return;
     }
     if (m.isOver) return;
+    if (m.editor) { // joukkoja ei käsketä vahingossa, kun piirretään
+      const k = e.key.toLowerCase();
+      if (k === 'z' && e.ctrlKey) m.editor.undo();
+      else if (e.ctrlKey || e.repeat) return;
+      else if (k === 'p') m.togglePause();
+      else if (k === '+' || k === '-') m.stepSpeed(k === '+' ? 1 : -1);
+      else return;
+      e.preventDefault();
+      return;
+    }
 
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
     if (digit) {
@@ -171,6 +189,10 @@ export class Input {
       case 'r': m.idleWorker(); break;
       case 'h': m.toggleReturn(); break;
       case 'w': m.selectCommander(); break;
+      case 't': m.castAim('mindControl'); break;
+      case 'y': m.castAim('veil'); break;
+      case 'u': m.castAim('cloak'); break;
+      case 'k': m.repairAim(); break;
       case 'p': m.togglePause(); break;
       case '+': m.stepSpeed(1); break;
       case '-': m.stepSpeed(-1); break;
@@ -197,6 +219,7 @@ export class Input {
     this.box = null;
     this.match.setDragBox(null);
     this.match.stopDrawing();
+    this.match.editor?.up();
     this.shift = false;
     this.match.clearQueue();
   };

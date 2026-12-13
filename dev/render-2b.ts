@@ -4,7 +4,7 @@ import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, typ
 
 const N = MAP_SIZE;
 export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd'];
-interface Kit {
+export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
   foe: (kind: UnitKind, x: number, y: number, hp?: number) => EnemyView;
@@ -12,7 +12,7 @@ interface Kit {
   build: (kind: BuildingKind, x: number, y: number, progress?: number, hp?: number, builders?: number) => BuildingView;
   movers: { u: OwnView | EnemyView; path: (t: number) => Vec }[];
 }
-interface Extra { after: ((t: number) => void) | null; hits: ((tick: number) => HitView[]) | null }
+export interface Extra { after: ((t: number) => void) | null; hits: ((tick: number) => HitView[]) | null }
 const KINDS: UnitKind[] = ['commander', 'minicommander', 'worker', 'scout', 'messenger', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'spy', 'mole'];
 
 /** Muurikuvio merkkeinä: # muuri, G portti, S scout tower, A archer tower, C cannon tower (vasen yläruutu). */

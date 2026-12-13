@@ -3,7 +3,7 @@ import { waveKinds } from '../src/sim/enemy';
 import { generateMap } from '../src/sim/mapgen';
 import { findPath } from '../src/sim/path';
 import { centreOf, rectDist, tilesOf } from '../src/sim/places';
-import { createScenario } from '../src/sim/scenario';
+import { createScenario, practice } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { T, TPS, idx, type UnitKind, type Vec } from '../src/sim/types';
 import type { Building, Unit } from '../src/sim/world';
@@ -11,7 +11,7 @@ import { arena, gap, type Arena } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
 function near(a: Arena, x: number, y: number): void {
-  const k = a.w.commanders[0];
+  const k = a.me.king;
   k.x = k.post.x = x; k.y = k.post.y = y; k.stance = 'dontAttack';
   a.run(1);
 }
@@ -42,7 +42,7 @@ describe('rakennusten kimppuun', () => {
     expect(farm.hp).toBeGreaterThan(300);
     a.until(() => farm.hp <= 0, 3000);
     a.until(() => us.every((u) => !u.active), 200);
-    expect(a.w.terrain[idx(46, 40)]).toBe(T.GRASS);
+    expect(a.w.ground[0][idx(46, 40)]).toBe(T.GRASS);
     expect(a.texts()).toContain('Vihollisen rakennus tuhoutui: maatila.');
   });
 
@@ -109,18 +109,18 @@ describe('rakennusten kimppuun', () => {
 describe('vihollisen tukikohta', () => {
   it('on jokaisella kartalla ehjä: rakennukset, torneja, muuria ja portti, ja kuninkaan luo pääsee', () => {
     for (let i = 0; i < 60; i++) {
-      const seed = `linna${i}`, s = createScenario(seed, i % 2 ? 'brute' : 'noble'), w = s.world, m = generateMap(seed);
+      const seed = `linna${i}`, s = createScenario(practice(seed, i % 2 ? 'brute' : 'noble')), w = s.world, m = generateMap(seed);
       const count = (k: string): number => w.buildings.filter((b) => b.kind === k && b.team === 1 && b.done).length;
       expect([count('main'), count('barracks')], seed).toEqual([1, 1]);
       expect(count('farm'), seed).toBeGreaterThanOrEqual(2);
       expect(count('archerTower') + count('cannonTower'), seed).toBeGreaterThanOrEqual(2);
       expect(count('wall') + count('gate'), seed).toBeGreaterThanOrEqual(6);
       expect(count('gate'), seed).toBeGreaterThanOrEqual(1);
-      expect(w.terrain.includes(T.KEEP)).toBe(false);
-      expect(w.buildings.every((b) => tilesOf(b).every((t) => w.terrain[t] === T.BUILDING)), seed).toBe(true); // portti on pelaajalle kiinni
-      expect(w.units.filter((u) => w.foe[idx(Math.floor(u.x), Math.floor(u.y))] === T.BUILDING).map((u) => u.kind), seed).toEqual([]);
-      const king = w.commanders[1], bridge = m.sites.find((x) => x.real)!;
-      expect(findPath(w.terrain, bridge.near, king).at(-1), seed).toBe(idx(Math.floor(king.x), Math.floor(king.y)));
+      expect(w.ground[0].includes(T.KEEP)).toBe(false);
+      expect(w.buildings.every((b) => tilesOf(b).every((t) => w.ground[0][t] === T.BUILDING)), seed).toBe(true); // portti on pelaajalle kiinni
+      expect(w.units.filter((u) => w.ground[1][idx(Math.floor(u.x), Math.floor(u.y))] === T.BUILDING).map((u) => u.kind), seed).toEqual([]);
+      const king = w.players[1].king, bridge = m.sites.find((x) => x.real)!;
+      expect(findPath(w.ground[0], bridge.near, king).at(-1), seed).toBe(idx(Math.floor(king.x), Math.floor(king.y)));
     }
   }, 20_000); // 60 karttaa: yksinään noin 2 s, mutta muiden testien rinnalla moninkertaisesti
 
@@ -166,7 +166,7 @@ describe('vihollisen tukikohta', () => {
     b.mole.burrowed = b.mole.wantBurrow = true;     // oma kaukainen M.O.L.E menee maan alle
     b.mole.post.x = 45.5;
     b.spy.exposedUntil = 1e9;                       // ja vakooja paljastuu
-    x.w.upgrades.weapons = y.w.upgrades.weapons = 1;
+    x.me.upgrades.weapons = y.me.upgrades.weapons = 1;
     for (let i = 0; i < 200; i++) { x.run(1); y.run(1); expect(x.view()).toEqual(y.view()); }
     expect(x.w.trails.length).toBeGreaterThan(0);
   });
@@ -187,7 +187,7 @@ describe('hyökkäykset ja muurit', () => {
     const size = (barracks: boolean): number => {
       const a = arena();
       if (barracks) a.raise('barracks', 75, 75, 1);
-      a.s.waves.count = 6; a.s.waves.nextAt = 1;
+      a.s.scripts[0].waves.count = 6; a.s.scripts[0].waves.nextAt = 1;
       a.run(1);
       return a.w.units.filter((u) => u.team === 1 && u.kind !== 'commander').length;
     };
@@ -202,9 +202,9 @@ describe('hyökkäykset ja muurit', () => {
   }
   const attack = (a: Arena): Unit[] => {
     a.raise('barracks', 75, 75, 1);
-    a.s.waves.nextAt = 1; a.s.waves.count = 3;
+    a.s.scripts[0].waves.nextAt = 1; a.s.scripts[0].waves.count = 3;
     a.run(1);
-    a.s.waves.nextAt = Infinity;
+    a.s.scripts[0].waves.nextAt = Infinity;
     return a.w.units.filter((u) => u.team === 1 && u.kind !== 'commander');
   };
 
@@ -240,9 +240,9 @@ describe('hyökkäykset ja muurit', () => {
     near(a, 80.5, 12.5);
     a.raise('barracks', 75, 75, 1);
     a.w.tick = 20 * 60 * TPS;
-    a.s.waves.count = 6; a.s.waves.nextAt = 1;
+    a.s.scripts[0].waves.count = 6; a.s.scripts[0].waves.nextAt = 1;
     a.run(1);
-    a.s.waves.nextAt = Infinity;
+    a.s.scripts[0].waves.nextAt = Infinity;
     const all = a.w.units.filter((u) => u.team === 1), mole = all.find((u) => u.kind === 'mole')!, cat = all.find((u) => u.kind === 'catapult')!;
     a.run(40);
     expect(mole.burrowed).toBe(true);
@@ -257,12 +257,12 @@ describe('hyökkäykset ja muurit', () => {
 
 it('koko ottelu etenee kummallakin factionilla ilman virheitä, ja joukot pysyvät sallituilla ruuduilla', () => {
   for (const faction of ['brute', 'noble'] as const) {
-    const s = createScenario('pitkä', faction), w = s.world;
-    w.commanders[0].hp = 1e9;
+    const s = createScenario(practice('pitkä', faction)), w = s.world;
+    w.players[0].king.hp = 1e9;
     for (let i = 0; i < 25 * 60 * TPS; i++) {
       stepScenario(s);
       if (i % 50 === 0) for (const u of w.units) {
-        const t = w.foe[idx(Math.floor(u.x), Math.floor(u.y))];
+        const t = w.ground[1][idx(Math.floor(u.x), Math.floor(u.y))];
         if (u.kind === 'flyingWagon' || u.burrowed) continue;
         if (t !== T.GRASS && t !== T.BRIDGE && t !== T.GATE) throw new Error(`${u.kind} ruudussa ${t}`);
       }

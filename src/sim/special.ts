@@ -3,15 +3,15 @@ import { follow, halt, plan } from './movement';
 import { openTo, walkable } from './path';
 import { centreOfTile, rectDist, ringSpot } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, idx, type Vec } from './types';
-import { BURROW_TICKS, EMERGE, SPY_EXPOSED_TICKS, SPY_NOTICED, STATS, TOWERS, TRAIL_TICKS, isArmed, type Weapon } from './units';
-import { blast, canHit, isBuilding, noticeable } from './weapons';
-import { dist, terrainFor, tileOf, vec, type Building, type Unit, type World } from './world';
+import { BURROW_TICKS, EMERGE, SPY_EXPOSED_TICKS, SPY_NOTICED, STATS, TOWERS, TRAIL_TICKS, type Weapon } from './units';
+import { blast, canAim, isBuilding, looksArmed, noticeable } from './weapons';
+import { dist, hostile, rivalsOf, tileOf, vec, type Building, type Unit, type World } from './world';
 
 const MOUND_GAP = 0.7;       // kohoumien väli ruutuina
 const UNDER_TARGET = 0.9;    // näin lähellä kohdetta noustaan
 const BURST: Weapon = { ...STATS.mole.weapon!, splash: EMERGE.radius, vs: {} };
 
-const surfaceFree = (w: World, u: Unit): boolean => openTo('walk', terrainFor(w, u.team)[tileOf(u)]);
+const surfaceFree = (w: World, u: Unit): boolean => openTo('walk', w.ground[u.team][tileOf(u)]);
 
 /** Vie kaivautumista tai nousua eteenpäin. Palauttaa true, kun se vie koko askeleen. */
 export function moleStep(w: World, u: Unit): boolean {
@@ -51,6 +51,7 @@ function turn(w: World, u: Unit): void {
   if (u.burrowed) { addMound(w, u); return; }
   u.autoDig = false;
   if (!u.active) u.post = vec(u);
+  u.cloakUntil = 0;
   blast(w, u.team, u, EMERGE.radius, BURST, EMERGE.damage, u.id);
   w.hits.push({ kind: 'bomb', from: vec(u), to: vec(u), splash: EMERGE.radius });
 }
@@ -82,9 +83,9 @@ function choosePrey(w: World, u: Unit): Unit | Building | null {
   const a = u.active!;
   let best: Unit | Building | null = null, score = Infinity;
   for (const t of w.units) {
-    if (t.team === u.team || !noticeable(w, t) || !canHit(BURST, t)) continue;
+    if (!hostile(u.team, t) || !noticeable(w, t) || !canAim(BURST, t)) continue;
     if (dist(t, a.center) > ATTACK_AREA_RADIUS) continue;
-    const s = dist(u, t) + (isArmed(t.kind) ? 0 : 100) - (t.id === a.targetId ? 1000 : 0);
+    const s = dist(u, t) + (looksArmed(t) ? 0 : 100) - (t.id === a.targetId ? 1000 : 0);
     if (s < score) { best = t; score = s; }
   }
   for (const b of w.buildings) {
@@ -99,7 +100,7 @@ function choosePrey(w: World, u: Unit): Unit | Building | null {
 
 function addMound(w: World, u: Unit): void {
   u.mound = { x: u.x, y: u.y, tick: w.tick };
-  w.trails.push({ ...u.mound, team: u.team });
+  w.trails.push({ ...u.mound, owner: u.owner, master: u.master, team: u.team });
 }
 
 /** Kohoumat syntyvät kuljetulle matkalle ja katoavat ajan myötä. Paikallaan oleva ei tee uusia. */
@@ -111,12 +112,11 @@ export function stepTrails(w: World): void {
 /** Vihollisen kuningas ja tornit huomaavat vakoojan läheltä. Silloin se on kaikille tavallinen vihollinen. */
 export function stepSpies(w: World): void {
   for (const u of w.units) {
-    if (u.kind !== 'spy' || u.dead) continue;
-    const king = w.commanders[u.team === 0 ? 1 : 0];
-    const noticed = (!king.dead && dist(king, u) <= SPY_NOTICED)
+    if (u.kind !== 'spy' || u.dead || u.thrall) continue; // hallinta ei saa paljastua siitä, että oma kuningas huomaa vakoojansa
+    const noticed = rivalsOf(w, u.team).some(({ king }) => !king.dead && dist(king, u) <= SPY_NOTICED)
       || w.buildings.some((b) => b.team !== u.team && b.done && (TOWERS[b.kind] !== undefined || b.kind === 'scoutTower') && rectDist(u, b) <= SPY_NOTICED);
     if (!noticed) continue;
-    if (w.tick >= u.exposedUntil) w.news.push({ kind: 'exposed', team: u.team, what: null, at: vec(u), unitId: u.id });
+    if (w.tick >= u.exposedUntil) w.news.push({ kind: 'exposed', owner: u.owner, what: null, at: vec(u), unitId: u.id });
     u.exposedUntil = w.tick + SPY_EXPOSED_TICKS;
   }
 }

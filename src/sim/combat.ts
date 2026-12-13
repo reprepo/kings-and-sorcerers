@@ -1,12 +1,12 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
 import { findPath, lineClear } from './path';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS, type Vec } from './types';
-import { STATS, TOWERS, isArmed, wayOf } from './units';
+import { STATS, TOWERS, isArmed, sketches, wayOf } from './units';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot } from './places';
 import { digAttack } from './special';
-import { canHit, fire, noticeable } from './weapons';
-import { dist, vec, type Building, type Unit, type World } from './world';
+import { canAim, fire, looksArmed, noticeable } from './weapons';
+import { dist, hostile, veiled, vec, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat, pitkän kantaman ase kantamansa päästä
 const ASSIST_RADIUS = 5;              // näin lähellä olevaa omaa autetaan
@@ -37,9 +37,9 @@ const inArea = (u: Unit, t: Unit, slack: number): boolean =>
   u.active !== null && u.active.onsite && dist(t, u.active.center) <= ATTACK_AREA_RADIUS + slack;
 
 /** Näkeekö yksikkö tai lähellä oleva oma kohteen. */
-function canSee(w: World, u: Unit, t: Unit): boolean {
+export function canSee(w: World, u: Unit, t: Unit): boolean {
   if (dist(u, t) <= STATS[u.kind].sight) return true;
-  for (const f of w.units) if (f.team === u.team && f !== u && dist(f, t) <= STATS[f.kind].sight && dist(f, u) <= 10) return true;
+  for (const f of w.units) if (f.team === u.team && f !== u && dist(f, t) <= STATS[f.kind].sight && dist(f, u) <= 10 && !(sketches(f.kind) && veiled(w, t))) return true;
   return false;
 }
 
@@ -58,7 +58,7 @@ export function fightStep(w: World, u: Unit): boolean {
     return siegeStep(w, u, prime);
   }
   let target = u.target ? w.byId.get(u.target) : undefined;
-  if (target && (!noticeable(w, target) || !canHit(STATS[u.kind].weapon!, target) || dist(u, target) < STATS[u.kind].weapon!.minRange || !canSee(w, u, target))) target = undefined;
+  if (target && (!hostile(u.team, target) || !noticeable(w, target) || !canAim(STATS[u.kind].weapon!, target) || dist(u, target) < STATS[u.kind].weapon!.minRange || !canSee(w, u, target))) target = undefined;
   if (u.target && !target) u.target = 0;
 
   // Takaa-ajon raja. Alueella taistellaan niin kauan kuin kohde on alueella.
@@ -112,9 +112,9 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
   }
   const candidates: { t: Unit; score: number }[] = [];
   for (const t of w.units) {
-    if (t.team === u.team) continue;
+    if (!hostile(u.team, t)) continue;
     const dx = u.x - t.x, dy = u.y - t.y, d = Math.sqrt(dx * dx + dy * dy);
-    if (d > maxReach || d < weapon.minRange || !noticeable(w, t) || !canHit(weapon, t)) continue;
+    if (d > maxReach || d < weapon.minRange || !noticeable(w, t) || !canAim(weapon, t)) continue;
     const provoked = t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS && d <= ASSIST_REACH;
     const allowed =
       (onsite && inArea(u, t, t === current ? 1.5 : 0) && canSee(w, u, t)) ||
@@ -125,7 +125,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
     const until = u.rejected.get(t.id);
     if (until !== undefined && d > range) { if (until > w.tick) continue; u.rejected.delete(t.id); }
     let score = d;
-    if (!isArmed(t.kind)) {
+    if (!looksArmed(t)) {
       // Rakennus, jota jo lyödään, kiinnostaa enemmän kuin kauempana juokseva aseeton.
       if (u.siege && d > range + 1) continue;
       score += 100;
@@ -183,7 +183,8 @@ function strike(w: World, u: Unit, t: Unit | Building): void {
   if (u.cool > 0) return;
   const weapon = STATS[u.kind].weapon!;
   u.cool = weapon.cooldown;
-  fire(w, u, u, weapon, w.power[u.team][u.kind].damage, t);
+  u.cloakUntil = 0; // lyönti paljastaa
+  fire(w, u, u, weapon, w.players[u.owner].power[u.kind].damage, t);
 }
 
 // ---- Rakennusten kimppuun ----
@@ -269,14 +270,14 @@ export function stepTowers(w: World): void {
     if (b.queue.length > 0) { b.target = 0; continue; }
     if (b.cool > 0) continue;
     const at = centreOf(b);
-    const ok = (t: Unit): boolean => t.team !== b.team && dist(t, at) <= weapon.range && noticeable(w, t) && canHit(weapon, t);
+    const ok = (t: Unit): boolean => hostile(b.team, t) && dist(t, at) <= weapon.range && noticeable(w, t) && canAim(weapon, t);
     let target = b.target ? w.byId.get(b.target) : undefined;
-    if (!target || !ok(target) || !isArmed(target.kind)) {
+    if (!target || !ok(target) || !looksArmed(target)) {
       target = undefined;
       let best = Infinity;
       for (const t of w.units) {
         if (!ok(t)) continue;
-        const score = dist(t, at) + (isArmed(t.kind) ? 0 : 100);
+        const score = dist(t, at) + (looksArmed(t) ? 0 : 100);
         if (score < best) { best = score; target = t; }
       }
     }

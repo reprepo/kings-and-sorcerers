@@ -5,7 +5,7 @@ import { arena, gap, type Arena } from './arena';
 
 /** Antaa käskyn suoraan, vaikka joukko on kaukana: lähetit testataan muualla. */
 function tell(a: Arena, u: Unit, spec: Parameters<Arena['command']>[0] | object): void {
-  const chief = a.w.commanders[0], at = { x: chief.x, y: chief.y };
+  const chief = a.me.king, at = { x: chief.x, y: chief.y };
   chief.x = u.x; chief.y = u.y - 3;
   a.run(1);
   a.command({ unitIds: [u.id], ...spec });
@@ -124,7 +124,7 @@ describe('hyökkäys alueelle ja seis', () => {
     for (const u of us) u.stance = 'dontAttack';
     const inside = [passive(a, 60.5, 40.5), passive(a, 62.5, 44.5)];
     const outside = passive(a, 68.5, 40.5), onWay = passive(a, 50.5, 42.5);
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     chief.x = 40.5; chief.y = 36.5;
     a.run(1);
     a.command({ unitIds: us.map((u) => u.id), kind: 'attack', points: [{ x: 60.5, y: 40.5 }] });
@@ -161,7 +161,7 @@ describe('hyökkäys alueelle ja seis', () => {
 
   it('kuningas paranee vasta, kun häneen ei ole osuttu 10 sekuntiin', () => {
     const a = arena();
-    const king = a.w.commanders[0];
+    const king = a.me.king;
     king.hp = 100; king.attackedAt = a.w.tick;
     a.run(200);
     expect(king.hp).toBe(100);

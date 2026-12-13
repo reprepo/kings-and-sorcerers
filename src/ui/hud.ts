@@ -33,6 +33,7 @@ export class Hud {
   private pausedSign: HTMLElement;
   private aimSign: HTMLElement;
   private aimText = h('span');
+  private aimNote = h('small');
   private time = h('span', { class: 'kello', title: 'Ottelun kesto' }, '0:00');
   private pauseBtn: HTMLButtonElement;
   private speed: SpeedPicker;
@@ -52,7 +53,7 @@ export class Hud {
     this.pauseBtn = button('Tauko', () => act.pause(), { key: 'P' });
     this.pausedSign = h('div', { class: 'kyltti', hidden: true }, h('strong', {}, 'Tauko'), button('Jatka', () => act.pause()));
     this.aimSign = h('div', { class: 'kyltti ohje', role: 'status', hidden: true },
-      h('div', {}, this.aimText, h('small', {}, 'Pidä Shift pohjassa, niin käsky menee jonoon.')), button('Peru', () => act.cancelAim()));
+      h('div', {}, this.aimText, this.aimNote), button('Peru', () => act.cancelAim()));
     this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.aimSign);
     this.speed = new SpeedPicker((v) => act.speed(v));
     const stock = (k: Lack, title: string): HTMLElement => h('span', { class: 'vara', title }, icon(k), this.stocks[k]);
@@ -124,13 +125,14 @@ export class Hud {
     show(this.pausedSign, on);
   }
   /** Ohje siitä, mitä kartalta klikataan. null piilottaa sen. */
-  setGuide(text: string | null): void {
+  setGuide(text: string | null, note = 'Pidä Shift pohjassa, niin käsky menee jonoon.'): void {
     show(this.aimSign, text !== null);
+    setText(this.aimNote, note);
     if (text) setText(this.aimText, text);
   }
   say(text: string): void {
     setText(this.toast, text); show(this.toast, true);
-    this.toastUntil = performance.now() + 2600;
+    this.toastUntil = performance.now() + Math.max(2600, text.length * 65);
   }
   /** Hiiren vieressä oleva teksti nykäisee, kun klikkaus ei kelpaa. */
   nudge(): void {

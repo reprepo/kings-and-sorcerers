@@ -7,23 +7,26 @@ import { Rng } from '../src/sim/rng';
 import { updateRoutes } from '../src/sim/routes';
 import type { Scenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
-import { MAP_SIZE, T, idx, type BuildingKind, type CommandSpec, type Faction, type GameView, type Team, type UnitKind, type Vec } from '../src/sim/types';
+import { MAP_SIZE, T, idx, type BuildingKind, type CommandSpec, type Faction, type GameView, type PlayerId, type Team, type UnitKind, type Vec } from '../src/sim/types';
 import { buildView } from '../src/sim/view';
 import { EVEN, sketches } from '../src/sim/units';
-import { addUnit, createWorld, refreshPower, type Building, type Unit, type World } from '../src/sim/world';
+import { addUnit, createWorld, refreshPower, resultFor, type Building, type Player, type PlayerSetup, type Unit, type World } from '../src/sim/world';
 
 export interface Arena {
-  s: Scenario; w: World; b: Belief;
-  put(team: Team, kind: UnitKind, x: number, y: number): Unit;
+  s: Scenario; w: World;
+  b: Belief;   // pelaajan 0 tieto
+  me: Player;  // pelaaja 0
+  foe: Player; // pelaaja 1
+  put(owner: PlayerId, kind: UnitKind, x: number, y: number): Unit;
   /** Valmis rakennus ilman hintaa. (x, y) on vasen yläruutu. */
-  raise(kind: BuildingKind, x: number, y: number, team?: Team): Building;
-  command(spec: Partial<CommandSpec> & { unitIds: number[] }): void;
+  raise(kind: BuildingKind, x: number, y: number, owner?: PlayerId): Building;
+  command(spec: Partial<CommandSpec> & { unitIds: number[] }, by?: PlayerId): void;
   preview(us: { id: number }[], ...points: Vec[]): Vec[];
   run(steps: number, each?: () => void): void;
   until(cond: () => boolean, limit?: number): number;
-  view(): GameView;
-  own(u: Unit): GameView['own'][number] | undefined;
-  texts(): string[];
+  view(of?: PlayerId): GameView;
+  own(u: Unit): GameView['own'][number] | undefined; // omistajan näkemänä
+  texts(of?: PlayerId): string[];
   result: GameView['result'];
 }
 
@@ -35,59 +38,74 @@ export function river(t: Uint8Array): void {
 }
 export const FAKE: number[] = [15, 16].flatMap((y) => [40, 41, 42, 43].map((x) => idx(x, y)));
 
+/** Pelaajat, jotka eivät ole oletuksia: paikka ja puoli jokaiselle. Kuningas tulee päärakennuksen viereen. */
+export type Seats = { team: Team; base: Vec }[];
+/** Kaksi paikkaa peilattuna kentän keskipisteen suhteen. */
+export const DUEL: Seats = [{ team: 0, base: { x: 15.5, y: 15.5 } }, { team: 1, base: { x: 80.5, y: 80.5 } }];
+export const FOUR: Seats = [...DUEL, { team: 0, base: { x: 15.5, y: 50.5 } }, { team: 1, base: { x: 80.5, y: 45.5 } }];
+
 /**
  * chart: 'true' = kartta tunnetaan, 'blank' = vain tukikohdan ympäristö.
  * Pelaajan valmis päärakennus on ruuduissa 14..16, keskikohta (15.5, 15.5), ja kuningas sen vieressä. Vihollisella on vain kuningas
  * kohdassa (78.5, 80.5). Hyökkäyksiä ei tule. Ilman faction-valintaa joukoilla on taulukon arvot sellaisinaan.
+ * seats = kaikki ovat tavallisia pelaajia, ja jokaisella on oma päärakennus.
  */
-export function arena(chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Array) => void, lie?: (chart: Uint8Array) => void, opts: { main?: boolean; mines?: Vec[]; faction?: Faction } = {}): Arena {
+export function arena(
+  chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Array) => void, lie?: (chart: Uint8Array) => void,
+  opts: { main?: boolean; mines?: Vec[]; faction?: Faction; seats?: Seats } = {},
+): Arena {
   const terrain = full();
   shape?.(terrain);
-  const bases: [Vec, Vec] = [{ x: 15.5, y: 15.5 }, { x: 80.5, y: 80.5 }];
   const mines = opts.mines ?? [];
   for (const m of mines) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) terrain[idx(m.x + dx, m.y + dy)] = T.MINE;
-  const w = createWorld(terrain, bases, mines, new Rng('kenttä'), opts.faction);
-  if (!opts.faction) { w.multipliers = [EVEN, EVEN]; refreshPower(w); }
-  const chart = emptyChart();
-  drawDisc(chart, terrain, bases[0].x, bases[0].y, chartKind === 'true' ? 200 : 13, 0);
-  lie?.(chart.terrain);
-  w.commanders = [addUnit(w, 0, 'commander', { x: 17.5, y: 15.5 }, chart.terrain.slice()), addUnit(w, 1, 'commander', { x: 78.5, y: 80.5 })];
-  w.commanders[1].rooted = true;
-  const b = createBelief(chart);
-  const s: Scenario = { world: w, belief: b, patrols: [], waves: { ...createWaves(), nextAt: Infinity }, envoy: null };
+  const first = opts.faction ?? 'brute', second = first === 'brute' ? 'noble' : 'brute';
+  const setups = (opts.seats ?? DUEL).map((p, i): PlayerSetup => ({ ...p, faction: p.team === 0 ? first : second, control: opts.seats || i === 0 ? 'seat' : 'script' }));
+  const w = createWorld(terrain, setups, mines, new Rng('kenttä'));
+  if (!opts.faction) for (const p of w.players) { p.multipliers = EVEN; refreshPower(p); }
+  const charts = w.players.map((p) => {
+    const chart = emptyChart();
+    drawDisc(chart, terrain, p.base.x, p.base.y, chartKind === 'true' ? 200 : 13, 0);
+    lie?.(chart.terrain);
+    p.king = addUnit(w, p.id, 'commander', { x: p.base.x + (p.team === 0 ? 2 : -2), y: p.base.y }, chart.terrain.slice());
+    if (p.control === 'seat') p.belief = createBelief(p.id, chart); else p.king.rooted = true;
+    return chart;
+  });
+  const look = (): void => { for (const { belief } of w.players) if (belief) observe(w, belief); };
+  const [me, foe] = w.players, beliefOf = (id: PlayerId = 0): Belief => w.players[id].belief!, b = beliefOf();
+  const s: Scenario = { world: w, scripts: w.players.filter((p) => p.control === 'script').map((p) => ({ owner: p.id, patrols: [], waves: { ...createWaves(), nextAt: Infinity } })), envoys: [] };
   const a: Arena = {
-    s, w, b, result: null,
-    put(team, kind, x, y) {
-      const u = addUnit(w, team, kind, { x, y }, chart.terrain.slice());
-      if (team === 0 && sketches(kind)) u.sketch = emptyChart();
-      if (team === 0) addGhost(b, u, false, w.tick);
-      observe(w, b);
-      updateRoutes(w, b);
+    s, w, b, me, foe, result: null,
+    put(owner, kind, x, y) {
+      const u = addUnit(w, owner, kind, { x, y }, charts[owner].terrain.slice()), { belief } = w.players[owner];
+      if (belief && sketches(kind)) u.sketch = emptyChart();
+      if (belief) addGhost(belief, u, false, w.tick);
+      look();
+      for (const p of w.players) if (p.belief) updateRoutes(w, p.belief);
       return u;
     },
-    raise(kind, x, y, team = 0) {
-      const o = addBuilding(w, kind, x, y, team);
+    raise(kind, x, y, owner = 0) {
+      const o = addBuilding(w, owner, kind, x, y);
       finishBuilding(w, o);
-      observe(w, b);
+      look();
       w.news = []; w.changed = [];
       return o;
     },
-    command(spec) {
-      commandUnits(w, b, { kind: 'move', points: [], strength: 1, ...spec });
+    command(spec, by) {
+      commandUnits(w, beliefOf(by), { kind: 'move', points: [], strength: 1, ...spec });
     },
     preview: (us, ...points) => planRoute(b, us.map((u) => u.id), points),
-    run(steps, each) { for (let i = 0; i < steps; i++) { a.result ??= stepScenario(s); each?.(); } },
+    run(steps, each) { for (let i = 0; i < steps; i++) { if (!a.result) { stepScenario(s); a.result = resultFor(w, 0); } each?.(); } },
     until(cond, limit = 4000) {
       for (let i = 0; i < limit; i++) { if (cond()) return i; a.run(1); }
       throw new Error('Ehto ei täyttynyt ajoissa');
     },
-    view: () => buildView(w, b, a.result),
-    own: (u) => a.view().own.find((o) => o.id === u.id),
-    texts: () => b.log.map((l) => l.text),
+    view: (of) => buildView(w, beliefOf(of)),
+    own: (u) => a.view(u.owner).own.find((o) => o.id === u.id),
+    texts: (of) => beliefOf(of).log.map((l) => l.text),
   };
-  if (opts.main ?? true) a.raise('main', 14, 14);
-  observe(w, b);
-  b.log = [];
+  if (opts.main ?? true) for (const p of w.players) if (p.belief) a.raise('main', Math.floor(p.base.x) - 1, Math.floor(p.base.y) - 1, p.id);
+  look();
+  for (const p of w.players) if (p.belief) p.belief.log = [];
   return a;
 }
 export const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);

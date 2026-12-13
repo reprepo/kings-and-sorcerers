@@ -83,3 +83,38 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 - **Työläiset pakenevat:** työläinen, johon osutaan tai jonka lähellä (4 ruutua) aseistettu vihollinen on, juoksee lähimmälle omalle päärakennukselle tai tornille ja palaa töihin, kun vihollisia ei ole näkynyt 5 sekuntiin. Rakennuskäskyä tekevä ei pakene ennen osumaa. *(oletus)*
 - **Korjaaminen:** työläinen ja kuningas voivat korjata oman vaurioituneen rakennuksen. Täysi korjaus maksaa 30 % hinnasta ja kestää yhtä kauan kuin 40 % rakentamisesta, molemmat vaurion mukaan. *(oletus)*
 - **Ryhmä pysyy koossa:** samalla käskyllä lähteneet, jotka ovat alussa lähellä toisiaan, kulkevat tuntemattoman alueen samaa reittiä.
+
+## Toteutuksessa tehdyt valinnat
+
+Kaikki tämän luvun kohdat ovat *(oletus)*.
+
+**Loitsut** *(oletus)*
+- Loitsun kohde voi olla myös kartan vanha tai väärennetty merkintä. Sorcerer kävelee merkinnän paikalle, ja jos kohdetta ei löydy, käsky päättyy ilman vihjettä eikä manaa kulu.
+- Jos mana ei riitä perillä, sorcerer odottaa sen palautumista enintään 30 s. Sen jälkeen käsky päättyy, ja loitsija saa viestin "Mana ei riitä loitsuun."
+- Mind control valejoukkoon epäonnistuu: mana kuluu, välähdys näkyy, ja vain loitsija saa tietää, että kohde on valejoukko.
+
+**Hallinta** *(oletus)*
+- Hallittu ei rakenna, auta, korjaa eikä kerää hallitsijalle. Käskyt build, assist, repair ja gather jäävät siltä vaikutuksetta. Se ei myöskään kuluta hallitsijan ruokaa.
+- Hallittu aloittaa käytöstilalla "hyökkää, jos hyökätään". Vapautuessa omistajan asetukset palaavat.
+- Portit aukeavat hallitulle hallitsijan puolen mukaan. Räjähdykset, joukot ja tornit kohtelevat sitä omistajan omana, kunnes se on lyönyt omistajan puolta.
+- Omistaja näkee yhteydessä olevan hallitun, vaikka hallitsija tekisi siitä näkymättömän. Jos se on jumissa, omistajalle se näyttää joutilaalta.
+- Hallitun vanha vihollismerkintä poistuu hallitsijan kartalta hallinnan ajaksi. Lopuksi hallitsija saa viestin "Yksikön hallinta päättyi."
+- Vapautunut vakooja palaa kotiin kuten scout. Hallittu ei luovuta piirrostaan kenellekään hallinnan aikana.
+
+**Piirroksen väärentäminen** *(oletus)*
+- Hallitsijan rakennukset piirtyvät hallitulle scoutille ruohona. Myös poistetun rakennuksen ruudut muuttuvat ruohoksi.
+- Väärennös pysyy piirroksessa hallinnan ajan. Vapauduttuaan scout uskoo taas silmiään: jos se kulkee väärennetyn kohdan ohi, totuus korvaa väärennöksen.
+- Muutokset tehdään kaikki tai ei mitään. Tuntemattoman tunnuksen poistaminen onnistuu ilman vaikutusta ja maksutta, jotta vastaus ei paljasta, onko kohde olemassa.
+- Sorcererin neljän muutoksen raja koskee piirrosta, ei yhtä muokkauskertaa.
+- Uhrin omien rakennusten päälle ei voi valehdella: hänen kartallaan ne pysyvät oikein.
+
+**Käskyn väärentäminen** *(oletus)*
+- Monivaiheinen käsky avautuu ja väärennetään yhtenä vaiheena, joka on sen viimeinen vaihe.
+
+**Valejoukot** *(oletus)*
+- Scoutin piirrokseen kerran tullut tunnistus säilyy siinä piirroksessa. Elävässä näkymässä joukko näyttää taas aidolta, kun kukaan ei ole enää 3 ruudun päässä.
+
+**Pienet parannukset** *(oletus)*
+- Pako ei keskeytä pelaajan antamaa liike- tai hyökkäyskäskyä. Paossa työläinen odottaa, kunnes oma puoli ei ole 5 sekuntiin nähnyt aseistettua vihollista sen eikä työpaikan lähellä.
+- Korjaus maksetaan sitä mukaa kuin se etenee. Kun varat loppuvat, työ päättyy ja pelaaja saa viestin. Keskeneräistä rakennusta ei voi korjata.
+- Ryhmän jäsenet lainaavat reitin enintään 6 ruudun päässä olevalta, joka kulkee samalla käskyllä.

@@ -1,20 +1,21 @@
 // Alun ohjaus: yksi lyhyt tavoite kerrallaan. Puhdas logiikka, ei DOMia.
 import { BUILDINGS } from '../sim/data';
 import type { BuildingKind, GameView } from '../sim/types';
-import { isSoldier } from './logic';
+import { isSoldier, ownOnly } from './logic';
 
 export interface Goal { title: string; how: string; optional?: boolean }
 type Info = Pick<GameView, 'own' | 'buildings' | 'resources'>;
-export const GOAL_COUNT = 6;
+export const GOAL_COUNT = 7;
 
 const ready = (v: Info, ...kinds: BuildingKind[]): boolean => v.buildings.some((b) => kinds.includes(b.kind) && b.progress >= 1);
-const count = (v: Info, f: (k: GameView['own'][number]) => boolean): number => v.own.filter(f).length;
+const count = (v: Info, f: (k: GameView['own'][number]) => boolean): number => ownOnly(v.own).filter(f).length;
 const DONE: readonly ((v: Info) => boolean)[] = [
   (v) => ready(v, 'main'),
   (v) => count(v, (u) => u.kind === 'worker') >= 3,
   (v) => ready(v, 'farm') && ready(v, 'barracks'),
   (v) => count(v, (u) => isSoldier(u.kind)) >= 3,
   (v) => ready(v, 'blacksmith', 'scoutTower', 'archerTower', 'cannonTower'),
+  (v) => count(v, (u) => u.kind === 'sorcerer') >= 1,
 ];
 
 /** Tavoitteen numero. Ei palaa taaksepäin, vaikka rakennus tuhoutuisi. */
@@ -46,6 +47,11 @@ export function goalText(v: Info, i: number): Goal {
       title: 'Rakenna blacksmith tai torneja', optional: true,
       how: 'Valitse työläinen ja avaa Kehitys tai Puolustus. Blacksmith parantaa aseita, ja tornit suojaavat tukikohtaa.',
     };
+    case 5: {
+      const need = !ready(v, 'blacksmith') ? 'Rakenna ensin blacksmith ja sitten mana fountain. Molemmat ovat Kehitys-välilehdellä.'
+        : !ready(v, 'manaFountain') ? 'Valitse työläinen, avaa Kehitys ja paina Mana fountain.' : 'Klikkaa mana fountainia ja paina Sorcerer.';
+      return { title: 'Kouluta sorcerer', optional: true, how: `${need} Sorcerer voi ottaa vihollisen scoutin tai lähetin hallintaansa.` };
+    }
     default: return { title: 'Etsi vihollisen kuningas', how: 'Kouluta scout ja lähetä se tutkimaan karttaa. Voitat, kun vihollisen kuningas kuolee.' };
   }
 }

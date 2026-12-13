@@ -1,36 +1,33 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { BUILDINGS } from '../sim/data';
-import type { BuildingKind, Faction, OwnView, Stance, Strength, UnitKind, UpgradeKind } from '../sim/types';
+import type { BuildingKind, Faction, OwnView, SpellKind, Stance, Strength, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { button, h, setAttr, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { buildingPicture } from './icons';
 import { isSoldier, KIND_ORDER, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
+import { HIDDEN_TEXT } from './magic';
+import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent, UNIT_HELP } from './names';
+import { STANCE_UI, STRENGTH_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
 
 const STATE_NAMES: Record<Activity, string> = {
   idle: 'paikallaan', moving: 'liikkuu', fighting: 'taistelee', blocked: 'este edessä, odottaa käskyä',
-  gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa',
-};
-const STANCE_UI: Record<Stance, { label: string; key: string; help: string }> = {
-  fireAtWill: { label: 'Fire at will', key: 'V', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
-  whenAttacked: { label: 'Attack when attacked', key: 'B', help: 'Lyö takaisin vain sitä, joka löi.' },
-  dontAttack: { label: 'Don\'t attack', key: 'N', help: 'Ei taistele.' },
-};
-export const STRENGTH_UI: Record<Strength, { label: string; key: string; help: string }> = {
-  1: { label: 'Normaali', key: 'Z', help: 'Käytöstila ja fight pysäyttävät matkalla.' },
-  2: { label: 'Voimakas', key: 'X', help: 'Vain fight pysäyttää matkalla, käytöstila ei.' },
-  3: { label: 'Ehdoton', key: 'C', help: 'Ei pysähdy matkalla taistelemaan mistään syystä.' },
+  gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa',
 };
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 /** Lajit, joista paneeli kertoo yhden rivin, kun ne ovat yksin valittuina. */
-const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole'];
+const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole', 'writer', 'decoy'];
+const MORE: Partial<Record<UnitKind, string>> = {
+  scout: ' Piirros siirtyy kartallesi, kun scout palaa päärakennuksen luo.',
+  writer: ' Ota scout tai lähetti ensin hallintaan sorcererilla ja vie se writerin viereen.',
+};
 
 export type Aim = null | 'move' | 'attack' | 'fight';
 
-export interface PanelActions extends BuildingActions {
+export interface PanelActions extends BuildingActions, MagicActions {
   order(intent: Intent): void;
   aim(mode: 'move' | 'attack' | 'fight'): void;
   strength(s: Strength): void;
@@ -39,6 +36,7 @@ export interface PanelActions extends BuildingActions {
   toggleBurrow(): void;
   gather(what: Resource): void;
   assist(): void;
+  repair(): void;
   build(kind: BuildingKind): void;
   onlyKind(kind: UnitKind): void;
   commander(): void;
@@ -51,6 +49,11 @@ export interface PanelActions extends BuildingActions {
 /** Kaikki, mistä paneeli piirretään. */
 export interface PanelState {
   units: readonly OwnView[];
+  own: readonly OwnView[];
+  tick: number;
+  casting: SpellKind | null; // loitsu, jolle etsitään kohdetta
+  repairing: boolean;        // korjattavaa rakennusta etsitään
+  hasDamage: boolean;        // onko jokin oma valmis rakennus vaurioitunut
   building: BuildingState | null;
   requested: ReadonlyMap<number, Requested>;
   strength: Strength;
@@ -120,6 +123,10 @@ export class Panel {
   private queryBtn: HTMLButtonElement;
   private gathers: HTMLButtonElement[];
   private assistRow: HTMLElement;
+  private assistBtn: HTMLButtonElement;
+  private repairBtn: HTMLButtonElement;
+  private hidden = h('p', { class: 'tila nakymaton' });
+  private magic: MagicPanel;
   private home: HTMLButtonElement;
   private homeState = h('span', { class: 'arvo' });
   private burrow: HTMLButtonElement;
@@ -153,7 +160,10 @@ export class Panel {
     this.gathers = [
       button('Hae kultaa', () => act.gather('gold'), { help: 'Työläiset menevät lähimmälle kaivokselle. Toisen kaivoksen voit valita klikkaamalla sitä hiiren oikealla.' }),
       button('Hae puuta', () => act.gather('wood'), { help: 'Työläiset menevät lähimpään metsään. Toisen metsän voit valita klikkaamalla sitä hiiren oikealla.' })];
-    this.assistRow = h('div', {}, button('Auta rakentamaan', () => act.assist(), { help: 'Menee lähimmälle keskeneräiselle rakennukselle. Voit myös klikata työmaata hiiren oikealla.' }));
+    this.assistBtn = button('Auta rakentamaan', () => act.assist(), { help: 'Menee lähimmälle keskeneräiselle rakennukselle. Voit myös klikata työmaata hiiren oikealla.' });
+    this.repairBtn = button('Korjaa', () => act.repair(), { key: 'K', help: 'Klikkaa sitten vaurioitunutta omaa rakennusta. Hinta riippuu vauriosta. Oikea klikkaus rakennukseen tekee saman suoraan.' });
+    this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
+    this.magic = new MagicPanel(faction, act);
     this.home = button('Palaa kotiin, kun valmis', () => act.toggleReturn(), {
       key: 'H', cls: 'valinta koti', help: 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.',
     });
@@ -205,7 +215,7 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': 'Valitut joukot', hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
+      commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
@@ -219,6 +229,12 @@ export class Panel {
       this.quick = h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': 'Valitse joukot' },
         button('Kuningas', () => act.commander(), { key: 'W', help: 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.' }),
         this.leaderBtn, this.soldierBtn, this.workerBtn, this.scoutBtn));
+  }
+
+  /** Muokkaustilan työkalut paneelin tilalle. null palauttaa paneelin. */
+  setEditor(el: HTMLElement | null): void {
+    this.el.classList.toggle('muokataan', el !== null);
+    if (el) this.el.prepend(el);
   }
 
   update(state: PanelState): void {
@@ -237,7 +253,12 @@ export class Panel {
     if (!units.length) return;
     const s = summarize(units, requested);
 
-    setText(this.title, s.total === 1 ? cap(KIND_NAMES[units[0]!.kind][0]) : `${s.total} valittuna`);
+    const name = KIND_NAMES[units[0]!.kind][0];
+    setText(this.title, s.total > 1 ? `${s.total} valittuna` : s.thralls.length ? `Hallittu ${name}` : cap(name));
+    this.magic.update({ units, own: state.own, tick: state.tick, casting: state.casting });
+    const veiled = units.filter((u) => u.hidden);
+    show(this.hidden, veiled.length > 0);
+    if (veiled.length) setText(this.hidden, s.total === 1 ? HIDDEN_TEXT[veiled[0]!.hidden!] : `${veiled.length} näkymätöntä joukkoa`);
     this.kinds.classList.toggle('tiivis', s.kinds.length > TIGHT);
     for (const [kind, r] of this.rows) {
       const k = s.kinds.find((x) => x.kind === kind);
@@ -282,10 +303,10 @@ export class Panel {
     const gather = builders && units.some((u) => u.kind === 'worker');
     const fighters = s.armed > 0 && !gather; // kuningas työläisten kanssa on rakentamassa, ei taistelemassa
     show(this.combat, fighters);
-    const soloKind = s.kinds.length === 1 ? s.kinds[0]!.kind : null;
+    const soloKind = s.kinds.length === 1 && !s.thralls.length ? s.kinds[0]!.kind : null;
     show(this.note, soloKind !== null && NOTED.includes(soloKind));
-    setText(this.note, soloKind ? UNIT_HELP[soloKind] + (soloKind === 'scout' ? ' Piirros siirtyy kartallesi, kun scout palaa päärakennuksen luo.' : '') : '');
-    show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind)));
+    setText(this.note, soloKind ? UNIT_HELP[soloKind] + (MORE[soloKind] ?? '') : '');
+    show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
     if (state.upgrades) setText(this.gear, `Aseiden taso ${state.upgrades.weapons}, haarniskojen taso ${state.upgrades.armor}`);
     show(this.burrow.parentElement!, s.burrow.of > 0);
     setText(this.burrow.firstElementChild!, state.burrowNext ? 'Kaivaudu maan alle' : 'Nouse pintaan');
@@ -297,7 +318,10 @@ export class Panel {
       setAttr(b, 'aria-pressed', String(aim === k));
     }
     for (const b of this.gathers) show(b, gather);
-    show(this.assistRow, builders && state.hasSite && units.some((u) => u.job !== 'build'));
+    show(this.assistBtn, state.hasSite && units.some((u) => u.job !== 'build'));
+    show(this.repairBtn, state.hasDamage || state.repairing);
+    setAttr(this.repairBtn, 'aria-pressed', String(state.repairing));
+    show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden));
     setSwitch(this.home, this.homeState, s.returnHome);
     this.updateBuild(state);
     if (!fighters) return;

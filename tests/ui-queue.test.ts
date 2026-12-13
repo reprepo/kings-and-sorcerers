@@ -6,7 +6,7 @@ import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, path
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
-  job: null, carrying: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, ...o,
+  job: null, carrying: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 const sword = unit('swordsman'), far = unit('archer', { live: false }), scout = unit('scout'), boss = unit('commander'), worker = unit('worker'), mess = unit('messenger');
 const p = { x: 5.5, y: 6.5 }, q = { x: 20.5, y: 21.5 };

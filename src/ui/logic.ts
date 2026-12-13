@@ -1,7 +1,7 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
-import type { BuildingKind, CommandSpec, OwnView, Stance, UnitKind, UnitState, Vec } from '../sim/types';
+import type { BuildingKind, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
@@ -12,11 +12,13 @@ export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'mi
 export const isArmed = (k: UnitKind): boolean => isSoldier(k) || isLeader(k);
 /** Lentävään osuvat joukoista vain jousimiehet. */
 export const canHit = (k: UnitKind, target: UnitKind): boolean => isArmed(k) && (target !== 'flyingWagon' || k === 'archer');
-/** Lähettejä ei voi valita eikä käskeä. Kaikki muut tottelevat. */
-export const isCommandable = (k: UnitKind): boolean => k !== 'messenger';
+/** Omia lähettejä ei voi valita eikä käskeä. Kaikki muut tottelevat, myös hallinnassa oleva vihollisen lähetti. */
+export const isCommandable = (u: { kind: UnitKind; thrall?: unknown }): boolean => u.kind !== 'messenger' || !!u.thrall;
+/** Omat joukot ilman hallittuja. */
+export const ownOnly = (own: readonly OwnView[]): OwnView[] => own.filter((u) => !u.thrall);
 
 // ---- Valinta ----
-export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number }
+export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number; thrall?: boolean }
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 /** Lähin kohde säteen sisällä, tai null. tall = montako pikseliä korkea hahmo jatkuu keskikohdasta ylös ja alas. */
@@ -32,11 +34,12 @@ export function pickNearest<U extends { sx: number; sy: number; tall?: number }>
 
 /** Laatikon sisällä olevat. Komentajat tulevat mukaan vain, jos muita ei ole, jottei heitä lähetetä rintamalle vahingossa.
  *  Työläiset jäävät pois, jos mukana on sotilaita, jotta työ ei keskeydy vahingossa. Ilman sotilaita työläiset
- *  valitaan ilman scouteja, jotka odottelevat usein samassa paikassa. */
+ *  valitaan ilman scouteja, jotka odottelevat usein samassa paikassa. Hallitut valitaan laatikolla vain, jos omia ei osunut. */
 export function pickBox(units: readonly ScreenUnit[], box: Box): number[] {
   const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
   const y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
-  const inside = units.filter((u) => isCommandable(u.kind) && u.sx >= x0 && u.sx <= x1 && u.sy >= y0 && u.sy <= y1);
+  const all = units.filter((u) => isCommandable(u) && u.sx >= x0 && u.sx <= x1 && u.sy >= y0 && u.sy <= y1), mine = all.filter((u) => !u.thrall);
+  const inside = mine.length ? mine : all;
   const soldiers = inside.some((u) => isSoldier(u.kind)), workers = !soldiers && inside.some((u) => u.kind === 'worker');
   const troops = inside.filter((u) => (workers ? u.kind === 'worker' : !isLeader(u.kind) && u.kind !== 'worker'));
   return (troops.length ? troops : inside).map((u) => u.id);
@@ -59,12 +62,12 @@ export function applySelection(current: ReadonlySet<number>, hit: readonly numbe
 
 export const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>): boolean => a.size === b.size && [...a].every((id) => b.has(id));
 
-/** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Komentajat jäävät pois. */
-export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u) => isSoldier(u.kind)).map((u) => u.id);
+/** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Komentajat ja hallitut jäävät pois. */
+export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u) => isSoldier(u.kind) && !u.thrall).map((u) => u.id);
 
 /** Yhteydessä olevat, joilla ei ole tehtävää. */
 export const idleUnits = (own: readonly OwnView[], kind: 'scout' | 'worker'): OwnView[] =>
-  own.filter((u) => u.kind === kind && u.live && u.state === 'idle' && u.job === null).sort((a, b) => a.id - b.id);
+  own.filter((u) => u.kind === kind && !u.thrall && u.live && u.state === 'idle' && u.job === null).sort((a, b) => a.id - b.id);
 
 /** Seuraava joutilas nykyisen valinnan jälkeen. */
 export function nextIdle(own: readonly OwnView[], kind: 'scout' | 'worker', selected: ReadonlySet<number>): OwnView | null {
@@ -92,7 +95,8 @@ export type StepIntent =
   | { type: 'attack'; at: Vec; targetId?: number }
   | { type: 'gather'; at: Vec; what: Resource }
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
-  | { type: 'assist'; buildingId: number; at: Vec };
+  | { type: 'assist' | 'repair'; buildingId: number; at: Vec }
+  | { type: 'cast'; spell: SpellKind; targetId: number; casterId: number; mana: number; at: Vec }; // at = kohteen paikka nyt
 /** Käskyt, jotka vaikuttavat heti ja koko jonoon. */
 export type Intent =
   | { type: 'stop' }
@@ -100,7 +104,8 @@ export type Intent =
   | { type: 'stance'; stance: Stance }
   | { type: 'fightMode'; on: boolean }
   | { type: 'returnHome'; on: boolean }
-  | { type: 'burrow'; on: boolean };
+  | { type: 'burrow'; on: boolean }
+  | { type: 'looks'; looks: UnitKind };
 
 export function clampToMap(p: Vec): Vec {
   const c = (v: number): number => Math.min(MAP_SIZE - 0.5, Math.max(0.5, v));
@@ -111,13 +116,15 @@ export function clampToMap(p: Vec): Vec {
 export function recipients(units: readonly OwnView[], type: Intent['type'] | StepIntent['type'], building: BuildingKind = 'main'): OwnView[] {
   if (type === 'build' && !units.some((u) => canStart(u.kind, building))) return [];
   return units.filter((u) => {
-    if (!isCommandable(u.kind)) return false;
+    if (!isCommandable(u)) return false;
     if (type === 'gather') return u.kind === 'worker';
-    if (type === 'build' || type === 'assist') return isBuilder(u.kind); // kuningas auttaa työläisen aloittamaa
+    if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind); // kuningas auttaa työläisen aloittamaa
     if (type === 'attack' || type === 'stance' || type === 'fightMode') return isArmed(u.kind);
     if (type === 'fight') return true; // scoutit ja työläiset kulkevat mukana
     if (type === 'query') return !u.live;
     if (type === 'burrow') return u.kind === 'mole';
+    if (type === 'cast') return u.kind === 'sorcerer';
+    if (type === 'looks') return u.kind === 'decoy' && u.live; // ulkoasun vaihto vaatii yhteyden
     return true;
   });
 }
@@ -134,6 +141,7 @@ export function buildCommand(units: readonly OwnView[], intent: Intent): Command
     case 'fightMode': return { ...spec, kind: 'none', fight: intent.on };
     case 'returnHome': return { ...spec, kind: 'none', returnHome: intent.on };
     case 'burrow': return { ...spec, kind: 'none', burrow: intent.on };
+    case 'looks': return { ...spec, kind: 'none', looks: intent.looks };
   }
 }
 
@@ -144,7 +152,7 @@ export const pressed = <T>(current: T | null, button: T, keep: boolean): T | nul
 /** Päättyykö kartasta laskettu reitti selvästi muualle kuin pyydettiin. Hyökkäykselle riittää, että alueelle pääsee. */
 export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['type']): boolean {
   const end = path[path.length - 1];
-  return !end || Math.hypot(end.x - to.x, end.y - to.y) > (type === 'attack' ? ATTACK_AREA_RADIUS : type === 'move' || type === 'fight' ? 2.5 : 4);
+  return !end || Math.hypot(end.x - to.x, end.y - to.y) > (type === 'attack' || type === 'cast' ? ATTACK_AREA_RADIUS : type === 'move' || type === 'fight' ? 2.5 : 4);
 }
 
 // ---- Valinnan yhteenveto paneelia varten ----
@@ -153,11 +161,12 @@ export interface Requested { stance?: Stance; fight?: boolean; returnHome?: bool
 export type Tally = 'all' | 'some' | 'none';
 export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
 /** Mitä joukko tekee pelaajalle näytettynä: työ kertoo enemmän kuin liikkuminen. */
-export type Activity = UnitState | 'gold' | 'wood' | 'build';
+export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair';
 export const activity = (u: Pick<OwnView, 'state' | 'job'>): Activity =>
   u.state === 'fighting' || u.state === 'blocked' ? u.state : u.job ?? u.state;
 export interface Summary {
   total: number;
+  thralls: OwnView[]; // hallitut eivät ole mukana lajien laskureissa
   kinds: { kind: UnitKind; units: OwnView[] }[];
   hp: number; maxHp: number;
   live: number; known: number; missing: number; awaiting: number;
@@ -171,8 +180,8 @@ export interface Summary {
 
 export const STANCES: readonly Stance[] = ['fireAtWill', 'whenAttacked', 'dontAttack'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult',
-  'giant', 'flyingWagon', 'mole', 'spy', 'scout', 'worker'];
-const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'gold', 'wood', 'moving', 'idle'];
+  'giant', 'flyingWagon', 'mole', 'spy', 'sorcerer', 'writer', 'decoy', 'scout', 'worker'];
+const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 
 export function summarize(units: readonly OwnView[], requested: ReadonlyMap<number, Requested> = new Map()): Summary {
@@ -191,7 +200,8 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
   };
   return {
     total: units.length,
-    kinds: KIND_ORDER.map((kind) => ({ kind, units: units.filter((u) => u.kind === kind) })).filter((k) => k.units.length),
+    thralls: units.filter((u) => u.thrall),
+    kinds: KIND_ORDER.map((kind) => ({ kind, units: units.filter((u) => u.kind === kind && !u.thrall) })).filter((k) => k.units.length),
     hp: units.reduce((n, u) => n + u.hp, 0),
     maxHp: units.reduce((n, u) => n + u.maxHp, 0),
     live: units.filter((u) => u.live).length,

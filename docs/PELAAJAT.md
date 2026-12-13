@@ -17,13 +17,16 @@ interface Player {
   upgrades: Record<UpgradeKind, number>; multipliers: Multipliers; power: PowerTable;
   base: Vec;                    // aloituspaikka
   king: Unit;
-  ours: Set<number>;            // ruudut, joissa on joskus ollut oma rakennus
+  ours: Set<number>;            // ruudut, joiden viimeisin rakennus on tai oli oma
   belief: Belief | null;        // scriptillä ei ole käsitystä: se tietää maaston aina
+  ids: { next: number };        // seuraavan yksikön tai rakennuksen id
 }
 ```
 
 - `World.terrain` korvautuu kahdella puolikohtaisella näkökulmalla `World.ground: [Uint8Array, Uint8Array]`: oman puolen portit ovat `GATE`, vastapuolen `BUILDING`. Muuten ne ovat samat.
-- Scriptin yksiköt käyttävät suoraan oman puolensa `ground`-taulukkoa suunnistukseen, kuten `w.foe` aiemmin.
+- Scriptin yksiköt käyttävät suoraan oman puolensa `ground`-taulukkoa suunnistukseen (`knowsGround(w, u)`).
+- `World.occupied` kertoo, minkä rakennuksen ruutu on kyseessä. `Belief.me` kertoo, kenen käsitys se on.
+- **Tunnukset:** kun paikkoja on monta, jokaisella pelaajalla on oma numerosarja (pelaaja 1 alkaa miljoonasta). Yhteisestä sarjasta näkisi, montako joukkoa toinen on tehnyt. Uusi id otetaan aina omistajan `ids`-laskurista. Käskyjen `seq` on kaikille yhteinen, jotta eri pelaajien käskyt samalle yksikölle ovat selvässä järjestyksessä. Siksi sitä ei saa näyttää: `PendingView.seq` on pelaajan oma numero.
 - Säännöt eivät koskaan vertaa `team === 0` tai `owner === 0`. Ne vertaavat kahta yksikköä toisiinsa tai saavat pelaajan parametrina.
 
 ## Ottelu ja paikat
@@ -37,10 +40,15 @@ interface MatchHandle { step(): void; seat(id: PlayerId): Game; readonly tick: n
 - `Game` (types.ts) on yhden pelaajan paikka: sen `view()`, `command()`, `train()` jne. koskevat vain sitä pelaajaa. `GameView` ei kerro muista pelaajista mitään, mitä pelaaja ei voi tietää.
 - `createGame(seed, faction)` säilyy: se on harjoitusottelu, jossa pelaaja 0 on paikalla ja pelaaja 1 on script. Sen kulku on askel askeleelta sama kuin ennen muutosta.
 - `seat(id).step()` on sallittu vain, jos ottelussa on yksi paikka. Muuten ottelua askelletaan `MatchHandle.step()`:llä.
+- `createMatch` on tiedostossa `game.ts`. Kartalla on toistaiseksi yksi aloituspaikka kummallakin puolella, joten se hyväksyy kaksi pelaajaa eri puolilta. Säännöt ja `createWorld` toimivat jo neljällä.
+- `TrailView.team` ja `RevealView`n `team` ovat katsojan kannalta: 0 = oma puoli, 1 = vastapuoli.
+- Puoli häviää, kun sen kaikki kuninkaat ovat kaatuneet. Jos viimeiset kuninkaat kaatuvat samalla askeleella, kumpikin puoli saa tuloksen `won` (`resultFor`).
+- `forgedStart: true` väärentää jokaisen paikan palaavan scoutin piirroksen. Muuten piirros on tosi. `createGame` käyttää väärennystä.
+- Käskyt vaikuttavat heti kutsuttaessa. Siksi kutsujan (palvelin tai tekoälyn ajaja) pitää antaa saman askeleen käskyt pelaajan numeron järjestyksessä.
 - Tekoäly käyttää samaa `Game`-rajapintaa kuin ihminen eikä näe muuta.
 
 ## Säännöt koodille
 
-- Determinismi: sama asetelma ja samat käskyt samoilla askelilla antavat aina saman ottelun. Pelaajien käskyt käsitellään pelaajan numeron järjestyksessä.
-- Kun ottelussa on kaksi paikkaa, asetelma on reilu: kummallakin on kuningas aukealla, saman verran resursseja ja sama etäisyys lähimpään kaivokseen, eikä partioita tai valmista tukikohtaa ole.
+- Determinismi: sama asetelma ja samat käskyt samoilla askelilla antavat aina saman ottelun, kun pelaajien käskyt annetaan pelaajan numeron järjestyksessä.
+- Kun ottelussa on kaksi paikkaa, asetelma on reilu: kummallakin on kuningas aukealla, saman verran resursseja ja oma kaivos 5–7 ruudun päässä (etäisyys arvotaan kummallekin erikseen), eikä partioita tai valmista tukikohtaa ole.
 - Yksi askel ja kaikkien näkymät: alle 3 ms, kun kahdella pelaajalla on kummallakin 100 joukkoa.

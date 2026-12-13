@@ -12,7 +12,8 @@ const STEPS: readonly [what: string, how: string][] = [
   ['Rakenna ja kouluta', 'Valitse kuningas tai työläinen ja paina rakennusta paneelista. Klikkaa valmista rakennusta, niin voit kouluttaa joukkoja.'],
   ['Suojaa tukikohta', 'Tornit ampuvat itse. Muurin vedät hiirellä, ja portista pääsevät vain omat.'],
   ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Shift pohjassa käsky menee jonoon.'],
-  ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, hyökkää tai hakee sitä, mikä on hiiren kohdalla.'],
+  ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, hyökkää, hakee tai korjaa sitä, mikä on hiiren kohdalla.'],
+  ['Huijaa', 'Sorcerer ottaa vihollisen scoutin tai lähetin hallintaan. Vie se writerin viereen, niin voit väärentää sen kartan tai käskyn.'],
   ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
 ];
 const KEYS: readonly [keys: string, what: string][] = [
@@ -21,12 +22,14 @@ const KEYS: readonly [keys: string, what: string][] = [
   ['V, B, N, G', 'Fire at will, Attack when attacked, Don\'t attack, fight-tila'],
   ['Z, X, C', 'Normaali, Voimakas, Ehdoton'],
   ['W, E, R', 'kuningas, vapaa scout, vapaa työläinen'],
-  ['H', 'palaa kotiin, kun valmis'],
+  ['T, Y, U', 'Mind control, heikko ja vahva näkymättömyys'],
+  ['H, K', 'palaa kotiin, kun valmis; korjaa rakennus'],
   ['Ctrl + 1–9, 1–9', 'tallenna ryhmä, valitse ryhmä'],
   ['Shift + klikkaus', 'lisää valintaan tai poista siitä'],
   ['Shift + käsky', 'lisää jonoon, jono lähtee, kun nostat Shiftin'],
   ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
   ['P, Esc, + ja −', 'tauko, valikko, nopeus'],
+  ['Ctrl + Z', 'kumoa viimeisin muutos karttaa väärentäessä'],
 ];
 const list = (cls: string, rows: readonly [string, string][]): HTMLElement =>
   h('dl', { class: cls }, ...rows.flatMap(([k, w]) => [h('dt', {}, k), h('dd', {}, w)]));
@@ -136,8 +139,8 @@ export class EndScreen {
     this.truth = button('Näytä oikea kartta', () => {
       const lies = o.reveal();
       this.lies.replaceChildren(
-        h('h2', {}, 'Mikä kartassasi oli väärennetty'),
-        lies.length ? h('ul', {}, ...lies.map((t) => h('li', {}, t))) : h('p', {}, 'Ei mitään.'),
+        h('h2', {}, lies.length ? `Ottelun väärennökset (${lies.length})` : 'Ottelun väärennökset'),
+        lies.length ? h('ol', { tabindex: '0', 'aria-label': 'Väärennökset' }, ...lies.map((t) => h('li', {}, t))) : h('p', {}, 'Kukaan ei väärentänyt mitään.'),
         h('p', { class: 'selitys' }, 'Näet nyt oikean kartan. Voit suurentaa ja siirtää sitä.'),
       );
       this.lies.hidden = false;

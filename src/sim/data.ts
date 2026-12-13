@@ -1,5 +1,5 @@
 // Hinnat ja muut luvut, joita sekä säännöt että käyttöliittymä tarvitsevat. Selitykset: docs/VAIHE2.md ja docs/VAIHE2B.md.
-import type { BuildingKind, Faction, ProductKind, TrainableKind, UnitKind, UpgradeKind } from './types';
+import type { BuildingKind, Faction, ProductKind, SpellKind, TrainableKind, UnitKind, UpgradeKind } from './types';
 
 export interface Cost { gold: number; wood: number }
 export interface BuildingInfo {
@@ -15,7 +15,8 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   farm: { size: 2, cost: { gold: 60, wood: 60 }, seconds: 25, hp: 400, food: 8, light: 7, makes: [] },
   lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
   blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: 'barracks' },
-  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'flyingWagon', 'mole'], requires: 'blacksmith' },
+  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'flyingWagon', 'mole', 'decoy'], requires: 'blacksmith' },
+  manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer', 'writer'], requires: 'blacksmith' },
   scoutTower: { size: 1, cost: { gold: 40, wood: 60 }, seconds: 20, hp: 300, food: 0, light: 14, makes: [] },
   archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower'], requires: 'barracks' },
   cannonTower: { size: 2, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 750, food: 0, light: 9, makes: [] }, // vain archer towerin päivityksenä
@@ -32,6 +33,9 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   cavalry: { cost: { gold: 115, wood: 20 }, food: 3, seconds: 22, requires: 'blacksmith' },
   catapult: { cost: { gold: 160, wood: 140 }, food: 4, seconds: 32 },
   minicommander: { cost: { gold: 250, wood: 50 }, food: 4, seconds: 40, requires: 'barracks' },
+  sorcerer: { cost: { gold: 180, wood: 60 }, food: 2, seconds: 30 },
+  writer: { cost: { gold: 120, wood: 40 }, food: 1, seconds: 25 },
+  decoy: { cost: { gold: 10, wood: 20 }, food: 0, seconds: 6 },
   giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: 'blacksmith', faction: 'brute' },
   flyingWagon: { cost: { gold: 700, wood: 500 }, food: 8, seconds: 75, requires: 'lumberMill', faction: 'brute' },
   spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: 'blacksmith', faction: 'noble' },
@@ -50,7 +54,7 @@ export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: numbe
   brute: { hp: 1.25, damage: 1.2, cost: 1.25, time: 1.1 },
   noble: { hp: 0.88, damage: 0.92, cost: 0.85, time: 0.85 },
 };
-const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander']);
+const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'writer', 'decoy']);
 export const hasFactionStats = (k: UnitKind): boolean => !SHARED.has(k);
 
 const round5 = (n: number): number => Math.round(n / 5) * 5;
@@ -63,4 +67,14 @@ export function trainInfo(kind: TrainableKind, faction: Faction): TrainInfo {
 export const START: Cost = { gold: 550, wood: 200 };
 export const QUEUE_MAX = 5;
 export const FOOD_MAX = 150;
+export const DECOY_MAX = 12;
+export const MANA = { max: 100, start: 50, perSecond: 0.5, fountain: 2.5, fountainRadius: 6 };
+/** Loitsujen hinnat, kantama ruutuina ja kesto sekunteina. cheap = scoutti tai lähetti. */
+export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range: number; seconds: number; cheapSeconds: number }> = {
+  mindControl: { mana: 75, cheapMana: 25, range: 6, seconds: 25, cheapSeconds: 60 },
+  veil: { mana: 15, cheapMana: 15, range: 6, seconds: 40, cheapSeconds: 40 },
+  cloak: { mana: 50, cheapMana: 50, range: 6, seconds: 20, cheapSeconds: 20 },
+};
+export const FORGE = { radius: 3, sorcererEdits: 4, sorcererMana: 5 };
+export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina

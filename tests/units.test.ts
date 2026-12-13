@@ -15,7 +15,7 @@ function dummy(a: Arena, kind: UnitKind, x: number, y: number, team: Team = 1): 
 const lost = (u: { hp: number }): number => 1e6 - u.hp;
 /** Kuningas joukon viereen, jotta käskyt menevät heti perille. Hän ei taistele. */
 function near(a: Arena, x: number, y: number): void {
-  const k = a.w.commanders[0];
+  const k = a.me.king;
   k.x = k.post.x = x; k.y = k.post.y = y; k.stance = 'dontAttack';
   a.run(1);
 }
@@ -29,10 +29,10 @@ describe('factionin kertoimet', () => {
       expect(hp('swordsman')).toBe(Math.round(120 * f.hp));
       expect(hp('minicommander')).toBe(Math.round(260 * f.hp));
       expect([hp('worker'), hp('scout'), hp(faction === 'brute' ? 'giant' : 'mole')]).toEqual([50, 60, faction === 'brute' ? 550 : 420]);
-      expect(a.own(a.w.commanders[0])!.maxHp).toBe(500);
-      expect(a.w.power[0].swordsman.damage).toBe(f.damage);
-      expect(a.w.power[0].giant.damage).toBe(1);
-      expect(a.w.power[1].swordsman.hp).toBe(Math.round(120 * FACTIONS[faction === 'brute' ? 'noble' : 'brute'].hp));
+      expect(a.own(a.me.king)!.maxHp).toBe(500);
+      expect(a.me.power.swordsman.damage).toBe(f.damage);
+      expect(a.me.power.giant.damage).toBe(1);
+      expect(a.foe.power.swordsman.hp).toBe(Math.round(120 * FACTIONS[faction === 'brute' ? 'noble' : 'brute'].hp));
     }
   });
 });
@@ -158,7 +158,7 @@ describe('flying wagon', () => {
     near(a, 46.5, 62.5);
     a.command({ unitIds: [u.id], points: [p(42.5, 60.5)] });
     a.until(() => !u.active, 400);
-    expect(a.w.terrain[idx(Math.floor(u.x), Math.floor(u.y))]).toBe(T.WATER);
+    expect(a.w.ground[0][idx(Math.floor(u.x), Math.floor(u.y))]).toBe(T.WATER);
   });
 
   it('pommi osuu vain maahan, ja siihen osuvat vain jousimiehet', () => {
@@ -196,7 +196,7 @@ describe('vakooja', () => {
     spy.hp = 60;
     a.run(5 * TPS);
     expect([spy.hp, foe.target]).toEqual([60, 0]);
-    const king = a.w.commanders[1];
+    const king = a.foe.king;
     spy.x = spy.post.x = king.x - 2; spy.y = spy.post.y = king.y;
     a.run(1);
     expect(spy.exposedUntil).toBeGreaterThan(a.w.tick);
@@ -233,7 +233,7 @@ describe('M.O.L.E', () => {
     a.command({ unitIds: [u.id], points: [p(34.5, 60.5)] });
     const from = a.w.tick;
     let under = false;
-    a.until(() => { under ||= a.w.owner[idx(Math.floor(u.x), Math.floor(u.y))] !== 0; return !u.active; }, 400);
+    a.until(() => { under ||= a.w.occupied[idx(Math.floor(u.x), Math.floor(u.y))] !== 0; return !u.active; }, 400);
     expect(under).toBe(true);
     expect(8 / ((a.w.tick - from) / TPS)).toBeCloseTo(1.5, 0);
     near(a, 34.5, 57.5);
@@ -251,7 +251,7 @@ describe('M.O.L.E', () => {
     a.raise('main', 39, 39, 1);
     a.command({ unitIds: [u.id], kind: 'none', burrow: false });
     a.until(() => !u.burrowed, 200);
-    expect(a.w.terrain[idx(Math.floor(u.x), Math.floor(u.y))]).toBe(T.GRASS);
+    expect(a.w.ground[0][idx(Math.floor(u.x), Math.floor(u.y))]).toBe(T.GRASS);
   });
 
   it('hyökkäyskäskyllä kulkee maan alla, nousee kohteen alta räjähtäen ja taistelee sitten tavallisesti', () => {
@@ -335,7 +335,7 @@ describe('uudet joukot ja kartta', () => {
     expect(foe.hp).toBe(120);
     foe.x = foe.post.x = 80;
     a.until(() => !u.active);
-    expect(gap(u, a.w.bases[0])).toBeLessThan(6);
+    expect(gap(u, a.me.base)).toBeLessThan(6);
   });
 });
 

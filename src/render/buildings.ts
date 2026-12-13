@@ -25,6 +25,7 @@ const SHAPE: Record<BuildingKind, Shape> = {
   farm: { top: [-1.35, -1.3, -1.5, -1.5], fires: [[-0.1, -0.5, 1], [0.35, -0.25, 0.8], [-0.75, 0.5, 0.8], [0.5, 0.7, 0.8], [-0.5, -0.6, 0.8]] },
   lumberMill: { top: [-1.35, -1.05, -1.1, -1.5], fires: [[0.1, -0.5, 1], [0.55, -0.2, 0.8], [-0.7, 0.6, 0.8], [-0.5, -0.3, 0.8], [0.4, 0.5, 0.8]] },
   blacksmith: { top: [-1.35, -1.05, -1.05, -1.6], fires: [[0.1, -0.5, 1], [-0.6, -0.2, 0.9], [0.6, 0.1, 0.8], [0, 0.4, 0.8], [0.4, -0.6, 0.8]] },
+  manaFountain: { top: [-1.35, -0.95, -1.1, -1.55], fires: [[0.05, -0.55, 0.9], [-0.7, 0.35, 0.8], [0.65, 0.45, 0.8], [-0.2, 0.7, 0.8], [0.3, -0.1, 0.7]] },
   scoutTower: { top: [-0.75, -0.9, -1.9, -2.6], fires: [[0, -1.6, 0.7], [0.1, -0.6, 0.7], [-0.15, 0.1, 0.7], [0.2, -1.1, 0.6], [-0.2, -1.8, 0.6]] },
   archerTower: { top: [-1.35, -1, -1.9, -2.7], fires: TOWER_FIRES }, cannonTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES },
   wall: BLOCK, gate: BLOCK,
@@ -44,18 +45,18 @@ const LINKS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 
 const isBlock = (k: BuildingKind): boolean => k === 'wall' || k === 'gate';
 
 /** Ruudut, joihin muuri liittyy. */
-type Links = Set<number>;
-interface Plot { kind: BuildingKind; x: number; y: number; size: number }
-function addLinks(set: Links, list: Iterable<Plot>): Links {
+export type Links = Set<number>;
+export interface Plot { kind: BuildingKind; x: number; y: number; size: number }
+export function addLinks(set: Links, list: Iterable<Plot>): Links {
   for (const b of list) if (LINKS.has(b.kind)) for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) set.add((b.y + j) * MAP_SIZE + b.x + i);
   return set;
 }
 /** Muurin naapurit bitteinä: pohjoinen 1, itä 2, etelä 4, länsi 8. */
-const maskAt = (s: Links, x: number, y: number): number => (s.has((y - 1) * MAP_SIZE + x) ? 1 : 0) | (s.has(y * MAP_SIZE + x + 1) ? 2 : 0)
+export const maskAt = (s: Links, x: number, y: number): number => (s.has((y - 1) * MAP_SIZE + x) ? 1 : 0) | (s.has(y * MAP_SIZE + x + 1) ? 2 : 0)
   | (s.has((y + 1) * MAP_SIZE + x) ? 4 : 0) | (s.has(y * MAP_SIZE + x - 1) ? 8 : 0);
 
 /** Kahden ruudun tornin neljännekset, joiden vieressä on muuri lännessä tai idässä: vasen ylä 1, oikea ylä 2, vasen ala 4, oikea ala 8. */
-function sides(s: Links, b: Plot): number {
+export function sides(s: Links, b: Plot): number {
   let m = 0;
   if (b.size === 2 && LINKS.has(b.kind)) for (let j = 0; j < 2; j++) { const row = (b.y + j) * MAP_SIZE + b.x; m |= (s.has(row - 1) ? 1 : 0) << (j * 2) | (s.has(row + 2) ? 2 : 0) << (j * 2); }
   return m;
@@ -63,7 +64,7 @@ function sides(s: Links, b: Plot): number {
 
 /** Missä tiedossa rakennus on: oma, näkyvä vihollinen, vihollisen rakennus kartalla tai lopun totuus. */
 type Mode = 'own' | 'enemy' | 'chart' | 'truth';
-interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolean; faction: Faction; mask: number }
+export interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolean; faction: Faction; mask: number }
 type InView = (x: number, y: number) => boolean;
 
 const DUST_MS = 800, FALL_MS = 1500;
@@ -77,7 +78,7 @@ function dress(s: Sprite, art: Art, name: ArtName, width?: number): void {
   s.scale.set(((width ?? p.w) * U) / p.texture.width);
 }
 
-class House {
+export class House {
   readonly root = new Container();
   private body = new Sprite();          // väreissä
   private ink = new Sprite();           // musteella
@@ -177,9 +178,13 @@ class House {
       icon.rotation = b.builders > 0 || upgrade !== null ? 0.35 + 0.45 * Math.sin(now / 130) : 0.6;
       y -= 0.36 * Math.max(1, 15 / tilePx);
     }
+    if (b.progress >= 1 && b.builders > 0 && health < 1 && !small) { // korjataan
+      const icon = this.icon ??= this.hammer();
+      icon.visible = true; icon.position.set((-b.size * 0.4 - 0.22) * U, (y + 0.02) * U); icon.rotation = 0.35 + 0.45 * Math.sin(now / 130);
+    }
     if (health < 0.985 || (selected && b.progress >= 1)) this.bar(0, y, hp, health > 0.55 ? 0x6cae3e : health > 0.28 ? 0xe2a52b : 0xd0402a, tilePx);
 
-    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.queue.length));
+    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.kind === 'manaFountain' || b.queue.length));
     if (quiet || share <= 0) { this.fx?.begin(); this.fx?.end(); } else this.effects(stage, health, now);
   }
 
@@ -222,6 +227,14 @@ class House {
       }
     };
     if (stage === 'done' && CHIMNEY[b.kind] && health > 0.5 && this.shade > 0.5) puffs('dust', CHIMNEY[b.kind]!, 3, 0.5, 1.1, 4200, 0.55);
+    if (b.kind === 'manaFountain' && stage === 'done' && this.body.visible) { // hohto sykkii ja tuikkeet nousevat altaasta, koulutettaessa vilkkaammin
+      const busy = b.queue.length > 0, n = busy ? 6 : 3;
+      fx.put('glow.white', 0, -1, 1.25 + 0.12 * Math.sin(now / 420), (busy ? 0.6 : 0.36) * this.shade, 0, 0x7fd4ff);
+      for (let i = 0; i < n; i++) {
+        const t = (now / (busy ? 1500 : 2600) + i / n) % 1, x = Math.sin(i * 2.4 + b.id) * 0.62;
+        fx.put('spark', x + 0.08 * Math.sin(t * 6 + i), 0.25 - 1.15 * t, 0.62 * Math.sin(Math.PI * t), 0.95 * this.shade, 0, 0xbfeaff);
+      }
+    }
     const busy = stage === 'done' && b.queue.length > 0 && this.body.visible ? BUSY[b.kind] : undefined;
     if (busy) {
       fx.put('glow', busy.door.x, busy.door.y, 1.0 + 0.08 * Math.sin(now / 90) + 0.06 * Math.sin(now / 53), 0.8);

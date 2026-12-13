@@ -3,7 +3,7 @@ import { BUILDINGS } from '../sim/data';
 import type { BuildingKind, CommandSpec, OwnView, PlaceResult, QueueStep, Resources, RouteView, Strength, Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
-import { BUILDING_NAMES } from './names';
+import { BUILDING_NAMES, SPELL_NAMES } from './names';
 
 export interface Step {
   intent: StepIntent;
@@ -23,19 +23,24 @@ function toQueueStep(i: StepIntent, strength: Strength): QueueStep {
     case 'attack': return { kind: 'attack', points: [clampToMap(i.at)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }) };
     case 'gather': return { kind: 'gather', points: [clampToMap(i.at)], strength: 1 };
     case 'build': return { kind: 'build', points: buildTiles(i), strength: 1, building: i.building };
-    case 'assist': return { kind: 'assist', points: [], strength: 1, buildingId: i.buildingId };
+    case 'assist': case 'repair': return { kind: i.type, points: [], strength: 1, buildingId: i.buildingId };
+    case 'cast': return { kind: 'cast', points: [], strength: 1, spell: i.spell, targetId: i.targetId };
   }
 }
+
+/** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer. */
+const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
+  (i.type === 'cast' ? units.filter((u) => u.id === i.casterId) : recipients(units, i.type, i.type === 'build' ? i.building : undefined));
 
 /**
  * Käskyt, jotka vievät vaiheet valituille. Joukot, joille sopivat samat vaiheet, saavat yhteisen käskyn,
  * joten samanlaisille joukoille syntyy aina vain yksi.
  */
 export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], append: boolean): CommandSpec[] {
-  const fits = steps.map((s) => new Set(recipients(units, s.intent.type, s.intent.type === 'build' ? s.intent.building : undefined).map((u) => u.id)));
+  const fits = steps.map((s) => new Set(doers(units, s.intent).map((u) => u.id)));
   const groups = new Map<string, { units: OwnView[]; intents: { intent: StepIntent; strength: Strength }[] }>();
   for (const u of units) {
-    if (!isCommandable(u.kind)) continue;
+    if (!isCommandable(u)) continue;
     const roles = steps.map((s, n) => (fits[n]!.has(u.id) ? 'x' : s.othersMove ? 'm' : '-'));
     const key = roles.join('');
     let g = groups.get(key);
@@ -105,6 +110,8 @@ export function stepLabel(i: StepIntent): string {
     case 'gather': return gatherLabel(i.what);
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
     case 'assist': return 'Auta rakentamaan';
+    case 'repair': return 'Korjaa';
+    case 'cast': return SPELL_NAMES[i.spell];
   }
 }
 
@@ -121,6 +128,8 @@ function knownLabel(q: Known, places: Places): string {
       return b ? buildLabel(b) : 'Rakenna';
     }
     case 'assist': return 'Auta rakentamaan';
+    case 'repair': return 'Korjaa';
+    case 'cast': return 'Loitsi';
   }
 }
 

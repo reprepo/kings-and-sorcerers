@@ -49,7 +49,7 @@ describe('väärä silta', () => {
     expect(a.view().chart.terrain[FAKE[0]]).toBe(T.BRIDGE); // kartta ei muutu ennen paluuta
     const version = a.view().chartVersion;
     a.until(() => !s.active);
-    expect(gap(s, a.w.bases[0])).toBeLessThan(5);
+    expect(gap(s, a.me.base)).toBeLessThan(5);
     for (const y of [15, 16]) expect(a.view().chart.terrain[idx(40, y)]).toBe(T.WATER); // sillan pää, jonka scout näki
     expect(a.view().chartVersion).toBeGreaterThan(version);
     // Korjatulla kartalla joukko osaa oikealle sillalle.
@@ -75,7 +75,7 @@ describe('liikkuminen', () => {
     const us = squad(a, 16);
     a.command({ unitIds: ids(us), points: [beyond] });
     a.until(() => {
-      for (const u of a.w.units) if (!passable(a.w.terrain[idx(Math.floor(u.x), Math.floor(u.y))])) throw new Error('yksikkö esteessä');
+      for (const u of a.w.units) if (!passable(a.w.ground[0][idx(Math.floor(u.x), Math.floor(u.y))])) throw new Error('yksikkö esteessä');
       return us.every((u) => !u.active);
     }, 2500);
     a.run(40);
@@ -93,7 +93,7 @@ describe('liikkuminen', () => {
     a.command({ unitIds: [s.id], points });
     a.until(() => { points.forEach((p, i) => { best[i] = Math.min(best[i], gap(p, s)); }); return !s.active; });
     for (const d of best) expect(d).toBeLessThan(2.1);
-    expect(gap(s, a.w.bases[0])).toBeLessThan(5);
+    expect(gap(s, a.me.base)).toBeLessThan(5);
     expect(a.own(s)).toMatchObject({ live: true, state: 'idle' });
   });
 

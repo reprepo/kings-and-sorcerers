@@ -1,11 +1,13 @@
 // Totuus: mitä pelissä oikeasti on ja tapahtuu. Pelaaja näkee siitä vain sen, minkä belief.ts päästää läpi.
 import { Rng } from './rng';
-import { FACTIONS, type Cost } from './data';
+import { FACTIONS, MANA, type Cost } from './data';
+import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx,
-  type BuildingKind, type Chart, type CommandSpec, type Faction, type HitView, type Job, type ProductKind, type QueueStep, type Stance, type Strength, type Team,
-  type TrailView, type UnitKind, type UnitState, type UpgradeKind, type Vec,
+  type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type PlayerId, type ProductKind, type QueueStep, type SpellKind, type Stance, type Strength, type Team,
+  type UnitKind, type UnitState, type UpgradeKind, type Vec,
 } from './types';
+import type { Belief } from './belief';
 import type { Trip } from './routes';
 import { isArmed, isChief, powerTable, sketches, type Multipliers, type PowerTable, type Weapon } from './units';
 
@@ -20,8 +22,9 @@ export interface Step {
   strength: Strength;
   fight?: boolean;         // vaihtuu, kun vaihe alkaa
   targetId: number;        // 0 = ei kohdetta
+  spell?: SpellKind;       // cast
   gather?: Gather;
-  site?: Site;             // build ja assist
+  site?: Site;             // build, assist ja repair
   tiles?: Vec[];           // muurin tai portin ruudut järjestyksessä, kun niitä on monta
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
@@ -31,6 +34,7 @@ export interface Step {
 /** Käsky sellaisena kuin se lähtee kuninkaalta. */
 export interface Order {
   seq: number;
+  by: PlayerId;            // kenen käsky
   kind: CommandSpec['kind'];
   append: boolean;         // vaiheet lisätään joukon jonon perään
   steps: Step[];
@@ -48,17 +52,18 @@ export interface Site { id: number; kind: BuildingKind; x: number; y: number }
 
 /** Rakentajan työ. since = milloin paikalla alettiin odottaa. tiles = muurin ruudut, joita on vielä jäljellä.
  *  dodged = on jo siirtynyt muurin toiselle puolelle, jotta ei jää itse umpikujaan. */
-export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean }
+export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean } // repair = valmista rakennusta korjataan
 
-/** Rakennus tai työmaa. Työmaa peittää ruutunsa heti alusta. */
+/** Rakennus tai työmaa. Työmaa peittää ruutunsa heti alusta. team on aina omistajan puoli. */
 export interface Building {
-  readonly id: number; readonly team: Team;
+  readonly id: number; owner: PlayerId; team: Team;
   kind: BuildingKind; // vaihtuu vain, kun archer towerista tulee cannon tower
   readonly x: number; readonly y: number; readonly size: number; // vasen yläruutu
   hp: number; maxHp: number;
   progress: number;  // 0..1
   done: boolean;
-  builders: number;  // montako rakensi tällä askeleella
+  builders: number;  // montako rakensi tai korjasi tällä askeleella
+  owed: Cost;        // korjauksen hinnasta vielä maksamatta oleva osuus, alle yksi kumpaakin
   queue: Product[];
   cool: number; target: number; // torni
   attacker: number; attackedAt: number;
@@ -84,12 +89,13 @@ export interface ActiveOrder {
 
 /** Osa matkaa, jolle joukko on käsketty: käskyn kartta ja pisteet. */
 export interface RouteLeg { seq: number; chart: Uint8Array; points: Vec[] }
-export interface CourierTarget { id: number; at: Vec; route: RouteLeg[]; leads: Vec[] | null }
+export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: RouteLeg[]; leads: Vec[] | null }
 /** Mitä lähetti näki joukosta käskyn antaessaan. */
 export interface Report {
   unitId: number; x: number; y: number; hp: number;
   before: UnitState; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; burrowed: boolean;
   job: Job | null; carrying: Gather['kind'] | null;
+  mana: number; veilUntil: number; cloakUntil: number; looks: UnitKind | null;
   tick: number;
   ahead: RouteLeg[];        // minne joukko on menossa
   trip: Trip | null;        // vaihe, jota joukko on tekemässä
@@ -97,7 +103,8 @@ export interface Report {
 }
 /** Lähetin tehtävä. */
 export interface Courier {
-  order: Order;
+  order: Order;          // se, minkä omistaja lähetti: hänen kertomuksensa syntyy aina tästä
+  forged: Order | null;  // se, minkä joukot saavat, jos käsky on väärennetty
   todo: CourierTarget[];
   current: number; // joukko, jota etsitään juuri nyt
   checked: Vec[];
@@ -108,8 +115,14 @@ export interface Courier {
   sentAt: number;
 }
 
+/** Vihollisen hallinta. shadow = yksikkö sellaisena kuin omistaja sen yhä luulee olevan: sen asetukset, vaiheet ja tieto maastosta.
+ *  Omistajan käskyt menevät sille. Paikka ja kunto päivittyvät oikeasta. */
+export interface Thrall { until: number; by: number; struck: boolean; readonly shadow: Unit } // by = loitsinut sorcerer, struck = on lyönyt omistajan puolta
+
 export interface Unit {
-  readonly id: number; readonly team: Team; readonly kind: UnitKind;
+  readonly id: number; readonly owner: PlayerId; readonly kind: UnitKind;
+  master: PlayerId; team: Team; // kenen käskyjä tottelee ja kenen puolella taistelee. Muu kuin omistaja vain hallinnan aikana
+  thrall: Thrall | null;
   x: number; y: number; px: number; py: number;
   hp: number; dead: boolean;
   rooted: boolean; // ei liiku koskaan (vihollisen kuningas)
@@ -160,6 +173,7 @@ export interface Unit {
   spot: Vec | null;    // paikka, johon työn takia kävellään
   misses: number;      // montako paikkaa osoittautui huonoksi
   restUntil: number;
+  fleeUntil: number;   // työläinen on paossa tähän asti
 
   // M.O.L.E
   burrowed: boolean;
@@ -169,6 +183,12 @@ export interface Unit {
   mound: { x: number; y: number; tick: number } | null; // tuorein kohouma
   exposedUntil: number; // vakooja on paljastunut tähän asti
 
+  // Huijaaminen
+  mana: number; castAt: number; castWait: number; // sorcerer. castAt = viimeisin loitsu, castWait = mistä lähtien manaa on odotettu, 0 = ei odota
+  veilUntil: number; cloakUntil: number;  // näkymättömyyden loppu: veil scouteilta, cloak kaikilta
+  looks: UnitKind | null;                 // miltä valejoukko näyttää
+  unmasked: boolean;                      // vihollinen on nyt niin lähellä, että tunnistaa valejoukon
+
   safe: boolean;           // palaava scout, jota vihollinen ei huomaa ennen kuin piirros on perillä
   sketch: Chart | null;    // scoutin piirros
   courier: Courier | null; // lähetin tehtävä
@@ -177,86 +197,113 @@ export interface Unit {
 /** Lentävä kivi. Osuu paikkaan, vaikka kohde olisi ehtinyt pois. */
 export interface Shot { at: Vec; landAt: number; team: Team; weapon: Weapon; damage: number; attacker: number }
 
-/** Rakennuksiin liittyvä tapahtuma. Belief päättää, kuuleeko pelaaja siitä. */
+/** Tapahtuma, joka kuuluu omistajalle. Belief päättää, kuuleeko hän tai joku muu siitä. */
 export interface News {
-  kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed';
-  team: Team;
+  kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
+    | 'mana' | 'wasted' | 'repair';
+  owner: PlayerId;
   what: BuildingKind | null;
   research?: UpgradeKind;
   at: Vec;
   unitId: number; // 0 = koskee rakennusta, josta tiedetään aina
 }
 
+/** Kaikki pelaajakohtainen (docs/PELAAJAT.md). */
+export interface Player {
+  readonly id: PlayerId; readonly team: Team; readonly faction: Faction;
+  readonly control: 'seat' | 'script'; // seat = käskyt tulevat Game-rajapinnasta, script = enemy.ts:n harjoitusvihollinen
+  gold: number; wood: number;
+  upgrades: Record<UpgradeKind, number>; // valmiit kehitystasot
+  multipliers: Multipliers; power: PowerTable;
+  readonly base: Vec;      // aloituspaikka
+  king: Unit;              // sama yksikkö myös kuoltuaan
+  ours: Set<number>;       // ruudut, joiden viimeisin rakennus on tai oli oma: niistä tiedetään aina
+  belief: Belief | null;   // null = script, joka tuntee maaston aina
+  ids: { next: number };   // seuraavan yksikön tai rakennuksen id
+}
+export type PlayerSetup = Pick<Player, 'team' | 'faction' | 'control' | 'base'>;
+
+/** Kohouma maassa. Katsojan näkökulma (TrailView) lasketaan vasta näkymään. */
+export interface Trail { x: number; y: number; tick: number; owner: PlayerId; master: PlayerId; team: Team }
+
+/** seenBy = puolet, jotka näkivät loitsussa kummankin pään. Ilman sitä ratkaisee pelkkä valo. */
+export type Hit = HitView & { seenBy?: [boolean, boolean] };
+
 export interface World {
   tick: number;
   rng: Rng;
-  terrain: Uint8Array;     // totuus pelaajan kannalta: vihollisen portti on BUILDING
-  foe: Uint8Array;         // sama vihollisen kannalta: sen omat portit ovat GATE, pelaajan BUILDING
-  owner: Int32Array;       // ruudun rakennuksen id, 0 = ei mitään
-  ours: Set<number>;       // ruudut, joissa on joskus ollut pelaajan rakennus: niistä tiedetään aina
-  factions: [Faction, Faction];
-  multipliers: [Multipliers, Multipliers];
-  upgrades: Record<UpgradeKind, number>; // pelaajan kehitystasot
-  power: [PowerTable, PowerTable];
-  bases: [Vec, Vec];       // pelaajan aloituspaikka ja vihollisen linna
+  players: Player[];       // paikka listassa on pelaajan id
+  ground: [Uint8Array, Uint8Array]; // oikea maasto kummankin puolen kannalta: oman puolen portti on GATE, vastapuolen BUILDING
+  occupied: Int32Array;    // ruudun rakennuksen id, 0 = ei mitään
   mines: Vec[];            // vasemmat yläruudut
   buildings: Building[];
-  gold: number; wood: number;
   chopped: Map<number, number>; // metsäruudusta jo otettu puu
-  changed: { tile: number; known: boolean }[]; // tällä askeleella muuttuneet ruudut. known = oma rakennus
+  changed: { tile: number; owner: PlayerId | null }[]; // tällä askeleella muuttuneet ruudut. owner = kenen rakennus muuttui
   news: News[];
   plans: number;           // tällä askeleella reittihakuihin käytetty työ
-  commanders: [Unit, Unit];
-  units: Unit[];           // elossa olevat, id-järjestyksessä
+  units: Unit[];           // elossa olevat, syntymäjärjestyksessä
   byId: Map<number, Unit>;
-  nextId: number;
-  nextSeq: number;
-  hits: HitView[];
+  nextSeq: number;         // kaikkien käskyillä on yhteinen numerointi, joten kahden käskyn järjestys on aina selvä
+  hits: Hit[];
   shots: Shot[];
-  trails: TrailView[];     // kohoumat, vanhin ensin
+  trails: Trail[];         // kohoumat, vanhin ensin
   fallen: Unit[];          // tällä askeleella kuolleet
+  forgeries: Forgery[];    // väärennökset, jotka kerrotaan vasta lopuksi
 }
 
-const NO_UPGRADES: Record<UpgradeKind, number> = { weapons: 0, armor: 0 };
+const ID_BLOCK = 1_000_000;
 
-export function createWorld(terrain: Uint8Array, bases: [Vec, Vec], mines: Vec[], rng: Rng, faction: Faction = 'brute'): World {
-  const factions: [Faction, Faction] = [faction, faction === 'brute' ? 'noble' : 'brute'];
-  const w: World = {
-    tick: 0, rng, terrain, foe: terrain.slice(), owner: new Int32Array(MAP_SIZE * MAP_SIZE), ours: new Set(),
-    factions, multipliers: [FACTIONS[factions[0]], FACTIONS[factions[1]]], upgrades: { ...NO_UPGRADES }, power: [null!, null!],
-    bases, mines, buildings: [], gold: 0, wood: 0, chopped: new Map(), changed: [], news: [], plans: 0,
-    commanders: [null!, null!], units: [], byId: new Map(), nextId: 1, nextSeq: 1, hits: [], shots: [], trails: [], fallen: [],
+/** Kuninkaat lisää kutsuja. */
+export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: Vec[], rng: Rng): World {
+  // Yhteisestä numeroinnista toinen paikka voisi päätellä, montako joukkoa muut ovat tehneet. Siksi usealla paikalla on omat numerot.
+  const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
+  const players = setups.map(({ team, faction, control, base }, i): Player => ({
+    id: i as PlayerId, team, faction, control, base, gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, multipliers: FACTIONS[faction], power: null!,
+    king: null!, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
+  }));
+  players.forEach(refreshPower);
+  return {
+    tick: 0, rng, players, ground: [terrain, terrain.slice()], occupied: new Int32Array(MAP_SIZE * MAP_SIZE),
+    mines, buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
+    units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], forgeries: [],
   };
-  refreshPower(w);
-  return w;
 }
 
 /** Laskee yksiköiden arvot uudestaan, kun kehitystaso muuttuu. Koskee heti myös kaukana olevia. */
-export function refreshPower(w: World): void {
-  w.power = [powerTable(w.multipliers[0], w.upgrades), powerTable(w.multipliers[1], NO_UPGRADES)];
-}
+export function refreshPower(p: Player): void { p.power = powerTable(p.multipliers, p.upgrades); }
 
-export const terrainFor = (w: World, team: Team): Uint8Array => (team === 0 ? w.terrain : w.foe);
-export const maxHpOf = (w: World, u: { team: Team; kind: UnitKind }): number => w.power[u.team][u.kind].hp;
+/** Vastapuolen pelaajat. */
+export const rivalsOf = (w: World, team: Team): Player[] => w.players.filter((p) => p.team !== team);
+/** Ottelun tulos puolen kannalta. Puoli häviää, kun sen kaikki kuninkaat ovat kaatuneet. Jos niin käy samalla askeleella kummallekin, kumpikin voittaa. */
+export function resultFor(w: World, team: Team): GameView['result'] {
+  const beaten = (side: Team): boolean => w.players.every((p) => p.team !== side || p.king.dead);
+  return beaten(team === 0 ? 1 : 0) ? 'won' : beaten(team) ? 'lost' : null;
+}
+/** Scriptin yksikkö suunnistaa suoraan totuudella, muilla on oma käsityksensä. */
+export const knowsGround = (w: World, u: Unit): boolean => u.nav === w.ground[u.team];
+export const maxHpOf = (w: World, u: { owner: PlayerId; kind: UnitKind }): number => w.players[u.owner].power[u.kind].hp;
 
 export const dist = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
 export const tileOf = (v: Vec): number => idx(Math.floor(v.x), Math.floor(v.y));
 export const vec = (v: Vec): Vec => ({ x: v.x, y: v.y });
 
-export function addUnit(w: World, team: Team, kind: UnitKind, at: Vec, given?: Uint8Array): Unit {
-  const nav = team === 1 ? w.foe : given ?? w.terrain.slice(); // vihollinen tuntee maaston aina
+/** given = mitä yksikkö uskoo maastosta. Ilman sitä se tuntee oikean maaston. */
+export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, given?: Uint8Array): Unit {
+  const p = w.players[owner], seat = p.control === 'seat', ground = w.ground[p.team];
+  const nav = seat ? given ?? ground.slice() : ground;
   const u: Unit = {
-    id: w.nextId++, team, kind, x: at.x, y: at.y, px: at.x, py: at.y,
-    hp: w.power[team][kind].hp, dead: false, rooted: false,
-    stance: isChief(kind) && team === 0 ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', fight: false, returnHome: sketches(kind) && team === 0,
+    id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
+    hp: p.power[kind].hp, dead: false, rooted: false,
+    stance: isChief(kind) && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', fight: false, returnHome: sketches(kind) && seat,
     orderSeq: 0, stanceSeq: 0, fightSeq: 0, homeSeq: 0, burrowSeq: 0, received: new Set(),
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
     finished: null,
     nav, claimed: nav, navTile: -1, goal: null, path: [], pathI: 0, partial: false, cut: false, aim: null,
     vx: 0, vy: 0, checkX: at.x, checkY: at.y, stuck: 0, ghostUntil: 0,
     target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, rejected: new Map(),
-    siege: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0,
+    siege: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
+    mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, veilUntil: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
     safe: false, sketch: null, courier: null,
   };
   w.units.push(u);
@@ -264,7 +311,14 @@ export function addUnit(w: World, team: Team, kind: UnitKind, at: Vec, given?: U
   return u;
 }
 
+/** Onko yksikkö puolen vihollinen. Hallinnassa olevaa omaa ei epäillä, ennen kuin se on lyönyt. */
+export const hostile = (team: Team, u: Unit): boolean => u.team !== team && (u.thrall === null || u.thrall.struck);
+/** Yksikkö sellaisena kuin sen omistaja sen luulee olevan. */
+export const asOwned = (u: Unit): Unit => u.thrall?.shadow ?? u;
+export const veiled = (w: World, u: Unit): boolean => w.tick < u.veilUntil;
+export const cloaked = (w: World, u: Unit): boolean => w.tick < u.cloakUntil;
+
 export const stateOf = (u: Unit): UnitState =>
   u.target || u.siege ? 'fighting' : u.blocked ? 'blocked' : u.active || u.goal ? 'moving' : 'idle';
 
-export const jobOf = (u: Unit): Job | null => (u.build ? 'build' : u.gather ? u.gather.kind : null);
+export const jobOf = (u: Unit): Job | null => (u.build ? (u.build.repair ? 'repair' : 'build') : u.gather ? u.gather.kind : null);

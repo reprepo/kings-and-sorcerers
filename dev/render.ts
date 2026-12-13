@@ -7,6 +7,8 @@
 // &drag: vedetty muuri sijoitettavana  &place=scoutTower|archerTower: näkökehä  &icons: käyttöliittymän kuvat
 // &stages: saman jonon joukot eri vaiheissa (ilman muita)
 // &queue: käskyjono lähetettynä, &shift: vielä lähettämättömät vaiheet (molemmat käyvät yhdessä)
+// magic: huijausvaiheen joukot, tilat ja mana fountain (&aimspell[=bad] loitsun tähtäys), sketch: toisen piirros (&hover=forest|mountain|water|bridge|grass|erase|mark|building, &edit ruutuja muuttuu),
+// letter: lähetin käsky (&kind=move|attack|stop, &drag)
 // Hiiri: raahaus siirtää, rulla zoomaa.
 import { artNames, loadArt, paint } from '../src/render/art';
 import { Renderer, type Overlay } from '../src/render/renderer';
@@ -15,18 +17,20 @@ import {
   type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type UnitKind, type Vec,
 } from '../src/sim/types';
 import { BUILDINGS, MINI_RADIUS } from '../src/sim/data';
-import { buildingIcon, unitIcon } from '../src/render/icons';
+import { buildingIcon, magicIcon, unitIcon } from '../src/render/icons';
 import { ROWS } from './render-map';
-import { newScene, NEW_SCENES } from './render-2b';
+import { newScene, NEW_SCENES as SCENES_2B } from './render-2b';
+import { magicScene, MAGIC_SCENES } from './render-3';
 
 const N = MAP_SIZE, q = new URLSearchParams(location.search), scene = q.get('scene') ?? 'play';
+const NEW_SCENES = [...SCENES_2B, ...MAGIC_SCENES];
 const num = (k: string, d: number): number => (q.has(k) ? Number(q.get(k)) : d);
 const win = window as never as Record<string, unknown>;
 const truth = Uint8Array.from(ROWS.join(''), (c) => '.t^~=hK'.indexOf(c));
 for (let y = 78; y < 81; y++) truth.fill(T.GRASS, y * N + 77, y * N + 80); // oma päärakennus tulee rakennuslistasta
 for (const [x, y] of [[82, 71], [63, 70], [27, 25], [45, 60]]) for (const i of [y * N + x, (y + 1) * N + x]) truth.fill(T.MINE, i, i + 2);
 const eco = ['village', 'stages', 'fire', 'big', ...NEW_SCENES].includes(scene);
-const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7 };
+const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, writer: 6, decoy: 3 };
 const faction = (q.get('faction') ?? 'noble') as Faction;
 
 const view: GameView = {
@@ -81,7 +85,7 @@ const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): Ow
   const maxHp = kind === 'commander' ? 500 : 120;
   const u: OwnView = {
     id: id++, kind, x, y, px: x, py: y, hp: maxHp, maxHp, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null, queue: [],
-    live: true, seenAt: view.tick, missing: false, awaiting: false, burrowed: false, ...o,
+    live: true, seenAt: view.tick, missing: false, awaiting: false, burrowed: false, mana: kind === 'sorcerer' ? 50 : null, hidden: null, looks: kind === 'decoy' ? 'swordsman' : null, thrall: null, ...o,
   };
   view.own.push(u);
   return u;
@@ -223,12 +227,14 @@ if (eco && !NEW_SCENES.includes(scene)) {
 }
 
 // ---- Osan 2B näkymät omassa tiedostossaan ----
-let after: ((t: number) => void) | null = null, extraHits: ((tick: number) => HitView[]) | null = null;
+let after: ((t: number) => void) | null = null, extraHits: ((tick: number) => HitView[]) | null = null, control: ((r: Renderer, t: number) => void) | null = null;
 if (NEW_SCENES.includes(scene)) {
   view.own.length = view.enemies.length = view.routes.length = movers.length = view.buildings.length = 0;
   view.chart.marks.clear(); selected.clear();
   view.own.push(boss);
-  ({ after, hits: extraHits } = newScene(scene, { view, truth, own, foe, mark, build, movers, boss, nextId: () => id++, q }));
+  const kit = { view, truth, own, foe, mark, build, movers, boss, nextId: () => id++, q };
+  if (MAGIC_SCENES.includes(scene)) ({ after, hits: extraHits, control } = magicScene(scene, kit));
+  else ({ after, hits: extraHits } = newScene(scene, kit));
 }
 
 // Työläiset hakkaavat metsän reunaa: ruutu kerrallaan ruohoksi sekä todellisuudessa että kartalla.
@@ -306,6 +312,7 @@ async function main(): Promise<void> {
       for (const k of Object.keys(BUILDINGS) as BuildingKind[]) document.body.append(Object.assign(new Image(64, 64), { src: buildingIcon(k, f), title: k }));
       document.body.append(document.createElement('hr'));
     }
+    for (const k of ['mana', 'mindControl', 'veil', 'cloak', 'quill', 'hammer'] as const) for (const px of [64, 32, 20]) document.body.append(Object.assign(new Image(px, px), { src: magicIcon(k), title: k }));
     win.iconMs = performance.now() - t; win.ready = true;
     return;
   }
@@ -390,6 +397,7 @@ async function main(): Promise<void> {
     while (acc >= 1) { if (!q.has('still')) step(); acc--; }
     if (q.has('flash')) overlay.flashes = (['move', 'attack', 'fight', 'gather', 'build'] as const).map((tone, i) => ({ at: { x: 70 + i * 3, y: 73 }, tone, born: now - 180 }));
     const t0 = performance.now();
+    control?.(renderer, now / 1000);
     renderer.frame(view, acc, overlay);
     cpu.push(performance.now() - t0);
     shown++;

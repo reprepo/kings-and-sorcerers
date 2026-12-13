@@ -10,7 +10,7 @@ const lit = (a: Arena, u: Unit): boolean => a.view().lights.some((l) => gap(l, u
 describe('valossa seisova oma joukko on aina oikea', () => {
   it('kuninkaan joukon valossa oleva näkyy ja tottelee heti, mutta ei itse valaise', () => {
     const a = arena('true', undefined, undefined, { main: false });
-    const king = a.w.commanders[0];
+    const king = a.me.king;
     const near = a.put(0, 'swordsman', king.x + 10, 15.5);   // yhteydessä kuninkaaseen, näkö 7
     const second = a.put(0, 'worker', king.x + 16, 15.5);    // edellisen valossa
     const third = a.put(0, 'worker', king.x + 21, 15.5);     // vain toisen valossa, jota ei ole
@@ -25,7 +25,7 @@ describe('valossa seisova oma joukko on aina oikea', () => {
 
   it('ei välky valon reunalla', () => {
     const a = arena('true', undefined, undefined, { main: false });
-    const king = a.w.commanders[0];
+    const king = a.me.king;
     a.put(0, 'swordsman', king.x + 10, 15.5);
     const edge = king.x + 17;
     const u = a.put(0, 'worker', edge + 0.2, 15.5);
@@ -39,7 +39,7 @@ describe('valossa seisova oma joukko on aina oikea', () => {
 
   it('tyhjänä näkyvä haamun paikka merkitsee joukon kateissa olevaksi, mutta varattu ruoka säilyy', () => {
     const a = arena('true', undefined, undefined, { main: false });
-    const king = a.w.commanders[0];
+    const king = a.me.king;
     const u = a.put(0, 'swordsman', 60.5, 15.5);
     a.run(1);
     put(u, 60.5, 60.5); // lähti jonnekin
@@ -60,7 +60,7 @@ describe('valossa seisova oma joukko on aina oikea', () => {
 
   it('valossa kaatuneesta kuullaan heti, vaikka se ei ollut kuninkaan lähellä', () => {
     const a = arena('true', undefined, undefined, { main: false });
-    const king = a.w.commanders[0];
+    const king = a.me.king;
     a.put(0, 'swordsman', king.x + 10, 15.5);
     const u = a.put(0, 'archer', king.x + 16, 15.5);
     a.run(1);
@@ -75,7 +75,7 @@ describe('maaston muutokset', () => {
   it('pimeässä kaatunut puu näkyy liveTerrainissa vasta, kun paikka valaistaan, ja kartta korjaantuu vain piirroksella', () => {
     const tree = { x: 60, y: 15 };
     const a = arena('true', (t) => { for (let y = 13; y < 18; y++) t[idx(60, y)] = T.FOREST; });
-    const king = a.w.commanders[0];
+    const king = a.me.king;
     const at = king.x;
     put(king, 55.5); a.run(1);
     expect(a.view().liveTerrain[idx(tree.x, tree.y)]).toBe(T.FOREST);
@@ -84,7 +84,7 @@ describe('maaston muutokset', () => {
     u.gather = { kind: 'wood', tile: idx(tree.x, tree.y) };
     a.w.chopped.set(idx(tree.x, tree.y), TREE_WOOD - 10);
     const [live, chart] = [a.view().liveTerrainVersion, a.view().chartVersion];
-    a.until(() => a.w.terrain[idx(tree.x, tree.y)] === T.GRASS);
+    a.until(() => a.w.ground[0][idx(tree.x, tree.y)] === T.GRASS);
     a.run(5);
     expect(a.view().liveTerrain[idx(tree.x, tree.y)]).toBe(T.FOREST);
     expect([a.view().liveTerrainVersion, a.view().chartVersion]).toEqual([live, chart]);
@@ -98,7 +98,7 @@ describe('maaston muutokset', () => {
     const far = a.put(0, 'swordsman', 60.5, 60.5), foe = a.put(1, 'swordsman', 85.5, 60.5);
     const o = a.raise('farm', 40, 60);
     const t = idx(41, 61);
-    const look = (): number[] => [a.w.terrain[t], a.view().chart.terrain[t], a.view().liveTerrain[t], far.nav[t]];
+    const look = (): number[] => [a.w.ground[0][t], a.view().chart.terrain[t], a.view().liveTerrain[t], far.nav[t]];
     expect(look()).toEqual([T.BUILDING, T.BUILDING, T.BUILDING, T.BUILDING]);
     expect(a.view().buildings.map((b) => b.id)).toContain(o.id);
     const v = a.view().chartVersion;
@@ -106,8 +106,8 @@ describe('maaston muutokset', () => {
     a.run(1);
     expect(look()).toEqual([T.GRASS, T.GRASS, T.GRASS, T.GRASS]);
     expect(a.view().chartVersion).toBeGreaterThan(v);
-    expect(foe.nav).toBe(a.w.foe);
-    expect(a.w.foe[t]).toBe(T.GRASS);
+    expect(foe.nav).toBe(a.w.ground[1]);
+    expect(a.w.ground[1][t]).toBe(T.GRASS);
     expect(a.texts().at(-1)).toBe('Maatila tuhoutui.');
   });
 });

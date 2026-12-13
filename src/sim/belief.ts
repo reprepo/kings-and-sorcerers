@@ -2,20 +2,23 @@
 // mitä scoutit tuovat tukikohtaan ja mitä palaavat lähetit kertovat.
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { emptyChart, mergeChart } from './chart';
-import { BUILDINGS, MINI_RADIUS, TRAINING } from './data';
+import { BUILDINGS, MINI_RADIUS, SPELLS, TRAINING } from './data';
+import { forgeryOf } from './deceit';
+import { guiseOf, stateSeen } from './magic';
 import { nearestChief, sendCourier } from './messengers';
 import { findPath } from './path';
 import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, workRound } from './places';
-import { canDo, clampToMap, makeOrder, receiveOrder, stepSpecs, workTarget } from './orders';
+import { canDo, clampToMap, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   COMMAND_RADIUS, MAP_SIZE, T, TPS, idx,
   type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type PlaceResult,
-  type QueueStep, type Resources, type RouteView, type Stance, type TrailView, type UnitKind, type UnitState, type UpgradeKind, type Vec,
+  type PlayerId, type QueueStep, type Resources, type RouteView, type Stance, type UnitKind, type UnitState, type UpgradeKind, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
-import { STATS, TRAIL_TICKS, isChief, isTrainable } from './units';
+import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches } from './units';
+import { noticeable } from './weapons';
 import { canStart } from './workers';
-import { dist, jobOf, maxHpOf, stateOf, vec, type Building, type Order, type RouteLeg, type Step, type Unit, type World } from './world';
+import { asOwned, dist, jobOf, vec, veiled, type Building, type Order, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -34,6 +37,8 @@ export interface Ghost {
   x: number; y: number; px: number; py: number;
   hp: number; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; burrowed: boolean;
   job: Job | null; carrying: 'gold' | 'wood' | null;
+  mana: number; veilUntil: number; cloakUntil: number; looks: UnitKind | null;
+  thrall: boolean;    // vihollisen yksikkö pelaajan hallinnassa. Oman yksikön hallinnasta haamu ei tiedä mitään
   live: boolean; seenAt: number; missing: boolean;
   primary: boolean;   // yhteydessä kuninkaan tai rakennuksen kautta: valaisee itse ympäristönsä
   lost: boolean;      // lähetti ei löytänyt joukkoa tai jäi itse sille tielle: ruokaa ei enää varata. Pelkkä missing ei riitä
@@ -44,14 +49,16 @@ export interface Ghost {
 }
 
 /** Valaistu ympyrä: yhteydessä oleva joukko tai oma valmis rakennus. */
-export interface Light { x: number; y: number; px: number; py: number; r: number }
+export interface Light { x: number; y: number; px: number; py: number; r: number; scout?: boolean } // scout = scoutin tai vakoojan valo, jossa heikosti näkymätön ei näy
 
 /** Matkalla oleva lähetti ja askel, jolloin sen pitäisi viimeistään olla takaisin. */
 export interface Expected { courierId: number; sentAt: number; dueAt: number; unitIds: number[]; at: Vec }
 
-export interface Pending { order: Order; from: Vec; unitIds: number[] }
+/** seq = pelaajan oma numero: käskyjen yhteisestä numeroinnista näkyisi, milloin toinen käskee. */
+export interface Pending { seq: number; order: Order; from: Vec; unitIds: number[] }
 
 export interface Belief {
+  readonly me: PlayerId;  // kenen käsitys tämä on
   chart: Chart; chartVersion: number;
   /** Kartta, jolla käskyt ja reitit suunnitellaan tällä askeleella. null = laskematta. Valmista taulukkoa ei muuteta. */
   planning: Uint8Array | null;
@@ -66,25 +73,29 @@ export interface Belief {
   resources: Resources;
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
-  trails: TrailView[];    // pelaajan näkemät kohoumat
+  trails: Trail[];        // pelaajan näkemät kohoumat
   areas: GameView['commandAreas'];
   hits: HitView[];
   log: LogEntry[];
-  nextLogId: number;
+  nextLogId: number; nextPending: number;
   away: Set<number>;      // scoutit, jotka ovat käyneet poissa viime luovutuksen jälkeen
   toldBlocked: Set<string>; // vaiheet, joiden katkeamisesta on jo kerrottu
   alarmAt: number; fieldAlarmAt: number; chiefAlarmAt: number; siegeAlarmAt: number; wallAlarmAt: number;
 }
 
-export function createBelief(chart: Chart): Belief {
+export function createBelief(me: PlayerId, chart: Chart): Belief {
   return {
-    chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], lights: [], routes: [], routeCache: createRouteCache(),
+    me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], lights: [], routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Set(), buildings: [], resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
-    enemies: [], enemyBuildings: [], trails: [], areas: [], hits: [], log: [], nextLogId: 1, away: new Set(), toldBlocked: new Set(),
+    enemies: [], enemyBuildings: [], trails: [], areas: [], hits: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9,
   };
 }
+
+const mine = (b: Belief, o: { owner: PlayerId }): boolean => o.owner === b.me;
+const holds = (b: Belief, u: Unit): boolean => u.thrall !== null && u.master === b.me;
+const groundOf = (w: World, b: Belief): Uint8Array => w.ground[w.players[b.me].team];
 
 export function say(w: World, b: Belief, text: string, tone: LogEntry['tone'], at?: Vec): void {
   b.log.push(at ? { id: b.nextLogId++, tick: w.tick, text, tone, at: vec(at) } : { id: b.nextLogId++, tick: w.tick, text, tone });
@@ -92,13 +103,22 @@ export function say(w: World, b: Belief, text: string, tone: LogEntry['tone'], a
 }
 
 export function addGhost(b: Belief, u: Unit, live: boolean, tick: number): Ghost {
-  const g: Ghost = {
-    id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.x, py: u.y, hp: u.hp, state: stateOf(u), stance: u.stance, fight: u.fight,
-    returnHome: u.returnHome, burrowed: u.burrowed, job: jobOf(u), carrying: u.carrying,
-    live, seenAt: tick, missing: false, primary: false, lost: false, route: [], trip: null, queue: [], litX: -99, litY: -99,
-  };
+  const g: Ghost = { ...looksNow(b, u), id: u.id, kind: u.kind, live, seenAt: tick, missing: false, primary: false, lost: false, route: [], trip: null, queue: [], litX: -99, litY: -99 };
   b.ghosts.set(u.id, g);
   return g;
+}
+
+/** Yksikkö sellaisena kuin tämä pelaaja sen tuntee. Omistajalle hallittu tottelee yhä häntä: kaikki muu kuin se, minkä näkee, tulee varjosta. */
+export const knownAs = (b: Belief, u: Unit): Unit => (mine(b, u) ? asOwned(u) : u);
+export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { const u = w.byId.get(id); return u && knownAs(b, u); };
+
+/** Yhteydessä olevan joukon tiedot juuri nyt. */
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'job' | 'veilUntil' | 'cloakUntil' | 'thrall'> {
+  const o = knownAs(b, u);
+  return {
+    x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, carrying: u.carrying, mana: u.mana, looks: u.looks,
+    stance: o.stance, fight: o.fight, returnHome: o.returnHome, job: jobOf(o), veilUntil: o.veilUntil, cloakUntil: o.cloakUntil, thrall: holds(b, u),
+  };
 }
 
 // ---- Yhteys ----
@@ -118,19 +138,20 @@ function findContact(w: World, b: Belief): Map<number, boolean> {
   const contact = new Map<number, boolean>();
   b.lights = [];
   b.areas = [];
-  for (const u of w.units) if (u.team === 0 && isChief(u.kind) && !u.dead) b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: u.kind === 'commander' ? COMMAND_RADIUS : MINI_RADIUS });
+  for (const u of w.units) if (mine(b, u) && isChief(u.kind) && !u.dead) b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: u.kind === 'commander' ? COMMAND_RADIUS : MINI_RADIUS });
   for (const o of w.buildings) {
-    if (o.team !== 0 || !o.done || BUILDINGS[o.kind].light === 0) continue;
+    if (!mine(b, o) || !o.done || BUILDINGS[o.kind].light === 0) continue;
     const c = centreOf(o);
     b.lights.push({ x: c.x, y: c.y, px: c.x, py: c.y, r: BUILDINGS[o.kind].light });
   }
   const rest: Unit[] = [], buildings = b.lights.length;
   for (const list of [w.units, w.fallen]) for (const u of list) {
-    if (u.team !== 0) continue;
+    const held = holds(b, u); // hallittu on isännälleen aina yhteydessä
+    if (!held && !mine(b, u)) continue;
     const g = b.ghosts.get(u.id);
-    if (!primaryTouch(b, u, g?.live && g.primary ? EDGE_SLACK : 0, buildings)) { rest.push(u); continue; }
+    if (!held && !primaryTouch(b, u, g?.live && g.primary ? EDGE_SLACK : 0, buildings)) { rest.push(u); continue; }
     contact.set(u.id, true);
-    if (!u.dead) b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: STATS[u.kind].sight });
+    if (!u.dead) b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: STATS[u.kind].sight, scout: sketches(u.kind) });
   }
   for (const u of rest) if (isLit(b, u, b.ghosts.get(u.id)?.live ? EDGE_SLACK : 0)) contact.set(u.id, false);
   return contact;
@@ -169,9 +190,14 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   let group: Ghost[] = [];
   for (const id of new Set(given.unitIds)) {
     const g = b.ghosts.get(id);
-    if (g && g.kind !== 'messenger') group.push(g);
+    if (g && (g.kind !== 'messenger' || g.thrall)) group.push(g);
   }
   if (group.length === 0) return;
+  if (given.looks !== undefined) {
+    dressUp(w, b, group, given.looks);
+    // Pelkkä ulkoasun vaihto ei ole tilannekysely, joten lähettiä ei lähde.
+    if (given.kind === 'none' && !given.then?.length && [given.stance, given.fight, given.returnHome, given.burrow].every((x) => x === undefined)) { refresh(w, b); return; }
+  }
 
   const wanted = stepSpecs(given);
   const steps: QueueStep[] = [];
@@ -182,14 +208,14 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   if (wanted.length > 0) {
     if (steps.length === 0) return;
     // Ne, jotka eivät osaa yhtäkään vaihetta, jäävät pois.
-    group = group.filter((g) => steps.some((one) => canDo(g.kind, one)));
+    group = group.filter((g) => steps.some((one) => willDo(g.kind, g.thrall, one)));
     if (group.length === 0) return;
   }
   const rest = given.kind === 'none' || given.kind === 'stop';
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
     ...given, ...steps[0], fight: steps[0].fight, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, then: steps.slice(1),
   };
-  const order = makeOrder(w, spec, group, planningMap(b));
+  const order = makeOrder(w, b.me, spec, group, planningMap(b));
   const far: Ghost[] = [];
   for (const g of group) {
     dropPending(b, g.id, (old) => supersedes(order, old));
@@ -197,10 +223,10 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     else far.push(g);
   }
   if (far.length > 0) {
-    const first = far.reduce((p, q) => (dist(q, nearestChief(w, q)) < dist(p, nearestChief(w, p)) ? q : p));
-    const chief = nearestChief(w, first);
-    b.pending.push({ order, from: vec(chief), unitIds: far.map((g) => g.id) });
-    const courier = sendCourier(w, chief, order, far.map((g) => ({ id: g.id, at: g, route: g.route.slice() })));
+    const first = far.reduce((p, q) => (dist(q, nearestChief(w, b.me, q)) < dist(p, nearestChief(w, b.me, p)) ? q : p));
+    const chief = nearestChief(w, b.me, first);
+    b.pending.push({ seq: b.nextPending++, order, from: vec(chief), unitIds: far.map((g) => g.id) });
+    const courier = sendCourier(w, chief, order, far.map((g) => ({ id: g.id, kind: g.kind, at: g, route: g.route.slice() })));
     b.expected.push({ courierId: courier.id, sentAt: w.tick, dueAt: w.tick + tripLimit(b, chief, far), unitIds: far.map((g) => g.id), at: vec(far[0]) });
     if (order.steps.length > 0) {
       const last = order.steps[order.steps.length - 1];
@@ -208,15 +234,26 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
         const legs = order.steps.filter((one) => canDo(g.kind, one)).map(stepLeg);
         if (legs.length === 0) continue;
         const end = legs[legs.length - 1];
-        if (last.gather) end.points.push(...workRound(w, last.gather, last.dest));
-        else if (order.returnHome ?? g.returnHome) end.points.push(homePoint(w, last.dest, order.from));
+        if (last.gather) end.points.push(...workRound(w, b.me, last.gather, last.dest));
+        else if (order.returnHome ?? g.returnHome) end.points.push(homePoint(w, b.me, last.dest, order.from));
         g.route.push(...legs);
       }
     }
     say(w, b, isQuery(order) ? 'Lähetti lähti kysymään tilannetta.' : 'Lähetti lähti viemään käskyä.', 'info');
   }
+  refresh(w, b);
+}
+
+/** Pelaajan tieto joukoistaan heti käskyn jälkeen, ennen seuraavaa askelta. */
+export function refresh(w: World, b: Belief): void {
   syncGhosts(w, b, findContact(w, b));
   updateRoutes(w, b);
+}
+
+/** Valejoukon ulkoasun voi vaihtaa vain yhteydessä olevalta. */
+function dressUp(w: World, b: Belief, group: Ghost[], looks: UnitKind): void {
+  if (!Object.hasOwn(STATS, looks) || !isSoldier(looks) || ![undefined, w.players[b.me].faction].includes(TRAINING[looks as keyof typeof TRAINING].faction)) return;
+  for (const g of group) if (g.live && g.kind === 'decoy') w.byId.get(g.id)!.looks = looks;
 }
 
 /** Vaihe siistittynä, tai null, jos siinä ei ole järkeä sen mukaan, mitä pelaaja tietää. */
@@ -225,15 +262,19 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
     const points = validPoints(one.points);
     return points.length > 0 ? { ...one, points } : null;
   }
-  const able = group.filter((g) => canDo(g.kind, one));
-  if (able.length === 0 || !workTarget(w, one, planningMap(b))) return null;
+  if (one.kind === 'cast') {
+    const at = spellTarget(b, one);
+    return at && group.some((g) => willDo(g.kind, g.thrall, one)) ? { ...one, points: [at] } : null;
+  }
+  const able = group.filter((g) => willDo(g.kind, g.thrall, one));
+  if (able.length === 0 || !workTarget(w, b.me, one, planningMap(b))) return null;
   if (one.kind === 'build') {
     if (!able.some((g) => canStart(g, one.building!))) { say(w, b, 'Kuningas voi aloittaa vain päärakennuksen.', 'info'); return null; }
     if (one.building === 'cannonTower') return null; // vain archer towerin päivityksenä
-    const missing = missingFor(w, one.building!);
+    const missing = missingFor(w, b.me, one.building!);
     // Edellytys voi olla jo työn alla tai samassa jonossa.
-    const coming = (k: BuildingKind): boolean => w.buildings.some((o) => o.team === 0 && o.kind === k) || before.some((s) => s.building === k)
-      || able.some((g) => [...(g.live ? [w.byId.get(g.id)?.current] : []), ...g.queue].some((s) => s?.site?.kind === k));
+    const coming = (k: BuildingKind): boolean => w.buildings.some((o) => mine(b, o) && o.kind === k) || before.some((s) => s.building === k)
+      || able.some((g) => [...(g.live ? [unitOf(w, b, g.id)?.current] : []), ...g.queue].some((s) => s?.site?.kind === k));
     if (missing && !coming(missing)) { say(w, b, `Tarvitset ensin rakennuksen: ${BUILDING_NAMES[missing]}.`, 'bad'); return null; }
     const many = one.building === 'wall' || one.building === 'gate';
     const points = (many ? one.points.slice(0, WALL_MAX) : one.points.slice(0, 1)).filter((p) => canPlace(b, one.building!, p) === 'ok'); // varatut ruudut ohitetaan
@@ -241,6 +282,18 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
     return { ...one, points };
   }
   return one;
+}
+
+/** Missä loitsun kohde on pelaajan tiedon mukaan, tai null, jos siihen ei voi loitsia. Tuntematon tunnus ja väärä kohde ovat sama asia. */
+function spellTarget(b: Belief, { spell, targetId }: QueueStep): Vec | null {
+  if (!spell || !Object.hasOwn(SPELLS, spell) || targetId === undefined) return null;
+  if (spell !== 'mindControl') {
+    const g = b.ghosts.get(targetId);
+    return g && !g.burrowed ? vec(g) : null;
+  }
+  const t = b.enemies.find((e) => e.id === targetId) ?? b.chart.marks.get(targetId);
+  if (!t || isChief(t.kind) || flies(t.kind) || t.kind === 'decoy') return null;
+  return vec(t);
 }
 
 /** Voiko rakennuksen sijoittaa tähän sen mukaan, mitä pelaaja tietää. */
@@ -287,10 +340,11 @@ export function observe(w: World, b: Belief): void {
 
 /** Omat rakennukset ja niiden jättämät tyhjät paikat ovat aina pelaajan kartalla oikein. */
 function drawOwnBuildings(w: World, b: Belief): void {
+  const ground = groundOf(w, b);
   let news = false;
-  for (const { tile, known } of w.changed) {
-    if (!known) continue;
-    b.chart.terrain[tile] = b.liveTerrain[tile] = w.terrain[tile];
+  for (const { tile, owner } of w.changed) {
+    if (owner !== b.me) continue;
+    b.chart.terrain[tile] = b.liveTerrain[tile] = ground[tile];
     b.chart.seenAt[tile] = w.tick;
     news = true;
   }
@@ -305,10 +359,11 @@ export const buildingView = (o: Building): BuildingView => ({
 
 /** Rakennukset ja varat. Ruoka lasketaan pelaajan tuntemista joukoista, jotta se ei paljasta kaukaista kuolemaa. */
 export function syncHoldings(w: World, b: Belief): void {
-  b.buildings = w.buildings.filter((o) => o.team === 0).map(buildingView);
-  let used = queuedFood(w);
-  for (const g of b.ghosts.values()) if (isTrainable(g.kind) && !g.lost) used += TRAINING[g.kind].food;
-  b.resources = { gold: w.gold, wood: w.wood, foodUsed: used, foodCap: foodCap(w) };
+  const p = w.players[b.me];
+  b.buildings = w.buildings.filter((o) => mine(b, o)).map(buildingView);
+  let used = queuedFood(w, b.me);
+  for (const g of b.ghosts.values()) if (isTrainable(g.kind) && !g.lost && !g.thrall) used += TRAINING[g.kind].food;
+  b.resources = { gold: p.gold, wood: p.wood, foodUsed: used, foodCap: foodCap(w, b.me) };
 }
 
 /** Kuolemasta kuullaan vain, jos se tapahtui yhteyden sisällä. */
@@ -324,7 +379,7 @@ const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWa
 const NAMES: Record<UnitKind, string> = {
   worker: 'Työläinen', swordsman: 'Miekkamies', spearman: 'Keihäsmies', archer: 'Jousimies', cavalry: 'Ratsumies', catapult: 'Katapultti',
   scout: 'Scout', messenger: 'Lähetti', commander: 'Kuningas', minicommander: 'Minikomentaja', giant: 'Jätti', flyingWagon: 'Flying wagon',
-  spy: 'Vakooja', mole: 'M.O.L.E',
+  spy: 'Vakooja', mole: 'M.O.L.E', sorcerer: 'Sorcerer', writer: 'Writer', decoy: 'Valejoukko',
 };
 
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
@@ -336,22 +391,26 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     if (!g) g = addGhost(b, u, true, w.tick);
     else if (!g.live) {
       // Joukko tuli kuuluville: matkalla olevat käskyt voi antaa sille suoraan.
-      for (const p of b.pending) if (p.unitIds.includes(u.id) && !u.received.has(p.order.seq)) receiveOrder(w, u, p.order);
+      for (const p of b.pending) if (p.unitIds.includes(u.id) && !knownAs(b, u).received.has(p.order.seq)) receiveOrder(w, u, p.order);
       dropPending(b, u.id, () => true);
     }
-    g.x = u.x; g.y = u.y; g.px = u.px; g.py = u.py;
-    g.hp = u.hp; g.state = stateOf(u); g.stance = u.stance; g.fight = u.fight; g.returnHome = u.returnHome; g.burrowed = u.burrowed;
-    g.job = jobOf(u); g.carrying = u.carrying;
+    Object.assign(g, looksNow(b, u));
+    if (g.thrall && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
     g.live = true; g.seenAt = w.tick; g.missing = false; g.lost = false; g.primary = primary;
-    g.queue = u.queue;
+    g.queue = knownAs(b, u).queue;
     if (g.state === 'blocked' && !b.toldBlocked.has(u.blockedAt)) {
       b.toldBlocked.add(u.blockedAt);
       say(w, b, u.kind === 'commander' ? 'Kuningas pysähtyi: reitti on poikki.' : u.kind === 'minicommander' ? 'Minikomentaja pysähtyi: reitti on poikki.' : 'Joukko pysähtyi: reitti on poikki.', 'bad', u);
     }
   }
   for (const g of b.ghosts.values()) {
+    if (g.thrall && !contact.has(g.id)) {
+      b.ghosts.delete(g.id);
+      say(w, b, 'Yksikön hallinta päättyi.', 'info', g);
+      continue;
+    }
     if (!g.live || g.seenAt === w.tick) continue;
-    const u = w.byId.get(g.id) ?? w.fallen.find((f) => f.id === g.id); // kaatuminen yhteyden reunalla ei saa näkyä
+    const u = unitOf(w, b, g.id) ?? w.fallen.find((f) => f.id === g.id); // kaatuminen yhteyden reunalla ei saa näkyä
     if (g.kind === 'messenger') { b.ghosts.delete(g.id); continue; }
     // Yhteys katkesi juuri: muistetaan, minne joukko oli menossa.
     g.live = false; g.px = g.x; g.py = g.y;
@@ -366,11 +425,17 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
 /** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona. */
 function collectSketches(w: World, b: Belief): void {
   for (const u of w.units) {
-    if (u.team !== 0 || !u.sketch) continue;
+    if (!mine(b, u) || !u.sketch) continue;
     if (!atMain(w, u)) { b.away.add(u.id); continue; }
+    if (u.thrall) continue;
     const back = b.away.has(u.id);
     if (!back && (w.tick + u.id) % MERGE_EVERY !== 0) continue;
-    const got = mergeChart(b.chart, u.sketch);
+    const got = mergeChart(b.chart, u.sketch), fake = forgeryOf(w, u.sketch);
+    if (fake) {
+      fake.delivered = true;
+      // Omista rakennuksistaan pelaaja tietää itse, joten niiden päälle ei voi valehdella.
+      for (const t of w.players[b.me].ours) b.chart.terrain[t] = groundOf(w, b)[t];
+    }
     u.sketch = emptyChart();
     u.safe = false;
     b.away.delete(u.id);
@@ -382,9 +447,10 @@ function collectSketches(w: World, b: Belief): void {
 }
 
 function lightTerrain(w: World, b: Belief): void {
+  const ground = groundOf(w, b);
   let news = false;
   for (const o of w.buildings) {
-    if (o.team !== 0 || !o.done || BUILDINGS[o.kind].light === 0 || b.litBuildings.has(o.id)) continue;
+    if (!mine(b, o) || !o.done || BUILDINGS[o.kind].light === 0 || b.litBuildings.has(o.id)) continue;
     b.litBuildings.add(o.id);
     if (reveal(w, b, centreOf(o), BUILDINGS[o.kind].light)) news = true;
   }
@@ -396,20 +462,20 @@ function lightTerrain(w: World, b: Belief): void {
   }
   // Valossa kaatunut puu näkyy heti, pimeässä kaatunut vasta, kun paikka taas valaistaan.
   for (const { tile } of w.changed) {
-    if (b.liveTerrain[tile] === w.terrain[tile]) continue;
-    if (isLit(b, centreOfTile(tile), EDGE)) { b.liveTerrain[tile] = w.terrain[tile]; news = true; }
+    if (b.liveTerrain[tile] === ground[tile]) continue;
+    if (isLit(b, centreOfTile(tile), EDGE)) { b.liveTerrain[tile] = ground[tile]; news = true; }
   }
   if (news) b.liveTerrainVersion++;
 }
 
 function reveal(w: World, b: Belief, at: Vec, sight: number): boolean {
-  const r = sight + EDGE;
+  const r = sight + EDGE, ground = groundOf(w, b);
   let news = false;
   for (let y = Math.max(0, Math.floor(at.y - r)); y <= Math.min(MAP_SIZE - 1, Math.floor(at.y + r)); y++) {
     for (let x = Math.max(0, Math.floor(at.x - r)); x <= Math.min(MAP_SIZE - 1, Math.floor(at.x + r)); x++) {
       const dx = x + 0.5 - at.x, dy = y + 0.5 - at.y, i = idx(x, y);
-      if (b.liveTerrain[i] === w.terrain[i] || dx * dx + dy * dy > r * r) continue;
-      b.liveTerrain[i] = w.terrain[i];
+      if (b.liveTerrain[i] === ground[i] || dx * dx + dy * dy > r * r) continue;
+      b.liveTerrain[i] = ground[i];
       news = true;
     }
   }
@@ -417,34 +483,33 @@ function reveal(w: World, b: Belief, at: Vec, sight: number): boolean {
 }
 
 function seeEnemies(w: World, b: Belief): void {
-  const lit = (p: Vec): boolean => isLit(b, p);
+  const { team, king } = w.players[b.me], lit = (p: Vec): boolean => isLit(b, p);
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity; // valojen yhteinen kehys karsii kaukaiset halvalla
   for (const l of b.lights) { left = Math.min(left, l.x - l.r); right = Math.max(right, l.x + l.r); top = Math.min(top, l.y - l.r); bottom = Math.max(bottom, l.y + l.r); }
   const outside = (x: number, y: number, size: number): boolean => x > right || x + size < left || y > bottom || y + size < top;
+  const plain = b.lights.some((l) => l.scout) ? b.lights.filter((l) => !l.scout) : b.lights;
   b.enemies = [];
   for (const u of w.units) {
-    if (u.team !== 1 || u.burrowed || outside(u.x, u.y, 0) || u.kind === 'spy' && w.tick >= u.exposedUntil || !lit(u)) continue; // maan alla olevasta näkyy vain kohouma
-    b.enemies.push({
-      id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
-      hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u),
-    });
+    if (u.team === team || u.burrowed || outside(u.x, u.y, 0) || !noticeable(w, u) || !lit(u)) continue; // maan alla olevasta näkyy vain kohouma
+    if (u.thrall || (veiled(w, u) && !plain.some((l) => dist(l, u) <= l.r))) continue; // hallittu on kummallekin puolelle omannäköinen
+    const { kind, hp, maxHp } = guiseOf(w, u);
+    b.enemies.push({ id: u.id, kind, x: u.x, y: u.y, px: u.px, py: u.py, hp, maxHp, state: stateSeen(u) });
   }
   b.enemyBuildings = [];
   for (const o of w.buildings) {
-    if (o.team !== 1 || outside(o.x, o.y, o.size) || !b.lights.some((l) => rectDist(l, o) <= l.r)) continue;
+    if (o.team === team || outside(o.x, o.y, o.size) || !b.lights.some((l) => rectDist(l, o) <= l.r)) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
     b.enemyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress });
   }
   seeTrails(w, b);
   // Lyönti näytetään vain, kun sen molemmat päät ovat valossa: muuten nuoli paljastaisi ampujan.
-  b.hits = w.hits.filter((h) => lit(h.from) && lit(h.to)).map((h) => ({ kind: h.kind, from: vec(h.from), to: vec(h.to), splash: h.splash }));
+  b.hits = w.hits.filter((h) => lit(h.from) && lit(h.to) && (!h.seenBy || h.seenBy[team])).map((h) => ({ kind: h.kind, from: vec(h.from), to: vec(h.to), splash: h.splash }));
 
-  const chief = w.commanders[0];
-  if (chief.attackedAt === w.tick && w.tick - b.chiefAlarmAt > ALARM_GAP) {
+  if (king.attackedAt === w.tick && w.tick - b.chiefAlarmAt > ALARM_GAP) {
     b.chiefAlarmAt = w.tick;
-    say(w, b, 'Kuninkaan kimppuun on hyökätty!', 'bad', chief);
+    say(w, b, 'Kuninkaan kimppuun on hyökätty!', 'bad', king);
   }
-  const byBase = (e: Vec): boolean => w.buildings.some((o) => o.team === 0 && dist(e, centreOf(o)) <= NEAR_BASE);
+  const byBase = (e: Vec): boolean => w.buildings.some((o) => mine(b, o) && dist(e, centreOf(o)) <= NEAR_BASE);
   const atBase = b.enemies.find(byBase);
   if (atBase) {
     if (w.tick - b.alarmAt > ALARM_GAP) say(w, b, 'Tukikohdan lähellä näkyy vihollisia.', 'bad', atBase);
@@ -459,14 +524,14 @@ function seeEnemies(w: World, b: Belief): void {
 
 /** Kohoumat, jotka ovat valossa, ja omat, jotka tehtiin yhteyden aikana. Kaukaisen oman kohouma paljastaisi sen paikan. */
 function seeTrails(w: World, b: Belief): void {
-  b.trails = b.trails.filter((t) => t.team === 0 && w.tick - t.tick <= TRAIL_TICKS && !isLit(b, t));
+  b.trails = b.trails.filter((t) => (mine(b, t) || t.master === b.me) && w.tick - t.tick <= TRAIL_TICKS && !isLit(b, t));
   for (const t of w.trails) if (isLit(b, t)) b.trails.push(t);
 }
 
 // ---- Rakentaminen ----
 
 const BUILDING_NAMES: Record<BuildingKind, string> = {
-  main: 'Päärakennus', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop',
+  main: 'Päärakennus', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
   scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
 };
 const RESEARCH: Record<UpgradeKind, string> = { weapons: 'Aseiden', armor: 'Haarniskojen' };
@@ -474,10 +539,11 @@ const isWall = (k: BuildingKind | null): boolean => k === 'wall' || k === 'gate'
 
 /** Rakennuksista tiedetään aina, rakentajan ongelmista vain, jos hän on näkyvissä. */
 function hearNews(w: World, b: Belief): void {
+  const me = w.players[b.me];
   for (const n of w.news) {
-    if (n.team !== 0) {
+    if (!mine(b, n)) {
       // Vihollisen rakennuksista kuullaan vain, kun paikka näkyy.
-      if (n.kind === 'destroyed' && n.what && !isWall(n.what) && isLit(b, n.at)) say(w, b, `Vihollisen rakennus tuhoutui: ${BUILDING_NAMES[n.what].toLowerCase()}.`, 'good', n.at);
+      if (n.kind === 'destroyed' && w.players[n.owner].team !== me.team && n.what && !isWall(n.what) && isLit(b, n.at)) say(w, b, `Vihollisen rakennus tuhoutui: ${BUILDING_NAMES[n.what].toLowerCase()}.`, 'good', n.at);
       continue;
     }
     if (n.unitId !== 0 && !b.ghosts.get(n.unitId)?.live) continue;
@@ -486,7 +552,7 @@ function hearNews(w: World, b: Belief): void {
     const plural = n.what === 'barracks';
     if (isWall(n.what) && (n.kind === 'done' || n.kind === 'destroyed')) {
       if (n.kind === 'destroyed' && w.tick - b.wallAlarmAt > ALARM_GAP) { say(w, b, `${name} murtui.`, 'bad', n.at); b.wallAlarmAt = w.tick; }
-    } else if (n.kind === 'researched') say(w, b, `${RESEARCH[n.research!]} taso ${w.upgrades[n.research!]} valmistui.`, 'good', n.at);
+    } else if (n.kind === 'researched') say(w, b, `${RESEARCH[n.research!]} taso ${me.upgrades[n.research!]} valmistui.`, 'good', n.at);
     else if (n.kind === 'exposed') say(w, b, 'Vakooja paljastui!', 'bad', n.at);
     else if (n.kind === 'done') say(w, b, `${name} ${plural ? 'valmistuivat' : 'valmistui'}.`, 'good', n.at);
     else if (n.kind === 'destroyed') say(w, b, `${name} ${plural ? 'tuhoutuivat' : 'tuhoutui'}.`, 'bad', n.at);
@@ -496,9 +562,12 @@ function hearNews(w: World, b: Belief): void {
     } else {
       const text = n.kind === 'gold' ? `Kulta ei riitä. ${name} ${plural ? 'maksavat' : 'maksaa'} ${cost.gold} kultaa ja ${cost.wood} puuta.`
         : n.kind === 'wood' ? `Puu ei riitä. ${name} ${plural ? 'maksavat' : 'maksaa'} ${cost.gold} kultaa ja ${cost.wood} puuta.`
-        : n.kind === 'requires' ? `${name} vaatii ensin toisen rakennuksen: ${BUILDING_NAMES[missingFor(w, n.what!) ?? 'main']}.`
+        : n.kind === 'requires' ? `${name} vaatii ensin toisen rakennuksen: ${BUILDING_NAMES[missingFor(w, b.me, n.what!) ?? 'main']}.`
         : n.kind === 'occupied' ? 'Rakennuspaikka ei ole vapaa.'
         : n.kind === 'unreachable' ? 'Rakentaja ei pääse rakennuspaikalle.'
+        : n.kind === 'repair' ? 'Varat eivät riitä korjaukseen.'
+        : n.kind === 'mana' ? 'Mana ei riitä loitsuun.'
+        : n.kind === 'wasted' ? 'Mind control ei tehonnut: kohde on valejoukko.'
         : 'Työläinen ei löydä lisää puita.';
       if (!b.log.some((l) => l.text === text && w.tick - l.tick < REPEAT_GAP)) say(w, b, text, 'bad', n.at);
     }
@@ -573,6 +642,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit): void {
     if (!g || g.live || r.tick < g.seenAt) continue;
     g.x = g.px = r.x; g.y = g.py = r.y;
     g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.burrowed = r.burrowed; g.job = r.job; g.carrying = r.carrying;
+    g.mana = r.mana; g.veilUntil = r.veilUntil; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
     g.seenAt = r.tick; g.missing = false; g.lost = false;
     g.trip = r.trip; g.queue = r.queue;
     const later = g.route.filter((leg) => leg.seq > seq);

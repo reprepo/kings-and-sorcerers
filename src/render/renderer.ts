@@ -1,14 +1,18 @@
 // Pelin piirto. Piirtää vain sen, mitä GameView kertoo: musteisen kartan, elävän alueen ja yksiköt.
 import { Container, WebGLRenderer } from 'pixi.js';
-import { MAP_SIZE, T, type BuildingKind, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, T, type BuildingKind, type Chart, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { loadArt, type Art } from './art';
 import { BuildingLayer } from './buildings';
 import { FeatureLayer } from './features';
 import { Ground, InkProgress, MARGIN, TerrainField, U } from './ground';
+import { LetterLayer, type LetterSketch } from './letter';
 import { LightField } from './light';
-import { OrderLayer } from './orders';
+import { OrderLayer, type SpellAim } from './orders';
+import { SketchLayer, type SketchHover } from './sketch';
 import { TrailLayer } from './trails';
 import { bodyHeight, bodyReach, UnitLayer } from './units';
+
+export type { LetterSketch, SketchHover, SpellAim };
 
 export interface Overlay {
   selected: ReadonlySet<number>;                 // omien yksiköiden id:t
@@ -17,7 +21,7 @@ export interface Overlay {
   hover: Vec | null;                             // hiiren kohta ruutuina
   aim: null | 'move' | 'attack' | 'fight';       // tähdättävä käsky
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
-  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build'; born: number }[]; // born = performance.now()
+  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build' | 'cast'; born: number }[]; // born = performance.now()
   selectedBuilding: number | null;               // oman rakennuksen id
   /** Sijoitettava rakennus, at = vasen yläruutu. Vedetyllä muurilla monta kohtaa järjestyksessä, muilla tasan yksi. */
   placing: { kind: BuildingKind; tiles: { at: Vec; result: PlaceResult }[] } | null;
@@ -32,6 +36,9 @@ const SLACK = 200;        // pikseleitä, jotka kartan reunan yli voi siirtyä, 
 export class Renderer {
   private stage = new Container();
   private world = new Container();
+  private normal = new Container();  // pelaajan oma näkymä, piilossa muokkaustilassa
+  private sketch: SketchLayer;
+  private letter: LetterLayer;
   private ink = new TerrainField();
   private liveField = new TerrainField();
   private progress = new InkProgress();
@@ -66,7 +73,9 @@ export class Renderer {
     canvas.style.display = 'block';
     canvas.style.pointerEvents = 'none'; // hiiri kuuluu käyttöliittymälle
     host.prepend(canvas);
-    this.ground = new Ground(art, this.ink, this.liveField, this.progress, this.light);
+    this.sketch = new SketchLayer(art);
+    this.letter = new LetterLayer(art);
+    this.ground = new Ground(art, this.ink, this.liveField, this.progress, this.light, this.sketch);
     this.inkFeatures = new FeatureLayer(art, 'ink');
     this.liveFeatures = new FeatureLayer(art, 'colour');
     this.units = new UnitLayer(art);
@@ -75,11 +84,12 @@ export class Renderer {
     this.units.towerTop = (from, to) => this.buildings.towerTop(from, to);
     this.trails = new TrailLayer(art);
     this.orders = new OrderLayer(art);
-    this.world.addChild(
-      this.ground.mesh, this.inkFeatures.view, this.liveFeatures.view,
+    this.normal.addChild(
+      this.inkFeatures.view, this.liveFeatures.view,
       this.trails.view, this.units.effects.under, this.buildings.chart, this.units.marks, this.orders.below, this.units.ghosts,
       this.units.live, this.units.air, this.units.effects.over, this.buildings.plan, this.orders.above,
     );
+    this.world.addChild(this.ground.mesh, this.normal, this.sketch.view, this.letter.view);
     this.stage.addChild(this.world, this.orders.screen);
     this.stage.eventMode = 'none';
     this.watcher = new ResizeObserver(() => this.resize());
@@ -155,6 +165,7 @@ export class Renderer {
     this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
     this.chartVersion = this.liveVersion = -1;
     this.revealView = null; this.revealDirty = false; this.placed = false;
+    this.sketch.show(null, null); this.letter.show(null);
     this.cam.zoom = START_ZOOM;
     this.clamp();
   }
@@ -167,11 +178,41 @@ export class Renderer {
     this.units.reset(); this.buildings.reset();
   }
 
+  // ---- Väärentäminen ja loitsut ---- Jokainen tila pysyy, kunnes se annetaan uudelleen tai suljetaan arvolla null.
+
+  /** Muokkaustila: näyttää oman näkymän sijaan vain tämän piirroksen. Saa kutsua joka kuvassa tai napsautuksella, myös
+   *  samalla muutetulla Chartilla: vain muuttunut piirretään. hover = esikatselu siitä, mitä napsautus lisäisi tai maalaisi. */
+  showSketch(chart: Chart | null, hover: SketchHover | null = null): void {
+    if (!chart && this.sketch.open) this.liveVersion = -1; // piilossa kaadetut puut eivät kaadu uudelleen
+    this.sketch.show(chart, hover);
+  }
+  /** Lähetin käsky isona nuolena. Kahva piirtyy kohtaan to, dragging = pelaaja vetää sitä. stop näyttää pysäytysmerkin. */
+  showLetter(letter: LetterSketch | null): void { this.letter.show(letter); }
+  /** Loitsun tähtäys: kantama loitsijan ympärillä ja osoitettu kohde. ok = kohde kelpaa (saa olla kantaman ulkopuolella). */
+  aimSpell(opts: SpellAim | null): void { this.orders.spell = opts; }
+
   frame(view: GameView, alpha: number, overlay: Overlay): void {
     const now = performance.now(), a = Math.max(0, Math.min(1, alpha)), truth = this.revealView;
     if ((window.devicePixelRatio || 1) !== this.size.dpr) this.resize();
     if (!this.placed) this.centerOn(view.base);
+    const zoom = this.cam.zoom, { x: cx, y: cy } = this.cam, hw = this.size.w / 2 / zoom + 3, hh = this.size.h / 2 / zoom;
+    // Korkeat kuvat ulottuvat ylös paikastaan, joten alareunassa on enemmän varaa.
+    const inView = (x: number, y: number): boolean => x > cx - hw && x < cx + hw && y > cy - hh - 3 && y < cy + hh + 6;
+    const sketch = this.sketch.open && !truth;
+    this.normal.visible = this.orders.screen.visible = !sketch;
+    this.sketch.view.visible = sketch;
+    if (sketch) this.sketch.frame(view.tick, view.faction, zoom, now, inView);
+    else this.play(view, a, overlay, truth, now, zoom, inView);
+    this.letter.frame(zoom, now);
 
+    this.world.scale.set(zoom / U);
+    this.world.position.set(this.size.w / 2 - this.cam.x * zoom, this.size.h / 2 - this.cam.y * zoom);
+    this.ground.frame(zoom * this.size.dpr, now / 1000, sketch, this.size.w * this.size.dpr, this.size.h * this.size.dpr);
+    this.gl.render(this.stage);
+  }
+
+  /** Pelaajan oma näkymä tai ottelun jälkeen totuus. */
+  private play(view: GameView, a: number, overlay: Overlay, truth: RevealView | null, now: number, zoom: number, inView: (x: number, y: number) => boolean): void {
     if (view.chartVersion !== this.chartVersion) {
       this.chartVersion = view.chartVersion;
       const changed = this.ink.update(view.chart.terrain);
@@ -192,9 +233,6 @@ export class Renderer {
     this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved);
     this.liveFeatures.frame(this.light, lightMoved, null, false);
 
-    const zoom = this.cam.zoom, { x: cx, y: cy } = this.cam, hw = this.size.w / 2 / zoom + 3, hh = this.size.h / 2 / zoom;
-    // Korkeat kuvat ulottuvat ylös paikastaan, joten alareunassa on enemmän varaa.
-    const inView = (x: number, y: number): boolean => x > cx - hw && x < cx + hw && y > cy - hh - 3 && y < cy + hh + 6;
     this.buildings.faction = view.faction;
     this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, zoom, now, inView);
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
@@ -203,11 +241,6 @@ export class Renderer {
     this.buildings.place(truth ? null : overlay, view.buildings, this.known, zoom, now);
     this.orders.frame(view, a, overlay, zoom, now, !!truth);
     this.orders.reveal(truth, view, zoom, now);
-
-    this.world.scale.set(zoom / U);
-    this.world.position.set(this.size.w / 2 - this.cam.x * zoom, this.size.h / 2 - this.cam.y * zoom);
-    this.ground.frame(zoom * this.size.dpr, now / 1000);
-    this.gl.render(this.stage);
   }
 
   /** Ruudun maasto pelaajan tietojen mukaan: valossa todellisuus, muualla kartta. */
@@ -220,7 +253,7 @@ export class Renderer {
     this.watcher.disconnect();
     this.gl.canvas.remove();
     this.units.reset(); this.buildings.reset();
-    this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.ground.destroy();
+    this.sketch.destroy(); this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.ground.destroy();
     this.stage.destroy({ children: true });
     this.ink.destroy(); this.liveField.destroy(); this.progress.destroy(); this.light.destroy();
     this.gl.destroy();

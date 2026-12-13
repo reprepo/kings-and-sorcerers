@@ -12,19 +12,19 @@ const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messe
 describe('minikomentaja', () => {
   it('niitä saa olla yksi valmista päärakennusta kohti, ja ylimääräinen säilyy', () => {
     const a = arena();
-    a.w.gold = a.w.wood = 5000;
+    a.me.gold = a.me.wood = 5000;
     a.raise('farm', 8, 8); a.raise('farm', 8, 11);
-    const main = a.w.buildings[0], ask = () => canTrain(a.w, main.id, 'minicommander', a.b.resources.foodUsed);
+    const main = a.w.buildings[0], ask = () => canTrain(a.w, 0, main.id, 'minicommander', a.b.resources.foodUsed);
     expect(ask()).toBe('requires');
     a.raise('barracks', 20, 20);
-    expect(train(a.w, main.id, 'minicommander', 0)).toBe('ok');
+    expect(train(a.w, 0, main.id, 'minicommander', 0)).toBe('ok');
     syncHoldings(a.w, a.b);
     expect(ask()).toBe('limit');
     a.until(() => a.w.units.some((u) => u.kind === 'minicommander'), 1000);
     expect(ask()).toBe('limit');
     const second = a.raise('main', 40, 14);
     expect(ask()).toBe('ok');
-    train(a.w, second.id, 'minicommander', 0);
+    train(a.w, 0, second.id, 'minicommander', 0);
     a.until(() => a.w.units.filter((u) => u.kind === 'minicommander').length === 2, 1000);
     second.hp = 0;
     a.run(1);
@@ -39,7 +39,7 @@ describe('minikomentaja', () => {
     a.run(1);
     expect([mini, near, far].map((u) => a.own(u)!.live)).toEqual([true, true, false]);
     expect(a.view().lights.some((l) => l.x === near.x)).toBe(true); // valaisee itse
-    expect(a.view().commandAreas.map((c) => [c.x, c.r])).toEqual([[a.w.commanders[0].x, COMMAND_RADIUS], [60.5, MINI_RADIUS]]);
+    expect(a.view().commandAreas.map((c) => [c.x, c.r])).toEqual([[a.me.king.x, COMMAND_RADIUS], [60.5, MINI_RADIUS]]);
     a.command({ unitIds: [mini.id, near.id], points: [p(60.5, 70.5)] });
     expect(couriers(a)).toHaveLength(0);
     expect(mini.active !== null && near.active !== null).toBe(true);
@@ -73,12 +73,12 @@ describe('minikomentaja', () => {
     expect(a.view().commandAreas).toHaveLength(1);
     const [m] = couriers(a);
     a.until(() => couriers(a).length === 0);
-    expect(gap(m, a.w.commanders[0])).toBeLessThan(3);
+    expect(gap(m, a.me.king)).toBeLessThan(3);
   });
 
   it('ei osaa rakentaa eikä hakea kultaa', () => {
     const a = arena('true', undefined, undefined, { mines: [{ x: 20, y: 15 }] });
-    a.w.gold = a.w.wood = 1000;
+    a.me.gold = a.me.wood = 1000;
     const mini = a.put(0, 'minicommander', 18.5, 18.5);
     a.command({ unitIds: [mini.id], kind: 'build', building: 'farm', points: [p(20, 20)] });
     a.command({ unitIds: [mini.id], kind: 'gather', points: [p(20.5, 15.5)] });

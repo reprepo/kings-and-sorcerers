@@ -10,7 +10,7 @@ const LATE = 'Lähettiä ei ole kuulunut takaisin.';
 describe('liikkuva kuningas', () => {
   it('tottelee heti missä tahansa, ja näkymä kertoo hänen nykyisen paikkansa', () => {
     const a = arena();
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     a.command({ unitIds: [chief.id], points: [{ x: 50.5, y: 15.5 }] });
     expect(a.own(chief)).toMatchObject({ live: true, state: 'moving', awaiting: false });
     a.until(() => !chief.active);
@@ -23,7 +23,7 @@ describe('liikkuva kuningas', () => {
 
   it('yhteys kulkee hänen mukanaan: taakse jäänyt on haamu, matkalla oleva kuulolla', () => {
     const a = arena('true', undefined, undefined, { main: false });
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     const stays = a.put(0, 'archer', 20.5, 20.5), far = a.put(0, 'swordsman', 55.5, 15.5);
     expect([a.own(stays)!.live, a.own(far)!.live]).toEqual([true, false]);
     a.command({ unitIds: [chief.id], points: [{ x: 50.5, y: 15.5 }] });
@@ -46,7 +46,7 @@ describe('liikkuva kuningas', () => {
 
   it('päärakennus valaisee, ja sen luona olevat joukot tottelevat heti, vaikka hän on poissa', () => {
     const a = arena('blank');
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     const guard = a.put(0, 'swordsman', 19.5, 18.5);
     guard.stance = 'dontAttack';
     a.command({ unitIds: [chief.id], points: [{ x: 60.5, y: 15.5 }] });
@@ -68,7 +68,7 @@ describe('liikkuva kuningas', () => {
 
   it('kaukana oleva haamu muuttuu oikeaksi heti, kun se tulee rakennuksen valoon', () => {
     const a = arena('blank');
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     chief.x = chief.post.x = 70.5;
     const u = a.put(0, 'swordsman', 40.5, 15.5);
     expect(a.own(u)!.live).toBe(false);
@@ -83,19 +83,19 @@ describe('liikkuva kuningas', () => {
 
   it('scout luovuttaa piirroksen päärakennuksella, vaikka hän on poissa', () => {
     const a = arena('blank');
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     const s = a.put(0, 'scout', 13.5, 13.5);
     a.command({ unitIds: [s.id], points: [{ x: 15.5, y: 50.5 }] });
     a.command({ unitIds: [chief.id], points: [{ x: 60.5, y: 15.5 }] });
     a.until(() => !s.active && !chief.active);
     expect(a.view().chart.terrain[50 * 96 + 15]).toBe(T.GRASS);
     expect(a.texts()).toContain('Scout palasi ja toi piirroksen.');
-    expect(gap(a.own(s)!, a.w.bases[0])).toBeLessThanOrEqual(6);
+    expect(gap(a.own(s)!, a.me.base)).toBeLessThanOrEqual(6);
   });
 
   it('pysähtyy väärälle sillalle kuten taistelujoukot', () => {
     const a = arena('true', river, (c) => { for (const t of FAKE) c[t] = T.BRIDGE; });
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     a.command({ unitIds: [chief.id], points: [{ x: 60.5, y: 15.5 }] });
     a.until(() => chief.blocked);
     expect(chief.x).toBeLessThan(40);
@@ -105,7 +105,7 @@ describe('liikkuva kuningas', () => {
 
   it('taistelee samoilla säännöillä: lyö takaisin, hyökkää käskystä, ohittaa voimakkaalla', () => {
     const a = arena();
-    const chief = a.w.commanders[0];
+    const chief = a.me.king;
     for (const u of a.w.units) if (u.kind === 'swordsman') u.stance = 'dontAttack';
     const calm = a.put(1, 'swordsman', 19.5, 16.5);
     calm.stance = 'dontAttack';
@@ -125,7 +125,7 @@ describe('liikkuva kuningas', () => {
 
   it('vihollisen kuningas pysyy paikallaan, ja oman kuolema kentällä on tappio', () => {
     const a = arena();
-    const foe = a.w.commanders[1], chief = a.w.commanders[0];
+    const foe = a.foe.king, chief = a.me.king;
     const u = a.put(0, 'archer', 74, 80.5);
     a.run(60);
     expect(foe.hp).toBeLessThan(500);
@@ -146,7 +146,7 @@ describe('myöhässä oleva lähetti', () => {
     const u = a.put(0, 'swordsman', 60.5, 15.5);
     a.command({ unitIds: [u.id], points: [{ x: 60.5, y: 30.5 }] });
     const c = couriers(a)[0];
-    a.until(() => gap(c, a.w.commanders[0]) > COMMAND_RADIUS + 3);
+    a.until(() => gap(c, a.me.king) > COMMAND_RADIUS + 3);
     then(a, c);
     return { a, c, u };
   }

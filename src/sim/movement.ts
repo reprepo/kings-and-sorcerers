@@ -2,9 +2,9 @@
 // oikea maasto vaikuttaa vain siihen, mihin se oikeasti mahtuu.
 import { homeSpot, isHome } from './places';
 import { findPath, lineClear, openTo, searchCost } from './path';
-import { MAP_SIZE, T, TPS, idx, inMap, passable, type Vec } from './types';
+import { MAP_SIZE, T, TPS, idx, inMap, passable, type PlayerId, type Vec } from './types';
 import { STATS, layerOf, speedOf, trustsMap, wayOf } from './units';
-import { dist, terrainFor, tileOf, vec, type Unit, type World } from './world';
+import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
 const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
 
@@ -12,27 +12,28 @@ const BODY = 0.8;          // yksiköiden vähimmäisväli
 const LOOK_AHEAD = 12;     // montako polun solmua oikaistaan kerralla
 const STUCK_CHECK = 10;    // askelia tarkistusten välillä
 const PLAN_BUDGET = 5000;  // näin monta ruutua käskyjen reittihaut saavat käydä läpi askeleella, loput jonottavat
+const MATE_RADIUS = 6;     // näin lähellä toisiaan olevat kulkevat tuntemattoman yli yhdessä
 const planMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
 
 const centre = (t: number): Vec => ({ x: (t % MAP_SIZE) + 0.5, y: Math.floor(t / MAP_SIZE) + 0.5 });
 const knownBlocked = (u: Unit, t: number): boolean => !openTo(wayOf(u), u.nav[t]);
 /** Taistelujoukko ja komentajat luottavat karttaan, muut omiin silmiinsä. Lentävä ei tarvitse karttaa. */
-const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && u.nav !== w.foe;
+const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && !knowsGround(w, u);
 
 /** Päivittää yksikön tiedon lähiympäristöstä ja tarkistaa, onko loppureitti yhä auki. */
 export function lookAround(w: World, u: Unit): void {
-  if (u.nav === w.foe) return;
+  if (knowsGround(w, u)) return;
   const tile = tileOf(u);
   if (tile === u.navTile) return;
   u.navTile = tile;
-  const r = STATS[u.kind].sight;
+  const r = STATS[u.kind].sight, ground = w.ground[u.team];
   let news = false;
   for (let y = Math.max(0, Math.floor(u.y - r)); y <= Math.min(MAP_SIZE - 1, Math.floor(u.y + r)); y++) {
     for (let x = Math.max(0, Math.floor(u.x - r)); x <= Math.min(MAP_SIZE - 1, Math.floor(u.x + r)); x++) {
       const dx = x + 0.5 - u.x, dy = y + 0.5 - u.y;
       if (dx * dx + dy * dy > r * r) continue;
       const i = idx(x, y);
-      if (u.nav[i] !== w.terrain[i]) { u.nav[i] = w.terrain[i]; news = true; }
+      if (u.nav[i] !== ground[i]) { u.nav[i] = ground[i]; news = true; }
     }
   }
   if (news && u.goal) checkPath(w, u);
@@ -73,19 +74,21 @@ export function believedMap(w: World, u: Unit): Uint8Array {
 }
 
 /**
- * Muuttaa maastoa. Omista rakennuksista (known) tietävät heti kaikki omat, muusta vain ne, jotka näkevät paikan.
- * Vihollinen tuntee aina oman näkökulmansa totuuden (toFoe).
+ * Muuttaa maastoa. Omistajan rakennuksista tietävät heti kaikki hänen joukkonsa, muusta vain ne, jotka näkevät paikan.
+ * toRivals = miltä ruutu näyttää omistajan vastapuolelle. owner on null, kun muutos ei ole kenenkään rakennus.
  */
-export function changeTerrain(w: World, tiles: number[], to: number, known: boolean, toFoe = to): void {
+export function changeTerrain(w: World, tiles: number[], to: number, owner: PlayerId | null, toRivals = to): void {
+  const side = owner === null ? 0 : w.players[owner].team;
   for (const tile of tiles) {
-    w.terrain[tile] = to; w.foe[tile] = toFoe;
-    w.changed.push({ tile, known });
-    if (known) w.ours.add(tile);
+    w.ground[side][tile] = to; w.ground[1 - side][tile] = toRivals;
+    w.changed.push({ tile, owner });
+    if (owner !== null) for (const p of w.players) if (p.id === owner) p.ours.add(tile); else p.ours.delete(tile);
   }
   for (const u of w.units) {
-    if (u.nav !== w.foe) {
+    if (!knowsGround(w, u)) {
+      const ground = w.ground[u.team];
       let news = false;
-      for (const t of tiles) if (u.nav[t] !== to && (known || dist(u, centre(t)) <= STATS[u.kind].sight)) { u.nav[t] = to; news = true; }
+      for (const t of tiles) if (u.nav[t] !== ground[t] && (u.master === owner || dist(u, centre(t)) <= STATS[u.kind].sight)) { u.nav[t] = ground[t]; news = true; }
       if (!news) continue;
     }
     if (u.goal) checkPath(w, u);
@@ -93,8 +96,9 @@ export function changeTerrain(w: World, tiles: number[], to: number, known: bool
 }
 
 /** Vie käskyn mukana tulleelle kartalle omat rakennukset sellaisina kuin ne ovat nyt. */
-export function stampBuildings(w: World, nav: Uint8Array): void {
-  for (const t of w.ours) nav[t] = w.terrain[t];
+export function stampBuildings(w: World, u: Unit): void {
+  const ground = w.ground[u.team];
+  for (const t of w.players[u.master].ours) u.nav[t] = ground[t];
 }
 
 /** Laskee reitin maaliin. */
@@ -102,13 +106,34 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   u.goal = goal;
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
-  const trust = trusting(w, u);
-  u.path = findPath(believedMap(w, u), u, goal, wayOf(u));
+  const trust = trusting(w, u), map = believedMap(w, u);
+  u.path = findPath(map, u, goal, wayOf(u));
+  if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map);
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u);
   u.partial = last !== tileOf(goal);
   if (trust) {
     const i = u.path.findIndex((t) => knownBlocked(u, t));
     if (i >= 0) cutPath(u, i);
+  }
+}
+
+/** Tuntemattoman yli kuljetaan samaa reittiä kuin vieressä oleva, joka on lähtenyt samalla käskyllä: muuten ryhmä hajoaisi pienistä eroista. */
+function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array): void {
+  const a = u.active!, way = wayOf(u);
+  for (const o of w.units) {
+    const b = o.active;
+    if (o === u || o.master !== u.master || !b || b.seq !== a.seq || b.leg !== a.leg || o.cut || o.goal !== b.points[b.leg] || wayOf(o) !== way || dist(o, u) > MATE_RADIUS) continue;
+    let end = o.path.length - 1;
+    while (end >= o.pathI && map[o.path[end]] !== T.UNKNOWN) end--;
+    if (end < o.pathI) continue;
+    const shared = o.path.slice(o.pathI, end + 1);
+    if (!shared.every((t) => openTo(way, map[t]))) continue; // toinen ei vielä tiedä esteestä
+    const head = findPath(map, u, centre(shared[0]), way);
+    if (head.at(-1) !== shared[0] || head.length > 2 * MATE_RADIUS) continue;
+    const cost = searchCost();
+    u.path = [...head, ...shared.slice(1), ...findPath(map, centre(shared[shared.length - 1]), goal, way)];
+    w.plans += cost;
+    return;
   }
 }
 
@@ -234,7 +259,7 @@ export function holdPost(w: World, u: Unit): void {
 /** Mahtuuko yksikkö oikeasti pisteeseen. */
 function free(w: World, u: Unit, x: number, y: number): boolean {
   const tx = Math.floor(x), ty = Math.floor(y);
-  return inMap(tx, ty) && openTo(wayOf(u), terrainFor(w, u.team)[idx(tx, ty)]);
+  return inMap(tx, ty) && openTo(wayOf(u), w.ground[u.team][idx(tx, ty)]);
 }
 
 function shift(w: World, u: Unit, dx: number, dy: number): void {
@@ -256,7 +281,7 @@ export function moveAll(w: World): void {
       let dx = b.x - a.x, dy = b.y - a.y;
       if (dx > BODY || dx < -BODY || dy > BODY || dy < -BODY || layerOf(a) !== layerOf(b)) continue;
       let d = Math.sqrt(dx * dx + dy * dy);
-      if (d >= BODY) continue;
+      if (d >= BODY || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b)))) continue; // näkymätön ei saa paljastua tönimisestä
       if (d < 0.01) { dx = (a.id % 2 ? 0.01 : -0.01); dy = ((b.id % 3) - 1) * 0.01; d = Math.sqrt(dx * dx + dy * dy); }
       const push = Math.min(0.05, (BODY - d) * 0.25) / d;
       const wa = a.rooted ? 0 : b.rooted ? 2 : 1;

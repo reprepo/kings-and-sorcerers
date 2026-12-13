@@ -1,0 +1,51 @@
+// Loitsun ja korjaamisen kohteen valinta: mitä klikkaus tekisi ja mitä hiiren vieressä lukee. Puhdas logiikka, ei DOMia.
+import { SPELLS } from '../sim/data';
+import type { BuildingView, OwnView, Resources, SpellKind, Vec } from '../sim/types';
+import { footprintCenter, isDamaged, repairCost, shortage } from './economy';
+import type { StepIntent } from './logic';
+import { castLines, pickCaster, spellCost, spellFail, type SpellTarget } from './magic';
+import { BUILDING_NAMES } from './names';
+import type { Step } from './queue';
+
+export type PickMode = { type: 'cast'; spell: SpellKind } | { type: 'repair' };
+export interface Verdict {
+  lines: { text: string; bad: boolean }[];
+  intent: StepIntent | null; // null = klikkaus ei kelpaa
+  aim: { from: Vec; range: number; target: Vec | null; ok: boolean } | null;
+}
+
+/** Jonoon kerättyjen loitsujen mana sorcererin mukaan. */
+export function reservedMana(steps: readonly Step[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const { intent: i } of steps) if (i.type === 'cast') out.set(i.casterId, (out.get(i.casterId) ?? 0) + i.mana);
+  return out;
+}
+
+/** under = joukot hiiren kohdalla lähin ensin. Tungoksessa loitsu osuu lähimpään, johon se tehoaa. */
+export function judgeCast(spell: SpellKind, under: readonly SpellTarget[], units: readonly OwnView[], tick: number, mouse: Vec, steps: readonly Step[] = []): Verdict {
+  const t = under.find((x) => !spellFail(spell, x)) ?? under[0] ?? null;
+  const { mana } = spellCost(spell, t?.kind ?? 'swordsman'), fail = t && spellFail(spell, t);
+  const caster = pickCaster(units, t?.at ?? mouse, t && !fail ? mana : 0, tick, reservedMana(steps));
+  const ok = !!t && !fail && !!caster?.enough;
+  return {
+    lines: castLines(spell, t, caster),
+    intent: ok ? { type: 'cast', spell, targetId: t.id, casterId: caster.unit.id, mana, at: { ...t.at } } : null,
+    aim: caster && { from: { x: caster.unit.x, y: caster.unit.y }, range: SPELLS[spell].range, target: t && { ...t.at }, ok },
+  };
+}
+
+export const costText = (c: { gold: number; wood: number }): string =>
+  [c.gold ? `${c.gold} kultaa` : '', c.wood ? `${c.wood} puuta` : ''].filter(Boolean).join(' ja ') || 'ei maksa mitään';
+
+/** Varojen puute vain kerrotaan: peli päättää, veloitetaanko korjaus vähitellen. */
+export function judgeRepair(b: BuildingView | null, r: Resources): Verdict {
+  const say = (text: string, bad: boolean): Verdict => ({ lines: [{ text, bad }], intent: null, aim: null });
+  if (!b) return say('Osoita omaa vaurioitunutta rakennusta', false);
+  if (b.progress < 1) return say('Rakennus on kesken. Paina Auta rakentamaan.', true);
+  if (!isDamaged(b)) return say('Tämä rakennus on ehjä', true);
+  const cost = repairCost(b), lack = shortage(r, cost);
+  return {
+    lines: [{ text: `Korjaa ${BUILDING_NAMES[b.kind].toLowerCase()}: noin ${costText(cost)}`, bad: false }, ...(lack ? [{ text: lack.text, bad: true }] : [])],
+    intent: { type: 'repair', buildingId: b.id, at: footprintCenter(b) }, aim: null,
+  };
+}

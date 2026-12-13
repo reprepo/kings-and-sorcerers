@@ -1,6 +1,6 @@
 // Pelaajalle piirrettävät reitit. Kaukaisen joukon reitti lasketaan vain siitä, mitä pelaaja tietää;
 // yhteydessä olevan joukon reitti on sen oikea jäljellä oleva reitti.
-import type { Belief, Ghost } from './belief';
+import { unitOf, type Belief, type Ghost } from './belief';
 import { believedMap } from './movement';
 import { canDo, orderTargets } from './orders';
 import { findPath, lineClear, type Way } from './path';
@@ -107,7 +107,7 @@ export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], poin
   const group: Ghost[] = [];
   for (const id of new Set(unitIds)) {
     const g = b.ghosts.get(id);
-    if (g && g.kind !== 'messenger') group.push(g);
+    if (g && (g.kind !== 'messenger' || g.thrall)) group.push(g);
   }
   if (group.length === 0 || points.length === 0) return [];
   const t = orderTargets(points, group, map);
@@ -197,7 +197,7 @@ interface Line { parts: Part[]; from: Vec; confirmed: boolean }
 /** Reitti, joka joukolle kuuluu juuri nyt, tai null. */
 function lineOf(w: World, b: Belief, g: Ghost): Line | null {
   if (g.live) {
-    const u = w.byId.get(g.id);
+    const u = unitOf(w, b, g.id);
     if (!u || (!u.active && !(u.current && u.queue.length > 0))) return null;
     const a = u.active, s = u.current;
     const now: Part = {
@@ -214,7 +214,7 @@ function lineOf(w: World, b: Belief, g: Ghost): Line | null {
   return parts.length > 0 ? { parts, from: trip ? trip.from : g, confirmed } : null;
 }
 
-const firstKind = (w: World, b: Belief, g: Ghost): 'move' | 'attack' => (g.live ? w.byId.get(g.id)!.active?.kind ?? 'move' : lineOf(w, b, g)!.parts[0].kind);
+const firstKind = (w: World, b: Belief, g: Ghost): 'move' | 'attack' => (g.live ? unitOf(w, b, g.id)!.active?.kind ?? 'move' : lineOf(w, b, g)!.parts[0].kind);
 
 /** Samoja vaiheita tekevät saavat saman avaimen. null = ei reittiä. Vastaa aina lineOf-funktion tulosta, mutta on halvempi. */
 function keyOf(w: World, b: Belief, g: Ghost): string | null {
@@ -223,7 +223,7 @@ function keyOf(w: World, b: Belief, g: Ghost): string | null {
     const line = lineOf(w, b, g);
     return line && (line.confirmed ? '' : '?') + way + ' ' + line.parts.map((p) => p.id).join(' ');
   }
-  const u = w.byId.get(g.id);
+  const u = unitOf(w, b, g.id);
   if (!u || (!u.active && !(u.current && u.queue.length > 0))) return null;
   const first = u.current?.id ?? `h${u.active!.seq}`, names = b.routeCache.names;
   const old = names.get(g.id);
@@ -271,7 +271,7 @@ export function updateRoutes(w: World, b: Belief): void {
   const routes: RouteView[] = [];
   for (const x of c.clusters) {
     const g = b.ghosts.get(x.rep)!, line = lineOf(w, b, g)!;
-    const u = g.live ? w.byId.get(x.rep)! : null;
+    const u = g.live ? unitOf(w, b, x.rep)! : null;
     const path = u?.active ? livePath(w, c, u, x.key, line) : stillPath(c, x, line);
     if (path.length < 2) continue;
     // Muuttumaton reitti säilyy samana oliona, jotta piirto voi ohittaa sen.

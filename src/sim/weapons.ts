@@ -2,22 +2,33 @@
 // ja räjähdys satuttaa vain vastapuolta.
 import { centreOf, nearestPoint, rectDist } from './places';
 import type { Team, Vec } from './types';
-import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, layerOf, type Weapon } from './units';
-import { dist, vec, type Building, type Unit, type World } from './world';
+import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, isArmed, layerOf, type Weapon } from './units';
+import { cloaked, dist, hostile, vec, type Building, type Unit, type World } from './world';
 
 export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
 
 /** Voiko vastapuoli huomata yksikön: paljastumaton vakooja näyttää omalta, ja maan alla olevasta kertoo vain tuore kohouma. */
 export function noticeable(w: World, u: Unit): boolean {
-  if (u.dead || u.safe) return false;
+  if (u.dead || u.safe || cloaked(w, u)) return false;
   if (u.kind === 'spy') return w.tick < u.exposedUntil;
   return !u.burrowed || (u.mound !== null && w.tick - u.mound.tick <= TRAIL_TICKS);
 }
 
+// Valejoukko on kohteena sama kuin joukko, jolta se näyttää, kunnes vihollinen on tunnistanut sen.
+export const looksArmed = (u: Unit): boolean => isArmed(u.looks && !u.unmasked ? u.looks : u.kind);
+export const canAim = (weapon: Weapon, u: Unit): boolean => (u.looks && !u.unmasked && flies(u.looks) ? weapon.hits.includes('air') : canHit(weapon, u));
+
+/** Hallittu joukko, joka osuu omistajansa puoleen, on sille tästä lähtien vihollinen. */
+function blame(w: World, attacker: number): void {
+  const by = w.byId.get(attacker);
+  if (by?.thrall) by.thrall.struck = true;
+}
+
 function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): void {
-  t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.power[t.team][t.kind].armor);
+  t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
   t.attacker = attacker;
   t.attackedAt = w.tick;
+  blame(w, attacker);
   if (t.hp <= 0) { t.hp = 0; t.dead = true; }
 }
 
@@ -25,13 +36,14 @@ function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, att
   b.hp -= damage * weapon.building * armorFactor(BUILDING_ARMOR);
   b.attacker = attacker;
   b.attackedAt = w.tick;
-  w.news.push({ kind: 'attacked', team: b.team, what: b.kind, at: centreOf(b), unitId: 0 });
+  blame(w, attacker);
+  w.news.push({ kind: 'attacked', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }
 
 /** Räjähdys tai laaja isku: osuu kaikkiin säteen sisällä oleviin vastapuolen yksiköihin ja rakennuksiin. main = se, johon tähdättiin. */
 export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Weapon, damage: number, attacker: number, main?: Unit | Building): void {
   const share = (t: Unit | Building): number => (main && t !== main ? damage * weapon.around : damage);
-  for (const u of w.units) if (u.team !== team && !u.dead && !u.safe && dist(u, at) <= radius && canHit(weapon, u)) hurtUnit(w, u, weapon, share(u), attacker);
+  for (const u of w.units) if (hostile(team, u) && !u.dead && !u.safe && dist(u, at) <= radius && canHit(weapon, u)) hurtUnit(w, u, weapon, share(u), attacker);
   for (const b of w.buildings) if (b.team !== team && b.hp > 0 && rectDist(at, b) <= radius) hurtBuilding(w, b, weapon, share(b), attacker);
 }
 

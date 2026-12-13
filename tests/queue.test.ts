@@ -11,7 +11,7 @@ const kill = (u: Unit): void => { u.hp = 0; u.dead = true; };
 const routeOf = (v: GameView, u: { id: number }) => v.routes.find((r) => r.unitIds.includes(u.id));
 /** Antaa käskyn suoraan yksikölle ohi lähettien. */
 const give = (a: Arena, u: Unit, spec: Partial<CommandSpec>) =>
-  makeOrder(a.w, { unitIds: [u.id], kind: 'move', points: [], strength: 1, ...spec }, [u], a.w.terrain);
+  makeOrder(a.w, 0, { unitIds: [u.id], kind: 'move', points: [], strength: 1, ...spec }, [u], a.w.ground[0]);
 
 describe('käskyjono lähellä', () => {
   it('vaiheet tehdään järjestyksessä, ja näkymän jono ja pysähdykset lyhenevät', () => {
@@ -96,7 +96,7 @@ describe('käskyjono lähellä', () => {
     let seen = 0;
     a.until(() => { if (gap(u, p(40.5, 15.5)) < 1) seen |= 1; if (seen === 1 && gap(u, p(40.5, 30.5)) < 1) seen |= 2; expect(u.active?.home && seen !== 3).toBeFalsy(); return !u.active; });
     expect(seen).toBe(3);
-    expect(gap(u, a.w.bases[0])).toBeLessThan(6);
+    expect(gap(u, a.me.base)).toBeLessThan(6);
   });
 
   it('väärän kartan takia pysähtynyt pitää loput vaiheet, kunnes saa uuden käskyn', () => {
@@ -105,7 +105,7 @@ describe('käskyjono lähellä', () => {
       const u = a.put(0, 'swordsman', 25.5, 15.5);
       a.command({ unitIds: [u.id], points: [p(60.5, 15.5)], then: [move(30.5, 20.5), move(30.5, 25.5)] });
       a.until(() => u.blocked);
-      a.w.commanders[0].x = a.w.commanders[0].post.x = 30.5; // kuningas tulee katsomaan
+      a.me.king.x = a.me.king.post.x = 30.5; // kuningas tulee katsomaan
       a.run(100);
       return { a, u };
     };
@@ -131,7 +131,7 @@ describe('rakentaminen ja keruu jonossa', () => {
 
   it('hinta maksetaan vaiheen alkaessa, epäonnistunut ohitetaan ja lopuksi palataan työhön', () => {
     const a = arena('true', undefined, undefined, { mines: [{ x: 19, y: 15 }] });
-    a.w.gold = 70; a.w.wood = 200;
+    a.me.gold = 70; a.me.wood = 200;
     const u = a.put(0, 'worker', 18.5, 18.5);
     a.command({ unitIds: [u.id], kind: 'gather', points: [p(19.5, 15.5)] });
     a.run(20);
@@ -139,9 +139,9 @@ describe('rakentaminen ja keruu jonossa', () => {
     a.command({ unitIds: [u.id], ...site(18, 20), append: true, then: [site(21, 20), move(24.5, 18.5)] });
     expect(a.own(u)!.job).toBe('build');
     expect(a.own(u)!.queue).toEqual([{ kind: 'build', at: p(22, 21), building: 'farm' }, { kind: 'move', at: p(24.5, 18.5) }]);
-    expect(a.w.gold).toBe(70);
+    expect(a.me.gold).toBe(70);
     a.until(() => a.w.buildings.length === 2);
-    expect([a.w.gold, a.w.wood]).toEqual([10, 140]);
+    expect([a.me.gold, a.me.wood]).toEqual([10, 140]);
     a.until(() => a.w.buildings[1].done);
     a.until(() => u.active?.points.at(-1)!.x === 24.5);
     expect(a.w.buildings).toHaveLength(2); // toiseen ei ollut varaa
@@ -157,13 +157,13 @@ describe('rakentaminen ja keruu jonossa', () => {
     a.command({ unitIds: [u.id], ...move(20.5, 20.5), then: [gather] });
     a.command({ unitIds: [v.id], ...gather, then: [move(20.5, 10.5)] });
     expect(v.active!.points[0]).toEqual(p(20.5, 10.5));
-    a.until(() => a.w.wood >= 40);
+    a.until(() => a.me.wood >= 40);
     expect([a.own(u)!.job, a.own(v)!.job]).toEqual(['wood', 'wood']);
   });
 
   it('sotilas ohittaa vaiheet, joita se ei osaa', () => {
     const a = arena();
-    a.w.gold = 500; a.w.wood = 500;
+    a.me.gold = 500; a.me.wood = 500;
     const [s, u] = [a.put(0, 'swordsman', 20.5, 18.5), a.put(0, 'worker', 19.5, 18.5)];
     a.command({ unitIds: [s.id, u.id], ...move(20.5, 21.5), then: [site(22, 22), move(18.5, 10.5)] });
     expect([a.own(s)!.queue.length, a.own(u)!.queue.length]).toEqual([1, 2]);

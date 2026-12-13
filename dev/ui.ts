@@ -1,0 +1,182 @@
+// Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
+// Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &nowriter (writer puuttuu)  &many (paljon hallittuja)
+// window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
+import '@fontsource/im-fell-english/latin-400.css';
+import '../src/ui/style.css';
+import { Renderer } from '../src/render/renderer';
+import { BUILDINGS, DECOY_MAX, FORGE, MANA, SPELLS, trainInfo } from '../src/sim/data';
+import {
+  COMMAND_RADIUS, MAP_SIZE, T, TPS,
+  type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyView, type Faction, type Game, type GameView, type Letter, type LetterView,
+  type MapEdit, type OwnView, type ProductKind, type QueueStep, type ThrallView, type TrainableKind, type UnitKind, type Vec,
+} from '../src/sim/types';
+import { Match } from '../src/ui/match';
+import { ROWS } from './render-map';
+
+const N = MAP_SIZE, q = new URLSearchParams(location.search), faction = (q.get('faction') ?? 'brute') as Faction;
+const calls: { name: string; args: unknown[] }[] = [];
+
+function fakeGame(): Game & { finish(): void; view(): GameView } {
+  const truth = Uint8Array.from(ROWS.join(''), (c) => '.t^~=hK'.indexOf(c));
+  for (let y = 60; y < 92; y++) for (let x = 56; x < 94; x++) if (truth[y * N + x] !== T.WATER) truth[y * N + x] = x > 88 || y > 88 ? T.FOREST : T.GRASS;
+  for (const i of [71 * N + 84, 72 * N + 84]) truth.fill(T.MINE, i, i + 2);
+  let next = 1;
+  const goals = new Map<number, Vec>(), spells = new Map<number, { spell: CommandSpec['spell']; targetId: number }>(), forged = new Map<number, number>();
+  const charts = new Map<number, Chart>(), letters = new Map<number, LetterView>();
+  const view: GameView = {
+    tick: 2000, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 75.5 }, faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute',
+    resources: { gold: 900, wood: 600, foodUsed: 24, foodCap: 60 }, upgrades: { weapons: 1, armor: 0 }, buildings: [], commandAreas: [],
+    chart: { terrain: truth.slice(), seenAt: new Int32Array(N * N).fill(0), marks: new Map(), buildings: new Map() }, chartVersion: 1,
+    lights: [], liveTerrain: truth.slice(), liveTerrainVersion: 1, own: [], enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],
+  };
+  const log = (text: string, at?: Vec): void => { view.log = [...view.log, { id: next++, tick: view.tick, text, tone: 'info', ...(at ? { at } : {}) }]; };
+  const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): OwnView => {
+    const u: OwnView = {
+      id: next++, kind, x, y, px: x, py: y, hp: 80, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null, queue: [], burrowed: false,
+      mana: kind === 'sorcerer' ? 62 : null, hidden: null, looks: kind === 'decoy' ? 'swordsman' : null, thrall: null, live: true, seenAt: 0, missing: false, awaiting: false, ...o,
+    };
+    view.own.push(u);
+    return u;
+  };
+  const foe = (kind: UnitKind, x: number, y: number): EnemyView => {
+    const u: EnemyView = { id: next++, kind, x, y, px: x, py: y, hp: 90, maxHp: 100, state: 'idle' };
+    view.enemies.push(u);
+    return u;
+  };
+  const house = (kind: BuildingKind, x: number, y: number, hp = 1, progress = 1): BuildingView => {
+    const { size, hp: maxHp } = BUILDINGS[kind], b: BuildingView = { id: next++, kind, x, y, size, hp: maxHp * hp, maxHp, progress, builders: 0, queue: [] };
+    for (let i = 0; i < size; i++) for (const t of [truth, view.chart.terrain, view.liveTerrain]) t.fill(T.BUILDING, (y + i) * N + x, (y + i) * N + x + size);
+    view.buildings.push(b);
+    return b;
+  };
+  const sketchFor = (id: number): Chart => {
+    let c = charts.get(id);
+    if (c) return c;
+    c = { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map(), buildings: new Map() };
+    for (let i = 0; i < N * N; i++) if (Math.hypot(i % N - 76, Math.floor(i / N) - 76) < 15) { c.terrain[i] = truth[i]!; c.seenAt[i] = view.tick; }
+    for (const b of view.buildings) if (Math.hypot(b.x - 76, b.y - 76) < 14) c.buildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: view.tick });
+    for (const u of view.own.filter((o) => !o.thrall && o.live && o.kind !== 'messenger').slice(0, 9)) c.marks.set(u.id, { id: u.id, kind: u.kind, x: u.x, y: u.y, tick: view.tick });
+    charts.set(id, c);
+    return c;
+  };
+  const enthrall = (u: OwnView, seconds: number): void => {
+    u.thrall = { until: view.tick + seconds * TPS, edit: null };
+    if (u.kind === 'messenger') letters.set(u.id, { kind: 'attack', at: { x: 82, y: 66 }, strength: 2, unitKinds: ['swordsman', 'swordsman', 'swordsman', 'archer', 'cavalry'], from: { x: 64, y: 72 } });
+  };
+  const editOf = (u: OwnView): ThrallView['edit'] => {
+    const near = (...kinds: UnitKind[]): boolean => view.own.some((o) => !o.thrall && kinds.includes(o.kind) && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);
+    if (u.kind === 'messenger') return near('writer') ? { what: 'order', by: 'writer', left: null } : near('commander', 'minicommander') ? { what: 'order', by: 'chief', left: null } : null;
+    if (u.kind !== 'scout' && u.kind !== 'spy') return null;
+    return near('writer') ? { what: 'sketch', by: 'writer', left: null } : near('sorcerer') ? { what: 'sketch', by: 'sorcerer', left: FORGE.sorcererEdits - (forged.get(u.id) ?? 0) } : null;
+  };
+  const free = (id: number): void => {
+    const u = view.own.find((o) => o.id === id);
+    if (!u) return;
+    view.own = view.own.filter((o) => o !== u);
+    view.enemies.push({ id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.x, py: u.y, hp: u.hp, maxHp: u.maxHp, state: 'idle' });
+  };
+
+  // ---- Asetelma ----
+  house('main', 77, 78); house('barracks', 71, 80, 0.45); house('manaFountain', 73, 74); house('blacksmith', 82, 80); house('workshop', 82, 75, 0.8); house('archerTower', 68, 76, 0.3); house('farm', 78, 83, 1, 0.5);
+  own('commander', 78.5, 75.5);
+  own('sorcerer', 72, 72); own('sorcerer', 80, 72, { mana: 20 });
+  if (!q.has('nowriter')) own('writer', 75, 71.5);
+  for (let i = 0; i < 3; i++) own('worker', 76 + i, 82.5);
+  own('swordsman', 66, 70); own('swordsman', 67.2, 70); own('archer', 68.4, 70); own('mole', 70, 70, { burrowed: true });
+  own('decoy', 66, 72.5); own('decoy', 67.2, 72.5); own('swordsman', 64, 64, { live: false, seenAt: 400 }); own('sorcerer', 61, 66, { live: false, mana: 12, seenAt: 800 });
+  const seconds = Number(q.get('seconds') ?? 60);
+  enthrall(own('scout', 73.6, 70, { hp: 60 }), seconds); enthrall(own('messenger', 76.4, 70), seconds); enthrall(own('swordsman', 79, 69), Math.min(seconds, 25));
+  if (q.has('many')) for (let i = 0; i < 7; i++) enthrall(own('archer', 70 + i, 67), 40 + i * 3);
+  foe('scout', 70, 66); foe('messenger', 72, 65); foe('swordsman', 74, 65); foe('commander', 76, 65); foe('minicommander', 78, 65); foe('decoy', 80, 65); foe('flyingWagon', 82, 65.5); foe('cavalry', 67, 65);
+  view.chart.marks.set(900, { id: 900, kind: 'archer', x: 86, y: 66, tick: 500 });
+  log('Tukikohta on valmis.', view.base);
+
+  const step = (s: QueueStep | CommandSpec, u: OwnView): void => {
+    if (s.kind === 'cast') spells.set(u.id, { spell: s.spell, targetId: s.targetId! });
+    else if (s.points.length) goals.set(u.id, s.points[s.points.length - 1]!);
+    if (s.kind === 'repair') { const b = view.buildings.find((x) => x.id === s.buildingId)!; goals.set(u.id, { x: b.x + b.size / 2, y: b.y + b.size + 0.5 }); u.job = 'repair'; }
+  };
+  const game: Game & { finish(): void } = {
+    seed: 'testi',
+    step(): void {
+      if (view.result) return;
+      view.tick++;
+      view.hits = [];
+      for (const u of view.own) {
+        u.px = u.x; u.py = u.y;
+        if (u.mana !== null && u.live) u.mana = Math.min(MANA.max, u.mana + MANA.perSecond / TPS);
+        const cast = spells.get(u.id);
+        if (cast) {
+          const t = view.own.find((o) => o.id === cast.targetId) ?? view.enemies.find((o) => o.id === cast.targetId);
+          if (!t) spells.delete(u.id);
+          else if (Math.hypot(t.x - u.x, t.y - u.y) > 6) goals.set(u.id, { x: t.x, y: t.y });
+          else {
+            goals.delete(u.id); spells.delete(u.id);
+            const s = SPELLS[cast.spell!], cheap = t.kind === 'scout' || t.kind === 'messenger';
+            u.mana = Math.max(0, u.mana! - (cheap ? s.cheapMana : s.mana));
+            view.hits.push({ kind: 'magic', from: { x: u.x, y: u.y }, to: { x: t.x, y: t.y }, splash: 0 });
+            if (cast.spell !== 'mindControl') { const o = view.own.find((x) => x.id === t.id); if (o) o.hidden = cast.spell!; }
+            else { view.enemies = view.enemies.filter((e) => e !== t); const o = own(t.kind, t.x, t.y, { id: t.id }); enthrall(o, cheap ? s.cheapSeconds : s.seconds); }
+          }
+        }
+        const g = goals.get(u.id);
+        if (!g) { u.state = 'idle'; continue; }
+        const d = Math.hypot(g.x - u.x, g.y - u.y), v = 3.5 / TPS;
+        if (d < v) { goals.delete(u.id); u.x = g.x; u.y = g.y; } else { u.x += ((g.x - u.x) / d) * v; u.y += ((g.y - u.y) / d) * v; u.state = 'moving'; }
+      }
+      for (const u of view.own.filter((o) => o.thrall)) if (view.tick >= u.thrall!.until) free(u.id); else u.thrall = { until: u.thrall!.until, edit: editOf(u) };
+      const boss = view.own.find((u) => u.kind === 'commander')!;
+      view.commander = { x: boss.x, y: boss.y };
+      view.commandAreas = [{ x: boss.x, y: boss.y, px: boss.px, py: boss.py, r: COMMAND_RADIUS }];
+      view.lights = view.own.filter((u) => u.live).map((u) => ({ x: u.x, y: u.y, px: u.px, py: u.py, r: 8 }));
+    },
+    command(spec): void {
+      calls.push({ name: 'command', args: [spec] });
+      for (const u of view.own.filter((o) => spec.unitIds.includes(o.id))) {
+        if (spec.kind === 'stop' || (spec.kind !== 'none' && !spec.append)) { goals.delete(u.id); spells.delete(u.id); u.job = null; }
+        if (spec.stance) u.stance = spec.stance;
+        if (spec.fight !== undefined) u.fight = spec.fight;
+        if (spec.looks && u.kind === 'decoy') u.looks = spec.looks;
+        step(spec, u);
+        for (const s of spec.then ?? []) step(s, u);
+      }
+    },
+    view: () => ({ ...view, own: view.own.map((u) => ({ ...u })), enemies: [...view.enemies] }),
+    planRoute: (ids, points) => { const u = view.own.find((o) => ids.includes(o.id)); return u ? [{ x: u.x, y: u.y }, ...points] : []; },
+    canPlace: () => 'ok', missingFor: () => null,
+    train(id, kind): 'ok' { calls.push({ name: 'train', args: [id, kind] }); view.buildings.find((b) => b.id === id)!.queue.push({ kind, progress: 0 }); return 'ok'; },
+    canTrain: (_id, kind: ProductKind) => (kind === 'decoy' && q.has('limit') ? 'limit' : kind in BUILDINGS ? 'ok' : trainInfo(kind as TrainableKind, faction) && 'ok'),
+    cancelTrain(id, i): void { view.buildings.find((b) => b.id === id)!.queue.splice(i, 1); },
+    release(id): void { calls.push({ name: 'release', args: [id] }); free(id); },
+    openSketch(id): Chart | null { const u = view.own.find((o) => o.id === id); return u && editOf(u)?.what === 'sketch' ? sketchFor(id) : null; },
+    forgeSketch(id, edits: MapEdit[]): 'ok' {
+      calls.push({ name: 'forgeSketch', args: [id, edits] });
+      const c = sketchFor(id);
+      for (const e of edits) {
+        if (e.type === 'terrain') c.terrain[e.tile] = e.value;
+        else if (e.type === 'addMark') { const n = next++; c.marks.set(n, { id: n, kind: e.kind, x: e.x, y: e.y, tick: view.tick }); }
+        else if (e.type === 'removeMark') c.marks.delete(e.id);
+        else if (e.type === 'addBuilding') { const n = next++; c.buildings.set(n, { id: n, kind: e.kind, x: e.x, y: e.y, size: BUILDINGS[e.kind].size, tick: view.tick }); }
+        else c.buildings.delete(e.id);
+      }
+      forged.set(id, (forged.get(id) ?? 0) + edits.length);
+      return 'ok';
+    },
+    openLetter(id): LetterView | null { const u = view.own.find((o) => o.id === id); return u && editOf(u)?.what === 'order' ? letters.get(id)! : null; },
+    forgeLetter(id, l: Letter): 'ok' { calls.push({ name: 'forgeLetter', args: [id, l] }); letters.set(id, { ...letters.get(id)!, ...l }); return 'ok'; },
+    reveal: () => ({
+      terrain: truth, units: view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })), buildings: view.buildings.map((b) => ({ ...b, team: 0 as const })), fakeBridgeTiles: [], fakeMarks: [],
+      lies: Array.from({ length: Number(q.get('lies') ?? 45) }, (_, i) => `${4 + i}:${String((i * 7) % 60).padStart(2, '0')} ${i % 3 ? 'Sinä lisäsit vihollisen karttaan 3 miekkamiestä.' : 'Vihollinen muutti lähettisi käskyn: Liiku vaihtui Hyökkäykseksi, ja paikka siirtyi 14 ruutua itään.'}`),
+    }),
+    finish(): void { view.result = 'won'; },
+  };
+  console.info(`Valejoukkoja enintään ${DECOY_MAX}`);
+  game.step();
+  return game as ReturnType<typeof fakeGame>;
+}
+
+const host = document.getElementById('kartta')!, ui = document.getElementById('ui')!;
+const renderer = await Renderer.create(host), game = fakeGame();
+const match: Match = new Match('testi', faction, 1, renderer, host, { speed: (v) => match.setSpeed(v), restart: () => location.reload(), fresh: () => location.reload(), quit: () => location.reload() }, () => game);
+ui.append(match.el);
+Object.assign(window, { uiTest: { match, game, calls, renderer, finish: () => game.finish(), find: (kind: UnitKind, n = 0, thrall = false) => [...game.view().own, ...(thrall ? [] : game.view().enemies)].filter((u) => u.kind === kind && (!thrall || ('thrall' in u && u.thrall)))[n] } });

@@ -9,7 +9,10 @@ import { RouteLayer } from './routes';
 import { Stamps } from './stamps';
 
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, BLUE = 0x2b5796, GOLD = 0xc98a1c;
-const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427 } as const;
+const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427, cast: 0x7a3fc4 } as const;
+
+/** Loitsun tähtäys: loitsijan paikka ja kantama, osoitettu kohde ja kelpaako se. */
+export interface SpellAim { from: Vec; range: number; target: Vec | null; ok: boolean }
 
 export function dashedCircle(g: Graphics, c: Vec, r: number, color: number, width: number, alpha: number, turn = 0, gap = 0.45): void {
   const n = Math.max(12, Math.round(r * 5)), step = (Math.PI * 2) / n;
@@ -46,7 +49,9 @@ export class OrderLayer {
     this.lieStamps = new Stamps(art, lieImages);
   }
 
-  reset(): void { this.lieKey = null; }
+  spell: SpellAim | null = null;
+
+  reset(): void { this.lieKey = null; this.spell = null; }
 
   frame(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
     const px = U / tilePx, zoom = Math.round(Math.log2(tilePx) * 4), big = Math.max(1, 20 / tilePx / 0.8);
@@ -96,6 +101,7 @@ export class OrderLayer {
         dashedCircle(g, o.hover, r, TONES[o.aim], Math.max(2.8, 2.2 * px), 1, turn * 3, 0.4);
       }
     }
+    if (this.spell && !revealed) this.castAim(g, this.spell, tilePx, now);
     this.aim.end();
 
     this.screen.clear();
@@ -105,6 +111,26 @@ export class OrderLayer {
       this.screen.rect(x, y, w, h).fill({ color: CREAM, alpha: 0.16 }).stroke({ width: 3.5, color: INK, alpha: 0.55 });
       this.screen.rect(x, y, w, h).stroke({ width: 1.5, color: 0xfff3c4, alpha: 1 });
     }
+  }
+
+  /** Kantaman ympyrä ja kohteen korostus. Liian kaukainen kohde kelpaa, loitsija kävelee silloin lähemmäs. */
+  private castAim(g: Graphics, s: SpellAim, tilePx: number, now: number): void {
+    const px = U / tilePx, turn = now / 5200, color = s.ok ? TONES.cast : 0x8a7f74;
+    g.circle(s.from.x * U, s.from.y * U, s.range * U).fill({ color: TONES.cast, alpha: 0.08 });
+    dashedCircle(g, s.from, s.range, CREAM, Math.max(5, 4.4 * px), 0.6, turn);
+    dashedCircle(g, s.from, s.range, TONES.cast, Math.max(3, 2.4 * px), 0.95, turn);
+    if (!s.target) return;
+    const t = s.target, dx = t.x - s.from.x, dy = t.y - s.from.y, len = Math.hypot(dx, dy), r = Math.max(0.95, 17 / tilePx);
+    // Helmiketju loitsijasta kohteeseen
+    if (s.ok) for (let d = 0.9 + (now / 900) % 0.55; d < len - r; d += 0.55) g.circle((s.from.x + (dx / len) * d) * U, (s.from.y + (dy / len) * d) * U, Math.max(2.2, 2.2 * px)).fill({ color: TONES.cast, alpha: 0.85 }).stroke({ width: Math.max(1.2, 1.2 * px), color: CREAM, alpha: 0.8 });
+    g.ellipse(t.x * U, (t.y + 0.3) * U, r * U, r * 0.58 * U).fill({ color, alpha: s.ok ? 0.28 : 0.16 }).stroke({ width: Math.max(5.5, 5 * px), color: CREAM, alpha: 0.75 });
+    g.ellipse(t.x * U, (t.y + 0.3) * U, r * U, r * 0.58 * U).stroke({ width: Math.max(3, 2.6 * px), color });
+    if (!s.ok) { // ei kelpaa: risti
+      const w = r * 0.42 * U;
+      for (const [width, c] of [[Math.max(8, 7 * px), CREAM], [Math.max(4.5, 4 * px), RED]]) g.moveTo(t.x * U - w, (t.y - 0.1) * U - w).lineTo(t.x * U + w, (t.y - 0.1) * U + w).moveTo(t.x * U + w, (t.y - 0.1) * U - w).lineTo(t.x * U - w, (t.y - 0.1) * U + w).stroke({ width, color: c, cap: 'round' });
+      return;
+    }
+    for (let i = 0; i < 4; i++) { const a = turn * 5 + (i * Math.PI) / 2; this.aim.put('spark', t.x + Math.cos(a) * r, t.y + 0.3 + Math.sin(a) * r * 0.58, Math.max(1, 20 / tilePx), 1, 0, 0xc793ff); }
   }
 
   /** Loppunäkymä: väärennetty silta ja valejoukot merkitään selvästi valheiksi. */

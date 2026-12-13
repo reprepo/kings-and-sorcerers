@@ -1,26 +1,37 @@
-import { T, type Chart, type Mark } from './types';
+import { T, type BuildingMark, type Chart, type Mark } from './types';
+import { tilesOf } from './places';
 
 export type Edit =
   | { type: 'terrain'; tile: number; value: number }
   | { type: 'addMark'; mark: Mark }
-  | { type: 'removeMark'; id: number };
+  | { type: 'removeMark'; id: number }
+  | { type: 'addBuilding'; mark: BuildingMark }
+  | { type: 'removeBuilding'; id: number };
+
+/** Piirroksen tuorein aika. */
+export const newest = (chart: Chart): number => chart.seenAt.reduce((a, b) => Math.max(a, b), 0);
 
 /**
  * Väärentää kartan. Nähdyn ruudun aika säilyy, jotta muutosta ei erota.
  * Ennen näkemätön ruutu saa piirroksen tuoreimman ajan, ja tyhjäksi pyyhitty näyttää käymättömältä.
  */
-export function forge(chart: Chart, edits: Edit[]): void {
-  let latest = -1;
+export function forge(chart: Chart, edits: Edit[], latest = newest(chart)): void {
+  const paint = (tile: number, value: number): void => {
+    chart.terrain[tile] = value;
+    if (value === T.UNKNOWN) chart.seenAt[tile] = -1;
+    else if (chart.seenAt[tile] < 0) chart.seenAt[tile] = latest;
+  };
   for (const e of edits) {
-    if (e.type === 'addMark') chart.marks.set(e.mark.id, { ...e.mark });
+    if (e.type === 'terrain') paint(e.tile, e.value);
+    else if (e.type === 'addMark') chart.marks.set(e.mark.id, { ...e.mark });
     else if (e.type === 'removeMark') chart.marks.delete(e.id);
-    else {
-      chart.terrain[e.tile] = e.value;
-      if (e.value === T.UNKNOWN) chart.seenAt[e.tile] = -1;
-      else if (chart.seenAt[e.tile] < 0) {
-        if (latest < 0) latest = chart.seenAt.reduce((a, b) => Math.max(a, b), 0);
-        chart.seenAt[e.tile] = latest;
-      }
+    else if (e.type === 'addBuilding') {
+      chart.buildings.set(e.mark.id, { ...e.mark });
+      // Oikea rakennus nähdään aina kerralla kokonaan, joten kaikilla sen ruuduilla on sama aika.
+      for (const t of tilesOf(e.mark)) { chart.terrain[t] = T.BUILDING; chart.seenAt[t] = e.mark.tick; }
+    } else {
+      const b = chart.buildings.get(e.id);
+      if (b && chart.buildings.delete(e.id)) for (const t of tilesOf(b)) if (chart.terrain[t] !== T.UNKNOWN) paint(t, T.GRASS);
     }
   }
 }

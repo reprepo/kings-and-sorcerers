@@ -26,10 +26,12 @@ export const inMap = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < 
 export interface Vec { x: number; y: number }
 
 // ---- Yksiköt ----
-export type Team = 0 | 1; // 0 = pelaaja, 1 = vihollinen
+export type Team = 0 | 1;           // puoli: samalla puolella olevat ovat liittolaisia
+export type PlayerId = 0 | 1 | 2 | 3; // katso docs/PELAAJAT.md
 /** commander = kuningas (tai vihollisen kuningas) */
 export type Faction = 'brute' | 'noble';
 export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'messenger'
+  | 'sorcerer' | 'writer' | 'decoy' // decoy = valejoukko
   | 'swordsman' | 'spearman' | 'archer' | 'cavalry' | 'catapult'
   | 'giant' | 'flyingWagon'  // vain Brute
   | 'spy' | 'mole';          // vain Noble
@@ -41,8 +43,10 @@ export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
 export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
-  | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
-export type Job = 'gold' | 'wood' | 'build';
+  | 'manaFountain' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
+export type Job = 'gold' | 'wood' | 'build' | 'repair';
+/** veil = heikko näkymättömyys (scouteilta), cloak = vahva (kaikilta) */
+export type SpellKind = 'mindControl' | 'veil' | 'cloak';
 export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 
 // ---- Kartta, jonka joku uskoo todeksi ----
@@ -61,9 +65,10 @@ export interface CommandSpec {
   unitIds: number[];
   /** move = mene, attack = hyökkää alueelle, stop = seis, none = pelkkä asetusten muutos tai tilannekysely,
    *  gather = hae kultaa tai puuta, build = aloita uusi rakennus, assist = auta keskeneräisen rakentamisessa.
+   *  repair = korjaa oma rakennus (buildingId), cast = loitsi spell kohteeseen targetId (vain sorcerer).
    *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta. Muut yksiköt jätetään pois. */
-  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist';
-  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none tai assist.
+  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast';
+  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair tai cast.
    *  gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
@@ -73,17 +78,19 @@ export interface CommandSpec {
   returnHome?: boolean; // jos annettu, kytkee "Palaa kotiin, kun valmis" -asetuksen
   burrow?: boolean;     // jos annettu, M.O.L.E kaivautuu maan alle (true) tai nousee pintaan (false)
   building?: BuildingKind; // build
-  buildingId?: number;     // assist
+  buildingId?: number;     // assist ja repair
+  spell?: SpellKind;       // cast
+  looks?: UnitKind;        // jos annettu, valejoukot alkavat näyttää tältä taistelujoukolta
   /** Vaiheet, jotka tehdään tämän käskyn jälkeen järjestyksessä. Koko lista kulkee saman lähetin mukana. */
   then?: QueueStep[];
   /** true (Shift pohjassa) = käsky ja sen then-vaiheet lisätään joukon nykyisten käskyjen perään eivätkä korvaa niitä. */
   append?: boolean;
-  targetId?: number;  // attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
+  targetId?: number;  // cast: loitsun kohde. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
-export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId'>
-  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' };
+export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId' | 'spell'>
+  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' };
 
 // ---- Näkymä: kaikki, mitä pelaajalle saa näyttää ----
 /** Oma yksikkö sellaisena kuin pelaaja sen tietää. Jos live on false, paikka on viimeisin tiedetty. */
@@ -97,19 +104,28 @@ export interface OwnView {
   carrying: 'gold' | 'wood' | null;
   queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; building?: BuildingKind }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
   burrowed: boolean;      // M.O.L.E maan alla
+  mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
+  hidden: 'veil' | 'cloak' | null; // oma joukko on näkymätön
+  looks: UnitKind | null; // miltä valejoukko näyttää viholliselle
+  thrall: ThrallView | null; // ei null = vihollisen yksikkö, joka on nyt pelaajan hallinnassa
   live: boolean;          // näkyy reaaliajassa ja tottelee heti
   seenAt: number;         // askel, jolta tieto on
   missing: boolean;       // lähetti ei löytänyt joukkoa
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
 }
-/** Vihollinen, joka näkyy juuri nyt. */
+/** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää ja kuinka vapaasti. */
+export interface ThrallView {
+  until: number; // askel, jolla hallinta päättyy
+  edit: null | { what: 'sketch' | 'order'; by: 'sorcerer' | 'writer' | 'chief'; left: number | null }; // left = montako merkintää sorcerer voi vielä muuttaa
+}
+/** Vihollinen, joka näkyy juuri nyt. Valejoukko näyttää jäljittelemältään joukolta, kunnes se tunnistetaan. */
 export interface EnemyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState;
 }
 /** Vihollisen rakennus, joka näkyy juuri nyt. */
 export interface EnemyBuildingView { id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number }
-/** Maan alla kulkevan M.O.L.E:n jättämä kohouma. Oma näkyy aina, vihollisen vain näkökentässä. */
+/** Maan alla kulkevan M.O.L.E:n jättämä kohouma. Oma näkyy aina, vihollisen vain näkökentässä. team: 0 = katsojan puoli, 1 = vastapuoli. */
 export interface TrailView { x: number; y: number; tick: number; team: Team }
 /** Oma rakennus. Omat rakennukset näkyvät aina reaaliajassa. */
 export interface BuildingView {
@@ -122,7 +138,7 @@ export interface BuildingView {
 }
 export interface Resources { gold: number; wood: number; foodUsed: number; foodCap: number }
 
-/** Lähetetty käsky, jonka perillemenosta ei vielä tiedetä. */
+/** Lähetetty käsky, jonka perillemenosta ei vielä tiedetä. seq = pelaajan oma juokseva numero. */
 export interface PendingView { seq: number; kind: CommandSpec['kind']; from: Vec; points: Vec[]; unitIds: number[] }
 /** Reitti, jota pelaaja uskoo joukkonsa kulkevan. Laskettu pelaajan kartasta, joten se voi kulkea väärän sillan yli. */
 export interface RouteView {
@@ -135,7 +151,7 @@ export interface RouteView {
 export interface LogEntry { id: number; tick: number; text: string; at?: Vec; tone: 'info' | 'good' | 'bad' }
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb'; from: Vec; to: Vec; splash: number }
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic'; from: Vec; to: Vec; splash: number }
 
 export interface GameView {
   tick: number;
@@ -166,7 +182,7 @@ export interface GameView {
   hits: HitView[];
 }
 
-/** Totuus, jonka saa pyytää vasta ottelun päätyttyä. */
+/** Totuus, jonka saa pyytää vasta ottelun päätyttyä. team: 0 = katsojan puoli, 1 = vastapuoli. Maasto on katsojan puolen kannalta. */
 export interface RevealView {
   terrain: Uint8Array;
   units: { team: Team; kind: UnitKind; x: number; y: number }[];
@@ -176,13 +192,44 @@ export interface RevealView {
   lies: string[];            // väärennökset lauseina pelaajalle
 }
 
+// ---- Väärentäminen (docs/VAIHE3.md) ----
+export type MapEdit =
+  | { type: 'terrain'; tile: number; value: number } // T.GRASS, FOREST, MOUNTAIN, WATER, BRIDGE tai UNKNOWN
+  | { type: 'addMark'; kind: UnitKind; x: number; y: number }
+  | { type: 'removeMark'; id: number }
+  | { type: 'addBuilding'; kind: BuildingKind; x: number; y: number }
+  | { type: 'removeBuilding'; id: number };
+/** Lähetin käsky sellaisena kuin sen voi lukea ja kirjoittaa uudestaan. */
+export interface LetterView { kind: 'move' | 'attack' | 'stop'; at: Vec | null; strength: Strength; stance?: Stance; unitKinds: UnitKind[]; from: Vec }
+export type Letter = Pick<LetterView, 'kind' | 'at' | 'strength' | 'stance'>;
+/** far = kukaan väärentäjä ei ole vieressä, limit = sorcerer ei saa muuttaa enempää, mana = mana ei riitä */
+export type ForgeResult = 'ok' | 'far' | 'limit' | 'mana' | 'notPossible';
+
 // ---- Julkinen rajapinta, toteutus tiedostossa game.ts ----
 /** unknown = paikkaa ei näy kartalla eikä reaaliajassa */
 export type PlaceResult = 'ok' | 'blocked' | 'unknown';
 export type TrainResult = 'ok' | 'gold' | 'wood' | 'food' | 'queueFull' | 'notPossible' | 'requires' | 'limit';
+/** Ottelun asetelma. Kartalla on toistaiseksi yksi aloituspaikka kummallakin puolella. */
+export interface MatchSetup {
+  seed: string;
+  players: { faction: Faction; team: Team; control: 'seat' | 'script' }[]; // paikka listassa on pelaajan numero
+  forgedStart?: boolean; // alussa palaavan scoutin piirros on väärennetty
+}
+export interface MatchHandle {
+  /** Etenee yhden askeleen kaikille. Anna saman askeleen käskyt ensin pelaajan numeron järjestyksessä: silloin ottelu on toistettavissa. */
+  step(): void;
+  /** Pelaaja luovuttaa: hänen kuninkaansa kuolee seuraavalla askeleella. */
+  resign(id: PlayerId): void;
+  /** Pelaajan oma rajapinta. Kaikki siinä koskee vain häntä. */
+  seat(id: PlayerId): Game;
+  readonly tick: number;
+  readonly over: boolean;
+}
+
+/** Yhden pelaajan paikka ottelussa. */
 export interface Game {
   readonly seed: string;
-  /** Etenee yhden askeleen (1 / TPS sekuntia). Ottelun päätyttyä ei tee mitään. */
+  /** Etenee yhden askeleen (1 / TPS sekuntia). Ottelun päätyttyä ei tee mitään. Vain yhden paikan ottelussa, muuten MatchHandle.step(). */
   step(): void;
   /** Pelaajan käsky. Menee heti perille lähelle, kauas lähetin mukana. */
   command(spec: CommandSpec): void;
@@ -200,6 +247,14 @@ export interface Game {
   canTrain(buildingId: number, kind: ProductKind): TrainResult;
   /** Peruu jonon kohdan ja palauttaa hinnan. */
   cancelTrain(buildingId: number, index: number): void;
+  /** Vapauttaa hallitun yksikön heti. */
+  release(unitId: number): void;
+  /** Hallitun scoutin piirros luettavaksi, tai null, jos väärentäjä ei ole vieressä. */
+  openSketch(unitId: number): Chart | null;
+  /** Muuttaa piirrosta. Joko kaikki muutokset tehdään tai ei yhtäkään. */
+  forgeSketch(unitId: number, edits: MapEdit[]): ForgeResult;
+  openLetter(unitId: number): LetterView | null;
+  forgeLetter(unitId: number, letter: Letter): ForgeResult;
   /** Heittää virheen, jos ottelu on kesken. */
   reveal(): RevealView;
 }
