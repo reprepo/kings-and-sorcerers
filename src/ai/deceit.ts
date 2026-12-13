@@ -1,6 +1,6 @@
 // Huijaaminen: vihollisen scoutien ja lähettien sieppaus, kartan ja käskyjen väärentäminen sekä valejoukot (docs/VAIHE3.md).
 import { DECOY_MAX, FORGE, SPELLS } from '../sim/data';
-import { MAP_SIZE, T, idx, inMap, passable, type Chart, type MapEdit, type OwnView, type UnitKind, type Vec } from '../sim/types';
+import { T, idx, inMap, passable, type Chart, type MapEdit, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, middle, openNear, pointOf, sum, toward, trace } from './geo';
 import { foeBase, foesNear, minute, order, ownCount, powerOf, ready, unitCount, type Mind } from './mind';
 import { foodOf, isSoldier, valueOf } from './stats';
@@ -38,7 +38,7 @@ function ambushSpot(m: Mind): Vec | null {
   let last = -1;
   tiles.forEach((t, i) => { if (m.land[t] === T.BRIDGE) last = i; });
   if (last < 0 || last + 7 >= tiles.length - 12) return null;
-  const at = pointOf(tiles[last + 7]);
+  const at = pointOf(tiles[last + 7], m.mapSize);
   return gap(at, m.home) < 42 && foesNear(m, at, 12, MINUTE).length === 0 ? at : null;
 }
 
@@ -127,7 +127,7 @@ function rewriteOrder(m: Mind, u: OwnView): boolean {
   if (!letter) return false;
   const base = foeBase(m), corners = [{ x: m.home.x, y: base.y }, { x: base.x, y: m.home.y }];
   const at = least(corners, (c) => -gap(c, letter.at ?? letter.from))!;
-  return m.game.forgeLetter(u.id, { kind: 'move', at: pointOf(openNear(m.land, at)), strength: 3 }) === 'ok';
+  return m.game.forgeLetter(u.id, { kind: 'move', at: pointOf(openNear(m.land, at), m.mapSize), strength: 3 }) === 'ok';
 }
 
 /** Valheellinen piirros: sorcerer väärentää kartan vapaasti manalla. */
@@ -148,39 +148,39 @@ function redraw(m: Mind, u: OwnView): boolean {
 
 /** Olematon armeija ruohikolle paikan ympärille. */
 function ghostArmy(m: Mind, sketch: Chart, at: Vec, n: number, strong: boolean): MapEdit[] {
-  const out: MapEdit[] = [], kinds: UnitKind[] = strong ? [m.v.faction === 'brute' ? 'giant' : 'mole'] : ['swordsman', 'swordsman', 'archer', 'archer', 'spearman', 'cavalry'];
+  const N = m.mapSize, out: MapEdit[] = [], kinds: UnitKind[] = strong ? [m.v.faction === 'brute' ? 'giant' : 'mole'] : ['swordsman', 'swordsman', 'archer', 'archer', 'spearman', 'cavalry'];
   for (let tries = 0; tries < n * 8 && out.length < n; tries++) {
     const p = { x: at.x + m.dice.range(-5, 5), y: at.y + m.dice.range(-5, 5) };
-    if (inMap(Math.floor(p.x), Math.floor(p.y)) && passable(sketch.terrain[idx(Math.floor(p.x), Math.floor(p.y))])) out.push({ type: 'addMark', kind: m.dice.pick(kinds), x: p.x, y: p.y });
+    if (inMap(Math.floor(p.x), Math.floor(p.y), N) && passable(sketch.terrain[idx(Math.floor(p.x), Math.floor(p.y), N)])) out.push({ type: 'addMark', kind: m.dice.pick(kinds), x: p.x, y: p.y });
   }
   return out;
 }
 
 /** Pyyhkii sillan, jota pitkin meille tullaan, ja piirtää toisen paikkaan, jossa sitä ei ole. */
 function moveBridge(m: Mind, sketch: Chart): MapEdit[] {
-  const out: MapEdit[] = [], tiles = trace(explore(m.land, foeBase(m), null), openNear(m.land, m.home)).filter((t) => m.land[t] === T.BRIDGE);
+  const N = m.mapSize, out: MapEdit[] = [], tiles = trace(explore(m.land, foeBase(m), null), openNear(m.land, m.home)).filter((t) => m.land[t] === T.BRIDGE);
   if (tiles.length === 0) return out;
-  const old = pointOf(tiles[Math.floor(tiles.length / 2)]), fake = fakeCrossing(m, sketch, old);
+  const old = pointOf(tiles[Math.floor(tiles.length / 2)], N), fake = fakeCrossing(m, sketch, old);
   if (!fake) return out;
-  for (let i = 0; i < m.land.length; i++) if (sketch.terrain[i] === T.BRIDGE && gap(pointOf(i), old) < 8) out.push({ type: 'terrain', tile: i, value: T.WATER });
+  for (let i = 0; i < m.land.length; i++) if (sketch.terrain[i] === T.BRIDGE && gap(pointOf(i, N), old) < 8) out.push({ type: 'terrain', tile: i, value: T.WATER });
   for (const t of fake) out.push({ type: 'terrain', tile: t, value: T.BRIDGE });
   return out;
 }
 
 /** Kapea kohta joessa kaukana oikeista silloista: kolmen ruudun levyinen kaistale vettä, jonka päissä on ruohoa. */
 function fakeCrossing(m: Mind, sketch: Chart, old: Vec): number[] | null {
-  const options: { tiles: number[]; score: number }[] = [], land = (t: number): number => (sketch.terrain[t] === T.UNKNOWN ? m.land[t] : sketch.terrain[t]);
+  const N = m.mapSize, options: { tiles: number[]; score: number }[] = [], land = (t: number): number => (sketch.terrain[t] === T.UNKNOWN ? m.land[t] : sketch.terrain[t]);
   const base = foeBase(m);
-  for (const [dx, dy] of [[1, 0], [0, 1]]) for (let y = 4; y < MAP_SIZE - 4; y += 2) for (let x = 4; x < MAP_SIZE - 4; x += 2) {
-    if (land(idx(x, y)) !== T.GRASS || land(idx(x + dx, y + dy)) !== T.WATER) continue;
+  for (const [dx, dy] of [[1, 0], [0, 1]]) for (let y = 4; y < N - 4; y += 2) for (let x = 4; x < N - 4; x += 2) {
+    if (land(idx(x, y, N)) !== T.GRASS || land(idx(x + dx, y + dy, N)) !== T.WATER) continue;
     let n = 1;
-    while (n < 9 && inMap(x + dx * (n + 1), y + dy * (n + 1)) && land(idx(x + dx * n, y + dy * n)) === T.WATER) n++;
+    while (n < 9 && inMap(x + dx * (n + 1), y + dy * (n + 1), N) && land(idx(x + dx * n, y + dy * n, N)) === T.WATER) n++;
     const end = { x: x + dx * n, y: y + dy * n };
-    if (n > 8 || n < 3 || land(idx(end.x, end.y)) !== T.GRASS) continue;
+    if (n > 8 || n < 3 || land(idx(end.x, end.y, N)) !== T.GRASS) continue;
     const at = { x: (x + end.x) / 2, y: (y + end.y) / 2 };
-    if (gap(at, old) < 14 || [...m.bridges].some((b) => gap(pointOf(b), at) < 10)) continue;
+    if (gap(at, old) < 14 || [...m.bridges].some((b) => gap(pointOf(b, N), at) < 10)) continue;
     const tiles: number[] = [];
-    for (let k = 1; k < n; k++) for (const s of [-1, 0, 1]) { const t = idx(x + dx * k + dy * s, y + dy * k + dx * s); if (land(t) === T.WATER) tiles.push(t); }
+    for (let k = 1; k < n; k++) for (const s of [-1, 0, 1]) { const t = idx(x + dx * k + dy * s, y + dy * k + dx * s, N); if (land(t) === T.WATER) tiles.push(t); }
     options.push({ tiles, score: gap(at, base) + gap(at, m.home) + m.dice.next() * 10 });
   }
   return least(options, (o) => o.score)?.tiles ?? null;

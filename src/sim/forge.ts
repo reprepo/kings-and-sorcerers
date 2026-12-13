@@ -1,4 +1,4 @@
-import { T, type BuildingMark, type Chart, type Mark } from './types';
+import { T, mapSizeOf, type BuildingMark, type Chart, type Mark } from './types';
 import { tilesOf } from './places';
 
 export type Edit =
@@ -16,6 +16,7 @@ export const newest = (chart: Chart): number => chart.seenAt.reduce((a, b) => Ma
  * Ennen näkemätön ruutu saa piirroksen tuoreimman ajan, ja tyhjäksi pyyhitty näyttää käymättömältä.
  */
 export function forge(chart: Chart, edits: Edit[], latest = newest(chart)): void {
+  const N = mapSizeOf(chart.terrain);
   const paint = (tile: number, value: number): void => {
     chart.terrain[tile] = value;
     if (value === T.UNKNOWN) chart.seenAt[tile] = -1;
@@ -28,10 +29,10 @@ export function forge(chart: Chart, edits: Edit[], latest = newest(chart)): void
     else if (e.type === 'addBuilding') {
       chart.buildings.set(e.mark.id, { ...e.mark });
       // Oikea rakennus nähdään aina kerralla kokonaan, joten kaikilla sen ruuduilla on sama aika.
-      for (const t of tilesOf(e.mark)) { chart.terrain[t] = T.BUILDING; chart.seenAt[t] = e.mark.tick; }
+      for (const t of tilesOf(e.mark, N)) { chart.terrain[t] = T.BUILDING; chart.seenAt[t] = e.mark.tick; }
     } else {
       const b = chart.buildings.get(e.id);
-      if (b && chart.buildings.delete(e.id)) for (const t of tilesOf(b)) if (chart.terrain[t] !== T.UNKNOWN) paint(t, T.GRASS);
+      if (b && chart.buildings.delete(e.id)) for (const t of tilesOf(b, N)) if (chart.terrain[t] !== T.UNKNOWN) paint(t, T.GRASS);
     }
   }
 }

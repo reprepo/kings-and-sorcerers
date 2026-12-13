@@ -2,7 +2,7 @@
 import { follow, halt, plan } from './movement';
 import { openTo, walkable } from './path';
 import { centreOfTile, rectDist, ringSpot } from './places';
-import { ATTACK_AREA_RADIUS, MAP_SIZE, idx, type Vec } from './types';
+import { ATTACK_AREA_RADIUS, idx, type Vec } from './types';
 import { BURROW_TICKS, EMERGE, SPY_EXPOSED_TICKS, SPY_NOTICED, STATS, TOWERS, TRAIL_TICKS, type Weapon } from './units';
 import { blast, canAim, isBuilding, looksArmed, noticeable } from './weapons';
 import { dist, hostile, rivalsOf, tileOf, vec, type Building, type Unit, type World } from './world';
@@ -11,7 +11,7 @@ const MOUND_GAP = 0.7;       // kohoumien väli ruutuina
 const UNDER_TARGET = 0.9;    // näin lähellä kohdetta noustaan
 const BURST: Weapon = { ...STATS.mole.weapon!, splash: EMERGE.radius, vs: {} };
 
-const surfaceFree = (w: World, u: Unit): boolean => openTo('walk', w.ground[u.team][tileOf(u)]);
+const surfaceFree = (w: World, u: Unit): boolean => openTo('walk', w.ground[u.team][tileOf(u, w.mapSize)]);
 
 /** Vie kaivautumista tai nousua eteenpäin. Palauttaa true, kun se vie koko askeleen. */
 export function moleStep(w: World, u: Unit): boolean {
@@ -24,7 +24,7 @@ export function moleStep(w: World, u: Unit): boolean {
   if (u.wantBurrow === u.burrowed) return false;
   if (u.burrowed && !surfaceFree(w, u)) {
     // Rakennuksen tai metsän alta siirrytään ensin lähimpään vapaaseen kohtaan.
-    if (!u.goal || !openTo('walk', u.nav[tileOf(u.goal)])) plan(w, u, wayOut(u));
+    if (!u.goal || !openTo('walk', u.nav[tileOf(u.goal, w.mapSize)])) plan(w, u, wayOut(w, u));
     if (follow(w, u)) halt(u);
     return true;
   }
@@ -34,12 +34,13 @@ export function moleStep(w: World, u: Unit): boolean {
 }
 
 /** Lähin kohta, josta pääsee pintaan, maan alla kuljettuna. */
-function wayOut(u: Unit): Vec {
-  const seen = new Set<number>([tileOf(u)]);
+function wayOut(w: World, u: Unit): Vec {
+  const N = w.mapSize;
+  const seen = new Set<number>([tileOf(u, N)]);
   for (const t of seen) {
-    const x = t % MAP_SIZE, y = Math.floor(t / MAP_SIZE);
-    if (walkable(u.nav, x, y)) return centreOfTile(t);
-    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) if (walkable(u.nav, nx, ny, 'dig')) seen.add(idx(nx, ny));
+    const x = t % N, y = Math.floor(t / N);
+    if (walkable(u.nav, x, y)) return centreOfTile(t, N);
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) if (walkable(u.nav, nx, ny, 'dig')) seen.add(idx(nx, ny, N));
   }
   return vec(u);
 }

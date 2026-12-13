@@ -1,19 +1,19 @@
 // Puut, vuoret, talot, kaivokset ja sillat. Yksi kerros musteelle ja toinen väreille.
 // Värillinen kaivos piirretään tiedostossa buildings.ts, koska työläiset kulkevat sen edestä ja takaa.
 import { Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
-import { MAP_SIZE, T, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, T, type Vec } from '../sim/types';
 import { HOUSES, MOUNTAINS, type Art, type ArtName, type Piece } from './art';
 import { U } from './ground';
-import { LightField } from './light';
+import type { LightField } from './light';
 import { hash } from './pen';
 
-const N = MAP_SIZE;
 type Look = 'ink' | 'colour';
 
 interface Item {
   p: Particle;
   tile: number;    // ruutu, jonka musteen mukana kuva piirtyy
-  spot: number;    // kohta valokentässä
+  fx: number; fy: number; // kohta valokentässä ruutuina
+  spot: number;    // indeksi valokentässä (-1 = laskematta)
   sx: number; sy: number;
   order: number;
   alpha: number;
@@ -22,10 +22,11 @@ interface Item {
 /** Silta tai sen osa: keskikohta, kulkusuunta, pituus ja leveys ruutuina. */
 export interface Span { c: Vec; angle: number; length: number; width: number; tiles: number[] }
 
-const at = (t: Uint8Array, x: number, y: number): number => (x < 0 || y < 0 || x >= N || y >= N ? T.UNKNOWN : t[y * N + x]);
+const at = (t: Uint8Array, x: number, y: number, n: number): number => (x < 0 || y < 0 || x >= n || y >= n ? T.UNKNOWN : t[y * n + x]);
 
 /** Yhtenäisten siltaruutujen joukot. Suunta päätellään joesta: silta kulkee sen poikki. */
-export function spans(tiles: Uint8Array, only?: readonly number[]): Span[] {
+export function spans(tiles: Uint8Array, only?: readonly number[], mapSize = mapSizeOf(tiles)): Span[] {
+  const N = mapSize;
   const todo = new Set<number>(only ?? []), out: Span[] = [];
   if (!only) for (let i = 0; i < tiles.length; i++) if (tiles[i] === T.BRIDGE) todo.add(i);
   for (const first of todo) {
@@ -46,7 +47,7 @@ export function spans(tiles: Uint8Array, only?: readonly number[]): Span[] {
     let mx = 0, my = 0, n = 0, xx = 0, xy = 0, yy = 0;
     const pts: Vec[] = [];
     for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
-      const k = at(tiles, x, y), dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      const k = at(tiles, x, y, N), dx = x + 0.5 - cx, dy = y + 0.5 - cy;
       if (dx * dx + dy * dy > R * R || (k !== T.WATER && k !== T.BRIDGE && !inPart.has(y * N + x))) continue;
       pts.push({ x: dx, y: dy }); mx += dx; my += dy; n++;
     }
@@ -71,7 +72,8 @@ export function spans(tiles: Uint8Array, only?: readonly number[]): Span[] {
 }
 
 /** Neliönmuotoisten rakennelmien vasemmat yläruudut. Osittain piirretty sovitetaan kohtaan, johon se mahtuu. */
-export function blocks(tiles: Uint8Array, code: number, size: number): Vec[] {
+export function blocks(tiles: Uint8Array, code: number, size: number, mapSize = mapSizeOf(tiles)): Vec[] {
+  const N = mapSize;
   const left = new Set<number>(), out: Vec[] = [];
   for (let i = 0; i < tiles.length; i++) if (tiles[i] === code) left.add(i);
   for (const first of left) {
@@ -80,7 +82,7 @@ export function blocks(tiles: Uint8Array, code: number, size: number): Vec[] {
     for (let y = fy - size + 1; y <= fy; y++) for (let x = fx - size + 1; x <= fx; x++) {
       let s = 0;
       for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) {
-        const t = at(tiles, x + dx, y + dy);
+        const t = at(tiles, x + dx, y + dy, N);
         s += t === code ? 1 : t === T.UNKNOWN ? 0.1 : -1;
       }
       if (s > score) { score = s; best = { x, y }; }
@@ -107,15 +109,16 @@ export class FeatureLayer {
   readonly view: ParticleContainer;
   private byTile = new Map<number, Item>();
   private special: Item[] = [];  // sillat ja kaivokset
-  private was = new Uint8Array(N * N).fill(T.UNKNOWN);
+  private was: Uint8Array;
   private stumps = new Set<number>(); // ruudut, joista puu on hakattu
   private slices: Texture[][] = [];
   private all: Item[] = [];
   private emptyMines = new Set<number>();
   private dirty = true;
 
-  constructor(private art: Art, private look: Look) {
-    const size = (N + 8) * U;
+  constructor(private art: Art, private look: Look, readonly mapSize = MAP_SIZE) {
+    this.was = new Uint8Array(mapSize * mapSize).fill(T.UNKNOWN);
+    const size = (mapSize + 8) * U;
     this.view = new ParticleContainer({
       texture: art.get('white').texture,
       dynamicProperties: { vertex: look === 'ink', position: false, rotation: false, uvs: false, color: true },
@@ -134,7 +137,7 @@ export class FeatureLayer {
     const minesChanged = emptyMines !== undefined && (emptyMines.size !== this.emptyMines.size || [...emptyMines].some((id) => !this.emptyMines.has(id)));
     if (minesChanged) this.emptyMines = new Set(emptyMines);
     if (!changed.length && !minesChanged) return felled;
-    const redo = new Set<number>();
+    const N = this.mapSize, redo = new Set<number>();
     let simple = !minesChanged;
     for (const i of changed) {
       const x = i % N, y = (i / N) | 0;
@@ -180,11 +183,11 @@ export class FeatureLayer {
   private make(piece: Piece, x: number, y: number, scale: number, tile: number, foot: Vec = { x, y }): Item {
     const k = (piece.w * U * scale) / piece.texture.width;
     const p = new Particle({ texture: piece.texture, x: x * U, y: y * U, anchorX: piece.ax, anchorY: piece.ay, scaleX: k, scaleY: k, alpha: 0 });
-    return { p, tile, spot: LightField.index(foot.x, foot.y), sx: k, sy: k, order: y, alpha: 0 };
+    return { p, tile, fx: foot.x, fy: foot.y, spot: -1, sx: k, sy: k, order: y, alpha: 0 };
   }
 
   private plain(tiles: Uint8Array, i: number): Item | null {
-    const t = tiles[i], x = i % N, y = (i / N) | 0;
+    const N = this.mapSize, t = tiles[i], x = i % N, y = (i / N) | 0;
     const h = hash(x, y, 1), jx = (hash(x, y, 2) - 0.5), jy = (hash(x, y, 3) - 0.5), s = hash(x, y, 4);
     const name = (n: string, v: number): ArtName => `${n}.${v}.${this.look}` as ArtName;
     const centre = { x: x + 0.5, y: y + 0.5 };
@@ -196,7 +199,7 @@ export class FeatureLayer {
     if (t === T.MOUNTAIN) {
       let same = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const k = at(tiles, x + dx, y + dy);
+        const k = at(tiles, x + dx, y + dy, N);
         if ((dx || dy) && (k === T.MOUNTAIN || k === T.UNKNOWN)) same++;
       }
       const inner = same / 8;
@@ -212,14 +215,14 @@ export class FeatureLayer {
     if (t === T.GRASS && this.stumps.has(i)) return this.make(this.art.get('stump.colour'), centre.x + jx * 0.42, centre.y + 0.2 + jy * 0.3, 0.9 + h * 0.25, i, centre);
     if (t === T.GRASS && h < 0.085) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const k = at(tiles, x + dx, y + dy);
+        const k = at(tiles, x + dx, y + dy, N);
         if (k === T.WATER || k === T.BRIDGE) return null;
       }
       return this.make(this.art.get(name('tuft', Math.floor(s * 3))), centre.x + jx * 0.8, centre.y + jy * 0.8, 0.8 + s * 0.4, i, centre);
     }
     if (t === T.WATER && h < 0.2) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const k = at(tiles, x + dx, y + dy);
+        const k = at(tiles, x + dx, y + dy, N);
         if (k !== T.WATER && k !== T.UNKNOWN) return null;
       }
       return this.make(this.art.get(name('wave', Math.floor(s * 2))), centre.x + jx * 0.5, centre.y + jy * 0.5, 0.8 + s * 0.4, i, centre);
@@ -229,8 +232,8 @@ export class FeatureLayer {
 
   /** Silta piirretään viipaleina, jotta valon raja voi kulkea sen yli. */
   private bridges(tiles: Uint8Array): Item[] {
-    const piece = this.art.get(`bridge.${this.look}`), out: Item[] = [];
-    for (const b of spans(tiles)) {
+    const N = this.mapSize, piece = this.art.get(`bridge.${this.look}`), out: Item[] = [];
+    for (const b of spans(tiles, undefined, N)) {
       const n = Math.max(2, Math.round(b.length / 0.6));
       const cut = this.slices[n] ??= Array.from({ length: n }, (_, i) => {
         const f = piece.texture.frame, w = f.width / n;
@@ -244,7 +247,7 @@ export class FeatureLayer {
         let tile = b.tiles[0], best = Infinity;
         for (const j of b.tiles) { const d = Math.hypot(j % N + 0.5 - x, ((j / N) | 0) + 0.5 - y); if (d < best) { best = d; tile = j; } }
         const p = new Particle({ texture: cut[i], x: x * U, y: y * U, anchorX: 0.5, anchorY: 0.5, scaleX: sx, scaleY: sy, rotation: b.angle, alpha: 0 });
-        out.push({ p, tile, spot: LightField.index(x, y), sx, sy, order: -1000 + i, alpha: 0 });
+        out.push({ p, tile, fx: x, fy: y, spot: -1, sx, sy, order: -1000 + i, alpha: 0 });
       }
     }
     return out;
@@ -252,7 +255,8 @@ export class FeatureLayer {
 
   private mines(tiles: Uint8Array): Item[] {
     if (this.look === 'colour') return [];
-    return blocks(tiles, T.MINE, 2).map((m) => {
+    const N = this.mapSize;
+    return blocks(tiles, T.MINE, 2, N).map((m) => {
       const c = { x: m.x + 1, y: m.y + 1 };
       const tile = [0, 1, N, N + 1].map((d) => m.y * N + m.x + d).find((i) => tiles[i] === T.MINE) ?? 0;
       const art = this.emptyMines.has(m.y * N + m.x) ? 'mineEmpty.ink' : 'mine.ink';
@@ -268,6 +272,7 @@ export class FeatureLayer {
     this.dirty = false;
     const colour = this.look === 'colour';
     for (const it of this.all) {
+      if (it.spot < 0) it.spot = light.index(it.fx, it.fy);
       const l = Math.max(0, Math.min(1, light.v[it.spot] / 0.45 + 0.35));
       let a = colour ? l : 1 - l;
       if (ink) {
@@ -283,6 +288,7 @@ export class FeatureLayer {
   }
 
   destroy(): void {
+    this.view.removeFromParent();
     this.view.destroy();
     for (const s of this.slices) if (s) for (const t of s) t.destroy();
   }

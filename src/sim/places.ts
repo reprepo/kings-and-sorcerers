@@ -11,8 +11,8 @@ export const REACH = 1.05;     // näin läheltä neliön reunaa yltää työhö
 const CROWD = 2;               // näin paljon jo varattu paikka tuntuu kauemmalta
 const HOME_NEAR = 2.9, HOME_FAR = 5.4; // kotiin palaavan etäisyys päärakennuksen keskeltä
 
-export const centreOfTile = (t: number): Vec => ({ x: (t % MAP_SIZE) + 0.5, y: Math.floor(t / MAP_SIZE) + 0.5 });
-export const tileRect = (t: number, size: number): Rect => ({ x: t % MAP_SIZE, y: Math.floor(t / MAP_SIZE), size });
+export const centreOfTile = (t: number, mapSize = MAP_SIZE): Vec => ({ x: (t % mapSize) + 0.5, y: Math.floor(t / mapSize) + 0.5 });
+export const tileRect = (t: number, size: number, mapSize = MAP_SIZE): Rect => ({ x: t % mapSize, y: Math.floor(t / mapSize), size });
 export const centreOf = (r: Rect): Vec => ({ x: r.x + r.size / 2, y: r.y + r.size / 2 });
 export const nearestPoint = (p: Vec, r: Rect): Vec => ({
   x: Math.max(r.x, Math.min(r.x + r.size, p.x)), y: Math.max(r.y, Math.min(r.y + r.size, p.y)),
@@ -20,18 +20,18 @@ export const nearestPoint = (p: Vec, r: Rect): Vec => ({
 export const rectDist = (p: Vec, r: Rect): number => dist(p, nearestPoint(p, r));
 export const inRect = (p: Vec, r: Rect): boolean => p.x >= r.x && p.y >= r.y && p.x < r.x + r.size && p.y < r.y + r.size;
 
-export function tilesOf(r: Rect): number[] {
+export function tilesOf(r: Rect, mapSize = MAP_SIZE): number[] {
   const out: number[] = [];
-  for (let y = r.y; y < r.y + r.size; y++) for (let x = r.x; x < r.x + r.size; x++) if (inMap(x, y)) out.push(idx(x, y));
+  for (let y = r.y; y < r.y + r.size; y++) for (let x = r.x; x < r.x + r.size; x++) if (inMap(x, y, mapSize)) out.push(idx(x, y, mapSize));
   return out;
 }
 
 /** Ruudut, joiden etäisyys neliöstä on täsmälleen gap ruutua. */
-export function ringOf(r: Rect, gap = 1): number[] {
+export function ringOf(r: Rect, gap = 1, mapSize = MAP_SIZE): number[] {
   const out: number[] = [];
   const x0 = r.x - gap, y0 = r.y - gap, x1 = r.x + r.size - 1 + gap, y1 = r.y + r.size - 1 + gap;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    if ((x === x0 || x === x1 || y === y0 || y === y1) && inMap(x, y)) out.push(idx(x, y));
+    if ((x === x0 || x === x1 || y === y0 || y === y1) && inMap(x, y, mapSize)) out.push(idx(x, y, mapSize));
   }
   return out;
 }
@@ -62,10 +62,11 @@ export const atMain = (w: World, u: Unit): boolean =>
  * Jokainen epäonnistunut yritys (misses) siirtää valinnan seuraavaan.
  */
 export function ringSpot(w: World, u: Unit, r: Rect, extra?: (p: Vec) => number): Vec | null {
+  const N = w.mapSize;
   const spots: { p: Vec; cost: number }[] = [];
-  for (const t of ringOf(r)) {
-    if (!walkable(u.nav, t % MAP_SIZE, Math.floor(t / MAP_SIZE))) continue;
-    const p = centreOfTile(t);
+  for (const t of ringOf(r, 1, N)) {
+    if (!walkable(u.nav, t % N, Math.floor(t / N))) continue;
+    const p = centreOfTile(t, N);
     let cost = dist(u, p) + (extra ? extra(p) : 0);
     for (const o of w.units) if (o.id !== u.id && o.spot && Math.abs(o.spot.x - p.x) + Math.abs(o.spot.y - p.y) < 0.1) cost += CROWD;
     spots.push({ p, cost });
@@ -114,17 +115,18 @@ export const stepLeg = (s: Step): RouteLeg => ({ seq: s.seq, chart: s.chart, poi
 /** Keruukierroksen päät: kaivos tai puu ja paikka, johon kuorma viedään. */
 export function workRound(w: World, owner: PlayerId, g: Gather, at: Vec): Vec[] {
   const drop = nearestDrop(w, owner, at, g.kind);
-  const target = centreOf(tileRect(g.tile, g.kind === 'gold' ? 2 : 1));
+  const target = centreOf(tileRect(g.tile, g.kind === 'gold' ? 2 : 1, w.mapSize));
   return drop ? [target, centreOf(drop)] : [target];
 }
 
 /** Vapaa paikka rakennuksen vieressä uudelle joukolle. */
 export function exitSpot(w: World, r: Building): Vec {
+  const N = w.mapSize;
   const front = { x: r.x + r.size / 2, y: r.y + r.size + 0.5 }, ground = w.ground[r.team];
   for (let gap = 1; gap <= 8; gap++) {
-    const spots = ringOf(r, gap)
+    const spots = ringOf(r, gap, N)
       .filter((t) => passable(ground[t]))
-      .map(centreOfTile)
+      .map((t) => centreOfTile(t, N))
       .filter((p) => !w.units.some((u) => Math.abs(u.x - p.x) < 0.8 && Math.abs(u.y - p.y) < 0.8 && (u.team === r.team || !cloaked(w, u))))
       .sort((a, b) => dist(a, front) - dist(b, front) || a.x - b.x);
     if (spots.length > 0) return spots[0];

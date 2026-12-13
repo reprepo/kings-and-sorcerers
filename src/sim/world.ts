@@ -3,7 +3,7 @@ import { Rng } from './rng';
 import { FACTIONS, MANA, MINE_GOLD, type Cost } from './data';
 import type { Forgery } from './deceit';
 import {
-  MAP_SIZE, idx,
+  MAP_SIZE, idx, mapSizeOf,
   type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type PlayerId, type ProductKind, type QueueStep, type SpellKind, type Stance, type Strength, type Team,
   type UnitKind, type UnitState, type UpgradeKind, type Vec,
 } from './types';
@@ -233,6 +233,7 @@ export interface Trail { x: number; y: number; tick: number; owner: PlayerId; ma
 export type Hit = HitView & { seenBy?: [boolean, boolean] };
 
 export interface World {
+  readonly mapSize: number;
   tick: number;
   rng: Rng;
   players: Player[];       // paikka listassa on pelaajan id
@@ -265,9 +266,11 @@ export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: V
     king: null!, heir: null, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
   }));
   players.forEach(refreshPower);
+  const N = mapSizeOf(terrain);
   return {
-    tick: 0, rng, players, ground: [terrain, terrain.slice()], occupied: new Int32Array(MAP_SIZE * MAP_SIZE),
-    mines: mines.map((m) => ({ x: m.x, y: m.y, tile: idx(m.x, m.y), gold: MINE_GOLD, emptiedBy: 0 })), buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
+    mapSize: N,
+    tick: 0, rng, players, ground: [terrain, terrain.slice()], occupied: new Int32Array(N * N),
+    mines: mines.map((m) => ({ x: m.x, y: m.y, tile: idx(m.x, m.y, N), gold: MINE_GOLD, emptiedBy: 0 })), buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
     units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], forgeries: [],
   };
 }
@@ -292,7 +295,7 @@ export const knowsGround = (w: World, u: Unit): boolean => u.nav === w.ground[u.
 export const maxHpOf = (w: World, u: { owner: PlayerId; kind: UnitKind }): number => w.players[u.owner].power[u.kind].hp;
 
 export const dist = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
-export const tileOf = (v: Vec): number => idx(Math.floor(v.x), Math.floor(v.y));
+export const tileOf = (v: Vec, size = MAP_SIZE): number => idx(Math.floor(v.x), Math.floor(v.y), size);
 export const vec = (v: Vec): Vec => ({ x: v.x, y: v.y });
 
 /** given = mitä yksikkö uskoo maastosta. Ilman sitä se tuntee oikean maaston. */

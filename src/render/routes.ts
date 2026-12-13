@@ -132,10 +132,10 @@ export class RouteLayer {
   private halo: Piece;
   private ends: Stamps;
 
-  constructor(art: Art) {
+  constructor(art: Art, mapSize = MAP_SIZE) {
     this.dashes = Array.from({ length: DASHES }, (_, i) => art.get(`route.dash.${i}`));
     this.halo = art.get('route.halo');
-    const size = (MAP_SIZE + 8) * U;
+    const size = (mapSize + 8) * U;
     this.lines = new ParticleContainer({
       texture: this.halo.texture, boundsArea: new Rectangle(-4 * U, -4 * U, size, size),
       dynamicProperties: { vertex: true, position: true, rotation: true, uvs: true, color: true },
@@ -144,6 +144,11 @@ export class RouteLayer {
     this.ends = new Stamps(art, marks);
     this.numbers = new Stamps(art, this.top);
     this.view.addChild(this.lines, marks);
+  }
+
+  setMapSize(n: number): void {
+    const size = (n + 8) * U;
+    this.lines.boundsArea = new Rectangle(-4 * U, -4 * U, size, size);
   }
 
   /** Joukon piirretty paikka, jos se on yhteydessä. Kaukaisen joukon reitti alkaa annetusta kohdasta. */

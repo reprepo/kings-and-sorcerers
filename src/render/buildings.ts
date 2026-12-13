@@ -1,7 +1,7 @@
 // Omat ja vihollisen rakennukset työmaavaiheineen, kultakaivokset, kaatuvat puut ja sijoitettavan rakennuksen esikatselu.
 // Rakennukset ovat samassa kerroksessa yksiköiden kanssa, joten joukko voi kulkea niiden edestä ja takaa.
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { MAP_SIZE, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type Vec } from '../sim/types';
 import { BUILDINGS, isBuildingUpgrade } from '../sim/data';
 import { buildingArt, type Art, type ArtName, type Stage } from './art';
 import { blocks } from './features';
@@ -54,18 +54,24 @@ const isBlock = (k: BuildingKind): boolean => k === 'wall' || k === 'gate';
 /** Ruudut, joihin muuri liittyy. */
 export type Links = Set<number>;
 export interface Plot { kind: BuildingKind; x: number; y: number; size: number }
-export function addLinks(set: Links, list: Iterable<Plot>): Links {
-  for (const b of list) if (LINKS.has(b.kind)) for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) set.add((b.y + j) * MAP_SIZE + b.x + i);
+export function addLinks(set: Links, list: Iterable<Plot>, mapSize = MAP_SIZE): Links {
+  for (const b of list) if (LINKS.has(b.kind)) for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) set.add((b.y + j) * mapSize + b.x + i);
   return set;
 }
 /** Muurin naapurit bitteinä: pohjoinen 1, itä 2, etelä 4, länsi 8. */
-export const maskAt = (s: Links, x: number, y: number): number => (s.has((y - 1) * MAP_SIZE + x) ? 1 : 0) | (s.has(y * MAP_SIZE + x + 1) ? 2 : 0)
-  | (s.has((y + 1) * MAP_SIZE + x) ? 4 : 0) | (s.has(y * MAP_SIZE + x - 1) ? 8 : 0);
+export const maskAt = (s: Links, x: number, y: number, mapSize = MAP_SIZE): number =>
+  (y > 0 && s.has((y - 1) * mapSize + x) ? 1 : 0)
+  | (x + 1 < mapSize && s.has(y * mapSize + x + 1) ? 2 : 0)
+  | (y + 1 < mapSize && s.has((y + 1) * mapSize + x) ? 4 : 0)
+  | (x > 0 && s.has(y * mapSize + x - 1) ? 8 : 0);
 
 /** Kahden ruudun tornin neljännekset, joiden vieressä on muuri lännessä tai idässä: vasen ylä 1, oikea ylä 2, vasen ala 4, oikea ala 8. */
-export function sides(s: Links, b: Plot): number {
+export function sides(s: Links, b: Plot, mapSize = MAP_SIZE): number {
   let m = 0;
-  if (b.size === 2 && LINKS.has(b.kind)) for (let j = 0; j < 2; j++) { const row = (b.y + j) * MAP_SIZE + b.x; m |= (s.has(row - 1) ? 1 : 0) << (j * 2) | (s.has(row + 2) ? 2 : 0) << (j * 2); }
+  if (b.size === 2 && LINKS.has(b.kind)) for (let j = 0; j < 2; j++) {
+    const row = (b.y + j) * mapSize + b.x;
+    m |= (b.x > 0 && s.has(row - 1) ? 1 : 0) << (j * 2) | (b.x + 2 < mapSize && s.has(row + 2) ? 2 : 0) << (j * 2);
+  }
   return m;
 }
 
@@ -316,6 +322,7 @@ export class BuildingLayer {
   private links = { own: new Set<number>(), enemy: new Set<number>() };
   private linked: unknown = null;
   faction: Faction = 'noble';
+  mapSize = MAP_SIZE;
   private mines: Mine[] = [];
   private mineRing: Sprite | null = null;
   private falling: Falling[] = [];
@@ -337,7 +344,8 @@ export class BuildingLayer {
 
   /** Elävä maasto muuttui: kaivokset etsitään uudelleen. */
   terrain(tiles: Uint8Array): void {
-    const found = blocks(tiles, T.MINE, 2).map((m) => ({ id: m.y * MAP_SIZE + m.x, c: { x: m.x + 1, y: m.y + 1 } }));
+    const n = mapSizeOf(tiles);
+    const found = blocks(tiles, T.MINE, 2, n).map((m) => ({ id: m.y * n + m.x, c: { x: m.x + 1, y: m.y + 1 } }));
     if (found.length === this.mines.length && found.every((f, i) => f.id === this.mines[i].id)) return;
     for (const m of this.mines) m.root.destroy({ children: true });
     this.mines = found.map(({ id, c }) => {
@@ -386,18 +394,18 @@ export class BuildingLayer {
   }
 
   frame(view: GameView, truth: RevealView | null, light: LightField, selected: number | null, selectedMine: number | null, tilePx: number, now: number, inView: InView): void {
-    const source = truth ?? view;
+    const source = truth ?? view, n = this.mapSize;
     if (this.linked !== source) { // muurien liitokset lasketaan kerran askeleessa
       this.linked = source;
       const side = (team: number): BuildingView[] => truth!.buildings.filter((b) => b.team === team);
-      this.links = truth ? { own: addLinks(new Set(), side(0)), enemy: addLinks(new Set(), side(1)) }
-        : { own: addLinks(addLinks(new Set(), view.buildings), view.allyBuildings), enemy: addLinks(addLinks(new Set(), view.enemyBuildings), view.chart.buildings.values()) };
+      this.links = truth ? { own: addLinks(new Set(), side(0), n), enemy: addLinks(new Set(), side(1), n) }
+        : { own: addLinks(addLinks(new Set(), view.buildings, n), view.allyBuildings, n), enemy: addLinks(addLinks(new Set(), view.enemyBuildings, n), view.chart.buildings.values(), n) };
     }
     const keep = new Set<string>();
     const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, share: number, faction?: Faction): void => {
       keep.add(key);
       const links = enemy ? this.links.enemy : this.links.own;
-      const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y) : sides(links, b) };
+      const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y, n) : sides(links, b, n) };
       let h = this.houses.get(key);
       if (!h) { h = new House(this.art, e); this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
       h.root.visible = inView(h.c.x, h.c.y) && !(mode === 'chart' && share >= 1);
@@ -429,7 +437,7 @@ export class BuildingLayer {
       if (!fell || !h.root.visible || !h.collapse(now)) { h.root.destroy({ children: true }); this.houses.delete(key); }
     }
     const mineMap = new Map<number, MineView>(view.mines.map((m) => [m.tile, m]));
-    const truthMines = truth ? new Map(truth.mines.map((m) => [m.y * MAP_SIZE + m.x, m.gold])) : null;
+    const truthMines = truth ? new Map(truth.mines.map((m) => [m.y * n + m.x, m.gold])) : null;
     for (const m of this.mines) {
       const info = mineMap.get(m.id);
       const gold = truthMines ? (truthMines.get(m.id) ?? 1) : (info?.gold ?? 1);
@@ -501,13 +509,13 @@ export class BuildingLayer {
     this.circles(o, buildings, tilePx);
     g.clear(); st.begin();
     if (p) {
-      const size = BUILDINGS[p.kind].size, px = U / tilePx;
-      const joined = isBlock(p.kind) ? addLinks(new Set(this.links.own), p.tiles.map((t) => ({ kind: p.kind, ...t.at, size }))) : null;
+      const n = this.mapSize, size = BUILDINGS[p.kind].size, px = U / tilePx;
+      const joined = isBlock(p.kind) ? addLinks(new Set(this.links.own), p.tiles.map((t) => ({ kind: p.kind, ...t.at, size })), n) : null;
       for (const { at, result } of p.tiles) {
         const bad: boolean[] = [], unknown = result === 'unknown', ok = result === 'ok';
         for (let i = 0; i < size * size; i++) {
           const x = at.x + (i % size), y = at.y + ((i / size) | 0);
-          bad.push(x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE || known(y * MAP_SIZE + x) !== T.GRASS
+          bad.push(x < 0 || y < 0 || x >= n || y >= n || known(y * n + x) !== T.GRASS
             || buildings.some((b) => x >= b.x && y >= b.y && x < b.x + b.size && y < b.y + b.size));
         }
         const all = unknown || !bad.includes(true); // jos syy ei ole maastossa, koko ala on punainen
@@ -518,7 +526,7 @@ export class BuildingLayer {
             .stroke({ width: Math.max(1.6, 1.5 * px), color: red ? 0x8e1a0e : 0x1f5f20, alpha: 0.85 });
         }
         const c = { x: at.x + size / 2, y: at.y + size / 2 };
-        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, joined ? maskAt(joined, at.x, at.y) : 0);
+        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, joined ? maskAt(joined, at.x, at.y, n) : 0);
         st.put(name, c.x, c.y, 1, (unknown ? 0.6 : 0.68) + 0.06 * Math.sin(now / 260), 0, ok ? 0xe4ffd8 : unknown ? 0xffc9ae : 0xff9f8c);
         if (unknown) st.put('badge.question', c.x, c.y, Math.max(size > 1 ? 0.9 : 0.6, 26 * px / U) / 0.55);
       }

@@ -4,7 +4,7 @@ import { follow, halt, plan } from './movement';
 import { receiveOrder } from './orders';
 import { aheadOf } from './places';
 import { tripOf } from './routes';
-import { MAP_SIZE, type PlayerId, type UnitKind, type Vec } from './types';
+import { mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
 import { STATS } from './units';
 import { forgeryOf } from './deceit';
 import { shadowOf, stateSeen } from './magic';
@@ -41,10 +41,11 @@ function expandLeads(t: CourierTarget): Vec[] {
   const leads: Vec[] = [vec(t.at)];
   let from: Vec = t.at;
   for (const leg of t.route) {
+    const N = mapSizeOf(leg.chart);
     for (const p of leg.points) {
       const path = findPath(leg.chart, from, p);
       for (let i = ROUTE_SAMPLE; i < path.length - 2; i += ROUTE_SAMPLE) {
-        leads.push({ x: (path[i] % MAP_SIZE) + 0.5, y: Math.floor(path[i] / MAP_SIZE) + 0.5 });
+        leads.push({ x: (path[i] % N) + 0.5, y: Math.floor(path[i] / N) + 0.5 });
       }
       leads.push(vec(p));
       from = p;

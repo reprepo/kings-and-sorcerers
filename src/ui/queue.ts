@@ -1,6 +1,6 @@
 // Käskyjono: Shift pohjassa annetut käskyt kerätään ja lähetetään yhdessä. Puhdas logiikka, ei DOMia.
 import { BUILDINGS } from '../sim/data';
-import type { BuildingKind, CommandSpec, OwnView, PlaceResult, QueueStep, Resources, RouteView, Strength, Vec } from '../sim/types';
+import { MAP_SIZE, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type QueueStep, type Resources, type RouteView, type Strength, type Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
 import { BUILDING_NAMES, SPELL_NAMES } from './names';
@@ -16,16 +16,16 @@ export const buildTiles = (i: StepIntent & { type: 'build' }): Vec[] => i.tiles 
 /** Paikka, jossa vaihe tapahtuu. Rakennuksella se on keskikohta, muurilinjalla ensimmäisen palan. */
 export const stepPlace = (i: StepIntent): Vec => (i.type === 'build' ? footprintCenter({ ...i.at, size: BUILDINGS[i.building].size }) : i.at);
 
-function toQueueStep(i: StepIntent, strength: Strength): QueueStep {
+function toQueueStep(i: StepIntent, strength: Strength, mapSize = MAP_SIZE): QueueStep {
   switch (i.type) {
-    case 'move': return { kind: 'move', points: [clampToMap(i.at)], strength };
-    case 'fight': return { kind: 'move', points: [clampToMap(i.at)], strength, fight: true };
-    case 'attack': return { kind: 'attack', points: [clampToMap(i.at)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }) };
-    case 'gather': return { kind: 'gather', points: [clampToMap(i.at)], strength: 1 };
+    case 'move': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength };
+    case 'fight': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, fight: true };
+    case 'attack': return { kind: 'attack', points: [clampToMap(i.at, mapSize)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }) };
+    case 'gather': return { kind: 'gather', points: [clampToMap(i.at, mapSize)], strength: 1 };
     case 'build': return { kind: 'build', points: buildTiles(i), strength: 1, building: i.building };
     case 'assist': case 'repair': return { kind: i.type, points: [], strength: 1, buildingId: i.buildingId };
     case 'cast': return i.spell === 'fireball'
-      ? { kind: 'cast', points: [clampToMap(i.at)], strength: 1, spell: i.spell }
+      ? { kind: 'cast', points: [clampToMap(i.at, mapSize)], strength: 1, spell: i.spell }
       : { kind: 'cast', points: [], strength: 1, spell: i.spell, targetId: i.targetId };
   }
 }
@@ -38,7 +38,7 @@ const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
  * Käskyt, jotka vievät vaiheet valituille. Joukot, joille sopivat samat vaiheet, saavat yhteisen käskyn,
  * joten samanlaisille joukoille syntyy aina vain yksi.
  */
-export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], append: boolean): CommandSpec[] {
+export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], append: boolean, mapSize = MAP_SIZE): CommandSpec[] {
   const fits = steps.map((s) => new Set(doers(units, s.intent).map((u) => u.id)));
   const groups = new Map<string, { units: OwnView[]; intents: { intent: StepIntent; strength: Strength }[] }>();
   for (const u of units) {
@@ -55,7 +55,7 @@ export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], ap
   return [...groups.values()].filter((g) => g.intents.length).map((g) => {
     const armed = g.units.some((u) => isArmed(u.kind)); // voimakkuus koskee vain taistelujoukkoja
     const [first, ...then] = g.intents.map(({ intent, strength }): QueueStep => {
-      const q = toQueueStep(intent, armed ? strength : 1);
+      const q = toQueueStep(intent, armed ? strength : 1, mapSize);
       if (!armed) delete q.fight;
       return q;
     });

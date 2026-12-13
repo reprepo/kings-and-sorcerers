@@ -6,18 +6,36 @@ import { liesOf } from './envoy';
 import { release } from './magic';
 import { createScenario, practice, type Scenario } from './scenario';
 import { stepScenario } from './sim';
-import { T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RevealView, type TrainResult, type Vec } from './types';
-import { buildView, sideOf } from './view';
+import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RevealView, type ShowcaseMatch, type TrainResult, type Vec } from './types';
+import { buildOmniscientView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
 /** Harjoitusottelu: pelaaja 0 scriptiä vastaan. */
-export const createGame = (seed: string, faction: Faction = 'brute'): Game => createMatch(practice(seed, faction)).seat(0);
+export const createGame = (seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE): Game => createMatch(practice(seed, faction, mapSize)).seat(0);
 
 export function createMatch(setup: MatchSetup): MatchHandle {
+  return buildMatch(setup).match;
+}
+
+/** Taustaesittelyyn tarkoitettu ottelu, josta saa myös kaikkinäkevän live-näkymän. */
+export function createShowcase(setup: MatchSetup): ShowcaseMatch {
+  const { match, scenario, getTerrainVersion } = buildMatch(setup);
+  return {
+    get over() { return match.over; },
+    get tick() { return match.tick; },
+    step: () => match.step(),
+    resign: (id) => match.resign(id),
+    seat: (id) => match.seat(id),
+    omniscientView: (perspective: PlayerId = 0) => buildOmniscientView(scenario.world, perspective, getTerrainVersion()),
+  };
+}
+
+function buildMatch(setup: MatchSetup): { match: MatchHandle; scenario: Scenario; getTerrainVersion: () => number } {
   const s = createScenario(setup);
   const alone = setup.players.filter((p) => p.control === 'seat').length === 1;
   const resigned = new Set<Player>();
   let version = 0;
+  let terrainVersion = 1;
   const dirty = (): number => ++version;
   const match: MatchHandle & { over: boolean } = {
     over: false,
@@ -26,6 +44,7 @@ export function createMatch(setup: MatchSetup): MatchHandle {
       if (match.over) return;
       for (const { king } of resigned) { king.hp = 0; king.dead = true; }
       match.over = stepScenario(s);
+      if (s.world.changed.length > 0) terrainVersion++;
     },
     resign(id: PlayerId): void {
       const p = s.world.players[id];
@@ -38,7 +57,7 @@ export function createMatch(setup: MatchSetup): MatchHandle {
     },
   };
   const seats = setup.players.map((p, i) => (p.control === 'seat' ? createSeat(setup.seed, s, match, i as PlayerId, alone, () => version, dirty) : null));
-  return match;
+  return { match, scenario: s, getTerrainVersion: () => terrainVersion };
 }
 
 /** Yhden pelaajan paikka. Kaikki tieto tulee hänen omasta käsityksestään, tai katsojana liittolaisen käsityksestä. */
@@ -124,6 +143,7 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       if (!match.over) throw new Error('Totuuden saa nähdä vasta ottelun päätyttyä.');
       const { team } = w.players[me], told = s.envoys.map((e) => e.deception), fakes = w.forgeries;
       return {
+        mapSize: w.mapSize,
         terrain: w.ground[team].slice(),
         units: w.units.map((u) => ({ team: sideOf(team, w.players[u.owner]), kind: u.kind, x: u.x, y: u.y })),
         buildings: w.buildings.map((o) => ({ ...buildingView(o), team: sideOf(team, o) })),

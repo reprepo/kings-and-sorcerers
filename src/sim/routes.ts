@@ -4,7 +4,7 @@ import { unitOf, type Belief, type Ghost } from './belief';
 import { believedMap } from './movement';
 import { canDo, orderTargets } from './orders';
 import { findPath, lineClear, type Way } from './path';
-import { MAP_SIZE, type RouteView, type Vec } from './types';
+import { mapSizeOf, type RouteView, type Vec } from './types';
 import { wayOf } from './units';
 import { dist, tileOf, vec, type Order, type Step, type Unit, type World } from './world';
 
@@ -39,22 +39,23 @@ export interface RouteCache {
 }
 export const createRouteCache = (): RouteCache => ({ keys: [], ids: [], live0: [], names: new Map(), regroupAt: 0, clusters: [], live: new Map(), planned: new Map() });
 
-const centre = (t: number): Vec => ({ x: (t % MAP_SIZE) + 0.5, y: Math.floor(t / MAP_SIZE) + 0.5 });
-const sameTile = (a: Vec, b: Vec): boolean => tileOf(a) === tileOf(b);
+const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
+const sameTile = (a: Vec, b: Vec, N: number): boolean => tileOf(a, N) === tileOf(b, N);
 
 // ---- Reitin laskeminen ----
 
 /** Suoristaa ruutupolun muutamaksi taitekohdaksi. */
 function pull(map: Uint8Array, way: Way, from: Vec, tiles: number[], start: number, end: Vec): Turn[] {
+  const N = mapSizeOf(map);
   const turns: Turn[] = [];
   const last = tiles.length - 1;
   let anchor = from;
   for (let k = start; k <= last;) {
     let best = k;
     for (let j = k + 1, misses = 0; j <= last && misses < PULL_MISSES; j++) {
-      if (lineClear(map, anchor, j === last ? end : centre(tiles[j]), way)) { best = j; misses = 0; } else misses++;
+      if (lineClear(map, anchor, j === last ? end : centre(tiles[j], N), way)) { best = j; misses = 0; } else misses++;
     }
-    anchor = best === last ? end : centre(tiles[best]);
+    anchor = best === last ? end : centre(tiles[best], N);
     turns.push({ p: anchor, i: best });
     k = best + 1;
   }
@@ -62,19 +63,20 @@ function pull(map: Uint8Array, way: Way, from: Vec, tiles: number[], start: numb
 }
 
 /** Minne polku oikeasti päättyy: maaliin tai sitä lähimpään saavutettavaan ruutuun. */
-const pathEnd = (tiles: number[], from: Vec, goal: Vec): Vec => {
-  const last = tiles.length > 0 ? tiles[tiles.length - 1] : tileOf(from);
-  return last === tileOf(goal) ? goal : tiles.length > 0 ? centre(last) : from;
+const pathEnd = (tiles: number[], from: Vec, goal: Vec, N: number): Vec => {
+  const last = tiles.length > 0 ? tiles[tiles.length - 1] : tileOf(from, N);
+  return last === tileOf(goal, N) ? goal : tiles.length > 0 ? centre(last, N) : from;
 };
 
 /** Reitti pisteiden kautta. Ryhmän viiva viedään lopuksi ryhmän määränpäähän eikä edustajan omaan paikkaan. */
 function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec): Vec[] {
+  const N = mapSizeOf(map);
   const out: Vec[] = [];
   if (points.length === 0) return out;
   let at = from;
   for (const goal of points) {
     const tiles = findPath(map, at, goal, way);
-    const end = pathEnd(tiles, at, goal);
+    const end = pathEnd(tiles, at, goal, N);
     for (const t of pull(map, way, at, tiles, 0, end)) out.push(t.p);
     at = end;
   }
@@ -94,8 +96,9 @@ function chain(from: Vec, parts: Part[]): Vec[] {
 }
 
 function finish(map: Uint8Array, way: Way, from: Vec, out: Vec[], slot: Vec, dest: Vec): void {
+  const N = mapSizeOf(map);
   const end = out[out.length - 1];
-  if (!end || !sameTile(end, slot) || sameTile(end, dest)) return; // ei päästy perille, tai edustaja on jo keskellä
+  if (!end || !sameTile(end, slot, N) || sameTile(end, dest, N)) return; // ei päästy perille, tai edustaja on jo keskellä
   const before = out[out.length - 2] ?? from;
   if (lineClear(map, before, dest, way)) out[out.length - 1] = dest; else if (lineClear(map, end, dest, way)) out.push(dest);
 }
@@ -299,7 +302,7 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
   if (!plan || !fresh) {
     const map = believedMap(w, u), points = line.parts[0].points, dest = a.dest;
     const way = wayOf(u), tiles = onWay ? u.path : findPath(map, u, points[0], way);
-    const end = pathEnd(tiles, u, points[0]);
+    const end = pathEnd(tiles, u, points[0], w.mapSize);
     const turns = pull(map, way, u, tiles, onWay ? Math.min(u.pathI, tiles.length) : 0, end);
     // Kun määränpää näkyy suoraan, pathI on jo polun lopussa: jäljellä on yksi suora.
     if (turns.length === 0 && tiles.length > 0) turns.push({ p: end, i: tiles.length - 1 });

@@ -11,9 +11,7 @@ export const U = 32;
 /** Paperin reunus kartan ulkopuolella ruutuina. */
 export const MARGIN = 2.6;
 
-const N = MAP_SIZE;
 const S = 4;             // etäisyyskentän näytteitä ruutua kohti
-const NS = N * S;
 const FAR = 4;           // etäisyys rajataan tähän (ruutua)
 const SHORE = 0.46;
 
@@ -45,19 +43,30 @@ function grow(b: Box, x: number, y: number): Box {
 
 /** Yhden maaston (kartan tai todellisuuden) tekstuurit. Päivittää vain muuttuneen alueen. */
 export class TerrainField {
-  readonly tiles = new Uint8Array(N * N).fill(T.UNKNOWN);
-  private half = new Uint16Array(NS * NS * 2);
-  private kinds = new Uint8Array(N * N * 4);
-  readonly shape = new BufferImageSource({
-    resource: this.half, width: NS, height: NS, format: 'rg16float', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
-  });
-  readonly kind = new BufferImageSource({
-    resource: this.kinds, width: N, height: N, format: 'rgba8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
-  });
+  private readonly ns: number;
+  readonly tiles: Uint8Array;
+  private half: Uint16Array;
+  private kinds: Uint8Array;
+  readonly shape: BufferImageSource;
+  readonly kind: BufferImageSource;
 
-  constructor() { this.reset(); }
+  constructor(readonly mapSize = MAP_SIZE) {
+    const N = mapSize, NS = mapSize * S;
+    this.ns = NS;
+    this.tiles = new Uint8Array(N * N).fill(T.UNKNOWN);
+    this.half = new Uint16Array(NS * NS * 2);
+    this.kinds = new Uint8Array(N * N * 4);
+    this.shape = new BufferImageSource({
+      resource: this.half, width: NS, height: NS, format: 'rg16float', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
+    });
+    this.kind = new BufferImageSource({
+      resource: this.kinds, width: N, height: N, format: 'rgba8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
+    });
+    this.reset();
+  }
 
   reset(): void {
+    const NS = this.ns;
     this.tiles.fill(T.UNKNOWN);
     for (let i = 0; i < NS * NS; i++) { this.half[i * 2] = toHalf(-FAR); this.half[i * 2 + 1] = 0; }
     this.kinds.fill(0);
@@ -69,7 +78,7 @@ export class TerrainField {
 
   /** Palauttaa muuttuneet ruudut. */
   update(next: Uint8Array): number[] {
-    const cur = this.tiles, changed: number[] = [], shore: Box[] = [];
+    const N = this.mapSize, cur = this.tiles, changed: number[] = [], shore: Box[] = [];
     let box: Box | null = null;
     this.fresh = [];
     for (let i = 0; i < cur.length; i++) {
@@ -92,7 +101,7 @@ export class TerrainField {
 
   /** Pinnan sävyt: metsä, vuori, piha. Sumennetaan, jotta raja on pehmeä. */
   private mix(b: Box): void {
-    const t = this.tiles, out = this.kinds;
+    const N = this.mapSize, t = this.tiles, out = this.kinds;
     const code = (x: number, y: number): number => t[Math.max(0, Math.min(N - 1, y)) * N + Math.max(0, Math.min(N - 1, x))];
     for (let y = Math.max(0, b.y0 - 1); y <= Math.min(N - 1, b.y1 + 1); y++) for (let x = Math.max(0, b.x0 - 1); x <= Math.min(N - 1, b.x1 + 1); x++) {
       let f = 0, m = 0, v = 0;
@@ -106,6 +115,7 @@ export class TerrainField {
   }
 
   private compute(bx0: number, by0: number, bx1: number, by1: number): void {
+    const N = this.mapSize, NS = this.ns;
     // Kirjoitetaan alueelle W, lasketaan vähän isommalla alueella C.
     const wx0 = Math.max(0, bx0 - 6), wy0 = Math.max(0, by0 - 6), wx1 = Math.min(N - 1, bx1 + 6), wy1 = Math.min(N - 1, by1 + 6);
     const cx0 = Math.max(0, wx0 - 5), cy0 = Math.max(0, wy0 - 5), cx1 = Math.min(N - 1, wx1 + 5), cy1 = Math.min(N - 1, wy1 + 5);
@@ -198,16 +208,22 @@ export class TerrainField {
 
 /** Musteen piirtyminen: 0 = ei vielä, 1 = valmis. */
 export class InkProgress {
-  readonly v = new Float32Array(N * N);
-  private born = new Float64Array(N * N);
+  readonly v: Float32Array;
+  private born: Float64Array;
   private active: number[] = [];
-  private bytes = new Uint8Array(N * N);
-  readonly texture = new BufferImageSource({
-    resource: this.bytes, width: N, height: N, format: 'r8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
-  });
+  private bytes: Uint8Array;
+  readonly texture: BufferImageSource;
 
   /** ms = yhden ruudun piirtymisen kesto. */
-  constructor(private ms = 650) {}
+  constructor(readonly mapSize = MAP_SIZE, private ms = 650) {
+    const N = mapSize;
+    this.v = new Float32Array(N * N);
+    this.born = new Float64Array(N * N);
+    this.bytes = new Uint8Array(N * N);
+    this.texture = new BufferImageSource({
+      resource: this.bytes, width: N, height: N, format: 'r8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
+    });
+  }
 
   reset(): void { this.v.fill(0); this.active = []; this.bytes.fill(0); this.texture.update(); }
   /** Kaikki valmiiksi heti. */
@@ -215,6 +231,7 @@ export class InkProgress {
 
   /** Muuttuneet ruudut piirtyvät uudelleen, lähimmät ensin. */
   start(tiles: number[], now: number, fromX: number, fromY: number): void {
+    const N = this.mapSize;
     const dist = (i: number): number => Math.hypot(i % N + 0.5 - fromX, ((i / N) | 0) + 0.5 - fromY);
     let near = Infinity, far = 0;
     for (const i of tiles) { const d = dist(i); near = Math.min(near, d); far = Math.max(far, d); }
@@ -288,8 +305,8 @@ uniform sampler2D uInkShape, uInkKind, uLiveShape, uLiveKind, uInkTime, uLight;
 uniform float uPx;    // pikseleitä ruutua kohti
 uniform float uTime;
 uniform float uOld;   // 1 = toisen piirros muokkaustilassa
+uniform float uN;     // kartan sivun pituus ruutuina
 uniform vec2 uSize;   // näkymän koko pikseleinä
-const float N = ${N}.0;
 const vec3 INK = vec3(0.215, 0.145, 0.085);
 
 // Viiva, jonka keskikohta on kohdassa d = 0 ja puolikas leveys w ruutuina.
@@ -308,7 +325,7 @@ void main() {
   // Pergamentti
   vec3 paper = texture(uParchment, p / 23.0).rgb;
   paper *= 0.97 + 0.07 * n1.r;
-  float out_ = max(abs(p.x - N * 0.5), abs(p.y - N * 0.5)) - N * 0.5;
+  float out_ = max(abs(p.x - uN * 0.5), abs(p.y - uN * 0.5)) - uN * 0.5;
   float edge = ${MARGIN.toFixed(1)} - out_ + (n2.r - 0.5) * 0.5 + (n3.g - 0.5) * 0.22;
   paper *= 1.0 - 0.34 * exp(-max(edge, 0.0) * 1.3);
   if (uOld > 0.5) { // vanha paperi: kellastunut, laikukas ja taitettu
@@ -321,7 +338,7 @@ void main() {
   vec3 col = paper;
 
   // ---- Musteinen kartta ----
-  vec2 uv = p / N, uq = q / N;
+  vec2 uv = p / uN, uq = q / uN;
   vec2 ik = texture(uInkShape, uq).rg;
   vec3 ikind = texture(uInkKind, uq).rgb;
   float prog = texture(uInkTime, uv).r;
@@ -381,8 +398,8 @@ void main() {
   if (frame > 0.0) col = mix(paper, paper * vec3(0.93, 0.86, 0.74), 1.0 - smoothstep(0.5, 0.75, frame));
   float border = stroke(frame, width(0.05, 0.7) * press) + stroke(frame - 0.62, width(0.07, 0.9) * press) + stroke(frame - 0.92, width(0.03, 0.5));
   // Mitta-asteikko kehyksessä
-  float along = abs(p.x - N * 0.5) > abs(p.y - N * 0.5) ? p.y : p.x;
-  float cell = step(0.5, fract(along / 8.0)) * step(0.14, frame) * step(frame, 0.50) * step(along, N) * step(0.0, along);
+  float along = abs(p.x - uN * 0.5) > abs(p.y - uN * 0.5) ? p.y : p.x;
+  float cell = step(0.5, fract(along / 8.0)) * step(0.14, frame) * step(frame, 0.50) * step(along, uN) * step(0.0, along);
   col = mix(col, INK, clamp(border + cell * 0.62, 0.0, 1.0) * 0.88);
 
   if (edge < 0.1) {
@@ -391,7 +408,7 @@ void main() {
     float plank = fract(p.y / 7.0 + 0.3);
     vec3 wood = mix(vec3(0.205, 0.130, 0.080), vec3(0.315, 0.205, 0.125), grain * 0.7 + fine * 0.35);
     wood *= 0.55 + 0.45 * smoothstep(0.0, 0.03, min(plank, 1.0 - plank));
-    float sh = max(abs(p.x - N * 0.5 - 0.5), abs(p.y - N * 0.5 - 0.7)) - N * 0.5 - ${MARGIN.toFixed(1)};
+    float sh = max(abs(p.x - uN * 0.5 - 0.5), abs(p.y - uN * 0.5 - 0.7)) - uN * 0.5 - ${MARGIN.toFixed(1)};
     wood *= 0.45 + 0.55 * smoothstep(-0.4, 1.6, sh);
     col = mix(wood, col * 0.82, smoothstep(0.0, max(0.05, 1.2 / uPx), edge));
   }
@@ -406,14 +423,21 @@ void main() {
 
 export class Ground {
   readonly mesh: Mesh<Geometry, Shader>;
-  private uniforms = new UniformGroup({ uPx: { value: 32, type: 'f32' }, uTime: { value: 0, type: 'f32' }, uOld: { value: 0, type: 'f32' }, uSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' } });
+  private uniforms = new UniformGroup({
+    uPx: { value: 32, type: 'f32' },
+    uTime: { value: 0, type: 'f32' },
+    uOld: { value: 0, type: 'f32' },
+    uN: { value: MAP_SIZE, type: 'f32' },
+    uSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+  });
   private noise = noiseTexture();
 
   private main: Shader;
   private old: Shader;   // toisen piirros
 
-  constructor(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField, sketch: { field: TerrainField; progress: InkProgress; light: LightField }) {
-    const a = -160 * U, b = (N + 160) * U; // pöytä riittää leveimmillekin näytöille
+  constructor(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField, sketch: { field: TerrainField; progress: InkProgress; light: LightField }, mapSize = ink.mapSize) {
+    this.uniforms.uniforms.uN = mapSize;
+    const a = -160 * U, b = (mapSize + 160) * U; // pöytä riittää leveimmillekin näytöille
     const geometry = new Geometry({
       attributes: { aPosition: { buffer: new Float32Array([a, a, b, a, b, b, a, b]), format: 'float32x2' } },
       indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
@@ -447,6 +471,7 @@ export class Ground {
 
   destroy(): void {
     const { geometry } = this.mesh;
+    this.mesh.removeFromParent();
     this.mesh.destroy();
     geometry.destroy(); this.main.destroy(); this.old.destroy(); this.noise.destroy();
   }

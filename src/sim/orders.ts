@@ -4,7 +4,7 @@ import { BUILDINGS } from './data';
 import { goHome, halt, lookAround, stampBuildings } from './movement';
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
-import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
+import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
 import { flies, isArmed } from './units';
 import { dist, knowsGround, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt } from './workers';
@@ -20,14 +20,14 @@ type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' |
 
 /** Työkäskyn kohde. null = käsky ei tarkoita mitään. Loitsun paikan täyttää belief: se on kohteen paikka pelaajan tiedon mukaan. */
 export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
-  const p = spec.points[0];
+  const p = spec.points[0], N = w.mapSize;
   if (spec.kind === 'gather' && p) {
     const x = Math.floor(p.x), y = Math.floor(p.y);
-    if (!inMap(x, y)) return null;
-    const tile = idx(x, y);
-    if (chart[tile] === T.FOREST) return { gather: { kind: 'wood', tile }, at: centreOfTile(tile) };
+    if (!inMap(x, y, N)) return null;
+    const tile = idx(x, y, N);
+    if (chart[tile] === T.FOREST) return { gather: { kind: 'wood', tile }, at: centreOfTile(tile, N) };
     const mine = chart[tile] === T.MINE ? mineAt(w, tile) : null;
-    return mine === null ? null : { gather: { kind: 'gold', tile: mine }, at: centreOf(tileRect(mine, 2)) };
+    return mine === null ? null : { gather: { kind: 'gold', tile: mine }, at: centreOf(tileRect(mine, 2, N)) };
   }
   if (spec.kind === 'build' && p && spec.building) {
     const site: Site = { id: 0, kind: spec.building, x: p.x, y: p.y };
@@ -85,6 +85,7 @@ interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec }
 
 /** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. */
 export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array): Targets {
+  const N = mapSizeOf(chart);
   // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun.
   const points = given.map((p, i) => (i < given.length - 1 ? slotsAround(chart, p, 1)[0] ?? p : vec(p)));
   const end = points[points.length - 1];
@@ -92,12 +93,12 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const spots = slotsAround(chart, end, Math.max(1, walkers.length));
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
-  fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] })));
+  fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
   return { points, slots, dest: walkers.length > 0 ? spots[0] : vec(end) };
 }
 
 const AIR_SLOTS = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [1.2, 1.2], [-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2]];
-export const clampToMap = (p: Vec): Vec => ({ x: Math.max(0.5, Math.min(MAP_SIZE - 0.5, p.x)), y: Math.max(0.5, Math.min(MAP_SIZE - 0.5, p.y)) });
+export const clampToMap = (p: Vec, size = MAP_SIZE): Vec => ({ x: Math.max(0.5, Math.min(size - 0.5, p.x)), y: Math.max(0.5, Math.min(size - 0.5, p.y)) });
 
 /** Missä rivissä joukko kulkee: lähitaistelijat eteen, jousimiehet niiden taakse, muut perälle. */
 const ROWS: Partial<Record<UnitKind, number>> = { swordsman: 0, giant: 0, mole: 0, spearman: 1, cavalry: 1, archer: 2, catapult: 3 };
@@ -263,7 +264,7 @@ function startWork(w: World, u: Unit, step: Step): Vec | null | 'skip' {
   if (g.kind === 'gold') {
     const check = canAssignMine(w, u, g.tile);
     if (check !== 'ok') {
-      w.news.push({ kind: check === 'full' ? 'mineFull' : 'mineDepleted', owner: u.owner, what: null, at: centreOf(tileRect(g.tile, 2)), unitId: u.id });
+      w.news.push({ kind: check === 'full' ? 'mineFull' : 'mineDepleted', owner: u.owner, what: null, at: centreOf(tileRect(g.tile, 2, w.mapSize)), unitId: u.id });
       return 'skip';
     }
   }

@@ -1,15 +1,14 @@
 // Etäisyydet ja tekoälyn oma reittihaku siitä kartasta, jonka se uskoo todeksi.
-import { MAP_SIZE, T, TPS, passable, type Vec } from '../sim/types';
+import { MAP_SIZE, T, TPS, mapSizeOf, passable, type Vec } from '../sim/types';
 
-const N = MAP_SIZE, N2 = N * N;
 export const SECOND = TPS, MINUTE = 60 * TPS;
 
 export const gap = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
-export const tileAt = (p: Vec): number => clamp(Math.floor(p.y)) * N + clamp(Math.floor(p.x));
-export const pointOf = (tile: number): Vec => ({ x: (tile % N) + 0.5, y: Math.floor(tile / N) + 0.5 });
-export const clampPoint = (p: Vec): Vec => ({ x: Math.max(1.5, Math.min(N - 1.5, p.x)), y: Math.max(1.5, Math.min(N - 1.5, p.y)) });
+export const tileAt = (p: Vec, size = MAP_SIZE): number => clamp(Math.floor(p.y), 0, size - 1) * size + clamp(Math.floor(p.x), 0, size - 1);
+export const pointOf = (tile: number, size = MAP_SIZE): Vec => ({ x: (tile % size) + 0.5, y: Math.floor(tile / size) + 0.5 });
+export const clampPoint = (p: Vec, size = MAP_SIZE, margin = 1.5): Vec => ({ x: Math.max(margin, Math.min(size - margin, p.x)), y: Math.max(margin, Math.min(size - margin, p.y)) });
 export const centreOf = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
-const clamp = (v: number): number => Math.max(0, Math.min(N - 1, v));
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 /** Piste matkalla a:sta b:hen, away ruudun päässä a:sta. */
 export function toward(a: Vec, b: Vec, away: number): Vec {
@@ -33,16 +32,17 @@ export const walkable = (t: number): boolean => passable(t) || t === T.GATE || t
 
 // ---- Etäisyyskenttä ----
 // Kokonaislukuhinnat ja litteä keko ilman pikkuolioita: koko kartta käydään läpi nopeasti ja tasaisesti.
-export interface Field { cost: Int32Array; from: Int32Array; start: number }
+export interface Field { cost: Int32Array; from: Int32Array; start: number; size: number }
 const STRAIGHT = 10, SLANT = 14, DARK = 4; // tuntematon ruutu on hieman kalliimpi
 const FAR = 0x3fffffff;
 export const fieldLimit = FAR;
 
 // Keko varataan kerran ja käytetään uudestaan: roskienkeruu ei aiheuta piikkejä.
-let heapT = new Int32Array(N2 * 2), heapC = new Int32Array(N2 * 2);
+let heapT = new Int32Array(MAP_SIZE * MAP_SIZE * 2), heapC = new Int32Array(MAP_SIZE * MAP_SIZE * 2);
 
 /** extra = ruutujen lisähinnat (vaara ja epäluotettavat alueet), tai null. */
 export function explore(land: Uint8Array, at: Vec, extra: Uint8Array | null): Field {
+  const N = mapSizeOf(land), N2 = N * N;
   const cost = new Int32Array(N2).fill(FAR), from = new Int32Array(N2).fill(-1), start = openNear(land, at);
   cost[start] = 0;
   let size = 1;
@@ -91,21 +91,22 @@ export function explore(land: Uint8Array, at: Vec, extra: Uint8Array | null): Fi
       push(n, next);
     }
   }
-  return { cost, from, start };
+  return { cost, from, start, size: N };
 }
 
 /** Lähin ruutu, jossa voi seistä. */
 export function openNear(land: Uint8Array, at: Vec): number {
-  const t = tileAt(at), x = t % N, y = (t - x) / N;
+  const N = mapSizeOf(land);
+  const t = tileAt(at, N), x = t % N, y = (t - x) / N;
   for (let r = 0; r < 20; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx += Math.abs(dy) === r ? 1 : Math.max(1, 2 * r)) {
     const nx = x + dx, ny = y + dy;
     if (nx >= 0 && ny >= 0 && nx < N && ny < N && walkable(land[ny * N + nx])) return ny * N + nx;
   }
   return t;
 }
-export const reaches = (f: Field, at: Vec): boolean => f.cost[tileAt(at)] < FAR;
+export const reaches = (f: Field, at: Vec): boolean => f.cost[tileAt(at, f.size)] < FAR;
 /** Matka ruutuina, tai Infinity. */
-export const distanceTo = (f: Field, at: Vec): number => { const c = f.cost[tileAt(at)]; return c < FAR ? c / STRAIGHT : Infinity; };
+export const distanceTo = (f: Field, at: Vec): number => { const c = f.cost[tileAt(at, f.size)]; return c < FAR ? c / STRAIGHT : Infinity; };
 
 /** Reitin ruudut lähdöstä maaliin. Tyhjä, jos perille ei pääse. */
 export function trace(f: Field, to: number): number[] {

@@ -1,6 +1,6 @@
 // Käskyn väärentäminen: hallitun lähetin käsky nuolena kartalla ja sen sisältö paneelissa.
 import { FORGE } from '../sim/data';
-import type { GameView, Letter, LetterView, OwnView, Stance, Strength, Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, type GameView, type Letter, type LetterView, type OwnView, type Stance, type Strength, type Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import { manaFail } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
@@ -79,7 +79,8 @@ export class LetterMode extends Editor {
   move(sx: number, sy: number): void {
     if (!this.drag) return;
     const p = this.host.renderer.screenToTile(sx, sy);
-    this.set({ at: clampToMap({ x: p.x + this.drag.x, y: p.y + this.drag.y }) });
+    const n = this.view.mapSize ?? (mapSizeOf(this.view.chart.terrain) || MAP_SIZE);
+    this.set({ at: clampToMap({ x: p.x + this.drag.x, y: p.y + this.drag.y }, n) });
   }
   up(): void { this.drag = null; }
   cancelStroke(): boolean { const was = this.drag !== null; this.drag = null; return was; }

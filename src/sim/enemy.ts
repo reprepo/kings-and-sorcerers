@@ -127,7 +127,7 @@ function obstacle(w: World, u: Unit, at: Vec, main: Building | null): Building |
   if (there(u)) return null;
   const ground = w.ground[u.team];
   const end = findPath(ground, u, at).at(-1);
-  if (end !== undefined && there(centreOfTile(end))) return null;
+  if (end !== undefined && there(centreOfTile(end, w.mapSize))) return null;
   for (const t of findPath(ground, u, at, 'breach')) {
     const b = w.occupied[t] ? w.buildings.find((o) => o.id === w.occupied[t]) : undefined;
     if (b && b.team !== u.team) return b;

@@ -1,7 +1,7 @@
 // Kartan väärentäminen: hallitun scoutin piirros pelin kartalla ja työkalut paneelissa.
 import type { SketchHover } from '../render/renderer';
 import { FORGE } from '../sim/data';
-import { idx, inMap, MAP_SIZE, T } from '../sim/types';
+import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import {
@@ -105,14 +105,15 @@ export class SketchMode extends Editor {
       return { ...m, sx: p.x, sy: p.y - r.bodyOffset(m.kind, true), tall: r.bodyReach(m.kind) };
     }), sx, sy, Math.max(14, (b.x - a.x) * 0.75));
   }
+  private mapSize(): number { return mapSizeOf(this.chart.terrain) || MAP_SIZE; }
   /** Mitä klikkaus tässä tekisi ja miksi ei. */
   private plan(sx: number, sy: number): { hover: SketchHover | null; action: Action | null; fail: string | null; text: string } {
-    const p = this.host.renderer.screenToTile(sx, sy), out = !inMap(Math.floor(p.x), Math.floor(p.y));
+    const n = this.mapSize(), p = this.host.renderer.screenToTile(sx, sy), out = !inMap(Math.floor(p.x), Math.floor(p.y), n);
     const no = (text: string, fail: string | null): ReturnType<SketchMode['plan']> => ({ hover: null, action: null, fail, text });
     if (out) return no('', 'Tämä on kartan ulkopuolella');
     switch (this.tool) {
       case 'mark': {
-        const at = clampToMap(p), text = `Lisää ${KIND_NAMES[this.kind][0]}`;
+        const at = clampToMap(p, n), text = `Lisää ${KIND_NAMES[this.kind][0]}`;
         return { hover: { mark: this.kind, ...at }, action: { type: 'addMark', id: this.nextId, kind: this.kind, ...at }, fail: null, text };
       }
       case 'building': {
@@ -120,7 +121,7 @@ export class SketchMode extends Editor {
         return fail ? no(text, fail) : { hover: { building: this.house, ...at }, action: { type: 'addBuilding', id: this.nextId, kind: this.house, ...at }, fail: null, text };
       }
       case 'terrain':
-        return { hover: { tile: idx(Math.floor(p.x), Math.floor(p.y)), value: this.ground, size: this.size }, action: null, fail: null, text: TERRAINS.find((t) => t.value === this.ground)!.name };
+        return { hover: { tile: idx(Math.floor(p.x), Math.floor(p.y), n), value: this.ground, size: this.size }, action: null, fail: null, text: TERRAINS.find((t) => t.value === this.ground)!.name };
       case 'erase': {
         const m = this.markAt(sx, sy), action = eraseAction(this.chart, m, p);
         if (!action) return no('Pyyhekumi', null);
@@ -141,7 +142,7 @@ export class SketchMode extends Editor {
     if (this.tool === 'terrain') {
       const p = this.host.renderer.screenToTile(sx, sy);
       this.stroke = { tiles: new Set(), last: p };
-      this.paint(brushTiles(p, this.size));
+      this.paint(brushTiles(p, this.size, this.mapSize()));
       return;
     }
     const { action, fail } = this.plan(sx, sy);
@@ -161,7 +162,7 @@ export class SketchMode extends Editor {
     if (!this.stroke) return;
     const p = this.host.renderer.screenToTile(sx, sy), from = this.stroke.last;
     this.stroke.last = p;
-    this.paint(strokeTiles(from, p, this.size));
+    this.paint(strokeTiles(from, p, this.size, this.mapSize()));
   }
   up(): void {
     const s = this.stroke;
@@ -188,10 +189,11 @@ export class SketchMode extends Editor {
   /** Siirtää kameran piirroksen kohdalle, jos siitä ei näy mitään. */
   private show(c: Chart): void {
     const r = this.host.renderer, a = r.screenToTile(0, 0), b = r.screenToTile(innerWidth, innerHeight);
+    const size = mapSizeOf(c.terrain) || MAP_SIZE;
     let n = 0, x = 0, y = 0, seen = 0;
     for (let i = 0; i < c.terrain.length; i++) {
       if (c.terrain[i] === T.UNKNOWN) continue;
-      const tx = i % MAP_SIZE, ty = Math.floor(i / MAP_SIZE);
+      const tx = i % size, ty = Math.floor(i / size);
       n++; x += tx; y += ty;
       if (tx >= a.x && tx < b.x && ty >= a.y && ty < b.y) seen++;
     }

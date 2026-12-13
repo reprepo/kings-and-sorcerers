@@ -1,6 +1,6 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMainUpgrade, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
-import { idx, inMap, MAP_SIZE, passable, T } from '../sim/types';
+import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
 import type { BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { isUpgrade, requiresText } from './names';
 
@@ -85,9 +85,9 @@ export function productProblem(v: Town, b: BuildingView, kind: ProductKind, resu
 
 // ---- Sijoittaminen ----
 /** Rakennuksen vasen yläruutu, kun hiiri osoittaa sen keskikohtaa. */
-export function placementTile(kind: BuildingKind, mouse: Vec): Vec {
+export function placementTile(kind: BuildingKind, mouse: Vec, mapSize = MAP_SIZE): Vec {
   const size = BUILDINGS[kind].size;
-  const c = (v: number): number => Math.min(MAP_SIZE - size, Math.max(0, Math.round(v - size / 2)));
+  const c = (v: number): number => Math.min(mapSize - size, Math.max(0, Math.round(v - size / 2)));
   return { x: c(mouse.x), y: c(mouse.y) };
 }
 export const footprintCenter = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
@@ -126,11 +126,12 @@ export function repairCost(b: Pick<BuildingView, 'kind' | 'hp' | 'maxHp'>): Cost
 }
 
 // ---- Resurssit kartalla ----
-type Known = Pick<GameView, 'chart' | 'lights' | 'liveTerrain'> & { mines?: readonly MineView[] };
+type Known = Pick<GameView, 'chart' | 'lights' | 'liveTerrain'> & { mapSize?: number; mines?: readonly MineView[] };
 /** Maasto sellaisena kuin pelaaja sen näkee: valossa oikea, muualla oma kartta. */
 export function knownTile(v: Known, x: number, y: number): number {
-  if (!inMap(x, y)) return T.UNKNOWN;
-  const i = idx(x, y), live = v.liveTerrain[i]!;
+  const n = v.mapSize ?? (mapSizeOf(v.chart.terrain) || MAP_SIZE);
+  if (!inMap(x, y, n)) return T.UNKNOWN;
+  const i = idx(x, y, n), live = v.liveTerrain[i]!;
   if (live !== T.UNKNOWN && v.lights.some((l) => Math.hypot(l.x - x - 0.5, l.y - y - 0.5) <= l.r)) return live;
   return v.chart.terrain[i]!;
 }
@@ -144,16 +145,17 @@ export function resourceAt(v: Known, p: Vec): Resource | null {
 
 /** Kävelymatkaltaan lähin tunnettu vapaa kaivos tai metsäruutu. Null, jos kartalla ei ole sellaista, johon pääsee. */
 export function nearestResource(v: Known, from: Vec, what: Resource): Vec | null {
+  const size = v.mapSize ?? (mapSizeOf(v.chart.terrain) || MAP_SIZE);
   const sx = Math.floor(from.x), sy = Math.floor(from.y);
-  if (!inMap(sx, sy)) return null;
-  const seen = new Uint8Array(MAP_SIZE * MAP_SIZE), queue = [idx(sx, sy)];
+  if (!inMap(sx, sy, size)) return null;
+  const seen = new Uint8Array(size * size), queue = [idx(sx, sy, size)];
   seen[queue[0]!] = 1;
   for (let n = 0; n < queue.length; n++) {
-    const x = queue[n]! % MAP_SIZE, y = Math.floor(queue[n]! / MAP_SIZE);
+    const x = queue[n]! % size, y = Math.floor(queue[n]! / size);
     for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
       const nx = x + dx, ny = y + dy;
-      if (!inMap(nx, ny) || seen[idx(nx, ny)]) continue;
-      seen[idx(nx, ny)] = 1;
+      if (!inMap(nx, ny, size) || seen[idx(nx, ny, size)]) continue;
+      seen[idx(nx, ny, size)] = 1;
       const t = knownTile(v, nx, ny);
       if (t === CODE[what]) {
         if (what === 'gold' && v.mines) {
@@ -162,7 +164,7 @@ export function nearestResource(v: Known, from: Vec, what: Resource): Vec | null
         }
         return { x: nx + 0.5, y: ny + 0.5 };
       }
-      if (passable(t) || t === T.GATE) queue.push(idx(nx, ny));
+      if (passable(t) || t === T.GATE) queue.push(idx(nx, ny, size));
     }
   }
   return null;

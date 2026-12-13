@@ -1,12 +1,19 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import type { Belief } from './belief';
-import { isMain } from './data';
+import { buildingView, type Belief } from './belief';
+import { isMain, MINE_GOLD, MINE_WORKERS } from './data';
 import { editionOf } from './deceit';
-import type { GameView, OwnView, Team, Vec } from './types';
+import { type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlayerId, type Team, type Vec } from './types';
 import { centreOf } from './places';
 import { queueOf, stopOf } from './routes';
-import { alliesOf, dist, maxHpOf, resultFor, rivalsOf, type Order, type Trail, type World } from './world';
+import { alliesOf, dist, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Trail, type World } from './world';
+
+const allSeenCache = new Map<number, Int32Array>();
+function allSeenFor(size: number): Int32Array {
+  let arr = allSeenCache.get(size);
+  if (!arr) allSeenCache.set(size, (arr = new Int32Array(size * size)));
+  return arr;
+}
 
 export function buildView(w: World, b: Belief, spectating = false): GameView {
   const me = w.players[b.me], commander = me.king;
@@ -33,7 +40,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
   const mate = alliesOf(w, b.me)[0] ?? null;
   const ally = mate ? { id: mate.id, faction: mate.faction, kingAlive: !mate.king.dead, linked: b.allyLinked && !mate.king.dead } : null;
   return {
-    tick: w.tick, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0].faction,
+    tick: w.tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0].faction,
     resources: { ...b.resources }, upgrades: { ...me.upgrades },
     buildings: b.buildings.map((o) => ({ ...o, queue: o.queue.map((q) => ({ ...q })) })),
     mines: b.mines.map((m) => ({ ...m })),
@@ -66,4 +73,71 @@ function pendingPoints(o: Order): Vec[] {
   const s = o.kind === 'none' || o.kind === 'stop' ? undefined : o.steps[0];
   if (!s || s.kind === 'assist' || s.kind === 'repair' || s.kind === 'cast') return [];
   return s.kind === 'build' && s.site ? (s.tiles ?? [s.site]).map((p) => ({ x: p.x, y: p.y })) : s.points.map((p) => ({ ...p }));
+}
+
+/** Kaikkinäkevä live-näkymä alkuvalikon taustapeliin: koko maasto, molempien puolten elävät joukot, rakennukset ja iskut. */
+export function buildOmniscientView(w: World, perspective: PlayerId, terrainVersion: number): GameView {
+  const me = w.players[perspective] ?? w.players[0]!;
+  const rival = rivalsOf(w, me.team)[0] ?? me;
+  const commander = me.king;
+  let base = me.base, nearest = Infinity;
+  const buildings: BuildingView[] = [];
+  const enemyBuildings: EnemyBuildingView[] = [];
+  for (const o of w.buildings) {
+    const bv = buildingView(o);
+    if (o.team === me.team) {
+      buildings.push(bv);
+      if (isMain(o.kind) && o.progress >= 1) {
+        const d = dist(centreOf(o), commander);
+        if (d < nearest) { nearest = d; base = centreOf(o); }
+      }
+    } else {
+      enemyBuildings.push({
+        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
+      });
+    }
+  }
+  const own: OwnView[] = [];
+  const enemies: EnemyView[] = [];
+  for (const u of w.units) {
+    if (u.dead) continue;
+    const maxHp = maxHpOf(w, u);
+    if (u.team === me.team) {
+      own.push({
+        id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
+        hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, fight: u.fight, returnHome: u.returnHome,
+        job: jobOf(u), carrying: u.carrying, queue: [],
+        burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
+        hidden: w.tick < u.cloakUntil ? 'cloak' : w.tick < u.veilUntil ? 'veil' : null,
+        looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
+      });
+    } else if (!u.burrowed) {
+      enemies.push({
+        id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), maxHp, state: stateOf(u),
+      });
+    }
+  }
+  const terrain = w.ground[me.team];
+  return {
+    tick: w.tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y },
+    faction: me.faction, enemyFaction: rival.faction,
+    resources: { gold: me.gold, wood: me.wood, foodUsed: 0, foodCap: 0 },
+    upgrades: { ...me.upgrades },
+    buildings,
+    mines: w.mines.map((m) => ({
+      tile: m.tile, x: m.x, y: m.y, gold: m.gold, maxGold: MINE_GOLD, workers: 0, maxWorkers: MINE_WORKERS, live: true, seenAt: w.tick,
+    })),
+    commander: { x: commander.x, y: commander.y },
+    commandAreas: [],
+    chart: { terrain, seenAt: allSeenFor(w.mapSize), marks: new Map(), buildings: new Map(), mines: [] },
+    chartVersion: terrainVersion,
+    lights: [],
+    liveTerrain: terrain,
+    liveTerrainVersion: terrainVersion,
+    own, ally: null, allyUnits: [], allyBuildings: [], spectating: false,
+    enemies, enemyBuildings,
+    trails: w.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: sideOf(me.team, t) })),
+    pending: [], routes: [], log: [],
+    hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
+  };
 }

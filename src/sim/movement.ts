@@ -13,9 +13,13 @@ const LOOK_AHEAD = 12;     // montako polun solmua oikaistaan kerralla
 const STUCK_CHECK = 10;    // askelia tarkistusten välillä
 const PLAN_BUDGET = 5000;  // näin monta ruutua käskyjen reittihaut saavat käydä läpi askeleella, loput jonottavat
 const MATE_RADIUS = 6;     // näin lähellä toisiaan olevat kulkevat tuntemattoman yli yhdessä
-const planMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
+let planMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
+function ensurePlanMap(n2: number): Uint8Array {
+  if (n2 > planMap.length) planMap = new Uint8Array(n2);
+  return planMap.length === n2 ? planMap : planMap.subarray(0, n2);
+}
 
-const centre = (t: number): Vec => ({ x: (t % MAP_SIZE) + 0.5, y: Math.floor(t / MAP_SIZE) + 0.5 });
+const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 const knownBlocked = (u: Unit, t: number): boolean => !openTo(wayOf(u), u.nav[t]);
 /** Taistelujoukko ja komentajat luottavat karttaan, muut omiin silmiinsä. Lentävä ei tarvitse karttaa. */
 const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && !knowsGround(w, u);
@@ -23,16 +27,17 @@ const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && !knowsGrou
 /** Päivittää yksikön tiedon lähiympäristöstä ja tarkistaa, onko loppureitti yhä auki. */
 export function lookAround(w: World, u: Unit): void {
   if (knowsGround(w, u)) return;
-  const tile = tileOf(u);
+  const N = w.mapSize;
+  const tile = tileOf(u, N);
   if (tile === u.navTile) return;
   u.navTile = tile;
   const r = STATS[u.kind].sight, ground = w.ground[u.team];
   let news = false;
-  for (let y = Math.max(0, Math.floor(u.y - r)); y <= Math.min(MAP_SIZE - 1, Math.floor(u.y + r)); y++) {
-    for (let x = Math.max(0, Math.floor(u.x - r)); x <= Math.min(MAP_SIZE - 1, Math.floor(u.x + r)); x++) {
+  for (let y = Math.max(0, Math.floor(u.y - r)); y <= Math.min(N - 1, Math.floor(u.y + r)); y++) {
+    for (let x = Math.max(0, Math.floor(u.x - r)); x <= Math.min(N - 1, Math.floor(u.x + r)); x++) {
       const dx = x + 0.5 - u.x, dy = y + 0.5 - u.y;
       if (dx * dx + dy * dy > r * r) continue;
-      const i = idx(x, y);
+      const i = idx(x, y, N);
       if (u.nav[i] !== ground[i]) { u.nav[i] = ground[i]; news = true; }
     }
   }
@@ -40,11 +45,12 @@ export function lookAround(w: World, u: Unit): void {
 }
 
 function checkPath(w: World, u: Unit): void {
+  const N = w.mapSize;
   // pathI osoittaa oikaisun takia edelle, joten tarkistus alkaa siitä kohdasta, jossa yksikkö oikeasti on.
   let here = Math.min(u.pathI, u.path.length), best = Infinity;
   for (let i = here; i >= 0 && i >= u.pathI - LOOK_AHEAD - 1; i--) {
     if (i >= u.path.length) continue;
-    const d = dist(u, centre(u.path[i]));
+    const d = dist(u, centre(u.path[i], N));
     if (d < best) { best = d; here = i; }
   }
   for (let i = here; i < u.path.length; i++) {
@@ -69,8 +75,9 @@ function cutPath(u: Unit, at: number): void {
 export function believedMap(w: World, u: Unit): Uint8Array {
   if (!trusting(w, u)) return u.nav;
   // Kartan väite kuljettavasta ruudusta pitää, vaikka silmät sanoisivat muuta: muuten joukko kiertäisi itse.
-  for (let i = 0; i < planMap.length; i++) planMap[i] = passable(u.claimed[i]) && u.nav[i] !== T.BUILDING ? u.claimed[i] : u.nav[i];
-  return planMap;
+  const n2 = w.mapSize * w.mapSize, map = ensurePlanMap(n2);
+  for (let i = 0; i < n2; i++) map[i] = passable(u.claimed[i]) && u.nav[i] !== T.BUILDING ? u.claimed[i] : u.nav[i];
+  return map;
 }
 
 /**
@@ -88,7 +95,7 @@ export function changeTerrain(w: World, tiles: number[], to: number, owner: Play
     if (!knowsGround(w, u)) {
       const ground = w.ground[u.team];
       let news = false;
-      for (const t of tiles) if (u.nav[t] !== ground[t] && (u.master === owner || dist(u, centre(t)) <= STATS[u.kind].sight)) { u.nav[t] = ground[t]; news = true; }
+      for (const t of tiles) if (u.nav[t] !== ground[t] && (u.master === owner || dist(u, centre(t, w.mapSize)) <= STATS[u.kind].sight)) { u.nav[t] = ground[t]; news = true; }
       if (!news) continue;
     }
     if (u.goal) checkPath(w, u);
@@ -109,8 +116,9 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   const trust = trusting(w, u), map = believedMap(w, u);
   u.path = findPath(map, u, goal, wayOf(u));
   if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map);
-  const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u);
-  u.partial = last !== tileOf(goal);
+  const N = w.mapSize;
+  const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u, N);
+  u.partial = last !== tileOf(goal, N);
   if (trust) {
     const i = u.path.findIndex((t) => knownBlocked(u, t));
     if (i >= 0) cutPath(u, i);
@@ -128,10 +136,11 @@ function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array): void {
     if (end < o.pathI) continue;
     const shared = o.path.slice(o.pathI, end + 1);
     if (!shared.every((t) => openTo(way, map[t]))) continue; // toinen ei vielä tiedä esteestä
-    const head = findPath(map, u, centre(shared[0]), way);
+    const N = w.mapSize;
+    const head = findPath(map, u, centre(shared[0], N), way);
     if (head.at(-1) !== shared[0] || head.length > 2 * MATE_RADIUS) continue;
     const cost = searchCost();
-    u.path = [...head, ...shared.slice(1), ...findPath(map, centre(shared[shared.length - 1]), goal, way)];
+    u.path = [...head, ...shared.slice(1), ...findPath(map, centre(shared[shared.length - 1], N), goal, way)];
     w.plans += cost;
     return;
   }
@@ -139,8 +148,8 @@ function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array): void {
 
 /** Tähtää kauimpaan polun kohtaan, johon on esteetön linja. */
 function updateAim(w: World, u: Unit): void {
-  const way = wayOf(u);
-  while (u.pathI < u.path.length && dist(u, centre(u.path[u.pathI])) < 0.45) u.pathI++;
+  const way = wayOf(u), N = w.mapSize;
+  while (u.pathI < u.path.length && dist(u, centre(u.path[u.pathI], N)) < 0.45) u.pathI++;
   const n = u.path.length;
   if (u.pathI >= n) {
     u.aim = !u.cut && !u.partial ? u.goal : null;
@@ -148,11 +157,11 @@ function updateAim(w: World, u: Unit): void {
   }
   if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = Math.min(n - 1, u.pathI + LOOK_AHEAD); i > u.pathI; i--) {
-    const c = centre(u.path[i]);
+    const c = centre(u.path[i], N);
     if (lineClear(u.nav, u, c, way)) { u.pathI = i; u.aim = c; return; }
   }
-  const next = centre(u.path[u.pathI]);
-  if (dist(u, next) > 2.5 && !lineClear(u.nav, u, next, way)) { plan(w, u, u.goal!); if (u.pathI < u.path.length) u.aim = centre(u.path[u.pathI]); return; }
+  const next = centre(u.path[u.pathI], N);
+  if (dist(u, next) > 2.5 && !lineClear(u.nav, u, next, way)) { plan(w, u, u.goal!); if (u.pathI < u.path.length) u.aim = centre(u.path[u.pathI], N); return; }
   u.aim = next;
 }
 
@@ -258,8 +267,8 @@ export function holdPost(w: World, u: Unit): void {
 
 /** Mahtuuko yksikkö oikeasti pisteeseen. */
 function free(w: World, u: Unit, x: number, y: number): boolean {
-  const tx = Math.floor(x), ty = Math.floor(y);
-  return inMap(tx, ty) && openTo(wayOf(u), w.ground[u.team][idx(tx, ty)]);
+  const N = w.mapSize, tx = Math.floor(x), ty = Math.floor(y);
+  return inMap(tx, ty, N) && openTo(wayOf(u), w.ground[u.team][idx(tx, ty, N)]);
 }
 
 function shift(w: World, u: Unit, dx: number, dy: number): void {

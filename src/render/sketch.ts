@@ -19,9 +19,9 @@ const VIOLET = 0x7a3fc4, PALE = 0xf0e0ff;
 
 export class SketchLayer {
   readonly view = new Container();
-  readonly field = new TerrainField();
-  readonly progress = new InkProgress(230);
-  readonly light = new LightField();         // pimeä: koko kartta on mustetta
+  readonly field: TerrainField;
+  readonly progress: InkProgress;
+  readonly light: LightField;                // pimeä: koko kartta on mustetta
   private features: FeatureLayer;
   private buildings = new Container({ sortableChildren: true });
   private marks = new Container({ sortableChildren: true });
@@ -33,8 +33,11 @@ export class SketchLayer {
   private chart: Chart | null = null;
   private hover: SketchHover | null = null;
 
-  constructor(private art: Art) {
-    this.features = new FeatureLayer(art, 'ink');
+  constructor(private art: Art, readonly mapSize = MAP_SIZE) {
+    this.field = new TerrainField(mapSize);
+    this.progress = new InkProgress(mapSize, 230);
+    this.light = new LightField(mapSize);
+    this.features = new FeatureLayer(art, 'ink', mapSize);
     this.light.update([{ x: -99, y: -99, px: -99, py: -99, r: 0 }], 1, false);
     const ghost = new Container();
     this.ghost = new Stamps(art, ghost);
@@ -63,7 +66,7 @@ export class SketchLayer {
     const emptyMines = new Set(chart.mines.filter((m) => m.gold <= 0).map((m) => m.tile));
     this.features.update(this.field.tiles, changed, emptyMines);
     if (this.fresh) { this.progress.finish(); this.fresh = false; }
-    else if (this.field.fresh.length) { const i = this.field.fresh[0]; this.progress.start(this.field.fresh, now, i % MAP_SIZE + 0.5, ((i / MAP_SIZE) | 0) + 0.5); }
+    else if (this.field.fresh.length) { const i = this.field.fresh[0]; this.progress.start(this.field.fresh, now, i % this.mapSize + 0.5, ((i / this.mapSize) | 0) + 0.5); }
     this.features.frame(this.light, false, this.progress.v, this.progress.frame(now).length > 0);
 
     for (const m of chart.marks.values()) {
@@ -76,9 +79,9 @@ export class SketchLayer {
     }
     for (const [id, f] of this.figures) if (!chart.marks.has(id)) { f.root.destroy({ children: true }); this.figures.delete(id); }
 
-    const links: Links = addLinks(new Set(), chart.buildings.values());
+    const links: Links = addLinks(new Set(), chart.buildings.values(), this.mapSize);
     for (const b of chart.buildings.values()) {
-      const e: Entry = { key: '', mode: 'chart', enemy: true, faction, mask: b.size === 1 ? maskAt(links, b.x, b.y) : sides(links, b), b: { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] } };
+      const e: Entry = { key: '', mode: 'chart', enemy: true, faction, mask: b.size === 1 ? maskAt(links, b.x, b.y, this.mapSize) : sides(links, b, this.mapSize), b: { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] } };
       let h = this.houses.get(b.id);
       if (!h) { h = new House(this.art, e); this.houses.set(b.id, h); this.buildings.addChild(h.root); }
       h.root.visible = inView(h.c.x, h.c.y);
@@ -99,7 +102,7 @@ export class SketchLayer {
       g.roundRect(x * U, y * U, size * U, size * U, 5).stroke({ width: w, color: VIOLET, alpha: 1 });
     };
     if (o && 'tile' in o) {
-      const x = o.tile % MAP_SIZE, y = (o.tile / MAP_SIZE) | 0, c: Vec = { x: x + 0.5, y: y + 0.5 };
+      const x = o.tile % this.mapSize, y = (o.tile / this.mapSize) | 0, c: Vec = { x: x + 0.5, y: y + 0.5 };
       const n = o.size ?? 1;
       square(x - (n - 1) / 2, y - (n - 1) / 2, n, o.value === T.WATER || o.value === T.BRIDGE ? 0x8fb3b8 : o.value === T.UNKNOWN ? 0xead8ad : 0xdfcf9c, o.value === T.UNKNOWN ? 0.9 : 0.6);
       if (o.value === T.FOREST) st.put('tree.1.ink', c.x, c.y + 0.32, 0.9, a + 0.15);
@@ -120,5 +123,13 @@ export class SketchLayer {
     st.end();
   }
 
-  destroy(): void { this.clear(); this.features.destroy(); this.field.destroy(); this.progress.destroy(); this.light.destroy(); }
+  destroy(): void {
+    this.clear();
+    this.features.destroy();
+    this.field.destroy();
+    this.progress.destroy();
+    this.light.destroy();
+    this.view.removeFromParent();
+    this.view.destroy({ children: true });
+  }
 }

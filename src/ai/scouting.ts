@@ -1,5 +1,5 @@
 // Tiedustelu: minne scoutit ja vakoojat lähetetään, milloin tieto on liian vanhaa ja milloin karttaan ei voi luottaa.
-import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
+import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, reaches, tileAt, toward } from './geo';
 import { fieldFrom, foeBase, foesNear, isGone, minute, order, ready, towersNear, unitCount, type Mind } from './mind';
 
@@ -67,32 +67,36 @@ function baseTour(m: Mind, s: Scouting, u: OwnView): Vec[] {
   const d = gap(base, m.home) || 1, ax = (m.home.x - base.x) / d, ay = (m.home.y - base.y) / d;
   s.side = s.side === 1 ? -1 : 1;
   const r = spy ? 5 : known ? 8.5 : 7;
-  const round = (along: number, across: number): Vec => clampPoint({ x: base.x + ax * along - ay * across * s.side, y: base.y + ay * along + ax * across * s.side });
+  const round = (along: number, across: number): Vec => clampPoint({ x: base.x + ax * along - ay * across * s.side, y: base.y + ay * along + ax * across * s.side }, m.mapSize);
   // Sivulta sisään ja samaa tietä pois: edessä odottavat armeija ja tornit.
   const points = spy ? [round(r, r * 0.6), round(0, r + 1), round(-r, 0), round(r, -r)] : [round(12, 21), round(1, r + 1.5), round(-2, r), round(12, 21)];
-  return points.map((p) => awayFromTowers(m, p, spy ? 4 : 8.5)).filter((p) => m.land[tileAt(p)] !== T.WATER);
+  return points.map((p) => awayFromTowers(m, p, spy ? 4 : 8.5)).filter((p) => m.land[tileAt(p, m.mapSize)] !== T.WATER);
 }
 
 function awayFromTowers(m: Mind, p: Vec, r: number): Vec {
-  for (const b of towersNear(m, p, r)) { const c = centreOf(b); p = clampPoint(toward(c, gap(c, p) < 0.1 ? m.home : p, r + 0.5)); }
+  for (const b of towersNear(m, p, r)) { const c = centreOf(b); p = clampPoint(toward(c, gap(c, p) < 0.1 ? m.home : p, r + 0.5), m.mapSize); }
   return p;
 }
 
 /** Tutkimattomat ja vanhentuneet alueet: ensin oma puoli ja tie vihollisen luo. */
 function landTour(m: Mind, u: OwnView): Vec[] {
   const base = foeBase(m), f = fieldFrom(m, 'home', m.home), line = gap(m.home, base) || 1, early = minute(m) < 6;
+  const N = m.mapSize, earlyCap = Math.round(55 * (N / 96));
   const spots: { p: Vec; score: number }[] = [];
-  for (let gy = 4; gy < MAP_SIZE; gy += 8) for (let gx = 4; gx < MAP_SIZE; gx += 8) {
+  for (let gy = 4; gy < N; gy += 8) for (let gx = 4; gx < N; gx += 8) {
     let dark = 0, age = 0, n = 0;
     for (let dy = -3; dy <= 3; dy += 3) for (let dx = -3; dx <= 3; dx += 3) {
-      const i = (gy + dy) * MAP_SIZE + gx + dx, at = m.landAt[i];
+      const y = gy + dy, x = gx + dx;
+      if (y < 0 || y >= N || x < 0 || x >= N) continue;
+      const i = y * N + x, at = m.landAt[i];
       n++;
       if (at < 0) dark++; else age += Math.min(1, (m.tick - at) / ((m.beaten ? 3 : 8) * MINUTE));
     }
+    if (n === 0) continue;
     const p = { x: gx + 0.5, y: gy + 0.5 }, worth = (dark * 3 + age) / n;
     if (worth < 0.4 || !reaches(f, p) || foesNear(m, p, 10, 2 * MINUTE).length > 0 || towersNear(m, p, 10).length > 0) continue;
     const detour = (gap(m.home, p) + gap(p, base)) / line - 1, far = distanceTo(f, p);
-    if (early && far > 55) continue;
+    if (early && far > earlyCap) continue;
     spots.push({ p, score: worth * 2 - detour * 1.6 - far * 0.008 + m.dice.next() * 0.5 });
   }
   spots.sort((a, b) => b.score - a.score);

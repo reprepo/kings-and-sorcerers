@@ -3,7 +3,16 @@
 // vain tämän tiedoston, luvut tiedostosta data.ts ja julkisen rajapinnan game.ts.
 
 export const TPS = 20;            // pelin askelia sekunnissa
-export const MAP_SIZE = 96;       // kartan sivu ruutuina
+export const MAP_SIZE = 96;       // oletuskartan (keskikoko) sivu ruutuina
+export type MapSizeKey = 'small' | 'medium' | 'large' | 'huge';
+/** Kartan sivun pituus ruutuina: pieni (~0,56×), keskikoko (1×), suuri (~1,5×), hyvin suuri (2× pinta-ala). */
+export const MAP_SIZES: Record<MapSizeKey, number> = {
+  small: 72,
+  medium: 96,
+  large: 118,
+  huge: 136,
+};
+export const MAX_MAP_SIZE = MAP_SIZES.huge;
 export const COMMAND_RADIUS = 11; // tätä lähempänä komentajaa käsky menee perille heti
 export const ALLY_LINK_RADIUS = 14; // liittolaisten komentajat tai päärakennukset tätä lähempänä -> tiedot yhdistyvät
 export const DONATE_AMOUNT = 100; // kerrallaan liittolaiselle lahjoitettava määrä
@@ -21,8 +30,10 @@ export const T = {
 } as const;
 /** Voiko ruudussa kulkea. UNKNOWN ei ole kuljettava: kutsuja päättää, miten tuntematonta kohdellaan. */
 export const passable = (t: number): boolean => t === T.GRASS || t === T.BRIDGE;
-export const idx = (x: number, y: number): number => y * MAP_SIZE + x;
-export const inMap = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
+export const idx = (x: number, y: number, size = MAP_SIZE): number => y * size + x;
+export const inMap = (x: number, y: number, size = MAP_SIZE): boolean => x >= 0 && y >= 0 && x < size && y < size;
+/** Palauttaa neliökartan sivun pituuden maastotaulukosta. */
+export const mapSizeOf = (terrain: { length: number }): number => Math.round(Math.sqrt(terrain.length));
 
 /** Paikka ruutuina. Ruudun (x, y) keskipiste on (x + 0.5, y + 0.5). */
 export interface Vec { x: number; y: number }
@@ -183,6 +194,7 @@ export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb'
 
 export interface GameView {
   tick: number;
+  mapSize?: number;         // kartan sivun pituus ruutuina (oletus MAP_SIZE)
   result: null | 'won' | 'lost';
   base: Vec;                // lähimmän valmiin päärakennuksen keskikohta kuninkaasta katsoen, muuten aloituspaikka
   faction: Faction;
@@ -217,6 +229,7 @@ export interface GameView {
 
 /** Totuus, jonka saa pyytää vasta ottelun päätyttyä. team: 0 = katsojan puoli, 1 = vastapuoli. Maasto on katsojan puolen kannalta. */
 export interface RevealView {
+  mapSize?: number;
   terrain: Uint8Array;
   units: { team: Team; kind: UnitKind; x: number; y: number }[];
   buildings: (BuildingView & { team: Team })[];
@@ -246,6 +259,7 @@ export type TrainResult = 'ok' | 'gold' | 'wood' | 'food' | 'queueFull' | 'notPo
   /** Ottelun asetelma: 1 vs. 1 (2 pelaajaa) tai 2 vs. 2 (4 pelaajaa). */
 export interface MatchSetup {
   seed: string;
+  mapSize?: number; // kartan sivun pituus ruutuina, oletus MAP_SIZE (96)
   players: { faction: Faction; team: Team; control: 'seat' | 'script' }[]; // paikka listassa on pelaajan numero
   forgedStart?: boolean; // alussa palaavan scoutin piirros on väärennetty
 }
@@ -258,6 +272,11 @@ export interface MatchHandle {
   seat(id: PlayerId): Game;
   readonly tick: number;
   readonly over: boolean;
+}
+
+/** Alkuvalikon taustapeli: normaali ottelu sekä kaikkinäkevä näkymä esittelyä varten. */
+export interface ShowcaseMatch extends MatchHandle {
+  omniscientView(perspective?: PlayerId): GameView;
 }
 
 /** Yhden pelaajan paikka ottelussa. */

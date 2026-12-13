@@ -5,7 +5,7 @@ import { forge, newest, type Edit } from './forge';
 import { clampToMap, makeOrder } from './orders';
 import { tilesOf } from './places';
 import {
-  MAP_SIZE, T, TPS, idx, inMap,
+  T, TPS, idx, inMap, mapSizeOf,
   type BuildingKind, type BuildingMark, type Chart, type ForgeResult, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind,
 } from './types';
 import { STATS, sketches } from './units';
@@ -76,26 +76,27 @@ export function openSketch(w: World, me: PlayerId, unitId: number): Chart | null
 
 const PAINTS: readonly number[] = [T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRIDGE, T.UNKNOWN];
 const has = <K extends string>(table: Record<K, unknown>, k: unknown): k is K => typeof k === 'string' && Object.hasOwn(table, k);
-const inside = (p: { x: number; y: number }): boolean => Number.isFinite(p.x) && Number.isFinite(p.y) && inMap(p.x, p.y);
+const inside = (p: { x: number; y: number }, N: number): boolean => Number.isFinite(p.x) && Number.isFinite(p.y) && inMap(p.x, p.y, N);
 
 /** Muutos sellaisena kuin se tehdään piirrokseen. null = mahdoton, 'none' = ei mitään tehtävää. */
 function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number): Edit | null | 'none' {
-  const covered = (t: number): boolean => [...sketch.buildings.values()].some((b) => tilesOf(b).includes(t));
+  const N = mapSizeOf(sketch.terrain);
+  const covered = (t: number): boolean => [...sketch.buildings.values()].some((b) => tilesOf(b, N).includes(t));
   switch (e.type) {
     case 'terrain':
-      if (!Number.isInteger(e.tile) || e.tile < 0 || e.tile >= MAP_SIZE * MAP_SIZE || !PAINTS.includes(e.value) || covered(e.tile)) return null;
+      if (!Number.isInteger(e.tile) || e.tile < 0 || e.tile >= N * N || !PAINTS.includes(e.value) || covered(e.tile)) return null;
       return sketch.terrain[e.tile] === e.value ? 'none' : { type: 'terrain', tile: e.tile, value: e.value };
     case 'addMark': {
-      if (!has(STATS, e.kind) || !inside(e)) return null;
+      if (!has(STATS, e.kind) || !inside(e, N)) return null;
       // Aito merkintä on yhtä vanha kuin ruutu, jossa se on.
-      const seen = sketch.seenAt[idx(Math.floor(e.x), Math.floor(e.y))];
+      const seen = sketch.seenAt[idx(Math.floor(e.x), Math.floor(e.y), N)];
       return { type: 'addMark', mark: { id: nextId(), kind: e.kind, x: e.x, y: e.y, tick: seen < 0 ? latest : seen } };
     }
     case 'addBuilding': {
       if (!has(BUILDINGS, e.kind) || !Number.isInteger(e.x) || !Number.isInteger(e.y)) return null;
       const { size } = BUILDINGS[e.kind], box = { x: e.x, y: e.y, size };
-      if (!inMap(e.x, e.y) || !inMap(e.x + size - 1, e.y + size - 1) || tilesOf(box).some(covered)) return null;
-      const seen = Math.max(...tilesOf(box).map((t) => sketch.seenAt[t]));
+      if (!inMap(e.x, e.y, N) || !inMap(e.x + size - 1, e.y + size - 1, N) || tilesOf(box, N).some(covered)) return null;
+      const seen = Math.max(...tilesOf(box, N).map((t) => sketch.seenAt[t]));
       return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: seen < 0 ? latest : seen } };
     }
     case 'removeMark': return sketch.marks.has(e.id) ? { type: 'removeMark', id: e.id } : 'none'; // merkintä ehti kadota luonnostelun aikana
@@ -120,7 +121,7 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
     if (edit === null) return 'notPossible';
     if (edit === 'none') continue;
     const house = edit.type === 'removeBuilding' ? draft.buildings.get(edit.id)! : edit.type === 'addBuilding' ? edit.mark : undefined;
-    for (const t of edit.type === 'terrain' ? [edit.tile] : house ? tilesOf(house) : []) if (!was.has(t)) was.set(t, draft.terrain[t]);
+    for (const t of edit.type === 'terrain' ? [edit.tile] : house ? tilesOf(house, w.mapSize) : []) if (!was.has(t)) was.set(t, draft.terrain[t]);
     steps.push({ edit, house, ...(edit.type === 'removeMark' ? { mark: draft.marks.get(edit.id)! } : {}) });
     forge(draft, [edit], latest);
   }
@@ -173,7 +174,7 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
   // Muut asetukset säilyvät, jotta joukko ei poikkea odotetusta enempää kuin väärentäjä halusi.
   const old = c.order, last = old.steps.at(-1), fight = go ? (kind === 'move' && last?.kind === 'move' ? last.fight : undefined) : old.fight;
   c.forged = makeOrder(w, u.owner, {
-    unitIds: [], kind, points: go ? [clampToMap(at!)] : [], strength,
+    unitIds: [], kind, points: go ? [clampToMap(at!, w.mapSize)] : [], strength,
     ...(stance ? { stance } : {}), ...(fight !== undefined ? { fight } : {}),
     ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}),
   }, c.todo.map((t) => ({ id: t.id, kind: t.kind, x: t.at.x, y: t.at.y })), old.chart, old.seq);
@@ -209,7 +210,7 @@ function counted<K extends string>(kinds: K[], words: Record<K, [string, string]
 }
 
 /** Mitä väärennöksestä kerrotaan, tai null, jos kaikki muutokset kumottiin. */
-function changesOf(f: Forgery): string | null {
+function changesOf(f: Forgery, N: number): string | null {
   if ('order' in f.thing) {
     const { order, forged } = f.thing, a = forged!.steps.at(-1), b = order.steps.at(-1);
     const what = !a ? 'joukko käskettiin pysähtymään' : `joukko käskettiin ${a.kind === 'attack' ? 'hyökkäämään' : 'liikkumaan'} ${b && dist(a.dest, b.dest) < 2 ? 'samaan' : 'toiseen'} paikkaan`;
@@ -220,7 +221,7 @@ function changesOf(f: Forgery): string | null {
   const gone = [...(f.goneMarks.length ? [counted(f.goneMarks, UNIT_WORDS)] : []), ...(f.goneHouses.length ? [counted(f.goneHouses.map((b) => b.kind), HOUSE_WORDS)] : [])];
   if (added.length) out.push(`siihen lisättiin ${listed(added)}`);
   if (gone.length) out.push(`siitä poistettiin ${listed(gone)}`);
-  const under = new Set([...f.houses.values(), ...f.goneHouses].flatMap(tilesOf)), painted = new Map<number, number>();
+  const under = new Set([...f.houses.values(), ...f.goneHouses].flatMap((b) => tilesOf(b, N))), painted = new Map<number, number>();
   for (const [t, { now }] of f.tiles) if (!under.has(t)) painted.set(now, (painted.get(now) ?? 0) + 1);
   if (painted.size) out.push(`maastoa muutettiin (${listed([...painted].map(([v, n]) => `${n} ${n === 1 ? 'ruutu' : 'ruutua'} ${GROUND_WORDS[v]}`))})`);
   if (out.length === 0) return null;
@@ -231,7 +232,7 @@ function changesOf(f: Forgery): string | null {
 export function forgeryLies(w: World, me: PlayerId): string[] {
   const side = w.players[me].team;
   return w.forgeries.flatMap((f) => {
-    const changes = changesOf(f);
+    const changes = changesOf(f, w.mapSize);
     if (!changes) return [];
     const ally = (id: PlayerId): boolean => w.players[id].team === side;
     const who = f.by === me ? 'Väärensit' : ally(f.by) ? 'Liittolaisesi väärensi' : 'Vihollinen väärensi';

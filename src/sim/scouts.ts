@@ -3,7 +3,7 @@ import { drawDisc } from './chart';
 import { forgeryOf } from './deceit';
 import { drawnAs } from './magic';
 import { rectDist, tileRect, tilesOf } from './places';
-import { MAP_SIZE, T, idx, type Chart, type Team, type Vec } from './types';
+import { T, idx, type Chart, type Team, type Vec } from './types';
 import { STATS } from './units';
 import { noticeable } from './weapons';
 import { mineWorkers } from './workers';
@@ -31,11 +31,12 @@ export function drawSketch(w: World, u: Unit): void {
  * Väärennetty pysyy väärennettynä, ja sen aika päivittyy kuin scout näkisi sen, jotta sitä ei erota ympäristöstään.
  */
 function drawHeld(w: World, u: Unit): void {
+  const N = w.mapSize;
   const s = u.sketch!, { team } = asOwned(u), f = forgeryOf(w, s), sight = STATS[u.kind].sight;
-  const hidden = new Set(w.buildings.filter((b) => b.team !== team && rectDist(u, b) <= sight).flatMap(tilesOf)), truth = w.ground[team];
-  for (let y = Math.max(0, Math.floor(u.y - sight)); y <= Math.min(MAP_SIZE - 1, Math.floor(u.y + sight)); y++) {
-    for (let x = Math.max(0, Math.floor(u.x - sight)); x <= Math.min(MAP_SIZE - 1, Math.floor(u.x + sight)); x++) {
-      const i = idx(x, y), dx = x + 0.5 - u.x, dy = y + 0.5 - u.y;
+  const hidden = new Set(w.buildings.filter((b) => b.team !== team && rectDist(u, b) <= sight).flatMap((b) => tilesOf(b, N))), truth = w.ground[team];
+  for (let y = Math.max(0, Math.floor(u.y - sight)); y <= Math.min(N - 1, Math.floor(u.y + sight)); y++) {
+    for (let x = Math.max(0, Math.floor(u.x - sight)); x <= Math.min(N - 1, Math.floor(u.x + sight)); x++) {
+      const i = idx(x, y, N), dx = x + 0.5 - u.x, dy = y + 0.5 - u.y;
       if (dx * dx + dy * dy > sight * sight) continue;
       const fake = f?.tiles.get(i);
       if (fake?.now === T.UNKNOWN) continue;
@@ -45,7 +46,7 @@ function drawHeld(w: World, u: Unit): void {
   }
   for (const [id, m] of s.marks) if (seenNow(w, s, m)) { if (f?.marks.has(id)) m.tick = w.tick; else s.marks.delete(id); }
   for (const [id, b] of s.buildings) {
-    const tiles = tilesOf(b);
+    const tiles = tilesOf(b, N);
     if (!tiles.some((t) => s.seenAt[t] === w.tick)) continue;
     if (f?.houses.has(id)) { b.tick = w.tick; for (const t of tiles) s.seenAt[t] = w.tick; continue; }
     s.buildings.delete(id);
@@ -57,7 +58,7 @@ function drawHeld(w: World, u: Unit): void {
 /** Kultakaivoksen viimeksi nähty kultamäärä ja työläiset. onlyTeam = hallittu scout piilottaa isännän työläiset. */
 function drawMines(w: World, s: Chart, at: Vec, sight: number, onlyTeam?: Team): void {
   for (const m of w.mines) {
-    if (rectDist(at, tileRect(m.tile, 2)) > sight) continue;
+    if (rectDist(at, tileRect(m.tile, 2, w.mapSize)) > sight) continue;
     const workers = m.gold > 0 ? mineWorkers(w, m.tile, 0, onlyTeam) : 0;
     const entry = { tile: m.tile, x: m.x, y: m.y, gold: m.gold, workers, tick: w.tick };
     const i = s.mines.findIndex((o) => o.tile === m.tile);
@@ -65,13 +66,13 @@ function drawMines(w: World, s: Chart, at: Vec, sight: number, onlyTeam?: Team):
   }
 }
 
-const seenNow = (w: World, s: Chart, p: Vec): boolean => s.seenAt[idx(Math.floor(p.x), Math.floor(p.y))] === w.tick;
+const seenNow = (w: World, s: Chart, p: Vec): boolean => s.seenAt[idx(Math.floor(p.x), Math.floor(p.y), w.mapSize)] === w.tick;
 
 /** Vastapuolen rakennus piirretään kokonaan, vaikka siitä näkyisi vain reuna. team = piirtäjän puoli. */
 export function drawBuildings(w: World, s: Chart, team: Team, at: Vec, sight: number): void {
   for (const b of w.buildings) {
     if (b.team === team || b.hp <= 0 || rectDist(at, b) > sight) continue;
     s.buildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick });
-    for (const t of tilesOf(b)) { s.terrain[t] = w.ground[team][t]; s.seenAt[t] = w.tick; }
+    for (const t of tilesOf(b, w.mapSize)) { s.terrain[t] = w.ground[team][t]; s.seenAt[t] = w.tick; }
   }
 }

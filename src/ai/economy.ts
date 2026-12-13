@@ -1,6 +1,6 @@
 // Talous: työläiset, rakennusjärjestys, rakennuspaikat ja korjaaminen.
 import { BUILDINGS, FOOD_MAX, isMain, type Cost } from '../sim/data';
-import { MAP_SIZE, T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type Vec } from '../sim/types';
+import { T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
 import { fieldFrom, foeBase, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
 import { foodOf } from './stats';
@@ -54,11 +54,12 @@ function mainSpot(m: Mind, from: Vec): Vec | null {
 
 /** Lähin tunnettu kaivos, jossa on vielä kultaa (ja haluttaessa tilaa) eikä sen luona ole vihollisia. */
 function nearestMine(m: Mind, at: Vec, r: number, needSpace = false): Vec | null {
+  const N = m.mapSize;
   let best: Vec | null = null, bestD = r;
   for (let i = 0; i < m.land.length; i++) {
     if (m.land[i] !== T.MINE) continue;
-    const x = i % MAP_SIZE, y = Math.floor(i / MAP_SIZE);
-    if ((inMap(x - 1, y) && m.land[i - 1] === T.MINE) || (inMap(x, y - 1) && m.land[i - MAP_SIZE] === T.MINE)) continue; // vain vasen yläkulma
+    const x = i % N, y = Math.floor(i / N);
+    if ((inMap(x - 1, y, N) && m.land[i - 1] === T.MINE) || (inMap(x, y - 1, N) && m.land[i - N] === T.MINE)) continue; // vain vasen yläkulma
     const info = m.v.mines.find((o) => o.tile === i);
     if (info && (info.gold <= 0 || (needSpace && info.workers >= info.maxWorkers))) continue;
     const c = { x: x + 1, y: y + 1 }, d = gap(c, at);
@@ -68,13 +69,14 @@ function nearestMine(m: Mind, at: Vec, r: number, needSpace = false): Vec | null
 }
 
 function nearestForest(m: Mind, at: Vec): Vec | null {
+  const N = m.mapSize;
   let best = -1, bestD = 24 * 24;
   for (let i = 0; i < m.land.length; i++) {
     if (m.land[i] !== T.FOREST) continue;
-    const dx = (i % MAP_SIZE) + 0.5 - at.x, dy = Math.floor(i / MAP_SIZE) + 0.5 - at.y, d = dx * dx + dy * dy;
+    const dx = (i % N) + 0.5 - at.x, dy = Math.floor(i / N) + 0.5 - at.y, d = dx * dx + dy * dy;
     if (d < bestD) { best = i; bestD = d; }
   }
-  return best < 0 ? null : pointOf(best);
+  return best < 0 ? null : pointOf(best, N);
 }
 
 // ---- Työläiset ----
@@ -119,10 +121,10 @@ function sendToWood(m: Mind, u: OwnView): boolean {
   let best: Vec | null = null, cost = Infinity;
   for (let i = 0; i < m.land.length; i++) {
     if (m.land[i] !== T.FOREST || m.v.chart.terrain[i] !== T.FOREST) continue;
-    const p = pointOf(i);
+    const p = pointOf(i, m.mapSize);
     let d = Infinity;
     for (const o of drops) d = Math.min(d, gap(p, o));
-    if (d > 26 || d >= cost || !beside(f.cost, i)) continue;
+    if (d > 26 || d >= cost || !beside(f.cost, i, m.mapSize)) continue;
     if (foesNear(m, p, 8, 20 * SECOND).length > 0) continue;
     best = p; cost = d;
   }
@@ -131,8 +133,8 @@ function sendToWood(m: Mind, u: OwnView): boolean {
   return true;
 }
 /** Pääseekö ruudun viereen kotoa. */
-const beside = (cost: Int32Array, i: number): boolean =>
-  Math.min(cost[i - 1] ?? fieldLimit, cost[i + 1] ?? fieldLimit, cost[i - MAP_SIZE] ?? fieldLimit, cost[i + MAP_SIZE] ?? fieldLimit) < 500;
+const beside = (cost: Int32Array, i: number, N: number): boolean =>
+  Math.min(cost[i - 1] ?? fieldLimit, cost[i + 1] ?? fieldLimit, cost[i - N] ?? fieldLimit, cost[i + N] ?? fieldLimit) < 500;
 
 // ---- Rakentaminen ----
 
@@ -224,7 +226,7 @@ function forestAround(m: Mind, c: Vec): number {
   let n = 0;
   for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
     const x = Math.floor(c.x) + dx, y = Math.floor(c.y) + dy;
-    if (inMap(x, y) && m.land[idx(x, y)] === T.FOREST) n++;
+    if (inMap(x, y, m.mapSize) && m.land[idx(x, y, m.mapSize)] === T.FOREST) n++;
   }
   return n;
 }
@@ -234,9 +236,9 @@ function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: V
   const size = BUILDINGS[kind].size, half = size / 2, f = fieldFrom(m, 'home', m.home), found: { x: number; y: number; c: number }[] = [];
   for (let y = Math.max(1, Math.floor(near.y - r)); y <= near.y + r; y++) for (let x = Math.max(1, Math.floor(near.x - r)); x <= near.x + r; x++) {
     const c = { x: x + half, y: y + half };
-    if (failed.has(`${x}/${y}`) || !inMap(x + size, y + size)) continue;
+    if (failed.has(`${x}/${y}`) || !inMap(x + size, y + size, m.mapSize)) continue;
     if (m.mine && kind !== 'main' && m.main && blocksWork(m, c, half)) continue;
-    if (!roomy(m, x, y, size) || (m.main && distanceTo(f, c) > 48)) continue;
+    if (!roomy(m, x, y, size) || (m.main && distanceTo(f, c) > m.mapSize * 0.5)) continue;
     found.push({ x, y, c: cost(c) });
   }
   found.sort((a, b) => a.c - b.c);
@@ -257,8 +259,8 @@ function blocksWork(m: Mind, c: Vec, half: number): boolean {
 
 function roomy(m: Mind, x: number, y: number, size: number): boolean {
   for (let ty = y - 1; ty <= y + size; ty++) for (let tx = x - 1; tx <= x + size; tx++) {
-    if (!inMap(tx, ty)) return false;
-    const t = m.land[idx(tx, ty)], inside = tx >= x && ty >= y && tx < x + size && ty < y + size;
+    if (!inMap(tx, ty, m.mapSize)) return false;
+    const t = m.land[idx(tx, ty, m.mapSize)], inside = tx >= x && ty >= y && tx < x + size && ty < y + size;
     if (inside ? t !== T.GRASS : t === T.BUILDING || t === T.GATE || t === T.MINE) return false;
   }
   return true;

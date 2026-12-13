@@ -1,6 +1,6 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
 import { Container, Graphics } from 'pixi.js';
-import { ATTACK_AREA_RADIUS, type GameView, type RevealView, type Vec } from '../sim/types';
+import { ATTACK_AREA_RADIUS, MAP_SIZE, type GameView, type RevealView, type Vec } from '../sim/types';
 import { unitArt, type Art } from './art';
 import { spans } from './features';
 import { U } from './ground';
@@ -38,6 +38,7 @@ export class OrderLayer {
   private lieStamps: Stamps;
   private lieKey: RevealView | null = null;
   private lieZoom = 0;
+  private mapSize = MAP_SIZE;
 
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
@@ -47,6 +48,11 @@ export class OrderLayer {
     this.above.addChild(this.routes.top, this.lies, this.live, this.aimLayer);
     this.aim = new Stamps(art, this.aimLayer);
     this.lieStamps = new Stamps(art, lieImages);
+  }
+
+  setMapSize(n: number): void {
+    this.mapSize = n;
+    this.routes.setMapSize(n);
   }
 
   spell: SpellAim | null = null;
@@ -191,7 +197,7 @@ export class OrderLayer {
       ring(t.c, t.rad);
       const h = 5 * label * 0.35;
       const above = t.c.y - t.rad - h * 0.75;
-      st.put('stamp.lie', Math.max(2.5 * label, Math.min(96 - 2.5 * label, t.c.x)), above < 0.5 ? t.c.y + t.rad + h * 0.75 : above, label);
+      st.put('stamp.lie', Math.max(2.5 * label, Math.min(this.mapSize - 2.5 * label, t.c.x)), above < 0.5 ? t.c.y + t.rad + h * 0.75 : above, label);
     }
     st.end();
   }

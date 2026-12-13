@@ -4,7 +4,7 @@ import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
 import { BUILDINGS, FOOD_MAX } from '../sim/data';
-import type { BuildingKind, BuildingView, CommandSpec, Faction, Game, GameView, MineView, OwnView, PlaceResult, ProductKind, RouteView, SpellKind, Strength, UnitKind, Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RouteView, type SpellKind, type Strength, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
@@ -352,6 +352,7 @@ export class Match {
   openChat(): void { this.net?.tabs.write(); }
 
   get isOver(): boolean { return this.ended; }
+  private get mapSize(): number { return this.view.mapSize ?? (mapSizeOf(this.view.chart.terrain) || MAP_SIZE); }
   private get frozen(): boolean { return this.ended || this.view.spectating; }
   private donate(what: 'gold' | 'wood'): void {
     if (this.frozen) return;
@@ -597,14 +598,14 @@ export class Match {
 
   /** Ruudut, joihin rakennus tulisi nyt. Muurilla ne ovat vedon alusta hiireen. */
   private planAt(kind: BuildingKind, mouse: Vec): LinePlan {
-    const at = placementTile(kind, mouse);
+    const at = placementTile(kind, mouse, this.mapSize);
     return planLine(this.wallFrom ? wallLine(this.wallFrom, at) : [at], (t) => this.placeResult(kind, t),
       Math.max(1, affordable(unreserved(this.view.resources, this.collected), kind)));
   }
   /** Aavemainen rakennus seuraa hiirtä. */
   private updatePlacing(): void {
     if (!this.placing || !(this.input.hover || this.wallFrom) || this.menuOpen) { this.overlay.placing = null; this.line = null; return; }
-    const mouse = this.renderer.screenToTile(this.input.x, this.input.y), at = placementTile(this.placing, mouse);
+    const mouse = this.renderer.screenToTile(this.input.x, this.input.y), at = placementTile(this.placing, mouse, this.mapSize);
     const key = [this.placing, at.x, at.y, this.wallFrom?.x, this.wallFrom?.y, this.view.tick, this.collected.length].join();
     if (this.line && this.placedKey === key) return;
     this.placedKey = key;
@@ -621,7 +622,7 @@ export class Match {
   get isDrawing(): boolean { return this.wallFrom !== null; }
   /** Hiiri painettiin alas. Muuri jää odottamaan vetoa, muut sijoitetaan heti. */
   placeDown(sx: number, sy: number, shift: boolean): void {
-    if (this.placing === 'wall') this.wallFrom = placementTile('wall', this.renderer.screenToTile(sx, sy));
+    if (this.placing === 'wall') this.wallFrom = placementTile('wall', this.renderer.screenToTile(sx, sy), this.mapSize);
     else this.placeAt(sx, sy, shift);
   }
   placeUp(sx: number, sy: number, shift: boolean): void {
@@ -679,7 +680,7 @@ export class Match {
     const onward = this.continuesWall(intent);
     if (!onward && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
     const steps = onward && !shift && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
-    const specs = buildSpecs(this.units(), steps ?? [step], onward && !steps);
+    const specs = buildSpecs(this.units(), steps ?? [step], onward && !steps, this.mapSize);
     if (!specs.length) { this.audio.play('uiError'); this.hud.say(this.selected.size ? CANNOT[intent.type] ?? 'Valitut joukot eivät osaa taistella' : 'Valitse ensin joukkoja'); return; }
     if (intent.type === 'build' && intent.building === 'wall') this.wallPlan = [...this.wallPlan, ...buildTiles(intent)];
     if (intent.type === 'build' && intent.building === 'gate') this.wallGates = [...this.wallGates, intent.at];
@@ -734,7 +735,7 @@ export class Match {
     if (!this.collected.length) return;
     const steps = this.collected;
     this.cancelAim();
-    this.send(buildSpecs(this.units(), steps, true));
+    this.send(buildSpecs(this.units(), steps, true, this.mapSize));
   }
   clearQueue(): void { if (this.collected.length) this.cancelAim(); }
 
@@ -793,7 +794,7 @@ export class Match {
   private judge(sx: number, sy: number): Verdict | null {
     const mode = this.picking, p = this.renderer.screenToTile(sx, sy);
     if (!mode) return null;
-    return mode.type === 'cast' ? judgeCast(mode.spell, this.unitsAt(sx, sy), this.units(), this.view.tick, p, this.collected)
+    return mode.type === 'cast' ? judgeCast(mode.spell, this.unitsAt(sx, sy), this.units(), this.view.tick, p, this.collected, this.mapSize)
       : judgeRepair(buildingAt(this.view.buildings, p), unreserved(this.view.resources, this.collected));
   }
   /** Klikkaus, kun loitsulle tai korjaukselle etsitään kohdetta. Jos se ei kelpaa, syy lukee jo hiiren vieressä. */

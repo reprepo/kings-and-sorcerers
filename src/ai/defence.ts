@@ -72,8 +72,8 @@ function refuge(m: Mind, k: OwnView, close: Foe[], far: boolean): Vec {
   const f = fieldFrom(m, 'king', k), from = middle(close), troops = m.soldiers.filter((u) => u.live && gap(u, k) < 30), friend = troops.length > 2 ? middle(troops) : m.home;
   let best: Vec = m.home, score = -Infinity;
   for (let i = 0; i < 16; i++) for (const r of far ? [9, 14] : [5, 9]) {
-    const p = clampPoint({ x: k.x + cosine(i) * r, y: k.y + cosine(i + 12) * r });
-    const c = f.cost[tileAt(p)];
+    const p = clampPoint({ x: k.x + cosine(i) * r, y: k.y + cosine(i + 12) * r }, m.mapSize);
+    const c = f.cost[tileAt(p, m.mapSize)];
     if (c >= fieldLimit || c > r * 16) continue;
     const s = Math.min(gap(p, from), 16) - gap(p, friend) * (far ? 0.15 : 0.4);
     if (s > score) { best = p; score = s; }

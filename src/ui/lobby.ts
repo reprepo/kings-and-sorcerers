@@ -34,7 +34,7 @@ export class OnlineMenu {
     this.entry = new EntryCard(lobby, settings, onchange, back);
     this.room = new RoomCard(lobby, (faction) => { this.entry.setFaction(faction); });
     this.wait = h('div', { class: 'pergamentti kortti odotus', role: 'status' }, h('h1', {}, 'Verkkopeli'), this.waitText, this.waitHelp, button('Peru', () => lobby.leave()));
-    this.el = h('main', { class: 'ruutu alku', hidden: true }, this.entry.el, this.wait, this.room.el);
+    this.el = h('main', { class: 'ruutu verkko-ruutu', hidden: true }, this.entry.el, this.wait, this.room.el);
   }
   open(settings: Settings, code: string): void { this.el.hidden = false; this.entry.open(settings, code); this.update(this.lobby.state); }
   update(s: LobbyState): void {

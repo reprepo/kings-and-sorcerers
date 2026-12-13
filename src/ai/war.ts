@@ -1,6 +1,6 @@
 // Armeija: milloin lähdetään, mitä reittiä, miten piiritys etenee ja milloin vetäydytään.
 import { isMain } from '../sim/data';
-import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
+import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, toward, trace } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, lit, minute, noteAsked, order, powerOf, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { newsAge } from './scouting';
@@ -104,14 +104,14 @@ function launch(m: Mind, w: War, troops: OwnView[]): void {
 
 /** Reitin välipisteet. Vaaralliset ja epäluotettavat paikat kierretään. */
 function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
-  const risk = new Uint8Array(m.land.length), add = (p: Vec, r: number, by: number): void => {
-    for (let y = Math.max(0, Math.floor(p.y - r)); y <= Math.min(MAP_SIZE - 1, p.y + r); y++) for (let x = Math.max(0, Math.floor(p.x - r)); x <= Math.min(MAP_SIZE - 1, p.x + r); x++) {
-      const i = y * MAP_SIZE + x;
+  const N = m.mapSize, risk = new Uint8Array(m.land.length), add = (p: Vec, r: number, by: number): void => {
+    for (let y = Math.max(0, Math.floor(p.y - r)); y <= Math.min(N - 1, p.y + r); y++) for (let x = Math.max(0, Math.floor(p.x - r)); x <= Math.min(N - 1, p.x + r); x++) {
+      const i = y * N + x;
       if ((x + 0.5 - p.x) * (x + 0.5 - p.x) + (y + 0.5 - p.y) * (y + 0.5 - p.y) <= r * r) risk[i] = Math.min(200, risk[i] + by);
     }
   };
   const base = foeBase(m);
-  for (const f of foesNear(m, middle([from, to]), 99, 3 * MINUTE)) if (gap(f, base) > 14) add(f, 6, 3);
+  for (const f of foesNear(m, middle([from, to]), Math.ceil(N * 1.5), 3 * MINUTE)) if (gap(f, base) > 14) add(f, 6, 3);
   for (const b of m.foeBuildings.values()) if (isTower(b.kind)) add(centreOf(b), 8, 6);
   const doubtAge = m.skill.doubts ? 6 * MINUTE : 3 * MINUTE;
   for (const d of m.doubts) if (m.tick - d.tick < doubtAge) add(d.at, 4, m.skill.doubts ? 25 : 16);
@@ -119,11 +119,11 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
   const side = (w.launches % 2 === 0) === (w.flank < 0.5) ? 1 : -1, d = gap(m.home, base) || 1;
   const nx = (-(base.y - m.home.y) / d) * side, ny = ((base.x - m.home.x) / d) * side, weight = w.flank > 0.25 && w.flank < 0.75 ? 3 : 0;
   if (weight) for (let i = 0; i < risk.length; i++) {
-    const p = pointOf(i);
+    const p = pointOf(i, N);
     if ((p.x - m.home.x) * nx + (p.y - m.home.y) * ny > 0) risk[i] = Math.min(200, risk[i] + weight);
   }
   let tiles = trace(explore(m.land, from, risk), openNear(m.land, to));
-  if (tiles.length === 0 || gap(pointOf(tiles[tiles.length - 1]), to) > 6) {
+  if (tiles.length === 0 || gap(pointOf(tiles[tiles.length - 1], N), to) > 6) {
     // Kartan mukaan perille ei pääse lainkaan: ehkä silta on pyyhitty siitä pois. Muistetaan vanhat sillat.
     const old = m.land.slice();
     for (const t of m.bridges) if (!m.eyes[t]) old[t] = T.BRIDGE;
@@ -134,7 +134,7 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
   for (let i = 1, since = 0; i < end; i++) {
     since++;
     const before = !wet(i) && i + 3 < tiles.length && wet(i + 3) && !wet(i + 2), after = !wet(i) && i > 4 && wet(i - 4) && !wet(i - 3);
-    if (before || after || (since >= 11 && ![0, 1, 2, 3, 4].some((k) => wet(Math.min(i + k, tiles.length - 1)) || wet(Math.max(i - k, 0))))) { out.push(pointOf(tiles[i])); since = 0; }
+    if (before || after || (since >= 11 && ![0, 1, 2, 3, 4].some((k) => wet(Math.min(i + k, tiles.length - 1)) || wet(Math.max(i - k, 0))))) { out.push(pointOf(tiles[i], N)); since = 0; }
   }
   if (tiles.length > 0) out.push({ x: to.x, y: to.y });
   return out;
@@ -194,7 +194,7 @@ function detour(m: Mind, w: War, near: OwnView[], at: Vec): void {
 function leadMinis(m: Mind, minis: OwnView[], at: Vec, w: War): void {
   const ahead = w.phase === 'back' ? m.home : w.target ?? w.path[Math.min(w.leg, w.path.length - 1)] ?? foeBase(m);
   minis.forEach((u, i) => {
-    const hurt = u.hp < u.maxHp * 0.5, spot = clampPoint(toward(at, ahead, hurt ? -6 : w.phase === 'march' ? 0.5 : -2.5 - i * 1.5));
+    const hurt = u.hp < u.maxHp * 0.5, spot = clampPoint(toward(at, ahead, hurt ? -6 : w.phase === 'march' ? 0.5 : -2.5 - i * 1.5), m.mapSize);
     if (gap(u, spot) > (w.phase === 'march' && !hurt ? 6 : 2.5)) order(m, [u], 'move', [spot], { strength: 2, stance: 'whenAttacked' });
   });
 }
@@ -254,7 +254,7 @@ function nextTarget(m: Mind, w: War, at: Vec): { at: Vec; id?: number } | null {
   const spots: Vec[] = [base];
   for (const r of [11]) for (const [x, y] of [[1, 0], [0.7, 0.7], [0, 1], [-0.7, 0.7], [-1, 0], [-0.7, -0.7], [0, -1], [0.7, -0.7]]) {
     const p = { x: base.x + x * r, y: base.y + y * r };
-    if (p.x > 3 && p.y > 3 && p.x < MAP_SIZE - 3 && p.y < MAP_SIZE - 3) spots.push(p);
+    if (p.x > 3 && p.y > 3 && p.x < m.mapSize - 3 && p.y < m.mapSize - 3) spots.push(p);
   }
   for (const p of spots) if (lit(m, p, 1) && !w.searched.some((q) => gap(p, q) < 1)) w.searched.push(p);
   const next = least(spots.filter((p) => !w.searched.some((q) => gap(p, q) < 1)), (p) => gap(p, at) + gap(p, base) * 0.5);
@@ -268,8 +268,9 @@ function nextTarget(m: Mind, w: War, at: Vec): { at: Vec; id?: number } | null {
 function hunt(m: Mind, w: War, troops: OwnView[]): void {
   m.beaten = true;
   const field = explore(m.land, crowd(troops), null), base = foeBase(m), cells: Vec[] = [];
-  for (let y = 6; y < MAP_SIZE; y += 11) for (let x = 6; x < MAP_SIZE; x += 11) {
-    const p = { x: x + 0.5, y: y + 0.5 }, near = pointOf(openNear(m.land, p));
+  const step = Math.max(11, Math.round(m.mapSize / 8.7));
+  for (let y = 6; y < m.mapSize; y += step) for (let x = 6; x < m.mapSize; x += step) {
+    const p = { x: x + 0.5, y: y + 0.5 }, near = pointOf(openNear(m.land, p), m.mapSize);
     if (gap(near, p) < 5 && reaches(field, near) && gap(near, m.home) > 15 && !lit(m, near, 1)) cells.push(near);
   }
   const walkers = troops.filter((u) => u.kind !== 'catapult'), n = Math.max(1, Math.min(6, Math.floor(walkers.length / 4)));

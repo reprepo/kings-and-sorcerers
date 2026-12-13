@@ -10,7 +10,7 @@ import { findPath } from './path';
 import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, workRound } from './places';
 import { canDo, clampToMap, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
-  ALLY_LINK_RADIUS, COMMAND_RADIUS, DONATE_AMOUNT, MAP_SIZE, T, TPS, idx,
+  ALLY_LINK_RADIUS, COMMAND_RADIUS, DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
   type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
   type PlayerId, type QueueStep, type Resources, type RouteView, type Stance, type UnitKind, type UnitState, type UpgradeKind, type Vec,
 } from './types';
@@ -95,7 +95,7 @@ export function createBelief(me: PlayerId, chart: Chart): Belief {
   return {
     me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], allyLinked: false, allyChartVer: -1,
     routes: [], routeCache: createRouteCache(),
-    liveTerrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.UNKNOWN), liveTerrainVersion: 1,
+    liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
     enemies: [], enemyBuildings: [], trails: [], areas: [], hits: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
@@ -281,7 +281,7 @@ function dressUp(w: World, b: Belief, group: Ghost[], looks: UnitKind): void {
 /** Vaihe siistittynä, tai null, jos siinä ei ole järkeä sen mukaan, mitä pelaaja tietää. */
 function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before: QueueStep[]): QueueStep | null {
   if (one.kind === 'move' || one.kind === 'attack') {
-    const points = validPoints(one.points);
+    const points = validPoints(one.points, w.mapSize);
     return points.length > 0 ? { ...one, points } : null;
   }
   if (one.kind === 'cast') {
@@ -310,7 +310,7 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
 /** Missä loitsun kohde on pelaajan tiedon mukaan, tai null, jos siihen ei voi loitsia. Tuntematon tunnus ja väärä kohde ovat sama asia. */
 function spellTarget(b: Belief, { spell, targetId, points }: QueueStep): Vec | null {
   if (!spell || !Object.hasOwn(SPELLS, spell)) return null;
-  if (spell === 'fireball') return validPoints(points)[0] ?? null;
+  if (spell === 'fireball') return validPoints(points, mapSizeOf(b.liveTerrain))[0] ?? null;
   if (targetId === undefined) return null;
   if (spell !== 'mindControl') {
     const g = b.ghosts.get(targetId);
@@ -324,7 +324,7 @@ function spellTarget(b: Belief, { spell, targetId, points }: QueueStep): Vec | n
 /** Voiko rakennuksen sijoittaa tähän sen mukaan, mitä pelaaja tietää. */
 export const canPlace = (b: Belief, kind: BuildingKind, at: Vec): PlaceResult => canPlaceOn(planningMap(b), kind, at);
 
-const validPoints = (points: Vec[]): Vec[] => points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).map(clampToMap);
+const validPoints = (points: Vec[], N: number): Vec[] => points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => clampToMap(p, N));
 
 /**
  * Pelaajan kartta, jonka päällä on oikea maasto niissä ruuduissa, jotka ovat juuri nyt valossa: ne pelaaja näkee itse.
@@ -332,11 +332,12 @@ const validPoints = (points: Vec[]): Vec[] => points.filter((p) => Number.isFini
  */
 export function planningMap(b: Belief): Uint8Array {
   if (b.planning) return b.planning;
+  const N = mapSizeOf(b.liveTerrain);
   const map = b.chart.terrain.slice();
   for (const l of b.lights) {
-    for (let y = Math.max(0, Math.floor(l.y - l.r)); y <= Math.min(MAP_SIZE - 1, Math.floor(l.y + l.r)); y++) {
-      for (let x = Math.max(0, Math.floor(l.x - l.r)); x <= Math.min(MAP_SIZE - 1, Math.floor(l.x + l.r)); x++) {
-        const dx = x + 0.5 - l.x, dy = y + 0.5 - l.y, i = idx(x, y);
+    for (let y = Math.max(0, Math.floor(l.y - l.r)); y <= Math.min(N - 1, Math.floor(l.y + l.r)); y++) {
+      for (let x = Math.max(0, Math.floor(l.x - l.r)); x <= Math.min(N - 1, Math.floor(l.x + l.r)); x++) {
+        const dx = x + 0.5 - l.x, dy = y + 0.5 - l.y, i = idx(x, y, N);
         if (dx * dx + dy * dy <= l.r * l.r && b.liveTerrain[i] !== T.UNKNOWN) map[i] = b.liveTerrain[i];
       }
     }
@@ -345,7 +346,7 @@ export function planningMap(b: Belief): Uint8Array {
 }
 
 /** Reitin esikatselu ennen käskyä. */
-export const planRoute = (b: Belief, unitIds: number[], points: Vec[]): Vec[] => previewRoute(b, planningMap(b), unitIds, validPoints(points));
+export const planRoute = (b: Belief, unitIds: number[], points: Vec[]): Vec[] => previewRoute(b, planningMap(b), unitIds, validPoints(points, mapSizeOf(b.liveTerrain)));
 
 // ---- Joka askel ----
 
@@ -598,7 +599,7 @@ function collectSketches(w: World, b: Belief): void {
       // Omista rakennuksistaan pelaaja tietää itse, joten niiden päälle ei voi valehdella.
       for (const t of w.players[b.me].ours) b.chart.terrain[t] = groundOf(w, b)[t];
     }
-    u.sketch = emptyChart();
+    u.sketch = emptyChart(w.mapSize);
     u.safe = false;
     b.away.delete(u.id);
     if (got.changed) b.chartVersion++;
@@ -626,17 +627,17 @@ function lightTerrain(w: World, b: Belief): void {
   // Valossa kaatunut puu näkyy heti, pimeässä kaatunut vasta, kun paikka taas valaistaan.
   for (const { tile } of w.changed) {
     if (b.liveTerrain[tile] === ground[tile]) continue;
-    if (isLit(b, centreOfTile(tile), EDGE)) { b.liveTerrain[tile] = ground[tile]; news = true; }
+    if (isLit(b, centreOfTile(tile, w.mapSize), EDGE)) { b.liveTerrain[tile] = ground[tile]; news = true; }
   }
   if (news) b.liveTerrainVersion++;
 }
 
 function reveal(w: World, b: Belief, at: Vec, sight: number): boolean {
-  const r = sight + EDGE, ground = groundOf(w, b);
+  const N = w.mapSize, r = sight + EDGE, ground = groundOf(w, b);
   let news = false;
-  for (let y = Math.max(0, Math.floor(at.y - r)); y <= Math.min(MAP_SIZE - 1, Math.floor(at.y + r)); y++) {
-    for (let x = Math.max(0, Math.floor(at.x - r)); x <= Math.min(MAP_SIZE - 1, Math.floor(at.x + r)); x++) {
-      const dx = x + 0.5 - at.x, dy = y + 0.5 - at.y, i = idx(x, y);
+  for (let y = Math.max(0, Math.floor(at.y - r)); y <= Math.min(N - 1, Math.floor(at.y + r)); y++) {
+    for (let x = Math.max(0, Math.floor(at.x - r)); x <= Math.min(N - 1, Math.floor(at.x + r)); x++) {
+      const dx = x + 0.5 - at.x, dy = y + 0.5 - at.y, i = idx(x, y, N);
       if (b.liveTerrain[i] === ground[i] || dx * dx + dy * dy > r * r) continue;
       b.liveTerrain[i] = ground[i];
       news = true;
@@ -800,9 +801,10 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
       if (w.tick - b.siegeAlarmAt > ALARM_GAP) say(w, b, `Vihollinen hyökkää rakennuksen kimppuun: ${name.toLowerCase()}.`, 'bad', n.at);
       b.siegeAlarmAt = w.tick;
     } else if (n.kind === 'mineEmpty') {
-      const mt = mineAt(w, idx(Math.floor(n.at.x), Math.floor(n.at.y)));
+      const N = w.mapSize;
+      const mt = mineAt(w, idx(Math.floor(n.at.x), Math.floor(n.at.y), N));
       if (mt !== null) {
-        b.seenMines.set(mt, { tile: mt, x: mt % MAP_SIZE, y: Math.floor(mt / MAP_SIZE), gold: 0, workers: 0, tick: w.tick });
+        b.seenMines.set(mt, { tile: mt, x: mt % N, y: Math.floor(mt / N), gold: 0, workers: 0, tick: w.tick });
         if (b.toldEmptyMines.has(mt)) continue;
         b.toldEmptyMines.add(mt);
       }
@@ -830,9 +832,10 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
 function knownDistance(chart: Uint8Array, a: Vec, b: Vec): number {
   const direct = dist(a, b);
   if (direct < 4) return direct;
+  const N = mapSizeOf(chart);
   let sum = 0, prev = -1;
   for (const t of findPath(chart, a, b)) {
-    sum += prev >= 0 && t % MAP_SIZE !== prev % MAP_SIZE && Math.floor(t / MAP_SIZE) !== Math.floor(prev / MAP_SIZE) ? Math.SQRT2 : 1;
+    sum += prev >= 0 && t % N !== prev % N && Math.floor(t / N) !== Math.floor(prev / N) ? Math.SQRT2 : 1;
     prev = t;
   }
   return Math.max(sum, direct);

@@ -1,13 +1,14 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
 import type { AudioSettings } from '../audio/engine';
-import type { Faction, UnitKind } from '../sim/types';
+import type { Faction, MapSizeKey, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
-import { button, copyButton, h, setAttr, setText } from './dom';
+import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { SpeedPicker } from './hud';
-import { unitPicture } from './icons';
-import { formatTime } from './logic';
+import { icon, unitPicture } from './icons';
+import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
-import { OPPONENTS, type Opponent, type Settings } from './settings';
+import { MAP_SIZE_CHOICES, OPPONENTS, type Opponent, type Settings } from './settings';
+import type { ShowcaseInfo, ShowcaseMode } from './showcase';
 
 const STEPS: readonly [what: string, how: string][] = [
   ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille.'],
@@ -44,9 +45,9 @@ export function shortcuts(): HTMLElement {
   return h('details', {}, h('summary', {}, 'Pikanäppäimet (vapaaehtoisia)'), list('ohjeet', KEYS));
 }
 
-const CARDS: Record<Faction, { army: string; own: string; kinds: readonly UnitKind[] }> = {
-  brute: { army: 'Voimakkaat ja kalliit joukot', own: 'Lisäksi jätti ja flying wagon', kinds: ['swordsman', 'giant', 'flyingWagon'] },
-  noble: { army: 'Halvat ja heikommat joukot', own: 'Lisäksi vakooja ja M.O.L.E', kinds: ['swordsman', 'spy', 'mole'] },
+const CARDS: Record<Faction, { army: string; kinds: readonly UnitKind[] }> = {
+  brute: { army: 'Voimakkaat ja kalliit joukot', kinds: ['swordsman', 'giant', 'flyingWagon'] },
+  noble: { army: 'Halvat ja heikommat joukot', kinds: ['swordsman', 'spy', 'mole'] },
 };
 /** Kaksi korttia, joista toinen on aina valittuna. Vihollinen saa toisen. */
 export class FactionPicker {
@@ -57,7 +58,7 @@ export class FactionPicker {
     for (const f of ['brute', 'noble'] as const) {
       const c = CARDS[f], pictures = c.kinds.map((k) => unitPicture(k, f)).filter((e) => e !== null);
       const b = h('button', { type: 'button', class: 'puoli', onclick: () => onpick(f) },
-        h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.army), h('span', {}, c.own)),
+        h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.army)),
         ...(pictures.length ? [h('span', { class: 'kuvat' }, ...pictures)] : []));
       this.cards.set(f, b);
       this.el.append(b);
@@ -81,58 +82,367 @@ class OpponentPicker {
   set(v: Opponent): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
 }
 
+/** Kartan koon valinta yksinpeliin. */
+class MapSizePicker {
+  readonly el: HTMLElement;
+  private buttons = new Map<MapSizeKey, HTMLButtonElement>();
+  constructor(onpick: (m: MapSizeKey) => void) {
+    this.el = h('div', { class: 'ryhma karttakoko', role: 'group', 'aria-label': 'Kartan koko' });
+    for (const m of MAP_SIZE_CHOICES) {
+      const b = button(m.label, () => onpick(m.value), { cls: 'valinta' });
+      this.buttons.set(m.value, b);
+      this.el.append(b);
+    }
+  }
+  set(v: MapSizeKey): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+}
+
+type MenuModal = 'play' | 'help' | 'settings';
+
+const SHOWCASE_MODES: Record<ShowcaseMode, string> = {
+  full: 'Värinäkymä',
+  ink: 'Mustekartta',
+};
+
+const INTRO_TEXT =
+  'Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie lähetti.';
+
+function menuCrest(): HTMLElement {
+  const el = h('div', { class: 'alku-koriste', 'aria-hidden': 'true' });
+  el.innerHTML =
+    '<svg viewBox="0 0 220 26" width="220" height="26">' +
+    '<path d="M6 15h66M148 15h66" stroke="currentColor" stroke-width="1" opacity=".55" stroke-linecap="round"/>' +
+    '<path d="M77 15l4-3.2 4 3.2-4 3.2zM135 15l4-3.2 4 3.2-4 3.2z" fill="currentColor" opacity=".7"/>' +
+    '<path d="M94 20.5h32M96.5 18L94 9.5l8.5 4.8L110 5.5l7.5 8.8 8.5-4.8-2.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>' +
+    '<circle cx="94" cy="7.5" r="1.3" fill="currentColor"/>' +
+    '<circle cx="110" cy="3.6" r="1.6" fill="currentColor"/>' +
+    '<circle cx="126" cy="7.5" r="1.3" fill="currentColor"/>' +
+    '</svg>';
+  return el;
+}
+
+function menuRule(): HTMLElement {
+  const el = h('div', { class: 'alku-erotin', 'aria-hidden': 'true' });
+  el.innerHTML =
+    '<svg viewBox="0 0 220 12" width="220" height="12">' +
+    '<path d="M4 6h94M122 6h94" stroke="currentColor" stroke-width="1" opacity=".45" stroke-linecap="round"/>' +
+    '<path d="M110 1.5l4.5 4.5-4.5 4.5L105.5 6z" fill="currentColor" opacity=".75"/>' +
+    '</svg>';
+  return el;
+}
+
+export interface StartMenuCallbacks {
+  onchange: (s: Settings) => void;
+  onstart: (seed: string) => void;
+  ononline: () => void;
+  onNextScene?: () => void;
+  onViewChange?: (modalOpen: boolean) => void;
+}
+
 export class StartMenu {
   readonly el: HTMLElement;
   private seed: HTMLInputElement;
-  private picker: SpeedPicker;
+  private playSpeed: SpeedPicker;
+  private settingsSpeed: SpeedPicker;
   private opponent: OpponentPicker;
+  private mapSize: MapSizePicker;
   private faction: FactionPicker;
   private audioControls: AudioControls;
+  private playBtn: HTMLButtonElement;
   private start: HTMLButtonElement;
+  private helpCloseBtn: HTMLButtonElement;
+  private settingsCloseBtn: HTMLButtonElement;
   private error = h('p', { class: 'virhe', role: 'alert' });
+  private mainError = h('p', { class: 'virhe alku-virhe', role: 'alert' });
+  private sceneDetails: HTMLElement;
+  private sceneSeed = h('code');
+  private sceneMode = h('span', { class: 'tausta-tila' });
+  private nextSceneBtn: HTMLButtonElement;
+  private muteBtn: HTMLButtonElement;
+  private muteIcon = h('span', { class: 'kuvakepaikka' });
+  private modalOverlay: HTMLElement;
+  private modals: Record<MenuModal, HTMLElement>;
+  private activeModal: MenuModal | null = null;
+  private returnFocus: HTMLElement | null = null;
+  private onViewChange?: (modalOpen: boolean) => void;
 
-  constructor(private settings: Settings, onchange: (s: Settings) => void, onstart: (seed: string) => void, ononline: () => void) {
+  constructor(private settings: Settings, cb: StartMenuCallbacks) {
+    this.onViewChange = cb.onViewChange;
+    const setSpeed = (speed: number): void => {
+      this.settings = { ...this.settings, speed };
+      this.playSpeed.set(speed);
+      this.settingsSpeed.set(speed);
+      cb.onchange(this.settings);
+    };
+    const setAudio = (patch: Partial<AudioSettings>): void => {
+      this.settings = { ...this.settings, ...patch };
+      this.audioControls.sync(this.settings);
+      this.syncMuteButton(this.settings.muted);
+      cb.onchange(this.settings);
+    };
+
     this.seed = h('input', {
       id: 'seed', type: 'text', maxlength: '40', autocomplete: 'off', spellcheck: 'false',
       placeholder: 'tyhjä = arvotaan', value: settings.seed,
     });
-    this.seed.addEventListener('input', () => { this.settings = { ...this.settings, seed: this.seed.value }; onchange(this.settings); });
-    this.picker = new SpeedPicker((speed) => { this.settings = { ...this.settings, speed }; this.picker.set(speed); onchange(this.settings); });
-    this.picker.set(settings.speed);
-    this.opponent = new OpponentPicker((opponent) => { this.settings = { ...this.settings, opponent }; this.opponent.set(opponent); onchange(this.settings); });
-    this.opponent.set(settings.opponent);
-    this.faction = new FactionPicker((faction) => { this.settings = { ...this.settings, faction }; this.faction.set(faction); onchange(this.settings); });
-    this.faction.set(settings.faction);
-    this.audioControls = new AudioControls(settings, (patch) => {
-      this.settings = { ...this.settings, ...patch };
-      this.audioControls.sync(this.settings);
-      onchange(this.settings);
+    this.seed.addEventListener('input', () => {
+      this.settings = { ...this.settings, seed: this.seed.value };
+      cb.onchange(this.settings);
     });
-    this.start = h('button', { type: 'submit', class: 'paanappi' }, 'Aloita ottelu');
-    const form = h('form', {},
-      h('h2', {}, 'Ottelu'),
-      h('label', { for: 'seed' }, 'Seed'), this.seed,
-      h('p', { class: 'selitys' }, 'Samalla seedillä syntyy aina sama kartta.'),
-      h('span', { class: 'otsake' }, 'Vastustaja'), this.opponent.el,
-      h('p', { class: 'selitys' }, 'Tekoäly pelaa samoilla säännöillä kuin ihminen ja osaa myös huijata.'),
-      h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
-      h('span', { class: 'otsake' }, 'Äänet'), this.audioControls.el,
-      this.start, this.error,
-      button('Verkkopeli', ononline, { cls: 'verkkonappi' }), h('p', { class: 'selitys' }, 'Pelaa kaveria vastaan samassa verkossa.'), shortcuts(),
+    const rollSeed = button('Arvo', () => {
+      const next = randomSeed();
+      this.seed.value = next;
+      this.settings = { ...this.settings, seed: next };
+      cb.onchange(this.settings);
+      this.seed.focus();
+    }, { cls: 'seed-arvo', help: 'Arvo uusi kartan seed' });
+
+    this.playSpeed = new SpeedPicker(setSpeed);
+    this.settingsSpeed = new SpeedPicker(setSpeed);
+    this.playSpeed.set(settings.speed);
+    this.settingsSpeed.set(settings.speed);
+
+    this.opponent = new OpponentPicker((opponent) => {
+      this.settings = { ...this.settings, opponent };
+      this.opponent.set(opponent);
+      cb.onchange(this.settings);
+    });
+    this.opponent.set(settings.opponent);
+
+    this.mapSize = new MapSizePicker((mapSize) => {
+      this.settings = { ...this.settings, mapSize };
+      this.mapSize.set(mapSize);
+      cb.onchange(this.settings);
+    });
+    this.mapSize.set(settings.mapSize);
+
+    this.faction = new FactionPicker((faction) => {
+      this.settings = { ...this.settings, faction };
+      this.faction.set(faction);
+      cb.onchange(this.settings);
+    });
+    this.faction.set(settings.faction);
+
+    this.audioControls = new AudioControls(settings, setAudio);
+
+    // Päävalikon napit
+    this.playBtn = button('Pelaa', () => this.openModal('play', this.playBtn), { cls: 'valikko-nappi paanappi' });
+    const onlineBtn = button('Verkkopeli', () => cb.ononline(), { cls: 'valikko-nappi' });
+    const helpBtn = button('Näin pelaat', () => this.openModal('help', helpBtn), { cls: 'valikko-nappi' });
+    const settingsBtn = button('Asetukset', () => this.openModal('settings', settingsBtn), { cls: 'valikko-nappi' });
+
+    const hero = h('section', { class: 'alku-kehys', 'aria-label': 'Alkuvalikko' },
+      menuCrest(),
+      h('h1', {}, 'Kings and Sorcerers'),
+      h('p', { class: 'alku-alaotsikko' }, 'Rakenna valtakunta. Lähetä käskyt. Huijaa vihollista.'),
+      menuRule(),
+      h('nav', { class: 'paavalikko', 'aria-label': 'Päävalikko' },
+        this.playBtn,
+        onlineBtn,
+        helpBtn,
+        settingsBtn,
+      ),
+      this.mainError,
     );
-    form.addEventListener('submit', (e) => { e.preventDefault(); onstart(this.seed.value.trim()); });
-    this.el = h('main', { class: 'ruutu alku' },
-      h('div', { class: 'pergamentti kortti' },
-        h('h1', {}, 'Kings and Sorcerers'),
-        h('p', { class: 'johdanto' }, 'Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie lähetti.'),
-        h('h2', {}, 'Valitse puolesi'), this.faction.el,
-        h('div', { class: 'palstat' }, form, helpSection()),
-      ));
+
+    // Oikean alakulman elävän taustan pilleri
+    this.sceneDetails = h('span', { class: 'tausta-kuvaus', hidden: true },
+      h('span', { class: 'tausta-piste', 'aria-hidden': 'true' }),
+      h('span', { class: 'tausta-nimike' }, 'Kartta ', this.sceneSeed),
+      this.sceneMode,
+    );
+    this.nextSceneBtn = button('Vaihda näkymää', () => cb.onNextScene?.(), {
+      cls: 'tausta-nappi',
+      help: 'Vaihda taustan elävä näkymä uuteen karttaan',
+    });
+    this.nextSceneBtn.hidden = true;
+    this.muteBtn = h('button', {
+      type: 'button',
+      class: 'tausta-nappi tausta-aani',
+      onclick: () => setAudio({ muted: !this.settings.muted }),
+    }, this.muteIcon);
+    this.syncMuteButton(settings.muted);
+    const pill = h('aside', { class: 'tausta-tieto', 'aria-label': 'Taustanäkymä' },
+      this.sceneDetails,
+      this.nextSceneBtn,
+      this.muteBtn,
+    );
+
+    // 1) Uusi ottelu -modaali
+    this.start = h('button', { type: 'submit', class: 'paanappi' }, 'Aloita ottelu');
+    const playForm = h('form', { class: 'ottelu-lomake' },
+      h('div', { class: 'ottelu-puolet' },
+        h('span', { class: 'otsake' }, 'Valitse puolesi'),
+        this.faction.el,
+      ),
+      h('div', { class: 'ottelu-ruudukko' },
+        h('div', { class: 'ottelu-sarake' },
+          h('span', { class: 'otsake' }, 'Vastustaja'),
+          this.opponent.el,
+          h('p', { class: 'selitys' }, 'Tekoäly pelaa samoilla säännöillä kuin ihminen ja osaa myös huijata.'),
+          h('span', { class: 'otsake' }, 'Nopeus'),
+          this.playSpeed.el,
+        ),
+        h('div', { class: 'ottelu-sarake' },
+          h('span', { class: 'otsake' }, 'Kartan koko'),
+          this.mapSize.el,
+          h('p', { class: 'selitys' }, 'Hyvin suuri on pinta-alaltaan kaksinkertainen keskikokoon verrattuna.'),
+          h('label', { for: 'seed' }, 'Seed'),
+          h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
+          h('p', { class: 'selitys' }, 'Samalla seedillä syntyy aina sama kartta.'),
+        ),
+      ),
+      this.error,
+      h('div', { class: 'modaali-ala' },
+        button('Takaisin', () => this.closeModal()),
+        this.start,
+      ),
+    );
+    playForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      setText(this.error, '');
+      setText(this.mainError, '');
+      cb.onstart(this.seed.value.trim());
+    });
+    const playModal = h('div', {
+      class: 'pergamentti kortti modaali-kortti modaali-pelaa',
+      role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-pelaa', hidden: true,
+    },
+      h('div', { class: 'modaali-yla' },
+        h('h2', { id: 'modaali-otsikko-pelaa' }, 'Uusi ottelu'),
+        button('Takaisin', () => this.closeModal(), { cls: 'modaali-sulje' }),
+      ),
+      playForm,
+    );
+
+    // 2) Näin pelaat -modaali
+    this.helpCloseBtn = button('Sulje', () => this.closeModal(), { cls: 'modaali-sulje' });
+    const helpModal = h('div', {
+      class: 'pergamentti kortti modaali-kortti modaali-ohje',
+      role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-ohje', hidden: true,
+    },
+      h('div', { class: 'modaali-yla' },
+        h('h2', { id: 'modaali-otsikko-ohje' }, 'Näin pelaat'),
+        this.helpCloseBtn,
+      ),
+      h('div', { class: 'modaali-sisalto' },
+        h('p', { class: 'johdanto' }, INTRO_TEXT),
+        list('vaiheet', STEPS),
+        shortcuts(),
+      ),
+    );
+
+    // 3) Asetukset -modaali
+    this.settingsCloseBtn = button('Sulje', () => this.closeModal(), { cls: 'modaali-sulje' });
+    const settingsModal = h('div', {
+      class: 'pergamentti kortti modaali-kortti modaali-asetukset',
+      role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-asetukset', hidden: true,
+    },
+      h('div', { class: 'modaali-yla' },
+        h('h2', { id: 'modaali-otsikko-asetukset' }, 'Asetukset'),
+        this.settingsCloseBtn,
+      ),
+      h('div', { class: 'modaali-sisalto pino' },
+        h('span', { class: 'otsake' }, 'Äänet'),
+        this.audioControls.el,
+        h('span', { class: 'otsake' }, 'Oletusnopeus'),
+        this.settingsSpeed.el,
+        h('p', { class: 'selitys' }, 'Nopeutta voi vaihtaa myös kesken ottelun yläpalkista tai näppäimillä + ja −.'),
+      ),
+    );
+
+    this.modals = { play: playModal, help: helpModal, settings: settingsModal };
+    this.modalOverlay = h('div', { class: 'alku-modaali', hidden: true }, playModal, helpModal, settingsModal);
+    this.modalOverlay.addEventListener('click', (e) => {
+      if (e.target === this.modalOverlay) this.closeModal();
+    });
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.el.hidden && this.activeModal !== null) {
+        e.preventDefault();
+        this.closeModal();
+      }
+    });
+
+    this.el = h('main', { class: 'ruutu alku' }, hero, pill, this.modalOverlay);
   }
-  sync(s: Settings): void { this.settings = s; this.picker.set(s.speed); this.opponent.set(s.opponent); this.faction.set(s.faction); this.audioControls.sync(s); }
-  busy(on: boolean): void { this.start.disabled = on; setText(this.start, on ? 'Piirretään karttaa…' : 'Aloita ottelu'); }
-  fail(text: string): void { this.busy(false); setText(this.error, text); }
-  focus(): void { this.start.focus(); }
+
+  private syncMuteButton(muted: boolean): void {
+    this.muteIcon.replaceChildren(icon(muted ? 'soundOff' : 'soundOn'));
+    setAttr(this.muteBtn, 'aria-pressed', String(muted));
+    const label = muted ? 'Palauta äänet' : 'Mykistä äänet';
+    setAttr(this.muteBtn, 'aria-label', label);
+    setAttr(this.muteBtn, 'title', label);
+  }
+
+  private openModal(kind: MenuModal, trigger: HTMLElement): void {
+    const wasOpen = this.activeModal !== null;
+    this.returnFocus = trigger;
+    this.activeModal = kind;
+    setText(this.error, '');
+    setText(this.mainError, '');
+    for (const [k, el] of Object.entries(this.modals) as [MenuModal, HTMLElement][]) show(el, k === kind);
+    show(this.modalOverlay, true);
+    this.el.classList.add('modaali-auki');
+    if (!wasOpen) this.onViewChange?.(true);
+    if (kind === 'play') this.start.focus();
+    else if (kind === 'help') this.helpCloseBtn.focus();
+    else this.settingsCloseBtn.focus();
+  }
+
+  private closeModal(): void {
+    if (this.activeModal === null) return;
+    const back = this.returnFocus;
+    this.returnFocus = null;
+    this.showMain();
+    if (back && back.isConnected) back.focus();
+    else this.playBtn.focus();
+  }
+
+  showMain(): void {
+    const wasOpen = this.activeModal !== null;
+    this.activeModal = null;
+    for (const el of Object.values(this.modals)) show(el, false);
+    show(this.modalOverlay, false);
+    this.el.classList.remove('modaali-auki');
+    if (wasOpen) this.onViewChange?.(false);
+  }
+
+  setShowcase(info: ShowcaseInfo): void {
+    setText(this.sceneSeed, info.seed);
+    setText(this.sceneMode, SHOWCASE_MODES[info.mode]);
+    show(this.sceneDetails, true);
+    show(this.nextSceneBtn, true);
+  }
+
+  sync(s: Settings): void {
+    this.settings = s;
+    if (document.activeElement !== this.seed) this.seed.value = s.seed;
+    this.playSpeed.set(s.speed);
+    this.settingsSpeed.set(s.speed);
+    this.opponent.set(s.opponent);
+    this.mapSize.set(s.mapSize);
+    this.faction.set(s.faction);
+    this.audioControls.sync(s);
+    this.syncMuteButton(s.muted);
+  }
+
+  busy(on: boolean): void {
+    this.start.disabled = on;
+    setText(this.start, on ? 'Piirretään karttaa…' : 'Aloita ottelu');
+  }
+
+  fail(text: string): void {
+    this.busy(false);
+    setText(this.error, text);
+    setText(this.mainError, text);
+  }
+
+  focus(): void {
+    if (this.activeModal === 'play') this.start.focus();
+    else if (this.activeModal === 'help') this.helpCloseBtn.focus();
+    else if (this.activeModal === 'settings') this.settingsCloseBtn.focus();
+    else this.playBtn.focus();
+  }
 }
 
 export class PauseMenu {

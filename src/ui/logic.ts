@@ -107,8 +107,8 @@ export type Intent =
   | { type: 'burrow'; on: boolean }
   | { type: 'looks'; looks: UnitKind };
 
-export function clampToMap(p: Vec): Vec {
-  const c = (v: number): number => Math.min(MAP_SIZE - 0.5, Math.max(0.5, v));
+export function clampToMap(p: Vec, mapSize = MAP_SIZE): Vec {
+  const c = (v: number): number => Math.min(mapSize - 0.5, Math.max(0.5, v));
   return { x: c(p.x), y: c(p.y) };
 }
 

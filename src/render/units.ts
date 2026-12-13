@@ -1,7 +1,7 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { SPELLS } from '../sim/data';
-import { MAP_SIZE, MARK_FADE_TICKS, T, TPS, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { mapSizeOf, MARK_FADE_TICKS, T, TPS, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
@@ -281,10 +281,10 @@ function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly Bui
     }
     return best;
   }
-  const code = job === 'gold' ? T.MINE : T.FOREST, cx = Math.floor(u.x), cy = Math.floor(u.y);
-  for (let y = Math.max(0, cy - 2); y <= Math.min(MAP_SIZE - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(MAP_SIZE - 1, cx + 2); x++) {
+  const n = mapSizeOf(tiles), code = job === 'gold' ? T.MINE : T.FOREST, cx = Math.floor(u.x), cy = Math.floor(u.y);
+  for (let y = Math.max(0, cy - 2); y <= Math.min(n - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(n - 1, cx + 2); x++) {
     const q = Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y);
-    if (tiles[y * MAP_SIZE + x] === code && q < d) { d = q; best = { x: x + 0.5, y: y + 0.5 }; }
+    if (tiles[y * n + x] === code && q < d) { d = q; best = { x: x + 0.5, y: y + 0.5 }; }
   }
   return best;
 }

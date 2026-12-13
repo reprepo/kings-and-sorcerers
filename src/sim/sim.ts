@@ -104,7 +104,7 @@ function trainUnits(w: World): void {
     const b = w.players[from.owner].belief;
     const u = addUnit(w, from.owner, kind, exitSpot(w, from), b ? planningMap(b).slice() : undefined);
     stampBuildings(w, u);
-    if (sketches(kind)) u.sketch = emptyChart();
+    if (sketches(kind)) u.sketch = emptyChart(w.mapSize);
     if (kind !== 'worker') continue;
     const mine = nearestMine(w, u);
     if (mine !== null) u.gather = { kind: 'gold', tile: mine };

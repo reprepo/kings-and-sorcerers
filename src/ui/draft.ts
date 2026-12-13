@@ -1,6 +1,6 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
 import { BUILDINGS, TRAINING } from '../sim/data';
-import { idx, inMap, MAP_SIZE, T } from '../sim/types';
+import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
 import { buildingAt, placementTile } from './economy';
 import { KIND_ORDER } from './logic';
@@ -24,33 +24,35 @@ export const HOUSE_KINDS = Object.keys(BUILDINGS) as BuildingKind[];
 
 // ---- Sivellin ----
 /** Siveltimen ruudut hiiren ympärillä. Kartan ulkopuoli jää pois. */
-export function brushTiles(p: Vec, size: 1 | 3): number[] {
+export function brushTiles(p: Vec, size: 1 | 3, mapSize = MAP_SIZE): number[] {
   const out: number[] = [], r = (size - 1) / 2, cx = Math.floor(p.x), cy = Math.floor(p.y);
-  for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (inMap(x, y)) out.push(idx(x, y));
+  for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (inMap(x, y, mapSize)) out.push(idx(x, y, mapSize));
   return out;
 }
 /** Ruudut, joiden yli sivellin kulki kahden hiiren kohdan välillä. Nopeakaan veto ei jätä aukkoja. */
-export function strokeTiles(from: Vec, to: Vec, size: 1 | 3): number[] {
+export function strokeTiles(from: Vec, to: Vec, size: 1 | 3, mapSize = MAP_SIZE): number[] {
   const t = (p: Vec): Vec => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
-  return [...new Set(wallLine(t(from), t(to)).flatMap((c) => brushTiles(c, size)))];
+  return [...new Set(wallLine(t(from), t(to)).flatMap((c) => brushTiles(c, size, mapSize)))];
 }
 
 // ---- Luonnos kartalla ----
-const footprint = (b: { x: number; y: number; size: number }): number[] => {
+const footprint = (b: { x: number; y: number; size: number }, mapSize = MAP_SIZE): number[] => {
   const out: number[] = [];
-  for (let y = b.y; y < b.y + b.size; y++) for (let x = b.x; x < b.x + b.size; x++) out.push(idx(x, y));
+  for (let y = b.y; y < b.y + b.size; y++) for (let x = b.x; x < b.x + b.size; x++) out.push(idx(x, y, mapSize));
   return out;
 };
 /** Maalattavat ruudut: rakennusten alle ei maalata, eikä ruutuun, jossa on jo sama maasto. */
 export function paintable(chart: Chart, tiles: readonly number[], value: number): number[] {
+  const size = mapSizeOf(chart.terrain) || MAP_SIZE;
   const houses = [...chart.buildings.values()];
-  return tiles.filter((i) => chart.terrain[i] !== value && !buildingAt(houses, { x: i % MAP_SIZE + 0.5, y: Math.floor(i / MAP_SIZE) + 0.5 }));
+  return tiles.filter((i) => chart.terrain[i] !== value && !buildingAt(houses, { x: i % size + 0.5, y: Math.floor(i / size) + 0.5 }));
 }
 
 /** Piirros, jossa luonnoksen vaiheet näkyvät. Alkuperäinen ei muutu. */
 export function applyDraft(base: Chart, actions: readonly Action[], tick: number): Chart {
+  const size = mapSizeOf(base.terrain) || MAP_SIZE;
   const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings), mines: base.mines.map((m) => ({ ...m })) };
-  const ground = (b: { x: number; y: number; size: number }): void => { for (const i of footprint(b)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = T.GRASS; };
+  const ground = (b: { x: number; y: number; size: number }): void => { for (const i of footprint(b, size)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = T.GRASS; };
   for (const a of actions) switch (a.type) {
     case 'paint': for (const i of a.tiles) out.terrain[i] = a.value; break;
     case 'addMark': out.marks.set(a.id, { id: a.id, kind: a.kind, x: a.x, y: a.y, tick }); break;
@@ -88,7 +90,7 @@ export const manaFail = (cost: number, mana: number | null): string | null =>
 
 /** Rakennuksen vasen yläruutu hiiren kohdalla ja syy, jos paikka ei kelpaa. */
 export function houseSpot(chart: Chart, kind: BuildingKind, mouse: Vec): { at: Vec; fail: string | null } {
-  const at = placementTile(kind, mouse), { size } = BUILDINGS[kind];
+  const at = placementTile(kind, mouse, mapSizeOf(chart.terrain) || MAP_SIZE), { size } = BUILDINGS[kind];
   const hit = [...chart.buildings.values()].some((b) => at.x < b.x + b.size && b.x < at.x + size && at.y < b.y + b.size && b.y < at.y + size);
   return { at, fail: hit ? 'Tässä on jo rakennus' : null };
 }

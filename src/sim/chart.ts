@@ -1,10 +1,10 @@
-import { MAP_SIZE, T, idx, inMap, type Chart } from './types';
+import { MAP_SIZE, T, idx, inMap, mapSizeOf, type Chart } from './types';
 
-export function emptyChart(): Chart {
-  const size = MAP_SIZE * MAP_SIZE;
+export function emptyChart(size = MAP_SIZE): Chart {
+  const area = size * size;
   return {
-    terrain: new Uint8Array(size).fill(T.UNKNOWN),
-    seenAt: new Int32Array(size).fill(-1),
+    terrain: new Uint8Array(area).fill(T.UNKNOWN),
+    seenAt: new Int32Array(area).fill(-1),
     marks: new Map(),
     buildings: new Map(),
     mines: [],
@@ -14,14 +14,15 @@ export function emptyChart(): Chart {
 /** Piirtää oikean maaston ympyrään (ruudun keskipiste ratkaisee). Palauttaa, muuttuiko maasto. */
 export function drawDisc(chart: Chart, truth: Uint8Array, x: number, y: number, r: number, tick: number): boolean {
   let changed = false;
-  const y1 = Math.min(MAP_SIZE - 1, Math.floor(y + r));
-  const x1 = Math.min(MAP_SIZE - 1, Math.floor(x + r));
+  const N = mapSizeOf(chart.terrain);
+  const y1 = Math.min(N - 1, Math.floor(y + r));
+  const x1 = Math.min(N - 1, Math.floor(x + r));
   for (let ty = Math.max(0, Math.floor(y - r)); ty <= y1; ty++) {
     const dy = ty + 0.5 - y;
     for (let tx = Math.max(0, Math.floor(x - r)); tx <= x1; tx++) {
       const dx = tx + 0.5 - x;
       if (dx * dx + dy * dy > r * r) continue;
-      const i = idx(tx, ty);
+      const i = idx(tx, ty, N);
       if (chart.terrain[i] !== truth[i]) { chart.terrain[i] = truth[i]; changed = true; }
       chart.seenAt[i] = tick;
     }
@@ -31,8 +32,9 @@ export function drawDisc(chart: Chart, truth: Uint8Array, x: number, y: number, 
 
 /** Milloin kartan tekijä näki paikan viimeksi. -1 = ei koskaan. */
 const seenAtPoint = (chart: Chart, x: number, y: number): number => {
+  const N = mapSizeOf(chart.terrain);
   const tx = Math.floor(x), ty = Math.floor(y);
-  return inMap(tx, ty) ? chart.seenAt[idx(tx, ty)] : -1;
+  return inMap(tx, ty, N) ? chart.seenAt[idx(tx, ty, N)] : -1;
 };
 
 /**

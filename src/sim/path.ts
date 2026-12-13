@@ -1,7 +1,5 @@
-import { MAP_SIZE, T, inMap, passable, type Vec } from './types';
+import { MAP_SIZE, T, inMap, mapSizeOf, passable, type Vec } from './types';
 
-const N = MAP_SIZE;
-const N2 = N * N;
 const UNKNOWN_COST = 1.25;
 const BREACH_COST = 25;   // rakennuksen läpi murtautuva kiertää mieluummin näin monta ruutua
 const BODY = 0.3; // puolikas joukon leveydestä
@@ -21,22 +19,34 @@ export const openTo = (way: Way, t: number): boolean => OPEN[way][t] === 1;
 
 /** Voiko joukko uskoa pääsevänsä ruutuun: kuljettava tai tuntematon. */
 export function walkable(nav: Uint8Array, x: number, y: number, way: Way = 'walk'): boolean {
-  return inMap(x, y) && OPEN[way][nav[y * N + x]] === 1;
+  const N = mapSizeOf(nav);
+  return inMap(x, y, N) && OPEN[way][nav[y * N + x]] === 1;
 }
 
-const clampTile = (v: number): number => Math.max(0, Math.min(N - 1, Math.floor(v)));
+const clampTile = (v: number, N: number): number => Math.max(0, Math.min(N - 1, Math.floor(v)));
 
 // ---- A* ----
 // Työtaulukot ovat yhteisiä kaikille hauille. mark kertoo, onko ruudun tieto tältä hakukerralta.
-const g = new Float64Array(N2);
-const f = new Float64Array(N2);
-const parent = new Int32Array(N2);
-const mark = new Uint32Array(N2);
-const heapPos = new Int32Array(N2); // paikka keossa, -1 = käsitelty
-const heap = new Int32Array(N2);
+let g = new Float64Array(MAP_SIZE * MAP_SIZE);
+let f = new Float64Array(MAP_SIZE * MAP_SIZE);
+let parent = new Int32Array(MAP_SIZE * MAP_SIZE);
+let mark = new Uint32Array(MAP_SIZE * MAP_SIZE);
+let heapPos = new Int32Array(MAP_SIZE * MAP_SIZE); // paikka keossa, -1 = käsitelty
+let heap = new Int32Array(MAP_SIZE * MAP_SIZE);
 let heapSize = 0;
 let round = 0;
 let searched = 0;
+
+function ensureBuffers(n2: number): void {
+  if (n2 <= g.length) return;
+  g = new Float64Array(n2);
+  f = new Float64Array(n2);
+  parent = new Int32Array(n2);
+  mark = new Uint32Array(n2);
+  heapPos = new Int32Array(n2);
+  heap = new Int32Array(n2);
+  round = 0;
+}
 /** Montako ruutua viimeisin haku kävi läpi. Hakujen työmäärää voi näin rajata ilman kelloa. */
 export const searchCost = (): number => searched;
 
@@ -74,13 +84,14 @@ function popMin(): number {
 }
 
 /** Lähin kuljettava ruutu. Tasatilanteessa lähtöpistettä (sx, sy) lähempi. -1, jos ei ole yhtään. */
-function nearestWalkable(nav: Uint8Array, x: number, y: number, sx: number, sy: number, way: Way): number {
+function nearestWalkable(nav: Uint8Array, x: number, y: number, sx: number, sy: number, way: Way, N: number): number {
+  const open = OPEN[way];
   let best = -1, bestD = Infinity, bestS = Infinity;
   for (let r = 0; r < N && r * r <= bestD; r++) {
     for (let ty = Math.max(0, y - r); ty <= Math.min(N - 1, y + r); ty++) {
       const step = Math.abs(ty - y) === r || r === 0 ? 1 : 2 * r; // vain neliön kehä
       for (let tx = x - r; tx <= x + r; tx += step) {
-        if (!walkable(nav, tx, ty, way)) continue;
+        if (!inMap(tx, ty, N) || open[nav[ty * N + tx]] !== 1) continue;
         const d = (tx - x) * (tx - x) + (ty - y) * (ty - y);
         const s = (tx - sx) * (tx - sx) + (ty - sy) * (ty - sy);
         if (d < bestD || (d === bestD && s < bestS)) { best = ty * N + tx; bestD = d; bestS = s; }
@@ -95,21 +106,23 @@ function nearestWalkable(nav: Uint8Array, x: number, y: number, sx: number, sy: 
  * Jos maaliin ei pääse, reitti vie saavutettavaan ruutuun, joka on lähinnä maalia.
  */
 export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk'): number[] {
+  const N = mapSizeOf(nav), N2 = N * N;
   const open = OPEN[way];
   searched = 0;
-  const sx = clampTile(from.x), sy = clampTile(from.y);
-  const wantX = clampTile(to.x), wantY = clampTile(to.y);
+  const sx = clampTile(from.x, N), sy = clampTile(from.y, N);
+  const wantX = clampTile(to.x, N), wantY = clampTile(to.y, N);
   const start = sy * N + sx;
   if (start === wantY * N + wantX) return [];
   if (way === 'fly') return [wantY * N + wantX]; // suoraan kaiken yli
 
   // Haku tähtää suoraan lähimpään kuljettavaan ruutuun, jotta koko karttaa ei tarvitse käydä läpi.
-  let goal = nearestWalkable(nav, wantX, wantY, sx, sy, way);
+  let goal = nearestWalkable(nav, wantX, wantY, sx, sy, way, N);
   const away = (x: number, y: number): number => (x - wantX) * (x - wantX) + (y - wantY) * (y - wantY);
   if (goal < 0 || away(sx, sy) <= away(goal % N, Math.floor(goal / N))) goal = start;
   if (goal === start) return [];
   const gx = goal % N, gy = Math.floor(goal / N);
 
+  ensureBuffers(N2);
   if (++round > 0xfffffffe) { mark.fill(0); round = 1; }
   heapSize = 0;
   mark[start] = round;
@@ -157,6 +170,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk')
 /** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. */
 export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk'): boolean {
   if (way === 'fly') return true;
+  const N = mapSizeOf(nav), open = OPEN[way];
   const r = BODY - 1e-9; // reunan hipaisu ei ole osuma
   const dx = b.x - a.x, dy = b.y - a.y;
   const y0 = Math.floor(Math.min(a.y, b.y) - r), y1 = Math.floor(Math.max(a.y, b.y) + r);
@@ -172,7 +186,7 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk'): b
     const xa = a.x + dx * t0, xb = a.x + dx * t1;
     const x1 = Math.floor(Math.max(xa, xb) + r);
     for (let tx = Math.floor(Math.min(xa, xb) - r); tx <= x1; tx++) {
-      if (!walkable(nav, tx, ty, way)) return false;
+      if (!inMap(tx, ty, N) || open[nav[ty * N + tx]] !== 1) return false;
     }
   }
   return true;
@@ -183,8 +197,9 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk'): b
  * Jos yhtenäinen alue loppuu kesken, samat paikat toistuvat.
  */
 export function slotsAround(nav: Uint8Array, center: Vec, count: number): Vec[] {
-  const cx = clampTile(center.x), cy = clampTile(center.y);
-  const first = nearestWalkable(nav, cx, cy, cx, cy, 'walk');
+  const N = mapSizeOf(nav);
+  const cx = clampTile(center.x, N), cy = clampTile(center.y, N);
+  const first = nearestWalkable(nav, cx, cy, cx, cy, 'walk', N);
   const slots: Vec[] = [];
   if (count <= 0) return slots;
   if (first < 0) return Array.from({ length: count }, () => ({ x: cx + 0.5, y: cy + 0.5 }));
@@ -204,7 +219,7 @@ export function slotsAround(nav: Uint8Array, center: Vec, count: number): Vec[] 
     if (nav[y * N + x] !== T.GATE || slots.length === 0) slots.push({ x: x + 0.5, y: y + 0.5 }); // portti jää vapaaksi, ellei sitä pyydetä
     for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
       const i = ny * N + nx;
-      if (!walkable(nav, nx, ny) || seen.has(i)) continue;
+      if (!inMap(nx, ny, N) || OPEN.walk[nav[i]] !== 1 || seen.has(i)) continue;
       seen.add(i);
       frontier.push(i);
     }

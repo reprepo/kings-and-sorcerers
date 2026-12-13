@@ -1,7 +1,7 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
 import { isBuildingUpgrade } from './data';
 import { findPath, lineClear } from './path';
-import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS, type Vec } from './types';
+import { ATTACK_AREA_RADIUS, TPS, mapSizeOf, type Vec } from './types';
 import { STATS, TOWERS, isArmed, sketches, wayOf } from './units';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot } from './places';
@@ -153,12 +153,13 @@ function reachable(u: Unit, t: Unit): boolean {
   if (lineClear(u.nav, u, t, way)) return true;
   const path = findPath(u.nav, u, t, way);
   if (path.length === 0) return false;
+  const N = mapSizeOf(u.nav);
   for (let i = 0; i < path.length && i < MAX_CHASE_PATH; i++) {
-    if (dist(tileCentre(path[i]), t) <= range) return true;
+    if (dist(tileCentre(path[i], N), t) <= range) return true;
   }
   return false;
 }
-const tileCentre = (t: number): Vec => ({ x: (t % MAP_SIZE) + 0.5, y: Math.floor(t / MAP_SIZE) + 0.5 });
+const tileCentre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 
 function approachAndStrike(w: World, u: Unit, t: Unit): void {
   if (dist(u, t) <= STATS[u.kind].range) {

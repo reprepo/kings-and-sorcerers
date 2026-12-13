@@ -10,7 +10,7 @@ import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { ringOf } from './places';
-import { T, TPS, type BuildingKind, type Faction, type MatchSetup, type Team, type UnitKind, type Vec } from './types';
+import { MAP_SIZE, T, TPS, type BuildingKind, type Faction, type MatchSetup, type Team, type UnitKind, type Vec } from './types';
 import { addUnit, createWorld, dist, rivalsOf, type Player, type Unit, type World } from './world';
 
 const START_CHART_RADIUS = 13;
@@ -25,8 +25,8 @@ const PATROL: UnitKind[] = ['swordsman', 'swordsman', 'archer'];
 export interface Scenario { world: World; scripts: Script[]; envoys: Envoy[] }
 
 /** Harjoitusottelu: yksi pelaaja scriptiä vastaan, ja palaavan scoutin piirros on väärennetty. */
-export const practice = (seed: string, faction: Faction = 'brute'): MatchSetup => ({
-  seed, forgedStart: true,
+export const practice = (seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE): MatchSetup => ({
+  seed, mapSize, forgedStart: true,
   players: [{ faction, team: 0, control: 'seat' }, { faction: faction === 'brute' ? 'noble' : 'brute', team: 1, control: 'script' }],
 });
 
@@ -38,7 +38,7 @@ export function createScenario(setup: MatchSetup): Scenario {
   const duel = setup.players.length === 2 && t0 === 1 && t1 === 1;
   const teams = setup.players.length === 4 && t0 === 2 && t1 === 2 && setup.players.every((p) => p.control === 'seat');
   if (!duel && !teams) throw new Error('Ottelussa pitää olla joko 1 vs. 1 tai 2 vs. 2 pelaajaa.');
-  const map = generateMap(setup.seed, teams);
+  const map = generateMap(setup.seed, teams, setup.mapSize ?? MAP_SIZE);
   const rng = new Rng(`${setup.seed}/ottelu`);
   for (let i = 0; i < map.terrain.length; i++) if (map.terrain[i] === T.KEEP) map.terrain[i] = T.GRASS; // linnan paikalle nousee päärakennus
   const teamSlot = [0, 0];
@@ -53,7 +53,7 @@ export function createScenario(setup: MatchSetup): Scenario {
   // Paikalla istuvalla on vain kuningas, varat ja kartta aloituspaikan ympäristöstä.
   for (const p of seats) {
     p.gold = START.gold; p.wood = START.wood;
-    const chart = emptyChart();
+    const chart = emptyChart(w.mapSize);
     drawDisc(chart, w.ground[p.team], p.base.x, p.base.y, START_CHART_RADIUS, 0);
     p.king = addUnit(w, p.id, 'commander', p.base, chart.terrain.slice());
     p.belief = createBelief(p.id, chart);
@@ -141,7 +141,7 @@ function freeSpot(w: World, ground: Uint8Array, kind: BuildingKind, at: Vec): Ve
   for (let y = at.y - 4; y <= at.y + 4; y++) for (let x = at.x - 4; x <= at.x + 4; x++) {
     const d = dist({ x, y }, at), size = BUILDINGS[kind].size;
     // Rakennusten väliin jää kulkutie.
-    const roomy = canPlaceOn(ground, kind, { x, y }) === 'ok' && ringOf({ x, y, size }).every((t) => w.occupied[t] === 0 && ground[t] !== T.MINE);
+    const roomy = canPlaceOn(ground, kind, { x, y }) === 'ok' && ringOf({ x, y, size }, 1, w.mapSize).every((t) => w.occupied[t] === 0 && ground[t] !== T.MINE);
     if (d < bestD && roomy) { best = { x, y }; bestD = d; }
   }
   return best;

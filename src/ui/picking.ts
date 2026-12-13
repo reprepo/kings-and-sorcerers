@@ -1,6 +1,6 @@
 // Loitsun ja korjaamisen kohteen valinta: mitä klikkaus tekisi ja mitä hiiren vieressä lukee. Puhdas logiikka, ei DOMia.
 import { FIREBALL, SPELLS } from '../sim/data';
-import type { BuildingView, OwnView, Resources, SpellKind, Vec } from '../sim/types';
+import { MAP_SIZE, type BuildingView, type OwnView, type Resources, type SpellKind, type Vec } from '../sim/types';
 import { footprintCenter, isDamaged, repairCost, shortage } from './economy';
 import { clampToMap, type StepIntent } from './logic';
 import { castLines, pickCaster, spellCost, spellFail, type SpellTarget } from './magic';
@@ -22,9 +22,9 @@ export function reservedMana(steps: readonly Step[]): Map<number, number> {
 }
 
 /** under = joukot hiiren kohdalla lähin ensin. Tungoksessa loitsu osuu lähimpään, johon se tehoaa. */
-export function judgeCast(spell: SpellKind, under: readonly SpellTarget[], units: readonly OwnView[], tick: number, mouse: Vec, steps: readonly Step[] = []): Verdict {
+export function judgeCast(spell: SpellKind, under: readonly SpellTarget[], units: readonly OwnView[], tick: number, mouse: Vec, steps: readonly Step[] = [], mapSize = MAP_SIZE): Verdict {
   if (spell === 'fireball') {
-    const at = clampToMap(mouse), mana = SPELLS.fireball.mana;
+    const at = clampToMap(mouse, mapSize), mana = SPELLS.fireball.mana;
     const caster = pickCaster(units, at, mana, tick, reservedMana(steps));
     const ok = !!caster?.enough;
     return {

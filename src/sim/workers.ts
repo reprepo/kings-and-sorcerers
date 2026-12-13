@@ -4,7 +4,7 @@ import { BUILDINGS, MINE_WORKERS, isMain } from './data';
 import { changeTerrain, follow, halt, plan } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, walkable } from './path';
-import { MAP_SIZE, T, TPS, idx, type Team, type Vec } from './types';
+import { T, TPS, idx, type Team, type Vec } from './types';
 import { STATS, TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
 import { dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
@@ -22,7 +22,7 @@ const DANGER = 4;                        // näin lähellä oleva aseistettu vih
 const CALM_TICKS = 5 * TPS;              // töihin palataan, kun vihollisia ei ole näkynyt näin pitkään aikaan
 const MINE_NEAR = 30;                    // uusi työläinen ei lähde tätä kauemmas kaivokselle
 
-const resourceRect = (g: Gather): Rect => tileRect(g.tile, g.kind === 'gold' ? 2 : 1);
+const resourceRect = (g: Gather, N: number): Rect => tileRect(g.tile, g.kind === 'gold' ? 2 : 1, N);
 
 // ---- Kohteen valinta ----
 
@@ -31,7 +31,7 @@ export function mineByTile(w: World, tile: number): Mine | null {
 }
 
 export function mineAt(w: World, tile: number): number | null {
-  const p = centreOfTile(tile);
+  const p = centreOfTile(tile, w.mapSize);
   const m = w.mines.find((o) => inRect(p, { x: o.x, y: o.y, size: 2 }));
   return m ? m.tile : null;
 }
@@ -91,18 +91,19 @@ export function nearestMine(w: World, u: Unit): number | null {
 
 /** Lähin puu, jonka viereen pääsee paikasta from kävellen. Muiden hakkaamia puita vältetään. */
 export function nearestTree(w: World, u: Unit, from: Vec): number | null {
+  const N = w.mapSize;
   const taken = new Map<number, number>();
   for (const o of w.units) if (o.id !== u.id && o.team === u.team && o.gather?.kind === 'wood') taken.set(o.gather.tile, (taken.get(o.gather.tile) ?? 0) + 1);
-  const start = tileOf(from);
+  const start = tileOf(from, N);
   const steps = new Map<number, number>([[start, 0]]);
   let best: number | null = null, bestCost = Infinity;
   // Leveyshaku: steps kasvaa järjestyksessä, joten haku loppuu, kun lähempää ei enää voi löytyä.
   for (const [t, d] of steps) {
     if (d >= bestCost || steps.size > TREE_SEARCH) break;
-    const x = t % MAP_SIZE, y = Math.floor(t / MAP_SIZE);
+    const x = t % N, y = Math.floor(t / N);
     for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-      if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
-      const n = idx(nx, ny);
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+      const n = idx(nx, ny, N);
       if (u.nav[n] === T.FOREST) {
         const cost = d + TREE_CROWD * (taken.get(n) ?? 0);
         if (cost < bestCost) { best = n; bestCost = cost; }
@@ -114,7 +115,8 @@ export function nearestTree(w: World, u: Unit, from: Vec): number | null {
 
 /** Käsketyn puun lähistöltä oma puu, jotta joukko ei kasaannu samaan ruutuun. */
 export function chooseTree(w: World, u: Unit, tile: number): number | null {
-  const x = tile % MAP_SIZE, y = Math.floor(tile / MAP_SIZE);
+  const N = w.mapSize;
+  const x = tile % N, y = Math.floor(tile / N);
   let best: Vec | null = null, bestD = Infinity;
   for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
     if (!walkable(u.nav, x + dx, y + dy)) continue;
@@ -127,7 +129,7 @@ export function chooseTree(w: World, u: Unit, tile: number): number | null {
 /** Paikka, johon keruukäskyn saanut ensin kävelee. */
 export function gatherSpot(w: World, u: Unit): Vec | null {
   const drop = nearestDrop(w, u.owner, u, u.gather!.kind);
-  return ringSpot(w, u, resourceRect(u.gather!), drop ? (p) => dist(p, centreOf(drop)) : undefined);
+  return ringSpot(w, u, resourceRect(u.gather!, w.mapSize), drop ? (p) => dist(p, centreOf(drop)) : undefined);
 }
 
 // ---- Joka askel ----
@@ -167,7 +169,7 @@ function rest(w: World, u: Unit): void {
 }
 
 function stopMine(w: World, u: Unit, tile: number, kind: 'mineEmpty' | 'mineFull'): void {
-  w.news.push({ kind, owner: u.owner, what: null, at: centreOf(tileRect(tile, 2)), unitId: u.id });
+  w.news.push({ kind, owner: u.owner, what: null, at: centreOf(tileRect(tile, 2, w.mapSize)), unitId: u.id });
   u.gather = null;
   u.worked = 0; u.spot = null; u.misses = 0; u.restUntil = 0;
   halt(u);
@@ -200,7 +202,7 @@ function collect(w: World, u: Unit): void {
       return;
     }
   } else if (u.nav[g.tile] !== T.FOREST) {
-    const next = nearestTree(w, u, rectDist(u, resourceRect(g)) < 3 ? u : freeSide(u, g.tile) ?? u);
+    const next = nearestTree(w, u, rectDist(u, resourceRect(g, w.mapSize)) < 3 ? u : freeSide(u, g.tile, w.mapSize) ?? u);
     if (next === null) {
       w.news.push({ kind: 'noTrees', owner: u.owner, what: null, at: vec(u), unitId: u.id });
       u.gather = null;
@@ -211,7 +213,7 @@ function collect(w: World, u: Unit): void {
     u.gather = { kind: 'wood', tile: next };
     u.worked = 0; u.spot = null;
   }
-  const r = resourceRect(u.gather!);
+  const r = resourceRect(u.gather!, w.mapSize);
   const drop = nearestDrop(w, u.owner, u, g.kind);
   if (!walkTo(w, u, r, true, drop ? (p) => dist(p, centreOf(drop)) : undefined)) {
     u.worked = 0;
@@ -228,7 +230,7 @@ function collect(w: World, u: Unit): void {
     u.carrying = 'gold';
     if (m.gold === 0) {
       m.emptiedBy = u.id;
-      w.news.push({ kind: 'mineEmpty', owner: u.owner, what: null, at: centreOf(tileRect(m.tile, 2)), unitId: u.id });
+      w.news.push({ kind: 'mineEmpty', owner: u.owner, what: null, at: centreOf(tileRect(m.tile, 2, w.mapSize)), unitId: u.id });
     }
     return;
   }
@@ -237,8 +239,8 @@ function collect(w: World, u: Unit): void {
 }
 
 /** Kaadetun puun oma ruutu on nyt kuljettava: siitä jatketaan etsintää. */
-const freeSide = (u: Unit, tile: number): Vec | null =>
-  (walkable(u.nav, tile % MAP_SIZE, Math.floor(tile / MAP_SIZE)) ? centreOfTile(tile) : null);
+const freeSide = (u: Unit, tile: number, N: number): Vec | null =>
+  (walkable(u.nav, tile % N, Math.floor(tile / N)) ? centreOfTile(tile, N) : null);
 
 function chop(w: World, tile: number): void {
   const taken = (w.chopped.get(tile) ?? 0) + LOAD;
@@ -254,7 +256,7 @@ const threat = (w: World, u: Unit, at: Vec, r: number): boolean => w.units.some(
   hostile(u.team, o) && Math.abs(o.x - at.x) <= r && dist(o, at) <= r && !o.burrowed && looksArmed(o) && noticeable(w, o) && (at === u || inSight(w, u, o)));
 const inSight = (w: World, u: Unit, o: Unit): boolean =>
   w.buildings.some((b) => b.owner === u.owner && b.done && dist(o, centreOf(b)) <= BUILDINGS[b.kind].light) || w.units.some((f) => f.team === u.team && dist(f, o) <= STATS[f.kind].sight);
-const workplace = (u: Unit): Vec => (u.build ? centreOf(siteRect(u.build)) : u.gather ? centreOf(resourceRect(u.gather)) : u.post);
+const workplace = (w: World, u: Unit): Vec => (u.build ? centreOf(siteRect(u.build)) : u.gather ? centreOf(resourceRect(u.gather, w.mapSize)) : u.post);
 
 /** Pakenee töistä tai joutilaana päärakennuksen tai tornin viereen. Pelaajan liikekäskyä ei keskeytetä. Palauttaa true, kun paossa. */
 export function fleeStep(w: World, u: Unit): boolean {
@@ -262,7 +264,7 @@ export function fleeStep(w: World, u: Unit): boolean {
   if (before || hit || (w.tick + u.id) % 5 === 0) {
     const ordered = u.active !== null && (u.active.home || u.current?.kind === 'move' || u.current?.kind === 'attack');
     if (!before && (ordered || (u.build && !hit))) return false;
-    if (hit || threat(w, u, u, before ? STATS.worker.sight : DANGER) || (before && threat(w, u, workplace(u), STATS.worker.sight))) u.fleeUntil = w.tick + CALM_TICKS;
+    if (hit || threat(w, u, u, before ? STATS.worker.sight : DANGER) || (before && threat(w, u, workplace(w, u), STATS.worker.sight))) u.fleeUntil = w.tick + CALM_TICKS;
   }
   if (w.tick >= u.fleeUntil) {
     if (before) endFlight(u);
@@ -288,11 +290,12 @@ export const canStart = (u: { kind: Unit['kind'] }, kind: Building['kind']): boo
 
 /** Muurin seuraava ruutu: ensimmäinen tekemätön, jota kukaan muu ei vielä rakenna, tai sitten autetaan muita. */
 function nextTile(w: World, u: Unit, kind: Building['kind'], tiles: Vec[]): Site | null {
+  const N = w.mapSize;
   const taken = new Set<number>();
-  for (const o of w.units) if (o.id !== u.id && o.owner === u.owner && o.build?.kind === kind) taken.add(idx(o.build.x, o.build.y));
+  for (const o of w.units) if (o.id !== u.id && o.owner === u.owner && o.build?.kind === kind) taken.add(idx(o.build.x, o.build.y, N));
   let shared: Site | null = null;
   for (const { x, y } of tiles) {
-    const t = idx(x, y), site = w.buildings.find((b) => b.id === w.occupied[t] && b.owner === u.owner);
+    const t = idx(x, y, N), site = w.buildings.find((b) => b.id === w.occupied[t] && b.owner === u.owner);
     if (site ? site.done || site.kind !== kind : u.nav[t] !== T.GRASS) continue; // valmis tai varattu ruutu ohitetaan
     const next = { id: site?.id ?? 0, kind, x, y };
     if (!taken.has(t)) return next;
@@ -309,12 +312,12 @@ export function beginBuild(w: World, u: Unit, site: Site, tiles: Vec[] | undefin
 
 /** Rakentajan paikka työmaan vieressä. Tulevan muurin kohdalle ei jäädä seisomaan. */
 export function buildSpot(w: World, u: Unit): Vec | null {
-  return ringSpot(w, u, siteRect(u.build!), offPlan(u.build!));
+  return ringSpot(w, u, siteRect(u.build!), offPlan(u.build!, w.mapSize));
 }
-function offPlan(s: BuildJob): ((p: Vec) => number) | undefined {
+function offPlan(s: BuildJob, N: number): ((p: Vec) => number) | undefined {
   if (!s.tiles) return undefined;
-  const planned = new Set(s.tiles.map((t) => idx(t.x, t.y)));
-  return (p) => (planned.has(tileOf(p)) ? 3 : 0);
+  const planned = new Set(s.tiles.map((t) => idx(t.x, t.y, N)));
+  return (p) => (planned.has(tileOf(p, N)) ? 3 : 0);
 }
 const siteRect = (s: Site): Rect => ({ x: s.x, y: s.y, size: BUILDINGS[s.kind].size });
 
@@ -324,7 +327,7 @@ function buildStep(w: World, u: Unit, crews: Crews): void {
   if (site ? (s.repair ? !isDamaged(site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
   const r = siteRect(s);
   if (w.tick < u.restUntil) return;
-  if (!walkTo(w, u, r, true, u.spot ? undefined : offPlan(s))) {
+  if (!walkTo(w, u, r, true, u.spot ? undefined : offPlan(s, w.mapSize))) {
     if (u.restUntil > w.tick) { u.restUntil = 0; fail(w, u, 'unreachable', r); }
     return;
   }
@@ -361,13 +364,13 @@ function begin(w: World, u: Unit, r: Rect): void {
   // Huomaamaton vihollinen (vakooja) ei saa paljastua siitä, että paikka on varattu. Se vain siirtyy työmaan alta.
   const inWay = w.units.filter((o) => layerOf(o) === 'ground' && inRect(o, r) && (o.team === u.team || noticeable(w, o)));
   if (inWay.length > 0 && w.tick - s.since < SITE_WAIT) {
-    for (const o of inWay) if (o.team === u.team && !o.active && !o.gather && !o.build) stepAside(o, r);
+    for (const o of inWay) if (o.team === u.team && !o.active && !o.gather && !o.build) stepAside(o, r, w.mapSize);
     return;
   }
   if (inWay.some((o) => hostile(u.team, o))) { fail(w, u, 'occupied', r); return; }
   if (s.kind === 'wall' && !s.dodged) {
     s.dodged = true;
-    const side = openSide(w, u, idx(s.x, s.y));
+    const side = openSide(w, u, idx(s.x, s.y, w.mapSize));
     if (side) { u.spot = side; plan(w, u, side); return; }
   }
   p.gold -= cost.gold;
@@ -390,31 +393,31 @@ function splits(nav: Uint8Array, x: number, y: number): boolean {
 
 /** Jos muuriruutu sulkisi rakentajan pois päärakennuksen luota, paikka ruudun toiselta puolelta. null = tässä on hyvä. */
 function openSide(w: World, u: Unit, tile: number): Vec | null {
-  const x = tile % MAP_SIZE, y = Math.floor(tile / MAP_SIZE), main = nearestMain(w, u.owner, u);
+  const N = w.mapSize, x = tile % N, y = Math.floor(tile / N), main = nearestMain(w, u.owner, u);
   if (!main || !splits(u.nav, x, y)) return null;
   const closed = u.nav.slice();
   closed[tile] = T.BUILDING;
   const home = (from: Vec): boolean => {
     if (rectDist(from, main) <= REACH) return true;
     const end = findPath(closed, from, centreOf(main)).at(-1);
-    return end !== undefined && rectDist(centreOfTile(end), main) <= REACH;
+    return end !== undefined && rectDist(centreOfTile(end, N), main) <= REACH;
   };
   if (home(u)) return null;
-  for (const t of ringOf({ x, y, size: 1 })) {
-    const p = centreOfTile(t);
-    if (walkable(closed, t % MAP_SIZE, Math.floor(t / MAP_SIZE)) && home(p)) return p;
+  for (const t of ringOf({ x, y, size: 1 }, 1, N)) {
+    const p = centreOfTile(t, N);
+    if (walkable(closed, t % N, Math.floor(t / N)) && home(p)) return p;
   }
   return null;
 }
 
 /** Joutilas joukko väistyy itse rakennuspaikalta. */
-function stepAside(o: Unit, r: Rect): void {
+function stepAside(o: Unit, r: Rect, N: number): void {
   if (!inRect(o.post, r)) return;
-  const taken = new Set(tilesOf(r));
+  const taken = new Set(tilesOf(r, N));
   let best: Vec | null = null, bestD = Infinity;
   for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
     const x = Math.floor(o.x) + dx, y = Math.floor(o.y) + dy;
-    if (!walkable(o.nav, x, y) || taken.has(idx(x, y))) continue;
+    if (!walkable(o.nav, x, y) || taken.has(idx(x, y, N))) continue;
     const p = { x: x + 0.5, y: y + 0.5 }, d = dist(p, o) + (rectDist(p, r) < 1 ? 1.2 : 0); // vierusruudut jäävät rakentajille
     if (d < bestD) { best = p; bestD = d; }
   }

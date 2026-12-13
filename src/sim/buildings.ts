@@ -3,7 +3,7 @@ import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, FOOD_MAX, MAIN_UPGRADES, QUEUE_MA
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
-import { T, TPS, inMap, type BuildingKind, type PlaceResult, type PlayerId, type ProductKind, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
+import { T, TPS, inMap, mapSizeOf, type BuildingKind, type PlaceResult, type PlayerId, type ProductKind, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
 import { isTrainable, layerOf } from './units';
 import { refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
 
@@ -14,10 +14,10 @@ const KING_RATE = 3;
 
 /** Sopiiko rakennus paikkaan annetun kartan mukaan. Tunnettu este voittaa tuntemattoman. */
 export function canPlaceOn(map: Uint8Array, kind: BuildingKind, at: Vec): PlaceResult {
-  const size = BUILDINGS[kind].size;
-  if (!Number.isInteger(at.x) || !Number.isInteger(at.y) || !inMap(at.x, at.y) || !inMap(at.x + size - 1, at.y + size - 1)) return 'blocked';
+  const size = BUILDINGS[kind].size, N = mapSizeOf(map);
+  if (!Number.isInteger(at.x) || !Number.isInteger(at.y) || !inMap(at.x, at.y, N) || !inMap(at.x + size - 1, at.y + size - 1, N)) return 'blocked';
   let unknown = false;
-  for (const t of tilesOf({ x: at.x, y: at.y, size })) {
+  for (const t of tilesOf({ x: at.x, y: at.y, size }, N)) {
     if (map[t] === T.UNKNOWN) unknown = true;
     else if (map[t] !== T.GRASS) return 'blocked';
   }
@@ -32,8 +32,9 @@ export function addBuilding(w: World, owner: PlayerId, kind: BuildingKind, x: nu
     cool: 0, target: 0, attacker: 0, attackedAt: -1e9,
   };
   w.buildings.push(b);
-  for (const t of tilesOf(b)) w.occupied[t] = b.id;
-  changeTerrain(w, tilesOf(b), T.BUILDING, owner);
+  const tiles = tilesOf(b, w.mapSize);
+  for (const t of tiles) w.occupied[t] = b.id;
+  changeTerrain(w, tiles, T.BUILDING, owner);
   for (const u of w.units) if (layerOf(u) === 'ground' && inRect(u, b)) shove(w, u);
   return b;
 }
@@ -44,7 +45,7 @@ function shove(w: World, u: Unit): void {
   const map = w.ground[u.team];
   for (const s of slotsAround(map, u, 12)) {
     const d = (s.x - u.x) * (s.x - u.x) + (s.y - u.y) * (s.y - u.y);
-    if (d < bestD && openTo('walk', map[tileOf(s)])) { best = s; bestD = d; }
+    if (d < bestD && openTo('walk', map[tileOf(s, w.mapSize)])) { best = s; bestD = d; }
   }
   u.x = best.x; u.y = best.y;
   if (!u.active) u.post = vec(u);
@@ -55,7 +56,7 @@ export function finishBuilding(w: World, b: Building): void {
   b.hp = Math.min(b.maxHp, b.hp + b.maxHp * (1 - START_HP) * (1 - b.progress));
   b.progress = 1;
   b.done = true;
-  if (b.kind === 'gate') changeTerrain(w, tilesOf(b), T.GATE, b.owner, T.BUILDING); // valmis portti on auki vain omistajan puolelle
+  if (b.kind === 'gate') changeTerrain(w, tilesOf(b, w.mapSize), T.GATE, b.owner, T.BUILDING); // valmis portti on auki vain omistajan puolelle
   w.news.push({ kind: 'done', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }
 
@@ -107,8 +108,9 @@ export function removeDestroyed(w: World): void {
   if (gone.length === 0) return;
   w.buildings = w.buildings.filter((b) => b.hp > 0);
   for (const b of gone) {
-    for (const t of tilesOf(b)) w.occupied[t] = 0;
-    changeTerrain(w, tilesOf(b), T.GRASS, b.owner);
+    const tiles = tilesOf(b, w.mapSize);
+    for (const t of tiles) w.occupied[t] = 0;
+    changeTerrain(w, tiles, T.GRASS, b.owner);
     w.news.push({ kind: 'destroyed', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
   }
 }

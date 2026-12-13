@@ -5,7 +5,7 @@ import type { BridgeSite } from './mapgen';
 import { makeOrder, receiveOrder } from './orders';
 import { findPath, slotsAround } from './path';
 import { centreOf, centreOfTile, nearestMain } from './places';
-import { MAP_SIZE, T, idx, passable, type Chart, type PlayerId, type UnitKind, type Vec } from './types';
+import { T, idx, passable, type Chart, type PlayerId, type UnitKind, type Vec } from './types';
 import { drawBuildings } from './scouts';
 import { STATS, isSoldier } from './units';
 import { noticeable } from './weapons';
@@ -51,24 +51,24 @@ function sendHome(w: World, e: Envoy, u: Unit, main: Building, chart: Uint8Array
 
 /** Pimeä ja rauhallinen paikka sopivan kävelymatkan päässä, mieluiten tutkitun sillan suunnalla. */
 function hidingPlace(w: World, main: Building, towards: Vec): Vec {
-  const { owner, team } = main, ground = w.ground[team];
+  const N = w.mapSize, { owner, team } = main, ground = w.ground[team];
   const lights: { p: Vec; r: number }[] = w.buildings.filter((b) => b.owner === owner && b.done).map((b) => ({ p: centreOf(b), r: BUILDINGS[b.kind].light }));
   for (const u of w.units) if (u.owner === owner) lights.push({ p: u, r: STATS[u.kind].sight });
   const foes = w.units.filter((u) => u.team !== team);
-  const start = tileOf(slotsAround(ground, centreOf(main), 1)[0]);
+  const start = tileOf(slotsAround(ground, centreOf(main), 1)[0], N);
   const steps = new Map<number, number>([[start, 0]]);
-  let best = centreOfTile(start), bestScore = Infinity;
+  let best = centreOfTile(start, N), bestScore = Infinity;
   for (const [t, d] of steps) {
-    const p = centreOfTile(t);
+    const p = centreOfTile(t, N);
     if (d > WALK.max) break;
     if (!lights.some((l) => dist(l.p, p) <= l.r + DARK_MARGIN)) {
       const score = Math.abs(d - WALK.ideal) + dist(p, towards) * 0.3 + (d < WALK.min ? 50 : 0) + (foes.some((f) => dist(f, p) < ENEMY_GAP) ? 200 : 0);
       if (score < bestScore) { best = p; bestScore = score; }
     }
-    const x = t % MAP_SIZE, y = Math.floor(t / MAP_SIZE);
+    const x = t % N, y = Math.floor(t / N);
     for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-      if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
-      const n = idx(nx, ny);
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+      const n = idx(nx, ny, N);
       if (passable(ground[n]) && !steps.has(n)) steps.set(n, d + 1);
     }
   }
@@ -76,15 +76,15 @@ function hidingPlace(w: World, main: Building, towards: Vec): Vec {
 }
 
 function arrive(w: World, e: Envoy, main: Building): void {
-  const { fake, real } = e, { team } = main, ground = w.ground[team];
+  const N = w.mapSize, { fake, real } = e, { team } = main, ground = w.ground[team];
   const sight = STATS.scout.sight;
   const home = slotsAround(ground, centreOf(main), 1)[0];
 
   // Todellinen kierros: kotoa siltaa vailla olevalle rannalle ja siitä oikealle sillalle. Piirros on tältä hetkeltä,
   // joten se on uudempi kuin mikään, mitä pelaajan kartalla jo on.
-  const sketch = emptyChart();
-  const walk = [...findPath(ground, home, fake.near), ...findPath(ground, fake.near, real.near)].map(centreOfTile);
-  const looks = walk.filter((_, i) => i % 2 === 0).concat([fake.near, real.near, centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)])]);
+  const sketch = emptyChart(N);
+  const walk = [...findPath(ground, home, fake.near), ...findPath(ground, fake.near, real.near)].map((t) => centreOfTile(t, N));
+  const looks = walk.filter((_, i) => i % 2 === 0).concat([fake.near, real.near, centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)], N)]);
   for (const p of looks) drawDisc(sketch, ground, p.x, p.y, sight, w.tick);
   drawDisc(sketch, ground, fake.far.x, fake.far.y, 4, w.tick);
   for (const p of looks) drawBuildings(w, sketch, team, p, sight);
@@ -94,9 +94,12 @@ function arrive(w: World, e: Envoy, main: Building): void {
 
   // Scout itse tietää totuuden ja koko kotimatkan.
   const start = hidingPlace(w, main, real.near);
-  const nav = emptyChart();
+  const nav = emptyChart(N);
   nav.terrain.set(sketch.terrain);
-  for (const t of [tileOf(start), ...findPath(ground, start, home)]) drawDisc(nav, ground, centreOfTile(t).x, centreOfTile(t).y, 3, w.tick);
+  for (const t of [tileOf(start, N), ...findPath(ground, start, home)]) {
+    const p = centreOfTile(t, N);
+    drawDisc(nav, ground, p.x, p.y, 3, w.tick);
+  }
   const scout = addUnit(w, e.owner, 'scout', start, nav.terrain);
   scout.safe = true;
   scout.sketch = sketch;
@@ -108,9 +111,9 @@ function arrive(w: World, e: Envoy, main: Building): void {
 
 /** Lisää piirrokseen sillan paikkaan, jossa sitä ei ole, ja armeijan oikean sillan luo. */
 function falsify(w: World, e: Envoy, ids: number[], sketch: Chart): void {
-  const { fake, real } = e;
+  const N = w.mapSize, { fake, real } = e;
   const edits: Edit[] = fake.tiles.map((tile) => ({ type: 'terrain', tile, value: T.BRIDGE }));
-  const middle = centreOfTile(fake.tiles[Math.floor(fake.tiles.length / 2)]);
+  const middle = centreOfTile(fake.tiles[Math.floor(fake.tiles.length / 2)], N);
   let removedMarks = 0;
   for (const m of sketch.marks.values()) {
     if (isSoldier(m.kind) && dist(m, middle) < 12 && dist(m, middle) < dist(m, real.far)) { edits.push({ type: 'removeMark', id: m.id }); removedMarks++; }
@@ -118,7 +121,7 @@ function falsify(w: World, e: Envoy, ids: number[], sketch: Chart): void {
   const taken = [...sketch.marks.values()];
   const spots = slotsAround(w.ground[w.players[e.owner].team], real.far, 40)
     .filter((s, i, all) => all.findIndex((o) => o.x === s.x && o.y === s.y) === i)
-    .filter((s) => sketch.seenAt[tileOf(s)] >= 0 && dist(s, real.far) > 1 && !taken.some((m) => dist(m, s) < 0.9))
+    .filter((s) => sketch.seenAt[tileOf(s, N)] >= 0 && dist(s, real.far) > 1 && !taken.some((m) => dist(m, s) < 0.9))
     .filter((_, i) => i % 2 === 0)
     .slice(0, FAKE_ARMY.length);
   const fakeMarks: Vec[] = spots.map((s) => ({ x: s.x + w.rng.range(-0.3, 0.3), y: s.y + w.rng.range(-0.3, 0.3) }));

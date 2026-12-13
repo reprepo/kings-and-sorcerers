@@ -1,7 +1,7 @@
 // Pelin piirto. Piirtää vain sen, mitä GameView kertoo: musteisen kartan, elävän alueen ja yksiköt.
 import { Container, WebGLRenderer } from 'pixi.js';
 import type { CameraView } from '../audio/spatial';
-import { MAP_SIZE, T, type BuildingKind, type Chart, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type Chart, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { loadArt, type Art } from './art';
 import { BuildingLayer } from './buildings';
 import { FeatureLayer } from './features';
@@ -52,6 +52,7 @@ export class Renderer {
   private buildings: BuildingLayer;
   private trails: TrailLayer;
   private orders: OrderLayer;
+  private mapSize = MAP_SIZE;
   private cam = { x: MAP_SIZE / 2, y: MAP_SIZE / 2, zoom: START_ZOOM };
   private size = { w: 1, h: 1, dpr: 1 };
   private placed = false;        // onko kamera asetettu tälle ottelulle
@@ -60,6 +61,7 @@ export class Renderer {
   private emptyMineKey = '';
   private revealView: RevealView | null = null;
   private revealDirty = false;
+  private fullLight = false;
   private watcher: ResizeObserver;
 
   static async create(host: HTMLElement): Promise<Renderer> {
@@ -108,10 +110,46 @@ export class Renderer {
     this.clamp();
   }
 
+  private resizeMap(n: number): void {
+    if (n === this.mapSize) return;
+    this.normal.removeChild(this.inkFeatures.view, this.liveFeatures.view);
+    this.world.removeChild(this.ground.mesh, this.sketch.view);
+    this.inkFeatures.destroy();
+    this.liveFeatures.destroy();
+    this.sketch.destroy();
+    this.ground.destroy();
+    this.ink.destroy();
+    this.liveField.destroy();
+    this.progress.destroy();
+    this.light.destroy();
+
+    this.mapSize = n;
+    this.ink = new TerrainField(n);
+    this.liveField = new TerrainField(n);
+    this.progress = new InkProgress(n);
+    this.light = new LightField(n);
+    this.sketch = new SketchLayer(this.art, n);
+    this.ground = new Ground(this.art, this.ink, this.liveField, this.progress, this.light, this.sketch, n);
+    this.inkFeatures = new FeatureLayer(this.art, 'ink', n);
+    this.liveFeatures = new FeatureLayer(this.art, 'colour', n);
+    this.normal.addChildAt(this.inkFeatures.view, 0);
+    this.normal.addChildAt(this.liveFeatures.view, 1);
+    this.world.addChildAt(this.ground.mesh, 0);
+    this.world.addChildAt(this.sketch.view, 2);
+
+    this.buildings.mapSize = n;
+    this.orders.setMapSize(n);
+    this.chartVersion = this.liveVersion = -1;
+    this.emptyMineKey = '';
+    this.revealDirty = !!this.revealView;
+    this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
+    this.clamp();
+  }
+
   // ---- Kamera ----
 
   private minZoom(): number {
-    return Math.min(MAX_ZOOM, Math.min(this.size.w, this.size.h) / (MAP_SIZE + 2 * MARGIN));
+    return Math.min(MAX_ZOOM, Math.min(this.size.w, this.size.h) / (this.mapSize + 2 * MARGIN));
   }
 
   private clamp(): void {
@@ -120,8 +158,8 @@ export class Renderer {
     // Koko kartan näkymässä kartta pysyy keskellä, lähempänä reunan yli pääsee hieman.
     const slack = (SLACK / c.zoom) * Math.min(1, c.zoom / this.minZoom() - 1);
     const axis = (v: number, px: number): number => {
-      const half = px / 2 / c.zoom, lo = half - MARGIN - slack, hi = MAP_SIZE + MARGIN - half + slack;
-      return lo > hi ? MAP_SIZE / 2 : Math.max(lo, Math.min(hi, v));
+      const half = px / 2 / c.zoom, lo = half - MARGIN - slack, hi = this.mapSize + MARGIN - half + slack;
+      return lo > hi ? this.mapSize / 2 : Math.max(lo, Math.min(hi, v));
     };
     c.x = axis(c.x, this.size.w); c.y = axis(c.y, this.size.h);
   }
@@ -159,6 +197,14 @@ export class Renderer {
     this.placed = true;
     this.clamp();
   }
+  /** Asettaa kameran paikan ja lähennyksen suoraan (esim. alkuvalikon taustapeli). */
+  setCamera(x: number, y: number, zoom: number): void {
+    this.cam.x = x; this.cam.y = y; this.cam.zoom = zoom;
+    this.placed = true;
+    this.clamp();
+  }
+  /** Valaisee koko kartan elävin värein elävän piirron päälle (esim. alkuvalikon taustapeli). */
+  setFullLight(on: boolean): void { this.fullLight = on; }
   /** Kameran nykyinen keskipiste ja näkyvä alue kartan ruutuina (esim. karttaäänille). */
   camera(): CameraView {
     return {
@@ -178,7 +224,7 @@ export class Renderer {
     this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
     this.chartVersion = this.liveVersion = -1;
     this.emptyMineKey = '';
-    this.revealView = null; this.revealDirty = false; this.placed = false;
+    this.revealView = null; this.revealDirty = false; this.fullLight = false; this.placed = false;
     this.sketch.show(null, null); this.letter.show(null);
     this.cam.zoom = START_ZOOM;
     this.clamp();
@@ -208,6 +254,7 @@ export class Renderer {
   frame(view: GameView, alpha: number, overlay: Overlay): void {
     const now = performance.now(), a = Math.max(0, Math.min(1, alpha)), truth = this.revealView;
     if ((window.devicePixelRatio || 1) !== this.size.dpr) this.resize();
+    this.resizeMap(view.mapSize ?? (view.liveTerrain.length >= 4 ? mapSizeOf(view.liveTerrain) : MAP_SIZE));
     if (!this.placed) this.centerOn(view.base);
     const zoom = this.cam.zoom, { x: cx, y: cy } = this.cam, hw = this.size.w / 2 / zoom + 3, hh = this.size.h / 2 / zoom;
     // Korkeat kuvat ulottuvat ylös paikastaan, joten alareunassa on enemmän varaa.
@@ -227,7 +274,7 @@ export class Renderer {
 
   /** Pelaajan oma näkymä tai ottelun jälkeen totuus. */
   private play(view: GameView, a: number, overlay: Overlay, truth: RevealView | null, now: number, zoom: number, inView: (x: number, y: number) => boolean): void {
-    const emptyList = truth ? truth.mines.filter((m) => m.gold <= 0).map((m) => m.y * MAP_SIZE + m.x) : view.mines.filter((m) => m.gold <= 0).map((m) => m.tile);
+    const emptyList = truth ? truth.mines.filter((m) => m.gold <= 0).map((m) => m.y * this.mapSize + m.x) : view.mines.filter((m) => m.gold <= 0).map((m) => m.tile);
     const emptyKey = emptyList.join();
     if (view.chartVersion !== this.chartVersion || emptyKey !== this.emptyMineKey) {
       const chartChanged = view.chartVersion !== this.chartVersion;
@@ -247,7 +294,7 @@ export class Renderer {
       this.buildings.terrain(this.liveField.tiles);
     }
     const inkMoved = this.progress.frame(now).length > 0;
-    const lightMoved = this.light.update(view.lights, a, !!truth);
+    const lightMoved = this.light.update(view.lights, a, !!truth || this.fullLight);
     this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved);
     this.liveFeatures.frame(this.light, lightMoved, null, false);
 
@@ -264,7 +311,7 @@ export class Renderer {
   /** Ruudun maasto pelaajan tietojen mukaan: valossa todellisuus, muualla kartta. */
   private known = (i: number): number => {
     const live = this.liveField.tiles[i];
-    return live !== T.UNKNOWN && this.light.at(i % MAP_SIZE + 0.5, ((i / MAP_SIZE) | 0) + 0.5) >= 0 ? live : this.ink.tiles[i];
+    return live !== T.UNKNOWN && this.light.at(i % this.mapSize + 0.5, ((i / this.mapSize) | 0) + 0.5) >= 0 ? live : this.ink.tiles[i];
   };
 
   destroy(): void {

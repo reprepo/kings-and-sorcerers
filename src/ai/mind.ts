@@ -1,12 +1,10 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
 import { BUILDINGS, isMain, satisfiesBuilding, type Cost } from '../sim/data';
-import { MAP_SIZE, T, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type Strength, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, T, mapSizeOf, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type Strength, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
 import type { Skill } from './levels';
 import { Dice } from './rng';
 import { isArmed, isSoldier, isTower, valueOf } from './stats';
-
-const N2 = MAP_SIZE * MAP_SIZE;
 
 /** Vihollinen, jonka tekoäly muistaa nähneensä. seen = näkyy juuri nyt. sketch = tieto on scoutin piirroksesta. */
 export interface Foe { id: number; kind: UnitKind; x: number; y: number; tick: number; health: number; seen: boolean; sketch: boolean }
@@ -16,7 +14,7 @@ export interface FoeBuilding extends BuildingMark { hp: number; ready: boolean }
 export interface Doubt { at: Vec; tick: number; checked: boolean }
 
 export interface Mind {
-  readonly game: Game; readonly skill: Skill; readonly dice: Dice;
+  readonly game: Game; readonly skill: Skill; readonly dice: Dice; readonly mapSize: number;
   v: GameView; tick: number;
   readonly start: Vec;          // missä kuningas aloitti
   home: Vec;                    // päärakennuksen keskikohta tai aloituspaikka
@@ -42,10 +40,11 @@ export interface Mind {
 
 export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   const v = game.view(), king = v.own.find((u) => u.kind === 'commander'), start = king ? { x: king.x, y: king.y } : { ...v.base };
-  const foeHomes: Vec[] = [{ x: MAP_SIZE - start.x, y: MAP_SIZE - start.y }];
-  if (v.ally) foeHomes.push({ x: MAP_SIZE - start.y, y: MAP_SIZE - start.x });
+  const mapSize = v.mapSize ?? (v.liveTerrain.length >= 4 ? mapSizeOf(v.liveTerrain) : MAP_SIZE), N2 = mapSize * mapSize;
+  const foeHomes: Vec[] = [{ x: mapSize - start.x, y: mapSize - start.y }];
+  if (v.ally) foeHomes.push({ x: mapSize - start.y, y: mapSize - start.x });
   const m: Mind = {
-    game, skill, dice, v, tick: v.tick, start, home: start, main: null, mine: null,
+    game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
     foeHomes, front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
@@ -103,7 +102,7 @@ function seeLand(m: Mind): void {
   if (m.chartVersion !== v.chartVersion) {
     m.chartVersion = v.chartVersion;
     let news = false;
-    for (let i = 0; i < N2; i++) {
+    for (let i = 0; i < m.land.length; i++) {
       if (chart.seenAt[i] <= landAt[i] || chart.terrain[i] === T.UNKNOWN) continue;
       const was = land[i], now = chart.terrain[i];
       landAt[i] = chart.seenAt[i];
@@ -119,11 +118,12 @@ function seeLand(m: Mind): void {
     if (news) m.landVersion++;
   }
   let news = false;
+  const N = m.mapSize;
   for (const l of v.lights) {
     const r = l.r - 0.5;
-    for (let y = Math.max(0, Math.ceil(l.y - r - 0.5)); y <= Math.min(MAP_SIZE - 1, l.y + r - 0.5); y++) {
-      for (let x = Math.max(0, Math.ceil(l.x - r - 0.5)); x <= Math.min(MAP_SIZE - 1, l.x + r - 0.5); x++) {
-        const i = y * MAP_SIZE + x;
+    for (let y = Math.max(0, Math.ceil(l.y - r - 0.5)); y <= Math.min(N - 1, l.y + r - 0.5); y++) {
+      for (let x = Math.max(0, Math.ceil(l.x - r - 0.5)); x <= Math.min(N - 1, l.x + r - 0.5); x++) {
+        const i = y * N + x;
         if (landAt[i] === m.tick && eyes[i]) continue;
         const dx = x + 0.5 - l.x, dy = y + 0.5 - l.y;
         if (dx * dx + dy * dy > r * r || liveTerrain[i] === T.UNKNOWN) continue;
@@ -140,7 +140,7 @@ function seeLand(m: Mind): void {
 }
 
 function doubt(m: Mind, tile: number): void {
-  const at = { x: (tile % MAP_SIZE) + 0.5, y: Math.floor(tile / MAP_SIZE) + 0.5 }, near = m.doubts.find((d) => gap(d.at, at) < 8);
+  const at = { x: (tile % m.mapSize) + 0.5, y: Math.floor(tile / m.mapSize) + 0.5 }, near = m.doubts.find((d) => gap(d.at, at) < 8);
   if (near) { if (m.tick - near.tick > 30 * SECOND) { near.tick = m.tick; near.checked = false; } return; }
   m.doubts.push({ at, tick: m.tick, checked: false });
   if (m.doubts.length > 12) m.doubts.shift();
@@ -152,7 +152,7 @@ export const lit = (m: Mind, p: Vec, slack = 0): boolean => m.v.lights.some((l) 
 /** Etäisyydet paikasta. Lasketaan uudestaan, kun maasto on muuttunut, mutta enintään muutaman sekunnin välein. */
 export function fieldFrom(m: Mind, name: string, at: Vec, extra: Uint8Array | null = null): Field {
   const old = m.fields.get(name);
-  if (old && old.field.start === tileAt(at) && (old.version === m.landVersion || m.tick - old.tick < 5 * SECOND)) return old.field;
+  if (old && old.field.start === tileAt(at, m.mapSize) && (old.version === m.landVersion || m.tick - old.tick < 5 * SECOND)) return old.field;
   const field = explore(m.land, at, extra);
   m.fields.set(name, { version: m.landVersion, tick: m.tick, field });
   return field;
@@ -173,7 +173,7 @@ function seeFoes(m: Mind): void {
   for (const f of foes.values()) {
     if (f.seen) continue;
     // Paikka on sen jälkeen nähty tyhjänä, joko itse tai scoutin silmin.
-    if (lit(m, f, 1) || (v.chart.seenAt[tileAt(f)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) foes.delete(f.id);
+    if (lit(m, f, 1) || (v.chart.seenAt[tileAt(f, m.mapSize)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) foes.delete(f.id);
   }
 
   for (const b of v.chart.buildings.values()) {
@@ -188,11 +188,11 @@ function seeFoes(m: Mind): void {
   for (const b of foeBuildings.values()) {
     if (now.has(b.id)) continue;
     const c = centreOf(b);
-    if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c)] > b.tick + SECOND && !v.chart.buildings.has(b.id))) foeBuildings.delete(b.id);
+    if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c, m.mapSize)] > b.tick + SECOND && !v.chart.buildings.has(b.id))) foeBuildings.delete(b.id);
   }
   // Milloin vihollisen kotia on katsottu viimeksi.
   const base = foeBase(m);
-  let at = v.chart.seenAt[tileAt(base)];
+  let at = v.chart.seenAt[tileAt(base, m.mapSize)];
   if (lit(m, base)) at = m.tick;
   for (const b of foeBuildings.values()) if (gap(centreOf(b), base) < 12) at = Math.max(at, b.tick);
   m.foeSeenAt = at > 0 ? at : -1;

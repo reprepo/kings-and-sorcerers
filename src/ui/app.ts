@@ -4,13 +4,14 @@ import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { Renderer } from '../render/renderer';
 import { createGame, createMatch } from '../sim/game';
-import type { Faction, Game } from '../sim/types';
+import { MAP_SIZES, type Faction, type Game, type MapSizeKey } from '../sim/types';
 import { OnlineMenu } from './lobby';
 import { randomSeed } from './logic';
 import { Match } from './match';
 import { StartMenu } from './menus';
 import { codeFromHash } from './online';
 import { loadSettings, saveSettings, type Opponent, type Settings } from './settings';
+import { MenuShowcase } from './showcase';
 
 declare global {
   interface Window { __peli?: { game: Match['game']; renderer: Renderer } }
@@ -21,6 +22,7 @@ export class App {
   private settings = loadSettings();
   private audio = new AudioEngine(this.settings);
   private renderer: Promise<Renderer>;
+  private showcase: MenuShowcase;
   private match: Match | null = null;
   private menu: StartMenu;
   private lobby = new LobbyClient();
@@ -36,7 +38,16 @@ export class App {
       this.audio.applySettings(s);
       this.match?.setAudio(s);
     };
-    this.menu = new StartMenu(this.settings, save, (seed) => void this.start(seed, this.settings.faction, this.settings.opponent), () => this.openOnline(''));
+    this.menu = new StartMenu(this.settings, {
+      onchange: save,
+      onstart: (seed) => void this.start(seed, this.settings.faction, this.settings.opponent, this.settings.mapSize),
+      ononline: () => this.openOnline(''),
+      onNextScene: () => this.showcase.next(),
+      onViewChange: (open) => this.showcase.setFraming(open ? 'center' : 'menu'),
+    });
+    this.showcase = new MenuShowcase(host, this.renderer, {
+      onScene: (info) => this.menu.setShowcase(info),
+    });
     this.online = new OnlineMenu(this.lobby, this.settings, save, () => { this.lobby.clearError(); this.quit(); });
     ui.append(this.menu.el, this.online.el);
     // Kevyt napsahdus käyttöliittymän napeista (poislukien estetyt napit).
@@ -50,29 +61,37 @@ export class App {
     const code = codeFromHash(location.hash);
     if (this.lobby.resume()) this.openOnline('');
     else if (code) this.openOnline(code);
-    else this.menu.focus();
+    else {
+      this.showcase.setFraming('menu');
+      this.showcase.start();
+      this.menu.focus();
+    }
     // Osoite, joka liitetään jo avoinna olevaan peliin, ei lataa sivua uudestaan.
     addEventListener('hashchange', () => { const c = codeFromHash(location.hash); if (c && !this.match && !this.lobby.state.room) this.openOnline(c); });
   }
 
-  private async start(seed: string, faction: Faction, opponent: Opponent): Promise<void> {
+  private async start(seed: string, faction: Faction, opponent: Opponent, mapSizeKey: MapSizeKey = this.settings.mapSize): Promise<void> {
     this.menu.busy(true);
     try {
       const renderer = await this.renderer;
       await new Promise((r) => setTimeout(r, 20)); // napin teksti ehtii näkyviin ennen kartan luontia
+      this.showcase.stop();
       this.close();
-      const make = opponent === 'practice' ? createGame : (s: string, f: Faction): Game => {
-        const enemy: Faction = f === 'brute' ? 'noble' : 'brute';
-        const m = createMatch({ seed: s, forgedStart: false, players: [{ faction: f, team: 0, control: 'seat' }, { faction: enemy, team: 1, control: 'seat' }] });
-        const ai = createAi({ seed: `${s}/ai`, level: opponent }), seat = m.seat(0), foe = m.seat(1);
-        return { ...seat, step() { ai.step(foe); m.step(); } };
-      };
+      const mapSize = MAP_SIZES[mapSizeKey];
+      const make = opponent === 'practice'
+        ? (s: string, f: Faction): Game => createGame(s, f, mapSize)
+        : (s: string, f: Faction): Game => {
+          const enemy: Faction = f === 'brute' ? 'noble' : 'brute';
+          const m = createMatch({ seed: s, mapSize, forgedStart: false, players: [{ faction: f, team: 0, control: 'seat' }, { faction: enemy, team: 1, control: 'seat' }] });
+          const ai = createAi({ seed: `${s}/ai`, level: opponent }), seat = m.seat(0), foe = m.seat(1);
+          return { ...seat, step() { ai.step(foe); m.step(); } };
+        };
       this.show(new Match(seed || randomSeed(), faction, this.settings.speed, renderer, this.host, {
         speed: (v) => this.setSpeed(v),
         audio: this.settings,
         setAudio: (p) => this.setAudio(p),
-        restart: (s) => void this.start(s, faction, opponent),
-        fresh: () => void this.start('', faction, opponent),
+        restart: (s) => void this.start(s, faction, opponent, mapSizeKey),
+        fresh: () => void this.start('', faction, opponent, mapSizeKey),
         quit: () => this.quit(),
       }, this.audio, make), renderer);
       this.menu.busy(false);
@@ -94,8 +113,11 @@ export class App {
   // ---- Verkkopeli ----
   private openOnline(code: string): void {
     this.close();
+    this.menu.showMain();
     this.menu.el.hidden = true;
     this.online.open(this.settings, code);
+    this.showcase.setFraming('center');
+    this.showcase.start();
   }
   private onLobby(s: LobbyState): void {
     this.online.update(s);
@@ -112,6 +134,7 @@ export class App {
     try {
       const renderer = await this.renderer;
       if (this.shown !== game) return; // huoneesta ehdittiin poistua
+      this.showcase.stop();
       this.close();
       this.show(new Match('', game.view().faction, game.speed, renderer, this.host, {
         speed: () => { /* nopeus on sovittu huoneessa */ }, restart: () => { /* uusinta alkaa huoneesta */ }, fresh: () => { /* samoin */ },
@@ -146,9 +169,12 @@ export class App {
     this.close();
     this.audio.setPaused(false);
     this.online.el.hidden = true;
+    this.menu.showMain();
     this.menu.el.hidden = false;
     this.menu.sync(this.settings);
     this.menu.busy(false);
+    this.showcase.setFraming('menu');
+    this.showcase.start();
     this.menu.focus();
   }
 }
