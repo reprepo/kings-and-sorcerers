@@ -2,9 +2,9 @@
 // Selain lähettää vain JSON-tekstiä. Palvelin lähettää JSON-tekstiä ja tavuviestejä, joiden ensimmäinen tavu on FRAME-koodi.
 import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
 import {
-  MAP_SIZE, T,
-  type BuildingKind, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type ProductKind, type QueueStep,
-  type SpellKind, type Stance, type Strength, type Team, type UnitKind, type Vec,
+  MAX_MAP_SIZE, T,
+  type BuildingKind, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapSizeKey, type ProductKind, type QueueStep,
+  type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
 export const PROTOCOL_VERSION = 1;
@@ -23,6 +23,8 @@ export const FRAME = { full: 1, delta: 2, sketch: 3, reveal: 4 } as const;
 
 // ---- Huone ----
 export const SPEED_VALUES = [0.5, 1, 1.5, 2] as const;
+export const MAP_SIZE_KEYS: readonly MapSizeKey[] = ['small', 'medium', 'large', 'huge'];
+export const TEAM_SPAWN_MODES: readonly TeamSpawnMode[] = ['sides', 'random'];
 export type AiLevel = 'easy' | 'normal' | 'hard';
 /** duel = 1 vs. 1, teams = 2 vs. 2. Luku on paikan puoli, ja paikan järjestysnumero on pelaajan numero. */
 export type Mode = 'duel' | 'teams';
@@ -38,6 +40,8 @@ export interface RoomView {
   phase: 'lobby' | 'match' | 'over'; // over = ottelu päättyi, ja uusi alkaa, kun kaikki ovat taas valmiita
   mode: Mode; modes: Mode[]; ai: boolean; // mitä palvelin osaa
   speed: number;
+  mapSize: MapSizeKey;
+  teamSpawn: TeamSpawnMode;
   seats: SeatView[];       // paikka listassa on pelaajan numero
   you: number;
   customSeed: boolean;     // luoja kirjoitti kartan seedin itse
@@ -70,7 +74,7 @@ export type GameMessage =
   | { t: 'forgeLetter'; unitId: number; letter: Letter };
 
 export type LobbyMessage =
-  | { t: 'create'; name: string; faction: Faction }
+  | { t: 'create'; name: string; faction: Faction; mapSize?: MapSizeKey }
   | { t: 'join'; code: string; name: string; faction: Faction }
   | { t: 'rejoin'; token: string }
   | { t: 'leave' }
@@ -82,6 +86,8 @@ export type LobbyMessage =
   | { t: 'setSeat'; seat: number; use: 'open' | 'ai'; level: AiLevel; faction: Faction }
   | { t: 'mode'; mode: Mode }
   | { t: 'speed'; speed: number }
+  | { t: 'mapSize'; mapSize: MapSizeKey }
+  | { t: 'teamSpawn'; teamSpawn: TeamSpawnMode }
   | { t: 'seed'; seed: string };                   // tyhjä = arvotaan
 
 export type ClientMessage = LobbyMessage | GameMessage
@@ -121,8 +127,8 @@ const text = (max: number): Read<string> => (v) => (typeof v === 'string' && v.l
 
 const id = int(0, 2 ** 40);
 /** Kartan ulkopuolinen piste kelpaa vähän matkaa, koska säännöt siirtävät sen reunalle. */
-const coordinate: Read<number> = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 10 * MAP_SIZE ? v : bad());
-const inside: Read<number> = (v) => (typeof v === 'number' && v >= 0 && v < MAP_SIZE ? v : bad());
+const coordinate: Read<number> = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 10 * MAX_MAP_SIZE ? v : bad());
+const inside: Read<number> = (v) => (typeof v === 'number' && v >= 0 && v < MAX_MAP_SIZE ? v : bad());
 const point: Read<Vec> = (v) => { const o = record(v); return { x: coordinate(o.x), y: coordinate(o.y) }; };
 
 const named = <V extends string>(table: Record<V, unknown>): Read<V> => (v) => (typeof v === 'string' && Object.hasOwn(table, v) ? v as V : bad());
@@ -139,6 +145,8 @@ const faction = oneOf<Faction>('brute', 'noble');
 const stance = oneOf<Stance>('fireAtWill', 'whenAttacked', 'dontAttack');
 const strength = oneOf<Strength>(1, 2, 3);
 const level = oneOf<AiLevel>('easy', 'normal', 'hard');
+const mapSizeKey = oneOf<MapSizeKey>(...MAP_SIZE_KEYS);
+const teamSpawnMode = oneOf<TeamSpawnMode>(...TEAM_SPAWN_MODES);
 const seat = int(0, 3);
 
 /** Vapaaehtoiset kentät: puuttuva jää pois eikä muutu undefined-arvoksi. */
@@ -172,7 +180,7 @@ const mapEdit: Read<MapEdit> = (v) => {
   const o = record(v);
   switch (o.type) {
     case 'terrain': return {
-      type: 'terrain', tile: int(0, MAP_SIZE * MAP_SIZE - 1)(o.tile), value: oneOf<number>(T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRIDGE, T.UNKNOWN)(o.value),
+      type: 'terrain', tile: int(0, MAX_MAP_SIZE * MAX_MAP_SIZE - 1)(o.tile), value: oneOf<number>(T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRIDGE, T.UNKNOWN)(o.value),
     };
     case 'addMark': return { type: 'addMark', kind: unitKind(o.kind), x: inside(o.x), y: inside(o.y) };
     case 'addBuilding': return { type: 'addBuilding', kind: building(o.kind), x: inside(o.x), y: inside(o.y) };
@@ -197,7 +205,7 @@ const name: Read<string> = (v) => cleanName(text(4 * LIMITS.name)(v));
 
 function read(o: Raw): ClientMessage {
   switch (o.t) {
-    case 'create': return { t: 'create', name: name(o.name), faction: faction(o.faction) };
+    case 'create': return { t: 'create', name: name(o.name), faction: faction(o.faction), ...optional<{ mapSize?: MapSizeKey }>(o, { mapSize: mapSizeKey }) };
     case 'join': return { t: 'join', code: cleanCode(text(20)(o.code)), name: name(o.name), faction: faction(o.faction) };
     case 'rejoin': return { t: 'rejoin', token: text(64)(o.token) };
     case 'name': return { t: 'name', name: name(o.name) };
@@ -207,6 +215,8 @@ function read(o: Raw): ClientMessage {
     case 'setSeat': return { t: 'setSeat', seat: seat(o.seat), use: oneOf<'open' | 'ai'>('open', 'ai')(o.use), level: level(o.level), faction: faction(o.faction) };
     case 'mode': return { t: 'mode', mode: oneOf<Mode>('duel', 'teams')(o.mode) };
     case 'speed': return { t: 'speed', speed: oneOf<number>(...SPEED_VALUES)(o.speed) };
+    case 'mapSize': return { t: 'mapSize', mapSize: mapSizeKey(o.mapSize) };
+    case 'teamSpawn': return { t: 'teamSpawn', teamSpawn: teamSpawnMode(o.teamSpawn) };
     case 'seed': return { t: 'seed', seed: cleanText(text(4 * LIMITS.seed)(o.seed), LIMITS.seed) };
     case 'leave': case 'pause': case 'resume': case 'resign': case 'pong': return { t: o.t };
     case 'chat': return { t: 'chat', text: cleanText(text(4 * LIMITS.chat)(o.text), LIMITS.chat) };

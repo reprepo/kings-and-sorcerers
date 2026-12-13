@@ -3,7 +3,7 @@
 import { buildingView, type Belief } from './belief';
 import { isMain, MINE_GOLD, MINE_WORKERS } from './data';
 import { editionOf } from './deceit';
-import { type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlayerId, type Team, type Vec } from './types';
+import { idx, T, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlayerId, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { queueOf, stopOf } from './routes';
 import { alliesOf, dist, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Trail, type World } from './world';
@@ -59,7 +59,31 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     })),
     routes: b.routes.slice(),
     log: b.log.slice(), hits: b.hits.slice(),
+    whirlpools: seenWhirlpools(w, b),
   };
+}
+
+/** Pyörteet, joista pelaaja on nähnyt ainakin yhden ruudun sisäosasta (kartalta tai reaaliajassa). */
+function seenWhirlpools(w: World, b: Belief): Whirlpool[] {
+  if (w.whirlpools.length === 0) return [];
+  const N = w.mapSize, chart = b.chart.terrain, live = b.liveTerrain;
+  const out: Whirlpool[] = [];
+  for (const wh of w.whirlpools) {
+    const r = wh.r * 0.85, r2 = r * r;
+    const x0 = Math.max(0, Math.floor(wh.x - r)), x1 = Math.min(N - 1, Math.floor(wh.x + r));
+    const y0 = Math.max(0, Math.floor(wh.y - r)), y1 = Math.min(N - 1, Math.floor(wh.y + r));
+    let seen = false;
+    for (let y = y0; y <= y1 && !seen; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const dx = x + 0.5 - wh.x, dy = y + 0.5 - wh.y;
+        if (dx * dx + dy * dy > r2) continue;
+        const i = idx(x, y, N);
+        if (chart[i] !== T.UNKNOWN || live[i] !== T.UNKNOWN) { seen = true; break; }
+      }
+    }
+    if (seen) out.push({ ...wh });
+  }
+  return out;
 }
 
 /** Kenen puolella omistaja on katsojan kannalta: 0 = katsojan, 1 = vastapuolen. */
@@ -139,5 +163,6 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     trails: w.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: sideOf(me.team, t) })),
     pending: [], routes: [], log: [],
     hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
+    whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
   };
 }

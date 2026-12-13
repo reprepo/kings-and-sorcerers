@@ -1,21 +1,21 @@
 // Verkkopelin valikot: huoneen luominen, liittyminen ja odotushuone.
 import type { LobbyClient, LobbyState } from '../net/client';
-import { LIMITS, type AiLevel, type RoomView } from '../net/protocol';
-import type { Faction } from '../sim/types';
+import { LIMITS, MAP_SIZE_KEYS, TEAM_SPAWN_MODES, type AiLevel, type RoomView } from '../net/protocol';
+import type { Faction, MapSizeKey } from '../sim/types';
 import { ChatBox } from './chat';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { SpeedPicker } from './hud';
 import { FactionPicker } from './menus';
 import { FACTION_NAMES } from './names';
-import { codeProblem, endText, explainError, inviteLink, LEVEL_NAMES, MODE_NAMES, SEAT_STATE, seatGroups, speedName, tidyCode, waitingFor, type SeatRow } from './online';
+import { codeProblem, endText, explainError, inviteLink, LEVEL_NAMES, MAP_SIZE_NAMES, mapSizeName, MODE_NAMES, SEAT_STATE, seatGroups, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, type Settings } from './settings';
 
 const FACTIONS: readonly Faction[] = ['brute', 'noble'];
 const LEVELS: readonly AiLevel[] = ['easy', 'normal', 'hard'];
 
 /** Nappirivi, jossa yksi on valittuna. */
-function group<K extends string>(label: string, all: readonly K[], names: Record<K, string>, now: K, pick: (k: K) => void): HTMLElement {
-  return h('div', { class: 'ryhma', role: 'group', 'aria-label': label }, ...all.map((k) => {
+function group<K extends string>(label: string, all: readonly K[], names: Record<K, string>, now: K, pick: (k: K) => void, cls?: string): HTMLElement {
+  return h('div', { class: cls ? `ryhma ${cls}` : 'ryhma', role: 'group', 'aria-label': label }, ...all.map((k) => {
     const b = button(names[k], () => { if (k !== now) pick(k); }, { cls: 'valinta' });
     setAttr(b, 'aria-pressed', String(k === now));
     return b;
@@ -32,7 +32,7 @@ export class OnlineMenu {
 
   constructor(private lobby: LobbyClient, settings: Settings, onchange: (s: Settings) => void, back: () => void) {
     this.entry = new EntryCard(lobby, settings, onchange, back);
-    this.room = new RoomCard(lobby, (faction) => { this.entry.setFaction(faction); });
+    this.room = new RoomCard(lobby, (faction) => { this.entry.setFaction(faction); }, (mapSize) => { this.entry.setMapSize(mapSize); });
     this.wait = h('div', { class: 'pergamentti kortti odotus', role: 'status' }, h('h1', {}, 'Verkkopeli'), this.waitText, this.waitHelp, button('Peru', () => lobby.leave()));
     this.el = h('main', { class: 'ruutu verkko-ruutu', hidden: true }, this.entry.el, this.wait, this.room.el);
   }
@@ -64,7 +64,7 @@ class EntryCard {
     this.faction = new FactionPicker((f) => this.setFaction(f));
     this.name.addEventListener('input', () => this.change({ name: this.name.value }));
     this.code.addEventListener('input', () => { const c = tidyCode(this.code.value); if (c !== this.code.value) this.code.value = c; this.fail(''); });
-    this.create = button('Luo huone', () => lobby.create(this.settings.name.trim() || 'Pelaaja', this.settings.faction), { cls: 'paanappi' });
+    this.create = button('Luo huone', () => lobby.create(this.settings.name.trim() || 'Pelaaja', this.settings.faction, this.settings.mapSize), { cls: 'paanappi' });
     const join = h('form', { class: 'pino' },
       h('h2', {}, 'Liity huoneeseen'), h('p', {}, 'Kirjoita koodi, jonka sait kaverilta.'),
       h('label', { for: 'koodi' }, 'Huoneen koodi'), this.code, h('button', { type: 'submit', class: 'paanappi' }, 'Liity'));
@@ -85,6 +85,7 @@ class EntryCard {
   }
   private change(o: Partial<Settings>): void { this.settings = { ...this.settings, ...o }; this.onchange(this.settings); }
   setFaction(faction: Faction): void { this.faction.set(faction); this.change({ faction }); }
+  setMapSize(mapSize: MapSizeKey): void { this.change({ mapSize }); }
   open(s: Settings, code: string): void {
     this.settings = s;
     this.name.value = s.name;
@@ -103,6 +104,8 @@ class RoomCard {
   private seats = h('div', { class: 'paikat' });
   private speed: SpeedPicker;
   private speedText = h('p');
+  private mapSize = h('div');
+  private teamSpawn = h('div', { class: 'pino' });
   private seed = h('input', { id: 'huoneseed', type: 'text', maxlength: String(LIMITS.seed), autocomplete: 'off', spellcheck: 'false', placeholder: 'tyhjä = arvotaan' });
   private seedText = h('p');
   private last = h('p', { class: 'viime' });
@@ -112,7 +115,7 @@ class RoomCard {
   private chat: ChatBox;
   private keys = new Map<HTMLElement, string>(); // mitä kussakin osassa nyt lukee
 
-  constructor(private lobby: LobbyClient, private onfaction: (f: Faction) => void) {
+  constructor(private lobby: LobbyClient, private onfaction: (f: Faction) => void, private onmapsize: (k: MapSizeKey) => void) {
     this.speed = new SpeedPicker((v) => { if (v !== lobby.state.room?.speed) lobby.setSpeed(v); });
     this.seed.addEventListener('change', () => { if (this.seed.value.trim() !== (lobby.state.room?.seed ?? '')) lobby.setSeed(this.seed.value); });
     this.ready = button('Valmis', () => { lobby.clearError(); lobby.setReady(!this.mine?.ready); }, { cls: 'paanappi' });
@@ -125,6 +128,8 @@ class RoomCard {
       h('div', { class: 'palstat puolikkaat' },
         h('div', { class: 'pino' }, h('h2', {}, 'Pelaajat'), this.modes, this.seats,
           h('span', { class: 'otsake' }, 'Nopeus'), this.speed.el, this.speedText,
+          h('span', { class: 'otsake' }, 'Kartan koko'), this.mapSize,
+          this.teamSpawn,
           h('label', { for: 'huoneseed' }, 'Kartan seed'), this.seed, this.seedText),
         h('div', { class: 'pino' }, h('h2', {}, 'Viestit'), this.chat.el)),
       this.error,
@@ -150,6 +155,14 @@ class RoomCard {
     show(this.speed.el, host); show(this.speedText, !host);
     this.speed.set(r.speed);
     setText(this.speedText, speedName(r.speed));
+    this.fill(this.mapSize, [r.mapSize, host], () => [
+      host ? group('Kartan koko', MAP_SIZE_KEYS, MAP_SIZE_NAMES, r.mapSize, (k) => { this.lobby.setMapSize(k); this.onmapsize(k); }, 'karttakoko') : h('p', {}, mapSizeName(r.mapSize)),
+    ]);
+    show(this.teamSpawn, r.mode === 'teams');
+    this.fill(this.teamSpawn, [r.teamSpawn, host], () => [
+      h('span', { class: 'otsake' }, 'Aloituspaikat'),
+      host ? group('Aloituspaikat', TEAM_SPAWN_MODES, TEAM_SPAWN_NAMES, r.teamSpawn, (ts) => this.lobby.setTeamSpawn(ts)) : h('p', {}, TEAM_SPAWN_NAMES[r.teamSpawn]),
+    ]);
     show(this.seed, host); show(this.seedText, !host);
     if (document.activeElement !== this.seed) this.seed.value = r.seed ?? '';
     setText(this.seedText, r.customSeed ? 'Huoneen luoja on valinnut kartan.' : 'Kartta arvotaan.');

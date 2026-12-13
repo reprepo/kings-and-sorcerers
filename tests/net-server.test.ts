@@ -12,7 +12,7 @@ import { startHost, type Host, type HostOptions } from '../src/server/host';
 import type { MatchLike } from '../src/server/runner';
 import { createMatch } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
-import type { GameView, MatchSetup, PlayerId } from '../src/sim/types';
+import { MAP_SIZES, type GameView, type MapSizeKey, type MatchSetup, type PlayerId } from '../src/sim/types';
 
 const hosts: Host[] = [], clients: LobbyClient[] = [], raws: Raw[] = [];
 afterEach(async () => {
@@ -45,9 +45,9 @@ const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, 
 const cut = (c: LobbyClient): void => (c as unknown as { ws: WebSocket }).ws.close();
 
 /** Kaksi pelaajaa samassa huoneessa. */
-async function pair(h: Host): Promise<[LobbyClient, LobbyClient]> {
+async function pair(h: Host, mapSize?: MapSizeKey): Promise<[LobbyClient, LobbyClient]> {
   const a = client(h), b = client(h);
-  a.create('Aino', 'brute');
+  a.create('Aino', 'brute', mapSize);
   await until(() => a.state.room, 'huone');
   b.join(a.state.room!.code.toLowerCase(), 'Eero', 'noble');
   await until(() => a.state.room!.seats.every((s) => s.kind === 'human') && b.state.room, 'toinen pelaaja');
@@ -63,8 +63,11 @@ const drain = (c: LobbyClient): GameView => { const g = c.state.game!; for (let 
 
 describe('odotushuone', () => {
   it('koodilla liitytään, asetukset näkyvät kaikille, ja vain luoja muuttaa niitä', async () => {
-    const h = await host(), [a, b] = await pair(h);
+    const h = await host(), [a, b] = await pair(h, 'large');
     expect(a.state.room!.code).toMatch(/^[ABCDEFHJKLMNPRTUVWXY]{5}$/);
+    expect(a.state.room!.mapSize).toBe('large');
+    expect(b.state.room!.mapSize).toBe('large');
+    expect(a.state.room!.teamSpawn).toBe('sides');
     expect(a.state.room!.seats.map((s) => [s.team, s.name, s.faction, s.host, s.ready])).toEqual([[0, 'Aino', 'brute', true, false], [1, 'Eero', 'noble', false, false]]);
     expect([a.state.room!.you, b.state.room!.you]).toEqual([0, 1]);
     a.setSpeed(1.5); a.setSeed('salainen'); b.setFaction('brute'); b.setName('Ville');
@@ -74,10 +77,28 @@ describe('odotushuone', () => {
     b.setSpeed(2);
     await until(() => b.state.error, 'kielto');
     expect(a.state.room!.speed).toBe(1.5);
+    b.clearError();
+    b.setMapSize('small');
+    await until(() => b.state.error, 'kielto mapSize');
+    expect(a.state.room!.mapSize).toBe('large');
+    b.clearError();
+    b.setTeamSpawn('random');
+    await until(() => b.state.error, 'kielto teamSpawn');
+    expect(a.state.room!.teamSpawn).toBe('sides');
     b.setReady(true);
     await until(() => a.state.room!.seats[1].ready, 'valmis');
     a.setSpeed(1); // asetelma muuttui, joten valmius raukeaa
     await until(() => !b.state.room!.seats[1].ready, 'valmius raukesi');
+    b.setReady(true);
+    await until(() => a.state.room!.seats[1].ready, 'valmis 2');
+    a.setMapSize('huge');
+    await until(() => b.state.room!.mapSize === 'huge' && !b.state.room!.seats[1].ready, 'mapSize ja valmius raukesi');
+    expect(a.state.room!.mapSize).toBe('huge');
+    b.setReady(true);
+    await until(() => a.state.room!.seats[1].ready, 'valmis 3');
+    a.setTeamSpawn('random');
+    await until(() => b.state.room!.teamSpawn === 'random' && !b.state.room!.seats[1].ready, 'teamSpawn ja valmius raukesi');
+    expect(a.state.room!.teamSpawn).toBe('random');
     a.setMode('teams'); a.setAi(1, 'easy', 'brute');
     await until(() => a.state.error, 'ei tuettu');
     expect(a.state.room!.mode).toBe('duel');
@@ -148,12 +169,12 @@ describe('ottelu verkon yli', () => {
     a.setSeed('kaksintaistelu'); a.setSpeed(2);
     await until(() => b.state.room!.customSeed, 'seed');
     await begin(a, b);
-    const map = generateMap('kaksintaistelu'), bridge = map.sites.find((s) => s.real)!;
+    const map = generateMap('kaksintaistelu');
     const va = a.state.game!.view(), vb = b.state.game!.view();
     expect([va.faction, vb.faction, va.enemyFaction]).toEqual(['brute', 'noble', 'noble']);
     expect(king(va).id).not.toBe(king(vb).id);
     expect([a.state.game!.seed, b.state.game!.seed]).toEqual(['', '']);
-    a.state.game!.command({ unitIds: [king(va).id], kind: 'attack', points: [bridge.near, bridge.far, map.enemyBase], strength: 2, fight: true });
+    a.state.game!.command({ unitIds: [king(va).id], kind: 'attack', points: [map.enemyBase], strength: 2, fight: true });
     b.state.game!.command({ unitIds: [king(vb).id, king(va).id], kind: 'stop', points: [], strength: 1, stance: 'fireAtWill' }); // toisen kuningas ei tottele
     await until(() => drain(a).result && drain(b).result, 'loppu', 25_000);
     const results = [drain(a).result, drain(b).result];
@@ -169,6 +190,24 @@ describe('ottelu verkon yli', () => {
     expect(a.state.end).toBeNull();
     expect(a.state.game!.view().tick).toBeLessThan(2000);
   }, 40_000);
+
+  it('valittu karttakoko (small ja huge) välittyy otteluun ja paljastukseen', async () => {
+    const h = await host();
+    for (const key of ['small', 'huge'] as const) {
+      const size = MAP_SIZES[key];
+      const [a, b] = await pair(h, key);
+      expect(b.state.room!.mapSize).toBe(key);
+      await begin(a, b);
+      expect(a.state.game!.view().mapSize).toBe(size);
+      expect(b.state.game!.view().mapSize).toBe(size);
+      expect(a.state.game!.view().liveTerrain).toHaveLength(size * size);
+      b.resign();
+      await until(() => drain(a).result && drain(b).result, `loppu ${key}`);
+      expect(a.state.game!.reveal().terrain).toHaveLength(size * size);
+      expect(b.state.game!.reveal().terrain).toHaveLength(size * size);
+      a.leave(); b.leave();
+    }
+  }, 20_000);
 
   it('tieto ei vuoda: ei siementä, toisen yksiköitä eikä toisen varoja ennen loppua', async () => {
     const seen: (string | Uint8Array)[][] = [];

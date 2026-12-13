@@ -10,7 +10,7 @@ import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { ringOf } from './places';
-import { MAP_SIZE, T, TPS, type BuildingKind, type Faction, type MatchSetup, type Team, type UnitKind, type Vec } from './types';
+import { MAP_SIZE, T, TPS, type BuildingKind, type Faction, type MatchSetup, type UnitKind, type Vec } from './types';
 import { addUnit, createWorld, dist, rivalsOf, type Player, type Unit, type World } from './world';
 
 const START_CHART_RADIUS = 13;
@@ -30,15 +30,15 @@ export const practice = (seed: string, faction: Faction = 'brute', mapSize: numb
   players: [{ faction, team: 0, control: 'seat' }, { faction: faction === 'brute' ? 'noble' : 'brute', team: 1, control: 'script' }],
 });
 
-/** Sillan paikka niin, että near on annetulla puolella. */
-const seenFrom = (team: Team, s: BridgeSite): BridgeSite => (team === 0 ? s : { ...s, near: s.far, far: s.near });
+/** Sillan paikka niin, että near on annetun tukikohdan puolella. */
+const seenFromBase = (base: Vec, s: BridgeSite): BridgeSite => (dist(base, s.near) <= dist(base, s.far) ? s : { ...s, near: s.far, far: s.near });
 
 export function createScenario(setup: MatchSetup): Scenario {
   const t0 = setup.players.filter((p) => p.team === 0).length, t1 = setup.players.filter((p) => p.team === 1).length;
   const duel = setup.players.length === 2 && t0 === 1 && t1 === 1;
   const teams = setup.players.length === 4 && t0 === 2 && t1 === 2 && setup.players.every((p) => p.control === 'seat');
   if (!duel && !teams) throw new Error('Ottelussa pitää olla joko 1 vs. 1 tai 2 vs. 2 pelaajaa.');
-  const map = generateMap(setup.seed, teams, setup.mapSize ?? MAP_SIZE);
+  const map = generateMap(setup.seed, teams, setup.mapSize ?? MAP_SIZE, setup.teamSpawn ?? 'sides');
   const rng = new Rng(`${setup.seed}/ottelu`);
   for (let i = 0; i < map.terrain.length; i++) if (map.terrain[i] === T.KEEP) map.terrain[i] = T.GRASS; // linnan paikalle nousee päärakennus
   const teamSlot = [0, 0];
@@ -47,7 +47,7 @@ export function createScenario(setup: MatchSetup): Scenario {
     const slot = teamSlot[p.team]++;
     return map.teamBases![p.team * 2 + slot];
   });
-  const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng);
+  const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools);
   const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
 
   // Paikalla istuvalla on vain kuningas, varat ja kartta aloituspaikan ympäristöstä.
@@ -60,7 +60,8 @@ export function createScenario(setup: MatchSetup): Scenario {
   }
 
   const sitesOf = (p: Player): { fake: BridgeSite; real: BridgeSite[] } => {
-    const sites = map.sites.map((s) => seenFrom(p.team, s)), fake = sites.find((s) => !s.real)!;
+    const sites = map.sites.map((s) => seenFromBase(p.base, s));
+    const fake = sites.filter((s) => !s.real).sort((a, b) => dist(p.base, a.near) - dist(p.base, b.near))[0]!;
     return { fake, real: sites.filter((s) => s.real).sort((a, b) => dist(a.near, fake.near) - dist(b.near, fake.near)) };
   };
   const forts = scripts.map((me) => {
@@ -69,7 +70,7 @@ export function createScenario(setup: MatchSetup): Scenario {
     me.king = placeFortKing(w, me);
     placeSquad(w, me, inFront(w, me, 3), scaled(me, BASE_GUARDS));
     placeSquad(w, me, guarded.far, scaled(me, BRIDGE_GUARDS));
-    return { me, fake, guarded, free: real.find((s) => s !== guarded)! };
+    return { me, fake, guarded, free: real.find((s) => s !== guarded) ?? guarded };
   });
   const envoys = seats.map((p) => { const { fake, real } = sitesOf(p); return createEnvoy(w, p.id, fake, real[0], setup.forgedStart === true); });
   const s: Scenario = { world: w, scripts: forts.map((f) => ({ owner: f.me.id, patrols: placePatrols(w, f.me, f.fake, f.guarded, f.free), waves: createWaves() })), envoys };
@@ -119,8 +120,9 @@ const FORT: [BuildingKind, number, number][] = [
 ];
 
 function placeFort(w: World, me: Player): void {
-  const bx = Math.floor(me.base.x), by = Math.floor(me.base.y), foe = foeBase(w, me);
-  const sx = foe.x > bx ? 1 : -1, sy = foe.y > by ? 1 : -1;
+  const bx = Math.floor(me.base.x), by = Math.floor(me.base.y), foe = foeBase(w, me), mid = w.mapSize / 2;
+  const sx = Math.abs(foe.x - bx) < 4 ? (bx < mid ? 1 : -1) : foe.x > bx ? 1 : -1;
+  const sy = Math.abs(foe.y - by) < 4 ? (by < mid ? 1 : -1) : foe.y > by ? 1 : -1;
   const raise = (kind: BuildingKind, x: number, y: number): void => finishBuilding(w, addBuilding(w, me.id, kind, x, y));
   raise('main', bx - 1, by - 1);
   for (const [kind, dx, dy] of FORT) {

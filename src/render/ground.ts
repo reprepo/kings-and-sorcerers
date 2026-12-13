@@ -1,7 +1,7 @@
 // Maan piirto yhdellä varjostimella: pergamentti, musteinen kartta ja elävät värit valojen sisällä.
 // Ruudukosta lasketaan sileä etäisyys rantaviivaan, joten rannat eivät näytä palikoilta.
 import { BufferImageSource, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
-import { MAP_SIZE, T } from '../sim/types';
+import { MAP_SIZE, T, type Whirlpool } from '../sim/types';
 import type { Art } from './art';
 import type { LightField } from './light';
 import { rand } from './pen';
@@ -307,6 +307,7 @@ uniform float uTime;
 uniform float uOld;   // 1 = toisen piirros muokkaustilassa
 uniform float uN;     // kartan sivun pituus ruutuina
 uniform vec2 uSize;   // näkymän koko pikseleinä
+uniform vec4 uW0, uW1, uW2, uW3; // pyörteet: (x, y, r, spin), r <= 0 = käyttämätön
 const vec3 INK = vec3(0.215, 0.145, 0.085);
 
 // Viiva, jonka keskikohta on kohdassa d = 0 ja puolikas leveys w ruutuina.
@@ -315,6 +316,87 @@ float stroke(float d, float w) {
   return 1.0 - smoothstep(w - aa, w + aa, abs(d));
 }
 float width(float tiles, float px) { return max(tiles, px / uPx); }
+
+vec2 rot2(vec2 v, float a) {
+  float c = cos(a), s = sin(a);
+  return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+// Merikartan käsin piirretty pyörre: spiraaliviivat ja keskipisteen silmä.
+vec2 inkWhirl(vec2 p, vec4 wh, float d, vec4 n2, vec4 n3) {
+  float R = wh.z;
+  if (R <= 0.0) return vec2(0.0);
+  vec2 rel = p - wh.xy;
+  float rad = length(rel);
+  float rn = rad / R;
+  if (rn > 1.2) return vec2(0.0);
+  float shoreFade = smoothstep(0.06, 0.45, d);
+  if (shoreFade <= 0.0) return vec2(0.0);
+  float wobAmt = 0.08 + 0.10 * smoothstep(0.0, 0.5, rn);
+  vec2 wrel = rel + ((vec2(n2.r, n2.g) - 0.5) * 0.7 + (vec2(n3.r, n3.g) - 0.5) * 0.3) * wobAmt;
+  float r = length(wrel);
+  float ang = r > 0.0001 ? atan(wrel.y, wrel.x) : 0.0;
+  float spin = wh.w;
+  float stepR = clamp(R * 0.24, 0.36, 0.62);
+  float arms = 2.0;
+  float phase = r / stepR - spin * ang * (arms / 6.2831853);
+  float k = (stepR * arms) / (6.2831853 * max(r, 0.08));
+  float sd = (fract(phase) - 0.5) * stepR / sqrt(1.0 + k * k);
+  float pen = 0.72 + 0.55 * n3.b;
+  float lw = width(mix(0.032, 0.017, clamp(rn, 0.0, 1.0)), 0.52) * pen;
+  float sp = stroke(sd, lw);
+  float dash = mix(1.0, smoothstep(0.22, 0.48, n3.r * 0.65 + n2.g * 0.35), smoothstep(0.42, 0.95, rn));
+  float basin = 1.0 - smoothstep(0.65, 1.15, rn);
+  float spMask = smoothstep(0.09, 0.22, rn) * basin;
+  float eyeR = clamp(R * 0.09, 0.13, 0.26);
+  float aa = 0.75 / uPx;
+  float eye = 1.0 - smoothstep(eyeR - aa, eyeR + aa, r);
+  float ink = clamp((sp * 0.76 * dash * spMask + eye * 0.92) * shoreFade, 0.0, 1.0);
+  float wash = (1.0 - smoothstep(0.0, 0.85, rn)) * shoreFade;
+  return vec2(ink, wash);
+}
+
+// Elävän veden pyörre: rajattu kaksivaiheinen pyörivä virtaus, syvä silmä ja vaahtonauhat.
+void liveWhirl(vec2 p, vec4 wh, float e, vec4 n3, float t0, float t1,
+               inout vec2 sw0, inout vec2 sw1, inout float swMask,
+               inout float vDepth, inout float vEye, inout float vFoam) {
+  float R = wh.z;
+  if (R <= 0.0) return;
+  vec2 rel = p - wh.xy;
+  float rad = length(rel);
+  float rn = rad / R;
+  if (rn > 1.25) return;
+  float shoreFade = smoothstep(0.04, 0.45, e);
+  if (shoreFade <= 0.0) return;
+  float spin = wh.w;
+  float env = (1.0 - smoothstep(0.35, 1.15, rn)) * shoreFade;
+
+  float rate = spin * mix(0.45, 2.2, 1.0 - smoothstep(0.0, 0.9, rn)) * env;
+  float d0 = t0 - 0.5, d1 = t1 - 0.5;
+  sw0 += rot2(rel, -rate * d0) * (1.0 + 0.22 * env * d0) - rel;
+  sw1 += rot2(rel, -rate * d1) * (1.0 + 0.22 * env * d1) - rel;
+  swMask = max(swMask, env);
+
+  float basinD = (1.0 - smoothstep(0.0, 0.98, rn)) * shoreFade;
+  float eyeD = exp(-rn * rn * 10.5) * shoreFade;
+  vDepth = max(vDepth, basinD);
+  vEye = max(vEye, eyeD);
+
+  float ang = rad > 0.0001 ? atan(rel.y, rel.x) : 0.0;
+  vec2 rRel = rot2(rel, -spin * uTime * 0.55);
+  vec4 wn = texture(uNoise, (wh.xy + rRel) / 5.5);
+
+  float arm1 = ang - spin * (2.8 * log(rn + 0.09) + 1.45 * uTime);
+  float s1 = 0.5 + 0.5 * cos(3.0 * arm1 + (wn.r - 0.5) * 0.95 + (n3.g - 0.5) * 0.45);
+  float rib1 = smoothstep(0.70, 0.93, s1) * smoothstep(0.22, 0.60, wn.b * 0.7 + n3.r * 0.3);
+
+  float arm2 = ang - spin * (3.4 * log(rn + 0.06) + 2.05 * uTime) + 1.1;
+  float s2 = 0.5 + 0.5 * cos(2.0 * arm2 + (wn.g - 0.5) * 0.8);
+  float rib2 = smoothstep(0.78, 0.96, s2) * smoothstep(0.26, 0.64, wn.r) * (1.0 - smoothstep(0.35, 0.85, rn));
+
+  float foamMask = smoothstep(0.11, 0.28, rn) * (1.0 - smoothstep(0.55, 1.08, rn)) * shoreFade;
+  vFoam = max(vFoam, (rib1 * 0.72 + rib2 * 0.52) * foamMask);
+}
 
 void main() {
   vec2 p = vP;
@@ -363,6 +445,12 @@ void main() {
     + stroke(d - 1.08 - (n2.g - 0.5) * 0.2, width(0.015, 0.38)) * 0.28 * smoothstep(0.44, 0.58, n3.r);
   map = mix(map, INK, shore * 0.92 * inside);
   map = mix(map, INK, lines * far * inside);
+  if (d > 0.06 && inside > 0.0) {
+    vec2 wi = max(max(inkWhirl(p, uW0, d, n2, n3), inkWhirl(p, uW1, d, n2, n3)),
+                  max(inkWhirl(p, uW2, d, n2, n3), inkWhirl(p, uW3, d, n2, n3)));
+    if (wi.y > 0.0) map *= 1.0 - wi.y * vec3(0.09, 0.07, 0.04) * inside;
+    if (wi.x > 0.0) map = mix(map, INK, wi.x * inside);
+  }
   col = mix(col, map, known);
   col *= 1.0 - rim * vec3(0.10, 0.13, 0.17);
 
@@ -381,10 +469,32 @@ void main() {
     float e = lv.r + (n3.g - 0.5) * 0.10;
     g = mix(g, vec3(0.88, 0.80, 0.58) * (0.94 + 0.1 * n3.b), smoothstep(-0.42, -0.2, e + (n2.b - 0.5) * 0.25));
     vec2 flow = vec2(sin(uTime * 0.5 + p.y * 0.7), cos(uTime * 0.4 + p.x * 0.6)) * 0.12;
-    vec3 w = texture(uWater, (p + flow) / 13.0).rgb;
+    vec2 sw0 = vec2(0.0), sw1 = vec2(0.0);
+    float swMask = 0.0, vDepth = 0.0, vEye = 0.0, vFoam = 0.0;
+    float t0 = fract(uTime * 0.25), t1 = fract(uTime * 0.25 + 0.5);
+    if (e > 0.02) {
+      liveWhirl(p, uW0, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
+      liveWhirl(p, uW1, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
+      liveWhirl(p, uW2, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
+      liveWhirl(p, uW3, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
+    }
+    vec3 w = texture(uWater, (p + flow + sw0) / 13.0).rgb;
+    if (swMask > 0.0) {
+      float cyc = abs(2.0 * t0 - 1.0) * smoothstep(0.0, 0.08, swMask);
+      vec3 w1 = texture(uWater, (p + flow + sw1) / 13.0).rgb;
+      w = mix(w, w1, cyc);
+    }
     w *= mix(vec3(1.16, 1.12, 1.06), vec3(0.86, 0.91, 0.97), smoothstep(0.0, 1.7, e));
+    if (vDepth > 0.0) {
+      w = mix(w, vec3(0.05, 0.16, 0.24), clamp(vDepth * 0.72, 0.0, 0.80));
+      w = mix(w, vec3(0.02, 0.07, 0.14), clamp(vEye * 0.88, 0.0, 0.92));
+    }
     float foam = stroke(e - 0.24 - 0.05 * sin(uTime * 1.3 + p.x * 1.1 + p.y * 1.7) - (n2.g - 0.5) * 0.16, width(0.035, 0.5));
     w = mix(w, vec3(0.95, 0.98, 0.94), foam * 0.75 * smoothstep(0.25, 0.42, n3.r));
+    if (vFoam > 0.0) {
+      vec3 foamCol = mix(vec3(0.82, 0.93, 0.94), vec3(0.95, 0.98, 0.95), smoothstep(0.25, 0.75, vFoam));
+      w = mix(w, foamCol, clamp(vFoam * 0.85, 0.0, 0.88));
+    }
     g = mix(g, w, smoothstep(-0.03, 0.05, e));
     g = mix(g, vec3(0.17, 0.13, 0.10), stroke(e, width(0.046, 0.85) * press) * 0.9);
     col = mix(col, g, lit);
@@ -429,7 +539,17 @@ export class Ground {
     uOld: { value: 0, type: 'f32' },
     uN: { value: MAP_SIZE, type: 'f32' },
     uSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+    uW0: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uW1: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uW2: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uW3: { value: new Float32Array(4), type: 'vec4<f32>' },
   });
+  private whirls = [
+    this.uniforms.uniforms.uW0,
+    this.uniforms.uniforms.uW1,
+    this.uniforms.uniforms.uW2,
+    this.uniforms.uniforms.uW3,
+  ];
   private noise = noiseTexture();
 
   private main: Shader;
@@ -460,10 +580,19 @@ export class Ground {
   }
 
   /** w ja h ovat näkymän koko näytön pikseleinä. */
-  frame(px: number, seconds: number, sketch: boolean, w: number, h: number): void {
+  frame(px: number, seconds: number, sketch: boolean, w: number, h: number, whirlpools: readonly Whirlpool[] = []): void {
     const u = this.uniforms.uniforms;
     u.uPx = px; u.uTime = seconds % 1000; u.uOld = sketch ? 1 : 0;
     u.uSize[0] = w; u.uSize[1] = h;
+    for (let i = 0; i < 4; i++) {
+      const wh = !sketch && i < whirlpools.length ? whirlpools[i] : null;
+      const dst = this.whirls[i];
+      if (wh && wh.r > 0) {
+        dst[0] = wh.x; dst[1] = wh.y; dst[2] = wh.r; dst[3] = wh.spin;
+      } else {
+        dst[0] = 0; dst[1] = 0; dst[2] = 0; dst[3] = 0;
+      }
+    }
     const shader = sketch ? this.old : this.main;
     if (this.mesh.shader !== shader) this.mesh.shader = shader;
     this.uniforms.update();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateMap, type GameMap } from '../src/sim/mapgen';
+import { generateMap, type GameMap, type RiverKind } from '../src/sim/mapgen';
 import { findPath } from '../src/sim/path';
 import { MAP_SIZE, T, idx, inMap, passable, type Vec } from '../src/sim/types';
 
@@ -10,9 +10,18 @@ const SEEDS = [
 const maps = SEEDS.map((seed) => ({ seed, map: generateMap(seed) }));
 const tile = (v: Vec): number => idx(Math.floor(v.x), Math.floor(v.y));
 
+/** Kuljettava ruutu pisteestä tai 3x3-linnan vierestä. */
+function groundAt(terrain: Uint8Array, p: Vec): number {
+  const bx = Math.floor(p.x), by = Math.floor(p.y);
+  for (const [dx, dy] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]] as const) {
+    if (inMap(bx + dx, by + dy) && passable(terrain[idx(bx + dx, by + dy)])) return idx(bx + dx, by + dy);
+  }
+  return idx(bx, by);
+}
+
 /** Oma täyttö, jotta testi ei nojaa kartan luonnin omaan tarkistukseen. */
 function reach(terrain: Uint8Array, base: Vec): Set<number> {
-  const seen = new Set<number>([idx(Math.floor(base.x) + 2, Math.floor(base.y))]);
+  const seen = new Set<number>([groundAt(terrain, base)]);
   for (const i of seen) {
     const x = i % MAP_SIZE, y = Math.floor(i / MAP_SIZE);
     for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
@@ -38,10 +47,19 @@ describe('generateMap', () => {
     expect(new Set(maps.map(({ map }) => map.terrain.join())).size).toBe(maps.length);
   });
 
-  it('sijoittaa linnat vastakkaisiin kulmiin ja käyttää kaikkia kulmia', () => {
+  it('sijoittaa pelaajat eri kulmiin, käyttää kaikkia kulmia sekä vastakkaisia ja vierekkäisiä pareja', () => {
+    const corner = (v: Vec): string => `${v.x < 48 ? 'W' : 'E'}${v.y < 48 ? 'N' : 'S'}`;
+    const playerCorners = new Set<string>();
+    const enemyCorners = new Set<string>();
+    let opposite = 0, adjacent = 0;
     each(({ terrain, playerBase: p, enemyBase: e }) => {
-      expect((p.x - 48) * (e.x - 48)).toBeLessThan(0);
-      expect((p.y - 48) * (e.y - 48)).toBeLessThan(0);
+      const pc = corner(p), ec = corner(e);
+      expect(pc).not.toBe(ec);
+      playerCorners.add(pc);
+      enemyCorners.add(ec);
+      const sameX = (p.x < 48) === (e.x < 48), sameY = (p.y < 48) === (e.y < 48);
+      if (!sameX && !sameY) opposite++;
+      else if (sameX !== sameY) adjacent++;
       // Vain vihollisella on linna. Pelaaja aloittaa tyhjältä aukealta.
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         expect(terrain[tile({ x: e.x + dx, y: e.y + dy })]).toBe(T.KEEP);
@@ -49,40 +67,83 @@ describe('generateMap', () => {
       }
       expect(terrain.filter((t) => t === T.KEEP).length).toBe(9);
     });
-    expect(new Set(maps.map(({ map: m }) => `${m.playerBase.x < 48}${m.playerBase.y < 48}`)).size).toBe(4);
+    expect(playerCorners.size).toBe(4);
+    expect(enemyCorners.size).toBe(4);
+    expect(opposite).toBeGreaterThan(0);
+    expect(adjacent).toBeGreaterThan(0);
   });
 
-  it('tekee kolme paikkaa, joista yksi on vale ja totuudessa vettä', () => {
+  it('tuottaa kaikki neljä vesistötyyppiä (through yleisin) ja kelvollisia pyörteitä', () => {
+    const counts: Record<RiverKind, number> = { through: 0, whirlpool: 0, branch: 0, twin: 0 };
+    let whirlpoolCount = 0;
+    each((map) => {
+      counts[map.riverKind]++;
+      for (const wp of map.whirlpools) {
+        whirlpoolCount++;
+        expect(wp.r).toBeGreaterThan(0);
+        expect(wp.x).toBeGreaterThan(wp.r);
+        expect(wp.y).toBeGreaterThan(wp.r);
+        expect(wp.x).toBeLessThan(MAP_SIZE - wp.r);
+        expect(wp.y).toBeLessThan(MAP_SIZE - wp.r);
+        expect([1, -1]).toContain(wp.spin);
+        expect(map.terrain[tile(wp)]).toBe(T.WATER);
+      }
+    });
+    for (const kind of ['through', 'whirlpool', 'branch', 'twin'] as const) {
+      expect(counts[kind]).toBeGreaterThan(0);
+    }
+    expect(counts.through).toBeGreaterThan(counts.whirlpool);
+    expect(counts.through).toBeGreaterThan(counts.branch);
+    expect(counts.through).toBeGreaterThan(counts.twin);
+    expect(whirlpoolCount).toBeGreaterThan(0);
+  });
+
+  it('tekee vähintään kaksi oikeaa siltaa ja yhden valesillan, joiden ruudut vastaavat maastoa', () => {
     const fakeAt = new Set<number>();
     each((map) => {
-      expect(map.sites.length).toBe(3);
-      expect(map.sites.filter((s) => !s.real).length).toBe(1);
+      const real = map.sites.filter((s) => s.real);
+      const fake = map.sites.filter((s) => !s.real);
+      expect(real.length).toBeGreaterThanOrEqual(2);
+      expect(fake.length).toBeGreaterThanOrEqual(1);
       fakeAt.add(map.sites.findIndex((s) => !s.real));
       let bridges = 0;
       for (const s of map.sites) {
-        expect(s.tiles.length).toBeGreaterThanOrEqual(9);
+        expect(s.tiles.length).toBeGreaterThanOrEqual(6);
+        expect(s.tiles.length).toBeLessThanOrEqual(32);
         expect(s.tiles.every((i) => map.terrain[i] === (s.real ? T.BRIDGE : T.WATER))).toBe(true);
         if (s.real) bridges += s.tiles.length;
       }
       expect(map.terrain.filter((t) => t === T.BRIDGE).length).toBe(bridges);
     });
-    expect(fakeAt.size).toBe(3);
+    expect(fakeAt.size).toBeGreaterThanOrEqual(3);
   });
 
-  it('erottaa linnat joella, jonka yli pääsee vain silloista', () => {
+  it('yhdistää koko kartan silloilla ilman umpiperiä ja jakaa through-kartoilla puolet joella', () => {
+    let checkedThrough = 0;
     each((map) => {
-      const none = withBridges(map, () => false);
-      const mine = reach(none, map.playerBase), theirs = reach(none, map.enemyBase);
-      expect([...mine].some((i) => theirs.has(i))).toBe(false);
-      map.sites.forEach((s, k) => {
-        expect(mine.has(tile(s.near))).toBe(true);
-        expect(theirs.has(tile(s.far))).toBe(true);
-        expect(reach(withBridges(map, (j) => j === k), map.playerBase).has(tile(s.far))).toBe(true);
-      });
-      // Umpinaisia aukeita ei jää.
+      // Kaikki kuljettavat ruudut, vihollinen, sillanpäät ja kaivokset ovat saavutettavissa.
       const all = reach(map.terrain, map.playerBase);
+      expect(all.has(groundAt(map.terrain, map.enemyBase))).toBe(true);
+      for (const s of map.sites) {
+        expect(all.has(tile(s.near))).toBe(true);
+        expect(all.has(tile(s.far))).toBe(true);
+      }
+      for (const m of map.mines) {
+        expect(all.has(idx(m.x - 1, m.y))).toBe(true);
+      }
       map.terrain.forEach((t, i) => { if (passable(t) && !all.has(i)) throw new Error(`umpiperä ruudussa ${i}`); });
+
+      // Läpivirtaavalla joella kaikkien siltojen sulkeminen erottaa joen puolet ja yksittäinen silta yhdistää ne.
+      if (map.riverKind === 'through') {
+        checkedThrough++;
+        const none = withBridges(map, () => false);
+        map.sites.forEach((s, k) => {
+          expect(reach(none, s.near).has(tile(s.far))).toBe(false);
+          expect(reach(withBridges(map, (j) => j === k), s.near).has(tile(s.far))).toBe(true);
+        });
+      }
     });
+    expect(checkedThrough).toBeGreaterThan(0);
   });
 
   it('pitää linnojen ja kaikkien siltapaikkojen ympäristön aukeana', () => {

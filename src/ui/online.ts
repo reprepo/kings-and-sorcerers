@@ -1,7 +1,7 @@
 // Verkkopelin tekstit ja tilat. Puhdas logiikka, ei DOMia.
 import type { LobbyState } from '../net/client';
 import { LAYOUTS, type AiLevel, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
-import type { Faction } from '../sim/types';
+import type { Faction, MapSizeKey, TeamSpawnMode } from '../sim/types';
 import { FACTION_NAMES } from './names';
 import { SPEEDS } from './settings';
 
@@ -24,6 +24,9 @@ export const explainError = (error: string | null): string => (!error ? '' : /sa
 // ---- Huone ----
 export const MODE_NAMES: Record<Mode, string> = { duel: '1 vs. 1', teams: '2 vs. 2' };
 export const LEVEL_NAMES: Record<AiLevel, string> = { easy: 'Helppo', normal: 'Tavallinen', hard: 'Vaikea' };
+export const MAP_SIZE_NAMES: Record<MapSizeKey, string> = { small: 'Pieni', medium: 'Keskikoko', large: 'Suuri', huge: 'Hyvin suuri' };
+export const mapSizeName = (k: MapSizeKey): string => MAP_SIZE_NAMES[k];
+export const TEAM_SPAWN_NAMES: Record<TeamSpawnMode, string> = { sides: 'Tiimit omilla puolillaan', random: 'Satunnaiset paikat' };
 export const speedName = (v: number): string => SPEEDS.find((s) => s.value === v)?.label ?? `${v}×`;
 
 export interface SeatRow {

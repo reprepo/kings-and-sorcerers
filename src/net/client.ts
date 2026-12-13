@@ -5,7 +5,7 @@ import {
   type AiLevel, type ClientMessage, type MatchEnd, type MatchStatus, type Mode, type RoomView,
 } from './protocol';
 import { RemoteGame } from './remote-game';
-import type { Chart, Faction, RevealView } from '../sim/types';
+import type { Chart, Faction, MapSizeKey, RevealView, TeamSpawnMode } from '../sim/types';
 
 export { RemoteGame } from './remote-game';
 
@@ -81,7 +81,7 @@ export class LobbyClient {
   clearError(): void { if (this.now.error) this.set({ error: null }); }
 
   // ---- Huone ----
-  create(name: string, faction: Faction): void { this.enter({ t: 'create', name, faction }); }
+  create(name: string, faction: Faction, mapSize?: MapSizeKey): void { this.enter({ t: 'create', name, faction, ...(mapSize ? { mapSize } : {}) }); }
   join(code: string, name: string, faction: Faction): void { this.enter({ t: 'join', code: code.slice(0, 20), name, faction }); }
   /** Onko tällä välilehdellä kesken jäänyt huone, johon voi palata. */
   get canResume(): boolean { return this.token !== null; }
@@ -101,6 +101,8 @@ export class LobbyClient {
   takeSeat(seat: number): void { this.send({ t: 'seat', seat }); }
   // Vain huoneen luoja:
   setSpeed(speed: number): void { this.send({ t: 'speed', speed }); }
+  setMapSize(mapSize: MapSizeKey): void { this.send({ t: 'mapSize', mapSize }); }
+  setTeamSpawn(teamSpawn: TeamSpawnMode): void { this.send({ t: 'teamSpawn', teamSpawn }); }
   setSeed(seed: string): void { this.send({ t: 'seed', seed: seed.slice(0, LIMITS.seed) }); }
   setMode(mode: Mode): void { this.send({ t: 'mode', mode }); }
   setAi(seat: number, level: AiLevel, faction: Faction): void { this.send({ t: 'setSeat', seat, use: 'ai', level, faction }); }

@@ -268,7 +268,8 @@ export class Renderer {
 
     this.world.scale.set(zoom / U);
     this.world.position.set(this.size.w / 2 - this.cam.x * zoom, this.size.h / 2 - this.cam.y * zoom);
-    this.ground.frame(zoom * this.size.dpr, now / 1000, sketch, this.size.w * this.size.dpr, this.size.h * this.size.dpr);
+    const whirlpools = (truth ? truth.whirlpools : view.whirlpools) ?? [];
+    this.ground.frame(zoom * this.size.dpr, now / 1000, sketch, this.size.w * this.size.dpr, this.size.h * this.size.dpr, whirlpools);
     this.gl.render(this.stage);
   }
 
