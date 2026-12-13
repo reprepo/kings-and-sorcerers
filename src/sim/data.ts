@@ -50,8 +50,8 @@ export const CANNON_UPGRADE: { cost: Cost; seconds: number; requires: BuildingKi
 
 /** Kertoimet taistelujoukoille. Työläiset, scoutit ja kuningas ovat samat kaikilla. */
 export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: number; time: number }> = {
-  brute: { hp: 1.25, damage: 1.2, cost: 1.25, time: 1.1 },
-  noble: { hp: 0.88, damage: 0.92, cost: 0.85, time: 0.85 },
+  brute: { hp: 1.13, damage: 1.08, cost: 1.24, time: 1.08 },
+  noble: { hp: 0.99, damage: 1.0, cost: 0.71, time: 0.69 },
 };
 const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'decoy']);
 export const hasFactionStats = (k: UnitKind): boolean => !SHARED.has(k);

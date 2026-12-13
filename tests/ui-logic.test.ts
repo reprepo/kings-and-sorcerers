@@ -221,13 +221,16 @@ describe('aika ja asetukset', () => {
     expect(randomSeed()).toMatch(/^[a-z2-9]{7}$/);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
-    const def = { seed: '', speed: 1, faction: 'brute', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false };
+    const def = { seed: '', speed: 1, faction: 'brute', opponent: 'normal', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false };
     expect(parseSettings('{oops')).toEqual(def);
     expect(parseSettings('null')).toEqual(def);
     expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ ...def, seed: 'äö' });
     expect(parseSettings('{"seed":"x","speed":1.5}')).toEqual({ ...def, seed: 'x', speed: 1.5 });
     expect(parseSettings('{"faction":"noble"}').faction).toBe('noble');
     expect(parseSettings('{"faction":"orc"}').faction).toBe('brute');
+    expect(parseSettings('{"opponent":"practice"}').opponent).toBe('practice');
+    expect(parseSettings('{"opponent":"hard"}').opponent).toBe('hard');
+    expect(parseSettings('{"opponent":"boss"}').opponent).toBe('normal');
     expect(parseSettings('{"name":"Aino"}').name).toBe('Aino');
     expect(parseSettings('{"name":5}').name).toBe('');
     expect(parseSettings('{"musicVolume":0.2,"sfxVolume":0.9,"muted":true}')).toEqual({ ...def, musicVolume: 0.2, sfxVolume: 0.9, muted: true });

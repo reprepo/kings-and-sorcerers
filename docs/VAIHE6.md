@@ -36,3 +36,21 @@ Kohdat ovat Clauden valintoja *(oletus)*, ellei suunnitelma sano muuta.
 - Tekoäly vastaan tekoäly: ottelu päättyy kuninkaan kuolemaan 12–35 minuutissa vähintään 80 prosentissa otteluista, ja Brute ja Noble voittavat kumpikin 40–60 %.
 - Vaikea voittaa tavallisen ja tavallinen helpon vähintään 75 prosentissa otteluista.
 - Tekoälyn ajattelu vie keskimäärin alle 1 ms askelta kohti.
+
+## Mittaukset (13.12.2026)
+
+Faction-kertoimet päivitetty (`FACTIONS`: Brute 1,13 / 1,08 / 1,24 / 1,08 ja Noble 0,99 / 1,00 / 0,71 / 0,69). 24 ottelun mittaukset asetelmaa kohti (paikat vaihdeltu vuorotellen):
+
+| Ottelu | A% ratkenneista | Voitot (A–B–tasan) | Keskiarvo ms/askel |
+|---|---|---|---|
+| Brute – Noble, helppo | 60 % | 12–8–4 | 0,015 |
+| Brute – Noble, tavallinen | 55 % | 11–9–4 | 0,046 |
+| Brute – Noble, vaikea | 50 % | 11–11–2 | 0,093 |
+| Vaikea – tavallinen, Brute | 96 % | 22–1–1 | 0,143 |
+| Vaikea – tavallinen, Noble | 91 % | 21–2–1 | 0,142 |
+| Tavallinen – helppo, Brute | 96 % | 23–1–0 | 0,052 |
+| Tavallinen – helppo, Noble | 100 % | 23–0–1 | 0,048 |
+
+- Yhteensä Brute – Noble kaikilla tasoilla: 34–28 (55 %); 12–35 min ikkunassa ratkesi 83 % (helppo 83 %, tavallinen 75 %, vaikea 92 %).
+- Yksittäisen ajatusaskeleen huippu kuormittamattomalla koneella: 7,09 ms (tavoite < 8 ms), keskiarvo 0,043 ms.
+- Selaintestaus: yksinpeli Tavallista tekoälyä vastaan toimi molemmilla factioneilla (Brute ja Noble) sekä verkkopelin huoneessa (`Lisää tekoäly`) ilman konsolivirheitä.

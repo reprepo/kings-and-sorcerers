@@ -1,0 +1,242 @@
+// Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
+import { BUILDINGS, type Cost } from '../sim/data';
+import { MAP_SIZE, T, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type Strength, type UnitKind, type Vec } from '../sim/types';
+import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
+import type { Skill } from './levels';
+import { Dice } from './rng';
+import { isArmed, isSoldier, isTower, valueOf } from './stats';
+
+const N2 = MAP_SIZE * MAP_SIZE;
+
+/** Vihollinen, jonka tekoäly muistaa nähneensä. seen = näkyy juuri nyt. sketch = tieto on scoutin piirroksesta. */
+export interface Foe { id: number; kind: UnitKind; x: number; y: number; tick: number; health: number; seen: boolean; sketch: boolean }
+/** Vihollisen rakennus. ready = valmis, sikäli kuin tiedetään. */
+export interface FoeBuilding extends BuildingMark { hp: number; ready: boolean }
+/** Paikka, jossa kartta on ollut väärässä tai ristiriidassa. checked = siellä on käyty uudestaan. */
+export interface Doubt { at: Vec; tick: number; checked: boolean }
+
+export interface Mind {
+  readonly game: Game; readonly skill: Skill; readonly dice: Dice;
+  v: GameView; tick: number;
+  readonly start: Vec;          // missä kuningas aloitti
+  home: Vec;                    // päärakennuksen keskikohta tai aloituspaikka
+  main: BuildingView | null;    // valmis päärakennus, jota pidetään kotina
+  mine: Vec | null;             // kotikaivoksen keskikohta
+  readonly foeHomes: Vec[];     // mistä vihollisia kannattaa etsiä: aluksi vastakkainen kulma
+  front: Vec;                   // suunta, josta vihollisen odotetaan tulevan
+  king: OwnView | null;
+  workers: OwnView[]; soldiers: OwnView[]; minis: OwnView[];
+  // Maasto, jonka tekoäly uskoo todeksi. eyes = nähty itse eikä vain piirroksesta
+  land: Uint8Array; landAt: Int32Array; eyes: Uint8Array; landVersion: number; chartVersion: number;
+  readonly bridges: Set<number>; // kaikki sillat, joista on joskus kuultu
+  fields: Map<string, { version: number; tick: number; field: Field }>;
+  foes: Map<number, Foe>; foeBuildings: Map<number, FoeBuilding>;
+  doubts: Doubt[];
+  foeSeenAt: number;            // milloin vihollisen tukikohdasta on viimeksi saatu tietoa, -1 = ei koskaan
+  reserve: Cost;                // tähän säästetään: joukkoihin käytetään vain se, mikä jää yli
+  outpost: Vec | null;          // minne huijaaminen toivoo väijytystornia
+  alarm: number;                // askel, jolloin kotona viimeksi nähtiin uhka
+  asked: Map<number, { first: number; last: number }>; // milloin kaukaisen joukon vointia on kysytty viime näkemän jälkeen
+  beaten: boolean;              // vihollisen tukikohta on hävitetty: jäljellä on enää kuninkaan etsintä
+}
+
+export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
+  const v = game.view(), king = v.own.find((u) => u.kind === 'commander'), start = king ? { x: king.x, y: king.y } : { ...v.base };
+  const m: Mind = {
+    game, skill, dice, v, tick: v.tick, start, home: start, main: null, mine: null,
+    foeHomes: [{ x: MAP_SIZE - start.x, y: MAP_SIZE - start.y }], front: start, king: null, workers: [], soldiers: [], minis: [],
+    land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1,
+    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
+  };
+  look(m);
+  return m;
+}
+
+/** Lukee uuden näkymän ja päivittää muistin. */
+export function look(m: Mind): void {
+  const v = (m.v = m.game.view());
+  m.tick = v.tick;
+  m.king = null; m.workers = []; m.soldiers = []; m.minis = [];
+  for (const u of v.own) {
+    if (u.thrall || isGone(m, u)) continue; // hallittuja vihollisia ohjaa huijaaminen
+    if (u.kind === 'commander') m.king = u;
+    else if (u.kind === 'worker') m.workers.push(u);
+    else if (u.kind === 'minicommander') m.minis.push(u);
+    else if (isSoldier(u.kind)) m.soldiers.push(u);
+  }
+  const mains = v.buildings.filter((b) => b.kind === 'main' && b.progress === 1);
+  m.main = mains.find((b) => b.id === m.main?.id) ?? least(mains, (b) => gap(centreOf(b), m.king ?? m.home)) ?? null;
+  if (m.main) m.home = centreOf(m.main);
+  seeLand(m);
+  seeFoes(m);
+  const target = foeBase(m), d = gap(m.home, target) || 1;
+  m.front = { x: (target.x - m.home.x) / d, y: (target.y - m.home.y) / d };
+}
+
+const ASK_AGAIN = 90 * SECOND, GIVE_UP = 150 * SECOND;
+
+/** Joukkoa on etsitty eikä löydetty, tai siitä ei ole kuultu pitkään aikaan: sen uskotaan kaatuneen. */
+export function isGone(m: Mind, u: OwnView): boolean {
+  const asked = u.live ? undefined : m.asked.get(u.id);
+  return asked !== undefined && asked.first > u.seenAt && ((u.missing && !u.awaiting) || m.tick - asked.first > GIVE_UP);
+}
+export function noteAsked(m: Mind, us: readonly OwnView[]): void {
+  for (const u of us) { const old = m.asked.get(u.id); m.asked.set(u.id, { first: old && old.first > u.seenAt ? old.first : m.tick, last: m.tick }); }
+}
+/** Kauan kuulumattomista kysytään lähetillä. Samalla kaatuneiden ruoka vapautuu. */
+export function askSilent(m: Mind, patience: number): void {
+  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && u.kind !== 'worker' && !(u.missing && isGone(m, u))
+    && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' ? 130 * SECOND : patience) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN);
+  if (silent.length === 0) return;
+  noteAsked(m, silent);
+  m.game.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
+}
+
+// ---- Maasto ----
+
+const CROSSING = (t: number): boolean => t === T.WATER || t === T.BRIDGE || t === T.MOUNTAIN;
+
+function seeLand(m: Mind): void {
+  const { v, land, landAt, eyes } = m, { chart, liveTerrain } = v;
+  if (m.chartVersion !== v.chartVersion) {
+    m.chartVersion = v.chartVersion;
+    let news = false;
+    for (let i = 0; i < N2; i++) {
+      if (chart.seenAt[i] <= landAt[i] || chart.terrain[i] === T.UNKNOWN) continue;
+      const was = land[i], now = chart.terrain[i];
+      landAt[i] = chart.seenAt[i];
+      if (was === now) continue;
+      // Vesi, silta ja vuori eivät muutu: omat silmät voittavat piirroksen, ja kahden piirroksen ristiriita on epäilyttävä.
+      if (was !== T.UNKNOWN && (CROSSING(was) || CROSSING(now)) && now !== T.BUILDING && was !== T.BUILDING) {
+        doubt(m, i);
+        if (eyes[i]) continue;
+      }
+      land[i] = now; news = true;
+      if (now === T.BRIDGE) m.bridges.add(i);
+    }
+    if (news) m.landVersion++;
+  }
+  let news = false;
+  for (const l of v.lights) {
+    const r = l.r - 0.5;
+    for (let y = Math.max(0, Math.ceil(l.y - r - 0.5)); y <= Math.min(MAP_SIZE - 1, l.y + r - 0.5); y++) {
+      for (let x = Math.max(0, Math.ceil(l.x - r - 0.5)); x <= Math.min(MAP_SIZE - 1, l.x + r - 0.5); x++) {
+        const i = y * MAP_SIZE + x;
+        if (landAt[i] === m.tick && eyes[i]) continue;
+        const dx = x + 0.5 - l.x, dy = y + 0.5 - l.y;
+        if (dx * dx + dy * dy > r * r || liveTerrain[i] === T.UNKNOWN) continue;
+        landAt[i] = m.tick; eyes[i] = 1;
+        const was = land[i], now = liveTerrain[i];
+        if (was === now) continue;
+        if (was !== T.UNKNOWN && CROSSING(was) && CROSSING(now)) doubt(m, i);
+        land[i] = now; news = true;
+        if (now === T.BRIDGE) m.bridges.add(i); else m.bridges.delete(i);
+      }
+    }
+  }
+  if (news) m.landVersion++;
+}
+
+function doubt(m: Mind, tile: number): void {
+  const at = { x: (tile % MAP_SIZE) + 0.5, y: Math.floor(tile / MAP_SIZE) + 0.5 }, near = m.doubts.find((d) => gap(d.at, at) < 8);
+  if (near) { if (m.tick - near.tick > 30 * SECOND) { near.tick = m.tick; near.checked = false; } return; }
+  m.doubts.push({ at, tick: m.tick, checked: false });
+  if (m.doubts.length > 12) m.doubts.shift();
+}
+
+/** Onko paikka juuri nyt valossa. */
+export const lit = (m: Mind, p: Vec, slack = 0): boolean => m.v.lights.some((l) => gap(l, p) <= l.r - slack);
+
+/** Etäisyydet paikasta. Lasketaan uudestaan, kun maasto on muuttunut, mutta enintään muutaman sekunnin välein. */
+export function fieldFrom(m: Mind, name: string, at: Vec, extra: Uint8Array | null = null): Field {
+  const old = m.fields.get(name);
+  if (old && old.field.start === tileAt(at) && (old.version === m.landVersion || m.tick - old.tick < 5 * SECOND)) return old.field;
+  const field = explore(m.land, at, extra);
+  m.fields.set(name, { version: m.landVersion, tick: m.tick, field });
+  return field;
+}
+
+// ---- Viholliset ----
+
+function seeFoes(m: Mind): void {
+  const { v, foes, foeBuildings } = m;
+  for (const f of foes.values()) f.seen = false;
+  for (const e of v.enemies) {
+    foes.set(e.id, { id: e.id, kind: e.kind, x: e.x, y: e.y, tick: m.tick, health: e.hp / e.maxHp, seen: true, sketch: false });
+  }
+  for (const k of v.chart.marks.values()) {
+    const f = foes.get(k.id);
+    if (!f || k.tick > f.tick) foes.set(k.id, { id: k.id, kind: k.kind, x: k.x, y: k.y, tick: k.tick, health: 1, seen: false, sketch: true });
+  }
+  for (const f of foes.values()) {
+    if (f.seen) continue;
+    // Paikka on sen jälkeen nähty tyhjänä, joko itse tai scoutin silmin.
+    if (lit(m, f, 1) || (v.chart.seenAt[tileAt(f)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) foes.delete(f.id);
+  }
+
+  for (const b of v.chart.buildings.values()) {
+    const old = foeBuildings.get(b.id);
+    if (!old || b.tick > old.tick) foeBuildings.set(b.id, { ...b, hp: old?.hp ?? BUILDINGS[b.kind].hp, ready: true });
+  }
+  const now = new Set<number>();
+  for (const b of v.enemyBuildings) {
+    now.add(b.id);
+    foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1 });
+  }
+  for (const b of foeBuildings.values()) {
+    if (now.has(b.id)) continue;
+    const c = centreOf(b);
+    if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c)] > b.tick + SECOND && !v.chart.buildings.has(b.id))) foeBuildings.delete(b.id);
+  }
+  // Milloin vihollisen kotia on katsottu viimeksi.
+  const base = foeBase(m);
+  let at = v.chart.seenAt[tileAt(base)];
+  if (lit(m, base)) at = m.tick;
+  for (const b of foeBuildings.values()) if (gap(centreOf(b), base) < 12) at = Math.max(at, b.tick);
+  m.foeSeenAt = at > 0 ? at : -1;
+}
+
+/** Missä vihollisen tukikohdan uskotaan olevan: tunnettu päärakennus, muuten arvaus. Useasta valitaan lähin. */
+export function foeBase(m: Mind): Vec {
+  const mains: Vec[] = [];
+  for (const b of m.foeBuildings.values()) if (b.kind === 'main') mains.push(centreOf(b));
+  return least(mains.length > 0 ? mains : m.foeHomes, (p) => gap(p, m.home)) ?? m.foeHomes[0];
+}
+export const foeKing = (m: Mind): Foe | null => least([...m.foes.values()].filter((f) => f.kind === 'commander'), (f) => gap(f, m.home) - f.tick * 1e-3) ?? null;
+
+export const upgradesOf = (v: GameView): number => v.upgrades.weapons + v.upgrades.armor;
+export const powerOf = (m: Mind, us: readonly OwnView[]): number => {
+  const up = upgradesOf(m.v);
+  let s = 0;
+  for (const u of us) s += valueOf(u.kind, m.v.faction, up) * (0.35 + 0.65 * (u.hp / u.maxHp));
+  return s;
+};
+export const foePower = (m: Mind, fs: Iterable<Foe>): number => {
+  let s = 0;
+  for (const f of fs) s += valueOf(f.kind, m.v.enemyFaction) * (0.35 + 0.65 * f.health);
+  return s;
+};
+/** Aseistetut viholliset paikan lähellä, enintään age askelta vanhan tiedon mukaan. */
+export function foesNear(m: Mind, at: Vec, r: number, age: number): Foe[] {
+  const out: Foe[] = [];
+  for (const f of m.foes.values()) if (isArmed(f.kind) && m.tick - f.tick <= age && gap(f, at) <= r) out.push(f);
+  return out;
+}
+export function towersNear(m: Mind, at: Vec, r: number): FoeBuilding[] {
+  const out: FoeBuilding[] = [];
+  for (const b of m.foeBuildings.values()) if (b.ready && isTower(b.kind) && gap(centreOf(b), at) <= r) out.push(b);
+  return out;
+}
+
+// ---- Käskyt ----
+
+export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'attack', points: Vec[], more: Partial<CommandSpec> = {}): void {
+  if (us.length === 0 || points.length === 0) return;
+  m.game.command({ unitIds: us.map((u) => u.id), kind, points, strength: 1 as Strength, ...more });
+}
+
+export const ownCount = (m: Mind, kind: BuildingKind): number => m.v.buildings.filter((b) => b.kind === kind).length;
+export const ready = (m: Mind, kind: BuildingKind): BuildingView[] => m.v.buildings.filter((b) => b.kind === kind && b.progress === 1);
+export const unitCount = (m: Mind, kind: UnitKind): number =>
+  m.v.own.filter((u) => u.kind === kind && !isGone(m, u) && !u.thrall).length + m.v.buildings.reduce((s, b) => s + b.queue.filter((q) => q.kind === kind).length, 0);
+export const minute = (m: Mind): number => m.tick / MINUTE;

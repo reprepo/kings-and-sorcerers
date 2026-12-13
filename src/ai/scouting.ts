@@ -1,0 +1,108 @@
+// Tiedustelu: minne scoutit ja vakoojat lähetetään, milloin tieto on liian vanhaa ja milloin karttaan ei voi luottaa.
+import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
+import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, reaches, tileAt, toward } from './geo';
+import { fieldFrom, foeBase, foesNear, isGone, minute, order, ready, towersNear, unitCount, type Mind } from './mind';
+
+interface Tour { unitId: number; sentAt: number; due: number; goal: 'base' | 'doubt' | 'land' }
+export interface Scouting { tours: Tour[]; side: 1 | -1; lost: number; wait: number }
+export const createScouting = (m: Mind): Scouting => ({ tours: [], side: m.dice.next() < 0.5 ? 1 : -1, lost: 0, wait: 0 });
+
+const LIMIT = 100 * SECOND; // pidemmän reissun jälkeen scoutin uskotaan kaatuneen
+
+export function runScouting(m: Mind, s: Scouting): void {
+  const { v } = m, seekers = v.own.filter((u) => (u.kind === 'scout' || u.kind === 'spy') && !u.thrall && !isGone(m, u));
+  for (const t of s.tours) if (m.tick > t.due && t.due > 0) { t.due = 0; s.lost++; s.wait = m.tick + Math.min(3, s.lost) * 20 * SECOND; }
+  s.tours = s.tours.filter((t) => t.due > 0 || seekers.some((u) => u.id === t.unitId));
+  const free: OwnView[] = [];
+  for (const u of seekers) {
+    const tour = s.tours.find((t) => t.unitId === u.id);
+    if (tour && (!u.live || u.state !== 'idle' || m.tick - tour.sentAt < 5 * SECOND)) continue;
+    if (!u.live || !m.main || gap(u, m.home) > 14) continue;
+    if (tour) { if (tour.due > 0) s.lost = 0; s.tours.splice(s.tours.indexOf(tour), 1); }
+    free.push(u);
+  }
+  for (const u of free) send(m, s, u);
+  recruit(m, s, seekers.filter((u) => !s.tours.some((t) => t.unitId === u.id && t.due === 0)).length);
+}
+
+function recruit(m: Mind, s: Scouting, now: number): void {
+  const barracks = ready(m, 'barracks')[0];
+  if (!barracks || m.tick < s.wait || m.tick - m.alarm < 15 * SECOND || m.workers.length < 6) return;
+  const queued = m.v.buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === 'scout' || q.kind === 'spy').length, 0);
+  if (now + queued >= m.skill.scouts + (m.beaten ? 2 : 0)) return;
+  // Vakooja pääsee vihollisen tukikohtaan asti, joten Noble vaihtaa siihen, kun voi.
+  if (m.v.faction === 'noble' && m.skill.counters && minute(m) > 6 && unitCount(m, 'spy') === 0 && m.game.canTrain(barracks.id, 'spy') !== 'requires') {
+    if (m.game.canTrain(barracks.id, 'spy') === 'ok') m.game.train(barracks.id, 'spy');
+    return;
+  }
+  if (barracks.queue.length < 2) m.game.train(barracks.id, 'scout');
+}
+
+/** Milloin vihollisen tukikohta on nähty viimeksi. */
+export const newsAge = (m: Mind): number => (m.foeSeenAt < 0 ? Infinity : m.tick - m.foeSeenAt);
+
+function send(m: Mind, s: Scouting, u: OwnView): void {
+  const others = s.tours.map((t) => t.goal), doubt = m.skill.doubts ? m.doubts.find((d) => !d.checked) : undefined;
+  let goal: Tour['goal'] = 'land', points: Vec[] = [];
+  if (m.beaten) points = landTour(m, u);
+  else if (doubt && !others.includes('doubt')) {
+    goal = 'doubt'; doubt.checked = true;
+    points = [doubt.at];
+  } else if (!others.includes('base') && newsAge(m) > (m.skill.focus ? 75 : 180) * SECOND) {
+    goal = 'base';
+    points = baseTour(m, s, u);
+  }
+  if (points.length === 0) points = landTour(m, u);
+  if (points.length === 0) return;
+  let length = 0, at: Vec = u;
+  for (const p of [...points, m.home]) { length += gap(at, p); at = p; }
+  const speed = u.kind === 'spy' ? 2.4 : 3.8;
+  s.tours.push({ unitId: u.id, sentAt: m.tick, due: m.tick + Math.max(LIMIT, ((length * 1.5) / speed + 20) * SECOND), goal });
+  order(m, [u], 'move', [...points, m.home], { returnHome: true });
+}
+
+/** Kierros vihollisen tukikohdan laidalla: tornien kantaman ulkopuolelta, joka kerralla toiselta puolelta. */
+function baseTour(m: Mind, s: Scouting, u: OwnView): Vec[] {
+  const base = foeBase(m), known = m.foeSeenAt > 0, spy = u.kind === 'spy';
+  const d = gap(base, m.home) || 1, ax = (m.home.x - base.x) / d, ay = (m.home.y - base.y) / d;
+  s.side = s.side === 1 ? -1 : 1;
+  const r = spy ? 5 : known ? 8.5 : 7;
+  const round = (along: number, across: number): Vec => clampPoint({ x: base.x + ax * along - ay * across * s.side, y: base.y + ay * along + ax * across * s.side });
+  // Sivulta sisään ja samaa tietä pois: edessä odottavat armeija ja tornit.
+  const points = spy ? [round(r, r * 0.6), round(0, r + 1), round(-r, 0), round(r, -r)] : [round(12, 21), round(1, r + 1.5), round(-2, r), round(12, 21)];
+  return points.map((p) => awayFromTowers(m, p, spy ? 4 : 8.5)).filter((p) => m.land[tileAt(p)] !== T.WATER);
+}
+
+function awayFromTowers(m: Mind, p: Vec, r: number): Vec {
+  for (const b of towersNear(m, p, r)) { const c = centreOf(b); p = clampPoint(toward(c, gap(c, p) < 0.1 ? m.home : p, r + 0.5)); }
+  return p;
+}
+
+/** Tutkimattomat ja vanhentuneet alueet: ensin oma puoli ja tie vihollisen luo. */
+function landTour(m: Mind, u: OwnView): Vec[] {
+  const base = foeBase(m), f = fieldFrom(m, 'home', m.home), line = gap(m.home, base) || 1, early = minute(m) < 6;
+  const spots: { p: Vec; score: number }[] = [];
+  for (let gy = 4; gy < MAP_SIZE; gy += 8) for (let gx = 4; gx < MAP_SIZE; gx += 8) {
+    let dark = 0, age = 0, n = 0;
+    for (let dy = -3; dy <= 3; dy += 3) for (let dx = -3; dx <= 3; dx += 3) {
+      const i = (gy + dy) * MAP_SIZE + gx + dx, at = m.landAt[i];
+      n++;
+      if (at < 0) dark++; else age += Math.min(1, (m.tick - at) / ((m.beaten ? 3 : 8) * MINUTE));
+    }
+    const p = { x: gx + 0.5, y: gy + 0.5 }, worth = (dark * 3 + age) / n;
+    if (worth < 0.4 || !reaches(f, p) || foesNear(m, p, 10, 2 * MINUTE).length > 0 || towersNear(m, p, 10).length > 0) continue;
+    const detour = (gap(m.home, p) + gap(p, base)) / line - 1, far = distanceTo(f, p);
+    if (early && far > 55) continue;
+    spots.push({ p, score: worth * 2 - detour * 1.6 - far * 0.008 + m.dice.next() * 0.5 });
+  }
+  spots.sort((a, b) => b.score - a.score);
+  const first = spots[0];
+  if (!first) return [];
+  const out = [first.p];
+  // Muutama kohde samalta suunnalta, ja ne kierretään järjestyksessä.
+  for (const s of spots) if (out.length < 4 && s.score > first.score - 1.6 && out.every((p) => gap(p, s.p) > 8) && out.some((p) => gap(p, s.p) < 24)) out.push(s.p);
+  const round: Vec[] = [];
+  let at: Vec = u;
+  while (out.length > 0) { const next = least(out, (p) => gap(p, at))!; out.splice(out.indexOf(next), 1); round.push(next); at = next; }
+  return round;
+}

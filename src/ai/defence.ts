@@ -1,0 +1,96 @@
+// Puolustus: uhat kotona, kotijoukkojen käyttö ja kuninkaan turva.
+import { BUILDINGS } from '../sim/data';
+import type { OwnView, Vec } from '../sim/types';
+import { SECOND, centreOf, clampPoint, fieldLimit, gap, least, middle, sum, tileAt, toward } from './geo';
+import { fieldFrom, foeBase, foeKing, foePower, foesNear, order, powerOf, ready, type Foe, type Mind } from './mind';
+import { isArmed, isTower, towerValue, valueOf } from './stats';
+
+export interface Defence { orderedAt: number; kingAt: number; target: Vec | null }
+export const createDefence = (): Defence => ({ orderedAt: -1e9, kingAt: -1e9, target: null });
+export interface Threat { foes: Foe[]; power: number; at: Vec; ours: number } // at = lähin uhka, ours = kotona olevien voima torneineen
+
+const WATCH = 17;
+
+/** Näkyvät aseistetut viholliset oman tukikohdan tai kuninkaan lähellä. */
+export function findThreat(m: Mind, home: readonly OwnView[]): Threat | null {
+  const near = (f: Foe): boolean => (m.main !== null && gap(f, m.home) < WATCH) || (m.king !== null && gap(f, m.king) < 12) || m.v.buildings.some((b) => gap(f, centreOf(b)) < 9);
+  const foes: Foe[] = [];
+  for (const f of m.foes.values()) if (f.seen && isArmed(f.kind) && near(f)) foes.push(f);
+  if (foes.length === 0) return null;
+  m.alarm = m.tick;
+  const at = least(foes, (f) => gap(f, m.home) + (f.kind === 'commander' ? 2 : 0))!;
+  // Hyökkääjät tulevat usein jonossa: mukaan lasketaan kaikki, jotka juuri nähtiin lähistöllä.
+  const all = new Set([...foes, ...foesNear(m, at, 14, 10 * SECOND)]);
+  const towers = sum(m.v.buildings, (b) => (b.progress === 1 && isTower(b.kind) && gap(centreOf(b), at) < 11 ? towerValue(b.kind) * (b.hp / b.maxHp) : 0));
+  return { foes: [...all], power: foePower(m, all), at, ours: powerOf(m, home) + towers };
+}
+
+/** Kotijoukot uhkaa vastaan. Selvästi heikompina ne odottavat tornien ja kuninkaan luona, jotta voima ei mene hukkaan yksitellen. */
+export function defend(m: Mind, d: Defence, threat: Threat, home: OwnView[]): void {
+  const king = m.king, kingPower = king ? valueOf('commander', m.v.faction) * (king.hp / king.maxHp) : 0;
+  const brave = threat.ours + kingPower * 0.7 > threat.power * 0.7 || gap(threat.at, m.home) < 8;
+  if (m.tick - d.orderedAt > (m.skill.focus ? 1.2 : 2.5) * SECOND) {
+    d.orderedAt = m.tick;
+    const free = home.filter((u) => u.live && u.state !== 'fighting');
+    if (brave) order(m, free, 'attack', [threat.at], { returnHome: true });
+    else order(m, free.filter((u) => gap(u, stand(m)) > 4), 'move', [stand(m)], { returnHome: false });
+  }
+  guardKing(m, d, threat, brave);
+}
+
+/** Paikka, jossa puolustetaan: torni tai päärakennus. */
+function stand(m: Mind): Vec {
+  const tower = least(ready(m, 'cannonTower').concat(ready(m, 'archerTower')), (b) => gap(centreOf(b), m.home));
+  return tower ? toward(centreOf(tower), m.home, 2.5) : { x: m.home.x - m.front.x * 3, y: m.home.y - m.front.y * 3 };
+}
+
+/** Kuningas taistelee vain varmassa voitossa. Muuten se väistää, ja häviön uhatessa se pakenee kauemmas. */
+export function guardKing(m: Mind, d: Defence, threat: Threat, brave: boolean): void {
+  const k = m.king;
+  if (!k || m.tick - d.kingAt < 1 * SECOND) return;
+  const close = foesNear(m, k, 10, 2 * SECOND), theirs = foePower(m, close), health = k.hp / k.maxHp;
+  const friends = powerOf(m, m.soldiers.filter((u) => u.live && gap(u, k) < 9)) + sum(m.v.buildings, (b) => (b.progress === 1 && gap(centreOf(b), k) < 8 ? towerValue(b.kind) : 0));
+  const mine = friends + valueOf('commander', m.v.faction) * health;
+  d.kingAt = m.tick;
+  if (brave && health > 0.55 && mine > threat.power * 1.15 && gap(threat.at, k) < 14) {
+    if (k.state !== 'fighting') order(m, [k], 'attack', [threat.at], { returnHome: true });
+    return;
+  }
+  if (close.length === 0) return;
+  const enemy = least(close, (f) => gap(f, k))!;
+  if (mine > theirs * 1.3 && health > 0.5) return;
+  if (gap(enemy, k) > 8 && mine > theirs * 0.6) return;
+  if (cornered(m, k, close) && health > 0.15) { if (k.state !== 'fighting') order(m, [k], 'attack', [enemy]); return; }
+  order(m, [k], 'move', [refuge(m, k, close, mine < theirs * 0.5)], { strength: 3 });
+}
+
+/** Pakeneminen ei auta, kun nopeampia on jo iholla ja niitä on vähän. */
+const cornered = (m: Mind, k: Vec, close: Foe[]): boolean => close.length <= 2 && close.some((f) => gap(f, k) < 1.8) && foePower(m, close) < 90;
+
+/** Turvallisin saavutettava suunta: pois vihollisista, omien joukkojen ja tornien luo. */
+function refuge(m: Mind, k: OwnView, close: Foe[], far: boolean): Vec {
+  const f = fieldFrom(m, 'king', k), from = middle(close), troops = m.soldiers.filter((u) => u.live && gap(u, k) < 30), friend = troops.length > 2 ? middle(troops) : m.home;
+  let best: Vec = m.home, score = -Infinity;
+  for (let i = 0; i < 16; i++) for (const r of far ? [9, 14] : [5, 9]) {
+    const p = clampPoint({ x: k.x + cosine(i) * r, y: k.y + cosine(i + 12) * r });
+    const c = f.cost[tileAt(p)];
+    if (c >= fieldLimit || c > r * 16) continue;
+    const s = Math.min(gap(p, from), 16) - gap(p, friend) * (far ? 0.15 : 0.4);
+    if (s > score) { best = p; score = s; }
+  }
+  return best;
+}
+// Trigonometrian tulos saa vaihdella alustoittain, joten suunnat ovat taulukossa.
+const COS = [1, 0.9239, 0.7071, 0.3827, 0, -0.3827, -0.7071, -0.9239, -1, -0.9239, -0.7071, -0.3827, 0, 0.3827, 0.7071, 0.9239];
+const cosine = (i: number): number => COS[i % 16];
+
+/** Kaikki on menetetty: kuningas ei jää piiloon odottamaan, vaan lähtee viimeiseen rynnäkköön. */
+export function lastStand(m: Mind, d: Defence): boolean {
+  const { gold, wood } = m.v.resources, cost = BUILDINGS.main.cost;
+  if (!m.king || m.v.buildings.length > 0 || m.soldiers.length > 0 || m.workers.length > 0 || (gold >= cost.gold && wood >= cost.wood)) return false;
+  if (m.tick - d.kingAt < 4 * SECOND || m.king.state === 'fighting') return true;
+  d.kingAt = m.tick;
+  const foe = foeKing(m) ?? least(m.foes.values(), (f) => gap(f, m.king!)) ?? foeBase(m);
+  order(m, [m.king], 'attack', [{ x: foe.x, y: foe.y }], { returnHome: false });
+  return true;
+}

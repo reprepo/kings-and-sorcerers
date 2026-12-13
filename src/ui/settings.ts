@@ -8,14 +8,23 @@ export const SPEEDS = [
   { value: 2, label: 'Hyvin nopea' },
 ] as const;
 
+export const OPPONENTS = [
+  { value: 'practice', label: 'Harjoitus' },
+  { value: 'easy', label: 'Helppo tekoäly' },
+  { value: 'normal', label: 'Tavallinen tekoäly' },
+  { value: 'hard', label: 'Vaikea tekoäly' },
+] as const;
+export type Opponent = (typeof OPPONENTS)[number]['value'];
+
 export const NAME_MAX = 20;
 export const DEFAULT_MUSIC_VOLUME = 0.4;
 export const DEFAULT_SFX_VOLUME = 0.9;
-/** name = oma nimi verkkopelissä */
+/** name = oma nimi verkkopelissä, opponent = yksinpelin vastustaja */
 export interface Settings {
   seed: string;
   speed: number;
   faction: Faction;
+  opponent: Opponent;
   name: string;
   musicVolume: number;
   sfxVolume: number;
@@ -29,7 +38,7 @@ const unitRange = (v: unknown, fallback: number): number =>
 /** Tulkitsee tallennetun tekstin. Rikkinäinen tai vieras arvo palautuu oletukseen. */
 export function parseSettings(raw: string | null): Settings {
   const out: Settings = {
-    seed: '', speed: 1, faction: 'brute', name: '',
+    seed: '', speed: 1, faction: 'brute', opponent: 'normal', name: '',
     musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
   };
   if (!raw) return out;
@@ -38,6 +47,7 @@ export function parseSettings(raw: string | null): Settings {
     if (typeof o?.seed === 'string') out.seed = o.seed.slice(0, 40);
     if (SPEEDS.some((s) => s.value === o?.speed)) out.speed = o!.speed!;
     if (o?.faction === 'noble') out.faction = 'noble';
+    if (OPPONENTS.some((x) => x.value === o?.opponent)) out.opponent = o!.opponent!;
     if (typeof o?.name === 'string') out.name = o.name.slice(0, NAME_MAX);
     out.musicVolume = unitRange(o?.musicVolume, DEFAULT_MUSIC_VOLUME);
     out.sfxVolume = unitRange(o?.sfxVolume, DEFAULT_SFX_VOLUME);

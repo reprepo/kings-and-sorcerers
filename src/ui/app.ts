@@ -1,14 +1,16 @@
 // Sovelluksen runko: alkuvalikko, verkkopelin huone ja ottelun vaihto.
+import { createAi } from '../ai/index';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { Renderer } from '../render/renderer';
+import { createGame, createMatch } from '../sim/game';
+import type { Faction, Game } from '../sim/types';
 import { OnlineMenu } from './lobby';
 import { randomSeed } from './logic';
 import { Match } from './match';
 import { StartMenu } from './menus';
 import { codeFromHash } from './online';
-import type { Faction } from '../sim/types';
-import { loadSettings, saveSettings, type Settings } from './settings';
+import { loadSettings, saveSettings, type Opponent, type Settings } from './settings';
 
 declare global {
   interface Window { __peli?: { game: Match['game']; renderer: Renderer } }
@@ -34,7 +36,7 @@ export class App {
       this.audio.applySettings(s);
       this.match?.setAudio(s);
     };
-    this.menu = new StartMenu(this.settings, save, (seed) => void this.start(seed, this.settings.faction), () => this.openOnline(''));
+    this.menu = new StartMenu(this.settings, save, (seed) => void this.start(seed, this.settings.faction, this.settings.opponent), () => this.openOnline(''));
     this.online = new OnlineMenu(this.lobby, this.settings, save, () => { this.lobby.clearError(); this.quit(); });
     ui.append(this.menu.el, this.online.el);
     // Kevyt napsahdus käyttöliittymän napeista (poislukien estetyt napit).
@@ -53,20 +55,26 @@ export class App {
     addEventListener('hashchange', () => { const c = codeFromHash(location.hash); if (c && !this.match && !this.lobby.state.room) this.openOnline(c); });
   }
 
-  private async start(seed: string, faction: Faction): Promise<void> {
+  private async start(seed: string, faction: Faction, opponent: Opponent): Promise<void> {
     this.menu.busy(true);
     try {
       const renderer = await this.renderer;
       await new Promise((r) => setTimeout(r, 20)); // napin teksti ehtii näkyviin ennen kartan luontia
       this.close();
+      const make = opponent === 'practice' ? createGame : (s: string, f: Faction): Game => {
+        const enemy: Faction = f === 'brute' ? 'noble' : 'brute';
+        const m = createMatch({ seed: s, forgedStart: false, players: [{ faction: f, team: 0, control: 'seat' }, { faction: enemy, team: 1, control: 'seat' }] });
+        const ai = createAi({ seed: `${s}/ai`, level: opponent }), seat = m.seat(0), foe = m.seat(1);
+        return { ...seat, step() { ai.step(foe); m.step(); } };
+      };
       this.show(new Match(seed || randomSeed(), faction, this.settings.speed, renderer, this.host, {
         speed: (v) => this.setSpeed(v),
         audio: this.settings,
         setAudio: (p) => this.setAudio(p),
-        restart: (s) => void this.start(s, faction),
-        fresh: () => void this.start('', faction),
+        restart: (s) => void this.start(s, faction, opponent),
+        fresh: () => void this.start('', faction, opponent),
         quit: () => this.quit(),
-      }, this.audio), renderer);
+      }, this.audio, make), renderer);
       this.menu.busy(false);
     } catch (e) {
       console.error(e);

@@ -29,8 +29,8 @@ Factionin kertoimet eivät koske omia erikoisyksiköitä.
 
 | Faction | HP | Vahinko | Hinta | Koulutusaika |
 |---|---|---|---|---|
-| Brute | 1,25 | 1,2 | 1,25 | 1,1 |
-| Noble | 0,88 | 0,92 | 0,85 | 0,85 |
+| Brute | 1,13 | 1,08 | 1,24 | 1,08 |
+| Noble | 0,99 | 1,00 | 0,71 | 0,69 |
 
 Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmies 50/20/1, jousimies 60/30/2, ratsuväki 115/20/3, katapultti 160/140/4, minikomentaja 250/50/4. Omat yksiköt valmiine hintoineen: jätti 380/100/6, flying wagon 700/500/8, vakooja 100/0/1, M.O.L.E 260/160/5.
 
@@ -65,7 +65,7 @@ Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmi
 
 - Vihollisella on nyt oikea tukikohta: päärakennus, parakit, muutama maatila, torneja ja vähän muuria portteineen. Rakennukset voi tuhota. Ne piirtyvät kartalle scoutin mukana eivätkä haalistu.
 - Vihollisen kuningas on linnansa luona. Voitto tulee yhä vain hänen kuolemastaan.
-- Vihollisen joukkojen määrä riippuu factionista, jotta vastus on yhtä kova: vartioita on Brutella 0,5- ja Noblella 0,8-kertaisesti, ja hyökkäysryhmän koko on 0,7- tai 1,1-kertainen (vähintään 2). *(oletus)*
+- Vihollisen joukkojen määrä riippuu factionista, jotta vastus on yhtä kova: vartioita on Brutella 0,55- ja Noblella 0,68-kertaisesti, ja hyökkäysryhmän koko on 0,7- tai 1,1-kertainen (vähintään 2). *(oletus)*
 - Hyökkäyksiin tulee uusia joukkoja ajan myötä: keihäsmiehiä 8 minuutista, ratsuväkeä 11 minuutista, katapultti 14 minuutista ja factionin erikoisyksikkö 18 minuutista alkaen.
 - Jos pelaajan parakit on tuhottu tai kaikki tiet on muurattu, hyökkääjät murtavat lähimmän esteen.
 - Jos vihollisen parakit tuhotaan, hyökkäykset pienenevät puoleen. *(oletus)*

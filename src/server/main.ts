@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
+import { createAi } from '../ai/index';
 import { createMatch } from '../sim/game';
 import { startHost } from './host';
 
@@ -16,7 +17,10 @@ const addresses = (): string[] => Object.values(networkInterfaces()).flatMap((li
 async function main(): Promise<void> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT-muuttujan pitää olla luku väliltä 1–65535.');
   if (!existsSync(join(dist, 'index.html'))) throw new Error('Peliä ei ole rakennettu. Käynnistä komennolla: npm run host');
-  await startHost({ port, dist, createMatch });
+  await startHost({
+    port, dist, createMatch,
+    createAi: (game, level, seed) => { const ai = createAi({ seed, level }); return { think: () => ai.step(game) }; },
+  });
   const ips = addresses();
   console.log(`\nKings and Sorcerers on käynnissä.\n\n  Tällä koneella:  http://localhost:${port}`);
   if (!isWsl()) {

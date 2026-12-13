@@ -19,7 +19,7 @@ const SAFE_FROM_BASE = 24;   // partiot eivät tule tätä lähemmäs vastapuole
 const BASE_GUARDS: UnitKind[] = [...Array<UnitKind>(6).fill('swordsman'), ...Array<UnitKind>(4).fill('spearman'), 'cavalry', 'cavalry', ...Array<UnitKind>(7).fill('archer')];
 const BRIDGE_GUARDS: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer'];
 /** Vahvemman factionin joukkoja on vähemmän, jotta vastus on yhtä kova. */
-const STRENGTH: Record<Faction, number> = { brute: 0.5, noble: 0.8 };
+const STRENGTH: Record<Faction, number> = { brute: 0.55, noble: 0.68 };
 const PATROL: UnitKind[] = ['swordsman', 'swordsman', 'archer'];
 
 export interface Scenario { world: World; scripts: Script[]; envoys: Envoy[] }

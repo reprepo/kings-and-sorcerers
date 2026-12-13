@@ -7,7 +7,7 @@ import { SpeedPicker } from './hud';
 import { unitPicture } from './icons';
 import { formatTime } from './logic';
 import { FACTION_NAMES } from './names';
-import type { Settings } from './settings';
+import { OPPONENTS, type Opponent, type Settings } from './settings';
 
 const STEPS: readonly [what: string, how: string][] = [
   ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille.'],
@@ -66,10 +66,26 @@ export class FactionPicker {
   set(f: Faction): void { for (const [k, b] of this.cards) setAttr(b, 'aria-pressed', String(k === f)); }
 }
 
+/** Vastustajan valinta yksinpeliin. */
+class OpponentPicker {
+  readonly el: HTMLElement;
+  private buttons = new Map<Opponent, HTMLButtonElement>();
+  constructor(onpick: (o: Opponent) => void) {
+    this.el = h('div', { class: 'ryhma', role: 'group', 'aria-label': 'Vastustaja' });
+    for (const o of OPPONENTS) {
+      const b = button(o.label, () => onpick(o.value), { cls: 'valinta' });
+      this.buttons.set(o.value, b);
+      this.el.append(b);
+    }
+  }
+  set(v: Opponent): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+}
+
 export class StartMenu {
   readonly el: HTMLElement;
   private seed: HTMLInputElement;
   private picker: SpeedPicker;
+  private opponent: OpponentPicker;
   private faction: FactionPicker;
   private audioControls: AudioControls;
   private start: HTMLButtonElement;
@@ -83,6 +99,8 @@ export class StartMenu {
     this.seed.addEventListener('input', () => { this.settings = { ...this.settings, seed: this.seed.value }; onchange(this.settings); });
     this.picker = new SpeedPicker((speed) => { this.settings = { ...this.settings, speed }; this.picker.set(speed); onchange(this.settings); });
     this.picker.set(settings.speed);
+    this.opponent = new OpponentPicker((opponent) => { this.settings = { ...this.settings, opponent }; this.opponent.set(opponent); onchange(this.settings); });
+    this.opponent.set(settings.opponent);
     this.faction = new FactionPicker((faction) => { this.settings = { ...this.settings, faction }; this.faction.set(faction); onchange(this.settings); });
     this.faction.set(settings.faction);
     this.audioControls = new AudioControls(settings, (patch) => {
@@ -95,6 +113,8 @@ export class StartMenu {
       h('h2', {}, 'Ottelu'),
       h('label', { for: 'seed' }, 'Seed'), this.seed,
       h('p', { class: 'selitys' }, 'Samalla seedillä syntyy aina sama kartta.'),
+      h('span', { class: 'otsake' }, 'Vastustaja'), this.opponent.el,
+      h('p', { class: 'selitys' }, 'Tekoäly pelaa samoilla säännöillä kuin ihminen ja osaa myös huijata.'),
       h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
       h('span', { class: 'otsake' }, 'Äänet'), this.audioControls.el,
       this.start, this.error,
@@ -109,7 +129,7 @@ export class StartMenu {
         h('div', { class: 'palstat' }, form, helpSection()),
       ));
   }
-  sync(s: Settings): void { this.settings = s; this.picker.set(s.speed); this.faction.set(s.faction); this.audioControls.sync(s); }
+  sync(s: Settings): void { this.settings = s; this.picker.set(s.speed); this.opponent.set(s.opponent); this.faction.set(s.faction); this.audioControls.sync(s); }
   busy(on: boolean): void { this.start.disabled = on; setText(this.start, on ? 'Piirretään karttaa…' : 'Aloita ottelu'); }
   fail(text: string): void { this.busy(false); setText(this.error, text); }
   focus(): void { this.start.focus(); }
