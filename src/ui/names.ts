@@ -1,29 +1,42 @@
 // Joukkojen, rakennusten ja tuotteiden nimet ja lyhyet kuvaukset.
+import {
+  BUILDING_NAMES_EN, BUILDING_NAMES_FI, FACTION_NAMES_COMMON, SPELL_NAMES_EN, SPELL_NAMES_FI,
+  UNIT_NAMES_EN, UNIT_NAMES_FI, UPGRADE_NAMES_EN, UPGRADE_NAMES_FI,
+  buildingInline, cap, getLang, localizedRecord, requiresBuildingText, tr,
+} from '../i18n';
 import { isBuildingUpgrade } from '../sim/data';
 import type { BuildingKind, Faction, ProductKind, SpellKind, UnitKind, UpgradeKind } from '../sim/types';
 
-export const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = {
-  commander: ['kuningas', 'kuningasta'],
-  minicommander: ['minikomentaja', 'minikomentajaa'],
-  worker: ['työläinen', 'työläistä'],
-  scout: ['scout', 'scoutia'],
-  messenger: ['lähetti', 'lähettiä'],
-  swordsman: ['miekkamies', 'miekkamiestä'],
-  spearman: ['keihäsmies', 'keihäsmiestä'],
-  archer: ['jousimies', 'jousimiestä'],
-  cavalry: ['ratsumies', 'ratsumiestä'],
-  catapult: ['katapultti', 'katapulttia'],
-  giant: ['jätti', 'jättiä'],
-  flyingWagon: ['flying wagon', 'flying wagonia'],
-  spy: ['vakooja', 'vakoojaa'],
-  mole: ['M.O.L.E', 'M.O.L.E:a'],
-  sorcerer: ['sorcerer', 'sorcereria'],
-  decoy: ['valejoukko', 'valejoukkoa'],
+export { buildingInline, cap };
+
+export const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = localizedRecord(UNIT_NAMES_EN, UNIT_NAMES_FI);
+
+/** Komentajan nimi sanan "luota" edessä (suomi) tai "from the ..." (englanti). */
+export const leaderFrom = (k: UnitKind | undefined): string =>
+  getLang() === 'fi'
+    ? (k === 'minicommander' ? 'minikomentajan' : 'kuninkaan')
+    : (k === 'minicommander' ? 'minicommander' : 'king');
+
+const UNIT_HELP_EN: Record<UnitKind, string> = {
+  commander: 'If your king dies, you lose.',
+  minicommander: 'Units near them obey immediately, even when the king is far away.',
+  worker: 'Gathers gold and wood, and builds. Does not fight.',
+  scout: 'Fast rider who maps the terrain. Does not fight.',
+  messenger: 'Delivers orders to distant units.',
+  swordsman: 'Can withstand many hits.',
+  spearman: 'Strong against cavalry.',
+  archer: 'Shoots from range and can hit flying units. Low health.',
+  cavalry: 'Fast. Strong against archers and unarmed units.',
+  catapult: 'Strong against buildings. Splash hits friendly units too. Can fire at ground (A) and clear trees in 3 hits. Cannot hit adjacent or flying targets.',
+  giant: 'Hits multiple targets at once, including allies. Strong against buildings.',
+  flyingWagon: 'Bombs from the air and hits friendly units too. Can bomb a target spot (A). Only archers and towers can hit it.',
+  spy: 'Maps the terrain without being recognized by enemies. Does not fight.',
+  mole: 'Travels underground beneath units and walls. Surfacing hits nearby allies too.',
+  sorcerer: 'Throws fireballs, mind-controls enemy units, forges maps and orders, and turns allies invisible. Does not otherwise fight.',
+  decoy: 'Looks like a real unit from afar, not up close. Does not fight.',
 };
-/** Komentajan nimi sanan "luota" edessä. */
-export const leaderFrom = (k: UnitKind | undefined): string => (k === 'minicommander' ? 'minikomentajan' : 'kuninkaan');
-/** Vahvuudet yhdellä lyhyellä rivillä. */
-export const UNIT_HELP: Record<UnitKind, string> = {
+
+const UNIT_HELP_FI: Record<UnitKind, string> = {
   commander: 'Jos kuningas kuolee, häviät.',
   minicommander: 'Joukot hänen lähellään tottelevat heti, vaikka kuningas olisi kaukana.',
   worker: 'Hakee kultaa ja puuta ja rakentaa. Ei taistele.',
@@ -42,50 +55,66 @@ export const UNIT_HELP: Record<UnitKind, string> = {
   decoy: 'Näyttää kaukaa oikealta joukolta, läheltä ei. Ei taistele.',
 };
 
-export const BUILDING_NAMES: Record<BuildingKind, string> = {
-  main: 'Town hall', fortress: 'Fortress', castle: 'Castle', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
-  futuristicTech: 'Futuristic tech', scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
-};
-/** Sanan "vaatii" jälkeen tuleva muoto. */
-const NEEDED: Record<BuildingKind, string> = {
-  main: 'town hallin', fortress: 'fortressin', castle: 'castlen', barracks: 'parakit', farm: 'maatilan', lumberMill: 'lumber millin', blacksmith: 'blacksmithin', workshop: 'workshopin', manaFountain: 'mana fountainin',
-  futuristicTech: 'futuristic techin', scoutTower: 'scout towerin', archerTower: 'archer towerin', cannonTower: 'cannon towerin', wall: 'muurin', gate: 'portin',
-};
-export const requiresText = (b: BuildingKind): string => `Vaatii ${NEEDED[b]}`;
+/** Vahvuudet yhdellä lyhyellä rivillä. */
+export const UNIT_HELP: Record<UnitKind, string> = localizedRecord(UNIT_HELP_EN, UNIT_HELP_FI);
 
-export const BUILDING_HELP: Record<BuildingKind, string> = {
-  main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Voidaan päivittää fortressiksi.',
-  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa blacksmithin, mana fountainin, archer towerin ja portin. Voidaan päivittää castleksi.',
-  castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa workshopin, cannon towerin ja 3. tason kehitykset.',
-  barracks: 'Kouluttaa sotilaita ja scouteja.',
+export const BUILDING_NAMES: Record<BuildingKind, string> = localizedRecord(BUILDING_NAMES_EN, BUILDING_NAMES_FI);
+
+export const requiresText = (b: BuildingKind): string => requiresBuildingText(b);
+
+const BUILDING_HELP_EN: Record<BuildingKind, string> = {
+  main: 'Provides 10 food and trains workers. Gold and wood are delivered here. Can be upgraded to a fortress.',
+  fortress: 'Stronger main building with wider sight. Unlocks the blacksmith, magical sanctum, archer tower, and gate. Can be upgraded to a castle.',
+  castle: 'Strongest main building with the widest sight, firing arrows up to 8 tiles away. Unlocks the workshop, cannon tower, and level 3 upgrades.',
+  barracks: 'Trains soldiers and scouts.',
+  farm: 'Provides 8 food.',
+  lumberMill: 'Wood can also be delivered here. Build it next to a forest.',
+  blacksmith: 'Improves weapons and armor for all soldiers.',
+  workshop: 'Builds catapults, other machines, and decoys.',
+  manaFountain: 'Trains the sorcerer. Sorcerer mana regenerates rapidly nearby.',
+  futuristicTech: 'Radio hub: shows all your units in real time and delivers orders instantly without messengers.',
+  scoutTower: 'Sees 14 tiles away. Does not attack.',
+  archerTower: 'Automatically shoots 7 tiles away, including flying units. Can be upgraded to a cannon tower.',
+  cannonTower: 'Fires 7 tiles away, including underground targets. Explodes in a 2-tile radius (hits allies too), but cannot hit flying units.',
+  wall: 'Blocks everyone. Drag with the mouse to build a long wall.',
+  gate: 'Only your own units can pass through. Leave a 1-tile gap in the wall for it.',
+};
+
+const BUILDING_HELP_FI: Record<BuildingKind, string> = {
+  main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Voidaan päivittää linnoitukseksi.',
+  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin ja portin. Voidaan päivittää linnaksi.',
+  castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa työpajan, tykkitornin ja 3. tason kehitykset.',
+  barracks: 'Kouluttaa sotilaita ja tiedustelijoita.',
   farm: 'Tuo 8 ruokaa.',
   lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen.',
   blacksmith: 'Parantaa kaikkien sotilaiden aseita ja haarniskoja.',
   workshop: 'Rakentaa katapultteja, muita koneita ja valejoukkoja.',
-  manaFountain: 'Kouluttaa sorcererin. Sorcererin mana palautuu nopeasti sen lähellä.',
+  manaFountain: 'Kouluttaa velhon. Velhon mana palautuu nopeasti sen lähellä.',
   futuristicTech: 'Radiokeskus: näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman lähettejä.',
   scoutTower: 'Näkee 14 ruudun päähän. Ei ammu.',
-  archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä cannon towerin.',
+  archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä tykkitornin.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Räjähtää 2 ruudun säteellä (osuu myös omiin), mutta ei lentäviin.',
   wall: 'Estää kaikkien kulun. Vedä hiirellä, niin muurista tulee pitkä.',
   gate: 'Vain omat joukkosi pääsevät läpi. Jätä sille muuriin yhden ruudun aukko.',
 };
 
-const UPGRADE_NAMES: Record<UpgradeKind, string> = { weapons: 'Aseet', armor: 'Haarniskat' };
+export const BUILDING_HELP: Record<BuildingKind, string> = localizedRecord(BUILDING_HELP_EN, BUILDING_HELP_FI);
+
+const UPGRADE_NAMES: Record<UpgradeKind, string> = localizedRecord(UPGRADE_NAMES_EN, UPGRADE_NAMES_FI);
 export const isUpgrade = (k: ProductKind): k is UpgradeKind => k === 'weapons' || k === 'armor';
 export const productName = (k: ProductKind): string =>
   (isUpgrade(k) ? UPGRADE_NAMES[k] : isBuildingUpgrade(k) ? BUILDING_NAMES[k] : cap(KIND_NAMES[k][0]));
 export const productHelp = (k: ProductKind): string =>
-  (k === 'weapons' ? 'Jokainen taso lisää sotilaiden vahinkoa 10\u00a0%.' : k === 'armor' ? 'Jokainen taso lisää sotilaille 1,5 panssaria.'
-    : k === 'cannonTower' ? `${BUILDING_HELP.cannonTower} Torni ei ammu päivityksen aikana.`
-    : k === 'fortress' ? `${BUILDING_HELP.fortress} Koulutus ei toimi päivityksen aikana.`
-    : k === 'castle' ? `${BUILDING_HELP.castle} Koulutus ei toimi päivityksen aikana.`
+  (k === 'weapons' ? tr('Each level increases soldier damage by 10%.', 'Jokainen taso lisää sotilaiden vahinkoa 10\u00a0%.')
+    : k === 'armor' ? tr('Each level adds 1.5 armor to soldiers.', 'Jokainen taso lisää sotilaille 1,5 panssaria.')
+    : k === 'cannonTower' ? `${BUILDING_HELP.cannonTower} ${tr('The tower does not fire while upgrading.', 'Torni ei ammu päivityksen aikana.')}`
+    : k === 'fortress' ? `${BUILDING_HELP.fortress} ${tr('Training is paused while upgrading.', 'Koulutus ei toimi päivityksen aikana.')}`
+    : k === 'castle' ? `${BUILDING_HELP.castle} ${tr('Training is paused while upgrading.', 'Koulutus ei toimi päivityksen aikana.')}`
     : UNIT_HELP[k]);
 
-export const SPELL_NAMES: Record<SpellKind, string> = { mindControl: 'Mind control', veil: 'Heikko näkymättömyys', cloak: 'Vahva näkymättömyys', fireball: 'Tulipallo' };
+export const SPELL_NAMES: Record<SpellKind, string> = localizedRecord(SPELL_NAMES_EN, SPELL_NAMES_FI);
 
-export const FACTION_NAMES: Record<Faction, string> = { brute: 'Brute', noble: 'Noble' };
+export const FACTION_NAMES: Record<Faction, string> = FACTION_NAMES_COMMON;
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 
-export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const percent = (a: number, b: number): number => (b > 0 ? Math.max(a > 0 ? 1 : 0, Math.round((100 * a) / b)) : 0);

@@ -119,7 +119,7 @@ function eliminatePlayer(w: World, fallen: Player): void {
   freezeBelief(w, fallen);
   for (const other of w.players) {
     if (other.id !== fallen.id && !other.eliminated && other.belief) {
-      say(w, other.belief, `${fallen.name} on pudonnut ottelusta.`, 'info');
+      say(w, other.belief, { k: 'playerEliminated', name: fallen.name }, 'info');
     }
   }
 }
@@ -134,8 +134,8 @@ function inform(w: World, p: Player, home: Unit[], over: boolean): void {
   updateRoutes(w, b);
   if (!over) return;
   const result = resultFor(w, p.team);
-  if (result === 'won') say(w, b, 'Vihollisen kuningas on kaatunut. Voitto!', 'good');
-  if (result === 'lost') say(w, b, 'Kuningas on kaatunut. Tappio.', 'bad');
+  if (result === 'won') say(w, b, { k: 'victory' }, 'good');
+  if (result === 'lost') say(w, b, { k: 'defeat' }, 'bad');
 }
 
 /** Koulutetut joukot tulevat rakennuksen viereen. Ne tuntevat omistajansa kartan. */

@@ -86,7 +86,7 @@ export function createScenario(setup: MatchSetup): Scenario {
   const s: Scenario = { world: w, scripts: forts.map((f) => ({ owner: f.me.id, patrols: placePatrols(w, f.me, f.fake, f.guarded, f.free), waves: createWaves() })), envoys };
 
   for (const { belief } of seats) {
-    say(w, belief!, 'Yksi scout on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.', 'info');
+    say(w, belief!, { k: 'openingScout' }, 'info');
     observeOwn(w, belief!);
   }
   linkAllies(w);

@@ -1,12 +1,13 @@
 // Väärentäminen: hallitun scoutin piirros ja hallitun lähetin käsky (docs/VAIHE3.md), ja niiden paljastaminen ottelun lopuksi.
 // Syötteet tulevat suoraan verkosta, joten mikä tahansa arvo pitää kestää.
+import { formatLieMsg, type LieMsg } from '../i18n';
 import { BUILDINGS, FORGE } from './data';
 import { forge, newest, type Edit } from './forge';
 import { clampToMap, makeOrder } from './orders';
 import { tilesOf } from './places';
 import {
   T, TPS, idx, inMap, mapSizeOf,
-  type BuildingKind, type BuildingMark, type Chart, type ForgeResult, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind,
+  type BuildingMark, type Chart, type ForgeResult, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind,
 } from './types';
 import { STATS, sketches } from './units';
 import { dist, vec, type Courier, type Unit, type World } from './world';
@@ -186,58 +187,46 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
 
 // ---- Paljastus ----
 
-const UNIT_WORDS: Record<UnitKind, [string, string]> = { // yksikkö ja partitiivi
-  commander: ['kuningas', 'kuningasta'], minicommander: ['minikomentaja', 'minikomentajaa'], worker: ['työläinen', 'työläistä'], scout: ['scout', 'scoutia'],
-  messenger: ['lähetti', 'lähettiä'], sorcerer: ['sorcerer', 'sorcereria'], decoy: ['valejoukko', 'valejoukkoa'],
-  swordsman: ['miekkamies', 'miekkamiestä'], spearman: ['keihäsmies', 'keihäsmiestä'], archer: ['jousimies', 'jousimiestä'], cavalry: ['ratsumies', 'ratsumiestä'],
-  catapult: ['katapultti', 'katapulttia'], giant: ['jätti', 'jättiä'], flyingWagon: ['flying wagon', 'flying wagonia'], spy: ['vakooja', 'vakoojaa'], mole: ['M.O.L.E', 'M.O.L.E:a'],
-};
-const HOUSE_WORDS: Record<BuildingKind, [string, string]> = {
-  main: ['town hall', 'town hallia'], fortress: ['fortress', 'fortressia'], castle: ['castle', 'castlea'], barracks: ['parakit', 'parakkia'], farm: ['maatila', 'maatilaa'], lumberMill: ['lumber mill', 'lumber milliä'],
-  blacksmith: ['blacksmith', 'blacksmithiä'], workshop: ['workshop', 'workshopia'], manaFountain: ['mana fountain', 'mana fountainia'],
-  futuristicTech: ['futuristic tech', 'futuristic techiä'],
-  scoutTower: ['scout tower', 'scout toweria'], archerTower: ['archer tower', 'archer toweria'], cannonTower: ['cannon tower', 'cannon toweria'],
-  wall: ['muuri', 'muuria'], gate: ['portti', 'porttia'],
-};
-const GROUND_WORDS: Record<number, string> = { [T.GRASS]: 'ruohoa', [T.FOREST]: 'metsää', [T.MOUNTAIN]: 'vuorta', [T.WATER]: 'vettä', [T.BRIDGE]: 'siltaa', [T.UNKNOWN]: 'tyhjää' };
-const GENITIVE: Partial<Record<UnitKind, [string, string]>> = { scout: ['scoutin', 'scoutisi'], spy: ['vakoojan', 'vakoojasi'], messenger: ['lähetin', 'lähettisi'] }; // toisen ja oman
-
-const listed = (parts: string[]): string => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ja ${parts.at(-1)}` : parts[0]);
-function counted<K extends string>(kinds: K[], words: Record<K, [string, string]>): string {
+function countKinds<K extends string>(kinds: K[]): [K, number][] {
   const n = new Map<K, number>();
   for (const k of kinds) n.set(k, (n.get(k) ?? 0) + 1);
-  return listed([...n].map(([k, c]) => (c === 1 ? `1 ${words[k][0]}` : `${c} ${words[k][1]}`)));
+  return [...n];
 }
 
-/** Mitä väärennöksestä kerrotaan, tai null, jos kaikki muutokset kumottiin. */
-function changesOf(f: Forgery, N: number): string | null {
-  if ('order' in f.thing) {
-    const { order, forged } = f.thing, a = forged!.steps.at(-1), b = order.steps.at(-1);
-    const what = !a ? 'joukko käskettiin pysähtymään' : `joukko käskettiin ${a.kind === 'attack' ? 'hyökkäämään' : 'liikkumaan'} ${b && dist(a.dest, b.dest) < 2 ? 'samaan' : 'toiseen'} paikkaan`;
-    return `${what}${f.delivered ? '' : ', mutta käsky ei ehtinyt perille'}.`;
-  }
-  const out: string[] = [];
-  const added = [...(f.marks.size ? [counted([...f.marks.values()].map((m) => m.kind), UNIT_WORDS)] : []), ...(f.houses.size ? [counted([...f.houses.values()].map((m) => m.kind), HOUSE_WORDS)] : [])];
-  const gone = [...(f.goneMarks.length ? [counted(f.goneMarks, UNIT_WORDS)] : []), ...(f.goneHouses.length ? [counted(f.goneHouses.map((b) => b.kind), HOUSE_WORDS)] : [])];
-  if (added.length) out.push(`siihen lisättiin ${listed(added)}`);
-  if (gone.length) out.push(`siitä poistettiin ${listed(gone)}`);
-  const under = new Set([...f.houses.values(), ...f.goneHouses].flatMap((b) => tilesOf(b, N))), painted = new Map<number, number>();
-  for (const [t, { now }] of f.tiles) if (!under.has(t)) painted.set(now, (painted.get(now) ?? 0) + 1);
-  if (painted.size) out.push(`maastoa muutettiin (${listed([...painted].map(([v, n]) => `${n} ${n === 1 ? 'ruutu' : 'ruutua'} ${GROUND_WORDS[v]}`))})`);
-  if (out.length === 0) return null;
-  return `${listed(out)}${f.delivered ? '' : ', mutta piirros ei ehtinyt perille'}.`;
+/** Kaikkien pelaajien väärennökset jäsenneltyinä katsojan kannalta. */
+export function forgeryLieEntries(w: World, me: PlayerId): LieMsg[] {
+  const side = w.players[me].team;
+  const role = (id: PlayerId): 'me' | 'ally' | 'foe' => (id === me ? 'me' : w.players[id].team === side ? 'ally' : 'foe');
+  const N = w.mapSize;
+  return w.forgeries.flatMap((f): LieMsg[] => {
+    const s = Math.floor(f.tick / TPS);
+    const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if ('order' in f.thing) {
+      const { order, forged } = f.thing, a = forged!.steps.at(-1), b = order.steps.at(-1);
+      return [{
+        k: 'forgeryOrder', time, by: role(f.by), owner: role(f.owner), kind: f.kind,
+        action: !a ? 'stop' : a.kind === 'attack' ? 'attack' : 'move',
+        sameSpot: Boolean(a && b && dist(a.dest, b.dest) < 2),
+        delivered: f.delivered,
+      }];
+    }
+    const addedUnits = countKinds([...f.marks.values()].map((m) => m.kind));
+    const addedHouses = countKinds([...f.houses.values()].map((m) => m.kind));
+    const goneUnits = countKinds(f.goneMarks);
+    const goneHouses = countKinds(f.goneHouses.map((b) => b.kind));
+    const under = new Set([...f.houses.values(), ...f.goneHouses].flatMap((b) => tilesOf(b, N)));
+    const paintedMap = new Map<number, number>();
+    for (const [t, { now }] of f.tiles) if (!under.has(t)) paintedMap.set(now, (paintedMap.get(now) ?? 0) + 1);
+    const painted = [...paintedMap];
+    if (!addedUnits.length && !addedHouses.length && !goneUnits.length && !goneHouses.length && !painted.length) return [];
+    return [{
+      k: 'forgerySketch', time, by: role(f.by), owner: role(f.owner), kind: f.kind,
+      addedUnits, addedHouses, goneUnits, goneHouses, painted, delivered: f.delivered,
+    }];
+  });
 }
 
 /** Kaikkien pelaajien väärennökset lauseina katsojan kannalta. */
 export function forgeryLies(w: World, me: PlayerId): string[] {
-  const side = w.players[me].team;
-  return w.forgeries.flatMap((f) => {
-    const changes = changesOf(f, w.mapSize);
-    if (!changes) return [];
-    const ally = (id: PlayerId): boolean => w.players[id].team === side;
-    const who = f.by === me ? 'Väärensit' : ally(f.by) ? 'Liittolaisesi väärensi' : 'Vihollinen väärensi';
-    const [theirs, mine] = GENITIVE[f.kind] ?? ['joukon', 'joukkosi'], whose = f.owner === me ? mine : `${ally(f.owner) ? 'liittolaisesi' : 'vihollisen'} ${theirs}`;
-    const s = Math.floor(f.tick / TPS);
-    return [`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} ${who} ${whose} ${'order' in f.thing ? 'käskyn' : 'piirroksen'}: ${changes}`];
-  });
+  return forgeryLieEntries(w, me).map((m) => formatLieMsg(m));
 }

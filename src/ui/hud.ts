@@ -1,5 +1,6 @@
 // Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
 import type { AudioSettings } from '../audio/engine';
+import { formatLogMsg, getLang, LANGUAGES, tr, type Lang } from '../i18n';
 import { SPECTATOR_MODES } from '../net/protocol';
 import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type GameView, type LogEntry, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
 import { HudAudioControl } from './audio-controls';
@@ -14,7 +15,7 @@ import { SPEEDS } from './settings';
 
 /** Nopeuden valinta. Sama palikka alkuvalikossa, yläpalkissa ja taukovalikossa. */
 export class SpeedPicker {
-  readonly el = h('div', { class: 'ryhma nopeus', role: 'group', 'aria-label': 'Pelin nopeus' });
+  readonly el = h('div', { class: 'ryhma nopeus', role: 'group', 'aria-label': tr('Game speed', 'Pelin nopeus') });
   private buttons = new Map<number, HTMLButtonElement>();
   constructor(onpick: (v: number) => void) {
     for (const s of SPEEDS) {
@@ -24,6 +25,29 @@ export class SpeedPicker {
     }
   }
   set(v: number): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+  retranslate(): void {
+    setAttr(this.el, 'aria-label', tr('Game speed', 'Pelin nopeus'));
+    for (const s of SPEEDS) {
+      const b = this.buttons.get(s.value);
+      if (b) setText(b.firstElementChild!, s.label);
+    }
+  }
+}
+
+/** Kielen valinta (English / Suomi). Sama palikka asetuksissa ja taukovalikossa. */
+export class LanguagePicker {
+  readonly el = h('div', { class: 'ryhma kieli', role: 'group', 'aria-label': tr('Language', 'Kieli') });
+  private buttons = new Map<Lang, HTMLButtonElement>();
+  constructor(onpick: (lang: Lang) => void) {
+    for (const l of LANGUAGES) {
+      const b = button(l.label, () => onpick(l.value), { cls: 'valinta' });
+      this.buttons.set(l.value, b);
+      this.el.append(b);
+    }
+    this.set(getLang());
+  }
+  set(v: Lang): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+  focus(v: Lang): void { this.buttons.get(v)?.focus(); }
 }
 
 export interface HudActions {
@@ -48,67 +72,135 @@ export class Hud {
   /** Viestit yläpalkin alla: tauko ja se, mitä kartalta pitää nyt klikata. */
   readonly signs: HTMLElement;
   private pausedSign: HTMLElement;
+  private pausedTitle = h('strong');
+  private pausedResumeBtn: HTMLButtonElement;
   private spectatorSign: HTMLElement;
-  private spectatorText = h('small', {}, 'Kuninkaasi kaatui — seuraat liittolaisesi näkymää. Voit yhä kirjoittaa chattiin.');
+  private spectatorTitle = h('strong');
+  private spectatorText = h('small');
   private spectatorControls = h('div', { class: 'katsoja-napit', hidden: true });
   private spectatorKey = '';
   private spectatorAllowed: SpectatorSettings | null = null;
   private aimSign: HTMLElement;
+  private aimCancelBtn: HTMLButtonElement;
   private allyBox: HTMLElement;
   private allyText = h('span', { class: 'liittolainen-tila' });
   private donateGold: HTMLButtonElement;
   private donateWood: HTMLButtonElement;
   private aimText = h('span');
   private aimNote = h('small');
-  private time = h('span', { class: 'kello', title: 'Ottelun kesto' }, '0:00');
+  private time = h('span', { class: 'kello' }, '0:00');
   private pauseBtn: HTMLButtonElement;
+  private homeBtn: HTMLButtonElement;
+  private menuBtn: HTMLButtonElement;
   private quitBtn: HTMLButtonElement;
   private speed: SpeedPicker;
   private audioControl: HudAudioControl;
+  private lastAudio: AudioSettings;
+  private varatBox: HTMLElement;
+  private stockEls: Record<Lack, HTMLElement>;
   private goalBox: HTMLElement;
   private goalNo = h('span', { class: 'numero' });
   private goalTitle = h('strong');
   private goalHow = h('p');
   private goal = 0;
   private skip: HTMLButtonElement;
+  private hideGoalsBtn: HTMLButtonElement;
   private lastView: GameView | null = null;
+  private isPaused = false;
+  private onlineTabs: LogTabs | null = null;
   private stocks: Record<Lack, HTMLElement> = { gold: h('b'), wood: h('b'), food: h('b') };
-  private list = h('ol', { role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': 'Tapahtumat' });
+  private list = h('ol', { role: 'log', 'aria-live': 'polite', tabindex: '0' });
   private lastLog = -1;
-  private logTitle = h('h2', {}, 'Tapahtumat');
+  private logEntries: LogEntry[] = [];
+  private logTitle = h('h2');
   private logPanel: HTMLElement;
   private toastUntil = 0;
 
   constructor(private act: HudActions) {
-    this.pauseBtn = button('Tauko', () => act.pause(), { key: 'P' });
-    this.quitBtn = button('Lopeta', () => act.quit(), { cls: 'lopeta-nappi', help: 'Palaa alkuvalikkoon.' });
+    this.lastAudio = { ...act.audio };
+    this.pauseBtn = button('', () => act.pause(), { key: 'P' });
+    this.quitBtn = button('', () => act.quit(), { cls: 'lopeta-nappi' });
     show(this.quitBtn, false);
-    this.pausedSign = h('div', { class: 'kyltti', hidden: true }, h('strong', {}, 'Tauko'), button('Jatka', () => act.pause()));
+    this.pausedResumeBtn = button('', () => act.pause());
+    this.pausedSign = h('div', { class: 'kyltti', hidden: true }, this.pausedTitle, this.pausedResumeBtn);
     this.spectatorSign = h('div', { class: 'kyltti katsoja', role: 'status', hidden: true },
-      h('div', {}, h('strong', {}, 'Katsojatila'), this.spectatorText), this.spectatorControls);
+      h('div', {}, this.spectatorTitle, this.spectatorText), this.spectatorControls);
+    this.aimCancelBtn = button('', () => act.cancelAim());
     this.aimSign = h('div', { class: 'kyltti ohje', role: 'status', hidden: true },
-      h('div', {}, this.aimText, this.aimNote), button('Peru', () => act.cancelAim()));
+      h('div', {}, this.aimText, this.aimNote), this.aimCancelBtn);
     this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.spectatorSign, this.aimSign);
-    this.donateGold = button(`+${DONATE_AMOUNT} kultaa`, () => act.donate?.('gold'), { help: `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle.` });
-    this.donateWood = button(`+${DONATE_AMOUNT} puuta`, () => act.donate?.('wood'), { help: `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle.` });
+    this.donateGold = button('', () => act.donate?.('gold'));
+    this.donateWood = button('', () => act.donate?.('wood'));
     this.allyBox = h('div', { class: 'liittolainen', hidden: true }, this.allyText, this.donateGold, this.donateWood);
     this.speed = new SpeedPicker((v) => act.speed(v));
-    this.audioControl = new HudAudioControl(act.audio, (p) => act.setAudio(p));
-    const stock = (k: Lack, title: string): HTMLElement => h('span', { class: 'vara', title }, icon(k), this.stocks[k]);
+    this.audioControl = new HudAudioControl(this.lastAudio, (p) => act.setAudio(p));
+    const stock = (k: Lack): HTMLElement => h('span', { class: 'vara' }, icon(k), this.stocks[k]);
+    this.stockEls = { gold: stock('gold'), wood: stock('wood'), food: stock('food') };
+    this.varatBox = h('div', { class: 'varat', role: 'group' }, this.stockEls.gold, this.stockEls.wood, this.stockEls.food);
+    this.homeBtn = button('', () => act.home());
+    this.menuBtn = button('', () => act.menu(), { key: 'Esc' });
     this.top = h('header', { class: 'pergamentti ylapalkki' },
-      h('div', { class: 'varat', role: 'group', 'aria-label': 'Varat' },
-        stock('gold', 'Kulta'), stock('wood', 'Puu'), stock('food', 'Ruoka: käytössä ja enimmäismäärä. Maatila ja päärakennus tuovat lisää.')),
-      this.allyBox, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
-      button('Koti', () => act.home(), { key: 'Välilyönti', help: 'Näyttää päärakennuksen kartalla.' }),
-      button('Valikko', () => act.menu(), { key: 'Esc' }),
-      this.quitBtn,
+      this.varatBox, this.allyBox, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
+      this.homeBtn, this.menuBtn, this.quitBtn,
     );
-    this.skip = button('Ohita', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); }, { help: 'Näyttää seuraavan tavoitteen.' });
-    this.goalBox = h('section', { class: 'pergamentti tavoite', 'aria-label': 'Tavoite', hidden: true },
-      h('header', {}, this.goalNo, this.skip, button('Piilota', () => show(this.goalBox, false), { help: 'Piilottaa tavoitteet tämän ottelun ajaksi.' })),
+    this.skip = button('', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); });
+    this.hideGoalsBtn = button('', () => show(this.goalBox, false));
+    this.goalBox = h('section', { class: 'pergamentti tavoite', hidden: true },
+      h('header', {}, this.goalNo, this.skip, this.hideGoalsBtn),
       this.goalTitle, this.goalHow);
-    this.logPanel = h('section', { class: 'pergamentti loki', 'aria-label': 'Tapahtumaloki' }, this.logTitle, this.list);
+    this.logPanel = h('section', { class: 'pergamentti loki' }, this.logTitle, this.list);
     this.logBox = h('div', { class: 'oikea' }, this.goalBox, this.logPanel);
+    this.applyStaticTexts();
+  }
+
+  private applyStaticTexts(): void {
+    const fi = getLang() === 'fi';
+    setText(this.pauseBtn.firstElementChild!, this.isPaused ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'));
+    setAttr(this.pauseBtn, 'title', `${tr('Shortcut', 'Pikanäppäin')} P.`);
+    setText(this.quitBtn.firstElementChild!, tr('Quit', 'Lopeta'));
+    setAttr(this.quitBtn, 'title', tr('Return to the main menu.', 'Palaa alkuvalikkoon.'));
+    setText(this.pausedTitle, tr('Paused', 'Tauko'));
+    setText(this.pausedResumeBtn.firstElementChild!, tr('Resume', 'Jatka'));
+    setText(this.spectatorTitle, tr('Spectator mode', 'Katsojatila'));
+    setText(this.aimCancelBtn.firstElementChild!, tr('Cancel', 'Peru'));
+    setText(this.donateGold.firstElementChild!, fi ? `+${DONATE_AMOUNT} kultaa` : `+${DONATE_AMOUNT} gold`);
+    setAttr(this.donateGold, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle.` : `Send ${DONATE_AMOUNT} gold to your ally.`);
+    setText(this.donateWood.firstElementChild!, fi ? `+${DONATE_AMOUNT} puuta` : `+${DONATE_AMOUNT} wood`);
+    setAttr(this.donateWood, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle.` : `Send ${DONATE_AMOUNT} wood to your ally.`);
+    setAttr(this.time, 'title', tr('Match duration', 'Ottelun kesto'));
+    setAttr(this.varatBox, 'aria-label', tr('Resources', 'Varat'));
+    setAttr(this.stockEls.gold, 'title', tr('Gold', 'Kulta'));
+    setAttr(this.stockEls.wood, 'title', tr('Wood', 'Puu'));
+    setAttr(this.stockEls.food, 'title', tr('Food: used and maximum. Farms and main buildings add more.', 'Ruoka: käytössä ja enimmäismäärä. Maatila ja päärakennus tuovat lisää.'));
+    setText(this.homeBtn.firstElementChild!, tr('Home', 'Koti'));
+    const spaceKey = tr('Space', 'Välilyönti');
+    setAttr(this.homeBtn, 'aria-keyshortcuts', spaceKey);
+    setAttr(this.homeBtn, 'title', `${tr('Centers on your main building.', 'Näyttää päärakennuksen kartalla.')} ${tr('Shortcut', 'Pikanäppäin')} ${spaceKey}.`);
+    setText(this.menuBtn.firstElementChild!, tr('Menu', 'Valikko'));
+    setAttr(this.menuBtn, 'title', `${tr('Shortcut', 'Pikanäppäin')} Esc.`);
+    setText(this.skip.firstElementChild!, tr('Skip', 'Ohita'));
+    setAttr(this.skip, 'title', tr('Shows the next goal.', 'Näyttää seuraavan tavoitteen.'));
+    setText(this.hideGoalsBtn.firstElementChild!, tr('Hide', 'Piilota'));
+    setAttr(this.hideGoalsBtn, 'title', tr('Hides goals for this match.', 'Piilottaa tavoitteet tämän ottelun ajaksi.'));
+    setAttr(this.goalBox, 'aria-label', tr('Goal', 'Tavoite'));
+    setText(this.logTitle, tr('Events', 'Tapahtumat'));
+    setAttr(this.list, 'aria-label', tr('Events', 'Tapahtumat'));
+    setAttr(this.logPanel, 'aria-label', tr('Event log', 'Tapahtumaloki'));
+    this.speed.retranslate();
+  }
+
+  retranslate(): void {
+    this.applyStaticTexts();
+    const oldAudio = this.audioControl;
+    this.audioControl = new HudAudioControl(this.lastAudio, (p) => this.act.setAudio(p));
+    oldAudio.el.replaceWith(this.audioControl.el);
+    oldAudio.destroy();
+    this.onlineTabs?.retranslate();
+    this.spectatorKey = '';
+    const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
+    this.list.replaceChildren(...this.logEntries.map((e) => this.entry(e)));
+    if (atEnd) this.list.scrollTop = this.list.scrollHeight;
+    if (this.lastView) this.update(this.lastView);
   }
 
   update(view: GameView): void {
@@ -124,7 +216,9 @@ export class Hud {
     show(this.allyBox, view.ally !== null && !view.spectating);
     if (view.ally && !view.spectating) {
       const a = view.ally;
-      setText(this.allyText, !a.kingAlive ? 'Liittolainen kaatui' : a.linked ? 'Liittolainen: yhteys' : 'Liittolainen: ei yhteyttä');
+      setText(this.allyText, !a.kingAlive
+        ? tr('Ally defeated', 'Liittolainen kaatui')
+        : a.linked ? tr('Ally: linked', 'Liittolainen: yhteys') : tr('Ally: not linked', 'Liittolainen: ei yhteyttä'));
       this.allyBox.classList.toggle('yhteys', a.kingAlive && a.linked);
       show(this.donateGold, a.kingAlive && a.linked);
       show(this.donateWood, a.kingAlive && a.linked);
@@ -136,7 +230,12 @@ export class Hud {
     if (!fresh.length) return;
     // Seurataan uusinta, ellei pelaaja ole itse vierittänyt ylöspäin.
     const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
-    for (const e of fresh) { this.list.append(this.entry(e)); this.lastLog = e.id; }
+    for (const e of fresh) {
+      this.logEntries.push(e);
+      this.list.append(this.entry(e));
+      this.lastLog = e.id;
+    }
+    while (this.logEntries.length > 50) this.logEntries.shift();
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();
     if (atEnd) this.list.scrollTop = this.list.scrollHeight;
   }
@@ -145,7 +244,9 @@ export class Hud {
     this.lastView = view;
     this.goal = goalIndex(view, this.goal);
     const g = goalText(view, this.goal);
-    setText(this.goalNo, `Tavoite ${this.goal + 1} / ${GOAL_COUNT}${g.optional ? ', vapaaehtoinen' : ''}`);
+    setText(this.goalNo, getLang() === 'fi'
+      ? `Tavoite ${this.goal + 1} / ${GOAL_COUNT}${g.optional ? ', vapaaehtoinen' : ''}`
+      : `Goal ${this.goal + 1} / ${GOAL_COUNT}${g.optional ? ', optional' : ''}`);
     show(this.skip, !!g.optional);
     setText(this.goalTitle, g.title);
     setText(this.goalHow, g.how);
@@ -156,38 +257,45 @@ export class Hud {
     if (this.lastView) this.updateSpectatorBar(this.lastView);
   }
   private updateSpectatorBar(view: GameView): void {
+    const fi = getLang() === 'fi';
     if (!view.ffa) {
-      setText(this.spectatorText, 'Kuninkaasi kaatui — seuraat liittolaisesi näkymää. Voit yhä kirjoittaa chattiin.');
+      setText(this.spectatorText, tr(
+        "Your king has fallen — you are spectating your ally's view. You can still use chat.",
+        'Kuninkaasi kaatui — seuraat liittolaisesi näkymää. Voit yhä kirjoittaa keskusteluun.',
+      ));
       show(this.spectatorControls, false);
       return;
     }
     const mode = view.spectateMode ?? 'own';
     const alive = (view.players ?? []).filter((p) => p.alive);
     const targetPlayer = mode === 'follow' ? alive.find((p) => p.id === view.spectateTarget) ?? alive[0] : null;
-    const desc = mode === 'omniscient' ? 'Näet koko kartan reaaliajassa.'
-      : mode === 'follow' && targetPlayer ? `Seuraat pelaajaa ${targetPlayer.name ?? `Pelaaja ${targetPlayer.id + 1}`}.`
-        : 'Näet vain oman viimeisen karttasi.';
+    const playerFallback = (id: number): string => (fi ? `Pelaaja ${id + 1}` : `Player ${id + 1}`);
+    const desc = mode === 'omniscient'
+      ? tr('You see the entire map in real time.', 'Näet koko kartan reaaliajassa.')
+      : mode === 'follow' && targetPlayer
+        ? (fi ? `Seuraat pelaajaa ${targetPlayer.name ?? playerFallback(targetPlayer.id)}.` : `Following ${targetPlayer.name ?? playerFallback(targetPlayer.id)}.`)
+        : tr('You only see your own last map.', 'Näet vain oman viimeisen karttasi.');
     setText(this.spectatorText, desc);
     const allowed = this.spectatorAllowed;
     const modes = allowed ? SPECTATOR_MODES.filter((m) => allowed[m]) : [];
     const showControls = modes.length > 0 && (modes.length > 1 || mode === 'follow');
     show(this.spectatorControls, showControls);
     if (!showControls) return;
-    const key = JSON.stringify([modes, mode, view.spectateTarget ?? null, alive.map((p) => [p.id, p.name, p.color])]);
+    const key = JSON.stringify([getLang(), modes, mode, view.spectateTarget ?? null, alive.map((p) => [p.id, p.name, p.color])]);
     if (key === this.spectatorKey) return;
     this.spectatorKey = key;
     const parts: HTMLElement[] = [];
     if (modes.length > 1) {
-      parts.push(h('div', { class: 'ryhma', role: 'group', 'aria-label': 'Katsojatilan näkymä' }, ...modes.map((m) => {
+      parts.push(h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Spectator view', 'Katsojatilan näkymä') }, ...modes.map((m) => {
         const b = button(SPECTATOR_MODE_NAMES[m], () => this.act.spectate?.(m, m === 'follow' ? (targetPlayer?.id ?? alive[0]?.id) : undefined), { cls: 'valinta' });
         setAttr(b, 'aria-pressed', String(m === mode));
         return b;
       })));
     }
     if (mode === 'follow' && alive.length > 0) {
-      parts.push(h('div', { class: 'katsoja-pelaajat', role: 'group', 'aria-label': 'Seurattava pelaaja' }, ...alive.map((p) => {
+      parts.push(h('div', { class: 'katsoja-pelaajat', role: 'group', 'aria-label': tr('Followed player', 'Seurattava pelaaja') }, ...alive.map((p) => {
         const dot = h('span', { class: 'varipiste', style: `background:${PLAYER_COLOR_HEX[p.color % PLAYER_COLOR_HEX.length]}`, 'aria-hidden': 'true' });
-        const b = h('button', { type: 'button', onclick: () => this.act.spectate?.('follow', p.id) }, dot, h('span', {}, p.name ?? `Pelaaja ${p.id + 1}`));
+        const b = h('button', { type: 'button', onclick: () => this.act.spectate?.('follow', p.id) }, dot, h('span', {}, p.name ?? playerFallback(p.id)));
         setAttr(b, 'aria-pressed', String(p.id === targetPlayer?.id));
         return b;
       })));
@@ -207,16 +315,18 @@ export class Hud {
   }
 
   private entry(e: LogEntry): HTMLElement {
-    const inner = [h('time', {}, formatTime(e.tick)), h('span', {}, e.text)];
+    const text = e.msg ? formatLogMsg(e.msg) : e.text;
+    const inner = [h('time', {}, formatTime(e.tick)), h('span', {}, text)];
     const at = e.at;
     return h('li', { class: e.tone }, at
-      ? h('button', { type: 'button', title: 'Näytä paikka kartalla', onclick: () => this.act.centerOn(at) }, ...inner)
+      ? h('button', { type: 'button', title: tr('Show location on map', 'Näytä paikka kartalla'), onclick: () => this.act.centerOn(at) }, ...inner)
       : h('div', {}, ...inner));
   }
 
   /** Verkko-ottelu: nopeutta ei voi vaihtaa, ja viestit saavat välilehden tapahtumien viereen. */
   goOnline(chat: ChatBox, sign: HTMLElement): LogTabs {
     const tabs = new LogTabs(this.list, chat);
+    this.onlineTabs = tabs;
     this.speed.el.remove();
     this.pausedSign.remove();
     this.signs.prepend(sign);
@@ -230,15 +340,16 @@ export class Hud {
     setAttr(this.pauseBtn, 'aria-disabled', String(!enabled));
   }
   setSpeed(v: number): void { this.speed.set(v); }
-  setAudio(s: AudioSettings): void { this.audioControl.sync(s); }
+  setAudio(s: AudioSettings): void { this.lastAudio = { ...s }; this.audioControl.sync(s); }
   destroy(): void { this.audioControl.destroy(); }
   setPaused(on: boolean): void {
+    this.isPaused = on;
     setAttr(this.pauseBtn, 'aria-pressed', String(on));
-    setText(this.pauseBtn.firstElementChild!, on ? 'Jatka' : 'Tauko');
+    setText(this.pauseBtn.firstElementChild!, on ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'));
     show(this.pausedSign, on);
   }
   /** Ohje siitä, mitä kartalta klikataan. null piilottaa sen. */
-  setGuide(text: string | null, note = 'Pidä Shift pohjassa, niin käsky menee jonoon.'): void {
+  setGuide(text: string | null, note = tr('Hold Shift to queue orders.', 'Pidä Shift pohjassa, niin käsky menee jonoon.')): void {
     show(this.aimSign, text !== null);
     setText(this.aimNote, note);
     if (text) setText(this.aimText, text);

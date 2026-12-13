@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { syncHoldings } from '../src/sim/belief';
 import { canTrain, cancelTrain, missingFor, train } from '../src/sim/buildings';
 import { BUILDINGS, CANNON_UPGRADE, MAIN_UPGRADES, TRAINING, UPGRADES, trainInfo } from '../src/sim/data';
@@ -180,7 +183,7 @@ describe('tornit', () => {
     expect(buy(a, tower, 'cannonTower')).toBe('ok');
     a.run(30 * TPS + 1);
     expect(a.view().buildings.find((b) => b.id === tower.id)).toMatchObject({ kind: 'cannonTower', hp: 450, maxHp: 750, queue: [], progress: 1 });
-    expect(a.texts()).toContain('Cannon tower valmistui.');
+    expect(a.texts()).toContain('Tykkitorni valmistui.');
     a.until(() => a.w.hits.some((h) => h.kind === 'cannon' && h.splash === 2), 100);
     expect(canTrain(a.w, 0, tower.id, 'cannonTower', 0)).toBe('notPossible');
   });
@@ -355,7 +358,7 @@ describe('päärakennuksen päivitykset', () => {
     expect(buy(a, main, 'fortress')).toBe('ok');
     a.run(MAIN_UPGRADES.fortress.seconds * TPS + 1);
     expect(a.view().buildings.find((b) => b.id === main.id)).toMatchObject({ kind: 'fortress', hp: 1750, maxHp: 2250, queue: [], progress: 1 });
-    expect(a.texts()).toContain('Fortress valmistui.');
+    expect(a.texts()).toContain('Linnoitus valmistui.');
     expect(a.view().lights.find((l) => l.x === cx && l.y === cy)?.r).toBe(13);
     expect(a.view().liveTerrain[idx(28, 15)]).toBe(T.FOREST); // etäisyys 13 -> näkyy nyt
     expect(a.view().liveTerrain[idx(30, 15)]).toBe(T.UNKNOWN); // etäisyys 15 -> ei vielä
@@ -367,7 +370,7 @@ describe('päärakennuksen päivitykset', () => {
     expect(buy(a, main, 'worker')).toBe('limit');
     a.run(MAIN_UPGRADES.castle.seconds * TPS + 1);
     expect(a.view().buildings.find((b) => b.id === main.id)).toMatchObject({ kind: 'castle', hp: 2500, maxHp: 3000, queue: [], progress: 1 });
-    expect(a.texts()).toContain('Castle valmistui.');
+    expect(a.texts()).toContain('Linna valmistui.');
     expect(a.view().lights.find((l) => l.x === cx && l.y === cy)?.r).toBe(15);
     expect(a.view().liveTerrain[idx(30, 15)]).toBe(T.FOREST); // etäisyys 15 -> nyt näkyy
     expect(canTrain(a.w, 0, main.id, 'castle', 0)).toBe('notPossible');

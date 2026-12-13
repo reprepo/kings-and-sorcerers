@@ -1,9 +1,10 @@
 // Käskyjono: Shift pohjassa annetut käskyt kerätään ja lähetetään yhdessä. Puhdas logiikka, ei DOMia.
+import { getLang, tr } from '../i18n';
 import { BUILDINGS } from '../sim/data';
 import { MAP_SIZE, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type QueueStep, type Resources, type RouteView, type Strength, type Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
-import { BUILDING_NAMES, KIND_NAMES, SPELL_NAMES } from './names';
+import { buildingInline, KIND_NAMES, SPELL_NAMES } from './names';
 
 export interface Step {
   intent: StepIntent;
@@ -105,20 +106,24 @@ export function overlapsQueued(steps: readonly Step[], kind: BuildingKind, at: V
 }
 
 // ---- Näyttäminen ----
-const buildLabel = (b: BuildingKind): string => `Rakenna ${BUILDING_NAMES[b].toLowerCase()}`;
-const gatherLabel = (what: Resource | null): string => (what === 'gold' ? 'Hae kultaa' : what === 'wood' ? 'Hae puuta' : 'Hae resursseja');
+const buildLabel = (b: BuildingKind): string => `${tr('Build', 'Rakenna')} ${buildingInline(b)}`;
+const gatherLabel = (what: Resource | null): string =>
+  (what === 'gold' ? tr('Gather gold', 'Hae kultaa') : what === 'wood' ? tr('Gather wood', 'Hae puuta') : tr('Gather resources', 'Hae resursseja'));
 
 export function stepLabel(i: StepIntent): string {
+  const fi = getLang() === 'fi';
   switch (i.type) {
-    case 'move': return i.line ? 'Liiku linjaan' : 'Liiku';
-    case 'fight': return i.line ? 'Fight-linjaan' : 'Fight';
-    case 'attack': return i.line ? 'Hyökkää linjaan' : i.ground ? 'Ammu kohtaan' : 'Hyökkää alueelle';
+    case 'move': return i.line ? (fi ? 'Liiku linjaan' : 'Move in line') : (fi ? 'Liiku' : 'Move');
+    case 'fight': return i.line ? (fi ? 'Taistelulinjaan' : 'Fight in line') : (fi ? 'Taistele' : 'Fight');
+    case 'attack': return i.line ? (fi ? 'Hyökkää linjaan' : 'Attack in line') : i.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return gatherLabel(i.what);
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
-    case 'assist': return 'Auta rakentamaan';
-    case 'repair': return 'Korjaa';
+    case 'assist': return fi ? 'Auta rakentamaan' : 'Help build';
+    case 'repair': return fi ? 'Korjaa' : 'Repair';
     case 'cast': return SPELL_NAMES[i.spell];
-    case 'follow': return `Seuraa ${i.ally ? 'liittolaisen ' : ''}${KIND_NAMES[i.targetKind][1]}`;
+    case 'follow': return fi
+      ? `Seuraa ${i.ally ? 'liittolaisen ' : ''}${KIND_NAMES[i.targetKind][1]}`
+      : `Follow ${i.ally ? "ally's " : ''}${KIND_NAMES[i.targetKind][0]}`;
   }
 }
 
@@ -126,18 +131,19 @@ type Known = { kind: QueueStep['kind']; at: Vec; building?: BuildingKind; fight?
 /** Mitä paikoista tiedetään: resurssi ja sinne käsketty rakennus. */
 export interface Places { resource(p: Vec): Resource | null; building(p: Vec): BuildingKind | null }
 function knownLabel(q: Known, places: Places): string {
+  const fi = getLang() === 'fi';
   switch (q.kind) {
-    case 'move': return q.fight ? 'Fight' : 'Liiku';
-    case 'attack': return q.ground ? 'Ammu kohtaan' : 'Hyökkää alueelle';
+    case 'move': return q.fight ? (fi ? 'Taistele' : 'Fight') : (fi ? 'Liiku' : 'Move');
+    case 'attack': return q.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return gatherLabel(places.resource(q.at));
     case 'build': {
       const b = q.building ?? places.building(q.at);
-      return b ? buildLabel(b) : 'Rakenna';
+      return b ? buildLabel(b) : (fi ? 'Rakenna' : 'Build');
     }
-    case 'assist': return 'Auta rakentamaan';
-    case 'repair': return 'Korjaa';
-    case 'cast': return 'Loitsi';
-    case 'follow': return 'Seuraa';
+    case 'assist': return fi ? 'Auta rakentamaan' : 'Help build';
+    case 'repair': return fi ? 'Korjaa' : 'Repair';
+    case 'cast': return fi ? 'Loitsi' : 'Cast';
+    case 'follow': return fi ? 'Seuraa' : 'Follow';
   }
 }
 

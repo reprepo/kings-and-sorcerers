@@ -551,7 +551,7 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .ottelu-sarake .ryhma > button { flex: 1 1 0; padding: 6px 6px; font-size: 13.5px; line-height: 1.15; }
 .ottelu-lomake .karttakoko { flex-wrap: wrap; }
 .ottelu-lomake .karttakoko > button { flex: 1 1 auto; white-space: nowrap; font-size: 13.5px; padding: 5px 7px; }
-.modaali-asetukset .nopeus > button { flex: 1 1 0; padding: 6px 6px; font-size: 14px; white-space: nowrap; }
+.modaali-asetukset .nopeus > button, .modaali-asetukset .kieli > button { flex: 1 1 0; padding: 6px 6px; font-size: 14px; white-space: nowrap; }
 .seed-rivi { display: flex; gap: 6px; align-items: stretch; }
 .seed-rivi input { flex: 1 1 auto; min-width: 0; }
 .seed-arvo { white-space: nowrap; padding: 6px 12px; font-size: 14px; }
@@ -562,7 +562,7 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .palstat form .paanappi { margin-top: 10px; }
 .palstat label { font-weight: 600; font-size: 13px; color: var(--muste-haalea); }
 .palstat .otsake { margin-top: 8px; }
-.palstat .nopeus > button { flex: 1 1 auto; padding: 5px 6px; white-space: nowrap; font-size: 14px; }
+.palstat .nopeus > button, .palstat .kieli > button { flex: 1 1 auto; padding: 5px 6px; white-space: nowrap; font-size: 14px; }
 input { font: inherit; font-size: 17px; color: var(--muste); background: #fbf3dd; border: 1.5px solid var(--muste); border-radius: 3px; padding: 7px 10px; width: 100%; user-select: text; -webkit-user-select: text; }
 input::placeholder { color: #75603f; }
 .virhe { color: var(--punainen); font-weight: 600; }

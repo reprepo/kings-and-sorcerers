@@ -1,28 +1,31 @@
 // Asetukset, jotka säilyvät selaimessa pelikerrasta toiseen.
+import { DEFAULT_LANG, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPEED_LABELS_EN, SPEED_LABELS_FI, getLang, tr, type Lang } from '../i18n';
 import type { Faction, MapSizeKey } from '../sim/types';
 
-export const SPEEDS = [
-  { value: 0.5, label: 'Hidas' },
-  { value: 1, label: 'Normaali' },
-  { value: 1.5, label: 'Nopea' },
-  { value: 2, label: 'Hyvin nopea' },
-] as const;
+export const SPEED_LIST = [0.5, 1, 1.5, 2] as const;
+export const SPEEDS: readonly { value: number; readonly label: string }[] = SPEED_LIST.map((value) => ({
+  value,
+  get label(): string { return (getLang() === 'fi' ? SPEED_LABELS_FI : SPEED_LABELS_EN)[value]!; },
+}));
 
-export const OPPONENTS = [
-  { value: 'practice', label: 'Harjoitus' },
-  { value: 'easy', label: 'Helppo tekoäly' },
-  { value: 'normal', label: 'Tavallinen tekoäly' },
-  { value: 'hard', label: 'Vaikea tekoäly' },
-] as const;
-export type Opponent = (typeof OPPONENTS)[number]['value'];
+export const OPPONENT_LIST = ['practice', 'easy', 'normal', 'hard'] as const;
+export type Opponent = (typeof OPPONENT_LIST)[number];
+const OPPONENT_LABELS_EN: Record<Opponent, string> = {
+  practice: 'Practice', easy: 'Easy AI', normal: 'Normal AI', hard: 'Hard AI',
+};
+const OPPONENT_LABELS_FI: Record<Opponent, string> = {
+  practice: 'Harjoitus', easy: 'Helppo tekoäly', normal: 'Tavallinen tekoäly', hard: 'Vaikea tekoäly',
+};
+export const OPPONENTS: readonly { value: Opponent; readonly label: string }[] = OPPONENT_LIST.map((value) => ({
+  value,
+  get label(): string { return tr(OPPONENT_LABELS_EN[value], OPPONENT_LABELS_FI[value]); },
+}));
 
-export const MAP_SIZE_CHOICES = [
-  { value: 'small', label: 'Pieni' },
-  { value: 'medium', label: 'Keskikoko' },
-  { value: 'large', label: 'Suuri' },
-  { value: 'huge', label: 'Hyvin suuri' },
-  { value: 'massive', label: 'Massiivinen' },
-] as const satisfies readonly { value: MapSizeKey; label: string }[];
+export const MAP_SIZE_LIST: readonly MapSizeKey[] = ['small', 'medium', 'large', 'huge', 'massive'];
+export const MAP_SIZE_CHOICES: readonly { value: MapSizeKey; readonly label: string }[] = MAP_SIZE_LIST.map((value) => ({
+  value,
+  get label(): string { return (getLang() === 'fi' ? MAP_SIZE_NAMES_FI : MAP_SIZE_NAMES_EN)[value]; },
+}));
 
 export const NAME_MAX = 20;
 export const DEFAULT_MUSIC_VOLUME = 0.4;
@@ -38,6 +41,7 @@ export interface Settings {
   musicVolume: number;
   sfxVolume: number;
   muted: boolean;
+  language: Lang;
 }
 const KEY = 'peli.asetukset';
 
@@ -49,6 +53,7 @@ export function parseSettings(raw: string | null): Settings {
   const out: Settings = {
     seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '',
     musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
+    language: DEFAULT_LANG,
   };
   if (!raw) return out;
   try {
@@ -62,6 +67,7 @@ export function parseSettings(raw: string | null): Settings {
     out.musicVolume = unitRange(o?.musicVolume, DEFAULT_MUSIC_VOLUME);
     out.sfxVolume = unitRange(o?.sfxVolume, DEFAULT_SFX_VOLUME);
     if (typeof o?.muted === 'boolean') out.muted = o.muted;
+    if (o?.language === 'fi' || o?.language === 'en') out.language = o.language;
   } catch { /* oletukset */ }
   return out;
 }

@@ -1,4 +1,5 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
+import { localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMainUpgrade, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
 import type { BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
@@ -8,10 +9,10 @@ export const isBuilder = (k: UnitKind): boolean => k === 'worker' || k === 'comm
 /** Kuka saa aloittaa rakennuksen: kuningas vain päärakennuksen, työläinen kaikki. */
 export const canStart = (k: UnitKind, b: BuildingKind): boolean => k === 'worker' || (k === 'commander' && b === 'main');
 
-export const BUILD_GROUPS: readonly { name: string; kinds: readonly BuildingKind[] }[] = [
-  { name: 'Perus', kinds: ['main', 'farm', 'barracks', 'lumberMill'] },
-  { name: 'Kehitys', kinds: ['blacksmith', 'workshop', 'manaFountain', 'futuristicTech'] },
-  { name: 'Puolustus', kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
+export const BUILD_GROUPS: readonly { readonly name: string; kinds: readonly BuildingKind[] }[] = [
+  { get name() { return tr('Basic', 'Perus'); }, kinds: ['main', 'farm', 'barracks', 'lumberMill'] },
+  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'workshop', 'manaFountain', 'futuristicTech'] },
+  { get name() { return tr('Defense', 'Puolustus'); }, kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);
 /** Rakennukset, jotka valitut voivat aloittaa. Tyhjä, jos mukana on muitakin kuin omia rakentajia. */
@@ -23,7 +24,10 @@ export function buildOptions(units: readonly OwnView[]): BuildingKind[] {
 // ---- Varat ----
 export type Lack = 'gold' | 'wood' | 'food';
 export interface Shortage { lacks: Lack[]; missing: Partial<Record<Lack, number>>; text: string }
-const LACK_NAMES: Record<Lack, string> = { gold: 'kultaa', wood: 'puuta', food: 'ruokaa' };
+const LACK_NAMES: Record<Lack, string> = localizedRecord(
+  { gold: 'gold', wood: 'wood', food: 'food' },
+  { gold: 'kultaa', wood: 'puuta', food: 'ruokaa' },
+);
 
 /** Mitä hinnasta puuttuu. Null, kun varat riittävät. */
 export function shortage(r: Resources, need: { gold: number; wood: number; food?: number }): Shortage | null {
@@ -32,7 +36,9 @@ export function shortage(r: Resources, need: { gold: number; wood: number; food?
   if (r.wood < need.wood) missing.wood = Math.ceil(need.wood - r.wood);
   if (food > 0 && r.foodUsed + food > r.foodCap) missing.food = r.foodUsed + food - r.foodCap;
   const lacks = Object.keys(missing) as Lack[];
-  return lacks.length ? { lacks, missing, text: `Puuttuu ${lacks.map((k) => `${missing[k]} ${LACK_NAMES[k]}`).join(' ja ')}` } : null;
+  const joiner = tr(' and ', ' ja ');
+  const prefix = tr('Need ', 'Puuttuu ');
+  return lacks.length ? { lacks, missing, text: `${prefix}${lacks.map((k) => `${missing[k]} ${LACK_NAMES[k]}`).join(joiner)}` } : null;
 }
 const reason = (text: string): Shortage => ({ lacks: [], missing: {}, text });
 /** Miksi rakennusta ei voi aloittaa: puuttuva edellytys ensin, sitten varat. */
@@ -56,25 +62,37 @@ export function productInfo(v: Pick<Town, 'buildings' | 'upgrades' | 'faction'>,
   return info ? { ...info, food: 0, level } : null;
 }
 
-const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = {
-  gold: 'Kulta ei riitä', wood: 'Puu ei riitä', food: 'Ruoka ei riitä',
-  queueFull: 'Jono on täynnä', notPossible: 'Tätä ei voi tehdä täällä', requires: 'Vaatii toisen rakennuksen', limit: 'Enempää ei voi tehdä',
-};
-const LIMITS: Partial<Record<ProductKind, string>> = {
-  minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
-  decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`,
-};
+const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = localizedRecord(
+  {
+    gold: 'Not enough gold', wood: 'Not enough wood', food: 'Not enough food',
+    queueFull: 'Queue is full', notPossible: 'Cannot be made here', requires: 'Requires another building', limit: 'Limit reached',
+  },
+  {
+    gold: 'Kulta ei riitä', wood: 'Puu ei riitä', food: 'Ruoka ei riitä',
+    queueFull: 'Jono on täynnä', notPossible: 'Tätä ei voi tehdä täällä', requires: 'Vaatii toisen rakennuksen', limit: 'Enempää ei voi tehdä',
+  },
+);
+const LIMITS: Partial<Record<ProductKind, string>> = localizedRecord(
+  {
+    minicommander: 'One per main building', cannonTower: 'Upgrade already in progress', fortress: 'Upgrade already in progress', castle: 'Upgrade already in progress',
+    decoy: `At most ${DECOY_MAX} decoys allowed`,
+  },
+  {
+    minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
+    decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`,
+  },
+);
 
 /** Miksi tuotetta ei saa juuri nyt, tai null, jos saa. Peli tietää vastauksen, ja tämä kertoo syyn sanoin. */
 export function productProblem(v: Town, b: BuildingView, kind: ProductKind, result: TrainResult): Shortage | null {
-  if (b.progress < 1) return reason('Rakennus on kesken');
+  if (b.progress < 1) return reason(tr('Building under construction', 'Rakennus on kesken'));
   const info = productInfo(v, kind);
-  if (!info) return reason(v.upgrades[kind as 'weapons'] >= UPGRADES[kind as 'weapons'].length ? 'Kaikki tasot valmiina' : 'Viimeinen taso on tekeillä');
+  if (!info) return reason(v.upgrades[kind as 'weapons'] >= UPGRADES[kind as 'weapons'].length ? tr('All levels complete', 'Kaikki tasot valmiina') : tr('Final level in progress', 'Viimeinen taso on tekeillä'));
   const upgrading = b.queue.some((q) => isBuildingUpgrade(q.kind));
   if (result === 'limit') {
-    if (upgrading) return reason(isBuildingUpgrade(kind) ? 'Päivitys on jo käynnissä' : 'Päivitys on käynnissä');
-    if (isBuildingUpgrade(kind) && b.queue.length > 0) return reason('Odota, että jono tyhjenee');
-    return reason(LIMITS[kind] ?? (isUpgrade(kind) ? 'Edellinen taso on tekeillä' : TRAIN_FAIL.limit));
+    if (upgrading) return reason(isBuildingUpgrade(kind) ? tr('Upgrade already in progress', 'Päivitys on jo käynnissä') : tr('Upgrade in progress', 'Päivitys on käynnissä'));
+    if (isBuildingUpgrade(kind) && b.queue.length > 0) return reason(tr('Wait for the queue to clear', 'Odota, että jono tyhjenee'));
+    return reason(LIMITS[kind] ?? (isUpgrade(kind) ? tr('Previous level in progress', 'Edellinen taso on tekeillä') : TRAIN_FAIL.limit));
   }
   const missing = info.requires?.find((need) => !v.buildings.some((x) => satisfiesBuilding(x.kind, need) && x.progress >= 1));
   if (missing) return reason(requiresText(missing));
@@ -91,10 +109,16 @@ export function placementTile(kind: BuildingKind, mouse: Vec, mapSize = MAP_SIZE
   return { x: c(mouse.x), y: c(mouse.y) };
 }
 export const footprintCenter = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
-export const PLACE_FAIL: Record<Exclude<PlaceResult, 'ok'>, string> = {
-  blocked: 'Tähän ei voi rakentaa. Tarvitaan tyhjää ruohoa.',
-  unknown: 'Tätä paikkaa ei ole kartallasi.',
-};
+export const PLACE_FAIL: Record<Exclude<PlaceResult, 'ok'>, string> = localizedRecord(
+  {
+    blocked: 'Cannot build here. Needs clear grass.',
+    unknown: 'This area is not on your map.',
+  },
+  {
+    blocked: 'Tähän ei voi rakentaa. Tarvitaan tyhjää ruohoa.',
+    unknown: 'Tätä paikkaa ei ole kartallasi.',
+  },
+);
 
 /** Rakennus, jonka ruuduilla piste on. */
 export const buildingAt = <B extends { x: number; y: number; size: number }>(bs: readonly B[], p: Vec): B | null =>

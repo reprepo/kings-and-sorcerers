@@ -1,4 +1,5 @@
 // Pienet kuvat ja hintamerkinnät.
+import { localizedRecord, tr } from '../i18n';
 import { h, setAttr } from './dom';
 import type { Shortage } from './economy';
 import { buildingIcon, magicIcon, unitIcon, type MagicIcon } from '../render/icons';
@@ -15,7 +16,10 @@ const SHAPES: Record<IconName, string> = {
   soundOn: `<path d="M2.2 6h2.8l3.5-3v10L5 10H2.2z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M11 5.4a3.6 3.6 0 0 1 0 5.2M12.9 3.6a6.2 6.2 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>`,
   soundOff: `<path d="M2.2 6h2.8l3.5-3v10L5 10H2.2z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M10.8 5.6l3.6 4.8M14.4 5.6l-3.6 4.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
 };
-const LABELS: Record<'gold' | 'wood' | 'food', string> = { gold: 'kultaa', wood: 'puuta', food: 'ruokaa' };
+const LABELS: Record<'gold' | 'wood' | 'food', string> = localizedRecord(
+  { gold: 'gold', wood: 'wood', food: 'food' },
+  { gold: 'kultaa', wood: 'puuta', food: 'ruokaa' },
+);
 
 export function icon(name: IconName): HTMLElement {
   const el = h('span', { class: 'kuvake', 'aria-hidden': 'true' });
@@ -72,6 +76,6 @@ export function setProblem(el: HTMLElement, note: HTMLElement, problem: Shortage
   if (note.dataset.key === key) return;
   note.dataset.key = key;
   if (!problem) note.replaceChildren();
-  else if (problem.lacks.length) note.replaceChildren('Puuttuu ', price(problem.missing));
+  else if (problem.lacks.length) note.replaceChildren(tr('Need ', 'Puuttuu '), price(problem.missing));
   else note.replaceChildren(problem.text);
 }

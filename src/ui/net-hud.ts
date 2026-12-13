@@ -1,9 +1,11 @@
 // Verkkopelin osat ottelussa: kyltti, joka kertoo, miksi peli seisoo, valikko ja uusintaottelu.
 import type { AudioSettings } from '../audio/engine';
+import { getLang, tr, type Lang } from '../i18n';
 import type { LobbyClient, LobbyState, RemoteGame } from '../net/client';
 import type { Faction } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, h, setAttr, setText, show } from './dom';
+import { LanguagePicker } from './hud';
 import { helpSection, shortcuts } from './menus';
 import { FACTION_NAMES } from './names';
 import { matchNotice, pausesText, rematch, speedName, type NetNow, type Notice } from './online';
@@ -46,9 +48,14 @@ export class NetSign {
   private resume: HTMLButtonElement;
   private leave: HTMLButtonElement;
   constructor(act: { resume(): void; leave(): void }) {
-    this.resume = button('Jatka peliä', act.resume);
-    this.leave = button('Poistu pelistä', act.leave, { help: 'Lopettaa yrittämisen. Häviät ottelun.' });
+    this.resume = button(tr('Resume match', 'Jatka peliä'), act.resume);
+    this.leave = button(tr('Leave match', 'Poistu pelistä'), act.leave, { help: tr('Stops trying to reconnect. You forfeit the match.', 'Lopettaa yrittämisen. Häviät ottelun.') });
     this.el = h('div', { class: 'kyltti verkkokyltti', role: 'status', hidden: true }, h('div', {}, this.title, this.text), this.resume, this.leave);
+  }
+  retranslate(): void {
+    setText(this.resume.firstElementChild!, tr('Resume match', 'Jatka peliä'));
+    setText(this.leave.firstElementChild!, tr('Leave match', 'Poistu pelistä'));
+    setAttr(this.leave, 'title', tr('Stops trying to reconnect. You forfeit the match.', 'Lopettaa yrittämisen. Häviät ottelun.'));
   }
   update(n: Notice | null): void {
     show(this.el, n !== null);
@@ -60,42 +67,86 @@ export class NetSign {
 
 /** Valikko verkko-ottelussa. Peli jatkuu sen takana. */
 export class NetMenu {
-  readonly el: HTMLElement;
-  private first: HTMLButtonElement;
-  private pause: HTMLButtonElement;
-  private pauses = h('p', { class: 'selitys' });
-  private resign: HTMLButtonElement;
-  private quitBtn: HTMLButtonElement;
-  private sure: HTMLElement;
-  private audioControls: AudioControls;
+  readonly el: HTMLElement = h('div', { class: 'ruutu himmennys', role: 'dialog', 'aria-modal': 'true', hidden: true });
+  private first!: HTMLButtonElement;
+  private pause!: HTMLButtonElement;
+  private pauses!: HTMLElement;
+  private resign!: HTMLButtonElement;
+  private quitBtn!: HTMLButtonElement;
+  private sure!: HTMLElement;
+  private audioControls!: AudioControls;
+  private languagePicker!: LanguagePicker;
+  private currentAudio: AudioSettings;
+  private currentLang: Lang;
+  private spectating = false;
+  private lastNet: NetState | null = null;
 
-  constructor(o: { faction: Faction; enemy: Faction; speed: number; ffa?: boolean; audio: AudioSettings }, act: { close(): void; pause(): void; resign(): void; quit(): void; setAudio(p: Partial<AudioSettings>): void }) {
-    this.first = button('Takaisin peliin', act.close, { key: 'Esc', cls: 'paanappi' });
-    this.pause = button('Pyydä taukoa', () => act.pause());
-    this.audioControls = new AudioControls(o.audio, (p) => act.setAudio(p));
-    this.resign = button('Luovuta ottelu', () => this.ask(true));
-    this.quitBtn = button('Lopeta ja palaa alkuvalikkoon', act.quit, { cls: 'paanappi' });
-    show(this.quitBtn, false);
-    this.sure = h('div', { class: 'varmistus', role: 'alert', hidden: true },
-      h('p', {}, o.ffa ? 'Luovutetaanko ottelu? Kuninkaasi ja joukkosi tuhoutuvat, ja muut jatkavat ottelua.' : 'Luovutetaanko ottelu? Vastustaja voittaa heti.'),
-      h('div', {}, button('Luovuta', act.resign, { cls: 'paanappi' }), button('Peru', () => this.ask(false))));
-    const sideText = o.ffa
-      ? h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ' (FFA).')
-      : h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[o.enemy]));
-    this.el = h('div', { class: 'ruutu himmennys', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Valikko', hidden: true },
-      h('div', { class: 'pergamentti kortti' },
-        h('h1', {}, 'Valikko'),
-        h('div', { class: 'palstat' },
-          h('div', { class: 'pino' }, h('p', {}, 'Peli jatkuu, vaikka valikko on auki.'), this.first, this.pause, this.pauses,
-            h('span', { class: 'otsake' }, 'Äänet'), this.audioControls.el,
-            sideText,
-            h('p', {}, 'Nopeus on ', h('strong', {}, speedName(o.speed)), '. Se on kaikilla sama.'),
-            this.resign, this.sure, this.quitBtn, shortcuts()),
-          helpSection())));
+  constructor(
+    private opts: { faction: Faction; enemy: Faction; speed: number; ffa?: boolean; audio: AudioSettings; language: Lang },
+    private act: { close(): void; pause(): void; resign(): void; quit(): void; setAudio(p: Partial<AudioSettings>): void; setLanguage(lang: Lang): void },
+  ) {
+    this.currentAudio = { ...opts.audio };
+    this.currentLang = opts.language;
+    this.build();
   }
+
+  private build(): void {
+    const fi = getLang() === 'fi';
+    const o = this.opts;
+    setAttr(this.el, 'aria-label', tr('Menu', 'Valikko'));
+    this.first = button(tr('Back to game', 'Takaisin peliin'), this.act.close, { key: 'Esc', cls: 'paanappi' });
+    this.pause = button(tr('Request pause', 'Pyydä taukoa'), () => this.act.pause());
+    this.pauses = h('p', { class: 'selitys' });
+    this.audioControls = new AudioControls(this.currentAudio, (p) => this.act.setAudio(p));
+    this.languagePicker = new LanguagePicker((lang) => {
+      this.currentLang = lang;
+      this.act.setLanguage(lang);
+    });
+    this.languagePicker.set(this.currentLang);
+    this.resign = button(tr('Resign match', 'Luovuta ottelu'), () => this.ask(true));
+    this.quitBtn = button(tr('Quit to main menu', 'Lopeta ja palaa alkuvalikkoon'), this.act.quit, { cls: 'paanappi' });
+    show(this.quitBtn, this.spectating);
+    this.sure = h('div', { class: 'varmistus', role: 'alert', hidden: true },
+      h('p', {}, o.ffa
+        ? tr('Resign the match? Your king and units will be destroyed, and others will continue.', 'Luovutetaanko ottelu? Kuninkaasi ja joukkosi tuhoutuvat, ja muut jatkavat ottelua.')
+        : tr('Resign the match? Your opponent will win immediately.', 'Luovutetaanko ottelu? Vastustaja voittaa heti.')),
+      h('div', {}, button(tr('Resign', 'Luovuta'), this.act.resign, { cls: 'paanappi' }), button(tr('Cancel', 'Peru'), () => this.ask(false))));
+    const sideText = o.ffa
+      ? (fi ? h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ' (kaikki kaikkia vastaan).') : h('p', {}, 'Your faction is ', h('strong', {}, FACTION_NAMES[o.faction]), ' (FFA).'))
+      : (fi
+        ? h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[o.enemy]))
+        : h('p', {}, 'Your faction is ', h('strong', {}, FACTION_NAMES[o.faction]), ', enemy is ', h('strong', {}, FACTION_NAMES[o.enemy])));
+    const speedLine = fi
+      ? h('p', {}, 'Nopeus on ', h('strong', {}, speedName(o.speed)), '. Se on kaikilla sama.')
+      : h('p', {}, 'Speed is ', h('strong', {}, speedName(o.speed)), '. It is the same for everyone.');
+    const card = h('div', { class: 'pergamentti kortti' },
+      h('h1', {}, tr('Menu', 'Valikko')),
+      h('div', { class: 'palstat' },
+        h('div', { class: 'pino' },
+          h('p', {}, tr('The match continues while this menu is open.', 'Peli jatkuu, vaikka valikko on auki.')),
+          this.first, this.pause, this.pauses,
+          h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
+          h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
+          sideText,
+          speedLine,
+          this.resign, this.sure, this.quitBtn, shortcuts()),
+        helpSection()));
+    this.el.replaceChildren(card);
+    this.setSpectating(this.spectating);
+    if (this.lastNet) this.update(this.lastNet);
+  }
+
+  retranslate(lang: Lang): void {
+    const open = !this.el.hidden;
+    this.currentLang = lang;
+    this.build();
+    if (open) this.languagePicker.focus(lang);
+  }
+
   private ask(on: boolean): void { show(this.sure, on); show(this.resign, !on); }
-  setAudio(s: AudioSettings): void { this.audioControls.sync(s); }
+  setAudio(s: AudioSettings): void { this.currentAudio = { ...s }; this.audioControls.sync(s); }
   setSpectating(on: boolean): void {
+    this.spectating = on;
     show(this.pause, !on);
     show(this.pauses, !on);
     show(this.resign, !on);
@@ -103,8 +154,9 @@ export class NetMenu {
     show(this.quitBtn, on);
   }
   update(net: NetState): void {
+    this.lastNet = net;
     const left = net.pausesLeft;
-    setText(this.pause.firstElementChild!, net.paused ? 'Jatka peliä' : 'Pyydä taukoa');
+    setText(this.pause.firstElementChild!, net.paused ? tr('Resume match', 'Jatka peliä') : tr('Request pause', 'Pyydä taukoa'));
     setAttr(this.pause, 'aria-disabled', String(!net.paused && left === 0));
     setText(this.pauses, pausesText(left));
   }
@@ -117,12 +169,19 @@ export class RematchBox {
   private again: HTMLButtonElement;
   private text = h('p', { class: 'selitys', role: 'status' });
   private room: HTMLButtonElement;
+  private quitBtn: HTMLButtonElement;
   private ready = false;
-  constructor(net: NetLink, quit: () => void) {
-    this.again = button('Uusintaottelu', () => net.lobby.setReady(!this.ready));
-    this.room = button('Takaisin huoneeseen', () => net.toRoom());
-    this.parts = [this.again, this.text, this.room, button('Alkuvalikkoon', quit)];
+  constructor(private net: NetLink, quit: () => void) {
+    this.again = button(tr('Rematch', 'Uusintaottelu'), () => net.lobby.setReady(!this.ready));
+    this.room = button(tr('Back to room', 'Takaisin huoneeseen'), () => net.toRoom());
+    this.quitBtn = button(tr('Main menu', 'Alkuvalikkoon'), quit);
+    this.parts = [this.again, this.text, this.room, this.quitBtn];
     this.update(net.lobby.state);
+  }
+  retranslate(): void {
+    setText(this.room.firstElementChild!, tr('Back to room', 'Takaisin huoneeseen'));
+    setText(this.quitBtn.firstElementChild!, tr('Main menu', 'Alkuvalikkoon'));
+    this.update(this.net.lobby.state);
   }
   update(s: LobbyState): void {
     const r = rematch(s);

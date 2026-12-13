@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { idx, MAP_SIZE, T } from '../src/sim/types';
 import { BUILDINGS, MAIN_UPGRADES, isBuildingUpgrade, trainInfo, UPGRADES } from '../src/sim/data';
 import type { BuildingKind, BuildingView, GameView, OwnView, ProductKind, TrainResult, UnitKind } from '../src/sim/types';
@@ -44,7 +47,7 @@ describe('varat', () => {
     expect(shortage({ ...rich, foodUsed: 9 }, { gold: 0, wood: 0, food: 2 })).toMatchObject({ lacks: ['food'], text: 'Puuttuu 1 ruokaa' });
     expect(buildProblem({ ...rich, wood: 59 }, 'farm', null)?.lacks).toEqual(['wood']);
     expect(buildProblem({ ...rich, wood: 0 }, 'blacksmith', 'barracks')).toMatchObject({ lacks: [], text: 'Vaatii parakit' });
-    expect(buildProblem(rich, 'workshop', 'blacksmith')?.text).toBe('Vaatii blacksmithin');
+    expect(buildProblem(rich, 'workshop', 'blacksmith')?.text).toBe('Vaatii sepän pajan');
   });
 });
 
@@ -81,10 +84,10 @@ describe('koulutus, kehitys ja päivitys', () => {
   });
   it('puuttuva rakennus kerrotaan ennen puuttuvia varoja, eikä keskeneräinen kelpaa', () => {
     const v = town({ resources: { ...rich, gold: 0 }, buildings: [building('blacksmith', { progress: 0.5 })] });
-    expect(why(v, building('barracks'), 'cavalry', 'gold')).toBe('Vaatii blacksmithin');
-    expect(why(v, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii castlen');
+    expect(why(v, building('barracks'), 'cavalry', 'gold')).toBe('Vaatii sepän pajan');
+    expect(why(v, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii linnan');
     const withCastle = town({ resources: { ...rich, gold: 0 }, buildings: [building('castle'), building('blacksmith', { progress: 0.5 })] });
-    expect(why(withCastle, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii blacksmithin');
+    expect(why(withCastle, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii sepän pajan');
   });
   it('päärakennuksen päivitykset: hinta, jonon esto ja blacksmithin tasovaatimukset', () => {
     expect(productInfo(town(), 'fortress')).toEqual({ ...MAIN_UPGRADES.fortress, food: 0 });
@@ -94,8 +97,8 @@ describe('koulutus, kehitys ja päivitys', () => {
     expect(why(town({ buildings: [busy] }), busy, 'fortress', 'limit')).toBe('Odota, että jono tyhjenee');
     expect(why(town({ buildings: [upgrading] }), upgrading, 'worker', 'limit')).toBe('Päivitys on käynnissä');
     expect(why(town({ buildings: [upgrading] }), upgrading, 'fortress', 'limit')).toBe('Päivitys on jo käynnissä');
-    expect(why(town({ buildings: [main], upgrades: { weapons: 1, armor: 0 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii fortressin');
-    expect(why(town({ buildings: [building('fortress')], upgrades: { weapons: 2, armor: 0 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii castlen');
+    expect(why(town({ buildings: [main], upgrades: { weapons: 1, armor: 0 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii linnoituksen');
+    expect(why(town({ buildings: [building('fortress')], upgrades: { weapons: 2, armor: 0 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii linnan');
   });
 });
 

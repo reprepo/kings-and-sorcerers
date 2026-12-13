@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { T, idx, passable, type Vec } from '../src/sim/types';
 import { arena, FAKE, gap, river, type Arena } from './arena';
 
@@ -130,7 +133,7 @@ describe('piirtäminen', () => {
     a.until(() => !s.active);
     expect(a.view().chart.marks.get(foe.id)).toMatchObject({ kind: 'swordsman', x: 45.5, y: 30.5 });
     expect(a.view().chart.terrain[idx(42, 30)]).toBe(T.GRASS);
-    expect(a.texts().at(-1)).toBe('Scout palasi ja toi piirroksen. Siinä on yksi uusi vihollinen.');
+    expect(a.texts().at(-1)).toBe('Tiedustelija palasi ja toi piirroksen. Siinä on yksi uusi vihollinen.');
 
     // Vihollinen lähtee, ja seuraava käynti näkee paikan tyhjänä.
     foe.x = foe.post.x = 85.5;

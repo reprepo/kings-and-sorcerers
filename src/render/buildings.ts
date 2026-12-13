@@ -1,5 +1,6 @@
 // Omat ja vihollisen rakennukset työmaavaiheineen, kultakaivokset, kaatuvat puut ja sijoitettavan rakennuksen esikatselu.
 // Rakennukset ovat samassa kerroksessa yksiköiden kanssa, joten joukko voi kulkea niiden edestä ja takaa.
+import { tr } from '../i18n';
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { MAP_SIZE, mapSizeOf, PLAYER_COLORS, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type Vec } from '../sim/types';
 import { BUILDINGS, isBuildingUpgrade } from '../sim/data';
@@ -500,7 +501,7 @@ export class BuildingLayer {
     const showText = tilePx >= 12;
     m.pill.visible = m.label.visible = showText;
     if (!showText) return;
-    const text = empty ? 'Tyhjä' : `${info.workers}/${info.maxWorkers} · ${fmtGold(info.gold)}`;
+    const text = empty ? tr('Empty', 'Tyhjä') : `${info.workers}/${info.maxWorkers} · ${fmtGold(info.gold)}`;
     const key = `${text}|${full ? 1 : 0}|${empty ? 1 : 0}`;
     if (key !== m.labelKey) {
       m.labelKey = key;

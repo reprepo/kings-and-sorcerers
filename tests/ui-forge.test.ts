@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { idx, MAP_SIZE, T } from '../src/sim/types';
 import type { Chart, LetterView } from '../src/sim/types';
 import { applyDraft, brushTiles, eraseAction, houseSpot, manaFail, markKinds, paintable, strokeTiles, toEdits, type Action } from '../src/ui/draft';
@@ -79,7 +82,7 @@ describe('käsky', () => {
   const letter: LetterView = { kind: 'attack', at: { x: 4, y: 5 }, strength: 2, unitKinds: ['archer', 'swordsman', 'swordsman'], from: { x: 1, y: 1 } };
   it('kertoo saajat sanoin', () => {
     expect(letterFor(letter.unitKinds)).toBe('Käskyn saa: 2 miekkamiestä ja jousimies.');
-    expect(letterFor(['scout'])).toBe('Käskyn saa: scout.');
+    expect(letterFor(['scout'])).toBe('Käskyn saa: tiedustelija.');
     expect(letterFor([])).toMatch(/ei tiedetä/);
   });
   it('tunnistaa, muuttuiko vaikutus', () => {

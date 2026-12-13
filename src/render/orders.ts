@@ -1,4 +1,5 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
+import { getLang } from '../i18n';
 import { Container, Graphics } from 'pixi.js';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, type GameView, type RevealView, type Vec } from '../sim/types';
 import { unitArt, type Art } from './art';
@@ -278,7 +279,7 @@ export class OrderLayer {
       ring(t.c, t.rad);
       const h = 5 * label * 0.35;
       const above = t.c.y - t.rad - h * 0.75;
-      st.put('stamp.lie', Math.max(2.5 * label, Math.min(this.mapSize - 2.5 * label, t.c.x)), above < 0.5 ? t.c.y + t.rad + h * 0.75 : above, label);
+      st.put(getLang() === 'fi' ? 'stamp.lie' : 'stamp.lie.en', Math.max(2.5 * label, Math.min(this.mapSize - 2.5 * label, t.c.x)), above < 0.5 ? t.c.y + t.rad + h * 0.75 : above, label);
     }
     st.end();
   }

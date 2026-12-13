@@ -1,4 +1,5 @@
 // Kartan väärentäminen: hallitun scoutin piirros pelin kartalla ja työkalut paneelissa.
+import { getLang, tr } from '../i18n';
 import type { SketchHover } from '../render/renderer';
 import { FORGE } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
@@ -12,18 +13,22 @@ import { Editor, type CursorLine, type EditorHost } from './editor';
 import { buildingPicture, terrainPicture, unitPicture } from './icons';
 import { clampToMap, pickNearest } from './logic';
 import { forgeCasterMana } from './magic';
-import { BUILDING_NAMES, cap, KIND_NAMES } from './names';
+import { buildingInline, BUILDING_NAMES, cap, KIND_NAMES } from './names';
 import { Palette } from './palette';
 
-const TOOLS: readonly { tool: Tool; label: string; help: string }[] = [
-  { tool: 'mark', label: 'Joukko', help: 'Klikkaa karttaa, niin joukko ilmestyy siihen.' },
-  { tool: 'building', label: 'Rakennus', help: 'Klikkaa karttaa, niin rakennus ilmestyy siihen.' },
-  { tool: 'terrain', label: 'Maasto', help: 'Paina hiiri pohjaan ja maalaa vetämällä. Tyhjä pyyhkii kartan paljaaksi.' },
-  { tool: 'erase', label: 'Pyyhekumi', help: 'Klikkaa joukkoa tai rakennusta, niin se katoaa kartasta.' },
-];
+function tools(): readonly { tool: Tool; label: string; help: string }[] {
+  return [
+    { tool: 'mark', label: tr('Unit', 'Joukko'), help: tr('Click the map to place a fake unit there.', 'Klikkaa karttaa, niin joukko ilmestyy siihen.') },
+    { tool: 'building', label: tr('Building', 'Rakennus'), help: tr('Click the map to place a fake building there.', 'Klikkaa karttaa, niin rakennus ilmestyy siihen.') },
+    { tool: 'terrain', label: tr('Terrain', 'Maasto'), help: tr('Hold and drag to paint terrain. Blank erases explored map.', 'Paina hiiri pohjaan ja maalaa vetämällä. Tyhjä pyyhkii kartan paljaaksi.') },
+    { tool: 'erase', label: tr('Eraser', 'Pyyhekumi'), help: tr('Click a unit or building to erase it from the map.', 'Klikkaa joukkoa tai rakennusta, niin se katoaa kartasta.') },
+  ];
+}
 
 export class SketchMode extends Editor {
-  readonly guide = 'Muokkaat vihollisen karttaa. Siinä näkyvät sinun joukkosi.';
+  get guide(): string {
+    return tr('Editing the enemy map. It shows your own units.', 'Muokkaat vihollisen karttaa. Siinä näkyvät sinun joukkosi.');
+  }
   private base: Chart;
   private chart: Chart;       // pohja ja luonnos yhdessä
   private actions: Action[] = [];
@@ -44,24 +49,24 @@ export class SketchMode extends Editor {
   private groundBox: HTMLElement;
 
   constructor(host: EditorHost, unit: OwnView, view: GameView, sketch: Chart) {
-    super(host, unit, view, unit.kind === 'spy' ? 'Vakoojan kartta' : 'Scoutin kartta');
+    super(host, unit, view, unit.kind === 'spy' ? tr("Spy's map", 'Vakoojan kartta') : tr("Scout's map", 'Tiedustelijan kartta'));
     this.base = this.chart = sketch;
-    const f = view.faction, row = h('div', { class: 'ryhma tyokalut', role: 'group', 'aria-label': 'Työkalu' });
-    for (const t of TOOLS) {
+    const f = view.faction, row = h('div', { class: 'ryhma tyokalut', role: 'group', 'aria-label': tr('Tool', 'Työkalu') });
+    for (const t of tools()) {
       const b = button(t.label, () => this.setTool(t.tool), { cls: 'valinta', help: t.help });
       this.tabs.set(t.tool, b);
       row.append(b);
     }
-    this.marks = new Palette('Joukko', markKinds(f).map((k) => ({ key: k, name: cap(KIND_NAMES[k][0]), picture: unitPicture(k, f) })), (k) => { this.kind = k; this.sync(); });
-    this.houses = new Palette('Rakennus', HOUSE_KINDS.map((k) => ({ key: k, name: BUILDING_NAMES[k], picture: buildingPicture(k, f) })), (k) => { this.house = k; this.sync(); });
-    this.grounds = new Palette('Maasto', TERRAINS.map((t) => ({ key: t.value, name: t.name, picture: terrainPicture(t.value) })), (k) => { this.ground = k; this.sync(); }, { labels: true });
-    const sizes = h('div', { class: 'ryhma', role: 'group', 'aria-label': 'Siveltimen koko' });
+    this.marks = new Palette(tr('Unit', 'Joukko'), markKinds(f).map((k) => ({ key: k, name: cap(KIND_NAMES[k][0]), picture: unitPicture(k, f) })), (k) => { this.kind = k; this.sync(); });
+    this.houses = new Palette(tr('Building', 'Rakennus'), HOUSE_KINDS.map((k) => ({ key: k, name: BUILDING_NAMES[k], picture: buildingPicture(k, f) })), (k) => { this.house = k; this.sync(); });
+    this.grounds = new Palette(tr('Terrain', 'Maasto'), TERRAINS.map((t) => ({ key: t.value, name: t.name, picture: terrainPicture(t.value) })), (k) => { this.ground = k; this.sync(); }, { labels: true });
+    const sizes = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Brush size', 'Siveltimen koko') });
     for (const n of [1, 3] as const) {
-      const b = button(`${n} × ${n}`, () => { this.size = n; this.sync(); }, { cls: 'valinta', help: n === 1 ? 'Yksi ruutu kerrallaan.' : 'Yhdeksän ruutua kerrallaan.' });
+      const b = button(`${n} × ${n}`, () => { this.size = n; this.sync(); }, { cls: 'valinta', help: n === 1 ? tr('One tile at a time.', 'Yksi ruutu kerrallaan.') : tr('Nine tiles at a time.', 'Yhdeksän ruutua kerrallaan.') });
       this.sizes.set(n, b);
       sizes.append(b);
     }
-    this.groundBox = h('div', { class: 'palettirivi' }, this.grounds.el, h('div', { class: 'otsikkorivi' }, h('h3', {}, 'Siveltimen koko'), sizes));
+    this.groundBox = h('div', { class: 'palettirivi' }, this.grounds.el, h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Brush size', 'Siveltimen koko')), sizes));
     this.el.append(row, this.help, this.marks.el, this.houses.el, this.groundBox);
     this.finishPanel(true);
     this.show(sketch);
@@ -73,7 +78,7 @@ export class SketchMode extends Editor {
 
   protected refresh(): string | null {
     const sketch = this.host.game.openSketch(this.unit.id);
-    if (this.gone(sketch)) return 'Karttaa ei voi enää muuttaa. Muutoksia ei tehty.';
+    if (this.gone(sketch)) return tr('The map can no longer be edited. No changes were made.', 'Karttaa ei voi enää muuttaa. Muutoksia ei tehty.');
     if (sketch) this.base = sketch;
     this.sync();
     return null;
@@ -81,18 +86,23 @@ export class SketchMode extends Editor {
 
   /** Laskee luonnoksen uudestaan ja päivittää paneelin. */
   private sync(): void {
+    const fi = getLang() === 'fi';
     const live: Action[] = this.stroke?.tiles.size ? [...this.actions, { type: 'paint', value: this.ground, tiles: [...this.stroke.tiles] }] : this.actions;
     this.chart = applyDraft(this.base, live, this.view.tick);
     this.edits = toEdits(this.base, live);
     for (const [t, b] of this.tabs) setAttr(b, 'aria-pressed', String(t === this.tool));
-    setText(this.help, TOOLS.find((t) => t.tool === this.tool)!.help);
+    setText(this.help, tools().find((t) => t.tool === this.tool)!.help);
     show(this.marks.el, this.tool === 'mark'); show(this.houses.el, this.tool === 'building'); show(this.groundBox, this.tool === 'terrain');
     this.marks.set(this.kind); this.houses.set(this.house); this.grounds.set(this.ground);
     for (const [n, b] of this.sizes) setAttr(b, 'aria-pressed', String(n === this.size));
     const mana = this.mana(), n = this.actions.length, cost = FORGE.sketchMana;
-    const status = n
-      ? `${n} ${n === 1 ? 'muutos' : 'muutosta'} odottaa. Hinta ${cost} manaa${mana === null ? '' : `, sinulla on ${Math.floor(mana)}`}.`
-      : `Ei vielä muutoksia. Väärennös maksaa ${cost} manaa${mana === null ? '' : ` (nyt ${Math.floor(mana)})`}.`;
+    const status = fi
+      ? (n
+        ? `${n} ${n === 1 ? 'muutos' : 'muutosta'} odottaa. Hinta ${cost} manaa${mana === null ? '' : `, sinulla on ${Math.floor(mana)}`}.`
+        : `Ei vielä muutoksia. Väärennös maksaa ${cost} manaa${mana === null ? '' : ` (nyt ${Math.floor(mana)})`}.`)
+      : (n
+        ? `${n} ${n === 1 ? 'change' : 'changes'} pending. Cost ${cost} mana${mana === null ? '' : `, you have ${Math.floor(mana)}`}.`
+        : `No changes yet. Forging costs ${cost} mana${mana === null ? '' : ` (have ${Math.floor(mana)})`}.`);
     this.setStatus(status, manaFail(cost, mana), this.changed);
   }
   /** Kantamalla olevan sorcererin mana: se, jolla on eniten. */
@@ -110,23 +120,23 @@ export class SketchMode extends Editor {
   private plan(sx: number, sy: number): { hover: SketchHover | null; action: Action | null; fail: string | null; text: string } {
     const n = this.mapSize(), p = this.host.renderer.screenToTile(sx, sy), out = !inMap(Math.floor(p.x), Math.floor(p.y), n);
     const no = (text: string, fail: string | null): ReturnType<SketchMode['plan']> => ({ hover: null, action: null, fail, text });
-    if (out) return no('', 'Tämä on kartan ulkopuolella');
+    if (out) return no('', tr('Outside the map', 'Tämä on kartan ulkopuolella'));
     switch (this.tool) {
       case 'mark': {
-        const at = clampToMap(p, n), text = `Lisää ${KIND_NAMES[this.kind][0]}`;
+        const at = clampToMap(p, n), text = `${tr('Add', 'Lisää')} ${KIND_NAMES[this.kind][0]}`;
         return { hover: { mark: this.kind, ...at }, action: { type: 'addMark', id: this.nextId, kind: this.kind, ...at }, fail: null, text };
       }
       case 'building': {
-        const { at, fail } = houseSpot(this.chart, this.house, p), text = `Lisää ${BUILDING_NAMES[this.house].toLowerCase()}`;
+        const { at, fail } = houseSpot(this.chart, this.house, p), text = `${tr('Add', 'Lisää')} ${buildingInline(this.house)}`;
         return fail ? no(text, fail) : { hover: { building: this.house, ...at }, action: { type: 'addBuilding', id: this.nextId, kind: this.house, ...at }, fail: null, text };
       }
       case 'terrain':
         return { hover: { tile: idx(Math.floor(p.x), Math.floor(p.y), n), value: this.ground, size: this.size }, action: null, fail: null, text: TERRAINS.find((t) => t.value === this.ground)!.name };
       case 'erase': {
         const m = this.markAt(sx, sy), action = eraseAction(this.chart, m, p);
-        if (!action) return no('Pyyhekumi', null);
-        if (action.type === 'removeBuilding') return { hover: null, action, fail: null, text: `Pyyhi ${BUILDING_NAMES[this.chart.buildings.get(action.id)!.kind].toLowerCase()}` };
-        return { hover: null, action, fail: null, text: `Pyyhi ${KIND_NAMES[m!.kind][0]}` };
+        if (!action) return no(tr('Eraser', 'Pyyhekumi'), null);
+        if (action.type === 'removeBuilding') return { hover: null, action, fail: null, text: `${tr('Erase', 'Pyyhi')} ${buildingInline(this.chart.buildings.get(action.id)!.kind)}` };
+        return { hover: null, action, fail: null, text: `${tr('Erase', 'Pyyhi')} ${KIND_NAMES[m!.kind][0]}` };
       }
     }
   }
@@ -181,8 +191,13 @@ export class SketchMode extends Editor {
     this.up();
     const bad = manaFail(FORGE.sketchMana, this.mana());
     if (bad) { this.host.say(bad); return; }
-    if (!this.edits.length) { this.host.say('Et ole vielä muuttanut mitään. Peru sulkee tilan.'); return; }
-    if (!this.sending) this.finish(this.host.game.forgeSketch(this.unit.id, this.edits), `Kartta on väärennetty. Paina Vapauta, niin ${KIND_NAMES[this.unit.kind][0]} vie sen kotiin.`);
+    if (!this.edits.length) { this.host.say(tr('You have not changed anything yet. Cancel closes the editor.', 'Et ole vielä muuttanut mitään. Peru sulkee tilan.')); return; }
+    if (!this.sending) {
+      const msg = getLang() === 'fi'
+        ? `Kartta on väärennetty. Paina Vapauta, niin ${KIND_NAMES[this.unit.kind][0]} vie sen kotiin.`
+        : `Map forged. Press Release so the ${KIND_NAMES[this.unit.kind][0]} carries it home.`;
+      this.finish(this.host.game.forgeSketch(this.unit.id, this.edits), msg);
+    }
   }
   destroy(): void { this.host.renderer.showSketch(null); this.el.remove(); }
 

@@ -1,4 +1,5 @@
 // Lähetin käskyn luonnos. Puhdas logiikka, ei DOMia.
+import { getLang } from '../i18n';
 import type { Letter, LetterView, Stance, UnitKind, Vec } from '../sim/types';
 import { KIND_ORDER } from './logic';
 import { KIND_NAMES } from './names';
@@ -13,13 +14,15 @@ export function sameLetter(a: LetterDraft, b: LetterDraft): boolean {
   return a.kind === 'stop' || (a.strength === b.strength && a.at?.x === b.at?.x && a.at?.y === b.at?.y);
 }
 
-/** Joukot, joille käsky on menossa: "Käskyn saa: 3 miekkamiestä ja jousimies". */
+/** Joukot, joille käsky on menossa: "Käskyn saa: 3 miekkamiestä ja jousimies." / "Order recipients: 3 swordsmen and 1 archer." */
 export function letterFor(kinds: readonly UnitKind[]): string {
+  const fi = getLang() === 'fi';
   const parts = KIND_ORDER.flatMap((k) => {
     const n = kinds.filter((x) => x === k).length;
-    return n ? [n === 1 ? KIND_NAMES[k][0] : `${n} ${KIND_NAMES[k][1]}`] : [];
+    return n ? [n === 1 ? (fi ? KIND_NAMES[k][0] : `1 ${KIND_NAMES[k][0]}`) : `${n} ${KIND_NAMES[k][1]}`] : [];
   });
-  if (!parts.length) return 'Käskyn saajaa ei tiedetä.';
+  if (!parts.length) return fi ? 'Käskyn saajaa ei tiedetä.' : 'Order recipients unknown.';
   const last = parts.pop()!;
-  return `Käskyn saa: ${parts.length ? `${parts.join(', ')} ja ${last}` : last}.`;
+  const join = parts.length ? `${parts.join(', ')} ${fi ? 'ja' : 'and'} ${last}` : last;
+  return fi ? `Käskyn saa: ${join}.` : `Order recipients: ${join}.`;
 }

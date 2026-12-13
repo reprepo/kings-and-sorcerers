@@ -1,5 +1,6 @@
 // Pelaajan tieto: mitä hän luulee. Päivittyy vain siitä, mitä yhteydessä olevat joukot näkevät,
 // mitä scoutit tuovat tukikohtaan ja mitä palaavat lähetit kertovat.
+import { formatLogMsg, type LogMsg } from '../i18n';
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { emptyChart, mergeChart } from './chart';
 import { BUILDINGS, MINE_WORKERS, MINI_RADIUS, SPELLS, TRAINING, isBuildingUpgrade, isMain, satisfiesBuilding } from './data';
@@ -13,7 +14,7 @@ import { canDo, clampToMap, makeOrder, receiveOrder, stepSpecs, willDo, workTarg
 import {
   ALLY_LINK_RADIUS, COMMAND_RADIUS, DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
   type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
-  type PlayerId, type QueueStep, type Resources, type RouteView, type Stance, type UnitKind, type UnitState, type UpgradeKind, type Vec,
+  type PlayerId, type QueueStep, type Resources, type RouteView, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches } from './units';
@@ -109,8 +110,9 @@ const mine = (b: Belief, o: { owner: PlayerId }): boolean => o.owner === b.me;
 const holds = (b: Belief, u: Unit): boolean => u.thrall !== null && u.master === b.me;
 const groundOf = (w: World, b: Belief): Uint8Array => w.ground[w.players[b.me].team];
 
-export function say(w: World, b: Belief, text: string, tone: LogEntry['tone'], at?: Vec): void {
-  b.log.push(at ? { id: b.nextLogId++, tick: w.tick, text, tone, at: vec(at) } : { id: b.nextLogId++, tick: w.tick, text, tone });
+export function say(w: World, b: Belief, msg: LogMsg, tone: LogEntry['tone'], at?: Vec): void {
+  const text = formatLogMsg(msg);
+  b.log.push(at ? { id: b.nextLogId++, tick: w.tick, text, msg, tone, at: vec(at) } : { id: b.nextLogId++, tick: w.tick, text, msg, tone });
   if (b.log.length > LOG_LIMIT) b.log.shift();
 }
 
@@ -253,7 +255,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
         g.route.push(...legs);
       }
     }
-    say(w, b, isQuery(order) ? 'Lähetti lähti kysymään tilannetta.' : 'Lähetti lähti viemään käskyä.', 'info');
+    say(w, b, { k: 'courierSent', query: isQuery(order) }, 'info');
   }
   refresh(w, b);
 }
@@ -302,17 +304,17 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
   const able = group.filter((g) => willDo(g.kind, g.thrall, one));
   if (able.length === 0 || !workTarget(w, b.me, one, planningMap(b))) return null;
   if (one.kind === 'build') {
-    if (!able.some((g) => canStart(g, one.building!))) { say(w, b, 'Kuningas voi aloittaa vain päärakennuksen.', 'info'); return null; }
+    if (!able.some((g) => canStart(g, one.building!))) { say(w, b, { k: 'kingOnlyMain' }, 'info'); return null; }
     if (one.building === 'cannonTower' || one.building === 'fortress' || one.building === 'castle') return null; // vain päivityksenä
     // Edellytys voi olla jo työn alla, päivityksenä jonossa tai samassa jonossa.
     const coming = (k: BuildingKind): boolean => w.buildings.some((o) => mine(b, o) && (satisfiesBuilding(o.kind, k) || o.queue.some((q) => isBuildingUpgrade(q.kind) && satisfiesBuilding(q.kind, k))))
       || before.some((s) => s.building !== undefined && satisfiesBuilding(s.building, k))
       || able.some((g) => [...(g.live ? [unitOf(w, b, g.id)?.current] : []), ...g.queue].some((s) => s?.site !== undefined && satisfiesBuilding(s.site.kind, k)));
     const missing = (BUILDINGS[one.building!].requires ?? []).find((k) => !w.buildings.some((o) => mine(b, o) && o.done && satisfiesBuilding(o.kind, k)) && !coming(k));
-    if (missing) { say(w, b, `Tarvitset ensin rakennuksen: ${BUILDING_NAMES[missing]}.`, 'bad'); return null; }
+    if (missing) { say(w, b, { k: 'needBuilding', building: missing }, 'bad'); return null; }
     const many = one.building === 'wall' || one.building === 'gate';
     const points = (many ? one.points.slice(0, WALL_MAX) : one.points.slice(0, 1)).filter((p) => canPlace(b, one.building!, p) === 'ok'); // varatut ruudut ohitetaan
-    if (points.length === 0) { say(w, b, 'Siihen ei voi rakentaa.', 'bad'); return null; }
+    if (points.length === 0) { say(w, b, { k: 'cantBuildThere' }, 'bad'); return null; }
     return { ...one, points };
   }
   return one;
@@ -470,9 +472,8 @@ export function donateResources(w: World, from: PlayerId, what: 'gold' | 'wood')
   if (!ally || !ally.belief || me[what] < DONATE_AMOUNT) return false;
   me[what] -= DONATE_AMOUNT;
   ally[what] += DONATE_AMOUNT;
-  const word = what === 'gold' ? 'kultaa' : 'puuta';
-  say(w, b, `Lahjoitit liittolaiselle ${DONATE_AMOUNT} ${word}.`, 'info');
-  say(w, ally.belief, `Liittolainen lahjoitti sinulle ${DONATE_AMOUNT} ${word}.`, 'good');
+  say(w, b, { k: 'donated', what, amount: DONATE_AMOUNT }, 'info');
+  say(w, ally.belief, { k: 'receivedDonation', what, amount: DONATE_AMOUNT }, 'good');
   syncHoldings(w, b);
   syncHoldings(w, ally.belief);
   return true;
@@ -531,8 +532,8 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
     fb.pending = [];
     fb.expected = [];
     fb.ghosts.clear();
-    say(w, hb, 'Liittolaisen kuningas kaatui. Hänen joukkonsa, rakennuksensa ja varansa siirtyivät sinulle.', 'bad', fallen.king);
-    say(w, fb, 'Kuninkaasi kaatui. Olet nyt katsojana liittolaisesi puolella.', 'bad', fallen.king);
+    say(w, hb, { k: 'allyKingFell' }, 'bad', fallen.king);
+    say(w, fb, { k: 'kingFellSpectateAlly' }, 'bad', fallen.king);
   }
 }
 
@@ -554,7 +555,7 @@ export function freezeBelief(w: World, fallen: Player): void {
   b.expected = [];
   b.routes = [];
   b.resources = { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 };
-  say(w, b, 'Kuninkaasi on kaatunut. Putosit ottelusta.', 'bad', fallen.king);
+  say(w, b, { k: 'kingFellEliminated' }, 'bad', fallen.king);
 }
 
 /** Omat rakennukset ja niiden jättämät tyhjät paikat ovat aina pelaajan kartalla oikein. */
@@ -591,15 +592,10 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
     if (!contact.has(u.id)) continue;
     b.ghosts.delete(u.id);
     dropPending(b, u.id, () => true);
-    if (u.kind !== 'messenger' && u.kind !== 'commander') say(w, b, `${NAMES[u.kind]} ${MACHINES.has(u.kind) ? 'tuhoutui' : 'kaatui'}.`, 'bad', u);
+    if (u.kind !== 'messenger' && u.kind !== 'commander') say(w, b, { k: 'unitLost', kind: u.kind, machine: MACHINES.has(u.kind) }, 'bad', u);
   }
 }
 const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole']);
-const NAMES: Record<UnitKind, string> = {
-  worker: 'Työläinen', swordsman: 'Miekkamies', spearman: 'Keihäsmies', archer: 'Jousimies', cavalry: 'Ratsumies', catapult: 'Katapultti',
-  scout: 'Scout', messenger: 'Lähetti', commander: 'Kuningas', minicommander: 'Minikomentaja', giant: 'Jätti', flyingWagon: 'Flying wagon',
-  spy: 'Vakooja', mole: 'M.O.L.E', sorcerer: 'Sorcerer', decoy: 'Valejoukko',
-};
 
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
 function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
@@ -619,13 +615,13 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.queue = knownAs(b, u).queue;
     if (g.state === 'blocked' && !b.toldBlocked.has(u.blockedAt)) {
       b.toldBlocked.add(u.blockedAt);
-      say(w, b, u.kind === 'commander' ? 'Kuningas pysähtyi: reitti on poikki.' : u.kind === 'minicommander' ? 'Minikomentaja pysähtyi: reitti on poikki.' : 'Joukko pysähtyi: reitti on poikki.', 'bad', u);
+      say(w, b, { k: 'pathBlocked', who: u.kind === 'commander' ? 'commander' : u.kind === 'minicommander' ? 'minicommander' : 'unit' }, 'bad', u);
     }
   }
   for (const g of b.ghosts.values()) {
     if (g.thrall && !contact.has(g.id)) {
       b.ghosts.delete(g.id);
-      say(w, b, 'Yksikön hallinta päättyi.', 'info', g);
+      say(w, b, { k: 'controlEnded' }, 'info', g);
       continue;
     }
     if (!g.live || g.seenAt === w.tick) continue;
@@ -661,8 +657,7 @@ function collectSketches(w: World, b: Belief): void {
     b.away.delete(u.id);
     if (got.changed) b.chartVersion++;
     if (!back || (got.newTiles < WORTHWHILE_TILES && got.newMarks === 0)) continue;
-    const seen = got.newMarks === 0 ? '' : got.newMarks === 1 ? ' Siinä on yksi uusi vihollinen.' : ` Siinä on ${got.newMarks} uutta vihollista.`;
-    say(w, b, `${NAMES[u.kind]} palasi ja toi piirroksen.${seen}`, 'good', u);
+    say(w, b, { k: 'sketchReturned', kind: u.kind, newMarks: got.newMarks }, 'good', u);
   }
 }
 
@@ -736,17 +731,17 @@ function seeEnemies(w: World, b: Belief): void {
 
   if (king.attackedAt === w.tick && w.tick - b.chiefAlarmAt > ALARM_GAP) {
     b.chiefAlarmAt = w.tick;
-    say(w, b, 'Kuninkaan kimppuun on hyökätty!', 'bad', king);
+    say(w, b, { k: 'kingAttacked' }, 'bad', king);
   }
   const byBase = (e: Vec): boolean => w.buildings.some((o) => mine(b, o) && dist(e, centreOf(o)) <= NEAR_BASE);
   const atBase = b.enemies.find(byBase);
   if (atBase) {
-    if (w.tick - b.alarmAt > ALARM_GAP) say(w, b, 'Tukikohdan lähellä näkyy vihollisia.', 'bad', atBase);
+    if (w.tick - b.alarmAt > ALARM_GAP) say(w, b, { k: 'enemiesNearBase' }, 'bad', atBase);
     b.alarmAt = w.tick;
   }
   const inField = b.enemies.find((e) => !byBase(e));
   if (inField) {
-    if (w.tick - b.fieldAlarmAt > ALARM_GAP) say(w, b, 'Kuninkaan lähellä näkyy vihollisia.', 'bad', inField);
+    if (w.tick - b.fieldAlarmAt > ALARM_GAP) say(w, b, { k: 'enemiesNearKing' }, 'bad', inField);
     b.fieldAlarmAt = w.tick;
   }
 }
@@ -785,11 +780,6 @@ function seeTrails(w: World, b: Belief): void {
 
 // ---- Rakentaminen ----
 
-const BUILDING_NAMES: Record<BuildingKind, string> = {
-  main: 'Town hall', fortress: 'Fortress', castle: 'Castle', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
-  futuristicTech: 'Futuristic tech', scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
-};
-const RESEARCH: Record<UpgradeKind, string> = { weapons: 'Aseiden', armor: 'Haarniskojen' };
 const isWall = (k: BuildingKind | null): boolean => k === 'wall' || k === 'gate';
 
 /** Onko kaivos valossa. */
@@ -857,21 +847,19 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
   for (const n of list) {
     if (!mine(b, n)) {
       // Vihollisen rakennuksista kuullaan vain, kun paikka näkyy.
-      if (n.kind === 'destroyed' && w.players[n.owner].team !== me.team && n.what && !isWall(n.what) && isLit(b, n.at)) say(w, b, `Vihollisen rakennus tuhoutui: ${BUILDING_NAMES[n.what].toLowerCase()}.`, 'good', n.at);
+      if (n.kind === 'destroyed' && w.players[n.owner].team !== me.team && n.what && !isWall(n.what) && isLit(b, n.at)) say(w, b, { k: 'enemyBuildingDestroyed', what: n.what }, 'good', n.at);
       continue;
     }
     if (n.unitId !== 0 && !b.ghosts.get(n.unitId)?.live) continue;
-    const name = n.what ? BUILDING_NAMES[n.what] : '';
     const cost = n.what ? BUILDINGS[n.what].cost : { gold: 0, wood: 0 };
-    const plural = n.what === 'barracks';
     if (isWall(n.what) && (n.kind === 'done' || n.kind === 'destroyed')) {
-      if (n.kind === 'destroyed' && w.tick - b.wallAlarmAt > ALARM_GAP) { say(w, b, `${name} murtui.`, 'bad', n.at); b.wallAlarmAt = w.tick; }
-    } else if (n.kind === 'researched') say(w, b, `${RESEARCH[n.research!]} taso ${me.upgrades[n.research!]} valmistui.`, 'good', n.at);
-    else if (n.kind === 'exposed') say(w, b, 'Vakooja paljastui!', 'bad', n.at);
-    else if (n.kind === 'done') say(w, b, `${name} ${plural ? 'valmistuivat' : 'valmistui'}.`, 'good', n.at);
-    else if (n.kind === 'destroyed') say(w, b, `${name} ${plural ? 'tuhoutuivat' : 'tuhoutui'}.`, 'bad', n.at);
+      if (n.kind === 'destroyed' && w.tick - b.wallAlarmAt > ALARM_GAP) { say(w, b, { k: 'wallBreached', what: n.what! }, 'bad', n.at); b.wallAlarmAt = w.tick; }
+    } else if (n.kind === 'researched') say(w, b, { k: 'researched', research: n.research!, level: me.upgrades[n.research!] }, 'good', n.at);
+    else if (n.kind === 'exposed') say(w, b, { k: 'spyExposed' }, 'bad', n.at);
+    else if (n.kind === 'done') say(w, b, { k: 'buildingDone', what: n.what! }, 'good', n.at);
+    else if (n.kind === 'destroyed') say(w, b, { k: 'buildingDestroyed', what: n.what! }, 'bad', n.at);
     else if (n.kind === 'attacked') {
-      if (w.tick - b.siegeAlarmAt > ALARM_GAP) say(w, b, `Vihollinen hyökkää rakennuksen kimppuun: ${name.toLowerCase()}.`, 'bad', n.at);
+      if (w.tick - b.siegeAlarmAt > ALARM_GAP) say(w, b, { k: 'buildingAttacked', what: n.what! }, 'bad', n.at);
       b.siegeAlarmAt = w.tick;
     } else if (n.kind === 'mineEmpty') {
       const N = w.mapSize;
@@ -882,23 +870,24 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
         if (b.toldEmptyMines.has(mt)) continue;
         b.toldEmptyMines.add(mt);
       }
-      say(w, b, m?.big ? 'Iso kultakaivos on ehtynyt.' : 'Kultakaivos on ehtynyt.', 'bad', n.at);
+      say(w, b, { k: 'mineDepleted', big: Boolean(m?.big) }, 'bad', n.at);
     } else {
       const mt = n.kind === 'mineFull' || n.kind === 'mineDepleted' ? mineAt(w, idx(Math.floor(n.at.x), Math.floor(n.at.y), w.mapSize)) : null;
       const mineInfo = mt !== null ? mineByTile(w, mt) : null;
       const cap = mineInfo?.maxWorkers ?? MINE_WORKERS;
-      const text = n.kind === 'gold' ? `Kulta ei riitä. ${name} ${plural ? 'maksavat' : 'maksaa'} ${cost.gold} kultaa ja ${cost.wood} puuta.`
-        : n.kind === 'wood' ? `Puu ei riitä. ${name} ${plural ? 'maksavat' : 'maksaa'} ${cost.gold} kultaa ja ${cost.wood} puuta.`
-        : n.kind === 'requires' ? `${name} vaatii ensin toisen rakennuksen: ${BUILDING_NAMES[missingFor(w, b.me, n.what!) ?? 'main']}.`
-        : n.kind === 'occupied' ? 'Rakennuspaikka ei ole vapaa.'
-        : n.kind === 'unreachable' ? 'Rakentaja ei pääse rakennuspaikalle.'
-        : n.kind === 'repair' ? 'Varat eivät riitä korjaukseen.'
-        : n.kind === 'mana' ? 'Mana ei riitä loitsuun.'
-        : n.kind === 'wasted' ? 'Mind control ei tehonnut: kohde on valejoukko.'
-        : n.kind === 'mineFull' ? (mineInfo?.big ? `Isossa kultakaivoksessa on jo ${cap} työläistä.` : `Kultakaivoksessa on jo ${cap} työläistä.`)
-        : n.kind === 'mineDepleted' ? (mineInfo?.big ? 'Iso kultakaivos on tyhjä.' : 'Kultakaivos on tyhjä.')
-        : 'Työläinen ei löydä lisää puita.';
-      if (!b.log.some((l) => l.text === text && w.tick - l.tick < REPEAT_GAP)) say(w, b, text, 'bad', n.at);
+      const msg: LogMsg = n.kind === 'gold' ? { k: 'lackResource', res: 'gold', what: n.what!, gold: cost.gold, wood: cost.wood }
+        : n.kind === 'wood' ? { k: 'lackResource', res: 'wood', what: n.what!, gold: cost.gold, wood: cost.wood }
+        : n.kind === 'requires' ? { k: 'buildingRequires', what: n.what!, need: missingFor(w, b.me, n.what!) ?? 'main' }
+        : n.kind === 'occupied' ? { k: 'siteOccupied' }
+        : n.kind === 'unreachable' ? { k: 'siteUnreachable' }
+        : n.kind === 'repair' ? { k: 'repairLack' }
+        : n.kind === 'mana' ? { k: 'manaLack' }
+        : n.kind === 'wasted' ? { k: 'mindControlDecoy' }
+        : n.kind === 'mineFull' ? { k: 'mineFull', big: Boolean(mineInfo?.big), cap }
+        : n.kind === 'mineDepleted' ? { k: 'mineEmpty', big: Boolean(mineInfo?.big) }
+        : { k: 'noTrees' };
+      const text = formatLogMsg(msg);
+      if (!b.log.some((l) => l.text === text && w.tick - l.tick < REPEAT_GAP)) say(w, b, msg, 'bad', n.at);
     }
   }
 }
@@ -945,18 +934,11 @@ function noticeLate(w: World, b: Belief): void {
     // Muuten kaukana kaatuneen armeijan ruoka jäisi varatuksi, jos lähetitkin kaatuvat samaan paikkaan.
     for (const id of e.unitIds) { const g = b.ghosts.get(id); if (g && !g.live && g.seenAt <= e.sentAt) g.lost = true; }
     const known = e.unitIds.map((id) => b.ghosts.get(id)).find((g) => g !== undefined);
-    say(w, b, 'Lähettiä ei ole kuulunut takaisin.', 'bad', known ?? e.at);
+    say(w, b, { k: 'courierLate' }, 'bad', known ?? e.at);
   }
 }
 
 // ---- Lähetin kertomus ----
-
-const STATE_TEXT: Record<UnitState, [string, string]> = {
-  blocked: ['joukko oli pysähtynyt, reitti oli poikki', 'joukkoa oli pysähtynyt, reitti oli poikki'],
-  fighting: ['joukko oli taistelussa', 'joukkoa oli taistelussa'],
-  moving: ['joukko oli matkalla', 'joukkoa oli matkalla'],
-  idle: ['joukko oli paikallaan', 'joukkoa oli paikallaan'],
-};
 
 /** Lähetti on palannut: vasta nyt pelaaja saa tietää, mitä se näki. */
 export function hearCourier(w: World, b: Belief, courier: Unit): void {
@@ -994,16 +976,14 @@ export function hearCourier(w: World, b: Belief, courier: Unit): void {
 
   const n = c.reports.length;
   const where = n > 0 ? c.reports[0] : undefined;
-  if (n > 0 && !query) say(w, b, n === 1 ? 'Lähetti palasi: käsky meni perille.' : `Lähetti palasi: käsky meni perille ${n} joukolle.`, 'good', where);
+  if (n > 0 && !query) say(w, b, { k: 'courierDelivered', count: n }, 'good', where);
   for (const state of ['blocked', 'fighting', 'moving', 'idle'] as const) {
     const those = c.reports.filter((r) => r.before === state);
     if (those.length === 0 || (!query && (state === 'moving' || state === 'idle'))) continue;
-    let text = those.length === 1 ? STATE_TEXT[state][0] : `${those.length} ${STATE_TEXT[state][1]}`;
     const left = query && state === 'moving' ? Math.round(Math.max(...those.map((r) => (r.trip ? distanceLeft(r) : 0)))) : 0;
-    if (left > 0) text += `, perille oli noin ${left} ruutua`;
-    say(w, b, `Lähetti kertoo: ${text}.`, state === 'blocked' || state === 'fighting' ? 'bad' : 'info', those[0]);
+    say(w, b, { k: 'courierReport', state, count: those.length, left }, state === 'blocked' || state === 'fighting' ? 'bad' : 'info', those[0]);
   }
-  if (lost > 0) say(w, b, lost === 1 ? 'Lähetti palasi, mutta ei löytänyt joukkoa.' : `Lähetti palasi, mutta ei löytänyt ${lost} joukkoa.`, 'bad', lostAt);
+  if (lost > 0) say(w, b, { k: 'courierLostUnits', count: lost }, 'bad', lostAt);
 }
 
 

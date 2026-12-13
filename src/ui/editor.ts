@@ -1,4 +1,5 @@
 // Yhteinen sopimus väärentämisen muokkaustiloille (kartta ja käsky). Ottelu ohjaa hiiren tilalle, kunnes se sulkeutuu.
+import { getLang, tr } from '../i18n';
 import type { Renderer } from '../render/renderer';
 import type { ForgeResult, Game, GameView, OwnView, ThrallView } from '../sim/types';
 import { button, h, setText } from './dom';
@@ -26,7 +27,7 @@ export abstract class Editor {
   private thrall: ThrallView;
   private timer = h('span', { class: 'merkki kello' });
   private changes = h('p', { class: 'tila' });
-  private doneBtn = button('Valmis', () => this.done(), { cls: 'paanappi', help: 'Lähettää muutokset kerralla.' });
+  private doneBtn = button(tr('Done', 'Valmis'), () => this.done(), { cls: 'paanappi', help: tr('Sends all changes at once.', 'Lähettää muutokset kerralla.') });
   private undoBtn: HTMLButtonElement | null = null;
   private missingSince: number | null = null;
   private sent: string | null = null; // viesti, joka näytetään, kun palvelin hyväksyy muutoksen
@@ -39,11 +40,17 @@ export abstract class Editor {
   }
   /** Paneelin loppuosa: tilanne ja napit. */
   protected finishPanel(undo: boolean): void {
-    if (undo) this.undoBtn = button('Kumoa viimeisin', () => this.undo(), { key: 'Ctrl + Z' });
-    this.el.append(this.changes, h('div', { class: 'loppunapit' }, ...(this.undoBtn ? [this.undoBtn] : []), button('Peru', () => this.cancel(), { key: 'Esc', help: 'Sulkee tilan. Mitään ei muutu.' }), this.doneBtn));
+    if (undo) this.undoBtn = button(tr('Undo last', 'Kumoa viimeisin'), () => this.undo(), { key: 'Ctrl + Z' });
+    this.el.append(
+      this.changes,
+      h('div', { class: 'loppunapit' },
+        ...(this.undoBtn ? [this.undoBtn] : []),
+        button(tr('Cancel', 'Peru'), () => this.cancel(), { key: 'Esc', help: tr('Closes editor. Nothing changes.', 'Sulkee tilan. Mitään ei muutu.') }),
+        this.doneBtn),
+    );
   }
   protected setStatus(text: string, bad: string | null, changed: boolean): void {
-    setText(this.changes, this.sending ? 'Lähetetään muutoksia…' : bad ?? text);
+    setText(this.changes, this.sending ? tr('Sending changes…', 'Lähetetään muutoksia…') : bad ?? text);
     this.changes.classList.toggle('virhe', !!bad);
     this.doneBtn.setAttribute('aria-disabled', String(!!bad || !changed || this.sending));
     this.undoBtn?.setAttribute('aria-disabled', String(!changed || this.sending));
@@ -56,7 +63,7 @@ export abstract class Editor {
     if (reason) return reason;
     this.unit = now!; this.thrall = now!.thrall!; this.edit = this.thrall.edit!;
     const s = secondsLeft(this.thrall.until, view.tick);
-    setText(this.timer, `Aikaa ${s} s`);
+    setText(this.timer, getLang() === 'fi' ? `Aikaa ${s} s` : `${s} s left`);
     this.timer.classList.toggle('kateissa', s <= 10);
     return this.refresh();
   }
@@ -89,10 +96,19 @@ export abstract class Editor {
   unanswered(): void {
     if (!this.sending) return;
     this.sent = null;
-    this.host.say('Yhteys katkesi lähetyksen aikana. Tarkista muutokset ja paina Valmis uudestaan.');
+    this.host.say(tr(
+      'Connection lost while sending. Check your changes and press Done again.',
+      'Yhteys katkesi lähetyksen aikana. Tarkista muutokset ja paina Valmis uudestaan.',
+    ));
     this.refresh();
   }
-  cancel(): void { this.host.close(this.sending ? 'Muutokset lähtivät jo palvelimelle.' : this.changed ? 'Peruttu. Muutoksia ei tehty.' : null); }
+  cancel(): void {
+    this.host.close(
+      this.sending
+        ? tr('Changes were already sent to the server.', 'Muutokset lähtivät jo palvelimelle.')
+        : this.changed ? tr('Cancelled. No changes were made.', 'Peruttu. Muutoksia ei tehty.') : null,
+    );
+  }
 
   protected abstract get changed(): boolean;
   /** Lukee pohjan uudestaan ja päivittää paneelin. Palauttaa syyn, jos se ei enää onnistu. */

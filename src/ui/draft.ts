@@ -1,4 +1,5 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
+import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, TRAINING } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
@@ -13,10 +14,11 @@ export type Action =
   | { type: 'addBuilding'; id: number; kind: BuildingKind; x: number; y: number }
   | { type: 'removeMark' | 'removeBuilding'; id: number };
 
-export const TERRAINS: readonly { value: number; name: string }[] = [
-  { value: T.GRASS, name: 'Ruoho' }, { value: T.FOREST, name: 'Metsä' }, { value: T.MOUNTAIN, name: 'Vuori' },
-  { value: T.WATER, name: 'Vesi' }, { value: T.BRIDGE, name: 'Silta' }, { value: T.UNKNOWN, name: 'Tyhjä' },
-];
+const TERRAIN_VALUES = [T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRIDGE, T.UNKNOWN] as const;
+export const TERRAINS: readonly { value: number; readonly name: string }[] = TERRAIN_VALUES.map((value) => ({
+  value,
+  get name(): string { return (getLang() === 'fi' ? TERRAIN_NAMES_FI : TERRAIN_NAMES_EN)[value]!; },
+}));
 /** Joukot, joita karttaan voi piirtää: oman factionin omat, koska ne ovat pelaajan joukkoja. */
 export const markKinds = (faction: Faction): UnitKind[] =>
   KIND_ORDER.filter((k) => k === 'commander' || [undefined, faction].includes(TRAINING[k as keyof typeof TRAINING].faction));
@@ -86,13 +88,15 @@ export function toEdits(base: Chart, actions: readonly Action[]): MapEdit[] {
 export type Tool = 'mark' | 'building' | 'terrain' | 'erase';
 /** Miksi väärennöstä ei voi lähettää manan puolesta, tai null. mana = kantamalla olevan sorcererin mana, null = ei tiedossa. */
 export const manaFail = (cost: number, mana: number | null): string | null =>
-  (mana !== null && mana < cost ? `Mana ei riitä: tarvitaan ${cost}, nyt ${Math.floor(mana)}` : null);
+  (mana !== null && mana < cost
+    ? (getLang() === 'fi' ? `Mana ei riitä: tarvitaan ${cost}, nyt ${Math.floor(mana)}` : `Not enough mana: need ${cost}, have ${Math.floor(mana)}`)
+    : null);
 
 /** Rakennuksen vasen yläruutu hiiren kohdalla ja syy, jos paikka ei kelpaa. */
 export function houseSpot(chart: Chart, kind: BuildingKind, mouse: Vec): { at: Vec; fail: string | null } {
   const at = placementTile(kind, mouse, mapSizeOf(chart.terrain) || MAP_SIZE), { size } = BUILDINGS[kind];
   const hit = [...chart.buildings.values()].some((b) => at.x < b.x + b.size && b.x < at.x + size && at.y < b.y + b.size && b.y < at.y + size);
-  return { at, fail: hit ? 'Tässä on jo rakennus' : null };
+  return { at, fail: hit ? tr('There is already a building here', 'Tässä on jo rakennus') : null };
 }
 /** Mitä pyyhekumi poistaisi: merkintä ensin, sitten rakennus. Merkinnän etsii kutsuja, koska sen koko riippuu zoomista. */
 export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & { type: 'removeMark' | 'removeBuilding' }) | null {
@@ -101,6 +105,11 @@ export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & 
   return b && { type: 'removeBuilding', id: b.id };
 }
 
-export const FORGE_FAIL: Record<Exclude<ForgeResult, 'ok'>, string> = {
-  far: 'Sorcerer ei ole enää tarpeeksi lähellä', limit: 'Muutoksia on liikaa', mana: 'Sorcererin mana ei riitä', notPossible: 'Muutosta ei voi tehdä',
-};
+export const FORGE_FAIL: Record<Exclude<ForgeResult, 'ok'>, string> = localizedRecord(
+  {
+    far: 'Sorcerer is no longer close enough', limit: 'Too many changes', mana: 'Sorcerer does not have enough mana', notPossible: 'Cannot apply this change',
+  },
+  {
+    far: 'Velho ei ole enää tarpeeksi lähellä', limit: 'Muutoksia on liikaa', mana: 'Velhon mana ei riitä', notPossible: 'Muutosta ei voi tehdä',
+  },
+);

@@ -1,5 +1,8 @@
 // Kaikki pelaajat ovat samanlaisia (docs/PELAAJAT.md): samat säännöt, oma tieto ja oma tulos jokaisella paikalla.
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { observe, syncHoldings } from '../src/sim/belief';
 import { train } from '../src/sim/buildings';
 import { drawDisc, emptyChart } from '../src/sim/chart';
@@ -78,7 +81,7 @@ describe('ottelu kahdella paikalla', () => {
       for (let i = 0; i < 60 * TPS; i++) stepScenario(s);
       for (const p of w.players) {
         const chart = p.belief!.chart, ground = w.ground[p.team];
-        expect(p.belief!.log.some((l) => l.text.startsWith('Scout palasi ja toi piirroksen.')), `${seed} ${p.id}`).toBe(true);
+        expect(p.belief!.log.some((l) => l.text.startsWith('Tiedustelija palasi ja toi piirroksen.')), `${seed} ${p.id}`).toBe(true);
         for (const t of fake.tiles) expect(chart.terrain[t]).toBe(T.WATER);
         chart.terrain.forEach((t, i) => { if (t !== T.UNKNOWN) expect(t).toBe(ground[i]); });
         for (const mark of chart.marks.values()) expect(w.byId.has(mark.id)).toBe(true);
@@ -184,7 +187,7 @@ describe('samat säännöt molemmille', () => {
       a.command({ unitIds: [scout.id], points: [p] }, id);
       a.until(() => a.view(id).chart.marks.size > 0, 2500);
       expect([...a.view(id).chart.marks.keys()]).toEqual([hidden.id]);
-      expect(a.texts(id)).toContain('Scout palasi ja toi piirroksen. Siinä on yksi uusi vihollinen.');
+      expect(a.texts(id)).toContain('Tiedustelija palasi ja toi piirroksen. Siinä on yksi uusi vihollinen.');
       expect(a.view(foe).chart.marks.size).toBe(0);
 
       expect(a.own(far)!.live).toBe(false);
@@ -207,7 +210,7 @@ describe('samat säännöt molemmille', () => {
       a.command({ unitIds: us.map((u) => u.id), kind: 'attack', points: [at], strength: 1, targetId: main.id }, id);
       const steps = a.until(() => !a.w.buildings.includes(main), 8000);
       a.run(1);
-      expect(a.texts(foe)).toContain('Town hall tuhoutui.');
+      expect(a.texts(foe)).toContain('Päärakennus tuhoutui.');
       expect(a.texts(foe).some((t) => t.startsWith('Vihollinen hyökkää rakennuksen kimppuun'))).toBe(true);
       expect(a.texts(id).filter((t) => t.includes('tuhoutui'))).toEqual([]); // kukaan ei ollut yhteydessä kertomassa
       expect([a.view(foe).buildings, a.view(id).buildings.length]).toEqual([[], 1]);

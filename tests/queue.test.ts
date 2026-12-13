@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { T, idx, type CommandSpec, type GameView, type QueueStep, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';

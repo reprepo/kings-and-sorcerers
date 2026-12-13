@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { parseClientMessage, type ClientMessage } from '../src/net/protocol';
 import { CATAPULT_TREE_HITS, GROUND_SPLASH } from '../src/sim/data';
 import { T, TPS, idx, type OwnView, type UnitKind, type Vec } from '../src/sim/types';

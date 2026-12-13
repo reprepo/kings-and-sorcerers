@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { DECOY_MAX, FIREBALL, SPELLS } from '../src/sim/data';
 import { TPS } from '../src/sim/types';
 import type { BuildingView, OwnView, ThrallView, UnitKind } from '../src/sim/types';
@@ -97,7 +100,7 @@ describe('loitsu käskynä', () => {
     expect(stepLabel(v.intent!)).toBe('Tulipallo');
 
     const farV = judgeCast('fireball', [], [ready], 0, { x: 25, y: 10 });
-    expect(farV.lines.map((l) => l.text)).toContain('Sorcerer kävelee ensin lähemmäs');
+    expect(farV.lines.map((l) => l.text)).toContain('Velho kävelee ensin lähemmäs');
 
     const poorV = judgeCast('fireball', [], [low], 0, { x: 12, y: 10 });
     expect([poorV.intent, poorV.aim!.ok]).toEqual([null, false]);
@@ -130,8 +133,8 @@ describe('hallitut', () => {
     expect(goalIndex({ own: ['a', 'b', 'c'].map(() => unit('worker', { thrall: held() })), buildings: [], resources: rich }, 1)).toBe(1);
   });
   it('ohje kertoo, kenen luo yksikkö viedään, tai ettei käskyä voi enää muuttaa', () => {
-    expect(thrallHelp(scout, [scout])).toMatch(/sorcererin lähelle/);
-    expect(thrallHelp(mess, [mess, unit('commander')])).toMatch(/sorcererin lähelle/);
+    expect(thrallHelp(scout, [scout])).toMatch(/velhon lähelle/);
+    expect(thrallHelp(mess, [mess, unit('commander')])).toMatch(/velhon lähelle/);
     expect(thrallHelp(mess, [mess, unit('sorcerer')])).toMatch(/palaamassa/);
     expect(thrallHelp(unit('spy', { thrall: held({ what: 'sketch' }) }), [])).toMatch(/20 manaa/);
     expect(thrallHelp(unit('messenger', { thrall: held({ what: 'order' }) }), [])).toMatch(/15 manaa/);
@@ -142,7 +145,7 @@ describe('hallitut', () => {
     expect(closeReason('scout', was, { ...scout, thrall: was }, 50)).toBeNull();
     expect(closeReason('scout', was, undefined, 100)).toMatch(/Hallinta päättyi/);
     expect(closeReason('scout', was, undefined, 50)).toMatch(/ei ole enää hallinnassasi/);
-    expect(closeReason('scout', was, { ...scout, thrall: held(null, 100) }, 50)).toMatch(/Sorcerer ei ole enää tarpeeksi lähellä/);
+    expect(closeReason('scout', was, { ...scout, thrall: held(null, 100) }, 50)).toMatch(/Velho ei ole enää tarpeeksi lähellä/);
     expect([secondsLeft(100, 61), secondsLeft(100, 200)]).toEqual([2, 0]);
   });
 });
@@ -194,7 +197,7 @@ describe('korjaaminen', () => {
 describe('tavoite sorcererista', () => {
   it('on vapaaehtoinen ja neuvoo seuraavan askeleen', () => {
     const info = { own: [unit('commander')], buildings: [] as BuildingView[], resources: rich };
-    expect(goalText(info, 5)).toMatchObject({ optional: true, how: expect.stringMatching(/ensin blacksmith/) });
+    expect(goalText(info, 5)).toMatchObject({ optional: true, how: expect.stringMatching(/ensin sepän paja/) });
     expect(goalIndex({ ...info, own: [unit('sorcerer')] }, 5)).toBe(GOAL_COUNT - 1);
   });
 });

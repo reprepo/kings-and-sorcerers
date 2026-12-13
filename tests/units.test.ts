@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { FACTIONS } from '../src/sim/data';
 import { T, TPS, idx, type BuildingKind, type Team, type UnitKind, type Vec } from '../src/sim/types';
 import { STATS, armorFactor } from '../src/sim/units';

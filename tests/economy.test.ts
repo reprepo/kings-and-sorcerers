@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, BUILDINGS, MINE_GOLD, MINE_WORKERS, QUEUE_MAX, TRAINING } from '../src/sim/data';
 import { syncHoldings } from '../src/sim/belief';
 import { cancelTrain, train } from '../src/sim/buildings';
@@ -200,7 +203,7 @@ describe('rakentaminen', () => {
       a.until(() => b.done);
       expect(b.hp).toBeCloseTo(1500, 6);
       expect(b.hp).toBeLessThanOrEqual(1500);
-      expect(a.texts()).toContain('Town hall valmistui.');
+      expect(a.texts()).toContain('Päärakennus valmistui.');
       return (a.w.tick - t) / TPS / (1 - from);
     };
     expect(seconds(1, false)).toBeCloseTo(90, 0);

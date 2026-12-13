@@ -1,5 +1,8 @@
 // Verkkopelin käyttöliittymän logiikka: koodi, kutsu, huoneen rivit, kyltit ja lopun tekstit.
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { LobbyClient } from '../src/net/client';
 import { LAYOUTS, type MatchStatus, type Mode, type RoomView, type SeatView } from '../src/net/protocol';
 import { TEAM_SPAWN_NAMES, codeFromHash, codeProblem, endText, explainError, inviteLink, mapSizeName, matchNotice, pausesText, rematch, seatGroups, speedName, tidyCode, waitingFor, type NetNow } from '../src/ui/online';

@@ -49,7 +49,7 @@ export type ArtName =
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
   | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
-  | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'white' | 'shadow';
+  | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'stamp.lie.en' | 'white' | 'shadow';
 export type GroundName = 'ground.parchment' | 'ground.grass' | 'ground.water';
 
 /** Kuvatiedostot, jotka korvaavat koodilla piirretyn kuvan. Puuttuva tai rikkinäinen kuva korvataan piirroksella. */
@@ -210,6 +210,7 @@ def('route.halo', 64, 16, 1, 32, 8, 0.5, d.drawDashHalo);
 def('goal.lie', 64, 64, 1, 32, 32, 0.8, (c) => d.drawCross(c, '#b01d10'));
 def('goal.attack', 96, 96, 1, 48, 48, 1.15, d.drawSwords);
 def('stamp.lie', 320, 112, 1.2, 160, 56, 5, (c) => d.drawStamp(c, 'Väärennös'));
+def('stamp.lie.en', 320, 112, 1.2, 160, 56, 5, (c) => d.drawStamp(c, 'Forgery'));
 def('white', 8, 8, 1, 4, 4, 1, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 8, 8); });
 def('shadow', 64, 32, 1, 32, 16, 1, (c) => {
   c.scale(1, 0.5);

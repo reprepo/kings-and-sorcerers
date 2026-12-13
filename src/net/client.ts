@@ -1,4 +1,5 @@
 // Yhteys palvelimeen: huone, uudelleenliittyminen ja ottelun viestit. Valikko rakennetaan tämän luokan päälle.
+import { netErrorText, translateNetError } from '../i18n';
 import { ViewDecoder, unpack } from './codec';
 import {
   CLOSE, FRAME, LIMITS, PROTOCOL_VERSION, WS_PATH, parseServerMessage,
@@ -156,8 +157,8 @@ export class LobbyClient {
     };
     ws.onclose = (e) => {
       if (this.ws !== ws) return;
-      if (e.code === CLOSE.replaced) this.drop('Peli avattiin toisessa ikkunassa.');
-      else if (e.code === CLOSE.flood) this.drop('Palvelin katkaisi yhteyden liian monen viestin takia.');
+      if (e.code === CLOSE.replaced) this.drop(netErrorText('replaced'));
+      else if (e.code === CLOSE.flood) this.drop(netErrorText('flood'));
       else this.lost(ws);
     };
   }
@@ -170,9 +171,9 @@ export class LobbyClient {
     this.detach();
     ws.close();
     const token = this.token;
-    if (!token) { this.drop('Palvelimeen ei saada yhteyttä.'); return; }
+    if (!token) { this.drop(netErrorText('noConnect')); return; }
     if (this.now.connection !== 'retrying' && this.now.connection !== 'connecting') { this.lostAt = performance.now(); this.tries = 0; }
-    if (performance.now() - this.lostAt > GIVE_UP_MS) { this.drop('Yhteys palvelimeen katkesi.'); return; }
+    if (performance.now() - this.lostAt > GIVE_UP_MS) { this.drop(netErrorText('lost')); return; }
     this.set({ connection: 'retrying' });
     this.timer = setTimeout(() => this.open({ t: 'rejoin', token }, 'retrying'), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)]);
   }
@@ -197,16 +198,18 @@ export class LobbyClient {
     const m = parseServerMessage(raw), game = this.now.game;
     switch (m?.t) {
       case 'hello':
-        if (m.version !== PROTOCOL_VERSION) this.drop('Peli on päivittynyt. Lataa sivu uudestaan.');
+        if (m.version !== PROTOCOL_VERSION) this.drop(netErrorText('outdated'));
         else if (this.first) { this.send(this.first); this.first = null; }
         break;
       case 'ping': this.send({ t: 'pong' }); break;
       case 'joined': this.remember(m.token); this.set({ connection: 'online', error: null }); break;
       case 'room': this.set({ room: m.room }); break;
       case 'left': this.drop(null); break;
-      case 'error':
-        if (!this.now.room || m.code === 'gone') this.drop(m.text); else this.set({ error: m.text });
+      case 'error': {
+        const text = translateNetError(m.text);
+        if (!this.now.room || m.code === 'gone') this.drop(text); else this.set({ error: text });
         break;
+      }
       case 'start': this.starting = m; break;
       case 'status': this.set({ status: m.status }); break;
       case 'chat': this.set({ chat: [...this.now.chat, { id: this.nextChat++, seat: m.seat, name: m.name, text: m.text }].slice(-CHAT_KEPT) }); break;

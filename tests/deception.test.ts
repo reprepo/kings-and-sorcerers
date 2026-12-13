@@ -1,6 +1,9 @@
 // Huijaaminen (docs/VAIHE3.md): loitsut, hallinta, näkymättömyys ja väärentäminen, ja ennen kaikkea se, ettei uhri saa tietää.
 // Pelaaja 0 on uhri ja pelaaja 1 huijari, ellei testi sano muuta.
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { createMatch } from '../src/sim/game';
 import { editionOf, forgeLetter, forgeSketch, forgeryLies, openLetter, openSketch } from '../src/sim/deceit';
 import { refresh } from '../src/sim/belief';
@@ -590,7 +593,7 @@ describe('uhri ei saa tietää', () => {
     letGo(a, s);
     expect(s.active!.home).toBe(true);
     a.until(() => said(a, 0).length > 0, 600);
-    expect(said(a, 0)).toEqual(['Scout palasi ja toi piirroksen.']);
+    expect(said(a, 0)).toEqual(['Tiedustelija palasi ja toi piirroksen.']);
     expect([...a.view(0).chart.marks.values()]).toEqual([]);
     expect(a.view(0).chart.terrain[idx(46, 44)]).toBe(T.GRASS);
   });
@@ -839,8 +842,8 @@ describe('piirroksen väärentäminen', () => {
       return a.view(0);
     };
     const [plain, fake] = [run(false), run(true)];
-    expect(fake.log.at(-1)!.text).toBe('Scout palasi ja toi piirroksen. Siinä on 3 uutta vihollista.'); // vapautettu näki vielä sorcererin
-    expect(plain.log.at(-1)!.text).toBe('Scout palasi ja toi piirroksen. Siinä on yksi uusi vihollinen.');
+    expect(fake.log.at(-1)!.text).toBe('Tiedustelija palasi ja toi piirroksen. Siinä on 3 uutta vihollista.'); // vapautettu näki vielä sorcererin
+    expect(plain.log.at(-1)!.text).toBe('Tiedustelija palasi ja toi piirroksen. Siinä on yksi uusi vihollinen.');
     expect(fake.chart.terrain[idx(24, 30)]).toBe(T.BUILDING);
     expect(fake.tick).toBe(plain.tick);
   });
@@ -1014,7 +1017,7 @@ describe('valejoukot', () => {
     a.until(() => m.current === null, 200);
     a.run(1);
     expect([d.thrall, m.mana < 30]).toEqual([null, true]);
-    expect([said(a, 1), said(a, 0)]).toEqual([['Mind control ei tehonnut: kohde on valejoukko.'], []]);
+    expect([said(a, 1), said(a, 0)]).toEqual([['Mielenhallinta ei tehonnut: kohde on valejoukko.'], []]);
   });
 
   it('enintään 12 pelaajaa kohti, ja raja lasketaan siitä, mitä pelaaja tietää', () => {
@@ -1043,9 +1046,9 @@ describe('paljastus', () => {
     a.run(10);
     const ids = [...sketchOf(a, s).marks.keys()];
     forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: ids.at(-1)! }, { type: 'removeMark', id: old.id }, { type: 'terrain', tile: idx(40, 10), value: T.BRIDGE }, { type: 'terrain', tile: idx(41, 10), value: T.BRIDGE }, { type: 'addBuilding', kind: 'main', x: 60, y: 50 }]);
-    const what = 'siihen lisättiin 2 jousimiestä ja 1 town hall, siitä poistettiin 1 ratsumies ja maastoa muutettiin (2 ruutua siltaa), mutta piirros ei ehtinyt perille.';
-    expect(forgeryLies(a.w, 0)).toEqual([`0:00 Vihollinen väärensi scoutisi piirroksen: ${what}`]);
-    expect(forgeryLies(a.w, 1)).toEqual([`0:00 Väärensit vihollisen scoutin piirroksen: ${what}`]);
+    const what = 'siihen lisättiin 2 jousimiestä ja 1 päärakennus, siitä poistettiin 1 ratsumies ja maastoa muutettiin (2 ruutua siltaa), mutta piirros ei ehtinyt perille.';
+    expect(forgeryLies(a.w, 0)).toEqual([`0:00 Vihollinen väärensi tiedustelijasi piirroksen: ${what}`]);
+    expect(forgeryLies(a.w, 1)).toEqual([`0:00 Väärensit vihollisen tiedustelijan piirroksen: ${what}`]);
     letGo(a, s);
     a.until(() => said(a, 0).length > 0, 900);
     expect(forgeryLies(a.w, 0)[0]).toMatch(/\(2 ruutua siltaa\)\.$/);

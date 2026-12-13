@@ -1,4 +1,5 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
+import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS } from '../sim/data';
 import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
@@ -13,17 +14,24 @@ import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent, UNIT_HELP } fr
 import { STANCE_UI, STRENGTH_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
 
-const STATE_NAMES: Record<Activity, string> = {
-  idle: 'paikallaan', moving: 'liikkuu', fighting: 'taistelee', blocked: 'este edessä, odottaa käskyä',
-  gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa', follow: 'seuraa',
-};
+const STATE_NAMES: Record<Activity, string> = localizedRecord(
+  {
+    idle: 'idle', moving: 'moving', fighting: 'fighting', blocked: 'blocked, awaiting orders',
+    gold: 'gathering gold', wood: 'gathering wood', build: 'building', repair: 'repairing', follow: 'following',
+  },
+  {
+    idle: 'paikallaan', moving: 'liikkuu', fighting: 'taistelee', blocked: 'este edessä, odottaa käskyä',
+    gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa', follow: 'seuraa',
+  },
+);
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 /** Lajit, joista paneeli kertoo yhden rivin, kun ne ovat yksin valittuina. */
 const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole', 'decoy'];
-const MORE: Partial<Record<UnitKind, string>> = {
-  scout: ' Piirros siirtyy kartallesi, kun scout palaa päärakennuksen luo.',
-};
+const MORE: Partial<Record<UnitKind, string>> = localizedRecord(
+  { scout: ' The sketch is added to your map when the scout returns to your town hall.' },
+  { scout: ' Piirros siirtyy kartallesi, kun tiedustelija palaa päärakennuksen luo.' },
+);
 
 export type Aim = null | 'move' | 'attack' | 'fight';
 
@@ -65,7 +73,7 @@ export interface PanelState {
   buildProblem(kind: BuildingKind): Shortage | null; // miksi rakennusta ei voi aloittaa
   hasSite: boolean;      // onko jokin oma rakennus kesken
   upgrades: Record<UpgradeKind, number> | null; // null = kehityksestä ei vielä kerrota
-  messengerFrom: string; // kenen luota lähetti lähtee, genetiivissä
+  messengerFrom: string; // kenen luota lähetti lähtee (suomessa genetiivi)
   burrowNext: boolean;   // kaivautuuko vai nouseeko M.O.L.E seuraavasta painalluksesta
   leaders: number;       // kuningas ja minikomentajat
   soldiers: number;
@@ -73,9 +81,12 @@ export interface PanelState {
   idleWorkers: number;
 }
 
-const switchText = (s: Switch): string =>
-  (s.tally === 'all' ? 'päällä' : s.tally === 'some' ? `päällä ${s.count} / ${s.of}` : 'pois')
-  + (s.onWayOn ? ', päälle matkalla' : '') + (s.onWayOff ? ', pois matkalla' : '');
+const switchText = (s: Switch): string => {
+  const fi = getLang() === 'fi';
+  return (s.tally === 'all' ? (fi ? 'päällä' : 'on') : s.tally === 'some' ? `${fi ? 'päällä' : 'on'} ${s.count} / ${s.of}` : (fi ? 'pois' : 'off'))
+    + (s.onWayOn ? (fi ? ', päälle matkalla' : ', turning on') : '')
+    + (s.onWayOff ? (fi ? ', pois matkalla' : ', turning off') : '');
+};
 function setSwitch(b: HTMLElement, value: HTMLElement, s: Switch): void {
   setAttr(b, 'aria-pressed', s.tally === 'all' ? 'true' : s.tally === 'some' ? 'mixed' : 'false');
   b.classList.toggle('tulossa', s.onWayOn + s.onWayOff > 0);
@@ -103,16 +114,22 @@ export class Panel {
   private box: HTMLElement;
   private title = h('h2');
   private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement }>();
-  private live = h('span', { class: 'merkki yhteys', title: 'Joukko on lähellä kuningasta, minikomentajaa tai omaa rakennusta. Se tottelee heti.' });
-  private known = h('span', { class: 'merkki vanha', title: 'Joukko on kaukana. Näet vain paikan ja kunnon, jotka viimeksi tiedettiin. Käskyn vie lähetti.' });
-  private missing = h('span', { class: 'merkki kateissa', title: 'Lähetti ei löytänyt joukkoa.' });
+  private live = h('span', {
+    class: 'merkki yhteys',
+    title: tr('Unit is near the king, a minicommander, or a friendly building. Obeys immediately.', 'Joukko on lähellä kuningasta, minikomentajaa tai omaa rakennusta. Se tottelee heti.'),
+  });
+  private known = h('span', {
+    class: 'merkki vanha',
+    title: tr('Unit is far away. You only see its last known position and health. Orders go by messenger.', 'Joukko on kaukana. Näet vain paikan ja kunnon, jotka viimeksi tiedettiin. Käskyn vie lähetti.'),
+  });
+  private missing = h('span', { class: 'merkki kateissa', title: tr('The messenger could not find the unit.', 'Lähetti ei löytänyt joukkoa.') });
   private state = h('p', { class: 'tila' });
   private soloHp = h('span', { class: 'kunto' });
   private soloFill = h('b');
   private soloBar = h('i', { class: 'palkki vihrea' }, this.soloFill);
   private queue = new QueueList('');
   private collected = new QueueList('uusi');
-  private awaiting = h('p', { class: 'matkalla', title: 'Lähetti kertoo palattuaan, menikö käsky perille.' });
+  private awaiting = h('p', { class: 'matkalla', title: tr('The messenger will report back whether the order was delivered.', 'Lähetti kertoo palattuaan, menikö käsky perille.') });
   private farRow: HTMLElement;
   private combat = h('div', { class: 'taistelu' });
   private stance = new Map<Stance, { el: HTMLButtonElement; note: HTMLElement }>();
@@ -151,39 +168,41 @@ export class Panel {
   private building: BuildingPanel;
   private mine: MinePanel;
 
-  constructor(faction: Faction, act: PanelActions) {
+  constructor(faction: Faction, act: PanelActions, initialTab = 0) {
+    this.tab = initialTab;
     this.aims = {
-      move: button('Liiku', () => act.aim('move'), { key: 'M', help: 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.' }),
-      attack: button('Hyökkää alueelle', () => act.aim('attack'), { key: 'A', help: 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun.' }),
-      fight: button('Fight', () => act.aim('fight'), { key: 'F', help: 'Klikkaa sitten kartalta määränpää. Joukko liikkuu sinne, ja sen fight-tila menee päälle.' }),
+      move: button(tr('Move', 'Liiku'), () => act.aim('move'), { key: 'M', help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
+      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), { key: 'A', help: tr('Then click an area on the map. Units will attack everyone there.', 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun.') }),
+      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { key: 'F', help: tr('Then click a destination on the map. Units move there with fight mode enabled.', 'Klikkaa sitten kartalta määränpää. Joukko liikkuu sinne, ja sen taistelutila menee päälle.') }),
     };
-    const stop = button('Seis', () => act.order({ type: 'stop' }), { key: 'S', help: 'Joukko pysähtyy.' });
-    this.queryBtn = button('Kysy tilanne', () => act.order({ type: 'query' }), { key: 'Q', help: 'Lähetti käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.' });
+    const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: 'S', help: tr('Stops the unit.', 'Joukko pysähtyy.') });
+    this.queryBtn = button(tr('Check status', 'Kysy tilanne'), () => act.order({ type: 'query' }), { key: 'Q', help: tr('A messenger visits distant units and reports their position and health.', 'Lähetti käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.') });
     this.gathers = [
-      button('Hae kultaa', () => act.gather('gold'), { help: 'Työläiset menevät lähimmälle kaivokselle. Toisen kaivoksen voit valita klikkaamalla sitä hiiren oikealla.' }),
-      button('Hae puuta', () => act.gather('wood'), { help: 'Työläiset menevät lähimpään metsään. Toisen metsän voit valita klikkaamalla sitä hiiren oikealla.' })];
-    this.assistBtn = button('Auta rakentamaan', () => act.assist(), { help: 'Menee lähimmälle keskeneräiselle rakennukselle. Voit myös klikata työmaata hiiren oikealla.' });
-    this.repairBtn = button('Korjaa', () => act.repair(), { key: 'K', help: 'Klikkaa sitten vaurioitunutta omaa rakennusta. Hinta riippuu vauriosta. Oikea klikkaus rakennukseen tekee saman suoraan.' });
+      button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { help: tr('Workers head to the nearest gold mine. Right-click another mine to choose it.', 'Työläiset menevät lähimmälle kaivokselle. Toisen kaivoksen voit valita klikkaamalla sitä hiiren oikealla.') }),
+      button(tr('Gather wood', 'Hae puuta'), () => act.gather('wood'), { help: tr('Workers head to the nearest forest. Right-click another forest to choose it.', 'Työläiset menevät lähimpään metsään. Toisen metsän voit valita klikkaamalla sitä hiiren oikealla.') }),
+    ];
+    this.assistBtn = button(tr('Help build', 'Auta rakentamaan'), () => act.assist(), { help: tr('Goes to the nearest construction site. You can also right-click a site.', 'Menee lähimmälle keskeneräiselle rakennukselle. Voit myös klikata työmaata hiiren oikealla.') });
+    this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { key: 'K', help: tr('Then click a damaged friendly building. Cost depends on damage. Right-clicking does this directly.', 'Klikkaa sitten vaurioitunutta omaa rakennusta. Hinta riippuu vauriosta. Oikea klikkaus rakennukseen tekee saman suoraan.') });
     this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
     this.magic = new MagicPanel(faction, act);
-    this.home = button('Palaa kotiin, kun valmis', () => act.toggleReturn(), {
-      key: 'H', cls: 'valinta koti', help: 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.',
+    this.home = button(tr('Return home when done', 'Palaa kotiin, kun valmis'), () => act.toggleReturn(), {
+      key: 'H', cls: 'valinta koti', help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.'),
     });
     this.home.append(this.homeState);
-    this.burrow = button('', () => act.toggleBurrow(), { help: 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.' });
+    this.burrow = button('', () => act.toggleBurrow(), { help: tr('Underground, M.O.L.E travels beneath units, buildings, and walls. Switching takes 1 second.', 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.') });
     this.burrow.append(this.burrowState);
-    const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': 'Käskyt' },
+    const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
       h('div', {}, ...Object.values(this.aims), ...this.gathers), h('div', {}, stop, this.home), h('div', {}, this.burrow), this.assistRow);
     this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
       [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction) }])), (k) => act.build(k));
     this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => { this.tab = i; if (this.last) this.updateBuild(this.last); }, { cls: 'valinta' }));
-    this.tabRow = h('div', { class: 'ryhma valilehdet', role: 'group', 'aria-label': 'Rakennusten ryhmät' }, ...this.tabs);
-    this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': 'Rakenna' },
-      h('div', { class: 'otsikkorivi' }, h('h3', {}, 'Rakenna'), this.tabRow), this.shop.el, this.shop.detail);
+    this.tabRow = h('div', { class: 'ryhma valilehdet', role: 'group', 'aria-label': tr('Building categories', 'Rakennusten ryhmät') }, ...this.tabs);
+    this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': tr('Build', 'Rakenna') },
+      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow), this.shop.el, this.shop.detail);
 
     this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, this.queryBtn);
     for (const k of KIND_ORDER) {
-      const name = button('', () => act.onlyKind(k), { cls: 'laji', help: `${UNIT_HELP[k]} Klikkaus valitsee vain nämä.` });
+      const name = button('', () => act.onlyKind(k), { cls: 'laji', help: `${UNIT_HELP[k]} ${tr('Click to select only these.', 'Klikkaus valitsee vain nämä.')}` });
       const cells = h('span', { class: 'solut', 'aria-hidden': 'true' });
       const hp = h('span', { class: 'kunto' });
       const row = h('div', { class: 'lajirivi' }, name, cells, hp);
@@ -191,7 +210,7 @@ export class Panel {
       this.kinds.append(row);
     }
 
-    const stances = h('div', { class: 'ryhma', role: 'group', 'aria-label': 'Käytöstila' });
+    const stances = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Stance', 'Käytöstila') });
     for (const s of STANCES) {
       const note = h('small');
       const el = button(STANCE_UI[s].label, () => act.order({ type: 'stance', stance: s }), { ...STANCE_UI[s], cls: 'valinta' });
@@ -199,40 +218,42 @@ export class Panel {
       this.stance.set(s, { el, note });
       stances.append(el);
     }
-    this.fight = button('Fight-tila', () => act.toggleFight(), {
-      key: 'G', cls: 'valinta fight', help: 'Kun fight-tila on päällä, joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.',
+    this.fight = button(tr('Fight mode', 'Taistelutila'), () => act.toggleFight(), {
+      key: 'G', cls: 'valinta fight', help: tr('When fight mode is on, the unit always stops to fight regardless of stance.', 'Kun taistelutila on päällä, joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.'),
     });
     this.fight.append(this.fightState);
 
-    const strengths = h('div', { class: 'ryhma', role: 'group', 'aria-label': 'Seuraavan käskyn voimakkuus' });
+    const strengths = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Next order strength', 'Seuraavan käskyn voimakkuus') });
     for (const s of STRENGTHS) {
       const el = button(STRENGTH_UI[s].label, () => act.strength(s), { ...STRENGTH_UI[s], cls: 'valinta' });
       this.strength.set(s, el);
       strengths.append(el);
     }
     this.combat.append(
-      h('div', { class: 'otsikkorivi' }, h('h3', {}, 'Käytöstila'), this.fight), stances,
-      h('h3', {}, 'Seuraavan käskyn voimakkuus'), strengths, this.strengthHelp,
+      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Stance', 'Käytöstila')), this.fight), stances,
+      h('h3', {}, tr('Next order strength', 'Seuraavan käskyn voimakkuus')), strengths, this.strengthHelp,
     );
 
-    this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': 'Valitut joukot', hidden: true },
+    this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
       commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
-    this.soldierBtn = button('Kaikki sotilaat', () => act.soldiers(), { help: 'Valitsee kaikki taistelevat joukot, myös kaukaiset. Komentajat eivät tule mukaan.' });
-    this.scoutBtn = button('Vapaa scout', () => act.idleScout(), { key: 'E', help: 'Valitsee vuorotellen scoutit, joilla ei ole tehtävää.' });
-    this.workerBtn = button('Vapaa työläinen', () => act.idleWorker(), { key: 'R', help: 'Valitsee vuorotellen työläiset, joilla ei ole työtä.' });
+    this.soldierBtn = button(tr('All soldiers', 'Kaikki sotilaat'), () => act.soldiers(), { help: tr('Selects all combat units, including distant ones. Excludes commanders.', 'Valitsee kaikki taistelevat joukot, myös kaukaiset. Komentajat eivät tule mukaan.') });
+    this.scoutBtn = button(tr('Idle scout', 'Vapaa tiedustelija'), () => act.idleScout(), { key: 'E', help: tr('Cycles through idle scouts.', 'Valitsee vuorotellen tiedustelijat, joilla ei ole tehtävää.') });
+    this.workerBtn = button(tr('Idle worker', 'Vapaa työläinen'), () => act.idleWorker(), { key: 'R', help: tr('Cycles through idle workers.', 'Valitsee vuorotellen työläiset, joilla ei ole työtä.') });
     this.workerBtn.append(this.workerCount);
-    this.leaderBtn = button('Komentajat', () => act.leaders(), { help: 'Valitsee vuorotellen kuninkaan ja minikomentajat ja näyttää heidät kartalla.' });
+    this.leaderBtn = button(tr('Commanders', 'Komentajat'), () => act.leaders(), { help: tr('Cycles through the king and minicommanders and centers on them.', 'Valitsee vuorotellen kuninkaan ja minikomentajat ja näyttää heidät kartalla.') });
     this.building = new BuildingPanel(faction, act);
     this.mine = new MinePanel();
     this.el = h('div', { class: 'kulma' }, this.box, this.building.el, this.mine.el,
-      this.quick = h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': 'Valitse joukot' },
-        button('Kuningas', () => act.commander(), { key: 'W', help: 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.' }),
+      this.quick = h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': tr('Select units', 'Valitse joukot') },
+        button(tr('King', 'Kuningas'), () => act.commander(), { key: 'W', help: tr('Selects the king. Click again to center on them.', 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.') }),
         this.leaderBtn, this.soldierBtn, this.workerBtn, this.scoutBtn));
   }
+
+  get currentTab(): number { return this.tab; }
 
   /** Muokkaustilan työkalut paneelin tilalle. null palauttaa paneelin. */
   setEditor(el: HTMLElement | null): void {
@@ -241,6 +262,7 @@ export class Panel {
   }
 
   update(state: PanelState): void {
+    const fi = getLang() === 'fi';
     const { units, requested, strength, aim } = state;
     // Ei disabled-tilaa: sellainen nappi nielisi hiiren noston, jos valintalaatikko päättyy sen päälle.
     setAttr(this.soldierBtn, 'aria-disabled', String(!state.soldiers));
@@ -258,11 +280,17 @@ export class Panel {
     const s = summarize(units, requested);
 
     const name = KIND_NAMES[units[0]!.kind][0];
-    setText(this.title, s.total > 1 ? `${s.total} valittuna` : s.thralls.length ? `Hallittu ${name}` : cap(name));
+    setText(this.title, s.total > 1
+      ? (fi ? `${s.total} valittuna` : `${s.total} selected`)
+      : s.thralls.length ? `${tr('Controlled', 'Hallittu')} ${name}` : cap(name));
     this.magic.update({ units, own: state.own, tick: state.tick, casting: state.casting });
     const veiled = units.filter((u) => u.hidden);
     show(this.hidden, veiled.length > 0);
-    if (veiled.length) setText(this.hidden, s.total === 1 ? HIDDEN_TEXT[veiled[0]!.hidden!] : `${veiled.length} näkymätöntä joukkoa`);
+    if (veiled.length) {
+      setText(this.hidden, s.total === 1
+        ? HIDDEN_TEXT[veiled[0]!.hidden!]
+        : (fi ? `${veiled.length} näkymätöntä joukkoa` : `${veiled.length} invisible units`));
+    }
     this.kinds.classList.toggle('tiivis', s.kinds.length > TIGHT);
     for (const [kind, r] of this.rows) {
       const k = s.kinds.find((x) => x.kind === kind);
@@ -291,17 +319,25 @@ export class Panel {
     }
 
     const only = (n: number): string => (n === s.total ? '' : ` ${n}`);
-    show(this.live, s.live > 0); setText(this.live, `Yhteydessä${only(s.live)}`);
-    show(this.known, s.known > 0); setText(this.known, `Viimeisin tieto${only(s.known)}`);
-    show(this.missing, s.missing > 0); setText(this.missing, `Kateissa${only(s.missing)}`);
-    setText(this.state, 'Tila: ' + s.states.map((x) => (x.count === s.total ? '' : `${x.count} `) + STATE_NAMES[x.state]).join(', ') + (s.burrow.tally === 'all' && s.burrow.of === s.total ? ' maan alla' : ''));
+    show(this.live, s.live > 0); setText(this.live, `${tr('In contact', 'Yhteydessä')}${only(s.live)}`);
+    show(this.known, s.known > 0); setText(this.known, `${tr('Last known', 'Viimeisin tieto')}${only(s.known)}`);
+    show(this.missing, s.missing > 0); setText(this.missing, `${tr('Missing', 'Kateissa')}${only(s.missing)}`);
+    setText(this.state, tr('Status: ', 'Tila: ')
+      + s.states.map((x) => (x.count === s.total ? '' : `${x.count} `) + STATE_NAMES[x.state]).join(', ')
+      + (s.burrow.tally === 'all' && s.burrow.of === s.total ? (fi ? ' maan alla' : ' underground') : ''));
     // Numerot ovat samat kuin kartalla. Yksittäinen käsky näkyy jo reittinä, joten siitä ei tehdä listaa.
     const q = state.queue, known = q && (q.labels.length > 1 || state.collected.length) ? q.labels : [];
-    this.queue.set(q && q.count < s.total ? `Käskyt (${q.count} ${q.count === 1 ? 'joukko' : 'joukkoa'}):` : 'Käskyt:', known, 1);
-    this.collected.set('Lisätään, kun päästät Shiftin:', state.collected, known.length + 1);
+    this.queue.set(q && q.count < s.total
+      ? (fi ? `Käskyt (${q.count} ${q.count === 1 ? 'joukko' : 'joukkoa'}):` : `Orders (${q.count} ${q.count === 1 ? 'unit' : 'units'}):`)
+      : tr('Orders:', 'Käskyt:'), known, 1);
+    this.collected.set(tr('Added on Shift release:', 'Lisätään, kun päästät Shiftin:'), state.collected, known.length + 1);
     show(this.farRow, s.live < s.total || s.awaiting > 0);
     this.awaiting.classList.toggle('kylla', s.awaiting > 0);
-    setText(this.awaiting, !s.awaiting ? `Lähetti lähtee ${state.messengerFrom} luota` : s.awaiting === s.total ? 'Käsky matkalla' : `Käsky matkalla ${s.awaiting} joukolle`);
+    setText(this.awaiting, !s.awaiting
+      ? (fi ? `Lähetti lähtee ${state.messengerFrom} luota` : `Messenger departs from the ${state.messengerFrom}`)
+      : s.awaiting === s.total
+        ? tr('Order on the way', 'Käsky matkalla')
+        : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));
 
     const builders = units.every((u) => isBuilder(u.kind) && !u.thrall);
     const gather = builders && units.some((u) => u.kind === 'worker');
@@ -311,22 +347,30 @@ export class Panel {
     show(this.note, soloKind !== null && NOTED.includes(soloKind));
     setText(this.note, soloKind ? UNIT_HELP[soloKind] + (MORE[soloKind] ?? '') : '');
     show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
-    if (state.upgrades) setText(this.gear, `Aseiden taso ${state.upgrades.weapons}, haarniskojen taso ${state.upgrades.armor}`);
+    if (state.upgrades) {
+      setText(this.gear, fi
+        ? `Aseiden taso ${state.upgrades.weapons}, haarniskojen taso ${state.upgrades.armor}`
+        : `Weapons level ${state.upgrades.weapons}, armor level ${state.upgrades.armor}`);
+    }
     show(this.burrow.parentElement!, s.burrow.of > 0);
-    setText(this.burrow.firstElementChild!, state.burrowNext ? 'Kaivaudu maan alle' : 'Nouse pintaan');
+    setText(this.burrow.firstElementChild!, state.burrowNext ? tr('Burrow underground', 'Kaivaudu maan alle') : tr('Surface', 'Nouse pintaan'));
     const down = s.burrow.onWayOn + s.burrow.onWayOff;
     this.burrow.classList.toggle('tulossa', down > 0);
-    setText(this.burrowState, down ? 'käsky matkalla' : s.burrow.tally === 'some' ? `maan alla ${s.burrow.count} / ${s.burrow.of}` : '');
+    setText(this.burrowState, down
+      ? tr('order on the way', 'käsky matkalla')
+      : s.burrow.tally === 'some' ? `${tr('underground', 'maan alla')} ${s.burrow.count} / ${s.burrow.of}` : '');
     const groundOnly = groundSplashOf(units) !== null;
     const hasGround = groundOnly || units.some((u) => canAttackGround(u.kind));
-    const attackLabel = groundOnly ? 'Ammu kohtaan' : 'Hyökkää alueelle';
+    const attackLabel = groundOnly ? tr('Attack ground', 'Ammu kohtaan') : tr('Attack area', 'Hyökkää alueelle');
     const attackTitle = groundOnly
       ? (units.some((u) => u.kind === 'catapult')
-        ? `Klikkaa sitten kartalta kohta tai kohde. Katapultti tulittaa kohtaa ja kaataa puun ${CATAPULT_TREE_HITS} osumalla. Pikanäppäin A.`
-        : 'Klikkaa sitten kartalta kohta tai kohde. Pommittaa valittua kohtaa jatkuvasti. Pikanäppäin A.')
+        ? (fi
+          ? `Klikkaa sitten kartalta kohta tai kohde. Katapultti tulittaa kohtaa ja kaataa puun ${CATAPULT_TREE_HITS} osumalla. Pikanäppäin A.`
+          : `Then click a spot or target on the map. Catapults bombard the spot and clear trees in ${CATAPULT_TREE_HITS} hits. Shortcut A.`)
+        : tr('Then click a spot or target on the map. Continuously bombs the chosen spot. Shortcut A.', 'Klikkaa sitten kartalta kohta tai kohde. Pommittaa valittua kohtaa jatkuvasti. Pikanäppäin A.'))
       : hasGround
-        ? 'Klikkaa sitten kartalta alue. Joukot hyökkäävät alueelle, ja aluevahinkojoukot ampuvat valittuun kohtaan. Pikanäppäin A.'
-        : 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun. Pikanäppäin A.';
+        ? tr('Then click an area on the map. Units attack the area, and splash units fire at the chosen spot. Shortcut A.', 'Klikkaa sitten kartalta alue. Joukot hyökkäävät alueelle, ja aluevahinkojoukot ampuvat valittuun kohtaan. Pikanäppäin A.')
+        : tr('Then click an area on the map. Units will attack everyone there. Shortcut A.', 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun. Pikanäppäin A.');
     setText(this.aims.attack.firstElementChild!, attackLabel);
     setAttr(this.aims.attack, 'title', attackTitle);
     for (const [k, b] of Object.entries(this.aims)) {
@@ -348,7 +392,7 @@ export class Panel {
       b.el.classList.toggle('tulossa', v.onWay > 0);
       const parts = [];
       if (v.tally === 'some') parts.push(`${v.count} / ${s.armed}`);
-      if (v.onWay) parts.push('matkalla');
+      if (v.onWay) parts.push(tr('on the way', 'matkalla'));
       setText(b.note, parts.join(', '));
     }
     setSwitch(this.fight, this.fightState, s.fight);

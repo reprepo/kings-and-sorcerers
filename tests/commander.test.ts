@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { COMMAND_RADIUS, T } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, FAKE, gap, river, type Arena } from './arena';
@@ -89,7 +92,7 @@ describe('liikkuva kuningas', () => {
     a.command({ unitIds: [chief.id], points: [{ x: 60.5, y: 15.5 }] });
     a.until(() => !s.active && !chief.active);
     expect(a.view().chart.terrain[50 * 96 + 15]).toBe(T.GRASS);
-    expect(a.texts()).toContain('Scout palasi ja toi piirroksen.');
+    expect(a.texts()).toContain('Tiedustelija palasi ja toi piirroksen.');
     expect(gap(a.own(s)!, a.me.base)).toBeLessThanOrEqual(6);
   });
 

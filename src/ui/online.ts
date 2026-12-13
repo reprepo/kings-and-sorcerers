@@ -1,14 +1,20 @@
 // Verkkopelin tekstit ja tilat. Puhdas logiikka, ei DOMia.
+import {
+  MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI,
+  TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI, aiLevelLabel, getLang, localizedRecord, speedLabel, tr, translateNetError,
+} from '../i18n';
 import type { LobbyState } from '../net/client';
 import { LAYOUTS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, type Faction, type MapSizeKey, type SpectatorMode, type SpectatorSettings, type TeamSpawnMode } from '../sim/types';
 import { FACTION_NAMES } from './names';
-import { SPEEDS } from './settings';
 
 export const CODE_LENGTH = 5;
 /** Koodi niin kuin palvelin sen lukee: vain isoja kirjaimia. */
 export const tidyCode = (s: string): string => s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, CODE_LENGTH);
-export const codeProblem = (code: string): string | null => (tidyCode(code).length === CODE_LENGTH ? null : `Koodissa on ${CODE_LENGTH} kirjainta. Kysy se huoneen luojalta.`);
+export const codeProblem = (code: string): string | null =>
+  (tidyCode(code).length === CODE_LENGTH
+    ? null
+    : tr(`The code has ${CODE_LENGTH} letters. Ask the host for it.`, `Koodissa on ${CODE_LENGTH} kirjainta. Kysy se huoneen luojalta.`));
 
 // ---- Kutsuosoite ----
 const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
@@ -17,24 +23,39 @@ export const inviteLink = (at: { origin: string; hostname: string }, code: strin
 export const codeFromHash = (hash: string): string => { const c = hash.replace(/^#/, ''); return /^[A-Za-z]{5}$/.test(c) ? c.toUpperCase() : ''; };
 
 // ---- Virheet ----
-const SERVER_HELP = 'Avaa peli palvelimen osoitteesta, tai käynnistä palvelin komennolla npm run host.';
 /** Virheteksti pelaajalle. Yhteysvirheeseen lisätään neuvo, koska syy on usein väärä osoite. */
-export const explainError = (error: string | null): string => (!error ? '' : /saada yhteyttä/.test(error) ? `Palvelin ei vastaa. ${SERVER_HELP}` : error);
+export const explainError = (error: string | null): string => {
+  if (!error) return '';
+  const localized = translateNetError(error);
+  if (/saada yhteyttä|Could not connect/i.test(localized)) {
+    return tr(
+      'The server is not responding. Open the game from the server address, or start the server with npm run host.',
+      'Palvelin ei vastaa. Avaa peli palvelimen osoitteesta, tai käynnistä palvelin komennolla npm run host.',
+    );
+  }
+  return localized;
+};
 
 // ---- Huone ----
-export const MODE_NAMES: Record<Mode, string> = { duel: '1 vs. 1', teams: '2 vs. 2', ffa: 'FFA (2–6)' };
-export const LEVEL_NAMES: Record<AiLevel, string> = { easy: 'Helppo', normal: 'Tavallinen', hard: 'Vaikea' };
-export const MAP_SIZE_NAMES: Record<MapSizeKey, string> = { small: 'Pieni', medium: 'Keskikoko', large: 'Suuri', huge: 'Hyvin suuri', massive: 'Massiivinen' };
+export const MODE_NAMES: Record<Mode, string> = localizedRecord(
+  { duel: '1 vs. 1', teams: '2 vs. 2', ffa: 'FFA (2–6)' },
+  { duel: '1 vs. 1', teams: '2 vs. 2', ffa: 'Kaikki kaikkia vastaan (2–6)' },
+);
+export const LEVEL_NAMES: Record<AiLevel, string> = localizedRecord(
+  { easy: 'Easy', normal: 'Normal', hard: 'Hard' },
+  { easy: 'Helppo', normal: 'Tavallinen', hard: 'Vaikea' },
+);
+export const MAP_SIZE_NAMES: Record<MapSizeKey, string> = localizedRecord(MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI);
 export const mapSizeName = (k: MapSizeKey): string => MAP_SIZE_NAMES[k];
-export const TEAM_SPAWN_NAMES: Record<TeamSpawnMode, string> = { sides: 'Tiimit omilla puolillaan', random: 'Satunnaiset paikat' };
-export const SPECTATOR_MODE_NAMES: Record<SpectatorMode, string> = { omniscient: 'Koko kartta', own: 'Oma kartta', follow: 'Pelaajan näkymä' };
-export const speedName = (v: number): string => SPEEDS.find((s) => s.value === v)?.label ?? `${v}×`;
+export const TEAM_SPAWN_NAMES: Record<TeamSpawnMode, string> = localizedRecord(TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI);
+export const SPECTATOR_MODE_NAMES: Record<SpectatorMode, string> = localizedRecord(SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI);
+export const speedName = (v: number): string => speedLabel(v);
 export const isLargeMapRequired = (r: RoomView): boolean => r.mode === 'ffa' && r.seats.filter((s) => s.kind !== 'open').length >= 5;
 export const isMapSizeAllowed = (r: RoomView, k: MapSizeKey): boolean => !isLargeMapRequired(r) || MAP_SIZES[k] >= LARGE_SPAWN_MIN;
 export const spectatorOf = (r: RoomView): SpectatorSettings => r.spectator ?? DEFAULT_SPECTATOR;
 export const spectatorSummary = (s: SpectatorSettings): string => {
   const on = SPECTATOR_MODES.filter((m) => s[m]).map((m) => SPECTATOR_MODE_NAMES[m]);
-  return on.length ? on.join(', ') : 'Ei käytössä';
+  return on.length ? on.join(', ') : tr('Disabled', 'Ei käytössä');
 };
 export const hasAnySpectatorMode = (s: SpectatorSettings | null | undefined): boolean => !!s && SPECTATOR_MODES.some((m) => s[m]);
 
@@ -51,41 +72,57 @@ export function seatGroups(r: RoomView): { title: string | null; rows: SeatRow[]
   const host = !!r.seats[r.you]?.host;
   if (r.mode === 'ffa') {
     return [{
-      title: 'Kaikki kaikkia vastaan (2–6 pelaajaa)',
+      title: tr('Free-for-all (2–6 players)', 'Kaikki kaikkia vastaan (2–6 pelaajaa)'),
       rows: r.seats.map((s, seat) => seatRow(r, s, seat, host, true, true)),
     }];
   }
   const teams = [...new Set(r.seats.map((s) => s.team))], paired = LAYOUTS[r.mode].length > 2;
   return teams.map((team) => ({
-    title: paired ? (r.seats[r.you]?.team === team ? 'Oma puoli' : 'Vastustajat') : null,
+    title: paired ? (r.seats[r.you]?.team === team ? tr('Your team', 'Oma puoli') : tr('Opponents', 'Vastustajat')) : null,
     rows: r.seats.flatMap((s, seat) => (s.team === team ? [seatRow(r, s, seat, host, paired, false)] : [])),
   }));
 }
 function seatRow(r: RoomView, s: SeatView, seat: number, host: boolean, movable: boolean, colored: boolean): SeatRow {
   const own = seat === r.you, open = s.kind === 'open';
+  const title = open ? tr('Open seat', 'Vapaa paikka') : s.kind === 'ai' && s.level ? aiLevelLabel(s.level) : s.name;
   return {
     seat, own, faction: s.faction, color: colored ? (PLAYER_COLOR_HEX[seat] ?? null) : null,
-    title: open ? 'Vapaa paikka' : s.name,
-    note: open ? (colored ? 'Jää pois, jos tyhjä' : 'Odottaa pelaajaa') : [own ? 'sinä' : '', s.host ? 'huoneen luoja' : ''].filter(Boolean).join(', '),
+    title,
+    note: open
+      ? (colored ? tr('Left out if empty', 'Jää pois, jos tyhjä') : tr('Waiting for player', 'Odottaa pelaajaa'))
+      : [own ? tr('you', 'sinä') : '', s.host ? tr('host', 'huoneen luoja') : ''].filter(Boolean).join(', '),
     state: open ? 'open' : !s.connected ? 'lost' : s.ready ? 'ready' : 'notReady',
     canTake: open && movable, canAddAi: open && host && r.ai, ai: host && s.kind === 'ai' ? s.level : null,
   };
 }
-export const SEAT_STATE: Record<SeatRow['state'], string> = { open: '', ready: 'Valmis', notReady: 'Ei vielä valmis', lost: 'Yhteys poikki' };
+export const SEAT_STATE: Record<SeatRow['state'], string> = localizedRecord(
+  { open: '', ready: 'Ready', notReady: 'Not ready', lost: 'Disconnected' },
+  { open: '', ready: 'Valmis', notReady: 'Ei vielä valmis', lost: 'Yhteys poikki' },
+);
 
-const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ja ${names.at(-1)}`);
+const listed = (names: readonly string[]): string =>
+  (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${tr('and', 'ja')} ${names.at(-1)}`);
 /** Mitä ottelun alkaminen odottaa. */
 export function waitingFor(r: RoomView): string {
-  if (r.phase === 'match') return 'Ottelu alkaa…';
+  const fi = getLang() === 'fi';
+  if (r.phase === 'match') return fi ? 'Ottelu alkaa…' : 'Starting match…';
   const others = r.seats.filter((s, i) => i !== r.you && s.kind === 'human' && (!s.ready || !s.connected)).map((s) => s.name);
   if (r.mode === 'ffa') {
     const occupied = r.seats.filter((s) => s.kind !== 'open').length;
-    if (occupied < 2) return 'Odotetaan vähintään yhtä vastustajaa (2–6 pelaajaa).';
+    if (occupied < 2) return fi ? 'Odotetaan vähintään yhtä vastustajaa (2–6 pelaajaa).' : 'Waiting for at least one opponent (2–6 players).';
   } else if (r.seats.some((s) => s.kind === 'open')) {
-    return r.seats.length > 2 ? 'Huoneessa on vapaita paikkoja. Ottelu alkaa, kun kaikki paikat on täytetty.' : 'Odotetaan toista pelaajaa. Anna hänelle huoneen koodi.';
+    return r.seats.length > 2
+      ? (fi ? 'Huoneessa on vapaita paikkoja. Ottelu alkaa, kun kaikki paikat on täytetty.' : 'There are open seats. The match starts when all seats are filled.')
+      : (fi ? 'Odotetaan toista pelaajaa. Anna hänelle huoneen koodi.' : 'Waiting for another player. Share the room code.');
   }
-  if (!r.seats[r.you]?.ready) return others.length ? 'Ottelu alkaa, kun kaikki ovat valmiita.' : 'Muut ovat valmiita. Ottelu alkaa, kun painat Valmis.';
-  return others.length ? `Odotetaan, että ${listed(others)} on valmis.` : 'Ottelu alkaa…';
+  if (!r.seats[r.you]?.ready) {
+    return others.length
+      ? (fi ? 'Ottelu alkaa, kun kaikki ovat valmiita.' : 'The match starts when everyone is ready.')
+      : (fi ? 'Muut ovat valmiita. Ottelu alkaa, kun painat Valmis.' : 'Everyone else is ready. Press Ready to start.');
+  }
+  return others.length
+    ? (fi ? `Odotetaan, että ${listed(others)} on valmis.` : `Waiting for ${listed(others)} to get ready.`)
+    : (fi ? 'Ottelu alkaa…' : 'Starting match…');
 }
 
 // ---- Ottelun aikana ----
@@ -94,66 +131,111 @@ export interface NetNow { connection: LobbyState['connection']; status: LobbySta
 export interface Notice { title: string; text: string; button: 'resume' | 'leave' | null; enabled: boolean }
 const GRACE_MS = 60_000;
 const seconds = (ms: number): number => Math.max(0, Math.ceil(ms / 1000));
-const nameOf = (names: readonly string[], seat: number): string => names[seat] || 'Toinen pelaaja';
+const nameOf = (names: readonly string[], seat: number): string => names[seat] || tr('Another player', 'Toinen pelaaja');
 
 /** Kyltti, joka kertoo, miksi peli seisoo. null = peli kulkee. Oma katkos on tärkein, sitten toisen odotus ja tauko. */
 export function matchNotice(n: NetNow, now: number): Notice | null {
+  const fi = getLang() === 'fi';
   if (n.connection !== 'online') {
     const left = seconds(GRACE_MS - (now - (n.lostAt ?? now)));
-    return { title: 'Yhteys katkesi', text: left ? `Yritetään palata peliin. Peli odottaa sinua vielä noin ${left} s.` : 'Yritetään yhä palata peliin.', button: 'leave', enabled: true };
+    return {
+      title: fi ? 'Yhteys katkesi' : 'Connection lost',
+      text: left
+        ? (fi ? `Yritetään palata peliin. Peli odottaa sinua vielä noin ${left} s.` : `Trying to reconnect. The match will wait about ${left} s.`)
+        : (fi ? 'Yritetään yhä palata peliin.' : 'Still trying to reconnect.'),
+      button: 'leave', enabled: true,
+    };
   }
   const { status: s } = n, gone = now - n.at;
   if (!s) return null;
   const missing = s.waiting.filter((w) => w.seat !== n.you);
   if (missing.length) {
+    const sec = seconds(Math.min(...missing.map((w) => w.left)) - gone);
+    const who = listed(missing.map((w) => nameOf(n.names, w.seat)));
     return {
-      title: 'Peli odottaa', enabled: false, button: null,
-      text: `${listed(missing.map((w) => nameOf(n.names, w.seat)))} menetti yhteyden. Aikaa palata ${seconds(Math.min(...missing.map((w) => w.left)) - gone)} s.`,
+      title: fi ? 'Peli odottaa' : 'Waiting for player', enabled: false, button: null,
+      text: fi
+        ? `${who} menetti yhteyden. Aikaa palata ${sec} s.`
+        : `${who} lost connection. ${sec} s left to reconnect.`,
     };
   }
   if (!s.paused) return null;
   const mine = s.paused.by === n.you, lock = mine ? 0 : seconds(s.paused.othersMayResumeIn - gone);
+  if (fi) {
+    return {
+      title: 'Tauko', button: 'resume', enabled: lock === 0,
+      text: `${mine ? 'Pyysit taukoa.' : `${nameOf(n.names, s.paused.by)} pyysi taukoa.`} ${lock ? `Voit jatkaa peliä ${lock} s päästä.` : 'Annetut käskyt lähtevät, kun peli jatkuu.'}`,
+    };
+  }
   return {
-    title: 'Tauko', button: 'resume', enabled: lock === 0,
-    text: `${mine ? 'Pyysit taukoa.' : `${nameOf(n.names, s.paused.by)} pyysi taukoa.`} ${lock ? `Voit jatkaa peliä ${lock} s päästä.` : 'Annetut käskyt lähtevät, kun peli jatkuu.'}`,
+    title: 'Paused', button: 'resume', enabled: lock === 0,
+    text: `${mine ? 'You requested a pause.' : `${nameOf(n.names, s.paused.by)} requested a pause.`} ${lock ? `You can resume in ${lock} s.` : 'Issued orders will take effect on resume.'}`,
   };
 }
-export const pausesText = (left: number): string => (left === 0 ? 'Olet käyttänyt kaikki taukosi.' : `Voit pyytää taukoa vielä ${left} ${left === 1 ? 'kerran' : 'kertaa'}.`);
+export const pausesText = (left: number): string => {
+  if (getLang() === 'fi') {
+    return left === 0 ? 'Olet käyttänyt kaikki taukosi.' : `Voit pyytää taukoa vielä ${left} ${left === 1 ? 'kerran' : 'kertaa'}.`;
+  }
+  return left === 0 ? 'You have used all your pauses.' : `You can request a pause ${left} more ${left === 1 ? 'time' : 'times'}.`;
+};
 
 // ---- Loppu ----
 export interface EndText { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string }
 export function endText(end: MatchEnd, you: number, names: readonly string[]): EndText {
+  const fi = getLang() === 'fi';
   const mine = end.by === you, who = end.by === null ? '' : nameOf(names, end.by);
   const winnerName = end.winner !== undefined && end.winner !== null ? nameOf(names, end.winner) : null;
-  const reason = end.reason === 'error' ? 'Palvelimessa tapahtui virhe, joten kukaan ei voittanut.'
-    : end.reason === 'king' ? (
-      end.result === 'won'
-        ? (winnerName ? 'Olet viimeinen elossa oleva kuningas!' : 'Vihollisen kuningas on kuollut.')
-        : (winnerName && end.winner !== you ? `${winnerName} voitti ottelun.` : 'Kuninkaasi on kuollut.')
-    )
-      : end.reason === 'resign' ? (mine ? 'Luovutit ottelun.' : winnerName && end.result === 'lost' ? `${winnerName} voitti ottelun.` : `${who} luovutti ottelun.`)
-        : mine ? 'Yhteytesi oli poikki liian kauan.' : winnerName && end.result === 'lost' ? `${winnerName} voitti ottelun.` : `${who} menetti yhteyden eikä palannut ajoissa.`;
-  return end.result === null ? { title: 'Ottelu keskeytyi', tone: 'kesken', reason } : { title: end.result === 'won' ? 'Voitto' : 'Tappio', tone: end.result === 'won' ? 'voitto' : 'tappio', reason };
+  const reason = fi
+    ? (end.reason === 'error' ? 'Palvelimessa tapahtui virhe, joten kukaan ei voittanut.'
+      : end.reason === 'king' ? (
+        end.result === 'won'
+          ? (winnerName ? 'Olet viimeinen elossa oleva kuningas!' : 'Vihollisen kuningas on kuollut.')
+          : (winnerName && end.winner !== you ? `${winnerName} voitti ottelun.` : 'Kuninkaasi on kuollut.')
+      )
+        : end.reason === 'resign' ? (mine ? 'Luovutit ottelun.' : winnerName && end.result === 'lost' ? `${winnerName} voitti ottelun.` : `${who} luovutti ottelun.`)
+          : mine ? 'Yhteytesi oli poikki liian kauan.' : winnerName && end.result === 'lost' ? `${winnerName} voitti ottelun.` : `${who} menetti yhteyden eikä palannut ajoissa.`)
+    : (end.reason === 'error' ? 'A server error occurred, so no one won.'
+      : end.reason === 'king' ? (
+        end.result === 'won'
+          ? (winnerName ? 'You are the last king standing!' : 'The enemy king is dead.')
+          : (winnerName && end.winner !== you ? `${winnerName} won the match.` : 'Your king is dead.')
+      )
+        : end.reason === 'resign' ? (mine ? 'You resigned the match.' : winnerName && end.result === 'lost' ? `${winnerName} won the match.` : `${who} resigned the match.`)
+          : mine ? 'You were disconnected for too long.' : winnerName && end.result === 'lost' ? `${winnerName} won the match.` : `${who} lost connection and did not return in time.`);
+  return end.result === null
+    ? { title: fi ? 'Ottelu keskeytyi' : 'Match interrupted', tone: 'kesken', reason }
+    : { title: end.result === 'won' ? (fi ? 'Voitto' : 'Victory') : (fi ? 'Tappio' : 'Defeat'), tone: end.result === 'won' ? 'voitto' : 'tappio', reason };
 }
 export function eliminatedText(e: EliminatedNotice): EndText {
-  const reason = e.reason === 'resign' ? 'Luovutit ottelun. Joukkosi ja rakennuksesi tuhoutuivat.'
-    : e.reason === 'timeout' ? 'Yhteytesi oli poikki liian kauan.'
-      : 'Kuninkaasi on kuollut. Joukkosi ja rakennuksesi tuhoutuivat.';
-  return { title: 'Tappio', tone: 'tappio', reason };
+  const fi = getLang() === 'fi';
+  const reason = fi
+    ? (e.reason === 'resign' ? 'Luovutit ottelun. Joukkosi ja rakennuksesi tuhoutuivat.'
+      : e.reason === 'timeout' ? 'Yhteytesi oli poikki liian kauan.'
+        : 'Kuninkaasi on kuollut. Joukkosi ja rakennuksesi tuhoutuivat.')
+    : (e.reason === 'resign' ? 'You resigned the match. Your units and buildings were destroyed.'
+      : e.reason === 'timeout' ? 'You were disconnected for too long.'
+        : 'Your king is dead. Your units and buildings were destroyed.');
+  return { title: fi ? 'Tappio' : 'Defeat', tone: 'tappio', reason };
 }
 /** Uusintaottelun nappi ja sen selitys loppuruudussa. */
 export function rematch(s: Pick<LobbyState, 'connection' | 'room' | 'error'>): { label: string; text: string; ready: boolean; enabled: boolean; room: boolean } {
-  const r = s.room, no = { label: 'Uusintaottelu', ready: false, enabled: false };
-  if (!r) return { ...no, room: false, text: s.error ?? 'Huone on suljettu.' };
-  if (s.connection !== 'online') return { ...no, room: true, text: 'Yhteys katkesi. Yritetään palata huoneeseen…' };
+  const fi = getLang() === 'fi';
+  const r = s.room, no = { label: fi ? 'Uusintaottelu' : 'Rematch', ready: false, enabled: false };
+  if (!r) return { ...no, room: false, text: s.error ? translateNetError(s.error) : (fi ? 'Huone on suljettu.' : 'The room is closed.') };
+  if (s.connection !== 'online') return { ...no, room: true, text: fi ? 'Yhteys katkesi. Yritetään palata huoneeseen…' : 'Connection lost. Trying to rejoin the room…' };
   const lackPlayers = r.mode === 'ffa'
     ? r.seats.filter((x) => x.kind !== 'open').length < 2
     : r.seats.some((x) => x.kind === 'open');
-  if (lackPlayers) return { ...no, room: true, text: 'Toinen pelaaja poistui. Huoneeseen voi liittyä uusi pelaaja.' };
+  if (lackPlayers) return { ...no, room: true, text: fi ? 'Toinen pelaaja poistui. Huoneeseen voi liittyä uusi pelaaja.' : 'Another player left. A new player can join the room.' };
   const ready = !!r.seats[r.you]?.ready, keen = r.seats.filter((x, i) => i !== r.you && x.kind === 'human' && x.ready).map((x) => x.name);
   return {
-    label: ready ? 'Peru uusintaottelu' : 'Uusintaottelu', ready, enabled: true, room: true,
-    text: ready ? waitingFor(r) : keen.length ? `${listed(keen)} haluaa pelata uudestaan.` : 'Uusi ottelu samassa huoneessa ja uudella kartalla.',
+    label: ready ? (fi ? 'Peru uusintaottelu' : 'Cancel rematch') : (fi ? 'Uusintaottelu' : 'Rematch'),
+    ready, enabled: true, room: true,
+    text: ready
+      ? waitingFor(r)
+      : keen.length
+        ? (fi ? `${listed(keen)} haluaa pelata uudestaan.` : `${listed(keen)} wants a rematch.`)
+        : (fi ? 'Uusi ottelu samassa huoneessa ja uudella kartalla.' : 'A new match in the same room on a new map.'),
   };
 }
 export const factionLine = (r: RoomView | null, seat: number): string => { const s = r?.seats[seat]; return s && s.kind !== 'open' ? `${s.name}, ${FACTION_NAMES[s.faction]}` : ''; };

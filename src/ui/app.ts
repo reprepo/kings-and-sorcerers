@@ -1,4 +1,5 @@
 // Sovelluksen runko: alkuvalikko, verkkopelin huone ja ottelun vaihto.
+import { setLang, tr, type Lang } from '../i18n';
 import { createAi } from '../ai/index';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
@@ -17,7 +18,10 @@ import { MenuShowcase } from './showcase';
 declare global {
   interface Window { __peli?: { game: Match['game']; renderer: Renderer } }
 }
-const NO_WEBGL = 'Ottelua ei voitu aloittaa. Peli tarvitsee selaimen, jossa WebGL on käytössä.';
+const noWebGl = (): string => tr(
+  'Could not start the match. The game requires a browser with WebGL enabled.',
+  'Ottelua ei voitu aloittaa. Peli tarvitsee selaimen, jossa WebGL on käytössä.',
+);
 
 function createLobby(): LobbyClient {
   const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
@@ -38,13 +42,22 @@ export class App {
   private shown: RemoteGame | null = null; // verkko-ottelu, joka on avattu tai avautumassa
 
   constructor(private host: HTMLElement, private ui: HTMLElement) {
+    setLang(this.settings.language);
     this.renderer = Renderer.create(host);
     this.renderer.catch(() => { /* kerrotaan, kun ottelua yritetään aloittaa */ });
     const save = (s: Settings): void => {
+      const langChanged = s.language !== this.settings.language;
       this.settings = s;
       saveSettings(s);
       this.audio.applySettings(s);
       this.match?.setAudio(s);
+      if (langChanged) {
+        setLang(s.language);
+        this.menu.sync(s);
+        this.menu.retranslate();
+        this.online.retranslate(s);
+        this.match?.setLanguage(s.language);
+      }
     };
     this.menu = new StartMenu(this.settings, {
       onchange: save,
@@ -98,6 +111,8 @@ export class App {
         speed: (v) => this.setSpeed(v),
         audio: this.settings,
         setAudio: (p) => this.setAudio(p),
+        language: this.settings.language,
+        setLanguage: (l) => this.setLanguage(l),
         restart: (s) => void this.start(s, faction, opponent, mapSizeKey),
         fresh: () => void this.start('', faction, opponent, mapSizeKey),
         quit: () => this.quit(),
@@ -106,7 +121,7 @@ export class App {
     } catch (e) {
       console.error(e);
       this.quit();
-      this.menu.fail(NO_WEBGL);
+      this.menu.fail(noWebGl());
     }
   }
   private show(match: Match, renderer: Renderer): void {
@@ -148,13 +163,15 @@ export class App {
         speed: () => { /* nopeus on sovittu huoneessa */ }, restart: () => { /* uusinta alkaa huoneesta */ }, fresh: () => { /* samoin */ },
         audio: this.settings,
         setAudio: (p) => this.setAudio(p),
+        language: this.settings.language,
+        setLanguage: (l) => this.setLanguage(l),
         quit: () => { this.lobby.leave(); this.quit(); },
       }, this.audio, undefined, { lobby: this.lobby, game, toRoom: () => this.openOnline('') }), renderer);
     } catch (e) {
       console.error(e);
       this.lobby.leave();
       this.quit();
-      this.menu.fail(NO_WEBGL);
+      this.menu.fail(noWebGl());
     }
   }
 
@@ -171,6 +188,17 @@ export class App {
     this.audio.applySettings(this.settings);
     this.menu.sync(this.settings);
     this.match?.setAudio(this.settings);
+  }
+
+  private setLanguage(language: Lang): void {
+    if (language === this.settings.language) return;
+    this.settings = { ...this.settings, language };
+    saveSettings(this.settings);
+    setLang(language);
+    this.menu.sync(this.settings);
+    this.menu.retranslate();
+    this.online.retranslate(this.settings);
+    this.match?.setLanguage(language);
   }
 
   private quit(): void {

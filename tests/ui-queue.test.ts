@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import type { OwnView, UnitKind } from '../src/sim/types';
 import type { StepIntent } from '../src/ui/logic';
 import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
@@ -59,7 +62,7 @@ describe('yksi käsky', () => {
       stepLabel({ type: 'move', at: p, line }),
       stepLabel({ type: 'fight', at: p, line }),
       stepLabel({ type: 'attack', at: p, line }),
-    ]).toEqual(['Liiku linjaan', 'Fight-linjaan', 'Hyökkää linjaan']);
+    ]).toEqual(['Liiku linjaan', 'Taistelulinjaan', 'Hyökkää linjaan']);
   });
 });
 
@@ -108,7 +111,7 @@ describe('käskyjono', () => {
   });
   it('nimet ja valittujen tiedetty jono', () => {
     expect([stepLabel({ type: 'fight', at: p }), stepLabel({ type: 'gather', at: p, what: 'wood' }), stepLabel({ type: 'build', building: 'barracks', at: p })])
-      .toEqual(['Fight', 'Hae puuta', 'Rakenna parakit']);
+      .toEqual(['Taistele', 'Hae puuta', 'Rakenna parakit']);
     const gold = { resource: () => 'gold' as const, building: () => null };
     const queue: OwnView['queue'] = [{ kind: 'build', at: p, building: 'farm' }, { kind: 'gather', at: q }];
     const units = [unit('worker', { queue }), unit('worker', { queue }), unit('worker', { queue: [{ kind: 'move', at: p }] }), unit('worker')];
@@ -121,7 +124,7 @@ describe('käskyjono', () => {
   it('fight-vaihe näkyy listassa nimellä Fight, sekä nykyisenä että jonossa', () => {
     const u = unit('swordsman', { queue: [{ kind: 'move', at: q }, { kind: 'move', at: p, fight: true }] });
     const route = { kind: 'move' as const, path: [], unitIds: [u.id], confirmed: true, stops: [{ at: p, kind: 'move' as const, fight: true }, ...u.queue] };
-    expect(knownQueue([u], [route], { resource: () => null, building: () => null })!.labels).toEqual(['Fight', 'Liiku', 'Fight']);
+    expect(knownQueue([u], [route], { resource: () => null, building: () => null })!.labels).toEqual(['Taistele', 'Liiku', 'Taistele']);
   });
   it('esikatselu alkaa siitä, mihin nykyiset käskyt päättyvät', () => {
     const path = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }];

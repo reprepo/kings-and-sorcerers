@@ -1,4 +1,5 @@
 // Alussa palaava scout. Odottaa poissa näkyvistä, kunnes päärakennus on valmis. Harjoitusottelussa sen piirros on väärennetty.
+import { formatLieMsg, type LieMsg } from '../i18n';
 import { drawDisc, emptyChart } from './chart';
 import { forge, type Edit } from './forge';
 import type { BridgeSite } from './mapgen';
@@ -130,19 +131,20 @@ function falsify(w: World, e: Envoy, ids: number[], sketch: Chart): void {
   e.deception = { fakeBridgeTiles: fake.tiles.slice(), fakeMarks: fakeMarks.map(vec), removedMarks };
 }
 
-/** Väärennökset lauseina ottelun loppuun. */
-export function liesOf(e: Envoy): string[] {
+/** Väärennökset jäsenneltyinä viesteinä ottelun loppuun. */
+export function lieEntriesOf(e: Envoy): LieMsg[] {
   if (!e.fakeIds) return [];
   const { fakeBridgeTiles, fakeMarks, removedMarks } = e.deception;
-  if (fakeBridgeTiles.length === 0) return ['Palaavan scoutin piirros oli väärennetty, mutta scout ei ehtinyt tuoda sitä.'];
-  const lies = [
-    'Scoutin piirroksessa oli silta kohdassa, jossa siltaa ei ole.',
-    `Oikean sillan luona ei ollut piirrokseen merkittyä ${fakeMarks.length} joukon armeijaa.`,
+  if (fakeBridgeTiles.length === 0) return [{ k: 'envoyUndelivered' }];
+  const lies: LieMsg[] = [
+    { k: 'envoyFakeBridge' },
+    { k: 'envoyFakeArmy', count: fakeMarks.length },
   ];
-  if (removedMarks > 0) {
-    lies.push(removedMarks === 1
-      ? 'Väärän sillan läheltä oli pyyhitty pois yksi oikea vihollinen.'
-      : `Väärän sillan läheltä oli pyyhitty pois ${removedMarks} oikeaa vihollista.`);
-  }
+  if (removedMarks > 0) lies.push({ k: 'envoyRemovedMarks', count: removedMarks });
   return lies;
+}
+
+/** Väärennökset lauseina ottelun loppuun. */
+export function liesOf(e: Envoy): string[] {
+  return lieEntriesOf(e).map((m) => formatLieMsg(m));
 }

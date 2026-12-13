@@ -1,5 +1,8 @@
 // FFA-pelimuoto (2–6 pelaajaa): kartat, putoaminen, katsojatilat, huoneen asetukset ja käyttöliittymälogiikka.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { createAi } from '../src/ai/index';
 import { LobbyClient, type TokenStore } from '../src/net/client';
 import { LAYOUTS, type RoomView, type SeatView } from '../src/net/protocol';

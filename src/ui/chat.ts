@@ -1,17 +1,20 @@
 // Tekstichat: sama laatikko huoneessa ja ottelussa.
+import { tr } from '../i18n';
 import type { ChatLine } from '../net/client';
 import { LIMITS } from '../net/protocol';
-import { button, h } from './dom';
+import { button, h, setAttr, setText } from './dom';
 
 export class ChatBox {
   readonly el: HTMLElement;
-  private list = h('ol', { role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': 'Viestit' });
-  private input = h('input', { type: 'text', maxlength: String(LIMITS.chat), autocomplete: 'off', placeholder: 'Kirjoita viesti', 'aria-label': 'Viesti' });
+  private list = h('ol', { role: 'log', 'aria-live': 'polite', tabindex: '0', 'aria-label': tr('Messages', 'Viestit') });
+  private input = h('input', { type: 'text', maxlength: String(LIMITS.chat), autocomplete: 'off', placeholder: tr('Write a message', 'Kirjoita viesti'), 'aria-label': tr('Message', 'Viesti') });
+  private sendBtn: HTMLButtonElement;
   private last = 0;
 
   /** leave = viestin jälkeen näppäimet palaavat pelille. */
   constructor(send: (text: string) => void, leave: boolean) {
-    const form = h('form', {}, this.input, h('button', { type: 'submit' }, 'Lähetä'));
+    this.sendBtn = h('button', { type: 'submit' }, tr('Send', 'Lähetä'));
+    const form = h('form', {}, this.input, this.sendBtn);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = this.input.value.trim();
@@ -21,6 +24,12 @@ export class ChatBox {
     });
     this.input.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.input.blur(); });
     this.el = h('div', { class: 'viestit' }, this.list, form);
+  }
+  retranslate(): void {
+    setAttr(this.list, 'aria-label', tr('Messages', 'Viestit'));
+    setAttr(this.input, 'placeholder', tr('Write a message', 'Kirjoita viesti'));
+    setAttr(this.input, 'aria-label', tr('Message', 'Viesti'));
+    setText(this.sendBtn, tr('Send', 'Lähetä'));
   }
   /** Lisää uudet rivit ja palauttaa toisten kirjoittamat. Uusi huone alkaa tyhjästä. */
   update(chat: readonly ChatLine[], you: number): ChatLine[] {
@@ -45,11 +54,18 @@ export class LogTabs {
   private open = false;
 
   constructor(private log: HTMLElement, private chat: ChatBox) {
-    this.logTab = button('Tapahtumat', () => this.show(false), { cls: 'valinta' });
-    this.chatTab = button('Viestit', () => this.show(true), { cls: 'valinta', key: 'Enter' });
+    this.logTab = button(tr('Events', 'Tapahtumat'), () => this.show(false), { cls: 'valinta' });
+    this.chatTab = button(tr('Messages', 'Viestit'), () => this.show(true), { cls: 'valinta', key: 'Enter' });
     this.chatTab.append(this.badge);
-    this.el = h('div', { class: 'ryhma lokivalinta', role: 'group', 'aria-label': 'Tapahtumat ja viestit' }, this.logTab, this.chatTab);
+    this.el = h('div', { class: 'ryhma lokivalinta', role: 'group', 'aria-label': tr('Events and messages', 'Tapahtumat ja viestit') }, this.logTab, this.chatTab);
     this.show(false);
+  }
+  retranslate(): void {
+    setText(this.logTab.firstElementChild!, tr('Events', 'Tapahtumat'));
+    setText(this.chatTab.firstElementChild!, tr('Messages', 'Viestit'));
+    setAttr(this.chatTab, 'title', `${tr('Shortcut', 'Pikanäppäin')} Enter.`);
+    setAttr(this.el, 'aria-label', tr('Events and messages', 'Tapahtumat ja viestit'));
+    this.chat.retranslate();
   }
   show(chat: boolean): void {
     this.open = chat;

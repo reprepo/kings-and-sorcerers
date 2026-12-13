@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { START } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
@@ -30,7 +33,7 @@ describe('asetelma', () => {
       expect(v.enemies).toEqual([]);
       expect(v.chart.marks.size).toBe(0);
       expect(v.base).toEqual(m.playerBase);
-      expect(v.log.map((l) => l.text)).toEqual(['Yksi scout on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.']);
+      expect(v.log.map((l) => l.text)).toEqual(['Yksi tiedustelija on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.']);
       expect(v.chart.terrain[idx(m.mines[0].x, m.mines[0].y)]).toBe(T.MINE); // oma kaivos on alkukartalla
       expect(v.chart.terrain.filter((t) => t === T.MINE)).toHaveLength(4);
     }
@@ -65,7 +68,7 @@ describe('asetelma', () => {
       expect(deception.fakeMarks).toHaveLength(10);
       for (const p of deception.fakeMarks) expect([...chart.marks.values()].some((m) => gap(m, p) < 0.01)).toBe(true);
       expect(generateMap(seed).sites.some((x) => x.real && x.tiles.every((t) => chart.terrain[t] === T.BRIDGE))).toBe(true);
-      expect(w.players[0].belief!.log.some((l) => l.text.startsWith('Scout palasi ja toi piirroksen.'))).toBe(true);
+      expect(w.players[0].belief!.log.some((l) => l.text.startsWith('Tiedustelija palasi ja toi piirroksen.'))).toBe(true);
     }
   });
 

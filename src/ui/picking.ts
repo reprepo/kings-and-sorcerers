@@ -1,10 +1,11 @@
 // Loitsun ja korjaamisen kohteen valinta: mitä klikkaus tekisi ja mitä hiiren vieressä lukee. Puhdas logiikka, ei DOMia.
+import { getLang, tr } from '../i18n';
 import { FIREBALL, SPELLS } from '../sim/data';
 import { MAP_SIZE, type BuildingView, type OwnView, type Resources, type SpellKind, type Vec } from '../sim/types';
 import { footprintCenter, isDamaged, repairCost, shortage } from './economy';
 import { clampToMap, type StepIntent } from './logic';
 import { castLines, pickCaster, spellCost, spellFail, type SpellTarget } from './magic';
-import { BUILDING_NAMES } from './names';
+import { buildingInline } from './names';
 import type { Step } from './queue';
 
 export type PickMode = { type: 'cast'; spell: SpellKind } | { type: 'repair' };
@@ -44,18 +45,26 @@ export function judgeCast(spell: SpellKind, under: readonly SpellTarget[], units
   };
 }
 
-export const costText = (c: { gold: number; wood: number }): string =>
-  [c.gold ? `${c.gold} kultaa` : '', c.wood ? `${c.wood} puuta` : ''].filter(Boolean).join(' ja ') || 'ei maksa mitään';
+export const costText = (c: { gold: number; wood: number }): string => {
+  const fi = getLang() === 'fi';
+  return [
+    c.gold ? `${c.gold} ${fi ? 'kultaa' : 'gold'}` : '',
+    c.wood ? `${c.wood} ${fi ? 'puuta' : 'wood'}` : '',
+  ].filter(Boolean).join(fi ? ' ja ' : ' and ') || (fi ? 'ei maksa mitään' : 'free');
+};
 
 /** Varojen puute vain kerrotaan: peli päättää, veloitetaanko korjaus vähitellen. */
 export function judgeRepair(b: BuildingView | null, r: Resources): Verdict {
   const say = (text: string, bad: boolean): Verdict => ({ lines: [{ text, bad }], intent: null, aim: null });
-  if (!b) return say('Osoita omaa vaurioitunutta rakennusta', false);
-  if (b.progress < 1) return say('Rakennus on kesken. Paina Auta rakentamaan.', true);
-  if (!isDamaged(b)) return say('Tämä rakennus on ehjä', true);
+  if (!b) return say(tr('Point at a damaged friendly building', 'Osoita omaa vaurioitunutta rakennusta'), false);
+  if (b.progress < 1) return say(tr('Building is under construction. Press Help build.', 'Rakennus on kesken. Paina Auta rakentamaan.'), true);
+  if (!isDamaged(b)) return say(tr('This building is undamaged', 'Tämä rakennus on ehjä'), true);
   const cost = repairCost(b), lack = shortage(r, cost);
+  const line = getLang() === 'fi'
+    ? `Korjaa ${buildingInline(b.kind)}: noin ${costText(cost)}`
+    : `Repair ${buildingInline(b.kind)}: about ${costText(cost)}`;
   return {
-    lines: [{ text: `Korjaa ${BUILDING_NAMES[b.kind].toLowerCase()}: noin ${costText(cost)}`, bad: false }, ...(lack ? [{ text: lack.text, bad: true }] : [])],
+    lines: [{ text: line, bad: false }, ...(lack ? [{ text: lack.text, bad: true }] : [])],
     intent: { type: 'repair', buildingId: b.id, at: footprintCenter(b) }, aim: null,
   };
 }

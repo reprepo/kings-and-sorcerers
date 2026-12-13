@@ -1,5 +1,8 @@
 // Pienet parannukset (docs/VAIHE3.md): työläisten pako, rakennusten korjaaminen ja ryhmän pysyminen koossa.
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { BUILDINGS, REPAIR } from '../src/sim/data';
 import { T, TPS, idx, type CommandSpec } from '../src/sim/types';
 import { rectDist } from '../src/sim/places';

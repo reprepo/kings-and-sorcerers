@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { syncHoldings } from '../src/sim/belief';
 import { canTrain, train } from '../src/sim/buildings';
 import { MINI_RADIUS } from '../src/sim/data';

@@ -1,4 +1,5 @@
 // Alun ohjaus: yksi lyhyt tavoite kerrallaan. Puhdas logiikka, ei DOMia.
+import { getLang } from '../i18n';
 import { BUILDINGS, isMain } from '../sim/data';
 import type { BuildingKind, GameView } from '../sim/types';
 import { isSoldier, ownOnly } from './logic';
@@ -26,32 +27,65 @@ export function goalIndex(v: Info, reached: number): number {
 }
 
 export function goalText(v: Info, i: number): Goal {
+  const fi = getLang() === 'fi';
   switch (i) {
     case 0: {
       const site = v.buildings.find((b) => isMain(b.kind));
-      const how = !site ? 'Paina alhaalta vasemmalta Town hall ja klikkaa sitten paikka kartalta.'
-        : site.builders > 0 ? 'Rakennus on tekeillä. Kuninkaan pitää pysyä paikalla, kunnes se on valmis.'
-          : 'Rakentaminen on kesken. Valitse kuningas ja paina Auta rakentamaan.';
-      return { title: 'Rakenna town hall kaivoksen viereen', how };
+      if (fi) {
+        const how = !site ? 'Paina alhaalta vasemmalta Päärakennus ja klikkaa sitten paikka kartalta.'
+          : site.builders > 0 ? 'Rakennus on tekeillä. Kuninkaan pitää pysyä paikalla, kunnes se on valmis.'
+            : 'Rakentaminen on kesken. Valitse kuningas ja paina Auta rakentamaan.';
+        return { title: 'Rakenna päärakennus kaivoksen viereen', how };
+      }
+      const how = !site ? 'Click Town hall at the bottom left, then click a spot on the map.'
+        : site.builders > 0 ? 'Under construction. The king must stay there until it is finished.'
+          : 'Construction is paused. Select the king and click Help build.';
+      return { title: 'Build a town hall next to a gold mine', how };
     }
-    case 1: return { title: 'Kouluta työläisiä', how: 'Klikkaa town hallia ja paina Työläinen. Uudet työläiset hakevat kultaa itse.' };
+    case 1:
+      return fi
+        ? { title: 'Kouluta työläisiä', how: 'Klikkaa päärakennusta ja paina Työläinen. Uudet työläiset hakevat kultaa itse.' }
+        : { title: 'Train workers', how: 'Click the town hall and press Worker. New workers gather gold automatically.' };
     case 2: {
       const need = (['farm', 'barracks'] as const).filter((k) => !v.buildings.some((b) => b.kind === k)).map((k) => BUILDINGS[k].cost.wood);
-      const how = !need.length ? 'Odota, että rakennukset valmistuvat. Useampi työläinen rakentaa nopeammin.'
-        : v.resources.wood < Math.min(...need) ? 'Tarvitset puuta. Valitse työläinen ja paina Hae puuta.'
-          : 'Valitse työläinen ja paina Maatila tai Parakit. Maatila tuo lisää ruokaa.';
-      return { title: 'Rakenna maatila ja parakit', how };
+      if (fi) {
+        const how = !need.length ? 'Odota, että rakennukset valmistuvat. Useampi työläinen rakentaa nopeammin.'
+          : v.resources.wood < Math.min(...need) ? 'Tarvitset puuta. Valitse työläinen ja paina Hae puuta.'
+            : 'Valitse työläinen ja paina Maatila tai Parakit. Maatila tuo lisää ruokaa.';
+        return { title: 'Rakenna maatila ja parakit', how };
+      }
+      const how = !need.length ? 'Wait for the buildings to finish. More workers build faster.'
+        : v.resources.wood < Math.min(...need) ? 'You need wood. Select a worker and press Gather wood.'
+          : 'Select a worker and press Farm or Barracks. A farm adds more food.';
+      return { title: 'Build a farm and barracks', how };
     }
-    case 3: return { title: 'Kouluta sotilaita', how: 'Klikkaa parakkeja ja paina jotakin sotilasta, esimerkiksi Miekkamies.' };
-    case 4: return {
-      title: 'Rakenna blacksmith tai torneja', optional: true,
-      how: 'Valitse työläinen ja avaa Kehitys tai Puolustus. Blacksmith parantaa aseita, ja tornit suojaavat tukikohtaa.',
-    };
+    case 3:
+      return fi
+        ? { title: 'Kouluta sotilaita', how: 'Klikkaa parakkeja ja paina jotakin sotilasta, esimerkiksi Miekkamies.' }
+        : { title: 'Train soldiers', how: 'Click the barracks and press a soldier, such as Swordsman.' };
+    case 4:
+      return fi
+        ? {
+          title: 'Rakenna sepän paja tai torneja', optional: true,
+          how: 'Valitse työläinen ja avaa Kehitys tai Puolustus. Sepän paja parantaa aseita, ja tornit suojaavat tukikohtaa.',
+        }
+        : {
+          title: 'Build a blacksmith or towers', optional: true,
+          how: 'Select a worker and open Tech or Defense. The blacksmith upgrades weapons, and towers protect your base.',
+        };
     case 5: {
-      const need = !ready(v, 'blacksmith') ? 'Rakenna ensin blacksmith ja sitten mana fountain. Molemmat ovat Kehitys-välilehdellä.'
-        : !ready(v, 'manaFountain') ? 'Valitse työläinen, avaa Kehitys ja paina Mana fountain.' : 'Klikkaa mana fountainia ja paina Sorcerer.';
-      return { title: 'Kouluta sorcerer', optional: true, how: `${need} Sorcerer voi ottaa vihollisen scoutin tai lähetin hallintaansa.` };
+      if (fi) {
+        const need = !ready(v, 'blacksmith') ? 'Rakenna ensin sepän paja ja sitten taian pyhäkkö. Molemmat ovat Kehitys-välilehdellä.'
+          : !ready(v, 'manaFountain') ? 'Valitse työläinen, avaa Kehitys ja paina Taian pyhäkkö.' : 'Klikkaa taian pyhäkköä ja paina Velho.';
+        return { title: 'Kouluta velho', optional: true, how: `${need} Velho voi ottaa vihollisen tiedustelijan tai lähetin hallintaansa.` };
+      }
+      const need = !ready(v, 'blacksmith') ? 'First build a blacksmith and then a magical sanctum. Both are in the Tech tab.'
+        : !ready(v, 'manaFountain') ? 'Select a worker, open Tech, and press Magical sanctum.' : 'Click the magical sanctum and press Sorcerer.';
+      return { title: 'Train a sorcerer', optional: true, how: `${need} A sorcerer can mind-control an enemy scout or messenger.` };
     }
-    default: return { title: 'Etsi vihollisen kuningas', how: 'Kouluta scout ja lähetä se tutkimaan karttaa. Voitat, kun vihollisen kuningas kuolee.' };
+    default:
+      return fi
+        ? { title: 'Etsi vihollisen kuningas', how: 'Kouluta tiedustelija ja lähetä se tutkimaan karttaa. Voitat, kun vihollisen kuningas kuolee.' }
+        : { title: 'Find the enemy king', how: 'Train a scout and send them to explore the map. You win when the enemy king dies.' };
   }
 }

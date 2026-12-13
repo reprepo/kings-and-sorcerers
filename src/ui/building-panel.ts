@@ -1,4 +1,5 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
+import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, QUEUE_MAX, isBuildingUpgrade } from '../sim/data';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind } from '../sim/types';
 import { h, setAttr, setText, show } from './dom';
@@ -18,15 +19,27 @@ export interface BuildingState {
   problem(kind: ProductKind): Shortage | null;
 }
 
-const VERBS: Partial<Record<BuildingKind, string>> = { main: 'Kouluta tai päivitä', fortress: 'Kouluta tai päivitä', blacksmith: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' };
+const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
+  { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
+  { main: 'Kouluta tai päivitä', fortress: 'Kouluta tai päivitä', blacksmith: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' },
+);
 /** Valmiin rakennuksen selitys, jos se on lyhyempi kuin rakennusvalikossa. Tyhjä = ei selitystä. */
-const NOTES: Partial<Record<BuildingKind, string>> = {
-  main: 'Tuo 10 ruokaa. Kulta ja puu tuodaan tänne.',
-  fortress: 'Tuo 10 ruokaa, laajempi näkökenttä. Kulta ja puu tuodaan tänne.',
-  castle: 'Tuo 10 ruokaa, laajin näkökenttä. Ampuu nuolia 8 ruudun päähän.',
-  barracks: '', blacksmith: '', workshop: '', archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä.',
-  lumberMill: 'Myös tänne voi tuoda puuta.', wall: 'Estää kaikkien kulun.', gate: 'Vain omat joukkosi pääsevät läpi.',
-};
+const NOTES: Partial<Record<BuildingKind, string>> = localizedRecord(
+  {
+    main: 'Provides 10 food. Gold and wood are delivered here.',
+    fortress: 'Provides 10 food, wider sight. Gold and wood are delivered here.',
+    castle: 'Provides 10 food, widest sight. Shoots arrows 8 tiles away.',
+    barracks: '', blacksmith: '', workshop: '', archerTower: 'Automatically shoots 7 tiles away, including flying units.',
+    lumberMill: 'Wood can also be delivered here.', wall: 'Blocks everyone.', gate: 'Only your own units can pass through.',
+  },
+  {
+    main: 'Tuo 10 ruokaa. Kulta ja puu tuodaan tänne.',
+    fortress: 'Tuo 10 ruokaa, laajempi näkökenttä. Kulta ja puu tuodaan tänne.',
+    castle: 'Tuo 10 ruokaa, laajin näkökenttä. Ampuu nuolia 8 ruudun päähän.',
+    barracks: '', blacksmith: '', workshop: '', archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä.',
+    lumberMill: 'Myös tänne voi tuoda puuta.', wall: 'Estää kaikkien kulun.', gate: 'Vain omat joukkosi pääsevät läpi.',
+  },
+);
 
 export class BuildingPanel {
   readonly el: HTMLElement;
@@ -53,7 +66,7 @@ export class BuildingPanel {
       this.pictures.set(k, productPicture(k, faction));
     }
     this.shop = new Shop(wares, (k) => act.train(this.id, k));
-    const queue = h('div', { class: 'jono', role: 'group', 'aria-label': 'Jono' });
+    const queue = h('div', { class: 'jono', role: 'group', 'aria-label': tr('Queue', 'Jono') });
     for (let i = 0; i < QUEUE_MAX; i++) {
       const bar = h('b'), name = h('span', { class: 'nimi' });
       const el = h('button', { type: 'button', onclick: () => act.cancelTrain(this.id, i) }, name, h('i', {}, bar));
@@ -62,7 +75,7 @@ export class BuildingPanel {
     }
     this.making.append(this.verb, this.shop.el, this.shop.detail, this.queueTitle, queue);
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp);
-    this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': 'Valittu rakennus', hidden: true },
+    this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),
       this.site, this.note, this.making);
   }
@@ -70,6 +83,7 @@ export class BuildingPanel {
   update(s: BuildingState | null): void {
     show(this.el, s !== null);
     if (!s) return;
+    const fi = getLang() === 'fi';
     const b = s.building;
     this.id = b.id;
     setText(this.title, BUILDING_NAMES[b.kind]);
@@ -80,10 +94,15 @@ export class BuildingPanel {
     const ready = b.progress >= 1;
     show(this.site, !ready);
     const part = Math.floor(b.progress * 100);
-    setText(this.siteText, `Rakennettu ${part} %. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'rakentaja' : 'rakentajaa'} työssä.` : 'Kukaan ei rakenna nyt.'));
+    setText(this.siteText, fi
+      ? `Rakennettu ${part} %. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'rakentaja' : 'rakentajaa'} työssä.` : 'Kukaan ei rakenna nyt.')
+      : `Built ${part}%. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'builder' : 'builders'} working.` : 'No one is building right now.'));
     setAttr(this.siteBar, 'style', `width:${part}%`);
     show(this.siteHelp, !b.builders);
-    setText(this.siteHelp, 'Valitse työläinen tai kuningas ja paina Auta rakentamaan. Voit myös klikata työmaata hiiren oikealla.');
+    setText(this.siteHelp, tr(
+      'Select a worker or the king and press Help build. You can also right-click the site.',
+      'Valitse työläinen tai kuningas ja paina Auta rakentamaan. Voit myös klikata työmaata hiiren oikealla.',
+    ));
 
     const kinds = productsOf(b.kind, s.town.faction);
     show(this.making, ready && kinds.length > 0);
@@ -92,16 +111,22 @@ export class BuildingPanel {
     setText(this.note, note);
     if (!ready || !kinds.length) return;
 
-    setText(this.verb, (VERBS[b.kind] ?? 'Kouluta')
-      + (b.kind === 'blacksmith' && s.town.upgrades.weapons + s.town.upgrades.armor > 0 ? `. Nyt aseet ovat tasolla ${s.town.upgrades.weapons} ja haarniskat tasolla ${s.town.upgrades.armor}.` : ''));
+    const upgradesNote = b.kind === 'blacksmith' && s.town.upgrades.weapons + s.town.upgrades.armor > 0
+      ? (fi
+        ? `. Nyt aseet ovat tasolla ${s.town.upgrades.weapons} ja haarniskat tasolla ${s.town.upgrades.armor}.`
+        : `. Currently weapons level ${s.town.upgrades.weapons} and armor level ${s.town.upgrades.armor}.`)
+      : '';
+    setText(this.verb, (VERBS[b.kind] ?? tr('Train', 'Kouluta')) + upgradesNote);
     this.shop.update(new Map(kinds.map((k): [ProductKind, Offer] => {
       const info = productInfo(s.town, k);
       return [k, {
         cost: info?.cost ?? { gold: 0, wood: 0 }, food: info?.food ?? 0, seconds: info?.seconds ?? 0, problem: s.problem(k),
-        ...(isUpgrade(k) && info ? { name: `${productName(k)}, taso\u00a0${info.level}` } : {}),
+        ...(isUpgrade(k) && info ? { name: `${productName(k)}, ${tr('lvl', 'taso')}\u00a0${info.level}` } : {}),
       }];
     })));
-    setText(this.queueTitle, b.queue.length ? 'Jono. Klikkaus peruu ja palauttaa hinnan.' : 'Jono on tyhjä');
+    setText(this.queueTitle, b.queue.length
+      ? tr('Queue. Click to cancel and refund.', 'Jono. Klikkaus peruu ja palauttaa hinnan.')
+      : tr('Queue is empty', 'Jono on tyhjä'));
     const slots = b.kind === 'archerTower' || b.queue.some((q) => isBuildingUpgrade(q.kind)) ? b.queue.length : QUEUE_MAX; // päivityksen aikana jonoon ei mahdu muuta
     show(this.queueTitle, slots > 0);
     this.slots.forEach((slot, i) => {
@@ -115,8 +140,8 @@ export class BuildingPanel {
         const pic = q && this.pictures.get(q.kind)?.cloneNode(true);
         slot.name.replaceChildren(...(pic ? [pic] : q ? [productName(q.kind)] : []));
       }
-      const what = q && `Peru: ${productName(q.kind)}. Hinta palautetaan.`;
-      setAttr(slot.el, 'title', what ?? ''); setAttr(slot.el, 'aria-label', what ?? 'Tyhjä paikka');
+      const what = q && (fi ? `Peru: ${productName(q.kind)}. Hinta palautetaan.` : `Cancel: ${productName(q.kind)}. Cost is refunded.`);
+      setAttr(slot.el, 'title', what ?? ''); setAttr(slot.el, 'aria-label', what ?? tr('Empty slot', 'Tyhjä paikka'));
       show(slot.bar.parentElement!, !!q && i === 0);
       setAttr(slot.bar, 'style', `width:${q ? Math.round(q.progress * 100) : 0}%`);
     });

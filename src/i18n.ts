@@ -1,0 +1,685 @@
+// Kielituki (englanti ja suomi). Ei DOM-riippuvuuksia: toimii selaimessa, palvelimella ja testeissä.
+import { T, type BuildingKind, type Faction, type MapSizeKey, type ProductKind, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind } from './sim/types';
+
+export type Lang = 'en' | 'fi';
+export const DEFAULT_LANG: Lang = 'en';
+export const LANGUAGES: readonly { value: Lang; label: string }[] = [
+  { value: 'en', label: 'English' },
+  { value: 'fi', label: 'Suomi' },
+];
+
+let currentLang: Lang = DEFAULT_LANG;
+const listeners = new Set<(lang: Lang) => void>();
+
+export function getLang(): Lang { return currentLang; }
+
+export function setLang(lang: Lang): void {
+  if (typeof document !== 'undefined') document.documentElement.lang = lang;
+  if (currentLang === lang) return;
+  currentLang = lang;
+  for (const fn of [...listeners]) fn(lang);
+}
+
+export function onLangChange(fn: (lang: Lang) => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+/** Valitsee arvon nykyisen (tai annetun) kielen mukaan. */
+export const tr = <V>(en: V, fi: V, lang: Lang = currentLang): V => (lang === 'fi' ? fi : en);
+
+/** Dynaaminen sanakirja, joka palauttaa nykyisen kielen arvon. Säilyttää yhteensopivuuden suorien vakioiden kanssa. */
+export function localizedRecord<K extends string | number, V>(en: Record<K, V>, fi: Record<K, V>): Record<K, V> {
+  return new Proxy(en, {
+    get(_target, prop, receiver) {
+      const src = currentLang === 'fi' ? fi : en;
+      return Reflect.get(src, prop, receiver);
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const src = currentLang === 'fi' ? fi : en;
+      return Reflect.getOwnPropertyDescriptor(src, prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(currentLang === 'fi' ? fi : en);
+    },
+    has(_target, prop) {
+      return prop in (currentLang === 'fi' ? fi : en);
+    },
+  });
+}
+
+export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+// ---- Yhteiset pelin nimet ----
+
+export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
+  commander: ['king', 'kings'],
+  minicommander: ['minicommander', 'minicommanders'],
+  worker: ['worker', 'workers'],
+  scout: ['scout', 'scouts'],
+  messenger: ['messenger', 'messengers'],
+  swordsman: ['swordsman', 'swordsmen'],
+  spearman: ['spearman', 'spearmen'],
+  archer: ['archer', 'archers'],
+  cavalry: ['cavalry', 'cavalry'],
+  catapult: ['catapult', 'catapults'],
+  giant: ['giant', 'giants'],
+  flyingWagon: ['flying wagon', 'flying wagons'],
+  spy: ['spy', 'spies'],
+  mole: ['M.O.L.E', 'M.O.L.E.s'],
+  sorcerer: ['sorcerer', 'sorcerers'],
+  decoy: ['decoy', 'decoys'],
+};
+
+export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
+  commander: ['kuningas', 'kuningasta'],
+  minicommander: ['minikomentaja', 'minikomentajaa'],
+  worker: ['työläinen', 'työläistä'],
+  scout: ['tiedustelija', 'tiedustelijaa'],
+  messenger: ['lähetti', 'lähettiä'],
+  swordsman: ['miekkamies', 'miekkamiestä'],
+  spearman: ['keihäsmies', 'keihäsmiestä'],
+  archer: ['jousimies', 'jousimiestä'],
+  cavalry: ['ratsumies', 'ratsumiestä'],
+  catapult: ['katapultti', 'katapulttia'],
+  giant: ['jätti', 'jättiä'],
+  flyingWagon: ['lentävä vaunu', 'lentävää vaunua'],
+  spy: ['vakooja', 'vakoojaa'],
+  mole: ['M.O.L.E', 'M.O.L.E:a'],
+  sorcerer: ['velho', 'velhoa'],
+  decoy: ['valejoukko', 'valejoukkoa'],
+};
+
+export const unitName = (k: UnitKind, many = false, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? UNIT_NAMES_FI : UNIT_NAMES_EN)[k][many ? 1 : 0];
+
+export const BUILDING_NAMES_EN: Record<BuildingKind, string> = {
+  main: 'Town hall',
+  fortress: 'Fortress',
+  castle: 'Castle',
+  barracks: 'Barracks',
+  farm: 'Farm',
+  lumberMill: 'Lumber mill',
+  blacksmith: 'Blacksmith',
+  workshop: 'Workshop',
+  manaFountain: 'Magical sanctum',
+  futuristicTech: 'Technologia futuristica',
+  scoutTower: 'Scout tower',
+  archerTower: 'Archer tower',
+  cannonTower: 'Cannon tower',
+  wall: 'Wall',
+  gate: 'Gate',
+};
+
+export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
+  main: 'Päärakennus',
+  fortress: 'Linnoitus',
+  castle: 'Linna',
+  barracks: 'Parakit',
+  farm: 'Maatila',
+  lumberMill: 'Saha',
+  blacksmith: 'Sepän paja',
+  workshop: 'Työpaja',
+  manaFountain: 'Taian pyhäkkö',
+  futuristicTech: 'Technologia futuristica',
+  scoutTower: 'Tähystystorni',
+  archerTower: 'Jousitorni',
+  cannonTower: 'Tykkitorni',
+  wall: 'Muuri',
+  gate: 'Portti',
+};
+
+export const buildingName = (k: BuildingKind, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? BUILDING_NAMES_FI : BUILDING_NAMES_EN)[k];
+
+/** Rakennuksen nimi lauseen keskellä: erisnimi Technologia futuristica säilyttää ison alkukirjaimen. */
+export const buildingInline = (k: BuildingKind, lang: Lang = currentLang): string => {
+  const n = buildingName(k, lang);
+  return k === 'futuristicTech' ? n : n.toLowerCase();
+};
+
+const NEEDED_FI: Record<BuildingKind, string> = {
+  main: 'päärakennuksen',
+  fortress: 'linnoituksen',
+  castle: 'linnan',
+  barracks: 'parakit',
+  farm: 'maatilan',
+  lumberMill: 'sahan',
+  blacksmith: 'sepän pajan',
+  workshop: 'työpajan',
+  manaFountain: 'taian pyhäkön',
+  futuristicTech: 'Technologia futuristican',
+  scoutTower: 'tähystystornin',
+  archerTower: 'jousitornin',
+  cannonTower: 'tykkitornin',
+  wall: 'muurin',
+  gate: 'portin',
+};
+
+export const requiresBuildingText = (b: BuildingKind, lang: Lang = currentLang): string =>
+  lang === 'fi' ? `Vaatii ${NEEDED_FI[b]}` : `Requires ${buildingInline(b, 'en')}`;
+
+const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
+  main: ['päärakennus', 'päärakennusta'],
+  fortress: ['linnoitus', 'linnoitusta'],
+  castle: ['linna', 'linnaa'],
+  barracks: ['parakit', 'parakkia'],
+  farm: ['maatila', 'maatilaa'],
+  lumberMill: ['saha', 'sahaa'],
+  blacksmith: ['sepän paja', 'sepän pajaa'],
+  workshop: ['työpaja', 'työpajaa'],
+  manaFountain: ['taian pyhäkkö', 'taian pyhäkköä'],
+  futuristicTech: ['Technologia futuristica', 'Technologia futuristicaa'],
+  scoutTower: ['tähystystorni', 'tähystystornia'],
+  archerTower: ['jousitorni', 'jousitornia'],
+  cannonTower: ['tykkitorni', 'tykkitornia'],
+  wall: ['muuri', 'muuria'],
+  gate: ['portti', 'porttia'],
+};
+
+const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
+  main: ['town hall', 'town halls'],
+  fortress: ['fortress', 'fortresses'],
+  castle: ['castle', 'castles'],
+  barracks: ['barracks', 'barracks'],
+  farm: ['farm', 'farms'],
+  lumberMill: ['lumber mill', 'lumber mills'],
+  blacksmith: ['blacksmith', 'blacksmiths'],
+  workshop: ['workshop', 'workshops'],
+  manaFountain: ['magical sanctum', 'magical sanctums'],
+  futuristicTech: ['Technologia futuristica', 'Technologia futuristica'],
+  scoutTower: ['scout tower', 'scout towers'],
+  archerTower: ['archer tower', 'archer towers'],
+  cannonTower: ['cannon tower', 'cannon towers'],
+  wall: ['wall', 'walls'],
+  gate: ['gate', 'gates'],
+};
+
+export const SPELL_NAMES_EN: Record<SpellKind, string> = {
+  mindControl: 'Mind control',
+  veil: 'Weak invisibility',
+  cloak: 'Strong invisibility',
+  fireball: 'Fireball',
+};
+
+export const SPELL_NAMES_FI: Record<SpellKind, string> = {
+  mindControl: 'Mielenhallinta',
+  veil: 'Heikko näkymättömyys',
+  cloak: 'Vahva näkymättömyys',
+  fireball: 'Tulipallo',
+};
+
+export const FACTION_NAMES_COMMON: Record<Faction, string> = { brute: 'Brute', noble: 'Noble' };
+
+export const UPGRADE_NAMES_EN: Record<UpgradeKind, string> = { weapons: 'Weapons', armor: 'Armor' };
+export const UPGRADE_NAMES_FI: Record<UpgradeKind, string> = { weapons: 'Aseet', armor: 'Haarniskat' };
+
+export const TERRAIN_NAMES_EN: Record<number, string> = {
+  [T.GRASS]: 'Grass', [T.FOREST]: 'Forest', [T.MOUNTAIN]: 'Mountain',
+  [T.WATER]: 'Water', [T.BRIDGE]: 'Bridge', [T.UNKNOWN]: 'Blank',
+};
+export const TERRAIN_NAMES_FI: Record<number, string> = {
+  [T.GRASS]: 'Ruoho', [T.FOREST]: 'Metsä', [T.MOUNTAIN]: 'Vuori',
+  [T.WATER]: 'Vesi', [T.BRIDGE]: 'Silta', [T.UNKNOWN]: 'Tyhjä',
+};
+
+const GROUND_PART_FI: Record<number, string> = {
+  [T.GRASS]: 'ruohoa', [T.FOREST]: 'metsää', [T.MOUNTAIN]: 'vuorta',
+  [T.WATER]: 'vettä', [T.BRIDGE]: 'siltaa', [T.UNKNOWN]: 'tyhjää',
+};
+const GROUND_LOWER_EN: Record<number, string> = {
+  [T.GRASS]: 'grass', [T.FOREST]: 'forest', [T.MOUNTAIN]: 'mountain',
+  [T.WATER]: 'water', [T.BRIDGE]: 'bridge', [T.UNKNOWN]: 'blank',
+};
+
+export const SPEED_LABELS_EN: Record<number, string> = { 0.5: 'Slow', 1: 'Normal', 1.5: 'Fast', 2: 'Very fast' };
+export const SPEED_LABELS_FI: Record<number, string> = { 0.5: 'Hidas', 1: 'Normaali', 1.5: 'Nopea', 2: 'Hyvin nopea' };
+export const speedLabel = (v: number, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? SPEED_LABELS_FI : SPEED_LABELS_EN)[v] ?? `${v}×`;
+
+export const MAP_SIZE_NAMES_EN: Record<MapSizeKey, string> = {
+  small: 'Small', medium: 'Medium', large: 'Large', huge: 'Very large', massive: 'Massive',
+};
+export const MAP_SIZE_NAMES_FI: Record<MapSizeKey, string> = {
+  small: 'Pieni', medium: 'Keskikoko', large: 'Suuri', huge: 'Hyvin suuri', massive: 'Massiivinen',
+};
+
+export const TEAM_SPAWN_NAMES_EN: Record<TeamSpawnMode, string> = {
+  sides: 'Teams on opposite sides', random: 'Random spawns',
+};
+export const TEAM_SPAWN_NAMES_FI: Record<TeamSpawnMode, string> = {
+  sides: 'Tiimit omilla puolillaan', random: 'Satunnaiset paikat',
+};
+
+export const SPECTATOR_MODE_NAMES_EN: Record<SpectatorMode, string> = {
+  omniscient: 'Full map', own: 'Own map', follow: 'Player view',
+};
+export const SPECTATOR_MODE_NAMES_FI: Record<SpectatorMode, string> = {
+  omniscient: 'Koko kartta', own: 'Oma kartta', follow: 'Pelaajan näkymä',
+};
+
+export const STANCE_LABELS_EN: Record<Stance, { label: string; key: string; help: string }> = {
+  fireAtWill: { label: 'Fire at will', key: 'V', help: 'Attacks any nearby enemy and helps nearby allies.' },
+  whenAttacked: { label: 'Attack when attacked', key: 'B', help: 'Only fights back against attackers.' },
+  dontAttack: { label: "Don't attack", key: 'N', help: 'Does not fight.' },
+};
+export const STANCE_LABELS_FI: Record<Stance, { label: string; key: string; help: string }> = {
+  fireAtWill: { label: 'Hyökkää vapaasti', key: 'V', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
+  whenAttacked: { label: 'Puolustaudu', key: 'B', help: 'Lyö takaisin vain sitä, joka löi.' },
+  dontAttack: { label: 'Älä hyökkää', key: 'N', help: 'Ei taistele.' },
+};
+
+export const STRENGTH_LABELS_EN: Record<Strength, { label: string; key: string; help: string }> = {
+  1: { label: 'Normal', key: 'Z', help: 'Stance and fight mode can stop the unit on the way.' },
+  2: { label: 'Strong', key: 'X', help: 'Only fight mode stops the unit on the way, not stance.' },
+  3: { label: 'Absolute', key: 'C', help: 'Never stops to fight on the way for any reason.' },
+};
+export const STRENGTH_LABELS_FI: Record<Strength, { label: string; key: string; help: string }> = {
+  1: { label: 'Normaali', key: 'Z', help: 'Käytöstila ja taistelutila pysäyttävät matkalla.' },
+  2: { label: 'Voimakas', key: 'X', help: 'Vain taistelutila pysäyttää matkalla, käytöstila ei.' },
+  3: { label: 'Ehdoton', key: 'C', help: 'Ei pysähdy matkalla taistelemaan mistään syystä.' },
+};
+
+// ---- Verkkovirheet ----
+
+export type NetErrorKey =
+  | 'badMessage' | 'noRoom' | 'full' | 'started' | 'gone' | 'tooMany' | 'slow' | 'notAllowed' | 'failed'
+  | 'replaced' | 'flood' | 'noConnect' | 'lost' | 'outdated' | 'hostClosed';
+
+const NET_ERRORS_EN: Record<NetErrorKey, string> = {
+  badMessage: 'The server could not understand the message.',
+  noRoom: 'No room found with that code. Check the code.',
+  full: 'The room is full.',
+  started: 'A match is already in progress in this room.',
+  gone: 'The room no longer exists.',
+  tooMany: 'The server has too many rooms right now. Try again later.',
+  slow: 'You are sending commands too fast, so some were skipped.',
+  notAllowed: 'That cannot be done right now.',
+  failed: 'Could not start the match.',
+  replaced: 'The game was opened in another window.',
+  flood: 'The server closed the connection due to too many messages.',
+  noConnect: 'Could not connect to the server.',
+  lost: 'Connection to the server was lost.',
+  outdated: 'The game has been updated. Reload the page.',
+  hostClosed: 'The host closed the room.',
+};
+
+const NET_ERRORS_FI: Record<NetErrorKey, string> = {
+  badMessage: 'Palvelin ei ymmärtänyt viestiä.',
+  noRoom: 'Tällä koodilla ei löydy huonetta. Tarkista koodi.',
+  full: 'Huone on täynnä.',
+  started: 'Huoneessa on jo ottelu käynnissä.',
+  gone: 'Huonetta ei enää ole.',
+  tooMany: 'Palvelimella on jo liian monta huonetta. Yritä myöhemmin uudestaan.',
+  slow: 'Lähetät käskyjä liian nopeasti, joten osa jäi tekemättä.',
+  notAllowed: 'Tätä ei voi tehdä nyt.',
+  failed: 'Ottelua ei voitu aloittaa.',
+  replaced: 'Peli avattiin toisessa ikkunassa.',
+  flood: 'Palvelin katkaisi yhteyden liian monen viestin takia.',
+  noConnect: 'Palvelimeen ei saada yhteyttä.',
+  lost: 'Yhteys palvelimeen katkesi.',
+  outdated: 'Peli on päivittynyt. Lataa sivu uudestaan.',
+  hostClosed: 'Huoneen luoja sulki huoneen.',
+};
+
+export const netErrorText = (key: NetErrorKey, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? NET_ERRORS_FI : NET_ERRORS_EN)[key];
+
+const NET_ERROR_BY_TEXT = new Map<string, NetErrorKey>([
+  ...(Object.entries(NET_ERRORS_FI) as [NetErrorKey, string][]).map(([k, v]): [string, NetErrorKey] => [v, k]),
+  ...(Object.entries(NET_ERRORS_EN) as [NetErrorKey, string][]).map(([k, v]): [string, NetErrorKey] => [v, k]),
+]);
+
+export function translateNetError(raw: string, lang: Lang = currentLang): string {
+  const k = NET_ERROR_BY_TEXT.get(raw);
+  return k ? netErrorText(k, lang) : raw;
+}
+
+// ---- Simulaation lokiviestit ----
+
+export type LogMsg =
+  | { k: 'openingScout' }
+  | { k: 'playerEliminated'; name: string }
+  | { k: 'victory' }
+  | { k: 'defeat' }
+  | { k: 'courierSent'; query: boolean }
+  | { k: 'kingOnlyMain' }
+  | { k: 'needBuilding'; building: BuildingKind }
+  | { k: 'cantBuildThere' }
+  | { k: 'donated'; what: 'gold' | 'wood'; amount: number }
+  | { k: 'receivedDonation'; what: 'gold' | 'wood'; amount: number }
+  | { k: 'allyKingFell' }
+  | { k: 'kingFellSpectateAlly' }
+  | { k: 'kingFellEliminated' }
+  | { k: 'unitLost'; kind: UnitKind; machine: boolean }
+  | { k: 'pathBlocked'; who: 'commander' | 'minicommander' | 'unit' }
+  | { k: 'controlEnded' }
+  | { k: 'sketchReturned'; kind: UnitKind; newMarks: number }
+  | { k: 'kingAttacked' }
+  | { k: 'enemiesNearBase' }
+  | { k: 'enemiesNearKing' }
+  | { k: 'enemyBuildingDestroyed'; what: BuildingKind }
+  | { k: 'wallBreached'; what: BuildingKind }
+  | { k: 'researched'; research: UpgradeKind; level: number }
+  | { k: 'spyExposed' }
+  | { k: 'buildingDone'; what: BuildingKind }
+  | { k: 'buildingDestroyed'; what: BuildingKind }
+  | { k: 'buildingAttacked'; what: BuildingKind }
+  | { k: 'mineDepleted'; big: boolean }
+  | { k: 'lackResource'; res: 'gold' | 'wood'; what: BuildingKind; gold: number; wood: number }
+  | { k: 'buildingRequires'; what: BuildingKind; need: BuildingKind }
+  | { k: 'siteOccupied' }
+  | { k: 'siteUnreachable' }
+  | { k: 'repairLack' }
+  | { k: 'manaLack' }
+  | { k: 'mindControlDecoy' }
+  | { k: 'mineFull'; big: boolean; cap: number }
+  | { k: 'mineEmpty'; big: boolean }
+  | { k: 'noTrees' }
+  | { k: 'courierLate' }
+  | { k: 'courierDelivered'; count: number }
+  | { k: 'courierReport'; state: UnitState; count: number; left: number }
+  | { k: 'courierLostUnits'; count: number };
+
+const COURIER_STATE_FI: Record<UnitState, [string, string]> = {
+  blocked: ['joukko oli pysähtynyt, reitti oli poikki', 'joukkoa oli pysähtynyt, reitti oli poikki'],
+  fighting: ['joukko oli taistelussa', 'joukkoa oli taistelussa'],
+  moving: ['joukko oli matkalla', 'joukkoa oli matkalla'],
+  idle: ['joukko oli paikallaan', 'joukkoa oli paikallaan'],
+};
+const COURIER_STATE_EN: Record<UnitState, [string, string]> = {
+  blocked: ['a unit was stopped, path blocked', 'units were stopped, path blocked'],
+  fighting: ['a unit was in combat', 'units were in combat'],
+  moving: ['a unit was on the move', 'units were on the move'],
+  idle: ['a unit was idle', 'units were idle'],
+};
+
+export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
+  const fi = lang === 'fi';
+  switch (m.k) {
+    case 'openingScout':
+      return fi
+        ? 'Yksi tiedustelija on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.'
+        : 'A scout is returning with a sketch. It will arrive once the town hall is built.';
+    case 'playerEliminated':
+      return fi ? `${m.name} on pudonnut ottelusta.` : `${m.name} has been eliminated.`;
+    case 'victory':
+      return fi ? 'Vihollisen kuningas on kaatunut. Voitto!' : 'The enemy king has fallen. Victory!';
+    case 'defeat':
+      return fi ? 'Kuningas on kaatunut. Tappio.' : 'Your king has fallen. Defeat.';
+    case 'courierSent':
+      return m.query
+        ? (fi ? 'Lähetti lähti kysymään tilannetta.' : 'A messenger went to check on your units.')
+        : (fi ? 'Lähetti lähti viemään käskyä.' : 'A messenger set off with your order.');
+    case 'kingOnlyMain':
+      return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
+    case 'needBuilding':
+      return fi
+        ? `Tarvitset ensin rakennuksen: ${buildingName(m.building, 'fi')}.`
+        : `You need another building first: ${buildingName(m.building, 'en')}.`;
+    case 'cantBuildThere':
+      return fi ? 'Siihen ei voi rakentaa.' : 'Cannot build there.';
+    case 'donated':
+      return fi
+        ? `Lahjoitit liittolaiselle ${m.amount} ${m.what === 'gold' ? 'kultaa' : 'puuta'}.`
+        : `You sent ${m.amount} ${m.what} to your ally.`;
+    case 'receivedDonation':
+      return fi
+        ? `Liittolainen lahjoitti sinulle ${m.amount} ${m.what === 'gold' ? 'kultaa' : 'puuta'}.`
+        : `Your ally sent you ${m.amount} ${m.what}.`;
+    case 'allyKingFell':
+      return fi
+        ? 'Liittolaisen kuningas kaatui. Hänen joukkonsa, rakennuksensa ja varansa siirtyivät sinulle.'
+        : "Your ally's king has fallen. Their units, buildings, and resources are now yours.";
+    case 'kingFellSpectateAlly':
+      return fi
+        ? 'Kuninkaasi kaatui. Olet nyt katsojana liittolaisesi puolella.'
+        : 'Your king has fallen. You are now spectating your ally.';
+    case 'kingFellEliminated':
+      return fi
+        ? 'Kuninkaasi on kaatunut. Putosit ottelusta.'
+        : 'Your king has fallen. You have been eliminated.';
+    case 'unitLost': {
+      const name = cap(unitName(m.kind, false, lang));
+      return fi
+        ? `${name} ${m.machine ? 'tuhoutui' : 'kaatui'}.`
+        : `${name} was ${m.machine ? 'destroyed' : 'slain'}.`;
+    }
+    case 'pathBlocked':
+      if (fi) {
+        return m.who === 'commander' ? 'Kuningas pysähtyi: reitti on poikki.'
+          : m.who === 'minicommander' ? 'Minikomentaja pysähtyi: reitti on poikki.'
+            : 'Joukko pysähtyi: reitti on poikki.';
+      }
+      return m.who === 'commander' ? 'King stopped: path is blocked.'
+        : m.who === 'minicommander' ? 'Minicommander stopped: path is blocked.'
+          : 'Unit stopped: path is blocked.';
+    case 'controlEnded':
+      return fi ? 'Yksikön hallinta päättyi.' : 'Mind control ended.';
+    case 'sketchReturned': {
+      const who = cap(unitName(m.kind, false, lang));
+      if (fi) {
+        const seen = m.newMarks === 0 ? '' : m.newMarks === 1 ? ' Siinä on yksi uusi vihollinen.' : ` Siinä on ${m.newMarks} uutta vihollista.`;
+        return `${who} palasi ja toi piirroksen.${seen}`;
+      }
+      const seen = m.newMarks === 0 ? '' : m.newMarks === 1 ? ' It shows 1 new enemy.' : ` It shows ${m.newMarks} new enemies.`;
+      return `${who} returned with a sketch.${seen}`;
+    }
+    case 'kingAttacked':
+      return fi ? 'Kuninkaan kimppuun on hyökätty!' : 'Your king is under attack!';
+    case 'enemiesNearBase':
+      return fi ? 'Tukikohdan lähellä näkyy vihollisia.' : 'Enemies spotted near your base.';
+    case 'enemiesNearKing':
+      return fi ? 'Kuninkaan lähellä näkyy vihollisia.' : 'Enemies spotted near your king.';
+    case 'enemyBuildingDestroyed':
+      return fi
+        ? `Vihollisen rakennus tuhoutui: ${buildingInline(m.what, 'fi')}.`
+        : `Enemy building destroyed: ${buildingInline(m.what, 'en')}.`;
+    case 'wallBreached':
+      return fi ? `${buildingName(m.what, 'fi')} murtui.` : `${buildingName(m.what, 'en')} breached.`;
+    case 'researched':
+      return fi
+        ? `${m.research === 'weapons' ? 'Aseiden' : 'Haarniskojen'} taso ${m.level} valmistui.`
+        : `${UPGRADE_NAMES_EN[m.research]} level ${m.level} complete.`;
+    case 'spyExposed':
+      return fi ? 'Vakooja paljastui!' : 'Spy was exposed!';
+    case 'buildingDone':
+      return fi
+        ? `${buildingName(m.what, 'fi')} ${m.what === 'barracks' ? 'valmistuivat' : 'valmistui'}.`
+        : `${buildingName(m.what, 'en')} complete.`;
+    case 'buildingDestroyed':
+      return fi
+        ? `${buildingName(m.what, 'fi')} ${m.what === 'barracks' ? 'tuhoutuivat' : 'tuhoutui'}.`
+        : `${buildingName(m.what, 'en')} destroyed.`;
+    case 'buildingAttacked':
+      return fi
+        ? `Vihollinen hyökkää rakennuksen kimppuun: ${buildingInline(m.what, 'fi')}.`
+        : `Enemy attacking building: ${buildingInline(m.what, 'en')}.`;
+    case 'mineDepleted':
+      return fi
+        ? (m.big ? 'Iso kultakaivos on ehtynyt.' : 'Kultakaivos on ehtynyt.')
+        : (m.big ? 'Large gold mine has been depleted.' : 'Gold mine has been depleted.');
+    case 'lackResource': {
+      const name = buildingName(m.what, lang);
+      if (fi) {
+        const plural = m.what === 'barracks';
+        return `${m.res === 'gold' ? 'Kulta' : 'Puu'} ei riitä. ${name} ${plural ? 'maksavat' : 'maksaa'} ${m.gold} kultaa ja ${m.wood} puuta.`;
+      }
+      return `Not enough ${m.res}. ${name} costs ${m.gold} gold and ${m.wood} wood.`;
+    }
+    case 'buildingRequires':
+      return fi
+        ? `${buildingName(m.what, 'fi')} vaatii ensin toisen rakennuksen: ${buildingName(m.need, 'fi')}.`
+        : `${buildingName(m.what, 'en')} requires another building first: ${buildingName(m.need, 'en')}.`;
+    case 'siteOccupied':
+      return fi ? 'Rakennuspaikka ei ole vapaa.' : 'Building site is not clear.';
+    case 'siteUnreachable':
+      return fi ? 'Rakentaja ei pääse rakennuspaikalle.' : 'Builder cannot reach the building site.';
+    case 'repairLack':
+      return fi ? 'Varat eivät riitä korjaukseen.' : 'Not enough resources to repair.';
+    case 'manaLack':
+      return fi ? 'Mana ei riitä loitsuun.' : 'Not enough mana to cast.';
+    case 'mindControlDecoy':
+      return fi ? 'Mielenhallinta ei tehonnut: kohde on valejoukko.' : 'Mind control failed: target is a decoy.';
+    case 'mineFull':
+      return fi
+        ? (m.big ? `Isossa kultakaivoksessa on jo ${m.cap} työläistä.` : `Kultakaivoksessa on jo ${m.cap} työläistä.`)
+        : (m.big ? `Large gold mine already has ${m.cap} workers.` : `Gold mine already has ${m.cap} workers.`);
+    case 'mineEmpty':
+      return fi
+        ? (m.big ? 'Iso kultakaivos on tyhjä.' : 'Kultakaivos on tyhjä.')
+        : (m.big ? 'Large gold mine is empty.' : 'Gold mine is empty.');
+    case 'noTrees':
+      return fi ? 'Työläinen ei löydä lisää puita.' : 'Worker cannot find more trees.';
+    case 'courierLate':
+      return fi ? 'Lähettiä ei ole kuulunut takaisin.' : 'A messenger has not returned.';
+    case 'courierDelivered':
+      return fi
+        ? (m.count === 1 ? 'Lähetti palasi: käsky meni perille.' : `Lähetti palasi: käsky meni perille ${m.count} joukolle.`)
+        : (m.count === 1 ? 'Messenger returned: order delivered.' : `Messenger returned: order delivered to ${m.count} units.`);
+    case 'courierReport': {
+      const table = fi ? COURIER_STATE_FI : COURIER_STATE_EN;
+      let text = m.count === 1 ? table[m.state][0] : `${m.count} ${table[m.state][1]}`;
+      if (m.left > 0) text += fi ? `, perille oli noin ${m.left} ruutua` : `, about ${m.left} tiles left`;
+      return fi ? `Lähetti kertoo: ${text}.` : `Messenger reports: ${text}.`;
+    }
+    case 'courierLostUnits':
+      return fi
+        ? (m.count === 1 ? 'Lähetti palasi, mutta ei löytänyt joukkoa.' : `Lähetti palasi, mutta ei löytänyt ${m.count} joukkoa.`)
+        : (m.count === 1 ? 'Messenger returned, but could not find the unit.' : `Messenger returned, but could not find ${m.count} units.`);
+  }
+}
+
+// ---- Väärennösten paljastus ----
+
+export type LieMsg =
+  | { k: 'envoyUndelivered' }
+  | { k: 'envoyFakeBridge' }
+  | { k: 'envoyFakeArmy'; count: number }
+  | { k: 'envoyRemovedMarks'; count: number }
+  | {
+    k: 'forgeryOrder';
+    time: string;
+    by: 'me' | 'ally' | 'foe';
+    owner: 'me' | 'ally' | 'foe';
+    kind: UnitKind;
+    action: 'stop' | 'attack' | 'move';
+    sameSpot: boolean;
+    delivered: boolean;
+  }
+  | {
+    k: 'forgerySketch';
+    time: string;
+    by: 'me' | 'ally' | 'foe';
+    owner: 'me' | 'ally' | 'foe';
+    kind: UnitKind;
+    addedUnits: [UnitKind, number][];
+    addedHouses: [BuildingKind, number][];
+    goneUnits: [UnitKind, number][];
+    goneHouses: [BuildingKind, number][];
+    painted: [number, number][];
+    delivered: boolean;
+  };
+
+const GENITIVE_FI: Partial<Record<UnitKind, [string, string]>> = {
+  scout: ['tiedustelijan', 'tiedustelijasi'],
+  spy: ['vakoojan', 'vakoojasi'],
+  messenger: ['lähetin', 'lähettisi'],
+};
+
+const listJoin = (parts: string[], lang: Lang): string =>
+  parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ${lang === 'fi' ? 'ja' : 'and'} ${parts.at(-1)}` : (parts[0] ?? '');
+
+function formatCounted<K extends string>(counts: readonly [K, number][], words: Record<K, [string, string]>, lang: Lang): string {
+  return listJoin(counts.map(([k, c]) => (c === 1 ? `1 ${words[k][0]}` : `${c} ${words[k][1]}`)), lang);
+}
+
+export function formatLieMsg(m: LieMsg, lang: Lang = currentLang): string {
+  const fi = lang === 'fi';
+  switch (m.k) {
+    case 'envoyUndelivered':
+      return fi
+        ? 'Palaavan tiedustelijan piirros oli väärennetty, mutta tiedustelija ei ehtinyt tuoda sitä.'
+        : "The returning scout's sketch was forged, but the scout did not make it back.";
+    case 'envoyFakeBridge':
+      return fi
+        ? 'Tiedustelijan piirroksessa oli silta kohdassa, jossa siltaa ei ole.'
+        : "The scout's sketch showed a bridge where there is none.";
+    case 'envoyFakeArmy':
+      return fi
+        ? `Oikean sillan luona ei ollut piirrokseen merkittyä ${m.count} joukon armeijaa.`
+        : `The army of ${m.count} units marked by the real bridge was not there.`;
+    case 'envoyRemovedMarks':
+      return fi
+        ? (m.count === 1
+          ? 'Väärän sillan läheltä oli pyyhitty pois yksi oikea vihollinen.'
+          : `Väärän sillan läheltä oli pyyhitty pois ${m.count} oikeaa vihollista.`)
+        : (m.count === 1
+          ? '1 real enemy near the fake bridge had been erased.'
+          : `${m.count} real enemies near the fake bridge had been erased.`);
+    case 'forgeryOrder': {
+      if (fi) {
+        const who = m.by === 'me' ? 'Väärensit' : m.by === 'ally' ? 'Liittolaisesi väärensi' : 'Vihollinen väärensi';
+        const [theirs, mine] = GENITIVE_FI[m.kind] ?? ['joukon', 'joukkosi'];
+        const whose = m.owner === 'me' ? mine : `${m.owner === 'ally' ? 'liittolaisesi' : 'vihollisen'} ${theirs}`;
+        const what = m.action === 'stop'
+          ? 'joukko käskettiin pysähtymään'
+          : `joukko käskettiin ${m.action === 'attack' ? 'hyökkäämään' : 'liikkumaan'} ${m.sameSpot ? 'samaan' : 'toiseen'} paikkaan`;
+        return `${m.time} ${who} ${whose} käskyn: ${what}${m.delivered ? '' : ', mutta käsky ei ehtinyt perille'}.`;
+      }
+      const who = m.by === 'me' ? 'You forged' : m.by === 'ally' ? 'Your ally forged' : 'The enemy forged';
+      const unitWord = unitName(m.kind, false, 'en');
+      const whose = m.owner === 'me' ? `your ${unitWord}'s` : m.owner === 'ally' ? `your ally's ${unitWord}'s` : `the enemy ${unitWord}'s`;
+      const what = m.action === 'stop'
+        ? 'ordered the unit to stop'
+        : `ordered the unit to ${m.action === 'attack' ? 'attack' : 'move'} to ${m.sameSpot ? 'the same' : 'a different'} place`;
+      return `${m.time} ${who} ${whose} order: ${what}${m.delivered ? '' : ', but the order was not delivered'}.`;
+    }
+    case 'forgerySketch': {
+      const unitWords = fi ? UNIT_NAMES_FI : UNIT_NAMES_EN;
+      const houseWords = fi ? HOUSE_WORDS_FI : HOUSE_WORDS_EN;
+      const out: string[] = [];
+      const added = [
+        ...(m.addedUnits.length ? [formatCounted(m.addedUnits, unitWords, lang)] : []),
+        ...(m.addedHouses.length ? [formatCounted(m.addedHouses, houseWords, lang)] : []),
+      ];
+      const gone = [
+        ...(m.goneUnits.length ? [formatCounted(m.goneUnits, unitWords, lang)] : []),
+        ...(m.goneHouses.length ? [formatCounted(m.goneHouses, houseWords, lang)] : []),
+      ];
+      if (fi) {
+        if (added.length) out.push(`siihen lisättiin ${listJoin(added, 'fi')}`);
+        if (gone.length) out.push(`siitä poistettiin ${listJoin(gone, 'fi')}`);
+        if (m.painted.length) {
+          out.push(`maastoa muutettiin (${listJoin(m.painted.map(([v, n]) => `${n} ${n === 1 ? 'ruutu' : 'ruutua'} ${GROUND_PART_FI[v]}`), 'fi')})`);
+        }
+        const who = m.by === 'me' ? 'Väärensit' : m.by === 'ally' ? 'Liittolaisesi väärensi' : 'Vihollinen väärensi';
+        const [theirs, mine] = GENITIVE_FI[m.kind] ?? ['joukon', 'joukkosi'];
+        const whose = m.owner === 'me' ? mine : `${m.owner === 'ally' ? 'liittolaisesi' : 'vihollisen'} ${theirs}`;
+        return `${m.time} ${who} ${whose} piirroksen: ${listJoin(out, 'fi')}${m.delivered ? '' : ', mutta piirros ei ehtinyt perille'}.`;
+      }
+      if (added.length) out.push(`added ${listJoin(added, 'en')}`);
+      if (gone.length) out.push(`removed ${listJoin(gone, 'en')}`);
+      if (m.painted.length) {
+        out.push(`changed terrain (${listJoin(m.painted.map(([v, n]) => `${n} ${n === 1 ? 'tile' : 'tiles'} of ${GROUND_LOWER_EN[v]}`), 'en')})`);
+      }
+      const who = m.by === 'me' ? 'You forged' : m.by === 'ally' ? 'Your ally forged' : 'The enemy forged';
+      const unitWord = unitName(m.kind, false, 'en');
+      const whose = m.owner === 'me' ? `your ${unitWord}'s` : m.owner === 'ally' ? `your ally's ${unitWord}'s` : `the enemy ${unitWord}'s`;
+      return `${m.time} ${who} ${whose} sketch: ${listJoin(out, 'en')}${m.delivered ? '' : ', but the sketch was not delivered'}.`;
+    }
+  }
+}
+
+/** Oletusnimen tekoälylle kielen mukaan. */
+export const aiLevelLabel = (level: 'easy' | 'normal' | 'hard', lang: Lang = currentLang): string =>
+  lang === 'fi'
+    ? (level === 'easy' ? 'Helppo tekoäly' : level === 'normal' ? 'Tavallinen tekoäly' : 'Vaikea tekoäly')
+    : (level === 'easy' ? 'Easy AI' : level === 'normal' ? 'Normal AI' : 'Hard AI');
+
+export const productNameOf = (k: ProductKind, isBuildingUpg: boolean, lang: Lang = currentLang): string =>
+  k === 'weapons' || k === 'armor'
+    ? (lang === 'fi' ? UPGRADE_NAMES_FI : UPGRADE_NAMES_EN)[k]
+    : isBuildingUpg
+      ? buildingName(k as BuildingKind, lang)
+      : cap(unitName(k as UnitKind, false, lang));

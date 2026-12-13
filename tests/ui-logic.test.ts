@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
 import type { OwnView, UnitKind } from '../src/sim/types';
 import {
   advance, allSoldiers, applySelection, buildCommand, canHit, formatTime, idleUnits, isSoldier, KIND_ORDER, nearestLeader, nextBurrow, nextFight, nextIdle, nextLeader,
@@ -64,7 +65,11 @@ describe('valinta', () => {
     expect(pressed('farm', 'barracks', true)).toBe('barracks');
   });
   it('lähetin lähtöpaikka on oikeassa sijamuodossa', () => {
+    setLang('fi');
     expect(['commander' as const, 'minicommander' as const, undefined].map(leaderFrom)).toEqual(['kuninkaan', 'minikomentajan', 'kuninkaan']);
+    setLang('en');
+    expect(['commander' as const, 'minicommander' as const, undefined].map(leaderFrom)).toEqual(['king', 'minicommander', 'king']);
+    setLang(DEFAULT_LANG);
   });
   it('flying wagonin osumakohta on ilmassa, mutta kartan merkinnän maassa', () => {
     expect(bodyHeight('flyingWagon')).toBeGreaterThan(2.5);
@@ -228,7 +233,7 @@ describe('aika ja asetukset', () => {
     expect(randomSeed()).toMatch(/^[a-z2-9]{7}$/);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
-    const def = { seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false };
+    const def = { seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en' };
     expect(parseSettings('{oops')).toEqual(def);
     expect(parseSettings('null')).toEqual(def);
     expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ ...def, seed: 'äö' });
@@ -250,5 +255,8 @@ describe('aika ja asetukset', () => {
     expect(parseSettings('{"name":5}').name).toBe('');
     expect(parseSettings('{"musicVolume":0.2,"sfxVolume":0.9,"muted":true}')).toEqual({ ...def, musicVolume: 0.2, sfxVolume: 0.9, muted: true });
     expect(parseSettings('{"musicVolume":-5,"sfxVolume":4,"muted":"yes"}')).toEqual({ ...def, musicVolume: 0, sfxVolume: 1, muted: false });
+    expect(parseSettings('{"language":"fi"}').language).toBe('fi');
+    expect(parseSettings('{"language":"en"}').language).toBe('en');
+    expect(parseSettings('{"language":"sv"}').language).toBe('en');
   });
 });

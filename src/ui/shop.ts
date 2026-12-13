@@ -1,4 +1,5 @@
 // Ostonapit: kuva, nimi, hinta ja syy, miksi nappi ei ole käytössä. Alla yksi selitysrivi osoitetusta napista.
+import { tr } from '../i18n';
 import type { Cost } from '../sim/data';
 import { h, setAttr, setText, show } from './dom';
 import type { Shortage } from './economy';
@@ -51,6 +52,6 @@ export class Shop<K extends string> {
     show(this.detail, !!w && !!o);
     if (!w || !o) return;
     setText(this.detailName, `${w.name}.`);
-    setText(this.detailText, w.help + (o.seconds ? ` Kesto ${Math.round(o.seconds)} s.` : ''));
+    setText(this.detailText, w.help + (o.seconds ? ` ${tr('Time', 'Kesto')} ${Math.round(o.seconds)} s.` : ''));
   }
 }

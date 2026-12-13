@@ -1,5 +1,8 @@
 // Supabase Realtime Broadcast -kuljetuskerroksen testit ilman verkkoyhteyttä.
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
 import { LobbyClient, type TokenStore } from '../src/net/client';
 import {
   createSupabaseTransport, fromBase64, toBase64,

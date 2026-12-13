@@ -1,3 +1,5 @@
+import type { LieMsg, LogMsg } from '../i18n';
+
 // Yhteiset tyypit ja vakiot. Tämä tiedosto on pelin osien välinen sopimus:
 // piirto (src/render) ja käyttöliittymä (src/ui) saavat tuoda src/sim-kansiosta
 // vain tämän tiedoston, luvut tiedostosta data.ts ja julkisen rajapinnan game.ts.
@@ -228,7 +230,7 @@ export interface RouteView {
   stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; ground?: boolean }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
   confirmed: boolean; // false = käsky on vielä lähetin matkassa
 }
-export interface LogEntry { id: number; tick: number; text: string; at?: Vec; tone: 'info' | 'good' | 'bad' }
+export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; tone: 'info' | 'good' | 'bad' }
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
 export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball'; from: Vec; to: Vec; splash: number }
@@ -287,6 +289,7 @@ export interface RevealView {
   fakeBridgeTiles: number[]; // idx-ruudut, joissa väärennetty silta oli
   fakeMarks: Vec[];          // väärennetyt joukot
   lies: string[];            // väärennökset lauseina pelaajalle
+  lieEntries?: LieMsg[];     // jäsennellyt väärennökset kielen vaihtoa varten
 }
 
 // ---- Väärentäminen (docs/VAIHE3.md) ----

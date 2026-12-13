@@ -1,3 +1,5 @@
+import { tr } from '../i18n';
+
 // Pienet DOM-apurit.
 type Props = Record<string, string | boolean | ((e: MouseEvent) => void)>;
 
@@ -17,7 +19,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
 export function button(label: string, onclick: (e: MouseEvent) => void, o: { key?: string; cls?: string; help?: string } = {}): HTMLButtonElement {
   const b = h('button', { type: 'button', class: o.cls ?? '', onclick }, h('span', { class: 'nimi' }, label));
   if (o.key) b.setAttribute('aria-keyshortcuts', o.key);
-  const title = [o.help, o.key && `Pikanäppäin ${o.key}.`].filter(Boolean).join(' ');
+  const title = [o.help, o.key && `${tr('Shortcut', 'Pikanäppäin')} ${o.key}.`].filter(Boolean).join(' ');
   if (title) b.title = title;
   return b;
 }
@@ -36,10 +38,10 @@ async function copyText(text: string): Promise<boolean> {
   box.select();
   try { return document.execCommand('copy'); } catch { return false; } finally { box.remove(); }
 }
-export function copyButton(text: () => string, label = 'Kopioi'): HTMLButtonElement {
+export function copyButton(text: () => string, label = tr('Copy', 'Kopioi')): HTMLButtonElement {
   let timer = 0;
   const b = button(label, () => void copyText(text()).then((ok) => {
-    setText(b.firstElementChild!, ok ? 'Kopioitu' : 'Kopiointi ei onnistunut');
+    setText(b.firstElementChild!, ok ? tr('Copied', 'Kopioitu') : tr('Copy failed', 'Kopiointi ei onnistunut'));
     clearTimeout(timer);
     timer = setTimeout(() => setText(b.firstElementChild!, label), 2000) as unknown as number;
   }));

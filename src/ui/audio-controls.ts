@@ -1,5 +1,6 @@
 // Äänenvoimakkuuden ja mykistyksen säätimet alkuvalikkoon, taukovalikkoon ja yläpalkkiin.
 import type { AudioSettings } from '../audio/engine';
+import { tr } from '../i18n';
 import { h, setAttr, setText, show } from './dom';
 import { icon } from './icons';
 
@@ -19,8 +20,8 @@ export class AudioControls {
 
   constructor(initial: AudioSettings, private onchange: (patch: Partial<AudioSettings>) => void) {
     this.current = { ...initial };
-    this.musicInput = h('input', { type: 'range', min: '0', max: '100', step: '5', 'aria-label': 'Musiikin voimakkuus' });
-    this.sfxInput = h('input', { type: 'range', min: '0', max: '100', step: '5', 'aria-label': 'Ääniefektien voimakkuus' });
+    this.musicInput = h('input', { type: 'range', min: '0', max: '100', step: '5', 'aria-label': tr('Music volume', 'Musiikin voimakkuus') });
+    this.sfxInput = h('input', { type: 'range', min: '0', max: '100', step: '5', 'aria-label': tr('Sound effects volume', 'Ääniefektien voimakkuus') });
 
     this.musicInput.addEventListener('input', () => {
       const musicVolume = Number(this.musicInput.value) / 100;
@@ -39,9 +40,9 @@ export class AudioControls {
       onclick: () => this.onchange({ muted: !this.current.muted }),
     }, this.muteIcon, this.muteLabel);
 
-    this.el = h('div', { class: 'aanisaatimet', role: 'group', 'aria-label': 'Ääniasetukset' },
-      h('label', { class: 'saadinrivi' }, h('span', { class: 'nimi' }, 'Musiikki'), this.musicInput, this.musicOut),
-      h('label', { class: 'saadinrivi' }, h('span', { class: 'nimi' }, 'Ääniefektit'), this.sfxInput, this.sfxOut),
+    this.el = h('div', { class: 'aanisaatimet', role: 'group', 'aria-label': tr('Audio settings', 'Ääniasetukset') },
+      h('label', { class: 'saadinrivi' }, h('span', { class: 'nimi' }, tr('Music', 'Musiikki')), this.musicInput, this.musicOut),
+      h('label', { class: 'saadinrivi' }, h('span', { class: 'nimi' }, tr('Sound effects', 'Ääniefektit')), this.sfxInput, this.sfxOut),
       this.muteBtn,
     );
     this.sync(initial);
@@ -55,7 +56,7 @@ export class AudioControls {
     setText(this.sfxOut, pct(s.sfxVolume));
     setAttr(this.muteBtn, 'aria-pressed', String(s.muted));
     this.muteIcon.replaceChildren(icon(s.muted ? 'soundOff' : 'soundOn'));
-    setText(this.muteLabel, s.muted ? 'Äänet mykistetty' : 'Mykistä äänet');
+    setText(this.muteLabel, s.muted ? tr('Sound muted', 'Äänet mykistetty') : tr('Mute sound', 'Mykistä äänet'));
     this.el.classList.toggle('mykistetty', s.muted);
   }
 }
@@ -85,9 +86,9 @@ export class HudAudioControl {
       class: 'aanivalikko-nappi',
       'aria-haspopup': 'true',
       'aria-expanded': 'false',
-      title: 'Säädä musiikin ja ääniefektien voimakkuutta',
+      title: tr('Adjust music and sound effects volume', 'Säädä musiikin ja ääniefektien voimakkuutta'),
       onclick: () => this.setOpen(!this.open),
-    }, 'Äänet');
+    }, tr('Audio', 'Äänet'));
     this.popover = h('div', { class: 'pergamentti aanivalikko', hidden: true }, this.controls.el);
     this.el = h('div', { class: 'ryhma hud-aanet' }, this.muteBtn, this.toggleBtn, this.popover);
 
@@ -112,8 +113,9 @@ export class HudAudioControl {
     this.muted = s.muted;
     this.muteIcon.replaceChildren(icon(s.muted ? 'soundOff' : 'soundOn'));
     setAttr(this.muteBtn, 'aria-pressed', String(s.muted));
-    setAttr(this.muteBtn, 'aria-label', s.muted ? 'Palauta äänet' : 'Mykistä äänet');
-    setAttr(this.muteBtn, 'title', s.muted ? 'Palauta äänet' : 'Mykistä äänet');
+    const label = s.muted ? tr('Unmute sound', 'Palauta äänet') : tr('Mute sound', 'Mykistä äänet');
+    setAttr(this.muteBtn, 'aria-label', label);
+    setAttr(this.muteBtn, 'title', label);
     this.controls.sync(s);
   }
 
