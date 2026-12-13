@@ -1,9 +1,9 @@
 // Osumat: yksi malli kaikille aseille, myös torneille. Ase osuu vain oikeisiin kerroksiin (maa, ilma, maan alla),
-// ja räjähdys satuttaa vain vastapuolta, ellei friendlyFire ole päällä.
+// ja kaikki räjähdykset / laajat iskut (splash) satuttavat myös omia yksiköitä ja rakennuksia (mutta eivät ampujaa itseään).
 import { centreOf, nearestPoint, rectDist } from './places';
 import type { Team, Vec } from './types';
 import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, isArmed, layerOf, type Weapon } from './units';
-import { cloaked, dist, hostile, vec, type Building, type Unit, type World } from './world';
+import { cloaked, dist, vec, type Building, type Unit, type World } from './world';
 
 export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
 
@@ -40,12 +40,23 @@ function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, att
   w.news.push({ kind: 'attacked', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }
 
-/** Räjähdys tai laaja isku: osuu säteen sisällä oleviin yksiköihin ja rakennuksiin. main = se, johon tähdättiin. */
-export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Weapon, damage: number, attacker: number, main?: Unit | Building): void {
-  const all = weapon.friendlyFire === true;
-  const share = (t: Unit | Building): number => (main && t !== main ? damage * weapon.around : damage);
-  for (const u of w.units) if ((all || hostile(team, u)) && !u.dead && !u.safe && dist(u, at) <= radius && canHit(weapon, u)) hurtUnit(w, u, weapon, share(u), attacker);
-  for (const b of w.buildings) if ((all || b.team !== team) && b.hp > 0 && rectDist(at, b) <= radius) hurtBuilding(w, b, weapon, share(b), attacker);
+/** Räjähdys tai laaja isku: osuu säteen sisällä oleviin yksiköihin ja rakennuksiin (myös omiin, muttei ampujaan itseensä). main = se, johon tähdättiin. */
+export function blast(w: World, _team: Team, at: Vec, radius: number, weapon: Weapon, damage: number, attacker: number, main?: Unit | Building): void {
+  const share = (t: Unit | Building, d: number): number => {
+    const base = main && t !== main ? damage * weapon.around : damage;
+    const falloff = radius > 0 && weapon.edge < 1 ? 1 - (1 - weapon.edge) * Math.min(1, d / radius) : 1;
+    return base * falloff;
+  };
+  for (const u of w.units) {
+    if (u.dead || u.safe || u.id === attacker || !canHit(weapon, u)) continue;
+    const d = dist(u, at);
+    if (d <= radius) hurtUnit(w, u, weapon, share(u, d), attacker);
+  }
+  for (const b of w.buildings) {
+    if (b.hp <= 0 || b.id === attacker) continue;
+    const d = rectDist(at, b);
+    if (d <= radius) hurtBuilding(w, b, weapon, share(b, d), attacker);
+  }
 }
 
 export const isBuilding = (t: Unit | Building): t is Building => 'builders' in t;

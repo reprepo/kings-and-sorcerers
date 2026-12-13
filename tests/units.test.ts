@@ -85,7 +85,7 @@ describe('vahinkokertoimet', () => {
 });
 
 describe('katapultti ja jätti', () => {
-  it('kivi osuu sinne, missä kohde oli, räjähtää eikä satuta omia', () => {
+  it('kivi osuu sinne, missä kohde oli, räjähtää ja satuttaa myös omia, mutta ei kaukaisia', () => {
     const a = arena();
     a.put(0, 'catapult', 40.5, 40.5);
     const still = dummy(a, 'swordsman', 48.5, 40.5), beside = dummy(a, 'swordsman', 48.5, 41.5), own = dummy(a, 'swordsman', 48.5, 39.6, 0), away = dummy(a, 'swordsman', 48.5, 42.8);
@@ -99,7 +99,8 @@ describe('katapultti ja jätti', () => {
     expect((a.w.tick - shot) / TPS).toBeCloseTo(0.8, 1);
     expect(lost(still)).toBeGreaterThan(20);
     expect(lost(beside)).toBeCloseTo(lost(still), 6);
-    expect([lost(own), lost(away)]).toEqual([0, 0]);
+    expect(lost(own)).toBeCloseTo(lost(still), 6);
+    expect(lost(away)).toBe(0);
     // Liikkuva ehtii alta pois.
     a.until(() => a.w.shots.length > 0);
     const before = lost(still);
@@ -130,15 +131,16 @@ describe('katapultti ja jätti', () => {
     a.until(() => farm.hp <= 0, 1200);
   });
 
-  it('jätti lyö kaikkia kohteen ympärillä mutta ei omia eikä kaukaisia', () => {
+  it('jätti lyö kaikkia kohteen ympärillä, myös omia, mutta ei itseään eikä kaukaisia', () => {
     const a = arena();
-    a.put(0, 'giant', 40.5, 40.5);
+    const g = a.put(0, 'giant', 40.5, 40.5);
     const t = dummy(a, 'swordsman', 41.8, 40.5), beside = dummy(a, 'archer', 42.9, 41.2), own = dummy(a, 'swordsman', 41.8, 41.5, 0), away = dummy(a, 'swordsman', 44.5, 40.5);
     a.until(() => a.w.hits.length > 0);
     expect(a.w.hits[0]).toMatchObject({ kind: 'melee', splash: 1.6 });
     expect(lost(t)).toBeGreaterThan(0);
     expect(lost(beside)).toBeGreaterThan(0);
-    expect([lost(own), lost(away)]).toEqual([0, 0]);
+    expect(lost(own)).toBeGreaterThan(0);
+    expect([g.hp, lost(away)]).toEqual([STATS.giant.hp, 0]);
   });
 });
 
@@ -161,12 +163,14 @@ describe('flying wagon', () => {
     expect(a.w.ground[0][idx(Math.floor(u.x), Math.floor(u.y))]).toBe(T.WATER);
   });
 
-  it('pommi osuu vain maahan, ja siihen osuvat vain jousimiehet', () => {
+  it('pommi osuu vain maahan (myös omiin), ja siihen osuvat vain jousimiehet', () => {
     const a = arena();
     const u = a.put(0, 'flyingWagon', 40.5, 40.5);
     const foes = [p(43, 40.5), p(43.8, 41.2)].map((q) => a.put(1, 'swordsman', q.x, q.y));
+    const own = a.put(0, 'worker', 43.3, 40.8);
     a.run(8 * TPS);
     expect(foes.some((f) => f.hp < 120)).toBe(true);
+    expect(own.hp).toBeLessThan(STATS.worker.hp);
     expect(u.hp).toBe(600);
     a.put(1, 'archer', 43.5, 38.5).hp = 1e6;
     a.run(5 * TPS);
@@ -271,6 +275,18 @@ describe('M.O.L.E', () => {
     a.until(() => guard.dead && foes.every((f) => f.dead), 1500);
     a.until(() => !u.active);
     expect([u.burrowed, u.wantBurrow]).toEqual([false, false]);
+  });
+
+  it('M.O.L.E:n pintaan nousu vahingoittaa myös lähellä olevia omia, muttei itseään', () => {
+    const a = arena();
+    near(a, 40.5, 37.5);
+    const u = a.put(0, 'mole', 40.5, 40.5);
+    u.burrowed = u.wantBurrow = true;
+    const own = dummy(a, 'swordsman', 41.2, 40.5, 0);
+    a.command({ unitIds: [u.id], kind: 'none', burrow: false });
+    a.until(() => !u.burrowed, 200);
+    expect(lost(own)).toBeCloseTo(60 * armorFactor(3), 3);
+    expect(u.hp).toBe(STATS.mole.hp);
   });
 
   it('nousee pintaan, vaikka alue olisi tyhjä, ja jatkaa jonoa', () => {

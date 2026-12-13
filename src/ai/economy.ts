@@ -83,7 +83,7 @@ function nearestForest(m: Mind, at: Vec): Vec | null {
 
 function trainWorkers(m: Mind): void {
   const now = m.workers.length + sum(m.v.buildings, (b) => b.queue.filter((q) => q.kind === 'worker').length);
-  let missing = Math.min(m.skill.workers, 8 + minute(m) * 4) - now;
+  let missing = Math.min(m.skill.workers, 4 + minute(m) * 1.5) - now;
   if (m.tick - m.alarm < 10 * SECOND && m.soldiers.length < 6 && now > 5) return; // ensin sotilaita
   for (const b of ready(m, 'main')) if (missing > 0 && b.queue.length === 0 && m.game.train(b.id, 'worker') === 'ok') missing--;
 }

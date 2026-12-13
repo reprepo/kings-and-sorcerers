@@ -5,7 +5,7 @@ import { createAi, type Level } from '../src/ai/index';
 import { SKILLS } from '../src/ai/levels';
 import { createMind, foeBase, look } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
-import { guessFoe } from '../src/ai/war';
+import { createWar, guessFoe, pickWave, waveCap } from '../src/ai/war';
 import { createMatch } from '../src/sim/game';
 import { T, TPS, idx, type CommandSpec, type Game, type GameView, type Mark, type OwnView, type UnitKind } from '../src/sim/types';
 import { playAis } from './ai-match';
@@ -106,4 +106,32 @@ describe('huijatuksi tuleminen', () => {
       expect(r.winner, seed).not.toBeNull();
     }
   }, 60_000);
+});
+
+describe('hyökkäysaallot ja vaikeustasot', () => {
+  it('vaikeustasot kasvavat järjestyksessä ja aaltoraja rajoittaa ensimmäisen hyökkäyksen koon', () => {
+    expect(SKILLS.easy.workers).toBeLessThan(SKILLS.normal.workers);
+    expect(SKILLS.normal.workers).toBeLessThan(SKILLS.hard.workers);
+    expect(SKILLS.easy.army).toBeLessThan(SKILLS.normal.army);
+    expect(SKILLS.normal.army).toBeLessThan(SKILLS.hard.army);
+    expect(SKILLS.easy.wave).toBeLessThan(SKILLS.normal.wave);
+    expect(SKILLS.normal.wave).toBeLessThan(SKILLS.hard.wave);
+
+    const s = stage(() => {}), m = createMind(s.game, SKILLS.normal, new Dice('aalto')), w = createWar(m);
+    expect(waveCap(m, w)).toBe(SKILLS.normal.wave);
+    expect(waveCap(m, w, 1)).toBe(SKILLS.normal.wave + SKILLS.normal.waveStep);
+    expect(waveCap(m, w, 10)).toBe(SKILLS.normal.army);
+
+    const many = [
+      ...Array.from({ length: 15 }, (_, i) => unit(s.view, 100 + i, 'swordsman')),
+      ...Array.from({ length: 10 }, (_, i) => unit(s.view, 200 + i, 'archer')),
+      ...Array.from({ length: 10 }, (_, i) => unit(s.view, 300 + i, 'spearman')),
+    ];
+    const picked = pickWave(many, 20);
+    const food = picked.reduce((a, u) => a + (u.kind === 'spearman' ? 1 : 2), 0);
+    expect(food).toBeLessThanOrEqual(20);
+    expect(food).toBeGreaterThanOrEqual(18);
+    // Tasapainoinen kokoonpano: mukana kaikkia lajeja.
+    expect(new Set(picked.map((u) => u.kind))).toEqual(new Set(['swordsman', 'archer', 'spearman']));
+  });
 });

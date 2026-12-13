@@ -12,12 +12,12 @@ export interface Weapon {
   range: number; minRange: number; // ruutuja
   splash: number;            // räjähdyksen säde, 0 = osuu vain kohteeseen
   around: number;            // vahingon osuus niille, jotka ovat säteen sisällä mutta eivät itse kohde
+  edge: number;              // vahingon osuus aivan räjähdyksen reunalla (1 = tasainen, 0.75 = heikkenee 75 %:iin)
   hits: readonly Layer[];
   look: HitView['kind'];
   speed: number;             // ammuksen nopeus ruutua askeleessa, 0 = osuu heti
   vs: Partial<Record<UnitKind, number>>; // vahinkokertoimet
   building: number;          // vahinkokerroin rakennuksiin
-  friendlyFire?: boolean;    // osuu räjähtäessään myös omiin yksiköihin ja rakennuksiin
 }
 export interface Stats {
   hp: number; armor: number;
@@ -28,7 +28,7 @@ export interface Stats {
 }
 
 const weapon = (dmgMin: number, dmgMax: number, cdSec: number, range: number, extra: Partial<Weapon> = {}): Weapon => ({
-  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, hits: ['ground'], look: 'melee', speed: 0, vs: {}, building: 1, ...extra,
+  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, edge: 1, hits: ['ground'], look: 'melee', speed: 0, vs: {}, building: 1, ...extra,
 });
 const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapon | null = null): Stats =>
   ({ hp, armor, range: w?.range ?? 0, speed: speed / TPS, sight, weapon: w });
@@ -60,12 +60,12 @@ export const STATS: Record<UnitKind, Stats> = {
 /** Tornien ja castlen aseet. Kantama mitataan rakennuksen keskeltä. */
 export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
   archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
-  cannonTower: weapon(30, 40, 2.6, 7, { splash: 1.2, hits: EXPLOSIVE, look: 'cannon', vs: { swordsman: 1.75, catapult: 1.75 } }),
+  cannonTower: weapon(30, 40, 2.6, 7, { splash: 2, edge: 0.75, hits: EXPLOSIVE, look: 'cannon', vs: { swordsman: 1.75, catapult: 1.75 } }),
   castle: weapon(12, 16, 1.2, 8, { hits: AIRBORNE, look: 'arrow' }),
 };
 /** Sorcererin tulipallo: lentää pisteeseen ja räjähtää vahingoittaen kaikkia maajoukkoja ja rakennuksia, myös omia. */
 export const FIREBALL_WEAPON: Weapon = weapon(FIREBALL.dmgMin, FIREBALL.dmgMax, 0, SPELLS.fireball.range, {
-  splash: FIREBALL.splash, hits: ['ground'], look: 'fireball', speed: FIREBALL.speed / TPS, friendlyFire: true,
+  splash: FIREBALL.splash, hits: ['ground'], look: 'fireball', speed: FIREBALL.speed / TPS,
 });
 export const BUILDING_ARMOR = 5;
 

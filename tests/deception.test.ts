@@ -331,15 +331,17 @@ describe('hallinta', () => {
     guard.stance = 'fireAtWill'; theirs.stance = 'fireAtWill';
     guard.hp = 1000;
     blast(a.w, 0, u, 2, STATS.catapult.weapon!, 50, 0);
+    const afterBlast = u.hp;
+    expect(afterBlast).toBeLessThan(120); // splash osuu friendly firena myös omiin
     a.run(3 * TPS);
-    expect([u.hp, guard.hp]).toEqual([120, 1000 - (1000 - guard.hp)]);
+    expect([u.hp, guard.hp]).toEqual([afterBlast, 1000 - (1000 - guard.hp)]);
     expect(theirs.target).not.toBe(u.id);
     expect(guard.target).not.toBe(u.id);
     const before = guard.hp;
     a.command({ unitIds: [u.id], kind: 'attack', points: [{ x: 48.5, y: 48.5 }] }, 1);
     a.until(() => u.thrall!.struck, 200);
     expect(guard.hp).toBeLessThan(before);
-    a.until(() => u.hp < 120, 100);
+    a.until(() => u.hp < afterBlast, 100);
     // Vapautettuun ei enää koske oma puoli.
     letGo(a, u);
     const hp = u.hp;

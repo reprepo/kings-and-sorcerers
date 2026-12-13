@@ -358,16 +358,15 @@ describe('näkymä ei kerro toisesta mitään ennen näkemistä', () => {
 describe('kaksi pelaajaa puolella', () => {
   const four = (): Arena => arena('true', undefined, undefined, { seats: FOUR });
 
-  it('liittolaiset eivät taistele keskenään, portti on auki molemmille eikä räjähdys satuta kumpaakaan', () => {
+  it('liittolaiset eivät taistele keskenään ja portti on auki molemmille, mutta räjähdys osuu myös liittolaiseen', () => {
     const a = four();
     const [own, ally, foe] = [a.put(0, 'swordsman', 40.5, 30.5), a.put(2, 'swordsman', 41.5, 30.5), a.put(1, 'sorcerer', 42.5, 33.5)];
     a.run(3 * TPS);
     expect([own.hp, ally.hp, foe.hp < 70]).toEqual([own.hp, 120, true]);
     expect(own.hp).toBe(120);
-    const hp = [own.hp, ally.hp];
     const e = a.put(3, 'swordsman', own.x, own.y + 1);
     blast(a.w, 0, own, 5, STATS.catapult.weapon!, 20, own.id);
-    expect([own.hp, ally.hp, e.hp < 120]).toEqual([...hp, true]);
+    expect([own.hp, ally.hp < 120, e.hp < 120]).toEqual([120, true, true]);
     a.raise('gate', 48, 48, 2);
     const t = idx(48, 48);
     expect([a.w.ground[0][t], a.w.ground[1][t]]).toEqual([T.GATE, T.BUILDING]);
