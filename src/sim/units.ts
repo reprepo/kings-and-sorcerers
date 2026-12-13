@@ -50,7 +50,6 @@ export const STATS: Record<UnitKind, Stats> = {
   spy: stats(60, 0, 2.4, 8),
   mole: stats(420, 3, 2.0, 7, weapon(24, 32, 1.6, 1.3)),
   sorcerer: stats(70, 0, 2.2, 8),
-  writer: stats(50, 0, 2.0, 6),
   decoy: stats(15, 0, 2.2, 3),
   worker: stats(50, 0, 2.2, 6),
   scout: stats(60, 0, 3.8, 9),

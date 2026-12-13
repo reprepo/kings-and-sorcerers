@@ -31,7 +31,7 @@ export type PlayerId = 0 | 1 | 2 | 3; // katso docs/PELAAJAT.md
 /** commander = kuningas (tai vihollisen kuningas) */
 export type Faction = 'brute' | 'noble';
 export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'messenger'
-  | 'sorcerer' | 'writer' | 'decoy' // decoy = valejoukko
+  | 'sorcerer' | 'decoy' // decoy = valejoukko
   | 'swordsman' | 'spearman' | 'archer' | 'cavalry' | 'catapult'
   | 'giant' | 'flyingWagon'  // vain Brute
   | 'spy' | 'mole';          // vain Noble
@@ -113,10 +113,10 @@ export interface OwnView {
   missing: boolean;       // lähetti ei löytänyt joukkoa
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
 }
-/** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää ja kuinka vapaasti. */
+/** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää sorcererin taialla. */
 export interface ThrallView {
   until: number; // askel, jolla hallinta päättyy
-  edit: null | { what: 'sketch' | 'order'; by: 'sorcerer' | 'writer' | 'chief'; left: number | null }; // left = montako merkintää sorcerer voi vielä muuttaa
+  edit: null | { what: 'sketch' | 'order' };
 }
 /** Vihollinen, joka näkyy juuri nyt. Valejoukko näyttää jäljittelemältään joukolta, kunnes se tunnistetaan. */
 export interface EnemyView {
@@ -202,7 +202,7 @@ export type MapEdit =
 /** Lähetin käsky sellaisena kuin sen voi lukea ja kirjoittaa uudestaan. */
 export interface LetterView { kind: 'move' | 'attack' | 'stop'; at: Vec | null; strength: Strength; stance?: Stance; unitKinds: UnitKind[]; from: Vec }
 export type Letter = Pick<LetterView, 'kind' | 'at' | 'strength' | 'stance'>;
-/** far = kukaan väärentäjä ei ole vieressä, limit = sorcerer ei saa muuttaa enempää, mana = mana ei riitä */
+/** far = sorcerer ei ole kantamalla, limit = muutoksia on liikaa, mana = mana ei riitä */
 export type ForgeResult = 'ok' | 'far' | 'limit' | 'mana' | 'notPossible';
 
 // ---- Julkinen rajapinta, toteutus tiedostossa game.ts ----
@@ -249,7 +249,7 @@ export interface Game {
   cancelTrain(buildingId: number, index: number): void;
   /** Vapauttaa hallitun yksikön heti. */
   release(unitId: number): void;
-  /** Hallitun scoutin piirros luettavaksi, tai null, jos väärentäjä ei ole vieressä. */
+  /** Hallitun scoutin piirros luettavaksi, tai null, jos sorcerer ei ole kantamalla. */
   openSketch(unitId: number): Chart | null;
   /** Muuttaa piirrosta. Joko kaikki muutokset tehdään tai ei yhtäkään. */
   forgeSketch(unitId: number, edits: MapEdit[]): ForgeResult;

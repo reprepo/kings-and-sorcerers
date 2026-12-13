@@ -15,7 +15,7 @@ const STEPS: readonly [what: string, how: string][] = [
   ['Suojaa tukikohta', 'Tornit ampuvat itse. Muurin vedät hiirellä, ja portista pääsevät vain omat.'],
   ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Shift pohjassa käsky menee jonoon.'],
   ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, hyökkää, hakee tai korjaa sitä, mikä on hiiren kohdalla.'],
-  ['Huijaa', 'Sorcerer ottaa vihollisen scoutin tai lähetin hallintaan. Vie se writerin viereen, niin voit väärentää sen kartan tai käskyn.'],
+  ['Huijaa', 'Sorcerer ottaa vihollisen scoutin tai lähetin hallintaan ja väärentää sen kartan tai käskyn manalla.'],
   ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
 ];
 const KEYS: readonly [keys: string, what: string][] = [

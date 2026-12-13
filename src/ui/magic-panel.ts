@@ -72,7 +72,7 @@ class ThrallBox {
   private forgeBtn: HTMLButtonElement;
   private releaseBtn: HTMLButtonElement;
   constructor(act: MagicActions) {
-    this.forgeBtn = button('', () => act.forge(), { help: `Väärentäjän pitää olla enintään ${FORGE.radius} ruudun päässä.` });
+    this.forgeBtn = button('', () => act.forge(), { help: `Sorcererin pitää olla enintään ${FORGE.radius} ruudun päässä.` });
     const quill = magicPicture('quill');
     if (quill) this.forgeBtn.prepend(quill);
     this.releaseBtn = button('Vapauta', () => act.release(), { help: 'Hallinta päättyy heti. Scout palaa kotiinsa ja lähetti jatkaa matkaansa.' });

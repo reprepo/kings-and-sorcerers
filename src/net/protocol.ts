@@ -126,7 +126,7 @@ const point: Read<Vec> = (v) => { const o = record(v); return { x: coordinate(o.
 
 const named = <V extends string>(table: Record<V, unknown>): Read<V> => (v) => (typeof v === 'string' && Object.hasOwn(table, v) ? v as V : bad());
 const UNITS: Record<UnitKind, true> = {
-  commander: true, minicommander: true, worker: true, scout: true, messenger: true, sorcerer: true, writer: true, decoy: true, swordsman: true, spearman: true,
+  commander: true, minicommander: true, worker: true, scout: true, messenger: true, sorcerer: true, decoy: true, swordsman: true, spearman: true,
   archer: true, cavalry: true, catapult: true, giant: true, flyingWagon: true, spy: true, mole: true,
 };
 const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, veil: true, cloak: true, fireball: true };

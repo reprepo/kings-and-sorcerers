@@ -180,7 +180,7 @@ export interface Summary {
 
 export const STANCES: readonly Stance[] = ['fireAtWill', 'whenAttacked', 'dontAttack'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult',
-  'giant', 'flyingWagon', 'mole', 'spy', 'sorcerer', 'writer', 'decoy', 'scout', 'worker'];
+  'giant', 'flyingWagon', 'mole', 'spy', 'sorcerer', 'decoy', 'scout', 'worker'];
 const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 

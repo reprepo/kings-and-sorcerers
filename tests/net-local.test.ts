@@ -100,7 +100,7 @@ describe('käskyt ja väärentäminen selaimessa', () => {
   const game = (v: GameView): { g: RemoteGame; sent: GameMessage[] } => { const sent: GameMessage[] = []; return { g: new RemoteGame(v, 0, 1, (m) => sent.push(m)), sent }; };
 
   it('piirros on null, kunnes vastaus tulee, eikä sitä pyydetä turhaan', () => {
-    const { g, sent } = game(thrall({ what: 'sketch', by: 'writer', left: null }));
+    const { g, sent } = game(thrall({ what: 'sketch' }));
     expect([g.openSketch(77), g.openSketch(77), g.openLetter(77)]).toEqual([null, null, null]);
     expect(sent).toEqual([{ t: 'openSketch', unitId: 77 }]);
     g.setSketch(77, base.chart);
@@ -112,9 +112,7 @@ describe('käskyt ja väärentäminen selaimessa', () => {
     expect(g.openSketch(77)).toBeNull(); // yksikkö ei ole enää hallinnassa
   });
   it('kielletty muutos ei lähde palvelimelle', () => {
-    const { g, sent } = game(thrall({ what: 'sketch', by: 'sorcerer', left: 1 })), mark = { type: 'removeMark', id: 1 } as const;
-    expect(g.forgeSketch(77, [mark, mark])).toBe('limit');
-    expect(g.forgeSketch(77, [{ type: 'terrain', tile: 1, value: 0 }])).toBe('notPossible');
+    const { g, sent } = game(thrall({ what: 'sketch' })), mark = { type: 'removeMark', id: 1 } as const;
     expect(g.forgeLetter(77, { kind: 'stop', at: null, strength: 1 })).toBe('far');
     expect(game(thrall(null)).g.forgeSketch(77, [mark])).toBe('far');
     expect(game(at(1)).g.forgeSketch(77, [mark])).toBe('notPossible');

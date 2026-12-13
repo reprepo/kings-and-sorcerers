@@ -1,4 +1,4 @@
-// Aseettomat huijaajat: loitsija, kirjuri ja valejoukko. Samat osat ja värit kuin taistelujoukoilla. Vain art.ts käyttää näitä.
+// Aseettomat huijaajat: loitsija ja valejoukko. Samat osat ja värit kuin taistelujoukoilla. Vain art.ts käyttää näitä.
 import type { Faction } from '../sim/types';
 import { haloed, head, type UnitLook } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
@@ -69,54 +69,6 @@ function sorcerer(p: Pen, k: Kit): void {
   p.c.restore();
 }
 
-// ---- Kirjuri ----
-/** Iso sulka terästä a kärkeen b, kaartuu oikealle. */
-function quill(p: Pen, k: Kit, a: Pt, b: Pt, color: string, tip: string): void {
-  const dx = b[0] - a[0], dy = b[1] - a[1], at = (t: number, off: number): Pt => [a[0] + dx * t - dy * (off + 0.1 * Math.sin(t * 3.1)), a[1] + dy * t + dx * (off + 0.1 * Math.sin(t * 3.1))];
-  p.within([at(0.26, 0), at(0.38, 0.15), at(0.62, 0.2), at(0.86, 0.15), at(1.04, -0.02), at(0.86, -0.12), at(0.6, -0.13), at(0.38, -0.09)], color, 3, () => p.shape([at(0.74, 0.4), at(0.7, -0.4), at(1.2, -0.4), at(1.2, 0.4)], tip, 0, k.ink, 0), 0.7, k.ink);
-  p.line([at(0, 0), at(0.3, 0), at(0.62, 0.01), at(0.92, 0)], 2.8, k.ink);
-  for (const t of [0.46, 0.6]) p.line([at(t, 0.01), at(t + 0.07, 0.13)], 1.6, k.ink);
-}
-/** Auki rullattu kirjoitus: vasen yläkulma x, y. */
-function page(p: Pen, k: Kit, x: number, y: number, w: number, h: number, hide: boolean): void {
-  const paper = live(k) ? (hide ? '#e6c894' : '#fdf6de') : k.paper;
-  p.within(hide ? [[x, y], [x + w * 0.5, y - 3], [x + w, y - 1], [x + w + 3, y + h * 0.4], [x + w, y + h], [x + w * 0.6, y + h - 5], [x + w * 0.3, y + h + 3], [x - 2, y + h - 3], [x + 3, y + h * 0.5]]
-    : [[x, y], [x + w, y - 3], [x + w + 2, y + h * 0.5], [x + w - 1, y + h], [x + 1, y + h + 3], [x - 2, y + h * 0.5]], paper, 3.2, () => {
-    for (let i = 0; i < 5; i++) p.line([[x + 7, y + 12 + i * 8], [x + w * 0.5, y + 10.5 + i * 8], [x + w - (i === 4 ? 18 : 6), y + 10.5 + i * 8]], 2.6, hide ? k.mane : k.ink);
-  }, 0.12, k.ink);
-  p.oval(x + w / 2, y - 2, w / 2 + 5, 5, hide ? k.leather : k.gold, 2.8, k.ink, -0.05);
-}
-function writer(p: Pen, k: Kit): void {
-  if (k.brute) { // riimumestari: kalju, letitetty parta, korpinsulka ja nahkakäärö
-    p.oval(44, 117, 9, 5, k.mane, 2.6); p.oval(66, 117, 9, 5, k.mane, 2.6);
-    robe(p, k, [[36, 68], [26, 96], [20, 112], [34, 116], [54, 118], [76, 116], [84, 110], [78, 92], [70, 68]], k.main, k.dark, () => p.line([[16, 98], [52, 103], [90, 97]], 6, k.leather), 0.3);
-    fur(p, k, 53, 73, 25, 13);
-    head(p, k, 56, 50, 1.16);
-    beard(p, k, 62, 61, 1.25); p.oval(64, 85, 4, 3.4, k.gold, 2);
-    p.shape([[40, 38], [42, 22], [34, 8], [46, 12], [52, 4], [56, 16], [60, 34]], k.mane, 2.8, k.ink, 0.4); p.line([[34, 22], [60, 18]], 5.5, k.ink); p.line([[35, 22], [59, 18]], 2.4, k.horn); // hiuspiikki
-    p.line([[48, 38], [54, 33]], 2.6, k.main); p.line([[60, 33], [66, 38]], 2.6, k.main); // tatuoinnit
-    page(p, k, 74, 66, 40, 46, true);
-    arm(p, k, [[38, 78], [52, 94], [74, 96]], 10, k.skin); hand(p, k, 77, 95, 5.6);
-    quill(p, k, [90, 84], [121, -8], live(k) ? '#39404e' : k.furDark, k.main);
-    arm(p, k, [[66, 76], [78, 70], [92, 66]], 10, k.skin); hand(p, k, 97, 64, 5.6);
-    horn(p, k, 26, 100, -1, 0.7); // mustesarvi vyöllä
-    return;
-  }
-  // Noble: samettilakki, silmälasit, valkoinen sulka ja kaulus
-  p.oval(46, 117, 8, 4.5, k.mane, 2.6); p.oval(66, 117, 8, 4.5, k.mane, 2.6);
-  robe(p, k, [[40, 68], [31, 94], [26, 113], [42, 117], [56, 118], [74, 116], [82, 111], [76, 92], [68, 68]], k.main, k.dark, () => { p.line([[54, 66], [55, 122]], 3, k.gold); p.line([[20, 110], [54, 114], [90, 108]], 3.6, k.gold); });
-  p.shape([[36, 74], [44, 64], [66, 64], [74, 73], [62, 79], [54, 74], [46, 80]], live(k) ? '#fffaf0' : k.paper, 2.6, k.ink, 0.3);
-  head(p, k, 56, 50, 1.1);
-  for (const x of [60.5, 71.5]) p.oval(x, 51, 5.6, 5.6, live(k) ? '#fffdf2' : k.paper, 2.4); p.oval(62, 51, 1.7, 2.2, k.ink); p.oval(72.5, 51, 1.7, 2.2, k.ink); p.line([[40, 49], [55, 50]], 2, k.ink);
-  p.shape([[36, 56], [35, 42], [42, 36], [47, 42], [44, 56]], k.mane, 2.6, k.ink, 0.5); // hiukset
-  p.shape([[27, 36], [31, 25], [46, 18], [66, 19], [79, 27], [80, 37], [60, 34], [42, 38]], k.main, 3.2, k.ink, 0.7); p.line([[38, 38], [58, 34], [79, 37]], 4, k.gold);
-  p.line([[54, 19], [38, 12], [24, 22], [23, 32]], 2.4, k.ink); p.oval(23, 35, 3.6, 5, k.gold, 2.2); // tupsu
-  page(p, k, 74, 66, 38, 47, false);
-  arm(p, k, [[42, 80], [54, 94], [74, 96]], 9); hand(p, k, 76, 95, 5);
-  quill(p, k, [89, 84], [120, -10], live(k) ? '#f8f0da' : k.plume, live(k) ? k.main : k.plume);
-  arm(p, k, [[66, 76], [78, 70], [91, 66]], 9); hand(p, k, 96, 64, 5);
-}
-
 // ---- Valejoukko ----
 /** Oljet törröttävät kohdasta x, y suuntaan (dx, dy). */
 function straw(p: Pen, k: Kit, x: number, y: number, dx: number, dy: number, w = 7): void {
@@ -167,7 +119,7 @@ function decoy(p: Pen, k: Kit): void {
   }, 0.4, k.ink);
 }
 
-const FOLK = { sorcerer, writer, decoy };
+const FOLK = { sorcerer, decoy };
 export type Folk = keyof typeof FOLK;
 export function drawFolk(c: Ctx, kind: Folk, faction: Faction, look: UnitLook, dy = 0): void {
   const k = kit(look, faction);

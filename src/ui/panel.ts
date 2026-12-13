@@ -19,10 +19,9 @@ const STATE_NAMES: Record<Activity, string> = {
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 /** Lajit, joista paneeli kertoo yhden rivin, kun ne ovat yksin valittuina. */
-const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole', 'writer', 'decoy'];
+const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole', 'decoy'];
 const MORE: Partial<Record<UnitKind, string>> = {
   scout: ' Piirros siirtyy kartallesi, kun scout palaa päärakennuksen luo.',
-  writer: ' Ota scout tai lähetti ensin hallintaan sorcererilla ja vie se writerin viereen.',
 };
 
 export type Aim = null | 'move' | 'attack' | 'fight';

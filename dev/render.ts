@@ -30,7 +30,7 @@ const truth = Uint8Array.from(ROWS.join(''), (c) => '.t^~=hK'.indexOf(c));
 for (let y = 78; y < 81; y++) truth.fill(T.GRASS, y * N + 77, y * N + 80); // oma päärakennus tulee rakennuslistasta
 for (const [x, y] of [[82, 71], [63, 70], [27, 25], [45, 60]]) for (const i of [y * N + x, (y + 1) * N + x]) truth.fill(T.MINE, i, i + 2);
 const eco = ['village', 'stages', 'fire', 'big', ...NEW_SCENES].includes(scene);
-const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, writer: 6, decoy: 3 };
+const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, decoy: 3 };
 const faction = (q.get('faction') ?? 'noble') as Faction;
 
 const view: GameView = {

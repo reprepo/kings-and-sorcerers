@@ -611,27 +611,23 @@ describe('näkymättömyys', () => {
 });
 
 describe('piirroksen väärentäminen', () => {
-  /** Hallittu scout, jonka piirroksessa on joki ja oikea silta. */
-  const ready = (who: UnitKind[] = ['writer']) => {
+  /** Hallittu scout, jonka piirroksessa on joki ja oikea silta, sekä sorcerer kantamalla. */
+  const ready = (near = true) => {
     const a = duel('blank', river), s = a.put(0, 'scout', 36.5, 41.5);
     a.run(6);
     const m = control(a, s, { x: 32.5, y: 41.5 });
-    for (const k of who) a.put(1, k, 36.5, 43.5);
-    if (who.includes('sorcerer')) a.w.units.at(-1)!.mana = 22;
+    if (!near) { m.x = 20.5; m.post.x = 20.5; }
     a.run(6);
     return { a, s, m };
   };
 
-  it('vain vieressä oleva writer tai sorcerer voi väärentää, ja näkymä kertoo kumpi', () => {
-    const { a, s } = ready([]);
+  it('vain kantamalla oleva sorcerer voi väärentää piirroksen', () => {
+    const { a, s, m } = ready(false);
     expect([thrallOf(a, s)!.thrall!.edit, openSketch(a.w, 1, s.id), forgeSketch(a.w, 1, s.id, [])]).toEqual([null, null, 'far']);
-    const z = a.put(1, 'sorcerer', 36.5, 44.4);
+    m.x = 36.5; m.y = 41.5 + FORGE.radius - 0.1; m.post = { x: m.x, y: m.y };
     a.run(1);
-    expect(thrallOf(a, s)!.thrall!.edit).toEqual({ what: 'sketch', by: 'sorcerer', left: 4 });
-    const w = a.put(1, 'writer', 36.5, 39.5);
-    a.run(1);
-    expect(thrallOf(a, s)!.thrall!.edit).toEqual({ what: 'sketch', by: 'writer', left: null });
-    z.x += 9; w.x += 9; z.post.x += 9; w.post.x += 9;
+    expect(thrallOf(a, s)!.thrall!.edit).toEqual({ what: 'sketch' });
+    m.x += 9; m.post.x += 9;
     expect(editionOf(a.w, s)).toBeNull();
   });
 
@@ -653,7 +649,7 @@ describe('piirroksen väärentäminen', () => {
     expect(s.sketch!.marks.size).toBe(0);
   });
 
-  it('writer muuttaa kaikkea, ja väärennetty näyttää aidolta', () => {
+  it('sorcerer muuttaa kaikkea ilman rajaa, ja väärennetty näyttää aidolta', () => {
     const { a, s } = ready(), bridge = [12, 13].flatMap((y) => [40, 41, 42, 43].map((x) => idx(x, y)));
     const real = [40, 41].flatMap((y) => [40, 41, 42, 43].map((x) => idx(x, y)));
     const ids = a.foe.ids.next, before = sketchOf(a, s);
@@ -703,29 +699,22 @@ describe('piirroksen väärentäminen', () => {
     expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: 4242 }, { type: 'removeBuilding', id: NaN }])).toBe('ok'); // ehti kadota: ei mitään tehtävää
   });
 
-  it('sorcerer muuttaa enintään neljää joukkoa piirrosta kohti, ja jokainen maksaa manaa', () => {
-    const { a, s } = ready(['sorcerer']), z = a.w.units.at(-1)!;
+  it('kartan väärentäminen maksaa kiinteän määrän manaa, eikä kappalerajaa ole', () => {
+    const { a, s, m } = ready();
     const some = (n: number): MapEdit[] => Array.from({ length: n }, (_, i) => mark('archer', 30.5 + i, 60.5));
-    z.mana = 22;
-    expect(forgeSketch(a.w, 1, s.id, [{ type: 'terrain', tile: 5, value: T.WATER }])).toBe('notPossible');
-    expect(forgeSketch(a.w, 1, s.id, [{ type: 'addBuilding', kind: 'farm', x: 5, y: 5 }])).toBe('notPossible');
-    expect(forgeSketch(a.w, 1, s.id, some(5))).toBe('limit');
-    z.mana = 14;
-    expect(forgeSketch(a.w, 1, s.id, some(3))).toBe('mana');
-    expect([z.mana, sketchOf(a, s).marks.size]).toEqual([14, 0]);
-    z.mana = 22;
-    expect(forgeSketch(a.w, 1, s.id, some(3))).toBe('ok');
-    expect(z.mana).toBe(22 - 3 * FORGE.sorcererMana);
-    a.run(1);
-    expect(thrallOf(a, s)!.thrall!.edit).toEqual({ what: 'sketch', by: 'sorcerer', left: 1 });
-    z.mana = 100;
-    expect(forgeSketch(a.w, 1, s.id, some(2))).toBe('limit');
+    m.mana = FORGE.sketchMana - 1;
+    expect(forgeSketch(a.w, 1, s.id, [mark('archer', 30.5, 60.5), { type: 'terrain', tile: 5, value: T.WATER }, { type: 'addBuilding', kind: 'farm', x: 5, y: 5 }])).toBe('mana');
+    expect([m.mana, sketchOf(a, s).marks.size, sketchOf(a, s).buildings.size]).toEqual([FORGE.sketchMana - 1, 0, 0]);
+    expect(forgeSketch(a.w, 1, s.id, [])).toBe('ok'); // tyhjä muutos ei kuluta manaa
+    expect(m.mana).toBe(FORGE.sketchMana - 1);
+    m.mana = 50;
+    expect(forgeSketch(a.w, 1, s.id, [...some(6), { type: 'terrain', tile: 5, value: T.WATER }, { type: 'addBuilding', kind: 'farm', x: 5, y: 5 }])).toBe('ok');
+    expect(m.mana).toBe(50 - FORGE.sketchMana);
+    expect([sketchOf(a, s).marks.size, sketchOf(a, s).buildings.size, sketchOf(a, s).terrain[5]]).toEqual([6, 1, T.WATER]);
+    // Rikkain kantamalla oleva sorcerer maksaa manan.
+    const rich = mage(a, 36.5, 43.5, 90);
     expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: [...sketchOf(a, s).marks.keys()][0] }])).toBe('ok');
-    expect(forgeSketch(a.w, 1, s.id, some(1))).toBe('limit');
-    // Sama raja pätee, vaikka scout otetaan hallintaan uudestaan.
-    letGo(a, s);
-    zap(a, z, 'mindControl', s); a.run(2);
-    expect(editionOf(a.w, s)).toEqual({ what: 'sketch', by: 'sorcerer', left: 0 });
+    expect([m.mana, rich.mana]).toEqual([50 - FORGE.sketchMana, 90 - FORGE.sketchMana]);
   });
 
   it('väärennös tulee uhrin kartalle tavallisena piirroksena, eikä omien rakennusten päälle voi valehdella', () => {
@@ -740,35 +729,34 @@ describe('piirroksen väärentäminen', () => {
       return a.view(0);
     };
     const [plain, fake] = [run(false), run(true)];
-    expect(fake.log.at(-1)!.text).toBe('Scout palasi ja toi piirroksen. Siinä on 4 uutta vihollista.'); // vapautettu näki vielä huijarit
-    expect(plain.log.at(-1)!.text).toBe('Scout palasi ja toi piirroksen. Siinä on 2 uutta vihollista.');
+    expect(fake.log.at(-1)!.text).toBe('Scout palasi ja toi piirroksen. Siinä on 3 uutta vihollista.'); // vapautettu näki vielä sorcererin
+    expect(plain.log.at(-1)!.text).toBe('Scout palasi ja toi piirroksen. Siinä on yksi uusi vihollinen.');
     expect(fake.chart.terrain[idx(24, 30)]).toBe(T.BUILDING);
     expect(fake.tick).toBe(plain.tick);
   });
 });
 
 describe('käskyn väärentäminen', () => {
-  /** Uhrin lähetti vie käskyä kaukaiselle miekkamiehelle, ja huijarit odottavat matkan varrella. */
+  /** Uhrin lähetti vie käskyä kaukaiselle miekkamiehelle, ja sorcerer odottaa matkan varrella. */
   const post = (spec: Parameters<Arena['command']>[0] extends infer S ? Partial<S> : never = {}) => {
     const a = duel('blank'), u = a.put(0, 'swordsman', 55.5, 16.5), m = mage(a, 34.5, 20.5);
     u.stance = 'dontAttack';
     a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 26.5 }], strength: 2, ...spec }, 0);
     const c = a.w.units.find((x) => x.kind === 'messenger')!;
-    const w = a.put(1, 'writer', 34.5, 18.5);
     const grab = (): void => {
       a.until(() => gap(c, m) < 5.5, 400);
       zap(a, m, 'mindControl', c);
       a.until(() => c.thrall !== null, 20);
       a.command({ unitIds: [c.id], points: [{ x: 35.5, y: 18.5 }] }, 1);
-      a.until(() => gap(c, w) < 2, 100);
+      a.until(() => gap(c, { x: 35.5, y: 18.5 }) < 1.5, 100);
     };
-    return { a, u, m, c, w, grab };
+    return { a, u, m, c, grab };
   };
 
   it('hallittu lähetti tottelee hallitsijaa, ja vapautettuna se jatkaa matkaansa', () => {
     const { a, u, c, grab } = post();
     grab();
-    expect(thrallOf(a, c)!.thrall!.edit).toEqual({ what: 'order', by: 'writer', left: null });
+    expect(thrallOf(a, c)!.thrall!.edit).toEqual({ what: 'order' });
     a.run(100);
     expect(gap(c, { x: 35.5, y: 18.5 })).toBeLessThan(1.5);
     letGo(a, c);
@@ -776,16 +764,22 @@ describe('käskyn väärentäminen', () => {
     expect(gap(u, { x: 55.5, y: 26.5 })).toBeLessThan(1.5);
   });
 
-  it('käsky avautuu yhtenä vaiheena, ja vain writer, kuningas tai minikomentaja osaa muuttaa sen', () => {
-    const { a, c, m, w, grab } = post({ stance: 'whenAttacked', then: [{ kind: 'attack', points: [{ x: 60.5, y: 30.5 }], strength: 1 }] });
+  it('käsky avautuu yhtenä vaiheena, ja vain kantamalla oleva sorcerer osaa muuttaa sen manalla', () => {
+    const { a, c, m, grab } = post({ stance: 'whenAttacked', then: [{ kind: 'attack', points: [{ x: 60.5, y: 30.5 }], strength: 1 }] });
     grab();
     a.run(20);
     expect(openLetter(a.w, 1, c.id)).toEqual({ kind: 'attack', at: { x: 60.5, y: 30.5 }, strength: 1, stance: 'whenAttacked', unitKinds: ['swordsman'], from: { x: 17.5, y: 15.5 } });
     expect(openSketch(a.w, 1, c.id)).toBeNull();
-    w.x += 20;
-    expect([openLetter(a.w, 1, c.id), forgeLetter(a.w, 1, c.id, move(1, 1)), gap(m, c) < 3.5]).toEqual([null, 'far', true]); // sorcerer ei osaa
-    a.put(1, 'minicommander', 36.5, 20.5);
-    expect(editionOf(a.w, c)).toEqual({ what: 'order', by: 'chief', left: null });
+    m.mana = FORGE.letterMana - 1;
+    expect(forgeLetter(a.w, 1, c.id, move(1, 1))).toBe('mana');
+    expect([m.mana, c.courier!.forged]).toEqual([FORGE.letterMana - 1, null]);
+    m.mana = 40;
+    expect(forgeLetter(a.w, 1, c.id, move(1, 1))).toBe('ok');
+    expect(m.mana).toBe(40 - FORGE.letterMana);
+    // Kuningas tai minikomentaja ei voi muuttaa käskyä ilman sorcereria kantamalla.
+    m.x += 20; m.post.x += 20;
+    a.put(1, 'minicommander', c.x, c.y + 1);
+    expect([openLetter(a.w, 1, c.id), forgeLetter(a.w, 1, c.id, move(2, 2)), editionOf(a.w, c)]).toEqual([null, 'far', null]);
   });
 
   it('asetuskäskyssä ei ole paikkaa, ja seis on seis', () => {
@@ -833,12 +827,10 @@ describe('käskyn väärentäminen', () => {
     a.until(() => c.courier!.home, 800);
     a.command({ unitIds: [] }, 1);
     const m = mage(a, c.x - 4, c.y + 2);
-    a.put(1, 'writer', c.x - 3, c.y + 1);
     a.run(1);
     zap(a, m, 'mindControl', c);
     a.until(() => c.thrall !== null, 20);
-    const w = a.put(1, 'writer', c.x, c.y + 1);
-    expect(gap(w, c)).toBeLessThan(2);
+    expect(gap(m, c)).toBeLessThan(FORGE.radius);
     expect([openLetter(a.w, 1, c.id), forgeLetter(a.w, 1, c.id, move(4, 4)), editionOf(a.w, c)]).toEqual([null, 'notPossible', null]);
   });
 
@@ -931,8 +923,7 @@ describe('paljastus', () => {
   it('kertoo kaikkien väärennökset lauseina katsojan kannalta, saman piirroksen muutokset yhtenä', () => {
     const a = duel('blank', river), s = a.put(0, 'scout', 36.5, 41.5);
     a.run(6);
-    control(a, s, { x: 32.5, y: 41.5 });
-    a.put(1, 'writer', 36.5, 43.5);
+    const m = control(a, s, { x: 32.5, y: 41.5 });
     const real = a.put(0, 'scout', 60.5, 20.5);
     expect(real.thrall).toBeNull();
     a.run(1);
@@ -949,10 +940,10 @@ describe('paljastus', () => {
     a.until(() => said(a, 0).length > 0, 900);
     expect(forgeryLies(a.w, 0)[0]).toMatch(/\(2 ruutua siltaa\)\.$/);
     // Kokonaan kumottu väärennös ei ole väärennös.
+    m.mana = 100;
     control(a, s);
-    a.put(1, 'writer', s.x, s.y + 1);
     forgeSketch(a.w, 1, s.id, [mark('archer', 60.5, 60.5)]);
-    forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: [...sketchOf(a, s).marks.values()].find((m) => m.x === 60.5)!.id }]);
+    forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: [...sketchOf(a, s).marks.values()].find((x) => x.x === 60.5)!.id }]);
     expect(forgeryLies(a.w, 0)).toHaveLength(1);
   });
 

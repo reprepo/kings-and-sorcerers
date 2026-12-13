@@ -17,7 +17,6 @@ export const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = {
   spy: ['vakooja', 'vakoojaa'],
   mole: ['M.O.L.E', 'M.O.L.E:a'],
   sorcerer: ['sorcerer', 'sorcereria'],
-  writer: ['writer', 'writeria'],
   decoy: ['valejoukko', 'valejoukkoa'],
 };
 /** Komentajan nimi sanan "luota" edessä. */
@@ -38,8 +37,7 @@ export const UNIT_HELP: Record<UnitKind, string> = {
   flyingWagon: 'Pommittaa ilmasta. Siihen osuvat vain nuolet.',
   spy: 'Piirtää karttaa, eikä vihollinen tunnista häntä. Ei taistele.',
   mole: 'Kulkee maan alla joukkojen ja muurien ali.',
-  sorcerer: 'Heittää tulipalloja, ottaa vihollisen joukkoja hallintaan ja tekee omista näkymättömiä. Ei taistele muuten.',
-  writer: 'Väärentää hallitun scoutin kartan tai lähetin käskyn. Ei taistele.',
+  sorcerer: 'Heittää tulipalloja, ottaa vihollisen joukkoja hallintaan, väärentää karttoja ja käskyjä sekä tekee omista näkymättömiä. Ei taistele muuten.',
   decoy: 'Näyttää kaukaa oikealta joukolta, läheltä ei. Ei taistele.',
 };
 
@@ -61,7 +59,7 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen.',
   blacksmith: 'Parantaa kaikkien sotilaiden aseita ja haarniskoja.',
   workshop: 'Rakentaa katapultteja, muita koneita ja valejoukkoja.',
-  manaFountain: 'Kouluttaa sorcererin ja writerin. Sorcererin mana palautuu nopeasti sen lähellä.',
+  manaFountain: 'Kouluttaa sorcererin. Sorcererin mana palautuu nopeasti sen lähellä.',
   scoutTower: 'Näkee 14 ruudun päähän. Ei ammu.',
   archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä cannon towerin.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Osuu moneen kerralla, mutta ei lentäviin.',

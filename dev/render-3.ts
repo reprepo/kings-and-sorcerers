@@ -23,9 +23,9 @@ export function magicScene(scene: string, k: Kit): MagicExtra {
     const { tick } = view, thrall = (seconds: number): { until: number; edit: null } => ({ until: tick + seconds * TPS, edit: null });
     put(boss, 70, 64.5);
     const caster = own('sorcerer', 57, 64.5, { mana: 80 });
-    own('writer', 59.6, 64.5); own('decoy', 62.2, 64.5, { looks: 'swordsman' }); own('decoy', 64.8, 64.5, { looks: 'cavalry', hp: 60 });
+    own('decoy', 62.2, 64.5, { looks: 'swordsman' }); own('decoy', 64.8, 64.5, { looks: 'cavalry', hp: 60 });
     own('decoy', 67.4, 64.5, { looks: view.faction === 'brute' ? 'giant' : 'spearman' }); own('spy', 72.6, 64.5); own('messenger', 75, 64.5); own('scout', 77.6, 64.5); own('swordsman', 80, 64.5);
-    (['sorcerer', 'writer', 'decoy', 'swordsman', 'commander', 'spy', 'messenger', 'scout', 'archer'] as const).forEach((kind, i) => foe(kind, 57 + i * 2.6, 68, i % 3 ? 1 : 0.6));
+    (['sorcerer', 'decoy', 'swordsman', 'commander', 'spy', 'messenger', 'scout', 'archer'] as const).forEach((kind, i) => foe(kind, 57 + i * 2.6, 68, i % 3 ? 1 : 0.6));
     // Näkymättömyys: tavallinen, heikko ja vahva
     (['swordsman', 'cavalry', 'sorcerer', 'worker'] as const).forEach((kind, i) => ([null, 'veil', 'cloak'] as const).forEach((hidden, j) => own(kind, 57 + i * 7 + j * 2.1, 71.8, { hidden })));
     // Hallitut viholliset
@@ -43,7 +43,7 @@ export function magicScene(scene: string, k: Kit): MagicExtra {
       view.chart.buildings.set(id, { id, kind, x, y, size, tick });
     };
     enemy(84, 71, true, 1); enemy(88, 71, true, 0.6); enemy(84, 86, false, 1);
-    (['sorcerer', 'writer', 'decoy', 'commander', 'spy', 'messenger'] as const).forEach((kind, i) => {
+    (['sorcerer', 'decoy', 'commander', 'spy', 'messenger'] as const).forEach((kind, i) => {
       if (kind !== 'commander') own(kind, 57 + i * 2.6, 86.4, { live: false, seenAt: tick - (i % 3) * 0.3 * MARK_FADE_TICKS });
       k.mark(kind, 57 + i * 2.6, 89.4, (i % 3) * 0.3);
     });
@@ -64,7 +64,7 @@ export function magicScene(scene: string, k: Kit): MagicExtra {
     const house = (kind: BuildingKind, x: number, y: number): void => { const id = k.nextId(); chart.buildings.set(id, { id, kind, x, y, size: BUILDINGS[kind].size, tick: view.tick }); };
     house('main', 77, 78); house('barracks', 71, 73); house('farm', 82, 80); house('manaFountain', 73, 79); house('archerTower', 68, 78); for (let x = 70; x < 73; x++) house('wall', x, 78);
     for (let i = 0; i < 6; i++) add(i % 3 ? 'swordsman' : 'archer', 76 + (i % 3) * 1.3, 73 + (i > 2 ? 1.2 : 0), i * 0.1);
-    add('commander', 80, 76); add('sorcerer', 75, 81.5); add('writer', 84, 78); add('decoy', 82, 74);
+    add('commander', 80, 76); add('sorcerer', 75, 81.5); add('decoy', 82, 74);
     const values: Record<string, number> = { forest: T.FOREST, mountain: T.MOUNTAIN, water: T.WATER, bridge: T.BRIDGE, grass: T.GRASS, erase: T.UNKNOWN }, what = q.get('hover') ?? 'mark';
     const hover: SketchHover | null = what in values ? { tile: 76 * N + 72, value: values[what] } : what === 'mark' ? { mark: 'cavalry', x: 85, y: 74 } : what === 'building' ? { building: 'farm', x: 84, y: 73 } : null;
     let step = 0, last = 0;
@@ -86,8 +86,8 @@ export function magicScene(scene: string, k: Kit): MagicExtra {
   function letter(): MagicExtra {
     grass(60, 66, 92, 88);
     const kind = (q.get('kind') ?? 'move') as 'move' | 'attack' | 'stop', from = { x: 66, y: 81 };
-    put(boss, 72, 79); own('writer', 70.4, 80.4); own('swordsman', 73.6, 80); own('archer', 75, 79.6);
-    own('messenger', 70, 78.4, { thrall: { until: view.tick + 45 * TPS, edit: { what: 'order', by: 'writer', left: null } } });
+    put(boss, 72, 79); own('sorcerer', 70.4, 80.4, { mana: 60 }); own('swordsman', 73.6, 80); own('archer', 75, 79.6);
+    own('messenger', 70, 78.4, { thrall: { until: view.tick + 45 * TPS, edit: { what: 'order' } } });
     return {
       after: null, hits: null,
       control: (r, t) => r.showLetter({ from, kind, dragging: q.has('drag'), to: kind === 'stop' ? null : q.has('drag') ? { x: 80 + Math.cos(t) * 5, y: 73 + Math.sin(t) * 4 } : { x: 83, y: 71 } }),

@@ -1,9 +1,12 @@
 // Käskyn väärentäminen: hallitun lähetin käsky nuolena kartalla ja sen sisältö paneelissa.
+import { FORGE } from '../sim/data';
 import type { GameView, Letter, LetterView, OwnView, Stance, Strength, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
+import { manaFail } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
 import { letterFor, letterOf, sameLetter, type LetterDraft } from './letter';
 import { clampToMap, STANCES } from './logic';
+import { forgeCasterMana } from './magic';
 import { STANCE_UI, STRENGTH_UI } from './panel-text';
 
 const KINDS: readonly { kind: Letter['kind']; label: string }[] = [{ kind: 'move', label: 'Liiku' }, { kind: 'attack', label: 'Hyökkää' }, { kind: 'stop', label: 'Seis' }];
@@ -44,11 +47,15 @@ export class LetterMode extends Editor {
     this.sync();
     return null;
   }
+  private mana(): number | null { return forgeCasterMana(this.unit, this.view.own, this.view.tick); }
   private sync(): void {
-    const l = this.now;
+    const l = this.now, mana = this.mana(), cost = FORGE.letterMana;
     this.kinds.set(l.kind); this.strengths.set(l.strength); this.stances.set(l.stance);
     show(this.strengthBox, l.kind !== 'stop');
-    this.setStatus(this.changed ? 'Valmis korvaa alkuperäisen käskyn.' : 'Ei vielä muutoksia.', null, this.changed);
+    const status = this.changed
+      ? `Valmis korvaa alkuperäisen käskyn (${cost} manaa${mana === null ? '' : `, sinulla on ${Math.floor(mana)}`}).`
+      : `Ei vielä muutoksia. Väärennös maksaa ${cost} manaa${mana === null ? '' : ` (nyt ${Math.floor(mana)})`}.`;
+    this.setStatus(status, manaFail(cost, mana), this.changed);
   }
 
   frame(sx: number, sy: number, hover: boolean): CursorLine[] {
@@ -80,6 +87,8 @@ export class LetterMode extends Editor {
 
   done(): void {
     this.drag = null;
+    const bad = manaFail(FORGE.letterMana, this.mana());
+    if (bad) { this.host.say(bad); return; }
     const { kind, at, strength, stance } = this.now;
     if (kind !== 'stop' && !at) { this.host.say('Klikkaa ensin kartalta, minne joukko menee'); return; }
     if (!this.changed) { this.host.say('Et ole vielä muuttanut mitään. Peru sulkee tilan.'); return; }

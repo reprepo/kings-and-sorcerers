@@ -1,7 +1,7 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
-import { BUILDINGS, FORGE, TRAINING } from '../sim/data';
+import { BUILDINGS, TRAINING } from '../sim/data';
 import { idx, inMap, MAP_SIZE, T } from '../sim/types';
-import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, ThrallView, UnitKind, Vec } from '../sim/types';
+import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
 import { buildingAt, placementTile } from './economy';
 import { KIND_ORDER } from './logic';
 import { wallLine } from './walls';
@@ -82,26 +82,9 @@ export function toEdits(base: Chart, actions: readonly Action[]): MapEdit[] {
 
 // ---- Mitä saa tehdä ----
 export type Tool = 'mark' | 'building' | 'terrain' | 'erase';
-export const isMarkEdit = (e: MapEdit): boolean => e.type === 'addMark' || e.type === 'removeMark';
-/** Luonnoksen hinta ja raja. left = montako merkintää voi vielä muuttaa, null = ei rajaa. */
-export interface Budget { left: number | null; cost: number; marks: number; max: number | null }
-export function budget(edit: NonNullable<ThrallView['edit']>, edits: readonly MapEdit[]): Budget {
-  const marks = edits.filter(isMarkEdit).length;
-  if (edit.by !== 'sorcerer') return { left: null, cost: 0, marks, max: null };
-  const max = edit.left ?? FORGE.sorcererEdits;
-  return { left: Math.max(0, max - marks), cost: marks * FORGE.sorcererMana, marks, max };
-}
-/** Miksi yhtä merkintää ei voi enää muuttaa, tai null. mana = vieressä olevan sorcererin mana, null = ei tiedossa. */
-export function limitFail(b: Budget, mana: number | null): string | null {
-  if (b.left === null) return null;
-  if (b.left < 1) return 'Sorcerer ei voi muuttaa enempää tässä kartassa';
-  const need = b.cost + FORGE.sorcererMana;
-  return mana !== null && mana < need ? `Mana ei riitä: tarvitaan ${need}, nyt ${Math.floor(mana)}` : null;
-}
-/** Miksi luonnosta ei voi lähettää, tai null. Writer on voinut lähteä ja sorcerer jäädä. */
-export const sendFail = (edit: NonNullable<ThrallView['edit']>, edits: readonly MapEdit[]): string | null =>
-  (edit.by === 'sorcerer' && edits.some((e) => !isMarkEdit(e)) ? 'Writer ei ole enää vieressä. Sorcerer voi muuttaa vain joukkoja. Tuo writer takaisin tai kumoa muut muutokset.'
-    : edit.by === 'sorcerer' && budget(edit, edits).marks > (edit.left ?? FORGE.sorcererEdits) ? 'Sorcerer ei voi muuttaa näin montaa joukkoa. Kumoa osa.' : null);
+/** Miksi väärennöstä ei voi lähettää manan puolesta, tai null. mana = kantamalla olevan sorcererin mana, null = ei tiedossa. */
+export const manaFail = (cost: number, mana: number | null): string | null =>
+  (mana !== null && mana < cost ? `Mana ei riitä: tarvitaan ${cost}, nyt ${Math.floor(mana)}` : null);
 
 /** Rakennuksen vasen yläruutu hiiren kohdalla ja syy, jos paikka ei kelpaa. */
 export function houseSpot(chart: Chart, kind: BuildingKind, mouse: Vec): { at: Vec; fail: string | null } {
@@ -117,5 +100,5 @@ export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & 
 }
 
 export const FORGE_FAIL: Record<Exclude<ForgeResult, 'ok'>, string> = {
-  far: 'Väärentäjä ei ole enää vieressä', limit: 'Sorcerer ei voi muuttaa näin montaa joukkoa', mana: 'Sorcererin mana ei riitä', notPossible: 'Muutosta ei voi tehdä',
+  far: 'Sorcerer ei ole enää tarpeeksi lähellä', limit: 'Muutoksia on liikaa', mana: 'Sorcererin mana ei riitä', notPossible: 'Muutosta ei voi tehdä',
 };

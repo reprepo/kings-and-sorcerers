@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { idx, MAP_SIZE, T } from '../src/sim/types';
-import type { Chart, LetterView, ThrallView } from '../src/sim/types';
-import { applyDraft, brushTiles, budget, eraseAction, houseSpot, limitFail, markKinds, paintable, sendFail, strokeTiles, toEdits, type Action } from '../src/ui/draft';
+import type { Chart, LetterView } from '../src/sim/types';
+import { applyDraft, brushTiles, eraseAction, houseSpot, manaFail, markKinds, paintable, strokeTiles, toEdits, type Action } from '../src/ui/draft';
 import { letterFor, letterOf, sameLetter } from '../src/ui/letter';
 
 const chart = (): Chart => ({
   terrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.GRASS), seenAt: new Int32Array(MAP_SIZE * MAP_SIZE),
   marks: new Map([[5, { id: 5, kind: 'archer', x: 8.5, y: 8.5, tick: 1 }]]), buildings: new Map([[7, { id: 7, kind: 'farm', x: 20, y: 20, size: 2, tick: 1 }]]),
 });
-const by = (who: 'sorcerer' | 'writer', left: number | null = null): NonNullable<ThrallView['edit']> => ({ what: 'sketch', by: who, left });
 const mark = (id: number, x = 3): Action => ({ type: 'addMark', id, kind: 'giant', x, y: 4 });
 
 describe('sivellin', () => {
@@ -67,25 +66,12 @@ describe('luonnos', () => {
   });
 });
 
-describe('sorcererin raja', () => {
-  const edits = (n: number) => toEdits(chart(), Array.from({ length: n }, (_, i) => mark(-1 - i)));
-  it('laskee jäljellä olevat merkinnät ja manan', () => {
-    expect(budget(by('sorcerer', 4), edits(3))).toEqual({ left: 1, cost: 15, marks: 3, max: 4 });
-    expect(budget(by('sorcerer', 1), edits(1)).left).toBe(0);
-    expect(budget(by('writer'), edits(9))).toMatchObject({ left: null, cost: 0 });
-  });
-  it('kertoo, miksi enempää ei voi muuttaa', () => {
-    expect(limitFail(budget(by('sorcerer', 4), edits(4)), 100)).toMatch(/enempää/);
-    expect(limitFail(budget(by('sorcerer', 4), edits(1)), 9)).toBe('Mana ei riitä: tarvitaan 10, nyt 9');
-    expect(limitFail(budget(by('sorcerer', 4), edits(1)), 10)).toBeNull();
-    expect(limitFail(budget(by('writer'), edits(40)), 0)).toBeNull();
-  });
-  it('jos writer lähtee kesken, maastoa ei voi lähettää, mutta joukot voi', () => {
-    const land = toEdits(chart(), [{ type: 'paint', value: T.WATER, tiles: [3] }]);
-    expect(sendFail(by('sorcerer', 4), land)).toMatch(/Writer ei ole enää vieressä/);
-    expect(sendFail(by('writer'), land)).toBeNull();
-    expect(sendFail(by('sorcerer', 4), edits(4))).toBeNull();
-    expect(sendFail(by('sorcerer', 2), edits(4))).toMatch(/Kumoa osa/);
+describe('sorcererin mana väärentämisessä', () => {
+  it('kertoo, jos mana ei riitä, ja hyväksyy kun mana riittää tai ei ole tiedossa', () => {
+    expect(manaFail(20, 19.9)).toBe('Mana ei riitä: tarvitaan 20, nyt 19');
+    expect(manaFail(20, 20)).toBeNull();
+    expect(manaFail(15, 14)).toBe('Mana ei riitä: tarvitaan 15, nyt 14');
+    expect(manaFail(15, null)).toBeNull();
   });
 });
 

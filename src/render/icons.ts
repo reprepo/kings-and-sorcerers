@@ -27,5 +27,5 @@ function icon(name: ArtName, size = 128): string {
 export const unitIcon = (kind: UnitKind, faction: Faction): string => icon(unitArt(kind, faction, 'own'));
 /** Muurista näytetään suora pätkä. */
 export const buildingIcon = (kind: BuildingKind, faction: Faction): string => icon(buildingArt(kind, 'done', 'colour', false, faction, 10));
-/** Manan, loitsujen, kirjurin ja korjaamisen kuvat paneeliin. */
+/** Manan, loitsujen, väärentämisen ja korjaamisen kuvat paneeliin. */
 export const magicIcon = (name: MagicIcon): string => icon(`icon.${name}`);

@@ -76,7 +76,7 @@ Taistelujoukoilla mind control kestää esimerkiksi 20–30 sekuntia. *(kesto on
 ### Kartan väärentäminen
 
 1. Sorcerer ottaa vihollisen scoutin hallintaansa.
-2. Sorcerer voi tehdä itse pieniä väärennöksiä, esimerkiksi muutaman joukon. **Writer** voi väärentää scoutin karttaan mitä tahansa: joukkoja, rakennuksia ja maastoa, esimerkiksi olemattoman sillan.
+2. Sorcerer voi väärentää scoutin karttaan manan avulla mitä tahansa: joukkoja, rakennuksia ja maastoa, esimerkiksi olemattoman sillan.
 3. Scout palaa tukikohtaansa, ja väärä kartta siirtyy viholliselle.
 
 **Tärkeä sääntö:** hallittu scout ei näe eikä paljasta hallitsijan joukkoja. Muuten vastustaja huomaisi huijauksen heti.
@@ -84,11 +84,8 @@ Taistelujoukoilla mind control kestää esimerkiksi 20–30 sekuntia. *(kesto on
 ### Käskyn väärentäminen
 
 1. Sorcerer ottaa vihollisen lähetin hallintaansa.
-2. Lähetti ohjataan **writerin** tai komentajan luo.
-3. Writer tai komentaja muokkaa käskyä vapaasti. Käsky näkyy kartalla nuolena, jota siirretään hiirellä. *(nuoli on ehdotus)*
-4. Lähetti jatkaa matkaansa ja vie väärän käskyn perille.
-
-Writer osaa vain väärentää, ei antaa omia käskyjä. Komentajat osaavat molemmat.
+2. Sorcerer muokkaa käskyä manan avulla vapaasti. Käsky näkyy kartalla nuolena, jota siirretään hiirellä. *(nuoli on ehdotus)*
+3. Lähetti jatkaa matkaansa ja vie väärän käskyn perille.
 
 ### Valejoukot
 
@@ -126,7 +123,7 @@ Jos taistelujoukko on mind controlissa, omistaja huomaa sen vain näkemällä: y
 
 ### Joukot
 
-* Erikoisjoukot: pääkomentaja, minikomentaja, worker, scout, lähetti, sorcerer, writer, valejoukot
+* Erikoisjoukot: pääkomentaja, minikomentaja, worker, scout, lähetti, sorcerer, valejoukot
 * Taistelujoukot: miekkamies, jousimies, keihäsmies, ratsuväki, piirityskone
 
 ### Factionit

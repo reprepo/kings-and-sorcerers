@@ -16,7 +16,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
   blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: 'barracks' },
   workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'flyingWagon', 'mole', 'decoy'], requires: 'blacksmith' },
-  manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer', 'writer'], requires: 'blacksmith' },
+  manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer'], requires: 'blacksmith' },
   scoutTower: { size: 1, cost: { gold: 40, wood: 60 }, seconds: 20, hp: 300, food: 0, light: 14, makes: [] },
   archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower'], requires: 'barracks' },
   cannonTower: { size: 2, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 750, food: 0, light: 9, makes: [] }, // vain archer towerin päivityksenä
@@ -34,7 +34,6 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   catapult: { cost: { gold: 160, wood: 140 }, food: 4, seconds: 32 },
   minicommander: { cost: { gold: 250, wood: 50 }, food: 4, seconds: 40, requires: 'barracks' },
   sorcerer: { cost: { gold: 180, wood: 60 }, food: 2, seconds: 30 },
-  writer: { cost: { gold: 120, wood: 40 }, food: 1, seconds: 25 },
   decoy: { cost: { gold: 10, wood: 20 }, food: 0, seconds: 6 },
   giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: 'blacksmith', faction: 'brute' },
   flyingWagon: { cost: { gold: 700, wood: 500 }, food: 8, seconds: 75, requires: 'lumberMill', faction: 'brute' },
@@ -54,7 +53,7 @@ export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: numbe
   brute: { hp: 1.25, damage: 1.2, cost: 1.25, time: 1.1 },
   noble: { hp: 0.88, damage: 0.92, cost: 0.85, time: 0.85 },
 };
-const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'writer', 'decoy']);
+const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'decoy']);
 export const hasFactionStats = (k: UnitKind): boolean => !SHARED.has(k);
 
 const round5 = (n: number): number => Math.round(n / 5) * 5;
@@ -78,6 +77,6 @@ export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range:
 };
 /** Tulipallon vahinko, räjähdyksen säde ruutuina ja lentonopeus ruutuina sekunnissa. */
 export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 9 };
-export const FORGE = { radius: 3, sorcererEdits: 4, sorcererMana: 5 };
+export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15 };
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina

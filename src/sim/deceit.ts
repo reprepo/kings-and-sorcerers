@@ -8,7 +8,7 @@ import {
   MAP_SIZE, T, TPS, idx, inMap,
   type BuildingKind, type BuildingMark, type Chart, type ForgeResult, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind,
 } from './types';
-import { STATS, isChief, sketches } from './units';
+import { STATS, sketches } from './units';
 import { dist, vec, type Courier, type Unit, type World } from './world';
 
 /** Yhden piirroksen tai käskyn kaikki muutokset. Samat muutokset eri kerroilla ovat yksi väärennös. */
@@ -20,7 +20,6 @@ export interface Forgery {
   tiles: Map<number, { was: number; now: number }>;
   marks: Map<number, Mark>; goneMarks: UnitKind[];
   houses: Map<number, BuildingMark>; goneHouses: BuildingMark[];
-  bySorcerer: number;          // merkintöjä, jotka sorcerer on muuttanut
 }
 
 export const forgeryOf = (w: World, thing: Chart | Courier | null): Forgery | undefined => w.forgeries.find((f) => f.thing === thing);
@@ -29,7 +28,7 @@ function record(w: World, u: Unit, thing: Chart | Courier): Forgery {
   if (!f) {
     f = {
       tick: w.tick, by: u.master, owner: u.owner, kind: u.kind, thing, delivered: false,
-      tiles: new Map(), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [], bySorcerer: 0,
+      tiles: new Map(), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [],
     };
     w.forgeries.push(f);
   }
@@ -40,20 +39,20 @@ function record(w: World, u: Unit, thing: Chart | Courier): Forgery {
 
 type Edition = NonNullable<ThrallView['edit']>;
 
-/** Isännän omat, jotka ovat hallitun vieressä. Itse hallinnassa oleva ei osaa auttaa. */
-const helpers = (w: World, u: Unit, ok: (k: UnitKind) => boolean): Unit[] =>
-  w.units.filter((o) => o.owner === u.master && !o.thrall && !o.dead && ok(o.kind) && dist(o, u) <= FORGE.radius);
+/** Hallitsijan oma sorcerer kantamalla, jolla on eniten manaa. Itse hallinnassa oleva ei osaa auttaa. */
+function casterFor(w: World, u: Unit): Unit | null {
+  const all = w.units.filter((o) => o.owner === u.master && !o.thrall && !o.dead && o.kind === 'sorcerer' && dist(o, u) <= FORGE.radius);
+  return all.length ? all.reduce((a, b) => (b.mana > a.mana ? b : a)) : null;
+}
 
 /** Käsky, jonka voi vielä muuttaa: lähetti ei ole palaamassa. */
 const openOrder = (u: Unit): Courier | null => (u.courier && !u.courier.home && u.courier.todo.length > 0 ? u.courier : null);
 
 /** Mitä hallitulta voi juuri nyt väärentää. */
 export function editionOf(w: World, u: Unit): Edition | null {
-  const near = (k: UnitKind): boolean => helpers(w, u, (o) => o === k).length > 0;
-  if (openOrder(u)) return near('writer') ? { what: 'order', by: 'writer', left: null } : helpers(w, u, isChief).length > 0 ? { what: 'order', by: 'chief', left: null } : null;
-  if (!u.sketch || !sketches(u.kind)) return null;
-  if (near('writer')) return { what: 'sketch', by: 'writer', left: null };
-  return near('sorcerer') ? { what: 'sketch', by: 'sorcerer', left: FORGE.sorcererEdits - (forgeryOf(w, u.sketch)?.bySorcerer ?? 0) } : null;
+  if (!casterFor(w, u)) return null;
+  if (openOrder(u)) return { what: 'order' };
+  return u.sketch && sketches(u.kind) ? { what: 'sketch' } : null;
 }
 
 /** Pelaajan hallitsema yksikkö. Kaikki muut tunnukset, myös keksityt, ovat samanlaisia. */
@@ -107,10 +106,8 @@ function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number)
 export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEdit[]): ForgeResult {
   const u = heldBy(w, me, unitId);
   if (!u?.sketch || u.courier) return 'notPossible';
-  const edition = editionOf(w, u);
-  if (!edition) return 'far';
-  const limited = edition.by === 'sorcerer';
-  if (limited && edits.some((e) => e.type !== 'addMark' && e.type !== 'removeMark')) return 'notPossible';
+  const sorcerer = casterFor(w, u);
+  if (!sorcerer) return 'far';
 
   // Väärennetty saa numeron isännän joukkojen sarjasta, koska aidotkin merkinnät ovat siitä. Numerot kuluvat vasta lopuksi.
   const { ids } = w.players[me], draft = copyOf(u.sketch), latest = newest(u.sketch);
@@ -125,18 +122,13 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
     steps.push({ edit, house, ...(edit.type === 'removeMark' ? { mark: draft.marks.get(edit.id)! } : {}) });
     forge(draft, [edit], latest);
   }
-  if (limited) {
-    if (steps.length > edition.left!) return 'limit';
-    const sorcerer = helpers(w, u, (k) => k === 'sorcerer').reduce((a, b) => (b.mana > a.mana ? b : a)), cost = steps.length * FORGE.sorcererMana;
-    if (sorcerer.mana < cost) return 'mana';
-    sorcerer.mana -= cost;
-  }
   if (steps.length === 0) return 'ok';
+  if (sorcerer.mana < FORGE.sketchMana) return 'mana';
+  sorcerer.mana -= FORGE.sketchMana;
 
   ids.next = next;
   Object.assign(u.sketch, draft);
   const f = record(w, u, u.sketch);
-  if (limited) f.bySorcerer += steps.length;
   for (const { edit, mark, house } of steps) {
     // Oman väärennöksen poistaminen vain kumoaa sen.
     if (edit.type === 'addMark') f.marks.set(edit.mark.id, edit.mark);
@@ -169,10 +161,13 @@ const STANCES: Record<Stance, true> = { fireAtWill: true, whenAttacked: true, do
 export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Letter): ForgeResult {
   const u = heldBy(w, me, unitId), c = u && openOrder(u);
   if (!u || !c) return 'notPossible';
-  if (!editionOf(w, u)) return 'far';
+  const sorcerer = casterFor(w, u);
+  if (!sorcerer) return 'far';
   const { kind, at, strength, stance } = letter, go = kind === 'move' || kind === 'attack';
   if ((!go && kind !== 'stop') || ![1, 2, 3].includes(strength) || (stance !== undefined && !has(STANCES, stance))) return 'notPossible';
   if (go && !(at && Number.isFinite(at.x) && Number.isFinite(at.y))) return 'notPossible';
+  if (sorcerer.mana < FORGE.letterMana) return 'mana';
+  sorcerer.mana -= FORGE.letterMana;
   // Muut asetukset säilyvät, jotta joukko ei poikkea odotetusta enempää kuin väärentäjä halusi.
   const old = c.order, last = old.steps.at(-1), fight = go ? (kind === 'move' && last?.kind === 'move' ? last.fight : undefined) : old.fight;
   c.forged = makeOrder(w, u.owner, {
@@ -190,7 +185,7 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
 
 const UNIT_WORDS: Record<UnitKind, [string, string]> = { // yksikkö ja partitiivi
   commander: ['kuningas', 'kuningasta'], minicommander: ['minikomentaja', 'minikomentajaa'], worker: ['työläinen', 'työläistä'], scout: ['scout', 'scoutia'],
-  messenger: ['lähetti', 'lähettiä'], sorcerer: ['sorcerer', 'sorcereria'], writer: ['writer', 'writeria'], decoy: ['valejoukko', 'valejoukkoa'],
+  messenger: ['lähetti', 'lähettiä'], sorcerer: ['sorcerer', 'sorcereria'], decoy: ['valejoukko', 'valejoukkoa'],
   swordsman: ['miekkamies', 'miekkamiestä'], spearman: ['keihäsmies', 'keihäsmiestä'], archer: ['jousimies', 'jousimiestä'], cavalry: ['ratsumies', 'ratsumiestä'],
   catapult: ['katapultti', 'katapulttia'], giant: ['jätti', 'jättiä'], flyingWagon: ['flying wagon', 'flying wagonia'], spy: ['vakooja', 'vakoojaa'], mole: ['M.O.L.E', 'M.O.L.E:a'],
 };

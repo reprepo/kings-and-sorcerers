@@ -130,18 +130,19 @@ describe('hallitut', () => {
     expect(goalIndex({ own: ['a', 'b', 'c'].map(() => unit('worker', { thrall: held() })), buildings: [], resources: rich }, 1)).toBe(1);
   });
   it('ohje kertoo, kenen luo yksikkö viedään, tai ettei käskyä voi enää muuttaa', () => {
-    expect(thrallHelp(scout, [scout])).toMatch(/writerin tai sorcererin viereen/);
-    expect(thrallHelp(mess, [mess, unit('sorcerer')])).toMatch(/writerin, kuninkaan tai minikomentajan/);
-    expect(thrallHelp(mess, [mess, unit('commander')])).toMatch(/palaamassa/);
-    expect(thrallHelp(unit('spy', { thrall: held({ what: 'sketch', by: 'sorcerer', left: 3 }) }), [])).toMatch(/vielä 3 joukkoa/);
+    expect(thrallHelp(scout, [scout])).toMatch(/sorcererin lähelle/);
+    expect(thrallHelp(mess, [mess, unit('commander')])).toMatch(/sorcererin lähelle/);
+    expect(thrallHelp(mess, [mess, unit('sorcerer')])).toMatch(/palaamassa/);
+    expect(thrallHelp(unit('spy', { thrall: held({ what: 'sketch' }) }), [])).toMatch(/20 manaa/);
+    expect(thrallHelp(unit('messenger', { thrall: held({ what: 'order' }) }), [])).toMatch(/15 manaa/);
     expect(thrallHelp(sword, [])).toMatch(/tottelee/);
   });
   it('muokkaustila kertoo, miksi se sulkeutuu', () => {
-    const edit = { what: 'sketch', by: 'writer', left: null } as const, was = held(edit, 100);
+    const edit = { what: 'sketch' } as const, was = held(edit, 100);
     expect(closeReason('scout', was, { ...scout, thrall: was }, 50)).toBeNull();
     expect(closeReason('scout', was, undefined, 100)).toMatch(/Hallinta päättyi/);
     expect(closeReason('scout', was, undefined, 50)).toMatch(/ei ole enää hallinnassasi/);
-    expect(closeReason('scout', was, { ...scout, thrall: held(null, 100) }, 50)).toMatch(/Väärentäjä ei ole enää vieressä/);
+    expect(closeReason('scout', was, { ...scout, thrall: held(null, 100) }, 50)).toMatch(/Sorcerer ei ole enää tarpeeksi lähellä/);
     expect([secondsLeft(100, 61), secondsLeft(100, 200)]).toEqual([2, 0]);
   });
 });

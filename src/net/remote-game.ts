@@ -125,7 +125,7 @@ export class RemoteGame implements Game {
   }
   /** Vastaus on arvio oman näkymän mukaan. Palvelimen vastaus tulee onForged-kutsuna. */
   forgeSketch(unitId: number, edits: MapEdit[]): ForgeResult {
-    const answer = this.over ? 'notPossible' : edits.length > LIMITS.edits ? 'limit' : forgeable(this.current, unitId, 'sketch', edits);
+    const answer = this.over ? 'notPossible' : edits.length > LIMITS.edits ? 'limit' : forgeable(this.current, unitId, 'sketch');
     if (answer === 'ok') this.send({ t: 'forgeSketch', unitId, edits });
     return answer;
   }

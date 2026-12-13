@@ -18,7 +18,7 @@ const ALTITUDE: Partial<Record<UnitKind, number>> = { flyingWagon: 1.55 };
 const TOP: Record<UnitKind, number> = {
   commander: 2.1, minicommander: 2.35, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
   cavalry: 2.4, catapult: 2.05, giant: 2.95, flyingWagon: 3.4, spy: 1.45, mole: 1.95,
-  sorcerer: 2.15, writer: 1.75, decoy: 1.55,
+  sorcerer: 2.15, decoy: 1.55,
 };
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const VEIL = { veil: { body: 0.62, tint: 0xd9f2ff, edge: 1 }, cloak: { body: 0.4, tint: 0x9fe0ff, edge: 1 } } as const;

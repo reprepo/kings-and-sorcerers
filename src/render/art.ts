@@ -131,13 +131,13 @@ const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number
   cavalry: { w: 176, h: 204, ax: 86, ay: 186, tiles: 2.45, dy: 46 }, catapult: { w: 192, h: 168, ax: 94, ay: 148, tiles: 2.6 },
   giant: { w: 216, h: 240, ax: 102, ay: 216, tiles: 3 }, flyingWagon: { w: 232, h: 264, ax: 116, ay: 238, tiles: 3.5 },
   spy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.7 }, mole: { w: 216, h: 168, ax: 98, ay: 148, tiles: 2.7 }, burrowed: { w: 160, h: 104, ax: 80, ay: 70, tiles: 2.1 },
-  sorcerer: { w: 140, h: 172, ax: 62, ay: 155, tiles: 2.02, dy: 44 }, writer: { w: 140, h: 146, ax: 56, ay: 136, tiles: 1.92, dy: 24 }, decoy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
+  sorcerer: { w: 140, h: 172, ax: 62, ay: 155, tiles: 2.02, dy: 44 }, decoy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
 };
-const isFolk = (k: Troop | Folk): k is Folk => k === 'sorcerer' || k === 'writer' || k === 'decoy';
+const isFolk = (k: Troop | Folk): k is Folk => k === 'sorcerer' || k === 'decoy';
 const troop = (name: ArtName, kind: Troop | Folk, faction: Faction, look: UnitLook): void => { const f = TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => (isFolk(kind) ? drawFolk(c, kind, faction, look, f.dy) : drawTroop(c, kind, faction, look, f.dy))); };
 for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) def(`unit.${kind}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => d.drawUnit(c, kind, look));
-  for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'writer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
+  for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
   troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
 }

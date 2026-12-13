@@ -2,7 +2,7 @@
 // niille annetaan tynkä käsityksestä ja maailmasta, jossa on vain näiden funktioiden lukemat kentät.
 import { planningMap, planRoute as plan, canPlace as place, type Belief } from '../sim/belief';
 import { canTrain as trainable, missingFor as missing } from '../sim/buildings';
-import type { BuildingKind, GameView, MapEdit, PlaceResult, ProductKind, TrainResult, ForgeResult, Vec } from '../sim/types';
+import type { BuildingKind, GameView, PlaceResult, ProductKind, TrainResult, ForgeResult, Vec } from '../sim/types';
 import type { World } from '../sim/world';
 
 export interface Local {
@@ -37,10 +37,8 @@ export function localRules(v: GameView): Local {
 }
 
 /** Voiko yksikön piirrosta tai käskyä muuttaa sen mukaan, mitä näkymä kertoo. Palvelin tarkistaa saman uudestaan. */
-export function forgeable(v: GameView, unitId: number, what: 'sketch' | 'order', edits: readonly MapEdit[] = []): ForgeResult {
+export function forgeable(v: GameView, unitId: number, what: 'sketch' | 'order'): ForgeResult {
   const thrall = v.own.find((u) => u.id === unitId)?.thrall;
   if (!thrall) return 'notPossible';
-  if (thrall.edit?.what !== what) return 'far';
-  if (thrall.edit.by === 'sorcerer' && edits.some((e) => e.type !== 'addMark' && e.type !== 'removeMark')) return 'notPossible';
-  return thrall.edit.left !== null && edits.length > thrall.edit.left ? 'limit' : 'ok';
+  return thrall.edit?.what === what ? 'ok' : 'far';
 }

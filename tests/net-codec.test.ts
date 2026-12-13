@@ -46,7 +46,7 @@ function mutate(v: GameView, rnd: (n: number) => number): GameView {
     const move = rnd(3), dx = u.x - u.px;
     const next = { ...u, px: u.x, py: u.y, x: move === 0 ? u.x + dx : move === 1 ? u.x : pos(), seenAt: rnd(10) ? tick : u.seenAt, live: rnd(10) > 0 };
     if (rnd(8) === 0) next.queue = Array.from({ length: rnd(4) }, () => ({ kind: 'move', at: { x: pos(), y: pos() }, ...(rnd(2) ? { fight: true } : {}) }));
-    if (rnd(20) === 0) { next.mana = pos(); next.thrall = { until: tick + 5, edit: rnd(2) ? null : { what: 'sketch', by: 'writer', left: null } }; }
+    if (rnd(20) === 0) { next.mana = pos(); next.thrall = { until: tick + 5, edit: rnd(2) ? null : { what: 'sketch' } }; }
     return next;
   });
   if (rnd(3) === 0) own.push(unit(1_000_000 + rnd(1e6)));

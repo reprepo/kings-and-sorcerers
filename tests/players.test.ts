@@ -360,9 +360,9 @@ describe('kaksi pelaajaa puolella', () => {
 
   it('liittolaiset eivät taistele keskenään, portti on auki molemmille eikä räjähdys satuta kumpaakaan', () => {
     const a = four();
-    const [own, ally, foe] = [a.put(0, 'swordsman', 40.5, 30.5), a.put(2, 'swordsman', 41.5, 30.5), a.put(1, 'writer', 42.5, 33.5)];
+    const [own, ally, foe] = [a.put(0, 'swordsman', 40.5, 30.5), a.put(2, 'swordsman', 41.5, 30.5), a.put(1, 'sorcerer', 42.5, 33.5)];
     a.run(3 * TPS);
-    expect([own.hp, ally.hp, foe.hp < 50]).toEqual([own.hp, 120, true]);
+    expect([own.hp, ally.hp, foe.hp < 70]).toEqual([own.hp, 120, true]);
     expect(own.hp).toBe(120);
     const hp = [own.hp, ally.hp];
     const e = a.put(3, 'swordsman', own.x, own.y + 1);

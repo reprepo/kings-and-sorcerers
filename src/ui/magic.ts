@@ -2,7 +2,7 @@
 import { FORGE, MANA, SPELLS, TRAINING } from '../sim/data';
 import { TPS } from '../sim/types';
 import type { Faction, OwnView, SpellKind, ThrallView, UnitKind, Vec } from '../sim/types';
-import { isLeader, isSoldier, KIND_ORDER } from './logic';
+import { isSoldier, KIND_ORDER } from './logic';
 import { cap, KIND_NAMES, SPELL_NAMES } from './names';
 
 // ---- Loitsut ----
@@ -88,20 +88,29 @@ const carriesSketch = (k: UnitKind): boolean => k === 'scout' || k === 'spy';
 const near = (u: OwnView, own: readonly OwnView[], ok: (k: UnitKind) => boolean): boolean =>
   own.some((o) => !o.thrall && o.live && ok(o.kind) && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);
 
+/** Väärentämisen manahinta. */
+export const forgeCost = (what: 'sketch' | 'order'): number => (what === 'order' ? FORGE.letterMana : FORGE.sketchMana);
+/** Kantamalla olevan sorcererin suurin mana, tai null jos yhtään ei ole näkyvissä. */
+export function forgeCasterMana(u: Vec, own: readonly OwnView[], tick: number): number | null {
+  const all = own.filter((o) => o.kind === 'sorcerer' && !o.thrall && o.live && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius).map((o) => manaNow(o, tick));
+  return all.length ? Math.max(...all) : null;
+}
+
 /** Mitä hallitulla voi tehdä juuri nyt: kenen luo se pitää viedä, jos väärentäminen ei vielä onnistu. */
 export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
   const who = cap(KIND_NAMES[u.kind][0]), edit = u.thrall?.edit;
   if (edit) {
-    return edit.what === 'order' ? 'Voit muuttaa käskyn, jota lähetti vie.'
-      : edit.by === 'sorcerer' ? `Sorcerer voi lisätä tai poistaa vielä ${edit.left ?? FORGE.sorcererEdits} joukkoa. Writer voi muuttaa kaikkea.` : 'Voit muuttaa karttaa, jonka se vie kotiin.';
+    return edit.what === 'order'
+      ? `Sorcerer voi muuttaa käskyn, jota lähetti vie (${FORGE.letterMana} manaa).`
+      : `Sorcerer voi muuttaa karttaa, jonka ${KIND_NAMES[u.kind][0]} vie kotiin (${FORGE.sketchMana} manaa).`;
   }
   if (carriesSketch(u.kind)) {
-    return near(u, own, (k) => k === 'sorcerer' || k === 'writer') ? 'Tätä karttaa ei voi muuttaa juuri nyt.'
-      : `Vie ${KIND_NAMES[u.kind][0]} writerin tai sorcererin viereen, niin voit väärentää sen kartan.`;
+    return near(u, own, (k) => k === 'sorcerer') ? 'Tätä karttaa ei voi muuttaa juuri nyt.'
+      : `Vie ${KIND_NAMES[u.kind][0]} sorcererin lähelle (enintään ${FORGE.radius} ruutua), niin voit väärentää sen kartan manalla.`;
   }
   if (u.kind === 'messenger') {
-    return near(u, own, (k) => k === 'writer' || isLeader(k)) ? 'Lähetti on jo palaamassa, joten käskyä ei voi enää muuttaa.'
-      : 'Vie lähetti writerin, kuninkaan tai minikomentajan viereen, niin voit väärentää sen käskyn.';
+    return near(u, own, (k) => k === 'sorcerer') ? 'Lähetti on jo palaamassa, joten käskyä ei voi enää muuttaa.'
+      : `Vie lähetti sorcererin lähelle (enintään ${FORGE.radius} ruutua), niin voit väärentää sen käskyn manalla.`;
   }
   return `${who} tottelee sinua, kunnes hallinta päättyy.`;
 }
@@ -110,7 +119,7 @@ export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
 export function closeReason(kind: UnitKind, was: ThrallView, now: OwnView | undefined, tick: number): string | null {
   const name = cap(KIND_NAMES[kind][0]);
   if (!now?.thrall) return was.until <= tick + 1 ? 'Hallinta päättyi. Muutoksia ei tehty.' : `${name} ei ole enää hallinnassasi. Muutoksia ei tehty.`;
-  return now.thrall.edit ? null : 'Väärentäjä ei ole enää vieressä. Muutoksia ei tehty.';
+  return now.thrall.edit ? null : 'Sorcerer ei ole enää tarpeeksi lähellä. Muutoksia ei tehty.';
 }
 
 // ---- Valejoukot ----

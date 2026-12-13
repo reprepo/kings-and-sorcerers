@@ -5,13 +5,13 @@ import { idx, inMap, MAP_SIZE, T } from '../sim/types';
 import type { BuildingKind, Chart, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import {
-  applyDraft, brushTiles, budget, eraseAction, HOUSE_KINDS, houseSpot, limitFail, markKinds, paintable, sendFail, strokeTiles, TERRAINS, toEdits,
-  type Action, type Budget, type Tool,
+  applyDraft, brushTiles, eraseAction, HOUSE_KINDS, houseSpot, manaFail, markKinds, paintable, strokeTiles, TERRAINS, toEdits,
+  type Action, type Tool,
 } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
 import { buildingPicture, terrainPicture, unitPicture } from './icons';
 import { clampToMap, pickNearest } from './logic';
-import { manaNow } from './magic';
+import { forgeCasterMana } from './magic';
 import { BUILDING_NAMES, cap, KIND_NAMES } from './names';
 import { Palette } from './palette';
 
@@ -28,7 +28,6 @@ export class SketchMode extends Editor {
   private chart: Chart;       // pohja ja luonnos yhdessä
   private actions: Action[] = [];
   private edits: MapEdit[] = [];
-  private spent: Budget;
   private nextId = -1;
   private tool: Tool = 'mark';
   private kind: UnitKind = 'swordsman';
@@ -47,7 +46,6 @@ export class SketchMode extends Editor {
   constructor(host: EditorHost, unit: OwnView, view: GameView, sketch: Chart) {
     super(host, unit, view, unit.kind === 'spy' ? 'Vakoojan kartta' : 'Scoutin kartta');
     this.base = this.chart = sketch;
-    this.spent = budget(this.edit, []);
     const f = view.faction, row = h('div', { class: 'ryhma tyokalut', role: 'group', 'aria-label': 'Työkalu' });
     for (const t of TOOLS) {
       const b = button(t.label, () => this.setTool(t.tool), { cls: 'valinta', help: t.help });
@@ -71,16 +69,12 @@ export class SketchMode extends Editor {
   }
 
   protected get changed(): boolean { return this.edits.length > 0 || this.actions.length > 0; }
-  private setTool(t: Tool): void {
-    if (this.edit.by === 'sorcerer' && (t === 'building' || t === 'terrain')) { this.host.say('Sorcerer voi muuttaa vain joukkoja. Muuhun tarvitset writerin.'); return; }
-    this.tool = t; this.stroke = null; this.sync();
-  }
+  private setTool(t: Tool): void { this.tool = t; this.stroke = null; this.sync(); }
 
   protected refresh(): string | null {
     const sketch = this.host.game.openSketch(this.unit.id);
     if (this.gone(sketch)) return 'Karttaa ei voi enää muuttaa. Muutoksia ei tehty.';
     if (sketch) this.base = sketch;
-    if (this.edit.by === 'sorcerer' && (this.tool === 'building' || this.tool === 'terrain')) { this.tool = 'mark'; this.stroke = null; }
     this.sync();
     return null;
   }
@@ -90,26 +84,19 @@ export class SketchMode extends Editor {
     const live: Action[] = this.stroke?.tiles.size ? [...this.actions, { type: 'paint', value: this.ground, tiles: [...this.stroke.tiles] }] : this.actions;
     this.chart = applyDraft(this.base, live, this.view.tick);
     this.edits = toEdits(this.base, live);
-    this.spent = budget(this.edit, this.edits);
-    const limited = this.edit.by === 'sorcerer';
-    for (const [t, b] of this.tabs) {
-      setAttr(b, 'aria-pressed', String(t === this.tool));
-      setAttr(b, 'aria-disabled', String(limited && (t === 'building' || t === 'terrain')));
-    }
+    for (const [t, b] of this.tabs) setAttr(b, 'aria-pressed', String(t === this.tool));
     setText(this.help, TOOLS.find((t) => t.tool === this.tool)!.help);
     show(this.marks.el, this.tool === 'mark'); show(this.houses.el, this.tool === 'building'); show(this.groundBox, this.tool === 'terrain');
     this.marks.set(this.kind); this.houses.set(this.house); this.grounds.set(this.ground);
     for (const [n, b] of this.sizes) setAttr(b, 'aria-pressed', String(n === this.size));
-    const { left, max, cost } = this.spent, mana = this.mana(), n = this.actions.length;
-    const status = left !== null ? `Voit muuttaa vielä ${left} / ${max} joukkoa. Hinta nyt ${cost} manaa${mana === null ? '' : `, sinulla on ${Math.floor(mana)}`}.`
-      : n ? `${n} ${n === 1 ? 'muutos' : 'muutosta'} odottaa. Valmis tekee ne kerralla.` : 'Ei vielä muutoksia.';
-    this.setStatus(status, sendFail(this.edit, this.edits), this.changed);
+    const mana = this.mana(), n = this.actions.length, cost = FORGE.sketchMana;
+    const status = n
+      ? `${n} ${n === 1 ? 'muutos' : 'muutosta'} odottaa. Hinta ${cost} manaa${mana === null ? '' : `, sinulla on ${Math.floor(mana)}`}.`
+      : `Ei vielä muutoksia. Väärennös maksaa ${cost} manaa${mana === null ? '' : ` (nyt ${Math.floor(mana)})`}.`;
+    this.setStatus(status, manaFail(cost, mana), this.changed);
   }
-  /** Vieressä olevan sorcererin mana: se, jolla on eniten. */
-  private mana(): number | null {
-    const all = this.view.own.filter((u) => u.kind === 'sorcerer' && !u.thrall && u.live && Math.hypot(u.x - this.unit.x, u.y - this.unit.y) <= FORGE.radius).map((u) => manaNow(u, this.view.tick));
-    return all.length ? Math.max(...all) : null;
-  }
+  /** Kantamalla olevan sorcererin mana: se, jolla on eniten. */
+  private mana(): number | null { return forgeCasterMana(this.unit, this.view.own, this.view.tick); }
 
   private markAt(sx: number, sy: number): Mark | null {
     const r = this.host.renderer, a = r.tileToScreen({ x: 0, y: 0 }), b = r.tileToScreen({ x: 1, y: 0 });
@@ -125,8 +112,8 @@ export class SketchMode extends Editor {
     if (out) return no('', 'Tämä on kartan ulkopuolella');
     switch (this.tool) {
       case 'mark': {
-        const at = clampToMap(p), text = `Lisää ${KIND_NAMES[this.kind][0]}`, fail = limitFail(this.spent, this.mana());
-        return fail ? no(text, fail) : { hover: { mark: this.kind, ...at }, action: { type: 'addMark', id: this.nextId, kind: this.kind, ...at }, fail: null, text };
+        const at = clampToMap(p), text = `Lisää ${KIND_NAMES[this.kind][0]}`;
+        return { hover: { mark: this.kind, ...at }, action: { type: 'addMark', id: this.nextId, kind: this.kind, ...at }, fail: null, text };
       }
       case 'building': {
         const { at, fail } = houseSpot(this.chart, this.house, p), text = `Lisää ${BUILDING_NAMES[this.house].toLowerCase()}`;
@@ -137,10 +124,8 @@ export class SketchMode extends Editor {
       case 'erase': {
         const m = this.markAt(sx, sy), action = eraseAction(this.chart, m, p);
         if (!action) return no('Pyyhekumi', null);
-        if (action.type === 'removeBuilding') return this.edit.by === 'sorcerer' ? no('Pyyhekumi', 'Sorcerer voi pyyhkiä vain joukkoja') : { hover: null, action, fail: null, text: `Pyyhi ${BUILDING_NAMES[this.chart.buildings.get(action.id)!.kind].toLowerCase()}` };
-        // Luonnoksessa lisätyn poistaminen vain vapauttaa muutoksen.
-        const fail = m!.id < 0 ? null : limitFail(this.spent, this.mana());
-        return fail ? no('Pyyhekumi', fail) : { hover: null, action, fail: null, text: `Pyyhi ${KIND_NAMES[m!.kind][0]}` };
+        if (action.type === 'removeBuilding') return { hover: null, action, fail: null, text: `Pyyhi ${BUILDING_NAMES[this.chart.buildings.get(action.id)!.kind].toLowerCase()}` };
+        return { hover: null, action, fail: null, text: `Pyyhi ${KIND_NAMES[m!.kind][0]}` };
       }
     }
   }
@@ -193,7 +178,7 @@ export class SketchMode extends Editor {
 
   done(): void {
     this.up();
-    const bad = sendFail(this.edit, this.edits);
+    const bad = manaFail(FORGE.sketchMana, this.mana());
     if (bad) { this.host.say(bad); return; }
     if (!this.edits.length) { this.host.say('Et ole vielä muuttanut mitään. Peru sulkee tilan.'); return; }
     if (!this.sending) this.finish(this.host.game.forgeSketch(this.unit.id, this.edits), `Kartta on väärennetty. Paina Vapauta, niin ${KIND_NAMES[this.unit.kind][0]} vie sen kotiin.`);

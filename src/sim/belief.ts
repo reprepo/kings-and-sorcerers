@@ -381,7 +381,7 @@ const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWa
 const NAMES: Record<UnitKind, string> = {
   worker: 'Työläinen', swordsman: 'Miekkamies', spearman: 'Keihäsmies', archer: 'Jousimies', cavalry: 'Ratsumies', catapult: 'Katapultti',
   scout: 'Scout', messenger: 'Lähetti', commander: 'Kuningas', minicommander: 'Minikomentaja', giant: 'Jätti', flyingWagon: 'Flying wagon',
-  spy: 'Vakooja', mole: 'M.O.L.E', sorcerer: 'Sorcerer', writer: 'Writer', decoy: 'Valejoukko',
+  spy: 'Vakooja', mole: 'M.O.L.E', sorcerer: 'Sorcerer', decoy: 'Valejoukko',
 };
 
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */

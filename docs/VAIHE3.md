@@ -7,7 +7,6 @@ Tämä jatkaa aiempia `VAIHE*.md`-tiedostoja. Uusin voittaa. Kohdat merkinnäll�
 | Yksikkö | HP | Nopeus | Näkö | Hinta (kulta/puu/ruoka) | Aika s | Missä |
 |---|---|---|---|---|---|---|
 | Sorcerer | 70 | 2.2 | 8 | 180/60/2 | 30 | Mana fountain |
-| Writer | 50 | 2.0 | 6 | 120/40/1 | 25 | Mana fountain |
 | Valejoukko | 15 | 2.2 | 3 | 10/20/0 | 6 | Workshop |
 
 Kaikki ovat aseettomia. Factionin kertoimet eivät koske niitä. Valejoukkoja saa olla enintään 12 pelaajaa kohti. *(oletus)*
@@ -49,15 +48,14 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 
 ## Kartan väärentäminen
 
-- Kun hallittu scout tai vakooja on enintään 3 ruudun päässä hallitsijan sorcererista tai writerista, sen piirroksen voi avata ja muuttaa.
-- **Sorcerer:** lisää tai poistaa yhteensä enintään 4 joukkomerkintää yhteen piirrokseen. Jokainen maksaa 5 manaa. *(oletus)*
-- **Writer:** muuttaa mitä tahansa ilman rajaa: lisää ja poistaa joukkoja ja rakennuksia ja maalaa maastoa (ruoho, metsä, vuori, vesi, silta, tyhjä).
+- Kun hallittu scout tai vakooja on enintään 6 ruudun päässä hallitsijan sorcererista, sen piirroksen voi avata ja muuttaa sorcererin taialla.
+- **Sorcerer:** muuttaa mitä tahansa ilman kappalerajaa: lisää ja poistaa joukkoja ja rakennuksia ja maalaa maastoa (ruoho, metsä, vuori, vesi, silta, tyhjä). Yksi väärennös maksaa 20 manaa. *(oletus)*
 - Väärennös tehdään pelin kartalla hiirellä. Muokkaustilassa kartta näyttää scoutin piirroksen, ja paneelissa ovat työkalut. Peli ei pysähdy.
 - Hallitun scoutin piirros ei tule hallitsijan omalle kartalle itsestään, mutta muokkaustilassa sen näkee. *(oletus)*
 
 ## Käskyn väärentäminen
 
-- Kun hallittu lähetti on enintään 3 ruudun päässä hallitsijan writerista, kuninkaasta tai minikomentajasta, sen käskyn voi avata ja muuttaa. Sorcerer ei osaa tätä.
+- Kun hallittu lähetti on enintään 6 ruudun päässä hallitsijan sorcererista, sen käskyn voi avata ja muuttaa sorcererin taialla. Yksi väärennös maksaa 15 manaa. *(oletus)*
 - Käsky näkyy kartalla nuolena. Määränpäätä siirretään hiirellä, ja paneelissa vaihdetaan komento (liiku, hyökkää, seis), voimakkuus ja käytöstila. Väärennetyssä käskyssä on yksi vaihe. *(oletus)*
 - Jos lähetti on jo palaamassa, käskyä ei voi muuttaa.
 - Lähetti vie väärän käskyn perille ja palaa omistajansa komentajan luo. Omistaja kuulee saman kertomuksen kuin jos alkuperäinen käsky olisi mennyt perille. Joukon paikka, kunto ja tila ovat tosia.
@@ -105,7 +103,6 @@ Kaikki tämän luvun kohdat ovat *(oletus)*.
 - Hallitsijan rakennukset piirtyvät hallitulle scoutille ruohona. Myös poistetun rakennuksen ruudut muuttuvat ruohoksi.
 - Väärennös pysyy piirroksessa hallinnan ajan. Vapauduttuaan scout uskoo taas silmiään: jos se kulkee väärennetyn kohdan ohi, totuus korvaa väärennöksen.
 - Muutokset tehdään kaikki tai ei mitään. Tuntemattoman tunnuksen poistaminen onnistuu ilman vaikutusta ja maksutta, jotta vastaus ei paljasta, onko kohde olemassa.
-- Sorcererin neljän muutoksen raja koskee piirrosta, ei yhtä muokkauskertaa.
 - Uhrin omien rakennusten päälle ei voi valehdella: hänen kartallaan ne pysyvät oikein.
 
 **Käskyn väärentäminen** *(oletus)*

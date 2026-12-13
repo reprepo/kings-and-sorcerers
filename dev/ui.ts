@@ -1,5 +1,5 @@
 // Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
-// Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &nowriter (writer puuttuu)  &many (paljon hallittuja)
+// Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
 import '../src/ui/style.css';
@@ -21,7 +21,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   for (let y = 60; y < 92; y++) for (let x = 56; x < 94; x++) if (truth[y * N + x] !== T.WATER) truth[y * N + x] = x > 88 || y > 88 ? T.FOREST : T.GRASS;
   for (const i of [71 * N + 84, 72 * N + 84]) truth.fill(T.MINE, i, i + 2);
   let next = 1;
-  const goals = new Map<number, Vec>(), spells = new Map<number, { spell: CommandSpec['spell']; targetId: number }>(), forged = new Map<number, number>();
+  const goals = new Map<number, Vec>(), spells = new Map<number, { spell: CommandSpec['spell']; targetId: number }>();
   const charts = new Map<number, Chart>(), letters = new Map<number, LetterView>();
   const view: GameView = {
     tick: 2000, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 75.5 }, faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute',
@@ -63,11 +63,14 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     u.thrall = { until: view.tick + seconds * TPS, edit: null };
     if (u.kind === 'messenger') letters.set(u.id, { kind: 'attack', at: { x: 82, y: 66 }, strength: 2, unitKinds: ['swordsman', 'swordsman', 'swordsman', 'archer', 'cavalry'], from: { x: 64, y: 72 } });
   };
+  const casterFor = (u: OwnView): OwnView | null => {
+    const all = view.own.filter((o) => !o.thrall && o.kind === 'sorcerer' && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);
+    return all.length ? all.reduce((a, b) => ((b.mana ?? 0) > (a.mana ?? 0) ? b : a)) : null;
+  };
   const editOf = (u: OwnView): ThrallView['edit'] => {
-    const near = (...kinds: UnitKind[]): boolean => view.own.some((o) => !o.thrall && kinds.includes(o.kind) && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);
-    if (u.kind === 'messenger') return near('writer') ? { what: 'order', by: 'writer', left: null } : near('commander', 'minicommander') ? { what: 'order', by: 'chief', left: null } : null;
-    if (u.kind !== 'scout' && u.kind !== 'spy') return null;
-    return near('writer') ? { what: 'sketch', by: 'writer', left: null } : near('sorcerer') ? { what: 'sketch', by: 'sorcerer', left: FORGE.sorcererEdits - (forged.get(u.id) ?? 0) } : null;
+    if (!casterFor(u)) return null;
+    if (u.kind === 'messenger') return { what: 'order' };
+    return u.kind === 'scout' || u.kind === 'spy' ? { what: 'sketch' } : null;
   };
   const free = (id: number): void => {
     const u = view.own.find((o) => o.id === id);
@@ -80,7 +83,6 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   house('main', 77, 78); house('barracks', 71, 80, 0.45); house('manaFountain', 73, 74); house('blacksmith', 82, 80); house('workshop', 82, 75, 0.8); house('archerTower', 68, 76, 0.3); house('farm', 78, 83, 1, 0.5);
   own('commander', 78.5, 75.5);
   own('sorcerer', 72, 72); own('sorcerer', 80, 72, { mana: 20 });
-  if (!q.has('nowriter')) own('writer', 75, 71.5);
   for (let i = 0; i < 3; i++) own('worker', 76 + i, 82.5);
   own('swordsman', 66, 70); own('swordsman', 67.2, 70); own('archer', 68.4, 70); own('mole', 70, 70, { burrowed: true });
   own('decoy', 66, 72.5); own('decoy', 67.2, 72.5); own('swordsman', 64, 64, { live: false, seenAt: 400 }); own('sorcerer', 61, 66, { live: false, mana: 12, seenAt: 800 });
@@ -149,8 +151,12 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     cancelTrain(id, i): void { view.buildings.find((b) => b.id === id)!.queue.splice(i, 1); },
     release(id): void { calls.push({ name: 'release', args: [id] }); free(id); },
     openSketch(id): Chart | null { const u = view.own.find((o) => o.id === id); return u && editOf(u)?.what === 'sketch' ? sketchFor(id) : null; },
-    forgeSketch(id, edits: MapEdit[]): 'ok' {
+    forgeSketch(id, edits: MapEdit[]): 'ok' | 'far' | 'mana' {
       calls.push({ name: 'forgeSketch', args: [id, edits] });
+      const u = view.own.find((o) => o.id === id), s = u && casterFor(u);
+      if (!s) return 'far';
+      if ((s.mana ?? 0) < FORGE.sketchMana) return 'mana';
+      s.mana = (s.mana ?? 0) - FORGE.sketchMana;
       const c = sketchFor(id);
       for (const e of edits) {
         if (e.type === 'terrain') c.terrain[e.tile] = e.value;
@@ -159,11 +165,18 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
         else if (e.type === 'addBuilding') { const n = next++; c.buildings.set(n, { id: n, kind: e.kind, x: e.x, y: e.y, size: BUILDINGS[e.kind].size, tick: view.tick }); }
         else c.buildings.delete(e.id);
       }
-      forged.set(id, (forged.get(id) ?? 0) + edits.length);
       return 'ok';
     },
     openLetter(id): LetterView | null { const u = view.own.find((o) => o.id === id); return u && editOf(u)?.what === 'order' ? letters.get(id)! : null; },
-    forgeLetter(id, l: Letter): 'ok' { calls.push({ name: 'forgeLetter', args: [id, l] }); letters.set(id, { ...letters.get(id)!, ...l }); return 'ok'; },
+    forgeLetter(id, l: Letter): 'ok' | 'far' | 'mana' {
+      calls.push({ name: 'forgeLetter', args: [id, l] });
+      const u = view.own.find((o) => o.id === id), s = u && casterFor(u);
+      if (!s) return 'far';
+      if ((s.mana ?? 0) < FORGE.letterMana) return 'mana';
+      s.mana = (s.mana ?? 0) - FORGE.letterMana;
+      letters.set(id, { ...letters.get(id)!, ...l });
+      return 'ok';
+    },
     reveal: () => ({
       terrain: truth, units: view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })), buildings: view.buildings.map((b) => ({ ...b, team: 0 as const })), fakeBridgeTiles: [], fakeMarks: [],
       lies: Array.from({ length: Number(q.get('lies') ?? 45) }, (_, i) => `${4 + i}:${String((i * 7) % 60).padStart(2, '0')} ${i % 3 ? 'Sinä lisäsit vihollisen karttaan 3 miekkamiestä.' : 'Vihollinen muutti lähettisi käskyn: Liiku vaihtui Hyökkäykseksi, ja paikka siirtyi 14 ruutua itään.'}`),
