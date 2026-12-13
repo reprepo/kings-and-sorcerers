@@ -1,4 +1,5 @@
 // Sovelluksen runko: alkuvalikko, verkkopelin huone ja ottelun vaihto.
+import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { Renderer } from '../render/renderer';
 import { OnlineMenu } from './lobby';
@@ -16,6 +17,7 @@ const NO_WEBGL = 'Ottelua ei voitu aloittaa. Peli tarvitsee selaimen, jossa WebG
 
 export class App {
   private settings = loadSettings();
+  private audio = new AudioEngine(this.settings);
   private renderer: Promise<Renderer>;
   private match: Match | null = null;
   private menu: StartMenu;
@@ -26,10 +28,21 @@ export class App {
   constructor(private host: HTMLElement, private ui: HTMLElement) {
     this.renderer = Renderer.create(host);
     this.renderer.catch(() => { /* kerrotaan, kun ottelua yritetään aloittaa */ });
-    const save = (s: Settings): void => { this.settings = s; saveSettings(s); };
+    const save = (s: Settings): void => {
+      this.settings = s;
+      saveSettings(s);
+      this.audio.applySettings(s);
+      this.match?.setAudio(s);
+    };
     this.menu = new StartMenu(this.settings, save, (seed) => void this.start(seed, this.settings.faction), () => this.openOnline(''));
     this.online = new OnlineMenu(this.lobby, this.settings, save, () => { this.lobby.clearError(); this.quit(); });
     ui.append(this.menu.el, this.online.el);
+    // Kevyt napsahdus käyttöliittymän napeista (poislukien estetyt napit).
+    ui.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('button') : null;
+      if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
+      this.audio.play('uiClick', { gain: 0.9 });
+    });
     this.lobby.subscribe((s) => this.onLobby(s));
     // Kesken jäänyt huone tai kaverilta saatu osoite vie suoraan verkkopeliin.
     const code = codeFromHash(location.hash);
@@ -48,10 +61,12 @@ export class App {
       this.close();
       this.show(new Match(seed || randomSeed(), faction, this.settings.speed, renderer, this.host, {
         speed: (v) => this.setSpeed(v),
+        audio: this.settings,
+        setAudio: (p) => this.setAudio(p),
         restart: (s) => void this.start(s, faction),
         fresh: () => void this.start('', faction),
         quit: () => this.quit(),
-      }), renderer);
+      }, this.audio), renderer);
       this.menu.busy(false);
     } catch (e) {
       console.error(e);
@@ -92,8 +107,10 @@ export class App {
       this.close();
       this.show(new Match('', game.view().faction, game.speed, renderer, this.host, {
         speed: () => { /* nopeus on sovittu huoneessa */ }, restart: () => { /* uusinta alkaa huoneesta */ }, fresh: () => { /* samoin */ },
+        audio: this.settings,
+        setAudio: (p) => this.setAudio(p),
         quit: () => { this.lobby.leave(); this.quit(); },
-      }, undefined, { lobby: this.lobby, game, toRoom: () => this.openOnline('') }), renderer);
+      }, this.audio, undefined, { lobby: this.lobby, game, toRoom: () => this.openOnline('') }), renderer);
     } catch (e) {
       console.error(e);
       this.lobby.leave();
@@ -109,8 +126,17 @@ export class App {
     this.match?.setSpeed(speed);
   }
 
+  private setAudio(patch: Partial<AudioSettings>): void {
+    this.settings = { ...this.settings, ...patch };
+    saveSettings(this.settings);
+    this.audio.applySettings(this.settings);
+    this.menu.sync(this.settings);
+    this.match?.setAudio(this.settings);
+  }
+
   private quit(): void {
     this.close();
+    this.audio.setPaused(false);
     this.online.el.hidden = true;
     this.menu.el.hidden = false;
     this.menu.sync(this.settings);

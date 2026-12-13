@@ -1,5 +1,7 @@
 // Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
+import type { AudioSettings } from '../audio/engine';
 import type { GameView, LogEntry, Vec } from '../sim/types';
+import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { button, h, setAttr, setText, show } from './dom';
 import type { Lack } from './economy';
@@ -22,7 +24,16 @@ export class SpeedPicker {
   set(v: number): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
 }
 
-export interface HudActions { speed(v: number): void; pause(): void; menu(): void; cancelAim(): void; centerOn(p: Vec): void; home(): void }
+export interface HudActions {
+  speed(v: number): void;
+  pause(): void;
+  menu(): void;
+  cancelAim(): void;
+  centerOn(p: Vec): void;
+  home(): void;
+  audio: AudioSettings;
+  setAudio(patch: Partial<AudioSettings>): void;
+}
 
 export class Hud {
   readonly top: HTMLElement;
@@ -38,6 +49,7 @@ export class Hud {
   private time = h('span', { class: 'kello', title: 'Ottelun kesto' }, '0:00');
   private pauseBtn: HTMLButtonElement;
   private speed: SpeedPicker;
+  private audioControl: HudAudioControl;
   private goalBox: HTMLElement;
   private goalNo = h('span', { class: 'numero' });
   private goalTitle = h('strong');
@@ -59,11 +71,12 @@ export class Hud {
       h('div', {}, this.aimText, this.aimNote), button('Peru', () => act.cancelAim()));
     this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.aimSign);
     this.speed = new SpeedPicker((v) => act.speed(v));
+    this.audioControl = new HudAudioControl(act.audio, (p) => act.setAudio(p));
     const stock = (k: Lack, title: string): HTMLElement => h('span', { class: 'vara', title }, icon(k), this.stocks[k]);
     this.top = h('header', { class: 'pergamentti ylapalkki' },
       h('div', { class: 'varat', role: 'group', 'aria-label': 'Varat' },
         stock('gold', 'Kulta'), stock('wood', 'Puu'), stock('food', 'Ruoka: käytössä ja enimmäismäärä. Maatila ja päärakennus tuovat lisää.')),
-      this.time, this.speed.el, this.pauseBtn,
+      this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       button('Koti', () => act.home(), { key: 'Välilyönti', help: 'Näyttää päärakennuksen kartalla.' }),
       button('Valikko', () => act.menu(), { key: 'Esc' }),
     );
@@ -137,6 +150,8 @@ export class Hud {
     setAttr(this.pauseBtn, 'aria-disabled', String(!enabled));
   }
   setSpeed(v: number): void { this.speed.set(v); }
+  setAudio(s: AudioSettings): void { this.audioControl.sync(s); }
+  destroy(): void { this.audioControl.destroy(); }
   setPaused(on: boolean): void {
     setAttr(this.pauseBtn, 'aria-pressed', String(on));
     setText(this.pauseBtn.firstElementChild!, on ? 'Jatka' : 'Tauko');

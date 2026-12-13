@@ -1,0 +1,292 @@
+// Pelimaailman ääniseuraaja: vertailee peräkkäisiä GameView-näkymiä ja laukaisee
+// taistelu-, liike-, rakennus-, koulutus-, loitsu- ja ilmoitusäänet.
+import type { BuildingKind, GameView, HitView, OwnView, UnitKind, Vec } from '../sim/types';
+import type { PlayOptions, SfxName } from './sfx';
+import { spatialize, type CameraView } from './spatial';
+
+export interface WorldSoundSink {
+  play(name: SfxName, opts?: PlayOptions): void;
+  playWorld(name: SfxName, pos: Vec, cam: CameraView, opts?: PlayOptions): void;
+}
+
+const HIT_SFX: Record<HitView['kind'], SfxName> = {
+  melee: 'melee',
+  arrow: 'arrow',
+  cannon: 'cannon',
+  stone: 'stone',
+  bomb: 'bomb',
+  magic: 'magic',
+  fireball: 'fireball',
+};
+
+const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger']);
+
+const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
+const inLights = (p: Vec, lights: GameView['lights']): boolean =>
+  lights.some((l) => Math.hypot(p.x - l.x, p.y - l.y) <= l.r + 0.5);
+
+interface PrevOwn {
+  id: number;
+  kind: UnitKind;
+  x: number;
+  y: number;
+  burrowed: boolean;
+  hidden: OwnView['hidden'];
+  thrall: boolean;
+}
+
+interface PrevEnemy {
+  id: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+}
+
+interface PrevBuilding {
+  id: number;
+  kind: BuildingKind;
+  x: number;
+  y: number;
+  size: number;
+  progress: number;
+}
+
+export class WorldAudioTracker {
+  private initialized = false;
+  private prevTick = -1;
+  private prevOwn = new Map<number, PrevOwn>();
+  private prevEnemies = new Map<number, PrevEnemy>();
+  private prevBuildings = new Map<number, PrevBuilding>();
+  private prevEnemyBuildings = new Map<number, PrevBuilding>();
+  private prevUpgrades = { weapons: 0, armor: 0 };
+  private lastLogId = -1;
+  private lastStepTick = -100;
+  private lastWorkTick = -100;
+
+  constructor(private sink: WorldSoundSink) {}
+
+  reset(): void {
+    this.initialized = false;
+    this.prevTick = -1;
+    this.prevOwn.clear();
+    this.prevEnemies.clear();
+    this.prevBuildings.clear();
+    this.prevEnemyBuildings.clear();
+    this.prevUpgrades = { weapons: 0, armor: 0 };
+    this.lastLogId = -1;
+    this.lastStepTick = -100;
+    this.lastWorkTick = -100;
+  }
+
+  /** Päivittää tilan uuden GameView-näkymän perusteella. Ensimmäinen kutsu alustaa perustilan äänettömästi. */
+  update(view: GameView, cam: CameraView): void {
+    if (!this.initialized) {
+      this.snapshot(view);
+      this.initialized = true;
+      return;
+    }
+
+    const stepped = view.tick > this.prevTick;
+    if (stepped) {
+      this.checkHits(view, cam);
+      this.checkUnits(view, cam);
+      this.checkBuildings(view, cam);
+      this.checkUpgrades(view);
+      this.checkAmbientMovement(view, cam);
+      this.checkAmbientWork(view, cam);
+    }
+    this.checkLog(view);
+    this.snapshot(view);
+  }
+
+  private checkHits(view: GameView, cam: CameraView): void {
+    if (!view.hits.length) return;
+    // Priorisoidaan näyttävimmät ja kameraa lähimmät iskut, jos samalla askeleella on paljon osumia.
+    const hits = view.hits.length <= 6
+      ? view.hits
+      : [...view.hits].sort((a, b) =>
+          Math.hypot(a.to.x - cam.x, a.to.y - cam.y) - Math.hypot(b.to.x - cam.x, b.to.y - cam.y)).slice(0, 6);
+    for (const h of hits) {
+      const pos = h.kind === 'arrow' ? { x: (h.from.x + h.to.x) / 2, y: (h.from.y + h.to.y) / 2 } : h.to;
+      this.sink.playWorld(HIT_SFX[h.kind], pos, cam);
+    }
+  }
+
+  private checkUnits(view: GameView, cam: CameraView): void {
+    const ownIds = new Set<number>();
+    const enemyIds = new Set<number>();
+    for (const u of view.own) ownIds.add(u.id);
+    for (const e of view.enemies) enemyIds.add(e.id);
+
+    // Uudet yksiköt, loitsut ja M.O.L.E:n kaivautuminen
+    for (const u of view.own) {
+      const prev = this.prevOwn.get(u.id);
+      if (!prev) {
+        if (u.thrall) {
+          this.sink.playWorld('spellMindControl', u, cam);
+        } else if (u.kind !== 'messenger') {
+          const mix = spatialize(u, cam);
+          if (mix.gain > 0.3) this.sink.playWorld('trainComplete', u, cam);
+          else this.sink.play('trainComplete', { gain: 0.7, pan: mix.pan });
+        }
+        continue;
+      }
+      if (u.burrowed !== prev.burrowed) {
+        this.sink.playWorld('burrow', u, cam);
+      }
+      if (u.hidden !== prev.hidden && u.hidden !== null) {
+        this.sink.playWorld(u.hidden === 'cloak' ? 'spellCloak' : 'spellVeil', u, cam);
+      }
+    }
+
+    // Kaatuneet omat yksiköt (ei lähettejä eikä vapautettuja hallittuja)
+    for (const prev of this.prevOwn.values()) {
+      if (ownIds.has(prev.id)) continue;
+      if (prev.kind === 'messenger' || prev.thrall) continue;
+      this.sink.playWorld('unitDeath', prev, cam);
+    }
+
+    // Näkyvissä kaatuneet viholliset
+    for (const prev of this.prevEnemies.values()) {
+      if (enemyIds.has(prev.id) || ownIds.has(prev.id)) continue;
+      if (!inLights(prev, view.lights)) continue;
+      const hitNear = view.hits.some((h) => Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
+      if (prev.hp < prev.maxHp || hitNear) {
+        this.sink.playWorld('unitDeath', prev, cam);
+      }
+    }
+  }
+
+  private checkBuildings(view: GameView, cam: CameraView): void {
+    const ownIds = new Set<number>();
+    for (const b of view.buildings) {
+      ownIds.add(b.id);
+      const prev = this.prevBuildings.get(b.id);
+      const pos = center(b);
+      if (!prev) {
+        this.sink.playWorld(b.progress >= 1 ? 'buildComplete' : 'buildStart', pos, cam);
+      } else if ((prev.progress < 1 && b.progress >= 1) || (prev.kind !== b.kind && b.kind === 'cannonTower')) {
+        // Rakennuksen valmistuminen kuuluu aina selvästi, vaikka kamera olisi muualla.
+        const mix = spatialize(pos, cam);
+        if (mix.gain > 0.35) this.sink.playWorld('buildComplete', pos, cam);
+        else this.sink.play('buildComplete', { gain: 0.72, pan: mix.pan });
+      }
+    }
+
+    // Tuhoutuneet omat rakennukset
+    for (const prev of this.prevBuildings.values()) {
+      if (!ownIds.has(prev.id)) {
+        const pos = center(prev);
+        const mix = spatialize(pos, cam);
+        if (mix.gain > 0.3) this.sink.playWorld('buildingDestroy', pos, cam);
+        else this.sink.play('buildingDestroy', { gain: 0.68 });
+      }
+    }
+
+    // Näkyvissä tuhoutuneet vihollisrakennukset
+    const enemyIds = new Set(view.enemyBuildings.map((b) => b.id));
+    for (const prev of this.prevEnemyBuildings.values()) {
+      if (!enemyIds.has(prev.id) && inLights(center(prev), view.lights)) {
+        this.sink.playWorld('buildingDestroy', center(prev), cam);
+      }
+    }
+  }
+
+  private checkUpgrades(view: GameView): void {
+    if (view.upgrades.weapons > this.prevUpgrades.weapons || view.upgrades.armor > this.prevUpgrades.armor) {
+      this.sink.play('upgradeComplete');
+    }
+  }
+
+  private checkLog(view: GameView): void {
+    const fresh = view.log.filter((e) => e.id > this.lastLogId);
+    if (!fresh.length) return;
+    // Ottelun päättyessä soitetaan erillinen voitto-/tappiofanfaari, ei lokiääntä päälle.
+    if (view.result !== null) return;
+    // Jos samalla askeleella tulee useampi merkintä, valitaan tärkein.
+    const chosen = fresh.find((e) => e.tone === 'bad')
+      ?? fresh.find((e) => e.tone === 'good')
+      ?? fresh[fresh.length - 1]!;
+    this.sink.play(chosen.tone === 'bad' ? 'noticeBad' : chosen.tone === 'good' ? 'noticeGood' : 'noticeInfo');
+  }
+
+  /** Hienovarainen marssi-/kavioääni kameraa lähimmille liikkuville joukoille. */
+  private checkAmbientMovement(view: GameView, cam: CameraView): void {
+    if (view.tick - this.lastStepTick < 10) return;
+
+    let best: { kind: UnitKind; pos: Vec; gain: number } | null = null;
+    let movers = 0;
+
+    const consider = (kind: UnitKind, x: number, y: number, px: number, py: number, burrowed = false): void => {
+      if (kind === 'flyingWagon' || burrowed) return;
+      if (Math.hypot(x - px, y - py) < 0.025) return;
+      const mix = spatialize({ x, y }, cam);
+      if (mix.gain < 0.25) return;
+      movers++;
+      if (!best || mix.gain > best.gain) best = { kind, pos: { x, y }, gain: mix.gain };
+    };
+
+    for (const u of view.own) {
+      if (!u.live) continue;
+      consider(u.kind, u.x, u.y, u.px, u.py, u.burrowed);
+    }
+    for (const e of view.enemies) {
+      consider(e.kind, e.x, e.y, e.px, e.py);
+    }
+
+    if (!best) return;
+    this.lastStepTick = view.tick;
+    const picked = best as { kind: UnitKind; pos: Vec; gain: number };
+    const sfx: SfxName = picked.kind === 'giant' ? 'giantStep' : HOOF_KINDS.has(picked.kind) ? 'hoofStep' : 'marchStep';
+    // Useampi joukko marssii hieman täyteläisemmin, mutta ääni pysyy aina hillittynä.
+    const groupScale = Math.min(1.15, 0.72 + Math.min(movers, 6) * 0.07);
+    this.sink.playWorld(sfx, picked.pos, cam, { gain: groupScale });
+  }
+
+  /** Työläisten hakkuu-, louhinta- ja vasarointiäänet ruudulla. */
+  private checkAmbientWork(view: GameView, cam: CameraView): void {
+    if (view.tick - this.lastWorkTick < 15) return;
+
+    let best: { job: NonNullable<OwnView['job']>; pos: Vec; gain: number } | null = null;
+    for (const u of view.own) {
+      if (!u.live || !u.job) continue;
+      // Liikkeessä oleva työläinen ei vielä hakkaa tai louhi.
+      if (Math.hypot(u.x - u.px, u.y - u.py) > 0.03) continue;
+      const mix = spatialize(u, cam);
+      if (mix.gain < 0.28) continue;
+      if (!best || mix.gain > best.gain) best = { job: u.job, pos: { x: u.x, y: u.y }, gain: mix.gain };
+    }
+
+    if (!best) return;
+    this.lastWorkTick = view.tick;
+    const sfx: SfxName = best.job === 'wood' ? 'chopWood' : best.job === 'gold' ? 'mineGold' : 'hammerBuild';
+    this.sink.playWorld(sfx, best.pos, cam, { gain: 0.8 });
+  }
+
+  private snapshot(view: GameView): void {
+    this.prevTick = view.tick;
+    this.prevOwn.clear();
+    for (const u of view.own) {
+      this.prevOwn.set(u.id, {
+        id: u.id, kind: u.kind, x: u.x, y: u.y,
+        burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null,
+      });
+    }
+    this.prevEnemies.clear();
+    for (const e of view.enemies) {
+      this.prevEnemies.set(e.id, { id: e.id, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp });
+    }
+    this.prevBuildings.clear();
+    for (const b of view.buildings) {
+      this.prevBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, progress: b.progress });
+    }
+    this.prevEnemyBuildings.clear();
+    for (const b of view.enemyBuildings) {
+      this.prevEnemyBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, progress: b.progress });
+    }
+    this.prevUpgrades = { weapons: view.upgrades.weapons, armor: view.upgrades.armor };
+    const last = view.log[view.log.length - 1];
+    if (last && last.id > this.lastLogId) this.lastLogId = last.id;
+  }
+}

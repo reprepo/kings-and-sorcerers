@@ -9,13 +9,29 @@ export const SPEEDS = [
 ] as const;
 
 export const NAME_MAX = 20;
+export const DEFAULT_MUSIC_VOLUME = 0.4;
+export const DEFAULT_SFX_VOLUME = 0.9;
 /** name = oma nimi verkkopelissä */
-export interface Settings { seed: string; speed: number; faction: Faction; name: string }
+export interface Settings {
+  seed: string;
+  speed: number;
+  faction: Faction;
+  name: string;
+  musicVolume: number;
+  sfxVolume: number;
+  muted: boolean;
+}
 const KEY = 'peli.asetukset';
+
+const unitRange = (v: unknown, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback;
 
 /** Tulkitsee tallennetun tekstin. Rikkinäinen tai vieras arvo palautuu oletukseen. */
 export function parseSettings(raw: string | null): Settings {
-  const out: Settings = { seed: '', speed: 1, faction: 'brute', name: '' };
+  const out: Settings = {
+    seed: '', speed: 1, faction: 'brute', name: '',
+    musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
+  };
   if (!raw) return out;
   try {
     const o = JSON.parse(raw) as Partial<Settings> | null;
@@ -23,6 +39,9 @@ export function parseSettings(raw: string | null): Settings {
     if (SPEEDS.some((s) => s.value === o?.speed)) out.speed = o!.speed!;
     if (o?.faction === 'noble') out.faction = 'noble';
     if (typeof o?.name === 'string') out.name = o.name.slice(0, NAME_MAX);
+    out.musicVolume = unitRange(o?.musicVolume, DEFAULT_MUSIC_VOLUME);
+    out.sfxVolume = unitRange(o?.sfxVolume, DEFAULT_SFX_VOLUME);
+    if (typeof o?.muted === 'boolean') out.muted = o.muted;
   } catch { /* oletukset */ }
   return out;
 }

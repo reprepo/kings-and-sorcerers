@@ -423,3 +423,19 @@ input.koodi::placeholder { opacity: .45; }
 .loppu .pino > button:disabled { opacity: .5; }
 
 @media (min-width: 1700px) and (min-height: 900px) { .loki .viestit ol { height: 168px; font-size: 16px; } }
+
+/* ---- Äänisäätimet ---- */
+.aanisaatimet { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid #3b2a1a66; border-radius: 3px; background: #f3e8cc80; }
+.aanisaatimet.mykistetty .saadinrivi { opacity: .6; }
+.saadinrivi { display: grid; grid-template-columns: 82px 1fr 42px; align-items: center; gap: 8px; font-size: 14px; font-weight: 400; color: var(--muste); cursor: pointer; }
+.saadinrivi .prosentti { text-align: right; font-size: 13px; color: var(--muste-haalea); }
+.saadinrivi input[type='range'] { width: 100%; margin: 0; accent-color: var(--muste); cursor: pointer; }
+.aanisaatimet .mykista { font-size: 14px; justify-content: center; }
+.kuvakepaikka { display: inline-flex; align-items: center; }
+
+.hud-aanet { position: relative; }
+.hud-aanet .aaninappi { padding: 5px 8px; border-radius: 3px 0 0 3px; }
+.hud-aanet .aanivalikko-nappi { border-radius: 0 3px 3px 0; }
+.hud-aanet .aanivalikko { position: absolute; top: calc(100% + 8px); right: 0; width: 256px; padding: 8px; z-index: 20; white-space: normal; }
+.hud-aanet .aanivalikko .aanisaatimet { padding: 0; border: 0; background: none; }
+

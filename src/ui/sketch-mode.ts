@@ -163,10 +163,13 @@ export class SketchMode extends Editor {
     if (!action) { if (fail) this.host.nudge(); return; }
     this.actions = [...this.actions, action];
     this.nextId--;
+    this.host.sound?.('forgeStroke');
     this.sync();
   }
   private paint(tiles: readonly number[]): void {
+    const before = this.stroke!.tiles.size;
     for (const i of paintable(this.chart, tiles, this.ground)) this.stroke!.tiles.add(i);
+    if (this.stroke!.tiles.size > before) this.host.sound?.('forgeStroke');
     this.sync();
   }
   move(sx: number, sy: number): void {

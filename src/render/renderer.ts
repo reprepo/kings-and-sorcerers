@@ -1,5 +1,6 @@
 // Pelin piirto. Piirtää vain sen, mitä GameView kertoo: musteisen kartan, elävän alueen ja yksiköt.
 import { Container, WebGLRenderer } from 'pixi.js';
+import type { CameraView } from '../audio/spatial';
 import { MAP_SIZE, T, type BuildingKind, type Chart, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { loadArt, type Art } from './art';
 import { BuildingLayer } from './buildings';
@@ -155,6 +156,16 @@ export class Renderer {
     this.cam.x = p.x; this.cam.y = p.y;
     this.placed = true;
     this.clamp();
+  }
+  /** Kameran nykyinen keskipiste ja näkyvä alue kartan ruutuina (esim. karttaäänille). */
+  camera(): CameraView {
+    return {
+      x: this.cam.x,
+      y: this.cam.y,
+      halfW: this.size.w / 2 / this.cam.zoom,
+      halfH: this.size.h / 2 / this.cam.zoom,
+      zoom: this.cam.zoom,
+    };
   }
 
   // ---- Piirto ----

@@ -1,6 +1,8 @@
 // Verkkopelin osat ottelussa: kyltti, joka kertoo, miksi peli seisoo, valikko ja uusintaottelu.
+import type { AudioSettings } from '../audio/engine';
 import type { LobbyClient, LobbyState, RemoteGame } from '../net/client';
 import type { Faction } from '../sim/types';
+import { AudioControls } from './audio-controls';
 import { button, h, setAttr, setText, show } from './dom';
 import { helpSection, shortcuts } from './menus';
 import { FACTION_NAMES } from './names';
@@ -60,10 +62,12 @@ export class NetMenu {
   private pauses = h('p', { class: 'selitys' });
   private resign: HTMLButtonElement;
   private sure: HTMLElement;
+  private audioControls: AudioControls;
 
-  constructor(o: { faction: Faction; enemy: Faction; speed: number }, act: { close(): void; pause(): void; resign(): void }) {
+  constructor(o: { faction: Faction; enemy: Faction; speed: number; audio: AudioSettings }, act: { close(): void; pause(): void; resign(): void; setAudio(p: Partial<AudioSettings>): void }) {
     this.first = button('Takaisin peliin', act.close, { key: 'Esc', cls: 'paanappi' });
     this.pause = button('Pyydä taukoa', () => act.pause());
+    this.audioControls = new AudioControls(o.audio, (p) => act.setAudio(p));
     this.resign = button('Luovuta ottelu', () => this.ask(true));
     this.sure = h('div', { class: 'varmistus', role: 'alert', hidden: true }, h('p', {}, 'Luovutetaanko ottelu? Vastustaja voittaa heti.'),
       h('div', {}, button('Luovuta', act.resign, { cls: 'paanappi' }), button('Peru', () => this.ask(false))));
@@ -72,12 +76,14 @@ export class NetMenu {
         h('h1', {}, 'Valikko'),
         h('div', { class: 'palstat' },
           h('div', { class: 'pino' }, h('p', {}, 'Peli jatkuu, vaikka valikko on auki.'), this.first, this.pause, this.pauses,
+            h('span', { class: 'otsake' }, 'Äänet'), this.audioControls.el,
             h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[o.enemy])),
             h('p', {}, 'Nopeus on ', h('strong', {}, speedName(o.speed)), '. Se on kaikilla sama.'),
             this.resign, this.sure, shortcuts()),
           helpSection())));
   }
   private ask(on: boolean): void { show(this.sure, on); show(this.resign, !on); }
+  setAudio(s: AudioSettings): void { this.audioControls.sync(s); }
   update(net: NetState): void {
     const left = net.pausesLeft;
     setText(this.pause.firstElementChild!, net.paused ? 'Jatka peliä' : 'Pyydä taukoa');

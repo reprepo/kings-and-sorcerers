@@ -1,5 +1,7 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
+import type { AudioSettings } from '../audio/engine';
 import type { Faction, UnitKind } from '../sim/types';
+import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText } from './dom';
 import { SpeedPicker } from './hud';
 import { unitPicture } from './icons';
@@ -69,6 +71,7 @@ export class StartMenu {
   private seed: HTMLInputElement;
   private picker: SpeedPicker;
   private faction: FactionPicker;
+  private audioControls: AudioControls;
   private start: HTMLButtonElement;
   private error = h('p', { class: 'virhe', role: 'alert' });
 
@@ -82,12 +85,18 @@ export class StartMenu {
     this.picker.set(settings.speed);
     this.faction = new FactionPicker((faction) => { this.settings = { ...this.settings, faction }; this.faction.set(faction); onchange(this.settings); });
     this.faction.set(settings.faction);
+    this.audioControls = new AudioControls(settings, (patch) => {
+      this.settings = { ...this.settings, ...patch };
+      this.audioControls.sync(this.settings);
+      onchange(this.settings);
+    });
     this.start = h('button', { type: 'submit', class: 'paanappi' }, 'Aloita ottelu');
     const form = h('form', {},
       h('h2', {}, 'Ottelu'),
       h('label', { for: 'seed' }, 'Seed'), this.seed,
       h('p', { class: 'selitys' }, 'Samalla seedillä syntyy aina sama kartta.'),
       h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
+      h('span', { class: 'otsake' }, 'Äänet'), this.audioControls.el,
       this.start, this.error,
       button('Verkkopeli', ononline, { cls: 'verkkonappi' }), h('p', { class: 'selitys' }, 'Pelaa kaveria vastaan samassa verkossa.'), shortcuts(),
     );
@@ -100,7 +109,7 @@ export class StartMenu {
         h('div', { class: 'palstat' }, form, helpSection()),
       ));
   }
-  sync(s: Settings): void { this.settings = s; this.picker.set(s.speed); this.faction.set(s.faction); }
+  sync(s: Settings): void { this.settings = s; this.picker.set(s.speed); this.faction.set(s.faction); this.audioControls.sync(s); }
   busy(on: boolean): void { this.start.disabled = on; setText(this.start, on ? 'Piirretään karttaa…' : 'Aloita ottelu'); }
   fail(text: string): void { this.busy(false); setText(this.error, text); }
   focus(): void { this.start.focus(); }
@@ -110,15 +119,18 @@ export class PauseMenu {
   readonly el: HTMLElement;
   private first: HTMLButtonElement;
   private picker: SpeedPicker;
-  constructor(seed: string, faction: Faction, enemy: Faction, act: { resume(): void; speed(v: number): void; restart(): void; quit(): void }) {
+  private audioControls: AudioControls;
+  constructor(seed: string, faction: Faction, enemy: Faction, audio: AudioSettings, act: { resume(): void; speed(v: number): void; setAudio(p: Partial<AudioSettings>): void; restart(): void; quit(): void }) {
     this.first = button('Jatka', act.resume, { key: 'Esc', cls: 'paanappi' });
     this.picker = new SpeedPicker((v) => act.speed(v));
+    this.audioControls = new AudioControls(audio, (p) => act.setAudio(p));
     this.el = h('div', { class: 'ruutu himmennys', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Tauko', hidden: true },
       h('div', { class: 'pergamentti kortti' },
         h('h1', {}, 'Tauko'),
         h('div', { class: 'palstat' },
           h('div', { class: 'pino' }, this.first,
             h('span', { class: 'otsake' }, 'Nopeus'), this.picker.el,
+            h('span', { class: 'otsake' }, 'Äänet'), this.audioControls.el,
             h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[enemy])),
             h('p', { class: 'seed' }, 'Seed ', h('code', {}, seed), copyButton(() => seed)),
             button('Aloita sama kartta alusta', act.restart),
@@ -127,6 +139,7 @@ export class PauseMenu {
       ));
   }
   setSpeed(v: number): void { this.picker.set(v); }
+  setAudio(s: AudioSettings): void { this.audioControls.sync(s); }
   open(on: boolean): void { this.el.hidden = !on; if (on) this.first.focus(); }
 }
 

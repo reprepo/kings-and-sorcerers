@@ -38,7 +38,7 @@ export class LetterMode extends Editor {
   }
 
   protected get changed(): boolean { return !sameLetter(this.first, this.now); }
-  private set(o: Partial<LetterDraft>): void { if (this.sending) return; this.now = { ...this.now, ...o }; this.sync(); }
+  private set(o: Partial<LetterDraft>): void { if (this.sending) return; this.now = { ...this.now, ...o }; this.host.sound?.('forgeStroke'); this.sync(); }
   protected refresh(): string | null {
     if (this.gone(this.host.game.openLetter(this.unit.id))) return 'Käskyä ei voi enää muuttaa. Muutoksia ei tehty.';
     this.sync();

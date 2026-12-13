@@ -1,0 +1,585 @@
+// Proseduraalinen Web Audio API -äänisyntetisaattori keskiaikaisille peliäänille.
+
+export type SfxName =
+  // Taistelu
+  | 'melee'
+  | 'arrow'
+  | 'cannon'
+  | 'stone'
+  | 'bomb'
+  | 'magic'
+  | 'fireball'
+  | 'unitDeath'
+  | 'buildingDestroy'
+  // Valinta, käskyt ja liikkuminen
+  | 'selectUnit'
+  | 'selectBuilding'
+  | 'orderMove'
+  | 'orderAttack'
+  | 'orderStop'
+  | 'orderGather'
+  | 'orderBuild'
+  | 'courierSend'
+  | 'marchStep'
+  | 'hoofStep'
+  | 'giantStep'
+  // Talous ja rakentaminen
+  | 'buildStart'
+  | 'buildComplete'
+  | 'trainStart'
+  | 'trainComplete'
+  | 'upgradeComplete'
+  | 'chopWood'
+  | 'mineGold'
+  | 'hammerBuild'
+  // Taikuus ja huijaaminen
+  | 'spellMindControl'
+  | 'spellVeil'
+  | 'spellCloak'
+  | 'burrow'
+  | 'forgeOpen'
+  | 'forgeStroke'
+  | 'forgeCommit'
+  // Käyttöliittymä ja ilmoitukset
+  | 'uiClick'
+  | 'uiError'
+  | 'noticeInfo'
+  | 'noticeGood'
+  | 'noticeBad'
+  | 'chatMsg'
+  | 'victory'
+  | 'defeat';
+
+export interface PlayOptions {
+  gain?: number;  // 0..1.5 kerroin
+  pan?: number;   // -1..1 stereo-panorointi
+  pitch?: number; // perustaajuuden kerroin
+}
+
+const jitter = (amount: number): number => 1 + (Math.random() * 2 - 1) * amount;
+
+export class SfxSynth {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  private pinkBuf: AudioBuffer | null = null;
+  private volume = 0.75;
+  private muted = false;
+
+  unlock(): void {
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => { /* selain estää vielä */ });
+  }
+
+  setVolume(volume: number, muted: boolean): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.muted = muted;
+    this.applyMaster();
+  }
+
+  play(name: SfxName, opts: PlayOptions = {}): void {
+    if (this.muted || this.volume <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => { /* ei voi vielä soittaa */ });
+      return;
+    }
+
+    const gainMul = opts.gain ?? 1;
+    if (gainMul <= 0.005) return;
+
+    const now = ctx.currentTime;
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(Math.min(1.4, gainMul), now);
+
+    if (opts.pan && Math.abs(opts.pan) > 0.01 && typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-0.9, Math.min(0.9, opts.pan)), now);
+      bus.connect(panner);
+      panner.connect(this.master);
+    } else {
+      bus.connect(this.master);
+    }
+
+    const p = opts.pitch ?? 1;
+    this.render(ctx, bus, name, now, p);
+  }
+
+  destroy(): void {
+    if (this.ctx) {
+      void this.ctx.close().catch(() => { /* jo suljettu */ });
+      this.ctx = null;
+      this.master = null;
+      this.noiseBuf = null;
+      this.pinkBuf = null;
+    }
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) return this.ctx;
+    const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+      const ctx = new AudioCtx();
+      const master = ctx.createGain();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -5;
+      comp.knee.value = 10;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.12;
+      master.connect(comp);
+      comp.connect(ctx.destination);
+      this.ctx = ctx;
+      this.master = master;
+      this.noiseBuf = this.makeNoise(ctx, 1.5, false);
+      this.pinkBuf = this.makeNoise(ctx, 1.5, true);
+      this.applyMaster();
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  private applyMaster(): void {
+    if (!this.ctx || !this.master) return;
+    const target = this.muted ? 0 : this.volume * 1.55;
+    this.master.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015);
+  }
+
+  private makeNoise(ctx: AudioContext, sec: number, pink: boolean): AudioBuffer {
+    const len = Math.floor(ctx.sampleRate * sec);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    if (!pink) {
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    } else {
+      // Paul Kelletin pehmeä vaaleanpunainen kohina puulle, maalle ja tuulelle.
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.24));
+        b6 = w * 0.115926;
+      }
+    }
+    return buf;
+  }
+
+  private osc(
+    ctx: AudioContext, dest: AudioNode, type: OscillatorType,
+    f0: number, f1: number, t: number, dur: number, peak: number, attack = 0.005,
+  ): void {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(20, f0), t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + Math.min(attack, dur * 0.4));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(dest);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  private noise(
+    ctx: AudioContext, dest: AudioNode, pink: boolean,
+    filterType: BiquadFilterType, f0: number, f1: number, q: number,
+    t: number, dur: number, peak: number, attack = 0.004,
+  ): void {
+    const buf = pink ? this.pinkBuf : this.noiseBuf;
+    if (!buf) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const maxOffset = Math.max(0, buf.duration - dur - 0.05);
+    const offset = Math.random() * maxOffset;
+    const flt = ctx.createBiquadFilter();
+    flt.type = filterType;
+    flt.frequency.setValueAtTime(Math.max(40, f0), t);
+    if (f1 !== f0) flt.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
+    flt.Q.setValueAtTime(q, t);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + Math.min(attack, dur * 0.4));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(dest);
+    src.start(t, offset, dur + 0.02);
+  }
+
+  /** Pehmeä keskiaikainen kieli-/harppusävel. */
+  private harpNote(ctx: AudioContext, dest: AudioNode, freq: number, t: number, dur: number, peak: number): void {
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(freq * 4.5, t);
+    flt.frequency.exponentialRampToValueAtTime(Math.max(300, freq * 1.4), t + dur);
+    flt.connect(dest);
+    this.osc(ctx, flt, 'triangle', freq, freq, t, dur, peak, 0.008);
+    this.osc(ctx, flt, 'sine', freq * 2, freq * 2, t, dur * 0.65, peak * 0.32, 0.005);
+  }
+
+  /** Lämmin keskiaikainen torvisävel. */
+  private hornNote(ctx: AudioContext, dest: AudioNode, freq: number, t: number, dur: number, peak: number): void {
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(freq * 2.2, t);
+    flt.frequency.linearRampToValueAtTime(freq * 3.4, t + Math.min(0.12, dur * 0.35));
+    flt.frequency.exponentialRampToValueAtTime(freq * 1.6, t + dur);
+    flt.Q.value = 1.2;
+    flt.connect(dest);
+    this.osc(ctx, flt, 'sawtooth', freq * 0.996, freq, t, dur, peak * 0.42, 0.04);
+    this.osc(ctx, flt, 'triangle', freq, freq, t, dur, peak * 0.65, 0.03);
+  }
+
+  private render(ctx: AudioContext, dest: AudioNode, name: SfxName, t: number, pitch: number): void {
+    switch (name) {
+      // ---- Taistelu ----
+      case 'melee': {
+        const j = pitch * jitter(0.1);
+        // Teräksen kilahdus (epäharmoniset osasävelet) + iskun tömähdys
+        this.noise(ctx, dest, false, 'bandpass', 2400 * j, 1500 * j, 2.6, t, 0.095, 0.38, 0.002);
+        this.osc(ctx, dest, 'triangle', 1380 * j, 1120 * j, t, 0.095, 0.2, 0.002);
+        this.osc(ctx, dest, 'sine', 2160 * j, 1840 * j, t, 0.12, 0.13, 0.002);
+        this.osc(ctx, dest, 'sine', 165 * j, 68 * j, t, 0.085, 0.3, 0.002);
+        break;
+      }
+      case 'arrow': {
+        const j = pitch * jitter(0.08);
+        // Jousen jänteen napsahdus + nuolen viuhahdus
+        this.osc(ctx, dest, 'triangle', 320 * j, 115 * j, t, 0.075, 0.24, 0.002);
+        this.noise(ctx, dest, false, 'bandpass', 3400 * j, 1200 * j, 1.9, t + 0.01, 0.14, 0.32, 0.012);
+        break;
+      }
+      case 'cannon': {
+        const j = pitch * jitter(0.06);
+        // Syvä tykin jysäys + ruutipamauksen humina
+        this.osc(ctx, dest, 'sine', 128 * j, 30 * j, t, 0.42, 0.58, 0.003);
+        this.noise(ctx, dest, true, 'lowpass', 950 * j, 140 * j, 0.8, t, 0.48, 0.55, 0.004);
+        this.noise(ctx, dest, false, 'bandpass', 1600 * j, 420 * j, 1.2, t, 0.12, 0.28, 0.002);
+        break;
+      }
+      case 'stone': {
+        const j = pitch * jitter(0.08);
+        // Katapultin kiven raskas mäjäys + kivimurska
+        this.osc(ctx, dest, 'sine', 110 * j, 40 * j, t, 0.28, 0.45, 0.003);
+        this.noise(ctx, dest, true, 'lowpass', 620 * j, 130 * j, 1.1, t, 0.32, 0.42, 0.005);
+        this.noise(ctx, dest, false, 'bandpass', 1200 * j, 550 * j, 2.5, t + 0.02, 0.18, 0.2, 0.008);
+        break;
+      }
+      case 'bomb': {
+        const j = pitch * jitter(0.07);
+        // Lentävän vaunun pommi: terävä leimahdus + raskas jyrinä
+        this.osc(ctx, dest, 'sine', 145 * j, 28 * j, t, 0.46, 0.55, 0.003);
+        this.noise(ctx, dest, true, 'lowpass', 1400 * j, 160 * j, 0.9, t, 0.52, 0.52, 0.005);
+        this.noise(ctx, dest, false, 'highpass', 2200 * j, 900 * j, 0.8, t + 0.02, 0.22, 0.2, 0.01);
+        break;
+      }
+      case 'magic': {
+        const j = pitch * jitter(0.05);
+        // Taika-isku: kimmeltävä sointu + ilmava humahdus
+        this.osc(ctx, dest, 'sine', 587 * j, 880 * j, t, 0.26, 0.16, 0.015);
+        this.osc(ctx, dest, 'triangle', 880 * j, 1175 * j, t + 0.02, 0.24, 0.12, 0.02);
+        this.noise(ctx, dest, false, 'bandpass', 2800 * j, 4600 * j, 4.5, t, 0.22, 0.14, 0.02);
+        break;
+      }
+      case 'fireball': {
+        const j = pitch * jitter(0.06);
+        // Tulipallo: tulinen humahdus, syvä räjähdys ja liekkien rätinä
+        this.noise(ctx, dest, true, 'bandpass', 1100 * j, 320 * j, 1.1, t, 0.48, 0.56, 0.012);
+        this.osc(ctx, dest, 'sine', 155 * j, 34 * j, t + 0.02, 0.44, 0.52, 0.005);
+        this.noise(ctx, dest, false, 'bandpass', 2600 * j, 1100 * j, 2.2, t + 0.03, 0.3, 0.24, 0.015);
+        this.osc(ctx, dest, 'triangle', 440 * j, 220 * j, t, 0.22, 0.16, 0.01);
+        break;
+      }
+      case 'unitDeath': {
+        const j = pitch * jitter(0.1);
+        // Hiljainen kaatuminen: matala tömähdys + varusteiden kahina
+        this.osc(ctx, dest, 'sine', 135 * j, 52 * j, t, 0.18, 0.2, 0.006);
+        this.noise(ctx, dest, true, 'lowpass', 540 * j, 180 * j, 1.0, t + 0.02, 0.2, 0.18, 0.01);
+        break;
+      }
+      case 'buildingDestroy': {
+        const j = pitch * jitter(0.06);
+        // Rakennuksen sortuminen: puun ja kiven murtuminen
+        this.osc(ctx, dest, 'sine', 95 * j, 28 * j, t, 0.58, 0.5, 0.005);
+        this.noise(ctx, dest, true, 'lowpass', 820 * j, 110 * j, 0.9, t, 0.65, 0.52, 0.008);
+        this.noise(ctx, dest, false, 'bandpass', 1100 * j, 360 * j, 1.8, t + 0.09, 0.34, 0.24, 0.01);
+        this.noise(ctx, dest, true, 'lowpass', 480 * j, 120 * j, 1.0, t + 0.22, 0.42, 0.28, 0.015);
+        break;
+      }
+
+      // ---- Valinta, käskyt ja liikkuminen ----
+      case 'selectUnit': {
+        const j = pitch * jitter(0.06);
+        // Pergamentin ja nahan kevyt kosketus
+        this.noise(ctx, dest, true, 'bandpass', 1500 * j, 1100 * j, 1.8, t, 0.05, 0.14, 0.003);
+        this.osc(ctx, dest, 'triangle', 420 * j, 520 * j, t, 0.055, 0.09, 0.003);
+        break;
+      }
+      case 'selectBuilding': {
+        const j = pitch * jitter(0.05);
+        // Lämmin puinen/kivinen kopahdus
+        this.osc(ctx, dest, 'triangle', 220 * j, 165 * j, t, 0.08, 0.16, 0.003);
+        this.noise(ctx, dest, true, 'lowpass', 650 * j, 320 * j, 1.2, t, 0.05, 0.12, 0.002);
+        break;
+      }
+      case 'orderMove': {
+        const j = pitch * jitter(0.06);
+        // Terävä pieni askel-/pergamenttikuittaus (kaksi pehmeää napautusta)
+        this.osc(ctx, dest, 'triangle', 294 * j, 220 * j, t, 0.06, 0.15, 0.003);
+        this.noise(ctx, dest, true, 'bandpass', 950 * j, 600 * j, 1.4, t, 0.05, 0.14, 0.003);
+        this.osc(ctx, dest, 'triangle', 370 * j, 310 * j, t + 0.055, 0.055, 0.11, 0.003);
+        break;
+      }
+      case 'orderAttack': {
+        const j = pitch * jitter(0.04);
+        // Napakka taistelutorven kvintti + pieni teräksen välähdys
+        this.hornNote(ctx, dest, 293.66 * j, t, 0.17, 0.22); // D4
+        this.hornNote(ctx, dest, 440.0 * j, t + 0.055, 0.2, 0.2); // A4
+        this.noise(ctx, dest, false, 'bandpass', 2600 * j, 1800 * j, 3.0, t, 0.06, 0.1, 0.002);
+        break;
+      }
+      case 'orderStop': {
+        const j = pitch * jitter(0.05);
+        // Varma pysähdys: matala puun/kilven lasku
+        this.osc(ctx, dest, 'triangle', 210 * j, 120 * j, t, 0.11, 0.18, 0.003);
+        this.noise(ctx, dest, true, 'lowpass', 520 * j, 200 * j, 1.1, t, 0.08, 0.13, 0.003);
+        break;
+      }
+      case 'orderGather': {
+        const j = pitch * jitter(0.06);
+        // Työkalun kevyt kilahdus
+        this.osc(ctx, dest, 'triangle', 520 * j, 660 * j, t, 0.07, 0.12, 0.003);
+        this.noise(ctx, dest, true, 'bandpass', 1400 * j, 900 * j, 2.0, t, 0.05, 0.11, 0.003);
+        break;
+      }
+      case 'orderBuild': {
+        const j = pitch * jitter(0.06);
+        // Hirren asetus + vasaran napautus
+        this.osc(ctx, dest, 'sine', 165 * j, 92 * j, t, 0.11, 0.22, 0.003);
+        this.noise(ctx, dest, true, 'bandpass', 720 * j, 380 * j, 1.6, t + 0.05, 0.07, 0.18, 0.002);
+        break;
+      }
+      case 'courierSend': {
+        const j = pitch * jitter(0.07);
+        // Lähetin hevosen kaviot lähtevät liikkeelle (kolme pehmeää kopsetta)
+        for (let i = 0; i < 3; i++) {
+          const dt = i * 0.085;
+          const vol = 0.16 * (1 - i * 0.22);
+          this.noise(ctx, dest, true, 'bandpass', (680 + i * 70) * j, 360 * j, 2.6, t + dt, 0.045, vol, 0.002);
+          this.osc(ctx, dest, 'triangle', (195 + (i % 2) * 35) * j, 110 * j, t + dt, 0.04, vol * 0.8, 0.002);
+        }
+        break;
+      }
+      case 'marchStep': {
+        const j = pitch * jitter(0.14);
+        // Selkeä mutta pehmeä marssivien joukkojen askel
+        this.noise(ctx, dest, true, 'bandpass', 520 * j, 260 * j, 1.1, t, 0.08, 0.24, 0.01);
+        this.osc(ctx, dest, 'sine', 96 * j, 58 * j, t, 0.07, 0.16, 0.006);
+        break;
+      }
+      case 'hoofStep': {
+        const j = pitch * jitter(0.12);
+        // Selkeä ratsun/scoutin kaviokopse (kaksi askelta)
+        this.noise(ctx, dest, true, 'bandpass', 680 * j, 340 * j, 2.0, t, 0.045, 0.24, 0.002);
+        this.osc(ctx, dest, 'triangle', 180 * j, 105 * j, t, 0.038, 0.14, 0.002);
+        this.noise(ctx, dest, true, 'bandpass', 760 * j, 380 * j, 2.0, t + 0.09, 0.045, 0.2, 0.002);
+        this.osc(ctx, dest, 'triangle', 210 * j, 120 * j, t + 0.09, 0.038, 0.12, 0.002);
+        break;
+      }
+      case 'giantStep': {
+        const j = pitch * jitter(0.08);
+        // Jätin syvä maan tärähdys
+        this.osc(ctx, dest, 'sine', 82 * j, 34 * j, t, 0.22, 0.36, 0.006);
+        this.noise(ctx, dest, true, 'lowpass', 280 * j, 95 * j, 1.0, t, 0.18, 0.24, 0.008);
+        break;
+      }
+
+      // ---- Talous ja rakentaminen ----
+      case 'buildStart': {
+        const j = pitch * jitter(0.06);
+        this.osc(ctx, dest, 'sine', 150 * j, 78 * j, t, 0.14, 0.22, 0.004);
+        this.noise(ctx, dest, true, 'lowpass', 580 * j, 240 * j, 1.2, t, 0.12, 0.2, 0.004);
+        break;
+      }
+      case 'buildComplete': {
+        // Kaksi vasaraniskua + lämmin harppukvintti (D4-A4-D5)
+        this.noise(ctx, dest, true, 'bandpass', 880, 420, 2.0, t, 0.055, 0.18, 0.002);
+        this.harpNote(ctx, dest, 293.66, t + 0.04, 0.42, 0.18);
+        this.harpNote(ctx, dest, 440.0, t + 0.11, 0.45, 0.19);
+        this.harpNote(ctx, dest, 587.33, t + 0.19, 0.55, 0.17);
+        break;
+      }
+      case 'trainStart': {
+        const j = pitch * jitter(0.05);
+        // Kolikon kilahdus + sulkakynän vahvistus
+        this.osc(ctx, dest, 'sine', 1680 * j, 1650 * j, t, 0.09, 0.1, 0.002);
+        this.osc(ctx, dest, 'sine', 2520 * j, 2480 * j, t + 0.015, 0.08, 0.06, 0.002);
+        break;
+      }
+      case 'trainComplete': {
+        // Selkeä, miellyttävä valmistumiskutsu (pehmeä torvi + kello)
+        this.hornNote(ctx, dest, 329.63, t, 0.22, 0.17); // E4
+        this.hornNote(ctx, dest, 440.0, t + 0.12, 0.34, 0.19); // A4
+        this.harpNote(ctx, dest, 880.0, t + 0.13, 0.38, 0.09);
+        break;
+      }
+      case 'upgradeComplete': {
+        // Sepän alasimen kirkas kilahdus + nouseva sointu
+        this.osc(ctx, dest, 'triangle', 1240, 1220, t, 0.28, 0.16, 0.002);
+        this.osc(ctx, dest, 'sine', 2490, 2460, t, 0.24, 0.1, 0.002);
+        this.harpNote(ctx, dest, 440.0, t + 0.1, 0.4, 0.16);
+        this.harpNote(ctx, dest, 554.37, t + 0.19, 0.42, 0.15);
+        this.harpNote(ctx, dest, 659.25, t + 0.28, 0.58, 0.17);
+        break;
+      }
+      case 'chopWood': {
+        const j = pitch * jitter(0.12);
+        // Kirveen isku puuhun
+        this.osc(ctx, dest, 'triangle', 195 * j, 85 * j, t, 0.08, 0.24, 0.002);
+        this.noise(ctx, dest, true, 'bandpass', 780 * j, 340 * j, 1.5, t, 0.07, 0.24, 0.002);
+        break;
+      }
+      case 'mineGold': {
+        const j = pitch * jitter(0.12);
+        // Hakun kilahdus kallioon/malmiin
+        this.osc(ctx, dest, 'sine', 1950 * j, 1780 * j, t, 0.12, 0.16, 0.002);
+        this.osc(ctx, dest, 'triangle', 1120 * j, 960 * j, t, 0.08, 0.15, 0.002);
+        this.noise(ctx, dest, false, 'bandpass', 2400 * j, 1200 * j, 2.2, t, 0.05, 0.14, 0.002);
+        break;
+      }
+      case 'hammerBuild': {
+        const j = pitch * jitter(0.1);
+        // Rakentajan vasaran napautus
+        this.osc(ctx, dest, 'triangle', 280 * j, 140 * j, t, 0.06, 0.2, 0.002);
+        this.noise(ctx, dest, true, 'bandpass', 1050 * j, 520 * j, 1.8, t, 0.05, 0.22, 0.002);
+        break;
+      }
+
+      // ---- Taikuus ja huijaaminen ----
+      case 'spellMindControl': {
+        // Hypnoottinen, salaperäinen aaltoileva loitsu
+        this.osc(ctx, dest, 'sine', 440, 311.13, t, 0.45, 0.18, 0.04); // A4 -> Eb4
+        this.osc(ctx, dest, 'sine', 659.25, 466.16, t + 0.05, 0.45, 0.14, 0.05); // E5 -> Bb4
+        this.osc(ctx, dest, 'triangle', 220, 233.08, t, 0.5, 0.12, 0.06);
+        this.noise(ctx, dest, false, 'bandpass', 1800, 900, 5.0, t, 0.42, 0.1, 0.05);
+        break;
+      }
+      case 'spellVeil': {
+        // Kevyt usvahuntu: pehmeä ilmava suhahdus + korkea kimmellys
+        this.noise(ctx, dest, true, 'bandpass', 1400, 3200, 2.6, t, 0.36, 0.18, 0.06);
+        this.osc(ctx, dest, 'sine', 659.25, 880, t + 0.04, 0.34, 0.1, 0.05);
+        break;
+      }
+      case 'spellCloak': {
+        // Syvä näkymättömyysviitta: pehmeä laskeva humina + kuulas sointu
+        this.noise(ctx, dest, true, 'bandpass', 2400, 620, 2.2, t, 0.48, 0.22, 0.06);
+        this.osc(ctx, dest, 'sine', 523.25, 392.0, t, 0.46, 0.14, 0.05);
+        this.osc(ctx, dest, 'sine', 783.99, 587.33, t + 0.05, 0.42, 0.1, 0.06);
+        break;
+      }
+      case 'burrow': {
+        const j = pitch * jitter(0.08);
+        // M.O.L.E:n kaivautuminen: maan mureneminen ja jyrinä
+        this.osc(ctx, dest, 'sine', 120 * j, 42 * j, t, 0.36, 0.26, 0.02);
+        this.noise(ctx, dest, true, 'lowpass', 560 * j, 160 * j, 1.3, t, 0.4, 0.28, 0.03);
+        this.noise(ctx, dest, false, 'bandpass', 900 * j, 450 * j, 2.0, t + 0.08, 0.25, 0.12, 0.02);
+        break;
+      }
+      case 'forgeOpen': {
+        // Pergamentin avaaminen
+        this.noise(ctx, dest, true, 'bandpass', 1200, 2100, 1.4, t, 0.18, 0.2, 0.02);
+        this.noise(ctx, dest, false, 'highpass', 2800, 1800, 0.9, t + 0.04, 0.12, 0.07, 0.015);
+        break;
+      }
+      case 'forgeStroke': {
+        const j = pitch * jitter(0.14);
+        // Sulkakynän rahina pergamentilla
+        this.noise(ctx, dest, false, 'bandpass', 3200 * j, 2200 * j, 3.0, t, 0.075, 0.11, 0.008);
+        this.noise(ctx, dest, true, 'bandpass', 1300 * j, 1600 * j, 2.0, t, 0.06, 0.09, 0.006);
+        break;
+      }
+      case 'forgeCommit': {
+        // Vahasinetin painallus + salaperäinen vahvistussointu
+        this.osc(ctx, dest, 'sine', 150, 75, t, 0.12, 0.22, 0.004);
+        this.noise(ctx, dest, true, 'lowpass', 620, 260, 1.3, t, 0.09, 0.16, 0.004);
+        this.harpNote(ctx, dest, 392.0, t + 0.06, 0.35, 0.13);
+        this.harpNote(ctx, dest, 587.33, t + 0.14, 0.44, 0.14);
+        break;
+      }
+
+      // ---- Käyttöliittymä ja ilmoitukset ----
+      case 'uiClick': {
+        const j = pitch * jitter(0.04);
+        this.osc(ctx, dest, 'triangle', 480 * j, 360 * j, t, 0.036, 0.14, 0.002);
+        break;
+      }
+      case 'uiError': {
+        // Pehmeä puinen kaksoiskopahdus (varat eivät riitä / ei kelpaa)
+        this.osc(ctx, dest, 'triangle', 195, 145, t, 0.08, 0.17, 0.003);
+        this.osc(ctx, dest, 'triangle', 165, 118, t + 0.085, 0.1, 0.16, 0.003);
+        break;
+      }
+      case 'noticeInfo': {
+        this.harpNote(ctx, dest, 440.0, t, 0.32, 0.13);
+        break;
+      }
+      case 'noticeGood': {
+        this.harpNote(ctx, dest, 440.0, t, 0.32, 0.15);
+        this.harpNote(ctx, dest, 659.25, t + 0.1, 0.42, 0.16);
+        break;
+      }
+      case 'noticeBad': {
+        // Matala varoitustorvi
+        this.hornNote(ctx, dest, 220.0, t, 0.26, 0.2); // A3
+        this.hornNote(ctx, dest, 185.0, t + 0.17, 0.34, 0.2); // F#3/Gb3
+        break;
+      }
+      case 'chatMsg': {
+        this.harpNote(ctx, dest, 587.33, t, 0.24, 0.11);
+        break;
+      }
+      case 'victory': {
+        // Keskiaikainen voittofanfaari (D-duuri / avoin kvintti)
+        const notes: [number, number, number][] = [
+          [293.66, 0.0, 0.35],  // D4
+          [440.0, 0.22, 0.35],  // A4
+          [523.25, 0.44, 0.28], // C5
+          [587.33, 0.66, 1.35], // D5
+        ];
+        for (const [f, dt, d] of notes) this.hornNote(ctx, dest, f, t + dt, d, 0.22);
+        this.hornNote(ctx, dest, 293.66, t + 0.66, 1.35, 0.18);
+        this.hornNote(ctx, dest, 440.0, t + 0.66, 1.35, 0.16);
+        this.harpNote(ctx, dest, 587.33, t + 0.68, 1.1, 0.16);
+        this.harpNote(ctx, dest, 739.99, t + 0.76, 1.05, 0.13); // F#5
+        this.harpNote(ctx, dest, 880.0, t + 0.84, 1.1, 0.15);   // A5
+        break;
+      }
+      case 'defeat': {
+        // Haikea tappiofanfaari (A-fryyginen / molli, sointuu musiikkien tunnelmaan)
+        const notes: [number, number, number][] = [
+          [329.63, 0.0, 0.45],  // E4
+          [293.66, 0.36, 0.45], // D4
+          [261.63, 0.72, 0.45], // C4
+          [233.08, 1.08, 0.45], // Bb3
+          [220.0, 1.44, 1.4],   // A3
+        ];
+        for (const [f, dt, d] of notes) this.hornNote(ctx, dest, f, t + dt, d, 0.19);
+        this.hornNote(ctx, dest, 110.0, t + 1.44, 1.45, 0.2);
+        this.harpNote(ctx, dest, 220.0, t + 1.46, 1.2, 0.13);
+        break;
+      }
+    }
+  }
+}

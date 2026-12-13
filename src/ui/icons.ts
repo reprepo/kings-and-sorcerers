@@ -5,14 +5,16 @@ import { buildingIcon, magicIcon, unitIcon, type MagicIcon } from '../render/ico
 import { T } from '../sim/types';
 import type { BuildingKind, Faction, ProductKind, UnitKind } from '../sim/types';
 
-export type IconName = 'gold' | 'wood' | 'food';
+export type IconName = 'gold' | 'wood' | 'food' | 'soundOn' | 'soundOff';
 const INK = 'stroke="#3b2a1a" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"';
 const SHAPES: Record<IconName, string> = {
   gold: `<circle cx="8" cy="8" r="6.2" fill="#e2ad2b" ${INK}/><path d="M5 10.2V6.4l1.6 1.3L8 5.3l1.4 2.4L11 6.4v3.8z" fill="#fbe9a6" stroke="#7a5510" stroke-width=".8" stroke-linejoin="round"/>`,
   wood: `<path d="M4 4.6h8.2a3.4 3.4 0 0 1 0 6.8H4z" fill="#9a6437" ${INK}/><path d="M7.5 7h4M8.5 9.3h3.2" stroke="#5d3a1c" stroke-width="1" stroke-linecap="round"/><ellipse cx="4" cy="8" rx="2.5" ry="3.4" fill="#e6c48f" ${INK}/><ellipse cx="4" cy="8" rx=".9" ry="1.4" fill="none" stroke="#8a5c30" stroke-width=".8"/>`,
   food: `<path d="M2 10.2C2 6 5 3.6 8 3.6s6 2.4 6 6.6c0 1.2-.8 2-2 2H4c-1.2 0-2-.8-2-2z" fill="#d39a4e" ${INK}/><path d="M5.2 8.6l1.3-2M8 8.3l1-2.2M10.8 8.6l.7-1.7" stroke="#6b4218" stroke-width="1.1" stroke-linecap="round"/>`,
+  soundOn: `<path d="M2.2 6h2.8l3.5-3v10L5 10H2.2z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M11 5.4a3.6 3.6 0 0 1 0 5.2M12.9 3.6a6.2 6.2 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>`,
+  soundOff: `<path d="M2.2 6h2.8l3.5-3v10L5 10H2.2z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M10.8 5.6l3.6 4.8M14.4 5.6l-3.6 4.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
 };
-const LABELS: Record<IconName, string> = { gold: 'kultaa', wood: 'puuta', food: 'ruokaa' };
+const LABELS: Record<'gold' | 'wood' | 'food', string> = { gold: 'kultaa', wood: 'puuta', food: 'ruokaa' };
 
 export function icon(name: IconName): HTMLElement {
   const el = h('span', { class: 'kuvake', 'aria-hidden': 'true' });

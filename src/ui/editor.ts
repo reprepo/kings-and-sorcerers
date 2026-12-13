@@ -12,6 +12,7 @@ export interface EditorHost {
   close(text: string | null): void; // sulkee tilan ja näyttää viestin
   say(text: string): void;
   nudge(): void;                    // klikkaus ei kelvannut, syy lukee hiiren vieressä
+  sound?(name: 'forgeStroke' | 'forgeCommit' | 'uiError'): void;
   remote: boolean;                  // vastaukset tulevat palvelimelta viiveellä
 }
 
@@ -71,15 +72,16 @@ export abstract class Editor {
   }
   /** Muutos annettiin pelille. Verkkopelissä tila sulkeutuu vasta, kun palvelin vastaa. */
   protected finish(result: ForgeResult, text: string): void {
-    if (result !== 'ok') { this.host.say(FORGE_FAIL[result]); return; }
-    if (!this.host.remote) { this.host.close(text); return; }
+    if (result !== 'ok') { this.host.sound?.('uiError'); this.host.say(FORGE_FAIL[result]); return; }
+    if (!this.host.remote) { this.host.sound?.('forgeCommit'); this.host.close(text); return; }
     this.sent = text;
     this.refresh();
   }
   answer(result: ForgeResult): void {
     const text = this.sent;
     this.sent = null;
-    if (result === 'ok') { this.host.close(text); return; }
+    if (result === 'ok') { this.host.sound?.('forgeCommit'); this.host.close(text); return; }
+    this.host.sound?.('uiError');
     this.host.say(FORGE_FAIL[result]);
     this.refresh();
   }
