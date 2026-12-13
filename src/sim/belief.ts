@@ -225,7 +225,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   }
   const rest = given.kind === 'none' || given.kind === 'stop';
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
-    ...given, ...steps[0], fight: steps[0].fight, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, then: steps.slice(1),
+    ...given, ...steps[0], fight: steps[0].fight, ground: steps[0].ground, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, then: steps.slice(1),
   };
   const order = makeOrder(w, b.me, spec, group, planningMap(b));
   const far: Ghost[] = [];

@@ -308,6 +308,8 @@ export class UnitLayer {
   towerTop: (from: Vec, to: Vec) => Vec | null = () => null;
   /** strict = osuma on rakennuksen ruuduissa. Palauttaa, osuiko rakennukseen. */
   onBuildingHit: (at: Vec, when: number, strict: boolean) => boolean = () => false;
+  /** Kivi ravistaa osumakohdan ympärillä olevia puita. Asetetaan tiedostossa renderer.ts. */
+  onTreeHit: (at: Vec, radius: number, when: number) => void = () => {};
 
   constructor(private art: Art) { this.effects = new Effects(art); }
 
@@ -443,6 +445,7 @@ export class UnitLayer {
     const near = this.nearest(h.to), whom = near && near !== who ? near : null;
     const from = h.kind === 'fireball' ? staff : tower ?? { x: h.from.x, y: h.from.y - BODY - (who?.lift ?? 0) - (h.kind === 'stone' ? 1 : 0) };
     const land = this.effects.add(h, from, BODY * 0.9 + (h.splash > 0 ? 0 : whom?.lift ?? 0), now);
+    if (h.kind === 'stone' && h.splash > 0) this.onTreeHit(h.to, h.splash, land);
     if (this.onBuildingHit(h.to, land, true)) return;
     if (whom) whom.hurt = land; else this.onBuildingHit(h.to, land, false);
   }

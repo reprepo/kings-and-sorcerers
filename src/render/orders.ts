@@ -97,10 +97,20 @@ export class OrderLayer {
     if (o.aim && o.hover && !revealed) {
       const turn = now / 5200;
       if (o.aim === 'attack') {
-        g.circle(o.hover.x * U, o.hover.y * U, ATTACK_AREA_RADIUS * U).fill({ color: RED, alpha: 0.1 });
-        dashedCircle(g, o.hover, ATTACK_AREA_RADIUS, CREAM, Math.max(5, 4.4 * px), 0.6, turn);
-        dashedCircle(g, o.hover, ATTACK_AREA_RADIUS, RED, Math.max(3, 2.4 * px), 0.95, turn);
-        if (!o.preview) this.aim.put('goal.attack', o.hover.x, o.hover.y, big, 0.95);
+        if (o.aimSplash && o.aimSplash > 0) {
+          const r = o.aimSplash, c = Math.max(0.28 * U, 7 * px);
+          g.circle(o.hover.x * U, o.hover.y * U, r * U).fill({ color: RED, alpha: 0.14 });
+          dashedCircle(g, o.hover, r, CREAM, Math.max(5, 4.4 * px), 0.6, turn);
+          dashedCircle(g, o.hover, r, RED, Math.max(3, 2.4 * px), 0.95, turn);
+          const x = o.hover.x * U, y = o.hover.y * U;
+          g.moveTo(x - c, y).lineTo(x + c, y).moveTo(x, y - c).lineTo(x, y + c).stroke({ width: Math.max(5.5, 4.8 * px), color: CREAM, alpha: 0.75, cap: 'round' });
+          g.moveTo(x - c, y).lineTo(x + c, y).moveTo(x, y - c).lineTo(x, y + c).stroke({ width: Math.max(2.8, 2.4 * px), color: RED, alpha: 0.95, cap: 'round' });
+        } else {
+          g.circle(o.hover.x * U, o.hover.y * U, ATTACK_AREA_RADIUS * U).fill({ color: RED, alpha: 0.1 });
+          dashedCircle(g, o.hover, ATTACK_AREA_RADIUS, CREAM, Math.max(5, 4.4 * px), 0.6, turn);
+          dashedCircle(g, o.hover, ATTACK_AREA_RADIUS, RED, Math.max(3, 2.4 * px), 0.95, turn);
+          if (!o.preview) this.aim.put('goal.attack', o.hover.x, o.hover.y, big, 0.95);
+        }
       } else {
         const r = Math.max(0.9, 18 / tilePx);
         dashedCircle(g, o.hover, r, CREAM, Math.max(4.5, 4 * px), 0.6, turn * 3, 0.4);

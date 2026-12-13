@@ -1,8 +1,11 @@
 // Osumat: yksi malli kaikille aseille, myös torneille. Ase osuu vain oikeisiin kerroksiin (maa, ilma, maan alla),
 // ja kaikki räjähdykset / laajat iskut (splash) satuttavat myös omia yksiköitä ja rakennuksia (mutta eivät ampujaa itseään).
+import { CATAPULT_TREE_HITS } from './data';
+import { changeTerrain } from './movement';
 import { centreOf, nearestPoint, rectDist } from './places';
-import type { Team, Vec } from './types';
+import { T, idx, type Team, type Vec } from './types';
 import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, isArmed, layerOf, type Weapon } from './units';
+import { TREE_WOOD } from './workers';
 import { cloaked, dist, vec, type Building, type Unit, type World } from './world';
 
 export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
@@ -57,6 +60,22 @@ export function blast(w: World, _team: Team, at: Vec, radius: number, weapon: We
     const d = rectDist(at, b);
     if (d <= radius) hurtBuilding(w, b, weapon, share(b, d), attacker);
   }
+  if (weapon.look === 'stone' && radius > 0) {
+    const N = w.mapSize, r2 = radius * radius, chip = Math.ceil(TREE_WOOD / CATAPULT_TREE_HITS);
+    const felled: number[] = [];
+    for (let ty = Math.max(0, Math.floor(at.y - radius)); ty <= Math.min(N - 1, Math.floor(at.y + radius)); ty++) {
+      for (let tx = Math.max(0, Math.floor(at.x - radius)); tx <= Math.min(N - 1, Math.floor(at.x + radius)); tx++) {
+        const dx = tx + 0.5 - at.x, dy = ty + 0.5 - at.y;
+        if (dx * dx + dy * dy > r2) continue;
+        const tile = idx(tx, ty, N);
+        if (w.ground[0][tile] !== T.FOREST) continue;
+        const taken = (w.chopped.get(tile) ?? 0) + chip;
+        if (taken >= TREE_WOOD) { w.chopped.delete(tile); felled.push(tile); }
+        else w.chopped.set(tile, taken);
+      }
+    }
+    if (felled.length > 0) changeTerrain(w, felled, T.GRASS, null);
+  }
 }
 
 export const isBuilding = (t: Unit | Building): t is Building => 'builders' in t;
@@ -70,6 +89,15 @@ export function fire(w: World, shooter: { id: number; team: Team }, from: Vec, w
   else if (weapon.splash > 0) blast(w, shooter.team, at, weapon.splash, weapon, damage, shooter.id, target);
   else if (isBuilding(target)) hurtBuilding(w, target, weapon, damage, shooter.id);
   else hurtUnit(w, target, weapon, damage, shooter.id);
+}
+
+/** Laukaus suoraan maapisteeseen (aluevahinkojoukkojen hyökkäys maahan). */
+export function fireAt(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, to: Vec): void {
+  const damage = w.rng.int(weapon.dmgMin, weapon.dmgMax) * power;
+  const at = vec(to);
+  w.hits.push({ kind: weapon.look, from: vec(from), to: at, splash: weapon.splash });
+  if (weapon.speed > 0) w.shots.push({ at, landAt: w.tick + Math.round(dist(from, at) / weapon.speed), team: shooter.team, weapon, damage, attacker: shooter.id });
+  else blast(w, shooter.team, at, weapon.splash, weapon, damage, shooter.id);
 }
 
 /** Ilmassa olevat kivet osuvat sinne, mihin ne ammuttiin. */

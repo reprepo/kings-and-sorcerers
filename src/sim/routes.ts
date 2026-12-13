@@ -141,7 +141,11 @@ function cluster(units: Ghost[], previous: number[]): { rep: Ghost; members: Gho
 
 // ---- Vaiheet ----
 
-export const stopOf = (s: Step): Stop => ({ at: vec(s.dest), kind: s.kind, ...(s.kind === 'move' && s.fight ? { fight: true } : {}) });
+export const stopOf = (s: Step): Stop => ({
+  at: vec(s.ground ? s.points[s.points.length - 1] : s.dest), kind: s.kind,
+  ...(s.kind === 'move' && s.fight ? { fight: true } : {}),
+  ...(s.kind === 'attack' && s.ground ? { ground: true } : {}),
+});
 const lineKind = (s: Step): 'move' | 'attack' => (s.kind === 'attack' ? 'attack' : 'move');
 
 const partOf = (s: Step, g: Ghost): Part => ({

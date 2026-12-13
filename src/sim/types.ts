@@ -91,6 +91,7 @@ export interface CommandSpec {
   strength: Strength;
   stance?: Stance;    // jos annettu, vaihtaa käytöstilan
   fight?: boolean;    // jos annettu, kytkee fightin päälle tai pois
+  ground?: boolean;   // attack: ammu haluttuun maapisteeseen (aluevahinkojoukot)
   returnHome?: boolean; // jos annettu, kytkee "Palaa kotiin, kun valmis" -asetuksen
   burrow?: boolean;     // jos annettu, M.O.L.E kaivautuu maan alle (true) tai nousee pintaan (false)
   building?: BuildingKind; // build
@@ -105,7 +106,7 @@ export interface CommandSpec {
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
-export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId' | 'spell'>
+export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell'>
   & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' };
 
 // ---- Näkymä: kaikki, mitä pelaajalle saa näyttää ----
@@ -118,7 +119,7 @@ export interface OwnView {
   state: UnitState; stance: Stance; fight: boolean; returnHome: boolean;
   job: Job | null;                 // työläisen nykyinen työ
   carrying: 'gold' | 'wood' | null;
-  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; building?: BuildingKind }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
+  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; ground?: boolean; building?: BuildingKind }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
   burrowed: boolean;      // M.O.L.E maan alla
   mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
   hidden: 'veil' | 'cloak' | null; // oma joukko on näkymätön
@@ -184,7 +185,7 @@ export interface RouteView {
   kind: 'move' | 'attack';
   path: Vec[];        // murtoviiva joukon tiedetystä paikasta määränpäähän, vain taitekohdat
   unitIds: number[];
-  stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
+  stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; ground?: boolean }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
   confirmed: boolean; // false = käsky on vielä lähetin matkassa
 }
 export interface LogEntry { id: number; tick: number; text: string; at?: Vec; tone: 'info' | 'good' | 'bad' }

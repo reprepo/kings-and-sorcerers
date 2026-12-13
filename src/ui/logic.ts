@@ -1,5 +1,6 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
+import { GROUND_SPLASH } from '../sim/data';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
 import type { BuildingKind, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
@@ -12,6 +13,14 @@ export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'mi
 export const isArmed = (k: UnitKind): boolean => isSoldier(k) || isLeader(k);
 /** Lentävään osuvat joukoista vain jousimiehet. */
 export const canHit = (k: UnitKind, target: UnitKind): boolean => isArmed(k) && (target !== 'flyingWagon' || k === 'archer');
+/** Aluevahinkoa ampuvat yksiköt voivat ampua suoraan maapisteeseen (a-komento). */
+export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
+/** Maahan ampuvien valittujen suurin räjähdyssäde, tai null, jos mukana on tavallisia taistelujoukkoja tai ei ketään aseellista. */
+export function groundSplashOf(units: readonly Pick<OwnView, 'kind'>[]): number | null {
+  const armed = units.filter((u) => isArmed(u.kind));
+  if (!armed.length || !armed.every((u) => canAttackGround(u.kind))) return null;
+  return Math.max(...armed.map((u) => GROUND_SPLASH[u.kind]!));
+}
 /** Omia lähettejä ei voi valita eikä käskeä. Kaikki muut tottelevat, myös hallinnassa oleva vihollisen lähetti. */
 export const isCommandable = (u: { kind: UnitKind; thrall?: unknown }): boolean => u.kind !== 'messenger' || !!u.thrall;
 /** Omat joukot ilman hallittuja. */
@@ -92,7 +101,7 @@ export function nearestLeader(own: readonly OwnView[], to: Vec): OwnView | null 
 /** Käskyt, joilla on paikka. Nämä voi panna jonoon. Rakennuksen at on vasen yläruutu, ja tiles on koko muurilinja. */
 export type StepIntent =
   | { type: 'move' | 'fight'; at: Vec }
-  | { type: 'attack'; at: Vec; targetId?: number }
+  | { type: 'attack'; at: Vec; targetId?: number; ground?: boolean }
   | { type: 'gather'; at: Vec; what: Resource }
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist' | 'repair'; buildingId: number; at: Vec }

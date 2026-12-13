@@ -21,6 +21,7 @@ export interface Step {
   slots: Map<number, Vec>; // jokaisen yksikön oma paikka määränpäässä
   strength: Strength;
   fight?: boolean;         // vaihtuu, kun vaihe alkaa
+  ground?: boolean;        // attack: ammu maapisteeseen (aluevahinkojoukot)
   targetId: number;        // 0 = ei kohdetta
   spell?: SpellKind;       // cast
   gather?: Gather;
@@ -87,6 +88,8 @@ export interface ActiveOrder {
   onsite: boolean;     // hyökkäysalueelle on päästy
   arrivedAt: number;   // milloin omalle paikalle päästiin, 0 = ei vielä
   targetId: number;
+  ground?: boolean;    // ampuu suoraan maapisteeseen center
+  groundTree?: boolean; // katapultti ampuu puuruutuun ja lopettaa, kun se kaatuu
 }
 
 /** Osa matkaa, jolle joukko on käsketty: käskyn kartta ja pisteet. */
@@ -330,6 +333,6 @@ export const veiled = (w: World, u: Unit): boolean => w.tick < u.veilUntil;
 export const cloaked = (w: World, u: Unit): boolean => w.tick < u.cloakUntil;
 
 export const stateOf = (u: Unit): UnitState =>
-  u.target || u.siege ? 'fighting' : u.blocked ? 'blocked' : u.active || u.goal ? 'moving' : 'idle';
+  u.target || u.siege || (u.active?.ground && u.active.onsite) ? 'fighting' : u.blocked ? 'blocked' : u.active || u.goal ? 'moving' : 'idle';
 
 export const jobOf = (u: Unit): Job | null => (u.build ? (u.build.repair ? 'repair' : 'build') : u.gather ? u.gather.kind : null);

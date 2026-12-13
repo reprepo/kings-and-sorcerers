@@ -96,6 +96,7 @@ export function blocks(tiles: Uint8Array, code: number, size: number, mapSize = 
 
 /** Näiden muutokset eivät vaikuta siltojen tai kaivosten piirtoon. */
 const SIMPLE = new Set<number>([T.GRASS, T.FOREST, T.BUILDING, T.GATE]);
+const SHAKE_MS = 520;
 
 /** Pehmeä vaihtelu, jolla havu- ja lehtimetsät jakautuvat alueiksi. */
 function grove(x: number, y: number): number {
@@ -114,6 +115,7 @@ export class FeatureLayer {
   private slices: Texture[][] = [];
   private all: Item[] = [];
   private emptyMines = new Set<number>();
+  private shakes = new Map<number, { born: number; dir: number }>();
   private dirty = true;
 
   constructor(private art: Art, private look: Look, readonly mapSize = MAP_SIZE) {
@@ -127,8 +129,21 @@ export class FeatureLayer {
   }
 
   reset(): void {
-    this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear();
+    this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.shakes.clear();
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
+  }
+
+  /** Ravistaa räjähdyksen säteellä olevia puita, kun katapultin kivi osuu maahan. */
+  shakeTrees(at: Vec, radius: number, when: number): void {
+    const N = this.mapSize;
+    const x0 = Math.max(0, Math.floor(at.x - radius)), x1 = Math.min(N - 1, Math.floor(at.x + radius));
+    const y0 = Math.max(0, Math.floor(at.y - radius)), y1 = Math.min(N - 1, Math.floor(at.y + radius));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * N + x;
+      if (this.was[i] === T.FOREST && Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y) <= radius) {
+        this.shakes.set(i, { born: when, dir: x + 0.5 >= at.x ? 1 : -1 });
+      }
+    }
   }
 
   /** Palauttaa poistuneiden puiden kuvat, jotta ne voi kaataa näkyvästi. */
@@ -150,6 +165,7 @@ export class FeatureLayer {
         const tree = this.byTile.get(i);
         if (tree) felled.push(tree.p);
       } else if (tiles[i] !== T.GRASS) this.stumps.delete(i);
+      if (tiles[i] !== T.FOREST) this.shakes.delete(i);
       this.was[i] = tiles[i];
     }
     const gone = new Set<Item>(), fresh: Item[] = [];
@@ -267,23 +283,39 @@ export class FeatureLayer {
   }
 
   /** Päivittää läpinäkyvyyden: muste näkyy valojen ulkopuolella, väri niiden sisällä. */
-  frame(light: LightField, lightChanged: boolean, ink: Float32Array | null, inkMoving: boolean): void {
-    if (!lightChanged && !inkMoving && !this.dirty) return;
-    this.dirty = false;
-    const colour = this.look === 'colour';
-    for (const it of this.all) {
-      if (it.spot < 0) it.spot = light.index(it.fx, it.fy);
-      const l = Math.max(0, Math.min(1, light.v[it.spot] / 0.45 + 0.35));
-      let a = colour ? l : 1 - l;
-      if (ink) {
-        const t = ink[it.tile];
-        if (t < 1 || it.p.scaleX !== it.sx) {
-          const pop = t <= 0 ? 0 : 1 - (1 - t) ** 3;
-          it.p.scaleX = it.sx * (0.55 + 0.45 * pop); it.p.scaleY = it.sy * (0.55 + 0.45 * pop);
+  frame(light: LightField, lightChanged: boolean, ink: Float32Array | null, inkMoving: boolean, now = performance.now()): void {
+    if (lightChanged || inkMoving || this.dirty) {
+      this.dirty = false;
+      const colour = this.look === 'colour';
+      for (const it of this.all) {
+        if (it.spot < 0) it.spot = light.index(it.fx, it.fy);
+        const l = Math.max(0, Math.min(1, light.v[it.spot] / 0.45 + 0.35));
+        let a = colour ? l : 1 - l;
+        if (ink) {
+          const t = ink[it.tile];
+          if (t < 1 || it.p.scaleX !== it.sx) {
+            const pop = t <= 0 ? 0 : 1 - (1 - t) ** 3;
+            it.p.scaleX = it.sx * (0.55 + 0.45 * pop); it.p.scaleY = it.sy * (0.55 + 0.45 * pop);
+          }
+          a *= Math.min(1, t * 1.6);
         }
-        a *= Math.min(1, t * 1.6);
+        if (a !== it.alpha) { it.alpha = a; it.p.alpha = a; }
       }
-      if (a !== it.alpha) { it.alpha = a; it.p.alpha = a; }
+    }
+    if (this.shakes.size > 0) {
+      let moved = false;
+      for (const [tile, s] of this.shakes) {
+        if (now < s.born) continue;
+        const t = (now - s.born) / SHAKE_MS, it = this.byTile.get(tile);
+        if (!it || t >= 1) {
+          if (it) { it.p.rotation = 0; moved = true; }
+          this.shakes.delete(tile);
+        } else {
+          it.p.rotation = s.dir * Math.sin(t * Math.PI * 5) * (1 - t) ** 1.3 * 0.24;
+          moved = true;
+        }
+      }
+      if (moved) this.view.update();
     }
   }
 

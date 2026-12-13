@@ -1,5 +1,5 @@
 // Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
-import { FACTIONS, FIREBALL, hasFactionStats, SPELLS, TRAINING } from './data';
+import { FACTIONS, FIREBALL, GROUND_SPLASH, hasFactionStats, SPELLS, TRAINING } from './data';
 import type { Way } from './path';
 import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
@@ -43,10 +43,10 @@ export const STATS: Record<UnitKind, Stats> = {
   spearman: stats(85, 1, 2.2, 7, weapon(7, 10, 1.4, 1.6, { vs: { cavalry: 2.5 } })),
   archer: stats(70, 0, 2.3, 8, weapon(10, 14, 1.5, 5.5, { hits: AIRBORNE, look: 'arrow', vs: { spearman: 1.4 } })),
   cavalry: stats(170, 2, 3.9, 8, weapon(14, 19, 1.3, 1.2, { vs: { archer: 1.5, worker: 1.5, scout: 1.5, messenger: 1.5, spy: 1.5 } })),
-  catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: 1.3, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3 })),
+  catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3 })),
   minicommander: stats(260, 4, 2.3, 8, weapon(14, 18, 1.4, 1.2)),
   giant: stats(550, 2, 1.6, 7, weapon(28, 38, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
-  flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: 1.4, hits: EXPLOSIVE, look: 'bomb' })),
+  flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb' })),
   spy: stats(60, 0, 2.4, 8),
   mole: stats(420, 3, 2.0, 7, weapon(24, 32, 1.6, 1.3)),
   sorcerer: stats(70, 0, 2.2, 8),
@@ -80,6 +80,7 @@ const ARMOR_STEP = 1.5, WEAPON_STEP = 0.1; // kehitystason vaikutus
 
 export const isTrainable = (k: string): k is TrainableKind => k in TRAINING;
 export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
+export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
 /** Kuningas ja minikomentaja: aina yhteydessä, ja lähetit kulkevat heidän luotaan. */
 export const isChief = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander';
 /** Kaikki taistelevat joukot paitsi komentajat. */

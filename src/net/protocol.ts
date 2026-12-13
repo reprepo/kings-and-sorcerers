@@ -153,7 +153,7 @@ const queueStep: Read<QueueStep> = (v) => {
   return {
     kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
-    ...optional<QueueStep>(o, { fight: bool, building, buildingId: id, targetId: id, spell }),
+    ...optional<QueueStep>(o, { fight: bool, ground: bool, building, buildingId: id, targetId: id, spell }),
   };
 };
 const commandSpec: Read<CommandSpec> = (v) => {
@@ -163,7 +163,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
     kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
     ...optional<CommandSpec>(o, {
-      stance, fight: bool, returnHome: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
+      stance, fight: bool, ground: bool, returnHome: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, targetId: id,
     }),
   };
