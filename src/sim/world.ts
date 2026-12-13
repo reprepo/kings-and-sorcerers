@@ -1,6 +1,6 @@
 // Totuus: mitä pelissä oikeasti on ja tapahtuu. Pelaaja näkee siitä vain sen, minkä belief.ts päästää läpi.
 import { Rng } from './rng';
-import { FACTIONS, MANA, type Cost } from './data';
+import { FACTIONS, MANA, MINE_GOLD, type Cost } from './data';
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx,
@@ -47,6 +47,8 @@ export interface Order {
 }
 
 export interface Gather { kind: 'gold' | 'wood'; tile: number } // kaivoksen vasen yläruutu tai metsäruutu
+/** Kultakaivos. tile = vasemman yläruudun indeksi idx(x, y). gold = jäljellä oleva kulta. */
+export interface Mine { readonly x: number; readonly y: number; readonly tile: number; gold: number; emptiedBy: number }
 /** Rakennuspaikka. id = 0, kunnes työmaa on aloitettu. */
 export interface Site { id: number; kind: BuildingKind; x: number; y: number }
 
@@ -200,7 +202,7 @@ export interface Shot { at: Vec; landAt: number; team: Team; weapon: Weapon; dam
 /** Tapahtuma, joka kuuluu omistajalle. Belief päättää, kuuleeko hän tai joku muu siitä. */
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
-    | 'mana' | 'wasted' | 'repair';
+    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull';
   owner: PlayerId;
   what: BuildingKind | null;
   research?: UpgradeKind;
@@ -236,7 +238,7 @@ export interface World {
   players: Player[];       // paikka listassa on pelaajan id
   ground: [Uint8Array, Uint8Array]; // oikea maasto kummankin puolen kannalta: oman puolen portti on GATE, vastapuolen BUILDING
   occupied: Int32Array;    // ruudun rakennuksen id, 0 = ei mitään
-  mines: Vec[];            // vasemmat yläruudut
+  mines: Mine[];           // 2×2-kultakaivokset (vasen yläruutu ja jäljellä oleva kulta)
   buildings: Building[];
   chopped: Map<number, number>; // metsäruudusta jo otettu puu
   changed: { tile: number; owner: PlayerId | null }[]; // tällä askeleella muuttuneet ruudut. owner = kenen rakennus muuttui
@@ -265,7 +267,7 @@ export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: V
   players.forEach(refreshPower);
   return {
     tick: 0, rng, players, ground: [terrain, terrain.slice()], occupied: new Int32Array(MAP_SIZE * MAP_SIZE),
-    mines, buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
+    mines: mines.map((m) => ({ x: m.x, y: m.y, tile: idx(m.x, m.y), gold: MINE_GOLD, emptiedBy: 0 })), buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
     units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], forgeries: [],
   };
 }

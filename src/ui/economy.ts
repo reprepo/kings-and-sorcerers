@@ -1,7 +1,7 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMainUpgrade, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, passable, T } from '../sim/types';
-import type { BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
+import type { BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { isUpgrade, requiresText } from './names';
 
 export const isBuilder = (k: UnitKind): boolean => k === 'worker' || k === 'commander';
@@ -100,6 +100,10 @@ export const PLACE_FAIL: Record<Exclude<PlaceResult, 'ok'>, string> = {
 export const buildingAt = <B extends { x: number; y: number; size: number }>(bs: readonly B[], p: Vec): B | null =>
   bs.find((b) => p.x >= b.x && p.y >= b.y && p.x < b.x + b.size && p.y < b.y + b.size) ?? null;
 
+/** Kultakaivos, jonka 2×2-ruuduilla piste on. */
+export const mineAt = (mines: readonly MineView[], p: Vec): MineView | null =>
+  mines.find((m) => p.x >= m.x && p.y >= m.y && p.x < m.x + 2 && p.y < m.y + 2) ?? null;
+
 /** Vihollisen rakennus, joka näkyy nyt tai on piirretty kartalle. */
 export function enemyBuildingAt(v: { enemyBuildings: readonly EnemyBuildingView[]; chart: Pick<GameView['chart'], 'buildings'> }, p: Vec): { id: number; kind: BuildingKind; at: Vec } | null {
   const b = buildingAt(v.enemyBuildings, p) ?? buildingAt([...v.chart.buildings.values()], p);
@@ -122,7 +126,7 @@ export function repairCost(b: Pick<BuildingView, 'kind' | 'hp' | 'maxHp'>): Cost
 }
 
 // ---- Resurssit kartalla ----
-type Known = Pick<GameView, 'chart' | 'lights' | 'liveTerrain'>;
+type Known = Pick<GameView, 'chart' | 'lights' | 'liveTerrain'> & { mines?: readonly MineView[] };
 /** Maasto sellaisena kuin pelaaja sen näkee: valossa oikea, muualla oma kartta. */
 export function knownTile(v: Known, x: number, y: number): number {
   if (!inMap(x, y)) return T.UNKNOWN;
@@ -138,7 +142,7 @@ export function resourceAt(v: Known, p: Vec): Resource | null {
   return t === T.MINE ? 'gold' : t === T.FOREST ? 'wood' : null;
 }
 
-/** Kävelymatkaltaan lähin tunnettu kaivos tai metsäruutu. Null, jos kartalla ei ole sellaista, johon pääsee. */
+/** Kävelymatkaltaan lähin tunnettu vapaa kaivos tai metsäruutu. Null, jos kartalla ei ole sellaista, johon pääsee. */
 export function nearestResource(v: Known, from: Vec, what: Resource): Vec | null {
   const sx = Math.floor(from.x), sy = Math.floor(from.y);
   if (!inMap(sx, sy)) return null;
@@ -151,7 +155,13 @@ export function nearestResource(v: Known, from: Vec, what: Resource): Vec | null
       if (!inMap(nx, ny) || seen[idx(nx, ny)]) continue;
       seen[idx(nx, ny)] = 1;
       const t = knownTile(v, nx, ny);
-      if (t === CODE[what]) return { x: nx + 0.5, y: ny + 0.5 };
+      if (t === CODE[what]) {
+        if (what === 'gold' && v.mines) {
+          const m = mineAt(v.mines, { x: nx + 0.5, y: ny + 0.5 });
+          if (m && (m.gold <= 0 || m.workers >= m.maxWorkers)) continue;
+        }
+        return { x: nx + 0.5, y: ny + 0.5 };
+      }
       if (passable(t) || t === T.GATE) queue.push(idx(nx, ny));
     }
   }

@@ -111,6 +111,7 @@ export class FeatureLayer {
   private stumps = new Set<number>(); // ruudut, joista puu on hakattu
   private slices: Texture[][] = [];
   private all: Item[] = [];
+  private emptyMines = new Set<number>();
   private dirty = true;
 
   constructor(private art: Art, private look: Look) {
@@ -123,16 +124,18 @@ export class FeatureLayer {
   }
 
   reset(): void {
-    this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear();
+    this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear();
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
   }
 
   /** Palauttaa poistuneiden puiden kuvat, jotta ne voi kaataa näkyvästi. */
-  update(tiles: Uint8Array, changed: readonly number[]): Particle[] {
+  update(tiles: Uint8Array, changed: readonly number[], emptyMines?: ReadonlySet<number>): Particle[] {
     const felled: Particle[] = [];
-    if (!changed.length) return felled;
+    const minesChanged = emptyMines !== undefined && (emptyMines.size !== this.emptyMines.size || [...emptyMines].some((id) => !this.emptyMines.has(id)));
+    if (minesChanged) this.emptyMines = new Set(emptyMines);
+    if (!changed.length && !minesChanged) return felled;
     const redo = new Set<number>();
-    let simple = true;
+    let simple = !minesChanged;
     for (const i of changed) {
       const x = i % N, y = (i / N) | 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -252,7 +255,8 @@ export class FeatureLayer {
     return blocks(tiles, T.MINE, 2).map((m) => {
       const c = { x: m.x + 1, y: m.y + 1 };
       const tile = [0, 1, N, N + 1].map((d) => m.y * N + m.x + d).find((i) => tiles[i] === T.MINE) ?? 0;
-      const item = this.make(this.art.get('mine.ink'), c.x, c.y, 1, tile, c);
+      const art = this.emptyMines.has(m.y * N + m.x) ? 'mineEmpty.ink' : 'mine.ink';
+      const item = this.make(this.art.get(art), c.x, c.y, 1, tile, c);
       item.order = c.y + 0.9;
       return item;
     });

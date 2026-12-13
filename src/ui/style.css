@@ -166,7 +166,14 @@ button small:empty { display: none; }
 .palkki b { display: block; height: 100%; background: #b98a2c; }
 .palkki.vihrea { flex: 1 1 auto; align-self: center; }
 .palkki.vihrea b { background: var(--vihrea); }
-.heikko .palkki.vihrea b { background: var(--punainen); }
+.heikko .palkki.vihrea b, .heikko .palkki.kulta b { background: var(--punainen); }
+.kaivos-rivi { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.kaivos-rivi .arvo { font-weight: 600; white-space: nowrap; }
+.kaivos.taynna .kaivos-rivi .arvo { color: var(--punainen); }
+.kaivos-paikat { display: inline-flex; gap: 3px; margin-left: auto; }
+.kaivos-paikat i { width: 10px; height: 12px; border: 1px solid var(--muste); background: #fff8e4; border-radius: 1px; }
+.kaivos-paikat i.varattu { background: #b98a2c; }
+.kaivos.taynna .kaivos-paikat i.varattu { background: var(--punainen); }
 .tyomaa, .koulutus { display: flex; flex-direction: column; gap: 6px; }
 .jono { display: flex; gap: 4px; }
 .jono button { flex: 1 1 0; min-width: 0; white-space: nowrap; height: 40px; flex-direction: column; gap: 3px; padding: 3px 0; font-size: 11.5px; letter-spacing: -.3px; line-height: 1; }

@@ -98,6 +98,8 @@ export function trainInfo(kind: TrainableKind, faction: Faction): TrainInfo {
 }
 
 export const START: Cost = { gold: 550, wood: 200 };
+export const MINE_GOLD = 5000;  // kultaa yhdessä kultakaivoksessa
+export const MINE_WORKERS = 5;  // enintään näin monta työläistä yhdessä kultakaivoksessa kerrallaan
 export const QUEUE_MAX = 5;
 export const FOOD_MAX = 150;
 export const DECOY_MAX = 12;

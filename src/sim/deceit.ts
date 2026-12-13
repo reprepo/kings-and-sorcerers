@@ -64,7 +64,9 @@ const heldBy = (w: World, me: PlayerId, id: number): Unit | null => {
 // ---- Piirros ----
 
 const copyOf = (c: Chart): Chart => ({
-  terrain: c.terrain.slice(), seenAt: c.seenAt.slice(), marks: new Map([...c.marks].map(([id, m]) => [id, { ...m }])), buildings: new Map([...c.buildings].map(([id, b]) => [id, { ...b }])),
+  terrain: c.terrain.slice(), seenAt: c.seenAt.slice(), marks: new Map([...c.marks].map(([id, m]) => [id, { ...m }])),
+  buildings: new Map([...c.buildings].map(([id, b]) => [id, { ...b }])),
+  mines: c.mines.map((m) => ({ ...m })),
 });
 
 export function openSketch(w: World, me: PlayerId, unitId: number): Chart | null {

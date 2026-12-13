@@ -51,7 +51,7 @@ function mutate(v: GameView, rnd: (n: number) => number): GameView {
   });
   if (rnd(3) === 0) own.push(unit(1_000_000 + rnd(1e6)));
   if (rnd(30) === 0) own = own.reverse();
-  const chart = { terrain: v.chart.terrain.slice(), seenAt: v.chart.seenAt.slice(), marks: new Map(v.chart.marks), buildings: new Map(v.chart.buildings) };
+  const chart = { terrain: v.chart.terrain.slice(), seenAt: v.chart.seenAt.slice(), marks: new Map(v.chart.marks), buildings: new Map(v.chart.buildings), mines: v.chart.mines.map((m) => ({ ...m })) };
   if (rnd(4) === 0) for (let n = rnd(300), at = rnd(9000); n > 0; n--) { chart.terrain[(at + n * (1 + rnd(2))) % 9216] = rnd(10); chart.seenAt[(at + n) % 9216] = tick - rnd(3); }
   if (rnd(4) === 0) { const id = rnd(30); if (!chart.marks.delete(id)) chart.marks.set(id, { id, kind: 'scout', x: pos(), y: pos(), tick }); }
   const path = (): Vec[] => Array.from({ length: 2 + rnd(6) }, () => ({ x: pos(), y: pos() }));

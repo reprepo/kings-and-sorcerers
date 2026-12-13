@@ -1,7 +1,8 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { BUILDINGS } from '../sim/data';
-import type { BuildingKind, Faction, OwnView, SpellKind, Stance, Strength, UnitKind, UpgradeKind } from '../sim/types';
+import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
+import { MinePanel } from './mine-panel';
 import { button, h, setAttr, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { buildingPicture } from './icons';
@@ -54,6 +55,7 @@ export interface PanelState {
   repairing: boolean;        // korjattavaa rakennusta etsitään
   hasDamage: boolean;        // onko jokin oma valmis rakennus vaurioitunut
   building: BuildingState | null;
+  mine: MineView | null;
   requested: ReadonlyMap<number, Requested>;
   strength: Strength;
   aim: Aim;
@@ -147,6 +149,7 @@ export class Panel {
   private leaderBtn: HTMLButtonElement;
   private workerCount = h('b', { class: 'maara' });
   private building: BuildingPanel;
+  private mine: MinePanel;
 
   constructor(faction: Faction, act: PanelActions) {
     this.aims = {
@@ -224,7 +227,8 @@ export class Panel {
     this.workerBtn.append(this.workerCount);
     this.leaderBtn = button('Komentajat', () => act.leaders(), { help: 'Valitsee vuorotellen kuninkaan ja minikomentajat ja näyttää heidät kartalla.' });
     this.building = new BuildingPanel(faction, act);
-    this.el = h('div', { class: 'kulma' }, this.box, this.building.el,
+    this.mine = new MinePanel();
+    this.el = h('div', { class: 'kulma' }, this.box, this.building.el, this.mine.el,
       this.quick = h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': 'Valitse joukot' },
         button('Kuningas', () => act.commander(), { key: 'W', help: 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.' }),
         this.leaderBtn, this.soldierBtn, this.workerBtn, this.scoutBtn));
@@ -247,6 +251,7 @@ export class Panel {
     show(this.leaderBtn, state.leaders > 1);
     this.quick.classList.toggle('viisi', state.leaders > 1);
     this.building.update(units.length ? null : state.building);
+    this.mine.update(units.length || state.building ? null : state.mine);
     this.last = state;
     show(this.box, units.length > 0);
     if (!units.length) return;

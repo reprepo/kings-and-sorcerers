@@ -7,7 +7,7 @@ import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
 import { flies, isArmed } from './units';
 import { dist, knowsGround, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
-import { beginBuild, buildSpot, chooseTree, gatherSpot, mineAt } from './workers';
+import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt } from './workers';
 
 /** Hallittu joukko ei tottele omistajaansa, mutta tämä luulee sen saaneen käskyn. Siksi käsky menee varjolle.
  *  Muuten käsky vaikuttaa vain yksikköön itseensä, joten sen voi antaa myös jäljennökselle. */
@@ -233,6 +233,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   if (work) {
     if (step.tiles && !(u.build = beginBuild(w, u, step.site!, step.tiles))) { u.current = null; return false; } // koko muuri on jo valmis
     const spot = startWork(w, u, step);
+    if (spot === 'skip') { u.current = null; return false; }
     if (!spot) {
       if (step.gather) u.current = null;
       return true;
@@ -251,14 +252,22 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   return true;
 }
 
-/** Merkitsee työn ja palauttaa paikan, johon ensin kävellään. null = työ alkaa suoraan. */
-function startWork(w: World, u: Unit, step: Step): Vec | null {
+/** Merkitsee työn ja palauttaa paikan, johon ensin kävellään. null = työ alkaa suoraan. 'skip' = kaivos täynnä tai tyhjä. */
+function startWork(w: World, u: Unit, step: Step): Vec | null | 'skip' {
   if (step.site) {
     u.build ??= beginBuild(w, u, step.site, undefined);
     if (step.kind === 'repair') u.build!.repair = true;
     return (u.spot = buildSpot(w, u));
   }
-  u.gather = { ...step.gather! };
+  const g = step.gather!;
+  if (g.kind === 'gold') {
+    const check = canAssignMine(w, u, g.tile);
+    if (check !== 'ok') {
+      w.news.push({ kind: check === 'full' ? 'mineFull' : 'mineDepleted', owner: u.owner, what: null, at: centreOf(tileRect(g.tile, 2)), unitId: u.id });
+      return 'skip';
+    }
+  }
+  u.gather = { ...g };
   if (u.gather.kind === 'wood') u.gather.tile = chooseTree(w, u, u.gather.tile) ?? u.gather.tile;
   if (u.carrying && nearestDrop(w, u.owner, u, u.carrying)) return null; // ensin kuorma perille
   return (u.spot = gatherSpot(w, u));

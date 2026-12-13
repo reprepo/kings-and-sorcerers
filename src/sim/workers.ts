@@ -1,13 +1,13 @@
 // Työ: kullan ja puun haku sekä rakentaminen. Työläinen jatkaa kierrostaan itse, myös näkymättömissä.
 import { addBuilding, canPlaceOn, canRepair, isDamaged, missingFor } from './buildings';
-import { BUILDINGS, isMain } from './data';
+import { BUILDINGS, MINE_WORKERS, isMain } from './data';
 import { changeTerrain, follow, halt, plan } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, walkable } from './path';
-import { MAP_SIZE, T, TPS, idx, type Vec } from './types';
+import { MAP_SIZE, T, TPS, idx, type Team, type Vec } from './types';
 import { STATS, TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
-import { dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type News, type Site, type Unit, type World } from './world';
+import { dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
 
 export const LOAD = 10;                  // kuorman koko
 export const TREE_WOOD = 200;
@@ -26,20 +26,67 @@ const resourceRect = (g: Gather): Rect => tileRect(g.tile, g.kind === 'gold' ? 2
 
 // ---- Kohteen valinta ----
 
+export function mineByTile(w: World, tile: number): Mine | null {
+  return w.mines.find((o) => o.tile === tile) ?? null;
+}
+
 export function mineAt(w: World, tile: number): number | null {
   const p = centreOfTile(tile);
   const m = w.mines.find((o) => inRect(p, { x: o.x, y: o.y, size: 2 }));
-  return m ? idx(m.x, m.y) : null;
+  return m ? m.tile : null;
 }
 
-/** Lähin kaivos, josta yksikkö tietää. */
+/** Montako työläistä on tällä hetkellä määrätty tähän kaivokseen (myös kultaa kuljettavat). */
+export function mineWorkers(w: World, tile: number, excludeId = 0, onlyTeam?: Team): number {
+  let n = 0;
+  for (const o of w.units) {
+    if (o.dead || o.id === excludeId || o.kind !== 'worker' || o.thrall || o.build) continue;
+    if (onlyTeam !== undefined && o.team !== onlyTeam) continue;
+    if (o.gather?.kind === 'gold' && o.gather.tile === tile) n++;
+  }
+  return n;
+}
+
+/** Näkeekö yksikkö tai sen omistaja kaivoksen juuri nyt. */
+function seesMine(w: World, u: Unit, m: Mine): boolean {
+  const s = STATS[u.kind].sight;
+  const dx = Math.max(m.x - u.x, 0, u.x - (m.x + 2)), dy = Math.max(m.y - u.y, 0, u.y - (m.y + 2));
+  if (dx * dx + dy * dy <= s * s) return true;
+  const b = w.players[u.owner].belief;
+  if (!b) return true;
+  for (let i = 0; i < b.lights.length; i++) {
+    const l = b.lights[i];
+    const lx = Math.max(m.x - l.x, 0, l.x - (m.x + 2)), ly = Math.max(m.y - l.y, 0, l.y - (m.y + 2));
+    if (lx * lx + ly * ly <= l.r * l.r) return true;
+  }
+  return false;
+}
+
+/** Voiko työläinen aloittaa tai jatkaa tällä kaivoksella sen tiedon perusteella, mitä hänellä on. */
+export function canAssignMine(w: World, u: Unit, tile: number): 'ok' | 'full' | 'empty' {
+  const m = mineByTile(w, tile);
+  if (!m) return 'empty';
+  const visible = seesMine(w, u, m);
+  if (visible) {
+    if (m.gold <= 0) return 'empty';
+    if (mineWorkers(w, tile, u.id) >= MINE_WORKERS) return 'full';
+    return 'ok';
+  }
+  const b = w.players[u.owner].belief;
+  const known = b?.mines.find((o) => o.tile === tile);
+  if (known && known.gold <= 0) return 'empty';
+  if (mineWorkers(w, tile, u.id, u.team) >= MINE_WORKERS) return 'full';
+  return 'ok';
+}
+
+/** Lähin vapaa kaivos, josta yksikkö tietää ja jossa on tilaa. */
 export function nearestMine(w: World, u: Unit): number | null {
-  let best: Vec | null = null, bestD = MINE_NEAR;
+  let best: Mine | null = null, bestD = MINE_NEAR;
   for (const m of w.mines) {
     const d = dist(u, { x: m.x + 1, y: m.y + 1 });
-    if (u.nav[idx(m.x, m.y)] === T.MINE && d < bestD) { best = m; bestD = d; }
+    if (u.nav[m.tile] === T.MINE && d < bestD && canAssignMine(w, u, m.tile) === 'ok') { best = m; bestD = d; }
   }
-  return best ? idx(best.x, best.y) : null;
+  return best ? best.tile : null;
 }
 
 /** Lähin puu, jonka viereen pääsee paikasta from kävellen. Muiden hakkaamia puita vältetään. */
@@ -119,6 +166,14 @@ function rest(w: World, u: Unit): void {
   u.restUntil = w.tick + REST_TICKS;
 }
 
+function stopMine(w: World, u: Unit, tile: number, kind: 'mineEmpty' | 'mineFull'): void {
+  w.news.push({ kind, owner: u.owner, what: null, at: centreOf(tileRect(tile, 2)), unitId: u.id });
+  u.gather = null;
+  u.worked = 0; u.spot = null; u.misses = 0; u.restUntil = 0;
+  halt(u);
+  u.post = vec(u);
+}
+
 function deliver(w: World, u: Unit): void {
   const drop = nearestDrop(w, u.owner, u, u.carrying!);
   if (!drop) { halt(u); u.spot = null; return; } // odottaa, kunnes päärakennus valmistuu
@@ -126,11 +181,25 @@ function deliver(w: World, u: Unit): void {
   w.players[u.owner][u.carrying!] += LOAD;
   u.carrying = null;
   u.worked = 0; u.spot = null;
+  if (u.gather?.kind === 'gold') {
+    const m = mineByTile(w, u.gather.tile);
+    if (!m || (m.gold <= 0 && (seesMine(w, u, m) || m.emptiedBy === u.id))) stopMine(w, u, u.gather.tile, 'mineEmpty');
+    else if (seesMine(w, u, m) && mineWorkers(w, m.tile, u.id) >= MINE_WORKERS) stopMine(w, u, m.tile, 'mineFull');
+  }
 }
 
 function collect(w: World, u: Unit): void {
   const g = u.gather!;
-  if (g.kind === 'wood' && u.nav[g.tile] !== T.FOREST) {
+  if (g.kind === 'gold') {
+    const m = mineByTile(w, g.tile);
+    if (!m) { stopMine(w, u, g.tile, 'mineEmpty'); return; }
+    if (m.gold <= 0) {
+      if (seesMine(w, u, m)) { stopMine(w, u, g.tile, 'mineEmpty'); return; }
+    } else if (u.worked === 0 && (w.tick + u.id) % 5 === 0 && seesMine(w, u, m) && mineWorkers(w, g.tile, u.id) >= MINE_WORKERS) {
+      stopMine(w, u, g.tile, 'mineFull');
+      return;
+    }
+  } else if (u.nav[g.tile] !== T.FOREST) {
     const next = nearestTree(w, u, rectDist(u, resourceRect(g)) < 3 ? u : freeSide(u, g.tile) ?? u);
     if (next === null) {
       w.news.push({ kind: 'noTrees', owner: u.owner, what: null, at: vec(u), unitId: u.id });
@@ -152,8 +221,19 @@ function collect(w: World, u: Unit): void {
   }
   if (++u.worked < WORK_TICKS[g.kind]) return;
   u.worked = 0; u.spot = null;
-  u.carrying = g.kind;
-  if (g.kind === 'wood') chop(w, u.gather!.tile);
+  if (g.kind === 'gold') {
+    const m = mineByTile(w, g.tile);
+    if (!m || m.gold <= 0) { stopMine(w, u, g.tile, 'mineEmpty'); return; }
+    m.gold = Math.max(0, m.gold - LOAD);
+    u.carrying = 'gold';
+    if (m.gold === 0) {
+      m.emptiedBy = u.id;
+      w.news.push({ kind: 'mineEmpty', owner: u.owner, what: null, at: centreOf(tileRect(m.tile, 2)), unitId: u.id });
+    }
+    return;
+  }
+  u.carrying = 'wood';
+  chop(w, u.gather!.tile);
 }
 
 /** Kaadetun puun oma ruutu on nyt kuljettava: siitä jatketaan etsintää. */
@@ -257,7 +337,7 @@ function buildStep(w: World, u: Unit, crews: Crews): void {
     return;
   }
   if (s.since === 0) s.since = w.tick;
-  if (!canStart(u, s.kind)) { if (w.tick - s.since > HELPER_WAIT) endBuild(u); return; }
+  if (!canStart(u, s.kind)) { if (w.tick - s.since > HELPER_WAIT) endBuild(w, u); return; }
   begin(w, u, r);
 }
 
@@ -266,7 +346,7 @@ function moveOn(w: World, u: Unit): void {
   const s = u.build!;
   const rest = s.tiles?.filter((t) => t.x !== s.x || t.y !== s.y);
   const next = rest && beginBuild(w, u, s, rest);
-  if (!next) { endBuild(u); return; }
+  if (!next) { endBuild(w, u); return; }
   halt(u);
   u.build = next;
   u.spot = null; u.misses = 0;
@@ -346,14 +426,18 @@ function fail(w: World, u: Unit, kind: News['kind'], r: Rect): void {
   // Muurista ohitetaan ruudut, joihin ei voi rakentaa. Rahan loppuminen lopettaa koko työn.
   if (s.tiles && (kind === 'occupied' || kind === 'unreachable')) { moveOn(w, u); return; }
   w.news.push({ kind, owner: u.owner, what: s.kind, at: centreOf(r), unitId: u.id });
-  endBuild(u);
+  endBuild(w, u);
 }
 
 /** Rakentaminen päättyi tai ei onnistunut: seuraava vaihe, aiempi työ tai koti. */
-function endBuild(u: Unit): void {
+function endBuild(w: World, u: Unit): void {
   u.build = null;
   u.spot = null; u.worked = 0; u.misses = 0; u.restUntil = 0;
   halt(u);
   u.post = vec(u);
   u.stepDone = true;
+  if (u.gather?.kind === 'gold' && !u.carrying) {
+    const check = canAssignMine(w, u, u.gather.tile);
+    if (check !== 'ok') stopMine(w, u, u.gather.tile, check === 'full' ? 'mineFull' : 'mineEmpty');
+  }
 }

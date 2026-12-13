@@ -32,7 +32,7 @@ type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole';
 type Common = Exclude<UnitKind, Shared | Special>;
 export type ArtName =
   | `${'tree' | 'mountain' | 'house' | 'tuft' | 'wave'}.${number}.${Look}`
-  | `bridge.${Look}` | `mine.${Look}` | `stump.${Look}`
+  | `bridge.${Look}` | `mine.${Look}` | `mineEmpty.${Look}` | `stump.${Look}`
   // Työmaan vaiheet: tontti koon mukaan, muut lajeittain. Valmis rakennus puolen ja joillakin myös factionin mukaan.
   | `site.${number}.${Look}` | `building.${BuildingKind}.${'frame' | 'almost'}.${Look}`
   | `building.${BuildingKind}.${Side}.${Look}` | `building.${BuildingKind}.${Faction}.${Side}.${Look}`
@@ -76,6 +76,7 @@ for (const look of LOOKS) {
   times(TUFTS, (i) => def(`tuft.${i}.${look}`, 64, 48, 1, 32, 36, 0.6, (c) => d.drawTuft(c, look, i)));
   times(WAVES, (i) => def(`wave.${i}.${look}`, 64, 48, 1, 32, 28, 0.85, (c) => d.drawWave(c, look, i)));
   def(`mine.${look}`, 256, 256, 1.2, 128, 152, 3, (c) => s.drawMine(c, look));
+  def(`mineEmpty.${look}`, 256, 256, 1.2, 128, 152, 3, (c) => s.drawMine(c, look, true));
   def(`stump.${look}`, 64, 48, 1, 32, 38, 0.62, (c) => s.drawStump(c, look));
   def(`bridge.${look}`, 384, 192, 1.1, 192, 96, 4, (c) => d.drawBridge(c, look));
 }

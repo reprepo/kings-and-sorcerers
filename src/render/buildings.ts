@@ -1,7 +1,7 @@
 // Omat ja vihollisen rakennukset työmaavaiheineen, kultakaivokset, kaatuvat puut ja sijoitettavan rakennuksen esikatselu.
 // Rakennukset ovat samassa kerroksessa yksiköiden kanssa, joten joukko voi kulkea niiden edestä ja takaa.
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { MAP_SIZE, T, type BuildingKind, type BuildingView, type Faction, type GameView, type RevealView, type Vec } from '../sim/types';
+import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
+import { MAP_SIZE, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type Vec } from '../sim/types';
 import { BUILDINGS, isBuildingUpgrade } from '../sim/data';
 import { buildingArt, type Art, type ArtName, type Stage } from './art';
 import { blocks } from './features';
@@ -297,7 +297,12 @@ export class House {
 
 /** Puu, joka hakattiin loppuun. */
 interface Falling { s: Sprite; born: number; side: number; at: Vec }
-interface Mine { s: Sprite; c: Vec }
+interface Mine {
+  id: number; c: Vec; root: Container; body: Sprite; empty: boolean;
+  hud: Container; barBack: Sprite; barFill: Sprite; pill: Graphics; label: Text; labelKey: string;
+}
+
+const fmtGold = (n: number): string => (n >= 1000 ? `${Math.floor(n / 1000)}\u00a0${String(n % 1000).padStart(3, '0')}` : String(n));
 
 export class BuildingLayer {
   readonly plan = new Container();
@@ -312,6 +317,7 @@ export class BuildingLayer {
   private linked: unknown = null;
   faction: Faction = 'noble';
   private mines: Mine[] = [];
+  private mineRing: Sprite | null = null;
   private falling: Falling[] = [];
 
   constructor(private art: Art, private layer: Container) {
@@ -322,7 +328,8 @@ export class BuildingLayer {
 
   reset(): void {
     for (const h of this.houses.values()) h.root.destroy({ children: true });
-    for (const m of this.mines) m.s.destroy();
+    for (const m of this.mines) m.root.destroy({ children: true });
+    if (this.mineRing) { this.mineRing.destroy(); this.mineRing = null; }
     for (const f of this.falling) f.s.destroy();
     this.houses.clear(); this.mines = []; this.falling = []; this.linked = null; this.rangeKey = '';
     this.range.clear(); this.tiles.clear(); this.ghosts.begin(); this.ghosts.end();
@@ -330,15 +337,30 @@ export class BuildingLayer {
 
   /** Elävä maasto muuttui: kaivokset etsitään uudelleen. */
   terrain(tiles: Uint8Array): void {
-    const found = blocks(tiles, T.MINE, 2).map((m) => ({ x: m.x + 1, y: m.y + 1 }));
-    if (found.length === this.mines.length && found.every((c, i) => c.x === this.mines[i].c.x && c.y === this.mines[i].c.y)) return;
-    for (const m of this.mines) m.s.destroy();
-    this.mines = found.map((c) => {
-      const s = new Sprite();
-      dress(s, this.art, 'mine.colour');
-      s.position.set(c.x * U, c.y * U); s.zIndex = c.y + 0.6;
-      this.layer.addChild(s);
-      return { s, c };
+    const found = blocks(tiles, T.MINE, 2).map((m) => ({ id: m.y * MAP_SIZE + m.x, c: { x: m.x + 1, y: m.y + 1 } }));
+    if (found.length === this.mines.length && found.every((f, i) => f.id === this.mines[i].id)) return;
+    for (const m of this.mines) m.root.destroy({ children: true });
+    this.mines = found.map(({ id, c }) => {
+      const root = new Container();
+      root.position.set(c.x * U, c.y * U); root.zIndex = c.y + 0.6;
+      const body = new Sprite();
+      dress(body, this.art, 'mine.colour');
+      const hud = new Container();
+      const barBack = new Sprite(this.art.get('white').texture);
+      barBack.tint = 0x2a1a0e; barBack.anchor.set(0.5, 0.5);
+      const barFill = new Sprite(this.art.get('white').texture);
+      barFill.tint = 0xe9b13a; barFill.anchor.set(0, 0.5);
+      const pill = new Graphics();
+      const label = new Text({
+        text: '',
+        style: { fontFamily: 'Palatino Linotype, Palatino, Georgia, serif', fontSize: 22, fontWeight: '600', fill: '#fbf1d8' },
+      });
+      label.anchor.set(0.5, 0.5);
+      hud.addChild(barBack, barFill, pill, label);
+      hud.visible = false;
+      root.addChild(body, hud);
+      this.layer.addChild(root);
+      return { id, c, root, body, empty: false, hud, barBack, barFill, pill, label, labelKey: '' };
     });
   }
 
@@ -363,7 +385,7 @@ export class BuildingLayer {
     return null;
   }
 
-  frame(view: GameView, truth: RevealView | null, light: LightField, selected: number | null, tilePx: number, now: number, inView: InView): void {
+  frame(view: GameView, truth: RevealView | null, light: LightField, selected: number | null, selectedMine: number | null, tilePx: number, now: number, inView: InView): void {
     const source = truth ?? view;
     if (this.linked !== source) { // muurien liitokset lasketaan kerran askeleessa
       this.linked = source;
@@ -406,7 +428,31 @@ export class BuildingLayer {
       const fell = h.e.mode === 'own' || (h.e.mode === 'enemy' && lit(light, h.c) > 0.9);
       if (!fell || !h.root.visible || !h.collapse(now)) { h.root.destroy({ children: true }); this.houses.delete(key); }
     }
-    for (const m of this.mines) { const l = lit(light, m.c); m.s.alpha = l; m.s.visible = l > 0; }
+    const mineMap = new Map<number, MineView>(view.mines.map((m) => [m.tile, m]));
+    const truthMines = truth ? new Map(truth.mines.map((m) => [m.y * MAP_SIZE + m.x, m.gold])) : null;
+    for (const m of this.mines) {
+      const info = mineMap.get(m.id);
+      const gold = truthMines ? (truthMines.get(m.id) ?? 1) : (info?.gold ?? 1);
+      const empty = gold <= 0;
+      if (empty !== m.empty) { m.empty = empty; dress(m.body, this.art, empty ? 'mineEmpty.colour' : 'mine.colour'); }
+      const l = lit(light, m.c);
+      m.body.alpha = l; m.body.visible = l > 0;
+      const showHud = !truth && !!info && info.live && l > 0.35 && inView(m.c.x, m.c.y);
+      m.hud.visible = showHud;
+      if (showHud && info) this.updateMineHud(m, info, tilePx);
+    }
+    const chosenMine = !truth && selectedMine !== null ? mineMap.get(selectedMine) : undefined;
+    if (chosenMine) {
+      if (!this.mineRing) {
+        this.mineRing = new Sprite();
+        dress(this.mineRing, this.art, 'ring.building', 2 * 1.66);
+        this.mineRing.tint = 0xfff07a;
+        this.chart.addChild(this.mineRing);
+      }
+      this.mineRing.visible = true;
+      this.mineRing.position.set((chosenMine.x + 1) * U, (chosenMine.y + 1) * U);
+      this.mineRing.zIndex = chosenMine.y + 0.5;
+    } else if (this.mineRing) this.mineRing.visible = false;
     this.falling = this.falling.filter((f) => {
       const t = (now - f.born) / FALL_MS;
       if (t >= 1) { f.s.destroy(); return false; }
@@ -415,6 +461,38 @@ export class BuildingLayer {
       f.s.alpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
       return true;
     });
+  }
+
+  private updateMineHud(m: Mine, info: MineView, tilePx: number): void {
+    const empty = info.gold <= 0, full = !empty && info.workers >= info.maxWorkers;
+    const k = Math.max(1, 15 / tilePx);
+    const barY = -1.32 * U;
+    m.barBack.visible = m.barFill.visible = !empty;
+    if (!empty) {
+      const w = 1.6 * U, h = 0.16 * U * k, part = clamp(info.gold / info.maxGold);
+      m.barBack.position.set(0, barY); m.barBack.scale.set((w + 4 * k) / 8, (h + 4 * k) / 8);
+      m.barFill.position.set(-w / 2, barY); m.barFill.scale.set((w * part) / 8, h / 8);
+      m.barFill.tint = part <= 0.2 ? 0xd96b27 : 0xe9b13a;
+    }
+    const showText = tilePx >= 12;
+    m.pill.visible = m.label.visible = showText;
+    if (!showText) return;
+    const text = empty ? 'Tyhjä' : `${info.workers}/${info.maxWorkers} · ${fmtGold(info.gold)}`;
+    const key = `${text}|${full ? 1 : 0}|${empty ? 1 : 0}`;
+    if (key !== m.labelKey) {
+      m.labelKey = key;
+      m.label.text = text;
+      m.label.style.fill = empty ? '#cfc2ab' : full ? '#ffcf70' : '#fbf1d8';
+      const pw = m.label.width + 18, ph = m.label.height + 6;
+      m.pill.clear()
+        .roundRect(-pw / 2, -ph / 2, pw, ph, 6)
+        .fill({ color: 0x2a1a0e, alpha: 0.86 })
+        .stroke({ color: full ? 0xe9b13a : empty ? 0x7c6a56 : 0x5c432b, width: 2, alpha: 0.95 });
+    }
+    const scale = Math.max(0.6, Math.min(1.5, 22 / tilePx)) * (U / 32) * 0.52;
+    const labelY = empty ? -1.36 * U : barY - (0.28 + 0.12 * k) * U;
+    m.pill.position.set(0, labelY); m.pill.scale.set(scale);
+    m.label.position.set(0, labelY); m.label.scale.set(scale);
   }
 
   /** Sijoitettava rakennus tai muurin pätkä. known antaa ruudun maaston sellaisena kuin pelaaja sen tietää. */

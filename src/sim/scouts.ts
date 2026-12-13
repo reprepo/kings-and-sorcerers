@@ -2,10 +2,11 @@
 import { drawDisc } from './chart';
 import { forgeryOf } from './deceit';
 import { drawnAs } from './magic';
-import { rectDist, tilesOf } from './places';
+import { rectDist, tileRect, tilesOf } from './places';
 import { MAP_SIZE, T, idx, type Chart, type Team, type Vec } from './types';
 import { STATS } from './units';
 import { noticeable } from './weapons';
+import { mineWorkers } from './workers';
 import { asOwned, dist, veiled, type Unit, type World } from './world';
 
 export function drawSketch(w: World, u: Unit): void {
@@ -19,6 +20,7 @@ export function drawSketch(w: World, u: Unit): void {
     s.marks.set(e.id, { id: e.id, kind: drawnAs(u, e, s.marks.get(e.id)?.kind), x: e.x, y: e.y, tick: w.tick });
   }
   drawBuildings(w, s, u.team, u, sight);
+  drawMines(w, s, u, sight);
   // Paikka nähtiin juuri tyhjänä: vanha merkintä pois.
   for (const [id, m] of s.marks) if (m.tick < w.tick && seenNow(w, s, m)) s.marks.delete(id);
   for (const [id, b] of s.buildings) if (b.tick < w.tick && seenNow(w, s, { x: b.x + b.size / 2, y: b.y + b.size / 2 })) s.buildings.delete(id);
@@ -48,6 +50,18 @@ function drawHeld(w: World, u: Unit): void {
     if (f?.houses.has(id)) { b.tick = w.tick; for (const t of tiles) s.seenAt[t] = w.tick; continue; }
     s.buildings.delete(id);
     for (const t of tiles) { if (s.terrain[t] === T.BUILDING) s.terrain[t] = T.GRASS; s.seenAt[t] = w.tick; }
+  }
+  drawMines(w, s, u, sight, team);
+}
+
+/** Kultakaivoksen viimeksi nähty kultamäärä ja työläiset. onlyTeam = hallittu scout piilottaa isännän työläiset. */
+function drawMines(w: World, s: Chart, at: Vec, sight: number, onlyTeam?: Team): void {
+  for (const m of w.mines) {
+    if (rectDist(at, tileRect(m.tile, 2)) > sight) continue;
+    const workers = m.gold > 0 ? mineWorkers(w, m.tile, 0, onlyTeam) : 0;
+    const entry = { tile: m.tile, x: m.x, y: m.y, gold: m.gold, workers, tick: w.tick };
+    const i = s.mines.findIndex((o) => o.tile === m.tile);
+    if (i >= 0) s.mines[i] = entry; else s.mines.push(entry);
   }
 }
 

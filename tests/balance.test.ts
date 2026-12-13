@@ -65,7 +65,16 @@ describe('nopeus', () => {
     const times: number[] = [];
     for (let i = 0; i < 2000; i++) {
       const t = performance.now();
-      if (i === 0) order({ kind: 'gather', points: [{ x: m.mines[0].x + 0.5, y: m.mines[0].y + 0.5 }] }, true);
+      if (i === 0) {
+        const ws = us.filter((u) => u.kind === 'worker');
+        commandUnits(w, w.players[0].belief!, { unitIds: ws.slice(0, 5).map((u) => u.id), kind: 'gather', points: [{ x: m.mines[0].x + 0.5, y: m.mines[0].y + 0.5 }], strength: 1 });
+        let tree = { x: at.x, y: at.y }, best = Infinity;
+        for (let k = 0; k < w.ground[0].length; k++) if (w.ground[0][k] === 1) {
+          const p = { x: (k % 96) + 0.5, y: Math.floor(k / 96) + 0.5 }, d = Math.hypot(p.x - at.x, p.y - at.y);
+          if (d < best) { best = d; tree = p; }
+        }
+        commandUnits(w, w.players[0].belief!, { unitIds: ws.slice(5).map((u) => u.id), kind: 'gather', points: [tree], strength: 1 });
+      }
       if (i === 100) order({ kind: 'attack', points: [m.sites[0].near], then: [{ kind: 'move', points: [m.sites[2].near], strength: 1 }, { kind: 'attack', points: [m.enemyBase], strength: 1 }] }, false);
       run();
       times.push(performance.now() - t);

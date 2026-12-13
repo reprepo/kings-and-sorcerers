@@ -24,6 +24,7 @@ export interface Overlay {
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
   flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build' | 'cast'; born: number }[]; // born = performance.now()
   selectedBuilding: number | null;               // oman rakennuksen id
+  selectedMine?: number | null;                  // valitun kultakaivoksen id (vasemman yläruudun indeksi)
   /** Sijoitettava rakennus, at = vasen yläruutu. Vedetyllä muurilla monta kohtaa järjestyksessä, muilla tasan yksi. */
   placing: { kind: BuildingKind; tiles: { at: Vec; result: PlaceResult }[] } | null;
   /** Sijoitettavan tornin näkö- ja ampumakehä. Puuttuva = näytetään, false = piilossa. */
@@ -56,6 +57,7 @@ export class Renderer {
   private placed = false;        // onko kamera asetettu tälle ottelulle
   private chartVersion = -1;
   private liveVersion = -1;
+  private emptyMineKey = '';
   private revealView: RevealView | null = null;
   private revealDirty = false;
   private watcher: ResizeObserver;
@@ -175,6 +177,7 @@ export class Renderer {
     this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear();
     this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
     this.chartVersion = this.liveVersion = -1;
+    this.emptyMineKey = '';
     this.revealView = null; this.revealDirty = false; this.placed = false;
     this.sketch.show(null, null); this.letter.show(null);
     this.cam.zoom = START_ZOOM;
@@ -224,11 +227,15 @@ export class Renderer {
 
   /** Pelaajan oma näkymä tai ottelun jälkeen totuus. */
   private play(view: GameView, a: number, overlay: Overlay, truth: RevealView | null, now: number, zoom: number, inView: (x: number, y: number) => boolean): void {
-    if (view.chartVersion !== this.chartVersion) {
+    const emptyList = truth ? truth.mines.filter((m) => m.gold <= 0).map((m) => m.y * MAP_SIZE + m.x) : view.mines.filter((m) => m.gold <= 0).map((m) => m.tile);
+    const emptyKey = emptyList.join();
+    if (view.chartVersion !== this.chartVersion || emptyKey !== this.emptyMineKey) {
+      const chartChanged = view.chartVersion !== this.chartVersion;
       this.chartVersion = view.chartVersion;
-      const changed = this.ink.update(view.chart.terrain);
-      if (this.ink.fresh.length) this.progress.start(this.ink.fresh, now, view.base.x, view.base.y);
-      this.inkFeatures.update(this.ink.tiles, changed);
+      this.emptyMineKey = emptyKey;
+      const changed = chartChanged ? this.ink.update(view.chart.terrain) : [];
+      if (chartChanged && this.ink.fresh.length) this.progress.start(this.ink.fresh, now, view.base.x, view.base.y);
+      this.inkFeatures.update(this.ink.tiles, changed, new Set(emptyList));
     }
     if (view.liveTerrainVersion !== this.liveVersion || this.revealDirty) {
       const changed = this.liveField.update(truth ? truth.terrain : view.liveTerrain), playing = !this.revealDirty && this.liveVersion >= 0;
@@ -245,7 +252,7 @@ export class Renderer {
     this.liveFeatures.frame(this.light, lightMoved, null, false);
 
     this.buildings.faction = view.faction;
-    this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, zoom, now, inView);
+    this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView);
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
     if (truth) this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView);
     else this.units.frame(view, a, overlay.selected, this.light, this.liveField.tiles, zoom, now, inView);

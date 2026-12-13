@@ -35,7 +35,9 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
   return {
     tick: w.tick, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0].faction,
     resources: { ...b.resources }, upgrades: { ...me.upgrades },
-    buildings: b.buildings.map((o) => ({ ...o, queue: o.queue.map((q) => ({ ...q })) })), commander: { x: commander.x, y: commander.y },
+    buildings: b.buildings.map((o) => ({ ...o, queue: o.queue.map((q) => ({ ...q })) })),
+    mines: b.mines.map((m) => ({ ...m })),
+    commander: { x: commander.x, y: commander.y },
     commandAreas: b.areas.map((a) => ({ ...a })),
     chart: b.chart, chartVersion: b.chartVersion,
     lights: b.lights.map(({ x, y, px, py, r }) => ({ x, y, px, py, r })), liveTerrain: b.liveTerrain, liveTerrainVersion: b.liveTerrainVersion,

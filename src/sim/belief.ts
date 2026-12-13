@@ -2,7 +2,7 @@
 // mitä scoutit tuovat tukikohtaan ja mitä palaavat lähetit kertovat.
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { emptyChart, mergeChart } from './chart';
-import { BUILDINGS, MINI_RADIUS, SPELLS, TRAINING, isBuildingUpgrade, isMain, satisfiesBuilding } from './data';
+import { BUILDINGS, MINE_GOLD, MINE_WORKERS, MINI_RADIUS, SPELLS, TRAINING, isBuildingUpgrade, isMain, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { guiseOf, stateSeen } from './magic';
 import { nearestChief, sendCourier } from './messengers';
@@ -11,13 +11,13 @@ import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, 
 import { canDo, clampToMap, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   ALLY_LINK_RADIUS, COMMAND_RADIUS, DONATE_AMOUNT, MAP_SIZE, T, TPS, idx,
-  type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type PlaceResult,
+  type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
   type PlayerId, type QueueStep, type Resources, type RouteView, type Stance, type UnitKind, type UnitState, type UpgradeKind, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches } from './units';
 import { noticeable } from './weapons';
-import { canStart } from './workers';
+import { canStart, mineAt } from './workers';
 import { alliesOf, asOwned, dist, jobOf, maxHpOf, vec, veiled, type Building, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
@@ -73,6 +73,9 @@ export interface Belief {
   liveTerrain: Uint8Array; liveTerrainVersion: number;
   litBuildings: Map<number, number>; // rakennukset ja suurin näköetäisyys, joka niistä on viety liveTerrainiin
   buildings: BuildingView[];
+  mines: MineView[];
+  seenMines: Map<number, MineMark>; // viimeksi valossa nähty kaivoksen tila
+  toldEmptyMines: Set<number>;      // kaivokset, joiden ehtymisestä on jo kerrottu
   resources: Resources;
   allyUnits: AllyView[];
   allyBuildings: AllyBuildingView[];
@@ -93,7 +96,7 @@ export function createBelief(me: PlayerId, chart: Chart): Belief {
     me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], allyLinked: false, allyChartVer: -1,
     routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.UNKNOWN), liveTerrainVersion: 1,
-    litBuildings: new Map(), buildings: [], resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
+    litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
     enemies: [], enemyBuildings: [], trails: [], areas: [], hits: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9,
@@ -258,6 +261,14 @@ export function refresh(w: World, b: Belief): void {
   const prev = b.allyLinked ? b.lights : null;
   syncGhosts(w, b, findContact(w, b));
   if (prev) b.lights = prev;
+  seeMines(w, b);
+  if (w.news.length > 0) {
+    const mineNews = w.news.filter((n) => n.owner === b.me && (n.kind === 'mineFull' || n.kind === 'mineDepleted'));
+    if (mineNews.length > 0) {
+      w.news = w.news.filter((n) => !mineNews.includes(n));
+      hearNewsList(w, b, mineNews);
+    }
+  }
   updateRoutes(w, b);
 }
 
@@ -410,6 +421,7 @@ export function seeWorld(w: World, b: Belief): void {
   seeEnemies(w, b);
   seeAllies(w, b);
   hearNews(w, b);
+  seeMines(w, b);
   noticeLate(w, b);
   syncHoldings(w, b);
 }
@@ -714,10 +726,61 @@ const BUILDING_NAMES: Record<BuildingKind, string> = {
 const RESEARCH: Record<UpgradeKind, string> = { weapons: 'Aseiden', armor: 'Haarniskojen' };
 const isWall = (k: BuildingKind | null): boolean => k === 'wall' || k === 'gate';
 
+/** Onko 2×2-kaivos valossa. */
+function isMineLit(b: Belief, x: number, y: number): boolean {
+  const lights = b.lights;
+  for (let i = 0; i < lights.length; i++) {
+    const l = lights[i];
+    const dx = Math.max(x - l.x, 0, l.x - (x + 2)), dy = Math.max(y - l.y, 0, l.y - (y + 2));
+    if (dx * dx + dy * dy <= l.r * l.r) return true;
+  }
+  return false;
+}
+
+/** Pelaajan tuntemat kultakaivokset: valossa reaaliajassa, pimeässä viimeksi nähty tai scoutin piirtämä tila. */
+function seeMines(w: World, b: Belief): void {
+  const out: MineView[] = [];
+  let counts: Map<number, number> | null = null;
+  const countOf = (tile: number): number => {
+    if (!counts) {
+      counts = new Map();
+      for (let i = 0; i < w.units.length; i++) {
+        const o = w.units[i];
+        if (!o.dead && o.kind === 'worker' && !o.thrall && !o.build && o.gather?.kind === 'gold') {
+          counts.set(o.gather.tile, (counts.get(o.gather.tile) ?? 0) + 1);
+        }
+      }
+    }
+    return counts.get(tile) ?? 0;
+  };
+  for (const m of w.mines) {
+    if (isMineLit(b, m.x, m.y)) {
+      const workers = m.gold > 0 ? countOf(m.tile) : 0;
+      b.seenMines.set(m.tile, { tile: m.tile, x: m.x, y: m.y, gold: m.gold, workers, tick: w.tick });
+      out.push({ tile: m.tile, x: m.x, y: m.y, gold: m.gold, maxGold: MINE_GOLD, workers, maxWorkers: MINE_WORKERS, live: true, seenAt: w.tick });
+      continue;
+    }
+    const seen = b.seenMines.get(m.tile), sketched = b.chart.mines.find((o) => o.tile === m.tile);
+    if (!seen && !sketched && b.chart.terrain[m.tile] !== T.MINE && b.liveTerrain[m.tile] !== T.MINE) continue;
+    const rec = seen && sketched ? (sketched.tick > seen.tick ? sketched : seen) : (seen ?? sketched);
+    out.push({
+      tile: m.tile, x: m.x, y: m.y,
+      gold: rec ? rec.gold : MINE_GOLD, maxGold: MINE_GOLD,
+      workers: rec ? rec.workers : 0, maxWorkers: MINE_WORKERS,
+      live: false, seenAt: rec ? rec.tick : Math.max(0, b.chart.seenAt[m.tile]),
+    });
+  }
+  b.mines = out;
+}
+
 /** Rakennuksista tiedetään aina, rakentajan ongelmista vain, jos hän on näkyvissä. */
 function hearNews(w: World, b: Belief): void {
+  hearNewsList(w, b, w.news);
+}
+
+function hearNewsList(w: World, b: Belief, list: World['news']): void {
   const me = w.players[b.me];
-  for (const n of w.news) {
+  for (const n of list) {
     if (!mine(b, n)) {
       // Vihollisen rakennuksista kuullaan vain, kun paikka näkyy.
       if (n.kind === 'destroyed' && w.players[n.owner].team !== me.team && n.what && !isWall(n.what) && isLit(b, n.at)) say(w, b, `Vihollisen rakennus tuhoutui: ${BUILDING_NAMES[n.what].toLowerCase()}.`, 'good', n.at);
@@ -736,6 +799,14 @@ function hearNews(w: World, b: Belief): void {
     else if (n.kind === 'attacked') {
       if (w.tick - b.siegeAlarmAt > ALARM_GAP) say(w, b, `Vihollinen hyökkää rakennuksen kimppuun: ${name.toLowerCase()}.`, 'bad', n.at);
       b.siegeAlarmAt = w.tick;
+    } else if (n.kind === 'mineEmpty') {
+      const mt = mineAt(w, idx(Math.floor(n.at.x), Math.floor(n.at.y)));
+      if (mt !== null) {
+        b.seenMines.set(mt, { tile: mt, x: mt % MAP_SIZE, y: Math.floor(mt / MAP_SIZE), gold: 0, workers: 0, tick: w.tick });
+        if (b.toldEmptyMines.has(mt)) continue;
+        b.toldEmptyMines.add(mt);
+      }
+      say(w, b, 'Kultakaivos on ehtynyt.', 'bad', n.at);
     } else {
       const text = n.kind === 'gold' ? `Kulta ei riitä. ${name} ${plural ? 'maksavat' : 'maksaa'} ${cost.gold} kultaa ja ${cost.wood} puuta.`
         : n.kind === 'wood' ? `Puu ei riitä. ${name} ${plural ? 'maksavat' : 'maksaa'} ${cost.gold} kultaa ja ${cost.wood} puuta.`
@@ -745,6 +816,8 @@ function hearNews(w: World, b: Belief): void {
         : n.kind === 'repair' ? 'Varat eivät riitä korjaukseen.'
         : n.kind === 'mana' ? 'Mana ei riitä loitsuun.'
         : n.kind === 'wasted' ? 'Mind control ei tehonnut: kohde on valejoukko.'
+        : n.kind === 'mineFull' ? `Kultakaivoksessa on jo ${MINE_WORKERS} työläistä.`
+        : n.kind === 'mineDepleted' ? 'Kultakaivos on tyhjä.'
         : 'Työläinen ei löydä lisää puita.';
       if (!b.log.some((l) => l.text === text && w.tick - l.tick < REPEAT_GAP)) say(w, b, text, 'bad', n.at);
     }

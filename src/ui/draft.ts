@@ -49,7 +49,7 @@ export function paintable(chart: Chart, tiles: readonly number[], value: number)
 
 /** Piirros, jossa luonnoksen vaiheet näkyvät. Alkuperäinen ei muutu. */
 export function applyDraft(base: Chart, actions: readonly Action[], tick: number): Chart {
-  const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings) };
+  const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings), mines: base.mines.map((m) => ({ ...m })) };
   const ground = (b: { x: number; y: number; size: number }): void => { for (const i of footprint(b)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = T.GRASS; };
   for (const a of actions) switch (a.type) {
     case 'paint': for (const i of a.tiles) out.terrain[i] = a.value; break;

@@ -7,6 +7,7 @@ export function emptyChart(): Chart {
     seenAt: new Int32Array(size).fill(-1),
     marks: new Map(),
     buildings: new Map(),
+    mines: [],
   };
 }
 
@@ -56,6 +57,12 @@ export function mergeChart(into: Chart, sketch: Chart): { newTiles: number; newM
     if (old ? b.tick <= old.tick : seenAtPoint(into, b.x + b.size / 2, b.y + b.size / 2) > b.tick) continue;
     if (!old || old.kind !== b.kind) changed = true;
     into.buildings.set(id, { ...b });
+  }
+  for (const m of sketch.mines) {
+    const i = into.mines.findIndex((o) => o.tile === m.tile), old = i >= 0 ? into.mines[i] : undefined;
+    if (old ? m.tick <= old.tick : seenAtPoint(into, m.x + 1, m.y + 1) > m.tick) continue;
+    if (!old || old.gold !== m.gold || old.workers !== m.workers) changed = true;
+    if (i >= 0) into.mines[i] = { ...m }; else into.mines.push({ ...m });
   }
   for (const [id, mark] of sketch.marks) {
     const old = into.marks.get(id);

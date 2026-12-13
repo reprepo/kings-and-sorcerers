@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, QUEUE_MAX, TRAINING } from '../src/sim/data';
+import { BUILDINGS, MINE_GOLD, MINE_WORKERS, QUEUE_MAX, TRAINING } from '../src/sim/data';
 import { syncHoldings } from '../src/sim/belief';
 import { cancelTrain, train } from '../src/sim/buildings';
 import { TREE_WOOD } from '../src/sim/workers';
@@ -34,14 +34,72 @@ describe('kulta ja puu', () => {
     expect(a.view().resources.gold).toBe(a.me.gold);
   });
 
-  it('kymmenen työläistä ei jumitu eikä seiso samassa paikassa', () => {
+  it('viisi työläistä ei jumitu eikä seiso samassa paikassa, ja ylimääräiset jäävät jouten', () => {
     const a = withMine();
-    const us = Array.from({ length: 10 }, (_, i) => a.put(0, 'worker', 18.5, 11.5 + i));
+    const us = Array.from({ length: 8 }, (_, i) => a.put(0, 'worker', 18.5, 11.5 + i));
     a.command({ unitIds: us.map((u) => u.id), kind: 'gather', points: [p(20.5, 15.5)] });
+    expect(us.filter((u) => u.gather?.kind === 'gold')).toHaveLength(MINE_WORKERS);
+    expect(us.filter((u) => u.gather === null)).toHaveLength(3);
+    expect(a.view().mines[0]).toMatchObject({ gold: MINE_GOLD, maxGold: MINE_GOLD, workers: MINE_WORKERS, maxWorkers: MINE_WORKERS, live: true });
+    expect(a.texts()).toContain(`Kultakaivoksessa on jo ${MINE_WORKERS} työläistä.`);
     let spread = 0;
     a.run(60 * TPS, () => { spread = Math.max(spread, new Set(us.filter((u) => u.worked > 0).map((u) => `${Math.floor(u.x)},${Math.floor(u.y)}`)).size); standsOk(a); });
-    expect(a.me.gold).toBeGreaterThan(10 * 70);
-    expect(spread).toBeGreaterThanOrEqual(6);
+    expect(a.me.gold).toBeGreaterThan(5 * 70);
+    expect(spread).toBeGreaterThanOrEqual(4);
+    // Kun yksi lopettaa, yksi vapaa mahtuu tilalle.
+    const active = us.find((u) => u.gather?.kind === 'gold')!, idle = us.find((u) => u.gather === null)!;
+    a.command({ unitIds: [active.id], kind: 'stop' });
+    expect(a.view().mines[0].workers).toBe(MINE_WORKERS - 1);
+    a.command({ unitIds: [idle.id], kind: 'gather', points: [p(20.5, 15.5)] });
+    expect(idle.gather?.kind).toBe('gold');
+    expect(a.view().mines[0].workers).toBe(MINE_WORKERS);
+  });
+
+  it('uusi työläinen etsii vapaan kaivoksen, kun lähin on täynnä', () => {
+    const a = arena('true', undefined, undefined, { mines: [MINE, { x: 28, y: 15 }] });
+    rich(a);
+    const first = Array.from({ length: MINE_WORKERS }, (_, i) => a.put(0, 'worker', 18.5, 12.5 + i));
+    a.command({ unitIds: first.map((u) => u.id), kind: 'gather', points: [p(20.5, 15.5)] });
+    expect(order(a, a.w.buildings[0], 'worker')).toBe('ok');
+    a.run(TRAINING.worker.seconds * TPS);
+    const trained = a.w.units.find((u) => u.kind === 'worker' && !first.includes(u))!;
+    expect(trained.gather).toEqual({ kind: 'gold', tile: idx(28, 15) });
+  });
+
+  it('kultakaivoksesta saa enintään 5000 kultaa, kaivos jää tyhjänä kartalle ja työläiset jäävät jouten', () => {
+    const a = withMine();
+    const mine = a.w.mines[0];
+    expect(mine.gold).toBe(MINE_GOLD);
+    mine.gold = 30;
+    const us = Array.from({ length: 5 }, (_, i) => a.put(0, 'worker', 19.5, 14.5 + i * 0.5));
+    a.command({ unitIds: us.map((u) => u.id), kind: 'gather', points: [p(20.5, 15.5)] });
+    a.until(() => mine.gold === 0 && us.every((u) => !u.gather && !u.carrying), 1000);
+    expect(a.me.gold).toBe(30);
+    expect(a.w.ground[0][idx(MINE.x, MINE.y)]).toBe(T.MINE); // jää kartalle esteeksi
+    expect(a.view().mines[0]).toMatchObject({ gold: 0, workers: 0, live: true });
+    expect(a.texts().filter((t) => t === 'Kultakaivos on ehtynyt.')).toHaveLength(1);
+    // Tyhjään kaivokseen käskeminen hylätään.
+    a.command({ unitIds: [us[0].id], kind: 'gather', points: [p(20.5, 15.5)] });
+    expect(us[0].gather).toBeNull();
+    expect(a.texts()).toContain('Kultakaivos on tyhjä.');
+  });
+
+  it('kaivoksen tila noudattaa sumun sääntöjä: pimeässä näkyy viimeksi nähty tilanne kunnes scout tuo uuden', () => {
+    const far = { x: 55, y: 15 };
+    const a = arena('true', undefined, undefined, { mines: [far] });
+    const m = a.w.mines[0];
+    // Aluksi kaivos ei ole valossa: näkyy kartalta alkuperäisellä tilalla.
+    expect(a.view().mines[0]).toMatchObject({ gold: MINE_GOLD, workers: 0, live: false });
+    // Vihollinen tyhjentää kaivoksen pimeässä: pelaaja ei näe muutosta vielä.
+    m.gold = 0;
+    a.run(5);
+    expect(a.view().mines[0]).toMatchObject({ gold: MINE_GOLD, workers: 0, live: false });
+    // Oma scout käy katsomassa kaivosta ja palaa tukikohtaan: tieto päivittyy.
+    const scout = a.put(0, 'scout', 53.5, 15.5);
+    a.run(10);
+    scout.x = scout.post.x = a.me.base.x; scout.y = scout.post.y = a.me.base.y;
+    a.run(15);
+    expect(a.view().mines[0]).toMatchObject({ gold: 0, workers: 0, live: false });
   });
 
   it('puu loppuu sadan jälkeen, ruudusta tulee ruohoa ja työ jatkuu seuraavassa', () => {

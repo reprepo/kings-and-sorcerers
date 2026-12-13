@@ -3,7 +3,7 @@ import { idx, MAP_SIZE, T } from '../src/sim/types';
 import { BUILDINGS, MAIN_UPGRADES, isBuildingUpgrade, trainInfo, UPGRADES } from '../src/sim/data';
 import type { BuildingKind, BuildingView, GameView, OwnView, ProductKind, TrainResult, UnitKind } from '../src/sim/types';
 import {
-  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, canStart, enemyBuildingAt, knownTile, nearestResource, nearestSite, placementTile,
+  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, canStart, enemyBuildingAt, knownTile, mineAt, nearestResource, nearestSite, placementTile,
   productInfo, productProblem, productsOf, resourceAt, resourceCenter, shortage,
 } from '../src/ui/economy';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
@@ -149,6 +149,21 @@ describe('kartta', () => {
     const v = world();
     for (const [x, y] of [[8, 8], [9, 8], [8, 9], [9, 9]] as const) v.chart.terrain[idx(x, y)] = T.MINE;
     for (const p of [{ x: 8.5, y: 8.5 }, { x: 9.5, y: 8.5 }, { x: 9.5, y: 9.5 }]) expect(resourceCenter(v, p)).toEqual({ x: 9, y: 9 });
+  });
+  it('mineAt osuu kaivoksen kaikkiin ruutuihin ja nearestResource ohittaa täydet ja tyhjät kaivokset', () => {
+    const v = world();
+    const put = (mx: number, my: number) => {
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) v.chart.terrain[idx(mx + dx, my + dy)] = T.MINE;
+    };
+    put(12, 10); put(16, 10); put(22, 10);
+    v.mines = [
+      { tile: idx(12, 10), x: 12, y: 10, gold: 0, maxGold: 5000, workers: 0, maxWorkers: 5, live: true, seenAt: 0 },
+      { tile: idx(16, 10), x: 16, y: 10, gold: 4000, maxGold: 5000, workers: 5, maxWorkers: 5, live: true, seenAt: 0 },
+      { tile: idx(22, 10), x: 22, y: 10, gold: 3000, maxGold: 5000, workers: 2, maxWorkers: 5, live: true, seenAt: 0 },
+    ];
+    expect(mineAt(v.mines, { x: 13.9, y: 11.9 })?.tile).toBe(idx(12, 10));
+    expect(mineAt(v.mines, { x: 14, y: 11 })).toBeNull();
+    expect(nearestResource(v, { x: 10.5, y: 10.5 }, 'gold')).toEqual({ x: 22.5, y: 10.5 });
   });
 });
 

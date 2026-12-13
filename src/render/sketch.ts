@@ -60,7 +60,8 @@ export class SketchLayer {
     const chart = this.chart;
     if (!chart) return;
     const changed = this.field.update(chart.terrain); // vertaa ruudut, piirtää vain muuttuneet
-    if (changed.length) this.features.update(this.field.tiles, changed);
+    const emptyMines = new Set(chart.mines.filter((m) => m.gold <= 0).map((m) => m.tile));
+    this.features.update(this.field.tiles, changed, emptyMines);
     if (this.fresh) { this.progress.finish(); this.fresh = false; }
     else if (this.field.fresh.length) { const i = this.field.fresh[0]; this.progress.start(this.field.fresh, now, i % MAP_SIZE + 0.5, ((i / MAP_SIZE) | 0) + 0.5); }
     this.features.frame(this.light, false, this.progress.v, this.progress.frame(now).length > 0);

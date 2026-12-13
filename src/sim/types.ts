@@ -55,11 +55,14 @@ export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 export interface Mark { id: number; kind: UnitKind; x: number; y: number; tick: number }
 /** Vihollisen rakennus sellaisena kuin scout sen piirsi. */
 export interface BuildingMark { id: number; kind: BuildingKind; x: number; y: number; size: number; tick: number }
+/** Kultakaivoksen tila sellaisena kuin se piirrettiin kartalle. tile = vasemman yläruudun indeksi. */
+export interface MineMark { tile: number; x: number; y: number; gold: number; workers: number; tick: number }
 export interface Chart {
   terrain: Uint8Array;      // T-koodit, UNKNOWN = piirtämätön
   seenAt: Int32Array;       // askel, jolloin ruutu nähtiin, -1 = ei koskaan
   marks: Map<number, Mark>; // vihollismerkinnät yksikön id:n mukaan
   buildings: Map<number, BuildingMark>; // vihollisen rakennukset, eivät haalistu
+  mines: MineMark[];                    // kultakaivosten viimeksi piirretty tila
 }
 
 // ---- Käsky, jonka pelaaja antaa ----
@@ -150,6 +153,17 @@ export interface BuildingView {
   builders: number;                   // montako rakentaa juuri nyt
   queue: { kind: ProductKind; progress: number }[]; // ensimmäinen on työn alla
 }
+/** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
+export interface MineView {
+  tile: number;        // vasemman yläruudun indeksi idx(x, y)
+  x: number; y: number;
+  gold: number;        // jäljellä oleva kulta, 0 = ehtynyt
+  maxGold: number;
+  workers: number;     // kaivokselle määrättyjä työläisiä
+  maxWorkers: number;
+  live: boolean;
+  seenAt: number;
+}
 export interface Resources { gold: number; wood: number; foodUsed: number; foodCap: number }
 
 /** Lähetetty käsky, jonka perillemenosta ei vielä tiedetä. seq = pelaajan oma juokseva numero. */
@@ -176,6 +190,7 @@ export interface GameView {
   resources: Resources;
   upgrades: Record<UpgradeKind, number>; // valmiit tasot 0..3
   buildings: BuildingView[];
+  mines: MineView[];        // pelaajan tuntemat kultakaivokset
   commander: Vec;
   commandAreas: { x: number; y: number; px: number; py: number; r: number }[]; // kuninkaan ja minikomentajien käskyalueet
   chart: Chart;             // pelaajan kartta, VAIN LUETTAVAKSI
@@ -205,6 +220,7 @@ export interface RevealView {
   terrain: Uint8Array;
   units: { team: Team; kind: UnitKind; x: number; y: number }[];
   buildings: (BuildingView & { team: Team })[];
+  mines: { x: number; y: number; gold: number }[];
   fakeBridgeTiles: number[]; // idx-ruudut, joissa väärennetty silta oli
   fakeMarks: Vec[];          // väärennetyt joukot
   lies: string[];            // väärennökset lauseina pelaajalle

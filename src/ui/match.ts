@@ -4,11 +4,11 @@ import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
 import { BUILDINGS, FOOD_MAX } from '../sim/data';
-import type { BuildingKind, BuildingView, CommandSpec, Faction, Game, GameView, OwnView, PlaceResult, ProductKind, RouteView, SpellKind, Strength, UnitKind, Vec } from '../sim/types';
+import type { BuildingKind, BuildingView, CommandSpec, Faction, Game, GameView, MineView, OwnView, PlaceResult, ProductKind, RouteView, SpellKind, Strength, UnitKind, Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
-  buildingAt, buildOptions, buildProblem, enemyBuildingAt, footprintCenter, isBuilder, nearestResource, nearestSite, PLACE_FAIL, placementTile,
+  buildingAt, buildOptions, buildProblem, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile,
   isDamaged, productProblem, repairCost, resourceAt, resourceCenter, type Resource, type Shortage,
 } from './economy';
 import type { CursorLine, Editor, EditorHost } from './editor';
@@ -74,6 +74,7 @@ export class Match {
   private view: GameView;
   private selected = new Set<number>();
   private building: number | null = null;       // valittu rakennus, poissulkee joukot
+  private mine: number | null = null;           // valittu kultakaivos, poissulkee joukot ja rakennukset
   private placing: BuildingKind | null = null;  // rakennus, jolle etsitään paikkaa
   private picking: PickMode | null = null;      // loitsu tai korjaus, jolle etsitään kohdetta
   editor: Editor | null = null;                 // väärentäminen käynnissä: hiiri kuuluu sille
@@ -81,7 +82,7 @@ export class Match {
   private requested = new Map<number, Requested>();
   private strength: Strength = 1;
   private collected: Step[] = []; // Shift pohjassa annetut käskyt, lähtevät yhdessä
-  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, flashes: [], selectedBuilding: null, placing: null };
+  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, flashes: [], selectedBuilding: null, selectedMine: null, placing: null };
   private previewKey = '';
   private placedKey = '';
   private wallFrom: Vec | null = null;          // ruutu, josta muuria vedetään
@@ -229,15 +230,18 @@ export class Match {
     const { picking } = this;
     if (picking && !recipients(units, picking.type).length) this.picking = null;
     if (!this.view.buildings.some((b) => b.id === this.building)) this.building = null;
+    if (!this.view.mines.some((m) => m.tile === this.mine)) this.mine = null;
     this.overlay.selected = this.selected;
     this.overlay.selectedBuilding = this.building;
+    this.overlay.selectedMine = this.mine;
     const queued: RouteView['stops'] = this.collected.map(({ intent: i }) =>
       (i.type === 'fight' ? { at: stepPlace(i), kind: 'move', fight: true } : { at: stepPlace(i), kind: i.type }));
     this.overlay.queued = queued;
     const { own, buildings, resources, upgrades } = this.view, left = unreserved(resources, this.collected);
-    const town = this.selectedBuilding(), far = units.find((u) => !u.live);
+    const town = this.selectedBuilding(), chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
     this.panel.update({
-      units: this.frozen ? [] : units, building: this.frozen || !town ? null : { building: town, town: this.view, problem: (k) => this.productProblem(town, k) }, requested: this.requested,
+      units: this.frozen ? [] : units, building: this.frozen || !town ? null : { building: town, town: this.view, problem: (k) => this.productProblem(town, k) },
+      mine: this.frozen || town ? null : chosenMine, requested: this.requested,
       strength: this.strength, aim: this.overlay.aim, placing: this.placing,
       buildProblem: (k) => buildProblem(left, k, this.game.missingFor(k)), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
@@ -265,6 +269,7 @@ export class Match {
     this.closeEditor(null);
     this.selected.clear();
     this.building = null;
+    this.mine = null;
     this.hud.showGoals(false);
     this.cancelAim();
     this.overlay.dragBox = null;
@@ -402,6 +407,7 @@ export class Match {
   // ---- Valinta ----
   private units(): OwnView[] { return this.view.own.filter((u) => this.selected.has(u.id)); }
   private selectedBuilding(): BuildingView | null { return this.view.buildings.find((b) => b.id === this.building) ?? null; }
+  private selectedMine(): MineView | null { return this.view.mines.find((m) => m.tile === this.mine) ?? null; }
 
   private screenUnits(): ScreenUnit[] {
     const a = this.acc;
@@ -431,6 +437,7 @@ export class Match {
     }
     this.selected = ids;
     this.building = null;
+    this.mine = null;
     if (this.ready && changed && ids.size > 0) this.audio.play('selectUnit');
     this.refresh();
   }
@@ -441,13 +448,23 @@ export class Match {
     if (this.ready && changed) this.audio.play('selectBuilding');
     this.refresh();
   }
+  private selectMine(m: MineView): void {
+    const changed = this.mine !== m.tile;
+    this.select(new Set());
+    this.mine = m.tile;
+    if (this.ready && changed) this.audio.play('selectBuilding');
+    this.refresh();
+  }
 
   clickSelect(sx: number, sy: number, shift: boolean, double: boolean): void {
     const units = this.screenUnits().filter(isCommandable);
-    // Rakennuksen päällä joukkoon pitää osua tarkemmin, koska työläiset parveilevat sen ympärillä.
-    const b = buildingAt(this.view.buildings, this.renderer.screenToTile(sx, sy));
-    const hit = pickNearest(units, sx, sy, this.pickRadius() * (b ? 0.6 : 1));
+    // Rakennuksen tai kaivoksen päällä joukkoon pitää osua tarkemmin, koska työläiset parveilevat sen ympärillä.
+    const tile = this.renderer.screenToTile(sx, sy);
+    const b = buildingAt(this.view.buildings, tile);
+    const m = b ? null : mineAt(this.view.mines, tile);
+    const hit = pickNearest(units, sx, sy, this.pickRadius() * (b || m ? 0.6 : 1));
     if (!hit && b) { if (!shift) this.selectBuilding(b); return; }
+    if (!hit && m) { if (!shift) this.selectMine(m); return; }
     if (!hit) { if (!shift) this.select(new Set()); return; }
     if (double) {
       const same = units.filter((u) => u.kind === hit.kind && u.thrall === hit.thrall && u.sx >= 0 && u.sy >= 0 && u.sx <= innerWidth && u.sy <= innerHeight).map((u) => u.id);
@@ -542,7 +559,12 @@ export class Match {
     const workers = recipients(this.units(), 'gather');
     if (!workers.length) { this.hud.say(this.selected.size ? CANNOT.gather! : 'Valitse ensin joukkoja'); return; }
     const at = nearestResource(this.view, (this.input.shift && this.lastStop()) || central(workers), what);
-    if (!at) { this.hud.say(what === 'gold' ? 'Kartallasi ei ole kultakaivosta, johon pääsee' : 'Kartallasi ei ole metsää, johon pääsee'); return; }
+    if (!at) {
+      this.hud.say(what === 'gold'
+        ? (this.view.mines.length ? 'Kaikki tuntemasi kultakaivokset ovat täynnä tai tyhjiä' : 'Kartallasi ei ole kultakaivosta, johon pääsee')
+        : 'Kartallasi ei ole metsää, johon pääsee');
+      return;
+    }
     this.issue({ type: 'gather', at, what }, this.input.shift);
   }
   assistNearest(): void {
@@ -942,10 +964,18 @@ export class Match {
       }
       if (!aim && !this.placing && !this.picking && this.selected.size) {
         // Metsää on kaikkialla, joten siitä ei muistuteta.
-        const job = this.jobAt(this.renderer.screenToTile(this.input.x, this.input.y));
+        const pos = this.renderer.screenToTile(this.input.x, this.input.y);
+        const job = this.jobAt(pos);
         const idle = this.units().some((u) => isBuilder(u.kind) && !u.thrall && u.job !== 'build');
-        const hint = !job ? '' : 'damaged' in job ? `korjaa, noin ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? 'auta rakentamaan' : '') : job.what === 'gold' ? 'hae kultaa' : '';
-        if (hint) lines.push({ text: `Oikea klikkaus: ${hint}`, cls: '' });
+        if (job && 'what' in job && job.what === 'gold') {
+          const m = mineAt(this.view.mines, pos);
+          if (m && m.gold <= 0) lines.push({ text: 'Kultakaivos on tyhjä', cls: 'attack' });
+          else if (m && m.workers >= m.maxWorkers) lines.push({ text: `Kultakaivos on täynnä (${m.workers}/${m.maxWorkers})`, cls: 'attack' });
+          else lines.push({ text: `Oikea klikkaus: hae kultaa${m ? ` (${m.workers}/${m.maxWorkers})` : ''}`, cls: '' });
+        } else {
+          const hint = !job ? '' : 'damaged' in job ? `korjaa, noin ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? 'auta rakentamaan' : '') : '';
+          if (hint) lines.push({ text: `Oikea klikkaus: ${hint}`, cls: '' });
+        }
       }
       if (armed && !this.placing && !this.picking && (!aim || aim === 'attack')) {
         const foe = this.foeAt(this.input.x, this.input.y);

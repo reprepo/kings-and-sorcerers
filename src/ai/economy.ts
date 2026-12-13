@@ -14,7 +14,8 @@ export interface Economy {
 export const createEconomy = (): Economy => ({ projects: [], failed: new Map(), movedAt: 0, helpedAt: 0 });
 
 export function runEconomy(m: Mind, e: Economy): void {
-  if (!m.mine || gap(m.mine, m.home) > 25) m.mine = nearestMine(m, m.home, 25);
+  const cur = m.mine && m.v.mines.find((o) => Math.abs(o.x + 1 - m.mine!.x) < 1 && Math.abs(o.y + 1 - m.mine!.y) < 1);
+  if (!m.mine || gap(m.mine, m.home) > 25 || (cur && cur.gold <= 0)) m.mine = nearestMine(m, m.home, 25) ?? nearestMine(m, m.home, 40);
   if (!m.main) { foundHome(m, e); return; }
   settleProjects(m, e);
   trainWorkers(m);
@@ -51,13 +52,15 @@ function mainSpot(m: Mind, from: Vec): Vec | null {
   return bestSpot(m, 'main', mine ?? from, 10, cost, new Map());
 }
 
-/** Lähin tunnettu kaivos, jonka luona ei ole nähty vihollisia. */
-function nearestMine(m: Mind, at: Vec, r: number): Vec | null {
+/** Lähin tunnettu kaivos, jossa on vielä kultaa (ja haluttaessa tilaa) eikä sen luona ole vihollisia. */
+function nearestMine(m: Mind, at: Vec, r: number, needSpace = false): Vec | null {
   let best: Vec | null = null, bestD = r;
   for (let i = 0; i < m.land.length; i++) {
     if (m.land[i] !== T.MINE) continue;
     const x = i % MAP_SIZE, y = Math.floor(i / MAP_SIZE);
     if ((inMap(x - 1, y) && m.land[i - 1] === T.MINE) || (inMap(x, y - 1) && m.land[i - MAP_SIZE] === T.MINE)) continue; // vain vasen yläkulma
+    const info = m.v.mines.find((o) => o.tile === i);
+    if (info && (info.gold <= 0 || (needSpace && info.workers >= info.maxWorkers))) continue;
     const c = { x: x + 1, y: y + 1 }, d = gap(c, at);
     if (d < bestD && foesNear(m, c, 16, 3 * MINUTE).length < 3 && gap(c, foeBase(m)) > 22) { best = c; bestD = d; }
   }
@@ -105,8 +108,9 @@ function shareWork(m: Mind, e: Economy): void {
 }
 
 function sendToGold(m: Mind, u: OwnView): boolean {
-  if (!m.mine) return false;
-  m.game.command({ unitIds: [u.id], kind: 'gather', points: [m.mine], strength: 1 });
+  const target = nearestMine(m, m.home, 40, true);
+  if (!target) return false;
+  m.game.command({ unitIds: [u.id], kind: 'gather', points: [target], strength: 1 });
   return true;
 }
 /** Metsä, josta kuorman saa nopeimmin perille ja jonka lähellä ei ole vihollisia. */
