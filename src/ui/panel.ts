@@ -299,7 +299,7 @@ export class Panel {
     this.awaiting.classList.toggle('kylla', s.awaiting > 0);
     setText(this.awaiting, !s.awaiting ? `Lähetti lähtee ${state.messengerFrom} luota` : s.awaiting === s.total ? 'Käsky matkalla' : `Käsky matkalla ${s.awaiting} joukolle`);
 
-    const builders = units.every((u) => isBuilder(u.kind));
+    const builders = units.every((u) => isBuilder(u.kind) && !u.thrall);
     const gather = builders && units.some((u) => u.kind === 'worker');
     const fighters = s.armed > 0 && !gather; // kuningas työläisten kanssa on rakentamassa, ei taistelemassa
     show(this.combat, fighters);

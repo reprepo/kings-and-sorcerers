@@ -14,9 +14,9 @@ export const BUILD_GROUPS: readonly { name: string; kinds: readonly BuildingKind
   { name: 'Puolustus', kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);
-/** Rakennukset, jotka valitut voivat aloittaa. Tyhjä, jos mukana on muitakin kuin rakentajia. */
+/** Rakennukset, jotka valitut voivat aloittaa. Tyhjä, jos mukana on muitakin kuin omia rakentajia. */
 export function buildOptions(units: readonly OwnView[]): BuildingKind[] {
-  if (!units.length || !units.every((u) => isBuilder(u.kind))) return [];
+  if (!units.length || !units.every((u) => isBuilder(u.kind) && !u.thrall)) return [];
   return BUILD_ORDER.filter((b) => units.some((u) => canStart(u.kind, b)));
 }
 

@@ -112,13 +112,13 @@ export function clampToMap(p: Vec): Vec {
   return { x: c(p.x), y: c(p.y) };
 }
 
-/** Joukot, joita käsky koskee. Aseettomia ei lähetetä hyökkäämään, ja tilannetta kysytään vain kaukaisilta. */
+/** Joukot, joita käsky koskee. Aseettomia ei lähetetä hyökkäämään, hallittu ei tee töitä hallitsijalle, ja tilannetta kysytään vain kaukaisilta. */
 export function recipients(units: readonly OwnView[], type: Intent['type'] | StepIntent['type'], building: BuildingKind = 'main'): OwnView[] {
-  if (type === 'build' && !units.some((u) => canStart(u.kind, building))) return [];
+  if (type === 'build' && !units.some((u) => canStart(u.kind, building) && !u.thrall)) return [];
   return units.filter((u) => {
     if (!isCommandable(u)) return false;
-    if (type === 'gather') return u.kind === 'worker';
-    if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind); // kuningas auttaa työläisen aloittamaa
+    if (type === 'gather') return u.kind === 'worker' && !u.thrall;
+    if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind) && !u.thrall; // kuningas auttaa työläisen aloittamaa
     if (type === 'attack' || type === 'stance' || type === 'fightMode') return isArmed(u.kind);
     if (type === 'fight') return true; // scoutit ja työläiset kulkevat mukana
     if (type === 'query') return !u.live;

@@ -4,7 +4,7 @@ import { TPS } from '../src/sim/types';
 import type { BuildingView, OwnView, ThrallView, UnitKind } from '../src/sim/types';
 import { isDamaged, productProblem, repairCost } from '../src/ui/economy';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
-import { allSoldiers, buildCommand, idleUnits, isCommandable, pickBox, summarize } from '../src/ui/logic';
+import { allSoldiers, buildCommand, idleUnits, isCommandable, pickBox, recipients, summarize } from '../src/ui/logic';
 import { castLines, closeReason, commonLooks, decoyLooks, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
 import { judgeCast, judgeRepair, reservedMana } from '../src/ui/picking';
 import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
@@ -151,9 +151,14 @@ describe('korjaaminen', () => {
     expect(judgeRepair(house({ progress: 0.5 }), rich).intent).toBeNull();
     expect(judgeRepair(house(), { ...rich, gold: 3 }).lines[1]).toEqual({ text: 'Puuttuu 20 kultaa', bad: true });
   });
-  it('korjaavat työläiset ja kuningas', () => {
-    const w = unit('worker'), k = unit('commander'), s = unit('swordsman'), step: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } }, strength: 2 };
-    expect(buildSpecs([w, k, s], [step], false)).toEqual([{ unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, buildingId: 4 }]);
+  it('korjaavat työläiset ja kuningas, mutta eivät hallitut työläiset', () => {
+    const w = unit('worker'), tw = unit('worker', { thrall: held() }), k = unit('commander'), s = unit('swordsman');
+    const step: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } }, strength: 2 };
+    expect(buildSpecs([w, tw, k, s], [step], false)).toEqual([{ unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, buildingId: 4 }]);
+    expect(recipients([tw], 'gather')).toEqual([]);
+    expect(recipients([tw], 'build', 'farm')).toEqual([]);
+    expect(recipients([tw], 'assist')).toEqual([]);
+    expect(recipients([tw], 'repair')).toEqual([]);
   });
 });
 

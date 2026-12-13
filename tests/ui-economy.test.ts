@@ -18,7 +18,7 @@ const building = (kind: BuildingKind, o: Partial<BuildingView> = {}): BuildingVi
 const rich = { gold: 1000, wood: 1000, foodUsed: 0, foodCap: 10 };
 
 describe('kuka rakentaa mitä', () => {
-  it('kuningas aloittaa vain päärakennuksen, työläinen kaikki', () => {
+  it('kuningas aloittaa vain päärakennuksen, työläinen kaikki, hallittu ei mitään', () => {
     expect(canStart('commander', 'main')).toBe(true);
     expect(canStart('commander', 'farm')).toBe(false);
     expect(buildOptions([unit('commander')])).toEqual(['main']);
@@ -26,6 +26,9 @@ describe('kuka rakentaa mitä', () => {
     expect(buildOptions([unit('worker'), unit('archer')])).toEqual([]);
     expect(buildOptions([])).toEqual([]);
     expect(buildOptions([unit('minicommander')])).toEqual([]);
+    const thrallWorker: OwnView = { ...unit('worker'), thrall: { until: 100, edit: null } };
+    expect(buildOptions([thrallWorker])).toEqual([]);
+    expect(buildOptions([unit('worker'), thrallWorker])).toEqual([]);
   });
   it('ryhmissä on jokainen rakennus kerran, paitsi päivityksenä syntyvä cannon tower', () => {
     const all = Object.keys(BUILDINGS).filter((k) => k !== 'cannonTower').sort();
