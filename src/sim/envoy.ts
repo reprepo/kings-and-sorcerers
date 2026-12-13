@@ -5,7 +5,7 @@ import type { BridgeSite } from './mapgen';
 import { makeOrder, receiveOrder } from './orders';
 import { findPath, slotsAround } from './path';
 import { centreOf, centreOfTile, nearestMain } from './places';
-import { T, idx, passable, type Chart, type PlayerId, type UnitKind, type Vec } from './types';
+import { MAP_SIZES, T, idx, passable, type Chart, type PlayerId, type UnitKind, type Vec } from './types';
 import { drawBuildings } from './scouts';
 import { STATS, isSoldier } from './units';
 import { noticeable } from './weapons';
@@ -14,6 +14,7 @@ import { BUILDINGS } from './data';
 
 const FAKE_ARMY: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer'];
 const WALK = { min: 22, max: 62, ideal: 34 }; // matka kotiin askelruutuina. Scout kulkee pisimmänkin noin 16 sekunnissa.
+const LARGE_EXPLORE = { steps: 60, radius: 45 }; // suurilla kartoilla (suuri, hyvin suuri, massiivinen) rajattu tutkimusmatka
 const DARK_MARGIN = 2.5;
 const ENEMY_GAP = 12;
 
@@ -81,19 +82,38 @@ function arrive(w: World, e: Envoy, main: Building): void {
   const home = slotsAround(ground, centreOf(main), 1)[0];
 
   // Todellinen kierros: kotoa siltaa vailla olevalle rannalle ja siitä oikealle sillalle. Piirros on tältä hetkeltä,
-  // joten se on uudempi kuin mikään, mitä pelaajan kartalla jo on.
+  // joten se on uudempi kuin mikään, mitä pelaajan kartalla jo on. Suurilla kartoilla reitti rajataan keskikokoista vastaavaan matkaan.
   const sketch = emptyChart(N);
-  const walk = [...findPath(ground, home, fake.near), ...findPath(ground, fake.near, real.near)].map((t) => centreOfTile(t, N));
-  const looks = walk.filter((_, i) => i % 2 === 0).concat([fake.near, real.near, centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)], N)]);
+  const toFake = findPath(ground, home, fake.near).map((t) => centreOfTile(t, N));
+  const fakeToReal = findPath(ground, fake.near, real.near).map((t) => centreOfTile(t, N));
+  const fullWalk = [...toFake, ...fakeToReal];
+  const capped = N >= MAP_SIZES.large;
+  let walk = fullWalk;
+  let reachedFake = true;
+  let reachedReal = true;
+  if (capped) {
+    walk = [];
+    for (const p of fullWalk) {
+      if (walk.length >= LARGE_EXPLORE.steps || dist(home, p) > LARGE_EXPLORE.radius) break;
+      walk.push(p);
+    }
+    reachedFake = walk.length >= toFake.length && dist(home, fake.near) <= LARGE_EXPLORE.radius;
+    reachedReal = reachedFake && walk.length >= fullWalk.length && dist(home, real.near) <= LARGE_EXPLORE.radius;
+  }
+  const looks = walk.filter((_, i) => i % 2 === 0);
+  if (capped && walk.length > 0 && looks[looks.length - 1] !== walk[walk.length - 1]) looks.push(walk[walk.length - 1]);
+  if (reachedFake) looks.push(fake.near);
+  if (reachedReal) looks.push(real.near, centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)], N));
   for (const p of looks) drawDisc(sketch, ground, p.x, p.y, sight, w.tick);
-  drawDisc(sketch, ground, fake.far.x, fake.far.y, 4, w.tick);
+  if (reachedFake) drawDisc(sketch, ground, fake.far.x, fake.far.y, 4, w.tick);
   for (const p of looks) drawBuildings(w, sketch, team, p, sight);
   for (const o of w.units) {
     if (o.team !== team && noticeable(w, o) && looks.some((p) => dist(p, o) <= sight)) sketch.marks.set(o.id, { id: o.id, kind: o.kind, x: o.x, y: o.y, tick: w.tick });
   }
 
   // Scout itse tietää totuuden ja koko kotimatkan.
-  const start = hidingPlace(w, main, real.near);
+  const towards = capped ? (walk[walk.length - 1] ?? fake.near) : real.near;
+  const start = hidingPlace(w, main, towards);
   const nav = emptyChart(N);
   nav.terrain.set(sketch.terrain);
   for (const t of [tileOf(start, N), ...findPath(ground, start, home)]) {
@@ -106,39 +126,47 @@ function arrive(w: World, e: Envoy, main: Building): void {
   e.unit = scout;
   sendHome(w, e, scout, main, nav.terrain.slice());
 
-  if (e.fakeIds) falsify(w, e, e.fakeIds, sketch);
+  if (e.fakeIds) falsify(w, e, e.fakeIds, sketch, reachedFake, reachedReal);
 }
 
-/** Lisää piirrokseen sillan paikkaan, jossa sitä ei ole, ja armeijan oikean sillan luo. */
-function falsify(w: World, e: Envoy, ids: number[], sketch: Chart): void {
+/** Lisää piirrokseen sillan paikkaan, jossa sitä ei ole, ja armeijan oikean sillan luo, jos scout ylsi niille. */
+function falsify(w: World, e: Envoy, ids: number[], sketch: Chart, reachedFake: boolean, reachedReal: boolean): void {
+  if (!reachedFake && !reachedReal) return;
   const N = w.mapSize, { fake, real } = e;
-  const edits: Edit[] = fake.tiles.map((tile) => ({ type: 'terrain', tile, value: T.BRIDGE }));
-  const middle = centreOfTile(fake.tiles[Math.floor(fake.tiles.length / 2)], N);
+  const edits: Edit[] = [];
+  const fakeBridgeTiles: number[] = [];
   let removedMarks = 0;
-  for (const m of sketch.marks.values()) {
-    if (isSoldier(m.kind) && dist(m, middle) < 12 && dist(m, middle) < dist(m, real.far)) { edits.push({ type: 'removeMark', id: m.id }); removedMarks++; }
+  if (reachedFake) {
+    for (const tile of fake.tiles) edits.push({ type: 'terrain', tile, value: T.BRIDGE });
+    fakeBridgeTiles.push(...fake.tiles);
+    const middle = centreOfTile(fake.tiles[Math.floor(fake.tiles.length / 2)], N);
+    for (const m of sketch.marks.values()) {
+      if (isSoldier(m.kind) && dist(m, middle) < 12 && dist(m, middle) < dist(m, real.far)) { edits.push({ type: 'removeMark', id: m.id }); removedMarks++; }
+    }
   }
-  const taken = [...sketch.marks.values()];
-  const spots = slotsAround(w.ground[w.players[e.owner].team], real.far, 40)
-    .filter((s, i, all) => all.findIndex((o) => o.x === s.x && o.y === s.y) === i)
-    .filter((s) => sketch.seenAt[tileOf(s, N)] >= 0 && dist(s, real.far) > 1 && !taken.some((m) => dist(m, s) < 0.9))
-    .filter((_, i) => i % 2 === 0)
-    .slice(0, FAKE_ARMY.length);
-  const fakeMarks: Vec[] = spots.map((s) => ({ x: s.x + w.rng.range(-0.3, 0.3), y: s.y + w.rng.range(-0.3, 0.3) }));
-  fakeMarks.forEach((p, i) => edits.push({ type: 'addMark', mark: { id: ids[i], kind: FAKE_ARMY[i], x: p.x, y: p.y, tick: w.tick } }));
-  forge(sketch, edits);
-  e.deception = { fakeBridgeTiles: fake.tiles.slice(), fakeMarks: fakeMarks.map(vec), removedMarks };
+  let fakeMarks: Vec[] = [];
+  if (reachedReal) {
+    const taken = [...sketch.marks.values()];
+    const spots = slotsAround(w.ground[w.players[e.owner].team], real.far, 40)
+      .filter((s, i, all) => all.findIndex((o) => o.x === s.x && o.y === s.y) === i)
+      .filter((s) => sketch.seenAt[tileOf(s, N)] >= 0 && dist(s, real.far) > 1 && !taken.some((m) => dist(m, s) < 0.9))
+      .filter((_, i) => i % 2 === 0)
+      .slice(0, FAKE_ARMY.length);
+    fakeMarks = spots.map((s) => ({ x: s.x + w.rng.range(-0.3, 0.3), y: s.y + w.rng.range(-0.3, 0.3) }));
+    fakeMarks.forEach((p, i) => edits.push({ type: 'addMark', mark: { id: ids[i], kind: FAKE_ARMY[i], x: p.x, y: p.y, tick: w.tick } }));
+  }
+  if (edits.length > 0) forge(sketch, edits);
+  e.deception = { fakeBridgeTiles, fakeMarks: fakeMarks.map(vec), removedMarks };
 }
 
 /** Väärennökset lauseina ottelun loppuun. */
 export function liesOf(e: Envoy): string[] {
   if (!e.fakeIds) return [];
+  if (!e.unit) return ['Palaavan scoutin piirros oli väärennetty, mutta scout ei ehtinyt tuoda sitä.'];
   const { fakeBridgeTiles, fakeMarks, removedMarks } = e.deception;
-  if (fakeBridgeTiles.length === 0) return ['Palaavan scoutin piirros oli väärennetty, mutta scout ei ehtinyt tuoda sitä.'];
-  const lies = [
-    'Scoutin piirroksessa oli silta kohdassa, jossa siltaa ei ole.',
-    `Oikean sillan luona ei ollut piirrokseen merkittyä ${fakeMarks.length} joukon armeijaa.`,
-  ];
+  const lies: string[] = [];
+  if (fakeBridgeTiles.length > 0) lies.push('Scoutin piirroksessa oli silta kohdassa, jossa siltaa ei ole.');
+  if (fakeMarks.length > 0) lies.push(`Oikean sillan luona ei ollut piirrokseen merkittyä ${fakeMarks.length} joukon armeijaa.`);
   if (removedMarks > 0) {
     lies.push(removedMarks === 1
       ? 'Väärän sillan läheltä oli pyyhitty pois yksi oikea vihollinen.'

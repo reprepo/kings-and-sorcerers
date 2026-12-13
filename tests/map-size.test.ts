@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createAi } from '../src/ai/index';
+import { commandUnits } from '../src/sim/belief';
+import { liesOf } from '../src/sim/envoy';
 import { createGame, createMatch, createShowcase } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
+import { centreOf } from '../src/sim/places';
+import { createScenario, practice } from '../src/sim/scenario';
+import { stepScenario } from '../src/sim/sim';
 import {
-  MAP_SIZES, T, idx, passable, spawnAnchors,
+  MAP_SIZES, T, TPS, idx, passable, spawnAnchors,
   type BuildingView, type GameView, type HitView, type MapSizeKey, type Vec,
 } from '../src/sim/types';
 import { nearestResource, placementTile } from '../src/ui/economy';
@@ -476,4 +481,97 @@ describe('aloituspaikat karttakoon mukaan ja pyörteiden sumu', () => {
     match.step();
     expect(seat0.reveal().whirlpools).toEqual(map.whirlpools);
   });
+});
+
+describe('alun palaavan scoutin tutkimusmatka suurilla kartoilla', () => {
+  const buildMainAndReturnScout = (size: number, seed: string, forgedStart: boolean) => {
+    const s = createScenario(forgedStart
+      ? practice(seed, 'brute', size)
+      : {
+          seed,
+          mapSize: size,
+          forgedStart: false,
+          players: [
+            { faction: 'brute', team: 0, control: 'seat' },
+            { faction: 'noble', team: 1, control: 'seat' },
+          ],
+        });
+    const w = s.world;
+    const base = w.players[0].base;
+    commandUnits(w, w.players[0].belief!, {
+      unitIds: [w.players[0].king.id],
+      kind: 'build',
+      building: 'main',
+      points: [{ x: Math.floor(base.x) - 1, y: Math.floor(base.y) - 1 }],
+      strength: 1,
+    });
+    const ownMain = () => w.buildings.find((b) => b.owner === 0 && b.kind === 'main');
+    for (let i = 0; i < 60 * TPS && !ownMain()?.done; i++) stepScenario(s);
+    expect(ownMain()?.done).toBe(true);
+    const envoy = s.envoys[0];
+    expect(envoy.unit).not.toBeNull();
+    const startTick = w.tick;
+    for (let i = 0; i < 30 * TPS && envoy.unit!.safe; i++) stepScenario(s);
+    expect(envoy.unit!.safe).toBe(false);
+    expect(w.tick - startTick).toBeLessThan(25 * TPS);
+    return { s, w, envoy, main: ownMain()! };
+  };
+
+  const maxRevealedDist = (terrain: Uint8Array, N: number, from: Vec): number => {
+    let best = 0;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        if (terrain[idx(x, y, N)] === T.UNKNOWN) continue;
+        const d = Math.hypot(x + 0.5 - from.x, y + 0.5 - from.y);
+        if (d > best) best = d;
+      }
+    }
+    return best;
+  };
+
+  it('suuri, hyvin suuri ja massiivinen rajaavat alun scoutin tutkimusmatkan keskikokoa vastaavaksi', () => {
+    const seeds = ['scout-a', 'scout-b', 'scout-c', 'scout-d'];
+    for (const size of [MAP_SIZES.large, MAP_SIZES.huge, MAP_SIZES.massive]) {
+      for (const seed of seeds) {
+        const { w, main } = buildMainAndReturnScout(size, seed, false);
+        const centre = centreOf(main);
+        const chart = w.players[0].belief!.chart;
+        const maxD = maxRevealedDist(chart.terrain, size, centre);
+        expect(maxD).toBeGreaterThan(25);
+        expect(maxD).toBeLessThanOrEqual(62);
+        // Kaikki paljastetut ruudut vastaavat todellista maastoa, kun väärennös ei ole päällä.
+        for (let i = 0; i < chart.terrain.length; i++) {
+          if (chart.terrain[i] !== T.UNKNOWN) expect(chart.terrain[i]).toBe(w.ground[0][i]);
+        }
+      }
+    }
+  }, 20_000);
+
+  it('harjoitusottelu (forgedStart) noudattaa samaa matkarajaa ja jättää saavuttamattomat sillat väärentämättä', () => {
+    for (const seed of ['prac-a', 'prac-b', 'prac-c']) {
+      const { w, envoy, main } = buildMainAndReturnScout(MAP_SIZES.massive, seed, true);
+      const chart = w.players[0].belief!.chart;
+      const maxD = maxRevealedDist(chart.terrain, MAP_SIZES.massive, centreOf(main));
+      expect(maxD).toBeGreaterThan(25);
+      expect(maxD).toBeLessThanOrEqual(62);
+      // Massiivisella sillat ovat kaukana matkarajasta -> väärennöstä ei tehdä eikä valheita väitetä.
+      expect(envoy.deception.fakeBridgeTiles).toEqual([]);
+      expect(envoy.deception.fakeMarks).toEqual([]);
+      expect(envoy.deception.removedMarks).toBe(0);
+      expect(liesOf(envoy)).toEqual([]);
+      for (let i = 0; i < chart.terrain.length; i++) {
+        if (chart.terrain[i] !== T.UNKNOWN) expect(chart.terrain[i]).toBe(w.ground[0][i]);
+      }
+    }
+
+    // Suurella kartalla liesOf vastaa aina täsmälleen tehtyjä väärennöksiä.
+    for (const seed of ['seed-0', 'seed-1', 'seed-2', 'seed-3', 'seed-4', 'seed-5']) {
+      const { envoy } = buildMainAndReturnScout(MAP_SIZES.large, seed, true);
+      const lies = liesOf(envoy);
+      const { fakeBridgeTiles, fakeMarks, removedMarks } = envoy.deception;
+      expect(lies.some((l) => l.includes('silta'))).toBe(fakeBridgeTiles.length > 0);
+      expect(lies.some((l) => l.includes('armeijaa'))).toBe(fakeMarks.length > 0);
+      expect(lies.some((l) => l.includes('pyyhitty pois'))).toBe(removedMarks > 0);
+    }
+  }, 20_000);
 });
