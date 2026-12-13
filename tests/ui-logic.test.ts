@@ -231,8 +231,13 @@ describe('aika ja asetukset', () => {
     expect(parseSettings('{"opponent":"practice"}').opponent).toBe('practice');
     expect(parseSettings('{"opponent":"hard"}').opponent).toBe('hard');
     expect(parseSettings('{"opponent":"boss"}').opponent).toBe('normal');
+    expect(parseSettings('{"mapSize":"small"}').mapSize).toBe('small');
+    expect(parseSettings('{"mapSize":"medium"}').mapSize).toBe('medium');
     expect(parseSettings('{"mapSize":"large"}').mapSize).toBe('large');
+    expect(parseSettings('{"mapSize":"huge"}').mapSize).toBe('huge');
     expect(parseSettings('{"mapSize":"giant"}').mapSize).toBe('medium');
+    expect(parseSettings('{"mapSize":96}').mapSize).toBe('medium');
+    expect(parseSettings('{"mapSize":null}').mapSize).toBe('medium');
     expect(parseSettings('{"name":"Aino"}').name).toBe('Aino');
     expect(parseSettings('{"name":5}').name).toBe('');
     expect(parseSettings('{"musicVolume":0.2,"sfxVolume":0.9,"muted":true}')).toEqual({ ...def, musicVolume: 0.2, sfxVolume: 0.9, muted: true });

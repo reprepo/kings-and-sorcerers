@@ -1,0 +1,336 @@
+import { describe, expect, it } from 'vitest';
+import { createAi } from '../src/ai/index';
+import { createGame, createMatch, createShowcase } from '../src/sim/game';
+import { generateMap } from '../src/sim/mapgen';
+import {
+  MAP_SIZES, T, idx,
+  type BuildingView, type GameView, type HitView, type MapSizeKey, type Vec,
+} from '../src/sim/types';
+import { nearestResource, placementTile } from '../src/ui/economy';
+import { clampToMap } from '../src/ui/logic';
+import { clampFocus, pickFocus } from '../src/ui/showcase';
+
+const SIZE_KEYS: MapSizeKey[] = ['small', 'medium', 'large', 'huge'];
+const ALL_SIZES = SIZE_KEYS.map((k) => MAP_SIZES[k]);
+
+describe('MAP_SIZES', () => {
+  it('määrittelee neljä karttakokoa ja huge on pinta-alaltaan ~2× medium', () => {
+    expect(MAP_SIZES).toEqual({
+      small: 72,
+      medium: 96,
+      large: 118,
+      huge: 136,
+    });
+    const ratio = (MAP_SIZES.huge * MAP_SIZES.huge) / (MAP_SIZES.medium * MAP_SIZES.medium);
+    expect(ratio).toBeCloseTo(2, 1);
+    expect(Math.abs(ratio - 2)).toBeLessThan(0.02);
+  });
+});
+
+describe('generateMap eri karttakoilla', () => {
+  const seeds = Array.from({ length: 12 }, (_, i) => `ms-${i + 1}`);
+
+  for (const teams of [false, true]) {
+    const mode = teams ? '2v2' : '1v1';
+
+    it(`${mode}: maaston koko N*N, tukikohdat turvallisesti kartalla, kaivokset rajoissa ja deterministisyys`, () => {
+      for (const size of ALL_SIZES) {
+        const minEdge = teams && size < 96 ? Math.min(10, Math.round(10 * (size / 96))) : 10;
+        for (const seed of seeds) {
+          const map = generateMap(seed, teams, size);
+          expect(map.terrain.length).toBe(size * size);
+
+          const bases: Vec[] = teams
+            ? (expect(map.teamBases).toBeDefined(), [...map.teamBases!])
+            : [map.playerBase, map.enemyBase];
+
+          for (const b of bases) {
+            expect(b.x).toBeGreaterThanOrEqual(minEdge);
+            expect(b.y).toBeGreaterThanOrEqual(minEdge);
+            expect(b.x).toBeLessThanOrEqual(size - minEdge);
+            expect(b.y).toBeLessThanOrEqual(size - minEdge);
+          }
+
+          expect(map.mines.length).toBeGreaterThanOrEqual(teams ? 6 : 4);
+          for (const m of map.mines) {
+            expect(m.x).toBeGreaterThanOrEqual(0);
+            expect(m.y).toBeGreaterThanOrEqual(0);
+            expect(m.x + 1).toBeLessThan(size);
+            expect(m.y + 1).toBeLessThan(size);
+            for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+              expect(map.terrain[idx(m.x + dx, m.y + dy, size)]).toBe(T.MINE);
+            }
+          }
+        }
+
+        // Deterministisyys samalla seedillä
+        const a = generateMap(seeds[0]!, teams, size);
+        const b = generateMap(seeds[0]!, teams, size);
+        expect(a).toEqual(b);
+      }
+    });
+
+    it(`${mode}: kaivosten keskimääräinen määrä kasvaa pinta-alan mukana (huge > medium > small)`, () => {
+      const avgMines = (size: number): number => {
+        let total = 0;
+        for (const seed of seeds) total += generateMap(seed, teams, size).mines.length;
+        return total / seeds.length;
+      };
+      const avgSmall = avgMines(MAP_SIZES.small);
+      const avgMedium = avgMines(MAP_SIZES.medium);
+      const avgHuge = avgMines(MAP_SIZES.huge);
+      expect(avgHuge).toBeGreaterThan(avgMedium);
+      expect(avgMedium).toBeGreaterThan(avgSmall);
+    });
+  }
+});
+
+describe('AI vs. AI -ottelut kaikilla karttakoilla (136 -> 72 -> 118 -> 96)', () => {
+  const switchOrder = [MAP_SIZES.huge, MAP_SIZES.small, MAP_SIZES.large, MAP_SIZES.medium];
+
+  it('createShowcase + createAi toimii kokovaihdoissa ilman puskurivirheitä', () => {
+    for (const size of switchOrder) {
+      const seed = `show-${size}`;
+      const match = createShowcase({
+        seed,
+        mapSize: size,
+        forgedStart: false,
+        players: [
+          { faction: 'brute', team: 0, control: 'seat' },
+          { faction: 'noble', team: 1, control: 'seat' },
+        ],
+      });
+      const seat0 = match.seat(0);
+      const seat1 = match.seat(1);
+      const ai0 = createAi({ seed: `${seed}/0`, level: 'normal' });
+      const ai1 = createAi({ seed: `${seed}/1`, level: 'normal' });
+
+      const v0Start = seat0.view();
+      expect(v0Start.mapSize).toBe(size);
+      expect(v0Start.liveTerrain.length).toBe(size * size);
+      expect(v0Start.chart.terrain.length).toBe(size * size);
+      expect(v0Start.chart.seenAt.length).toBe(size * size);
+
+      const omniStart = match.omniscientView(0);
+      expect(omniStart.mapSize).toBe(size);
+      expect(omniStart.liveTerrain.length).toBe(size * size);
+
+      let sawMove = false;
+      for (let t = 0; t < 700; t++) {
+        if (match.over) break;
+        ai0.step(seat0);
+        ai1.step(seat1);
+        match.step();
+        if (!sawMove && t % 20 === 0) {
+          const ov = match.omniscientView(0);
+          if (
+            ov.own.some((u) => u.x !== u.px || u.y !== u.py)
+            || ov.enemies.some((u) => u.x !== u.px || u.y !== u.py)
+          ) {
+            sawMove = true;
+          }
+        }
+      }
+
+      const v0End = seat0.view();
+      const omniEnd = match.omniscientView(0);
+      expect(v0End.mapSize).toBe(size);
+      expect(v0End.liveTerrain.length).toBe(size * size);
+      expect(omniEnd.mapSize).toBe(size);
+      expect(omniEnd.liveTerrain.length).toBe(size * size);
+      expect(sawMove).toBe(true);
+      expect(omniEnd.buildings.length).toBeGreaterThan(0);
+      expect(omniEnd.enemyBuildings.length).toBeGreaterThan(0);
+
+      for (const u of [...omniEnd.own, ...omniEnd.enemies]) {
+        expect(u.x).toBeGreaterThanOrEqual(0);
+        expect(u.y).toBeGreaterThanOrEqual(0);
+        expect(u.x).toBeLessThanOrEqual(size);
+        expect(u.y).toBeLessThanOrEqual(size);
+      }
+
+      if (!match.over) {
+        match.resign(1);
+        match.step();
+      }
+      expect(match.over).toBe(true);
+      const rev = seat0.reveal();
+      expect(rev.mapSize).toBe(size);
+      expect(rev.terrain.length).toBe(size * size);
+    }
+  });
+
+  it('createMatch + createAi toimii kokovaihdoissa 136 -> 72 -> 118 -> 96', () => {
+    for (const size of switchOrder) {
+      const seed = `match-${size}`;
+      const match = createMatch({
+        seed,
+        mapSize: size,
+        players: [
+          { faction: 'noble', team: 0, control: 'seat' },
+          { faction: 'brute', team: 1, control: 'seat' },
+        ],
+      });
+      const seat0 = match.seat(0);
+      const seat1 = match.seat(1);
+      const ai0 = createAi({ seed: `${seed}/0`, level: 'normal' });
+      const ai1 = createAi({ seed: `${seed}/1`, level: 'normal' });
+
+      const startPos = new Map(seat0.view().own.map((u) => [u.id, { x: u.x, y: u.y }]));
+
+      for (let t = 0; t < 650; t++) {
+        if (match.over) break;
+        ai0.step(seat0);
+        ai1.step(seat1);
+        match.step();
+      }
+
+      const v0 = seat0.view();
+      const v1 = seat1.view();
+      expect(v0.mapSize).toBe(size);
+      expect(v1.mapSize).toBe(size);
+      expect(v0.liveTerrain.length).toBe(size * size);
+      expect(v1.liveTerrain.length).toBe(size * size);
+      expect(v0.buildings.length).toBeGreaterThan(0);
+      expect(v1.buildings.length).toBeGreaterThan(0);
+      expect(v0.own.some((u) => {
+        const s = startPos.get(u.id);
+        return s ? Math.hypot(u.x - s.x, u.y - s.y) > 0.5 : true;
+      })).toBe(true);
+
+      if (!match.over) {
+        match.resign(0);
+        match.step();
+      }
+      expect(match.over).toBe(true);
+      const rev = seat0.reveal();
+      expect(rev.mapSize).toBe(size);
+      expect(rev.terrain.length).toBe(size * size);
+    }
+  });
+});
+
+describe('createGame harjoitustilassa eri karttakoilla', () => {
+  it('createGame(seed, brute, 136) ja createGame(seed, noble, 72)', () => {
+    const cases = [
+      { seed: 'prac-huge', faction: 'brute' as const, size: MAP_SIZES.huge },
+      { seed: 'prac-small', faction: 'noble' as const, size: MAP_SIZES.small },
+    ];
+    for (const { seed, faction, size } of cases) {
+      const game = createGame(seed, faction, size);
+      const v0 = game.view();
+      expect(v0.faction).toBe(faction);
+      expect(v0.mapSize).toBe(size);
+      expect(v0.liveTerrain.length).toBe(size * size);
+      expect(v0.chart.terrain.length).toBe(size * size);
+      expect(v0.chart.seenAt.length).toBe(size * size);
+      expect(v0.commander.x).toBeGreaterThanOrEqual(0);
+      expect(v0.commander.x).toBeLessThanOrEqual(size);
+      expect(v0.commander.y).toBeGreaterThanOrEqual(0);
+      expect(v0.commander.y).toBeLessThanOrEqual(size);
+
+      const commander = v0.own.find((u) => u.kind === 'commander');
+      expect(commander).toBeDefined();
+      const target = { x: size / 2, y: size / 2 };
+      const planned = game.planRoute([commander!.id], [target]);
+      expect(planned.length).toBeGreaterThan(0);
+      game.command({ unitIds: [commander!.id], kind: 'move', points: [target], strength: 1 });
+
+      for (let i = 0; i < 60; i++) game.step();
+      const v1 = game.view();
+      expect(v1.tick).toBe(60);
+      expect(v1.mapSize).toBe(size);
+      expect(v1.liveTerrain.length).toBe(size * size);
+      expect(Math.hypot(v1.commander.x - v0.commander.x, v1.commander.y - v0.commander.y)).toBeGreaterThan(1);
+    }
+  });
+});
+
+describe('UI-apufunktiot mukautetuilla karttakoilla (72 ja 136)', () => {
+  it('placementTile rajaa rakennuksen vasemman yläkulman kartan koon mukaan', () => {
+    for (const size of [MAP_SIZES.small, MAP_SIZES.huge]) {
+      expect(placementTile('main', { x: -5, y: -5 }, size)).toEqual({ x: 0, y: 0 });
+      expect(placementTile('main', { x: size + 10, y: size + 10 }, size)).toEqual({ x: size - 3, y: size - 3 });
+      expect(placementTile('farm', { x: size + 5, y: size + 5 }, size)).toEqual({ x: size - 2, y: size - 2 });
+      expect(placementTile('wall', { x: size + 5, y: size + 5 }, size)).toEqual({ x: size - 1, y: size - 1 });
+    }
+    expect(placementTile('main', { x: 120.5, y: 125.5 }, MAP_SIZES.huge)).toEqual({ x: 119, y: 124 });
+  });
+
+  it('clampToMap rajaa pisteet välille [0.5, mapSize - 0.5]', () => {
+    for (const size of [MAP_SIZES.small, MAP_SIZES.huge]) {
+      expect(clampToMap({ x: -10, y: 0 }, size)).toEqual({ x: 0.5, y: 0.5 });
+      expect(clampToMap({ x: size + 10, y: size }, size)).toEqual({ x: size - 0.5, y: size - 0.5 });
+      expect(clampToMap({ x: size - 2, y: 12 }, size)).toEqual({ x: size - 2, y: 12 });
+    }
+  });
+
+  it('nearestResource löytää kaivoksen ja metsän 72×72 ja 136×136 kartoilta', () => {
+    // 136×136: resurssit kaukana oikeassa alakulmassa (> 96)
+    const big = MAP_SIZES.huge;
+    const bigTerrain = new Uint8Array(big * big); // GRASS
+    bigTerrain[idx(124, 120, big)] = T.FOREST;
+    bigTerrain[idx(128, 128, big)] = T.MINE;
+    const bigKnown = {
+      mapSize: big,
+      chart: { terrain: bigTerrain, seenAt: new Int32Array(big * big), marks: new Map(), buildings: new Map(), mines: [] },
+      lights: [],
+      liveTerrain: new Uint8Array(big * big).fill(T.UNKNOWN),
+    };
+    expect(nearestResource(bigKnown, { x: 120.5, y: 120.5 }, 'wood')).toEqual({ x: 124.5, y: 120.5 });
+    expect(nearestResource(bigKnown, { x: 126.5, y: 128.5 }, 'gold')).toEqual({ x: 128.5, y: 128.5 });
+
+    // 72×72: kartan sisällä löytyy, kartan ulkopuolelta palauttaa null
+    const small = MAP_SIZES.small;
+    const smallTerrain = new Uint8Array(small * small);
+    smallTerrain[idx(66, 65, small)] = T.FOREST;
+    smallTerrain[idx(68, 68, small)] = T.MINE;
+    const smallKnown = {
+      chart: { terrain: smallTerrain, seenAt: new Int32Array(small * small), marks: new Map(), buildings: new Map(), mines: [] },
+      lights: [],
+      liveTerrain: new Uint8Array(small * small).fill(T.UNKNOWN),
+    };
+    expect(nearestResource(smallKnown, { x: 64.5, y: 65.5 }, 'wood')).toEqual({ x: 66.5, y: 65.5 });
+    expect(nearestResource(smallKnown, { x: 67.5, y: 68.5 }, 'gold')).toEqual({ x: 68.5, y: 68.5 });
+    expect(nearestResource(smallKnown, { x: 80, y: 80 }, 'gold')).toBeNull();
+  });
+
+  it('clampFocus ja pickFocus kunnioittavat karttakokoa 72 ja 136', () => {
+    expect(clampFocus({ x: 0, y: 100 }, MAP_SIZES.small)).toEqual({ x: 8, y: MAP_SIZES.small - 8 });
+    expect(clampFocus({ x: Number.NaN, y: Number.POSITIVE_INFINITY }, MAP_SIZES.small)).toEqual({ x: 36, y: 36 });
+
+    expect(clampFocus({ x: 125, y: 140 }, MAP_SIZES.huge)).toEqual({ x: 125, y: MAP_SIZES.huge - 8 });
+    expect(clampFocus({ x: Number.NaN, y: Number.NEGATIVE_INFINITY }, MAP_SIZES.huge)).toEqual({ x: 68, y: 68 });
+
+    const makeEmptyView = (size: number, o: Partial<GameView> = {}): GameView => {
+      const terrain = new Uint8Array(size * size);
+      return {
+        tick: 100, mapSize: size, result: null, base: { x: 20, y: 20 }, faction: 'brute', enemyFaction: 'noble',
+        resources: { gold: 400, wood: 200, foodUsed: 0, foodCap: 10 },
+        upgrades: { weapons: 0, armor: 0 },
+        buildings: [], mines: [], commander: { x: 20, y: 20 }, commandAreas: [],
+        chart: { terrain, seenAt: new Int32Array(size * size), marks: new Map(), buildings: new Map(), mines: [] },
+        chartVersion: 1, lights: [], liveTerrain: terrain, liveTerrainVersion: 1,
+        own: [], ally: null, allyUnits: [], allyBuildings: [], spectating: false,
+        enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],
+        ...o,
+      };
+    };
+
+    const farHit: HitView = { kind: 'cannon', from: { x: 122, y: 124 }, to: { x: 124, y: 126 }, splash: 2 };
+    const hugeView = makeEmptyView(MAP_SIZES.huge, { hits: [farHit] });
+    const hugeFocus = pickFocus(hugeView, 'full');
+    expect(hugeFocus.x).toBeCloseTo(123, 1);
+    expect(hugeFocus.y).toBeCloseTo(125, 1);
+
+    // Myös silloin kun mapSize puuttuu näkymästä, pickFocus päättelee sen chart.terrain-taulukosta
+    const hugeInferred: GameView = { ...hugeView, mapSize: undefined };
+    expect(pickFocus(hugeInferred, 'full')).toEqual(hugeFocus);
+
+    const edgeBuilding: BuildingView = {
+      id: 1, kind: 'main', x: 66, y: 66, size: 3, hp: 300, maxHp: 300, progress: 1, builders: 0, queue: [],
+    };
+    const smallView = makeEmptyView(MAP_SIZES.small, { buildings: [edgeBuilding] });
+    expect(pickFocus(smallView, 'full')).toEqual({ x: MAP_SIZES.small - 8, y: MAP_SIZES.small - 8 });
+  });
+});
