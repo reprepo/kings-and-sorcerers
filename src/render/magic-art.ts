@@ -91,13 +91,23 @@ export function drawIcon(c: Ctx, what: MagicIcon): void {
     }
     c.restore();
     if (strong) for (const [x, y, r] of [[34, 42, 11], [96, 52, 9], [84, 96, 8]]) p.shape(star(x, y, 4, r, r * 0.26), '#ffffff', 0, INK, 0);
-  } else if (what === 'fireball') { // tulinen pallo ja leimuavat kielet
-    seal(p, '#9b2b18', '#ffd27a');
-    glow(c, 64, 68, 48, '255,156,48', 0.85);
-    p.shape([[64, 16], [78, 34], [94, 28], [92, 50], [104, 66], [94, 88], [78, 102], [50, 102], [34, 88], [24, 66], [36, 48], [34, 28], [50, 36]], '#ea5b1b', 4.5, '#4d160b', 0.3);
-    p.shape([[64, 30], [76, 48], [86, 62], [82, 82], [64, 92], [46, 82], [42, 62], [52, 48]], '#fba82c', 0, INK, 0.2);
-    p.oval(64, 70, 17, 17, '#fff3bf');
-    for (const [x, y, r] of [[34, 36, 8], [96, 38, 7]]) p.shape(star(x, y, 4, r, r * 0.3), '#fff6d0', 0, INK, 0);
+  } else if (what === 'fireball') { // hehkuva tulipallo sinetissä
+    seal(p, '#5e140a', '#ffd27a');
+    c.save(); c.beginPath(); c.arc(64, 64, 46, 0, 7); c.clip();
+    glow(c, 64, 68, 46, '248,108,22', 0.95);
+    glow(c, 58, 52, 32, '232,68,12', 0.75);
+    glow(c, 74, 56, 28, '255,134,24', 0.7);
+    const f1 = c.createRadialGradient(64, 72, 6, 64, 62, 42);
+    f1.addColorStop(0, '#fffce0'); f1.addColorStop(0.32, '#ffd354'); f1.addColorStop(0.68, '#f06214'); f1.addColorStop(1, 'rgba(140,20,4,0)');
+    c.fillStyle = f1; c.beginPath();
+    [[64, 16], [76, 36], [90, 28], [88, 52], [98, 68], [88, 92], [64, 102], [40, 92], [30, 68], [40, 50], [38, 28], [52, 36]].forEach(([x, y], i, a) => {
+      const [nx, ny] = a[(i + 1) % a.length];
+      if (i === 0) c.moveTo((x + nx) / 2, (y + ny) / 2); else c.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
+    });
+    c.closePath(); c.fill();
+    glow(c, 64, 72, 22, '255,252,220', 0.95);
+    for (const [x, y, r] of [[38, 36, 6], [90, 38, 5], [46, 26, 4]]) glow(c, x, y, r, '255,232,160', 0.9);
+    c.restore();
   } else if (what === 'quill') {
     p.within([[34, 92], [36, 62], [52, 36], [78, 16], [112, 6], [110, 36], [94, 66], [68, 86], [46, 96]], '#fbf5e2', 6, () => p.shape([[88, 0], [128, 0], [128, 50], [104, 44]], '#3f74bd', 0, INK, 0.3), 0.65);
     p.line([[12, 120], [34, 96], [62, 64], [98, 22]], 6.5); for (const [x, y, u, v] of [[48, 80, 70, 78], [62, 64, 86, 58], [76, 47, 98, 38]]) p.line([[x, y], [u, v]], 3.4);

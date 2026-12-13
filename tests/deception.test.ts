@@ -227,14 +227,14 @@ describe('tulipallo', () => {
     expect(mole.hp).toBe(before.mole);
   });
 
-  it('nopea yksikkö voi väistää lentävän tulipallon liikkumalla pois pisteestä ennen osumaa', () => {
+  it('nopea yksikkö voi väistää lentävän tulipallon liikkumalla pois räjähdysalueelta ennen osumaa', () => {
     const a = duel(), at = { x: 70.5, y: 74.5 }, m = mage(a, 70.5, 81.0, 100);
-    const runner = a.put(0, 'cavalry', at.x, at.y);
+    const runner = a.put(0, 'cavalry', at.x - 1.2, at.y); // räjähdyssäteen (2) sisällä
     runner.stance = 'dontAttack'; a.foe.king.stance = 'dontAttack';
     const hp0 = runner.hp;
     fireball(a, m, at);
     a.run(1);
-    // Ratsumies juoksee pois heti laukaisun jälkeen ennen osumaa
+    // Ratsumies juoksee pois heti laukaisun jälkeen ennen nopean panoksen osumaa
     receiveOrder(a.w, runner, makeOrder(a.w, 0, { unitIds: [runner.id], kind: 'move', points: [{ x: 60.5, y: 74.5 }], strength: 3 }, [runner], a.w.ground[0].slice()));
     a.run(2 * TPS);
     expect(runner.hp).toBe(hp0);

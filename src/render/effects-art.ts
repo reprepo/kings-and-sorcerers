@@ -41,15 +41,103 @@ export function drawBall(c: Ctx, what: 'cannon' | 'stone' | 'bomb'): void { // 6
   p.oval(32, 36, R, R, '#3c3b42', 4); p.oval(32 + R * 0.28, 36 + R * 0.3, R * 0.55, R * 0.5, '#2c2a30'); p.oval(32 - R * 0.36, 36 - R * 0.36, R * 0.26, R * 0.2, '#e8edf0');
   if (what === 'bomb') p.line([[16, 38], [32, 43], [48, 38]], 4, '#c8432e');
 }
-/** Lentävä tulipallo oikealle, pää kohdassa 66, 32. */
-export function drawFireball(c: Ctx): void { // 96 x 64
-  const g = c.createRadialGradient(66, 32, 4, 66, 32, 30);
-  g.addColorStop(0, 'rgba(255,214,96,.9)'); g.addColorStop(0.5, 'rgba(244,104,28,.55)'); g.addColorStop(1, 'rgba(220,60,16,0)');
-  c.fillStyle = g; c.fillRect(32, 0, 64, 64);
-  const p = new Pen(c, 825, '#5b1f0e', 0.6);
-  p.shape([[4, 34], [24, 21], [16, 15], [46, 13], [68, 12], [86, 22], [90, 32], [86, 42], [68, 52], [46, 51], [18, 49], [28, 41]], '#e4541f', 3.6, '#5b1f0e', 0);
-  p.shape([[24, 32], [46, 20], [68, 18], [82, 26], [83, 32], [82, 38], [68, 46], [46, 44]], '#fba62f', 0, INK, 0);
-  p.oval(67, 32, 12, 10, '#fff4c4');
+/** Pehmeä hehkuva ympyrä. */
+function rad(c: Ctx, x: number, y: number, r: number, stops: readonly [number, string][]): void {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  for (const [k, col] of stops) g.addColorStop(k, col);
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+}
+/** Lentävä realistinen tulipallo oikealle, pää kohdassa 116, 48. Kolme elävää liekkikehystä. */
+export function drawFireball(c: Ctx, v: number): void { // 160 x 96
+  const r = rand(825 + v * 17);
+  // Lämpöhohde pään ympärillä ja pitkä pyrstöhehku
+  rad(c, 114, 48, 44, [[0, 'rgba(255,155,40,.65)'], [0.42, 'rgba(235,68,12,.34)'], [0.75, 'rgba(170,24,4,.12)'], [1, 'rgba(140,12,0,0)']]);
+  c.save(); c.translate(78, 48); c.scale(2.1, 0.72);
+  rad(c, 0, 0, 34, [[0, 'rgba(245,88,16,.48)'], [0.55, 'rgba(190,34,6,.22)'], [1, 'rgba(120,10,0,0)']]);
+  c.restore();
+
+  // Pehmeät, taaksepäin repeytyvät liekkikielet (tummanpunainen -> kirkas oranssi)
+  for (let i = 0; i < 9; i++) {
+    const k = i / 8, x = 22 + k * 90 + (r() - 0.5) * 8;
+    const spread = (1 - k * 0.65) * 15, y = 48 + (r() - 0.5) * 2 * spread;
+    const rx = 14 + (1 - k * 0.4) * 18 + r() * 8, ry = 6 + k * 9 + r() * 5;
+    c.save(); c.translate(x, y); c.rotate((48 - y) * 0.015 + (r() - 0.5) * 0.25); c.scale(rx / 20, ry / 20);
+    rad(c, 0, 0, 20, k > 0.55
+      ? [[0, 'rgba(255,175,46,.82)'], [0.45, 'rgba(238,76,12,.68)'], [0.8, 'rgba(155,22,4,.32)'], [1, 'rgba(90,8,0,0)']]
+      : [[0, 'rgba(235,88,14,.62)'], [0.5, 'rgba(175,28,6,.42)'], [0.85, 'rgba(95,12,4,.16)'], [1, 'rgba(60,8,4,0)']]);
+    c.restore();
+  }
+
+  // Terävämpi, pyörteinen liekkirunko
+  const flame = (len: number, w: number, shift: number): Pt[] => {
+    const pts: Pt[] = [[138 - shift, 48]];
+    for (let i = 1; i <= 7; i++) {
+      const k = i / 7, x = 136 - shift - k * len;
+      const env = Math.sin(Math.pow(k, 0.55) * Math.PI) * w * (1 - 0.25 * k);
+      pts.push([x, 48 - env - (r() - 0.35) * w * 0.45]);
+    }
+    pts.push([136 - shift - len - 8, 48 + (r() - 0.5) * 10]);
+    for (let i = 7; i >= 1; i--) {
+      const k = i / 7, x = 136 - shift - k * len;
+      const env = Math.sin(Math.pow(k, 0.55) * Math.PI) * w * (1 - 0.25 * k);
+      pts.push([x, 48 + env + (r() - 0.35) * w * 0.45]);
+    }
+    return pts;
+  };
+  const fillFlame = (pts: Pt[], stops: readonly [number, string][]): void => {
+    const g = c.createLinearGradient(16, 48, 138, 48);
+    for (const [k, col] of stops) g.addColorStop(k, col);
+    c.fillStyle = g; c.beginPath();
+    pts.forEach(([x, y], i) => {
+      const [nx, ny] = pts[(i + 1) % pts.length], mx = (x + nx) / 2, my = (y + ny) / 2;
+      if (i === 0) c.moveTo(mx, my); else c.quadraticCurveTo(x, y, mx, my);
+    });
+    c.closePath(); c.fill();
+  };
+  fillFlame(flame(114, 21, 0), [[0, 'rgba(130,18,4,0)'], [0.22, 'rgba(195,36,6,.72)'], [0.62, 'rgba(245,96,16,.92)'], [0.9, 'rgba(255,168,38,.95)'], [1, 'rgba(255,216,105,.9)']]);
+  fillFlame(flame(76, 13, 3), [[0, 'rgba(240,86,12,0)'], [0.3, 'rgba(255,148,26,.85)'], [0.72, 'rgba(255,214,82,.96)'], [1, 'rgba(255,248,205,.98)']]);
+
+  // Valkohehkuinen ydin ja etureunan kirkas paineaalto
+  c.save(); c.translate(117, 48); c.scale(1.25, 0.92);
+  rad(c, 0, 0, 17, [[0, 'rgba(255,255,250,1)'], [0.38, 'rgba(255,246,196,.95)'], [0.7, 'rgba(255,186,54,.65)'], [1, 'rgba(255,110,16,0)']]);
+  c.restore();
+
+  // Irtoavia hehkuvia kipinöitä vanassa
+  for (let i = 0; i < 11; i++) {
+    const x = 14 + r() * 94, y = 48 + (r() - 0.5) * 44, sz = 1.4 + r() * 2.4;
+    rad(c, x, y, sz * 2.1, [[0, '#fff7d4'], [0.45, 'rgba(255,156,36,.85)'], [1, 'rgba(255,80,10,0)']]);
+  }
+}
+/** Tulipallon realistinen, pyörteinen räjähdyspilvi (ilman sarjakuvamaista ääriviivaa). */
+export function drawFireBlast(c: Ctx, v: number): void { // 256 x 256
+  const r = rand(860 + v * 31);
+  // Laaja ulkohohde
+  rad(c, 128, 128, 124, [[0, 'rgba(255,142,36,.85)'], [0.42, 'rgba(224,58,10,.55)'], [0.75, 'rgba(130,18,4,.22)'], [1, 'rgba(70,10,4,0)']]);
+  // Tummanpunaiset ja savuiset ulkoliekit
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + (r() - 0.5) * 0.3, d = 38 + r() * 44, rad0 = 28 + r() * 26;
+    const x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d;
+    rad(c, x, y, rad0, [[0, 'rgba(248,112,20,.82)'], [0.48, 'rgba(196,38,8,.68)'], [0.8, 'rgba(92,18,8,.38)'], [1, 'rgba(42,14,10,0)']]);
+  }
+  // Kuumat oranssinkultaiset pyörteet
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + r() * 0.5, d = 14 + r() * 34, rad0 = 22 + r() * 20;
+    const x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d;
+    rad(c, x, y, rad0, [[0, 'rgba(255,244,175,.95)'], [0.4, 'rgba(255,172,38,.88)'], [0.78, 'rgba(225,68,12,.45)'], [1, 'rgba(160,24,4,0)']]);
+  }
+  // Hehkuva ydin ja ulospäin syöksyviä liekkisäteitä
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + r() * 0.4, len = 58 + r() * 46;
+    c.save(); c.translate(128, 128); c.rotate(a); c.scale(len / 24, 0.35 + r() * 0.25);
+    rad(c, 12, 0, 24, [[0, 'rgba(255,230,130,.75)'], [0.5, 'rgba(255,112,22,.42)'], [1, 'rgba(200,30,4,0)']]);
+    c.restore();
+  }
+  rad(c, 128, 128, 52, [[0, 'rgba(255,255,252,1)'], [0.35, 'rgba(255,245,190,.96)'], [0.72, 'rgba(255,172,42,.62)'], [1, 'rgba(240,80,10,0)']]);
+  // Sinkoilevia kipinöitä
+  for (let i = 0; i < 18; i++) {
+    const a = r() * Math.PI * 2, d = 48 + r() * 68, sz = 1.8 + r() * 2.8;
+    rad(c, 128 + Math.cos(a) * d, 128 + Math.sin(a) * d, sz * 2, [[0, '#fffbe0'], [0.45, 'rgba(255,160,34,.85)'], [1, 'rgba(255,70,10,0)']]);
+  }
 }
 /** Tykin suuliekki oikealle, suu kohdassa 8, 40. */
 export function drawMuzzle(c: Ctx): void { // 112 x 80

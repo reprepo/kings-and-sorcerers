@@ -20,7 +20,7 @@ import * as t from './towers';
 import { drawTroop, type Troop } from './troops';
 import * as w from './workshops';
 
-export const TREES = 6, MOUNTAINS = 5, HOUSES = 4, TUFTS = 3, WAVES = 2, DASHES = 3, TRAILS = 3, BLASTS = 2;
+export const TREES = 6, MOUNTAINS = 5, HOUSES = 4, TUFTS = 3, WAVES = 2, DASHES = 3, TRAILS = 3, BLASTS = 2, FIREBALLS = 3;
 
 type Look = d.Look;
 export type UnitLook = d.UnitLook;
@@ -46,7 +46,7 @@ export type ArtName =
   | 'spark' | 'magic.bolt' | 'magic.flash' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
   | 'smoke' | 'dust' | `flame.${number}` | 'ring.building'
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
-  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | 'shot.fireball' | `blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
+  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
   | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'white' | 'shadow';
 export type GroundName = 'ground.parchment' | 'ground.grass' | 'ground.water';
@@ -173,11 +173,12 @@ def('ring', 128, 80, 1, 64, 40, 1.35, d.drawRing);
 def('badge.mask', 64, 64, 1, 32, 32, 0.55, e.drawMask);
 times(TRAILS, (i) => def(`trail.${i}`, 112, 72, 1, 56, 38, 1.5, (c) => e.drawTrail(c, i)));
 times(BLASTS, (i) => def(`blast.${i}`, 192, 192, 1, 96, 96, 2, (c) => e.drawBlast(c, i)));
+times(BLASTS, (i) => def(`fire.blast.${i}`, 256, 256, 1, 128, 128, 2.35, (c) => e.drawFireBlast(c, i)));
 def('clods', 192, 144, 1, 96, 120, 2, e.drawClods);
 def('scorch', 192, 128, 0.7, 96, 64, 2, e.drawScorch);
 def('muzzle', 112, 80, 1, 8, 40, 1.1, e.drawMuzzle);
 for (const b of ['cannon', 'stone', 'bomb'] as const) def(`shot.${b}`, 64, 64, 1, 32, 36, b === 'stone' ? 0.72 : 0.6, (c) => e.drawBall(c, b));
-def('shot.fireball', 96, 64, 1, 66, 32, 1.05, e.drawFireball);
+times(FIREBALLS, (i) => def(`shot.fireball.${i}`, 160, 96, 1, 116, 48, 1.55, (c) => e.drawFireball(c, i)));
 for (const b of ['question', 'scroll', 'stop'] as const) def(`badge.${b}`, 64, 64, 1, 32, 32, 0.55, (c) => d.drawBadge(c, b));
 def('arrow', 96, 24, 1, 48, 12, 0.95, d.drawArrow);
 def('impact', 96, 96, 1, 48, 48, 0.9, d.drawImpact);
