@@ -7,8 +7,8 @@ import { goHome, halt, lookAround, stampBuildings } from './movement';
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
-import { flies, isArmed } from './units';
-import { dist, knowsGround, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
+import { canAttackGround, flies, isArmed } from './units';
+import { dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt } from './workers';
 
 /** Hallittu joukko ei tottele omistajaansa, mutta tämä luulee sen saaneen käskyn. Siksi käsky menee varjolle.
@@ -18,7 +18,7 @@ const redirected = (u: Unit, order: Order): Unit => (u.thrall && order.by !== u.
 /** Käskyn saaja sellaisena kuin käskijä sen tuntee. */
 export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 
-type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line'> & { kind: CommandSpec['kind'] };
+type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line'> & { kind: CommandSpec['kind'] };
 
 /** Työkäskyn kohde. null = käsky ei tarkoita mitään. Loitsun paikan täyttää belief: se on kohteen paikka pelaajan tiedon mukaan. */
 export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
@@ -75,6 +75,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
     };
     if (one.kind === 'cast') step.spell = one.spell;
     if (one.fight !== undefined) step.fight = one.fight;
+    if (one.kind === 'attack' && one.ground) step.ground = true;
     if (work?.gather) step.gather = work.gather;
     if (work?.site) step.site = work.site;
     if (work?.tiles) step.tiles = work.tiles;
@@ -265,10 +266,14 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     points.push(vec(spot));
   } else points.push(vec(slot));
   const areaCenter = step.line ? slot : center;
+  const ground = step.kind === 'attack' && step.ground === true && canAttackGround(u.kind);
+  const tile = tileOf(areaCenter, w.mapSize);
+  const groundTree = ground && u.kind === 'catapult' && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
   u.active = {
     seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
     points, leg: 0, strength: step.strength, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
     home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: step.targetId,
+    ...(ground ? { ground: true } : {}), ...(groundTree ? { groundTree: true } : {}),
   };
   // M.O.L.E lähtee hyökkäykseen maan alle, ellei käsketty muuta tai kohde ole jo vieressä.
   if (u.kind === 'mole' && step.kind === 'attack' && !step.surface && !u.burrowed && (points.length > 1 || dist(u, areaCenter) > ATTACK_AREA_RADIUS)) {

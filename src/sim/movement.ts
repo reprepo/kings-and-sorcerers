@@ -220,6 +220,11 @@ export function followOrder(w: World, u: Unit): void {
   if (!follow(w, u)) return;
   if (u.cut) { block(u); return; }
   if (!last) { a.leg++; return; }
+  if (a.ground) {
+    const weapon = STATS[u.kind].weapon, d = dist(u, a.center);
+    if (weapon && d <= weapon.range && d >= weapon.minRange) { a.onsite = true; halt(u); return; }
+    if (weapon && d > weapon.range) { block(u); return; }
+  }
   if (u.partial && trustsMap(u.kind) && dist(u, goal) > 4) { block(u); return; }
   // Hyökkäys- ja fight-käsky päättyvät vasta, kun alueella ei enää ole ketään: kohteen nähnyt yksikkö ei tule tänne.
   if (a.kind === 'attack' || u.current?.fight) {

@@ -21,6 +21,7 @@ export interface Overlay {
   queued: { at: Vec; kind: QueueStep['kind']; fight?: boolean }[]; // Shift pohjassa kerätyt vaiheet, joita ei ole vielä lähetetty
   hover: Vec | null;                             // hiiren kohta ruutuina
   aim: null | 'move' | 'attack' | 'fight';       // tähdättävä käsky
+  aimSplash?: number;                            // räjähdyssäde ruutuina, kun tähdätään katapultilla maahan
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
   formation?: { kind: 'move' | 'attack' | 'fight'; curve: Vec[]; slots: Vec[] } | null; // vedetyn muodostelman viiva ja yksikköpaikat
   flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
@@ -87,6 +88,7 @@ export class Renderer {
     this.units = new UnitLayer(art);
     this.buildings = new BuildingLayer(art, this.units.live);
     this.units.onBuildingHit = (at, when, strict) => this.buildings.hit(at, when, strict);
+    this.units.onTreeHit = (at, radius, when) => this.liveFeatures.shakeTrees(at, radius, when);
     this.units.towerTop = (from, to) => this.buildings.towerTop(from, to);
     this.trails = new TrailLayer(art);
     this.orders = new OrderLayer(art);
@@ -297,7 +299,7 @@ export class Renderer {
     const inkMoved = this.progress.frame(now).length > 0;
     const lightMoved = this.light.update(view.lights, a, !!truth || this.fullLight);
     this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved);
-    this.liveFeatures.frame(this.light, lightMoved, null, false);
+    this.liveFeatures.frame(this.light, lightMoved, null, false, now);
 
     this.buildings.faction = view.faction;
     this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView);

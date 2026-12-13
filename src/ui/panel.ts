@@ -1,12 +1,12 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
-import { BUILDINGS } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS } from '../sim/data';
 import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
 import { button, h, setAttr, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { buildingPicture } from './icons';
-import { isSoldier, KIND_ORDER, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
+import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
 import { HIDDEN_TEXT } from './magic';
 import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent, UNIT_HELP } from './names';
@@ -317,6 +317,18 @@ export class Panel {
     const down = s.burrow.onWayOn + s.burrow.onWayOff;
     this.burrow.classList.toggle('tulossa', down > 0);
     setText(this.burrowState, down ? 'käsky matkalla' : s.burrow.tally === 'some' ? `maan alla ${s.burrow.count} / ${s.burrow.of}` : '');
+    const groundOnly = groundSplashOf(units) !== null;
+    const hasGround = groundOnly || units.some((u) => canAttackGround(u.kind));
+    const attackLabel = groundOnly ? 'Ammu kohtaan' : 'Hyökkää alueelle';
+    const attackTitle = groundOnly
+      ? (units.some((u) => u.kind === 'catapult')
+        ? `Klikkaa sitten kartalta kohta tai kohde. Katapultti tulittaa kohtaa ja kaataa puun ${CATAPULT_TREE_HITS} osumalla. Pikanäppäin A.`
+        : 'Klikkaa sitten kartalta kohta tai kohde. Pommittaa valittua kohtaa jatkuvasti. Pikanäppäin A.')
+      : hasGround
+        ? 'Klikkaa sitten kartalta alue. Joukot hyökkäävät alueelle, ja aluevahinkojoukot ampuvat valittuun kohtaan. Pikanäppäin A.'
+        : 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun. Pikanäppäin A.';
+    setText(this.aims.attack.firstElementChild!, attackLabel);
+    setAttr(this.aims.attack, 'title', attackTitle);
     for (const [k, b] of Object.entries(this.aims)) {
       show(b, k === 'move' || fighters);
       setAttr(b, 'aria-pressed', String(aim === k));

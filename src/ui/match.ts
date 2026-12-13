@@ -3,7 +3,7 @@ import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
-import { BUILDINGS, FOOD_MAX } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RouteView, type SpellKind, type Strength, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
@@ -16,7 +16,7 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { LetterMode } from './letter-mode';
 import {
-  advance, allSoldiers, applySelection, buildCommand, canHit, clampToMap, idleUnits, isArmed, isCommandable, isLeader, nearestLeader, nextBurrow, nextFight,
+  advance, allSoldiers, applySelection, buildCommand, canAttackGround, canHit, clampToMap, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, nearestLeader, nextBurrow, nextFight,
   nextIdle, nextLeader, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -237,7 +237,8 @@ export class Match {
     this.overlay.selectedBuilding = this.building;
     this.overlay.selectedMine = this.mine;
     const queued: RouteView['stops'] = this.collected.map(({ intent: i }) =>
-      (i.type === 'fight' ? { at: stepPlace(i), kind: 'move', fight: true } : { at: stepPlace(i), kind: i.type }));
+      (i.type === 'fight' ? { at: stepPlace(i), kind: 'move', fight: true }
+        : { at: stepPlace(i), kind: i.type, ...(i.type === 'attack' && i.ground ? { ground: true } : {}) }));
     this.overlay.queued = queued;
     const { own, buildings, resources, upgrades } = this.view, left = unreserved(resources, this.collected);
     const town = this.selectedBuilding(), chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
@@ -260,7 +261,7 @@ export class Match {
     else this.hud.setGuide(this.placing === 'wall' ? 'Paina hiiri pohjaan, vedä muuri ja päästä irti.'
       : this.placing ? `Klikkaa karttaa: minne ${BUILDING_NAMES[this.placing].toLowerCase()} rakennetaan?`
       : this.picking ? (this.picking.type === 'cast' ? castGuide(this.picking.spell) : 'Klikkaa vaurioitunutta omaa rakennusta.')
-      : this.overlay.aim && AIM_TEXT[this.overlay.aim]);
+      : this.overlay.aim && this.aimGuide(this.overlay.aim, units));
     this.hud.update(this.view);
     this.host.classList.toggle('tahtays', this.overlay.aim !== null || this.placing !== null || this.picking !== null || this.editor !== null);
   }
@@ -1020,10 +1021,30 @@ export class Match {
       return;
     }
     const job = mode === 'smart' && !foe ? this.jobAt(at) : null;
-    if (!job) this.issue(type === 'attack' ? { type, at, ...(foe ? { targetId: foe.id } : {}) } : { type, at }, shift);
+    if (!job) {
+      if (type !== 'attack') this.issue({ type, at }, shift);
+      else if (foe) this.issue({ type, at, targetId: foe.id }, shift);
+      else {
+        const units = this.units();
+        if (mode === 'attack' && units.some((u) => canAttackGround(u.kind))) {
+          const snap = resourceAt(this.view, at) === 'wood' && units.some((u) => u.kind === 'catapult');
+          const target = snap ? { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 } : at;
+          this.issue({ type, at: target, ground: true }, shift);
+        } else this.issue({ type, at }, shift);
+      }
+    }
     else if ('site' in job) this.issue({ type: 'assist', buildingId: job.site.id, at: footprintCenter(job.site) }, shift, true);
     else if ('damaged' in job) this.issue({ type: 'repair', buildingId: job.damaged.id, at: footprintCenter(job.damaged) }, shift, true);
     else this.issue({ type: 'gather', what: job.what, at: { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 } }, shift, true);
+  }
+
+  private aimGuide(aim: Exclude<Aim, null>, units: readonly OwnView[]): string {
+    if (aim === 'attack' && groundSplashOf(units) !== null) {
+      return units.some((u) => u.kind === 'catapult')
+        ? `Klikkaa karttaa: mihin kohtaan ammutaan? (Katapultti kaataa puun ${CATAPULT_TREE_HITS} osumalla)`
+        : 'Klikkaa karttaa: mihin kohtaan ammutaan?';
+    }
+    return AIM_TEXT[aim];
   }
 
   // ---- Kamera ja hiiren teksti ----
@@ -1043,13 +1064,15 @@ export class Match {
     const lines: CursorLine[] = [];
     if (this.editor && !this.menuOpen) {
       this.renderer.aimSpell(null);
+      this.overlay.aimSplash = undefined;
       this.placeCursor(this.editor.frame(this.input.x, this.input.y, this.input.hover));
       return;
     }
     const verdict = this.input.hover && !this.menuOpen && !this.ended ? this.judge(this.input.x, this.input.y) : null;
     this.renderer.aimSpell(verdict?.aim ?? null);
     if (verdict) lines.push(...verdict.lines.map((l) => ({ text: l.text, cls: l.bad ? 'attack' : this.picking?.type === 'cast' ? 'loitsu' : 'rakennus' })));
-    const armed = recipients(this.units(), 'attack').length > 0;
+    const units = this.units(), armed = recipients(units, 'attack').length > 0;
+    this.overlay.aimSplash = undefined;
     if (!this.ended && !this.menuOpen && this.input.hover) {
       if (this.dragLine) {
         const n = this.overlay.formation?.slots.length || recipients(this.units(), this.dragLine.mode).length;
@@ -1060,7 +1083,10 @@ export class Match {
         return;
       }
       const { aim } = this.overlay;
-      if (aim) lines.push({ text: { move: 'Liiku', attack: 'Hyökkää alueelle', fight: 'Fight' }[aim], cls: aim });
+      const foe = armed && !this.placing && !this.picking && (!aim || aim === 'attack') ? this.foeAt(this.input.x, this.input.y) : null;
+      const splash = aim === 'attack' && !foe ? groundSplashOf(units) : null;
+      if (splash !== null) this.overlay.aimSplash = splash;
+      if (aim) lines.push({ text: { move: 'Liiku', attack: splash !== null ? 'Ammu kohtaan' : 'Hyökkää alueelle', fight: 'Fight' }[aim], cls: aim });
       if (this.placing) lines.push({ text: BUILDING_NAMES[this.placing], cls: 'rakennus' });
       const plan = this.placing && this.line;
       if (plan && !plan.free && plan.tiles.every((t) => t.result === plan.tiles[0]!.result)) lines.push({ text: this.placeFail(plan.tiles[0]!), cls: 'attack' });
@@ -1070,7 +1096,6 @@ export class Match {
         if (n < plan.free) lines.push({ text: `Varat eivät riitä koko matkalle (${plan.free} palaa)`, cls: 'attack' });
       }
       if (!aim && !this.placing && !this.picking && this.selected.size) {
-        const foe = armed ? this.foeAt(this.input.x, this.input.y) : null;
         const friend = foe ? null : this.friendlyAt(this.input.x, this.input.y);
         if (friend) {
           lines.push({ text: `Oikea klikkaus: seuraa ${friend.ally ? 'liittolaisen ' : ''}${KIND_NAMES[friend.kind][1]}`, cls: '' });
@@ -1078,7 +1103,7 @@ export class Match {
           // Metsää on kaikkialla, joten siitä ei muistuteta.
           const pos = this.renderer.screenToTile(this.input.x, this.input.y);
           const job = this.jobAt(pos);
-          const idle = this.units().some((u) => isBuilder(u.kind) && !u.thrall && u.job !== 'build');
+          const idle = units.some((u) => isBuilder(u.kind) && !u.thrall && u.job !== 'build');
           if (job && 'what' in job && job.what === 'gold') {
             const m = mineAt(this.view.mines, pos);
             if (m && m.gold <= 0) lines.push({ text: 'Kultakaivos on tyhjä', cls: 'attack' });
@@ -1090,11 +1115,8 @@ export class Match {
           }
         }
       }
-      if (armed && !this.placing && !this.picking && (!aim || aim === 'attack')) {
-        const foe = this.foeAt(this.input.x, this.input.y);
-        if (foe?.building) lines.push({ text: `Vihollisen ${BUILDING_NAMES[foe.building].toLowerCase()}`, cls: 'attack' });
-        else if (foe?.unit && !this.units().some((u) => canHit(u.kind, foe.unit!))) lines.push({ text: 'Vain jousimiehet osuvat lentävään', cls: 'attack' });
-      }
+      if (foe?.building) lines.push({ text: `Vihollisen ${BUILDING_NAMES[foe.building].toLowerCase()}`, cls: 'attack' });
+      else if (foe?.unit && !units.some((u) => canHit(u.kind, foe.unit!))) lines.push({ text: 'Vain jousimiehet osuvat lentävään', cls: 'attack' });
       if (this.unreachable) lines.push({ text: 'Kartan mukaan tänne ei pääse', cls: '' });
       const n = this.collected.length;
       if (n) lines.push({ text: `${n} ${n === 1 ? 'käsky' : 'käskyä'} jonoon. Lähtee, kun päästät Shiftin.`, cls: 'reitti' });

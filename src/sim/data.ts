@@ -116,3 +116,7 @@ export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 20 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15 };
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
+/** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
+export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4 };
+/** Montako katapultin osumaa tarvitaan yhden puuruudun raivaamiseen. */
+export const CATAPULT_TREE_HITS = 3;

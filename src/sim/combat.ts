@@ -1,14 +1,14 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
-import { isBuildingUpgrade } from './data';
+import { BUILDINGS, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { findPath, lineClear } from './path';
-import { ATTACK_AREA_RADIUS, TPS, mapSizeOf, type Vec } from './types';
+import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type Vec } from './types';
 import { STATS, TOWERS, isArmed, sketches, wayOf } from './units';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot } from './places';
 import { digAttack } from './special';
-import { canAim, fire, looksArmed, noticeable } from './weapons';
-import { dist, hostile, spared, veiled, vec, type Building, type Unit, type World } from './world';
+import { canAim, fire, fireAt, looksArmed, noticeable } from './weapons';
+import { dist, hostile, spared, tileOf, veiled, vec, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat, pitkän kantaman ase kantamansa päästä
 const ASSIST_RADIUS = 5;              // näin lähellä olevaa omaa autetaan
@@ -52,6 +52,7 @@ export function fightStep(w: World, u: Unit): boolean {
   if (!isArmed(u.kind)) return false;
   if (u.burrowed) return digAttack(w, u);
   const a = u.active;
+  if (a?.ground) return groundAttackStep(w, u);
   if (a && a.kind === 'attack' && !a.onsite && a.leg === a.points.length - 1 && dist(u, a.center) <= ATTACK_AREA_RADIUS) a.onsite = true;
 
   // Katapultti ja jätti käyvät ensin käsketyn rakennuksen kimppuun.
@@ -213,6 +214,48 @@ function strike(w: World, u: Unit, t: Unit | Building): void {
   fire(w, u, u, weapon, w.players[u.owner].power[u.kind].damage, t);
 }
 
+function strikePoint(w: World, u: Unit, at: Vec): void {
+  if (u.cool > 0) return;
+  const weapon = STATS[u.kind].weapon!;
+  u.cool = weapon.cooldown;
+  u.cloakUntil = 0;
+  fireAt(w, u, u, weapon, w.players[u.owner].power[u.kind].damage, at);
+}
+
+/** Näkeekö yksikkö tai oma joukko/rakennus kohdepisteen. */
+function canSeePoint(w: World, u: Unit, at: Vec): boolean {
+  if (dist(u, at) <= STATS[u.kind].sight - 0.5) return true;
+  for (const f of w.units) if (f !== u && f.team === u.team && !f.dead && dist(f, at) <= STATS[f.kind].sight) return true;
+  for (const b of w.buildings) if (b.team === u.team && b.done && BUILDINGS[b.kind].light > 0 && dist(centreOf(b), at) <= BUILDINGS[b.kind].light) return true;
+  return false;
+}
+
+/** Hyökkäys maapisteeseen: lähestyy ampumaetäisyydelle ja ampuu pistettä (katapultti lopettaa, kun kohdepuu kaatuu). */
+function groundAttackStep(w: World, u: Unit): boolean {
+  const a = u.active!;
+  if (a.leg < a.points.length - 1) return false;
+  const weapon = STATS[u.kind].weapon!, d = dist(u, a.center);
+  if (a.groundTree) {
+    const tile = tileOf(a.center, w.mapSize);
+    if ((d <= weapon.range || u.nav[tile] !== T.FOREST) && w.ground[u.team][tile] !== T.FOREST) {
+      u.active = null; u.post = vec(u); halt(u); u.stepDone = true;
+      return false;
+    }
+  }
+  if (u.target) disengage(u);
+  if (u.siege) { u.siege = 0; u.spot = null; }
+  if (d < weapon.minRange) { if (!u.rooted) backOff(u, a.center); return true; }
+  const wantRange = canSeePoint(w, u, a.center) ? weapon.range : Math.min(weapon.range, STATS[u.kind].sight - 0.5);
+  if (d <= wantRange || (a.onsite && d <= weapon.range)) {
+    a.onsite = true;
+    if (u.goal) halt(u);
+    strikePoint(w, u, a.center);
+    return true;
+  }
+  if (u.rooted) return true;
+  return false;
+}
+
 // ---- Rakennusten kimppuun ----
 // Vain hyökkäyskäskyllä, ja vain kun lähellä ei ole muuta lyötävää.
 
@@ -240,7 +283,7 @@ function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
   }
   if (!b) return false;
   const weapon = STATS[u.kind].weapon!, d = rectDist(u, b);
-  if (d < weapon.minRange) { backOff(u, b); return true; }
+  if (d < weapon.minRange) { backOff(u, centreOf(b)); return true; }
   if (d <= weapon.range) {
     if (u.goal) halt(u);
     u.spot ??= vec(u);
@@ -257,9 +300,9 @@ function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
 
 const TURNS = [[1, 0], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2], [0, 1], [0, -1]]; // suoraan poispäin, vinoon, sivulle
 
-/** Liian lähellä rakennusta oleva katapultti peruuttaa ensimmäiseen vapaaseen suuntaan. */
-function backOff(u: Unit, b: Building): void {
-  const c = centreOf(b), d = dist(u, c) || 1, x = (u.x - c.x) / d, y = (u.y - c.y) / d;
+/** Liian lähellä kohdetta oleva katapultti peruuttaa ensimmäiseen vapaaseen suuntaan. */
+function backOff(u: Unit, c: Vec): void {
+  const d = dist(u, c), x = d > 1e-6 ? (u.x - c.x) / d : 1, y = d > 1e-6 ? (u.y - c.y) / d : 0;
   if (u.goal) halt(u);
   u.spot = null;
   for (const [cos, sin] of TURNS) {
