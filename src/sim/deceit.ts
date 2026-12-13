@@ -190,7 +190,7 @@ const UNIT_WORDS: Record<UnitKind, [string, string]> = { // yksikkö ja partitii
   catapult: ['katapultti', 'katapulttia'], giant: ['jätti', 'jättiä'], flyingWagon: ['flying wagon', 'flying wagonia'], spy: ['vakooja', 'vakoojaa'], mole: ['M.O.L.E', 'M.O.L.E:a'],
 };
 const HOUSE_WORDS: Record<BuildingKind, [string, string]> = {
-  main: ['päärakennus', 'päärakennusta'], barracks: ['parakit', 'parakkia'], farm: ['maatila', 'maatilaa'], lumberMill: ['lumber mill', 'lumber milliä'],
+  main: ['town hall', 'town hallia'], fortress: ['fortress', 'fortressia'], castle: ['castle', 'castlea'], barracks: ['parakit', 'parakkia'], farm: ['maatila', 'maatilaa'], lumberMill: ['lumber mill', 'lumber milliä'],
   blacksmith: ['blacksmith', 'blacksmithiä'], workshop: ['workshop', 'workshopia'], manaFountain: ['mana fountain', 'mana fountainia'],
   futuristicTech: ['futuristic tech', 'futuristic techiä'],
   scoutTower: ['scout tower', 'scout toweria'], archerTower: ['archer tower', 'archer toweria'], cannonTower: ['cannon tower', 'cannon toweria'],

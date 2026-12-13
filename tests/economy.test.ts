@@ -121,7 +121,7 @@ describe('rakentaminen', () => {
       a.until(() => b.done);
       expect(b.hp).toBeCloseTo(1500, 6);
       expect(b.hp).toBeLessThanOrEqual(1500);
-      expect(a.texts()).toContain('Päärakennus valmistui.');
+      expect(a.texts()).toContain('Town hall valmistui.');
       return (a.w.tick - t) / TPS / (1 - from);
     };
     expect(seconds(1, false)).toBeCloseTo(90, 0);

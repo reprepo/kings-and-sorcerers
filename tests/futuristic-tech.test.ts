@@ -12,7 +12,7 @@ import { canStart } from '../src/ui/economy';
 describe('Futuristic tech (radiokeskus)', () => {
   it('maksaa täsmälleen 40 000 kultaa ja 10 000 puuta ja vaatii työläisen', () => {
     expect(BUILDINGS.futuristicTech.cost).toEqual({ gold: 40_000, wood: 10_000 });
-    expect(BUILDINGS.futuristicTech.requires).toBe('workshop');
+    expect(BUILDINGS.futuristicTech.requires).toEqual(['workshop']);
     expect(canStart('worker', 'futuristicTech')).toBe(true);
     expect(canStart('commander', 'futuristicTech')).toBe(false);
   });

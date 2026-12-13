@@ -1,5 +1,5 @@
 // Rakennukset: työmaan aloitus, valmistuminen, tuhoutuminen ja joukkojen kouluttaminen.
-import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, FOOD_MAX, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, trainInfo, type Cost } from './data';
+import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMain, isMainUpgrade, satisfiesBuilding, trainInfo, type Cost } from './data';
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
@@ -78,10 +78,10 @@ export function stepConstruction(w: World, crews: Map<number, { workers: number;
 // ---- Korjaaminen ----
 
 export const isDamaged = (b: Building): boolean => b.done && b.hp > 0 && b.hp < b.maxHp;
-/** Täyden korjauksen hinta ja kesto sekunteina. Cannon tower on archer tower päivityksineen. */
+/** Täyden korjauksen hinta ja kesto sekunteina. Päivitetyissä rakennuksissa huomioidaan myös päivitykset. */
 function repairInfo(kind: BuildingKind): { cost: Cost; seconds: number } {
-  const { cost, seconds } = BUILDINGS[kind === 'cannonTower' ? 'archerTower' : kind], more = kind === 'cannonTower' ? CANNON_UPGRADE : { cost: { gold: 0, wood: 0 }, seconds: 0 };
-  return { cost: { gold: (cost.gold + more.cost.gold) * REPAIR.cost, wood: (cost.wood + more.cost.wood) * REPAIR.cost }, seconds: (seconds + more.seconds) * REPAIR.time };
+  const { cost, seconds } = fullBuildingValue(kind);
+  return { cost: { gold: cost.gold * REPAIR.cost, wood: cost.wood * REPAIR.cost }, seconds: seconds * REPAIR.time };
 }
 /** Onko varaa jatkaa. Korjaus maksetaan sitä mukaa kuin se etenee. */
 export function canRepair(p: Cost, kind: BuildingKind): boolean {
@@ -118,13 +118,16 @@ export function removeDestroyed(w: World): void {
 const MAX_LEVEL = 3;
 const isUpgrade = (k: ProductKind): k is UpgradeKind => k in UPGRADES;
 
-/** Onko pelaajalla valmis rakennus tätä lajia. */
-const hasBuilding = (w: World, owner: PlayerId, kind: BuildingKind): boolean => w.buildings.some((b) => b.owner === owner && b.done && b.kind === kind);
+/** Onko pelaajalla valmis rakennus, joka täyttää vaatimuksen. */
+const hasBuilding = (w: World, owner: PlayerId, kind: BuildingKind): boolean =>
+  w.buildings.some((b) => b.owner === owner && b.done && satisfiesBuilding(b.kind, kind));
+const firstMissing = (w: World, owner: PlayerId, reqs?: readonly BuildingKind[]): BuildingKind | null =>
+  reqs?.find((need) => !hasBuilding(w, owner, need)) ?? null;
 
 /** Puuttuva edellytys. Omista rakennuksista tiedetään aina, joten tämä ei paljasta mitään. */
 export function missingFor(w: World, owner: PlayerId, kind: BuildingKind): BuildingKind | null {
   const need = kind === 'cannonTower' ? CANNON_UPGRADE.requires : BUILDINGS[kind].requires;
-  return need && !hasBuilding(w, owner, need) ? need : null;
+  return firstMissing(w, owner, need);
 }
 
 export const foodCap = (w: World, owner: PlayerId): number =>
@@ -133,11 +136,13 @@ const queueOf = (w: World, owner: PlayerId): Product[] => w.buildings.flatMap((b
 export const queuedFood = (w: World, owner: PlayerId): number => queueOf(w, owner).reduce((sum, q) => sum + (isTrainable(q.kind) ? TRAINING[q.kind].food : 0), 0);
 const queued = (w: World, owner: PlayerId, kind: ProductKind): number => queueOf(w, owner).filter((q) => q.kind === kind).length;
 
-interface Offer { cost: Cost; food: number; seconds: number; requires?: BuildingKind }
+interface Offer { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[] }
 
 function offerOf(w: World, b: Building, kind: ProductKind): Offer | 'notPossible' | 'limit' {
   if (!BUILDINGS[b.kind].makes.includes(kind)) return 'notPossible';
+  if (b.queue.some((q) => isBuildingUpgrade(q.kind))) return 'limit';
   if (kind === 'cannonTower') return b.queue.length > 0 ? 'limit' : { ...CANNON_UPGRADE, food: 0 };
+  if (isMainUpgrade(kind)) return b.queue.length > 0 ? 'limit' : { ...MAIN_UPGRADES[kind], food: 0 };
   const p = w.players[b.owner];
   if (isUpgrade(kind)) {
     const level = p.upgrades[kind];
@@ -159,11 +164,11 @@ export function canTrain(w: World, owner: PlayerId, buildingId: number, kind: Pr
   if (!b || !b.done) return 'notPossible';
   const offer = offerOf(w, b, kind);
   if (offer === 'notPossible') return offer;
-  if (offer !== 'limit' && offer.requires && !hasBuilding(w, owner, offer.requires)) return 'requires';
+  if (offer !== 'limit' && firstMissing(w, owner, offer.requires)) return 'requires';
   if (offer === 'limit') return offer;
   if (kind === 'decoy' && countOf(w, owner, kind) >= DECOY_MAX) return 'limit';
   if (kind === 'minicommander') {
-    if (countOf(w, owner, kind) >= w.buildings.filter((o) => o.owner === owner && o.done && o.kind === 'main').length) return 'limit';
+    if (countOf(w, owner, kind) >= w.buildings.filter((o) => o.owner === owner && o.done && isMain(o.kind)).length) return 'limit';
   }
   if (b.queue.length >= QUEUE_MAX) return 'queueFull';
   if (p.gold < offer.cost.gold) return 'gold';
@@ -197,7 +202,7 @@ export function stepTraining(w: World): { kind: TrainableKind; from: Building }[
     const q = b.queue[0];
     if (!q || b.hp <= 0 || --q.left > 0) continue;
     b.queue.shift();
-    if (q.kind === 'cannonTower') becomeCannon(w, b);
+    if (isBuildingUpgrade(q.kind)) becomeUpgrade(w, b, q.kind);
     else if (isUpgrade(q.kind)) {
       const p = w.players[b.owner];
       p.upgrades[q.kind]++;
@@ -208,12 +213,12 @@ export function stepTraining(w: World): { kind: TrainableKind; from: Building }[
   return out;
 }
 
-/** Archer tower vaihtuu cannon toweriksi. Vauriot säilyvät. */
-function becomeCannon(w: World, b: Building): void {
-  const max = BUILDINGS.cannonTower.hp;
+/** Rakennus vaihtuu päivitettyyn lajiin (cannon tower, fortress tai castle). Vauriot säilyvät. */
+function becomeUpgrade(w: World, b: Building, kind: 'cannonTower' | 'fortress' | 'castle'): void {
+  const max = BUILDINGS[kind].hp;
   b.hp += max - b.maxHp;
   b.maxHp = max;
-  b.kind = 'cannonTower';
+  b.kind = kind;
   b.cool = 0; b.target = 0;
   w.news.push({ kind: 'done', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }

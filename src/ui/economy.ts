@@ -1,5 +1,5 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
-import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, QUEUE_MAX, REPAIR, TRAINING, trainInfo, UPGRADES, type Cost } from '../sim/data';
+import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMainUpgrade, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, passable, T } from '../sim/types';
 import type { BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { isUpgrade, requiresText } from './names';
@@ -44,11 +44,12 @@ export const buildProblem = (r: Resources, b: BuildingKind, missing: BuildingKin
 export const productsOf = (b: BuildingKind, faction: Faction): ProductKind[] =>
   BUILDINGS[b].makes.filter((k) => !(k in TRAINING) || [undefined, faction].includes(TRAINING[k as keyof typeof TRAINING].faction));
 
-export interface ProductInfo { cost: Cost; food: number; seconds: number; requires?: BuildingKind; level?: number }
+export interface ProductInfo { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; level?: number }
 type Town = Pick<GameView, 'resources' | 'buildings' | 'upgrades' | 'faction'>;
 /** Hinta ja aika. Kehityksellä seuraavan tason tiedot jonossa olevien jälkeen, tai null, kun kaikki tasot on tehty. */
 export function productInfo(v: Pick<Town, 'buildings' | 'upgrades' | 'faction'>, kind: ProductKind): ProductInfo | null {
   if (kind === 'cannonTower') return { ...CANNON_UPGRADE, food: 0 };
+  if (isMainUpgrade(kind)) return { ...MAIN_UPGRADES[kind], food: 0 };
   if (!isUpgrade(kind)) return trainInfo(kind, v.faction);
   const queued = v.buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === kind).length, 0);
   const level = v.upgrades[kind] + queued + 1, info = UPGRADES[kind][level - 1];
@@ -59,15 +60,25 @@ const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = {
   gold: 'Kulta ei riitä', wood: 'Puu ei riitä', food: 'Ruoka ei riitä',
   queueFull: 'Jono on täynnä', notPossible: 'Tätä ei voi tehdä täällä', requires: 'Vaatii toisen rakennuksen', limit: 'Enempää ei voi tehdä',
 };
-const LIMITS: Partial<Record<ProductKind, string>> = { minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}` };
+const LIMITS: Partial<Record<ProductKind, string>> = {
+  minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
+  decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`,
+};
 
 /** Miksi tuotetta ei saa juuri nyt, tai null, jos saa. Peli tietää vastauksen, ja tämä kertoo syyn sanoin. */
 export function productProblem(v: Town, b: BuildingView, kind: ProductKind, result: TrainResult): Shortage | null {
   if (b.progress < 1) return reason('Rakennus on kesken');
   const info = productInfo(v, kind);
   if (!info) return reason(v.upgrades[kind as 'weapons'] >= UPGRADES[kind as 'weapons'].length ? 'Kaikki tasot valmiina' : 'Viimeinen taso on tekeillä');
-  if (result === 'limit') return reason(LIMITS[kind] ?? (isUpgrade(kind) ? 'Edellinen taso on tekeillä' : TRAIN_FAIL.limit));
-  if (info.requires && (result === 'requires' || !v.buildings.some((x) => x.kind === info.requires && x.progress >= 1))) return reason(requiresText(info.requires));
+  const upgrading = b.queue.some((q) => isBuildingUpgrade(q.kind));
+  if (result === 'limit') {
+    if (upgrading) return reason(isBuildingUpgrade(kind) ? 'Päivitys on jo käynnissä' : 'Päivitys on käynnissä');
+    if (isBuildingUpgrade(kind) && b.queue.length > 0) return reason('Odota, että jono tyhjenee');
+    return reason(LIMITS[kind] ?? (isUpgrade(kind) ? 'Edellinen taso on tekeillä' : TRAIN_FAIL.limit));
+  }
+  const missing = info.requires?.find((need) => !v.buildings.some((x) => satisfiesBuilding(x.kind, need) && x.progress >= 1));
+  if (missing) return reason(requiresText(missing));
+  if (result === 'requires') return reason(info.requires?.[0] ? requiresText(info.requires[0]) : TRAIN_FAIL.requires);
   if (result === 'queueFull' || b.queue.length >= QUEUE_MAX) return reason(TRAIN_FAIL.queueFull);
   return shortage(v.resources, { ...info.cost, food: info.food }) ?? (result === 'ok' ? null : reason(TRAIN_FAIL[result]));
 }
@@ -103,10 +114,9 @@ export function nearestSite(bs: readonly BuildingView[], from: Vec): BuildingVie
 
 // ---- Korjaaminen ----
 export const isDamaged = (b: Pick<BuildingView, 'hp' | 'maxHp' | 'progress'>): boolean => b.progress >= 1 && b.hp < b.maxHp;
-/** Arvio korjauksen hinnasta: osuus rakentamisen hinnasta vaurion mukaan. Cannon towerin hinta on tornin ja päivityksen summa. */
+/** Arvio korjauksen hinnasta: osuus rakentamisen hinnasta vaurion mukaan. Päivitettyjen rakennusten hinta sisältää päivitykset. */
 export function repairCost(b: Pick<BuildingView, 'kind' | 'hp' | 'maxHp'>): Cost {
-  const of = (k: BuildingKind): Cost => BUILDINGS[k].cost, up = CANNON_UPGRADE.cost;
-  const full = b.kind === 'cannonTower' ? { gold: of('archerTower').gold + up.gold, wood: of('archerTower').wood + up.wood } : of(b.kind);
+  const full = fullBuildingValue(b.kind).cost;
   const part = REPAIR.cost * Math.max(0, 1 - b.hp / b.maxHp);
   return { gold: Math.ceil(full.gold * part), wood: Math.ceil(full.wood * part) };
 }

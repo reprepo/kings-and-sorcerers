@@ -1,5 +1,5 @@
 // Koulutus: mitä joukkoja tehdään, milloin kehitetään aseita ja mihin raha riittää.
-import { TRAINING, trainInfo } from '../sim/data';
+import { MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
 import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
 import { SECOND, sum } from './geo';
 import { minute, ready, unitCount, type Mind } from './mind';
@@ -27,6 +27,20 @@ export function runTraining(m: Mind, t: Training): void {
     v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; // sama näkymä kelpaa loppuun asti
     return true;
   };
+
+  // Päärakennuksen päivitys: Fortress avaa blacksmithin, archer towerin ja mana fountainin, Castle workshopin.
+  const mains = ready(m, 'main');
+  const upgrading = mains.some((b) => b.queue.some((q) => q.kind === 'fortress' || q.kind === 'castle'));
+  if (!danger && !upgrading) {
+    const hasFort = mains.some((b) => b.kind === 'fortress' || b.kind === 'castle'), hasCastle = mains.some((b) => b.kind === 'castle');
+    if (!hasFort && minute(m) > 4.5 && army >= 8) {
+      const hall = mains.find((b) => b.kind === 'main' && b.queue.length === 0);
+      if (hall && can(hall, 'fortress', MAIN_UPGRADES.fortress.cost.gold, MAIN_UPGRADES.fortress.cost.wood)) game.train(hall.id, 'fortress');
+    } else if (hasFort && !hasCastle && skill.upgrades > 1 && minute(m) > 8.5 && army >= 22) {
+      const fort = mains.find((b) => b.kind === 'fortress' && b.queue.length === 0);
+      if (fort && can(fort, 'castle', MAIN_UPGRADES.castle.cost.gold, MAIN_UPGRADES.castle.cost.wood)) game.train(fort.id, 'castle');
+    }
+  }
 
   // Minikomentaja ensin: ilman sitä armeija ei tottele kaukana.
   const main = ready(m, 'main').find((b) => b.queue.length < 2), minis = unitCount(m, 'minicommander');

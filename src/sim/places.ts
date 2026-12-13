@@ -1,4 +1,5 @@
 // Rakennusten ja työpaikkojen sijainnit: etäisyydet, vierusruudut ja koti.
+import { isMain } from './data';
 import { slotsAround, walkable } from './path';
 import { BASE_RADIUS, MAP_SIZE, idx, inMap, passable, type PlayerId, type Vec } from './types';
 import { cloaked, dist, vec, type Building, type Gather, type RouteLeg, type Step, type Unit, type World } from './world';
@@ -37,10 +38,10 @@ export function ringOf(r: Rect, gap = 1): number[] {
 
 /** Pelaajan lähin valmis päärakennus. */
 export const nearestMain = (w: World, owner: PlayerId, at: Vec): Building | null =>
-  nearestBuilding(w, at, (b) => b.owner === owner && b.kind === 'main' && b.done);
+  nearestBuilding(w, at, (b) => b.owner === owner && isMain(b.kind) && b.done);
 /** Minne kuorma viedään: päärakennukseen, puu myös lumber milliin. */
 export const nearestDrop = (w: World, owner: PlayerId, at: Vec, what: Gather['kind']): Building | null =>
-  nearestBuilding(w, at, (b) => b.owner === owner && b.done && (b.kind === 'main' || (what === 'wood' && b.kind === 'lumberMill')));
+  nearestBuilding(w, at, (b) => b.owner === owner && b.done && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill')));
 
 export function nearestBuilding(w: World, at: Vec, ok: (b: Building) => boolean): Building | null {
   let best: Building | null = null, bestD = Infinity;
@@ -54,7 +55,7 @@ export function nearestBuilding(w: World, at: Vec, ok: (b: Building) => boolean)
 
 /** Onko scout niin lähellä omaa päärakennusta, että piirros vaihtaa omistajaa. */
 export const atMain = (w: World, u: Unit): boolean =>
-  w.buildings.some((b) => b.owner === u.owner && b.kind === 'main' && b.done && dist(u, centreOf(b)) <= BASE_RADIUS + b.size / 2);
+  w.buildings.some((b) => b.owner === u.owner && isMain(b.kind) && b.done && dist(u, centreOf(b)) <= BASE_RADIUS + b.size / 2);
 
 /**
  * Paras vierusruutu yksikölle: lähellä ja mieluiten sellainen, johon kukaan muu ei ole menossa.

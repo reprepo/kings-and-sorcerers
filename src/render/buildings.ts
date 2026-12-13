@@ -2,7 +2,7 @@
 // Rakennukset ovat samassa kerroksessa yksiköiden kanssa, joten joukko voi kulkea niiden edestä ja takaa.
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { MAP_SIZE, T, type BuildingKind, type BuildingView, type Faction, type GameView, type RevealView, type Vec } from '../sim/types';
-import { BUILDINGS } from '../sim/data';
+import { BUILDINGS, isBuildingUpgrade } from '../sim/data';
 import { buildingArt, type Art, type ArtName, type Stage } from './art';
 import { blocks } from './features';
 import { U } from './ground';
@@ -18,8 +18,11 @@ const stageOf = (progress: number): Stage => (progress >= 1 ? 'done' : progress 
 interface Shape { top: [number, number, number, number]; fires: [number, number, number][] }
 const TOWER_FIRES: Shape['fires'] = [[0.1, -1.3, 1], [-0.4, -0.5, 0.9], [0.45, 0.1, 0.9], [-0.1, 0.5, 0.8], [0.35, -0.9, 0.8]];
 const BLOCK: Shape = { top: [-0.7, -0.75, -0.75, -1.2], fires: [[0.05, -0.2, 0.6], [-0.15, 0.15, 0.5], [0.2, 0, 0.5], [0, -0.4, 0.5], [0, 0.2, 0.5]] };
+const MAIN_FIRES: Shape['fires'] = [[-1.1, -0.05, 1], [0.35, -1.15, 1.25], [1.2, -0.55, 0.9], [-0.35, 0.75, 1.1], [-1.0, -1.3, 0.8]];
 const SHAPE: Record<BuildingKind, Shape> = {
-  main: { top: [-1.75, -1.6, -2.2, -2.75], fires: [[-1.1, -0.05, 1], [0.35, -1.15, 1.25], [1.2, -0.55, 0.9], [-0.35, 0.75, 1.1], [-1.0, -1.3, 0.8]] },
+  main: { top: [-1.75, -1.6, -2.0, -2.35], fires: MAIN_FIRES },
+  fortress: { top: [-1.75, -1.6, -2.1, -2.55], fires: MAIN_FIRES },
+  castle: { top: [-1.75, -1.6, -2.2, -2.85], fires: MAIN_FIRES },
   barracks: { top: [-1.75, -1.85, -1.85, -2.35], fires: [[0.5, -0.75, 1.2], [-0.55, -0.9, 1], [1.1, 0.35, 0.9], [-0.2, -0.3, 1.1], [0.1, 0.6, 0.9]] },
   workshop: { top: [-1.75, -1.5, -1.5, -2.15], fires: [[0.4, -0.7, 1.2], [-0.9, -0.4, 1], [1, 0, 0.9], [-0.3, -0.9, 1], [0.2, 0.5, 0.9]] },
   farm: { top: [-1.35, -1.3, -1.5, -1.5], fires: [[-0.1, -0.5, 1], [0.35, -0.25, 0.8], [-0.75, 0.5, 0.8], [0.5, 0.7, 0.8], [-0.5, -0.6, 0.8]] },
@@ -35,13 +38,16 @@ const topOf = (kind: BuildingKind, stage: Stage): number => SHAPE[kind].top[(['s
 const CHIMNEY: Partial<Record<BuildingKind, Vec>> = { farm: { x: 0.2, y: -1.42 }, blacksmith: { x: 0.64, y: -1.6 } };
 /** Koulutuksen merkit: valo ovessa ja savu hormista tai tornista. */
 const BUSY: Partial<Record<BuildingKind, { door: Vec; smoke: Vec }>> = {
-  main: { door: { x: 0, y: 0.62 }, smoke: { x: 0.2, y: -1.75 } }, barracks: { door: { x: -0.94, y: 0.32 }, smoke: { x: 0.56, y: -1.83 } },
+  main: { door: { x: 0, y: 0.65 }, smoke: { x: 0.55, y: -1.6 } },
+  fortress: { door: { x: 0, y: 0.65 }, smoke: { x: 0.25, y: -1.65 } },
+  castle: { door: { x: 0, y: 0.62 }, smoke: { x: 0.2, y: -1.85 } },
+  barracks: { door: { x: -0.94, y: 0.32 }, smoke: { x: 0.56, y: -1.83 } },
   workshop: { door: { x: -0.88, y: 0.4 }, smoke: { x: 0.3, y: -1.45 } }, blacksmith: { door: { x: 0.55, y: 0.25 }, smoke: { x: 0.64, y: -1.6 } },
 };
-/** Kohta, josta torni ampuu oikealle: jousi aukossa tai tykin suu. */
-const MUZZLE: Partial<Record<BuildingKind, Vec>> = { archerTower: { x: 0.45, y: -1.5 }, cannonTower: { x: 0.78, y: -1.62 } };
+/** Kohta, josta torni tai linna ampuu oikealle: jousi aukossa, tykin suu tai linnan kulmatorni. */
+const MUZZLE: Partial<Record<BuildingKind, Vec>> = { archerTower: { x: 0.45, y: -1.5 }, cannonTower: { x: 0.78, y: -1.62 }, castle: { x: 0.95, y: -1.35 } };
 /** Kehät sijoitettaessa: scout tower näkee kauas, archer tower ampuu 7 ruutua. Muilla torneilla ei ole ampumakehää. */
-const SHOOTS: Partial<Record<BuildingKind, number>> = { archerTower: 7, cannonTower: 7 };
+const SHOOTS: Partial<Record<BuildingKind, number>> = { archerTower: 7, cannonTower: 7, castle: 8 };
 const LINKS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 'scoutTower', 'archerTower', 'cannonTower']);
 const isBlock = (k: BuildingKind): boolean => k === 'wall' || k === 'gate';
 
@@ -127,20 +133,22 @@ export class House {
     fill.tint = tint;
   }
 
-  /** Torni kääntyy kohti kohdettaan. Palauttaa piipun suun. */
+  /** Torni kääntyy kohti kohdettaan; linna ampuu kohteen puoleisesta tornista kääntymättä. Palauttaa piipun suun. */
   aim(to: Vec): Vec | null {
     const m = MUZZLE[this.kind];
     if (!m) return null;
-    this.face = to.x < this.c.x ? -1 : 1;
-    return { x: this.c.x + this.face * m.x, y: this.c.y + m.y };
+    const side = to.x < this.c.x ? -1 : 1;
+    if (this.kind !== 'castle') this.face = side;
+    return { x: this.c.x + side * m.x, y: this.c.y + m.y };
   }
 
   /** share = kuinka suuri osa väreissä (0..1), loput musteella. */
   set(e: Entry, share: number, selected: boolean, tilePx: number, now: number): void {
+    const prevKind = this.e.b.kind;
     this.e = e;
     const b = e.b, stage = stageOf(b.progress), small = isBlock(b.kind), pictures = `${b.kind}${stage}${e.mask}${e.faction}`;
     if (pictures !== this.pictures) {
-      if (this.stage && this.stage !== stage) this.stageBorn = now; // ensimmäisellä kerralla ei tupruta
+      if (this.stage && (this.stage !== stage || prevKind !== b.kind)) this.stageBorn = now; // ensimmäisellä kerralla ei tupruta
       this.stage = stage; this.pictures = pictures;
       dress(this.body, this.art, buildingArt(b.kind, stage, 'colour', e.enemy, e.faction, e.mask));
       dress(this.ink, this.art, buildingArt(b.kind, stage, 'ink', e.enemy, e.faction, e.mask));
@@ -169,7 +177,7 @@ export class House {
     if (e.mode === 'chart') return; // kartan merkinnästä ei tiedetä kuntoa
     // Keskeneräisen kestopisteet kasvavat työn mukana, joten vaurio on vajaus siihen nähden.
     const hp = b.maxHp > 0 ? b.hp / b.maxHp : 1, health = b.progress < 1 ? Math.min(1, hp / (0.1 + 0.9 * b.progress)) : hp;
-    const upgrade = b.kind === 'archerTower' && b.queue[0]?.kind === 'cannonTower' ? b.queue[0].progress : null, work = b.progress < 1 ? b.progress : upgrade;
+    const upgrade = b.queue[0] && isBuildingUpgrade(b.queue[0].kind) ? b.queue[0].progress : null, work = b.progress < 1 ? b.progress : upgrade;
     let y = this.top - 0.18;
     if (work !== null && e.mode !== 'truth' && (!small || b.builders > 0)) {
       this.bar(2, y, work, 0xf0bb3f, tilePx);

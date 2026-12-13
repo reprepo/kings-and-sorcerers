@@ -1,6 +1,6 @@
 // Työ: kullan ja puun haku sekä rakentaminen. Työläinen jatkaa kierrostaan itse, myös näkymättömissä.
 import { addBuilding, canPlaceOn, canRepair, isDamaged, missingFor } from './buildings';
-import { BUILDINGS } from './data';
+import { BUILDINGS, isMain } from './data';
 import { changeTerrain, follow, halt, plan } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, walkable } from './path';
@@ -188,7 +188,7 @@ export function fleeStep(w: World, u: Unit): boolean {
     if (before) endFlight(u);
     return false;
   }
-  const to = nearestBuilding(w, u, (b) => b.owner === u.owner && b.done && (b.kind === 'main' || TOWERS[b.kind] !== undefined));
+  const to = nearestBuilding(w, u, (b) => b.owner === u.owner && b.done && (isMain(b.kind) || TOWERS[b.kind] !== undefined));
   if (!to) { endFlight(u); return false; }
   if (!before) { endFlight(u); u.fleeUntil = w.tick + CALM_TICKS; }
   u.spot ??= ringSpot(w, u, to);

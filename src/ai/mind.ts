@@ -1,5 +1,5 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
-import { BUILDINGS, type Cost } from '../sim/data';
+import { BUILDINGS, isMain, satisfiesBuilding, type Cost } from '../sim/data';
 import { MAP_SIZE, T, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type Strength, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
 import type { Skill } from './levels';
@@ -66,7 +66,7 @@ export function look(m: Mind): void {
     else if (u.kind === 'minicommander') m.minis.push(u);
     else if (isSoldier(u.kind)) m.soldiers.push(u);
   }
-  const mains = v.buildings.filter((b) => b.kind === 'main' && b.progress === 1);
+  const mains = v.buildings.filter((b) => isMain(b.kind) && b.progress === 1);
   m.main = mains.find((b) => b.id === m.main?.id) ?? least(mains, (b) => gap(centreOf(b), m.king ?? m.home)) ?? null;
   if (m.main) m.home = centreOf(m.main);
   seeLand(m);
@@ -201,7 +201,7 @@ function seeFoes(m: Mind): void {
 /** Missä vihollisen tukikohdan uskotaan olevan: tunnettu päärakennus, muuten arvaus. Useasta valitaan lähin. */
 export function foeBase(m: Mind): Vec {
   const mains: Vec[] = [];
-  for (const b of m.foeBuildings.values()) if (b.kind === 'main') mains.push(centreOf(b));
+  for (const b of m.foeBuildings.values()) if (isMain(b.kind)) mains.push(centreOf(b));
   return least(mains.length > 0 ? mains : m.foeHomes, (p) => gap(p, m.home)) ?? m.foeHomes[0];
 }
 export const foeKing = (m: Mind): Foe | null => least([...m.foes.values()].filter((f) => f.kind === 'commander'), (f) => gap(f, m.home) - f.tick * 1e-3) ?? null;
@@ -237,8 +237,8 @@ export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'at
   m.game.command({ unitIds: us.map((u) => u.id), kind, points, strength: 1 as Strength, ...more });
 }
 
-export const ownCount = (m: Mind, kind: BuildingKind): number => m.v.buildings.filter((b) => b.kind === kind).length;
-export const ready = (m: Mind, kind: BuildingKind): BuildingView[] => m.v.buildings.filter((b) => b.kind === kind && b.progress === 1);
+export const ownCount = (m: Mind, kind: BuildingKind): number => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind)).length;
+export const ready = (m: Mind, kind: BuildingKind): BuildingView[] => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind) && b.progress === 1);
 export const unitCount = (m: Mind, kind: UnitKind): number =>
   m.v.own.filter((u) => u.kind === kind && !isGone(m, u) && !u.thrall).length + m.v.buildings.reduce((s, b) => s + b.queue.filter((q) => q.kind === kind).length, 0);
 export const minute = (m: Mind): number => m.tick / MINUTE;

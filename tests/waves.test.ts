@@ -47,9 +47,9 @@ describe('hyökkäykset', () => {
     expect(crossed.size).toBeGreaterThan(0);
     a.until(() => !a.w.buildings.some((b) => b.team === 0), 6000);
     expect(crossed.size).toBe(6);
-    expect(a.texts()).toContain('Vihollinen hyökkää rakennuksen kimppuun: päärakennus.');
+    expect(a.texts()).toContain('Vihollinen hyökkää rakennuksen kimppuun: town hall.');
     expect(a.texts().filter((t) => t.startsWith('Vihollinen hyökkää')).length).toBeLessThan(4);
-    expect(a.texts()).toContain('Päärakennus tuhoutui.');
+    expect(a.texts()).toContain('Town hall tuhoutui.');
     expect(a.w.ground[0][idx(15, 15)]).toBe(T.GRASS);
     expect(a.result).toBeNull();
     a.until(() => a.result === 'lost', 6000);

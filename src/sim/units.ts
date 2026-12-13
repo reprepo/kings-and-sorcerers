@@ -57,10 +57,11 @@ export const STATS: Record<UnitKind, Stats> = {
   commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
 };
 
-/** Tornien aseet. Kantama mitataan tornin keskeltä. */
+/** Tornien ja castlen aseet. Kantama mitataan rakennuksen keskeltä. */
 export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
   archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
   cannonTower: weapon(30, 40, 2.6, 7, { splash: 1.2, hits: EXPLOSIVE, look: 'cannon', vs: { swordsman: 1.75, catapult: 1.75 } }),
+  castle: weapon(12, 16, 1.2, 8, { hits: AIRBORNE, look: 'arrow' }),
 };
 /** Sorcererin tulipallo: lentää pisteeseen ja räjähtää vahingoittaen kaikkia maajoukkoja ja rakennuksia, myös omia. */
 export const FIREBALL_WEAPON: Weapon = weapon(FIREBALL.dmgMin, FIREBALL.dmgMax, 0, SPELLS.fireball.range, {

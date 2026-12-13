@@ -207,7 +207,7 @@ describe('samat säännöt molemmille', () => {
       a.command({ unitIds: us.map((u) => u.id), kind: 'attack', points: [at], strength: 1, targetId: main.id }, id);
       const steps = a.until(() => !a.w.buildings.includes(main), 8000);
       a.run(1);
-      expect(a.texts(foe)).toContain('Päärakennus tuhoutui.');
+      expect(a.texts(foe)).toContain('Town hall tuhoutui.');
       expect(a.texts(foe).some((t) => t.startsWith('Vihollinen hyökkää rakennuksen kimppuun'))).toBe(true);
       expect(a.texts(id).filter((t) => t.includes('tuhoutui'))).toEqual([]); // kukaan ei ollut yhteydessä kertomassa
       expect([a.view(foe).buildings, a.view(id).buildings.length]).toEqual([[], 1]);

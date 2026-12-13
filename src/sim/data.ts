@@ -4,25 +4,27 @@ import type { BuildingKind, Faction, ProductKind, SpellKind, TrainableKind, Unit
 export interface Cost { gold: number; wood: number }
 export interface BuildingInfo {
   size: number; cost: Cost; seconds: number; hp: number; food: number; light: number;
-  makes: ProductKind[];      // mitä rakennuksessa voi kouluttaa, kehittää tai päivittää
-  requires?: BuildingKind;   // tämä rakennus pitää olla valmiina
+  makes: ProductKind[];               // mitä rakennuksessa voi kouluttaa, kehittää tai päivittää
+  requires?: readonly BuildingKind[]; // nämä rakennukset pitää olla valmiina
 }
-export interface TrainInfo { cost: Cost; food: number; seconds: number; requires?: BuildingKind; faction?: Faction }
+export interface TrainInfo { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; faction?: Faction }
 
 export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
-  main: { size: 3, cost: { gold: 400, wood: 200 }, seconds: 90, hp: 1500, food: 10, light: 11, makes: ['worker', 'minicommander'] },
+  main: { size: 3, cost: { gold: 400, wood: 200 }, seconds: 90, hp: 1500, food: 10, light: 11, makes: ['worker', 'minicommander', 'fortress'] },
+  fortress: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 2250, food: 10, light: 13, makes: ['worker', 'minicommander', 'castle'] }, // vain town hallin päivityksenä
+  castle: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 3000, food: 10, light: 15, makes: ['worker', 'minicommander'] }, // vain fortressin päivityksenä; ampuu nuolia
   barracks: { size: 3, cost: { gold: 150, wood: 100 }, seconds: 45, hp: 800, food: 0, light: 7, makes: ['swordsman', 'spearman', 'archer', 'cavalry', 'scout', 'giant', 'spy'] },
   farm: { size: 2, cost: { gold: 60, wood: 60 }, seconds: 25, hp: 400, food: 8, light: 7, makes: [] },
   lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
-  blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: 'barracks' },
-  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'flyingWagon', 'mole', 'decoy'], requires: 'blacksmith' },
-  manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer'], requires: 'blacksmith' },
-  futuristicTech: { size: 3, cost: { gold: 40_000, wood: 10_000 }, seconds: 90, hp: 1200, food: 0, light: 9, makes: [], requires: 'workshop' },
+  blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: ['fortress', 'barracks'] },
+  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'flyingWagon', 'mole', 'decoy'], requires: ['castle', 'blacksmith'] },
+  manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer'], requires: ['fortress', 'blacksmith'] },
+  futuristicTech: { size: 3, cost: { gold: 40_000, wood: 10_000 }, seconds: 90, hp: 1200, food: 0, light: 9, makes: [], requires: ['workshop'] },
   scoutTower: { size: 1, cost: { gold: 40, wood: 60 }, seconds: 20, hp: 300, food: 0, light: 14, makes: [] },
-  archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower'], requires: 'barracks' },
+  archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower'], requires: ['fortress', 'barracks'] },
   cannonTower: { size: 2, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 750, food: 0, light: 9, makes: [] }, // vain archer towerin päivityksenä
   wall: { size: 1, cost: { gold: 5, wood: 10 }, seconds: 6, hp: 500, food: 0, light: 0, makes: [] },
-  gate: { size: 1, cost: { gold: 20, wood: 30 }, seconds: 10, hp: 450, food: 0, light: 0, makes: [] },
+  gate: { size: 1, cost: { gold: 20, wood: 30 }, seconds: 10, hp: 450, food: 0, light: 0, makes: [], requires: ['fortress'] },
 };
 
 export const TRAINING: Record<TrainableKind, TrainInfo> = {
@@ -31,23 +33,54 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   swordsman: { cost: { gold: 95, wood: 0 }, food: 2, seconds: 16 },
   spearman: { cost: { gold: 50, wood: 20 }, food: 1, seconds: 13 },
   archer: { cost: { gold: 60, wood: 30 }, food: 2, seconds: 16 },
-  cavalry: { cost: { gold: 115, wood: 20 }, food: 3, seconds: 22, requires: 'blacksmith' },
+  cavalry: { cost: { gold: 115, wood: 20 }, food: 3, seconds: 22, requires: ['blacksmith'] },
   catapult: { cost: { gold: 160, wood: 140 }, food: 4, seconds: 32 },
-  minicommander: { cost: { gold: 250, wood: 50 }, food: 4, seconds: 40, requires: 'barracks' },
+  minicommander: { cost: { gold: 250, wood: 50 }, food: 4, seconds: 40, requires: ['barracks'] },
   sorcerer: { cost: { gold: 180, wood: 60 }, food: 2, seconds: 30 },
   decoy: { cost: { gold: 10, wood: 20 }, food: 0, seconds: 6 },
-  giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: 'blacksmith', faction: 'brute' },
-  flyingWagon: { cost: { gold: 700, wood: 500 }, food: 8, seconds: 75, requires: 'lumberMill', faction: 'brute' },
-  spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: 'blacksmith', faction: 'noble' },
-  mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: 'lumberMill', faction: 'noble' },
+  giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: ['blacksmith'], faction: 'brute' },
+  flyingWagon: { cost: { gold: 700, wood: 500 }, food: 8, seconds: 75, requires: ['lumberMill'], faction: 'brute' },
+  spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: ['blacksmith'], faction: 'noble' },
+  mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: ['lumberMill'], faction: 'noble' },
 };
 
-/** Blacksmithin kehitystasot: hinta ja aika tasolle 1, 2 ja 3. */
-export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number }[]> = {
-  weapons: [{ cost: { gold: 120, wood: 60 }, seconds: 40 }, { cost: { gold: 220, wood: 120 }, seconds: 55 }, { cost: { gold: 350, wood: 200 }, seconds: 70 }],
-  armor: [{ cost: { gold: 120, wood: 60 }, seconds: 40 }, { cost: { gold: 220, wood: 120 }, seconds: 55 }, { cost: { gold: 350, wood: 200 }, seconds: 70 }],
+/** Blacksmithin kehitystasot: hinta, aika ja vaadittu päärakennuksen taso (1 = town hall, 2 = fortress, 3 = castle). */
+export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requires: readonly BuildingKind[] }[]> = {
+  weapons: [
+    { cost: { gold: 120, wood: 60 }, seconds: 40, requires: ['main'] },
+    { cost: { gold: 220, wood: 120 }, seconds: 55, requires: ['fortress'] },
+    { cost: { gold: 350, wood: 200 }, seconds: 70, requires: ['castle'] },
+  ],
+  armor: [
+    { cost: { gold: 120, wood: 60 }, seconds: 40, requires: ['main'] },
+    { cost: { gold: 220, wood: 120 }, seconds: 55, requires: ['fortress'] },
+    { cost: { gold: 350, wood: 200 }, seconds: 70, requires: ['castle'] },
+  ],
 };
-export const CANNON_UPGRADE: { cost: Cost; seconds: number; requires: BuildingKind } = { cost: { gold: 150, wood: 80 }, seconds: 30, requires: 'blacksmith' };
+export const CANNON_UPGRADE: { cost: Cost; seconds: number; requires: readonly BuildingKind[] } = {
+  cost: { gold: 150, wood: 80 }, seconds: 30, requires: ['castle', 'blacksmith'],
+};
+export const MAIN_UPGRADES: Record<'fortress' | 'castle', { cost: Cost; seconds: number }> = {
+  fortress: { cost: { gold: 600, wood: 300 }, seconds: 60 },
+  castle: { cost: { gold: 900, wood: 500 }, seconds: 90 },
+};
+
+export const isMain = (k: BuildingKind): boolean => k === 'main' || k === 'fortress' || k === 'castle';
+export const mainTier = (k: BuildingKind): 0 | 1 | 2 | 3 => (k === 'castle' ? 3 : k === 'fortress' ? 2 : k === 'main' ? 1 : 0);
+/** Kelpaako olemassa oleva rakennus edellytykseksi: korkeampi päärakennuksen taso täyttää myös alemman vaatimuksen. */
+export const satisfiesBuilding = (have: BuildingKind, need: BuildingKind): boolean =>
+  have === need || (isMain(need) && mainTier(have) >= mainTier(need));
+export const isMainUpgrade = (k: ProductKind): k is 'fortress' | 'castle' => k === 'fortress' || k === 'castle';
+export const isBuildingUpgrade = (k: ProductKind): k is 'cannonTower' | 'fortress' | 'castle' => k === 'cannonTower' || isMainUpgrade(k);
+/** Rakennuksen kokonaishinta ja rakennusaika päivityksineen (korjaamista varten). */
+export function fullBuildingValue(kind: BuildingKind): { cost: Cost; seconds: number } {
+  const sum = (a: { cost: Cost; seconds: number }, b: { cost: Cost; seconds: number }) =>
+    ({ cost: { gold: a.cost.gold + b.cost.gold, wood: a.cost.wood + b.cost.wood }, seconds: a.seconds + b.seconds });
+  if (kind === 'cannonTower') return sum(BUILDINGS.archerTower, CANNON_UPGRADE);
+  if (kind === 'fortress') return sum(BUILDINGS.main, MAIN_UPGRADES.fortress);
+  if (kind === 'castle') return sum(sum(BUILDINGS.main, MAIN_UPGRADES.fortress), MAIN_UPGRADES.castle);
+  return BUILDINGS[kind];
+}
 
 /** Kertoimet taistelujoukoille. Työläiset, scoutit ja kuningas ovat samat kaikilla. */
 export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: number; time: number }> = {

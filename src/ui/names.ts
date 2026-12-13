@@ -1,4 +1,5 @@
 // Joukkojen, rakennusten ja tuotteiden nimet ja lyhyet kuvaukset.
+import { isBuildingUpgrade } from '../sim/data';
 import type { BuildingKind, Faction, ProductKind, SpellKind, UnitKind, UpgradeKind } from '../sim/types';
 
 export const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = {
@@ -42,18 +43,20 @@ export const UNIT_HELP: Record<UnitKind, string> = {
 };
 
 export const BUILDING_NAMES: Record<BuildingKind, string> = {
-  main: 'Päärakennus', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
+  main: 'Town hall', fortress: 'Fortress', castle: 'Castle', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
   futuristicTech: 'Futuristic tech', scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
 };
 /** Sanan "vaatii" jälkeen tuleva muoto. */
 const NEEDED: Record<BuildingKind, string> = {
-  main: 'päärakennuksen', barracks: 'parakit', farm: 'maatilan', lumberMill: 'lumber millin', blacksmith: 'blacksmithin', workshop: 'workshopin', manaFountain: 'mana fountainin',
+  main: 'town hallin', fortress: 'fortressin', castle: 'castlen', barracks: 'parakit', farm: 'maatilan', lumberMill: 'lumber millin', blacksmith: 'blacksmithin', workshop: 'workshopin', manaFountain: 'mana fountainin',
   futuristicTech: 'futuristic techin', scoutTower: 'scout towerin', archerTower: 'archer towerin', cannonTower: 'cannon towerin', wall: 'muurin', gate: 'portin',
 };
 export const requiresText = (b: BuildingKind): string => `Vaatii ${NEEDED[b]}`;
 
 export const BUILDING_HELP: Record<BuildingKind, string> = {
-  main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne.',
+  main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Voidaan päivittää fortressiksi.',
+  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa blacksmithin, mana fountainin, archer towerin ja portin. Voidaan päivittää castleksi.',
+  castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa workshopin, cannon towerin ja 3. tason kehitykset.',
   barracks: 'Kouluttaa sotilaita ja scouteja.',
   farm: 'Tuo 8 ruokaa.',
   lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen.',
@@ -71,10 +74,13 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
 const UPGRADE_NAMES: Record<UpgradeKind, string> = { weapons: 'Aseet', armor: 'Haarniskat' };
 export const isUpgrade = (k: ProductKind): k is UpgradeKind => k === 'weapons' || k === 'armor';
 export const productName = (k: ProductKind): string =>
-  (isUpgrade(k) ? UPGRADE_NAMES[k] : k === 'cannonTower' ? BUILDING_NAMES[k] : cap(KIND_NAMES[k][0]));
+  (isUpgrade(k) ? UPGRADE_NAMES[k] : isBuildingUpgrade(k) ? BUILDING_NAMES[k] : cap(KIND_NAMES[k][0]));
 export const productHelp = (k: ProductKind): string =>
   (k === 'weapons' ? 'Jokainen taso lisää sotilaiden vahinkoa 10\u00a0%.' : k === 'armor' ? 'Jokainen taso lisää sotilaille 1,5 panssaria.'
-    : k === 'cannonTower' ? `${BUILDING_HELP.cannonTower} Torni ei ammu päivityksen aikana.` : UNIT_HELP[k]);
+    : k === 'cannonTower' ? `${BUILDING_HELP.cannonTower} Torni ei ammu päivityksen aikana.`
+    : k === 'fortress' ? `${BUILDING_HELP.fortress} Koulutus ei toimi päivityksen aikana.`
+    : k === 'castle' ? `${BUILDING_HELP.castle} Koulutus ei toimi päivityksen aikana.`
+    : UNIT_HELP[k]);
 
 export const SPELL_NAMES: Record<SpellKind, string> = { mindControl: 'Mind control', veil: 'Heikko näkymättömyys', cloak: 'Vahva näkymättömyys', fireball: 'Tulipallo' };
 

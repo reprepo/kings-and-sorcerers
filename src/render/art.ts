@@ -84,7 +84,8 @@ for (const look of LOOKS) {
 interface House { w: number; h: number; ay: number; tiles: number; px: number; perFaction?: boolean; draw: (c: Ctx, st: s.Style, stage: Stage) => void }
 const BIG = { w: 320, h: 320, ay: 200, tiles: 4.1, px: 1.1 }, SMALL = { w: 256, h: 256, ay: 150, tiles: 2.9, px: 1 }, TALL = { w: 256, h: 336, ay: 230, tiles: 2.9, px: 1 };
 const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
-  main: { ...BIG, perFaction: true, draw: s.drawKeep }, barracks: { ...BIG, perFaction: true, draw: s.drawBarracks }, workshop: { ...BIG, perFaction: true, draw: w.drawWorkshop },
+  main: { ...BIG, perFaction: true, draw: s.drawTownHall }, fortress: { ...BIG, perFaction: true, draw: s.drawFortress }, castle: { ...BIG, perFaction: true, draw: s.drawCastle },
+  barracks: { ...BIG, perFaction: true, draw: s.drawBarracks }, workshop: { ...BIG, perFaction: true, draw: w.drawWorkshop },
   farm: { ...SMALL, draw: s.drawFarm }, lumberMill: { ...SMALL, draw: w.drawLumberMill }, blacksmith: { ...SMALL, draw: w.drawBlacksmith },
   manaFountain: { ...SMALL, perFaction: true, draw: drawManaFountain },
   futuristicTech: { ...BIG, draw: drawFuturisticTech },
@@ -96,9 +97,9 @@ for (const look of LOOKS) {
   const plain: s.Style = { look, enemy: false, faction: 'noble' };
   for (const [kind, f] of Object.entries(HOUSE) as [keyof typeof HOUSE, House][]) {
     const add = (name: ArtName, st: s.Style, stage: Stage): void => def(name, f.w, f.h, f.px, f.w / 2, f.ay, f.tiles, (c) => f.draw(c, st, stage));
-    // Cannon tower syntyy vain päivittämällä, joten sillä ei ole omia työmaan vaiheita.
+    // Päivitysrakennukset (cannon tower, fortress, castle) syntyvät vain päivittämällä, joten niillä ei ole työmaan vaiheita.
     if (kind === 'main' || kind === 'farm' || kind === 'scoutTower') add(`site.${BUILDINGS[kind].size}.${look}`, plain, 'site');
-    if (kind !== 'cannonTower') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${stage}.${look}`, plain, stage);
+    if (kind !== 'cannonTower' && kind !== 'fortress' && kind !== 'castle') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${stage}.${look}`, plain, stage);
     for (const side of SIDES) {
       const enemy = side === 'enemy';
       if (f.perFaction) for (const faction of FACTIONS) add(`building.${kind}.${faction}.${side}.${look}`, { look, enemy, faction }, 'done');
@@ -120,7 +121,11 @@ export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy:
     const upright = (links & 5) !== 0 && (links & 10) === 0;
     return kind === 'wall' ? `wall.${links}.${stage === 'done' ? side : 'low'}.${look}` : `gate.${upright ? 'v' : 'h'}.${stage === 'done' ? side : 'low'}.${look}`;
   }
-  if (stage !== 'done') return kind === 'cannonTower' ? buildingArt('archerTower', stage, look, enemy, faction) : `building.${kind}.${enemy ? 'frame' : stage}.${look}`;
+  if (stage !== 'done') {
+    if (kind === 'cannonTower') return buildingArt('archerTower', stage, look, enemy, faction);
+    if (kind === 'fortress' || kind === 'castle') return buildingArt('main', stage, look, enemy, faction);
+    return `building.${kind}.${enemy ? 'frame' : stage}.${look}`;
+  }
   return HOUSE[kind].perFaction ? `building.${kind}.${faction}.${side}.${look}` : `building.${kind}.${side}.${look}`;
 }
 

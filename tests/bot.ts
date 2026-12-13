@@ -1,7 +1,7 @@
 // Kaavamainen pelaaja tasapainotesteihin: käyttää vain julkista rajapintaa ja sitä, mitä näkymässä on.
 // Ainoa oikopolku on, että se tietää oikean sillan paikan.
 import { expect } from 'vitest';
-import { BUILDINGS } from '../src/sim/data';
+import { BUILDINGS, MAIN_UPGRADES, isMain } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
 import { MAP_SIZE, T, TPS, type BuildingKind, type Faction, type Game, type GameView, type MatchHandle, type OwnView, type PlayerId, type TrainableKind, type UnitKind, type Vec } from '../src/sim/types';
@@ -55,7 +55,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
   const think = (): void => {
     if (g.view().tick % plan.thinkEvery !== 0 || g.view().result) return;
     const v = g.view(), r = v.resources;
-    const main = v.buildings.find((b) => b.kind === 'main' && b.progress === 1);
+    const main = v.buildings.find((b) => isMain(b.kind) && b.progress === 1);
     if (!main) return;
     const workers = v.own.filter((u) => u.kind === 'worker'), gold = workers.filter((u) => u.job === 'gold'), wood = workers.filter((u) => u.job === 'wood');
     const troops = v.own.filter((u) => FOOD[u.kind] !== undefined), here = troops.filter((u) => u.live && gap(u, mid) < 22);
@@ -63,8 +63,12 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     const count = (k: BuildingKind): number => v.buildings.filter((b) => b.kind === k).length;
     const minute = v.tick / TPS / 60;
 
-    // Talous
-    if (workers.length < plan.gold + plan.wood && main.queue.length === 0) g.train(main.id, 'worker');
+    // Talous ja päärakennuksen päivitykset
+    const needFortress = (plan.smith || plan.towers > 0) && minute > 4 && main.kind === 'main' && workers.length >= plan.gold + plan.wood;
+    const needCastle = plan.workshop && minute > 6.5 && main.kind === 'fortress' && count('blacksmith') > 0;
+    const upgradeMain: 'fortress' | 'castle' | null = needFortress ? 'fortress' : needCastle ? 'castle' : null;
+    if (upgradeMain && main.queue.length === 0) g.train(main.id, upgradeMain);
+    else if (workers.length < plan.gold + plan.wood && main.queue.length === 0) g.train(main.id, 'worker');
     if (gold.length > 0 && wood.length < Math.round((workers.length * plan.wood) / (plan.gold + plan.wood))) {
       let tree = mid, best = Infinity;
       v.chart.terrain.forEach((t, i) => {
@@ -80,13 +84,14 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     }
     const want: BuildingKind | null = barracks.length === 0 ? 'barracks'
       : r.foodCap - r.foodUsed <= 2 + barracks.length * 3 && r.foodCap < 150 ? 'farm'
-      : plan.smith && minute > 5 && count('blacksmith') === 0 ? 'blacksmith'
-      : minute > 4.5 && count('archerTower') + count('cannonTower') < plan.towers ? 'archerTower'
+      : plan.smith && minute > 5 && count('blacksmith') === 0 && !g.missingFor('blacksmith') ? 'blacksmith'
+      : minute > 4.5 && count('archerTower') + count('cannonTower') < plan.towers && !g.missingFor('archerTower') ? 'archerTower'
       : barracks.length < plan.barracks ? 'barracks'
       : plan.workshop && minute > 7 && count('lumberMill') === 0 ? 'lumberMill'
-      : plan.workshop && minute > 7 && count('blacksmith') > 0 && count('workshop') === 0 ? 'workshop' : null;
-    // Rakennukseen säästetään, joten armeija odottaa hetken.
-    const saving = want !== null && !site && !ordered && here.length > 3 && (r.gold < BUILDINGS[want].cost.gold || r.wood < BUILDINGS[want].cost.wood);
+      : plan.workshop && minute > 7 && count('blacksmith') > 0 && count('workshop') === 0 && !g.missingFor('workshop') ? 'workshop' : null;
+    // Rakennukseen tai päärakennuksen päivitykseen säästetään, joten armeija odottaa hetken.
+    const saveFor = want ? BUILDINGS[want].cost : upgradeMain && main.queue.length === 0 ? MAIN_UPGRADES[upgradeMain].cost : null;
+    const saving = saveFor !== null && !site && !ordered && here.length > 3 && (r.gold < saveFor.gold || r.wood < saveFor.wood);
     if (want && !site && !ordered && gold.length > 1 && r.gold >= BUILDINGS[want].cost.gold && r.wood >= BUILDINGS[want].cost.wood) {
       const front = want === 'barracks' || want === 'archerTower';
       const at = spot(want, towards(front ? 0.12 : -0.12), (c) => (gap(c, mine) + gap(c, mid) < gap(mine, mid) + 4 ? 20 : 0) + (gap(c, mid) < 5.5 ? 8 : 0));

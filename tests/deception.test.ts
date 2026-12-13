@@ -933,7 +933,7 @@ describe('paljastus', () => {
     a.run(10);
     const ids = [...sketchOf(a, s).marks.keys()];
     forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: ids.at(-1)! }, { type: 'removeMark', id: old.id }, { type: 'terrain', tile: idx(40, 10), value: T.BRIDGE }, { type: 'terrain', tile: idx(41, 10), value: T.BRIDGE }, { type: 'addBuilding', kind: 'main', x: 60, y: 50 }]);
-    const what = 'siihen lisättiin 2 jousimiestä ja 1 päärakennus, siitä poistettiin 1 ratsumies ja maastoa muutettiin (2 ruutua siltaa), mutta piirros ei ehtinyt perille.';
+    const what = 'siihen lisättiin 2 jousimiestä ja 1 town hall, siitä poistettiin 1 ratsumies ja maastoa muutettiin (2 ruutua siltaa), mutta piirros ei ehtinyt perille.';
     expect(forgeryLies(a.w, 0)).toEqual([`0:00 Vihollinen väärensi scoutisi piirroksen: ${what}`]);
     expect(forgeryLies(a.w, 1)).toEqual([`0:00 Väärensit vihollisen scoutin piirroksen: ${what}`]);
     letGo(a, s);

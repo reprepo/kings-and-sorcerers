@@ -1,6 +1,7 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
 import type { Belief } from './belief';
+import { isMain } from './data';
 import { editionOf } from './deceit';
 import type { GameView, OwnView, Team, Vec } from './types';
 import { centreOf } from './places';
@@ -11,7 +12,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
   const me = w.players[b.me], commander = me.king;
   let base = me.base, nearest = Infinity; // aloituspaikka, kunnes päärakennus on valmis
   for (const o of b.buildings) {
-    if (o.kind !== 'main' || o.progress < 1) continue;
+    if (!isMain(o.kind) || o.progress < 1) continue;
     const d = dist(centreOf(o), commander);
     if (d < nearest) { nearest = d; base = centreOf(o); }
   }

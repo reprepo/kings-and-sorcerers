@@ -2,6 +2,7 @@
 import { h, setAttr } from './dom';
 import type { Shortage } from './economy';
 import { buildingIcon, magicIcon, unitIcon, type MagicIcon } from '../render/icons';
+import { isBuildingUpgrade } from '../sim/data';
 import { T } from '../sim/types';
 import type { BuildingKind, Faction, ProductKind, UnitKind } from '../sim/types';
 
@@ -31,7 +32,7 @@ const picture = (src: string): HTMLElement | null => (src ? h('img', { class: 'k
 export const unitPicture = (k: UnitKind, f: Faction): HTMLElement | null => picture(unitIcon(k, f));
 export const buildingPicture = (k: BuildingKind, f: Faction): HTMLElement | null => picture(buildingIcon(k, f));
 export function productPicture(k: ProductKind, f: Faction): HTMLElement | null {
-  if (k === 'cannonTower') return buildingPicture(k, f);
+  if (isBuildingUpgrade(k)) return buildingPicture(k, f);
   if (k !== 'weapons' && k !== 'armor') return unitPicture(k, f);
   const el = h('span', { class: 'kuva', 'aria-hidden': 'true' });
   el.innerHTML = `<svg viewBox="0 0 16 16">${TOOLS[k]}</svg>`;

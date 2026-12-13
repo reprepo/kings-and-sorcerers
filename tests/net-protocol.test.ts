@@ -14,9 +14,9 @@ const GOOD: ClientMessage[] = [
   { t: 'cmd', spec: { unitIds: [1, 1_000_002], kind: 'attack', points: [point, { x: 3.25, y: 4 }], strength: 3, stance: 'dontAttack', fight: true, returnHome: false, append: true, targetId: 1_000_001,
     then: [{ kind: 'build', points: [point], strength: 1, building: 'wall' }, { kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: 4 }, { kind: 'cast', points: [point], strength: 1, spell: 'fireball' }] } },
   { t: 'cmd', spec: { unitIds: [], kind: 'none', points: [], strength: 1, burrow: true, looks: 'giant' } },
-  { t: 'train', buildingId: 5, kind: 'cannonTower' }, { t: 'cancelTrain', buildingId: 5, index: 0 }, { t: 'release', unitId: 4 }, { t: 'openSketch', unitId: 4 }, { t: 'openLetter', unitId: 4 },
+  { t: 'train', buildingId: 5, kind: 'cannonTower' }, { t: 'train', buildingId: 5, kind: 'fortress' }, { t: 'train', buildingId: 5, kind: 'castle' }, { t: 'cancelTrain', buildingId: 5, index: 0 }, { t: 'release', unitId: 4 }, { t: 'openSketch', unitId: 4 }, { t: 'openLetter', unitId: 4 },
   { t: 'forgeSketch', unitId: 4, edits: [{ type: 'terrain', tile: 9215, value: T.UNKNOWN }, { type: 'addMark', kind: 'giant', x: 95.9, y: 0 }, { type: 'removeMark', id: 3 },
-    { type: 'addBuilding', kind: 'main', x: 4, y: 5 }, { type: 'removeBuilding', id: 8 }] },
+    { type: 'addBuilding', kind: 'main', x: 4, y: 5 }, { type: 'addBuilding', kind: 'fortress', x: 10, y: 10 }, { type: 'addBuilding', kind: 'castle', x: 15, y: 15 }, { type: 'removeBuilding', id: 8 }] },
   { t: 'forgeLetter', unitId: 4, letter: { kind: 'stop', at: null, strength: 2, stance: 'fireAtWill' } }, { t: 'forgeLetter', unitId: 4, letter: { kind: 'move', at: point, strength: 1 } },
 ];
 

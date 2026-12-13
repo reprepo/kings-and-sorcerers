@@ -1,5 +1,5 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
-import { BUILDINGS, QUEUE_MAX } from '../sim/data';
+import { BUILDINGS, QUEUE_MAX, isBuildingUpgrade } from '../sim/data';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind } from '../sim/types';
 import { h, setAttr, setText, show } from './dom';
 import { productInfo, productsOf, type Shortage } from './economy';
@@ -18,9 +18,12 @@ export interface BuildingState {
   problem(kind: ProductKind): Shortage | null;
 }
 
-const VERBS: Partial<Record<BuildingKind, string>> = { blacksmith: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' };
+const VERBS: Partial<Record<BuildingKind, string>> = { main: 'Kouluta tai päivitä', fortress: 'Kouluta tai päivitä', blacksmith: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' };
 /** Valmiin rakennuksen selitys, jos se on lyhyempi kuin rakennusvalikossa. Tyhjä = ei selitystä. */
 const NOTES: Partial<Record<BuildingKind, string>> = {
+  main: 'Tuo 10 ruokaa. Kulta ja puu tuodaan tänne.',
+  fortress: 'Tuo 10 ruokaa, laajempi näkökenttä. Kulta ja puu tuodaan tänne.',
+  castle: 'Tuo 10 ruokaa, laajin näkökenttä. Ampuu nuolia 8 ruudun päähän.',
   barracks: '', blacksmith: '', workshop: '', archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä.',
   lumberMill: 'Myös tänne voi tuoda puuta.', wall: 'Estää kaikkien kulun.', gate: 'Vain omat joukkosi pääsevät läpi.',
 };
@@ -99,7 +102,7 @@ export class BuildingPanel {
       }];
     })));
     setText(this.queueTitle, b.queue.length ? 'Jono. Klikkaus peruu ja palauttaa hinnan.' : 'Jono on tyhjä');
-    const slots = b.kind === 'archerTower' ? b.queue.length : QUEUE_MAX; // tornilla on vain yksi päivitys
+    const slots = b.kind === 'archerTower' || b.queue.some((q) => isBuildingUpgrade(q.kind)) ? b.queue.length : QUEUE_MAX; // päivityksen aikana jonoon ei mahdu muuta
     show(this.queueTitle, slots > 0);
     this.slots.forEach((slot, i) => {
       const q = b.queue[i];

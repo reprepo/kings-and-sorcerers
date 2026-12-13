@@ -2,7 +2,7 @@
 // mitä scoutit tuovat tukikohtaan ja mitä palaavat lähetit kertovat.
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { emptyChart, mergeChart } from './chart';
-import { BUILDINGS, MINI_RADIUS, SPELLS, TRAINING } from './data';
+import { BUILDINGS, MINI_RADIUS, SPELLS, TRAINING, isBuildingUpgrade, isMain, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { guiseOf, stateSeen } from './magic';
 import { nearestChief, sendCourier } from './messengers';
@@ -71,7 +71,7 @@ export interface Belief {
   allyChartVer: number;   // liittolaisen chartVersion viimeisimmän yhdistämisen jälkeen, -1 = ei yhteyttä
   routes: RouteView[]; routeCache: RouteCache;
   liveTerrain: Uint8Array; liveTerrainVersion: number;
-  litBuildings: Set<number>; // rakennukset, joiden ympäristö on jo viety liveTerrainiin
+  litBuildings: Map<number, number>; // rakennukset ja suurin näköetäisyys, joka niistä on viety liveTerrainiin
   buildings: BuildingView[];
   resources: Resources;
   allyUnits: AllyView[];
@@ -93,7 +93,7 @@ export function createBelief(me: PlayerId, chart: Chart): Belief {
     me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], allyLinked: false, allyChartVer: -1,
     routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.UNKNOWN), liveTerrainVersion: 1,
-    litBuildings: new Set(), buildings: [], resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
+    litBuildings: new Map(), buildings: [], resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
     enemies: [], enemyBuildings: [], trails: [], areas: [], hits: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9,
@@ -281,12 +281,13 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
   if (able.length === 0 || !workTarget(w, b.me, one, planningMap(b))) return null;
   if (one.kind === 'build') {
     if (!able.some((g) => canStart(g, one.building!))) { say(w, b, 'Kuningas voi aloittaa vain päärakennuksen.', 'info'); return null; }
-    if (one.building === 'cannonTower') return null; // vain archer towerin päivityksenä
-    const missing = missingFor(w, b.me, one.building!);
-    // Edellytys voi olla jo työn alla tai samassa jonossa.
-    const coming = (k: BuildingKind): boolean => w.buildings.some((o) => mine(b, o) && o.kind === k) || before.some((s) => s.building === k)
-      || able.some((g) => [...(g.live ? [unitOf(w, b, g.id)?.current] : []), ...g.queue].some((s) => s?.site?.kind === k));
-    if (missing && !coming(missing)) { say(w, b, `Tarvitset ensin rakennuksen: ${BUILDING_NAMES[missing]}.`, 'bad'); return null; }
+    if (one.building === 'cannonTower' || one.building === 'fortress' || one.building === 'castle') return null; // vain päivityksenä
+    // Edellytys voi olla jo työn alla, päivityksenä jonossa tai samassa jonossa.
+    const coming = (k: BuildingKind): boolean => w.buildings.some((o) => mine(b, o) && (satisfiesBuilding(o.kind, k) || o.queue.some((q) => isBuildingUpgrade(q.kind) && satisfiesBuilding(q.kind, k))))
+      || before.some((s) => s.building !== undefined && satisfiesBuilding(s.building, k))
+      || able.some((g) => [...(g.live ? [unitOf(w, b, g.id)?.current] : []), ...g.queue].some((s) => s?.site !== undefined && satisfiesBuilding(s.site.kind, k)));
+    const missing = (BUILDINGS[one.building!].requires ?? []).find((k) => !w.buildings.some((o) => mine(b, o) && o.done && satisfiesBuilding(o.kind, k)) && !coming(k));
+    if (missing) { say(w, b, `Tarvitset ensin rakennuksen: ${BUILDING_NAMES[missing]}.`, 'bad'); return null; }
     const many = one.building === 'wall' || one.building === 'gate';
     const points = (many ? one.points.slice(0, WALL_MAX) : one.points.slice(0, 1)).filter((p) => canPlace(b, one.building!, p) === 'ok'); // varatut ruudut ohitetaan
     if (points.length === 0) { say(w, b, 'Siihen ei voi rakentaa.', 'bad'); return null; }
@@ -358,7 +359,7 @@ export function observeOwn(w: World, b: Belief): void {
 function linkPoints(w: World, id: PlayerId): Vec[] {
   const out: Vec[] = [];
   for (const u of w.units) if (u.owner === id && !u.dead && isChief(u.kind)) out.push(u);
-  for (const o of w.buildings) if (o.owner === id && o.done && o.kind === 'main') out.push(centreOf(o));
+  for (const o of w.buildings) if (o.owner === id && o.done && isMain(o.kind)) out.push(centreOf(o));
   return out;
 }
 
@@ -599,9 +600,10 @@ function lightTerrain(w: World, b: Belief): void {
   const ground = groundOf(w, b);
   let news = false;
   for (const o of w.buildings) {
-    if (!mine(b, o) || !o.done || BUILDINGS[o.kind].light === 0 || b.litBuildings.has(o.id)) continue;
-    b.litBuildings.add(o.id);
-    if (reveal(w, b, centreOf(o), BUILDINGS[o.kind].light)) news = true;
+    const light = BUILDINGS[o.kind].light;
+    if (!mine(b, o) || !o.done || light === 0 || (b.litBuildings.get(o.id) ?? 0) >= light) continue;
+    b.litBuildings.set(o.id, light);
+    if (reveal(w, b, centreOf(o), light)) news = true;
   }
   for (const g of b.ghosts.values()) {
     if (!g.live || !g.primary) continue;
@@ -706,7 +708,7 @@ function seeTrails(w: World, b: Belief): void {
 // ---- Rakentaminen ----
 
 const BUILDING_NAMES: Record<BuildingKind, string> = {
-  main: 'Päärakennus', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
+  main: 'Town hall', fortress: 'Fortress', castle: 'Castle', barracks: 'Parakit', farm: 'Maatila', lumberMill: 'Lumber mill', blacksmith: 'Blacksmith', workshop: 'Workshop', manaFountain: 'Mana fountain',
   futuristicTech: 'Futuristic tech', scoutTower: 'Scout tower', archerTower: 'Archer tower', cannonTower: 'Cannon tower', wall: 'Muuri', gate: 'Portti',
 };
 const RESEARCH: Record<UpgradeKind, string> = { weapons: 'Aseiden', armor: 'Haarniskojen' };

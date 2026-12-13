@@ -1,5 +1,6 @@
 // Harjoitusvihollisen johtaminen: vartiot pitävät paikkansa, partiot kiertävät reittiään ja hyökkäykset kulkevat
 // vastapuolen tukikohtaan. Säännöt ovat samat kuin muilla pelaajilla.
+import { isMain } from './data';
 import { makeOrder, receiveOrder } from './orders';
 import { findPath, slotsAround } from './path';
 import { centreOf, centreOfTile, nearestBuilding, rectDist } from './places';
@@ -95,7 +96,7 @@ function stepWaves(w: World, me: Player, waves: Waves): void {
     const all = aliveOf(w, g.ids), alive = all.filter((u) => !u.thrall);
     g.ids = all.map((u) => u.id);
     if (alive.length === 0) continue;
-    const main = nearestBuilding(w, alive[0], (b) => b.team !== me.team && b.kind === 'main');
+    const main = nearestBuilding(w, alive[0], (b) => b.team !== me.team && isMain(b.kind));
     let goal: Building | null = main, at = main ? centreOf(main) : vec(nearestKing(w, me, alive[0]));
     // Muurattu tie murretaan auki.
     const walkers = alive.filter((u) => wayOf(u) === 'walk');

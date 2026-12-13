@@ -170,6 +170,8 @@ describe('korjaaminen', () => {
     expect(repairCost(house())).toEqual({ gold: 23, wood: 15 });
     expect(repairCost(house({ hp: 800 }))).toEqual({ gold: 0, wood: 0 });
     expect(repairCost(house({ kind: 'cannonTower', hp: 0, maxHp: 750 }))).toEqual({ gold: 75, wood: 60 });
+    expect(repairCost(house({ kind: 'fortress', hp: 0, maxHp: 2250 }))).toEqual({ gold: 300, wood: 150 });
+    expect(repairCost(house({ kind: 'castle', hp: 0, maxHp: 3000 }))).toEqual({ gold: 570, wood: 300 });
   });
   it('vain valmis ja vaurioitunut kelpaa', () => {
     expect([isDamaged(house()), isDamaged(house({ progress: 0.5 })), isDamaged(house({ hp: 800 }))]).toEqual([true, false, false]);

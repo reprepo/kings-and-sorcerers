@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { idx, MAP_SIZE, T } from '../src/sim/types';
-import { BUILDINGS, trainInfo, UPGRADES } from '../src/sim/data';
+import { BUILDINGS, MAIN_UPGRADES, isBuildingUpgrade, trainInfo, UPGRADES } from '../src/sim/data';
 import type { BuildingKind, BuildingView, GameView, OwnView, ProductKind, TrainResult, UnitKind } from '../src/sim/types';
 import {
   BUILD_GROUPS, buildingAt, buildOptions, buildProblem, canStart, enemyBuildingAt, knownTile, nearestResource, nearestSite, placementTile,
@@ -30,8 +30,8 @@ describe('kuka rakentaa mitä', () => {
     expect(buildOptions([thrallWorker])).toEqual([]);
     expect(buildOptions([unit('worker'), thrallWorker])).toEqual([]);
   });
-  it('ryhmissä on jokainen rakennus kerran, paitsi päivityksenä syntyvä cannon tower', () => {
-    const all = Object.keys(BUILDINGS).filter((k) => k !== 'cannonTower').sort();
+  it('ryhmissä on jokainen rakennus kerran, paitsi päivityksenä syntyvät rakennukset', () => {
+    const all = Object.keys(BUILDINGS).filter((k) => !isBuildingUpgrade(k as ProductKind)).sort();
     expect(BUILD_GROUPS.flatMap((g) => g.kinds).sort()).toEqual(all);
   });
 });
@@ -81,7 +81,20 @@ describe('koulutus, kehitys ja päivitys', () => {
   it('puuttuva rakennus kerrotaan ennen puuttuvia varoja, eikä keskeneräinen kelpaa', () => {
     const v = town({ resources: { ...rich, gold: 0 }, buildings: [building('blacksmith', { progress: 0.5 })] });
     expect(why(v, building('barracks'), 'cavalry', 'gold')).toBe('Vaatii blacksmithin');
-    expect(why(v, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii blacksmithin');
+    expect(why(v, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii castlen');
+    const withCastle = town({ resources: { ...rich, gold: 0 }, buildings: [building('castle'), building('blacksmith', { progress: 0.5 })] });
+    expect(why(withCastle, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii blacksmithin');
+  });
+  it('päärakennuksen päivitykset: hinta, jonon esto ja blacksmithin tasovaatimukset', () => {
+    expect(productInfo(town(), 'fortress')).toEqual({ ...MAIN_UPGRADES.fortress, food: 0 });
+    expect(productInfo(town(), 'castle')).toEqual({ ...MAIN_UPGRADES.castle, food: 0 });
+    const main = building('main'), busy = building('main', { queue: [{ kind: 'worker', progress: 0.3 }] });
+    const upgrading = building('main', { queue: [{ kind: 'fortress', progress: 0.5 }] });
+    expect(why(town({ buildings: [busy] }), busy, 'fortress', 'limit')).toBe('Odota, että jono tyhjenee');
+    expect(why(town({ buildings: [upgrading] }), upgrading, 'worker', 'limit')).toBe('Päivitys on käynnissä');
+    expect(why(town({ buildings: [upgrading] }), upgrading, 'fortress', 'limit')).toBe('Päivitys on jo käynnissä');
+    expect(why(town({ buildings: [main], upgrades: { weapons: 1, armor: 0 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii fortressin');
+    expect(why(town({ buildings: [building('fortress')], upgrades: { weapons: 2, armor: 0 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii castlen');
   });
 });
 

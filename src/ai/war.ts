@@ -1,4 +1,5 @@
 // Armeija: milloin lähdetään, mitä reittiä, miten piiritys etenee ja milloin vetäydytään.
+import { isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, toward, trace } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, lit, minute, noteAsked, order, powerOf, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
@@ -246,7 +247,7 @@ function aimedAt(w: War, u: OwnView, king: Vec, m: Mind): boolean {
 function nextTarget(m: Mind, w: War, at: Vec): { at: Vec; id?: number } | null {
   const king = foeKing(m);
   if (king && m.tick - king.tick < 3 * MINUTE) return { at: { x: king.x, y: king.y } };
-  const worth = (b: FoeBuilding): number => gap(centreOf(b), at) - (b.kind === 'main' ? 8 : b.kind === 'barracks' ? 5 : 0) + (b.kind === 'wall' || b.kind === 'gate' ? 60 : 0);
+  const worth = (b: FoeBuilding): number => gap(centreOf(b), at) - (isMain(b.kind) ? 8 : b.kind === 'barracks' ? 5 : 0) + (b.kind === 'wall' || b.kind === 'gate' ? 60 : 0);
   const b = least([...m.foeBuildings.values()].filter((o) => gap(centreOf(o), at) < 30), worth);
   if (b) return { at: centreOf(b), id: b.id };
   const base = foeBase(m);

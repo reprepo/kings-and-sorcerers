@@ -1,5 +1,5 @@
 // Talous: työläiset, rakennusjärjestys, rakennuspaikat ja korjaaminen.
-import { BUILDINGS, FOOD_MAX, type Cost } from '../sim/data';
+import { BUILDINGS, FOOD_MAX, isMain, type Cost } from '../sim/data';
 import { MAP_SIZE, T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
 import { fieldFrom, foeBase, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
@@ -28,7 +28,7 @@ export function runEconomy(m: Mind, e: Economy): void {
 
 /** Ei valmista päärakennusta: kuningas rakentaa sen, ja kaikki auttavat. */
 function foundHome(m: Mind, e: Economy): void {
-  const site = m.v.buildings.find((b) => b.kind === 'main'), king = m.king;
+  const site = m.v.buildings.find((b) => isMain(b.kind)), king = m.king;
   m.reserve = BUILDINGS.main.cost;
   if (site) {
     const idle = [...(king ? [king] : []), ...m.workers].filter((u) => u.job !== 'build' && u.live && u.state !== 'fighting');
@@ -244,7 +244,7 @@ function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: V
 function blocksWork(m: Mind, c: Vec, half: number): boolean {
   if (gap(c, m.mine!) < 2.6 + half) return true;
   for (const b of m.v.buildings) {
-    if (b.kind !== 'main') continue;
+    if (!isMain(b.kind)) continue;
     const o = centreOf(b);
     for (let k = 0.2; k < 1; k += 0.2) if (gap(c, { x: o.x + (m.mine!.x - o.x) * k, y: o.y + (m.mine!.y - o.y) * k }) < 1 + half) return true;
   }

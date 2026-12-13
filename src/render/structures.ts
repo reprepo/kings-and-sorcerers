@@ -105,9 +105,190 @@ export function site(p: Pen, look: Look, x0: number, y0: number, x1: number, y1:
   }
 }
 
-// ---- Linna ---- (laatikko 320 x 320, keskikohta 160, 200)
+// ---- Päärakennus: 1. Town hall, 2. Fortress, 3. Castle ---- (laatikko 320 x 320, keskikohta 160, 200)
 
-export function drawKeep(c: Ctx, st: Style, stage: Stage): void {
+function stoneBricks(p: Pen, ink: boolean, x0: number, y0: number, x1: number, y1: number, n: number): void {
+  for (let i = 0; i < n; i++) {
+    const x = x0 + p.r() * (x1 - x0 - 12), y = y0 + p.r() * (y1 - y0);
+    p.line([[x, y], [x + 8 + p.r() * 5, y]], 1.6, ink ? INK : 'rgba(70,52,34,.55)');
+  }
+}
+
+/** 1. taso: Town hall — kivijalka, ristikkoseinäinen raatihuone, jyrkkä harjakatto ja pieni kellotorni. */
+export function drawTownHall(c: Ctx, st: Style, stage: Stage): void {
+  const { look, enemy } = st, ink = look === 'ink', low = stage === 'frame', done = stage === 'done';
+  const p = new Pen(c, enemy ? 161 : 160, INK, 1.05);
+  const stone = ink ? PAPER : enemy ? '#b8a898' : STONE, dark = ink ? PAPER : enemy ? '#8c7c6e' : '#a89a82';
+  const { team, roof, lines } = teamTone(st);
+  if (stage === 'site') { site(p, look, 48, 88, 272, 296); return; }
+  earth(p, look, 160, 240, 140, 62);
+  if (!ink) shade(c, 164, 264, 136, 26, 0.28);
+
+  if (low) {
+    // Kivijalka ja hirsirunko
+    p.shape([[54, 264], [54, 232], [266, 232], [266, 264]], stone, 3.4, INK, 0);
+    stoneBricks(p, ink, 62, 238, 258, 258, 8);
+    for (const x of [60, 108, 160, 212, 260]) bar(p, look, [x, 236], [x, 164], 5.5, TIMBER);
+    bar(p, look, [54, 164], [266, 164], 5.5); bar(p, look, [54, 200], [266, 200], 4.4);
+    for (const x of [68, 114, 160, 206, 252]) { bar(p, look, [x, 164], [x, 108], 3.8, TIMBER); }
+    bar(p, look, [82, 108], [238, 108], 5);
+    scaffold(p, look, 118, 204, 120, 264, 2);
+    plankPile(p, look, 206, 290, 3); stonePile(p, look, 66, 292);
+    return;
+  }
+
+  // Sivusiivet ja päärunko: kivijalka + vaalea ristikkoseinä
+  const body: Pt[] = [[56, 264], [56, 164], [264, 164], [264, 264]];
+  p.within(body, tone(look, WALL), 3.6, () => {
+    p.shape([[50, 228], [270, 228], [270, 270], [50, 270]], stone, 2.6, INK, 0);
+    stoneBricks(p, ink, 62, 234, 256, 260, 10);
+    if (!ink) p.shape([[206, 160], [268, 160], [268, 268], [206, 268]], 'rgba(90,65,40,.14)', 0, INK, 0);
+    for (const x of [92, 126, 194, 228]) p.line([[x, 228], [x, 164]], 5, ink ? INK : '#7d5630', 0);
+    p.line([[56, 198], [264, 198]], 4.4, ink ? INK : '#7d5630', 0);
+    // Vinotuet
+    p.line([[58, 226], [90, 198]], 3.6, ink ? INK : '#7d5630', 0);
+    p.line([[262, 226], [230, 198]], 3.6, ink ? INK : '#7d5630', 0);
+  }, 0.02);
+
+  // Ikkunat
+  for (const x of [74, 108, 212, 246]) {
+    p.shape([[x - 7, 192], [x - 7, 174], [x + 7, 174], [x + 7, 192]], ink ? INK : '#364454', 2.2, INK, 0.05);
+    if (!ink) p.line([[x, 174], [x, 192]], 1.4, '#e6c57a');
+  }
+
+  // Pääkatto
+  const roofPts: Pt[] = [[40, 170], [92, 106], [228, 106], [280, 170]];
+  if (done) {
+    p.within(roofPts, roof, 3.8, () => {
+      for (let j = 1; j < 5; j++) {
+        const y = 106 + j * 13;
+        p.line([[46, y], [274, y]], 1.8, lines);
+        for (let i = 0; i < 12; i++) { const x = 58 + i * 18 + (j % 2) * 8; p.line([[x, y], [x + 3, y + 10]], 1.4, lines); }
+      }
+      if (!ink) p.shape([[204, 104], [284, 172], [242, 172], [186, 104]], 'rgba(20,15,30,.22)', 0, INK, 0);
+    }, 0.02);
+  } else {
+    for (let i = 0; i < 6; i++) { const t = i / 5; bar(p, look, [92 + 136 * t, 106], [48 + 224 * t, 168], 4, TIMBER); }
+    bar(p, look, [90, 106], [230, 106], 5);
+    p.within([[40, 170], [92, 106], [156, 106], [150, 170]], roof, 3.4, () => {
+      for (let j = 1; j < 5; j++) p.line([[44, 106 + j * 13], [156, 106 + j * 13]], 1.8, lines);
+    }, 0.02);
+  }
+
+  // Keskipääty ja sisäänkäynti
+  const gable: Pt[] = [[124, 266], [124, 166], [160, 122], [196, 166], [196, 266]];
+  p.within(gable, tone(look, WALL), 3.6, () => {
+    p.shape([[120, 228], [200, 228], [200, 270], [120, 270]], stone, 2.6, INK, 0);
+    p.line([[124, 166], [196, 166]], 5, ink ? INK : '#7d5630', 0);
+    p.line([[160, 124], [160, 166]], 4.4, ink ? INK : '#7d5630', 0);
+  }, 0.02);
+  bar(p, look, [160, 118], [116, 172], 5.5, '#7d5630');
+  bar(p, look, [160, 118], [204, 172], 5.5, '#7d5630');
+
+  // Keskitorni / kellotorni katolla
+  p.within([[140, 122], [140, 74], [180, 74], [180, 122]], stone, 3.2, () => {
+    if (!ink) p.shape([[166, 72], [182, 72], [182, 124], [166, 124]], dark, 0, INK, 0);
+  }, 0.02);
+  p.shape([[154, 104], [154, 86], [166, 86], [166, 104]], ink ? INK : '#3a2b1c', 2, INK, 0.1);
+  if (done) {
+    p.within([[134, 76], [160, 42], [186, 76]], roof, 3.4, () => {
+      if (!ink) p.shape([[160, 42], [186, 76], [166, 76]], 'rgba(20,20,40,.26)', 0, INK, 0);
+    }, 0.04);
+    p.line([[160, 42], [160, 14]], 3);
+    p.shape([[161, 15], [176, 18], [190, 14], [183, 24], [190, 32], [175, 31], [161, 29]], team, 2.5, INK, 0.35);
+  } else {
+    for (const d of [-18, 0, 18]) bar(p, look, [160 + d, 76], [160, 44], 2.8, TIMBER);
+  }
+
+  // Ovi ja kiviportaat
+  p.within([[142, 266], [142, 232], [150, 219], [160, 215], [170, 219], [178, 232], [178, 266]], ink ? '#5a4029' : '#5b391e', 3, () => {
+    if (done) {
+      for (const x of [151, 160, 169]) p.line([[x, 216], [x, 266]], 1.8, ink ? PAPER : '#8c633a');
+      p.line([[142, 242], [178, 242]], 2.4, ink ? PAPER : '#a5adb2');
+    }
+  }, 0.3);
+  p.shape([[134, 272], [138, 264], [182, 264], [186, 272]], stone, 2.6, INK, 0);
+
+  if (!done) { scaffold(p, look, 224, 286, 174, 268, 2); stonePile(p, look, 72, 290); return; }
+
+  // Savupiippu oikealla
+  p.shape([[206, 114], [206, 80], [222, 80], [222, 114]], stone, 2.8, INK, 0.04);
+  p.shape([[202, 84], [202, 77], [226, 77], [226, 84]], dark, 2.4, INK, 0.04);
+
+  if (st.faction === 'brute') {
+    skull(p, look, 160, 152, 0.95);
+    for (const x of [62, 80, 240, 258]) stake(p, look, x, 278, x + (x < 160 ? -8 : 8), 244);
+  } else {
+    pennon(p, st, 92, 198, 0.8); pennon(p, st, 228, 198, 0.8);
+    p.oval(160, 148, 7.5, 7.5, gold(look), 2.4); p.oval(160, 148, 3.8, 3.8, team, 1.4);
+  }
+}
+
+/** 2. taso: Fortress — paksu kivimuuri, kaksi tukevaa kulmatornia ja vahva keskuskivitorni. */
+export function drawFortress(c: Ctx, st: Style, _stage: Stage): void {
+  const { look, enemy } = st, ink = look === 'ink';
+  const p = new Pen(c, enemy ? 166 : 165, INK, 1.1);
+  const stone = ink ? PAPER : enemy ? '#b3a495' : STONE, dark = ink ? PAPER : enemy ? '#8a7a6d' : '#a3977d';
+  const { team, roof } = teamTone(st);
+  if (!ink) shade(c, 164, 268, 146, 30, 0.3);
+
+  const flatTower = (x: number, y: number, w: number, h: number): void => {
+    p.within([[x - w / 2, y], [x - w / 2, y - h], [x + w / 2, y - h], [x + w / 2, y]], stone, 3.6, () => {
+      if (ink) p.hatch([x + w * 0.45, y - h + 8], [x + w * 0.45, y - 4], [-w * 0.25, 3], Math.round(h / 8), 1.7);
+      else p.shape([[x + w * 0.14, y + 4], [x + w * 0.14, y - h - 10], [x + w, y - h - 10], [x + w, y + 4]], dark, 0, INK, 0);
+    }, 0.02);
+    stoneBricks(p, ink, x - w / 2 + 4, y - h + 16, x + w * 0.2, y - 8, Math.round(h / 15));
+    p.shape([[x - w / 2 - 6, y - h + 4], ...merlons(x - w / 2 - 6, x + w / 2 + 6, y - h - 9, 4, 10), [x + w / 2 + 6, y - h + 4]], stone, 3.4, INK, 0);
+    p.shape([[x - 3.5, y - h * 0.48], [x - 3.5, y - h * 0.48 - 16], [x + 3.5, y - h * 0.48 - 16], [x + 3.5, y - h * 0.48]], INK, 1, INK, 0.3);
+  };
+
+  // Takamuuri
+  p.within([[76, 184], ...merlons(76, 244, 140, 7, 9), [244, 184]], stone, 3.6, () => {
+    if (!ink) p.shape([[76, 186], [76, 166], [244, 166], [244, 186]], dark, 0, INK, 0);
+  }, 0);
+  stoneBricks(p, ink, 82, 148, 236, 178, 10);
+
+  // Keskuskivilinna (leveä, matalampi kuin Castlen torni, harjakatto ja lippu)
+  p.within([[114, 214], [114, 104], [206, 104], [206, 214]], stone, 3.8, () => {
+    if (ink) p.hatch([202, 112], [202, 208], [-22, 3], 11, 1.7);
+    else p.shape([[174, 100], [210, 100], [210, 218], [174, 218]], dark, 0, INK, 0);
+  }, 0.02);
+  stoneBricks(p, ink, 120, 114, 176, 202, 12);
+  p.shape([[108, 108], ...merlons(108, 212, 96, 5, 10), [212, 108]], stone, 3.4, INK, 0);
+  // Matala harjakatto keskitornin sisällä
+  p.within([[118, 92], [160, 56], [202, 92]], roof, 3.4, () => {
+    if (!ink) p.shape([[160, 56], [204, 94], [168, 94]], 'rgba(20,20,40,.26)', 0, INK, 0);
+  }, 0.03);
+  p.line([[160, 56], [160, 18]], 3.2);
+  p.shape([[161, 19], [178, 22], [194, 18], [186, 29], [194, 39], [177, 38], [161, 35]], team, 2.8, INK, 0.4);
+  for (const x of [138, 182]) p.shape([[x - 4, 152], [x - 4, 134], [x + 4, 134], [x + 4, 152]], INK, 1, INK, 0.3);
+
+  // Etumuuri ja kaksi tukevaa etukulmatornia
+  p.within([[60, 266], ...merlons(60, 260, 212, 8, 9), [260, 266]], stone, 3.6, () => {
+    if (!ink) p.shape([[60, 268], [60, 248], [260, 248], [260, 268]], dark, 0, INK, 0);
+  }, 0);
+  stoneBricks(p, ink, 68, 222, 250, 260, 12);
+  flatTower(56, 272, 54, 92);
+  flatTower(264, 272, 54, 92);
+
+  // Vahva porttitalo
+  p.shape([[130, 270], [130, 198], ...merlons(128, 192, 198, 4, 9), [190, 198], [190, 270]], stone, 3.6, INK, 0);
+  p.within([[142, 269], [142, 234], [150, 222], [160, 217], [170, 222], [178, 234], [178, 269]], ink ? '#5a4029' : '#4b2f1c', 3, () => {
+    for (let i = 0; i < 4; i++) p.line([[147 + i * 8.5, 216], [147 + i * 8.5, 270]], 2, ink ? PAPER : '#85603a');
+    p.line([[140, 242], [180, 242]], 2, ink ? PAPER : '#85603a');
+  }, 0.3);
+
+  if (st.faction === 'brute') {
+    skull(p, look, 160, 204, 1.05);
+    for (const x of [72, 92, 110, 210, 228, 248]) stake(p, look, x, 282, x + (x < 160 ? -8 : 8), 246);
+  } else {
+    for (const x of [96, 224]) pennon(p, st, x, 224, 0.9);
+    p.oval(160, 126, 8, 8, gold(look), 2.6); p.oval(160, 126, 4.4, 4.4, team, 1.6);
+  }
+}
+
+/** 3. taso: Castle — suuri kuninkaallinen linna, neljä huipputornia, korkea päätorni ja ampuma-aukot. */
+export function drawCastle(c: Ctx, st: Style, stage: Stage): void {
   const { look, enemy } = st, ink = look === 'ink', low = stage === 'frame', done = stage === 'done';
   const p = new Pen(c, enemy ? 171 : 170, INK, 1.1);
   const stone = ink ? PAPER : enemy ? '#b3a495' : STONE, dark = ink ? PAPER : enemy ? '#8a7a6d' : '#a3977d';
@@ -116,12 +297,7 @@ export function drawKeep(c: Ctx, st: Style, stage: Stage): void {
   if (!done) earth(p, look, 160, 206, 142, 100);
   if (!ink) shade(c, 164, 268, 150, 34, 0.3);
 
-  const bricks = (x0: number, y0: number, x1: number, y1: number, n: number): void => {
-    for (let i = 0; i < n; i++) {
-      const x = x0 + p.r() * (x1 - x0 - 12), y = y0 + p.r() * (y1 - y0);
-      p.line([[x, y], [x + 8 + p.r() * 5, y]], 1.6, ink ? INK : 'rgba(70,52,34,.55)');
-    }
-  };
+  const bricks = (x0: number, y0: number, x1: number, y1: number, n: number): void => stoneBricks(p, ink, x0, y0, x1, y1, n);
   const tower = (x: number, y: number, w: number, full: number, cone: boolean): void => {
     const h = low ? full * 0.36 : full;
     const top: Pt[] = low ? courses(p, x - w / 2, x + w / 2, y - h + 8, 4) : [[x - w / 2, y - h], [x + w / 2, y - h]];
@@ -158,14 +334,17 @@ export function drawKeep(c: Ctx, st: Style, stage: Stage): void {
       [x + 33 * s, y - 25 * s], [x + 16 * s, y - 24 * s], [x + 1, y - 27 * s]], team, 2.8, INK, 0.4);
   };
   wall(70, 250, 178, 44);                         // takamuuri
-  tower(68, 190, 42, 78, true); tower(252, 190, 42, 78, true);
+  tower(68, 190, 42, 82, true); tower(252, 190, 42, 82, true);
   if (low) scaffold(p, look, 114, 206, 92, 208, 3);
-  tower(160, 214, 78, 128, false);                // päätorni
-  if (done) flag(160, 70, 1);
-  if (!low) p.shape([[124, 70], ...merlons(120, 200, 70, 5, 10), [196, 74]], stone, 3.4, INK, 0);
+  tower(160, 214, 82, 136, false);                // päätorni
+  if (done) {
+    flag(160, 62, 1.05);
+    flag(68, 44, 0.55); flag(252, 44, 0.55);
+  }
+  if (!low) p.shape([[120, 62], ...merlons(118, 202, 62, 5, 10), [200, 66]], stone, 3.4, INK, 0);
   if (stage === 'almost') scaffold(p, look, 112, 160, 92, 214, 3, false);
-  wall(58, 262, 266, 52);                         // etumuuri
-  tower(52, 274, 50, 86, true); tower(268, 274, 50, 86, true);
+  wall(58, 262, 266, 54);                         // etumuuri
+  tower(52, 274, 52, 90, true); tower(268, 274, 52, 90, true);
   // Portti
   if (low) {
     bar(p, look, [140, 268], [140, 226], 6, TIMBER); bar(p, look, [180, 268], [180, 226], 6, TIMBER); bar(p, look, [132, 226], [188, 225], 6.5);
@@ -173,7 +352,7 @@ export function drawKeep(c: Ctx, st: Style, stage: Stage): void {
     plankPile(p, look, 196, 294, 3); stonePile(p, look, 92, 296);
     return;
   }
-  p.shape([[132, 270], [132, 200], ...merlons(130, 190, 200, 4, 9), [188, 200], [188, 270]], stone, 3.6, INK, 0);
+  p.shape([[132, 270], [132, 198], ...merlons(130, 190, 198, 4, 9), [188, 198], [188, 270]], stone, 3.6, INK, 0);
   p.within([[143, 269], [143, 236], [150, 224], [160, 219], [170, 224], [177, 236], [177, 269]], ink ? '#5a4029' : '#4b2f1c', 3, () => {
     if (!done) return;
     for (let i = 0; i < 4; i++) p.line([[148 + i * 8, 216], [148 + i * 8, 272]], 2, ink ? PAPER : '#85603a');
@@ -181,13 +360,13 @@ export function drawKeep(c: Ctx, st: Style, stage: Stage): void {
   }, 0.3);
   if (!done) { scaffold(p, look, 240, 296, 196, 284, 2); stonePile(p, look, 88, 296); return; }
   if (st.faction === 'brute') { // kallo portin yllä, tukit ja piikit muurin juurella
-    skull(p, look, 160, 205, 1.1);
+    skull(p, look, 160, 204, 1.15);
     for (const x of [66, 84, 102, 218, 236, 254]) stake(p, look, x, 284, x + (x < 160 ? -9 : 9), 244);
-    for (const [x, y] of [[52, 172], [268, 172]]) for (const f of [-1, 1] as const) tusk(p, look, x + f * 25, y + 8, f);
+    for (const [x, y] of [[52, 168], [268, 168]]) for (const f of [-1, 1] as const) tusk(p, look, x + f * 26, y + 8, f);
   } else { // kultaiset huiput ja pitkät viirit
-    for (const [x, y] of [[68, 48], [252, 48], [52, 114], [268, 114]]) p.oval(x, y, 5, 5, gold(look), 2.6);
+    for (const [x, y] of [[68, 44], [252, 44], [52, 108], [268, 108]]) p.oval(x, y, 5, 5, gold(look), 2.6);
     for (const x of [84, 236]) pennon(p, st, x, 226);
-    p.oval(160, 110, 10, 10, gold(look), 2.8); p.oval(160, 110, 5.6, 5.6, ink ? INK : '#4a5d73', 1.8);
+    p.oval(160, 106, 10, 10, gold(look), 2.8); p.oval(160, 106, 5.6, 5.6, ink ? INK : '#4a5d73', 1.8);
   }
 }
 

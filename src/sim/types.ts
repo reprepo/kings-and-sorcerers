@@ -39,12 +39,12 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'spy' | 'mole';          // vain Noble
 export type TrainableKind = Exclude<UnitKind, 'commander' | 'messenger'>;
 export type UpgradeKind = 'weapons' | 'armor';
-/** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower päivittää archer towerin. */
-export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower';
+/** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower päivittää archer towerin, fortress/castle päärakennuksen. */
+export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'fortress' | 'castle';
 export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
 export type Strength = 1 | 2 | 3;
-export type BuildingKind = 'main' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
+export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
   | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
 export type Job = 'gold' | 'wood' | 'build' | 'repair';
 /** veil = heikko näkymättömyys (scouteilta), cloak = vahva (kaikilta), fireball = tulipallo pisteeseen */

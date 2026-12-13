@@ -1,4 +1,5 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
+import { isBuildingUpgrade } from './data';
 import { findPath, lineClear } from './path';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS, type Vec } from './types';
 import { STATS, TOWERS, isArmed, sketches, wayOf } from './units';
@@ -267,7 +268,7 @@ export function stepTowers(w: World): void {
     const weapon = TOWERS[b.kind];
     if (!weapon || !b.done || b.hp <= 0) continue;
     if (b.cool > 0) b.cool--;
-    if (b.queue.length > 0) { b.target = 0; continue; }
+    if (b.queue.length > 0 && isBuildingUpgrade(b.queue[0].kind)) { b.target = 0; continue; }
     if (b.cool > 0) continue;
     const at = centreOf(b);
     const ok = (t: Unit): boolean => hostile(b.team, t) && dist(t, at) <= weapon.range && noticeable(w, t) && canAim(weapon, t);

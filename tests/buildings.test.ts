@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { syncHoldings } from '../src/sim/belief';
 import { canTrain, cancelTrain, missingFor, train } from '../src/sim/buildings';
-import { BUILDINGS, CANNON_UPGRADE, TRAINING, UPGRADES, trainInfo } from '../src/sim/data';
+import { BUILDINGS, CANNON_UPGRADE, MAIN_UPGRADES, TRAINING, UPGRADES, trainInfo } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { openTo } from '../src/sim/path';
 import { T, TPS, idx, type ProductKind, type Vec } from '../src/sim/types';
@@ -19,7 +19,11 @@ describe('edellytykset', () => {
   it('missingFor, canTrain ja train kertovat puuttuvan rakennuksen', () => {
     const a = arena();
     rich(a);
-    expect([missingFor(a.w, 0, 'blacksmith'), missingFor(a.w, 0, 'workshop'), missingFor(a.w, 0, 'archerTower'), missingFor(a.w, 0, 'wall')]).toEqual(['barracks', 'blacksmith', 'barracks', null]);
+    expect([missingFor(a.w, 0, 'blacksmith'), missingFor(a.w, 0, 'workshop'), missingFor(a.w, 0, 'archerTower'), missingFor(a.w, 0, 'gate'), missingFor(a.w, 0, 'wall')])
+      .toEqual(['fortress', 'castle', 'fortress', 'fortress', null]);
+    a.raise('fortress', 26, 14);
+    expect([missingFor(a.w, 0, 'blacksmith'), missingFor(a.w, 0, 'archerTower'), missingFor(a.w, 0, 'gate'), missingFor(a.w, 0, 'workshop')])
+      .toEqual(['barracks', 'barracks', null, 'castle']);
     const br = a.raise('barracks', 20, 20);
     expect(missingFor(a.w, 0, 'blacksmith')).toBeNull();
     a.raise('blacksmith', 70, 70, 1); // vihollisen rakennus ei kelpaa
@@ -33,6 +37,8 @@ describe('edellytykset', () => {
   it('rakennuskäsky ilman edellytystä hylätään, mutta samassa jonossa tuleva kelpaa', () => {
     const a = arena();
     rich(a);
+    a.raise('fortress', 26, 14);
+    a.b.log = [];
     const u = a.put(0, 'worker', 18.5, 18.5);
     a.command({ unitIds: [u.id], kind: 'build', building: 'archerTower', points: [p(20, 20)] });
     expect(u.build).toBeNull();
@@ -40,15 +46,17 @@ describe('edellytykset', () => {
     a.command({ unitIds: [u.id], kind: 'build', building: 'barracks', points: [p(20, 20)], then: [{ kind: 'build', building: 'archerTower', points: [p(25, 20)], strength: 1 }] });
     a.until(() => a.w.buildings.some((b) => b.kind === 'archerTower' && b.done), 3000);
     a.run(2);
-    a.command({ unitIds: [u.id], kind: 'build', building: 'cannonTower', points: [p(30, 20)] });
-    expect(u.build).toBeNull();
+    for (const kind of ['cannonTower', 'fortress', 'castle'] as const) {
+      a.command({ unitIds: [u.id], kind: 'build', building: kind, points: [p(30, 20)] });
+      expect(u.build).toBeNull();
+    }
   });
 
   it('julkinen rajapinta: canTrain ei osta mitään', () => {
     const g = createGame('raja', 'noble');
     expect(g.view()).toMatchObject({ faction: 'noble', enemyFaction: 'brute', upgrades: { weapons: 0, armor: 0 } });
     expect(createGame('raja').view().faction).toBe('brute');
-    expect(g.missingFor('workshop')).toBe('blacksmith');
+    expect(g.missingFor('workshop')).toBe('castle');
     expect(g.canTrain(999, 'worker')).toBe('notPossible');
   });
 });
@@ -106,10 +114,14 @@ describe('blacksmith', () => {
     expect(own.swordsman).toEqual({ hp: 120, armor: 4.5, damage: 1.1 });
     expect(own.flyingWagon.armor).toBe(1.5);
     expect([own.commander.armor, own.worker.armor, foe.swordsman.armor, foe.swordsman.damage]).toEqual([5, 0, 3, 1]);
-    for (const level of [2, 3]) {
-      expect(buy(a, smith, 'weapons')).toBe('ok');
-      a.until(() => a.view().upgrades.weapons === level, 2000);
-    }
+    expect(buy(a, smith, 'weapons')).toBe('requires'); // taso 2 vaatii fortressin
+    a.raise('fortress', 26, 14);
+    expect(buy(a, smith, 'weapons')).toBe('ok');
+    a.until(() => a.view().upgrades.weapons === 2, 2000);
+    expect(buy(a, smith, 'weapons')).toBe('requires'); // taso 3 vaatii castlen
+    a.raise('castle', 30, 14);
+    expect(buy(a, smith, 'weapons')).toBe('ok');
+    a.until(() => a.view().upgrades.weapons === 3, 2000);
     expect(canTrain(a.w, 0, smith.id, 'weapons', 0)).toBe('limit');
     expect(own === a.me.power).toBe(false);
     expect(a.me.power.archer.damage).toBeCloseTo(1.3, 9);
@@ -151,6 +163,8 @@ describe('tornit', () => {
     tower.hp = 300;
     expect(buy(a, tower, 'cannonTower')).toBe('requires');
     a.raise('barracks', 20, 20); a.raise('blacksmith', 24, 20);
+    expect(buy(a, tower, 'cannonTower')).toBe('requires'); // vaatii myös castlen
+    a.raise('castle', 28, 14);
     expect(buy(a, tower, 'cannonTower')).toBe('ok');
     expect(buy(a, tower, 'cannonTower')).toBe('limit');
     expect(a.me.gold).toBe(20000 - CANNON_UPGRADE.cost.gold);
@@ -258,11 +272,12 @@ describe('muurit ja portit', () => {
   it('keskeneräinen portti ei päästä ketään, ja vihollisen portti on pelaajalle tavallinen rakennus', () => {
     const a = arena();
     rich(a);
+    a.raise('fortress', 26, 14);
     const u = a.put(0, 'worker', 22.5, 20.5);
     a.command({ unitIds: [u.id], kind: 'build', building: 'gate', points: [p(24, 20)] });
-    a.until(() => a.w.buildings.length === 2);
+    a.until(() => a.w.buildings.some((b) => b.kind === 'gate'));
     expect(a.view().chart.terrain[idx(24, 20)]).toBe(T.BUILDING);
-    a.until(() => a.w.buildings[1].done, 400);
+    a.until(() => a.w.buildings.find((b) => b.kind === 'gate')!.done, 400);
     expect(a.view().chart.terrain[idx(24, 20)]).toBe(T.GATE);
     a.raise('gate', 60, 60, 1);
     expect([a.w.ground[0][idx(60, 60)], a.w.ground[1][idx(60, 60)]]).toEqual([T.BUILDING, T.GATE]);
@@ -274,5 +289,98 @@ describe('muurit ja portit', () => {
     a.raise('wall', 70, 15);
     expect(u.nav[idx(70, 15)]).toBe(T.BUILDING);
     expect(a.preview([u], p(80.5, 15.5)).length).toBeGreaterThan(2);
+  });
+});
+
+describe('päärakennuksen päivitykset', () => {
+  it('town hall päivittyy fortressiksi ja castleksi: hinta, aika, jono, peruminen, hp ja näkökenttä', () => {
+    const a = arena('true', (t) => { t[idx(28, 15)] = T.FOREST; t[idx(30, 15)] = T.FOREST; });
+    rich(a);
+    const main = a.w.buildings.find((b) => b.kind === 'main')!;
+    const cx = main.x + main.size / 2, cy = main.y + main.size / 2;
+    main.hp = 1000; // vaurio säilyy päivityksen yli
+
+    // Koulutuksen aikana ei voi päivittää, ja peruminen sallii päivityksen.
+    expect(buy(a, main, 'worker')).toBe('ok');
+    expect(buy(a, main, 'fortress')).toBe('limit');
+    cancelTrain(a.w, 0, main.id, 0);
+    expect([a.me.gold, a.me.wood]).toEqual([20000, 20000]);
+
+    // Päivitys fortressiksi: hinta, kesto ja koulutuksen esto.
+    expect(buy(a, main, 'fortress')).toBe('ok');
+    expect([20000 - a.me.gold, 20000 - a.me.wood]).toEqual([MAIN_UPGRADES.fortress.cost.gold, MAIN_UPGRADES.fortress.cost.wood]);
+    expect(buy(a, main, 'fortress')).toBe('limit');
+    expect(buy(a, main, 'worker')).toBe('limit');
+    a.run(100);
+    expect(a.view().buildings.find((b) => b.id === main.id)!.queue[0])
+      .toMatchObject({ kind: 'fortress', progress: expect.closeTo(100 / (MAIN_UPGRADES.fortress.seconds * TPS), 9) });
+
+    // Peruminen palauttaa koko hinnan ja koulutus toimii taas.
+    cancelTrain(a.w, 0, main.id, 0);
+    expect([a.me.gold, a.me.wood]).toEqual([20000, 20000]);
+    expect(canTrain(a.w, 0, main.id, 'worker', 0)).toBe('ok');
+
+    // Valmis fortress: hp +750, näkökenttä 13 ja uudet ruudut paljastuvat.
+    expect(a.view().liveTerrain[idx(28, 15)]).toBe(T.UNKNOWN); // etäisyys 13 -> ei näy vielä town hallilla (11)
+    expect(buy(a, main, 'fortress')).toBe('ok');
+    a.run(MAIN_UPGRADES.fortress.seconds * TPS + 1);
+    expect(a.view().buildings.find((b) => b.id === main.id)).toMatchObject({ kind: 'fortress', hp: 1750, maxHp: 2250, queue: [], progress: 1 });
+    expect(a.texts()).toContain('Fortress valmistui.');
+    expect(a.view().lights.find((l) => l.x === cx && l.y === cy)?.r).toBe(13);
+    expect(a.view().liveTerrain[idx(28, 15)]).toBe(T.FOREST); // etäisyys 13 -> näkyy nyt
+    expect(a.view().liveTerrain[idx(30, 15)]).toBe(T.UNKNOWN); // etäisyys 15 -> ei vielä
+
+    // Päivitys castleksi: hinta, kesto, hp +750 ja näkökenttä 15.
+    const beforeGold = a.me.gold, beforeWood = a.me.wood;
+    expect(buy(a, main, 'castle')).toBe('ok');
+    expect([beforeGold - a.me.gold, beforeWood - a.me.wood]).toEqual([MAIN_UPGRADES.castle.cost.gold, MAIN_UPGRADES.castle.cost.wood]);
+    expect(buy(a, main, 'worker')).toBe('limit');
+    a.run(MAIN_UPGRADES.castle.seconds * TPS + 1);
+    expect(a.view().buildings.find((b) => b.id === main.id)).toMatchObject({ kind: 'castle', hp: 2500, maxHp: 3000, queue: [], progress: 1 });
+    expect(a.texts()).toContain('Castle valmistui.');
+    expect(a.view().lights.find((l) => l.x === cx && l.y === cy)?.r).toBe(15);
+    expect(a.view().liveTerrain[idx(30, 15)]).toBe(T.FOREST); // etäisyys 15 -> nyt näkyy
+    expect(canTrain(a.w, 0, main.id, 'castle', 0)).toBe('notPossible');
+    expect(canTrain(a.w, 0, main.id, 'fortress', 0)).toBe('notPossible');
+    expect(canTrain(a.w, 0, main.id, 'worker', 0)).toBe('ok');
+  });
+
+  it('castle ampuu nuolia maahan ja ilmaan myös työläistä kouluttaessa', () => {
+    const a = arena();
+    rich(a);
+    const castle = a.raise('castle', 40, 40);
+    const ground = a.put(1, 'swordsman', 47.5, 41.5);
+    const flyer = a.put(1, 'flyingWagon', 47.5, 42.5);
+    ground.stance = flyer.stance = 'dontAttack';
+    expect(buy(a, castle, 'worker')).toBe('ok');
+    a.until(() => a.w.hits.some((h) => h.kind === 'arrow'), 10);
+    a.until(() => ground.dead, 1000);
+    a.until(() => flyer.hp < 600, 100);
+    expect(a.w.units.some((u) => u.kind === 'worker')).toBe(true);
+  });
+
+  it('kukin päärakennus päivitetään erikseen; yksikin fortress avaa rakennukset ja sen tuhoutuminen lukitsee ne taas', () => {
+    const a = arena();
+    rich(a);
+    const second = a.raise('main', 26, 14);
+    expect(missingFor(a.w, 0, 'gate')).toBe('fortress');
+    expect(buy(a, second, 'fortress')).toBe('ok');
+    a.run(MAIN_UPGRADES.fortress.seconds * TPS + 1);
+    expect(second.kind).toBe('fortress');
+    expect(a.w.buildings.find((b) => b.id !== second.id)!.kind).toBe('main');
+    expect(missingFor(a.w, 0, 'gate')).toBeNull();
+    expect(missingFor(a.w, 0, 'blacksmith')).toBe('barracks');
+    a.raise('barracks', 20, 20);
+    expect(missingFor(a.w, 0, 'blacksmith')).toBeNull();
+    expect(missingFor(a.w, 0, 'manaFountain')).toBe('blacksmith');
+    a.raise('blacksmith', 24, 20);
+    expect(missingFor(a.w, 0, 'manaFountain')).toBeNull();
+    expect(missingFor(a.w, 0, 'workshop')).toBe('castle');
+    // Fortress tuhoutuu -> town hall ei riitä enää 2. tason rakennuksiin.
+    second.hp = 0;
+    a.run(1);
+    expect(missingFor(a.w, 0, 'gate')).toBe('fortress');
+    expect(missingFor(a.w, 0, 'blacksmith')).toBe('fortress');
+    expect(missingFor(a.w, 0, 'manaFountain')).toBe('fortress');
   });
 });
