@@ -6,7 +6,7 @@ import { editionOf, forgeLetter, forgeSketch, forgeryLies, openLetter, openSketc
 import { refresh } from '../src/sim/belief';
 import { train } from '../src/sim/buildings';
 import { release } from '../src/sim/magic';
-import { DECOY_MAX, FORGE, MANA, SPELLS } from '../src/sim/data';
+import { DECOY_MAX, FIREBALL, FORGE, MANA, SPELLS } from '../src/sim/data';
 import { T, TPS, idx, type Chart, type GameView, type Letter, type MapEdit, type PlayerId, type SpellKind, type UnitKind, type Vec } from '../src/sim/types';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { STATS } from '../src/sim/units';
@@ -168,6 +168,93 @@ describe('loitsu käskynä', () => {
     expect(flashes(20.5, 'cloak')[0]).toBe(1); // katoaminen itsessään näkyy
     expect(flashes(50.5, 'mindControl')[0]).toBe(0);
     expect(flashes(20.5, 'mindControl', (m) => { m.cloakUntil = 1e6; })[0]).toBe(0);
+  });
+});
+
+describe('tulipallo', () => {
+  const fireball = (a: Arena, u: Unit, at: Vec): void =>
+    a.command({ unitIds: [u.id], kind: 'cast', spell: 'fireball', points: [at] }, u.owner);
+
+  it('sorcerer kävelee 7 ruudun kantamalle, ampuu tulipallon ja mana kuluu', () => {
+    const a = duel(), m = mage(a, 62.5, 50.5, 90), target = { x: 50.5, y: 50.5 };
+    Object.assign(a.foe.king, { x: 66.5, y: 50.5 }); a.foe.king.post = { x: 66.5, y: 50.5 };
+    a.run(1);
+    fireball(a, m, target);
+    expect(a.own(m)!.state).toBe('moving');
+    let launched = false;
+    a.until(() => {
+      if (a.w.hits.some((h) => h.kind === 'fireball')) launched = true;
+      return launched;
+    }, 400);
+    expect(gap(m, target)).toBeLessThanOrEqual(SPELLS.fireball.range);
+    expect(gap(m, target)).toBeGreaterThan(SPELLS.fireball.range - 0.3);
+    expect(m.mana).toBeLessThan(90 - SPELLS.fireball.mana + 3);
+    expect(a.w.shots).toHaveLength(1);
+    expect(a.view(1).hits.some((h) => h.kind === 'fireball' && h.splash === FIREBALL.splash)).toBe(true);
+    a.run(1);
+    expect([m.current, m.active]).toEqual([null, null]);
+  });
+
+  it('räjähdys vahingoittaa sekä vihollisen että omia maajoukkoja ja rakennuksia, mutta ei lentäviä, maan alla olevia tai ulkopuolisia', () => {
+    const a = duel(), at = { x: 70.5, y: 74.5 };
+    const m = mage(a, 70.5, 80.5, 100);
+    m.cloakUntil = 1e6;
+    const foeSword = a.put(0, 'swordsman', 70.5, 74.5);
+    const foeArcher = a.put(0, 'archer', 71.5, 74.5);
+    const ownSword = a.put(1, 'swordsman', 69.5, 74.5);
+    const farFoe = a.put(0, 'archer', 70.5, 71.5); // 3 ruutua (> 2)
+    const wagon = a.put(0, 'flyingWagon', 70.5, 74.5);
+    const mole = a.put(0, 'mole', 70.5, 74.5);
+    mole.burrowed = true; mole.wantBurrow = true;
+    for (const u of [foeSword, foeArcher, ownSword, farFoe, wagon, mole, a.foe.king]) u.stance = 'dontAttack';
+    const foeHouse = a.raise('farm', 68, 73, 0);
+    const ownHouse = a.raise('farm', 72, 73, 1);
+    const before = { foeSword: foeSword.hp, ownSword: ownSword.hp, foeHouse: foeHouse.hp, ownHouse: ownHouse.hp, wagon: wagon.hp, mole: mole.hp, far: farFoe.hp };
+
+    fireball(a, m, at);
+    a.run(1);
+    expect(m.cloakUntil).toBe(0); // tulipallo paljastaa loitsijan
+    expect(foeSword.hp).toBe(before.foeSword); // tulipallo lentää vielä ilmassa
+    a.run(Math.ceil((gap(m, at) / FIREBALL.speed) * TPS) + 2);
+
+    expect(foeSword.hp).toBeLessThan(before.foeSword);
+    expect(ownSword.hp).toBeLessThan(before.ownSword);
+    expect(foeHouse.hp).toBeLessThan(before.foeHouse);
+    expect(ownHouse.hp).toBeLessThan(before.ownHouse);
+    expect(foeArcher.hp).toBeLessThan(STATS.archer.hp);
+    expect(farFoe.hp).toBe(before.far);
+    expect(wagon.hp).toBe(before.wagon);
+    expect(mole.hp).toBe(before.mole);
+  });
+
+  it('nopea yksikkö voi väistää lentävän tulipallon liikkumalla pois pisteestä ennen osumaa', () => {
+    const a = duel(), at = { x: 70.5, y: 74.5 }, m = mage(a, 70.5, 81.0, 100);
+    const runner = a.put(0, 'cavalry', at.x, at.y);
+    runner.stance = 'dontAttack'; a.foe.king.stance = 'dontAttack';
+    const hp0 = runner.hp;
+    fireball(a, m, at);
+    a.run(1);
+    // Ratsumies juoksee pois heti laukaisun jälkeen ennen osumaa
+    receiveOrder(a.w, runner, makeOrder(a.w, 0, { unitIds: [runner.id], kind: 'move', points: [{ x: 60.5, y: 74.5 }], strength: 3 }, [runner], a.w.ground[0].slice()));
+    a.run(2 * TPS);
+    expect(runner.hp).toBe(hp0);
+  });
+
+  it('kelvoton kohdepiste ohitetaan ja hallittu sorcerer syyllistyy vain osuessaan alkuperäisen omistajansa puoleen', () => {
+    const a = duel(), m = mage(a, 70.5, 80.5, 100);
+    a.command({ unitIds: [m.id], kind: 'cast', spell: 'fireball', points: [] }, 1);
+    a.command({ unitIds: [m.id], kind: 'cast', spell: 'fireball', points: [{ x: NaN, y: 10 }] }, 1);
+    expect(m.current).toBeNull();
+
+    // Hallittu pelaajan 0 sorcerer osuu vain hallitsijan (pelaaja 1) omaan yksikköön -> struck pysyy false
+    const captive = mage(a, 50.5, 50.5, 100, 0);
+    control(a, captive, { x: 54.5, y: 50.5 });
+    const masterUnit = a.put(1, 'swordsman', 46.5, 50.5);
+    masterUnit.stance = 'dontAttack';
+    receiveOrder(a.w, captive, makeOrder(a.w, 1, { unitIds: [captive.id], kind: 'cast', spell: 'fireball', points: [{ x: 46.5, y: 50.5 }], strength: 1 }, [captive], a.w.ground[1].slice()));
+    a.run(2 * TPS);
+    expect(masterUnit.hp).toBeLessThan(STATS.swordsman.hp);
+    expect(captive.thrall!.struck).toBe(false);
   });
 });
 

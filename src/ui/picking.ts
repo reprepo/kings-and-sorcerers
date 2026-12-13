@@ -1,8 +1,8 @@
 // Loitsun ja korjaamisen kohteen valinta: mitä klikkaus tekisi ja mitä hiiren vieressä lukee. Puhdas logiikka, ei DOMia.
-import { SPELLS } from '../sim/data';
+import { FIREBALL, SPELLS } from '../sim/data';
 import type { BuildingView, OwnView, Resources, SpellKind, Vec } from '../sim/types';
 import { footprintCenter, isDamaged, repairCost, shortage } from './economy';
-import type { StepIntent } from './logic';
+import { clampToMap, type StepIntent } from './logic';
 import { castLines, pickCaster, spellCost, spellFail, type SpellTarget } from './magic';
 import { BUILDING_NAMES } from './names';
 import type { Step } from './queue';
@@ -11,7 +11,7 @@ export type PickMode = { type: 'cast'; spell: SpellKind } | { type: 'repair' };
 export interface Verdict {
   lines: { text: string; bad: boolean }[];
   intent: StepIntent | null; // null = klikkaus ei kelpaa
-  aim: { from: Vec; range: number; target: Vec | null; ok: boolean } | null;
+  aim: { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number } | null;
 }
 
 /** Jonoon kerättyjen loitsujen mana sorcererin mukaan. */
@@ -23,6 +23,16 @@ export function reservedMana(steps: readonly Step[]): Map<number, number> {
 
 /** under = joukot hiiren kohdalla lähin ensin. Tungoksessa loitsu osuu lähimpään, johon se tehoaa. */
 export function judgeCast(spell: SpellKind, under: readonly SpellTarget[], units: readonly OwnView[], tick: number, mouse: Vec, steps: readonly Step[] = []): Verdict {
+  if (spell === 'fireball') {
+    const at = clampToMap(mouse), mana = SPELLS.fireball.mana;
+    const caster = pickCaster(units, at, mana, tick, reservedMana(steps));
+    const ok = !!caster?.enough;
+    return {
+      lines: castLines(spell, null, caster, at),
+      intent: ok ? { type: 'cast', spell, casterId: caster.unit.id, mana, at } : null,
+      aim: caster && { from: { x: caster.unit.x, y: caster.unit.y }, range: SPELLS.fireball.range, target: at, ok, splash: FIREBALL.splash },
+    };
+  }
   const t = under.find((x) => !spellFail(spell, x)) ?? under[0] ?? null;
   const { mana } = spellCost(spell, t?.kind ?? 'swordsman'), fail = t && spellFail(spell, t);
   const caster = pickCaster(units, t?.at ?? mouse, t && !fail ? mana : 0, tick, reservedMana(steps));

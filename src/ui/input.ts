@@ -193,6 +193,7 @@ export class Input {
       case 't': m.castAim('mindControl'); break;
       case 'y': m.castAim('veil'); break;
       case 'u': m.castAim('cloak'); break;
+      case 'i': m.castAim('fireball'); break;
       case 'k': m.repairAim(); break;
       case 'p': m.togglePause(); break;
       case '+': m.stepSpeed(1); break;

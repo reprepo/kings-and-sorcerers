@@ -7,7 +7,7 @@ import { followOrder, goHome, halt, lookAround, stampBuildings } from './movemen
 import { drop } from './orders';
 import { rectDist } from './places';
 import { TPS, type EnemyView, type SpellKind, type Team, type UnitState } from './types';
-import { flies, isArmed, isChief } from './units';
+import { FIREBALL_WEAPON, flies, isArmed, isChief } from './units';
 import { noticeable } from './weapons';
 import { asOwned, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
 
@@ -32,7 +32,31 @@ function suits(u: Unit, t: Unit, spell: SpellKind): boolean {
 /** Loitsuvaihe: lähemmäs kohdetta ja loitsu, kun mana riittää ja edellisestä on kulunut sekunti.
  *  Jos kohdetta ei löydy, vaihe päättyy ilman selitystä: pelaajan merkintä on voinut olla vanha tai väärennetty. */
 export function castStep(w: World, u: Unit): void {
-  const { spell, targetId } = u.current!, t = w.byId.get(targetId), info = SPELLS[spell!];
+  const step = u.current!, { spell, targetId } = step, info = SPELLS[spell!];
+  if (spell === 'fireball') {
+    const at = step.dest;
+    if (dist(u, at) <= info.range) {
+      if (u.goal) halt(u);
+      if (w.tick < u.castAt + CAST_GAP) return;
+      if (u.mana < info.mana) {
+        if (u.castWait === 0) u.castWait = w.tick;
+        if (w.tick - u.castWait >= MANA_WAIT) endCast(w, u, 'mana');
+        return;
+      }
+      u.mana -= info.mana;
+      u.castAt = w.tick;
+      u.cloakUntil = 0; // tulipallo paljastaa loitsijan
+      const damage = w.rng.int(FIREBALL_WEAPON.dmgMin, FIREBALL_WEAPON.dmgMax);
+      w.hits.push({ kind: 'fireball', from: vec(u), to: vec(at), splash: FIREBALL_WEAPON.splash });
+      w.shots.push({ at: vec(at), landAt: w.tick + Math.round(dist(u, at) / FIREBALL_WEAPON.speed), team: u.team, weapon: FIREBALL_WEAPON, damage, attacker: u.id });
+      endCast(w, u, null);
+      return;
+    }
+    if (u.active) followOrder(w, u);
+    if (!u.active) endCast(w, u, null);
+    return;
+  }
+  const t = w.byId.get(targetId);
   if (t && !t.dead && (friendly(u, t) || noticeable(w, t)) && canSee(w, u, t)) {
     if (!suits(u, t, spell!)) { endCast(w, u, spell === 'mindControl' && t.looks ? 'wasted' : null); return; }
     if (dist(u, t) <= info.range) {

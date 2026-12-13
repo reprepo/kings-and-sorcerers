@@ -6,8 +6,8 @@ import { isLeader, isSoldier, KIND_ORDER } from './logic';
 import { cap, KIND_NAMES, SPELL_NAMES } from './names';
 
 // ---- Loitsut ----
-export const SPELL_ORDER: readonly SpellKind[] = ['mindControl', 'veil', 'cloak'];
-export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'T', veil: 'Y', cloak: 'U' };
+export const SPELL_ORDER: readonly SpellKind[] = ['mindControl', 'veil', 'cloak', 'fireball'];
+export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'T', veil: 'Y', cloak: 'U', fireball: 'I' };
 const isCheap = (k: UnitKind): boolean => k === 'scout' || k === 'messenger';
 export function spellCost(spell: SpellKind, target: UnitKind): { mana: number; seconds: number } {
   const s = SPELLS[spell];
@@ -20,12 +20,14 @@ export const SPELL_HELP: Record<SpellKind, string> = {
   mindControl: `Vihollisen joukko tottelee sinua. Scout ja lähetti ${mc.cheapMana} manaa ja ${mc.cheapSeconds} s, muut ${mc.mana} manaa ja ${mc.seconds} s.`,
   veil: `Vihollisen scoutit ja vakoojat eivät näe omaa joukkoasi. Kestää ${SPELLS.veil.seconds} s.`,
   cloak: `Kukaan vihollinen ei näe omaa joukkoasi. Kestää ${SPELLS.cloak.seconds} s, mutta lyönti paljastaa sen.`,
+  fireball: `Ampuu tulipallon mihin tahansa kohtaan (${SPELLS.fireball.range} ruudun päähän). Räjähdys vahingoittaa kaikkia maajoukkoja ja rakennuksia, myös omia.`,
 };
 
 /** Joukko hiiren kohdalla, kun loitsulle etsitään kohdetta. */
 export interface SpellTarget { id: number; kind: UnitKind; at: Vec; side: 'own' | 'foe'; thrall?: boolean; burrowed?: boolean }
 /** Miksi loitsu ei tehoa kohteeseen, tai null, jos se tehoaa. Perustuu vain siihen, mitä pelaaja näkee. */
 export function spellFail(spell: SpellKind, t: SpellTarget): string | null {
+  if (spell === 'fireball') return null;
   if (spell !== 'mindControl') return t.side === 'foe' ? 'Tämä on vihollisen joukko. Valitse oma.' : t.burrowed ? 'Maan alla olevaan ei voi loitsia' : null;
   if (t.thrall) return 'Tämä on jo hallinnassasi';
   if (t.side === 'own') return 'Tämä on oma joukkosi. Valitse vihollisen joukko.';
@@ -55,7 +57,14 @@ export function pickCaster(units: readonly OwnView[], at: Vec, need: number, tic
 }
 
 /** Mitä hiiren vieressä lukee kohteen kohdalla. */
-export function castLines(spell: SpellKind, t: SpellTarget | null, caster: Caster | null): { text: string; bad: boolean }[] {
+export function castLines(spell: SpellKind, t: SpellTarget | null, caster: Caster | null, at?: Vec): { text: string; bad: boolean }[] {
+  if (spell === 'fireball') {
+    const mana = SPELLS.fireball.mana;
+    const lines = [{ text: `${SPELL_NAMES.fireball}: ${mana} manaa`, bad: false }];
+    if (caster && !caster.enough) lines.push({ text: manaLack(mana, caster.mana), bad: true });
+    else if (caster?.unit.live && at && Math.hypot(caster.unit.x - at.x, caster.unit.y - at.y) > SPELLS.fireball.range) lines.push({ text: 'Sorcerer kävelee ensin lähemmäs', bad: false });
+    return lines;
+  }
   if (!t) return [{ text: spell === 'mindControl' ? 'Osoita vihollisen joukkoa' : 'Osoita omaa joukkoa', bad: false }];
   const fail = spellFail(spell, t);
   if (fail) return [{ text: fail, bad: true }];
@@ -67,7 +76,9 @@ export function castLines(spell: SpellKind, t: SpellTarget | null, caster: Caste
 }
 export const manaLack = (need: number, have: number): string => `Mana ei riitä: tarvitaan ${need}, nyt ${Math.floor(have)}`;
 export const castGuide = (spell: SpellKind): string =>
-  (spell === 'mindControl' ? 'Klikkaa vihollisen joukkoa, jonka otat hallintaan.' : `${SPELL_NAMES[spell]}: klikkaa omaa joukkoa.`);
+  (spell === 'mindControl' ? 'Klikkaa vihollisen joukkoa, jonka otat hallintaan.'
+    : spell === 'fireball' ? 'Tulipallo: klikkaa mihin tahansa kartalla. Osuu myös omiin joukkoihin ja rakennuksiin.'
+    : `${SPELL_NAMES[spell]}: klikkaa omaa joukkoa.`);
 
 // ---- Hallittu yksikkö ----
 export const secondsLeft = (until: number, tick: number): number => Math.max(0, Math.ceil((until - tick) / TPS));

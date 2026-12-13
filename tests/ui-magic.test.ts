@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DECOY_MAX, SPELLS } from '../src/sim/data';
+import { DECOY_MAX, FIREBALL, SPELLS } from '../src/sim/data';
 import { TPS } from '../src/sim/types';
 import type { BuildingView, OwnView, ThrallView, UnitKind } from '../src/sim/types';
 import { isDamaged, productProblem, repairCost } from '../src/ui/economy';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 import { allSoldiers, buildCommand, idleUnits, isCommandable, pickBox, recipients, summarize } from '../src/ui/logic';
-import { castLines, closeReason, commonLooks, decoyLooks, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
+import { castGuide, castLines, closeReason, commonLooks, decoyLooks, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
 import { judgeCast, judgeRepair, reservedMana } from '../src/ui/picking';
 import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
 
@@ -82,6 +82,32 @@ describe('loitsu käskynä', () => {
     ]);
     expect(reservedMana(steps)).toEqual(new Map([[a.id, 30], [b.id, 15]]));
     expect(stepLabel(steps[0]!.intent)).toBe('Heikko näkymättömyys');
+  });
+  it('tulipallo kohdistuu mihin tahansa pisteeseen, näyttää räjähdyssäteen ja lähettää kohdepisteen', () => {
+    const low = unit('sorcerer', { x: 10, y: 10, mana: 20 }), ready = unit('sorcerer', { x: 10, y: 10, mana: 50 });
+    expect(spellPrice('fireball')).toBe('40');
+    expect(castGuide('fireball')).toMatch(/omiin/);
+    const v = judgeCast('fireball', [], [ready], 0, { x: 15, y: 10 });
+    expect(v.intent).toEqual({ type: 'cast', spell: 'fireball', casterId: ready.id, mana: 40, at: { x: 15, y: 10 } });
+    expect(v.aim).toEqual({ from: { x: 10, y: 10 }, range: SPELLS.fireball.range, target: { x: 15, y: 10 }, ok: true, splash: FIREBALL.splash });
+    expect(v.lines).toEqual([{ text: 'Tulipallo: 40 manaa', bad: false }]);
+    expect(buildSpecs([ready, sword], [{ intent: v.intent!, strength: 2 }], false)).toEqual([
+      { unitIds: [ready.id], kind: 'cast', points: [{ x: 15, y: 10 }], strength: 1, spell: 'fireball' },
+    ]);
+    expect(stepLabel(v.intent!)).toBe('Tulipallo');
+
+    const farV = judgeCast('fireball', [], [ready], 0, { x: 25, y: 10 });
+    expect(farV.lines.map((l) => l.text)).toContain('Sorcerer kävelee ensin lähemmäs');
+
+    const poorV = judgeCast('fireball', [], [low], 0, { x: 12, y: 10 });
+    expect([poorV.intent, poorV.aim!.ok]).toEqual([null, false]);
+    expect(poorV.lines).toContainEqual({ text: 'Mana ei riitä: tarvitaan 40, nyt 20', bad: true });
+
+    // Jonossa toinen tulipallo siirtyy toiselle sorcererille, kun ensimmäisen mana varataan
+    const ready2 = unit('sorcerer', { x: 12, y: 10, mana: 50 });
+    const first: Step = { intent: v.intent!, strength: 1 };
+    const second = judgeCast('fireball', [], [ready, ready2], 0, { x: 15, y: 10 }, [first]);
+    expect(second.intent).toMatchObject({ casterId: ready2.id, mana: 40 });
   });
 });
 

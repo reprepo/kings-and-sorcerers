@@ -1,5 +1,5 @@
 // Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
-import { FACTIONS, hasFactionStats, TRAINING } from './data';
+import { FACTIONS, FIREBALL, hasFactionStats, SPELLS, TRAINING } from './data';
 import type { Way } from './path';
 import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
@@ -17,6 +17,7 @@ export interface Weapon {
   speed: number;             // ammuksen nopeus ruutua askeleessa, 0 = osuu heti
   vs: Partial<Record<UnitKind, number>>; // vahinkokertoimet
   building: number;          // vahinkokerroin rakennuksiin
+  friendlyFire?: boolean;    // osuu räjähtäessään myös omiin yksiköihin ja rakennuksiin
 }
 export interface Stats {
   hp: number; armor: number;
@@ -62,6 +63,10 @@ export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
   archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
   cannonTower: weapon(30, 40, 2.6, 7, { splash: 1.2, hits: EXPLOSIVE, look: 'cannon', vs: { swordsman: 1.75, catapult: 1.75 } }),
 };
+/** Sorcererin tulipallo: lentää pisteeseen ja räjähtää vahingoittaen kaikkia maajoukkoja ja rakennuksia, myös omia. */
+export const FIREBALL_WEAPON: Weapon = weapon(FIREBALL.dmgMin, FIREBALL.dmgMax, 0, SPELLS.fireball.range, {
+  splash: FIREBALL.splash, hits: ['ground'], look: 'fireball', speed: FIREBALL.speed / TPS, friendlyFire: true,
+});
 export const BUILDING_ARMOR = 5;
 
 export const BURROW_TICKS = TPS;           // kaivautuminen ja pintaan nousu kestävät tämän

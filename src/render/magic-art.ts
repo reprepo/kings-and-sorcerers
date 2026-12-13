@@ -59,8 +59,8 @@ export function drawLooksBadge(c: Ctx): void { // 96 x 96, kuplan keskikohta 48,
 
 // ---- Paneelin kuvakkeet ---- (laatikko 128 x 128)
 
-export type MagicIcon = 'mana' | 'mindControl' | 'veil' | 'cloak' | 'quill' | 'hammer';
-export const MAGIC_ICONS: readonly MagicIcon[] = ['mana', 'mindControl', 'veil', 'cloak', 'quill', 'hammer'];
+export type MagicIcon = 'mana' | 'mindControl' | 'veil' | 'cloak' | 'fireball' | 'quill' | 'hammer';
+export const MAGIC_ICONS: readonly MagicIcon[] = ['mana', 'mindControl', 'veil', 'cloak', 'fireball', 'quill', 'hammer'];
 const hood: Pt[] = [[64, 20], [84, 32], [90, 54], [84, 68], [104, 84], [112, 110], [64, 116], [16, 110], [24, 84], [44, 68], [38, 54], [44, 32]];
 const seal = (p: Pen, fill: string, edge: string): void => { p.oval(64, 64, 56, 56, fill, 7, INK); p.oval(64, 64, 48, 48, null, 3, edge); };
 
@@ -91,6 +91,13 @@ export function drawIcon(c: Ctx, what: MagicIcon): void {
     }
     c.restore();
     if (strong) for (const [x, y, r] of [[34, 42, 11], [96, 52, 9], [84, 96, 8]]) p.shape(star(x, y, 4, r, r * 0.26), '#ffffff', 0, INK, 0);
+  } else if (what === 'fireball') { // tulinen pallo ja leimuavat kielet
+    seal(p, '#9b2b18', '#ffd27a');
+    glow(c, 64, 68, 48, '255,156,48', 0.85);
+    p.shape([[64, 16], [78, 34], [94, 28], [92, 50], [104, 66], [94, 88], [78, 102], [50, 102], [34, 88], [24, 66], [36, 48], [34, 28], [50, 36]], '#ea5b1b', 4.5, '#4d160b', 0.3);
+    p.shape([[64, 30], [76, 48], [86, 62], [82, 82], [64, 92], [46, 82], [42, 62], [52, 48]], '#fba82c', 0, INK, 0.2);
+    p.oval(64, 70, 17, 17, '#fff3bf');
+    for (const [x, y, r] of [[34, 36, 8], [96, 38, 7]]) p.shape(star(x, y, 4, r, r * 0.3), '#fff6d0', 0, INK, 0);
   } else if (what === 'quill') {
     p.within([[34, 92], [36, 62], [52, 36], [78, 16], [112, 6], [110, 36], [94, 66], [68, 86], [46, 96]], '#fbf5e2', 6, () => p.shape([[88, 0], [128, 0], [128, 50], [104, 44]], '#3f74bd', 0, INK, 0.3), 0.65);
     p.line([[12, 120], [34, 96], [62, 64], [98, 22]], 6.5); for (const [x, y, u, v] of [[48, 80, 70, 78], [62, 64, 86, 58], [76, 47, 98, 38]]) p.line([[x, y], [u, v]], 3.4);

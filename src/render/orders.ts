@@ -11,8 +11,8 @@ import { Stamps } from './stamps';
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, BLUE = 0x2b5796, GOLD = 0xc98a1c;
 const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427, cast: 0x7a3fc4 } as const;
 
-/** Loitsun tähtäys: loitsijan paikka ja kantama, osoitettu kohde ja kelpaako se. */
-export interface SpellAim { from: Vec; range: number; target: Vec | null; ok: boolean }
+/** Loitsun tähtäys: loitsijan paikka ja kantama, osoitettu kohde ja kelpaako se. splash = alueloitsun räjähdyssäde. */
+export interface SpellAim { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number }
 
 export function dashedCircle(g: Graphics, c: Vec, r: number, color: number, width: number, alpha: number, turn = 0, gap = 0.45): void {
   const n = Math.max(12, Math.round(r * 5)), step = (Math.PI * 2) / n;
@@ -120,7 +120,20 @@ export class OrderLayer {
     dashedCircle(g, s.from, s.range, CREAM, Math.max(5, 4.4 * px), 0.6, turn);
     dashedCircle(g, s.from, s.range, TONES.cast, Math.max(3, 2.4 * px), 0.95, turn);
     if (!s.target) return;
-    const t = s.target, dx = t.x - s.from.x, dy = t.y - s.from.y, len = Math.hypot(dx, dy), r = Math.max(0.95, 17 / tilePx);
+    const t = s.target, dx = t.x - s.from.x, dy = t.y - s.from.y, len = Math.hypot(dx, dy);
+    if (s.splash) {
+      const fire = s.ok ? 0xd4471a : 0x8a7f74, r = s.splash;
+      if (s.ok) for (let d = 0.9 + (now / 900) % 0.55; d < len - r; d += 0.55) g.circle((s.from.x + (dx / len) * d) * U, (s.from.y + (dy / len) * d) * U, Math.max(2.2, 2.2 * px)).fill({ color: fire, alpha: 0.85 }).stroke({ width: Math.max(1.2, 1.2 * px), color: CREAM, alpha: 0.8 });
+      g.circle(t.x * U, t.y * U, r * U).fill({ color: fire, alpha: s.ok ? 0.16 : 0.1 });
+      dashedCircle(g, t, r, CREAM, Math.max(5, 4.4 * px), 0.65, -turn * 1.6);
+      dashedCircle(g, t, r, fire, Math.max(3, 2.4 * px), 0.95, -turn * 1.6);
+      if (!s.ok) {
+        const w = 0.45 * U;
+        for (const [width, c] of [[Math.max(8, 7 * px), CREAM], [Math.max(4.5, 4 * px), RED]]) g.moveTo(t.x * U - w, t.y * U - w).lineTo(t.x * U + w, t.y * U + w).moveTo(t.x * U + w, t.y * U - w).lineTo(t.x * U - w, t.y * U + w).stroke({ width, color: c, cap: 'round' });
+      }
+      return;
+    }
+    const r = Math.max(0.95, 17 / tilePx);
     // Helmiketju loitsijasta kohteeseen
     if (s.ok) for (let d = 0.9 + (now / 900) % 0.55; d < len - r; d += 0.55) g.circle((s.from.x + (dx / len) * d) * U, (s.from.y + (dy / len) * d) * U, Math.max(2.2, 2.2 * px)).fill({ color: TONES.cast, alpha: 0.85 }).stroke({ width: Math.max(1.2, 1.2 * px), color: CREAM, alpha: 0.8 });
     g.ellipse(t.x * U, (t.y + 0.3) * U, r * U, r * 0.58 * U).fill({ color, alpha: s.ok ? 0.28 : 0.16 }).stroke({ width: Math.max(5.5, 5 * px), color: CREAM, alpha: 0.75 });

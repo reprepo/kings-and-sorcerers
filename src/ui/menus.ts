@@ -22,7 +22,7 @@ const KEYS: readonly [keys: string, what: string][] = [
   ['V, B, N, G', 'Fire at will, Attack when attacked, Don\'t attack, fight-tila'],
   ['Z, X, C', 'Normaali, Voimakas, Ehdoton'],
   ['W, E, R', 'kuningas, vapaa scout, vapaa työläinen'],
-  ['T, Y, U', 'Mind control, heikko ja vahva näkymättömyys'],
+  ['T, Y, U, I', 'Mind control, näkymättömyydet ja tulipallo'],
   ['H, K', 'palaa kotiin, kun valmis; korjaa rakennus'],
   ['Ctrl + 1–9, 1–9', 'tallenna ryhmä, valitse ryhmä'],
   ['Shift + klikkaus', 'lisää valintaan tai poista siitä'],

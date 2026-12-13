@@ -129,7 +129,7 @@ const UNITS: Record<UnitKind, true> = {
   commander: true, minicommander: true, worker: true, scout: true, messenger: true, sorcerer: true, writer: true, decoy: true, swordsman: true, spearman: true,
   archer: true, cavalry: true, catapult: true, giant: true, flyingWagon: true, spy: true, mole: true,
 };
-const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, veil: true, cloak: true };
+const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, veil: true, cloak: true, fireball: true };
 const unitKind = named<UnitKind>(UNITS);
 const building = named<BuildingKind>(BUILDINGS);
 const product = named<ProductKind>({ ...TRAINING, ...UPGRADES, cannonTower: true });

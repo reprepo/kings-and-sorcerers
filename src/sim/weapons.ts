@@ -1,5 +1,5 @@
 // Osumat: yksi malli kaikille aseille, myös torneille. Ase osuu vain oikeisiin kerroksiin (maa, ilma, maan alla),
-// ja räjähdys satuttaa vain vastapuolta.
+// ja räjähdys satuttaa vain vastapuolta, ellei friendlyFire ole päällä.
 import { centreOf, nearestPoint, rectDist } from './places';
 import type { Team, Vec } from './types';
 import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, isArmed, layerOf, type Weapon } from './units';
@@ -19,16 +19,16 @@ export const looksArmed = (u: Unit): boolean => isArmed(u.looks && !u.unmasked ?
 export const canAim = (weapon: Weapon, u: Unit): boolean => (u.looks && !u.unmasked && flies(u.looks) ? weapon.hits.includes('air') : canHit(weapon, u));
 
 /** Hallittu joukko, joka osuu omistajansa puoleen, on sille tästä lähtien vihollinen. */
-function blame(w: World, attacker: number): void {
+function blame(w: World, attacker: number, targetTeam: Team): void {
   const by = w.byId.get(attacker);
-  if (by?.thrall) by.thrall.struck = true;
+  if (by?.thrall && targetTeam === w.players[by.owner].team) by.thrall.struck = true;
 }
 
 function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): void {
   t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
   t.attacker = attacker;
   t.attackedAt = w.tick;
-  blame(w, attacker);
+  blame(w, attacker, t.team);
   if (t.hp <= 0) { t.hp = 0; t.dead = true; }
 }
 
@@ -36,15 +36,16 @@ function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, att
   b.hp -= damage * weapon.building * armorFactor(BUILDING_ARMOR);
   b.attacker = attacker;
   b.attackedAt = w.tick;
-  blame(w, attacker);
+  blame(w, attacker, b.team);
   w.news.push({ kind: 'attacked', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }
 
-/** Räjähdys tai laaja isku: osuu kaikkiin säteen sisällä oleviin vastapuolen yksiköihin ja rakennuksiin. main = se, johon tähdättiin. */
+/** Räjähdys tai laaja isku: osuu säteen sisällä oleviin yksiköihin ja rakennuksiin. main = se, johon tähdättiin. */
 export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Weapon, damage: number, attacker: number, main?: Unit | Building): void {
+  const all = weapon.friendlyFire === true;
   const share = (t: Unit | Building): number => (main && t !== main ? damage * weapon.around : damage);
-  for (const u of w.units) if (hostile(team, u) && !u.dead && !u.safe && dist(u, at) <= radius && canHit(weapon, u)) hurtUnit(w, u, weapon, share(u), attacker);
-  for (const b of w.buildings) if (b.team !== team && b.hp > 0 && rectDist(at, b) <= radius) hurtBuilding(w, b, weapon, share(b), attacker);
+  for (const u of w.units) if ((all || hostile(team, u)) && !u.dead && !u.safe && dist(u, at) <= radius && canHit(weapon, u)) hurtUnit(w, u, weapon, share(u), attacker);
+  for (const b of w.buildings) if ((all || b.team !== team) && b.hp > 0 && rectDist(at, b) <= radius) hurtBuilding(w, b, weapon, share(b), attacker);
 }
 
 export const isBuilding = (t: Unit | Building): t is Building => 'builders' in t;

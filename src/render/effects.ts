@@ -1,5 +1,6 @@
 // Ammukset, osumat ja räjähdykset. Kaikki piirretään joka kuvassa leimoina: mitään ei jää siivottavaksi.
 import { Container } from 'pixi.js';
+import { FIREBALL } from '../sim/data';
 import type { HitView, Vec } from '../sim/types';
 import { BLASTS, type Art, type ArtName } from './art';
 import { hash } from './pen';
@@ -8,8 +9,8 @@ import { Stamps } from './stamps';
 export const BODY = 0.42;           // vartalon korkeus maasta ruutuina
 const SCORCH_MS = 9000, MAX = 220;
 /** Lentonopeus ruutuina sekunnissa, kaaren korkeus suhteessa matkaan ja kuvan koko. */
-const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, cannon: { speed: 19, arc: 0.07, top: 0.7 }, stone: { speed: 10, arc: 0.36, top: 3.6 }, bomb: { speed: 0, arc: 0, top: 0 }, magic: { speed: 26, arc: 0.1, top: 0.5 } } as const;
-const FLASH_MS = 420, PINK = 0xd9b0ff;
+const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, cannon: { speed: 19, arc: 0.07, top: 0.7 }, stone: { speed: 10, arc: 0.36, top: 3.6 }, bomb: { speed: 0, arc: 0, top: 0 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, fireball: { speed: FIREBALL.speed, arc: 0.14, top: 1.4 } } as const;
+const FLASH_MS = 420, PINK = 0xd9b0ff, EMBER = 0xffb347;
 
 interface Shot { kind: Exclude<HitView['kind'], 'melee'>; from: Vec; to: Vec; born: number; ms: number }
 interface Boom { at: Vec; born: number; ms: number; splash: number; fire: number; seed: number; air: boolean }
@@ -34,7 +35,7 @@ export class Effects {
     let land = now + (rise ? 0 : 90);
     if (h.kind !== 'melee' && !rise) {
       const f = FLIGHT[h.kind], len = Math.hypot(to.x - from.x, to.y - from.y);
-      const ms = h.kind === 'bomb' ? 520 : h.kind === 'magic' ? Math.max(140, Math.min(280, (len / f.speed) * 1000)) : Math.max(h.kind === 'stone' ? 380 : 120, (len / f.speed) * 1000);
+      const ms = h.kind === 'bomb' ? 520 : h.kind === 'magic' ? Math.max(140, Math.min(280, (len / f.speed) * 1000)) : h.kind === 'fireball' ? Math.max(90, (len / f.speed) * 1000) : Math.max(h.kind === 'stone' ? 380 : 120, (len / f.speed) * 1000);
       if (this.shots.length < MAX) this.shots.push({ kind: h.kind, from, to, born: now, ms });
       if (h.kind === 'cannon') this.flashes.push({ at: from, angle: Math.atan2(to.y - from.y, to.x - from.x), born: now });
       land = now + ms;
@@ -44,7 +45,7 @@ export class Effects {
     if (this.booms.length > MAX) this.booms.shift();
     this.booms.push({
       at: h.splash > 0 ? { x: h.to.x, y: h.to.y } : { x: to.x - (dx / l) * 0.22, y: to.y }, born: land, ms: h.splash > 0 ? SCORCH_MS : 210,
-      splash: h.splash, fire: rise ? 0.4 : h.kind === 'cannon' || h.kind === 'bomb' ? 1 : h.kind === 'stone' ? 0.55 : 0, seed: this.seed++, air: aim > 1,
+      splash: h.splash, fire: rise ? 0.4 : h.kind === 'cannon' || h.kind === 'bomb' || h.kind === 'fireball' ? 1 : h.kind === 'stone' ? 0.55 : 0, seed: this.seed++, air: aim > 1,
     });
     return land;
   }
@@ -96,6 +97,16 @@ export class Effects {
       const n = at(t + 0.04);
       st.put('magic.bolt', p.x, p.y, 1, 0.95, Math.atan2(n.y - p.y, n.x - p.x));
       for (let i = 1; i < 5; i++) if (t - i * 0.15 > 0) { const q = at(t - i * 0.15); st.put('spark', q.x + (hash(i, s.born | 0) - 0.5) * 0.3, q.y + (hash(i, s.born | 0, 1) - 0.5) * 0.3, 0.75 - i * 0.12, 0.9 - i * 0.17, i, PINK); }
+      return;
+    }
+    if (s.kind === 'fireball') {
+      const n = at(t + 0.04);
+      for (let i = 4; i >= 1; i--) if (t - i * 0.08 > 0) {
+        const q = at(t - i * 0.08), jx = (hash(i, s.born | 0) - 0.5) * 0.25, jy = (hash(i, s.born | 0, 1) - 0.5) * 0.25;
+        st.put(i % 2 ? 'spark' : 'smoke', q.x + jx, q.y + jy, (i % 2 ? 0.8 : 0.45) - i * 0.08, 0.85 - i * 0.15, i + t * 2, i % 2 ? EMBER : 0xffffff);
+      }
+      st.put('glow.white', p.x, p.y, 1.4, 0.55, 0, 0xff7b24);
+      st.put('shot.fireball', p.x, p.y, 1, 1, Math.atan2(n.y - p.y, n.x - p.x));
       return;
     }
     if (s.kind === 'stone') {

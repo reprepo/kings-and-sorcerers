@@ -285,8 +285,10 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
 }
 
 /** Missä loitsun kohde on pelaajan tiedon mukaan, tai null, jos siihen ei voi loitsia. Tuntematon tunnus ja väärä kohde ovat sama asia. */
-function spellTarget(b: Belief, { spell, targetId }: QueueStep): Vec | null {
-  if (!spell || !Object.hasOwn(SPELLS, spell) || targetId === undefined) return null;
+function spellTarget(b: Belief, { spell, targetId, points }: QueueStep): Vec | null {
+  if (!spell || !Object.hasOwn(SPELLS, spell)) return null;
+  if (spell === 'fireball') return validPoints(points)[0] ?? null;
+  if (targetId === undefined) return null;
   if (spell !== 'mindControl') {
     const g = b.ghosts.get(targetId);
     return g && !g.burrowed ? vec(g) : null;

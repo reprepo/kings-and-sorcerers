@@ -24,7 +24,9 @@ function toQueueStep(i: StepIntent, strength: Strength): QueueStep {
     case 'gather': return { kind: 'gather', points: [clampToMap(i.at)], strength: 1 };
     case 'build': return { kind: 'build', points: buildTiles(i), strength: 1, building: i.building };
     case 'assist': case 'repair': return { kind: i.type, points: [], strength: 1, buildingId: i.buildingId };
-    case 'cast': return { kind: 'cast', points: [], strength: 1, spell: i.spell, targetId: i.targetId };
+    case 'cast': return i.spell === 'fireball'
+      ? { kind: 'cast', points: [clampToMap(i.at)], strength: 1, spell: i.spell }
+      : { kind: 'cast', points: [], strength: 1, spell: i.spell, targetId: i.targetId };
   }
 }
 

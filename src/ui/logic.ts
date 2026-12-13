@@ -96,7 +96,7 @@ export type StepIntent =
   | { type: 'gather'; at: Vec; what: Resource }
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist' | 'repair'; buildingId: number; at: Vec }
-  | { type: 'cast'; spell: SpellKind; targetId: number; casterId: number; mana: number; at: Vec }; // at = kohteen paikka nyt
+  | { type: 'cast'; spell: SpellKind; targetId?: number; casterId: number; mana: number; at: Vec }; // at = kohteen paikka nyt
 /** Käskyt, jotka vaikuttavat heti ja koko jonoon. */
 export type Intent =
   | { type: 'stop' }

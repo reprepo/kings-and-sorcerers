@@ -74,7 +74,10 @@ export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range:
   mindControl: { mana: 75, cheapMana: 25, range: 6, seconds: 25, cheapSeconds: 60 },
   veil: { mana: 15, cheapMana: 15, range: 6, seconds: 40, cheapSeconds: 40 },
   cloak: { mana: 50, cheapMana: 50, range: 6, seconds: 20, cheapSeconds: 20 },
+  fireball: { mana: 40, cheapMana: 40, range: 7, seconds: 0, cheapSeconds: 0 },
 };
+/** Tulipallon vahinko, räjähdyksen säde ruutuina ja lentonopeus ruutuina sekunnissa. */
+export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 9 };
 export const FORGE = { radius: 3, sorcererEdits: 4, sorcererMana: 5 };
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina

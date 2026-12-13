@@ -41,6 +41,16 @@ export function drawBall(c: Ctx, what: 'cannon' | 'stone' | 'bomb'): void { // 6
   p.oval(32, 36, R, R, '#3c3b42', 4); p.oval(32 + R * 0.28, 36 + R * 0.3, R * 0.55, R * 0.5, '#2c2a30'); p.oval(32 - R * 0.36, 36 - R * 0.36, R * 0.26, R * 0.2, '#e8edf0');
   if (what === 'bomb') p.line([[16, 38], [32, 43], [48, 38]], 4, '#c8432e');
 }
+/** Lentävä tulipallo oikealle, pää kohdassa 66, 32. */
+export function drawFireball(c: Ctx): void { // 96 x 64
+  const g = c.createRadialGradient(66, 32, 4, 66, 32, 30);
+  g.addColorStop(0, 'rgba(255,214,96,.9)'); g.addColorStop(0.5, 'rgba(244,104,28,.55)'); g.addColorStop(1, 'rgba(220,60,16,0)');
+  c.fillStyle = g; c.fillRect(32, 0, 64, 64);
+  const p = new Pen(c, 825, '#5b1f0e', 0.6);
+  p.shape([[4, 34], [24, 21], [16, 15], [46, 13], [68, 12], [86, 22], [90, 32], [86, 42], [68, 52], [46, 51], [18, 49], [28, 41]], '#e4541f', 3.6, '#5b1f0e', 0);
+  p.shape([[24, 32], [46, 20], [68, 18], [82, 26], [83, 32], [82, 38], [68, 46], [46, 44]], '#fba62f', 0, INK, 0);
+  p.oval(67, 32, 12, 10, '#fff4c4');
+}
 /** Tykin suuliekki oikealle, suu kohdassa 8, 40. */
 export function drawMuzzle(c: Ctx): void { // 112 x 80
   const p = new Pen(c, 830, '#5b1f0e', 0.6);

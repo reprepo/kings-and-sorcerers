@@ -45,7 +45,7 @@ export type ArtName =
   | 'spark' | 'magic.bolt' | 'magic.flash' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
   | 'smoke' | 'dust' | `flame.${number}` | 'ring.building'
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
-  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
+  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | 'shot.fireball' | `blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
   | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'white' | 'shadow';
 export type GroundName = 'ground.parchment' | 'ground.grass' | 'ground.water';
@@ -175,6 +175,7 @@ def('clods', 192, 144, 1, 96, 120, 2, e.drawClods);
 def('scorch', 192, 128, 0.7, 96, 64, 2, e.drawScorch);
 def('muzzle', 112, 80, 1, 8, 40, 1.1, e.drawMuzzle);
 for (const b of ['cannon', 'stone', 'bomb'] as const) def(`shot.${b}`, 64, 64, 1, 32, 36, b === 'stone' ? 0.72 : 0.6, (c) => e.drawBall(c, b));
+def('shot.fireball', 96, 64, 1, 66, 32, 1.05, e.drawFireball);
 for (const b of ['question', 'scroll', 'stop'] as const) def(`badge.${b}`, 64, 64, 1, 32, 32, 0.55, (c) => d.drawBadge(c, b));
 def('arrow', 96, 24, 1, 48, 12, 0.95, d.drawArrow);
 def('impact', 96, 96, 1, 48, 48, 0.9, d.drawImpact);

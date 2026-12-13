@@ -45,8 +45,8 @@ export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
   | 'manaFountain' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
 export type Job = 'gold' | 'wood' | 'build' | 'repair';
-/** veil = heikko näkymättömyys (scouteilta), cloak = vahva (kaikilta) */
-export type SpellKind = 'mindControl' | 'veil' | 'cloak';
+/** veil = heikko näkymättömyys (scouteilta), cloak = vahva (kaikilta), fireball = tulipallo pisteeseen */
+export type SpellKind = 'mindControl' | 'veil' | 'cloak' | 'fireball';
 export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 
 // ---- Kartta, jonka joku uskoo todeksi ----
@@ -68,8 +68,8 @@ export interface CommandSpec {
    *  repair = korjaa oma rakennus (buildingId), cast = loitsi spell kohteeseen targetId (vain sorcerer).
    *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta. Muut yksiköt jätetään pois. */
   kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast';
-  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair tai cast.
-   *  gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
+  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair tai yksikköloitsu.
+   *  cast + fireball: yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
   strength: Strength;
@@ -151,7 +151,7 @@ export interface RouteView {
 export interface LogEntry { id: number; tick: number; text: string; at?: Vec; tone: 'info' | 'good' | 'bad' }
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic'; from: Vec; to: Vec; splash: number }
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball'; from: Vec; to: Vec; splash: number }
 
 export interface GameView {
   tick: number;
