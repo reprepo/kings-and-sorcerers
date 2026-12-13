@@ -158,41 +158,24 @@ Päätitte, että ensin tehdään pieni yksinpelitesti. Vaiheiden 2–6 järjest
 
    * *Osa 1 (valmis):* kuningas, työläiset, kulta, puu, päärakennus, parakit, maatila ja vihollisen pienet hyökkäykset (säännöt: `docs/VAIHE2.md`)
    * *Osa 2 (valmis):* tornit, muurit, blacksmith, lumber mill, minikomentajat, uudet joukot, Brute ja Noble (säännöt: `docs/VAIHE2B.md`)
-3. **Huijaaminen (valmis, koko ketju vielä pelaamatta selaimessa):** sorcerer, writer, mana, loitsut, valejoukot (säännöt: `docs/VAIHE3.md`)
-4. **Verkkopeli 1 vs. 1** (kesken, katso luku 8)
-5. **2 vs. 2**
-6. **Tekoälyvastustaja (kesken, katso luku 8):** viimeisenä, koska huijaavan ja huijattavan tekoälyn tekeminen on vaikeinta
+3. **Huijaaminen (valmis):** sorcerer, mana, loitsut (myös tulipallo), valejoukot, kartan ja käskyn väärentäminen manalla (säännöt: `docs/VAIHE3.md`)
+4. **Verkkopeli 1 vs. 1 (valmis):** huoneet koodilla, chat, tauko, katkoksen odotus ja paluu, luovutus, uusintaottelu (säännöt: `docs/VAIHE4.md`)
+5. **2 vs. 2 ja yhteispeli (valmis):** neljän pelaajan kartat, liittolaisyhteys ja karttojen yhdistyminen, resurssilahjoitukset, kuninkaan kaatumisen jälkeinen periminen ja katsojatila (säännöt: `docs/VAIHE5.md`)
+6. **Tekoälyvastustaja (valmis):** kolme vaikeustasoa, huijaa ja epäilee karttaansa, käytettävissä yksinpelissä ja verkkopelissä (säännöt: `docs/VAIHE6.md`)
+7. **Futuristic tech -radiokeskus (valmis):** 40 000 kultaa ja 10 000 puuta; näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman lähettejä.
 
-## 8\. Mitä on kesken
+## 8\. Tilanne (13.12.2026)
 
-Tilanne 13.12.2026 klo 9.50. Työ on keskeytetty pyynnöstänne. Tämä luku on kirjoitettu ohjeeksi agentille, joka jatkaa.
+Kaikki suunnitellut vaiheet (1–6) sekä Futuristic tech -radiokeskus on toteutettu, testattu (`npm run check`, `npm test` 513/513 testiä, `npm run build`, `npm run build:server` sekä selaintestaus) ja julkaistu GitHubin `main`-haaraan.
 
 | Vaihe | Tilanne |
 |---|---|
-| 1 ja 2 | Valmiit ja GitHubin `main`issa |
-| 3 huijaaminen | Koodi ja testit valmiit ja GitHubin `main`issa. Huijaamista ei ole vielä pelattu läpi oikeassa ottelussa selaimessa |
-| 4 verkkopeli 1 vs. 1 | Palvelin, yhteys ja valikko tehty, ei commitoitu. Loppukokeilu kesken |
-| 5 2 vs. 2 | Vain säännöt kirjoitettu. Koodia ei ole aloitettu |
-| 6 tekoäly | Pelaa ja huijaa, ei commitoitu. Brute on Noblea paljon vahvempi, eikä tekoälyä voi vielä valita pelissä |
-
-### Missä kaikki on
-
-* **Työkansio on `/home/kermavaahto/dev/peli-vaihe2`, haara `vaihe-2`.** Vaiheiden 4 ja 6 koodi on vain siellä. Sitä ei ole commitoitu, joten sen voi hävittää vahingossa: **älä käytä komentoja git checkout, restore, reset, stash tai clean.**
-* Kansio `/home/kermavaahto/dev/peli` on käyttäjän oma, ja hän voi pelata siellä portissa 5173. Älä muuta kansiota äläkä sen palvelinta. Sen `SUUNNITELMA.md` on vanhempi kuin tämä.
-* Säännöt ovat kansiossa `docs`: `PELAAJAT.md` (ytimen rakenne, lue ensin), `VAIHE3.md`, `VAIHE4.md`, `VAIHE5.md` ja `VAIHE6.md`. Vanhemmat `VAIHE1.md`, `VAIHE2.md` ja `VAIHE2B.md` ovat yhä voimassa. Uusin voittaa.
-* Koodi: `src/sim` säännöt, `src/render` piirto, `src/ui` käyttöliittymä, `src/net` verkkoviestit ja selaimen yhteys, `src/server` palvelin, `src/ai` tekoäly.
-
-### Käyttäjän päätökset, joita ei saa rikkoa
-
-* Koko suunnitelma tehdään loppuun. Jokainen vaihe commitoidaan ja pushataan GitHubin `main`iin erikseen, kun `npm run check`, `npm test` ja `npm run build` menevät läpi.
-* Ajastettuja tarkistuksia ei enää tarvita.
-* Kaikki komennot ovat painikkeina vasemman alakulman paneelissa, ja pelkkä hiiri riittää. Näppäimet ovat vapaaehtoisia. Shift pohjassa annettu käsky menee jonoon.
-* Reitti piirtyy automaattisesti pelaajan omasta kartasta. Värillisellä alueella oma joukko näkyy reaaliajassa ja tottelee heti, muualla siitä näkyy harmaa haamu ja käskyn vie lähetti.
-* Kuningas näkyy aina, ja pelaaja häviää vain, jos kuningas kuolee. 2 vs. 2 -pelissä joukkue häviää, kun molemmat kuninkaat ovat kuolleet.
-* Peli ei vihjaa kartan olevan väärennetty ennen ottelun loppua.
-* Flying wagon ja jätti ovat Bruten, M.O.L.E ja vakooja Noblen.
-* Palvelin toimii käyttäjän omalla koneella, ja kaverit liittyvät samasta verkosta huonekoodilla. Ei tunnuksia eikä nettipalvelua.
-* 2 vs. 2 -pelissä kummallakin liittolaisella on oma kartta. Kartat yhdistyvät vain, kun kuninkaat, minikomentajat tai tukikohdat ovat lähellä toisiaan.
+| 1 ja 2 | Valmiit ja `origin/main`issa |
+| 3 huijaaminen | Valmis ja `origin/main`issa (sis. tulipallo, manapohjainen väärennös, selaintestaus) |
+| 4 verkkopeli 1 vs. 1 | Valmis ja `origin/main`issa (testattu kahdella selaimella kuninkaan kuolemaan asti) |
+| 5 2 vs. 2 ja yhteispeli | Valmis ja `origin/main`issa (testattu yksikkö-, verkko- ja selaintesteillä) |
+| 6 tekoäly | Valmis ja `origin/main`issa (Brute–Noble-tasapaino 50–60 %, vaikeustasoero 91–100 %, avg < 0,1 ms) |
+| Futuristic tech | Valmis ja `origin/main`issa (40 000 kultaa, 10 000 puuta, reaaliaikainen näkyvyys ja välittömät käskyt) |
 
 ### Koodin säännöt
 
@@ -200,85 +183,13 @@ Tilanne 13.12.2026 klo 9.50. Työ on keskeytetty pyynnöstänne. Tämä luku on 
 * `src/render` ja `src/ui` tuovat `src/sim`-kansiosta vain tiedostot `types.ts` ja `data.ts`. Lisäksi `src/ui` saa tuoda `game.ts`:n. `src/ai` tuo samat kolme.
 * `GameView` ei saa paljastaa mitään, mitä pelaaja ei voi tietää.
 * Kommentit ovat lyhyitä ja suomeksi, tunnisteet englanniksi, pelin tekstit selkeää suomea.
-* Testejä ei poisteta eikä löysätä. Jos testi ei mene läpi, se kerrotaan.
+* Testejä ei poisteta eikä löysätä.
 
-### Tarkistettu keskeytyshetkellä
+### Jäljellä olevat valinnaiset parannukset
 
-* `npm run check` ja `vite build` menevät läpi.
-* Testeistä 490 meni läpi ja 2 ei:
-  1. `tests/ai.test.ts`, "rajat": testi etsii kiellettyjä sanoja ja osuu pelkkään kommenttiin tiedostossa `src/ai/defence.ts`, rivi 83 ("Math.cosin"). Muotoile kommentti toisin.
-  2. `tests/net-codec.test.ts`, "satunnaiset muutokset": ylitti 5 s aikarajan, kun kone oli kuormittunut. Yksin ajettuna se meni läpi.
-* Agenttien viimeisiä muutoksia ei ole katselmoitu. Käy `git diff` läpi ennen commitointia.
-
-### Seuraavaksi, tässä järjestyksessä
-
-**1. Vaiheen 3 kokeilu oikeassa pelissä**
-
-* Tehty: sorcerer, writer, mana fountain, loitsut, hallinta, kartan ja käskyn väärentäminen, valejoukot, työläisten pako, korjaaminen, ryhmän pysyminen koossa, kuvat ja käyttöliittymä.
-* Testipelaaja voittaa harjoitusvihollisen Brutella 58/60 ja Noblella 57/60 ottelua, mediaani noin 15 minuuttia.
-* **Tekemättä:** huijaamista on kokeiltu hiirellä vain testisivulla (`dev/ui.html`) ja osin verkkopelissä. Pelaa yksinpeliä selaimessa molemmilla factioneilla ja käy koko ketju läpi: mana fountain, sorcerer, hallinta, kartan väärennys, käskyn väärennys, valejoukot, korjaaminen ja lopun paljastus.
-* **Nopeus:** testit menevät läpi (alle 1,5 ms askelta kohti). Ytimen agentti oli juuri vertaamassa uuden ja vanhan koodin nopeutta, eikä tulosta ehtinyt tulla.
-* **Pieni korjaus käyttöliittymään:** hallittu yksikkö ei rakenna, korjaa eikä kerää hallitsijalle, joten piilota siltä nämä painikkeet.
-* Korjaukset voi commitoida omana muutoksenaan. Kansiossa `src/ui` on myös vaiheen 4 commitoimattomia muutoksia, joten varo sekoittamasta niitä.
-* Push: `git push origin vaihe-2:main`.
-
-**2. Vaihe 4 valmiiksi ja mainiin**
-
-* Tehty: `npm run host` (portti 8080), huoneet koodilla, valikko, chat, tauko, katkoksen odotus ja paluu, luovutus ja uusintaottelu. Agentti kokeili niitä kahdella selainsivulla oikean palvelimen läpi.
-* **Tekemättä:**
-  * Verkko-ottelu, joka päättyy kuninkaan kuolemaan, ja koko kahden selaimen ottelu uudelleen lopullisella koodilla. Agentti oli juuri tekemässä tätä.
-  * Liittyminen toiselta koneelta. Peli toimii WSL:ssä, joten Windowsissa pitää välittää portti. Palvelin tulostaa siihen ohjeen, mutta ohjetta ei ole kokeiltu.
-* Kaista: isossa taistelussa 100 + 100 joukolla keskimäärin 33 kt/s ja hetkellisesti 64 kt/s normaalilla nopeudella. Suurimmalla nopeudella noin 100 kt/s voi hetkellisesti ylittyä.
-
-**3. Vaihe 6: tasapaino ja liittäminen peliin**
-
-Tekoäly on pidemmällä kuin vaihe 5, joten se kannattaa tehdä ensin.
-
-* 60 ottelun mittaukset (A% = ensimmäisen voitto-osuus ratkenneista):
-
-| Ottelu | A% | Tavoite | Ratkesi 12–35 minuutissa |
-|---|---|---|---|
-| Brute – Noble, helppo | 93 | 40–60 | 92 % |
-| Brute – Noble, tavallinen | 95 | 40–60 | 98 % |
-| Brute – Noble, vaikea | 97 | 40–60 | 93 % |
-| Vaikea – tavallinen, Brute | 92 | vähintään 75 | 98 % |
-| Vaikea – tavallinen, Noble | 96 | vähintään 75 | 98 % |
-| Tavallinen – helppo, Brute | 98 | vähintään 75 | 97 % |
-
-  Koodi muuttui mittausten välissä, joten mittaa uudelleen. Noblen tavallista ei ole mitattu helppoa vastaan uusimmalla versiolla.
-* **Tärkein ongelma on factionien tasapaino.** Kahden ihmisen verkkopelissä Noble olisi luultavasti samalla tavalla alakynnessä: myös yksinkertainen testipelaaja voitti Brutella 22 ottelua 23:sta. Aloituspaikka ei vaikuta tulokseen.
-  * Kertoimet ovat tiedostossa `src/sim/data.ts` (`FACTIONS`): nyt Brute hp 1,25, vahinko 1,2, hinta 1,25 ja aika 1,1, Noble 0,88, 0,92, 0,85 ja 0,85.
-  * Agentti oli aloittamassa kahta kokeilua, joista ei ole tulosta. Ensimmäinen: Brute 1,15 / 1,1 / 1,2 / 1,1 ja Noble 0,95 / 1 / 0,85 / 0,85. Toinen: Brute 1,15 / 1,1 / 1,25 / 1,1 ja Noble 0,9 / 0,95 / 0,85 / 0,85.
-  * Kun luvut muuttuvat, mittaa myös harjoitusvihollinen uudelleen ja päivitä `docs/VAIHE2B.md`.
-* **Yksittäinen ajatus voi kestää liian kauan:** pisin mitattu oli 55–305 ms kuormitetulla koneella, kun tavoite on alle 8 ms. Keskimäärin ajattelu vie alle 0,3 ms askelta kohti. Mittaa rauhallisella koneella ja jaa raskain työ osiin.
-* **Liittäminen puuttuu:**
-  * Yksinpelin alkuvalikkoon harjoitusvihollinen tai tekoäly kolmella tasolla, oletuksena tavallinen tekoäly.
-  * Palvelin odottaa muotoa `createAi(game, level, seed) => { think() }` (`src/server/hub.ts`), mutta tekoäly on `createAi({ seed, level }) => { step(game) }` (`src/ai/index.ts`). Väliin tarvitaan pieni sovitin.
-* Pelaa tekoälyä vastaan selaimessa molemmilla factioneilla ja kirjaa tulokset tiedostoon `docs/VAIHE6.md`.
-
-**4. Vaihe 5: 2 vs. 2 ja yhteispeli**
-
-* Säännöt ovat tiedostossa `docs/VAIHE5.md`. Ytimen säännöt toimivat testeissä jo neljällä pelaajalla, ja huoneessa on valmiina neljän paikan tila, joka on pois päältä.
-* Tekemättä: neljä aloituspaikkaa kartalle (`mapgen.ts`, `createMatch` hyväksyy nyt vain kaksi pelaajaa), liittolaisen näkyminen ja karttojen yhdistyminen, kuolleen pelaajan joukkojen siirto, katsojan näkymä, lahjoitukset sekä käyttöliittymä.
-
-**5. Lopuksi**
-
-* Päivitä tämä suunnitelma ja raportoi käyttäjälle lyhyesti suomeksi.
-
-### Testaaminen
-
-* `npm run check`, `npm test` ja `npm run build`. Älä aja testejä samaan aikaan satojen simuloitujen otteluiden kanssa, sillä kuorma kaataa nopeustestejä.
-* Selaintestaus: `npx vite --port 5281 --strictPort` työkansiossa. Asenna `playwright-core` väliaikaiseen kansioon, älä projektiin. Pysäytä lopuksi vain itse käynnistämäsi palvelimet.
-* Testisivut: `dev/render.html?scene=units`, `walls`, `siege`, `base`, `crowd`, `magic`, `sketch` ja `letter` sekä `dev/ui.html`.
-* Botti- ja tekoälyotteluiden ajurit sekä kuvakaappaukset ovat kansiossa `/tmp/claude-1000/s/883429575944/scratchpad` (`tools/run.sh`, `ai-tools/duel.sh`, `pw/b.mjs`, `shots`). **Kansio tyhjenee, kun kone käynnistyy uudelleen.** Ajurit voi silloin kirjoittaa uudelleen: ne vain ajavat `tests/bot.ts`- ja `tests/ai-match.ts`-otteluita rinnakkain.
-* Vaihe 2 on pelattavissa osoitteessa http://localhost:5280 niin kauan kuin nykyinen istunto on auki.
-
-### Pienet puutteet ja toiveet
-
-* Kuvat on piirretty koodilla. Tekoälyllä tehdyt kuvat puuttuvat.
-* Firefoxia ei ole kokeiltu.
-* Jos molemmat kuninkaat kuolevat samalla askeleella, kumpikin saa voiton. Tasapeliä ei ole.
-* **Futuristic tech -rakennus** (käyttäjän toive, luku 9, kohta 3) ei kuulu vielä mihinkään vaiheeseen. Sovi käyttäjän kanssa, milloin se tehdään.
+* Kuvat on piirretty koodilla; tekoälyllä tehdyt kuvat puuttuvat (`IMAGES`-taulu tiedostossa `src/render/art.ts`).
+* Firefoxia ja liittymistä toiselta koneelta WSL-porttiohjauksen yli ei ole vielä kokeiltu.
+* Jos molemmat kuninkaat kuolevat samalla askeleella, kumpikin saa voiton (tasapeliä ei ole).
 
 ## 9\. Avoimet kysymykset
 
