@@ -48,7 +48,7 @@ function send(m: Mind, s: Scouting, u: OwnView): void {
   else if (doubt && !others.includes('doubt')) {
     goal = 'doubt'; doubt.checked = true;
     points = [doubt.at];
-  } else if (!others.includes('base') && newsAge(m) > (m.skill.focus ? 75 : 180) * SECOND) {
+  } else if (!others.includes('base') && ((m.foeBuildings.size === 0 && (m.foeHomes.length > 1 || newsAge(m) > 45 * SECOND)) || newsAge(m) > (m.skill.focus ? 75 : 180) * SECOND)) {
     goal = 'base';
     points = baseTour(m, s, u);
   }
@@ -68,8 +68,10 @@ function baseTour(m: Mind, s: Scouting, u: OwnView): Vec[] {
   s.side = s.side === 1 ? -1 : 1;
   const r = spy ? 5 : known ? 8.5 : 7;
   const round = (along: number, across: number): Vec => clampPoint({ x: base.x + ax * along - ay * across * s.side, y: base.y + ay * along + ax * across * s.side }, m.mapSize);
-  // Sivulta sisään ja samaa tietä pois: edessä odottavat armeija ja tornit.
-  const points = spy ? [round(r, r * 0.6), round(0, r + 1), round(-r, 0), round(r, -r)] : [round(12, 21), round(1, r + 1.5), round(-2, r), round(12, 21)];
+  // Jos vihollisen tukikohtaa ei vielä tunneta, kierretään koko ehdokasalue, jotta se varmasti paljastuu tai karsiutuu.
+  const points = m.foeBuildings.size === 0
+    ? [round(5, 6), round(-6, 5), round(-6, -5), round(5, -6)]
+    : spy ? [round(r, r * 0.6), round(0, r + 1), round(-r, 0), round(r, -r)] : [round(12, 21), round(1, r + 1.5), round(-2, r), round(12, 21)];
   return points.map((p) => awayFromTowers(m, p, spy ? 4 : 8.5)).filter((p) => m.land[tileAt(p, m.mapSize)] !== T.WATER);
 }
 

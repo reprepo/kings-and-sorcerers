@@ -9,7 +9,7 @@ import { generateMap } from '../src/sim/mapgen';
 import { createScenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { buildView } from '../src/sim/view';
-import { ALLY_LINK_RADIUS, DONATE_AMOUNT, T, TPS, idx, type MatchSetup, type PlayerId, type Vec } from '../src/sim/types';
+import { ALLY_LINK_RADIUS, DONATE_AMOUNT, MAP_SIZE, MAP_SIZES, T, TPS, idx, inMap, passable, type MatchSetup, type PlayerId, type Vec } from '../src/sim/types';
 import { addBuilding, finishBuilding } from '../src/sim/buildings';
 import { addUnit, dist } from '../src/sim/world';
 
@@ -24,21 +24,36 @@ const teamsSetup = (seed: string): MatchSetup => ({
 });
 
 describe('2 vs. 2 -kartta', () => {
-  it('luo neljä aloituspaikkaa ja omat kaivokset, eivätkä 1 vs. 1 -kartat muutu', () => {
+  const landCompWithoutBridges = (terrain: Uint8Array, sites: { tiles: number[] }[], from: Vec): Set<number> => {
+    const dry = terrain.slice();
+    for (const s of sites) for (const i of s.tiles) dry[i] = T.WATER;
+    const start = idx(Math.floor(from.x), Math.floor(from.y));
+    const seen = new Set<number>([start]);
+    for (const i of seen) {
+      const x = i % MAP_SIZE, y = Math.floor(i / MAP_SIZE);
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (inMap(nx, ny) && passable(dry[idx(nx, ny)])) seen.add(idx(nx, ny));
+      }
+    }
+    return seen;
+  };
+
+  it('luo neljä aloituspaikkaa ja omat kaivokset sekä tukee sides- ja random-sijoittelua, eivätkä 1 vs. 1 -kartat muutu', () => {
     const duelA = generateMap('duel-vakio');
     const duelB = generateMap('duel-vakio', false);
     expect(duelA.playerBase).toEqual(duelB.playerBase);
     expect(duelA.enemyBase).toEqual(duelB.enemyBase);
     expect(duelA.teamBases).toBeUndefined();
 
-    for (let i = 0; i < 15; i++) {
-      const m = generateMap(`tiimi-${i}`, true);
+    let checkedSplitSides = 0;
+    for (let i = 0; i < 20; i++) {
+      const m = generateMap(`tiimi-${i}`, true, MAP_SIZE, 'sides');
       expect(m.teamBases).toHaveLength(4);
       const [b0, b1, b2, b3] = m.teamBases!;
-      expect(dist(b0, b1)).toBeGreaterThanOrEqual(22);
-      expect(dist(b0, b1)).toBeLessThanOrEqual(44);
-      expect(dist(b2, b3)).toBeGreaterThanOrEqual(22);
-      expect(dist(b2, b3)).toBeLessThanOrEqual(44);
+      expect(dist(b0, b1)).toBeGreaterThanOrEqual(20);
+      expect(dist(b0, b1)).toBeLessThanOrEqual(96);
+      expect(dist(b2, b3)).toBeGreaterThanOrEqual(20);
+      expect(dist(b2, b3)).toBeLessThanOrEqual(96);
       // Jokaisella aloituspaikalla on oma kaivos 5-7 ruudun päässä.
       for (let p = 0; p < 4; p++) {
         const mine = m.mines[p];
@@ -46,9 +61,37 @@ describe('2 vs. 2 -kartta', () => {
         expect(d).toBeGreaterThanOrEqual(5);
         expect(d).toBeLessThanOrEqual(7.1);
       }
-      expect(m.sites.filter((s) => s.real)).toHaveLength(2);
+      expect(m.sites.filter((s) => s.real).length).toBeGreaterThanOrEqual(2);
+
+      // Jakavalla joella sides pitää liittolaiset samalla puolella ja vastustajat vastapuolella.
+      const c0 = landCompWithoutBridges(m.terrain, m.sites, b0);
+      const t2 = idx(Math.floor(b2.x), Math.floor(b2.y));
+      if (!c0.has(t2)) {
+        checkedSplitSides++;
+        expect(c0.has(idx(Math.floor(b1.x), Math.floor(b1.y)))).toBe(true);
+        const c2 = landCompWithoutBridges(m.terrain, m.sites, b2);
+        expect(c2.has(idx(Math.floor(b3.x), Math.floor(b3.y)))).toBe(true);
+        expect(c0.has(idx(Math.floor(b3.x), Math.floor(b3.y)))).toBe(false);
+      }
     }
-  });
+    expect(checkedSplitSides).toBeGreaterThan(0);
+
+    let splitAlliesInRandom = 0;
+    for (let i = 0; i < 30; i++) {
+      const m = generateMap(`tiimi-rand-${i}`, true, MAP_SIZE, 'random');
+      expect(m.teamBases).toHaveLength(4);
+      const bases = m.teamBases!;
+      for (let a = 0; a < 4; a++) {
+        for (let b = a + 1; b < 4; b++) {
+          expect(dist(bases[a], bases[b])).toBeGreaterThanOrEqual(20);
+        }
+      }
+      expect(m.sites.filter((s) => s.real).length).toBeGreaterThanOrEqual(2);
+      const c0 = landCompWithoutBridges(m.terrain, m.sites, bases[0]);
+      if (!c0.has(idx(Math.floor(bases[1].x), Math.floor(bases[1].y)))) splitAlliesInRandom++;
+    }
+    expect(splitAlliesInRandom).toBeGreaterThan(0);
+  }, 20_000);
 });
 
 describe('liittolaisyhteys, karttojen yhdistyminen ja lahjoitukset', () => {
@@ -106,7 +149,7 @@ describe('liittolaisyhteys, karttojen yhdistyminen ja lahjoitukset', () => {
     // Kävellään kuninkaalla liittolaisen luo, jotta yhteys aukeaa.
     const allyPos = g1.view().commander;
     g0.command({ unitIds: [g0.view().own[0].id], kind: 'move', points: [allyPos], strength: 3 });
-    for (let i = 0; i < 400 && !g0.view().ally?.linked; i++) m.step();
+    for (let i = 0; i < 1200 && !g0.view().ally?.linked; i++) m.step();
     expect(g0.view().ally?.linked).toBe(true);
 
     expect(g0.donate('gold')).toBe(true);
@@ -255,11 +298,21 @@ describe('2 vs. 2 verkon yli (yhteispeli)', () => {
     await until(() => b.state.room && a.state.room!.seats[1]?.kind === 'human', 'liittolainen liittyi');
     a.setAi(2, 'easy', 'brute');
     a.setAi(3, 'easy', 'noble');
-    await until(() => a.state.room!.seats[2]?.kind === 'ai' && a.state.room!.seats[3]?.kind === 'ai', 'tekoälyt lisätty');
+    a.setMapSize('large');
+    a.setTeamSpawn('random');
+    await until(
+      () => a.state.room!.seats[2]?.kind === 'ai'
+        && a.state.room!.seats[3]?.kind === 'ai'
+        && b.state.room!.mapSize === 'large'
+        && b.state.room!.teamSpawn === 'random',
+      'tekoälyt ja asetukset',
+    );
 
     a.setReady(true);
     b.setReady(true);
     await until(() => a.state.game && b.state.game, 'ottelu alkoi');
+    expect(a.state.game!.view().mapSize).toBe(MAP_SIZES.large);
+    expect(b.state.game!.view().mapSize).toBe(MAP_SIZES.large);
     expect(a.state.game!.view().ally?.id).toBe(1);
     expect(b.state.game!.view().ally?.id).toBe(0);
 

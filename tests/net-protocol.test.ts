@@ -1,16 +1,18 @@
 // Selaimen viestien tarkistus: oikeat kulkevat läpi, roska hylätään eikä mikään kaadu.
 import { describe, expect, it } from 'vitest';
 import { LIMITS, parseClientMessage, parseServerMessage, type ClientMessage } from '../src/net/protocol';
-import { T } from '../src/sim/types';
+import { MAX_MAP_SIZE, T } from '../src/sim/types';
 
 const parse = (m: unknown): ClientMessage | null => parseClientMessage(JSON.stringify(m));
 const cmd = (spec: Record<string, unknown>) => ({ t: 'cmd', spec: { unitIds: [1], kind: 'move', points: [{ x: 1.5, y: 2 }], strength: 1, ...spec } });
 const point = { x: 1, y: 2 };
 
 const GOOD: ClientMessage[] = [
-  { t: 'create', name: 'Aino', faction: 'brute' }, { t: 'join', code: 'ABCDE', name: 'Eero', faction: 'noble' }, { t: 'rejoin', token: 'abc' },
+  { t: 'create', name: 'Aino', faction: 'brute' }, { t: 'create', name: 'Aino', faction: 'brute', mapSize: 'large' },
+  { t: 'join', code: 'ABCDE', name: 'Eero', faction: 'noble' }, { t: 'rejoin', token: 'abc' },
   { t: 'leave' }, { t: 'pause' }, { t: 'resume' }, { t: 'resign' }, { t: 'pong' }, { t: 'ready', ready: true }, { t: 'seat', seat: 1 }, { t: 'mode', mode: 'teams' },
-  { t: 'setSeat', seat: 1, use: 'ai', level: 'hard', faction: 'brute' }, { t: 'speed', speed: 1.5 }, { t: 'seed', seed: '' }, { t: 'chat', text: 'Hei!' },
+  { t: 'setSeat', seat: 1, use: 'ai', level: 'hard', faction: 'brute' }, { t: 'speed', speed: 1.5 }, { t: 'mapSize', mapSize: 'huge' }, { t: 'teamSpawn', teamSpawn: 'random' },
+  { t: 'seed', seed: '' }, { t: 'chat', text: 'Hei!' },
   { t: 'cmd', spec: { unitIds: [1, 1_000_002], kind: 'attack', points: [point, { x: 3.25, y: 4 }], strength: 3, stance: 'dontAttack', fight: true, returnHome: false, append: true, targetId: 1_000_001,
     then: [{ kind: 'build', points: [point], strength: 1, building: 'wall' }, { kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: 4 }, { kind: 'cast', points: [point], strength: 1, spell: 'fireball' }, { kind: 'follow', points: [], strength: 1, targetId: 7 }] } },
   { t: 'cmd', spec: { unitIds: [2], kind: 'follow', points: [], strength: 1, targetId: 5 } },
@@ -18,7 +20,7 @@ const GOOD: ClientMessage[] = [
     then: [{ kind: 'attack', points: [{ x: 5, y: 5 }], strength: 2, line: [{ x: 2, y: 5 }, { x: 8, y: 5 }] }] } },
   { t: 'cmd', spec: { unitIds: [], kind: 'none', points: [], strength: 1, burrow: true, looks: 'giant' } },
   { t: 'train', buildingId: 5, kind: 'cannonTower' }, { t: 'train', buildingId: 5, kind: 'fortress' }, { t: 'train', buildingId: 5, kind: 'castle' }, { t: 'cancelTrain', buildingId: 5, index: 0 }, { t: 'release', unitId: 4 }, { t: 'openSketch', unitId: 4 }, { t: 'openLetter', unitId: 4 },
-  { t: 'forgeSketch', unitId: 4, edits: [{ type: 'terrain', tile: 9215, value: T.UNKNOWN }, { type: 'addMark', kind: 'giant', x: 95.9, y: 0 }, { type: 'removeMark', id: 3 },
+  { t: 'forgeSketch', unitId: 4, edits: [{ type: 'terrain', tile: 136 * 136 - 1, value: T.UNKNOWN }, { type: 'addMark', kind: 'giant', x: 135.9, y: 0 }, { type: 'removeMark', id: 3 },
     { type: 'addBuilding', kind: 'main', x: 4, y: 5 }, { type: 'addBuilding', kind: 'fortress', x: 10, y: 10 }, { type: 'addBuilding', kind: 'castle', x: 15, y: 15 }, { type: 'removeBuilding', id: 8 }] },
   { t: 'forgeLetter', unitId: 4, letter: { kind: 'stop', at: null, strength: 2, stance: 'fireAtWill' } }, { t: 'forgeLetter', unitId: 4, letter: { kind: 'move', at: point, strength: 1 } },
 ];
@@ -37,8 +39,8 @@ describe('selaimen viestit', () => {
     const many = (n: number, v: unknown) => Array.from({ length: n }, () => v);
     const edit = (e: unknown) => ({ t: 'forgeSketch', unitId: 1, edits: [e] });
     const bad: unknown[] = [
-      null, 1, 'x', [], {}, { t: 'toString' }, { t: '__proto__' }, { t: 'start' }, { t: 'create' }, { t: 'create', name: 'A', faction: 'orc' }, { t: 'create', name: 'x'.repeat(500), faction: 'brute' },
-      { t: 'join', code: 5, name: 'A', faction: 'brute' }, { t: 'speed', speed: 100 }, { t: 'speed', speed: '1' }, { t: 'seat', seat: 4 }, { t: 'seat', seat: -1 }, { t: 'ready', ready: 1 },
+      null, 1, 'x', [], {}, { t: 'toString' }, { t: '__proto__' }, { t: 'start' }, { t: 'create' }, { t: 'create', name: 'A', faction: 'orc' }, { t: 'create', name: 'A', faction: 'brute', mapSize: 'giant' }, { t: 'create', name: 'x'.repeat(500), faction: 'brute' },
+      { t: 'join', code: 5, name: 'A', faction: 'brute' }, { t: 'speed', speed: 100 }, { t: 'speed', speed: '1' }, { t: 'mapSize', mapSize: 'giant' }, { t: 'teamSpawn', teamSpawn: 'ffa' }, { t: 'seat', seat: 4 }, { t: 'seat', seat: -1 }, { t: 'ready', ready: 1 },
       { t: 'cmd' }, cmd({ unitIds: 'kaikki' }), cmd({ unitIds: [1.5] }), cmd({ unitIds: [-1] }), cmd({ unitIds: [null] }), cmd({ unitIds: many(LIMITS.units + 1, 1) }), cmd({ kind: 'win' }), cmd({ kind: 'constructor' }),
       cmd({ points: [null] }), cmd({ points: [{ x: 1 }] }), cmd({ points: [{ x: '1', y: 1 }] }), cmd({ points: [{ x: 1e9, y: 1 }] }), cmd({ points: many(LIMITS.points + 1, point) }), cmd({ points: { length: 1 } }),
       cmd({ strength: 4 }), cmd({ strength: true }), cmd({ stance: 'kiltti' }), cmd({ fight: 'yes' }), cmd({ fight: null }), cmd({ building: 'toString' }), cmd({ looks: 'lohikäärme' }), cmd({ spell: 'tuli' }),
@@ -48,8 +50,8 @@ describe('selaimen viestit', () => {
       cmd({ then: [{ kind: 'move', points: [point], strength: 1, line: [{ x: 'bad', y: 1 }] }] }),
       cmd({ then: [{ kind: 'attack', points: [point], strength: 1, line: many(LIMITS.points + 1, point) }] }),
       { t: 'train', buildingId: 1, kind: 'commander' }, { t: 'train', buildingId: '1', kind: 'worker' }, { t: 'cancelTrain', buildingId: 1, index: -1 },
-      edit({ type: 'terrain', tile: 9216, value: 0 }), edit({ type: 'terrain', tile: 1, value: T.MINE }), edit({ type: 'terrain', tile: 1.5, value: 0 }), edit({ type: 'addMark', kind: 'x', x: 1, y: 1 }),
-      edit({ type: 'addMark', kind: 'scout', x: 96, y: 1 }), edit({ type: 'addBuilding', kind: 'scout', x: 1, y: 1 }), edit({ type: 'removeMark' }), edit({ type: 'delete', id: 1 }), edit(null),
+      edit({ type: 'terrain', tile: MAX_MAP_SIZE * MAX_MAP_SIZE, value: 0 }), edit({ type: 'terrain', tile: 1, value: T.MINE }), edit({ type: 'terrain', tile: 1.5, value: 0 }), edit({ type: 'addMark', kind: 'x', x: 1, y: 1 }),
+      edit({ type: 'addMark', kind: 'scout', x: MAX_MAP_SIZE, y: 1 }), edit({ type: 'addBuilding', kind: 'scout', x: 1, y: 1 }), edit({ type: 'removeMark' }), edit({ type: 'delete', id: 1 }), edit(null),
       { t: 'forgeSketch', unitId: 1, edits: many(LIMITS.edits + 1, { type: 'removeMark', id: 1 }) },
       { t: 'forgeLetter', unitId: 1, letter: { kind: 'build', at: null, strength: 1 } }, { t: 'forgeLetter', unitId: 1, letter: { kind: 'move', strength: 1 } },
     ];

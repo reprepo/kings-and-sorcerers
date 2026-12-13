@@ -3,7 +3,7 @@ import {
   CLOSE, LAYOUTS, LIMITS, PROTOCOL_VERSION, parseClientMessage,
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
-import type { Faction, Game, MatchSetup } from '../sim/types';
+import { MAP_SIZES, type Faction, type Game, type MapSizeKey, type MatchSetup, type TeamSpawnMode } from '../sim/types';
 import { Runner, TIMING, type MatchLike, type Timing } from './runner';
 
 const randomBytes = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
@@ -66,6 +66,8 @@ class Room {
   private mode: Mode = 'duel';
   private phase: RoomView['phase'] = 'lobby';
   private speed = 1;
+  private mapSize: MapSizeKey;
+  private teamSpawn: TeamSpawnMode = 'sides';
   private seed = '';
   private seedBy: Human | null = null;
   private host: Human | null = null;
@@ -74,7 +76,10 @@ class Room {
   private matches = 0;
   private cleanup: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(readonly code: string, private hub: Hub) { this.seats = LAYOUTS[this.mode].map(() => null); }
+  constructor(readonly code: string, private hub: Hub, mapSize: MapSizeKey = 'medium') {
+    this.mapSize = mapSize;
+    this.seats = LAYOUTS[this.mode].map(() => null);
+  }
 
   get humans(): Human[] { return this.seats.filter((s): s is Human => s?.kind === 'human'); }
   get joinProblem(): ErrorCode | null { return this.phase === 'match' ? 'started' : this.seats.includes(null) ? null : 'full'; }
@@ -178,6 +183,8 @@ class Room {
           while (this.seats.length < size) this.seats.push(null);
           this.mode = m.mode;
         } else if (m.t === 'speed') this.speed = m.speed;
+        else if (m.t === 'mapSize') this.mapSize = m.mapSize;
+        else if (m.t === 'teamSpawn') this.teamSpawn = m.teamSpawn;
         else { this.seed = m.seed; this.seedBy = m.seed ? p : null; }
       }
     }
@@ -196,6 +203,7 @@ class Room {
       tell(p.conn, {
         t: 'room', room: {
           code: this.code, phase: this.phase, mode: this.mode, modes: this.hub.modes, ai: this.hub.options.createAi !== undefined, speed: this.speed,
+          mapSize: this.mapSize, teamSpawn: this.teamSpawn,
           seats, you: this.seats.indexOf(p), customSeed: this.seed !== '', seed: this.seedBy === p && p === this.host ? this.seed : null,
         },
       });
@@ -209,7 +217,10 @@ class Room {
     const seed = this.seed || randomHex(6);
     for (const p of this.humans) { p.ready = false; p.last = []; }
     try {
-      const match = this.hub.options.createMatch({ seed, forgedStart: false, players: seats.map((s, i) => ({ faction: s.faction, team: teams[i], control: 'seat' })) });
+      const match = this.hub.options.createMatch({
+        seed, mapSize: MAP_SIZES[this.mapSize], ...(this.mode === 'teams' ? { teamSpawn: this.teamSpawn } : {}),
+        forgedStart: false, players: seats.map((s, i) => ({ faction: s.faction, team: teams[i], control: 'seat' })),
+      });
       this.playing = seats.map((s) => (s.kind === 'human' ? s : null));
       const players = seats.map((s, i) => {
         const ai = s.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), s.level, randomHex(6)) : null; // oma siemen, ei kartan
@@ -283,7 +294,7 @@ export class Hub {
         else if (old !== p) { p?.room.remove(p); me = old; old.room.attach(old, conn); }
       } else if (m.t === 'create' || m.t === 'join') {
         if (p) { fail(conn, 'notAllowed'); return; }
-        const room = m.t === 'create' ? this.open() : this.rooms.get(m.code), problem = room ? room.joinProblem : m.t === 'create' ? 'tooMany' : 'noRoom';
+        const room = m.t === 'create' ? this.open(m.mapSize) : this.rooms.get(m.code), problem = room ? room.joinProblem : m.t === 'create' ? 'tooMany' : 'noRoom';
         if (!room || problem) { fail(conn, problem ?? 'noRoom'); return; }
         me = { kind: 'human', token: randomToken(18), name: m.name, faction: m.faction, ready: false, conn, room, hold: null, last: [] };
         this.players.set(me.token, me);
@@ -306,11 +317,11 @@ export class Hub {
     };
   }
 
-  private open(): Room | null {
+  private open(mapSize: MapSizeKey = 'medium'): Room | null {
     if (this.rooms.size >= (this.options.maxRooms ?? 50)) return null;
     let code: string;
     do code = Array.from({ length: CODE_LENGTH }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
-    const room = new Room(code, this);
+    const room = new Room(code, this, mapSize);
     this.rooms.set(code, room);
     return room;
   }

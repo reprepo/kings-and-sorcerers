@@ -5,7 +5,7 @@ import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type PlayerId, type ProductKind, type QueueStep, type SpellKind, type Stance, type Strength, type Team,
-  type UnitKind, type UnitState, type UpgradeKind, type Vec,
+  type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
 } from './types';
 import type { Belief } from './belief';
 import type { Trip } from './routes';
@@ -249,6 +249,7 @@ export interface World {
   ground: [Uint8Array, Uint8Array]; // oikea maasto kummankin puolen kannalta: oman puolen portti on GATE, vastapuolen BUILDING
   occupied: Int32Array;    // ruudun rakennuksen id, 0 = ei mitään
   mines: Mine[];           // 2×2-kultakaivokset (vasen yläruutu ja jäljellä oleva kulta)
+  readonly whirlpools: Whirlpool[]; // pyörteet vesistöissä
   buildings: Building[];
   chopped: Map<number, number>; // metsäruudusta jo otettu puu
   changed: { tile: number; owner: PlayerId | null }[]; // tällä askeleella muuttuneet ruudut. owner = kenen rakennus muuttui
@@ -267,7 +268,7 @@ export interface World {
 const ID_BLOCK = 1_000_000;
 
 /** Kuninkaat lisää kutsuja. */
-export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: Vec[], rng: Rng): World {
+export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: Vec[], rng: Rng, whirlpools: Whirlpool[] = []): World {
   // Yhteisestä numeroinnista toinen paikka voisi päätellä, montako joukkoa muut ovat tehneet. Siksi usealla paikalla on omat numerot.
   const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
   const players = setups.map(({ team, faction, control, base }, i): Player => ({
@@ -279,7 +280,9 @@ export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: V
   return {
     mapSize: N,
     tick: 0, rng, players, ground: [terrain, terrain.slice()], occupied: new Int32Array(N * N),
-    mines: mines.map((m) => ({ x: m.x, y: m.y, tile: idx(m.x, m.y, N), gold: MINE_GOLD, emptiedBy: 0 })), buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
+    mines: mines.map((m) => ({ x: m.x, y: m.y, tile: idx(m.x, m.y, N), gold: MINE_GOLD, emptiedBy: 0 })),
+    whirlpools: whirlpools.map((wh) => ({ ...wh })),
+    buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
     units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], forgeries: [],
   };
 }

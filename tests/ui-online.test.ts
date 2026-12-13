@@ -2,13 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import { LobbyClient } from '../src/net/client';
 import { LAYOUTS, type MatchStatus, type Mode, type RoomView, type SeatView } from '../src/net/protocol';
-import { codeFromHash, codeProblem, endText, explainError, inviteLink, matchNotice, pausesText, rematch, seatGroups, speedName, tidyCode, waitingFor, type NetNow } from '../src/ui/online';
+import { TEAM_SPAWN_NAMES, codeFromHash, codeProblem, endText, explainError, inviteLink, mapSizeName, matchNotice, pausesText, rematch, seatGroups, speedName, tidyCode, waitingFor, type NetNow } from '../src/ui/online';
 
 const human = (name: string, o: Partial<SeatView> = {}): Partial<SeatView> => ({ kind: 'human', name, connected: true, ...o });
 function room(seats: Partial<SeatView>[], o: Partial<RoomView> = {}): RoomView {
   const mode: Mode = o.mode ?? 'duel';
   return {
-    code: 'ABCDE', phase: 'lobby', mode, modes: [mode], ai: false, speed: 1, you: 0, customSeed: false, seed: null,
+    code: 'ABCDE', phase: 'lobby', mode, modes: [mode], ai: false, speed: 1, mapSize: 'medium', teamSpawn: 'sides', you: 0, customSeed: false, seed: null,
     seats: LAYOUTS[mode].map((team, i) => ({ kind: 'open', name: '', faction: 'brute', level: null, ready: false, connected: false, host: i === 0, ...seats[i], team })), ...o,
   };
 }
@@ -60,6 +60,11 @@ describe('odotushuone', () => {
     expect(waitingFor(room([human('Aino', { ready: true }), human('Eero')]))).toBe('Odotetaan, että Eero on valmis.');
     expect(waitingFor(room([human('Aino'), human('Eero')], { phase: 'match' }))).toBe('Ottelu alkaa…');
     expect(speedName(1.5)).toBe('Nopea');
+    expect(mapSizeName('small')).toBe('Pieni');
+    expect(mapSizeName('medium')).toBe('Keskikoko');
+    expect(mapSizeName('large')).toBe('Suuri');
+    expect(mapSizeName('huge')).toBe('Hyvin suuri');
+    expect(TEAM_SPAWN_NAMES).toEqual({ sides: 'Tiimit omilla puolillaan', random: 'Satunnaiset paikat' });
   });
 });
 

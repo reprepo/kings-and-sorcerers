@@ -148,6 +148,7 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       return {
         mapSize: w.mapSize,
         terrain: w.ground[team].slice(),
+        whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
         units: w.units.map((u) => ({ team: sideOf(team, w.players[u.owner]), kind: u.kind, x: u.x, y: u.y })),
         buildings: w.buildings.map((o) => ({ ...buildingView(o), team: sideOf(team, o) })),
         mines: w.mines.map((m) => ({ x: m.x, y: m.y, gold: m.gold })),

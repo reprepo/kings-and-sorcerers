@@ -1,7 +1,7 @@
 // Armeija: milloin lähdetään, mitä reittiä, miten piiritys etenee ja milloin vetäydytään.
 import { isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
-import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, toward, trace } from './geo';
+import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, tileAt, toward, trace } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, lit, minute, noteAsked, order, powerOf, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -23,7 +23,7 @@ export const createWar = (m: Mind): War => ({
 const SPREAD = 9;
 
 export const forceOf = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => w.force.has(u.id));
-export const homeTroops = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => !w.force.has(u.id) && u.live && gap(u, m.home) < 32);
+export const homeTroops = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => !w.force.has(u.id) && u.live && u.state !== 'blocked' && gap(u, m.home) < 32);
 
 export function runWar(m: Mind, w: War, threatened: number): void {
   const scale = Math.max(1, m.mapSize / MAP_SIZE);
@@ -111,13 +111,14 @@ export function pickWave(troops: readonly OwnView[], cap: number): OwnView[] {
 function consider(m: Mind, w: War): void {
   const { skill } = m, troops = homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.35), food = sum(troops, (u) => foodOf(u.kind));
   const cap = m.beaten ? skill.army : waveCap(m, w);
-  const need = m.beaten ? 8 : Math.min(cap * 0.85, skill.launch + Math.min(4, w.launches) * 5);
+  const stalled = minute(m) > w.opening + 5 && m.tick - w.phaseAt > 3 * MINUTE && !m.v.buildings.some((b) => b.queue.length > 0) && m.v.resources.gold < Math.max(80, m.reserve.gold);
+  const need = m.beaten ? 8 : stalled ? 6 : Math.min(cap * 0.85, skill.launch + Math.min(4, w.launches) * 5);
   if (!m.main || minute(m) < w.opening || m.tick < w.restUntil || food < need) return;
   if (m.beaten) {
     if (foeKing(m) || m.foeBuildings.size > 0) m.beaten = false; else { hunt(m, w, troops); return; }
   }
   const squad = pickWave(troops, cap);
-  const full = food >= skill.army * 0.85 || m.v.resources.foodUsed >= 140;
+  const full = stalled || food >= skill.army * 0.85 || m.v.resources.foodUsed >= 140;
   const mini = m.minis.find((u) => u.live && gap(u, m.home) < 20);
   if (!mini && !(full && minute(m) > 14) && m.v.buildings.some((b) => b.queue.some((q) => q.kind === 'minicommander'))) return;
   if (!mini && minute(m) < w.opening + 5) return;
@@ -128,11 +129,30 @@ function consider(m: Mind, w: War): void {
   launch(m, w, squad);
 }
 
+function sweepAround(m: Mind, center: Vec): Vec[] {
+  const out: Vec[] = [];
+  const cx = center.x > m.mapSize / 2 ? 11 : -11, cy = center.y > m.mapSize / 2 ? 11 : -11;
+  const pts: [number, number][] = [[cx, cy], [cx, 0], [0, cy], [9, 0], [7, 7], [0, 9], [-7, 7], [-9, 0], [-7, -7], [0, -9], [7, -7]];
+  for (const [dx, dy] of pts) {
+    const p = clampPoint({ x: center.x + dx, y: center.y + dy }, m.mapSize);
+    const t = m.land[tileAt(p, m.mapSize)];
+    if (t !== T.WATER && t !== T.MOUNTAIN && out.every((o) => gap(o, p) > 4)) out.push(p);
+  }
+  return out;
+}
+
 function launch(m: Mind, w: War, troops: OwnView[]): void {
   const goal = foeKing(m) ?? foeBase(m), path = routeTo(m, w, crowd(troops), goal);
   if (path.length === 0) return;
+  w.launches++;
+  if (!m.minis.some((u) => u.live && gap(u, m.home) < 20)) {
+    order(m, troops, 'attack', [...path, ...sweepAround(m, goal)], { returnHome: true });
+    noteAsked(m, troops);
+    w.phaseAt = m.tick; w.restUntil = m.tick + 90 * SECOND;
+    return;
+  }
   w.force = new Set(troops.map((u) => u.id));
-  w.phase = 'march'; w.phaseAt = m.tick; w.path = path; w.leg = 0; w.legAt = m.tick; w.orderedAt = -1e9; w.launches++; w.stuck = 0; w.searched = [];
+  w.phase = 'march'; w.phaseAt = m.tick; w.path = path; w.leg = 0; w.legAt = m.tick; w.orderedAt = -1e9; w.stuck = 0; w.searched = [];
 }
 
 /** Reitin välipisteet. Vaaralliset ja epäluotettavat paikat kierretään. */
@@ -184,7 +204,7 @@ function march(m: Mind, w: War, near: OwnView[], at: Vec): void {
   if (!point) { w.phase = 'siege'; w.phaseAt = m.tick; w.orderedAt = -1e9; return; }
   const last = w.leg >= w.path.length - 1;
   const blocked = near.filter((u) => u.state === 'blocked');
-  if (blocked.length > 0) { detour(m, w, near, blocked[0]); return; }
+  if (blocked.length > near.length * 0.25 && m.tick - w.legAt > 2 * SECOND) { detour(m, w, near, blocked[0]); return; }
   // Silta, jota ei olekaan, huomataan jo rannalta.
   if (w.leg > 0 && m.tick % SECOND < m.skill.pace && gap(at, point) < 14 && !lineOpen(m, w.path[w.leg - 1], point)) { detour(m, w, near, at); return; }
   const there = near.filter((u) => gap(u, point) < SPREAD).length, fighting = near.filter((u) => u.state === 'fighting').length;
@@ -261,6 +281,14 @@ function siege(m: Mind, w: War, near: OwnView[], at: Vec): void {
     return;
   }
   if (troops.length < near.length * 0.6) return;
+  const goal = king && m.tick - king.tick < 3 * MINUTE ? king : foeBase(m);
+  if (gap(at, goal) > 28 && ![...m.foeBuildings.values()].some((b) => gap(centreOf(b), at) < 30)) {
+    const path = routeTo(m, w, at, goal);
+    if (path.length > 0) {
+      w.phase = 'march'; w.phaseAt = m.tick; w.path = path; w.leg = 0; w.legAt = m.tick; w.orderedAt = -1e9; w.target = null; w.searched = []; w.stuck = 0;
+      return;
+    }
+  }
   const next = nextTarget(m, w, at);
   if (!next) { hunt(m, w, near); return; }
   w.target = next.at;
@@ -372,8 +400,9 @@ function lostTouch(m: Mind, w: War, force: OwnView[]): void {
     const at = middle(force);
     if (gap(mini, at) > 4) { if (m.tick - w.orderedAt > 3 * SECOND) { w.orderedAt = m.tick; order(m, [mini], 'move', [at], { strength: 2 }); } return; }
   }
-  const goal = foeKing(m) ?? foeBase(m), bold = w.phase === 'siege' && powerOf(m, force) > guessFoe(m) * 0.6;
-  order(m, force, bold ? 'attack' : 'move', [bold ? goal : rally(m)], { returnHome: true });
+  const goal = foeKing(m) ?? foeBase(m), bold = (w.phase === 'siege' || (!mini && w.path.length > 0)) && powerOf(m, force) > guessFoe(m) * 0.5;
+  const pts = bold ? [...(w.phase === 'march' ? w.path.slice(w.leg) : [goal]), ...sweepAround(m, goal)] : [rally(m)];
+  order(m, force, bold ? 'attack' : 'move', pts.length > 0 ? pts : [goal], { returnHome: true });
   noteAsked(m, force);
   w.restUntil = m.tick + 40 * SECOND;
   finish(m, w, 'home');

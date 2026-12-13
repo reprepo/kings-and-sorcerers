@@ -718,6 +718,8 @@ input.koodi::placeholder { opacity: .45; }
 .osoite code { font-size: 17px; overflow-wrap: anywhere; }
 .huone .pino { gap: 6px; }
 .huone .nopeus > button { flex: 1 1 auto; }
+.huone .karttakoko { flex-wrap: wrap; }
+.huone .karttakoko > button { flex: 1 1 auto; white-space: nowrap; }
 .paikat { display: flex; flex-direction: column; gap: 5px; margin-bottom: 4px; }
 .paikka { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; min-height: 52px; border: 1.5px solid #3b2a1a80; border-radius: 3px; background: #fbf0d3; }
 .paikka.oma { border-color: var(--muste); box-shadow: inset 4px 0 0 var(--sininen); }

@@ -14,6 +14,11 @@ export const MAP_SIZES: Record<MapSizeKey, number> = {
   massive: 288,
 };
 export const MAX_MAP_SIZE = MAP_SIZES.massive;
+/** Karttakoko, josta alkaen myös reunojen keskikohdat ovat spawnauspaikkoja (8 sijaintia). */
+export const LARGE_SPAWN_MIN = MAP_SIZES.large;
+export type TeamSpawnMode = 'sides' | 'random';
+/** Pyörre vesistössä: keskipiste, säde ruutuina ja kiertosuunta. */
+export interface Whirlpool { x: number; y: number; r: number; spin: 1 | -1 }
 export const COMMAND_RADIUS = 11; // tätä lähempänä komentajaa käsky menee perille heti
 export const ALLY_LINK_RADIUS = 14; // liittolaisten komentajat tai päärakennukset tätä lähempänä -> tiedot yhdistyvät
 export const DONATE_AMOUNT = 100; // kerrallaan liittolaiselle lahjoitettava määrä
@@ -38,6 +43,16 @@ export const mapSizeOf = (terrain: { length: number }): number => Math.round(Mat
 
 /** Paikka ruutuina. Ruudun (x, y) keskipiste on (x + 0.5, y + 0.5). */
 export interface Vec { x: number; y: number }
+
+/** Kartan mahdolliset aloituspaikat: pienissä/keskikokoisissa 4 kulmaa, isoissa (118+) lisäksi reunojen keskikohdat. */
+export function spawnAnchors(size: number = MAP_SIZE): Vec[] {
+  const mid = size / 2;
+  const off = 31 * (size / 96);
+  const dirs: readonly [number, number][] = size >= LARGE_SPAWN_MIN
+    ? [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
+    : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  return dirs.map(([ox, oy]) => ({ x: Math.floor(mid + ox * off) + 0.5, y: Math.floor(mid + oy * off) + 0.5 }));
+}
 
 // ---- Yksiköt ----
 export type Team = 0 | 1;           // puoli: samalla puolella olevat ovat liittolaisia
@@ -231,12 +246,14 @@ export interface GameView {
   routes: RouteView[];      // voimassa olevat käskyt, sekä vahvistetut että vahvistamattomat
   log: LogEntry[];          // vanhin ensin, enintään 50
   hits: HitView[];
+  whirlpools?: Whirlpool[]; // pelaajan havaitsemat pyörteet vesistöissä
 }
 
 /** Totuus, jonka saa pyytää vasta ottelun päätyttyä. team: 0 = katsojan puoli, 1 = vastapuoli. Maasto on katsojan puolen kannalta. */
 export interface RevealView {
   mapSize?: number;
   terrain: Uint8Array;
+  whirlpools?: Whirlpool[];
   units: { team: Team; kind: UnitKind; x: number; y: number }[];
   buildings: (BuildingView & { team: Team })[];
   mines: { x: number; y: number; gold: number }[];
@@ -266,6 +283,7 @@ export type TrainResult = 'ok' | 'gold' | 'wood' | 'food' | 'queueFull' | 'notPo
 export interface MatchSetup {
   seed: string;
   mapSize?: number; // kartan sivun pituus ruutuina, oletus MAP_SIZE (96)
+  teamSpawn?: TeamSpawnMode; // 2 vs. 2 -sijoittelu: 'sides' (tiimit omilla puolillaan) tai 'random' (kaikki satunnaisesti)
   players: { faction: Faction; team: Team; control: 'seat' | 'script' }[]; // paikka listassa on pelaajan numero
   forgedStart?: boolean; // alussa palaavan scoutin piirros on väärennetty
 }

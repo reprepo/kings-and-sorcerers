@@ -1,6 +1,6 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
 import { BUILDINGS, isMain, satisfiesBuilding, type Cost } from '../sim/data';
-import { MAP_SIZE, T, mapSizeOf, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type Strength, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type Strength, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
 import type { Skill } from './levels';
 import { Dice } from './rng';
@@ -20,7 +20,7 @@ export interface Mind {
   home: Vec;                    // päärakennuksen keskikohta tai aloituspaikka
   main: BuildingView | null;    // valmis päärakennus, jota pidetään kotina
   mine: Vec | null;             // kotikaivoksen keskikohta
-  readonly foeHomes: Vec[];     // mistä vihollisia kannattaa etsiä: aluksi vastakkainen kulma
+  readonly foeHomes: Vec[];     // mahdolliset vihollisen aloituspaikat, joita ei vielä ole todettu tyhjiksi
   front: Vec;                   // suunta, josta vihollisen odotetaan tulevan
   king: OwnView | null;
   workers: OwnView[]; soldiers: OwnView[]; minis: OwnView[];
@@ -41,8 +41,12 @@ export interface Mind {
 export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   const v = game.view(), king = v.own.find((u) => u.kind === 'commander'), start = king ? { x: king.x, y: king.y } : { ...v.base };
   const mapSize = v.mapSize ?? (v.liveTerrain.length >= 4 ? mapSizeOf(v.liveTerrain) : MAP_SIZE), N2 = mapSize * mapSize;
-  const foeHomes: Vec[] = [{ x: mapSize - start.x, y: mapSize - start.y }];
-  if (v.ally) foeHomes.push({ x: mapSize - start.y, y: mapSize - start.x });
+  const foeHomes: Vec[] = spawnAnchors(mapSize).filter((p) => gap(p, start) > 16);
+  for (let i = foeHomes.length - 1; i > 0; i--) {
+    const j = Math.floor(dice.next() * (i + 1));
+    [foeHomes[i], foeHomes[j]] = [foeHomes[j], foeHomes[i]];
+  }
+  if (foeHomes.length === 0) foeHomes.push({ x: mapSize - start.x, y: mapSize - start.y });
   const m: Mind = {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
     foeHomes, front: start, king: null, workers: [], soldiers: [], minis: [],
@@ -192,6 +196,15 @@ function seeFoes(m: Mind): void {
     const c = centreOf(b);
     if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c, m.mapSize)] > b.tick + SECOND && !v.chart.buildings.has(b.id))) foeBuildings.delete(b.id);
   }
+  // Karsitaan tutkitut ja tyhjiksi todetut aloituspaikkaehdokkaat (vähintään yksi jätetään aina).
+  for (let i = m.foeHomes.length - 1; i >= 0 && m.foeHomes.length > 1; i--) {
+    const p = m.foeHomes[i];
+    if (!areaSeen(v.chart.seenAt, p, m.mapSize) && !areaSeen(m.landAt, p, m.mapSize)) continue;
+    let found = false;
+    for (const b of foeBuildings.values()) if (gap(centreOf(b), p) <= 16) { found = true; break; }
+    if (!found) for (const f of foes.values()) if (gap(f, p) <= 16) { found = true; break; }
+    if (!found) m.foeHomes.splice(i, 1);
+  }
   // Milloin vihollisen kotia on katsottu viimeksi.
   const base = foeBase(m);
   let at = v.chart.seenAt[tileAt(base, m.mapSize)];
@@ -200,11 +213,25 @@ function seeFoes(m: Mind): void {
   m.foeSeenAt = at > 0 ? at : -1;
 }
 
-/** Missä vihollisen tukikohdan uskotaan olevan: tunnettu päärakennus, muuten arvaus. Useasta valitaan lähin. */
+function areaSeen(seenAt: Int32Array, p: Vec, size: number): boolean {
+  const cx = Math.floor(p.x), cy = Math.floor(p.y);
+  const at = (dx: number, dy: number): number => {
+    const x = Math.max(0, Math.min(size - 1, cx + dx)), y = Math.max(0, Math.min(size - 1, cy + dy));
+    return seenAt[y * size + x];
+  };
+  if (at(0, 0) < 0) return false;
+  let corners = 0;
+  for (const [dx, dy] of [[4, 4], [-4, 4], [4, -4], [-4, -4]] as const) if (at(dx, dy) >= 0) corners++;
+  return corners >= 3;
+}
+
+/** Missä vihollisen tukikohdan uskotaan olevan: tunnettu päärakennus, muuten muu vihollisen rakennus tai lähin tutkimaton arvaus. */
 export function foeBase(m: Mind): Vec {
   const mains: Vec[] = [];
   for (const b of m.foeBuildings.values()) if (isMain(b.kind)) mains.push(centreOf(b));
-  return least(mains.length > 0 ? mains : m.foeHomes, (p) => gap(p, m.home)) ?? m.foeHomes[0];
+  if (mains.length > 0) return least(mains, (p) => gap(p, m.home))!;
+  if (m.foeBuildings.size > 0) return least([...m.foeBuildings.values()].map(centreOf), (p) => gap(p, m.home))!;
+  return least(m.foeHomes, (p) => gap(p, m.home)) ?? m.foeHomes[0];
 }
 export const foeKing = (m: Mind): Foe | null => least([...m.foes.values()].filter((f) => f.kind === 'commander'), (f) => gap(f, m.home) - f.tick * 1e-3) ?? null;
 

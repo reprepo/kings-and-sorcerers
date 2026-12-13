@@ -4,6 +4,7 @@ import { createGame } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
 import { createScenario, practice, type Scenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
+import { canPlaceOn } from '../src/sim/buildings';
 import { commandUnits } from '../src/sim/belief';
 import { BASE_RADIUS, COMMAND_RADIUS, T, TPS, idx, type CommandSpec, type Game, type GameView, type Vec } from '../src/sim/types';
 import { addUnit, type Unit } from '../src/sim/world';
@@ -38,17 +39,23 @@ describe('asetelma', () => {
   it('scout tulee vasta, kun päärakennus on valmis, ja tuo väärennetyn kartan, jonka muu osa on totta', () => {
     for (const [k, seed] of SEEDS.entries()) {
       const s = createScenario(practice(seed)), w = s.world;
-      const fake = generateMap(seed).sites.find((x) => !x.real)!;
+      const fake = s.envoys[0].fake;
       const run = (n: number): void => { for (let i = 0; i < n; i++) stepScenario(s); };
       run(k % 2 ? 60 * TPS : 0); // myös silloin, kun aloitus viivästyy
-      const spot = [[0, 0], [4, 0], [0, -4], [-4, 2]][k % 4];
-      commandUnits(w, w.players[0].belief!, mainSpec(w.players[0].king.id, w.players[0].base, spot[0], spot[1]));
+      const base = w.players[0].base;
+      const pref = [[0, 0], [4, 0], [0, -4], [-4, 2]][k % 4];
+      const spot = [pref, [0, 4], [-4, 0], [0, 0]].find(([dx, dy]) =>
+        canPlaceOn(w.ground[0], 'main', { x: Math.floor(base.x) - 1 + dx, y: Math.floor(base.y) - 1 + dy }) === 'ok',
+      ) ?? [0, 0];
+      commandUnits(w, w.players[0].belief!, mainSpec(w.players[0].king.id, base, spot[0], spot[1]));
       const own = () => w.buildings.find((b) => b.team === 0);
-      while (!own()?.done) { expect(w.units.some((u) => u.kind === 'scout')).toBe(false); run(1); }
+      for (let guard = 0; !own()?.done && guard < 60 * TPS; guard++) { expect(w.units.some((u) => u.kind === 'scout')).toBe(false); run(1); }
+      expect(own()?.done).toBe(true);
       const done = w.tick;
       expect(s.envoys[0].unit).not.toBeNull();
       expect(w.players[0].belief!.ghosts.has(s.envoys[0].unit!.id)).toBe(false); // lähtee näkymättömistä
-      while (s.envoys[0].unit!.safe) run(1);
+      for (let guard = 0; s.envoys[0].unit!.safe && guard < 30 * TPS; guard++) run(1);
+      expect(s.envoys[0].unit!.safe).toBe(false);
       expect(w.tick - done).toBeLessThan(20 * TPS);
       const chart = w.players[0].belief!.chart, { deception } = s.envoys[0];
       for (const t of fake.tiles) expect(chart.terrain[t]).toBe(T.BRIDGE);
@@ -181,8 +188,9 @@ describe('ottelun loppu', () => {
     steps(g, 45 * TPS);
     while (!g.view().result) g.step(); // mitään tekemättömän kuningas kaatuu hyökkäyksiin
     expect(g.view().result).toBe('lost');
-    const r = g.reveal(), fake = generateMap('a').sites.find((s) => !s.real)!;
-    expect(r.fakeBridgeTiles).toEqual(fake.tiles);
+    const r = g.reveal();
+    expect(r.fakeBridgeTiles.length).toBeGreaterThan(0);
+    expect(generateMap('a').sites.some((s) => !s.real && JSON.stringify(s.tiles) === JSON.stringify(r.fakeBridgeTiles))).toBe(true);
     expect(r.fakeMarks).toHaveLength(10);
     expect(r.lies.length).toBeGreaterThanOrEqual(2);
     expect(r.units.some((u) => u.team === 1 && u.kind === 'commander')).toBe(true);
