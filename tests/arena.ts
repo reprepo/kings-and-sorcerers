@@ -7,7 +7,7 @@ import { Rng } from '../src/sim/rng';
 import { updateRoutes } from '../src/sim/routes';
 import type { Scenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
-import { MAP_SIZE, T, idx, type BuildingKind, type CommandSpec, type Faction, type GameView, type PlayerId, type Team, type UnitKind, type Vec } from '../src/sim/types';
+import { MAP_SIZE, T, idx, type BuildingKind, type CommandSpec, type Faction, type GameView, type MineSpec, type PlayerId, type Team, type UnitKind, type Vec } from '../src/sim/types';
 import { buildView } from '../src/sim/view';
 import { EVEN, sketches } from '../src/sim/units';
 import { addUnit, createWorld, refreshPower, resultFor, type Building, type Player, type PlayerSetup, type Unit, type World } from '../src/sim/world';
@@ -52,12 +52,15 @@ export const FOUR: Seats = [...DUEL, { team: 0, base: { x: 15.5, y: 50.5 } }, { 
  */
 export function arena(
   chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Array) => void, lie?: (chart: Uint8Array) => void,
-  opts: { main?: boolean; mines?: Vec[]; faction?: Faction; seats?: Seats } = {},
+  opts: { main?: boolean; mines?: MineSpec[]; faction?: Faction; seats?: Seats } = {},
 ): Arena {
   const terrain = full();
   shape?.(terrain);
   const mines = opts.mines ?? [];
-  for (const m of mines) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) terrain[idx(m.x + dx, m.y + dy)] = T.MINE;
+  for (const m of mines) {
+    const s = m.size ?? (m.big ? 3 : 2);
+    for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) terrain[idx(m.x + dx, m.y + dy)] = T.MINE;
+  }
   const first = opts.faction ?? 'brute', second = first === 'brute' ? 'noble' : 'brute';
   const setups = (opts.seats ?? DUEL).map((p, i): PlayerSetup => ({ ...p, faction: p.team === 0 ? first : second, control: opts.seats || i === 0 ? 'seat' : 'script' }));
   const w = createWorld(terrain, setups, mines, new Rng('kenttä'));

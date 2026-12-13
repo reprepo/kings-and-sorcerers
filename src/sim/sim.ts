@@ -1,12 +1,12 @@
 // Yksi askel totuutta ja sen jälkeen jokaisen pelaajan tiedon päivitys.
-import { hearCourier, linkAllies, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
+import { freezeBelief, hearCourier, linkAllies, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
 import { removeDestroyed, stepConstruction, stepTraining } from './buildings';
 import { emptyChart } from './chart';
 import { fightStep, stepTowers } from './combat';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
 import { followUnitStep } from './follow';
-import { castStep, stepMagic } from './magic';
+import { castStep, release, stepMagic } from './magic';
 import { courierStep } from './messengers';
 import { followOrder, holdPost, lookAround, moveAll, stampBuildings } from './movement';
 import { exitSpot } from './places';
@@ -19,7 +19,7 @@ import { TPS } from './types';
 import { STATS, sketches } from './units';
 import { stepShots } from './weapons';
 import { fleeStep, nearestMine, workStep, type Crews } from './workers';
-import { addUnit, alliesOf, resultFor, type Player, type Unit, type World } from './world';
+import { addUnit, alliesOf, matchOver, resultFor, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
 const SKETCH_EVERY = 5;
@@ -71,30 +71,68 @@ export function stepScenario(s: Scenario): boolean {
     for (const u of w.fallen) w.byId.delete(u.id);
     for (const u of home) w.byId.delete(u.id);
   }
-  // Jos toinen kuningas kaatui, omaisuus siirtyy elävälle liittolaiselle.
+  // Jos toinen kuningas kaatui, omaisuus siirtyy elävälle liittolaiselle. FFA:ssa putoajan joukot ja rakennukset tuhoutuvat.
+  const over = matchOver(w);
   for (const p of w.players) {
-    if (!p.king.dead || p.heir !== null) continue;
+    if (!p.king.dead || p.heir !== null || p.eliminated) continue;
     const heir = alliesOf(w, p.id).find((a) => !a.king.dead);
-    if (!heir) continue;
-    transferEstate(w, p, heir);
-    for (const u of home) if (u.owner === p.id) { u.owner = heir.id; if (!u.thrall) u.master = heir.id; }
+    if (heir) {
+      transferEstate(w, p, heir);
+      for (const u of home) if (u.owner === p.id) { u.owner = heir.id; if (!u.thrall) u.master = heir.id; }
+    } else if (!over) {
+      eliminatePlayer(w, p);
+    }
   }
-  for (const p of w.players) if (p.belief && p.heir === null) observeOwn(w, p.belief);
+  for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) observeOwn(w, p.belief);
   linkAllies(w);
-  for (const p of w.players) if (p.belief && p.heir === null) inform(w, p, home.filter((u) => u.owner === p.id));
+  for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) inform(w, p, home.filter((u) => u.owner === p.id), over);
 
   for (const { king: k } of w.players) if (!k.dead && w.tick - k.attackedAt > KING_REST) k.hp = Math.min(STATS.commander.hp, k.hp + KING_HEAL);
-  return resultFor(w, 0) !== null;
+  return over;
+}
+
+/** Pelaaja putoaa kesken FFA-ottelun: kaikki hänen joukkonsa ja rakennuksensa tuhoutuvat. */
+function eliminatePlayer(w: World, fallen: Player): void {
+  fallen.eliminated = true;
+  fallen.gold = 0;
+  fallen.wood = 0;
+  for (const u of w.units) {
+    if (!u.dead && u.thrall && u.master === fallen.id) release(w, u);
+  }
+  let killed = false;
+  for (const u of w.units) {
+    if (!u.dead && u.owner === fallen.id) {
+      u.hp = 0;
+      u.dead = true;
+      w.fallen.push(u);
+      w.byId.delete(u.id);
+      killed = true;
+    }
+  }
+  if (killed) w.units = w.units.filter((u) => !u.dead);
+  let razed = false;
+  for (const b of w.buildings) {
+    if (b.owner === fallen.id && b.hp > 0) { b.hp = 0; razed = true; }
+  }
+  if (razed) removeDestroyed(w);
+  fallen.ours.clear();
+  freezeBelief(w, fallen);
+  for (const other of w.players) {
+    if (other.id !== fallen.id && !other.eliminated && other.belief) {
+      say(w, other.belief, `${fallen.name} on pudonnut ottelusta.`, 'info');
+    }
+  }
 }
 
 /** Pelaajan tieto tämän askeleen jälkeen. home = hänen juuri palanneet lähettinsä. */
-function inform(w: World, p: Player, home: Unit[]): void {
+function inform(w: World, p: Player, home: Unit[], over: boolean): void {
   const b = p.belief;
   if (!b) return;
   seeWorld(w, b);
   for (const u of home) hearCourier(w, b, u);
   if (home.length > 0) syncHoldings(w, b); // kertomus voi vapauttaa ruokaa
   updateRoutes(w, b);
+  if (!over) return;
   const result = resultFor(w, p.team);
   if (result === 'won') say(w, b, 'Vihollisen kuningas on kaatunut. Voitto!', 'good');
   if (result === 'lost') say(w, b, 'Kuningas on kaatunut. Tappio.', 'bad');

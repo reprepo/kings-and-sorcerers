@@ -3,7 +3,7 @@ import {
   CLOSE, LAYOUTS, LIMITS, PROTOCOL_VERSION, parseClientMessage,
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
-import { MAP_SIZES, type Faction, type Game, type MapSizeKey, type MatchSetup, type TeamSpawnMode } from '../sim/types';
+import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, type Faction, type Game, type MapSizeKey, type MatchSetup, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
 import { Runner, TIMING, type MatchLike, type Timing } from './runner';
 
 const randomBytes = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
@@ -68,6 +68,7 @@ class Room {
   private speed = 1;
   private mapSize: MapSizeKey;
   private teamSpawn: TeamSpawnMode = 'sides';
+  private spectator: SpectatorSettings = { ...DEFAULT_SPECTATOR };
   private seed = '';
   private seedBy: Human | null = null;
   private host: Human | null = null;
@@ -82,11 +83,17 @@ class Room {
   }
 
   get humans(): Human[] { return this.seats.filter((s): s is Human => s?.kind === 'human'); }
+  get occupiedCount(): number { return this.seats.filter((s) => s !== null).length; }
+  get largeMapRequired(): boolean { return this.mode === 'ffa' && this.occupiedCount >= 5; }
   get joinProblem(): ErrorCode | null { return this.phase === 'match' ? 'started' : this.seats.includes(null) ? null : 'full'; }
+  private enforceMapSize(): void {
+    if (this.largeMapRequired && MAP_SIZES[this.mapSize] < LARGE_SPAWN_MIN) this.mapSize = 'large';
+  }
 
   add(p: Human): void {
     this.seats[this.seats.indexOf(null)] = p;
     this.host ??= p;
+    this.enforceMapSize();
     this.touch();
     tell(p.conn, { t: 'joined', token: p.token });
     this.publish();
@@ -123,7 +130,13 @@ class Room {
     if (this.host === p) this.host = this.humans.find((h) => h.conn) ?? this.humans[0] ?? null;
     tell(p.conn, { t: 'left' });
     p.conn = null;
-    if (this.phase === 'match') this.runner!.giveUp(this.playing.indexOf(p), 'resign');
+    if (this.phase === 'match') {
+      const playingIdx = this.playing.indexOf(p);
+      if (playingIdx >= 0) {
+        this.playing[playingIdx] = null;
+        this.runner!.giveUp(playingIdx, 'resign');
+      }
+    }
     this.touch();
     this.publish();
   }
@@ -147,11 +160,12 @@ class Room {
       case 'chat':
         if (m.text) for (const h of this.humans) tell(h.conn, { t: 'chat', seat: this.seats.indexOf(p), name: p.name, text: m.text });
         return;
-      case 'pause': if (live) this.runner!.pause(seat); return;
-      case 'resume': if (live) this.runner!.resume(seat); return;
-      case 'resign': if (live) this.runner!.giveUp(seat, 'resign'); return;
+      case 'pause': if (live && seat >= 0) this.runner!.pause(seat); return;
+      case 'resume': if (live && seat >= 0) this.runner!.resume(seat); return;
+      case 'resign': if (live && seat >= 0) this.runner!.giveUp(seat, 'resign'); return;
+      case 'spectate': if (live && seat >= 0) this.runner!.setSpectate(seat, m.mode, m.target); return;
       case 'cmd': case 'train': case 'cancelTrain': case 'release': case 'donate': case 'openSketch': case 'forgeSketch': case 'openLetter': case 'forgeLetter':
-        if (live) this.runner!.receive(seat, m);
+        if (live && seat >= 0) this.runner!.receive(seat, m);
         return;
     }
     if (live || !this.change(p, m)) { fail(p.conn, 'notAllowed'); return; }
@@ -176,15 +190,20 @@ class Room {
           const old = this.seats[m.seat];
           if (old === undefined || old?.kind === 'human' || (m.use === 'ai' && !this.hub.options.createAi)) return false;
           this.seats[m.seat] = m.use === 'ai' ? { kind: 'ai', level: m.level, faction: m.faction } : null;
+          this.enforceMapSize();
         } else if (m.t === 'mode') {
           const taken = this.seats.filter((s) => s !== null), size = LAYOUTS[m.mode].length;
           if (!this.hub.modes.includes(m.mode) || taken.length > size) return false;
           if (this.seats.length > size) this.seats = taken;
           while (this.seats.length < size) this.seats.push(null);
           this.mode = m.mode;
+          this.enforceMapSize();
         } else if (m.t === 'speed') this.speed = m.speed;
-        else if (m.t === 'mapSize') this.mapSize = m.mapSize;
-        else if (m.t === 'teamSpawn') this.teamSpawn = m.teamSpawn;
+        else if (m.t === 'mapSize') {
+          if (this.largeMapRequired && MAP_SIZES[m.mapSize] < LARGE_SPAWN_MIN) return false;
+          this.mapSize = m.mapSize;
+        } else if (m.t === 'teamSpawn') this.teamSpawn = m.teamSpawn;
+        else if (m.t === 'spectator') this.spectator = { ...m.spectator };
         else { this.seed = m.seed; this.seedBy = m.seed ? p : null; }
       }
     }
@@ -203,7 +222,7 @@ class Room {
       tell(p.conn, {
         t: 'room', room: {
           code: this.code, phase: this.phase, mode: this.mode, modes: this.hub.modes, ai: this.hub.options.createAi !== undefined, speed: this.speed,
-          mapSize: this.mapSize, teamSpawn: this.teamSpawn,
+          mapSize: this.mapSize, teamSpawn: this.teamSpawn, spectator: { ...this.spectator },
           seats, you: this.seats.indexOf(p), customSeed: this.seed !== '', seed: this.seedBy === p && p === this.host ? this.seed : null,
         },
       });
@@ -212,19 +231,34 @@ class Room {
 
   // ---- Ottelu ----
   private maybeStart(): void {
-    if (this.seats.some((s) => s === null || (s.kind === 'human' && (!s.ready || !s.conn)))) return;
-    const seats = this.seats as (Human | Ai)[], teams = LAYOUTS[this.mode];
+    const ffa = this.mode === 'ffa';
+    if (ffa) {
+      if (this.occupiedCount < 2 || this.humans.length === 0 || this.humans.some((h) => !h.ready || !h.conn)) return;
+    } else if (this.seats.some((s) => s === null || (s.kind === 'human' && (!s.ready || !s.conn)))) return;
+    this.enforceMapSize();
+    const active: { lobbySeat: number; occ: Human | Ai; team: Team }[] = [];
+    this.seats.forEach((s, i) => {
+      if (!s) return;
+      active.push({ lobbySeat: i, occ: s, team: ffa ? (active.length as Team) : LAYOUTS[this.mode][i]! });
+    });
     const seed = this.seed || randomHex(6);
     for (const p of this.humans) { p.ready = false; p.last = []; }
     try {
       const match = this.hub.options.createMatch({
-        seed, mapSize: MAP_SIZES[this.mapSize], ...(this.mode === 'teams' ? { teamSpawn: this.teamSpawn } : {}),
-        forgedStart: false, players: seats.map((s, i) => ({ faction: s.faction, team: teams[i], control: 'seat' })),
+        seed, mapSize: MAP_SIZES[this.mapSize],
+        ...(this.mode === 'teams' ? { teamSpawn: this.teamSpawn } : {}),
+        ...(ffa ? { ffa: true } : {}),
+        forgedStart: false,
+        players: active.map((a) => ({
+          faction: a.occ.faction, team: a.team, control: 'seat',
+          ...(ffa ? { color: a.lobbySeat, name: a.occ.kind === 'human' ? a.occ.name : AI_NAMES[a.occ.level] } : {}),
+        })),
       });
-      this.playing = seats.map((s) => (s.kind === 'human' ? s : null));
-      const players = seats.map((s, i) => {
-        const ai = s.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), s.level, randomHex(6)) : null; // oma siemen, ei kartan
-        return { team: teams[i], human: !ai, ...(ai ? { think: () => ai.think() } : {}) };
+      this.playing = active.map((a) => (a.occ.kind === 'human' ? a.occ : null));
+      const players = active.map((a, i) => {
+        const ai = a.occ.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), a.occ.level, randomHex(6)) : null; // oma siemen, ei kartan
+        const name = a.occ.kind === 'human' ? a.occ.name : AI_NAMES[a.occ.level];
+        return { team: a.team, human: !ai, name, faction: a.occ.faction, color: a.lobbySeat, ...(ai ? { think: () => ai.think() } : {}) };
       });
       this.phase = 'match';
       this.publish();
@@ -238,7 +272,7 @@ class Room {
           this.seed = ''; this.seedBy = null; // siemen on nyt kaikkien tiedossa
           this.publish();
         },
-      }, { ...TIMING, ...this.hub.options.timing });
+      }, { ...TIMING, ...this.hub.options.timing }, { ffa, spectator: { ...this.spectator } });
     } catch (e) {
       console.error('Ottelun aloitus epäonnistui:', e);
       this.phase = 'lobby';

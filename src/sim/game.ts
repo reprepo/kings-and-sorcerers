@@ -6,8 +6,8 @@ import { liesOf } from './envoy';
 import { release } from './magic';
 import { createScenario, practice, type Scenario } from './scenario';
 import { stepScenario } from './sim';
-import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RevealView, type ShowcaseMatch, type TrainResult, type Vec } from './types';
-import { buildOmniscientView, buildView, sideOf } from './view';
+import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type Vec } from './types';
+import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
 /** Harjoitusottelu: pelaaja 0 scriptiä vastaan. */
@@ -55,6 +55,9 @@ function buildMatch(setup: MatchSetup): { match: MatchHandle; scenario: Scenario
       if (!game) throw new Error(`Ottelussa ei ole paikkaa pelaajalle ${id}.`);
       return game;
     },
+    spectatorView(viewer: PlayerId, mode: SpectatorMode, target?: PlayerId): GameView {
+      return buildSpectatorView(s.world, viewer, mode, target, terrainVersion);
+    },
   };
   const seats = setup.players.map((p, i) => (p.control === 'seat' ? createSeat(setup.seed, s, match, i as PlayerId, alone, () => version, dirty) : null));
   return { match, scenario: s, getTerrainVersion: () => terrainVersion };
@@ -66,7 +69,7 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
   let cached: GameView | null = null;
   let cachedSpectating = false;
   let cachedVer = -1;
-  const spectating = (): boolean => player.heir !== null;
+  const spectating = (): boolean => player.heir !== null || player.eliminated;
   const activeBelief = () => (player.heir !== null ? w.players[player.heir].belief! : b);
 
   return {
@@ -149,9 +152,21 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
         mapSize: w.mapSize,
         terrain: w.ground[team].slice(),
         whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
-        units: w.units.map((u) => ({ team: sideOf(team, w.players[u.owner]), kind: u.kind, x: u.x, y: u.y })),
-        buildings: w.buildings.map((o) => ({ ...buildingView(o), team: sideOf(team, o) })),
-        mines: w.mines.map((m) => ({ x: m.x, y: m.y, gold: m.gold })),
+        units: w.units.map((u) => {
+          const owner = w.players[u.owner];
+          return {
+            team: sideOf(team, owner), kind: u.kind, x: u.x, y: u.y,
+            ...(w.ffa ? { faction: owner.faction, color: owner.color } : {}),
+          };
+        }),
+        buildings: w.buildings.map((o) => {
+          const owner = w.players[o.owner];
+          return {
+            ...buildingView(o), team: sideOf(team, o),
+            ...(w.ffa ? { faction: owner.faction, color: owner.color } : {}),
+          };
+        }),
+        mines: w.mines.map((m) => ({ x: m.x, y: m.y, gold: m.gold, size: m.size })),
         fakeBridgeTiles: [...told.flatMap((d) => d.fakeBridgeTiles), ...fakes.flatMap((f) => [...f.tiles].filter(([, t]) => t.now === T.BRIDGE).map(([i]) => i))],
         fakeMarks: [...told.flatMap((d) => d.fakeMarks), ...fakes.flatMap((f) => [...f.marks.values()])].map(({ x, y }) => ({ x, y })),
         lies: [...s.envoys.flatMap(liesOf), ...forgeryLies(w, me)],

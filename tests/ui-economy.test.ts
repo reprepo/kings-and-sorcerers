@@ -6,6 +6,7 @@ import {
   BUILD_GROUPS, buildingAt, buildOptions, buildProblem, canStart, enemyBuildingAt, knownTile, mineAt, nearestResource, nearestSite, placementTile,
   productInfo, productProblem, productsOf, resourceAt, resourceCenter, shortage,
 } from '../src/ui/economy';
+import { mineBlocks } from '../src/render/features';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 
 const unit = (kind: UnitKind): OwnView => ({
@@ -164,6 +165,22 @@ describe('kartta', () => {
     expect(mineAt(v.mines, { x: 13.9, y: 11.9 })?.tile).toBe(idx(12, 10));
     expect(mineAt(v.mines, { x: 14, y: 11 })).toBeNull();
     expect(nearestResource(v, { x: 10.5, y: 10.5 }, 'gold')).toEqual({ x: 22.5, y: 10.5 });
+  });
+  it('iso 3×3-kultakaivos tunnistuu kaikista 9 ruudusta sekä UI:ssa että piirron mineBlocks-apufunktiossa', () => {
+    const v = world();
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) v.chart.terrain[idx(30 + dx, 20 + dy)] = T.MINE;
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) v.chart.terrain[idx(10 + dx, 10 + dy)] = T.MINE;
+    v.mines = [
+      { tile: idx(10, 10), x: 10, y: 10, size: 2, gold: 5000, maxGold: 5000, workers: 0, maxWorkers: 5, big: false, live: true, seenAt: 0 },
+      { tile: idx(30, 20), x: 30, y: 20, size: 3, gold: 20000, maxGold: 20000, workers: 0, maxWorkers: 8, big: true, live: true, seenAt: 0 },
+    ];
+    expect(mineAt(v.mines, { x: 32.9, y: 22.9 })?.tile).toBe(idx(30, 20));
+    expect(mineAt(v.mines, { x: 33.0, y: 22.5 })).toBeNull();
+    expect(resourceCenter(v, { x: 32.5, y: 22.5 })).toEqual({ x: 31.5, y: 21.5 });
+    expect(mineBlocks(v.chart.terrain, MAP_SIZE)).toEqual([
+      { x: 10, y: 10, size: 2 },
+      { x: 30, y: 20, size: 3 },
+    ]);
   });
 });
 

@@ -90,7 +90,7 @@ export function createSupabaseTransport(o: SupabaseTransportOptions): SocketFact
 function defaultHubOptions(override?: Partial<HubOptions>): HubOptions {
   return {
     createMatch,
-    modes: ['duel', 'teams'],
+    modes: ['duel', 'teams', 'ffa'],
     createAi: (game, level, seed) => {
       const ai = createAi({ seed, level });
       return { think: () => ai.step(game) };

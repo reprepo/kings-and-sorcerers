@@ -1,7 +1,8 @@
 // Saha, seppä ja konepaja. Kaikki perustuvat samaan harjakattoiseen taloon. Vain art.ts käyttää näitä.
+import { BONE, boulderPile, boulders, bruteScaffold, bruteSite, bruteStone, HIDE, HIDE_DARK, IRON, IRON_LIGHT, ironBand, LOG, LOG_DARK, LOG_END, logEnd, logPile, logWall, raggedBanner, spikedMerlons } from './brute-structures';
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
-import { banner, bar, earth, pennon, PLANK, plankPile, scaffold, SIDE, site, skull, STONE, stonePile, teamTone, TIMBER, tone, WALL, type Stage, type Style } from './structures';
+import { banner, bar, earth, pennon, PLANK, plankPile, scaffold, SIDE, site, skull, stake, STONE, stonePile, teamTone, TIMBER, tone, tusk, WALL, type Stage, type Style } from './structures';
 
 interface Shed {
   x0: number; xm: number; x1: number; // päädyn vasen reuna, kulma ja pitkän sivun loppu
@@ -50,7 +51,11 @@ function shingles(p: Pen, r: Roof, color: string | null, lines: string, rows = 4
 }
 const start = (c: Ctx, st: Style, stage: Stage, seed: number, big: boolean): Pen | null => {
   const p = new Pen(c, seed, INK, 0.9);
-  if (stage === 'site') { if (big) site(p, st.look, 48, 88, 272, 296); else site(p, st.look, 36, 62, 220, 238); return null; }
+  if (stage === 'site') {
+    const plot = st.faction === 'brute' ? bruteSite : site;
+    if (big) plot(p, st.look, 48, 88, 272, 296); else plot(p, st.look, 36, 62, 220, 238);
+    return null;
+  }
   if (big) earth(p, st.look, 160, 246, 144, 62); else earth(p, st.look, 128, 188, 104, 56);
   if (st.look === 'colour') shade(c, big ? 170 : 128, big ? 254 : 200, big ? 134 : 92, big ? 26 : 19, 0.3);
   return p;
@@ -65,7 +70,60 @@ function logs(p: Pen, look: Look, x: number, y: number, rows: number, len = 46, 
     p.oval(X, Y, r * 0.92, r, tone(look, '#ecc88c'), 2.8); p.oval(X, Y, r * 0.42, r * 0.48, null, 1.4);
   }
 }
+
+/** Brute Saha: raskas hirsikatos, jättimäinen hakkuupölkky ja sotakirves, tukkikasat ja teroitetut paalut. */
+function bruteLumberMill(c: Ctx, st: Style, stage: Stage): void {
+  const p = start(c, st, stage, 705, false), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
+  if (!p) return;
+  const { stone } = bruteStone(st);
+  if (stage === 'frame') {
+    p.shape([[30, 198], [34, 182], [208, 174], [212, 192], [86, 204]], stone, 3.2, INK, 0.18);
+    for (const [x, h] of [[38, 86], [84, 92], [148, 86], [206, 80]]) bar(p, look, [x, 192], [x, 192 - h], 6.4, LOG);
+    bar(p, look, [34, 108], [210, 100], 6, LOG_DARK);
+    bruteScaffold(p, look, 118, 172, 114, 204, 2, false); logPile(p, look, 38, 232, 3);
+    return;
+  }
+  // Hirsipääty vasemmalla ja avoin katos oikealla
+  p.within([[32, 198], [32, 118], [58, 76], [86, 118], [86, 202]], tone(look, LOG), 3.4, () => {
+    logWall(p, look, 28, 84, 90, 202, 7, 'none');
+  }, 0.04);
+  p.within([[86, 202], [86, 118], [208, 110], [208, 188]], ink ? '#cdb88a' : '#3d2a1b', 3.4, () => {}, 0.04);
+  // Sisällä: valtava hakkuupölkky, kaareva kaarisaha ja kirves pystyssä tukissa
+  p.shape([[102, 194], [106, 166], [148, 162], [152, 190]], tone(look, LOG_DARK), 3, INK, 0.08);
+  p.oval(127, 164, 22, 7, tone(look, LOG_END), 2.6);
+  // Raskas teräskirves pölkyssä
+  bar(p, look, [130, 158], [164, 126], 4.6, LOG_END);
+  p.shape([[114, 164], [128, 144], [146, 152], [134, 168]], tone(look, IRON_LIGHT), 3, INK, 0.15);
+  // Suuri rautahampainen tukkisaha oikealla
+  p.shape([[158, 142], [200, 138], [202, 154], [194, 150], [188, 156], [182, 150], [176, 157], [170, 151], [164, 157], [156, 151]], tone(look, IRON_LIGHT), 2.6, INK, 0.04);
+  bar(p, look, [154, 146], [154, 136], 3.4, LOG_DARK); bar(p, look, [202, 142], [202, 132], 3.4, LOG_DARK);
+  // Tukipylväät
+  for (const x of [88, 206]) bar(p, look, [x, 196], [x, 112], 6.5, LOG);
+  // Kalteva kaarna- ja nahkakatto joukkueen sotaraidalla
+  if (done) {
+    p.within([[52, 66], [186, 58], [220, 118], [88, 128]], tone(look, HIDE), 3.8, () => {
+      for (let j = 1; j < 4; j++) p.line([[60 + j * 8, 66 + j * 15], [192 + j * 8, 58 + j * 15]], 2.2, ink ? INK : HIDE_DARK);
+      p.shape([[106, 56], [146, 54], [174, 126], [132, 128]], t.roof, 2.4, INK, 0.04);
+      if (!ink) p.shape([[162, 54], [224, 122], [190, 124]], 'rgba(20,12,10,.25)', 0, INK, 0);
+    }, 0.08);
+    bar(p, look, [64, 58], [24, 126], 6, LOG_DARK); bar(p, look, [50, 58], [92, 128], 6, LOG_DARK);
+  } else {
+    for (let i = 0; i < 5; i++) { const u = i / 4; bar(p, look, [56 + 130 * u, 68 - 8 * u], [88 + 130 * u, 124 - 8 * u], 4.2, LOG); }
+    p.within([[52, 66], [116, 62], [142, 124], [88, 128]], t.roof, 3.4, () => {}, 0.06);
+    bruteScaffold(p, look, 168, 218, 102, 204, 2, false); logPile(p, look, 38, 232, 3);
+    return;
+  }
+  // Tukeva ovi, sarvet, pihalla suuret tukkikasat ja teroitetut paalut
+  p.within([[44, 198], [46, 152], [72, 152], [74, 200]], ink ? '#5a4029' : '#4a2c16', 3, () => { ironBand(p, look, [46, 174], [73, 174], 3.4); }, 0.1);
+  tusk(p, look, 48, 138, -1, 0.72); tusk(p, look, 70, 138, 1, 0.72);
+  logs(p, look, 22, 228, 3, 46, 8.5);
+  logPile(p, look, 142, 228, 3);
+  for (const x of [214, 228]) stake(p, look, x, 214, x + 5, 174);
+  raggedBanner(p, st, 186, 62, 42, 0.72);
+}
+
 export function drawLumberMill(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { bruteLumberMill(c, st, stage); return; }
   const p = start(c, st, stage, 700, false), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
   if (!p) return;
   shed(p, look, stage, {
@@ -95,7 +153,82 @@ export function drawLumberMill(c: Ctx, st: Style, stage: Stage): void {
 }
 
 // ---- Seppä ---- (laatikko 256 x 256)
+/** Brute Seppä: tumma lohkaresulattamo, rautapantainen savupiippu, kallouuni, sarvialasin ja hehkuva sotakirves. */
+function bruteBlacksmith(c: Ctx, st: Style, stage: Stage): void {
+  const p = start(c, st, stage, 715, false), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
+  if (!p) return;
+  const { stone, dark } = bruteStone(st);
+  const stack = (h: number): void => {
+    p.within([[162, 114], [168, 112 - h], [202, 110 - h], [210, 122]], stone, 3.6, () => {
+      if (!ink) p.shape([[190, 130], [190, 0], [220, 0], [220, 130]], dark, 0, INK, 0);
+      boulders(p, ink, 168, 116 - h, 198, 112, 6);
+    }, 0.12);
+    ironBand(p, look, [166, 114 - h * 0.55], [206, 114 - h * 0.55], 5);
+    if (h > 70) {
+      p.shape([[162, 118 - h], ...spikedMerlons(162, 206, 108 - h, 3, 10), [206, 118 - h]], tone(look, IRON), 3, INK, 0.05);
+    }
+  };
+  if (stage !== 'frame') stack(done ? 94 : 52);
+
+  if (stage === 'frame') {
+    p.shape([[32, 198], [38, 174], [212, 168], [218, 192], [94, 204]], stone, 3.4, INK, 0.2);
+    for (const x of [38, 94, 154, 212]) bar(p, look, [x, 190], [x, 122], 6, LOG);
+    bar(p, look, [34, 124], [214, 116], 5.6, LOG_DARK);
+    bruteScaffold(p, look, 130, 186, 108, 204, 2, false); boulderPile(p, look, 46, 232); logPile(p, look, 152, 232, 2);
+    return;
+  }
+
+  // Kivi- ja rautapääty vasemmalla, avoin tuliahjo oikealla
+  p.within([[34, 196], [36, 126], [66, 86], [96, 126], [96, 200]], stone, 3.6, () => {
+    boulders(p, ink, 40, 126, 90, 190, 6);
+    ironBand(p, look, [35, 132], [96, 132], 4.8);
+  }, 0.14);
+  p.within([[96, 200], [96, 126], [216, 118], [216, 188]], ink ? '#cdb88a' : '#352218', 3.4, () => {
+    // Roihuava sulattamouuni
+    p.within([[146, 194], [148, 156], [164, 142], [192, 142], [208, 156], [208, 188]], tone(look, IRON), 3.2, () => {
+      p.shape([[156, 194], [158, 164], [178, 152], [198, 164], [198, 190]], ink ? PAPER : '#ff8c24', 2.4, INK, 0.35);
+      if (!ink) p.shape([[165, 192], [170, 170], [178, 160], [186, 172], [190, 190]], '#ffef96', 0, INK, 0.5);
+      else p.line([[166, 188], [174, 168], [182, 184], [188, 168], [192, 188]], 2.4);
+    }, 0.2);
+    if (!ink) { const g = c.createRadialGradient(178, 176, 6, 178, 176, 76); g.addColorStop(0, 'rgba(255,150,40,.65)'); g.addColorStop(1, 'rgba(255,120,20,0)'); c.fillStyle = g; c.fillRect(98, 120, 120, 82); }
+    // Kirveet ja pihdit seinällä
+    for (const x of [110, 126]) { bar(p, look, [x, 166], [x, 140], 2.6, LOG_END); p.shape([[x - 2, 142], [x + 8, 138], [x + 8, 150], [x - 2, 148]], tone(look, IRON_LIGHT), 2, INK, 0.1); }
+  }, 0.06);
+  for (const x of [96, 214]) bar(p, look, [x, 196], [x, 120], 6, LOG_DARK);
+
+  // Rautapanssaroitu ja nahkapeitteinen katto
+  if (done) {
+    p.within([[58, 76], [192, 68], [226, 124], [96, 132]], tone(look, IRON), 3.8, () => {
+      for (let i = 1; i < 5; i++) p.line([[60 + i * 32, 74], [96 + i * 32, 130]], 3, ink ? INK : '#3c4046');
+      for (let j = 1; j < 3; j++) p.line([[64 + j * 14, 76 + j * 20], [200 + j * 10, 68 + j * 20]], 2, ink ? INK : IRON_LIGHT);
+      if (!ink) p.shape([[166, 64], [230, 126], [196, 128]], 'rgba(20,16,22,.3)', 0, INK, 0);
+    }, 0.06);
+    bar(p, look, [70, 68], [28, 134], 6, LOG_DARK); bar(p, look, [56, 68], [100, 134], 6, LOG_DARK);
+    // Repaleinen joukkueen nahkakatos ahjon edessä + torahampaat
+    p.shape([[94, 132], [224, 122], [228, 140], [208, 136], [190, 146], [170, 138], [150, 148], [130, 140], [110, 149], [92, 144]], t.roof, 3, INK, 0.12);
+    tusk(p, look, 94, 134, -1, 0.8); tusk(p, look, 224, 124, 1, 0.8);
+  } else {
+    for (let i = 0; i < 5; i++) { const u = i / 4; bar(p, look, [62 + 128 * u, 76 - 8 * u], [96 + 128 * u, 130 - 8 * u], 4.2, LOG); }
+    p.within([[58, 76], [122, 72], [148, 128], [96, 132]], tone(look, IRON), 3.4, () => {}, 0.06);
+    bruteScaffold(p, look, 166, 218, 86, 204, 2, false); boulderPile(p, look, 48, 232);
+    return;
+  }
+
+  // Ovi, kallo päädyssä, raskas sarvialasin pölkyllä + hehkuva kirves + sammutusallas
+  p.within([[48, 196], [50, 158], [64, 148], [78, 158], [80, 198]], ink ? '#5a4029' : '#4a2c16', 3, () => { ironBand(p, look, [50, 174], [79, 174], 3.4); }, 0.2);
+  skull(p, look, 65, 114, 0.92);
+  p.shape([[104, 234], [108, 212], [138, 212], [142, 234]], tone(look, LOG_DARK), 3.2, INK, 0.12);
+  p.shape([[90, 196], [112, 191], [152, 192], [150, 202], [136, 206], [134, 213], [110, 213], [108, 204]], tone(look, IRON), 3.4, INK, 0.15);
+  // Hehkuva leveä sotakirves alasimella
+  bar(p, look, [100, 190], [150, 184], 4, LOG);
+  p.shape([[134, 176], [156, 170], [160, 188], [138, 192]], ink ? PAPER : '#ff8c24', 2.8, INK, 0.2);
+  // Rautapantainen kiviallas vedelle
+  p.within([[176, 228], [172, 204], [204, 204], [200, 228]], stone, 3, () => { ironBand(p, look, [173, 216], [203, 216], 3.6); }, 0.18);
+  p.oval(188, 204, 15, 5, tone(look, '#5c93a8'), 2.6);
+}
+
 export function drawBlacksmith(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { bruteBlacksmith(c, st, stage); return; }
   const p = start(c, st, stage, 710, false), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
   if (!p) return;
   const chimney = (h: number): void => {
@@ -140,7 +273,98 @@ function gear(p: Pen, look: Look, x: number, y: number, r: number, color: string
   for (let i = 0; i < n * 4; i++) { const a = (i / (n * 4)) * Math.PI * 2, k = i % 4 < 2 ? r : r * 0.78; pts.push([x + Math.cos(a) * k, y + Math.sin(a) * k]); }
   p.shape(pts, tone(look, color), 3.2, INK, 0); p.oval(x, y, r * 0.36, r * 0.36, look === 'ink' ? INK : '#5a4632', 2.6);
 }
+/** Brute Konepaja: järeä hirsi- ja rautapaja, piikkirataskoneisto, kallo-nosturi ja jykevät puupyörät. */
+function bruteWorkshop(c: Ctx, st: Style, stage: Stage): void {
+  const p = start(c, st, stage, 725, true), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
+  if (!p) return;
+  const { stone } = bruteStone(st);
+
+  if (stage === 'frame') {
+    p.shape([[36, 254], [40, 232], [146, 238], [272, 226], [274, 246], [146, 260]], stone, 3.4, INK, 0.18);
+    for (const x of [38, 146, 208, 270]) bar(p, look, [x, 240], [x, 152], 6.4, LOG);
+    bar(p, look, [36, 154], [148, 154], 6, LOG); bar(p, look, [146, 154], [272, 146], 6, LOG);
+    for (const x of [38, 146]) bar(p, look, [x, 154], [92, 92], 5.6, LOG_DARK);
+    bar(p, look, [90, 92], [238, 84], 6, LOG_DARK);
+    bruteScaffold(p, look, 170, 240, 128, 262, 2); logPile(p, look, 58, 290, 3); boulderPile(p, look, 222, 290);
+    return;
+  }
+
+  // Hirsipääty ja pitkä hirsi-/rautaseinä
+  p.within([[36, 250], [38, 154], [92, 92], [146, 154], [146, 256]], tone(look, LOG), 3.6, () => {
+    logWall(p, look, 32, 96, 150, 258, 9, 'none');
+    p.shape([[30, 232], [150, 238], [150, 262], [30, 254]], stone, 2.8, INK, 0.15);
+  }, 0.04);
+  p.within([[146, 256], [146, 154], [272, 146], [272, 242]], tone(look, LOG_DARK), 3.6, () => {
+    logWall(p, look, 144, 146, 276, 256, 6, 'none');
+    p.shape([[142, 236], [276, 222], [276, 248], [142, 262]], stone, 2.8, INK, 0.15);
+    if (!ink) p.shape([[144, 150], [276, 142], [276, 168], [144, 176]], 'rgba(40,22,12,.32)', 0, INK, 0);
+  }, 0.04);
+  for (const x of [174, 246]) ironBand(p, look, [x, 154], [x, 236], 4.6);
+
+  // Raskas paikattu nahka- ja rautakatto (joukkueen sotaraidat + niitit)
+  const ridge: [Pt, Pt] = [[88, 82], [240, 74]], eaves: [Pt, Pt] = [[148, 162], [286, 152]];
+  if (done) {
+    p.within([ridge[0], ridge[1], eaves[1], eaves[0]], tone(look, HIDE), 4, () => {
+      for (const [u0, u1] of [[0, 0.22], [0.42, 0.62], [0.8, 1]]) {
+        const a: Pt = [ridge[0][0] + (ridge[1][0] - ridge[0][0]) * u0, ridge[0][1] + (ridge[1][1] - ridge[0][1]) * u0];
+        const b: Pt = [ridge[0][0] + (ridge[1][0] - ridge[0][0]) * u1, ridge[0][1] + (ridge[1][1] - ridge[0][1]) * u1];
+        const d: Pt = [eaves[0][0] + (eaves[1][0] - eaves[0][0]) * u0, eaves[0][1] + (eaves[1][1] - eaves[0][1]) * u0];
+        const e: Pt = [eaves[0][0] + (eaves[1][0] - eaves[0][0]) * u1, eaves[0][1] + (eaves[1][1] - eaves[0][1]) * u1];
+        p.shape([a, b, e, d], t.roof, 2.2, INK, 0.04);
+      }
+      for (let j = 1; j < 4; j++) p.line([[98 + j * 14, 84 + j * 20], [250 + j * 10, 76 + j * 20]], 2, ink ? INK : HIDE_DARK);
+      // Rautaluukku katolla
+      p.shape([[186, 102], [224, 100], [234, 134], [196, 136]], tone(look, IRON), 3, INK, 0.06);
+    }, 0.06);
+    bar(p, look, [98, 70], [26, 164], 6.5, LOG_DARK); bar(p, look, [82, 70], [152, 164], 6.5, LOG_DARK);
+  } else {
+    for (let i = 0; i < 5; i++) { const u = i / 4; bar(p, look, [88 + 152 * u, 82 - 8 * u], [148 + 138 * u, 160 - 10 * u], 4.4, LOG); }
+    p.within([[88, 82], [156, 78], [186, 158], [148, 162]], t.roof, 3.4, () => {}, 0.06);
+  }
+
+  // Suuri porttiaukko päädyssä (vastaa BUSY.workshop.door)
+  p.within([[52, 250], [54, 184], [92, 166], [130, 184], [132, 256]], ink ? '#5a4029' : '#321f13', 3.6, () => {
+    if (!done) return;
+    if (!ink) { const g = c.createRadialGradient(92, 220, 4, 92, 220, 56); g.addColorStop(0, 'rgba(255,165,65,.55)'); g.addColorStop(1, 'rgba(255,140,40,0)'); c.fillStyle = g; c.fillRect(50, 160, 90, 100); }
+    // Raskas piikkikatapultin runko sisällä
+    p.line([[60, 240], [124, 240]], 9, ink ? PAPER : LOG); p.line([[86, 240], [108, 190]], 8, ink ? PAPER : LOG_DARK);
+    p.oval(72, 246, 12, 12, ink ? PAPER : LOG_DARK, 3); p.oval(112, 246, 12, 12, ink ? PAPER : LOG_DARK, 3);
+  }, 0.16);
+
+  if (!done) { bruteScaffold(p, look, 206, 286, 118, 264, 2); logPile(p, look, 148, 290, 3); boulderPile(p, look, 56, 290); return; }
+
+  // Piikkiset ovilehdet auki sivuille ja kalteri-ikkunat
+  for (const [a, b] of [[52, 26], [132, 154]]) p.within([[a, 186], [b, 192], [b, 262], [a, 252]], tone(look, LOG_DARK), 3.2, () => {
+    ironBand(p, look, [Math.min(a, b), 206], [Math.max(a, b), 206], 3.8);
+    ironBand(p, look, [Math.min(a, b), 240], [Math.max(a, b), 240], 3.8);
+  }, 0.05);
+  for (const x of [184, 224]) {
+    p.shape([[x, 214], [x, 186], [x + 24, 185], [x + 24, 213]], ink ? INK : '#2d221c', 3, INK, 0.05);
+    p.line([[x + 12, 185], [x + 12, 214]], 2.4, tone(look, IRON_LIGHT));
+  }
+
+  // Tummat rautahammasrattaat päädyssä + suuri kallo harjalla
+  gear(p, look, 92, 134, 24, IRON); gear(p, look, 124, 154, 13, IRON_LIGHT);
+  skull(p, look, 92, 86, 1.4);
+
+  // Karkea hirsipuominosturi oikealla, ketjussa roikkuu piikkipallo / pommi
+  bar(p, look, [286, 282], [286, 128], 7, LOG_DARK); bar(p, look, [286, 138], [230, 106], 6, LOG); bar(p, look, [286, 168], [254, 122], 4.4, LOG_DARK);
+  tusk(p, look, 286, 132, 1, 0.85);
+  p.line([[234, 110], [234, 220]], 3.2, tone(look, IRON));
+  p.oval(234, 232, 14, 14, ink ? '#8c7a62' : '#42454b', 3.4);
+  for (const a of [0, 1.25, 2.5, 3.75, 5.0]) p.shape([[234 + Math.cos(a) * 12, 232 + Math.sin(a) * 12], [234 + Math.cos(a) * 20, 232 + Math.sin(a) * 20], [234 + Math.cos(a + 0.35) * 12, 232 + Math.sin(a + 0.35) * 12]], tone(look, IRON_LIGHT), 1.8, INK, 0);
+
+  // Pihalla umpinainen niitattu puupyörä, rautaratas, tukkipino ja paaluja
+  p.oval(200, 274, 20, 20, tone(look, LOG), 4.2);
+  p.line([[184, 268], [216, 270]], 2.2, INK); p.line([[184, 280], [216, 278]], 2.2, INK);
+  p.oval(200, 274, 6, 6, tone(look, IRON_LIGHT), 2.6);
+  gear(p, look, 254, 284, 16, IRON); logPile(p, look, 56, 290, 2);
+  raggedBanner(p, st, 238, 78, 48, 0.95);
+  void logEnd; void BONE;
+}
+
 export function drawWorkshop(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { bruteWorkshop(c, st, stage); return; }
   const p = start(c, st, stage, 720, true), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
   if (!p) return;
   shed(p, look, stage, {
@@ -173,5 +397,5 @@ export function drawWorkshop(c: Ctx, st: Style, stage: Stage): void {
   p.oval(202, 272, 20, 20, ink ? null : '#c79a62', 4.4); p.oval(202, 272, 13, 13, ink ? PAPER : '#b7935f', 2.4); for (let i = 0; i < 3; i++) { const a = i * 1.05; p.line([[202 - Math.cos(a) * 17, 272 - Math.sin(a) * 17], [202 + Math.cos(a) * 17, 272 + Math.sin(a) * 17]], 5); } p.oval(202, 272, 4.6, 4.6, tone(look, '#b9bec2'), 2.4);
   gear(p, look, 252, 284, 16, '#b9bec2'); plankPile(p, look, 60, 290, 3);
   banner(p, st, 236, 82, 46, 0.95);
-  if (st.faction === 'brute') skull(p, look, 90, 84, 1.3); else { p.oval(90, 82, 6, 6, tone(look, '#eebf3f'), 2.8); pennon(p, st, 162, 170, 0.8); }
+  p.oval(90, 82, 6, 6, tone(look, '#eebf3f'), 2.8); pennon(p, st, 162, 170, 0.8);
 }

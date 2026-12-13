@@ -29,7 +29,8 @@ export class MinePanel {
     show(this.el, m !== null);
     if (!m) return;
     const empty = m.gold <= 0, full = !empty && m.workers >= m.maxWorkers;
-    setText(this.title, empty ? 'Tyhjä kultakaivos' : 'Kultakaivos');
+    const big = Boolean(m.big || (m.size ?? 2) >= 3);
+    setText(this.title, empty ? (big ? 'Tyhjä iso kultakaivos' : 'Tyhjä kultakaivos') : (big ? 'Iso kultakaivos' : 'Kultakaivos'));
     setAttr(this.badge, 'class', `merkki ${m.live ? 'yhteys' : 'vanha'}`);
     setText(this.badge, m.live ? 'Näkyvissä' : 'Viimeisin tieto');
     setAttr(this.badge, 'title', m.live ? 'Kaivos on valossa: tiedot näkyvät reaaliajassa.' : 'Kaivos ei ole nyt näkyvissä: tiedot ovat viimeisimmästä havainnosta.');

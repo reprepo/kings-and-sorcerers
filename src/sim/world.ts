@@ -1,10 +1,10 @@
 // Totuus: mitä pelissä oikeasti on ja tapahtuu. Pelaaja näkee siitä vain sen, minkä belief.ts päästää läpi.
 import { Rng } from './rng';
-import { FACTIONS, MANA, MINE_GOLD, type Cost } from './data';
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, FACTIONS, MANA, MINE_GOLD, MINE_SIZE, MINE_WORKERS, type Cost } from './data';
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
-  type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type PlayerId, type ProductKind, type QueueStep, type SpellKind, type Stance, type Strength, type Team,
+  type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProductKind, type QueueStep, type SpellKind, type Stance, type Strength, type Team,
   type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
 } from './types';
 import type { Belief } from './belief';
@@ -50,7 +50,17 @@ export interface Order {
 
 export interface Gather { kind: 'gold' | 'wood'; tile: number } // kaivoksen vasen yläruutu tai metsäruutu
 /** Kultakaivos. tile = vasemman yläruudun indeksi idx(x, y). gold = jäljellä oleva kulta. */
-export interface Mine { readonly x: number; readonly y: number; readonly tile: number; gold: number; emptiedBy: number }
+export interface Mine {
+  readonly x: number;
+  readonly y: number;
+  readonly size: number;
+  readonly tile: number;
+  gold: number;
+  readonly maxGold: number;
+  readonly maxWorkers: number;
+  readonly big: boolean;
+  emptiedBy: number;
+}
 /** Rakennuspaikka. id = 0, kunnes työmaa on aloitettu. */
 export interface Site { id: number; kind: BuildingKind; x: number; y: number }
 
@@ -223,32 +233,36 @@ export interface News {
 export interface Player {
   readonly id: PlayerId; readonly team: Team; readonly faction: Faction;
   readonly control: 'seat' | 'script'; // seat = käskyt tulevat Game-rajapinnasta, script = enemy.ts:n harjoitusvihollinen
+  readonly color: number;
+  readonly name: string;
   gold: number; wood: number;
   upgrades: Record<UpgradeKind, number>; // valmiit kehitystasot
   multipliers: Multipliers; power: PowerTable;
   readonly base: Vec;      // aloituspaikka
   king: Unit;              // sama yksikkö myös kuoltuaan
   heir: PlayerId | null;   // liittolainen, jolle omaisuus siirtyi kuninkaan kaaduttua (katsojatila)
+  eliminated: boolean;     // true, kun pelaaja putosi kesken FFA-ottelun
   ours: Set<number>;       // ruudut, joiden viimeisin rakennus on tai oli oma: niistä tiedetään aina
   belief: Belief | null;   // null = script, joka tuntee maaston aina
   ids: { next: number };   // seuraavan yksikön tai rakennuksen id
 }
-export type PlayerSetup = Pick<Player, 'team' | 'faction' | 'control' | 'base'>;
+export type PlayerSetup = Pick<Player, 'team' | 'faction' | 'control' | 'base'> & { color?: number; name?: string };
 
 /** Kohouma maassa. Katsojan näkökulma (TrailView) lasketaan vasta näkymään. */
 export interface Trail { x: number; y: number; tick: number; owner: PlayerId; master: PlayerId; team: Team }
 
 /** seenBy = puolet, jotka näkivät loitsussa kummankin pään. Ilman sitä ratkaisee pelkkä valo. */
-export type Hit = HitView & { seenBy?: [boolean, boolean] };
+export type Hit = HitView & { seenBy?: boolean[] };
 
 export interface World {
   readonly mapSize: number;
+  readonly ffa: boolean;
   tick: number;
   rng: Rng;
   players: Player[];       // paikka listassa on pelaajan id
-  ground: [Uint8Array, Uint8Array]; // oikea maasto kummankin puolen kannalta: oman puolen portti on GATE, vastapuolen BUILDING
+  ground: Uint8Array[];    // oikea maasto kunkin puolen kannalta: oman puolen portti on GATE, muiden BUILDING
   occupied: Int32Array;    // ruudun rakennuksen id, 0 = ei mitään
-  mines: Mine[];           // 2×2-kultakaivokset (vasen yläruutu ja jäljellä oleva kulta)
+  mines: Mine[];           // 2×2- tai 3×3-kultakaivokset (vasen yläruutu, koko ja jäljellä oleva kulta)
   readonly whirlpools: Whirlpool[]; // pyörteet vesistöissä
   buildings: Building[];
   chopped: Map<number, number>; // metsäruudusta jo otettu puu
@@ -268,19 +282,29 @@ export interface World {
 const ID_BLOCK = 1_000_000;
 
 /** Kuninkaat lisää kutsuja. */
-export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: Vec[], rng: Rng, whirlpools: Whirlpool[] = []): World {
+export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: readonly MineSpec[], rng: Rng, whirlpools: Whirlpool[] = [], ffa = false): World {
   // Yhteisestä numeroinnista toinen paikka voisi päätellä, montako joukkoa muut ovat tehneet. Siksi usealla paikalla on omat numerot.
   const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
-  const players = setups.map(({ team, faction, control, base }, i): Player => ({
-    id: i as PlayerId, team, faction, control, base, gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, multipliers: FACTIONS[faction], power: null!,
-    king: null!, heir: null, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
+  const players = setups.map(({ team, faction, control, base, color, name }, i): Player => ({
+    id: i as PlayerId, team, faction, control, color: color ?? i, name: name ?? `Pelaaja ${i + 1}`, base,
+    gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, multipliers: FACTIONS[faction], power: null!,
+    king: null!, heir: null, eliminated: false, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
   }));
   players.forEach(refreshPower);
   const N = mapSizeOf(terrain);
+  const teamCount = Math.max(2, ...setups.map((p) => p.team + 1));
+  const ground = Array.from({ length: teamCount }, (_, i) => (i === 0 ? terrain : terrain.slice()));
   return {
     mapSize: N,
-    tick: 0, rng, players, ground: [terrain, terrain.slice()], occupied: new Int32Array(N * N),
-    mines: mines.map((m) => ({ x: m.x, y: m.y, tile: idx(m.x, m.y, N), gold: MINE_GOLD, emptiedBy: 0 })),
+    ffa: ffa || new Set(setups.map((p) => p.team)).size > 2,
+    tick: 0, rng, players, ground, occupied: new Int32Array(N * N),
+    mines: mines.map((m) => {
+      const big = Boolean(m.big || (m.size ?? MINE_SIZE) >= BIG_MINE_SIZE);
+      const size = m.size ?? (big ? BIG_MINE_SIZE : MINE_SIZE);
+      const maxGold = m.gold ?? (big ? BIG_MINE_GOLD : MINE_GOLD);
+      const maxWorkers = m.maxWorkers ?? (big ? BIG_MINE_WORKERS : MINE_WORKERS);
+      return { x: m.x, y: m.y, size, tile: idx(m.x, m.y, N), gold: maxGold, maxGold, maxWorkers, big, emptiedBy: 0 };
+    }),
     whirlpools: whirlpools.map((wh) => ({ ...wh })),
     buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
     units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], forgeries: [],
@@ -297,10 +321,20 @@ export const alliesOf = (w: World, id: PlayerId): Player[] => {
   const team = w.players[id].team;
   return w.players.filter((p) => p.team === team && p.id !== id);
 };
-/** Ottelun tulos puolen kannalta. Puoli häviää, kun sen kaikki kuninkaat ovat kaatuneet. Jos niin käy samalla askeleella kummallekin, kumpikin voittaa. */
+/** Elossa olevat puolet (vähintään yksi kuningas elossa). */
+export function aliveTeams(w: World): Team[] {
+  const seen = new Set<Team>();
+  for (const p of w.players) if (!p.king.dead) seen.add(p.team);
+  return [...seen];
+}
+/** Onko koko ottelu ratkennut (enintään yksi puoli elossa). */
+export const matchOver = (w: World): boolean => aliveTeams(w).length <= 1;
+/** Ottelun tulos puolen kannalta. Puoli häviää, kun sen kaikki kuninkaat ovat kaatuneet. Jos viimeiset kaatuvat samalla askeleella, kumpikin voittaa. */
 export function resultFor(w: World, team: Team): GameView['result'] {
-  const beaten = (side: Team): boolean => w.players.every((p) => p.team !== side || p.king.dead);
-  return beaten(team === 0 ? 1 : 0) ? 'won' : beaten(team) ? 'lost' : null;
+  const alive = aliveTeams(w);
+  if (alive.length === 0) return 'won';
+  if (alive.length === 1) return alive[0] === team ? 'won' : 'lost';
+  return alive.includes(team) ? null : 'lost';
 }
 /** Scriptin yksikkö suunnistaa suoraan totuudella, muilla on oma käsityksensä. */
 export const knowsGround = (w: World, u: Unit): boolean => u.nav === w.ground[u.team];

@@ -73,7 +73,7 @@ describe('generateMap', () => {
     expect(adjacent).toBeGreaterThan(0);
   });
 
-  it('tuottaa kaikki neljä vesistötyyppiä (through yleisin) ja kelvollisia pyörteitä', () => {
+  it('tuottaa kaikki neljä vesistötyyppiä (haarautuva joki yleinen) ja kelvollisia pyörteitä', () => {
     const counts: Record<RiverKind, number> = { through: 0, whirlpool: 0, branch: 0, twin: 0 };
     let whirlpoolCount = 0;
     each((map) => {
@@ -92,9 +92,9 @@ describe('generateMap', () => {
     for (const kind of ['through', 'whirlpool', 'branch', 'twin'] as const) {
       expect(counts[kind]).toBeGreaterThan(0);
     }
-    expect(counts.through).toBeGreaterThan(counts.whirlpool);
-    expect(counts.through).toBeGreaterThan(counts.branch);
-    expect(counts.through).toBeGreaterThan(counts.twin);
+    expect(counts.branch).toBeGreaterThan(counts.whirlpool);
+    expect(counts.branch).toBeGreaterThan(counts.twin);
+    expect(counts.branch / maps.length).toBeGreaterThan(0.28);
     expect(whirlpoolCount).toBeGreaterThan(0);
   });
 

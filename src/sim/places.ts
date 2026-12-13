@@ -116,7 +116,8 @@ export const stepLeg = (s: Step): RouteLeg => ({ seq: s.seq, chart: s.chart, poi
 /** Keruukierroksen päät: kaivos tai puu ja paikka, johon kuorma viedään. */
 export function workRound(w: World, owner: PlayerId, g: Gather, at: Vec): Vec[] {
   const drop = nearestDrop(w, owner, at, g.kind);
-  const target = centreOf(tileRect(g.tile, g.kind === 'gold' ? 2 : 1, w.mapSize));
+  const mineSize = g.kind === 'gold' ? (w.mines.find((m) => m.tile === g.tile)?.size ?? 2) : 1;
+  const target = centreOf(tileRect(g.tile, mineSize, w.mapSize));
   return drop ? [target, centreOf(drop)] : [target];
 }
 

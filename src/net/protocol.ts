@@ -4,7 +4,7 @@ import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
 import {
   MAX_MAP_SIZE, T,
   type BuildingKind, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapSizeKey, type ProductKind, type QueueStep,
-  type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
+  type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
 export const PROTOCOL_VERSION = 1;
@@ -25,10 +25,11 @@ export const FRAME = { full: 1, delta: 2, sketch: 3, reveal: 4 } as const;
 export const SPEED_VALUES = [0.5, 1, 1.5, 2] as const;
 export const MAP_SIZE_KEYS: readonly MapSizeKey[] = ['small', 'medium', 'large', 'huge', 'massive'];
 export const TEAM_SPAWN_MODES: readonly TeamSpawnMode[] = ['sides', 'random'];
+export const SPECTATOR_MODES: readonly SpectatorMode[] = ['omniscient', 'own', 'follow'];
 export type AiLevel = 'easy' | 'normal' | 'hard';
-/** duel = 1 vs. 1, teams = 2 vs. 2. Luku on paikan puoli, ja paikan järjestysnumero on pelaajan numero. */
-export type Mode = 'duel' | 'teams';
-export const LAYOUTS: Record<Mode, readonly Team[]> = { duel: [0, 1], teams: [0, 0, 1, 1] };
+/** duel = 1 vs. 1, teams = 2 vs. 2, ffa = kaikki kaikkia vastaan (enintään 6). Luku on paikan puoli. */
+export type Mode = 'duel' | 'teams' | 'ffa';
+export const LAYOUTS: Record<Mode, readonly Team[]> = { duel: [0, 1], teams: [0, 0, 1, 1], ffa: [0, 1, 2, 3, 4, 5] };
 
 export interface SeatView {
   team: Team; kind: 'open' | 'human' | 'ai';
@@ -42,6 +43,7 @@ export interface RoomView {
   speed: number;
   mapSize: MapSizeKey;
   teamSpawn: TeamSpawnMode;
+  spectator?: SpectatorSettings; // FFA-katsojatilan sallitut tilat
   seats: SeatView[];       // paikka listassa on pelaajan numero
   you: number;
   customSeed: boolean;     // luoja kirjoitti kartan seedin itse
@@ -49,6 +51,7 @@ export interface RoomView {
 }
 
 // ---- Ottelu ----
+export interface StartPlayer { seat: number; name: string; faction: Faction; color: number }
 export interface MatchStatus {
   paused: { by: number; othersMayResumeIn: number } | null; // millisekunteja
   waiting: { seat: number; left: number }[];                // katkenneet yhteydet ja odotusaika millisekunteina
@@ -59,7 +62,13 @@ export interface MatchEnd {
   result: 'won' | 'lost' | null; // null = palvelimen virhe keskeytti ottelun
   reason: EndReason;
   by: number | null;  // luovuttanut tai kadonnut pelaaja
+  winner?: number | null; // FFA-voittajan paikka ottelussa
   seed: string;
+}
+export interface EliminatedNotice {
+  reason: EndReason;
+  by: number | null;
+  allowed: SpectatorSettings;
 }
 
 export type GameMessage =
@@ -88,10 +97,12 @@ export type LobbyMessage =
   | { t: 'speed'; speed: number }
   | { t: 'mapSize'; mapSize: MapSizeKey }
   | { t: 'teamSpawn'; teamSpawn: TeamSpawnMode }
+  | { t: 'spectator'; spectator: SpectatorSettings }
   | { t: 'seed'; seed: string };                   // tyhjä = arvotaan
 
 export type ClientMessage = LobbyMessage | GameMessage
   | { t: 'pause' } | { t: 'resume' } | { t: 'resign' }
+  | { t: 'spectate'; mode: SpectatorMode; target?: number }
   | { t: 'chat'; text: string }
   | { t: 'pong' };
 
@@ -102,11 +113,12 @@ export type ServerMessage =
   | { t: 'room'; room: RoomView }
   | { t: 'left' }
   | { t: 'error'; code: ErrorCode; text: string }
-  | { t: 'start'; match: number; seat: number; speed: number }
+  | { t: 'start'; match: number; seat: number; speed: number; players?: StartPlayer[]; spectator?: SpectatorSettings }
   | { t: 'status'; status: MatchStatus }
   | { t: 'chat'; seat: number; name: string; text: string }
   | { t: 'letter'; unitId: number; letter: LetterView | null }
   | { t: 'forged'; unitId: number; what: 'sketch' | 'letter'; result: ForgeResult }
+  | { t: 'eliminated'; reason: EndReason; by: number | null; allowed: SpectatorSettings }
   | { t: 'over'; end: MatchEnd }
   | { t: 'ping' };
 
@@ -147,7 +159,12 @@ const strength = oneOf<Strength>(1, 2, 3);
 const level = oneOf<AiLevel>('easy', 'normal', 'hard');
 const mapSizeKey = oneOf<MapSizeKey>(...MAP_SIZE_KEYS);
 const teamSpawnMode = oneOf<TeamSpawnMode>(...TEAM_SPAWN_MODES);
-const seat = int(0, 3);
+const spectatorMode = oneOf<SpectatorMode>(...SPECTATOR_MODES);
+const spectatorSettings: Read<SpectatorSettings> = (v) => {
+  const o = record(v);
+  return { omniscient: bool(o.omniscient), own: bool(o.own), follow: bool(o.follow) };
+};
+const seat = int(0, 5);
 
 /** Vapaaehtoiset kentät: puuttuva jää pois eikä muutu undefined-arvoksi. */
 function optional<V extends object>(o: Raw, reads: { [K in keyof V]?: Read<V[K]> }): Partial<V> {
@@ -213,10 +230,12 @@ function read(o: Raw): ClientMessage {
     case 'ready': return { t: 'ready', ready: bool(o.ready) };
     case 'seat': return { t: 'seat', seat: seat(o.seat) };
     case 'setSeat': return { t: 'setSeat', seat: seat(o.seat), use: oneOf<'open' | 'ai'>('open', 'ai')(o.use), level: level(o.level), faction: faction(o.faction) };
-    case 'mode': return { t: 'mode', mode: oneOf<Mode>('duel', 'teams')(o.mode) };
+    case 'mode': return { t: 'mode', mode: oneOf<Mode>('duel', 'teams', 'ffa')(o.mode) };
     case 'speed': return { t: 'speed', speed: oneOf<number>(...SPEED_VALUES)(o.speed) };
     case 'mapSize': return { t: 'mapSize', mapSize: mapSizeKey(o.mapSize) };
     case 'teamSpawn': return { t: 'teamSpawn', teamSpawn: teamSpawnMode(o.teamSpawn) };
+    case 'spectator': return { t: 'spectator', spectator: spectatorSettings(o.spectator) };
+    case 'spectate': return { t: 'spectate', mode: spectatorMode(o.mode), ...optional<{ target?: number }>(o, { target: seat }) };
     case 'seed': return { t: 'seed', seed: cleanText(text(4 * LIMITS.seed)(o.seed), LIMITS.seed) };
     case 'leave': case 'pause': case 'resume': case 'resign': case 'pong': return { t: o.t };
     case 'chat': return { t: 'chat', text: cleanText(text(4 * LIMITS.chat)(o.text), LIMITS.chat) };
@@ -243,7 +262,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 }
 
 const SERVER_TYPES: Record<ServerMessage['t'], true> = {
-  hello: true, joined: true, room: true, left: true, error: true, start: true, status: true, chat: true, letter: true, forged: true, over: true, ping: true,
+  hello: true, joined: true, room: true, left: true, error: true, start: true, status: true, chat: true, letter: true, forged: true, eliminated: true, over: true, ping: true,
 };
 /** Oman palvelimen viesti. Sisältöön luotetaan, mutta tuntematon laji ohitetaan. */
 export function parseServerMessage(raw: string): ServerMessage | null {

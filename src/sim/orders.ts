@@ -9,7 +9,7 @@ import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
 import { canAttackGround, flies, isArmed } from './units';
 import { dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
-import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt } from './workers';
+import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile } from './workers';
 
 /** Hallittu joukko ei tottele omistajaansa, mutta tämä luulee sen saaneen käskyn. Siksi käsky menee varjolle.
  *  Muuten käsky vaikuttaa vain yksikköön itseensä, joten sen voi antaa myös jäljennökselle. */
@@ -29,7 +29,7 @@ export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uin
     const tile = idx(x, y, N);
     if (chart[tile] === T.FOREST) return { gather: { kind: 'wood', tile }, at: centreOfTile(tile, N) };
     const mine = chart[tile] === T.MINE ? mineAt(w, tile) : null;
-    return mine === null ? null : { gather: { kind: 'gold', tile: mine }, at: centreOf(tileRect(mine, 2, N)) };
+    return mine === null ? null : { gather: { kind: 'gold', tile: mine }, at: centreOf(tileRect(mine, mineByTile(w, mine)?.size ?? 2, N)) };
   }
   if (spec.kind === 'build' && p && spec.building) {
     const site: Site = { id: 0, kind: spec.building, x: p.x, y: p.y };
@@ -293,7 +293,7 @@ function startWork(w: World, u: Unit, step: Step): Vec | null | 'skip' {
   if (g.kind === 'gold') {
     const check = canAssignMine(w, u, g.tile);
     if (check !== 'ok') {
-      w.news.push({ kind: check === 'full' ? 'mineFull' : 'mineDepleted', owner: u.owner, what: null, at: centreOf(tileRect(g.tile, 2, w.mapSize)), unitId: u.id });
+      w.news.push({ kind: check === 'full' ? 'mineFull' : 'mineDepleted', owner: u.owner, what: null, at: centreOf(tileRect(g.tile, mineByTile(w, g.tile)?.size ?? 2, w.mapSize)), unitId: u.id });
       return 'skip';
     }
   }

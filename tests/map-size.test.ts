@@ -120,6 +120,95 @@ describe('generateMap eri karttakoilla', () => {
         expect(total / 6).toBeGreaterThan(10);
       }
     });
+
+    it(`${mode}: hyvin suurten ja massiivisten karttojen keskellä on aina saavutettava 3×3 iso kultakaivos (20 000 kultaa, 8 työläistä) ja tilaa päärakennukselle`, () => {
+      for (const size of [MAP_SIZES.small, MAP_SIZES.medium, MAP_SIZES.large]) {
+        for (const seed of seeds.slice(0, 4)) {
+          expect(getMap(seed, teams, size).mines.some((m) => m.big)).toBe(false);
+        }
+      }
+
+      const floodReach = (terrain: Uint8Array, N: number, start: Vec): Uint8Array => {
+        const seen = new Uint8Array(N * N);
+        const bx = Math.floor(start.x), by = Math.floor(start.y);
+        let s = idx(bx, by, N);
+        for (const [dx, dy] of [[0, 0], [0, 2], [2, 0], [-2, 0], [0, -2]] as const) {
+          if (passable(terrain[idx(bx + dx, by + dy, N)])) { s = idx(bx + dx, by + dy, N); break; }
+        }
+        const q = [s]; seen[s] = 1;
+        for (let k = 0; k < q.length; k++) {
+          const i = q[k], x = i % N, y = (i / N) | 0;
+          for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
+            if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+            const j = ny * N + nx;
+            if (!seen[j] && passable(terrain[j])) { seen[j] = 1; q.push(j); }
+          }
+        }
+        return seen;
+      };
+
+      const isOnIsland = (map: ReturnType<typeof generateMap>, N: number, mx: number, my: number): boolean => {
+        const noBridges = map.terrain.slice();
+        for (const s of map.sites) for (const t of s.tiles) noBridges[t] = T.WATER;
+        const start = idx(mx - 1, my, N);
+        const seen = new Uint8Array(N * N);
+        const q = [start]; seen[start] = 1;
+        for (let k = 0; k < q.length; k++) {
+          const i = q[k], x = i % N, y = (i / N) | 0;
+          for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
+            if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+            const j = ny * N + nx;
+            if (!seen[j] && noBridges[j] !== T.WATER) { seen[j] = 1; q.push(j); }
+          }
+        }
+        return q.length < 1800;
+      };
+
+      let islandCount = 0, dryCount = 0;
+      for (const size of [MAP_SIZES.huge, MAP_SIZES.massive]) {
+        for (const seed of seeds) {
+          const map = getMap(seed, teams, size);
+          const bigs = map.mines.filter((m) => m.big);
+          expect(bigs).toHaveLength(1);
+          const big = bigs[0]!;
+          expect(big.size).toBe(3);
+          expect(big.gold).toBe(20000);
+          expect(big.maxWorkers).toBe(8);
+          const cx = big.x + 1.5, cy = big.y + 1.5;
+          expect(Math.hypot(cx - size / 2, cy - size / 2)).toBeLessThanOrEqual(10);
+
+          const reach = floodReach(map.terrain, size, map.playerBase);
+          for (let dy = -1; dy <= 3; dy++) for (let dx = -1; dx <= 3; dx++) {
+            const t = idx(big.x + dx, big.y + dy, size);
+            if (dx >= 0 && dy >= 0 && dx < 3 && dy < 3) expect(map.terrain[t]).toBe(T.MINE);
+            else {
+              expect(map.terrain[t]).toBe(T.GRASS);
+              expect(reach[t]).toBe(1);
+            }
+          }
+
+          // Päärakennus (3×3) mahtuu aina ison kaivoksen viereen (myös saarella).
+          let fitsMain = false;
+          for (let y = big.y - 6; y <= big.y + 6 && !fitsMain; y++) {
+            for (let x = big.x - 6; x <= big.x + 6 && !fitsMain; x++) {
+              if (Math.hypot(x + 1.5 - cx, y + 1.5 - cy) > 8.5) continue;
+              let ok = true;
+              for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) {
+                const t = idx(x + dx, y + dy, size);
+                if (map.terrain[t] !== T.GRASS || !reach[t]) ok = false;
+              }
+              if (ok) fitsMain = true;
+            }
+          }
+          expect(fitsMain).toBe(true);
+
+          if (isOnIsland(map, size, big.x, big.y)) islandCount++; else dryCount++;
+        }
+      }
+      // Sekä jokisaaren että kuivan maan tapaus syntyvät luonnollisesti eri siemenillä.
+      expect(islandCount).toBeGreaterThan(0);
+      expect(dryCount).toBeGreaterThan(0);
+    }, 20_000);
   }
 });
 

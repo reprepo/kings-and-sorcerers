@@ -1,12 +1,13 @@
 // Yksi käynnissä oleva ottelu: askellus kellon mukaan, käskyt, tauot, katkokset ja loppu. Ei tunne huoneita eikä verkkoa.
 import { pack, ViewEncoder } from '../net/codec';
 import { FRAME, type EndReason, type GameMessage, type MatchEnd, type MatchStatus, type ServerMessage } from '../net/protocol';
-import { TPS, type Game, type PlayerId, type RevealView, type Team } from '../sim/types';
+import { DEFAULT_SPECTATOR, TPS, type Faction, type Game, type GameView, type PlayerId, type RevealView, type SpectatorMode, type SpectatorSettings, type Team } from '../sim/types';
 
 /** MatchHandle ja luovutus. Jos simissä ei ole luovutusta, palvelin ratkaisee tuloksen itse, mutta totuutta ei silloin saa näyttää. */
 export interface MatchLike {
   step(): void;
   seat(id: PlayerId): Game;
+  spectatorView?(viewer: PlayerId, mode: SpectatorMode, target?: PlayerId): GameView;
   readonly tick: number;
   readonly over: boolean;
   resign?(id: PlayerId): void;
@@ -24,7 +25,8 @@ const CATCH_UP = 4;             // enintään näin monta askelta kerralla, lopu
 const QUEUE_MAX = 240;          // käskyjä odottamassa, esimerkiksi tauon aikana
 const BACKLOG = 512 * 1024;     // jos selain ei ehdi lukea, näkymiä jätetään väliin
 
-export interface RunnerSeat { team: Team; human: boolean; think?: () => void }
+export interface RunnerSeat { team: Team; human: boolean; name?: string; faction?: Faction; color?: number; think?: () => void }
+export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings }
 export interface RunnerPort {
   send(seat: number, data: string | Uint8Array): void;
   /** Lähettämättä olevat tavut. */
@@ -35,6 +37,8 @@ export interface RunnerPort {
 interface Seat extends RunnerSeat {
   id: PlayerId; game: Game; queue: GameMessage[]; encoder: ViewEncoder | null; // null = ei yhteyttä
   lostAt: number; deadline: number; graceLeft: number; pausesLeft: number; gone: boolean;
+  eliminated: boolean; eliminatedReason: EndReason; eliminatedBy: number | null;
+  spectateMode: SpectatorMode | null; spectateTarget: PlayerId | undefined;
 }
 
 const json = (m: ServerMessage): string => JSON.stringify(m);
@@ -52,13 +56,18 @@ export class Runner {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pausedBy: { seat: number; since: number } | null = null;
   private done = false;
+  private readonly ffa: boolean;
+  private readonly spectatorAllowed: SpectatorSettings;
 
   constructor(private match: MatchLike, seats: RunnerSeat[], readonly speed: number, private seed: string, readonly number: number,
-    private port: RunnerPort, private timing: Timing = TIMING) {
+    private port: RunnerPort, private timing: Timing = TIMING, meta: RunnerMeta = {}) {
+    this.ffa = meta.ffa === true;
+    this.spectatorAllowed = meta.spectator ? { ...meta.spectator } : { ...DEFAULT_SPECTATOR };
     this.stepMs = 1000 / (TPS * speed);
     this.next = performance.now() + this.stepMs;
     this.seats = seats.map((s, i) => ({
       ...s, id: i as PlayerId, game: match.seat(i as PlayerId), queue: [], encoder: null, lostAt: 0, deadline: 0, graceLeft: timing.graceTotalMs, pausesLeft: timing.pauses, gone: false,
+      eliminated: false, eliminatedReason: 'king', eliminatedBy: null, spectateMode: null, spectateTarget: undefined,
     }));
     for (const s of this.seats) if (s.human) this.welcome(s);
     this.sendStatus();
@@ -103,8 +112,49 @@ export class Runner {
       this.end('error', null);
       return;
     }
+    if (!this.match.over) this.checkEliminations();
     for (const s of this.seats) this.sendView(s);
     if (this.match.over) this.end('king', null);
+  }
+
+  private firstAllowedMode(): SpectatorMode | null {
+    const order: readonly SpectatorMode[] = ['omniscient', 'follow', 'own'];
+    return order.find((m) => this.spectatorAllowed[m]) ?? null;
+  }
+
+  private checkEliminations(): void {
+    for (const s of this.seats) {
+      if (s.eliminated) continue;
+      if (s.game.view().eliminated) this.markEliminated(s, 'king', null);
+    }
+  }
+
+  private markEliminated(s: Seat, reason: EndReason, by: number | null): void {
+    if (s.eliminated) return;
+    s.eliminated = true;
+    s.gone = true;
+    s.eliminatedReason = reason;
+    s.eliminatedBy = by;
+    s.spectateMode = this.firstAllowedMode();
+    s.spectateTarget = undefined;
+    if (s.human && s.encoder) {
+      this.say(s, { t: 'eliminated', reason, by, allowed: this.spectatorAllowed });
+      if (s.spectateMode) {
+        s.encoder = new ViewEncoder();
+        this.sendView(s, FRAME.full);
+      }
+    }
+  }
+
+  setSpectate(seat: number, mode: SpectatorMode, target?: number): void {
+    const s = this.seats[seat];
+    if (this.done || !s || !s.eliminated || !this.spectatorAllowed[mode]) return;
+    s.spectateMode = mode;
+    s.spectateTarget = target !== undefined && this.seats[target] ? (target as PlayerId) : undefined;
+    if (s.encoder) {
+      s.encoder = new ViewEncoder();
+      this.sendView(s, FRAME.full);
+    }
   }
 
   // ---- Viestit ----
@@ -143,13 +193,24 @@ export class Runner {
   private sendLetter(s: Seat, unitId: number): void { this.say(s, { t: 'letter', unitId, letter: s.game.openLetter(unitId) }); }
   private say(s: Seat, m: ServerMessage): void { if (s.encoder) this.port.send(s.id, json(m)); }
 
+  private viewFor(s: Seat): GameView {
+    if (s.eliminated && !this.match.over && this.match.spectatorView) {
+      const mode: SpectatorMode = s.spectateMode ?? 'own';
+      return this.match.spectatorView(s.id, mode, s.spectateTarget);
+    }
+    return s.game.view();
+  }
   private sendView(s: Seat, kind: number = FRAME.delta): void {
     if (!s.encoder || (kind === FRAME.delta && this.port.buffered(s.id) > BACKLOG)) return;
-    this.port.send(s.id, frame(kind, s.encoder.encode(s.game.view())));
+    this.port.send(s.id, frame(kind, s.encoder.encode(this.viewFor(s))));
   }
   private welcome(s: Seat): void {
     s.encoder = new ViewEncoder();
-    this.say(s, { t: 'start', match: this.number, seat: s.id, speed: this.speed });
+    const players = this.ffa ? this.seats.map((x) => ({ seat: x.id, name: x.name ?? '', faction: x.faction ?? 'brute', color: x.color ?? x.id })) : undefined;
+    this.say(s, { t: 'start', match: this.number, seat: s.id, speed: this.speed, ...(players ? { players, spectator: this.spectatorAllowed } : {}) });
+    if (s.eliminated && !this.match.over) {
+      this.say(s, { t: 'eliminated', reason: s.eliminatedReason, by: s.eliminatedBy, allowed: this.spectatorAllowed });
+    }
     this.sendView(s, FRAME.full);
   }
 
@@ -170,8 +231,9 @@ export class Runner {
   }
   disconnect(seat: number): void {
     const s = this.seats[seat];
-    if (this.done || s.gone || !s.encoder) return;
+    if (this.done || !s || !s.encoder) return;
     s.encoder = null;
+    if (s.gone) return;
     s.lostAt = performance.now();
     s.deadline = s.lostAt + Math.min(this.timing.graceMs, s.graceLeft);
     this.sendStatus();
@@ -179,10 +241,11 @@ export class Runner {
   }
   reconnect(seat: number): void {
     const s = this.seats[seat];
-    if (this.done || s.gone) return;
-    if (!s.encoder) s.graceLeft = Math.max(0, s.graceLeft - (performance.now() - s.lostAt));
+    if (this.done || !s || (s.gone && !s.eliminated)) return;
+    if (!s.encoder && !s.gone) s.graceLeft = Math.max(0, s.graceLeft - (performance.now() - s.lostAt));
     this.welcome(s);
-    this.restart();
+    if (!s.gone) this.restart();
+    else this.sendStatus();
   }
   private restart(): void {
     this.next = performance.now() + this.stepMs;
@@ -202,28 +265,48 @@ export class Runner {
   }
 
   // ---- Loppu ----
-  /** Pelaaja luovuttaa tai ei palannut ajoissa. Ottelu päättyy, kun koko puoli on poissa. */
+  /** Pelaaja luovuttaa tai ei palannut ajoissa. Ottelu päättyy, kun enintään yksi puoli on jäljellä. */
   giveUp(seat: number, reason: 'resign' | 'timeout'): void {
     const s = this.seats[seat];
-    if (this.done || s.gone) return;
+    if (this.done || !s || s.gone) return;
     s.gone = true;
     this.safely(() => {
       if (!this.match.resign) return;
       this.match.resign(s.id);
       if (!this.match.over) this.match.step();
     });
-    if (this.match.over || this.seats.every((o) => o.team !== s.team || o.gone)) this.end(reason, s);
-    else this.restart();
+    const aliveTeams = new Set(this.seats.filter((o) => !o.gone).map((o) => o.team));
+    if (this.match.over || aliveTeams.size <= 1) {
+      this.end(reason, s);
+      return;
+    }
+    this.markEliminated(s, reason, s.id);
+    this.checkEliminations();
+    for (const o of this.seats) if (o !== s) this.sendView(o);
+    this.restart();
   }
 
   private end(reason: EndReason, loser: Seat | null): void {
     this.stop();
+    let winner: number | null | undefined;
+    if (this.ffa && reason !== 'error') {
+      const won = this.seats.find((o) => {
+        if (this.match.over) {
+          try { return o.game.view().result === 'won'; } catch { /* ignore */ }
+        }
+        return !o.gone && (!loser || o.team !== loser.team);
+      });
+      winner = won ? won.id : null;
+    }
     const results = this.seats.map((s) => {
       const out: (string | Uint8Array)[] = [];
-      let result: MatchEnd['result'] = loser ? (s.team === loser.team ? 'lost' : 'won') : null, reveal: RevealView | null = null;
+      let result: MatchEnd['result'] = reason === 'error' ? null
+        : s.eliminated ? 'lost'
+          : loser ? (s.team === loser.team ? 'lost' : 'won') : null;
+      let reveal: RevealView | null = null;
       if (this.match.over) this.safely(() => { result = s.game.view().result ?? result; reveal = s.game.reveal(); });
       if (reveal) out.push(frame(FRAME.reveal, pack(reveal)));
-      out.push(json({ t: 'over', end: { result, reason, by: loser ? loser.id : null, seed: this.seed } }));
+      out.push(json({ t: 'over', end: { result, reason, by: loser ? loser.id : null, ...(winner !== undefined ? { winner } : {}), seed: this.seed } }));
       if (s.encoder) for (const m of out) this.port.send(s.id, m);
       return out;
     });

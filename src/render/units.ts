@@ -1,7 +1,7 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { SPELLS } from '../sim/data';
-import { mapSizeOf, MARK_FADE_TICKS, T, TPS, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
@@ -89,7 +89,7 @@ export class Figure {
   }
 
   set(o: {
-    kind: UnitKind; faction: Faction; burrowed?: boolean; look: 'own' | 'enemy' | 'ghost' | 'mark'; ally?: boolean; x: number; y: number; dx: number; dy: number; alpha: number;
+    kind: UnitKind; faction: Faction; burrowed?: boolean; look: 'own' | 'enemy' | 'ghost' | 'mark'; ally?: boolean; color?: number; x: number; y: number; dx: number; dy: number; alpha: number;
     selected?: boolean; hp?: number; badge?: 'question' | 'scroll' | 'stop' | ''; now: number; tilePx: number;
     work?: Job | null; job?: Job | null; carrying?: OwnView['carrying'];
     hidden?: OwnView['hidden']; grip?: number | null; // grip = hallinnan jäljellä oleva osuus 0..1
@@ -97,8 +97,8 @@ export class Figure {
     const work = o.work ?? null, under = !!o.burrowed, gait = GAIT[o.kind] ?? WALK;
     this.burrowed = under;
     this.lift = o.look === 'mark' ? 0 : ALTITUDE[o.kind] ?? 0;
-    const name: ArtName = under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.busy${o.look === 'enemy' ? '.enemy' : ''}`
-      : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}` : unitArt(o.kind, o.faction, o.look);
+    const name: ArtName = under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
+      : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}` : unitArt(o.kind, o.faction, o.look);
     if (name !== this.bodyName) {
       this.bodyName = name;
       const p = this.art.get(name);
@@ -172,12 +172,13 @@ export class Figure {
     this.shadow.visible = (live || this.lift > 0) && !under;
     this.shadow.scale.set((this.w * 0.72 * U) / 64);
     this.shadow.alpha = (this.lift ? 0.85 : 1) * (o.hidden ? 0.5 : 1);
-    this.ring.visible = !!o.selected || !!o.ally;
-    if (o.selected || o.ally) {
+    const teamTint = o.color !== undefined ? PLAYER_COLORS[o.color % PLAYER_COLORS.length] : undefined;
+    this.ring.visible = !!o.selected || !!o.ally || teamTint !== undefined;
+    if (this.ring.visible) {
       const r = this.art.get('ring');
       this.ring.scale.set((r.w * U * Math.max(1, this.w * 0.59)) / r.texture.width);
-      this.ring.tint = o.ally ? 0x3ec47c : live ? 0xfff07a : 0xf4dfa6;
-      this.ring.alpha = o.ally ? 0.7 : 1;
+      this.ring.tint = o.selected ? (live ? 0xfff07a : 0xf4dfa6) : o.ally ? 0x3ec47c : (teamTint ?? 0xfff07a);
+      this.ring.alpha = o.selected ? 1 : o.ally ? 0.7 : o.look === 'mark' ? 0.55 : 0.85;
     }
 
     const top = (under ? -1.05 : -TOP[o.kind]) - this.lift - 0.06;
@@ -350,7 +351,8 @@ export class UnitLayer {
       if (work && now - f.targetAt > 1200) { f.targetAt = now; f.target = workTarget(u, work, tiles, view.buildings); }
       f.set({
         work: work && f.target ? work : null, job: u.job, carrying: u.carrying,
-        kind: u.kind, faction: u.thrall ? view.enemyFaction : view.faction, burrowed: u.burrowed, look: !u.live ? 'ghost' : u.thrall ? 'enemy' : 'own', now, tilePx,
+        kind: u.kind, faction: u.thrall ? (u.thrall.faction ?? view.enemyFaction) : view.faction, burrowed: u.burrowed, look: !u.live ? 'ghost' : u.thrall ? 'enemy' : 'own', now, tilePx,
+        color: view.ffa ? (u.thrall?.color ?? view.playerColor) : undefined,
         hidden: u.hidden, grip: u.thrall ? gripLeft(u, view.tick) : null,
         x: u.live ? u.px + (u.x - u.px) * alpha : u.x, y: u.live ? u.py + (u.y - u.py) * alpha : u.y,
         dx: u.live ? u.x - u.px : 0, dy: u.live ? u.y - u.py : 0,
@@ -376,7 +378,7 @@ export class UnitLayer {
       keep.add(key);
       const f = this.figure(key, e.id, ALTITUDE[e.kind] ? this.air : this.live);
       if (this.seen(f, e, inView)) f.set({
-        kind: e.kind, faction: view.enemyFaction, look: 'enemy', now, tilePx, x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha,
+        kind: e.kind, faction: e.faction ?? view.enemyFaction, look: 'enemy', color: e.color, now, tilePx, x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha,
         dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1,
       });
     }
@@ -388,7 +390,7 @@ export class UnitLayer {
       keep.add(key);
       const f = this.figure(key, m.id, this.marks);
       if (!this.seen(f, m, inView)) continue;
-      f.set({ kind: m.kind, faction: view.enemyFaction, look: 'mark', now, tilePx, x: m.x, y: m.y, dx: hash(m.id, 8) < 0.5 ? -1 : 1, dy: 0, alpha: (1 - 0.6 * Math.min(1, age)) * shown });
+      f.set({ kind: m.kind, faction: m.faction ?? view.enemyFaction, look: 'mark', color: m.color, now, tilePx, x: m.x, y: m.y, dx: hash(m.id, 8) < 0.5 ? -1 : 1, dy: 0, alpha: (1 - 0.6 * Math.min(1, age)) * shown });
       f.root.rotation = (hash(m.id, 9) - 0.5) * 0.16; // leimat eivät osu aivan suoraan
     }
     for (const [key, f] of this.figures) {
@@ -411,7 +413,7 @@ export class UnitLayer {
       const key = `r${i}`;
       keep.add(key);
       const f = this.figure(key, i, ALTITUDE[u.kind] ? this.air : this.live);
-      if (this.seen(f, u, inView)) f.set({ kind: u.kind, faction: factions[u.team], look: u.team === 0 ? 'own' : 'enemy', x: u.x, y: u.y, dx: 0, dy: 0, alpha: 1, now, tilePx });
+      if (this.seen(f, u, inView)) f.set({ kind: u.kind, faction: u.faction ?? factions[u.team === 0 ? 0 : 1], look: u.team === 0 ? 'own' : 'enemy', color: u.color, x: u.x, y: u.y, dx: 0, dy: 0, alpha: 1, now, tilePx });
     });
     for (const [key, f] of this.figures) if (!keep.has(key)) { f.root.destroy({ children: true }); this.figures.delete(key); }
     this.effects.frame(now, inView);

@@ -1,7 +1,8 @@
 // Tornit, muurit ja portit. Muurin kuva riippuu siitä, missä suunnissa sillä on naapuri. Vain art.ts käyttää näitä.
+import { drawBruteArcherTower, drawBruteCannonTower, drawBruteGate, drawBruteScoutTower, drawBruteWall } from './brute-towers';
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
-import { banner, bar, courses, earth, merlons, pennon, plankPile, scaffold, site, skull, STONE, stonePile, teamTone, TIMBER, tone, type Stage, type Style } from './structures';
+import { banner, bar, courses, earth, merlons, pennon, plankPile, scaffold, site, STONE, stonePile, teamTone, TIMBER, tone, type Stage, type Style } from './structures';
 
 const DARK = '#a3977d';
 
@@ -21,6 +22,7 @@ function shaft(p: Pen, st: Style, x: number, y: number, half: number, base: numb
 
 // ---- Vartiotorni (scout) ---- (laatikko 128 x 288, ruudun keskikohta 64, 222)
 export function drawScoutTower(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { drawBruteScoutTower(c, st, stage); return; }
   const { look } = st, ink = look === 'ink', p = new Pen(c, 740, INK, 0.8), done = stage === 'done';
   c.translate(0, 72); // tästä eteenpäin keskikohta on 64, 150
   if (look === 'colour') shade(c, 66, 178, 46, 13, 0.3);
@@ -63,6 +65,7 @@ function plot(p: Pen, look: Look, x0: number, y0: number, x1: number, y1: number
 
 // ---- Jousitorni ---- (laatikko 256 x 336, keskikohta 128, 230)
 export function drawArcherTower(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { drawBruteArcherTower(c, st, stage); return; }
   const { look } = st, ink = look === 'ink', p = new Pen(c, 750, INK, 0.95), done = stage === 'done', t = teamTone(st);
   c.translate(0, 80); // keskikohta 128, 150
   if (stage === 'site') { site(p, look, 36, 62, 220, 238); return; }
@@ -93,11 +96,12 @@ export function drawArcherTower(c: Ctx, st: Style, stage: Stage): void {
     if (!ink) p.shape([[130, -80], [230, -14], [134, 0]], 'rgba(20,15,30,.22)', 0, INK, 0);
   }, 0.08);
   p.oval(128, -72, 5.5, 5.5, tone(look, '#eebf3f'), 2.6);
-  if (st.faction === 'brute') skull(p, look, 128, 92, 1); else { pennon(p, st, 92, 82, 0.95); pennon(p, st, 164, 80, 0.95); }
+  pennon(p, st, 92, 82, 0.95); pennon(p, st, 164, 80, 0.95);
 }
 
 /** Tykkitornin piipun suu: siitä piirto laukaisee (laatikko 256 x 336, keskikohta 128, 230). */
 export function drawCannonTower(c: Ctx, st: Style): void {
+  if (st.faction === 'brute') { drawBruteCannonTower(c, st); return; }
   const { look } = st, ink = look === 'ink', p = new Pen(c, 760, INK, 1), t = teamTone(st);
   c.translate(0, 80);
   earth(p, look, 128, 204, 98, 40);
@@ -136,6 +140,7 @@ const STRIDE = TILE / 3;
 
 /** Yksi muuriruutu. low = keskeneräinen. Reunat jatkuvat saumatta naapuriruutuun. */
 export function drawWall(c: Ctx, st: Style, mask: number, low: boolean): void {
+  if (st.faction === 'brute') { drawBruteWall(c, st, mask, low); return; }
   const { look } = st, ink = look === 'ink', p = new Pen(c, 770 + mask, INK, 0.45), t = teamTone(st);
   const stone = tone(look, st.enemy ? '#b9aa9b' : '#d3c8b0'), front = tone(look, st.enemy ? '#93836f' : '#ab9f86'), top = tone(look, st.enemy ? '#c9bcae' : '#e3dac4');
   const H = low ? 17 : 42, w = 2.9;
@@ -207,6 +212,7 @@ export function drawWall(c: Ctx, st: Style, mask: number, low: boolean): void {
 
 /** Portti. upright = muuri kulkee pohjoisesta etelään, joten kuljetaan lännestä itään. Sama laatikko kuin muurilla. */
 export function drawGate(c: Ctx, st: Style, upright: boolean, low: boolean): void {
+  if (st.faction === 'brute') { drawBruteGate(c, st, upright, low); return; }
   const { look } = st, ink = look === 'ink', p = new Pen(c, 790, INK, 0.45), t = teamTone(st);
   const stone = tone(look, st.enemy ? '#b9aa9b' : '#d3c8b0'), front = tone(look, st.enemy ? '#93836f' : '#ab9f86'), top = tone(look, st.enemy ? '#c9bcae' : '#e3dac4');
   const door = ink ? '#d9c08c' : '#a3713f', iron = ink ? INK : '#5f666b', road = ink ? 'rgba(206,182,128,.75)' : '#c2a06a';

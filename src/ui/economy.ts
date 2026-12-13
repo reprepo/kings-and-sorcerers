@@ -100,9 +100,9 @@ export const PLACE_FAIL: Record<Exclude<PlaceResult, 'ok'>, string> = {
 export const buildingAt = <B extends { x: number; y: number; size: number }>(bs: readonly B[], p: Vec): B | null =>
   bs.find((b) => p.x >= b.x && p.y >= b.y && p.x < b.x + b.size && p.y < b.y + b.size) ?? null;
 
-/** Kultakaivos, jonka 2×2-ruuduilla piste on. */
+/** Kultakaivos, jonka ruuduilla piste on (2×2 tai iso 3×3). */
 export const mineAt = (mines: readonly MineView[], p: Vec): MineView | null =>
-  mines.find((m) => p.x >= m.x && p.y >= m.y && p.x < m.x + 2 && p.y < m.y + 2) ?? null;
+  mines.find((m) => { const s = m.size ?? 2; return p.x >= m.x && p.y >= m.y && p.x < m.x + s && p.y < m.y + s; }) ?? null;
 
 /** Vihollisen rakennus, joka näkyy nyt tai on piirretty kartalle. */
 export function enemyBuildingAt(v: { enemyBuildings: readonly EnemyBuildingView[]; chart: Pick<GameView['chart'], 'buildings'> }, p: Vec): { id: number; kind: BuildingKind; at: Vec } | null {
@@ -170,10 +170,25 @@ export function nearestResource(v: Known, from: Vec, what: Resource): Vec | null
   return null;
 }
 
-/** Kultakaivos on 2×2 ruutua. Palauttaa sen keskikohdan, jos piste on kaivoksessa. */
+/** Kultakaivos on 2×2 (tai iso 3×3) ruutua. Palauttaa sen keskikohdan, jos piste on kaivoksessa. */
 export function resourceCenter(v: Known, p: Vec): Vec {
   const x = Math.floor(p.x), y = Math.floor(p.y);
   if (knownTile(v, x, y) !== T.MINE) return { x: x + 0.5, y: y + 0.5 };
+  if (v.mines) {
+    const m = mineAt(v.mines, p);
+    if (m) { const s = m.size ?? 2; return { x: m.x + s / 2, y: m.y + s / 2 }; }
+  }
+  let x0 = x, x1 = x, y0 = y, y1 = y;
+  while (x - x0 < 2 && knownTile(v, x0 - 1, y) === T.MINE) x0--;
+  while (x1 - x < 2 && knownTile(v, x1 + 1, y) === T.MINE) x1++;
+  while (y - y0 < 2 && knownTile(v, x, y0 - 1) === T.MINE) y0--;
+  while (y1 - y < 2 && knownTile(v, x, y1 + 1) === T.MINE) y1++;
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  if (w >= 3 || h >= 3) {
+    const sx = w >= 3 ? x0 : x0 > x - 1 ? x0 : x0;
+    const sy = h >= 3 ? y0 : y0;
+    return { x: sx + 1.5, y: sy + 1.5 };
+  }
   const left = knownTile(v, x - 1, y) === T.MINE, up = knownTile(v, x, y - 1) === T.MINE;
   return { x: left ? x : x + 1, y: up ? y : y + 1 };
 }

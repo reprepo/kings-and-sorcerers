@@ -1,4 +1,5 @@
-// Mana fountain: kivinen allas, jossa on hohtavaa sinistä vettä. Vain art.ts käyttää tätä.
+// Mana fountain: kivinen allas, jossa on hohtavaa sinistä vettä. Noblella sileä marmorilähde, Brutella riimukivikehä. Vain art.ts käyttää tätä.
+import { boulderPile, bruteScaffold, bruteSite, bruteStone, logPile, raggedBanner } from './brute-structures';
 import { INK, PAPER, shade } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
 import { banner, bar, earth, pennon, plankPile, scaffold, site, skull, stonePile, teamTone, TIMBER, tone, type Stage, type Style } from './structures';
@@ -7,26 +8,33 @@ const DEEP = '#2f7fd0', WATER = '#54b4f2', PALE = '#c4f1ff';
 
 // Laatikko 256 x 256, keskikohta 128, 150
 export function drawManaFountain(c: Ctx, st: Style, stage: Stage): void {
-  const p = new Pen(c, 730, INK, 0.9), { look } = st, ink = look === 'ink', t = teamTone(st), brute = st.faction === 'brute', done = stage === 'done';
-  if (stage === 'site') { site(p, look, 36, 62, 220, 238); return; }
+  const brute = st.faction === 'brute', p = new Pen(c, brute ? 735 : 730, INK, 0.9), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
+  if (stage === 'site') { (brute ? bruteSite : site)(p, look, 36, 62, 220, 238); return; }
   earth(p, look, 128, 180, 106, 60);
   if (!ink) shade(c, 130, 212, 100, 24, 0.3);
-  const stone = tone(look, brute ? '#a59a8b' : '#ddd5c4'), dark = tone(look, brute ? '#83796c' : '#b9ad97'), gold = tone(look, '#eebf3f');
+  const bs = bruteStone(st);
+  const stone = brute ? bs.stone : tone(look, '#ddd5c4'), dark = brute ? bs.dark : tone(look, '#b9ad97'), gold = tone(look, '#eebf3f');
   const X = 128, Y = 178, R = 92, K = 0.46; // altaan keskikohta, säde ja litistys
   const ring = (r: number, y: number, n = 24, a0 = 0, a1 = Math.PI * 2): Pt[] => Array.from({ length: n + 1 }, (_, i): Pt => { const a = a0 + ((a1 - a0) * i) / n; return [X + Math.cos(a) * r, y + Math.sin(a) * r * K]; });
   const disc = (r: number, y: number): Pt[] => ring(r, y).slice(0, -1);
-  /** Altaan reunakivet takaa tai edestä. */
+  /** Altaan reunakivet takaa tai edestä. Brutella karkeat lohkareet, Noblella tasaiset kivet. */
   const rim = (a0: number, a1: number, n: number): void => {
     const top = ring(R, Y, n, a0, a1), low = ring(R, Y + 26, n, a0, a1);
-    for (let i = 0; i < n; i++) p.shape([top[i], top[i + 1], low[i + 1], low[i]], i % 2 ? stone : dark, 2.6, INK, 0.05);
+    for (let i = 0; i < n; i++) {
+      if (brute) {
+        const j = (i % 2 ? -5 : 4);
+        p.shape([[top[i][0], top[i][1] + j], [top[i + 1][0], top[i + 1][1] - j * 0.6], [low[i + 1][0], low[i + 1][1] + 2], [low[i][0], low[i][1] - 2]], i % 2 ? stone : dark, 2.8, INK, 0.35);
+      } else p.shape([top[i], top[i + 1], low[i + 1], low[i]], i % 2 ? stone : dark, 2.6, INK, 0.05);
+    }
   };
 
   if (stage === 'frame') { // kaivettu allas, ensimmäiset reunakivet ja telineet
     p.shape(disc(80, Y + 6), ink ? '#d3bf90' : '#7d5c38', 3, INK, 0.8); p.shape(disc(62, Y + 12), ink ? '#c4ad7c' : '#5f4429', 0, INK, 0.8);
-    rim(0.15, 1.9, 7);
-    for (const [x, y] of [[50, 170], [62, 152], [196, 154]]) p.shape([[x - 11, y + 8], [x - 11, y - 8], [x + 11, y - 9], [x + 12, y + 8]], stone, 2.8, INK, 0.12);
-    p.within([[110, 186], [112, 146], [144, 146], [146, 186]], stone, 3.2, () => { p.line([[106, 166], [150, 166]], 2, INK); p.line([[126, 144], [126, 166]], 2, INK); }, 0.05);
-    scaffold(p, look, 88, 168, 108, 206, 2, false); plankPile(p, look, 34, 234, 3); stonePile(p, look, 186, 234);
+    rim(0.15, 1.9, brute ? 6 : 7);
+    for (const [x, y] of [[50, 170], [62, 152], [196, 154]]) p.shape([[x - 11, y + 8], [x - 11, y - 8], [x + 11, y - 9], [x + 12, y + 8]], stone, 2.8, INK, brute ? 0.4 : 0.12);
+    p.within([[110, 186], [112, 146], [144, 146], [146, 186]], stone, 3.2, () => { p.line([[106, 166], [150, 166]], 2, INK); p.line([[126, 144], [126, 166]], 2, INK); }, brute ? 0.3 : 0.05);
+    if (brute) { bruteScaffold(p, look, 88, 168, 108, 206, 2, false); logPile(p, look, 30, 234, 2); boulderPile(p, look, 184, 234); }
+    else { scaffold(p, look, 88, 168, 108, 206, 2, false); plankPile(p, look, 34, 234, 3); stonePile(p, look, 186, 234); }
     return;
   }
 
@@ -50,10 +58,11 @@ export function drawManaFountain(c: Ctx, st: Style, stage: Stage): void {
     p.line([[108, 170], [150, 170]], 5, gold);
   }, 0.2);
   if (!done) {
-    rim(0.0, Math.PI, 11);
+    rim(0.0, Math.PI, brute ? 9 : 11);
     bar(p, look, [128, 112], [128, 70], 4, TIMBER); bar(p, look, [92, 86], [164, 80], 4, TIMBER); p.line([[100, 86], [104, 112]], 2.4, INK); p.line([[156, 82], [152, 112]], 2.4, INK); // nostopuu
-    p.shape([[98, 110], [92, 98], [164, 97], [158, 110], [146, 120], [112, 120]], stone, 3.2, INK, 0.2);
-    scaffold(p, look, 168, 214, 104, 214, 2, false); plankPile(p, look, 30, 236, 3);
+    p.shape([[98, 110], [92, 98], [164, 97], [158, 110], [146, 120], [112, 120]], stone, 3.2, INK, brute ? 0.35 : 0.2);
+    if (brute) { bruteScaffold(p, look, 168, 214, 104, 214, 2, false); logPile(p, look, 28, 236, 2); }
+    else { scaffold(p, look, 168, 214, 104, 214, 2, false); plankPile(p, look, 30, 236, 3); }
     return;
   }
   // Valuva vesi: sivuilta yläaltaasta alas
@@ -92,5 +101,5 @@ export function drawManaFountain(c: Ctx, st: Style, stage: Stage): void {
     for (const a of [0.52, 1.18, 1.96, 2.62]) { const x = X + Math.cos(a) * R, y = Y + Math.sin(a) * R * K; p.shape([[x - 8, y + 1], [x + 8, y + 1], [x + 8, y + 15], [x, y + 23], [x - 8, y + 15]], t.roof, 2.6, INK, 0.05); p.oval(x, y + 9, 3, 3, gold, 1.6); }
     pennon(p, st, 40, 190, 1); pennon(p, st, 216, 190, 1);
   }
-  banner(p, st, brute ? 222 : 36, brute ? 146 : 176, brute ? 40 : 64, 0.7);
+  if (brute) raggedBanner(p, st, 222, 146, 44, 0.72); else banner(p, st, 36, 176, 64, 0.7);
 }

@@ -236,8 +236,16 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .kyltti strong { font: 400 22px/1 var(--otsikko); }
 .kyltti.ohje { font-size: 17px; line-height: 1.25; }
 .kyltti.ohje small { display: block; font-size: 13px; opacity: .85; }
-.kyltti.katsoja { background: #264838; }
+.kyltti.katsoja { background: #264838; flex-wrap: wrap; gap: 8px 12px; max-width: min(92vw, 760px); white-space: normal; }
 .kyltti.katsoja small { display: block; font-size: 13px; opacity: .9; }
+.katsoja-napit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.katsoja-napit .ryhma > button { min-height: 28px; padding: 2px 9px; font-size: 13px; background: #fbf0d3; color: var(--muste); border-color: #3b2a1a; }
+.katsoja-napit .ryhma > button[aria-pressed='true'] { background: #f2cf70; color: #24160b; font-weight: 700; }
+.katsoja-pelaajat { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.katsoja-pelaajat button { min-height: 26px; padding: 2px 8px; font-size: 13px; gap: 6px; background: #fbf0d3; color: var(--muste); border-color: #3b2a1a; }
+.katsoja-pelaajat button[aria-pressed='true'] { background: #f2cf70; color: #24160b; font-weight: 700; }
+.ylapalkki .lopeta-nappi { background: var(--punainen); color: #fbf1d8; border-color: #5b1812; font-weight: 600; }
+.ylapalkki .lopeta-nappi:hover { filter: brightness(1.08); }
 .liittolainen { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-left: 1px solid var(--muste-haalea); font-size: 13px; }
 .liittolainen-tila { color: var(--muste-haalea); font-weight: 600; white-space: nowrap; }
 .liittolainen.yhteys .liittolainen-tila { color: var(--vihrea); }
@@ -580,7 +588,7 @@ summary:hover { color: var(--muste); }
 .valheet ul { margin: 6px 0 8px; padding-left: 20px; }
 .valheet li { margin-bottom: 5px; }
 /* Ottelun jälkeen nämä eivät tee mitään */
-.paattynyt .ylapalkki .nopeus, .paattynyt .ylapalkki > button, .paattynyt .kulma { display: none; }
+.paattynyt .ylapalkki .nopeus, .paattynyt .ylapalkki > button:not(.lopeta-nappi), .paattynyt .kulma { display: none; }
 
 @media (min-width: 1700px) and (min-height: 900px) {
   html, body { font-size: 17px; }
@@ -720,6 +728,10 @@ input.koodi::placeholder { opacity: .45; }
 .huone .nopeus > button { flex: 1 1 auto; }
 .huone .karttakoko { flex-wrap: wrap; }
 .huone .karttakoko > button { flex: 1 1 auto; white-space: nowrap; }
+.huone .karttakoko > button:disabled { opacity: .42; cursor: not-allowed; }
+.huone .katsojavalinta { flex-wrap: wrap; }
+.huone .katsojavalinta > button { flex: 1 1 auto; white-space: nowrap; font-size: 14px; }
+.varipiste { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #2b1d12; flex: none; }
 .paikat { display: flex; flex-direction: column; gap: 5px; margin-bottom: 4px; }
 .paikka { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; min-height: 52px; border: 1.5px solid #3b2a1a80; border-radius: 3px; background: #fbf0d3; }
 .paikka.oma { border-color: var(--muste); box-shadow: inset 4px 0 0 var(--sininen); }

@@ -14,7 +14,10 @@ export interface Economy {
 export const createEconomy = (): Economy => ({ projects: [], failed: new Map(), movedAt: 0, helpedAt: 0 });
 
 export function runEconomy(m: Mind, e: Economy): void {
-  const cur = m.mine && m.v.mines.find((o) => Math.abs(o.x + 1 - m.mine!.x) < 1 && Math.abs(o.y + 1 - m.mine!.y) < 1);
+  const cur = m.mine && m.v.mines.find((o) => {
+    const hs = (o.size ?? 2) / 2;
+    return Math.abs(o.x + hs - m.mine!.x) < hs && Math.abs(o.y + hs - m.mine!.y) < hs;
+  });
   if (!m.mine || gap(m.mine, m.home) > 25 || (cur && cur.gold <= 0)) m.mine = nearestMine(m, m.home, 25) ?? nearestMine(m, m.home, 40);
   if (!m.main) { foundHome(m, e); return; }
   settleProjects(m, e);
@@ -62,7 +65,8 @@ function nearestMine(m: Mind, at: Vec, r: number, needSpace = false): Vec | null
     if ((inMap(x - 1, y, N) && m.land[i - 1] === T.MINE) || (inMap(x, y - 1, N) && m.land[i - N] === T.MINE)) continue; // vain vasen yläkulma
     const info = m.v.mines.find((o) => o.tile === i);
     if (info && (info.gold <= 0 || (needSpace && info.workers >= info.maxWorkers))) continue;
-    const c = { x: x + 1, y: y + 1 }, d = gap(c, at);
+    const sz = info?.size ?? (inMap(x + 2, y, N) && m.land[i + 2] === T.MINE ? 3 : 2);
+    const c = { x: x + sz / 2, y: y + sz / 2 }, d = gap(c, at);
     if (d < bestD && foesNear(m, c, 16, 3 * MINUTE).length < 3 && gap(c, foeBase(m)) > 22) { best = c; bestD = d; }
   }
   return best;

@@ -4,7 +4,7 @@ import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
 import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RouteView, type SpellKind, type Strength, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RouteView, type SpectatorMode, type SpellKind, type Strength, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
@@ -25,10 +25,12 @@ import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
 import { NetMenu, NetSign, NetState, RematchBox, type NetLink } from './net-hud';
 import { FORGE_FAIL } from './draft';
-import { endText, pausesText, type EndText } from './online';
+import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
 import type { LobbyState } from '../net/client';
+import type { EliminatedNotice } from '../net/protocol';
 import { ChatBox, type LogTabs } from './chat';
-import { BUILDING_NAMES, KIND_NAMES, leaderFrom } from './names';
+import { BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom } from './names';
+import { formatTime } from './logic';
 import { Panel, type Aim } from './panel';
 import { STRENGTH_UI } from './panel-text';
 import { costText, judgeCast, judgeRepair, type PickMode, type Verdict } from './picking';
@@ -99,6 +101,9 @@ export class Match {
   private paused = false;
   private menuOpen = false;
   private ended = false;
+  private hasResigned = false;
+  private watchingAfterElimination = false;
+  private eliminatedOverlay: HTMLElement | null = null;
   private hud: Hud;
   private hudBox: HTMLElement;
   private panel: Panel;
@@ -117,7 +122,8 @@ export class Match {
     this.worldAudio = new WorldAudioTracker(this.audio);
     this.hud = new Hud({
       speed: (v) => act.speed(v), pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
-      cancelAim: () => this.cancelAim(), home: () => this.centerBase(), donate: (w) => this.donate(w),
+      cancelAim: () => this.cancelAim(), home: () => this.centerBase(), quit: () => act.quit(),
+      spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w) => this.donate(w),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
     });
     this.panel = new Panel(faction, {
@@ -219,6 +225,8 @@ export class Match {
       this.stopPlacing();
     }
     this.panel.el.hidden = spectating;
+    this.hud.setQuitVisible(this.hasResigned || spectating || !!this.view.eliminated);
+    this.net?.menu.setSpectating(spectating || !!this.view.eliminated);
     const closed = this.editor?.update(this.view);
     if (closed) { this.closeEditor(closed); return; }
     const ids = new Set(this.view.own.map((u) => u.id));
@@ -269,6 +277,8 @@ export class Match {
   private finish(text: EndText): void {
     this.openMenu(false); // verkko-ottelu voi päättyä valikon takana
     this.ended = true;
+    this.eliminatedOverlay?.remove();
+    this.eliminatedOverlay = null;
     this.closeEditor(null);
     this.selected.clear();
     this.building = null;
@@ -299,12 +309,60 @@ export class Match {
     end.focus();
   }
 
+  private showEliminated(notice: EliminatedNotice): void {
+    if (this.ended || this.eliminatedOverlay || this.watchingAfterElimination) return;
+    this.openMenu(false);
+    this.closeEditor(null);
+    this.selected.clear();
+    this.building = null;
+    this.mine = null;
+    this.hud.showGoals(false);
+    this.hud.setQuitVisible(true);
+    this.cancelAim();
+    this.overlay.dragBox = null;
+    this.refresh();
+    const text = eliminatedText(notice);
+    const canWatch = hasAnySpectatorMode(notice.allowed);
+    const watchBtn = canWatch ? button('Katso', () => {
+      this.watchingAfterElimination = true;
+      this.eliminatedOverlay?.remove();
+      this.eliminatedOverlay = null;
+      this.refresh();
+    }, { cls: 'paanappi' }) : null;
+    const leaveBtn = button('Poistu', () => this.act.quit(), { cls: canWatch ? undefined : 'paanappi' });
+    const el = h('section', { class: 'loppu tappio', 'aria-label': 'Putosit ottelusta' },
+      h('div', { class: 'pergamentti kortti' },
+        h('h1', {}, text.title),
+        h('p', { class: 'johdanto' }, text.reason),
+        h('p', {}, 'Kesto ', h('strong', {}, formatTime(this.view.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[this.view.faction])),
+        h('div', { class: 'pino' }, ...(watchBtn ? [watchBtn] : []), leaveBtn),
+      ));
+    this.eliminatedOverlay = el;
+    this.el.append(el);
+    this.audio.playFanfare('defeat');
+    (watchBtn ?? leaveBtn).focus();
+  }
+
+  private switchSpectate(mode: SpectatorMode, target?: number): void {
+    if (!this.net) return;
+    this.net.link.lobby.setSpectate(mode, target);
+  }
+
   // ---- Verkko-ottelu ----
   private goOnline(link: NetLink): Online {
     const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
     const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
-    const menu = new NetMenu({ faction: this.view.faction, enemy: this.view.enemyFaction, speed: link.game.speed, audio: this.act.audio }, {
-      close: () => this.openMenu(false), pause: () => this.togglePause(), resign: () => lobby.resign(), setAudio: (p) => this.act.setAudio(p),
+    const menu = new NetMenu({ faction: this.view.faction, enemy: this.view.enemyFaction, speed: link.game.speed, ffa: !!this.view.ffa, audio: this.act.audio }, {
+      close: () => this.openMenu(false),
+      pause: () => this.togglePause(),
+      resign: () => {
+        this.hasResigned = true;
+        this.hud.setQuitVisible(true);
+        this.openMenu(false);
+        lobby.resign();
+      },
+      quit: () => this.act.quit(),
+      setAudio: (p) => this.act.setAudio(p),
     });
     game.onForged = (unitId, _, result) => {
       if (this.editor?.unitId === unitId) this.editor.answer(result);
@@ -321,6 +379,7 @@ export class Match {
     net.state.update(s);
     net.menu.update(net.state);
     net.rematch?.update(s);
+    this.hud.setSpectatorAllowed(s.spectatorAllowed);
     if (!net.state.online) this.editor?.unanswered();
     const fresh = s.chat.length ? net.chat.update(s.chat, net.link.game.seat) : [], last = fresh.at(-1);
     if (fresh.length) this.audio.play('chatMsg');
@@ -329,6 +388,7 @@ export class Match {
     const { paused, pausesLeft } = net.state;
     this.hud.setPauseButton(paused ? 'Jatka' : `Tauko (${pausesLeft})`, paused || pausesLeft > 0);
     this.syncMusicPause();
+    if (s.eliminated && !this.ended) this.showEliminated(s.eliminated);
     if (s.end && s.end.result === null && !this.ended) this.finish(endText(s.end, net.link.game.seat, net.state.nameList));
   }
   private netPause(net: Online): void {
@@ -344,7 +404,11 @@ export class Match {
     this.acc = f.alpha;
     net.sign.update(net.state.notice());
     if (f.steps) {
+      const prevMode = this.view.spectateMode, prevTarget = this.view.spectateTarget;
       this.view = this.game.view();
+      if (this.view.spectateMode === 'follow' && (prevMode !== 'follow' || prevTarget !== this.view.spectateTarget)) {
+        this.renderer.centerOn(this.view.base);
+      }
       this.worldAudio.update(this.view, this.renderer.camera());
       this.refresh();
     }

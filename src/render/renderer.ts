@@ -60,6 +60,7 @@ export class Renderer {
   private placed = false;        // onko kamera asetettu tälle ottelulle
   private chartVersion = -1;
   private liveVersion = -1;
+  private spectateKey = '';
   private emptyMineKey = '';
   private revealView: RevealView | null = null;
   private revealDirty = false;
@@ -143,6 +144,7 @@ export class Renderer {
     this.buildings.mapSize = n;
     this.orders.setMapSize(n);
     this.chartVersion = this.liveVersion = -1;
+    this.spectateKey = '';
     this.emptyMineKey = '';
     this.revealDirty = !!this.revealView;
     this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
@@ -226,6 +228,7 @@ export class Renderer {
     this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear();
     this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
     this.chartVersion = this.liveVersion = -1;
+    this.spectateKey = '';
     this.emptyMineKey = '';
     this.revealView = null; this.revealDirty = false; this.fullLight = false; this.placed = false;
     this.sketch.show(null, null); this.letter.show(null);
@@ -278,27 +281,36 @@ export class Renderer {
 
   /** Pelaajan oma näkymä tai ottelun jälkeen totuus. */
   private play(view: GameView, a: number, overlay: Overlay, truth: RevealView | null, now: number, zoom: number, inView: (x: number, y: number) => boolean): void {
+    const specKey = `${view.spectateMode ?? ''}:${view.spectateTarget ?? ''}:${view.omniscient ? 1 : 0}`;
+    if (specKey !== this.spectateKey) {
+      this.spectateKey = specKey;
+      this.chartVersion = -1;
+      this.liveVersion = -1;
+    }
+    const knownMines = truth ? truth.mines : view.mines;
     const emptyList = truth ? truth.mines.filter((m) => m.gold <= 0).map((m) => m.y * this.mapSize + m.x) : view.mines.filter((m) => m.gold <= 0).map((m) => m.tile);
-    const emptyKey = emptyList.join();
-    if (view.chartVersion !== this.chartVersion || emptyKey !== this.emptyMineKey) {
+    const emptyKey = `${emptyList.join()}|${knownMines.map((m) => `${m.x},${m.y},${m.size ?? 2}`).join(';')}`;
+    const minesKeyChanged = emptyKey !== this.emptyMineKey;
+    if (view.chartVersion !== this.chartVersion || minesKeyChanged) {
       const chartChanged = view.chartVersion !== this.chartVersion;
       this.chartVersion = view.chartVersion;
       this.emptyMineKey = emptyKey;
       const changed = chartChanged ? this.ink.update(view.chart.terrain) : [];
       if (chartChanged && this.ink.fresh.length) this.progress.start(this.ink.fresh, now, view.base.x, view.base.y);
-      this.inkFeatures.update(this.ink.tiles, changed, new Set(emptyList));
+      this.inkFeatures.update(this.ink.tiles, changed, new Set(emptyList), knownMines);
     }
-    if (view.liveTerrainVersion !== this.liveVersion || this.revealDirty) {
+    const liveChanged = view.liveTerrainVersion !== this.liveVersion || this.revealDirty;
+    if (liveChanged) {
       const changed = this.liveField.update(truth ? truth.terrain : view.liveTerrain), playing = !this.revealDirty && this.liveVersion >= 0;
       this.liveVersion = view.liveTerrainVersion;
       this.revealDirty = false;
       const felled = this.liveFeatures.update(this.liveField.tiles, changed);
       // Puu kaatuu näkyvästi vain, jos se oli jo selvästi valossa. Muuten se oli hakattu aiemmin.
       if (playing) for (const tree of felled) if (this.light.at(tree.x / U, tree.y / U) > 0.7) this.buildings.fell(tree, now);
-      this.buildings.terrain(this.liveField.tiles);
     }
+    if (liveChanged || minesKeyChanged) this.buildings.terrain(this.liveField.tiles, knownMines);
     const inkMoved = this.progress.frame(now).length > 0;
-    const lightMoved = this.light.update(view.lights, a, !!truth || this.fullLight);
+    const lightMoved = this.light.update(view.lights, a, !!truth || this.fullLight || !!view.omniscient);
     this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved);
     this.liveFeatures.frame(this.light, lightMoved, null, false, now);
 

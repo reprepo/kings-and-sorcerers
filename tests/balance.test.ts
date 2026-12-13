@@ -44,9 +44,12 @@ describe('nopeus', () => {
     const raise = (kind: BuildingKind, x: number, y: number): void => finishBuilding(w, addBuilding(w, 0, kind, x, y));
     raise('main', Math.floor(at.x) - 1, Math.floor(at.y) - 1);
     let walls = 0;
-    for (let k = 0; k < 80 && walls < 60; k++) for (const [dx, dy] of [[-12 + k, -10], [-12, -10 + k]]) {
-      const q = { x: Math.floor(at.x) + dx, y: Math.floor(at.y) + dy };
-      if (walls < 60 && k % 9 !== 4 && canPlaceOn(w.ground[0], 'wall', q) === 'ok') { raise('wall', q.x, q.y); walls++; }
+    const sx = at.x < 48 ? 1 : -1, sy = at.y < 48 ? 1 : -1;
+    for (const off of [-10, -11, -8]) {
+      for (let k = 0; k < 80 && walls < 60; k++) for (const [dx, dy] of [[(-12 + k) * sx, off * sy], [off * sx, (-12 + k) * sy]]) {
+        const q = { x: Math.floor(at.x) + dx, y: Math.floor(at.y) + dy };
+        if (walls < 60 && k % 9 !== 4 && canPlaceOn(w.ground[0], 'wall', q) === 'ok') { raise('wall', q.x, q.y); walls++; }
+      }
     }
     expect(walls).toBe(60);
     const chart = emptyChart();
@@ -75,7 +78,10 @@ describe('nopeus', () => {
         }
         commandUnits(w, w.players[0].belief!, { unitIds: ws.slice(5).map((u) => u.id), kind: 'gather', points: [tree], strength: 1 });
       }
-      if (i === 100) order({ kind: 'attack', points: [m.sites[0].near], then: [{ kind: 'move', points: [m.sites[2].near], strength: 1 }, { kind: 'attack', points: [m.enemyBase], strength: 1 }] }, false);
+      if (i === 100) {
+        const nearSites = m.sites.slice().sort((a, b) => Math.hypot(a.near.x - at.x, a.near.y - at.y) - Math.hypot(b.near.x - at.x, b.near.y - at.y));
+        order({ kind: 'attack', points: [nearSites[0].near], then: [{ kind: 'move', points: [nearSites[1].near], strength: 1 }, { kind: 'attack', points: [m.enemyBase], strength: 1 }] }, false);
+      }
       run();
       times.push(performance.now() - t);
     }

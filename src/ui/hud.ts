@@ -1,6 +1,7 @@
 // Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
 import type { AudioSettings } from '../audio/engine';
-import { DONATE_AMOUNT, type GameView, type LogEntry, type Vec } from '../sim/types';
+import { SPECTATOR_MODES } from '../net/protocol';
+import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type GameView, type LogEntry, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { button, h, setAttr, setText, show } from './dom';
@@ -8,6 +9,7 @@ import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
 import { icon } from './icons';
 import { formatTime } from './logic';
+import { SPECTATOR_MODE_NAMES } from './online';
 import { SPEEDS } from './settings';
 
 /** Nopeuden valinta. Sama palikka alkuvalikossa, yläpalkissa ja taukovalikossa. */
@@ -31,6 +33,8 @@ export interface HudActions {
   cancelAim(): void;
   centerOn(p: Vec): void;
   home(): void;
+  quit(): void;
+  spectate?: (mode: SpectatorMode, target?: number) => void;
   donate?: (what: 'gold' | 'wood') => void;
   audio: AudioSettings;
   setAudio(patch: Partial<AudioSettings>): void;
@@ -45,6 +49,10 @@ export class Hud {
   readonly signs: HTMLElement;
   private pausedSign: HTMLElement;
   private spectatorSign: HTMLElement;
+  private spectatorText = h('small', {}, 'Kuninkaasi kaatui — seuraat liittolaisesi näkymää. Voit yhä kirjoittaa chattiin.');
+  private spectatorControls = h('div', { class: 'katsoja-napit', hidden: true });
+  private spectatorKey = '';
+  private spectatorAllowed: SpectatorSettings | null = null;
   private aimSign: HTMLElement;
   private allyBox: HTMLElement;
   private allyText = h('span', { class: 'liittolainen-tila' });
@@ -54,6 +62,7 @@ export class Hud {
   private aimNote = h('small');
   private time = h('span', { class: 'kello', title: 'Ottelun kesto' }, '0:00');
   private pauseBtn: HTMLButtonElement;
+  private quitBtn: HTMLButtonElement;
   private speed: SpeedPicker;
   private audioControl: HudAudioControl;
   private goalBox: HTMLElement;
@@ -72,9 +81,11 @@ export class Hud {
 
   constructor(private act: HudActions) {
     this.pauseBtn = button('Tauko', () => act.pause(), { key: 'P' });
+    this.quitBtn = button('Lopeta', () => act.quit(), { cls: 'lopeta-nappi', help: 'Palaa alkuvalikkoon.' });
+    show(this.quitBtn, false);
     this.pausedSign = h('div', { class: 'kyltti', hidden: true }, h('strong', {}, 'Tauko'), button('Jatka', () => act.pause()));
     this.spectatorSign = h('div', { class: 'kyltti katsoja', role: 'status', hidden: true },
-      h('div', {}, h('strong', {}, 'Katsojatila'), h('small', {}, 'Kuninkaasi kaatui — seuraat liittolaisesi näkymää. Voit yhä kirjoittaa chattiin.')));
+      h('div', {}, h('strong', {}, 'Katsojatila'), this.spectatorText), this.spectatorControls);
     this.aimSign = h('div', { class: 'kyltti ohje', role: 'status', hidden: true },
       h('div', {}, this.aimText, this.aimNote), button('Peru', () => act.cancelAim()));
     this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.spectatorSign, this.aimSign);
@@ -90,6 +101,7 @@ export class Hud {
       this.allyBox, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       button('Koti', () => act.home(), { key: 'Välilyönti', help: 'Näyttää päärakennuksen kartalla.' }),
       button('Valikko', () => act.menu(), { key: 'Esc' }),
+      this.quitBtn,
     );
     this.skip = button('Ohita', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); }, { help: 'Näyttää seuraavan tavoitteen.' });
     this.goalBox = h('section', { class: 'pergamentti tavoite', 'aria-label': 'Tavoite', hidden: true },
@@ -106,7 +118,9 @@ export class Hud {
     setText(this.stocks.wood, String(Math.floor(r.wood)));
     setText(this.stocks.food, `${r.foodUsed} / ${r.foodCap}`);
     this.stocks.food.parentElement!.classList.toggle('taynna', r.foodCap > 0 && r.foodUsed >= r.foodCap);
-    show(this.spectatorSign, view.spectating && view.result === null);
+    const specLive = view.spectating && (view.result === null || !!view.eliminated);
+    show(this.spectatorSign, specLive);
+    if (specLive) this.updateSpectatorBar(view);
     show(this.allyBox, view.ally !== null && !view.spectating);
     if (view.ally && !view.spectating) {
       const a = view.ally;
@@ -135,6 +149,50 @@ export class Hud {
     show(this.skip, !!g.optional);
     setText(this.goalTitle, g.title);
     setText(this.goalHow, g.how);
+  }
+  setQuitVisible(on: boolean): void { show(this.quitBtn, on); }
+  setSpectatorAllowed(allowed: SpectatorSettings | null): void {
+    this.spectatorAllowed = allowed;
+    if (this.lastView) this.updateSpectatorBar(this.lastView);
+  }
+  private updateSpectatorBar(view: GameView): void {
+    if (!view.ffa) {
+      setText(this.spectatorText, 'Kuninkaasi kaatui — seuraat liittolaisesi näkymää. Voit yhä kirjoittaa chattiin.');
+      show(this.spectatorControls, false);
+      return;
+    }
+    const mode = view.spectateMode ?? 'own';
+    const alive = (view.players ?? []).filter((p) => p.alive);
+    const targetPlayer = mode === 'follow' ? alive.find((p) => p.id === view.spectateTarget) ?? alive[0] : null;
+    const desc = mode === 'omniscient' ? 'Näet koko kartan reaaliajassa.'
+      : mode === 'follow' && targetPlayer ? `Seuraat pelaajaa ${targetPlayer.name ?? `Pelaaja ${targetPlayer.id + 1}`}.`
+        : 'Näet vain oman viimeisen karttasi.';
+    setText(this.spectatorText, desc);
+    const allowed = this.spectatorAllowed;
+    const modes = allowed ? SPECTATOR_MODES.filter((m) => allowed[m]) : [];
+    const showControls = modes.length > 0 && (modes.length > 1 || mode === 'follow');
+    show(this.spectatorControls, showControls);
+    if (!showControls) return;
+    const key = JSON.stringify([modes, mode, view.spectateTarget ?? null, alive.map((p) => [p.id, p.name, p.color])]);
+    if (key === this.spectatorKey) return;
+    this.spectatorKey = key;
+    const parts: HTMLElement[] = [];
+    if (modes.length > 1) {
+      parts.push(h('div', { class: 'ryhma', role: 'group', 'aria-label': 'Katsojatilan näkymä' }, ...modes.map((m) => {
+        const b = button(SPECTATOR_MODE_NAMES[m], () => this.act.spectate?.(m, m === 'follow' ? (targetPlayer?.id ?? alive[0]?.id) : undefined), { cls: 'valinta' });
+        setAttr(b, 'aria-pressed', String(m === mode));
+        return b;
+      })));
+    }
+    if (mode === 'follow' && alive.length > 0) {
+      parts.push(h('div', { class: 'katsoja-pelaajat', role: 'group', 'aria-label': 'Seurattava pelaaja' }, ...alive.map((p) => {
+        const dot = h('span', { class: 'varipiste', style: `background:${PLAYER_COLOR_HEX[p.color % PLAYER_COLOR_HEX.length]}`, 'aria-hidden': 'true' });
+        const b = h('button', { type: 'button', onclick: () => this.act.spectate?.('follow', p.id) }, dot, h('span', {}, p.name ?? `Pelaaja ${p.id + 1}`));
+        setAttr(b, 'aria-pressed', String(p.id === targetPlayer?.id));
+        return b;
+      })));
+    }
+    this.spectatorControls.replaceChildren(...parts);
   }
   showGoals(on: boolean): void { show(this.goalBox, on); }
 

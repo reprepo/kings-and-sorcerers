@@ -21,7 +21,11 @@ export class NetState {
   private names: string[] = [];
   constructor(you: number) { this.now = { connection: 'online', status: null, at: 0, lostAt: null, names: this.names, you }; }
   update(s: LobbyState): void {
-    s.room?.seats.forEach((x, i) => { if (x.kind !== 'open') this.names[i] = x.name; });
+    if (s.matchPlayers?.length) {
+      for (const p of s.matchPlayers) this.names[p.seat] = p.name;
+    } else {
+      s.room?.seats.forEach((x, i) => { if (x.kind !== 'open') this.names[i] = x.name; });
+    }
     const at = performance.now(), online = s.connection === 'online';
     this.now = {
       ...this.now, connection: s.connection, lostAt: online ? null : this.now.lostAt ?? at,
@@ -61,29 +65,43 @@ export class NetMenu {
   private pause: HTMLButtonElement;
   private pauses = h('p', { class: 'selitys' });
   private resign: HTMLButtonElement;
+  private quitBtn: HTMLButtonElement;
   private sure: HTMLElement;
   private audioControls: AudioControls;
 
-  constructor(o: { faction: Faction; enemy: Faction; speed: number; audio: AudioSettings }, act: { close(): void; pause(): void; resign(): void; setAudio(p: Partial<AudioSettings>): void }) {
+  constructor(o: { faction: Faction; enemy: Faction; speed: number; ffa?: boolean; audio: AudioSettings }, act: { close(): void; pause(): void; resign(): void; quit(): void; setAudio(p: Partial<AudioSettings>): void }) {
     this.first = button('Takaisin peliin', act.close, { key: 'Esc', cls: 'paanappi' });
     this.pause = button('Pyydä taukoa', () => act.pause());
     this.audioControls = new AudioControls(o.audio, (p) => act.setAudio(p));
     this.resign = button('Luovuta ottelu', () => this.ask(true));
-    this.sure = h('div', { class: 'varmistus', role: 'alert', hidden: true }, h('p', {}, 'Luovutetaanko ottelu? Vastustaja voittaa heti.'),
+    this.quitBtn = button('Lopeta ja palaa alkuvalikkoon', act.quit, { cls: 'paanappi' });
+    show(this.quitBtn, false);
+    this.sure = h('div', { class: 'varmistus', role: 'alert', hidden: true },
+      h('p', {}, o.ffa ? 'Luovutetaanko ottelu? Kuninkaasi ja joukkosi tuhoutuvat, ja muut jatkavat ottelua.' : 'Luovutetaanko ottelu? Vastustaja voittaa heti.'),
       h('div', {}, button('Luovuta', act.resign, { cls: 'paanappi' }), button('Peru', () => this.ask(false))));
+    const sideText = o.ffa
+      ? h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ' (FFA).')
+      : h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[o.enemy]));
     this.el = h('div', { class: 'ruutu himmennys', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Valikko', hidden: true },
       h('div', { class: 'pergamentti kortti' },
         h('h1', {}, 'Valikko'),
         h('div', { class: 'palstat' },
           h('div', { class: 'pino' }, h('p', {}, 'Peli jatkuu, vaikka valikko on auki.'), this.first, this.pause, this.pauses,
             h('span', { class: 'otsake' }, 'Äänet'), this.audioControls.el,
-            h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[o.enemy])),
+            sideText,
             h('p', {}, 'Nopeus on ', h('strong', {}, speedName(o.speed)), '. Se on kaikilla sama.'),
-            this.resign, this.sure, shortcuts()),
+            this.resign, this.sure, this.quitBtn, shortcuts()),
           helpSection())));
   }
   private ask(on: boolean): void { show(this.sure, on); show(this.resign, !on); }
   setAudio(s: AudioSettings): void { this.audioControls.sync(s); }
+  setSpectating(on: boolean): void {
+    show(this.pause, !on);
+    show(this.pauses, !on);
+    show(this.resign, !on);
+    if (on) show(this.sure, false);
+    show(this.quitBtn, on);
+  }
   update(net: NetState): void {
     const left = net.pausesLeft;
     setText(this.pause.firstElementChild!, net.paused ? 'Jatka peliä' : 'Pyydä taukoa');

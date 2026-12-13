@@ -1,7 +1,8 @@
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, MINE_SIZE } from './data';
 import { Rng } from './rng';
 import {
-  LARGE_SPAWN_MIN, MAP_SIZE, T, idx, inMap, passable, spawnAnchors,
-  type TeamSpawnMode, type Vec, type Whirlpool,
+  BIG_MINE_MAP_MIN, LARGE_SPAWN_MIN, MAP_SIZE, T, idx, inMap, passable, spawnAnchors,
+  type MineSpec, type TeamSpawnMode, type Vec, type Whirlpool,
 } from './types';
 
 // Huom: vain determinististä aritmetiikkaa ja Math.sqrt (ei trigonometriaa tai potensseja),
@@ -23,8 +24,9 @@ export interface GameMap {
   playerBase: Vec; // aukea paikka, josta kuningas aloittaa
   enemyBase: Vec;  // 1 vs. 1: 3x3-linnan keskikohta; 2 vs. 2: vastapuolen ensimmäinen tukikohta
   teamBases?: [Vec, Vec, Vec, Vec]; // 2 vs. 2: [puoli 0, puoli 0, puoli 1, puoli 1]
+  bases?: Vec[];   // FFA: 2–6 pelaajan aloituspaikat järjestyksessä
   sites: BridgeSite[];
-  mines: Vec[];    // 2x2-kaivosten vasemmat yläruudut: ensin aloituspaikkojen viereiset, loput hajallaan
+  mines: MineSpec[]; // 2×2- (ja suurimpien karttojen keskellä 3×3-) kaivosten vasemmat yläruudut: ensin aloituspaikkojen viereiset, loput hajallaan
   whirlpools: Whirlpool[];
   riverKind: RiverKind;
 }
@@ -60,11 +62,13 @@ export function generateMap(
   teams = false,
   size: number = MAP_SIZE,
   teamSpawn: TeamSpawnMode = 'sides',
+  playerCount?: number,
 ): GameMap {
+  const count = playerCount ?? (teams ? 4 : 2);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const rng = new Rng(attempt === 0 ? seed : `${seed}#${attempt}`);
-    const map = build(rng, size, teams, teamSpawn);
-    if (map && isValid(map, size, teams)) return map;
+    const map = build(rng, size, teams, teamSpawn, count);
+    if (map && isValid(map, size, teams, count)) return map;
   }
   throw new Error(`Kartan luonti epäonnistui: ${seed}`);
 }
@@ -125,6 +129,7 @@ interface RiverArm {
   bridgeMinS: number; // kelvollinen väli siltojen sijoittamiselle
   bridgeMaxS: number;
   siteTargets: { s: number; real: boolean }[];
+  avoidS?: number[];  // haarautumiskohdat tällä haaralla, joihin siltaa ei sijoiteta
 }
 
 interface RiverNetwork {
@@ -268,18 +273,180 @@ function makeArm(
 function chooseRiverKind(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode): RiverKind {
   const r = rng.next();
   if (teams && teamSpawn === 'sides' && N < LARGE_SPAWN_MIN) {
-    if (r < 0.55) return 'through';
-    if (r < 0.80) return 'whirlpool';
+    if (r < 0.50) return 'through';
+    if (r < 0.75) return 'whirlpool';
     return 'twin';
   }
-  if (r < 0.45) return 'through';
+  if (N >= LARGE_SPAWN_MIN) {
+    if (r < 0.28) return 'through';
+    if (r < 0.48) return 'branch';
+    if (r < 0.64) return 'whirlpool';
+    if (r < 0.84) return 'branch';
+    return 'twin';
+  }
+  if (r < 0.31) return 'through';
+  if (r < 0.47) return 'branch';
   if (r < 0.65) return 'whirlpool';
-  if (r < 0.83) return 'branch';
+  if (r < 0.84) return 'branch';
   return 'twin';
 }
 
+const ISLAND_MIN_R = 15.2;  // jokikaaren keskilinjan vähimmäisetäisyys keskikaivoksen keskipisteestä
+const CENTER_SAFE_R = 13.5; // jos joki tulee tätä lähemmäs keskustaa, se haarautuu saareksi
+
+function armMinDistTo(arm: RiverArm, p: Vec): number {
+  let best = Infinity;
+  for (let i = 0; i < arm.pts.length; i++) {
+    const d = dist(arm.pts[i].x, arm.pts[i].y, p.x, p.y);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** Luo keskikaivoksen kiertävän kaarevan jokihaaran (saaren reunahaara). */
+function makeIslandArc(
+  rng: Rng,
+  p0: Vec, p3: Vec,
+  center: Vec,
+  outDir: Vec,
+  bow: number,
+  anchors: readonly Vec[],
+  safeAnchorDist: number,
+  startMargin: number,
+  endMargin: number,
+  baseHalfWidth = 1.95,
+): RiverArm {
+  const dx = p3.x - p0.x, dy = p3.y - p0.y;
+  const p1: Vec = { x: p0.x + dx * 0.33 + outDir.x * bow, y: p0.y + dy * 0.33 + outDir.y * bow };
+  const p2: Vec = { x: p0.x + dx * 0.67 + outDir.x * bow, y: p0.y + dy * 0.67 + outDir.y * bow };
+  const arm = makeArm(rng, p0, p1, p2, p3, anchors, 2.8, safeAnchorDist, startMargin, endMargin, baseHalfWidth);
+  // Pidetään kaaren keskilinja varmasti riittävän kaukana keskikaivoksesta, jotta saarelle mahtuu kaivos ja päärakennus.
+  const pts = arm.pts;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let k = 2; k < pts.length - 2; k++) {
+      const p = pts[k];
+      const rx = p.x - center.x, ry = p.y - center.y;
+      const d = Math.sqrt(rx * rx + ry * ry);
+      if (d > 0.01 && d < ISLAND_MIN_R) {
+        const push = ISLAND_MIN_R - d;
+        p.x += (rx / d) * push;
+        p.y += (ry / d) * push;
+      }
+    }
+    for (let k = 2; k < pts.length - 2; k++) {
+      pts[k] = {
+        x: 0.25 * pts[k - 1].x + 0.5 * pts[k].x + 0.25 * pts[k + 1].x,
+        y: 0.25 * pts[k - 1].y + 0.5 * pts[k].y + 0.25 * pts[k + 1].y,
+      };
+    }
+  }
+  // Päivitetään kumulatiivinen kaarenpituus työntämisen jälkeen.
+  let total = 0;
+  arm.s[0] = 0;
+  for (let k = 1; k < pts.length; k++) {
+    total += dist(pts[k - 1].x, pts[k - 1].y, pts[k].x, pts[k].y);
+    arm.s[k] = total;
+  }
+  arm.bridgeMinS = startMargin;
+  arm.bridgeMaxS = Math.max(startMargin + 1, total - endMargin);
+  return arm;
+}
+
+interface OuterEntry {
+  gateIdx: number;
+  arm: RiverArm;
+  fromEnd: boolean;
+  fullSpan: boolean;
+}
+
+/** Lisää isommilla kartoilla (8 porttia) 1–2 sivuhaaraa käyttämättömille porteille olemassa olevista haaroista. */
+function attachTributaries(
+  rng: Rng,
+  gates: readonly Gate[],
+  usedGates: Set<number>,
+  outerEntries: readonly OuterEntry[],
+  allArms: RiverArm[],
+  whirlpools: readonly Whirlpool[],
+  center: Vec | null,
+  anchors: readonly Vec[],
+  N: number,
+  safeAnchor: number,
+  outPad: number,
+  wantCount: number,
+): void {
+  const M = gates.length;
+  if (M !== 8 || wantCount <= 0) return;
+  const scale = N / 96;
+  const entryDepth = 0.16 * N;
+  const unused = shuffle(rng, Array.from({ length: M }, (_, i) => i).filter((i) => !usedGates.has(i)));
+  let added = 0;
+
+  for (const gu of unused) {
+    if (added >= wantCount) break;
+    const adj = outerEntries.filter((e) => (e.gateIdx + 1) % M === gu || (e.gateIdx + M - 1) % M === gu);
+    if (adj.length === 0) continue;
+    const parent = rng.pick(adj);
+    const pArm = parent.arm;
+    const total = pArm.s[pArm.s.length - 1];
+    const minS = parent.fullSpan ? (parent.fromEnd ? total * 0.54 : total * 0.24) : total * 0.36;
+    const maxS = parent.fullSpan ? (parent.fromEnd ? total * 0.76 : total * 0.46) : total * 0.64;
+    if (maxS - minS < 6) continue;
+
+    let chosenTrib: { arm: RiverArm; forkS: number } | null = null;
+    for (let tries = 0; tries < 6; tries++) {
+      const forkS = rng.range(minS, maxS);
+      if (forkS < 18 || total - forkS < 18) continue;
+      if (pArm.avoidS?.some((a) => Math.abs(a - forkS) < 16)) continue;
+      const k = sampleIndexAt(pArm.s, forkS);
+      const forkPt = pArm.pts[k];
+      if (center && dist(forkPt.x, forkPt.y, center.x, center.y) < 23) continue;
+      if (whirlpools.some((wp) => dist(forkPt.x, forkPt.y, wp.x, wp.y) < wp.r + 12)) continue;
+
+      const g = gates[gu];
+      const gOut: Vec = { x: g.pos.x - g.inward.x * outPad, y: g.pos.y - g.inward.y * outPad };
+      const gIn: Vec = { x: g.pos.x + g.inward.x * entryDepth, y: g.pos.y + g.inward.y * entryDepth };
+      const ctrl1: Vec = {
+        x: forkPt.x + (gIn.x - forkPt.x) * 0.45 + rng.range(-3, 3) * scale,
+        y: forkPt.y + (gIn.y - forkPt.y) * 0.45 + rng.range(-3, 3) * scale,
+      };
+      const trib = makeArm(rng, forkPt, ctrl1, gIn, gOut, anchors, 5.5 * scale, safeAnchor, 9.0, outPad + 5, 1.85);
+      const tribSpan = trib.bridgeMaxS - trib.bridgeMinS;
+      if (tribSpan < 10) continue;
+
+      let safe = true;
+      for (let ti = 0; ti < trib.pts.length && safe; ti++) {
+        const pt = trib.pts[ti];
+        const fromFork = trib.s[ti];
+        if (center && dist(pt.x, pt.y, center.x, center.y) < 15.5) { safe = false; break; }
+        if (whirlpools.some((wp) => dist(pt.x, pt.y, wp.x, wp.y) < wp.r + 8.5)) { safe = false; break; }
+        if (fromFork < 9.5) continue;
+        for (const other of allArms) {
+          for (let oi = 0; oi < other.pts.length; oi++) {
+            const op = other.pts[oi];
+            if (other === pArm && Math.abs(other.s[oi] - forkS) < 11) continue;
+            if (dist(pt.x, pt.y, op.x, op.y) < 9.5) { safe = false; break; }
+          }
+          if (!safe) break;
+        }
+      }
+      if (!safe) continue;
+      chosenTrib = { arm: trib, forkS };
+      break;
+    }
+
+    if (chosenTrib) {
+      (pArm.avoidS ??= []).push(chosenTrib.forkS);
+      const tribSpan = chosenTrib.arm.bridgeMaxS - chosenTrib.arm.bridgeMinS;
+      planArmSites(rng, chosenTrib.arm, tribSpan >= 44 ? 2 : 1, -1);
+      allArms.push(chosenTrib.arm);
+      usedGates.add(gu);
+      added++;
+    }
+  }
+}
+
 function buildRiverNetwork(
-  rng: Rng, N: number, anchors: readonly Vec[], teams: boolean, teamSpawn: TeamSpawnMode,
+  rng: Rng, N: number, anchors: readonly Vec[], teams: boolean, teamSpawn: TeamSpawnMode, center: Vec | null,
 ): RiverNetwork | null {
   const MID = N / 2, scale = N / 96;
   const wpScale = clamp(scale, 0.85, 1.25);
@@ -289,6 +456,7 @@ function buildRiverNetwork(
   const entry = (M === 4 ? 0.20 : 0.19) * N;
   const outPad = 4.5;
   const safeAnchor = N <= 72 ? 15.6 : 16.8;
+  const tribWant = N >= 240 ? rng.int(1, 2) : (M === 8 ? 1 : 0);
 
   const gateOut = (g: Gate): Vec => ({
     x: g.pos.x - g.inward.x * outPad,
@@ -299,17 +467,85 @@ function buildRiverNetwork(
     y: g.pos.y + g.inward.y * depth,
   });
 
+  /** Luo 2-haaraisen keskustan saaren joen varrelle (startPt -> center -> endPt). */
+  const buildTwoWayIsland = (
+    startGateIdx: number, endPt: Vec, endCtrl: Vec, endMargin: number, endGateIdx: number | null,
+  ): { armIn: RiverArm; armOut: RiverArm; left: RiverArm; right: RiverArm; arms: RiverArm[]; outer: OuterEntry[] } => {
+    const ga = gates[startGateIdx];
+    let ux = endPt.x - ga.pos.x, uy = endPt.y - ga.pos.y;
+    const ul = Math.sqrt(ux * ux + uy * uy) || 1;
+    ux /= ul; uy /= ul;
+    const nx = -uy, ny = ux;
+    const forkDist = N >= 240 ? 25.5 : 23.5;
+    const forkIn: Vec = { x: center!.x - ux * forkDist, y: center!.y - uy * forkDist };
+    const forkOut: Vec = { x: center!.x + ux * forkDist, y: center!.y + uy * forkDist };
+    const p1In = gateIn(ga, entry * 0.9);
+    const p2In: Vec = { x: forkIn.x + (p1In.x - forkIn.x) * 0.45, y: forkIn.y + (p1In.y - forkIn.y) * 0.45 };
+    const armIn = makeArm(rng, gateOut(ga), p1In, p2In, forkIn, anchors, 7.5 * scale, safeAnchor, outPad + 5.5, 9.5);
+    const p1Out: Vec = { x: forkOut.x + (endCtrl.x - forkOut.x) * 0.45, y: forkOut.y + (endCtrl.y - forkOut.y) * 0.45 };
+    const armOut = makeArm(rng, forkOut, p1Out, endCtrl, endPt, anchors, 7.5 * scale, safeAnchor, 9.5, endMargin);
+    const bow = N >= 240 ? 22.0 : 20.8;
+    const left = makeIslandArc(rng, forkIn, forkOut, center!, { x: nx, y: ny }, bow, anchors, safeAnchor, 9.5, 9.5);
+    const right = makeIslandArc(rng, forkIn, forkOut, center!, { x: -nx, y: -ny }, bow, anchors, safeAnchor, 9.5, 9.5);
+    const outer: OuterEntry[] = [{ gateIdx: startGateIdx, arm: armIn, fromEnd: false, fullSpan: false }];
+    if (endGateIdx !== null) outer.push({ gateIdx: endGateIdx, arm: armOut, fromEnd: true, fullSpan: false });
+    return { armIn, armOut, left, right, arms: [armIn, left, right, armOut], outer };
+  };
+
+  /** Luo 3- tai 4-haaraisen jokiristeyksen keskelle saaren, jonka reunoilla on sillat joka sektorista. */
+  const buildPolyIsland = (
+    chosenIdxs: number[],
+  ): { outerArms: RiverArm[]; ringArms: RiverArm[]; outer: OuterEntry[] } => {
+    const sorted = chosenIdxs.slice().sort((a, b) => a - b);
+    const K = sorted.length;
+    const forkR = K === 3 ? (N >= 240 ? 25.5 : 23.5) : (N >= 240 ? 26.5 : 24.5);
+    const verts: Vec[] = [];
+    const outerArms: RiverArm[] = [];
+    const outer: OuterEntry[] = [];
+    for (const gi of sorted) {
+      const g = gates[gi];
+      const dx = g.pos.x - center!.x, dy = g.pos.y - center!.y;
+      const l = Math.sqrt(dx * dx + dy * dy) || 1;
+      const v: Vec = { x: center!.x + (dx / l) * forkR, y: center!.y + (dy / l) * forkR };
+      verts.push(v);
+      const p1 = gateIn(g, entry * 0.9);
+      const p2: Vec = {
+        x: v.x + (p1.x - v.x) * 0.45 + rng.range(-3.5, 3.5) * scale,
+        y: v.y + (p1.y - v.y) * 0.45 + rng.range(-3.5, 3.5) * scale,
+      };
+      const arm = makeArm(rng, gateOut(g), p1, p2, v, anchors, 7.5 * scale, safeAnchor, outPad + 5, 9.5);
+      outerArms.push(arm);
+      outer.push({ gateIdx: gi, arm, fromEnd: false, fullSpan: false });
+    }
+    const ringArms: RiverArm[] = [];
+    for (let i = 0; i < K; i++) {
+      const va = verts[i], vb = verts[(i + 1) % K];
+      const dx = vb.x - va.x, dy = vb.y - va.y;
+      const dl = Math.sqrt(dx * dx + dy * dy) || 1;
+      // Portit ovat myötäpäivään, joten ulospäin osoittava normaali on (dy/dl, -dx/dl).
+      const outDir: Vec = { x: dy / dl, y: -dx / dl };
+      const midPt: Vec = { x: (va.x + vb.x) * 0.5, y: (va.y + vb.y) * 0.5 };
+      const dm = dist(midPt.x, midPt.y, center!.x, center!.y);
+      const bow = Math.max(4.5, (16.4 - dm) / 0.75);
+      const ring = makeIslandArc(rng, va, vb, center!, outDir, bow, anchors, safeAnchor, 8.8, 8.8);
+      planArmSites(rng, ring, 1, -1);
+      ringArms.push(ring);
+    }
+    return { outerArms, ringArms, outer };
+  };
+
   if (kind === 'through') {
-    let ga: Gate, gb: Gate;
+    let aIdx: number, bIdx: number;
     if (M === 4) {
       const pair = rng.next() < 0.5 ? [0, 2] : [1, 3];
       if (rng.next() < 0.5) pair.reverse();
-      ga = gates[pair[0]]; gb = gates[pair[1]];
+      aIdx = pair[0]; bIdx = pair[1];
     } else {
-      const a = rng.int(0, M - 1);
+      aIdx = rng.int(0, M - 1);
       const step = rng.pick([3, 4, 5] as const);
-      ga = gates[a]; gb = gates[(a + step) % M];
+      bIdx = (aIdx + step) % M;
     }
+    const ga = gates[aIdx], gb = gates[bIdx];
     const dx = gb.pos.x - ga.pos.x, dy = gb.pos.y - ga.pos.y;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
     const px = -dy / len, py = dx / len;
@@ -320,20 +556,97 @@ function buildRiverNetwork(
       rng, gateOut(ga), p1, p2, gateOut(gb),
       anchors, 14 * scale, safeAnchor, outPad + 6, outPad + 6,
     );
+    if (center && armMinDistTo(arm, center) < CENTER_SAFE_R) {
+      const isl = buildTwoWayIsland(aIdx, gateOut(gb), gateIn(gb, entry * 0.9), outPad + 5.5, bIdx);
+      const used = new Set<number>([aIdx, bIdx]);
+      if (M === 8 && rng.next() < 0.55) {
+        attachTributaries(rng, gates, used, isl.outer, isl.arms, [], center, anchors, N, safeAnchor, outPad, tribWant);
+      }
+      planArmSites(rng, isl.left, 1, -1);
+      planArmSites(rng, isl.right, 1, -1);
+      const fakeFirst = rng.next() < 0.5;
+      planArmSites(rng, isl.armIn, 2, fakeFirst ? rng.int(0, 1) : -1);
+      planArmSites(rng, isl.armOut, 2, !fakeFirst ? rng.int(0, 1) : -1);
+      return { riverKind: 'through', arms: isl.arms, whirlpools: [] };
+    }
+    const arms: RiverArm[] = [arm];
+    if (M === 8 && rng.next() < 0.5) {
+      const used = new Set<number>([aIdx, bIdx]);
+      const outer: OuterEntry[] = [
+        { gateIdx: aIdx, arm, fromEnd: false, fullSpan: true },
+        { gateIdx: bIdx, arm, fromEnd: true, fullSpan: true },
+      ];
+      attachTributaries(rng, gates, used, outer, arms, [], center, anchors, N, safeAnchor, outPad, tribWant);
+    }
     planArmSites(rng, arm, 3, rng.int(0, 2));
-    return { riverKind: 'through', arms: [arm], whirlpools: [] };
+    return { riverKind: 'through', arms, whirlpools: [] };
   }
 
   if (kind === 'whirlpool') {
     const doubleWp = rng.next() < 0.35;
     if (!doubleWp) {
-      const ga = gates[rng.int(0, M - 1)];
-      const gb = gates[(gates.indexOf(ga) + M / 2) % M];
+      const aIdx = rng.int(0, M - 1);
+      const ga = gates[aIdx];
+      const gb = gates[(aIdx + M / 2) % M];
       let dx = gb.pos.x - ga.pos.x, dy = gb.pos.y - ga.pos.y;
       const len = Math.sqrt(dx * dx + dy * dy) || 1;
       dx /= len; dy /= len;
       const px = -dy, py = dx;
       const r = rng.range(4.6, 6.2) * wpScale;
+      if (center) {
+        // Isoilla kartoilla pyörrejoki joko pysähtyy ennen keskikaivosta tai kiertää sen saarena ja jatkaa pyörteeseen.
+        if (rng.next() < 0.5) {
+          const past = (N >= 240 ? 25.5 : 23.5) + r * 1.3 + 9.5;
+          const wp: Whirlpool = {
+            x: center.x + dx * past + px * rng.range(-3, 3),
+            y: center.y + dy * past + py * rng.range(-3, 3),
+            r,
+            spin: rng.next() < 0.5 ? 1 : -1,
+          };
+          if (whirlpoolSafe(wp, anchors, N) && dist(wp.x, wp.y, center.x, center.y) > wp.r + 18) {
+            const isl = buildTwoWayIsland(aIdx, { x: wp.x, y: wp.y }, { x: wp.x - dx * 4, y: wp.y - dy * 4 }, wp.r * 1.28 + 3.0, null);
+            const used = new Set<number>([aIdx]);
+            if (M === 8 && rng.next() < 0.5) {
+              attachTributaries(rng, gates, used, isl.outer, isl.arms, [wp], center, anchors, N, safeAnchor, outPad, 1);
+            }
+            planArmSites(rng, isl.left, 1, -1);
+            planArmSites(rng, isl.right, 1, -1);
+            planArmSites(rng, isl.armIn, 2, rng.int(0, 1));
+            return {
+              riverKind: 'whirlpool',
+              arms: isl.arms,
+              whirlpools: [wp],
+              splitAxis: { origin: ga.pos, dir: { x: dx, y: dy } },
+            };
+          }
+        }
+        const depth = rng.range(0.32, 0.365) * N;
+        const wp: Whirlpool = {
+          x: ga.pos.x + dx * depth + px * rng.range(-0.04, 0.04) * N,
+          y: ga.pos.y + dy * depth + py * rng.range(-0.04, 0.04) * N,
+          r,
+          spin: rng.next() < 0.5 ? 1 : -1,
+        };
+        if (!whirlpoolSafe(wp, anchors, N) || dist(wp.x, wp.y, center.x, center.y) < wp.r + 14.5) return null;
+        const p1 = gateIn(ga, depth * 0.45);
+        const p2 = { x: (ga.pos.x + wp.x) * 0.5 + px * rng.range(-4, 4), y: (ga.pos.y + wp.y) * 0.5 + py * rng.range(-4, 4) };
+        const arm = makeArm(
+          rng, gateOut(ga), p1, p2, { x: wp.x, y: wp.y },
+          anchors, 6 * scale, safeAnchor, outPad + 4.5, wp.r * 1.28 + 3.0,
+        );
+        if (armMinDistTo(arm, center) < CENTER_SAFE_R) return null;
+        const arms: RiverArm[] = [arm];
+        if (M === 8 && rng.next() < 0.45) {
+          attachTributaries(rng, gates, new Set([aIdx]), [{ gateIdx: aIdx, arm, fromEnd: false, fullSpan: false }], arms, [wp], center, anchors, N, safeAnchor, outPad, 1);
+        }
+        planArmSites(rng, arm, 3, rng.int(0, 2));
+        return {
+          riverKind: 'whirlpool',
+          arms,
+          whirlpools: [wp],
+          splitAxis: { origin: ga.pos, dir: { x: dx, y: dy } },
+        };
+      }
       const past = rng.range(0.05, 0.10) * N;
       const lat = rng.range(-0.06, 0.06) * N;
       const wp: Whirlpool = {
@@ -349,10 +662,14 @@ function buildRiverNetwork(
         rng, gateOut(ga), p1, p2, { x: wp.x, y: wp.y },
         anchors, 10 * scale, safeAnchor, outPad + 4.5, wp.r * 1.28 + 3.0,
       );
+      const arms: RiverArm[] = [arm];
+      if (M === 8 && rng.next() < 0.45) {
+        attachTributaries(rng, gates, new Set([aIdx]), [{ gateIdx: aIdx, arm, fromEnd: false, fullSpan: false }], arms, [wp], null, anchors, N, safeAnchor, outPad, 1);
+      }
       planArmSites(rng, arm, 3, rng.int(0, 2));
       return {
         riverKind: 'whirlpool',
-        arms: [arm],
+        arms,
         whirlpools: [wp],
         splitAxis: { origin: ga.pos, dir: { x: dx, y: dy } },
       };
@@ -360,7 +677,8 @@ function buildRiverNetwork(
 
     // Kaksoispyörre: kaksi lyhyempää jokea vastakkaisilta porteilta ja maareitti niiden välistä.
     const aIdx = M === 4 ? (rng.next() < 0.5 ? 0 : 1) : rng.int(0, 3);
-    const ga = gates[aIdx], gb = gates[aIdx + M / 2];
+    const bIdx = aIdx + M / 2;
+    const ga = gates[aIdx], gb = gates[bIdx];
     const dAxisX = gb.pos.x - ga.pos.x, dAxisY = gb.pos.y - ga.pos.y;
     const axisLen = Math.sqrt(dAxisX * dAxisX + dAxisY * dAxisY) || 1;
     const adx = dAxisX / axisLen, ady = dAxisY / axisLen;
@@ -389,6 +707,7 @@ function buildRiverNetwork(
     };
     if (!whirlpoolSafe(wp1, anchors, N) || !whirlpoolSafe(wp2, anchors, N)) return null;
     if (dist(wp1.x, wp1.y, wp2.x, wp2.y) < (wp1.r + wp2.r) * 1.35 + 7.5) return null;
+    if (center && (dist(wp1.x, wp1.y, center.x, center.y) < wp1.r + 14 || dist(wp2.x, wp2.y, center.x, center.y) < wp2.r + 14)) return null;
 
     const arm1 = makeArm(
       rng, gateOut(ga), gateIn(ga, depth * 0.45),
@@ -400,26 +719,80 @@ function buildRiverNetwork(
       { x: (gb.pos.x + wp2.x) * 0.5, y: (gb.pos.y + wp2.y) * 0.5 }, { x: wp2.x, y: wp2.y },
       anchors, 4.5 * scale, safeAnchor, outPad + 4.0, wp2.r * 1.28 + 2.4,
     );
+    const arms: RiverArm[] = [arm1, arm2];
+    if (M === 8 && rng.next() < 0.45) {
+      attachTributaries(
+        rng, gates, new Set([aIdx, bIdx]),
+        [{ gateIdx: aIdx, arm: arm1, fromEnd: false, fullSpan: false }, { gateIdx: bIdx, arm: arm2, fromEnd: false, fullSpan: false }],
+        arms, [wp1, wp2], center, anchors, N, safeAnchor, outPad, 1,
+      );
+    }
     const fakeArm = rng.int(0, 1);
     planArmSites(rng, arm1, 2, fakeArm === 0 ? rng.int(0, 1) : -1);
     planArmSites(rng, arm2, 2, fakeArm === 1 ? rng.int(0, 1) : -1);
     return {
       riverKind: 'whirlpool',
-      arms: [arm1, arm2],
+      arms,
       whirlpools: [wp1, wp2],
       splitAxis: { origin: ga.pos, dir: { x: adx, y: ady } },
     };
   }
 
   if (kind === 'branch') {
-    let chosen: Gate[];
+    let chosenIdxs: number[];
     if (M === 4) {
       const drop = rng.int(0, 3);
-      chosen = gates.filter((_, i) => i !== drop);
+      chosenIdxs = [0, 1, 2, 3].filter((i) => i !== drop);
     } else {
       const a = rng.int(0, M - 1);
-      chosen = [gates[a], gates[(a + 3) % M], gates[(a + 6) % M]];
+      chosenIdxs = [a, (a + 3) % M, (a + 6) % M];
     }
+    if (center) {
+      // Hyvin suurilla ja massiivisilla kartoilla 3-haarainen joki joko kiertää keskikaivoksen saarena tai haarautuu siitä sivussa.
+      if (rng.next() < 0.65) {
+        const poly = buildPolyIsland(chosenIdxs);
+        const allArms = [...poly.outerArms, ...poly.ringArms];
+        attachTributaries(rng, gates, new Set(chosenIdxs), poly.outer, allArms, [], center, anchors, N, safeAnchor, outPad, tribWant);
+        const fakeArmIdx = rng.int(0, poly.outerArms.length - 1);
+        poly.outerArms.forEach((arm, idxArm) => {
+          if (idxArm === fakeArmIdx) planArmSites(rng, arm, 2, rng.int(0, 1));
+          else planArmSites(rng, arm, 1, -1);
+        });
+        return { riverKind: 'branch', arms: allArms, whirlpools: [] };
+      }
+      // Haara sivussa keskikaivoksesta: keskikaivos jää kuivalle maalle.
+      const gLead = gates[chosenIdxs[rng.int(0, chosenIdxs.length - 1)]];
+      let ox = gLead.pos.x - center.x, oy = gLead.pos.y - center.y;
+      const ol = Math.sqrt(ox * ox + oy * oy) || 1;
+      ox /= ol; oy /= ol;
+      const offDist = rng.range(24, 32);
+      const junction: Vec = { x: center.x + ox * offDist, y: center.y + oy * offDist };
+      if (anchors.some((a) => dist(a.x, a.y, junction.x, junction.y) < safeAnchor + 5)) return null;
+      const outer: OuterEntry[] = [];
+      const arms = chosenIdxs.map((gi) => {
+        const g = gates[gi];
+        const p1 = gateIn(g, entry);
+        const p2 = {
+          x: junction.x + (p1.x - junction.x) * 0.45 + rng.range(-3.5, 3.5) * scale,
+          y: junction.y + (p1.y - junction.y) * 0.45 + rng.range(-3.5, 3.5) * scale,
+        };
+        const arm = makeArm(rng, gateOut(g), p1, p2, junction, anchors, 7 * scale, safeAnchor, outPad + 5, Math.max(8, 9.5 * scale));
+        outer.push({ gateIdx: gi, arm, fromEnd: false, fullSpan: false });
+        return arm;
+      });
+      if (arms.some((arm) => armMinDistTo(arm, center) < CENTER_SAFE_R)) return null;
+      const allArms = [...arms];
+      attachTributaries(rng, gates, new Set(chosenIdxs), outer, allArms, [], center, anchors, N, safeAnchor, outPad, tribWant);
+      const fakeArmIdx = rng.int(0, 2);
+      const extraRealArm = (fakeArmIdx + rng.int(1, 2)) % 3;
+      arms.forEach((arm, idxArm) => {
+        if (idxArm === fakeArmIdx) planArmSites(rng, arm, 2, rng.int(0, 1));
+        else if (idxArm === extraRealArm) planArmSites(rng, arm, 2, -1);
+        else planArmSites(rng, arm, 1, -1);
+      });
+      return { riverKind: 'branch', arms: allArms, whirlpools: [] };
+    }
+
     const jx = MID + rng.range(-0.07 * N, 0.07 * N);
     const jy = MID + rng.range(-0.07 * N, 0.07 * N);
     const junction = { x: jx, y: jy };
@@ -437,14 +810,22 @@ function buildRiverNetwork(
         endClear = wp.r * 1.35 + 3.8 * scale;
       }
     }
-    const arms = chosen.map((g) => {
+    const outer: OuterEntry[] = [];
+    const arms = chosenIdxs.map((gi) => {
+      const g = gates[gi];
       const p1 = gateIn(g, entry);
       const p2 = {
         x: jx + (p1.x - jx) * 0.45 + rng.range(-4, 4) * scale,
         y: jy + (p1.y - jy) * 0.45 + rng.range(-4, 4) * scale,
       };
-      return makeArm(rng, gateOut(g), p1, p2, junction, anchors, 8 * scale, safeAnchor, outPad + 5, endClear);
+      const arm = makeArm(rng, gateOut(g), p1, p2, junction, anchors, 8 * scale, safeAnchor, outPad + 5, endClear);
+      outer.push({ gateIdx: gi, arm, fromEnd: false, fullSpan: false });
+      return arm;
     });
+    const allArms = [...arms];
+    if (M === 8) {
+      attachTributaries(rng, gates, new Set(chosenIdxs), outer, allArms, whirlpools, null, anchors, N, safeAnchor, outPad, tribWant);
+    }
     const fakeArmIdx = rng.int(0, 2);
     const extraRealArm = N >= LARGE_SPAWN_MIN ? (fakeArmIdx + rng.int(1, 2)) % 3 : -1;
     arms.forEach((arm, idxArm) => {
@@ -452,16 +833,30 @@ function buildRiverNetwork(
       else if (idxArm === extraRealArm) planArmSites(rng, arm, 2, -1);
       else planArmSites(rng, arm, 1, -1);
     });
-    return { riverKind: 'branch', arms, whirlpools };
+    return { riverKind: 'branch', arms: allArms, whirlpools };
   }
 
   // kind === 'twin'
   const allowCross = !(teams && teamSpawn === 'sides' && N < LARGE_SPAWN_MIN);
   const cross = allowCross && rng.next() < 0.55;
   if (cross) {
-    const chosen = M === 4
-      ? gates
-      : (rng.next() < 0.5 ? [gates[0], gates[2], gates[4], gates[6]] : [gates[1], gates[3], gates[5], gates[7]]);
+    const chosenIdxs = M === 4
+      ? [0, 1, 2, 3]
+      : (rng.next() < 0.5 ? [0, 2, 4, 6] : [1, 3, 5, 7]);
+    if (center) {
+      const poly = buildPolyIsland(chosenIdxs);
+      const allArms = [...poly.outerArms, ...poly.ringArms];
+      if (N >= 240 && rng.next() < 0.6) {
+        attachTributaries(rng, gates, new Set(chosenIdxs), poly.outer, allArms, [], center, anchors, N, safeAnchor, outPad, 1);
+      }
+      const fakeArmIdx = rng.int(0, poly.outerArms.length - 1);
+      poly.outerArms.forEach((arm, idxArm) => {
+        if (idxArm === fakeArmIdx) planArmSites(rng, arm, 2, rng.int(0, 1));
+        else planArmSites(rng, arm, 1, -1);
+      });
+      return { riverKind: 'twin', arms: allArms, whirlpools: [] };
+    }
+    const chosen = chosenIdxs.map((i) => gates[i]);
     const wp: Whirlpool = {
       x: MID + rng.range(-0.05 * N, 0.05 * N),
       y: MID + rng.range(-0.05 * N, 0.05 * N),
@@ -491,9 +886,8 @@ function buildRiverNetwork(
   // Kaksi erillistä / rinnakkaista jokea
   if (M === 8) {
     const vertical = rng.next() < 0.5;
-    const [a0, b0, a1, b1] = vertical
-      ? [gates[0], gates[5], gates[1], gates[4]]
-      : [gates[7], gates[2], gates[6], gates[3]];
+    const [a0i, b0i, a1i, b1i] = vertical ? [0, 5, 1, 4] : [7, 2, 6, 3];
+    const [a0, b0, a1, b1] = [gates[a0i], gates[b0i], gates[a1i], gates[b1i]];
     const arm0 = makeArm(
       rng, gateOut(a0), gateIn(a0, entry * 1.3), gateIn(b0, entry * 1.3), gateOut(b0),
       anchors, 6 * scale, safeAnchor, outPad + 6, outPad + 6,
@@ -502,10 +896,20 @@ function buildRiverNetwork(
       rng, gateOut(a1), gateIn(a1, entry * 1.3), gateIn(b1, entry * 1.3), gateOut(b1),
       anchors, 6 * scale, safeAnchor, outPad + 6, outPad + 6,
     );
+    const arms: RiverArm[] = [arm0, arm1];
+    if (rng.next() < 0.5) {
+      const outer: OuterEntry[] = [
+        { gateIdx: a0i, arm: arm0, fromEnd: false, fullSpan: true },
+        { gateIdx: b0i, arm: arm0, fromEnd: true, fullSpan: true },
+        { gateIdx: a1i, arm: arm1, fromEnd: false, fullSpan: true },
+        { gateIdx: b1i, arm: arm1, fromEnd: true, fullSpan: true },
+      ];
+      attachTributaries(rng, gates, new Set([a0i, b0i, a1i, b1i]), outer, arms, [], center, anchors, N, safeAnchor, outPad, 1);
+    }
     const fakeArm = rng.int(0, 1);
     planArmSites(rng, arm0, 2, fakeArm === 0 ? rng.int(0, 1) : -1);
     planArmSites(rng, arm1, 2, fakeArm === 1 ? rng.int(0, 1) : -1);
-    return { riverKind: 'twin', arms: [arm0, arm1], whirlpools: [] };
+    return { riverKind: 'twin', arms, whirlpools: [] };
   }
 
   // 4-ankkurikartta: joko kaksi rinnakkaista suoraa jokea (2v2 sides vaatii tämän) tai kulmakaaret
@@ -582,9 +986,13 @@ function planArmSites(rng: Rng, arm: RiverArm, count: number, fakeIndex: number)
   for (let i = 0; i < count; i++) {
     const mid = arm.bridgeMinS + span * fracs[i];
     let best = mid, bestScore = Infinity;
-    for (let tries = 0; tries < 8; tries++) {
-      const cand = clamp(mid + rng.range(-jitter, jitter), arm.bridgeMinS, arm.bridgeMaxS);
+    const avoid = arm.avoidS ?? [];
+    const maxTries = avoid.length > 0 ? 12 : 8;
+    for (let tries = 0; tries < maxTries; tries++) {
+      const spread = tries < 8 ? jitter : Math.max(jitter, Math.min(14, span * 0.28));
+      const cand = clamp(mid + rng.range(-spread, spread), arm.bridgeMinS, arm.bridgeMaxS);
       if (arm.siteTargets.some((o) => Math.abs(o.s - cand) < 7.8)) continue;
+      if (avoid.some((a) => Math.abs(a - cand) < 9.5)) continue;
       const t0 = tangentAt(cand);
       const tPrev = tangentAt(Math.max(0, cand - 4));
       const tNext = tangentAt(Math.min(arm.s[arm.s.length - 1], cand + 4));
@@ -686,6 +1094,7 @@ function assignBases(
   N: number,
   teams: boolean,
   teamSpawn: TeamSpawnMode,
+  count: number,
 ): { bases: Vec[]; compId: Int32Array } | null {
   const N2 = N * N, scale = N / 96;
   const compId = new Int32Array(N2).fill(-1);
@@ -702,7 +1111,7 @@ function assignBases(
     }
   }
 
-  const minEdge = teams && N < 96 ? Math.min(10, Math.round(10 * scale)) : 10;
+  const minEdge = (teams || count > 2) && N < 96 ? Math.min(10, Math.round(10 * scale)) : 10;
   const jitterAmp = N <= 72 ? 1.5 : 2;
   const dryAnchors: { base: Vec; comp: number }[] = [];
 
@@ -725,9 +1134,9 @@ function assignBases(
   }
 
   if (!teams) {
-    if (dryAnchors.length < 2) return null;
+    if (dryAnchors.length < count) return null;
     const shuffled = shuffle(rng, dryAnchors);
-    return { bases: [shuffled[0].base, shuffled[1].base], compId };
+    return { bases: shuffled.slice(0, count).map((x) => x.base), compId };
   }
 
   if (dryAnchors.length < 4) return null;
@@ -781,6 +1190,7 @@ function extractBridges(
   compId: Int32Array,
   N: number,
   teams: boolean,
+  center: Vec | null,
 ): BridgeSite[] | null {
   const sites: BridgeSite[] = [];
   const usedTiles = new Set<number>();
@@ -824,6 +1234,7 @@ function extractBridges(
       for (const e of [near, far]) {
         if (bases.some((bs) => dist(bs.x, bs.y, e.x, e.y) < BASE_CLEAR + 1)) return null;
         if (network.whirlpools.some((wp) => dist(wp.x, wp.y, e.x, e.y) <= wp.r * 1.3 + 2)) return null;
+        if (center && dist(center.x, center.y, e.x, e.y) < 8.8) return null;
       }
 
       const spanReach = Math.max(dist(c.x, c.y, near.x, near.y), dist(c.x, c.y, far.x, far.y)) + 0.5;
@@ -925,37 +1336,52 @@ function localBridgeWorks(
 
 // ---- Kartan kokoaminen ----
 
-function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode): GameMap | null {
+function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, count: number): GameMap | null {
   const N2 = N * N, MID = N / 2;
   const anchors = spawnAnchors(N);
+  const centerMine = N >= BIG_MINE_MAP_MIN
+    ? { x: Math.floor(MID - 1.5) + rng.int(-2, 2), y: Math.floor(MID - 1.5) + rng.int(-2, 2) }
+    : null;
+  const centerPt = centerMine ? { x: centerMine.x + 1.5, y: centerMine.y + 1.5 } : null;
 
-  const network = buildRiverNetwork(rng, N, anchors, teams, teamSpawn);
+  const network = buildRiverNetwork(rng, N, anchors, teams, teamSpawn, centerPt);
   if (!network) return null;
 
   const { riverDist, terrain } = rasterizeWater(rng, network, N);
 
-  const assigned = assignBases(rng, terrain, riverDist, network, anchors, N, teams, teamSpawn);
+  if (centerPt) {
+    // Keskikaivoksella ja sen viereisellä päärakennuksella pitää olla riittävästi kuivaa maata (tai saarta).
+    const cx0 = Math.max(0, Math.floor(centerPt.x - 8)), cx1 = Math.min(N - 1, Math.ceil(centerPt.x + 8));
+    const cy0 = Math.max(0, Math.floor(centerPt.y - 8)), cy1 = Math.min(N - 1, Math.ceil(centerPt.y + 8));
+    for (let y = cy0; y <= cy1; y++) for (let x = cx0; x <= cx1; x++) {
+      if (dist(x + 0.5, y + 0.5, centerPt.x, centerPt.y) <= 7.8 && terrain[idx(x, y, N)] === T.WATER) return null;
+    }
+  }
+
+  const assigned = assignBases(rng, terrain, riverDist, network, anchors, N, teams, teamSpawn, count);
   if (!assigned) return null;
   const { bases, compId } = assigned;
 
-  const sites = extractBridges(terrain, network, bases, compId, N, teams);
+  const sites = extractBridges(terrain, network, bases, compId, N, teams, centerPt);
   if (!sites) return null;
 
-  // Tarkistetaan heti ennen raskasta maastogenerointia, että oikeat sillat yhdistävät kaikki tukikohdat ja siltapaikat.
+  // Tarkistetaan heti ennen raskasta maastogenerointia, että oikeat sillat yhdistävät kaikki tukikohdat, siltapaikat ja keskikaivoksen.
   {
     const preview = terrain.slice();
     for (const s of sites) if (s.real) for (const i of s.tiles) preview[i] = T.BRIDGE;
     const reach = flood(preview, tileOf(bases[0], N), passable, N);
     if (bases.some((b) => !reach[tileOf(b, N)])) return null;
     if (sites.some((s) => !reach[tileOf(s.near, N)] || !reach[tileOf(s.far, N)])) return null;
+    if (centerPt && !reach[tileOf(centerPt, N)]) return null;
   }
 
-  // Tukikohtien ja siltojen ympäristö pidetään aukeana.
+  // Tukikohtien, siltojen ja keskikaivoksen ympäristö pidetään aukeana.
   const ragged = gradientNoise(rng, 5);
   const open = new Uint8Array(N2);
   const ends = sites.flatMap((s) => [s.near, s.far]);
   for (const b of bases) markOpenDisc(open, ragged, b, BASE_CLEAR, 1, N);
   for (const e of ends) markOpenDisc(open, ragged, e, SITE_CLEAR, 0.7, N);
+  if (centerPt) markOpenDisc(open, ragged, centerPt, 7.2, 0.5, N);
 
   addLakes(rng, terrain, riverDist, open, N);
   addWilds(rng, terrain, riverDist, open, N);
@@ -1022,15 +1448,23 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode): G
     }
   }
 
+  // Raivataan polku myös keskikaivokselle sen maakomponentin poluista / silloista.
+  if (centerPt) {
+    const ct = tileOf(centerPt, N);
+    const cf = allFields.find((f) => f[ct] !== Infinity);
+    if (!cf) return null;
+    carve(terrain, trail, cf, ct, winding, N);
+  }
+
   // 1 vs. 1: 3x3-linna vihollisen tukikohtaan ennen kaivoksia, kyliä ja umpiperiä.
-  if (!teams) {
+  if (!teams && count === 2) {
     const ex = Math.floor(bases[1].x), ey = Math.floor(bases[1].y);
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       terrain[idx(ex + dx, ey + dy, N)] = T.KEEP;
     }
   }
 
-  const mines: Vec[] = [];
+  const mines: MineSpec[] = [];
   for (const b of bases) {
     let dx = MID - b.x, dy = MID - b.y;
     const l = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -1039,6 +1473,26 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode): G
     if (!m) return null;
     mines.push(m);
     putMine(terrain, m, N);
+  }
+
+  if (centerMine) {
+    for (let dy = -1; dy <= BIG_MINE_SIZE; dy++) for (let dx = -1; dx <= BIG_MINE_SIZE; dx++) {
+      const tx = centerMine.x + dx, ty = centerMine.y + dy;
+      if (!inMap(tx, ty, N)) return null;
+      const t = idx(tx, ty, N);
+      if (terrain[t] === T.WATER || terrain[t] === T.KEEP || terrain[t] === T.MINE) return null;
+      terrain[t] = T.GRASS;
+    }
+    const bigSpec: MineSpec = {
+      x: centerMine.x,
+      y: centerMine.y,
+      size: BIG_MINE_SIZE,
+      gold: BIG_MINE_GOLD,
+      maxWorkers: BIG_MINE_WORKERS,
+      big: true,
+    };
+    mines.push(bigSpec);
+    putMine(terrain, bigSpec, N);
   }
 
   // Kylät parille edustavalle alueelle (tiimien puolilta); varakierros kaikilla komponenteilla, jos tyhjä.
@@ -1076,6 +1530,7 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode): G
     terrain,
     playerBase: bases[0],
     enemyBase: bases[1],
+    ...(count > 2 ? { bases } : {}),
     sites,
     mines,
     whirlpools: network.whirlpools,
@@ -1085,8 +1540,9 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode): G
 
 // ---- Kaivokset ja aloituspaikan metsä ----
 
-const putMine = (terrain: Uint8Array, m: Vec, N: number): void => {
-  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) terrain[idx(m.x + dx, m.y + dy, N)] = T.MINE;
+const putMine = (terrain: Uint8Array, m: MineSpec, N: number): void => {
+  const s = m.size ?? MINE_SIZE;
+  for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) terrain[idx(m.x + dx, m.y + dy, N)] = T.MINE;
 };
 
 /** Kotikaivos, joka pysyy varmasti kartan sisällä, kuivalla maalla ja erossa siltojen päistä. */
@@ -1150,7 +1606,7 @@ function addHomeWoods(
 /** Hajallaan olevat kaivokset. Jokaisen ympärille raivataan aukea, joka yltää valmiiksi saavutettavaan maahan. */
 function addMines(
   rng: Rng, terrain: Uint8Array, riverDist: Float32Array,
-  bases: readonly Vec[], sites: readonly BridgeSite[], mines: Vec[], N: number,
+  bases: readonly Vec[], sites: readonly BridgeSite[], mines: MineSpec[], N: number,
 ): boolean {
   const scale = N / 96, areaScale = (N * N) / (96 * 96);
   const g0 = groundBy(terrain, bases[0], N);
@@ -1695,10 +2151,11 @@ function groundBy(terrain: Uint8Array, base: Vec, N: number): number {
   return -1;
 }
 
-function isValid(map: GameMap, N: number, teams: boolean): boolean {
+function isValid(map: GameMap, N: number, teams: boolean, count: number): boolean {
   const { terrain, sites, mines, whirlpools } = map;
-  const bases = map.teamBases ? [...map.teamBases] : [map.playerBase, map.enemyBase];
+  const bases = map.bases ?? (map.teamBases ? [...map.teamBases] : [map.playerBase, map.enemyBase]);
   if (teams && !map.teamBases) return false;
+  if (bases.length !== count) return false;
 
   const realCount = sites.filter((s) => s.real).length;
   if (realCount < 2 || sites.length - realCount < 1) return false;
@@ -1719,16 +2176,38 @@ function isValid(map: GameMap, N: number, teams: boolean): boolean {
   }
   if (villages < 3) return false;
   for (const m of mines) {
-    for (let dy = -1; dy <= 2; dy++) for (let dx = -1; dx <= 2; dx++) {
+    const s = m.size ?? MINE_SIZE;
+    for (let dy = -1; dy <= s; dy++) for (let dx = -1; dx <= s; dx++) {
       const x = m.x + dx, y = m.y + dy;
       if (!inMap(x, y, N)) return false;
       const t = idx(x, y, N);
-      if (dx >= 0 && dy >= 0 && dx <= 1 && dy <= 1) {
+      if (dx >= 0 && dy >= 0 && dx < s && dy < s) {
         if (terrain[t] !== T.MINE) return false;
       } else if (!all[t] || terrain[t] !== T.GRASS) {
         return false;
       }
     }
+  }
+
+  if (N >= BIG_MINE_MAP_MIN) {
+    const big = mines.find((m) => m.big);
+    if (!big || big.size !== BIG_MINE_SIZE || big.gold !== BIG_MINE_GOLD || big.maxWorkers !== BIG_MINE_WORKERS) return false;
+    const cx = big.x + BIG_MINE_SIZE / 2, cy = big.y + BIG_MINE_SIZE / 2;
+    if (dist(cx, cy, N / 2, N / 2) > 10) return false;
+    // Varmistetaan, että keskustan ison kaivoksen viereen (myös saarella) mahtuu vähintään yksi 3×3-päärakennus.
+    let fitsMain = false;
+    for (let y = Math.max(1, big.y - 6); y <= Math.min(N - 4, big.y + 6) && !fitsMain; y++) {
+      for (let x = Math.max(1, big.x - 6); x <= Math.min(N - 4, big.x + 6) && !fitsMain; x++) {
+        if (dist(x + 1.5, y + 1.5, cx, cy) > 8.5) continue;
+        let ok = true;
+        for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) {
+          const t = idx(x + dx, y + dy, N);
+          if (terrain[t] !== T.GRASS || !all[t]) ok = false;
+        }
+        if (ok) fitsMain = true;
+      }
+    }
+    if (!fitsMain) return false;
   }
 
   // Jokaisella aloituspaikalla on vähintään 10 saavutettavaa metsäruutua lähellä.
@@ -1769,7 +2248,7 @@ function isValid(map: GameMap, N: number, teams: boolean): boolean {
   // Tukikohtien (BASE_CLEAR) ja siltojen päiden (SITE_CLEAR) aukeat.
   for (let bi = 0; bi < bases.length; bi++) {
     const b = bases[bi];
-    const allowKeep = !teams && bi === 1;
+    const allowKeep = !teams && count === 2 && bi === 1;
     const x0 = Math.max(0, Math.floor(b.x - BASE_CLEAR - 1));
     const x1 = Math.min(N - 1, Math.ceil(b.x + BASE_CLEAR + 1));
     const y0 = Math.max(0, Math.floor(b.y - BASE_CLEAR - 1));

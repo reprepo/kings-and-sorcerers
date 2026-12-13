@@ -2,10 +2,10 @@
 import { ViewDecoder, unpack } from './codec';
 import {
   CLOSE, FRAME, LIMITS, PROTOCOL_VERSION, WS_PATH, parseServerMessage,
-  type AiLevel, type ClientMessage, type MatchEnd, type MatchStatus, type Mode, type RoomView,
+  type AiLevel, type ClientMessage, type EliminatedNotice, type MatchEnd, type MatchStatus, type Mode, type RoomView, type StartPlayer,
 } from './protocol';
 import { RemoteGame } from './remote-game';
-import type { Chart, Faction, MapSizeKey, RevealView, TeamSpawnMode } from '../sim/types';
+import type { Chart, Faction, MapSizeKey, RevealView, SpectatorMode, SpectatorSettings, TeamSpawnMode } from '../sim/types';
 
 export { RemoteGame } from './remote-game';
 
@@ -22,7 +22,10 @@ export interface LobbyState {
   room: RoomView | null;       // null = ei huoneessa
   game: RemoteGame | null;     // käynnissä oleva tai viimeksi päättynyt ottelu. Uusi ottelu = uusi olio
   status: MatchStatus | null;  // tauko ja puuttuvat pelaajat
+  eliminated: EliminatedNotice | null; // putoaminen kesken FFA-ottelun
   end: MatchEnd | null;        // ottelun tulos
+  matchPlayers: readonly StartPlayer[] | null;
+  spectatorAllowed: SpectatorSettings | null;
   chat: readonly ChatLine[];
   error: string | null;        // viimeisin virhe suomeksi pelaajalle näytettäväksi
 }
@@ -38,7 +41,7 @@ export interface SocketLike {
 export type SocketFactory = (first: ClientMessage) => SocketLike;
 export interface LobbyOptions { url?: string; store?: TokenStore | null; connect?: SocketFactory }
 
-const EMPTY: LobbyState = { connection: 'off', room: null, game: null, status: null, end: null, chat: [], error: null };
+const EMPTY: LobbyState = { connection: 'off', room: null, game: null, status: null, eliminated: null, end: null, matchPlayers: null, spectatorAllowed: null, chat: [], error: null };
 const defaultUrl = (): string => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}`;
 const defaultStore = (): TokenStore | null => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
@@ -55,7 +58,7 @@ export class LobbyClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private decoder = new ViewDecoder();
-  private starting: { match: number; seat: number; speed: number } | null = null;
+  private starting: { match: number; seat: number; speed: number; players?: StartPlayer[]; spectator?: SpectatorSettings } | null = null;
   private match = 0;
   private nextChat = 1;
 
@@ -103,6 +106,7 @@ export class LobbyClient {
   setSpeed(speed: number): void { this.send({ t: 'speed', speed }); }
   setMapSize(mapSize: MapSizeKey): void { this.send({ t: 'mapSize', mapSize }); }
   setTeamSpawn(teamSpawn: TeamSpawnMode): void { this.send({ t: 'teamSpawn', teamSpawn }); }
+  setSpectator(spectator: SpectatorSettings): void { this.send({ t: 'spectator', spectator }); }
   setSeed(seed: string): void { this.send({ t: 'seed', seed: seed.slice(0, LIMITS.seed) }); }
   setMode(mode: Mode): void { this.send({ t: 'mode', mode }); }
   setAi(seat: number, level: AiLevel, faction: Faction): void { this.send({ t: 'setSeat', seat, use: 'ai', level, faction }); }
@@ -113,6 +117,7 @@ export class LobbyClient {
   pause(): void { this.send({ t: 'pause' }); }
   unpause(): void { this.send({ t: 'resume' }); }
   resign(): void { this.send({ t: 'resign' }); }
+  setSpectate(mode: SpectatorMode, target?: number): void { this.send({ t: 'spectate', mode, ...(target !== undefined ? { target } : {}) }); }
 
   /** Sulkee yhteyden, mutta paikka säilyy hetken: resume() palaa siihen. */
   close(): void {
@@ -207,7 +212,8 @@ export class LobbyClient {
       case 'chat': this.set({ chat: [...this.now.chat, { id: this.nextChat++, seat: m.seat, name: m.name, text: m.text }].slice(-CHAT_KEPT) }); break;
       case 'letter': game?.setLetter(m.unitId, m.letter); break;
       case 'forged': game?.onForged?.(m.unitId, m.what, m.result); break;
-      case 'over': game?.finish(m.end); this.set({ end: m.end, status: null }); break;
+      case 'eliminated': this.set({ eliminated: { reason: m.reason, by: m.by, allowed: m.allowed }, spectatorAllowed: m.allowed }); break;
+      case 'over': game?.finish(m.end); this.set({ end: m.end, eliminated: null, status: null }); break;
     }
   }
   private bytes(data: Uint8Array): void {
@@ -216,8 +222,14 @@ export class LobbyClient {
       case FRAME.full: {
         this.decoder = new ViewDecoder();
         const view = this.decoder.decode(body), s = this.starting!;
-        if (game && this.match === s.match) game.push(view); // sama ottelu jatkuu katkoksen jälkeen
-        else { this.match = s.match; this.set({ game: new RemoteGame(view, s.seat, s.speed, (m) => this.send(m)), end: null }); }
+        if (game && this.match === s.match) game.replace(view); // sama ottelu jatkuu katkoksen tai katsojatilan vaihdon jälkeen
+        else {
+          this.match = s.match;
+          this.set({
+            game: new RemoteGame(view, s.seat, s.speed, (m) => this.send(m)),
+            end: null, eliminated: null, matchPlayers: s.players ?? null, spectatorAllowed: s.spectator ?? null,
+          });
+        }
         break;
       }
       case FRAME.delta: { const view = this.decoder.decode(body); game?.push(view); break; }

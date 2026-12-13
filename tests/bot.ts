@@ -54,6 +54,20 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     }
     return best;
   };
+  const realPath = findPath(m.terrain, base, foeBase);
+  const crossed = m.sites
+    .filter((s) => s.real)
+    .map((s) => ({ s, at: realPath.findIndex((t) => s.tiles.includes(t)) }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at);
+  const attackPoints: Vec[] = [];
+  for (const { s, at } of crossed) {
+    const prev = realPath[Math.max(0, at - 4)]!;
+    const ep = { x: (prev % MAP_SIZE) + 0.5, y: Math.floor(prev / MAP_SIZE) + 0.5 };
+    const forward = gap(ep, s.near) <= gap(ep, s.far);
+    attackPoints.push(...(forward ? [s.near, s.far] : [s.far, s.near]));
+  }
+  attackPoints.push(foeBase);
   const home = spot('main', base, (c) => 3 * Math.abs(gap(c, mine) - 5.5))!;
   const mid = { x: home.x + 1.5, y: home.y + 1.5 };
   const towards = (k: number): Vec => ({ x: mid.x + (foeBase.x - mid.x) * k, y: mid.y + (foeBase.y - mid.y) * k });
@@ -186,8 +200,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     const ready = here.filter((u) => u.state === 'idle');
     if (plan.attack && foodOf(ready) >= plan.army) {
       stats.attacks++;
-      const bridge = m.sites.find((s) => s.real)!;
-      g.command({ unitIds: ready.map((u) => u.id), kind: 'attack', points: [...(side === 0 ? [bridge.near, bridge.far] : [bridge.far, bridge.near]), foeBase], strength: 1, returnHome: false });
+      g.command({ unitIds: ready.map((u) => u.id), kind: 'attack', points: attackPoints, strength: 1, returnHome: false });
     }
     // Kauan kuulumattomista kysytään kerran.
     const silent = troops.filter((u) => !u.live && !u.awaiting && v.tick - u.seenAt > 90 * TPS && !asked.has(`${u.id}/${u.seenAt}`));

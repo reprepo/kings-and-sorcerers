@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, MINE_GOLD, MINE_WORKERS, QUEUE_MAX, TRAINING } from '../src/sim/data';
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, BUILDINGS, MINE_GOLD, MINE_WORKERS, QUEUE_MAX, TRAINING } from '../src/sim/data';
 import { syncHoldings } from '../src/sim/belief';
 import { cancelTrain, train } from '../src/sim/buildings';
 import { TREE_WOOD } from '../src/sim/workers';
@@ -82,6 +82,27 @@ describe('kulta ja puu', () => {
     a.command({ unitIds: [us[0].id], kind: 'gather', points: [p(20.5, 15.5)] });
     expect(us[0].gather).toBeNull();
     expect(a.texts()).toContain('Kultakaivos on tyhjä.');
+  });
+
+  it('iso 3×3-kultakaivos sisältää 20 000 kultaa, mahtuu 8 työläistä ja toimii kaikista 9 ruudusta', () => {
+    const bigMine = { x: 20, y: 14, size: BIG_MINE_SIZE, gold: BIG_MINE_GOLD, maxWorkers: BIG_MINE_WORKERS, big: true };
+    const a = arena('true', undefined, undefined, { mines: [bigMine] });
+    expect(a.w.mines[0]).toMatchObject({ size: 3, gold: 20000, maxGold: 20000, maxWorkers: 8, big: true });
+    expect(a.view().mines[0]).toMatchObject({ size: 3, gold: 20000, maxGold: 20000, workers: 0, maxWorkers: 8, big: true, live: true });
+    // Klikkaus 3×3-kaivoksen oikeasta alakulmasta (x+2, y+2) kohdistaa työläiset oikein.
+    const us = Array.from({ length: 10 }, (_, i) => a.put(0, 'worker', 18.5, 10.5 + i));
+    a.command({ unitIds: us.map((u) => u.id), kind: 'gather', points: [p(22.5, 16.5)] });
+    expect(us.filter((u) => u.gather?.kind === 'gold')).toHaveLength(BIG_MINE_WORKERS);
+    expect(us.filter((u) => u.gather === null)).toHaveLength(2);
+    expect(a.view().mines[0]).toMatchObject({ workers: 8, maxWorkers: 8 });
+    expect(a.texts()).toContain('Isossa kultakaivoksessa on jo 8 työläistä.');
+
+    // Ehtyminen antaa ison kultakaivoksen viestit.
+    a.w.mines[0].gold = 20;
+    a.until(() => a.w.mines[0].gold === 0 && us.every((u) => !u.gather && !u.carrying), 1200);
+    expect(a.texts()).toContain('Iso kultakaivos on ehtynyt.');
+    a.command({ unitIds: [us[0].id], kind: 'gather', points: [p(22.5, 16.5)] });
+    expect(a.texts()).toContain('Iso kultakaivos on tyhjä.');
   });
 
   it('kaivoksen tila noudattaa sumun sääntöjä: pimeässä näkyy viimeksi nähty tilanne kunnes scout tuo uuden', () => {

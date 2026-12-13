@@ -9,6 +9,7 @@ import { CanvasSource, Rectangle, Texture } from 'pixi.js';
 import type { BuildingKind, Faction, UnitKind } from '../sim/types';
 import { BUILDINGS } from '../sim/data';
 import { drawFolk, type Folk } from './casters';
+import { drawCivic, type Civic } from './civic';
 import * as d from './drawings';
 import * as e from './effects-art';
 import { drawManaFountain } from './fountain';
@@ -26,19 +27,19 @@ type Look = d.Look;
 export type UnitLook = d.UnitLook;
 export type Stage = s.Stage;
 type Side = 'own' | 'enemy';
-/** Nämä näyttävät samalta molemmilla factioneilla. */
-type Shared = 'commander' | 'worker' | 'scout' | 'messenger';
+/** Vain yhdelle factionille kuuluvat erikoisyksiköt. Kaikilla muilla on oma Brute- ja Noble-mallinsa. */
 type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole';
-type Common = Exclude<UnitKind, Shared | Special>;
+type Common = Exclude<UnitKind, Special>;
 export type ArtName =
   | `${'tree' | 'mountain' | 'house' | 'tuft' | 'wave'}.${number}.${Look}`
   | `bridge.${Look}` | `mine.${Look}` | `mineEmpty.${Look}` | `stump.${Look}`
-  // Työmaan vaiheet: tontti koon mukaan, muut lajeittain. Valmis rakennus puolen ja joillakin myös factionin mukaan.
-  | `site.${number}.${Look}` | `building.${BuildingKind}.${'frame' | 'almost'}.${Look}`
-  | `building.${BuildingKind}.${Side}.${Look}` | `building.${BuildingKind}.${Faction}.${Side}.${Look}`
+  // Työmaan vaiheet, valmiit rakennukset sekä muurit ja portit aina factionin mukaan.
+  | `site.${number}.${Faction}.${Look}` | `building.${BuildingKind}.${Faction}.${'frame' | 'almost'}.${Look}`
+  | `building.${BuildingKind}.${Faction}.${Side}.${Look}`
   // Muurin numero: naapurit pohjoisessa 1, idässä 2, etelässä 4, lännessä 8
-  | `wall.${number}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${'low' | Side}.${Look}`
-  | `unit.${Shared | Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}` | `unit.worker.busy${'' | '.enemy'}` | `unit.worker.${'wood' | 'build'}.${'own' | 'ghost'}`
+  | `wall.${number}.${Faction}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${Faction}.${'low' | Side}.${Look}`
+  | `unit.${Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}`
+  | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}`
   | `unit.mole.under.${'own' | 'ghost'}`
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
@@ -82,56 +83,54 @@ for (const look of LOOKS) {
 }
 
 // ---- Rakennukset ---- Ankkuri on rakennuksen ruutujen keskikohta.
-interface House { w: number; h: number; ay: number; tiles: number; px: number; perFaction?: boolean; draw: (c: Ctx, st: s.Style, stage: Stage) => void }
+interface House { w: number; h: number; ay: number; tiles: number; px: number; draw: (c: Ctx, st: s.Style, stage: Stage) => void }
 const BIG = { w: 320, h: 320, ay: 200, tiles: 4.1, px: 1.1 }, SMALL = { w: 256, h: 256, ay: 150, tiles: 2.9, px: 1 }, TALL = { w: 256, h: 336, ay: 230, tiles: 2.9, px: 1 };
 const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
-  main: { ...BIG, perFaction: true, draw: s.drawTownHall }, fortress: { ...BIG, perFaction: true, draw: s.drawFortress }, castle: { ...BIG, perFaction: true, draw: s.drawCastle },
-  barracks: { ...BIG, perFaction: true, draw: s.drawBarracks }, workshop: { ...BIG, perFaction: true, draw: w.drawWorkshop },
+  main: { ...BIG, draw: s.drawTownHall }, fortress: { ...BIG, draw: s.drawFortress }, castle: { ...BIG, draw: s.drawCastle },
+  barracks: { ...BIG, draw: s.drawBarracks }, workshop: { ...BIG, draw: w.drawWorkshop },
   farm: { ...SMALL, draw: s.drawFarm }, lumberMill: { ...SMALL, draw: w.drawLumberMill }, blacksmith: { ...SMALL, draw: w.drawBlacksmith },
-  manaFountain: { ...SMALL, perFaction: true, draw: drawManaFountain },
+  manaFountain: { ...SMALL, draw: drawManaFountain },
   futuristicTech: { ...BIG, draw: drawFuturisticTech },
   scoutTower: { w: 128, h: 288, ay: 222, tiles: 1.45, px: 1.1, draw: t.drawScoutTower },
-  archerTower: { ...TALL, perFaction: true, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
+  archerTower: { ...TALL, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
 };
 const isBlock = (kind: BuildingKind): kind is 'wall' | 'gate' => kind === 'wall' || kind === 'gate';
 for (const look of LOOKS) {
-  const plain: s.Style = { look, enemy: false, faction: 'noble' };
-  for (const [kind, f] of Object.entries(HOUSE) as [keyof typeof HOUSE, House][]) {
-    const add = (name: ArtName, st: s.Style, stage: Stage): void => def(name, f.w, f.h, f.px, f.w / 2, f.ay, f.tiles, (c) => f.draw(c, st, stage));
-    // Päivitysrakennukset (cannon tower, fortress, castle) syntyvät vain päivittämällä, joten niillä ei ole työmaan vaiheita.
-    if (kind === 'main' || kind === 'farm' || kind === 'scoutTower') add(`site.${BUILDINGS[kind].size}.${look}`, plain, 'site');
-    if (kind !== 'cannonTower' && kind !== 'fortress' && kind !== 'castle') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${stage}.${look}`, plain, stage);
-    for (const side of SIDES) {
-      const enemy = side === 'enemy';
-      if (f.perFaction) for (const faction of FACTIONS) add(`building.${kind}.${faction}.${side}.${look}`, { look, enemy, faction }, 'done');
-      else add(`building.${kind}.${side}.${look}`, { ...plain, enemy }, 'done');
+  for (const faction of FACTIONS) {
+    const plain: s.Style = { look, enemy: false, faction };
+    for (const [kind, f] of Object.entries(HOUSE) as [keyof typeof HOUSE, House][]) {
+      const add = (name: ArtName, st: s.Style, stage: Stage): void => def(name, f.w, f.h, f.px, f.w / 2, f.ay, f.tiles, (c) => f.draw(c, st, stage));
+      // Päivitysrakennukset (cannon tower, fortress, castle) syntyvät vain päivittämällä, joten niillä ei ole työmaan vaiheita.
+      if (kind === 'main' || kind === 'farm' || kind === 'scoutTower') add(`site.${BUILDINGS[kind].size}.${faction}.${look}`, plain, 'site');
+      if (kind !== 'cannonTower' && kind !== 'fortress' && kind !== 'castle') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${faction}.${stage}.${look}`, plain, stage);
+      for (const side of SIDES) add(`building.${kind}.${faction}.${side}.${look}`, { look, enemy: side === 'enemy', faction }, 'done');
     }
-  }
-  for (const side of ['low', ...SIDES] as const) {
-    const st = { ...plain, enemy: side === 'enemy' }, low = side === 'low';
-    times(16, (m) => def(`wall.${m}.${side}.${look}`, 104, 144, 1.4, 52, 104, 104 / 64, (c) => t.drawWall(c, st, m, low)));
-    for (const way of ['h', 'v'] as const) def(`gate.${way}.${side}.${look}`, 104, 144, 1.4, 52, 104, 104 / 64, (c) => t.drawGate(c, st, way === 'v', low));
+    for (const side of ['low', ...SIDES] as const) {
+      const st: s.Style = { look, enemy: side === 'enemy', faction }, low = side === 'low';
+      times(16, (m) => def(`wall.${m}.${faction}.${side}.${look}`, 104, 144, 1.4, 52, 104, 104 / 64, (c) => t.drawWall(c, st, m, low)));
+      for (const way of ['h', 'v'] as const) def(`gate.${way}.${faction}.${side}.${look}`, 104, 144, 1.4, 52, 104, 104 / 64, (c) => t.drawGate(c, st, way === 'v', low));
+    }
   }
 }
 
 /** Rakennuksen kuva. links = muurin naapurit. Vihollisen keskeneräisellä ei ole joukkueen väriä. */
 export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy: boolean, faction: Faction, links = 0): ArtName {
   const side: Side = enemy ? 'enemy' : 'own';
-  if (stage === 'site') return `site.${BUILDINGS[kind].size}.${look}`;
+  if (stage === 'site') return `site.${BUILDINGS[kind].size}.${faction}.${look}`;
   if (isBlock(kind)) {
     const upright = (links & 5) !== 0 && (links & 10) === 0;
-    return kind === 'wall' ? `wall.${links}.${stage === 'done' ? side : 'low'}.${look}` : `gate.${upright ? 'v' : 'h'}.${stage === 'done' ? side : 'low'}.${look}`;
+    return kind === 'wall' ? `wall.${links}.${faction}.${stage === 'done' ? side : 'low'}.${look}` : `gate.${upright ? 'v' : 'h'}.${faction}.${stage === 'done' ? side : 'low'}.${look}`;
   }
   if (stage !== 'done') {
     if (kind === 'cannonTower') return buildingArt('archerTower', stage, look, enemy, faction);
     if (kind === 'fortress' || kind === 'castle') return buildingArt('main', stage, look, enemy, faction);
-    return `building.${kind}.${enemy ? 'frame' : stage}.${look}`;
+    return `building.${kind}.${faction}.${enemy ? 'frame' : stage}.${look}`;
   }
-  return HOUSE[kind].perFaction ? `building.${kind}.${faction}.${side}.${look}` : `building.${kind}.${side}.${look}`;
+  return `building.${kind}.${faction}.${side}.${look}`;
 }
 
 // ---- Yksiköt ---- Ankkuri on jalkojen kohdalla.
-const SIZE: Record<Shared, number> = { commander: 2.2, worker: 1.65, scout: 1.95, messenger: 1.7 };
+const SIZE: Record<Extract<Civic, 'commander' | 'worker' | 'scout' | 'messenger'>, number> = { commander: 2.2, worker: 1.65, scout: 1.95, messenger: 1.7 };
 /** Laatikko w x h, jalat (ax, ay), leveys ruutuina ja piirroksen siirto alas. */
 const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number; tiles: number; dy?: number }> = {
   swordsman: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 }, archer: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
@@ -144,21 +143,23 @@ const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number
 const isFolk = (k: Troop | Folk): k is Folk => k === 'sorcerer' || k === 'decoy';
 const troop = (name: ArtName, kind: Troop | Folk, faction: Faction, look: UnitLook): void => { const f = TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => (isFolk(kind) ? drawFolk(c, kind, faction, look, f.dy) : drawTroop(c, kind, faction, look, f.dy))); };
 for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
-  for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) def(`unit.${kind}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => d.drawUnit(c, kind, look));
+  for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) for (const f of FACTIONS) def(`unit.${kind}.${f}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => drawCivic(c, kind, f, look));
   for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
   troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
 }
 for (const look of ['own', 'ghost'] as const) troop(`unit.mole.under.${look}`, 'burrowed', 'noble', look);
-const SAME: ReadonlySet<UnitKind> = new Set<UnitKind>(['commander', 'worker', 'scout', 'messenger', 'giant', 'flyingWagon', 'spy', 'mole']);
-/** Yksikön kuva. Osa yksiköistä on samannäköisiä kaikilla. */
-export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtName => (SAME.has(kind) ? `unit.${kind as Shared}.${look}` : `unit.${kind as Common}.${faction}.${look}`);
+const SPECIAL: ReadonlySet<UnitKind> = new Set<UnitKind>(['giant', 'flyingWagon', 'spy', 'mole']);
+/** Yksikön kuva. Kaikilla yhteisillä yksiköillä on oma Brute- ja Noble-mallinsa. */
+export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtName => (SPECIAL.has(kind) ? `unit.${kind as Special}.${look}` : `unit.${kind as Common}.${faction}.${look}`);
 // Työnteko: hahmo ilman työkalua, erikseen heilahtava työkalu (ankkuri otteessa) ja lastut. Kantamus kiinnittyy olalle.
-def('unit.worker.busy', 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerBusy', 'own'));
-def('unit.worker.busy.enemy', 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerBusy', 'enemy')); // hallittu työläinen
-for (const l of ['own', 'ghost'] as const) {
-  def(`unit.worker.wood.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerWood', l));
-  def(`unit.worker.build.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => d.drawUnit(c, 'workerBuild', l));
+for (const f of FACTIONS) {
+  def(`unit.worker.${f}.busy`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBusy', f, 'own'));
+  def(`unit.worker.${f}.busy.enemy`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBusy', f, 'enemy')); // hallittu työläinen
+  for (const l of ['own', 'ghost'] as const) {
+    def(`unit.worker.${f}.wood.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerWood', f, l));
+    def(`unit.worker.${f}.build.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBuild', f, l));
+  }
 }
 for (const t of ['pick', 'axe', 'hammer'] as const) def(`tool.${t}`, 80, 96, 1.5, 40, 78, (SIZE.worker * 80) / 128, (c) => d.drawTool(c, t));
 for (const g of ['gold', 'wood'] as const) for (const l of ['own', 'ghost'] as const) def(`carry.${g}.${l}`, 72, 64, 1.5, 44, 40, (SIZE.worker * 72) / 128, (c) => d.drawCarry(c, g, l));

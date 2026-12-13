@@ -99,7 +99,7 @@ function endCast(w: World, u: Unit, fail: News['kind'] | null): void {
 function cast(w: World, u: Unit, t: Unit, spell: SpellKind, until: number): void {
   // Välähdyksen näkevät ne, jotka näkivät kummankin ennen loitsun vaikutusta.
   const sees = (team: Team): boolean => shows(w, team, u) && shows(w, team, t);
-  w.hits.push({ kind: 'magic', from: vec(u), to: vec(t), splash: 0, seenBy: [sees(0), sees(1)] });
+  w.hits.push({ kind: 'magic', from: vec(u), to: vec(t), splash: 0, seenBy: w.ground.map((_, team) => sees(team as Team)) });
   if (spell === 'mindControl') { if (!t.looks) capture(w, u, t, until); return; }
   u.cloakUntil = 0; // muu kuin mind control paljastaa loitsijan
   // Omistajan loitsu hallitulle jää varjoon, jotta ero ei näy hänelle. Se alkaa vaikuttaa, kun hallinta päättyy.

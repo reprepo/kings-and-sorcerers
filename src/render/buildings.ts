@@ -1,10 +1,10 @@
 // Omat ja vihollisen rakennukset työmaavaiheineen, kultakaivokset, kaatuvat puut ja sijoitettavan rakennuksen esikatselu.
 // Rakennukset ovat samassa kerroksessa yksiköiden kanssa, joten joukko voi kulkea niiden edestä ja takaa.
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, PLAYER_COLORS, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type Vec } from '../sim/types';
 import { BUILDINGS, isBuildingUpgrade } from '../sim/data';
 import { buildingArt, type Art, type ArtName, type Stage } from './art';
-import { blocks } from './features';
+import { mineBlocks } from './features';
 import { U } from './ground';
 import type { LightField } from './light';
 import { dashedCircle } from './orders';
@@ -77,7 +77,7 @@ export function sides(s: Links, b: Plot, mapSize = MAP_SIZE): number {
 
 /** Missä tiedossa rakennus on: oma, liittolaisen, näkyvä vihollinen, vihollisen rakennus kartalla tai lopun totuus. */
 type Mode = 'own' | 'ally' | 'enemy' | 'chart' | 'truth';
-export interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolean; faction: Faction; mask: number }
+export interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolean; faction: Faction; mask: number; color?: number }
 type InView = (x: number, y: number) => boolean;
 
 const DUST_MS = 800, FALL_MS = 1500;
@@ -173,10 +173,16 @@ export class House {
     this.body.tint = hit >= 0 && hit < 1 ? 0xffb09c : e.mode === 'ally' ? 0xb2f0cf : 0xffffff;
     this.body.x = hit >= 0 && hit < 1 ? Math.sin(hit * 12) * 0.03 * U : 0;
 
-    if (this.ring) this.ring.visible = selected;
-    else if (selected) {
-      this.ring = new Sprite(); dress(this.ring, this.art, 'ring.building', b.size * 1.66); this.ring.tint = 0xfff07a;
+    const colorRing = e.color !== undefined && e.mode !== 'chart' && b.kind !== 'wall';
+    const showRing = selected || colorRing;
+    if (this.ring) this.ring.visible = showRing;
+    else if (showRing) {
+      this.ring = new Sprite(); dress(this.ring, this.art, 'ring.building', b.size * 1.66);
       this.root.addChildAt(this.ring, 0);
+    }
+    if (this.ring && showRing) {
+      this.ring.tint = selected ? 0xfff07a : PLAYER_COLORS[e.color! % PLAYER_COLORS.length];
+      this.ring.alpha = selected ? 1 : 0.78;
     }
     if (this.bars) for (const s of this.bars) s.visible = false;
     if (this.icon) this.icon.visible = false;
@@ -304,7 +310,7 @@ export class House {
 /** Puu, joka hakattiin loppuun. */
 interface Falling { s: Sprite; born: number; side: number; at: Vec }
 interface Mine {
-  id: number; c: Vec; root: Container; body: Sprite; empty: boolean;
+  id: number; size: number; c: Vec; root: Container; body: Sprite; empty: boolean;
   hud: Container; barBack: Sprite; barFill: Sprite; pill: Graphics; label: Text; labelKey: string;
 }
 
@@ -343,16 +349,21 @@ export class BuildingLayer {
   }
 
   /** Elävä maasto muuttui: kaivokset etsitään uudelleen. */
-  terrain(tiles: Uint8Array): void {
+  terrain(tiles: Uint8Array, knownMines?: readonly { x: number; y: number; size?: number }[]): void {
     const n = mapSizeOf(tiles);
-    const found = blocks(tiles, T.MINE, 2, n).map((m) => ({ id: m.y * n + m.x, c: { x: m.x + 1, y: m.y + 1 } }));
-    if (found.length === this.mines.length && found.every((f, i) => f.id === this.mines[i].id)) return;
+    const found = mineBlocks(tiles, n, knownMines).map((m) => ({
+      id: m.y * n + m.x,
+      size: m.size,
+      c: { x: m.x + m.size / 2, y: m.y + m.size / 2 },
+    }));
+    if (found.length === this.mines.length && found.every((f, i) => f.id === this.mines[i].id && f.size === this.mines[i].size)) return;
     for (const m of this.mines) m.root.destroy({ children: true });
-    this.mines = found.map(({ id, c }) => {
+    const baseW = this.art.get('mine.colour').w;
+    this.mines = found.map(({ id, size, c }) => {
       const root = new Container();
       root.position.set(c.x * U, c.y * U); root.zIndex = c.y + 0.6;
       const body = new Sprite();
-      dress(body, this.art, 'mine.colour');
+      dress(body, this.art, 'mine.colour', baseW * (size / 2));
       const hud = new Container();
       const barBack = new Sprite(this.art.get('white').texture);
       barBack.tint = 0x2a1a0e; barBack.anchor.set(0.5, 0.5);
@@ -368,7 +379,7 @@ export class BuildingLayer {
       hud.visible = false;
       root.addChild(body, hud);
       this.layer.addChild(root);
-      return { id, c, root, body, empty: false, hud, barBack, barFill, pill, label, labelKey: '' };
+      return { id, size, c, root, body, empty: false, hud, barBack, barFill, pill, label, labelKey: '' };
     });
   }
 
@@ -402,18 +413,19 @@ export class BuildingLayer {
         : { own: addLinks(addLinks(new Set(), view.buildings, n), view.allyBuildings, n), enemy: addLinks(addLinks(new Set(), view.enemyBuildings, n), view.chart.buildings.values(), n) };
     }
     const keep = new Set<string>();
-    const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, share: number, faction?: Faction): void => {
+    const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, share: number, faction?: Faction, color?: number): void => {
       keep.add(key);
       const links = enemy ? this.links.enemy : this.links.own;
-      const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y, n) : sides(links, b, n) };
+      const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y, n) : sides(links, b, n), color };
       let h = this.houses.get(key);
       if (!h) { h = new House(this.art, e); this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
       h.root.visible = inView(h.c.x, h.c.y) && !(mode === 'chart' && share >= 1);
       if (h.root.visible) h.set(e, share, mode === 'own' && b.id === selected, tilePx, now); else h.e = e;
     };
-    if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, 1);
+    if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, 1, b.faction, b.color);
     else {
-      for (const b of view.buildings) show(`o${b.id}`, b, 'own', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }));
+      const ownColor = view.ffa ? view.playerColor : undefined;
+      for (const b of view.buildings) show(`o${b.id}`, b, 'own', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }), view.faction, ownColor);
       for (const b of view.allyBuildings) show(`a${b.id}`, { ...b, builders: 0, queue: [] }, 'ally', false, 1, b.faction);
       const seen = new Map<number, number>();
       for (const b of view.enemyBuildings) {
@@ -423,11 +435,11 @@ export class BuildingLayer {
         for (const [dx, dy] of [[b.size / 2, b.size / 2], [lo, lo], [hi, lo], [lo, hi], [hi, hi]]) share = Math.max(share, lit(light, { x: b.x + dx, y: b.y + dy }));
         if (!view.chart.buildings.has(b.id)) share = 1; // kartalla ei ole vielä mustekuvaa
         seen.set(b.id, share);
-        show(`e${b.id}`, { ...b, builders: 0, queue: [] }, 'enemy', true, share);
+        show(`e${b.id}`, { ...b, builders: 0, queue: [] }, 'enemy', true, share, b.faction, b.color);
       }
       for (const b of view.chart.buildings.values()) {
         const share = seen.get(b.id) ?? lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 });
-        show(`c${b.id}`, { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] }, 'chart', true, share);
+        show(`c${b.id}`, { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] }, 'chart', true, share, b.faction, b.color);
       }
     }
     for (const [key, h] of this.houses) {
@@ -438,11 +450,12 @@ export class BuildingLayer {
     }
     const mineMap = new Map<number, MineView>(view.mines.map((m) => [m.tile, m]));
     const truthMines = truth ? new Map(truth.mines.map((m) => [m.y * n + m.x, m.gold])) : null;
+    const baseMineW = this.art.get('mine.colour').w;
     for (const m of this.mines) {
       const info = mineMap.get(m.id);
       const gold = truthMines ? (truthMines.get(m.id) ?? 1) : (info?.gold ?? 1);
       const empty = gold <= 0;
-      if (empty !== m.empty) { m.empty = empty; dress(m.body, this.art, empty ? 'mineEmpty.colour' : 'mine.colour'); }
+      if (empty !== m.empty) { m.empty = empty; dress(m.body, this.art, empty ? 'mineEmpty.colour' : 'mine.colour', baseMineW * (m.size / 2)); }
       const l = lit(light, m.c);
       m.body.alpha = l; m.body.visible = l > 0;
       const showHud = !truth && !!info && info.live && l > 0.35 && inView(m.c.x, m.c.y);
@@ -451,15 +464,16 @@ export class BuildingLayer {
     }
     const chosenMine = !truth && selectedMine !== null ? mineMap.get(selectedMine) : undefined;
     if (chosenMine) {
+      const s = chosenMine.size ?? 2;
       if (!this.mineRing) {
         this.mineRing = new Sprite();
-        dress(this.mineRing, this.art, 'ring.building', 2 * 1.66);
         this.mineRing.tint = 0xfff07a;
         this.chart.addChild(this.mineRing);
       }
+      dress(this.mineRing, this.art, 'ring.building', s * 1.66);
       this.mineRing.visible = true;
-      this.mineRing.position.set((chosenMine.x + 1) * U, (chosenMine.y + 1) * U);
-      this.mineRing.zIndex = chosenMine.y + 0.5;
+      this.mineRing.position.set((chosenMine.x + s / 2) * U, (chosenMine.y + s / 2) * U);
+      this.mineRing.zIndex = chosenMine.y + s * 0.25;
     } else if (this.mineRing) this.mineRing.visible = false;
     this.falling = this.falling.filter((f) => {
       const t = (now - f.born) / FALL_MS;
@@ -474,10 +488,11 @@ export class BuildingLayer {
   private updateMineHud(m: Mine, info: MineView, tilePx: number): void {
     const empty = info.gold <= 0, full = !empty && info.workers >= info.maxWorkers;
     const k = Math.max(1, 15 / tilePx);
-    const barY = -1.32 * U;
+    const ms = m.size / 2;
+    const barY = -1.32 * ms * U;
     m.barBack.visible = m.barFill.visible = !empty;
     if (!empty) {
-      const w = 1.6 * U, h = 0.16 * U * k, part = clamp(info.gold / info.maxGold);
+      const w = 1.6 * ms * U, h = 0.16 * U * k, part = clamp(info.gold / info.maxGold);
       m.barBack.position.set(0, barY); m.barBack.scale.set((w + 4 * k) / 8, (h + 4 * k) / 8);
       m.barFill.position.set(-w / 2, barY); m.barFill.scale.set((w * part) / 8, h / 8);
       m.barFill.tint = part <= 0.2 ? 0xd96b27 : 0xe9b13a;
@@ -498,7 +513,7 @@ export class BuildingLayer {
         .stroke({ color: full ? 0xe9b13a : empty ? 0x7c6a56 : 0x5c432b, width: 2, alpha: 0.95 });
     }
     const scale = Math.max(0.6, Math.min(1.5, 22 / tilePx)) * (U / 32) * 0.52;
-    const labelY = empty ? -1.36 * U : barY - (0.28 + 0.12 * k) * U;
+    const labelY = empty ? -1.36 * ms * U : barY - (0.28 + 0.12 * k) * U;
     m.pill.position.set(0, labelY); m.pill.scale.set(scale);
     m.label.position.set(0, labelY); m.label.scale.set(scale);
   }

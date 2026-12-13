@@ -1,9 +1,9 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
 import { buildingView, type Belief } from './belief';
-import { isMain, MINE_GOLD, MINE_WORKERS } from './data';
+import { isMain } from './data';
 import { editionOf } from './deceit';
-import { idx, T, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlayerId, type Team, type Vec, type Whirlpool } from './types';
+import { idx, T, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { queueOf, stopOf } from './routes';
 import { alliesOf, dist, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Trail, type World } from './world';
@@ -14,6 +14,9 @@ function allSeenFor(size: number): Int32Array {
   if (!arr) allSeenCache.set(size, (arr = new Int32Array(size * size)));
   return arr;
 }
+
+const playerSummaries = (w: World): PlayerSummary[] =>
+  w.players.map((p) => ({ id: p.id, faction: p.faction, color: p.color, alive: !p.king.dead, name: p.name }));
 
 export function buildView(w: World, b: Belief, spectating = false): GameView {
   const me = w.players[b.me], commander = me.king;
@@ -28,19 +31,23 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
   const own: OwnView[] = [];
   for (const g of b.ghosts.values()) {
     const held = g.thrall ? w.byId.get(g.id) : undefined; // hallitusta isäntä tietää aina kaiken
+    const heldOwner = held ? w.players[held.owner] : undefined;
     own.push({
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
       hp: Math.ceil(g.hp), maxHp: maxHpOf(w, { owner: held?.owner ?? b.me, kind: g.kind }), state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
       queue: queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...(s.kind === 'follow' && s.targetId ? { targetId: s.targetId } : {}) })),
       burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: w.tick < g.cloakUntil ? 'cloak' : w.tick < g.veilUntil ? 'veil' : null, looks: g.looks,
-      thrall: held?.thrall ? { until: held.thrall.until, edit: editionOf(w, held) } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting.has(g.id),
+      thrall: held?.thrall ? {
+        until: held.thrall.until, edit: editionOf(w, held),
+        ...(w.ffa && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
+      } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting.has(g.id),
     });
   }
   const mate = alliesOf(w, b.me)[0] ?? null;
   const ally = mate ? { id: mate.id, faction: mate.faction, kingAlive: !mate.king.dead, linked: b.allyLinked && !mate.king.dead } : null;
   return {
-    tick: w.tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0].faction,
+    tick: w.tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
     resources: { ...b.resources }, upgrades: { ...me.upgrades },
     buildings: b.buildings.map((o) => ({ ...o, queue: o.queue.map((q) => ({ ...q })) })),
     mines: b.mines.map((m) => ({ ...m })),
@@ -60,6 +67,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     routes: b.routes.slice(),
     log: b.log.slice(), hits: b.hits.slice(),
     whirlpools: seenWhirlpools(w, b),
+    ...(w.ffa ? { ffa: true, playerColor: me.color, eliminated: me.eliminated, players: playerSummaries(w) } : {}),
   };
 }
 
@@ -149,7 +157,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     upgrades: { ...me.upgrades },
     buildings,
     mines: w.mines.map((m) => ({
-      tile: m.tile, x: m.x, y: m.y, gold: m.gold, maxGold: MINE_GOLD, workers: 0, maxWorkers: MINE_WORKERS, live: true, seenAt: w.tick,
+      tile: m.tile, x: m.x, y: m.y, size: m.size, gold: m.gold, maxGold: m.maxGold, workers: 0, maxWorkers: m.maxWorkers, big: m.big, live: true, seenAt: w.tick,
     })),
     commander: { x: commander.x, y: commander.y },
     commandAreas: [],
@@ -164,5 +172,68 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     pending: [], routes: [], log: [],
     hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
+  };
+}
+
+/** Katsojan näkymä pudonneelle pelaajalle FFA-ottelussa: koko kartta, oma viimeinen kartta tai elossa olevan pelaajan näkymä. */
+export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMode, target: PlayerId | undefined, terrainVersion: number): GameView {
+  const me = w.players[viewer] ?? w.players[0]!;
+  const players = playerSummaries(w);
+  if (mode === 'own') {
+    const v = buildView(w, me.belief!, true);
+    return { ...v, result: 'lost', eliminated: true, omniscient: false, spectateMode: 'own', spectateTarget: null, players };
+  }
+  if (mode === 'follow') {
+    const chosen = (target !== undefined && w.players[target] && !w.players[target].king.dead ? w.players[target] : null)
+      ?? w.players.find((p) => !p.king.dead)
+      ?? me;
+    const v = buildView(w, chosen.belief!, true);
+    return { ...v, result: 'lost', eliminated: true, omniscient: false, spectateMode: 'follow', spectateTarget: chosen.id, players };
+  }
+  // mode === 'omniscient': koko kartta, kaikkien elossa olevien joukot ja rakennukset omissa väreissään.
+  const enemyBuildings: EnemyBuildingView[] = [];
+  for (const o of w.buildings) {
+    const bv = buildingView(o);
+    const owner = w.players[o.owner];
+    enemyBuildings.push({
+      id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
+      owner: o.owner, faction: owner.faction, color: owner.color,
+    });
+  }
+  const enemies: EnemyView[] = [];
+  for (const u of w.units) {
+    if (u.dead || u.burrowed) continue;
+    const owner = w.players[u.owner];
+    enemies.push({
+      id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
+      hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u),
+      owner: u.owner, faction: owner.faction, color: owner.color,
+    });
+  }
+  const terrain = w.ground[0]!;
+  return {
+    tick: w.tick, mapSize: w.mapSize, result: 'lost', base: { x: me.base.x, y: me.base.y },
+    faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
+    resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
+    upgrades: { weapons: 0, armor: 0 },
+    buildings: [],
+    mines: w.mines.map((m) => ({
+      tile: m.tile, x: m.x, y: m.y, size: m.size, gold: m.gold, maxGold: m.maxGold, workers: 0, maxWorkers: m.maxWorkers, big: m.big, live: true, seenAt: w.tick,
+    })),
+    commander: { x: me.base.x, y: me.base.y },
+    commandAreas: [],
+    chart: { terrain, seenAt: allSeenFor(w.mapSize), marks: new Map(), buildings: new Map(), mines: [] },
+    chartVersion: terrainVersion,
+    lights: [],
+    liveTerrain: terrain,
+    liveTerrainVersion: terrainVersion,
+    own: [], ally: null, allyUnits: [], allyBuildings: [], spectating: true,
+    enemies, enemyBuildings,
+    trails: w.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: sideOf(me.team, t) })),
+    pending: [], routes: [], log: me.belief ? me.belief.log.slice() : [],
+    hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
+    whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
+    ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,
+    spectateMode: 'omniscient', spectateTarget: null, players,
   };
 }

@@ -39,6 +39,12 @@ export class RemoteGame implements Game {
     this.queue.push(v);
     if (this.queue.length > QUEUE_MAX) this.queue.splice(0, this.queue.length - QUEUE_MAX);
   }
+  /** Vaihtaa näkymän heti (esim. uudelleenyhdistys tai katsojatilan vaihto). */
+  replace(v: GameView): void {
+    this.queue = [v];
+    this.alpha = 1;
+    this.dryAt = null;
+  }
   finish(end: MatchEnd): void { this.end = end; }
   setReveal(r: RevealView): void { this.truth = r; }
   setSketch(unitId: number, chart: Chart | null): void { this.sketches.set(unitId, { value: chart, at: performance.now(), asked: performance.now() }); }
@@ -79,7 +85,7 @@ export class RemoteGame implements Game {
   private advance(): boolean {
     const next = this.queue[0];
     if (next) {
-      if (next.result && !this.end) return false; // viimeinen näkymä odottaa, kunnes totuuskin on saapunut
+      if (next.result && !next.eliminated && !this.end) return false; // viimeinen näkymä odottaa, kunnes totuuskin on saapunut
       this.queue.shift();
       this.current = next;
     } else if (this.end?.result && !this.current.result) this.current = { ...this.current, result: this.end.result, hits: [] }; // luovutus tai katkos

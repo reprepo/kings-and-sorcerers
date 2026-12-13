@@ -71,6 +71,65 @@ export function spans(tiles: Uint8Array, only?: readonly number[], mapSize = map
   return out;
 }
 
+/** Kultakaivoksen ruutupeite (vasen yläkulma ja sivun pituus: 2 tai 3). */
+export interface MineBlock { x: number; y: number; size: number }
+
+/** Etsii maastosta kultakaivokset (2×2 ja 3×3). Tunnetut kaivokset antavat tarkan koon myös sumun reunalla. */
+export function mineBlocks(
+  tiles: Uint8Array,
+  mapSize = mapSizeOf(tiles),
+  known?: readonly { x: number; y: number; size?: number }[],
+): MineBlock[] {
+  const N = mapSize;
+  const left = new Set<number>(), out: MineBlock[] = [];
+  for (let i = 0; i < tiles.length; i++) if (tiles[i] === T.MINE) left.add(i);
+  if (left.size === 0) return out;
+  if (known) {
+    for (const k of known) {
+      const s = k.size ?? 2;
+      let hit = false;
+      for (let dy = 0; dy < s && !hit; dy++) for (let dx = 0; dx < s && !hit; dx++) {
+        if (left.has((k.y + dy) * N + k.x + dx)) hit = true;
+      }
+      if (!hit) continue;
+      for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) left.delete((k.y + dy) * N + k.x + dx);
+      out.push({ x: k.x, y: k.y, size: s });
+    }
+  }
+  while (left.size > 0) {
+    const first = left.values().next().value!;
+    const comp = [first];
+    left.delete(first);
+    let minX = first % N, maxX = minX, minY = (first / N) | 0, maxY = minY;
+    for (let k = 0; k < comp.length; k++) {
+      const i = comp[k], x = i % N, y = (i / N) | 0;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      for (const n of [x > 0 ? i - 1 : -1, x + 1 < N ? i + 1 : -1, y > 0 ? i - N : -1, y + 1 < N ? i + N : -1]) {
+        if (n >= 0 && left.has(n)) { left.delete(n); comp.push(n); }
+      }
+    }
+    const w = maxX - minX + 1, h = maxY - minY + 1;
+    const size = w > 2 || h > 2 ? 3 : 2;
+    let best = { x: minX, y: minY }, score = -Infinity;
+    const x0 = Math.max(0, maxX - size + 1), x1 = Math.min(N - size, minX);
+    const y0 = Math.max(0, maxY - size + 1), y1 = Math.min(N - size, minY);
+    for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) {
+      for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
+        let s = 0;
+        for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) {
+          const t = at(tiles, x + dx, y + dy, N);
+          s += t === T.MINE ? 1 : t === T.UNKNOWN ? 0.1 : -1;
+        }
+        if (s > score) { score = s; best = { x, y }; }
+      }
+    }
+    out.push({ x: best.x, y: best.y, size });
+  }
+  out.sort((a, b) => a.y * N + a.x - (b.y * N + b.x));
+  return out;
+}
+
 /** Neliönmuotoisten rakennelmien vasemmat yläruudut. Osittain piirretty sovitetaan kohtaan, johon se mahtuu. */
 export function blocks(tiles: Uint8Array, code: number, size: number, mapSize = mapSizeOf(tiles)): Vec[] {
   const N = mapSize;
@@ -115,6 +174,8 @@ export class FeatureLayer {
   private slices: Texture[][] = [];
   private all: Item[] = [];
   private emptyMines = new Set<number>();
+  private knownMines: readonly { x: number; y: number; size?: number }[] = [];
+  private knownMineKey = '';
   private shakes = new Map<number, { born: number; dir: number }>();
   private dirty = true;
 
@@ -129,7 +190,7 @@ export class FeatureLayer {
   }
 
   reset(): void {
-    this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.shakes.clear();
+    this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
   }
 
@@ -147,10 +208,19 @@ export class FeatureLayer {
   }
 
   /** Palauttaa poistuneiden puiden kuvat, jotta ne voi kaataa näkyvästi. */
-  update(tiles: Uint8Array, changed: readonly number[], emptyMines?: ReadonlySet<number>): Particle[] {
+  update(
+    tiles: Uint8Array,
+    changed: readonly number[],
+    emptyMines?: ReadonlySet<number>,
+    knownMines?: readonly { x: number; y: number; size?: number }[],
+  ): Particle[] {
     const felled: Particle[] = [];
-    const minesChanged = emptyMines !== undefined && (emptyMines.size !== this.emptyMines.size || [...emptyMines].some((id) => !this.emptyMines.has(id)));
-    if (minesChanged) this.emptyMines = new Set(emptyMines);
+    const emptyChanged = emptyMines !== undefined && (emptyMines.size !== this.emptyMines.size || [...emptyMines].some((id) => !this.emptyMines.has(id)));
+    if (emptyChanged) this.emptyMines = new Set(emptyMines);
+    const nextKnownKey = knownMines ? knownMines.map((m) => `${m.x},${m.y},${m.size ?? 2}`).join(';') : this.knownMineKey;
+    const knownChanged = knownMines !== undefined && nextKnownKey !== this.knownMineKey;
+    if (knownChanged) { this.knownMines = knownMines; this.knownMineKey = nextKnownKey; }
+    const minesChanged = emptyChanged || knownChanged;
     if (!changed.length && !minesChanged) return felled;
     const N = this.mapSize, redo = new Set<number>();
     let simple = !minesChanged;
@@ -272,11 +342,19 @@ export class FeatureLayer {
   private mines(tiles: Uint8Array): Item[] {
     if (this.look === 'colour') return [];
     const N = this.mapSize;
-    return blocks(tiles, T.MINE, 2, N).map((m) => {
-      const c = { x: m.x + 1, y: m.y + 1 };
-      const tile = [0, 1, N, N + 1].map((d) => m.y * N + m.x + d).find((i) => tiles[i] === T.MINE) ?? 0;
+    return mineBlocks(tiles, N, this.knownMines).map((m) => {
+      const c = { x: m.x + m.size / 2, y: m.y + m.size / 2 };
+      let tile = m.y * N + m.x;
+      for (let dy = 0; dy < m.size; dy++) {
+        let found = false;
+        for (let dx = 0; dx < m.size; dx++) {
+          const i = (m.y + dy) * N + m.x + dx;
+          if (tiles[i] === T.MINE) { tile = i; found = true; break; }
+        }
+        if (found) break;
+      }
       const art = this.emptyMines.has(m.y * N + m.x) ? 'mineEmpty.ink' : 'mine.ink';
-      const item = this.make(this.art.get(art), c.x, c.y, 1, tile, c);
+      const item = this.make(this.art.get(art), c.x, c.y, m.size / 2, tile, c);
       item.order = c.y + 0.9;
       return item;
     });

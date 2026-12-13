@@ -275,69 +275,8 @@ export function horse(p: Pen, k: Pal): void {
   p.line([[107, 56], [94, 62], [76, 66]], 2.4);
 }
 
-function scout(p: Pen, k: Pal): void {
-  horse(p, k);
-  // Satula ja ratsastaja
-  p.shape([[46, 74], [72, 74], [74, 88], [48, 88]], k.gold, 2.8, k.ink, 0.3);
-  p.shape([[48, 46], [42, 76], [60, 80], [74, 74], [70, 46]], k.main, 3.2, k.ink, 0.4);
-  p.line([[60, 76], [68, 88], [66, 100]], 10, k.ink); p.line([[60, 76], [68, 88], [66, 98]], 5.5, k.dark);
-  head(p, k, 60, 34, 0.92);
-  p.shape([[42, 32], [44, 18], [56, 11], [70, 14], [78, 26], [88, 30], [74, 32], [58, 28]], k.main, 3, k.ink, 0.6);
-  p.shape([[50, 18], [38, 6], [26, 6], [36, 18], [44, 25]], k.gold, 2.6, k.ink, 0.6);
-  // Kaukoputki
-  p.shape([[76, 36], [98, 27], [101, 34], [79, 43]], k.gold, 2.6, k.ink, 0);
-  p.line([[64, 56], [74, 52], [84, 42]], 8, k.ink); p.line([[64, 56], [74, 52], [83, 43]], 4.4, k.main);
-}
-
-function messenger(p: Pen, k: Pal): void {
-  const x = 52;
-  // Juoksevat jalat
-  p.line([[48, 88], [36, 100], [20, 102]], 11, k.ink); p.line([[48, 88], [36, 100], [23, 102]], 6, k.dark);
-  p.line([[56, 88], [70, 98], [70, 114]], 11, k.ink); p.line([[56, 88], [70, 98], [70, 112]], 6, k.dark);
-  p.oval(17, 104, 5, 8, k.mane, 2.6); p.oval(75, 115, 9, 5, k.mane, 2.6);
-  // Viitta hulmuaa
-  p.shape([[44, 62], [22, 66], [6, 80], [16, 84], [10, 94], [30, 92], [48, 88]], k.dark, 3, k.ink, 0.6);
-  p.shape([[42, 60], [38, 92], [54, 96], [70, 90], [64, 60]], k.main, 3.4, k.ink, 0.35);
-  head(p, k, x + 4, 46, 1.02);
-  // Leveä hattu ja sulka
-  p.shape([[40, 34], [44, 20], [58, 16], [70, 22], [72, 33]], k.main, 3, k.ink, 0.6);
-  p.shape([[30, 37], [46, 32], [64, 31], [86, 35], [66, 39], [46, 40]], k.main, 3, k.ink, 0.8);
-  p.shape([[46, 26], [34, 8], [22, 8], [30, 22], [42, 32]], k.plume, 2.6, k.ink, 0.7);
-  // Suuri kirjekäärö
-  p.line([[62, 70], [76, 74], [90, 64]], 9, k.ink); p.line([[62, 70], [76, 74], [88, 65]], 5, k.main);
-  p.within([[80, 40], [112, 34], [118, 66], [86, 73]], '#fbf3d9', 3.4, () => {
-    for (let i = 0; i < 3; i++) p.line([[88, 50 + i * 6.5], [110, 46 + i * 6.5]], 1.8);
-  }, 0.1);
-  p.oval(96, 37, 18.5, 5, '#f2e2b5', 3, k.ink, -0.18); p.oval(102, 70, 18.5, 5, '#f2e2b5', 3, k.ink, -0.2);
-  p.oval(112, 60, 5, 5, k === PALS.own ? '#c33b2c' : k.main, 2.2);
-  p.oval(88, 60, 5, 5, k.skin, 2.4);
-}
-
-function commander(p: Pen, k: Pal): void {
-  const x = 62, y = 117;
-  // Viitta
-  p.shape([[42, 58], [24, 84], [14, 114], [40, 119], [84, 119], [106, 113], [98, 84], [82, 58]], k.dark, 3.6, k.ink, 0.5);
-  p.line([[18, 113], [40, 117], [84, 117], [102, 112]], 6, k.plume); p.line([[14, 115], [40, 120], [84, 120], [106, 114]], 2.2);
-  body(p, k, x, y, 1.12);
-  p.line([[62, 66], [62, 110]], 5, k.gold);
-  // Kultakaulus
-  p.shape([[40, 68], [50, 60], [76, 60], [86, 68], [62, 80]], k.gold, 3, k.ink, 0.4);
-  // Valtikkamiekka maahan nojaten
-  p.shape([[96, 62], [94, 108], [99, 118], [104, 108], [102, 62]], k.steel, 3, k.ink, 0.05);
-  p.line([[86, 63], [112, 63]], 6, k.ink); p.line([[88, 63], [110, 63]], 2.6, k.gold);
-  p.oval(99, 50, 5, 5, k.gold, 2.6); p.line([[99, 54], [99, 62]], 5, k.ink);
-  p.oval(98, 58, 6, 5.5, k.skin, 2.6);
-  head(p, k, 64, 44, 1.18);
-  // Parta ja kruunu
-  p.shape([[47, 48], [56, 53], [68, 51], [82, 49], [80, 62], [68, 72], [54, 66]], k.mane, 2.8, k.ink, 0.7);
-  p.oval(70, 45, 2.2, 3, k.ink); p.oval(79, 45, 2, 2.8, k.ink);
-  p.shape([[42, 34], [38, 10], [52, 20], [63, 3], [75, 19], [88, 9], [85, 34], [63, 37]], k.gold, 3.4, k.ink, 0.05);
-  for (const [gx, gy] of [[38, 9], [63, 3], [88, 8]] as Pt[]) p.oval(gx, gy + 1, 4, 4, k === PALS.own ? '#d24a38' : k.main, 2.2);
-  p.line([[45, 29], [63, 32], [83, 29]], 2.2);
-}
-
 /** Hakku, kirves tai vasara pystyssä: ote kohdassa x, y ja terä ylhäällä, isku oikealle. */
-function tool(p: Pen, k: Pal, kind: Tool, x: number, y: number): void {
+export function tool(p: Pen, k: Pal, kind: Tool, x: number, y: number): void {
   const top = y - (kind === 'hammer' ? 40 : 52);
   p.line([[x, y + 9], [x, top]], 8, k.ink); p.line([[x, y + 8], [x, top]], 3.8, k.wood);
   if (kind === 'pick') p.shape([[x - 27, top + 13], [x - 16, top + 1], [x, top - 5], [x + 16, top + 1], [x + 27, top + 13], [x + 14, top + 9], [x, top + 6], [x - 14, top + 9]], k.steel, 3, k.ink, 0.5);
@@ -345,44 +284,7 @@ function tool(p: Pen, k: Pal, kind: Tool, x: number, y: number): void {
   else p.shape([[x - 14, top - 8], [x + 15, top - 8], [x + 15, top + 9], [x - 14, top + 9]], k.steel, 3, k.ink, 0.1);
 }
 
-function workerBody(p: Pen, k: Pal): void {
-  const x = 58, y = 116;
-  body(p, k, x, y, 1);
-  // Nahkaesiliina
-  p.shape([[55, 74], [54, 100], [62, 106], [76, 101], [71, 74]], k.wood, 2.6, k.ink, 0.3);
-  p.line([[56, 88], [66, 90], [74, 87]], 1.8);
-  head(p, k, x + 3, 58, 1.1);
-}
-function strawHat(p: Pen, k: Pal): void {
-  p.shape([[43, 43], [46, 28], [60, 22], [75, 27], [80, 42], [62, 46]], k.gold, 3.2, k.ink, 0.6);
-  p.line([[45, 39], [61, 43], [79, 38]], 4.6, k.main);
-  p.shape([[26, 49], [42, 40], [62, 43], [82, 39], [98, 44], [82, 50], [60, 52], [40, 52]], k.gold, 3.2, k.ink, 0.8);
-  p.line([[36, 47], [46, 45]], 1.6); p.line([[80, 45], [90, 45]], 1.6);
-}
-function worker(p: Pen, k: Pal, what: Tool = 'pick'): void {
-  // Työkalu olalla, jotta työläisen ja hänen työnsä tunnistaa kaukaakin
-  p.c.save(); p.c.translate(90, 82); p.c.rotate(what === 'axe' ? 0.16 : 0.42);
-  tool(p, k, what, 0, 0);
-  p.c.restore();
-  workerBody(p, k); strawHat(p, k);
-  p.line([[70, 78], [80, 87], [90, 83]], 9, k.ink); p.line([[71, 78], [80, 86], [89, 83]], 5, k.main);
-  p.oval(91, 82, 5.5, 5.5, k.skin, 2.6);
-}
-/** Työasento ilman työkalua: kädet edessä. Työkalu on oma kuvansa, joka heilahtaa. */
-function workerBusy(p: Pen, k: Pal): void {
-  workerBody(p, k); strawHat(p, k);
-  p.line([[48, 78], [64, 88], [82, 80]], 9, k.ink); p.line([[49, 78], [64, 87], [81, 80]], 5, k.main);
-  p.line([[70, 76], [80, 82], [88, 78]], 9, k.ink); p.line([[71, 76], [80, 81], [87, 78]], 5, k.main);
-}
-
-const workerWood = (p: Pen, k: Pal): void => worker(p, k, 'axe'), workerBuild = (p: Pen, k: Pal): void => worker(p, k, 'hammer');
-
-const FIGURES = { scout, messenger, commander, worker: (p: Pen, k: Pal) => worker(p, k), workerWood, workerBuild, workerBusy };
 export type Tool = 'pick' | 'axe' | 'hammer';
-
-export function drawUnit(c: Ctx, kind: keyof typeof FIGURES, look: UnitLook): void {
-  haloed(c, look, (f) => { f.translate(4, 5); FIGURES[kind](new Pen(f, 300, PALS[look].ink, 0.7), PALS[look]); }, 0.94);
-}
 
 export function drawTool(c: Ctx, kind: Tool): void { // 80 x 96, ote kohdassa 40, 78
   haloed(c, 'own', (f) => { const p = new Pen(f, 310, PALS.own.ink, 0.5); tool(p, PALS.own, kind, 40, 72); p.oval(40, 78, 5.5, 5.5, PALS.own.skin, 2.6); });

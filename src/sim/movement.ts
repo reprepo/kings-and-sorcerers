@@ -87,7 +87,7 @@ export function believedMap(w: World, u: Unit): Uint8Array {
 export function changeTerrain(w: World, tiles: number[], to: number, owner: PlayerId | null, toRivals = to): void {
   const side = owner === null ? 0 : w.players[owner].team;
   for (const tile of tiles) {
-    w.ground[side][tile] = to; w.ground[1 - side][tile] = toRivals;
+    for (let t = 0; t < w.ground.length; t++) w.ground[t][tile] = owner === null || t === side ? to : toRivals;
     w.changed.push({ tile, owner });
     if (owner !== null) for (const p of w.players) if (p.id === owner) p.ours.add(tile); else p.ours.delete(tile);
   }

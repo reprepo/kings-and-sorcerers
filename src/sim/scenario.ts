@@ -10,7 +10,7 @@ import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { ringOf } from './places';
-import { MAP_SIZE, T, TPS, type BuildingKind, type Faction, type MatchSetup, type UnitKind, type Vec } from './types';
+import { LARGE_SPAWN_MIN, MAP_SIZE, MAX_PLAYERS, T, TPS, type BuildingKind, type Faction, type MatchSetup, type UnitKind, type Vec } from './types';
 import { addUnit, createWorld, dist, rivalsOf, type Player, type Unit, type World } from './world';
 
 const START_CHART_RADIUS = 13;
@@ -35,19 +35,29 @@ const seenFromBase = (base: Vec, s: BridgeSite): BridgeSite => (dist(base, s.nea
 
 export function createScenario(setup: MatchSetup): Scenario {
   const t0 = setup.players.filter((p) => p.team === 0).length, t1 = setup.players.filter((p) => p.team === 1).length;
-  const duel = setup.players.length === 2 && t0 === 1 && t1 === 1;
-  const teams = setup.players.length === 4 && t0 === 2 && t1 === 2 && setup.players.every((p) => p.control === 'seat');
-  if (!duel && !teams) throw new Error('Ottelussa pitää olla joko 1 vs. 1 tai 2 vs. 2 pelaajaa.');
-  const map = generateMap(setup.seed, teams, setup.mapSize ?? MAP_SIZE, setup.teamSpawn ?? 'sides');
+  const uniqueTeams = new Set(setup.players.map((p) => p.team)).size;
+  const ffa = (setup.ffa === true || uniqueTeams > 2)
+    && setup.players.length >= 2 && setup.players.length <= MAX_PLAYERS
+    && uniqueTeams === setup.players.length
+    && setup.players.every((p) => p.control === 'seat');
+  const duel = !ffa && setup.players.length === 2 && t0 === 1 && t1 === 1;
+  const teams = !ffa && setup.players.length === 4 && t0 === 2 && t1 === 2 && setup.players.every((p) => p.control === 'seat');
+  if (!duel && !teams && !ffa) throw new Error('Ottelussa pitää olla 1 vs. 1, 2 vs. 2 tai FFA (2–6 pelaajaa).');
+  const mapSize = setup.mapSize ?? MAP_SIZE;
+  if (ffa && setup.players.length > 4 && mapSize < LARGE_SPAWN_MIN) {
+    throw new Error('5–6 pelaajan FFA vaatii vähintään suuren kartan.');
+  }
+  const map = generateMap(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', ffa ? setup.players.length : undefined);
   const rng = new Rng(`${setup.seed}/ottelu`);
   for (let i = 0; i < map.terrain.length; i++) if (map.terrain[i] === T.KEEP) map.terrain[i] = T.GRASS; // linnan paikalle nousee päärakennus
   const teamSlot = [0, 0];
-  const bases = setup.players.map((p) => {
+  const bases = setup.players.map((p, i) => {
+    if (ffa) return (map.bases ?? [map.playerBase, map.enemyBase])[i]!;
     if (!teams) return p.team === 0 ? map.playerBase : map.enemyBase;
     const slot = teamSlot[p.team]++;
     return map.teamBases![p.team * 2 + slot];
   });
-  const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools);
+  const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools, ffa);
   const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
 
   // Paikalla istuvalla on vain kuningas, varat ja kartta aloituspaikan ympäristöstä.

@@ -16,13 +16,17 @@ export function drawSketch(w: World, u: Unit): void {
   drawDisc(s, w.ground[u.team], u.x, u.y, sight, w.tick);
   for (const e of w.units) {
     // Hallittu oma ei näytä viholliselta, ja heikkokin näkymättömyys piilottaa scoutilta.
-    if (e.team === u.team || e.thrall || e.burrowed || veiled(w, e) || !noticeable(w, e) || dist(e, u) > sight) continue;
-    s.marks.set(e.id, { id: e.id, kind: drawnAs(u, e, s.marks.get(e.id)?.kind), x: e.x, y: e.y, tick: w.tick });
+    if (e.team === u.team || (e.thrall && w.players[e.owner].team === u.team) || e.burrowed || veiled(w, e) || !noticeable(w, e) || dist(e, u) > sight) continue;
+    const owner = w.players[e.owner];
+    s.marks.set(e.id, {
+      id: e.id, kind: drawnAs(u, e, s.marks.get(e.id)?.kind), x: e.x, y: e.y, tick: w.tick,
+      ...(w.ffa ? { owner: e.owner, faction: owner.faction, color: owner.color } : {}),
+    });
   }
   drawBuildings(w, s, u.team, u, sight);
   drawMines(w, s, u, sight);
-  // Paikka nähtiin juuri tyhjänä: vanha merkintä pois.
-  for (const [id, m] of s.marks) if (m.tick < w.tick && seenNow(w, s, m)) s.marks.delete(id);
+  // Paikka nähtiin juuri tyhjänä: vanha merkintä pois. Palaava lähettiscout ei pyyhi valmista piirrostaan matkalla.
+  if (!u.safe) for (const [id, m] of s.marks) if (m.tick < w.tick && seenNow(w, s, m)) s.marks.delete(id);
   for (const [id, b] of s.buildings) if (b.tick < w.tick && seenNow(w, s, { x: b.x + b.size / 2, y: b.y + b.size / 2 })) s.buildings.delete(id);
 }
 
@@ -58,7 +62,7 @@ function drawHeld(w: World, u: Unit): void {
 /** Kultakaivoksen viimeksi nähty kultamäärä ja työläiset. onlyTeam = hallittu scout piilottaa isännän työläiset. */
 function drawMines(w: World, s: Chart, at: Vec, sight: number, onlyTeam?: Team): void {
   for (const m of w.mines) {
-    if (rectDist(at, tileRect(m.tile, 2, w.mapSize)) > sight) continue;
+    if (rectDist(at, tileRect(m.tile, m.size, w.mapSize)) > sight) continue;
     const workers = m.gold > 0 ? mineWorkers(w, m.tile, 0, onlyTeam) : 0;
     const entry = { tile: m.tile, x: m.x, y: m.y, gold: m.gold, workers, tick: w.tick };
     const i = s.mines.findIndex((o) => o.tile === m.tile);
@@ -72,7 +76,11 @@ const seenNow = (w: World, s: Chart, p: Vec): boolean => s.seenAt[idx(Math.floor
 export function drawBuildings(w: World, s: Chart, team: Team, at: Vec, sight: number): void {
   for (const b of w.buildings) {
     if (b.team === team || b.hp <= 0 || rectDist(at, b) > sight) continue;
-    s.buildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick });
+    const owner = w.players[b.owner];
+    s.buildings.set(b.id, {
+      id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick,
+      ...(w.ffa ? { owner: b.owner, faction: owner.faction, color: owner.color } : {}),
+    });
     for (const t of tilesOf(b, w.mapSize)) { s.terrain[t] = w.ground[team][t]; s.seenAt[t] = w.tick; }
   }
 }

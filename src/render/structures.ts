@@ -1,6 +1,7 @@
 // Koodilla piirretyt rakennukset, niiden työmaat ja kultakaivos. Vain art.ts käyttää näitä.
 // Pajat ovat tiedostossa workshops.ts, tornit ja muurit tiedostossa towers.ts.
 import type { Faction } from '../sim/types';
+import { drawBruteBarracks, drawBruteCastle, drawBruteFarm, drawBruteFortress, drawBruteTownHall } from './brute-structures';
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, rand, type Ctx, type Pt } from './pen';
 
@@ -116,6 +117,7 @@ function stoneBricks(p: Pen, ink: boolean, x0: number, y0: number, x1: number, y
 
 /** 1. taso: Town hall — kivijalka, ristikkoseinäinen raatihuone, jyrkkä harjakatto ja pieni kellotorni. */
 export function drawTownHall(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { drawBruteTownHall(c, st, stage); return; }
   const { look, enemy } = st, ink = look === 'ink', low = stage === 'frame', done = stage === 'done';
   const p = new Pen(c, enemy ? 161 : 160, INK, 1.05);
   const stone = ink ? PAPER : enemy ? '#b8a898' : STONE, dark = ink ? PAPER : enemy ? '#8c7c6e' : '#a89a82';
@@ -215,17 +217,13 @@ export function drawTownHall(c: Ctx, st: Style, stage: Stage): void {
   p.shape([[206, 114], [206, 80], [222, 80], [222, 114]], stone, 2.8, INK, 0.04);
   p.shape([[202, 84], [202, 77], [226, 77], [226, 84]], dark, 2.4, INK, 0.04);
 
-  if (st.faction === 'brute') {
-    skull(p, look, 160, 152, 0.95);
-    for (const x of [62, 80, 240, 258]) stake(p, look, x, 278, x + (x < 160 ? -8 : 8), 244);
-  } else {
-    pennon(p, st, 92, 198, 0.8); pennon(p, st, 228, 198, 0.8);
-    p.oval(160, 148, 7.5, 7.5, gold(look), 2.4); p.oval(160, 148, 3.8, 3.8, team, 1.4);
-  }
+  pennon(p, st, 92, 198, 0.8); pennon(p, st, 228, 198, 0.8);
+  p.oval(160, 148, 7.5, 7.5, gold(look), 2.4); p.oval(160, 148, 3.8, 3.8, team, 1.4);
 }
 
 /** 2. taso: Fortress — paksu kivimuuri, kaksi tukevaa kulmatornia ja vahva keskuskivitorni. */
 export function drawFortress(c: Ctx, st: Style, _stage: Stage): void {
+  if (st.faction === 'brute') { drawBruteFortress(c, st); return; }
   const { look, enemy } = st, ink = look === 'ink';
   const p = new Pen(c, enemy ? 166 : 165, INK, 1.1);
   const stone = ink ? PAPER : enemy ? '#b3a495' : STONE, dark = ink ? PAPER : enemy ? '#8a7a6d' : '#a3977d';
@@ -278,17 +276,13 @@ export function drawFortress(c: Ctx, st: Style, _stage: Stage): void {
     p.line([[140, 242], [180, 242]], 2, ink ? PAPER : '#85603a');
   }, 0.3);
 
-  if (st.faction === 'brute') {
-    skull(p, look, 160, 204, 1.05);
-    for (const x of [72, 92, 110, 210, 228, 248]) stake(p, look, x, 282, x + (x < 160 ? -8 : 8), 246);
-  } else {
-    for (const x of [96, 224]) pennon(p, st, x, 224, 0.9);
-    p.oval(160, 126, 8, 8, gold(look), 2.6); p.oval(160, 126, 4.4, 4.4, team, 1.6);
-  }
+  for (const x of [96, 224]) pennon(p, st, x, 224, 0.9);
+  p.oval(160, 126, 8, 8, gold(look), 2.6); p.oval(160, 126, 4.4, 4.4, team, 1.6);
 }
 
 /** 3. taso: Castle — suuri kuninkaallinen linna, neljä huipputornia, korkea päätorni ja ampuma-aukot. */
 export function drawCastle(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { drawBruteCastle(c, st); return; }
   const { look, enemy } = st, ink = look === 'ink', low = stage === 'frame', done = stage === 'done';
   const p = new Pen(c, enemy ? 171 : 170, INK, 1.1);
   const stone = ink ? PAPER : enemy ? '#b3a495' : STONE, dark = ink ? PAPER : enemy ? '#8a7a6d' : '#a3977d';
@@ -359,15 +353,9 @@ export function drawCastle(c: Ctx, st: Style, stage: Stage): void {
     p.line([[140, 244], [180, 244]], 2, ink ? PAPER : '#85603a');
   }, 0.3);
   if (!done) { scaffold(p, look, 240, 296, 196, 284, 2); stonePile(p, look, 88, 296); return; }
-  if (st.faction === 'brute') { // kallo portin yllä, tukit ja piikit muurin juurella
-    skull(p, look, 160, 204, 1.15);
-    for (const x of [66, 84, 102, 218, 236, 254]) stake(p, look, x, 284, x + (x < 160 ? -9 : 9), 244);
-    for (const [x, y] of [[52, 168], [268, 168]]) for (const f of [-1, 1] as const) tusk(p, look, x + f * 26, y + 8, f);
-  } else { // kultaiset huiput ja pitkät viirit
-    for (const [x, y] of [[68, 44], [252, 44], [52, 108], [268, 108]]) p.oval(x, y, 5, 5, gold(look), 2.6);
-    for (const x of [84, 236]) pennon(p, st, x, 226);
-    p.oval(160, 106, 10, 10, gold(look), 2.8); p.oval(160, 106, 5.6, 5.6, ink ? INK : '#4a5d73', 1.8);
-  }
+  for (const [x, y] of [[68, 44], [252, 44], [52, 108], [268, 108]]) p.oval(x, y, 5, 5, gold(look), 2.6);
+  for (const x of [84, 236]) pennon(p, st, x, 226);
+  p.oval(160, 106, 10, 10, gold(look), 2.8); p.oval(160, 106, 5.6, 5.6, ink ? INK : '#4a5d73', 1.8);
 }
 
 // ---- Factionin koristeet ----
@@ -404,6 +392,7 @@ function spear(p: Pen, look: Look, a: Pt, b: Pt): void {
 }
 
 export function drawBarracks(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { drawBruteBarracks(c, st, stage); return; }
   const { look } = st, ink = look === 'ink', p = new Pen(c, 190, INK, 1), frame = stage === 'frame', done = stage === 'done';
   if (stage === 'site') { site(p, look, 48, 88, 272, 296); return; }
   const { roof, team, lines } = teamTone(st);
@@ -481,19 +470,14 @@ export function drawBarracks(c: Ctx, st: Style, stage: Stage): void {
   bar(p, look, [222, 298], [232, 262], 3.6, TIMBER); bar(p, look, [256, 297], [246, 262], 3.6, TIMBER);
   p.oval(239, 262, 23, 24, tone(look, '#f4ead0'), 3.4); p.oval(239, 262, 15, 16, ink ? null : '#c4402f', 2.2); p.oval(239, 262, 7, 7.5, tone(look, '#f4d34e'), 2);
   p.line([[258, 238], [242, 259]], 4); p.line([[262, 240], [257, 233]], 3.4, ink ? INK : '#f6ecd0');
-  if (st.faction === 'brute') { // sarvet päädyssä ja talja katolla
-    skull(p, look, 85, 92, 1.5);
-    p.shape([[150, 92], [168, 86], [190, 92], [214, 88], [226, 100], [218, 116], [228, 130], [206, 130], [190, 138], [174, 130], [156, 134], [160, 116]], tone(look, '#8f6c48'), 3, INK, 0.6);
-    if (!ink) for (const [x, y] of [[170, 100], [190, 108], [208, 102], [182, 122], [206, 120]]) p.line([[x, y], [x + 4, y + 8]], 2.2, '#5e4630');
-  } else { // viirit pitkällä sivulla ja kultanuppi
-    pennon(p, st, 168, 168, 0.85); pennon(p, st, 240, 163, 0.85);
-    p.oval(84, 78, 6, 6, gold(look), 2.8); p.oval(246, 22, 4.6, 4.6, gold(look), 2.4);
-  }
+  pennon(p, st, 168, 168, 0.85); pennon(p, st, 240, 163, 0.85);
+  p.oval(84, 78, 6, 6, gold(look), 2.8); p.oval(246, 22, 4.6, 4.6, gold(look), 2.4);
 }
 
 // ---- Maatila ---- (laatikko 256 x 256, keskikohta 128, 150)
 
 export function drawFarm(c: Ctx, st: Style, stage: Stage): void {
+  if (st.faction === 'brute') { drawBruteFarm(c, st, stage); return; }
   const { look } = st, ink = look === 'ink', p = new Pen(c, 200, INK, 0.9), frame = stage === 'frame', done = stage === 'done';
   if (stage === 'site') { site(p, look, 36, 62, 220, 238); return; }
   earth(p, look, 128, 168, 108, 76);

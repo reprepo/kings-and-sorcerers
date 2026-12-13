@@ -16,7 +16,16 @@ export const MAP_SIZES: Record<MapSizeKey, number> = {
 export const MAX_MAP_SIZE = MAP_SIZES.massive;
 /** Karttakoko, josta alkaen myös reunojen keskikohdat ovat spawnauspaikkoja (8 sijaintia). */
 export const LARGE_SPAWN_MIN = MAP_SIZES.large;
+/** Karttakoko, josta alkaen kartan keskelle syntyy aina iso kultakaivos (hyvin suuri ja massiivinen). */
+export const BIG_MINE_MAP_MIN = MAP_SIZES.huge;
 export type TeamSpawnMode = 'sides' | 'random';
+export type SpectatorMode = 'omniscient' | 'own' | 'follow';
+export type SpectatorSettings = Record<SpectatorMode, boolean>;
+export const DEFAULT_SPECTATOR: SpectatorSettings = { omniscient: true, own: true, follow: true };
+export const MAX_PLAYERS = 6;
+/** Pelaajien tunnusvärit FFA-otteluissa (enintään 6 pelaajaa). */
+export const PLAYER_COLORS = [0x2e6bd9, 0xc9382b, 0x2e9a4c, 0xd99b1e, 0x8c44c9, 0x1f9da8] as const;
+export const PLAYER_COLOR_HEX = ['#2e6bd9', '#c9382b', '#2e9a4c', '#d99b1e', '#8c44c9', '#1f9da8'] as const;
 /** Pyörre vesistössä: keskipiste, säde ruutuina ja kiertosuunta. */
 export interface Whirlpool { x: number; y: number; r: number; spin: 1 | -1 }
 export const COMMAND_RADIUS = 11; // tätä lähempänä komentajaa käsky menee perille heti
@@ -30,7 +39,7 @@ export const MARK_FADE_TICKS = 5 * 60 * TPS; // vihollismerkintä on haalein tä
 export const T = {
   GRASS: 0, FOREST: 1, MOUNTAIN: 2, WATER: 3, BRIDGE: 4, VILLAGE: 5, KEEP: 6,   // ei enää käytössä, vihollisen linna on tavallinen rakennus
   BUILDING: 7, // rakennus tai sen työmaa, piirretään GameView.buildings-, enemyBuildings- tai Chart.buildings-tiedoista
-  MINE: 8,     // kultakaivos, aina 2×2 ruutua
+  MINE: 8,     // kultakaivos, 2×2 (tavallinen) tai 3×3 (iso kultakaivos)
   GATE: 9,     // portti: omistajan joukot kulkevat läpi, muut eivät
   UNKNOWN: 255,
 } as const;
@@ -43,6 +52,8 @@ export const mapSizeOf = (terrain: { length: number }): number => Math.round(Mat
 
 /** Paikka ruutuina. Ruudun (x, y) keskipiste on (x + 0.5, y + 0.5). */
 export interface Vec { x: number; y: number }
+/** Kultakaivoksen määrittely kartan luonnista maailmaan. Oletukset vastaavat tavallista 2×2-kaivosta. */
+export interface MineSpec extends Vec { size?: number; gold?: number; maxWorkers?: number; big?: boolean }
 
 /** Kartan mahdolliset aloituspaikat: pienissä/keskikokoisissa 4 kulmaa, isoissa (118+) lisäksi reunojen keskikohdat. */
 export function spawnAnchors(size: number = MAP_SIZE): Vec[] {
@@ -55,8 +66,8 @@ export function spawnAnchors(size: number = MAP_SIZE): Vec[] {
 }
 
 // ---- Yksiköt ----
-export type Team = 0 | 1;           // puoli: samalla puolella olevat ovat liittolaisia
-export type PlayerId = 0 | 1 | 2 | 3; // katso docs/PELAAJAT.md
+export type Team = 0 | 1 | 2 | 3 | 4 | 5;     // puoli: samalla puolella olevat ovat liittolaisia
+export type PlayerId = 0 | 1 | 2 | 3 | 4 | 5; // katso docs/PELAAJAT.md
 /** commander = kuningas (tai vihollisen kuningas) */
 export type Faction = 'brute' | 'noble';
 export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'messenger'
@@ -79,9 +90,9 @@ export type SpellKind = 'mindControl' | 'veil' | 'cloak' | 'fireball';
 export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 
 // ---- Kartta, jonka joku uskoo todeksi ----
-export interface Mark { id: number; kind: UnitKind; x: number; y: number; tick: number }
+export interface Mark { id: number; kind: UnitKind; x: number; y: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number }
 /** Vihollisen rakennus sellaisena kuin scout sen piirsi. */
-export interface BuildingMark { id: number; kind: BuildingKind; x: number; y: number; size: number; tick: number }
+export interface BuildingMark { id: number; kind: BuildingKind; x: number; y: number; size: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number }
 /** Kultakaivoksen tila sellaisena kuin se piirrettiin kartalle. tile = vasemman yläruudun indeksi. */
 export interface MineMark { tile: number; x: number; y: number; gold: number; workers: number; tick: number }
 export interface Chart {
@@ -154,14 +165,21 @@ export interface OwnView {
 export interface ThrallView {
   until: number; // askel, jolla hallinta päättyy
   edit: null | { what: 'sketch' | 'order' };
+  faction?: Faction;
+  color?: number;
 }
 /** Vihollinen, joka näkyy juuri nyt. Valejoukko näyttää jäljittelemältään joukolta, kunnes se tunnistetaan. */
 export interface EnemyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState;
+  owner?: PlayerId; faction?: Faction; color?: number;
 }
 /** Vihollisen rakennus, joka näkyy juuri nyt. */
-export interface EnemyBuildingView { id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number }
+export interface EnemyBuildingView {
+  id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number;
+  owner?: PlayerId; faction?: Faction; color?: number;
+}
+export interface PlayerSummary { id: PlayerId; faction: Faction; color: number; alive: boolean; name?: string }
 /** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai yhdistetyssä valossa). */
 export interface AllyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
@@ -189,10 +207,12 @@ export interface BuildingView {
 export interface MineView {
   tile: number;        // vasemman yläruudun indeksi idx(x, y)
   x: number; y: number;
+  size?: number;       // sivun pituus ruutuina (oletus 2, iso kultakaivos 3)
   gold: number;        // jäljellä oleva kulta, 0 = ehtynyt
   maxGold: number;
   workers: number;     // kaivokselle määrättyjä työläisiä
   maxWorkers: number;
+  big?: boolean;       // true = iso kultakaivos
   live: boolean;
   seenAt: number;
 }
@@ -247,6 +267,13 @@ export interface GameView {
   log: LogEntry[];          // vanhin ensin, enintään 50
   hits: HitView[];
   whirlpools?: Whirlpool[]; // pelaajan havaitsemat pyörteet vesistöissä
+  ffa?: boolean;            // true = kaikki kaikkia vastaan -ottelu
+  playerColor?: number;     // katsojan oma tunnusväri (0..5) FFA-ottelussa
+  eliminated?: boolean;     // true = pelaajan kuningas on kaatunut, mutta FFA-ottelu jatkuu muille
+  omniscient?: boolean;     // true = kaikkinäkevä katsojatila
+  spectateMode?: SpectatorMode;
+  spectateTarget?: PlayerId | null;
+  players?: PlayerSummary[];
 }
 
 /** Totuus, jonka saa pyytää vasta ottelun päätyttyä. team: 0 = katsojan puoli, 1 = vastapuoli. Maasto on katsojan puolen kannalta. */
@@ -254,9 +281,9 @@ export interface RevealView {
   mapSize?: number;
   terrain: Uint8Array;
   whirlpools?: Whirlpool[];
-  units: { team: Team; kind: UnitKind; x: number; y: number }[];
-  buildings: (BuildingView & { team: Team })[];
-  mines: { x: number; y: number; gold: number }[];
+  units: { team: Team; kind: UnitKind; x: number; y: number; faction?: Faction; color?: number }[];
+  buildings: (BuildingView & { team: Team; faction?: Faction; color?: number })[];
+  mines: { x: number; y: number; gold: number; size?: number }[];
   fakeBridgeTiles: number[]; // idx-ruudut, joissa väärennetty silta oli
   fakeMarks: Vec[];          // väärennetyt joukot
   lies: string[];            // väärennökset lauseina pelaajalle
@@ -279,12 +306,13 @@ export type ForgeResult = 'ok' | 'far' | 'limit' | 'mana' | 'notPossible';
 /** unknown = paikkaa ei näy kartalla eikä reaaliajassa */
 export type PlaceResult = 'ok' | 'blocked' | 'unknown';
 export type TrainResult = 'ok' | 'gold' | 'wood' | 'food' | 'queueFull' | 'notPossible' | 'requires' | 'limit';
-  /** Ottelun asetelma: 1 vs. 1 (2 pelaajaa) tai 2 vs. 2 (4 pelaajaa). */
+  /** Ottelun asetelma: 1 vs. 1 (2 pelaajaa), 2 vs. 2 (4 pelaajaa) tai FFA (2–6 pelaajaa). */
 export interface MatchSetup {
   seed: string;
   mapSize?: number; // kartan sivun pituus ruutuina, oletus MAP_SIZE (96)
   teamSpawn?: TeamSpawnMode; // 2 vs. 2 -sijoittelu: 'sides' (tiimit omilla puolillaan) tai 'random' (kaikki satunnaisesti)
-  players: { faction: Faction; team: Team; control: 'seat' | 'script' }[]; // paikka listassa on pelaajan numero
+  ffa?: boolean; // true = kaikki kaikkia vastaan -ottelu (enintään 6 pelaajaa)
+  players: { faction: Faction; team: Team; control: 'seat' | 'script'; color?: number; name?: string }[]; // paikka listassa on pelaajan numero
   forgedStart?: boolean; // alussa palaavan scoutin piirros on väärennetty
 }
 export interface MatchHandle {
@@ -294,6 +322,8 @@ export interface MatchHandle {
   resign(id: PlayerId): void;
   /** Pelaajan oma rajapinta. Kaikki siinä koskee vain häntä. */
   seat(id: PlayerId): Game;
+  /** Katsojan näkymä pudonneelle pelaajalle FFA-ottelussa. */
+  spectatorView?(viewer: PlayerId, mode: SpectatorMode, target?: PlayerId): GameView;
   readonly tick: number;
   readonly over: boolean;
 }
