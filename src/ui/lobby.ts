@@ -76,7 +76,7 @@ class EntryCard {
     });
     this.el = h('div', { class: 'pergamentti kortti verkko' },
       h('h1', {}, 'Verkkopeli'),
-      h('p', { class: 'johdanto' }, 'Pelaa kaveria vastaan samassa verkossa. Toinen luo huoneen, ja toinen liittyy siihen koodilla.'),
+      h('p', { class: 'johdanto' }, 'Pelaa kaveria vastaan verkossa. Toinen luo huoneen, ja toinen liittyy siihen koodilla.'),
       h('div', { class: 'nimirivi' }, h('label', { for: 'nimi' }, 'Nimesi'), this.name),
       h('h2', {}, 'Valitse puolesi'), this.faction.el,
       h('div', { class: 'palstat puolikkaat' },

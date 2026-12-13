@@ -2,6 +2,7 @@
 import { createAi } from '../ai/index';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
+import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
 import { Renderer } from '../render/renderer';
 import { createGame, createMatch } from '../sim/game';
 import { MAP_SIZES, type Faction, type Game, type MapSizeKey } from '../sim/types';
@@ -18,6 +19,13 @@ declare global {
 }
 const NO_WEBGL = 'Ottelua ei voitu aloittaa. Peli tarvitsee selaimen, jossa WebGL on käytössä.';
 
+function createLobby(): LobbyClient {
+  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+  const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+  if (url && key) return new LobbyClient({ connect: createSupabaseTransport({ channels: createSupabaseChannels(url, key) }) });
+  return new LobbyClient();
+}
+
 export class App {
   private settings = loadSettings();
   private audio = new AudioEngine(this.settings);
@@ -25,7 +33,7 @@ export class App {
   private showcase: MenuShowcase;
   private match: Match | null = null;
   private menu: StartMenu;
-  private lobby = new LobbyClient();
+  private lobby = createLobby();
   private online: OnlineMenu;
   private shown: RemoteGame | null = null; // verkko-ottelu, joka on avattu tai avautumassa
 

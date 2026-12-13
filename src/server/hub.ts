@@ -1,11 +1,26 @@
 // Huoneet ja pelaajat. Ei tunne verkkokirjastoa: yhteys annetaan Conn-oliona.
-import { randomBytes, randomInt } from 'node:crypto';
 import {
   CLOSE, LAYOUTS, LIMITS, PROTOCOL_VERSION, parseClientMessage,
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
 import type { Faction, Game, MatchSetup } from '../sim/types';
 import { Runner, TIMING, type MatchLike, type Timing } from './runner';
+
+const randomBytes = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
+const randomHex = (n: number): string => Array.from(randomBytes(n), (b) => b.toString(16).padStart(2, '0')).join('');
+const randomToken = (n: number): string => {
+  const bytes = randomBytes(n);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const randomInt = (max: number): number => {
+  const limit = Math.floor(0x1_0000_0000 / max) * max;
+  const buf = new Uint32Array(1);
+  let v: number;
+  do { globalThis.crypto.getRandomValues(buf); v = buf[0]; } while (v >= limit);
+  return v % max;
+};
 
 export interface Conn {
   send(data: string | Uint8Array): void;
@@ -191,13 +206,13 @@ class Room {
   private maybeStart(): void {
     if (this.seats.some((s) => s === null || (s.kind === 'human' && (!s.ready || !s.conn)))) return;
     const seats = this.seats as (Human | Ai)[], teams = LAYOUTS[this.mode];
-    const seed = this.seed || randomBytes(6).toString('hex');
+    const seed = this.seed || randomHex(6);
     for (const p of this.humans) { p.ready = false; p.last = []; }
     try {
       const match = this.hub.options.createMatch({ seed, forgedStart: false, players: seats.map((s, i) => ({ faction: s.faction, team: teams[i], control: 'seat' })) });
       this.playing = seats.map((s) => (s.kind === 'human' ? s : null));
       const players = seats.map((s, i) => {
-        const ai = s.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), s.level, randomBytes(6).toString('hex')) : null; // oma siemen, ei kartan
+        const ai = s.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), s.level, randomHex(6)) : null; // oma siemen, ei kartan
         return { team: teams[i], human: !ai, ...(ai ? { think: () => ai.think() } : {}) };
       });
       this.phase = 'match';
@@ -270,7 +285,7 @@ export class Hub {
         if (p) { fail(conn, 'notAllowed'); return; }
         const room = m.t === 'create' ? this.open() : this.rooms.get(m.code), problem = room ? room.joinProblem : m.t === 'create' ? 'tooMany' : 'noRoom';
         if (!room || problem) { fail(conn, problem ?? 'noRoom'); return; }
-        me = { kind: 'human', token: randomBytes(18).toString('base64url'), name: m.name, faction: m.faction, ready: false, conn, room, hold: null, last: [] };
+        me = { kind: 'human', token: randomToken(18), name: m.name, faction: m.faction, ready: false, conn, room, hold: null, last: [] };
         this.players.set(me.token, me);
         room.add(me);
       } else if (p) p.room.receive(p, m);

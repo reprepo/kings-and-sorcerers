@@ -27,7 +27,16 @@ export interface LobbyState {
   error: string | null;        // viimeisin virhe suomeksi pelaajalle näytettäväksi
 }
 export interface TokenStore { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
-export interface LobbyOptions { url?: string; store?: TokenStore | null }
+export interface SocketLike {
+  readonly readyState: number;
+  binaryType: string;
+  onmessage: ((e: { data: string | ArrayBuffer }) => void) | null;
+  onclose: ((e: { code: number }) => void) | null;
+  send(data: string): void;
+  close(): void;
+}
+export type SocketFactory = (first: ClientMessage) => SocketLike;
+export interface LobbyOptions { url?: string; store?: TokenStore | null; connect?: SocketFactory }
 
 const EMPTY: LobbyState = { connection: 'off', room: null, game: null, status: null, end: null, chat: [], error: null };
 const defaultUrl = (): string => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}`;
@@ -36,8 +45,8 @@ const defaultStore = (): TokenStore | null => { try { return globalThis.sessionS
 export class LobbyClient {
   private now: LobbyState = EMPTY;
   private listeners = new Set<(s: LobbyState) => void>();
-  private ws: WebSocket | null = null;
-  private url: string;
+  private ws: SocketLike | null = null;
+  private connect: SocketFactory;
   private store: TokenStore | null;
   private token: string | null;
   private first: ClientMessage | null = null;   // lähtee, kun yhteys aukeaa
@@ -51,7 +60,8 @@ export class LobbyClient {
   private nextChat = 1;
 
   constructor(o: LobbyOptions = {}) {
-    this.url = o.url ?? defaultUrl();
+    const url = o.connect ? '' : (o.url ?? defaultUrl());
+    this.connect = o.connect ?? (() => new WebSocket(url) as unknown as SocketLike);
     this.store = o.store === undefined ? defaultStore() : o.store;
     this.token = this.store?.getItem(TOKEN_KEY) ?? null;
   }
@@ -123,11 +133,11 @@ export class LobbyClient {
   private open(first: ClientMessage, connection: LobbyState['connection']): void {
     this.first = first;
     this.set({ connection, error: connection === 'connecting' ? null : this.now.error });
-    const ws = new WebSocket(this.url);
+    const ws = this.connect(first);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     this.guard(ws);
-    ws.onmessage = (e: MessageEvent<string | ArrayBuffer>) => {
+    ws.onmessage = (e) => {
       if (this.ws !== ws) return;
       this.guard(ws);
       try {
@@ -145,11 +155,11 @@ export class LobbyClient {
     };
   }
   /** Hiljaiseksi jäänyt yhteys on poikki, vaikka selain ei sitä huomaisi. */
-  private guard(ws: WebSocket): void {
+  private guard(ws: SocketLike): void {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = setTimeout(() => { if (this.ws === ws) this.lost(ws); }, SILENCE_MS);
   }
-  private lost(ws: WebSocket): void {
+  private lost(ws: SocketLike): void {
     this.detach();
     ws.close();
     const token = this.token;
