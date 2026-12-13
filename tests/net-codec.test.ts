@@ -38,7 +38,7 @@ describe('yksittäinen arvo', () => {
 function mutate(v: GameView, rnd: (n: number) => number): GameView {
   const pos = (): number => rnd(96000) / 1000 + rnd(1000) * 1e-13;
   const unit = (id: number): OwnView => ({
-    id, kind: 'archer', x: pos(), y: pos(), px: pos(), py: pos(), hp: rnd(100), maxHp: 100, state: 'idle', stance: 'fireAtWill', fight: false, returnHome: true, job: null, carrying: null,
+    id, kind: 'archer', x: pos(), y: pos(), px: pos(), py: pos(), hp: rnd(100), maxHp: 100, state: 'idle', stance: 'fireAtWill', fight: false, returnHome: true, job: null, carrying: null, followId: null,
     queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, live: true, seenAt: v.tick, missing: false, awaiting: false,
   });
   const tick = v.tick + 1 + (rnd(10) === 0 ? rnd(50) : 0);

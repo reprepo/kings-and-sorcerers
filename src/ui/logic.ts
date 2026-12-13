@@ -67,7 +67,7 @@ export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u)
 
 /** Yhteydessä olevat, joilla ei ole tehtävää. */
 export const idleUnits = (own: readonly OwnView[], kind: 'scout' | 'worker'): OwnView[] =>
-  own.filter((u) => u.kind === kind && !u.thrall && u.live && u.state === 'idle' && u.job === null).sort((a, b) => a.id - b.id);
+  own.filter((u) => u.kind === kind && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId).sort((a, b) => a.id - b.id);
 
 /** Seuraava joutilas nykyisen valinnan jälkeen. */
 export function nextIdle(own: readonly OwnView[], kind: 'scout' | 'worker', selected: ReadonlySet<number>): OwnView | null {
@@ -91,12 +91,13 @@ export function nearestLeader(own: readonly OwnView[], to: Vec): OwnView | null 
 // ---- Käskyt ----
 /** Käskyt, joilla on paikka. Nämä voi panna jonoon. Rakennuksen at on vasen yläruutu, ja tiles on koko muurilinja. */
 export type StepIntent =
-  | { type: 'move' | 'fight'; at: Vec }
-  | { type: 'attack'; at: Vec; targetId?: number }
+  | { type: 'move' | 'fight'; at: Vec; line?: Vec[] }
+  | { type: 'attack'; at: Vec; targetId?: number; line?: Vec[] }
   | { type: 'gather'; at: Vec; what: Resource }
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist' | 'repair'; buildingId: number; at: Vec }
-  | { type: 'cast'; spell: SpellKind; targetId?: number; casterId: number; mana: number; at: Vec }; // at = kohteen paikka nyt
+  | { type: 'cast'; spell: SpellKind; targetId?: number; casterId: number; mana: number; at: Vec } // at = kohteen paikka nyt
+  | { type: 'follow'; targetId: number; targetKind: UnitKind; ally?: boolean; at: Vec };
 /** Käskyt, jotka vaikuttavat heti ja koko jonoon. */
 export type Intent =
   | { type: 'stop' }
@@ -160,10 +161,10 @@ export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['typ
 export interface Requested { stance?: Stance; fight?: boolean; returnHome?: boolean; burrow?: boolean }
 export type Tally = 'all' | 'some' | 'none';
 export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
-/** Mitä joukko tekee pelaajalle näytettynä: työ kertoo enemmän kuin liikkuminen. */
-export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair';
-export const activity = (u: Pick<OwnView, 'state' | 'job'>): Activity =>
-  u.state === 'fighting' || u.state === 'blocked' ? u.state : u.job ?? u.state;
+/** Mitä joukko tekee pelaajalle näytettynä: työ ja seuranta kertovat enemmän kuin liikkuminen. */
+export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair' | 'follow';
+export const activity = (u: Pick<OwnView, 'state' | 'job'> & { followId?: number | null }): Activity =>
+  u.state === 'fighting' || u.state === 'blocked' ? u.state : u.job ?? (u.followId ? 'follow' : u.state);
 export interface Summary {
   total: number;
   thralls: OwnView[]; // hallitut eivät ole mukana lajien laskureissa
@@ -181,7 +182,7 @@ export interface Summary {
 export const STANCES: readonly Stance[] = ['fireAtWill', 'whenAttacked', 'dontAttack'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult',
   'giant', 'flyingWagon', 'mole', 'spy', 'sorcerer', 'decoy', 'scout', 'worker'];
-const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'moving', 'idle'];
+const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 
 export function summarize(units: readonly OwnView[], requested: ReadonlyMap<number, Requested> = new Map()): Summary {

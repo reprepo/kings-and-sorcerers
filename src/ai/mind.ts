@@ -75,19 +75,21 @@ export function look(m: Mind): void {
 }
 
 const ASK_AGAIN = 90 * SECOND, GIVE_UP = 150 * SECOND;
+const mapScale = (m: Mind): number => Math.max(1, m.mapSize / MAP_SIZE);
 
 /** Joukkoa on etsitty eikä löydetty, tai siitä ei ole kuultu pitkään aikaan: sen uskotaan kaatuneen. */
 export function isGone(m: Mind, u: OwnView): boolean {
   const asked = u.live ? undefined : m.asked.get(u.id);
-  return asked !== undefined && asked.first > u.seenAt && ((u.missing && !u.awaiting) || m.tick - asked.first > GIVE_UP);
+  return asked !== undefined && asked.first > u.seenAt && ((u.missing && !u.awaiting) || m.tick - asked.first > GIVE_UP * mapScale(m));
 }
 export function noteAsked(m: Mind, us: readonly OwnView[]): void {
   for (const u of us) { const old = m.asked.get(u.id); m.asked.set(u.id, { first: old && old.first > u.seenAt ? old.first : m.tick, last: m.tick }); }
 }
 /** Kauan kuulumattomista kysytään lähetillä. Samalla kaatuneiden ruoka vapautuu. */
 export function askSilent(m: Mind, patience: number): void {
+  const s = mapScale(m);
   const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && u.kind !== 'worker' && !(u.missing && isGone(m, u))
-    && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' ? 130 * SECOND : patience) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN);
+    && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' ? 130 * SECOND * s : patience * s) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
   if (silent.length === 0) return;
   noteAsked(m, silent);
   m.game.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
@@ -151,8 +153,8 @@ export const lit = (m: Mind, p: Vec, slack = 0): boolean => m.v.lights.some((l) 
 
 /** Etäisyydet paikasta. Lasketaan uudestaan, kun maasto on muuttunut, mutta enintään muutaman sekunnin välein. */
 export function fieldFrom(m: Mind, name: string, at: Vec, extra: Uint8Array | null = null): Field {
-  const old = m.fields.get(name);
-  if (old && old.field.start === tileAt(at, m.mapSize) && (old.version === m.landVersion || m.tick - old.tick < 5 * SECOND)) return old.field;
+  const old = m.fields.get(name), cooldown = Math.round(5 * mapScale(m)) * SECOND;
+  if (old && old.field.start === tileAt(at, m.mapSize) && (old.version === m.landVersion || m.tick - old.tick < cooldown)) return old.field;
   const field = explore(m.land, at, extra);
   m.fields.set(name, { version: m.landVersion, tick: m.tick, field });
   return field;

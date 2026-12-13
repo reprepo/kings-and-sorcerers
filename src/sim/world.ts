@@ -26,6 +26,7 @@ export interface Step {
   gather?: Gather;
   site?: Site;             // build, assist ja repair
   tiles?: Vec[];           // muurin tai portin ruudut järjestyksessä, kun niitä on monta
+  line?: boolean;          // true = joukot sijoitettiin vedetylle linjalle (jokaisella oma hyökkäyskeskipiste)
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
@@ -97,6 +98,7 @@ export interface Report {
   unitId: number; x: number; y: number; hp: number;
   before: UnitState; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; burrowed: boolean;
   job: Job | null; carrying: Gather['kind'] | null;
+  followId: number;
   mana: number; veilUntil: number; cloakUntil: number; looks: UnitKind | null;
   tick: number;
   ahead: RouteLeg[];        // minne joukko on menossa
@@ -143,6 +145,9 @@ export interface Unit {
   blockedAt: string;   // vaihe, joka katkesi
   post: Vec;           // paikka, jota yksikkö pitää
   finished: { seq: number; from: Vec } | null; // täytetty käsky, jonka jälkeen voi lähteä kotiin
+  followId: number;            // seurattavan yksikön id, 0 = ei seuraa ketään
+  followWork: boolean;         // true = nykyinen rakentaminen tai keruu alkoi seurannan kautta
+  followLast: Vec | null;      // seurattavan viimeisin paikka lähettien etsintää varten
 
   // Suunnistus
   nav: Uint8Array;     // mitä yksikkö uskoo maastosta
@@ -192,6 +197,7 @@ export interface Unit {
   unmasked: boolean;                      // vihollinen on nyt niin lähellä, että tunnistaa valejoukon
 
   safe: boolean;           // palaava scout, jota vihollinen ei huomaa ennen kuin piirros on perillä
+  sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai lähettiä ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
   courier: Courier | null; // lähetin tehtävä
 }
@@ -308,14 +314,14 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     stance: isChief(kind) && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', fight: false, returnHome: sketches(kind) && seat,
     orderSeq: 0, stanceSeq: 0, fightSeq: 0, homeSeq: 0, burrowSeq: 0, received: new Set(),
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
-    finished: null,
+    finished: null, followId: 0, followWork: false, followLast: null,
     nav, claimed: nav, navTile: -1, goal: null, path: [], pathI: 0, partial: false, cut: false, aim: null,
     vx: 0, vy: 0, checkX: at.x, checkY: at.y, stuck: 0, ghostUntil: 0,
     target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, rejected: new Map(),
     siege: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
     mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, veilUntil: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
-    safe: false, sketch: null, courier: null,
+    safe: false, sparedBy: null, sketch: null, courier: null,
   };
   w.units.push(u);
   w.byId.set(u.id, u);
@@ -324,6 +330,8 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
 
 /** Onko yksikkö puolen vihollinen. Hallinnassa olevaa omaa ei epäillä, ennen kuin se on lyönyt. */
 export const hostile = (team: Team, u: Unit): boolean => u.team !== team && (u.thrall === null || u.thrall.struck);
+/** Säästääkö puoli yksikön vahingolta (hallinnan jälkeen piirrosta tai käskyä perille vievä scout tai lähetti). */
+export const spared = (team: Team, u: Unit): boolean => u.sparedBy === team;
 /** Yksikkö sellaisena kuin sen omistaja sen luulee olevan. */
 export const asOwned = (u: Unit): Unit => u.thrall?.shadow ?? u;
 export const veiled = (w: World, u: Unit): boolean => w.tick < u.veilUntil;

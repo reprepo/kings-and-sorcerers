@@ -1,5 +1,6 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
 import { isBuildingUpgrade } from './data';
+import { followLeader } from './follow';
 import { findPath, lineClear } from './path';
 import { ATTACK_AREA_RADIUS, TPS, mapSizeOf, type Vec } from './types';
 import { STATS, TOWERS, isArmed, sketches, wayOf } from './units';
@@ -7,7 +8,7 @@ import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot } from './places';
 import { digAttack } from './special';
 import { canAim, fire, looksArmed, noticeable } from './weapons';
-import { dist, hostile, veiled, vec, type Building, type Unit, type World } from './world';
+import { dist, hostile, spared, veiled, vec, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat, pitkän kantaman ase kantamansa päästä
 const ASSIST_RADIUS = 5;              // näin lähellä olevaa omaa autetaan
@@ -15,6 +16,7 @@ const ASSIST_REACH = 11;              // auttaja ei lähde tätä kauempana olev
 const ASSIST_TICKS = 2 * TPS;
 const RETALIATE_TICKS = 4 * TPS;      // lyöjä muistetaan näin kauan
 const LEASH = 9;
+const GUARD_LEASH = 12;               // vartija ei aja vihollista tätä kauemmaksi suojeltavastaan
 const PAUSE_TICKS = 2 * TPS;          // tauko katkenneen takaa-ajon jälkeen
 const PAUSE_REACH = 2;                // tauon aikana vastataan vain viereisille
 const REJECT_TICKS = 3 * TPS;         // saavuttamatonta kohdetta ei yritetä heti uudestaan
@@ -27,7 +29,7 @@ type Mode = 'any' | 'retaliate' | 'none';
 /** Käskyn voimakkuus, käytöstila ja fight yhdessä: saako taistella nyt. */
 export function engageMode(u: Unit): Mode {
   const travelling = u.active !== null && !u.active.onsite;
-  const strength = travelling ? u.active!.strength : 1;
+  const strength = travelling ? u.active!.strength : u.current?.kind === 'follow' ? u.current.strength : 1;
   if (strength === 3) return 'none';
   if (u.fight) return 'any';
   if (strength === 2) return 'none';
@@ -58,12 +60,22 @@ export function fightStep(w: World, u: Unit): boolean {
     if (u.target) disengage(u);
     return siegeStep(w, u, prime);
   }
+  const leader = followLeader(w, u);
   let target = u.target ? w.byId.get(u.target) : undefined;
-  if (target && (!hostile(u.team, target) || !noticeable(w, target) || !canAim(STATS[u.kind].weapon!, target) || dist(u, target) < STATS[u.kind].weapon!.minRange || !canSee(w, u, target))) target = undefined;
+  const sees = (t: Unit): boolean => canSee(w, u, t) || (leader !== undefined && dist(u, leader) <= GUARD_LEASH && canSee(w, leader, t));
+  if (target && (!hostile(u.team, target) || spared(u.team, target) || !noticeable(w, target) || !canAim(STATS[u.kind].weapon!, target) || dist(u, target) < STATS[u.kind].weapon!.minRange || !sees(target))) target = undefined;
   if (u.target && !target) u.target = 0;
 
-  // Takaa-ajon raja. Alueella taistellaan niin kauan kuin kohde on alueella.
-  if (target && u.engageFrom && dist(u, u.engageFrom) > LEASH && !inArea(u, target, 1.5)) {
+  // Takaa-ajon raja. Vartija pysyy suojeltavansa lähellä; hyökkäysalueella taistellaan niin kauan kuin kohde on alueella.
+  if (target && leader) {
+    if (dist(u, leader) > GUARD_LEASH && dist(target, leader) > GUARD_LEASH) {
+      u.pauseUntil = w.tick + PAUSE_TICKS;
+      disengage(u);
+      target = undefined;
+    } else {
+      u.engageFrom = vec(leader);
+    }
+  } else if (target && u.engageFrom && dist(u, u.engageFrom) > LEASH && !inArea(u, target, 1.5)) {
     u.pauseUntil = w.tick + PAUSE_TICKS;
     disengage(u);
     target = undefined;
@@ -73,7 +85,7 @@ export function fightStep(w: World, u: Unit): boolean {
     if (best !== target) {
       target = best;
       if (best) {
-        if (!u.engageFrom) u.engageFrom = !u.active && dist(u, u.post) < 5 ? vec(u.post) : vec(u);
+        if (!u.engageFrom) u.engageFrom = leader ? vec(leader) : !u.active && dist(u, u.post) < 5 ? vec(u.post) : vec(u);
         u.target = best.id;
         halt(u);
       }
@@ -81,7 +93,10 @@ export function fightStep(w: World, u: Unit): boolean {
   }
   if (!target) {
     if (u.engageFrom) disengage(u);
-    return siegeStep(w, u, undefined);
+    const guardSiege = leader && leader.siege && engageMode(u) !== 'none' && dist(u, leader) <= GUARD_LEASH
+      ? w.buildings.find((o) => o.id === leader.siege && o.team !== u.team && o.hp > 0)
+      : undefined;
+    return siegeStep(w, u, guardSiege);
   }
   if (u.siege) { u.siege = 0; u.spot = null; }
   approachAndStrike(w, u, target);
@@ -101,8 +116,12 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
   const paused = w.tick < u.pauseUntil;
   const weapon = STATS[u.kind].weapon!, range = weapon.range;
   const acquire = Math.max(ACQUIRE_RADIUS, range);
+  const leader = followLeader(w, u);
+  const leaderNear = leader !== undefined && dist(u, leader) <= GUARD_LEASH;
+  const leaderThreat = leaderNear && w.tick - leader.attackedAt <= RETALIATE_TICKS ? leader.attacker : 0;
+  const leaderTarget = leaderNear ? leader.target : 0;
   // Muualla kuin hyökkäysalueella kaukaisempi ei kelpaa millään säännöllä.
-  const maxReach = u.rooted ? range : paused ? PAUSE_REACH : onsite ? Infinity : Math.max(acquire, ASSIST_REACH);
+  const maxReach = u.rooted ? range : paused ? PAUSE_REACH : onsite ? Infinity : Math.max(acquire, ASSIST_REACH, leaderNear ? GUARD_LEASH : 0);
 
   let assist: Set<number> | null = null;
   if (mode === 'any') {
@@ -113,15 +132,18 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
   }
   const candidates: { t: Unit; score: number }[] = [];
   for (const t of w.units) {
-    if (!hostile(u.team, t)) continue;
+    if (!hostile(u.team, t) || spared(u.team, t)) continue;
     const dx = u.x - t.x, dy = u.y - t.y, d = Math.sqrt(dx * dx + dy * dy);
     if (d > maxReach || d < weapon.minRange || !noticeable(w, t) || !canAim(weapon, t)) continue;
     const provoked = t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS && d <= ASSIST_REACH;
+    const guardCall = leaderNear && (t.id === leaderThreat || t.id === leaderTarget) && (d <= ASSIST_REACH || dist(leader, t) <= ASSIST_REACH)
+      && (canSee(w, u, t) || canSee(w, leader, t));
+    const guardNear = leaderNear && mode === 'any' && dist(leader, t) <= acquire && (canSee(w, u, t) || canSee(w, leader, t));
     const allowed =
       (onsite && inArea(u, t, t === current ? 1.5 : 0) && canSee(w, u, t)) ||
       (onsite && t.id === u.active!.targetId && inArea(u, t, 3) && canSee(w, u, t)) ||
-      (mode === 'any' && (d <= acquire || provoked || (d <= ASSIST_REACH && assist !== null && assist.has(t.id)))) ||
-      (mode === 'retaliate' && (provoked || (t === current && d <= range)));
+      (mode === 'any' && (d <= acquire || provoked || guardCall || guardNear || (d <= ASSIST_REACH && assist !== null && assist.has(t.id)))) ||
+      (mode === 'retaliate' && (provoked || guardCall || (t === current && d <= range)));
     if (!allowed) continue;
     const until = u.rejected.get(t.id);
     if (until !== undefined && d > range) { if (until > w.tick) continue; u.rejected.delete(t.id); }
@@ -132,6 +154,8 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
       score += 100;
     }
     if (t === current) score -= d <= range ? 3 : 1.5;
+    if (leaderNear && t.id === leaderThreat) score -= 50;
+    else if (leaderNear && t.id === leaderTarget) score -= 40;
     if (onsite && t.id === u.active!.targetId) score -= 1000;
     candidates.push({ t, score });
   }
@@ -204,13 +228,13 @@ function orderedBuilding(w: World, u: Unit): Building | undefined {
 
 function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
   if (u.rooted) return false;
-  if (!u.active || u.active.kind !== 'attack') {
+  if (!prime && (!u.active || u.active.kind !== 'attack')) {
     if (u.siege) { u.siege = 0; u.spot = null; halt(u); }
     return false;
   }
   let b = prime ?? (u.siege ? w.buildings.find((o) => o.id === u.siege && o.hp > 0) : undefined);
   if (b ? b.id !== u.siege : u.siege !== 0 || (w.tick + u.id) % THINK_EVERY === 0) {
-    b ??= chooseBuilding(w, u);
+    if (!b && u.active?.kind === 'attack') b = chooseBuilding(w, u);
     if (b || u.siege) { halt(u); u.spot = null; }
     u.siege = b ? b.id : 0;
   }
@@ -272,7 +296,7 @@ export function stepTowers(w: World): void {
     if (b.queue.length > 0 && isBuildingUpgrade(b.queue[0].kind)) { b.target = 0; continue; }
     if (b.cool > 0) continue;
     const at = centreOf(b);
-    const ok = (t: Unit): boolean => hostile(b.team, t) && dist(t, at) <= weapon.range && noticeable(w, t) && canAim(weapon, t);
+    const ok = (t: Unit): boolean => hostile(b.team, t) && !spared(b.team, t) && dist(t, at) <= weapon.range && noticeable(w, t) && canAim(weapon, t);
     let target = b.target ? w.byId.get(b.target) : undefined;
     if (!target || !ok(target) || !looksArmed(target)) {
       target = undefined;

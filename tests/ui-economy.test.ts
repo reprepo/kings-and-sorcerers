@@ -10,7 +10,7 @@ import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 
 const unit = (kind: UnitKind): OwnView => ({
   id: 1, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
-  job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null,
+  job: null, carrying: null, followId: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null,
 });
 const building = (kind: BuildingKind, o: Partial<BuildingView> = {}): BuildingView => ({
   id: 1, kind, x: 10, y: 10, size: 3, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [], ...o,

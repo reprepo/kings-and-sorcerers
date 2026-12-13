@@ -16,7 +16,7 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { LetterMode } from './letter-mode';
 import {
-  advance, allSoldiers, applySelection, buildCommand, canHit, idleUnits, isArmed, isCommandable, isLeader, nearestLeader, nextBurrow, nextFight,
+  advance, allSoldiers, applySelection, buildCommand, canHit, clampToMap, idleUnits, isArmed, isCommandable, isLeader, nearestLeader, nextBurrow, nextFight,
   nextIdle, nextLeader, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -28,7 +28,7 @@ import { FORGE_FAIL } from './draft';
 import { endText, pausesText, type EndText } from './online';
 import type { LobbyState } from '../net/client';
 import { ChatBox, type LogTabs } from './chat';
-import { BUILDING_NAMES, leaderFrom } from './names';
+import { BUILDING_NAMES, KIND_NAMES, leaderFrom } from './names';
 import { Panel, type Aim } from './panel';
 import { STRENGTH_UI } from './panel-text';
 import { costText, judgeCast, judgeRepair, type PickMode, type Verdict } from './picking';
@@ -82,7 +82,8 @@ export class Match {
   private requested = new Map<number, Requested>();
   private strength: Strength = 1;
   private collected: Step[] = []; // Shift pohjassa annetut käskyt, lähtevät yhdessä
-  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, flashes: [], selectedBuilding: null, selectedMine: null, placing: null };
+  private dragLine: { mode: 'move' | 'attack' | 'fight'; raw: Vec[]; key: string } | null = null;
+  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, formation: null, flashes: [], selectedBuilding: null, selectedMine: null, placing: null };
   private previewKey = '';
   private placedKey = '';
   private wallFrom: Vec | null = null;          // ruutu, josta muuria vedetään
@@ -200,6 +201,7 @@ export class Match {
     this.overlay.flashes = this.overlay.flashes.filter((f) => t - f.born < FLASH_MS);
     this.overlay.hover = this.input.hover ? this.renderer.screenToTile(this.input.x, this.input.y) : null;
     this.updatePlacing();
+    this.updateFormationPreview();
     this.updatePreview();
     this.updateCursor(); // asettaa myös loitsun tähtäyksen ja muokkaustilan piirroksen
     this.renderer.frame(this.view, this.ended ? 1 : this.acc, this.overlay);
@@ -437,6 +439,7 @@ export class Match {
       this.stopPlacing();
     }
     this.selected = ids;
+    this.cancelLineDrag();
     this.building = null;
     this.mine = null;
     if (this.ready && changed && ids.size > 0) this.audio.play('selectUnit');
@@ -546,6 +549,7 @@ export class Match {
   cancelAim(): void {
     if (this.editor) { this.editor.cancel(); return; }
     this.overlay.aim = null; this.opening = null;
+    this.cancelLineDrag();
     this.stopPlacing(); this.collected = []; this.refresh();
   }
 
@@ -676,7 +680,11 @@ export class Match {
   private issue(intent: StepIntent, shift: boolean, othersMove = false): void {
     if (this.ended) return;
     const step: Step = { intent, strength: this.strength, ...(othersMove ? { othersMove } : {}) };
-    if (shift && isEndless(this.collected)) { this.hud.say('Haku ei lopu itse, joten se on aina jonon viimeinen'); return; }
+    if (shift && isEndless(this.collected)) {
+      const last = this.collected.find((s) => s.intent.type === 'gather' || s.intent.type === 'follow');
+      this.hud.say(last?.intent.type === 'follow' ? 'Seuranta ei lopu itse, joten se on aina jonon viimeinen' : 'Haku ei lopu itse, joten se on aina jonon viimeinen');
+      return;
+    }
     const onward = this.continuesWall(intent);
     if (!onward && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
     const steps = onward && !shift && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
@@ -718,7 +726,7 @@ export class Match {
   private soundCommand(specs: readonly CommandSpec[]): void {
     const primary = specs[0]!;
     const sfx: SfxName | null = primary.kind === 'attack' || primary.fight ? 'orderAttack'
-      : primary.kind === 'move' ? 'orderMove'
+      : primary.kind === 'move' || primary.kind === 'follow' ? 'orderMove'
       : primary.kind === 'stop' ? 'orderStop'
       : primary.kind === 'gather' ? 'orderGather'
       : primary.kind === 'build' || primary.kind === 'assist' || primary.kind === 'repair' ? 'orderBuild'
@@ -868,6 +876,30 @@ export class Match {
     return b && { id: b.id, at: b.at, building: b.kind };
   }
 
+  /** Oma (ei oma lähetti) tai näkyvä liittolaisen yksikkö hiiren kohdalla, jota valitut joukot voivat seurata. */
+  private friendlyAt(sx: number, sy: number): Friend | null {
+    const units = this.units();
+    if (!units.length) return null;
+    const only = units.length === 1 ? units[0]!.id : 0; // yksin valittua ei voi käskeä seuraamaan itseään
+    const a = this.acc;
+    const tile = this.renderer.screenToTile(sx, sy);
+    const tight = buildingAt(this.view.buildings, tile) !== null || mineAt(this.view.mines, tile) !== null;
+    const own = this.view.own
+      .filter((u) => isCommandable(u) && u.id !== only)
+      .map((u) => {
+        const p = this.renderer.tileToScreen(u.live ? { x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a } : u);
+        return { id: u.id, kind: u.kind, ally: false, at: { x: u.x, y: u.y }, ...this.bodyAt(u.kind, p) };
+      });
+    const allies = this.view.allyUnits
+      .filter((u) => u.kind !== 'messenger')
+      .map((u) => {
+        const p = this.renderer.tileToScreen({ x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a });
+        return { id: u.id, kind: u.kind, ally: true, at: { x: u.x, y: u.y }, ...this.bodyAt(u.kind, p) };
+      });
+    const hit = pickNearest([...own, ...allies], sx, sy, this.pickRadius() * (tight ? 0.6 : 1));
+    return hit && { id: hit.id, kind: hit.kind, ally: hit.ally, at: hit.at };
+  }
+
   /** Mitä klikkaus tässä kohdassa tarkoittaisi. 'smart' on tavallinen oikea klikkaus. */
   private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight'): { type: 'move' | 'attack' | 'fight'; at: Vec; foe: Foe | null } {
     const seeksFoe = mode === 'smart' || mode === 'attack';
@@ -879,7 +911,7 @@ export class Match {
   /** Reitti, joka syntyisi, jos karttaa klikattaisiin nyt. Lasketaan uudestaan vain, kun jokin siihen vaikuttava muuttuu. */
   private updatePreview(): void {
     const { aim } = this.overlay, { shift } = this.input;
-    if ((!aim && !this.collected.length) || !this.input.hover || this.ended || this.menuOpen) {
+    if (this.dragLine || (!aim && !this.collected.length) || !this.input.hover || this.ended || this.menuOpen) {
       this.overlay.preview = null; this.previewKey = ''; this.unreachable = false;
       return;
     }
@@ -888,7 +920,10 @@ export class Match {
     else if (this.placing) intent = this.line?.tiles[0] ? { type: 'build', building: this.placing, at: this.line.tiles[0].at } : null;
     else {
       const t = this.targetAt(this.input.x, this.input.y, aim ?? 'smart');
-      intent = { type: t.type, at: { x: Math.floor(t.at.x) + 0.5, y: Math.floor(t.at.y) + 0.5 } };
+      const friend = !aim && !t.foe ? this.friendlyAt(this.input.x, this.input.y) : null;
+      intent = friend
+        ? { type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at }
+        : { type: t.type, at: { x: Math.floor(t.at.x) + 0.5, y: Math.floor(t.at.y) + 0.5 } };
     }
     const steps = [...this.collected.map((c) => c.intent), ...(intent && !isEndless(this.collected) ? [intent] : [])];
     const last = steps[steps.length - 1];
@@ -916,11 +951,74 @@ export class Match {
     return what && { what };
   }
 
+  /** Voiko hiirellä vetää muodostelmaviivan (vähintään 2 käskettävää joukkoa valittuna). */
+  canLineDrag(mode: 'smart' | 'move' | 'attack' | 'fight'): boolean {
+    if (this.frozen || this.ended || this.menuOpen) return false;
+    const type = mode === 'smart' ? 'move' : mode;
+    return recipients(this.units(), type).length >= 2;
+  }
+  lineDragStart(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight'): void {
+    if (!this.canLineDrag(mode)) return;
+    const m = mode === 'smart' ? 'move' : mode;
+    this.dragLine = { mode: m, raw: [clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize)], key: '' };
+    this.updateFormationPreview();
+  }
+  lineDragMove(sx: number, sy: number): void {
+    if (!this.dragLine) return;
+    const p = clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize);
+    const { raw } = this.dragLine, last = raw[raw.length - 1]!;
+    if (Math.hypot(p.x - last.x, p.y - last.y) >= 0.35) {
+      raw.push(p);
+      if (raw.length > 120) {
+        // Harvennetaan pitkää vetoa tasaisesti, jotta viiva pysyy kevyenä.
+        this.dragLine.raw = raw.filter((_, i) => i === 0 || i === raw.length - 1 || i % 2 === 0);
+      }
+      this.dragLine.key = '';
+    }
+    this.updateFormationPreview();
+  }
+  lineDragEnd(shift: boolean): void {
+    const drag = this.dragLine;
+    this.cancelLineDrag();
+    if (!drag || this.frozen || this.ended) return;
+    const line = drag.raw;
+    if (line.length < 2) {
+      this.issue({ type: drag.mode, at: line[0]! }, shift);
+      return;
+    }
+    this.issue({ type: drag.mode, at: curveCenter(line), line }, shift);
+  }
+  cancelLineDrag(): void {
+    this.dragLine = null;
+    this.overlay.formation = null;
+  }
+  private updateFormationPreview(): void {
+    const drag = this.dragLine;
+    if (!drag || this.ended || this.menuOpen) { this.overlay.formation = null; return; }
+    const to = recipients(this.units(), drag.mode);
+    if (to.length < 2) { this.cancelLineDrag(); return; }
+    if (drag.raw.length < 2) {
+      this.overlay.formation = { kind: drag.mode, curve: drag.raw, slots: [] };
+      return;
+    }
+    const from = this.input.shift ? this.lastStop() ?? undefined : undefined;
+    const key = [drag.mode, this.view.chartVersion, drag.raw.length, to.map((u) => u.id).join(), from ? `${from.x.toFixed(1)},${from.y.toFixed(1)}` : ''].join('|');
+    if (drag.key === key && this.overlay.formation) return;
+    drag.key = key;
+    const slots = this.game.planFormation(to.map((u) => u.id), drag.raw, from);
+    this.overlay.formation = { kind: drag.mode, curve: drag.raw, slots };
+  }
+
   /** Klikkaus kartalla, joka antaa käskyn tai lisää sen jonoon. */
   commandAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight', shift: boolean): void {
     if (this.frozen || !this.selected.size) return;
     const { type, at, foe } = this.targetAt(sx, sy, mode);
     if (mode === 'smart') { this.overlay.aim = null; this.stopPlacing(); }
+    const friend = mode === 'smart' && !foe ? this.friendlyAt(sx, sy) : null;
+    if (friend) {
+      this.issue({ type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at }, shift);
+      return;
+    }
     const job = mode === 'smart' && !foe ? this.jobAt(at) : null;
     if (!job) this.issue(type === 'attack' ? { type, at, ...(foe ? { targetId: foe.id } : {}) } : { type, at }, shift);
     else if ('site' in job) this.issue({ type: 'assist', buildingId: job.site.id, at: footprintCenter(job.site) }, shift, true);
@@ -953,6 +1051,14 @@ export class Match {
     if (verdict) lines.push(...verdict.lines.map((l) => ({ text: l.text, cls: l.bad ? 'attack' : this.picking?.type === 'cast' ? 'loitsu' : 'rakennus' })));
     const armed = recipients(this.units(), 'attack').length > 0;
     if (!this.ended && !this.menuOpen && this.input.hover) {
+      if (this.dragLine) {
+        const n = this.overlay.formation?.slots.length || recipients(this.units(), this.dragLine.mode).length;
+        const label = { move: 'Liiku linjaan', attack: 'Hyökkää linjaan', fight: 'Fight-linjaan' }[this.dragLine.mode];
+        lines.push({ text: `${label}: ${n} joukkoa`, cls: this.dragLine.mode });
+        if (this.strength !== 1 && armed) lines.push({ text: STRENGTH_UI[this.strength].label, cls: `voima${this.strength}` });
+        this.placeCursor(lines);
+        return;
+      }
       const { aim } = this.overlay;
       if (aim) lines.push({ text: { move: 'Liiku', attack: 'Hyökkää alueelle', fight: 'Fight' }[aim], cls: aim });
       if (this.placing) lines.push({ text: BUILDING_NAMES[this.placing], cls: 'rakennus' });
@@ -964,18 +1070,24 @@ export class Match {
         if (n < plan.free) lines.push({ text: `Varat eivät riitä koko matkalle (${plan.free} palaa)`, cls: 'attack' });
       }
       if (!aim && !this.placing && !this.picking && this.selected.size) {
-        // Metsää on kaikkialla, joten siitä ei muistuteta.
-        const pos = this.renderer.screenToTile(this.input.x, this.input.y);
-        const job = this.jobAt(pos);
-        const idle = this.units().some((u) => isBuilder(u.kind) && !u.thrall && u.job !== 'build');
-        if (job && 'what' in job && job.what === 'gold') {
-          const m = mineAt(this.view.mines, pos);
-          if (m && m.gold <= 0) lines.push({ text: 'Kultakaivos on tyhjä', cls: 'attack' });
-          else if (m && m.workers >= m.maxWorkers) lines.push({ text: `Kultakaivos on täynnä (${m.workers}/${m.maxWorkers})`, cls: 'attack' });
-          else lines.push({ text: `Oikea klikkaus: hae kultaa${m ? ` (${m.workers}/${m.maxWorkers})` : ''}`, cls: '' });
-        } else {
-          const hint = !job ? '' : 'damaged' in job ? `korjaa, noin ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? 'auta rakentamaan' : '') : '';
-          if (hint) lines.push({ text: `Oikea klikkaus: ${hint}`, cls: '' });
+        const foe = armed ? this.foeAt(this.input.x, this.input.y) : null;
+        const friend = foe ? null : this.friendlyAt(this.input.x, this.input.y);
+        if (friend) {
+          lines.push({ text: `Oikea klikkaus: seuraa ${friend.ally ? 'liittolaisen ' : ''}${KIND_NAMES[friend.kind][1]}`, cls: '' });
+        } else if (!foe) {
+          // Metsää on kaikkialla, joten siitä ei muistuteta.
+          const pos = this.renderer.screenToTile(this.input.x, this.input.y);
+          const job = this.jobAt(pos);
+          const idle = this.units().some((u) => isBuilder(u.kind) && !u.thrall && u.job !== 'build');
+          if (job && 'what' in job && job.what === 'gold') {
+            const m = mineAt(this.view.mines, pos);
+            if (m && m.gold <= 0) lines.push({ text: 'Kultakaivos on tyhjä', cls: 'attack' });
+            else if (m && m.workers >= m.maxWorkers) lines.push({ text: `Kultakaivos on täynnä (${m.workers}/${m.maxWorkers})`, cls: 'attack' });
+            else lines.push({ text: `Oikea klikkaus: hae kultaa${m ? ` (${m.workers}/${m.maxWorkers})` : ''}`, cls: '' });
+          } else {
+            const hint = !job ? '' : 'damaged' in job ? `korjaa, noin ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? 'auta rakentamaan' : '') : '';
+            if (hint) lines.push({ text: `Oikea klikkaus: ${hint}`, cls: '' });
+          }
         }
       }
       if (armed && !this.placing && !this.picking && (!aim || aim === 'attack')) {
@@ -1002,10 +1114,28 @@ const localEnd = (result: 'won' | 'lost'): EndText => (result === 'won'
 
 /** Vihollinen hiiren kohdalla: joukko tai rakennus. */
 interface Foe { id: number; at: Vec; unit?: UnitKind; building?: BuildingKind }
+/** Oma tai liittolaisen yksikkö hiiren kohdalla seurattavaksi. */
+interface Friend { id: number; kind: UnitKind; ally: boolean; at: Vec }
 
 function middle(units: readonly OwnView[]): Vec {
   const n = Math.max(1, units.length);
   return { x: units.reduce((a, u) => a + u.x, 0) / n, y: units.reduce((a, u) => a + u.y, 0) / n };
+}
+
+function curveCenter(pts: readonly Vec[]): Vec {
+  if (pts.length <= 1) return pts[0] ?? { x: 0.5, y: 0.5 };
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const seg = Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+    if (acc + seg >= total / 2) {
+      const t = seg > 1e-6 ? (total / 2 - acc) / seg : 0;
+      return { x: pts[i - 1]!.x + (pts[i]!.x - pts[i - 1]!.x) * t, y: pts[i - 1]!.y + (pts[i]!.y - pts[i - 1]!.y) * t };
+    }
+    acc += seg;
+  }
+  return pts[pts.length - 1]!;
 }
 
 /** Joukon keskikohtaa lähin joukko. Keskikohta itse voi osua veteen tai metsään. */

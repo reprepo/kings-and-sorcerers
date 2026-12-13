@@ -175,7 +175,7 @@ function believed(b: Belief, g: Ghost): { trip: Trip | null; steps: Step[]; conf
     if (p.order.append) {
       if (mine.length === 0) continue;
       steps = [...steps, ...mine];
-      if (trip?.id.startsWith('h') || trip?.stop.kind === 'gather') trip = null; // kotimatka ja keruu väistyvät heti
+      if (trip?.id.startsWith('h') || trip?.stop.kind === 'gather' || trip?.stop.kind === 'follow') trip = null; // kotimatka, keruu ja seuranta väistyvät heti
     } else {
       if (mine.length === 0) continue; // seis näkyy vasta, kun siitä kuullaan
       trip = null;

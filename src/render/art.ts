@@ -193,7 +193,7 @@ for (const [kind, color] of [['move', '#fffbe6'], ['attack', '#ffb7a3'], ['fight
   def(`goal.preview.${kind}`, 64, 64, 1, 32, 32, 0.95, (c) => d.drawPreviewGoal(c, color));
 }
 // Käskyjono: merkin ankkuri on numeron keskellä.
-for (const k of ['move', 'attack', 'gather', 'build', 'cast'] as const) {
+for (const k of ['move', 'attack', 'gather', 'build', 'cast', 'follow'] as const) {
   def(`stop.sent.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, false));
   def(`stop.preview.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, true));
 }

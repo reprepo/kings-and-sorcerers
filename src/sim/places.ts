@@ -107,6 +107,7 @@ export function aheadOf(w: World, u: Unit): RouteLeg[] {
   const last = out.at(-1);
   const add = (points: Vec[]): void => { out.push({ seq: last?.seq ?? 0, chart: last?.chart ?? u.claimed, points }); };
   if (u.gather) add(workRound(w, u.owner, u.gather, at));
+  else if (u.followId && u.followLast) add([vec(u.followLast)]);
   else if (u.returnHome && (u.current || u.queue.length > 0)) add([homePoint(w, u.master, at, (u.queue.at(-1) ?? u.current!).from)]);
   return out;
 }

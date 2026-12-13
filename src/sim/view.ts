@@ -31,8 +31,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     own.push({
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
       hp: Math.ceil(g.hp), maxHp: maxHpOf(w, { owner: held?.owner ?? b.me, kind: g.kind }), state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
-      job: g.job, carrying: g.carrying,
-      queue: queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}) })),
+      job: g.job, carrying: g.carrying, followId: g.followId || null,
+      queue: queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...(s.kind === 'follow' && s.targetId ? { targetId: s.targetId } : {}) })),
       burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: w.tick < g.cloakUntil ? 'cloak' : w.tick < g.veilUntil ? 'veil' : null, looks: g.looks,
       thrall: held?.thrall ? { until: held.thrall.until, edit: editionOf(w, held) } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting.has(g.id),
     });
@@ -71,7 +71,7 @@ const trailSide = (w: World, viewer: Team, t: Trail): Team => (w.players[t.owner
 /** Samat pisteet kuin käskyssä: rakennuksesta vasen yläruutu. */
 function pendingPoints(o: Order): Vec[] {
   const s = o.kind === 'none' || o.kind === 'stop' ? undefined : o.steps[0];
-  if (!s || s.kind === 'assist' || s.kind === 'repair' || s.kind === 'cast') return [];
+  if (!s || s.kind === 'assist' || s.kind === 'repair' || s.kind === 'cast' || s.kind === 'follow') return [];
   return s.kind === 'build' && s.site ? (s.tiles ?? [s.site]).map((p) => ({ x: p.x, y: p.y })) : s.points.map((p) => ({ ...p }));
 }
 
@@ -106,7 +106,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
       own.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
         hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, fight: u.fight, returnHome: u.returnHome,
-        job: jobOf(u), carrying: u.carrying, queue: [],
+        job: jobOf(u), carrying: u.carrying, followId: u.followId || null, queue: [],
         burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
         hidden: w.tick < u.cloakUntil ? 'cloak' : w.tick < u.veilUntil ? 'veil' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,

@@ -81,7 +81,7 @@ function awayFromTowers(m: Mind, p: Vec, r: number): Vec {
 /** Tutkimattomat ja vanhentuneet alueet: ensin oma puoli ja tie vihollisen luo. */
 function landTour(m: Mind, u: OwnView): Vec[] {
   const base = foeBase(m), f = fieldFrom(m, 'home', m.home), line = gap(m.home, base) || 1, early = minute(m) < 6;
-  const N = m.mapSize, earlyCap = Math.round(55 * (N / 96));
+  const N = m.mapSize, scale = Math.max(1, N / 96), earlyCap = Math.round(55 * (N / 96));
   const spots: { p: Vec; score: number }[] = [];
   for (let gy = 4; gy < N; gy += 8) for (let gx = 4; gx < N; gx += 8) {
     let dark = 0, age = 0, n = 0;
@@ -97,7 +97,7 @@ function landTour(m: Mind, u: OwnView): Vec[] {
     if (worth < 0.4 || !reaches(f, p) || foesNear(m, p, 10, 2 * MINUTE).length > 0 || towersNear(m, p, 10).length > 0) continue;
     const detour = (gap(m.home, p) + gap(p, base)) / line - 1, far = distanceTo(f, p);
     if (early && far > earlyCap) continue;
-    spots.push({ p, score: worth * 2 - detour * 1.6 - far * 0.008 + m.dice.next() * 0.5 });
+    spots.push({ p, score: worth * 2 - detour * 1.6 - far * (0.008 / scale) + m.dice.next() * 0.5 });
   }
   spots.sort((a, b) => b.score - a.score);
   const first = spots[0];

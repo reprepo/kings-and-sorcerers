@@ -108,6 +108,7 @@ function deliver(w: World, t: Unit, c: Courier): Report {
   return {
     unitId: t.id, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(told),
     stance: told.stance, fight: told.fight, returnHome: told.returnHome, burrowed: t.burrowed, job: jobOf(told), carrying: t.carrying,
+    followId: told.followId,
     mana: t.mana, veilUntil: told.veilUntil, cloakUntil: told.cloakUntil, looks: t.looks,
     tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(),
   };

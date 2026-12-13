@@ -45,7 +45,7 @@ function ownUnit(id: number, o: Partial<OwnView> = {}): OwnView {
   return {
     id, kind: 'swordsman', x: 40, y: 40, px: 40, py: 40, hp: 100, maxHp: 100,
     state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
-    job: null, carrying: null, queue: [], burrowed: false, mana: null,
+    job: null, carrying: null, followId: null, queue: [], burrowed: false, mana: null,
     hidden: null, looks: null, thrall: null, live: true, seenAt: 0,
     missing: false, awaiting: false, ...o,
   };

@@ -151,20 +151,20 @@ function optional<V extends object>(o: Raw, reads: { [K in keyof V]?: Read<V[K]>
 const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
-    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast')(o.kind),
+    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
-    ...optional<QueueStep>(o, { fight: bool, building, buildingId: id, targetId: id, spell }),
+    ...optional<QueueStep>(o, { fight: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points) }),
   };
 };
 const commandSpec: Read<CommandSpec> = (v) => {
   const o = record(v);
   return {
     unitIds: list(id, LIMITS.units)(o.unitIds),
-    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast')(o.kind),
+    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
     ...optional<CommandSpec>(o, {
       stance, fight: bool, returnHome: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
-      then: list(queueStep, LIMITS.steps), append: bool, targetId: id,
+      then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points),
     }),
   };
 };

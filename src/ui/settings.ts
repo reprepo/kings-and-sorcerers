@@ -21,6 +21,7 @@ export const MAP_SIZE_CHOICES = [
   { value: 'medium', label: 'Keskikoko' },
   { value: 'large', label: 'Suuri' },
   { value: 'huge', label: 'Hyvin suuri' },
+  { value: 'massive', label: 'Massiivinen' },
 ] as const satisfies readonly { value: MapSizeKey; label: string }[];
 
 export const NAME_MAX = 20;

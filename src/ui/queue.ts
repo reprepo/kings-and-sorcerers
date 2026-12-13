@@ -3,7 +3,7 @@ import { BUILDINGS } from '../sim/data';
 import { MAP_SIZE, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type QueueStep, type Resources, type RouteView, type Strength, type Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
-import { BUILDING_NAMES, SPELL_NAMES } from './names';
+import { BUILDING_NAMES, KIND_NAMES, SPELL_NAMES } from './names';
 
 export interface Step {
   intent: StepIntent;
@@ -17,22 +17,26 @@ export const buildTiles = (i: StepIntent & { type: 'build' }): Vec[] => i.tiles 
 export const stepPlace = (i: StepIntent): Vec => (i.type === 'build' ? footprintCenter({ ...i.at, size: BUILDINGS[i.building].size }) : i.at);
 
 function toQueueStep(i: StepIntent, strength: Strength, mapSize = MAP_SIZE): QueueStep {
+  const line = 'line' in i && i.line && i.line.length >= 2 ? i.line.map((p) => clampToMap(p, mapSize)) : undefined;
   switch (i.type) {
-    case 'move': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength };
-    case 'fight': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, fight: true };
-    case 'attack': return { kind: 'attack', points: [clampToMap(i.at, mapSize)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }) };
+    case 'move': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, ...(line ? { line } : {}) };
+    case 'fight': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, fight: true, ...(line ? { line } : {}) };
+    case 'attack': return { kind: 'attack', points: [clampToMap(i.at, mapSize)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }), ...(line ? { line } : {}) };
     case 'gather': return { kind: 'gather', points: [clampToMap(i.at, mapSize)], strength: 1 };
     case 'build': return { kind: 'build', points: buildTiles(i), strength: 1, building: i.building };
     case 'assist': case 'repair': return { kind: i.type, points: [], strength: 1, buildingId: i.buildingId };
     case 'cast': return i.spell === 'fireball'
       ? { kind: 'cast', points: [clampToMap(i.at, mapSize)], strength: 1, spell: i.spell }
       : { kind: 'cast', points: [], strength: 1, spell: i.spell, targetId: i.targetId };
+    case 'follow': return { kind: 'follow', points: [], strength, targetId: i.targetId };
   }
 }
 
-/** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer. */
+/** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer, seuranta jättää kohteen itsensä pois. */
 const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
-  (i.type === 'cast' ? units.filter((u) => u.id === i.casterId) : recipients(units, i.type, i.type === 'build' ? i.building : undefined));
+  (i.type === 'cast' ? units.filter((u) => u.id === i.casterId)
+    : i.type === 'follow' ? units.filter((u) => isCommandable(u) && u.id !== i.targetId)
+    : recipients(units, i.type, i.type === 'build' ? i.building : undefined));
 
 /**
  * Käskyt, jotka vievät vaiheet valituille. Joukot, joille sopivat samat vaiheet, saavat yhteisen käskyn,
@@ -77,8 +81,8 @@ export function gateFirstSteps(gate: Step, sites: readonly { id: number; x: numb
   ];
 }
 
-/** Haku ei lopu itse, joten sen jälkeen ei voi tulla muuta. */
-export const isEndless = (steps: readonly Step[]): boolean => steps.some((s) => s.intent.type === 'gather');
+/** Haku ja seuranta eivät lopu itse, joten niiden jälkeen ei voi tulla muuta. */
+export const isEndless = (steps: readonly Step[]): boolean => steps.some((s) => s.intent.type === 'gather' || s.intent.type === 'follow');
 
 /** Varat, joista on vähennetty kerättyjen rakennusten hinnat. */
 export function unreserved(r: Resources, steps: readonly Step[]): Resources {
@@ -106,14 +110,15 @@ const gatherLabel = (what: Resource | null): string => (what === 'gold' ? 'Hae k
 
 export function stepLabel(i: StepIntent): string {
   switch (i.type) {
-    case 'move': return 'Liiku';
-    case 'fight': return 'Fight';
-    case 'attack': return 'Hyökkää alueelle';
+    case 'move': return i.line ? 'Liiku linjaan' : 'Liiku';
+    case 'fight': return i.line ? 'Fight-linjaan' : 'Fight';
+    case 'attack': return i.line ? 'Hyökkää linjaan' : 'Hyökkää alueelle';
     case 'gather': return gatherLabel(i.what);
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
     case 'assist': return 'Auta rakentamaan';
     case 'repair': return 'Korjaa';
     case 'cast': return SPELL_NAMES[i.spell];
+    case 'follow': return `Seuraa ${i.ally ? 'liittolaisen ' : ''}${KIND_NAMES[i.targetKind][1]}`;
   }
 }
 
@@ -132,6 +137,7 @@ function knownLabel(q: Known, places: Places): string {
     case 'assist': return 'Auta rakentamaan';
     case 'repair': return 'Korjaa';
     case 'cast': return 'Loitsi';
+    case 'follow': return 'Seuraa';
   }
 }
 

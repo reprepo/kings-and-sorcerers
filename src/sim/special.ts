@@ -5,7 +5,7 @@ import { centreOfTile, rectDist, ringSpot } from './places';
 import { ATTACK_AREA_RADIUS, idx, type Vec } from './types';
 import { BURROW_TICKS, EMERGE, SPY_EXPOSED_TICKS, SPY_NOTICED, STATS, TOWERS, TRAIL_TICKS, type Weapon } from './units';
 import { blast, canAim, isBuilding, looksArmed, noticeable } from './weapons';
-import { dist, hostile, rivalsOf, tileOf, vec, type Building, type Unit, type World } from './world';
+import { dist, hostile, rivalsOf, spared, tileOf, vec, type Building, type Unit, type World } from './world';
 
 const MOUND_GAP = 0.7;       // kohoumien väli ruutuina
 const UNDER_TARGET = 0.9;    // näin lähellä kohdetta noustaan
@@ -84,7 +84,7 @@ function choosePrey(w: World, u: Unit): Unit | Building | null {
   const a = u.active!;
   let best: Unit | Building | null = null, score = Infinity;
   for (const t of w.units) {
-    if (!hostile(u.team, t) || !noticeable(w, t) || !canAim(BURST, t)) continue;
+    if (!hostile(u.team, t) || spared(u.team, t) || !noticeable(w, t) || !canAim(BURST, t)) continue;
     if (dist(t, a.center) > ATTACK_AREA_RADIUS) continue;
     const s = dist(u, t) + (looksArmed(t) ? 0 : 100) - (t.id === a.targetId ? 1000 : 0);
     if (s < score) { best = t; score = s; }

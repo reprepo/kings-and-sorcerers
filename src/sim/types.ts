@@ -4,15 +4,16 @@
 
 export const TPS = 20;            // pelin askelia sekunnissa
 export const MAP_SIZE = 96;       // oletuskartan (keskikoko) sivu ruutuina
-export type MapSizeKey = 'small' | 'medium' | 'large' | 'huge';
-/** Kartan sivun pituus ruutuina: pieni (~0,56×), keskikoko (1×), suuri (~1,5×), hyvin suuri (2× pinta-ala). */
+export type MapSizeKey = 'small' | 'medium' | 'large' | 'huge' | 'massive';
+/** Kartan sivun pituus ruutuina: pieni (~0,56×), keskikoko (1×), suuri (~3×), hyvin suuri (4×), massiivinen (3× sivu = 9× pinta-ala). */
 export const MAP_SIZES: Record<MapSizeKey, number> = {
   small: 72,
   medium: 96,
-  large: 118,
-  huge: 136,
+  large: 166,
+  huge: 192,
+  massive: 288,
 };
-export const MAX_MAP_SIZE = MAP_SIZES.huge;
+export const MAX_MAP_SIZE = MAP_SIZES.massive;
 export const COMMAND_RADIUS = 11; // tätä lähempänä komentajaa käsky menee perille heti
 export const ALLY_LINK_RADIUS = 14; // liittolaisten komentajat tai päärakennukset tätä lähempänä -> tiedot yhdistyvät
 export const DONATE_AMOUNT = 100; // kerrallaan liittolaiselle lahjoitettava määrä
@@ -80,11 +81,12 @@ export interface Chart {
 export interface CommandSpec {
   unitIds: number[];
   /** move = mene, attack = hyökkää alueelle, stop = seis, none = pelkkä asetusten muutos tai tilannekysely,
-   *  gather = hae kultaa tai puuta, build = aloita uusi rakennus, assist = auta keskeneräisen rakentamisessa.
-   *  repair = korjaa oma rakennus (buildingId), cast = loitsi spell kohteeseen targetId (vain sorcerer).
+   *  gather = hae kultaa tai puuta, build = aloita uusi rakennus, assist = auta keskeneräisen rakentamisessa,
+   *  repair = korjaa oma rakennus (buildingId), cast = loitsi spell kohteeseen targetId (vain sorcerer),
+   *  follow = seuraa omaa tai liittolaisen yksikköä (targetId), vartioi sitä ja auta sen toimissa.
    *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta. Muut yksiköt jätetään pois. */
-  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast';
-  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair tai yksikköloitsu.
+  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow';
+  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, follow tai yksikköloitsu.
    *  cast + fireball: yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
@@ -101,12 +103,14 @@ export interface CommandSpec {
   then?: QueueStep[];
   /** true (Shift pohjassa) = käsky ja sen then-vaiheet lisätään joukon nykyisten käskyjen perään eivätkä korvaa niitä. */
   append?: boolean;
-  targetId?: number;  // cast: loitsun kohde. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
+  targetId?: number;  // cast: loitsun kohde. follow: seurattava yksikkö. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
+  /** Vedetty muodostelmaviiva (väh. 2 pistettä) move- tai attack-käskyssä: joukot sijoittuvat riveihin tätä viivaa pitkin. */
+  line?: Vec[];
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
-export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId' | 'spell'>
-  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' };
+export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line'>
+  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' };
 
 // ---- Näkymä: kaikki, mitä pelaajalle saa näyttää ----
 /** Oma yksikkö sellaisena kuin pelaaja sen tietää. Jos live on false, paikka on viimeisin tiedetty. */
@@ -118,7 +122,8 @@ export interface OwnView {
   state: UnitState; stance: Stance; fight: boolean; returnHome: boolean;
   job: Job | null;                 // työläisen nykyinen työ
   carrying: 'gold' | 'wood' | null;
-  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; building?: BuildingKind }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
+  followId: number | null;         // seurattavan yksikön id, null = ei seuraa ketään
+  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; building?: BuildingKind; targetId?: number }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
   burrowed: boolean;      // M.O.L.E maan alla
   mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
   hidden: 'veil' | 'cloak' | null; // oma joukko on näkymätön
@@ -290,6 +295,8 @@ export interface Game {
   /** Reitti, jonka joukko saisi, jos se käskettäisiin nyt näihin pisteisiin. Laskee vain pelaajan tiedoista,
    *  ei muuta mitään. Lähtee unitIds-joukon suurimman ryhmän tiedetystä paikasta. Tyhjä, jos reittiä ei ole. */
   planRoute(unitIds: number[], points: Vec[]): Vec[];
+  /** Paikat, joihin joukot asettuisivat vedetylle muodostelmaviivalle pelaajan kartan mukaan. Ei muuta mitään. */
+  planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[];
   /** Voiko rakennuksen sijoittaa tähän (vasen yläruutu) sen mukaan, mitä pelaaja tietää. Ei tarkista varoja. */
   canPlace(kind: BuildingKind, at: Vec): PlaceResult;
   /** Miksi rakennusta ei vielä voi rakentaa: puuttuva edellytys tai null. Ei tarkista varoja. */

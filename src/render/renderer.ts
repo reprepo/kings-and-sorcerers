@@ -22,7 +22,8 @@ export interface Overlay {
   hover: Vec | null;                             // hiiren kohta ruutuina
   aim: null | 'move' | 'attack' | 'fight';       // tähdättävä käsky
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
-  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build' | 'cast'; born: number }[]; // born = performance.now()
+  formation?: { kind: 'move' | 'attack' | 'fight'; curve: Vec[]; slots: Vec[] } | null; // vedetyn muodostelman viiva ja yksikköpaikat
+  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
   selectedBuilding: number | null;               // oman rakennuksen id
   selectedMine?: number | null;                  // valitun kultakaivoksen id (vasemman yläruudun indeksi)
   /** Sijoitettava rakennus, at = vasen yläruutu. Vedetyllä muurilla monta kohtaa järjestyksessä, muilla tasan yksi. */

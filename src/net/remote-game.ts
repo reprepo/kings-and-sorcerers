@@ -96,6 +96,7 @@ export class RemoteGame implements Game {
   view(): GameView { return this.current; }
   private get local(): Local { return (this.rules ??= localRules(this.current)); }
   planRoute(unitIds: number[], points: Vec[]): Vec[] { return this.local.planRoute(unitIds, points); }
+  planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[] { return this.local.planFormation(unitIds, line, from); }
   canPlace(kind: BuildingKind, at: Vec): PlaceResult { return this.local.canPlace(kind, at); }
   missingFor(kind: BuildingKind): BuildingKind | null { return this.local.missingFor(kind); }
   canTrain(buildingId: number, kind: ProductKind): TrainResult { return this.local.canTrain(buildingId, kind); }

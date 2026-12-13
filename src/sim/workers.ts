@@ -332,7 +332,7 @@ function buildStep(w: World, u: Unit, crews: Crews): void {
     return;
   }
   if (site) {
-    if (s.repair && !canRepair(w.players[u.owner], site.kind)) { fail(w, u, 'repair', r); return; }
+    if (s.repair && !canRepair(w.players[site.owner], site.kind)) { fail(w, u, 'repair', r); return; }
     s.id = site.id;
     let crew = crews.get(site.id);
     if (!crew) crews.set(site.id, (crew = { workers: 0, kings: 0 }));
@@ -438,6 +438,7 @@ function endBuild(w: World, u: Unit): void {
   u.spot = null; u.worked = 0; u.misses = 0; u.restUntil = 0;
   halt(u);
   u.post = vec(u);
+  if (u.followId) { u.followWork = false; return; }
   u.stepDone = true;
   if (u.gather?.kind === 'gold' && !u.carrying) {
     const check = canAssignMine(w, u, u.gather.tile);

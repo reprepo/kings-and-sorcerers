@@ -19,6 +19,7 @@ export class Input {
   shift = false;
   private down = new Set<string>();
   private box: Box | null = null;
+  private lineDrag: { button: 0 | 2; mode: 'smart' | 'move' | 'attack' | 'fight'; x0: number; y0: number; active: boolean } | null = null;
   private middle: { x: number; y: number } | null = null;
   private lastClick = { t: -Infinity, x: 0, y: 0 };
   private lastOrder = { t: -Infinity, x: 0, y: 0 }; // klikkaus, joka antoi käskyn
@@ -44,7 +45,7 @@ export class Input {
   pan(): { x: number; y: number } {
     let x = 0, y = 0;
     for (const k of this.down) { const a = ARROWS[k]; if (a) { x += a[0]; y += a[1]; } }
-    if (this.inside && !this.middle && !this.box) {
+    if (this.inside && !this.middle && !this.box && !this.lineDrag?.active) {
       if (this.x < EDGE_PX) x -= 1; else if (this.x >= innerWidth - EDGE_PX) x += 1;
       if (this.y < EDGE_PX) y -= 1; else if (this.y >= innerHeight - EDGE_PX) y += 1;
     }
@@ -65,17 +66,28 @@ export class Input {
       return;
     }
     if (e.button === 0) {
+      if (this.lineDrag?.button === 2) { this.cancelLineDrag(); return; }
       if (isRepeat(this.lastOrder, e)) return; // tuplaklikkauksen toinen puolikas ei saa poistaa valintaa eikä toistaa käskyä
       if (m.isPlacing || m.aim || m.isPicking) {
-        if (m.isPlacing) m.placeDown(e.clientX, e.clientY, e.shiftKey);
-        else if (m.isPicking) m.pickAt(e.clientX, e.clientY, e.shiftKey);
-        else m.commandAt(e.clientX, e.clientY, m.aim!, e.shiftKey);
-        this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        if (m.isPlacing) {
+          m.placeDown(e.clientX, e.clientY, e.shiftKey);
+          this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        } else if (m.isPicking) {
+          m.pickAt(e.clientX, e.clientY, e.shiftKey);
+          this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        } else if (m.canLineDrag(m.aim!)) {
+          this.lineDrag = { button: 0, mode: m.aim!, x0: e.clientX, y0: e.clientY, active: false };
+        } else {
+          m.commandAt(e.clientX, e.clientY, m.aim!, e.shiftKey);
+          this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        }
       } else this.box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
     } else if (e.button === 2) {
+      if (this.lineDrag?.button === 0) { this.cancelLineDrag(); return; }
       if (m.isDrawing) { m.stopDrawing(); return; } // ensin perutaan vain kesken oleva veto
       // Shiftin kanssa oikea klikkaus jatkaa jonoa, vaikka tähtäys olisi yhä päällä.
       if ((m.aim || m.isPlacing || m.isPicking) && !e.shiftKey) m.cancelAim();
+      else if (m.canLineDrag('smart')) this.lineDrag = { button: 2, mode: 'smart', x0: e.clientX, y0: e.clientY, active: false };
       else m.commandAt(e.clientX, e.clientY, 'smart', e.shiftKey);
     }
   };
@@ -97,8 +109,16 @@ export class Input {
     // Napin nosto voi jäädä kuulematta, jos se tapahtui ikkunan ulkopuolella.
     if (this.middle && !(e.buttons & 4)) this.middle = null;
     if (this.box && !(e.buttons & 1)) { this.box = null; this.match.setDragBox(null); }
+    if (this.lineDrag && !(e.buttons & (this.lineDrag.button === 0 ? 1 : 2))) this.cancelLineDrag();
     if (!(e.buttons & 1)) { this.match.stopDrawing(); this.match.editor?.up(); }
     else this.match.editor?.move(e.clientX, e.clientY);
+    if (this.lineDrag) {
+      if (!this.lineDrag.active && Math.hypot(e.clientX - this.lineDrag.x0, e.clientY - this.lineDrag.y0) > DRAG_PX) {
+        this.lineDrag.active = true;
+        this.match.lineDragStart(this.lineDrag.x0, this.lineDrag.y0, this.lineDrag.mode);
+      }
+      if (this.lineDrag.active) this.match.lineDragMove(e.clientX, e.clientY);
+    }
     if (this.middle) {
       this.match.panBy(this.middle.x - e.clientX, this.middle.y - e.clientY);
       this.middle = { x: e.clientX, y: e.clientY };
@@ -115,6 +135,18 @@ export class Input {
 
   private onUp = (e: MouseEvent): void => {
     if (e.button === 1) this.middle = null;
+    if (this.lineDrag && e.button === this.lineDrag.button) {
+      const d = this.lineDrag;
+      this.lineDrag = null;
+      if (this.match.isOver || this.match.isMenuOpen) { this.match.cancelLineDrag(); return; }
+      if (d.active) {
+        this.match.lineDragEnd(e.shiftKey);
+      } else {
+        this.match.commandAt(e.clientX, e.clientY, d.mode, e.shiftKey);
+        if (e.button === 0) this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+      }
+      return;
+    }
     if (e.button === 0) this.match.editor?.up();
     if (e.button === 0 && this.match.isDrawing) { this.match.placeUp(e.clientX, e.clientY, e.shiftKey); return; }
     if (e.button !== 0 || !this.box) return;
@@ -141,7 +173,14 @@ export class Input {
     if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
     const m = this.match;
     this.shift = e.shiftKey;
-    if (e.key === 'Escape') { if (!e.repeat) m.escape(); e.preventDefault(); return; }
+    if (e.key === 'Escape') {
+      if (!e.repeat) {
+        if (this.lineDrag) this.cancelLineDrag();
+        else m.escape();
+      }
+      e.preventDefault();
+      return;
+    }
     if (m.isMenuOpen || e.altKey || e.metaKey) return;
     if (ARROWS[e.key]) { this.down.add(e.key); e.preventDefault(); return; }
     if (e.key === ' ' || e.key === 'Home') {
@@ -220,9 +259,15 @@ export class Input {
     this.middle = null;
     this.box = null;
     this.match.setDragBox(null);
+    this.cancelLineDrag();
     this.match.stopDrawing();
     this.match.editor?.up();
     this.shift = false;
     this.match.clearQueue();
   };
+
+  private cancelLineDrag(): void {
+    this.lineDrag = null;
+    this.match.cancelLineDrag();
+  }
 }

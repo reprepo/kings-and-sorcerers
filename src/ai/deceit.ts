@@ -39,7 +39,7 @@ function ambushSpot(m: Mind): Vec | null {
   tiles.forEach((t, i) => { if (m.land[t] === T.BRIDGE) last = i; });
   if (last < 0 || last + 7 >= tiles.length - 12) return null;
   const at = pointOf(tiles[last + 7], m.mapSize);
-  return gap(at, m.home) < 42 && foesNear(m, at, 12, MINUTE).length === 0 ? at : null;
+  return gap(at, m.home) < 42 * Math.max(1, m.mapSize / 96) && foesNear(m, at, 12, MINUTE).length === 0 ? at : null;
 }
 
 // ---- Joka ajatuksella ----

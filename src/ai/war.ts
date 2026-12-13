@@ -1,6 +1,6 @@
 // Armeija: milloin lähdetään, mitä reittiä, miten piiritys etenee ja milloin vetäydytään.
 import { isMain } from '../sim/data';
-import { T, type OwnView, type Vec } from '../sim/types';
+import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, toward, trace } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, lit, minute, noteAsked, order, powerOf, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { newsAge } from './scouting';
@@ -26,7 +26,8 @@ export const forceOf = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => 
 export const homeTroops = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => !w.force.has(u.id) && u.live && gap(u, m.home) < 32);
 
 export function runWar(m: Mind, w: War, threatened: number): void {
-  for (const id of w.force) if (!m.soldiers.some((u) => u.id === id && (u.live || m.tick - u.seenAt < 100 * SECOND))) w.force.delete(id);
+  const scale = Math.max(1, m.mapSize / MAP_SIZE);
+  for (const id of w.force) if (!m.soldiers.some((u) => u.id === id && (u.live || m.tick - u.seenAt < 100 * SECOND * scale))) w.force.delete(id);
   const force = forceOf(m, w), near = force.filter((u) => u.live);
   if (w.phase === 'home') { gatherAtHome(m, w); if (threatened <= 0) consider(m, w); return; }
   if (force.length === 0) { w.restUntil = Math.max(w.restUntil, m.tick + 50 * SECOND); finish(m, w, 'home'); return; }
@@ -333,7 +334,8 @@ function losing(m: Mind, w: War, near: OwnView[], at: Vec): boolean {
 
 function comeBack(m: Mind, w: War, force: OwnView[], at: Vec): void {
   const home = force.filter((u) => u.live && gap(u, m.home) < 18).length;
-  if (home >= force.filter((u) => u.live).length * 0.7 || m.tick - w.phaseAt > 120 * SECOND) { finish(m, w, 'home'); return; }
+  const timeout = 120 * SECOND * Math.max(1, m.mapSize / MAP_SIZE);
+  if (home >= force.filter((u) => u.live).length * 0.7 || m.tick - w.phaseAt > timeout) { finish(m, w, 'home'); return; }
   if (m.tick - w.orderedAt < 6 * SECOND) return;
   const first = w.orderedAt < w.phaseAt;
   w.orderedAt = m.tick;
@@ -366,7 +368,7 @@ function reinforce(m: Mind, w: War, at: Vec, threatened: number): void {
 /** Minikomentaja on kaatunut tai jäänyt jälkeen: lähetti vie viimeisen käskyn. */
 function lostTouch(m: Mind, w: War, force: OwnView[]): void {
   const mini = m.minis.find((u) => u.live);
-  if (mini && m.tick - w.phaseAt < 90 * SECOND) {
+  if (mini && m.tick - w.phaseAt < 90 * SECOND * Math.max(1, m.mapSize / MAP_SIZE)) {
     const at = middle(force);
     if (gap(mini, at) > 4) { if (m.tick - w.orderedAt > 3 * SECOND) { w.orderedAt = m.tick; order(m, [mini], 'move', [at], { strength: 2 }); } return; }
   }

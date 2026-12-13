@@ -11,7 +11,7 @@ import { DEFAULT_MUSIC_VOLUME, DEFAULT_SFX_VOLUME, parseSettings } from '../src/
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked',
-  fight: false, returnHome: false, job: null, carrying: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
+  fight: false, returnHome: false, job: null, carrying: null, followId: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 
 describe('valinta', () => {
@@ -193,9 +193,16 @@ describe('yhteenveto', () => {
     pruneRequests(req, [{ ...far, burrowed: true }]);
     expect(req.size).toBe(0);
   });
-  it('työ näkyy liikkumisen sijasta, mutta taistelu ja este ensin', () => {
-    const s = summarize([unit('worker', { job: 'gold', state: 'moving' }), unit('worker', { job: 'gold' }), unit('worker', { job: 'wood', state: 'blocked' }), unit('commander', { job: 'build' })]);
-    expect(s.states).toEqual([{ state: 'blocked', count: 1 }, { state: 'build', count: 1 }, { state: 'gold', count: 2 }]);
+  it('työ ja seuranta näkyvät liikkumisen sijasta, mutta taistelu ja este ensin', () => {
+    const s = summarize([
+      unit('worker', { job: 'gold', state: 'moving' }),
+      unit('worker', { job: 'gold' }),
+      unit('worker', { job: 'wood', state: 'blocked' }),
+      unit('commander', { job: 'build' }),
+      unit('swordsman', { followId: 9, state: 'moving' }),
+    ]);
+    expect(s.states).toEqual([{ state: 'blocked', count: 1 }, { state: 'build', count: 1 }, { state: 'gold', count: 2 }, { state: 'follow', count: 1 }]);
+    expect(idleUnits([unit('worker', { followId: 9 }), unit('worker')], 'worker')).toHaveLength(1);
   });
   it('fight kytkeytyy ensin kaikille ja vasta sitten pois', () => {
     const a = unit('swordsman', { fight: true }), b = unit('swordsman');
@@ -235,6 +242,7 @@ describe('aika ja asetukset', () => {
     expect(parseSettings('{"mapSize":"medium"}').mapSize).toBe('medium');
     expect(parseSettings('{"mapSize":"large"}').mapSize).toBe('large');
     expect(parseSettings('{"mapSize":"huge"}').mapSize).toBe('huge');
+    expect(parseSettings('{"mapSize":"massive"}').mapSize).toBe('massive');
     expect(parseSettings('{"mapSize":"giant"}').mapSize).toBe('medium');
     expect(parseSettings('{"mapSize":96}').mapSize).toBe('medium');
     expect(parseSettings('{"mapSize":null}').mapSize).toBe('medium');

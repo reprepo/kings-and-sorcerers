@@ -212,7 +212,8 @@ export function followOrder(w: World, u: Unit): void {
   const last = a.leg === a.points.length - 1;
   if (!last && dist(u, goal) < 2) { a.leg++; return; }
   if (u.goal !== goal) {
-    if (w.plans >= PLAN_BUDGET) return; // suuri joukko lähtee liikkeelle muutaman askeleen aikana
+    const budget = Math.max(PLAN_BUDGET, Math.round(PLAN_BUDGET * (w.mapSize / MAP_SIZE)));
+    if (w.plans >= budget) return; // suuri joukko lähtee liikkeelle muutaman askeleen aikana
     plan(w, u, goal);
     w.plans += searchCost() + 200; // lyhytkin haku maksaa jotain
   }

@@ -89,8 +89,32 @@ function quantile(values: number[], share: number): number {
 
 // ---- Rakentaminen ----
 
+function bridgeLayout(N: number): { middles: number[]; fakeCount: number; jitter: number } {
+  const scale = N / 96;
+  if (N < 140) return { middles: [-30 * scale, 0, 30 * scale], fakeCount: 1, jitter: 7 * scale };
+  if (N < 240) return { middles: [-34.5 * scale, -11.5 * scale, 11.5 * scale, 34.5 * scale], fakeCount: 1, jitter: 5.5 * scale };
+  return { middles: [-36 * scale, -18 * scale, 0, 18 * scale, 36 * scale], fakeCount: 2, jitter: 4.5 * scale };
+}
+
+function pickFakes(rng: Rng, total: number, count: number): Set<number> {
+  const fakes = new Set<number>();
+  while (fakes.size < count) fakes.add(rng.int(0, total - 1));
+  return fakes;
+}
+
+function markOpenDisc(open: Uint8Array, ragged: Noise, center: Vec, radius: number, extraScale: number, N: number): void {
+  const maxR = radius + 4 * extraScale + 1;
+  const y0 = Math.max(0, Math.floor(center.y - maxR)), y1 = Math.min(N - 1, Math.ceil(center.y + maxR));
+  const x0 = Math.max(0, Math.floor(center.x - maxR)), x1 = Math.min(N - 1, Math.ceil(center.x + maxR));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const px = x + 0.5, py = y + 0.5;
+    const extra = Math.max(0, 1 + ragged(px, py) * 4);
+    if (dist(px, py, center.x, center.y) <= radius + extra * extraScale) open[idx(x, y, N)] = 1;
+  }
+}
+
 function build(rng: Rng, N: number): GameMap | null {
-  const N2 = N * N, MID = N / 2, scale = N / 96;
+  const N2 = N * N, MID = N / 2, scale = N / 96, wScale = Math.max(1, scale);
   const terrain = new Uint8Array(N2); // GRASS
 
   // Linnat vastakkaisiin kulmiin. (ux, uy) osoittaa pelaajalta viholliselle.
@@ -106,20 +130,20 @@ function build(rng: Rng, N: number): GameMap | null {
 
   // Jokikoordinaatit: t = joen suunta, s = akselin suunta. Joen keskilinja on s = bend(t).
   const vx = -uy, vy = ux;
-  const bendWide = gradientNoise(rng, 30);
-  const bendFine = gradientNoise(rng, 12);
+  const bendWide = gradientNoise(rng, 30 * wScale);
+  const bendFine = gradientNoise(rng, 12 * wScale);
   const widthNoise = gradientNoise(rng, 11);
   const bendAmp = 25 * scale;
-  const bend = (t: number): number => bendWide(t + 200.5, 7.3) * bendAmp + bendFine(t + 200.5, 3.7) * 5;
+  const bend = (t: number): number => bendWide(t + 200.5, 7.3) * bendAmp + bendFine(t + 200.5, 3.7) * 5 * wScale;
   // Siltapaikka suoralle osuudelle, mieluiten niin että silta on ruudukon suuntainen.
-  const slopeAt = (t: number): number => (bend(t + 2) - bend(t - 2)) / 4;
-  const siteJitter = 7 * scale;
-  const siteT = [-30 * scale, 0, 30 * scale].map((middle) => {
+  const slopeAt = (t: number): number => (bend(t + 2 * wScale) - bend(t - 2 * wScale)) / (4 * wScale);
+  const { middles, fakeCount, jitter: siteJitter } = bridgeLayout(N);
+  const siteT = middles.map((middle) => {
     let best = middle, bestScore = Infinity;
     for (let k = 0; k < 10; k++) {
       const t = middle + rng.range(-siteJitter, siteJitter);
       const m = slopeAt(t);
-      const turn = Math.abs(slopeAt(t + 3) - m) + Math.abs(slopeAt(t - 3) - m);
+      const turn = Math.abs(slopeAt(t + 3 * wScale) - m) + Math.abs(slopeAt(t - 3 * wScale) - m);
       const score = turn + Math.abs(Math.abs(m) - 1) * 0.4;
       if (score < bestScore) { bestScore = score; best = t; }
     }
@@ -131,29 +155,39 @@ function build(rng: Rng, N: number): GameMap | null {
     return 2 + widthNoise(t + 200.5, 5.1) * 1.5 * calm;
   };
   const riverDist = new Float32Array(N2); // etäisyys rantaan, joessa negatiivinen
-  const STEP = 0.5, REACH = 24;
+  const STEP = 0.5, REACH = Math.ceil(24 * wScale);
   const halfCurve = Math.max(200, Math.ceil((MID * Math.SQRT2) / STEP) + REACH + 4);
   const curveLen = halfCurve * 2;
   const curve = Float64Array.from({ length: curveLen }, (_, i) => bend((i - halfCurve) * STEP));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const dx = x + 0.5 - MID, dy = y + 0.5 - MID;
     const t = dx * vx + dy * vy, s = dx * ux + dy * uy;
-    const k0 = Math.round(t / STEP) + halfCurve;
-    let best = Infinity, bestK = k0;
-    for (let k = Math.max(0, k0 - REACH); k <= Math.min(curveLen - 1, k0 + REACH); k++) {
-      const dt = (k - halfCurve) * STEP - t, ds = curve[k] - s;
-      const d = dt * dt + ds * ds;
-      if (d < best) { best = d; bestK = k; }
+    const k0 = Math.max(0, Math.min(curveLen - 1, Math.round(t / STEP) + halfCurve));
+    const dt0 = (k0 - halfCurve) * STEP - t, ds0 = curve[k0] - s;
+    let best = dt0 * dt0 + ds0 * ds0, bestK = k0;
+    for (let off = 1; off <= REACH; off++) {
+      const minDt = (off - 0.5) * STEP;
+      if (minDt * minDt >= best) break;
+      const kl = k0 - off;
+      if (kl >= 0) {
+        const dt = (kl - halfCurve) * STEP - t, ds = curve[kl] - s, d = dt * dt + ds * ds;
+        if (d < best) { best = d; bestK = kl; }
+      }
+      const kr = k0 + off;
+      if (kr < curveLen) {
+        const dt = (kr - halfCurve) * STEP - t, ds = curve[kr] - s, d = dt * dt + ds * ds;
+        if (d < best) { best = d; bestK = kr; }
+      }
     }
     const i = idx(x, y, N);
     riverDist[i] = Math.sqrt(best) - halfWidth((bestK - halfCurve) * STEP);
     if (riverDist[i] < 0) terrain[i] = T.WATER;
   }
 
-  // Siltojen paikat. Kaikki kolme tehdään samalla tavalla, jotta valepaikkaa ei erota.
-  const fake = rng.int(0, 2);
+  // Siltojen paikat. Kaikki tehdään samalla tavalla, jotta valepaikkaa ei erota.
+  const fakes = pickFakes(rng, siteT.length, fakeCount);
   const sites: BridgeSite[] = [];
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < siteT.length; k++) {
     const t = siteT[k];
     const slope = slopeAt(t);
     const len = Math.sqrt(1 + slope * slope);
@@ -167,27 +201,28 @@ function build(rng: Rng, N: number): GameMap | null {
     });
     const near = end(-1), far = end(1);
     const tiles: number[] = [];
-    for (let i = 0; i < N2; i++) {
+    const boxR = Math.ceil(reach + 3);
+    const y0 = Math.max(0, Math.floor(cy - boxR)), y1 = Math.min(N - 1, Math.ceil(cy + boxR));
+    const x0 = Math.max(0, Math.floor(cx - boxR)), x1 = Math.min(N - 1, Math.ceil(cx + boxR));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = idx(x, y, N);
       if (terrain[i] !== T.WATER) continue;
-      const p = centre(i, N);
-      const along = (p.x - cx) * nx + (p.y - cy) * ny, side = (p.x - cx) * qx + (p.y - cy) * qy;
+      const along = (x + 0.5 - cx) * nx + (y + 0.5 - cy) * ny, side = (x + 0.5 - cx) * qx + (y + 0.5 - cy) * qy;
       if (Math.abs(along) <= reach + 0.5 && side >= -1.5 && side < 1.5) tiles.push(i);
     }
     for (const e of [near, far]) {
       if (e.x < 4 || e.y < 4 || e.x > N - 4 || e.y > N - 4 || terrain[tileOf(e, N)] === T.WATER) return null;
     }
-    sites.push({ t, tiles, near, far, real: k !== fake });
+    sites.push({ t, tiles, near, far, real: !fakes.has(k) });
   }
 
   // Linnojen ja siltojen ympäristö pidetään aukeana. Reuna aaltoilee, mutta vain ulospäin.
   const ragged = gradientNoise(rng, 5);
   const open = new Uint8Array(N2);
-  for (let i = 0; i < N2; i++) {
-    const p = centre(i, N);
-    const extra = Math.max(0, 1 + ragged(p.x, p.y) * 4);
-    const ends = sites.flatMap((s) => [s.near, s.far]);
-    if ([playerBase, enemyBase].some((b) => dist(p.x, p.y, b.x, b.y) <= BASE_CLEAR + extra)
-      || ends.some((e) => dist(p.x, p.y, e.x, e.y) <= SITE_CLEAR + extra * 0.7)) open[i] = 1;
+  for (const b of [playerBase, enemyBase]) markOpenDisc(open, ragged, b, BASE_CLEAR, 1, N);
+  for (const s of sites) {
+    markOpenDisc(open, ragged, s.near, SITE_CLEAR, 0.7, N);
+    markOpenDisc(open, ragged, s.far, SITE_CLEAR, 0.7, N);
   }
 
   addLakes(rng, terrain, riverDist, open, N);
@@ -204,14 +239,15 @@ function build(rng: Rng, N: number): GameMap | null {
     const bank = Math.max(0, 2.5 - riverDist[i]); // ei aivan rantaa pitkin
     return base * (1 + Math.max(0, 0.5 + winding(i % N, Math.floor(i / N)) * 1.6) * 1.5) + bank;
   };
+  const midIdx = Math.floor(sites.length / 2);
   const fields: Float64Array[] = [];
   for (const [base, key] of [[playerBase, 'near'], [enemyBase, 'far']] as const) {
     const field = costField(tileOf(base, N), cost, N);
-    const middle = costField(tileOf(sites[1][key], N), cost, N);
+    const middle = costField(tileOf(sites[midIdx][key], N), cost, N);
     fields.push(field);
     for (const s of sites) carve(terrain, trail, field, tileOf(s[key], N), winding, N);
-    for (const s of [sites[0], sites[2]]) {
-      if (rng.next() < 0.7) carve(terrain, trail, middle, tileOf(s[key], N), winding, N);
+    for (let k = 0; k < sites.length; k++) {
+      if (k !== midIdx && rng.next() < 0.7) carve(terrain, trail, middle, tileOf(sites[k][key], N), winding, N);
     }
   }
 
@@ -225,6 +261,7 @@ function build(rng: Rng, N: number): GameMap | null {
   fixPockets(terrain, trail, fields, winding, [playerBase, enemyBase], N);
 
   if (!addMines(rng, terrain, riverDist, [playerBase, enemyBase], sites, mines, N)) return null;
+  if (N > 96) addHiddenPaths(rng, terrain, riverDist, open, [playerBase, enemyBase], [playerBase, enemyBase], N);
 
   for (const s of sites) if (s.real) for (const i of s.tiles) terrain[i] = T.BRIDGE;
   return { terrain, playerBase, enemyBase, sites, mines };
@@ -232,24 +269,24 @@ function build(rng: Rng, N: number): GameMap | null {
 
 /** Neljän pelaajan kartta (2 vs. 2): kaksi liittolaista kummallakin puolella jokea ~30 ruudun päässä toisistaan. */
 function buildTeams(rng: Rng, N: number): GameMap | null {
-  const N2 = N * N, MID = N / 2, scale = N / 96;
+  const N2 = N * N, MID = N / 2, scale = N / 96, wScale = Math.max(1, scale);
   const terrain = new Uint8Array(N2);
   const ux = rng.next() < 0.5 ? R2 : -R2;
   const uy = rng.next() < 0.5 ? R2 : -R2;
   const vx = -uy, vy = ux;
-  const bendWide = gradientNoise(rng, 30);
-  const bendFine = gradientNoise(rng, 12);
+  const bendWide = gradientNoise(rng, 30 * wScale);
+  const bendFine = gradientNoise(rng, 12 * wScale);
   const widthNoise = gradientNoise(rng, 11);
   const bendAmp = 18 * scale;
-  const bend = (t: number): number => bendWide(t + 200.5, 7.3) * bendAmp + bendFine(t + 200.5, 3.7) * 4;
-  const slopeAt = (t: number): number => (bend(t + 2) - bend(t - 2)) / 4;
-  const siteJitter = 7 * scale;
-  const siteT = [-30 * scale, 0, 30 * scale].map((middle) => {
+  const bend = (t: number): number => bendWide(t + 200.5, 7.3) * bendAmp + bendFine(t + 200.5, 3.7) * 4 * wScale;
+  const slopeAt = (t: number): number => (bend(t + 2 * wScale) - bend(t - 2 * wScale)) / (4 * wScale);
+  const { middles, fakeCount, jitter: siteJitter } = bridgeLayout(N);
+  const siteT = middles.map((middle) => {
     let best = middle, bestScore = Infinity;
     for (let k = 0; k < 10; k++) {
       const t = middle + rng.range(-siteJitter, siteJitter);
       const m = slopeAt(t);
-      const turn = Math.abs(slopeAt(t + 3) - m) + Math.abs(slopeAt(t - 3) - m);
+      const turn = Math.abs(slopeAt(t + 3 * wScale) - m) + Math.abs(slopeAt(t - 3 * wScale) - m);
       const score = turn + Math.abs(Math.abs(m) - 1) * 0.4;
       if (score < bestScore) { bestScore = score; best = t; }
     }
@@ -261,19 +298,29 @@ function buildTeams(rng: Rng, N: number): GameMap | null {
     return 2 + widthNoise(t + 200.5, 5.1) * 1.5 * calm;
   };
   const riverDist = new Float32Array(N2);
-  const STEP = 0.5, REACH = 24;
+  const STEP = 0.5, REACH = Math.ceil(24 * wScale);
   const halfCurve = Math.max(200, Math.ceil((MID * Math.SQRT2) / STEP) + REACH + 4);
   const curveLen = halfCurve * 2;
   const curve = Float64Array.from({ length: curveLen }, (_, i) => bend((i - halfCurve) * STEP));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const dx = x + 0.5 - MID, dy = y + 0.5 - MID;
     const t = dx * vx + dy * vy, s = dx * ux + dy * uy;
-    const k0 = Math.round(t / STEP) + halfCurve;
-    let best = Infinity, bestK = k0;
-    for (let k = Math.max(0, k0 - REACH); k <= Math.min(curveLen - 1, k0 + REACH); k++) {
-      const dt = (k - halfCurve) * STEP - t, ds = curve[k] - s;
-      const d = dt * dt + ds * ds;
-      if (d < best) { best = d; bestK = k; }
+    const k0 = Math.max(0, Math.min(curveLen - 1, Math.round(t / STEP) + halfCurve));
+    const dt0 = (k0 - halfCurve) * STEP - t, ds0 = curve[k0] - s;
+    let best = dt0 * dt0 + ds0 * ds0, bestK = k0;
+    for (let off = 1; off <= REACH; off++) {
+      const minDt = (off - 0.5) * STEP;
+      if (minDt * minDt >= best) break;
+      const kl = k0 - off;
+      if (kl >= 0) {
+        const dt = (kl - halfCurve) * STEP - t, ds = curve[kl] - s, d = dt * dt + ds * ds;
+        if (d < best) { best = d; bestK = kl; }
+      }
+      const kr = k0 + off;
+      if (kr < curveLen) {
+        const dt = (kr - halfCurve) * STEP - t, ds = curve[kr] - s, d = dt * dt + ds * ds;
+        if (d < best) { best = d; bestK = kr; }
+      }
     }
     const i = idx(x, y, N);
     riverDist[i] = Math.sqrt(best) - halfWidth((bestK - halfCurve) * STEP);
@@ -307,9 +354,9 @@ function buildTeams(rng: Rng, N: number): GameMap | null {
   if (g0 < minGap || g0 > maxGap || g1 < minGap || g1 > maxGap) return null;
   const teamBases: [Vec, Vec, Vec, Vec] = [b0, b1, b2, b3];
 
-  const fake = rng.int(0, 2);
+  const fakes = pickFakes(rng, siteT.length, fakeCount);
   const sites: BridgeSite[] = [];
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < siteT.length; k++) {
     const t = siteT[k], slope = slopeAt(t), len = Math.sqrt(1 + slope * slope);
     const nx = (ux - slope * vx) / len, ny = (uy - slope * vy) / len;
     const qx = -ny, qy = nx;
@@ -320,26 +367,27 @@ function buildTeams(rng: Rng, N: number): GameMap | null {
     });
     const near = end(-1), far = end(1);
     const tiles: number[] = [];
-    for (let i = 0; i < N2; i++) {
+    const boxR = Math.ceil(reach + 3);
+    const y0 = Math.max(0, Math.floor(cy - boxR)), y1 = Math.min(N - 1, Math.ceil(cy + boxR));
+    const x0 = Math.max(0, Math.floor(cx - boxR)), x1 = Math.min(N - 1, Math.ceil(cx + boxR));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = idx(x, y, N);
       if (terrain[i] !== T.WATER) continue;
-      const p = centre(i, N);
-      const along = (p.x - cx) * nx + (p.y - cy) * ny, side = (p.x - cx) * qx + (p.y - cy) * qy;
+      const along = (x + 0.5 - cx) * nx + (y + 0.5 - cy) * ny, side = (x + 0.5 - cx) * qx + (y + 0.5 - cy) * qy;
       if (Math.abs(along) <= reach + 0.5 && side >= -1.5 && side < 1.5) tiles.push(i);
     }
     for (const e of [near, far]) {
       if (e.x < 4 || e.y < 4 || e.x > N - 4 || e.y > N - 4 || terrain[tileOf(e, N)] === T.WATER) return null;
     }
-    sites.push({ t, tiles, near, far, real: k !== fake });
+    sites.push({ t, tiles, near, far, real: !fakes.has(k) });
   }
 
   const ragged = gradientNoise(rng, 5);
   const open = new Uint8Array(N2);
-  const ends = sites.flatMap((s) => [s.near, s.far]);
-  for (let i = 0; i < N2; i++) {
-    const p = centre(i, N);
-    const extra = Math.max(0, 1 + ragged(p.x, p.y) * 3.5);
-    if (teamBases.some((b) => dist(p.x, p.y, b.x, b.y) <= (BASE_CLEAR - 1) + extra)
-      || ends.some((e) => dist(p.x, p.y, e.x, e.y) <= SITE_CLEAR + extra * 0.7)) open[i] = 1;
+  for (const b of teamBases) markOpenDisc(open, ragged, b, BASE_CLEAR - 1, 0.875, N);
+  for (const s of sites) {
+    markOpenDisc(open, ragged, s.near, SITE_CLEAR, 0.7, N);
+    markOpenDisc(open, ragged, s.far, SITE_CLEAR, 0.7, N);
   }
 
   addLakes(rng, terrain, riverDist, open, N);
@@ -380,6 +428,7 @@ function buildTeams(rng: Rng, N: number): GameMap | null {
   addVillages(rng, terrain, riverDist, trail, open, [fields[0], fields[2]], N);
   fixPockets(terrain, trail, fields, winding, teamBases, N);
   if (!addMines(rng, terrain, riverDist, [teamBases[0], teamBases[2]], sites, mines, N, teamBases)) return null;
+  if (N > 96) addHiddenPaths(rng, terrain, riverDist, open, [teamBases[0], teamBases[2]], teamBases, N);
 
   for (const s of sites) if (s.real) for (const i of s.tiles) terrain[i] = T.BRIDGE;
   return { terrain, playerBase: b0, enemyBase: b2, teamBases, sites, mines };
@@ -423,11 +472,13 @@ function homeMine(rng: Rng, base: Vec, ux: number, uy: number, N: number): Vec {
 
 /** Istuttaa metsää aukean reunaan, jos sitä ei muuten ole lähellä aloituspaikkaa. */
 function addHomeWoods(rng: Rng, terrain: Uint8Array, base: Vec, ux: number, uy: number, N: number): void {
-  const N2 = N * N;
   const near: number[] = [];
-  for (let i = 0; i < N2; i++) {
-    const p = centre(i, N), d = dist(p.x, p.y, base.x, base.y);
-    if (d > BASE_CLEAR + 0.3 && d <= WOOD_REACH) near.push(i);
+  const r = Math.ceil(WOOD_REACH + 1);
+  const y0 = Math.max(0, Math.floor(base.y - r)), y1 = Math.min(N - 1, Math.ceil(base.y + r));
+  const x0 = Math.max(0, Math.floor(base.x - r)), x1 = Math.min(N - 1, Math.ceil(base.x + r));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const d = dist(x + 0.5, y + 0.5, base.x, base.y);
+    if (d > BASE_CLEAR + 0.3 && d <= WOOD_REACH) near.push(idx(x, y, N));
   }
   const behind = near.filter((i) => {
     const p = centre(i, N);
@@ -447,7 +498,9 @@ function addHomeWoods(rng: Rng, terrain: Uint8Array, base: Vec, ux: number, uy: 
 function addMines(rng: Rng, terrain: Uint8Array, riverDist: Float32Array, bases: Vec[], sites: BridgeSite[], mines: Vec[], N: number, avoid: Vec[] = bases): boolean {
   const scale = N / 96, areaScale = (N * N) / (96 * 96);
   const [own, theirs] = bases.map((b) => flood(terrain, groundBy(b, N), (k) => k === T.GRASS, N));
-  const want = rng.int(Math.max(2, Math.round(3 * areaScale)), Math.max(3, Math.round(5 * areaScale)));
+  const want = N >= 240
+    ? Math.max(1, rng.int(25, 40) - mines.length)
+    : rng.int(Math.max(2, Math.round(3 * areaScale)), Math.max(3, Math.round(5 * areaScale)));
   const maxTries = Math.max(900, Math.round(900 * areaScale));
   const baseAvoid = avoid === bases ? Math.min(18, Math.round(18 * scale)) : Math.min(14, Math.round(14 * scale));
   const ends = sites.flatMap((s) => [s.near, s.far]);
@@ -489,9 +542,12 @@ function addLakes(rng: Rng, terrain: Uint8Array, riverDist: Float32Array, open: 
     const r = rng.range(2, 3.6);
     if (riverDist[tileOf(c, N)] < r + 6 || lakes.some((l) => dist(l.x, l.y, c.x, c.y) < 20)) continue;
     const tiles: number[] = [];
-    for (let i = 0; i < N2; i++) {
-      const p = centre(i, N);
-      if (dist(p.x, p.y, c.x, c.y) < r * (1 + shape(p.x, p.y) * 1.3)) tiles.push(i);
+    const maxR = Math.ceil(r * 2.2) + 1;
+    const y0 = Math.max(0, Math.floor(c.y - maxR)), y1 = Math.min(N - 1, Math.ceil(c.y + maxR));
+    const x0 = Math.max(0, Math.floor(c.x - maxR)), x1 = Math.min(N - 1, Math.ceil(c.x + maxR));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const px = x + 0.5, py = y + 0.5;
+      if (dist(px, py, c.x, c.y) < r * (1 + shape(px, py) * 1.3)) tiles.push(idx(x, y, N));
     }
     if (tiles.length < 9 || tiles.some((i) => open[i])) continue;
     for (const i of tiles) terrain[i] = T.WATER;
@@ -501,15 +557,17 @@ function addLakes(rng: Rng, terrain: Uint8Array, riverDist: Float32Array, open: 
 
 /** Vuorijonot ja metsät. Raja-arvot lasketaan osuuksista, joten jokaisella kartalla on niitä sopivasti. */
 function addWilds(rng: Rng, terrain: Uint8Array, riverDist: Float32Array, open: Uint8Array, N: number): void {
-  const N2 = N * N;
-  const warpX = gradientNoise(rng, 18), warpY = gradientNoise(rng, 18);
-  const ridge = gradientNoise(rng, 30), region = gradientNoise(rng, 34), rough = layered(rng, 8, 2);
-  const woods = layered(rng, 19, 3);
+  const N2 = N * N, featScale = Math.max(1, N / 96), detailScale = Math.sqrt(featScale);
+  const warpX = gradientNoise(rng, 18 * featScale), warpY = gradientNoise(rng, 18 * featScale);
+  const ridge = gradientNoise(rng, 30 * featScale), region = gradientNoise(rng, 34 * featScale);
+  const rough = layered(rng, 8 * detailScale, 2);
+  const woods = layered(rng, 19 * featScale, featScale > 1.4 ? 4 : 3);
+  const warpAmp = 9 * featScale;
   const height = new Float64Array(N2), wood = new Float64Array(N2);
   const land: number[] = [];
   for (let i = 0; i < N2; i++) {
     const { x, y } = centre(i, N);
-    const wx = x + warpX(x, y) * 9, wy = y + warpY(x, y) * 9;
+    const wx = x + warpX(x, y) * warpAmp, wy = y + warpY(x, y) * warpAmp;
     // Harjanne on siellä, missä kohina ylittää nollan. region katkoo sen erillisiksi jonoiksi.
     height[i] = -Math.abs(ridge(wx, wy)) * 1.5 + region(x, y) * 0.7 + rough(x, y) * 0.13
       - Math.max(0, 5 - riverDist[i]) * 0.12;
@@ -606,48 +664,252 @@ function fixPockets(
   }
 }
 
+/**
+ * Kapeat, yhden ruudun levyiset polut suurten metsien ja vuorijonojen läpi.
+ * Yhdistävät saman puolen saavutettavia alueita, jotta ne tarjoavat oikoteitä eivätkä tee umpiperiä.
+ */
+function addHiddenPaths(
+  rng: Rng, terrain: Uint8Array, riverDist: Float32Array, open: Uint8Array,
+  sideBases: Vec[], allBases: Vec[], N: number,
+): void {
+  const scale = N / 96, featScale = Math.max(1, scale);
+  const sides = sideBases.map((b) => flood(terrain, groundBy(b, N), (k) => k === T.GRASS, N));
+  const noise = gradientNoise(rng, 5);
+  const minWild = 6;
+  const maxRay = Math.round(18 + 14 * featScale);
+  const gapMin = Math.round(13 * Math.sqrt(featScale));
+  const baseSafe = WOOD_REACH + 1.5;
+  const wantMin = Math.max(1, Math.round(1.4 * scale));
+  const wantMax = Math.max(2, Math.round(2.6 * scale));
+  const dirs: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+  const mids: Vec[] = [];
+
+  const canCarve = (x: number, y: number): boolean => {
+    if (x < 3 || y < 3 || x > N - 4 || y > N - 4) return false;
+    const i = idx(x, y, N), k = terrain[i];
+    if ((k !== T.FOREST && k !== T.MOUNTAIN) || open[i] || riverDist[i] < 2.2) return false;
+    for (const b of allBases) if (dist(x + 0.5, y + 0.5, b.x, b.y) <= baseSafe) return false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nk = terrain[idx(x + dx, y + dy, N)];
+      if (nk === T.WATER || nk === T.MINE || nk === T.VILLAGE || nk === T.KEEP) return false;
+    }
+    return true;
+  };
+
+  /** Lyhyen matkan BFS pelkällä nurmella: onko b jo valmiiksi lähellä a:ta kiertämättä? */
+  const bfsMark = new Uint32Array(N * N);
+  const bfsDist = new Int16Array(N * N);
+  const bfsQueue = new Int32Array(N * N);
+  let bfsRound = 0;
+  const tooCloseOnGrass = (start: number, goal: number, limit: number): boolean => {
+    const r = ++bfsRound;
+    bfsMark[start] = r;
+    bfsDist[start] = 0;
+    let head = 0, tail = 0;
+    bfsQueue[tail++] = start;
+    while (head < tail) {
+      const cur = bfsQueue[head++], d = bfsDist[cur];
+      if (d >= limit) continue;
+      const cx = cur % N, cy = (cur / N) | 0;
+      for (let k = 0; k < 4; k++) {
+        const nx = cx + dirs[k][0], ny = cy + dirs[k][1];
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+        const j = ny * N + nx;
+        if (j === goal) return true;
+        if (terrain[j] === T.GRASS && bfsMark[j] !== r) { bfsMark[j] = r; bfsDist[j] = d + 1; bfsQueue[tail++] = j; }
+      }
+    }
+    return false;
+  };
+
+  /** Kapea 4-kytketty mutkitteleva polku vain metsä-/vuoriruutujen läpi pisteestä a pisteeseen b. */
+  const traceHidden = (start: number, goal: number): number[] | null => {
+    const ax = start % N, ay = (start / N) | 0, bx = goal % N, by = (goal / N) | 0;
+    const pad = 7;
+    const x0 = Math.max(2, Math.min(ax, bx) - pad), x1 = Math.min(N - 3, Math.max(ax, bx) + pad);
+    const y0 = Math.max(2, Math.min(ay, by) - pad), y1 = Math.min(N - 3, Math.max(ay, by) + pad);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, len = w * h;
+    const best = new Float64Array(len).fill(Infinity);
+    const prev = new Int32Array(len).fill(-1);
+    const heapI = new Int32Array(len * 4);
+    const heapD = new Float64Array(len * 4);
+    let hs = 0;
+    const push = (li: number, d: number): void => {
+      let k = hs++;
+      while (k > 0) {
+        const p = (k - 1) >> 1;
+        if (heapD[p] <= d) break;
+        heapI[k] = heapI[p]; heapD[k] = heapD[p]; k = p;
+      }
+      heapI[k] = li; heapD[k] = d;
+    };
+    const pop = (): [number, number] => {
+      const ti = heapI[0], td = heapD[0];
+      hs--;
+      if (hs > 0) {
+        const li = heapI[hs], ld = heapD[hs];
+        let k = 0;
+        for (;;) {
+          let c = 2 * k + 1;
+          if (c >= hs) break;
+          if (c + 1 < hs && heapD[c + 1] < heapD[c]) c++;
+          if (heapD[c] >= ld) break;
+          heapI[k] = heapI[c]; heapD[k] = heapD[c]; k = c;
+        }
+        heapI[k] = li; heapD[k] = ld;
+      }
+      return [ti, td];
+    };
+    const sLocal = (ay - y0) * w + (ax - x0), gLocal = (by - y0) * w + (bx - x0);
+    best[sLocal] = 0;
+    push(sLocal, 0);
+    while (hs > 0) {
+      const [cur, d] = pop();
+      if (d > best[cur]) continue;
+      if (cur === gLocal) break;
+      const lx = cur % w, ly = (cur / w) | 0, gx = lx + x0, gy = ly + y0;
+      for (let k = 0; k < 4; k++) {
+        const nx = gx + dirs[k][0], ny = gy + dirs[k][1];
+        if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue;
+        const nLocal = (ny - y0) * w + (nx - x0);
+        const isGoal = nLocal === gLocal;
+        if (!isGoal && !canCarve(nx, ny)) continue;
+        let stepCost = 1;
+        if (!isGoal) {
+          const t = terrain[idx(nx, ny, N)];
+          let grassTouch = 0;
+          for (let j = 0; j < 4; j++) {
+            const tx = nx + dirs[j][0], ty = ny + dirs[j][1];
+            const ti = idx(tx, ty, N);
+            if (ti !== start && ti !== goal && terrain[ti] === T.GRASS) grassTouch++;
+          }
+          // Suositaan sisällä kulkevaa, hieman mutkittelevaa reittiä, joka ei lipu reunan vieressä.
+          stepCost = (t === T.MOUNTAIN ? 1.25 : 1) * (1 + Math.max(0, 0.5 + noise(nx + 0.5, ny + 0.5) * 1.8) * 1.3) + grassTouch * 3.5;
+        }
+        const nd = d + stepCost;
+        if (nd < best[nLocal]) { best[nLocal] = nd; prev[nLocal] = cur; push(nLocal, nd); }
+      }
+    }
+    if (prev[gLocal] < 0) return null;
+    const carved: number[] = [];
+    for (let cur = prev[gLocal]; cur !== sLocal && cur >= 0; cur = prev[cur]) {
+      const lx = cur % w, ly = (cur / w) | 0;
+      carved.push(idx(lx + x0, ly + y0, N));
+    }
+    return carved.length >= minWild && carved.length <= maxRay * 2.4 ? carved : null;
+  };
+
+  for (const side of sides) {
+    const edges: number[] = [];
+    for (let y = 4; y < N - 4; y++) for (let x = 4; x < N - 4; x++) {
+      const i = idx(x, y, N);
+      if (!side[i] || open[i] || riverDist[i] < 2.5) continue;
+      let touchesWild = false;
+      for (let k = 0; k < 4; k++) {
+        const nk = terrain[idx(x + dirs[k][0], y + dirs[k][1], N)];
+        if (nk === T.FOREST || nk === T.MOUNTAIN) { touchesWild = true; break; }
+      }
+      if (touchesWild) edges.push(i);
+    }
+    if (edges.length === 0) continue;
+    const want = rng.int(wantMin, wantMax);
+    const maxTries = want * 90;
+    for (let tries = 0, done = 0; tries < maxTries && done < want; tries++) {
+      const start = rng.pick(edges);
+      const ax = start % N, ay = (start / N) | 0;
+      const dIdx = rng.int(0, dirs.length - 1);
+      const [dx, dy] = dirs[dIdx];
+      const stepLen = dx !== 0 && dy !== 0 ? Math.SQRT2 : 1;
+      const ux = dx / stepLen, uy = dy / stepLen;
+      let wildCount = 0, goal = -1;
+      for (let s = 1; s <= maxRay; s++) {
+        const x = Math.round(ax + ux * s), y = Math.round(ay + uy * s);
+        if (x < 3 || y < 3 || x > N - 4 || y > N - 4) break;
+        const i = idx(x, y, N), k = terrain[i];
+        if (k === T.FOREST || k === T.MOUNTAIN) {
+          if (!canCarve(x, y)) break;
+          wildCount++;
+          continue;
+        }
+        if (k === T.GRASS && side[i] && wildCount >= minWild && !open[i] && riverDist[i] >= 2.5) goal = i;
+        break;
+      }
+      if (goal < 0) continue;
+      const gx = goal % N, gy = (goal / N) | 0;
+      const mid = { x: (ax + gx) / 2 + 0.5, y: (ay + gy) / 2 + 0.5 };
+      if (mids.some((m) => dist(m.x, m.y, mid.x, mid.y) < gapMin)) continue;
+      const direct = dist(ax, ay, gx, gy);
+      if (tooCloseOnGrass(start, goal, Math.ceil(direct * 1.65))) continue;
+      const carved = traceHidden(start, goal);
+      if (!carved) continue;
+      for (const i of carved) terrain[i] = T.GRASS;
+      mids.push(mid);
+      done++;
+    }
+  }
+}
+
 // ---- Polut ----
 
 /** Halvimman reitin hinta kohteesta jokaiseen ruutuun (Dijkstra). */
 function costField(from: number, cost: (i: number) => number, N: number): Float64Array {
   const N2 = N * N;
-  const price = Float64Array.from({ length: N2 }, (_, i) => cost(i));
+  const price = new Float64Array(N2);
+  for (let i = 0; i < N2; i++) price[i] = cost(i);
   const field = new Float64Array(N2).fill(Infinity);
-  const heap: { i: number; d: number }[] = [];
+  let heapI = new Int32Array(N2 * 2);
+  let heapD = new Float64Array(N2 * 2);
+  let hs = 0;
   const push = (i: number, d: number): void => {
-    let k = heap.length;
-    heap.push({ i, d });
+    if (hs >= heapI.length) {
+      const ni = new Int32Array(heapI.length * 2), nd = new Float64Array(heapD.length * 2);
+      ni.set(heapI); nd.set(heapD); heapI = ni; heapD = nd;
+    }
+    let k = hs++;
     while (k > 0) {
       const p = (k - 1) >> 1;
-      if (heap[p].d <= d) break;
-      heap[k] = heap[p]; k = p;
+      if (heapD[p] <= d) break;
+      heapI[k] = heapI[p]; heapD[k] = heapD[p]; k = p;
     }
-    heap[k] = { i, d };
-  };
-  const pop = (): { i: number; d: number } => {
-    const top = heap[0], last = heap.pop()!;
-    if (heap.length > 0) {
-      let k = 0;
-      for (;;) {
-        let c = 2 * k + 1;
-        if (c >= heap.length) break;
-        if (c + 1 < heap.length && heap[c + 1].d < heap[c].d) c++;
-        if (heap[c].d >= last.d) break;
-        heap[k] = heap[c]; k = c;
-      }
-      heap[k] = last;
-    }
-    return top;
+    heapI[k] = i; heapD[k] = d;
   };
   field[from] = 0;
   push(from, 0);
-  while (heap.length > 0) {
-    const { i, d } = pop();
+  while (hs > 0) {
+    const i = heapI[0], d = heapD[0];
+    hs--;
+    if (hs > 0) {
+      const li = heapI[hs], ld = heapD[hs];
+      let k = 0;
+      for (;;) {
+        let c = 2 * k + 1;
+        if (c >= hs) break;
+        if (c + 1 < hs && heapD[c + 1] < heapD[c]) c++;
+        if (heapD[c] >= ld) break;
+        heapI[k] = heapI[c]; heapD[k] = heapD[c]; k = c;
+      }
+      heapI[k] = li; heapD[k] = ld;
+    }
     if (d > field[i]) continue;
-    eachStep(i, price, (j, len) => {
-      const nd = d + price[j] * len;
-      if (nd < field[j]) { field[j] = nd; push(j, nd); }
-    }, N);
+    const x = i % N, y = (i / N) | 0;
+    const x0 = x > 0 ? -1 : 0, x1 = x < N - 1 ? 1 : 0;
+    const y0 = y > 0 ? -1 : 0, y1 = y < N - 1 ? 1 : 0;
+    for (let dy = y0; dy <= y1; dy++) {
+      const row = (y + dy) * N;
+      for (let dx = x0; dx <= x1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const j = row + x + dx;
+        const pj = price[j];
+        if (pj === Infinity) continue;
+        let len = 1;
+        if (dx !== 0 && dy !== 0) {
+          if (price[y * N + x + dx] === Infinity || price[row + x] === Infinity) continue;
+          len = Math.SQRT2;
+        }
+        const nd = d + pj * len;
+        if (nd < field[j]) { field[j] = nd; push(j, nd); }
+      }
+    }
   }
   return field;
 }
@@ -698,12 +960,14 @@ function eachNeighbour(i: number, visit: (j: number) => void, N: number): void {
 }
 
 function flood(terrain: Uint8Array, from: number, ok: (kind: number) => boolean, N: number): Uint8Array {
-  const seen = new Uint8Array(N * N);
+  const N2 = N * N, seen = new Uint8Array(N2);
   if (!ok(terrain[from])) return seen;
-  const queue = [from];
+  const queue = new Int32Array(N2);
+  let head = 0, tail = 0;
+  queue[tail++] = from;
   seen[from] = 1;
-  for (let k = 0; k < queue.length; k++) {
-    eachNeighbour(queue[k], (j) => { if (!seen[j] && ok(terrain[j])) { seen[j] = 1; queue.push(j); } }, N);
+  while (head < tail) {
+    eachNeighbour(queue[head++], (j) => { if (!seen[j] && ok(terrain[j])) { seen[j] = 1; queue[tail++] = j; } }, N);
   }
   return seen;
 }
@@ -727,6 +991,21 @@ function components(terrain: Uint8Array, ok: (kind: number) => boolean, N: numbe
 /** Maaruutu linnan tai aloituspaikan vieressä. Linnan läpi ei voi kulkea. */
 const groundBy = (base: Vec, N: number): number => idx(Math.floor(base.x), Math.floor(base.y) + 2, N);
 
+function countReachableWoods(terrain: Uint8Array, reached: Uint8Array, base: Vec, N: number): number {
+  let trees = 0;
+  const r = Math.ceil(WOOD_REACH + 1);
+  const y0 = Math.max(0, Math.floor(base.y - r)), y1 = Math.min(N - 1, Math.ceil(base.y + r));
+  const x0 = Math.max(0, Math.floor(base.x - r)), x1 = Math.min(N - 1, Math.ceil(base.x + r));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const i = idx(x, y, N);
+    if (terrain[i] !== T.FOREST || dist(x + 0.5, y + 0.5, base.x, base.y) > WOOD_REACH) continue;
+    let edge = false;
+    eachNeighbour(i, (j) => { if (reached[j]) edge = true; }, N);
+    if (edge) trees++;
+  }
+  return trees;
+}
+
 function isValid(map: GameMap, N: number): boolean {
   const { terrain, sites } = map;
   const a = groundBy(map.playerBase, N), b = groundBy(map.enemyBase, N);
@@ -735,20 +1014,12 @@ function isValid(map: GameMap, N: number): boolean {
   if (!mine[a] || !theirs[b] || mine[b]) return false;
   if (terrain.some((k, i) => ground(k) && !mine[i] && !theirs[i])) return false; // umpiperä
   // Puuta pitää saada läheltä: metsäruutuja, joiden viereen pääsee.
-  let trees = 0;
-  terrain.forEach((k, i) => {
-    const p = centre(i, N);
-    if (k !== T.FOREST || dist(p.x, p.y, map.playerBase.x, map.playerBase.y) > WOOD_REACH) return;
-    let edge = false;
-    eachNeighbour(i, (j) => { if (mine[j]) edge = true; }, N);
-    if (edge) trees++;
-  });
-  if (trees < 10) return false;
+  if (countReachableWoods(terrain, mine, map.playerBase, N) < 10) return false;
+  const only = terrain.slice();
   for (const s of sites) {
     if (!mine[tileOf(s.near, N)] || !theirs[tileOf(s.far, N)]) return false;
     if (s.tiles.length < 9 || s.tiles.length > 30) return false;
     // Jokaisen oikean sillan pitää yksinkin riittää, ja valesillan pitäisi riittää, jos se olisi totta.
-    const only = terrain.slice();
     for (const o of sites) for (const i of o.tiles) only[i] = o === s ? T.BRIDGE : T.WATER;
     if (!flood(only, a, passable, N)[b]) return false;
   }
@@ -765,21 +1036,12 @@ function isValidTeams(map: GameMap, N: number): boolean {
   if (!mine[g0] || !mine[g1] || !theirs[g2] || !theirs[g3] || mine[g2]) return false;
   if (terrain.some((k, i) => ground(k) && !mine[i] && !theirs[i])) return false;
   for (let p = 0; p < 4; p++) {
-    const base = teamBases[p], side = p < 2 ? mine : theirs;
-    let trees = 0;
-    terrain.forEach((k, i) => {
-      const c = centre(i, N);
-      if (k !== T.FOREST || dist(c.x, c.y, base.x, base.y) > WOOD_REACH) return;
-      let edge = false;
-      eachNeighbour(i, (j) => { if (side[j]) edge = true; }, N);
-      if (edge) trees++;
-    });
-    if (trees < 10) return false;
+    if (countReachableWoods(terrain, p < 2 ? mine : theirs, teamBases[p], N) < 10) return false;
   }
+  const only = terrain.slice();
   for (const s of sites) {
     if (!mine[tileOf(s.near, N)] || !theirs[tileOf(s.far, N)]) return false;
     if (s.tiles.length < 9 || s.tiles.length > 30) return false;
-    const only = terrain.slice();
     for (const o of sites) for (const i of o.tiles) only[i] = o === s ? T.BRIDGE : T.WATER;
     if (!flood(only, g0, passable, N)[g2]) return false;
   }

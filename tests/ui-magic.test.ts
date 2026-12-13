@@ -11,7 +11,7 @@ import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
-  id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null,
+  id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null, followId: null,
   queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: kind === 'sorcerer' ? 50 : null, hidden: null, looks: null, thrall: null, ...o,
 });
 const held = (edit: ThrallView['edit'] = null, until = 200): ThrallView => ({ until, edit });
@@ -56,7 +56,7 @@ describe('loitsun tekijä', () => {
   it('tungoksessa loitsu osuu lähimpään, johon se tehoaa', () => {
     const v = judgeCast('mindControl', [foe('commander', { id: 1 }), foe('scout', { id: 2 })], [far], 0, { x: 0, y: 0 });
     expect(v.intent).toMatchObject({ type: 'cast', targetId: 2, casterId: far.id, mana: 25 });
-    expect(v.aim).toMatchObject({ ok: true, range: 6 });
+    expect(v.aim).toMatchObject({ ok: true, range: SPELLS.mindControl.range });
     expect(v.lines.map((l) => l.text).join()).toMatch(/kävelee/);
   });
   it('kelvoton kohde ja vähäinen mana kerrotaan, eikä käskyä synny', () => {

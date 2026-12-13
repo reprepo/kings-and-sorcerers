@@ -1,12 +1,13 @@
 // Kyselyt, joihin vastataan heti selaimessa pelaajan omasta näkymästä. Säännöt ovat samat funktiot kuin palvelimella:
 // niille annetaan tynkä käsityksestä ja maailmasta, jossa on vain näiden funktioiden lukemat kentät.
-import { planningMap, planRoute as plan, canPlace as place, type Belief } from '../sim/belief';
+import { planningMap, planFormation as formation, planRoute as plan, canPlace as place, type Belief } from '../sim/belief';
 import { canTrain as trainable, missingFor as missing } from '../sim/buildings';
 import type { BuildingKind, GameView, PlaceResult, ProductKind, TrainResult, ForgeResult, Vec } from '../sim/types';
 import type { World } from '../sim/world';
 
 export interface Local {
   planRoute(unitIds: number[], points: Vec[]): Vec[];
+  planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[];
   canPlace(kind: BuildingKind, at: Vec): PlaceResult;
   missingFor(kind: BuildingKind): BuildingKind | null;
   canTrain(buildingId: number, kind: ProductKind): TrainResult;
@@ -30,6 +31,7 @@ export function localRules(v: GameView): Local {
   } as unknown as World);
   return {
     planRoute: (ids, points) => (v.result ? [] : plan(b(), ids, points)),
+    planFormation: (ids, line, from) => (v.result ? [] : formation(b(), ids, line, from)),
     canPlace: (kind, at) => place(b(), kind, at),
     missingFor: (kind) => missing(w(), 0, kind),
     canTrain: (id, kind) => (v.result ? 'notPossible' : trainable(w(), 0, id, kind, v.resources.foodUsed)),

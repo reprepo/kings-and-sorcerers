@@ -5,6 +5,7 @@ import { emptyChart } from './chart';
 import { fightStep, stepTowers } from './combat';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
+import { followUnitStep } from './follow';
 import { castStep, stepMagic } from './magic';
 import { courierStep } from './messengers';
 import { followOrder, holdPost, lookAround, moveAll, stampBuildings } from './movement';
@@ -48,6 +49,7 @@ export function stepScenario(s: Scenario): boolean {
     if (fightStep(w, u) || u.rooted) continue;
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.active) followOrder(w, u);
+    else if (u.followId) followUnitStep(w, u, crews);
     else if (!workStep(w, u, crews)) holdPost(w, u);
     if (u.stepDone) nextStep(w, u);
   }

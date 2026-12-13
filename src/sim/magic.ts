@@ -2,10 +2,10 @@
 // Uhrille näytettävä tieto tulee aina varjosta (Thrall.shadow), joten hallinta ei näy hänelle missään.
 import { planningMap } from './belief';
 import { canSee } from './combat';
-import { MANA, SPELLS } from './data';
+import { BUILDINGS, MANA, SPELLS } from './data';
 import { followOrder, goHome, halt, lookAround, stampBuildings } from './movement';
 import { drop } from './orders';
-import { rectDist } from './places';
+import { centreOf, rectDist } from './places';
 import { TPS, type EnemyView, type SpellKind, type Team, type UnitState } from './types';
 import { FIREBALL_WEAPON, flies, isArmed, isChief } from './units';
 import { noticeable } from './weapons';
@@ -21,6 +21,13 @@ const MANA_WAIT = 30 * TPS; // näin kauan puuttuvaa manaa odotetaan kohteen lä
 const friendly = (u: Unit, t: Unit): boolean => t.owner === u.master || t.master === u.master;
 /** Näkeekö puoli yksikön, jos se on valossa. Omistaja näkee omansa myös hallinnan aikana. */
 const shows = (w: World, team: Team, u: Unit): boolean => u.team === team || asOwned(u).team === team || noticeable(w, u);
+
+/** Näkeekö loitsija kohteen itse, läheisen oman joukon tai oman valaisevan rakennuksen kautta. */
+const seesTarget = (w: World, u: Unit, t: Unit): boolean =>
+  canSee(w, u, t) || w.buildings.some((b) => {
+    const light = BUILDINGS[b.kind].light;
+    return b.team === u.team && b.done && light > 0 && dist(centreOf(b), t) <= light && dist(centreOf(b), u) <= Math.max(10, light);
+  });
 
 /** Tehoaako loitsu siihen, miltä kohde loitsijasta näyttää. Tunnistamaton valejoukko kelpaa, mutta loitsu menee hukkaan. */
 function suits(u: Unit, t: Unit, spell: SpellKind): boolean {
@@ -57,7 +64,7 @@ export function castStep(w: World, u: Unit): void {
     return;
   }
   const t = w.byId.get(targetId);
-  if (t && !t.dead && (friendly(u, t) || noticeable(w, t)) && canSee(w, u, t)) {
+  if (t && !t.dead && (friendly(u, t) || noticeable(w, t)) && seesTarget(w, u, t)) {
     if (!suits(u, t, spell!)) { endCast(w, u, spell === 'mindControl' && t.looks ? 'wasted' : null); return; }
     if (dist(u, t) <= info.range) {
       if (u.goal) halt(u);
@@ -128,6 +135,7 @@ function capture(w: World, by: Unit, u: Unit, until: number): void {
   const shadow = shadowOf(w, u), { belief } = w.players[by.master];
   const nav = belief ? planningMap(belief).slice() : w.ground[by.team];
   u.thrall = { until, by: by.id, struck: false, shadow };
+  if (u.sketch !== null || (u.courier !== null && !u.courier.home && u.courier.todo.length > 0)) u.sparedBy = by.team;
   turnTo(w, u, { master: by.master, team: by.team, nav, claimed: nav });
   u.veilUntil = 0; u.cloakUntil = 0;
   u.fight = false; u.returnHome = false;

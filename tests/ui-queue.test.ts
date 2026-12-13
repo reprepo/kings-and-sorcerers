@@ -6,7 +6,7 @@ import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, path
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
-  job: null, carrying: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
+  job: null, carrying: null, followId: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 const sword = unit('swordsman'), far = unit('archer', { live: false }), scout = unit('scout'), boss = unit('commander'), worker = unit('worker'), mess = unit('messenger');
 const p = { x: 5.5, y: 6.5 }, q = { x: 20.5, y: 21.5 };
@@ -38,6 +38,29 @@ describe('yksi käsky', () => {
   it('pisteet pysyvät kartalla, ja pelkkien scoutien voimakkuus on normaali', () => {
     expect(one([scout], { type: 'move', at: { x: -4, y: 200 } }, 3)).toMatchObject([{ strength: 1, points: [{ x: 0.5, y: 95.5 }] }]);
   });
+  it('muodostelmaviiva säilyy liikkeessä, fightissa ja hyökkäyksessä, ja stepLabel nimeää linjat', () => {
+    const line = [{ x: 10, y: 20 }, { x: 20, y: 20 }];
+    expect(one([sword, scout], { type: 'move', at: p, line }, 2)).toEqual([
+      { unitIds: [sword.id, scout.id], kind: 'move', points: [p], strength: 2, line },
+    ]);
+    expect(one([sword, scout], { type: 'fight', at: p, line }, 3)).toEqual([
+      { unitIds: [sword.id, scout.id], kind: 'move', points: [p], strength: 3, fight: true, line },
+    ]);
+    expect(one([sword, boss], { type: 'attack', at: p, line }, 2)).toEqual([
+      { unitIds: [sword.id, boss.id], kind: 'attack', points: [p], strength: 2, line },
+    ]);
+    // Linja säilyy myös käskyjonon then-vaiheissa ja pisteet rajataan kartalle.
+    const rawLine = [{ x: -5, y: 10 }, { x: 150, y: 10 }];
+    expect(buildSpecs([sword], [step({ type: 'move', at: p }), step({ type: 'attack', at: q, line: rawLine }, 2)], true)).toEqual([{
+      unitIds: [sword.id], kind: 'move', points: [p], strength: 1, append: true,
+      then: [{ kind: 'attack', points: [q], strength: 2, line: [{ x: 0.5, y: 10 }, { x: 95.5, y: 10 }] }],
+    }]);
+    expect([
+      stepLabel({ type: 'move', at: p, line }),
+      stepLabel({ type: 'fight', at: p, line }),
+      stepLabel({ type: 'attack', at: p, line }),
+    ]).toEqual(['Liiku linjaan', 'Fight-linjaan', 'Hyökkää linjaan']);
+  });
 });
 
 describe('käskyjono', () => {
@@ -57,9 +80,15 @@ describe('käskyjono', () => {
       { unitIds: [worker.id], kind: 'gather', strength: 1 }, { unitIds: [sword.id], kind: 'move', points: [p], strength: 2 },
     ]);
   });
-  it('haku on aina viimeinen', () => {
+  it('haku ja seuranta ovat aina viimeisiä, ja seuranta jättää kohteen itsensä pois', () => {
     expect(isEndless([step({ type: 'move', at: p })])).toBe(false);
     expect(isEndless([step({ type: 'move', at: p }), step({ type: 'gather', at: p, what: 'wood' })])).toBe(true);
+    const followStep = step({ type: 'follow', targetId: worker.id, targetKind: 'worker', at: p });
+    expect(isEndless([step({ type: 'move', at: p }), followStep])).toBe(true);
+    expect(stepLabel(followStep.intent)).toBe('Seuraa työläistä');
+    expect(stepLabel({ type: 'follow', targetId: 9, targetKind: 'commander', ally: true, at: p })).toBe('Seuraa liittolaisen kuningasta');
+    const specs = buildSpecs([worker, sword], [followStep], false);
+    expect(specs).toEqual([{ unitIds: [sword.id], kind: 'follow', points: [], strength: 1, targetId: worker.id }]);
   });
   it('kerätyt rakennukset varaavat hintansa ja paikkansa', () => {
     const farm = step({ type: 'build', building: 'farm', at: { x: 10, y: 10 } });

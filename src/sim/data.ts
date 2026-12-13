@@ -106,7 +106,7 @@ export const DECOY_MAX = 12;
 export const MANA = { max: 100, start: 50, perSecond: 0.5, fountain: 2.5, fountainRadius: 6 };
 /** Loitsujen hinnat, kantama ruutuina ja kesto sekunteina. cheap = scoutti tai lähetti. */
 export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range: number; seconds: number; cheapSeconds: number }> = {
-  mindControl: { mana: 75, cheapMana: 25, range: 6, seconds: 25, cheapSeconds: 60 },
+  mindControl: { mana: 75, cheapMana: 25, range: 8.7, seconds: 25, cheapSeconds: 60 },
   veil: { mana: 15, cheapMana: 15, range: 6, seconds: 40, cheapSeconds: 40 },
   cloak: { mana: 50, cheapMana: 50, range: 6, seconds: 20, cheapSeconds: 20 },
   fireball: { mana: 40, cheapMana: 40, range: 7, seconds: 0, cheapSeconds: 0 },

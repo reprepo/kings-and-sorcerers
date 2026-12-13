@@ -9,7 +9,7 @@ import { RouteLayer } from './routes';
 import { Stamps } from './stamps';
 
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, BLUE = 0x2b5796, GOLD = 0xc98a1c;
-const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427, cast: 0x7a3fc4 } as const;
+const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427, cast: 0x7a3fc4, follow: 0x227894 } as const;
 
 /** Loitsun tähtäys: loitsijan paikka ja kantama, osoitettu kohde ja kelpaako se. splash = alueloitsun räjähdyssäde. */
 export interface SpellAim { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number }
@@ -30,6 +30,7 @@ export class OrderLayer {
   private areas: { g: Graphics; key: string }[] = []; // yksi kehä komentajaa kohti
   private areaLayer = new Container();
   private routes: RouteLayer;
+  private followLines = new Graphics();
   private live = new Graphics();
   private aimLayer = new Container();
   private aim: Stamps;
@@ -42,7 +43,7 @@ export class OrderLayer {
 
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
-    this.below.addChild(this.areaLayer, this.routes.view);
+    this.below.addChild(this.areaLayer, this.routes.view, this.followLines);
     const lieImages = new Container();
     this.lies.addChild(lieImages, this.lieLines);
     this.above.addChild(this.routes.top, this.lies, this.live, this.aimLayer);
@@ -77,6 +78,7 @@ export class OrderLayer {
     this.areas.forEach((a, i) => { a.g.visible = i < view.commandAreas.length; });
 
     if (!revealed) this.routes.frame(view, alpha, o, tilePx, now);
+    this.drawFollowLines(view, alpha, o, tilePx, now, revealed);
 
     // Painallusten palaute ja tähtäys
     const g = this.live;
@@ -94,7 +96,8 @@ export class OrderLayer {
         g.poly([x - co * s, y - si * s, x + co * s - si * s, y + si * s + co * s, x + co * s + si * s, y + si * s - co * s]).fill({ color: c, alpha: 1 - t * t });
       }
     }
-    if (o.aim && o.hover && !revealed) {
+    if (o.formation && !revealed) this.drawFormation(g, o.formation, tilePx);
+    if (o.aim && o.hover && !o.formation && !revealed) {
       const turn = now / 5200;
       if (o.aim === 'attack') {
         g.circle(o.hover.x * U, o.hover.y * U, ATTACK_AREA_RADIUS * U).fill({ color: RED, alpha: 0.1 });
@@ -116,6 +119,74 @@ export class OrderLayer {
       const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1), w = Math.abs(b.x1 - b.x0), h = Math.abs(b.y1 - b.y0);
       this.screen.rect(x, y, w, h).fill({ color: CREAM, alpha: 0.16 }).stroke({ width: 3.5, color: INK, alpha: 0.55 });
       this.screen.rect(x, y, w, h).stroke({ width: 1.5, color: 0xfff3c4, alpha: 1 });
+    }
+  }
+
+  /** Vedetyn muodostelman esikatselu: piirretty viiva ja jokaisen yksikön kohdepiste. */
+  private drawFormation(g: Graphics, f: NonNullable<Overlay['formation']>, tilePx: number): void {
+    const px = U / tilePx, tone = TONES[f.kind];
+    if (f.curve.length >= 2) {
+      const haloW = Math.max(0.15 * U, 4.5 * px), lineW = Math.max(0.08 * U, 2.2 * px);
+      const trace = (): void => {
+        g.moveTo(f.curve[0].x * U, f.curve[0].y * U);
+        for (let i = 1; i < f.curve.length; i++) g.lineTo(f.curve[i].x * U, f.curve[i].y * U);
+      };
+      trace();
+      g.stroke({ width: haloW, color: CREAM, alpha: 0.72, join: 'round', cap: 'round' });
+      trace();
+      g.stroke({ width: lineW, color: tone, alpha: 0.9, join: 'round', cap: 'round' });
+    }
+    const r = Math.max(0.24 * U, 5.5 * px);
+    const creamW = Math.max(0.09 * U, 2.4 * px);
+    const inkW = Math.max(0.05 * U, 1.3 * px);
+    for (const s of f.slots) {
+      const x = s.x * U, y = s.y * U;
+      g.circle(x, y, r + creamW * 0.5).stroke({ width: inkW, color: INK, alpha: 0.55 });
+      g.circle(x, y, r).fill({ color: tone, alpha: 0.95 }).stroke({ width: creamW, color: CREAM, alpha: 0.92 });
+      g.circle(x, y, r * 0.28).fill({ color: CREAM, alpha: 0.72 });
+    }
+  }
+
+  /** Valittujen seuraajien yhteys seurattavaan yksikköön (BAR-tyylinen seurantalinja). */
+  private drawFollowLines(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
+    const g = this.followLines;
+    g.clear();
+    if (revealed || o.selected.size === 0) return;
+    const pos = new Map<number, Vec>();
+    for (const u of view.own) pos.set(u.id, u.live ? { x: u.px + (u.x - u.px) * alpha, y: u.py + (u.y - u.py) * alpha } : { x: u.x, y: u.y });
+    for (const a of view.allyUnits) pos.set(a.id, { x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha });
+
+    const px = U / tilePx, haloW = Math.max(0.16 * U, 4.4 * px), lineW = Math.max(0.09 * U, 2.3 * px);
+    const ringR = Math.max(0.72, 13 / tilePx), dash = Math.max(0.45, 9 / tilePx), gap = Math.max(0.32, 6.5 / tilePx), period = dash + gap;
+    const shift = ((now / 750) % 1) * period;
+    const targets = new Map<number, Vec>();
+
+    for (const u of view.own) {
+      if (!u.followId || !o.selected.has(u.id)) continue;
+      const from = pos.get(u.id), to = pos.get(u.followId);
+      if (!from || !to) continue;
+      targets.set(u.followId, to);
+      const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
+      if (len < ringR + 0.45) continue;
+      const ux = dx / len, uy = dy / len, start = 0.35, end = len - ringR - 0.15;
+      for (let d = start - period + shift; d < end; d += period) {
+        const d0 = Math.max(start, d), d1 = Math.min(end, d + dash);
+        if (d1 - d0 < 0.08) continue;
+        const x0 = (from.x + ux * d0) * U, y0 = (from.y + uy * d0) * U;
+        const x1 = (from.x + ux * d1) * U, y1 = (from.y + uy * d1) * U;
+        g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: haloW, color: CREAM, alpha: 0.72, cap: 'round' });
+        g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: lineW, color: TONES.follow, alpha: 0.92, cap: 'round' });
+      }
+      // Nuolenkärki osoittaa seurattavaan
+      const tipX = (from.x + ux * end) * U, tipY = (from.y + uy * end) * U, ah = Math.max(0.28 * U, 6.5 * px), aw = ah * 0.6;
+      const bx = tipX - ux * ah, by = tipY - uy * ah;
+      g.poly([tipX, tipY, bx - uy * aw, by + ux * aw, bx + uy * aw, by - ux * aw])
+        .fill({ color: TONES.follow, alpha: 0.95 })
+        .stroke({ width: Math.max(1.2, 1.4 * px), color: CREAM, alpha: 0.8 });
+    }
+    for (const c of targets.values()) {
+      g.ellipse(c.x * U, (c.y + 0.12) * U, ringR * U, ringR * 0.6 * U).stroke({ width: haloW, color: CREAM, alpha: 0.75 });
+      g.ellipse(c.x * U, (c.y + 0.12) * U, ringR * U, ringR * 0.6 * U).stroke({ width: lineW, color: TONES.follow, alpha: 0.95 });
     }
   }
 

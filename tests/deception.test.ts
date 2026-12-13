@@ -65,7 +65,7 @@ describe('loitsu käskynä', () => {
   it('sorcerer kävelee kantamalle ja loitsii, ja mana kuluu', () => {
     const a = duel(), t = a.put(0, 'swordsman', 50.5, 50.5), m = mage(a, 61.5, 50.5, 90);
     t.stance = 'dontAttack';
-    a.put(1, 'archer', 54.5, 58.5).stance = 'dontAttack';
+    a.put(1, 'archer', 54.5, 56.5).stance = 'dontAttack';
     a.w.players[1].belief!.chart.marks.set(t.id, { id: t.id, kind: t.kind, x: 50.5, y: 50.5, tick: 0 });
     Object.assign(a.foe.king, { x: 66.5, y: 50.5 }); a.foe.king.post = { x: 66.5, y: 50.5 };
     a.run(1);
@@ -74,6 +74,7 @@ describe('loitsu käskynä', () => {
     a.until(() => t.thrall !== null, 400);
     expect(gap(m, t)).toBeLessThanOrEqual(SPELLS.mindControl.range);
     expect(gap(m, t)).toBeGreaterThan(SPELLS.mindControl.range - 0.3);
+    expect(SPELLS.mindControl.range).toBeCloseTo(8.7, 5);
     expect(m.mana).toBeLessThan(90 - 75 + 3);
     expect(t.thrall!.until - a.w.tick).toBe(25 * TPS);
     a.run(1);
@@ -349,6 +350,113 @@ describe('hallinta', () => {
     a.run(2 * TPS);
     expect(u.hp).toBe(hp);
     expect([guard.target, u.target]).not.toContain(u.id);
+  });
+
+  it('hallitun scoutin (ja vakoojan) säästävät hallitsijan ja liittolaisen joukot, tornit ja räjähdykset, kunnes piirros on perillä', () => {
+    const a = arena('true', undefined, undefined, { seats: FOUR });
+    const s = a.put(0, 'scout', 48.5, 48.5);
+    const spy = a.put(0, 'spy', 50.5, 48.5);
+    spy.exposedUntil = 1e6;
+    const ownArcher = a.put(1, 'archer', 46.5, 48.5);
+    const allyArcher = a.put(3, 'archer', 49.5, 45.5);
+    const mole = a.put(1, 'mole', 48.5, 50.5);
+    mole.burrowed = mole.wantBurrow = true;
+    const ownTower = a.raise('archerTower', 45, 50, 1);
+    const allyTower = a.raise('cannonTower', 52, 50, 3);
+    ownArcher.stance = allyArcher.stance = 'dontAttack';
+    ownTower.cool = allyTower.cool = 20 * TPS;
+    a.run(1);
+
+    // Molemmat otetaan hallintaan ja vapautetaan heti hallitsijan ja liittolaisen tulilinjalta.
+    const m = control(a, s, { x: 48.5, y: 52.5 });
+    m.mana = 100;
+    a.run(TPS);
+    zap(a, m, 'mindControl', spy);
+    a.until(() => spy.thrall !== null, 20);
+    // Myös hallinnan aikana oman puolen räjähdys säästää scoutin.
+    blast(a.w, 1, s, 2, STATS.catapult.weapon!, 50, 0);
+    expect(s.hp).toBe(STATS.scout.hp);
+
+    letGo(a, s);
+    letGo(a, spy);
+    ownArcher.stance = allyArcher.stance = 'fireAtWill';
+    ownTower.cool = allyTower.cool = 0;
+    // Suora hyökkäyskäsky ja räjähdys hallitsijan puolelta eivät vahingoita niitä kotimatkalla.
+    a.command({ unitIds: [ownArcher.id], kind: 'attack', points: [{ x: s.x, y: s.y }], targetId: s.id }, 1);
+    a.command({ unitIds: [mole.id], kind: 'attack', points: [{ x: s.x, y: s.y }], targetId: s.id }, 1);
+    a.run(2 * TPS);
+    blast(a.w, 1, s, 2, STATS.catapult.weapon!, 50, 0);
+    blast(a.w, 1, spy, 2, STATS.catapult.weapon!, 50, 0);
+    expect([s.hp, spy.hp]).toEqual([STATS.scout.hp, STATS.spy.hp]);
+    expect([ownArcher.target, allyArcher.target, ownTower.target, allyTower.target]).not.toContain(s.id);
+    expect([ownArcher.target, allyArcher.target, ownTower.target, allyTower.target]).not.toContain(spy.id);
+    expect(mole.burrowed).toBe(true);
+
+    // Kun piirrokset on viety perille päärakennukselle, suoja päättyy ja omat sekä liittolaisen joukot vahingoittavat niitä taas.
+    a.until(() => s.sparedBy === null && spy.sparedBy === null, 1200);
+    expect([s.hp, spy.hp]).toEqual([STATS.scout.hp, STATS.spy.hp]);
+    Object.assign(a.me.king, { x: 5.5, y: 5.5 }); a.me.king.post = { x: 5.5, y: 5.5 };
+    const watcher = a.put(3, 'archer', s.x + 2, s.y);
+    spy.exposedUntil = a.w.tick + 10 * TPS;
+    const spyWatcher = a.put(1, 'archer', spy.x + 2, spy.y);
+    a.until(() => s.hp < STATS.scout.hp && spy.hp < STATS.spy.hp, 200);
+    expect(watcher.target === s.id || s.hp < STATS.scout.hp).toBe(true);
+    expect(spyWatcher.target === spy.id || spy.hp < STATS.spy.hp).toBe(true);
+  });
+
+  it('hallitun lähetin säästävät hallitsijan ja liittolaisen joukot, tornit ja räjähdykset, kunnes käsky on viety perille', () => {
+    const a = arena('blank', undefined, undefined, { seats: FOUR });
+    const squad = a.put(0, 'swordsman', 60.5, 16.5);
+    squad.stance = 'dontAttack';
+    a.command({ unitIds: [squad.id], points: [{ x: 60.5, y: 26.5 }], strength: 2 }, 0);
+    const c = a.w.units.find((x) => x.kind === 'messenger')!;
+    const m = mage(a, 34.5, 20.5);
+    const ownArcher = a.put(1, 'archer', 36.5, 17.5);
+    const allyArcher = a.put(3, 'archer', 40.5, 17.5);
+    const ownTower = a.raise('archerTower', 37, 20, 1);
+    const allyTower = a.raise('cannonTower', 42, 20, 3);
+    ownArcher.stance = allyArcher.stance = 'dontAttack';
+    ownTower.cool = allyTower.cool = 20 * TPS;
+
+    a.until(() => gap(c, m) < 5.5, 400);
+    zap(a, m, 'mindControl', c);
+    a.until(() => c.thrall !== null, 20);
+    expect(forgeLetter(a.w, 1, c.id, move(50.5, 35.5))).toBe('ok');
+    letGo(a, c);
+    ownArcher.stance = allyArcher.stance = 'fireAtWill';
+    ownTower.cool = allyTower.cool = 0;
+
+    // Hallitsijan ja liittolaisen joukot, tornit ja räjähdykset eivät vahingoita lähettiä matkalla eikä palatessa.
+    a.run(2 * TPS);
+    blast(a.w, 1, c, 2, STATS.catapult.weapon!, 50, 0);
+    expect(c.hp).toBe(STATS.messenger.hp);
+    expect([ownArcher.target, allyArcher.target, ownTower.target, allyTower.target]).not.toContain(c.id);
+    a.until(() => said(a, 0).includes('Lähetti palasi: käsky meni perille.'), 1500);
+    expect(c.dead).toBe(false);
+    expect(c.hp).toBe(STATS.messenger.hp);
+    expect(a.w.forgeries[0].delivered).toBe(true);
+  });
+
+  it('jo palaavaa lähettiä tai tavallista joukkoa ei säästetä hallinnan jälkeen', () => {
+    const a = duel('blank'), squad = a.put(0, 'swordsman', 45.5, 16.5), worker = a.put(0, 'worker', 50.5, 50.5);
+    squad.stance = 'dontAttack';
+    a.command({ unitIds: [squad.id], points: [{ x: 45.5, y: 24.5 }], strength: 2 }, 0);
+    const c = a.w.units.find((x) => x.kind === 'messenger')!;
+    a.until(() => c.courier!.home, 600);
+    a.run(2 * TPS); // kauemmas miekkamiehestä, jotta jousimies tähtää lähettiin
+    const m = control(a, c, { x: c.x + 3, y: c.y });
+    letGo(a, c);
+    const shooter = a.put(1, 'archer', c.x - 2, c.y);
+    a.until(() => c.hp < STATS.messenger.hp, 100);
+    expect(c.sparedBy).toBeNull();
+    expect(shooter.target).toBe(c.id);
+
+    m.mana = 100;
+    control(a, worker, { x: 53.5, y: 50.5 });
+    letGo(a, worker);
+    a.put(1, 'archer', 52.5, 50.5);
+    a.until(() => worker.hp < STATS.worker.hp, 100);
+    expect(worker.sparedBy).toBeNull();
   });
 
   it('portit: hallittu kulkee hallitsijan portista ja pysähtyy omistajan porttiin', () => {

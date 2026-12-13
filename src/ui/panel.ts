@@ -15,7 +15,7 @@ import { Shop, type Offer } from './shop';
 
 const STATE_NAMES: Record<Activity, string> = {
   idle: 'paikallaan', moving: 'liikkuu', fighting: 'taistelee', blocked: 'este edessä, odottaa käskyä',
-  gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa',
+  gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa', follow: 'seuraa',
 };
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa

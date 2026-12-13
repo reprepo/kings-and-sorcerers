@@ -1,5 +1,5 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
-import { buildingView, canPlace, commandUnits, donateResources, planRoute, refresh, syncHoldings } from './belief';
+import { buildingView, canPlace, commandUnits, donateResources, planFormation, planRoute, refresh, syncHoldings } from './belief';
 import { canTrain, cancelTrain, missingFor, train } from './buildings';
 import { forgeLetter, forgeSketch, forgeryLies, openLetter, openSketch } from './deceit';
 import { liesOf } from './envoy';
@@ -89,6 +89,9 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
     },
     planRoute(unitIds: number[], points: Vec[]): Vec[] {
       return match.over || spectating() ? [] : planRoute(b, unitIds, points);
+    },
+    planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[] {
+      return match.over || spectating() ? [] : planFormation(b, unitIds, line, from);
     },
     canPlace(kind: BuildingKind, at: Vec): PlaceResult {
       return canPlace(activeBelief(), kind, at);

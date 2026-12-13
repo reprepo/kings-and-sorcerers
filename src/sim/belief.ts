@@ -4,6 +4,7 @@ import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { emptyChart, mergeChart } from './chart';
 import { BUILDINGS, MINE_GOLD, MINE_WORKERS, MINI_RADIUS, SPELLS, TRAINING, isBuildingUpgrade, isMain, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
+import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
 import { nearestChief, sendCourier } from './messengers';
 import { findPath } from './path';
@@ -37,6 +38,7 @@ export interface Ghost {
   x: number; y: number; px: number; py: number;
   hp: number; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; burrowed: boolean;
   job: Job | null; carrying: 'gold' | 'wood' | null;
+  followId: number;
   mana: number; veilUntil: number; cloakUntil: number; looks: UnitKind | null;
   thrall: boolean;    // vihollisen yksikkö pelaajan hallinnassa. Oman yksikön hallinnasta haamu ei tiedä mitään
   live: boolean; seenAt: number; missing: boolean;
@@ -123,10 +125,10 @@ export const knownAs = (b: Belief, u: Unit): Unit => (mine(b, u) ? asOwned(u) : 
 export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { const u = w.byId.get(id); return u && knownAs(b, u); };
 
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'job' | 'veilUntil' | 'cloakUntil' | 'thrall'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'job' | 'veilUntil' | 'cloakUntil' | 'thrall'> {
   const o = knownAs(b, u);
   return {
-    x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, carrying: u.carrying, mana: u.mana, looks: u.looks,
+    x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, carrying: u.carrying, followId: o.followId, mana: u.mana, looks: u.looks,
     stance: o.stance, fight: o.fight, returnHome: o.returnHome, job: jobOf(o), veilUntil: o.veilUntil, cloakUntil: o.cloakUntil, thrall: holds(b, u),
   };
 }
@@ -219,13 +221,13 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   }
   if (wanted.length > 0) {
     if (steps.length === 0) return;
-    // Ne, jotka eivät osaa yhtäkään vaihetta, jäävät pois.
-    group = group.filter((g) => steps.some((one) => willDo(g.kind, g.thrall, one)));
+    // Ne, jotka eivät osaa yhtäkään vaihetta (tai seuraisivat vain itseään), jäävät pois.
+    group = group.filter((g) => steps.some((one) => willDo(g.kind, g.thrall, one) && (one.kind !== 'follow' || g.id !== one.targetId)));
     if (group.length === 0) return;
   }
   const rest = given.kind === 'none' || given.kind === 'stop';
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
-    ...given, ...steps[0], fight: steps[0].fight, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, then: steps.slice(1),
+    ...given, ...steps[0], fight: steps[0].fight, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, then: steps.slice(1),
   };
   const order = makeOrder(w, b.me, spec, group, planningMap(b));
   const far: Ghost[] = [];
@@ -282,11 +284,20 @@ function dressUp(w: World, b: Belief, group: Ghost[], looks: UnitKind): void {
 function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before: QueueStep[]): QueueStep | null {
   if (one.kind === 'move' || one.kind === 'attack') {
     const points = validPoints(one.points, w.mapSize);
-    return points.length > 0 ? { ...one, points } : null;
+    const rawLine = one.line ? validPoints(one.line, w.mapSize) : undefined;
+    if (rawLine && rawLine.length >= 2) {
+      const line = simplifyCurve(rawLine);
+      return { ...one, points: points.length > 0 ? points : [curveMidpoint(line)], line };
+    }
+    return points.length > 0 ? { ...one, points, line: undefined } : null;
   }
   if (one.kind === 'cast') {
     const at = spellTarget(b, one);
     return at && group.some((g) => willDo(g.kind, g.thrall, one)) ? { ...one, points: [at] } : null;
+  }
+  if (one.kind === 'follow') {
+    const at = followTarget(b, one.targetId);
+    return at && group.some((g) => g.id !== one.targetId) ? { ...one, points: [at] } : null;
   }
   const able = group.filter((g) => willDo(g.kind, g.thrall, one));
   if (able.length === 0 || !workTarget(w, b.me, one, planningMap(b))) return null;
@@ -305,6 +316,15 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
     return { ...one, points };
   }
   return one;
+}
+
+/** Seurattavan yksikön tunnettu paikka, tai null, jos kohdetta ei tunneta tai sitä ei voi seurata. */
+function followTarget(b: Belief, targetId?: number): Vec | null {
+  if (!targetId) return null;
+  const g = b.ghosts.get(targetId);
+  if (g && (g.kind !== 'messenger' || g.thrall)) return vec(g);
+  const a = b.allyUnits.find((u) => u.id === targetId);
+  return a ? vec(a) : null;
 }
 
 /** Missä loitsun kohde on pelaajan tiedon mukaan, tai null, jos siihen ei voi loitsia. Tuntematon tunnus ja väärä kohde ovat sama asia. */
@@ -347,6 +367,21 @@ export function planningMap(b: Belief): Uint8Array {
 
 /** Reitin esikatselu ennen käskyä. */
 export const planRoute = (b: Belief, unitIds: number[], points: Vec[]): Vec[] => previewRoute(b, planningMap(b), unitIds, validPoints(points, mapSizeOf(b.liveTerrain)));
+
+/** Muodostelmaviivan paikkojen esikatselu pelaajan kartan mukaan. */
+export function planFormation(b: Belief, unitIds: number[], line: Vec[], from?: Vec): Vec[] {
+  const N = mapSizeOf(b.liveTerrain);
+  const pts = validPoints(line, N);
+  if (pts.length < 2) return [];
+  const group: Ghost[] = [];
+  for (const id of new Set(unitIds)) {
+    const g = b.ghosts.get(id);
+    if (g && (g.kind !== 'messenger' || g.thrall)) group.push(g);
+  }
+  if (group.length === 0) return [];
+  const { slots } = formationTargets(simplifyCurve(pts), group, planningMap(b), from);
+  return [...slots.values()];
+}
 
 // ---- Joka askel ----
 
@@ -601,6 +636,7 @@ function collectSketches(w: World, b: Belief): void {
     }
     u.sketch = emptyChart(w.mapSize);
     u.safe = false;
+    u.sparedBy = null;
     b.away.delete(u.id);
     if (got.changed) b.chartVersion++;
     if (!back || (got.newTiles < WORTHWHILE_TILES && got.newMarks === 0)) continue;
@@ -895,6 +931,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit): void {
     if (!g || g.live || r.tick < g.seenAt) continue;
     g.x = g.px = r.x; g.y = g.py = r.y;
     g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.burrowed = r.burrowed; g.job = r.job; g.carrying = r.carrying;
+    g.followId = r.followId;
     g.mana = r.mana; g.veilUntil = r.veilUntil; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
     g.seenAt = r.tick; g.missing = false; g.lost = false;
     g.trip = r.trip; g.queue = r.queue;
