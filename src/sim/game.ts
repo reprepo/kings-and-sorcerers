@@ -6,14 +6,18 @@ import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } f
 import { lieEntriesOf } from './envoy';
 import { release } from './magic';
 import { createScenario, practice, type Scenario } from './scenario';
+import type { ClimateOptions } from './climate';
 import { stepScenario } from './sim';
 import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type Vec } from './types';
 import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
 /** Harjoitusottelu: pelaaja 0 scriptiä vastaan. */
-export const createGame = (seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE, seasons = true, dayNight = true): Game =>
-  createMatch(practice(seed, faction, mapSize, seasons, dayNight)).seat(0);
+export const createGame = (
+  seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE,
+  seasons = true, dayNight = true, climate: Partial<ClimateOptions> = {},
+): Game =>
+  createMatch(practice(seed, faction, mapSize, seasons, dayNight, climate)).seat(0);
 
 export function createMatch(setup: MatchSetup): MatchHandle {
   return buildMatch(setup).match;

@@ -202,6 +202,7 @@ export interface TrailView { x: number; y: number; tick: number; team: Team }
 // ---- Vuodenajat ja päivä–yö ----
 export type Season = 'summer' | 'autumn' | 'winter' | 'spring';
 export type Weather = 'clear' | 'fog' | 'snow';
+export type ClimatePace = 'short' | 'normal' | 'long';
 export type SnowMarkKind = 'foot' | 'hoof' | 'wheel' | 'heavy' | 'scuff' | 'blood' | 'arrow' | 'scorch';
 /** Lumijälki tai taistelumerkki talvella. Näkyy elävässä valossa. */
 export interface SnowMark {
@@ -225,7 +226,8 @@ export interface ClimateView {
   seasonLeft: number;      // askelia kauden vaihtumiseen
   weather: Weather;
   isNight: boolean;
-  dayTick: number;         // 0 .. DAY_CYCLE_TICKS - 1 (0..DAY_TICKS-1 = päivä, DAY_TICKS.. = yö)
+  dayTick: number;         // 0 .. dayCycleTicks - 1 (0..dayTicks-1 = päivä, dayTicks.. = yö)
+  dayCycleTicks?: number;  // yhden vuorokauden pituus askelina (oletus DAY_CYCLE_TICKS)
   dayPhase: number;        // 0..1 koko vuorokauden kierrosta (0 = aamunkoitto, 0.5 = ilta)
   nightFactor: number;     // 0 = täysi päivä, 1 = täysi yö (pehmeä siirtymä)
   thawWarning: boolean;    // true kevään alun ~20 s sulamisvaroituksen ajan (jää vielä olemassa)
@@ -364,6 +366,9 @@ export interface MatchSetup {
   forgedStart?: boolean; // alussa palaavan scoutin piirros on väärennetty
   seasons?: boolean;     // vuodenajat päällä (oletus true)
   dayNight?: boolean;    // päivä ja yö päällä (oletus true)
+  startSeason?: Season;  // aloitusvuodenaika (oletus 'summer'; jos seasons=false, pysyvä vuodenaika)
+  startNight?: boolean;  // aloitetaanko yöstä (oletus false; jos dayNight=false, pysyvä yö)
+  climatePace?: ClimatePace; // kausien ja päivä–yö-syklin kesto ('short'=0.5×, 'normal'=1×, 'long'=2×)
 }
 export interface MatchHandle {
   /** Etenee yhden askeleen kaikille. Anna saman askeleen käskyt ensin pelaajan numeron järjestyksessä: silloin ottelu on toistettavissa. */

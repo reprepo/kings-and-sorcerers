@@ -5,7 +5,7 @@ import {
 } from '../i18n';
 import type { LobbyState } from '../net/client';
 import { LAYOUTS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
-import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, type Faction, type MapSizeKey, type SpectatorMode, type SpectatorSettings, type TeamSpawnMode } from '../sim/types';
+import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, type ClimatePace, type Faction, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type TeamSpawnMode } from '../sim/types';
 import { FACTION_NAMES } from './names';
 
 export const CODE_LENGTH = 5;
@@ -58,9 +58,14 @@ export const spectatorSummary = (s: SpectatorSettings): string => {
   return on.length ? on.join(', ') : tr('Disabled', 'Ei käytössä');
 };
 export const hasAnySpectatorMode = (s: SpectatorSettings | null | undefined): boolean => !!s && SPECTATOR_MODES.some((m) => s[m]);
-export const climateOf = (r: RoomView): { seasons: boolean; dayNight: boolean } => ({
+export const climateOf = (r: RoomView): {
+  seasons: boolean; dayNight: boolean; startSeason: Season; startNight: boolean; climatePace: ClimatePace;
+} => ({
   seasons: r.seasons ?? true,
   dayNight: r.dayNight ?? true,
+  startSeason: r.startSeason ?? 'summer',
+  startNight: r.startNight ?? false,
+  climatePace: r.climatePace ?? 'normal',
 });
 export const climateSummary = (seasons: boolean, dayNight: boolean): string =>
   `${CLIMATE_LABELS.seasons}: ${onOffLabel(seasons)}, ${CLIMATE_LABELS.dayNight}: ${onOffLabel(dayNight)}`;

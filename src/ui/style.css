@@ -655,8 +655,10 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .seed-arvo { white-space: nowrap; padding: 6px 12px; font-size: 14px; }
 .ilmasto-valinnat, .huone-ilmasto { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin-top: 8px; }
 .ilmasto-kohta { display: flex; flex-direction: column; gap: 5px; }
+.ilmasto-kohta.ilmasto-koko { grid-column: 1 / -1; }
 .ottelu-sarake .ilmasto-kohta .otsake, .huone-ilmasto .otsake { margin-top: 0; }
-.kytkin > button { flex: 1 1 0; }
+.kytkin > button, .kausivalinta > button, .syklikesto > button { flex: 1 1 0; white-space: nowrap; }
+.huone .kausivalinta > button, .huone .syklikesto > button { font-size: 13.5px; padding: 4px 6px; }
 
 .johdanto { font-size: 17px; max-width: 100ch; }
 .palstat { display: grid; grid-template-columns: 340px 1fr; gap: 40px; margin-top: 6px; }

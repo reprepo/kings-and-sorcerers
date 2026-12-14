@@ -1,8 +1,8 @@
 // Verkkopelin valikot: huoneen luominen, liittyminen ja odotushuone.
-import { CLIMATE_LABELS, getLang, onOffLabel, tr } from '../i18n';
+import { CLIMATE_LABELS, CLIMATE_PACE_NAMES, DAY_PHASE_LABELS, SEASON_NAMES, climatePaceLabel, dayPhaseLabel, getLang, onOffLabel, seasonName, tr } from '../i18n';
 import type { LobbyClient, LobbyState } from '../net/client';
-import { LIMITS, MAP_SIZE_KEYS, SPECTATOR_MODES, TEAM_SPAWN_MODES, type AiLevel, type RoomView } from '../net/protocol';
-import type { Faction, MapSizeKey } from '../sim/types';
+import { CLIMATE_PACES, LIMITS, MAP_SIZE_KEYS, SEASON_KEYS, SPECTATOR_MODES, TEAM_SPAWN_MODES, type AiLevel, type RoomView } from '../net/protocol';
+import type { ClimatePace, Faction, MapSizeKey, Season } from '../sim/types';
 import { ChatBox } from './chat';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { SpeedPicker } from './hud';
@@ -46,6 +46,9 @@ export class OnlineMenu {
       (mapSize) => { this.entry.setMapSize(mapSize); },
       (seasons) => { this.entry.setSeasons(seasons); },
       (dayNight) => { this.entry.setDayNight(dayNight); },
+      (startSeason) => { this.entry.setStartSeason(startSeason); },
+      (startNight) => { this.entry.setStartNight(startNight); },
+      (climatePace) => { this.entry.setClimatePace(climatePace); },
     );
     this.waitText = h('p', { class: 'johdanto' });
     this.waitHelp = h('p', { class: 'selitys' });
@@ -98,6 +101,9 @@ class EntryCard {
       this.settings.mapSize,
       this.settings.seasons,
       this.settings.dayNight,
+      this.settings.startSeason,
+      this.settings.startNight,
+      this.settings.climatePace,
     ), { cls: 'paanappi' });
     const join = h('form', { class: 'pino' },
       h('h2', {}, tr('Join room', 'Liity huoneeseen')),
@@ -131,6 +137,9 @@ class EntryCard {
   setMapSize(mapSize: MapSizeKey): void { this.change({ mapSize }); }
   setSeasons(seasons: boolean): void { this.change({ seasons }); }
   setDayNight(dayNight: boolean): void { this.change({ dayNight }); }
+  setStartSeason(startSeason: Season): void { this.change({ startSeason }); }
+  setStartNight(startNight: boolean): void { this.change({ startNight }); }
+  setClimatePace(climatePace: ClimatePace): void { this.change({ climatePace }); }
   open(s: Settings, code: string): void {
     this.settings = s;
     this.name.value = s.name;
@@ -169,6 +178,9 @@ class RoomCard {
     private onmapsize: (k: MapSizeKey) => void,
     private onseasons: (on: boolean) => void,
     private ondaynight: (on: boolean) => void,
+    private onstartseason: (s: Season) => void,
+    private onstartnight: (n: boolean) => void,
+    private onclimatepace: (p: ClimatePace) => void,
   ) {
     this.speed = new SpeedPicker((v) => { if (v !== lobby.state.room?.speed) lobby.setSpeed(v); });
     this.seed.addEventListener('change', () => { if (this.seed.value.trim() !== (lobby.state.room?.seed ?? '')) lobby.setSeed(this.seed.value); });
@@ -242,18 +254,21 @@ class RoomCard {
         }))
         : h('p', {}, spectatorSummary(spec)),
     ]);
-    const { seasons, dayNight } = climateOf(r);
-    this.fill(this.climate, [getLang(), seasons, dayNight, host], () => {
+    const { seasons, dayNight, startSeason, startNight, climatePace } = climateOf(r);
+    this.fill(this.climate, [getLang(), seasons, dayNight, startSeason, startNight, climatePace, host], () => {
+      const seasonLbl = seasons ? CLIMATE_LABELS.startSeason : CLIMATE_LABELS.seasonFixed;
+      const timeLbl = dayNight ? CLIMATE_LABELS.startTime : CLIMATE_LABELS.timeFixed;
       if (!host) {
         return [
-          h('div', { class: 'ilmasto-kohta' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.seasons), h('p', {}, onOffLabel(seasons))),
-          h('div', { class: 'ilmasto-kohta' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.dayNight), h('p', {}, onOffLabel(dayNight))),
+          h('div', { class: 'ilmasto-kohta' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.seasons), h('p', {}, `${onOffLabel(seasons)} (${seasonName(startSeason)})`)),
+          h('div', { class: 'ilmasto-kohta' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.dayNight), h('p', {}, `${onOffLabel(dayNight)} (${dayPhaseLabel(startNight ? 'night' : 'day')})`)),
+          ...(seasons || dayNight ? [h('div', { class: 'ilmasto-kohta ilmasto-koko' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.cycleLength), h('p', {}, climatePaceLabel(climatePace)))] : []),
         ];
       }
-      const toggle = (label: string, val: boolean, pick: (v: boolean) => void): HTMLElement =>
+      const toggle = (label: string, val: boolean, pick: (v: boolean) => void, onTxt = onOffLabel(true), offTxt = onOffLabel(false)): HTMLElement =>
         h('div', { class: 'ryhma kytkin', role: 'group', 'aria-label': label },
           ...[true, false].map((v) => {
-            const b = button(onOffLabel(v), () => { if (v !== val) pick(v); }, { cls: 'valinta' });
+            const b = button(v ? onTxt : offTxt, () => { if (v !== val) pick(v); }, { cls: 'valinta' });
             setAttr(b, 'aria-pressed', String(v === val));
             return b;
           }));
@@ -266,6 +281,20 @@ class RoomCard {
           h('span', { class: 'otsake' }, CLIMATE_LABELS.dayNight),
           toggle(CLIMATE_LABELS.dayNight, dayNight, (v) => { this.lobby.setDayNight(v); this.ondaynight(v); }),
         ),
+        h('div', { class: 'ilmasto-kohta ilmasto-koko' },
+          h('span', { class: 'otsake' }, seasonLbl),
+          group(seasonLbl, SEASON_KEYS, SEASON_NAMES, startSeason, (sv) => { this.lobby.setStartSeason(sv); this.onstartseason(sv); }, 'kausivalinta'),
+        ),
+        h('div', { class: 'ilmasto-kohta' },
+          h('span', { class: 'otsake' }, timeLbl),
+          toggle(timeLbl, !startNight, (isDay) => { const n = !isDay; this.lobby.setStartNight(n); this.onstartnight(n); }, DAY_PHASE_LABELS.day, DAY_PHASE_LABELS.night),
+        ),
+        ...(seasons || dayNight ? [
+          h('div', { class: 'ilmasto-kohta' },
+            h('span', { class: 'otsake' }, CLIMATE_LABELS.cycleLength),
+            group(CLIMATE_LABELS.cycleLength, CLIMATE_PACES, CLIMATE_PACE_NAMES, climatePace, (pv) => { this.lobby.setClimatePace(pv); this.onclimatepace(pv); }, 'syklikesto'),
+          ),
+        ] : []),
       ];
     });
     show(this.seed, host); show(this.seedText, !host);

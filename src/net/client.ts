@@ -6,7 +6,7 @@ import {
   type AiLevel, type ClientMessage, type EliminatedNotice, type MatchEnd, type MatchStatus, type Mode, type RoomView, type StartPlayer,
 } from './protocol';
 import { RemoteGame } from './remote-game';
-import type { Chart, Faction, MapSizeKey, RevealView, SpectatorMode, SpectatorSettings, TeamSpawnMode } from '../sim/types';
+import type { Chart, ClimatePace, Faction, MapSizeKey, RevealView, Season, SpectatorMode, SpectatorSettings, TeamSpawnMode } from '../sim/types';
 
 export { RemoteGame } from './remote-game';
 
@@ -85,12 +85,18 @@ export class LobbyClient {
   clearError(): void { if (this.now.error) this.set({ error: null }); }
 
   // ---- Huone ----
-  create(name: string, faction: Faction, mapSize?: MapSizeKey, seasons?: boolean, dayNight?: boolean): void {
+  create(
+    name: string, faction: Faction, mapSize?: MapSizeKey, seasons?: boolean, dayNight?: boolean,
+    startSeason?: Season, startNight?: boolean, climatePace?: ClimatePace,
+  ): void {
     this.enter({
       t: 'create', name, faction,
       ...(mapSize ? { mapSize } : {}),
       ...(seasons !== undefined ? { seasons } : {}),
       ...(dayNight !== undefined ? { dayNight } : {}),
+      ...(startSeason ? { startSeason } : {}),
+      ...(startNight !== undefined ? { startNight } : {}),
+      ...(climatePace ? { climatePace } : {}),
     });
   }
   join(code: string, name: string, faction: Faction): void { this.enter({ t: 'join', code: code.slice(0, 20), name, faction }); }
@@ -116,6 +122,9 @@ export class LobbyClient {
   setTeamSpawn(teamSpawn: TeamSpawnMode): void { this.send({ t: 'teamSpawn', teamSpawn }); }
   setSeasons(seasons: boolean): void { this.send({ t: 'seasons', seasons }); }
   setDayNight(dayNight: boolean): void { this.send({ t: 'dayNight', dayNight }); }
+  setStartSeason(startSeason: Season): void { this.send({ t: 'startSeason', startSeason }); }
+  setStartNight(startNight: boolean): void { this.send({ t: 'startNight', startNight }); }
+  setClimatePace(climatePace: ClimatePace): void { this.send({ t: 'climatePace', climatePace }); }
   setSpectator(spectator: SpectatorSettings): void { this.send({ t: 'spectator', spectator }); }
   setSeed(seed: string): void { this.send({ t: 'seed', seed: seed.slice(0, LIMITS.seed) }); }
   setMode(mode: Mode): void { this.send({ t: 'mode', mode }); }

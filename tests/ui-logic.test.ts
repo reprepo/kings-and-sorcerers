@@ -236,7 +236,7 @@ describe('aika ja asetukset', () => {
     expect(randomSeed()).toMatch(/^[a-z2-9]{7}$/);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
-    const def = { seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true };
+    const def = { seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true, startSeason: 'summer', startNight: false, climatePace: 'normal' };
     expect(parseSettings('{oops')).toEqual(def);
     expect(parseSettings('null')).toEqual(def);
     expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ ...def, seed: 'äö' });
@@ -261,5 +261,7 @@ describe('aika ja asetukset', () => {
     expect(parseSettings('{"language":"fi"}').language).toBe('fi');
     expect(parseSettings('{"language":"en"}').language).toBe('en');
     expect(parseSettings('{"language":"sv"}').language).toBe('en');
+    expect(parseSettings('{"startSeason":"winter","startNight":true,"climatePace":"short"}')).toEqual({ ...def, startSeason: 'winter', startNight: true, climatePace: 'short' });
+    expect(parseSettings('{"startSeason":"monsoon","startNight":"yes","climatePace":"turbo"}')).toEqual(def);
   });
 });

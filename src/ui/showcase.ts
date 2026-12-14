@@ -3,7 +3,7 @@
 import { createAi, type Ai, type Level } from '../ai/index';
 import type { Overlay, Renderer } from '../render/renderer';
 import { createShowcase } from '../sim/game';
-import { MAP_SIZE, mapSizeOf, TPS, type Faction, type Game, type GameView, type PlayerId, type ShowcaseMatch, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, TPS, type Faction, type Game, type GameView, type PlayerId, type Season, type ShowcaseMatch, type Vec } from '../sim/types';
 import { advance, isSoldier, randomSeed } from './logic';
 
 export type ShowcaseMode = 'full' | 'ink';
@@ -12,6 +12,31 @@ export type ShowcaseFraming = 'menu' | 'center';
 export interface ShowcaseInfo {
   seed: string;
   mode: ShowcaseMode;
+  season: Season;
+}
+
+const SHOWCASE_SEASONS: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
+
+/** Kierrättää kaikki 4 vuodenaikaa sekoitetussa järjestyksessä toistamatta samaa peräkkäin. */
+export function createSeasonBag(random: () => number = Math.random): () => Season {
+  let bag: Season[] = [];
+  let last: Season | null = null;
+  return () => {
+    if (bag.length === 0) {
+      bag = [...SHOWCASE_SEASONS];
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [bag[i], bag[j]] = [bag[j]!, bag[i]!];
+      }
+      if (last !== null && bag[bag.length - 1] === last) {
+        const swap = Math.floor(random() * (bag.length - 1));
+        [bag[swap], bag[bag.length - 1]] = [bag[bag.length - 1]!, bag[swap]!];
+      }
+    }
+    const picked = bag.pop()!;
+    last = picked;
+    return picked;
+  };
 }
 
 export interface ShowcaseCallbacks {
@@ -294,6 +319,7 @@ export function stepCamera(cam: CameraState, opts: CameraStepOpts): CameraState 
 interface SceneSim {
   seed: string;
   mode: ShowcaseMode;
+  season: Season;
   perspective: PlayerId;
   match: ShowcaseMatch;
   seat0: Game;
@@ -306,7 +332,7 @@ interface SceneSim {
   cachedView: { tick: number; perspective: PlayerId; view: GameView } | null;
 }
 
-function createSceneSim(mode: ShowcaseMode, initial: boolean, retries = 0): SceneSim {
+function createSceneSim(mode: ShowcaseMode, initial: boolean, season: Season, retries = 0): SceneSim {
   const seed = randomSeed();
   const swap = Math.random() < 0.5;
   const f0: Faction = swap ? 'noble' : 'brute';
@@ -314,9 +340,14 @@ function createSceneSim(mode: ShowcaseMode, initial: boolean, retries = 0): Scen
   const perspective: PlayerId = Math.random() < 0.5 ? 0 : 1;
   const level0: Level = Math.random() < 0.5 ? 'normal' : 'hard';
   const level1: Level = Math.random() < 0.5 ? 'normal' : 'hard';
+  const startNight = Math.random() < 0.4;
   const match = createShowcase({
     seed,
     forgedStart: false,
+    seasons: true,
+    dayNight: true,
+    startSeason: season,
+    startNight,
     players: [
       { faction: f0, team: 0, control: 'seat' },
       { faction: f1, team: 1, control: 'seat' },
@@ -329,7 +360,7 @@ function createSceneSim(mode: ShowcaseMode, initial: boolean, retries = 0): Scen
   const minTicks = initial ? INITIAL_WARM_MIN : NEXT_WARM_MIN;
   const span = initial ? INITIAL_WARM_SPAN : NEXT_WARM_SPAN;
   const targetTicks = minTicks + Math.floor(Math.random() * span);
-  return { seed, mode, perspective, match, seat0, seat1, ai0, ai1, targetTicks, ready: false, retries, cachedView: null };
+  return { seed, mode, season, perspective, match, seat0, seat1, ai0, ai1, targetTicks, ready: false, retries, cachedView: null };
 }
 
 function stepSim(sim: SceneSim): void {
@@ -377,7 +408,7 @@ function warmScene(sim: SceneSim, budgetMs: number, initial: boolean): SceneSim 
         break;
       }
       // Ottelu päättyi liian tyhjänä: arvotaan uusi siemen seuraavalla ruudulla.
-      return createSceneSim(sim.mode, initial, sim.retries + 1);
+      return createSceneSim(sim.mode, initial, sim.season, sim.retries + 1);
     }
     if (sim.match.tick >= sim.targetTicks) {
       finalizePerspective(sim);
@@ -412,6 +443,7 @@ export class MenuShowcase {
   private overMs = 0;
   private focusTimerMs = 0;
   private nextMode: ShowcaseMode = 'full';
+  private nextSeason = createSeasonBag();
 
   private active: SceneSim | null = null;
   private nextSim: SceneSim | null = null;
@@ -557,7 +589,7 @@ export class MenuShowcase {
     this.gl.setCamera(this.cam.x, this.cam.y, this.cam.zoom);
     this.gl.frame(view, 1, EMPTY_OVERLAY);
 
-    this.callbacks?.onScene?.({ seed: sim.seed, mode: sim.mode });
+    this.callbacks?.onScene?.({ seed: sim.seed, mode: sim.mode, season: view.climate?.season ?? sim.season });
     this.phase = 'fadeIn';
     this.phaseMs = 0;
   }
@@ -612,7 +644,7 @@ export class MenuShowcase {
   private ensureAndWarmNext(budgetMs: number): void {
     if (!this.nextSim) {
       // Luodaan seuraava ottelu erillisellä ruudulla, jotta kartan luonti ja lämmitys eivät kasaudu.
-      this.nextSim = createSceneSim(this.nextMode, false);
+      this.nextSim = createSceneSim(this.nextMode, false, this.nextSeason());
       return;
     }
     if (!this.nextSim.ready) {
@@ -633,7 +665,7 @@ export class MenuShowcase {
       case 'boot': {
         this.veil.style.opacity = '1';
         if (!this.active) {
-          this.active = createSceneSim(this.nextMode, true);
+          this.active = createSceneSim(this.nextMode, true, this.nextSeason());
         } else if (!this.active.ready) {
           this.active = warmScene(this.active, IDLE_WARM_BUDGET_MS, true);
         }
@@ -686,7 +718,7 @@ export class MenuShowcase {
       case 'swap': {
         this.veil.style.opacity = '1';
         if (!this.nextSim) {
-          this.nextSim = createSceneSim(this.nextMode, false);
+          this.nextSim = createSceneSim(this.nextMode, false, this.nextSeason());
         } else if (!this.nextSim.ready) {
           this.nextSim = warmScene(this.nextSim, IDLE_WARM_BUDGET_MS, false);
         }

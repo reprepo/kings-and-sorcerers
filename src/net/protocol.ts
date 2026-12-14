@@ -3,8 +3,8 @@
 import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
 import {
   MAX_MAP_SIZE, T,
-  type BuildingKind, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapSizeKey, type ProductKind, type QueueStep,
-  type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
+  type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapSizeKey, type ProductKind, type QueueStep,
+  type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
 export const PROTOCOL_VERSION = 1;
@@ -26,6 +26,8 @@ export const SPEED_VALUES = [0.5, 1, 1.5, 2] as const;
 export const MAP_SIZE_KEYS: readonly MapSizeKey[] = ['small', 'medium', 'large', 'huge', 'massive'];
 export const TEAM_SPAWN_MODES: readonly TeamSpawnMode[] = ['sides', 'random'];
 export const SPECTATOR_MODES: readonly SpectatorMode[] = ['omniscient', 'own', 'follow'];
+export const SEASON_KEYS: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
+export const CLIMATE_PACES: readonly ClimatePace[] = ['short', 'normal', 'long'];
 export type AiLevel = 'easy' | 'normal' | 'hard';
 /** duel = 1 vs. 1, teams = 2 vs. 2, ffa = kaikki kaikkia vastaan (enintään 6). Luku on paikan puoli. */
 export type Mode = 'duel' | 'teams' | 'ffa';
@@ -45,6 +47,9 @@ export interface RoomView {
   teamSpawn: TeamSpawnMode;
   seasons: boolean;
   dayNight: boolean;
+  startSeason?: Season;
+  startNight?: boolean;
+  climatePace?: ClimatePace;
   spectator?: SpectatorSettings; // FFA-katsojatilan sallitut tilat
   seats: SeatView[];       // paikka listassa on pelaajan numero
   you: number;
@@ -85,7 +90,7 @@ export type GameMessage =
   | { t: 'forgeLetter'; unitId: number; letter: Letter };
 
 export type LobbyMessage =
-  | { t: 'create'; name: string; faction: Faction; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean }
+  | { t: 'create'; name: string; faction: Faction; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }
   | { t: 'join'; code: string; name: string; faction: Faction }
   | { t: 'rejoin'; token: string }
   | { t: 'leave' }
@@ -101,6 +106,9 @@ export type LobbyMessage =
   | { t: 'teamSpawn'; teamSpawn: TeamSpawnMode }
   | { t: 'seasons'; seasons: boolean }
   | { t: 'dayNight'; dayNight: boolean }
+  | { t: 'startSeason'; startSeason: Season }
+  | { t: 'startNight'; startNight: boolean }
+  | { t: 'climatePace'; climatePace: ClimatePace }
   | { t: 'spectator'; spectator: SpectatorSettings }
   | { t: 'seed'; seed: string };                   // tyhjä = arvotaan
 
@@ -163,6 +171,8 @@ const strength = oneOf<Strength>(1, 2, 3);
 const level = oneOf<AiLevel>('easy', 'normal', 'hard');
 const mapSizeKey = oneOf<MapSizeKey>(...MAP_SIZE_KEYS);
 const teamSpawnMode = oneOf<TeamSpawnMode>(...TEAM_SPAWN_MODES);
+const seasonKey = oneOf<Season>(...SEASON_KEYS);
+const climatePaceKey = oneOf<ClimatePace>(...CLIMATE_PACES);
 const spectatorMode = oneOf<SpectatorMode>(...SPECTATOR_MODES);
 const spectatorSettings: Read<SpectatorSettings> = (v) => {
   const o = record(v);
@@ -228,7 +238,9 @@ function read(o: Raw): ClientMessage {
   switch (o.t) {
     case 'create': return {
       t: 'create', name: name(o.name), faction: faction(o.faction),
-      ...optional<{ mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean }>(o, { mapSize: mapSizeKey, seasons: bool, dayNight: bool }),
+      ...optional<{ mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }>(
+        o, { mapSize: mapSizeKey, seasons: bool, dayNight: bool, startSeason: seasonKey, startNight: bool, climatePace: climatePaceKey },
+      ),
     };
     case 'join': return { t: 'join', code: cleanCode(text(20)(o.code)), name: name(o.name), faction: faction(o.faction) };
     case 'rejoin': return { t: 'rejoin', token: text(64)(o.token) };
@@ -243,6 +255,9 @@ function read(o: Raw): ClientMessage {
     case 'teamSpawn': return { t: 'teamSpawn', teamSpawn: teamSpawnMode(o.teamSpawn) };
     case 'seasons': return { t: 'seasons', seasons: bool(o.seasons) };
     case 'dayNight': return { t: 'dayNight', dayNight: bool(o.dayNight) };
+    case 'startSeason': return { t: 'startSeason', startSeason: seasonKey(o.startSeason) };
+    case 'startNight': return { t: 'startNight', startNight: bool(o.startNight) };
+    case 'climatePace': return { t: 'climatePace', climatePace: climatePaceKey(o.climatePace) };
     case 'spectator': return { t: 'spectator', spectator: spectatorSettings(o.spectator) };
     case 'spectate': return { t: 'spectate', mode: spectatorMode(o.mode), ...optional<{ target?: number }>(o, { target: seat }) };
     case 'seed': return { t: 'seed', seed: cleanText(text(4 * LIMITS.seed)(o.seed), LIMITS.seed) };

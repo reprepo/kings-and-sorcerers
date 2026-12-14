@@ -1,6 +1,6 @@
 // Asetukset, jotka säilyvät selaimessa pelikerrasta toiseen.
-import { DEFAULT_LANG, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPEED_LABELS_EN, SPEED_LABELS_FI, getLang, tr, type Lang } from '../i18n';
-import type { Faction, MapSizeKey } from '../sim/types';
+import { CLIMATE_PACE_NAMES_EN, CLIMATE_PACE_NAMES_FI, DEFAULT_LANG, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SEASON_NAMES_EN, SEASON_NAMES_FI, SPEED_LABELS_EN, SPEED_LABELS_FI, getLang, tr, type Lang } from '../i18n';
+import type { ClimatePace, Faction, MapSizeKey, Season } from '../sim/types';
 
 export const SPEED_LIST = [0.5, 1, 1.5, 2] as const;
 export const SPEEDS: readonly { value: number; readonly label: string }[] = SPEED_LIST.map((value) => ({
@@ -27,6 +27,18 @@ export const MAP_SIZE_CHOICES: readonly { value: MapSizeKey; readonly label: str
   get label(): string { return (getLang() === 'fi' ? MAP_SIZE_NAMES_FI : MAP_SIZE_NAMES_EN)[value]; },
 }));
 
+export const SEASON_LIST: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
+export const SEASON_CHOICES: readonly { value: Season; readonly label: string }[] = SEASON_LIST.map((value) => ({
+  value,
+  get label(): string { return (getLang() === 'fi' ? SEASON_NAMES_FI : SEASON_NAMES_EN)[value]; },
+}));
+
+export const CLIMATE_PACE_LIST: readonly ClimatePace[] = ['short', 'normal', 'long'];
+export const CLIMATE_PACE_CHOICES: readonly { value: ClimatePace; readonly label: string }[] = CLIMATE_PACE_LIST.map((value) => ({
+  value,
+  get label(): string { return (getLang() === 'fi' ? CLIMATE_PACE_NAMES_FI : CLIMATE_PACE_NAMES_EN)[value]; },
+}));
+
 export const NAME_MAX = 20;
 export const DEFAULT_MUSIC_VOLUME = 0.4;
 export const DEFAULT_SFX_VOLUME = 0.9;
@@ -44,6 +56,9 @@ export interface Settings {
   language: Lang;
   seasons: boolean;
   dayNight: boolean;
+  startSeason: Season;
+  startNight: boolean;
+  climatePace: ClimatePace;
 }
 const KEY = 'peli.asetukset';
 
@@ -56,6 +71,7 @@ export function parseSettings(raw: string | null): Settings {
     seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '',
     musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
     language: DEFAULT_LANG, seasons: true, dayNight: true,
+    startSeason: 'summer', startNight: false, climatePace: 'normal',
   };
   if (!raw) return out;
   try {
@@ -72,6 +88,9 @@ export function parseSettings(raw: string | null): Settings {
     if (o?.language === 'fi' || o?.language === 'en') out.language = o.language;
     if (typeof o?.seasons === 'boolean') out.seasons = o.seasons;
     if (typeof o?.dayNight === 'boolean') out.dayNight = o.dayNight;
+    if (SEASON_LIST.includes(o?.startSeason as Season)) out.startSeason = o!.startSeason!;
+    if (typeof o?.startNight === 'boolean') out.startNight = o.startNight;
+    if (CLIMATE_PACE_LIST.includes(o?.climatePace as ClimatePace)) out.climatePace = o!.climatePace!;
   } catch { /* oletukset */ }
   return out;
 }

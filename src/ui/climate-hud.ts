@@ -82,8 +82,9 @@ function lerpRgb(a: Rgb, b: Rgb, f: number): string {
 }
 
 /** Taivaan ylä- ja alaväri tasaisesti vuorokauden hetken mukaan. */
-export function skyGradientAt(dayTick: number): { top: string; bot: string } {
-  const t = ((dayTick % DAY_CYCLE_TICKS) + DAY_CYCLE_TICKS) % DAY_CYCLE_TICKS;
+export function skyGradientAt(dayTick: number, dayCycleTicks = DAY_CYCLE_TICKS): { top: string; bot: string } {
+  const norm = dayCycleTicks > 0 ? (dayTick / dayCycleTicks) * DAY_CYCLE_TICKS : dayTick;
+  const t = ((norm % DAY_CYCLE_TICKS) + DAY_CYCLE_TICKS) % DAY_CYCLE_TICKS;
   for (let i = 0; i < SKY_KEYS.length - 1; i++) {
     const a = SKY_KEYS[i]!, b = SKY_KEYS[i + 1]!;
     if (t <= b.t) {
@@ -96,10 +97,11 @@ export function skyGradientAt(dayTick: number): { top: string; bot: string } {
 }
 
 /** Nykyisen vuorokaudenajan nimike (aamunkoitto / päivä / iltahämärä / yö). */
-export function currentDayPhaseKey(c: Pick<ClimateView, 'isNight' | 'dayTick'>): DayPhaseKey {
+export function currentDayPhaseKey(c: Pick<ClimateView, 'isNight' | 'dayTick' | 'dayCycleTicks'>): DayPhaseKey {
   if (c.isNight) return 'night';
+  const dayLen = (c.dayCycleTicks ?? DAY_CYCLE_TICKS) / 2;
   if (c.dayTick < DAY_TRANSITION_TICKS) return 'dawn';
-  if (c.dayTick >= DAY_TICKS - DAY_TRANSITION_TICKS) return 'dusk';
+  if (c.dayTick >= dayLen - DAY_TRANSITION_TICKS) return 'dusk';
   return 'day';
 }
 
@@ -116,13 +118,20 @@ export function celestialPosition(halfProgress: number): { x: number; y: number 
 export function orbTooltip(c: ClimateView): string {
   const fi = getLang() === 'fi';
   const phase = dayPhaseLabel(currentDayPhaseKey(c));
+  if (!c.dayNight) {
+    return c.isNight
+      ? (fi ? `${phase} — Pysyvä yö. Yksiköiden näkö −25 %, rakennusten valo ja käskyalue −10 %, vakoojat näkymättömiä.` : `${phase} — Permanent night. Unit sight −25%, building light & command range −10%, spies invisible.`)
+      : phase;
+  }
+  const cycle = c.dayCycleTicks ?? DAY_CYCLE_TICKS;
+  const dayLen = cycle / 2;
   if (!c.isNight) {
-    const left = formatTime(Math.max(0, DAY_TICKS - c.dayTick));
+    const left = formatTime(Math.max(0, dayLen - c.dayTick));
     return fi
       ? `${phase} — ${dayPhaseLabel('dusk', 'fi')} ${left} kuluttua`
       : `${phase} — ${dayPhaseLabel('dusk', 'en')} in ${left}`;
   }
-  const left = formatTime(Math.max(0, DAY_CYCLE_TICKS - c.dayTick));
+  const left = formatTime(Math.max(0, cycle - c.dayTick));
   return fi
     ? `${phase} — ${dayPhaseLabel('dawn', 'fi')} ${left} kuluttua. Yksiköiden näkö −25 %, rakennusten valo ja käskyalue −10 %, vakoojat näkymättömiä.`
     : `${phase} — ${dayPhaseLabel('dawn', 'en')} in ${left}. Unit sight −25%, building light & command range −10%, spies invisible.`;
@@ -131,25 +140,27 @@ export function orbTooltip(c: ClimateView): string {
 export function seasonTooltip(c: ClimateView): string {
   const fi = getLang() === 'fi';
   const name = seasonName(c.season);
-  const left = formatTime(Math.max(0, c.seasonLeft));
+  const left = c.seasons
+    ? (fi ? ` (${formatTime(Math.max(0, c.seasonLeft))} jäljellä)` : ` (${formatTime(Math.max(0, c.seasonLeft))} left)`)
+    : '';
   if (c.season === 'summer') {
     return fi
-      ? `${name} (${left} jäljellä) — Selkeä sää, normaali näkyvyys ja liikkuminen.`
-      : `${name} (${left} left) — Clear weather, normal visibility and movement.`;
+      ? `${name}${left} — Selkeä sää, normaali näkyvyys ja liikkuminen.`
+      : `${name}${left} — Clear weather, normal visibility and movement.`;
   }
   if (c.season === 'autumn') {
     const active = c.weather === 'fog'
       ? (fi ? ` Nyt käynnissä: ${weatherLabel('fog', 'fi')} (−15 % näkö).` : ` Active now: ${weatherLabel('fog', 'en')} (−15% sight).`)
       : '';
     return (fi
-      ? `${name} (${left} jäljellä) — Ajoittaiset sade- ja sumujaksot heikentävät näköä 15 %.`
-      : `${name} (${left} left) — Periodic rain & fog spells reduce sight by 15%.`) + active;
+      ? `${name}${left} — Ajoittaiset sade- ja sumujaksot heikentävät näköä 15 %.`
+      : `${name}${left} — Periodic rain & fog spells reduce sight by 15%.`) + active;
   }
   if (c.season === 'winter') {
     const snow = c.weather === 'snow' ? ` ${weatherLabel('snow')}.` : '';
     return (fi
-      ? `${name} (${left} jäljellä) — Joki on jäässä (jää kestää 1–3 maajoukkoa kerrallaan; heikko jää voi pettää). Lumessa näkyy joukkojen jälkiä.`
-      : `${name} (${left} left) — The river is frozen (ice holds 1–3 ground troops at once; thin ice may break). Snow shows troop tracks.`) + snow;
+      ? `${name}${left} — Joki on jäässä (jää kestää 1–3 maajoukkoa kerrallaan; heikko jää voi pettää). Lumessa näkyy joukkojen jälkiä.`
+      : `${name}${left} — The river is frozen (ice holds 1–3 ground troops at once; thin ice may break). Snow shows troop tracks.`) + snow;
   }
   const thaw = c.thawWarning
     ? (fi
@@ -157,8 +168,8 @@ export function seasonTooltip(c: ClimateView): string {
       : ` ${thawWarningLabel('en')} (${Math.max(1, Math.ceil(c.thawLeft / TPS))}s — get off the ice!)`)
     : '';
   return (fi
-    ? `${name} (${left} jäljellä) — Mutapaakut hidastavat maajoukkoja 35 %.`
-    : `${name} (${left} left) — Mud patches slow ground troops by 35%.`) + thaw;
+    ? `${name}${left} — Mutapaakut hidastavat maajoukkoja 35 %.`
+    : `${name}${left} — Mud patches slow ground troops by 35%.`) + thaw;
 }
 
 let nextOrbId = 1;
@@ -301,30 +312,34 @@ export class ClimateWidget {
 
   update(c: ClimateView | undefined): void {
     this.lastClimate = c ?? null;
-    const anyOn = !!c && (c.dayNight || c.seasons);
+    const showOrb = !!c && (c.dayNight || c.isNight);
+    const showSeason = !!c && (c.seasons || c.season !== 'summer');
+    const anyOn = showOrb || showSeason;
     show(this.el, anyOn);
     if (!c || !anyOn) return;
 
-    show(this.orbWrap, c.dayNight);
-    show(this.seasonBox, c.seasons);
-    this.el.classList.toggle('vain-pallo', c.dayNight && !c.seasons);
-    this.el.classList.toggle('vain-kausi', !c.dayNight && c.seasons);
+    show(this.orbWrap, showOrb);
+    show(this.seasonBox, showSeason);
+    this.el.classList.toggle('vain-pallo', showOrb && !showSeason);
+    this.el.classList.toggle('vain-kausi', !showOrb && showSeason);
 
-    if (c.dayNight) this.updateOrb(c);
-    if (c.seasons) this.updateSeason(c);
+    if (showOrb) this.updateOrb(c);
+    if (showSeason) this.updateSeason(c);
   }
 
   private updateOrb(c: ClimateView): void {
-    const halfProgress = c.isNight
-      ? clamp01((c.dayTick - DAY_TICKS) / NIGHT_TICKS)
-      : clamp01(c.dayTick / DAY_TICKS);
+    const cycle = c.dayCycleTicks ?? DAY_CYCLE_TICKS;
+    const dayLen = cycle / 2;
+    const halfProgress = c.dayNight
+      ? (c.isNight ? clamp01((c.dayTick - dayLen) / dayLen) : clamp01(c.dayTick / dayLen))
+      : 0.5;
 
     // Päivitetään taivaan värit ja aurinko/kuu sulavasti (noin 10 kertaa/s riittää täysin sileään kaareen)
     const tickBucket = Math.floor(c.dayTick / 2);
-    const visualKey = `${tickBucket}|${c.isNight ? 1 : 0}|${Math.round(c.nightFactor * 50)}`;
+    const visualKey = `${tickBucket}|${cycle}|${c.dayNight ? 1 : 0}|${c.isNight ? 1 : 0}|${Math.round(c.nightFactor * 50)}`;
     if (visualKey !== this.lastOrbTickKey) {
       this.lastOrbTickKey = visualKey;
-      const sky = skyGradientAt(c.dayTick);
+      const sky = skyGradientAt(c.dayTick, cycle);
       setAttr(this.skyTopStop, 'stop-color', sky.top);
       setAttr(this.skyBotStop, 'stop-color', sky.bot);
       setAttr(this.hillFar, 'fill', lerpRgb(HILL_FAR_DAY, HILL_FAR_NIGHT, c.nightFactor));
@@ -360,8 +375,10 @@ export class ClimateWidget {
       this.orbWrap.classList.toggle('yo', c.isNight);
     }
 
-    const leftSec = Math.floor((c.isNight ? Math.max(0, DAY_CYCLE_TICKS - c.dayTick) : Math.max(0, DAY_TICKS - c.dayTick)) / TPS);
-    const tipKey = `${getLang()}|${currentDayPhaseKey(c)}|${leftSec}`;
+    const leftSec = c.dayNight
+      ? Math.floor((c.isNight ? Math.max(0, cycle - c.dayTick) : Math.max(0, dayLen - c.dayTick)) / TPS)
+      : -1;
+    const tipKey = `${getLang()}|${c.dayNight ? 1 : 0}|${currentDayPhaseKey(c)}|${leftSec}`;
     if (tipKey !== this.lastTooltipKey) {
       this.lastTooltipKey = tipKey;
       const tip = orbTooltip(c);
@@ -377,7 +394,8 @@ export class ClimateWidget {
       this.seasonIcon.innerHTML = `<svg viewBox="0 0 18 18" width="18" height="18">${SEASON_SVGS[c.season]}</svg>`;
       setText(this.seasonNameEl, seasonName(c.season));
     }
-    setText(this.seasonTimeEl, formatTime(Math.max(0, c.seasonLeft)));
+    show(this.seasonTimeEl, c.seasons);
+    if (c.seasons) setText(this.seasonTimeEl, formatTime(Math.max(0, c.seasonLeft)));
 
     const thawSec = c.thawWarning ? Math.max(1, Math.ceil(c.thawLeft / TPS)) : 0;
     const weatherKey = `${getLang()}|${c.season}|${c.weather}|${thawSec}|${Math.floor(Math.max(0, c.seasonLeft) / TPS)}`;

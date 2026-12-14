@@ -1,6 +1,7 @@
 // Ottelun alku: jokaisella paikalla kuningas aukealla ja scout matkalla kotiin, script linnassaan.
 import { drawDisc, emptyChart } from './chart';
 import { createBelief, linkAllies, observeOwn, say, seeWorld } from './belief';
+import { initClimate, type ClimateOptions } from './climate';
 import { BUILDINGS, START } from './data';
 import { createWaves, type Patrol, type Script } from './enemy';
 import { createEnvoy, type Envoy } from './envoy';
@@ -25,8 +26,11 @@ const PATROL: UnitKind[] = ['swordsman', 'swordsman', 'archer'];
 export interface Scenario { world: World; scripts: Script[]; envoys: Envoy[] }
 
 /** Harjoitusottelu: yksi pelaaja scriptiä vastaan, ja palaavan scoutin piirros on väärennetty. */
-export const practice = (seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE, seasons = true, dayNight = true): MatchSetup => ({
-  seed, mapSize, forgedStart: true, seasons, dayNight,
+export const practice = (
+  seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE,
+  seasons = true, dayNight = true, climate: Partial<ClimateOptions> = {},
+): MatchSetup => ({
+  seed, mapSize, forgedStart: true, seasons, dayNight, ...climate,
   players: [{ faction, team: 0, control: 'seat' }, { faction: faction === 'brute' ? 'noble' : 'brute', team: 1, control: 'script' }],
 });
 
@@ -59,7 +63,13 @@ export function createScenario(setup: MatchSetup): Scenario {
   });
   const w = createWorld(
     map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools, ffa,
-    setup.seasons ?? true, setup.dayNight ?? true,
+    {
+      seasons: setup.seasons ?? true,
+      dayNight: setup.dayNight ?? true,
+      startSeason: setup.startSeason ?? 'summer',
+      startNight: setup.startNight ?? false,
+      climatePace: setup.climatePace ?? 'normal',
+    },
   );
   const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
 
@@ -88,6 +98,7 @@ export function createScenario(setup: MatchSetup): Scenario {
   const envoys = seats.map((p) => { const { fake, real } = sitesOf(p); return createEnvoy(w, p.id, fake, real[0], setup.forgedStart === true); });
   const s: Scenario = { world: w, scripts: forts.map((f) => ({ owner: f.me.id, patrols: placePatrols(w, f.me, f.fake, f.guarded, f.free), waves: createWaves() })), envoys };
 
+  initClimate(w);
   for (const { belief } of seats) {
     say(w, belief!, { k: 'openingScout' }, 'info');
     observeOwn(w, belief!);

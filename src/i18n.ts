@@ -1,5 +1,5 @@
 // Kielituki (englanti ja suomi). Ei DOM-riippuvuuksia: toimii selaimessa, palvelimella ja testeissä.
-import { T, type BuildingKind, type Faction, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
+import { T, type BuildingKind, type ClimatePace, type Faction, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
 
 export type Lang = 'en' | 'fi';
 export const DEFAULT_LANG: Lang = 'en';
@@ -293,11 +293,27 @@ export const weatherLabel = (w: Weather, lang: Lang = currentLang): string =>
 
 export const thawWarningLabel = (lang: Lang = currentLang): string => tr('Ice thawing!', 'Jää sulaa!', lang);
 
+export const CLIMATE_PACE_NAMES_EN: Record<ClimatePace, string> = {
+  short: 'Short', normal: 'Normal', long: 'Long',
+};
+export const CLIMATE_PACE_NAMES_FI: Record<ClimatePace, string> = {
+  short: 'Lyhyt', normal: 'Normaali', long: 'Pitkä',
+};
+export const CLIMATE_PACE_NAMES: Record<ClimatePace, string> = localizedRecord(CLIMATE_PACE_NAMES_EN, CLIMATE_PACE_NAMES_FI);
+export const climatePaceLabel = (p: ClimatePace, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? CLIMATE_PACE_NAMES_FI : CLIMATE_PACE_NAMES_EN)[p];
+
 export const CLIMATE_LABELS_EN = {
   seasons: 'Seasons', dayNight: 'Day & night', on: 'On', off: 'Off',
+  startSeason: 'Starting season', seasonFixed: 'Season',
+  startTime: 'Starting time', timeFixed: 'Time of day',
+  cycleLength: 'Cycle length',
 } as const;
 export const CLIMATE_LABELS_FI = {
   seasons: 'Vuodenajat', dayNight: 'Päivä ja yö', on: 'Päällä', off: 'Pois',
+  startSeason: 'Aloitusvuodenaika', seasonFixed: 'Vuodenaika',
+  startTime: 'Aloitusaika', timeFixed: 'Vuorokaudenaika',
+  cycleLength: 'Syklin kesto',
 } as const;
 export const CLIMATE_LABELS: Record<keyof typeof CLIMATE_LABELS_EN, string> = localizedRecord(CLIMATE_LABELS_EN, CLIMATE_LABELS_FI);
 export const onOffLabel = (on: boolean, lang: Lang = currentLang): string =>

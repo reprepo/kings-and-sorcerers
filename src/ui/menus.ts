@@ -1,14 +1,14 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
 import type { AudioSettings } from '../audio/engine';
-import { CLIMATE_LABELS, getLang, onOffLabel, tr, type Lang } from '../i18n';
-import type { Faction, MapSizeKey, UnitKind } from '../sim/types';
+import { CLIMATE_LABELS, DAY_PHASE_LABELS, getLang, onOffLabel, seasonName, tr, type Lang } from '../i18n';
+import type { ClimatePace, Faction, MapSizeKey, Season, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPicture } from './icons';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
-import { MAP_SIZE_CHOICES, OPPONENTS, type Opponent, type Settings } from './settings';
+import { CLIMATE_PACE_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, type Opponent, type Settings } from './settings';
 import type { ShowcaseInfo, ShowcaseMode } from './showcase';
 
 function steps(): readonly [what: string, how: string][] {
@@ -138,16 +138,46 @@ class TogglePicker {
   readonly el: HTMLElement;
   private onBtn: HTMLButtonElement;
   private offBtn: HTMLButtonElement;
-  constructor(label: string, onpick: (on: boolean) => void) {
+  constructor(label: string, onpick: (on: boolean) => void, onLabel = onOffLabel(true), offLabel = onOffLabel(false)) {
     this.el = h('div', { class: 'ryhma kytkin', role: 'group', 'aria-label': label });
-    this.onBtn = button(onOffLabel(true), () => onpick(true), { cls: 'valinta' });
-    this.offBtn = button(onOffLabel(false), () => onpick(false), { cls: 'valinta' });
+    this.onBtn = button(onLabel, () => onpick(true), { cls: 'valinta' });
+    this.offBtn = button(offLabel, () => onpick(false), { cls: 'valinta' });
     this.el.append(this.onBtn, this.offBtn);
   }
   set(v: boolean): void {
     setAttr(this.onBtn, 'aria-pressed', String(v));
     setAttr(this.offBtn, 'aria-pressed', String(!v));
   }
+}
+
+/** Vuodenajan valinta (Kesä / Syksy / Talvi / Kevät). */
+class SeasonPicker {
+  readonly el: HTMLElement;
+  private buttons = new Map<Season, HTMLButtonElement>();
+  constructor(onpick: (s: Season) => void) {
+    this.el = h('div', { class: 'ryhma kausivalinta', role: 'group', 'aria-label': CLIMATE_LABELS.startSeason });
+    for (const c of SEASON_CHOICES) {
+      const b = button(c.label, () => onpick(c.value), { cls: 'valinta' });
+      this.buttons.set(c.value, b);
+      this.el.append(b);
+    }
+  }
+  set(v: Season): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+}
+
+/** Syklin keston valinta (Lyhyt / Normaali / Pitkä). */
+class ClimatePacePicker {
+  readonly el: HTMLElement;
+  private buttons = new Map<ClimatePace, HTMLButtonElement>();
+  constructor(onpick: (p: ClimatePace) => void) {
+    this.el = h('div', { class: 'ryhma syklikesto', role: 'group', 'aria-label': CLIMATE_LABELS.cycleLength });
+    for (const c of CLIMATE_PACE_CHOICES) {
+      const b = button(c.label, () => onpick(c.value), { cls: 'valinta' });
+      this.buttons.set(c.value, b);
+      this.el.append(b);
+    }
+  }
+  set(v: ClimatePace): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
 }
 
 type MenuModal = 'play' | 'help' | 'settings';
@@ -202,6 +232,12 @@ export class StartMenu {
   private mapSize!: MapSizePicker;
   private seasonsToggle!: TogglePicker;
   private dayNightToggle!: TogglePicker;
+  private startSeasonPicker!: SeasonPicker;
+  private startNightPicker!: TogglePicker;
+  private climatePacePicker!: ClimatePacePicker;
+  private startSeasonLabel!: HTMLElement;
+  private startTimeLabel!: HTMLElement;
+  private climatePaceBox!: HTMLElement;
   private faction!: FactionPicker;
   private audioControls!: AudioControls;
   private playBtn!: HTMLButtonElement;
@@ -212,6 +248,7 @@ export class StartMenu {
   private mainError!: HTMLElement;
   private sceneDetails!: HTMLElement;
   private sceneSeed!: HTMLElement;
+  private sceneSeason!: HTMLElement;
   private sceneMode!: HTMLElement;
   private nextSceneBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
@@ -239,6 +276,7 @@ export class StartMenu {
     this.error = h('p', { class: 'virhe', role: 'alert' }, this.lastError);
     this.mainError = h('p', { class: 'virhe alku-virhe', role: 'alert' }, this.lastError);
     this.sceneSeed = h('code');
+    this.sceneSeason = h('span', { class: 'tausta-tila' });
     this.sceneMode = h('span', { class: 'tausta-tila' });
     this.muteIcon = h('span', { class: 'kuvakepaikka' });
 
@@ -301,6 +339,7 @@ export class StartMenu {
     this.seasonsToggle = new TogglePicker(CLIMATE_LABELS.seasons, (seasons) => {
       this.settings = { ...this.settings, seasons };
       this.seasonsToggle.set(seasons);
+      this.syncClimateLabels();
       cb.onchange(this.settings);
     });
     this.seasonsToggle.set(settings.seasons);
@@ -308,9 +347,45 @@ export class StartMenu {
     this.dayNightToggle = new TogglePicker(CLIMATE_LABELS.dayNight, (dayNight) => {
       this.settings = { ...this.settings, dayNight };
       this.dayNightToggle.set(dayNight);
+      this.syncClimateLabels();
       cb.onchange(this.settings);
     });
     this.dayNightToggle.set(settings.dayNight);
+
+    this.startSeasonPicker = new SeasonPicker((startSeason) => {
+      this.settings = { ...this.settings, startSeason };
+      this.startSeasonPicker.set(startSeason);
+      cb.onchange(this.settings);
+    });
+    this.startSeasonPicker.set(settings.startSeason);
+
+    this.startNightPicker = new TogglePicker(
+      CLIMATE_LABELS.startTime,
+      (isDay) => {
+        const startNight = !isDay;
+        this.settings = { ...this.settings, startNight };
+        this.startNightPicker.set(!startNight);
+        cb.onchange(this.settings);
+      },
+      DAY_PHASE_LABELS.day,
+      DAY_PHASE_LABELS.night,
+    );
+    this.startNightPicker.set(!settings.startNight);
+
+    this.climatePacePicker = new ClimatePacePicker((climatePace) => {
+      this.settings = { ...this.settings, climatePace };
+      this.climatePacePicker.set(climatePace);
+      cb.onchange(this.settings);
+    });
+    this.climatePacePicker.set(settings.climatePace);
+
+    this.startSeasonLabel = h('span', { class: 'otsake' });
+    this.startTimeLabel = h('span', { class: 'otsake' });
+    this.climatePaceBox = h('div', { class: 'ilmasto-kohta' },
+      h('span', { class: 'otsake' }, CLIMATE_LABELS.cycleLength),
+      this.climatePacePicker.el,
+    );
+    this.syncClimateLabels();
 
     this.faction = new FactionPicker((faction) => {
       this.settings = { ...this.settings, faction };
@@ -345,6 +420,7 @@ export class StartMenu {
     this.sceneDetails = h('span', { class: 'tausta-kuvaus', hidden: true },
       h('span', { class: 'tausta-piste', 'aria-hidden': 'true' }),
       h('span', { class: 'tausta-nimike' }, tr('Map ', 'Kartta '), this.sceneSeed),
+      this.sceneSeason,
       this.sceneMode,
     );
     this.nextSceneBtn = button(tr('Switch view', 'Vaihda näkymää'), () => cb.onNextScene?.(), {
@@ -388,6 +464,15 @@ export class StartMenu {
               h('span', { class: 'otsake' }, CLIMATE_LABELS.dayNight),
               this.dayNightToggle.el,
             ),
+            h('div', { class: 'ilmasto-kohta ilmasto-koko' },
+              this.startSeasonLabel,
+              this.startSeasonPicker.el,
+            ),
+            h('div', { class: 'ilmasto-kohta' },
+              this.startTimeLabel,
+              this.startNightPicker.el,
+            ),
+            this.climatePaceBox,
           ),
         ),
         h('div', { class: 'ottelu-sarake' },
@@ -527,9 +612,16 @@ export class StartMenu {
   setShowcase(info: ShowcaseInfo): void {
     this.lastShowcase = info;
     setText(this.sceneSeed, info.seed);
+    setText(this.sceneSeason, seasonName(info.season));
     setText(this.sceneMode, showcaseModeName(info.mode));
     show(this.sceneDetails, true);
     show(this.nextSceneBtn, true);
+  }
+
+  private syncClimateLabels(): void {
+    setText(this.startSeasonLabel, this.settings.seasons ? CLIMATE_LABELS.startSeason : CLIMATE_LABELS.seasonFixed);
+    setText(this.startTimeLabel, this.settings.dayNight ? CLIMATE_LABELS.startTime : CLIMATE_LABELS.timeFixed);
+    show(this.climatePaceBox, this.settings.seasons || this.settings.dayNight);
   }
 
   sync(s: Settings): void {
@@ -542,6 +634,10 @@ export class StartMenu {
     this.mapSize.set(s.mapSize);
     this.seasonsToggle.set(s.seasons);
     this.dayNightToggle.set(s.dayNight);
+    this.startSeasonPicker.set(s.startSeason);
+    this.startNightPicker.set(!s.startNight);
+    this.climatePacePicker.set(s.climatePace);
+    this.syncClimateLabels();
     this.faction.set(s.faction);
     this.audioControls.sync(s);
     this.syncMuteButton(s.muted);

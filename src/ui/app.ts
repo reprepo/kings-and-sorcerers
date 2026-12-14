@@ -6,7 +6,7 @@ import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
 import { Renderer } from '../render/renderer';
 import { createGame, createMatch } from '../sim/game';
-import { MAP_SIZES, type Faction, type Game, type MapSizeKey } from '../sim/types';
+import { MAP_SIZES, type ClimatePace, type Faction, type Game, type MapSizeKey, type Season } from '../sim/types';
 import { OnlineMenu } from './lobby';
 import { randomSeed } from './logic';
 import { Match } from './match';
@@ -61,7 +61,11 @@ export class App {
     };
     this.menu = new StartMenu(this.settings, {
       onchange: save,
-      onstart: (seed) => void this.start(seed, this.settings.faction, this.settings.opponent, this.settings.mapSize, this.settings.seasons, this.settings.dayNight),
+      onstart: (seed) => void this.start(
+        seed, this.settings.faction, this.settings.opponent, this.settings.mapSize,
+        this.settings.seasons, this.settings.dayNight,
+        this.settings.startSeason, this.settings.startNight, this.settings.climatePace,
+      ),
       ononline: () => this.openOnline(''),
       onNextScene: () => this.showcase.next(),
       onViewChange: (open) => this.showcase.setFraming(open ? 'center' : 'menu'),
@@ -98,6 +102,9 @@ export class App {
     mapSizeKey: MapSizeKey = this.settings.mapSize,
     seasons: boolean = this.settings.seasons,
     dayNight: boolean = this.settings.dayNight,
+    startSeason: Season = this.settings.startSeason,
+    startNight: boolean = this.settings.startNight,
+    climatePace: ClimatePace = this.settings.climatePace,
   ): Promise<void> {
     this.menu.busy(true);
     try {
@@ -106,12 +113,13 @@ export class App {
       this.showcase.stop();
       this.close();
       const mapSize = MAP_SIZES[mapSizeKey];
+      const climate = { startSeason, startNight, climatePace };
       const make = opponent === 'practice'
-        ? (s: string, f: Faction): Game => createGame(s, f, mapSize, seasons, dayNight)
+        ? (s: string, f: Faction): Game => createGame(s, f, mapSize, seasons, dayNight, climate)
         : (s: string, f: Faction): Game => {
           const enemy: Faction = f === 'brute' ? 'noble' : 'brute';
           const m = createMatch({
-            seed: s, mapSize, forgedStart: false, seasons, dayNight,
+            seed: s, mapSize, forgedStart: false, seasons, dayNight, ...climate,
             players: [{ faction: f, team: 0, control: 'seat' }, { faction: enemy, team: 1, control: 'seat' }],
           });
           const ai = createAi({ seed: `${s}/ai`, level: opponent }), seat = m.seat(0), foe = m.seat(1);
@@ -123,8 +131,8 @@ export class App {
         setAudio: (p) => this.setAudio(p),
         language: this.settings.language,
         setLanguage: (l) => this.setLanguage(l),
-        restart: (s) => void this.start(s, faction, opponent, mapSizeKey, seasons, dayNight),
-        fresh: () => void this.start('', faction, opponent, mapSizeKey, seasons, dayNight),
+        restart: (s) => void this.start(s, faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace),
+        fresh: () => void this.start('', faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace),
         quit: () => this.quit(),
       }, this.audio, make), renderer);
       this.menu.busy(false);

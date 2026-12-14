@@ -18,6 +18,7 @@ import { createMatch } from '../src/sim/game';
 import { findPath } from '../src/sim/path';
 import { COMMAND_RADIUS, T, idx, type GameView, type Vec } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
+import { createSeasonBag } from '../src/ui/showcase';
 import { arena, river } from './arena';
 
 const CAM: CameraView = { x: 20, y: 20, halfW: 16, halfH: 10, zoom: 32 };
@@ -446,15 +447,23 @@ describe('ääniseuraaja, verkkoprotokolla ja koodekki', () => {
     expect(a.view().mudPatches!.length).toBeGreaterThan(0);
   });
 
-  it('protokolla ja Hub välittävät seasons- ja dayNight-huoneasetukset', () => {
+  it('protokolla ja Hub välittävät kaikki ilmastoasetukset (seasons, dayNight, startSeason, startNight, climatePace)', () => {
     expect(parseClientMessage('{"t":"seasons","seasons":false}')).toEqual({ t: 'seasons', seasons: false });
     expect(parseClientMessage('{"t":"dayNight","dayNight":false}')).toEqual({ t: 'dayNight', dayNight: false });
+    expect(parseClientMessage('{"t":"startSeason","startSeason":"winter"}')).toEqual({ t: 'startSeason', startSeason: 'winter' });
+    expect(parseClientMessage('{"t":"startNight","startNight":true}')).toEqual({ t: 'startNight', startNight: true });
+    expect(parseClientMessage('{"t":"climatePace","climatePace":"short"}')).toEqual({ t: 'climatePace', climatePace: 'short' });
     expect(parseClientMessage('{"t":"seasons","seasons":"yes"}')).toBeNull();
+    expect(parseClientMessage('{"t":"startSeason","startSeason":"monsoon"}')).toBeNull();
+    expect(parseClientMessage('{"t":"climatePace","climatePace":"turbo"}')).toBeNull();
 
-    const seenSetups: { seasons?: boolean; dayNight?: boolean }[] = [];
+    const seenSetups: { seasons?: boolean; dayNight?: boolean; startSeason?: string; startNight?: boolean; climatePace?: string }[] = [];
     const hub = new Hub({
       createMatch: (setup) => {
-        seenSetups.push({ seasons: setup.seasons, dayNight: setup.dayNight });
+        seenSetups.push({
+          seasons: setup.seasons, dayNight: setup.dayNight,
+          startSeason: setup.startSeason, startNight: setup.startNight, climatePace: setup.climatePace,
+        });
         return createMatch(setup);
       },
     });
@@ -465,18 +474,81 @@ describe('ääniseuraaja, verkkoprotokolla ja koodekki', () => {
       buffered: 0,
     });
     const c0 = hub.connect(mkConn(0));
-    c0.message(JSON.stringify({ t: 'create', name: 'Host', faction: 'brute', seasons: false, dayNight: true }));
+    c0.message(JSON.stringify({ t: 'create', name: 'Host', faction: 'brute', seasons: false, dayNight: true, startSeason: 'winter', startNight: true, climatePace: 'short' }));
     const roomMsg = inbox[0]!.map((s) => JSON.parse(s)).find((m) => m.t === 'room');
     expect(roomMsg.room.seasons).toBe(false);
     expect(roomMsg.room.dayNight).toBe(true);
+    expect(roomMsg.room.startSeason).toBe('winter');
+    expect(roomMsg.room.startNight).toBe(true);
+    expect(roomMsg.room.climatePace).toBe('short');
 
     c0.message(JSON.stringify({ t: 'dayNight', dayNight: false }));
+    c0.message(JSON.stringify({ t: 'startSeason', startSeason: 'autumn' }));
+    c0.message(JSON.stringify({ t: 'climatePace', climatePace: 'long' }));
     const c1 = hub.connect(mkConn(1));
     c1.message(JSON.stringify({ t: 'join', code: roomMsg.room.code, name: 'Guest', faction: 'noble' }));
     c0.message(JSON.stringify({ t: 'ready', ready: true }));
     c1.message(JSON.stringify({ t: 'ready', ready: true }));
 
-    expect(seenSetups).toEqual([{ seasons: false, dayNight: false }]);
+    expect(seenSetups).toEqual([{ seasons: false, dayNight: false, startSeason: 'autumn', startNight: true, climatePace: 'long' }]);
     hub.dispose();
+  });
+
+  it('aloitusvuodenaika, aloitusaika ja syklin kesto toimivat heti ottelun alusta', () => {
+    // Talvesta ja yöstä aloitus: joki on jäässä ja yö päällä heti askel 0:ssa
+    const winterNight = createMatch({
+      seed: 'talvi-yo',
+      players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }],
+      seasons: true,
+      dayNight: true,
+      startSeason: 'winter',
+      startNight: true,
+      climatePace: 'short',
+    });
+    const v0 = winterNight.seat(0).view();
+    expect(v0.climate?.season).toBe('winter');
+    expect(v0.climate?.weather).toBe('snow');
+    expect(v0.climate?.isNight).toBe(true);
+    expect(v0.climate?.nightFactor).toBe(1);
+    expect(v0.climate?.seasonLeft).toBe(SEASON_TICKS / 2);
+    expect(v0.climate?.dayCycleTicks).toBe(DAY_CYCLE_TICKS / 2);
+
+    // Pysyvä talvi ja pysyvä yö (kierrot pois päältä)
+    const fixed = createMatch({
+      seed: 'pysyva-talvi',
+      players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }],
+      seasons: false,
+      dayNight: false,
+      startSeason: 'winter',
+      startNight: true,
+    });
+    for (let i = 0; i < 40; i++) fixed.step();
+    const vf = fixed.seat(0).view();
+    expect(vf.climate?.season).toBe('winter');
+    expect(vf.climate?.isNight).toBe(true);
+    expect(vf.climate?.nightFactor).toBe(1);
+
+    // Keväästä aloitus: mutapaakut ovat heti kartalla
+    const springStart = createMatch({
+      seed: 'kevat-alku',
+      players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }],
+      startSeason: 'spring',
+    });
+    expect(springStart.seat(0).view().climate?.season).toBe('spring');
+    expect(springStart.seat(0).view().mudPatches!.length).toBeGreaterThan(0);
+  });
+
+  it('alkuvalikon taustapelin kausipussi kierrättää kaikki 4 vuodenaikaa ilman peräkkäisiä toistoja', () => {
+    let s = 1337;
+    const rng = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    const next = createSeasonBag(rng);
+    const seen: string[] = [];
+    for (let i = 0; i < 16; i++) seen.push(next());
+    for (let b = 0; b < 4; b++) {
+      expect(new Set(seen.slice(b * 4, (b + 1) * 4))).toEqual(new Set(['summer', 'autumn', 'winter', 'spring']));
+    }
+    for (let i = 1; i < seen.length; i++) {
+      expect(seen[i]).not.toBe(seen[i - 1]);
+    }
   });
 });

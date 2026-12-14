@@ -8,7 +8,7 @@ import {
 import { changeTerrain } from './movement';
 import {
   COMMAND_RADIUS, T, idx, inMap,
-  type BuildingKind, type ClimateView, type IceBreakView, type MudPatch, type Season,
+  type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type MudPatch, type Season,
   type SnowMark, type SnowMarkKind, type UnitKind, type Weather,
 } from './types';
 import { STATS, flies, speedOf } from './units';
@@ -17,10 +17,19 @@ import type { LogMsg } from '../i18n';
 import { say } from './belief';
 
 const SEASONS: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
+const PACE_FACTOR: Record<ClimatePace, number> = { short: 0.5, normal: 1, long: 2 };
 const MAX_SNOW_MARKS = 1800;
 const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger']);
 const WHEEL_KINDS: ReadonlySet<UnitKind> = new Set(['catapult', 'mole']);
 const MACHINE_KINDS: ReadonlySet<UnitKind> = new Set(['catapult', 'flyingWagon', 'mole']);
+
+export interface ClimateOptions {
+  seasons?: boolean;
+  dayNight?: boolean;
+  startSeason?: Season;
+  startNight?: boolean;
+  climatePace?: ClimatePace;
+}
 
 export interface IceBreakEvent extends IceBreakView { tile: number }
 
@@ -30,6 +39,11 @@ interface UnitTrack { x: number; y: number; hiddenTick: number }
 export interface ClimateState {
   readonly seasons: boolean;
   readonly dayNight: boolean;
+  readonly startSeasonIdx: number;
+  readonly startNight: boolean;
+  readonly dayTicks: number;
+  readonly dayCycleTicks: number;
+  readonly seasonTicks: number;
   season: Season;
   weather: Weather;
   isNight: boolean;
@@ -52,18 +66,35 @@ export interface ClimateState {
   terrainChanged: boolean;
 }
 
-export function createClimate(mapSize: number, seasons = true, dayNight = true): ClimateState {
+export function createClimate(mapSize: number, seasonsOrOpts: boolean | ClimateOptions = true, dayNightArg = true): ClimateState {
+  const opts: ClimateOptions = typeof seasonsOrOpts === 'boolean'
+    ? { seasons: seasonsOrOpts, dayNight: dayNightArg }
+    : seasonsOrOpts;
+  const seasons = opts.seasons ?? true;
+  const dayNight = opts.dayNight ?? true;
+  const startSeason = opts.startSeason ?? 'summer';
+  const startSeasonIdx = Math.max(0, SEASONS.indexOf(startSeason));
+  const startNight = opts.startNight ?? false;
+  const factor = PACE_FACTOR[opts.climatePace ?? 'normal'] ?? 1;
+  const dayTicks = Math.max(DAY_TRANSITION_TICKS * 2, Math.round(DAY_TICKS * factor));
+  const dayCycleTicks = dayTicks * 2;
+  const seasonTicks = Math.max(THAW_WARNING_TICKS * 2, Math.round(SEASON_TICKS * factor));
   const n2 = mapSize * mapSize;
   return {
     seasons,
     dayNight,
-    season: 'summer',
-    weather: 'clear',
-    isNight: false,
-    nightFactor: 0,
-    sightMul: 1,
-    lightMul: 1,
-    commandMul: 1,
+    startSeasonIdx,
+    startNight,
+    dayTicks,
+    dayCycleTicks,
+    seasonTicks,
+    season: SEASONS[startSeasonIdx]!,
+    weather: startSeason === 'winter' ? 'snow' : 'clear',
+    isNight: startNight,
+    nightFactor: startNight ? 1 : 0,
+    sightMul: startNight ? NIGHT_SIGHT_MUL : 1,
+    lightMul: startNight ? NIGHT_LIGHT_MUL : 1,
+    commandMul: startNight ? NIGHT_LIGHT_MUL : 1,
     thawWarning: false,
     thawLeft: 0,
     iceActive: false,
@@ -80,27 +111,52 @@ export function createClimate(mapSize: number, seasons = true, dayNight = true):
   };
 }
 
+/** Alustaa aloitusvuodenajan (esim. jään tai mutapaakut) heti ottelun alkuun, jos aloitus ei ole kesä. */
+export function initClimate(w: World): void {
+  const c = w.climate;
+  if (c.season === 'autumn') {
+    c.fogSpans = scheduleAutumnFog(w);
+  } else if (c.season === 'winter') {
+    c.weather = 'snow';
+    freezeRivers(w);
+  } else if (c.season === 'spring') {
+    generateMudPatches(w);
+  }
+  const nightSight = c.isNight ? NIGHT_SIGHT_MUL : 1;
+  const nightLight = c.isNight ? NIGHT_LIGHT_MUL : 1;
+  const fogMul = c.weather === 'fog' ? FOG_SIGHT_MUL : 1;
+  c.sightMul = nightSight * fogMul;
+  c.lightMul = nightLight * fogMul;
+  c.commandMul = nightLight;
+}
+
 const smoothstep = (t: number): number => {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
 };
 
 /** Pehmeä 0..1 yövalaistuskerroin (~15 s siirtymä iltahämärässä ja aamunkoitossa). */
-export function computeNightFactor(tick: number, dayNight: boolean): number {
-  if (!dayNight) return 0;
+export function computeNightFactor(
+  tick: number,
+  dayNight: boolean,
+  dayTicks = DAY_TICKS,
+  startNight = false,
+): number {
+  if (!dayNight) return startNight ? 1 : 0;
+  const cycle = dayTicks * 2;
   const half = DAY_TRANSITION_TICKS / 2;
-  const dt = tick % DAY_CYCLE_TICKS;
-  if (tick < half) return 0;
-  if (dt >= DAY_TICKS - half && dt <= DAY_TICKS + half) {
-    return smoothstep((dt - (DAY_TICKS - half)) / DAY_TRANSITION_TICKS);
+  if (tick < half) return startNight ? 1 : 0;
+  const dt = (tick + (startNight ? dayTicks : 0)) % cycle;
+  if (dt >= dayTicks - half && dt <= dayTicks + half) {
+    return smoothstep((dt - (dayTicks - half)) / DAY_TRANSITION_TICKS);
   }
-  if (dt >= DAY_CYCLE_TICKS - half) {
-    return 1 - smoothstep((dt - (DAY_CYCLE_TICKS - half)) / DAY_TRANSITION_TICKS);
+  if (dt >= cycle - half) {
+    return 1 - smoothstep((dt - (cycle - half)) / DAY_TRANSITION_TICKS);
   }
   if (dt < half) {
     return 1 - smoothstep((dt + half) / DAY_TRANSITION_TICKS);
   }
-  return dt >= DAY_TICKS ? 1 : 0;
+  return dt >= dayTicks ? 1 : 0;
 }
 
 /** Yksikön tehokas näköetäisyys huomioiden yön ja syksyn sumun. */
@@ -144,17 +200,22 @@ function announceAll(w: World, msg: LogMsg, tone: 'info' | 'good' | 'bad' = 'inf
   }
 }
 
-/** Arpoo deterministisesti 2–3 syksyn sade-/sumujaksoa (~1–2 min kukin) 7,5 min kaudelle. */
+/** Arpoo deterministisesti 2–3 syksyn sade-/sumujaksoa kauden pituuteen suhteutettuna. */
 function scheduleAutumnFog(w: World): FogSpan[] {
+  const total = w.climate.seasonTicks;
+  const scale = total / SEASON_TICKS;
   const count = w.rng.int(2, 3);
-  const slot = Math.floor(SEASON_TICKS / count);
+  const slot = Math.floor(total / count);
   const spans: FogSpan[] = [];
+  const minDur = Math.max(20 * 20, Math.round(60 * 20 * scale));
+  const maxDur = Math.max(minDur + 20, Math.round(120 * 20 * scale));
+  const pad = Math.min(20 * 20, Math.floor(slot * 0.12));
   for (let i = 0; i < count; i++) {
-    const dur = w.rng.int(60 * 20, 120 * 20); // 1–2 min
-    const minStart = i * slot + 20 * 20;
-    const maxStart = Math.max(minStart, (i + 1) * slot - dur - 15 * 20);
+    const dur = w.rng.int(minDur, maxDur);
+    const minStart = i * slot + pad;
+    const maxStart = Math.max(minStart, (i + 1) * slot - dur - Math.floor(pad * 0.75));
     const start = maxStart > minStart ? w.rng.int(minStart, maxStart) : minStart;
-    const end = Math.min(SEASON_TICKS - 10 * 20, start + dur);
+    const end = Math.min(total - Math.floor(pad * 0.5), start + dur);
     if (end > start) spans.push({ start, end });
   }
   return spans;
@@ -359,23 +420,23 @@ export function stepClimate(w: World): void {
 
   // Päivä–yö
   if (c.dayNight) {
-    const dt = w.tick % DAY_CYCLE_TICKS;
+    const dt = (w.tick + (c.startNight ? c.dayTicks : 0)) % c.dayCycleTicks;
     const wasNight = c.isNight;
-    c.isNight = dt >= DAY_TICKS;
-    c.nightFactor = computeNightFactor(w.tick, true);
+    c.isNight = dt >= c.dayTicks;
+    c.nightFactor = computeNightFactor(w.tick, true, c.dayTicks, c.startNight);
     if (w.tick > 0 && c.isNight !== wasNight) {
       announceAll(w, { k: c.isNight ? 'nightFell' : 'dawnBroke' }, 'info');
     }
   } else {
-    c.isNight = false;
-    c.nightFactor = 0;
+    c.isNight = c.startNight;
+    c.nightFactor = c.startNight ? 1 : 0;
   }
 
   // Vuodenajat
+  const seasonTick = w.tick % c.seasonTicks;
   if (c.seasons) {
-    const sIdx = Math.floor(w.tick / SEASON_TICKS) % 4;
+    const sIdx = (c.startSeasonIdx + Math.floor(w.tick / c.seasonTicks)) % 4;
     const nextSeason = SEASONS[sIdx]!;
-    const seasonTick = w.tick % SEASON_TICKS;
 
     if (nextSeason !== c.season) {
       c.season = nextSeason;
@@ -413,20 +474,20 @@ export function stepClimate(w: World): void {
       c.thawLeft = Math.max(0, c.thawLeft - 1);
       if (c.thawLeft === 0) meltAllIce(w);
     }
-
-    if (c.season === 'winter') {
-      c.weather = 'snow';
-    } else if (c.season === 'autumn') {
-      const inFog = c.fogSpans.some((sp) => seasonTick >= sp.start && seasonTick < sp.end);
-      c.weather = inFog ? 'fog' : 'clear';
-    } else {
-      c.weather = 'clear';
-    }
   } else {
-    c.season = 'summer';
-    c.weather = 'clear';
+    c.season = SEASONS[c.startSeasonIdx]!;
     c.thawWarning = false;
     c.thawLeft = 0;
+  }
+
+  if (c.season === 'winter') {
+    c.weather = 'snow';
+  } else if (c.season === 'autumn') {
+    if (!c.seasons && w.tick > 0 && seasonTick === 0) c.fogSpans = scheduleAutumnFog(w);
+    const inFog = c.fogSpans.some((sp) => seasonTick >= sp.start && seasonTick < sp.end);
+    c.weather = inFog ? 'fog' : 'clear';
+  } else {
+    c.weather = 'clear';
   }
 
   const nightSight = c.isNight ? NIGHT_SIGHT_MUL : 1;
@@ -499,7 +560,7 @@ export function stepIceAndMarks(w: World): void {
   }
 
   // 2. Talven lumijäljet ja taistelumerkit
-  if (!c.seasons || c.season !== 'winter') return;
+  if (c.season !== 'winter') return;
 
   for (let i = 0; i < w.units.length; i++) {
     const u = w.units[i]!;
@@ -576,7 +637,7 @@ export function stepIceAndMarks(w: World): void {
 /** Merkitsee kaatuneiden maajoukkojen taistelumerkit lumeen talvella. */
 export function recordFallenSnowMarks(w: World): void {
   const c = w.climate;
-  if (!c.seasons || c.season !== 'winter' || w.fallen.length === 0) return;
+  if (c.season !== 'winter' || w.fallen.length === 0) return;
   const N = w.mapSize, base = w.ground[0]!;
   for (const u of w.fallen) {
     c.trackers.delete(u.id);
@@ -593,18 +654,21 @@ export function recordFallenSnowMarks(w: World): void {
 /** Koostaa globaalin ClimateView-olion pelaajan näkymään. */
 export function climateViewOf(w: World): ClimateView {
   const c = w.climate;
-  const seasonTick = c.seasons ? w.tick % SEASON_TICKS : 0;
-  const dayTick = c.dayNight ? w.tick % DAY_CYCLE_TICKS : 0;
+  const seasonTick = c.seasons ? w.tick % c.seasonTicks : 0;
+  const dayTick = c.dayNight
+    ? (w.tick + (c.startNight ? c.dayTicks : 0)) % c.dayCycleTicks
+    : (c.startNight ? Math.round(c.dayTicks * 1.5) : Math.round(c.dayTicks * 0.5));
   return {
     seasons: c.seasons,
     dayNight: c.dayNight,
     season: c.season,
     seasonTick,
-    seasonLeft: c.seasons ? SEASON_TICKS - seasonTick : 0,
+    seasonLeft: c.seasons ? c.seasonTicks - seasonTick : 0,
     weather: c.weather,
     isNight: c.isNight,
     dayTick,
-    dayPhase: c.dayNight ? dayTick / DAY_CYCLE_TICKS : 0.25,
+    ...(c.dayCycleTicks !== DAY_CYCLE_TICKS ? { dayCycleTicks: c.dayCycleTicks } : {}),
+    dayPhase: c.dayNight ? dayTick / c.dayCycleTicks : (c.startNight ? 0.75 : 0.25),
     nightFactor: c.nightFactor,
     thawWarning: c.thawWarning,
     thawLeft: c.thawLeft,
