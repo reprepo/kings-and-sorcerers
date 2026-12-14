@@ -41,6 +41,14 @@ describe('Unified interactive tutorial', () => {
       expect(st.bodyFi.length).toBeGreaterThan(10);
       expect(st.chapterTitleEn.length).toBeGreaterThan(2);
       expect(st.chapterTitleFi.length).toBeGreaterThan(2);
+      const texts = [
+        st.titleEn, st.titleFi, st.bodyEn, st.bodyFi,
+        st.chapterTitleEn, st.chapterTitleFi, st.tipEn ?? '', st.tipFi ?? '',
+        ...st.checklist.flatMap((item) => [item.labelEn, item.labelFi]),
+      ];
+      for (const text of texts) {
+        expect(text).not.toMatch(/mini.?commander|mini.?komentaja/i);
+      }
       expect(st.checklist.length).toBeGreaterThan(0);
       for (const item of st.checklist) {
         expect(item.labelEn.length).toBeGreaterThan(2);
@@ -95,6 +103,37 @@ describe('Unified interactive tutorial', () => {
     expect(g.tutorialState().stepIndex).toBe(3);
   });
 
+  it('requires 2 farms and barracks in step 3 and creates 2 farms when skipped', () => {
+    const g = createTutorial('brute');
+    for (let i = 0; i < 3; i++) { g.notifyTutorial('skip'); g.step(); }
+    expect(g.tutorialState().stepIndex).toBe(3);
+
+    const workers = g.view().own.filter((u) => u.kind === 'worker');
+    expect(workers.length).toBeGreaterThanOrEqual(2);
+
+    // 1 maatila + parakit eivät vielä riitä etenemiseen
+    g.command({ unitIds: [workers[0]!.id], kind: 'build', building: 'farm', points: [{ x: 18, y: 45 }], strength: 1 });
+    g.command({ unitIds: [workers[1]!.id], kind: 'build', building: 'barracks', points: [{ x: 21, y: 45 }], strength: 1 });
+    stepMany(g, 500);
+    expect(g.tutorialState().stepIndex).toBe(3);
+    expect(g.tutorialState().checklist.find((c) => c.id === 'farm')?.done).toBe(false);
+    expect(g.tutorialState().checklist.find((c) => c.id === 'barracks')?.done).toBe(true);
+
+    // Toinen maatila vie vaiheeseen 4 ja ruokakapasiteetti on 26 (10 + 2×8)
+    g.command({ unitIds: [workers[0]!.id], kind: 'build', building: 'farm', points: [{ x: 18, y: 48 }], strength: 1 });
+    stepMany(g, 500);
+    expect(g.tutorialState().stepIndex).toBe(4);
+    expect(g.view().buildings.filter((b) => b.kind === 'farm' && b.progress >= 1)).toHaveLength(2);
+    expect(g.view().resources.foodCap).toBe(26);
+
+    // Myös ohitus vaiheesta 3 luo 2 valmista maatilaa
+    const g2 = createTutorial('noble');
+    for (let i = 0; i < 4; i++) { g2.notifyTutorial('skip'); g2.step(); }
+    expect(g2.tutorialState().stepIndex).toBe(4);
+    expect(g2.view().buildings.filter((b) => b.kind === 'farm' && b.progress >= 1)).toHaveLength(2);
+    expect(g2.view().resources.foodCap).toBe(26);
+  });
+
   it('allows choosing any soldier type in step 4 (e.g. spearmen instead of swordsmen)', () => {
     const g = createTutorial('noble');
     for (let i = 0; i < 4; i++) { g.notifyTutorial('skip'); g.step(); }
@@ -143,7 +182,7 @@ describe('Unified interactive tutorial', () => {
 
     // Siirretään velho sillan länsipäähän ja annetaan vihollisen tiedustelijan saapua näkyviin
     const sorc = g.view().own.find((u) => u.kind === 'sorcerer')!;
-    g.command({ unitIds: [sorc.id], kind: 'move', points: [{ x: 30.5, y: 41.5 }], strength: 1 });
+    g.command({ unitIds: [sorc.id], kind: 'move', points: [{ x: 32.5, y: 41.5 }], strength: 1 });
     stepMany(g, 240);
 
     const enemyScout = g.view().enemies.find((e) => e.kind === 'scout');

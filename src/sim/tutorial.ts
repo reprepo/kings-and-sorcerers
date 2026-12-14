@@ -702,7 +702,7 @@ export class TutorialDirector {
     switch (step) {
       case 1: ensure(500, 220); break;
       case 2: ensure(250, 120); break;
-      case 3: ensure(320, 220); break;
+      case 3: ensure(380, 280); break;
       case 4: ensure(450, 150); break;
       case 5: ensure(1000, 520); break;
       case 6: ensure(350, 320); break;
@@ -738,10 +738,16 @@ export class TutorialDirector {
         ensureBuilding('main', MAIN_SPOT);
         while (this.countOwn('worker') < 2) addUnit(w, 0, 'worker', { x: PLAYER_BASE.x + 2, y: PLAYER_BASE.y });
         break;
-      case 3:
-        ensureBuilding('farm', MEADOW_SPOT);
+      case 3: {
+        for (const b of w.buildings) if (b.owner === 0 && b.hp > 0 && b.kind === 'farm' && !b.done) finishBuilding(w, b);
+        const farmSpots: Vec[] = [MEADOW_SPOT, { x: MEADOW_SPOT.x, y: MEADOW_SPOT.y + 3 }];
+        while (this.countDone('farm') < 2) {
+          const spot = this.findFreeBuildSpot('farm', farmSpots[this.countDone('farm')] ?? MEADOW_SPOT);
+          finishBuilding(w, addBuilding(w, 0, 'farm', spot.x, spot.y));
+        }
         ensureBuilding('barracks', { x: MEADOW_SPOT.x + 3, y: MEADOW_SPOT.y });
         break;
+      }
       case 4: {
         const bar = ensureBuilding('barracks', MEADOW_SPOT);
         while (this.countSoldiers() < 3) addUnit(w, 0, 'swordsman', ringSpot(w, p0.king, bar) ?? MEADOW_SPOT);
@@ -835,7 +841,10 @@ export class TutorialDirector {
   // ---- Kyselyavut ----
 
   private hasDone(kind: BuildingKind): boolean {
-    return this.w.buildings.some((b) => b.owner === 0 && b.done && b.hp > 0 && b.kind === kind);
+    return this.countDone(kind) >= 1;
+  }
+  private countDone(kind: BuildingKind): number {
+    return this.w.buildings.filter((b) => b.owner === 0 && b.done && b.hp > 0 && b.kind === kind).length;
   }
   private hasMainTier(minTier: 1 | 2 | 3): boolean {
     return this.w.buildings.some((b) => {
@@ -899,7 +908,7 @@ export class TutorialDirector {
       case 0: return this.kingMoved;
       case 1: return this.hasMainTier(1);
       case 2: return this.countOwn('worker') >= 2 && this.gatheredWood;
-      case 3: return this.hasDone('farm') && this.hasDone('barracks');
+      case 3: return this.countDone('farm') >= 2 && this.hasDone('barracks');
       case 4: return this.countSoldiers() >= 3;
       case 5: return this.hasMainTier(2) && this.hasDone('blacksmith') && (p0.upgrades.weapons >= 1 || p0.upgrades.armor >= 1);
       case 6: return (this.hasDone('archerTower') || this.hasDone('cannonTower')) && (this.hasDone('wall') || this.hasDone('gate'));
@@ -1003,19 +1012,21 @@ export class TutorialDirector {
         );
       }
 
-      case 3:
+      case 3: {
+        const farms = this.countDone('farm');
         return make(
           0, 'farm_barracks',
-          'Build a Farm and Barracks',
-          'Rakenna maatila ja parakit',
-          'Every unit needs Food (shown in the top bar). Select a worker and build a Farm for +8 food and Barracks to train soldiers. Assigning multiple workers speeds up construction!',
-          'Jokainen joukko vaatii ruokaa (näkyy yläpalkissa). Valitse työläinen ja rakenna Maatila (+8 ruokaa) sekä Parakit sotilaiden kouluttamiseen. Useampi työläinen rakentaa nopeammin!',
+          'Build 2 Farms and Barracks',
+          'Rakenna 2 maatilaa ja parakit',
+          'Every unit needs Food (shown in the top bar). Select a worker and build 2 Farms (+8 food each, so you have enough food for your whole army) and Barracks to train soldiers. Assigning multiple workers speeds up construction!',
+          'Jokainen joukko vaatii ruokaa (näkyy yläpalkissa). Valitse työläinen ja rakenna 2 maatilaa (+8 ruokaa kukin, jotta ruoka riittää koko armeijalle) sekä parakit sotilaiden kouluttamiseen. Useampi työläinen rakentaa nopeammin!',
           [
-            { id: 'farm', done: this.hasDone('farm'), labelEn: 'Build a Farm', labelFi: 'Rakenna maatila' },
+            { id: 'farm', done: farms >= 2, labelEn: `Build 2 Farms (${Math.min(farms, 2)}/2)`, labelFi: `Rakenna 2 maatilaa (${Math.min(farms, 2)}/2)` },
             { id: 'barracks', done: this.hasDone('barracks'), labelEn: 'Build Barracks', labelFi: 'Rakenna parakit' },
           ],
           { at: MEADOW_SPOT, radius: 6.0, key: 'step3-farm-barracks' },
         );
+      }
 
       case 4: {
         const bar = this.ownBuilding('barracks');
@@ -1148,13 +1159,13 @@ export class TutorialDirector {
           : { at: farUnit ? vec(farUnit) : BRIDGE_EAST, radius: 6.0, key: 'step10-courier' };
         return make(
           3, 'messengers_minicommander',
-          'Command radius, Messengers & Minicommander',
-          'Käskyalue, viestinviejät ja minikomentaja',
-          'Inside the dashed circle around your King or buildings, units obey immediately. Distant orders are carried by a Messenger! Train both a Messenger and a Minicommander (who carries their own command radius) at your Fortress, then give an order or Check status [C] to a distant unit.',
-          'Katkoviivakehän sisällä kuninkaan tai rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie Viestinviejä! Kouluta Linnoituksessa sekä Viestinviejä että Minikomentaja (jolla on oma liikkuva käskyalue), ja anna sitten käsky tai Kysy tilanne [C] kaukaiselle joukolle (esim. tiedustelijalle sillan toisella puolella).',
+          'Command radius, Messengers & Commander',
+          'Käskyalue, viestinviejät ja komentaja',
+          'Inside the dashed circle around your King or buildings, units obey immediately. Distant orders are carried by a Messenger! Train both a Messenger and a Commander (who carries their own command radius) at your Fortress, then give an order or Check status [C] to a distant unit.',
+          'Katkoviivakehän sisällä kuninkaan tai rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie Viestinviejä! Kouluta Linnoituksessa sekä Viestinviejä että Komentaja (jolla on oma liikkuva käskyalue), ja anna sitten käsky tai Kysy tilanne [C] kaukaiselle joukolle (esim. tiedustelijalle sillan toisella puolella).',
           [
             { id: 'msg', done: hasMsg, labelEn: 'Train a Messenger at the Fortress', labelFi: 'Kouluta viestinviejä Linnoituksessa' },
-            { id: 'mini', done: hasMini, labelEn: 'Train a Minicommander at the Fortress', labelFi: 'Kouluta minikomentaja Linnoituksessa' },
+            { id: 'mini', done: hasMini, labelEn: 'Train a Commander at the Fortress', labelFi: 'Kouluta komentaja Linnoituksessa' },
             { id: 'dispatch', done: this.messengerDispatched, labelEn: 'Send an order or Check status [C] to a distant unit', labelFi: 'Lähetä käsky tai Kysy tilanne [C] kaukaiselle joukolle' },
           ],
           spot,
@@ -1281,8 +1292,8 @@ export class TutorialDirector {
           5, 'final_battle',
           'Final Battle: Slay the Enemy King!',
           'Lopputaistelu: surmaa vihollisen kuningas!',
-          'You have mastered every mechanic! Gather your army, Catapult, Minicommander, and Sorcerer, cross the river, storm the enemy fortress in the northeast, and defeat the Enemy King to win! Afterward, click "Show true map" to inspect your match forgeries.',
-          'Osaat nyt kaikki pelimekaniikat! Kokoa armeijasi, katapultti, minikomentaja ja velho, ylitä joki, valtaa koillinen vihollislinnoitus ja surmaa vihollisen kuningas voittaaksesi! Lopuksi voit katsoa "Näytä oikea kartta" -napista kaikki väärennöksesi.',
+          'You have mastered every mechanic! Gather your army, Catapult, Commander, and Sorcerer, cross the river, storm the enemy fortress in the northeast, and defeat the Enemy King to win! Afterward, click "Show true map" to inspect your match forgeries.',
+          'Osaat nyt kaikki pelimekaniikat! Kokoa armeijasi, katapultti, komentaja ja velho, ylitä joki, valtaa koillinen vihollislinnoitus ja surmaa vihollisen kuningas voittaaksesi! Lopuksi voit katsoa "Näytä oikea kartta" -napista kaikki väärennöksesi.',
           [{ id: 'king', done: w.players[1]!.king.dead, labelEn: 'Defeat the Enemy King in the northeast fortress', labelFi: 'Surmaa vihollisen kuningas koillisessa linnoituksessa' }],
           { at: ENEMY_BASE, radius: 8.0, key: 'step17-finale' },
         );
