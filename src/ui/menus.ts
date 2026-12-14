@@ -223,6 +223,7 @@ function menuRule(): HTMLElement {
 export interface StartMenuCallbacks {
   onchange: (s: Settings) => void;
   onstart: (seed: string) => void;
+  ontutorial: () => void;
   ononline: () => void;
   onNextScene?: () => void;
   onViewChange?: (modalOpen: boolean) => void;
@@ -247,6 +248,7 @@ export class StartMenu {
   private faction!: FactionPicker;
   private audioControls!: AudioControls;
   private playBtn!: HTMLButtonElement;
+  private tutorialBtn!: HTMLButtonElement;
   private start!: HTMLButtonElement;
   private helpCloseBtn!: HTMLButtonElement;
   private settingsCloseBtn!: HTMLButtonElement;
@@ -404,6 +406,8 @@ export class StartMenu {
 
     // Päävalikon napit
     this.playBtn = button(tr('Play', 'Pelaa'), () => this.openModal('play', this.playBtn), { cls: 'valikko-nappi paanappi' });
+    this.tutorialBtn = button(tr('Tutorial', 'Tutoriaali'), () => cb.ontutorial(), { cls: 'valikko-nappi' });
+    this.tutorialBtn.disabled = this.isBusy;
     const onlineBtn = button(tr('Online', 'Verkkopeli'), () => cb.ononline(), { cls: 'valikko-nappi' });
     const helpBtn = button(tr('How to play', 'Näin pelaat'), () => this.openModal('help', helpBtn), { cls: 'valikko-nappi' });
     const settingsBtn = button(tr('Settings', 'Asetukset'), () => this.openModal('settings', settingsBtn), { cls: 'valikko-nappi' });
@@ -415,6 +419,7 @@ export class StartMenu {
       menuRule(),
       h('nav', { class: 'paavalikko', 'aria-label': tr('Main menu', 'Päävalikko') },
         this.playBtn,
+        this.tutorialBtn,
         onlineBtn,
         helpBtn,
         settingsBtn,
@@ -652,6 +657,7 @@ export class StartMenu {
   busy(on: boolean): void {
     this.isBusy = on;
     this.start.disabled = on;
+    this.tutorialBtn.disabled = on;
     setText(this.start, on ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu'));
   }
 

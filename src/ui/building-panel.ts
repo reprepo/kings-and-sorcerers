@@ -1,7 +1,7 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, QUEUE_MAX, canRally, isBuildingUpgrade } from '../sim/data';
-import type { BuildingKind, BuildingView, Faction, GameView, ProductKind } from '../sim/types';
+import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import { productInfo, productsOf, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, productKey } from './hotkeys';
@@ -22,7 +22,10 @@ export interface BuildingState {
   problem(kind: ProductKind): Shortage | null;
   rallying: boolean;
   rallyLabel: string;
+  tutorial?: TutorialPermissions | null;
 }
+
+const FACTION_SPECIALS: ReadonlySet<ProductKind> = new Set(['giant', 'flyingWagon', 'spy', 'mole']);
 
 const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
   { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
@@ -139,7 +142,7 @@ export class BuildingPanel {
       setText(this.rallyStatus, s.rallyLabel);
     }
 
-    const kinds = productsOf(b.kind, s.town.faction);
+    const kinds = productsOf(b.kind, s.town.faction).filter((k) => !s.tutorial || !FACTION_SPECIALS.has(k));
     show(this.making, ready && kinds.length > 0);
     const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
     show(this.note, ready && note !== '');

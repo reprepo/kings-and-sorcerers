@@ -5,7 +5,7 @@ import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
 import { Renderer } from '../render/renderer';
-import { createGame, createMatch } from '../sim/game';
+import { createGame, createMatch, createTutorial } from '../sim/game';
 import { MAP_SIZES, type ClimatePace, type Faction, type Game, type MapSizeKey, type Season } from '../sim/types';
 import { OnlineMenu } from './lobby';
 import { randomSeed } from './logic';
@@ -66,6 +66,7 @@ export class App {
         this.settings.seasons, this.settings.dayNight,
         this.settings.startSeason, this.settings.startNight, this.settings.climatePace,
       ),
+      ontutorial: () => void this.startTutorial(),
       ononline: () => this.openOnline(''),
       onNextScene: () => this.showcase.next(),
       onViewChange: (open) => this.showcase.setFraming(open ? 'center' : 'menu'),
@@ -135,6 +136,32 @@ export class App {
         fresh: () => void this.start('', faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace),
         quit: () => this.quit(),
       }, this.audio, make), renderer);
+      this.menu.busy(false);
+    } catch (e) {
+      console.error(e);
+      this.quit();
+      this.menu.fail(noWebGl());
+    }
+  }
+
+  private async startTutorial(): Promise<void> {
+    this.menu.busy(true);
+    try {
+      const renderer = await this.renderer;
+      await new Promise((r) => setTimeout(r, 20));
+      this.showcase.stop();
+      this.close();
+      const faction = this.settings.faction;
+      this.show(new Match('TUTORIAL', faction, this.settings.speed, renderer, this.host, {
+        speed: (v) => this.setSpeed(v),
+        audio: this.settings,
+        setAudio: (p) => this.setAudio(p),
+        language: this.settings.language,
+        setLanguage: (l) => this.setLanguage(l),
+        restart: () => void this.startTutorial(),
+        fresh: () => void this.startTutorial(),
+        quit: () => this.quit(),
+      }, this.audio, (_seed, f) => createTutorial(f)), renderer);
       this.menu.busy(false);
     } catch (e) {
       console.error(e);

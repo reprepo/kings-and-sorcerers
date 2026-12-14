@@ -1,7 +1,7 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS } from '../sim/data';
-import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, UnitKind, UpgradeKind } from '../sim/types';
+import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
 import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
@@ -81,6 +81,7 @@ export interface PanelState {
   soldiers: number;
   idleScouts: number;
   idleWorkers: number;
+  tutorial?: TutorialPermissions | null;
 }
 
 const switchText = (s: Switch): string => {
@@ -300,7 +301,7 @@ export class Panel {
     setText(this.title, s.total > 1
       ? (fi ? `${s.total} valittuna` : `${s.total} selected`)
       : s.thralls.length ? `${tr('Controlled', 'Hallittu')} ${name}` : cap(name));
-    this.magic.update({ units, own: state.own, tick: state.tick, casting: state.casting });
+    this.magic.update({ units, own: state.own, tick: state.tick, casting: state.casting, tutorial: state.tutorial });
     const veiled = units.filter((u) => u.hidden);
     show(this.hidden, veiled.length > 0);
     if (veiled.length) {
@@ -356,10 +357,12 @@ export class Panel {
         ? tr('Order on the way', 'Käsky matkalla')
         : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));
 
+    const tut = state.tutorial ?? null;
     const builders = units.every((u) => isBuilder(u.kind) && !u.thrall);
     const gather = builders && units.some((u) => u.kind === 'worker');
     const fighters = s.armed > 0 && !gather; // kuningas työläisten kanssa on rakentamassa, ei taistelemassa
-    show(this.combat, fighters);
+    show(this.combat, fighters && (!tut || tut.commands.stance || tut.commands.strength || tut.commands.fight));
+    show(this.queryBtn, !tut || tut.commands.query);
     const soloKind = s.kinds.length === 1 && !s.thralls.length ? s.kinds[0]!.kind : null;
     show(this.note, soloKind !== null && NOTED.includes(soloKind));
     setText(this.note, soloKind ? UNIT_HELP[soloKind] + (MORE[soloKind] ?? '') : '');
@@ -391,17 +394,19 @@ export class Panel {
     setButtonLabel(this.aims.attack, attackLabel, COMBAT_KEYS.attack);
     setAttr(this.aims.attack, 'title', attackTitle);
     for (const [k, b] of Object.entries(this.aims)) {
-      show(b, k === 'move' || k === 'follow' || fighters);
+      const allowed = !tut || (k === 'move' ? tut.commands.move : k === 'follow' ? tut.commands.follow : k === 'attack' ? tut.commands.attack : tut.commands.fight);
+      show(b, allowed && (k === 'move' || k === 'follow' || fighters));
       setAttr(b, 'aria-pressed', String(aim === k));
     }
-    for (const b of this.gathers) show(b, gather);
-    show(this.assistBtn, state.hasSite && units.some((u) => u.job !== 'build'));
-    show(this.repairBtn, state.hasDamage || state.repairing);
+    for (const b of this.gathers) show(b, gather && (!tut || tut.commands.gather));
+    show(this.assistBtn, state.hasSite && units.some((u) => u.job !== 'build') && (!tut || tut.commands.assist));
+    show(this.repairBtn, (state.hasDamage || state.repairing) && (!tut || tut.commands.repair));
     setAttr(this.repairBtn, 'aria-pressed', String(state.repairing));
     show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden));
+    show(this.home, !tut || tut.commands.returnHome);
     setSwitch(this.home, this.homeState, s.returnHome);
     this.updateBuild(state);
-    if (!fighters) return;
+    if (!fighters || (tut && !tut.commands.stance && !tut.commands.strength && !tut.commands.fight)) return;
 
     for (const [st, b] of this.stance) {
       const v = s.stance[st];
@@ -422,16 +427,29 @@ export class Panel {
   }
 
   private updateBuild(state: PanelState): void {
-    const options = buildOptions(state.units);
+    const tut = state.tutorial ?? null;
+    const rawOptions = buildOptions(state.units);
+    const options = tut ? rawOptions.filter((k) => tut.buildings.includes(k)) : rawOptions;
     show(this.buildBox, options.length > 0);
     if (!options.length) return;
     // Uusi sijoittaminen avaa oman välilehtensä, mutta pelaaja saa katsella muitakin.
     if (state.placing && state.placing !== this.lastPlacing) this.tab = BUILD_GROUPS.findIndex((g) => g.kinds.includes(state.placing!));
     this.lastPlacing = state.placing;
-    const grouped = options.length > 1; // kuningas rakentaa vain päärakennuksen
+    const openTabs = BUILD_GROUPS.map((g, i) => ({ i, any: g.kinds.some((k) => options.includes(k)) }));
+    if (tut && !openTabs[this.tab]?.any) {
+      const firstOpen = openTabs.find((t) => t.any);
+      if (firstOpen) this.tab = firstOpen.i;
+    }
+    const visibleTabs = tut ? openTabs.filter((t) => t.any).length : BUILD_GROUPS.length;
+    const grouped = options.length > 1 && visibleTabs > 1; // kuningas tai vain yhden välilehden tutoriaalivaihe
     show(this.tabRow, grouped);
-    this.tabs.forEach((t, i) => setAttr(t, 'aria-pressed', String(i === this.tab)));
-    const kinds = grouped ? BUILD_GROUPS[this.tab]!.kinds.filter((k) => options.includes(k)) : options;
+    this.tabs.forEach((t, i) => {
+      show(t, !tut || openTabs[i]!.any);
+      setAttr(t, 'aria-pressed', String(i === this.tab));
+    });
+    const kinds = grouped
+      ? BUILD_GROUPS[this.tab]!.kinds.filter((k) => options.includes(k))
+      : options;
     this.shop.update(new Map(kinds.map((k): [BuildingKind, Offer] =>
       [k, { cost: BUILDINGS[k].cost, problem: state.buildProblem(k), pressed: state.placing === k }])));
     this.buildBox.classList.toggle('yksi', !grouped); // tavoiteruutu neuvoo jo päärakennuksen

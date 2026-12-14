@@ -6,9 +6,10 @@ import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } f
 import { lieEntriesOf } from './envoy';
 import { release } from './magic';
 import { createScenario, practice, type Scenario } from './scenario';
+import { createTutorialDirector, TUTORIAL_SEED } from './tutorial';
 import type { ClimateOptions } from './climate';
 import { stepScenario } from './sim';
-import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type Vec } from './types';
+import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialUiEvent, type Vec } from './types';
 import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
@@ -21,6 +22,76 @@ export const createGame = (
 
 export function createMatch(setup: MatchSetup): MatchHandle {
   return buildMatch(setup).match;
+}
+
+/** Yhtenäinen interaktiivinen tutoriaaliottelu. */
+export function createTutorial(faction: Faction = 'brute'): TutorialGame {
+  const { scenario: s, director } = createTutorialDirector(faction);
+  let version = 0;
+  const dirty = (): number => ++version;
+  const match: MatchHandle & { over: boolean } = {
+    over: false,
+    get tick() { return s.world.tick; },
+    step(): void {
+      if (match.over) return;
+      match.over = stepScenario(s);
+      if (!match.over) {
+        director.afterStep();
+        if (s.world.players[0]!.belief) {
+          syncHoldings(s.world, s.world.players[0]!.belief);
+        }
+      }
+      dirty();
+    },
+    resign(id: PlayerId): void {
+      const p = s.world.players[id];
+      if (p) { p.king.hp = 0; p.king.dead = true; }
+    },
+    seat(): Game { return base; },
+  };
+  const base = createSeat(TUTORIAL_SEED, s, match, 0, true, () => version, dirty);
+  return {
+    ...base,
+    command(spec: CommandSpec): void {
+      if (!director.onCommand(spec)) return;
+      base.command(spec);
+      dirty();
+    },
+    canTrain(buildingId: number, kind: ProductKind): TrainResult {
+      if (!director.onTrain(kind)) return 'notPossible';
+      return base.canTrain(buildingId, kind);
+    },
+    train(buildingId: number, kind: ProductKind): TrainResult {
+      if (!director.onTrain(kind)) return 'notPossible';
+      const res = base.train(buildingId, kind);
+      dirty();
+      return res;
+    },
+    release(unitId: number): void {
+      if (!director.onRelease(unitId)) return;
+      base.release(unitId);
+      dirty();
+    },
+    forgeSketch(unitId: number, edits: MapEdit[]): ForgeResult {
+      if (!director.state().permissions.commands.forgeSketch) return 'notPossible';
+      const res = base.forgeSketch(unitId, edits);
+      if (res === 'ok' && edits.length > 0) director.onForgeSketch();
+      dirty();
+      return res;
+    },
+    forgeLetter(unitId: number, letter: Letter): ForgeResult {
+      if (!director.state().permissions.commands.forgeLetter) return 'notPossible';
+      const res = base.forgeLetter(unitId, letter);
+      if (res === 'ok') director.onForgeLetter();
+      dirty();
+      return res;
+    },
+    tutorialState: () => director.state(),
+    notifyTutorial(event: TutorialUiEvent): void {
+      director.notify(event);
+      dirty();
+    },
+  };
 }
 
 /** Taustaesittelyyn tarkoitettu ottelu, josta saa myös kaikkinäkevän live-näkymän. */
