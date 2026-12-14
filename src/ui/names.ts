@@ -115,6 +115,17 @@ export const productHelp = (k: ProductKind): string =>
 export const SPELL_NAMES: Record<SpellKind, string> = localizedRecord(SPELL_NAMES_EN, SPELL_NAMES_FI);
 
 export const FACTION_NAMES: Record<Faction, string> = FACTION_NAMES_COMMON;
+
+const FACTION_HELP_EN: Record<Faction, string> = {
+  brute: 'Strong and expensive units. Special units: giant and flying wagon.',
+  noble: 'Cheap and weaker units. Special units: spy and M.O.L.E.',
+};
+const FACTION_HELP_FI: Record<Faction, string> = {
+  brute: 'Voimakkaat ja kalliit joukot. Erikoisjoukot: jätti ja lentävä vaunu.',
+  noble: 'Halvat ja heikommat joukot. Erikoisjoukot: vakooja ja M.O.L.E.',
+};
+export const FACTION_HELP: Record<Faction, string> = localizedRecord(FACTION_HELP_EN, FACTION_HELP_FI);
+
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 
 export const percent = (a: number, b: number): number => (b > 0 ? Math.max(a > 0 ? 1 : 0, Math.round((100 * a) / b)) : 0);

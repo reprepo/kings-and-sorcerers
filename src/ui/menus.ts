@@ -676,8 +676,6 @@ export class PauseMenu {
 
   constructor(
     private seed: string,
-    private faction: Faction,
-    private enemy: Faction,
     audio: AudioSettings,
     language: Lang,
     private act: {
@@ -695,7 +693,6 @@ export class PauseMenu {
   }
 
   private build(): void {
-    const fi = getLang() === 'fi';
     setAttr(this.el, 'aria-label', tr('Paused', 'Tauko'));
     this.first = button(tr('Resume', 'Jatka'), this.act.resume, { key: 'Esc', cls: 'paanappi' });
     this.picker = new SpeedPicker((v) => this.act.speed(v));
@@ -713,9 +710,6 @@ export class PauseMenu {
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.picker.el,
           h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
           h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
-          fi
-            ? h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[this.faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[this.enemy]))
-            : h('p', {}, 'Your faction is ', h('strong', {}, FACTION_NAMES[this.faction]), ', enemy is ', h('strong', {}, FACTION_NAMES[this.enemy])),
           h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
           button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
           button(tr('Quit match', 'Lopeta ottelu'), this.act.quit), shortcuts()),

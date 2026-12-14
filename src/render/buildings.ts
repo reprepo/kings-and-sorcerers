@@ -166,8 +166,8 @@ export class House {
     this.top = topOf(b.kind, stage);
     this.shade = share;
     this.body.alpha = share; this.body.visible = share > 0 && e.mode !== 'chart';
-    // Näkyvän vihollisen mustekuva on kartan oma merkintä. Liittolaisen rakennus näkyy vain valossa.
-    this.ink.alpha = 1 - share; this.ink.visible = share < 1 && e.mode !== 'enemy' && e.mode !== 'ally';
+    // Näkyvän vihollisen mustekuva on kartan oma merkintä. Omat ja liittolaisen rakennukset näkyvät myös pimeässä musteena.
+    this.ink.alpha = 1 - share; this.ink.visible = share < 1 && e.mode !== 'enemy';
     for (const s of this.stubs) { const own = s.label === 'ink' ? this.ink : this.body; s.alpha = own.alpha; s.visible = own.visible; }
     const base = this.base, pop = (now - this.stageBorn) / 320, hit = (now - this.hurt) / 170;
     const grow = pop < 1 ? 1 - 0.16 * (1 - pop) * Math.cos(pop * 7) : 1;
@@ -430,7 +430,7 @@ export class BuildingLayer {
     else {
       const ownColor = view.ffa ? view.playerColor : undefined;
       for (const b of view.buildings) show(`o${b.id}`, b, 'own', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }), view.faction, ownColor);
-      for (const b of view.allyBuildings) show(`a${b.id}`, { ...b, builders: 0, queue: [] }, 'ally', false, 1, b.faction);
+      for (const b of view.allyBuildings) show(`a${b.id}`, { ...b, builders: 0, queue: [] }, 'ally', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }), b.faction);
       const seen = new Map<number, number>();
       for (const b of view.enemyBuildings) {
         // Riittää, että jokin kulma on valossa.
@@ -449,7 +449,7 @@ export class BuildingLayer {
     for (const [key, h] of this.houses) {
       if (keep.has(key)) continue;
       // Kartan merkintä ja näkyvistä jäänyt vihollisen rakennus katoavat ilman romahdusta.
-      const fell = h.e.mode === 'own' || (h.e.mode === 'enemy' && lit(light, h.c) > 0.9);
+      const fell = h.e.mode === 'own' || h.e.mode === 'ally' || (h.e.mode === 'enemy' && lit(light, h.c) > 0.9);
       if (!fell || !h.root.visible || !h.collapse(now)) { h.root.destroy({ children: true }); this.houses.delete(key); }
     }
     const mineMap = new Map<number, MineView>(view.mines.map((m) => [m.tile, m]));

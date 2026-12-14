@@ -32,6 +32,9 @@ export interface GameMap {
 }
 
 const BASE_CLEAR = 11;
+const ALLY_BASE_MIN = 16;          // liittolaisten välinen vähimmäisetäisyys 'sides'-tilassa
+const ALLY_BASE_MAX = 22;          // liittolaisten välinen enimmäisetäisyys 'sides'-tilassa
+const TEAM_ENEMY_GAP = 26;         // tiimien välinen vähimmäisetäisyys 'sides'-tilassa
 const SITE_CLEAR = 5;
 const MAX_ATTEMPTS = 100;
 const MOUNTAIN_SHARE = 0.18; // osuudet maasta ennen aukeita ja polkuja
@@ -1095,6 +1098,7 @@ function assignBases(
   teams: boolean,
   teamSpawn: TeamSpawnMode,
   count: number,
+  centerPt: Vec | null,
 ): { bases: Vec[]; compId: Int32Array } | null {
   const N2 = N * N, scale = N / 96;
   const compId = new Int32Array(N2).fill(-1);
@@ -1139,42 +1143,104 @@ function assignBases(
     return { bases: shuffled.slice(0, count).map((x) => x.base), compId };
   }
 
-  if (dryAnchors.length < 4) return null;
-
   if (teamSpawn === 'random') {
+    if (dryAnchors.length < 4) return null;
     const shuffled = shuffle(rng, dryAnchors);
     return { bases: shuffled.slice(0, 4).map((x) => x.base), compId };
   }
 
-  // 2 vs. 2 'sides': kaksi liittolaista samaan maakomponenttiin, viholliset toiseen.
-  const byComp = new Map<number, Vec[]>();
+  // 2 vs. 2 'sides': liittolaiset vierekkäin (16–22 ruutua) samaan maakomponenttiin, viholliset toiseen.
+  if (dryAnchors.length < 2) return null;
+  const bridgePts: Vec[] = [];
+  for (const arm of network.arms) {
+    for (const t of arm.siteTargets) bridgePts.push(arm.pts[sampleIndexAt(arm.s, t.s)]);
+  }
+
+  const pickPartner = (
+    primary: Vec,
+    comp: number,
+    enemies: readonly Vec[],
+    sideCheck?: (p: Vec) => boolean,
+  ): Vec | null => {
+    const preferred: Vec[] = [];
+    const fallback: Vec[] = [];
+    const x0 = Math.max(Math.ceil(minEdge - 0.5), Math.floor(primary.x - ALLY_BASE_MAX - 1));
+    const x1 = Math.min(Math.floor(N - minEdge - 0.5), Math.ceil(primary.x + ALLY_BASE_MAX + 1));
+    const y0 = Math.max(Math.ceil(minEdge - 0.5), Math.floor(primary.y - ALLY_BASE_MAX - 1));
+    const y1 = Math.min(Math.floor(N - minEdge - 0.5), Math.ceil(primary.y + ALLY_BASE_MAX + 1));
+    for (let ty = y0; ty <= y1; ty++) {
+      const py = ty + 0.5;
+      for (let tx = x0; tx <= x1; tx++) {
+        const px = tx + 0.5;
+        const d = dist(px, py, primary.x, primary.y);
+        if (d < ALLY_BASE_MIN || d > ALLY_BASE_MAX) continue;
+        const t = idx(tx, ty, N);
+        if (compId[t] !== comp) continue;
+        const rd = riverDist[t];
+        if (rd < BASE_CLEAR + 1) continue;
+        const p: Vec = { x: px, y: py };
+        if (sideCheck && !sideCheck(p)) continue;
+        if (centerPt && dist(px, py, centerPt.x, centerPt.y) < BASE_CLEAR + 10) continue;
+        if (network.whirlpools.some((wp) => dist(px, py, wp.x, wp.y) <= wp.r + BASE_CLEAR + 3)) continue;
+        if (enemies.some((e) => dist(px, py, e.x, e.y) < TEAM_ENEMY_GAP)) continue;
+        if (rd >= BASE_CLEAR + 3 && bridgePts.every((bp) => dist(px, py, bp.x, bp.y) >= BASE_CLEAR + 5.5)) {
+          preferred.push(p);
+        } else {
+          fallback.push(p);
+        }
+      }
+    }
+    if (preferred.length > 0) return rng.pick(preferred);
+    if (fallback.length > 0) return rng.pick(fallback);
+    return null;
+  };
+
+  const pickTeamPair = (
+    candidates: readonly { base: Vec; comp: number }[],
+    enemies: readonly Vec[],
+    sideCheck?: (p: Vec) => boolean,
+  ): [Vec, Vec] | null => {
+    for (const c of shuffle(rng, candidates)) {
+      if (enemies.some((e) => dist(c.base.x, c.base.y, e.x, e.y) < TEAM_ENEMY_GAP)) continue;
+      const partner = pickPartner(c.base, c.comp, enemies, sideCheck);
+      if (partner) return rng.next() < 0.5 ? [c.base, partner] : [partner, c.base];
+    }
+    return null;
+  };
+
+  const byComp = new Map<number, { base: Vec; comp: number }[]>();
   for (const d of dryAnchors) {
     const list = byComp.get(d.comp);
-    if (list) list.push(d.base); else byComp.set(d.comp, [d.base]);
+    if (list) list.push(d); else byComp.set(d.comp, [d]);
   }
-  const eligible = [...byComp.values()].filter((list) => list.length >= 2);
-  if (eligible.length >= 2) {
-    const chosen = shuffle(rng, eligible);
-    const side0 = shuffle(rng, chosen[0]).slice(0, 2);
-    const side1 = shuffle(rng, chosen[1]).slice(0, 2);
-    return { bases: [side0[0], side0[1], side1[0], side1[1]], compId };
+  const bigComps = [...byComp.values()].filter((list) => list.length >= 2);
+  const compGroups = bigComps.length >= 2 ? bigComps : [...byComp.values()];
+  if (compGroups.length >= 2) {
+    const shuffledComps = shuffle(rng, compGroups);
+    for (let i = 0; i < shuffledComps.length; i++) {
+      const pair0 = pickTeamPair(shuffledComps[i], []);
+      if (!pair0) continue;
+      for (let j = i + 1; j < shuffledComps.length; j++) {
+        const pair1 = pickTeamPair(shuffledComps[j], pair0);
+        if (pair1) return { bases: [pair0[0], pair0[1], pair1[0], pair1[1]], compId };
+      }
+    }
   }
 
   // Yhtenäinen maa (esim. pyörrekartta): jaetaan ankkurit pääjoen puolitasoihin.
-  if (eligible.length === 1 && network.splitAxis) {
+  if (byComp.size === 1 && network.splitAxis) {
     const { origin, dir } = network.splitAxis;
     const nx = -dir.y, ny = dir.x;
-    const left: Vec[] = [], right: Vec[] = [];
-    for (const d of dryAnchors) {
-      const side = (d.base.x - origin.x) * nx + (d.base.y - origin.y) * ny;
-      if (side < -3) left.push(d.base);
-      else if (side > 3) right.push(d.base);
-    }
-    if (left.length >= 2 && right.length >= 2) {
-      const l = shuffle(rng, left).slice(0, 2);
-      const r = shuffle(rng, right).slice(0, 2);
-      const bases = rng.next() < 0.5 ? [l[0], l[1], r[0], r[1]] : [r[0], r[1], l[0], l[1]];
-      return { bases, compId };
+    const sideOfPt = (p: Vec): number => (p.x - origin.x) * nx + (p.y - origin.y) * ny;
+    const left = dryAnchors.filter((d) => sideOfPt(d.base) < -3);
+    const right = dryAnchors.filter((d) => sideOfPt(d.base) > 3);
+    if (left.length >= 1 && right.length >= 1) {
+      const l = pickTeamPair(left, [], (p) => sideOfPt(p) < -3);
+      const r = l ? pickTeamPair(right, l, (p) => sideOfPt(p) > 3) : null;
+      if (l && r) {
+        const bases = rng.next() < 0.5 ? [l[0], l[1], r[0], r[1]] : [r[0], r[1], l[0], l[1]];
+        return { bases, compId };
+      }
     }
   }
 
@@ -1358,7 +1424,7 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, co
     }
   }
 
-  const assigned = assignBases(rng, terrain, riverDist, network, anchors, N, teams, teamSpawn, count);
+  const assigned = assignBases(rng, terrain, riverDist, network, anchors, N, teams, teamSpawn, count, centerPt);
   if (!assigned) return null;
   const { bases, compId } = assigned;
 
@@ -1469,7 +1535,7 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, co
     let dx = MID - b.x, dy = MID - b.y;
     const l = Math.sqrt(dx * dx + dy * dy) || 1;
     dx /= l; dy /= l;
-    const m = homeMineSafe(rng, terrain, b, dx, dy, ends, mines, N);
+    const m = homeMineSafe(rng, terrain, b, dx, dy, bases, ends, mines, N);
     if (!m) return null;
     mines.push(m);
     putMine(terrain, m, N);
@@ -1548,9 +1614,16 @@ const putMine = (terrain: Uint8Array, m: MineSpec, N: number): void => {
 /** Kotikaivos, joka pysyy varmasti kartan sisällä, kuivalla maalla ja erossa siltojen päistä. */
 function homeMineSafe(
   rng: Rng, terrain: Uint8Array, base: Vec, ux: number, uy: number,
-  ends: readonly Vec[], existing: readonly Vec[], N: number,
+  allBases: readonly Vec[], ends: readonly Vec[], existing: readonly Vec[], N: number,
 ): Vec | null {
   const bx = Math.floor(base.x), by = Math.floor(base.y);
+  const closeAlly = allBases.find((o) => o !== base && dist(o.x, o.y, base.x, base.y) < 24) ?? null;
+  let ax = 0, ay = 0;
+  if (closeAlly) {
+    const al = dist(closeAlly.x, closeAlly.y, base.x, base.y) || 1;
+    ax = (closeAlly.x - base.x) / al;
+    ay = (closeAlly.y - base.y) / al;
+  }
   const preferred: Vec[] = [];
   const fallback: Vec[] = [];
   for (let y = Math.max(2, by - 8); y <= Math.min(N - 4, by + 7); y++) {
@@ -1558,6 +1631,7 @@ function homeMineSafe(
       const cx = x + 1, cy = y + 1;
       const dx = cx - base.x, dy = cy - base.y, d = Math.sqrt(dx * dx + dy * dy);
       if (d < HOME_MINE[0] || d > HOME_MINE[1]) continue;
+      if (closeAlly && dist(closeAlly.x, closeAlly.y, cx, cy) < 8) continue;
       if (ends.some((e) => dist(e.x, e.y, cx, cy) <= SITE_CLEAR + 2.2)) continue;
       if (existing.some((o) => dist(o.x, o.y, x, y) < MINE_GAP)) continue;
       let dry = true;
@@ -1565,7 +1639,9 @@ function homeMineSafe(
         if (!inMap(x + ox, y + oy, N) || terrain[idx(x + ox, y + oy, N)] !== T.GRASS) dry = false;
       }
       if (!dry) continue;
-      if ((dx * ux + dy * uy) / d < 0.25) preferred.push({ x, y });
+      const awayCenter = (dx * ux + dy * uy) / d < 0.25;
+      const awayAlly = !closeAlly || (dx * ax + dy * ay) / d < 0.35;
+      if (awayCenter && awayAlly) preferred.push({ x, y });
       else fallback.push({ x, y });
     }
   }

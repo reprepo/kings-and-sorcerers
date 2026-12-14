@@ -4,7 +4,7 @@ import { formatLogMsg, type LogMsg } from '../i18n';
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { emptyChart, mergeChart } from './chart';
 import { buildingLight, commandRadius, unitSight } from './climate';
-import { BUILDINGS, MINE_WORKERS, SPELLS, TRAINING, isBuildingUpgrade, isMain, satisfiesBuilding } from './data';
+import { BUILDINGS, MINE_WORKERS, SPELLS, TRAINING, isBuildingUpgrade, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
@@ -14,7 +14,7 @@ import { findPath } from './path';
 import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
-  ALLY_LINK_RADIUS, DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
+  DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
   type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type IceBreakView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
   type PlayerId, type QueueStep, type Resources, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
@@ -529,23 +529,12 @@ export function observeOwn(w: World, b: Belief): void {
   lightTerrain(w, b);
 }
 
-/** Pisteet, joista pelaajan liittolaisyhteys lasketaan: elävät komentajat ja valmiit päärakennukset. */
-function linkPoints(w: World, id: PlayerId): Vec[] {
-  const out: Vec[] = [];
-  for (const u of w.units) if (u.owner === id && !u.dead && isChief(u.kind)) out.push(u);
-  for (const o of w.buildings) if (o.owner === id && o.done && isMain(o.kind)) out.push(centreOf(o));
-  return out;
+/** Ovatko kaksi samalla puolella pelaavaa elävää liittolaista yhteydessä (aina, kun molemmat ovat elossa). */
+export function areAlliesLinked(_w: World, a: Player, b: Player): boolean {
+  return a.id !== b.id && a.team === b.team && !a.king.dead && !b.king.dead;
 }
 
-/** Ovatko kaksi samalla puolella pelaavaa elävää liittolaista yhteydessä (<= ALLY_LINK_RADIUS). */
-export function areAlliesLinked(w: World, a: Player, b: Player): boolean {
-  if (a.id === b.id || a.team !== b.team || a.king.dead || b.king.dead) return false;
-  const pa = linkPoints(w, a.id), pb = linkPoints(w, b.id);
-  for (const x of pa) for (const y of pb) if (dist(x, y) <= ALLY_LINK_RADIUS) return true;
-  return false;
-}
-
-/** Yhdistää liittolaisten valot, maaston ja kartat, kun he ovat yhteydessä. */
+/** Yhdistää elävien liittolaisten valot, maaston ja kartat joka askeleella. */
 export function linkAllies(w: World): void {
   for (let i = 0; i < w.players.length; i++) {
     const a = w.players[i];
@@ -557,13 +546,16 @@ export function linkAllies(w: World): void {
       if (!areAlliesLinked(w, a, b)) { ba.allyChartVer = -1; bb.allyChartVer = -1; continue; }
       ba.allyLinked = true;
       bb.allyLinked = true;
-      // Kartat yhdistyvät kumpaankin suuntaan, kun yhteys alkaa tai jommankumman kartta muuttuu.
+      // Kartat yhdistyvät kumpaankin suuntaan heti alusta alkaen ja aina, kun jommankumman kartta muuttuu.
       if (ba.allyChartVer !== bb.chartVersion || bb.allyChartVer !== ba.chartVersion) {
+        const ground = w.ground[a.team];
         const ga = mergeChart(ba.chart, bb.chart);
-        for (const t of a.ours) ba.chart.terrain[t] = w.ground[a.team][t];
+        for (const t of a.ours) ba.chart.terrain[t] = ground[t];
+        for (const t of b.ours) ba.chart.terrain[t] = ground[t];
         if (ga.changed) ba.chartVersion++;
         const gb = mergeChart(bb.chart, ba.chart);
-        for (const t of b.ours) bb.chart.terrain[t] = w.ground[b.team][t];
+        for (const t of b.ours) bb.chart.terrain[t] = ground[t];
+        for (const t of a.ours) bb.chart.terrain[t] = ground[t];
         if (gb.changed) bb.chartVersion++;
         ba.allyChartVer = bb.chartVersion;
         bb.allyChartVer = ba.chartVersion;
@@ -687,12 +679,13 @@ export function freezeBelief(w: World, fallen: Player): void {
   say(w, b, { k: 'kingFellEliminated' }, 'bad', fallen.king);
 }
 
-/** Omat rakennukset ja niiden jättämät tyhjät paikat ovat aina pelaajan kartalla oikein. */
+/** Omat ja liittolaisen rakennukset sekä niiden jättämät tyhjät paikat ovat aina pelaajan kartalla oikein. */
 function drawOwnBuildings(w: World, b: Belief): void {
   const ground = groundOf(w, b);
+  const team = w.players[b.me].team;
   let news = false;
   for (const { tile, owner } of w.changed) {
-    if (owner !== b.me) continue;
+    if (owner === null || w.players[owner].team !== team) continue;
     b.chart.terrain[tile] = b.liveTerrain[tile] = ground[tile];
     b.chart.seenAt[tile] = w.tick;
     news = true;
@@ -781,8 +774,10 @@ function collectSketches(w: World, b: Belief): void {
     const got = mergeChart(b.chart, u.sketch), fake = forgeryOf(w, u.sketch);
     if (fake) {
       fake.delivered = true;
-      // Omista rakennuksistaan pelaaja tietää itse, joten niiden päälle ei voi valehdella.
-      for (const t of w.players[b.me].ours) b.chart.terrain[t] = groundOf(w, b)[t];
+      // Omista ja liittolaisen rakennuksista tiedetään itse, joten niiden päälle ei voi valehdella.
+      const team = w.players[b.me].team;
+      const ground = groundOf(w, b);
+      for (const p of w.players) if (p.team === team) for (const t of p.ours) b.chart.terrain[t] = ground[t];
     }
     u.sketch = emptyChart(w.mapSize);
     u.safe = false;
@@ -892,7 +887,7 @@ function seeEnemies(w: World, b: Belief): void {
   }
 }
 
-/** Liittolaisen joukot ja rakennukset, jotka ovat valossa (yhteydessä myös liittolaisen valoissa). */
+/** Liittolaisen joukot ja kaikki liittolaisen rakennukset (liittolaiset näkevät aina toisensa ja alueensa). */
 function seeAllies(w: World, b: Belief): void {
   const { team } = w.players[b.me], lit = (p: Vec): boolean => isLit(b, p);
   b.allyUnits = [];
@@ -911,8 +906,8 @@ function seeAllies(w: World, b: Belief): void {
     });
   }
   for (const o of w.buildings) {
-    if (o.owner === b.me || o.team !== team || outside(o.x, o.y, o.size)) continue;
-    if (!b.lights.some((l) => rectDist(l, o) <= l.r)) continue;
+    if (o.owner === b.me || o.team !== team) continue;
+    if (!b.allyLinked && (outside(o.x, o.y, o.size) || !b.lights.some((l) => rectDist(l, o) <= l.r))) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
     b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction });
   }

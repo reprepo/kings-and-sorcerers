@@ -2,15 +2,16 @@
 import type { AudioSettings } from '../audio/engine';
 import { formatLogMsg, getLang, LANGUAGES, tr, type Lang } from '../i18n';
 import { SPECTATOR_MODES } from '../net/protocol';
-import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type GameView, type LogEntry, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
+import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type Faction, type GameView, type LogEntry, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { ClimateWidget } from './climate-hud';
 import { button, h, setAttr, setText, show } from './dom';
 import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
-import { icon } from './icons';
+import { icon, unitPicture } from './icons';
 import { formatTime } from './logic';
+import { FACTION_HELP, FACTION_NAMES } from './names';
 import { SPECTATOR_MODE_NAMES } from './online';
 import { SPEEDS } from './settings';
 
@@ -51,7 +52,75 @@ export class LanguagePicker {
   focus(v: Lang): void { this.buttons.get(v)?.focus(); }
 }
 
+/** Yläpalkin vasemman reunan puolipainike: oman kuninkaan kuvake, nimi sekä hoverilla/klikillä avautuva kuvaus. */
+export class HudFactionControl {
+  readonly el: HTMLElement;
+  private btn: HTMLButtonElement;
+  private popover: HTMLElement;
+  private heading = h('span', { class: 'otsake' });
+  private desc = h('p');
+  private pinned = false;
+  private hovered = false;
+  private off = new AbortController();
+
+  constructor(private faction: Faction) {
+    const pic = unitPicture('commander', faction);
+    this.btn = h('button', {
+      type: 'button',
+      class: 'puolinappi',
+      'aria-expanded': 'false',
+      onclick: () => {
+        if (this.pinned) { this.pinned = false; this.hovered = false; }
+        else this.pinned = true;
+        this.sync();
+      },
+    }, ...(pic ? [pic] : []), h('span', { class: 'puolinimi' }, FACTION_NAMES[faction]));
+    this.popover = h('div', { class: 'pergamentti puolikuvaus', role: 'note', hidden: true },
+      h('div', { class: 'puolikuvaus-otsikko' }, h('strong', {}, FACTION_NAMES[faction]), this.heading),
+      this.desc,
+    );
+    this.el = h('div', { class: 'hud-puoli' }, this.btn, this.popover);
+
+    const o = { signal: this.off.signal };
+    this.el.addEventListener('mouseenter', () => { this.hovered = true; this.sync(); }, o);
+    this.el.addEventListener('mouseleave', () => { this.hovered = false; this.sync(); }, o);
+    addEventListener('pointerdown', (e) => {
+      if ((this.pinned || this.hovered) && e.target instanceof Node && !this.el.contains(e.target)) {
+        this.pinned = false;
+        this.hovered = false;
+        this.sync();
+      }
+    }, o);
+    addEventListener('keydown', (e) => {
+      if ((this.pinned || this.hovered) && e.key === 'Escape') {
+        this.pinned = false;
+        this.hovered = false;
+        this.sync();
+      }
+    }, o);
+    this.retranslate();
+  }
+
+  private sync(): void {
+    const open = this.pinned || this.hovered;
+    show(this.popover, open);
+    setAttr(this.btn, 'aria-expanded', String(open));
+  }
+
+  retranslate(): void {
+    const name = FACTION_NAMES[this.faction];
+    setAttr(this.btn, 'aria-label', getLang() === 'fi' ? `Puolesi: ${name}` : `Your faction: ${name}`);
+    setText(this.heading, tr('Your faction', 'Puolesi'));
+    setText(this.desc, FACTION_HELP[this.faction]);
+  }
+
+  destroy(): void {
+    this.off.abort();
+  }
+}
+
 export interface HudActions {
+  faction: Faction;
   speed(v: number): void;
   pause(): void;
   menu(): void;
@@ -97,6 +166,7 @@ export class Hud {
   private menuBtn: HTMLButtonElement;
   private quitBtn: HTMLButtonElement;
   private speed: SpeedPicker;
+  private factionControl: HudFactionControl;
   private audioControl: HudAudioControl;
   private lastAudio: AudioSettings;
   private varatBox: HTMLElement;
@@ -137,6 +207,7 @@ export class Hud {
     this.donateWood = button('', () => act.donate?.('wood'));
     this.allyBox = h('div', { class: 'liittolainen', hidden: true }, this.allyText, this.donateGold, this.donateWood);
     this.speed = new SpeedPicker((v) => act.speed(v));
+    this.factionControl = new HudFactionControl(act.faction);
     this.audioControl = new HudAudioControl(this.lastAudio, (p) => act.setAudio(p));
     const stock = (k: Lack): HTMLElement => h('span', { class: 'vara' }, icon(k), this.stocks[k]);
     this.stockEls = { gold: stock('gold'), wood: stock('wood'), food: stock('food') };
@@ -144,7 +215,7 @@ export class Hud {
     this.homeBtn = button('', () => act.home());
     this.menuBtn = button('', () => act.menu(), { key: 'Esc' });
     this.top = h('header', { class: 'pergamentti ylapalkki' },
-      this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
+      this.factionControl.el, this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       this.homeBtn, this.menuBtn, this.quitBtn,
     );
     this.skip = button('', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); });
@@ -200,6 +271,7 @@ export class Hud {
     oldAudio.el.replaceWith(this.audioControl.el);
     oldAudio.destroy();
     this.onlineTabs?.retranslate();
+    this.factionControl.retranslate();
     this.climate.retranslate();
     this.spectatorKey = '';
     const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
@@ -224,7 +296,7 @@ export class Hud {
       const a = view.ally;
       setText(this.allyText, !a.kingAlive
         ? tr('Ally defeated', 'Liittolainen kaatui')
-        : a.linked ? tr('Ally: linked', 'Liittolainen: yhteys') : tr('Ally: not linked', 'Liittolainen: ei yhteyttä'));
+        : tr('Ally', 'Liittolainen'));
       this.allyBox.classList.toggle('yhteys', a.kingAlive && a.linked);
       show(this.donateGold, a.kingAlive && a.linked);
       show(this.donateWood, a.kingAlive && a.linked);
@@ -348,7 +420,7 @@ export class Hud {
   }
   setSpeed(v: number): void { this.speed.set(v); }
   setAudio(s: AudioSettings): void { this.lastAudio = { ...s }; this.audioControl.sync(s); }
-  destroy(): void { this.audioControl.destroy(); }
+  destroy(): void { this.factionControl.destroy(); this.audioControl.destroy(); }
   setPaused(on: boolean): void {
     this.isPaused = on;
     setAttr(this.pauseBtn, 'aria-pressed', String(on));

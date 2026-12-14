@@ -9,7 +9,7 @@ import { FORGE_FAIL, manaFail, TERRAINS } from '../src/ui/draft';
 import { goalText } from '../src/ui/goals';
 import { letterFor } from '../src/ui/letter';
 import { castGuide, castLines, closeReason, FORGE_LABEL, HIDDEN_TEXT, spellFail, thrallHelp } from '../src/ui/magic';
-import { BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, productName, requiresText, SPELL_NAMES } from '../src/ui/names';
+import { BUILDING_NAMES, FACTION_HELP, FACTION_NAMES, KIND_NAMES, leaderFrom, productName, requiresText, SPELL_NAMES } from '../src/ui/names';
 import { codeProblem, eliminatedText, endText, explainError, mapSizeName, matchNotice, MODE_NAMES, pausesText, rematch, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, speedName, TEAM_SPAWN_NAMES, waitingFor } from '../src/ui/online';
 import { STANCE_UI, STRENGTH_UI } from '../src/ui/panel-text';
 import { costText, judgeRepair } from '../src/ui/picking';
@@ -59,6 +59,12 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
       expect(KIND_NAMES.mole[0]).toBe('M.O.L.E');
       expect(BUILDING_NAMES.futuristicTech).toBe('Technologia futuristica');
     }
+    setLang('en');
+    expect(FACTION_HELP.brute).toContain('Strong and expensive');
+    expect(FACTION_HELP.noble).toContain('M.O.L.E');
+    setLang('fi');
+    expect(FACTION_HELP.brute).toContain('Voimakkaat ja kalliit');
+    expect(FACTION_HELP.noble).toContain('vakooja');
   });
 
   it('englanninkieliset yksikkö-, rakennus-, loitsu- ja tilanimet', () => {

@@ -2,12 +2,10 @@
 import type { AudioSettings } from '../audio/engine';
 import { getLang, tr, type Lang } from '../i18n';
 import type { LobbyClient, LobbyState, RemoteGame } from '../net/client';
-import type { Faction } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, h, setAttr, setText, show } from './dom';
 import { LanguagePicker } from './hud';
 import { helpSection, shortcuts } from './menus';
-import { FACTION_NAMES } from './names';
 import { matchNotice, pausesText, rematch, speedName, type NetNow, type Notice } from './online';
 
 /** Verkko-ottelun yhteys. Paikallisessa ottelussa tätä ei ole. */
@@ -82,7 +80,7 @@ export class NetMenu {
   private lastNet: NetState | null = null;
 
   constructor(
-    private opts: { faction: Faction; enemy: Faction; speed: number; ffa?: boolean; audio: AudioSettings; language: Lang },
+    private opts: { speed: number; ffa?: boolean; audio: AudioSettings; language: Lang },
     private act: { close(): void; pause(): void; resign(): void; quit(): void; setAudio(p: Partial<AudioSettings>): void; setLanguage(lang: Lang): void },
   ) {
     this.currentAudio = { ...opts.audio };
@@ -111,11 +109,6 @@ export class NetMenu {
         ? tr('Resign the match? Your king and units will be destroyed, and others will continue.', 'Luovutetaanko ottelu? Kuninkaasi ja joukkosi tuhoutuvat, ja muut jatkavat ottelua.')
         : tr('Resign the match? Your opponent will win immediately.', 'Luovutetaanko ottelu? Vastustaja voittaa heti.')),
       h('div', {}, button(tr('Resign', 'Luovuta'), this.act.resign, { cls: 'paanappi' }), button(tr('Cancel', 'Peru'), () => this.ask(false))));
-    const sideText = o.ffa
-      ? (fi ? h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ' (kaikki kaikkia vastaan).') : h('p', {}, 'Your faction is ', h('strong', {}, FACTION_NAMES[o.faction]), ' (FFA).'))
-      : (fi
-        ? h('p', {}, 'Puolesi on ', h('strong', {}, FACTION_NAMES[o.faction]), ', vihollisen ', h('strong', {}, FACTION_NAMES[o.enemy]))
-        : h('p', {}, 'Your faction is ', h('strong', {}, FACTION_NAMES[o.faction]), ', enemy is ', h('strong', {}, FACTION_NAMES[o.enemy])));
     const speedLine = fi
       ? h('p', {}, 'Nopeus on ', h('strong', {}, speedName(o.speed)), '. Se on kaikilla sama.')
       : h('p', {}, 'Speed is ', h('strong', {}, speedName(o.speed)), '. It is the same for everyone.');
@@ -127,7 +120,6 @@ export class NetMenu {
           this.first, this.pause, this.pauses,
           h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
           h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
-          sideText,
           speedLine,
           this.resign, this.sure, this.quitBtn, shortcuts()),
         helpSection()));

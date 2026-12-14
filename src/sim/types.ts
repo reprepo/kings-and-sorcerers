@@ -31,7 +31,6 @@ export const PLAYER_COLOR_HEX = ['#2e6bd9', '#c9382b', '#2e9a4c', '#d99b1e', '#8
 /** Pyörre vesistössä: keskipiste, säde ruutuina ja kiertosuunta. */
 export interface Whirlpool { x: number; y: number; r: number; spin: 1 | -1 }
 export const COMMAND_RADIUS = 11; // tätä lähempänä komentajaa käsky menee perille heti
-export const ALLY_LINK_RADIUS = 14; // liittolaisten komentajat tai päärakennukset tätä lähempänä -> tiedot yhdistyvät
 export const DONATE_AMOUNT = 100; // kerrallaan liittolaiselle lahjoitettava määrä
 export const BASE_RADIUS = 5;     // tätä lähempänä tukikohtaa scout luovuttaa piirroksensa
 export const ATTACK_AREA_RADIUS = 6;
@@ -184,12 +183,12 @@ export interface EnemyBuildingView {
   owner?: PlayerId; faction?: Faction; color?: number;
 }
 export interface PlayerSummary { id: PlayerId; faction: Faction; color: number; alive: boolean; name?: string }
-/** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai yhdistetyssä valossa). */
+/** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai liittolaisen valossa). */
 export interface AllyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
 }
-/** Liittolaisen rakennus, joka näkyy juuri nyt. */
+/** Liittolaisen rakennus (näkyy aina liittolaiselle). */
 export interface AllyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number;
   hp: number; maxHp: number; progress: number; faction: Faction;

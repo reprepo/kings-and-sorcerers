@@ -9,7 +9,7 @@ import { generateMap } from '../src/sim/mapgen';
 import { createScenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { buildView } from '../src/sim/view';
-import { ALLY_LINK_RADIUS, DONATE_AMOUNT, MAP_SIZE, MAP_SIZES, T, TPS, idx, inMap, passable, type MatchSetup, type PlayerId, type Vec } from '../src/sim/types';
+import { DONATE_AMOUNT, MAP_SIZE, MAP_SIZES, T, TPS, idx, inMap, passable, type MatchSetup, type PlayerId, type Vec } from '../src/sim/types';
 import { addBuilding, finishBuilding } from '../src/sim/buildings';
 import { addUnit, dist } from '../src/sim/world';
 
@@ -38,7 +38,7 @@ describe('2 vs. 2 -kartta', () => {
     return seen;
   };
 
-  it('luo neljä aloituspaikkaa ja omat kaivokset sekä tukee sides- ja random-sijoittelua, eivätkä 1 vs. 1 -kartat muutu', () => {
+  it('luo neljä aloituspaikkaa ja omat kaivokset; sides sijoittaa liittolaiset vierekkäin (16–22 ruutua) ja random satunnaisesti, eivätkä 1 vs. 1 -kartat muutu', () => {
     const duelA = generateMap('duel-vakio');
     const duelB = generateMap('duel-vakio', false);
     expect(duelA.playerBase).toEqual(duelB.playerBase);
@@ -50,10 +50,11 @@ describe('2 vs. 2 -kartta', () => {
       const m = generateMap(`tiimi-${i}`, true, MAP_SIZE, 'sides');
       expect(m.teamBases).toHaveLength(4);
       const [b0, b1, b2, b3] = m.teamBases!;
-      expect(dist(b0, b1)).toBeGreaterThanOrEqual(20);
-      expect(dist(b0, b1)).toBeLessThanOrEqual(96);
-      expect(dist(b2, b3)).toBeGreaterThanOrEqual(20);
-      expect(dist(b2, b3)).toBeLessThanOrEqual(96);
+      expect(dist(b0, b1)).toBeGreaterThanOrEqual(16);
+      expect(dist(b0, b1)).toBeLessThanOrEqual(22);
+      expect(dist(b2, b3)).toBeGreaterThanOrEqual(16);
+      expect(dist(b2, b3)).toBeLessThanOrEqual(22);
+      for (const a of [b0, b1]) for (const e of [b2, b3]) expect(dist(a, e)).toBeGreaterThanOrEqual(26);
       // Jokaisella aloituspaikalla on oma kaivos 5-7 ruudun päässä.
       for (let p = 0; p < 4; p++) {
         const mine = m.mines[p];
@@ -76,6 +77,26 @@ describe('2 vs. 2 -kartta', () => {
     }
     expect(checkedSplitSides).toBeGreaterThan(0);
 
+    // Liittolaiset spawnaavat vierekkäin myös muilla karttakoilla (small, large, huge, massive).
+    for (const [label, size] of [['small', MAP_SIZES.small], ['large', MAP_SIZES.large], ['huge', MAP_SIZES.huge], ['massive', MAP_SIZES.massive]] as const) {
+      const seeds = size >= MAP_SIZES.huge ? 3 : 6;
+      for (let i = 0; i < seeds; i++) {
+        const m = generateMap(`tiimi-${label}-${i}`, true, size, 'sides');
+        expect(m.teamBases).toHaveLength(4);
+        const [b0, b1, b2, b3] = m.teamBases!;
+        expect(dist(b0, b1)).toBeGreaterThanOrEqual(16);
+        expect(dist(b0, b1)).toBeLessThanOrEqual(22);
+        expect(dist(b2, b3)).toBeGreaterThanOrEqual(16);
+        expect(dist(b2, b3)).toBeLessThanOrEqual(22);
+        for (let p = 0; p < 4; p++) {
+          const mine = m.mines[p];
+          const d = dist(m.teamBases![p], { x: mine.x + 1, y: mine.y + 1 });
+          expect(d).toBeGreaterThanOrEqual(5);
+          expect(d).toBeLessThanOrEqual(7.1);
+        }
+      }
+    }
+
     let splitAlliesInRandom = 0;
     for (let i = 0; i < 30; i++) {
       const m = generateMap(`tiimi-rand-${i}`, true, MAP_SIZE, 'random');
@@ -91,65 +112,61 @@ describe('2 vs. 2 -kartta', () => {
       if (!c0.has(idx(Math.floor(bases[1].x), Math.floor(bases[1].y)))) splitAlliesInRandom++;
     }
     expect(splitAlliesInRandom).toBeGreaterThan(0);
-  }, 20_000);
+  }, 30_000);
 });
 
-describe('liittolaisyhteys, karttojen yhdistyminen ja lahjoitukset', () => {
-  it('ilman yhteyttä ei jaeta valoja eikä karttaa; yhteydessä valot, joukot, kartat ja väärennökset yhdistyvät', () => {
-    const s = createScenario(teamsSetup('yhteys-1'));
+describe('liittolaisten jatkuva näkyvyys, karttojen yhdistyminen ja lahjoitukset', () => {
+  it('liittolaiset näkevät koko ajan toisensa, valaisemansa alueet, kaikki rakennukset ja kartat etäisyydestä riippumatta', () => {
+    const s = createScenario({ ...teamsSetup('yhteys-1'), teamSpawn: 'random' });
     const w = s.world;
     const p0 = w.players[0], p1 = w.players[1];
-    // Alussa liittolaiset ovat ~30 ruudun päässä: ei yhteyttä.
-    expect(dist(p0.king, p1.king)).toBeGreaterThan(ALLY_LINK_RADIUS);
-    expect(buildView(w, p0.belief!).ally).toEqual({ id: 1, faction: 'noble', kingAlive: true, linked: false });
-    expect(buildView(w, p0.belief!).allyUnits).toEqual([]);
+    // Satunnaisessa sijoittelussa liittolaiset voivat olla kaukana toisistaan, mutta näkevät silti toisensa heti alusta.
+    expect(dist(p0.king, p1.king)).toBeGreaterThan(25);
+    const v0Start = buildView(w, p0.belief!);
+    const v1Start = buildView(w, p1.belief!);
+    expect(v0Start.ally).toEqual({ id: 1, faction: 'noble', kingAlive: true, linked: true });
+    expect(v1Start.ally).toEqual({ id: 0, faction: 'brute', kingAlive: true, linked: true });
+    expect(v0Start.allyUnits.some((u) => u.id === p1.king.id)).toBe(true);
+    expect(v1Start.allyUnits.some((u) => u.id === p0.king.id)).toBe(true);
+    // P0 näkee myös P1:n aloituspaikan maaston omassa kartassaan ja liveTerrainissa.
+    const p1Tile = idx(Math.floor(p1.base.x), Math.floor(p1.base.y));
+    expect(v0Start.liveTerrain[p1Tile]).not.toBe(T.UNKNOWN);
+    expect(v0Start.chart.terrain[p1Tile]).not.toBe(T.UNKNOWN);
 
-    // P1:n kartalle merkitään uudempi (väärennetty) silta kauas, jota P0 ei tiedä.
+    // P1:n kartalle merkitään uudempi (väärennetty) silta kauas -> yhdistyy heti myös P0:n kartalle.
     const fakeTile = idx(48, 48);
     p1.belief!.chart.terrain[fakeTile] = T.BRIDGE;
     p1.belief!.chart.seenAt[fakeTile] = 5;
     p1.belief!.chartVersion++;
-    expect(p0.belief!.chart.terrain[fakeTile]).not.toBe(T.BRIDGE);
 
-    // P1:llä on myös joukko kaukana tukikohdastaan; P0 ei näe sitä ilman yhteyttä.
+    // P1:llä on joukko tukikohdassaan sekä valaisematon muuri kaukana pimeässä -> molemmat näkyvät P0:lle.
     const allyGuard = addUnit(w, 1, 'swordsman', { x: p1.base.x + 2, y: p1.base.y });
+    const wallX = 48, wallY = 48;
+    w.ground[0][idx(wallX, wallY)] = w.ground[1][idx(wallX, wallY)] = T.GRASS;
+    const remoteWall = addBuilding(w, 1, 'wall', wallX, wallY);
+    finishBuilding(w, remoteWall);
     stepScenario(s);
-    expect(buildView(w, p0.belief!).allyUnits.some((u) => u.id === allyGuard.id)).toBe(false);
 
-    // Tuodaan P1:n minikomentaja P0:n kuninkaan lähelle (<= 14 ruutua) -> yhteys aukeaa!
-    const mini = addUnit(w, 1, 'minicommander', { x: p0.king.x + 8, y: p0.king.y });
-    stepScenario(s);
     const v0 = buildView(w, p0.belief!);
-    const v1 = buildView(w, p1.belief!);
     expect(v0.ally?.linked).toBe(true);
-    expect(v1.ally?.linked).toBe(true);
-    // Yhdistetyissä valoissa P0 näkee myös P1:n kaukaisen tukikohdan joukot ja P1:n väärennetyn ruudun.
     expect(v0.allyUnits.some((u) => u.id === allyGuard.id)).toBe(true);
-    expect(v0.allyUnits.some((u) => u.id === p1.king.id)).toBe(true);
-    expect(v0.chart.terrain[fakeTile]).toBe(T.BRIDGE);
+    expect(v0.allyBuildings.some((b) => b.id === remoteWall.id)).toBe(true);
+    expect(v0.chart.terrain[idx(wallX, wallY)]).toBe(T.BUILDING);
 
-    // Kun minikomentaja siirtyy pois (> 14 ruutua), yhteys katkeaa, mutta P0:lle jää kopio kartasta.
-    mini.x = p1.base.x; mini.y = p1.base.y; mini.px = mini.x; mini.py = mini.y;
+    // Toinen väärennetty silta toisessa ruudussa yhdistyy myös P0:lle.
+    const fakeTile2 = idx(44, 44);
+    p1.belief!.chart.terrain[fakeTile2] = T.BRIDGE;
+    p1.belief!.chart.seenAt[fakeTile2] = 20;
+    p1.belief!.chartVersion++;
     stepScenario(s);
-    const v0After = buildView(w, p0.belief!);
-    expect(v0After.ally?.linked).toBe(false);
-    expect(v0After.allyUnits.some((u) => u.id === allyGuard.id)).toBe(false);
-    expect(v0After.chart.terrain[fakeTile]).toBe(T.BRIDGE);
+    expect(buildView(w, p0.belief!).chart.terrain[fakeTile2]).toBe(T.BRIDGE);
   });
 
-  it('kultaa ja puuta voi lahjoittaa 100 kerrallaan vain yhteydessä', () => {
-    const m = createMatch(teamsSetup('lahjoitus-1'));
+  it('kultaa ja puuta voi lahjoittaa 100 kerrallaan aina elävälle liittolaiselle etäisyydestä riippumatta', () => {
+    const m = createMatch({ ...teamsSetup('lahjoitus-1'), teamSpawn: 'random' });
     const g0 = m.seat(0), g1 = m.seat(1);
     const startGold0 = g0.view().resources.gold;
     const startGold1 = g1.view().resources.gold;
-    // Ilman yhteyttä ei voi lahjoittaa.
-    expect(g0.donate('gold')).toBe(false);
-    expect(g0.view().resources.gold).toBe(startGold0);
-
-    // Kävellään kuninkaalla liittolaisen luo, jotta yhteys aukeaa.
-    const allyPos = g1.view().commander;
-    g0.command({ unitIds: [g0.view().own[0].id], kind: 'move', points: [allyPos], strength: 3 });
-    for (let i = 0; i < 1200 && !g0.view().ally?.linked; i++) m.step();
     expect(g0.view().ally?.linked).toBe(true);
 
     expect(g0.donate('gold')).toBe(true);

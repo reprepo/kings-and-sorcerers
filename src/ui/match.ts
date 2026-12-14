@@ -147,6 +147,7 @@ export class Match {
     this.view = this.game.view();
     this.worldAudio = new WorldAudioTracker(this.audio);
     this.hud = new Hud({
+      faction,
       speed: (v) => act.speed(v), pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
       cancelAim: () => this.cancelAim(), home: () => this.centerBase(), quit: () => act.quit(),
       spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w) => this.donate(w),
@@ -165,7 +166,7 @@ export class Match {
     this.panel = new Panel(faction, this.panelActions);
     this.thralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
     if (link) this.net = this.goOnline(link);
-    else this.pauseMenu = new PauseMenu(this.game.seed, faction, this.view.enemyFaction, act.audio, act.language, {
+    else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
     this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.panel.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
@@ -399,7 +400,7 @@ export class Match {
   private goOnline(link: NetLink): Online {
     const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
     const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
-    const menu = new NetMenu({ faction: this.view.faction, enemy: this.view.enemyFaction, speed: link.game.speed, ffa: !!this.view.ffa, audio: this.act.audio, language: this.act.language }, {
+    const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, audio: this.act.audio, language: this.act.language }, {
       close: () => this.openMenu(false),
       pause: () => this.togglePause(),
       resign: () => {
@@ -472,7 +473,7 @@ export class Match {
   private donate(what: 'gold' | 'wood'): void {
     if (this.frozen) return;
     if (this.game.donate(what)) { this.audio.play('uiClick'); this.reload(); }
-    else { this.audio.play('uiError'); this.hud.say(this.view.ally?.linked ? tr('Not enough resources to send', 'Varat eivät riitä lahjoitukseen') : tr('Sending resources requires a link with your ally', 'Lahjoittaminen vaatii yhteyden liittolaiseen')); }
+    else { this.audio.play('uiError'); this.hud.say(this.view.ally?.kingAlive ? tr('Not enough resources to send', 'Varat eivät riitä lahjoitukseen') : tr('Ally defeated', 'Liittolainen kaatui')); }
   }
   get isOnline(): boolean { return this.net !== null; }
   get isMenuOpen(): boolean { return this.menuOpen; }
