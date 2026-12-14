@@ -19,7 +19,7 @@ import {
   type TutorialPermissions, type TutorialSpotlight, type TutorialState,
   type TutorialUiEvent, type UnitKind, type Vec, type Whirlpool,
 } from './types';
-import { isArmed, STATS } from './units';
+import { flies, isArmed, STATS } from './units';
 import { addUnit, createWorld, dist, vec, type Building, type Unit, type World } from './world';
 
 export const TUTORIAL_MAP_SIZE = 72;
@@ -38,6 +38,7 @@ const BRIDGE_EAST: Vec = { x: 42.5, y: 41.5 };
 const SANCTUM_SPOT: Vec = { x: 22.5, y: 36.5 };
 const CATAPULT_TREES: Vec = { x: 29.5, y: 31.5 };
 const ICE_CROSSING: Vec = { x: 35.5, y: 21.5 };
+const ICE_CROSSING_EAST: Vec = { x: 40.5, y: 21.5 };
 const ENEMY_OUTPOST: Vec = { x: 47.5, y: 49.5 };
 
 const ALL_COMMANDS: readonly TutorialCommandKey[] = [
@@ -305,8 +306,10 @@ export class TutorialDirector {
   private catapultTreesBefore = 0;
   private catapultClearedTree = false;
   private climateEntered = false;
+  private touchedIce = false;
+  private completedCrossing = false;
   private crossedIce = false;
-  private climateThawTriggered = false;
+  private iceCrossers = new Map<number, 'west' | 'east'>();
   private manualContinue = false;
   private finaleStarted = false;
 
@@ -546,7 +549,7 @@ export class TutorialDirector {
       this.catapultTreesBefore = this.countCatapultTrees();
     }
 
-    // Vaihe 16 (index 16): Vuodenajat ja yö — talven jäätyminen + yö, sitten kevään sulamisvaroitus
+    // Vaihe 16 (index 16): Vuodenajat ja yö — talven jäätyminen + yö
     if (this.step === 16 && !this.climateEntered) {
       this.climateEntered = true;
       setTutorialClimate(w, 'winter', true, { solidIce: true, announce: true });
@@ -556,14 +559,11 @@ export class TutorialDirector {
         p0.belief.chartVersion++;
       }
     }
-    if (this.step === 16 && this.crossedIce && !this.climateThawTriggered) {
-      this.climateThawTriggered = true;
-      setTutorialClimate(w, 'spring', false, { thawWarning: true, announce: true });
-    }
 
-    // Vaihe 17 (index 17): Lopputaistelu — palauta selkeä kesäpäivä (tai anna kevään jatkua) ja avaa vihollisen linnan vartijat
+    // Vaihe 17 (index 17): Lopputaistelu — siirrä mahdolliset jäälle jääneet rannalle, palauta kesäpäivä ja avaa linnan suunta
     if (this.step === 17 && !this.finaleStarted) {
       this.finaleStarted = true;
+      this.rescueUnitsFromIce();
       setTutorialClimate(w, 'summer', false, { announce: false });
       // Paljasta vihollisen linnoituksen suunta kartalle, jos pelaaja ei ole vielä tutkinut sinne asti
       if (p0.belief) {
@@ -666,15 +666,29 @@ export class TutorialDirector {
     if (this.step === 16 && !this.crossedIce) {
       const N = w.mapSize;
       const ground = w.ground[0]!;
-      const onOrAcross = w.units.some((u) => {
-        if (u.owner !== 0 || u.dead || u.thrall) return false;
+      let onIce = false;
+      for (const u of w.units) {
+        if (u.owner !== 0 || u.dead || u.thrall || flies(u.kind) || u.burrowed) continue;
         const tx = Math.floor(u.x), ty = Math.floor(u.y);
-        if (!inMap(tx, ty, N)) return false;
-        const onIce = ground[idx(tx, ty, N)] === T.ICE;
-        const crossedNorth = u.x >= 38 && u.y <= 28;
-        return onIce || crossedNorth;
-      });
-      if (onOrAcross) this.crossedIce = true;
+        if (!inMap(tx, ty, N)) continue;
+        const tile = ground[idx(tx, ty, N)];
+        if (tile === T.ICE) {
+          onIce = true;
+          this.touchedIce = true;
+          if (!this.iceCrossers.has(u.id)) {
+            this.iceCrossers.set(u.id, u.x < 35.5 ? 'west' : 'east');
+          }
+        } else {
+          const entry = this.iceCrossers.get(u.id);
+          if (entry && tile !== T.WATER) {
+            const reachedOtherBank = entry === 'west' ? u.x >= 36.5 : u.x <= 34.5;
+            if (reachedOtherBank) this.completedCrossing = true;
+            this.iceCrossers.delete(u.id);
+          }
+        }
+      }
+      // Vaihe valmistuu vasta, kun joki on ylitetty jään yli vastarannalle JA kaikki omat joukot ovat poissa jäältä
+      if (this.completedCrossing && !onIce) this.crossedIce = true;
     }
   }
 
@@ -805,6 +819,8 @@ export class TutorialDirector {
         break;
       }
       case 16:
+        this.touchedIce = true;
+        this.completedCrossing = true;
         this.crossedIce = true;
         break;
     }
@@ -900,6 +916,35 @@ export class TutorialDirector {
   }
   private firstUnitOf(kind: UnitKind): Unit | undefined {
     return this.w.units.find((u) => u.owner === 0 && !u.dead && !u.thrall && u.kind === kind);
+  }
+  /** Siirtää jäälle jääneet maajoukot lähimmälle turvalliselle rantaruudulle ennen kesän sulatusta. */
+  private rescueUnitsFromIce(): void {
+    const w = this.w;
+    const N = w.mapSize;
+    const ground = w.ground[0]!;
+    for (const u of w.units) {
+      if (u.dead || flies(u.kind) || u.burrowed) continue;
+      const tx = Math.floor(u.x), ty = Math.floor(u.y);
+      if (!inMap(tx, ty, N) || ground[idx(tx, ty, N)] !== T.ICE) continue;
+      let best: Vec | null = null, bestD = Infinity;
+      for (let r = 1; r <= 8 && !best; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const nx = tx + dx, ny = ty + dy;
+            if (!inMap(nx, ny, N)) continue;
+            const tile = ground[idx(nx, ny, N)];
+            if (tile !== T.GRASS && tile !== T.BRIDGE) continue;
+            const d = (nx + 0.5 - u.x) ** 2 + (ny + 0.5 - u.y) ** 2;
+            if (d < bestD) { bestD = d; best = { x: nx + 0.5, y: ny + 0.5 }; }
+          }
+        }
+      }
+      if (best) {
+        u.x = u.px = best.x;
+        u.y = u.py = best.y;
+        if (!u.active) u.post = vec(u);
+      }
+    }
   }
 
   private isStepDone(step: number): boolean {
@@ -1280,10 +1325,15 @@ export class TutorialDirector {
           5, 'climate_lesson',
           'Night, Seasons & Frozen Rivers',
           'Yö, vuodenajat ja jäätyvät joet',
-          'Winter night has fallen! Watch the top bar: Night shrinks sight (−25%) and command radius (−10%). Autumn fog also lowers sight. In Winter, rivers freeze into crossable ice (except whirlpools!) and units leave footprints in the snow — even invisible ones! In Spring, a thaw warning flashes before ice melts (units left on ice drown!) and mud slows marching. March a unit onto the frozen northern crossing to test it!',
-          'Talviyö on laskeutunut! Katso yläpalkkia: yö pienentää näköetäisyyttä (−25 %) ja käskyaluetta (−10 %). Syksyn sumu heikentää myös näkyvyyttä. Talvella joet jäätyvät ylitettäviksi (paitsi pyörteet!) ja joukot jättävät lumeen jälkiä — myös näkymättömät! Keväällä sulamisvaroitus varoittaa ennen kuin jää sulaa (jäälle jääneet hukkuvat!), ja muta hidastaa kulkua. Kokeile marssia joukolla pohjoiselle jääylitykselle!',
-          [{ id: 'ice', done: this.crossedIce, labelEn: 'Send any unit onto the frozen northern river crossing', labelFi: 'Marssi jollakin joukolla pohjoiselle jääylitykselle' }],
-          { at: ICE_CROSSING, radius: 6.5, key: 'step16-winter-ice' },
+          'Winter night has fallen! Watch the top bar: Night shrinks sight (−25%) and command radius (−10%). Autumn fog also lowers sight. In Winter, rivers freeze into crossable ice (except whirlpools!) and units leave footprints in the snow — even invisible ones! In Spring, a thaw warning flashes before ice melts (units left on ice drown!) and mud slows marching. March a unit across the frozen northern crossing to dry land to test it!',
+          'Talviyö on laskeutunut! Katso yläpalkkia: yö pienentää näköetäisyyttä (−25 %) ja käskyaluetta (−10 %). Syksyn sumu heikentää myös näkyvyyttä. Talvella joet jäätyvät ylitettäviksi (paitsi pyörteet!) ja joukot jättävät lumeen jälkiä — myös näkymättömät! Keväällä sulamisvaroitus varoittaa ennen kuin jää sulaa (jäälle jääneet hukkuvat!), ja muta hidastaa kulkua. Kokeile marssia joukolla pohjoisen jääylityksen yli kuivalle maalle!',
+          [
+            { id: 'ice', done: this.touchedIce, labelEn: 'Step onto the frozen northern river crossing', labelFi: 'Marssi pohjoiselle jääylitykselle' },
+            { id: 'shore', done: this.crossedIce, labelEn: 'Cross to the other bank so no units remain on ice', labelFi: 'Ylitä joki vastarannalle, jotta kukaan ei jää jäälle' },
+          ],
+          this.touchedIce
+            ? { at: ICE_CROSSING_EAST, radius: 5.5, key: 'step16-winter-shore' }
+            : { at: ICE_CROSSING, radius: 6.5, key: 'step16-winter-ice' },
           { canContinue: true, tipEn: 'Too many units stacked on one ice tile can crack thin ice!', tipFi: 'Liian moni joukko samalla jääruudulla voi murtaa ohuen jään!' },
         );
 

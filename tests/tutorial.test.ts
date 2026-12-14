@@ -247,4 +247,77 @@ describe('Unified interactive tutorial', () => {
     expect(g.tutorialState().stepIndex).toBe(17);
     expect(g.view().climate?.season).toBe('summer');
   });
+
+  it('waits until crossing units leave the ice before advancing to summer, so units never drown', () => {
+    const g = createTutorial('brute');
+    for (let i = 0; i < 16; i++) { g.notifyTutorial('skip'); g.step(); }
+    stepMany(g, 5);
+    expect(g.tutorialState().stepIndex).toBe(16);
+
+    // Käytetään komentajaa (aina live-näkymässä) ja käsketään se jään yli itärannalle
+    const mini = g.view().own.find((u) => u.kind === 'minicommander')!;
+    expect(mini).toBeDefined();
+    g.command({
+      unitIds: [mini.id],
+      kind: 'move',
+      points: [{ x: 31.5, y: 21.5 }],
+      then: [{ kind: 'move', points: [{ x: 40.5, y: 21.5 }], strength: 1 }],
+      strength: 1,
+    });
+
+    let sawOnIce = false;
+    for (let t = 0; t < 800 && g.tutorialState().stepIndex === 16; t++) {
+      g.step();
+      const m = g.view().own.find((u) => u.id === mini.id);
+      if (m && m.x >= 34 && m.x < 38 && m.y >= 18 && m.y <= 25) {
+        sawOnIce = true;
+        // Jäällä ollessa ei saa siirtyä vielä vaiheeseen 17 eikä kesä saa sulattaa jäätä alta
+        expect(g.tutorialState().stepIndex).toBe(16);
+        expect(g.view().climate?.season).toBe('winter');
+        expect(g.tutorialState().checklist.find((c) => c.id === 'ice')?.done).toBe(true);
+        expect(g.tutorialState().checklist.find((c) => c.id === 'shore')?.done).toBe(false);
+      }
+    }
+
+    expect(sawOnIce).toBe(true);
+    expect(g.tutorialState().stepIndex).toBe(17);
+    stepMany(g, 5);
+    expect(g.view().climate?.season).toBe('summer');
+    // Komentaja selvisi elossa itärannalle eikä hukkunut!
+    const survivor = g.view().own.find((u) => u.id === mini.id);
+    expect(survivor).toBeDefined();
+    expect(survivor!.x).toBeGreaterThanOrEqual(38);
+  });
+
+  it('rescues a unit standing on ice if the player clicks Continue during step 16', () => {
+    const g = createTutorial('brute');
+    for (let i = 0; i < 16; i++) { g.notifyTutorial('skip'); g.step(); }
+    stepMany(g, 5);
+
+    const mini = g.view().own.find((u) => u.kind === 'minicommander')!;
+    // Lähetetään komentaja keskelle jäätä ja pysäytetään siihen
+    g.command({
+      unitIds: [mini.id],
+      kind: 'move',
+      points: [{ x: 31.5, y: 21.5 }],
+      then: [{ kind: 'move', points: [{ x: 35.5, y: 21.5 }], strength: 1 }],
+      strength: 1,
+    });
+    let reachedIce = false;
+    for (let t = 0; t < 800; t++) {
+      g.step();
+      const m = g.view().own.find((u) => u.id === mini.id);
+      if (m && m.x >= 34.5 && m.x <= 36.5 && m.y >= 20.5 && m.y <= 22.5) { reachedIce = true; break; }
+    }
+    expect(reachedIce).toBe(true);
+    expect(g.tutorialState().stepIndex).toBe(16);
+
+    // Painetaan Jatka-nappia joukon seistessä jäällä -> joukko pelastetaan rannalle eikä huku
+    g.notifyTutorial('continue');
+    stepMany(g, 10);
+    expect(g.tutorialState().stepIndex).toBe(17);
+    expect(g.view().climate?.season).toBe('summer');
+    const survivor = g.view().own.find((u) => u.id === mini.id);
+    expect(survivor).toBeDefined();
+  });
 });
