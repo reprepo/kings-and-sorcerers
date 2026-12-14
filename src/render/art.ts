@@ -316,16 +316,44 @@ function snowRoofOf(p: Piece, name: ArtName): Piece {
   let seed = 0;
   for (let i = 0; i < name.length; i++) seed = (seed * 31 + name.charCodeAt(i)) & 0xffff;
   const wave = (x: number): number =>
-    0.5 + 0.28 * Math.sin(x * 0.12 + seed * 0.17) + 0.22 * Math.sin(x * 0.27 + seed * 0.41);
+    0.5 + 0.30 * Math.sin(x * 0.085 + seed * 0.17) + 0.20 * Math.sin(x * 0.19 + seed * 0.41);
 
-  // Etsi jokaisesta sarakkeesta ylin leveä pinta (ohittaa ohuet lipputangot ja ristit)
+  const spanWidth = (x: number, y: number): number => {
+    if (alphaAt(x, y) <= 120) return 0;
+    let l = 0, r = 0;
+    while (l < 14 && alphaAt(x - l - 1, y) > 120) l++;
+    while (r < 14 && alphaAt(x + r + 1, y) > 120) r++;
+    return 1 + l + r;
+  };
+  /** Palauttaa y-koordinaatin, johon hypätään, jos (x, y) kuuluu ilmassa liehuvaan lippuun tai ohueen tankoon. */
+  const skipFloating = (x: number, y: number): number => {
+    if (isWall || isMine || isTower || y > minY + spanH * 0.34) return -1;
+    let thin = 0;
+    const lim = Math.min(yCapLimit, y + 44);
+    for (let yy = y + 3; yy <= lim; yy++) {
+      if (spanWidth(x, yy) <= 8) {
+        thin++;
+        if (thin >= 6) {
+          let end = yy;
+          while (end <= yCapLimit && spanWidth(x, end) <= 8) end++;
+          return end - 1;
+        }
+      } else thin = 0;
+    }
+    return -1;
+  };
+
+  // Etsi jokaisesta sarakkeesta ylin leveä kattopinta (ohittaa ohuet tangot ja ilmassa liehuvat liput)
   const rawTop = new Int32Array(w).fill(-1);
   for (let x = 0; x < w; x++) {
     for (let y = minY; y <= yCapLimit; y++) {
       if (alphaAt(x, y) <= 150) continue;
-      let solid = 0;
-      for (let dx = -3; dx <= 3; dx++) if (alphaAt(x + dx, y + 2) > 130) solid++;
-      if (solid >= 5) { rawTop[x] = y; break; }
+      if (spanWidth(x, y + 2) >= 7) {
+        const jump = skipFloating(x, y);
+        if (jump >= 0) { y = jump; continue; }
+        rawTop[x] = y;
+        break;
+      }
     }
   }
   // Pehmeä mediaanisuodatus yhden pikselin piikeille säilyttäen sakarat ja tornit
@@ -335,6 +363,45 @@ function snowRoofOf(p: Piece, name: ArtName): Piece {
     if (b < 0) continue;
     if (a >= 0 && d0 >= 0) topY[x] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), d0));
     else topY[x] = b;
+  }
+
+  // Erottele kapeat katon yläpuolelle nousevat ulokkeet (esim. savupiiput) yhtenäisestä kattolinjasta,
+  // jotta katon harjalumi jatkuu niiden ohi luontevasti eikä katkea jyrkkään suorakulmaiseen pykälään.
+  const roofY = Int32Array.from(topY);
+  const bumpW = new Int32Array(w);
+  const bumpEdge = new Float32Array(w);
+  if (!isWall && !isMine && !isTower) {
+    const isDropL = (i: number): boolean => i >= 4 && i + 1 < w && topY[i - 4] >= 0 && topY[i + 1] >= 0 && topY[i - 4] - topY[i + 1] >= 9;
+    const isDropR = (i: number): boolean => i >= 1 && i + 4 < w && topY[i + 4] >= 0 && topY[i - 1] >= 0 && topY[i + 4] - topY[i - 1] >= 9;
+    let x = 4;
+    while (x < w - 5) {
+      if (!isDropL(x)) { x++; continue; }
+      const xL = x - 4;
+      let xR = -1;
+      for (let r = x + 4; r <= Math.min(w - 5, x + 46); r++) {
+        if (topY[r] < 0) break;
+        if (isDropR(r)) { xR = r + 4; break; }
+      }
+      if (xR > 0 && xR - xL <= 54 && Math.abs(topY[xL] - topY[xR]) <= 16) {
+        const yL = topY[xL], yR = topY[xR];
+        const span = xR - xL;
+        for (let i = xL + 1; i < xR; i++) {
+          const t = (i - xL) / span;
+          const base = Math.round(yL + (yR - yL) * t);
+          if (topY[i] >= 0 && base > topY[i] && alphaAt(i, base) > 120) {
+            roofY[i] = base;
+            if (base - topY[i] >= 6) {
+              bumpW[i] = span;
+              // 0 ulokkeen reunoilla, 1 keskellä (pyöristää savupiipun lumilakin kulmat)
+              bumpEdge[i] = Math.sin(Math.PI * t);
+            }
+          }
+        }
+        x = xR;
+      } else {
+        x++;
+      }
+    }
   }
 
   const snowMask = new Float32Array(w * h);
@@ -356,15 +423,22 @@ function snowRoofOf(p: Piece, name: ArtName): Piece {
   };
 
   // Vaihe A: ylin katto-/harjapinta jokaiselle rakennukselle, muurille, portille ja kaivokselle
+  const maxBase = isWall ? 14 : isMine ? 22 : isTower ? 19 : 21;
+  const baseThick = Math.max(6, Math.min(maxBase, spanH * baseFrac));
   for (let x = 0; x < w; x++) {
-    const ty = topY[x];
-    if (ty < 0) continue;
-    const xl = x >= 2 && topY[x - 2] >= 0 ? topY[x - 2] : ty;
-    const xr = x + 2 < w && topY[x + 2] >= 0 ? topY[x + 2] : ty;
+    const ry = roofY[x];
+    if (ry < 0) continue;
+    const xl = x >= 2 && roofY[x - 2] >= 0 ? roofY[x - 2] : ry;
+    const xr = x + 2 < w && roofY[x + 2] >= 0 ? roofY[x + 2] : ry;
     const slope = Math.abs(xr - xl) * 0.25;
     const slopeScale = Math.max(0.28, Math.min(1, 1 - (slope - 1.5) * 0.32));
-    const thick = Math.max(5, Math.min(34, spanH * baseFrac * (0.72 + 0.62 * wave(x)))) * slopeScale;
-    markCap(x, ty, thick, slope < 2.2, yCapLimit);
+    const thick = Math.max(5, baseThick * (0.62 + 0.68 * wave(x))) * slopeScale;
+    markCap(x, ry, thick, slope < 2.2, yCapLimit);
+    // Kapea savupiippu tms. uloke saa yläreunaansa vain pienen pyöreän lumilakin
+    if (bumpW[x] > 0 && topY[x] >= 0 && ry - topY[x] >= 6) {
+      const capThick = Math.max(4, Math.min(10, (ry - topY[x]) * 0.42)) * (0.45 + 0.55 * bumpEdge[x]);
+      markCap(x, topY[x], capThick, true, ry - 2);
+    }
   }
 
   // Vaihe B: alemmat katonlappeet (joukkueen katon väri + mahdolliset sivusiivet tyhjän välin alla)
@@ -379,7 +453,7 @@ function snowRoofOf(p: Piece, name: ArtName): Piece {
   if (!isWall && !isMine) {
     const secLim = minY + spanH * 0.65;
     for (let x = 0; x < w; x++) {
-      const ty = topY[x];
+      const ty = roofY[x];
       if (ty < 0) continue;
       // 1) Sivusiipi/uloke tyhjän välin alla
       let gap = 0;
