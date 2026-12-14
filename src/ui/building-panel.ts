@@ -1,7 +1,7 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, QUEUE_MAX, isBuildingUpgrade } from '../sim/data';
-import type { BuildingKind, BuildingView, Faction, GameView, ProductKind } from '../sim/types';
+import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions } from '../sim/types';
 import { h, setAttr, setText, show } from './dom';
 import { productInfo, productsOf, type Shortage } from './economy';
 import { productPicture } from './icons';
@@ -17,7 +17,10 @@ export interface BuildingState {
   building: BuildingView;
   town: Pick<GameView, 'buildings' | 'upgrades' | 'faction'>;
   problem(kind: ProductKind): Shortage | null;
+  tutorial?: TutorialPermissions | null;
 }
+
+const FACTION_SPECIALS: ReadonlySet<ProductKind> = new Set(['giant', 'flyingWagon', 'spy', 'mole']);
 
 const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
   { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
@@ -104,7 +107,7 @@ export class BuildingPanel {
       'Valitse työläinen tai kuningas ja paina Auta rakentamaan. Voit myös klikata työmaata hiiren oikealla.',
     ));
 
-    const kinds = productsOf(b.kind, s.town.faction);
+    const kinds = productsOf(b.kind, s.town.faction).filter((k) => !s.tutorial || !FACTION_SPECIALS.has(k));
     show(this.making, ready && kinds.length > 0);
     const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
     show(this.note, ready && note !== '');

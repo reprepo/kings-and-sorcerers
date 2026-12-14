@@ -44,6 +44,8 @@ export interface ClimateState {
   readonly dayTicks: number;
   readonly dayCycleTicks: number;
   readonly seasonTicks: number;
+  manual: boolean;
+  targetNightFactor: number;
   season: Season;
   weather: Weather;
   isNight: boolean;
@@ -88,6 +90,8 @@ export function createClimate(mapSize: number, seasonsOrOpts: boolean | ClimateO
     dayTicks,
     dayCycleTicks,
     seasonTicks,
+    manual: false,
+    targetNightFactor: startNight ? 1 : 0,
     season: SEASONS[startSeasonIdx]!,
     weather: startSeason === 'winter' ? 'snow' : 'clear',
     isNight: startNight,
@@ -419,6 +423,23 @@ export function stepClimate(w: World): void {
   c.terrainChanged = false;
 
   // Päivä–yö
+  if (c.manual) {
+    const step = 1 / 50; // ~2.5 s pehmeä siirtymä
+    if (c.nightFactor < c.targetNightFactor) c.nightFactor = Math.min(c.targetNightFactor, c.nightFactor + step);
+    else if (c.nightFactor > c.targetNightFactor) c.nightFactor = Math.max(c.targetNightFactor, c.nightFactor - step);
+    c.isNight = c.nightFactor >= 0.5;
+    if (c.thawWarning) {
+      c.thawLeft = Math.max(0, c.thawLeft - 1);
+      if (c.thawLeft === 0) meltAllIce(w);
+    }
+    const nightSight = c.isNight ? NIGHT_SIGHT_MUL : 1;
+    const nightLight = c.isNight ? NIGHT_LIGHT_MUL : 1;
+    const fogMul = c.weather === 'fog' ? FOG_SIGHT_MUL : 1;
+    c.sightMul = nightSight * fogMul;
+    c.lightMul = nightLight * fogMul;
+    c.commandMul = nightLight;
+    return;
+  }
   if (c.dayNight) {
     const dt = (w.tick + (c.startNight ? c.dayTicks : 0)) % c.dayCycleTicks;
     const wasNight = c.isNight;
@@ -651,9 +672,99 @@ export function recordFallenSnowMarks(w: World): void {
   }
 }
 
+/** Asettaa vuodenajan ja vuorokaudenajan suoraan (käytetään tutoriaalissa). */
+export function setTutorialClimate(
+  w: World,
+  season: Season,
+  night: boolean,
+  opts: { weather?: Weather; thawWarning?: boolean; solidIce?: boolean; announce?: boolean } = {},
+): void {
+  const c = w.climate;
+  c.manual = true;
+  const prevSeason = c.season;
+  const prevNight = c.isNight;
+  c.season = season;
+  c.targetNightFactor = night ? 1 : 0;
+  c.isNight = night;
+  if (season === 'winter') {
+    c.fogSpans = [];
+    c.mudPatches = [];
+    c.mudMask.fill(0);
+    c.thawWarning = false;
+    c.thawLeft = 0;
+    c.weather = opts.weather ?? 'snow';
+    if (!c.iceActive) freezeRivers(w);
+    if (opts.solidIce) {
+      const base = w.ground[0]!;
+      for (let i = 0; i < base.length; i++) if (base[i] === T.ICE) c.iceStrength[i] = 3;
+    }
+    if (opts.announce && prevSeason !== 'winter') announceAll(w, { k: 'seasonWinter' }, 'info');
+  } else if (season === 'spring') {
+    c.fogSpans = [];
+    c.snowMarks = [];
+    c.trackers.clear();
+    c.weather = opts.weather ?? 'clear';
+    if (c.mudPatches.length === 0) generateMudPatches(w);
+    if (opts.announce && prevSeason !== 'spring') announceAll(w, { k: 'seasonSpring' }, 'info');
+    if (c.iceActive && opts.thawWarning) {
+      c.thawWarning = true;
+      c.thawLeft = THAW_WARNING_TICKS;
+      if (opts.announce) announceAll(w, { k: 'iceThawWarning' }, 'bad');
+    } else if (c.iceActive) {
+      meltAllIce(w);
+    }
+  } else if (season === 'autumn') {
+    c.mudPatches = [];
+    c.mudMask.fill(0);
+    c.snowMarks = [];
+    c.trackers.clear();
+    c.weather = opts.weather ?? 'fog';
+    if (c.iceActive) meltAllIce(w);
+    if (opts.announce && prevSeason !== 'autumn') announceAll(w, { k: 'seasonAutumn' }, 'info');
+  } else {
+    c.fogSpans = [];
+    c.mudPatches = [];
+    c.mudMask.fill(0);
+    c.snowMarks = [];
+    c.trackers.clear();
+    c.weather = opts.weather ?? 'clear';
+    if (c.iceActive) meltAllIce(w);
+    if (opts.announce && prevSeason !== 'summer') announceAll(w, { k: 'seasonSummer' }, 'info');
+  }
+  if (opts.announce && night !== prevNight) {
+    announceAll(w, { k: night ? 'nightFell' : 'dawnBroke' }, 'info');
+  }
+  const nightSight = c.isNight ? NIGHT_SIGHT_MUL : 1;
+  const nightLight = c.isNight ? NIGHT_LIGHT_MUL : 1;
+  const fogMul = c.weather === 'fog' ? FOG_SIGHT_MUL : 1;
+  c.sightMul = nightSight * fogMul;
+  c.lightMul = nightLight * fogMul;
+  c.commandMul = nightLight;
+}
+
 /** Koostaa globaalin ClimateView-olion pelaajan näkymään. */
 export function climateViewOf(w: World): ClimateView {
   const c = w.climate;
+  if (c.manual) {
+    const dayPhase = 0.25 + c.nightFactor * 0.5;
+    return {
+      seasons: true,
+      dayNight: true,
+      season: c.season,
+      seasonTick: 0,
+      seasonLeft: 0,
+      weather: c.weather,
+      isNight: c.isNight,
+      dayTick: Math.round(dayPhase * c.dayCycleTicks),
+      dayPhase,
+      nightFactor: c.nightFactor,
+      thawWarning: c.thawWarning,
+      thawLeft: c.thawLeft,
+      sightMul: c.sightMul,
+      lightMul: c.lightMul,
+      commandMul: c.commandMul,
+    };
+  }
   const seasonTick = c.seasons ? w.tick % c.seasonTicks : 0;
   const dayTick = c.dayNight
     ? (w.tick + (c.startNight ? c.dayTicks : 0)) % c.dayCycleTicks

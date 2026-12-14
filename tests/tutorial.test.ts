@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import { createTutorial } from '../src/sim/game';
+import { permissionsForStep, TUTORIAL_MAP_SIZE, TUTORIAL_STEP_COUNT } from '../src/sim/tutorial';
+import { idx, T, type ProductKind, type TutorialGame, type UnitKind } from '../src/sim/types';
+
+const SPECIALS: readonly ProductKind[] = ['giant', 'flyingWagon', 'spy', 'mole'];
+
+function stepMany(g: TutorialGame, ticks: number): void {
+  for (let i = 0; i < ticks && !g.view().result; i++) g.step();
+}
+
+describe('Unified interactive tutorial', () => {
+  it('starts at step 0 with strict progressive locks and never unlocks faction special units', () => {
+    const g = createTutorial('brute');
+    const st = g.tutorialState();
+    expect(st.stepIndex).toBe(0);
+    expect(st.stepCount).toBe(TUTORIAL_STEP_COUNT);
+    expect(st.permissions.commands.move).toBe(true);
+    expect(st.permissions.commands.attack).toBe(false);
+    expect(st.permissions.commands.gather).toBe(false);
+    expect(st.permissions.commands.formation).toBe(false);
+    expect(st.permissions.buildings).toEqual([]);
+    expect(st.permissions.products).toEqual([]);
+    expect(st.permissions.spells).toEqual([]);
+
+    // Tarkistetaan jokainen vaihe: ei erikoisyksiköitä koskaan
+    for (let s = 0; s < TUTORIAL_STEP_COUNT; s++) {
+      const p = permissionsForStep(s);
+      for (const sp of SPECIALS) expect(p.products).not.toContain(sp);
+    }
+  });
+
+  it('provides complete bilingual fi + en text and valid in-bounds spotlights for all 18 steps', () => {
+    const g = createTutorial('noble');
+    for (let i = 0; i < TUTORIAL_STEP_COUNT; i++) {
+      const st = g.tutorialState();
+      expect(st.stepIndex).toBe(i);
+      expect(st.titleEn.length).toBeGreaterThan(3);
+      expect(st.titleFi.length).toBeGreaterThan(3);
+      expect(st.bodyEn.length).toBeGreaterThan(10);
+      expect(st.bodyFi.length).toBeGreaterThan(10);
+      expect(st.chapterTitleEn.length).toBeGreaterThan(2);
+      expect(st.chapterTitleFi.length).toBeGreaterThan(2);
+      expect(st.checklist.length).toBeGreaterThan(0);
+      for (const item of st.checklist) {
+        expect(item.labelEn.length).toBeGreaterThan(2);
+        expect(item.labelFi.length).toBeGreaterThan(2);
+      }
+      expect(st.spotlight).not.toBeNull();
+      expect(st.spotlight!.at.x).toBeGreaterThan(0);
+      expect(st.spotlight!.at.x).toBeLessThan(TUTORIAL_MAP_SIZE);
+      expect(st.spotlight!.at.y).toBeGreaterThan(0);
+      expect(st.spotlight!.at.y).toBeLessThan(TUTORIAL_MAP_SIZE);
+      if (i < TUTORIAL_STEP_COUNT - 1) {
+        g.notifyTutorial('skip');
+        g.step();
+      }
+    }
+  });
+
+  it('keeps the enemy strictly passive before permission is granted', () => {
+    const g = createTutorial('brute');
+    const startHp = g.view().own[0]!.hp;
+    stepMany(g, 800);
+    const v = g.view();
+    expect(v.result).toBeNull();
+    expect(v.own[0]!.hp).toBe(startHp);
+    expect(v.enemies.some((e) => e.x < 38)).toBe(false);
+  });
+
+  it('progresses naturally through moving the king, building town hall, and training workers + wood', () => {
+    const g = createTutorial('brute');
+    const king = g.view().own[0]!;
+
+    // Vaihe 0: siirrä kuningas
+    g.command({ unitIds: [king.id], kind: 'move', points: [{ x: 13.5, y: 41.5 }], strength: 1 });
+    stepMany(g, 120);
+    expect(g.tutorialState().stepIndex).toBe(1);
+
+    // Vaihe 1: rakenna päärakennus
+    g.command({ unitIds: [king.id], kind: 'build', building: 'main', points: [{ x: 13, y: 40 }], strength: 1 });
+    stepMany(g, 1000);
+    expect(g.tutorialState().stepIndex).toBe(2);
+
+    // Vaihe 2: kouluta 2 työläistä ja hae puuta
+    const main = g.view().buildings.find((b) => b.kind === 'main')!;
+    expect(g.train(main.id, 'worker')).toBe('ok');
+    expect(g.train(main.id, 'worker')).toBe('ok');
+    stepMany(g, 350);
+    const workers = g.view().own.filter((u) => u.kind === 'worker');
+    expect(workers.length).toBeGreaterThanOrEqual(2);
+    // Lähetetään työläinen hakemaan puuta pohjoisen metsästä
+    g.command({ unitIds: [workers[0]!.id], kind: 'gather', points: [{ x: 16.5, y: 26.5 }], strength: 1 });
+    stepMany(g, 400);
+    expect(g.tutorialState().stepIndex).toBe(3);
+  });
+
+  it('allows choosing any soldier type in step 4 (e.g. spearmen instead of swordsmen)', () => {
+    const g = createTutorial('noble');
+    for (let i = 0; i < 4; i++) { g.notifyTutorial('skip'); g.step(); }
+    expect(g.tutorialState().stepIndex).toBe(4);
+    const barracks = g.view().buildings.find((b) => b.kind === 'barracks')!;
+    expect(g.train(barracks.id, 'spearman')).toBe('ok');
+    expect(g.train(barracks.id, 'spearman')).toBe('ok');
+    expect(g.train(barracks.id, 'spearman')).toBe('ok');
+    stepMany(g, 500);
+    expect(g.tutorialState().stepIndex).toBe(5);
+  });
+
+  it.each(['swordsman', 'spearman', 'archer'] as UnitKind[])(
+    'always wins the scripted step 7 defense raid regardless of which soldier kind (%s) was trained',
+    (kind) => {
+      const g = createTutorial('brute');
+      // Ohitetaan vaiheeseen 4, koulutetaan 3 valittua sotilasta, sitten edetään puolustusvaiheeseen 7
+      for (let i = 0; i < 4; i++) { g.notifyTutorial('skip'); g.step(); }
+      const bar = g.view().buildings.find((b) => b.kind === 'barracks')!;
+      for (let i = 0; i < 3; i++) g.train(bar.id, kind as ProductKind);
+      stepMany(g, 600);
+      expect(g.tutorialState().stepIndex).toBe(5);
+      // Ohitetaan linnoitus+sepän paja ja puolustusrakennus (luo jousitornin & muurin)
+      g.notifyTutorial('skip'); g.step();
+      g.notifyTutorial('skip'); g.step();
+      expect(g.tutorialState().stepIndex).toBe(7);
+
+      // Siirretään sotilaat puolustuslinjalle sillan eteen
+      const soldiers = g.view().own.filter((u) => u.kind === kind);
+      expect(soldiers.length).toBeGreaterThanOrEqual(3);
+      g.command({ unitIds: soldiers.map((u) => u.id), kind: 'attack', points: [{ x: 32.5, y: 41.5 }], strength: 1 });
+      stepMany(g, 600);
+
+      const st = g.tutorialState();
+      // Kaikki hyökkääjät on torjuttu ja kuningas on elossa
+      expect(g.view().result).toBeNull();
+      expect(st.checklist.find((c) => c.id === 'defend')?.done).toBe(true);
+    },
+  );
+
+  it('supports deception steps: mind-controlling & forging enemy scout map and enemy messenger order', () => {
+    const g = createTutorial('brute');
+    // Edetään vaiheeseen 13 (tiedustelijan kartan väärentäminen)
+    for (let i = 0; i < 13; i++) { g.notifyTutorial('skip'); g.step(); }
+    expect(g.tutorialState().stepIndex).toBe(13);
+
+    // Siirretään velho sillan länsipäähän ja annetaan vihollisen tiedustelijan saapua näkyviin
+    const sorc = g.view().own.find((u) => u.kind === 'sorcerer')!;
+    g.command({ unitIds: [sorc.id], kind: 'move', points: [{ x: 30.5, y: 41.5 }], strength: 1 });
+    stepMany(g, 240);
+
+    const enemyScout = g.view().enemies.find((e) => e.kind === 'scout');
+    expect(enemyScout).toBeDefined();
+
+    // Loitsitaan mielenhallinta vihollisen tiedustelijaan
+    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'mindControl', targetId: enemyScout!.id, points: [], strength: 1 });
+    stepMany(g, 140);
+
+    const thrallScout = g.view().own.find((u) => u.thrall && u.kind === 'scout');
+    expect(thrallScout).toBeDefined();
+    expect(thrallScout!.thrall?.edit?.what).toBe('sketch');
+
+    // Avataan ja väärennetään piirros, sitten vapautetaan
+    const sketch = g.openSketch(thrallScout!.id);
+    expect(sketch).not.toBeNull();
+    const res = g.forgeSketch(thrallScout!.id, [{ type: 'terrain', tile: idx(35, 41, TUTORIAL_MAP_SIZE), value: T.WATER }]);
+    expect(res).toBe('ok');
+    g.release(thrallScout!.id);
+    stepMany(g, 5);
+
+    // Eteni automaattisesti vaiheeseen 14 (viestinviejän käskyn väärentäminen)!
+    expect(g.tutorialState().stepIndex).toBe(14);
+
+    // Annetaan vihollisen viestinviejän ilmestyä sillan länsipäähän
+    stepMany(g, 20);
+    const enemyMsg = g.view().enemies.find((e) => e.kind === 'messenger');
+    expect(enemyMsg).toBeDefined();
+
+    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'mindControl', targetId: enemyMsg!.id, points: [], strength: 1 });
+    stepMany(g, 80);
+
+    const thrallMsg = g.view().own.find((u) => u.thrall && u.kind === 'messenger');
+    expect(thrallMsg).toBeDefined();
+    expect(thrallMsg!.thrall?.edit?.what).toBe('order');
+
+    const letter = g.openLetter(thrallMsg!.id);
+    expect(letter).not.toBeNull();
+    expect(g.forgeLetter(thrallMsg!.id, { kind: 'stop', at: null, strength: 1 })).toBe('ok');
+    stepMany(g, 5);
+
+    // Eteni automaattisesti vaiheeseen 15!
+    expect(g.tutorialState().stepIndex).toBe(15);
+  });
+
+  it('triggers winter night with frozen river in step 16 and advances to final battle on ice crossing', () => {
+    const g = createTutorial('brute');
+    for (let i = 0; i < 16; i++) { g.notifyTutorial('skip'); g.step(); }
+    stepMany(g, 55); // pehmeä iltahämäräsiirtymä (~2,5 s) yöksi
+    expect(g.tutorialState().stepIndex).toBe(16);
+
+    const v = g.view();
+    expect(v.climate?.season).toBe('winter');
+    expect(v.climate?.isNight).toBe(true);
+    expect(v.climate?.nightFactor).toBeGreaterThan(0.9);
+    // Pohjoinen joki on jäätynyt (x=35, y=21)
+    expect(v.chart.terrain[idx(35, 21, TUTORIAL_MAP_SIZE)]).toBe(T.ICE);
+
+    // Jatka-nappi (continue) vie lopputaisteluun (vaihe 17)
+    g.notifyTutorial('continue');
+    stepMany(g, 5);
+    expect(g.tutorialState().stepIndex).toBe(17);
+    expect(g.view().climate?.season).toBe('summer');
+  });
+});

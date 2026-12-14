@@ -1,7 +1,7 @@
 // Paneelin huijausosat: mana ja loitsut, hallitut yksiköt ja valejoukkojen ulkoasu.
 import { getLang, tr } from '../i18n';
 import { FORGE, MANA, SPELLS } from '../sim/data';
-import type { Faction, OwnView, SpellKind, UnitKind, Vec } from '../sim/types';
+import type { Faction, OwnView, SpellKind, TutorialPermissions, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import { magicPicture, unitPicture } from './icons';
 import { canForge, commonLooks, decoyLooks, FORGE_LABEL, secondsLeft, SPELL_HELP, SPELL_KEYS, SPELL_ORDER, spellPrice, thrallHelp } from './magic';
@@ -14,7 +14,7 @@ export interface MagicActions {
   forge(): void;
   looks(kind: UnitKind): void;
 }
-export interface MagicState { units: readonly OwnView[]; own: readonly OwnView[]; tick: number; casting: SpellKind | null }
+export interface MagicState { units: readonly OwnView[]; own: readonly OwnView[]; tick: number; casting: SpellKind | null; tutorial?: TutorialPermissions | null }
 
 const MANA_BARS = 4; // enintään näin monen sorcererin mana mahtuu riville
 
@@ -67,10 +67,11 @@ class SpellBox {
     });
     const best = Math.max(...casters.map((u) => (u.live ? u.mana ?? 0 : MANA.max))); // kaukaisen mana on voinut palautua
     for (const [spell, b] of this.buttons) {
+      const locked = !!s.tutorial && !s.tutorial.spells.includes(spell);
       const poor = best < Math.min(SPELLS[spell].mana, SPELLS[spell].cheapMana);
       setAttr(b.el, 'aria-pressed', String(s.casting === spell));
-      setAttr(b.el, 'aria-disabled', String(poor));
-      setText(b.note, poor ? tr('Not enough mana', 'Mana ei riitä') : '');
+      setAttr(b.el, 'aria-disabled', String(locked || poor));
+      setText(b.note, locked ? tr('Unlocks later', 'Avautuu myöhemmin') : poor ? tr('Not enough mana', 'Mana ei riitä') : '');
     }
     if (s.casting) this.pointed = s.casting;
     setText(this.help, SPELL_HELP[this.pointed]);
@@ -109,10 +110,12 @@ class ThrallBox {
         ? `Hallinnassasi: ${[...all].sort((a, b) => a.thrall!.until - b.thrall!.until).slice(0, 5).map((u) => `${KIND_NAMES[u.kind][0]} ${left(u)}`).join(', ')}${all.length > 5 ? ` ja ${all.length - 5} muuta` : ''}`
         : `Controlled: ${[...all].sort((a, b) => a.thrall!.until - b.thrall!.until).slice(0, 5).map((u) => `${KIND_NAMES[u.kind][0]} ${left(u)}`).join(', ')}${all.length > 5 ? ` and ${all.length - 5} more` : ''}`));
     const target = all.find(canForge);
+    const forgeAllowed = !!target && (!s.tutorial || (target.thrall.edit.what === 'sketch' ? s.tutorial.commands.forgeSketch : s.tutorial.commands.forgeLetter));
     setText(this.help, target ? thrallHelp(target, s.own) : one ? thrallHelp(one, s.own) : '');
     // Kun mukana on omia joukkoja, ohje jää pois: painike kertoo saman ja paneeli mahtuu ruudulle.
     show(this.help, this.help.textContent !== '' && s.units.length === all.length);
-    show(this.forgeBtn, !!target);
+    show(this.forgeBtn, forgeAllowed);
+    show(this.releaseBtn, !s.tutorial || s.tutorial.commands.release);
     if (target) setText(this.forgeBtn.querySelector('.nimi')!, FORGE_LABEL[target.thrall.edit.what]);
     setText(this.releaseBtn.firstElementChild!, one ? tr('Release', 'Vapauta') : tr('Release all', 'Vapauta kaikki'));
   }
@@ -132,7 +135,7 @@ class DecoyBox {
   update(s: MagicState): void {
     const all = s.units.filter((u) => u.kind === 'decoy');
     this.el.classList.toggle('lyhyt', s.units.length > all.length); // nimi lukee silloin vain vihjeessä
-    show(this.el, all.length > 0);
+    show(this.el, all.length > 0 && (!s.tutorial || s.tutorial.commands.looks));
     if (all.length) this.palette.set(commonLooks(all), tr('Disguised as different units', 'Näyttävät eri joukoilta'));
   }
 }

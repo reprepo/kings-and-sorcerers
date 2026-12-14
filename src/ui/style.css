@@ -906,3 +906,140 @@ input.koodi::placeholder { opacity: .45; }
 .hud-aanet .aanivalikko { position: absolute; top: calc(100% + 8px); right: 0; width: 256px; padding: 8px; z-index: 20; white-space: normal; }
 .hud-aanet .aanivalikko .aanisaatimet { padding: 0; border: 0; background: none; }
 
+/* ---- Tutoriaali ---- */
+.tutoriaali {
+  padding: 10px 13px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.tutoriaali.lavavalo {
+  border-color: var(--kulta);
+  box-shadow:
+    inset 0 0 0 3px var(--pergamentti),
+    inset 0 0 0 4px #b98a2c88,
+    0 0 18px rgba(235, 191, 84, 0.45),
+    0 3px 10px #2a1c0e59;
+}
+.tutoriaali-yla {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tutoriaali-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muste-haalea);
+}
+.tutoriaali-nro {
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--pergamentti-tumma);
+  color: var(--muste);
+  font-size: 11.5px;
+}
+.tutoriaali-hidastus {
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: #b98a2c;
+  color: #fff8e4;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.tutoriaali-palkki {
+  display: block;
+  height: 5px;
+  width: 100%;
+  background: var(--pergamentti-tumma);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.tutoriaali-palkki b {
+  display: block;
+  height: 100%;
+  background: var(--kulta);
+  transition: width 0.25s ease;
+}
+.tutoriaali h2 {
+  font-size: 20px;
+  line-height: 1.15;
+}
+.tutoriaali-teksti {
+  font-size: 13.5px;
+  line-height: 1.38;
+  white-space: pre-line;
+}
+.tutoriaali-lista {
+  list-style: none;
+  margin: 1px 0 0;
+  padding: 6px 8px;
+  border: 1px solid #3b2a1a44;
+  border-radius: 3px;
+  background: #f3e8cc88;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+}
+.tutoriaali-lista li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.25;
+}
+.tutoriaali-lista li .rasti {
+  flex: none;
+  font-weight: 700;
+  color: var(--muste-haalea);
+  width: 14px;
+  text-align: center;
+}
+.tutoriaali-lista li.valmis {
+  color: var(--vihrea);
+  text-decoration: line-through;
+  opacity: 0.85;
+}
+.tutoriaali-lista li.valmis .rasti {
+  color: var(--vihrea);
+}
+.tutoriaali-vinkki {
+  font-size: 12.5px;
+  font-style: italic;
+  color: #543f29;
+  padding-left: 8px;
+  border-left: 2.5px solid var(--kulta);
+}
+.tutoriaali-ala {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.tutoriaali-ala button {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 13px;
+}
+.tutoriaali-ala .paanappi {
+  font-size: 13.5px;
+  padding: 3px 12px;
+}
+.tutoriaali-ohita {
+  margin-left: auto;
+  background: none;
+  border-color: #3b2a1a66;
+  color: var(--muste-haalea);
+}
+.tutoriaali-ohita:hover {
+  background: var(--pergamentti-vaalea);
+  color: var(--muste);
+}
+
+

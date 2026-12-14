@@ -35,6 +35,8 @@ export interface Overlay {
   queuedBuilds?: { kind: BuildingKind; x: number; y: number; affordable: boolean }[];
   /** Sijoitettavan tornin näkö- ja ampumakehä. Puuttuva = näytetään, false = piilossa. */
   lightPreview?: boolean;
+  /** Tutoriaalin lavavalo: valaisee kohdealueen ja himmentää muun näkymän. */
+  spotlight?: { at: Vec; radius: number; intensity: number } | null;
 }
 
 const MAX_ZOOM = 60;      // pikseleitä ruutua kohti
@@ -349,7 +351,11 @@ export class Renderer {
     if (truth) this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView);
     else this.units.frame(view, a, overlay.selected, this.light, this.liveField.tiles, zoom, now, inView);
     this.buildings.place(truth ? null : overlay, view.buildings, this.known, zoom, now);
-    this.orders.frame(view, a, overlay, zoom, now, !!truth);
+    const sp = !truth && overlay.spotlight ? overlay.spotlight : null;
+    const spotScreen = sp
+      ? { ...this.tileToScreen(sp.at), r: Math.max(46, sp.radius * zoom), w: this.size.w, h: this.size.h, intensity: sp.intensity }
+      : null;
+    this.orders.frame(view, a, overlay, zoom, now, !!truth, spotScreen);
     this.orders.reveal(truth, view, zoom, now);
   }
 

@@ -423,3 +423,59 @@ export interface Game {
   /** Heittää virheen, jos ottelu on kesken. */
   reveal(): RevealView;
 }
+
+// ---- Tutoriaali ----
+export type TutorialCommandKey =
+  | 'move' | 'attack' | 'fight' | 'stop'
+  | 'gather' | 'assist' | 'repair'
+  | 'stance' | 'strength' | 'queue' | 'formation'
+  | 'returnHome' | 'follow' | 'query'
+  | 'forgeSketch' | 'forgeLetter' | 'release' | 'looks';
+
+export interface TutorialPermissions {
+  readonly buildings: readonly BuildingKind[];
+  readonly products: readonly ProductKind[];
+  readonly spells: readonly SpellKind[];
+  readonly commands: Readonly<Record<TutorialCommandKey, boolean>>;
+}
+
+export interface TutorialChecklistItem {
+  readonly id: string;
+  readonly done: boolean;
+  readonly labelEn: string;
+  readonly labelFi: string;
+}
+
+export interface TutorialSpotlight {
+  readonly at: Vec;
+  readonly radius: number;
+  readonly key: string;
+}
+
+export type TutorialUiEvent = 'formation' | 'queue' | 'stanceOrStrength' | 'continue' | 'skip';
+
+export interface TutorialState {
+  readonly stepIndex: number;
+  readonly stepCount: number;
+  readonly stepId: string;
+  readonly chapterIndex: number;
+  readonly chapterCount: number;
+  readonly chapterTitleEn: string;
+  readonly chapterTitleFi: string;
+  readonly titleEn: string;
+  readonly titleFi: string;
+  readonly bodyEn: string;
+  readonly bodyFi: string;
+  readonly tipEn?: string;
+  readonly tipFi?: string;
+  readonly checklist: readonly TutorialChecklistItem[];
+  readonly permissions: TutorialPermissions;
+  readonly spotlight: TutorialSpotlight | null;
+  readonly canContinue: boolean;
+  readonly slowMoHint: boolean;
+}
+
+export interface TutorialGame extends Game {
+  tutorialState(): TutorialState;
+  notifyTutorial(event: TutorialUiEvent): void;
+}

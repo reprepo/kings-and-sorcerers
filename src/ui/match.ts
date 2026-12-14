@@ -5,7 +5,7 @@ import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
 import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, satisfiesBuilding } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RouteView, type SpectatorMode, type SpellKind, type Strength, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RouteView, type SpectatorMode, type SpellKind, type Strength, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
@@ -38,7 +38,12 @@ import { costText, judgeCast, judgeRepair, type PickMode, type Verdict } from '.
 import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
+import { TutorialPanel } from './tutorial-ui';
 import { affordable, buildShapeTiles, fromNearest, gateInWall, isWallPart, planBuild, SPACING_MAX, type BuildShape, type LinePlan } from './walls';
+
+const isTutorialGame = (g: Game): g is TutorialGame =>
+  'tutorialState' in g && typeof (g as TutorialGame).tutorialState === 'function';
+const TUTORIAL_LOCKED = (): Shortage => ({ lacks: [], missing: {}, text: tr('Unlocks later in the tutorial', 'Avautuu myöhemmin tutoriaalissa') });
 
 const FLASH_MS = 1500;
 const PICK_PX = 14;        // pienin osumasäde
@@ -139,6 +144,13 @@ export class Match {
   private input: Input;
   private worldAudio: WorldAudioTracker;
   private ready = false;
+  private tutorial: TutorialGame | null = null;
+  private tutorialPanel: TutorialPanel | null = null;
+  private tutorialState: TutorialState | null = null;
+  private tutorialSpotKey = '';
+  private tutorialIntroStart = 0;
+  private tutorialIntroUntil = 0;
+  private tutorialPanTarget: Vec | null = null;
 
   constructor(seed: string, faction: Faction, private speed: number, private renderer: Renderer, private host: HTMLElement, private act: MatchActions,
     private audio: AudioEngine, make: (seed: string, faction: Faction) => Game = createGame, link: NetLink | null = null) {
@@ -182,7 +194,19 @@ export class Match {
     this.revealMine();
     this.worldAudio.update(this.view, renderer.camera());
     this.input = new Input(host, this);
-    this.hud.showGoals(true);
+    if (isTutorialGame(this.game)) {
+      this.tutorial = this.game;
+      this.tutorialPanel = new TutorialPanel({
+        focusSpot: () => this.triggerTutorialSpotlight(3600),
+        dismissSlowMo: () => this.dismissTutorialSlowMo(),
+        continueStep: () => { this.tutorial?.notifyTutorial('continue'); this.reload(); },
+        skipStep: () => { this.tutorial?.notifyTutorial('skip'); this.reload(); },
+      });
+      this.hud.logBox.prepend(this.tutorialPanel.el);
+      this.hud.showGoals(false);
+    } else {
+      this.hud.showGoals(true);
+    }
     this.selectCommander(); // alussa on vain kuningas
     this.ready = true;
     this.refresh();
@@ -206,9 +230,12 @@ export class Match {
     this.raf = requestAnimationFrame(this.frame);
     const dt = Math.max(0, (now - this.last) / 1000);
     this.last = now;
+    const spotIntensity = this.tutorialSpotlightIntensity(now);
+    const slowActive = spotIntensity > 0.05 && !!this.tutorialState?.slowMoHint && !this.editor;
     if (this.net) this.netFrame(this.net, now);
     else if (!this.paused && !this.menuOpen && !this.ended) {
-      const a = advance(this.acc, dt, this.speed);
+      const effSpeed = slowActive ? this.speed * (1 - 0.78 * spotIntensity) : this.speed;
+      const a = advance(this.acc, dt, effSpeed);
       this.acc = a.acc;
       if (a.steps) {
         // Jos askelia on monta, välivaiheiden lyönnit ja jään murtumiset kootaan mukaan, jottei piirto tai ääni hukkaa niitä.
@@ -229,10 +256,26 @@ export class Match {
     if (!this.menuOpen) {
       const pan = this.input.pan();
       if (pan.x || pan.y) {
+        this.tutorialPanTarget = null;
         const d = CAMERA_PX_S * Math.min(dt, 0.1);
         this.renderer.panBy(pan.x * d, pan.y * d);
+      } else if (this.tutorialPanTarget && !this.ended) {
+        const cam = this.renderer.camera();
+        const dx = this.tutorialPanTarget.x - cam.x;
+        const dy = this.tutorialPanTarget.y - cam.y;
+        if (Math.hypot(dx, dy) < 0.18) {
+          this.tutorialPanTarget = null;
+        } else {
+          const k = 1 - Math.exp(-5.5 * Math.min(dt, 0.1));
+          this.renderer.centerOn({ x: cam.x + dx * k, y: cam.y + dy * k });
+        }
       }
     }
+    if (this.tutorialState && this.tutorialPanel) {
+      this.tutorialPanel.update(this.tutorialState, slowActive);
+    }
+    const spot = this.tutorialState?.spotlight ?? null;
+    this.overlay.spotlight = spot && !this.ended ? { at: spot.at, radius: spot.radius, intensity: spotIntensity } : null;
     const t = performance.now();
     this.overlay.flashes = this.overlay.flashes.filter((f) => t - f.born < FLASH_MS);
     this.overlay.hover = this.input.hover ? this.renderer.screenToTile(this.input.x, this.input.y) : null;
@@ -243,8 +286,51 @@ export class Match {
     this.renderer.frame(this.view, this.ended ? 1 : this.acc, this.overlay);
   };
 
+  // ---- Tutoriaali: lavavalo, hidastus ja luvat ----
+  private tutorialPerms(): TutorialPermissions | null {
+    return this.tutorialState?.permissions ?? null;
+  }
+  private denyLocked(): void {
+    this.audio.play('uiError');
+    this.hud.say(TUTORIAL_LOCKED().text);
+  }
+  private triggerTutorialSpotlight(durationMs = 4600): void {
+    const spot = this.tutorialState?.spotlight;
+    if (!spot) return;
+    const now = performance.now();
+    this.tutorialIntroStart = now;
+    this.tutorialIntroUntil = now + durationMs;
+    this.tutorialPanTarget = { x: spot.at.x, y: spot.at.y };
+  }
+  private dismissTutorialSlowMo(): void {
+    const now = performance.now();
+    if (this.tutorialIntroUntil > now + 450) {
+      this.tutorialIntroUntil = now + 450;
+    }
+  }
+  private tutorialSpotlightIntensity(now: number): number {
+    if (!this.tutorial || this.ended || this.menuOpen || this.editor || !this.tutorialState?.spotlight) return 0;
+    if (now >= this.tutorialIntroUntil) return 0;
+    const smooth = (t: number): number => {
+      const c = Math.max(0, Math.min(1, t));
+      return c * c * (3 - 2 * c);
+    };
+    const fadeIn = smooth((now - this.tutorialIntroStart) / 360);
+    const fadeOut = smooth((this.tutorialIntroUntil - now) / 1000);
+    return Math.min(fadeIn, fadeOut);
+  }
+
   /** Näkymä tai valinta muuttui: siivotaan vanhentunut ja päivitetään paneelit. */
   private refresh(): void {
+    if (this.tutorial) {
+      this.tutorialState = this.tutorial.tutorialState();
+      const key = this.tutorialState.spotlight?.key ?? '';
+      if (key && key !== this.tutorialSpotKey) {
+        this.tutorialSpotKey = key;
+        this.triggerTutorialSpotlight(4600);
+      }
+    }
+    const tutPerms = this.tutorialPerms();
     const spectating = this.view.spectating && !this.ended;
     if (spectating) {
       if (this.editor) this.closeEditor(null);
@@ -283,10 +369,10 @@ export class Match {
     this.overlay.queuedBuilds = ghosts;
     const town = this.selectedBuilding(), chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
     this.panel.update({
-      units: this.frozen ? [] : units, building: this.frozen || !town ? null : { building: town, town: this.view, problem: (k) => this.productProblem(town, k) },
+      units: this.frozen ? [] : units, building: this.frozen || !town ? null : { building: town, town: this.view, problem: (k) => this.productProblem(town, k), tutorial: tutPerms },
       mine: this.frozen || town ? null : chosenMine, requested: this.requested,
       strength: this.strength, aim: this.overlay.aim, placing: this.placing,
-      buildProblem: (k) => buildProblem(remaining, k, this.missingPrereq(k)), collected: this.collected.map((c) => stepLabel(c.intent)),
+      buildProblem: (k) => (tutPerms && !tutPerms.buildings.includes(k) ? TUTORIAL_LOCKED() : buildProblem(remaining, k, this.missingPrereq(k))), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
       hasSite: buildings.some((b) => b.progress < 1), hasDamage: buildings.some(isDamaged),
       own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair',
@@ -294,7 +380,12 @@ export class Match {
       messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested),
       leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,
       idleScouts: idleUnits(own, 'scout').length, idleWorkers: idleUnits(own, 'worker').length,
+      tutorial: tutPerms,
     });
+    if (this.tutorialState && this.tutorialPanel) {
+      const slow = this.tutorialSpotlightIntensity(performance.now()) > 0.05 && this.tutorialState.slowMoHint && !this.editor;
+      this.tutorialPanel.update(this.tutorialState, slow);
+    }
     this.thralls.update(this.frozen ? [] : own, this.view.tick);
     if (this.editor) this.hud.setGuide(this.editor.guide, `${this.net ? '' : tr('The game keeps running. ', 'Peli jatkuu koko ajan. ')}${tr('You can pan and zoom the map as usual.', 'Karttaa voi vierittää ja suurentaa kuten aina.')}`);
     else if (this.opening) this.hud.setGuide(tr('Opening editor…', 'Avataan muokattavaksi…'), '');
@@ -328,6 +419,8 @@ export class Match {
     this.building = null;
     this.mine = null;
     this.hud.showGoals(false);
+    this.overlay.spotlight = null;
+    this.tutorialPanTarget = null;
     this.cancelAim();
     this.overlay.dragBox = null;
     this.refresh();
@@ -341,11 +434,16 @@ export class Match {
         this.renderer.zoomAt(innerWidth / 2, innerHeight / 2, 0.01); // koko kartta näkyviin
         return r.lieEntries ? r.lieEntries.map((m) => formatLieMsg(m)) : r.lies;
       },
-      actions: this.net?.rematch?.parts ?? [
-        button(tr('New match', 'Uusi ottelu'), () => this.act.fresh()),
-        button(tr('Play same map again', 'Sama kartta uudestaan'), () => this.act.restart(this.game.seed)),
-        button(tr('Main menu', 'Alkuvalikkoon'), () => this.act.quit()),
-      ],
+      actions: this.net?.rematch?.parts ?? (this.tutorial
+        ? [
+          button(tr('Play tutorial again', 'Pelaa tutoriaali uudestaan'), () => this.act.restart(this.game.seed)),
+          button(tr('Main menu', 'Alkuvalikkoon'), () => this.act.quit()),
+        ]
+        : [
+          button(tr('New match', 'Uusi ottelu'), () => this.act.fresh()),
+          button(tr('Play same map again', 'Sama kartta uudestaan'), () => this.act.restart(this.game.seed)),
+          button(tr('Main menu', 'Alkuvalikkoon'), () => this.act.quit()),
+        ]),
     });
     this.el.append(end.el);
     this.el.classList.add('paattynyt');
@@ -499,6 +597,7 @@ export class Match {
     oldThralls.el.replaceWith(nextThralls.el);
     this.thralls = nextThralls;
     this.pauseMenu?.retranslate(lang);
+    this.tutorialPanel?.retranslate();
     if (this.net) {
       this.net.menu.retranslate(lang);
       this.net.sign.retranslate();
@@ -669,10 +768,18 @@ export class Match {
   }
 
   // ---- Käskyt ----
-  setStrength(s: Strength): void { this.strength = s; this.refresh(); }
+  setStrength(s: Strength): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.strength) { this.denyLocked(); return; }
+    this.strength = s;
+    if (this.tutorial && s !== 1) this.tutorial.notifyTutorial('stanceOrStrength');
+    this.refresh();
+  }
 
   setAim(mode: 'move' | 'attack' | 'fight'): void {
     if (this.frozen) return;
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands[mode]) { this.denyLocked(); return; }
     const units = this.units();
     if (!units.length) { this.hud.say(tr('Select units first', 'Valitse ensin joukkoja')); return; }
     if (mode !== 'move' && !units.some((u) => isArmed(u.kind))) { this.hud.say(tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella')); return; }
@@ -688,14 +795,25 @@ export class Match {
     this.stopPlacing(); this.collected = []; this.refresh();
   }
 
-  toggleFight(): void { this.order({ type: 'fightMode', on: nextFight(this.units(), this.requested) }); }
+  toggleFight(): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.fight) { this.denyLocked(); return; }
+    this.order({ type: 'fightMode', on: nextFight(this.units(), this.requested) });
+    this.tutorial?.notifyTutorial('stanceOrStrength');
+  }
 
-  toggleReturn(): void { this.order({ type: 'returnHome', on: nextReturnHome(this.units(), this.requested) }); }
+  toggleReturn(): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.returnHome) { this.denyLocked(); return; }
+    this.order({ type: 'returnHome', on: nextReturnHome(this.units(), this.requested) });
+  }
   toggleBurrow(): void { this.order({ type: 'burrow', on: nextBurrow(this.units(), this.requested) }); }
 
   // ---- Työt ja rakentaminen ----
   /** Työläiset lähimpään tunnettuun kaivokseen tai metsään. Jonossa lähin lasketaan edellisen vaiheen paikasta. */
   gatherNearest(what: Resource): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.gather) { this.denyLocked(); return; }
     const workers = recipients(this.units(), 'gather');
     if (!workers.length) { this.hud.say(this.selected.size ? CANNOT.gather! : tr('Select units first', 'Valitse ensin joukkoja')); return; }
     const at = nearestResource(this.view, (this.input.shift && this.lastStop()) || central(workers), what);
@@ -710,6 +828,8 @@ export class Match {
     this.issue({ type: 'gather', at, what }, this.input.shift);
   }
   assistNearest(): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.assist) { this.denyLocked(); return; }
     const builders = recipients(this.units(), 'assist');
     const site = builders.length ? nearestSite(this.view.buildings, middle(builders)) : null;
     if (site) this.issue({ type: 'assist', buildingId: site.id, at: footprintCenter(site) }, this.input.shift);
@@ -718,6 +838,8 @@ export class Match {
 
   startPlacing(kind: BuildingKind): void {
     if (this.frozen) return;
+    const tut = this.tutorialPerms();
+    if (tut && !tut.buildings.includes(kind)) { this.denyLocked(); return; }
     if (pressed(this.placing, kind, this.input.shift) === null) { this.cancelAim(); return; }
     if (this.placing === kind) return; // jono jatkuu samalla rakennuksella
     const need = this.missingPrereq(kind);
@@ -820,6 +942,8 @@ export class Match {
   }
 
   private productProblem(b: BuildingView, kind: ProductKind): Shortage | null {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.products.includes(kind)) return TUTORIAL_LOCKED();
     return productProblem(this.view, b, kind, this.game.canTrain(b.id, kind));
   }
   train(buildingId: number, kind: ProductKind): void {
@@ -846,6 +970,18 @@ export class Match {
   /** Antaa käskyn, jolla on paikka. Shiftin kanssa se jää odottamaan Shiftin nostoa. */
   private issue(intent: StepIntent, shift: boolean, othersMove = false): void {
     if (this.ended) return;
+    const tut = this.tutorialPerms();
+    if (tut) {
+      if (!tut.commands.queue) shift = false;
+      if (intent.type === 'attack' && !tut.commands.attack) { this.denyLocked(); return; }
+      if (intent.type === 'fight' && !tut.commands.fight) { this.denyLocked(); return; }
+      if (intent.type === 'gather' && !tut.commands.gather) { this.denyLocked(); return; }
+      if (intent.type === 'assist' && !tut.commands.assist) { this.denyLocked(); return; }
+      if (intent.type === 'repair' && !tut.commands.repair) { this.denyLocked(); return; }
+      if (intent.type === 'follow' && !tut.commands.follow) { this.denyLocked(); return; }
+      if (intent.type === 'build' && !tut.buildings.includes(intent.building)) { this.denyLocked(); return; }
+      if (intent.type === 'cast' && !tut.spells.includes(intent.spell)) { this.denyLocked(); return; }
+    }
     const step: Step = { intent, strength: this.strength, ...(othersMove ? { othersMove } : {}) };
     if ((shift || this.collected.length > 0) && isEndless(this.collected)) {
       const last = this.collected.find((s) => s.intent.type === 'gather' || s.intent.type === 'follow');
@@ -917,6 +1053,7 @@ export class Match {
     if (!this.collected.length) return;
     const steps = this.collected;
     this.cancelAim();
+    if (this.tutorial && steps.length >= 2) this.tutorial.notifyTutorial('queue');
     this.send(buildSpecs(this.units(), steps, true, this.mapSize));
   }
   clearQueue(): void { if (this.collected.length) this.cancelAim(); }
@@ -935,6 +1072,15 @@ export class Match {
   /** Antaa heti vaikuttavan käskyn valituille. */
   order(intent: Intent): void {
     if (this.frozen) return;
+    const tut = this.tutorialPerms();
+    if (tut) {
+      if (intent.type === 'stance' && !tut.commands.stance) { this.denyLocked(); return; }
+      if (intent.type === 'fightMode' && !tut.commands.fight) { this.denyLocked(); return; }
+      if (intent.type === 'returnHome' && !tut.commands.returnHome) { this.denyLocked(); return; }
+      if (intent.type === 'query' && !tut.commands.query) { this.denyLocked(); return; }
+      if (intent.type === 'looks' && !tut.commands.looks) { this.denyLocked(); return; }
+      if (intent.type === 'stop' && !tut.commands.stop) { this.denyLocked(); return; }
+    }
     const units = this.units();
     const spec = buildCommand(units, intent);
     if (!spec) {
@@ -944,6 +1090,9 @@ export class Match {
       return;
     }
     if (intent.type === 'stop') this.collected = [];
+    if (this.tutorial && (intent.type === 'stance' || intent.type === 'fightMode')) {
+      this.tutorial.notifyTutorial('stanceOrStrength');
+    }
     this.send([spec]);
   }
 
@@ -954,6 +1103,11 @@ export class Match {
   // ---- Loitsut, korjaaminen ja väärentäminen ----
   private startPicking(mode: PickMode): void {
     if (this.frozen) return;
+    const tut = this.tutorialPerms();
+    if (tut) {
+      if (mode.type === 'repair' && !tut.commands.repair) { this.denyLocked(); return; }
+      if (mode.type === 'cast' && !tut.spells.includes(mode.spell)) { this.denyLocked(); return; }
+    }
     const same = mode.type === 'cast' ? this.picking?.type === 'cast' && this.picking.spell === mode.spell : this.picking?.type === 'repair';
     if (same && !this.input.shift) { this.cancelAim(); return; }
     if (!recipients(this.units(), mode.type).length) { this.hud.say(this.selected.size ? CANNOT[mode.type]! : tr('Select units first', 'Valitse ensin joukkoja')); return; }
@@ -986,6 +1140,8 @@ export class Match {
   }
 
   release(): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.release) { this.denyLocked(); return; }
     const all = this.units().filter((u) => u.thrall);
     if (this.ended || !all.length) return;
     for (const u of all) this.game.release(u.id);
@@ -1004,6 +1160,11 @@ export class Match {
   startForging(): void {
     const u = this.units().find(canForge);
     if (this.ended || this.editor || !u) return;
+    const tut = this.tutorialPerms();
+    if (tut) {
+      const ok = u.thrall.edit.what === 'sketch' ? tut.commands.forgeSketch : tut.commands.forgeLetter;
+      if (!ok) { this.denyLocked(); return; }
+    }
     this.cancelAim();
     const host: EditorHost = {
       game: this.game, renderer: this.renderer, close: (t) => this.closeEditor(t), say: (t) => this.hud.say(t),
@@ -1128,6 +1289,8 @@ export class Match {
   /** Voiko hiirellä vetää muodostelmaviivan (vähintään 2 käskettävää joukkoa valittuna). */
   canLineDrag(mode: 'smart' | 'move' | 'attack' | 'fight'): boolean {
     if (this.frozen || this.ended || this.menuOpen) return false;
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.formation) return false;
     const type = mode === 'smart' ? 'move' : mode;
     return recipients(this.units(), type).length >= 2;
   }
@@ -1160,6 +1323,7 @@ export class Match {
       this.issue({ type: drag.mode, at: line[0]! }, shift);
       return;
     }
+    this.tutorial?.notifyTutorial('formation');
     this.issue({ type: drag.mode, at: curveCenter(line), line }, shift);
   }
   cancelLineDrag(): void {
@@ -1186,14 +1350,23 @@ export class Match {
   /** Klikkaus kartalla, joka antaa käskyn tai lisää sen jonoon. */
   commandAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight', shift: boolean): void {
     if (this.frozen || !this.selected.size) return;
-    const { type, at, foe } = this.targetAt(sx, sy, mode);
+    const tut = this.tutorialPerms();
+    const { type: rawType, at, foe: rawFoe } = this.targetAt(sx, sy, mode);
+    const allowAtk = !tut || tut.commands.attack;
+    const foe = allowAtk ? rawFoe : null;
+    const type = mode === 'smart' && !allowAtk ? 'move' : rawType;
     if (mode === 'smart') { this.overlay.aim = null; this.stopPlacing(); }
-    const friend = mode === 'smart' && !foe ? this.friendlyAt(sx, sy) : null;
+    const friend = mode === 'smart' && !foe && (!tut || tut.commands.follow) ? this.friendlyAt(sx, sy) : null;
     if (friend) {
       this.issue({ type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at }, shift);
       return;
     }
-    const job = mode === 'smart' && !foe ? this.jobAt(at) : null;
+    const rawJob = mode === 'smart' && !foe ? this.jobAt(at) : null;
+    const job = rawJob && tut
+      ? ('site' in rawJob ? (tut.commands.assist ? rawJob : null)
+        : 'damaged' in rawJob ? (tut.commands.repair ? rawJob : null)
+          : (tut.commands.gather ? rawJob : null))
+      : rawJob;
     if (!job) {
       if (type !== 'attack') this.issue({ type, at }, shift);
       else if (foe) this.issue({ type, at, targetId: foe.id }, shift);
@@ -1229,9 +1402,9 @@ export class Match {
     const over = (v: number, lo: number, hi: number): number => (v < lo ? v - lo : v > hi ? v - hi : 0);
     this.renderer.panBy(over(p.x, left, right), over(p.y, top, bottom));
   }
-  centerBase(): void { this.renderer.centerOn(this.view.base); }
-  panBy(dx: number, dy: number): void { this.renderer.panBy(dx, dy); }
-  zoomAt(sx: number, sy: number, f: number): void { this.renderer.zoomAt(sx, sy, f); }
+  centerBase(): void { this.tutorialPanTarget = null; this.renderer.centerOn(this.view.base); }
+  panBy(dx: number, dy: number): void { this.tutorialPanTarget = null; this.renderer.panBy(dx, dy); }
+  zoomAt(sx: number, sy: number, f: number): void { this.tutorialPanTarget = null; this.renderer.zoomAt(sx, sy, f); }
 
   private updateCursor(): void {
     const lines: CursorLine[] = [];

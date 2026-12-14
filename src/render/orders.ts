@@ -24,6 +24,8 @@ export function dashedCircle(g: Graphics, c: Vec, r: number, color: number, widt
   g.stroke({ width, color, alpha, cap: 'round' });
 }
 
+export interface SpotlightScreen { x: number; y: number; r: number; w: number; h: number; intensity: number }
+
 export class OrderLayer {
   readonly below = new Container();  // yksiköiden alla
   readonly above = new Container();  // yksiköiden päällä
@@ -61,7 +63,7 @@ export class OrderLayer {
 
   reset(): void { this.lieKey = null; this.spell = null; }
 
-  frame(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
+  frame(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean, spotlightScreen: SpotlightScreen | null = null): void {
     const px = U / tilePx, zoom = Math.round(Math.log2(tilePx) * 4), big = Math.max(1, 20 / tilePx / 0.8);
     this.below.visible = this.routes.top.visible = !revealed;
 
@@ -122,9 +124,13 @@ export class OrderLayer {
       }
     }
     if (this.spell && !revealed) this.castAim(g, this.spell, tilePx, now);
+    if (o.spotlight && !revealed) this.drawSpotlightBeacon(g, o.spotlight.at, o.spotlight.radius, o.spotlight.intensity, tilePx, now);
     this.aim.end();
 
     this.screen.clear();
+    if (spotlightScreen && !revealed && spotlightScreen.intensity > 0.01) {
+      this.drawStageSpotlight(this.screen, spotlightScreen, now);
+    }
     const b = o.dragBox;
     if (b && !revealed) {
       const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1), w = Math.abs(b.x1 - b.x0), h = Math.abs(b.y1 - b.y0);
@@ -156,6 +162,79 @@ export class OrderLayer {
       g.circle(x, y, r).fill({ color: tone, alpha: 0.95 }).stroke({ width: creamW, color: CREAM, alpha: 0.92 });
       g.circle(x, y, r * 0.28).fill({ color: CREAM, alpha: 0.72 });
     }
+  }
+
+  /** Maailmankoordinaattien kultainen kohdemerkki, joka säilyy näkyvissä lavavalon himmennyttyäkin. */
+  private drawSpotlightBeacon(g: Graphics, at: Vec, radius: number, intensity: number, tilePx: number, now: number): void {
+    const px = U / tilePx;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 380);
+    const turn = now / 4500;
+    const r = radius * (0.94 + 0.06 * pulse);
+    const alpha = 0.45 + 0.45 * Math.max(intensity, pulse * 0.6);
+    g.circle(at.x * U, at.y * U, r * U).fill({ color: 0xffe494, alpha: 0.06 + 0.06 * intensity });
+    dashedCircle(g, at, r, CREAM, Math.max(4.5, 4.2 * px), alpha * 0.7, turn, 0.38);
+    dashedCircle(g, at, r, GOLD, Math.max(2.6, 2.4 * px), alpha, turn, 0.38);
+    // Neljä pientä sisäänpäin osoittavaa kultakärkeä
+    const distR = (r + 0.45 + 0.25 * pulse) * U;
+    const s = Math.max(0.28 * U, 7 * px);
+    for (let i = 0; i < 4; i++) {
+      const a = i * (Math.PI / 2) + Math.PI / 4;
+      const co = Math.cos(a), si = Math.sin(a);
+      const x = at.x * U + co * distR, y = at.y * U + si * distR;
+      g.poly([
+        x - co * s, y - si * s,
+        x + co * s - si * s * 0.65, y + si * s + co * s * 0.65,
+        x + co * s + si * s * 0.65, y + si * s - co * s * 0.65,
+      ]).fill({ color: GOLD, alpha: Math.min(1, alpha + 0.1) });
+    }
+  }
+
+  /** Teatraalinen lavavalo ruutukoordinaateissa: pehmeäreunainen himmennys, lämmin ylävalo ja kultainen kehä. */
+  private drawStageSpotlight(g: Graphics, sp: SpotlightScreen, now: number): void {
+    const { x: sx, y: sy, r, w, h, intensity } = sp;
+    const pulse = 1 + 0.025 * Math.sin(now / 340);
+    const sr = r * pulse;
+    const outerR = sr * 1.24;
+    const pad = outerR + Math.max(w, h) + 64;
+    const rx0 = Math.min(0, sx - pad);
+    const ry0 = Math.min(0, sy - pad);
+    const rx1 = Math.max(w, sx + pad);
+    const ry1 = Math.max(h, sy + pad);
+
+    // Pääverho: tumma lämmin varjo kaiken ulkopuolelle
+    g.rect(rx0, ry0, rx1 - rx0, ry1 - ry0)
+      .fill({ color: 0x130b04, alpha: 0.52 * intensity })
+      .circle(sx, sy, outerR)
+      .cut();
+
+    // Pehmeä reuna (3 samankeskistä rengasta)
+    const rings: [number, number, number][] = [
+      [sr * 1.24, sr * 1.09, 0.28],
+      [sr * 1.09, sr * 0.96, 0.14],
+      [sr * 0.96, sr * 0.85, 0.06],
+    ];
+    for (const [rOut, rIn, a] of rings) {
+      g.circle(sx, sy, rOut)
+        .fill({ color: 0x130b04, alpha: a * intensity })
+        .circle(sx, sy, rIn)
+        .cut();
+    }
+
+    // Ylhäältä laskeutuva lämmin lavavalokeila
+    if (sy > -sr) {
+      const topHalf = Math.max(22, sr * 0.36);
+      const botHalf = sr * 0.92;
+      g.poly([
+        sx - topHalf, -20,
+        sx + topHalf, -20,
+        sx + botHalf, sy,
+        sx - botHalf, sy,
+      ]).fill({ color: 0xffe494, alpha: 0.09 * intensity });
+    }
+
+    // Lämmin sisähehku ja hieno kultareunus
+    g.circle(sx, sy, sr * 0.92).fill({ color: 0xffebb0, alpha: 0.08 * intensity });
+    g.circle(sx, sy, sr).stroke({ width: 2.5, color: 0xffe6a1, alpha: 0.65 * intensity });
   }
 
   /** Valittujen seuraajien yhteys seurattavaan yksikköön (BAR-tyylinen seurantalinja). */
