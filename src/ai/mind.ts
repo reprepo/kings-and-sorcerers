@@ -92,8 +92,8 @@ export function noteAsked(m: Mind, us: readonly OwnView[]): void {
 /** Kauan kuulumattomista kysytään lähetillä. Samalla kaatuneiden ruoka vapautuu. */
 export function askSilent(m: Mind, patience: number): void {
   const s = mapScale(m);
-  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && u.kind !== 'worker' && !(u.missing && isGone(m, u))
-    && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' ? 130 * SECOND * s : patience * s) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
+  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && !(u.missing && isGone(m, u))
+    && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' || u.kind === 'worker' ? 130 * SECOND * s : patience * s) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
   if (silent.length === 0) return;
   noteAsked(m, silent);
   m.game.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });

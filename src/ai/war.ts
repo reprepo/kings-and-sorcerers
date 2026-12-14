@@ -13,11 +13,12 @@ export interface War {
   restUntil: number;       // epäonnistuneen hyökkäyksen jälkeen kootaan voimia
   flank: number;           // kuinka mielellään tämä tekoäly kiertää
   launches: number; stuck: number;
+  sent: number;            // nykyiseen hyökkäyserään sidottu ruoka
   opening: number;         // minuutti, jolloin ensimmäinen hyökkäys voi aikaisintaan lähteä
 }
 export const createWar = (m: Mind): War => ({
   phase: 'home', force: new Set(), path: [], leg: 0, legAt: 0, phaseAt: 0, orderedAt: -1e9, target: null, searched: [], moved: 0,
-  restUntil: 0, flank: m.dice.next(), launches: 0, stuck: 0, opening: m.skill.firstAttack + m.dice.range(0, 3),
+  restUntil: 0, flank: m.dice.next(), launches: 0, stuck: 0, sent: 0, opening: m.skill.firstAttack + m.dice.range(0, 2.5),
 });
 
 const SPREAD = 9;
@@ -30,7 +31,7 @@ export function runWar(m: Mind, w: War, threatened: number): void {
   for (const id of w.force) if (!m.soldiers.some((u) => u.id === id && (u.live || m.tick - u.seenAt < 100 * SECOND * scale))) w.force.delete(id);
   const force = forceOf(m, w), near = force.filter((u) => u.live);
   if (w.phase === 'home') { gatherAtHome(m, w); if (threatened <= 0) consider(m, w); return; }
-  if (force.length === 0) { w.restUntil = Math.max(w.restUntil, m.tick + 50 * SECOND); finish(m, w, 'home'); return; }
+  if (force.length === 0) { w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 50 : m.skill.attackRest) * SECOND); finish(m, w, 'home'); return; }
   const minis = m.minis.filter((u) => u.live);
   if (near.length === 0) { lostTouch(m, w, force); return; }
   const at = crowd(near);
@@ -50,7 +51,11 @@ function crowd(us: readonly OwnView[]): Vec {
 
 function finish(m: Mind, w: War, phase: 'home' | 'back'): void {
   w.phase = phase; w.phaseAt = m.tick; w.orderedAt = -1e9; w.target = null; w.searched = [];
-  if (phase === 'home') w.force.clear();
+  if (phase === 'home') {
+    w.force.clear();
+    w.sent = 0;
+    if (w.launches > 0 && !m.beaten) w.restUntil = Math.max(w.restUntil, m.tick + m.skill.attackRest * SECOND);
+  }
 }
 
 // ---- Kotona ----
@@ -80,7 +85,7 @@ export function guessFoe(m: Mind): number {
 
 /** Yhden hyökkäysaallon enimmäiskoko ruokana: kasvaa vähitellen aaltojen myötä. */
 export const waveCap = (m: Mind, w: War, launched = w.launches): number =>
-  Math.min(m.skill.army, m.skill.wave + launched * m.skill.waveStep);
+  Math.min(m.skill.army, m.skill.waveMax, m.skill.wave + launched * m.skill.waveStep);
 
 /** Valitsee hyökkäysjoukon enintään cap ruoan edestä tasapainoisesti eri joukkolajeista. */
 export function pickWave(troops: readonly OwnView[], cap: number): OwnView[] {
@@ -109,19 +114,26 @@ export function pickWave(troops: readonly OwnView[], cap: number): OwnView[] {
 }
 
 function consider(m: Mind, w: War): void {
-  const { skill } = m, troops = homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.35), food = sum(troops, (u) => foodOf(u.kind));
+  const { skill } = m;
+  const noGold = !m.mine || !m.workers.some((u) => u.job === 'gold' && (u.live || m.tick - u.seenAt < 90 * SECOND));
+  const stalled = noGold && minute(m) > w.opening + 5 && m.tick - w.phaseAt > 3 * MINUTE && !m.v.buildings.some((b) => b.queue.length > 0) && m.v.resources.gold < Math.max(80, m.reserve.gold);
+  const troops = stalled ? m.soldiers.filter((u) => !w.force.has(u.id) && u.live && gap(u, m.home) < 32) : homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.35);
+  const food = sum(troops, (u) => foodOf(u.kind));
   const cap = m.beaten ? skill.army : waveCap(m, w);
-  const stalled = minute(m) > w.opening + 5 && m.tick - w.phaseAt > 3 * MINUTE && !m.v.buildings.some((b) => b.queue.length > 0) && m.v.resources.gold < Math.max(80, m.reserve.gold);
-  const need = m.beaten ? 8 : stalled ? 6 : Math.min(cap * 0.85, skill.launch + Math.min(4, w.launches) * 5);
+  const need = stalled ? (m.v.resources.gold < 60 ? 1 : 2) : m.beaten ? 8 : Math.min(cap * 0.85, skill.launch + Math.min(4, w.launches) * Math.max(1, Math.floor(skill.waveStep * 0.5)));
   if (!m.main || minute(m) < w.opening || m.tick < w.restUntil || food < need) return;
+  if (!m.beaten && w.launches > 0 && m.foeBuildings.size === 0 && !foeKing(m) && m.foeSeenAt > 0 && m.tick - m.foeSeenAt < 3 * MINUTE && m.foeHomes.length <= 1) m.beaten = true;
   if (m.beaten) {
     if (foeKing(m) || m.foeBuildings.size > 0) m.beaten = false; else { hunt(m, w, troops); return; }
   }
   const squad = pickWave(troops, cap);
-  const full = stalled || food >= skill.army * 0.85 || m.v.resources.foodUsed >= 140;
+  const armyFull = stalled || food >= skill.army * 0.85 || m.v.resources.foodUsed >= 140;
+  const waited = m.tick - w.phaseAt;
+  const readyBatch = (food >= cap && (w.launches === 0 || waited >= (skill.attackRest + 30) * SECOND))
+    || (w.launches > 0 && waited >= (skill.attackRest + 110) * SECOND);
+  const full = armyFull || readyBatch;
   const mini = m.minis.find((u) => u.live && gap(u, m.home) < 20);
-  if (!mini && !(full && minute(m) > 14) && m.v.buildings.some((b) => b.queue.some((q) => q.kind === 'minicommander'))) return;
-  if (!mini && minute(m) < w.opening + 5) return;
+  if (!mini && !armyFull && m.v.buildings.some((b) => b.queue.some((q) => q.kind === 'minicommander'))) return;
   const mine = powerOf(m, squad), guess = guessFoe(m);
   if (newsAge(m) > 4 * MINUTE && !full && unitCount(m, 'scout') > 0) return; // ensin tuoretta tietoa
   const patience = Math.min(0.35, Math.max(0, minute(m) - w.opening - 4) * 0.03);
@@ -148,10 +160,11 @@ function launch(m: Mind, w: War, troops: OwnView[]): void {
   if (!m.minis.some((u) => u.live && gap(u, m.home) < 20)) {
     order(m, troops, 'attack', [...path, ...sweepAround(m, goal)], { returnHome: true });
     noteAsked(m, troops);
-    w.phaseAt = m.tick; w.restUntil = m.tick + 90 * SECOND;
+    w.phaseAt = m.tick; w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 90 : m.skill.attackRest) * SECOND);
     return;
   }
   w.force = new Set(troops.map((u) => u.id));
+  w.sent = sum(troops, (u) => foodOf(u.kind));
   w.phase = 'march'; w.phaseAt = m.tick; w.path = path; w.leg = 0; w.legAt = m.tick; w.orderedAt = -1e9; w.stuck = 0; w.searched = [];
 }
 
@@ -234,7 +247,7 @@ const lineOpen = (m: Mind, a: Vec, b: Vec): boolean => distanceTo(fieldFrom(m, '
 /** Matka katkesi: kartta oli väärässä. Uusi reitti siitä, mitä nyt näkyy. */
 function detour(m: Mind, w: War, near: OwnView[], at: Vec): void {
   w.stuck++;
-  if (w.stuck > 6) { w.stuck = 0; w.restUntil = m.tick + 60 * SECOND; finish(m, w, 'back'); return; }
+  if (w.stuck > 6) { w.stuck = 0; w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 60 : m.skill.attackRest) * SECOND); finish(m, w, 'back'); return; }
   const spot = { x: at.x, y: at.y };
   if (!m.doubts.some((d) => gap(d.at, spot) < 8)) m.doubts.push({ at: spot, tick: m.tick, checked: false });
   const path = routeTo(m, w, crowd(near), foeKing(m) ?? foeBase(m));
@@ -334,7 +347,7 @@ function hunt(m: Mind, w: War, troops: OwnView[]): void {
     const p = { x: x + 0.5, y: y + 0.5 }, near = pointOf(openNear(m.land, p), m.mapSize);
     if (gap(near, p) < 5 && reaches(field, near) && gap(near, m.home) > 15 && !lit(m, near, 1)) cells.push(near);
   }
-  const walkers = troops.filter((u) => u.kind !== 'catapult'), n = Math.max(1, Math.min(6, Math.floor(walkers.length / 4)));
+  const nonCat = troops.filter((u) => u.kind !== 'catapult'), walkers = nonCat.length > 0 ? nonCat : troops, n = Math.max(1, Math.min(6, Math.floor(walkers.length / 4)));
   const squads = Array.from({ length: n }, (_, i) => ({ us: walkers.filter((_u, k) => k % n === i), at: crowd(walkers), points: [] as Vec[], length: 0 }));
   while (cells.length > 0) {
     const s = least(squads, (o) => o.length)!, p = least(cells, (c) => gap(c, s.at) + gap(c, base) * 0.25)!;
@@ -355,8 +368,9 @@ function losing(m: Mind, w: War, near: OwnView[], at: Vec): boolean {
   const king = foeKing(m);
   if (king?.seen && king.health < 0.4 && gap(king, at) < 8) return false; // enää vähän
   const theirs = foePower(m, foes) + sum(towersNear(m, at, 9), (b) => towerValue(b.kind) * 0.8), mine = powerOf(m, near.filter((u) => gap(u, at) < 14)) + powerOf(m, m.minis.filter((u) => u.live && gap(u, at) < 12));
+  if (theirs < 120 && m.v.resources.gold < 60 && !m.v.buildings.some((b) => b.queue.length > 0)) return false;
   if (mine > theirs * (m.skill.focus ? 0.62 : 0.4)) return false;
-  w.restUntil = m.tick + 45 * SECOND;
+  w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 45 : m.skill.attackRest) * SECOND);
   return true;
 }
 
@@ -382,14 +396,16 @@ function recall(m: Mind, w: War, force: OwnView[], at: Vec, need: number): boole
 }
 
 function reinforce(m: Mind, w: War, at: Vec, threatened: number): void {
-  if (threatened > 0 || m.tick % (5 * SECOND) >= m.skill.pace) return;
-  const force = forceOf(m, w), room = waveCap(m, w, Math.max(0, w.launches - 1)) - sum(force, (u) => foodOf(u.kind));
+  if (w.phase === 'siege' || threatened > 0 || m.tick % (5 * SECOND) >= m.skill.pace) return;
+  const room = waveCap(m, w, Math.max(0, w.launches - 1)) - w.sent;
   if (room < 6) return;
+  const force = forceOf(m, w);
   const fresh = pickWave(homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.5), room), power = powerOf(m, fresh);
   if (power < Math.max(160, powerOf(m, force) * 0.35)) return;
   const path = routeTo(m, w, crowd(fresh), at);
   if (path.length === 0) return;
   for (const u of fresh) w.force.add(u.id);
+  w.sent += sum(fresh, (u) => foodOf(u.kind));
   order(m, fresh, 'move', path, { returnHome: false });
 }
 
@@ -404,6 +420,6 @@ function lostTouch(m: Mind, w: War, force: OwnView[]): void {
   const pts = bold ? [...(w.phase === 'march' ? w.path.slice(w.leg) : [goal]), ...sweepAround(m, goal)] : [rally(m)];
   order(m, force, bold ? 'attack' : 'move', pts.length > 0 ? pts : [goal], { returnHome: true });
   noteAsked(m, force);
-  w.restUntil = m.tick + 40 * SECOND;
+  w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 40 : m.skill.attackRest) * SECOND);
   finish(m, w, 'home');
 }

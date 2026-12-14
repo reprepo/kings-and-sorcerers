@@ -6,7 +6,7 @@ import { minute, ready, unitCount, type Mind } from './mind';
 import { foodOf, isSoldier, valueOf } from './stats';
 
 type Mix = Partial<Record<TrainableKind, number>>;
-export interface Training { style: Mix }
+export interface Training { style: Mix; burst: number; restUntil: number }
 
 /** Jokaisessa ottelussa on hieman oma tyylinsä. */
 export function createTraining(m: Mind): Training {
@@ -14,7 +14,7 @@ export function createTraining(m: Mind): Training {
   const base: Mix = brute ? { swordsman: 3, spearman: 2, archer: 2, cavalry: 1, giant: 0.7 } : { swordsman: 2.5, spearman: 3, archer: 3, cavalry: 1 };
   const style: Mix = {};
   for (const k of Object.keys(base) as TrainableKind[]) style[k] = base[k]! * d.range(0.75, 1.3);
-  return { style };
+  return { style, burst: 0, restUntil: 0 };
 }
 
 export function runTraining(m: Mind, t: Training): void {
@@ -33,12 +33,21 @@ export function runTraining(m: Mind, t: Training): void {
   const upgrading = mains.some((b) => b.queue.some((q) => q.kind === 'fortress' || q.kind === 'castle'));
   if (!danger && !upgrading) {
     const hasFort = mains.some((b) => b.kind === 'fortress' || b.kind === 'castle'), hasCastle = mains.some((b) => b.kind === 'castle');
-    if (!hasFort && minute(m) > 4.5 && army >= 8) {
+    if (!hasFort && minute(m) > 4.5 && army >= 6) {
       const hall = mains.find((b) => b.kind === 'main' && b.queue.length === 0);
-      if (hall && can(hall, 'fortress', MAIN_UPGRADES.fortress.cost.gold, MAIN_UPGRADES.fortress.cost.wood)) game.train(hall.id, 'fortress');
-    } else if (hasFort && !hasCastle && skill.upgrades > 1 && minute(m) > 8.5 && army >= 22) {
+      const { cost } = MAIN_UPGRADES.fortress;
+      if (hall && can(hall, 'fortress', cost.gold, cost.wood) && game.train(hall.id, 'fortress') === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; }
+    } else if (hasFort && !hasCastle && skill.upgrades > 1 && minute(m) > 8.5 && army >= (skill.upgrades >= 3 ? 12 : 22)) {
       const fort = mains.find((b) => b.kind === 'fortress' && b.queue.length === 0);
-      if (fort && can(fort, 'castle', MAIN_UPGRADES.castle.cost.gold, MAIN_UPGRADES.castle.cost.wood)) game.train(fort.id, 'castle');
+      if (fort) {
+        const { cost } = MAIN_UPGRADES.castle;
+        if (can(fort, 'castle', cost.gold, cost.wood) && game.train(fort.id, 'castle') === 'ok') {
+          v.resources.gold -= cost.gold; v.resources.wood -= cost.wood;
+        } else if (skill.upgrades >= 3 && m.mine !== null && v.resources.gold >= 450 && v.resources.wood >= 250) {
+          const why = game.canTrain(fort.id, 'castle');
+          if (why === 'gold' || why === 'wood') m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
+        }
+      }
     }
   }
 
@@ -49,25 +58,45 @@ export function runTraining(m: Mind, t: Training): void {
     if (!buy(main, 'minicommander') && minis === 0 && game.canTrain(main.id, 'minicommander') === 'gold') m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
   }
   const smith = ready(m, 'blacksmith')[0];
-  if (smith && smith.queue.length === 0 && army >= 14 + 8 * (v.upgrades.weapons + v.upgrades.armor)) {
+  if (smith && smith.queue.length === 0 && army >= 10 + 5 * (v.upgrades.weapons + v.upgrades.armor)) {
     const kind = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor';
     if (v.upgrades[kind] < skill.upgrades && can(smith, kind, 120, 60)) game.train(smith.id, kind);
   }
   if (army >= skill.army) return;
+  if (!danger && m.tick < t.restUntil) return;
+
+  // Sykäyksittäinen koulutus: tehdään yksi erä kerrallaan ja pidetään sitten tauko, paitsi hädässä.
+  let longest = 0;
+  const orderTroop = (b: BuildingView, kind: TrainableKind): 'done' | 'ok' | 'no' => {
+    if (!buy(b, kind)) return 'no';
+    if (danger) return 'ok';
+    const secs = trainInfo(kind, v.faction).seconds;
+    if (secs > longest) longest = secs;
+    if (++t.burst >= skill.trainBurst) {
+      t.burst = 0;
+      t.restUntil = m.tick + Math.round((longest + skill.trainRest) * SECOND);
+      return 'done';
+    }
+    return 'ok';
+  };
 
   for (const b of ready(m, 'workshop')) {
     if (b.queue.length > 0) continue;
     const kind = machineFor(m);
-    if (kind) buy(b, kind);
+    if (kind && orderTroop(b, kind) === 'done') return;
   }
   const wish = skill.counters ? counter(m, t.style) : t.style;
-  // Rikas pitää jonossa kaksi, muuten yksi kerrallaan, jotta raha ei seiso jonoissa.
-  const depth = v.resources.gold > 600 ? 2 : 1;
+  // Rauhan aikana yksi kerrallaan, jotta erien väliin jää oikea tauko; hädässä rikas pitää jonossa kaksi.
+  const depth = danger && v.resources.gold > 600 ? 2 : 1;
   for (const b of ready(m, 'barracks')) {
     if (b.queue.length >= depth) continue;
     const order = (Object.keys(wish) as TrainableKind[]).filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)))
       .sort((x, y) => (unitCount(m, x) * TRAINING[x].food) / wish[x]! - (unitCount(m, y) * TRAINING[y].food) / wish[y]!);
-    for (const k of order.slice(0, v.resources.gold > 400 || danger ? order.length : 2)) if (buy(b, k)) break;
+    for (const k of order.slice(0, v.resources.gold > 400 || danger ? order.length : 2)) {
+      const res = orderTroop(b, k);
+      if (res === 'done') return;
+      if (res === 'ok') break;
+    }
   }
 }
 

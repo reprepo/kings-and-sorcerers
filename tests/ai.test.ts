@@ -2,24 +2,34 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createAi, type Level } from '../src/ai/index';
+import { barracksCap, createEconomy, runEconomy } from '../src/ai/economy';
 import { SKILLS } from '../src/ai/levels';
 import { createMind, foeBase, look } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
-import { createWar, guessFoe, pickWave, waveCap } from '../src/ai/war';
+import { createTraining, runTraining } from '../src/ai/training';
+import { createWar, guessFoe, pickWave, runWar, waveCap } from '../src/ai/war';
+import { BUILDINGS } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
-import { T, TPS, idx, type CommandSpec, type Game, type GameView, type Mark, type OwnView, type UnitKind } from '../src/sim/types';
+import { T, TPS, idx, type BuildingKind, type BuildingView, type CommandSpec, type Game, type GameView, type Mark, type OwnView, type ProductKind, type UnitKind } from '../src/sim/types';
 import { playAis } from './ai-match';
 
 const files = readdirSync('src/ai').map((name) => ({ name, text: readFileSync(`src/ai/${name}`, 'utf8') }));
 
 /** Oikean ottelun alkunäkymä, jota testi muokkaa, ja paikka, joka vain kirjaa käskyt. */
-function stage(change: (v: GameView) => void): { game: Game; view: GameView; orders: CommandSpec[] } {
+function stage(change: (v: GameView) => void): { game: Game; view: GameView; orders: CommandSpec[]; trained: { id: number; kind: ProductKind }[] } {
   const seat = createMatch({ seed: 'näyttämö', players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }] }).seat(0);
-  const view = structuredClone(seat.view()), orders: CommandSpec[] = [];
+  const view = structuredClone(seat.view()), orders: CommandSpec[] = [], trained: { id: number; kind: ProductKind }[] = [];
   change(view);
-  return { view, orders, game: { ...seat, seed: 'näyttämö', view: () => view, command: (o) => { orders.push(o); }, train: () => 'ok', canTrain: () => 'ok' } };
+  return {
+    view, orders, trained,
+    game: { ...seat, seed: 'näyttämö', view: () => view, command: (o) => { orders.push(o); }, train: (id, kind) => { trained.push({ id, kind }); return 'ok'; }, canTrain: () => 'ok' },
+  };
 }
 const unit = (v: GameView, id: number, kind: UnitKind, more: Partial<OwnView> = {}): OwnView => ({ ...v.own[0], id, kind, ...more });
+const building = (id: number, kind: BuildingKind, x: number, y: number, more: Partial<BuildingView> = {}): BuildingView => {
+  const info = BUILDINGS[kind];
+  return { id, kind, x, y, size: info.size, hp: info.hp, maxHp: info.hp, progress: 1, builders: 0, queue: [], ...more };
+};
 const marks = (n: number, x: number, y: number, tick: number): [number, Mark][] => Array.from({ length: n }, (_, i) => [900 + i, { id: 900 + i, kind: 'swordsman', x: x + (i % 5), y: y + Math.floor(i / 5), tick }]);
 
 describe('rajat', () => {
@@ -116,11 +126,20 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     expect(SKILLS.normal.army).toBeLessThan(SKILLS.hard.army);
     expect(SKILLS.easy.wave).toBeLessThan(SKILLS.normal.wave);
     expect(SKILLS.normal.wave).toBeLessThan(SKILLS.hard.wave);
+    expect(SKILLS.easy.waveMax).toBeLessThan(SKILLS.normal.waveMax);
+    expect(SKILLS.normal.waveMax).toBeLessThan(SKILLS.hard.waveMax);
+    expect(SKILLS.easy.trainBurst).toBeLessThan(SKILLS.normal.trainBurst);
+    expect(SKILLS.normal.trainBurst).toBeLessThan(SKILLS.hard.trainBurst);
+    expect(SKILLS.easy.trainRest).toBeGreaterThan(SKILLS.normal.trainRest);
+    expect(SKILLS.normal.trainRest).toBeGreaterThan(SKILLS.hard.trainRest);
+    expect(SKILLS.easy.attackRest).toBeGreaterThan(SKILLS.normal.attackRest);
+    expect(SKILLS.normal.attackRest).toBeGreaterThan(SKILLS.hard.attackRest);
 
     const s = stage(() => {}), m = createMind(s.game, SKILLS.normal, new Dice('aalto')), w = createWar(m);
     expect(waveCap(m, w)).toBe(SKILLS.normal.wave);
     expect(waveCap(m, w, 1)).toBe(SKILLS.normal.wave + SKILLS.normal.waveStep);
-    expect(waveCap(m, w, 10)).toBe(SKILLS.normal.army);
+    expect(waveCap(m, w, 10)).toBe(SKILLS.normal.waveMax);
+    expect(SKILLS.normal.waveMax).toBeLessThan(SKILLS.normal.army);
 
     const many = [
       ...Array.from({ length: 15 }, (_, i) => unit(s.view, 100 + i, 'swordsman')),
@@ -133,5 +152,197 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     expect(food).toBeGreaterThanOrEqual(18);
     // Tasapainoinen kokoonpano: mukana kaikkia lajeja.
     expect(new Set(picked.map((u) => u.kind))).toEqual(new Set(['swordsman', 'archer', 'spearman']));
+  });
+
+  it('parakkien katto avautuu päärakennuksen tason mukaan (main -> 1, fortress -> 2, castle -> 3)', () => {
+    const setupBase = (mainKind: 'main' | 'fortress' | 'castle', barracksCount: number, level: Level) => {
+      const s = stage((v) => {
+        v.tick = 60 * TPS;
+        v.resources = { gold: 2000, wood: 2000, foodUsed: 20, foodCap: 150 };
+        const bx = Math.floor(v.base.x) - 1, by = Math.floor(v.base.y) - 1;
+        v.buildings = [
+          building(50, mainKind, bx, by),
+          building(51, 'lumberMill', bx - 4, by),
+          ...Array.from({ length: barracksCount }, (_, i) => building(60 + i, 'barracks', bx + 4 + i * 4, by, { queue: [{ kind: 'swordsman', progress: 0.2 }] })),
+        ];
+        v.own = [
+          unit(v, 1, 'commander', { x: v.base.x, y: v.base.y, live: true, job: null, state: 'idle' }),
+          ...Array.from({ length: 16 }, (_, i) => unit(v, 100 + i, 'worker', { x: v.base.x + 1, y: v.base.y + 1, live: true, job: 'gold', state: 'moving', awaiting: false })),
+        ];
+      });
+      const m = createMind(s.game, SKILLS[level], new Dice(`parakki/${mainKind}/${level}`));
+      const e = createEconomy();
+      runEconomy(m, e);
+      return { m, builtBarracks: s.orders.some((o) => o.kind === 'build' && o.building === 'barracks') };
+    };
+
+    // Tier 1 (main): normal ja hard rajoitettu yhteen parakkiin eivätkä rakenna toista.
+    for (const level of ['normal', 'hard'] as Level[]) {
+      const r = setupBase('main', 1, level);
+      expect(barracksCap(r.m), level).toBe(1);
+      expect(r.builtBarracks, level).toBe(false);
+    }
+
+    // Tier 2 (fortress): normal ja hard saavat rakentaa 2. parakin, easy jää yhteen.
+    const easyFort = setupBase('fortress', 1, 'easy');
+    expect(barracksCap(easyFort.m)).toBe(1);
+    expect(easyFort.builtBarracks).toBe(false);
+    for (const level of ['normal', 'hard'] as Level[]) {
+      const r = setupBase('fortress', 1, level);
+      expect(barracksCap(r.m), level).toBe(2);
+      expect(r.builtBarracks, level).toBe(true);
+    }
+
+    // Tier 2 (fortress) ja jo 2 parakkia: hard ei vielä rakenna kolmatta.
+    const hardFort2 = setupBase('fortress', 2, 'hard');
+    expect(barracksCap(hardFort2.m)).toBe(2);
+    expect(hardFort2.builtBarracks).toBe(false);
+
+    // Tier 3 (castle): hard saa rakentaa 3. parakin, normal jää kahteen.
+    const normalCastle2 = setupBase('castle', 2, 'normal');
+    expect(barracksCap(normalCastle2.m)).toBe(2);
+    expect(normalCastle2.builtBarracks).toBe(false);
+
+    const hardCastle2 = setupBase('castle', 2, 'hard');
+    expect(barracksCap(hardCastle2.m)).toBe(3);
+    expect(hardCastle2.builtBarracks).toBe(true);
+  });
+
+  it('sykäyksittäinen koulutus pitää tauon erän jälkeen, ei ylitä eräkokoa ja ohittaa tauon hädässä', () => {
+    const makeBarracksStage = (count: number) => stage((v) => {
+      v.tick = 120 * TPS;
+      v.resources = { gold: 5000, wood: 5000, foodUsed: 5, foodCap: 150 };
+      const bx = Math.floor(v.base.x) - 1, by = Math.floor(v.base.y) - 1;
+      v.buildings = [
+        building(50, 'main', bx, by),
+        ...Array.from({ length: count }, (_, i) => building(60 + i, 'barracks', bx + 4 + i * 4, by)),
+      ];
+      v.own = [unit(v, 1, 'commander', { x: v.base.x, y: v.base.y, live: true })];
+    });
+
+    // 1) Rauhan aikana koulutetaan täsmälleen trainBurst sotilasta, sitten levätään restUntil asti ja jatketaan.
+    const s1 = makeBarracksStage(1);
+    const m1 = createMind(s1.game, SKILLS.normal, new Dice('koulutus1')), t1 = createTraining(m1);
+    for (let i = 0; i < SKILLS.normal.trainBurst; i++) {
+      s1.view.tick += 20 * TPS;
+      look(m1);
+      runTraining(m1, t1);
+    }
+    expect(s1.trained.length).toBe(SKILLS.normal.trainBurst);
+    expect(t1.burst).toBe(0);
+    expect(t1.restUntil).toBeGreaterThan(m1.tick);
+
+    // Tauon aikana ei kouluteta uusia sotilaita.
+    s1.view.tick = t1.restUntil - 1;
+    look(m1);
+    runTraining(m1, t1);
+    expect(s1.trained.length).toBe(SKILLS.normal.trainBurst);
+
+    // Tauon päätyttyä koulutus jatkuu.
+    s1.view.tick = t1.restUntil;
+    look(m1);
+    runTraining(m1, t1);
+    expect(s1.trained.length).toBe(SKILLS.normal.trainBurst + 1);
+    expect(t1.burst).toBe(1);
+
+    // 2) Kahdella parakilla yksittäinen askel katkeaa heti, kun burst saavuttaa trainBurst-rajan (ei ylitä).
+    const s2 = makeBarracksStage(2);
+    const m2 = createMind(s2.game, SKILLS.normal, new Dice('koulutus2')), t2 = createTraining(m2);
+    runTraining(m2, t2); // 2 parakkia -> 2 sotilasta (burst = 2 < 3)
+    expect(s2.trained.length).toBe(2);
+    expect(t2.burst).toBe(2);
+    expect(t2.restUntil).toBe(0);
+    s2.view.tick += 20 * TPS;
+    look(m2);
+    runTraining(m2, t2); // vain 1 sotilas lisää, jotta erä (3) ei ylity
+    expect(s2.trained.length).toBe(SKILLS.normal.trainBurst);
+    expect(t2.burst).toBe(0);
+    expect(t2.restUntil).toBeGreaterThan(m2.tick);
+
+    // 3) Hädässä (tuore alarm) tauko ohitetaan ja puolustukseen koulutetaan heti.
+    const beforeDanger = s2.trained.length;
+    s2.view.tick = t2.restUntil - 10 * TPS;
+    look(m2);
+    runTraining(m2, t2);
+    expect(s2.trained.length).toBe(beforeDanger); // yhä tauolla ilman hälytystä
+    m2.alarm = m2.tick;
+    runTraining(m2, t2);
+    expect(s2.trained.length).toBeGreaterThan(beforeDanger);
+  });
+
+  it('hyökkäysaallot pysyvät waveMax-rajassa ja attackRest rytmittää peräkkäiset aallot', () => {
+    for (const level of ['easy', 'normal', 'hard'] as Level[]) {
+      const s = stage(() => {}), m = createMind(s.game, SKILLS[level], new Dice(`cap/${level}`)), w = createWar(m);
+      expect(waveCap(m, w, 10), level).toBe(SKILLS[level].waveMax);
+      expect(waveCap(m, w, 100), level).toBe(SKILLS[level].waveMax);
+      expect(SKILLS[level].waveMax, level).toBeLessThan(SKILLS[level].army);
+    }
+
+    // Peräkkäiset aallot ilman minikomentajaa: lähtö asettaa attackRest-tauon ja rajaa erän koon.
+    const s = stage((v) => {
+      v.tick = 15 * 60 * TPS;
+      v.chart.terrain.fill(T.GRASS);
+      v.chart.seenAt.fill(1);
+      v.chartVersion++;
+      const bx = Math.floor(v.base.x) - 1, by = Math.floor(v.base.y) - 1;
+      v.buildings = [building(50, 'main', bx, by)];
+      v.own = [
+        unit(v, 1, 'commander', { x: v.base.x, y: v.base.y, live: true }),
+        ...Array.from({ length: 20 }, (_, i) => unit(v, 200 + i, 'swordsman', { x: v.base.x + 2, y: v.base.y + 2, live: true, state: 'idle', hp: 100, maxHp: 100 })),
+      ];
+    });
+    const m = createMind(s.game, SKILLS.normal, new Dice('rytmi')), w = createWar(m);
+    runWar(m, w, 0);
+    expect(w.launches).toBe(1);
+    const firstAttack = s.orders.find((o) => o.kind === 'attack');
+    expect(firstAttack).toBeDefined();
+    expect(firstAttack!.unitIds.length * 2).toBeLessThanOrEqual(SKILLS.normal.wave);
+    expect(w.restUntil).toBe(m.tick + SKILLS.normal.attackRest * TPS);
+
+    // Tauon aikana ei lähde toista aaltoa.
+    s.orders.length = 0;
+    s.view.tick = w.restUntil - TPS;
+    look(m);
+    runWar(m, w, 0);
+    expect(w.launches).toBe(1);
+    expect(s.orders.some((o) => o.kind === 'attack')).toBe(false);
+
+    // Tauon päätyttyä seuraava pieni aalto lähtee ja asettaa uuden attackRest-tauon.
+    s.view.tick = w.restUntil;
+    look(m);
+    runWar(m, w, 0);
+    expect(w.launches).toBe(2);
+    const secondAttack = s.orders.find((o) => o.kind === 'attack');
+    expect(secondAttack).toBeDefined();
+    expect(secondAttack!.unitIds.length * 2).toBeLessThanOrEqual(waveCap(m, w, 1));
+    expect(w.restUntil).toBe(m.tick + SKILLS.normal.attackRest * TPS);
+
+    // Minikomentajalla johdettu aalto: palaaminen kotiin asettaa myös attackRest-tauon ennen uutta lähtöä.
+    s.view.own.push(unit(s.view, 500, 'minicommander', { x: s.view.base.x + 1, y: s.view.base.y + 1, live: true, state: 'idle', hp: 200, maxHp: 200 }));
+    s.view.tick = w.restUntil;
+    look(m);
+    runWar(m, w, 0);
+    expect(w.phase).toBe('march');
+    expect(w.launches).toBe(3);
+
+    // Kun aalto päättyy (joukot palaavat / hupenevat), attackRest estää välittömän uuden lähdön.
+    w.force.clear();
+    s.view.tick += 10 * TPS;
+    look(m);
+    runWar(m, w, 0);
+    expect(w.phase).toBe('home');
+    expect(w.restUntil).toBe(m.tick + SKILLS.normal.attackRest * TPS);
+
+    s.view.tick = w.restUntil - TPS;
+    look(m);
+    runWar(m, w, 0);
+    expect(w.phase).toBe('home');
+    expect(w.launches).toBe(3);
+
+    s.view.tick = w.restUntil;
+    look(m);
+    runWar(m, w, 0);
+    expect(w.phase).toBe('march');
+    expect(w.launches).toBe(4);
   });
 });
