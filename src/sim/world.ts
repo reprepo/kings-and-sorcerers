@@ -8,6 +8,7 @@ import {
   type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
 } from './types';
 import type { Belief } from './belief';
+import { createClimate, type ClimateState } from './climate';
 import type { Trip } from './routes';
 import { isArmed, isChief, powerTable, sketches, type Multipliers, type PowerTable, type Weapon } from './units';
 
@@ -290,12 +291,16 @@ export interface World {
   trails: Trail[];         // kohoumat, vanhin ensin
   fallen: Unit[];          // tällä askeleella kuolleet
   forgeries: Forgery[];    // väärennökset, jotka kerrotaan vasta lopuksi
+  climate: ClimateState;   // vuodenajat, päivä–yö, jää, lumijäljet ja muta
 }
 
 const ID_BLOCK = 1_000_000;
 
 /** Kuninkaat lisää kutsuja. */
-export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: readonly MineSpec[], rng: Rng, whirlpools: Whirlpool[] = [], ffa = false): World {
+export function createWorld(
+  terrain: Uint8Array, setups: PlayerSetup[], mines: readonly MineSpec[], rng: Rng,
+  whirlpools: Whirlpool[] = [], ffa = false, seasons = true, dayNight = true,
+): World {
   // Yhteisestä numeroinnista toinen paikka voisi päätellä, montako joukkoa muut ovat tehneet. Siksi usealla paikalla on omat numerot.
   const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
   const players = setups.map(({ team, faction, control, base, color, name }, i): Player => ({
@@ -321,6 +326,7 @@ export function createWorld(terrain: Uint8Array, setups: PlayerSetup[], mines: r
     whirlpools: whirlpools.map((wh) => ({ ...wh })),
     buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
     units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], forgeries: [],
+    climate: createClimate(N, seasons, dayNight),
   };
 }
 

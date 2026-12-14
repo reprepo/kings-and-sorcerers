@@ -71,8 +71,105 @@ button small:empty { display: none; }
 .ryhma > button:last-child { border-radius: 0 3px 3px 0; }
 
 /* ---- Ottelu ---- */
-.ylapalkki { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 14px; white-space: nowrap; }
-.kello { font: 600 22px/1 var(--teksti); min-width: 66px; text-align: center; }
+.ylapalkki { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 11px; padding: 6px 12px; white-space: nowrap; max-width: calc(100vw - 20px); }
+.kello { font: 600 20px/1 var(--teksti); min-width: 58px; text-align: center; }
+
+/* ---- Aurinko–kuu-pallo ja vuodenaikanäyttö ---- */
+.ilmasto {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 8px;
+  border-left: 1px solid #3b2a1a55;
+  border-right: 1px solid #3b2a1a55;
+}
+.aika-pallo {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  margin: -5px 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 2px 4px rgba(42, 28, 14, 0.35));
+  cursor: default;
+}
+.aika-pallo svg { display: block; width: 46px; height: 46px; }
+.aika-pallo .tahti { animation: tahti-tuike 3.2s ease-in-out infinite; }
+@keyframes tahti-tuike {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+.kausi-pilleri {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 2px 9px 2px 14px;
+  margin-left: -9px;
+  border: 1.5px solid #6b4e24;
+  border-left-width: 1px;
+  border-radius: 0 15px 15px 0;
+  background: linear-gradient(180deg, #f6ecd2 0%, #e5d2a7 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 232, 0.72), 0 1px 3px rgba(42, 28, 14, 0.16);
+  font-size: 13.5px;
+  line-height: 1.1;
+  cursor: default;
+}
+.ilmasto.vain-kausi .kausi-pilleri {
+  margin-left: 0;
+  padding-left: 9px;
+  border-left-width: 1.5px;
+  border-radius: 15px;
+}
+.kausi-pilleri[data-kausi='summer'] { border-color: #8c6b22; background: linear-gradient(180deg, #f9f1d4 0%, #ebd8a6 100%); }
+.kausi-pilleri[data-kausi='autumn'] { border-color: #8c4a1c; background: linear-gradient(180deg, #f8e8cf 0%, #e8c79b 100%); }
+.kausi-pilleri[data-kausi='winter'] { border-color: #3d6485; background: linear-gradient(180deg, #eff4f7 0%, #d4e1ea 100%); }
+.kausi-pilleri[data-kausi='spring'] { border-color: #4f7333; background: linear-gradient(180deg, #f2f4dc 0%, #dde4bc 100%); }
+.kausi-kuvake { display: inline-flex; align-items: center; flex: none; }
+.kausi-kuvake svg { display: block; width: 17px; height: 17px; }
+.kausi-nimi { font-weight: 600; color: var(--muste); }
+.kausi-aika { font-size: 12.5px; color: var(--muste-haalea); min-width: 31px; text-align: right; }
+.saa-merkki {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #21374d;
+  background: rgba(124, 159, 194, 0.34);
+  border: 1px solid rgba(54, 92, 130, 0.5);
+}
+.saa-merkki[data-saa='snow'] { padding: 1px 3px; background: rgba(173, 209, 238, 0.42); }
+.saa-merkki svg, .sulaa-merkki svg { display: block; flex: none; }
+.sulaa-merkki {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff6dc;
+  background: var(--punainen);
+  border: 1px solid #4d170f;
+  box-shadow: 0 0 0 1px rgba(242, 196, 76, 0.5);
+  animation: sulaa-syke 1.1s ease-in-out infinite;
+}
+@keyframes sulaa-syke {
+  0%, 100% { filter: brightness(1); box-shadow: 0 0 0 1px rgba(242, 196, 76, 0.55); }
+  50% { filter: brightness(1.18); box-shadow: 0 0 8px rgba(201, 56, 43, 0.65); }
+}
+@media (max-width: 1240px) {
+  .ylapalkki { gap: 7px; padding: 6px 9px; }
+  .ilmasto { padding: 0 5px; }
+  .vara { padding: 2px 4px; font-size: 15.5px; gap: 4px; }
+  .kello { font-size: 18px; min-width: 50px; }
+}
 .seed { display: flex; align-items: center; gap: 7px; }
 .seed button { margin-left: auto; }
 .kuvake { display: inline-flex; }
@@ -556,6 +653,10 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .seed-rivi { display: flex; gap: 6px; align-items: stretch; }
 .seed-rivi input { flex: 1 1 auto; min-width: 0; }
 .seed-arvo { white-space: nowrap; padding: 6px 12px; font-size: 14px; }
+.ilmasto-valinnat, .huone-ilmasto { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin-top: 8px; }
+.ilmasto-kohta { display: flex; flex-direction: column; gap: 5px; }
+.ottelu-sarake .ilmasto-kohta .otsake, .huone-ilmasto .otsake { margin-top: 0; }
+.kytkin > button { flex: 1 1 0; }
 
 .johdanto { font-size: 17px; max-width: 100ch; }
 .palstat { display: grid; grid-template-columns: 340px 1fr; gap: 40px; margin-top: 6px; }
@@ -639,7 +740,7 @@ summary:hover { color: var(--muste); }
 @media (prefers-reduced-motion: reduce) {
   .alku-kehys, .valikko-nappi, .tausta-nappi { transition: none; }
   .valikko-nappi:hover { transform: none; }
-  .tausta-piste, .alku-modaali, .modaali-kortti { animation: none; }
+  .tausta-piste, .alku-modaali, .modaali-kortti, .aika-pallo .tahti, .sulaa-merkki { animation: none; }
 }
 
 /* ---- Huijaaminen ---- */

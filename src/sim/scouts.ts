@@ -1,10 +1,10 @@
 // Scout ja vakooja piirtävät näkemänsä omaan piirrokseensa ja luovuttavat sen vasta tukikohdassa (belief.ts).
 import { drawDisc } from './chart';
+import { unitSight } from './climate';
 import { forgeryOf } from './deceit';
 import { drawnAs } from './magic';
 import { rectDist, tileRect, tilesOf } from './places';
 import { T, idx, type Chart, type Team, type Vec } from './types';
-import { STATS } from './units';
 import { noticeable } from './weapons';
 import { mineWorkers } from './workers';
 import { asOwned, dist, veiled, type Unit, type World } from './world';
@@ -12,7 +12,7 @@ import { asOwned, dist, veiled, type Unit, type World } from './world';
 export function drawSketch(w: World, u: Unit): void {
   if (u.thrall) { drawHeld(w, u); return; }
   const s = u.sketch!;
-  const sight = STATS[u.kind].sight;
+  const sight = unitSight(w, u.kind);
   drawDisc(s, w.ground[u.team], u.x, u.y, sight, w.tick);
   for (const e of w.units) {
     // Hallittu oma ei näytä viholliselta, ja heikkokin näkymättömyys piilottaa scoutilta.
@@ -36,7 +36,7 @@ export function drawSketch(w: World, u: Unit): void {
  */
 function drawHeld(w: World, u: Unit): void {
   const N = w.mapSize;
-  const s = u.sketch!, { team } = asOwned(u), f = forgeryOf(w, s), sight = STATS[u.kind].sight;
+  const s = u.sketch!, { team } = asOwned(u), f = forgeryOf(w, s), sight = unitSight(w, u.kind);
   const hidden = new Set(w.buildings.filter((b) => b.team !== team && rectDist(u, b) <= sight).flatMap((b) => tilesOf(b, N))), truth = w.ground[team];
   for (let y = Math.max(0, Math.floor(u.y - sight)); y <= Math.min(N - 1, Math.floor(u.y + sight)); y++) {
     for (let x = Math.max(0, Math.floor(u.x - sight)); x <= Math.min(N - 1, Math.floor(u.x + sight)); x++) {

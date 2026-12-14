@@ -11,6 +11,7 @@ export const MUSIC_TRACKS: readonly MusicTrack[] = [
   { id: 'kuihtuva_ruusu', title: 'Kuihtuva ruusu', src: '/music/kuihtuva_ruusu.mp3' },
   { id: 'luostarin_hamara', title: 'Luostarin hämärä', src: '/music/luostarin_hamara.mp3' },
   { id: 'pyhiinvaeltajan_tie', title: 'Pyhiinvaeltajan tie', src: '/music/pyhiinvaeltajan_tie.mp3' },
+  { id: 'hamaran_harjanne', title: 'Hämärän harjanne', src: '/music/hamaran_harjanne.mp3' },
 ];
 
 /**

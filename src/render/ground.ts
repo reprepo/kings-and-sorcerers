@@ -1,7 +1,7 @@
 // Maan piirto yhdellä varjostimella: pergamentti, musteinen kartta ja elävät värit valojen sisällä.
 // Ruudukosta lasketaan sileä etäisyys rantaviivaan, joten rannat eivät näytä palikoilta.
 import { BufferImageSource, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
-import { MAP_SIZE, T, type Whirlpool } from '../sim/types';
+import { MAP_SIZE, T, type ClimateView, type MudPatch, type Whirlpool } from '../sim/types';
 import type { Art } from './art';
 import type { LightField } from './light';
 import { rand } from './pen';
@@ -33,7 +33,8 @@ const W = Array.from({ length: S }, (_, s) => {
 const wet = (t: number): number => (t === T.UNKNOWN ? -1 : isWater(t) ? 1 : 0);
 /** Näiden vaihtuminen toisikseen ei piirrä karttaa uudelleen: puu katoaa tai rakennus ilmestyy. */
 const soft = (t: number): boolean => t === T.GRASS || t === T.FOREST || t === T.BUILDING || t === T.GATE;
-const isWater = (t: number): boolean => t === T.WATER || t === T.BRIDGE;
+const isWater = (t: number): boolean => t === T.WATER || t === T.BRIDGE || t === T.ICE;
+const iceFlip = (a: number, b: number): boolean => (a === T.WATER && b === T.ICE) || (a === T.ICE && b === T.WATER);
 
 interface Box { x0: number; y0: number; x1: number; y1: number }
 function grow(b: Box, x: number, y: number): Box {
@@ -86,7 +87,7 @@ export class TerrainField {
       if (old === t) continue;
       cur[i] = t;
       changed.push(i);
-      if (!soft(old) || !soft(t)) this.fresh.push(i);
+      if ((!soft(old) || !soft(t)) && !iceFlip(old, t)) this.fresh.push(i);
       const x = i % N, y = (i / N) | 0;
       box = box ? grow(box, x, y) : { x0: x, y0: y, x1: x, y1: y };
       if (wet(old) === wet(t)) continue; // ranta ei muutu
@@ -99,18 +100,24 @@ export class TerrainField {
     return changed;
   }
 
-  /** Pinnan sävyt: metsä, vuori, piha. Sumennetaan, jotta raja on pehmeä. */
+  /** Pinnan sävyt: metsä, vuori, piha sekä jään peitto alfa-kanavassa. Sumennetaan, jotta raja on pehmeä. */
   private mix(b: Box): void {
     const N = this.mapSize, t = this.tiles, out = this.kinds;
     const code = (x: number, y: number): number => t[Math.max(0, Math.min(N - 1, y)) * N + Math.max(0, Math.min(N - 1, x))];
     for (let y = Math.max(0, b.y0 - 1); y <= Math.min(N - 1, b.y1 + 1); y++) for (let x = Math.max(0, b.x0 - 1); x <= Math.min(N - 1, b.x1 + 1); x++) {
-      let f = 0, m = 0, v = 0;
+      let f = 0, m = 0, v = 0, iceW = 0, watW = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const w = (2 - Math.abs(dx)) * (2 - Math.abs(dy)), k = code(x + dx, y + dy);
         if (k === T.FOREST) f += w; else if (k === T.MOUNTAIN) m += w; else if (k === T.VILLAGE || k === T.MINE || k === T.BUILDING || k === T.GATE) v += w;
+        if (k === T.ICE || k === T.WATER) {
+          const iw = dx === 0 && dy === 0 ? 20 : dx && dy ? 1 : 2;
+          watW += iw;
+          if (k === T.ICE) iceW += iw;
+        }
       }
       const o = (y * N + x) * 4;
-      out[o] = f * 15.9; out[o + 1] = m * 15.9; out[o + 2] = Math.min(255, v * 24); out[o + 3] = 255;
+      out[o] = f * 15.9; out[o + 1] = m * 15.9; out[o + 2] = Math.min(255, v * 24);
+      out[o + 3] = watW > 0 ? Math.round((iceW / watW) * 255) : 0;
     }
   }
 
@@ -301,13 +308,18 @@ precision highp float;
 in vec2 vP;
 out vec4 color;
 uniform sampler2D uNoise, uParchment, uGrass, uWater;
-uniform sampler2D uInkShape, uInkKind, uLiveShape, uLiveKind, uInkTime, uLight;
+uniform sampler2D uInkShape, uInkKind, uLiveShape, uLiveKind, uInkTime, uLight, uMud, uTorch;
 uniform float uPx;    // pikseleitä ruutua kohti
 uniform float uTime;
 uniform float uOld;   // 1 = toisen piirros muokkaustilassa
 uniform float uN;     // kartan sivun pituus ruutuina
 uniform vec2 uSize;   // näkymän koko pikseleinä
 uniform vec4 uW0, uW1, uW2, uW3; // pyörteet: (x, y, r, spin), r <= 0 = käyttämätön
+uniform vec4 uSeason; // (kesä, syksy, talvi, kevät), summa = 1
+uniform float uNight; // 0 = päivä, 1 = yö
+uniform float uThaw;  // 0..1 kevään jään sulamisvaroitus
+uniform float uFog;   // 0..1 syksyn sade-/sumuhuntu
+uniform float uMudFade; // 0..1 kevään mutapaakkujen näkyvyys
 const vec3 INK = vec3(0.215, 0.145, 0.085);
 
 // Viiva, jonka keskikohta on kohdassa d = 0 ja puolikas leveys w ruutuina.
@@ -417,12 +429,14 @@ void main() {
     paper *= 1.0 - 0.17 * crease;
     paper += 0.07 * exp(-abs(min(fold.x, fold.y) - 0.35) * 6.0);
   }
+  // Pergamenttikartta pysyy selkeästi luettavana yöllä, vain hienovarainen iltahämärän sävy
+  paper *= mix(vec3(1.0), vec3(0.90, 0.91, 0.96), uNight);
   vec3 col = paper;
 
   // ---- Musteinen kartta ----
   vec2 uv = p / uN, uq = q / uN;
   vec2 ik = texture(uInkShape, uq).rg;
-  vec3 ikind = texture(uInkKind, uq).rgb;
+  vec4 ikind = texture(uInkKind, uq);
   float prog = texture(uInkTime, uv).r;
   float drawn = smoothstep(0.0, 0.35, prog * 1.35 - n3.r * 0.6 - n2.b * 0.4);
   float kn = ik.g + (n1.g - 0.5) * 0.34 + (n3.r - 0.5) * 0.34;
@@ -433,7 +447,10 @@ void main() {
   land *= mix(vec3(1.0), vec3(0.88, 0.83, 0.75), ikind.g * 0.8);
   land *= 0.96 + 0.08 * n2.b;
   float d = ik.r + (n3.g - 0.5) * 0.10;
+  float inkIce = smoothstep(0.54, 0.70, ikind.a + (n3.r - 0.5) * 0.14);
   vec3 sea = paper * mix(vec3(0.66, 0.75, 0.74), vec3(0.79, 0.84, 0.79), smoothstep(0.0, 1.8, d));
+  vec3 inkFrozen = paper * mix(vec3(0.82, 0.89, 0.92), vec3(0.90, 0.94, 0.96), smoothstep(0.0, 1.8, d));
+  sea = mix(sea, inkFrozen, inkIce * 0.82);
   vec3 map = mix(land, sea, smoothstep(-0.03, 0.05, d));
   // Rantaviiva ja sen suuntaiset vesiviivat
   float inside = smoothstep(0.50, 0.74, kn) * drawn;
@@ -444,7 +461,10 @@ void main() {
     + stroke(d - 0.68 - (n2.r - 0.5) * 0.16, width(0.018, 0.4)) * 0.42 * smoothstep(0.36, 0.52, n3.g)
     + stroke(d - 1.08 - (n2.g - 0.5) * 0.2, width(0.015, 0.38)) * 0.28 * smoothstep(0.44, 0.58, n3.r);
   map = mix(map, INK, shore * 0.92 * inside);
-  map = mix(map, INK, lines * far * inside);
+  map = mix(map, INK, lines * (1.0 - inkIce * 0.76) * far * inside);
+  // Avannon ja jään reuna mustekartalla
+  float inkIceRim = inkIce * (1.0 - inkIce) * 4.0 * smoothstep(0.02, 0.14, d);
+  map = mix(map, INK, inkIceRim * 0.55 * inside);
   if (d > 0.06 && inside > 0.0) {
     vec2 wi = max(max(inkWhirl(p, uW0, d, n2, n3), inkWhirl(p, uW1, d, n2, n3)),
                   max(inkWhirl(p, uW2, d, n2, n3), inkWhirl(p, uW3, d, n2, n3)));
@@ -460,14 +480,49 @@ void main() {
   float seen = smoothstep(0.25, 0.5, lv.g);
   float lit = smoothstep(0.0, 0.22, light) * seen;
   if (lit > 0.0) {
-    vec3 lk = texture(uLiveKind, uq).rgb;
-    vec3 grass = texture(uGrass, p / 15.0).rgb;
-    grass *= mix(vec3(0.90, 0.95, 0.84), vec3(1.10, 1.05, 0.96), n1.r);
-    vec3 g = mix(grass, vec3(0.46, 0.59, 0.31) * (0.82 + 0.32 * n2.b), smoothstep(0.1, 0.85, lk.r) * 0.85);
-    g = mix(g, vec3(0.66, 0.61, 0.46) * (0.82 + 0.34 * n2.b), smoothstep(0.1, 0.8, lk.g) * 0.8);
-    g = mix(g, vec3(0.82, 0.71, 0.49) * (0.88 + 0.22 * n3.b), smoothstep(0.35, 0.9, lk.b + (n3.r - 0.5) * 0.4) * 0.75);
+    vec4 lk = texture(uLiveKind, uq);
+    vec3 grassTex = texture(uGrass, p / 15.0).rgb;
+    float grassLum = dot(grassTex, vec3(0.30, 0.58, 0.12));
+    vec3 grassSummer = grassTex * mix(vec3(0.90, 0.95, 0.84), vec3(1.10, 1.05, 0.96), n1.r);
+    vec3 grassAutumn = grassTex * mix(vec3(1.12, 0.89, 0.54), vec3(1.04, 0.74, 0.44), n1.g);
+    vec3 grassWinter = mix(vec3(0.79, 0.86, 0.93), vec3(0.95, 0.97, 0.99), smoothstep(0.22, 0.80, n1.r * 0.65 + n2.b * 0.35))
+      * (0.91 + 0.14 * grassLum);
+    vec3 grassSpring = grassTex * mix(vec3(0.90, 1.06, 0.82), vec3(1.06, 1.12, 0.90), n1.r);
+    float flowerSeed = smoothstep(0.89, 0.95, n3.a) * (1.0 - smoothstep(0.05, 0.35, lk.r + lk.g + lk.b));
+    vec3 flowerCol = mix(vec3(0.99, 0.94, 0.62), vec3(0.98, 0.88, 0.92), step(0.55, n2.r));
+    grassSpring = mix(grassSpring, flowerCol, flowerSeed * 0.65);
+
+    vec3 grass = grassSummer * uSeason.x + grassAutumn * uSeason.y + grassWinter * uSeason.z + grassSpring * uSeason.w;
+    vec3 forestCol = vec3(0.46, 0.59, 0.31) * uSeason.x
+      + vec3(0.56, 0.38, 0.21) * uSeason.y
+      + vec3(0.74, 0.82, 0.90) * uSeason.z
+      + vec3(0.44, 0.61, 0.30) * uSeason.w;
+    vec3 mountCol = vec3(0.66, 0.61, 0.46) * (1.0 - uSeason.z) + vec3(0.76, 0.80, 0.86) * uSeason.z;
+    vec3 yardCol = vec3(0.82, 0.71, 0.49) * uSeason.x
+      + vec3(0.76, 0.63, 0.42) * uSeason.y
+      + vec3(0.82, 0.85, 0.89) * uSeason.z
+      + vec3(0.78, 0.69, 0.48) * uSeason.w;
+    vec3 bankCol = vec3(0.88, 0.80, 0.58) * (1.0 - uSeason.z) + vec3(0.84, 0.89, 0.94) * uSeason.z;
+
+    vec3 g = mix(grass, forestCol * (0.82 + 0.32 * n2.b), smoothstep(0.1, 0.85, lk.r) * 0.85);
+    g = mix(g, mountCol * (0.82 + 0.34 * n2.b), smoothstep(0.1, 0.8, lk.g) * 0.8);
+    g = mix(g, yardCol * (0.88 + 0.22 * n3.b), smoothstep(0.35, 0.9, lk.b + (n3.r - 0.5) * 0.4) * 0.75);
     float e = lv.r + (n3.g - 0.5) * 0.10;
-    g = mix(g, vec3(0.88, 0.80, 0.58) * (0.94 + 0.1 * n3.b), smoothstep(-0.42, -0.2, e + (n2.b - 0.5) * 0.25));
+    g = mix(g, bankCol * (0.94 + 0.1 * n3.b), smoothstep(-0.42, -0.2, e + (n2.b - 0.5) * 0.25));
+
+    // Kevään mutapaakut maalla
+    if (uMudFade > 0.001 && e < -0.02) {
+      float mudRaw = texture(uMud, uv).r;
+      if (mudRaw > 0.01) {
+        float mudMask = smoothstep(0.24, 0.58, mudRaw + (n2.b - 0.5) * 0.30 + (n3.r - 0.5) * 0.16)
+          * smoothstep(-0.02, -0.22, e) * uMudFade;
+        vec3 mudBase = mix(vec3(0.35, 0.25, 0.16), vec3(0.24, 0.17, 0.11), n3.b);
+        float puddle = smoothstep(0.62, 0.86, mudRaw + (n2.r - 0.5) * 0.22) * smoothstep(0.42, 0.74, n3.g);
+        mudBase = mix(mudBase, vec3(0.29, 0.31, 0.30), puddle * 0.45);
+        g = mix(g, mudBase, mudMask * 0.88);
+      }
+    }
+
     vec2 flow = vec2(sin(uTime * 0.5 + p.y * 0.7), cos(uTime * 0.4 + p.x * 0.6)) * 0.12;
     vec2 sw0 = vec2(0.0), sw1 = vec2(0.0);
     float swMask = 0.0, vDepth = 0.0, vEye = 0.0, vFoam = 0.0;
@@ -485,18 +540,57 @@ void main() {
       w = mix(w, w1, cyc);
     }
     w *= mix(vec3(1.16, 1.12, 1.06), vec3(0.86, 0.91, 0.97), smoothstep(0.0, 1.7, e));
+    w *= mix(vec3(1.0), vec3(0.86, 0.90, 0.94), uSeason.y) * mix(vec3(1.0), vec3(0.62, 0.74, 0.88), uSeason.z);
     if (vDepth > 0.0) {
       w = mix(w, vec3(0.05, 0.16, 0.24), clamp(vDepth * 0.72, 0.0, 0.80));
       w = mix(w, vec3(0.02, 0.07, 0.14), clamp(vEye * 0.88, 0.0, 0.92));
     }
+    float ice = smoothstep(0.54, 0.70, lk.a + (n3.r - 0.5) * 0.16);
     float foam = stroke(e - 0.24 - 0.05 * sin(uTime * 1.3 + p.x * 1.1 + p.y * 1.7) - (n2.g - 0.5) * 0.16, width(0.035, 0.5));
-    w = mix(w, vec3(0.95, 0.98, 0.94), foam * 0.75 * smoothstep(0.25, 0.42, n3.r));
+    w = mix(w, vec3(0.95, 0.98, 0.94), foam * (1.0 - ice) * 0.75 * smoothstep(0.25, 0.42, n3.r));
     if (vFoam > 0.0) {
       vec3 foamCol = mix(vec3(0.82, 0.93, 0.94), vec3(0.95, 0.98, 0.95), smoothstep(0.25, 0.75, vFoam));
       w = mix(w, foamCol, clamp(vFoam * 0.85, 0.0, 0.88));
     }
+    if (ice > 0.001) {
+      vec3 iceCol = mix(vec3(0.75, 0.86, 0.94), vec3(0.92, 0.96, 0.99), smoothstep(0.18, 0.85, n2.r * 0.6 + n1.g * 0.4));
+      iceCol *= mix(vec3(1.02, 1.03, 1.04), vec3(0.89, 0.94, 0.99), smoothstep(0.0, 1.6, e));
+      float frostLine = 1.0 - smoothstep(0.0, 0.09, abs(n3.r - 0.5));
+      float fineCrack = 1.0 - smoothstep(0.0, 0.06, abs(n2.g - 0.5 + (n3.b - 0.5) * 0.35));
+      iceCol = mix(iceCol, vec3(0.98, 0.99, 1.0), frostLine * 0.35 * smoothstep(0.3, 0.75, n2.b));
+      iceCol = mix(iceCol, vec3(0.60, 0.75, 0.88), fineCrack * 0.32);
+      if (uThaw > 0.001) {
+        float pulse = 0.65 + 0.35 * sin(uTime * 2.6 + n1.r * 4.0);
+        float meltCrack = 1.0 - smoothstep(0.0, 0.11, abs(n3.g - 0.5 + (n2.r - 0.5) * 0.45));
+        float slush = smoothstep(0.35, 0.78, n2.b * 0.6 + n3.r * 0.4) * uThaw;
+        iceCol = mix(iceCol, vec3(0.38, 0.54, 0.68), slush * 0.42 * pulse);
+        iceCol = mix(iceCol, vec3(0.16, 0.30, 0.44), meltCrack * uThaw * 0.68);
+      }
+      float iceRim = ice * (1.0 - ice) * 4.0;
+      w = mix(w, iceCol, ice);
+      w = mix(w, vec3(0.90, 0.96, 1.0), iceRim * 0.72);
+    }
     g = mix(g, w, smoothstep(-0.03, 0.05, e));
     g = mix(g, vec3(0.17, 0.13, 0.10), stroke(e, width(0.046, 0.85) * press) * 0.9);
+
+    // Syksyn sade-/sumuhuntu elävällä alueella
+    if (uFog > 0.001) {
+      float mist = texture(uNoise, (p + vec2(uTime * 0.35, uTime * 0.18)) / 24.0).r;
+      vec3 fogCol = vec3(0.60, 0.64, 0.66) * mix(1.0, 0.48, uNight);
+      g = mix(g, fogCol, uFog * (0.14 + 0.10 * mist));
+    }
+
+    // Yövalaistus ja rakennusten lämmin soihtuhehku
+    if (uNight > 0.001) {
+      float luma = dot(g, vec3(0.299, 0.587, 0.114));
+      vec3 nightG = mix(g, vec3(luma) * vec3(0.82, 0.90, 1.12), 0.28) * vec3(0.44, 0.53, 0.74);
+      float torch = texture(uTorch, uv).r;
+      float flick = 0.95 + 0.05 * sin(uTime * 5.2 + n3.r * 6.28);
+      float warm = clamp(torch * flick * 1.15, 0.0, 1.0);
+      vec3 litG = g * vec3(1.05, 0.90, 0.68) + vec3(0.10, 0.055, 0.01) * warm;
+      g = mix(g, mix(nightG, litG, warm * 0.80), uNight);
+    }
+
     col = mix(col, g, lit);
   }
   // Vesivärin tummempi reuna valon rajalla
@@ -531,8 +625,11 @@ void main() {
   color = vec4(col, 1.0);
 }`;
 
+export interface TorchSource { x: number; y: number; r: number }
+
 export class Ground {
   readonly mesh: Mesh<Geometry, Shader>;
+  private readonly mapSize: number;
   private uniforms = new UniformGroup({
     uPx: { value: 32, type: 'f32' },
     uTime: { value: 0, type: 'f32' },
@@ -543,6 +640,11 @@ export class Ground {
     uW1: { value: new Float32Array(4), type: 'vec4<f32>' },
     uW2: { value: new Float32Array(4), type: 'vec4<f32>' },
     uW3: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uSeason: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
+    uNight: { value: 0, type: 'f32' },
+    uThaw: { value: 0, type: 'f32' },
+    uFog: { value: 0, type: 'f32' },
+    uMudFade: { value: 0, type: 'f32' },
   });
   private whirls = [
     this.uniforms.uniforms.uW0,
@@ -551,12 +653,31 @@ export class Ground {
     this.uniforms.uniforms.uW3,
   ];
   private noise = noiseTexture();
+  private mudBytes: Uint8Array;
+  private mudTex: BufferImageSource;
+  private mudKey = '';
+  private hasMud = false;
+  private torchBytes: Uint8Array;
+  private torchTex: BufferImageSource;
+  private torchKey = '';
+  private lastSec = -1;
+  private snapped = false;
 
   private main: Shader;
   private old: Shader;   // toisen piirros
 
   constructor(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField, sketch: { field: TerrainField; progress: InkProgress; light: LightField }, mapSize = ink.mapSize) {
+    this.mapSize = mapSize;
     this.uniforms.uniforms.uN = mapSize;
+    const mudN = mapSize * 2;
+    this.mudBytes = new Uint8Array(mudN * mudN);
+    this.mudTex = new BufferImageSource({
+      resource: this.mudBytes, width: mudN, height: mudN, format: 'r8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
+    });
+    this.torchBytes = new Uint8Array(mapSize * mapSize);
+    this.torchTex = new BufferImageSource({
+      resource: this.torchBytes, width: mapSize, height: mapSize, format: 'r8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
+    });
     const a = -160 * U, b = (mapSize + 160) * U; // pöytä riittää leveimmillekin näytöille
     const geometry = new Geometry({
       attributes: { aPosition: { buffer: new Float32Array([a, a, b, a, b, b, a, b]), format: 'float32x2' } },
@@ -574,14 +695,108 @@ export class Ground {
         ground: this.uniforms,
         uNoise: this.noise, uParchment: art.ground['ground.parchment'], uGrass: art.ground['ground.grass'], uWater: art.ground['ground.water'],
         uInkShape: ink.shape, uInkKind: ink.kind, uLiveShape: live.shape, uLiveKind: live.kind,
-        uInkTime: progress.texture, uLight: light.texture,
+        uInkTime: progress.texture, uLight: light.texture, uMud: this.mudTex, uTorch: this.torchTex,
       },
     });
   }
 
-  /** w ja h ovat näkymän koko näytön pikseleinä. */
-  frame(px: number, seconds: number, sketch: boolean, w: number, h: number, whirlpools: readonly Whirlpool[] = []): void {
+  resetClimate(): void {
+    this.snapped = false;
+    this.lastSec = -1;
+    this.mudKey = '';
+    this.hasMud = false;
+    this.mudBytes.fill(0); this.mudTex.update();
+    this.torchKey = '';
+    this.torchBytes.fill(0); this.torchTex.update();
     const u = this.uniforms.uniforms;
+    u.uSeason[0] = 1; u.uSeason[1] = 0; u.uSeason[2] = 0; u.uSeason[3] = 0;
+    u.uNight = 0; u.uThaw = 0; u.uFog = 0; u.uMudFade = 0;
+  }
+
+  /** Päivittää kevään mutapaakkujen kentän vain listan muuttuessa. */
+  setMud(patches: readonly MudPatch[]): void {
+    this.hasMud = patches.length > 0;
+    if (!patches.length) return; // annetaan uMudFade:n kuivattaa muta pehmeästi ennen nollausta
+    const key = patches.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)},${p.r.toFixed(1)}`).join(';');
+    if (key === this.mudKey) return;
+    this.mudKey = key;
+    const M = this.mapSize * 2, buf = this.mudBytes;
+    buf.fill(0);
+    for (const p of patches) {
+      const cx = p.x * 2 - 0.5, cy = p.y * 2 - 0.5, r = p.r * 2;
+      const x0 = Math.max(0, Math.floor(cx - r - 1)), x1 = Math.min(M - 1, Math.ceil(cx + r + 1));
+      const y0 = Math.max(0, Math.floor(cy - r - 1)), y1 = Math.min(M - 1, Math.ceil(cy + r + 1));
+      for (let y = y0; y <= y1; y++) {
+        const dy2 = (y - cy) * (y - cy), row = y * M;
+        for (let x = x0; x <= x1; x++) {
+          const d = Math.sqrt((x - cx) * (x - cx) + dy2);
+          if (d >= r) continue;
+          const v = Math.min(255, Math.round(((1 - d / r) * 1.55) * 255));
+          if (v > buf[row + x]) buf[row + x] = v;
+        }
+      }
+    }
+    this.mudTex.update();
+  }
+
+  /** Päivittää rakennusten lämpimän yövalokentän vain valolähteiden muuttuessa. */
+  setTorches(sources: readonly TorchSource[]): void {
+    const key = sources.map((s) => `${s.x.toFixed(1)},${s.y.toFixed(1)},${s.r.toFixed(1)}`).join(';');
+    if (key === this.torchKey) return;
+    this.torchKey = key;
+    const N = this.mapSize, buf = this.torchBytes;
+    buf.fill(0);
+    for (const s of sources) {
+      if (s.r <= 0) continue;
+      const cx = s.x - 0.5, cy = s.y - 0.5, r = s.r;
+      const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(N - 1, Math.ceil(cx + r));
+      const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(N - 1, Math.ceil(cy + r));
+      for (let y = y0; y <= y1; y++) {
+        const dy2 = (y - cy) * (y - cy), row = y * N;
+        for (let x = x0; x <= x1; x++) {
+          const d = Math.sqrt((x - cx) * (x - cx) + dy2);
+          if (d >= r) continue;
+          const v = Math.round(Math.pow(1 - d / r, 1.55) * 255);
+          if (v > buf[row + x]) buf[row + x] = v;
+        }
+      }
+    }
+    this.torchTex.update();
+  }
+
+  /** w ja h ovat näkymän koko näytön pikseleinä. */
+  frame(px: number, seconds: number, sketch: boolean, w: number, h: number, whirlpools: readonly Whirlpool[] = [], climate?: ClimateView): void {
+    const u = this.uniforms.uniforms;
+    const dt = this.lastSec < 0 ? 0 : Math.max(0, Math.min(0.25, seconds - this.lastSec));
+    this.lastSec = seconds;
+
+    const season = climate?.season ?? 'summer';
+    const tgt0 = season === 'summer' ? 1 : 0;
+    const tgt1 = season === 'autumn' ? 1 : 0;
+    const tgt2 = season === 'winter' ? 1 : 0;
+    const tgt3 = season === 'spring' ? 1 : 0;
+    const tgtThaw = climate?.thawWarning ? 1 : 0;
+    const tgtFog = climate?.weather === 'fog' ? 1 : 0;
+    const tgtMud = this.hasMud ? 1 : 0;
+
+    if (!this.snapped) {
+      this.snapped = true;
+      u.uSeason[0] = tgt0; u.uSeason[1] = tgt1; u.uSeason[2] = tgt2; u.uSeason[3] = tgt3;
+      u.uThaw = tgtThaw; u.uFog = tgtFog; u.uMudFade = tgtMud;
+    } else if (dt > 0) {
+      // ~8 s pehmeä siirtymä kausien välillä
+      const k = Math.min(1, dt / 8.0);
+      const move = (cur: number, tgt: number, step: number): number => cur + Math.max(-step, Math.min(step, tgt - cur));
+      let s0 = move(u.uSeason[0], tgt0, k), s1 = move(u.uSeason[1], tgt1, k), s2 = move(u.uSeason[2], tgt2, k), s3 = move(u.uSeason[3], tgt3, k);
+      const sum = s0 + s1 + s2 + s3;
+      if (sum > 0.0001) { s0 /= sum; s1 /= sum; s2 /= sum; s3 /= sum; }
+      u.uSeason[0] = s0; u.uSeason[1] = s1; u.uSeason[2] = s2; u.uSeason[3] = s3;
+      u.uThaw = move(u.uThaw, tgtThaw, dt / 1.5);
+      u.uFog = move(u.uFog, tgtFog, dt / 3.5);
+      u.uMudFade = move(u.uMudFade, tgtMud, dt / 3.5);
+    }
+
+    u.uNight = sketch ? 0 : (climate?.nightFactor ?? 0);
     u.uPx = px; u.uTime = seconds % 1000; u.uOld = sketch ? 1 : 0;
     u.uSize[0] = w; u.uSize[1] = h;
     for (let i = 0; i < 4; i++) {
@@ -603,5 +818,6 @@ export class Ground {
     this.mesh.removeFromParent();
     this.mesh.destroy();
     geometry.destroy(); this.main.destroy(); this.old.destroy(); this.noise.destroy();
+    this.mudTex.destroy(); this.torchTex.destroy();
   }
 }

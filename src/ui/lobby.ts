@@ -1,5 +1,5 @@
 // Verkkopelin valikot: huoneen luominen, liittyminen ja odotushuone.
-import { getLang, tr } from '../i18n';
+import { CLIMATE_LABELS, getLang, onOffLabel, tr } from '../i18n';
 import type { LobbyClient, LobbyState } from '../net/client';
 import { LIMITS, MAP_SIZE_KEYS, SPECTATOR_MODES, TEAM_SPAWN_MODES, type AiLevel, type RoomView } from '../net/protocol';
 import type { Faction, MapSizeKey } from '../sim/types';
@@ -8,7 +8,7 @@ import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { SpeedPicker } from './hud';
 import { FactionPicker } from './menus';
 import { FACTION_NAMES } from './names';
-import { codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapSizeName, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, spectatorSummary, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
+import { climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapSizeName, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, spectatorSummary, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, type Settings } from './settings';
 
 const FACTIONS: readonly Faction[] = ['brute', 'noble'];
@@ -40,7 +40,13 @@ export class OnlineMenu {
   private build(): void {
     const codeVal = this.entry?.codeValue ?? '';
     this.entry = new EntryCard(this.lobby, this.settings, (s) => { this.settings = s; this.onchange(s); }, this.back, codeVal);
-    this.room = new RoomCard(this.lobby, (faction) => { this.entry.setFaction(faction); }, (mapSize) => { this.entry.setMapSize(mapSize); });
+    this.room = new RoomCard(
+      this.lobby,
+      (faction) => { this.entry.setFaction(faction); },
+      (mapSize) => { this.entry.setMapSize(mapSize); },
+      (seasons) => { this.entry.setSeasons(seasons); },
+      (dayNight) => { this.entry.setDayNight(dayNight); },
+    );
     this.waitText = h('p', { class: 'johdanto' });
     this.waitHelp = h('p', { class: 'selitys' });
     this.wait = h('div', { class: 'pergamentti kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitHelp, button(tr('Cancel', 'Peru'), () => this.lobby.leave()));
@@ -86,7 +92,13 @@ class EntryCard {
     this.faction.set(settings.faction);
     this.name.addEventListener('input', () => this.change({ name: this.name.value }));
     this.code.addEventListener('input', () => { const c = tidyCode(this.code.value); if (c !== this.code.value) this.code.value = c; this.fail(''); });
-    this.create = button(tr('Create room', 'Luo huone'), () => lobby.create(this.settings.name.trim() || tr('Player', 'Pelaaja'), this.settings.faction, this.settings.mapSize), { cls: 'paanappi' });
+    this.create = button(tr('Create room', 'Luo huone'), () => lobby.create(
+      this.settings.name.trim() || tr('Player', 'Pelaaja'),
+      this.settings.faction,
+      this.settings.mapSize,
+      this.settings.seasons,
+      this.settings.dayNight,
+    ), { cls: 'paanappi' });
     const join = h('form', { class: 'pino' },
       h('h2', {}, tr('Join room', 'Liity huoneeseen')),
       h('p', {}, tr('Enter the code you received from a friend.', 'Kirjoita koodi, jonka sait kaverilta.')),
@@ -117,6 +129,8 @@ class EntryCard {
   private change(o: Partial<Settings>): void { this.settings = { ...this.settings, ...o }; this.onchange(this.settings); }
   setFaction(faction: Faction): void { this.faction.set(faction); this.change({ faction }); }
   setMapSize(mapSize: MapSizeKey): void { this.change({ mapSize }); }
+  setSeasons(seasons: boolean): void { this.change({ seasons }); }
+  setDayNight(dayNight: boolean): void { this.change({ dayNight }); }
   open(s: Settings, code: string): void {
     this.settings = s;
     this.name.value = s.name;
@@ -139,6 +153,7 @@ class RoomCard {
   private mapSizeNote = h('p', { class: 'selitys' });
   private teamSpawn = h('div', { class: 'pino' });
   private spectator = h('div', { class: 'pino' });
+  private climate = h('div', { class: 'huone-ilmasto' });
   private seed = h('input', { id: 'huoneseed', type: 'text', maxlength: String(LIMITS.seed), autocomplete: 'off', spellcheck: 'false', placeholder: tr('empty = random', 'tyhjä = arvotaan') });
   private seedText = h('p');
   private last = h('p', { class: 'viime' });
@@ -148,7 +163,13 @@ class RoomCard {
   private chat: ChatBox;
   private keys = new Map<HTMLElement, string>(); // mitä kussakin osassa nyt lukee
 
-  constructor(private lobby: LobbyClient, private onfaction: (f: Faction) => void, private onmapsize: (k: MapSizeKey) => void) {
+  constructor(
+    private lobby: LobbyClient,
+    private onfaction: (f: Faction) => void,
+    private onmapsize: (k: MapSizeKey) => void,
+    private onseasons: (on: boolean) => void,
+    private ondaynight: (on: boolean) => void,
+  ) {
     this.speed = new SpeedPicker((v) => { if (v !== lobby.state.room?.speed) lobby.setSpeed(v); });
     this.seed.addEventListener('change', () => { if (this.seed.value.trim() !== (lobby.state.room?.seed ?? '')) lobby.setSeed(this.seed.value); });
     this.ready = button(tr('Ready', 'Valmis'), () => { lobby.clearError(); lobby.setReady(!this.mine?.ready); }, { cls: 'paanappi' });
@@ -164,6 +185,7 @@ class RoomCard {
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')), this.mapSize, this.mapSizeNote,
           this.teamSpawn,
           this.spectator,
+          this.climate,
           h('label', { for: 'huoneseed' }, tr('Map seed', 'Karttakoodi')), this.seed, this.seedText),
         h('div', { class: 'pino' }, h('h2', {}, tr('Messages', 'Viestit')), this.chat.el)),
       this.error,
@@ -220,6 +242,32 @@ class RoomCard {
         }))
         : h('p', {}, spectatorSummary(spec)),
     ]);
+    const { seasons, dayNight } = climateOf(r);
+    this.fill(this.climate, [getLang(), seasons, dayNight, host], () => {
+      if (!host) {
+        return [
+          h('div', { class: 'ilmasto-kohta' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.seasons), h('p', {}, onOffLabel(seasons))),
+          h('div', { class: 'ilmasto-kohta' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.dayNight), h('p', {}, onOffLabel(dayNight))),
+        ];
+      }
+      const toggle = (label: string, val: boolean, pick: (v: boolean) => void): HTMLElement =>
+        h('div', { class: 'ryhma kytkin', role: 'group', 'aria-label': label },
+          ...[true, false].map((v) => {
+            const b = button(onOffLabel(v), () => { if (v !== val) pick(v); }, { cls: 'valinta' });
+            setAttr(b, 'aria-pressed', String(v === val));
+            return b;
+          }));
+      return [
+        h('div', { class: 'ilmasto-kohta' },
+          h('span', { class: 'otsake' }, CLIMATE_LABELS.seasons),
+          toggle(CLIMATE_LABELS.seasons, seasons, (v) => { this.lobby.setSeasons(v); this.onseasons(v); }),
+        ),
+        h('div', { class: 'ilmasto-kohta' },
+          h('span', { class: 'otsake' }, CLIMATE_LABELS.dayNight),
+          toggle(CLIMATE_LABELS.dayNight, dayNight, (v) => { this.lobby.setDayNight(v); this.ondaynight(v); }),
+        ),
+      ];
+    });
     show(this.seed, host); show(this.seedText, !host);
     if (document.activeElement !== this.seed) this.seed.value = r.seed ?? '';
     setText(this.seedText, r.customSeed ? tr('The host chose a custom map.', 'Huoneen luoja on valinnut kartan.') : tr('Random map.', 'Kartta arvotaan.'));

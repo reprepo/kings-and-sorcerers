@@ -1,11 +1,12 @@
 // Työ: kullan ja puun haku sekä rakentaminen. Työläinen jatkaa kierrostaan itse, myös näkymättömissä.
 import { addBuilding, canPlaceOn, canRepair, isDamaged, missingFor } from './buildings';
+import { buildingLight, unitSight } from './climate';
 import { BUILDINGS, isMain } from './data';
 import { changeTerrain, follow, halt, plan } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, walkable } from './path';
 import { T, TPS, idx, type Team, type Vec } from './types';
-import { STATS, TOWERS, layerOf } from './units';
+import { TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
 import { dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
 
@@ -50,7 +51,7 @@ export function mineWorkers(w: World, tile: number, excludeId = 0, onlyTeam?: Te
 
 /** Näkeekö yksikkö tai sen omistaja kaivoksen juuri nyt. */
 function seesMine(w: World, u: Unit, m: Mine): boolean {
-  const s = STATS[u.kind].sight;
+  const s = unitSight(w, u.kind);
   const dx = Math.max(m.x - u.x, 0, u.x - (m.x + m.size)), dy = Math.max(m.y - u.y, 0, u.y - (m.y + m.size));
   if (dx * dx + dy * dy <= s * s) return true;
   const b = w.players[u.owner].belief;
@@ -265,7 +266,7 @@ function chop(w: World, tile: number): void {
 const threat = (w: World, u: Unit, at: Vec, r: number): boolean => w.units.some((o) =>
   hostile(u.team, o) && Math.abs(o.x - at.x) <= r && dist(o, at) <= r && !o.burrowed && looksArmed(o) && noticeable(w, o) && (at === u || inSight(w, u, o)));
 const inSight = (w: World, u: Unit, o: Unit): boolean =>
-  w.buildings.some((b) => b.owner === u.owner && b.done && dist(o, centreOf(b)) <= BUILDINGS[b.kind].light) || w.units.some((f) => f.team === u.team && dist(f, o) <= STATS[f.kind].sight);
+  w.buildings.some((b) => b.owner === u.owner && b.done && dist(o, centreOf(b)) <= buildingLight(w, b.kind)) || w.units.some((f) => f.team === u.team && dist(f, o) <= unitSight(w, f.kind));
 const workplace = (w: World, u: Unit): Vec => (u.build ? centreOf(siteRect(u.build)) : u.gather ? centreOf(resourceRect(w, u.gather)) : u.post);
 
 /** Pakenee töistä tai joutilaana päärakennuksen tai tornin viereen. Pelaajan liikekäskyä ei keskeytetä. Palauttaa true, kun paossa. */
@@ -274,7 +275,8 @@ export function fleeStep(w: World, u: Unit): boolean {
   if (before || hit || (w.tick + u.id) % 5 === 0) {
     const ordered = u.active !== null && (u.active.home || u.current?.kind === 'move' || u.current?.kind === 'attack');
     if (!before && (ordered || (u.build && !hit))) return false;
-    if (hit || threat(w, u, u, before ? STATS.worker.sight : DANGER) || (before && threat(w, u, workplace(w, u), STATS.worker.sight))) u.fleeUntil = w.tick + CALM_TICKS;
+    const ws = unitSight(w, 'worker');
+    if (hit || threat(w, u, u, before ? ws : DANGER) || (before && threat(w, u, workplace(w, u), ws))) u.fleeUntil = w.tick + CALM_TICKS;
   }
   if (w.tick >= u.fleeUntil) {
     if (before) endFlight(u);

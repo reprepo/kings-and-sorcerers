@@ -60,6 +60,12 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   chatMsg: { cooldown: 220, priority: 'high' },
   victory: { cooldown: 500, priority: 'high' },
   defeat: { cooldown: 500, priority: 'high' },
+  // Vuodenajat, päivä–yö ja varoitukset
+  iceBreak: { cooldown: 150, priority: 'high' },
+  iceThaw: { cooldown: 500, priority: 'high' },
+  dawn: { cooldown: 500, priority: 'high' },
+  dusk: { cooldown: 500, priority: 'high' },
+  underAttack: { cooldown: 2000, priority: 'high' },
 };
 
 export class AudioEngine {

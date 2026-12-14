@@ -2,7 +2,7 @@
 import { follow, halt, plan } from './movement';
 import { openTo, walkable } from './path';
 import { centreOfTile, rectDist, ringSpot } from './places';
-import { ATTACK_AREA_RADIUS, idx, type Vec } from './types';
+import { ATTACK_AREA_RADIUS, T, idx, type Vec } from './types';
 import { BURROW_TICKS, EMERGE, SPY_EXPOSED_TICKS, SPY_NOTICED, STATS, TOWERS, TRAIL_TICKS, type Weapon } from './units';
 import { blast, canAim, isBuilding, looksArmed, noticeable } from './weapons';
 import { dist, hostile, rivalsOf, spared, tileOf, vec, type Building, type Unit, type World } from './world';
@@ -22,6 +22,11 @@ export function moleStep(w: World, u: Unit): boolean {
     if (!u.burrowed || surfaceFree(w, u)) turn(w, u);
   }
   if (u.wantBurrow === u.burrowed) return false;
+  // Jään alla ei voi kaivautua: M.O.L.E kulkee jään pinnalla.
+  if (u.wantBurrow && !u.burrowed && w.ground[u.team][tileOf(u, w.mapSize)] === T.ICE) {
+    u.wantBurrow = false;
+    return false;
+  }
   if (u.burrowed && !surfaceFree(w, u)) {
     // Rakennuksen tai metsän alta siirrytään ensin lähimpään vapaaseen kohtaan.
     if (!u.goal || !openTo('walk', u.nav[tileOf(u.goal, w.mapSize)])) plan(w, u, wayOut(w, u));
@@ -110,8 +115,9 @@ export function stepTrails(w: World): void {
   if (w.trails.length > 0 && w.tick - w.trails[0].tick > TRAIL_TICKS) w.trails = w.trails.filter((t) => w.tick - t.tick <= TRAIL_TICKS);
 }
 
-/** Vihollisen kuningas ja tornit huomaavat vakoojan läheltä. Silloin se on kaikille tavallinen vihollinen. */
+/** Vihollisen kuningas ja tornit huomaavat vakoojan läheltä. Silloin se on kaikille tavallinen vihollinen. Yöllä vakooja ei paljastu lainkaan. */
 export function stepSpies(w: World): void {
+  if (w.climate.isNight) return;
   for (const u of w.units) {
     if (u.kind !== 'spy' || u.dead || u.thrall) continue; // hallinta ei saa paljastua siitä, että oma kuningas huomaa vakoojansa
     const noticed = rivalsOf(w, u.team).some(({ king }) => !king.dead && dist(king, u) <= SPY_NOTICED)

@@ -1,6 +1,6 @@
 // Pelimaailman ääniseuraaja: vertailee peräkkäisiä GameView-näkymiä ja laukaisee
 // taistelu-, liike-, rakennus-, koulutus-, loitsu- ja ilmoitusäänet.
-import type { BuildingKind, GameView, HitView, OwnView, UnitKind, Vec } from '../sim/types';
+import { TPS, type BuildingKind, type GameView, type HitView, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import type { PlayOptions, SfxName } from './sfx';
 import { spatialize, type CameraView } from './spatial';
 
@@ -20,6 +20,10 @@ const HIT_SFX: Record<HitView['kind'], SfxName> = {
 };
 
 const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger']);
+/** Hyökkäysvaroituksen jäähdytys simulaatioaskelina (11 s @ 20 TPS). */
+export const UNDER_ATTACK_COOLDOWN_TICKS = 11 * TPS;
+const CLIMATE_LOG_KINDS: ReadonlySet<string> = new Set(['dawnBroke', 'nightFell', 'iceThawWarning']);
+const ATTACK_LOG_KINDS: ReadonlySet<string> = new Set(['kingAttacked', 'buildingAttacked']);
 
 const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
 const inLights = (p: Vec, lights: GameView['lights']): boolean =>
@@ -30,6 +34,8 @@ interface PrevOwn {
   kind: UnitKind;
   x: number;
   y: number;
+  hp: number;
+  live: boolean;
   burrowed: boolean;
   hidden: OwnView['hidden'];
   thrall: boolean;
@@ -50,6 +56,7 @@ interface PrevBuilding {
   x: number;
   y: number;
   size: number;
+  hp: number;
   progress: number;
 }
 
@@ -61,9 +68,12 @@ export class WorldAudioTracker {
   private prevBuildings = new Map<number, PrevBuilding>();
   private prevEnemyBuildings = new Map<number, PrevBuilding>();
   private prevUpgrades = { weapons: 0, armor: 0 };
+  private prevIsNight: boolean | null = null;
+  private prevThawWarning = false;
   private lastLogId = -1;
   private lastStepTick = -100;
   private lastWorkTick = -100;
+  private lastUnderAttackTick = -UNDER_ATTACK_COOLDOWN_TICKS;
 
   constructor(private sink: WorldSoundSink) {}
 
@@ -75,9 +85,12 @@ export class WorldAudioTracker {
     this.prevBuildings.clear();
     this.prevEnemyBuildings.clear();
     this.prevUpgrades = { weapons: 0, armor: 0 };
+    this.prevIsNight = null;
+    this.prevThawWarning = false;
     this.lastLogId = -1;
     this.lastStepTick = -100;
     this.lastWorkTick = -100;
+    this.lastUnderAttackTick = -UNDER_ATTACK_COOLDOWN_TICKS;
   }
 
   /** Päivittää tilan uuden GameView-näkymän perusteella. Ensimmäinen kutsu alustaa perustilan äänettömästi. */
@@ -88,16 +101,21 @@ export class WorldAudioTracker {
       return;
     }
 
+    const freshLog = view.log.filter((e) => e.id > this.lastLogId);
+    let underAttackPlayed = false;
     const stepped = view.tick > this.prevTick;
     if (stepped) {
       this.checkHits(view, cam);
+      this.checkIceBreaks(view, cam);
+      this.checkClimate(view);
       this.checkUnits(view, cam);
       this.checkBuildings(view, cam);
       this.checkUpgrades(view);
       this.checkAmbientMovement(view, cam);
       this.checkAmbientWork(view, cam);
+      underAttackPlayed = this.checkUnderAttack(view, freshLog);
     }
-    this.checkLog(view);
+    this.checkLog(view, freshLog, underAttackPlayed);
     this.snapshot(view);
   }
 
@@ -111,6 +129,29 @@ export class WorldAudioTracker {
     for (const h of hits) {
       const pos = h.kind === 'arrow' ? { x: (h.from.x + h.to.x) / 2, y: (h.from.y + h.to.y) / 2 } : h.to;
       this.sink.playWorld(HIT_SFX[h.kind], pos, cam);
+    }
+  }
+
+  private checkIceBreaks(view: GameView, cam: CameraView): void {
+    const breaks = view.iceBreaks;
+    if (!breaks || !breaks.length) return;
+    const picked = breaks.length <= 3
+      ? breaks
+      : [...breaks].sort((a, b) =>
+          Math.hypot(a.x - cam.x, a.y - cam.y) - Math.hypot(b.x - cam.x, b.y - cam.y)).slice(0, 3);
+    for (const br of picked) {
+      this.sink.playWorld('iceBreak', { x: br.x, y: br.y }, cam);
+    }
+  }
+
+  private checkClimate(view: GameView): void {
+    const c = view.climate;
+    if (!c || view.result !== null) return;
+    if (c.thawWarning && !this.prevThawWarning) {
+      this.sink.play('iceThaw');
+    }
+    if (c.dayNight && this.prevIsNight !== null && c.isNight !== this.prevIsNight) {
+      this.sink.play(c.isNight ? 'dusk' : 'dawn');
     }
   }
 
@@ -137,7 +178,10 @@ export class WorldAudioTracker {
         this.sink.playWorld('burrow', u, cam);
       }
       if (u.hidden !== prev.hidden && u.hidden !== null) {
-        this.sink.playWorld(u.hidden === 'cloak' ? 'spellCloak' : 'spellVeil', u, cam);
+        const passiveNightSpy = u.kind === 'spy' && u.hidden === 'cloak' && Boolean(view.climate?.isNight);
+        if (!passiveNightSpy) {
+          this.sink.playWorld(u.hidden === 'cloak' ? 'spellCloak' : 'spellVeil', u, cam);
+        }
       }
     }
 
@@ -200,15 +244,78 @@ export class WorldAudioTracker {
     }
   }
 
-  private checkLog(view: GameView): void {
-    const fresh = view.log.filter((e) => e.id > this.lastLogId);
-    if (!fresh.length) return;
+  private checkUnderAttack(view: GameView, freshLog: GameView['log']): boolean {
+    if (view.result !== null) return false;
+    if (view.tick - this.lastUnderAttackTick < UNDER_ATTACK_COOLDOWN_TICKS) return false;
+
+    let attacked = false;
+
+    // 1. Oma elävä yksikkö (ei hallittu vihollinen) menetti elinvoimaa.
+    for (const u of view.own) {
+      if (!u.live || u.thrall) continue;
+      const prev = this.prevOwn.get(u.id);
+      if (prev && prev.live && u.hp < prev.hp) {
+        attacked = true;
+        break;
+      }
+    }
+
+    // 2. Oma valmis rakennus menetti elinvoimaa.
+    if (!attacked) {
+      for (const b of view.buildings) {
+        if (b.progress < 1) continue;
+        const prev = this.prevBuildings.get(b.id);
+        if (prev && b.hp < prev.hp) {
+          attacked = true;
+          break;
+        }
+      }
+    }
+
+    // 3. Oma elävä yksikkö kaatui suoraan osumaan näköetäisyydellä (ei jäähän hukkumalla).
+    if (!attacked && view.hits.length > 0) {
+      const ownIds = new Set(view.own.map((u) => u.id));
+      for (const prev of this.prevOwn.values()) {
+        if (!prev.live || prev.thrall || (prev.kind === 'messenger' && prev.busy)) continue;
+        if (ownIds.has(prev.id)) continue;
+        const drowned = view.iceBreaks?.some((br) => Math.hypot(br.x - prev.x, br.y - prev.y) <= 1.2) ?? false;
+        if (drowned) continue;
+        const hitNear = view.hits.some((h) => Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
+        if (hitNear) {
+          attacked = true;
+          break;
+        }
+      }
+    }
+
+    // 4. Loki-ilmoitus kuninkaan tai rakennuksen kimppuun hyökkäämisestä.
+    if (!attacked) {
+      attacked = freshLog.some((e) => e.msg?.k === 'kingAttacked' || e.msg?.k === 'buildingAttacked');
+    }
+
+    if (!attacked) return false;
+    this.lastUnderAttackTick = view.tick;
+    this.sink.play('underAttack');
+    return true;
+  }
+
+  private checkLog(view: GameView, freshLog: GameView['log'], underAttackPlayed: boolean): void {
+    if (!freshLog.length) return;
     // Ottelun päättyessä soitetaan erillinen voitto-/tappiofanfaari, ei lokiääntä päälle.
     if (view.result !== null) return;
+    // Ilmastoviesteillä on omat äänet; samalla askeleella soinut hyökkäysvaroitus korvaa lokivaroituksen.
+    const playable = freshLog.filter((e) => {
+      const k = e.msg?.k;
+      if (!k) return true;
+      if (CLIMATE_LOG_KINDS.has(k)) return false;
+      if (underAttackPlayed && ATTACK_LOG_KINDS.has(k)) return false;
+      return true;
+    });
+    if (!playable.length) return;
     // Jos samalla askeleella tulee useampi merkintä, valitaan tärkein.
-    const chosen = fresh.find((e) => e.tone === 'bad')
-      ?? fresh.find((e) => e.tone === 'good')
-      ?? fresh[fresh.length - 1]!;
+    const chosen = playable.find((e) => e.tone === 'bad')
+      ?? playable.find((e) => e.tone === 'good')
+      ?? playable[playable.length - 1]!;
     this.sink.play(chosen.tone === 'bad' ? 'noticeBad' : chosen.tone === 'good' ? 'noticeGood' : 'noticeInfo');
   }
 
@@ -270,7 +377,7 @@ export class WorldAudioTracker {
     this.prevOwn.clear();
     for (const u of view.own) {
       this.prevOwn.set(u.id, {
-        id: u.id, kind: u.kind, x: u.x, y: u.y,
+        id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, live: u.live,
         burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null, busy: Boolean(u.busy),
       });
     }
@@ -280,13 +387,15 @@ export class WorldAudioTracker {
     }
     this.prevBuildings.clear();
     for (const b of view.buildings) {
-      this.prevBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, progress: b.progress });
+      this.prevBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, hp: b.hp, progress: b.progress });
     }
     this.prevEnemyBuildings.clear();
     for (const b of view.enemyBuildings) {
-      this.prevEnemyBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, progress: b.progress });
+      this.prevEnemyBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, hp: b.hp, progress: b.progress });
     }
     this.prevUpgrades = { weapons: view.upgrades.weapons, armor: view.upgrades.armor };
+    this.prevIsNight = view.climate ? view.climate.isNight : null;
+    this.prevThawWarning = Boolean(view.climate?.thawWarning);
     const last = view.log[view.log.length - 1];
     if (last && last.id > this.lastLogId) this.lastLogId = last.id;
   }

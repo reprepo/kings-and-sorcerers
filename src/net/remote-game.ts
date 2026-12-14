@@ -62,10 +62,12 @@ export class RemoteGame implements Game {
       this.dryAt = null;
     }
     const hits: GameView['hits'] = [];
+    const iceBreaks: NonNullable<GameView['iceBreaks']> = [];
     let steps = 0;
     const take = (): boolean => {
       if (!this.advance()) return false;
       hits.push(...this.current.hits);
+      if (this.current.iceBreaks?.length) iceBreaks.push(...this.current.iceBreaks);
       steps++;
       return true;
     };
@@ -76,7 +78,10 @@ export class RemoteGame implements Game {
       this.alpha += dt * perMs * rate;
       while (this.alpha > 1) { if (!take()) { this.alpha = 1; this.dryAt = now; break; } this.alpha--; }
     }
-    if (steps > 1) { this.current = { ...this.current, hits }; this.rules = null; }
+    if (steps > 1) {
+      this.current = { ...this.current, hits, ...(this.current.iceBreaks !== undefined || iceBreaks.length > 0 ? { iceBreaks } : {}) };
+      this.rules = null;
+    }
     return { steps, alpha: this.alpha };
   }
   /** Ottaa seuraavan puskuroidun näkymän heti. Palvelin vastaa ottelun etenemisestä. */
@@ -88,7 +93,7 @@ export class RemoteGame implements Game {
       if (next.result && !next.eliminated && !this.end) return false; // viimeinen näkymä odottaa, kunnes totuuskin on saapunut
       this.queue.shift();
       this.current = next;
-    } else if (this.end?.result && !this.current.result) this.current = { ...this.current, result: this.end.result, hits: [] }; // luovutus tai katkos
+    } else if (this.end?.result && !this.current.result) this.current = { ...this.current, result: this.end.result, hits: [], ...(this.current.iceBreaks ? { iceBreaks: [] } : {}) }; // luovutus tai katkos
     else return false;
     this.rules = null;
     return true;

@@ -151,7 +151,7 @@ export function followUnitStep(w: World, u: Unit, crews: Crews): void {
 
   if (dLeader <= DIRECT_MAX && lineClear(u.nav, u, spot, wayOf(u))) {
     if (u.goal) halt(u);
-    steer(u, spot);
+    steer(w, u, spot);
     u.post = vec(u);
     return;
   }

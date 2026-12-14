@@ -193,7 +193,7 @@ describe('käyttöliittymän funktiot englanniksi (oletus) ja suomeksi', () => {
 
   it('verkkopelin tekstit toimivat englanniksi ja suomeksi', () => {
     const mkRoom = (seats: Partial<SeatView>[], o: Partial<RoomView> = {}): RoomView => ({
-      code: 'ABCDE', phase: 'lobby', mode: 'duel', modes: ['duel', 'teams', 'ffa'], ai: true, speed: 1, mapSize: 'medium', teamSpawn: 'sides', you: 0, customSeed: false, seed: null,
+      code: 'ABCDE', phase: 'lobby', mode: 'duel', modes: ['duel', 'teams', 'ffa'], ai: true, speed: 1, mapSize: 'medium', teamSpawn: 'sides', seasons: true, dayNight: true, you: 0, customSeed: false, seed: null,
       seats: LAYOUTS[o.mode ?? 'duel'].map((team, i) => ({ kind: 'open', name: '', faction: 'brute', level: null, ready: false, connected: false, host: i === 0, ...seats[i], team })), ...o,
     });
     setLang('en');

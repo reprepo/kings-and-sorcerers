@@ -1,9 +1,10 @@
 // Suunnistus ja liike. Yksikkö uskoo käskynsä karttaan ja siihen, mitä se itse näkee;
 // oikea maasto vaikuttaa vain siihen, mihin se oikeasti mahtuu.
+import { effectiveSpeed, unitSight } from './climate';
 import { homeSpot, isHome } from './places';
 import { findPath, lineClear, openTo, searchCost } from './path';
 import { MAP_SIZE, T, TPS, idx, inMap, passable, type PlayerId, type Vec } from './types';
-import { STATS, layerOf, speedOf, trustsMap, wayOf } from './units';
+import { STATS, layerOf, trustsMap, wayOf } from './units';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
 const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
@@ -31,7 +32,7 @@ export function lookAround(w: World, u: Unit): void {
   const tile = tileOf(u, N);
   if (tile === u.navTile) return;
   u.navTile = tile;
-  const r = STATS[u.kind].sight, ground = w.ground[u.team];
+  const r = unitSight(w, u.kind), ground = w.ground[u.team];
   let news = false;
   for (let y = Math.max(0, Math.floor(u.y - r)); y <= Math.min(N - 1, Math.floor(u.y + r)); y++) {
     for (let x = Math.max(0, Math.floor(u.x - r)); x <= Math.min(N - 1, Math.floor(u.x + r)); x++) {
@@ -56,8 +57,8 @@ function checkPath(w: World, u: Unit): void {
   for (let i = here; i < u.path.length; i++) {
     const t = u.path[i];
     if (!knownBlocked(u, t)) continue;
-    // Rakennus kierretään: omista tiedetään aina, ja vihollisen muuri on selvästi muuri.
-    if (trusting(w, u) && passable(u.claimed[t]) && u.nav[t] !== T.BUILDING) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
+    // Rakennus kierretään: omista tiedetään aina, ja vihollisen muuri on selvästi muuri. Murtunut jää (avanto) kierretään myös.
+    if (trusting(w, u) && passable(u.claimed[t]) && u.claimed[t] !== T.ICE && u.nav[t] !== T.BUILDING) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
     plan(w, u, u.goal!);
     return;
   }
@@ -76,7 +77,7 @@ export function believedMap(w: World, u: Unit): Uint8Array {
   if (!trusting(w, u)) return u.nav;
   // Kartan väite kuljettavasta ruudusta pitää, vaikka silmät sanoisivat muuta: muuten joukko kiertäisi itse.
   const n2 = w.mapSize * w.mapSize, map = ensurePlanMap(n2);
-  for (let i = 0; i < n2; i++) map[i] = passable(u.claimed[i]) && u.nav[i] !== T.BUILDING ? u.claimed[i] : u.nav[i];
+  for (let i = 0; i < n2; i++) map[i] = passable(u.claimed[i]) && u.claimed[i] !== T.ICE && u.nav[i] !== T.BUILDING ? u.claimed[i] : u.nav[i];
   return map;
 }
 
@@ -95,7 +96,8 @@ export function changeTerrain(w: World, tiles: number[], to: number, owner: Play
     if (!knowsGround(w, u)) {
       const ground = w.ground[u.team];
       let news = false;
-      for (const t of tiles) if (u.nav[t] !== ground[t] && (u.master === owner || dist(u, centre(t, w.mapSize)) <= STATS[u.kind].sight)) { u.nav[t] = ground[t]; news = true; }
+      const sight = unitSight(w, u.kind);
+      for (const t of tiles) if (u.nav[t] !== ground[t] && (u.master === owner || dist(u, centre(t, w.mapSize)) <= sight)) { u.nav[t] = ground[t]; news = true; }
       if (!news) continue;
     }
     if (u.goal) checkPath(w, u);
@@ -155,10 +157,12 @@ function updateAim(w: World, u: Unit): void {
     u.aim = !u.cut && !u.partial ? u.goal : null;
     return;
   }
-  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way)) { u.pathI = n; u.aim = u.goal; return; }
+  const onIce = u.nav[tileOf(u, N)] === T.ICE;
+  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way, !onIce && u.nav[tileOf(u.goal!, N)] !== T.ICE)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = Math.min(n - 1, u.pathI + LOOK_AHEAD); i > u.pathI; i--) {
     const c = centre(u.path[i], N);
-    if (lineClear(u.nav, u, c, way)) { u.pathI = i; u.aim = c; return; }
+    const avoid = !onIce && u.nav[u.path[i]] !== T.ICE;
+    if (lineClear(u.nav, u, c, way, avoid)) { u.pathI = i; u.aim = c; return; }
   }
   const next = centre(u.path[u.pathI], N);
   if (dist(u, next) > 2.5 && !lineClear(u.nav, u, next, way)) { plan(w, u, u.goal!); if (u.pathI < u.path.length) u.aim = centre(u.path[u.pathI], N); return; }
@@ -173,12 +177,12 @@ export function follow(w: World, u: Unit): boolean {
   const d = dist(u, u.aim);
   const atEnd = u.aim === u.goal || u.pathI >= u.path.length - 1;
   if (atEnd && d < 0.2) return true;
-  steer(u, u.aim);
+  steer(w, u, u.aim);
 
   if ((w.tick + u.id) % STUCK_CHECK === 0) {
     const moved = Math.abs(u.x - u.checkX) + Math.abs(u.y - u.checkY);
     u.checkX = u.x; u.checkY = u.y;
-    u.stuck = moved < speedOf(u) * STUCK_CHECK * 0.3 ? u.stuck + 1 : 0;
+    u.stuck = moved < effectiveSpeed(w, u) * STUCK_CHECK * 0.3 ? u.stuck + 1 : 0;
     if (u.stuck >= 2) {
       if (atEnd && d < (u.cut ? 4 : 2.5)) return true; // joku on jo paikalla, jäädään viereen
       u.ghostUntil = w.tick + TPS;
@@ -193,10 +197,10 @@ export function follow(w: World, u: Unit): boolean {
 }
 
 /** Asettaa tämän askeleen kulkusuunnan kohti pistettä. */
-export function steer(u: Unit, to: Vec): void {
+export function steer(w: World, u: Unit, to: Vec): void {
   const d = dist(u, to);
   if (d < 1e-6) return;
-  const step = Math.min(speedOf(u), d);
+  const step = Math.min(effectiveSpeed(w, u), d);
   u.vx = ((to.x - u.x) / d) * step;
   u.vy = ((to.y - u.y) / d) * step;
 }
@@ -271,16 +275,18 @@ export function holdPost(w: World, u: Unit): void {
   if (follow(w, u)) { halt(u); u.post = vec(u); }
 }
 
-/** Mahtuuko yksikkö oikeasti pisteeseen. */
-function free(w: World, u: Unit, x: number, y: number): boolean {
+/** Mahtuuko yksikkö oikeasti pisteeseen. avoidIce = ruuhkatyöntö ei saa työntää siltaa/rantaa pitkin kulkevaa jäälle. */
+function free(w: World, u: Unit, x: number, y: number, avoidIce = false): boolean {
   const N = w.mapSize, tx = Math.floor(x), ty = Math.floor(y);
-  return inMap(tx, ty, N) && openTo(wayOf(u), w.ground[u.team][idx(tx, ty, N)]);
+  if (!inMap(tx, ty, N)) return false;
+  const cell = w.ground[u.team][idx(tx, ty, N)];
+  return openTo(wayOf(u), cell) && (!avoidIce || cell !== T.ICE);
 }
 
-function shift(w: World, u: Unit, dx: number, dy: number): void {
-  const xOk = free(w, u, u.x + dx, u.y), yOk = free(w, u, u.x, u.y + dy);
+function shift(w: World, u: Unit, dx: number, dy: number, avoidIce = false): void {
+  const xOk = free(w, u, u.x + dx, u.y, avoidIce), yOk = free(w, u, u.x, u.y + dy, avoidIce);
   // Vinottain ei pujahdeta kahden kulmittaisen esteen välistä.
-  if ((xOk || yOk) && free(w, u, u.x + dx, u.y + dy)) { u.x += dx; u.y += dy; }
+  if ((xOk || yOk) && free(w, u, u.x + dx, u.y + dy, avoidIce)) { u.x += dx; u.y += dy; }
   else if (xOk) u.x += dx;
   else if (yOk) u.y += dy;
 }
@@ -289,20 +295,22 @@ function shift(w: World, u: Unit, dx: number, dy: number): void {
 export function moveAll(w: World): void {
   for (const u of w.units) if (u.vx !== 0 || u.vy !== 0) shift(w, u, u.vx, u.vy);
   const units = w.units.filter((u) => solid(w, u));
+  const N = w.mapSize, iceOn = w.climate.iceActive, night = w.climate.isNight;
   for (let i = 0; i < units.length; i++) {
     const a = units[i];
+    const avoidA = iceOn && w.ground[a.team][tileOf(a, N)] !== T.ICE;
     for (let j = i + 1; j < units.length; j++) {
       const b = units[j];
       let dx = b.x - a.x, dy = b.y - a.y;
       if (dx > BODY || dx < -BODY || dy > BODY || dy < -BODY || layerOf(a) !== layerOf(b)) continue;
       let d = Math.sqrt(dx * dx + dy * dy);
-      if (d >= BODY || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b)))) continue; // näkymätön ei saa paljastua tönimisestä
+      if (d >= BODY || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b) || (night && (a.kind === 'spy' || b.kind === 'spy'))))) continue; // näkymätön ei saa paljastua tönimisestä
       if (d < 0.01) { dx = (a.id % 2 ? 0.01 : -0.01); dy = ((b.id % 3) - 1) * 0.01; d = Math.sqrt(dx * dx + dy * dy); }
       const push = Math.min(0.05, (BODY - d) * 0.25) / d;
       const wa = a.rooted ? 0 : b.rooted ? 2 : 1;
       const wb = b.rooted ? 0 : a.rooted ? 2 : 1;
-      if (wa) shift(w, a, -dx * push * wa, -dy * push * wa);
-      if (wb) shift(w, b, dx * push * wb, dy * push * wb);
+      if (wa) shift(w, a, -dx * push * wa, -dy * push * wa, avoidA);
+      if (wb) shift(w, b, dx * push * wb, dy * push * wb, iceOn && w.ground[b.team][tileOf(b, N)] !== T.ICE);
     }
   }
 }

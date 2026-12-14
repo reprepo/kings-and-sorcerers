@@ -52,7 +52,7 @@ export const FOUR: Seats = [...DUEL, { team: 0, base: { x: 15.5, y: 50.5 } }, { 
  */
 export function arena(
   chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Array) => void, lie?: (chart: Uint8Array) => void,
-  opts: { main?: boolean; mines?: MineSpec[]; faction?: Faction; seats?: Seats } = {},
+  opts: { main?: boolean; mines?: MineSpec[]; faction?: Faction; seats?: Seats; seasons?: boolean; dayNight?: boolean } = {},
 ): Arena {
   const terrain = full();
   shape?.(terrain);
@@ -63,7 +63,7 @@ export function arena(
   }
   const first = opts.faction ?? 'brute', second = first === 'brute' ? 'noble' : 'brute';
   const setups = (opts.seats ?? DUEL).map((p, i): PlayerSetup => ({ ...p, faction: p.team === 0 ? first : second, control: opts.seats || i === 0 ? 'seat' : 'script' }));
-  const w = createWorld(terrain, setups, mines, new Rng('kenttä'));
+  const w = createWorld(terrain, setups, mines, new Rng('kenttä'), [], false, opts.seasons ?? true, opts.dayNight ?? true);
   if (!opts.faction) for (const p of w.players) { p.multipliers = EVEN; refreshPower(p); }
   const charts = w.players.map((p) => {
     const chart = emptyChart();

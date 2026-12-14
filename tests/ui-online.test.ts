@@ -11,7 +11,7 @@ const human = (name: string, o: Partial<SeatView> = {}): Partial<SeatView> => ({
 function room(seats: Partial<SeatView>[], o: Partial<RoomView> = {}): RoomView {
   const mode: Mode = o.mode ?? 'duel';
   return {
-    code: 'ABCDE', phase: 'lobby', mode, modes: [mode], ai: false, speed: 1, mapSize: 'medium', teamSpawn: 'sides', you: 0, customSeed: false, seed: null,
+    code: 'ABCDE', phase: 'lobby', mode, modes: [mode], ai: false, speed: 1, mapSize: 'medium', teamSpawn: 'sides', seasons: true, dayNight: true, you: 0, customSeed: false, seed: null,
     seats: LAYOUTS[mode].map((team, i) => ({ kind: 'open', name: '', faction: 'brute', level: null, ready: false, connected: false, host: i === 0, ...seats[i], team })), ...o,
   };
 }

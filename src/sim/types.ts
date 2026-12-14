@@ -43,10 +43,11 @@ export const T = {
   BUILDING: 7, // rakennus tai sen työmaa, piirretään GameView.buildings-, enemyBuildings- tai Chart.buildings-tiedoista
   MINE: 8,     // kultakaivos, 2×2 (tavallinen) tai 3×3 (iso kultakaivos)
   GATE: 9,     // portti: omistajan joukot kulkevat läpi, muut eivät
+  ICE: 10,     // talvella jäätynyt joki (kuljettava maajoukoille, kestävyys 1–3)
   UNKNOWN: 255,
 } as const;
 /** Voiko ruudussa kulkea. UNKNOWN ei ole kuljettava: kutsuja päättää, miten tuntematonta kohdellaan. */
-export const passable = (t: number): boolean => t === T.GRASS || t === T.BRIDGE;
+export const passable = (t: number): boolean => t === T.GRASS || t === T.BRIDGE || t === T.ICE;
 export const idx = (x: number, y: number, size = MAP_SIZE): number => y * size + x;
 export const inMap = (x: number, y: number, size = MAP_SIZE): boolean => x >= 0 && y >= 0 && x < size && y < size;
 /** Palauttaa neliökartan sivun pituuden maastotaulukosta. */
@@ -197,6 +198,42 @@ export interface AllyBuildingView {
 export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean }
 /** Maan alla kulkevan M.O.L.E:n jättämä kohouma. Oma näkyy aina, vihollisen vain näkökentässä. team: 0 = katsojan puoli, 1 = vastapuoli. */
 export interface TrailView { x: number; y: number; tick: number; team: Team }
+
+// ---- Vuodenajat ja päivä–yö ----
+export type Season = 'summer' | 'autumn' | 'winter' | 'spring';
+export type Weather = 'clear' | 'fog' | 'snow';
+export type SnowMarkKind = 'foot' | 'hoof' | 'wheel' | 'heavy' | 'scuff' | 'blood' | 'arrow' | 'scorch';
+/** Lumijälki tai taistelumerkki talvella. Näkyy elävässä valossa. */
+export interface SnowMark {
+  id: number;
+  x: number;
+  y: number;
+  angle: number;
+  kind: SnowMarkKind;
+  tick: number;
+}
+/** Kevään mutapaakku: hidastaa maajoukkoja. */
+export interface MudPatch { x: number; y: number; r: number }
+/** Näkyvissä rikkoutunut jäälaatta tällä askeleella (roiske- ja äänitehostetta varten). */
+export interface IceBreakView { x: number; y: number; drowned: number }
+/** Globaali ilmasto- ja vuorokaudenaikatila pelaajan näkymässä. */
+export interface ClimateView {
+  seasons: boolean;
+  dayNight: boolean;
+  season: Season;
+  seasonTick: number;      // 0 .. SEASON_TICKS - 1
+  seasonLeft: number;      // askelia kauden vaihtumiseen
+  weather: Weather;
+  isNight: boolean;
+  dayTick: number;         // 0 .. DAY_CYCLE_TICKS - 1 (0..DAY_TICKS-1 = päivä, DAY_TICKS.. = yö)
+  dayPhase: number;        // 0..1 koko vuorokauden kierrosta (0 = aamunkoitto, 0.5 = ilta)
+  nightFactor: number;     // 0 = täysi päivä, 1 = täysi yö (pehmeä siirtymä)
+  thawWarning: boolean;    // true kevään alun ~20 s sulamisvaroituksen ajan (jää vielä olemassa)
+  thawLeft: number;        // askelia jään sulamiseen (0 kun ei varoitusta)
+  sightMul: number;        // yksiköiden näkökerroin (yö × sumu)
+  lightMul: number;        // rakennusten valokerroin (yö × sumu)
+  commandMul: number;      // komentajien käskyalueen kerroin (yö)
+}
 /** Oma rakennus. Omat rakennukset näkyvät aina reaaliajassa. */
 export interface BuildingView {
   id: number; kind: BuildingKind;
@@ -273,6 +310,10 @@ export interface GameView {
   log: LogEntry[];          // vanhin ensin, enintään 50
   hits: HitView[];
   whirlpools?: Whirlpool[]; // pelaajan havaitsemat pyörteet vesistöissä
+  climate?: ClimateView;    // globaali vuodenaika-, sää- ja vuorokaudenaikatila
+  snowMarks?: SnowMark[];   // elävässä valossa näkyvät lumijäljet ja taistelumerkit talvella
+  mudPatches?: MudPatch[];  // kevään mutapaakut (globaalisti näkyvät elävässä valossa)
+  iceBreaks?: IceBreakView[]; // tällä askeleella valossa rikkoutuneet jäälaatat
   ffa?: boolean;            // true = kaikki kaikkia vastaan -ottelu
   playerColor?: number;     // katsojan oma tunnusväri (0..5) FFA-ottelussa
   eliminated?: boolean;     // true = pelaajan kuningas on kaatunut, mutta FFA-ottelu jatkuu muille
@@ -321,6 +362,8 @@ export interface MatchSetup {
   ffa?: boolean; // true = kaikki kaikkia vastaan -ottelu (enintään 6 pelaajaa)
   players: { faction: Faction; team: Team; control: 'seat' | 'script'; color?: number; name?: string }[]; // paikka listassa on pelaajan numero
   forgedStart?: boolean; // alussa palaavan scoutin piirros on väärennetty
+  seasons?: boolean;     // vuodenajat päällä (oletus true)
+  dayNight?: boolean;    // päivä ja yö päällä (oletus true)
 }
 export interface MatchHandle {
   /** Etenee yhden askeleen kaikille. Anna saman askeleen käskyt ensin pelaajan numeron järjestyksessä: silloin ottelu on toistettavissa. */

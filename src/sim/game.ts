@@ -12,7 +12,8 @@ import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './vi
 import type { Player } from './world';
 
 /** Harjoitusottelu: pelaaja 0 scriptiä vastaan. */
-export const createGame = (seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE): Game => createMatch(practice(seed, faction, mapSize)).seat(0);
+export const createGame = (seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE, seasons = true, dayNight = true): Game =>
+  createMatch(practice(seed, faction, mapSize, seasons, dayNight)).seat(0);
 
 export function createMatch(setup: MatchSetup): MatchHandle {
   return buildMatch(setup).match;
@@ -45,7 +46,7 @@ function buildMatch(setup: MatchSetup): { match: MatchHandle; scenario: Scenario
       if (match.over) return;
       for (const { king } of resigned) { king.hp = 0; king.dead = true; }
       match.over = stepScenario(s);
-      if (s.world.changed.length > 0) terrainVersion++;
+      if (s.world.changed.length > 0 || s.world.climate.terrainChanged) terrainVersion++;
     },
     resign(id: PlayerId): void {
       const p = s.world.players[id];

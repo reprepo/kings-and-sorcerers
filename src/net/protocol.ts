@@ -43,6 +43,8 @@ export interface RoomView {
   speed: number;
   mapSize: MapSizeKey;
   teamSpawn: TeamSpawnMode;
+  seasons: boolean;
+  dayNight: boolean;
   spectator?: SpectatorSettings; // FFA-katsojatilan sallitut tilat
   seats: SeatView[];       // paikka listassa on pelaajan numero
   you: number;
@@ -83,7 +85,7 @@ export type GameMessage =
   | { t: 'forgeLetter'; unitId: number; letter: Letter };
 
 export type LobbyMessage =
-  | { t: 'create'; name: string; faction: Faction; mapSize?: MapSizeKey }
+  | { t: 'create'; name: string; faction: Faction; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean }
   | { t: 'join'; code: string; name: string; faction: Faction }
   | { t: 'rejoin'; token: string }
   | { t: 'leave' }
@@ -97,6 +99,8 @@ export type LobbyMessage =
   | { t: 'speed'; speed: number }
   | { t: 'mapSize'; mapSize: MapSizeKey }
   | { t: 'teamSpawn'; teamSpawn: TeamSpawnMode }
+  | { t: 'seasons'; seasons: boolean }
+  | { t: 'dayNight'; dayNight: boolean }
   | { t: 'spectator'; spectator: SpectatorSettings }
   | { t: 'seed'; seed: string };                   // tyhjä = arvotaan
 
@@ -222,7 +226,10 @@ const name: Read<string> = (v) => cleanName(text(4 * LIMITS.name)(v));
 
 function read(o: Raw): ClientMessage {
   switch (o.t) {
-    case 'create': return { t: 'create', name: name(o.name), faction: faction(o.faction), ...optional<{ mapSize?: MapSizeKey }>(o, { mapSize: mapSizeKey }) };
+    case 'create': return {
+      t: 'create', name: name(o.name), faction: faction(o.faction),
+      ...optional<{ mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean }>(o, { mapSize: mapSizeKey, seasons: bool, dayNight: bool }),
+    };
     case 'join': return { t: 'join', code: cleanCode(text(20)(o.code)), name: name(o.name), faction: faction(o.faction) };
     case 'rejoin': return { t: 'rejoin', token: text(64)(o.token) };
     case 'name': return { t: 'name', name: name(o.name) };
@@ -234,6 +241,8 @@ function read(o: Raw): ClientMessage {
     case 'speed': return { t: 'speed', speed: oneOf<number>(...SPEED_VALUES)(o.speed) };
     case 'mapSize': return { t: 'mapSize', mapSize: mapSizeKey(o.mapSize) };
     case 'teamSpawn': return { t: 'teamSpawn', teamSpawn: teamSpawnMode(o.teamSpawn) };
+    case 'seasons': return { t: 'seasons', seasons: bool(o.seasons) };
+    case 'dayNight': return { t: 'dayNight', dayNight: bool(o.dayNight) };
     case 'spectator': return { t: 'spectator', spectator: spectatorSettings(o.spectator) };
     case 'spectate': return { t: 'spectate', mode: spectatorMode(o.mode), ...optional<{ target?: number }>(o, { target: seat }) };
     case 'seed': return { t: 'seed', seed: cleanText(text(4 * LIMITS.seed)(o.seed), LIMITS.seed) };

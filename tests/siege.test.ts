@@ -267,7 +267,7 @@ it('koko ottelu etenee kummallakin factionilla ilman virheit√§, ja joukot pysyv√
       if (i % 50 === 0) for (const u of w.units) {
         const t = w.ground[1][idx(Math.floor(u.x), Math.floor(u.y))];
         if (u.kind === 'flyingWagon' || u.burrowed) continue;
-        if (t !== T.GRASS && t !== T.BRIDGE && t !== T.GATE) throw new Error(`${u.kind} ruudussa ${t}`);
+        if (t !== T.GRASS && t !== T.BRIDGE && t !== T.GATE && t !== T.ICE) throw new Error(`${u.kind} ruudussa ${t}`);
       }
     }
   }

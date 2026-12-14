@@ -2,6 +2,7 @@
 import { freezeBelief, hearCourier, linkAllies, noteCourierDeparted, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
 import { removeDestroyed, stepConstruction, stepTraining } from './buildings';
 import { emptyChart } from './chart';
+import { recordFallenSnowMarks, stepClimate, stepIceAndMarks } from './climate';
 import { fightStep, stepTowers } from './combat';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
@@ -32,6 +33,7 @@ export function stepScenario(s: Scenario): boolean {
   w.tick++;
   w.hits = []; w.fallen = []; w.changed = []; w.news = [];
   w.plans = 0;
+  stepClimate(w);
   for (const u of w.units) {
     u.px = u.x; u.py = u.y; u.vx = 0; u.vy = 0;
     if ((w.tick + u.id) % LOOK_EVERY === 0) lookAround(w, u);
@@ -71,6 +73,7 @@ export function stepScenario(s: Scenario): boolean {
   }
   stepTowers(w);
   moveAll(w);
+  stepIceAndMarks(w);
   stepTrails(w);
   stepSpies(w);
   stepConstruction(w, crews);
@@ -81,6 +84,7 @@ export function stepScenario(s: Scenario): boolean {
   for (const u of w.units) if (u.sketch && !u.dead && (w.tick + u.id) % SKETCH_EVERY === 0) drawSketch(w, u);
 
   w.fallen = w.units.filter((u) => u.dead);
+  recordFallenSnowMarks(w);
   const home = returned.filter((r) => !r.unit.dead);
   if (w.fallen.length > 0) {
     for (const u of w.fallen) cancelAllDispatches(w, u);

@@ -68,6 +68,8 @@ class Room {
   private speed = 1;
   private mapSize: MapSizeKey;
   private teamSpawn: TeamSpawnMode = 'sides';
+  private seasons = true;
+  private dayNight = true;
   private spectator: SpectatorSettings = { ...DEFAULT_SPECTATOR };
   private seed = '';
   private seedBy: Human | null = null;
@@ -77,8 +79,10 @@ class Room {
   private matches = 0;
   private cleanup: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(readonly code: string, private hub: Hub, mapSize: MapSizeKey = 'medium') {
+  constructor(readonly code: string, private hub: Hub, mapSize: MapSizeKey = 'medium', seasons = true, dayNight = true) {
     this.mapSize = mapSize;
+    this.seasons = seasons;
+    this.dayNight = dayNight;
     this.seats = LAYOUTS[this.mode].map(() => null);
   }
 
@@ -203,6 +207,8 @@ class Room {
           if (this.largeMapRequired && MAP_SIZES[m.mapSize] < LARGE_SPAWN_MIN) return false;
           this.mapSize = m.mapSize;
         } else if (m.t === 'teamSpawn') this.teamSpawn = m.teamSpawn;
+        else if (m.t === 'seasons') this.seasons = m.seasons;
+        else if (m.t === 'dayNight') this.dayNight = m.dayNight;
         else if (m.t === 'spectator') this.spectator = { ...m.spectator };
         else { this.seed = m.seed; this.seedBy = m.seed ? p : null; }
       }
@@ -222,7 +228,7 @@ class Room {
       tell(p.conn, {
         t: 'room', room: {
           code: this.code, phase: this.phase, mode: this.mode, modes: this.hub.modes, ai: this.hub.options.createAi !== undefined, speed: this.speed,
-          mapSize: this.mapSize, teamSpawn: this.teamSpawn, spectator: { ...this.spectator },
+          mapSize: this.mapSize, teamSpawn: this.teamSpawn, seasons: this.seasons, dayNight: this.dayNight, spectator: { ...this.spectator },
           seats, you: this.seats.indexOf(p), customSeed: this.seed !== '', seed: this.seedBy === p && p === this.host ? this.seed : null,
         },
       });
@@ -249,6 +255,8 @@ class Room {
         ...(this.mode === 'teams' ? { teamSpawn: this.teamSpawn } : {}),
         ...(ffa ? { ffa: true } : {}),
         forgedStart: false,
+        seasons: this.seasons,
+        dayNight: this.dayNight,
         players: active.map((a) => ({
           faction: a.occ.faction, team: a.team, control: 'seat',
           ...(ffa ? { color: a.lobbySeat, name: a.occ.kind === 'human' ? a.occ.name : AI_NAMES[a.occ.level] } : {}),
@@ -328,7 +336,7 @@ export class Hub {
         else if (old !== p) { p?.room.remove(p); me = old; old.room.attach(old, conn); }
       } else if (m.t === 'create' || m.t === 'join') {
         if (p) { fail(conn, 'notAllowed'); return; }
-        const room = m.t === 'create' ? this.open(m.mapSize) : this.rooms.get(m.code), problem = room ? room.joinProblem : m.t === 'create' ? 'tooMany' : 'noRoom';
+        const room = m.t === 'create' ? this.open(m.mapSize, m.seasons, m.dayNight) : this.rooms.get(m.code), problem = room ? room.joinProblem : m.t === 'create' ? 'tooMany' : 'noRoom';
         if (!room || problem) { fail(conn, problem ?? 'noRoom'); return; }
         me = { kind: 'human', token: randomToken(18), name: m.name, faction: m.faction, ready: false, conn, room, hold: null, last: [] };
         this.players.set(me.token, me);
@@ -351,11 +359,11 @@ export class Hub {
     };
   }
 
-  private open(mapSize: MapSizeKey = 'medium'): Room | null {
+  private open(mapSize: MapSizeKey = 'medium', seasons = true, dayNight = true): Room | null {
     if (this.rooms.size >= (this.options.maxRooms ?? 50)) return null;
     let code: string;
     do code = Array.from({ length: CODE_LENGTH }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
-    const room = new Room(code, this, mapSize);
+    const room = new Room(code, this, mapSize, seasons, dayNight);
     this.rooms.set(code, room);
     return room;
   }

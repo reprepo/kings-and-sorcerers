@@ -1,5 +1,5 @@
 // Kielituki (englanti ja suomi). Ei DOM-riippuvuuksia: toimii selaimessa, palvelimella ja testeissä.
-import { T, type BuildingKind, type Faction, type MapSizeKey, type ProductKind, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind } from './sim/types';
+import { T, type BuildingKind, type Faction, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
 
 export type Lang = 'en' | 'fi';
 export const DEFAULT_LANG: Lang = 'en';
@@ -216,20 +216,20 @@ export const UPGRADE_NAMES_FI: Record<UpgradeKind, string> = { weapons: 'Aseet',
 
 export const TERRAIN_NAMES_EN: Record<number, string> = {
   [T.GRASS]: 'Grass', [T.FOREST]: 'Forest', [T.MOUNTAIN]: 'Mountain',
-  [T.WATER]: 'Water', [T.BRIDGE]: 'Bridge', [T.UNKNOWN]: 'Blank',
+  [T.WATER]: 'Water', [T.BRIDGE]: 'Bridge', [T.ICE]: 'Ice', [T.UNKNOWN]: 'Blank',
 };
 export const TERRAIN_NAMES_FI: Record<number, string> = {
   [T.GRASS]: 'Ruoho', [T.FOREST]: 'Metsä', [T.MOUNTAIN]: 'Vuori',
-  [T.WATER]: 'Vesi', [T.BRIDGE]: 'Silta', [T.UNKNOWN]: 'Tyhjä',
+  [T.WATER]: 'Vesi', [T.BRIDGE]: 'Silta', [T.ICE]: 'Jää', [T.UNKNOWN]: 'Tyhjä',
 };
 
 const GROUND_PART_FI: Record<number, string> = {
   [T.GRASS]: 'ruohoa', [T.FOREST]: 'metsää', [T.MOUNTAIN]: 'vuorta',
-  [T.WATER]: 'vettä', [T.BRIDGE]: 'siltaa', [T.UNKNOWN]: 'tyhjää',
+  [T.WATER]: 'vettä', [T.BRIDGE]: 'siltaa', [T.ICE]: 'jäätä', [T.UNKNOWN]: 'tyhjää',
 };
 const GROUND_LOWER_EN: Record<number, string> = {
   [T.GRASS]: 'grass', [T.FOREST]: 'forest', [T.MOUNTAIN]: 'mountain',
-  [T.WATER]: 'water', [T.BRIDGE]: 'bridge', [T.UNKNOWN]: 'blank',
+  [T.WATER]: 'water', [T.BRIDGE]: 'bridge', [T.ICE]: 'ice', [T.UNKNOWN]: 'blank',
 };
 
 export const SPEED_LABELS_EN: Record<number, string> = { 0.5: 'Slow', 1: 'Normal', 1.5: 'Fast', 2: 'Very fast' };
@@ -257,6 +257,51 @@ export const SPECTATOR_MODE_NAMES_EN: Record<SpectatorMode, string> = {
 export const SPECTATOR_MODE_NAMES_FI: Record<SpectatorMode, string> = {
   omniscient: 'Koko kartta', own: 'Oma kartta', follow: 'Pelaajan näkymä',
 };
+
+// ---- Vuodenajat ja päivä–yö ----
+
+export const SEASON_NAMES_EN: Record<Season, string> = {
+  summer: 'Summer', autumn: 'Autumn', winter: 'Winter', spring: 'Spring',
+};
+export const SEASON_NAMES_FI: Record<Season, string> = {
+  summer: 'Kesä', autumn: 'Syksy', winter: 'Talvi', spring: 'Kevät',
+};
+export const SEASON_NAMES: Record<Season, string> = localizedRecord(SEASON_NAMES_EN, SEASON_NAMES_FI);
+export const seasonName = (s: Season, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? SEASON_NAMES_FI : SEASON_NAMES_EN)[s];
+
+export type DayPhaseKey = 'day' | 'night' | 'dawn' | 'dusk';
+export const DAY_PHASE_LABELS_EN: Record<DayPhaseKey, string> = {
+  day: 'Day', night: 'Night', dawn: 'Dawn', dusk: 'Dusk',
+};
+export const DAY_PHASE_LABELS_FI: Record<DayPhaseKey, string> = {
+  day: 'Päivä', night: 'Yö', dawn: 'Aamunkoitto', dusk: 'Iltahämärä',
+};
+export const DAY_PHASE_LABELS: Record<DayPhaseKey, string> = localizedRecord(DAY_PHASE_LABELS_EN, DAY_PHASE_LABELS_FI);
+export const dayPhaseLabel = (k: DayPhaseKey, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? DAY_PHASE_LABELS_FI : DAY_PHASE_LABELS_EN)[k];
+
+export const WEATHER_LABELS_EN: Record<Weather, string> = {
+  clear: 'Clear', fog: 'Rain & fog', snow: 'Snowfall',
+};
+export const WEATHER_LABELS_FI: Record<Weather, string> = {
+  clear: 'Selkeä', fog: 'Sade ja sumu', snow: 'Lumisade',
+};
+export const WEATHER_LABELS: Record<Weather, string> = localizedRecord(WEATHER_LABELS_EN, WEATHER_LABELS_FI);
+export const weatherLabel = (w: Weather, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? WEATHER_LABELS_FI : WEATHER_LABELS_EN)[w];
+
+export const thawWarningLabel = (lang: Lang = currentLang): string => tr('Ice thawing!', 'Jää sulaa!', lang);
+
+export const CLIMATE_LABELS_EN = {
+  seasons: 'Seasons', dayNight: 'Day & night', on: 'On', off: 'Off',
+} as const;
+export const CLIMATE_LABELS_FI = {
+  seasons: 'Vuodenajat', dayNight: 'Päivä ja yö', on: 'Päällä', off: 'Pois',
+} as const;
+export const CLIMATE_LABELS: Record<keyof typeof CLIMATE_LABELS_EN, string> = localizedRecord(CLIMATE_LABELS_EN, CLIMATE_LABELS_FI);
+export const onOffLabel = (on: boolean, lang: Lang = currentLang): string =>
+  (on ? tr('On', 'Päällä', lang) : tr('Off', 'Pois', lang));
 
 export const STANCE_LABELS_EN: Record<Stance, { label: string; key: string; help: string }> = {
   fireAtWill: { label: 'Fire at will', key: 'V', help: 'Attacks any nearby enemy and helps nearby allies.' },
@@ -380,7 +425,16 @@ export type LogMsg =
   | { k: 'courierLate' }
   | { k: 'courierDelivered'; count: number }
   | { k: 'courierReport'; state: UnitState; count: number; left: number }
-  | { k: 'courierLostUnits'; count: number };
+  | { k: 'courierLostUnits'; count: number }
+  | { k: 'seasonSummer' }
+  | { k: 'seasonAutumn' }
+  | { k: 'seasonWinter' }
+  | { k: 'seasonSpring' }
+  | { k: 'iceThawWarning' }
+  | { k: 'iceThawed' }
+  | { k: 'unitDrowned'; kind: UnitKind }
+  | { k: 'dawnBroke' }
+  | { k: 'nightFell' };
 
 const COURIER_STATE_FI: Record<UnitState, [string, string]> = {
   blocked: ['joukko oli pysähtynyt, reitti oli poikki', 'joukkoa oli pysähtynyt, reitti oli poikki'],
@@ -550,6 +604,26 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
       return fi
         ? (m.count === 1 ? 'Viestinviejä palasi, mutta ei löytänyt joukkoa.' : `Viestinviejä palasi, mutta ei löytänyt ${m.count} joukkoa.`)
         : (m.count === 1 ? 'Messenger returned, but could not find the unit.' : `Messenger returned, but could not find ${m.count} units.`);
+    case 'seasonSummer':
+      return fi ? 'Kesä alkoi. Mutapaakut ovat kuivuneet.' : 'Summer has begun. The mud has dried.';
+    case 'seasonAutumn':
+      return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. Fog and rain spells may reduce visibility.';
+    case 'seasonWinter':
+      return fi ? 'Talvi alkoi. Joki on jäätynyt, mutta heikko jää voi pettää raskaiden joukkojen alla!' : 'Winter has begun. The river has frozen, but thin ice may break under heavy troops!';
+    case 'seasonSpring':
+      return fi ? 'Kevät alkoi. Lumi sulaa ja maastoon muodostuu hidastavia mutapaakkuja.' : 'Spring has begun. Snow melts and slowing mud patches appear.';
+    case 'iceThawWarning':
+      return fi ? 'Varoitus: Jää alkaa sulaa! Poistu jäältä nopeasti!' : 'Warning: The ice is beginning to thaw! Get off the ice quickly!';
+    case 'iceThawed':
+      return fi ? 'Joki on sulanut.' : 'The river has thawed.';
+    case 'unitDrowned': {
+      const name = cap(unitName(m.kind, false, lang));
+      return fi ? `Jää petti: ${name.toLowerCase()} hukkui jokeen!` : `Ice broke: ${name} drowned in the river!`;
+    }
+    case 'dawnBroke':
+      return fi ? 'Aamu koitti. Näkyvyys palautuu.' : 'Dawn has broken. Visibility is restored.';
+    case 'nightFell':
+      return fi ? 'Yö laskeutui. Näkyvyys ja käskyalue pienenevät.' : 'Night has fallen. Visibility and command range are reduced.';
   }
 }
 

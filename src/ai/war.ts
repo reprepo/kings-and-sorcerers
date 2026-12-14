@@ -2,7 +2,7 @@
 import { isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, tileAt, toward, trace } from './geo';
-import { fieldFrom, foeBase, foeKing, foePower, foesNear, hasFreeMessenger, lit, minute, noteAsked, order, powerOf, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { fieldFrom, foeBase, foeKing, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
 
@@ -130,13 +130,13 @@ function consider(m: Mind, w: War): void {
 }
 
 function sweepAround(m: Mind, center: Vec): Vec[] {
-  const out: Vec[] = [];
-  const cx = center.x > m.mapSize / 2 ? 11 : -11, cy = center.y > m.mapSize / 2 ? 11 : -11;
-  const pts: [number, number][] = [[cx, cy], [cx, 0], [0, cy], [9, 0], [7, 7], [0, 9], [-7, 7], [-9, 0], [-7, -7], [0, -9], [7, -7]];
+  const out: Vec[] = [], s = Math.max(0.7, sightMul(m));
+  const cx = (center.x > m.mapSize / 2 ? 11 : -11) * s, cy = (center.y > m.mapSize / 2 ? 11 : -11) * s;
+  const pts: [number, number][] = [[cx, cy], [cx, 0], [0, cy], [9 * s, 0], [7 * s, 7 * s], [0, 9 * s], [-7 * s, 7 * s], [-9 * s, 0], [-7 * s, -7 * s], [0, -9 * s], [7 * s, -7 * s]];
   for (const [dx, dy] of pts) {
     const p = clampPoint({ x: center.x + dx, y: center.y + dy }, m.mapSize);
     const t = m.land[tileAt(p, m.mapSize)];
-    if (t !== T.WATER && t !== T.MOUNTAIN && out.every((o) => gap(o, p) > 4)) out.push(p);
+    if (t !== T.WATER && t !== T.ICE && t !== T.MOUNTAIN && out.every((o) => gap(o, p) > 4)) out.push(p);
   }
   return out;
 }
@@ -175,14 +175,23 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
     const p = pointOf(i, N);
     if ((p.x - m.home.x) * nx + (p.y - m.home.y) * ny > 0) risk[i] = Math.min(200, risk[i] + weight);
   }
-  let tiles = trace(explore(m.land, from, risk), openNear(m.land, to));
+  let land = m.land;
+  if (m.wasFrozen || thawWarning(m)) {
+    const dry = m.land.slice();
+    for (let i = 0; i < dry.length; i++) if (dry[i] === T.ICE) dry[i] = T.WATER;
+    land = dry;
+  }
+  let tiles = trace(explore(land, from, risk), openNear(land, to));
   if (tiles.length === 0 || gap(pointOf(tiles[tiles.length - 1], N), to) > 6) {
-    // Kartan mukaan perille ei pääse lainkaan: ehkä silta on pyyhitty siitä pois. Muistetaan vanhat sillat.
+    // Kartan mukaan perille ei pääse lainkaan: ehkä silta on pyyhitty siitä pois tai jää on ainoa reitti.
     const old = m.land.slice();
     for (const t of m.bridges) if (!m.eyes[t]) old[t] = T.BRIDGE;
+    if (m.wasFrozen || thawWarning(m)) {
+      for (let i = 0; i < risk.length; i++) if (old[i] === T.ICE) risk[i] = 200;
+    }
     tiles = trace(explore(old, from, risk), openNear(old, to));
   }
-  const out: Vec[] = [], end = tiles.length - 6, wet = (i: number): boolean => m.land[tiles[i]] === T.BRIDGE || m.bridges.has(tiles[i]);
+  const out: Vec[] = [], end = tiles.length - 6, wet = (i: number): boolean => m.land[tiles[i]] === T.BRIDGE || m.land[tiles[i]] === T.ICE || m.bridges.has(tiles[i]);
   // Välipiste noin 11 ruudun välein sekä aina juuri ennen siltaa ja sen jälkeen. Sillalle ei pysähdytä.
   for (let i = 1, since = 0; i < end; i++) {
     since++;
@@ -246,9 +255,10 @@ function detour(m: Mind, w: War, near: OwnView[], at: Vec): void {
 /** Minikomentajat kulkevat joukon keskellä, hieman takana. */
 function leadMinis(m: Mind, minis: OwnView[], at: Vec, w: War): void {
   const ahead = w.phase === 'back' ? m.home : w.target ?? w.path[Math.min(w.leg, w.path.length - 1)] ?? foeBase(m);
+  const gapMax = 6 * Math.min(1, lightMul(m));
   minis.forEach((u, i) => {
     const hurt = u.hp < u.maxHp * 0.5, spot = clampPoint(toward(at, ahead, hurt ? -6 : w.phase === 'march' ? 0.5 : -2.5 - i * 1.5), m.mapSize);
-    if (gap(u, spot) > (w.phase === 'march' && !hurt ? 6 : 2.5)) order(m, [u], 'move', [spot], { strength: 2, stance: 'whenAttacked' });
+    if (gap(u, spot) > (w.phase === 'march' && !hurt ? gapMax : 2.5)) order(m, [u], 'move', [spot], { strength: 2, stance: 'whenAttacked' });
   });
 }
 
@@ -313,9 +323,10 @@ function nextTarget(m: Mind, w: War, at: Vec): { at: Vec; id?: number } | null {
   if (b) return { at: centreOf(b), id: b.id };
   const base = foeBase(m);
   const spots: Vec[] = [base];
-  for (const r of [11]) for (const [x, y] of [[1, 0], [0.7, 0.7], [0, 1], [-0.7, 0.7], [-1, 0], [-0.7, -0.7], [0, -1], [0.7, -0.7]]) {
+  for (const r of [11 * Math.max(0.7, sightMul(m))]) for (const [x, y] of [[1, 0], [0.7, 0.7], [0, 1], [-0.7, 0.7], [-1, 0], [-0.7, -0.7], [0, -1], [0.7, -0.7]]) {
     const p = { x: base.x + x * r, y: base.y + y * r };
-    if (p.x > 3 && p.y > 3 && p.x < m.mapSize - 3 && p.y < m.mapSize - 3) spots.push(p);
+    const t = m.land[tileAt(p, m.mapSize)];
+    if (p.x > 3 && p.y > 3 && p.x < m.mapSize - 3 && p.y < m.mapSize - 3 && t !== T.WATER && t !== T.ICE) spots.push(p);
   }
   for (const p of spots) if (lit(m, p, 1) && !w.searched.some((q) => gap(p, q) < 1)) w.searched.push(p);
   const next = least(spots.filter((p) => !w.searched.some((q) => gap(p, q) < 1)), (p) => gap(p, at) + gap(p, base) * 0.5);
@@ -329,9 +340,10 @@ function nextTarget(m: Mind, w: War, at: Vec): { at: Vec; id?: number } | null {
 function hunt(m: Mind, w: War, troops: OwnView[]): void {
   m.beaten = true;
   const field = explore(m.land, crowd(troops), null), base = foeBase(m), cells: Vec[] = [];
-  const step = Math.max(11, Math.round(m.mapSize / 8.7));
+  const step = Math.max(8, Math.round(Math.max(11, m.mapSize / 8.7) * Math.max(0.7, sightMul(m))));
   for (let y = 6; y < m.mapSize; y += step) for (let x = 6; x < m.mapSize; x += step) {
     const p = { x: x + 0.5, y: y + 0.5 }, near = pointOf(openNear(m.land, p), m.mapSize);
+    if (m.land[tileAt(near, m.mapSize)] === T.ICE) continue;
     if (gap(near, p) < 5 && reaches(field, near) && gap(near, m.home) > 15 && !lit(m, near, 1)) cells.push(near);
   }
   const walkers = troops.filter((u) => u.kind !== 'catapult'), n = Math.max(1, Math.min(6, Math.floor(walkers.length / 4)));
@@ -397,8 +409,9 @@ function reinforce(m: Mind, w: War, at: Vec, threatened: number): void {
 function lostTouch(m: Mind, w: War, force: OwnView[]): void {
   const mini = m.minis.find((u) => u.live);
   if (mini && m.tick - w.phaseAt < 90 * SECOND * Math.max(1, m.mapSize / MAP_SIZE)) {
-    const at = middle(force);
-    if (gap(mini, at) > 4) { if (m.tick - w.orderedAt > 3 * SECOND) { w.orderedAt = m.tick; order(m, [mini], 'move', [at], { strength: 2 }); } return; }
+    const last = middle(force), leg = w.phase === 'march' ? w.path[w.leg] : undefined;
+    const at = leg && gap(last, leg) > 1 ? clampPoint(toward(last, leg, Math.min(7, gap(last, leg))), m.mapSize) : last;
+    if (gap(mini, at) > 3) { if (m.tick - w.orderedAt > 3 * SECOND) { w.orderedAt = m.tick; order(m, [mini], 'move', [at], { strength: 2 }); } return; }
   }
   const goal = foeKing(m) ?? foeBase(m), bold = (w.phase === 'siege' || (!mini && w.path.length > 0)) && powerOf(m, force) > guessFoe(m) * 0.5;
   const pts = bold ? [...(w.phase === 'march' ? w.path.slice(w.leg) : [goal]), ...sweepAround(m, goal)] : [rally(m)];

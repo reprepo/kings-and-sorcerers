@@ -1,7 +1,7 @@
 // Tiedustelu: minne scoutit ja vakoojat lähetetään, milloin tieto on liian vanhaa ja milloin karttaan ei voi luottaa.
 import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, reaches, tileAt, toward } from './geo';
-import { fieldFrom, foeBase, foesNear, isGone, minute, order, ready, towersNear, unitCount, type Mind } from './mind';
+import { fieldFrom, foeBase, foesNear, isGone, lightMul, minute, order, ready, sightMul, thawWarning, towersNear, unitCount, type Mind } from './mind';
 
 interface Tour { unitId: number; sentAt: number; due: number; goal: 'base' | 'doubt' | 'land' }
 export interface Scouting { tours: Tour[]; side: 1 | -1; lost: number; wait: number }
@@ -45,7 +45,7 @@ function send(m: Mind, s: Scouting, u: OwnView): void {
   const others = s.tours.map((t) => t.goal), doubt = m.skill.doubts ? m.doubts.find((d) => !d.checked) : undefined;
   let goal: Tour['goal'] = 'land', points: Vec[] = [];
   if (m.beaten) points = landTour(m, u);
-  else if (doubt && !others.includes('doubt')) {
+  else if (doubt && !others.includes('doubt') && (!thawWarning(m) || m.land[tileAt(doubt.at, m.mapSize)] !== T.ICE)) {
     goal = 'doubt'; doubt.checked = true;
     points = [doubt.at];
   } else if (!others.includes('base') && ((m.foeBuildings.size === 0 && (m.foeHomes.length > 1 || newsAge(m) > 45 * SECOND)) || newsAge(m) > (m.skill.focus ? 75 : 180) * SECOND)) {
@@ -66,13 +66,18 @@ function baseTour(m: Mind, s: Scouting, u: OwnView): Vec[] {
   const base = foeBase(m), known = m.foeSeenAt > 0, spy = u.kind === 'spy';
   const d = gap(base, m.home) || 1, ax = (m.home.x - base.x) / d, ay = (m.home.y - base.y) / d;
   s.side = s.side === 1 ? -1 : 1;
-  const r = spy ? 5 : known ? 8.5 : 7;
+  const sm = sightMul(m), lm = lightMul(m), avoidIce = thawWarning(m);
+  const r = (spy ? 5 : known ? 8.5 : 7) * sm;
   const round = (along: number, across: number): Vec => clampPoint({ x: base.x + ax * along - ay * across * s.side, y: base.y + ay * along + ax * across * s.side }, m.mapSize);
   // Jos vihollisen tukikohtaa ei vielä tunneta, kierretään koko ehdokasalue, jotta se varmasti paljastuu tai karsiutuu.
   const points = m.foeBuildings.size === 0
-    ? [round(5, 6), round(-6, 5), round(-6, -5), round(5, -6)]
+    ? [round(5 * sm, 6 * sm), round(-6 * sm, 5 * sm), round(-6 * sm, -5 * sm), round(5 * sm, -6 * sm)]
     : spy ? [round(r, r * 0.6), round(0, r + 1), round(-r, 0), round(r, -r)] : [round(12, 21), round(1, r + 1.5), round(-2, r), round(12, 21)];
-  return points.map((p) => awayFromTowers(m, p, spy ? 4 : 8.5)).filter((p) => m.land[tileAt(p, m.mapSize)] !== T.WATER);
+  const towerPad = spy ? (m.v.climate?.isNight ? 2 : 4) : Math.max(7.2, 8.5 * lm);
+  return points.map((p) => awayFromTowers(m, p, towerPad)).filter((p) => {
+    const t = m.land[tileAt(p, m.mapSize)];
+    return t !== T.WATER && (!avoidIce || t !== T.ICE);
+  });
 }
 
 function awayFromTowers(m: Mind, p: Vec, r: number): Vec {
@@ -83,9 +88,10 @@ function awayFromTowers(m: Mind, p: Vec, r: number): Vec {
 /** Tutkimattomat ja vanhentuneet alueet: ensin oma puoli ja tie vihollisen luo. */
 function landTour(m: Mind, u: OwnView): Vec[] {
   const base = foeBase(m), f = fieldFrom(m, 'home', m.home), line = gap(m.home, base) || 1, early = minute(m) < 6;
-  const N = m.mapSize, scale = Math.max(1, N / 96), earlyCap = Math.round(55 * (N / 96));
+  const N = m.mapSize, scale = Math.max(1, N / 96), earlyCap = Math.round(55 * (N / 96)), avoidIce = thawWarning(m);
   const spots: { p: Vec; score: number }[] = [];
   for (let gy = 4; gy < N; gy += 8) for (let gx = 4; gx < N; gx += 8) {
+    if (avoidIce && m.land[gy * N + gx] === T.ICE) continue;
     let dark = 0, age = 0, n = 0;
     for (let dy = -3; dy <= 3; dy += 3) for (let dx = -3; dx <= 3; dx += 3) {
       const y = gy + dy, x = gx + dx;

@@ -1,4 +1,5 @@
 // Koodilla piirretyt väliaikaiset kuvat. Vain art.ts käyttää näitä.
+import type { Season, SnowMarkKind } from '../sim/types';
 import { Pen, rand, type Ctx, type Pt } from './pen';
 
 export type Look = 'ink' | 'colour';
@@ -15,9 +16,26 @@ const GREENS: Leaf[] = [
   { base: '#4f8446', dark: '#335f37', light: '#78a957' },
   { base: '#7a9a3c', dark: '#55752c', light: '#a5bd55' },
 ];
+const SPRING_LEAVES: Leaf[] = [
+  { base: '#6ca340', dark: '#47782e', light: '#99c958' },
+  { base: '#5d984a', dark: '#3b6d38', light: '#88bf60' },
+  { base: '#84ab42', dark: '#5e822e', light: '#b2d15e' },
+];
+const AUTUMN_LEAVES: Leaf[] = [
+  { base: '#cf6a28', dark: '#923d18', light: '#ea9b3e' },
+  { base: '#d99e2e', dark: '#9e6a1a', light: '#f2ca58' },
+  { base: '#b5432c', dark: '#7c2519', light: '#d86944' },
+];
+const WINTER_LEAVES: Leaf[] = [
+  { base: '#b7cade', dark: '#6d8296', light: '#eef5fc' },
+  { base: '#adc2d6', dark: '#62788d', light: '#e8f2fa' },
+  { base: '#c2d3e3', dark: '#758a9e', light: '#f2f7fc' },
+];
 const PINE: Leaf = { base: '#3d6e4c', dark: '#264b38', light: '#5f9160' };
+const AUTUMN_PINE: Leaf = { base: '#335e43', dark: '#1e3e2f', light: '#4f7c54' };
+const WINTER_PINE: Leaf = { base: '#2c5446', dark: '#1b3931', light: '#477262' };
 
-function roundTree(p: Pen, x: number, y: number, s: number, look: Look, leaf: Leaf): void {
+function roundTree(p: Pen, x: number, y: number, s: number, look: Look, leaf: Leaf, season: Season = 'summer'): void {
   const ink = look === 'ink';
   const r = 27 * s, cy = y - 46 * s;
   p.shape([[x - 4 * s, y], [x - 3 * s, y - 26 * s], [x + 4 * s, y - 26 * s], [x + 5 * s, y]],
@@ -34,6 +52,19 @@ function roundTree(p: Pen, x: number, y: number, s: number, look: Look, leaf: Le
     p.oval(x + 11 * s, cy + 13 * s, r * 1.05, r * 0.72, leaf.dark);
     p.oval(x - 3 * s, cy - 1 * s, r * 0.84, r * 0.72, leaf.base);
     p.oval(x - 9 * s, cy - 11 * s, r * 0.5, r * 0.34, leaf.light);
+    if (season === 'winter') {
+      // Paksu lumihuntu latvan yläosassa ja pehmeä varjoreuna
+      p.oval(x - 1 * s, cy - 12 * s, r * 1.02, r * 0.72, '#d5e5f2');
+      p.oval(x - 4 * s, cy - 16 * s, r * 0.94, r * 0.62, '#f3f8fd');
+      p.oval(x - 10 * s, cy - 20 * s, r * 0.52, r * 0.32, '#ffffff');
+    } else if (season === 'spring') {
+      // Kevään kevyet kukinnot
+      const cols = ['#fff6ee', '#f7d6df', '#fff3c4'];
+      for (let i = 0; i < 6; i++) {
+        const bx = x + (p.r() - 0.5) * r * 1.35, by = cy + (p.r() - 0.6) * r * 1.1;
+        p.oval(bx, by, 3.1 * s, 2.7 * s, cols[i % cols.length]);
+      }
+    }
   });
   const arc = (ax: number, ay: number, w: number): void =>
     p.line([[x + (ax - 6) * s, cy + ay * s], [x + ax * s, cy + (ay + 4.5) * s], [x + (ax + 6) * s, cy + (ay - 1) * s]], w);
@@ -43,13 +74,15 @@ function roundTree(p: Pen, x: number, y: number, s: number, look: Look, leaf: Le
   } else { arc(-9, -6, 1.8); arc(6, 3, 1.8); arc(-4, 12, 1.6); }
 }
 
-function pineTree(p: Pen, x: number, y: number, s: number, look: Look, leaf: Leaf): void {
+function pineTree(p: Pen, x: number, y: number, s: number, look: Look, leaf: Leaf, season: Season = 'summer'): void {
   const ink = look === 'ink';
   p.shape([[x - 3.5 * s, y], [x - 3 * s, y - 16 * s], [x + 3 * s, y - 16 * s], [x + 4 * s, y]],
     ink ? PAPER : '#6f4e31', 2.4, INK, 0.2);
   const tiers = 4, left: Pt[] = [], right: Pt[] = [];
+  const tierInfo: { wy: number; w: number }[] = [];
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers, wy = y - (12 + 62 * t) * s, w = (25 - 19 * t) * s * (0.94 + p.r() * 0.12);
+    tierInfo.push({ wy, w });
     left.push([x - w, wy + 3 * s], [x - w * 0.5, wy - 9 * s]);
     right.push([x + w, wy + 3 * s], [x + w * 0.5, wy - 9 * s]);
   }
@@ -58,6 +91,34 @@ function pineTree(p: Pen, x: number, y: number, s: number, look: Look, leaf: Lea
     if (ink) return;
     p.shape([[x + 3 * s, y - 94 * s], [x + 30 * s, y - 4 * s], [x + 1 * s, y - 4 * s]], leaf.dark, 0, INK, 0.2);
     p.line([[x - 5 * s, y - 72 * s], [x - 14 * s, y - 36 * s], [x - 17 * s, y - 16 * s]], 5 * s, leaf.light);
+    if (season === 'winter') {
+      // Lumityynyt kuusen jokaisella oksakerroksella
+      for (let i = 0; i < tiers; i++) {
+        const { wy, w } = tierInfo[i];
+        p.shape([
+          [x - w * 0.98, wy + 0.5 * s],
+          [x - w * 0.45, wy - 7.5 * s],
+          [x, wy - 10.5 * s],
+          [x + w * 0.48, wy - 7.2 * s],
+          [x + w * 0.95, wy + 0.5 * s],
+          [x + w * 0.5, wy - 1.5 * s],
+          [x, wy + 1.5 * s],
+          [x - w * 0.5, wy - 1.5 * s],
+        ], '#d4e4f2', 0, INK, 0.25);
+        p.shape([
+          [x - w * 0.9, wy - 1 * s],
+          [x - w * 0.42, wy - 8 * s],
+          [x, wy - 11.2 * s],
+          [x + w * 0.45, wy - 7.8 * s],
+          [x + w * 0.85, wy - 1.2 * s],
+          [x + w * 0.35, wy - 3.2 * s],
+          [x - w * 0.1, wy - 1.2 * s],
+          [x - w * 0.5, wy - 3 * s],
+        ], '#f4f8fd', 0, INK, 0.2);
+      }
+      // Lumihuippu latvaan
+      p.shape([[x, y - 92 * s], [x + 6.5 * s, y - 77 * s], [x, y - 75 * s], [x - 6.5 * s, y - 77 * s]], '#f6faff', 0, INK, 0.15);
+    }
   }, 0.25);
   if (ink) {
     for (let i = 0; i < 4; i++) {
@@ -72,18 +133,20 @@ function pineTree(p: Pen, x: number, y: number, s: number, look: Look, leaf: Lea
   }
 }
 
-export function drawTree(c: Ctx, look: Look, v: number): void {
+export function drawTree(c: Ctx, look: Look, v: number, season: Season = 'summer'): void {
   const p = new Pen(c, 40 + v, INK);
-  const g = GREENS[v % 3];
-  if (look === 'colour') shade(c, 66, 115, 40, 9);
+  const pal = season === 'autumn' ? AUTUMN_LEAVES : season === 'winter' ? WINTER_LEAVES : season === 'spring' ? SPRING_LEAVES : GREENS;
+  const pine = season === 'autumn' ? AUTUMN_PINE : season === 'winter' ? WINTER_PINE : PINE;
+  const g = pal[v % 3];
+  if (look === 'colour') shade(c, 66, 115, 40, 9, season === 'winter' ? 0.16 : 0.22);
   switch (v) {
-    case 0: roundTree(p, 64, 116, 1.12, look, g); break;
-    case 1: roundTree(p, 43, 107, 0.82, look, GREENS[2]); roundTree(p, 80, 116, 0.98, look, g); break;
-    case 2: pineTree(p, 64, 116, 1.12, look, PINE); break;
-    case 3: pineTree(p, 43, 109, 0.86, look, PINE); pineTree(p, 82, 116, 1.02, look, PINE); break;
-    case 4: pineTree(p, 88, 107, 0.92, look, PINE); roundTree(p, 48, 116, 0.95, look, g); break;
-    default: roundTree(p, 64, 103, 0.8, look, GREENS[1]); roundTree(p, 37, 115, 0.74, look, g);
-      roundTree(p, 91, 116, 0.78, look, GREENS[0]);
+    case 0: roundTree(p, 64, 116, 1.12, look, g, season); break;
+    case 1: roundTree(p, 43, 107, 0.82, look, pal[2], season); roundTree(p, 80, 116, 0.98, look, g, season); break;
+    case 2: pineTree(p, 64, 116, 1.12, look, pine, season); break;
+    case 3: pineTree(p, 43, 109, 0.86, look, pine, season); pineTree(p, 82, 116, 1.02, look, pine, season); break;
+    case 4: pineTree(p, 88, 107, 0.92, look, pine, season); roundTree(p, 48, 116, 0.95, look, g, season); break;
+    default: roundTree(p, 64, 103, 0.8, look, pal[1], season); roundTree(p, 37, 115, 0.74, look, g, season);
+      roundTree(p, 91, 116, 0.78, look, pal[0], season);
   }
 }
 
@@ -96,7 +159,7 @@ export function shade(c: Ctx, x: number, y: number, rx: number, ry: number, a = 
 
 // ---- Vuoret ---- (laatikko 192 x 160, juuri kohdassa 96, 146)
 
-export function drawMountain(c: Ctx, look: Look, v: number): void {
+export function drawMountain(c: Ctx, look: Look, v: number, winter = false): void {
   const ink = look === 'ink';
   const p = new Pen(c, 90 + v, INK, 1.3);
   const r = rand(500 + v);
@@ -113,19 +176,20 @@ export function drawMountain(c: Ctx, look: Look, v: number): void {
     }
     const ridge: Pt[] = [top, [top[0] + 5, y - h * 0.76], [top[0] - 3, y - h * 0.55], [top[0] + 8, y - h * 0.32], [top[0] + 3, y - h * 0.1]];
     const outline = [...L, ...R.slice(1)];
-    p.within(outline, ink ? PAPER : '#a79a84', 0, () => {
+    p.within(outline, ink ? PAPER : winter ? '#979ca6' : '#a79a84', 0, () => {
       if (!ink) {
-        p.shape([...ridge, [x + w * 0.3, y + 8], [x + w * 0.7, y + 8], ...[...R].reverse()], '#7d705f', 0, INK, 0.3);
-        p.line([L[1], [x - w * 0.22, y - h * 0.34], [top[0] - 9, y - h * 0.62]], 7, '#bfb299');
-        // Lumihuippu
-        const s = h * 0.34;
-        p.shape([[top[0], top[1] - 6], [top[0] + s * 0.75, top[1] + s], [top[0] + s * 0.36, top[1] + s * 0.72],
-          [top[0] + s * 0.1, top[1] + s * 1.12], [top[0] - s * 0.22, top[1] + s * 0.7], [top[0] - s * 0.8, top[1] + s * 1.05]],
-        '#f3efe2', 1.8, INK, 0.2);
-        p.shape([[top[0] + 2, top[1]], [top[0] + s * 0.75, top[1] + s], [top[0] + s * 0.36, top[1] + s * 0.72], [top[0] + s * 0.14, top[1] + s]],
-          '#c9ccd0', 0, INK, 0.2);
-        // Ruohoinen juuri
-        p.shape([[x - w, y + 10], [x - w * 0.45, y - 5], [x - w * 0.1, y - 9], [x + w * 0.3, y - 4], [x + w, y + 10]], 'rgba(122,148,78,.55)');
+        p.shape([...ridge, [x + w * 0.3, y + 8], [x + w * 0.7, y + 8], ...[...R].reverse()], winter ? '#6e7989' : '#7d705f', 0, INK, 0.3);
+        p.line([L[1], [x - w * 0.22, y - h * 0.34], [top[0] - 9, y - h * 0.62]], 7, winter ? '#cfd9e3' : '#bfb299');
+        // Lumihuippu (talvella selvästi laajempi lumipeite)
+        const s = h * (winter ? 0.56 : 0.34);
+        p.shape([[top[0], top[1] - 6], [top[0] + s * 0.78, top[1] + s], [top[0] + s * 0.36, top[1] + s * 0.72],
+          [top[0] + s * 0.1, top[1] + s * 1.12], [top[0] - s * 0.22, top[1] + s * 0.7], [top[0] - s * 0.82, top[1] + s * 1.05]],
+        winter ? '#f4f8fc' : '#f3efe2', 1.8, INK, 0.2);
+        p.shape([[top[0] + 2, top[1]], [top[0] + s * 0.78, top[1] + s], [top[0] + s * 0.36, top[1] + s * 0.72], [top[0] + s * 0.14, top[1] + s]],
+          winter ? '#c8d9e8' : '#c9ccd0', 0, INK, 0.2);
+        // Juuri: kesällä ruohoa, talvella lumihankea
+        p.shape([[x - w, y + 10], [x - w * 0.45, y - 5], [x - w * 0.1, y - 9], [x + w * 0.3, y - 4], [x + w, y + 10]],
+          winter ? 'rgba(232,241,249,.82)' : 'rgba(122,148,78,.55)');
       } else {
         // Varjopuolen vinoviivat seuraavat rinnettä.
         const m = 8;
@@ -153,7 +217,7 @@ export function drawMountain(c: Ctx, look: Look, v: number): void {
 
 // ---- Talot ---- (laatikko 128 x 128, juuri 64, 112)
 
-export function drawHouse(c: Ctx, look: Look, v: number): void {
+export function drawHouse(c: Ctx, look: Look, v: number, winter = false): void {
   const ink = look === 'ink';
   const p = new Pen(c, 130 + v, INK, 0.8);
   const roofs = ['#b9572f', '#c7973f', '#a8552f', '#8d4b39'];
@@ -162,12 +226,19 @@ export function drawHouse(c: Ctx, look: Look, v: number): void {
   if (v === 3) { // Kirkko
     p.shape([[52, 110], [52, 74], [104, 70], [106, 108]], side, 3, INK, 0.05);
     p.shape([[47, 78], [58, 52], [103, 48], [112, 73]], roof, 3.2, INK, 0.05);
+    if (winter && !ink) {
+      p.shape([[49, 70], [58, 50], [103, 46], [110, 66], [90, 68], [72, 65], [56, 70]], '#f4f8fd', 2.2, INK, 0.12);
+      p.line([[55, 67], [82, 65], [108, 64]], 3.2, '#cce0ee');
+    }
     p.shape([[28, 112], [28, 48], [54, 48], [54, 112]], wall, 3, INK, 0.05);
     p.shape([[23, 51], [41, 10], [59, 50]], ink ? PAPER : '#6d6d78', 3.2, INK, 0.05);
+    if (winter && !ink) {
+      p.shape([[28, 39], [41, 10], [54, 38], [45, 35], [37, 40]], '#f4f8fd', 1.8, INK, 0.1);
+    }
     p.line([[41, 11], [41, -0]], 2.6); p.line([[36, 5], [46, 5]], 2.4);
     p.shape([[35, 112], [35, 96], [41, 89], [47, 96], [47, 112]], ink ? INK : '#6b4527', 2, INK, 0.2);
     p.oval(41, 66, 4, 5, ink ? INK : '#4a5d73', 1.6);
-    if (ink) p.hatch([64, 54], [106, 52], [5, 18], 8, 1.6); else p.hatch([66, 56], [104, 53], [4, 15], 6, 1.5, 'rgba(59,40,24,.45)');
+    if (ink) p.hatch([64, 54], [106, 52], [5, 18], 8, 1.6); else if (!winter) p.hatch([66, 56], [104, 53], [4, 15], 6, 1.5, 'rgba(59,40,24,.45)');
     for (const x of [67, 83]) p.shape([[x, 100], [x, 88], [x + 8, 87], [x + 8, 99]], ink ? INK : '#4a5d73', 1.5, INK, 0.1);
     return;
   }
@@ -180,18 +251,25 @@ export function drawHouse(c: Ctx, look: Look, v: number): void {
   p.within([[39, 38], [91, 34], [113, 71], [60, 78]], roof, 3.4, () => {
     if (ink) {
       for (let i = 0; i < 9; i++) p.line([[47 + i * 6, 42 - i * 0.4], [56 + i * 6, 60], [64 + i * 6, 78]], 1.5);
+    } else if (winter) {
+      // Paksu lumikerros katon päällä, räystään reuna pilkistää alta
+      p.shape([[37, 36], [92, 32], [112, 65], [96, 68], [80, 64], [61, 71]], '#d2e3f0', 0, INK, 0.12);
+      p.shape([[38, 36], [92, 32], [110, 61], [94, 63], [77, 59], [58, 66]], '#f5f9fd', 0, INK, 0.12);
+      p.line([[43, 40], [90, 36]], 4, '#ffffff');
     } else {
       for (let j = 0; j < 3; j++) p.line([[38 + j * 6, 48 + j * 10], [112, 43 + j * 10]], 1.6, 'rgba(59,40,24,.5)');
       p.line([[43, 41], [90, 37]], 4, 'rgba(255,235,190,.45)');
     }
   }, 0.05);
   p.line([[39, 38], [18, 77]], 4.2);
+  if (winter && !ink) p.line([[39, 36], [22, 67]], 4.2, '#f4f8fd');
   p.shape([[34, 110], [34, 90], [46, 90], [46, 111]], ink ? INK : '#6b4527', 2, INK, 0.15);
   p.shape([[70, 97], [70, 85], [81, 84], [81, 96]], ink ? PAPER : '#57708a', 2, INK, 0.1);
   if (v !== 1) p.shape([[89, 96], [89, 84], [99, 83], [99, 94]], ink ? PAPER : '#57708a', 2, INK, 0.1);
   if (ink) p.hatch([64, 108], [102, 103], [0, -6], 8, 1.3);
   // Savupiippu ja savu
   p.shape([[80, 42], [80, 20], [91, 19], [91, 41]], ink ? PAPER : '#9a8a78', 2.6, INK, 0.05);
+  if (winter && !ink) p.oval(85.5, 20, 6.5, 2.8, '#f4f8fd', 1.5);
   if (v === 0) p.line([[86, 16], [92, 10], [86, 5], [93, 0]], 2, ink ? INK : 'rgba(90,80,70,.6)');
   c.restore();
 }
@@ -216,15 +294,84 @@ export function drawBridge(c: Ctx, look: Look): void {
 
 // ---- Pikkukoristeet ---- (laatikko 64 x 48, juuri 32, 40)
 
-export function drawTuft(c: Ctx, look: Look, v: number): void {
+export function drawTuft(c: Ctx, look: Look, v: number, season: Season = 'summer'): void {
   const ink = look === 'ink';
   const p = new Pen(c, 230 + v, INK, 0.6);
-  const col = ink ? 'rgba(59,40,24,.75)' : '#56793a';
+  const col = ink ? 'rgba(59,40,24,.75)' : season === 'autumn' ? '#9c7838' : season === 'spring' ? '#4d8734' : '#56793a';
   const blades: Pt[][] = [[[26, 40], [22, 30], [15, 24]], [[31, 40], [31, 26], [29, 16]], [[36, 40], [40, 30], [48, 23]]];
   for (const b of blades) p.line(b, 3, col);
   if (v === 1) p.line([[48, 41], [51, 34], [57, 31]], 2.4, col);
-  if (v === 2 && !ink) { p.oval(29, 14, 4.5, 4.5, '#f2e6b8', 1.2); p.oval(50, 22, 4.5, 4.5, '#e6c04c', 1.2); p.oval(14, 23, 4, 4, '#f2e6b8', 1.2); }
-  if (v === 2 && ink) { p.oval(29, 14, 3.4, 3.4, null, 1.8); p.oval(50, 22, 3.4, 3.4, null, 1.8); }
+  if (!ink && season === 'spring') {
+    const fl = v === 0 ? ['#fff2a6', '#ffffff'] : v === 1 ? ['#f6c1d6', '#fff2a6'] : ['#d9c7f8', '#f2e6b8'];
+    p.oval(29, 14, 4.4, 4.4, fl[0], 1.1);
+    p.oval(49, 22, 4.2, 4.2, fl[1], 1.1);
+    if (v !== 0) p.oval(14, 23, 3.8, 3.8, '#ffe070', 1.1);
+  } else {
+    if (v === 2 && !ink && season !== 'autumn') { p.oval(29, 14, 4.5, 4.5, '#f2e6b8', 1.2); p.oval(50, 22, 4.5, 4.5, '#e6c04c', 1.2); p.oval(14, 23, 4, 4, '#f2e6b8', 1.2); }
+    if (v === 2 && ink) { p.oval(29, 14, 3.4, 3.4, null, 1.8); p.oval(50, 22, 3.4, 3.4, null, 1.8); }
+  }
+}
+
+/** Talven lumijäljet ja taistelumerkit (laatikko 64 x 64, keskipiste 32, 32, kulkusuunta oikealle). */
+export function drawSnowMark(c: Ctx, kind: SnowMarkKind): void {
+  const p = new Pen(c, 550 + kind.charCodeAt(0) * 7, '#586d82', 0.45);
+  if (kind === 'foot') {
+    // Kaksi pientä kengänjälkeä lumessa
+    for (const [x, y] of [[24, 25], [40, 38]] as Pt[]) {
+      p.oval(x + 1, y + 1.5, 6.8, 3.7, 'rgba(244,249,254,.65)');
+      p.oval(x, y, 6.2, 3.2, 'rgba(116,142,168,.78)');
+      p.oval(x - 1, y - 0.6, 3.6, 1.8, 'rgba(84,110,136,.62)');
+    }
+  } else if (kind === 'hoof') {
+    // Kavionjälkipari
+    for (const [x, y] of [[22, 24], [42, 39]] as Pt[]) {
+      p.oval(x + 1, y + 1, 7.2, 6.2, 'rgba(244,249,254,.6)');
+      p.oval(x, y, 6.4, 5.4, 'rgba(104,130,156,.82)');
+      p.oval(x - 1.6, y, 3.4, 3.2, 'rgba(218,232,244,.85)');
+    }
+  } else if (kind === 'wheel') {
+    // Katapultin / vaunun rinnakkaiset pyöränurat
+    for (const y of [20, 44]) {
+      p.line([[6, y + 1.5], [58, y + 1.5]], 7.2, 'rgba(244,249,254,.55)');
+      p.line([[6, y], [58, y]], 5.8, 'rgba(114,139,165,.74)');
+      p.line([[8, y - 0.5], [56, y - 0.5]], 2.2, 'rgba(82,106,132,.52)');
+    }
+  } else if (kind === 'heavy') {
+    // Raskaan jätin syvät jäljet
+    for (const [x, y] of [[21, 24], [43, 40]] as Pt[]) {
+      p.oval(x + 1.5, y + 2, 11.5, 7.6, 'rgba(244,249,254,.62)');
+      p.oval(x, y, 10.2, 6.5, 'rgba(98,122,148,.82)');
+      p.oval(x - 1, y - 0.8, 6.5, 4.2, 'rgba(68,90,114,.62)');
+    }
+  } else if (kind === 'scuff') {
+    // Tallattu taistelulumi ja paljastunut jäämaa
+    p.oval(32, 32, 22, 16, 'rgba(126,144,162,.48)');
+    p.oval(29, 30, 14, 10, 'rgba(104,96,88,.44)');
+    p.oval(38, 36, 11, 7.5, 'rgba(92,110,128,.52)');
+    p.line([[16, 26], [30, 35], [47, 29]], 2.4, 'rgba(72,88,104,.55)');
+    p.line([[20, 40], [38, 32]], 2, 'rgba(245,250,255,.55)');
+  } else if (kind === 'blood') {
+    // Taistelun verijäljet lumessa (hillitty ruosteenpunainen satukirjasävy)
+    p.oval(31, 32, 12, 8.5, 'rgba(148,34,26,.62)');
+    p.oval(41, 27, 6.5, 4.8, 'rgba(132,26,20,.58)');
+    p.oval(21, 38, 5, 3.6, 'rgba(156,42,32,.52)');
+    p.oval(36, 40, 4, 3, 'rgba(122,22,18,.55)');
+    p.oval(28, 31, 6, 4, 'rgba(108,18,16,.55)');
+  } else if (kind === 'arrow') {
+    // Lumeen jäänyt nuoli
+    p.line([[10, 34], [52, 30]], 4.2, 'rgba(94,116,138,.45)');
+    p.line([[11, 32], [51, 28]], 2.6, '#5c3c1e');
+    p.shape([[48, 24], [57, 27.5], [49, 32]], '#aeb8c0', 1.4, '#362618', 0);
+    p.shape([[8, 28], [16, 31], [9, 36]], '#f2ead4', 1.2, '#4a3522', 0);
+  } else {
+    // Scorch: sulanut nokijälki lumessa
+    const g = c.createRadialGradient(32, 32, 3, 32, 32, 27);
+    g.addColorStop(0, 'rgba(34,28,24,.72)');
+    g.addColorStop(0.5, 'rgba(62,54,48,.52)');
+    g.addColorStop(0.78, 'rgba(116,136,154,.36)');
+    g.addColorStop(1, 'rgba(116,136,154,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  }
 }
 
 export function drawWave(c: Ctx, look: Look, v: number): void {

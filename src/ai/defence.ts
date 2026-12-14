@@ -1,6 +1,6 @@
 // Puolustus: uhat kotona, kotijoukkojen käyttö ja kuninkaan turva.
 import { BUILDINGS } from '../sim/data';
-import type { OwnView, Vec } from '../sim/types';
+import { T, type OwnView, type Vec } from '../sim/types';
 import { SECOND, centreOf, clampPoint, fieldLimit, gap, least, middle, sum, tileAt, toward } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, order, powerOf, ready, type Foe, type Mind } from './mind';
 import { isArmed, isTower, towerValue, valueOf } from './stats';
@@ -73,7 +73,9 @@ function refuge(m: Mind, k: OwnView, close: Foe[], far: boolean): Vec {
   let best: Vec = m.home, score = -Infinity;
   for (let i = 0; i < 16; i++) for (const r of far ? [9, 14] : [5, 9]) {
     const p = clampPoint({ x: k.x + cosine(i) * r, y: k.y + cosine(i + 12) * r }, m.mapSize);
-    const c = f.cost[tileAt(p, m.mapSize)];
+    const ti = tileAt(p, m.mapSize);
+    if (m.land[ti] === T.ICE) continue;
+    const c = f.cost[ti];
     if (c >= fieldLimit || c > r * 16) continue;
     const s = Math.min(gap(p, from), 16) - gap(p, friend) * (far ? 0.15 : 0.4);
     if (s > score) { best = p; score = s; }

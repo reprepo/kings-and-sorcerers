@@ -1,13 +1,15 @@
 // Puut, vuoret, talot, kaivokset ja sillat. Yksi kerros musteelle ja toinen väreille.
 // Värillinen kaivos piirretään tiedostossa buildings.ts, koska työläiset kulkevat sen edestä ja takaa.
 import { Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
-import { MAP_SIZE, mapSizeOf, T, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, T, type Season, type Vec } from '../sim/types';
 import { HOUSES, MOUNTAINS, type Art, type ArtName, type Piece } from './art';
 import { U } from './ground';
 import type { LightField } from './light';
 import { hash } from './pen';
 
 type Look = 'ink' | 'colour';
+
+type SeasonalKind = 'tree' | 'mountain' | 'house' | 'tuft';
 
 interface Item {
   p: Particle;
@@ -17,6 +19,9 @@ interface Item {
   sx: number; sy: number;
   order: number;
   alpha: number;
+  kind?: SeasonalKind;
+  variant?: number;
+  hidden?: boolean;
 }
 
 /** Silta tai sen osa: keskikohta, kulkusuunta, pituus ja leveys ruutuina. */
@@ -48,7 +53,7 @@ export function spans(tiles: Uint8Array, only?: readonly number[], mapSize = map
     const pts: Vec[] = [];
     for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
       const k = at(tiles, x, y, N), dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-      if (dx * dx + dy * dy > R * R || (k !== T.WATER && k !== T.BRIDGE && !inPart.has(y * N + x))) continue;
+      if (dx * dx + dy * dy > R * R || (k !== T.WATER && k !== T.BRIDGE && k !== T.ICE && !inPart.has(y * N + x))) continue;
       pts.push({ x: dx, y: dy }); mx += dx; my += dy; n++;
     }
     mx /= n; my /= n;
@@ -155,6 +160,7 @@ export function blocks(tiles: Uint8Array, code: number, size: number, mapSize = 
 
 /** Näiden muutokset eivät vaikuta siltojen tai kaivosten piirtoon. */
 const SIMPLE = new Set<number>([T.GRASS, T.FOREST, T.BUILDING, T.GATE]);
+const iceFlip = (a: number, b: number): boolean => (a === T.WATER && b === T.ICE) || (a === T.ICE && b === T.WATER);
 const SHAKE_MS = 520;
 
 /** Pehmeä vaihtelu, jolla havu- ja lehtimetsät jakautuvat alueiksi. */
@@ -177,6 +183,7 @@ export class FeatureLayer {
   private knownMines: readonly { x: number; y: number; size?: number }[] = [];
   private knownMineKey = '';
   private shakes = new Map<number, { born: number; dir: number }>();
+  private season: Season = 'summer';
   private dirty = true;
 
   constructor(private art: Art, private look: Look, readonly mapSize = MAP_SIZE) {
@@ -191,7 +198,33 @@ export class FeatureLayer {
 
   reset(): void {
     this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
+    this.season = 'summer';
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
+  }
+
+  /** Vaihtaa puiden, vuorten, talojen ja mättäiden vuodenaikailmeen elävällä kartalla. */
+  setSeason(season: Season): void {
+    if (this.look !== 'colour' || season === this.season) return;
+    this.season = season;
+    for (const it of this.all) {
+      if (!it.kind || it.variant === undefined) continue;
+      if (it.kind === 'tuft') {
+        it.hidden = season === 'winter';
+        if (!it.hidden) it.p.texture = this.art.get(this.artFor('tuft', it.variant)).texture;
+      } else {
+        it.p.texture = this.art.get(this.artFor(it.kind, it.variant)).texture;
+      }
+    }
+    this.view.update();
+    this.dirty = true;
+  }
+
+  private artFor(kind: SeasonalKind, v: number): ArtName {
+    if (this.look === 'ink') return `${kind}.${v}.ink` as ArtName;
+    if (kind === 'tree') return (this.season === 'summer' ? `tree.${v}.colour` : `tree.${v}.${this.season}`) as ArtName;
+    if (kind === 'mountain') return (this.season === 'winter' ? `mountain.${v}.winter` : `mountain.${v}.colour`) as ArtName;
+    if (kind === 'house') return (this.season === 'winter' ? `house.${v}.winter` : `house.${v}.colour`) as ArtName;
+    return (this.season === 'autumn' || this.season === 'spring' ? `tuft.${v}.${this.season}` : `tuft.${v}.colour`) as ArtName;
   }
 
   /** Ravistaa räjähdyksen säteellä olevia puita, kun katapultin kivi osuu maahan. */
@@ -229,7 +262,7 @@ export class FeatureLayer {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (x + dx >= 0 && y + dy >= 0 && x + dx < N && y + dy < N) redo.add((y + dy) * N + x + dx);
       }
-      if (!SIMPLE.has(this.was[i]) || !SIMPLE.has(tiles[i])) simple = false;
+      if ((!SIMPLE.has(this.was[i]) || !SIMPLE.has(tiles[i])) && !iceFlip(this.was[i], tiles[i])) simple = false;
       if (this.was[i] === T.FOREST && tiles[i] === T.GRASS && this.look === 'colour') {
         this.stumps.add(i);
         const tree = this.byTile.get(i);
@@ -280,7 +313,9 @@ export class FeatureLayer {
     if (t === T.FOREST) {
       const g = grove(x, y) + (h - 0.5) * 0.3;
       const v = g < 0.42 ? [0, 1, 5][Math.floor(s * 3)] : g < 0.56 ? 4 : 2 + Math.floor(s * 2);
-      return this.make(this.art.get(name('tree', v)), centre.x + jx * 0.42, centre.y + 0.32 + jy * 0.3, 0.86 + h * 0.26, i, centre);
+      const it = this.make(this.art.get(this.artFor('tree', v)), centre.x + jx * 0.42, centre.y + 0.32 + jy * 0.3, 0.86 + h * 0.26, i, centre);
+      it.kind = 'tree'; it.variant = v;
+      return it;
     }
     if (t === T.MOUNTAIN) {
       let same = 0;
@@ -292,19 +327,28 @@ export class FeatureLayer {
       // Vuorijonon sisällä harvemmin mutta isompia huippuja.
       if (inner === 1 && (x + (y % 2)) % 2 === 1) return null;
       const size = inner === 1 ? 1.08 + h * 0.3 : 0.6 + inner * 0.3 + h * 0.12;
-      return this.make(this.art.get(name('mountain', Math.floor(s * MOUNTAINS))), centre.x + jx * 0.4, centre.y + 0.4 + jy * 0.3, size, i, centre);
+      const v = Math.floor(s * MOUNTAINS);
+      const it = this.make(this.art.get(this.artFor('mountain', v)), centre.x + jx * 0.4, centre.y + 0.4 + jy * 0.3, size, i, centre);
+      it.kind = 'mountain'; it.variant = v;
+      return it;
     }
     if (t === T.VILLAGE) {
       const v = h < 0.16 ? 3 : Math.floor(s * (HOUSES - 1));
-      return this.make(this.art.get(name('house', v)), centre.x, centre.y + 0.3, 1, i, centre);
+      const it = this.make(this.art.get(this.artFor('house', v)), centre.x, centre.y + 0.3, 1, i, centre);
+      it.kind = 'house'; it.variant = v;
+      return it;
     }
     if (t === T.GRASS && this.stumps.has(i)) return this.make(this.art.get('stump.colour'), centre.x + jx * 0.42, centre.y + 0.2 + jy * 0.3, 0.9 + h * 0.25, i, centre);
     if (t === T.GRASS && h < 0.085) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const k = at(tiles, x + dx, y + dy, N);
-        if (k === T.WATER || k === T.BRIDGE) return null;
+        if (k === T.WATER || k === T.BRIDGE || k === T.ICE) return null;
       }
-      return this.make(this.art.get(name('tuft', Math.floor(s * 3))), centre.x + jx * 0.8, centre.y + jy * 0.8, 0.8 + s * 0.4, i, centre);
+      const v = Math.floor(s * 3);
+      const it = this.make(this.art.get(this.artFor('tuft', v)), centre.x + jx * 0.8, centre.y + jy * 0.8, 0.8 + s * 0.4, i, centre);
+      it.kind = 'tuft'; it.variant = v;
+      it.hidden = this.look === 'colour' && this.season === 'winter';
+      return it;
     }
     if (t === T.WATER && h < 0.2) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -368,7 +412,7 @@ export class FeatureLayer {
       for (const it of this.all) {
         if (it.spot < 0) it.spot = light.index(it.fx, it.fy);
         const l = Math.max(0, Math.min(1, light.v[it.spot] / 0.45 + 0.35));
-        let a = colour ? l : 1 - l;
+        let a = it.hidden ? 0 : colour ? l : 1 - l;
         if (ink) {
           const t = ink[it.tile];
           if (t < 1 || it.p.scaleX !== it.sx) {

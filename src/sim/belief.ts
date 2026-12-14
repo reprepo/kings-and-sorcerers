@@ -3,7 +3,8 @@
 import { formatLogMsg, type LogMsg } from '../i18n';
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { emptyChart, mergeChart } from './chart';
-import { BUILDINGS, MINE_WORKERS, MINI_RADIUS, SPELLS, TRAINING, isBuildingUpgrade, isMain, satisfiesBuilding } from './data';
+import { buildingLight, commandRadius, unitSight } from './climate';
+import { BUILDINGS, MINE_WORKERS, SPELLS, TRAINING, isBuildingUpgrade, isMain, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
@@ -13,9 +14,9 @@ import { findPath } from './path';
 import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
-  ALLY_LINK_RADIUS, COMMAND_RADIUS, DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
-  type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
-  type PlayerId, type QueueStep, type Resources, type RouteView, type Stance, type UnitKind, type UnitState, type Vec,
+  ALLY_LINK_RADIUS, DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
+  type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type IceBreakView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
+  type PlayerId, type QueueStep, type Resources, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches } from './units';
@@ -87,6 +88,8 @@ export interface Belief {
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
   trails: Trail[];        // pelaajan näkemät kohoumat
+  snowMarks: SnowMark[];  // pelaajan valossa näkemät lumijäljet ja taistelumerkit
+  iceBreaks: IceBreakView[]; // tällä askeleella valossa rikkoutuneet jäälaatat
   areas: GameView['commandAreas'];
   hits: HitView[];
   log: LogEntry[];
@@ -103,7 +106,7 @@ export function createBelief(me: PlayerId, chart: Chart): Belief {
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
-    enemies: [], enemyBuildings: [], trails: [], areas: [], hits: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
+    enemies: [], enemyBuildings: [], trails: [], snowMarks: [], iceBreaks: [], areas: [], hits: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9,
   };
 }
@@ -156,11 +159,11 @@ function findContact(w: World, b: Belief): Map<number, boolean> {
   const contact = new Map<number, boolean>();
   b.lights = [];
   b.areas = [];
-  for (const u of w.units) if (mine(b, u) && isChief(u.kind) && !u.dead) b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: u.kind === 'commander' ? COMMAND_RADIUS : MINI_RADIUS });
+  for (const u of w.units) if (mine(b, u) && isChief(u.kind) && !u.dead) b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: commandRadius(w, u.kind as 'commander' | 'minicommander') });
   for (const o of w.buildings) {
     if (!mine(b, o) || !o.done || BUILDINGS[o.kind].light === 0) continue;
     const c = centreOf(o);
-    b.lights.push({ x: c.x, y: c.y, px: c.x, py: c.y, r: BUILDINGS[o.kind].light });
+    b.lights.push({ x: c.x, y: c.y, px: c.x, py: c.y, r: buildingLight(w, o.kind) });
   }
   const radio = w.buildings.some((o) => mine(b, o) && o.done && o.kind === 'futuristicTech');
   const rest: Unit[] = [], buildings = b.lights.length;
@@ -170,7 +173,7 @@ function findContact(w: World, b: Belief): Map<number, boolean> {
     const g = b.ghosts.get(u.id);
     if (!held && !radio && !primaryTouch(b, u, g?.live && g.primary ? EDGE_SLACK : 0, buildings)) { rest.push(u); continue; }
     contact.set(u.id, true);
-    if (!u.dead) b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: STATS[u.kind].sight, scout: sketches(u.kind) });
+    if (!u.dead) b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: unitSight(w, u.kind), scout: sketches(u.kind) });
   }
   for (const u of rest) if (isLit(b, u, b.ghosts.get(u.id)?.live ? EDGE_SLACK : 0)) contact.set(u.id, false);
   b.ownLights = b.lights.slice();
@@ -675,6 +678,8 @@ export function freezeBelief(w: World, fallen: Player): void {
   b.allyBuildings = [];
   b.hits = [];
   b.trails = [];
+  b.snowMarks = [];
+  b.iceBreaks = [];
   b.pending = [];
   b.expected = [];
   b.routes = [];
@@ -716,7 +721,11 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
     if (!contact.has(u.id)) continue;
     b.ghosts.delete(u.id);
     dropPending(b, u.id, () => true);
-    if (u.kind !== 'commander') say(w, b, { k: 'unitLost', kind: u.kind, machine: MACHINES.has(u.kind) }, 'bad', u);
+    if (w.climate.drownedIds.has(u.id)) {
+      if (u.kind !== 'commander') say(w, b, { k: 'unitDrowned', kind: u.kind }, 'bad', u);
+    } else if (u.kind !== 'commander') {
+      say(w, b, { k: 'unitLost', kind: u.kind, machine: MACHINES.has(u.kind) }, 'bad', u);
+    }
   }
 }
 const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole']);
@@ -789,7 +798,7 @@ function lightTerrain(w: World, b: Belief): void {
   const ground = groundOf(w, b);
   let news = false;
   for (const o of w.buildings) {
-    const light = BUILDINGS[o.kind].light;
+    const light = buildingLight(w, o.kind);
     if (!mine(b, o) || !o.done || light === 0 || (b.litBuildings.get(o.id) ?? 0) >= light) continue;
     b.litBuildings.set(o.id, light);
     if (reveal(w, b, centreOf(o), light)) news = true;
@@ -798,7 +807,7 @@ function lightTerrain(w: World, b: Belief): void {
     if (!g.live || !g.primary) continue;
     if (Math.abs(g.x - g.litX) + Math.abs(g.y - g.litY) < 0.25) continue;
     g.litX = g.x; g.litY = g.y;
-    if (reveal(w, b, g, STATS[g.kind].sight)) news = true;
+    if (reveal(w, b, g, unitSight(w, g.kind))) news = true;
   }
   // Valossa kaatunut puu näkyy heti, pimeässä kaatunut vasta, kun paikka taas valaistaan.
   for (const { tile } of w.changed) {
@@ -850,6 +859,19 @@ function seeEnemies(w: World, b: Belief): void {
     });
   }
   seeTrails(w, b);
+  // Lumijäljet ja rikkoutuneet jäälaatat näkyvät elävässä valossa.
+  b.snowMarks = [];
+  const allMarks = w.climate.snowMarks;
+  for (let i = 0; i < allMarks.length; i++) {
+    const m = allMarks[i]!;
+    if (!outside(m.x, m.y, 0) && lit(m)) b.snowMarks.push(m);
+  }
+  b.iceBreaks = [];
+  const breaks = w.climate.iceBreaks;
+  for (let i = 0; i < breaks.length; i++) {
+    const br = breaks[i]!;
+    if (!outside(br.x, br.y, 0) && lit(br)) b.iceBreaks.push({ x: br.x, y: br.y, drowned: br.drowned });
+  }
   // Lyönti näytetään vain, kun sen molemmat päät ovat valossa: muuten nuoli paljastaisi ampujan.
   b.hits = w.hits.filter((h) => lit(h.from) && lit(h.to) && (!h.seenBy || h.seenBy[team])).map((h) => ({ kind: h.kind, from: vec(h.from), to: vec(h.to), splash: h.splash }));
 

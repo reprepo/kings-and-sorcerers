@@ -1,5 +1,6 @@
 // Osumat: yksi malli kaikille aseille, myös torneille. Ase osuu vain oikeisiin kerroksiin (maa, ilma, maan alla),
 // ja kaikki räjähdykset / laajat iskut (splash) satuttavat myös omia yksiköitä ja rakennuksia (mutta eivät ampujaa itseään).
+import { isNightSpy } from './climate';
 import { CATAPULT_TREE_HITS } from './data';
 import { changeTerrain } from './movement';
 import { centreOf, nearestPoint, rectDist } from './places';
@@ -10,9 +11,9 @@ import { cloaked, dist, spared, vec, type Building, type Unit, type World } from
 
 export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
 
-/** Voiko vastapuoli huomata yksikön: paljastumaton vakooja näyttää omalta, ja maan alla olevasta kertoo vain tuore kohouma. */
+/** Voiko vastapuoli huomata yksikön: paljastumaton vakooja näyttää omalta, öinen vakooja on täysin näkymätön, ja maan alla olevasta kertoo vain tuore kohouma. */
 export function noticeable(w: World, u: Unit): boolean {
-  if (u.dead || u.safe || cloaked(w, u)) return false;
+  if (u.dead || u.safe || cloaked(w, u) || isNightSpy(w, u)) return false;
   if (u.kind === 'spy') return w.tick < u.exposedUntil;
   return !u.burrowed || (u.mound !== null && w.tick - u.mound.tick <= TRAIL_TICKS);
 }

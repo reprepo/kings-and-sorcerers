@@ -5,6 +5,7 @@ import { SPECTATOR_MODES } from '../net/protocol';
 import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type GameView, type LogEntry, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
+import { ClimateWidget } from './climate-hud';
 import { button, h, setAttr, setText, show } from './dom';
 import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
@@ -90,6 +91,7 @@ export class Hud {
   private aimText = h('span');
   private aimNote = h('small');
   private time = h('span', { class: 'kello' }, '0:00');
+  private climate = new ClimateWidget();
   private pauseBtn: HTMLButtonElement;
   private homeBtn: HTMLButtonElement;
   private menuBtn: HTMLButtonElement;
@@ -142,7 +144,7 @@ export class Hud {
     this.homeBtn = button('', () => act.home());
     this.menuBtn = button('', () => act.menu(), { key: 'Esc' });
     this.top = h('header', { class: 'pergamentti ylapalkki' },
-      this.varatBox, this.allyBox, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
+      this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       this.homeBtn, this.menuBtn, this.quitBtn,
     );
     this.skip = button('', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); });
@@ -198,6 +200,7 @@ export class Hud {
     oldAudio.el.replaceWith(this.audioControl.el);
     oldAudio.destroy();
     this.onlineTabs?.retranslate();
+    this.climate.retranslate();
     this.spectatorKey = '';
     const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
     this.list.replaceChildren(...this.logEntries.map((e) => this.entry(e)));
@@ -207,6 +210,7 @@ export class Hud {
 
   update(view: GameView): void {
     setText(this.time, formatTime(view.tick));
+    this.climate.update(view.climate);
     const r = view.resources;
     setText(this.stocks.gold, String(Math.floor(r.gold)));
     setText(this.stocks.wood, String(Math.floor(r.wood)));

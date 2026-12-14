@@ -1,11 +1,13 @@
 // Pelin piirto. Piirtää vain sen, mitä GameView kertoo: musteisen kartan, elävän alueen ja yksiköt.
 import { Container, WebGLRenderer } from 'pixi.js';
 import type { CameraView } from '../audio/spatial';
+import { BUILDINGS } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type Chart, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { loadArt, type Art } from './art';
 import { BuildingLayer } from './buildings';
+import { ClimateLayer, nightTint } from './climate';
 import { FeatureLayer } from './features';
-import { Ground, InkProgress, MARGIN, TerrainField, U } from './ground';
+import { Ground, InkProgress, MARGIN, TerrainField, U, type TorchSource } from './ground';
 import { LetterLayer, type LetterSketch } from './letter';
 import { LightField } from './light';
 import { OrderLayer, type SpellAim } from './orders';
@@ -55,6 +57,7 @@ export class Renderer {
   private units: UnitLayer;
   private buildings: BuildingLayer;
   private trails: TrailLayer;
+  private climate: ClimateLayer;
   private orders: OrderLayer;
   private mapSize = MAP_SIZE;
   private cam = { x: MAP_SIZE / 2, y: MAP_SIZE / 2, zoom: START_ZOOM };
@@ -94,14 +97,15 @@ export class Renderer {
     this.units.onTreeHit = (at, radius, when) => this.liveFeatures.shakeTrees(at, radius, when);
     this.units.towerTop = (from, to) => this.buildings.towerTop(from, to);
     this.trails = new TrailLayer(art);
+    this.climate = new ClimateLayer(art);
     this.orders = new OrderLayer(art);
     this.normal.addChild(
       this.inkFeatures.view, this.liveFeatures.view,
-      this.trails.view, this.units.effects.under, this.buildings.chart, this.units.marks, this.orders.below, this.units.ghosts,
-      this.units.live, this.units.air, this.units.effects.over, this.buildings.plan, this.orders.above,
+      this.trails.view, this.climate.under, this.units.effects.under, this.buildings.chart, this.units.marks, this.orders.below, this.units.ghosts,
+      this.units.live, this.units.air, this.units.effects.over, this.climate.over, this.buildings.plan, this.orders.above,
     );
     this.world.addChild(this.ground.mesh, this.normal, this.sketch.view, this.letter.view);
-    this.stage.addChild(this.world, this.orders.screen);
+    this.stage.addChild(this.world, this.climate.screen, this.orders.screen);
     this.stage.eventMode = 'none';
     this.watcher = new ResizeObserver(() => this.resize());
     this.watcher.observe(host);
@@ -149,7 +153,7 @@ export class Renderer {
     this.spectateKey = '';
     this.emptyMineKey = '';
     this.revealDirty = !!this.revealView;
-    this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
+    this.units.reset(); this.buildings.reset(); this.trails.reset(); this.climate.reset(); this.orders.reset();
     this.clamp();
   }
 
@@ -227,8 +231,9 @@ export class Renderer {
 
   /** Uusi ottelu: unohdetaan kaikki edellisestä. */
   reset(): void {
-    this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear();
-    this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.orders.reset();
+    this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear(); this.ground.resetClimate();
+    this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.climate.reset(); this.orders.reset();
+    this.units.live.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = 0xffffff;
     this.chartVersion = this.liveVersion = -1;
     this.spectateKey = '';
     this.emptyMineKey = '';
@@ -277,7 +282,10 @@ export class Renderer {
     this.world.scale.set(zoom / U);
     this.world.position.set(this.size.w / 2 - this.cam.x * zoom, this.size.h / 2 - this.cam.y * zoom);
     const whirlpools = (truth ? truth.whirlpools : view.whirlpools) ?? [];
-    this.ground.frame(zoom * this.size.dpr, now / 1000, sketch, this.size.w * this.size.dpr, this.size.h * this.size.dpr, whirlpools);
+    this.ground.frame(zoom * this.size.dpr, now / 1000, sketch, this.size.w * this.size.dpr, this.size.h * this.size.dpr, whirlpools, view.climate);
+    this.climate.frameScreen(view.climate, sketch, this.size.w, this.size.h, now);
+    const tint = sketch ? 0xffffff : nightTint(view.climate?.nightFactor ?? 0);
+    this.units.live.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = tint;
     this.gl.render(this.stage);
   }
 
@@ -311,14 +319,33 @@ export class Renderer {
       if (playing) for (const tree of felled) if (this.light.at(tree.x / U, tree.y / U) > 0.7) this.buildings.fell(tree, now);
     }
     if (liveChanged || minesKeyChanged) this.buildings.terrain(this.liveField.tiles, knownMines);
+    const season = view.climate?.season ?? 'summer';
+    const winter = season === 'winter';
+    this.liveFeatures.setSeason(season);
+    this.ground.setMud(view.mudPatches ?? []);
+    const torches: TorchSource[] = [];
+    const addTorch = (b: { kind: BuildingKind; x: number; y: number; size: number; progress: number }): void => {
+      if (b.progress < 1) return;
+      const r = BUILDINGS[b.kind].light;
+      if (r > 0) torches.push({ x: b.x + b.size / 2, y: b.y + b.size / 2, r: r * 0.72 });
+    };
+    if (truth) for (const b of truth.buildings) addTorch(b);
+    else {
+      for (const b of view.buildings) addTorch(b);
+      for (const b of view.allyBuildings) addTorch(b);
+      for (const b of view.enemyBuildings) addTorch(b);
+    }
+    this.ground.setTorches(torches);
+
     const inkMoved = this.progress.frame(now).length > 0;
     const lightMoved = this.light.update(view.lights, a, !!truth || this.fullLight || !!view.omniscient);
     this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved);
     this.liveFeatures.frame(this.light, lightMoved, null, false, now);
 
     this.buildings.faction = view.faction;
-    this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView);
+    this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView, winter);
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
+    this.climate.frameWorld(truth ? undefined : view.snowMarks, truth ? undefined : view.iceBreaks, view.tick, this.light, now, inView);
     if (truth) this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView);
     else this.units.frame(view, a, overlay.selected, this.light, this.liveField.tiles, zoom, now, inView);
     this.buildings.place(truth ? null : overlay, view.buildings, this.known, zoom, now);
@@ -336,7 +363,7 @@ export class Renderer {
     this.watcher.disconnect();
     this.gl.canvas.remove();
     this.units.reset(); this.buildings.reset();
-    this.sketch.destroy(); this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.ground.destroy();
+    this.sketch.destroy(); this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.climate.destroy(); this.ground.destroy();
     this.stage.destroy({ children: true });
     this.ink.destroy(); this.liveField.destroy(); this.progress.destroy(); this.light.destroy();
     this.gl.destroy();

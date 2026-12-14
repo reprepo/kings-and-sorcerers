@@ -328,7 +328,7 @@ describe('muurit ja portit', () => {
 
 describe('päärakennuksen päivitykset', () => {
   it('town hall päivittyy fortressiksi ja castleksi: hinta, aika, jono, peruminen, hp ja näkökenttä', () => {
-    const a = arena('true', (t) => { t[idx(28, 15)] = T.FOREST; t[idx(30, 15)] = T.FOREST; });
+    const a = arena('true', (t) => { t[idx(28, 15)] = T.FOREST; t[idx(30, 15)] = T.FOREST; }, undefined, { dayNight: false });
     rich(a);
     const main = a.w.buildings.find((b) => b.kind === 'main')!;
     const cx = main.x + main.size / 2, cy = main.y + main.size / 2;

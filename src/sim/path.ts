@@ -1,3 +1,4 @@
+import { ICE_PATH_COST } from './data';
 import { MAP_SIZE, T, inMap, mapSizeOf, passable, type Vec } from './types';
 
 const UNKNOWN_COST = 1.25;
@@ -11,7 +12,7 @@ const table = (ok: (t: number) => boolean): Uint8Array => Uint8Array.from({ leng
 const walkOk = (t: number): boolean => passable(t) || t === T.GATE;
 const OPEN: Record<Way, Uint8Array> = {
   walk: table(walkOk),
-  dig: table((t) => t !== T.WATER && t !== T.MOUNTAIN), // sillan kohdalla kaivaudutaan siltaa pitkin
+  dig: table((t) => t !== T.WATER && t !== T.MOUNTAIN && t !== T.ICE), // sillan kohdalla kaivaudutaan siltaa pitkin, jään alla ei voi kaivautua
   fly: table(() => true),
   breach: table((t) => walkOk(t) || t === T.BUILDING),
 };
@@ -150,7 +151,8 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk')
       if (open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
-      const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * (kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST : 1);
+      const mult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST : kind === T.ICE ? ICE_PATH_COST : 1;
+      const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * mult;
       const known = mark[next] === round;
       if (known && (heapPos[next] < 0 || cost >= g[next])) continue;
       const hx = Math.abs(x - gx), hy = Math.abs(y - gy);
@@ -167,8 +169,8 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk')
   return path.reverse();
 }
 
-/** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. */
-export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk'): boolean {
+/** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. avoidIce = ei oikaise jään yli. */
+export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', avoidIce = false): boolean {
   if (way === 'fly') return true;
   const N = mapSizeOf(nav), open = OPEN[way];
   const r = BODY - 1e-9; // reunan hipaisu ei ole osuma
@@ -186,7 +188,9 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk'): b
     const xa = a.x + dx * t0, xb = a.x + dx * t1;
     const x1 = Math.floor(Math.max(xa, xb) + r);
     for (let tx = Math.floor(Math.min(xa, xb) - r); tx <= x1; tx++) {
-      if (!inMap(tx, ty, N) || open[nav[ty * N + tx]] !== 1) return false;
+      if (!inMap(tx, ty, N)) return false;
+      const cell = nav[ty * N + tx];
+      if (open[cell] !== 1 || (avoidIce && cell === T.ICE)) return false;
     }
   }
   return true;
@@ -205,6 +209,7 @@ export function slotsAround(nav: Uint8Array, center: Vec, count: number): Vec[] 
   if (first < 0) return Array.from({ length: count }, () => ({ x: cx + 0.5, y: cy + 0.5 }));
 
   const ox = first % N, oy = Math.floor(first / N);
+  const targetIsIce = nav[first] === T.ICE;
   const seen = new Set<number>([first]);
   const frontier = [first];
   while (slots.length < count && frontier.length > 0) {
@@ -216,10 +221,12 @@ export function slotsAround(nav: Uint8Array, center: Vec, count: number): Vec[] 
     }
     const x = frontier[k] % N, y = Math.floor(frontier[k] / N);
     frontier.splice(k, 1);
-    if (nav[y * N + x] !== T.GATE || slots.length === 0) slots.push({ x: x + 0.5, y: y + 0.5 }); // portti jää vapaaksi, ellei sitä pyydetä
+    const cell = nav[y * N + x];
+    if ((cell !== T.GATE && (targetIsIce || cell !== T.ICE)) || slots.length === 0) slots.push({ x: x + 0.5, y: y + 0.5 }); // portti ja jää jäävät vapaiksi, ellei niitä pyydetä
     for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
       const i = ny * N + nx;
       if (!inMap(nx, ny, N) || OPEN.walk[nav[i]] !== 1 || seen.has(i)) continue;
+      if (!targetIsIce && nav[i] === T.ICE) continue;
       seen.add(i);
       frontier.push(i);
     }

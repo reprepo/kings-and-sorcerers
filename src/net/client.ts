@@ -85,7 +85,14 @@ export class LobbyClient {
   clearError(): void { if (this.now.error) this.set({ error: null }); }
 
   // ---- Huone ----
-  create(name: string, faction: Faction, mapSize?: MapSizeKey): void { this.enter({ t: 'create', name, faction, ...(mapSize ? { mapSize } : {}) }); }
+  create(name: string, faction: Faction, mapSize?: MapSizeKey, seasons?: boolean, dayNight?: boolean): void {
+    this.enter({
+      t: 'create', name, faction,
+      ...(mapSize ? { mapSize } : {}),
+      ...(seasons !== undefined ? { seasons } : {}),
+      ...(dayNight !== undefined ? { dayNight } : {}),
+    });
+  }
   join(code: string, name: string, faction: Faction): void { this.enter({ t: 'join', code: code.slice(0, 20), name, faction }); }
   /** Onko tällä välilehdellä kesken jäänyt huone, johon voi palata. */
   get canResume(): boolean { return this.token !== null; }
@@ -107,6 +114,8 @@ export class LobbyClient {
   setSpeed(speed: number): void { this.send({ t: 'speed', speed }); }
   setMapSize(mapSize: MapSizeKey): void { this.send({ t: 'mapSize', mapSize }); }
   setTeamSpawn(teamSpawn: TeamSpawnMode): void { this.send({ t: 'teamSpawn', teamSpawn }); }
+  setSeasons(seasons: boolean): void { this.send({ t: 'seasons', seasons }); }
+  setDayNight(dayNight: boolean): void { this.send({ t: 'dayNight', dayNight }); }
   setSpectator(spectator: SpectatorSettings): void { this.send({ t: 'spectator', spectator }); }
   setSeed(seed: string): void { this.send({ t: 'seed', seed: seed.slice(0, LIMITS.seed) }); }
   setMode(mode: Mode): void { this.send({ t: 'mode', mode }); }

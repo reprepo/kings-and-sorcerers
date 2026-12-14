@@ -241,7 +241,7 @@ describe('FFA-käyttöliittymälogiikka', () => {
   const human = (name: string, o: Partial<SeatView> = {}): Partial<SeatView> => ({ kind: 'human', name, connected: true, ...o });
   function ffaRoom(seats: Partial<SeatView>[], o: Partial<RoomView> = {}): RoomView {
     return {
-      code: 'ABCDE', phase: 'lobby', mode: 'ffa', modes: ['duel', 'teams', 'ffa'], ai: true, speed: 1, mapSize: 'medium', teamSpawn: 'sides',
+      code: 'ABCDE', phase: 'lobby', mode: 'ffa', modes: ['duel', 'teams', 'ffa'], ai: true, speed: 1, mapSize: 'medium', teamSpawn: 'sides', seasons: true, dayNight: true,
       spectator: { ...DEFAULT_SPECTATOR }, you: 0, customSeed: false, seed: null,
       seats: LAYOUTS.ffa.map((team, i) => ({ kind: 'open', name: '', faction: 'brute', level: null, ready: false, connected: false, host: i === 0, ...seats[i], team })),
       ...o,

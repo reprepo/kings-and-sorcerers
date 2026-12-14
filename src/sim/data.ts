@@ -125,3 +125,19 @@ export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
 export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4 };
 /** Montako katapultin osumaa tarvitaan yhden puuruudun raivaamiseen. */
 export const CATAPULT_TREE_HITS = 3;
+
+// ---- Vuodenajat ja päivä–yö ----
+export const DAY_TICKS = 150 * 20;            // 2,5 min = 3 000 askelta
+export const NIGHT_TICKS = 150 * 20;          // 2,5 min = 3 000 askelta
+export const DAY_CYCLE_TICKS = DAY_TICKS + NIGHT_TICKS; // 5 min = 6 000 askelta
+export const DAY_TRANSITION_TICKS = 15 * 20;  // ~15 s pehmeä siirtymä hämärän/aamunkoiton kautta
+export const SEASON_TICKS = 450 * 20;         // 7,5 min = 9 000 askelta
+export const YEAR_TICKS = SEASON_TICKS * 4;   // 30 min = 36 000 askelta
+export const THAW_WARNING_TICKS = 20 * 20;    // ~20 s sulamisvaroitus kevään alussa
+export const SNOW_MARK_TICKS = 150 * 20;      // 2,5 min = 3 000 askelta
+export const HIDDEN_TRACK_INTERVAL = 4 * 20;  // näkymättömän yksikön 2 jalanjälkeä 4 s välein (80 askelta)
+export const NIGHT_SIGHT_MUL = 0.75;          // yksiköiden näköetäisyys yöllä (75 %)
+export const NIGHT_LIGHT_MUL = 0.90;          // rakennusten valo ja käskyalue yöllä (90 %)
+export const FOG_SIGHT_MUL = 0.85;            // syksyn sade-/sumujakson näkökerroin (−15 %)
+export const MUD_SPEED_MUL = 0.65;            // kevään mutapaakkujen nopeuskerroin (−35 %)
+export const ICE_PATH_COST = 3;               // jään reittikustannuskerroin (3×)

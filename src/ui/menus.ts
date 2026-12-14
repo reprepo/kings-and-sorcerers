@@ -1,6 +1,6 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
 import type { AudioSettings } from '../audio/engine';
-import { getLang, tr, type Lang } from '../i18n';
+import { CLIMATE_LABELS, getLang, onOffLabel, tr, type Lang } from '../i18n';
 import type { Faction, MapSizeKey, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
@@ -133,6 +133,23 @@ class MapSizePicker {
   set(v: MapSizeKey): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
 }
 
+/** Kaksiasentoinen valinta (Päällä / Pois). */
+class TogglePicker {
+  readonly el: HTMLElement;
+  private onBtn: HTMLButtonElement;
+  private offBtn: HTMLButtonElement;
+  constructor(label: string, onpick: (on: boolean) => void) {
+    this.el = h('div', { class: 'ryhma kytkin', role: 'group', 'aria-label': label });
+    this.onBtn = button(onOffLabel(true), () => onpick(true), { cls: 'valinta' });
+    this.offBtn = button(onOffLabel(false), () => onpick(false), { cls: 'valinta' });
+    this.el.append(this.onBtn, this.offBtn);
+  }
+  set(v: boolean): void {
+    setAttr(this.onBtn, 'aria-pressed', String(v));
+    setAttr(this.offBtn, 'aria-pressed', String(!v));
+  }
+}
+
 type MenuModal = 'play' | 'help' | 'settings';
 
 const showcaseModeName = (mode: ShowcaseMode): string =>
@@ -183,6 +200,8 @@ export class StartMenu {
   private languagePicker!: LanguagePicker;
   private opponent!: OpponentPicker;
   private mapSize!: MapSizePicker;
+  private seasonsToggle!: TogglePicker;
+  private dayNightToggle!: TogglePicker;
   private faction!: FactionPicker;
   private audioControls!: AudioControls;
   private playBtn!: HTMLButtonElement;
@@ -279,6 +298,20 @@ export class StartMenu {
     });
     this.mapSize.set(settings.mapSize);
 
+    this.seasonsToggle = new TogglePicker(CLIMATE_LABELS.seasons, (seasons) => {
+      this.settings = { ...this.settings, seasons };
+      this.seasonsToggle.set(seasons);
+      cb.onchange(this.settings);
+    });
+    this.seasonsToggle.set(settings.seasons);
+
+    this.dayNightToggle = new TogglePicker(CLIMATE_LABELS.dayNight, (dayNight) => {
+      this.settings = { ...this.settings, dayNight };
+      this.dayNightToggle.set(dayNight);
+      cb.onchange(this.settings);
+    });
+    this.dayNightToggle.set(settings.dayNight);
+
     this.faction = new FactionPicker((faction) => {
       this.settings = { ...this.settings, faction };
       this.faction.set(faction);
@@ -346,6 +379,16 @@ export class StartMenu {
           h('p', { class: 'selitys' }, tr('The AI plays by the same rules as a human and can also deceive you.', 'Tekoäly pelaa samoilla säännöillä kuin ihminen ja osaa myös huijata.')),
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')),
           this.playSpeed.el,
+          h('div', { class: 'ilmasto-valinnat' },
+            h('div', { class: 'ilmasto-kohta' },
+              h('span', { class: 'otsake' }, CLIMATE_LABELS.seasons),
+              this.seasonsToggle.el,
+            ),
+            h('div', { class: 'ilmasto-kohta' },
+              h('span', { class: 'otsake' }, CLIMATE_LABELS.dayNight),
+              this.dayNightToggle.el,
+            ),
+          ),
         ),
         h('div', { class: 'ottelu-sarake' },
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
@@ -497,6 +540,8 @@ export class StartMenu {
     this.languagePicker.set(s.language);
     this.opponent.set(s.opponent);
     this.mapSize.set(s.mapSize);
+    this.seasonsToggle.set(s.seasons);
+    this.dayNightToggle.set(s.dayNight);
     this.faction.set(s.faction);
     this.audioControls.sync(s);
     this.syncMuteButton(s.muted);

@@ -42,6 +42,8 @@ export interface Settings {
   sfxVolume: number;
   muted: boolean;
   language: Lang;
+  seasons: boolean;
+  dayNight: boolean;
 }
 const KEY = 'peli.asetukset';
 
@@ -53,7 +55,7 @@ export function parseSettings(raw: string | null): Settings {
   const out: Settings = {
     seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '',
     musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
-    language: DEFAULT_LANG,
+    language: DEFAULT_LANG, seasons: true, dayNight: true,
   };
   if (!raw) return out;
   try {
@@ -68,6 +70,8 @@ export function parseSettings(raw: string | null): Settings {
     out.sfxVolume = unitRange(o?.sfxVolume, DEFAULT_SFX_VOLUME);
     if (typeof o?.muted === 'boolean') out.muted = o.muted;
     if (o?.language === 'fi' || o?.language === 'en') out.language = o.language;
+    if (typeof o?.seasons === 'boolean') out.seasons = o.seasons;
+    if (typeof o?.dayNight === 'boolean') out.dayNight = o.dayNight;
   } catch { /* oletukset */ }
   return out;
 }

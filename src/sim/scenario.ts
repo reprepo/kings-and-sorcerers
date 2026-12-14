@@ -25,8 +25,8 @@ const PATROL: UnitKind[] = ['swordsman', 'swordsman', 'archer'];
 export interface Scenario { world: World; scripts: Script[]; envoys: Envoy[] }
 
 /** Harjoitusottelu: yksi pelaaja scriptiä vastaan, ja palaavan scoutin piirros on väärennetty. */
-export const practice = (seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE): MatchSetup => ({
-  seed, mapSize, forgedStart: true,
+export const practice = (seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE, seasons = true, dayNight = true): MatchSetup => ({
+  seed, mapSize, forgedStart: true, seasons, dayNight,
   players: [{ faction, team: 0, control: 'seat' }, { faction: faction === 'brute' ? 'noble' : 'brute', team: 1, control: 'script' }],
 });
 
@@ -57,7 +57,10 @@ export function createScenario(setup: MatchSetup): Scenario {
     const slot = teamSlot[p.team]++;
     return map.teamBases![p.team * 2 + slot];
   });
-  const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools, ffa);
+  const w = createWorld(
+    map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools, ffa,
+    setup.seasons ?? true, setup.dayNight ?? true,
+  );
   const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
 
   // Paikalla istuvalla on vain kuningas, varat ja kartta aloituspaikan ympäristöstä.

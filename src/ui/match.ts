@@ -210,14 +210,16 @@ export class Match {
       const a = advance(this.acc, dt, this.speed);
       this.acc = a.acc;
       if (a.steps) {
-        // Jos askelia on monta, välivaiheiden lyönnit kootaan mukaan, jottei piirto hukkaa niitä.
+        // Jos askelia on monta, välivaiheiden lyönnit ja jään murtumiset kootaan mukaan, jottei piirto tai ääni hukkaa niitä.
         const hits: GameView['hits'] = [];
+        const iceBreaks: NonNullable<GameView['iceBreaks']> = [];
         for (let i = 0; i < a.steps && !this.view.result; i++) {
           this.game.step();
           this.view = this.game.view();
           hits.push(...this.view.hits);
+          if (this.view.iceBreaks?.length) iceBreaks.push(...this.view.iceBreaks);
         }
-        if (a.steps > 1) this.view = { ...this.view, hits };
+        if (a.steps > 1) this.view = { ...this.view, hits, ...(iceBreaks.length ? { iceBreaks } : {}) };
         this.worldAudio.update(this.view, this.renderer.camera());
         this.refresh();
         if (this.view.result) this.finish(localEnd(this.view.result));

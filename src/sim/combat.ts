@@ -1,4 +1,5 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
+import { buildingLight, unitSight } from './climate';
 import { BUILDINGS, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { findPath, lineClear } from './path';
@@ -39,10 +40,15 @@ export function engageMode(u: Unit): Mode {
 const inArea = (u: Unit, t: Unit, slack: number): boolean =>
   u.active !== null && u.active.onsite && dist(t, u.active.center) <= ATTACK_AREA_RADIUS + slack;
 
-/** Näkeekö yksikkö tai lähellä oleva oma kohteen. */
+/** Näkeekö yksikkö tai lähellä oleva oma joukko/rakennus kohteen. */
 export function canSee(w: World, u: Unit, t: Unit): boolean {
-  if (dist(u, t) <= STATS[u.kind].sight) return true;
-  for (const f of w.units) if (f.team === u.team && f !== u && dist(f, t) <= STATS[f.kind].sight && dist(f, u) <= 10 && !(sketches(f.kind) && veiled(w, t))) return true;
+  if (dist(u, t) <= unitSight(w, u.kind)) return true;
+  for (const f of w.units) if (f.team === u.team && f !== u && dist(f, t) <= unitSight(w, f.kind) && dist(f, u) <= 10 && !(sketches(f.kind) && veiled(w, t))) return true;
+  for (const b of w.buildings) {
+    if (b.team !== u.team || !b.done || BUILDINGS[b.kind].light === 0) continue;
+    const c = centreOf(b), r = buildingLight(w, b.kind);
+    if (dist(c, t) <= r && dist(c, u) <= Math.max(10, r)) return true;
+  }
   return false;
 }
 
@@ -64,7 +70,19 @@ export function fightStep(w: World, u: Unit): boolean {
   const leader = followLeader(w, u);
   let target = u.target ? w.byId.get(u.target) : undefined;
   const sees = (t: Unit): boolean => canSee(w, u, t) || (leader !== undefined && dist(u, leader) <= GUARD_LEASH && canSee(w, leader, t));
-  if (target && (!hostile(u.team, target) || spared(u.team, target) || !noticeable(w, target) || !canAim(STATS[u.kind].weapon!, target) || dist(u, target) < STATS[u.kind].weapon!.minRange || !sees(target))) target = undefined;
+  const alerted = (t: Unit): boolean => {
+    if (t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS) return true;
+    if (t.target) {
+      const v = w.byId.get(t.target);
+      if (v && v.team === u.team && w.tick - v.attackedAt <= ASSIST_TICKS && dist(v, u) <= ASSIST_RADIUS) return true;
+    }
+    if (t.siege) {
+      const b = w.buildings.find((o) => o.id === t.siege);
+      if (b && b.team === u.team && w.tick - b.attackedAt <= ASSIST_TICKS && rectDist(u, b) <= ASSIST_RADIUS) return true;
+    }
+    return false;
+  };
+  if (target && (!hostile(u.team, target) || spared(u.team, target) || !noticeable(w, target) || !canAim(STATS[u.kind].weapon!, target) || dist(u, target) < STATS[u.kind].weapon!.minRange || (!sees(target) && !alerted(target)))) target = undefined;
   if (u.target && !target) u.target = 0;
 
   // Takaa-ajon raja. Vartija pysyy suojeltavansa lähellä; hyökkäysalueella taistellaan niin kauan kuin kohde on alueella.
@@ -131,6 +149,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
     }
     for (const b of w.buildings) if (b.team === u.team && w.tick - b.attackedAt <= ASSIST_TICKS && rectDist(u, b) <= ASSIST_RADIUS) (assist ??= new Set()).add(b.attacker);
   }
+  const sight = unitSight(w, u.kind);
   const candidates: { t: Unit; score: number }[] = [];
   for (const t of w.units) {
     if (!hostile(u.team, t) || spared(u.team, t)) continue;
@@ -140,10 +159,11 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
     const guardCall = leaderNear && (t.id === leaderThreat || t.id === leaderTarget) && (d <= ASSIST_REACH || dist(leader, t) <= ASSIST_REACH)
       && (canSee(w, u, t) || canSee(w, leader, t));
     const guardNear = leaderNear && mode === 'any' && dist(leader, t) <= acquire && (canSee(w, u, t) || canSee(w, leader, t));
+    const inAcquire = d <= acquire && (d <= sight || canSee(w, u, t));
     const allowed =
-      (onsite && inArea(u, t, t === current ? 1.5 : 0) && canSee(w, u, t)) ||
-      (onsite && t.id === u.active!.targetId && inArea(u, t, 3) && canSee(w, u, t)) ||
-      (mode === 'any' && (d <= acquire || provoked || guardCall || guardNear || (d <= ASSIST_REACH && assist !== null && assist.has(t.id)))) ||
+      (onsite && inArea(u, t, t === current ? 1.5 : 0) && (d <= sight || canSee(w, u, t))) ||
+      (onsite && t.id === u.active!.targetId && inArea(u, t, 3) && (d <= sight || canSee(w, u, t))) ||
+      (mode === 'any' && (inAcquire || provoked || guardCall || guardNear || (d <= ASSIST_REACH && assist !== null && assist.has(t.id)))) ||
       (mode === 'retaliate' && (provoked || guardCall || (t === current && d <= range)));
     if (!allowed) continue;
     const until = u.rejected.get(t.id);
@@ -174,11 +194,11 @@ function reachable(u: Unit, t: Unit): boolean {
   const range = STATS[u.kind].range;
   if (dist(u, t) <= range) return true;
   if (u.rooted) return false;
-  const way = wayOf(u);
-  if (lineClear(u.nav, u, t, way)) return true;
+  const way = wayOf(u), N = mapSizeOf(u.nav);
+  const avoidIce = u.nav[tileOf(u, N)] !== T.ICE && u.nav[tileOf(t, N)] !== T.ICE;
+  if (lineClear(u.nav, u, t, way, avoidIce)) return true;
   const path = findPath(u.nav, u, t, way);
   if (path.length === 0) return false;
-  const N = mapSizeOf(u.nav);
   for (let i = 0; i < path.length && i < MAX_CHASE_PATH; i++) {
     if (dist(tileCentre(path[i], N), t) <= range) return true;
   }
@@ -193,9 +213,10 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
     return;
   }
   if (u.rooted) return;
-  if (lineClear(u.nav, u, t, wayOf(u))) {
+  const N = w.mapSize, avoidIce = u.nav[tileOf(u, N)] !== T.ICE && u.nav[tileOf(t, N)] !== T.ICE;
+  if (lineClear(u.nav, u, t, wayOf(u), avoidIce)) {
     if (u.goal) halt(u);
-    steer(u, t);
+    steer(w, u, t);
     return;
   }
   if (!u.goal || dist(u.goal, t) > 1.5) plan(w, u, vec(t));
@@ -224,9 +245,9 @@ function strikePoint(w: World, u: Unit, at: Vec): void {
 
 /** Näkeekö yksikkö tai oma joukko/rakennus kohdepisteen. */
 function canSeePoint(w: World, u: Unit, at: Vec): boolean {
-  if (dist(u, at) <= STATS[u.kind].sight - 0.5) return true;
-  for (const f of w.units) if (f !== u && f.team === u.team && !f.dead && dist(f, at) <= STATS[f.kind].sight) return true;
-  for (const b of w.buildings) if (b.team === u.team && b.done && BUILDINGS[b.kind].light > 0 && dist(centreOf(b), at) <= BUILDINGS[b.kind].light) return true;
+  if (dist(u, at) <= unitSight(w, u.kind) - 0.5) return true;
+  for (const f of w.units) if (f !== u && f.team === u.team && !f.dead && dist(f, at) <= unitSight(w, f.kind)) return true;
+  for (const b of w.buildings) if (b.team === u.team && b.done && BUILDINGS[b.kind].light > 0 && dist(centreOf(b), at) <= buildingLight(w, b.kind)) return true;
   return false;
 }
 
@@ -244,8 +265,8 @@ function groundAttackStep(w: World, u: Unit): boolean {
   }
   if (u.target) disengage(u);
   if (u.siege) { u.siege = 0; u.spot = null; }
-  if (d < weapon.minRange) { if (!u.rooted) backOff(u, a.center); return true; }
-  const wantRange = canSeePoint(w, u, a.center) ? weapon.range : Math.min(weapon.range, STATS[u.kind].sight - 0.5);
+  if (d < weapon.minRange) { if (!u.rooted) backOff(w, u, a.center); return true; }
+  const wantRange = canSeePoint(w, u, a.center) ? weapon.range : Math.min(weapon.range, unitSight(w, u.kind) - 0.5);
   if (d <= wantRange || (a.onsite && d <= weapon.range)) {
     a.onsite = true;
     if (u.goal) halt(u);
@@ -283,7 +304,7 @@ function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
   }
   if (!b) return false;
   const weapon = STATS[u.kind].weapon!, d = rectDist(u, b);
-  if (d < weapon.minRange) { backOff(u, centreOf(b)); return true; }
+  if (d < weapon.minRange) { backOff(w, u, centreOf(b)); return true; }
   if (d <= weapon.range) {
     if (u.goal) halt(u);
     u.spot ??= vec(u);
@@ -301,13 +322,13 @@ function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
 const TURNS = [[1, 0], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2], [0, 1], [0, -1]]; // suoraan poispäin, vinoon, sivulle
 
 /** Liian lähellä kohdetta oleva katapultti peruuttaa ensimmäiseen vapaaseen suuntaan. */
-function backOff(u: Unit, c: Vec): void {
+function backOff(w: World, u: Unit, c: Vec): void {
   const d = dist(u, c), x = d > 1e-6 ? (u.x - c.x) / d : 1, y = d > 1e-6 ? (u.y - c.y) / d : 0;
   if (u.goal) halt(u);
   u.spot = null;
   for (const [cos, sin] of TURNS) {
     const to = { x: u.x + (x * cos - y * sin) * 1.5, y: u.y + (x * sin + y * cos) * 1.5 };
-    if (lineClear(u.nav, u, to)) { steer(u, to); return; }
+    if (lineClear(u.nav, u, to, 'walk', u.nav[tileOf(u, w.mapSize)] !== T.ICE)) { steer(w, u, to); return; }
   }
 }
 

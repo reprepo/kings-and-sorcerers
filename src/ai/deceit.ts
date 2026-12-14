@@ -151,7 +151,9 @@ function ghostArmy(m: Mind, sketch: Chart, at: Vec, n: number, strong: boolean):
   const N = m.mapSize, out: MapEdit[] = [], kinds: UnitKind[] = strong ? [m.v.faction === 'brute' ? 'giant' : 'mole'] : ['swordsman', 'swordsman', 'archer', 'archer', 'spearman', 'cavalry'];
   for (let tries = 0; tries < n * 8 && out.length < n; tries++) {
     const p = { x: at.x + m.dice.range(-5, 5), y: at.y + m.dice.range(-5, 5) };
-    if (inMap(Math.floor(p.x), Math.floor(p.y), N) && passable(sketch.terrain[idx(Math.floor(p.x), Math.floor(p.y), N)])) out.push({ type: 'addMark', kind: m.dice.pick(kinds), x: p.x, y: p.y });
+    const tx = Math.floor(p.x), ty = Math.floor(p.y);
+    const cell = inMap(tx, ty, N) ? sketch.terrain[idx(tx, ty, N)] : T.UNKNOWN;
+    if (passable(cell) && cell !== T.ICE) out.push({ type: 'addMark', kind: m.dice.pick(kinds), x: p.x, y: p.y });
   }
   return out;
 }

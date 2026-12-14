@@ -48,7 +48,13 @@ export type SfxName =
   | 'noticeBad'
   | 'chatMsg'
   | 'victory'
-  | 'defeat';
+  | 'defeat'
+  // Vuodenajat, päivä–yö ja varoitukset
+  | 'iceBreak'
+  | 'iceThaw'
+  | 'dawn'
+  | 'dusk'
+  | 'underAttack';
 
 export interface PlayOptions {
   gain?: number;  // 0..1.5 kerroin
@@ -578,6 +584,75 @@ export class SfxSynth {
         for (const [f, dt, d] of notes) this.hornNote(ctx, dest, f, t + dt, d, 0.19);
         this.hornNote(ctx, dest, 110.0, t + 1.44, 1.45, 0.2);
         this.harpNote(ctx, dest, 220.0, t + 1.46, 1.2, 0.13);
+        break;
+      }
+
+      // ---- Vuodenajat, päivä–yö ja varoitukset ----
+      case 'iceBreak': {
+        const j = pitch * jitter(0.08);
+        // Terävä kiteinen jään rasahdus ja murtuminen
+        this.noise(ctx, dest, false, 'bandpass', 4200 * j, 2600 * j, 3.2, t, 0.06, 0.42, 0.002);
+        this.noise(ctx, dest, false, 'bandpass', 3400 * j, 1800 * j, 2.8, t + 0.045, 0.085, 0.36, 0.002);
+        this.osc(ctx, dest, 'triangle', 2650 * j, 1920 * j, t, 0.055, 0.22, 0.001);
+        this.osc(ctx, dest, 'sine', 3850 * j, 2900 * j, t + 0.022, 0.065, 0.16, 0.001);
+        this.osc(ctx, dest, 'triangle', 2180 * j, 1460 * j, t + 0.052, 0.07, 0.15, 0.002);
+        // Syvä kylmän veden molskahdus heti murtumisen perään
+        this.osc(ctx, dest, 'sine', 160 * j, 48 * j, t + 0.08, 0.34, 0.48, 0.008);
+        this.osc(ctx, dest, 'sine', 240 * j, 340 * j, t + 0.14, 0.14, 0.14, 0.02);
+        this.noise(ctx, dest, true, 'lowpass', 1150 * j, 260 * j, 1.4, t + 0.085, 0.52, 0.48, 0.015);
+        this.noise(ctx, dest, false, 'bandpass', 2200 * j, 780 * j, 1.3, t + 0.11, 0.36, 0.26, 0.02);
+        break;
+      }
+      case 'iceThaw': {
+        const j = pitch * jitter(0.04);
+        // Matala uhkaava jään narina ja jännityksen jyrinä
+        const flt = ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(280 * j, t);
+        flt.frequency.linearRampToValueAtTime(420 * j, t + 0.28);
+        flt.frequency.exponentialRampToValueAtTime(150 * j, t + 0.98);
+        flt.Q.value = 2.4;
+        flt.connect(dest);
+        this.osc(ctx, flt, 'sawtooth', 78 * j, 58 * j, t, 0.95, 0.24, 0.14);
+        this.osc(ctx, flt, 'triangle', 112 * j, 82 * j, t + 0.08, 0.85, 0.26, 0.12);
+        this.osc(ctx, dest, 'sine', 64 * j, 46 * j, t + 0.04, 0.9, 0.28, 0.12);
+        this.noise(ctx, dest, true, 'bandpass', 420 * j, 220 * j, 2.8, t + 0.06, 0.72, 0.18, 0.1);
+        // Hienovaraiset korkeat jään naksahdukset sulamisen alkaessa
+        this.osc(ctx, dest, 'triangle', 1950 * j, 1420 * j, t + 0.18, 0.045, 0.11, 0.002);
+        this.noise(ctx, dest, false, 'bandpass', 3100 * j, 2200 * j, 3.8, t + 0.18, 0.04, 0.14, 0.002);
+        this.osc(ctx, dest, 'sine', 2480 * j, 1860 * j, t + 0.44, 0.04, 0.09, 0.002);
+        this.noise(ctx, dest, false, 'bandpass', 3600 * j, 2400 * j, 4.0, t + 0.44, 0.035, 0.12, 0.002);
+        this.osc(ctx, dest, 'triangle', 1680 * j, 1280 * j, t + 0.68, 0.05, 0.08, 0.002);
+        break;
+      }
+      case 'dawn': {
+        // Hillitty, lämmin aamunkoiton merkkiääni: nouseva keskiaikainen harppukvintti + ilmava kajastus
+        this.harpNote(ctx, dest, 293.66 * pitch, t, 0.75, 0.13);        // D4
+        this.harpNote(ctx, dest, 440.0 * pitch, t + 0.16, 0.85, 0.14);  // A4
+        this.harpNote(ctx, dest, 587.33 * pitch, t + 0.34, 1.05, 0.12); // D5
+        this.osc(ctx, dest, 'sine', 880.0 * pitch, 1174.66 * pitch, t + 0.22, 0.85, 0.045, 0.22);
+        this.noise(ctx, dest, true, 'bandpass', 1100 * pitch, 2400 * pitch, 2.2, t + 0.04, 0.78, 0.07, 0.2);
+        break;
+      }
+      case 'dusk': {
+        // Hillitty, rauhallinen iltahämärän merkkiääni: laskeva lämmin harppu + pehmeä iltatorvi
+        this.harpNote(ctx, dest, 440.0 * pitch, t, 0.78, 0.13);         // A4
+        this.harpNote(ctx, dest, 329.63 * pitch, t + 0.19, 0.88, 0.12); // E4
+        this.harpNote(ctx, dest, 293.66 * pitch, t + 0.38, 1.05, 0.11); // D4
+        this.hornNote(ctx, dest, 220.0 * pitch, t + 0.18, 0.95, 0.1);   // A3
+        this.noise(ctx, dest, true, 'bandpass', 1600 * pitch, 650 * pitch, 2.0, t + 0.06, 0.82, 0.06, 0.22);
+        break;
+      }
+      case 'underAttack': {
+        // Vakava, selvästi erottuva hyökkäysvaroitus: matala sotatorven kvintti/mollikutsu + syvä sotarumpu
+        this.osc(ctx, dest, 'sine', 112 * pitch, 44 * pitch, t, 0.24, 0.42, 0.004);
+        this.noise(ctx, dest, true, 'lowpass', 380 * pitch, 110 * pitch, 1.0, t, 0.2, 0.26, 0.004);
+        this.osc(ctx, dest, 'sine', 102 * pitch, 40 * pitch, t + 0.22, 0.34, 0.46, 0.004);
+        this.noise(ctx, dest, true, 'lowpass', 360 * pitch, 95 * pitch, 1.0, t + 0.22, 0.28, 0.28, 0.004);
+        this.hornNote(ctx, dest, 220.0 * pitch, t + 0.02, 0.24, 0.26);   // A3
+        this.hornNote(ctx, dest, 146.83 * pitch, t + 0.02, 0.26, 0.22);  // D3
+        this.hornNote(ctx, dest, 174.61 * pitch, t + 0.24, 0.48, 0.28);  // F3
+        this.hornNote(ctx, dest, 146.83 * pitch, t + 0.24, 0.52, 0.24);  // D3
         break;
       }
     }

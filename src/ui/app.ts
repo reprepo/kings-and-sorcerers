@@ -61,7 +61,7 @@ export class App {
     };
     this.menu = new StartMenu(this.settings, {
       onchange: save,
-      onstart: (seed) => void this.start(seed, this.settings.faction, this.settings.opponent, this.settings.mapSize),
+      onstart: (seed) => void this.start(seed, this.settings.faction, this.settings.opponent, this.settings.mapSize, this.settings.seasons, this.settings.dayNight),
       ononline: () => this.openOnline(''),
       onNextScene: () => this.showcase.next(),
       onViewChange: (open) => this.showcase.setFraming(open ? 'center' : 'menu'),
@@ -91,7 +91,14 @@ export class App {
     addEventListener('hashchange', () => { const c = codeFromHash(location.hash); if (c && !this.match && !this.lobby.state.room) this.openOnline(c); });
   }
 
-  private async start(seed: string, faction: Faction, opponent: Opponent, mapSizeKey: MapSizeKey = this.settings.mapSize): Promise<void> {
+  private async start(
+    seed: string,
+    faction: Faction,
+    opponent: Opponent,
+    mapSizeKey: MapSizeKey = this.settings.mapSize,
+    seasons: boolean = this.settings.seasons,
+    dayNight: boolean = this.settings.dayNight,
+  ): Promise<void> {
     this.menu.busy(true);
     try {
       const renderer = await this.renderer;
@@ -100,10 +107,13 @@ export class App {
       this.close();
       const mapSize = MAP_SIZES[mapSizeKey];
       const make = opponent === 'practice'
-        ? (s: string, f: Faction): Game => createGame(s, f, mapSize)
+        ? (s: string, f: Faction): Game => createGame(s, f, mapSize, seasons, dayNight)
         : (s: string, f: Faction): Game => {
           const enemy: Faction = f === 'brute' ? 'noble' : 'brute';
-          const m = createMatch({ seed: s, mapSize, forgedStart: false, players: [{ faction: f, team: 0, control: 'seat' }, { faction: enemy, team: 1, control: 'seat' }] });
+          const m = createMatch({
+            seed: s, mapSize, forgedStart: false, seasons, dayNight,
+            players: [{ faction: f, team: 0, control: 'seat' }, { faction: enemy, team: 1, control: 'seat' }],
+          });
           const ai = createAi({ seed: `${s}/ai`, level: opponent }), seat = m.seat(0), foe = m.seat(1);
           return { ...seat, step() { ai.step(foe); m.step(); } };
         };
@@ -113,8 +123,8 @@ export class App {
         setAudio: (p) => this.setAudio(p),
         language: this.settings.language,
         setLanguage: (l) => this.setLanguage(l),
-        restart: (s) => void this.start(s, faction, opponent, mapSizeKey),
-        fresh: () => void this.start('', faction, opponent, mapSizeKey),
+        restart: (s) => void this.start(s, faction, opponent, mapSizeKey, seasons, dayNight),
+        fresh: () => void this.start('', faction, opponent, mapSizeKey, seasons, dayNight),
         quit: () => this.quit(),
       }, this.audio, make), renderer);
       this.menu.busy(false);

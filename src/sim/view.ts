@@ -1,6 +1,7 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
 import { buildingView, unitOf, type Belief } from './belief';
+import { climateViewOf, isNightSpy } from './climate';
 import { isMain } from './data';
 import { editionOf } from './deceit';
 import { idx, T, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
@@ -37,7 +38,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
       hp: Math.ceil(g.hp), maxHp: maxHpOf(w, { owner: held?.owner ?? b.me, kind: g.kind }), state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
       queue: queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...(s.kind === 'follow' && s.targetId ? { targetId: s.targetId } : {}) })),
-      burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: w.tick < g.cloakUntil ? 'cloak' : w.tick < g.veilUntil ? 'veil' : null, looks: g.looks,
+      burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: w.tick < g.cloakUntil || isNightSpy(w, g) ? 'cloak' : w.tick < g.veilUntil ? 'veil' : null, looks: g.looks,
       thrall: held?.thrall ? {
         until: held.thrall.until, edit: editionOf(w, held),
         ...(w.ffa && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
@@ -69,6 +70,10 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     routes: b.routes.slice(),
     log: b.log.slice(), hits: b.hits.slice(),
     whirlpools: seenWhirlpools(w, b),
+    climate: climateViewOf(w),
+    snowMarks: b.snowMarks.slice(),
+    mudPatches: w.climate.mudPatches.map((m) => ({ ...m })),
+    iceBreaks: b.iceBreaks.slice(),
     ...(w.ffa ? { ffa: true, playerColor: me.color, eliminated: me.eliminated, players: playerSummaries(w) } : {}),
   };
 }
@@ -188,7 +193,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, fight: u.fight, returnHome: u.returnHome,
         job: jobOf(u), carrying: u.carrying, followId: u.followId || null, queue: [],
         burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
-        hidden: w.tick < u.cloakUntil ? 'cloak' : w.tick < u.veilUntil ? 'veil' : null,
+        hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : w.tick < u.veilUntil ? 'veil' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
         ...(u.courier || u.meetChiefId ? { busy: true } : {}),
       });
@@ -221,6 +226,10 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     pending: [], plannedBuilds: [], routes: [], log: [],
     hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
+    climate: climateViewOf(w),
+    snowMarks: w.climate.snowMarks.slice(),
+    mudPatches: w.climate.mudPatches.map((m) => ({ ...m })),
+    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned }) => ({ x, y, drowned })),
   };
 }
 
@@ -282,6 +291,10 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     pending: [], plannedBuilds: [], routes: [], log: me.belief ? me.belief.log.slice() : [],
     hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
+    climate: climateViewOf(w),
+    snowMarks: w.climate.snowMarks.slice(),
+    mudPatches: w.climate.mudPatches.map((m) => ({ ...m })),
+    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned }) => ({ x, y, drowned })),
     ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,
     spectateMode: 'omniscient', spectateTarget: null, players,
   };

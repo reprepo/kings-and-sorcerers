@@ -1,8 +1,9 @@
 // Sorcererin loitsut, vihollisen yksikön hallinta, näkymättömyys ja valejoukot (docs/VAIHE3.md).
 // Uhrille näytettävä tieto tulee aina varjosta (Thrall.shadow), joten hallinta ei näy hänelle missään.
 import { planningMap } from './belief';
+import { buildingLight } from './climate';
 import { canSee } from './combat';
-import { BUILDINGS, MANA, SPELLS } from './data';
+import { MANA, SPELLS } from './data';
 import { followOrder, goHome, halt, lookAround, stampBuildings } from './movement';
 import { drop } from './orders';
 import { centreOf, rectDist } from './places';
@@ -25,7 +26,7 @@ const shows = (w: World, team: Team, u: Unit): boolean => u.team === team || asO
 /** Näkeekö loitsija kohteen itse, läheisen oman joukon tai oman valaisevan rakennuksen kautta. */
 const seesTarget = (w: World, u: Unit, t: Unit): boolean =>
   canSee(w, u, t) || w.buildings.some((b) => {
-    const light = BUILDINGS[b.kind].light;
+    const light = buildingLight(w, b.kind);
     return b.team === u.team && b.done && light > 0 && dist(centreOf(b), t) <= light && dist(centreOf(b), u) <= Math.max(10, light);
   });
 

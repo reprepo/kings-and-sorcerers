@@ -6,7 +6,7 @@
 // Ankkuri (ax, ay) on kohta, joka osuu ruudun keskelle: puulla tyvi, yksiköllä jalat.
 import '@fontsource/im-fell-english/latin-400.css';
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
-import type { BuildingKind, Faction, UnitKind } from '../sim/types';
+import type { BuildingKind, Faction, SnowMarkKind, UnitKind } from '../sim/types';
 import { BUILDINGS } from '../sim/data';
 import { drawFolk, type Folk } from './casters';
 import { drawCivic, type Civic } from './civic';
@@ -32,6 +32,10 @@ type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole';
 type Common = Exclude<UnitKind, Special>;
 export type ArtName =
   | `${'tree' | 'mountain' | 'house' | 'tuft' | 'wave'}.${number}.${Look}`
+  | `tree.${number}.${'autumn' | 'winter' | 'spring'}`
+  | `mountain.${number}.winter` | `house.${number}.winter`
+  | `tuft.${number}.${'autumn' | 'spring'}`
+  | `snowmark.${SnowMarkKind}`
   | `bridge.${Look}` | `mine.${Look}` | `mineEmpty.${Look}` | `stump.${Look}`
   // Työmaan vaiheet, valmiit rakennukset sekä muurit ja portit aina factionin mukaan.
   | `site.${number}.${Faction}.${Look}` | `building.${BuildingKind}.${Faction}.${'frame' | 'almost'}.${Look}`
@@ -80,6 +84,18 @@ for (const look of LOOKS) {
   def(`mineEmpty.${look}`, 256, 256, 1.2, 128, 152, 3, (c) => s.drawMine(c, look, true));
   def(`stump.${look}`, 64, 48, 1, 32, 38, 0.62, (c) => s.drawStump(c, look));
   def(`bridge.${look}`, 384, 192, 1.1, 192, 96, 4, (c) => d.drawBridge(c, look));
+}
+for (const season of ['autumn', 'winter', 'spring'] as const) {
+  times(TREES, (i) => def(`tree.${i}.${season}`, 128, 128, 1.25, 64, 112, 1.72, (c) => d.drawTree(c, 'colour', i, season)));
+}
+times(MOUNTAINS, (i) => def(`mountain.${i}.winter`, 192, 160, 1.25, 96, 138, 2.1, (c) => d.drawMountain(c, 'colour', i, true)));
+times(HOUSES, (i) => def(`house.${i}.winter`, 128, 128, 1.5, 64, 100, 1.75, (c) => d.drawHouse(c, 'colour', i, true)));
+for (const season of ['autumn', 'spring'] as const) {
+  times(TUFTS, (i) => def(`tuft.${i}.${season}`, 64, 48, 1, 32, 36, 0.6, (c) => d.drawTuft(c, 'colour', i, season)));
+}
+for (const kind of ['foot', 'hoof', 'wheel', 'heavy', 'scuff', 'blood', 'arrow', 'scorch'] as const) {
+  const tiles = kind === 'wheel' ? 0.92 : kind === 'heavy' ? 0.88 : kind === 'scuff' || kind === 'scorch' ? 1.15 : kind === 'arrow' ? 0.82 : 0.68;
+  def(`snowmark.${kind}`, 64, 64, 1, 32, 32, tiles, (c) => d.drawSnowMark(c, kind));
 }
 
 // ---- Rakennukset ---- Ankkuri on rakennuksen ruutujen keskikohta.
@@ -230,6 +246,8 @@ export interface Art {
   get(name: ArtName): Piece;
   /** Valkoinen reunus kuvan ympärille näkymättömille joukoille: ohut viiva tai pehmeä hohto. Tehdään vasta tarvittaessa. */
   aura(name: ArtName, strong: boolean): Piece;
+  /** Talviversio rakennuksen/muurin/kaivoksen kuvasta: lisää lunta katoille ja yläreunoille. Tehdään vasta tarvittaessa. */
+  winter(name: ArtName): Piece;
   ground: Record<GroundName, CanvasSource>;
   atlases: CanvasSource[];
   destroy(): void;
@@ -264,6 +282,183 @@ function outlineOf(p: Piece, strong: boolean): Piece {
   const texture = new Texture({ source: new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiply-alpha-on-upload' }) });
   const unit = p.w / (f.width * k);
   return { texture, w: w * unit, h: h * unit, ax: (pad + p.ax * f.width * k) / w, ay: (pad + p.ay * f.height * k) / h };
+}
+
+/** Lisää talvisen lumikerroksen valmiin rakennuksen, muurin, portin tai kaivoksen katoille ja yläreunoille. */
+function snowRoofOf(p: Piece, name: ArtName): Piece {
+  const f = p.texture.frame;
+  const padTop = 4;
+  const w = Math.ceil(f.width), h = Math.ceil(f.height) + padTop;
+  const [el, c] = canvas(w, h);
+  const from = p.texture.source.resource as HTMLCanvasElement;
+  c.drawImage(from, f.x, f.y, f.width, f.height, 0, padTop, f.width, f.height);
+  const img = c.getImageData(0, 0, w, h);
+  const data = img.data;
+
+  const alphaAt = (x: number, y: number): number => (x < 0 || y < 0 || x >= w || y >= h ? 0 : data[(y * w + x) * 4 + 3]);
+  let minY = h, maxY = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] > 140) {
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const spanH = Math.max(1, maxY - minY);
+  const isWall = name.startsWith('wall.') || name.startsWith('gate.');
+  const isMine = name.startsWith('mine');
+  const isTower = name.includes('Tower');
+  const baseFrac = isWall ? 0.14 : isMine ? 0.14 : isTower ? 0.15 : 0.15;
+  const maxYFrac = isWall ? 0.50 : isMine ? 0.56 : isTower ? 0.44 : 0.62;
+  const yCapLimit = minY + spanH * maxYFrac;
+
+  let seed = 0;
+  for (let i = 0; i < name.length; i++) seed = (seed * 31 + name.charCodeAt(i)) & 0xffff;
+  const wave = (x: number): number =>
+    0.5 + 0.28 * Math.sin(x * 0.12 + seed * 0.17) + 0.22 * Math.sin(x * 0.27 + seed * 0.41);
+
+  // Etsi jokaisesta sarakkeesta ylin leveä pinta (ohittaa ohuet lipputangot ja ristit)
+  const rawTop = new Int32Array(w).fill(-1);
+  for (let x = 0; x < w; x++) {
+    for (let y = minY; y <= yCapLimit; y++) {
+      if (alphaAt(x, y) <= 150) continue;
+      let solid = 0;
+      for (let dx = -3; dx <= 3; dx++) if (alphaAt(x + dx, y + 2) > 130) solid++;
+      if (solid >= 5) { rawTop[x] = y; break; }
+    }
+  }
+  // Pehmeä mediaanisuodatus yhden pikselin piikeille säilyttäen sakarat ja tornit
+  const topY = new Int32Array(w).fill(-1);
+  for (let x = 0; x < w; x++) {
+    const a = x > 0 ? rawTop[x - 1] : rawTop[x], b = rawTop[x], d0 = x + 1 < w ? rawTop[x + 1] : rawTop[x];
+    if (b < 0) continue;
+    if (a >= 0 && d0 >= 0) topY[x] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), d0));
+    else topY[x] = b;
+  }
+
+  const snowMask = new Float32Array(w * h);
+  const shadowMask = new Uint8Array(w * h);
+  const markCap = (x: number, startY: number, thick: number, crown: boolean, yLim: number): void => {
+    const t = Math.max(4, thick);
+    const y0 = crown ? Math.max(1, startY - 2) : startY;
+    const y1 = Math.min(h - 2, Math.floor(Math.min(yLim, startY + t)));
+    for (let y = y0; y <= y1; y++) {
+      const idx = y * w + x;
+      if (y >= startY && data[idx * 4 + 3] <= 125) continue;
+      const depth = Math.max(0.08, Math.min(1, (y1 - y + 1) / (t + (crown ? 2 : 0))));
+      if (depth > snowMask[idx]) snowMask[idx] = depth;
+    }
+    for (let dy = 1; dy <= 2; dy++) {
+      const sy = y1 + dy;
+      if (sy < h && data[(sy * w + x) * 4 + 3] > 140) shadowMask[sy * w + x] = 1;
+    }
+  };
+
+  // Vaihe A: ylin katto-/harjapinta jokaiselle rakennukselle, muurille, portille ja kaivokselle
+  for (let x = 0; x < w; x++) {
+    const ty = topY[x];
+    if (ty < 0) continue;
+    const xl = x >= 2 && topY[x - 2] >= 0 ? topY[x - 2] : ty;
+    const xr = x + 2 < w && topY[x + 2] >= 0 ? topY[x + 2] : ty;
+    const slope = Math.abs(xr - xl) * 0.25;
+    const slopeScale = Math.max(0.28, Math.min(1, 1 - (slope - 1.5) * 0.32));
+    const thick = Math.max(5, Math.min(34, spanH * baseFrac * (0.72 + 0.62 * wave(x)))) * slopeScale;
+    markCap(x, ty, thick, slope < 2.2, yCapLimit);
+  }
+
+  // Vaihe B: alemmat katonlappeet (joukkueen katon väri + mahdolliset sivusiivet tyhjän välin alla)
+  const isTeamRoof = (idx4: number): boolean => {
+    const r = data[idx4], g = data[idx4 + 1], b = data[idx4 + 2], a = data[idx4 + 3];
+    if (a < 180) return false;
+    // Sininen oma katto tai punainen viholliskatto (jättää räystään alareunan näkyviin joukkuevärin tunnistamiseksi)
+    const blueRoof = b > 110 && b > r + 26 && b > g + 6 && r < 115;
+    const redRoof = r > 125 && r > g + 34 && r > b + 34 && g < 110;
+    return blueRoof || redRoof;
+  };
+  if (!isWall && !isMine) {
+    const secLim = minY + spanH * 0.65;
+    for (let x = 0; x < w; x++) {
+      const ty = topY[x];
+      if (ty < 0) continue;
+      // 1) Sivusiipi/uloke tyhjän välin alla
+      let gap = 0;
+      for (let y = ty + 6; y <= secLim; y++) {
+        if (alphaAt(x, y) < 80) gap++;
+        else if (gap >= 4) {
+          let solid = 0;
+          for (let dx = -2; dx <= 2; dx++) if (alphaAt(x + dx, y + 2) > 130) solid++;
+          if (solid >= 4) {
+            const thick = Math.max(5, Math.min(22, spanH * 0.11 * (0.75 + 0.55 * wave(x + 19))));
+            markCap(x, y, thick, true, secLim);
+          }
+          gap = 0;
+        } else gap = 0;
+      }
+      // 2) Joukkueväriset alempien kerrosten katot (peitetään vain yläosa ~52%, jotta joukkueväri pysyy selvänä)
+      let y = Math.floor(ty + 4);
+      while (y <= secLim) {
+        if (!isTeamRoof((y * w + x) * 4)) { y++; continue; }
+        const start = y;
+        while (y <= secLim && isTeamRoof((y * w + x) * 4)) y++;
+        const runH = y - start;
+        if (runH >= 9) {
+          const cover = runH * (0.46 + 0.18 * wave(x + 37));
+          markCap(x, start, Math.min(26, cover), false, start + runH * 0.72);
+        }
+      }
+    }
+  }
+
+  // Vaihe C: piirrä lumikerros, pehmeä viileä varjoreuna ja yläreunan ohut musteviiva
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x, o = idx * 4;
+      const sm = snowMask[idx];
+      if (sm > 0) {
+        const edgeMix = Math.max(0, Math.min(1, (sm - 0.12) / 0.34));
+        const jitter = (Math.sin(x * 0.7 + y * 1.1 + seed) * 0.5 + 0.5) * 6 - 3;
+        const sr = Math.min(255, Math.max(0, 204 + (246 - 204) * edgeMix + jitter));
+        const sg = Math.min(255, Math.max(0, 222 + (250 - 222) * edgeMix + jitter));
+        const sb = Math.min(255, Math.max(0, 238 + (254 - 238) * edgeMix + jitter * 0.6));
+        const a0 = data[o + 3];
+        if (a0 < 120) {
+          data[o] = sr; data[o + 1] = sg; data[o + 2] = sb; data[o + 3] = 242;
+        } else {
+          const lum = 0.3 * data[o] + 0.59 * data[o + 1] + 0.11 * data[o + 2];
+          // Säilytä tummien musteviivojen rakenne kevyesti läpikuultavana
+          const blend = lum < 58 ? 0.58 + 0.28 * edgeMix : 0.90 + 0.06 * edgeMix;
+          data[o] = data[o] + (sr - data[o]) * blend;
+          data[o + 1] = data[o + 1] + (sg - data[o + 1]) * blend;
+          data[o + 2] = data[o + 2] + (sb - data[o + 2]) * blend;
+          data[o + 3] = Math.max(a0, 245);
+        }
+      } else if (shadowMask[idx] && data[o + 3] > 140) {
+        data[o] *= 0.78;
+        data[o + 1] *= 0.82;
+        data[o + 2] *= 0.90;
+      }
+    }
+  }
+  // Ohut satukirjamainen mustereuna uuden lumikinoksen yläpuolella
+  for (let y = 1; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      if (snowMask[idx] > 0.6 && snowMask[idx - w] === 0) {
+        const up = (idx - w) * 4;
+        if (data[up + 3] < 90) {
+          data[up] = 66; data[up + 1] = 56; data[up + 2] = 48; data[up + 3] = 175;
+        }
+      }
+    }
+  }
+  c.putImageData(img, 0, 0);
+
+  const texture = new Texture({
+    source: new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiply-alpha-on-upload' }),
+  });
+  const unit = p.w / f.width;
+  return { texture, w: w * unit, h: h * unit, ax: p.ax, ay: (padTop + p.ay * f.height) / h };
 }
 
 /** Kaikkien kuvien nimet, testisivua varten. */
@@ -326,6 +521,7 @@ export async function loadArt(): Promise<Art> {
     return p;
   };
   const auras = new Map<string, Piece>();
+  const winters = new Map<ArtName, Piece>();
   return {
     atlases, ground, get,
     aura: (name, strong) => {
@@ -334,8 +530,14 @@ export async function loadArt(): Promise<Art> {
       if (!p) { p = outlineOf(get(name), strong); auras.set(key, p); }
       return p;
     },
+    winter: (name) => {
+      let p = winters.get(name);
+      if (!p) { p = snowRoofOf(get(name), name); winters.set(name, p); }
+      return p;
+    },
     destroy: () => {
       for (const p of auras.values()) p.texture.destroy(true);
+      for (const p of winters.values()) p.texture.destroy(true);
       for (const p of pieces.values()) p.texture.destroy();
       for (const a of atlases) a.destroy();
       for (const g of Object.values(ground)) g.destroy();

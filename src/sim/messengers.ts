@@ -1,4 +1,5 @@
 // Viestinviejät: koulutetut yksiköt, jotka hakevat käskyn kuninkaalta/komentajalta, vievät sen kauas ja palaavat vapaiksi.
+import { unitSight } from './climate';
 import { findPath } from './path';
 import { follow, halt, plan, stampBuildings } from './movement';
 import { drop, receiveOrder } from './orders';
@@ -93,7 +94,7 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
     const usable = !!m && !m.dead && m.owner === u.owner && !m.courier;
     if (!usable) {
       const ghost = b?.ghosts.get(d.messengerId);
-      if (d.mLive || !ghost || ghost.missing || dist(u, d.lastAt) <= STATS[u.kind].sight) {
+      if (d.mLive || !ghost || ghost.missing || dist(u, d.lastAt) <= unitSight(w, u.kind)) {
         u.dispatches.shift();
         cancelDispatch(w, b, u, d);
         halt(u);
@@ -114,7 +115,7 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
     }
 
     // Jos pimeässä ollut viestinviejä tuli näkyviin, sekin lähtee nyt vastaan.
-    if (!d.mLive && (b?.ghosts.get(m.id)?.live || dist(u, m) <= STATS[u.kind].sight)) {
+    if (!d.mLive && (b?.ghosts.get(m.id)?.live || dist(u, m) <= unitSight(w, u.kind))) {
       d.mLive = true;
       if (!m.thrall) { drop(m); halt(m); }
     }

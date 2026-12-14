@@ -26,6 +26,7 @@ export interface Mind {
   workers: OwnView[]; soldiers: OwnView[]; minis: OwnView[];
   // Maasto, jonka tekoäly uskoo todeksi. eyes = nähty itse eikä vain piirroksesta
   land: Uint8Array; landAt: Int32Array; eyes: Uint8Array; landVersion: number; chartVersion: number;
+  wasFrozen: boolean;            // oliko joki jäässä edellisellä päivityksellä (talvi / sulamisvaroitus)
   readonly bridges: Set<number>; // kaikki sillat, joista on joskus kuultu
   fields: Map<string, { version: number; tick: number; field: Field }>;
   foes: Map<number, Foe>; foeBuildings: Map<number, FoeBuilding>;
@@ -50,7 +51,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   const m: Mind = {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
     foeHomes, front: start, king: null, workers: [], soldiers: [], minis: [],
-    land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1,
+    land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
   };
   look(m);
@@ -108,29 +109,58 @@ export function askSilent(m: Mind, patience: number): void {
 
 // ---- Maasto ----
 
-const CROSSING = (t: number): boolean => t === T.WATER || t === T.BRIDGE || t === T.MOUNTAIN;
+const isWaterOrIce = (t: number): boolean => t === T.WATER || t === T.ICE;
+const CROSSING = (t: number): boolean => t === T.WATER || t === T.ICE || t === T.BRIDGE || t === T.MOUNTAIN;
+const waterIceShift = (a: number, b: number): boolean => isWaterOrIce(a) && isWaterOrIce(b);
+
+export const sightMul = (m: Mind): number => m.v.climate?.sightMul ?? 1;
+export const lightMul = (m: Mind): number => m.v.climate?.lightMul ?? 1;
+export const thawWarning = (m: Mind): boolean => m.v.climate?.thawWarning === true;
 
 function seeLand(m: Mind): void {
   const { v, land, landAt, eyes } = m, { chart, liveTerrain } = v;
+  let news = false;
+
+  // Globaali tieto joen jäätymisestä ja sulamisesta: päivitetään m.land ilman väärennösepäilyä.
+  const nowFrozen = v.climate ? (v.climate.season === 'winter' || v.climate.thawWarning) : false;
+  if (nowFrozen !== m.wasFrozen) {
+    m.wasFrozen = nowFrozen;
+    let shifted = false;
+    if (nowFrozen) {
+      for (let i = 0; i < land.length; i++) {
+        if (land[i] === T.WATER && (chart.terrain[i] === T.ICE || liveTerrain[i] === T.ICE)) {
+          land[i] = T.ICE;
+          shifted = true;
+        }
+      }
+    } else {
+      for (let i = 0; i < land.length; i++) {
+        if (land[i] === T.ICE) {
+          land[i] = T.WATER;
+          shifted = true;
+        }
+      }
+    }
+    if (shifted) { news = true; m.fields.clear(); }
+  }
+
   if (m.chartVersion !== v.chartVersion) {
     m.chartVersion = v.chartVersion;
-    let news = false;
     for (let i = 0; i < m.land.length; i++) {
       if (chart.seenAt[i] <= landAt[i] || chart.terrain[i] === T.UNKNOWN) continue;
       const was = land[i], now = chart.terrain[i];
       landAt[i] = chart.seenAt[i];
       if (was === now) continue;
-      // Vesi, silta ja vuori eivät muutu: omat silmät voittavat piirroksen, ja kahden piirroksen ristiriita on epäilyttävä.
-      if (was !== T.UNKNOWN && (CROSSING(was) || CROSSING(now)) && now !== T.BUILDING && was !== T.BUILDING) {
+      // Vesi, jää, silta ja vuori eivät muutu: omat silmät voittavat piirroksen, ja kahden piirroksen ristiriita on epäilyttävä.
+      // Joen jäätyminen, sulaminen ja avannon synty (WATER <-> ICE) ovat kuitenkin luonnollisia eikä väärennöksiä.
+      if (!waterIceShift(was, now) && was !== T.UNKNOWN && (CROSSING(was) || CROSSING(now)) && now !== T.BUILDING && was !== T.BUILDING) {
         doubt(m, i);
         if (eyes[i]) continue;
       }
       land[i] = now; news = true;
       if (now === T.BRIDGE) m.bridges.add(i);
     }
-    if (news) m.landVersion++;
   }
-  let news = false;
   const N = m.mapSize;
   for (const l of v.lights) {
     const r = l.r - 0.5;
@@ -143,7 +173,7 @@ function seeLand(m: Mind): void {
         landAt[i] = m.tick; eyes[i] = 1;
         const was = land[i], now = liveTerrain[i];
         if (was === now) continue;
-        if (was !== T.UNKNOWN && CROSSING(was) && CROSSING(now)) doubt(m, i);
+        if (!waterIceShift(was, now) && was !== T.UNKNOWN && CROSSING(was) && CROSSING(now)) doubt(m, i);
         land[i] = now; news = true;
         if (now === T.BRIDGE) m.bridges.add(i); else m.bridges.delete(i);
       }

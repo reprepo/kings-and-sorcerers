@@ -1,7 +1,7 @@
 // Verkkopelin tekstit ja tilat. Puhdas logiikka, ei DOMia.
 import {
-  MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI,
-  TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI, aiLevelLabel, getLang, localizedRecord, speedLabel, tr, translateNetError,
+  CLIMATE_LABELS, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI,
+  TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI, aiLevelLabel, getLang, localizedRecord, onOffLabel, speedLabel, tr, translateNetError,
 } from '../i18n';
 import type { LobbyState } from '../net/client';
 import { LAYOUTS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
@@ -58,6 +58,12 @@ export const spectatorSummary = (s: SpectatorSettings): string => {
   return on.length ? on.join(', ') : tr('Disabled', 'Ei käytössä');
 };
 export const hasAnySpectatorMode = (s: SpectatorSettings | null | undefined): boolean => !!s && SPECTATOR_MODES.some((m) => s[m]);
+export const climateOf = (r: RoomView): { seasons: boolean; dayNight: boolean } => ({
+  seasons: r.seasons ?? true,
+  dayNight: r.dayNight ?? true,
+});
+export const climateSummary = (seasons: boolean, dayNight: boolean): string =>
+  `${CLIMATE_LABELS.seasons}: ${onOffLabel(seasons)}, ${CLIMATE_LABELS.dayNight}: ${onOffLabel(dayNight)}`;
 
 export interface SeatRow {
   seat: number; title: string; note: string; faction: Faction;
