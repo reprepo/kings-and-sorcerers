@@ -1,0 +1,57 @@
+// Keskitetty pikanäppäinkartta ja yhdenmukainen "Nimi (x)" -muotoilu.
+// Kaikki näppäimet johdetaan englanninkielisistä nimistä ilman ristiriitoja saman kontekstin sisällä.
+import type { BuildingKind, ProductKind, SpellKind, Stance, Strength } from '../sim/types';
+
+/** Palauttaa nimen pikanäppäimellä muodossa "Nimi (x)". */
+export function withKey(label: string, key?: string | null): string {
+  return key ? `${label} (${key.toLowerCase()})` : label;
+}
+
+export const GLOBAL_KEYS = { pause: 'p', home: 'space', menu: 'esc' } as const;
+export const QUICK_KEYS = { king: 'f1', commanders: 'f2', soldiers: 'f3', idleWorker: 'f4', idleScout: 'f5' } as const;
+export const UNIT_KEYS = { move: 'm', stop: 's', follow: 'o', returnHome: 'h', selectSimilar: 'q', query: 'c' } as const;
+export const COMBAT_KEYS = { attack: 'a', fight: 'f', fightMode: 'd', burrow: 'b', release: 'r', forge: 'g' } as const;
+export const STANCE_KEYS: Record<Stance, string> = { fireAtWill: 'l', whenAttacked: 'w', dontAttack: 'k' };
+export const STRENGTH_KEYS: Record<Strength, string> = { 1: 'n', 2: 'x', 3: 'u' };
+export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'i', veil: 'y', cloak: 'v', fireball: 'e' };
+export const WORKER_KEYS = { gatherGold: 'g', gatherWood: 'w', assist: 'i', repair: 'r' } as const;
+export const BUILD_TAB_KEYS = ['z', 'x', 'v'] as const;
+
+export const BUILD_KEYS: Record<BuildingKind, string> = {
+  // Basic (z)
+  main: 't',
+  farm: 'f',
+  barracks: 'b',
+  lumberMill: 'l',
+  // Tech (x)
+  blacksmith: 'b',
+  workshop: 'k',
+  manaFountain: 'a',
+  futuristicTech: 't',
+  // Defense (v)
+  scoutTower: 't',
+  archerTower: 'a',
+  wall: 'l',
+  gate: 'e',
+  // Upgrades (fallback entries to satisfy Record)
+  fortress: 'f',
+  castle: 'a',
+  cannonTower: 'c',
+};
+
+export const BUILDING_ACTION_KEYS = { rally: 'r', clearRally: 'l' } as const;
+
+export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKind, string>>>> = {
+  main: { worker: 'w', messenger: 'm', minicommander: 'c', fortress: 'f' },
+  fortress: { worker: 'w', messenger: 'm', minicommander: 'c', castle: 'a' },
+  castle: { worker: 'w', messenger: 'm', minicommander: 'c' },
+  barracks: { swordsman: 's', spearman: 'e', archer: 'a', cavalry: 'c', scout: 'o', giant: 'g', spy: 'y' },
+  workshop: { catapult: 'c', flyingWagon: 'f', mole: 'm', decoy: 'd' },
+  manaFountain: { sorcerer: 'o' },
+  blacksmith: { weapons: 'w', armor: 'a' },
+  archerTower: { cannonTower: 'c' },
+};
+
+export function productKey(building: BuildingKind, product: ProductKind): string | undefined {
+  return PRODUCT_KEYS[building]?.[product];
+}

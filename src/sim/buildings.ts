@@ -1,9 +1,9 @@
 // Rakennukset: työmaan aloitus, valmistuminen, tuhoutuminen ja joukkojen kouluttaminen.
-import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMain, isMainUpgrade, satisfiesBuilding, trainInfo, type Cost } from './data';
+import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMain, isMainUpgrade, satisfiesBuilding, trainInfo, type Cost } from './data';
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
-import { T, TPS, inMap, mapSizeOf, type BuildingKind, type PlaceResult, type PlayerId, type ProductKind, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
+import { T, TPS, inMap, mapSizeOf, type BuildingKind, type PlaceResult, type PlayerId, type ProductKind, type RallyPoint, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
 import { isTrainable, layerOf } from './units';
 import { refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
 
@@ -195,6 +195,26 @@ export function cancelTrain(w: World, owner: PlayerId, buildingId: number, index
   const [q] = b.queue.splice(index, 1);
   p.gold += q.cost.gold;
   p.wood += q.cost.wood;
+}
+
+/** Asettaa tai poistaa rakennuksen kokoontumispisteen. Palauttaa true, jos muutos onnistui. */
+export function setRally(w: World, owner: PlayerId, buildingId: number, rally: RallyPoint | null): boolean {
+  const b = w.buildings.find((o) => o.id === buildingId && o.owner === owner && o.hp > 0);
+  if (!b || !canRally(b.kind)) return false;
+  if (rally === null) {
+    b.rally = null;
+    return true;
+  }
+  if (!Number.isFinite(rally.at.x) || !Number.isFinite(rally.at.y)) return false;
+  const max = w.mapSize - 0.5;
+  b.rally = {
+    kind: rally.kind,
+    at: { x: Math.max(0.5, Math.min(max, rally.at.x)), y: Math.max(0.5, Math.min(max, rally.at.y)) },
+    ...(rally.resource !== undefined ? { resource: rally.resource } : {}),
+    ...(rally.buildingId !== undefined ? { buildingId: rally.buildingId } : {}),
+    ...(rally.targetId !== undefined ? { targetId: rally.targetId } : {}),
+  };
+  return true;
 }
 
 /** Vie jonoja eteenpäin. Palauttaa tällä askeleella valmistuneet joukot ja rakennukset, joista ne tulevat. */

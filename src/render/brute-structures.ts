@@ -569,3 +569,85 @@ export function drawBruteFarm(c: Ctx, st: Style, stage: Stage): void {
   bar(p, look, [94, 236], [236, 218], 3.4, LOG_DARK);
   if (st.enemy) raggedBanner(p, st, 152, 56, 38, 0.65);
 }
+
+// ---- Bruten kokoontumislippu ---- (laatikko 112 x 128, tangon juuri 34, 116)
+
+const RALLY_INK = '#2a1d12';
+
+/** Bruten kokoontumislippu: karkea hirsisalko, rautapannat, sarvipää ja kallo (.pole) sekä repaleinen sotalippu (.cloth). */
+export function drawBruteRallyFlag(c: Ctx, part: 'pole' | 'cloth'): void {
+  if (part === 'cloth') {
+    const p = new Pen(c, 722, RALLY_INK, 0.62);
+    const cloth: Pt[] = [
+      [34, 32],
+      [54, 35],
+      [71, 30],
+      [81, 35.5],
+      [103, 31],
+      [92, 41],
+      [105, 48],
+      [88, 54],
+      [99, 64],
+      [82, 62],
+      [74, 74],
+      [63, 64],
+      [53, 73],
+      [44, 65],
+      [34, 69],
+    ];
+    p.within(cloth, '#f0ece4', 3.2, () => {
+      // Laskosvarjot ja vaalea harja
+      p.shape([[56, 27], [73, 25], [70, 76], [53, 76]], '#c6bfb4', 0, RALLY_INK, 0.2);
+      p.shape([[34, 60], [56, 58], [84, 57], [105, 62], [105, 76], [34, 76]], 'rgba(42,29,18,.16)', 0, RALLY_INK, 0.2);
+      p.shape([[40, 27], [53, 27], [51, 70], [38, 70]], 'rgba(255,255,255,.42)', 0, RALLY_INK, 0.2);
+      p.shape([[75, 28], [89, 27], [86, 66], [73, 66]], 'rgba(255,255,255,.28)', 0, RALLY_INK, 0.2);
+      // Sotamaalauksen kynsijäljet (vaaleat, värjäytyvät joukkueen värin mukaan kirkkaiksi)
+      p.line([[45, 42], [58, 57]], 3.2, '#ffffff', 0.15);
+      p.line([[53, 39], [66, 55]], 3.2, '#ffffff', 0.15);
+      p.line([[61, 41], [72, 54]], 2.8, '#ffffff', 0.15);
+      // Repeämien varjoviivat
+      p.line([[85, 40], [93, 41]], 1.6, 'rgba(42,29,18,.42)', 0.1);
+      p.line([[80, 54], [89, 54]], 1.6, 'rgba(42,29,18,.42)', 0.1);
+    }, 0.22, RALLY_INK);
+    return;
+  }
+
+  const p = new Pen(c, 721, RALLY_INK, 0.62);
+  shade(c, 37, 117, 27, 8, 0.36);
+  // Kivikiila ja maakumpu tangon tyvessä
+  p.shape([[25, 118], [28, 112], [40, 112], [43, 118]], '#6e6459', 2.2, RALLY_INK, 0.25);
+  // Muhkurainen tumma puusalko
+  const pole: Pt[] = [[34, 116], [32.5, 86], [35.5, 56], [34, 24]];
+  p.line(pole, 9.6, RALLY_INK, 0.35);
+  p.line(pole, 5.4, LOG_DARK, 0.35);
+  p.line([[32.8, 113], [31.5, 86], [34.2, 56], [33, 27]], 1.8, LOG, 0.35);
+  // Oksantynkä
+  p.shape([[31, 85], [24, 78], [31, 79]], LOG_DARK, 2.0, RALLY_INK, 0.15);
+  // Niitatut rautapannat tangossa
+  for (const [bx, by] of [[33.4, 104], [34.2, 70], [34.6, 33]] as Pt[]) {
+    p.line([[bx - 5.2, by], [bx + 5.2, by]], 6.6, RALLY_INK, 0);
+    p.line([[bx - 4.6, by], [bx + 4.6, by]], 3.6, IRON, 0);
+    p.oval(bx - 2, by, 1.3, 1.3, IRON_LIGHT);
+    p.oval(bx + 2, by, 1.3, 1.3, IRON_LIGHT);
+  }
+  // Poikkipuu ja sarvet
+  p.line([[18, 28], [34, 26], [50, 28]], 7.2, RALLY_INK, 0.2);
+  p.line([[18, 28], [34, 26], [50, 28]], 3.6, LOG, 0.2);
+  // Nahkasidonta ristissä
+  p.line([[28, 32], [40, 23]], 3.2, HIDE, 0.1);
+  p.line([[40, 32], [28, 23]], 3.2, HIDE, 0.1);
+  // Rautakiinnikkeet ja ylös kaartuvat sarvet
+  p.line([[21, 24], [21, 31]], 3.4, IRON, 0);
+  p.line([[47, 24], [47, 31]], 3.4, IRON, 0);
+  p.shape([[20, 30], [11, 25], [8, 13], [14, 20], [21, 25]], BONE, 2.2, RALLY_INK, 0.5);
+  p.shape([[48, 30], [57, 25], [60, 13], [54, 20], [47, 25]], BONE, 2.2, RALLY_INK, 0.5);
+  // Rautapiikki ja kallo huipulla
+  p.shape([[32, 9], [34, 3], [36, 9]], IRON_LIGHT, 1.8, RALLY_INK, 0.1);
+  p.shape([[26, 14], [28, 8], [40, 8], [42, 14], [39, 20], [38, 25], [30, 25], [29, 20]], BONE, 2.4, RALLY_INK, 0.45);
+  p.shape([[35, 9], [41, 14], [38, 23], [35, 23]], '#d8caa6', 0, RALLY_INK, 0.2);
+  p.oval(31, 15, 2.2, 2.6, RALLY_INK);
+  p.oval(37, 15, 2.2, 2.6, RALLY_INK);
+  p.shape([[33.2, 19.5], [34, 17.5], [34.8, 19.5]], RALLY_INK, 0);
+  for (const tx of [32, 34, 36]) p.line([[tx, 22], [tx, 25]], 1.4, RALLY_INK, 0);
+  p.line([[29, 25.5], [39, 25.5]], 3.2, IRON, 0);
+}

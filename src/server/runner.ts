@@ -176,6 +176,7 @@ export class Runner {
         case 'cmd': g.command(m.spec); break;
         case 'train': g.train(m.buildingId, m.kind); break;
         case 'cancelTrain': g.cancelTrain(m.buildingId, m.index); break;
+        case 'rally': g.setRally(m.buildingId, m.rally); break;
         case 'release': g.release(m.unitId); break;
         case 'donate': g.donate(m.what); break;
         case 'forgeSketch':

@@ -8,7 +8,7 @@ import { cap, KIND_NAMES, SPELL_NAMES } from './names';
 
 // ---- Loitsut ----
 export const SPELL_ORDER: readonly SpellKind[] = ['mindControl', 'veil', 'cloak', 'fireball'];
-export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'T', veil: 'Y', cloak: 'U', fireball: 'I' };
+export { SPELL_KEYS } from './hotkeys';
 const isCheap = (k: UnitKind): boolean => k === 'scout' || k === 'messenger';
 export function spellCost(spell: SpellKind, target: UnitKind): { mana: number; seconds: number } {
   const s = SPELLS[spell];

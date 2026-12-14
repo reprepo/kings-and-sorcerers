@@ -320,25 +320,25 @@ export const onOffLabel = (on: boolean, lang: Lang = currentLang): string =>
   (on ? tr('On', 'Päällä', lang) : tr('Off', 'Pois', lang));
 
 export const STANCE_LABELS_EN: Record<Stance, { label: string; key: string; help: string }> = {
-  fireAtWill: { label: 'Fire at will', key: 'V', help: 'Attacks any nearby enemy and helps nearby allies.' },
-  whenAttacked: { label: 'Attack when attacked', key: 'B', help: 'Only fights back against attackers.' },
-  dontAttack: { label: "Don't attack", key: 'N', help: 'Does not fight.' },
+  fireAtWill: { label: 'Fire at will', key: 'L', help: 'Attacks any nearby enemy and helps nearby allies.' },
+  whenAttacked: { label: 'Attack when attacked', key: 'W', help: 'Only fights back against attackers.' },
+  dontAttack: { label: "Don't attack", key: 'K', help: 'Does not fight.' },
 };
 export const STANCE_LABELS_FI: Record<Stance, { label: string; key: string; help: string }> = {
-  fireAtWill: { label: 'Hyökkää vapaasti', key: 'V', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
-  whenAttacked: { label: 'Puolustaudu', key: 'B', help: 'Lyö takaisin vain sitä, joka löi.' },
-  dontAttack: { label: 'Älä hyökkää', key: 'N', help: 'Ei taistele.' },
+  fireAtWill: { label: 'Hyökkää vapaasti', key: 'L', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
+  whenAttacked: { label: 'Puolustaudu', key: 'W', help: 'Lyö takaisin vain sitä, joka löi.' },
+  dontAttack: { label: 'Älä hyökkää', key: 'K', help: 'Ei taistele.' },
 };
 
 export const STRENGTH_LABELS_EN: Record<Strength, { label: string; key: string; help: string }> = {
-  1: { label: 'Normal', key: 'Z', help: 'Stance and fight mode can stop the unit on the way.' },
+  1: { label: 'Normal', key: 'N', help: 'Stance and fight mode can stop the unit on the way.' },
   2: { label: 'Strong', key: 'X', help: 'Only fight mode stops the unit on the way, not stance.' },
-  3: { label: 'Absolute', key: 'C', help: 'Never stops to fight on the way for any reason.' },
+  3: { label: 'Absolute', key: 'U', help: 'Never stops to fight on the way for any reason.' },
 };
 export const STRENGTH_LABELS_FI: Record<Strength, { label: string; key: string; help: string }> = {
-  1: { label: 'Normaali', key: 'Z', help: 'Käytöstila ja taistelutila pysäyttävät matkalla.' },
+  1: { label: 'Normaali', key: 'N', help: 'Käytöstila ja taistelutila pysäyttävät matkalla.' },
   2: { label: 'Voimakas', key: 'X', help: 'Vain taistelutila pysäyttää matkalla, käytöstila ei.' },
-  3: { label: 'Ehdoton', key: 'C', help: 'Ei pysähdy matkalla taistelemaan mistään syystä.' },
+  3: { label: 'Ehdoton', key: 'U', help: 'Ei pysähdy matkalla taistelemaan mistään syystä.' },
 };
 
 // ---- Verkkovirheet ----

@@ -1,6 +1,6 @@
 // Yksi askel totuutta ja sen jälkeen jokaisen pelaajan tiedon päivitys.
 import { freezeBelief, hearCourier, linkAllies, noteCourierDeparted, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
-import { removeDestroyed, stepConstruction, stepTraining } from './buildings';
+import { isDamaged, removeDestroyed, stepConstruction, stepTraining } from './buildings';
 import { emptyChart } from './chart';
 import { recordFallenSnowMarks, stepClimate, stepIceAndMarks } from './climate';
 import { fightStep, stepTowers } from './combat';
@@ -11,16 +11,16 @@ import { castStep, release, stepMagic } from './magic';
 import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep } from './messengers';
 import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings } from './movement';
 import { exitSpot } from './places';
-import { nextStep } from './orders';
+import { clampToMap, makeOrder, nextStep, receiveOrder } from './orders';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
 import { moleStep, stepSpies, stepTrails } from './special';
-import { TPS } from './types';
-import { STATS, sketches } from './units';
+import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
+import { STATS, isArmed, sketches } from './units';
 import { stepShots } from './weapons';
-import { fleeStep, nearestMine, workStep, type Crews } from './workers';
-import { addUnit, alliesOf, matchOver, resultFor, vec, type Courier, type Player, type Unit, type World } from './world';
+import { canAssignMine, fleeStep, mineAt, nearestMine, workStep, type Crews } from './workers';
+import { addUnit, alliesOf, matchOver, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
 const SKETCH_EVERY = 5;
@@ -157,15 +157,99 @@ function inform(w: World, p: Player, home: { unit: Unit; courier: Courier }[], o
   if (result === 'lost') say(w, b, { k: 'defeat' }, 'bad');
 }
 
-/** Koulutetut joukot tulevat rakennuksen viereen. Ne tuntevat omistajansa kartan. */
+const RALLY_WOOD_RADIUS = 5;
+
+/** Koulutetut joukot tulevat rakennuksen viereen. Ne tuntevat omistajansa kartan ja noudattavat mahdollista kokoontumispistettä. */
 function trainUnits(w: World): void {
   for (const { kind, from } of stepTraining(w)) {
     const b = w.players[from.owner].belief;
-    const u = addUnit(w, from.owner, kind, exitSpot(w, from), b ? planningMap(b).slice() : undefined);
+    const chart = b ? planningMap(b) : w.ground[w.players[from.owner].team];
+    const u = addUnit(w, from.owner, kind, exitSpot(w, from), b ? chart.slice() : undefined);
     stampBuildings(w, u);
     if (sketches(kind)) u.sketch = emptyChart(w.mapSize);
+    if (from.rally) {
+      applyRally(w, u, from, from.rally, chart);
+      continue;
+    }
     if (kind !== 'worker') continue;
     const mine = nearestMine(w, u);
     if (mine !== null) u.gather = { kind: 'gold', tile: mine };
+  }
+}
+
+function resolveGatherPoint(w: World, u: Unit, at: Vec, resource: 'gold' | 'wood' | undefined, chart: Uint8Array): Vec | null {
+  const N = w.mapSize;
+  const x = Math.floor(at.x), y = Math.floor(at.y);
+  if (!inMap(x, y, N)) return null;
+  const tile = idx(x, y, N);
+  if (chart[tile] === T.MINE && resource !== 'wood') {
+    const mine = mineAt(w, tile);
+    return mine !== null && canAssignMine(w, u, mine) === 'ok' ? at : null;
+  }
+  if (chart[tile] === T.FOREST && resource !== 'gold') return at;
+  if (resource === 'wood') {
+    let best: Vec | null = null, bestD = Infinity;
+    for (let dy = -RALLY_WOOD_RADIUS; dy <= RALLY_WOOD_RADIUS; dy++) {
+      for (let dx = -RALLY_WOOD_RADIUS; dx <= RALLY_WOOD_RADIUS; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (!inMap(nx, ny, N) || chart[idx(nx, ny, N)] !== T.FOREST) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bestD) { bestD = d; best = { x: nx + 0.5, y: ny + 0.5 }; }
+      }
+    }
+    return best;
+  }
+  return null;
+}
+
+function rallySpec(w: World, u: Unit, from: Building, rally: RallyPoint, chart: Uint8Array): CommandSpec {
+  const at = clampToMap(rally.at, w.mapSize);
+  const move = (): CommandSpec => ({ unitIds: [u.id], kind: 'move', points: [at], strength: 1 });
+  switch (rally.kind) {
+    case 'move':
+      return move();
+    case 'fight':
+      return isArmed(u.kind)
+        ? { unitIds: [u.id], kind: 'move', points: [at], strength: 1, fight: true }
+        : move();
+    case 'attack': {
+      if (!isArmed(u.kind)) return move();
+      const targetId = rally.targetId ?? rally.buildingId;
+      return {
+        unitIds: [u.id], kind: 'attack', points: [at], strength: 1,
+        ...(targetId !== undefined ? { targetId } : {}),
+      };
+    }
+    case 'gather': {
+      if (u.kind !== 'worker') return move();
+      const target = resolveGatherPoint(w, u, at, rally.resource, chart);
+      return target ? { unitIds: [u.id], kind: 'gather', points: [target], strength: 1 } : move();
+    }
+    case 'assist': {
+      if ((u.kind !== 'worker' && u.kind !== 'commander') || rally.buildingId === undefined) return move();
+      const site = w.buildings.find((o) => o.id === rally.buildingId && o.owner === from.owner && !o.done && o.hp > 0);
+      return site ? { unitIds: [u.id], kind: 'assist', points: [at], strength: 1, buildingId: site.id } : move();
+    }
+    case 'repair': {
+      if (u.kind !== 'worker' || rally.buildingId === undefined) return move();
+      const site = w.buildings.find((o) => o.id === rally.buildingId && o.owner === from.owner && isDamaged(o));
+      return site ? { unitIds: [u.id], kind: 'repair', points: [at], strength: 1, buildingId: site.id } : move();
+    }
+    case 'follow': {
+      if (rally.targetId === undefined || rally.targetId === u.id) return move();
+      const target = w.byId.get(rally.targetId);
+      if (!target || target.dead || target.team !== u.team) return move();
+      return { unitIds: [u.id], kind: 'follow', points: [vec(target)], strength: 1, targetId: target.id };
+    }
+  }
+}
+
+function applyRally(w: World, u: Unit, from: Building, rally: RallyPoint, chart: Uint8Array): void {
+  const spec = rallySpec(w, u, from, rally, chart);
+  const order = makeOrder(w, from.owner, spec, [u], chart);
+  if (order.steps.length > 0) receiveOrder(w, u, order);
+  if (spec.kind !== 'move' && !u.active && !u.followId && !u.build && !u.gather) {
+    const fallback = makeOrder(w, from.owner, { unitIds: [u.id], kind: 'move', points: [clampToMap(rally.at, w.mapSize)], strength: 1 }, [u], chart);
+    if (fallback.steps.length > 0) receiveOrder(w, u, fallback);
   }
 }

@@ -4,8 +4,9 @@ import { BUILDINGS, CATAPULT_TREE_HITS } from '../sim/data';
 import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
-import { button, h, setAttr, setText, show } from './dom';
+import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
+import { BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, QUICK_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture } from './icons';
 import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
 import { HIDDEN_TEXT } from './magic';
@@ -33,11 +34,12 @@ const MORE: Partial<Record<UnitKind, string>> = localizedRecord(
   { scout: ' Piirros siirtyy kartallesi, kun tiedustelija palaa päärakennuksen luo.' },
 );
 
-export type Aim = null | 'move' | 'attack' | 'fight';
+export type Aim = null | 'move' | 'attack' | 'fight' | 'follow' | 'rally';
 
 export interface PanelActions extends BuildingActions, MagicActions {
   order(intent: Intent): void;
-  aim(mode: 'move' | 'attack' | 'fight'): void;
+  aim(mode: 'move' | 'attack' | 'fight' | 'follow'): void;
+  selectSimilar(): void;
   strength(s: Strength): void;
   toggleFight(): void;
   toggleReturn(): void;
@@ -137,7 +139,7 @@ export class Panel {
   private fightState = h('span', { class: 'arvo' });
   private strength = new Map<Strength, HTMLButtonElement>();
   private strengthHelp = h('p', { class: 'selitys' });
-  private aims: Record<'move' | 'attack' | 'fight', HTMLButtonElement>;
+  private aims: Record<'move' | 'attack' | 'fight' | 'follow', HTMLButtonElement>;
   private queryBtn: HTMLButtonElement;
   private gathers: HTMLButtonElement[];
   private assistRow: HTMLElement;
@@ -171,31 +173,40 @@ export class Panel {
   constructor(faction: Faction, act: PanelActions, initialTab = 0) {
     this.tab = initialTab;
     this.aims = {
-      move: button(tr('Move', 'Liiku'), () => act.aim('move'), { key: 'M', help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
-      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), { key: 'A', help: tr('Then click an area on the map. Units will attack everyone there.', 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun.') }),
-      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { key: 'F', help: tr('Then click a destination on the map. Units move there with fight mode enabled.', 'Klikkaa sitten kartalta määränpää. Joukko liikkuu sinne, ja sen taistelutila menee päälle.') }),
+      move: button(tr('Move', 'Liiku'), () => act.aim('move'), { key: UNIT_KEYS.move, help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
+      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), { key: COMBAT_KEYS.attack, help: tr('Then click an area on the map. Units will attack everyone there.', 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun.') }),
+      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Units move there with fight mode enabled.', 'Klikkaa sitten kartalta määränpää. Joukko liikkuu sinne, ja sen taistelutila menee päälle.') }),
+      follow: button(tr('Follow', 'Seuraa'), () => act.aim('follow'), { key: UNIT_KEYS.follow, help: tr('Then click a friendly or allied unit to follow. Right-clicking a friendly unit does this directly.', 'Klikkaa sitten omaa tai liittolaisen joukkoa, jota seurataan. Oikea klikkaus joukkoon tekee saman suoraan.') }),
     };
-    const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: 'S', help: tr('Stops the unit.', 'Joukko pysähtyy.') });
-    this.queryBtn = button(tr('Check status', 'Kysy tilanne'), () => act.order({ type: 'query' }), { key: 'Q', help: tr('A messenger visits distant units and reports their position and health.', 'Viestinviejä käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.') });
+    const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: UNIT_KEYS.stop, help: tr('Stops the unit.', 'Joukko pysähtyy.') });
+    const selectSimilar = button(tr('Select similar', 'Valitse samanlaiset'), () => act.selectSimilar(), {
+      key: UNIT_KEYS.selectSimilar,
+      help: tr('Selects all visible units of the same kind on screen. Double-clicking a unit does the same.', 'Valitsee kaikki ruudulla näkyvät samanlaiset joukot. Joukon tuplaklikkaus tekee saman.'),
+    });
+    this.queryBtn = button(tr('Check status', 'Kysy tilanne'), () => act.order({ type: 'query' }), { key: UNIT_KEYS.query, help: tr('A messenger visits distant units and reports their position and health.', 'Viestinviejä käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.') });
     this.gathers = [
-      button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { help: tr('Workers head to the nearest gold mine. Right-click another mine to choose it.', 'Työläiset menevät lähimmälle kaivokselle. Toisen kaivoksen voit valita klikkaamalla sitä hiiren oikealla.') }),
-      button(tr('Gather wood', 'Hae puuta'), () => act.gather('wood'), { help: tr('Workers head to the nearest forest. Right-click another forest to choose it.', 'Työläiset menevät lähimpään metsään. Toisen metsän voit valita klikkaamalla sitä hiiren oikealla.') }),
+      button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { key: WORKER_KEYS.gatherGold, help: tr('Workers head to the nearest gold mine. Right-click another mine to choose it.', 'Työläiset menevät lähimmälle kaivokselle. Toisen kaivoksen voit valita klikkaamalla sitä hiiren oikealla.') }),
+      button(tr('Gather wood', 'Hae puuta'), () => act.gather('wood'), { key: WORKER_KEYS.gatherWood, help: tr('Workers head to the nearest forest. Right-click another forest to choose it.', 'Työläiset menevät lähimpään metsään. Toisen metsän voit valita klikkaamalla sitä hiiren oikealla.') }),
     ];
-    this.assistBtn = button(tr('Help build', 'Auta rakentamaan'), () => act.assist(), { help: tr('Goes to the nearest construction site. You can also right-click a site.', 'Menee lähimmälle keskeneräiselle rakennukselle. Voit myös klikata työmaata hiiren oikealla.') });
-    this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { key: 'K', help: tr('Then click a damaged friendly building. Cost depends on damage. Right-clicking does this directly.', 'Klikkaa sitten vaurioitunutta omaa rakennusta. Hinta riippuu vauriosta. Oikea klikkaus rakennukseen tekee saman suoraan.') });
+    this.assistBtn = button(tr('Help build', 'Auta rakentamaan'), () => act.assist(), { key: WORKER_KEYS.assist, help: tr('Goes to the nearest construction site. You can also right-click a site.', 'Menee lähimmälle keskeneräiselle rakennukselle. Voit myös klikata työmaata hiiren oikealla.') });
+    this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { key: WORKER_KEYS.repair, help: tr('Then click a damaged friendly building. Cost depends on damage. Right-clicking does this directly.', 'Klikkaa sitten vaurioitunutta omaa rakennusta. Hinta riippuu vauriosta. Oikea klikkaus rakennukseen tekee saman suoraan.') });
     this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
     this.magic = new MagicPanel(faction, act);
     this.home = button(tr('Return home when done', 'Palaa kotiin, kun valmis'), () => act.toggleReturn(), {
-      key: 'H', cls: 'valinta koti', help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.'),
+      key: UNIT_KEYS.returnHome, cls: 'valinta koti', help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.'),
     });
     this.home.append(this.homeState);
-    this.burrow = button('', () => act.toggleBurrow(), { help: tr('Underground, M.O.L.E travels beneath units, buildings, and walls. Switching takes 1 second.', 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.') });
+    this.burrow = button('', () => act.toggleBurrow(), { key: COMBAT_KEYS.burrow, help: tr('Underground, M.O.L.E travels beneath units, buildings, and walls. Switching takes 1 second.', 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.') });
     this.burrow.append(this.burrowState);
     const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
-      h('div', {}, ...Object.values(this.aims), ...this.gathers), h('div', {}, stop, this.home), h('div', {}, this.burrow), this.assistRow);
+      h('div', {}, this.aims.move, this.aims.attack, this.aims.fight, ...this.gathers),
+      h('div', {}, this.aims.follow, stop, selectSimilar),
+      h('div', {}, this.home),
+      h('div', {}, this.burrow),
+      this.assistRow);
     this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
-      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction) }])), (k) => act.build(k));
-    this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => { this.tab = i; if (this.last) this.updateBuild(this.last); }, { cls: 'valinta' }));
+      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k));
+    this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => this.setTab(i), { key: BUILD_TAB_KEYS[i], cls: 'valinta' }));
     this.tabRow = h('div', { class: 'ryhma valilehdet', role: 'group', 'aria-label': tr('Building categories', 'Rakennusten ryhmät') }, ...this.tabs);
     this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': tr('Build', 'Rakenna') },
       h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow), this.shop.el, this.shop.detail);
@@ -213,19 +224,19 @@ export class Panel {
     const stances = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Stance', 'Käytöstila') });
     for (const s of STANCES) {
       const note = h('small');
-      const el = button(STANCE_UI[s].label, () => act.order({ type: 'stance', stance: s }), { ...STANCE_UI[s], cls: 'valinta' });
+      const el = button(STANCE_UI[s].label, () => act.order({ type: 'stance', stance: s }), { ...STANCE_UI[s], key: STANCE_KEYS[s], cls: 'valinta' });
       el.append(note);
       this.stance.set(s, { el, note });
       stances.append(el);
     }
     this.fight = button(tr('Fight mode', 'Taistelutila'), () => act.toggleFight(), {
-      key: 'G', cls: 'valinta fight', help: tr('When fight mode is on, the unit always stops to fight regardless of stance.', 'Kun taistelutila on päällä, joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.'),
+      key: COMBAT_KEYS.fightMode, cls: 'valinta fight', help: tr('When fight mode is on, the unit always stops to fight regardless of stance.', 'Kun taistelutila on päällä, joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.'),
     });
     this.fight.append(this.fightState);
 
     const strengths = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Next order strength', 'Seuraavan käskyn voimakkuus') });
     for (const s of STRENGTHS) {
-      const el = button(STRENGTH_UI[s].label, () => act.strength(s), { ...STRENGTH_UI[s], cls: 'valinta' });
+      const el = button(STRENGTH_UI[s].label, () => act.strength(s), { ...STRENGTH_UI[s], key: STRENGTH_KEYS[s], cls: 'valinta' });
       this.strength.set(s, el);
       strengths.append(el);
     }
@@ -240,20 +251,26 @@ export class Panel {
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
-    this.soldierBtn = button(tr('All soldiers', 'Kaikki sotilaat'), () => act.soldiers(), { help: tr('Selects all combat units, including distant ones. Excludes commanders.', 'Valitsee kaikki taistelevat joukot, myös kaukaiset. Komentajat eivät tule mukaan.') });
-    this.scoutBtn = button(tr('Idle scout', 'Vapaa tiedustelija'), () => act.idleScout(), { key: 'E', help: tr('Cycles through idle scouts.', 'Valitsee vuorotellen tiedustelijat, joilla ei ole tehtävää.') });
-    this.workerBtn = button(tr('Idle worker', 'Vapaa työläinen'), () => act.idleWorker(), { key: 'R', help: tr('Cycles through idle workers.', 'Valitsee vuorotellen työläiset, joilla ei ole työtä.') });
+    this.soldierBtn = button(tr('All soldiers', 'Kaikki sotilaat'), () => act.soldiers(), { key: QUICK_KEYS.soldiers, help: tr('Selects all combat units, including distant ones. Excludes commanders.', 'Valitsee kaikki taistelevat joukot, myös kaukaiset. Komentajat eivät tule mukaan.') });
+    this.scoutBtn = button(tr('Idle scout', 'Vapaa tiedustelija'), () => act.idleScout(), { key: QUICK_KEYS.idleScout, help: tr('Cycles through idle scouts.', 'Valitsee vuorotellen tiedustelijat, joilla ei ole tehtävää.') });
+    this.workerBtn = button(tr('Idle worker', 'Vapaa työläinen'), () => act.idleWorker(), { key: QUICK_KEYS.idleWorker, help: tr('Cycles through idle workers.', 'Valitsee vuorotellen työläiset, joilla ei ole työtä.') });
     this.workerBtn.append(this.workerCount);
-    this.leaderBtn = button(tr('Commanders', 'Komentajat'), () => act.leaders(), { help: tr('Cycles through the king and commanders and centers on them.', 'Valitsee vuorotellen kuninkaan ja komentajat ja näyttää heidät kartalla.') });
+    this.leaderBtn = button(tr('Commanders', 'Komentajat'), () => act.leaders(), { key: QUICK_KEYS.commanders, help: tr('Cycles through the king and commanders and centers on them.', 'Valitsee vuorotellen kuninkaan ja komentajat ja näyttää heidät kartalla.') });
     this.building = new BuildingPanel(faction, act);
     this.mine = new MinePanel();
     this.el = h('div', { class: 'kulma' }, this.box, this.building.el, this.mine.el,
       this.quick = h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': tr('Select units', 'Valitse joukot') },
-        button(tr('King', 'Kuningas'), () => act.commander(), { key: 'W', help: tr('Selects the king. Click again to center on them.', 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.') }),
+        button(tr('King', 'Kuningas'), () => act.commander(), { key: QUICK_KEYS.king, help: tr('Selects the king. Click again to center on them.', 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.') }),
         this.leaderBtn, this.soldierBtn, this.workerBtn, this.scoutBtn));
   }
 
   get currentTab(): number { return this.tab; }
+
+  setTab(index: number): void {
+    if (index < 0 || index >= BUILD_GROUPS.length) return;
+    this.tab = index;
+    if (this.last) this.updateBuild(this.last);
+  }
 
   /** Muokkaustilan työkalut paneelin tilalle. null palauttaa paneelin. */
   setEditor(el: HTMLElement | null): void {
@@ -353,7 +370,7 @@ export class Panel {
         : `Weapons level ${state.upgrades.weapons}, armor level ${state.upgrades.armor}`);
     }
     show(this.burrow.parentElement!, s.burrow.of > 0);
-    setText(this.burrow.firstElementChild!, state.burrowNext ? tr('Burrow underground', 'Kaivaudu maan alle') : tr('Surface', 'Nouse pintaan'));
+    setButtonLabel(this.burrow, state.burrowNext ? tr('Burrow underground', 'Kaivaudu maan alle') : tr('Surface', 'Nouse pintaan'), COMBAT_KEYS.burrow);
     const down = s.burrow.onWayOn + s.burrow.onWayOff;
     this.burrow.classList.toggle('tulossa', down > 0);
     setText(this.burrowState, down
@@ -371,10 +388,10 @@ export class Panel {
       : hasGround
         ? tr('Then click an area on the map. Units attack the area, and splash units fire at the chosen spot. Shortcut A.', 'Klikkaa sitten kartalta alue. Joukot hyökkäävät alueelle, ja aluevahinkojoukot ampuvat valittuun kohtaan. Pikanäppäin A.')
         : tr('Then click an area on the map. Units will attack everyone there. Shortcut A.', 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun. Pikanäppäin A.');
-    setText(this.aims.attack.firstElementChild!, attackLabel);
+    setButtonLabel(this.aims.attack, attackLabel, COMBAT_KEYS.attack);
     setAttr(this.aims.attack, 'title', attackTitle);
     for (const [k, b] of Object.entries(this.aims)) {
-      show(b, k === 'move' || fighters);
+      show(b, k === 'move' || k === 'follow' || fighters);
       setAttr(b, 'aria-pressed', String(aim === k));
     }
     for (const b of this.gathers) show(b, gather);

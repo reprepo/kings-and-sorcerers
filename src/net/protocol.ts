@@ -4,7 +4,7 @@ import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
 import {
   MAX_MAP_SIZE, T,
   type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapSizeKey, type ProductKind, type QueueStep,
-  type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
+  type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
 export const PROTOCOL_VERSION = 1;
@@ -82,6 +82,7 @@ export type GameMessage =
   | { t: 'cmd'; spec: CommandSpec }
   | { t: 'train'; buildingId: number; kind: ProductKind }
   | { t: 'cancelTrain'; buildingId: number; index: number }
+  | { t: 'rally'; buildingId: number; rally: RallyPoint | null }
   | { t: 'release'; unitId: number }
   | { t: 'donate'; what: 'gold' | 'wood' }
   | { t: 'openSketch'; unitId: number }
@@ -220,6 +221,19 @@ const mapEdit: Read<MapEdit> = (v) => {
   }
   return bad();
 };
+const rallyKind = oneOf<RallyKind>('move', 'attack', 'fight', 'gather', 'assist', 'repair', 'follow');
+const rallyPoint: Read<RallyPoint> = (v) => {
+  const o = record(v);
+  return {
+    kind: rallyKind(o.kind),
+    at: point(o.at),
+    ...optional<RallyPoint>(o, {
+      resource: oneOf<'gold' | 'wood'>('gold', 'wood'),
+      buildingId: id,
+      targetId: id,
+    }),
+  };
+};
 const letter: Read<Letter> = (v) => {
   const o = record(v);
   return {
@@ -266,6 +280,7 @@ function read(o: Raw): ClientMessage {
     case 'cmd': return { t: 'cmd', spec: commandSpec(o.spec) };
     case 'train': return { t: 'train', buildingId: id(o.buildingId), kind: product(o.kind) };
     case 'cancelTrain': return { t: 'cancelTrain', buildingId: id(o.buildingId), index: int(0, 100)(o.index) };
+    case 'rally': return { t: 'rally', buildingId: id(o.buildingId), rally: o.rally === null ? null : rallyPoint(o.rally) };
     case 'release': case 'openSketch': case 'openLetter': return { t: o.t, unitId: id(o.unitId) };
     case 'donate': return { t: 'donate', what: oneOf<'gold' | 'wood'>('gold', 'wood')(o.what) };
     case 'forgeSketch': return { t: 'forgeSketch', unitId: id(o.unitId), edits: list(mapEdit, LIMITS.edits)(o.edits) };

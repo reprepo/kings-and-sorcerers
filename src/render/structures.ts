@@ -1,7 +1,7 @@
 // Koodilla piirretyt rakennukset, niiden työmaat ja kultakaivos. Vain art.ts käyttää näitä.
 // Pajat ovat tiedostossa workshops.ts, tornit ja muurit tiedostossa towers.ts.
 import type { Faction } from '../sim/types';
-import { drawBruteBarracks, drawBruteCastle, drawBruteFarm, drawBruteFortress, drawBruteTownHall } from './brute-structures';
+import { drawBruteBarracks, drawBruteCastle, drawBruteFarm, drawBruteFortress, drawBruteRallyFlag, drawBruteTownHall } from './brute-structures';
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, rand, type Ctx, type Pt } from './pen';
 
@@ -658,4 +658,68 @@ export function drawWideRing(c: Ctx): void { // 384 x 288, valkoinen
   const p = new Pen(c, 405, '#ffffff', 1.3);
   p.oval(192, 144, 180, 130, 'rgba(255,255,255,.13)', 8, 'rgba(40,26,14,.5)');
   p.oval(192, 144, 180, 130, null, 4.6, '#ffffff');
+}
+
+// ---- Kokoontumislippu ---- (laatikko 112 x 128, tangon juuri 34, 116)
+
+const RALLY_INK = '#2a1d12';
+
+/** Faction-kohtainen kokoontumislippu. .cloth piirretään neutraalin vaaleana, jotta PixiJS:n tint värjää sen pelaajan värillä. */
+export function drawRallyFlag(c: Ctx, faction: Faction, part: 'pole' | 'cloth'): void {
+  if (faction === 'brute') { drawBruteRallyFlag(c, part); return; }
+  if (part === 'cloth') {
+    const p = new Pen(c, 712, RALLY_INK, 0.42);
+    const cloth: Pt[] = [
+      [34, 32],
+      [56, 28.5],
+      [81, 34.5],
+      [103, 30],
+      [87, 48.5],
+      [104, 65.5],
+      [80, 69],
+      [56, 63],
+      [34, 66.5],
+    ];
+    p.within(cloth, '#f5f2ea', 3.0, () => {
+      // Hienovaraiset aaltolaskokset
+      p.shape([[58, 24], [76, 24], [74, 74], [56, 74]], '#d6d1c6', 0, RALLY_INK, 0.2);
+      p.shape([[34, 59], [57, 56], [81, 62], [105, 59], [106, 72], [34, 72]], 'rgba(42,29,18,.12)', 0, RALLY_INK, 0.3);
+      p.shape([[41, 26], [55, 25], [53, 68], [39, 68]], 'rgba(255,255,255,.45)', 0, RALLY_INK, 0.2);
+      p.shape([[78, 28], [91, 27], [89, 68], [76, 68]], 'rgba(255,255,255,.32)', 0, RALLY_INK, 0.2);
+      // Heraldiset reunusraidat ja timanttitunnus
+      p.line([[36, 36.5], [56, 33.5], [81, 39], [97, 35.5]], 2.1, '#ffffff', 0.4);
+      p.line([[36, 62], [56, 58.5], [80, 64], [97, 61.5]], 2.1, '#ffffff', 0.4);
+      p.shape([[53, 40.5], [59.5, 48], [53, 55.5], [46.5, 48]], '#ffffff', 1.4, 'rgba(42,29,18,.38)', 0.08);
+      p.oval(53, 48, 2.1, 2.1, '#d8d2c6');
+    }, 0.38, RALLY_INK);
+    return;
+  }
+
+  const p = new Pen(c, 711, RALLY_INK, 0.42);
+  shade(c, 37, 117, 25, 7.5, 0.34);
+  // Teräksinen maakanta ja kultarengas
+  p.oval(34, 116, 6.2, 3.0, '#6a7480', 2.2, RALLY_INK);
+  p.oval(34, 112.5, 4.6, 2.2, '#e8b93a', 1.8, RALLY_INK);
+  // Suora kiillotettu puu-/terässalko
+  p.line([[34, 113], [34, 24]], 8.4, RALLY_INK, 0);
+  p.line([[34, 113], [34, 24]], 4.4, '#8f6538', 0);
+  p.line([[32.8, 111], [32.8, 26]], 1.4, '#e0be86', 0);
+  // Kultaiset kiinnityspannat ja renkaat lippukankaalle
+  for (const y of [33, 66]) {
+    p.line([[30.5, y], [37.5, y]], 5.2, RALLY_INK, 0);
+    p.line([[31, y], [37, y]], 2.6, '#f2c84b', 0);
+    p.oval(38.5, y + (y === 33 ? 2 : -2), 2.3, 2.3, '#f2c84b', 1.4, RALLY_INK);
+  }
+  // Koristeellinen kultainen poikkitanko ja pallopäät
+  p.line([[22, 26], [46, 26]], 6.4, RALLY_INK, 0);
+  p.line([[22, 26], [46, 26]], 3.0, '#f0c446', 0);
+  p.line([[23, 25.2], [45, 25.2]], 1.1, '#fff1a8', 0);
+  p.oval(21, 26, 3.2, 3.2, '#f0c446', 2.0, RALLY_INK);
+  p.oval(47, 26, 3.2, 3.2, '#f0c446', 2.0, RALLY_INK);
+  // Kultainen keihäänkärkihuippu
+  p.oval(34, 25.5, 4.4, 3.6, '#e5b234', 2.0, RALLY_INK);
+  p.shape([[26, 22], [30, 17], [34, 21], [38, 17], [42, 22], [34, 24]], '#e8b93a', 2.0, RALLY_INK, 0.35);
+  p.shape([[34, 5], [40.5, 16], [34, 23], [27.5, 16]], '#f4cb4e', 2.6, RALLY_INK, 0.12);
+  p.shape([[34, 6.5], [34, 21.5], [29, 16]], '#fff2b0', 0, RALLY_INK, 0.05);
+  p.line([[34, 8], [34, 21]], 1.2, '#b8851d', 0);
 }

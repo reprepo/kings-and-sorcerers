@@ -1,4 +1,5 @@
 // Hiiri ja näppäimistö: muuttaa tapahtumat ottelun toiminnoiksi.
+import { GLOBAL_KEYS } from './hotkeys';
 import type { Box } from './logic';
 import type { Match } from './match';
 
@@ -77,6 +78,12 @@ export class Input {
         } else if (m.isPicking) {
           m.pickAt(e.clientX, e.clientY, e.shiftKey);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        } else if (m.aim === 'rally') {
+          m.rallyAt(e.clientX, e.clientY);
+          this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        } else if (m.aim === 'follow') {
+          m.commandAt(e.clientX, e.clientY, 'follow', e.shiftKey);
+          this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
         } else if (m.canLineDrag(m.aim!)) {
           this.lineDrag = { button: 0, mode: m.aim!, x0: e.clientX, y0: e.clientY, active: false };
         } else {
@@ -89,6 +96,7 @@ export class Input {
       if (m.isDrawing) { m.stopDrawing(); return; } // ensin perutaan vain kesken oleva veto
       // Shiftin kanssa oikea klikkaus jatkaa jonoa, vaikka tähtäys olisi yhä päällä.
       if ((m.aim || m.isPlacing || m.isPicking) && !e.shiftKey) m.cancelAim();
+      else if (m.canSetRally()) m.rallyAt(e.clientX, e.clientY);
       else if (m.canLineDrag('smart')) this.lineDrag = { button: 2, mode: 'smart', x0: e.clientX, y0: e.clientY, active: false };
       else m.commandAt(e.clientX, e.clientY, 'smart', e.shiftKey);
     }
@@ -189,6 +197,17 @@ export class Input {
       e.preventDefault();
       return;
     }
+    if (e.key === 'F1' || e.key === 'F2' || e.key === 'F3' || e.key === 'F4' || e.key === 'F5') {
+      e.preventDefault();
+      if (!m.isMenuOpen && !m.isOver && !m.editor && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat) {
+        if (e.key === 'F1') m.selectCommander();
+        else if (e.key === 'F2') m.selectLeader();
+        else if (e.key === 'F3') m.selectSoldiers();
+        else if (e.key === 'F4') m.idleWorker();
+        else m.idleScout();
+      }
+      return;
+    }
     if (!m.isMenuOpen && !m.isOver && m.isPlacing) {
       if (e.key === 'Alt') { e.preventDefault(); return; }
       const k = e.key.toLowerCase();
@@ -229,34 +248,11 @@ export class Input {
       return;
     }
     if (e.ctrlKey || e.repeat) return;
-    switch (e.key.toLowerCase()) {
-      case 'm': m.setAim('move'); break;
-      case 'a': m.setAim('attack'); break;
-      case 'f': m.setAim('fight'); break;
-      case 's': m.order({ type: 'stop' }); break;
-      case 'q': m.order({ type: 'query' }); break;
-      case 'z': m.setStrength(1); break;
-      case 'x': m.setStrength(2); break;
-      case 'c': m.setStrength(3); break;
-      case 'v': m.order({ type: 'stance', stance: 'fireAtWill' }); break;
-      case 'b': m.order({ type: 'stance', stance: 'whenAttacked' }); break;
-      case 'n': m.order({ type: 'stance', stance: 'dontAttack' }); break;
-      case 'g': m.toggleFight(); break;
-      case 'e': m.idleScout(); break;
-      case 'r': m.idleWorker(); break;
-      case 'h': m.toggleReturn(); break;
-      case 'w': m.selectCommander(); break;
-      case 't': m.castAim('mindControl'); break;
-      case 'y': m.castAim('veil'); break;
-      case 'u': m.castAim('cloak'); break;
-      case 'i': m.castAim('fireball'); break;
-      case 'k': m.repairAim(); break;
-      case 'p': m.togglePause(); break;
-      case '+': m.stepSpeed(1); break;
-      case '-': m.stepSpeed(-1); break;
-      default: return;
-    }
-    e.preventDefault();
+    const k = e.key.toLowerCase();
+    if (k === GLOBAL_KEYS.pause) { m.togglePause(); e.preventDefault(); return; }
+    if (k === '+') { m.stepSpeed(1); e.preventDefault(); return; }
+    if (k === '-') { m.stepSpeed(-1); e.preventDefault(); return; }
+    if (m.handleKey(k, e.shiftKey)) e.preventDefault();
   };
 
   private isDouble(key: string): boolean {

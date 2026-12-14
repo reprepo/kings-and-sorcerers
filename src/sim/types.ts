@@ -86,6 +86,14 @@ export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
 export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
   | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
+export type RallyKind = 'move' | 'attack' | 'fight' | 'gather' | 'assist' | 'repair' | 'follow';
+export interface RallyPoint {
+  kind: RallyKind;
+  at: Vec;
+  resource?: 'gold' | 'wood';
+  buildingId?: number;
+  targetId?: number;
+}
 export type Job = 'gold' | 'wood' | 'build' | 'repair';
 /** veil = heikko näkymättömyys (scouteilta), cloak = vahva (kaikilta), fireball = tulipallo pisteeseen */
 export type SpellKind = 'mindControl' | 'veil' | 'cloak' | 'fireball';
@@ -243,6 +251,7 @@ export interface BuildingView {
   progress: number;                   // 0..1, 1 = valmis
   builders: number;                   // montako rakentaa juuri nyt
   queue: { kind: ProductKind; progress: number }[]; // ensimmäinen on työn alla
+  rally?: RallyPoint | null;
 }
 /** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
 export interface MineView {
@@ -410,6 +419,8 @@ export interface Game {
   canTrain(buildingId: number, kind: ProductKind): TrainResult;
   /** Peruu jonon kohdan ja palauttaa hinnan. */
   cancelTrain(buildingId: number, index: number): void;
+  /** Asettaa tai poistaa rakennuksen kokoontumispisteen. */
+  setRally(buildingId: number, rally: RallyPoint | null): void;
   /** Vapauttaa hallitun yksikön heti. */
   release(unitId: number): void;
   /** Lahjoittaa 100 kultaa tai puuta liittolaiselle, kun yhteys on auki. Palauttaa true, jos onnistui. */

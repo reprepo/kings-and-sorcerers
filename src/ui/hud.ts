@@ -6,9 +6,10 @@ import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type Faction, type GameView, type LogE
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { ClimateWidget } from './climate-hud';
-import { button, h, setAttr, setText, show } from './dom';
+import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
+import { GLOBAL_KEYS } from './hotkeys';
 import { icon, unitPicture } from './icons';
 import { formatTime } from './logic';
 import { FACTION_HELP, FACTION_NAMES } from './names';
@@ -192,7 +193,7 @@ export class Hud {
 
   constructor(private act: HudActions) {
     this.lastAudio = { ...act.audio };
-    this.pauseBtn = button('', () => act.pause(), { key: 'P' });
+    this.pauseBtn = button('', () => act.pause(), { key: GLOBAL_KEYS.pause });
     this.quitBtn = button('', () => act.quit(), { cls: 'lopeta-nappi' });
     show(this.quitBtn, false);
     this.pausedResumeBtn = button('', () => act.pause());
@@ -212,8 +213,8 @@ export class Hud {
     const stock = (k: Lack): HTMLElement => h('span', { class: 'vara' }, icon(k), this.stocks[k]);
     this.stockEls = { gold: stock('gold'), wood: stock('wood'), food: stock('food') };
     this.varatBox = h('div', { class: 'varat', role: 'group' }, this.stockEls.gold, this.stockEls.wood, this.stockEls.food);
-    this.homeBtn = button('', () => act.home());
-    this.menuBtn = button('', () => act.menu(), { key: 'Esc' });
+    this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home });
+    this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu });
     this.top = h('header', { class: 'pergamentti ylapalkki' },
       this.factionControl.el, this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       this.homeBtn, this.menuBtn, this.quitBtn,
@@ -230,8 +231,8 @@ export class Hud {
 
   private applyStaticTexts(): void {
     const fi = getLang() === 'fi';
-    setText(this.pauseBtn.firstElementChild!, this.isPaused ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'));
-    setAttr(this.pauseBtn, 'title', `${tr('Shortcut', 'Pikanäppäin')} P.`);
+    setButtonLabel(this.pauseBtn, this.isPaused ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'), GLOBAL_KEYS.pause);
+    setAttr(this.pauseBtn, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${GLOBAL_KEYS.pause.toUpperCase()}.`);
     setText(this.quitBtn.firstElementChild!, tr('Quit', 'Lopeta'));
     setAttr(this.quitBtn, 'title', tr('Return to the main menu.', 'Palaa alkuvalikkoon.'));
     setText(this.pausedTitle, tr('Paused', 'Tauko'));
@@ -247,11 +248,11 @@ export class Hud {
     setAttr(this.stockEls.gold, 'title', tr('Gold', 'Kulta'));
     setAttr(this.stockEls.wood, 'title', tr('Wood', 'Puu'));
     setAttr(this.stockEls.food, 'title', tr('Food: used and maximum. Farms and main buildings add more.', 'Ruoka: käytössä ja enimmäismäärä. Maatila ja päärakennus tuovat lisää.'));
-    setText(this.homeBtn.firstElementChild!, tr('Home', 'Koti'));
+    setButtonLabel(this.homeBtn, tr('Home', 'Koti'), GLOBAL_KEYS.home);
     const spaceKey = tr('Space', 'Välilyönti');
-    setAttr(this.homeBtn, 'aria-keyshortcuts', spaceKey);
+    setAttr(this.homeBtn, 'aria-keyshortcuts', GLOBAL_KEYS.home);
     setAttr(this.homeBtn, 'title', `${tr('Centers on your main building.', 'Näyttää päärakennuksen kartalla.')} ${tr('Shortcut', 'Pikanäppäin')} ${spaceKey}.`);
-    setText(this.menuBtn.firstElementChild!, tr('Menu', 'Valikko'));
+    setButtonLabel(this.menuBtn, tr('Menu', 'Valikko'), GLOBAL_KEYS.menu);
     setAttr(this.menuBtn, 'title', `${tr('Shortcut', 'Pikanäppäin')} Esc.`);
     setText(this.skip.firstElementChild!, tr('Skip', 'Ohita'));
     setAttr(this.skip, 'title', tr('Shows the next goal.', 'Näyttää seuraavan tavoitteen.'));
@@ -415,7 +416,7 @@ export class Hud {
   }
   /** Tauko verkko-ottelussa: jäljellä olevat pyynnöt näkyvät napissa. */
   setPauseButton(label: string, enabled: boolean): void {
-    setText(this.pauseBtn.firstElementChild!, label);
+    setButtonLabel(this.pauseBtn, label, GLOBAL_KEYS.pause);
     setAttr(this.pauseBtn, 'aria-disabled', String(!enabled));
   }
   setSpeed(v: number): void { this.speed.set(v); }
@@ -424,7 +425,7 @@ export class Hud {
   setPaused(on: boolean): void {
     this.isPaused = on;
     setAttr(this.pauseBtn, 'aria-pressed', String(on));
-    setText(this.pauseBtn.firstElementChild!, on ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'));
+    setButtonLabel(this.pauseBtn, on ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'), GLOBAL_KEYS.pause);
     show(this.pausedSign, on);
   }
   /** Ohje siitä, mitä kartalta klikataan. null piilottaa sen. */

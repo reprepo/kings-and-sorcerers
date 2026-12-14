@@ -2,7 +2,8 @@
 import { getLang, tr } from '../i18n';
 import { FORGE, MANA, SPELLS } from '../sim/data';
 import type { Faction, OwnView, SpellKind, UnitKind, Vec } from '../sim/types';
-import { button, h, setAttr, setText, show } from './dom';
+import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
+import { COMBAT_KEYS, withKey } from './hotkeys';
 import { magicPicture, unitPicture } from './icons';
 import { canForge, commonLooks, decoyLooks, FORGE_LABEL, secondsLeft, SPELL_HELP, SPELL_KEYS, SPELL_ORDER, spellPrice, thrallHelp } from './magic';
 import { cap, KIND_NAMES, SPELL_NAMES } from './names';
@@ -33,10 +34,10 @@ class SpellBox {
       const note = h('small'), pic = magicPicture(s), drop = magicPicture('mana');
       const el = h('button', {
         type: 'button', class: 'loitsu', 'aria-keyshortcuts': SPELL_KEYS[s],
-        title: `${tr('Shortcut', 'Pikanäppäin')} ${SPELL_KEYS[s]}.`,
+        title: `${tr('Shortcut', 'Pikanäppäin')} ${SPELL_KEYS[s].toUpperCase()}.`,
         onclick: () => act.cast(s), onmouseenter: point, onfocus: point,
       },
-      ...(pic ? [pic] : []), h('span', { class: 'nimi' }, SPELL_NAMES[s]),
+      ...(pic ? [pic] : []), h('span', { class: 'nimi' }, withKey(SPELL_NAMES[s], SPELL_KEYS[s])),
       h('span', { class: 'manahinta', 'aria-label': fi ? `${spellPrice(s).replace('/', ' tai ')} manaa` : `${spellPrice(s).replace('/', ' or ')} mana` }, ...(drop ? [drop] : []), spellPrice(s)),
       note);
       this.buttons.set(s, { el, note });
@@ -86,11 +87,13 @@ class ThrallBox {
   private releaseBtn: HTMLButtonElement;
   constructor(act: MagicActions) {
     this.forgeBtn = button('', () => act.forge(), {
+      key: COMBAT_KEYS.forge,
       help: tr(`Sorcerer must be within ${FORGE.radius} tiles.`, `Velhon pitää olla enintään ${FORGE.radius} ruudun päässä.`),
     });
     const quill = magicPicture('quill');
     if (quill) this.forgeBtn.prepend(quill);
     this.releaseBtn = button(tr('Release', 'Vapauta'), () => act.release(), {
+      key: COMBAT_KEYS.release,
       help: tr('Ends control immediately. Scouts return home and messengers resume their trip.', 'Hallinta päättyy heti. Tiedustelija palaa kotiinsa ja viestinviejä jatkaa matkaansa.'),
     });
     this.el = h('div', { class: 'hallittu' }, this.text, this.help, h('div', { class: 'kaskyt' }, h('div', {}, this.forgeBtn, this.releaseBtn)));
@@ -113,8 +116,8 @@ class ThrallBox {
     // Kun mukana on omia joukkoja, ohje jää pois: painike kertoo saman ja paneeli mahtuu ruudulle.
     show(this.help, this.help.textContent !== '' && s.units.length === all.length);
     show(this.forgeBtn, !!target);
-    if (target) setText(this.forgeBtn.querySelector('.nimi')!, FORGE_LABEL[target.thrall.edit.what]);
-    setText(this.releaseBtn.firstElementChild!, one ? tr('Release', 'Vapauta') : tr('Release all', 'Vapauta kaikki'));
+    if (target) setButtonLabel(this.forgeBtn, FORGE_LABEL[target.thrall.edit.what], COMBAT_KEYS.forge);
+    setButtonLabel(this.releaseBtn, one ? tr('Release', 'Vapauta') : tr('Release all', 'Vapauta kaikki'), COMBAT_KEYS.release);
   }
 }
 

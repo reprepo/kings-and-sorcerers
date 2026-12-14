@@ -1,14 +1,14 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
 import { formatLieMsg } from '../i18n';
 import { buildingView, canPlace, commandUnits, donateResources, planFormation, planRoute, refresh, syncHoldings } from './belief';
-import { canTrain, cancelTrain, missingFor, train } from './buildings';
+import { canTrain, cancelTrain, missingFor, setRally, train } from './buildings';
 import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } from './deceit';
 import { lieEntriesOf } from './envoy';
 import { release } from './magic';
 import { createScenario, practice, type Scenario } from './scenario';
 import type { ClimateOptions } from './climate';
 import { stepScenario } from './sim';
-import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type Vec } from './types';
+import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type Vec } from './types';
 import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
@@ -123,6 +123,14 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       cancelTrain(w, me, buildingId, index);
       syncHoldings(w, b);
       cached = null;
+    },
+    setRally(buildingId: number, rally: RallyPoint | null): void {
+      if (match.over || spectating()) return;
+      if (setRally(w, me, buildingId, rally)) {
+        syncHoldings(w, b);
+        cached = null;
+        dirty();
+      }
     },
     release(unitId: number): void {
       const u = w.byId.get(unitId);

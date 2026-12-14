@@ -1,9 +1,10 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, QUEUE_MAX, isBuildingUpgrade } from '../sim/data';
+import { BUILDINGS, QUEUE_MAX, canRally, isBuildingUpgrade } from '../sim/data';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind } from '../sim/types';
-import { h, setAttr, setText, show } from './dom';
+import { button, h, setAttr, setText, show } from './dom';
 import { productInfo, productsOf, type Shortage } from './economy';
+import { BUILDING_ACTION_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
 import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productHelp, productName } from './names';
 import { Shop, type Offer, type Ware } from './shop';
@@ -11,12 +12,16 @@ import { Shop, type Offer, type Ware } from './shop';
 export interface BuildingActions {
   train(buildingId: number, kind: ProductKind): void;
   cancelTrain(buildingId: number, index: number): void;
+  rally(): void;
+  clearRally(): void;
 }
 /** Kaikki, mistä rakennuksen paneeli piirretään. */
 export interface BuildingState {
   building: BuildingView;
   town: Pick<GameView, 'buildings' | 'upgrades' | 'faction'>;
   problem(kind: ProductKind): Shortage | null;
+  rallying: boolean;
+  rallyLabel: string;
 }
 
 const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
@@ -51,6 +56,10 @@ export class BuildingPanel {
   private siteText = h('p', { class: 'tila' });
   private siteHelp = h('p', { class: 'selitys' });
   private siteBar = h('b');
+  private rallyBox: HTMLElement;
+  private rallyBtn: HTMLButtonElement;
+  private clearRallyBtn: HTMLButtonElement;
+  private rallyStatus = h('p', { class: 'tila' });
   private making = h('div', { class: 'koulutus' });
   private verb = h('h3');
   private shop: Shop<ProductKind>;
@@ -73,11 +82,29 @@ export class BuildingPanel {
       this.slots.push({ el, name, bar });
       queue.append(el);
     }
+    this.rallyBtn = button(tr('Rally point', 'Kokoontumispiste'), () => act.rally(), {
+      key: BUILDING_ACTION_KEYS.rally,
+      help: tr(
+        'Set where newly trained units go. You can also right-click the map directly while this building is selected.',
+        'Valitse minne uudet koulutetut joukot lähtevät. Voit myös klikata karttaa hiiren oikealla, kun rakennus on valittuna.',
+      ),
+    });
+    this.clearRallyBtn = button(tr('Clear rally', 'Nollaa lippu'), () => act.clearRally(), {
+      key: BUILDING_ACTION_KEYS.clearRally,
+      help: tr(
+        'Reset to default spawn next to the building. Right-clicking the building itself also resets it.',
+        'Palauttaa oletuskokoontumisen rakennuksen viereen. Oikea klikkaus rakennukseen itseensä nollaa myös lipun.',
+      ),
+    });
+    this.rallyBox = h('div', { class: 'kokoontuminen', role: 'group', 'aria-label': tr('Rally point', 'Kokoontumispiste'), hidden: true },
+      h('div', { class: 'kaskyt' }, h('div', {}, this.rallyBtn, this.clearRallyBtn)),
+      this.rallyStatus,
+    );
     this.making.append(this.verb, this.shop.el, this.shop.detail, this.queueTitle, queue);
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),
-      this.site, this.note, this.making);
+      this.site, this.note, this.rallyBox, this.making);
   }
 
   update(s: BuildingState | null): void {
@@ -104,6 +131,14 @@ export class BuildingPanel {
       'Valitse työläinen tai kuningas ja paina Auta rakentamaan. Voit myös klikata työmaata hiiren oikealla.',
     ));
 
+    const rallyable = canRally(b.kind);
+    show(this.rallyBox, rallyable);
+    if (rallyable) {
+      setAttr(this.rallyBtn, 'aria-pressed', String(s.rallying));
+      show(this.clearRallyBtn, b.rally != null);
+      setText(this.rallyStatus, s.rallyLabel);
+    }
+
     const kinds = productsOf(b.kind, s.town.faction);
     show(this.making, ready && kinds.length > 0);
     const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
@@ -121,6 +156,7 @@ export class BuildingPanel {
       const info = productInfo(s.town, k);
       return [k, {
         cost: info?.cost ?? { gold: 0, wood: 0 }, food: info?.food ?? 0, seconds: info?.seconds ?? 0, problem: s.problem(k),
+        key: productKey(b.kind, k),
         ...(isUpgrade(k) && info ? { name: `${productName(k)}, ${tr('lvl', 'taso')}\u00a0${info.level}` } : {}),
       }];
     })));

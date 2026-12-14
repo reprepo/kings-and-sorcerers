@@ -73,6 +73,9 @@ export const satisfiesBuilding = (have: BuildingKind, need: BuildingKind): boole
   have === need || (isMain(need) && mainTier(have) >= mainTier(need));
 export const isMainUpgrade = (k: ProductKind): k is 'fortress' | 'castle' => k === 'fortress' || k === 'castle';
 export const isBuildingUpgrade = (k: ProductKind): k is 'cannonTower' | 'fortress' | 'castle' => k === 'cannonTower' || isMainUpgrade(k);
+/** Voiko rakennus kouluttaa joukkoja ja käyttää kokoontumispistettä. */
+export const canRally = (kind: BuildingKind): boolean =>
+  BUILDINGS[kind].makes.some((k) => k in TRAINING);
 /** Rakennuksen kokonaishinta ja rakennusaika päivityksineen (korjaamista varten). */
 export function fullBuildingValue(kind: BuildingKind): { cost: Cost; seconds: number } {
   const sum = (a: { cost: Cost; seconds: number }, b: { cost: Cost; seconds: number }) =>

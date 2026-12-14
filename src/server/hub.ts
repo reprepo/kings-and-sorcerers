@@ -177,7 +177,7 @@ class Room {
       case 'resume': if (live && seat >= 0) this.runner!.resume(seat); return;
       case 'resign': if (live && seat >= 0) this.runner!.giveUp(seat, 'resign'); return;
       case 'spectate': if (live && seat >= 0) this.runner!.setSpectate(seat, m.mode, m.target); return;
-      case 'cmd': case 'train': case 'cancelTrain': case 'release': case 'donate': case 'openSketch': case 'forgeSketch': case 'openLetter': case 'forgeLetter':
+      case 'cmd': case 'train': case 'cancelTrain': case 'rally': case 'release': case 'donate': case 'openSketch': case 'forgeSketch': case 'openLetter': case 'forgeLetter':
         if (live && seat >= 0) this.runner!.receive(seat, m);
         return;
     }

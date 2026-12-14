@@ -53,6 +53,7 @@ export type ArtName =
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
   | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
+  | `flag.rally.${Faction}.${'pole' | 'cloth'}`
   | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'stamp.lie.en' | 'white' | 'shadow';
 export type GroundName = 'ground.parchment' | 'ground.grass' | 'ground.water';
 
@@ -192,6 +193,10 @@ def('smoke', 64, 64, 1, 32, 32, 1, (c) => s.drawPuff(c, true));
 def('dust', 64, 64, 1, 32, 32, 1, (c) => s.drawPuff(c, false));
 times(3, (i) => def(`flame.${i}`, 64, 80, 1, 32, 74, 0.8, (c) => s.drawFlame(c, i)));
 def('ring.building', 384, 288, 1, 192, 144, 1, s.drawWideRing);
+for (const f of FACTIONS) {
+  def(`flag.rally.${f}.pole`, 112, 128, 1.5, 34, 116, 1.25, (c) => s.drawRallyFlag(c, f, 'pole'));
+  def(`flag.rally.${f}.cloth`, 112, 128, 1.5, 34, 116, 1.25, (c) => s.drawRallyFlag(c, f, 'cloth'));
+}
 def('ring', 128, 80, 1, 64, 40, 1.35, d.drawRing);
 def('badge.mask', 64, 64, 1, 32, 32, 0.55, e.drawMask);
 times(TRAILS, (i) => def(`trail.${i}`, 112, 72, 1, 56, 38, 1.5, (c) => e.drawTrail(c, i)));

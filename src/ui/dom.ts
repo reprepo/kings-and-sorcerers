@@ -1,4 +1,5 @@
 import { tr } from '../i18n';
+import { withKey } from './hotkeys';
 
 // Pienet DOM-apurit.
 type Props = Record<string, string | boolean | ((e: MouseEvent) => void)>;
@@ -15,13 +16,21 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return el;
 }
 
-/** Nappi. Pikanäppäin näkyy vain vihjetekstissä, koska kaikki toimii hiirellä. */
+/** Nappi. Pikanäppäin näytetään muodossa "Nimi (x)" ja vihjetekstissä. */
 export function button(label: string, onclick: (e: MouseEvent) => void, o: { key?: string; cls?: string; help?: string } = {}): HTMLButtonElement {
-  const b = h('button', { type: 'button', class: o.cls ?? '', onclick }, h('span', { class: 'nimi' }, label));
-  if (o.key) b.setAttribute('aria-keyshortcuts', o.key);
-  const title = [o.help, o.key && `${tr('Shortcut', 'Pikanäppäin')} ${o.key}.`].filter(Boolean).join(' ');
+  const display = label && o.key ? withKey(label, o.key) : label;
+  const b = h('button', { type: 'button', class: o.cls ?? '', onclick }, h('span', { class: 'nimi' }, display));
+  if (o.key) b.setAttribute('aria-keyshortcuts', o.key.toLowerCase());
+  const keyHint = o.key ? (o.key.length === 1 ? o.key.toUpperCase() : o.key) : '';
+  const title = [o.help, keyHint && `${tr('Shortcut', 'Pikanäppäin')} ${keyHint}.`].filter(Boolean).join(' ');
   if (title) b.title = title;
   return b;
+}
+
+/** Päivittää napin .nimi-tekstin säilyttäen mahdollisen pikanäppäinmerkinnän "Nimi (x)". */
+export function setButtonLabel(btn: HTMLButtonElement, label: string, key?: string | null): void {
+  const el = btn.querySelector('.nimi') ?? btn.firstElementChild;
+  if (el) setText(el, label ? withKey(label, key) : '');
 }
 
 // Kirjoitetaan vain muuttuneet arvot, jotta selain ei laske asettelua turhaan.

@@ -1,7 +1,8 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
 import { getLang } from '../i18n';
-import { Container, Graphics } from 'pixi.js';
-import { ATTACK_AREA_RADIUS, MAP_SIZE, type GameView, type RevealView, type Vec } from '../sim/types';
+import { Container, Graphics, Sprite } from 'pixi.js';
+import { canRally } from '../sim/data';
+import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type RallyPoint, type RevealView, type Vec } from '../sim/types';
 import { unitArt, type Art } from './art';
 import { spans } from './features';
 import { U } from './ground';
@@ -10,7 +11,26 @@ import { RouteLayer } from './routes';
 import { Stamps } from './stamps';
 
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, BLUE = 0x2b5796, GOLD = 0xc98a1c;
+const DEFAULT_OWN_COLOR = 0x3f74bd;
 const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427, cast: 0x7a3fc4, follow: 0x227894 } as const;
+
+function rallyColor(rally: RallyPoint, ownColor: number): number {
+  switch (rally.kind) {
+    case 'attack':
+    case 'fight':
+      return 0xc4402f;
+    case 'follow':
+      return 0x3d9970;
+    case 'gather':
+      return rally.resource === 'wood' ? 0x4e8c44 : 0xd4a438;
+    case 'assist':
+    case 'repair':
+      return 0xc88a32;
+    case 'move':
+    default:
+      return ownColor;
+  }
+}
 
 /** Loitsun tähtäys: loitsijan paikka ja kantama, osoitettu kohde ja kelpaako se. splash = alueloitsun räjähdyssäde. */
 export interface SpellAim { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number }
@@ -32,6 +52,10 @@ export class OrderLayer {
   private areaLayer = new Container();
   private routes: RouteLayer;
   private followLines = new Graphics();
+  private rallyLine = new Graphics();
+  private rallyCloth = new Sprite();
+  private rallyPole = new Sprite();
+  private rallyFaction: Faction | '' = '';
   private live = new Graphics();
   private aimLayer = new Container();
   private aim: Stamps;
@@ -47,7 +71,8 @@ export class OrderLayer {
     this.below.addChild(this.areaLayer, this.routes.view, this.followLines);
     const lieImages = new Container();
     this.lies.addChild(lieImages, this.lieLines);
-    this.above.addChild(this.routes.top, this.lies, this.live, this.aimLayer);
+    this.rallyCloth.visible = this.rallyPole.visible = false;
+    this.above.addChild(this.routes.top, this.lies, this.rallyLine, this.live, this.aimLayer, this.rallyCloth, this.rallyPole);
     this.aim = new Stamps(art, this.aimLayer);
     this.lieStamps = new Stamps(art, lieImages);
   }
@@ -59,7 +84,12 @@ export class OrderLayer {
 
   spell: SpellAim | null = null;
 
-  reset(): void { this.lieKey = null; this.spell = null; }
+  reset(): void {
+    this.lieKey = null;
+    this.spell = null;
+    this.rallyLine.clear();
+    this.rallyCloth.visible = this.rallyPole.visible = false;
+  }
 
   frame(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
     const px = U / tilePx, zoom = Math.round(Math.log2(tilePx) * 4), big = Math.max(1, 20 / tilePx / 0.8);
@@ -80,6 +110,7 @@ export class OrderLayer {
 
     if (!revealed) this.routes.frame(view, alpha, o, tilePx, now);
     this.drawFollowLines(view, alpha, o, tilePx, now, revealed);
+    this.drawRally(view, alpha, o, tilePx, now, revealed);
 
     // Painallusten palaute ja tähtäys
     const g = this.live;
@@ -199,6 +230,125 @@ export class OrderLayer {
       g.ellipse(c.x * U, (c.y + 0.12) * U, ringR * U, ringR * 0.6 * U).stroke({ width: haloW, color: CREAM, alpha: 0.75 });
       g.ellipse(c.x * U, (c.y + 0.12) * U, ringR * U, ringR * 0.6 * U).stroke({ width: lineW, color: TONES.follow, alpha: 0.95 });
     }
+  }
+
+  /** Valitun kouluttavan rakennuksen kokoontumispiste: katkoviiva ja faction-kohtainen lippu. */
+  private drawRally(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
+    const g = this.rallyLine;
+    g.clear();
+    const b = !revealed && o.selectedBuilding !== null
+      ? view.buildings.find((x) => x.id === o.selectedBuilding)
+      : undefined;
+    if (!b || !canRally(b.kind)) {
+      this.rallyCloth.visible = this.rallyPole.visible = false;
+      return;
+    }
+
+    const ownColor = view.ffa && view.playerColor !== undefined
+      ? PLAYER_COLORS[view.playerColor % PLAYER_COLORS.length]
+      : DEFAULT_OWN_COLOR;
+    const mapSize = view.mapSize ?? this.mapSize;
+    const px = U / tilePx;
+    const haloW = Math.max(0.15 * U, 4.2 * px);
+    const lineW = Math.max(0.085 * U, 2.2 * px);
+    const rally = b.rally ?? null;
+
+    let fx: number;
+    let fy: number;
+    if (!rally) {
+      fx = Math.min(mapSize - 0.5, b.x + b.size + 0.42);
+      fy = Math.min(mapSize - 0.5, b.y + b.size - 0.25);
+      // Hienovarainen maakiekko oletuslipun tyvessä (ei katkoviivaa)
+      const r = Math.max(0.32, 6.5 / tilePx);
+      g.ellipse(fx * U, fy * U, r * U, r * 0.52 * U).stroke({ width: haloW * 0.8, color: CREAM, alpha: 0.48 });
+      g.ellipse(fx * U, fy * U, r * U, r * 0.52 * U).stroke({ width: lineW * 0.8, color: ownColor, alpha: 0.72 });
+    } else {
+      const target = this.resolveRallyPos(view, alpha, rally);
+      fx = target.x;
+      fy = target.y;
+      const color = rallyColor(rally, ownColor);
+      const from = { x: b.x + b.size / 2, y: b.y + b.size / 2 };
+      const dx = fx - from.x, dy = fy - from.y, len = Math.hypot(dx, dy);
+      const ringR = Math.max(0.45, 9.5 / tilePx);
+      const dash = Math.max(0.45, 9 / tilePx), gap = Math.max(0.32, 6.5 / tilePx), period = dash + gap;
+      const shift = ((now / 750) % 1) * period;
+
+      if (len >= ringR + 0.45) {
+        const ux = dx / len, uy = dy / len;
+        const start = 0.35, end = len - ringR - 0.14;
+        for (let d = start - period + shift; d < end; d += period) {
+          const d0 = Math.max(start, d), d1 = Math.min(end, d + dash);
+          if (d1 - d0 < 0.08) continue;
+          const x0 = (from.x + ux * d0) * U, y0 = (from.y + uy * d0) * U;
+          const x1 = (from.x + ux * d1) * U, y1 = (from.y + uy * d1) * U;
+          g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: haloW, color: CREAM, alpha: 0.72, cap: 'round' });
+          g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: lineW, color, alpha: 0.92, cap: 'round' });
+        }
+        // Suuntanuoli lipun suuntaan
+        const tipX = (from.x + ux * end) * U, tipY = (from.y + uy * end) * U;
+        const ah = Math.max(0.28 * U, 6.5 * px), aw = ah * 0.6;
+        const bx = tipX - ux * ah, by = tipY - uy * ah;
+        g.poly([tipX, tipY, bx - uy * aw, by + ux * aw, bx + uy * aw, by - ux * aw])
+          .fill({ color, alpha: 0.95 })
+          .stroke({ width: Math.max(1.2, 1.4 * px), color: CREAM, alpha: 0.82 });
+      }
+      // Kohdekehä lipun tyvessä
+      g.ellipse(fx * U, fy * U, ringR * U, ringR * 0.56 * U).stroke({ width: haloW, color: CREAM, alpha: 0.75 });
+      g.ellipse(fx * U, fy * U, ringR * U, ringR * 0.56 * U).stroke({ width: lineW, color, alpha: 0.95 });
+    }
+
+    if (this.rallyFaction !== view.faction) {
+      this.rallyFaction = view.faction;
+      const pPole = this.art.get(`flag.rally.${view.faction}.pole`);
+      const pCloth = this.art.get(`flag.rally.${view.faction}.cloth`);
+      this.rallyPole.texture = pPole.texture;
+      this.rallyPole.anchor.set(pPole.ax, pPole.ay);
+      this.rallyCloth.texture = pCloth.texture;
+      this.rallyCloth.anchor.set(pCloth.ax, pCloth.ay);
+    }
+
+    const pPole = this.art.get(`flag.rally.${view.faction}.pole`);
+    const flagScale = Math.max(1, Math.min(2.1, 20 / tilePx));
+    const baseScale = (pPole.w * U * flagScale) / pPole.texture.width;
+    const wave = Math.sin(now * 0.005);
+    const wave2 = Math.sin(now * 0.005 * 1.37 - 0.8);
+
+    this.rallyPole.position.set(fx * U, fy * U);
+    this.rallyPole.scale.set(baseScale);
+    this.rallyPole.visible = true;
+
+    this.rallyCloth.position.set(fx * U, fy * U);
+    this.rallyCloth.scale.set(baseScale * (1 + 0.055 * wave), baseScale);
+    this.rallyCloth.skew.set(0, 0.048 * wave2);
+    this.rallyCloth.rotation = 0;
+    this.rallyCloth.tint = ownColor;
+    this.rallyCloth.visible = true;
+  }
+
+  private resolveRallyPos(view: GameView, alpha: number, rally: RallyPoint): Vec {
+    if (rally.kind === 'follow' && rally.targetId !== undefined) {
+      const own = view.own.find((u) => u.id === rally.targetId);
+      if (own) return own.live ? { x: own.px + (own.x - own.px) * alpha, y: own.py + (own.y - own.py) * alpha } : { x: own.x, y: own.y };
+      const ally = view.allyUnits.find((a) => a.id === rally.targetId);
+      if (ally) return { x: ally.px + (ally.x - ally.px) * alpha, y: ally.py + (ally.y - ally.py) * alpha };
+      return rally.at;
+    }
+    if (rally.kind === 'attack') {
+      if (rally.targetId !== undefined) {
+        const enemy = view.enemies.find((e) => e.id === rally.targetId);
+        if (enemy) return { x: enemy.px + (enemy.x - enemy.px) * alpha, y: enemy.py + (enemy.y - enemy.py) * alpha };
+      }
+      if (rally.buildingId !== undefined) {
+        const eb = view.enemyBuildings.find((x) => x.id === rally.buildingId);
+        if (eb) return { x: eb.x + eb.size / 2, y: eb.y + eb.size / 2 };
+      }
+      return rally.at;
+    }
+    if ((rally.kind === 'assist' || rally.kind === 'repair') && rally.buildingId !== undefined) {
+      const tb = view.buildings.find((x) => x.id === rally.buildingId);
+      if (tb) return { x: tb.x + tb.size / 2, y: tb.y + tb.size / 2 };
+    }
+    return rally.at;
   }
 
   /** Kantaman ympyrä ja kohteen korostus. Liian kaukainen kohde kelpaa, loitsija kävelee silloin lähemmäs. */

@@ -4,7 +4,7 @@ import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, FACTIONS, MANA, MINE_GO
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
-  type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProductKind, type QueueStep, type SpellKind, type Stance, type Strength, type Team,
+  type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Strength, type Team,
   type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
 } from './types';
 import type { Belief } from './belief';
@@ -80,6 +80,7 @@ export interface Building {
   builders: number;  // montako rakensi tai korjasi tällä askeleella
   owed: Cost;        // korjauksen hinnasta vielä maksamatta oleva osuus, alle yksi kumpaakin
   queue: Product[];
+  rally?: RallyPoint | null;
   cool: number; target: number; // torni
   attacker: number; attackedAt: number;
 }
