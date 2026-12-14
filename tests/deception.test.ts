@@ -103,8 +103,9 @@ describe('loitsu käskynä', () => {
     expect(m.mana).toBeCloseTo(100 - 45 + 2, 0);
   });
 
-  it('kaukainen sorcerer saa käskyn lähetiltä', () => {
+  it('kaukainen sorcerer saa käskyn viestinviejältä', () => {
     const a = duel('blank'), m = mage(a, 50.5, 80.5), u = a.put(1, 'archer', 52.5, 80.5);
+    a.put(1, 'messenger', a.w.players[1].king.x, a.w.players[1].king.y);
     cast(a, m, 'cloak', u);
     expect(m.current).toBeNull();
     expect(a.own(m)!.awaiting).toBe(true);
@@ -407,12 +408,13 @@ describe('hallinta', () => {
     expect(spyWatcher.target === spy.id || spy.hp < STATS.spy.hp).toBe(true);
   });
 
-  it('hallitun lähetin säästävät hallitsijan ja liittolaisen joukot, tornit ja räjähdykset, kunnes käsky on viety perille', () => {
+  it('hallitun viestinviejän säästävät hallitsijan ja liittolaisen joukot, tornit ja räjähdykset, kunnes käsky on viety perille', () => {
     const a = arena('blank', undefined, undefined, { seats: FOUR });
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const squad = a.put(0, 'swordsman', 60.5, 16.5);
     squad.stance = 'dontAttack';
     a.command({ unitIds: [squad.id], points: [{ x: 60.5, y: 26.5 }], strength: 2 }, 0);
-    const c = a.w.units.find((x) => x.kind === 'messenger')!;
+    const c = a.w.units.find((x) => x.kind === 'messenger' && x.courier !== null)!;
     const m = mage(a, 34.5, 20.5);
     const ownArcher = a.put(1, 'archer', 36.5, 17.5);
     const allyArcher = a.put(3, 'archer', 40.5, 17.5);
@@ -429,22 +431,23 @@ describe('hallinta', () => {
     ownArcher.stance = allyArcher.stance = 'fireAtWill';
     ownTower.cool = allyTower.cool = 0;
 
-    // Hallitsijan ja liittolaisen joukot, tornit ja räjähdykset eivät vahingoita lähettiä matkalla eikä palatessa.
+    // Hallitsijan ja liittolaisen joukot, tornit ja räjähdykset eivät vahingoita viestinviejää matkalla eikä palatessa.
     a.run(2 * TPS);
     blast(a.w, 1, c, 2, STATS.catapult.weapon!, 50, 0);
     expect(c.hp).toBe(STATS.messenger.hp);
     expect([ownArcher.target, allyArcher.target, ownTower.target, allyTower.target]).not.toContain(c.id);
-    a.until(() => said(a, 0).includes('Lähetti palasi: käsky meni perille.'), 1500);
+    a.until(() => said(a, 0).includes('Viestinviejä palasi: käsky meni perille.'), 1500);
     expect(c.dead).toBe(false);
     expect(c.hp).toBe(STATS.messenger.hp);
     expect(a.w.forgeries[0].delivered).toBe(true);
   });
 
-  it('jo palaavaa lähettiä tai tavallista joukkoa ei säästetä hallinnan jälkeen', () => {
+  it('jo palaavaa viestinviejää tai tavallista joukkoa ei säästetä hallinnan jälkeen', () => {
     const a = duel('blank'), squad = a.put(0, 'swordsman', 45.5, 16.5), worker = a.put(0, 'worker', 50.5, 50.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     squad.stance = 'dontAttack';
     a.command({ unitIds: [squad.id], points: [{ x: 45.5, y: 24.5 }], strength: 2 }, 0);
-    const c = a.w.units.find((x) => x.kind === 'messenger')!;
+    const c = a.w.units.find((x) => x.kind === 'messenger' && x.courier !== null)!;
     a.until(() => c.courier!.home, 600);
     a.run(2 * TPS); // kauemmas miekkamiehestä, jotta jousimies tähtää lähettiin
     const m = control(a, c, { x: c.x + 3, y: c.y });
@@ -850,12 +853,13 @@ describe('piirroksen väärentäminen', () => {
 });
 
 describe('käskyn väärentäminen', () => {
-  /** Uhrin lähetti vie käskyä kaukaiselle miekkamiehelle, ja sorcerer odottaa matkan varrella. */
+  /** Uhrin viestinviejä vie käskyä kaukaiselle miekkamiehelle, ja sorcerer odottaa matkan varrella. */
   const post = (spec: Parameters<Arena['command']>[0] extends infer S ? Partial<S> : never = {}) => {
     const a = duel('blank'), u = a.put(0, 'swordsman', 55.5, 16.5), m = mage(a, 34.5, 20.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     u.stance = 'dontAttack';
     a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 26.5 }], strength: 2, ...spec }, 0);
-    const c = a.w.units.find((x) => x.kind === 'messenger')!;
+    const c = a.w.units.find((x) => x.kind === 'messenger' && x.courier !== null)!;
     const grab = (): void => {
       a.until(() => gap(c, m) < 5.5, 400);
       zap(a, m, 'mindControl', c);
@@ -873,7 +877,7 @@ describe('käskyn väärentäminen', () => {
     a.run(100);
     expect(gap(c, { x: 35.5, y: 18.5 })).toBeLessThan(1.5);
     letGo(a, c);
-    a.until(() => said(a, 0).includes('Lähetti palasi: käsky meni perille.'), 1200);
+    a.until(() => said(a, 0).includes('Viestinviejä palasi: käsky meni perille.'), 1200);
     expect(gap(u, { x: 55.5, y: 26.5 })).toBeLessThan(1.5);
   });
 
@@ -929,7 +933,7 @@ describe('käskyn väärentäminen', () => {
     };
     const plain = run(false), fake = run(true);
     expect(difference(plain.seen, fake.seen)).toBeNull(); // joka askel, myös kertomuksen jälkeen: reitti, jono, loki ja asetukset
-    expect(fake.v.log.map((l) => l.text).filter((t) => !t.includes('näkyy vihollisia'))).toEqual(['Lähetti lähti viemään käskyä.', 'Lähetti palasi: käsky meni perille.']);
+    expect(fake.v.log.map((l) => l.text).filter((t) => !t.includes('näkyy vihollisia'))).toEqual(['Viestinviejä lähti viemään käskyä.', 'Viestinviejä palasi: käsky meni perille.']);
     expect(gap(fake.u, plain.u)).toBeGreaterThan(5);
     expect(fake.u.returnHome).toBe(true);
     expect(fake.a.w.forgeries[0].delivered).toBe(true);
@@ -951,7 +955,7 @@ describe('käskyn väärentäminen', () => {
     const { a, u } = post();
     control(a, u);
     a.until(() => a.view(0).pending.length === 0, 1500);
-    expect(said(a, 0)).toEqual(['Lähetti lähti viemään käskyä.', 'Lähetti palasi: käsky meni perille.']);
+    expect(said(a, 0)).toEqual(['Viestinviejä lähti viemään käskyä.', 'Viestinviejä palasi: käsky meni perille.']);
     expect(gap(u, { x: 55.5, y: 16.5 })).toBeLessThan(1.5);
     expect(a.view(0).routes[0].stops.at(-1)!.at).toEqual({ x: 55.5, y: 26.5 });
   });

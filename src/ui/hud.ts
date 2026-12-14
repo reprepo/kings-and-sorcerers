@@ -69,6 +69,7 @@ export class Hud {
   readonly logBox: HTMLElement;
   readonly cursor = h('div', { class: 'osoitin', hidden: true });
   readonly toast = h('div', { class: 'ilmoitus', role: 'status', hidden: true });
+  readonly centerNotice = h('div', { class: 'keski-ilmoitus', role: 'alert', hidden: true });
   /** Viestit yläpalkin alla: tauko ja se, mitä kartalta pitää nyt klikata. */
   readonly signs: HTMLElement;
   private pausedSign: HTMLElement;
@@ -115,6 +116,7 @@ export class Hud {
   private logTitle = h('h2');
   private logPanel: HTMLElement;
   private toastUntil = 0;
+  private centerNoticeUntil = 0;
 
   constructor(private act: HudActions) {
     this.lastAudio = { ...act.audio };
@@ -234,6 +236,7 @@ export class Hud {
       this.logEntries.push(e);
       this.list.append(this.entry(e));
       this.lastLog = e.id;
+      if (e.msg?.k === 'noFreeMessengers') this.sayCenter(formatLogMsg(e.msg));
     }
     while (this.logEntries.length > 50) this.logEntries.shift();
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();
@@ -358,6 +361,10 @@ export class Hud {
     setText(this.toast, text); show(this.toast, true);
     this.toastUntil = performance.now() + Math.max(2600, text.length * 65);
   }
+  sayCenter(text: string): void {
+    setText(this.centerNotice, text); show(this.centerNotice, true);
+    this.centerNoticeUntil = performance.now() + 2600;
+  }
   /** Hiiren vieressä oleva teksti nykäisee, kun klikkaus ei kelpaa. */
   nudge(): void {
     this.cursor.classList.remove('nykays');
@@ -367,7 +374,9 @@ export class Hud {
   /** Teksti hiiren vieressä. Tyhjä lista piilottaa sen. */
   setCursor(lines: readonly { text: string; cls: string }[], sx: number, sy: number): void {
     show(this.cursor, lines.length > 0);
-    if (this.toastUntil && performance.now() > this.toastUntil) { show(this.toast, false); this.toastUntil = 0; }
+    const now = performance.now();
+    if (this.toastUntil && now > this.toastUntil) { show(this.toast, false); this.toastUntil = 0; }
+    if (this.centerNoticeUntil && now > this.centerNoticeUntil) { show(this.centerNotice, false); this.centerNoticeUntil = 0; }
     if (!lines.length) return;
     const key = lines.map((l) => l.cls + l.text).join('|');
     if (this.cursor.dataset.key !== key) {

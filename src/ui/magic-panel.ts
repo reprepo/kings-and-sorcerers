@@ -91,7 +91,7 @@ class ThrallBox {
     const quill = magicPicture('quill');
     if (quill) this.forgeBtn.prepend(quill);
     this.releaseBtn = button(tr('Release', 'Vapauta'), () => act.release(), {
-      help: tr('Ends control immediately. Scouts return home and messengers resume their trip.', 'Hallinta päättyy heti. Tiedustelija palaa kotiinsa ja lähetti jatkaa matkaansa.'),
+      help: tr('Ends control immediately. Scouts return home and messengers resume their trip.', 'Hallinta päättyy heti. Tiedustelija palaa kotiinsa ja viestinviejä jatkaa matkaansa.'),
     });
     this.el = h('div', { class: 'hallittu' }, this.text, this.help, h('div', { class: 'kaskyt' }, h('div', {}, this.forgeBtn, this.releaseBtn)));
   }

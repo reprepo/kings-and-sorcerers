@@ -9,7 +9,7 @@ import { arena, FAKE, gap, river, type Arena } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
 const move = (x: number, y: number, extra: Partial<QueueStep> = {}): QueueStep => ({ kind: 'move', points: [p(x, y)], strength: 1, ...extra });
-const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger');
+const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger' && u.courier !== null);
 const kill = (u: Unit): void => { u.hp = 0; u.dead = true; };
 const routeOf = (v: GameView, u: { id: number }) => v.routes.find((r) => r.unitIds.includes(u.id));
 /** Antaa käskyn suoraan yksikölle ohi lähettien. */
@@ -177,7 +177,7 @@ describe('rakentaminen ja keruu jonossa', () => {
 });
 
 describe('käskyjono kaukana', () => {
-  const far = (): { a: Arena; u: Unit } => { const a = arena(); return { a, u: a.put(0, 'swordsman', 50.5, 40.5) }; };
+  const far = (): { a: Arena; u: Unit } => { const a = arena(); a.put(0, 'messenger', a.me.king.x, a.me.king.y); return { a, u: a.put(0, 'swordsman', 50.5, 40.5) }; };
 
   it('koko jono kulkee yhdellä lähetillä, ja pelaaja näkee sen aikomuksena heti', () => {
     const { a, u } = far();

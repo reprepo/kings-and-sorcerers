@@ -14,8 +14,8 @@ export const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = localiz
 /** Komentajan nimi sanan "luota" edessä (suomi) tai "from the ..." (englanti). */
 export const leaderFrom = (k: UnitKind | undefined): string =>
   getLang() === 'fi'
-    ? (k === 'minicommander' ? 'minikomentajan' : 'kuninkaan')
-    : (k === 'minicommander' ? 'minicommander' : 'king');
+    ? (k === 'minicommander' ? 'komentajan' : 'kuninkaan')
+    : (k === 'minicommander' ? 'commander' : 'king');
 
 const UNIT_HELP_EN: Record<UnitKind, string> = {
   commander: 'If your king dies, you lose.',
@@ -90,7 +90,7 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   blacksmith: 'Parantaa kaikkien sotilaiden aseita ja haarniskoja.',
   workshop: 'Rakentaa katapultteja, muita koneita ja valejoukkoja.',
   manaFountain: 'Kouluttaa velhon. Velhon mana palautuu nopeasti sen lähellä.',
-  futuristicTech: 'Radiokeskus: näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman lähettejä.',
+  futuristicTech: 'Radiokeskus: näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman viestinviejiä.',
   scoutTower: 'Näkee 14 ruudun päähän. Ei ammu.',
   archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä tykkitornin.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Räjähtää 2 ruudun säteellä (osuu myös omiin), mutta ei lentäviin.',

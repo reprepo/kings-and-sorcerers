@@ -4,23 +4,23 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import type { OwnView, UnitKind } from '../src/sim/types';
 import type { StepIntent } from '../src/ui/logic';
-import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
+import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
   job: null, carrying: null, followId: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
-const sword = unit('swordsman'), far = unit('archer', { live: false }), scout = unit('scout'), boss = unit('commander'), worker = unit('worker'), mess = unit('messenger');
+const sword = unit('swordsman'), far = unit('archer', { live: false }), scout = unit('scout'), boss = unit('commander'), worker = unit('worker'), mess = unit('messenger'), busyMess = unit('messenger', { busy: true });
 const p = { x: 5.5, y: 6.5 }, q = { x: 20.5, y: 21.5 };
 const step = (intent: StepIntent, strength: Step['strength'] = 1, othersMove = false): Step => ({ intent, strength, othersMove });
 const one = (units: OwnView[], intent: StepIntent, strength: Step['strength'] = 1) => buildSpecs(units, [step(intent, strength)], false);
 
 describe('yksi käsky', () => {
-  it('liike koskee kaikkia paitsi lähettiä eikä muuta fightia', () => {
-    expect(one([sword, scout, boss, mess, far], { type: 'move', at: p }, 2))
-      .toEqual([{ unitIds: [sword.id, scout.id, boss.id, far.id], kind: 'move', points: [p], strength: 2 }]);
-    expect(one([mess], { type: 'move', at: p })).toEqual([]);
+  it('liike koskee kaikkia paitsi matkalla olevaa viestinviejää eikä muuta fightia', () => {
+    expect(one([sword, scout, boss, mess, busyMess, far], { type: 'move', at: p }, 2))
+      .toEqual([{ unitIds: [sword.id, scout.id, boss.id, mess.id, far.id], kind: 'move', points: [p], strength: 2 }]);
+    expect(one([busyMess], { type: 'move', at: p })).toEqual([]);
   });
   it('Fight on liike, joka kytkee fightin', () => {
     expect(one([sword, scout], { type: 'fight', at: p }, 3)).toEqual([{ unitIds: [sword.id, scout.id], kind: 'move', points: [p], strength: 3, fight: true }]);
@@ -146,5 +146,63 @@ describe('portti kesken olevaan muuriin', () => {
   });
   it('aiemmin käsketty portti ei unohdu, ja valmiiseen muuriin ei jää tyhjää vaihetta', () => {
     expect(gateFirstSteps(gate, [], [{ x: 4, y: 5 }], []).map((s) => stepPlace(s.intent))).toEqual([{ x: 4.5, y: 5.5 }, { x: 6.5, y: 5.5 }]);
+  });
+});
+
+describe('jonossa olevat haamurakennukset ja päällekkäisyydet', () => {
+  it('overlapsQueued havaitsee päällekkäisyydet sekä kerätyistä että plannedBuilds-listasta', () => {
+    const planned = [{ kind: 'farm' as const, x: 20, y: 20 }, { kind: 'wall' as const, x: 30, y: 30 }];
+    const collected = [step({ type: 'build', building: 'barracks', at: { x: 10, y: 10 } })];
+    // Osuu planned farmiin (20..21, 20..21)
+    expect(overlapsQueued(collected, 'farm', { x: 21, y: 21 }, 'ok', planned)).toBe('blocked');
+    // Osuu planned muuriin (30, 30)
+    expect(overlapsQueued([], 'main', { x: 28, y: 28 }, 'ok', planned)).toBe('blocked');
+    // Osuu collected barracksiin (10..12, 10..12)
+    expect(overlapsQueued(collected, 'wall', { x: 12, y: 12 }, 'ok', planned)).toBe('blocked');
+    // Ei osu mihinkään
+    expect(overlapsQueued(collected, 'farm', { x: 22, y: 20 }, 'ok', planned)).toBe('ok');
+    expect(overlapsQueued(collected, 'farm', { x: 22, y: 20 }, 'unknown', planned)).toBe('unknown');
+  });
+
+  it('queuedBuildGhosts yhdistää planned + collected, poistaa duplikaatit ja laskee varat kumulatiivisesti', () => {
+    // farm = 60g 60w, barracks = 150g 100w, wall = 5g 10w
+    const res = { gold: 130, wood: 140, foodUsed: 4, foodCap: 10 };
+    const planned = [
+      { kind: 'farm' as const, x: 10, y: 10 }, // 130/140 -> ok, jää 70/80
+      { kind: 'farm' as const, x: 12, y: 10 }, // 70/80   -> ok, jää 10/20
+    ];
+    const collected: Step[] = [
+      step({ type: 'move', at: p }),
+      step({ type: 'build', building: 'farm', at: { x: 12, y: 10 } }), // duplikaatti plannedin kanssa -> ohitetaan
+      step({ type: 'build', building: 'wall', at: { x: 14, y: 10 }, tiles: [{ x: 14, y: 10 }, { x: 15, y: 10 }, { x: 16, y: 10 }] }),
+      // wall #1: 10/20 -> ok, jää 5/10
+      // wall #2: 5/10  -> ok, jää 0/0
+      // wall #3: 0/0   -> false, jää -5/-10
+    ];
+    const { ghosts, remaining } = queuedBuildGhosts(res, planned, collected);
+    expect(ghosts).toEqual([
+      { kind: 'farm', x: 10, y: 10, affordable: true },
+      { kind: 'farm', x: 12, y: 10, affordable: true },
+      { kind: 'wall', x: 14, y: 10, affordable: true },
+      { kind: 'wall', x: 15, y: 10, affordable: true },
+      { kind: 'wall', x: 16, y: 10, affordable: false },
+    ]);
+    expect(remaining).toEqual({ gold: 0, wood: 0, foodUsed: 4, foodCap: 10 });
+  });
+
+  it('queuedBuildGhosts pitää myöhemmän halvemman rakennuksen ei-varallisena, jos aiempi ylitti varat', () => {
+    // gold = 100, wood = 200. barracks maksaa 150g 100w (ei riitä -> remGold = -50).
+    // Sen jälkeen farm (60g 60w) EI myöskään ole affordable, vaikka 60 <= 100!
+    const res = { gold: 100, wood: 200, foodUsed: 0, foodCap: 10 };
+    const planned = [
+      { kind: 'barracks' as const, x: 5, y: 5 },
+      { kind: 'farm' as const, x: 10, y: 5 },
+    ];
+    const { ghosts, remaining } = queuedBuildGhosts(res, planned, []);
+    expect(ghosts).toEqual([
+      { kind: 'barracks', x: 5, y: 5, affordable: false },
+      { kind: 'farm', x: 10, y: 5, affordable: false },
+    ]);
+    expect(remaining).toEqual({ gold: 0, wood: 40, foodUsed: 0, foodCap: 10 });
   });
 });

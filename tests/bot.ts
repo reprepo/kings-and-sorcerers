@@ -75,6 +75,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
   const asked = new Set<string>();
   const stats: Stats = { firstSoldier: 0, attacks: 0 };
   let ordered: { kind: BuildingKind; at: number; spot: Vec } | null = null;
+  let messengerAt = -1e9;
 
   const think = (): void => {
     if (g.view().tick % plan.thinkEvery !== 0 || g.view().result) return;
@@ -121,7 +122,9 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     const upHost = upgradeMain === 'castle' ? fortress! : main;
     if (upgradeMain && upHost.queue.length === 0) g.train(upHost.id, upgradeMain);
     const trainMain = (mains.length > 1 ? mains.slice().reverse() : mains).find((b) => b.queue.length === 0 && (b.id !== upHost.id || !upgradeMain));
+    const messengerCount = v.own.filter((u) => u.kind === 'messenger' && !u.thrall).length + v.buildings.reduce((s, b) => s + b.queue.filter((q) => q.kind === 'messenger').length, 0);
     if (workers.length < maxGold + plan.wood && trainMain) g.train(trainMain.id, 'worker');
+    else if (stats.attacks > 0 && messengerCount === 0 && v.tick - messengerAt > 30 * TPS && trainMain && g.train(trainMain.id, 'messenger') === 'ok') messengerAt = v.tick;
     const usedIdle = new Set<number>();
     if (idleWorkers.length > 0 && freeMine) {
       const send = idleWorkers.slice(0, freeMine.maxWorkers - freeMine.workers);
@@ -202,10 +205,12 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       stats.attacks++;
       g.command({ unitIds: ready.map((u) => u.id), kind: 'attack', points: attackPoints, strength: 1, returnHome: false });
     }
-    // Kauan kuulumattomista kysytään kerran.
-    const silent = troops.filter((u) => !u.live && !u.awaiting && v.tick - u.seenAt > 90 * TPS && !asked.has(`${u.id}/${u.seenAt}`));
-    for (const u of silent) asked.add(`${u.id}/${u.seenAt}`);
-    if (silent.length > 0) g.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
+    // Kauan kuulumattomista kysytään kerran, jos vapaa viestinviejä on saatavilla.
+    if (v.own.some((u) => u.kind === 'messenger' && !u.thrall && !u.busy)) {
+      const silent = troops.filter((u) => !u.live && !u.awaiting && v.tick - u.seenAt > 90 * TPS && !asked.has(`${u.id}/${u.seenAt}`));
+      for (const u of silent) asked.add(`${u.id}/${u.seenAt}`);
+      if (silent.length > 0) g.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
+    }
   };
   return { stats, think };
 }

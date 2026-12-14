@@ -77,7 +77,7 @@ export function goalText(v: Info, i: number): Goal {
       if (fi) {
         const need = !ready(v, 'blacksmith') ? 'Rakenna ensin sepän paja ja sitten taian pyhäkkö. Molemmat ovat Kehitys-välilehdellä.'
           : !ready(v, 'manaFountain') ? 'Valitse työläinen, avaa Kehitys ja paina Taian pyhäkkö.' : 'Klikkaa taian pyhäkköä ja paina Velho.';
-        return { title: 'Kouluta velho', optional: true, how: `${need} Velho voi ottaa vihollisen tiedustelijan tai lähetin hallintaansa.` };
+        return { title: 'Kouluta velho', optional: true, how: `${need} Velho voi ottaa vihollisen tiedustelijan tai viestinviejän hallintaansa.` };
       }
       const need = !ready(v, 'blacksmith') ? 'First build a blacksmith and then a magical sanctum. Both are in the Tech tab.'
         : !ready(v, 'manaFountain') ? 'Select a worker, open Tech, and press Magical sanctum.' : 'Click the magical sanctum and press Sorcerer.';

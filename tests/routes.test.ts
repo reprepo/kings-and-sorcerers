@@ -8,7 +8,7 @@ import { arena, FAKE, gap, river, type Arena } from './arena';
 const lie = (c: Uint8Array): void => { for (const t of FAKE) c[t] = T.BRIDGE; };
 const beyond: Vec = { x: 60.5, y: 15.5 };
 const kill = (u: Unit): void => { u.hp = 0; u.dead = true; };
-const messengers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger');
+const messengers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger' && u.courier !== null);
 const routeOf = (v: GameView, u: { id: number }): RouteView | undefined => v.routes.find((r) => r.unitIds.includes(u.id));
 const squad = (a: Arena, n: number, x = 20.5, y = 13.5): Unit[] => Array.from({ length: n }, (_, i) => a.put(0, i % 3 === 2 ? 'archer' : 'swordsman', x + (i % 4), y + Math.floor(i / 4)));
 const ids = (us: Unit[]): number[] => us.map((u) => u.id);
@@ -38,6 +38,8 @@ describe('reitin esikatselu', () => {
   it('on sama kuin sen jälkeen annetun käskyn reitti, lähelle ja kauas', () => {
     for (const x of [20.5, 23.5, 32.5]) for (const n of [1, 16]) for (const kind of ['move', 'attack'] as const) {
       const a = arena('true', river, lie);
+      a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+      a.put(0, 'messenger', a.me.king.x + 0.5, a.me.king.y);
       const us = squad(a, n, x, x === 32.5 ? 30.5 : 13.5);
       a.command({ unitIds: ids(us), points: [{ x: 15.5, y: 60.5 }] }); // vanha käsky ei saa vaikuttaa uuteen
       if (x !== 32.5) a.run(20);
@@ -195,8 +197,9 @@ describe('voimassa olevat reitit', () => {
     expect(gap(routeOf(a.view(), s)!.path.at(-1)!, a.me.base)).toBeLessThan(5);
   });
 
-  it('kaukana: vahvistamaton, kunnes lähetti palaa, ja uusi käsky peittää vanhan', () => {
+  it('kaukana: vahvistamaton, kunnes viestinviejä palaa, ja uusi käsky peittää vanhan', () => {
     const a = arena('true', river);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const us = squad(a, 4, 50.5, 60.5);
     a.command({ unitIds: ids(us), points: [{ x: 60.5, y: 70.5 }] });
     const first = a.view().routes[0];
@@ -244,6 +247,7 @@ describe('voimassa olevat reitit', () => {
     }
     expect(halted.us.every((u) => u.blocked)).toBe(true);
     expect(halted.a.view().routes).toEqual(was);
+    halted.a.put(0, 'messenger', halted.a.me.king.x, halted.a.me.king.y);
     halted.a.command({ unitIds: ids(halted.us), kind: 'none' });
     halted.a.until(() => messengers(halted.a).length === 0);
     expect(halted.a.view().routes).toEqual([]);
@@ -262,6 +266,7 @@ describe('voimassa olevat reitit', () => {
     expect(a.view().routes).toEqual([]);
 
     const near = squad(a, 3), tail = a.put(0, 'swordsman', 60.5, 60.5), tail2 = a.put(0, 'swordsman', 61.5, 80.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     a.command({ unitIds: [...ids(near), tail.id, tail2.id], points: [{ x: 30.5, y: 40.5 }] });
     expect(a.view().routes.map((r) => [r.confirmed, r.unitIds])).toEqual([[true, ids(near)], [false, [tail.id]], [false, [tail2.id]]]);
   });

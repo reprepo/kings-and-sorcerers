@@ -77,7 +77,7 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'swordsman' | 'spearman' | 'archer' | 'cavalry' | 'catapult'
   | 'giant' | 'flyingWagon'  // vain Brute
   | 'spy' | 'mole';          // vain Noble
-export type TrainableKind = Exclude<UnitKind, 'commander' | 'messenger'>;
+export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower päivittää archer towerin, fortress/castle päärakennuksen. */
 export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'fortress' | 'castle';
@@ -160,8 +160,9 @@ export interface OwnView {
   thrall: ThrallView | null; // ei null = vihollisen yksikkö, joka on nyt pelaajan hallinnassa
   live: boolean;          // näkyy reaaliajassa ja tottelee heti
   seenAt: number;         // askel, jolta tieto on
-  missing: boolean;       // lähetti ei löytänyt joukkoa
+  missing: boolean;       // viestinviejä ei löytänyt joukkoa
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
+  busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
 }
 /** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää sorcererin taialla. */
 export interface ThrallView {
@@ -222,6 +223,8 @@ export interface Resources { gold: number; wood: number; foodUsed: number; foodC
 
 /** Lähetetty käsky, jonka perillemenosta ei vielä tiedetä. seq = pelaajan oma juokseva numero. */
 export interface PendingView { seq: number; kind: CommandSpec['kind']; from: Vec; points: Vec[]; unitIds: number[] }
+/** Pelaajan omassa jonossa oleva, vielä aloittamaton rakennus (ei näy liittolaisille). */
+export interface PlannedBuildView { kind: BuildingKind; x: number; y: number }
 /** Reitti, jota pelaaja uskoo joukkonsa kulkevan. Laskettu pelaajan kartasta, joten se voi kulkea väärän sillan yli. */
 export interface RouteView {
   kind: 'move' | 'attack';
@@ -265,6 +268,7 @@ export interface GameView {
   enemyBuildings: EnemyBuildingView[];
   trails: TrailView[];
   pending: PendingView[];
+  plannedBuilds?: PlannedBuildView[]; // omien työläisten jonossa olevat, vielä aloittamattomat rakennukset (vain omistajalle)
   routes: RouteView[];      // voimassa olevat käskyt, sekä vahvistetut että vahvistamattomat
   log: LogEntry[];          // vanhin ensin, enintään 50
   hits: HitView[];

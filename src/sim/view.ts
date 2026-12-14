@@ -1,12 +1,12 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, type Belief } from './belief';
+import { buildingView, unitOf, type Belief } from './belief';
 import { isMain } from './data';
 import { editionOf } from './deceit';
-import { idx, T, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
+import { idx, T, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
-import { queueOf, stopOf } from './routes';
-import { alliesOf, dist, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Trail, type World } from './world';
+import { believedSteps, queueOf, stopOf } from './routes';
+import { alliesOf, dist, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Step, type Trail, type World } from './world';
 
 const allSeenCache = new Map<number, Int32Array>();
 function allSeenFor(size: number): Int32Array {
@@ -42,6 +42,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
         until: held.thrall.until, edit: editionOf(w, held),
         ...(w.ffa && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
       } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting.has(g.id),
+      ...(g.busy ? { busy: true } : {}),
     });
   }
   const mate = alliesOf(w, b.me)[0] ?? null;
@@ -64,6 +65,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     pending: b.pending.map((p) => ({
       seq: p.seq, kind: p.order.kind, from: { ...p.from }, points: pendingPoints(p.order), unitIds: p.unitIds.slice(),
     })),
+    plannedBuilds: collectPlannedBuilds(w, b),
     routes: b.routes.slice(),
     log: b.log.slice(), hits: b.hits.slice(),
     whirlpools: seenWhirlpools(w, b),
@@ -99,6 +101,52 @@ export const sideOf = (viewer: Team, o: { team: Team }): Team => (o.team === vie
 
 /** Hallitun M.O.L.E:n kohouma näyttää omalta sekä omistajalle että isännälle. */
 const trailSide = (w: World, viewer: Team, t: Trail): Team => (w.players[t.owner].team === viewer ? 0 : sideOf(viewer, t));
+
+/** Pelaajan omien joukkojen jonossa olevat, vielä aloittamattomat rakennukset (vain omistajalle). */
+function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
+  const started = new Set<string>();
+  for (const o of b.buildings) started.add(`${o.kind}:${o.x},${o.y}`);
+  const seen = new Set<string>();
+  const out: PlannedBuildView[] = [];
+  const push = (kind: PlannedBuildView['kind'], x: number, y: number): void => {
+    const key = `${kind}:${x},${y}`;
+    if (started.has(key) || seen.has(key)) return;
+    seen.add(key);
+    out.push({ kind, x, y });
+  };
+  const pushSteps = (steps: Step[]): void => {
+    for (const s of steps) {
+      if (s.kind !== 'build' || !s.site) continue;
+      for (const t of s.tiles ?? [s.site]) push(s.site.kind, t.x, t.y);
+    }
+  };
+  for (const g of b.ghosts.values()) {
+    if (g.thrall) continue;
+    if (g.live) {
+      const u = unitOf(w, b, g.id);
+      if (!u) continue;
+      if (u.build && !u.build.repair) {
+        if (u.build.tiles) {
+          if (u.build.id === 0) push(u.build.kind, u.build.x, u.build.y);
+          for (const t of u.build.tiles) {
+            if (t.x === u.build.x && t.y === u.build.y) continue;
+            push(u.build.kind, t.x, t.y);
+          }
+        } else if (u.build.id === 0) {
+          push(u.build.kind, u.build.x, u.build.y);
+        }
+      }
+      pushSteps(u.queue);
+    } else {
+      const { trip, steps } = believedSteps(b, g);
+      if (trip?.build) {
+        for (const t of trip.build.tiles) push(trip.build.kind, t.x, t.y);
+      }
+      pushSteps(steps);
+    }
+  }
+  return out;
+}
 
 /** Samat pisteet kuin käskyssä: rakennuksesta vasen yläruutu. */
 function pendingPoints(o: Order): Vec[] {
@@ -142,6 +190,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
         hidden: w.tick < u.cloakUntil ? 'cloak' : w.tick < u.veilUntil ? 'veil' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
+        ...(u.courier || u.meetChiefId ? { busy: true } : {}),
       });
     } else if (!u.burrowed) {
       enemies.push({
@@ -169,7 +218,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     own, ally: null, allyUnits: [], allyBuildings: [], spectating: false,
     enemies, enemyBuildings,
     trails: w.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: sideOf(me.team, t) })),
-    pending: [], routes: [], log: [],
+    pending: [], plannedBuilds: [], routes: [], log: [],
     hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
   };
@@ -230,7 +279,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     own: [], ally: null, allyUnits: [], allyBuildings: [], spectating: true,
     enemies, enemyBuildings,
     trails: w.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: sideOf(me.team, t) })),
-    pending: [], routes: [], log: me.belief ? me.belief.log.slice() : [],
+    pending: [], plannedBuilds: [], routes: [], log: me.belief ? me.belief.log.slice() : [],
     hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
     ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,

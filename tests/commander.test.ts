@@ -6,9 +6,9 @@ import { COMMAND_RADIUS, T } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, FAKE, gap, river, type Arena } from './arena';
 
-const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger');
+const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger' && u.courier !== null);
 const kill = (u: Unit): void => { u.hp = 0; u.dead = true; };
-const LATE = 'Lähettiä ei ole kuulunut takaisin.';
+const LATE = 'Viestinviejää ei ole kuulunut takaisin.';
 
 describe('liikkuva kuningas', () => {
   it('tottelee heti missä tahansa, ja näkymä kertoo hänen nykyisen paikkansa', () => {
@@ -34,6 +34,7 @@ describe('liikkuva kuningas', () => {
     expect([a.own(stays)!.live, a.own(far)!.live]).toEqual([false, true]);
     a.command({ unitIds: [far.id], points: [{ x: 60.5, y: 15.5 }] });
     expect(far.active).not.toBeNull();
+    a.put(0, 'messenger', chief.x, chief.y);
     a.command({ unitIds: [stays.id], kind: 'stop', stance: 'dontAttack' });
     expect(couriers(a)).toHaveLength(1);
     expect(gap(couriers(a)[0], chief)).toBeLessThan(0.1); // lähtee komentajan luota
@@ -146,6 +147,7 @@ describe('myöhässä oleva lähetti', () => {
   /** Lähettää käskyn ja tekee lähetille jotain, kun se on poissa näkyvistä. */
   function send(then: (a: Arena, c: Unit) => void): { a: Arena; c: Unit; u: Unit } {
     const a = arena();
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const u = a.put(0, 'swordsman', 60.5, 15.5);
     a.command({ unitIds: [u.id], points: [{ x: 60.5, y: 30.5 }] });
     const c = couriers(a)[0];

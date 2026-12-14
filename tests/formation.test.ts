@@ -313,6 +313,7 @@ describe('lähetin toimittama muodostelmakäsky', () => {
   it('kaukaiset joukot saavat linjakäskyn lähetiltä ja järjestyvät linjaan toimituksen jälkeen', () => {
     const a = arena();
     // Kaukana kuninkaasta (17.5, 15.5), reilusti yli COMMAND_RADIUS (11).
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const swords = [a.put(0, 'swordsman', 46.5, 18.5), a.put(0, 'swordsman', 49.5, 18.5), a.put(0, 'swordsman', 52.5, 18.5)];
     const archers = [a.put(0, 'archer', 48.0, 17.5), a.put(0, 'archer', 51.0, 17.5)];
     const all = [...swords, ...archers];

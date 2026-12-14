@@ -4,7 +4,7 @@ import { unitOf, type Belief, type Ghost } from './belief';
 import { believedMap } from './movement';
 import { canDo, orderTargets } from './orders';
 import { findPath, lineClear, type Way } from './path';
-import { mapSizeOf, type RouteView, type Vec } from './types';
+import { mapSizeOf, type BuildingKind, type RouteView, type Vec } from './types';
 import { wayOf } from './units';
 import { dist, tileOf, vec, type Order, type Step, type Unit, type World } from './world';
 
@@ -21,6 +21,7 @@ export interface Trip {
   map: Uint8Array; from: Vec;
   points: Vec[]; dest: Vec; // points on tyhjä, kun työ on jo alkanut paikalla
   stop: Stop;
+  build?: { kind: BuildingKind; tiles: Vec[] }; // kaukaisen rakentajan vielä aloittamattomat paikat tästä vaiheesta
 }
 
 /** Yksi vaihe reitillä sen joukon kannalta, jota viiva edustaa. */
@@ -152,16 +153,30 @@ const partOf = (s: Step, g: Ghost): Part => ({
   id: s.id, kind: lineKind(s), way: wayOf(g), map: s.chart, points: [...s.points.slice(0, -1), s.slots.get(g.id) ?? s.points[s.points.length - 1]], dest: s.dest, stop: stopOf(s),
 });
 
+function buildOf(u: Unit): Trip['build'] {
+  const b = u.build;
+  if (!b || b.repair) return undefined;
+  if (b.tiles) {
+    const tiles = b.id === 0
+      ? [{ x: b.x, y: b.y }, ...b.tiles.filter((t) => t.x !== b.x || t.y !== b.y).map(vec)]
+      : b.tiles.filter((t) => t.x !== b.x || t.y !== b.y).map(vec);
+    return tiles.length > 0 ? { kind: b.kind, tiles } : undefined;
+  }
+  return b.id === 0 ? { kind: b.kind, tiles: [{ x: b.x, y: b.y }] } : undefined;
+}
+
 /** Tallentaa meneillään olevan vaiheen sellaisena kuin se on nyt, kun yhteys katkeaa tai lähetti tapaa joukon. */
 export function tripOf(w: World, u: Unit, from: Vec): Trip | null {
   const a = u.active, s = u.current;
+  const build = buildOf(u);
   if (a) {
     return {
       id: s?.id ?? `h${a.seq}`, kind: a.kind, way: wayOf(u), map: believedMap(w, u).slice(), from: vec(from), points: a.points.slice(a.leg).map(vec), dest: vec(a.dest),
       stop: s ? stopOf(s) : { at: vec(a.dest), kind: 'move' },
+      ...(build ? { build } : {}),
     };
   }
-  return s ? { id: s.id, kind: 'move', way: wayOf(u), map: s.chart, from: vec(from), points: [], dest: vec(from), stop: stopOf(s) } : null;
+  return s ? { id: s.id, kind: 'move', way: wayOf(u), map: s.chart, from: vec(from), points: [], dest: vec(from), stop: stopOf(s), ...(build ? { build } : {}) } : null;
 }
 
 /** Onko käsky muutakin kuin asetuksia tai tilannekysely. */
@@ -188,6 +203,12 @@ function believed(b: Belief, g: Ghost): { trip: Trip | null; steps: Step[]; conf
     confirmed = false;
   }
   return { trip, steps, confirmed };
+}
+
+/** Kaukaisen joukon uskotut aktiiviset ja jonossa olevat vaiheet (ml. matkalla olevat käskyt). */
+export function believedSteps(b: Belief, g: Ghost): { trip: Trip | null; steps: Step[] } {
+  const { trip, steps } = believed(b, g);
+  return { trip, steps };
 }
 
 /** Vaiheet nykyisen jälkeen sen mukaan, mitä pelaaja tietää. */

@@ -89,10 +89,17 @@ export function isGone(m: Mind, u: OwnView): boolean {
 export function noteAsked(m: Mind, us: readonly OwnView[]): void {
   for (const u of us) { const old = m.asked.get(u.id); m.asked.set(u.id, { first: old && old.first > u.seenAt ? old.first : m.tick, last: m.tick }); }
 }
-/** Kauan kuulumattomista kysytään lähetillä. Samalla kaatuneiden ruoka vapautuu. */
+/** Onko tekoälyllä vähintään yksi vapaa viestinviejä kaukokäskyä varten. */
+export const hasFreeMessenger = (m: Mind): boolean =>
+  m.v.own.some((u) => u.kind === 'messenger' && !u.thrall && !u.busy && !u.missing);
+
+/** Kauan kuulumattomista kysytään viestinviejällä. Samalla kaatuneiden ruoka vapautuu. */
 export function askSilent(m: Mind, patience: number): void {
+  if (!hasFreeMessenger(m)) return;
   const s = mapScale(m);
-  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && u.kind !== 'worker' && !(u.missing && isGone(m, u))
+  const tightFood = m.v.resources.foodCap - m.v.resources.foodUsed < 12;
+  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && u.kind !== 'worker' && !isGone(m, u)
+    && (tightFood || (u.kind !== 'scout' && u.kind !== 'spy'))
     && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' ? 130 * SECOND * s : patience * s) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
   if (silent.length === 0) return;
   noteAsked(m, silent);

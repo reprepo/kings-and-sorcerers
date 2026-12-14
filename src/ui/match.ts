@@ -4,7 +4,7 @@ import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
-import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, satisfiesBuilding } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RouteView, type SpectatorMode, type SpellKind, type Strength, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
@@ -30,15 +30,15 @@ import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText 
 import type { LobbyState } from '../net/client';
 import type { EliminatedNotice } from '../net/protocol';
 import { ChatBox, type LogTabs } from './chat';
-import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom } from './names';
+import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText } from './names';
 import { formatTime } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
 import { STRENGTH_UI } from './panel-text';
 import { costText, judgeCast, judgeRepair, type PickMode, type Verdict } from './picking';
-import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, stepLabel, stepPlace, unreserved, type Step } from './queue';
+import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
-import { affordable, fromNearest, gateInWall, isWallPart, planLine, wallLine, type LinePlan } from './walls';
+import { affordable, buildShapeTiles, fromNearest, gateInWall, isWallPart, planBuild, SPACING_MAX, type BuildShape, type LinePlan } from './walls';
 
 const FLASH_MS = 1500;
 const PICK_PX = 14;        // pienin osumasäde
@@ -106,10 +106,12 @@ export class Match {
   private strength: Strength = 1;
   private collected: Step[] = []; // Shift pohjassa annetut käskyt, lähtevät yhdessä
   private dragLine: { mode: 'move' | 'attack' | 'fight'; raw: Vec[]; key: string } | null = null;
-  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, formation: null, flashes: [], selectedBuilding: null, selectedMine: null, placing: null };
+  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, formation: null, flashes: [], selectedBuilding: null, selectedMine: null, placing: null, queuedBuilds: [] };
   private previewKey = '';
   private placedKey = '';
-  private wallFrom: Vec | null = null;          // ruutu, josta muuria vedetään
+  private dragFrom: Vec | null = null;          // ruutu, josta rakennuksia vedetään
+  private dragShift = false;                    // oliko Shift pohjassa vetoa aloittaessa
+  private spacing = 0;                          // ruutuväli vedettyjen rakennusten välissä (Z/X)
   private wallPlan: Vec[] = [];                 // viimeksi käsketyn muurin ruudut
   private wallGates: Vec[] = [];                // samaan muuriin käsketyt portit
   private wallCrew = new Set<number>();         // ja sitä rakentavat työläiset
@@ -166,7 +168,7 @@ export class Match {
     else this.pauseMenu = new PauseMenu(this.game.seed, faction, this.view.enemyFaction, act.audio, act.language, {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
-    this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.panel.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.signs, this.hud.cursor);
+    this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.panel.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
     this.el.append(this.hudBox, (this.net?.menu ?? this.pauseMenu!).el);
     // Hiirellä painettu nappi ei jää kohdistetuksi, jottei välilyönti paina sitä uudestaan.
     this.hudBox.addEventListener('click', (e) => {
@@ -254,7 +256,7 @@ export class Match {
     this.net?.menu.setSpectating(spectating || !!this.view.eliminated);
     const closed = this.editor?.update(this.view);
     if (closed) { this.closeEditor(closed); return; }
-    const ids = new Set(this.view.own.map((u) => u.id));
+    const ids = new Set(this.view.own.filter(isCommandable).map((u) => u.id));
     for (const id of this.selected) if (!ids.has(id)) this.selected.delete(id);
     pruneRequests(this.requested, this.view.own);
     // Tähtäys raukeaa, jos kukaan valituista ei enää voi totella sitä.
@@ -273,13 +275,15 @@ export class Match {
       (i.type === 'fight' ? { at: stepPlace(i), kind: 'move', fight: true }
         : { at: stepPlace(i), kind: i.type, ...(i.type === 'attack' && i.ground ? { ground: true } : {}) }));
     this.overlay.queued = queued;
-    const { own, buildings, resources, upgrades } = this.view, left = unreserved(resources, this.collected);
+    const { own, buildings, resources, upgrades } = this.view;
+    const { ghosts, remaining } = queuedBuildGhosts(resources, this.view.plannedBuilds, this.collected);
+    this.overlay.queuedBuilds = ghosts;
     const town = this.selectedBuilding(), chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
     this.panel.update({
       units: this.frozen ? [] : units, building: this.frozen || !town ? null : { building: town, town: this.view, problem: (k) => this.productProblem(town, k) },
       mine: this.frozen || town ? null : chosenMine, requested: this.requested,
       strength: this.strength, aim: this.overlay.aim, placing: this.placing,
-      buildProblem: (k) => buildProblem(left, k, this.game.missingFor(k)), collected: this.collected.map((c) => stepLabel(c.intent)),
+      buildProblem: (k) => buildProblem(remaining, k, this.missingPrereq(k)), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
       hasSite: buildings.some((b) => b.progress < 1), hasDamage: buildings.some(isDamaged),
       own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair',
@@ -291,14 +295,22 @@ export class Match {
     this.thralls.update(this.frozen ? [] : own, this.view.tick);
     if (this.editor) this.hud.setGuide(this.editor.guide, `${this.net ? '' : tr('The game keeps running. ', 'Peli jatkuu koko ajan. ')}${tr('You can pan and zoom the map as usual.', 'Karttaa voi vierittää ja suurentaa kuten aina.')}`);
     else if (this.opening) this.hud.setGuide(tr('Opening editor…', 'Avataan muokattavaksi…'), '');
-    else this.hud.setGuide(this.placing === 'wall'
-      ? tr('Hold the mouse button, drag to build a wall, and release.', 'Paina hiiri pohjaan, vedä muuri ja päästä irti.')
-      : this.placing
-        ? (getLang() === 'fi'
+    else if (this.placing === 'wall') {
+      this.hud.setGuide(
+        tr('Drag to build a wall. Hold Alt for rectangle, Alt+Ctrl for hollow.', 'Vedä muuri hiirellä. Alt: nelikulmio, Alt+Ctrl: kehä.'),
+        tr('Z/X adjusts spacing. Hold Shift to queue orders.', 'Z/X säätää väliä. Pidä Shift pohjassa, niin käsky menee jonoon.'),
+      );
+    } else if (this.placing) {
+      this.hud.setGuide(
+        getLang() === 'fi'
           ? `Klikkaa karttaa: minne ${buildingInline(this.placing)} rakennetaan?`
-          : `Click the map: where should the ${buildingInline(this.placing)} be built?`)
-        : this.picking ? (this.picking.type === 'cast' ? castGuide(this.picking.spell) : tr('Click a damaged friendly building.', 'Klikkaa vaurioitunutta omaa rakennusta.'))
-          : this.overlay.aim && this.aimGuide(this.overlay.aim, units));
+          : `Click the map: where should the ${buildingInline(this.placing)} be built?`,
+        tr('Shift+drag: line · Shift+Alt+drag: rectangle · +Ctrl: hollow · Z/X: spacing', 'Shift+veto: rivi · Shift+Alt+veto: nelikulmio · +Ctrl: kehä · Z/X: väli'),
+      );
+    } else {
+      this.hud.setGuide(this.picking ? (this.picking.type === 'cast' ? castGuide(this.picking.spell) : tr('Click a damaged friendly building.', 'Klikkaa vaurioitunutta omaa rakennusta.'))
+        : this.overlay.aim && this.aimGuide(this.overlay.aim, units));
+    }
     this.hud.update(this.view);
     this.host.classList.toggle('tahtays', this.overlay.aim !== null || this.placing !== null || this.picking !== null || this.editor !== null);
   }
@@ -536,7 +548,7 @@ export class Match {
     const a = this.acc;
     return this.view.own.map((u) => {
       const p = this.renderer.tileToScreen(u.live ? { x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a } : u);
-      return { id: u.id, kind: u.kind, thrall: !!u.thrall, ...this.bodyAt(u.kind, p) };
+      return { id: u.id, kind: u.kind, thrall: !!u.thrall, busy: !!u.busy, ...this.bodyAt(u.kind, p) };
     });
   }
   /** Hahmo piirretään jalat paikan kohdalla, joten osumakohta on vartalon keskellä sen yläpuolella. Flying wagon on korkealla. */
@@ -705,16 +717,31 @@ export class Match {
     if (this.frozen) return;
     if (pressed(this.placing, kind, this.input.shift) === null) { this.cancelAim(); return; }
     if (this.placing === kind) return; // jono jatkuu samalla rakennuksella
-    const lack = this.placeLack(kind);
-    if (lack) { this.tellShortage(lack); return; }
+    const need = this.missingPrereq(kind);
+    if (need) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(need) }); return; }
     this.overlay.aim = null;
     this.stopPlacing();
     this.placing = kind;
     this.refresh();
   }
-  private stopPlacing(): void { this.placing = null; this.wallFrom = null; this.line = null; this.picking = null; }
-  private placeLack(kind: BuildingKind): Shortage | null {
-    return buildProblem(unreserved(this.view.resources, this.collected), kind, this.game.missingFor(kind));
+  private stopPlacing(): void { this.placing = null; this.dragFrom = null; this.dragShift = false; this.spacing = 0; this.line = null; this.picking = null; }
+  stepSpacing(delta: number): void {
+    this.spacing = Math.max(0, Math.min(SPACING_MAX, this.spacing + delta));
+    this.placedKey = '';
+  }
+  /** Puuttuva edellytys, ellei sitä ole jo jonossa tai Shift-kerätyissä rakennuksissa. */
+  private missingPrereq(kind: BuildingKind): BuildingKind | null {
+    const need = this.game.missingFor(kind);
+    if (!need) return null;
+    if (this.view.plannedBuilds?.some((b) => satisfiesBuilding(b.kind, need))) return null;
+    if (this.collected.some((s) => s.intent.type === 'build' && satisfiesBuilding(s.intent.building, need))) return null;
+    return need;
+  }
+  private dragShape(): BuildShape {
+    if (!this.dragFrom) return 'single';
+    if (this.input.alt && this.input.ctrl) return 'hollow';
+    if (this.input.alt) return 'rect';
+    return 'line';
   }
   private tellShortage(s: Shortage): void {
     this.audio.play('uiError');
@@ -722,51 +749,66 @@ export class Match {
     this.hud.lacking(s.lacks);
   }
 
-  /** Ruudut, joihin rakennus tulisi nyt. Muurilla ne ovat vedon alusta hiireen. */
+  /** Ruudut, joihin rakennus tulisi nyt. Vedossa muoto (rivi, nelikulmio, kehä) vedon alusta hiireen. */
   private planAt(kind: BuildingKind, mouse: Vec): LinePlan {
     const at = placementTile(kind, mouse, this.mapSize);
-    return planLine(this.wallFrom ? wallLine(this.wallFrom, at) : [at], (t) => this.placeResult(kind, t),
-      Math.max(1, affordable(unreserved(this.view.resources, this.collected), kind)));
+    const shape = this.dragShape();
+    const tiles = buildShapeTiles(kind, this.dragFrom ?? at, at, shape, this.spacing, this.mapSize);
+    const { remaining } = queuedBuildGhosts(this.view.resources, this.view.plannedBuilds, this.collected);
+    return planBuild(tiles, (t) => this.placeResult(kind, t), affordable(remaining, kind));
   }
   /** Aavemainen rakennus seuraa hiirtä. */
   private updatePlacing(): void {
-    if (!this.placing || !(this.input.hover || this.wallFrom) || this.menuOpen) { this.overlay.placing = null; this.line = null; return; }
+    if (!this.placing || !(this.input.hover || this.dragFrom) || this.menuOpen) { this.overlay.placing = null; this.line = null; return; }
     const mouse = this.renderer.screenToTile(this.input.x, this.input.y), at = placementTile(this.placing, mouse, this.mapSize);
-    const key = [this.placing, at.x, at.y, this.wallFrom?.x, this.wallFrom?.y, this.view.tick, this.collected.length].join();
+    const key = [
+      this.placing, at.x, at.y, this.dragFrom?.x, this.dragFrom?.y,
+      this.input.alt ? 1 : 0, this.input.ctrl ? 1 : 0, this.spacing,
+      this.view.tick, this.view.resources.gold, this.view.resources.wood,
+      this.view.plannedBuilds?.length ?? 0, this.collected.length,
+    ].join();
     if (this.line && this.placedKey === key) return;
     this.placedKey = key;
     this.line = this.planAt(this.placing, mouse);
     this.overlay.placing = { kind: this.placing, tiles: this.line.tiles };
   }
   private placeResult(kind: BuildingKind, at: Vec): PlaceResult {
-    return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at));
+    return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at), this.view.plannedBuilds);
   }
   private placeFail({ at, result }: LinePlan['tiles'][number]): string {
     if (this.placing === 'gate' && buildingAt(this.view.buildings, { x: at.x + 0.5, y: at.y + 0.5 })?.kind === 'wall') return tr('Cannot place a gate on top of a wall. Leave a gap in the wall.', 'Muurin tilalle ei voi tehdä porttia. Jätä muuriin aukko.');
     return result === 'ok' ? '' : PLACE_FAIL[result];
   }
-  get isDrawing(): boolean { return this.wallFrom !== null; }
-  /** Hiiri painettiin alas. Muuri jää odottamaan vetoa, muut sijoitetaan heti. */
+  get isDrawing(): boolean { return this.dragFrom !== null; }
+  /** Hiiri painettiin alas. Muuri tai Shift aloittaa vedon, muut sijoitetaan heti. */
   placeDown(sx: number, sy: number, shift: boolean): void {
-    if (this.placing === 'wall') this.wallFrom = placementTile('wall', this.renderer.screenToTile(sx, sy), this.mapSize);
-    else this.placeAt(sx, sy, shift);
+    if (!this.placing) return;
+    if (this.placing === 'wall' || shift) {
+      this.dragFrom = placementTile(this.placing, this.renderer.screenToTile(sx, sy), this.mapSize);
+      this.dragShift = shift;
+    } else this.placeAt(sx, sy, shift);
   }
   placeUp(sx: number, sy: number, shift: boolean): void {
-    if (!this.wallFrom) return;
-    this.placeAt(sx, sy, shift);
-    this.wallFrom = null;
+    if (!this.dragFrom) return;
+    const queuedDrag = shift || this.dragShift;
+    this.placeAt(sx, sy, queuedDrag);
+    this.dragFrom = null;
+    this.dragShift = false;
+    if (!shift && this.collected.length > 0) this.sendQueue();
   }
   /** Peruu vedon mutta jää sijoittamaan. */
-  stopDrawing(): void { this.wallFrom = null; }
+  stopDrawing(): void { this.dragFrom = null; this.dragShift = false; }
 
   private placeAt(sx: number, sy: number, shift: boolean): void {
     const kind = this.placing;
     if (!kind || this.ended) return;
+    const need = this.missingPrereq(kind);
+    if (need) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(need) }); return; }
+    const shape = this.dragShape();
     const { build } = this.planAt(kind, this.renderer.screenToTile(sx, sy));
     if (!build.length) { this.audio.play('uiError'); this.hud.nudge(); return; } // syy lukee jo hiiren vieressä
-    const lack = this.placeLack(kind);
-    if (lack) { this.tellShortage(lack); return; }
-    const builders = recipients(this.units(), 'build', kind), tiles = kind === 'wall' && builders.length ? fromNearest(build, middle(builders)) : build;
+    const builders = recipients(this.units(), 'build', kind);
+    const tiles = kind === 'wall' && shape === 'line' && builders.length ? fromNearest(build, middle(builders)) : build;
     this.issue({ type: 'build', building: kind, at: tiles[0]!, ...(tiles.length > 1 ? { tiles } : {}) }, shift);
   }
   /** Uusi muurinpala tai portti jatkaa kesken olevaa muuria eikä keskeytä sitä. */
@@ -802,16 +844,17 @@ export class Match {
   private issue(intent: StepIntent, shift: boolean, othersMove = false): void {
     if (this.ended) return;
     const step: Step = { intent, strength: this.strength, ...(othersMove ? { othersMove } : {}) };
-    if (shift && isEndless(this.collected)) {
+    if ((shift || this.collected.length > 0) && isEndless(this.collected)) {
       const last = this.collected.find((s) => s.intent.type === 'gather' || s.intent.type === 'follow');
       this.hud.say(last?.intent.type === 'follow'
         ? tr('Following does not end on its own, so it must be last in the queue', 'Seuranta ei lopu itse, joten se on aina jonon viimeinen')
         : tr('Gathering does not end on its own, so it must be last in the queue', 'Haku ei lopu itse, joten se on aina jonon viimeinen'));
+      if (!shift) this.sendQueue();
       return;
     }
     const onward = this.continuesWall(intent);
     if (!onward && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
-    const steps = onward && !shift && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
+    const steps = onward && !shift && !this.collected.length && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
     const specs = buildSpecs(this.units(), steps ?? [step], onward && !steps, this.mapSize);
     if (!specs.length) { this.audio.play('uiError'); this.hud.say(this.selected.size ? CANNOT[intent.type] ?? tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella') : tr('Select units first', 'Valitse ensin joukkoja')); return; }
     if (intent.type === 'build' && intent.building === 'wall') this.wallPlan = [...this.wallPlan, ...buildTiles(intent)];
@@ -823,9 +866,10 @@ export class Match {
     const tone = intent.type === 'assist' || intent.type === 'repair' ? 'build' : intent.type;
     this.flash(intent.type === 'gather' ? resourceCenter(this.view, intent.at) : stepPlace(intent), tone);
     if (shift) { this.collected = [...this.collected, step]; this.refresh(); return; }
+    if (this.collected.length) { this.collected = [...this.collected, step]; this.sendQueue(); return; }
     const stay = this.placing === 'wall'; // muuria voi jatkaa heti
     this.overlay.aim = null; this.collected = [];
-    if (stay) this.wallFrom = null; else this.stopPlacing();
+    if (stay) this.dragFrom = null; else this.stopPlacing();
     this.send(specs);
     if (intent.type === 'build' && isWallPart(intent.building)) for (const s of specs) for (const id of s.unitIds) this.wallCrew.add(id);
   }
@@ -858,9 +902,12 @@ export class Match {
       : primary.burrow !== undefined ? 'burrow'
       : 'uiClick';
     if (sfx) this.audio.play(sfx, sfx === 'magic' ? { gain: 0.55 } : undefined);
-    // Jos yksikin kohdejoukko on yhteyden ulkopuolella, lähetti lähtee liikkeelle.
+    // Jos yksikin kohdejoukko on yhteyden ulkopuolella, tarkistetaan onko vapaata viestinviejää.
     const ids = new Set(specs.flatMap((s) => s.unitIds));
-    if (this.view.own.some((u) => ids.has(u.id) && !u.live)) this.audio.play('courierSend');
+    if (this.view.own.some((u) => ids.has(u.id) && !u.live)) {
+      const hasMessenger = this.view.own.some((u) => u.kind === 'messenger' && !u.thrall && !u.busy && !u.missing && !ids.has(u.id));
+      this.audio.play(hasMessenger ? 'courierSend' : 'uiError');
+    }
   }
   /** Shift päästettiin: kerätyt käskyt lähtevät yhdessä joukon nykyisten käskyjen perään. */
   sendQueue(): void {
@@ -1223,19 +1270,35 @@ export class Match {
       if (this.placing) lines.push({ text: BUILDING_NAMES[this.placing], cls: 'rakennus' });
       const plan = this.placing && this.line;
       if (plan && !plan.free && plan.tiles.every((t) => t.result === plan.tiles[0]!.result)) lines.push({ text: this.placeFail(plan.tiles[0]!), cls: 'attack' });
-      else if (plan && this.placing && this.wallFrom) {
+      else if (plan && this.placing && this.dragFrom) {
         const n = plan.build.length, { cost } = BUILDINGS[this.placing];
+        const shape = this.dragShape();
+        const shapeLabel = shape === 'hollow' ? (fi ? 'Kehä' : 'Hollow') : shape === 'rect' ? (fi ? 'Nelikulmio' : 'Rectangle') : '';
+        const prefix = shapeLabel ? `${shapeLabel} · ` : '';
         lines.push({
           text: fi
-            ? `${n} ${n === 1 ? 'pala' : 'palaa'}: ${n * cost.gold} kultaa ja ${n * cost.wood} puuta`
-            : `${n} ${n === 1 ? 'tile' : 'tiles'}: ${n * cost.gold} gold and ${n * cost.wood} wood`,
+            ? `${prefix}${n} kpl: ${n * cost.gold} kultaa ja ${n * cost.wood} puuta`
+            : `${prefix}${n} ×: ${n * cost.gold} gold and ${n * cost.wood} wood`,
           cls: 'rakennus',
         });
-        if (n < plan.free) {
+        if (this.spacing > 0) lines.push({ text: fi ? `Väli: ${this.spacing}` : `Spacing: ${this.spacing}`, cls: 'rakennus' });
+        const aff = plan.affordableCount ?? n;
+        if (aff < n) {
           lines.push({
             text: fi
-              ? `Varat eivät riitä koko matkalle (${plan.free} palaa)`
-              : `Not enough resources for the full line (${plan.free} tiles)`,
+              ? `Varat eivät vielä riitä kaikille (${aff}/${n})`
+              : `Resources not yet enough for all (${aff}/${n})`,
+            cls: 'attack',
+          });
+        }
+      } else if (plan && this.placing) {
+        if (this.spacing > 0) lines.push({ text: fi ? `Väli: ${this.spacing}` : `Spacing: ${this.spacing}`, cls: 'rakennus' });
+        const aff = plan.affordableCount ?? plan.build.length;
+        if (plan.build.length > 0 && aff < plan.build.length) {
+          lines.push({
+            text: fi
+              ? 'Varat eivät vielä riitä (menee jonoon)'
+              : 'Not enough resources yet (will queue)',
             cls: 'attack',
           });
         }

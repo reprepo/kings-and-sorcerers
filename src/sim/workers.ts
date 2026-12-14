@@ -298,17 +298,22 @@ function endFlight(u: Unit): void {
 
 export const canStart = (u: { kind: Unit['kind'] }, kind: Building['kind']): boolean => u.kind === 'worker' || (u.kind === 'commander' && kind === 'main');
 
-/** Muurin seuraava ruutu: ensimmäinen tekemätön, jota kukaan muu ei vielä rakenna, tai sitten autetaan muita. */
+/** Seuraava rakennuspaikka: muurissa jaetaan ruudut rakentajien kesken, muissa kaikki rakentavat samaa järjestyksessä. */
 function nextTile(w: World, u: Unit, kind: Building['kind'], tiles: Vec[]): Site | null {
   const N = w.mapSize;
-  const taken = new Set<number>();
-  for (const o of w.units) if (o.id !== u.id && o.owner === u.owner && o.build?.kind === kind) taken.add(idx(o.build.x, o.build.y, N));
+  const taken = kind === 'wall' ? new Set<number>() : null;
+  if (taken) {
+    for (const o of w.units) if (o.id !== u.id && o.owner === u.owner && o.build?.kind === kind) taken.add(idx(o.build.x, o.build.y, N));
+  }
   let shared: Site | null = null;
   for (const { x, y } of tiles) {
-    const t = idx(x, y, N), site = w.buildings.find((b) => b.id === w.occupied[t] && b.owner === u.owner);
-    if (site ? site.done || site.kind !== kind : u.nav[t] !== T.GRASS) continue; // valmis tai varattu ruutu ohitetaan
-    const next = { id: site?.id ?? 0, kind, x, y };
-    if (!taken.has(t)) return next;
+    const site = w.buildings.find((b) => b.owner === u.owner && b.kind === kind && b.x === x && b.y === y);
+    if (site) {
+      if (site.done) continue;
+    } else if (canPlaceOn(u.nav, kind, { x, y }) !== 'ok') continue; // valmis tai varattu paikka ohitetaan
+    const next: Site = { id: site?.id ?? 0, kind, x, y };
+    if (!taken) return next;
+    if (!taken.has(idx(x, y, N))) return next;
     shared ??= next;
   }
   return shared;
@@ -326,7 +331,9 @@ export function buildSpot(w: World, u: Unit): Vec | null {
 }
 function offPlan(s: BuildJob, N: number): ((p: Vec) => number) | undefined {
   if (!s.tiles) return undefined;
-  const planned = new Set(s.tiles.map((t) => idx(t.x, t.y, N)));
+  const size = BUILDINGS[s.kind].size;
+  const planned = new Set<number>();
+  for (const t of s.tiles) for (const i of tilesOf({ x: t.x, y: t.y, size }, N)) planned.add(i);
   return (p) => (planned.has(tileOf(p, N)) ? 3 : 0);
 }
 const siteRect = (s: Site): Rect => ({ x: s.x, y: s.y, size: BUILDINGS[s.kind].size });

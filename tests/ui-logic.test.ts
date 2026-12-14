@@ -16,14 +16,17 @@ const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
 });
 
 describe('valinta', () => {
-  const at = (id: number, kind: UnitKind, sx: number, sy: number) => ({ id, kind, sx, sy });
+  const at = (id: number, kind: UnitKind, sx: number, sy: number, busy = false) => ({ id, kind, sx, sy, ...(busy ? { busy: true } : {}) });
 
-  it('laatikko toimii kaikkiin suuntiin ja jättää lähetin pois, ja kuninkaan, kun mukana on muita', () => {
-    const units = [at(1, 'swordsman', 10, 10), at(2, 'commander', 12, 12), at(3, 'messenger', 14, 14), at(4, 'scout', 90, 90)];
+  it('laatikko toimii kaikkiin suuntiin ja jättää matkalla olevan viestinviejän pois, ja kuninkaan, kun mukana on muita', () => {
+    const units = [at(1, 'swordsman', 10, 10), at(2, 'commander', 12, 12), at(3, 'messenger', 14, 14, true), at(4, 'scout', 90, 90)];
     expect(pickBox(units, { x0: 20, y0: 20, x1: 0, y1: 0 })).toEqual([1]);
     expect(pickBox(units, { x0: 11, y0: 11, x1: 20, y1: 20 })).toEqual([2]);
     expect(pickBox([units[1]!, units[3]!], { x0: 0, y0: 0, x1: 99, y1: 99 })).toEqual([4]);
     expect(pickBox([units[2]!], { x0: 0, y0: 0, x1: 99, y1: 99 })).toEqual([]);
+    // Vapaa viestinviejä voidaan valita laatikolla, kun mukana ei ole sotilaita.
+    expect(pickBox([at(5, 'messenger', 10, 10)], { x0: 0, y0: 0, x1: 99, y1: 99 })).toEqual([5]);
+    expect(pickBox([at(1, 'swordsman', 10, 10), at(5, 'messenger', 12, 12)], { x0: 0, y0: 0, x1: 99, y1: 99 })).toEqual([1]);
   });
   it('laatikko suosii sotilaita: työläiset jäävät pois vain, jos mukana on sotilaita', () => {
     const all = { x0: 0, y0: 0, x1: 99, y1: 99 }, at1 = (i: number, k: UnitKind) => at(i, k, 10, 10);
@@ -64,11 +67,11 @@ describe('valinta', () => {
     expect(pressed('farm', 'farm', true)).toBe('farm');
     expect(pressed('farm', 'barracks', true)).toBe('barracks');
   });
-  it('lähetin lähtöpaikka on oikeassa sijamuodossa', () => {
+  it('viestinviejän lähtöpaikka on oikeassa sijamuodossa', () => {
     setLang('fi');
-    expect(['commander' as const, 'minicommander' as const, undefined].map(leaderFrom)).toEqual(['kuninkaan', 'minikomentajan', 'kuninkaan']);
+    expect(['commander' as const, 'minicommander' as const, undefined].map(leaderFrom)).toEqual(['kuninkaan', 'komentajan', 'kuninkaan']);
     setLang('en');
-    expect(['commander' as const, 'minicommander' as const, undefined].map(leaderFrom)).toEqual(['king', 'minicommander', 'king']);
+    expect(['commander' as const, 'minicommander' as const, undefined].map(leaderFrom)).toEqual(['king', 'commander', 'king']);
     setLang(DEFAULT_LANG);
   });
   it('flying wagonin osumakohta on ilmassa, mutta kartan merkinnän maassa', () => {
@@ -111,9 +114,9 @@ describe('käskyt', () => {
     expect(buildCommand(all, { type: 'fightMode', on: false })).toMatchObject({ kind: 'none', fight: false });
     expect(buildCommand(all, { type: 'stop' })).toMatchObject({ kind: 'stop', points: [] });
   });
-  it('palaa kotiin on asetus kaikille lajeille', () => {
-    const worker = unit('worker');
-    expect(buildCommand([worker, scout, mess], { type: 'returnHome', on: true })).toEqual({ unitIds: [worker.id, scout.id], kind: 'none', points: [], strength: 1, returnHome: true });
+  it('palaa kotiin on asetus kaikille käskettäville lajeille', () => {
+    const worker = unit('worker'), busyMess = unit('messenger', { busy: true });
+    expect(buildCommand([worker, scout, mess, busyMess], { type: 'returnHome', on: true })).toEqual({ unitIds: [worker.id, scout.id, mess.id], kind: 'none', points: [], strength: 1, returnHome: true });
   });
 });
 
@@ -125,8 +128,8 @@ describe('pikavalinnat ja esikatselu', () => {
   it('kaikki taistelevat lajit ovat sotilaita, vakooja ja komentajat eivät', () => {
     expect(KIND_ORDER.filter(isSoldier)).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'mole']);
   });
-  it('paneeli tuntee kaikki lajit paitsi lähetin', () => {
-    expect([...KIND_ORDER, 'messenger'].sort()).toEqual(Object.keys(KIND_NAMES).sort());
+  it('paneeli tuntee kaikki lajit', () => {
+    expect([...KIND_ORDER].sort()).toEqual(Object.keys(KIND_NAMES).sort());
   });
   it('lentävään osuvat joukoista vain jousimiehet', () => {
     expect(canHit('archer', 'flyingWagon')).toBe(true);

@@ -2,7 +2,7 @@
 import { isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, tileAt, toward, trace } from './geo';
-import { fieldFrom, foeBase, foeKing, foePower, foesNear, lit, minute, noteAsked, order, powerOf, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { fieldFrom, foeBase, foeKing, foePower, foesNear, hasFreeMessenger, lit, minute, noteAsked, order, powerOf, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
 
@@ -402,8 +402,10 @@ function lostTouch(m: Mind, w: War, force: OwnView[]): void {
   }
   const goal = foeKing(m) ?? foeBase(m), bold = (w.phase === 'siege' || (!mini && w.path.length > 0)) && powerOf(m, force) > guessFoe(m) * 0.5;
   const pts = bold ? [...(w.phase === 'march' ? w.path.slice(w.leg) : [goal]), ...sweepAround(m, goal)] : [rally(m)];
-  order(m, force, bold ? 'attack' : 'move', pts.length > 0 ? pts : [goal], { returnHome: true });
-  noteAsked(m, force);
+  if (hasFreeMessenger(m)) {
+    order(m, force, bold ? 'attack' : 'move', pts.length > 0 ? pts : [goal], { returnHome: true });
+    noteAsked(m, force);
+  }
   w.restUntil = m.tick + 40 * SECOND;
   finish(m, w, 'home');
 }

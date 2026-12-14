@@ -139,7 +139,7 @@ describe('maailman ääniseuraaja', () => {
     const tracker = new WorldAudioTracker(sink);
     tracker.update(makeView({
       tick: 1,
-      own: [ownUnit(1), ownUnit(2, { kind: 'messenger' })],
+      own: [ownUnit(1), ownUnit(2, { kind: 'messenger', busy: true })],
       enemies: [enemyUnit(50, { hp: 20, maxHp: 100 })],
     }), CAM);
 

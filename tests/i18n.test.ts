@@ -79,6 +79,8 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
     expect(KIND_NAMES.sorcerer).toEqual(['sorcerer', 'sorcerers']);
     expect(KIND_NAMES.flyingWagon).toEqual(['flying wagon', 'flying wagons']);
     expect(KIND_NAMES.commander).toEqual(['king', 'kings']);
+    expect(KIND_NAMES.minicommander).toEqual(['commander', 'commanders']);
+    expect(KIND_NAMES.messenger).toEqual(['messenger', 'messengers']);
 
     expect(SPELL_NAMES).toEqual({
       mindControl: 'Mind control',
@@ -98,7 +100,7 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
     expect(productName('weapons')).toBe('Weapons');
     expect(productName('armor')).toBe('Armor');
     expect(leaderFrom('commander')).toBe('king');
-    expect(leaderFrom('minicommander')).toBe('minicommander');
+    expect(leaderFrom('minicommander')).toBe('commander');
   });
 
   it('suomenkieliset yksikkö-, rakennus-, loitsu- ja tilanimet', () => {
@@ -119,6 +121,8 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
     expect(KIND_NAMES.sorcerer).toEqual(['velho', 'velhoa']);
     expect(KIND_NAMES.flyingWagon).toEqual(['lentävä vaunu', 'lentävää vaunua']);
     expect(KIND_NAMES.commander).toEqual(['kuningas', 'kuningasta']);
+    expect(KIND_NAMES.minicommander).toEqual(['komentaja', 'komentajaa']);
+    expect(KIND_NAMES.messenger).toEqual(['viestinviejä', 'viestinviejää']);
 
     expect(SPELL_NAMES).toEqual({
       mindControl: 'Mielenhallinta',
@@ -139,7 +143,7 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
     expect(productName('weapons')).toBe('Aseet');
     expect(productName('armor')).toBe('Haarniskat');
     expect(leaderFrom('commander')).toBe('kuninkaan');
-    expect(leaderFrom('minicommander')).toBe('minikomentajan');
+    expect(leaderFrom('minicommander')).toBe('komentajan');
   });
 });
 

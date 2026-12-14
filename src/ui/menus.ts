@@ -19,7 +19,7 @@ function steps(): readonly [what: string, how: string][] {
       ['Suojaa tukikohta', 'Tornit ampuvat itse. Muurin vedät hiirellä, ja portista pääsevät vain omat.'],
       ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Shift pohjassa käsky menee jonoon.'],
       ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, hyökkää, hakee tai korjaa sitä, mikä on hiiren kohdalla.'],
-      ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai lähetin hallintaan ja väärentää sen kartan tai käskyn manalla.'],
+      ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai viestinviejän hallintaan ja väärentää sen kartan tai käskyn manalla.'],
       ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
     ]
     : [
@@ -140,7 +140,7 @@ const showcaseModeName = (mode: ShowcaseMode): string =>
 
 const introText = (): string => tr(
   'Build a base, train units, and slay the enemy king. If your own king dies, you lose. Units near your king or buildings obey immediately; distant orders are carried by messengers.',
-  'Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie lähetti.',
+  'Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie viestinviejä.',
 );
 
 function menuCrest(): HTMLElement {

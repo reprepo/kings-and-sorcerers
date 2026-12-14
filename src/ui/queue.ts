@@ -1,7 +1,7 @@
 // Käskyjono: Shift pohjassa annetut käskyt kerätään ja lähetetään yhdessä. Puhdas logiikka, ei DOMia.
 import { getLang, tr } from '../i18n';
 import { BUILDINGS } from '../sim/data';
-import { MAP_SIZE, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type QueueStep, type Resources, type RouteView, type Strength, type Vec } from '../sim/types';
+import { MAP_SIZE, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type PlannedBuildView, type QueueStep, type Resources, type RouteView, type Strength, type Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
 import { buildingInline, KIND_NAMES, SPELL_NAMES } from './names';
@@ -97,12 +97,55 @@ export function unreserved(r: Resources, steps: readonly Step[]): Resources {
   return left;
 }
 
-/** Osuuko uusi rakennus jonoon jo kerätyn päälle. */
-export function overlapsQueued(steps: readonly Step[], kind: BuildingKind, at: Vec, result: PlaceResult): PlaceResult {
+const footprintsOverlap = (ax: number, ay: number, as: number, bx: number, by: number, bs: number): boolean =>
+  ax < bx + bs && bx < ax + as && ay < by + bs && by < ay + as;
+
+/** Osuuko uusi rakennus jonoon jo kerätyn tai työläisille jo käsketyn päälle. */
+export function overlapsQueued(
+  steps: readonly Step[],
+  kind: BuildingKind,
+  at: Vec,
+  result: PlaceResult,
+  planned?: readonly PlannedBuildView[],
+): PlaceResult {
   const size = BUILDINGS[kind].size;
-  const hit = steps.some(({ intent: i }) => i.type === 'build'
-    && buildTiles(i).some((t) => at.x < t.x + BUILDINGS[i.building].size && t.x < at.x + size && at.y < t.y + BUILDINGS[i.building].size && t.y < at.y + size));
-  return hit ? 'blocked' : result;
+  const hitStep = steps.some(({ intent: i }) => i.type === 'build'
+    && buildTiles(i).some((t) => footprintsOverlap(at.x, at.y, size, t.x, t.y, BUILDINGS[i.building].size)));
+  const hitPlanned = planned?.some((p) => footprintsOverlap(at.x, at.y, size, p.x, p.y, BUILDINGS[p.kind].size)) ?? false;
+  return hitStep || hitPlanned ? 'blocked' : result;
+}
+
+export interface QueuedBuildGhost { kind: BuildingKind; x: number; y: number; affordable: boolean }
+
+/** Yhdistää jo jonossa olevat ja Shift-kerätyt rakennukset haamukuviksi ja laskee jäljelle jäävät varat. */
+export function queuedBuildGhosts(
+  resources: Resources,
+  planned: readonly PlannedBuildView[] | undefined,
+  collected: readonly Step[],
+): { ghosts: QueuedBuildGhost[]; remaining: Resources } {
+  const ghosts: QueuedBuildGhost[] = [];
+  const seen = new Set<string>();
+  let remGold = resources.gold;
+  let remWood = resources.wood;
+  const add = (kind: BuildingKind, x: number, y: number): void => {
+    const key = `${kind}:${x},${y}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const { cost } = BUILDINGS[kind];
+    const ok = remGold >= cost.gold && remWood >= cost.wood;
+    remGold -= cost.gold;
+    remWood -= cost.wood;
+    ghosts.push({ kind, x, y, affordable: ok });
+  };
+  if (planned) for (const p of planned) add(p.kind, p.x, p.y);
+  for (const s of collected) {
+    if (s.intent.type !== 'build') continue;
+    for (const t of buildTiles(s.intent)) add(s.intent.building, t.x, t.y);
+  }
+  return {
+    ghosts,
+    remaining: { ...resources, gold: Math.max(0, remGold), wood: Math.max(0, remWood) },
+  };
 }
 
 // ---- Näyttäminen ----

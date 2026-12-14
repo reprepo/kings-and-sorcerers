@@ -9,7 +9,7 @@ import { createGame } from '../src/sim/game';
 import { openTo } from '../src/sim/path';
 import { T, TPS, idx, type ProductKind, type Vec } from '../src/sim/types';
 import type { Building, Unit } from '../src/sim/world';
-import { arena, gap, type Arena } from './arena';
+import { arena, gap, type Arena, type Seats } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
 const rich = (a: Arena): void => { a.me.gold = 20000; a.me.wood = 20000; };
@@ -240,6 +240,7 @@ describe('muurit ja portit', () => {
   it('kaukaiselle rakentajalle koko muuri lähtee yhtenä käskynä', () => {
     const a = arena();
     rich(a);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const u = a.put(0, 'worker', 45.5, 15.5);
     const tiles = line(48, 12, 0, 1, 5);
     a.command({ unitIds: [u.id], kind: 'build', building: 'wall', points: tiles });
@@ -415,5 +416,100 @@ describe('päärakennuksen päivitykset', () => {
     expect(missingFor(a.w, 0, 'gate')).toBe('fortress');
     expect(missingFor(a.w, 0, 'blacksmith')).toBe('fortress');
     expect(missingFor(a.w, 0, 'manaFountain')).toBe('fortress');
+  });
+});
+
+describe('monen rakennuksen jono ja plannedBuilds', () => {
+  it('monen saman rakennuksen käsky ohittaa päällekkäiset ja työläiset rakentavat jokaisen yhdessä järjestyksessä', () => {
+    const a = arena();
+    rich(a);
+    const w1 = a.put(0, 'worker', 18.5, 20.5);
+    const w2 = a.put(0, 'worker', 18.5, 21.5);
+    // (23, 20) menee päällekkäin 2×2-farmin (22, 20) kanssa ja ohitetaan.
+    a.command({ unitIds: [w1.id, w2.id], kind: 'build', building: 'farm', points: [p(22, 20), p(23, 20), p(24, 20), p(26, 20)] });
+    expect(a.view().plannedBuilds).toEqual([
+      { kind: 'farm', x: 22, y: 20 },
+      { kind: 'farm', x: 24, y: 20 },
+      { kind: 'farm', x: 26, y: 20 },
+    ]);
+
+    const startedOrder: number[] = [];
+    const maxBuilders = new Map<number, number>();
+    let farm1DoneBeforeFarm2Started = false;
+    let farm2DoneBeforeFarm3Started = false;
+    a.until(() => {
+      const farms = a.w.buildings.filter((b) => b.owner === 0 && b.kind === 'farm');
+      for (const f of farms) {
+        if (!startedOrder.includes(f.x)) {
+          if (f.x === 24) farm1DoneBeforeFarm2Started = farms.some((o) => o.x === 22 && o.done);
+          if (f.x === 26) farm2DoneBeforeFarm3Started = farms.some((o) => o.x === 24 && o.done);
+          startedOrder.push(f.x);
+        }
+        maxBuilders.set(f.x, Math.max(maxBuilders.get(f.x) ?? 0, f.builders));
+      }
+      return farms.length === 3 && farms.every((f) => f.done);
+    }, 6000);
+
+    expect(startedOrder).toEqual([22, 24, 26]);
+    expect(farm1DoneBeforeFarm2Started).toBe(true);
+    expect(farm2DoneBeforeFarm3Started).toBe(true);
+    expect([maxBuilders.get(22), maxBuilders.get(24), maxBuilders.get(26)]).toEqual([2, 2, 2]);
+    expect(a.view().plannedBuilds).toEqual([]);
+  });
+
+  it('plannedBuilds näyttää omat jonossa ja lähetillä olevat rakennukset, poistuu aloituksessa eikä näy liittolaiselle', () => {
+    const seats: Seats = [
+      { team: 0, base: p(15.5, 15.5) },
+      { team: 1, base: p(80.5, 80.5) },
+      { team: 0, base: p(15.5, 25.5) },
+      { team: 1, base: p(80.5, 65.5) },
+    ];
+    const a = arena('true', undefined, undefined, { seats });
+    rich(a);
+    a.run(1);
+    expect(a.view(0).ally?.linked).toBe(true);
+    expect(a.view(2).ally?.linked).toBe(true);
+
+    const near = a.put(0, 'worker', 18.5, 18.5);
+    const far = a.put(0, 'worker', 50.5, 15.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+    a.command({
+      unitIds: [near.id],
+      kind: 'build',
+      building: 'farm',
+      points: [p(22, 18), p(24, 18)],
+      then: [{ kind: 'build', building: 'barracks', points: [p(22, 21)], strength: 1 }],
+    }, 0);
+    a.command({
+      unitIds: [far.id],
+      kind: 'build',
+      building: 'farm',
+      points: [p(54, 15)],
+      then: [{ kind: 'build', building: 'farm', points: [p(56, 15)], strength: 1 }],
+    }, 0);
+
+    expect(a.view(0).plannedBuilds).toEqual([
+      { kind: 'farm', x: 22, y: 18 },
+      { kind: 'farm', x: 24, y: 18 },
+      { kind: 'barracks', x: 22, y: 21 },
+      { kind: 'farm', x: 54, y: 15 },
+      { kind: 'farm', x: 56, y: 15 },
+    ]);
+    // Liittolainen ei koskaan näe pelaajan 0 plannedBuilds-merkintöjä edes linkitettynä.
+    expect(a.view(2).plannedBuilds).toEqual([]);
+
+    // Kun ensimmäinen farmi alkaa, se poistuu plannedBuildsista, muut jäävät.
+    a.until(() => a.w.buildings.some((b) => b.owner === 0 && b.kind === 'farm' && b.x === 22 && b.y === 18), 500);
+    expect(a.view(0).plannedBuilds).not.toContainEqual({ kind: 'farm', x: 22, y: 18 });
+    expect(a.view(0).plannedBuilds).toContainEqual({ kind: 'farm', x: 24, y: 18 });
+    expect(a.view(0).plannedBuilds).toContainEqual({ kind: 'barracks', x: 22, y: 21 });
+    expect(a.view(2).plannedBuilds).toEqual([]);
+
+    // Kun kaikki läheiset ja kaukaiset työmaat ovat alkaneet, plannedBuilds on tyhjä.
+    a.until(() =>
+      a.w.buildings.some((b) => b.owner === 0 && b.kind === 'barracks' && b.x === 22 && b.y === 21) &&
+      a.w.buildings.some((b) => b.owner === 0 && b.kind === 'farm' && b.x === 56 && b.y === 15), 6000);
+    expect(a.view(0).plannedBuilds).toEqual([]);
+    expect(a.view(2).plannedBuilds).toEqual([]);
   });
 });

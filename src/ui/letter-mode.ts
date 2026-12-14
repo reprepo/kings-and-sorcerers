@@ -115,7 +115,7 @@ export class LetterMode extends Editor {
     if (!this.sending) {
       this.finish(
         this.host.game.forgeLetter(this.unit.id, { kind, at: kind === 'stop' ? null : at, strength, ...(stance ? { stance } : {}) }),
-        tr('Order forged. Press Release so the messenger delivers it.', 'Käsky on väärennetty. Paina Vapauta, niin lähetti vie sen perille.'),
+        tr('Order forged. Press Release so the messenger delivers it.', 'Käsky on väärennetty. Paina Vapauta, niin viestinviejä vie sen perille.'),
       );
     }
   }

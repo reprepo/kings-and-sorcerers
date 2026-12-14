@@ -1,5 +1,5 @@
 // Yksi askel totuutta ja sen jälkeen jokaisen pelaajan tiedon päivitys.
-import { freezeBelief, hearCourier, linkAllies, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
+import { freezeBelief, hearCourier, linkAllies, noteCourierDeparted, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
 import { removeDestroyed, stepConstruction, stepTraining } from './buildings';
 import { emptyChart } from './chart';
 import { fightStep, stepTowers } from './combat';
@@ -7,8 +7,8 @@ import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
 import { followUnitStep } from './follow';
 import { castStep, release, stepMagic } from './magic';
-import { courierStep } from './messengers';
-import { followOrder, holdPost, lookAround, moveAll, stampBuildings } from './movement';
+import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep } from './messengers';
+import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings } from './movement';
 import { exitSpot } from './places';
 import { nextStep } from './orders';
 import { updateRoutes } from './routes';
@@ -19,7 +19,7 @@ import { TPS } from './types';
 import { STATS, sketches } from './units';
 import { stepShots } from './weapons';
 import { fleeStep, nearestMine, workStep, type Crews } from './workers';
-import { addUnit, alliesOf, matchOver, resultFor, type Player, type Unit, type World } from './world';
+import { addUnit, alliesOf, matchOver, resultFor, vec, type Courier, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
 const SKETCH_EVERY = 5;
@@ -39,13 +39,29 @@ export function stepScenario(s: Scenario): boolean {
   stepShots(w);
   for (const one of s.scripts) stepScript(w, one);
 
-  const returned: Unit[] = [];
+  const returned: { unit: Unit; courier: Courier }[] = [];
   const crews: Crews = new Map();
   for (const u of w.units) {
     if (u.dead) continue;
-    if (u.courier && !u.thrall) { if (courierStep(w, u)) returned.push(u); continue; }
+    if (u.courier && !u.thrall) {
+      if (courierStep(w, u)) {
+        returned.push({ unit: u, courier: u.courier });
+        u.courier = null;
+        u.sparedBy = null;
+        halt(u);
+        u.post = vec(u);
+      }
+      continue;
+    }
+    if (u.meetChiefId !== 0 && !u.thrall && messengerMeetStep(w, u)) continue;
     if (u.kind === 'mole' && moleStep(w, u)) continue;
     if (u.kind === 'worker' && !u.thrall && fleeStep(w, u)) continue;
+    if (u.dispatches.length > 0 && !u.thrall) {
+      if (chiefDispatchStep(w, u, (courier, d) => {
+        const b = w.players[u.owner].belief;
+        if (b) noteCourierDeparted(w, b, courier, d.order, d.targets);
+      })) continue;
+    }
     if (fightStep(w, u) || u.rooted) continue;
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.active) followOrder(w, u);
@@ -65,11 +81,11 @@ export function stepScenario(s: Scenario): boolean {
   for (const u of w.units) if (u.sketch && !u.dead && (w.tick + u.id) % SKETCH_EVERY === 0) drawSketch(w, u);
 
   w.fallen = w.units.filter((u) => u.dead);
-  const home = returned.filter((u) => !u.dead);
-  if (w.fallen.length > 0 || home.length > 0) {
-    w.units = w.units.filter((u) => !u.dead && !home.includes(u));
+  const home = returned.filter((r) => !r.unit.dead);
+  if (w.fallen.length > 0) {
+    for (const u of w.fallen) cancelAllDispatches(w, u);
+    w.units = w.units.filter((u) => !u.dead);
     for (const u of w.fallen) w.byId.delete(u.id);
-    for (const u of home) w.byId.delete(u.id);
   }
   // Jos toinen kuningas kaatui, omaisuus siirtyy elävälle liittolaiselle. FFA:ssa putoajan joukot ja rakennukset tuhoutuvat.
   const over = matchOver(w);
@@ -78,14 +94,13 @@ export function stepScenario(s: Scenario): boolean {
     const heir = alliesOf(w, p.id).find((a) => !a.king.dead);
     if (heir) {
       transferEstate(w, p, heir);
-      for (const u of home) if (u.owner === p.id) { u.owner = heir.id; if (!u.thrall) u.master = heir.id; }
     } else if (!over) {
       eliminatePlayer(w, p);
     }
   }
   for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) observeOwn(w, p.belief);
   linkAllies(w);
-  for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) inform(w, p, home.filter((u) => u.owner === p.id), over);
+  for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) inform(w, p, home.filter((r) => r.unit.owner === p.id), over);
 
   for (const { king: k } of w.players) if (!k.dead && w.tick - k.attackedAt > KING_REST) k.hp = Math.min(STATS.commander.hp, k.hp + KING_HEAL);
   return over;
@@ -124,12 +139,12 @@ function eliminatePlayer(w: World, fallen: Player): void {
   }
 }
 
-/** Pelaajan tieto tämän askeleen jälkeen. home = hänen juuri palanneet lähettinsä. */
-function inform(w: World, p: Player, home: Unit[], over: boolean): void {
+/** Pelaajan tieto tämän askeleen jälkeen. home = hänen juuri palanneet viestinviejänsä. */
+function inform(w: World, p: Player, home: { unit: Unit; courier: Courier }[], over: boolean): void {
   const b = p.belief;
   if (!b) return;
   seeWorld(w, b);
-  for (const u of home) hearCourier(w, b, u);
+  for (const r of home) hearCourier(w, b, r.unit, r.courier);
   if (home.length > 0) syncHoldings(w, b); // kertomus voi vapauttaa ruokaa
   updateRoutes(w, b);
   if (!over) return;

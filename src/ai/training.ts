@@ -2,11 +2,11 @@
 import { MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
 import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
 import { SECOND, sum } from './geo';
-import { minute, ready, unitCount, type Mind } from './mind';
+import { isGone, minute, ready, unitCount, type Mind } from './mind';
 import { foodOf, isSoldier, valueOf } from './stats';
 
 type Mix = Partial<Record<TrainableKind, number>>;
-export interface Training { style: Mix }
+export interface Training { style: Mix; messengerAt: number }
 
 /** Jokaisessa ottelussa on hieman oma tyylinsä. */
 export function createTraining(m: Mind): Training {
@@ -14,7 +14,7 @@ export function createTraining(m: Mind): Training {
   const base: Mix = brute ? { swordsman: 3, spearman: 2, archer: 2, cavalry: 1, giant: 0.7 } : { swordsman: 2.5, spearman: 3, archer: 3, cavalry: 1 };
   const style: Mix = {};
   for (const k of Object.keys(base) as TrainableKind[]) style[k] = base[k]! * d.range(0.75, 1.3);
-  return { style };
+  return { style, messengerAt: -1e9 };
 }
 
 export function runTraining(m: Mind, t: Training): void {
@@ -42,11 +42,17 @@ export function runTraining(m: Mind, t: Training): void {
     }
   }
 
-  // Minikomentaja ensin: ilman sitä armeija ei tottele kaukana.
+  // Komentaja ensin: ilman sitä armeija ei tottele kaukana.
   const main = ready(m, 'main').find((b) => b.queue.length < 2), minis = unitCount(m, 'minicommander');
   if (main && army >= 12 && !danger && minis < Math.min(2, ready(m, 'main').length)) {
     const { cost } = trainInfo('minicommander', v.faction);
     if (!buy(main, 'minicommander') && minis === 0 && game.canTrain(main.id, 'minicommander') === 'gold') m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
+  }
+  // Viestinviejä kaukokäskyihin (25 kultaa, 0 ruokaa): pidetään 1 valmiina kotona, kun armeija on kasassa.
+  const freeMain = ready(m, 'main').find((b) => b.queue.length === 0);
+  const wantMessengers = army >= 10 || v.own.some((u) => !u.live && !u.thrall && !isGone(m, u) && isSoldier(u.kind)) ? 1 : 0;
+  if (freeMain && !upgrading && m.tick - t.messengerAt > 45 * SECOND && unitCount(m, 'messenger') < wantMessengers) {
+    if (buy(freeMain, 'messenger')) t.messengerAt = m.tick;
   }
   const smith = ready(m, 'blacksmith')[0];
   if (smith && smith.queue.length === 0 && army >= 14 + 8 * (v.upgrades.weapons + v.upgrades.armor)) {

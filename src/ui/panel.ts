@@ -27,7 +27,7 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 /** Lajit, joista paneeli kertoo yhden rivin, kun ne ovat yksin valittuina. */
-const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole', 'decoy'];
+const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'messenger', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole', 'decoy'];
 const MORE: Partial<Record<UnitKind, string>> = localizedRecord(
   { scout: ' The sketch is added to your map when the scout returns to your town hall.' },
   { scout: ' Piirros siirtyy kartallesi, kun tiedustelija palaa päärakennuksen luo.' },
@@ -116,20 +116,20 @@ export class Panel {
   private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement }>();
   private live = h('span', {
     class: 'merkki yhteys',
-    title: tr('Unit is near the king, a minicommander, or a friendly building. Obeys immediately.', 'Joukko on lähellä kuningasta, minikomentajaa tai omaa rakennusta. Se tottelee heti.'),
+    title: tr('Unit is near the king, a commander, or a friendly building. Obeys immediately.', 'Joukko on lähellä kuningasta, komentajaa tai omaa rakennusta. Se tottelee heti.'),
   });
   private known = h('span', {
     class: 'merkki vanha',
-    title: tr('Unit is far away. You only see its last known position and health. Orders go by messenger.', 'Joukko on kaukana. Näet vain paikan ja kunnon, jotka viimeksi tiedettiin. Käskyn vie lähetti.'),
+    title: tr('Unit is far away. You only see its last known position and health. Orders go by messenger.', 'Joukko on kaukana. Näet vain paikan ja kunnon, jotka viimeksi tiedettiin. Käskyn vie viestinviejä.'),
   });
-  private missing = h('span', { class: 'merkki kateissa', title: tr('The messenger could not find the unit.', 'Lähetti ei löytänyt joukkoa.') });
+  private missing = h('span', { class: 'merkki kateissa', title: tr('The messenger could not find the unit.', 'Viestinviejä ei löytänyt joukkoa.') });
   private state = h('p', { class: 'tila' });
   private soloHp = h('span', { class: 'kunto' });
   private soloFill = h('b');
   private soloBar = h('i', { class: 'palkki vihrea' }, this.soloFill);
   private queue = new QueueList('');
   private collected = new QueueList('uusi');
-  private awaiting = h('p', { class: 'matkalla', title: tr('The messenger will report back whether the order was delivered.', 'Lähetti kertoo palattuaan, menikö käsky perille.') });
+  private awaiting = h('p', { class: 'matkalla', title: tr('The messenger will report back whether the order was delivered.', 'Viestinviejä kertoo palattuaan, menikö käsky perille.') });
   private farRow: HTMLElement;
   private combat = h('div', { class: 'taistelu' });
   private stance = new Map<Stance, { el: HTMLButtonElement; note: HTMLElement }>();
@@ -176,7 +176,7 @@ export class Panel {
       fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { key: 'F', help: tr('Then click a destination on the map. Units move there with fight mode enabled.', 'Klikkaa sitten kartalta määränpää. Joukko liikkuu sinne, ja sen taistelutila menee päälle.') }),
     };
     const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: 'S', help: tr('Stops the unit.', 'Joukko pysähtyy.') });
-    this.queryBtn = button(tr('Check status', 'Kysy tilanne'), () => act.order({ type: 'query' }), { key: 'Q', help: tr('A messenger visits distant units and reports their position and health.', 'Lähetti käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.') });
+    this.queryBtn = button(tr('Check status', 'Kysy tilanne'), () => act.order({ type: 'query' }), { key: 'Q', help: tr('A messenger visits distant units and reports their position and health.', 'Viestinviejä käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.') });
     this.gathers = [
       button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { help: tr('Workers head to the nearest gold mine. Right-click another mine to choose it.', 'Työläiset menevät lähimmälle kaivokselle. Toisen kaivoksen voit valita klikkaamalla sitä hiiren oikealla.') }),
       button(tr('Gather wood', 'Hae puuta'), () => act.gather('wood'), { help: tr('Workers head to the nearest forest. Right-click another forest to choose it.', 'Työläiset menevät lähimpään metsään. Toisen metsän voit valita klikkaamalla sitä hiiren oikealla.') }),
@@ -244,7 +244,7 @@ export class Panel {
     this.scoutBtn = button(tr('Idle scout', 'Vapaa tiedustelija'), () => act.idleScout(), { key: 'E', help: tr('Cycles through idle scouts.', 'Valitsee vuorotellen tiedustelijat, joilla ei ole tehtävää.') });
     this.workerBtn = button(tr('Idle worker', 'Vapaa työläinen'), () => act.idleWorker(), { key: 'R', help: tr('Cycles through idle workers.', 'Valitsee vuorotellen työläiset, joilla ei ole työtä.') });
     this.workerBtn.append(this.workerCount);
-    this.leaderBtn = button(tr('Commanders', 'Komentajat'), () => act.leaders(), { help: tr('Cycles through the king and minicommanders and centers on them.', 'Valitsee vuorotellen kuninkaan ja minikomentajat ja näyttää heidät kartalla.') });
+    this.leaderBtn = button(tr('Commanders', 'Komentajat'), () => act.leaders(), { help: tr('Cycles through the king and commanders and centers on them.', 'Valitsee vuorotellen kuninkaan ja komentajat ja näyttää heidät kartalla.') });
     this.building = new BuildingPanel(faction, act);
     this.mine = new MinePanel();
     this.el = h('div', { class: 'kulma' }, this.box, this.building.el, this.mine.el,
@@ -334,7 +334,7 @@ export class Panel {
     show(this.farRow, s.live < s.total || s.awaiting > 0);
     this.awaiting.classList.toggle('kylla', s.awaiting > 0);
     setText(this.awaiting, !s.awaiting
-      ? (fi ? `Lähetti lähtee ${state.messengerFrom} luota` : `Messenger departs from the ${state.messengerFrom}`)
+      ? (fi ? `Viestinviejä lähtee ${state.messengerFrom} luota` : `Messenger departs from the ${state.messengerFrom}`)
       : s.awaiting === s.total
         ? tr('Order on the way', 'Käsky matkalla')
         : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));

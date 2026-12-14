@@ -1,15 +1,17 @@
-// Lähetit: etsivät kaukana olevat joukot, vievät käskyn ja tuovat tiedon takaisin vasta palattuaan.
+// Viestinviejät: koulutetut yksiköt, jotka hakevat käskyn kuninkaalta/komentajalta, vievät sen kauas ja palaavat vapaiksi.
 import { findPath } from './path';
-import { follow, halt, plan } from './movement';
-import { receiveOrder } from './orders';
+import { follow, halt, plan, stampBuildings } from './movement';
+import { drop, receiveOrder } from './orders';
 import { aheadOf } from './places';
 import { tripOf } from './routes';
 import { mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
 import { STATS } from './units';
 import { forgeryOf } from './deceit';
 import { shadowOf, stateSeen } from './magic';
-import { addUnit, asOwned, dist, jobOf, stateOf, vec, type Courier, type CourierTarget, type Order, type Report, type RouteLeg, type Unit, type World } from './world';
+import { asOwned, dist, jobOf, stateOf, vec, type Courier, type CourierTarget, type Dispatch, type Order, type Report, type RouteLeg, type Unit, type World } from './world';
+import type { Belief } from './belief';
 
+export const HANDOFF_RADIUS = 2.5;
 const DELIVER_RADIUS = 2;
 const CHECKED_RADIUS = 5;   // näin läheltä kuljettu paikka on jo katsottu (näkö on 7)
 const TRAIL_EVERY = 8;      // askelia kuljetun reitin merkintöjen välillä
@@ -18,6 +20,7 @@ const HOME_RADIUS = 2.5;
 const ROUTE_SAMPLE = 6;     // reitiltä katsotaan piste näin monen ruudun välein
 const REJECT_TICKS = 60;
 const STRAGGLER_RADIUS = 15; // löytyneen ryhmän puuttuvia etsitään vain näin läheltä
+const STUCK_LIMIT = 60;
 
 /** Lähin elossa oleva komentaja. Jos kaikki ovat kaatuneet, kuninkaan viimeinen paikka. */
 export function nearestChief(w: World, owner: PlayerId, at: Vec): Unit {
@@ -26,14 +29,157 @@ export function nearestChief(w: World, owner: PlayerId, at: Vec): Unit {
   return best;
 }
 
-export function sendCourier(w: World, commander: Unit, order: Order, targets: { id: number; kind: UnitKind; at: Vec; route: RouteLeg[] }[]): Unit {
-  const u = addUnit(w, commander.owner, 'messenger', commander, order.chart.slice());
+/** Lähettää olemassa olevan viestinviejän matkaan viemään käskyä. */
+export function startCourier(w: World, u: Unit, order: Order, targets: { id: number; kind: UnitKind; at: Vec; route: RouteLeg[] }[]): Unit {
+  drop(u);
+  halt(u);
+  u.meetChiefId = 0;
+  u.nav = order.chart.slice();
   u.claimed = order.chart;
+  u.navTile = -1;
+  stampBuildings(w, u);
   u.courier = {
     order, forged: null, checked: [], reports: [], lost: [], found: [], home: false, current: 0, sentAt: w.tick,
     todo: targets.map((t) => ({ id: t.id, kind: t.kind, at: vec(t.at), route: t.route, leads: null })),
   };
   return u;
+}
+
+/** Peruu yksittäisen vielä ojentamattoman noudon: vapauttaa viestinviejän ja siivoaa odottavan käskyn ja reitin. */
+export function cancelDispatch(w: World, b: Belief | null, chief: Unit, d: Dispatch): void {
+  const m = w.byId.get(d.messengerId);
+  if (m && !m.dead && m.meetChiefId === chief.id) {
+    m.meetChiefId = 0;
+    if (d.mLive && !m.thrall) { halt(m); m.post = vec(m); }
+  }
+  if (!b) return;
+  const mg = b.ghosts.get(d.messengerId);
+  if (mg) mg.busy = false;
+  b.pending = b.pending.filter((p) => p.seq !== d.pendingSeq);
+  for (const t of d.targets) {
+    const g = b.ghosts.get(t.id);
+    if (g) g.route = g.route.filter((leg) => leg.seq !== d.order.seq);
+  }
+}
+
+/** Peruu kaikki kuninkaan/komentajan odottavat viestinviejän noudot. */
+export function cancelAllDispatches(w: World, chief: Unit): void {
+  if (chief.dispatches.length === 0) return;
+  const b = w.players[chief.owner].belief;
+  for (const d of chief.dispatches) cancelDispatch(w, b, chief, d);
+  chief.dispatches = [];
+  halt(chief);
+}
+
+/** Kuninkaan/komentajan askel kävellessä viestinviejää vastaan. Palauttaa true, jos nouto on yhä kesken. */
+export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d: Dispatch, chief: Unit) => void): boolean {
+  const b = w.players[u.owner].belief;
+  while (u.dispatches.length > 0) {
+    const d = u.dispatches[0]!;
+    if (b) {
+      d.targets = d.targets.filter((t) => {
+        const g = b.ghosts.get(t.id);
+        return g !== undefined && !g.live;
+      });
+      if (d.targets.length === 0) {
+        u.dispatches.shift();
+        cancelDispatch(w, b, u, d);
+        halt(u);
+        if (u.dispatches.length === 0) u.post = vec(u);
+        continue;
+      }
+    }
+    const m = w.byId.get(d.messengerId);
+    const usable = !!m && !m.dead && m.owner === u.owner && !m.courier;
+    if (!usable) {
+      const ghost = b?.ghosts.get(d.messengerId);
+      if (d.mLive || !ghost || ghost.missing || dist(u, d.lastAt) <= STATS[u.kind].sight) {
+        u.dispatches.shift();
+        cancelDispatch(w, b, u, d);
+        halt(u);
+        if (u.dispatches.length === 0) u.post = vec(u);
+        continue;
+      }
+      if (!u.rooted) {
+        if (!u.goal || dist(u.goal, d.lastAt) > 1.5) plan(w, u, d.lastAt);
+        if (follow(w, u)) {
+          u.dispatches.shift();
+          cancelDispatch(w, b, u, d);
+          halt(u);
+          if (u.dispatches.length === 0) u.post = vec(u);
+          continue;
+        }
+      }
+      return true;
+    }
+
+    // Jos pimeässä ollut viestinviejä tuli näkyviin, sekin lähtee nyt vastaan.
+    if (!d.mLive && (b?.ghosts.get(m.id)?.live || dist(u, m) <= STATS[u.kind].sight)) {
+      d.mLive = true;
+      if (!m.thrall) { drop(m); halt(m); }
+    }
+    if (d.mLive) d.lastAt = vec(m);
+
+    if (dist(u, m) <= HANDOFF_RADIUS) {
+      u.dispatches.shift();
+      startCourier(w, m, d.order, d.targets);
+      onHanded(m, d, u);
+      halt(u);
+      if (u.dispatches.length === 0) u.post = vec(u);
+      continue;
+    }
+
+    const target = d.mLive ? vec(m) : d.lastAt;
+    if (!u.rooted) {
+      if (!u.goal || dist(u.goal, target) > 1.5) plan(w, u, target);
+      if (follow(w, u)) {
+        halt(u);
+        if (!d.mLive && dist(u, target) <= HANDOFF_RADIUS + 0.5) {
+          u.dispatches.shift();
+          cancelDispatch(w, b, u, d);
+          if (u.dispatches.length === 0) u.post = vec(u);
+          continue;
+        }
+        d.stuckTicks++;
+        if (d.stuckTicks > STUCK_LIMIT) {
+          u.dispatches.shift();
+          cancelDispatch(w, b, u, d);
+          if (u.dispatches.length === 0) u.post = vec(u);
+          continue;
+        }
+      } else {
+        d.stuckTicks = 0;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+/** Viestinviejän askel kävellessä kuninkaan/komentajan luo hakemaan käskyä. Palauttaa true, jos se kävelee vastaan. */
+export function messengerMeetStep(w: World, u: Unit): boolean {
+  const chief = w.byId.get(u.meetChiefId);
+  const d = chief && !chief.dead ? chief.dispatches.find((x) => x.messengerId === u.id) : undefined;
+  if (!chief || !d) {
+    u.meetChiefId = 0;
+    halt(u);
+    u.post = vec(u);
+    return false;
+  }
+  if (!d.mLive) {
+    const b = w.players[u.owner].belief;
+    if (b?.ghosts.get(u.id)?.live || dist(u, chief) <= STATS[chief.kind].sight) {
+      d.mLive = true;
+      drop(u);
+      halt(u);
+    } else {
+      return false; // pimeässä oleva ei tiedä vielä lähteä vastaan
+    }
+  }
+  if (dist(u, chief) <= HANDOFF_RADIUS) { halt(u); return true; }
+  if (!u.goal || dist(u.goal, chief) > 1.5) plan(w, u, vec(chief));
+  if (follow(w, u)) halt(u);
+  return true;
 }
 
 /** Paikat, joista joukkoa etsitään: viimeisin tiedetty paikka, sitten käskettyjen matkojen varret ja määränpäät. */
@@ -54,7 +200,7 @@ function expandLeads(t: CourierTarget): Vec[] {
   return leads;
 }
 
-/** Lähetin askel. Palauttaa true, kun se on palannut komentajan luo. */
+/** Viestinviejän askel käskymatkalla. Palauttaa true, kun se on palannut komentajan luo. */
 export function courierStep(w: World, u: Unit): boolean {
   const c = u.courier!;
   if (c.todo.length > 0) {

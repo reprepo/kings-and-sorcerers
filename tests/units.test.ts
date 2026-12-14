@@ -303,8 +303,9 @@ describe('M.O.L.E', () => {
     expect(gap(u, p(46.5, 40.5))).toBeLessThan(1);
   });
 
-  it('kaivautumiskäsky kulkee lähetin mukana, ja pelaaja tietää vasta kun lähetti palaa', () => {
+  it('kaivautumiskäsky kulkee viestinviejän mukana, ja pelaaja tietää vasta kun viestinviejä palaa', () => {
     const a = arena();
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const u = a.put(0, 'mole', 50.5, 15.5);
     a.command({ unitIds: [u.id], kind: 'none', burrow: true });
     expect(a.own(u)!.awaiting).toBe(true);

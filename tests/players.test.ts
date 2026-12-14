@@ -169,18 +169,19 @@ describe('samat säännöt molemmille', () => {
     }
   });
 
-  it('kummankin lähetti vie käskyn kauas, scout tuo piirroksen ja minikomentaja pitää yhteyttä', () => {
+  it('kummankin viestinviejä vie käskyn kauas, scout tuo piirroksen ja komentaja pitää yhteyttä', () => {
     for (const id of PAIR) {
       const a = arena('blank', undefined, undefined, { seats: DUEL }), me = a.w.players[id], foe = (1 - id) as 0 | 1;
+      a.put(id, 'messenger', me.king.x, me.king.y);
       const far = put(a, id, 'swordsman', 45.5, 15.5), scout = put(a, id, 'scout', 18.5, 18.5);
       const to = spot(id, 45.5, 20.5), hidden = put(a, foe, 'archer', 40.5, 50.5); // toisen joukko keskellä kenttää
       hidden.stance = 'dontAttack';
       a.command({ unitIds: [far.id], points: [to] }, id);
-      const courier = a.w.units.find((u) => u.kind === 'messenger')!;
+      const courier = a.w.units.find((u) => u.kind === 'messenger' && u.courier !== null)!;
       expect(courier.owner).toBe(id);
       expect(a.view(id).pending).toHaveLength(1);
       a.until(() => a.view(id).pending.length === 0, 2000);
-      expect(a.texts(id)).toContain('Lähetti palasi: käsky meni perille.');
+      expect(a.texts(id)).toContain('Viestinviejä palasi: käsky meni perille.');
       expect(gap(far, to)).toBeLessThan(1);
 
       const p = spot(id, 49.5, 46.5);
@@ -230,6 +231,8 @@ describe('samat säännöt molemmille', () => {
       expect([a.w.ground[mine][t], a.w.ground[1 - mine][t]]).toEqual([T.GATE, T.BUILDING]);
       expect(a.view(id).liveTerrain[t]).toBe(T.GATE);
       const [own, guest] = [a.put(id, 'scout', 45.5, 48.5), a.put(foe, 'scout', 45.5, 47.5)];
+      a.put(id, 'messenger', a.w.players[id].king.x, a.w.players[id].king.y);
+      a.put(foe, 'messenger', a.w.players[foe].king.x, a.w.players[foe].king.y);
       a.command({ unitIds: [own.id], points: [{ x: 52.5, y: 48.5 }], returnHome: false }, id);
       a.command({ unitIds: [guest.id], points: [{ x: 52.5, y: 48.5 }], returnHome: false }, foe);
       a.run(30 * TPS);
@@ -388,8 +391,9 @@ describe('kaksi pelaajaa puolella', () => {
     expect(a.view(0).buildings).toHaveLength(1);
     a.command({ unitIds: [ally.id], points: [{ x: 35.5, y: 30.5 }] }, 0);
     expect(ally.active).toBeNull();
+    a.put(2, 'messenger', a.w.players[2].king.x, a.w.players[2].king.y);
     a.command({ unitIds: [ally.id], points: [{ x: 35.5, y: 30.5 }] }, 2);
-    expect(a.w.units.some((u) => u.kind === 'messenger' && u.owner === 2)).toBe(true);
+    expect(a.w.units.some((u) => u.kind === 'messenger' && u.owner === 2 && u.courier !== null)).toBe(true);
   });
 
   it('puoli häviää vasta, kun sen kaikki kuninkaat ovat kaatuneet, ja maailma kestää pitkän taistelun', () => {

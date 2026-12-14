@@ -25,7 +25,7 @@ export const SPELL_HELP: Record<SpellKind, string> = localizedRecord(
     fireball: `Launches a fireball anywhere (range ${SPELLS.fireball.range} tiles). The blast damages all ground units and buildings, including allies.`,
   },
   {
-    mindControl: `Vihollisen joukko tottelee sinua. Tiedustelija ja lähetti ${mc.cheapMana} manaa ja ${mc.cheapSeconds} s, muut ${mc.mana} manaa ja ${mc.seconds} s.`,
+    mindControl: `Vihollisen joukko tottelee sinua. Tiedustelija ja viestinviejä ${mc.cheapMana} manaa ja ${mc.cheapSeconds} s, muut ${mc.mana} manaa ja ${mc.seconds} s.`,
     veil: `Vihollisen tiedustelijat ja vakoojat eivät näe omaa joukkoasi. Kestää ${SPELLS.veil.seconds} s.`,
     cloak: `Kukaan vihollinen ei näe omaa joukkoasi. Kestää ${SPELLS.cloak.seconds} s, mutta lyönti paljastaa sen.`,
     fireball: `Ampuu tulipallon mihin tahansa kohtaan (${SPELLS.fireball.range} ruudun päähän). Räjähdys vahingoittaa kaikkia maajoukkoja ja rakennuksia, myös omia.`,
@@ -47,7 +47,7 @@ export function spellFail(spell: SpellKind, t: SpellTarget): string | null {
   if (t.burrowed) return tr('Cannot cast on a burrowed unit', 'Maan alla olevaan ei voi loitsia');
   switch (t.kind) {
     case 'commander': return tr('Cannot mind-control the king', 'Kuningasta ei voi ottaa hallintaan');
-    case 'minicommander': return tr('Cannot mind-control a minicommander', 'Minikomentajaa ei voi ottaa hallintaan');
+    case 'minicommander': return tr('Cannot mind-control a commander', 'Komentajaa ei voi ottaa hallintaan');
     case 'decoy': return tr('Cannot mind-control a decoy', 'Valejoukkoa ei voi ottaa hallintaan');
     case 'flyingWagon': return tr('Cannot mind-control flying units', 'Lentävää ei voi ottaa hallintaan');
     default: return null;
@@ -138,7 +138,7 @@ export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
   if (edit) {
     if (fi) {
       return edit.what === 'order'
-        ? `Velho voi muuttaa käskyn, jota lähetti vie (${FORGE.letterMana} manaa).`
+        ? `Velho voi muuttaa käskyn, jota viestinviejä vie (${FORGE.letterMana} manaa).`
         : `Velho voi muuttaa karttaa, jonka ${KIND_NAMES[u.kind][0]} vie kotiin (${FORGE.sketchMana} manaa).`;
     }
     return edit.what === 'order'
@@ -155,8 +155,8 @@ export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
   }
   if (u.kind === 'messenger') {
     if (fi) {
-      return near(u, own, (k) => k === 'sorcerer') ? 'Lähetti on jo palaamassa, joten käskyä ei voi enää muuttaa.'
-        : `Vie lähetti velhon lähelle (enintään ${FORGE.radius} ruutua), niin voit väärentää sen käskyn manalla.`;
+      return near(u, own, (k) => k === 'sorcerer') ? 'Viestinviejä on jo palaamassa, joten käskyä ei voi enää muuttaa.'
+        : `Vie viestinviejä velhon lähelle (enintään ${FORGE.radius} ruutua), niin voit väärentää sen käskyn manalla.`;
     }
     return near(u, own, (k) => k === 'sorcerer') ? 'The messenger is already returning, so the order can no longer be altered.'
       : `Bring the messenger near a sorcerer (within ${FORGE.radius} tiles) to forge its order using mana.`;

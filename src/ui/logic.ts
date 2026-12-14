@@ -21,13 +21,14 @@ export function groundSplashOf(units: readonly Pick<OwnView, 'kind'>[]): number 
   if (!armed.length || !armed.every((u) => canAttackGround(u.kind))) return null;
   return Math.max(...armed.map((u) => GROUND_SPLASH[u.kind]!));
 }
-/** Omia lähettejä ei voi valita eikä käskeä. Kaikki muut tottelevat, myös hallinnassa oleva vihollisen lähetti. */
-export const isCommandable = (u: { kind: UnitKind; thrall?: unknown }): boolean => u.kind !== 'messenger' || !!u.thrall;
+/** Vapaata viestinviejää voi ohjata normaalisti, mutta käskymatkalla tai noudossa olevaa ei. Hallittu vihollisen viestinviejä tottelee. */
+export const isCommandable = (u: { kind: UnitKind; thrall?: unknown; busy?: boolean }): boolean =>
+  u.kind !== 'messenger' || !!u.thrall || !u.busy;
 /** Omat joukot ilman hallittuja. */
 export const ownOnly = (own: readonly OwnView[]): OwnView[] => own.filter((u) => !u.thrall);
 
 // ---- Valinta ----
-export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number; thrall?: boolean }
+export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number; thrall?: boolean; busy?: boolean }
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 /** Lähin kohde säteen sisällä, tai null. tall = montako pikseliä korkea hahmo jatkuu keskikohdasta ylös ja alas. */
@@ -50,7 +51,7 @@ export function pickBox(units: readonly ScreenUnit[], box: Box): number[] {
   const all = units.filter((u) => isCommandable(u) && u.sx >= x0 && u.sx <= x1 && u.sy >= y0 && u.sy <= y1), mine = all.filter((u) => !u.thrall);
   const inside = mine.length ? mine : all;
   const soldiers = inside.some((u) => isSoldier(u.kind)), workers = !soldiers && inside.some((u) => u.kind === 'worker');
-  const troops = inside.filter((u) => (workers ? u.kind === 'worker' : !isLeader(u.kind) && u.kind !== 'worker'));
+  const troops = inside.filter((u) => (workers ? u.kind === 'worker' : !isLeader(u.kind) && u.kind !== 'worker' && (!soldiers || u.kind !== 'messenger')));
   return (troops.length ? troops : inside).map((u) => u.id);
 }
 
@@ -190,7 +191,7 @@ export interface Summary {
 
 export const STANCES: readonly Stance[] = ['fireAtWill', 'whenAttacked', 'dontAttack'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult',
-  'giant', 'flyingWagon', 'mole', 'spy', 'sorcerer', 'decoy', 'scout', 'worker'];
+  'giant', 'flyingWagon', 'mole', 'spy', 'sorcerer', 'decoy', 'scout', 'messenger', 'worker'];
 const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 

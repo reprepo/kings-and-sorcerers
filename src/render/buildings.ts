@@ -519,15 +519,39 @@ export class BuildingLayer {
     m.label.position.set(0, labelY); m.label.scale.set(scale);
   }
 
-  /** Sijoitettava rakennus tai muurin pätkä. known antaa ruudun maaston sellaisena kuin pelaaja sen tietää. */
+  /** Sijoitettava rakennus, rakennusveto sekä jonossa olevat haamurakennukset. known antaa ruudun maaston pelaajan tietojen mukaan. */
   place(o: Overlay | null, buildings: readonly BuildingView[], known: (i: number) => number, tilePx: number, now: number): void {
-    const p = o?.placing ?? null, g = this.tiles, st = this.ghosts;
+    const p = o?.placing ?? null, queued = o?.queuedBuilds ?? [], g = this.tiles, st = this.ghosts;
     this.circles(o, buildings, tilePx);
     g.clear(); st.begin();
+    if (!p && !queued.length) { st.end(); return; }
+    const n = this.mapSize, px = U / tilePx;
+    const hasBlock = (p !== null && isBlock(p.kind)) || queued.some((q) => isBlock(q.kind));
+    let joined: Links | null = null;
+    if (hasBlock) {
+      joined = new Set(this.links.own);
+      for (const q of queued) if (isBlock(q.kind)) addLinks(joined, [{ kind: q.kind, x: q.x, y: q.y, size: BUILDINGS[q.kind].size }], n);
+      if (p && isBlock(p.kind)) {
+        const size = BUILDINGS[p.kind].size;
+        addLinks(joined, p.tiles.map((t) => ({ kind: p.kind, x: t.at.x, y: t.at.y, size })), n);
+      }
+    }
+    if (queued.length) {
+      const sortedQueued = [...queued].sort((a, b) => (a.y + BUILDINGS[a.kind].size * 0.78) - (b.y + BUILDINGS[b.kind].size * 0.78));
+      for (const q of sortedQueued) {
+        const size = BUILDINGS[q.kind].size;
+        g.roundRect(q.x * U + 2, q.y * U + 2, size * U - 4, size * U - 4, 5)
+          .fill({ color: q.affordable ? 0xfbf1d2 : 0xc8321f, alpha: q.affordable ? 0.14 : 0.22 })
+          .stroke({ width: Math.max(1.5, 1.4 * px), color: q.affordable ? 0x3f9a35 : 0xc8321f, alpha: q.affordable ? 0.55 : 0.75 });
+        const c = { x: q.x + size / 2, y: q.y + size / 2 };
+        const name = buildingArt(q.kind, 'done', 'colour', false, this.faction, isBlock(q.kind) && joined ? maskAt(joined, q.x, q.y, n) : 0);
+        st.put(name, c.x, c.y, 1, q.affordable ? 0.56 : 0.6, 0, q.affordable ? 0xffffff : 0xff6b5b);
+      }
+    }
     if (p) {
-      const n = this.mapSize, size = BUILDINGS[p.kind].size, px = U / tilePx;
-      const joined = isBlock(p.kind) ? addLinks(new Set(this.links.own), p.tiles.map((t) => ({ kind: p.kind, ...t.at, size })), n) : null;
-      for (const { at, result } of p.tiles) {
+      const size = BUILDINGS[p.kind].size;
+      const sortedTiles = [...p.tiles].sort((a, b) => (a.at.y + size * 0.78) - (b.at.y + size * 0.78));
+      for (const { at, result, affordable } of sortedTiles) {
         const bad: boolean[] = [], unknown = result === 'unknown', ok = result === 'ok';
         for (let i = 0; i < size * size; i++) {
           const x = at.x + (i % size), y = at.y + ((i / size) | 0);
@@ -542,8 +566,9 @@ export class BuildingLayer {
             .stroke({ width: Math.max(1.6, 1.5 * px), color: red ? 0x8e1a0e : 0x1f5f20, alpha: 0.85 });
         }
         const c = { x: at.x + size / 2, y: at.y + size / 2 };
-        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, joined ? maskAt(joined, at.x, at.y, n) : 0);
-        st.put(name, c.x, c.y, 1, (unknown ? 0.6 : 0.68) + 0.06 * Math.sin(now / 260), 0, ok ? 0xe4ffd8 : unknown ? 0xffc9ae : 0xff9f8c);
+        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, isBlock(p.kind) && joined ? maskAt(joined, at.x, at.y, n) : 0);
+        const tint = ok ? (affordable === false ? 0xff6b5b : 0xe4ffd8) : unknown ? 0xffc9ae : 0xff9f8c;
+        st.put(name, c.x, c.y, 1, (unknown ? 0.6 : 0.68) + 0.06 * Math.sin(now / 260), 0, tint);
         if (unknown) st.put('badge.question', c.x, c.y, Math.max(size > 1 ? 0.9 : 0.6, 26 * px / U) / 0.55);
       }
     }

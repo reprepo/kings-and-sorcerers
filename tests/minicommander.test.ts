@@ -10,7 +10,7 @@ import type { Unit } from '../src/sim/world';
 import { arena, gap, type Arena } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
-const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger');
+const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger' && u.courier !== null);
 
 describe('minikomentaja', () => {
   it('niitä saa olla yksi valmista päärakennusta kohti, ja ylimääräinen säilyy', () => {
@@ -49,9 +49,10 @@ describe('minikomentaja', () => {
     expect(mini.stance).toBe('whenAttacked');
   });
 
-  it('lähetti lähtee lähimmän komentajan luota ja palaa lähimmän luo', () => {
+  it('viestinviejä lähtee lähimmän komentajan luota ja palaa lähimmän luo', () => {
     const a = arena();
     const mini = a.put(0, 'minicommander', 60.5, 40.5);
+    a.put(0, 'messenger', 60.5, 40.5);
     const u = a.put(0, 'swordsman', 80.5, 40.5);
     a.command({ unitIds: [u.id], points: [p(80.5, 60.5)] });
     const [m] = couriers(a);
@@ -60,19 +61,20 @@ describe('minikomentaja', () => {
     let last = p(m.x, m.y);
     a.until(() => { if (couriers(a).length) last = p(m.x, m.y); return couriers(a).length === 0; });
     expect(gap(last, mini)).toBeLessThan(3.2);
-    expect(a.texts()).toContain('Lähetti palasi: käsky meni perille.');
+    expect(a.texts()).toContain('Viestinviejä palasi: käsky meni perille.');
   });
 
-  it('jos minikomentaja kaatuu, lähetti palaa kuninkaan luo eikä ottelu lopu', () => {
+  it('jos komentaja kaatuu, viestinviejä palaa kuninkaan luo eikä ottelu lopu', () => {
     const a = arena();
     const mini = a.put(0, 'minicommander', 50.5, 15.5);
+    a.put(0, 'messenger', 50.5, 15.5);
     const u = a.put(0, 'swordsman', 70.5, 15.5);
     a.command({ unitIds: [u.id], kind: 'none' });
     a.run(20);
     mini.hp = 0; mini.dead = true;
     a.run(1);
     expect(a.result).toBeNull();
-    expect(a.texts()).toContain('Minikomentaja kaatui.');
+    expect(a.texts()).toContain('Komentaja kaatui.');
     expect(a.view().commandAreas).toHaveLength(1);
     const [m] = couriers(a);
     a.until(() => couriers(a).length === 0);

@@ -54,7 +54,7 @@ export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
   commander: ['king', 'kings'],
-  minicommander: ['minicommander', 'minicommanders'],
+  minicommander: ['commander', 'commanders'],
   worker: ['worker', 'workers'],
   scout: ['scout', 'scouts'],
   messenger: ['messenger', 'messengers'],
@@ -73,10 +73,10 @@ export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
 
 export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
   commander: ['kuningas', 'kuningasta'],
-  minicommander: ['minikomentaja', 'minikomentajaa'],
+  minicommander: ['komentaja', 'komentajaa'],
   worker: ['työläinen', 'työläistä'],
   scout: ['tiedustelija', 'tiedustelijaa'],
-  messenger: ['lähetti', 'lähettiä'],
+  messenger: ['viestinviejä', 'viestinviejää'],
   swordsman: ['miekkamies', 'miekkamiestä'],
   spearman: ['keihäsmies', 'keihäsmiestä'],
   archer: ['jousimies', 'jousimiestä'],
@@ -343,6 +343,7 @@ export type LogMsg =
   | { k: 'victory' }
   | { k: 'defeat' }
   | { k: 'courierSent'; query: boolean }
+  | { k: 'noFreeMessengers' }
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
   | { k: 'cantBuildThere' }
@@ -409,8 +410,10 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
       return fi ? 'Kuningas on kaatunut. Tappio.' : 'Your king has fallen. Defeat.';
     case 'courierSent':
       return m.query
-        ? (fi ? 'Lähetti lähti kysymään tilannetta.' : 'A messenger went to check on your units.')
-        : (fi ? 'Lähetti lähti viemään käskyä.' : 'A messenger set off with your order.');
+        ? (fi ? 'Viestinviejä lähti kysymään tilannetta.' : 'A messenger went to check on your units.')
+        : (fi ? 'Viestinviejä lähti viemään käskyä.' : 'A messenger set off with your order.');
+    case 'noFreeMessengers':
+      return fi ? 'Ei vapaita viestinviejiä' : 'No free messengers';
     case 'kingOnlyMain':
       return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
     case 'needBuilding':
@@ -448,11 +451,11 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
     case 'pathBlocked':
       if (fi) {
         return m.who === 'commander' ? 'Kuningas pysähtyi: reitti on poikki.'
-          : m.who === 'minicommander' ? 'Minikomentaja pysähtyi: reitti on poikki.'
+          : m.who === 'minicommander' ? 'Komentaja pysähtyi: reitti on poikki.'
             : 'Joukko pysähtyi: reitti on poikki.';
       }
       return m.who === 'commander' ? 'King stopped: path is blocked.'
-        : m.who === 'minicommander' ? 'Minicommander stopped: path is blocked.'
+        : m.who === 'minicommander' ? 'Commander stopped: path is blocked.'
           : 'Unit stopped: path is blocked.';
     case 'controlEnded':
       return fi ? 'Yksikön hallinta päättyi.' : 'Mind control ended.';
@@ -532,20 +535,20 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
     case 'noTrees':
       return fi ? 'Työläinen ei löydä lisää puita.' : 'Worker cannot find more trees.';
     case 'courierLate':
-      return fi ? 'Lähettiä ei ole kuulunut takaisin.' : 'A messenger has not returned.';
+      return fi ? 'Viestinviejää ei ole kuulunut takaisin.' : 'A messenger has not returned.';
     case 'courierDelivered':
       return fi
-        ? (m.count === 1 ? 'Lähetti palasi: käsky meni perille.' : `Lähetti palasi: käsky meni perille ${m.count} joukolle.`)
+        ? (m.count === 1 ? 'Viestinviejä palasi: käsky meni perille.' : `Viestinviejä palasi: käsky meni perille ${m.count} joukolle.`)
         : (m.count === 1 ? 'Messenger returned: order delivered.' : `Messenger returned: order delivered to ${m.count} units.`);
     case 'courierReport': {
       const table = fi ? COURIER_STATE_FI : COURIER_STATE_EN;
       let text = m.count === 1 ? table[m.state][0] : `${m.count} ${table[m.state][1]}`;
       if (m.left > 0) text += fi ? `, perille oli noin ${m.left} ruutua` : `, about ${m.left} tiles left`;
-      return fi ? `Lähetti kertoo: ${text}.` : `Messenger reports: ${text}.`;
+      return fi ? `Viestinviejä kertoo: ${text}.` : `Messenger reports: ${text}.`;
     }
     case 'courierLostUnits':
       return fi
-        ? (m.count === 1 ? 'Lähetti palasi, mutta ei löytänyt joukkoa.' : `Lähetti palasi, mutta ei löytänyt ${m.count} joukkoa.`)
+        ? (m.count === 1 ? 'Viestinviejä palasi, mutta ei löytänyt joukkoa.' : `Viestinviejä palasi, mutta ei löytänyt ${m.count} joukkoa.`)
         : (m.count === 1 ? 'Messenger returned, but could not find the unit.' : `Messenger returned, but could not find ${m.count} units.`);
   }
 }
@@ -584,7 +587,7 @@ export type LieMsg =
 const GENITIVE_FI: Partial<Record<UnitKind, [string, string]>> = {
   scout: ['tiedustelijan', 'tiedustelijasi'],
   spy: ['vakoojan', 'vakoojasi'],
-  messenger: ['lähetin', 'lähettisi'],
+  messenger: ['viestinviejän', 'viestinviejäsi'],
 };
 
 const listJoin = (parts: string[], lang: Lang): string =>

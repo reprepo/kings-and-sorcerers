@@ -27,8 +27,10 @@ export interface Overlay {
   flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
   selectedBuilding: number | null;               // oman rakennuksen id
   selectedMine?: number | null;                  // valitun kultakaivoksen id (vasemman yläruudun indeksi)
-  /** Sijoitettava rakennus, at = vasen yläruutu. Vedetyllä muurilla monta kohtaa järjestyksessä, muilla tasan yksi. */
-  placing: { kind: BuildingKind; tiles: { at: Vec; result: PlaceResult }[] } | null;
+  /** Sijoitettava rakennus, at = vasen yläruutu. Vedolla monta kohtaa järjestyksessä, muuten yksi. */
+  placing: { kind: BuildingKind; tiles: { at: Vec; result: PlaceResult; affordable?: boolean }[] } | null;
+  /** Jonossa olevat, vielä aloittamattomat rakennukset (haamukuvat kartalla). */
+  queuedBuilds?: { kind: BuildingKind; x: number; y: number; affordable: boolean }[];
   /** Sijoitettavan tornin näkö- ja ampumakehä. Puuttuva = näytetään, false = piilossa. */
   lightPreview?: boolean;
 }

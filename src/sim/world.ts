@@ -132,6 +132,17 @@ export interface Courier {
   sentAt: number;
 }
 
+/** Kuninkaan tai komentajan jonossa oleva kaukokäsky, joka ojennetaan viestinviejälle kohtaamisessa. */
+export interface Dispatch {
+  order: Order;
+  pendingSeq: number;        // b.pending:n seq perumista varten
+  messengerId: number;       // varatun viestinviejän id
+  mLive: boolean;            // tiesikö viestinviejä lähteä vastaan (oli yhteydessä)
+  lastAt: Vec;               // viestinviejän viimeisin tunnettu paikka
+  targets: { id: number; kind: UnitKind; at: Vec; route: RouteLeg[] }[];
+  stuckTicks: number;        // laskuri, jos reitti on täysin poikki
+}
+
 /** Vihollisen hallinta. shadow = yksikkö sellaisena kuin omistaja sen yhä luulee olevan: sen asetukset, vaiheet ja tieto maastosta.
  *  Omistajan käskyt menevät sille. Paikka ja kunto päivittyvät oikeasta. */
 export interface Thrall { until: number; by: number; struck: boolean; readonly shadow: Unit } // by = loitsinut sorcerer, struck = on lyönyt omistajan puolta
@@ -210,9 +221,11 @@ export interface Unit {
   unmasked: boolean;                      // vihollinen on nyt niin lähellä, että tunnistaa valejoukon
 
   safe: boolean;           // palaava scout, jota vihollinen ei huomaa ennen kuin piirros on perillä
-  sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai lähettiä ennen perille pääsyä
+  sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai viestinviejää ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
-  courier: Courier | null; // lähetin tehtävä
+  courier: Courier | null; // viestinviejän käskymatka
+  dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
+  meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
 }
 
 /** Lentävä kivi. Osuu paikkaan, vaikka kohde olisi ehtinyt pois. */
@@ -361,7 +374,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     siege: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
     mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, veilUntil: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
-    safe: false, sparedBy: null, sketch: null, courier: null,
+    safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0,
   };
   w.units.push(u);
   w.byId.set(u.id, u);

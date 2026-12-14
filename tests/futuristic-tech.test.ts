@@ -27,7 +27,7 @@ describe('Futuristic tech (radiokeskus)', () => {
     b0.ghosts.set(far.id, {
       id: far.id, kind: 'swordsman', x: farPos.x, y: farPos.y, px: farPos.x, py: farPos.y, hp: far.hp,
       state: 'idle', stance: 'fireAtWill', fight: false, returnHome: false, burrowed: false, job: null, carrying: null, followId: 0,
-      mana: 0, veilUntil: 0, cloakUntil: 0, looks: null, thrall: false, live: false, seenAt: 0, missing: false,
+      mana: 0, veilUntil: 0, cloakUntil: 0, looks: null, thrall: false, busy: false, live: false, seenAt: 0, missing: false,
       primary: false, lost: false, route: [], trip: null, queue: [], litX: -99, litY: -99,
     });
     stepScenario(s);
@@ -56,11 +56,12 @@ describe('Futuristic tech (radiokeskus)', () => {
     expect(far.active).not.toBeNull();
     expect(b0.pending).toHaveLength(0);
 
-    // Jos radiokeskus tuhoutuu, kaukainen joukko putoaa takaisin pimeään ja seuraava käsky vaatii lähetin.
+    // Jos radiokeskus tuhoutuu, kaukainen joukko putoaa takaisin pimeään ja seuraava käsky vaatii viestinviejän.
     radio.hp = 0;
+    const msg = addUnit(w, 0, 'messenger', { x: p0.king.x + 1, y: p0.king.y });
     stepScenario(s);
     expect(buildView(w, b0).own.find((u) => u.id === far.id)?.live).toBe(false);
     commandUnits(w, b0, { unitIds: [far.id], kind: 'move', points: [farPos], strength: 3 });
-    expect(w.units.some((u) => u.kind === 'messenger' && u.owner === 0)).toBe(true);
+    expect(msg.courier).not.toBeNull();
   });
 });

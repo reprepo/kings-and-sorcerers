@@ -116,8 +116,8 @@ describe('loitsu käskynä', () => {
 
 describe('hallitut', () => {
   const scout = unit('scout', { thrall: held() }), mess = unit('messenger', { thrall: held() }), sword = unit('swordsman', { thrall: held() });
-  it('voi käskeä, myös lähettiä, mutta omaa lähettiä ei', () => {
-    expect([isCommandable(mess), isCommandable(unit('messenger'))]).toEqual([true, false]);
+  it('voi käskeä hallittua ja vapaata viestinviejää, mutta ei matkalla olevaa omaa viestinviejää', () => {
+    expect([isCommandable(mess), isCommandable(unit('messenger')), isCommandable(unit('messenger', { busy: true }))]).toEqual([true, true, false]);
     expect(buildSpecs([mess], [{ intent: { type: 'move', at: { x: 5, y: 5 } }, strength: 1 }], false)[0]?.unitIds).toEqual([mess.id]);
   });
   it('eivät sekoitu omien valintoihin eivätkä laskureihin', () => {

@@ -7,10 +7,11 @@ import { BUILDINGS, MINE_WORKERS, MINI_RADIUS, SPELLS, TRAINING, isBuildingUpgra
 import { forgeryOf } from './deceit';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
-import { nearestChief, sendCourier } from './messengers';
+import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, startCourier } from './messengers';
+import { halt } from './movement';
 import { findPath } from './path';
-import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, workRound } from './places';
-import { canDo, clampToMap, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
+import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, tilesOf, workRound } from './places';
+import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   ALLY_LINK_RADIUS, COMMAND_RADIUS, DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
   type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
@@ -20,7 +21,7 @@ import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type Route
 import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, dist, jobOf, maxHpOf, vec, veiled, type Building, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, dist, jobOf, maxHpOf, vec, veiled, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -42,6 +43,7 @@ export interface Ghost {
   followId: number;
   mana: number; veilUntil: number; cloakUntil: number; looks: UnitKind | null;
   thrall: boolean;    // vihollisen yksikkö pelaajan hallinnassa. Oman yksikön hallinnasta haamu ei tiedä mitään
+  busy: boolean;      // viestinviejä on käskymatkalla tai noutamassa käskyä
   live: boolean; seenAt: number; missing: boolean;
   primary: boolean;   // yhteydessä kuninkaan tai rakennuksen kautta: valaisee itse ympäristönsä
   lost: boolean;      // lähetti ei löytänyt joukkoa tai jäi itse sille tielle: ruokaa ei enää varata. Pelkkä missing ei riitä
@@ -127,11 +129,13 @@ export const knownAs = (b: Belief, u: Unit): Unit => (mine(b, u) ? asOwned(u) : 
 export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { const u = w.byId.get(id); return u && knownAs(b, u); };
 
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'job' | 'veilUntil' | 'cloakUntil' | 'thrall'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'job' | 'veilUntil' | 'cloakUntil' | 'thrall' | 'busy'> {
   const o = knownAs(b, u);
+  const held = holds(b, u);
   return {
     x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, carrying: u.carrying, followId: o.followId, mana: u.mana, looks: u.looks,
-    stance: o.stance, fight: o.fight, returnHome: o.returnHome, job: jobOf(o), veilUntil: o.veilUntil, cloakUntil: o.cloakUntil, thrall: holds(b, u),
+    stance: o.stance, fight: o.fight, returnHome: o.returnHome, job: jobOf(o), veilUntil: o.veilUntil, cloakUntil: o.cloakUntil, thrall: held,
+    busy: u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0),
   };
 }
 
@@ -201,17 +205,17 @@ function dropPending(b: Belief, unitId: number, match: (o: Order) => boolean): v
   b.pending = b.pending.filter((p) => p.unitIds.length > 0);
 }
 
-/** Pelaajan käsky: lähellä olevat tottelevat heti, muille lähtee lähetti. Koko jono kulkee saman käskyn mukana. */
+/** Pelaajan käsky: lähellä olevat tottelevat heti, muille lähtee koulutettu viestinviejä. Koko jono kulkee saman käskyn mukana. */
 export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   let group: Ghost[] = [];
   for (const id of new Set(given.unitIds)) {
     const g = b.ghosts.get(id);
-    if (g && (g.kind !== 'messenger' || g.thrall)) group.push(g);
+    if (g && (g.kind !== 'messenger' || g.thrall || !g.busy)) group.push(g);
   }
   if (group.length === 0) return;
   if (given.looks !== undefined) {
     dressUp(w, b, group, given.looks);
-    // Pelkkä ulkoasun vaihto ei ole tilannekysely, joten lähettiä ei lähde.
+    // Pelkkä ulkoasun vaihto ei ole tilannekysely, joten viestinviejää ei lähde.
     if (given.kind === 'none' && !given.then?.length && [given.stance, given.fight, given.returnHome, given.burrow].every((x) => x === undefined)) { refresh(w, b); return; }
   }
 
@@ -234,30 +238,140 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   const order = makeOrder(w, b.me, spec, group, planningMap(b));
   const far: Ghost[] = [];
   for (const g of group) {
-    dropPending(b, g.id, (old) => supersedes(order, old));
-    if (g.live) receiveOrder(w, w.byId.get(g.id)!, order);
-    else far.push(g);
+    if (g.live) {
+      dropPending(b, g.id, (old) => supersedes(order, old));
+      receiveOrder(w, w.byId.get(g.id)!, order);
+    } else far.push(g);
   }
   if (far.length > 0) {
-    const first = far.reduce((p, q) => (dist(q, nearestChief(w, b.me, q)) < dist(p, nearestChief(w, b.me, p)) ? q : p));
-    const chief = nearestChief(w, b.me, first);
-    b.pending.push({ seq: b.nextPending++, order, from: vec(chief), unitIds: far.map((g) => g.id) });
-    const courier = sendCourier(w, chief, order, far.map((g) => ({ id: g.id, kind: g.kind, at: g, route: g.route.slice() })));
-    b.expected.push({ courierId: courier.id, sentAt: w.tick, dueAt: w.tick + tripLimit(b, chief, far), unitIds: far.map((g) => g.id), at: vec(far[0]) });
-    if (order.steps.length > 0) {
-      const last = order.steps[order.steps.length - 1];
-      for (const g of far) {
-        const legs = order.steps.filter((one) => canDo(g.kind, one)).map(stepLeg);
-        if (legs.length === 0) continue;
-        const end = legs[legs.length - 1];
-        if (last.gather) end.points.push(...workRound(w, b.me, last.gather, last.dest));
-        else if (order.returnHome ?? g.returnHome) end.points.push(homePoint(w, b.me, last.dest, order.from));
-        g.route.push(...legs);
-      }
-    }
-    say(w, b, { k: 'courierSent', query: isQuery(order) }, 'info');
+    dispatchFarOrder(w, b, order, far);
   }
   refresh(w, b);
+}
+
+/** Etsii vapaan viestinviejän ja lähimmän kuninkaan/komentajan; ojentaa käskyn heti tai lähettää heidät toisiaan vastaan. */
+function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void {
+  const chiefs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind));
+  const farIds = new Set(far.map((g) => g.id));
+  const reserved = new Set<number>();
+  for (const c of chiefs) for (const d of c.dispatches) reserved.add(d.messengerId);
+
+  const isFreeGhost = (g: Ghost, ignoreReserved = false): boolean => {
+    if (g.kind !== 'messenger' || g.thrall || g.missing || g.lost || farIds.has(g.id)) return false;
+    if (!ignoreReserved && reserved.has(g.id)) return false;
+    if (g.live) {
+      const u = w.byId.get(g.id);
+      return !!u && !u.dead && !u.courier;
+    }
+    return !g.busy;
+  };
+
+  let hasFree = [...b.ghosts.values()].some((g) => isFreeGhost(g));
+  if (!hasFree) {
+    // Jos vanha vielä ojentamaton nouto korvautuu kokonaan tällä käskyllä, sen viestinviejä vapautuu käyttöön.
+    for (const c of chiefs) {
+      for (const d of c.dispatches) {
+        if (supersedes(order, d.order) && d.targets.every((t) => farIds.has(t.id))) { hasFree = true; break; }
+      }
+      if (hasFree) break;
+    }
+  }
+  if (chiefs.length === 0 || !hasFree) {
+    say(w, b, { k: 'noFreeMessengers' }, 'bad');
+    return;
+  }
+
+  for (const g of far) dropPending(b, g.id, (old) => supersedes(order, old));
+
+  // Karsitaan korvautuneet kohteet vielä ojentamattomista noudoista.
+  for (const c of chiefs) {
+    for (let i = c.dispatches.length - 1; i >= 0; i--) {
+      const d = c.dispatches[i]!;
+      if (!supersedes(order, d.order)) continue;
+      const before = d.targets.length;
+      d.targets = d.targets.filter((t) => !farIds.has(t.id));
+      if (d.targets.length === before) continue;
+      for (const id of farIds) {
+        const g = b.ghosts.get(id);
+        if (g) g.route = g.route.filter((leg) => leg.seq !== d.order.seq);
+      }
+      if (d.targets.length === 0) {
+        c.dispatches.splice(i, 1);
+        cancelDispatch(w, b, c, d);
+        reserved.delete(d.messengerId);
+        if (i === 0 && c.dispatches.length === 0) { halt(c); c.post = vec(c); }
+      }
+    }
+  }
+
+  const free = [...b.ghosts.values()].filter((g) => isFreeGhost(g));
+  if (free.length === 0) {
+    say(w, b, { k: 'noFreeMessengers' }, 'bad');
+    return;
+  }
+
+  // Valitaan kuningas/komentaja + sen lähin vapaa viestinviejä parhaan kokonaismatkan mukaan.
+  let bestChief = chiefs[0]!;
+  let bestMessenger = free[0]!;
+  let bestScore = Infinity;
+  for (const c of chiefs) {
+    let nearM = free[0]!, nearD = Infinity;
+    for (const m of free) {
+      const d = dist(c, m);
+      if (d < nearD) { nearD = d; nearM = m; }
+    }
+    let targetD = Infinity;
+    for (const f of far) targetD = Math.min(targetD, dist(nearM, f));
+    const score = nearD * 2 + targetD + c.dispatches.length * 8;
+    if (score < bestScore) { bestScore = score; bestChief = c; bestMessenger = nearM; }
+  }
+
+  const pendingSeq = b.nextPending++;
+  b.pending.push({ seq: pendingSeq, order, from: vec(bestChief), unitIds: far.map((g) => g.id) });
+  const targets = far.map((g) => ({ id: g.id, kind: g.kind, at: vec(g), route: g.route.slice() }));
+  if (order.steps.length > 0) {
+    const last = order.steps[order.steps.length - 1];
+    for (const g of far) {
+      const legs = order.steps.filter((one) => canDo(g.kind, one)).map(stepLeg);
+      if (legs.length === 0) continue;
+      const end = legs[legs.length - 1];
+      if (last.gather) end.points.push(...workRound(w, b.me, last.gather, last.dest));
+      else if (order.returnHome ?? g.returnHome) end.points.push(homePoint(w, b.me, last.dest, order.from));
+      g.route.push(...legs);
+    }
+  }
+
+  const mUnit = w.byId.get(bestMessenger.id);
+  if (bestChief.dispatches.length === 0 && mUnit && !mUnit.dead && !mUnit.courier && dist(bestChief, mUnit) <= HANDOFF_RADIUS) {
+    startCourier(w, mUnit, order, targets);
+    noteCourierDeparted(w, b, mUnit, order, targets);
+    return;
+  }
+
+  const d: Dispatch = {
+    order, pendingSeq, messengerId: bestMessenger.id, mLive: bestMessenger.live, lastAt: vec(bestMessenger), targets, stuckTicks: 0,
+  };
+  bestChief.dispatches.push(d);
+  bestMessenger.busy = true;
+  if (bestChief.dispatches.length === 1) { drop(bestChief); halt(bestChief); }
+  if (mUnit && !mUnit.dead && !mUnit.courier) {
+    mUnit.meetChiefId = bestChief.id;
+    if (bestMessenger.live && !mUnit.thrall) { drop(mUnit); halt(mUnit); }
+  }
+}
+
+/** Kirjaa käskymatkalle lähteneen viestinviejän odotusajan ja lokimerkinnän. */
+export function noteCourierDeparted(w: World, b: Belief, courier: Unit, order: Order, targets: { id: number; at: Vec; route: RouteLeg[] }[]): void {
+  const tripTargets = targets.map((t) => {
+    const g = b.ghosts.get(t.id);
+    return g ? { x: g.x, y: g.y, route: g.route } : { x: t.at.x, y: t.at.y, route: t.route };
+  });
+  b.expected.push({
+    courierId: courier.id, sentAt: w.tick,
+    dueAt: w.tick + tripLimit(b, courier, tripTargets),
+    unitIds: targets.map((t) => t.id), at: vec(targets[0]!.at),
+  });
+  say(w, b, { k: 'courierSent', query: isQuery(order) }, 'info');
 }
 
 /** Pelaajan tieto joukoistaan heti käskyn jälkeen, ennen seuraavaa askelta. */
@@ -312,8 +426,16 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
       || able.some((g) => [...(g.live ? [unitOf(w, b, g.id)?.current] : []), ...g.queue].some((s) => s?.site !== undefined && satisfiesBuilding(s.site.kind, k)));
     const missing = (BUILDINGS[one.building!].requires ?? []).find((k) => !w.buildings.some((o) => mine(b, o) && o.done && satisfiesBuilding(o.kind, k)) && !coming(k));
     if (missing) { say(w, b, { k: 'needBuilding', building: missing }, 'bad'); return null; }
-    const many = one.building === 'wall' || one.building === 'gate';
-    const points = (many ? one.points.slice(0, WALL_MAX) : one.points.slice(0, 1)).filter((p) => canPlace(b, one.building!, p) === 'ok'); // varatut ruudut ohitetaan
+    const size = BUILDINGS[one.building!].size;
+    const used = new Set<number>();
+    const points: Vec[] = [];
+    for (const p of one.points.slice(0, WALL_MAX)) {
+      if (canPlace(b, one.building!, p) !== 'ok') continue;
+      const footprint = tilesOf({ x: p.x, y: p.y, size }, w.mapSize);
+      if (footprint.some((t) => used.has(t))) continue;
+      for (const t of footprint) used.add(t);
+      points.push(p);
+    }
     if (points.length === 0) { say(w, b, { k: 'cantBuildThere' }, 'bad'); return null; }
     return { ...one, points };
   }
@@ -324,7 +446,7 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
 function followTarget(b: Belief, targetId?: number): Vec | null {
   if (!targetId) return null;
   const g = b.ghosts.get(targetId);
-  if (g && (g.kind !== 'messenger' || g.thrall)) return vec(g);
+  if (g && (g.kind !== 'messenger' || g.thrall || !g.busy)) return vec(g);
   const a = b.allyUnits.find((u) => u.id === targetId);
   return a ? vec(a) : null;
 }
@@ -378,7 +500,7 @@ export function planFormation(b: Belief, unitIds: number[], line: Vec[], from?: 
   const group: Ghost[] = [];
   for (const id of new Set(unitIds)) {
     const g = b.ghosts.get(id);
-    if (g && (g.kind !== 'messenger' || g.thrall)) group.push(g);
+    if (g && (g.kind !== 'messenger' || g.thrall || !g.busy)) group.push(g);
   }
   if (group.length === 0) return [];
   const { slots } = formationTargets(simplifyCurve(pts), group, planningMap(b), from);
@@ -501,6 +623,8 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
   for (const u of w.units) {
     if (u.dead) continue;
     if (u.owner === fallen.id) {
+      if (u.dispatches.length > 0) cancelAllDispatches(w, u);
+      u.meetChiefId = 0;
       u.owner = heir.id;
       if (!u.thrall) u.master = heir.id;
       u.hp = Math.min(u.hp, maxHpOf(w, u));
@@ -520,8 +644,8 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
   if (hb && fb) {
     // Kaukana olleista joukoista liittolainen saa tiedon siitä, missä kaatunut pelaaja luuli niiden olevan.
     for (const [id, g] of fb.ghosts) {
-      if (g.kind === 'commander' || g.kind === 'messenger' || hb.ghosts.has(id)) continue;
-      hb.ghosts.set(id, { ...g, live: false, primary: false, route: g.route.slice(), queue: g.queue.slice() });
+      if (g.kind === 'commander' || (g.kind === 'messenger' && g.busy) || hb.ghosts.has(id)) continue;
+      hb.ghosts.set(id, { ...g, live: false, primary: false, busy: false, route: g.route.slice(), queue: g.queue.slice() });
     }
     mergeChart(hb.chart, fb.chart);
     for (const t of heir.ours) hb.chart.terrain[t] = ground[t];
@@ -592,7 +716,7 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
     if (!contact.has(u.id)) continue;
     b.ghosts.delete(u.id);
     dropPending(b, u.id, () => true);
-    if (u.kind !== 'messenger' && u.kind !== 'commander') say(w, b, { k: 'unitLost', kind: u.kind, machine: MACHINES.has(u.kind) }, 'bad', u);
+    if (u.kind !== 'commander') say(w, b, { k: 'unitLost', kind: u.kind, machine: MACHINES.has(u.kind) }, 'bad', u);
   }
 }
 const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole']);
@@ -626,7 +750,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     }
     if (!g.live || g.seenAt === w.tick) continue;
     const u = unitOf(w, b, g.id) ?? w.fallen.find((f) => f.id === g.id); // kaatuminen yhteyden reunalla ei saa näkyä
-    if (g.kind === 'messenger') { b.ghosts.delete(g.id); continue; }
+    if (g.kind === 'messenger' && u?.courier) { b.ghosts.delete(g.id); continue; }
     // Yhteys katkesi juuri: muistetaan, minne joukko oli menossa.
     g.live = false; g.px = g.x; g.py = g.y;
     g.route = u ? aheadOf(w, u) : [];
@@ -907,11 +1031,11 @@ function knownDistance(chart: Uint8Array, a: Vec, b: Vec): number {
   return Math.max(sum, direct);
 }
 
-/** Kuinka monessa askeleessa lähetin pitäisi ehtiä takaisin. Perustuu vain siihen, mitä pelaaja tietää. */
-function tripLimit(b: Belief, chief: Vec, targets: Ghost[]): number {
+/** Kuinka monessa askeleessa viestinviejän pitäisi ehtiä takaisin. Perustuu vain siihen, mitä pelaaja tietää. */
+function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route: RouteLeg[] }[]): number {
   const chart = planningMap(b);
   // Samalla käskyllä lähteneet kulkevat yhdessä, joten heistä riittää yksi.
-  const legOf = (g: Ghost): number => g.route.at(-1)?.seq ?? 0;
+  const legOf = (g: { route: RouteLeg[] }): number => g.route.at(-1)?.seq ?? 0;
   const rest = targets.filter((g, i) => legOf(g) === 0 || targets.findIndex((o) => legOf(o) === legOf(g)) === i);
   let at: Vec = chief, length = 0;
   while (rest.length > 0) {
@@ -940,12 +1064,12 @@ function noticeLate(w: World, b: Belief): void {
 
 // ---- Lähetin kertomus ----
 
-/** Lähetti on palannut: vasta nyt pelaaja saa tietää, mitä se näki. */
-export function hearCourier(w: World, b: Belief, courier: Unit): void {
-  const c = courier.courier!;
+/** Viestinviejä on palannut: vasta nyt pelaaja saa tietää, mitä se näki. Se jää eloon vapaaksi komentajan luo. */
+export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): void {
   const seq = c.order.seq;
   const query = isQuery(c.order);
-  b.ghosts.delete(courier.id);
+  const gSelf = b.ghosts.get(courier.id);
+  if (gSelf) gSelf.busy = false;
   b.expected = b.expected.filter((e) => e.courierId !== courier.id);
 
   for (const r of c.reports) {

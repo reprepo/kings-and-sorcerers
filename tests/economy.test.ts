@@ -171,6 +171,8 @@ describe('kulta ja puu', () => {
   it('kaukaiselle työläiselle työkäsky kulkee lähetin mukana', () => {
     const a = withMine();
     rich(a);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+    a.put(0, 'messenger', a.me.king.x + 0.5, a.me.king.y);
     const u = a.put(0, 'worker', 45.5, 15.5);
     a.command({ unitIds: [u.id], kind: 'gather', points: [p(20.5, 15.5)] });
     expect(a.view().pending[0]).toMatchObject({ kind: 'gather', points: [p(21, 16)] });
@@ -274,6 +276,7 @@ describe('rakentaminen', () => {
     a.until(() => !u.current);
     expect(a.texts().at(-1)).toBe('Puu ei riitä. Maatila maksaa 60 kultaa ja 60 puuta.');
     rich(a);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const v = a.put(0, 'worker', 25.5, 25.5);
     a.command({ unitIds: [u.id], ...build('farm', 20, 20) });
     a.command({ unitIds: [v.id], ...build('farm', 21, 21) }); // pelaaja tilasi päällekkäin
@@ -282,6 +285,7 @@ describe('rakentaminen', () => {
     expect(a.w.buildings).toHaveLength(2);
     expect(a.texts()).toContain('Rakennuspaikka ei ole vapaa.');
     const far = a.put(0, 'worker', 60.5, 60.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     a.me.gold = 0;
     const said = a.texts().filter((t) => t.startsWith('Kulta')).length;
     a.command({ unitIds: [far.id], ...build('farm', 64, 60) });
@@ -380,16 +384,18 @@ describe('kouluttaminen', () => {
     u.hp = 0; u.dead = true;
     a.run(50);
     expect(a.view().resources.foodUsed).toBe(2);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     a.command({ unitIds: [u.id], kind: 'none' });
-    a.until(() => !a.w.units.some((m) => m.kind === 'messenger'));
+    a.until(() => !a.w.units.some((m) => m.kind === 'messenger' && m.courier !== null));
     expect(a.own(u)!.missing).toBe(true);
     expect(a.view().resources.foodUsed).toBe(0);
   });
 });
 
-it('ruoka vapautuu myös, kun lähettiä ei kuulu takaisin, eikä näkymä erota kuollutta elävästä', () => {
+it('ruoka vapautuu myös, kun viestinviejää ei kuulu takaisin, eikä näkymä erota kuollutta elävästä', () => {
   const [x, y] = [arena(), arena()];
   const us = [x, y].map((a) => {
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const u = a.put(0, 'swordsman', 50.5, 15.5);
     a.command({ unitIds: [u.id], kind: 'none' });
     a.run(60);
@@ -402,7 +408,7 @@ it('ruoka vapautuu myös, kun lähettiä ei kuulu takaisin, eikä näkymä erota
   for (let i = 0; i < 1500; i++) {
     x.run(1); y.run(1);
     expect(x.view()).toEqual(y.view());
-    if (x.view().resources.foodUsed === 0) { freed ||= x.w.tick; expect(x.texts()).toContain('Lähettiä ei ole kuulunut takaisin.'); }
+    if (x.view().resources.foodUsed === 0) { freed ||= x.w.tick; expect(x.texts()).toContain('Viestinviejää ei ole kuulunut takaisin.'); }
   }
   expect(freed).toBeGreaterThan(0);
   y.me.king.x = y.me.king.post.x = 45.5; // se olikin elossa

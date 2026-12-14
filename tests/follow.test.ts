@@ -26,6 +26,7 @@ describe('seuraaminen (liike ja jonotus)', () => {
     expect(follower.followId).toBe(leader.id);
 
     // Uusi liikekäsky seurattavalle: seuraaja lähtee taas mukana.
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     a.command({ unitIds: [leader.id], kind: 'move', points: [p(22.5, 34.5)] });
     a.until(() => gap(leader, p(22.5, 34.5)) < 1.5, 600);
     a.until(() => gap(follower, leader) < 3, 400);
@@ -224,8 +225,9 @@ describe('guard-mekaniikka (vartiointi ja hyökkäyksen seuranta)', () => {
 });
 
 describe('lähetit ja 2 vs. 2 -liittolaiset', () => {
-  it('kaukaiselle joukolle seurauskäsky menee lähetillä ja raportoi seurannan', () => {
+  it('kaukaiselle joukolle seurauskäsky menee viestinviejällä ja raportoi seurannan', () => {
     const a = arena();
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const far = a.put(0, 'swordsman', 42.5, 18.5);
     const target = a.put(0, 'swordsman', 45.5, 18.5);
     // Varmistetaan, että pelaaja tietää molemmat haamut, mutta ne ovat käskyalueen ulkopuolella.

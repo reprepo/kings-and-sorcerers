@@ -33,6 +33,7 @@ interface PrevOwn {
   burrowed: boolean;
   hidden: OwnView['hidden'];
   thrall: boolean;
+  busy: boolean;
 }
 
 interface PrevEnemy {
@@ -125,7 +126,7 @@ export class WorldAudioTracker {
       if (!prev) {
         if (u.thrall) {
           this.sink.playWorld('spellMindControl', u, cam);
-        } else if (u.kind !== 'messenger') {
+        } else if (u.kind !== 'messenger' || !u.busy) {
           const mix = spatialize(u, cam);
           if (mix.gain > 0.3) this.sink.playWorld('trainComplete', u, cam);
           else this.sink.play('trainComplete', { gain: 0.7, pan: mix.pan });
@@ -140,10 +141,10 @@ export class WorldAudioTracker {
       }
     }
 
-    // Kaatuneet omat yksiköt (ei lähettejä eikä vapautettuja hallittuja)
+    // Kaatuneet omat yksiköt (ei matkalla katoavia viestinviejiä eikä vapautettuja hallittuja)
     for (const prev of this.prevOwn.values()) {
       if (ownIds.has(prev.id)) continue;
-      if (prev.kind === 'messenger' || prev.thrall) continue;
+      if ((prev.kind === 'messenger' && prev.busy) || prev.thrall) continue;
       this.sink.playWorld('unitDeath', prev, cam);
     }
 
@@ -270,7 +271,7 @@ export class WorldAudioTracker {
     for (const u of view.own) {
       this.prevOwn.set(u.id, {
         id: u.id, kind: u.kind, x: u.x, y: u.y,
-        burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null,
+        burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null, busy: Boolean(u.busy),
       });
     }
     this.prevEnemies.clear();

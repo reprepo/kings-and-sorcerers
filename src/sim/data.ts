@@ -10,9 +10,9 @@ export interface BuildingInfo {
 export interface TrainInfo { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; faction?: Faction }
 
 export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
-  main: { size: 3, cost: { gold: 400, wood: 200 }, seconds: 90, hp: 1500, food: 10, light: 11, makes: ['worker', 'minicommander', 'fortress'] },
-  fortress: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 2250, food: 10, light: 13, makes: ['worker', 'minicommander', 'castle'] }, // vain town hallin päivityksenä
-  castle: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 3000, food: 10, light: 15, makes: ['worker', 'minicommander'] }, // vain fortressin päivityksenä; ampuu nuolia
+  main: { size: 3, cost: { gold: 400, wood: 200 }, seconds: 90, hp: 1500, food: 10, light: 11, makes: ['worker', 'messenger', 'minicommander', 'fortress'] },
+  fortress: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 2250, food: 10, light: 13, makes: ['worker', 'messenger', 'minicommander', 'castle'] }, // vain town hallin päivityksenä
+  castle: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 3000, food: 10, light: 15, makes: ['worker', 'messenger', 'minicommander'] }, // vain fortressin päivityksenä; ampuu nuolia
   barracks: { size: 3, cost: { gold: 150, wood: 100 }, seconds: 45, hp: 800, food: 0, light: 7, makes: ['swordsman', 'spearman', 'archer', 'cavalry', 'scout', 'giant', 'spy'] },
   farm: { size: 2, cost: { gold: 60, wood: 60 }, seconds: 25, hp: 400, food: 8, light: 7, makes: [] },
   lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
@@ -29,6 +29,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
 
 export const TRAINING: Record<TrainableKind, TrainInfo> = {
   worker: { cost: { gold: 50, wood: 0 }, food: 1, seconds: 12 },
+  messenger: { cost: { gold: 25, wood: 0 }, food: 0, seconds: 8 },
   scout: { cost: { gold: 60, wood: 0 }, food: 1, seconds: 14 },
   swordsman: { cost: { gold: 95, wood: 0 }, food: 2, seconds: 16 },
   spearman: { cost: { gold: 50, wood: 20 }, food: 1, seconds: 13 },

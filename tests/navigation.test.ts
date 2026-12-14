@@ -22,10 +22,11 @@ describe('väärä silta', () => {
     us.forEach((u, i) => { expect(u.blocked).toBe(true); expect(gap(u, was[i])).toBeLessThan(1.6); });
     expect(a.own(us[0])).toMatchObject({ live: false, state: 'moving' }); // pelaaja luulee joukon olevan matkalla
     expect(a.texts()).toEqual([]);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     a.command({ unitIds: [us[0].id], kind: 'none' });
-    a.until(() => !a.w.units.some((u) => u.kind === 'messenger'));
+    a.until(() => !a.w.units.some((u) => u.kind === 'messenger' && u.courier !== null));
     expect(a.own(us[0])).toMatchObject({ state: 'blocked', missing: false });
-    expect(a.texts().at(-1)).toBe('Lähetti kertoo: joukko oli pysähtynyt, reitti oli poikki.');
+    expect(a.texts().at(-1)).toBe('Viestinviejä kertoo: joukko oli pysähtynyt, reitti oli poikki.');
   });
 
   it('uusi käsky samalla väärällä kartalla pysäyttää uudestaan, mutta kierto oikean sillan kautta onnistuu', () => {
@@ -33,6 +34,8 @@ describe('väärä silta', () => {
     const us = squad(a, 6);
     a.command({ unitIds: ids(us), points: [beyond] });
     a.until(() => us.every((u) => u.blocked));
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+    a.put(0, 'messenger', a.me.king.x + 0.5, a.me.king.y);
     a.command({ unitIds: ids(us), points: [beyond] });
     a.until(() => us.every((u) => u.orderSeq === 2));
     a.run(200);
@@ -102,6 +105,7 @@ describe('liikkuminen', () => {
 
   it('pysähtynyt ryhmä ei tuki siltaa muilta', () => {
     const a = arena('true', river);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     for (let i = 0; i < 8; i++) a.put(0, 'swordsman', 40.5 + (i % 4), 40.5 + Math.floor(i / 4));
     const u = a.put(0, 'swordsman', 36.5, 40.5);
     a.command({ unitIds: [u.id], points: [{ x: 50.5, y: 40.5 }] });
@@ -122,6 +126,7 @@ describe('piirtäminen', () => {
     const before = a.view().chartVersion;
     a.command({ unitIds: [u.id], points: [{ x: 40.5, y: 15.5 }] });
     a.run(300);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     a.command({ unitIds: [u.id], points: [{ x: 20.5, y: 15.5 }] });
     a.until(() => u.orderSeq === 2 && !u.active);
     expect(a.view().chartVersion).toBe(before);

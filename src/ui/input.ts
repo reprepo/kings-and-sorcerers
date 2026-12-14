@@ -17,6 +17,8 @@ export class Input {
   inside = false;  // hiiri on ikkunassa
   hover = false;   // hiiri on kartan päällä, ei paneelin
   shift = false;
+  alt = false;
+  ctrl = false;
   private down = new Set<string>();
   private box: Box | null = null;
   private lineDrag: { button: 0 | 2; mode: 'smart' | 'move' | 'attack' | 'fight'; x0: number; y0: number; active: boolean } | null = null;
@@ -29,7 +31,7 @@ export class Input {
   constructor(private host: HTMLElement, private match: Match) {
     const o = { signal: this.off.signal };
     host.addEventListener('mousedown', this.onDown, o);
-    addEventListener('mousedown', (e) => this.setShift(e.shiftKey), { ...o, capture: true });
+    addEventListener('mousedown', (e) => { this.alt = e.altKey; this.ctrl = e.ctrlKey; this.setShift(e.shiftKey); }, { ...o, capture: true });
     addEventListener('mousemove', this.onMove, o);
     addEventListener('mouseup', this.onUp, o);
     addEventListener('contextmenu', (e) => e.preventDefault(), o);
@@ -96,12 +98,14 @@ export class Input {
     this.x = e.clientX; this.y = e.clientY;
     this.inside = true;
     this.hover = e.target instanceof Node && this.host.contains(e.target);
+    this.alt = e.altKey;
+    this.ctrl = e.ctrlKey;
     this.setShift(e.shiftKey);
   }
   /** Shiftin nosto voi jäädä kuulematta, joten sen tila luetaan myös hiiren tapahtumista. */
   private setShift(on: boolean): void {
     this.shift = on;
-    if (!on) this.match.sendQueue();
+    if (!on && !this.match.isDrawing) this.match.sendQueue();
   }
 
   private onMove = (e: MouseEvent): void => {
@@ -134,6 +138,8 @@ export class Input {
   }
 
   private onUp = (e: MouseEvent): void => {
+    this.alt = e.altKey;
+    this.ctrl = e.ctrlKey;
     if (e.button === 1) this.middle = null;
     if (this.lineDrag && e.button === this.lineDrag.button) {
       const d = this.lineDrag;
@@ -172,7 +178,9 @@ export class Input {
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
     const m = this.match;
-    this.shift = e.shiftKey;
+    this.shift = e.shiftKey || e.key === 'Shift';
+    this.alt = e.altKey || e.key === 'Alt';
+    this.ctrl = e.ctrlKey || e.key === 'Control';
     if (e.key === 'Escape') {
       if (!e.repeat) {
         if (this.lineDrag) this.cancelLineDrag();
@@ -180,6 +188,15 @@ export class Input {
       }
       e.preventDefault();
       return;
+    }
+    if (!m.isMenuOpen && !m.isOver && m.isPlacing) {
+      if (e.key === 'Alt') { e.preventDefault(); return; }
+      const k = e.key.toLowerCase();
+      if (!e.metaKey && (k === 'z' || k === 'x')) {
+        e.preventDefault();
+        m.stepSpacing(k === 'z' ? 1 : -1);
+        return;
+      }
     }
     if (m.isMenuOpen || e.altKey || e.metaKey) return;
     if (ARROWS[e.key]) { this.down.add(e.key); e.preventDefault(); return; }
@@ -250,6 +267,10 @@ export class Input {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.down.delete(e.key);
+    this.alt = e.altKey && e.key !== 'Alt';
+    this.ctrl = e.ctrlKey && e.key !== 'Control';
+    const m = this.match;
+    if (e.key === 'Alt' && !m.isMenuOpen && !m.isOver && m.isPlacing) e.preventDefault();
     if (e.key === 'Shift') this.setShift(false);
   };
 
@@ -263,6 +284,8 @@ export class Input {
     this.match.stopDrawing();
     this.match.editor?.up();
     this.shift = false;
+    this.alt = false;
+    this.ctrl = false;
     this.match.clearQueue();
   };
 

@@ -3,6 +3,7 @@ import { isDamaged } from './buildings';
 import { BUILDINGS } from './data';
 import { breakFollowCycle } from './follow';
 import { formationRowOf, formationTargets } from './formation';
+import { cancelAllDispatches } from './messengers';
 import { goHome, halt, lookAround, stampBuildings } from './movement';
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
@@ -169,6 +170,7 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     return;
   }
   if (order.seq < u.orderSeq) return;
+  if (u.dispatches.length > 0 && u === given) cancelAllDispatches(w, u);
 
   if (!order.append) {
     u.orderSeq = order.seq;
