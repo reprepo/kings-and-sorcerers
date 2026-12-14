@@ -99,9 +99,9 @@ export function askSilent(m: Mind, patience: number): void {
   if (!hasFreeMessenger(m)) return;
   const s = mapScale(m);
   const tightFood = m.v.resources.foodCap - m.v.resources.foodUsed < 12;
-  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && u.kind !== 'worker' && !isGone(m, u)
-    && (tightFood || (u.kind !== 'scout' && u.kind !== 'spy'))
-    && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' ? 130 * SECOND * s : patience * s) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
+  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && !isGone(m, u)
+    && (tightFood || (u.kind !== 'scout' && u.kind !== 'spy' && u.kind !== 'worker'))
+    && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' || u.kind === 'worker' ? 130 * SECOND * s : patience * s) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
   if (silent.length === 0) return;
   noteAsked(m, silent);
   m.game.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
