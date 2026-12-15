@@ -19,7 +19,7 @@ import { say } from './belief';
 const SEASONS: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
 const PACE_FACTOR: Record<ClimatePace, number> = { short: 0.5, normal: 1, long: 2 };
 const MAX_SNOW_MARKS = 1800;
-const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'commander']);
+const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'minicommander']);
 const WHEEL_KINDS: ReadonlySet<UnitKind> = new Set(['catapult', 'mole']);
 const MACHINE_KINDS: ReadonlySet<UnitKind> = new Set(['catapult', 'flyingWagon', 'mole']);
 

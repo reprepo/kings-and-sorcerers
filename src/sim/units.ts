@@ -44,7 +44,7 @@ export const STATS: Record<UnitKind, Stats> = {
   archer: stats(70, 0, 2.3, 8, weapon(10, 14, 1.5, 5.5, { hits: AIRBORNE, look: 'arrow', vs: { spearman: 1.4 } })),
   cavalry: stats(170, 2, 3.9, 8, weapon(14, 19, 1.3, 1.2, { vs: { archer: 1.5, worker: 1.5, scout: 1.5, messenger: 1.5, spy: 1.5 } })),
   catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3 })),
-  minicommander: stats(260, 4, 2.3, 8, weapon(14, 18, 1.4, 1.2)),
+  minicommander: stats(260, 4, 3.9, 8, weapon(14, 18, 1.4, 1.2)),
   giant: stats(550, 2, 1.6, 7, weapon(28, 38, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
   flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb' })),
   spy: stats(60, 0, 2.4, 8),
@@ -54,7 +54,7 @@ export const STATS: Record<UnitKind, Stats> = {
   worker: stats(50, 0, 2.2, 6),
   scout: stats(60, 0, 3.8, 9),
   messenger: stats(40, 0, 4.2, 7),
-  commander: stats(500, 5, 3.9, 9, weapon(18, 24, 1.4, 1.2)),
+  commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
 };
 
 /** Tornien ja castlen aseet. Kantama mitataan rakennuksen keskeltä. */

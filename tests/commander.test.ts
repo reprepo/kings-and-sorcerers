@@ -146,39 +146,48 @@ describe('liikkuva kuningas', () => {
     expect(a.result).toBe('lost');
   });
 
-  it('ratsastaa ratsuväen nopeudella ja jättää kavionjäljet sekä kavioäänen', () => {
-    expect(STATS.commander.speed).toBeCloseTo(STATS.cavalry.speed, 6);
-    expect(STATS.commander.speed * TPS).toBeCloseTo(3.9, 5);
+  it('komentaja (minicommander) ratsastaa ratsuväen nopeudella ja jättää kavionjäljet sekä kavioäänen, kuningas pysyy jalan', () => {
+    expect(STATS.minicommander.speed).toBeCloseTo(STATS.cavalry.speed, 6);
+    expect(STATS.minicommander.speed * TPS).toBeCloseTo(3.9, 5);
+    expect(STATS.commander.speed * TPS).toBeCloseTo(2.0, 5);
     const a = arena('true', undefined, undefined, { main: false });
     a.w.tick = SEASON_TICKS * 2 + 9;
     a.run(1); // Talvi
     const chief = a.me.king;
-    const foot = a.put(0, 'swordsman', chief.x, chief.y + 4);
+    const rider = a.put(0, 'minicommander', chief.x, chief.y + 4);
+    const foot = a.put(0, 'swordsman', chief.x, chief.y + 8);
     const startX = chief.x;
     const heard: SfxName[] = [];
     const tracker = new WorldAudioTracker({
       play: (name) => { heard.push(name); },
       playWorld: (name) => { heard.push(name); },
     });
-    const cam = { x: chief.x, y: chief.y, halfW: 20, halfH: 15, zoom: 32 };
+    const cam = { x: rider.x, y: rider.y, halfW: 20, halfH: 15, zoom: 32 };
     tracker.update(a.view(), cam);
 
     a.command({ unitIds: [chief.id], points: [{ x: startX + 20, y: chief.y }] });
+    a.command({ unitIds: [rider.id], points: [{ x: startX + 20, y: rider.y }] });
     a.command({ unitIds: [foot.id], points: [{ x: startX + 20, y: foot.y }] });
     for (let i = 0; i < 2 * TPS; i++) {
       a.run(1);
-      tracker.update(a.view(), { ...cam, x: chief.x, y: chief.y });
+      tracker.update(a.view(), { ...cam, x: rider.x, y: rider.y });
     }
 
     const kingDist = chief.x - startX;
+    const riderDist = rider.x - startX;
     const footDist = foot.x - startX;
-    expect(kingDist).toBeGreaterThan(7.4);
-    expect(kingDist).toBeLessThan(8.2);
-    expect(kingDist).toBeGreaterThan(footDist * 1.6);
+    expect(riderDist).toBeGreaterThan(7.4);
+    expect(riderDist).toBeLessThan(8.2);
+    expect(riderDist).toBeGreaterThan(footDist * 1.6);
+    expect(kingDist).toBeGreaterThan(3.6);
+    expect(kingDist).toBeLessThan(4.4);
 
+    const riderMarks = a.view().snowMarks!.filter((m) => Math.abs(m.y - rider.y) < 1.5);
+    expect(riderMarks.length).toBeGreaterThan(0);
+    expect(riderMarks.every((m) => m.kind === 'hoof')).toBe(true);
     const kingMarks = a.view().snowMarks!.filter((m) => Math.abs(m.y - chief.y) < 1.5);
     expect(kingMarks.length).toBeGreaterThan(0);
-    expect(kingMarks.every((m) => m.kind === 'hoof')).toBe(true);
+    expect(kingMarks.every((m) => m.kind === 'foot')).toBe(true);
     expect(heard).toContain('hoofStep');
   });
 });

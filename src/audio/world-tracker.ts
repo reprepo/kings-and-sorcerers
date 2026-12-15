@@ -19,7 +19,7 @@ const HIT_SFX: Record<HitView['kind'], SfxName> = {
   fireball: 'fireball',
 };
 
-const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'commander']);
+const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'minicommander']);
 /** Hyökkäysvaroituksen jäähdytys simulaatioaskelina (11 s @ 20 TPS). */
 export const UNDER_ATTACK_COOLDOWN_TICKS = 11 * TPS;
 const CLIMATE_LOG_KINDS: ReadonlySet<string> = new Set(['dawnBroke', 'nightFell', 'iceThawWarning']);

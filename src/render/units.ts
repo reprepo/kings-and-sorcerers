@@ -16,7 +16,7 @@ const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone' } as
 /** Lentokorkeus ja hahmon yläreuna ruutuina maasta. */
 const ALTITUDE: Partial<Record<UnitKind, number>> = { flyingWagon: 1.55 };
 const TOP: Record<UnitKind, number> = {
-  commander: 2.55, minicommander: 2.35, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
+  commander: 2.1, minicommander: 2.6, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
   cavalry: 2.4, catapult: 2.05, giant: 2.95, flyingWagon: 3.4, spy: 1.45, mole: 1.95,
   sorcerer: 2.15, decoy: 1.55,
 };
@@ -26,7 +26,7 @@ const DARK = 0x35175c; // hallinnan violetti
 /** Liikkeen tahti millisekunteina, hypyn korkeus ja keinunta. Pyörillä kulkevat vain tärisevät. */
 const WALK = { ms: 88, hop: 0.09, sway: 0.065 };
 const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
-  commander: { ms: 68, hop: 0.12, sway: 0.06 }, scout: { ...WALK, ms: 62 }, messenger: { ...WALK, ms: 62 }, cavalry: { ms: 70, hop: 0.12, sway: 0.06 }, giant: { ms: 190, hop: 0.1, sway: 0.05 },
+  minicommander: { ms: 68, hop: 0.12, sway: 0.06 }, scout: { ...WALK, ms: 62 }, messenger: { ...WALK, ms: 62 }, cavalry: { ms: 70, hop: 0.12, sway: 0.06 }, giant: { ms: 190, hop: 0.1, sway: 0.05 },
   catapult: { ms: 45, hop: 0.03, sway: 0.012 }, mole: { ms: 34, hop: 0.03, sway: 0.01 }, flyingWagon: { ms: 420, hop: 0.1, sway: 0.03 },
 };
 /** Hahmon keskikohta ruutuina paikan yläpuolella: tähän hiirellä osutaan. */
@@ -35,7 +35,7 @@ export const bodyHeight = (kind: UnitKind, mark = false): number => TOP[kind] * 
 export const bodyReach = (kind: UnitKind): number => Math.max(0, TOP[kind] * 0.5 - 0.95);
 
 // Otteen ja olan paikat ruutuina jaloista, katse oikealle. Samat kohdat kuin piirroksessa.
-const HAND = { x: 0.29, y: -0.46 }, KING_HAND = { x: 0.45, y: -1.25 };
+const HAND = { x: 0.29, y: -0.46 }, KING_HAND = { x: 0.72, y: -0.72 };
 const LOAD = { gold: { x: -0.24, y: -0.5 }, wood: { x: -0.2, y: -0.42 } } as const;
 
 function sprite(art: Art, name: ArtName, scale = 1): Sprite {

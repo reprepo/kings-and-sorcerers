@@ -147,13 +147,11 @@ export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy:
 }
 
 // ---- Yksiköt ---- Ankkuri on jalkojen kohdalla.
-const SIZE: Record<Extract<Civic, 'worker' | 'scout' | 'messenger'>, number> = { worker: 1.65, scout: 1.95, messenger: 1.7 };
-/** Ratsastava kuningas: korkea ja hieman ratsuväkeä komeampi laatikko. */
-const COMMANDER = { w: 176, h: 204, ax: 86, ay: 186, tiles: 2.55, dy: 46 };
+const SIZE: Record<Extract<Civic, 'commander' | 'worker' | 'scout' | 'messenger'>, number> = { commander: 2.2, worker: 1.65, scout: 1.95, messenger: 1.7 };
 /** Laatikko w x h, jalat (ax, ay), leveys ruutuina ja piirroksen siirto alas. */
 const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number; tiles: number; dy?: number }> = {
   swordsman: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 }, archer: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
-  spearman: { w: 128, h: 160, ax: 62, ay: 144, tiles: 1.75, dy: 32 }, minicommander: { w: 136, h: 160, ax: 72, ay: 144, tiles: 2.15, dy: 32 },
+  spearman: { w: 128, h: 160, ax: 62, ay: 144, tiles: 1.75, dy: 32 }, minicommander: { w: 176, h: 224, ax: 86, ay: 196, tiles: 2.55, dy: 58 },
   cavalry: { w: 176, h: 204, ax: 86, ay: 186, tiles: 2.45, dy: 46 }, catapult: { w: 192, h: 168, ax: 94, ay: 148, tiles: 2.6 },
   giant: { w: 216, h: 240, ax: 102, ay: 216, tiles: 3 }, flyingWagon: { w: 232, h: 264, ax: 116, ay: 238, tiles: 3.5 },
   spy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.7 }, mole: { w: 216, h: 168, ax: 98, ay: 148, tiles: 2.7 }, burrowed: { w: 160, h: 104, ax: 80, ay: 70, tiles: 2.1 },
@@ -162,8 +160,7 @@ const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number
 const isFolk = (k: Troop | Folk): k is Folk => k === 'sorcerer' || k === 'decoy';
 const troop = (name: ArtName, kind: Troop | Folk, faction: Faction, look: UnitLook): void => { const f = TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => (isFolk(kind) ? drawFolk(c, kind, faction, look, f.dy) : drawTroop(c, kind, faction, look, f.dy))); };
 for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
-  for (const f of FACTIONS) def(`unit.commander.${f}.${look}`, COMMANDER.w, COMMANDER.h, 1.4, COMMANDER.ax, COMMANDER.ay, COMMANDER.tiles, (c) => drawCivic(c, 'commander', f, look, COMMANDER.dy));
-  for (const kind of ['worker', 'scout', 'messenger'] as const) for (const f of FACTIONS) def(`unit.${kind}.${f}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => drawCivic(c, kind, f, look));
+  for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) for (const f of FACTIONS) def(`unit.${kind}.${f}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => drawCivic(c, kind, f, look));
   for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
   troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
