@@ -147,7 +147,9 @@ export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy:
 }
 
 // ---- Yksiköt ---- Ankkuri on jalkojen kohdalla.
-const SIZE: Record<Extract<Civic, 'commander' | 'worker' | 'scout' | 'messenger'>, number> = { commander: 2.2, worker: 1.65, scout: 1.95, messenger: 1.7 };
+const SIZE: Record<Extract<Civic, 'worker' | 'scout' | 'messenger'>, number> = { worker: 1.65, scout: 1.95, messenger: 1.7 };
+/** Ratsastava kuningas: korkea ja hieman ratsuväkeä komeampi laatikko. */
+const COMMANDER = { w: 176, h: 204, ax: 86, ay: 186, tiles: 2.55, dy: 46 };
 /** Laatikko w x h, jalat (ax, ay), leveys ruutuina ja piirroksen siirto alas. */
 const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number; tiles: number; dy?: number }> = {
   swordsman: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 }, archer: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
@@ -160,7 +162,8 @@ const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number
 const isFolk = (k: Troop | Folk): k is Folk => k === 'sorcerer' || k === 'decoy';
 const troop = (name: ArtName, kind: Troop | Folk, faction: Faction, look: UnitLook): void => { const f = TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => (isFolk(kind) ? drawFolk(c, kind, faction, look, f.dy) : drawTroop(c, kind, faction, look, f.dy))); };
 for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
-  for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) for (const f of FACTIONS) def(`unit.${kind}.${f}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => drawCivic(c, kind, f, look));
+  for (const f of FACTIONS) def(`unit.commander.${f}.${look}`, COMMANDER.w, COMMANDER.h, 1.4, COMMANDER.ax, COMMANDER.ay, COMMANDER.tiles, (c) => drawCivic(c, 'commander', f, look, COMMANDER.dy));
+  for (const kind of ['worker', 'scout', 'messenger'] as const) for (const f of FACTIONS) def(`unit.${kind}.${f}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => drawCivic(c, kind, f, look));
   for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
   troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);

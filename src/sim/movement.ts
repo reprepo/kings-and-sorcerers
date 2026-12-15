@@ -10,10 +10,108 @@ import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from '
 const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
 
 const BODY = 0.8;          // yksiköiden vähimmäisväli
-const LOOK_AHEAD = 12;     // montako polun solmua oikaistaan kerralla
+const LOOK_AHEAD = 28;     // montako polun solmua oikaistaan kerralla
 const STUCK_CHECK = 10;    // askelia tarkistusten välillä
 const PLAN_BUDGET = 5000;  // näin monta ruutua käskyjen reittihaut saavat käydä läpi askeleella, loput jonottavat
 const MATE_RADIUS = 6;     // näin lähellä toisiaan olevat kulkevat tuntemattoman yli yhdessä
+const COHESION_MAX = 22;   // marssiryhmän enimmäisetäisyys tahdin sovittamiseen
+const COHESION_MAX2 = COHESION_MAX * COHESION_MAX;
+const WAIT_SLOW = 1.5;     // etumatka ruutuina, jonka jälkeen nopeampi alkaa hidastaa
+const WAIT_STOP = 3.5;     // etumatka ruutuina, jossa nopeampi pysähtyy odottamaan hitaampia
+
+interface MarchMember { u: Unit; speed: number; prog: number }
+interface MarchCohort {
+  minSpeed: number;
+  minProg: number;
+  minX: number; maxX: number;
+  minY: number; maxY: number;
+  members: MarchMember[];
+}
+let marchWorld: World | null = null;
+let marchTick = -1;
+const marchInfo = new Map<string, MarchCohort>();
+
+/** Jäljellä oleva murtoviivan pituus pisteestä from pisteiden points[leg..last] kautta. */
+export function remainingDist(from: Vec, points: readonly Vec[], leg: number): number {
+  if (leg >= points.length) return 0;
+  let sum = dist(from, points[leg]!);
+  for (let i = leg; i + 1 < points.length; i++) sum += dist(points[i]!, points[i + 1]!);
+  return sum;
+}
+
+function getMarchInfo(w: World): Map<string, MarchCohort> {
+  if (marchWorld === w && marchTick === w.tick) return marchInfo;
+  marchWorld = w;
+  marchTick = w.tick;
+  marchInfo.clear();
+  for (let i = 0; i < w.units.length; i++) {
+    const o = w.units[i]!;
+    const a = o.active;
+    if (o.dead || !a || a.march === undefined || a.onsite || a.home || a.arrivedAt > 0) continue;
+    if (o.target !== 0 || o.siege !== 0 || o.rooted || o.stuck >= 2) continue;
+    const speed = effectiveSpeed(w, o);
+    const rem = remainingDist(o, a.points, a.leg);
+    const prog = (a.startRem ?? rem) - rem;
+    let c = marchInfo.get(a.march);
+    if (!c) {
+      c = {
+        minSpeed: speed, minProg: prog,
+        minX: o.x, maxX: o.x, minY: o.y, maxY: o.y,
+        members: [{ u: o, speed, prog }],
+      };
+      marchInfo.set(a.march, c);
+    } else {
+      if (speed < c.minSpeed) c.minSpeed = speed;
+      if (prog < c.minProg) c.minProg = prog;
+      if (o.x < c.minX) c.minX = o.x;
+      if (o.x > c.maxX) c.maxX = o.x;
+      if (o.y < c.minY) c.minY = o.y;
+      if (o.y > c.maxY) c.maxY = o.y;
+      c.members.push({ u: o, speed, prog });
+    }
+  }
+  return marchInfo;
+}
+
+/** Palauttaa yksikön marssivauhdin: sovittaa nopeuden ryhmän hitaimpaan ja odottaa jäljessä olevia. */
+function marchPace(w: World, u: Unit, baseSpeed: number): { speed: number; waiting: boolean } {
+  const a = u.active;
+  if (!a || a.march === undefined || a.onsite || a.home || a.arrivedAt > 0 || u.goal !== a.points[a.leg]) {
+    return { speed: baseSpeed, waiting: false };
+  }
+  if (u.stuck >= 2) return { speed: baseSpeed, waiting: false };
+  const c = getMarchInfo(w).get(a.march);
+  if (!c || c.members.length <= 1) return { speed: baseSpeed, waiting: false };
+
+  let minSpeed = c.minSpeed;
+  let minProg = c.minProg;
+  const spanX = c.maxX - c.minX, spanY = c.maxY - c.minY;
+  if (spanX * spanX + spanY * spanY > COHESION_MAX2) {
+    minSpeed = Infinity;
+    minProg = Infinity;
+    let count = 0;
+    for (let i = 0; i < c.members.length; i++) {
+      const m = c.members[i]!;
+      const dx = m.u.x - u.x, dy = m.u.y - u.y;
+      if (dx * dx + dy * dy > COHESION_MAX2) continue;
+      count++;
+      if (m.speed < minSpeed) minSpeed = m.speed;
+      if (m.prog < minProg) minProg = m.prog;
+    }
+    if (count <= 1) return { speed: baseSpeed, waiting: false };
+  }
+
+  const pace = Math.min(baseSpeed, minSpeed);
+  const rem = remainingDist(u, a.points, a.leg);
+  const prog = (a.startRem ?? rem) - rem;
+  const lead = prog - minProg;
+  if (lead >= WAIT_STOP) return { speed: 0, waiting: true };
+  if (lead > WAIT_SLOW) {
+    const factor = 1 - (lead - WAIT_SLOW) / (WAIT_STOP - WAIT_SLOW);
+    return { speed: pace * factor, waiting: true };
+  }
+  return { speed: pace, waiting: false };
+}
 let planMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
 function ensurePlanMap(n2: number): Uint8Array {
   if (n2 > planMap.length) planMap = new Uint8Array(n2);
@@ -142,8 +240,11 @@ function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array): void {
     const head = findPath(map, u, centre(shared[0], N), way);
     if (head.at(-1) !== shared[0] || head.length > 2 * MATE_RADIUS) continue;
     const cost = searchCost();
-    u.path = [...head, ...shared.slice(1), ...findPath(map, centre(shared[shared.length - 1], N), goal, way)];
+    const tail = findPath(map, centre(shared[shared.length - 1], N), goal, way);
     w.plans += cost;
+    const joined = [...head, ...shared.slice(1), ...tail];
+    if (joined.length > u.path.length * 1.12 + 2) continue;
+    u.path = joined;
     return;
   }
 }
@@ -177,16 +278,22 @@ export function follow(w: World, u: Unit): boolean {
   const d = dist(u, u.aim);
   const atEnd = u.aim === u.goal || u.pathI >= u.path.length - 1;
   if (atEnd && d < 0.2) return true;
-  steer(w, u, u.aim);
+  const baseSpeed = effectiveSpeed(w, u);
+  const { speed, waiting } = marchPace(w, u, baseSpeed);
+  steer(w, u, u.aim, speed);
 
   if ((w.tick + u.id) % STUCK_CHECK === 0) {
     const moved = Math.abs(u.x - u.checkX) + Math.abs(u.y - u.checkY);
     u.checkX = u.x; u.checkY = u.y;
-    u.stuck = moved < effectiveSpeed(w, u) * STUCK_CHECK * 0.3 ? u.stuck + 1 : 0;
-    if (u.stuck >= 2) {
-      if (atEnd && d < (u.cut ? 4 : 2.5)) return true; // joku on jo paikalla, jäädään viereen
-      u.ghostUntil = w.tick + TPS;
-      if (u.stuck >= 4) plan(w, u, u.goal);
+    if (waiting || speed < 1e-6) {
+      u.stuck = 0;
+    } else {
+      u.stuck = moved < speed * STUCK_CHECK * 0.3 ? u.stuck + 1 : 0;
+      if (u.stuck >= 2) {
+        if (atEnd && d < (u.cut ? 4 : 2.5)) return true; // joku on jo paikalla, jäädään viereen
+        u.ghostUntil = w.tick + TPS;
+        if (u.stuck >= 4) plan(w, u, u.goal);
+      }
     }
   }
   // Väärän sillan eteen pysähtyneen viereen pysähdytään myös.
@@ -197,10 +304,10 @@ export function follow(w: World, u: Unit): boolean {
 }
 
 /** Asettaa tämän askeleen kulkusuunnan kohti pistettä. */
-export function steer(w: World, u: Unit, to: Vec): void {
+export function steer(w: World, u: Unit, to: Vec, speed = effectiveSpeed(w, u)): void {
   const d = dist(u, to);
-  if (d < 1e-6) return;
-  const step = Math.min(effectiveSpeed(w, u), d);
+  if (d < 1e-6 || speed <= 0) return;
+  const step = Math.min(speed, d);
   u.vx = ((to.x - u.x) / d) * step;
   u.vy = ((to.y - u.y) / d) * step;
 }

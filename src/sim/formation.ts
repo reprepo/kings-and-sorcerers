@@ -212,7 +212,7 @@ export function formationTargets(
         if (flies(u.kind)) {
           slots.set(u.id, ideal);
         } else {
-          slots.set(u.id, snapWalker(ideal, chart, N, taken, takenTiles));
+          slots.set(u.id, snapWalker(ideal, chart, N, taken, takenTiles, from));
         }
       }
       depth++;
@@ -220,12 +220,12 @@ export function formationTargets(
   }
 
   const walkers = group.some((u) => !flies(u.kind));
-  const dest = walkers ? (slotsAround(chart, mid, 1)[0] ?? mid) : mid;
+  const dest = walkers ? (slotsAround(chart, mid, 1, from)[0] ?? mid) : mid;
   return { points: [dest], slots, dest };
 }
 
 /** Siirtää maayksikön kohdepisteen lähimpään vapaaseen kuljettavaan ruutuun, jos se osuu esteeseen tai toisen päälle. */
-function snapWalker(ideal: Vec, chart: Uint8Array, N: number, taken: Vec[], takenTiles: Set<number>): Vec {
+function snapWalker(ideal: Vec, chart: Uint8Array, N: number, taken: Vec[], takenTiles: Set<number>, from: Vec): Vec {
   const tileOpen = (x: number, y: number): boolean => {
     if (!inMap(x, y, N)) return false;
     const v = chart[idx(x, y, N)]!;
@@ -257,7 +257,7 @@ function snapWalker(ideal: Vec, chart: Uint8Array, N: number, taken: Vec[], take
     }
   }
 
-  let best: Vec | null = null, bestTile = -1, bestD2 = Infinity;
+  let best: Vec | null = null, bestTile = -1, bestD2 = Infinity, bestFromD2 = Infinity;
   for (let r = 1; r <= SNAP_RADIUS; r++) {
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
@@ -269,7 +269,10 @@ function snapWalker(ideal: Vec, chart: Uint8Array, N: number, taken: Vec[], take
         const c = { x: x + 0.5, y: y + 0.5 };
         if (!clearOfOthers(c)) continue;
         const d2 = (c.x - ideal.x) ** 2 + (c.y - ideal.y) ** 2;
-        if (d2 < bestD2) { bestD2 = d2; best = c; bestTile = t; }
+        const fd2 = (c.x - from.x) ** 2 + (c.y - from.y) ** 2;
+        if (d2 < bestD2 - 1e-6 || (Math.abs(d2 - bestD2) <= 1e-6 && fd2 < bestFromD2)) {
+          bestD2 = d2; bestFromD2 = fd2; best = c; bestTile = t;
+        }
       }
     }
     if (best) {
@@ -279,7 +282,7 @@ function snapWalker(ideal: Vec, chart: Uint8Array, N: number, taken: Vec[], take
     }
   }
 
-  const fallback = slotsAround(chart, ideal, 1)[0] ?? ideal;
+  const fallback = slotsAround(chart, ideal, 1, from)[0] ?? ideal;
   taken.push(fallback);
   takenTiles.add(idx(Math.floor(fallback.x), Math.floor(fallback.y), N));
   return fallback;

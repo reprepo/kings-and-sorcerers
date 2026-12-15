@@ -16,6 +16,7 @@ import type { CursorLine, Editor, EditorHost } from './editor';
 import {
   BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS, productKey,
 } from './hotkeys';
+import { ControlGroupsBar, pruneGroups, type ControlGroup } from './groups';
 import { Hud } from './hud';
 import { Input } from './input';
 import { LetterMode } from './letter-mode';
@@ -113,7 +114,7 @@ export class Match {
   private placing: BuildingKind | null = null;  // rakennus, jolle etsitään paikkaa
   private picking: PickMode | null = null;      // loitsu tai korjaus, jolle etsitään kohdetta
   editor: Editor | null = null;                 // väärentäminen käynnissä: hiiri kuuluu sille
-  private groups = new Map<number, number[]>();
+  private groups = new Map<number, ControlGroup>();
   private requested = new Map<number, Requested>();
   private strength: Strength = 1;
   private collected: Step[] = []; // Shift pohjassa annetut käskyt, lähtevät yhdessä
@@ -144,6 +145,7 @@ export class Match {
   private hudBox: HTMLElement;
   private panelActions: PanelActions;
   private panel: Panel;
+  private groupsBar: ControlGroupsBar;
   private thralls: ThrallList;
   private pauseMenu: PauseMenu | null = null;
   private faction: Faction;
@@ -185,12 +187,16 @@ export class Match {
       looks: (looks) => this.order({ type: 'looks', looks }),
     };
     this.panel = new Panel(faction, this.panelActions);
+    this.groupsBar = new ControlGroupsBar(faction, {
+      onRecall: (n, add, center) => this.recallGroup(n, add, center),
+      onClear: (n) => this.clearGroup(n),
+    });
     this.thralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
     if (link) this.net = this.goOnline(link);
     else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
-    this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.panel.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
+    this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.panel.el, this.groupsBar.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
     this.el.append(this.hudBox, (this.net?.menu ?? this.pauseMenu!).el);
     // Hiirellä painettu nappi ei jää kohdistetuksi, jottei välilyönti paina sitä uudestaan.
     this.hudBox.addEventListener('click', (e) => {
@@ -357,6 +363,7 @@ export class Match {
     const ids = new Set(this.view.own.filter(isCommandable).map((u) => u.id));
     for (const id of this.selected) if (!ids.has(id)) this.selected.delete(id);
     pruneRequests(this.requested, this.view.own);
+    pruneGroups(this.groups, this.view.own, this.view.buildings);
     // Tähtäys raukeaa, jos kukaan valituista ei enää voi totella sitä.
     const units = this.units();
     if (!units.length) this.collected = [];
@@ -408,6 +415,7 @@ export class Match {
       const slow = this.tutorialSpotlightIntensity(performance.now()) > 0.05 && this.tutorialState.slowMoHint && !this.editor;
       this.tutorialPanel.update(this.tutorialState, slow);
     }
+    this.groupsBar.update(this.groups, own, buildings, this.selected, this.building, this.frozen);
     this.thralls.update(this.frozen ? [] : own, this.view.tick);
     if (this.editor) this.hud.setGuide(this.editor.guide, `${this.net ? '' : tr('The game keeps running. ', 'Peli jatkuu koko ajan. ')}${tr('You can pan and zoom the map as usual.', 'Karttaa voi vierittää ja suurentaa kuten aina.')}`);
     else if (this.opening) this.hud.setGuide(tr('Opening editor…', 'Avataan muokattavaksi…'), '');
@@ -628,6 +636,7 @@ export class Match {
     const nextThralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
     oldThralls.el.replaceWith(nextThralls.el);
     this.thralls = nextThralls;
+    this.groupsBar.retranslate();
     this.pauseMenu?.retranslate(lang);
     this.tutorialPanel?.retranslate();
     if (this.net) {
@@ -771,17 +780,43 @@ export class Match {
   }
 
   saveGroup(n: number): void {
-    const ids = this.units().map((u) => u.id);
-    if (!ids.length) return;
-    this.groups.set(n, ids);
+    if (this.frozen) return;
+    const units = this.units();
+    if (units.length > 0) {
+      this.groups.set(n, { kind: 'units', ids: units.map((u) => u.id) });
+    } else {
+      const b = this.selectedBuilding();
+      if (!b) return;
+      this.groups.set(n, { kind: 'building', id: b.id });
+    }
     this.hud.say(tr(`Group ${n} saved`, `Ryhmä ${n} tallennettu`));
+    this.refresh();
   }
   recallGroup(n: number, add: boolean, center: boolean): void {
+    if (this.frozen || this.editor) return;
+    const g = this.groups.get(n);
+    if (!g) return;
+    if (g.kind === 'building') {
+      const b = this.view.buildings.find((x) => x.id === g.id);
+      if (!b) { this.groups.delete(n); this.refresh(); return; }
+      this.selectBuilding(b);
+      if (center) this.renderer.centerOn(footprintCenter(b));
+      return;
+    }
     const alive = new Set(this.view.own.map((u) => u.id));
-    const ids = (this.groups.get(n) ?? []).filter((id) => alive.has(id));
-    if (!ids.length) { this.hud.say(tr(`Group ${n} is empty`, `Ryhmä ${n} on tyhjä`)); return; }
+    const ids = g.ids.filter((id) => alive.has(id));
+    if (!ids.length) { this.groups.delete(n); this.refresh(); return; }
+    if (ids.length !== g.ids.length) g.ids = ids;
     this.select(new Set(add ? [...this.selected, ...ids] : ids));
-    if (center) this.renderer.centerOn(middle(this.units()));
+    if (center) {
+      const u = this.units();
+      if (u.length) this.renderer.centerOn(middle(u));
+    }
+  }
+  clearGroup(n: number): void {
+    if (this.frozen) return;
+    if (!this.groups.delete(n)) return;
+    this.refresh();
   }
   /** Valitsee joukot, tai näyttää ne, jos ne olivat jo valittuina. */
   private selectOrShow(ids: number[]): void {

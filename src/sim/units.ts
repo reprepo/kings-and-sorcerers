@@ -54,7 +54,7 @@ export const STATS: Record<UnitKind, Stats> = {
   worker: stats(50, 0, 2.2, 6),
   scout: stats(60, 0, 3.8, 9),
   messenger: stats(40, 0, 4.2, 7),
-  commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
+  commander: stats(500, 5, 3.9, 9, weapon(18, 24, 1.4, 1.2)),
 };
 
 /** Tornien ja castlen aseet. Kantama mitataan rakennuksen keskeltä. */

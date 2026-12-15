@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
-import { COMMAND_RADIUS, T } from '../src/sim/types';
+import type { SfxName } from '../src/audio/sfx';
+import { WorldAudioTracker } from '../src/audio/world-tracker';
+import { SEASON_TICKS } from '../src/sim/data';
+import { COMMAND_RADIUS, T, TPS } from '../src/sim/types';
+import { STATS } from '../src/sim/units';
 import type { Unit } from '../src/sim/world';
 import { arena, FAKE, gap, river, type Arena } from './arena';
 
@@ -140,6 +144,42 @@ describe('liikkuva kuningas', () => {
     kill(chief);
     a.run(1);
     expect(a.result).toBe('lost');
+  });
+
+  it('ratsastaa ratsuväen nopeudella ja jättää kavionjäljet sekä kavioäänen', () => {
+    expect(STATS.commander.speed).toBeCloseTo(STATS.cavalry.speed, 6);
+    expect(STATS.commander.speed * TPS).toBeCloseTo(3.9, 5);
+    const a = arena('true', undefined, undefined, { main: false });
+    a.w.tick = SEASON_TICKS * 2 + 9;
+    a.run(1); // Talvi
+    const chief = a.me.king;
+    const foot = a.put(0, 'swordsman', chief.x, chief.y + 4);
+    const startX = chief.x;
+    const heard: SfxName[] = [];
+    const tracker = new WorldAudioTracker({
+      play: (name) => { heard.push(name); },
+      playWorld: (name) => { heard.push(name); },
+    });
+    const cam = { x: chief.x, y: chief.y, halfW: 20, halfH: 15, zoom: 32 };
+    tracker.update(a.view(), cam);
+
+    a.command({ unitIds: [chief.id], points: [{ x: startX + 20, y: chief.y }] });
+    a.command({ unitIds: [foot.id], points: [{ x: startX + 20, y: foot.y }] });
+    for (let i = 0; i < 2 * TPS; i++) {
+      a.run(1);
+      tracker.update(a.view(), { ...cam, x: chief.x, y: chief.y });
+    }
+
+    const kingDist = chief.x - startX;
+    const footDist = foot.x - startX;
+    expect(kingDist).toBeGreaterThan(7.4);
+    expect(kingDist).toBeLessThan(8.2);
+    expect(kingDist).toBeGreaterThan(footDist * 1.6);
+
+    const kingMarks = a.view().snowMarks!.filter((m) => Math.abs(m.y - chief.y) < 1.5);
+    expect(kingMarks.length).toBeGreaterThan(0);
+    expect(kingMarks.every((m) => m.kind === 'hoof')).toBe(true);
+    expect(heard).toContain('hoofStep');
   });
 });
 

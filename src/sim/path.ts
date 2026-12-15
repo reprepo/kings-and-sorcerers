@@ -1,7 +1,7 @@
 import { ICE_PATH_COST } from './data';
 import { MAP_SIZE, T, inMap, mapSizeOf, passable, type Vec } from './types';
 
-const UNKNOWN_COST = 1.25;
+export const UNKNOWN_COST = 1.04;
 const BREACH_COST = 25;   // rakennuksen läpi murtautuva kiertää mieluummin näin monta ruutua
 const BODY = 0.3; // puolikas joukon leveydestä
 
@@ -200,10 +200,11 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', av
  * Paikat ryhmälle: ruutujen keskipisteitä lähimmästä alkaen, kaikki kulkuyhteydessä keskikohtaan.
  * Jos yhtenäinen alue loppuu kesken, samat paikat toistuvat.
  */
-export function slotsAround(nav: Uint8Array, center: Vec, count: number): Vec[] {
+export function slotsAround(nav: Uint8Array, center: Vec, count: number, from?: Vec): Vec[] {
   const N = mapSizeOf(nav);
   const cx = clampTile(center.x, N), cy = clampTile(center.y, N);
-  const first = nearestWalkable(nav, cx, cy, cx, cy, 'walk', N);
+  const sx = from ? clampTile(from.x, N) : cx, sy = from ? clampTile(from.y, N) : cy;
+  const first = nearestWalkable(nav, cx, cy, sx, sy, 'walk', N);
   const slots: Vec[] = [];
   if (count <= 0) return slots;
   if (first < 0) return Array.from({ length: count }, () => ({ x: cx + 0.5, y: cy + 0.5 }));

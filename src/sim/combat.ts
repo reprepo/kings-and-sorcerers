@@ -34,6 +34,7 @@ export function engageMode(u: Unit): Mode {
   if (strength === 3) return 'none';
   if (u.fight) return 'any';
   if (strength === 2) return 'none';
+  if (travelling && u.active!.kind === 'move' && !u.active!.home) return 'none';
   return u.stance === 'fireAtWill' ? 'any' : u.stance === 'whenAttacked' ? 'retaliate' : 'none';
 }
 

@@ -103,6 +103,8 @@ export interface ActiveOrder {
   targetId: number;
   ground?: boolean;    // ampuu suoraan maapisteeseen center
   groundTree?: boolean; // katapultti ampuu puuruutuun ja lopettaa, kun se kaatuu
+  march?: string;      // yhteisen marssin tunnus (step.id), kun ryhmässä on >= 2 yksikköä
+  startRem?: number;   // jäljellä oleva matka vaiheen alussa marssin etenemistä varten
 }
 
 /** Osa matkaa, jolle joukko on käsketty: käskyn kartta ja pisteet. */

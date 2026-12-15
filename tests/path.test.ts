@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findPath, lineClear, slotsAround, walkable } from '../src/sim/path';
+import { UNKNOWN_COST, findPath, lineClear, slotsAround, walkable } from '../src/sim/path';
 import { Rng } from '../src/sim/rng';
 import { MAP_SIZE, T, idx, inMap, type Vec } from '../src/sim/types';
 
@@ -22,7 +22,7 @@ function costOf(nav: Uint8Array, from: number, path: number[]): number {
       expect(walkable(nav, (prev % N) + dx, Math.floor(prev / N))).toBe(true);
       expect(walkable(nav, prev % N, Math.floor(prev / N) + dy)).toBe(true);
     }
-    sum += (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1) * (nav[i] === T.UNKNOWN ? 1.25 : 1);
+    sum += (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1) * (nav[i] === T.UNKNOWN ? UNKNOWN_COST : 1);
     prev = i;
   }
   return sum;
@@ -41,7 +41,7 @@ function allCosts(nav: Uint8Array, start: number): Float64Array {
       if (!walkable(nav, x + dx, y + dy)) continue;
       if (dx !== 0 && dy !== 0 && !(walkable(nav, x + dx, y) && walkable(nav, x, y + dy))) continue;
       const j = idx(x + dx, y + dy);
-      const c = d[i] + (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1) * (nav[j] === T.UNKNOWN ? 1.25 : 1);
+      const c = d[i] + (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1) * (nav[j] === T.UNKNOWN ? UNKNOWN_COST : 1);
       if (c >= d[j] - 1e-9) continue;
       d[j] = c;
       if (!queued[j]) { queued[j] = 1; queue.push(j); }
@@ -71,6 +71,29 @@ describe('findPath', () => {
     const strip = grass();
     for (let x = 6; x < 30; x++) strip[idx(x, 5)] = T.UNKNOWN;
     expect(findPath(strip, at(5, 5), at(30, 5)).some((i) => strip[i] === T.UNKNOWN)).toBe(false);
+  });
+
+  it('ei tee suurta kiertotietä tuntemattoman maaston kiertämiseksi', () => {
+    const nav = grass().fill(T.UNKNOWN);
+    // Kapea tutkittu käytävä tekee 20 % pidemmän kaarroksen pohjoisen kautta.
+    for (let x = 10; x <= 50; x++) {
+      nav[idx(x, 40)] = T.UNKNOWN;
+      nav[idx(x, 30)] = T.GRASS;
+    }
+    for (let y = 30; y <= 40; y++) {
+      nav[idx(10, y)] = T.GRASS;
+      nav[idx(50, y)] = T.GRASS;
+    }
+    const path = findPath(nav, at(10, 40), at(50, 40));
+    const straight = 40;
+    let geomLen = 0;
+    let prev = idx(10, 40);
+    for (const tile of path) {
+      const dx = (tile % N) - (prev % N), dy = Math.floor(tile / N) - Math.floor(prev / N);
+      geomLen += dx !== 0 && dy !== 0 ? Math.SQRT2 : 1;
+      prev = tile;
+    }
+    expect(geomLen).toBeLessThanOrEqual(straight * 1.1);
   });
 
   it('vie lähimpään saavutettavaan ruutuun, kun maali on esteessä tai saarella', () => {
@@ -161,6 +184,24 @@ describe('slotsAround', () => {
     expect(slotsAround(nav, at(30, 30), 40).every((s) => s.x < 31)).toBe(true);
     // Keskikohta vedessä: lähin kuljettava ruutu on uusi keskikohta.
     for (const s of slotsAround(nav, at(31, 30), 10)) expect(walkable(nav, Math.floor(s.x), Math.floor(s.y))).toBe(true);
+  });
+
+  it('tarttuu esteen lähempään reunaan from-suunnasta katsottuna', () => {
+    const nav = grass();
+    wall(nav, 40, 0, N - 1, T.WATER);
+    // Idästä klikattaessa veteen paikat pysyvät itärannalla (x > 40), lännestä länsirannalla (x < 40).
+    const fromEast = slotsAround(nav, at(40, 30), 6, at(55, 30));
+    expect(fromEast.every((s) => s.x > 41)).toBe(true);
+    const fromWest = slotsAround(nav, at(40, 30), 6, at(25, 30));
+    expect(fromWest.every((s) => s.x < 40)).toBe(true);
+
+    // Vaakasuora vuoriseinä: etelästä klikattaessa jäädään eteläpuolelle (y > 40).
+    const hnav = grass();
+    for (let x = 0; x < N; x++) hnav[idx(x, 40)] = T.MOUNTAIN;
+    const fromSouth = slotsAround(hnav, at(30, 40), 6, at(30, 55));
+    expect(fromSouth.every((s) => s.y > 41)).toBe(true);
+    const fromNorth = slotsAround(hnav, at(30, 40), 6, at(30, 25));
+    expect(fromNorth.every((s) => s.y < 40)).toBe(true);
   });
 
   it('antaa aina pyydetyn määrän', () => {

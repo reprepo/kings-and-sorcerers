@@ -4,7 +4,7 @@ import { BUILDINGS } from './data';
 import { breakFollowCycle } from './follow';
 import { formationRowOf, formationTargets } from './formation';
 import { cancelAllDispatches } from './messengers';
-import { goHome, halt, lookAround, stampBuildings } from './movement';
+import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movement';
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
@@ -97,15 +97,32 @@ interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec }
 /** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. */
 export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array): Targets {
   const N = mapSizeOf(chart);
-  // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun.
-  const points = given.map((p, i) => (i < given.length - 1 ? slotsAround(chart, p, 1)[0] ?? p : vec(p)));
-  const end = points[points.length - 1];
+  // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun ryhmän puolelle.
+  let from: Vec | undefined;
+  if (group.length > 0) {
+    let x = 0, y = 0;
+    for (const u of group) { x += u.x / group.length; y += u.y / group.length; }
+    from = { x, y };
+  }
+  const points: Vec[] = [];
+  let prev = from;
+  for (let i = 0; i < given.length; i++) {
+    const p = given[i]!;
+    if (i < given.length - 1) {
+      const snapped = slotsAround(chart, p, 1, prev)[0] ?? p;
+      points.push(snapped);
+      prev = snapped;
+    } else {
+      points.push(vec(p));
+    }
+  }
+  const end = points[points.length - 1]!;
   const fliers = group.filter((g) => flies(g.kind)), walkers = fliers.length > 0 ? group.filter((g) => !flies(g.kind)) : group;
-  const spots = slotsAround(chart, end, Math.max(1, walkers.length));
+  const spots = slotsAround(chart, end, Math.max(1, walkers.length), prev);
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
-  return { points, slots, dest: walkers.length > 0 ? spots[0] : vec(end) };
+  return { points, slots, dest: walkers.length > 0 ? spots[0]! : vec(end) };
 }
 
 const AIR_SLOTS = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [1.2, 1.2], [-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2]];
@@ -271,11 +288,13 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   const ground = step.kind === 'attack' && step.ground === true && canAttackGround(u.kind);
   const tile = tileOf(areaCenter, w.mapSize);
   const groundTree = ground && u.kind === 'catapult' && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
+  const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2;
   u.active = {
     seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
     points, leg: 0, strength: step.strength, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
     home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: step.targetId,
     ...(ground ? { ground: true } : {}), ...(groundTree ? { groundTree: true } : {}),
+    ...(march ? { march: step.id, startRem: remainingDist(u, points, 0) } : {}),
   };
   // M.O.L.E lähtee hyökkäykseen maan alle, ellei käsketty muuta tai kohde ole jo vieressä.
   if (u.kind === 'mole' && step.kind === 'attack' && !step.surface && !u.burrowed && (points.length > 1 || dist(u, areaCenter) > ATTACK_AREA_RADIUS)) {
