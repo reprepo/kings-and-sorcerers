@@ -1,14 +1,15 @@
 // Kausisysteemi ja päivä–yö-järjestelmä: vuodenajat, sääjaksot, yövalaistus,
-// joen jäätyminen/kestävyys/murtuminen/sulaminen, lumijäljet ja kevään mutapaakut.
+// joen jäätyminen/kestävyys/murtuminen/sulaminen, lumijäljet ja kevään muta-alueet.
 import {
   BUILDINGS, DAY_CYCLE_TICKS, DAY_TICKS, DAY_TRANSITION_TICKS, FOG_SIGHT_MUL,
   HIDDEN_TRACK_INTERVAL, MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL,
   SEASON_TICKS, SNOW_MARK_TICKS, THAW_WARNING_TICKS,
 } from './data';
 import { changeTerrain } from './movement';
+import type { Way } from './path';
 import {
   COMMAND_RADIUS, T, idx, inMap,
-  type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type MudPatch, type Season,
+  type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type Season,
   type SnowMark, type SnowMarkKind, type UnitKind, type Weather,
 } from './types';
 import { STATS, flies, speedOf } from './units';
@@ -57,8 +58,9 @@ export interface ClimateState {
   thawLeft: number;
   iceActive: boolean;
   iceStrength: Uint8Array;
-  mudPatches: MudPatch[];
+  mudActive: boolean;
   mudMask: Uint8Array;
+  mudVersion: number;
   snowMarks: SnowMark[];
   nextMarkId: number;
   trackers: Map<number, UnitTrack>;
@@ -103,8 +105,9 @@ export function createClimate(mapSize: number, seasonsOrOpts: boolean | ClimateO
     thawLeft: 0,
     iceActive: false,
     iceStrength: new Uint8Array(n2),
-    mudPatches: [],
+    mudActive: false,
     mudMask: new Uint8Array(n2),
+    mudVersion: 0,
     snowMarks: [],
     nextMarkId: 1,
     trackers: new Map(),
@@ -115,7 +118,7 @@ export function createClimate(mapSize: number, seasonsOrOpts: boolean | ClimateO
   };
 }
 
-/** Alustaa aloitusvuodenajan (esim. jään tai mutapaakut) heti ottelun alkuun, jos aloitus ei ole kesä. */
+/** Alustaa aloitusvuodenajan (esim. jään tai muta-alueet) heti ottelun alkuun, jos aloitus ei ole kesä. */
 export function initClimate(w: World): void {
   const c = w.climate;
   if (c.season === 'autumn') {
@@ -124,7 +127,7 @@ export function initClimate(w: World): void {
     c.weather = 'snow';
     freezeRivers(w);
   } else if (c.season === 'spring') {
-    generateMudPatches(w);
+    generateMudAreas(w);
   }
   const nightSight = c.isNight ? NIGHT_SIGHT_MUL : 1;
   const nightLight = c.isNight ? NIGHT_LIGHT_MUL : 1;
@@ -176,19 +179,18 @@ export const commandRadius = (w: World, kind: 'commander' | 'minicommander'): nu
 /** Onko vakooja yösuojassa (täysin näkymätön vihollisille). */
 export const isNightSpy = (w: World, u: { kind: UnitKind }): boolean => u.kind === 'spy' && w.climate.isNight;
 
-/** Onko yksikkö kevään mutapaakussa (vain maajoukot hidastuvat, ei lentävä vaunu). */
+/** Onko yksikkö kevään muta-alueella (vain maajoukot hidastuvat, ei lentävä vaunu eikä kaivautuja). */
 export function inMud(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number }): boolean {
   const c = w.climate;
-  if (c.mudPatches.length === 0 || flies(u.kind) || u.burrowed) return false;
+  if (!c.mudActive || flies(u.kind) || u.burrowed) return false;
   const N = w.mapSize;
   const tx = Math.floor(u.x), ty = Math.floor(u.y);
-  if (!inMap(tx, ty, N) || c.mudMask[idx(tx, ty, N)] === 0) return false;
-  for (let i = 0; i < c.mudPatches.length; i++) {
-    const m = c.mudPatches[i]!;
-    const dx = u.x - m.x, dy = u.y - m.y;
-    if (dx * dx + dy * dy <= m.r * m.r) return true;
-  }
-  return false;
+  return inMap(tx, ty, N) && c.mudMask[idx(tx, ty, N)] !== 0;
+}
+
+/** Palauttaa mutamaskin reitinhaulle, jos muta hidastaa tätä kulkutapaa. */
+export function mudForWay(w: World, way: Way): Uint8Array | null {
+  return w.climate.mudActive && way !== 'fly' && way !== 'dig' ? w.climate.mudMask : null;
 }
 
 /** Yksikön tehokas etenemisnopeus ruutuina askeleessa (huomioi kevään mudan). */
@@ -350,69 +352,347 @@ function meltAllIce(w: World): void {
   announceAll(w, { k: 'iceThawed' }, 'info');
 }
 
-/** Kevään alku: arpoo deterministisesti mutapaakkuja ruoholle (painottuen jokien läheisyyteen). */
-function generateMudPatches(w: World): void {
+/** Tyhjentää kevään muta-alueet. */
+function clearMud(c: ClimateState): void {
+  if (!c.mudActive) return;
+  c.mudActive = false;
+  c.mudMask.fill(0);
+  c.mudVersion++;
+}
+
+/** Deterministinen 2D-gradienttikohina (vain aritmetiikkaa + Math.sqrt). */
+function makeMudNoise(rng: World['rng'], cell: number): (x: number, y: number) => number {
+  const size = 32;
+  const gx = new Float64Array(size * size);
+  const gy = new Float64Array(size * size);
+  for (let i = 0; i < gx.length; i++) {
+    let x: number, y: number, l: number;
+    do { x = rng.range(-1, 1); y = rng.range(-1, 1); l = x * x + y * y; } while (l > 1 || l < 0.01);
+    l = Math.sqrt(l);
+    gx[i] = x / l; gy[i] = y / l;
+  }
+  const dot = (cx: number, cy: number, fx: number, fy: number): number => {
+    const i = (cy & (size - 1)) * size + (cx & (size - 1));
+    return gx[i]! * fx + gy[i]! * fy;
+  };
+  const fade = (v: number): number => v * v * v * (v * (v * 6 - 15) + 10);
+  return (px, py) => {
+    const x = px / cell, y = py / cell;
+    const x0 = Math.floor(x), y0 = Math.floor(y);
+    const fx = x - x0, fy = y - y0;
+    const u = fade(fx), v = fade(fy);
+    const a = dot(x0, y0, fx, fy), b = dot(x0 + 1, y0, fx - 1, fy);
+    const c = dot(x0, y0 + 1, fx, fy - 1), d = dot(x0 + 1, y0 + 1, fx - 1, fy - 1);
+    return a + (b - a) * u + (c + (d - c) * u - a - (b - a) * u) * v;
+  };
+}
+
+function randUnit(rng: World['rng']): [number, number] {
+  let x: number, y: number, l: number;
+  do { x = rng.range(-1, 1); y = rng.range(-1, 1); l = x * x + y * y; } while (l > 1 || l < 0.01);
+  l = Math.sqrt(l);
+  return [x / l, y / l];
+}
+
+/** Kevään alku: arpoo deterministisesti suuria, satunnaisen muotoisia orgaanisia muta-alueita ruoholle. */
+function generateMudAreas(w: World): void {
   const c = w.climate;
   const N = w.mapSize;
+  const n2 = N * N;
   const ground = w.ground[0]!;
-  c.mudPatches = [];
   c.mudMask.fill(0);
+  c.mudActive = false;
 
-  const scale = (N / 96) * (N / 96);
-  const target = Math.min(64, Math.max(10, Math.round(16 * scale)));
-  const attempts = target * 28;
-  const baseSafe = 7.5;
+  // 1. Kelvolliset ruohoruudut: vältetään tukikohdat, kaivokset, rakennukset ja niiden välitön reuna.
+  const eligible = new Uint8Array(n2);
+  const baseSafe = 8.5;
+  let totalGrass = 0;
+  let eligibleCount = 0;
 
-  const nearWater = (x: number, y: number): boolean => {
-    for (let dy = -6; dy <= 6; dy += 2) {
-      for (let dx = -6; dx <= 6; dx += 2) {
-        const nx = x + dx, ny = y + dy;
-        if (!inMap(nx, ny, N)) continue;
-        const t = ground[idx(nx, ny, N)];
-        if (t === T.WATER || t === T.ICE) return true;
+  for (let y = 1; y < N - 1; y++) {
+    for (let x = 1; x < N - 1; x++) {
+      const ti = idx(x, y, N);
+      if (ground[ti] !== T.GRASS) continue;
+      totalGrass++;
+      if (w.occupied[ti] !== 0) continue;
+      // Jätetään 1 ruudun reuna rakennusten ympärille
+      let nearBld = false;
+      for (let dy = -1; dy <= 1 && !nearBld; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (w.occupied[idx(x + dx, y + dy, N)] !== 0) { nearBld = true; break; }
+        }
       }
-    }
-    return false;
-  };
-
-  for (let a = 0; a < attempts && c.mudPatches.length < target; a++) {
-    const x = w.rng.int(4, N - 5);
-    const y = w.rng.int(4, N - 5);
-    const ti = idx(x, y, N);
-    if (ground[ti] !== T.GRASS || w.occupied[ti] !== 0) continue;
-    const preferWater = c.mudPatches.length < Math.ceil(target * 0.65);
-    if (preferWater && !nearWater(x, y)) continue;
-    const cx = x + 0.5, cy = y + 0.5;
-    const r = 1.6 + w.rng.next() * 1.5;
-    // Jätetään aloituspaikat, rakennukset, kaivokset ja olemassa olevat mutapaakut rauhaan.
-    if (w.players.some((p) => dist(p.base, { x: cx, y: cy }) < baseSafe + r)) continue;
-    if (w.mines.some((m) => dist({ x: m.x + m.size / 2, y: m.y + m.size / 2 }, { x: cx, y: cy }) < m.size / 2 + r + 1.5)) continue;
-    if (c.mudPatches.some((m) => dist(m, { x: cx, y: cy }) < m.r + r + 2.2)) continue;
-    // Tarkistetaan, ettei mutapaakku peitä rakennusta.
-    let blocked = false;
-    const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(N - 1, Math.floor(cx + r));
-    const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(N - 1, Math.floor(cy + r));
-    let grassCount = 0, totalCount = 0;
-    for (let ty = y0; ty <= y1 && !blocked; ty++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        const dx = tx + 0.5 - cx, dy = ty + 0.5 - cy;
-        if (dx * dx + dy * dy > r * r) continue;
-        totalCount++;
-        const t = idx(tx, ty, N);
-        if (w.occupied[t] !== 0) { blocked = true; break; }
-        if (ground[t] === T.GRASS) grassCount++;
-      }
-    }
-    if (blocked || totalCount === 0 || grassCount / totalCount < 0.65) continue;
-
-    c.mudPatches.push({ x: cx, y: cy, r });
-    for (let ty = y0; ty <= y1; ty++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        const dx = tx + 0.5 - cx, dy = ty + 0.5 - cy;
-        if (dx * dx + dy * dy <= (r + 0.75) * (r + 0.75)) c.mudMask[idx(tx, ty, N)] = 1;
-      }
+      if (nearBld) continue;
+      const cx = x + 0.5, cy = y + 0.5;
+      if (w.players.some((p) => dist(p.base, { x: cx, y: cy }) < baseSafe)) continue;
+      if (w.mines.some((m) => dist({ x: m.x + m.size / 2, y: m.y + m.size / 2 }, { x: cx, y: cy }) < m.size / 2 + 2.5)) continue;
+      eligible[ti] = 1;
+      eligibleCount++;
     }
   }
+  if (eligibleCount < 24) {
+    c.mudVersion++;
+    return;
+  }
+
+  // 2. Etäisyyskenttä vesistöihin (jokiin / jäähän) monilähteisellä BFS:llä.
+  const waterDist = new Int16Array(n2).fill(999);
+  const q = new Int32Array(n2);
+  let qh = 0, qt = 0;
+  for (let i = 0; i < n2; i++) {
+    if (ground[i] === T.WATER || ground[i] === T.ICE) {
+      waterDist[i] = 0;
+      q[qt++] = i;
+    }
+  }
+  const hasWater = qt > 0;
+  while (qh < qt) {
+    const cur = q[qh++]!;
+    const nd = waterDist[cur]! + 1;
+    if (nd > 20) continue;
+    const cx = cur % N, cy = (cur - cx) / N;
+    if (cx > 0 && waterDist[cur - 1]! > nd) { waterDist[cur - 1] = nd; q[qt++] = cur - 1; }
+    if (cx + 1 < N && waterDist[cur + 1]! > nd) { waterDist[cur + 1] = nd; q[qt++] = cur + 1; }
+    if (cy > 0 && waterDist[cur - N]! > nd) { waterDist[cur - N] = nd; q[qt++] = cur - N; }
+    if (cy + 1 < N && waterDist[cur + N]! > nd) { waterDist[cur + N] = nd; q[qt++] = cur + N; }
+  }
+
+  // 3. Määritellään alueiden määrä (5–9 kpl 96×96-kartalla) ja tavoitepinta-ala (~15–20 % ruohosta).
+  const scale = (N / 96) * (N / 96);
+  const targetAreas = Math.min(24, Math.max(3, Math.round(w.rng.int(5, 9) * scale)));
+  const targetShare = w.rng.range(0.15, 0.20);
+  const targetTotal = Math.min(Math.floor(eligibleCount * 0.55), Math.max(50, Math.round(totalGrass * targetShare)));
+  const rawWeights: number[] = [];
+  let wSum = 0;
+  for (let k = 0; k < targetAreas; k++) {
+    const wt = w.rng.range(0.65, 1.45);
+    rawWeights.push(wt);
+    wSum += wt;
+  }
+
+  // Kerrostettu kohina, jolla jokainen alue saa vapaan, orgaanisen ja epäsäännöllisen muodon.
+  const nCoarse = makeMudNoise(w.rng, 11.5);
+  const nMed = makeMudNoise(w.rng, 4.8);
+  const nFine = makeMudNoise(w.rng, 2.4);
+  const mudNoise = (x: number, y: number): number => nCoarse(x, y) + 0.5 * nMed(x, y) + 0.22 * nFine(x, y);
+
+  // Kerätään ehdokassiemenet vesistöjen läheltä ja sisämaasta.
+  const nearSeeds: number[] = [];
+  const inlandSeeds: number[] = [];
+  const allSeeds: number[] = [];
+  for (let i = 0; i < n2; i++) {
+    if (eligible[i] === 0) continue;
+    allSeeds.push(i);
+    if (hasWater && waterDist[i]! <= 10) nearSeeds.push(i);
+    if (!hasWater || waterDist[i]! >= 7) inlandSeeds.push(i);
+  }
+
+  // Varattu maski pitää erilliset muta-alueet selkeästi omina alueinaan (1 ruudun rako väliin).
+  const taken = new Uint8Array(n2);
+  const seeds: { x: number; y: number }[] = [];
+  const visited = new Int32Array(n2);
+  let visitMark = 0;
+  const inRegion = new Uint8Array(n2);
+  let placedAreas = 0;
+  let placedTiles = 0;
+
+  // Minimikeko alueen kohinaohjattuun kasvatukseen.
+  const heapT: number[] = [];
+  const heapS: number[] = [];
+  const heapPush = (tile: number, score: number): void => {
+    let i = heapT.length;
+    heapT.push(tile);
+    heapS.push(score);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heapS[p]! <= score) break;
+      heapT[i] = heapT[p]!; heapS[i] = heapS[p]!;
+      i = p;
+    }
+    heapT[i] = tile; heapS[i] = score;
+  };
+  const heapPop = (): number => {
+    const top = heapT[0]!;
+    const lt = heapT.pop()!;
+    const ls = heapS.pop()!;
+    if (heapT.length > 0) {
+      let i = 0;
+      const len = heapT.length;
+      for (;;) {
+        let l = (i << 1) + 1;
+        if (l >= len) break;
+        const r = l + 1;
+        if (r < len && heapS[r]! < heapS[l]!) l = r;
+        if (ls <= heapS[l]!) break;
+        heapT[i] = heapT[l]!; heapS[i] = heapS[l]!;
+        i = l;
+      }
+      heapT[i] = lt; heapS[i] = ls;
+    }
+    return top;
+  };
+
+  const nearTarget = hasWater ? Math.ceil(targetAreas * 0.65) : 0;
+  const maxAttempts = targetAreas * 4;
+
+  for (let attempt = 0; attempt < maxAttempts && placedAreas < targetAreas; attempt++) {
+    const preferWater = placedAreas < nearTarget && nearSeeds.length > 0;
+    const pool = preferWater ? nearSeeds : (inlandSeeds.length > 0 ? inlandSeeds : allSeeds);
+    if (pool.length === 0) break;
+
+    // Etsitään hyvin erillään oleva aloituspiste.
+    const minGap = Math.max(7, 13 - Math.floor(attempt / targetAreas) * 2);
+    let seed = -1;
+    for (let tries = 0; tries < 40; tries++) {
+      const cand = pool[w.rng.int(0, pool.length - 1)]!;
+      if (taken[cand] !== 0) continue;
+      const sx = cand % N, sy = (cand - sx) / N;
+      if (seeds.some((s) => dist(s, { x: sx, y: sy }) < minGap)) continue;
+      seed = cand;
+      break;
+    }
+    if (seed < 0) continue;
+
+    const sx = seed % N, sy = (seed - sx) / N;
+    const wt = rawWeights[placedAreas] ?? 1;
+    const budget = Math.max(36, Math.min(220, Math.round((targetTotal * wt) / wSum)));
+
+    // Satunnainen venytysakseli + 1–2 sivulohkoa luovat luonnollisia kaarevia, munuaismaisia ja haarautuvia muotoja.
+    const [ax, ay] = randUnit(w.rng);
+    const stretch = w.rng.range(1.2, 2.05);
+    const lobes: { x: number; y: number }[] = [{ x: sx, y: sy }];
+    const extraLobes = w.rng.int(1, 2);
+    for (let l = 0; l < extraLobes; l++) {
+      const [lx, ly] = randUnit(w.rng);
+      const d = w.rng.range(3.0, 6.2);
+      lobes.push({ x: sx + lx * d, y: sy + ly * d });
+    }
+    const noiseAmp = w.rng.range(4.4, 6.4);
+    const ox = w.rng.range(0, 64), oy = w.rng.range(0, 64);
+
+    const scoreOf = (x: number, y: number, ti: number): number => {
+      let bestD = Infinity;
+      for (let l = 0; l < lobes.length; l++) {
+        const lb = lobes[l]!;
+        const dx = x - lb.x, dy = y - lb.y;
+        const along = dx * ax + dy * ay;
+        const across = -dx * ay + dy * ax;
+        const d = Math.sqrt((along / stretch) * (along / stretch) + across * across);
+        if (d < bestD) bestD = d;
+      }
+      const riverPull = preferWater && waterDist[ti]! <= 9 ? -0.30 * Math.max(0, 7 - waterDist[ti]!) : 0;
+      return bestD + mudNoise(x + ox, y + oy) * noiseAmp + riverPull;
+    };
+
+    visitMark++;
+    heapT.length = 0;
+    heapS.length = 0;
+    visited[seed] = visitMark;
+    heapPush(seed, scoreOf(sx, sy, seed));
+
+    const region: number[] = [];
+    while (heapT.length > 0 && region.length < budget) {
+      const cur = heapPop();
+      region.push(cur);
+      inRegion[cur] = 1;
+      const cx = cur % N, cy = (cur - cx) / N;
+      const nbs = [cur - 1, cur + 1, cur - N, cur + N];
+      for (let k = 0; k < 4; k++) {
+        const nb = nbs[k]!;
+        if (nb < 0 || nb >= n2 || visited[nb] === visitMark) continue;
+        const nx = nb % N, ny = (nb - nx) / N;
+        if (Math.abs(nx - cx) + Math.abs(ny - cy) !== 1) continue;
+        visited[nb] = visitMark;
+        if (eligible[nb] === 0 || taken[nb] !== 0) continue;
+        heapPush(nb, scoreOf(nx, ny, nb));
+      }
+    }
+
+    // Morfologinen siistiminen: täytetään 1 ruudun reiät ja karsitaan yksittäiset piikit.
+    const toAdd: number[] = [];
+    const seenHole = new Set<number>();
+    for (let i = 0; i < region.length; i++) {
+      const t = region[i]!;
+      const nbs = [t - 1, t + 1, t - N, t + N];
+      for (let k = 0; k < 4; k++) {
+        const nb = nbs[k]!;
+        if (nb < 0 || nb >= n2 || inRegion[nb] !== 0 || eligible[nb] === 0 || taken[nb] !== 0 || seenHole.has(nb)) continue;
+        seenHole.add(nb);
+        let cnt = 0;
+        if (nb > 0 && inRegion[nb - 1] !== 0) cnt++;
+        if (nb + 1 < n2 && inRegion[nb + 1] !== 0) cnt++;
+        if (nb >= N && inRegion[nb - N] !== 0) cnt++;
+        if (nb + N < n2 && inRegion[nb + N] !== 0) cnt++;
+        if (cnt >= 3) toAdd.push(nb);
+      }
+    }
+    for (const t of toAdd) { inRegion[t] = 1; region.push(t); }
+
+    let kept = region;
+    for (let pass = 0; pass < 2; pass++) {
+      const trim: number[] = [];
+      for (let i = 0; i < kept.length; i++) {
+        const t = kept[i]!;
+        let cnt = 0;
+        if (t > 0 && inRegion[t - 1] !== 0) cnt++;
+        if (t + 1 < n2 && inRegion[t + 1] !== 0) cnt++;
+        if (t >= N && inRegion[t - N] !== 0) cnt++;
+        if (t + N < n2 && inRegion[t + N] !== 0) cnt++;
+        if (cnt <= 1) trim.push(t);
+      }
+      if (trim.length === 0) break;
+      for (const t of trim) inRegion[t] = 0;
+      kept = kept.filter((t) => inRegion[t] !== 0);
+    }
+
+    // Säilytetään vain suurin yhtenäinen komponentti, jotta erillisiä täpliä ei jää.
+    let bestComp: number[] = [];
+    visitMark++;
+    for (let i = 0; i < kept.length; i++) {
+      const start = kept[i]!;
+      if (visited[start] === visitMark) continue;
+      const comp: number[] = [start];
+      visited[start] = visitMark;
+      for (let h = 0; h < comp.length; h++) {
+        const cur = comp[h]!;
+        const cx = cur % N, cy = (cur - cx) / N;
+        const nbs = [cur - 1, cur + 1, cur - N, cur + N];
+        for (let k = 0; k < 4; k++) {
+          const nb = nbs[k]!;
+          if (nb < 0 || nb >= n2 || inRegion[nb] === 0 || visited[nb] === visitMark) continue;
+          const nx = nb % N, ny = (nb - nx) / N;
+          if (Math.abs(nx - cx) + Math.abs(ny - cy) !== 1) continue;
+          visited[nb] = visitMark;
+          comp.push(nb);
+        }
+      }
+      if (comp.length > bestComp.length) bestComp = comp;
+    }
+
+    // Nollataan väliaikainen aluetaulukko.
+    for (let i = 0; i < region.length; i++) inRegion[region[i]!] = 0;
+
+    if (bestComp.length < 20) continue;
+
+    // Kirjataan muta-alue kartalle ja varataan 1 ruudun reuna erottamaan naapurialueet.
+    for (let i = 0; i < bestComp.length; i++) {
+      const t = bestComp[i]!;
+      c.mudMask[t] = 1;
+      const tx = t % N, ty = (t - tx) / N;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = tx + dx, ny = ty + dy;
+          if (inMap(nx, ny, N)) taken[idx(nx, ny, N)] = 1;
+        }
+      }
+    }
+    seeds.push({ x: sx, y: sy });
+    placedAreas++;
+    placedTiles += bestComp.length;
+  }
+
+  c.mudActive = placedTiles > 0;
+  c.mudVersion++;
 }
 
 /** Askeltaa päivä–yö- ja kausitilaa askeleen alussa (ennen yksiköiden ja näkymien päivitystä). */
@@ -466,15 +746,14 @@ export function stepClimate(w: World): void {
         announceAll(w, { k: 'seasonAutumn' }, 'info');
       } else if (nextSeason === 'winter') {
         c.fogSpans = [];
-        c.mudPatches = [];
-        c.mudMask.fill(0);
+        clearMud(c);
         freezeRivers(w);
         announceAll(w, { k: 'seasonWinter' }, 'info');
       } else if (nextSeason === 'spring') {
         c.fogSpans = [];
         c.snowMarks = [];
         c.trackers.clear();
-        generateMudPatches(w);
+        generateMudAreas(w);
         announceAll(w, { k: 'seasonSpring' }, 'info');
         if (c.iceActive) {
           c.thawWarning = true;
@@ -484,8 +763,7 @@ export function stepClimate(w: World): void {
       } else {
         // Kesä
         c.fogSpans = [];
-        c.mudPatches = [];
-        c.mudMask.fill(0);
+        clearMud(c);
         c.snowMarks = [];
         c.trackers.clear();
         if (c.iceActive) meltAllIce(w);
@@ -688,8 +966,7 @@ export function setTutorialClimate(
   c.isNight = night;
   if (season === 'winter') {
     c.fogSpans = [];
-    c.mudPatches = [];
-    c.mudMask.fill(0);
+    clearMud(c);
     c.thawWarning = false;
     c.thawLeft = 0;
     c.weather = opts.weather ?? 'snow';
@@ -704,7 +981,7 @@ export function setTutorialClimate(
     c.snowMarks = [];
     c.trackers.clear();
     c.weather = opts.weather ?? 'clear';
-    if (c.mudPatches.length === 0) generateMudPatches(w);
+    if (!c.mudActive) generateMudAreas(w);
     if (opts.announce && prevSeason !== 'spring') announceAll(w, { k: 'seasonSpring' }, 'info');
     if (c.iceActive && opts.thawWarning) {
       c.thawWarning = true;
@@ -714,8 +991,7 @@ export function setTutorialClimate(
       meltAllIce(w);
     }
   } else if (season === 'autumn') {
-    c.mudPatches = [];
-    c.mudMask.fill(0);
+    clearMud(c);
     c.snowMarks = [];
     c.trackers.clear();
     c.weather = opts.weather ?? 'fog';
@@ -723,8 +999,7 @@ export function setTutorialClimate(
     if (opts.announce && prevSeason !== 'autumn') announceAll(w, { k: 'seasonAutumn' }, 'info');
   } else {
     c.fogSpans = [];
-    c.mudPatches = [];
-    c.mudMask.fill(0);
+    clearMud(c);
     c.snowMarks = [];
     c.trackers.clear();
     c.weather = opts.weather ?? 'clear';

@@ -220,8 +220,6 @@ export interface SnowMark {
   kind: SnowMarkKind;
   tick: number;
 }
-/** Kevään mutapaakku: hidastaa maajoukkoja. */
-export interface MudPatch { x: number; y: number; r: number }
 /** Näkyvissä rikkoutunut jäälaatta tällä askeleella (roiske- ja äänitehostetta varten). */
 export interface IceBreakView { x: number; y: number; drowned: number }
 /** Globaali ilmasto- ja vuorokaudenaikatila pelaajan näkymässä. */
@@ -322,7 +320,8 @@ export interface GameView {
   whirlpools?: Whirlpool[]; // pelaajan havaitsemat pyörteet vesistöissä
   climate?: ClimateView;    // globaali vuodenaika-, sää- ja vuorokaudenaikatila
   snowMarks?: SnowMark[];   // elävässä valossa näkyvät lumijäljet ja taistelumerkit talvella
-  mudPatches?: MudPatch[];  // kevään mutapaakut (globaalisti näkyvät elävässä valossa)
+  mudMask?: Uint8Array;     // kevään muta-alueiden ruutumaski (N×N, 0 = kuiva, 1 = muta; näkyy elävässä valossa)
+  mudVersion?: number;      // kasvaa aina, kun muta-alueet luodaan tai kuivuvat
   iceBreaks?: IceBreakView[]; // tällä askeleella valossa rikkoutuneet jäälaatat
   ffa?: boolean;            // true = kaikki kaikkia vastaan -ottelu
   playerColor?: number;     // katsojan oma tunnusväri (0..5) FFA-ottelussa

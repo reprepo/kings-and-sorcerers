@@ -1,6 +1,6 @@
 // Suunnistus ja liike. Yksikkö uskoo käskynsä karttaan ja siihen, mitä se itse näkee;
 // oikea maasto vaikuttaa vain siihen, mihin se oikeasti mahtuu.
-import { effectiveSpeed, unitSight } from './climate';
+import { effectiveSpeed, mudForWay, unitSight } from './climate';
 import { homeSpot, isHome } from './places';
 import { findPath, lineClear, openTo, searchCost } from './path';
 import { MAP_SIZE, T, TPS, idx, inMap, passable, type PlayerId, type Vec } from './types';
@@ -213,9 +213,9 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   u.goal = goal;
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
-  const trust = trusting(w, u), map = believedMap(w, u);
-  u.path = findPath(map, u, goal, wayOf(u));
-  if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map);
+  const trust = trusting(w, u), map = believedMap(w, u), way = wayOf(u), mud = mudForWay(w, way);
+  u.path = findPath(map, u, goal, way, mud);
+  if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map, mud);
   const N = w.mapSize;
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u, N);
   u.partial = last !== tileOf(goal, N);
@@ -226,7 +226,7 @@ export function plan(w: World, u: Unit, goal: Vec): void {
 }
 
 /** Tuntemattoman yli kuljetaan samaa reittiä kuin vieressä oleva, joka on lähtenyt samalla käskyllä: muuten ryhmä hajoaisi pienistä eroista. */
-function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array): void {
+function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array, mud: Uint8Array | null): void {
   const a = u.active!, way = wayOf(u);
   for (const o of w.units) {
     const b = o.active;
@@ -237,10 +237,10 @@ function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array): void {
     const shared = o.path.slice(o.pathI, end + 1);
     if (!shared.every((t) => openTo(way, map[t]))) continue; // toinen ei vielä tiedä esteestä
     const N = w.mapSize;
-    const head = findPath(map, u, centre(shared[0], N), way);
+    const head = findPath(map, u, centre(shared[0], N), way, mud);
     if (head.at(-1) !== shared[0] || head.length > 2 * MATE_RADIUS) continue;
     const cost = searchCost();
-    const tail = findPath(map, centre(shared[shared.length - 1], N), goal, way);
+    const tail = findPath(map, centre(shared[shared.length - 1], N), goal, way, mud);
     w.plans += cost;
     const joined = [...head, ...shared.slice(1), ...tail];
     if (joined.length > u.path.length * 1.12 + 2) continue;
@@ -258,12 +258,17 @@ function updateAim(w: World, u: Unit): void {
     u.aim = !u.cut && !u.partial ? u.goal : null;
     return;
   }
-  const onIce = u.nav[tileOf(u, N)] === T.ICE;
-  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way, !onIce && u.nav[tileOf(u.goal!, N)] !== T.ICE)) { u.pathI = n; u.aim = u.goal; return; }
+  const myTile = tileOf(u, N);
+  const onIce = u.nav[myTile] === T.ICE;
+  const mud = mudForWay(w, way);
+  const onMud = mud !== null && mud[myTile] !== 0;
+  const goalTile = tileOf(u.goal!, N);
+  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way, !onIce && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = Math.min(n - 1, u.pathI + LOOK_AHEAD); i > u.pathI; i--) {
-    const c = centre(u.path[i], N);
-    const avoid = !onIce && u.nav[u.path[i]] !== T.ICE;
-    if (lineClear(u.nav, u, c, way, avoid)) { u.pathI = i; u.aim = c; return; }
+    const t = u.path[i], c = centre(t, N);
+    const avoid = !onIce && u.nav[t] !== T.ICE;
+    const avoidMud = !onMud && mud && mud[t] === 0 ? mud : null;
+    if (lineClear(u.nav, u, c, way, avoid, avoidMud)) { u.pathI = i; u.aim = c; return; }
   }
   const next = centre(u.path[u.pathI], N);
   if (dist(u, next) > 2.5 && !lineClear(u.nav, u, next, way)) { plan(w, u, u.goal!); if (u.pathI < u.path.length) u.aim = centre(u.path[u.pathI], N); return; }

@@ -168,8 +168,8 @@ export function seasonTooltip(c: ClimateView): string {
       : ` ${thawWarningLabel('en')} (${Math.max(1, Math.ceil(c.thawLeft / TPS))}s — get off the ice!)`)
     : '';
   return (fi
-    ? `${name}${left} — Mutapaakut hidastavat maajoukkoja 35 %.`
-    : `${name}${left} — Mud patches slow ground troops by 35%.`) + thaw;
+    ? `${name}${left} — Muta-alueet hidastavat maajoukkoja 35 %.`
+    : `${name}${left} — Muddy areas slow ground troops by 35%.`) + thaw;
 }
 
 let nextOrbId = 1;

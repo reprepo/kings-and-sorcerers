@@ -45,11 +45,11 @@ describe('ryhmämarssi', () => {
     const sword = a.put(0, 'swordsman', 18.5, 18.5);
     const dest: Vec = { x: 58.5, y: 18.5 };
 
-    // Asetetaan mutapaakku miekkamiehen reitille, ei ratsuväelle.
-    const mud = { x: 26.5, y: 18.5, r: 1.4 };
-    a.w.climate.mudPatches = [mud];
-    for (let y = 16; y <= 21; y++) {
-      for (let x = 24; x <= 29; x++) {
+    // Asetetaan leveä muta-alue miekkamiehen reitille, ei ratsuväelle.
+    a.w.climate.mudActive = true;
+    a.w.climate.mudVersion++;
+    for (let y = 18; y <= 24; y++) {
+      for (let x = 23; x <= 32; x++) {
         a.w.climate.mudMask[idx(x, y)] = 1;
       }
     }

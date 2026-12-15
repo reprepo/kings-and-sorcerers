@@ -324,7 +324,7 @@ export class Renderer {
     const season = view.climate?.season ?? 'summer';
     const winter = season === 'winter';
     this.liveFeatures.setSeason(season);
-    this.ground.setMud(view.mudPatches ?? []);
+    this.ground.setMud(view.mudMask, view.mudVersion);
     const torches: TorchSource[] = [];
     const addTorch = (b: { kind: BuildingKind; x: number; y: number; size: number; progress: number }): void => {
       if (b.progress < 1) return;

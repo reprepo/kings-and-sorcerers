@@ -75,7 +75,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     whirlpools: seenWhirlpools(w, b),
     climate: climateViewOf(w),
     snowMarks: b.snowMarks.slice(),
-    mudPatches: w.climate.mudPatches.map((m) => ({ ...m })),
+    mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
+    mudVersion: w.climate.mudVersion,
     iceBreaks: b.iceBreaks.slice(),
     ...(w.ffa ? { ffa: true, playerColor: me.color, eliminated: me.eliminated, players: playerSummaries(w) } : {}),
   };
@@ -231,7 +232,8 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
     climate: climateViewOf(w),
     snowMarks: w.climate.snowMarks.slice(),
-    mudPatches: w.climate.mudPatches.map((m) => ({ ...m })),
+    mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
+    mudVersion: w.climate.mudVersion,
     iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned }) => ({ x, y, drowned })),
   };
 }
@@ -296,7 +298,8 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
     climate: climateViewOf(w),
     snowMarks: w.climate.snowMarks.slice(),
-    mudPatches: w.climate.mudPatches.map((m) => ({ ...m })),
+    mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
+    mudVersion: w.climate.mudVersion,
     iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned }) => ({ x, y, drowned })),
     ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,
     spectateMode: 'omniscient', spectateTarget: null, players,

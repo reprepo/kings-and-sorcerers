@@ -142,5 +142,6 @@ export const HIDDEN_TRACK_INTERVAL = 4 * 20;  // näkymättömän yksikön 2 jal
 export const NIGHT_SIGHT_MUL = 0.75;          // yksiköiden näköetäisyys yöllä (75 %)
 export const NIGHT_LIGHT_MUL = 0.90;          // rakennusten valo ja käskyalue yöllä (90 %)
 export const FOG_SIGHT_MUL = 0.85;            // syksyn sade-/sumujakson näkökerroin (−15 %)
-export const MUD_SPEED_MUL = 0.65;            // kevään mutapaakkujen nopeuskerroin (−35 %)
+export const MUD_SPEED_MUL = 0.65;            // kevään muta-alueiden nopeuskerroin (−35 %)
+export const MUD_PATH_COST = 1.6;             // mudan reittikustannuskerroin (kiertää, jos lyhyt kiertotie löytyy)
 export const ICE_PATH_COST = 3;               // jään reittikustannuskerroin (3×)

@@ -30,7 +30,7 @@ export function localRules(v: GameView): Local {
     buildings: v.buildings.map((o) => ({ ...o, owner: 0, team: 0, done: o.progress >= 1 })),
   } as unknown as World);
   return {
-    planRoute: (ids, points) => (v.result ? [] : plan(b(), ids, points)),
+    planRoute: (ids, points) => (v.result ? [] : plan(b(), ids, points, v.mudMask ?? null)),
     planFormation: (ids, line, from) => (v.result ? [] : formation(b(), ids, line, from)),
     canPlace: (kind, at) => place(b(), kind, at),
     missingFor: (kind) => missing(w(), 0, kind),

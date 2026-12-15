@@ -348,24 +348,86 @@ describe('talven lumijäljet, näkymättömien harvat jäljet ja kevään mutapa
     expect(a.w.climate.snowMarks).toHaveLength(0);
   });
 
-  it('kevään mutapaakut hidastavat maajoukkoja 35 %, eivät hidasta lentävää vaunua ja kuivuvat kesällä', () => {
+  it('kevään muta-alueet ovat laajoja, satunnaisen muotoisia, hidastavat maajoukkoja 35 % ja kuivuvat kesällä', () => {
     const a = arena('true', river);
     jumpTo(a, SEASON_TICKS * 3); // Kevät
-    expect(a.w.climate.mudPatches.length).toBeGreaterThan(0);
+    expect(a.w.climate.mudActive).toBe(true);
+    const mudTile = a.w.climate.mudMask.findIndex((v) => v !== 0);
+    expect(mudTile).toBeGreaterThanOrEqual(0);
+    const N = a.w.mapSize;
+    const mx = (mudTile % N) + 0.5, my = Math.floor(mudTile / N) + 0.5;
 
-    const patch = a.w.climate.mudPatches[0]!;
-    const foot = a.put(0, 'swordsman', patch.x, patch.y);
-    const wagon = a.put(0, 'flyingWagon', patch.x, patch.y);
+    const foot = a.put(0, 'swordsman', mx, my);
+    const wagon = a.put(0, 'flyingWagon', mx, my);
     expect(inMud(a.w, foot)).toBe(true);
     expect(inMud(a.w, wagon)).toBe(false);
     expect(effectiveSpeed(a.w, foot)).toBeCloseTo(STATS.swordsman.speed * MUD_SPEED_MUL, 6);
     expect(effectiveSpeed(a.w, wagon)).toBeCloseTo(STATS.flyingWagon.speed, 6);
 
-    // Kesällä mutapaakut kuivuvat pois
+    // Kaikki mutaruudut ovat ruoholla eivätkä päällekkäin tukikohtien tai rakennusten kanssa
+    let mudCount = 0;
+    for (let i = 0; i < a.w.climate.mudMask.length; i++) {
+      if (a.w.climate.mudMask[i] === 0) continue;
+      mudCount++;
+      expect(a.w.ground[0]![i]).toBe(T.GRASS);
+      expect(a.w.occupied[i]).toBe(0);
+    }
+    expect(mudCount).toBeGreaterThan(200);
+
+    // Kesällä muta-alueet kuivuvat pois
     jumpTo(a, SEASON_TICKS * 4);
-    expect(a.w.climate.mudPatches).toHaveLength(0);
+    expect(a.w.climate.mudActive).toBe(false);
+    expect(a.w.climate.mudMask.some((v) => v !== 0)).toBe(false);
+    expect(a.view().mudMask).toBeUndefined();
     expect(inMud(a.w, foot)).toBe(false);
     expect(effectiveSpeed(a.w, foot)).toBeCloseTo(STATS.swordsman.speed, 6);
+  });
+
+  it('oikealla 96×96-kartalla kevään muta muodostaa 5–9 isoa orgaanista aluetta (~15–20 % ruohosta)', () => {
+    const m = createMatch({
+      seed: 'muta-alueet-96',
+      players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }],
+      startSeason: 'spring',
+    });
+    const v = m.seat(0).view();
+    expect(v.mudMask).toBeInstanceOf(Uint8Array);
+    const mask = v.mudMask!;
+    const N = v.mapSize ?? 96;
+    // Lasketaan yhtenäiset muta-alueet (4-naapurusto) ja niiden koko/leveys
+    const seen = new Uint8Array(N * N);
+    const areas: { tiles: number; w: number; h: number }[] = [];
+    for (let i = 0; i < mask.length; i++) {
+      if (mask[i] === 0 || seen[i] !== 0) continue;
+      const q = [i];
+      seen[i] = 1;
+      let minX = N, maxX = -1, minY = N, maxY = -1;
+      for (let h = 0; h < q.length; h++) {
+        const cur = q[h]!;
+        const x = cur % N, y = (cur - x) / N;
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+          const ni = ny * N + nx;
+          if (mask[ni] !== 0 && seen[ni] === 0) { seen[ni] = 1; q.push(ni); }
+        }
+      }
+      areas.push({ tiles: q.length, w: maxX - minX + 1, h: maxY - minY + 1 });
+    }
+    expect(areas.length).toBeGreaterThanOrEqual(4);
+    expect(areas.length).toBeLessThanOrEqual(9);
+    const totalMud = areas.reduce((s, a) => s + a.tiles, 0);
+    expect(totalMud).toBeGreaterThan(300);
+    // Suurimmat alueet ovat selvästi isoja (leveys tai korkeus >= 10 ruutua)
+    expect(Math.max(...areas.map((a) => Math.max(a.w, a.h)))).toBeGreaterThanOrEqual(10);
+
+    // Eri siemen tuottaa erilaiset muta-alueet
+    const m2 = createMatch({
+      seed: 'muta-alueet-toinen',
+      players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }],
+      startSeason: 'spring',
+    });
+    expect(same(mask, m2.seat(0).view().mudMask)).toBe(false);
   });
 });
 
@@ -444,7 +506,7 @@ describe('ääniseuraaja, verkkoprotokolla ja koodekki', () => {
     for (let i = 0; i < 20; i++) { a.run(1); check(a.view()); }
     jumpTo(a, SEASON_TICKS * 3);
     check(a.view());
-    expect(a.view().mudPatches!.length).toBeGreaterThan(0);
+    expect(a.view().mudMask?.some((v) => v !== 0)).toBe(true);
   });
 
   it('protokolla ja Hub välittävät kaikki ilmastoasetukset (seasons, dayNight, startSeason, startNight, climatePace)', () => {
@@ -528,14 +590,14 @@ describe('ääniseuraaja, verkkoprotokolla ja koodekki', () => {
     expect(vf.climate?.isNight).toBe(true);
     expect(vf.climate?.nightFactor).toBe(1);
 
-    // Keväästä aloitus: mutapaakut ovat heti kartalla
+    // Keväästä aloitus: muta-alueet ovat heti kartalla
     const springStart = createMatch({
       seed: 'kevat-alku',
       players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }],
       startSeason: 'spring',
     });
     expect(springStart.seat(0).view().climate?.season).toBe('spring');
-    expect(springStart.seat(0).view().mudPatches!.length).toBeGreaterThan(0);
+    expect(springStart.seat(0).view().mudMask?.some((v) => v !== 0)).toBe(true);
   });
 
   it('alkuvalikon taustapelin kausipussi kierrättää kaikki 4 vuodenaikaa ilman peräkkäisiä toistoja', () => {

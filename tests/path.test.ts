@@ -133,6 +133,30 @@ describe('findPath', () => {
       expect(costOf(nav, start, path)).toBeCloseTo(costs[end], 6);
     }
   });
+
+  it('kiertää muta-alueen kun lyhyt kiertotie löytyy, mutta oikaisee suuren mudan läpi ja antaa lentäjien/kaivajien ohittaa sen', () => {
+    const nav = grass();
+    // Pieni 6×4 muta-alue suoran reitin tiellä: kiertotie ylä- tai alapuolelta on selvästi nopeampi kuin 1.6× muta
+    const smallMud = new Uint8Array(N * N);
+    for (let y = 19; y <= 22; y++) for (let x = 20; x <= 26; x++) smallMud[idx(x, y)] = 1;
+    const around = findPath(nav, at(16, 20), at(30, 20), 'walk', smallMud);
+    expect(around.some((t) => smallMud[t] !== 0)).toBe(false);
+
+    // Valtava koko korkeuden levyinen mutavyöhyke: kiertäminen on liian pitkä -> kuljetaan läpi
+    const wideMud = new Uint8Array(N * N);
+    for (let y = 2; y <= 40; y++) for (let x = 22; x <= 26; x++) wideMud[idx(x, y)] = 1;
+    const through = findPath(nav, at(18, 20), at(30, 20), 'walk', wideMud);
+    expect(through.some((t) => wideMud[t] !== 0)).toBe(true);
+
+    // Kaivautuja ja lentäjä eivät välitä mudasta
+    const dig = findPath(nav, at(16, 20), at(30, 20), 'dig', smallMud);
+    expect(dig.some((t) => smallMud[t] !== 0)).toBe(true);
+
+    // lineClear kunnioittaa avoidMud-maskia
+    expect(lineClear(nav, at(16, 20), at(30, 20), 'walk', false, smallMud)).toBe(false);
+    expect(lineClear(nav, at(16, 20), at(30, 20), 'walk', false, null)).toBe(true);
+    expect(lineClear(nav, at(16, 17), at(30, 17), 'walk', false, smallMud)).toBe(true);
+  });
 });
 
 describe('lineClear', () => {

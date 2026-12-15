@@ -1,4 +1,4 @@
-import { ICE_PATH_COST } from './data';
+import { ICE_PATH_COST, MUD_PATH_COST } from './data';
 import { MAP_SIZE, T, inMap, mapSizeOf, passable, type Vec } from './types';
 
 export const UNKNOWN_COST = 1.04;
@@ -106,9 +106,10 @@ function nearestWalkable(nav: Uint8Array, x: number, y: number, sx: number, sy: 
  * Reitti sen kartan mukaan, jonka joukko uskoo todeksi. Palauttaa ruudut ilman lähtöruutua.
  * Jos maaliin ei pääse, reitti vie saavutettavaan ruutuun, joka on lähinnä maalia.
  */
-export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk'): number[] {
+export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null): number[] {
   const N = mapSizeOf(nav), N2 = N * N;
   const open = OPEN[way];
+  const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig';
   searched = 0;
   const sx = clampTile(from.x, N), sy = clampTile(from.y, N);
   const wantX = clampTile(to.x, N), wantY = clampTile(to.y, N);
@@ -151,7 +152,8 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk')
       if (open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
-      const mult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST : kind === T.ICE ? ICE_PATH_COST : 1;
+      const baseMult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST : kind === T.ICE ? ICE_PATH_COST : 1;
+      const mult = hasMud && kind !== T.UNKNOWN && mud[next] !== 0 ? baseMult * MUD_PATH_COST : baseMult;
       const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * mult;
       const known = mark[next] === round;
       if (known && (heapPos[next] < 0 || cost >= g[next])) continue;
@@ -169,10 +171,11 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk')
   return path.reverse();
 }
 
-/** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. avoidIce = ei oikaise jään yli. */
-export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', avoidIce = false): boolean {
+/** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. avoidIce/avoidMud = ei oikaise jään/mudan yli. */
+export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', avoidIce = false, avoidMud?: Uint8Array | null): boolean {
   if (way === 'fly') return true;
   const N = mapSizeOf(nav), open = OPEN[way];
+  const checkMud = avoidMud != null && avoidMud.length === N * N && way !== 'dig';
   const r = BODY - 1e-9; // reunan hipaisu ei ole osuma
   const dx = b.x - a.x, dy = b.y - a.y;
   const y0 = Math.floor(Math.min(a.y, b.y) - r), y1 = Math.floor(Math.max(a.y, b.y) + r);
@@ -189,8 +192,9 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', av
     const x1 = Math.floor(Math.max(xa, xb) + r);
     for (let tx = Math.floor(Math.min(xa, xb) - r); tx <= x1; tx++) {
       if (!inMap(tx, ty, N)) return false;
-      const cell = nav[ty * N + tx];
-      if (open[cell] !== 1 || (avoidIce && cell === T.ICE)) return false;
+      const ti = ty * N + tx;
+      const cell = nav[ti];
+      if (open[cell] !== 1 || (avoidIce && cell === T.ICE) || (checkMud && cell !== T.UNKNOWN && avoidMud[ti] !== 0)) return false;
     }
   }
   return true;

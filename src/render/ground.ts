@@ -1,7 +1,7 @@
 // Maan piirto yhdellä varjostimella: pergamentti, musteinen kartta ja elävät värit valojen sisällä.
 // Ruudukosta lasketaan sileä etäisyys rantaviivaan, joten rannat eivät näytä palikoilta.
 import { BufferImageSource, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
-import { MAP_SIZE, T, type ClimateView, type MudPatch, type Whirlpool } from '../sim/types';
+import { MAP_SIZE, T, type ClimateView, type Whirlpool } from '../sim/types';
 import type { Art } from './art';
 import type { LightField } from './light';
 import { rand } from './pen';
@@ -319,7 +319,7 @@ uniform vec4 uSeason; // (kesä, syksy, talvi, kevät), summa = 1
 uniform float uNight; // 0 = päivä, 1 = yö
 uniform float uThaw;  // 0..1 kevään jään sulamisvaroitus
 uniform float uFog;   // 0..1 syksyn sade-/sumuhuntu
-uniform float uMudFade; // 0..1 kevään mutapaakkujen näkyvyys
+uniform float uMudFade; // 0..1 kevään muta-alueiden näkyvyys
 const vec3 INK = vec3(0.215, 0.145, 0.085);
 
 // Viiva, jonka keskikohta on kohdassa d = 0 ja puolikas leveys w ruutuina.
@@ -510,16 +510,28 @@ void main() {
     float e = lv.r + (n3.g - 0.5) * 0.10;
     g = mix(g, bankCol * (0.94 + 0.1 * n3.b), smoothstep(-0.42, -0.2, e + (n2.b - 0.5) * 0.25));
 
-    // Kevään mutapaakut maalla
+    // Kevään laajat, orgaaniset muta-alueet maalla (kuraista/liejuista maata ilman vesilammikoita)
     if (uMudFade > 0.001 && e < -0.02) {
-      float mudRaw = texture(uMud, uv).r;
+      float mudRaw = texture(uMud, uq).r;
       if (mudRaw > 0.01) {
-        float mudMask = smoothstep(0.24, 0.58, mudRaw + (n2.b - 0.5) * 0.30 + (n3.r - 0.5) * 0.16)
-          * smoothstep(-0.02, -0.22, e) * uMudFade;
-        vec3 mudBase = mix(vec3(0.35, 0.25, 0.16), vec3(0.24, 0.17, 0.11), n3.b);
-        float puddle = smoothstep(0.62, 0.86, mudRaw + (n2.r - 0.5) * 0.22) * smoothstep(0.42, 0.74, n3.g);
-        mudBase = mix(mudBase, vec3(0.29, 0.31, 0.30), puddle * 0.45);
-        g = mix(g, mudBase, mudMask * 0.88);
+        float terrainKeep = smoothstep(-0.02, -0.22, e)
+          * (1.0 - smoothstep(0.25, 0.72, lk.g))
+          * (1.0 - smoothstep(0.45, 0.88, lk.b));
+        float edgeWarp = (n2.b - 0.5) * 0.28 + (n3.r - 0.5) * 0.16;
+        float dampHalo = smoothstep(0.18, 0.46, mudRaw + edgeWarp * 0.85) * terrainKeep * uMudFade;
+        float mudMask = smoothstep(0.34, 0.64, mudRaw + edgeWarp) * terrainKeep * uMudFade;
+        float mudCore = smoothstep(0.55, 0.92, mudRaw + (n2.r - 0.5) * 0.18);
+        float loamTone = n1.r * 0.55 + n2.g * 0.45;
+        float clod = n3.b * 0.6 + n3.g * 0.4;
+        float rut = 1.0 - smoothstep(0.0, 0.28, abs(n2.r - 0.5 + (n3.r - 0.5) * 0.35));
+        vec3 mudLight = vec3(0.42, 0.32, 0.20);
+        vec3 mudMid = vec3(0.33, 0.23, 0.14);
+        vec3 mudDark = vec3(0.23, 0.16, 0.10);
+        vec3 mudCol = mix(mudLight, mudMid, smoothstep(0.20, 0.80, loamTone));
+        mudCol = mix(mudCol, mudDark, mudCore * 0.62 + clod * 0.28);
+        mudCol *= 0.90 + 0.18 * n3.b - rut * 0.10;
+        g = mix(g, g * vec3(0.76, 0.70, 0.58), dampHalo * 0.48);
+        g = mix(g, mudCol, mudMask * 0.90);
       }
     }
 
@@ -655,7 +667,7 @@ export class Ground {
   private noise = noiseTexture();
   private mudBytes: Uint8Array;
   private mudTex: BufferImageSource;
-  private mudKey = '';
+  private mudVersion = -1;
   private hasMud = false;
   private torchBytes: Uint8Array;
   private torchTex: BufferImageSource;
@@ -703,7 +715,7 @@ export class Ground {
   resetClimate(): void {
     this.snapped = false;
     this.lastSec = -1;
-    this.mudKey = '';
+    this.mudVersion = -1;
     this.hasMud = false;
     this.mudBytes.fill(0); this.mudTex.update();
     this.torchKey = '';
@@ -713,27 +725,33 @@ export class Ground {
     u.uNight = 0; u.uThaw = 0; u.uFog = 0; u.uMudFade = 0;
   }
 
-  /** Päivittää kevään mutapaakkujen kentän vain listan muuttuessa. */
-  setMud(patches: readonly MudPatch[]): void {
-    this.hasMud = patches.length > 0;
-    if (!patches.length) return; // annetaan uMudFade:n kuivattaa muta pehmeästi ennen nollausta
-    const key = patches.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)},${p.r.toFixed(1)}`).join(';');
-    if (key === this.mudKey) return;
-    this.mudKey = key;
-    const M = this.mapSize * 2, buf = this.mudBytes;
-    buf.fill(0);
-    for (const p of patches) {
-      const cx = p.x * 2 - 0.5, cy = p.y * 2 - 0.5, r = p.r * 2;
-      const x0 = Math.max(0, Math.floor(cx - r - 1)), x1 = Math.min(M - 1, Math.ceil(cx + r + 1));
-      const y0 = Math.max(0, Math.floor(cy - r - 1)), y1 = Math.min(M - 1, Math.ceil(cy + r + 1));
-      for (let y = y0; y <= y1; y++) {
-        const dy2 = (y - cy) * (y - cy), row = y * M;
-        for (let x = x0; x <= x1; x++) {
-          const d = Math.sqrt((x - cx) * (x - cx) + dy2);
-          if (d >= r) continue;
-          const v = Math.min(255, Math.round(((1 - d / r) * 1.55) * 255));
-          if (v > buf[row + x]) buf[row + x] = v;
-        }
+  /** Päivittää kevään muta-alueiden pehmeän tekstuurin ruutumaskista vain sen muuttuessa. */
+  setMud(mask: Uint8Array | undefined, version?: number): void {
+    const N = this.mapSize;
+    this.hasMud = mask !== undefined && mask.length === N * N;
+    if (!this.hasMud || !mask) return; // annetaan uMudFade:n kuivattaa muta pehmeästi ennen nollausta
+    if (version !== undefined && version === this.mudVersion) return;
+    this.mudVersion = version ?? -1;
+    const M = N * 2, buf = this.mudBytes;
+    const tmp = new Float32Array(M * N);
+    // Neliöllinen B-splini-ylinäytteistys (N×N -> 2N×2N): pehmeät kaarevat rajat ilman ruutupalikoita.
+    for (let y = 0; y < N; y++) {
+      const row = y * N, out = y * M;
+      for (let x = 0; x < N; x++) {
+        const a = mask[row + (x > 0 ? x - 1 : 0)] !== 0 ? 1 : 0;
+        const b = mask[row + x] !== 0 ? 1 : 0;
+        const c = mask[row + (x + 1 < N ? x + 1 : N - 1)] !== 0 ? 1 : 0;
+        tmp[out + x * 2] = 0.28125 * a + 0.6875 * b + 0.03125 * c;
+        tmp[out + x * 2 + 1] = 0.03125 * a + 0.6875 * b + 0.28125 * c;
+      }
+    }
+    for (let y = 0; y < N; y++) {
+      const rA = (y > 0 ? y - 1 : 0) * M, rB = y * M, rC = (y + 1 < N ? y + 1 : N - 1) * M;
+      const o0 = y * 2 * M, o1 = (y * 2 + 1) * M;
+      for (let sx = 0; sx < M; sx++) {
+        const a = tmp[rA + sx]!, b = tmp[rB + sx]!, c = tmp[rC + sx]!;
+        buf[o0 + sx] = Math.round((0.28125 * a + 0.6875 * b + 0.03125 * c) * 255);
+        buf[o1 + sx] = Math.round((0.03125 * a + 0.6875 * b + 0.28125 * c) * 255);
       }
     }
     this.mudTex.update();

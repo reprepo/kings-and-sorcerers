@@ -168,7 +168,7 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       return (cached = buildView(w, activeBelief(), spec));
     },
     planRoute(unitIds: number[], points: Vec[]): Vec[] {
-      return match.over || spectating() ? [] : planRoute(b, unitIds, points);
+      return match.over || spectating() ? [] : planRoute(b, unitIds, points, w.climate.mudActive ? w.climate.mudMask : null);
     },
     planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[] {
       return match.over || spectating() ? [] : planFormation(b, unitIds, line, from);

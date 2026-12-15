@@ -621,13 +621,13 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
         ? (m.count === 1 ? 'Viestinviejä palasi, mutta ei löytänyt joukkoa.' : `Viestinviejä palasi, mutta ei löytänyt ${m.count} joukkoa.`)
         : (m.count === 1 ? 'Messenger returned, but could not find the unit.' : `Messenger returned, but could not find ${m.count} units.`);
     case 'seasonSummer':
-      return fi ? 'Kesä alkoi. Mutapaakut ovat kuivuneet.' : 'Summer has begun. The mud has dried.';
+      return fi ? 'Kesä alkoi. Muta-alueet ovat kuivuneet.' : 'Summer has begun. The mud has dried.';
     case 'seasonAutumn':
       return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. Fog and rain spells may reduce visibility.';
     case 'seasonWinter':
       return fi ? 'Talvi alkoi. Joki on jäätynyt, mutta heikko jää voi pettää raskaiden joukkojen alla!' : 'Winter has begun. The river has frozen, but thin ice may break under heavy troops!';
     case 'seasonSpring':
-      return fi ? 'Kevät alkoi. Lumi sulaa ja maastoon muodostuu hidastavia mutapaakkuja.' : 'Spring has begun. Snow melts and slowing mud patches appear.';
+      return fi ? 'Kevät alkoi. Lumi sulaa ja maastoon muodostuu hidastavia muta-alueita.' : 'Spring has begun. Snow melts and slowing muddy areas appear.';
     case 'iceThawWarning':
       return fi ? 'Varoitus: Jää alkaa sulaa! Poistu jäältä nopeasti!' : 'Warning: The ice is beginning to thaw! Get off the ice quickly!';
     case 'iceThawed':
