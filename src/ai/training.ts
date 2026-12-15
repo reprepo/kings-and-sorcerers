@@ -31,21 +31,31 @@ export function runTraining(m: Mind, t: Training): void {
   // Päärakennuksen päivitys: Fortress avaa blacksmithin, archer towerin ja mana fountainin, Castle workshopin.
   const mains = ready(m, 'main');
   const upgrading = mains.some((b) => b.queue.some((q) => q.kind === 'fortress' || q.kind === 'castle'));
+  const canSave = (why: string): boolean =>
+    (why === 'gold' && m.mine !== null && m.workers.some((u) => u.job === 'gold'))
+    || (why === 'wood' && m.workers.some((u) => u.job === 'wood'));
   if (!danger && !upgrading) {
     const hasFort = mains.some((b) => b.kind === 'fortress' || b.kind === 'castle'), hasCastle = mains.some((b) => b.kind === 'castle');
     if (!hasFort && minute(m) > 4.5 && army >= 6) {
       const hall = mains.find((b) => b.kind === 'main' && b.queue.length === 0);
-      const { cost } = MAIN_UPGRADES.fortress;
-      if (hall && can(hall, 'fortress', cost.gold, cost.wood) && game.train(hall.id, 'fortress') === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; }
-    } else if (hasFort && !hasCastle && skill.upgrades > 1 && minute(m) > 8.5 && army >= (skill.upgrades >= 3 ? 12 : 22)) {
+      if (hall) {
+        const { cost } = MAIN_UPGRADES.fortress;
+        if (can(hall, 'fortress', cost.gold, cost.wood) && game.train(hall.id, 'fortress') === 'ok') {
+          v.resources.gold -= cost.gold; v.resources.wood -= cost.wood;
+        } else if (minute(m) > 5.5 && army >= 10) {
+          const why = game.canTrain(hall.id, 'fortress');
+          if (canSave(why)) m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
+        }
+      }
+    } else if (hasFort && !hasCastle && skill.upgrades > 1 && minute(m) > 8.5 && army >= (skill.upgrades >= 3 ? 12 : 16)) {
       const fort = mains.find((b) => b.kind === 'fortress' && b.queue.length === 0);
       if (fort) {
         const { cost } = MAIN_UPGRADES.castle;
         if (can(fort, 'castle', cost.gold, cost.wood) && game.train(fort.id, 'castle') === 'ok') {
           v.resources.gold -= cost.gold; v.resources.wood -= cost.wood;
-        } else if (skill.upgrades >= 3 && m.mine !== null && v.resources.gold >= 450 && v.resources.wood >= 250) {
+        } else if (skill.upgrades >= 3 || minute(m) > 10) {
           const why = game.canTrain(fort.id, 'castle');
-          if (why === 'gold' || why === 'wood') m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
+          if (canSave(why)) m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
         }
       }
     }
@@ -69,6 +79,23 @@ export function runTraining(m: Mind, t: Training): void {
     if (v.upgrades[kind] < skill.upgrades && can(smith, kind, 120, 60)) game.train(smith.id, kind);
   }
   if (army >= skill.army) return;
+
+  // Työpajat kouluttavat raskaat piirityskoneet omassa tahdissaan (pitkä rakennusaika ei pysäytä parakkeja).
+  let savedHeavy = false;
+  for (const b of ready(m, 'workshop')) {
+    if (b.queue.length > 0) continue;
+    const kind = machineFor(m);
+    if (!kind) continue;
+    if (!buy(b, kind) && !danger && !savedHeavy && army >= 24) {
+      const why = game.canTrain(b.id, kind);
+      if (canSave(why)) {
+        const { cost } = trainInfo(kind, v.faction);
+        m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
+        savedHeavy = true;
+      }
+    }
+  }
+
   if (!danger && m.tick < t.restUntil) return;
 
   // Sykäyksittäinen koulutus: tehdään yksi erä kerrallaan ja pidetään sitten tauko, paitsi hädässä.
@@ -76,7 +103,7 @@ export function runTraining(m: Mind, t: Training): void {
   const orderTroop = (b: BuildingView, kind: TrainableKind): 'done' | 'ok' | 'no' => {
     if (!buy(b, kind)) return 'no';
     if (danger) return 'ok';
-    const secs = trainInfo(kind, v.faction).seconds;
+    const secs = Math.min(24, trainInfo(kind, v.faction).seconds);
     if (secs > longest) longest = secs;
     if (++t.burst >= skill.trainBurst) {
       t.burst = 0;
@@ -86,18 +113,25 @@ export function runTraining(m: Mind, t: Training): void {
     return 'ok';
   };
 
-  for (const b of ready(m, 'workshop')) {
-    if (b.queue.length > 0) continue;
-    const kind = machineFor(m);
-    if (kind && orderTroop(b, kind) === 'done') return;
+  let wish = skill.counters ? counter(m, t.style) : t.style;
+  if (v.faction === 'brute' && skill.heavy && wish.giant) {
+    const late = Math.max(0, Math.min(1, (minute(m) - 14) / 14));
+    if (late > 0) wish = { ...wish, giant: wish.giant * (1 + late * (skill.upgrades >= 3 ? 4.5 : 3)) };
   }
-  const wish = skill.counters ? counter(m, t.style) : t.style;
   // Rauhan aikana yksi kerrallaan, jotta erien väliin jää oikea tauko; hädässä rikas pitää jonossa kaksi.
   const depth = danger && v.resources.gold > 600 ? 2 : 1;
   for (const b of ready(m, 'barracks')) {
     if (b.queue.length >= depth) continue;
     const order = (Object.keys(wish) as TrainableKind[]).filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)))
       .sort((x, y) => (unitCount(m, x) * TRAINING[x].food) / wish[x]! - (unitCount(m, y) * TRAINING[y].food) / wish[y]!);
+    if (order[0] === 'giant' && !danger && !savedHeavy && skill.heavy && minute(m) >= 15 && army >= 24) {
+      const why = game.canTrain(b.id, 'giant');
+      if (canSave(why)) {
+        const { cost } = trainInfo('giant', v.faction);
+        m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
+        savedHeavy = true;
+      }
+    }
     for (const k of order.slice(0, v.resources.gold > 400 || danger ? order.length : 2)) {
       const res = orderTroop(b, k);
       if (res === 'done') return;
@@ -107,13 +141,26 @@ export function runTraining(m: Mind, t: Training): void {
 }
 
 /** Katapultteja torneja vastaan, M.O.L.E:ja ja flying wagoneita loppupeliin. */
-function machineFor(m: Mind): TrainableKind | null {
-  const { faction, resources } = m.v;
-  if (faction === 'noble') return unitCount(m, 'catapult') < 1 + Math.floor(unitCount(m, 'mole') / 2) ? 'catapult' : 'mole';
-  if (unitCount(m, 'catapult') < 2) return 'catapult';
-  const archers = [...m.foes.values()].filter((f) => f.kind === 'archer').length;
-  if (minute(m) > 13 && resources.gold > 500 && archers < 8 && unitCount(m, 'flyingWagon') < 2) return 'flyingWagon';
-  return unitCount(m, 'catapult') < 3 ? 'catapult' : null;
+export function machineFor(m: Mind): TrainableKind | null {
+  const { faction } = m.v, t = minute(m), hard = m.skill.upgrades >= 3;
+  if (!m.skill.heavy) return null;
+  const cats = unitCount(m, 'catapult');
+  const late = Math.max(0, Math.min(1, (t - 14) / 14));
+  if (faction === 'noble') {
+    const moles = unitCount(m, 'mole');
+    const catGoal = Math.round((hard ? 2 : 1) + late * (hard ? 3 : 2));
+    const moleGoal = t < 13 ? 0 : Math.round(1 + late * (hard ? 4 : 2));
+    if (cats >= catGoal && moles >= moleGoal) return null;
+    if (moles < moleGoal && (cats >= catGoal || moles * 2 < cats)) return 'mole';
+    return cats < catGoal ? 'catapult' : null;
+  }
+  const wagons = unitCount(m, 'flyingWagon');
+  const catGoal = Math.round((hard ? 2 : 1) + late * (hard ? 3 : 2));
+  const wagonGoal = t < (hard ? 15 : 18) ? 0 : Math.round(1 + late * (hard ? 2 : 1));
+  if (wagons < wagonGoal && cats >= Math.min(2, catGoal)) return 'flyingWagon';
+  if (cats < catGoal) return 'catapult';
+  if (wagons < wagonGoal) return 'flyingWagon';
+  return null;
 }
 
 /** Painottaa joukkoja, jotka pärjäävät nähtyjä vihollisia vastaan. */

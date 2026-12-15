@@ -83,12 +83,27 @@ export function guessFoe(m: Mind): number {
   return Math.min(belief, typical * 1.8 + 200) + towers + 80;
 }
 
-/** Yhden hyökkäysaallon enimmäiskoko ruokana: kasvaa vähitellen aaltojen myötä. */
-export const waveCap = (m: Mind, w: War, launched = w.launches): number =>
-  Math.min(m.skill.army, m.skill.waveMax, m.skill.wave + launched * m.skill.waveStep);
+/** Yhden hyökkäysaallon enimmäiskoko ruokana: kasvaa pelin ajan kuluessa (5 min pieniä, 30 min jälkeen suuria armeijoita). */
+export function waveCap(m: Mind, w: War, launched = w.launches): number {
+  const p = Math.max(0, Math.min(1, (minute(m) - 5) / 25));
+  const curve = 0.4 * p + 0.6 * p * p;
+  const byTime = m.skill.wave + (m.skill.waveMax - m.skill.wave) * curve;
+  const byWaves = Math.min(m.skill.waveStep * 2, launched * m.skill.waveStep * 0.5);
+  return Math.min(m.skill.army, m.skill.waveMax, Math.round(byTime + byWaves));
+}
 
-/** Valitsee hyökkäysjoukon enintään cap ruoan edestä tasapainoisesti eri joukkolajeista. */
-export function pickWave(troops: readonly OwnView[], cap: number): OwnView[] {
+/** Kuinka paljon joukkoja saa lähettää hyökkäykseen: alkupelissä enintään puolet (paitsi jos joukkoja on <= 20 ruokaa), loppupelissä täysi aalto. */
+export function attackBudget(m: Mind, w: War, totalFood: number, launched = w.launches): number {
+  const cap = m.beaten ? m.skill.army : waveCap(m, w, launched);
+  if (m.beaten || totalFood <= 20) return Math.min(cap, totalFood);
+  const share = 0.5 + 0.5 * Math.max(0, Math.min(1, (minute(m) - 12) / 16));
+  return Math.min(cap, Math.max(1, Math.floor(totalFood * share)));
+}
+
+const HEAVY: ReadonlySet<string> = new Set(['flyingWagon', 'catapult', 'giant', 'mole']);
+
+/** Valitsee hyökkäysjoukon enintään cap ruoan edestä tasapainoisesti eri joukkolajeista. Loppupelissä raskaat yksiköt priorisoidaan mukaan. */
+export function pickWave(troops: readonly OwnView[], cap: number, heavyFirst = false): OwnView[] {
   if (sum(troops, (u) => foodOf(u.kind)) <= cap) return [...troops];
   const groups = new Map<string, OwnView[]>();
   for (const u of troops) {
@@ -97,40 +112,50 @@ export function pickWave(troops: readonly OwnView[], cap: number): OwnView[] {
     g.push(u);
   }
   for (const g of groups.values()) g.sort((a, b) => b.hp / b.maxHp - a.hp / a.maxHp || a.id - b.id);
-  const kinds = [...groups.keys()].sort();
   const out: OwnView[] = [];
-  let used = 0, added = true;
-  while (added) {
-    added = false;
-    for (const k of kinds) {
-      const g = groups.get(k)!;
-      if (g.length === 0) continue;
-      const u = g[0], f = foodOf(u.kind);
-      if (used + f > cap && out.length > 0) continue;
-      g.shift(); out.push(u); used += f; added = true;
+  let used = 0;
+  const pickRoundRobin = (kinds: string[], limit: number): void => {
+    let added = true;
+    while (added) {
+      added = false;
+      for (const k of kinds) {
+        const g = groups.get(k)!;
+        if (g.length === 0) continue;
+        const u = g[0], f = foodOf(u.kind);
+        if (used + f > limit && out.length > 0) continue;
+        g.shift(); out.push(u); used += f; added = true;
+      }
     }
+  };
+  const kinds = [...groups.keys()].sort();
+  if (heavyFirst) {
+    const heavies = kinds.filter((k) => HEAVY.has(k));
+    if (heavies.length > 0) pickRoundRobin(heavies, Math.max(Math.round(cap * 0.5), 12));
   }
+  pickRoundRobin(kinds, cap);
   return out;
 }
 
 function consider(m: Mind, w: War): void {
   const { skill } = m;
   const noGold = !m.mine || !m.workers.some((u) => u.job === 'gold' && (u.live || m.tick - u.seenAt < 90 * SECOND));
-  const stalled = noGold && minute(m) > w.opening + 5 && m.tick - w.phaseAt > 3 * MINUTE && !m.v.buildings.some((b) => b.queue.length > 0) && m.v.resources.gold < Math.max(80, m.reserve.gold);
+  const waited = m.tick - w.phaseAt;
+  const stalled = noGold && minute(m) > w.opening + 4 && waited > 90 * SECOND && !m.v.buildings.some((b) => b.queue.length > 0) && m.v.resources.gold < Math.max(80, m.reserve.gold);
   const troops = stalled ? m.soldiers.filter((u) => !w.force.has(u.id) && u.live && gap(u, m.home) < 32) : homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.35);
   const food = sum(troops, (u) => foodOf(u.kind));
   const cap = m.beaten ? skill.army : waveCap(m, w);
-  const need = stalled ? (m.v.resources.gold < 60 ? 1 : 2) : m.beaten ? 8 : Math.min(cap * 0.85, skill.launch + Math.min(4, w.launches) * Math.max(1, Math.floor(skill.waveStep * 0.5)));
-  if (!m.main || minute(m) < w.opening || m.tick < w.restUntil || food < need) return;
+  const budget = stalled ? food : attackBudget(m, w, food);
+  const armyFull = stalled || food >= skill.army * 0.85 || m.v.resources.foodUsed >= 140;
+  const impatient = w.launches > 0 && waited >= (skill.attackRest + 110) * SECOND;
+  const minWave = impatient ? skill.launch : Math.min(cap * 0.65, Math.max(skill.launch, Math.round(cap * 0.6)));
+  const need = stalled ? (m.v.resources.gold < 60 ? 1 : 2) : m.beaten ? 8 : armyFull ? Math.min(food, minWave) : minWave;
+  if (!m.main || minute(m) < w.opening || m.tick < w.restUntil || food < need || budget < (stalled ? 1 : Math.min(skill.launch, need))) return;
   if (!m.beaten && w.launches > 0 && m.foeBuildings.size === 0 && !foeKing(m) && m.foeSeenAt > 0 && m.tick - m.foeSeenAt < 3 * MINUTE && m.foeHomes.length <= 1) m.beaten = true;
   if (m.beaten) {
     if (foeKing(m) || m.foeBuildings.size > 0) m.beaten = false; else { hunt(m, w, troops); return; }
   }
-  const squad = pickWave(troops, cap);
-  const armyFull = stalled || food >= skill.army * 0.85 || m.v.resources.foodUsed >= 140;
-  const waited = m.tick - w.phaseAt;
-  const readyBatch = (food >= cap && (w.launches === 0 || waited >= (skill.attackRest + 30) * SECOND))
-    || (w.launches > 0 && waited >= (skill.attackRest + 110) * SECOND);
+  const squad = pickWave(troops, budget, skill.heavy && minute(m) >= 18 && budget >= 28);
+  const readyBatch = (food >= cap && (w.launches === 0 || waited >= (skill.attackRest + 30) * SECOND)) || impatient;
   const full = armyFull || readyBatch;
   const mini = m.minis.find((u) => u.live && gap(u, m.home) < 20);
   if (!mini && !armyFull && m.v.buildings.some((b) => b.queue.some((q) => q.kind === 'minicommander'))) return;
@@ -409,10 +434,12 @@ function recall(m: Mind, w: War, force: OwnView[], at: Vec, need: number): boole
 
 function reinforce(m: Mind, w: War, at: Vec, threatened: number): void {
   if (w.phase === 'siege' || threatened > 0 || m.tick % (5 * SECOND) >= m.skill.pace) return;
-  const room = waveCap(m, w, Math.max(0, w.launches - 1)) - w.sent;
+  const home = homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.5);
+  const allowed = attackBudget(m, w, sum(home, (u) => foodOf(u.kind)) + w.sent, Math.max(0, w.launches - 1));
+  const room = allowed - w.sent;
   if (room < 6) return;
   const force = forceOf(m, w);
-  const fresh = pickWave(homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.5), room), power = powerOf(m, fresh);
+  const fresh = pickWave(home, room, m.skill.heavy && minute(m) >= 18 && room >= 20), power = powerOf(m, fresh);
   if (power < Math.max(160, powerOf(m, force) * 0.35)) return;
   const path = routeTo(m, w, crowd(fresh), at);
   if (path.length === 0) return;

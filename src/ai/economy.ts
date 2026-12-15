@@ -18,7 +18,7 @@ export function runEconomy(m: Mind, e: Economy): void {
     const hs = (o.size ?? 2) / 2;
     return Math.abs(o.x + hs - m.mine!.x) < hs && Math.abs(o.y + hs - m.mine!.y) < hs;
   });
-  const far = Math.round(m.mapSize * 0.75);
+  const far = Math.round(m.mapSize * 1.5);
   if (!m.mine || gap(m.mine, m.home) > 25 || (cur && cur.gold <= 0)) m.mine = nearestMine(m, m.home, 25) ?? nearestMine(m, m.home, far);
   if (!m.main) { foundHome(m, e); return; }
   settleProjects(m, e);
@@ -89,7 +89,7 @@ function nearestForest(m: Mind, at: Vec): Vec | null {
 
 function trainWorkers(m: Mind): void {
   const now = m.workers.length + sum(m.v.buildings, (b) => b.queue.filter((q) => q.kind === 'worker').length);
-  let missing = Math.min(m.skill.workers, 4 + minute(m) * 1.5) - now;
+  let missing = Math.min(m.skill.workers, 5 + minute(m) * 2) - now;
   if (m.tick - m.alarm < 10 * SECOND && m.soldiers.length < 6 && now > 5) return; // ensin sotilaita
   for (const b of ready(m, 'main')) if (missing > 0 && b.queue.length === 0 && m.game.train(b.id, 'worker') === 'ok') missing--;
 }
@@ -105,6 +105,7 @@ function shareWork(m: Mind, e: Economy): void {
   if (wood < 60 && gold > 180) share += 0.1;
   if (wood > 350 && gold < wood) share -= 0.14;
   if (wood > 700 && gold < wood) share -= 0.12;
+  if (wood > 1400 && gold < 600) share = 0.06;
   const want = Math.round(m.workers.length * share);
   for (const u of free) {
     const toWood = cutters.length < want || !m.mine;
@@ -117,7 +118,7 @@ function shareWork(m: Mind, e: Economy): void {
 }
 
 function sendToGold(m: Mind, u: OwnView): boolean {
-  const target = nearestMine(m, m.home, Math.round(m.mapSize * 0.75), true);
+  const target = nearestMine(m, m.home, Math.round(m.mapSize * 1.5), true);
   if (!target) return false;
   m.game.command({ unitIds: [u.id], kind: 'gather', points: [target], strength: 1 });
   return true;
@@ -145,9 +146,9 @@ const beside = (cost: Int32Array, i: number, N: number): boolean =>
 
 // ---- Rakentaminen ----
 
-/** Parakkien enimmäismäärä: päärakennuksen taso avaa lisäparakit (1 / 2 / 3), vaikeustaso rajaa katon. */
+/** Parakkien enimmäismäärä: päärakennuksen taso avaa lisäparakit (1 / 2 / 4), vaikeustaso rajaa katon. */
 export function barracksCap(m: Mind): number {
-  const tier = ready(m, 'castle').length > 0 ? 3 : ready(m, 'fortress').length > 0 ? 2 : 1;
+  const tier = ready(m, 'castle').length > 0 ? 4 : ready(m, 'fortress').length > 0 ? 2 : 1;
   return Math.min(m.skill.barracks, tier);
 }
 
@@ -158,19 +159,25 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   const barracks = n('barracks'), readyBarracks = ready(m, 'barracks'), army = sum(m.soldiers, (u) => foodOf(u.kind)), danger = m.tick - m.alarm < 20 * SECOND;
   const coming = sum(v.buildings, (b) => (b.progress < 1 ? BUILDINGS[b.kind].food : 0)) + sum(e.projects, (p) => BUILDINGS[p.kind].food);
   const room = r.foodCap + coming - r.foodUsed;
-  const farm = r.foodCap + coming < FOOD_MAX && room < 2 + readyBarracks.length * 4 + ready(m, 'main').length * 2 + (t > 8 ? 4 : 0) + Math.min(12, Math.floor(r.gold / 100));
+  const farm = r.foodCap + coming < FOOD_MAX && room < 2 + readyBarracks.length * 4 + ready(m, 'workshop').length * 6 + ready(m, 'main').length * 2 + (t > 8 ? 4 : 0) + Math.min(12, Math.floor(r.gold / 100));
 
   if (barracks === 0 && workers >= 5) out.push('barracks');
   if (farm) out.push('farm');
   if (danger && army < 10) return out; // ensin armeija, sitten muu
-  if (n('lumberMill') === 0 && workers >= 10 && barracks > 0) out.push('lumberMill');
+  if (n('lumberMill') === 0 && workers >= 8 && barracks > 0) out.push('lumberMill');
   if (n('blacksmith') === 0 && t > 4 && army >= 6) out.push('blacksmith');
   const towers = n('archerTower') + n('cannonTower');
   if (towers < skill.towers && t > 5 + towers * 4 && army >= 8) out.push('archerTower');
   const busy = readyBarracks.length === barracks && (readyBarracks.every((b) => b.queue.length > 0) || (r.gold >= 250 && r.wood >= 150));
   if (barracks > 0 && barracks < barracksCap(m) && busy && workers >= 5 + barracks * 4) out.push('barracks');
-  if (n('blacksmith') > 0 && n('workshop') === 0 && skill.upgrades > 1 && t > 8 && army >= 12) out.push('workshop');
-  if (n('main') < skill.mains && (t > 7 || !m.mine || gap(m.mine, m.home) > 18) && army >= 10 && r.gold > 380) out.push('main');
+  const workshops = n('workshop');
+  if (n('blacksmith') > 0 && workshops < skill.workshops && ((workshops === 0 && t > 8 && army >= 12) || (workshops > 0 && t > 16 && army >= 32 && r.gold >= 400 && r.wood >= 250))) out.push('workshop');
+  const mainCount = n('main');
+  const activeMains = m.v.buildings.filter((b) => isMain(b.kind) && m.v.mines.some((o) => o.gold > 0 && gap(centreOf(b), { x: o.x + (o.size ?? 2) / 2, y: o.y + (o.size ?? 2) / 2 }) < 16)).length + e.projects.filter((p) => p.kind === 'main').length;
+  const freshMine = nearestMine(m, m.home, Math.round(m.mapSize * 1.5), false, true);
+  const mineFar = m.mine !== null && !m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), m.mine!) < 16) && !e.projects.some((p) => p.kind === 'main');
+  const needMain = mainCount < skill.mains || ((activeMains <= 1 || mineFar) && mainCount < skill.mains + 2);
+  if (freshMine && needMain && (t > 8 + Math.max(0, activeMains - 1) * 7 || activeMains === 0 || mineFar) && (army >= 10 || activeMains === 0) && (r.gold > 140 || activeMains === 0 || mineFar)) out.push('main');
   if (skill.tricks > 0 && ready(m, 'blacksmith').length > 0 && n('manaFountain') === 0 && t > 8 && army >= 14) out.push('manaFountain');
   if (m.outpost && n('scoutTower') === 0) out.push('scoutTower');
   return out;
@@ -185,8 +192,12 @@ function build(m: Mind, e: Economy): void {
     if (m.game.missingFor(kind)) continue;
     m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
     if (left.gold < cost.gold || left.wood < cost.wood) {
-      // Pienen puutteen takia säästetään, isompaan rakennukseen ei kannata jäädyttää koko taloutta.
-      if (cost.gold > 160 && left.gold < cost.gold * 0.5) { m.reserve = { gold: m.reserve.gold - cost.gold, wood: m.reserve.wood - cost.wood }; continue; }
+      // Pienen puutteen takia säästetään, samoin ensimmäiseen työpajaan ja lisäpäärakennukseen; muuten ei jäädytetä taloutta.
+      const keep = kind === 'main' || (kind === 'workshop' && ownCount(m, 'workshop') === 0);
+      if (cost.gold > 160 && left.gold < cost.gold * 0.5 && !(keep && m.mine !== null && m.workers.some((u) => u.job === 'gold'))) {
+        m.reserve = { gold: m.reserve.gold - cost.gold, wood: m.reserve.wood - cost.wood };
+        continue;
+      }
       return;
     }
     const at = spotFor(m, e, kind), builder = at && builderNear(m, e, at);
@@ -231,7 +242,7 @@ function spotFor(m: Mind, e: Economy, kind: BuildingKind): Vec | null {
     return wood && bestSpot(m, kind, wood, 8, (c) => 12 - Math.min(12, forestAround(m, c) * 0.6) + gap(c, home) * 0.35, e.failed);
   }
   if (kind === 'main') {
-    const mine = (ownCount(m, 'main') >= 1 ? nearestMine(m, home, Math.round(m.mapSize * 0.75), false, true) : null) ?? m.mine;
+    const mine = (ownCount(m, 'main') >= 1 ? nearestMine(m, home, Math.round(m.mapSize * 1.5), false, true) : null) ?? m.mine;
     return bestSpot(m, kind, mine ?? home, 11, (c) => (mine ? 2 * Math.abs(gap(c, mine) - 4.8) : 0) + gap(c, home) * 0.2, e.failed);
   }
   // Kun lähellä ei enää ole tilaa, levittäydytään kauemmas.
@@ -249,7 +260,7 @@ function forestAround(m: Mind, c: Vec): number {
 
 /** Halvin paikka, jonka ympärille jää kulkutie ja joka ei tuki kaivoksen ja päärakennuksen väliä. */
 function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: Vec) => number, failed: Map<string, number>): Vec | null {
-  const size = BUILDINGS[kind].size, half = size / 2, f = fieldFrom(m, 'home', m.home), maxDist = m.mapSize * (kind === 'main' ? 0.85 : 0.5), found: { x: number; y: number; c: number }[] = [];
+  const size = BUILDINGS[kind].size, half = size / 2, f = fieldFrom(m, 'home', m.home), maxDist = m.mapSize * (kind === 'main' ? 1.5 : 0.5), found: { x: number; y: number; c: number }[] = [];
   for (let y = Math.max(1, Math.floor(near.y - r)); y <= near.y + r; y++) for (let x = Math.max(1, Math.floor(near.x - r)); x <= near.x + r; x++) {
     const c = { x: x + half, y: y + half };
     if (failed.has(`${x}/${y}`) || !inMap(x + size, y + size, m.mapSize)) continue;

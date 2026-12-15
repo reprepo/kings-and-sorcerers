@@ -6,8 +6,8 @@ import { barracksCap, createEconomy, runEconomy } from '../src/ai/economy';
 import { SKILLS } from '../src/ai/levels';
 import { createMind, foeBase, look } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
-import { createTraining, runTraining } from '../src/ai/training';
-import { createWar, guessFoe, pickWave, runWar, waveCap } from '../src/ai/war';
+import { createTraining, machineFor, runTraining } from '../src/ai/training';
+import { attackBudget, createWar, guessFoe, pickWave, runWar, waveCap } from '../src/ai/war';
 import { BUILDINGS } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
 import { T, TPS, idx, type BuildingKind, type BuildingView, type CommandSpec, type Game, type GameView, type Mark, type OwnView, type ProductKind, type UnitKind } from '../src/sim/types';
@@ -119,9 +119,11 @@ describe('huijatuksi tuleminen', () => {
 });
 
 describe('hyökkäysaallot ja vaikeustasot', () => {
-  it('vaikeustasot kasvavat järjestyksessä ja aaltoraja rajoittaa ensimmäisen hyökkäyksen koon', () => {
+  it('vaikeustasot kasvavat järjestyksessä ja aaltoraja skaalautuu peliajan mukana', () => {
     expect(SKILLS.easy.workers).toBeLessThan(SKILLS.normal.workers);
     expect(SKILLS.normal.workers).toBeLessThan(SKILLS.hard.workers);
+    expect(SKILLS.easy.barracks).toBeLessThan(SKILLS.normal.barracks);
+    expect(SKILLS.normal.barracks).toBeLessThan(SKILLS.hard.barracks);
     expect(SKILLS.easy.army).toBeLessThan(SKILLS.normal.army);
     expect(SKILLS.normal.army).toBeLessThan(SKILLS.hard.army);
     expect(SKILLS.easy.wave).toBeLessThan(SKILLS.normal.wave);
@@ -134,12 +136,22 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     expect(SKILLS.normal.trainRest).toBeGreaterThan(SKILLS.hard.trainRest);
     expect(SKILLS.easy.attackRest).toBeGreaterThan(SKILLS.normal.attackRest);
     expect(SKILLS.normal.attackRest).toBeGreaterThan(SKILLS.hard.attackRest);
+    expect(SKILLS.easy.heavy).toBe(false);
+    expect(SKILLS.normal.heavy).toBe(true);
+    expect(SKILLS.hard.heavy).toBe(true);
 
-    const s = stage(() => {}), m = createMind(s.game, SKILLS.normal, new Dice('aalto')), w = createWar(m);
-    expect(waveCap(m, w)).toBe(SKILLS.normal.wave);
-    expect(waveCap(m, w, 1)).toBe(SKILLS.normal.wave + SKILLS.normal.waveStep);
-    expect(waveCap(m, w, 10)).toBe(SKILLS.normal.waveMax);
-    expect(SKILLS.normal.waveMax).toBeLessThan(SKILLS.normal.army);
+    // 5 min: pieniä joukkomääriä; 15 min: keskikoko; 30+ min: suuria armeijoita waveMax-rajaan asti.
+    const s = stage((v) => { v.tick = 5 * 60 * TPS; }), m = createMind(s.game, SKILLS.hard, new Dice('aalto')), w = createWar(m);
+    const at5 = waveCap(m, w, 0);
+    expect(at5).toBe(SKILLS.hard.wave);
+    s.view.tick = 15 * 60 * TPS; look(m);
+    const at15 = waveCap(m, w, 0);
+    expect(at15).toBeGreaterThan(at5);
+    expect(at15).toBeLessThan(SKILLS.hard.waveMax);
+    s.view.tick = 30 * 60 * TPS; look(m);
+    expect(waveCap(m, w, 0)).toBe(SKILLS.hard.waveMax);
+    expect(SKILLS.hard.waveMax).toBeGreaterThanOrEqual(100);
+    expect(SKILLS.hard.waveMax).toBeLessThan(SKILLS.hard.army);
 
     const many = [
       ...Array.from({ length: 15 }, (_, i) => unit(s.view, 100 + i, 'swordsman')),
@@ -154,7 +166,63 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     expect(new Set(picked.map((u) => u.kind))).toEqual(new Set(['swordsman', 'archer', 'spearman']));
   });
 
-  it('parakkien katto avautuu päärakennuksen tason mukaan (main -> 1, fortress -> 2, castle -> 3)', () => {
+  it('alkupelissä hyökätään enintään puolella joukoista (paitsi <= 20 ruokaa kaikella), loppupelissä täydellä aallolla', () => {
+    const s = stage((v) => { v.tick = 8 * 60 * TPS; }), m = createMind(s.game, SKILLS.hard, new Dice('puolet')), w = createWar(m);
+    // 8 min kohdalla hardin waveCap > 20: jos joukkoja on 20 ruokaa, saa hyökätä kaikella.
+    expect(waveCap(m, w, 0)).toBeGreaterThanOrEqual(20);
+    expect(attackBudget(m, w, 20, 0)).toBe(20);
+    expect(attackBudget(m, w, 14, 0)).toBe(14);
+    // Jos joukkoja on 30 tai 40 ruokaa alkupelissä, hyökkäykseen lähtee enintään puolet (puolet jää puolustukseen).
+    expect(attackBudget(m, w, 30, 0)).toBe(15);
+    expect(attackBudget(m, w, 40, 0)).toBe(20);
+
+    // 30 min jälkeen rajoitus on poistunut ja hyökkäys voi käyttää täyden waveMaxin.
+    s.view.tick = 30 * 60 * TPS; look(m);
+    expect(attackBudget(m, w, 120, 0)).toBe(SKILLS.hard.waveMax);
+  });
+
+  it('loppupelissä raskaat yksiköt koulutetaan ja priorisoidaan hyökkäysaaltoihin (easy ilman flying wagoneita)', () => {
+    // Easy ei rakenna työpajakoneita / flying wagoneita.
+    const sEasy = stage((v) => { v.tick = 30 * 60 * TPS; });
+    expect(machineFor(createMind(sEasy.game, SKILLS.easy, new Dice('easy-h')))).toBeNull();
+
+    // Brute hard 28 min: katapultit ja flying wagonit (myös vaikka vihollisella olisi paljon jousimiehiä).
+    const sBrute = stage((v) => {
+      v.tick = 28 * 60 * TPS;
+      v.faction = 'brute';
+      v.own.push(unit(v, 10, 'catapult'), unit(v, 11, 'catapult'));
+    });
+    const mBrute = createMind(sBrute.game, SKILLS.hard, new Dice('brute-h'));
+    for (let i = 0; i < 12; i++) mBrute.foes.set(900 + i, { id: 900 + i, kind: 'archer', x: 60, y: 60, tick: mBrute.tick, health: 1, seen: false, sketch: false });
+    expect(machineFor(mBrute)).toBe('flyingWagon');
+
+    // Noble hard 28 min: katapultit ja M.O.L.E:t.
+    const sNoble = stage((v) => {
+      v.tick = 28 * 60 * TPS;
+      v.faction = 'noble';
+      v.own.push(unit(v, 10, 'catapult'), unit(v, 11, 'catapult'));
+    });
+    expect(machineFor(createMind(sNoble.game, SKILLS.hard, new Dice('noble-h')))).toBe('mole');
+
+    // pickWave heavyFirst=true varmistaa raskaat yksiköt mukaan loppupelin hyökkäysaaltoon saattajien kanssa.
+    const army = [
+      ...Array.from({ length: 20 }, (_, i) => unit(sBrute.view, 100 + i, 'swordsman')),
+      ...Array.from({ length: 15 }, (_, i) => unit(sBrute.view, 200 + i, 'archer')),
+      unit(sBrute.view, 300, 'catapult'),
+      unit(sBrute.view, 301, 'catapult'),
+      unit(sBrute.view, 302, 'giant'),
+      unit(sBrute.view, 303, 'giant'),
+      unit(sBrute.view, 304, 'flyingWagon'),
+    ];
+    const lateWave = pickWave(army, 60, true);
+    const kinds = new Set(lateWave.map((u) => u.kind));
+    expect(kinds.has('flyingWagon')).toBe(true);
+    expect(kinds.has('catapult')).toBe(true);
+    expect(kinds.has('giant')).toBe(true);
+    expect(kinds.has('swordsman')).toBe(true);
+  });
+
+  it('parakkien katto avautuu päärakennuksen tason mukaan (main -> 1, fortress -> 2, castle -> 4)', () => {
     const setupBase = (mainKind: 'main' | 'fortress' | 'castle', barracksCount: number, level: Level) => {
       const s = stage((v) => {
         v.tick = 60 * TPS;
@@ -167,7 +235,7 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
         ];
         v.own = [
           unit(v, 1, 'commander', { x: v.base.x, y: v.base.y, live: true, job: null, state: 'idle' }),
-          ...Array.from({ length: 16 }, (_, i) => unit(v, 100 + i, 'worker', { x: v.base.x + 1, y: v.base.y + 1, live: true, job: 'gold', state: 'moving', awaiting: false })),
+          ...Array.from({ length: 20 }, (_, i) => unit(v, 100 + i, 'worker', { x: v.base.x + 1, y: v.base.y + 1, live: true, job: 'gold', state: 'moving', awaiting: false })),
         ];
       });
       const m = createMind(s.game, SKILLS[level], new Dice(`parakki/${mainKind}/${level}`));
@@ -198,14 +266,18 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     expect(barracksCap(hardFort2.m)).toBe(2);
     expect(hardFort2.builtBarracks).toBe(false);
 
-    // Tier 3 (castle): hard saa rakentaa 3. parakin, normal jää kahteen.
+    // Tier 3 (castle): normal saa 3 parakkia, hard saa 4 parakkia.
     const normalCastle2 = setupBase('castle', 2, 'normal');
-    expect(barracksCap(normalCastle2.m)).toBe(2);
-    expect(normalCastle2.builtBarracks).toBe(false);
+    expect(barracksCap(normalCastle2.m)).toBe(3);
+    expect(normalCastle2.builtBarracks).toBe(true);
 
-    const hardCastle2 = setupBase('castle', 2, 'hard');
-    expect(barracksCap(hardCastle2.m)).toBe(3);
-    expect(hardCastle2.builtBarracks).toBe(true);
+    const normalCastle3 = setupBase('castle', 3, 'normal');
+    expect(barracksCap(normalCastle3.m)).toBe(3);
+    expect(normalCastle3.builtBarracks).toBe(false);
+
+    const hardCastle3 = setupBase('castle', 3, 'hard');
+    expect(barracksCap(hardCastle3.m)).toBe(4);
+    expect(hardCastle3.builtBarracks).toBe(true);
   });
 
   it('sykäyksittäinen koulutus pitää tauon erän jälkeen, ei ylitä eräkokoa ja ohittaa tauon hädässä', () => {
@@ -248,13 +320,11 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     // 2) Kahdella parakilla yksittäinen askel katkeaa heti, kun burst saavuttaa trainBurst-rajan (ei ylitä).
     const s2 = makeBarracksStage(2);
     const m2 = createMind(s2.game, SKILLS.normal, new Dice('koulutus2')), t2 = createTraining(m2);
-    runTraining(m2, t2); // 2 parakkia -> 2 sotilasta (burst = 2 < 3)
-    expect(s2.trained.length).toBe(2);
-    expect(t2.burst).toBe(2);
-    expect(t2.restUntil).toBe(0);
-    s2.view.tick += 20 * TPS;
-    look(m2);
-    runTraining(m2, t2); // vain 1 sotilas lisää, jotta erä (3) ei ylity
+    const steps = Math.ceil(SKILLS.normal.trainBurst / 2);
+    for (let i = 0; i < steps; i++) {
+      if (i > 0) { s2.view.tick += 20 * TPS; look(m2); }
+      runTraining(m2, t2);
+    }
     expect(s2.trained.length).toBe(SKILLS.normal.trainBurst);
     expect(t2.burst).toBe(0);
     expect(t2.restUntil).toBeGreaterThan(m2.tick);
@@ -272,8 +342,8 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
 
   it('hyökkäysaallot pysyvät waveMax-rajassa ja attackRest rytmittää peräkkäiset aallot', () => {
     for (const level of ['easy', 'normal', 'hard'] as Level[]) {
-      const s = stage(() => {}), m = createMind(s.game, SKILLS[level], new Dice(`cap/${level}`)), w = createWar(m);
-      expect(waveCap(m, w, 10), level).toBe(SKILLS[level].waveMax);
+      const s = stage((v) => { v.tick = 30 * 60 * TPS; }), m = createMind(s.game, SKILLS[level], new Dice(`cap/${level}`)), w = createWar(m);
+      expect(waveCap(m, w, 0), level).toBe(SKILLS[level].waveMax);
       expect(waveCap(m, w, 100), level).toBe(SKILLS[level].waveMax);
       expect(SKILLS[level].waveMax, level).toBeLessThan(SKILLS[level].army);
     }
@@ -281,6 +351,7 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     // Peräkkäiset aallot ilman minikomentajaa: lähtö asettaa attackRest-tauon ja rajaa erän koon.
     const s = stage((v) => {
       v.tick = 15 * 60 * TPS;
+      v.resources.foodUsed = 140;
       v.chart.terrain.fill(T.GRASS);
       v.chart.seenAt.fill(1);
       v.chartVersion++;
@@ -292,11 +363,12 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
       ];
     });
     const m = createMind(s.game, SKILLS.normal, new Dice('rytmi')), w = createWar(m);
+    const firstCap = attackBudget(m, w, 40, 0);
     runWar(m, w, 0);
     expect(w.launches).toBe(1);
     const firstAttack = s.orders.find((o) => o.kind === 'attack');
     expect(firstAttack).toBeDefined();
-    expect(firstAttack!.unitIds.length * 2).toBeLessThanOrEqual(SKILLS.normal.wave);
+    expect(firstAttack!.unitIds.length * 2).toBeLessThanOrEqual(firstCap);
     expect(w.restUntil).toBe(m.tick + SKILLS.normal.attackRest * TPS);
 
     // Tauon aikana ei lähde toista aaltoa.
@@ -310,11 +382,12 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     // Tauon päätyttyä seuraava pieni aalto lähtee ja asettaa uuden attackRest-tauon.
     s.view.tick = w.restUntil;
     look(m);
+    const secondCap = attackBudget(m, w, 40, 1);
     runWar(m, w, 0);
     expect(w.launches).toBe(2);
     const secondAttack = s.orders.find((o) => o.kind === 'attack');
     expect(secondAttack).toBeDefined();
-    expect(secondAttack!.unitIds.length * 2).toBeLessThanOrEqual(waveCap(m, w, 1));
+    expect(secondAttack!.unitIds.length * 2).toBeLessThanOrEqual(secondCap);
     expect(w.restUntil).toBe(m.tick + SKILLS.normal.attackRest * TPS);
 
     // Minikomentajalla johdettu aalto: palaaminen kotiin asettaa myös attackRest-tauon ennen uutta lähtöä.
