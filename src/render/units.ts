@@ -16,7 +16,7 @@ const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone' } as
 /** Lentokorkeus ja hahmon yläreuna ruutuina maasta. */
 const ALTITUDE: Partial<Record<UnitKind, number>> = { flyingWagon: 1.55 };
 const TOP: Record<UnitKind, number> = {
-  commander: 2.1, minicommander: 2.6, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
+  commander: 2.1, minicommander: 2.5, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
   cavalry: 2.4, catapult: 2.05, giant: 2.95, flyingWagon: 3.4, spy: 1.45, mole: 1.95,
   sorcerer: 2.15, decoy: 1.55,
 };

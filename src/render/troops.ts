@@ -4,7 +4,7 @@ import { body, haloed, head, horse, PALS, type Pal, type UnitLook } from './draw
 import { Pen, type Ctx, type Pt } from './pen';
 
 /** Joukon värit ja varusteet. steel on factionin oma metalli. */
-export interface Kit extends Pal { brute: boolean; look: 'live' | 'map'; fur: string; furDark: string; horn: string; trim: string; leather: string; shine: string }
+export interface Kit extends Pal { brute: boolean; look: 'live' | 'map'; unitLook: UnitLook; fur: string; furDark: string; horn: string; trim: string; leather: string; shine: string }
 
 const FUR: Record<UnitLook, Pick<Kit, 'fur' | 'furDark' | 'horn' | 'leather'>> = {
   own: { fur: '#94714c', furDark: '#664a30', horn: '#f3e8cb', leather: '#7a5233' },
@@ -15,7 +15,7 @@ const FUR: Record<UnitLook, Pick<Kit, 'fur' | 'furDark' | 'horn' | 'leather'>> =
 export function kit(look: UnitLook, faction: Faction): Kit {
   const k = PALS[look], brute = faction === 'brute', live = look === 'own' || look === 'enemy';
   return {
-    ...k, ...FUR[look], brute, look: live ? 'live' : 'map', trim: brute ? FUR[look].leather : k.gold, shine: live ? '#ffffff' : k.paper,
+    ...k, ...FUR[look], brute, look: live ? 'live' : 'map', unitLook: look, trim: brute ? FUR[look].leather : k.gold, shine: live ? '#ffffff' : k.paper,
     steel: !live ? k.steel : brute ? '#8d9396' : look === 'own' ? '#e2e9ed' : '#cfcbc8',
   };
 }
@@ -221,95 +221,251 @@ function cavalry(p: Pen, k: Kit): void {
   }
 }
 
-// ---- Minikomentaja (ratsastava komentaja lippuineen) ---- (laatikko 176 x 224, jalat 86, 196, dy 58)
+const NOBLE_STEED: Record<UnitLook, { coat: string; shade: string; mane: string; wing: string; gem: string }> = {
+  own: { coat: '#f5f0e2', shade: '#d4cab4', mane: '#e6c873', wing: '#faf6eb', gem: '#d24a38' },
+  enemy: { coat: '#e6dfd5', shade: '#b8aea2', mane: '#5c524b', wing: '#f2ece1', gem: '#c4402f' },
+  ghost: { coat: '#f3ebd0', shade: '#d4c59c', mane: '#b8a57a', wing: '#f5eed8', gem: '#94a3ad' },
+  mark: { coat: '#f5e6cb', shade: '#e0bc9d', mane: '#c97c66', wing: '#f7ead1', gem: '#c2503f' },
+};
+const BRUTE_BEAR: Record<UnitLook, { coat: string; shade: string; muzzle: string; gem: string }> = {
+  own: { coat: '#ece6d8', shade: '#beb4a0', muzzle: '#d9ceb9', gem: '#d24a38' },
+  enemy: { coat: '#ddd5c9', shade: '#a1978a', muzzle: '#c7bdb0', gem: '#c4402f' },
+  ghost: { coat: '#efe5c7', shade: '#cab88e', muzzle: '#e3d5ae', gem: '#94a3ad' },
+  mark: { coat: '#f3e1c3', shade: '#dda88b', muzzle: '#ebc9aa', gem: '#c2503f' },
+};
+
+// ---- Minikomentaja ---- (laatikko 176 x 208, jalat 86, 188, dy 48)
+// Noble: pystyyn nouseva valkoinen sotahevonen kultapanssarissa, leveä viitta ja siipikruunukypärä.
+// Brute: suuri vaalea sotakarhu kullatussa haarniskassa, karvaviitta, pääkallokruunu ja kaksoiskirves.
 function minicommander(p: Pen, k: Kit): void {
-  if (k.brute) { // panssaroitu sotakarju, pääkallolippu ja kohotettu miekka
-    // Lippu satulan takana: kaukaa näkyvin komentajan merkki
-    rod(p, k, [44, 92], [32, -44], 4.2);
-    p.shape([[33, -40], [10, -44], [5, -22], [9, 0], [17, -6], [22, 6], [28, -2], [36, 7]], k.main, 3, k.ink, 0.25);
-    p.oval(20, -24, 6.5, 6, k.horn, 2.2); p.oval(18, -25, 1.5, 2, k.ink); p.oval(23, -25, 1.5, 2, k.ink); p.line([[17, -17], [23, -17]], 2.4, k.ink); // kallo
-    horn(p, k, 29, -45, -1, 0.72); horn(p, k, 35, -45, 1, 0.72);
-
-    const leg = (x: number, d: number, lift = 0): void => {
-      p.line([[x, 112], [x + d, 130 - lift], [x + d * 1.6, 145 - lift]], 15.5, k.ink);
-      p.line([[x, 112], [x + d, 130 - lift], [x + d * 1.6, 142 - lift]], 9.5, k.furDark);
-      p.oval(x + d * 1.6 + 1, 145 - lift, 6.8, 4.5, k.ink);
+  if (k.brute) {
+    const b = BRUTE_BEAR[k.unitLook];
+    const paw = (x: number, y: number, r = 10): void => {
+      p.oval(x, y, r, r * 0.62, b.shade, 2.8);
+      for (const ox of [-4.5, 0.5, 5.5]) p.line([[x + ox, y + 3], [x + ox + 3, y + 6.5]], 2.4, k.ink);
     };
-    p.line([[20, 92], [8, 84], [12, 72], [4, 66]], 7, k.ink); p.line([[20, 92], [9, 84], [12, 73]], 3, k.fur);
-    leg(38, -9); leg(56, -6, 3); leg(108, 8, 5); leg(94, 5);
-    // Raskas sotakarjun ruumis
-    p.within([[16, 96], [22, 76], [44, 65], [74, 63], [102, 52], [127, 56], [145, 73], [161, 88], [170, 96], [168, 110], [150, 115], [134, 119], [112, 127], [70, 129], [34, 124], [18, 112]], k.fur, 3.8, () => {
-      p.oval(70, 129, 62, 16, k.furDark);
-      for (let i = 0; i < 14; i++) { const X = 26 + i * 8; p.line([[X, 92 + (i % 3) * 8], [X + 4, 102 + (i % 3) * 8]], 2.2, k.furDark); }
-    }, 0.7, k.ink);
-    // Harjakset, korva, otsapanssari, silmä, kärsä ja kultarenkaiset syöksyhampaat
-    p.shape([[84, 62], [88, 46], [95, 54], [101, 40], [107, 50], [115, 38], [119, 51], [129, 45], [128, 62], [112, 66]], k.furDark, 2.8, k.ink, 0.1);
-    p.shape([[120, 64], [122, 48], [133, 60]], k.fur, 2.8, k.ink, 0.3);
-    p.shape([[104, 66], [126, 62], [140, 78], [126, 108], [102, 104], [98, 84]], k.steel, 3, k.ink, 0.3); // rautalapapanssari
-    for (const [rx, ry] of [[112, 74], [124, 72], [114, 94], [124, 92]] as [number, number][]) p.oval(rx, ry, 2.2, 2.2, k.gold, 1.4);
-    p.shape([[128, 66], [144, 72], [154, 86], [142, 86], [130, 76]], k.steel, 2.6, k.ink, 0.25); // otsasuoja
-    p.oval(143, 82, 3, 3.4, k.ink); p.line([[135, 74], [146, 77]], 3, k.ink);
-    p.oval(168, 101, 6.5, 9, k.leather, 3, k.ink, -0.2); p.oval(168, 98, 1.6, 2.2, k.ink); p.oval(168, 104, 1.6, 2.2, k.ink);
-    p.shape([[148, 109], [155, 92], [169, 80], [165, 97], [159, 110]], k.horn, 2.8, k.ink, 0.5);
-    p.shape([[138, 112], [143, 98], [153, 87], [150, 102], [147, 113]], k.horn, 2.8, k.ink, 0.5);
-    p.line([[153, 98], [161, 102]], 3.6, k.gold); // kultarengas syöksyhampaassa
-    // Komentajan satulaloimi kultareunalla
-    p.within([[44, 68], [94, 60], [100, 102], [90, 111], [78, 103], [68, 113], [56, 104], [46, 111]], k.main, 3.2, () => {
-      p.line([[45, 98], [72, 94], [100, 92]], 5.2, k.gold);
-    }, 0.15, k.ink);
 
-    // Ratsastaja (komentaja)
-    p.save(0.92, 16, -28, () => {
-      // Lyhyt viitta
-      p.shape([[44, 60], [28, 86], [24, 108], [46, 110], [74, 104], [74, 62]], k.dark, 3.2, k.ink, 0.4);
-      p.line([[27, 105], [46, 108], [72, 102]], 4.2, k.fur);
-      // Kohotettu komentajan miekka
-      p.shape([[94, 64], [99, 14], [104, 6], [108, 16], [102, 65]], k.steel, 2.8, k.ink, 0.05);
-      p.line([[86, 65], [108, 67]], 6, k.ink); p.line([[87, 65], [107, 67]], 2.8, k.gold); p.oval(96, 75, 4, 4, k.gold, 2.2);
-      p.line([[60, 96], [74, 110], [72, 126]], 13, k.ink); p.line([[60, 96], [74, 110], [72, 124]], 7.5, k.dark); p.oval(76, 127, 9, 5, k.mane, 2.6);
-      p.shape([[46, 64], [40, 100], [60, 106], [78, 98], [74, 64]], k.main, 3.4, k.ink, 0.35);
-      p.line([[48, 69], [73, 97]], 6.8, k.ink); p.line([[48, 69], [73, 97]], 3.8, k.gold); // komentajan nauha
-      fur(p, k, 60, 70, 23, 13);
-      head(p, k, 62, 46, 1.1); beard(p, k, 69, 55, 1.08);
-      p.shape([[58, 22], [53, 6], [60, -10], [71, -13], [68, -2], [76, 2], [70, 11], [73, 22]], k.main, 2.8, k.ink, 0.5); // töyhtö sarvien välissä
-      helmet(p, k, 62, 46, 1.1);
-      arm(p, k, [[70, 74], [83, 80], [95, 70]], 11, k.skin); hand(p, k, 96, 70, 6);
-    });
-  } else { // Noble: sotahevonen, komentajan tähtilippu ja kohotettu miekka
-    p.save(1.28, 0, -4, () => {
-      // Lippu satulan takana: kaukaa näkyvin komentajan merkki
-      rod(p, k, [38, 72], [29, -30], 3.2);
-      p.shape([[30, -27], [11, -25], [7, -8], [12, 12], [20, 4], [31, 11]], k.main, 2.6, k.ink, 0.15);
-      p.line([[11, -22], [30, -23]], 2.2, k.gold);
-      p.shape([[19, -17], [21, -11], [27, -11], [22.5, -7.5], [24, -1.5], [19, -5], [14, -1.5], [15.5, -7.5], [11, -11], [17, -11]], k.gold, 1.4, k.ink, 0);
-      p.oval(29, -32.5, 3.6, 3.6, k.gold, 2.1);
+    // Taemmat jalat (massiiviset karhunkäpälät)
+    p.line([[52, 108], [48, 128], [52, 144]], 21, k.ink);
+    p.line([[52, 108], [48, 128], [52, 142]], 14.5, b.shade);
+    paw(56, 145, 10);
+    p.line([[116, 98], [124, 123], [128, 143]], 21, k.ink);
+    p.line([[116, 98], [124, 123], [128, 141]], 14.5, b.shade);
+    paw(133, 144, 10.5);
 
-      horse(p, k);
-      // Komentajan loimi: joukkueen väri, kaksinkertainen kultareuna ja tähtimerkki
-      p.within([[24, 78], [36, 70], [60, 73], [82, 67], [92, 74], [98, 92], [92, 102], [84, 97], [75, 106], [65, 99], [54, 107], [44, 99], [34, 105], [26, 96]], k.main, 3, () => {
-        for (const x of [40, 60, 80]) p.line([[x, 72], [x - 3, 104]], 2, k.dark);
-        p.line([[22, 92], [34, 100], [44, 94], [54, 102], [65, 94], [75, 101], [84, 92], [94, 97], [100, 88]], 3.6, k.gold);
-        p.oval(46, 86, 4.5, 4.5, k.gold, 1.6);
-      }, 0.25, k.ink);
-      p.shape([[92, 46], [101, 33], [110, 39], [121, 55], [114, 56], [103, 47], [98, 56]], k.steel, 2.4, k.ink, 0.3);
-      p.line([[101, 35], [114, 51]], 2.2, k.gold); p.oval(110, 47, 1.8, 2.2, k.ink); // kullattu otsapanssari
-      p.shape([[101, 31], [96, 15], [83, 8], [91, 26]], k.main, 2.2, k.ink, 0.6);
+    // Lyhyt töpöhäntä
+    p.oval(18, 95, 8.5, 7.5, b.coat, 3.2);
 
-      // Ratsastaja (komentaja)
-      p.shape([[48, 45], [34, 65], [30, 84], [48, 86], [70, 80], [68, 45]], k.dark, 2.8, k.ink, 0.45);
-      p.line([[32, 82], [48, 84], [68, 78]], 3.4, k.gold); // viitan kultareuna
-      p.line([[60, 76], [69, 88], [66, 101]], 10.5, k.ink); p.line([[60, 76], [69, 88], [66, 99]], 6, k.steel); p.oval(69, 102, 7, 4, k.steel, 2.2);
-      p.shape([[48, 44], [43, 76], [60, 81], [74, 75], [70, 44]], k.main, 3, k.ink, 0.4); plate(p, k, 59, 89, 0.95);
-      p.line([[49, 49], [70, 73]], 5.5, k.ink); p.line([[49, 49], [70, 73]], 3.2, k.gold); // komentajan nauha
-      head(p, k, 60, 32, 0.92);
-      plume(p, k, 63, 12, 1.15, k.main); helmet(p, k, 60, 32, 0.9, true);
-      // Kohotettu komentajan miekka
-      p.shape([[81, 51], [89, 12], [94, 5], [96, 15], [87, 53]], k.steel, 2.4, k.ink, 0.05);
-      p.line([[74, 51], [93, 55]], 5, k.ink); p.line([[75, 51], [92, 55]], 2.4, k.gold); p.oval(82, 60, 3.4, 3.4, k.gold, 2);
-      p.shape([[68, 44], [80, 50], [75, 59], [64, 53]], k.gold, 2.2, k.ink, 0.3);
-      arm(p, k, [[64, 55], [71, 64], [81, 56]], 8.5, k.steel); hand(p, k, 82, 55, 4.6);
-    });
+    // Sotakarhun massiivinen ruumis, korkea hartiakyttyrä ja leveä karhunpää
+    p.within([
+      [18, 104], [22, 78], [40, 64], [70, 62], [94, 46], [118, 42], [138, 50],
+      [154, 60], [169, 71], [170, 88], [156, 96], [136, 98], [126, 120],
+      [98, 128], [56, 128], [26, 121],
+    ], b.coat, 3.8, () => {
+      p.oval(74, 130, 68, 19, b.shade);
+      p.oval(118, 112, 28, 18, b.shade);
+      // Tuuheaa karvoitusta ja rintaturkkia
+      for (const [fx, fy] of [[32, 86], [44, 98], [60, 106], [84, 98], [100, 72], [112, 86], [124, 68], [134, 88]] as Pt[]) {
+        p.line([[fx, fy], [fx - 5, fy + 10]], 2.5, b.shade);
+      }
+      // Leveä tylppä karhunkuono
+      p.oval(158, 80, 14.5, 12, b.muzzle);
+    }, 0.72, k.ink);
+
+    // Pyöreät karhunkorvat, tuima silmä, suuri musta kirsu ja irvistävä kita
+    p.oval(121, 47, 7.5, 7.5, b.coat, 3); p.oval(121, 47, 3.4, 3.4, b.shade);
+    p.oval(138, 51, 7, 7, b.coat, 3); p.oval(138, 51, 3, 3, b.shade);
+    p.oval(147, 67, 2.9, 3.2, k.ink);
+    p.line([[139, 60], [151, 63]], 3.2, k.ink); // tuima kulma
+    p.oval(169, 76, 5.2, 4.6, k.ink); // karhun kirsu
+    p.line([[150, 89], [164, 87]], 2.8, k.ink);
+    p.shape([[154, 88], [157, 96], [160, 88]], k.horn, 1.4, k.ink, 0); // torahammas
+
+    // Etummaiset jalat: tukeva takajalka ja karjuvasti kohotettu etukäpälä!
+    p.line([[35, 104], [33, 126], [30, 144]], 22, k.ink);
+    p.line([[35, 104], [33, 126], [30, 142]], 15.5, b.coat);
+    paw(35, 145, 10.5);
+
+    p.line([[104, 96], [124, 107], [142, 113]], 22, k.ink);
+    p.line([[104, 96], [124, 107], [140, 112]], 15.5, b.coat);
+    p.oval(147, 115, 11, 8, b.coat, 3, k.ink, 0.22);
+    for (const [cx, cy] of [[153, 110], [155, 115], [151, 120]] as Pt[]) p.line([[cx, cy], [cx + 6.5, cy + 4]], 2.8, k.ink);
+
+    // Kullattu sotakarhun hartia- ja otsapanssari
+    p.within([[98, 52], [125, 48], [137, 65], [125, 96], [98, 92], [91, 72]], k.steel, 3, () => {
+      p.line([[103, 54], [123, 52], [133, 67], [123, 92]], 4.2, k.gold);
+      p.line([[101, 64], [99, 86]], 3.6, k.shine);
+    }, 0.28, k.ink);
+    for (const [rx, ry] of [[106, 61], [120, 59], [106, 84], [118, 84]] as Pt[]) p.oval(rx, ry, 2.4, 2.4, k.gold, 1.4);
+    p.shape([[106, 48], [112, 35], [118, 48]], k.gold, 2.2, k.ink, 0.1); // kultainen olkapiikki
+    // Karhun kullattu otsasuoja
+    p.shape([[131, 53], [148, 57], [158, 69], [146, 68], [133, 61]], k.gold, 2.6, k.ink, 0.2);
+
+    // Komentajan satulaloimi joukkueen värissä ja paksulla kultareunalla (näkyy selvästi viitan alta!)
+    p.within([[40, 66], [96, 60], [102, 106], [90, 114], [78, 105], [64, 116], [52, 106], [40, 113]], k.main, 3.2, () => {
+      p.line([[40, 101], [68, 98], [101, 95]], 6.2, k.gold);
+      p.line([[42, 74], [95, 68]], 3, k.dark);
+    }, 0.16, k.ink);
+
+    // Leveä liehuva repaleinen karvaviitta (kaartuu korkeammalle taakse jättäen satulaloimen näkyviin)
+    p.shape([
+      [62, 42], [32, 48], [8, 64], [5, 90], [18, 95], [30, 87],
+      [44, 94], [58, 85], [74, 82], [84, 46],
+    ], k.dark, 3.4, k.ink, 0.35);
+    p.line([[9, 87], [22, 91], [38, 88], [56, 82]], 5.5, k.fur);
+
+    // Ratsastaja (Brute-sotapäällikkö)
+    // Kohotettu kullattu kaksoiskirves (reilu väli sarven ja terän välissä)
+    rod(p, k, [109, 76], [131, -24], 4.4);
+    p.oval(132, -27, 4.6, 4.6, k.gold, 2.2);
+    // Kaksoisterä
+    p.shape([
+      [127, -8], [110, -18], [104, -3], [109, 14], [125, 6],
+      [141, 16], [151, 0], [146, -17], [129, -8],
+    ], k.steel, 3, k.ink, 0.25);
+    p.line([[109, -12], [107, -2], [111, 9]], 2.2, k.shine);
+    p.line([[145, -11], [147, 0], [141, 11]], 2.2, k.shine);
+    p.oval(127, -1, 5.2, 5.2, k.gold, 2); // kultainen keskinapa
+
+    // Jalka ja saapas
+    p.line([[72, 72], [86, 86], [84, 104]], 13.5, k.ink);
+    p.line([[72, 72], [86, 86], [84, 102]], 8, k.dark);
+    p.oval(88, 105, 9, 5, k.mane, 2.6);
+
+    // Vartalo, kullattu ristivyö ja leveä turkiskaulus
+    p.shape([[58, 40], [52, 76], [74, 82], [92, 74], [88, 40]], k.main, 3.4, k.ink, 0.35);
+    p.line([[60, 44], [86, 73]], 7, k.ink); p.line([[60, 44], [86, 73]], 4, k.gold);
+    p.oval(75, 63, 5.5, 5, k.gold, 2.2);
+    fur(p, k, 74, 45, 25, 12);
+    // Kultareunainen olkasuoja
+    p.shape([[82, 40], [98, 46], [93, 58], [79, 51]], k.gold, 2.6, k.ink, 0.3);
+
+    // Pää, tuima katse, parta ja pääkallokruunukypärä kultasarvilla
+    head(p, k, 77, 23, 1.06);
+    p.line([[74, 19], [82, 21], [91, 18]], 2.8, k.ink);
+    beard(p, k, 84, 32, 1.08);
+    // Leveät kaarevat sarvet kultarenkain
+    horn(p, k, 58, 9, -1, 1.15); horn(p, k, 96, 8, 1, 1.15);
+    p.line([[51, 3], [56, 10]], 3.6, k.gold); p.line([[102, 2], [97, 9]], 3.6, k.gold);
+    // Luunvalkea petokallokypärä (korkea, selkeät silmäkuopat kultapannan yläpuolella)
+    p.shape([
+      [57, 18], [56, 0], [65, -12], [77, -15], [89, -12], [98, 0], [97, 18],
+      [88, 14], [77, 18], [66, 14],
+    ], k.horn, 3.2, k.ink, 0.45);
+    p.oval(71, 0, 3.5, 3, k.ink); p.oval(84, 0, 3.5, 3, k.ink); // kallon silmäkuopat
+    p.line([[77, 4], [77, 8]], 2.4, k.ink); // kallon nenäaukko
+    // Taottu kultainen kruunupanta kallon alareunassa
+    p.shape([[56, 18], [56, 10], [67, 13], [77, 6], [87, 13], [98, 10], [98, 18], [77, 21]], k.gold, 2.8, k.ink, 0.08);
+    p.oval(77, 13, 3.4, 3.4, b.gem, 1.8);
+
+    // Käsi kohottamassa kaksoiskirvestä
+    arm(p, k, [[85, 51], [102, 54], [116, 40]], 11, k.skin);
+    hand(p, k, 117, 39, 6);
+    return;
   }
+
+  // Noble: pystyyn nouseva valkoinen sotahevonen, kultapanssari, leveä kuninkaallinen viitta ja siipikruunukypärä
+  const s = NOBLE_STEED[k.unitLook];
+  const leg = (pts: Pt[], hoof: Pt, color: string): void => {
+    p.line(pts, 12.5, k.ink); p.line(pts, 7, color);
+    p.oval(hoof[0], hoof[1], 5.5, 4.2, k.ink);
+    p.line([[hoof[0] - 3, hoof[1] - 2], [hoof[0] + 3, hoof[1] - 2]], 2.2, k.gold);
+  };
+
+  // Pitkä liehuva kultakerman värinen häntä (näkyy uljaasti viitan alta)
+  p.shape([[38, 96], [22, 98], [8, 114], [14, 134], [25, 124], [34, 116], [42, 104]], s.mane, 3, k.ink, 0.78);
+  p.line([[32, 102], [19, 112], [16, 126]], 1.8, k.ink);
+
+  // Taemmat jalat (takajalka tukevasti maassa, taaempi etujalka kohotettuna)
+  leg([[54, 108], [44, 126], [48, 145]], [50, 146], s.shade);
+  leg([[118, 88], [138, 96], [146, 112]], [148, 114], s.shade);
+
+  // Pystyyn nouseva, uljas valkoinen sotahevonen (korkea rinta ja kaareva kaula)
+  p.within([
+    [34, 96], [44, 82], [72, 82], [98, 72], [110, 46], [122, 28], [138, 24],
+    [148, 32], [164, 50], [160, 61], [142, 56], [136, 74], [128, 98],
+    [102, 114], [68, 116], [42, 114],
+  ], s.coat, 3.6, () => {
+    p.oval(78, 116, 52, 14, s.shade);
+    p.oval(122, 94, 22, 16, s.shade);
+    p.line([[118, 48], [122, 70]], 4, k.shine);
+  }, 0.72, k.ink);
+
+  // Uljas kultakerman harja ja pystyt korvat
+  p.shape([[110, 66], [100, 50], [106, 32], [120, 18], [126, 28], [118, 44], [120, 58]], s.mane, 2.8, k.ink, 0.65);
+  p.shape([[128, 26], [131, 13], [139, 25]], s.coat, 2.5, k.ink, 0.15);
+
+  // Etummaiset jalat: vahva tukijalka keskellä ja sankariasentoon kohotettu etujalka!
+  leg([[66, 108], [62, 127], [70, 146]], [73, 146], s.coat);
+  leg([[110, 92], [136, 82], [150, 98]], [153, 100], s.coat);
+
+  // Hevosen kultainen rintapanssari (peytral) ja kultainen otsapanssari
+  p.within([[102, 72], [128, 62], [138, 78], [130, 102], [106, 104], [98, 88]], k.gold, 3, () => {
+    p.line([[108, 72], [122, 68], [130, 82]], 4, k.shine);
+    p.line([[102, 92], [118, 96], [132, 88]], 3.2, k.main);
+  }, 0.35, k.ink);
+  p.shape([[130, 32], [142, 22], [152, 30], [162, 49], [152, 50], [141, 38], [135, 46]], k.gold, 2.6, k.ink, 0.25);
+  p.shape([[141, 23], [148, 9], [151, 25]], k.gold, 2.2, k.ink, 0.1); // otsapanssarin kultakärki
+  p.oval(148, 41, 2.2, 2.6, k.ink); p.line([[152, 57], [160, 54]], 2, k.ink); // silmä ja suu
+  p.line([[148, 52], [128, 58], [108, 62]], 2.4, k.gold); // kultaiset ohjakset
+
+  // Kuninkaallinen pitkä loimi: joukkueen väri, kulta- ja valkoreuna sekä tähtimerkki
+  p.within([
+    [32, 90], [46, 78], [72, 80], [100, 72], [108, 88], [104, 114],
+    [92, 122], [80, 114], [68, 124], [54, 115], [42, 122], [32, 110],
+  ], k.main, 3.2, () => {
+    for (const x of [52, 74, 94]) p.line([[x, 80], [x - 4, 118]], 2.2, k.dark);
+    p.line([[30, 106], [42, 114], [54, 108], [68, 116], [80, 108], [92, 115], [106, 106]], 4.4, k.gold);
+    p.line([[30, 112], [42, 119], [54, 113], [68, 121], [80, 113], [92, 120], [106, 111]], 2.8, s.wing);
+    p.shape([[58, 88], [60, 94], [66, 95], [61, 98], [62, 104], [58, 100], [54, 104], [55, 98], [50, 95], [56, 94]], k.gold, 1.3, k.ink, 0);
+  }, 0.25, k.ink);
+
+  // Leveä liehuva kuninkaallinen viitta (jättää häntää ja loimen reunaa näkyviin!)
+  p.shape([
+    [66, 46], [36, 56], [10, 78], [14, 102], [40, 106], [66, 98], [86, 92], [88, 46],
+  ], k.dark, 3.4, k.ink, 0.48);
+  p.line([[14, 98], [40, 102], [66, 95], [82, 90]], 5, s.wing);
+  p.line([[16, 93], [42, 97], [67, 90]], 2.6, k.gold);
+
+  // Ratsastaja (Noble-komentaja kultahaarniskassa)
+  p.line([[76, 82], [88, 95], [84, 112]], 12, k.ink);
+  p.line([[76, 82], [88, 95], [84, 110]], 6.8, k.gold);
+  p.oval(88, 113, 8, 4.5, k.gold, 2.4);
+
+  // Tunika ja kiillotettu KULTAINEN rintahaarniska
+  p.shape([[64, 44], [58, 82], [78, 88], [96, 81], [92, 44]], k.main, 3.2, k.ink, 0.35);
+  p.within([[65, 46], [63, 68], [79, 76], [94, 68], [92, 46]], k.gold, 3, () => {
+    p.line([[71, 48], [70, 66]], 4.5, k.shine);
+    p.line([[79, 48], [79, 74]], 3, k.main);
+  }, 0.3, k.ink);
+  p.shape([[62, 46], [72, 40], [88, 40], [96, 46], [79, 56]], k.gold, 2.6, k.ink, 0.35);
+
+  // Pää ja siipikruunukypärä
+  head(p, k, 82, 28, 1.02);
+  p.shape([[69, 34], [78, 38], [90, 37], [96, 34], [93, 43], [82, 47], [72, 42]], k.mane, 2.2, k.ink, 0.6);
+  // Kypärän suuri valkoinen/kullattu siipi taaksepäin
+  p.shape([
+    [72, 20], [54, 4], [36, -6], [46, 8], [34, 10], [48, 17], [40, 22], [58, 24], [72, 26],
+  ], s.wing, 2.8, k.ink, 0.45);
+  p.line([[66, 20], [48, 8]], 1.8, k.gold);
+  p.line([[64, 22], [48, 16]], 1.8, k.gold);
+  // Kultainen kypärä + kolmikärkinen kruunu huipulla
+  p.within([[62, 30], [61, 16], [69, 4], [82, 0], [95, 5], [101, 17], [99, 23], [83, 20], [74, 27]], k.gold, 3, () => {
+    p.line([[70, 9], [67, 21]], 4.2, k.shine);
+  }, 0.5, k.ink);
+  p.shape([[67, 9], [65, -6], [75, 2], [82, -12], [89, 2], [99, -5], [97, 9], [82, 12]], k.gold, 2.6, k.ink, 0.08);
+  p.oval(82, -10, 3.2, 3.2, s.gem, 1.8);
+
+  // Kohotettu komentajan miekka etuviistoon ylös
+  p.shape([[110, 34], [126, -16], [134, -25], [135, -12], [117, 37]], k.steel, 2.8, k.ink, 0.05);
+  p.line([[116, 26], [129, -14]], 2.2, k.shine);
+  p.line([[102, 34], [126, 41]], 6, k.ink); p.line([[103, 34], [125, 41]], 3.2, k.gold);
+  p.oval(110, 44, 4.2, 4.2, k.gold, 2.2);
+
+  // Kultapanssaroitu olkapää ja käsi
+  p.shape([[86, 45], [102, 50], [97, 61], [83, 55]], k.gold, 2.6, k.ink, 0.3);
+  arm(p, k, [[88, 56], [100, 56], [111, 40]], 10, k.gold);
+  hand(p, k, 112, 39, 5.2);
 }
 
 // ---- Katapultti ---- (laatikko 192 x 168, maa kohdassa 96, 152)
@@ -496,6 +652,6 @@ export function drawTroop(c: Ctx, kind: Troop, faction: Faction, look: UnitLook,
   const k = kit(look, faction);
   if (kind === 'burrowed') { c.save(); c.translate(4, 5); c.scale(0.94, 0.94); outline(c, k); c.restore(); }
   haloed(c, look, (f) => {
-    f.translate(kind === 'minicommander' ? 13 : 4, 5 + dy); TROOPS[kind](new Pen(f, 330, k.ink, 0.7), k);
+    f.translate(4, 5 + dy); TROOPS[kind](new Pen(f, 330, k.ink, 0.7), k);
   }, 0.94);
 }
