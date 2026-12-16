@@ -28,7 +28,7 @@ describe('Futuristic tech (radiokeskus)', () => {
       id: far.id, kind: 'swordsman', x: farPos.x, y: farPos.y, px: farPos.x, py: farPos.y, hp: far.hp,
       state: 'idle', stance: 'fireAtWill', fight: false, returnHome: false, burrowed: false, job: null, carrying: null, followId: 0,
       mana: 0, veilUntil: 0, cloakUntil: 0, looks: null, thrall: false, busy: false, live: false, seenAt: 0, missing: false,
-      primary: false, lost: false, route: [], trip: null, queue: [], litX: -99, litY: -99,
+      missingAt: 0, returnDueAt: 0, primary: false, lost: false, route: [], trip: null, queue: [], litX: -99, litY: -99,
     });
     stepScenario(s);
 

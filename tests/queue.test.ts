@@ -102,13 +102,12 @@ describe('käskyjono lähellä', () => {
     expect(gap(u, a.me.base)).toBeLessThan(6);
   });
 
-  it('väärän kartan takia pysähtynyt pitää loput vaiheet, kunnes saa uuden käskyn', () => {
+  it('väärän kartan takia pysähtynyt komentaja pitää loput vaiheet, kunnes saa uuden käskyn', () => {
     const build = (): { a: Arena; u: Unit } => {
       const a = arena('true', river, (c) => { for (const t of FAKE) c[t] = T.BRIDGE; });
-      const u = a.put(0, 'swordsman', 25.5, 15.5);
+      const u = a.put(0, 'minicommander', 25.5, 15.5);
       a.command({ unitIds: [u.id], points: [p(60.5, 15.5)], then: [move(30.5, 20.5), move(30.5, 25.5)] });
       a.until(() => u.blocked);
-      a.me.king.x = a.me.king.post.x = 30.5; // kuningas tulee katsomaan
       a.run(100);
       return { a, u };
     };
@@ -126,6 +125,22 @@ describe('käskyjono lähellä', () => {
     two.a.command({ unitIds: [two.u.id], points: [p(25.5, 25.5)] });
     expect(two.a.own(two.u)!.queue).toEqual([]);
     expect(two.u.active!.points[0]).toEqual(p(25.5, 25.5));
+  });
+
+  it('väärälle sillalle törmännyt tavallinen joukko tyhjentää jonon ja palaa kotiin', () => {
+    const a = arena('true', river, (c) => { for (const t of FAKE) c[t] = T.BRIDGE; });
+    const u = a.put(0, 'swordsman', 25.5, 15.5);
+    a.command({ unitIds: [u.id], points: [p(60.5, 15.5)], then: [move(30.5, 20.5), move(30.5, 25.5)] });
+    a.until(() => u.active?.home === true, 1200);
+    expect(u.blocked).toBe(false);
+    expect(u.queue).toEqual([]);
+    expect(u.current).toBeNull();
+    expect(u.x).toBeLessThan(40);
+    a.until(() => !u.active, 2400);
+    expect(u.blocked).toBe(false);
+    expect(u.queue).toEqual([]);
+    expect(gap(u, a.me.base)).toBeLessThan(7);
+    expect(a.own(u)).toMatchObject({ live: true, state: 'idle', queue: [] });
   });
 });
 

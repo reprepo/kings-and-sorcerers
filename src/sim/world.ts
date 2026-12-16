@@ -112,7 +112,7 @@ export interface RouteLeg { seq: number; chart: Uint8Array; points: Vec[] }
 export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: RouteLeg[]; leads: Vec[] | null }
 /** Mitä lähetti näki joukosta käskyn antaessaan. */
 export interface Report {
-  unitId: number; x: number; y: number; hp: number;
+  unitId: number; kind: UnitKind; x: number; y: number; hp: number;
   before: UnitState; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; burrowed: boolean;
   job: Job | null; carrying: Gather['kind'] | null;
   followId: number;

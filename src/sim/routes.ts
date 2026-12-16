@@ -235,7 +235,7 @@ function lineOf(w: World, b: Belief, g: Ghost): Line | null {
     if (!u || (!u.active && !(u.current && u.queue.length > 0))) return null;
     const a = u.active, s = u.current;
     const now: Part = {
-      id: s?.id ?? `h${a!.seq}`, kind: a?.kind ?? 'move', way: wayOf(u), map: u.claimed, points: a ? a.points.slice(a.leg) : [], dest: a?.dest ?? u,
+      id: s?.id ?? `h${a!.seq}`, kind: a?.kind ?? 'move', way: wayOf(u), map: u.active?.home ? u.nav : u.claimed, points: a ? a.points.slice(a.leg) : [], dest: a?.dest ?? u,
       stop: s ? stopOf(s) : { at: vec(a!.dest), kind: 'move' },
     };
     return { parts: [now, ...u.queue.map((q) => partOf(q, g))], from: g, confirmed: true };

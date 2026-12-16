@@ -3,14 +3,14 @@
 import { formatLogMsg, type LogMsg } from '../i18n';
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { emptyChart, mergeChart } from './chart';
-import { buildingLight, commandRadius, unitSight } from './climate';
-import { BUILDINGS, MINE_WORKERS, SPELLS, TRAINING, isBuildingUpgrade, satisfiesBuilding } from './data';
+import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
+import { BUILDINGS, MINE_WORKERS, MUD_SPEED_MUL, SPELLS, TRAINING, isBuildingUpgrade, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, startCourier } from './messengers';
 import { halt } from './movement';
-import { findPath } from './path';
+import { findPath, type Way } from './path';
 import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
@@ -19,10 +19,10 @@ import {
   type PlayerId, type QueueStep, type Resources, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
-import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches } from './units';
+import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, dist, jobOf, maxHpOf, vec, veiled, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, dist, jobOf, maxHpOf, tileOf, vec, veiled, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -34,6 +34,7 @@ const NEAR_BASE = 14;
 const WALL_MAX = 200;         // muuriruutuja yhdessä käskyssä
 const LATE_FACTOR = 1.5;      // lähetin matka-arvion vara
 const LATE_EXTRA = 20 * TPS;
+export const MISSING_EXPIRE_TICKS = 60 * TPS;
 
 /** Oma yksikkö sellaisena kuin pelaaja sen tuntee. */
 export interface Ghost {
@@ -46,6 +47,8 @@ export interface Ghost {
   thrall: boolean;    // vihollisen yksikkö pelaajan hallinnassa. Oman yksikön hallinnasta haamu ei tiedä mitään
   busy: boolean;      // viestinviejä on käskymatkalla tai noutamassa käskyä
   live: boolean; seenAt: number; missing: boolean;
+  missingAt: number;   // askel, jolloin joukko merkittiin kadonneeksi, 0 = ei kadoksissa
+  returnDueAt: number; // askel, jolloin kotiin palaavan joukon pitäisi viimeistään palata, 0 = ei odoteta
   primary: boolean;   // yhteydessä kuninkaan tai rakennuksen kautta: valaisee itse ympäristönsä
   lost: boolean;      // lähetti ei löytänyt joukkoa tai jäi itse sille tielle: ruokaa ei enää varata. Pelkkä missing ei riitä
   route: RouteLeg[];  // minne joukon pitäisi olla matkalla viimeisen tiedon jälkeen
@@ -122,7 +125,7 @@ export function say(w: World, b: Belief, msg: LogMsg, tone: LogEntry['tone'], at
 }
 
 export function addGhost(b: Belief, u: Unit, live: boolean, tick: number): Ghost {
-  const g: Ghost = { ...looksNow(b, u), id: u.id, kind: u.kind, live, seenAt: tick, missing: false, primary: false, lost: false, route: [], trip: null, queue: [], litX: -99, litY: -99 };
+  const g: Ghost = { ...looksNow(b, u), id: u.id, kind: u.kind, live, seenAt: tick, missing: false, missingAt: 0, returnDueAt: 0, primary: false, lost: false, route: [], trip: null, queue: [], litX: -99, litY: -99 };
   b.ghosts.set(u.id, g);
   return g;
 }
@@ -341,6 +344,9 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void
       if (last.gather) end.points.push(...workRound(w, b.me, last.gather, last.dest));
       else if (order.returnHome ?? g.returnHome) end.points.push(homePoint(w, b.me, last.dest, order.from));
       g.route.push(...legs);
+      if (!g.missing && (order.returnHome ?? g.returnHome) && g.returnDueAt > 0) {
+        g.returnDueAt = Math.max(g.returnDueAt, w.tick + estimateReturnTicks(w, b, g));
+      }
     }
   }
 
@@ -579,6 +585,7 @@ export function seeWorld(w: World, b: Belief): void {
   hearNews(w, b);
   seeMines(w, b);
   noticeLate(w, b);
+  checkMissing(w, b);
   syncHoldings(w, b);
 }
 
@@ -739,7 +746,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     }
     Object.assign(g, looksNow(b, u));
     if (g.thrall && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
-    g.live = true; g.seenAt = w.tick; g.missing = false; g.lost = false; g.primary = primary;
+    g.live = true; g.seenAt = w.tick; g.missing = false; g.missingAt = 0; g.returnDueAt = 0; g.lost = false; g.primary = primary;
     g.queue = knownAs(b, u).queue;
     if (g.state === 'blocked' && !b.toldBlocked.has(u.blockedAt)) {
       b.toldBlocked.add(u.blockedAt);
@@ -760,9 +767,9 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.route = u ? aheadOf(w, u) : [];
     g.queue = g.queue.slice();
     g.trip = u ? tripOf(w, u, g) : null;
+    const returning = Boolean(u?.active?.home) || (g.returnHome && !u?.gather && (g.route.length > 0 || g.trip !== null || g.queue.length > 0));
+    g.returnDueAt = returning ? w.tick + estimateReturnTicks(w, b, g) : 0;
   }
-  // Haamun paikka on valossa, mutta joukko ei ole siinä: pelaaja näkee, että paikka on tyhjä.
-  for (const g of b.ghosts.values()) if (!g.live && !g.missing && isLit(b, g)) g.missing = true;
 }
 
 /** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona. */
@@ -1068,6 +1075,77 @@ function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route
   return Math.ceil(((length + back) / STATS.messenger.speed) * LATE_FACTOR) + LATE_EXTRA;
 }
 
+/** Matkan pituus pelaajan kartalla kulkutavan ja mudan mukaan (mudassa askel kestää kauemmin). */
+function knownTravelDistance(chart: Uint8Array, way: Way, a: Vec, b: Vec, mud: Uint8Array | null): number {
+  const direct = dist(a, b);
+  const N = mapSizeOf(chart);
+  if (direct < 4) return direct * (mud && mud[tileOf(a, N)] ? 1 / MUD_SPEED_MUL : 1);
+  let sum = 0, prev = -1;
+  for (const t of findPath(chart, a, b, way, mud)) {
+    const step = prev >= 0 && t % N !== prev % N && Math.floor(t / N) !== Math.floor(prev / N) ? Math.SQRT2 : 1;
+    sum += step * (mud && mud[t] ? 1 / MUD_SPEED_MUL : 1);
+    prev = t;
+  }
+  return Math.max(sum, direct);
+}
+
+/** Arvioi askelina, milloin kotiin palaavan joukon pitäisi viimeistään olla takaisin. Perustuu vain pelaajan tietoon. */
+function estimateReturnTicks(w: World, b: Belief, g: Ghost): number {
+  const way = wayOf(g);
+  const mud = mudForWay(w, way);
+  const legs: RouteLeg[] = g.route.length > 0
+    ? g.route
+    : g.returnHome || g.trip?.id.startsWith('h')
+      ? [{ seq: 0, chart: planningMap(b), points: [homePoint(w, b.me, g, g)] }]
+      : [];
+  if (legs.length === 0) return 0;
+
+  let at: Vec = g;
+  let travelTicks = 0;
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i];
+    let legSpeed = speedOf(g);
+    const isHomeLeg = (g.trip?.id.startsWith('h') && i === 0) || (i === legs.length - 1 && g.returnHome && g.route.length > 1);
+    if (leg.seq > 0 && !isHomeLeg) {
+      for (const o of b.ghosts.values()) {
+        if (o.route.some((r) => r.seq === leg.seq)) legSpeed = Math.min(legSpeed, speedOf(o));
+      }
+    }
+    for (const p of leg.points) {
+      travelTicks += knownTravelDistance(leg.chart, way, at, p, mud) / legSpeed;
+      at = p;
+    }
+  }
+  if (g.trip?.build) travelTicks += BUILDINGS[g.trip.build.kind].seconds * TPS * g.trip.build.tiles.length;
+  for (const s of g.queue) {
+    if (s.kind === 'build' && s.site) travelTicks += BUILDINGS[s.site.kind].seconds * TPS * (s.tiles?.length ?? 1);
+  }
+  return Math.ceil(travelTicks * LATE_FACTOR) + LATE_EXTRA;
+}
+
+/** Merkitsee myöhässä olevat kotiin palaavat joukot kadonneiksi ja poistaa liian kauan kadoksissa olleet. */
+function checkMissing(w: World, b: Belief): void {
+  const expired: Ghost[] = [];
+  for (const g of b.ghosts.values()) {
+    if (g.live) continue;
+    if (!g.missing && g.returnDueAt > 0 && w.tick >= g.returnDueAt) {
+      g.missing = true;
+      g.missingAt = w.tick;
+      g.returnDueAt = 0;
+    }
+    if (g.missing && g.missingAt > 0 && w.tick - g.missingAt > MISSING_EXPIRE_TICKS) {
+      expired.push(g);
+    }
+  }
+  for (const g of expired) {
+    b.ghosts.delete(g.id);
+    dropPending(b, g.id, () => true);
+    if (g.kind !== 'commander') {
+      say(w, b, { k: 'unitPresumedDead', kind: g.kind, machine: MACHINES.has(g.kind) }, 'bad', g);
+    }
+  }
+}
+
 /** Kertoo kerran jokaisesta lähetistä, joka ei ole palannut ajoissa. Ei erota kuollutta myöhästyneestä. */
 function noticeLate(w: World, b: Belief): void {
   const late = b.expected.filter((e) => w.tick >= e.dueAt);
@@ -1092,17 +1170,31 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
   b.expected = b.expected.filter((e) => e.courierId !== courier.id);
 
   for (const r of c.reports) {
-    const g = b.ghosts.get(r.unitId);
+    let g = b.ghosts.get(r.unitId);
     dropPending(b, r.unitId, (o) => o.seq === seq);
-    if (!g || g.live || r.tick < g.seenAt) continue;
-    g.x = g.px = r.x; g.y = g.py = r.y;
-    g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.burrowed = r.burrowed; g.job = r.job; g.carrying = r.carrying;
-    g.followId = r.followId;
-    g.mana = r.mana; g.veilUntil = r.veilUntil; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
-    g.seenAt = r.tick; g.missing = false; g.lost = false;
-    g.trip = r.trip; g.queue = r.queue;
-    const later = g.route.filter((leg) => leg.seq > seq);
-    g.route = [...r.ahead, ...later];
+    if (!g) {
+      g = {
+        id: r.unitId, kind: r.kind, x: r.x, y: r.y, px: r.x, py: r.y,
+        hp: r.hp, state: r.state, stance: r.stance, fight: r.fight, returnHome: r.returnHome, burrowed: r.burrowed,
+        job: r.job, carrying: r.carrying, followId: r.followId,
+        mana: r.mana, veilUntil: r.veilUntil, cloakUntil: r.cloakUntil, looks: r.looks,
+        thrall: false, busy: false, live: false, seenAt: r.tick, missing: false, missingAt: 0, returnDueAt: 0,
+        primary: false, lost: false, route: [...r.ahead], trip: r.trip, queue: r.queue, litX: -99, litY: -99,
+      };
+      b.ghosts.set(r.unitId, g);
+    } else {
+      if (g.live || r.tick < g.seenAt) continue;
+      g.x = g.px = r.x; g.y = g.py = r.y;
+      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.burrowed = r.burrowed; g.job = r.job; g.carrying = r.carrying;
+      g.followId = r.followId;
+      g.mana = r.mana; g.veilUntil = r.veilUntil; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
+      g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
+      g.trip = r.trip; g.queue = r.queue;
+      const later = g.route.filter((leg) => leg.seq > seq);
+      g.route = [...r.ahead, ...later];
+    }
+    const returning = Boolean(g.trip?.id.startsWith('h')) || (g.returnHome && g.job !== 'gold' && g.job !== 'wood' && (g.route.length > 0 || g.trip !== null || g.queue.length > 0));
+    g.returnDueAt = returning ? r.tick + estimateReturnTicks(w, b, g) : 0;
   }
 
   let lost = 0;
@@ -1111,7 +1203,8 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     const g = b.ghosts.get(id);
     dropPending(b, id, (o) => o.seq === seq);
     if (!g || g.live || g.seenAt > c.sentAt) continue;
-    g.missing = true; g.lost = true;
+    if (!g.missing) g.missingAt = w.tick;
+    g.missing = true; g.lost = true; g.returnDueAt = 0;
     g.trip = null; g.queue = []; // koko reitti on katsottu, eikä joukkoa ollut siellä
     lost++;
     lostAt ??= g;

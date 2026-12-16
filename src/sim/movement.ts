@@ -4,7 +4,7 @@ import { effectiveSpeed, mudForWay, unitSight } from './climate';
 import { homeSpot, isHome } from './places';
 import { findPath, lineClear, openTo, searchCost } from './path';
 import { MAP_SIZE, T, TPS, idx, inMap, passable, type PlayerId, type Vec } from './types';
-import { STATS, layerOf, trustsMap, wayOf } from './units';
+import { STATS, isChief, layerOf, trustsMap, wayOf } from './units';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
 const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
@@ -121,7 +121,7 @@ function ensurePlanMap(n2: number): Uint8Array {
 const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 const knownBlocked = (u: Unit, t: number): boolean => !openTo(wayOf(u), u.nav[t]);
 /** Taistelujoukko ja komentajat luottavat karttaan, muut omiin silmiinsä. Lentävä ei tarvitse karttaa. */
-const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && !knowsGround(w, u);
+const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && !knowsGround(w, u) && !u.active?.home;
 
 /** Päivittää yksikön tiedon lähiympäristöstä ja tarkistaa, onko loppureitti yhä auki. */
 export function lookAround(w: World, u: Unit): void {
@@ -334,14 +334,14 @@ export function followOrder(w: World, u: Unit): void {
     w.plans += searchCost() + 200; // lyhytkin haku maksaa jotain
   }
   if (!follow(w, u)) return;
-  if (u.cut) { block(u); return; }
+  if (u.cut) { block(w, u); return; }
   if (!last) { a.leg++; return; }
   if (a.ground) {
     const weapon = STATS[u.kind].weapon, d = dist(u, a.center);
     if (weapon && d <= weapon.range && d >= weapon.minRange) { a.onsite = true; halt(u); return; }
-    if (weapon && d > weapon.range) { block(u); return; }
+    if (weapon && d > weapon.range) { block(w, u); return; }
   }
-  if (u.partial && trustsMap(u.kind) && dist(u, goal) > 4) { block(u); return; }
+  if (u.partial && (trustsMap(u.kind) || (!u.build && !u.gather)) && dist(u, goal) > 4) { block(w, u); return; }
   // Hyökkäys- ja fight-käsky päättyvät vasta, kun alueella ei enää ole ketään: kohteen nähnyt yksikkö ei tule tänne.
   if (a.kind === 'attack' || u.current?.fight) {
     a.onsite = true;
@@ -366,7 +366,29 @@ export function goHome(w: World, u: Unit): void {
   };
 }
 
-function block(u: Unit): void {
+function block(w: World, u: Unit): void {
+  const a = u.active!;
+  if (!isChief(u.kind) && !a.home) {
+    const from = u.current?.from ?? a.from;
+    const seq = a.seq;
+    u.blocked = false; u.blockedAhead = null;
+    u.build = null; u.spot = null;
+    u.current = null; u.queue = [];
+    u.active = null;
+    if (u.autoDig) { u.autoDig = false; u.wantBurrow = false; }
+    u.finished = { seq, from };
+    halt(u);
+    if (!isHome(w, u, from)) {
+      const spot = homeSpot(w, u, from);
+      u.active = {
+        seq, kind: 'move', points: [spot], leg: 0, strength: 1, center: vec(spot), dest: vec(spot),
+        home: true, from: vec(from), onsite: false, arrivedAt: 0, targetId: 0,
+      };
+    } else {
+      u.post = vec(u);
+    }
+    return;
+  }
   u.blocked = true;
   u.build = null; u.spot = null;
   u.blockedAt = u.current?.id ?? '';

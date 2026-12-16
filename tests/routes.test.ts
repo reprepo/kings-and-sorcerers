@@ -228,8 +228,9 @@ describe('voimassa olevat reitit', () => {
   });
 
   it('kaukana pysähtynyt, kuollut tai perille päässyt joukko ei muuta reittiä', () => {
+    const bridged = (t: Uint8Array): void => { river(t); lie(t); };
     const make = (): { a: Arena; us: Unit[] } => {
-      const a = arena('true', river, lie);
+      const a = arena('true', bridged);
       const us = squad(a, 6);
       a.command({ unitIds: ids(us), points: [beyond] });
       a.until(() => us.every((u) => !a.own(u)!.live));
@@ -245,7 +246,7 @@ describe('voimassa olevat reitit', () => {
       halted.a.run(1); dead.a.run(1);
       expect(dead.a.view()).toEqual(halted.a.view());
     }
-    expect(halted.us.every((u) => u.blocked)).toBe(true);
+    expect(halted.us.every((u) => !u.active && gap(u, beyond) < 4)).toBe(true);
     expect(halted.a.view().routes).toEqual(was);
     halted.a.put(0, 'messenger', halted.a.me.king.x, halted.a.me.king.y);
     halted.a.command({ unitIds: ids(halted.us), kind: 'none' });
