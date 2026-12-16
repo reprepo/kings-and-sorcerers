@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Stance, Strength } from '../src/sim/types';
-import type { Unit } from '../src/sim/world';
+import { TPS, type Stance, type Strength, type UnitKind } from '../src/sim/types';
+import { STATS } from '../src/sim/units';
+import { maxHpOf, type Unit } from '../src/sim/world';
 import { arena, gap, type Arena } from './arena';
 
 /** Antaa käskyn suoraan, vaikka joukko on kaukana: lähetit testataan muualla. */
@@ -207,5 +208,192 @@ describe('hyökkäys alueelle ja seis', () => {
     expect(king.hp).toBeCloseTo(120, 0);
     a.run(20 * 300);
     expect(king.hp).toBe(500);
+  });
+});
+
+describe('passiivinen parantuminen', () => {
+  it('elävät joukot paranevat 10 s taistelun jälkeen 1 % maxHP/s (puolen kertoimilla) ja kuningas 2 HP/s', () => {
+    const a = arena('true', undefined, undefined, { faction: 'brute', seasons: false, dayNight: false });
+    const kinds: UnitKind[] = ['swordsman', 'archer', 'worker', 'minicommander', 'giant'];
+    const units = kinds.map((k, i) => a.put(0, k, 20.5 + i * 2, 20.5));
+    const king = a.me.king;
+
+    // Tarkistetaan että brute-puolen kerroin nostaa maxHP:n perusarvosta.
+    expect(maxHpOf(a.w, units[0]!)).toBeGreaterThan(STATS.swordsman.hp);
+
+    const startHp = new Map<Unit, number>();
+    for (const u of [...units, king]) {
+      const hp = Math.floor(maxHpOf(a.w, u) * 0.5);
+      u.hp = hp;
+      u.attackedAt = a.w.tick;
+      startHp.set(u, hp);
+    }
+
+    // 10 sekunnin odotusaikana kukaan ei parane vielä.
+    a.run(10 * TPS);
+    for (const u of [...units, king]) {
+      expect(u.hp).toBe(startHp.get(u));
+    }
+
+    // Seuraavien 10 sekunnin aikana elävät joukot paranevat 10 % maxHP:stä (1 %/s) ja kuningas 20 HP (2 HP/s).
+    a.run(10 * TPS);
+    for (const u of units) {
+      const maxHp = maxHpOf(a.w, u);
+      expect(u.hp).toBeCloseTo(startHp.get(u)! + maxHp * 0.1, 2);
+    }
+    expect(king.hp).toBeCloseTo(startHp.get(king)! + 20, 2);
+
+    // Täydentyy täsmälleen kunkin maxHpOf-arvoon eikä yli.
+    a.run(200 * TPS);
+    for (const u of [...units, king]) {
+      expect(u.hp).toBe(maxHpOf(a.w, u));
+    }
+  });
+
+  it('hyökkääminen ja hyökkäysloitsut nollaavat 10 s ajastimen, aktiivinen kohde keskeyttää parantumisen, mutta veil ja cloak eivät nollaa sitä', () => {
+    // 1. Ampuminen (foughtAt) nollaa 10 s ajastimen, vaikka joukkoon ei osuta.
+    const a1 = arena('true', undefined, undefined, { seasons: false, dayNight: false });
+    const archer = a1.put(0, 'archer', 20.5, 20.5);
+    archer.hp = 35;
+    archer.attackedAt = -1e9;
+    archer.foughtAt = -1e9;
+    const foe1 = passive(a1, 24.5, 20.5);
+    foe1.hp = 5; // kuolee ensimmäiseen nuoleen lyömättä takaisin
+    a1.until(() => foe1.dead, 100);
+    expect(archer.attackedAt).toBeLessThan(0);
+    expect(archer.foughtAt).toBeGreaterThan(0);
+
+    const hpAfterShot = archer.hp;
+    const shotTick = archer.foughtAt;
+    a1.run(shotTick + 10 * TPS - a1.w.tick);
+    expect(archer.hp).toBe(hpAfterShot);
+    a1.run(5 * TPS);
+    expect(archer.hp).toBeCloseTo(hpAfterShot + maxHpOf(a1.w, archer) * 0.05, 2);
+
+    // 2. Aktiivinen kohde (target !== 0 ja siege !== 0) keskeyttää parantumisen vaikka ajastin olisi täynnä.
+    const a2 = arena('true', undefined, undefined, { seasons: false, dayNight: false });
+    const fighter = a2.put(0, 'swordsman', 40.5, 40.5);
+    passive(a2, 46.5, 40.5);
+    a2.until(() => fighter.target !== 0, 20);
+    fighter.hp = 60; fighter.attackedAt = -1e9; fighter.foughtAt = -1e9;
+    let sawTargetPause = 0;
+    a2.run(30, () => {
+      if (fighter.target !== 0 && fighter.foughtAt < 0) {
+        sawTargetPause++;
+        expect(fighter.hp).toBe(60);
+      }
+    });
+    expect(sawTargetPause).toBeGreaterThan(5);
+
+    const a3 = arena('true', undefined, undefined, { seasons: false, dayNight: false });
+    const sieger = a3.put(0, 'swordsman', 40.5, 40.5);
+    const farm = a3.raise('farm', 46, 40, 1);
+    tell(a3, sieger, { kind: 'attack', points: [{ x: 47, y: 41 }], targetId: farm.id });
+    a3.until(() => sieger.siege !== 0, 40);
+    sieger.hp = 60; sieger.attackedAt = -1e9; sieger.foughtAt = -1e9;
+    let sawSiegePause = 0;
+    a3.run(30, () => {
+      if (sieger.siege !== 0 && sieger.foughtAt < 0) {
+        sawSiegePause++;
+        expect(sieger.hp).toBe(60);
+      }
+    });
+    expect(sawSiegePause).toBeGreaterThan(5);
+
+    // 3. Ei-taisteluloitsut veil ja cloak eivät nollaa parantumisajastinta, mutta fireball ja mindControl nollaavat.
+    const a4 = arena('true', undefined, undefined, { seasons: false, dayNight: false });
+    const sorc = a4.put(0, 'sorcerer', 20.5, 15.5);
+    const friend = a4.put(0, 'swordsman', 22.5, 15.5);
+    friend.stance = 'dontAttack';
+
+    // veil
+    sorc.hp = 35; sorc.mana = 100; sorc.attackedAt = a4.w.tick; sorc.foughtAt = -1e9;
+    const veilStartTick = a4.w.tick;
+    a4.run(8 * TPS);
+    a4.command({ unitIds: [sorc.id], kind: 'cast', spell: 'veil', targetId: friend.id });
+    a4.until(() => friend.veilUntil > a4.w.tick, 60);
+    expect(sorc.foughtAt).toBeLessThan(0);
+    a4.run(veilStartTick + 15 * TPS - a4.w.tick);
+    expect(sorc.hp).toBeCloseTo(35 + maxHpOf(a4.w, sorc) * 0.05, 2);
+
+    // cloak
+    sorc.hp = 35; sorc.mana = 100; sorc.attackedAt = a4.w.tick; sorc.foughtAt = -1e9;
+    const cloakStartTick = a4.w.tick;
+    a4.run(8 * TPS);
+    a4.command({ unitIds: [sorc.id], kind: 'cast', spell: 'cloak', targetId: friend.id });
+    a4.until(() => friend.cloakUntil > a4.w.tick, 60);
+    expect(sorc.foughtAt).toBeLessThan(0);
+    a4.run(cloakStartTick + 15 * TPS - a4.w.tick);
+    expect(sorc.hp).toBeCloseTo(35 + maxHpOf(a4.w, sorc) * 0.05, 2);
+
+    // fireball nollaa ajastimen
+    sorc.hp = 35; sorc.mana = 100; sorc.attackedAt = -1e9; sorc.foughtAt = -1e9;
+    a4.command({ unitIds: [sorc.id], kind: 'cast', spell: 'fireball', points: [{ x: 25.5, y: 15.5 }] });
+    a4.until(() => sorc.foughtAt > 0, 60);
+    const fbHp = sorc.hp, fbTick = sorc.foughtAt;
+    a4.run(fbTick + 10 * TPS - a4.w.tick);
+    expect(sorc.hp).toBe(fbHp);
+    a4.run(5 * TPS);
+    expect(sorc.hp).toBeCloseTo(fbHp + maxHpOf(a4.w, sorc) * 0.05, 2);
+
+    // mindControl nollaa ajastimen
+    const foe4 = passive(a4, 24.5, 15.5);
+    a4.run(1);
+    sorc.hp = 35; sorc.mana = 100; sorc.attackedAt = -1e9; sorc.foughtAt = -1e9;
+    a4.command({ unitIds: [sorc.id], kind: 'cast', spell: 'mindControl', targetId: foe4.id });
+    a4.until(() => foe4.thrall !== null, 60);
+    expect(sorc.foughtAt).toBeGreaterThan(0);
+    const mcHp = sorc.hp, mcTick = sorc.foughtAt;
+    a4.run(mcTick + 10 * TPS - a4.w.tick);
+    expect(sorc.hp).toBe(mcHp);
+    a4.run(5 * TPS);
+    expect(sorc.hp).toBeCloseTo(mcHp + maxHpOf(a4.w, sorc) * 0.05, 2);
+  });
+
+  it('koneet ja valejoukko eivät parane passiivisesti edes yli 30 sekunnissa', () => {
+    const a = arena('true', undefined, undefined, { seasons: false, dayNight: false });
+    const kinds: UnitKind[] = ['catapult', 'flyingWagon', 'mole', 'decoy'];
+    const units = kinds.map((k, i) => a.put(0, k, 20.5 + i * 2, 20.5));
+    const startHp = new Map<Unit, number>();
+    for (const u of units) {
+      const hp = Math.floor(maxHpOf(a.w, u) * 0.5);
+      u.hp = hp;
+      u.attackedAt = a.w.tick;
+      startHp.set(u, hp);
+    }
+
+    a.run(35 * TPS);
+    for (const u of units) {
+      expect(u.hp).toBe(startHp.get(u));
+    }
+  });
+
+  it('elävät joukot paranevat myös sotasumussa (live: false) ja uusi kunto näkyy niiden palatessa valoon', () => {
+    const a = arena('true', undefined, undefined, { seasons: false, dayNight: false });
+    // Sijoitetaan joukko oman kuninkaan käskyalueen reunalle (kuningas kohdassa 17.5, 15.5, säde 11).
+    const u = a.put(0, 'swordsman', 28.0, 15.5);
+    u.hp = 60;
+    u.attackedAt = a.w.tick;
+    a.run(1);
+    expect(a.own(u)?.live).toBe(true);
+    expect(a.own(u)?.hp).toBe(60);
+
+    // Käsketään joukko sotasumuun pois valosta ja käskyalueelta.
+    a.command({ unitIds: [u.id], kind: 'move', points: [{ x: 36.5, y: 15.5 }] });
+    a.until(() => !a.own(u)?.live && !u.active, 400);
+    const seenInFog = a.own(u)!.hp;
+    expect(seenInFog).toBe(60);
+
+    // Odotetaan sotasumussa 25 sekuntia: todellinen HP paranee, mutta pelaajan haamu näyttää yhä vanhaa.
+    a.run(25 * TPS);
+    expect(a.own(u)?.live).toBe(false);
+    expect(u.hp).toBeGreaterThan(seenInFog + 10);
+    expect(a.own(u)?.hp).toBe(seenInFog);
+
+    // Kun joukko tulee taas valoon (kuningas liikkuu lähemmäs), päivittynyt HP näkyy heti.
+    a.command({ unitIds: [a.me.king.id], kind: 'move', points: [{ x: 28.5, y: 15.5 }] });
+    a.until(() => a.own(u)?.live === true, 400);
+    expect(a.own(u)?.hp).toBe(Math.ceil(u.hp));
+    expect(a.own(u)!.hp).toBeGreaterThan(seenInFog + 10);
   });
 });

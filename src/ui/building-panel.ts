@@ -3,7 +3,7 @@ import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, QUEUE_MAX, TRAINING, canRally, isBuildingUpgrade } from '../sim/data';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
-import { productInfo, productsOf, type Shortage } from './economy';
+import { productInfo, productsOf, shortage, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, productKey } from './hotkeys';
 import { productPicture } from './icons';
 import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productHelp, productName } from './names';
@@ -12,6 +12,7 @@ import { Shop, type Offer, type Ware } from './shop';
 export interface BuildingActions {
   train(buildingId: number, kind: ProductKind): void;
   cancelTrain(buildingId: number, index: number): void;
+  cancelBuild(buildingId: number): void;
   rally(): void;
   clearRally(): void;
   toggleRepeat(): void;
@@ -19,7 +20,7 @@ export interface BuildingActions {
 /** Kaikki, mistä rakennuksen paneeli piirretään. */
 export interface BuildingState {
   building: BuildingView;
-  town: Pick<GameView, 'buildings' | 'upgrades' | 'faction'>;
+  town: Pick<GameView, 'buildings' | 'upgrades' | 'faction' | 'resources'>;
   problem(kind: ProductKind): Shortage | null;
   rallying: boolean;
   rallyLabel: string;
@@ -64,6 +65,7 @@ export class BuildingPanel {
   private siteText = h('p', { class: 'tila' });
   private siteHelp = h('p', { class: 'selitys' });
   private siteBar = h('b');
+  private cancelBuildBtn: HTMLButtonElement;
   private rallyBox: HTMLElement;
   private rallyBtn: HTMLButtonElement;
   private clearRallyBtn: HTMLButtonElement;
@@ -118,8 +120,15 @@ export class BuildingPanel {
       h('div', { class: 'kaskyt' }, h('div', {}, this.rallyBtn, this.clearRallyBtn, this.repeatBtn)),
       this.rallyStatus,
     );
+    this.cancelBuildBtn = button(tr('Cancel construction', 'Peru rakentaminen'), () => act.cancelBuild(this.id), {
+      key: BUILDING_ACTION_KEYS.cancelBuild,
+      help: tr(
+        'Cancel this unfinished site and free the space. Unspent resources are not used.',
+        'Peruu keskeneräisen työmaan ja vapauttaa paikan. Käyttämättömiä resursseja ei kulu.',
+      ),
+    });
     this.making.append(this.verb, this.unfinished, this.shop.el, this.shop.detail, this.repeatMark, this.queueTitle, queue);
-    this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp);
+    this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp, this.cancelBuildBtn);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),
       this.site, this.note, this.rallyBox, this.making);
@@ -139,9 +148,13 @@ export class BuildingPanel {
     const ready = b.progress >= 1;
     show(this.site, !ready);
     const part = Math.floor(b.progress * 100);
-    setText(this.siteText, fi
-      ? `Rakennettu ${part} %. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'rakentaja' : 'rakentajaa'} työssä.` : 'Kukaan ei rakenna nyt.')
-      : `Built ${part}%. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'builder' : 'builders'} working.` : 'No one is building right now.'));
+    const buildCost = BUILDINGS[b.kind].cost;
+    const siteWaiting = !ready && b.builders > 0 && ((buildCost.gold > 0 && s.town.resources.gold < 1) || (buildCost.wood > 0 && s.town.resources.wood < 1));
+    setText(this.siteText, siteWaiting
+      ? (fi ? `Rakennettu ${part} %. Odottaa varoja.` : `Built ${part}%. Waiting for resources.`)
+      : fi
+        ? `Rakennettu ${part} %. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'rakentaja' : 'rakentajaa'} työssä.` : 'Kukaan ei rakenna nyt.')
+        : `Built ${part}%. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'builder' : 'builders'} working.` : 'No one is building right now.'));
     setAttr(this.siteBar, 'style', `width:${part}%`);
     show(this.siteHelp, !b.builders);
     setText(this.siteHelp, tr(
@@ -181,12 +194,20 @@ export class BuildingPanel {
         ...(isUpgrade(k) && info ? { name: `${productName(k)}, ${tr('lvl', 'taso')}\u00a0${info.level}` } : {}),
       }];
     })));
-    show(this.repeatMark, !!b.repeat);
-    setText(this.repeatMark, b.queue[0]?.unpaid && ready
-      ? tr('\u21bb Repeat on. Waiting for resources.', '\u21bb Toisto päällä. Odottaa varoja.')
-      : tr('\u21bb Repeat on', '\u21bb Toisto päällä'));
+    const waitingQueue = ready && !!b.queue[0]?.unpaid;
+    show(this.repeatMark, !!b.repeat || waitingQueue);
+    if (waitingQueue) {
+      const frontInfo = productInfo(s.town, b.queue[0]!.kind);
+      const lack = frontInfo ? shortage(s.town.resources, { ...frontInfo.cost, food: frontInfo.food }) : null;
+      const waitMsg = lack
+        ? (fi ? `Odottaa varoja (${lack.text.toLowerCase()}).` : `Waiting for resources (${lack.text.toLowerCase()}).`)
+        : tr('Waiting for resources.', 'Odottaa varoja.');
+      setText(this.repeatMark, b.repeat ? `${tr('\u21bb Repeat on.', '\u21bb Toisto päällä.')} ${waitMsg}` : waitMsg);
+    } else {
+      setText(this.repeatMark, tr('\u21bb Repeat on', '\u21bb Toisto päällä'));
+    }
     setText(this.queueTitle, b.queue.length
-      ? tr('Queue. Click to cancel and refund.', 'Jono. Klikkaus peruu ja palauttaa hinnan.')
+      ? tr('Queue. Paid on start. Click to cancel.', 'Jono. Maksetaan alkaessa. Klikkaus peruu.')
       : tr('Queue is empty', 'Jono on tyhjä'));
     const slots = b.kind === 'archerTower' || b.queue.some((q) => isBuildingUpgrade(q.kind)) ? b.queue.length : QUEUE_MAX; // päivityksen aikana jonoon ei mahdu muuta
     show(this.queueTitle, slots > 0);
@@ -203,8 +224,8 @@ export class BuildingPanel {
         slot.name.replaceChildren(...(pic ? [pic] : q ? [productName(q.kind)] : []));
       }
       const what = q && (q.unpaid
-        ? (fi ? `Peru: ${productName(q.kind)}. Toistoa ei ole vielä maksettu.` : `Cancel: ${productName(q.kind)}. Repeat not paid yet.`)
-        : (fi ? `Peru: ${productName(q.kind)}. Hinta palautetaan.` : `Cancel: ${productName(q.kind)}. Cost is refunded.`));
+        ? (fi ? `Peru: ${productName(q.kind)}. Ei vielä maksettu.` : `Cancel: ${productName(q.kind)}. Not paid yet.`)
+        : (fi ? `Peru: ${productName(q.kind)}. Jäljellä oleva osuus palautetaan.` : `Cancel: ${productName(q.kind)}. Remaining cost is refunded.`));
       setAttr(slot.el, 'title', what ?? ''); setAttr(slot.el, 'aria-label', what ?? tr('Empty slot', 'Tyhjä paikka'));
       show(slot.bar.parentElement!, !!q && i === 0);
       setAttr(slot.bar, 'style', `width:${q ? Math.round(q.progress * 100) : 0}%`);

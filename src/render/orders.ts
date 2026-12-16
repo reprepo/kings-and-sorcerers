@@ -13,6 +13,23 @@ import { Stamps } from './stamps';
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, BLUE = 0x2b5796, GOLD = 0xc98a1c;
 const DEFAULT_OWN_COLOR = 0x3f74bd;
 const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427, cast: 0x7a3fc4, follow: 0x227894 } as const;
+const AREA_TONES = {
+  repair: 0x2e8a64,
+  assist: 0x9a6427,
+  gatherWood: 0x4d7a2a,
+  gatherGold: 0xc98a1c,
+  attack: RED,
+  fight: GOLD,
+} as const;
+
+function areaColorOf(kind: string, resource?: 'gold' | 'wood', fight?: boolean): number {
+  if (kind === 'repair') return AREA_TONES.repair;
+  if (kind === 'assist') return AREA_TONES.assist;
+  if (kind === 'gather') return resource === 'gold' ? AREA_TONES.gatherGold : AREA_TONES.gatherWood;
+  if (kind === 'attack') return AREA_TONES.attack;
+  if (kind === 'fight' || (kind === 'move' && fight)) return AREA_TONES.fight;
+  return BLUE;
+}
 
 function rallyColor(rally: RallyPoint, ownColor: number): number {
   switch (rally.kind) {
@@ -53,6 +70,7 @@ export class OrderLayer {
   private areas: { g: Graphics; key: string }[] = []; // yksi kehä komentajaa kohti
   private areaLayer = new Container();
   private routes: RouteLayer;
+  private areaOrders = new Graphics();
   private followLines = new Graphics();
   private rallyLine = new Graphics();
   private rallyCloth = new Sprite();
@@ -70,7 +88,7 @@ export class OrderLayer {
 
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
-    this.below.addChild(this.areaLayer, this.routes.view, this.followLines);
+    this.below.addChild(this.areaLayer, this.areaOrders, this.routes.view, this.followLines);
     const lieImages = new Container();
     this.lies.addChild(lieImages, this.lieLines);
     this.rallyCloth.visible = this.rallyPole.visible = false;
@@ -111,6 +129,7 @@ export class OrderLayer {
     this.areas.forEach((a, i) => { a.g.visible = i < view.commandAreas.length; });
 
     if (!revealed) this.routes.frame(view, alpha, o, tilePx, now);
+    this.drawActiveAreas(view, o, tilePx, now, revealed);
     this.drawFollowLines(view, alpha, o, tilePx, now, revealed);
     this.drawRally(view, alpha, o, tilePx, now, revealed);
 
@@ -130,8 +149,10 @@ export class OrderLayer {
         g.poly([x - co * s, y - si * s, x + co * s - si * s, y + si * s + co * s, x + co * s + si * s, y + si * s - co * s]).fill({ color: c, alpha: 1 - t * t });
       }
     }
+    if (o.areaDrag && !revealed) this.drawAreaDrag(g, o.areaDrag, tilePx, now);
+    else if (o.areaAim && o.hover && !revealed) this.drawAreaAim(g, o.areaAim, o.hover, tilePx, now);
     if (o.formation && !revealed) this.drawFormation(g, o.formation, tilePx);
-    if (o.aim && o.hover && !o.formation && !revealed) {
+    if (o.aim && o.hover && !o.formation && !o.areaDrag && !revealed) {
       const turn = now / 5200;
       if (o.aim === 'attack') {
         if (o.aimSplash && o.aimSplash > 0) {
@@ -167,6 +188,75 @@ export class OrderLayer {
       const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1), w = Math.abs(b.x1 - b.x0), h = Math.abs(b.y1 - b.y0);
       this.screen.rect(x, y, w, h).fill({ color: CREAM, alpha: 0.16 }).stroke({ width: 3.5, color: INK, alpha: 0.55 });
       this.screen.rect(x, y, w, h).stroke({ width: 1.5, color: 0xfff3c4, alpha: 1 });
+    }
+  }
+
+  /** Valittujen yksiköiden aktiiviset ja jonossa olevat BAR-alueympyrät. */
+  private drawActiveAreas(view: GameView, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
+    const g = this.areaOrders;
+    g.clear();
+    if (revealed || (o.selected.size === 0 && o.queued.length === 0)) return;
+    const px = U / tilePx, turn = now / 7200;
+    const seen = new Set<string>();
+    const ring = (at: Vec, radius: number, color: number, active: boolean): void => {
+      const key = `${color}:${active ? 1 : 0}:${Math.round(at.x * 2)},${Math.round(at.y * 2)},${Math.round(radius * 2)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      g.circle(at.x * U, at.y * U, radius * U).fill({ color, alpha: active ? 0.075 : 0.045 });
+      dashedCircle(g, at, radius, CREAM, Math.max(3.6, 3.6 * px), active ? 0.55 : 0.38, active ? turn : -turn * 0.7, 0.42);
+      dashedCircle(g, at, radius, color, Math.max(2.1, 2.0 * px), active ? 0.82 : 0.58, active ? turn : -turn * 0.7, 0.42);
+    };
+    for (const u of view.own) {
+      if (!o.selected.has(u.id)) continue;
+      if (u.area) ring(u.area.at, u.area.radius, areaColorOf(u.area.kind, u.area.resource), true);
+      for (const q of u.queue) {
+        if (q.areaRadius) ring(q.at, q.areaRadius, areaColorOf(q.kind, q.resource, q.fight), false);
+      }
+    }
+    for (const q of o.queued) {
+      if (q.areaRadius) ring(q.at, q.areaRadius, areaColorOf(q.kind, q.resource, q.fight), false);
+    }
+  }
+
+  /** Aluetilan tähtäysmerkki hiiren kohdalla ennen ympyrän vetoa. */
+  private drawAreaAim(g: Graphics, action: NonNullable<Overlay['areaAim']>, hover: Vec, tilePx: number, now: number): void {
+    const px = U / tilePx, color = AREA_TONES[action], turn = now / 3600;
+    const pulse = 1 + 0.08 * Math.sin(now / 260);
+    const r = Math.max(1.25, 24 / tilePx) * pulse;
+    const c = Math.max(0.24 * U, 5.5 * px);
+    g.circle(hover.x * U, hover.y * U, r * U).fill({ color, alpha: 0.09 });
+    dashedCircle(g, hover, r, CREAM, Math.max(4.6, 4.2 * px), 0.65, turn, 0.38);
+    dashedCircle(g, hover, r, color, Math.max(2.6, 2.3 * px), 0.95, turn, 0.38);
+    const x = hover.x * U, y = hover.y * U;
+    g.moveTo(x - c, y).lineTo(x + c, y).moveTo(x, y - c).lineTo(x, y + c).stroke({ width: Math.max(4.4, 4 * px), color: CREAM, alpha: 0.75, cap: 'round' });
+    g.moveTo(x - c, y).lineTo(x + c, y).moveTo(x, y - c).lineTo(x, y + c).stroke({ width: Math.max(2.2, 2 * px), color, alpha: 0.95, cap: 'round' });
+  }
+
+  /** BAR-tyylinen vedettävä ympyräalue: kehä, keskipiste, sädeviiva ja alueen kohteiden korostukset. */
+  private drawAreaDrag(g: Graphics, d: NonNullable<Overlay['areaDrag']>, tilePx: number, now: number): void {
+    const px = U / tilePx, color = AREA_TONES[d.action], turn = now / 4800;
+    const cx = d.center.x * U, cy = d.center.y * U;
+    g.circle(cx, cy, d.radius * U).fill({ color, alpha: 0.12 });
+    dashedCircle(g, d.center, d.radius, CREAM, Math.max(5.2, 4.6 * px), 0.72, turn, 0.36);
+    dashedCircle(g, d.center, d.radius, color, Math.max(3.0, 2.5 * px), 0.96, turn, 0.36);
+
+    // Sädeviiva keskipisteestä kursoriin
+    const dx = d.cursor.x - d.center.x, dy = d.cursor.y - d.center.y, len = Math.hypot(dx, dy);
+    if (len > 0.25) {
+      const ux = dx / len, uy = dy / len;
+      const ex = (d.center.x + ux * d.radius) * U, ey = (d.center.y + uy * d.radius) * U;
+      g.moveTo(cx, cy).lineTo(ex, ey).stroke({ width: Math.max(3.6, 3.4 * px), color: CREAM, alpha: 0.65, cap: 'round' });
+      g.moveTo(cx, cy).lineTo(ex, ey).stroke({ width: Math.max(1.8, 1.7 * px), color, alpha: 0.88, cap: 'round' });
+    }
+    const dotR = Math.max(0.18 * U, 4.2 * px);
+    g.circle(cx, cy, dotR).fill({ color, alpha: 0.95 }).stroke({ width: Math.max(1.8, 2 * px), color: CREAM, alpha: 0.92 });
+
+    // Alueen sisällä olevien kohteiden korostus
+    const hiHalo = Math.max(4.0, 3.8 * px), hiStroke = Math.max(2.2, 2.0 * px);
+    for (const h of d.highlights) {
+      const hx = h.at.x * U, hy = h.at.y * U, hr = h.r * U;
+      g.circle(hx, hy, hr).fill({ color, alpha: 0.18 }).stroke({ width: hiHalo, color: CREAM, alpha: 0.78 });
+      g.circle(hx, hy, hr).stroke({ width: hiStroke, color, alpha: 0.96 });
     }
   }
 
@@ -405,7 +495,7 @@ export class OrderLayer {
   }
 
   private resolveRallyPos(view: GameView, alpha: number, rally: RallyPoint): Vec {
-    if (rally.kind === 'follow' && rally.targetId !== undefined) {
+    if ((rally.kind === 'follow' || rally.kind === 'repair') && rally.targetId !== undefined) {
       const own = view.own.find((u) => u.id === rally.targetId);
       if (own) return own.live ? { x: own.px + (own.x - own.px) * alpha, y: own.py + (own.y - own.py) * alpha } : { x: own.x, y: own.y };
       const ally = view.allyUnits.find((a) => a.id === rally.targetId);

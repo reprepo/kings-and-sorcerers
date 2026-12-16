@@ -1,6 +1,6 @@
 // Yksikön seuraaminen: kulkee kohteen mukana ja toistaa sen rakentamisen, korjauksen ja keruun.
 // Taistelun vartiointi ja hyökkäyksen seuraaminen hoidetaan tiedostossa combat.ts.
-import { isDamaged } from './buildings';
+import { isDamaged, isMachineDamaged } from './buildings';
 import { BUILDINGS } from './data';
 import { follow, halt, plan, steer } from './movement';
 import { clampToMap } from './orders';
@@ -8,7 +8,7 @@ import { lineClear, openTo } from './path';
 import { centreOfTile, inRect, type Rect } from './places';
 import { TPS, idx, inMap, type Vec } from './types';
 import { flies, wayOf } from './units';
-import { canAssignMine, chooseTree, workStep, type Crews } from './workers';
+import { canAssignMine, chooseTree, workStep, type Crews, type UnitCrews } from './workers';
 import { dist, vec, type Unit, type World } from './world';
 
 const ESCORT_R = 1.65;        // väli, jolle seuraaja asettuu kohteen ympärille
@@ -74,7 +74,7 @@ function stopFollow(u: Unit): void {
 }
 
 /** Seurannan askel: toistaa kohteen työn tai kulkee sen mukana. */
-export function followUnitStep(w: World, u: Unit, crews: Crews): void {
+export function followUnitStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void {
   const leader = followLeader(w, u);
   if (!leader) { stopFollow(u); return; }
   u.followLast = vec(leader);
@@ -85,17 +85,32 @@ export function followUnitStep(w: World, u: Unit, crews: Crews): void {
   // 1. Rakentaminen ja korjaus (esim. kuningas seuraa työläistä tai työläinen kuningasta/työläistä)
   if (leader.build) {
     const lb = leader.build;
-    const site = w.buildings.find((b) => (lb.id ? b.id === lb.id : b.owner === leader.owner && b.kind === lb.kind && b.x === lb.x && b.y === lb.y));
-    if (canBuild && site && (lb.repair ? isDamaged(site) : !site.done)) {
-      if (u.followWork && u.gather) { u.gather = null; u.worked = 0; }
-      if (!u.build || u.build.id !== site.id || !!u.build.repair !== !!lb.repair) {
-        u.build = { id: site.id, kind: site.kind, x: site.x, y: site.y, since: 0, tiles: null, dodged: false, ...(lb.repair ? { repair: true } : {}) };
-        u.followWork = true;
-        u.spot = null; u.misses = 0; u.restUntil = 0;
-        halt(u);
+    if (canBuild && lb.repair && lb.unitId !== undefined) {
+      const target = w.byId.get(lb.unitId);
+      if (target && target.team === u.team && isMachineDamaged(w, target)) {
+        if (u.followWork && u.gather) { u.gather = null; u.worked = 0; }
+        if (!u.build || u.build.unitId !== target.id || !u.build.repair) {
+          u.build = { id: 0, kind: 'main', x: 0, y: 0, since: 0, tiles: null, dodged: false, repair: true, unitId: target.id };
+          u.followWork = true;
+          u.spot = null; u.misses = 0; u.restUntil = 0;
+          halt(u);
+        }
+        workStep(w, u, crews, unitCrews);
+        return;
       }
-      workStep(w, u, crews);
-      return;
+    } else if (canBuild && lb.unitId === undefined) {
+      const site = w.buildings.find((b) => (lb.id ? b.id === lb.id : b.owner === leader.owner && b.kind === lb.kind && b.x === lb.x && b.y === lb.y));
+      if (site && (lb.repair ? isDamaged(site) : !site.done)) {
+        if (u.followWork && u.gather) { u.gather = null; u.worked = 0; }
+        if (!u.build || u.build.unitId !== undefined || u.build.id !== site.id || !!u.build.repair !== !!lb.repair) {
+          u.build = { id: site.id, kind: site.kind, x: site.x, y: site.y, since: 0, tiles: null, dodged: false, ...(lb.repair ? { repair: true } : {}) };
+          u.followWork = true;
+          u.spot = null; u.misses = 0; u.restUntil = 0;
+          halt(u);
+        }
+        workStep(w, u, crews, unitCrews);
+        return;
+      }
     }
     clearFollowWork(u);
   } else {
@@ -104,25 +119,25 @@ export function followUnitStep(w: World, u: Unit, crews: Crews): void {
     if (canGather && leader.gather) {
       const lg = leader.gather;
       if (lg.kind === 'gold') {
-        if (u.gather?.kind === 'gold' && u.gather.tile === lg.tile) { workStep(w, u, crews); return; }
+        if (u.gather?.kind === 'gold' && u.gather.tile === lg.tile) { workStep(w, u, crews, unitCrews); return; }
         if (canAssignMine(w, u, lg.tile) === 'ok') {
           u.gather = { kind: 'gold', tile: lg.tile };
           u.followWork = true;
           u.spot = null; u.worked = 0; u.misses = 0; u.restUntil = 0;
           halt(u);
-          workStep(w, u, crews);
+          workStep(w, u, crews, unitCrews);
           return;
         }
         clearFollowWork(u);
       } else {
         const lgAt = centreOfTile(lg.tile, w.mapSize);
-        if (u.gather?.kind === 'wood' && dist(centreOfTile(u.gather.tile, w.mapSize), lgAt) <= WOOD_NEAR) { workStep(w, u, crews); return; }
+        if (u.gather?.kind === 'wood' && dist(centreOfTile(u.gather.tile, w.mapSize), lgAt) <= WOOD_NEAR) { workStep(w, u, crews, unitCrews); return; }
         const tree = chooseTree(w, u, lg.tile) ?? lg.tile;
         u.gather = { kind: 'wood', tile: tree };
         u.followWork = true;
         u.spot = null; u.worked = 0; u.misses = 0; u.restUntil = 0;
         halt(u);
-        workStep(w, u, crews);
+        workStep(w, u, crews, unitCrews);
         return;
       }
     } else if (u.followWork && u.gather) {
@@ -131,7 +146,7 @@ export function followUnitStep(w: World, u: Unit, crews: Crews): void {
   }
 
   // 3. Liikkeenseuranta: pysyy kohteen vierellä tönimättä sitä tai peittämättä tulevaa työmaata.
-  const avoid: Rect | null = leader.build && leader.build.id === 0
+  const avoid: Rect | null = leader.build && leader.build.unitId === undefined && leader.build.id === 0
     ? { x: leader.build.x, y: leader.build.y, size: BUILDINGS[leader.build.kind].size }
     : null;
   const spot = escortSpot(w, u, leader, avoid);

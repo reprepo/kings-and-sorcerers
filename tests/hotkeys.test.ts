@@ -59,7 +59,10 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
   it('rakennuspaneeli: yksikään tuote-, rally- tai globaali näppäin ei törmää yhdelläkään rakennuksella tai factionilla', () => {
     for (const faction of FACTIONS) {
       for (const b of ALL_BUILDINGS) {
-        const entries: [string, string | undefined][] = [['global.pause', GLOBAL_KEYS.pause]];
+        const entries: [string, string | undefined][] = [
+          ['global.pause', GLOBAL_KEYS.pause],
+          ['building.cancelBuild', BUILDING_ACTION_KEYS.cancelBuild],
+        ];
         if (canRally(b)) {
           entries.push(['building.rally', BUILDING_ACTION_KEYS.rally]);
           entries.push(['building.clearRally', BUILDING_ACTION_KEYS.clearRally]);

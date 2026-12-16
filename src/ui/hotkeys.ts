@@ -39,7 +39,7 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   cannonTower: 'c',
 };
 
-export const BUILDING_ACTION_KEYS = { rally: 'r', clearRally: 'l' } as const;
+export const BUILDING_ACTION_KEYS = { rally: 'r', clearRally: 'l', cancelBuild: 'x' } as const;
 /** Jonon toisto: Shift+R, jottei törmää kokoontumispisteen R-näppäimeen. */
 export const REPEAT_KEY = { key: 'r', shift: true, label: 'Shift+R' } as const;
 

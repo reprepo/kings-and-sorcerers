@@ -4,7 +4,7 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, BUILDINGS, MINE_GOLD, MINE_WORKERS, QUEUE_MAX, TRAINING } from '../src/sim/data';
 import { syncHoldings } from '../src/sim/belief';
-import { cancelTrain, setRally, train } from '../src/sim/buildings';
+import { cancelBuild, cancelTrain, canTrain, setRally, train } from '../src/sim/buildings';
 import { TREE_WOOD } from '../src/sim/workers';
 import { createGame } from '../src/sim/game';
 import { T, TPS, idx, passable, type CommandSpec, type ProductKind, type Vec } from '../src/sim/types';
@@ -197,7 +197,7 @@ describe('kulta ja puu', () => {
 });
 
 describe('rakentaminen', () => {
-  it('maksaa, kun työ alkaa paikalla, ja nopeudet lasketaan yhteen', () => {
+  it('maksaa asteittain rakentamisen edetessä, ja nopeudet lasketaan yhteen', () => {
     const seconds = (workers: number, king: boolean): number => {
       const a = arena('true', undefined, undefined, { main: false });
       rich(a);
@@ -206,11 +206,12 @@ describe('rakentaminen', () => {
       a.command({ unitIds: ids, ...build('main', 18, 14) });
       expect(a.me.gold).toBe(5000);
       a.until(() => a.w.buildings.length === 1);
-      expect([a.me.gold, a.me.wood]).toEqual([4600, 4800]);
+      expect([a.me.gold, a.me.wood]).toEqual([5000, 5000]); // ei kulu etukäteen aloituksessa
       const b = a.w.buildings[0];
       a.until(() => b.builders === ids.length);
       const [t, from] = [a.w.tick, b.progress];
       a.until(() => b.done);
+      expect([a.me.gold, a.me.wood]).toEqual([4600, 4800]); // valmistuessa koko hinta on maksettu
       expect(b.hp).toBeCloseTo(1500, 6);
       expect(b.hp).toBeLessThanOrEqual(1500);
       expect(a.texts()).toContain('Päärakennus valmistui.');
@@ -273,32 +274,59 @@ describe('rakentaminen', () => {
     a.until(() => a.w.buildings[1]?.builders === 2);
   });
 
-  it('rahan puute ja varattu paikka estävät aloituksen, ja loki kertoo syyn vain, jos rakentaja näkyy', () => {
+  it('rahan puute jättää rakentajan odottamaan ja varattu paikka estää aloituksen; loki kertoo syyn vain, jos rakentaja näkyy', () => {
     const a = arena();
     const u = a.put(0, 'worker', 18.5, 18.5);
     a.command({ unitIds: [u.id], ...build('farm', 20, 20) });
-    a.until(() => !u.current);
+    a.until(() => a.texts().length > 0);
     expect(a.texts()).toEqual(['Kulta ei riitä. Maatila maksaa 60 kultaa ja 60 puuta.']);
+    expect(u.build).not.toBeNull();
+    expect(a.w.buildings).toHaveLength(1);
     a.me.gold = 60;
-    a.command({ unitIds: [u.id], ...build('farm', 20, 20) });
-    a.until(() => !u.current);
+    a.until(() => a.texts().length > 1);
     expect(a.texts().at(-1)).toBe('Puu ei riitä. Maatila maksaa 60 kultaa ja 60 puuta.');
+    a.me.wood = 60;
+    a.until(() => a.w.buildings[1]?.done);
+    expect([a.me.gold, a.me.wood]).toEqual([0, 0]);
     rich(a);
     a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const v = a.put(0, 'worker', 25.5, 25.5);
-    a.command({ unitIds: [u.id], ...build('farm', 20, 20) });
-    a.command({ unitIds: [v.id], ...build('farm', 21, 21) }); // pelaaja tilasi päällekkäin
-    a.until(() => !v.current && a.w.buildings.length === 2);
+    a.command({ unitIds: [u.id], ...build('farm', 24, 20) });
+    a.command({ unitIds: [v.id], ...build('farm', 25, 21) }); // pelaaja tilasi päällekkäin
+    a.until(() => !v.current && a.w.buildings.length === 3);
     a.until(() => !u.current && !v.current);
-    expect(a.w.buildings).toHaveLength(2);
+    expect(a.w.buildings).toHaveLength(3);
     expect(a.texts()).toContain('Rakennuspaikka ei ole vapaa.');
     const far = a.put(0, 'worker', 60.5, 60.5);
     a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     a.me.gold = 0;
     const said = a.texts().filter((t) => t.startsWith('Kulta')).length;
     a.command({ unitIds: [far.id], ...build('farm', 64, 60) });
-    a.until(() => far.received.size > 0 && !far.current);
+    a.until(() => far.build?.warned === 'gold');
     expect(a.texts().filter((t) => t.startsWith('Kulta'))).toHaveLength(said);
+  });
+
+  it('keskeneräisen työmaan voi perua: käyttämättömiä resursseja ei kulu, ruudut vapautuvat ja rakentaja jatkaa', () => {
+    const a = arena();
+    a.me.gold = 1000; a.me.wood = 1000;
+    const u = a.put(0, 'worker', 18.5, 18.5);
+    a.command({ unitIds: [u.id], ...build('barracks', 20, 19) });
+    a.until(() => a.w.buildings[1] && a.w.buildings[1].progress >= 0.25);
+    const site = a.w.buildings[1]!;
+    const spentGold = 1000 - a.me.gold, spentWood = 1000 - a.me.wood;
+    expect(spentGold).toBeGreaterThan(0);
+    expect(spentGold).toBeLessThan(BUILDINGS.barracks.cost.gold * 0.5);
+    expect(spentWood).toBeGreaterThan(0);
+    expect(spentWood).toBeLessThan(BUILDINGS.barracks.cost.wood * 0.5);
+    // Valmista päärakennusta ei voi perua.
+    expect(cancelBuild(a.w, 0, a.w.buildings[0]!.id)).toBe(false);
+    // Keskeneräisen voi perua.
+    expect(cancelBuild(a.w, 0, site.id)).toBe(true);
+    expect(a.w.buildings).toHaveLength(1);
+    expect(a.w.ground[0][idx(20, 19)]).toBe(T.GRASS);
+    a.run(5);
+    expect(u.build).toBeNull();
+    expect([1000 - a.me.gold, 1000 - a.me.wood]).toEqual([spentGold, spentWood]);
   });
 
   it('canPlace tuntee esteet ja tuntemattoman alueen pelaajan kartalta', () => {
@@ -327,38 +355,56 @@ describe('rakentaminen', () => {
 });
 
 describe('kouluttaminen', () => {
-  it('hinta ja ruoka varataan jonoon laitettaessa, jono on viiden mittainen ja peruminen palauttaa hinnan', () => {
+  it('hinta ja ruoka menevät vasta koulutuksen alkaessa, jono on viiden mittainen ja peruminen palauttaa jäljellä olevan osuuden', () => {
     const a = arena();
     a.me.gold = 1000;
     const main = a.w.buildings[0];
     expect(order(a, main, 'swordsman')).toBe('notPossible');
     for (let i = 0; i < QUEUE_MAX; i++) expect(order(a, main, 'worker')).toBe('ok');
-    expect(a.me.gold).toBe(750);
-    expect(a.view().resources).toMatchObject({ foodUsed: 5, foodCap: 10 });
+    expect(a.me.gold).toBe(950); // vain jonon kärki on aloitettu ja maksettu
+    expect(a.view().resources).toMatchObject({ foodUsed: 1, foodCap: 10 });
+    expect(main.queue.map((q) => !!q.unpaid)).toEqual([false, true, true, true, true]);
     expect(order(a, main, 'worker')).toBe('queueFull');
-    a.run(60);
+    // Maksamattoman paikan peruminen ei palauta mitään eikä kuluta mitään.
+    cancelTrain(a.w, 0, main.id, 4);
+    expect(a.me.gold).toBe(950);
+    a.run(60); // 25 % valmiina (60 / 240)
     expect(a.view().buildings[0].queue[0].progress).toBeCloseTo(0.25, 2);
     cancelTrain(a.w, 0, main.id, 0);
     cancelTrain(a.w, 0, main.id, 9);
     syncHoldings(a.w, a.b);
-    expect(a.me.gold).toBe(800);
-    expect(a.view().resources.foodUsed).toBe(4);
-    expect(a.view().buildings[0].queue[0].progress).toBe(0);
+    expect(a.me.gold).toBe(950 + Math.round(50 * 0.75)); // 75 % jäljellä -> 38 kultaa takaisin
+    expect(a.view().resources.foodUsed).toBe(0);
+    expect(a.view().buildings[0].queue[0]).toMatchObject({ progress: 0, unpaid: true });
+    // Seuraavalla askeleella jonon seuraava paikka alkaa ja maksaa 50 kultaa.
+    a.run(1);
+    expect(a.me.gold).toBe(950 + Math.round(50 * 0.75) - 50);
+    expect(a.view().resources.foodUsed).toBe(1);
+    expect(a.view().buildings[0].queue[0].unpaid).toBeUndefined();
   });
 
-  it('kulta, puu ja ruoka rajoittavat, ja maatila antaa lisää ruokaa', () => {
+  it('canTrain kertoo puutteet, jonoon saa lisätä vapaasti ja tuotanto odottaa kunnes varat ja ruoka riittävät', () => {
     const a = arena();
     const br = a.raise('barracks', 20, 20);
-    expect(order(a, br, 'swordsman')).toBe('gold');
+    expect(canTrain(a.w, 0, br.id, 'swordsman', a.b.resources.foodUsed)).toBe('gold');
+    expect(order(a, br, 'swordsman')).toBe('ok'); // jonoon saa lisätä
+    expect(br.queue[0]!.unpaid).toBe(true);
     a.me.gold = 5000;
-    expect(order(a, br, 'archer')).toBe('wood');
+    expect(canTrain(a.w, 0, br.id, 'archer', a.b.resources.foodUsed)).toBe('wood');
+    a.run(1); // swordsman alkaa heti kun kultaa on
+    expect(br.queue[0]!.unpaid).toBeUndefined();
     a.me.wood = 500;
-    for (let i = 0; i < 5; i++) expect(order(a, br, 'archer')).toBe('ok');
+    for (let i = 0; i < 4; i++) expect(order(a, br, 'archer')).toBe('ok');
+    a.until(() => br.queue.length === 0, 5000);
     const br2 = a.raise('barracks', 24, 20);
-    expect(order(a, br2, 'scout')).toBe('food');
+    expect(a.view().resources).toMatchObject({ foodUsed: 10, foodCap: 10 }); // swordsman 2 + 4*archer 2
+    expect(canTrain(a.w, 0, br2.id, 'archer', a.b.resources.foodUsed)).toBe('food');
+    expect(order(a, br2, 'archer')).toBe('ok');
+    expect(br2.queue[0]!.unpaid).toBe(true); // odottaa ruokaa
     a.raise('farm', 10, 20);
-    expect(order(a, br2, 'scout')).toBe('ok');
-    expect(a.view().resources).toMatchObject({ foodUsed: 11, foodCap: 18 });
+    a.run(1);
+    expect(br2.queue[0]!.unpaid).toBeUndefined();
+    expect(a.view().resources).toMatchObject({ foodUsed: 12, foodCap: 18 });
   });
 
   it('valmiit joukot tulevat vapaalle paikalle, ovat heti käskettävissä, ja työläinen alkaa hakea kultaa kokoontumispisteestä', () => {

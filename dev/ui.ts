@@ -149,6 +149,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     train(id, kind): 'ok' { calls.push({ name: 'train', args: [id, kind] }); view.buildings.find((b) => b.id === id)!.queue.push({ kind, progress: 0 }); return 'ok'; },
     canTrain: (_id, kind: ProductKind) => (kind === 'decoy' && q.has('limit') ? 'limit' : kind in BUILDINGS ? 'ok' : trainInfo(kind as TrainableKind, faction) && 'ok'),
     cancelTrain(id, i): void { view.buildings.find((b) => b.id === id)!.queue.splice(i, 1); },
+    cancelBuild(id): void { view.buildings = view.buildings.filter((b) => b.id !== id || b.progress >= 1); },
     release(id): void { calls.push({ name: 'release', args: [id] }); free(id); },
     openSketch(id): Chart | null { const u = view.own.find((o) => o.id === id); return u && editOf(u)?.what === 'sketch' ? sketchFor(id) : null; },
     forgeSketch(id, edits: MapEdit[]): 'ok' | 'far' | 'mana' {

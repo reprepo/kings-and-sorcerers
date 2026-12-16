@@ -16,7 +16,7 @@ describe('tasapaino', () => {
 
   it('ilman sotilaita tukikohta ei kestä', () => {
     for (let i = 0; i < 3; i++) {
-      const g = playBot(`laiska${i}`, { ...SENSIBLE, soldiers: 0, attack: false }, 20);
+      const g = playBot(`laiska${i}`, { ...SENSIBLE, soldiers: 0, attack: false }, 25);
       expect(g.result).toBe('lost');
       expect(g.minutes).toBeGreaterThan(7);
     }

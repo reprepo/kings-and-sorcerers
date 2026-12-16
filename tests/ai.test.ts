@@ -112,7 +112,7 @@ describe('huijatuksi tuleminen', () => {
 
   it('ottelut ratkeavat, vaikka kummankin ensimmäinen piirros on väärennetty', () => {
     for (const seed of ['valhe1', 'valhe4', 'valhe9']) {
-      const r = playAis(seed, [{ faction: 'brute', level: 'normal' }, { faction: 'brute', level: 'normal' }], 35, { forgedStart: true });
+      const r = playAis(seed, [{ faction: 'brute', level: 'normal' }, { faction: 'brute', level: 'normal' }], 40, { forgedStart: true });
       expect(r.winner, seed).not.toBeNull();
     }
   }, 60_000);

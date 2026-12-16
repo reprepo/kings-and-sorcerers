@@ -29,6 +29,7 @@ export interface Step {
   site?: Site;             // build, assist ja repair
   tiles?: Vec[];           // muurin tai portin ruudut järjestyksessä, kun niitä on monta
   line?: boolean;          // true = joukot sijoitettiin vedetylle linjalle (jokaisella oma hyökkäyskeskipiste)
+  area?: AreaSpec;         // BAR-tyylinen dynaaminen ympyräalue (repair, assist, gather, attack, fight)
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
@@ -49,6 +50,25 @@ export interface Order {
   from: Vec;
 }
 
+export interface AreaSpec {
+  center: Vec;
+  radius: number;
+  resource?: 'gold' | 'wood';
+}
+
+/** Yksikön meneillään oleva dynaaminen BAR-aluekäsky. */
+export interface AreaState {
+  kind: 'repair' | 'assist' | 'gather' | 'attack' | 'fight';
+  center: Vec;
+  radius: number;
+  resource?: 'gold' | 'wood';
+  arrived: boolean;       // onko yksikkö jo saapunut alueelle (tärkeää, jos alueella ei vielä näkynyt kohteita)
+  sweep: Vec[];           // taistelualueen tarkistuspisteet isolle ympyrälle
+  sweepI: number;         // seuraavan tarkistuspisteen indeksi
+  skip: Set<number>;      // saavuttamattomiksi todetut rakennus-id:t tai ruudut tässä vaiheessa
+  groundTree?: boolean;   // katapultin aluepuiden raivaus
+}
+
 export interface Gather { kind: 'gold' | 'wood'; tile: number } // kaivoksen vasen yläruutu tai metsäruutu
 /** Kultakaivos. tile = vasemman yläruudun indeksi idx(x, y). gold = jäljellä oleva kulta. */
 export interface Mine {
@@ -66,8 +86,9 @@ export interface Mine {
 export interface Site { id: number; kind: BuildingKind; x: number; y: number }
 
 /** Rakentajan työ. since = milloin paikalla alettiin odottaa. tiles = muurin ruudut, joita on vielä jäljellä.
- *  dodged = on jo siirtynyt muurin toiselle puolelle, jotta ei jää itse umpikujaan. */
-export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean } // repair = valmista rakennusta korjataan
+ *  dodged = on jo siirtynyt muurin toiselle puolelle, jotta ei jää itse umpikujaan.
+ *  warned = puuttuvista varoista on jo kerrottu pelaajalle tämän tauon aikana. */
+export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean; unitId?: number; warned?: 'gold' | 'wood' } // repair = valmista rakennusta tai konetta (unitId) korjataan
 
 /** Rakennus tai työmaa. Työmaa peittää ruutunsa heti alusta. team on aina omistajan puoli. */
 export interface Building {
@@ -78,15 +99,15 @@ export interface Building {
   progress: number;  // 0..1
   done: boolean;
   builders: number;  // montako rakensi tai korjasi tällä askeleella
-  owed: Cost;        // korjauksen hinnasta vielä maksamatta oleva osuus, alle yksi kumpaakin
+  owed: Cost;        // rakentamisen tai korjauksen hinnasta vielä maksamatta oleva osuus, alle yksi kumpaakin
   queue: Product[];   // työmaankin jonoon saa lisätä joukkoja; koulutus alkaa, kun rakennus valmistuu
   repeat?: boolean;   // valmistunut joukko palaa jonon perään maksamattomana
   rally?: RallyPoint | null;
   cool: number; target: number; // torni
   attacker: number; attackedAt: number;
 }
-/** Jonon kohta. left ja total askelina, cost on maksettu hinta, joka palautetaan peruttaessa.
- *  unpaid = toiston lisäämä kohta, joka maksetaan vasta jonon kärjessä. Sille ei varata ruokaa eikä palauteta mitään. */
+/** Jonon kohta. left ja total askelina, cost on maksettu hinta, josta jäljellä oleva osuus palautetaan peruttaessa.
+ *  unpaid = aloittamaton jonon kohta, joka maksetaan vasta jonon kärjessä. Sille ei varata ruokaa eikä palauteta mitään. */
 export interface Product { kind: ProductKind; left: number; total: number; cost: Cost; unpaid?: true }
 
 /** Käsky, jota yksikkö on juuri toteuttamassa. Työkäskyistä tässä on vain matka paikalle. */
@@ -105,6 +126,7 @@ export interface ActiveOrder {
   targetId: number;
   ground?: boolean;    // ampuu suoraan maapisteeseen center
   groundTree?: boolean; // katapultti ampuu puuruutuun ja lopettaa, kun se kaatuu
+  areaRadius?: number; // dynaamisen aluehyökkäyksen / aluetaistelun säde
   march?: string;      // yhteisen marssin tunnus (step.id), kun ryhmässä on >= 2 yksikköä
   startRem?: number;   // jäljellä oleva matka vaiheen alussa marssin etenemistä varten
 }
@@ -178,6 +200,7 @@ export interface Unit {
   followId: number;            // seurattavan yksikön id, 0 = ei seuraa ketään
   followWork: boolean;         // true = nykyinen rakentaminen tai keruu alkoi seurannan kautta
   followLast: Vec | null;      // seurattavan viimeisin paikka lähettien etsintää varten
+  area: AreaState | null;      // aktiivinen dynaaminen BAR-aluekäsky
 
   // Suunnistus
   nav: Uint8Array;     // mitä yksikkö uskoo maastosta
@@ -197,10 +220,11 @@ export interface Unit {
   engageFrom: Vec | null;
   pauseUntil: number;
   cool: number;
-  attacker: number; attackedAt: number;
+  attacker: number; attackedAt: number; foughtAt: number;
   rejected: Map<number, number>; // kohde -> askel, johon asti sitä ei yritetä
 
   siege: number;       // rakennus, jota lyödään, 0 = ei mitään
+  repairOwed: Map<PlayerId, Cost>; // koneen korjauksen hinnasta maksamatta oleva osuus maksajittain
 
   // Työ
   gather: Gather | null;                 // jatkuu, kunnes toisin käsketään
@@ -378,11 +402,11 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     stance: isChief(kind) && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', fight: false, returnHome: sketches(kind) && seat,
     orderSeq: 0, stanceSeq: 0, fightSeq: 0, homeSeq: 0, burrowSeq: 0, received: new Set(),
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
-    finished: null, followId: 0, followWork: false, followLast: null,
+    finished: null, followId: 0, followWork: false, followLast: null, area: null,
     nav, claimed: nav, navTile: -1, goal: null, path: [], pathI: 0, partial: false, cut: false, aim: null,
     vx: 0, vy: 0, checkX: at.x, checkY: at.y, stuck: 0, ghostUntil: 0,
-    target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, rejected: new Map(),
-    siege: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
+    target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, foughtAt: -1e9, rejected: new Map(),
+    siege: 0, repairOwed: new Map(), gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
     mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, veilUntil: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
     safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0,

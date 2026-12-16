@@ -117,10 +117,12 @@ export class RemoteGame implements Game {
   command(spec: CommandSpec): void { if (!this.over) this.send({ t: 'cmd', spec }); }
   train(buildingId: number, kind: ProductKind): TrainResult {
     const answer = this.over ? 'notPossible' : this.canTrain(buildingId, kind);
-    if (answer === 'ok') this.send({ t: 'train', buildingId, kind });
-    return answer;
+    const queued = answer === 'ok' || answer === 'gold' || answer === 'wood' || answer === 'food';
+    if (queued) this.send({ t: 'train', buildingId, kind });
+    return queued ? 'ok' : answer;
   }
   cancelTrain(buildingId: number, index: number): void { if (!this.over) this.send({ t: 'cancelTrain', buildingId, index }); }
+  cancelBuild(buildingId: number): void { if (!this.over) this.send({ t: 'cancelBuild', buildingId }); }
   setRally(buildingId: number, rally: RallyPoint | null): void {
     if (!this.over && !this.current.spectating) this.send({ t: 'rally', buildingId, rally });
   }

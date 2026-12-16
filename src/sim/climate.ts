@@ -3,7 +3,7 @@
 import {
   BUILDINGS, DAY_CYCLE_TICKS, DAY_TICKS, DAY_TRANSITION_TICKS, FOG_SIGHT_MUL,
   HIDDEN_TRACK_INTERVAL, ICE_PATH_COST, MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL,
-  SEASON_TICKS, SNOW_MARK_TICKS, THAW_WARNING_TICKS,
+  SEASON_TICKS, SNOW_MARK_TICKS, THAW_WARNING_TICKS, isMachine,
 } from './data';
 import type { Way } from './path';
 import {
@@ -21,7 +21,6 @@ const PACE_FACTOR: Record<ClimatePace, number> = { short: 0.5, normal: 1, long: 
 const MAX_SNOW_MARKS = 1800;
 const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'minicommander']);
 const WHEEL_KINDS: ReadonlySet<UnitKind> = new Set(['catapult', 'mole']);
-const MACHINE_KINDS: ReadonlySet<UnitKind> = new Set(['catapult', 'flyingWagon', 'mole']);
 
 export interface ClimateOptions {
   seasons?: boolean;
@@ -911,7 +910,7 @@ export function recordFallenSnowMarks(w: World): void {
     const tile = base[idx(tx, ty, N)];
     if (tile === T.WATER || tile === T.BRIDGE) continue;
     const angle = (u.id * 1.618) % (Math.PI * 2);
-    addSnowMark(c, u.x, u.y, angle, MACHINE_KINDS.has(u.kind) ? 'scorch' : 'blood', w.tick);
+    addSnowMark(c, u.x, u.y, angle, isMachine(u.kind) ? 'scorch' : 'blood', w.tick);
   }
 }
 

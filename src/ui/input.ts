@@ -23,6 +23,7 @@ export class Input {
   private down = new Set<string>();
   private box: Box | null = null;
   private lineDrag: { button: 0 | 2; mode: 'smart' | 'move' | 'attack' | 'fight'; x0: number; y0: number; active: boolean } | null = null;
+  private areaDrag: { x0: number; y0: number; active: boolean; explicit: boolean } | null = null;
   private middle: { x: number; y: number } | null = null;
   private lastClick = { t: -Infinity, x: 0, y: 0 };
   private lastOrder = { t: -Infinity, x: 0, y: 0 }; // klikkaus, joka antoi käskyn
@@ -48,7 +49,7 @@ export class Input {
   pan(): { x: number; y: number } {
     let x = 0, y = 0;
     for (const k of this.down) { const a = ARROWS[k]; if (a) { x += a[0]; y += a[1]; } }
-    if (this.inside && !this.middle && !this.box && !this.lineDrag?.active && !this.match.isMinimapDragging) {
+    if (this.inside && !this.middle && !this.box && !this.lineDrag?.active && !this.areaDrag?.active && !this.match.isMinimapDragging) {
       if (this.x < EDGE_PX) x -= 1; else if (this.x >= innerWidth - EDGE_PX) x += 1;
       if (this.y < EDGE_PX) y -= 1; else if (this.y >= innerHeight - EDGE_PX) y += 1;
     }
@@ -71,13 +72,19 @@ export class Input {
     if (e.button === 0) {
       if (this.lineDrag?.button === 2) { this.cancelLineDrag(); return; }
       if (isRepeat(this.lastOrder, e)) return; // tuplaklikkauksen toinen puolikas ei saa poistaa valintaa eikä toistaa käskyä
-      if (m.isPlacing || m.aim || m.isPicking) {
+      if (m.isPlacing || m.aim || m.isPicking || m.areaMode) {
         if (m.isPlacing) {
           m.placeDown(e.clientX, e.clientY, e.shiftKey);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        } else if (m.areaMode) {
+          this.areaDrag = { x0: e.clientX, y0: e.clientY, active: false, explicit: true };
         } else if (m.isPicking) {
-          m.pickAt(e.clientX, e.clientY, e.shiftKey);
-          this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+          if (m.canDirectAreaDrag()) {
+            this.areaDrag = { x0: e.clientX, y0: e.clientY, active: false, explicit: false };
+          } else {
+            m.pickAt(e.clientX, e.clientY, e.shiftKey);
+            this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+          }
         } else if (m.aim === 'rally') {
           m.rallyAt(e.clientX, e.clientY);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
@@ -86,16 +93,19 @@ export class Input {
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
         } else if (m.canLineDrag(m.aim!)) {
           this.lineDrag = { button: 0, mode: m.aim!, x0: e.clientX, y0: e.clientY, active: false };
+        } else if (m.canDirectAreaDrag()) {
+          this.areaDrag = { x0: e.clientX, y0: e.clientY, active: false, explicit: false };
         } else {
           m.commandAt(e.clientX, e.clientY, m.aim!, e.shiftKey);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
         }
       } else this.box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
     } else if (e.button === 2) {
+      if (this.areaDrag) { this.cancelAreaDrag(); return; }
       if (this.lineDrag?.button === 0) { this.cancelLineDrag(); return; }
       if (m.isDrawing) { m.stopDrawing(); return; } // ensin perutaan vain kesken oleva veto
       // Shiftin kanssa oikea klikkaus jatkaa jonoa, vaikka tähtäys olisi yhä päällä.
-      if ((m.aim || m.isPlacing || m.isPicking) && !e.shiftKey) m.cancelAim();
+      if ((m.aim || m.isPlacing || m.isPicking || m.areaMode) && !e.shiftKey) m.cancelAim();
       else if (m.canSetRally()) m.rallyAt(e.clientX, e.clientY);
       else if (m.canLineDrag('smart')) this.lineDrag = { button: 2, mode: 'smart', x0: e.clientX, y0: e.clientY, active: false };
       else m.commandAt(e.clientX, e.clientY, 'smart', e.shiftKey);
@@ -122,8 +132,16 @@ export class Input {
     if (this.middle && !(e.buttons & 4)) this.middle = null;
     if (this.box && !(e.buttons & 1)) { this.box = null; this.match.setDragBox(null); }
     if (this.lineDrag && !(e.buttons & (this.lineDrag.button === 0 ? 1 : 2))) this.cancelLineDrag();
+    if (this.areaDrag && !(e.buttons & 1)) this.cancelAreaDrag();
     if (!(e.buttons & 1)) { this.match.stopDrawing(); this.match.editor?.up(); }
     else this.match.editor?.move(e.clientX, e.clientY);
+    if (this.areaDrag) {
+      if (!this.areaDrag.active && Math.hypot(e.clientX - this.areaDrag.x0, e.clientY - this.areaDrag.y0) > DRAG_PX) {
+        this.areaDrag.active = true;
+        this.match.areaDragStart(this.areaDrag.x0, this.areaDrag.y0);
+      }
+      if (this.areaDrag.active) this.match.areaDragMove(e.clientX, e.clientY);
+    }
     if (this.lineDrag) {
       if (!this.lineDrag.active && Math.hypot(e.clientX - this.lineDrag.x0, e.clientY - this.lineDrag.y0) > DRAG_PX) {
         this.lineDrag.active = true;
@@ -149,6 +167,25 @@ export class Input {
     this.alt = e.altKey;
     this.ctrl = e.ctrlKey;
     if (e.button === 1) this.middle = null;
+    if (this.areaDrag && e.button === 0) {
+      const d = this.areaDrag;
+      this.areaDrag = null;
+      if (this.match.isOver || this.match.isMenuOpen) { this.match.cancelAreaDrag(); return; }
+      if (d.active) {
+        this.match.areaDragEnd(e.shiftKey);
+        this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+      } else if (d.explicit) {
+        this.match.areaClickAt(e.clientX, e.clientY, e.shiftKey);
+        this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+      } else if (this.match.isPicking) {
+        this.match.pickAt(e.clientX, e.clientY, e.shiftKey);
+        this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+      } else if (this.match.aim === 'attack' || this.match.aim === 'fight') {
+        this.match.commandAt(e.clientX, e.clientY, this.match.aim, e.shiftKey);
+        this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+      }
+      return;
+    }
     if (this.lineDrag && e.button === this.lineDrag.button) {
       const d = this.lineDrag;
       this.lineDrag = null;
@@ -191,7 +228,8 @@ export class Input {
     this.ctrl = e.ctrlKey || e.key === 'Control';
     if (e.key === 'Escape') {
       if (!e.repeat) {
-        if (this.lineDrag) this.cancelLineDrag();
+        if (this.areaDrag) this.cancelAreaDrag();
+        else if (this.lineDrag) this.cancelLineDrag();
         else m.escape();
       }
       e.preventDefault();
@@ -277,6 +315,7 @@ export class Input {
     this.box = null;
     this.match.setDragBox(null);
     this.cancelLineDrag();
+    this.cancelAreaDrag();
     this.match.stopDrawing();
     this.match.editor?.up();
     this.shift = false;
@@ -288,5 +327,9 @@ export class Input {
   private cancelLineDrag(): void {
     this.lineDrag = null;
     this.match.cancelLineDrag();
+  }
+  private cancelAreaDrag(): void {
+    this.areaDrag = null;
+    this.match.cancelAreaDrag();
   }
 }

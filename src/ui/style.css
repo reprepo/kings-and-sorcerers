@@ -324,6 +324,7 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .kaskyt button:hover { background: #fffaea; }
 .kaskyt button[aria-disabled='true'] { background: none; font-weight: 400; }
 .kaskyt button[aria-pressed='true'] { background: var(--punainen); border-color: #4d170f; color: #fff3da; }
+.kaskyt button.alue[aria-pressed='true'] { outline: 2px dashed #fff3da; outline-offset: -4px; }
 .kaskyt .koti[aria-pressed='true'] { background: var(--muste); border-color: var(--muste); color: var(--pergamentti-vaalea); }
 .kaskyt .koti[aria-pressed='mixed'] { background: linear-gradient(to top, var(--muste) 4px, #d6c08d 4px); }
 

@@ -1,4 +1,5 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
+import { continueAreaCombat } from './area';
 import { buildingLight, unitSight } from './climate';
 import { BUILDINGS, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
@@ -38,8 +39,9 @@ export function engageMode(u: Unit): Mode {
   return u.stance === 'fireAtWill' ? 'any' : u.stance === 'whenAttacked' ? 'retaliate' : 'none';
 }
 
+const areaRadiusOf = (u: Unit): number => u.active?.areaRadius ?? ATTACK_AREA_RADIUS;
 const inArea = (u: Unit, t: Unit, slack: number): boolean =>
-  u.active !== null && u.active.onsite && dist(t, u.active.center) <= ATTACK_AREA_RADIUS + slack;
+  u.active !== null && u.active.onsite && dist(t, u.active.center) <= areaRadiusOf(u) + slack;
 
 /** Näkeekö yksikkö tai lähellä oleva oma joukko/rakennus kohteen. */
 export function canSee(w: World, u: Unit, t: Unit): boolean {
@@ -61,9 +63,10 @@ export function fightStep(w: World, u: Unit): boolean {
   if (u.burrowed) return digAttack(w, u);
   const a = u.active;
   if (a?.ground) return groundAttackStep(w, u);
-  if (a && a.kind === 'attack' && !a.onsite && a.leg === a.points.length - 1) {
+  if (a && (a.kind === 'attack' || a.areaRadius !== undefined) && !a.onsite && a.leg === a.points.length - 1) {
+    const r = a.areaRadius ?? ATTACK_AREA_RADIUS;
     const dx = u.x - a.center.x, dy = u.y - a.center.y;
-    if (dx * dx + dy * dy <= ATTACK_AREA_RADIUS * ATTACK_AREA_RADIUS) a.onsite = true;
+    if (dx * dx + dy * dy <= r * r) a.onsite = true;
   }
 
   // Katapultti ja jätti käyvät ensin käsketyn rakennuksen kimppuun.
@@ -263,6 +266,16 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
     }
   }
   const sight = unitSight(w, u.kind);
+  let spreadTargets: Map<number, number> | null = null;
+  if (u.active?.areaRadius !== undefined) {
+    spreadTargets = new Map();
+    for (let i = 0; i < w.units.length; i++) {
+      const o = w.units[i];
+      if (o !== u && !o.dead && o.team === u.team && o.target !== 0) {
+        spreadTargets.set(o.target, (spreadTargets.get(o.target) ?? 0) + 1);
+      }
+    }
+  }
   const candidates: { t: Unit; score: number }[] = [];
   const ux = u.x, uy = u.y;
   const maxReach2 = maxReach * maxReach;
@@ -298,6 +311,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
     if (leaderNear && t.id === leaderThreat) score -= 50;
     else if (leaderNear && t.id === leaderTarget) score -= 40;
     if (onsite && t.id === u.active!.targetId) score -= 1000;
+    if (spreadTargets !== null && t !== current) score += (spreadTargets.get(t.id) ?? 0) * 2.5;
     candidates.push({ t, score });
   }
   candidates.sort((x, y) => x.score - y.score || x.t.id - y.t.id);
@@ -352,6 +366,7 @@ function strike(w: World, u: Unit, t: Unit | Building): void {
   const weapon = STATS[u.kind].weapon!;
   u.cool = weapon.cooldown;
   u.cloakUntil = 0; // lyönti paljastaa
+  u.foughtAt = w.tick;
   fire(w, u, u, weapon, w.players[u.owner].power[u.kind].damage, t);
 }
 
@@ -360,6 +375,7 @@ function strikePoint(w: World, u: Unit, at: Vec): void {
   const weapon = STATS[u.kind].weapon!;
   u.cool = weapon.cooldown;
   u.cloakUntil = 0;
+  u.foughtAt = w.tick;
   fireAt(w, u, u, weapon, w.players[u.owner].power[u.kind].damage, at);
 }
 
@@ -379,6 +395,11 @@ function groundAttackStep(w: World, u: Unit): boolean {
   if (a.groundTree) {
     const tile = tileOf(a.center, w.mapSize);
     if ((d <= weapon.range || u.nav[tile] !== T.FOREST) && w.ground[u.team][tile] !== T.FOREST) {
+      if (u.area?.groundTree) {
+        u.area.skip.add(tile);
+        if (continueAreaCombat(w, u)) return true;
+        u.area = null;
+      }
       u.active = null; u.post = vec(u); halt(u); u.stepDone = true;
       return false;
     }
@@ -459,15 +480,27 @@ function chooseBuilding(w: World, u: Unit): Building | undefined {
   const blds = hostileBuildingsOf(w, u.team);
   if (blds.length === 0) return undefined;
   const free = engageMode(u) === 'any';
+  const areaR = a.areaRadius ?? ATTACK_AREA_RADIUS;
+  let spreadSiege: Map<number, number> | null = null;
+  if (a.areaRadius !== undefined) {
+    spreadSiege = new Map();
+    for (let i = 0; i < w.units.length; i++) {
+      const o = w.units[i];
+      if (o !== u && !o.dead && o.team === u.team && o.siege !== 0) {
+        spreadSiege.set(o.siege, (spreadSiege.get(o.siege) ?? 0) + 1);
+      }
+    }
+  }
   let best: Building | undefined, bestD = Infinity;
   for (let i = 0; i < blds.length; i++) {
     const b = blds[i];
     if (b.hp <= 0) continue;
     const inside = rectDist(a.center, b);
-    if (isWall(b) && inside > WALL_AIMED) continue;
+    if (isWall(b) && inside > (a.areaRadius !== undefined ? areaR : WALL_AIMED)) continue;
     const d = rectDist(u, b);
-    if (!(a.onsite && inside <= ATTACK_AREA_RADIUS) && !(free && d <= ACQUIRE_RADIUS)) continue;
-    if (d < bestD) { best = b; bestD = d; }
+    if (!(a.onsite && inside <= areaR) && !(free && d <= ACQUIRE_RADIUS)) continue;
+    const score = d + (a.areaRadius !== undefined && isWall(b) ? 8 : 0) + (spreadSiege ? (spreadSiege.get(b.id) ?? 0) * 6 : 0);
+    if (score < bestD) { best = b; bestD = score; }
   }
   return best;
 }

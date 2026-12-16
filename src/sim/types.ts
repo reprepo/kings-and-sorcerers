@@ -143,11 +143,23 @@ export interface CommandSpec {
   targetId?: number;  // cast: loitsun kohde. follow: seurattava yksikkö. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
   /** Vedetty muodostelmaviiva (väh. 2 pistettä) move- tai attack-käskyssä: joukot sijoittuvat riveihin tätä viivaa pitkin. */
   line?: Vec[];
+  /** Aluekäskyn säde ruutuina (BAR-tyyli: keskipiste on points[0]). */
+  areaRadius?: number;
+  /** Resurssilaji aluekeruussa (gather + areaRadius). */
+  resource?: 'gold' | 'wood';
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
-export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line'>
+export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
   & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' };
+
+/** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
+export interface AreaOrderView {
+  kind: 'repair' | 'assist' | 'gather' | 'attack' | 'fight';
+  at: Vec;
+  radius: number;
+  resource?: 'gold' | 'wood';
+}
 
 // ---- Näkymä: kaikki, mitä pelaajalle saa näyttää ----
 /** Oma yksikkö sellaisena kuin pelaaja sen tietää. Jos live on false, paikka on viimeisin tiedetty. */
@@ -160,7 +172,8 @@ export interface OwnView {
   job: Job | null;                 // työläisen nykyinen työ
   carrying: 'gold' | 'wood' | null;
   followId: number | null;         // seurattavan yksikön id, null = ei seuraa ketään
-  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; ground?: boolean; building?: BuildingKind; targetId?: number }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
+  area?: AreaOrderView | null;     // aktiivinen dynaaminen aluekäsky (BAR-tyyli)
+  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; ground?: boolean; building?: BuildingKind; targetId?: number; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
   burrowed: boolean;      // M.O.L.E maan alla
   mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
   hidden: 'veil' | 'cloak' | null; // oma joukko on näkymätön
@@ -248,7 +261,7 @@ export interface BuildingView {
   hp: number; maxHp: number;
   progress: number;                   // 0..1, 1 = valmis
   builders: number;                   // montako rakentaa juuri nyt
-  queue: { kind: ProductKind; progress: number; unpaid?: true }[]; // ensimmäinen on työn alla; unpaid = toisto maksaa sen vasta kärjessä
+  queue: { kind: ProductKind; progress: number; unpaid?: true }[]; // ensimmäinen on työn alla; unpaid = maksetaan vasta kärjessä alkaessa
   repeat?: true;                      // jono toistuu: valmistunut joukko palaa jonon perään
   rally?: RallyPoint | null;
 }
@@ -276,7 +289,7 @@ export interface RouteView {
   kind: 'move' | 'attack';
   path: Vec[];        // murtoviiva joukon tiedetystä paikasta määränpäähän, vain taitekohdat
   unitIds: number[];
-  stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; ground?: boolean }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
+  stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
   confirmed: boolean; // false = käsky on vielä lähetin matkassa
 }
 export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; tone: 'info' | 'good' | 'bad' }
@@ -413,12 +426,14 @@ export interface Game {
   canPlace(kind: BuildingKind, at: Vec): PlaceResult;
   /** Miksi rakennusta ei vielä voi rakentaa: puuttuva edellytys tai null. Ei tarkista varoja. */
   missingFor(kind: BuildingKind): BuildingKind | null;
-  /** Lisää joukon, kehityksen tai päivityksen jonoon ja maksaa hinnan. Toimii aina heti. */
+  /** Lisää joukon, kehityksen tai päivityksen jonoon. Maksetaan vasta, kun kohta alkaa jonon kärjessä. */
   train(buildingId: number, kind: ProductKind): TrainResult;
-  /** Sama tarkistus ilman ostamista. */
+  /** Tarkistaa voiko kohdan aloittaa heti ('ok'), puuttuuko vain varoja/ruokaa ('gold'/'wood'/'food') vai onko esto. */
   canTrain(buildingId: number, kind: ProductKind): TrainResult;
-  /** Peruu jonon kohdan ja palauttaa hinnan. */
+  /** Peruu jonon kohdan; jos kohta oli jo alkanut, palauttaa jäljellä olevan osuuden hinnasta. */
   cancelTrain(buildingId: number, index: number): void;
+  /** Peruu keskeneräisen rakennustyömaan ja vapauttaa sen ruudut. */
+  cancelBuild(buildingId: number): void;
   /** Asettaa tai poistaa rakennuksen kokoontumispisteen. */
   setRally(buildingId: number, rally: RallyPoint | null): void;
   /** Kytkee jonon toiston: valmistunut joukko palaa jonon perään ja maksetaan, kun se on taas kärjessä. */

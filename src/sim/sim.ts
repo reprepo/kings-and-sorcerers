@@ -1,6 +1,7 @@
 // Yksi askel totuutta ja sen jälkeen jokaisen pelaajan tiedon päivitys.
+import { continueAreaCombat, continueAreaWork } from './area';
 import { freezeBelief, hearCourier, knownFoodUsed, linkAllies, noteCourierDeparted, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
-import { isDamaged, removeDestroyed, stepConstruction, stepTraining } from './buildings';
+import { isDamaged, isMachineDamaged, removeDestroyed, stepConstruction, stepMachineRepair, stepTraining } from './buildings';
 import { emptyChart } from './chart';
 import { recordFallenSnowMarks, stepClimate, stepSnowMarks } from './climate';
 import { fightStep, stepTowers } from './combat';
@@ -17,15 +18,16 @@ import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
 import { moleStep, stepSpies, stepTrails } from './special';
 import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
-import { STATS, isArmed, sketches } from './units';
+import { canHealPassively, isArmed, sketches } from './units';
 import { stepShots } from './weapons';
-import { canAssignMine, fleeStep, mineAt, workStep, type Crews } from './workers';
-import { addUnit, alliesOf, matchOver, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
+import { canAssignMine, fleeStep, mineAt, workStep, type Crews, type UnitCrews } from './workers';
+import { addUnit, alliesOf, matchOver, maxHpOf, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
 const SKETCH_EVERY = 5;
-const KING_REST = 10 * TPS;      // näin kauan viimeisestä osumasta kuningas alkaa parantua
-const KING_HEAL = 2 / TPS;       // hp askelta kohti
+const HEAL_REST = 10 * TPS;           // näin kauan taistelun jälkeen elävä yksikkö alkaa parantua
+const KING_HEAL = 2 / TPS;            // kuninkaan tasapainotettu parantumisvauhti (hp/askel)
+const PASSIVE_HEAL_RATE = 0.01 / TPS; // muiden elävien yksiköiden passiivinen parantuminen: 1 % maxHP/s askeleessa
 
 /** Palauttaa true, kun ottelu on ratkennut. Tuloksen kertoo resultFor. */
 export function stepScenario(s: Scenario): boolean {
@@ -46,6 +48,7 @@ export function stepScenario(s: Scenario): boolean {
 
   const returned: { unit: Unit; courier: Courier }[] = [];
   const crews: Crews = new Map();
+  const unitCrews: UnitCrews = new Map();
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (u.dead) continue;
@@ -71,8 +74,15 @@ export function stepScenario(s: Scenario): boolean {
     if (fightStep(w, u) || u.rooted) continue;
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.active !== null) followOrder(w, u);
-    else if (u.followId !== 0) followUnitStep(w, u, crews);
-    else if ((u.build === null && u.gather === null) || !workStep(w, u, crews)) holdPost(w, u);
+    else if (u.followId !== 0) followUnitStep(w, u, crews, unitCrews);
+    else if (u.build !== null || u.gather !== null) { if (!workStep(w, u, crews, unitCrews)) holdPost(w, u); }
+    else if (u.area !== null) {
+      if (!(u.area.kind === 'attack' || u.area.kind === 'fight' ? continueAreaCombat(w, u) : continueAreaWork(w, u))) {
+        u.area = null;
+        u.stepDone = true;
+      }
+    }
+    else holdPost(w, u);
     if (u.stepDone) nextStep(w, u);
   }
   stepTowers(w);
@@ -81,6 +91,7 @@ export function stepScenario(s: Scenario): boolean {
   stepTrails(w);
   stepSpies(w);
   stepConstruction(w, crews);
+  stepMachineRepair(w, unitCrews);
   trainUnits(w);
   removeDestroyed(w);
   for (let i = 0; i < s.envoys.length; i++) stepEnvoy(w, s.envoys[i]);
@@ -116,11 +127,19 @@ export function stepScenario(s: Scenario): boolean {
       eliminatePlayer(w, p);
     }
   }
+  for (let i = 0; i < w.units.length; i++) {
+    const u = w.units[i];
+    if (u.dead || !canHealPassively(u.kind)) continue;
+    const maxHp = maxHpOf(w, u);
+    if (u.hp >= maxHp || u.target !== 0 || u.siege !== 0) continue;
+    if (w.tick - Math.max(u.attackedAt, u.foughtAt) > HEAL_REST) {
+      const heal = u.kind === 'commander' ? KING_HEAL : maxHp * PASSIVE_HEAL_RATE;
+      u.hp = Math.min(maxHp, u.hp + heal);
+    }
+  }
   for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) observeOwn(w, p.belief);
   linkAllies(w);
   for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) inform(w, p, home.length > 0 ? home.filter((r) => r.unit.owner === p.id) : home, over);
-
-  for (const { king: k } of w.players) if (!k.dead && w.tick - k.attackedAt > KING_REST) k.hp = Math.min(STATS.commander.hp, k.hp + KING_HEAL);
   return over;
 }
 
@@ -244,9 +263,18 @@ function rallySpec(w: World, u: Unit, from: Building, rally: RallyPoint, chart: 
       return site ? { unitIds: [u.id], kind: 'assist', points: [at], strength: 1, buildingId: site.id } : move();
     }
     case 'repair': {
-      if (u.kind !== 'worker' || rally.buildingId === undefined) return move();
-      const site = w.buildings.find((o) => o.id === rally.buildingId && o.owner === from.owner && isDamaged(o));
-      return site ? { unitIds: [u.id], kind: 'repair', points: [at], strength: 1, buildingId: site.id } : move();
+      if (u.kind !== 'worker' && u.kind !== 'commander') return move();
+      if (rally.buildingId !== undefined) {
+        const site = w.buildings.find((o) => o.id === rally.buildingId && o.owner === from.owner && isDamaged(o));
+        return site ? { unitIds: [u.id], kind: 'repair', points: [at], strength: 1, buildingId: site.id } : move();
+      }
+      if (rally.targetId !== undefined) {
+        const target = w.byId.get(rally.targetId);
+        if (target && target.team === u.team && isMachineDamaged(w, target)) {
+          return { unitIds: [u.id], kind: 'repair', points: [vec(target)], strength: 1, targetId: target.id };
+        }
+      }
+      return move();
     }
     case 'follow': {
       if (rally.targetId === undefined || rally.targetId === u.id) return move();

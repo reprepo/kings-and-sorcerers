@@ -3,11 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
-import { BUILDINGS, REPAIR } from '../src/sim/data';
+import { BUILDINGS, REPAIR, trainInfo } from '../src/sim/data';
 import { T, TPS, idx, type CommandSpec } from '../src/sim/types';
 import { rectDist } from '../src/sim/places';
-import type { Building, Unit } from '../src/sim/world';
-import { arena, gap, type Arena } from './arena';
+import { maxHpOf, type Building, type Unit } from '../src/sim/world';
+import { arena, FOUR, gap, type Arena } from './arena';
 
 const MINE = { x: 24, y: 15 };
 const home = (a: Arena): Building => a.w.buildings.find((b) => b.kind === 'main')!;
@@ -119,6 +119,184 @@ describe('korjaaminen', () => {
     a.until(() => u.build === null, 600);
     a.run(1);
     expect([a.me.gold, b.hp < b.maxHp]).toEqual([0, true]);
+    expect(a.texts()).toContain('Varat eivät riitä korjaukseen.');
+  });
+});
+
+describe('koneiden korjaaminen', () => {
+  it('työläinen korjaa vaurioituneen oman katapultin: hinta ja kesto vaurion mukaan ja palaa aiempaan keruutyöhön', () => {
+    const a = arena('true', undefined, undefined, { mines: [MINE] });
+    calm(a);
+    const u = a.put(0, 'worker', 22.5, 17.5);
+    a.command({ unitIds: [u.id], kind: 'gather', points: [{ x: 24.5, y: 15.5 }] });
+    a.until(() => u.worked > 5, 400);
+
+    const cat = a.put(0, 'catapult', u.x, u.y + 1);
+    const maxHp = maxHpOf(a.w, cat);
+    const share = 0.5;
+    cat.hp = maxHp * (1 - share);
+    a.me.gold = a.me.wood = 1000;
+    a.run(1);
+    a.b.log = [];
+
+    a.command({ unitIds: [u.id], kind: 'repair', targetId: cat.id });
+    a.run(1);
+    expect(a.own(u)!.job).toBe('repair');
+    const ticks = a.until(() => cat.hp === maxHp, 2000) + 1;
+
+    const info = trainInfo('catapult', a.me.faction);
+    expect(ticks / TPS).toBeCloseTo(info.seconds * REPAIR.time * share, 0);
+    expect(Math.abs(1000 - a.me.gold - info.cost.gold * REPAIR.cost * share)).toBeLessThanOrEqual(1);
+    expect(Math.abs(1000 - a.me.wood - info.cost.wood * REPAIR.cost * share)).toBeLessThanOrEqual(1);
+    expect(Number.isInteger(a.me.gold) && Number.isInteger(a.me.wood)).toBe(true);
+
+    const goldAfter = a.me.gold;
+    a.run(2);
+    expect([u.build, u.current]).toEqual([null, null]);
+    expect(u.gather).toEqual({ kind: 'gold', tile: idx(24, 15) });
+    a.until(() => a.me.gold > goldAfter, 40 * TPS);
+  });
+
+  it('kuningas korjaa vaurioituneen M.O.L.E:n kolme kertaa nopeammin kuin työläinen', () => {
+    const a = arena();
+    a.me.gold = a.me.wood = 2000;
+    const w = a.put(0, 'worker', 22.5, 20.5);
+    const mWorker = a.put(0, 'mole', 23.5, 20.5);
+    const mKing = a.put(0, 'mole', a.me.king.x + 1, a.me.king.y);
+    const maxHp = maxHpOf(a.w, mWorker);
+    mWorker.hp = maxHp * 0.5;
+    mKing.hp = maxHp * 0.5;
+    a.run(1);
+
+    a.command({ unitIds: [w.id], kind: 'repair', targetId: mWorker.id });
+    a.command({ unitIds: [a.me.king.id], kind: 'repair', targetId: mKing.id });
+
+    let kingTicks = 0, workerTicks = 0;
+    a.until(() => {
+      if (!kingTicks && mKing.hp === maxHp) kingTicks = a.w.tick;
+      if (!workerTicks && mWorker.hp === maxHp) workerTicks = a.w.tick;
+      return kingTicks > 0 && workerTicks > 0;
+    }, 2000);
+
+    expect(kingTicks).toBeLessThan(workerTicks);
+    expect(workerTicks / kingTicks).toBeCloseTo(3, 1);
+  });
+
+  it('työläinen korjaa lentävän vaunun maasta sen alta, mutta veden päällä oleva epäonnistuu siististi', () => {
+    const a = arena('true', (t) => {
+      for (let y = 12; y <= 22; y++) for (let x = 22; x <= 30; x++) t[idx(x, y)] = T.WATER;
+    });
+    a.me.gold = a.me.wood = 2000;
+    const reachable = a.put(0, 'flyingWagon', 19.5, 17.5);
+    const overWater = a.put(0, 'flyingWagon', 25.5, 17.5);
+    const maxHp = maxHpOf(a.w, reachable);
+    reachable.hp = maxHp * 0.8;
+    overWater.hp = maxHp * 0.8;
+    const u = a.put(0, 'worker', 18.5, 17.5);
+    a.run(1);
+    a.b.log = [];
+
+    a.command({ unitIds: [u.id], kind: 'repair', targetId: reachable.id });
+    a.until(() => reachable.hp === maxHp, 1500);
+    a.run(2);
+    expect(u.build).toBeNull();
+
+    a.command({ unitIds: [u.id], kind: 'repair', targetId: overWater.id });
+    a.until(() => u.build === null && u.current === null, 600);
+    a.run(1);
+    expect(overWater.hp).toBeLessThan(maxHp);
+    expect(a.texts()).toContain('Rakentaja ei pääse rakennuspaikalle.');
+  });
+
+  it('työläinen juoksee hitaasti liikkuvan vaurioituneen katapultin perässä ja korjaa sen', () => {
+    const a = arena();
+    a.me.gold = a.me.wood = 1000;
+    const cat = a.put(0, 'catapult', 20.5, 20.5);
+    const maxHp = maxHpOf(a.w, cat);
+    cat.hp = maxHp * 0.7;
+    const u = a.put(0, 'worker', 17.5, 20.5);
+    a.run(1);
+
+    a.command({ unitIds: [cat.id], kind: 'move', points: [{ x: 42.5, y: 20.5 }] });
+    a.command({ unitIds: [u.id], kind: 'repair', targetId: cat.id });
+    a.until(() => cat.hp === maxHp, 1000);
+    a.run(2);
+    expect(cat.x).toBeGreaterThan(24);
+    expect([u.build, u.current]).toEqual([null, null]);
+  });
+
+  it('maan alla olevaa M.O.L.E:a ei voi käskeä korjattavaksi, ja kesken työn kaivautuminen lopettaa korjauksen siististi', () => {
+    const a = arena();
+    a.me.gold = a.me.wood = 1000;
+    const burrowed = a.put(0, 'mole', 21.5, 14.5);
+    const surface = a.put(0, 'mole', 21.5, 20.5);
+    const u = a.put(0, 'worker', 20.5, 20.5);
+    const maxHp = maxHpOf(a.w, surface);
+    burrowed.hp = maxHp * 0.5;
+    surface.hp = maxHp * 0.5;
+    a.command({ unitIds: [burrowed.id], kind: 'none', burrow: true });
+    a.until(() => burrowed.burrowed, 200);
+    a.run(1);
+
+    a.command({ unitIds: [u.id], kind: 'repair', targetId: burrowed.id });
+    expect([u.build, u.current]).toEqual([null, null]);
+
+    // Korjaus alkaa pinnalla, ja kun M.O.L.E kaivautuu kesken työn, korjaus päättyy siististi
+    const startHp = surface.hp;
+    a.command({ unitIds: [u.id], kind: 'repair', targetId: surface.id });
+    a.until(() => surface.hp > startHp, 200);
+
+    a.command({ unitIds: [surface.id], kind: 'none', burrow: true });
+    a.until(() => surface.burrowed && u.build === null && u.current === null, 300);
+    expect(surface.hp).toBeLessThan(maxHp);
+  });
+
+  it('työläinen ja kuningas voivat korjata liittolaisen koneita ja hinta menee korjaajan omistajalta', () => {
+    const a = arena('true', undefined, undefined, { seats: FOUR });
+    const ally = a.w.players[2]!;
+    a.me.gold = a.me.wood = 2000;
+    ally.gold = ally.wood = 0;
+
+    const allyCat = a.put(2, 'catapult', 20.5, 16.5);
+    const allyWagon = a.put(2, 'flyingWagon', 21.5, 18.5);
+    const allyMole = a.put(2, 'mole', a.me.king.x + 1, a.me.king.y);
+    const catMax = maxHpOf(a.w, allyCat), wagonMax = maxHpOf(a.w, allyWagon), moleMax = maxHpOf(a.w, allyMole);
+    allyCat.hp = catMax * 0.5;
+    allyWagon.hp = wagonMax * 0.8;
+    allyMole.hp = moleMax * 0.6;
+
+    const w1 = a.put(0, 'worker', 19.5, 16.5);
+    const w2 = a.put(0, 'worker', 20.5, 18.5);
+    a.run(1);
+
+    a.command({ unitIds: [w1.id], kind: 'repair', targetId: allyCat.id });
+    a.command({ unitIds: [w2.id], kind: 'repair', targetId: allyWagon.id });
+    a.command({ unitIds: [a.me.king.id], kind: 'repair', targetId: allyMole.id });
+
+    a.until(() => allyCat.hp === catMax && allyWagon.hp === wagonMax && allyMole.hp === moleMax, 2500);
+    expect(a.me.gold).toBeLessThan(2000);
+    expect(a.me.wood).toBeLessThan(2000);
+    expect([ally.gold, ally.wood]).toEqual([0, 0]);
+  });
+
+  it('varojen loppuessa koneen korjaus pysähtyy ja lokiin tulee ilmoitus', () => {
+    const a = arena();
+    const cat = a.put(0, 'catapult', 21.5, 20.5);
+    const u = a.put(0, 'worker', 20.5, 20.5);
+    const maxHp = maxHpOf(a.w, cat);
+    const startHp = maxHp * 0.5;
+    cat.hp = startHp;
+    a.me.gold = 5;
+    a.me.wood = 1000;
+    a.run(1);
+    a.b.log = [];
+
+    a.command({ unitIds: [u.id], kind: 'repair', targetId: cat.id });
+    a.until(() => u.build === null, 600);
+    a.run(1);
+    expect(a.me.gold).toBe(0);
+    expect(cat.hp).toBeGreaterThan(startHp);
+    expect(cat.hp).toBeLessThan(maxHp);
     expect(a.texts()).toContain('Varat eivät riitä korjaukseen.');
   });
 });

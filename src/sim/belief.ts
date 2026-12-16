@@ -1,10 +1,11 @@
 // Pelaajan tieto: mitä hän luulee. Päivittyy vain siitä, mitä yhteydessä olevat joukot näkevät,
 // mitä scoutit tuovat tukikohtaan ja mitä palaavat lähetit kertovat.
 import { formatLogMsg, type LogMsg } from '../i18n';
+import { clampAreaRadius } from './area';
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { BUILDINGS, MINE_WORKERS, MUD_SPEED_MUL, SPELLS, TRAINING, isBuildingUpgrade, satisfiesBuilding } from './data';
+import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, SPELLS, TRAINING, isBuildingUpgrade, isMachine, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
@@ -76,6 +77,8 @@ export interface Belief {
   expected: Expected[];
   ownLights: Light[];     // omat valot ennen liittolaisyhteyttä
   lights: Light[];        // kaikki valot (yhteydessä mukana liittolaisen valot)
+  contact: Map<number, boolean>;
+  contactRest: Unit[];
   allyLinked: boolean;    // onko juuri nyt yhteys elävään liittolaiseen
   allyChartVer: number;   // liittolaisen chartVersion viimeisimmän yhdistämisen jälkeen, -1 = ei yhteyttä
   routes: RouteView[]; routeCache: RouteCache;
@@ -104,7 +107,7 @@ export interface Belief {
 
 export function createBelief(me: PlayerId, chart: Chart): Belief {
   return {
-    me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], allyLinked: false, allyChartVer: -1,
+    me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], contact: new Map(), contactRest: [], allyLinked: false, allyChartVer: -1,
     routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
@@ -162,42 +165,52 @@ function primaryTouch(b: Belief, u: Unit, slack: number, buildings: number): boo
 }
 
 /**
- * Ketkä näkyvät reaaliajassa ja tottelevat heti. Komentajat, rakennukset ja niiden kautta yhteydessä olevat valaisevat
- * ympäristönsä. Muut valossa seisovat ovat myös yhteydessä, mutta eivät itse valaise, joten ketjua ei synny.
- * Palauttaa yhteydessä olevat, myös tällä askeleella kaatuneet. true = valaisee.
+ * Ensimmäinen vaihe: komentajat, rakennukset (myös yhteydessä olevan liittolaisen) ja niiden kautta yhteydessä
+ * olevat omat joukot merkitään ensisijaisiksi ja valaisevat ympäristönsä. Muut jäävät b.contactRest-listaan
+ * toissijaista tarkistusta varten (linkAllies yhdistää liittolaisten valot väliin).
  */
-const contactScratch = new Map<number, boolean>();
-const contactRest: Unit[] = [];
-
-function findContact(w: World, b: Belief): Map<number, boolean> {
-  const contact = contactScratch;
+function findPrimaryContact(w: World, b: Belief): void {
+  const contact = b.contact;
   contact.clear();
+  const rest = b.contactRest;
+  rest.length = 0;
   b.lights = [];
   b.areas = [];
-  const me = b.me, units = w.units, sightMul = w.climate.sightMul, lightMul = w.climate.lightMul;
+  const me = b.me, mePlayer = w.players[me], units = w.units, sightMul = w.climate.sightMul, lightMul = w.climate.lightMul;
+  const linkedAllies = new Set<PlayerId>();
+  for (let i = 0; i < w.players.length; i++) {
+    const other = w.players[i];
+    if (areAlliesLinked(w, mePlayer, other) && other.heir === null && !other.eliminated) linkedAllies.add(other.id);
+  }
+  const allyAreas: { x: number; y: number; r: number }[] = [];
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (u.owner === me && (u.kind === 'commander' || u.kind === 'minicommander') && !u.dead) {
+    if (u.dead || (u.kind !== 'commander' && u.kind !== 'minicommander')) continue;
+    if (u.owner === me) {
       b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: commandRadius(w, u.kind) });
+    } else if (linkedAllies.has(u.owner)) {
+      allyAreas.push({ x: u.x, y: u.y, r: commandRadius(w, u.kind) });
     }
   }
   let radio = false;
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const allyBldLights: { x: number; y: number; r: number }[] = [];
   const blds = w.buildings;
   for (let i = 0; i < blds.length; i++) {
     const o = blds[i];
-    if (o.owner !== me || !o.done) continue;
-    if (o.kind === 'futuristicTech') radio = true;
-    const baseLight = BUILDINGS[o.kind].light;
-    if (baseLight === 0) continue;
-    const half = o.size * 0.5, cx = o.x + half, cy = o.y + half, r = baseLight * lightMul;
-    b.lights.push({ x: cx, y: cy, px: cx, py: cy, r });
-    if (cx - r < minX) minX = cx - r;
-    if (cx + r > maxX) maxX = cx + r;
-    if (cy - r < minY) minY = cy - r;
-    if (cy + r > maxY) maxY = cy + r;
+    if (!o.done) continue;
+    if (o.owner === me) {
+      if (o.kind === 'futuristicTech') radio = true;
+      const baseLight = BUILDINGS[o.kind].light;
+      if (baseLight === 0) continue;
+      const half = o.size * 0.5, cx = o.x + half, cy = o.y + half, r = baseLight * lightMul;
+      b.lights.push({ x: cx, y: cy, px: cx, py: cy, r });
+    } else if (linkedAllies.has(o.owner)) {
+      const baseLight = BUILDINGS[o.kind].light;
+      if (baseLight === 0) continue;
+      const half = o.size * 0.5, cx = o.x + half, cy = o.y + half, r = baseLight * lightMul;
+      allyBldLights.push({ x: cx, y: cy, r });
+    }
   }
-  contactRest.length = 0;
   const buildings = b.lights.length;
   const ghosts = b.ghosts;
   for (let pass = 0; pass < 2; pass++) {
@@ -207,26 +220,60 @@ function findContact(w: World, b: Belief): Map<number, boolean> {
       const held = u.thrall !== null && u.master === me; // hallittu on isännälleen aina yhteydessä
       if (!held && u.owner !== me) continue;
       const g = ghosts.get(u.id);
-      if (!held && !radio && !primaryTouch(b, u, g?.live && g.primary ? EDGE_SLACK : 0, buildings)) { contactRest.push(u); continue; }
+      const slack = g?.live && g.primary ? EDGE_SLACK : 0;
+      if (!held && !radio && !primaryTouch(b, u, slack, buildings) && !inCircles(allyAreas, u, slack) && !inCircles(allyBldLights, u, slack)) {
+        rest.push(u);
+        continue;
+      }
       contact.set(u.id, true);
       if (!u.dead) {
         const r = STATS[u.kind].sight * sightMul;
         b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r, scout: u.kind === 'scout' || u.kind === 'spy' });
-        if (u.x - r < minX) minX = u.x - r;
-        if (u.x + r > maxX) maxX = u.x + r;
-        if (u.y - r < minY) minY = u.y - r;
-        if (u.y + r > maxY) maxY = u.y + r;
       }
     }
   }
-  for (let i = 0; i < contactRest.length; i++) {
-    const u = contactRest[i];
+  b.ownLights = b.lights.slice();
+}
+
+function inCircles(list: { x: number; y: number; r: number }[], p: Vec, slack: number): boolean {
+  const px = p.x, py = p.y;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    const dx = px - c.x, dy = py - c.y, r = c.r + slack;
+    if (dx * dx + dy * dy <= r * r) return true;
+  }
+  return false;
+}
+
+/** Toissijainen yhteys yhdistettyjä valoja vasten: valossa seisovat ovat yhteydessä, mutta eivät itse valaise. */
+function applySecondaryContact(b: Belief): void {
+  const rest = b.contactRest;
+  if (rest.length === 0) return;
+  const lights = b.lights;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < lights.length; i++) {
+    const l = lights[i];
+    if (l.x - l.r < minX) minX = l.x - l.r;
+    if (l.x + l.r > maxX) maxX = l.x + l.r;
+    if (l.y - l.r < minY) minY = l.y - l.r;
+    if (l.y + l.r > maxY) maxY = l.y + l.r;
+  }
+  const ghosts = b.ghosts;
+  const contact = b.contact;
+  for (let i = 0; i < rest.length; i++) {
+    const u = rest[i];
     const slack = ghosts.get(u.id)?.live ? EDGE_SLACK : 0;
     if (u.x < minX - slack || u.x > maxX + slack || u.y < minY - slack || u.y > maxY + slack) continue;
     if (isLit(b, u, slack)) contact.set(u.id, false);
   }
-  b.ownLights = b.lights.slice();
-  return contact;
+}
+
+/** Toinen vaihe: tarkistaa toissijaisen yhteyden yhdistetyillä valoilla ja päivittää kaatuneet, haamut sekä maaston. */
+function finishContact(w: World, b: Belief): void {
+  applySecondaryContact(b);
+  buryFallen(w, b, b.contact);
+  syncGhosts(w, b, b.contact);
+  lightTerrain(w, b);
 }
 
 let lastHitLight = 0;
@@ -294,7 +341,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   }
   const rest = given.kind === 'none' || given.kind === 'stop';
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
-    ...given, ...steps[0], fight: steps[0].fight, ground: steps[0].ground, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, then: steps.slice(1),
+    ...given, ...steps[0], fight: steps[0].fight, ground: steps[0].ground, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
   };
   const order = makeOrder(w, b.me, spec, group, planningMap(b));
   const far: Ghost[] = [];
@@ -440,9 +487,16 @@ export function noteCourierDeparted(w: World, b: Belief, courier: Unit, order: O
 
 /** Pelaajan tieto joukoistaan heti käskyn jälkeen, ennen seuraavaa askelta. */
 export function refresh(w: World, b: Belief): void {
-  const prev = b.allyLinked ? b.lights : null;
-  syncGhosts(w, b, findContact(w, b));
-  if (prev) b.lights = prev;
+  findPrimaryContact(w, b);
+  const mePlayer = w.players[b.me];
+  for (let i = 0; i < w.players.length; i++) {
+    const other = w.players[i];
+    if (areAlliesLinked(w, mePlayer, other) && other.heir === null && !other.eliminated && other.belief) {
+      b.lights.push(...other.belief.ownLights);
+    }
+  }
+  applySecondaryContact(b);
+  syncGhosts(w, b, b.contact);
   seeMines(w, b);
   if (w.news.length > 0) {
     const mineNews = w.news.filter((n) => n.owner === b.me && (n.kind === 'mineFull' || n.kind === 'mineDepleted'));
@@ -464,6 +518,9 @@ function dressUp(w: World, b: Belief, group: Ghost[], looks: UnitKind): void {
 function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before: QueueStep[]): QueueStep | null {
   if (one.kind === 'move' || one.kind === 'attack') {
     const points = validPoints(one.points, w.mapSize);
+    if (one.areaRadius !== undefined && one.areaRadius > 0 && (one.kind === 'attack' || one.fight === true)) {
+      return points.length > 0 ? { ...one, points: [points[0]!], line: undefined, areaRadius: clampAreaRadius(one.areaRadius, w.mapSize) } : null;
+    }
     const rawLine = one.line ? validPoints(one.line, w.mapSize) : undefined;
     if (rawLine && rawLine.length >= 2) {
       const line = simplifyCurve(rawLine);
@@ -480,6 +537,16 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
     return at && group.some((g) => g.id !== one.targetId) ? { ...one, points: [at] } : null;
   }
   const able = group.filter((g) => willDo(g.kind, g.thrall, one));
+  if (one.areaRadius !== undefined && one.areaRadius > 0 && (one.kind === 'repair' || one.kind === 'assist' || (one.kind === 'gather' && (one.resource === 'wood' || one.resource === 'gold')))) {
+    const points = validPoints(one.points, w.mapSize);
+    return able.length > 0 && points.length > 0 ? { ...one, points: [points[0]!], areaRadius: clampAreaRadius(one.areaRadius, w.mapSize) } : null;
+  }
+  if (one.kind === 'repair' && one.targetId !== undefined) {
+    if (able.length === 0) return null;
+    const at = repairUnitTarget(w, b, one.targetId);
+    if (at) return { ...one, points: [at] };
+    if (one.buildingId === undefined) return null;
+  }
   if (able.length === 0 || !workTarget(w, b.me, one, planningMap(b))) return null;
   if (one.kind === 'build') {
     if (!able.some((g) => canStart(g, one.building!))) { say(w, b, { k: 'kingOnlyMain' }, 'info'); return null; }
@@ -513,6 +580,16 @@ function followTarget(b: Belief, targetId?: number): Vec | null {
   if (g && (g.kind !== 'messenger' || g.thrall || !g.busy)) return vec(g);
   const a = b.allyUnits.find((u) => u.id === targetId);
   return a ? vec(a) : null;
+}
+
+/** Korjattavan koneen tunnettu paikka, tai null, jos kohdetta ei tunneta tai sitä ei voi korjata. */
+function repairUnitTarget(w: World, b: Belief, targetId: number): Vec | null {
+  const g = b.ghosts.get(targetId);
+  if (g) {
+    return !g.thrall && isMachine(g.kind) && !g.burrowed && g.hp > 0 && g.hp < w.players[b.me].power[g.kind].hp ? vec(g) : null;
+  }
+  const a = b.allyUnits.find((u) => u.id === targetId);
+  return a && isMachine(a.kind) && !a.burrowed && a.hp > 0 && a.hp < a.maxHp ? vec(a) : null;
 }
 
 /** Missä loitsun kohde on pelaajan tiedon mukaan, tai null, jos siihen ei voi loitsia. Tuntematon tunnus ja väärä kohde ovat sama asia. */
@@ -579,16 +656,13 @@ export function observe(w: World, b: Belief): void {
   seeWorld(w, b);
 }
 
-/** Ensimmäinen vaihe: omat valot, haamut, piirrokset ja oma maasto. */
+/** Ensimmäinen vaihe: oma kartta, ensisijaiset valot ja scouttien piirrokset. */
 export function observeOwn(w: World, b: Belief): void {
   b.planning = null;
   b.allyLinked = false;
   drawOwnBuildings(w, b);
-  const contact = findContact(w, b);
-  buryFallen(w, b, contact);
-  syncGhosts(w, b, contact);
+  findPrimaryContact(w, b);
   collectSketches(w, b);
-  lightTerrain(w, b);
 }
 
 /** Ovatko kaksi samalla puolella pelaavaa elävää liittolaista yhteydessä (aina, kun molemmat ovat elossa). */
@@ -633,8 +707,9 @@ export function linkAllies(w: World): void {
   }
 }
 
-/** Toinen vaihe: viholliset, liittolaiset, uutiset ja varat yhdistetyillä valoilla. */
+/** Toinen vaihe: yhteyden viimeistely, viholliset, liittolaiset, uutiset ja varat yhdistetyillä valoilla. */
 export function seeWorld(w: World, b: Belief): void {
+  finishContact(w, b);
   seeEnemies(w, b);
   seeAllies(w, b);
   hearNews(w, b);
@@ -725,6 +800,8 @@ export function freezeBelief(w: World, fallen: Player): void {
   if (!b) return;
   b.lights = [];
   b.areas = [];
+  b.contact.clear();
+  b.contactRest = [];
   b.ghosts.clear();
   b.buildings = [];
   b.enemies = [];
@@ -798,7 +875,6 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
     }
   }
 }
-const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole']);
 
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
 function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {

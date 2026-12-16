@@ -25,10 +25,10 @@ export function trainTricksters(m: Mind): void {
   const fountain = ready(m, 'manaFountain')[0], sorcerers = unitCount(m, 'sorcerer');
   if (fountain && fountain.queue.length === 0) {
     const want = skill.tricks === 1 ? 2 : 1;
-    if (sorcerers < want && v.resources.gold - 180 >= m.reserve.gold) game.train(fountain.id, 'sorcerer');
+    if (sorcerers < want && v.resources.gold - 180 >= m.reserve.gold && game.canTrain(fountain.id, 'sorcerer') === 'ok') game.train(fountain.id, 'sorcerer');
   }
   const workshop = ready(m, 'workshop')[0], room = Math.round(DECOY_MAX * (skill.tricks === 1 ? 1 : 0.5)) - unitCount(m, 'decoy');
-  if (workshop && room > 0 && workshop.queue.length < 2 && v.resources.gold - 30 >= m.reserve.gold && v.resources.wood - 60 >= m.reserve.wood && v.resources.gold > 250 && v.resources.wood > 150) for (let i = 0; i < Math.min(room, 3); i++) game.train(workshop.id, 'decoy');
+  if (workshop && room > 0 && workshop.queue.length < 2 && v.resources.gold - 30 >= m.reserve.gold && v.resources.wood - 60 >= m.reserve.wood && v.resources.gold > 250 && v.resources.wood > 150) for (let i = 0; i < Math.min(room, 3); i++) if (game.canTrain(workshop.id, 'decoy') === 'ok') game.train(workshop.id, 'decoy');
   m.outpost = skill.tricks === 1 && minute(m) > 8 && ready(m, 'manaFountain').length > 0 && ownCount(m, 'scoutTower') === 0 ? ambushSpot(m) : null;
 }
 

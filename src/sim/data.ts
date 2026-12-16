@@ -123,6 +123,15 @@ export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range:
 export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 20 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15 };
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
+export const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole']);
+export const isMachine = (k: UnitKind): boolean => MACHINES.has(k);
+
+/** Koneen täyden korjauksen hinta ja kesto sekunteina (sama kaava kuin rakennuksissa). */
+export function machineRepairValue(kind: UnitKind, faction: Faction): { cost: Cost; seconds: number } {
+  if (!isMachine(kind)) return { cost: { gold: 0, wood: 0 }, seconds: 1 };
+  const { cost, seconds } = trainInfo(kind as TrainableKind, faction);
+  return { cost: { gold: cost.gold * REPAIR.cost, wood: cost.wood * REPAIR.cost }, seconds: seconds * REPAIR.time };
+}
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
 /** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
 export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4 };

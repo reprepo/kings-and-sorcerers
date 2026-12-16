@@ -1,17 +1,19 @@
 // Työ: kullan ja puun haku sekä rakentaminen. Työläinen jatkaa kierrostaan itse, myös näkymättömissä.
-import { addBuilding, canPlaceOn, canRepair, isDamaged, missingFor } from './buildings';
+import { advanceAreaGold, advanceAreaWood, continueAreaWork } from './area';
+import { addBuilding, canBuildStep, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
 import { buildingLight, unitSight } from './climate';
 import { BUILDINGS, isMain } from './data';
-import { changeTerrain, follow, halt, plan } from './movement';
+import { changeTerrain, follow, halt, plan, steer } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
-import { findPath, walkable } from './path';
-import { T, TPS, idx, type Team, type Vec } from './types';
+import { findPath, lineClear, walkable } from './path';
+import { T, TPS, idx, type PlayerId, type Team, type Vec } from './types';
 import { TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
 import { dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
 
 export const LOAD = 10;                  // kuorman koko
 export const TREE_WOOD = 200;
+export const UNIT_REPAIR_REACH = 1.8;    // koneen korjausetäisyys ruutuina
 const WORK_TICKS = { gold: 4 * TPS, wood: 4 * TPS };
 const REST_TICKS = 2 * TPS;              // tauko, kun mihinkään ei pääse
 const MAX_MISSES = 6;
@@ -126,10 +128,11 @@ export function gatherSpot(w: World, u: Unit): Vec | null {
 // ---- Joka askel ----
 
 export interface Crews extends Map<number, { workers: number; kings: number }> {}
+export interface UnitCrews extends Map<number, Map<PlayerId, { workers: number; kings: number }>> {}
 
 /** Työn askel. Palauttaa true, jos yksiköllä on työtä. */
-export function workStep(w: World, u: Unit, crews: Crews): boolean {
-  if (u.build) { buildStep(w, u, crews); return true; }
+export function workStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): boolean {
+  if (u.build) { buildStep(w, u, crews, unitCrews); return true; }
   if (!u.gather) return false;
   if (w.tick < u.restUntil) return true;
   if (u.carrying) deliver(w, u); else collect(w, u);
@@ -160,12 +163,16 @@ function rest(w: World, u: Unit): void {
 }
 
 function stopMine(w: World, u: Unit, tile: number, kind: 'mineEmpty' | 'mineFull'): void {
+  if (u.area?.kind === 'gather' && u.area.resource === 'gold') {
+    if (advanceAreaGold(w, u, tile)) return;
+  }
   const sz = mineByTile(w, tile)?.size ?? 2;
   w.news.push({ kind, owner: u.owner, what: null, at: centreOf(tileRect(tile, sz, w.mapSize)), unitId: u.id });
   u.gather = null;
   u.worked = 0; u.spot = null; u.misses = 0; u.restUntil = 0;
   halt(u);
   u.post = vec(u);
+  if (u.area?.kind === 'gather') { u.area = null; u.stepDone = true; }
 }
 
 function deliver(w: World, u: Unit): void {
@@ -194,23 +201,35 @@ function collect(w: World, u: Unit): void {
       return;
     }
   } else if (u.nav[g.tile] !== T.FOREST) {
-    const next = nearestTree(w, u, rectDist(u, resourceRect(w, g)) < 3 ? u : freeSide(u, g.tile, w.mapSize) ?? u);
-    if (next === null) {
-      w.news.push({ kind: 'noTrees', owner: u.owner, what: null, at: vec(u), unitId: u.id });
-      u.gather = null;
-      halt(u);
-      u.post = vec(u);
-      return;
+    if (u.area?.kind === 'gather' && u.area.resource === 'wood') {
+      advanceAreaWood(w, u, g.tile);
+      if (!u.gather) return;
+    } else {
+      const next = nearestTree(w, u, rectDist(u, resourceRect(w, g)) < 3 ? u : freeSide(u, g.tile, w.mapSize) ?? u);
+      if (next === null) {
+        w.news.push({ kind: 'noTrees', owner: u.owner, what: null, at: vec(u), unitId: u.id });
+        u.gather = null;
+        halt(u);
+        u.post = vec(u);
+        return;
+      }
+      u.gather = { kind: 'wood', tile: next };
+      u.worked = 0; u.spot = null;
     }
-    u.gather = { kind: 'wood', tile: next };
-    u.worked = 0; u.spot = null;
   }
   const r = resourceRect(w, u.gather!);
   const drop = nearestDrop(w, u.owner, u, g.kind);
   if (!walkTo(w, u, r, true, drop ? (p) => dist(p, centreOf(drop)) : undefined)) {
     u.worked = 0;
     // Puulle ei pääse: kokeillaan sellaista, jonka luo pääsee varmasti.
-    if (u.restUntil > w.tick && g.kind === 'wood') u.gather = { kind: 'wood', tile: nearestTree(w, u, u) ?? g.tile };
+    if (u.restUntil > w.tick && g.kind === 'wood') {
+      if (u.area?.kind === 'gather' && u.area.resource === 'wood') {
+        u.restUntil = 0;
+        advanceAreaWood(w, u, g.tile);
+      } else {
+        u.gather = { kind: 'wood', tile: nearestTree(w, u, u) ?? g.tile };
+      }
+    }
     return;
   }
   if (++u.worked < WORK_TICKS[g.kind]) return;
@@ -259,7 +278,7 @@ function threat(w: World, u: Unit, at: Vec, r: number): boolean {
 }
 const inSight = (w: World, u: Unit, o: Unit): boolean =>
   w.buildings.some((b) => b.owner === u.owner && b.done && dist(o, centreOf(b)) <= buildingLight(w, b.kind)) || w.units.some((f) => f.team === u.team && dist(f, o) <= unitSight(w, f.kind));
-const workplace = (w: World, u: Unit): Vec => (u.build ? centreOf(siteRect(u.build)) : u.gather ? centreOf(resourceRect(w, u.gather)) : u.post);
+const workplace = (w: World, u: Unit): Vec => (u.build ? (u.build.unitId !== undefined ? w.byId.get(u.build.unitId) ?? u.post : centreOf(siteRect(u.build))) : u.gather ? centreOf(resourceRect(w, u.gather)) : u.post);
 
 /** Pakenee töistä tai joutilaana päärakennuksen tai tornin viereen. Pelaajan liikekäskyä ei keskeytetä. Palauttaa true, kun paossa. */
 export function fleeStep(w: World, u: Unit): boolean {
@@ -297,7 +316,7 @@ function nextTile(w: World, u: Unit, kind: Building['kind'], tiles: Vec[]): Site
   const N = w.mapSize;
   const taken = kind === 'wall' ? new Set<number>() : null;
   if (taken) {
-    for (const o of w.units) if (o.id !== u.id && o.owner === u.owner && o.build?.kind === kind) taken.add(idx(o.build.x, o.build.y, N));
+    for (const o of w.units) if (o.id !== u.id && o.owner === u.owner && o.build?.unitId === undefined && o.build?.kind === kind) taken.add(idx(o.build.x, o.build.y, N));
   }
   let shared: Site | null = null;
   for (const { x, y } of tiles) {
@@ -332,8 +351,40 @@ function offPlan(s: BuildJob, N: number): ((p: Vec) => number) | undefined {
 }
 const siteRect = (s: Site): Rect => ({ x: s.x, y: s.y, size: BUILDINGS[s.kind].size });
 
-function buildStep(w: World, u: Unit, crews: Crews): void {
+function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void {
   const s = u.build!;
+  if (s.unitId !== undefined) {
+    const target = w.byId.get(s.unitId);
+    if (!target || target.team !== u.team || !isMachineDamaged(w, target)) { moveOn(w, u); return; }
+    if (w.tick < u.restUntil) return;
+    const d = dist(u, target);
+    if (d > UNIT_REPAIR_REACH) {
+      if (d <= 5 && lineClear(u.nav, u, target)) {
+        if (u.goal) halt(u);
+        steer(w, u, target);
+      } else {
+        if (!u.goal || dist(u.goal, target) > 1.5) plan(w, u, vec(target));
+        if (follow(w, u)) {
+          halt(u);
+          if (dist(u, target) > UNIT_REPAIR_REACH) failMachine(w, u, target, 'unreachable');
+        }
+      }
+      return;
+    }
+    if (u.goal) halt(u);
+    if (!canRepairMachine(w.players[u.owner], target.kind, w.players[target.owner].faction)) {
+      failMachine(w, u, target, 'repair');
+      return;
+    }
+    if (unitCrews) {
+      let byPayer = unitCrews.get(target.id);
+      if (!byPayer) unitCrews.set(target.id, (byPayer = new Map()));
+      let crew = byPayer.get(u.owner);
+      if (!crew) byPayer.set(u.owner, (crew = { workers: 0, kings: 0 }));
+      if (u.kind === 'commander') crew.kings++; else crew.workers++;
+    }
+    return;
+  }
   const site = w.buildings.find((b) => (s.id ? b.id === s.id : b.owner === u.owner && b.kind === s.kind && b.x === s.x && b.y === s.y));
   if (site ? (s.repair ? !isDamaged(site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
   const r = siteRect(s);
@@ -343,7 +394,21 @@ function buildStep(w: World, u: Unit, crews: Crews): void {
     return;
   }
   if (site) {
-    if (s.repair && !canRepair(w.players[site.owner], site.kind)) { fail(w, u, 'repair', r); return; }
+    if (s.repair) {
+      if (!canRepair(w.players[site.owner], site.kind)) { fail(w, u, 'repair', r); return; }
+    } else {
+      const p = w.players[site.owner];
+      if (!canBuildStep(p, site.kind)) {
+        const cost = BUILDINGS[site.kind].cost;
+        const lack = p.gold < 1 && cost.gold > 0 ? 'gold' : 'wood';
+        if (s.warned !== lack) {
+          w.news.push({ kind: lack, owner: u.owner, what: site.kind, at: centreOf(r), unitId: u.id });
+          s.warned = lack;
+        }
+      } else {
+        delete s.warned;
+      }
+    }
     s.id = site.id;
     let crew = crews.get(site.id);
     if (!crew) crews.set(site.id, (crew = { workers: 0, kings: 0 }));
@@ -355,9 +420,13 @@ function buildStep(w: World, u: Unit, crews: Crews): void {
   begin(w, u, r);
 }
 
-/** Muurin seuraava ruutu tai työn loppu. */
+/** Muurin seuraava ruutu tai aluekäskyn seuraava kohde tai työn loppu. */
 function moveOn(w: World, u: Unit): void {
   const s = u.build!;
+  if (u.area && (u.area.kind === 'repair' || u.area.kind === 'assist')) {
+    if (continueAreaWork(w, u)) return;
+    u.area = null;
+  }
   const rest = s.tiles?.filter((t) => t.x !== s.x || t.y !== s.y);
   const next = rest && beginBuild(w, u, s, rest);
   if (!next) { endBuild(w, u); return; }
@@ -370,8 +439,16 @@ function begin(w: World, u: Unit, r: Rect): void {
   const s = u.build!, cost = BUILDINGS[s.kind].cost, p = w.players[u.owner];
   if (canPlaceOn(w.ground[u.team], s.kind, r) !== 'ok') { fail(w, u, 'occupied', r); return; }
   if (missingFor(w, u.owner, s.kind)) { fail(w, u, 'requires', r); return; }
-  if (p.gold < cost.gold) { fail(w, u, 'gold', r); return; }
-  if (p.wood < cost.wood) { fail(w, u, 'wood', r); return; }
+  if (!canBuildStep(p, s.kind)) {
+    const lack = p.gold < 1 && cost.gold > 0 ? 'gold' : 'wood';
+    if (s.warned !== lack) {
+      w.news.push({ kind: lack, owner: u.owner, what: s.kind, at: centreOf(r), unitId: u.id });
+      s.warned = lack;
+    }
+    s.since = w.tick;
+    return;
+  }
+  delete s.warned;
   // Huomaamaton vihollinen (vakooja) ei saa paljastua siitä, että paikka on varattu. Se vain siirtyy työmaan alta.
   const inWay = w.units.filter((o) => layerOf(o) === 'ground' && inRect(o, r) && (o.team === u.team || noticeable(w, o)));
   if (inWay.length > 0 && w.tick - s.since < SITE_WAIT) {
@@ -384,8 +461,6 @@ function begin(w: World, u: Unit, r: Rect): void {
     const side = openSide(w, u, idx(s.x, s.y, w.mapSize));
     if (side) { u.spot = side; plan(w, u, side); return; }
   }
-  p.gold -= cost.gold;
-  p.wood -= cost.wood;
   s.id = addBuilding(w, u.owner, s.kind, s.x, s.y).id;
 }
 
@@ -435,8 +510,27 @@ function stepAside(o: Unit, r: Rect, N: number): void {
   if (best) o.post = best;
 }
 
+function failMachine(w: World, u: Unit, target: Unit, kind: News['kind']): void {
+  if (u.area?.kind === 'repair') {
+    if (kind === 'unreachable') {
+      u.area.skip.add(-target.id);
+      if (continueAreaWork(w, u)) return;
+    }
+    u.area = null;
+  }
+  w.news.push({ kind, owner: u.owner, what: null, at: vec(target), unitId: u.id });
+  endBuild(w, u);
+}
+
 function fail(w: World, u: Unit, kind: News['kind'], r: Rect): void {
   const s = u.build!;
+  if (u.area && (u.area.kind === 'repair' || u.area.kind === 'assist')) {
+    if (kind === 'unreachable' && s.id) {
+      u.area.skip.add(s.id);
+      if (continueAreaWork(w, u)) return;
+    }
+    u.area = null;
+  }
   // Muurista ohitetaan ruudut, joihin ei voi rakentaa. Rahan loppuminen lopettaa koko työn.
   if (s.tiles && (kind === 'occupied' || kind === 'unreachable')) { moveOn(w, u); return; }
   w.news.push({ kind, owner: u.owner, what: s.kind, at: centreOf(r), unitId: u.id });

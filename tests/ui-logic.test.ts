@@ -35,10 +35,13 @@ describe('valinta', () => {
     expect(pickBox([at1(1, 'worker'), at1(2, 'archer'), at1(4, 'scout')], all)).toEqual([2, 4]);
     expect(pickBox([at1(1, 'worker'), at1(3, 'commander'), at1(4, 'scout')], all)).toEqual([1]);
   });
-  it('laatikko jättää minikomentajan pois kuten kuninkaan', () => {
+  it('laatikko valitsee minikomentajan sotilaiden tavoin, mutta suojaa kuninkaan', () => {
     const all = { x0: 0, y0: 0, x1: 99, y1: 99 }, at1 = (i: number, k: UnitKind) => at(i, k, 10, 10);
-    expect(pickBox([at1(1, 'minicommander'), at1(2, 'spearman'), at1(3, 'commander')], all)).toEqual([2]);
-    expect(pickBox([at1(1, 'minicommander'), at1(3, 'commander')], all)).toEqual([1, 3]);
+    expect(pickBox([at1(1, 'minicommander'), at1(2, 'spearman'), at1(3, 'commander')], all)).toEqual([1, 2]);
+    expect(pickBox([at1(1, 'minicommander'), at1(4, 'scout'), at1(3, 'commander')], all)).toEqual([1, 4]);
+    expect(pickBox([at1(1, 'minicommander'), at1(3, 'commander')], all)).toEqual([1]);
+    expect(pickBox([at1(1, 'minicommander'), at1(5, 'worker'), at1(6, 'messenger')], all)).toEqual([1]);
+    expect(pickBox([at1(3, 'commander')], all)).toEqual([3]);
   });
   it('komentajat käydään läpi vuorotellen, kuningas ensin', () => {
     const mini = unit('minicommander', { x: 50 }), boss = unit('commander'), mini2 = unit('minicommander', { x: 80 });

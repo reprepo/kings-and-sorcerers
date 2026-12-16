@@ -1,5 +1,5 @@
 // Testikenttä: tyhjä maa, jonka testi itse muokkaa. Käyttää samaa askelta kuin oikea ottelu.
-import { addGhost, commandUnits, createBelief, observe, planRoute, type Belief } from '../src/sim/belief';
+import { addGhost, commandUnits, createBelief, linkAllies, observeOwn, planRoute, seeWorld, type Belief } from '../src/sim/belief';
 import { drawDisc, emptyChart } from '../src/sim/chart';
 import { addBuilding, finishBuilding } from '../src/sim/buildings';
 import { createWaves } from '../src/sim/enemy';
@@ -73,7 +73,11 @@ export function arena(
     if (p.control === 'seat') p.belief = createBelief(p.id, chart); else p.king.rooted = true;
     return chart;
   });
-  const look = (): void => { for (const { belief } of w.players) if (belief) observe(w, belief); };
+  const look = (): void => {
+    for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) observeOwn(w, p.belief);
+    linkAllies(w);
+    for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) seeWorld(w, p.belief);
+  };
   const [me, foe] = w.players, beliefOf = (id: PlayerId = 0): Belief => w.players[id].belief!, b = beliefOf();
   const s: Scenario = { world: w, scripts: w.players.filter((p) => p.control === 'script').map((p) => ({ owner: p.id, patrols: [], waves: { ...createWaves(), nextAt: Infinity } })), envoys: [] };
   const a: Arena = {

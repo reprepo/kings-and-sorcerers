@@ -12,6 +12,7 @@ import { buildView } from '../src/sim/view';
 import { DONATE_AMOUNT, MAP_SIZE, MAP_SIZES, T, TPS, idx, inMap, passable, type MatchSetup, type PlayerId, type Vec } from '../src/sim/types';
 import { addBuilding, finishBuilding } from '../src/sim/buildings';
 import { addUnit, dist } from '../src/sim/world';
+import { arena, type Seats } from './arena';
 
 const teamsSetup = (seed: string): MatchSetup => ({
   seed,
@@ -175,6 +176,154 @@ describe('liittolaisten jatkuva näkyvyys, karttojen yhdistyminen ja lahjoitukse
     expect(g0.donate('wood')).toBe(true);
     expect(g0.donate('wood')).toBe(true);
     expect(g0.donate('wood')).toBe(false); // puu loppui (alku 200)
+  });
+});
+
+describe('joukkojen käskeminen liittolaisen alueella', () => {
+  const allySeats: Seats = [
+    { team: 0, base: { x: 15.5, y: 15.5 } },
+    { team: 0, base: { x: 15.5, y: 80.5 } },
+    { team: 1, base: { x: 85.5, y: 85.5 } },
+  ];
+
+  it('oma joukko liittolaisen valmiin rakennuksen valossa on live, tottelee heti ilman lähettiä eikä välky kahdella saman askeleen käskyllä', () => {
+    const a = arena('true', undefined, undefined, { seats: allySeats, seasons: false, dayNight: false });
+    const messenger = a.put(0, 'messenger', 17.5, 16.5);
+    // Liittolaisen (P1) valmis parakki kaukana molemmista tukikohdista ja kuninkaista (keskus 51.5, 41.5, valo 7).
+    a.raise('barracks', 50, 40, 1);
+    const u = a.put(0, 'swordsman', 55.5, 41.5); // 4 ruutua rakennuksen keskeltä
+    a.run(1);
+
+    expect(a.b.ghosts.get(u.id)?.live).toBe(true);
+    expect(a.b.ghosts.get(u.id)?.primary).toBe(true);
+    expect(a.own(u)?.live).toBe(true);
+
+    // Annetaan kaksi käskyä samalla askeleella ilman stepScenarioa välissä: refresh() ei saa sammuttaa live-tilaa eikä lähettää lähettiä.
+    a.command({ unitIds: [u.id], kind: 'move', points: [{ x: 56.5, y: 41.5 }] });
+    expect(u.active).not.toBeNull();
+    expect(u.active!.dest.x).toBeCloseTo(56.5, 1);
+    expect(a.b.ghosts.get(u.id)?.live).toBe(true);
+    expect(a.own(u)?.live).toBe(true);
+
+    a.command({ unitIds: [u.id], kind: 'move', points: [{ x: 53.5, y: 41.5 }] });
+    expect(u.active).not.toBeNull();
+    expect(u.active!.dest.x).toBeCloseTo(53.5, 1);
+    expect(a.b.ghosts.get(u.id)?.live).toBe(true);
+    expect(a.own(u)?.live).toBe(true);
+
+    expect(a.b.pending).toHaveLength(0);
+    expect(a.b.expected).toHaveLength(0);
+    expect(messenger.courier).toBeNull();
+    expect(messenger.meetChiefId).toBe(0);
+    expect(a.me.king.dispatches).toHaveLength(0);
+    expect(a.b.log.some((l) => l.msg?.k === 'courierSent' || l.msg?.k === 'noFreeMessengers')).toBe(false);
+
+    const xBefore = u.x;
+    a.run(15);
+    expect(u.x).toBeLessThan(xBefore);
+  });
+
+  it('oma joukko liittolaisen kuninkaan tai minikomentajan käskyalueella (myös näön ulkopuolella) on primary, valaisee ympäristönsä, tottelee heti ja kuolemasta kerrotaan', () => {
+    const a = arena('true', undefined, undefined, { seats: allySeats, seasons: false, dayNight: false });
+    const messenger = a.put(0, 'messenger', 17.5, 16.5);
+    const allyKing = a.w.players[1]!.king;
+    // Siirretään liittolaisen kuningas keskelle karttaa, kauas tukikohdista.
+    allyKing.x = allyKing.px = allyKing.post.x = 50.5;
+    allyKing.y = allyKing.py = allyKing.post.y = 45.5;
+    a.run(1);
+
+    // Oma joukko ~10,5 ruutua liittolaisen kuninkaasta: kuninkaan näön (9) ulkopuolella, mutta käskyalueen (11) sisällä.
+    const farEnemyTile = idx(66, 45);
+    expect(a.b.liveTerrain[farEnemyTile]).toBe(T.UNKNOWN);
+    const u = a.put(0, 'swordsman', 61.0, 45.5);
+    const foe = a.put(2, 'swordsman', 66.0, 45.5); // 5 ruutua omasta, 15,5 liittolaisen kuninkaasta
+    foe.stance = 'dontAttack';
+    u.stance = 'dontAttack';
+    a.run(1);
+
+    const g = a.b.ghosts.get(u.id)!;
+    expect(g.live).toBe(true);
+    expect(g.primary).toBe(true);
+    expect(a.own(u)?.live).toBe(true);
+    // Valaisee oman ympäristönsä: ruutu ja vihollinen oman näön (7) sisällä näkyvät.
+    expect(a.b.liveTerrain[farEnemyTile]).not.toBe(T.UNKNOWN);
+    expect(a.view(0).enemies.some((e) => e.id === foe.id)).toBe(true);
+
+    // Tottelee käskyä heti ilman lähettiä.
+    a.command({ unitIds: [u.id], kind: 'move', points: [{ x: 60.0, y: 45.5 }] });
+    expect(u.active).not.toBeNull();
+    expect(a.b.pending).toHaveLength(0);
+    expect(a.b.expected).toHaveLength(0);
+    expect(messenger.courier).toBeNull();
+    expect(a.me.king.dispatches).toHaveLength(0);
+
+    // Kuolemasta liittolaisen käskyalueella ilmoitetaan omistajalle ja haamu poistuu.
+    u.hp = 0; u.dead = true;
+    a.run(1);
+    expect(a.b.ghosts.has(u.id)).toBe(false);
+    expect(a.own(u)).toBeUndefined();
+    expect(a.b.log.some((l) => l.msg?.k === 'unitLost' && l.msg.kind === 'swordsman')).toBe(true);
+
+    // Sama toimii myös liittolaisen minikomentajan käskyalueella (säde 8), kauas kuninkaista.
+    const mini = a.put(1, 'minicommander', 45.5, 25.5);
+    mini.stance = 'dontAttack';
+    const beyondMiniTile = idx(58, 25); // 12,5 ruutua minikomentajasta (näkö 8), 5 ruutua omasta yksiköstä
+    expect(a.b.liveTerrain[beyondMiniTile]).toBe(T.UNKNOWN);
+    const uMini = a.put(0, 'swordsman', 53.0, 25.5); // 7,5 ruutua minikomentajasta
+    uMini.stance = 'dontAttack';
+    a.run(1);
+
+    expect(a.b.ghosts.get(uMini.id)?.live).toBe(true);
+    expect(a.b.ghosts.get(uMini.id)?.primary).toBe(true);
+    expect(a.b.liveTerrain[beyondMiniTile]).not.toBe(T.UNKNOWN);
+    a.command({ unitIds: [uMini.id], kind: 'move', points: [{ x: 52.0, y: 25.5 }] });
+    expect(uMini.active).not.toBeNull();
+    expect(a.b.pending).toHaveLength(0);
+    expect(messenger.courier).toBeNull();
+  });
+
+  it('oma joukko liittolaisen tavallisen yksikön näössä on live ja tottelee heti, muttei ketjuta valoa eteenpäin', () => {
+    const a = arena('true', undefined, undefined, { seats: allySeats, seasons: false, dayNight: false });
+    const messenger = a.put(0, 'messenger', 17.5, 16.5);
+    const allyKing = a.w.players[1]!.king;
+    // Liittolaisen kuningas pitää liittolaisen scoutin ensisijaisesti valaisevana (etäisyys 10,5 <= 11).
+    allyKing.x = allyKing.px = allyKing.post.x = 39.5;
+    allyKing.y = allyKing.py = allyKing.post.y = 50.5;
+    const allyScout = a.put(1, 'scout', 50.0, 50.5); // näkö 9 -> valaisee x = 59.0 asti
+    a.run(1);
+    expect(dist(allyKing, allyScout)).toBeLessThanOrEqual(11);
+
+    // Ensimmäinen oma joukko on kaukana kaikista rakennuksista ja komentajista (17,5 ruutua liittolaisen kuninkaasta),
+    // mutta liittolaisen scoutin näön (9) sisällä (7 ruutua scoutista).
+    const u1 = a.put(0, 'swordsman', 57.0, 50.5);
+    // Toinen oma joukko on liittolaisen scoutin näön ulkopuolella (11 ruutua scoutista), mutta vain u1:n näön (7) sisällä (4 ruutua u1:stä).
+    const u2 = a.put(0, 'swordsman', 61.0, 50.5);
+    a.run(1);
+
+    const g1 = a.b.ghosts.get(u1.id)!;
+    const g2 = a.b.ghosts.get(u2.id)!;
+    expect(g1.live).toBe(true);
+    expect(g1.primary).toBe(false);
+    expect(a.own(u1)?.live).toBe(true);
+
+    // Valo ei ketjutu: u2 jää pimeään (live: false) eikä u1 valaise maastoa scoutin näön ulkopuolelle.
+    expect(g2.live).toBe(false);
+    expect(a.own(u2)?.live).toBe(false);
+    expect(a.b.liveTerrain[idx(62, 50)]).toBe(T.UNKNOWN);
+
+    // u1 tottelee käskyjä heti ilman lähettiä, eikä toinen saman askeleen käsky sammuta live-tilaa.
+    a.command({ unitIds: [u1.id], kind: 'move', points: [{ x: 56.0, y: 50.5 }] });
+    expect(u1.active).not.toBeNull();
+    expect(a.b.ghosts.get(u1.id)?.live).toBe(true);
+    a.command({ unitIds: [u1.id], kind: 'move', points: [{ x: 55.5, y: 50.5 }] });
+    expect(u1.active).not.toBeNull();
+    expect(u1.active!.dest.x).toBeCloseTo(55.5, 1);
+    expect(a.b.ghosts.get(u1.id)?.live).toBe(true);
+
+    expect(a.b.pending).toHaveLength(0);
+    expect(a.b.expected).toHaveLength(0);
+    expect(messenger.courier).toBeNull();
+    expect(a.me.king.dispatches).toHaveLength(0);
   });
 });
 

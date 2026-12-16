@@ -58,6 +58,7 @@ function turn(w: World, u: Unit): void {
   u.autoDig = false;
   if (!u.active) u.post = vec(u);
   u.cloakUntil = 0;
+  u.foughtAt = w.tick;
   blast(w, u.team, u, EMERGE.radius, BURST, EMERGE.damage, u.id);
   w.hits.push({ kind: 'bomb', from: vec(u), to: vec(u), splash: EMERGE.radius });
 }

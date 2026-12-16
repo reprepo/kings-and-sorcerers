@@ -151,9 +151,10 @@ function cluster(units: Ghost[], previous: number[]): { rep: Ghost; members: Gho
 // ---- Vaiheet ----
 
 export const stopOf = (s: Step): Stop => ({
-  at: vec(s.ground ? s.points[s.points.length - 1] : s.dest), kind: s.kind,
+  at: vec(s.area ? s.area.center : s.ground ? s.points[s.points.length - 1] : s.dest), kind: s.kind,
   ...(s.kind === 'move' && s.fight ? { fight: true } : {}),
   ...(s.kind === 'attack' && s.ground ? { ground: true } : {}),
+  ...(s.area ? { areaRadius: s.area.radius, ...(s.area.resource ? { resource: s.area.resource } : {}) } : {}),
 });
 const lineKind = (s: Step): 'move' | 'attack' => (s.kind === 'attack' ? 'attack' : 'move');
 
@@ -202,7 +203,7 @@ function believed(b: Belief, g: Ghost): { trip: Trip | null; steps: Step[]; conf
     if (p.order.append) {
       if (mine.length === 0) continue;
       steps = [...steps, ...mine];
-      if (trip?.id.startsWith('h') || trip?.stop.kind === 'gather' || trip?.stop.kind === 'follow') trip = null; // kotimatka, keruu ja seuranta väistyvät heti
+      if (trip?.id.startsWith('h') || (!trip?.stop.areaRadius && trip?.stop.kind === 'gather') || trip?.stop.kind === 'follow') trip = null; // kotimatka, keruu ja seuranta väistyvät heti
     } else {
       if (mine.length === 0) continue; // seis näkyy vasta, kun siitä kuullaan
       trip = null;

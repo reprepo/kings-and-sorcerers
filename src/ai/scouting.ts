@@ -35,7 +35,7 @@ function recruit(m: Mind, s: Scouting, now: number): void {
     if (m.game.canTrain(barracks.id, 'spy') === 'ok') m.game.train(barracks.id, 'spy');
     return;
   }
-  if (barracks.queue.length < 2) m.game.train(barracks.id, 'scout');
+  if (barracks.queue.length < 2 && m.game.canTrain(barracks.id, 'scout') === 'ok') m.game.train(barracks.id, 'scout');
 }
 
 /** Milloin vihollisen tukikohta on nähty viimeksi. */

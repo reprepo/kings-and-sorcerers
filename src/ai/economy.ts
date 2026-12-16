@@ -91,7 +91,7 @@ function trainWorkers(m: Mind): void {
   const now = m.workers.length + sum(m.v.buildings, (b) => b.queue.filter((q) => q.kind === 'worker').length);
   let missing = Math.min(m.skill.workers, 5 + minute(m) * 2) - now;
   if (m.tick - m.alarm < 10 * SECOND && m.soldiers.length < 6 && now > 5) return; // ensin sotilaita
-  for (const b of ready(m, 'main')) if (missing > 0 && b.queue.length === 0 && m.game.train(b.id, 'worker') === 'ok') missing--;
+  for (const b of ready(m, 'main')) if (missing > 0 && b.queue.length === 0 && m.game.canTrain(b.id, 'worker') === 'ok' && m.game.train(b.id, 'worker') === 'ok') missing--;
 }
 
 const isFree = (m: Mind, u: OwnView): boolean =>
@@ -184,7 +184,11 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
 }
 
 function build(m: Mind, e: Economy): void {
-  m.reserve = { gold: sum(e.projects, (p) => BUILDINGS[p.kind].cost.gold), wood: sum(e.projects, (p) => BUILDINGS[p.kind].cost.wood) };
+  const sites = m.v.buildings.filter((b) => b.progress < 1);
+  m.reserve = {
+    gold: sum(e.projects, (p) => BUILDINGS[p.kind].cost.gold) + sum(sites, (b) => Math.ceil(BUILDINGS[b.kind].cost.gold * (1 - b.progress))),
+    wood: sum(e.projects, (p) => BUILDINGS[p.kind].cost.wood) + sum(sites, (b) => Math.ceil(BUILDINGS[b.kind].cost.wood * (1 - b.progress))),
+  };
   let open = e.projects.length + m.v.buildings.filter((b) => b.progress < 1).length;
   for (const kind of wants(m, e)) {
     if (open >= m.skill.projects + Math.floor(m.v.resources.gold / 700)) return;

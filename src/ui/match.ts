@@ -4,13 +4,13 @@ import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
-import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, canRally, satisfiesBuilding } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, canRally, isMachine, isMain, satisfiesBuilding } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type Strength, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
   BUILD_GROUPS, buildingAt, buildOptions, buildProblem, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile,
-  isDamaged, productProblem, productsOf, repairCost, resourceAt, resourceCenter, type Resource, type Shortage,
+  isDamaged, isDamagedMachine, machineRepairCost, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage, type Resource, type Shortage,
 } from './economy';
 import type { CursorLine, Editor, EditorHost } from './editor';
 import {
@@ -38,8 +38,12 @@ import { ChatBox, type LogTabs } from './chat';
 import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText } from './names';
 import { formatTime } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
+import {
+  AREA_MIN_DRAG_RADIUS, areaCursorText, areaDefaultRadius, areaGuideText, areaIntentType, areaStepIntent,
+  clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
+} from './area';
 import { STRENGTH_UI } from './panel-text';
-import { costText, judgeCast, judgeRepair, type PickMode, type Verdict } from './picking';
+import { costText, judgeCast, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
 import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
@@ -53,6 +57,7 @@ const TUTORIAL_LOCKED = (): Shortage => ({ lacks: [], missing: {}, text: tr('Unl
 const FLASH_MS = 1500;
 const PICK_PX = 14;        // pienin osumasäde
 const CAMERA_PX_S = 1000;  // nuolten ja reunavierityksen nopeus
+const ACTION_DOUBLE_MS = 380; // tuplaklikkaus / tuplapainallus aluetilaan
 
 const AIM_TEXT: Record<Exclude<Aim, null>, string> = localizedRecord(
   {
@@ -120,8 +125,11 @@ export class Match {
   private strength: Strength = 1;
   private collected: Step[] = []; // Shift pohjassa annetut käskyt, lähtevät yhdessä
   private aimMode: Aim = null;
+  private area: AreaAction | null = null;
+  private dragArea: { action: AreaAction; center: Vec; cursor: Vec; radius: number; scan: AreaScan | null; key: string } | null = null;
+  private lastAction: { id: AreaAction; t: number; pushedShift?: boolean } | null = null;
   private dragLine: { mode: 'move' | 'attack' | 'fight'; raw: Vec[]; key: string } | null = null;
-  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, formation: null, flashes: [], selectedBuilding: null, selectedMine: null, placing: null, queuedBuilds: [] };
+  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, areaAim: null, areaDrag: null, preview: null, formation: null, flashes: [], selectedBuilding: null, selectedMine: null, placing: null, queuedBuilds: [] };
   private previewKey = '';
   private placedKey = '';
   private dragFrom: Vec | null = null;          // ruutu, josta rakennuksia vedetään
@@ -189,7 +197,7 @@ export class Match {
       commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
       idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(),
       gather: (what) => this.gatherNearest(what), assist: () => this.assistNearest(), build: (k) => this.startPlacing(k),
-      train: (id, k) => this.train(id, k), cancelTrain: (id, i) => this.cancelTrain(id, i),
+      train: (id, k) => this.train(id, k), cancelTrain: (id, i) => this.cancelTrain(id, i), cancelBuild: (id) => this.cancelBuild(id),
       rally: () => this.setRallyAim(), clearRally: () => this.clearRally(), toggleRepeat: () => this.toggleRepeat(),
       repair: () => this.repairAim(), cast: (s) => this.castAim(s), release: () => this.release(), forge: () => this.startForging(),
       looks: (looks) => this.order({ type: 'looks', looks }),
@@ -304,6 +312,7 @@ export class Match {
     this.overlay.flashes = this.overlay.flashes.filter((f) => t - f.born < FLASH_MS);
     this.overlay.hover = this.input.hover ? this.renderer.screenToTile(this.input.x, this.input.y) : null;
     this.updatePlacing();
+    this.updateAreaOverlay();
     this.updateFormationPreview();
     this.updatePreview();
     this.updateCursor(); // asettaa myös loitsun tähtäyksen ja muokkaustilan piirroksen
@@ -369,6 +378,8 @@ export class Match {
       this.building = null;
       this.collected = [];
       this.setAimMode(null);
+      this.setAreaMode(null);
+      this.cancelAreaDrag();
       this.stopPlacing();
     }
     this.panel.el.hidden = spectating;
@@ -392,16 +403,26 @@ export class Match {
       this.setAimMode(null);
     }
     if (this.placing && !buildOptions(units).includes(this.placing)) this.stopPlacing();
+    if (this.area && !recipients(units, areaIntentType(this.area)).length) this.setAreaMode(null);
     const { picking } = this;
     if (picking && !recipients(units, picking.type).length) this.picking = null;
     this.overlay.selected = this.selected;
     this.overlay.selectedBuilding = this.building;
     this.overlay.selectedMine = this.mine;
-    const queued: RouteView['stops'] = this.collected.map(({ intent: i }) =>
-      (i.type === 'fight' ? { at: stepPlace(i), kind: 'move', fight: true }
-        : { at: stepPlace(i), kind: i.type, ...(i.type === 'attack' && i.ground ? { ground: true } : {}) }));
+    const queued: RouteView['stops'] = this.collected.map(({ intent: i }) => {
+      const areaRadius = 'areaRadius' in i ? i.areaRadius : undefined;
+      const resource = i.type === 'gather' ? i.what : undefined;
+      return i.type === 'fight'
+        ? { at: stepPlace(i), kind: 'move', fight: true, ...(areaRadius ? { areaRadius } : {}) }
+        : {
+          at: stepPlace(i), kind: i.type,
+          ...(i.type === 'attack' && i.ground ? { ground: true } : {}),
+          ...(areaRadius ? { areaRadius } : {}),
+          ...(areaRadius && resource ? { resource } : {}),
+        };
+    });
     this.overlay.queued = queued;
-    const { own, buildings, resources, upgrades } = this.view;
+    const { own, allyUnits, buildings, resources, upgrades } = this.view;
     const { ghosts, remaining } = queuedBuildGhosts(resources, this.view.plannedBuilds, this.collected);
     this.overlay.queuedBuilds = ghosts;
     const town = this.selectedBuilding(), chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
@@ -416,10 +437,10 @@ export class Match {
         tutorial: tutPerms,
       },
       mine: this.frozen || town ? null : chosenMine, requested: this.requested,
-      strength: this.strength, aim: this.aimMode, placing: this.placing,
+      strength: this.strength, aim: this.aimMode, areaMode: this.area, placing: this.placing,
       buildProblem: (k) => (tutPerms && !tutPerms.buildings.includes(k) ? TUTORIAL_LOCKED() : buildProblem(remaining, k, this.missingPrereq(k))), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
-      hasSite: buildings.some((b) => b.progress < 1), hasDamage: buildings.some(isDamaged),
+      hasSite: buildings.some((b) => b.progress < 1), hasDamage: buildings.some(isDamaged) || own.some((u) => !u.thrall && isDamagedMachine(u)) || allyUnits.some(isDamagedMachine),
       own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair',
       upgrades: upgrades.weapons + upgrades.armor > 0 || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
       messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested),
@@ -452,12 +473,15 @@ export class Match {
         AIM_TEXT.rally,
         tr('Right-clicking the map also sets the rally point directly.', 'Voit asettaa kokoontumispisteen myös suoraan oikealla klikkauksella.'),
       );
+    } else if (this.area) {
+      const g = areaGuideText(this.area);
+      this.hud.setGuide(g.title, g.detail);
     } else {
-      this.hud.setGuide(this.picking ? (this.picking.type === 'cast' ? castGuide(this.picking.spell) : tr('Click a damaged friendly building.', 'Klikkaa vaurioitunutta omaa rakennusta.'))
+      this.hud.setGuide(this.picking ? (this.picking.type === 'cast' ? castGuide(this.picking.spell) : tr('Click a damaged building or machine, or drag a circle for area repair.', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle.'))
         : this.aimMode && this.aimGuide(this.aimMode, units));
     }
     this.hud.update(this.view);
-    this.host.classList.toggle('tahtays', this.aimMode !== null || this.placing !== null || this.picking !== null || this.editor !== null);
+    this.host.classList.toggle('tahtays', this.aimMode !== null || this.area !== null || this.placing !== null || this.picking !== null || this.editor !== null);
   }
 
   private finish(text: EndText): void {
@@ -635,12 +659,17 @@ export class Match {
   get isOnline(): boolean { return this.net !== null; }
   get isMenuOpen(): boolean { return this.menuOpen; }
   get aim(): Aim { return this.aimMode; }
+  get areaMode(): AreaAction | null { return this.area; }
   get isPlacing(): boolean { return this.placing !== null; }
   get isPicking(): boolean { return this.picking !== null; }
 
   private setAimMode(mode: Aim): void {
     this.aimMode = mode;
     this.overlay.aim = mode === 'move' || mode === 'attack' || mode === 'fight' ? mode : null;
+  }
+  private setAreaMode(mode: AreaAction | null): void {
+    this.area = mode;
+    this.overlay.areaAim = mode;
   }
 
   setSpeed(v: number): void { this.speed = v; this.hud.setSpeed(v); this.pauseMenu?.setSpeed(v); }
@@ -703,7 +732,7 @@ export class Match {
   escape(): void {
     if (this.menuOpen) this.openMenu(false);
     else if (this.editor) { if (!this.editor.cancelStroke()) this.editor.cancel(); }
-    else if (this.aimMode || this.placing || this.picking || this.collected.length || this.opening) this.cancelAim();
+    else if (this.aimMode || this.area || this.placing || this.picking || this.collected.length || this.opening) this.cancelAim();
     else this.openMenu(true);
   }
 
@@ -736,10 +765,13 @@ export class Match {
     if (changed || this.building !== null) {
       this.sendQueue();
       this.setAimMode(null);
+      this.setAreaMode(null);
+      this.lastAction = null;
       this.stopPlacing();
     }
     this.selected = ids;
     this.cancelLineDrag();
+    this.cancelAreaDrag();
     this.building = null;
     this.mine = null;
     if (this.ready && changed && ids.size > 0) this.audio.play('selectUnit');
@@ -889,15 +921,49 @@ export class Match {
     const units = this.units();
     if (!units.length) { this.hud.say(tr('Select units first', 'Valitse ensin joukkoja')); return; }
     if (mode !== 'move' && mode !== 'follow' && !units.some((u) => isArmed(u.kind))) { this.hud.say(tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella')); return; }
+    if (mode === 'attack' || mode === 'fight') {
+      const now = performance.now();
+      if (this.lastAction?.id === mode && now - this.lastAction.t < ACTION_DOUBLE_MS) {
+        this.lastAction = null;
+        this.startArea(mode);
+        return;
+      }
+      if (this.area === mode && !this.input.shift) { this.cancelAim(); return; }
+    } else {
+      this.lastAction = null;
+    }
+    this.setAreaMode(null);
     this.stopPlacing();
-    this.setAimMode(pressed(this.aimMode, mode, this.input.shift));
+    const next = pressed(this.aimMode, mode, this.input.shift);
+    this.setAimMode(next);
+    if ((mode === 'attack' || mode === 'fight') && next === mode) this.lastAction = { id: mode, t: performance.now() };
+    else if (next === null) this.lastAction = null;
+    this.refresh();
+  }
+  /** Aloittaa eksplisiittisen BAR-aluetilan (tuplaklikkaus tai pikanäppäimen tuplapainallus). */
+  startArea(action: AreaAction): void {
+    if (this.frozen) return;
+    const tut = this.tutorialPerms();
+    const cmd = areaIntentType(action);
+    if (tut && !tut.commands[cmd]) { this.denyLocked(); return; }
+    const units = this.units();
+    if (!units.length) { this.hud.say(tr('Select units first', 'Valitse ensin joukkoja')); return; }
+    if (!recipients(units, cmd).length) {
+      this.hud.say(CANNOT[cmd] ?? tr('Selected units cannot do this', 'Valitut joukot eivät osaa tätä'));
+      return;
+    }
+    this.setAimMode(null);
+    this.stopPlacing();
+    this.cancelLineDrag();
+    this.setAreaMode(action);
     this.refresh();
   }
   /** Peruu tähtäyksen ja sen, mitä Shift pohjassa on kerätty. */
   cancelAim(): void {
     if (this.editor) { this.editor.cancel(); return; }
-    this.setAimMode(null); this.opening = null;
+    this.setAimMode(null); this.setAreaMode(null); this.opening = null; this.lastAction = null;
     this.cancelLineDrag();
+    this.cancelAreaDrag();
     this.stopPlacing(); this.collected = []; this.refresh();
   }
 
@@ -968,6 +1034,19 @@ export class Match {
         hint: fi ? `Kokoontuminen: hyökkää (${buildingInline(eb.kind)})` : `Rally: attack ${buildingInline(eb.kind)}`,
         cls: 'attack', special: true,
       };
+    }
+    if (isMain(b.kind)) {
+      const m = this.repairMachineAt(sx, sy);
+      if (m && !m.burrowed && m.hp < m.maxHp) {
+        return {
+          rally: { kind: 'repair', at: { x: m.x, y: m.y }, targetId: m.id },
+          flash: 'build', sfx: 'orderBuild',
+          hint: fi
+            ? `Kokoontuminen: korjaa (${m.ally ? 'liittolaisen ' : ''}${KIND_NAMES[m.kind][0]})`
+            : `Rally: repair ${m.ally ? "ally's " : ''}${KIND_NAMES[m.kind][0]}`,
+          cls: '', special: true,
+        };
+      }
     }
     const friend = this.pickFriendlyAt(sx, sy);
     if (friend) {
@@ -1054,6 +1133,12 @@ export class Match {
           : tr('Help build', 'Auta rakentamaan'));
       }
       case 'repair': {
+        if (r.targetId !== undefined) {
+          const u = this.view.own.find((x) => x.id === r.targetId) ?? this.view.allyUnits.find((x) => x.id === r.targetId);
+          return prefix + (u
+            ? (fi ? `Korjaa (${KIND_NAMES[u.kind][0]})` : `Repair (${KIND_NAMES[u.kind][0]})`)
+            : tr('Repair', 'Korjaa'));
+        }
         const tb = r.buildingId !== undefined ? this.view.buildings.find((x) => x.id === r.buildingId) : null;
         return prefix + (tb
           ? (fi ? `Korjaa (${buildingInline(tb.kind)})` : `Repair (${buildingInline(tb.kind)})`)
@@ -1088,6 +1173,7 @@ export class Match {
     if (this.building !== null && !this.selected.size) {
       const b = this.selectedBuilding();
       if (!b) return false;
+      if (b.progress < 1 && key === BUILDING_ACTION_KEYS.cancelBuild) { this.cancelBuild(b.id); return true; }
       if (canRally(b.kind)) {
         if (key === REPEAT_KEY.key && shift === REPEAT_KEY.shift) { this.toggleRepeat(); return true; }
         if (key === BUILDING_ACTION_KEYS.rally) { this.setRallyAim(); return true; }
@@ -1126,12 +1212,12 @@ export class Match {
         if (key === WORKER_KEYS.gatherWood) { this.gatherNearest('wood'); return true; }
       }
       const hasSite = this.view.buildings.some((b) => b.progress < 1);
-      if (key === WORKER_KEYS.assist && hasSite && units.some((u) => u.job !== 'build')) {
+      if (key === WORKER_KEYS.assist && (hasSite || this.area === 'assist' || (this.lastAction?.id === 'assist' && performance.now() - this.lastAction.t < ACTION_DOUBLE_MS))) {
         this.assistNearest();
         return true;
       }
-      const hasDamage = this.view.buildings.some(isDamaged);
-      if (key === WORKER_KEYS.repair && (hasDamage || this.picking?.type === 'repair')) {
+      const hasDamage = this.view.buildings.some(isDamaged) || this.view.own.some((u) => !u.thrall && isDamagedMachine(u)) || this.view.allyUnits.some(isDamagedMachine);
+      if (key === WORKER_KEYS.repair && (hasDamage || this.picking?.type === 'repair' || this.area === 'repair')) {
         this.repairAim();
         return true;
       }
@@ -1200,14 +1286,26 @@ export class Match {
   toggleBurrow(): void { this.order({ type: 'burrow', on: nextBurrow(this.units(), this.requested) }); }
 
   // ---- Työt ja rakentaminen ----
-  /** Työläiset lähimpään tunnettuun kaivokseen tai metsään. Jonossa lähin lasketaan edellisen vaiheen paikasta. */
+  /** Työläiset lähimpään tunnettuun kaivokseen tai metsään. Tuplaklikkaus / tuplanäppäin avaa aluetilan. */
   gatherNearest(what: Resource): void {
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.gather) { this.denyLocked(); return; }
     const workers = recipients(this.units(), 'gather');
     if (!workers.length) { this.hud.say(this.selected.size ? CANNOT.gather! : tr('Select units first', 'Valitse ensin joukkoja')); return; }
+    const action: AreaAction = what === 'gold' ? 'gatherGold' : 'gatherWood';
+    const now = performance.now();
+    if (this.lastAction?.id === action && now - this.lastAction.t < ACTION_DOUBLE_MS) {
+      if (this.lastAction.pushedShift && this.collected.length > 0 && this.collected[this.collected.length - 1]!.intent.type === 'gather') {
+        this.collected = this.collected.slice(0, -1);
+      }
+      this.lastAction = null;
+      this.startArea(action);
+      return;
+    }
+    if (this.area === action && !this.input.shift) { this.cancelAim(); return; }
     const at = nearestResource(this.view, (this.input.shift && this.lastStop()) || central(workers), what);
     if (!at) {
+      this.lastAction = { id: action, t: now, pushedShift: false };
       this.hud.say(what === 'gold'
         ? (this.view.mines.length
           ? tr('All known gold mines are full or empty', 'Kaikki tuntemasi kultakaivokset ovat täynnä tai tyhjiä')
@@ -1215,15 +1313,34 @@ export class Match {
         : tr('No reachable forest on your map', 'Kartallasi ei ole metsää, johon pääsee'));
       return;
     }
-    this.issue({ type: 'gather', at, what }, this.input.shift);
+    const shift = this.input.shift;
+    this.issue({ type: 'gather', at, what }, shift);
+    this.lastAction = { id: action, t: now, pushedShift: shift };
   }
   assistNearest(): void {
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.assist) { this.denyLocked(); return; }
     const builders = recipients(this.units(), 'assist');
-    const site = builders.length ? nearestSite(this.view.buildings, middle(builders)) : null;
-    if (site) this.issue({ type: 'assist', buildingId: site.id, at: footprintCenter(site) }, this.input.shift);
-    else this.hud.say(tr('No building under construction', 'Yhtään rakennusta ei ole kesken'));
+    if (!builders.length) { this.hud.say(this.selected.size ? CANNOT.assist! : tr('Select units first', 'Valitse ensin joukkoja')); return; }
+    const now = performance.now();
+    if (this.lastAction?.id === 'assist' && now - this.lastAction.t < ACTION_DOUBLE_MS) {
+      if (this.lastAction.pushedShift && this.collected.length > 0 && this.collected[this.collected.length - 1]!.intent.type === 'assist') {
+        this.collected = this.collected.slice(0, -1);
+      }
+      this.lastAction = null;
+      this.startArea('assist');
+      return;
+    }
+    if (this.area === 'assist' && !this.input.shift) { this.cancelAim(); return; }
+    const site = nearestSite(this.view.buildings, middle(builders));
+    if (site) {
+      const shift = this.input.shift;
+      this.issue({ type: 'assist', buildingId: site.id, at: footprintCenter(site) }, shift);
+      this.lastAction = { id: 'assist', t: now, pushedShift: shift };
+    } else {
+      this.lastAction = { id: 'assist', t: now, pushedShift: false };
+      this.hud.say(tr('No building under construction', 'Yhtään rakennusta ei ole kesken'));
+    }
   }
 
   startPlacing(kind: BuildingKind): void {
@@ -1235,6 +1352,8 @@ export class Match {
     const need = this.missingPrereq(kind);
     if (need) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(need) }); return; }
     this.setAimMode(null);
+    this.setAreaMode(null);
+    this.lastAction = null;
     this.stopPlacing();
     this.placing = kind;
     this.refresh();
@@ -1340,8 +1459,9 @@ export class Match {
     const b = this.view.buildings.find((x) => x.id === buildingId);
     if (this.ended || !b) return;
     const problem = this.productProblem(b, kind);
-    if (problem) { this.tellShortage(problem); return; }
-    this.game.train(buildingId, kind);
+    if (problem && problem.lacks.length === 0) { this.tellShortage(problem); return; }
+    const res = this.game.train(buildingId, kind);
+    if (res !== 'ok') { if (problem) this.tellShortage(problem); return; }
     this.audio.play('trainStart');
     this.reload();
   }
@@ -1349,6 +1469,13 @@ export class Match {
     const b = this.view.buildings.find((x) => x.id === buildingId);
     if (this.ended || !b?.queue[index]) return;
     this.game.cancelTrain(buildingId, index);
+    this.reload();
+  }
+  cancelBuild(buildingId: number): void {
+    const b = this.view.buildings.find((x) => x.id === buildingId && x.progress < 1);
+    if (this.ended || !b) return;
+    this.game.cancelBuild(buildingId);
+    if (this.building === buildingId) this.building = null;
     this.reload();
   }
   /** Näkymä päivittyy heti, myös tauon aikana. Saman askeleen lyöntejä ei toisteta. */
@@ -1397,7 +1524,7 @@ export class Match {
     if (shift) { this.collected = [...this.collected, step]; this.refresh(); return; }
     if (this.collected.length) { this.collected = [...this.collected, step]; this.sendQueue(); return; }
     const stay = this.placing === 'wall'; // muuria voi jatkaa heti
-    this.setAimMode(null); this.collected = [];
+    this.setAimMode(null); this.setAreaMode(null); this.collected = [];
     if (stay) this.dragFrom = null; else this.stopPlacing();
     this.send(specs);
     if (intent.type === 'build' && isWallPart(intent.building)) for (const s of specs) for (const id of s.unitIds) this.wallCrew.add(id);
@@ -1502,12 +1629,27 @@ export class Match {
     if (same && !this.input.shift) { this.cancelAim(); return; }
     if (!recipients(this.units(), mode.type).length) { this.hud.say(this.selected.size ? CANNOT[mode.type]! : tr('Select units first', 'Valitse ensin joukkoja')); return; }
     this.setAimMode(null);
+    this.setAreaMode(null);
     this.stopPlacing();
     this.picking = mode;
     this.refresh();
   }
-  castAim(spell: SpellKind): void { this.startPicking({ type: 'cast', spell }); }
-  repairAim(): void { this.startPicking({ type: 'repair' }); }
+  castAim(spell: SpellKind): void { this.lastAction = null; this.startPicking({ type: 'cast', spell }); }
+  repairAim(): void {
+    if (this.frozen) return;
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.repair) { this.denyLocked(); return; }
+    const now = performance.now();
+    if (this.lastAction?.id === 'repair' && now - this.lastAction.t < ACTION_DOUBLE_MS) {
+      this.lastAction = null;
+      this.startArea('repair');
+      return;
+    }
+    if (this.area === 'repair' && !this.input.shift) { this.cancelAim(); return; }
+    this.startPicking({ type: 'repair' });
+    if (this.picking?.type === 'repair') this.lastAction = { id: 'repair', t: now };
+    else this.lastAction = null;
+  }
 
   /** Joukot hiiren kohdalla, lähin ensin. */
   private unitsAt(sx: number, sy: number): SpellTarget[] {
@@ -1520,8 +1662,11 @@ export class Match {
   private judge(sx: number, sy: number): Verdict | null {
     const mode = this.picking, p = this.renderer.screenToTile(sx, sy);
     if (!mode) return null;
-    return mode.type === 'cast' ? judgeCast(mode.spell, this.unitsAt(sx, sy), this.units(), this.view.tick, p, this.collected, this.mapSize)
-      : judgeRepair(buildingAt(this.view.buildings, p), unreserved(this.view.resources, this.collected));
+    if (mode.type === 'cast') return judgeCast(mode.spell, this.unitsAt(sx, sy), this.units(), this.view.tick, p, this.collected, this.mapSize);
+    const m = this.repairMachineAt(sx, sy);
+    const b = buildingAt(this.view.buildings, p);
+    const target = m && !m.burrowed && m.hp < m.maxHp ? m : b ?? m;
+    return judgeRepair(target, unreserved(this.view.resources, this.collected));
   }
   /** Klikkaus, kun loitsulle tai korjaukselle etsitään kohdetta. Jos se ei kelpaa, syy lukee jo hiiren vieressä. */
   pickAt(sx: number, sy: number, shift: boolean): void {
@@ -1628,6 +1773,32 @@ export class Match {
     const only = units.length === 1 ? units[0]!.id : 0; // yksin valittua ei voi käskeä seuraamaan itseään
     return this.pickFriendlyAt(sx, sy, only);
   }
+  /** Oma (ei hallittu) tai näkyvä liittolaisen kone hiiren kohdalla korjaamista varten. Lentävään vaunuun osuu myös sen alta maasta. */
+  private repairMachineAt(sx: number, sy: number): RepairMachineTarget | null {
+    const a = this.acc;
+    const tile = this.renderer.screenToTile(sx, sy);
+    const tight = buildingAt(this.view.buildings, tile) !== null || mineAt(this.view.mines, tile) !== null;
+    const radius = this.pickRadius() * (tight ? 0.6 : 1);
+    const entries: { target: RepairMachineTarget; sx: number; sy: number; tall: number }[] = [];
+    const groundEntries: { target: RepairMachineTarget; sx: number; sy: number; tall: number }[] = [];
+    for (const u of this.view.own) {
+      if (u.thrall || !isMachine(u.kind)) continue;
+      const show = u.live ? { x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a } : { x: u.x, y: u.y };
+      const p = this.renderer.tileToScreen(show);
+      const target: RepairMachineTarget = { id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp, burrowed: u.burrowed, faction: this.view.faction, ally: false };
+      entries.push({ target, ...this.bodyAt(u.kind, p) });
+      if (u.kind === 'flyingWagon') groundEntries.push({ target, sx: p.x, sy: p.y, tall: 0 });
+    }
+    for (const u of this.view.allyUnits) {
+      if (!isMachine(u.kind)) continue;
+      const p = this.renderer.tileToScreen({ x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a });
+      const target: RepairMachineTarget = { id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp, burrowed: u.burrowed, faction: u.faction, ally: true };
+      entries.push({ target, ...this.bodyAt(u.kind, p) });
+      if (u.kind === 'flyingWagon') groundEntries.push({ target, sx: p.x, sy: p.y, tall: 0 });
+    }
+    const hit = pickNearest(entries, sx, sy, radius) ?? pickNearest(groundEntries, sx, sy, radius);
+    return hit ? hit.target : null;
+  }
 
   /** Mitä klikkaus tässä kohdassa tarkoittaisi. 'smart' on tavallinen oikea klikkaus. */
   private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight'): { type: 'move' | 'attack' | 'fight'; at: Vec; foe: Foe | null } {
@@ -1640,7 +1811,7 @@ export class Match {
   /** Reitti, joka syntyisi, jos karttaa klikattaisiin nyt. Lasketaan uudestaan vain, kun jokin siihen vaikuttava muuttuu. */
   private updatePreview(): void {
     const aim = this.aimMode, { shift } = this.input;
-    if (this.dragLine || aim === 'rally' || (!aim && !this.collected.length) || !this.input.hover || this.ended || this.menuOpen) {
+    if (this.dragLine || this.dragArea || this.area || aim === 'rally' || (!aim && !this.collected.length) || !this.input.hover || this.ended || this.menuOpen) {
       this.overlay.preview = null; this.previewKey = ''; this.unreachable = false;
       return;
     }
@@ -1652,10 +1823,14 @@ export class Match {
       intent = friend ? { type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at } : null;
     } else {
       const t = this.targetAt(this.input.x, this.input.y, aim ?? 'smart');
-      const friend = !aim && !t.foe ? this.friendlyAt(this.input.x, this.input.y) : null;
-      intent = friend
-        ? { type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at }
-        : { type: t.type, at: { x: Math.floor(t.at.x) + 0.5, y: Math.floor(t.at.y) + 0.5 } };
+      const repairM = !aim && !t.foe && this.units().some((u) => isBuilder(u.kind) && !u.thrall) ? this.repairMachineAt(this.input.x, this.input.y) : null;
+      const repairable = repairM && !repairM.burrowed && repairM.hp < repairM.maxHp ? repairM : null;
+      const friend = !aim && !t.foe && !repairable ? this.friendlyAt(this.input.x, this.input.y) : null;
+      intent = repairable
+        ? { type: 'repair', targetId: repairable.id, at: { x: repairable.x, y: repairable.y } }
+        : friend
+          ? { type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at }
+          : { type: t.type, at: { x: Math.floor(t.at.x) + 0.5, y: Math.floor(t.at.y) + 0.5 } };
     }
     const steps = [...this.collected.map((c) => c.intent), ...(intent && !isEndless(this.collected) ? [intent] : [])];
     const last = steps[steps.length - 1];
@@ -1728,6 +1903,70 @@ export class Match {
     this.dragLine = null;
     this.overlay.formation = null;
   }
+
+  /** Voiko tavallisessa tähtäystilassa aloittaa BAR-tyylisen ympyrävedon suoraan hiirellä. */
+  canDirectAreaDrag(): boolean {
+    if (this.frozen || this.ended || this.menuOpen) return false;
+    if (this.picking?.type === 'repair') return true;
+    if ((this.aimMode === 'attack' || this.aimMode === 'fight') && !this.canLineDrag(this.aimMode)) return true;
+    return false;
+  }
+  private activeAreaAction(): AreaAction | null {
+    if (this.area) return this.area;
+    if (this.picking?.type === 'repair') return 'repair';
+    if (this.aimMode === 'attack' || this.aimMode === 'fight') return this.aimMode;
+    return null;
+  }
+  areaDragStart(sx: number, sy: number): void {
+    const action = this.activeAreaAction();
+    if (!action || this.frozen || this.ended) return;
+    const center = clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize);
+    this.dragArea = { action, center, cursor: center, radius: AREA_MIN_DRAG_RADIUS, scan: null, key: '' };
+    this.updateAreaOverlay();
+  }
+  areaDragMove(sx: number, sy: number): void {
+    if (!this.dragArea) return;
+    const cursor = clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize);
+    const r = Math.hypot(cursor.x - this.dragArea.center.x, cursor.y - this.dragArea.center.y);
+    this.dragArea.cursor = cursor;
+    this.dragArea.radius = clampUiAreaRadius(r, this.mapSize);
+    this.dragArea.key = '';
+    this.updateAreaOverlay();
+  }
+  areaDragEnd(shift: boolean): void {
+    const d = this.dragArea;
+    this.cancelAreaDrag();
+    if (!d || this.frozen || this.ended) return;
+    this.issueArea(d.action, d.center, d.radius, shift);
+  }
+  areaClickAt(sx: number, sy: number, shift: boolean): void {
+    if (!this.area || this.frozen || this.ended) return;
+    const center = clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize);
+    this.issueArea(this.area, center, areaDefaultRadius(this.area), shift);
+  }
+  cancelAreaDrag(): void {
+    this.dragArea = null;
+    this.overlay.areaDrag = null;
+  }
+  private issueArea(action: AreaAction, center: Vec, radius: number, shift: boolean): void {
+    const units = this.units();
+    let groundTree = false;
+    if (action === 'attack' && groundSplashOf(units) !== null && units.some((u) => u.kind === 'catapult')) {
+      const scan = scanAreaTargets(this.view, action, center, radius);
+      if (scan.enemyCount === 0 && scan.enemyBldCount === 0 && scan.forestCount > 0) groundTree = true;
+    }
+    this.issue(areaStepIntent(action, center, radius, groundTree), shift);
+  }
+  private updateAreaOverlay(): void {
+    const d = this.dragArea;
+    if (!d || this.ended || this.menuOpen) { this.overlay.areaDrag = null; return; }
+    const key = [d.action, d.center.x.toFixed(2), d.center.y.toFixed(2), d.radius.toFixed(2), this.view.tick, this.view.chartVersion].join('|');
+    if (d.key !== key || !d.scan) {
+      d.key = key;
+      d.scan = scanAreaTargets(this.view, d.action, d.center, d.radius);
+    }
+    this.overlay.areaDrag = { action: d.action, center: d.center, radius: d.radius, cursor: d.cursor, highlights: d.scan.highlights };
+  }
   private updateFormationPreview(): void {
     const drag = this.dragLine;
     if (!drag || this.ended || this.menuOpen) { this.overlay.formation = null; return; }
@@ -1760,7 +1999,14 @@ export class Match {
     const allowAtk = !tut || tut.commands.attack;
     const foe = allowAtk ? rawFoe : null;
     const type = mode === 'smart' && !allowAtk ? 'move' : rawType;
-    if (mode === 'smart') { this.setAimMode(null); this.stopPlacing(); }
+    if (mode === 'smart') { this.setAimMode(null); this.setAreaMode(null); this.stopPlacing(); }
+    if (mode === 'smart' && !foe && (!tut || tut.commands.repair) && this.units().some((u) => isBuilder(u.kind) && !u.thrall)) {
+      const m = this.repairMachineAt(sx, sy);
+      if (m && !m.burrowed && m.hp < m.maxHp) {
+        this.issue({ type: 'repair', targetId: m.id, at: { x: m.x, y: m.y } }, shift, true);
+        return;
+      }
+    }
     const friend = mode === 'smart' && !foe && (!tut || tut.commands.follow) ? this.friendlyAt(sx, sy) : null;
     if (friend) {
       this.issue({ type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at }, shift);
@@ -1792,7 +2038,7 @@ export class Match {
   /** Oikea klikkaus minikartalla: kokoontumispiste rakennukselle tai liikkumis-/hyökkäyskäsky valituille joukoille. */
   private minimapRightClick(tile: Vec, shift: boolean): void {
     if (this.frozen || this.ended || this.menuOpen || this.editor) return;
-    if ((this.aimMode || this.placing || this.picking) && !shift) { this.cancelAim(); return; }
+    if ((this.aimMode || this.area || this.placing || this.picking) && !shift) { this.cancelAim(); return; }
     const p = clampToMap(tile, this.mapSize);
     if (this.canSetRally()) {
       const b = this.selectedBuilding();
@@ -1842,6 +2088,7 @@ export class Match {
     const tut = this.tutorialPerms();
     const units = this.units();
     this.setAimMode(null);
+    this.setAreaMode(null);
     this.stopPlacing();
     const allowAtk = !tut || tut.commands.attack;
     if (allowAtk && units.some((u) => isArmed(u.kind))) {
@@ -1925,13 +2172,33 @@ export class Match {
       this.placeCursor(this.editor.frame(this.input.x, this.input.y, this.input.hover));
       return;
     }
-    const verdict = this.input.hover && !this.menuOpen && !this.ended ? this.judge(this.input.x, this.input.y) : null;
+    const verdict = this.input.hover && !this.menuOpen && !this.ended && !this.dragArea && !this.area ? this.judge(this.input.x, this.input.y) : null;
     this.renderer.aimSpell(verdict?.aim ?? null);
     if (verdict) lines.push(...verdict.lines.map((l) => ({ text: l.text, cls: l.bad ? 'attack' : this.picking?.type === 'cast' ? 'loitsu' : 'rakennus' })));
     const units = this.units(), armed = recipients(units, 'attack').length > 0;
     this.overlay.aimSplash = undefined;
-    if (!this.ended && !this.menuOpen && this.input.hover) {
+    if (!this.ended && !this.menuOpen && (this.input.hover || this.dragArea)) {
       const fi = getLang() === 'fi';
+      if (this.dragArea) {
+        const d = this.dragArea;
+        const catTrees = d.action === 'attack' && groundSplashOf(units) !== null && units.some((u) => u.kind === 'catapult');
+        const cls = d.action === 'attack' ? 'attack' : d.action === 'fight' ? 'fight' : d.action === 'repair' || d.action === 'assist' ? 'rakennus' : '';
+        lines.push({ text: areaCursorText(d.action, d.scan, d.radius, true, catTrees), cls });
+        if (this.strength !== 1 && armed && (d.action === 'attack' || d.action === 'fight')) lines.push({ text: STRENGTH_UI[this.strength].label, cls: `voima${this.strength}` });
+        const n = this.collected.length;
+        if (n) lines.push({ text: fi ? `${n} ${n === 1 ? 'käsky' : 'käskyä'} jonoon. Lähtee, kun päästät Shiftin.` : `${n} ${n === 1 ? 'order' : 'orders'} queued. Sent when you release Shift.`, cls: 'reitti' });
+        this.placeCursor(lines);
+        return;
+      }
+      if (this.area) {
+        const cls = this.area === 'attack' ? 'attack' : this.area === 'fight' ? 'fight' : this.area === 'repair' || this.area === 'assist' ? 'rakennus' : '';
+        lines.push({ text: areaCursorText(this.area, null, 0, false), cls });
+        if (this.strength !== 1 && armed && (this.area === 'attack' || this.area === 'fight')) lines.push({ text: STRENGTH_UI[this.strength].label, cls: `voima${this.strength}` });
+        const n = this.collected.length;
+        if (n) lines.push({ text: fi ? `${n} ${n === 1 ? 'käsky' : 'käskyä'} jonoon. Lähtee, kun päästät Shiftin.` : `${n} ${n === 1 ? 'order' : 'orders'} queued. Sent when you release Shift.`, cls: 'reitti' });
+        this.placeCursor(lines);
+        return;
+      }
       if (this.dragLine) {
         const n = this.overlay.formation?.slots.length || recipients(this.units(), this.dragLine.mode).length;
         const label = fi
@@ -2016,27 +2283,37 @@ export class Match {
         }
       }
       if (!aim && !this.placing && !this.picking && this.selected.size) {
-        const friend = foe ? null : this.friendlyAt(this.input.x, this.input.y);
-        if (friend) {
-          lines.push({
-            text: fi
-              ? `Oikea klikkaus: seuraa ${friend.ally ? 'liittolaisen ' : ''}${KIND_NAMES[friend.kind][1]}`
-              : `Right-click: follow ${friend.ally ? "ally's " : ''}${KIND_NAMES[friend.kind][0]}`,
-            cls: '',
-          });
-        } else if (!foe) {
-          // Metsää on kaikkialla, joten siitä ei muistuteta.
-          const pos = this.renderer.screenToTile(this.input.x, this.input.y);
-          const job = this.jobAt(pos);
-          const idle = units.some((u) => isBuilder(u.kind) && !u.thrall && u.job !== 'build');
-          if (job && 'what' in job && job.what === 'gold') {
-            const m = mineAt(this.view.mines, pos);
-            if (m && m.gold <= 0) lines.push({ text: tr('Gold mine is empty', 'Kultakaivos on tyhjä'), cls: 'attack' });
-            else if (m && m.workers >= m.maxWorkers) lines.push({ text: `${tr('Gold mine is full', 'Kultakaivos on täynnä')} (${m.workers}/${m.maxWorkers})`, cls: 'attack' });
-            else lines.push({ text: `${tr('Right-click: gather gold', 'Oikea klikkaus: hae kultaa')}${m ? ` (${m.workers}/${m.maxWorkers})` : ''}`, cls: '' });
-          } else {
-            const hint = !job ? '' : 'damaged' in job ? `${tr('repair, about', 'korjaa, noin')} ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? tr('help build', 'auta rakentamaan') : '') : '';
-            if (hint) lines.push({ text: `${tr('Right-click', 'Oikea klikkaus')}: ${hint}`, cls: '' });
+        const tut = this.tutorialPerms();
+        const repairM = !foe && (!tut || tut.commands.repair) && units.some((u) => isBuilder(u.kind) && !u.thrall)
+          ? this.repairMachineAt(this.input.x, this.input.y) : null;
+        if (repairM && !repairM.burrowed && repairM.hp < repairM.maxHp) {
+          const cost = machineRepairCost(repairM, repairM.faction);
+          const lack = shortage(unreserved(this.view.resources, this.collected), cost);
+          lines.push({ text: `${tr('Right-click', 'Oikea klikkaus')}: ${tr('repair, about', 'korjaa, noin')} ${costText(cost)}`, cls: '' });
+          if (lack) lines.push({ text: lack.text, cls: 'attack' });
+        } else {
+          const friend = foe ? null : this.friendlyAt(this.input.x, this.input.y);
+          if (friend) {
+            lines.push({
+              text: fi
+                ? `Oikea klikkaus: seuraa ${friend.ally ? 'liittolaisen ' : ''}${KIND_NAMES[friend.kind][1]}`
+                : `Right-click: follow ${friend.ally ? "ally's " : ''}${KIND_NAMES[friend.kind][0]}`,
+              cls: '',
+            });
+          } else if (!foe) {
+            // Metsää on kaikkialla, joten siitä ei muistuteta.
+            const pos = this.renderer.screenToTile(this.input.x, this.input.y);
+            const job = this.jobAt(pos);
+            const idle = units.some((u) => isBuilder(u.kind) && !u.thrall && u.job !== 'build');
+            if (job && 'what' in job && job.what === 'gold') {
+              const m = mineAt(this.view.mines, pos);
+              if (m && m.gold <= 0) lines.push({ text: tr('Gold mine is empty', 'Kultakaivos on tyhjä'), cls: 'attack' });
+              else if (m && m.workers >= m.maxWorkers) lines.push({ text: `${tr('Gold mine is full', 'Kultakaivos on täynnä')} (${m.workers}/${m.maxWorkers})`, cls: 'attack' });
+              else lines.push({ text: `${tr('Right-click: gather gold', 'Oikea klikkaus: hae kultaa')}${m ? ` (${m.workers}/${m.maxWorkers})` : ''}`, cls: '' });
+            } else {
+              const hint = !job ? '' : 'damaged' in job ? `${tr('repair, about', 'korjaa, noin')} ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? tr('help build', 'auta rakentamaan') : '') : '';
+              if (hint) lines.push({ text: `${tr('Right-click', 'Oikea klikkaus')}: ${hint}`, cls: '' });
+            }
           }
         }
       }

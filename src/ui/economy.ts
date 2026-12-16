@@ -1,8 +1,8 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMainUpgrade, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
+import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
-import type { BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
+import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { isUpgrade, requiresText } from './names';
 
 export const isBuilder = (k: UnitKind): boolean => k === 'worker' || k === 'commander';
@@ -142,10 +142,18 @@ export function nearestSite(bs: readonly BuildingView[], from: Vec): BuildingVie
 
 // ---- Korjaaminen ----
 export const isDamaged = (b: Pick<BuildingView, 'hp' | 'maxHp' | 'progress'>): boolean => b.progress >= 1 && b.hp < b.maxHp;
+export const isDamagedMachine = (u: Pick<OwnView | AllyView, 'kind' | 'hp' | 'maxHp' | 'burrowed'> & { thrall?: unknown }): boolean =>
+  isMachine(u.kind) && !u.thrall && !u.burrowed && u.hp > 0 && u.hp < u.maxHp;
 /** Arvio korjauksen hinnasta: osuus rakentamisen hinnasta vaurion mukaan. Päivitettyjen rakennusten hinta sisältää päivitykset. */
 export function repairCost(b: Pick<BuildingView, 'kind' | 'hp' | 'maxHp'>): Cost {
   const full = fullBuildingValue(b.kind).cost;
   const part = REPAIR.cost * Math.max(0, 1 - b.hp / b.maxHp);
+  return { gold: Math.ceil(full.gold * part), wood: Math.ceil(full.wood * part) };
+}
+/** Arvio koneen korjauksen hinnasta: osuus koneen täyden korjauksen hinnasta vaurion mukaan. */
+export function machineRepairCost(u: { kind: UnitKind; hp: number; maxHp: number }, faction: Faction): Cost {
+  const full = machineRepairValue(u.kind, faction).cost;
+  const part = u.maxHp > 0 ? Math.max(0, 1 - u.hp / u.maxHp) : 0;
   return { gold: Math.ceil(full.gold * part), wood: Math.ceil(full.wood * part) };
 }
 

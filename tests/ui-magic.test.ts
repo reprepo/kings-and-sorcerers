@@ -5,11 +5,11 @@ afterAll(() => setLang(DEFAULT_LANG));
 import { DECOY_MAX, FIREBALL, SPELLS } from '../src/sim/data';
 import { TPS } from '../src/sim/types';
 import type { BuildingView, OwnView, ThrallView, UnitKind } from '../src/sim/types';
-import { isDamaged, productProblem, repairCost } from '../src/ui/economy';
+import { isDamaged, isDamagedMachine, machineRepairCost, productProblem, repairCost } from '../src/ui/economy';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 import { allSoldiers, buildCommand, idleUnits, isCommandable, pickBox, recipients, summarize } from '../src/ui/logic';
 import { castGuide, castLines, closeReason, commonLooks, decoyLooks, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
-import { judgeCast, judgeRepair, reservedMana } from '../src/ui/picking';
+import { judgeCast, judgeRepair, reservedMana, type RepairMachineTarget } from '../src/ui/picking';
 import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
 
 let id = 0;
@@ -191,6 +191,64 @@ describe('korjaaminen', () => {
     expect(recipients([tw], 'build', 'farm')).toEqual([]);
     expect(recipients([tw], 'assist')).toEqual([]);
     expect(recipients([tw], 'repair')).toEqual([]);
+  });
+  it('isDamagedMachine ja machineRepairCost tunnistavat koneet ja laskevat hinnan oikein', () => {
+    expect(isDamagedMachine(unit('catapult', { hp: 50, maxHp: 130 }))).toBe(true);
+    expect(isDamagedMachine(unit('flyingWagon', { hp: 300, maxHp: 600 }))).toBe(true);
+    expect(isDamagedMachine(unit('mole', { hp: 200, maxHp: 420 }))).toBe(true);
+    expect(isDamagedMachine(unit('catapult', { hp: 130, maxHp: 130 }))).toBe(false);
+    expect(isDamagedMachine(unit('catapult', { hp: 0, maxHp: 130 }))).toBe(false);
+    expect(isDamagedMachine(unit('mole', { hp: 200, maxHp: 420, burrowed: true }))).toBe(false);
+    expect(isDamagedMachine(unit('catapult', { hp: 50, maxHp: 130, thrall: held() }))).toBe(false);
+    for (const k of ['swordsman', 'worker', 'commander', 'giant'] as const) {
+      expect(isDamagedMachine(unit(k, { hp: 10, maxHp: 100 }))).toBe(false);
+    }
+
+    expect(machineRepairCost({ kind: 'catapult', hp: 65, maxHp: 130 }, 'brute')).toEqual({ gold: 30, wood: 27 });
+    expect(machineRepairCost({ kind: 'catapult', hp: 0, maxHp: 130 }, 'brute')).toEqual({ gold: 60, wood: 53 });
+    expect(machineRepairCost({ kind: 'catapult', hp: 130, maxHp: 130 }, 'brute')).toEqual({ gold: 0, wood: 0 });
+    expect(machineRepairCost({ kind: 'catapult', hp: 65, maxHp: 130 }, 'noble')).toEqual({ gold: 18, wood: 15 });
+    expect(machineRepairCost({ kind: 'catapult', hp: 0, maxHp: 130 }, 'noble')).toEqual({ gold: 35, wood: 30 });
+    expect(machineRepairCost({ kind: 'flyingWagon', hp: 300, maxHp: 600 }, 'brute')).toEqual({ gold: 105, wood: 75 });
+    expect(machineRepairCost({ kind: 'mole', hp: 210, maxHp: 420 }, 'noble')).toEqual({ gold: 39, wood: 24 });
+    expect(machineRepairCost({ kind: 'swordsman', hp: 50, maxHp: 120 }, 'brute')).toEqual({ gold: 0, wood: 0 });
+  });
+  it('judgeRepair käsittelee omat ja liittolaisen koneet, ehjät ja maan alla olevan M.O.L.E:n', () => {
+    const machine = (o: Partial<RepairMachineTarget> = {}): RepairMachineTarget => ({
+      id: 77, kind: 'catapult', x: 12, y: 14, hp: 65, maxHp: 130, burrowed: false, faction: 'brute', ...o,
+    });
+    const ownOk = judgeRepair(machine(), rich);
+    expect(ownOk.intent).toEqual({ type: 'repair', targetId: 77, at: { x: 12, y: 14 } });
+    expect(ownOk.lines).toEqual([{ text: 'Korjaa katapultti: noin 30 kultaa ja 27 puuta', bad: false }]);
+
+    const ownShort = judgeRepair(machine(), { ...rich, gold: 10 });
+    expect(ownShort.intent).toEqual({ type: 'repair', targetId: 77, at: { x: 12, y: 14 } });
+    expect(ownShort.lines[1]).toEqual({ text: 'Puuttuu 20 kultaa', bad: true });
+
+    const allyOk = judgeRepair(machine({ id: 88, kind: 'mole', x: 20, y: 15, hp: 210, maxHp: 420, faction: 'noble', ally: true }), rich);
+    expect(allyOk.intent).toEqual({ type: 'repair', targetId: 88, at: { x: 20, y: 15 } });
+    expect(allyOk.lines).toEqual([{ text: 'Korjaa liittolaisen M.O.L.E: noin 39 kultaa ja 24 puuta', bad: false }]);
+
+    const allyShort = judgeRepair(machine({ id: 88, kind: 'mole', x: 20, y: 15, hp: 210, maxHp: 420, faction: 'noble', ally: true }), { ...rich, wood: 4 });
+    expect(allyShort.lines[1]).toEqual({ text: 'Puuttuu 20 puuta', bad: true });
+
+    expect(judgeRepair(machine({ hp: 130 }), rich)).toMatchObject({ intent: null, lines: [{ text: 'Tämä kone on ehjä', bad: true }] });
+    expect(judgeRepair(machine({ kind: 'mole', hp: 200, maxHp: 420, burrowed: true }), rich)).toMatchObject({
+      intent: null,
+      lines: [{ text: 'Maan alla olevaa M.O.L.E:a ei voi korjata', bad: true }],
+    });
+  });
+  it('toQueueStep tuottaa koneen korjaukselle targetId-vaiheen ilman pisteitä', () => {
+    const w = unit('worker'), tw = unit('worker', { thrall: held() }), k = unit('commander'), s = unit('swordsman');
+    const bStep: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } }, strength: 2 };
+    const mStep: Step = { intent: { type: 'repair', targetId: 77, at: { x: 12, y: 14 } }, strength: 3 };
+    expect(buildSpecs([w, tw, k, s], [mStep], false)).toEqual([
+      { unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, targetId: 77 },
+    ]);
+    expect(buildSpecs([w, k], [bStep, mStep], false)).toEqual([
+      { unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, buildingId: 4, then: [{ kind: 'repair', points: [], strength: 1, targetId: 77 }] },
+    ]);
+    expect(stepLabel(mStep.intent)).toBe('Korjaa');
   });
 });
 

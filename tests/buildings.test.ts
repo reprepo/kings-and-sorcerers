@@ -177,7 +177,12 @@ describe('tornit', () => {
     expect(foe.hp).toBe(1e6);
     expect(a.view().buildings.find((b) => b.id === tower.id)!.queue[0]).toMatchObject({ kind: 'cannonTower', progress: expect.closeTo(100 / (30 * TPS), 9) });
     cancelTrain(a.w, 0, tower.id, 0);
-    expect([a.me.gold, a.me.wood]).toEqual([20000, 20000]);
+    // 100 / 300 = 1/3 kulunut -> jäljellä oleva 2/3 palautetaan.
+    const remShare = (30 * TPS - 100) / (30 * TPS);
+    expect([a.me.gold, a.me.wood]).toEqual([
+      20000 - CANNON_UPGRADE.cost.gold + Math.round(CANNON_UPGRADE.cost.gold * remShare),
+      20000 - CANNON_UPGRADE.cost.wood + Math.round(CANNON_UPGRADE.cost.wood * remShare),
+    ]);
     a.run(40);
     expect(foe.hp).toBeLessThan(1e6);
     expect(buy(a, tower, 'cannonTower')).toBe('ok');
@@ -259,14 +264,22 @@ describe('muurit ja portit', () => {
     expect(time(3)).toBeLessThan(time(1) / 2);
   });
 
-  it('rahan loppuminen lopettaa muurin ja kertoo syyn', () => {
+  it('rahan loppuminen pysäyttää muurin odottamaan, kertoo syyn kerran ja jatkuu kun varat riittävät', () => {
     const a = arena();
     a.me.gold = 12; a.me.wood = 100;
     const u = a.put(0, 'worker', 18.5, 20.5);
     a.command({ unitIds: [u.id], kind: 'build', building: 'wall', points: line(21, 19, 1, 0, 8) });
-    a.until(() => !u.current, 4000);
-    expect(walls(a)).toHaveLength(2);
+    a.until(() => a.me.gold === 0 && a.texts().length > 0, 4000);
+    expect(walls(a).filter((b) => b.done)).toHaveLength(2);
+    expect(walls(a)).toHaveLength(3); // kolmas pala alkoi ja odottaa varoja
+    expect(walls(a)[2]!.progress).toBeCloseTo(0.4, 2);
     expect(a.texts()).toEqual(['Kulta ei riitä. Muuri maksaa 5 kultaa ja 10 puuta.']);
+    a.run(30);
+    expect(a.texts()).toHaveLength(1); // ei roskapostita lokia
+    a.me.gold = 100;
+    a.until(() => !u.current, 4000);
+    expect(walls(a)).toHaveLength(8);
+    expect(walls(a).every((b) => b.done)).toBe(true);
   });
 
   it('rakentaja jää umpinaisen muurin sisälle päärakennuksen luo eikä ulkopuolelle', () => {
@@ -349,9 +362,13 @@ describe('päärakennuksen päivitykset', () => {
     expect(a.view().buildings.find((b) => b.id === main.id)!.queue[0])
       .toMatchObject({ kind: 'fortress', progress: expect.closeTo(100 / (MAIN_UPGRADES.fortress.seconds * TPS), 9) });
 
-    // Peruminen palauttaa koko hinnan ja koulutus toimii taas.
+    // Peruminen palauttaa jäljellä olevan osuuden hinnasta ja koulutus toimii taas.
     cancelTrain(a.w, 0, main.id, 0);
-    expect([a.me.gold, a.me.wood]).toEqual([20000, 20000]);
+    const fortRem = (MAIN_UPGRADES.fortress.seconds * TPS - 100) / (MAIN_UPGRADES.fortress.seconds * TPS);
+    expect([a.me.gold, a.me.wood]).toEqual([
+      20000 - MAIN_UPGRADES.fortress.cost.gold + Math.round(MAIN_UPGRADES.fortress.cost.gold * fortRem),
+      20000 - MAIN_UPGRADES.fortress.cost.wood + Math.round(MAIN_UPGRADES.fortress.cost.wood * fortRem),
+    ]);
     expect(canTrain(a.w, 0, main.id, 'worker', 0)).toBe('ok');
 
     // Valmis fortress: hp +750, näkökenttä 13 ja uudet ruudut paljastuvat.

@@ -1,7 +1,7 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
 import { formatLieMsg } from '../i18n';
 import { buildingView, canPlace, commandUnits, donateResources, planFormation, planRoute, refresh, syncHoldings } from './belief';
-import { canTrain, cancelTrain, missingFor, setRally, setRepeat, train } from './buildings';
+import { canTrain, cancelBuild, cancelTrain, missingFor, setRally, setRepeat, train } from './buildings';
 import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } from './deceit';
 import { lieEntriesOf } from './envoy';
 import { release } from './magic';
@@ -194,6 +194,15 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       cancelTrain(w, me, buildingId, index);
       syncHoldings(w, b);
       cached = null;
+      dirty();
+    },
+    cancelBuild(buildingId: number): void {
+      if (match.over || spectating()) return;
+      if (cancelBuild(w, me, buildingId)) {
+        syncHoldings(w, b);
+        cached = null;
+        dirty();
+      }
     },
     setRally(buildingId: number, rally: RallyPoint | null): void {
       if (match.over || spectating()) return;

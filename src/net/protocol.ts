@@ -82,6 +82,7 @@ export type GameMessage =
   | { t: 'cmd'; spec: CommandSpec }
   | { t: 'train'; buildingId: number; kind: ProductKind }
   | { t: 'cancelTrain'; buildingId: number; index: number }
+  | { t: 'cancelBuild'; buildingId: number }
   | { t: 'rally'; buildingId: number; rally: RallyPoint | null }
   | { t: 'repeat'; buildingId: number; on: boolean }
   | { t: 'release'; unitId: number }
@@ -189,12 +190,14 @@ function optional<V extends object>(o: Raw, reads: { [K in keyof V]?: Read<V[K]>
   return out;
 }
 
+const areaRadius: Read<number> = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= MAX_MAP_SIZE ? v : bad());
+const resourceKind = oneOf<'gold' | 'wood'>('gold', 'wood');
 const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
     kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
-    ...optional<QueueStep>(o, { fight: bool, ground: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points) }),
+    ...optional<QueueStep>(o, { fight: bool, ground: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
 };
 const commandSpec: Read<CommandSpec> = (v) => {
@@ -205,7 +208,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
     ...optional<CommandSpec>(o, {
       stance, fight: bool, ground: bool, returnHome: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
-      then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points),
+      then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
     }),
   };
 };
@@ -281,6 +284,7 @@ function read(o: Raw): ClientMessage {
     case 'cmd': return { t: 'cmd', spec: commandSpec(o.spec) };
     case 'train': return { t: 'train', buildingId: id(o.buildingId), kind: product(o.kind) };
     case 'cancelTrain': return { t: 'cancelTrain', buildingId: id(o.buildingId), index: int(0, 100)(o.index) };
+    case 'cancelBuild': return { t: 'cancelBuild', buildingId: id(o.buildingId) };
     case 'rally': return { t: 'rally', buildingId: id(o.buildingId), rally: o.rally === null ? null : rallyPoint(o.rally) };
     case 'repeat': return { t: 'repeat', buildingId: id(o.buildingId), on: bool(o.on) };
     case 'release': case 'openSketch': case 'openLetter': return { t: o.t, unitId: id(o.unitId) };

@@ -1,5 +1,6 @@
 // Käskyn muodostaminen, vastaanottaminen ja vaiheiden eteneminen. Sama koodi palvelee kaikkia pelaajia.
-import { isDamaged } from './buildings';
+import { beginAreaStep, clampAreaRadius } from './area';
+import { isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
 import { BUILDINGS } from './data';
 import { breakFollowCycle } from './follow';
@@ -20,11 +21,15 @@ const redirected = (u: Unit, order: Order): Unit => (u.thrall && order.by !== u.
 /** Käskyn saaja sellaisena kuin käskijä sen tuntee. */
 export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 
-type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line'> & { kind: CommandSpec['kind'] };
+type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'> & { kind: CommandSpec['kind'] };
 
 /** Työkäskyn kohde. null = käsky ei tarkoita mitään. Loitsun paikan täyttää belief: se on kohteen paikka pelaajan tiedon mukaan. */
 export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
   const p = spec.points[0], N = w.mapSize;
+  if (spec.areaRadius !== undefined && spec.areaRadius > 0 && p) {
+    if (spec.kind === 'repair' || spec.kind === 'assist') return { at: clampToMap(p, N) };
+    if (spec.kind === 'gather' && (spec.resource === 'wood' || spec.resource === 'gold')) return { at: clampToMap(p, N) };
+  }
   if (spec.kind === 'gather' && p) {
     const x = Math.floor(p.x), y = Math.floor(p.y);
     if (!inMap(x, y, N)) return null;
@@ -43,8 +48,14 @@ export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uin
     if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
   }
   if (spec.kind === 'repair') {
-    const b = w.buildings.find((o) => o.id === spec.buildingId && o.owner === owner && isDamaged(o));
-    if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
+    if (spec.buildingId) {
+      const b = w.buildings.find((o) => o.id === spec.buildingId && o.owner === owner && isDamaged(o));
+      if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
+    }
+    if (spec.targetId) {
+      const t = w.byId.get(spec.targetId);
+      if (t && t.team === w.players[owner].team && isMachineDamaged(w, t)) return { at: vec(t) };
+    }
   }
   if (spec.kind === 'cast' && p && spec.spell) return { at: p };
   if (spec.kind === 'follow' && p && spec.targetId) return { at: p };
@@ -64,7 +75,9 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
     const walk = one.kind === 'move' || one.kind === 'attack';
     const work = walk ? null : workTarget(w, owner, one, chart);
     if (!walk && !work) continue;
-    const isLine = walk && one.line !== undefined && one.line.length >= 2;
+    const isArea = one.areaRadius !== undefined && one.areaRadius > 0 && one.points.length > 0
+      && (one.kind === 'repair' || one.kind === 'assist' || (one.kind === 'gather' && (one.resource === 'wood' || one.resource === 'gold')) || one.kind === 'attack' || (one.kind === 'move' && one.fight === true));
+    const isLine = !isArea && walk && one.line !== undefined && one.line.length >= 2;
     const t: Targets = work
       ? { points: [work.at], slots: new Map(group.map((g) => [g.id, work.at])), dest: work.at }
       : isLine
@@ -72,8 +85,9 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
         : orderTargets(one.points, at, chart, iceRisky(w));
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
-      strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' ? one.targetId ?? 0 : 0, chart, from,
+      strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' ? one.targetId ?? 0 : 0, chart, from,
       ...(isLine ? { line: true } : {}),
+      ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
     };
     if (one.kind === 'cast') step.spell = one.spell;
     if (one.fight !== undefined) step.fight = one.fight;
@@ -195,14 +209,14 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     u.queue = u.queue.filter((s) => s.seq > order.seq);
     if (u.current && u.current.seq > order.seq) return;
     // Rakentaja palaa aiempaan työhönsä, mutta pelkkä liikekäsky ja seis lopettavat sen.
-    if (!steps.some((s) => s.site)) u.gather = null;
+    if (!steps.some((s) => s.site || s.kind === 'repair' || (s.area && s.kind === 'assist'))) u.gather = null;
     u.queue.unshift(...steps);
     drop(u);
   } else {
     const i = u.queue.findIndex((s) => s.seq > order.seq);
     u.queue.splice(i < 0 ? u.queue.length : i, 0, ...steps);
-    // Keruu ja seuranta eivät lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
-    if (steps.length === 0 || (u.current && u.current.kind !== 'gather' && u.current.kind !== 'follow')) return;
+    // Keruu (ilman aluetta) ja seuranta eivät lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
+    if (steps.length === 0 || (u.current && (u.area !== null || (u.current.kind !== 'gather' && u.current.kind !== 'follow')))) return;
     drop(u);
   }
   if (!startQueued(w, u) && !knowsGround(w, u)) adoptChart(w, u, order.chart);
@@ -217,6 +231,7 @@ export function drop(u: Unit): void {
   u.active = null; u.current = null; u.finished = null; u.stepDone = false;
   if (u.followWork) u.gather = null;
   u.followId = 0; u.followWork = false; u.followLast = null;
+  u.area = null;
   u.build = null; u.castWait = 0; u.fleeUntil = 0; u.worked = 0; u.spot = null; u.misses = 0; u.restUntil = 0;
   u.post = vec(u);
 }
@@ -252,9 +267,31 @@ function adoptChart(w: World, u: Unit, chart: Uint8Array): void {
 /** false = vaihetta ei voi tehdä tai se ei vaadi mitään, joten jatketaan heti seuraavaan. */
 function beginStep(w: World, u: Unit, step: Step): boolean {
   if (step.fight !== undefined && step.seq >= u.fightSeq) { u.fight = step.fight; u.fightSeq = step.seq; }
+  if (step.area) {
+    if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
+    return beginAreaStep(w, u, step);
+  }
   if (step.gather && u.queue.length > 0) { u.gather = { ...step.gather }; return false; } // työ, johon palataan jonon jälkeen
   if (step.kind === 'assist' && !w.buildings.some((b) => b.id === step.site!.id && !b.done)) return false;
-  if (step.kind === 'repair' && !w.buildings.some((b) => b.id === step.site!.id && isDamaged(b))) return false;
+  if (step.kind === 'repair') {
+    if (step.site) {
+      if (!w.buildings.some((b) => b.id === step.site!.id && isDamaged(b))) return false;
+    } else if (step.targetId) {
+      const t = w.byId.get(step.targetId);
+      if (!t || t.team !== u.team || !isMachineDamaged(w, t)) return false;
+      if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
+      halt(u);
+      u.current = step;
+      u.build = { id: 0, kind: 'main', x: 0, y: 0, since: 0, tiles: null, dodged: false, repair: true, unitId: t.id };
+      u.active = null;
+      u.spot = null;
+      u.misses = 0;
+      u.worked = 0;
+      return true;
+    } else {
+      return false;
+    }
+  }
   if (step.kind === 'follow') {
     if (!step.targetId || step.targetId === u.id) return false;
     const target = w.byId.get(step.targetId);

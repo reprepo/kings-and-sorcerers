@@ -147,7 +147,7 @@ describe('käskyjono lähellä', () => {
 describe('rakentaminen ja keruu jonossa', () => {
   const site = (x: number, y: number): QueueStep => ({ kind: 'build', building: 'farm', points: [p(x, y)], strength: 1 });
 
-  it('hinta maksetaan vaiheen alkaessa, epäonnistunut ohitetaan ja lopuksi palataan työhön', () => {
+  it('hinta kuluu asteittain rakentamisen edetessä, varojen loppuessa jäädään odottamaan ja lopuksi palataan työhön', () => {
     const a = arena('true', undefined, undefined, { mines: [{ x: 19, y: 15 }] });
     a.me.gold = 70; a.me.wood = 200;
     const u = a.put(0, 'worker', 18.5, 18.5);
@@ -159,11 +159,16 @@ describe('rakentaminen ja keruu jonossa', () => {
     expect(a.own(u)!.queue).toEqual([{ kind: 'build', at: p(22, 21), building: 'farm' }, { kind: 'move', at: p(24.5, 18.5) }]);
     expect(a.me.gold).toBe(70);
     a.until(() => a.w.buildings.length === 2);
-    expect([a.me.gold, a.me.wood]).toEqual([10, 140]);
+    expect([a.me.gold, a.me.wood]).toEqual([70, 200]); // ei veloiteta etukäteen
     a.until(() => a.w.buildings[1].done);
+    expect([a.me.gold, a.me.wood]).toEqual([10, 140]);
+    // Toinen maatila alkaa ja kuluttaa loput 10 kultaa, sitten jää odottamaan.
+    a.until(() => a.w.buildings.length === 3 && a.me.gold === 0 && a.texts().some((t) => t.includes('Kulta ei riitä.')));
+    expect(a.w.buildings[2]!.done).toBe(false);
+    // Kun kultaa tulee lisää, toinen maatila valmistuu ja työläinen jatkaa jonon loppuun sekä palaa kultakaivokselle.
+    a.me.gold = 100;
+    a.until(() => a.w.buildings[2]!.done);
     a.until(() => u.active?.points.at(-1)!.x === 24.5);
-    expect(a.w.buildings).toHaveLength(2); // toiseen ei ollut varaa
-    expect(a.texts().at(-1)).toContain('Kulta ei riitä.');
     a.until(() => u.carrying === 'gold');
     expect(a.own(u)).toMatchObject({ job: 'gold', queue: [] });
   });

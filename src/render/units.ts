@@ -1,7 +1,7 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { SPELLS } from '../sim/data';
-import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { isMachine, SPELLS } from '../sim/data';
+import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
@@ -263,8 +263,8 @@ export class Figure {
   faceTo(dx: number): void { if (Math.abs(dx) > 0.05) this.face = Math.sign(dx); }
 }
 
-/** Lähin kaivos, puu tai työmaa työläisen vierellä. */
-function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly BuildingView[]): Vec | null {
+/** Lähin kaivos, puu, työmaa tai korjattava kone työläisen vierellä. */
+function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly BuildingView[], own: readonly OwnView[], allyUnits: readonly AllyView[]): Vec | null {
   let best: Vec | null = null, d = 2.4;
   if (job === 'build') {
     for (const b of buildings) {
@@ -279,6 +279,16 @@ function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly Bui
       if (b.progress < 1 || b.hp >= b.maxHp) continue;
       const q = Math.hypot(u.x - Math.max(b.x, Math.min(b.x + b.size, u.x)), u.y - Math.max(b.y, Math.min(b.y + b.size, u.y)));
       if (q < d) { d = q; best = { x: b.x + b.size / 2, y: b.y + b.size / 2 }; }
+    }
+    for (const o of own) {
+      if (o.thrall || !isMachine(o.kind) || o.burrowed || o.hp <= 0 || o.hp >= o.maxHp) continue;
+      const q = Math.hypot(o.x - u.x, o.y - u.y);
+      if (q < d) { d = q; best = { x: o.x, y: o.y }; }
+    }
+    for (const a of allyUnits) {
+      if (!isMachine(a.kind) || a.burrowed || a.hp <= 0 || a.hp >= a.maxHp) continue;
+      const q = Math.hypot(a.x - u.x, a.y - u.y);
+      if (q < d) { d = q; best = { x: a.x, y: a.y }; }
     }
     return best;
   }
@@ -348,7 +358,7 @@ export class UnitLayer {
       if (!still) { f.stillSince = 0; f.target = null; f.targetAt = -1e9; } else f.stillSince ||= now;
       const work = still && now - f.stillSince > 90 && u.job && u.state !== 'fighting' && u.state !== 'blocked'
         && (u.kind === 'worker' || u.kind === 'commander') && (!u.carrying || u.job === 'build' || u.job === 'repair') ? u.job : null;
-      if (work && now - f.targetAt > 1200) { f.targetAt = now; f.target = workTarget(u, work, tiles, view.buildings); }
+      if (work && now - f.targetAt > 1200) { f.targetAt = now; f.target = workTarget(u, work, tiles, view.buildings, view.own, view.allyUnits); }
       f.set({
         work: work && f.target ? work : null, job: u.job, carrying: u.carrying,
         kind: u.kind, faction: u.thrall ? (u.thrall.faction ?? view.enemyFaction) : view.faction, burrowed: u.burrowed, look: !u.live ? 'ghost' : u.thrall ? 'enemy' : 'own', now, tilePx,

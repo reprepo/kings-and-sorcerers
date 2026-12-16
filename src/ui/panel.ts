@@ -4,6 +4,7 @@ import { BUILDINGS, CATAPULT_TREE_HITS } from '../sim/data';
 import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
+import type { AreaAction } from './area';
 import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, QUICK_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
@@ -69,6 +70,7 @@ export interface PanelState {
   requested: ReadonlyMap<number, Requested>;
   strength: Strength;
   aim: Aim;
+  areaMode?: AreaAction | null;
   queue: { labels: string[]; count: number } | null; // valittujen tiedetyt käskyt, nykyinen ensin
   collected: string[]; // Shift pohjassa kerätyt, vielä lähettämättömät
   placing: BuildingKind | null;
@@ -178,8 +180,8 @@ export class Panel {
     this.tab = initialTab;
     this.aims = {
       move: button(tr('Move', 'Liiku'), () => act.aim('move'), { key: UNIT_KEYS.move, help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
-      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), { key: COMBAT_KEYS.attack, help: tr('Then click an area on the map. Units will attack everyone there.', 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun.') }),
-      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Units move there with fight mode enabled.', 'Klikkaa sitten kartalta määränpää. Joukko liikkuu sinne, ja sen taistelutila menee päälle.') }),
+      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), { key: COMBAT_KEYS.attack, help: tr('Then click an area on the map. Double-click or double-press A to drag a custom circle area.', 'Klikkaa sitten kartalta alue. Tuplaklikkaus tai tupla-A avaa vedettävän ympyräalueen.') }),
+      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
       follow: button(tr('Follow', 'Seuraa'), () => act.aim('follow'), { key: UNIT_KEYS.follow, help: tr('Then click a friendly or allied unit to follow. Right-clicking a friendly unit does this directly.', 'Klikkaa sitten omaa tai liittolaisen joukkoa, jota seurataan. Oikea klikkaus joukkoon tekee saman suoraan.') }),
     };
     const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: UNIT_KEYS.stop, help: tr('Stops the unit.', 'Joukko pysähtyy.') });
@@ -189,11 +191,11 @@ export class Panel {
     });
     this.queryBtn = button(tr('Check status', 'Kysy tilanne'), () => act.order({ type: 'query' }), { key: UNIT_KEYS.query, help: tr('A messenger visits distant units and reports their position and health.', 'Viestinviejä käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.') });
     this.gathers = [
-      button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { key: WORKER_KEYS.gatherGold, help: tr('Workers head to the nearest gold mine. Right-click another mine to choose it.', 'Työläiset menevät lähimmälle kaivokselle. Toisen kaivoksen voit valita klikkaamalla sitä hiiren oikealla.') }),
-      button(tr('Gather wood', 'Hae puuta'), () => act.gather('wood'), { key: WORKER_KEYS.gatherWood, help: tr('Workers head to the nearest forest. Right-click another forest to choose it.', 'Työläiset menevät lähimpään metsään. Toisen metsän voit valita klikkaamalla sitä hiiren oikealla.') }),
+      button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { key: WORKER_KEYS.gatherGold, help: tr('Workers head to the nearest gold mine. Double-click or double-press G to drag a circle area.', 'Työläiset menevät lähimmälle kaivokselle. Tuplaklikkaus tai tupla-G avaa vedettävän alueen.') }),
+      button(tr('Gather wood', 'Hae puuta'), () => act.gather('wood'), { key: WORKER_KEYS.gatherWood, help: tr('Workers head to the nearest forest. Double-click or double-press W to drag a circle area.', 'Työläiset menevät lähimpään metsään. Tuplaklikkaus tai tupla-W avaa vedettävän alueen.') }),
     ];
-    this.assistBtn = button(tr('Help build', 'Auta rakentamaan'), () => act.assist(), { key: WORKER_KEYS.assist, help: tr('Goes to the nearest construction site. You can also right-click a site.', 'Menee lähimmälle keskeneräiselle rakennukselle. Voit myös klikata työmaata hiiren oikealla.') });
-    this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { key: WORKER_KEYS.repair, help: tr('Then click a damaged friendly building. Cost depends on damage. Right-clicking does this directly.', 'Klikkaa sitten vaurioitunutta omaa rakennusta. Hinta riippuu vauriosta. Oikea klikkaus rakennukseen tekee saman suoraan.') });
+    this.assistBtn = button(tr('Help build', 'Auta rakentamaan'), () => act.assist(), { key: WORKER_KEYS.assist, help: tr('Goes to the nearest construction site. Double-click or double-press I to drag a circle area.', 'Menee lähimmälle työmaalle. Tuplaklikkaus tai tupla-I avaa vedettävän alueen.') });
+    this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { key: WORKER_KEYS.repair, help: tr('Click a damaged building or machine, or hold and drag a circle for area repair (double-click or double-press R for area mode).', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle (tuplaklikkaus tai tupla-R avaa aluetilan).') });
     this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
     this.magic = new MagicPanel(faction, act);
     this.home = button(tr('Return home when done', 'Palaa kotiin, kun valmis'), () => act.toggleReturn(), {
@@ -396,15 +398,26 @@ export class Panel {
         : tr('Then click an area on the map. Units will attack everyone there. Shortcut A.', 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun. Pikanäppäin A.');
     setButtonLabel(this.aims.attack, attackLabel, COMBAT_KEYS.attack);
     setAttr(this.aims.attack, 'title', attackTitle);
+    const areaMode = state.areaMode ?? null;
     for (const [k, b] of Object.entries(this.aims)) {
       const allowed = !tut || (k === 'move' ? tut.commands.move : k === 'follow' ? tut.commands.follow : k === 'attack' ? tut.commands.attack : tut.commands.fight);
       show(b, allowed && (k === 'move' || k === 'follow' || fighters));
-      setAttr(b, 'aria-pressed', String(aim === k));
+      const isArea = (k === 'attack' && areaMode === 'attack') || (k === 'fight' && areaMode === 'fight');
+      setAttr(b, 'aria-pressed', String(aim === k || isArea));
+      b.classList.toggle('alue', isArea);
     }
-    for (const b of this.gathers) show(b, gather && (!tut || tut.commands.gather));
-    show(this.assistBtn, state.hasSite && units.some((u) => u.job !== 'build') && (!tut || tut.commands.assist));
-    show(this.repairBtn, (state.hasDamage || state.repairing) && (!tut || tut.commands.repair));
-    setAttr(this.repairBtn, 'aria-pressed', String(state.repairing));
+    this.gathers.forEach((b, idx) => {
+      show(b, gather && (!tut || tut.commands.gather));
+      const isArea = (idx === 0 && areaMode === 'gatherGold') || (idx === 1 && areaMode === 'gatherWood');
+      setAttr(b, 'aria-pressed', String(isArea));
+      b.classList.toggle('alue', isArea);
+    });
+    show(this.assistBtn, (state.hasSite || areaMode === 'assist') && (!tut || tut.commands.assist));
+    setAttr(this.assistBtn, 'aria-pressed', String(areaMode === 'assist'));
+    this.assistBtn.classList.toggle('alue', areaMode === 'assist');
+    show(this.repairBtn, (state.hasDamage || state.repairing || areaMode === 'repair') && (!tut || tut.commands.repair));
+    setAttr(this.repairBtn, 'aria-pressed', String(state.repairing || areaMode === 'repair'));
+    this.repairBtn.classList.toggle('alue', areaMode === 'repair');
     show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden));
     show(this.home, !tut || tut.commands.returnHome);
     setSwitch(this.home, this.homeState, s.returnHome);

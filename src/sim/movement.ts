@@ -1,5 +1,7 @@
 // Suunnistus ja liike. Yksikkö uskoo käskynsä karttaan ja siihen, mitä se itse näkee;
 // oikea maasto vaikuttaa vain siihen, mihin se oikeasti mahtuu.
+import { continueAreaCombat, continueAreaWork } from './area';
+import { isDamaged, isMachineDamaged } from './buildings';
 import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
 import { homeSpot, isHome } from './places';
 import { OPEN, findPath, lineClear, openTo, searchCost } from './path';
@@ -421,6 +423,25 @@ export function halt(u: Unit): void {
 
 /** Vie aktiivista liikekäskyä eteenpäin. */
 export function followOrder(w: World, u: Unit): void {
+  if (u.area !== null && u.build !== null) {
+    if (u.build.unitId !== undefined) {
+      const target = w.byId.get(u.build.unitId);
+      if (!target || target.team !== u.team || !isMachineDamaged(w, target)) {
+        u.active = null; u.build = null; u.spot = null; halt(u);
+        if (continueAreaWork(w, u)) return;
+        u.area = null; u.post = vec(u); u.stepDone = true;
+        return;
+      }
+    } else if (u.build.id !== 0) {
+      const site = w.buildings.find((b) => b.id === u.build!.id);
+      if (!site || (u.build.repair ? !isDamaged(site) : site.done)) {
+        u.active = null; u.build = null; u.spot = null; halt(u);
+        if (continueAreaWork(w, u)) return;
+        u.area = null; u.post = vec(u); u.stepDone = true;
+        return;
+      }
+    }
+  }
   const a = u.active!;
   const goal = a.points[a.leg];
   const last = a.leg === a.points.length - 1;
@@ -445,12 +466,26 @@ export function followOrder(w: World, u: Unit): void {
     a.onsite = true;
     if (a.arrivedAt === 0) a.arrivedAt = w.tick;
     if (w.tick - a.arrivedAt < SETTLE_TICKS) return;
+    if (u.area !== null && (u.area.kind === 'attack' || u.area.kind === 'fight')) {
+      if (continueAreaCombat(w, u)) return;
+      u.area = null;
+    }
     if (u.autoDig) { u.autoDig = false; u.wantBurrow = false; } // ketään ei löytynyt: nousee silti pintaan
+  }
+  if (u.area !== null && !u.build && !u.gather && (u.area.kind === 'repair' || u.area.kind === 'assist' || u.area.kind === 'gather')) {
+    u.area.arrived = true;
+    u.active = null;
+    halt(u);
+    if (continueAreaWork(w, u)) return;
+    u.area = null;
+    u.post = vec(u);
+    u.stepDone = true;
+    return;
   }
   u.active = null;
   u.post = vec(u);
   halt(u);
-  if (!a.home && !u.build) u.stepDone = true; // rakentaminen alkaa vasta perillä
+  if (!a.home && !u.build && !(u.gather && u.area)) u.stepDone = true; // rakentaminen ja aluekeruu jatkuvat perillä
 }
 
 /** Kun kaikki käskyt on täytetty, joukko kävelee kotiin, jos asetus on päällä. */
@@ -470,7 +505,7 @@ function block(w: World, u: Unit): void {
     const from = u.current?.from ?? a.from;
     const seq = a.seq;
     u.blocked = false; u.blockedAhead = null;
-    u.build = null; u.spot = null;
+    u.build = null; u.spot = null; u.area = null;
     u.current = null; u.queue = [];
     u.active = null;
     if (u.autoDig) { u.autoDig = false; u.wantBurrow = false; }
@@ -488,7 +523,7 @@ function block(w: World, u: Unit): void {
     return;
   }
   u.blocked = true;
-  u.build = null; u.spot = null;
+  u.build = null; u.spot = null; u.area = null;
   u.blockedAt = u.current?.id ?? '';
   u.blockedAhead = { seq: u.active!.seq, chart: u.claimed, points: u.active!.points.slice(u.active!.leg) };
   u.current = null; // loput vaiheet jäävät odottamaan uutta käskyä

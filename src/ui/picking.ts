@@ -1,11 +1,11 @@
 // Loitsun ja korjaamisen kohteen valinta: mitä klikkaus tekisi ja mitä hiiren vieressä lukee. Puhdas logiikka, ei DOMia.
 import { getLang, tr } from '../i18n';
 import { FIREBALL, SPELLS } from '../sim/data';
-import { MAP_SIZE, type BuildingView, type OwnView, type Resources, type SpellKind, type Vec } from '../sim/types';
-import { footprintCenter, isDamaged, repairCost, shortage } from './economy';
+import { MAP_SIZE, type BuildingView, type Faction, type OwnView, type Resources, type SpellKind, type UnitKind, type Vec } from '../sim/types';
+import { footprintCenter, isDamaged, machineRepairCost, repairCost, shortage } from './economy';
 import { clampToMap, type StepIntent } from './logic';
 import { castLines, pickCaster, spellCost, spellFail, type SpellTarget } from './magic';
-import { buildingInline } from './names';
+import { buildingInline, KIND_NAMES } from './names';
 import type { Step } from './queue';
 
 export type PickMode = { type: 'cast'; spell: SpellKind } | { type: 'repair' };
@@ -53,18 +53,43 @@ export const costText = (c: { gold: number; wood: number }): string => {
   ].filter(Boolean).join(fi ? ' ja ' : ' and ') || (fi ? 'ei maksa mitään' : 'free');
 };
 
+export interface RepairMachineTarget {
+  id: number;
+  kind: UnitKind;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  burrowed: boolean;
+  faction: Faction;
+  ally?: boolean;
+}
+
 /** Varojen puute vain kerrotaan: peli päättää, veloitetaanko korjaus vähitellen. */
-export function judgeRepair(b: BuildingView | null, r: Resources): Verdict {
+export function judgeRepair(target: BuildingView | RepairMachineTarget | null, r: Resources): Verdict {
   const say = (text: string, bad: boolean): Verdict => ({ lines: [{ text, bad }], intent: null, aim: null });
-  if (!b) return say(tr('Point at a damaged friendly building', 'Osoita omaa vaurioitunutta rakennusta'), false);
-  if (b.progress < 1) return say(tr('Building is under construction. Press Help build.', 'Rakennus on kesken. Paina Auta rakentamaan.'), true);
-  if (!isDamaged(b)) return say(tr('This building is undamaged', 'Tämä rakennus on ehjä'), true);
-  const cost = repairCost(b), lack = shortage(r, cost);
+  if (!target) return say(tr('Click a damaged building or machine, or drag a circle for area repair', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle'), false);
+  if ('progress' in target) {
+    if (target.progress < 1) return say(tr('Building is under construction. Press Help build.', 'Rakennus on kesken. Paina Auta rakentamaan.'), true);
+    if (!isDamaged(target)) return say(tr('This building is undamaged', 'Tämä rakennus on ehjä'), true);
+    const cost = repairCost(target), lack = shortage(r, cost);
+    const line = getLang() === 'fi'
+      ? `Korjaa ${buildingInline(target.kind)}: noin ${costText(cost)}`
+      : `Repair ${buildingInline(target.kind)}: about ${costText(cost)}`;
+    return {
+      lines: [{ text: line, bad: false }, ...(lack ? [{ text: lack.text, bad: true }] : [])],
+      intent: { type: 'repair', buildingId: target.id, at: footprintCenter(target) }, aim: null,
+    };
+  }
+  if (target.burrowed) return say(tr('Cannot repair a burrowed M.O.L.E', 'Maan alla olevaa M.O.L.E:a ei voi korjata'), true);
+  if (target.hp >= target.maxHp) return say(tr('This machine is undamaged', 'Tämä kone on ehjä'), true);
+  const cost = machineRepairCost(target, target.faction), lack = shortage(r, cost);
+  const name = KIND_NAMES[target.kind][0];
   const line = getLang() === 'fi'
-    ? `Korjaa ${buildingInline(b.kind)}: noin ${costText(cost)}`
-    : `Repair ${buildingInline(b.kind)}: about ${costText(cost)}`;
+    ? `Korjaa ${target.ally ? 'liittolaisen ' : ''}${name}: noin ${costText(cost)}`
+    : `Repair ${target.ally ? "ally's " : ''}${name}: about ${costText(cost)}`;
   return {
     lines: [{ text: line, bad: false }, ...(lack ? [{ text: lack.text, bad: true }] : [])],
-    intent: { type: 'repair', buildingId: b.id, at: footprintCenter(b) }, aim: null,
+    intent: { type: 'repair', targetId: target.id, at: { x: target.x, y: target.y } }, aim: null,
   };
 }

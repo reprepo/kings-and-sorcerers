@@ -4,7 +4,7 @@ import { buildingView, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { isMain } from './data';
 import { editionOf } from './deceit';
-import { idx, T, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
+import { idx, T, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
 import { alliesOf, dist, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Step, type Trail, type World } from './world';
@@ -47,7 +47,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
       hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
-      queue: g.live && g.queue.length === 0 ? [] : queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...(s.kind === 'follow' && s.targetId ? { targetId: s.targetId } : {}) })),
+      queue: g.live && g.queue.length === 0 ? [] : queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...((s.kind === 'follow' || s.kind === 'repair') && s.targetId ? { targetId: s.targetId } : {}) })),
       burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : tick < g.veilUntil ? 'veil' : null, looks: g.looks,
       thrall: held?.thrall ? {
         until: held.thrall.until, edit: editionOf(w, held),
@@ -55,6 +55,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
       } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting !== null && awaiting.has(g.id),
     };
     if (g.busy) item.busy = true;
+    const activeArea = areaOfGhost(w, b, g);
+    if (activeArea) item.area = activeArea;
     own[ownI++] = item;
   }
   const mate = alliesOf(w, b.me)[0] ?? null;
@@ -189,8 +191,24 @@ function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
 /** Samat pisteet kuin käskyssä: rakennuksesta vasen yläruutu. */
 function pendingPoints(o: Order): Vec[] {
   const s = o.kind === 'none' || o.kind === 'stop' ? undefined : o.steps[0];
-  if (!s || s.kind === 'assist' || s.kind === 'repair' || s.kind === 'cast' || s.kind === 'follow') return [];
+  if (!s || s.kind === 'cast' || s.kind === 'follow') return [];
+  if (s.area) return [{ ...s.area.center }];
+  if (s.kind === 'assist' || s.kind === 'repair') return [];
   return s.kind === 'build' && s.site ? (s.tiles ?? [s.site]).map((p) => ({ x: p.x, y: p.y })) : s.points.map((p) => ({ ...p }));
+}
+
+function areaOfGhost(w: World, b: Belief, g: Belief['ghosts'] extends Map<number, infer G> ? G : never): AreaOrderView | null {
+  if (g.live) {
+    const u = unitOf(w, b, g.id);
+    if (!u?.area) return null;
+    return { kind: u.area.kind, at: { x: u.area.center.x, y: u.area.center.y }, radius: u.area.radius, ...(u.area.resource ? { resource: u.area.resource } : {}) };
+  }
+  const { trip } = believedSteps(b, g);
+  const st = trip?.stop;
+  if (!st?.areaRadius) return null;
+  const k = st.kind === 'move' && st.fight ? 'fight' : st.kind;
+  if (k !== 'repair' && k !== 'assist' && k !== 'gather' && k !== 'attack' && k !== 'fight') return null;
+  return { kind: k, at: { x: st.at.x, y: st.at.y }, radius: st.areaRadius, ...(st.resource ? { resource: st.resource } : {}) };
 }
 
 /** Kaikkinäkevä live-näkymä alkuvalikon taustapeliin: koko maasto, molempien puolten elävät joukot, rakennukset ja iskut. */

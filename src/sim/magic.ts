@@ -53,6 +53,7 @@ export function castStep(w: World, u: Unit): void {
       }
       u.mana -= info.mana;
       u.castAt = w.tick;
+      u.foughtAt = w.tick;
       u.cloakUntil = 0; // tulipallo paljastaa loitsijan
       const damage = w.rng.int(FIREBALL_WEAPON.dmgMin, FIREBALL_WEAPON.dmgMax);
       w.hits.push({ kind: 'fireball', from: vec(u), to: vec(at), splash: FIREBALL_WEAPON.splash });
@@ -101,7 +102,7 @@ function cast(w: World, u: Unit, t: Unit, spell: SpellKind, until: number): void
   // Välähdyksen näkevät ne, jotka näkivät kummankin ennen loitsun vaikutusta.
   const sees = (team: Team): boolean => shows(w, team, u) && shows(w, team, t);
   w.hits.push({ kind: 'magic', from: vec(u), to: vec(t), splash: 0, seenBy: w.ground.map((_, team) => sees(team as Team)) });
-  if (spell === 'mindControl') { if (!t.looks) capture(w, u, t, until); return; }
+  if (spell === 'mindControl') { u.foughtAt = w.tick; if (!t.looks) capture(w, u, t, until); return; }
   u.cloakUntil = 0; // muu kuin mind control paljastaa loitsijan
   // Omistajan loitsu hallitulle jää varjoon, jotta ero ei näy hänelle. Se alkaa vaikuttaa, kun hallinta päättyy.
   const on = t.master === u.master ? t : asOwned(t);
@@ -114,7 +115,8 @@ function cast(w: World, u: Unit, t: Unit, spell: SpellKind, until: number): void
 export function shadowOf(w: World, u: Unit): Unit {
   const nav = knowsGround(w, u) ? u.nav : u.nav.slice();
   return {
-    ...u, nav, claimed: u.claimed === u.nav ? nav : u.claimed, received: new Set(u.received), rejected: new Map(), queue: u.queue.slice(), post: vec(u.post),
+    ...u, nav, claimed: u.claimed === u.nav ? nav : u.claimed, received: new Set(u.received), rejected: new Map(),
+    repairOwed: new Map([...u.repairOwed.entries()].map(([k, v]) => [k, { ...v }])), queue: u.queue.slice(), post: vec(u.post),
     active: u.active && { ...u.active, points: u.active.points.slice() }, gather: u.gather && { ...u.gather }, build: u.build && { ...u.build },
     goal: null, path: [], pathI: 0, aim: null, cut: false, partial: false,
   };

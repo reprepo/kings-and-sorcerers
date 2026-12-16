@@ -42,16 +42,18 @@ export function pickNearest<U extends { sx: number; sy: number; tall?: number }>
   return best;
 }
 
-/** Laatikon sisällä olevat. Komentajat tulevat mukaan vain, jos muita ei ole, jottei heitä lähetetä rintamalle vahingossa.
- *  Työläiset jäävät pois, jos mukana on sotilaita, jotta työ ei keskeydy vahingossa. Ilman sotilaita työläiset
- *  valitaan ilman scouteja, jotka odottelevat usein samassa paikassa. Hallitut valitaan laatikolla vain, jos omia ei osunut. */
+/** Laatikon sisällä olevat. Kuningas tulee mukaan vain, jos muita ei ole, jottei häntä lähetetä rintamalle vahingossa.
+ *  Minikomentaja valitaan kuten sotilaat. Työläiset jäävät pois, jos mukana on sotilaita tai minikomentaja, jotta työ ei
+ *  keskeydy vahingossa. Ilman sotilaita työläiset valitaan ilman scouteja, jotka odottelevat usein samassa paikassa.
+ *  Hallitut valitaan laatikolla vain, jos omia ei osunut. */
 export function pickBox(units: readonly ScreenUnit[], box: Box): number[] {
   const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
   const y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
   const all = units.filter((u) => isCommandable(u) && u.sx >= x0 && u.sx <= x1 && u.sy >= y0 && u.sy <= y1), mine = all.filter((u) => !u.thrall);
   const inside = mine.length ? mine : all;
-  const soldiers = inside.some((u) => isSoldier(u.kind)), workers = !soldiers && inside.some((u) => u.kind === 'worker');
-  const troops = inside.filter((u) => (workers ? u.kind === 'worker' : !isLeader(u.kind) && u.kind !== 'worker' && (!soldiers || u.kind !== 'messenger')));
+  const soldiers = inside.some((u) => isSoldier(u.kind) || u.kind === 'minicommander');
+  const workers = !soldiers && inside.some((u) => u.kind === 'worker');
+  const troops = inside.filter((u) => (workers ? u.kind === 'worker' : u.kind !== 'commander' && u.kind !== 'worker' && (!soldiers || u.kind !== 'messenger')));
   return (troops.length ? troops : inside).map((u) => u.id);
 }
 
@@ -101,11 +103,11 @@ export function nearestLeader(own: readonly OwnView[], to: Vec): OwnView | null 
 // ---- Käskyt ----
 /** Käskyt, joilla on paikka. Nämä voi panna jonoon. Rakennuksen at on vasen yläruutu, ja tiles on koko muurilinja. */
 export type StepIntent =
-  | { type: 'move' | 'fight'; at: Vec; line?: Vec[] }
-  | { type: 'attack'; at: Vec; targetId?: number; ground?: boolean; line?: Vec[] }
-  | { type: 'gather'; at: Vec; what: Resource }
+  | { type: 'move' | 'fight'; at: Vec; line?: Vec[]; areaRadius?: number }
+  | { type: 'attack'; at: Vec; targetId?: number; ground?: boolean; line?: Vec[]; areaRadius?: number }
+  | { type: 'gather'; at: Vec; what: Resource; areaRadius?: number }
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
-  | { type: 'assist' | 'repair'; buildingId: number; at: Vec }
+  | { type: 'assist' | 'repair'; buildingId?: number; targetId?: number; at: Vec; areaRadius?: number }
   | { type: 'cast'; spell: SpellKind; targetId?: number; casterId: number; mana: number; at: Vec } // at = kohteen paikka nyt
   | { type: 'follow'; targetId: number; targetKind: UnitKind; ally?: boolean; at: Vec };
 /** Käskyt, jotka vaikuttavat heti ja koko jonoon. */

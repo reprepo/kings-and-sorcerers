@@ -1,5 +1,5 @@
 // Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
-import { FACTIONS, FIREBALL, GROUND_SPLASH, hasFactionStats, SPELLS, TRAINING } from './data';
+import { FACTIONS, FIREBALL, GROUND_SPLASH, hasFactionStats, isMachine, MACHINES, SPELLS, TRAINING } from './data';
 import type { Way } from './path';
 import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
@@ -78,6 +78,8 @@ export const SPY_EXPOSED_TICKS = 8 * TPS;
 
 const ARMOR_STEP = 1.5, WEAPON_STEP = 0.1; // kehitystason vaikutus
 
+export { isMachine, MACHINES };
+export const canHealPassively = (k: UnitKind): boolean => !isMachine(k) && k !== 'decoy';
 export const isTrainable = (k: string): k is TrainableKind => k in TRAINING;
 export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;

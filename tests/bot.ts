@@ -120,7 +120,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     const needCastle = plan.workshop && minute > 6.5 && !!fortress && !mains.some((b) => b.kind === 'castle' || b.queue.some((q) => q.kind === 'castle')) && count('blacksmith') > 0;
     const upgradeMain: 'fortress' | 'castle' | null = needFortress ? 'fortress' : needCastle ? 'castle' : null;
     const upHost = upgradeMain === 'castle' ? fortress! : main;
-    if (upgradeMain && upHost.queue.length === 0 && !ordered) g.train(upHost.id, upgradeMain);
+    if (upgradeMain && upHost.queue.length === 0 && !ordered && g.canTrain(upHost.id, upgradeMain) === 'ok') g.train(upHost.id, upgradeMain);
     const trainMain = (mains.length > 1 ? mains.slice().reverse() : mains).find((b) => b.queue.length === 0 && (b.id !== upHost.id || !upgradeMain));
     for (const b of mains) {
       if (!b.rally && freeMine) {
@@ -131,8 +131,8 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       }
     }
     const messengerCount = v.own.filter((u) => u.kind === 'messenger' && !u.thrall).length + v.buildings.reduce((s, b) => s + b.queue.filter((q) => q.kind === 'messenger').length, 0);
-    if (workers.length < maxGold + plan.wood && trainMain) g.train(trainMain.id, 'worker');
-    else if (stats.attacks > 0 && messengerCount === 0 && v.tick - messengerAt > 30 * TPS && trainMain && g.train(trainMain.id, 'messenger') === 'ok') messengerAt = v.tick;
+    if (workers.length < maxGold + plan.wood && trainMain && g.canTrain(trainMain.id, 'worker') === 'ok') g.train(trainMain.id, 'worker');
+    else if (stats.attacks > 0 && messengerCount === 0 && v.tick - messengerAt > 30 * TPS && trainMain && g.canTrain(trainMain.id, 'messenger') === 'ok' && g.train(trainMain.id, 'messenger') === 'ok') messengerAt = v.tick;
     const usedIdle = new Set<number>();
     if (idleWorkers.length > 0 && freeMine) {
       const send = idleWorkers.slice(0, freeMine.maxWorkers - freeMine.workers);
@@ -151,7 +151,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       g.command({ unitIds: [woodPick.id], kind: 'gather', points: [tree], strength: 1 });
     }
     const barracks = v.buildings.filter((b) => b.kind === 'barracks'), site = v.buildings.find((b) => b.progress < 1);
-    if (needScout && scouts.length === 0 && barracks.length > 0 && barracks[0].progress === 1 && barracks[0].queue.length === 0 && minute > 2.5) {
+    if (needScout && scouts.length === 0 && barracks.length > 0 && barracks[0].progress === 1 && barracks[0].queue.length === 0 && minute > 2.5 && g.canTrain(barracks[0].id, 'scout') === 'ok') {
       g.train(barracks[0].id, 'scout');
     }
     if (ordered && (site || v.tick - ordered.at > (ordered.kind === 'main' ? 60 : 20) * TPS)) {
@@ -172,8 +172,9 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       : plan.workshop && minute > 7 && count('lumberMill') === 0 ? 'lumberMill'
       : plan.workshop && minute > 7 && count('blacksmith') > 0 && count('workshop') === 0 && !g.missingFor('workshop') ? 'workshop' : null;
     // Rakennukseen tai päärakennuksen päivitykseen säästetään, joten armeija odottaa hetken.
-    const saveFor = ordered ? BUILDINGS[ordered.kind].cost : want ? BUILDINGS[want].cost : upgradeMain && upHost.queue.length === 0 ? MAIN_UPGRADES[upgradeMain].cost : null;
-    const saving = saveFor !== null && !site && (ordered !== null || (here.length > 3 && (r.gold < saveFor.gold || r.wood < saveFor.wood)));
+    const siteCost = site ? { gold: Math.ceil(BUILDINGS[site.kind].cost.gold * (1 - site.progress)), wood: Math.ceil(BUILDINGS[site.kind].cost.wood * (1 - site.progress)) } : null;
+    const saveFor = ordered ? BUILDINGS[ordered.kind].cost : siteCost ? siteCost : want ? BUILDINGS[want].cost : upgradeMain && upHost.queue.length === 0 ? MAIN_UPGRADES[upgradeMain].cost : null;
+    const saving = saveFor !== null && (ordered !== null || (siteCost !== null && (r.gold < saveFor.gold || r.wood < saveFor.wood)) || (here.length > 3 && (r.gold < saveFor.gold || r.wood < saveFor.wood)));
     const liveBuilders = [...stillIdle, ...liveGold, ...liveWood];
     if (want && !site && !ordered && liveBuilders.length > 0 && (gold.length > 1 || want === 'main' || want === 'farm') && r.gold >= BUILDINGS[want].cost.gold && r.wood >= BUILDINGS[want].cost.wood) {
       const front = want === 'barracks' || want === 'archerTower';
@@ -195,11 +196,12 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       if (b.queue.length === 0 && b.progress === 1) {
         // Puuttuvaan lajiin säästetään, mutta vain, jos se on mahdollinen.
         const k = order.find((o) => !['requires', 'notPossible'].includes(g.canTrain(b.id, o)));
-        if (k) g.train(b.id, k);
+        if (k && g.canTrain(b.id, k) === 'ok') g.train(b.id, k);
       }
     }
     const smith = v.buildings.find((b) => b.kind === 'blacksmith' && b.progress === 1);
-    if (plan.smith && smith && smith.queue.length === 0 && !ordered && foodOf(troops) > 14) g.train(smith.id, v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor');
+    const up = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor';
+    if (plan.smith && smith && smith.queue.length === 0 && !ordered && foodOf(troops) > 14 && g.canTrain(smith.id, up) === 'ok') g.train(smith.id, up);
 
     const foe = v.enemies.find((e) => gap(e, mid) < 18 || mains.some((b) => gap(e, b) < 10)), k = v.own.find((u) => u.id === king)!;
     if (foe) {
