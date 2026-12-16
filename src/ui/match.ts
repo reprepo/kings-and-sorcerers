@@ -5,7 +5,7 @@ import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
 import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, canRally, satisfiesBuilding } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RouteView, type SpectatorMode, type SpellKind, type Strength, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type Strength, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
@@ -28,6 +28,7 @@ import {
 import { canForge, castGuide, SPELL_ORDER, type SpellTarget, thrallHelp } from './magic';
 import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
+import { isLitAt, Minimap } from './minimap';
 import { NetMenu, NetSign, NetState, RematchBox, type NetLink } from './net-hud';
 import { FORGE_FAIL } from './draft';
 import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
@@ -142,6 +143,8 @@ export class Match {
   private watchingAfterElimination = false;
   private eliminatedOverlay: HTMLElement | null = null;
   private hud: Hud;
+  private minimap: Minimap;
+  private revealView: RevealView | null = null;
   private hudBox: HTMLElement;
   private panelActions: PanelActions;
   private panel: Panel;
@@ -174,6 +177,11 @@ export class Match {
       cancelAim: () => this.cancelAim(), home: () => this.centerBase(), quit: () => act.quit(),
       spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w) => this.donate(w),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
+      onUiHidden: (hidden) => this.hudBox.classList.toggle('ui-piilotettu', hidden),
+    });
+    this.minimap = new Minimap({
+      centerOn: (p) => { this.tutorialPanTarget = null; this.renderer.centerOn(p); },
+      rightClick: (p, shift) => this.minimapRightClick(p, shift),
     });
     this.panelActions = {
       order: (i) => this.order(i), aim: (m) => this.setAim(m), selectSimilar: () => this.selectSimilar(), strength: (s) => this.setStrength(s),
@@ -196,7 +204,7 @@ export class Match {
     else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
-    this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.panel.el, this.groupsBar.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
+    this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.minimap.el, this.panel.el, this.groupsBar.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
     this.el.append(this.hudBox, (this.net?.menu ?? this.pauseMenu!).el);
     // Hiirellä painettu nappi ei jää kohdistetuksi, jottei välilyönti paina sitä uudestaan.
     this.hudBox.addEventListener('click', (e) => {
@@ -217,7 +225,7 @@ export class Match {
         continueStep: () => { this.tutorial?.notifyTutorial('continue'); this.reload(); },
         skipStep: () => { this.tutorial?.notifyTutorial('skip'); this.reload(); },
       });
-      this.hud.logBox.prepend(this.tutorialPanel.el);
+      this.hud.addTutorialPanel(this.tutorialPanel.el);
       this.hud.showGoals(false);
     } else {
       this.hud.showGoals(true);
@@ -235,6 +243,7 @@ export class Match {
     if (this.net) this.net.link.game.onForged = null;
     this.audio.setPaused(false);
     this.hud.destroy();
+    this.minimap.destroy();
     this.renderer.aimSpell(null);
     this.input.destroy();
     this.el.remove();
@@ -299,6 +308,13 @@ export class Match {
     this.updatePreview();
     this.updateCursor(); // asettaa myös loitsun tähtäyksen ja muokkaustilan piirroksen
     this.renderer.frame(this.view, this.ended ? 1 : this.acc, this.overlay);
+    this.minimap.update(
+      this.view,
+      this.renderer.camera(),
+      this.selected,
+      this.revealView,
+      this.editor instanceof SketchMode ? this.editor.currentChart : null,
+    );
   };
 
   // ---- Tutoriaali: lavavalo, hidastus ja luvat ----
@@ -454,6 +470,7 @@ export class Match {
     this.building = null;
     this.mine = null;
     this.hud.showGoals(false);
+    this.hud.setUiHidden(false);
     this.overlay.spotlight = null;
     this.tutorialPanTarget = null;
     this.cancelAim();
@@ -465,6 +482,7 @@ export class Match {
       tick: this.view.tick, seed: this.game.seed, faction: this.view.faction,
       reveal: this.net && !this.net.link.game.canReveal ? null : () => {
         const r = this.game.reveal();
+        this.revealView = r;
         this.renderer.showReveal(r);
         this.renderer.zoomAt(innerWidth / 2, innerHeight / 2, 0.01); // koko kartta näkyviin
         return r.lieEntries ? r.lieEntries.map((m) => formatLieMsg(m)) : r.lies;
@@ -496,6 +514,7 @@ export class Match {
     this.building = null;
     this.mine = null;
     this.hud.showGoals(false);
+    this.hud.setUiHidden(false);
     this.hud.setQuitVisible(true);
     this.cancelAim();
     this.overlay.dragBox = null;
@@ -565,7 +584,7 @@ export class Match {
     if (!net.state.online) this.editor?.unanswered();
     const fresh = s.chat.length ? net.chat.update(s.chat, net.link.game.seat) : [], last = fresh.at(-1);
     if (fresh.length) this.audio.play('chatMsg');
-    if (net.tabs.arrived(fresh.length) && last) this.hud.say(`${last.name}: ${last.text}`);
+    if ((net.tabs.arrived(fresh.length) || (fresh.length > 0 && this.hud.isUiHidden())) && last) this.hud.say(`${last.name}: ${last.text}`);
     if (s.error && s.room && !this.ended) { this.hud.say(s.error); net.link.lobby.clearError(); }
     const { paused, pausesLeft } = net.state;
     this.hud.setPauseButton(paused ? tr('Resume', 'Jatka') : `${tr('Pause', 'Tauko')} (${pausesLeft})`, paused || pausesLeft > 0);
@@ -598,9 +617,14 @@ export class Match {
     if (this.view.result && end) { this.finish(endText(end, net.link.game.seat, net.state.nameList)); return; }
     this.keepOpening(now);
   }
-  openChat(): void { this.net?.tabs.write(); }
+  openChat(): void {
+    if (!this.net) return;
+    if (this.hud.isUiHidden()) this.hud.setUiHidden(false);
+    this.net.tabs.write();
+  }
 
   get isOver(): boolean { return this.ended; }
+  get isMinimapDragging(): boolean { return this.minimap.dragging; }
   private get mapSize(): number { return this.view.mapSize ?? (mapSizeOf(this.view.chart.terrain) || MAP_SIZE); }
   private get frozen(): boolean { return this.ended || this.view.spectating; }
   private donate(what: 'gold' | 'wood'): void {
@@ -627,6 +651,7 @@ export class Match {
   }
   setLanguage(lang: Lang): void {
     this.hud.retranslate();
+    this.minimap.retranslate();
     const oldPanel = this.panel;
     const nextPanel = new Panel(this.faction, this.panelActions, oldPanel.currentTab);
     if (this.editor) nextPanel.setEditor(this.editor.el);
@@ -1752,6 +1777,112 @@ export class Match {
     else if ('site' in job) this.issue({ type: 'assist', buildingId: job.site.id, at: footprintCenter(job.site) }, shift, true);
     else if ('damaged' in job) this.issue({ type: 'repair', buildingId: job.damaged.id, at: footprintCenter(job.damaged) }, shift, true);
     else this.issue({ type: 'gather', what: job.what, at: { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 } }, shift, true);
+  }
+
+  /** Oikea klikkaus minikartalla: kokoontumispiste rakennukselle tai liikkumis-/hyökkäyskäsky valituille joukoille. */
+  private minimapRightClick(tile: Vec, shift: boolean): void {
+    if (this.frozen || this.ended || this.menuOpen || this.editor) return;
+    if ((this.aimMode || this.placing || this.picking) && !shift) { this.cancelAim(); return; }
+    const p = clampToMap(tile, this.mapSize);
+    if (this.canSetRally()) {
+      const b = this.selectedBuilding();
+      if (!b || !canRally(b.kind)) return;
+      if (buildingAt([b], p)) {
+        this.game.setRally(b.id, null);
+        this.audio.play('orderMove');
+      } else {
+        const eb = enemyBuildingAt(this.view, p);
+        const tb = eb ? null : buildingAt(this.view.buildings, p);
+        const res = !eb && !tb ? resourceAt(this.view, p) : null;
+        if (eb) {
+          this.game.setRally(b.id, { kind: 'attack', at: eb.at, buildingId: eb.id });
+          this.flash(eb.at, 'attack');
+          this.minimap.ping(eb.at, 'attack');
+          this.audio.play('orderAttack');
+        } else if (tb && tb.progress < 1) {
+          const at = footprintCenter(tb);
+          this.game.setRally(b.id, { kind: 'assist', at, buildingId: tb.id });
+          this.flash(at, 'build');
+          this.minimap.ping(at, 'build');
+          this.audio.play('orderBuild');
+        } else if (tb && isDamaged(tb)) {
+          const at = footprintCenter(tb);
+          this.game.setRally(b.id, { kind: 'repair', at, buildingId: tb.id });
+          this.flash(at, 'build');
+          this.minimap.ping(at, 'build');
+          this.audio.play('orderBuild');
+        } else if (res) {
+          const at = resourceCenter(this.view, p);
+          this.game.setRally(b.id, { kind: 'gather', at, resource: res });
+          this.flash(at, 'gather');
+          this.minimap.ping(at, 'gather');
+          this.audio.play('orderGather');
+        } else {
+          this.game.setRally(b.id, { kind: 'move', at: p });
+          this.flash(p, 'move');
+          this.minimap.ping(p, 'move');
+          this.audio.play('orderMove');
+        }
+      }
+      if (this.aimMode === 'rally') this.setAimMode(null);
+      this.reload();
+      return;
+    }
+    if (!this.selected.size) return;
+    const tut = this.tutorialPerms();
+    const units = this.units();
+    this.setAimMode(null);
+    this.stopPlacing();
+    const allowAtk = !tut || tut.commands.attack;
+    if (allowAtk && units.some((u) => isArmed(u.kind))) {
+      const eb = enemyBuildingAt(this.view, p);
+      if (eb) {
+        this.issue({ type: 'attack', at: eb.at, targetId: eb.id }, shift);
+        this.minimap.ping(eb.at, 'attack');
+        return;
+      }
+      const radius = Math.max(2.2, this.mapSize / 44);
+      const visible = new Set([...this.view.enemies, ...this.view.own].map((e) => e.id));
+      let best: { id: number; at: Vec; d: number } | null = null;
+      for (const e of this.view.enemies) {
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d <= radius && (!best || d < best.d)) best = { id: e.id, at: { x: e.x, y: e.y }, d };
+      }
+      for (const m of this.view.chart.marks.values()) {
+        if (visible.has(m.id) || isLitAt(m.x, m.y, this.view.lights)) continue;
+        const d = Math.hypot(m.x - p.x, m.y - p.y);
+        if (d <= radius && (!best || d < best.d)) best = { id: m.id, at: { x: m.x, y: m.y }, d };
+      }
+      if (best) {
+        this.issue({ type: 'attack', at: best.at, targetId: best.id }, shift);
+        this.minimap.ping(best.at, 'attack');
+        return;
+      }
+    }
+    const rawJob = this.jobAt(p);
+    const job = rawJob && tut
+      ? ('site' in rawJob ? (tut.commands.assist ? rawJob : null)
+        : 'damaged' in rawJob ? (tut.commands.repair ? rawJob : null)
+          : (tut.commands.gather ? rawJob : null))
+      : rawJob;
+    if (job) {
+      if ('site' in job) {
+        const at = footprintCenter(job.site);
+        this.issue({ type: 'assist', buildingId: job.site.id, at }, shift, true);
+        this.minimap.ping(at, 'build');
+      } else if ('damaged' in job) {
+        const at = footprintCenter(job.damaged);
+        this.issue({ type: 'repair', buildingId: job.damaged.id, at }, shift, true);
+        this.minimap.ping(at, 'build');
+      } else {
+        const at = { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 };
+        this.issue({ type: 'gather', what: job.what, at }, shift, true);
+        this.minimap.ping(at, 'gather');
+      }
+      return;
+    }
+    this.issue({ type: 'move', at: p }, shift);
+    this.minimap.ping(p, 'move');
   }
 
   private aimGuide(aim: Exclude<Aim, null>, units: readonly OwnView[]): string {

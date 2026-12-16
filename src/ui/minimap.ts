@@ -1,0 +1,747 @@
+// Pikkukartta: näyttää pelaajan tunteman mustekartan, elävän valon alueet, yksiköt, rakennukset ja kameran kehyksen.
+import type { CameraView } from '../audio/spatial';
+import { tr } from '../i18n';
+import { BUILDINGS } from '../sim/data';
+import {
+  MAP_SIZE,
+  MARK_FADE_TICKS,
+  PLAYER_COLOR_HEX,
+  T,
+  mapSizeOf,
+  type Chart,
+  type GameView,
+  type RevealView,
+  type Season,
+  type Vec,
+} from '../sim/types';
+import { h, setAttr } from './dom';
+
+export type MinimapPingTone = 'move' | 'attack' | 'build' | 'gather' | 'follow';
+
+export interface MinimapActions {
+  centerOn(at: Vec): void;
+  rightClick(at: Vec, shift: boolean): void;
+}
+
+type Rgb = readonly [number, number, number];
+
+interface TerrainPalette {
+  grass: Rgb;
+  forest: Rgb;
+  mountain: Rgb;
+  water: Rgb;
+  ice: Rgb;
+  bridge: Rgb;
+  village: Rgb;
+  mine: Rgb;
+  building: Rgb;
+}
+
+const UNKNOWN_RGB: Rgb = [225, 208, 168];
+const MUD_RGB: Rgb = [105, 80, 54];
+const UNKNOWN_HEX = '#e1d0a8';
+
+const INK_PALETTE: TerrainPalette = {
+  grass: [217, 200, 159],
+  forest: [173, 153, 114],
+  mountain: [130, 110, 82],
+  water: [160, 174, 168],
+  ice: [204, 214, 214],
+  bridge: [148, 120, 82],
+  village: [186, 162, 120],
+  mine: [174, 140, 74],
+  building: [196, 177, 134],
+};
+
+const LIVE_PALETTES: Record<Season, TerrainPalette> = {
+  summer: {
+    grass: [126, 162, 86],
+    forest: [72, 114, 48],
+    mountain: [132, 122, 98],
+    water: [68, 132, 172],
+    ice: [196, 224, 240],
+    bridge: [162, 122, 74],
+    village: [196, 172, 118],
+    mine: [198, 160, 68],
+    building: [184, 162, 114],
+  },
+  autumn: {
+    grass: [174, 142, 78],
+    forest: [146, 86, 44],
+    mountain: [132, 120, 96],
+    water: [60, 114, 154],
+    ice: [194, 220, 236],
+    bridge: [156, 114, 68],
+    village: [184, 154, 102],
+    mine: [192, 152, 64],
+    building: [174, 146, 98],
+  },
+  winter: {
+    grass: [214, 226, 238],
+    forest: [124, 152, 162],
+    mountain: [156, 168, 184],
+    water: [44, 92, 140],
+    ice: [202, 228, 244],
+    bridge: [148, 122, 92],
+    village: [196, 206, 218],
+    mine: [186, 158, 86],
+    building: [186, 196, 208],
+  },
+  spring: {
+    grass: [128, 174, 86],
+    forest: [70, 120, 50],
+    mountain: [130, 122, 100],
+    water: [70, 138, 176],
+    ice: [176, 208, 226],
+    bridge: [160, 120, 74],
+    village: [190, 168, 116],
+    mine: [196, 158, 68],
+    building: [180, 160, 114],
+  },
+};
+
+const PING_COLORS: Record<MinimapPingTone, string> = {
+  move: '#2c4a6e',
+  attack: '#c9382b',
+  gather: '#d4a634',
+  build: '#4d6132',
+  follow: '#2e9a4c',
+};
+
+const PING_MS = 550;
+
+/** Muuntaa pikkukartan paikalliset pikselikoordinaatit kartan ruutukoordinaateiksi [0, mapSize]. */
+export function minimapTileAt(localX: number, localY: number, width: number, height: number, mapSize: number): Vec {
+  const max = Math.max(0, mapSize);
+  const x = width > 0 ? Math.max(0, Math.min(max, (localX / width) * max)) : 0;
+  const y = height > 0 ? Math.max(0, Math.min(max, (localY / height) * max)) : 0;
+  return { x, y };
+}
+
+/** Muuntaa kameran näkyvän alueen (ruutuina) pikkukartan pikselisuorakulmioksi. */
+export function minimapViewportRect(
+  cam: CameraView,
+  mapSize: number,
+  width: number,
+  height: number,
+): { x: number; y: number; w: number; h: number } {
+  if (mapSize <= 0 || width <= 0 || height <= 0) return { x: 0, y: 0, w: 0, h: 0 };
+  const sx = width / mapSize;
+  const sy = height / mapSize;
+  return {
+    x: (cam.x - cam.halfW) * sx,
+    y: (cam.y - cam.halfH) * sy,
+    w: cam.halfW * 2 * sx,
+    h: cam.halfH * 2 * sy,
+  };
+}
+
+function terrainColorRef(tile: number, mode: 'ink' | 'live', season: Season = 'summer', mud = false): Rgb {
+  if (tile === T.UNKNOWN) return UNKNOWN_RGB;
+  if (mode === 'live' && mud && tile === T.GRASS) return MUD_RGB;
+  const p = mode === 'ink' ? INK_PALETTE : LIVE_PALETTES[season];
+  switch (tile) {
+    case T.GRASS: return p.grass;
+    case T.FOREST: return p.forest;
+    case T.MOUNTAIN: return p.mountain;
+    case T.WATER: return p.water;
+    case T.ICE: return p.ice;
+    case T.BRIDGE: return p.bridge;
+    case T.VILLAGE: return p.village;
+    case T.MINE: return p.mine;
+    case T.BUILDING:
+    case T.GATE:
+    case T.KEEP:
+      return p.building;
+    default:
+      return p.grass;
+  }
+}
+
+/** Palauttaa maastoruudun RGB-värin joko mustekartalle ('ink') tai elävälle värinäkymälle ('live'). */
+export function terrainColor(
+  tile: number,
+  mode: 'ink' | 'live',
+  season: Season = 'summer',
+  mud = false,
+): [number, number, number] {
+  const c = terrainColorRef(tile, mode, season, mud);
+  return [c[0], c[1], c[2]];
+}
+
+/** Tarkistaa, onko ruutukoordinaatti (x, y) minkään valoympyrän sisällä. */
+export function isLitAt(x: number, y: number, lights: readonly { x: number; y: number; r: number }[]): boolean {
+  for (let i = 0; i < lights.length; i++) {
+    const l = lights[i]!;
+    if (l.r <= 0) continue;
+    const dx = x - l.x;
+    const dy = y - l.y;
+    if (dx * dx + dy * dy <= l.r * l.r) return true;
+  }
+  return false;
+}
+
+function ffaHex(color: number): string {
+  const n = PLAYER_COLOR_HEX.length;
+  return PLAYER_COLOR_HEX[((color % n) + n) % n]!;
+}
+
+interface Ping {
+  x: number;
+  y: number;
+  tone: MinimapPingTone;
+  born: number;
+}
+
+interface TerrainCache {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  img: ImageData;
+  size: number;
+}
+
+function ensureTerrainCache(cache: TerrainCache | null, mapSize: number): TerrainCache | null {
+  if (cache && cache.size === mapSize) return cache;
+  const canvas = document.createElement('canvas');
+  canvas.width = mapSize;
+  canvas.height = mapSize;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const img = ctx.createImageData(mapSize, mapSize);
+  return { canvas, ctx, img, size: mapSize };
+}
+
+/** Pelin pikkukartta: kameraa voi siirtää vasemmalla klikkauksella/vedolla ja käskyjä antaa oikealla. */
+export class Minimap {
+  readonly el: HTMLElement;
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D | null;
+  private off = new AbortController();
+
+  private _dragging = false;
+  private activePointerId: number | null = null;
+  private mapSize = MAP_SIZE;
+
+  private inkCache: TerrainCache | null = null;
+  private inkMapSize = -1;
+  private inkChartVersion = -1;
+  private inkSpecKey = '';
+  private inkEditorChart: Chart | null = null;
+
+  private liveCache: TerrainCache | null = null;
+  private liveMapSize = -1;
+  private liveTerrainVersion = -1;
+  private liveSeason: Season | '' = '';
+  private liveMudVersion = -2;
+  private liveSpecKey = '';
+  private liveReveal: RevealView | null = null;
+
+  private pings: Ping[] = [];
+  private hadPings = false;
+  private lastRenderKey = '';
+  private lastView: GameView | null = null;
+  private lastReveal: RevealView | null = null;
+  private lastEditorChart: Chart | null = null;
+
+  constructor(private act: MinimapActions) {
+    this.canvas = h('canvas', { class: 'minimap-canvas' });
+    this.el = h('section', { class: 'pergamentti minimap' }, this.canvas);
+    this.ctx = this.canvas.getContext('2d');
+    this.retranslate();
+
+    const sig = this.off.signal;
+    const o = { signal: sig };
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) {
+        e.preventDefault();
+        this._dragging = true;
+        this.activePointerId = e.pointerId;
+        try { this.canvas.setPointerCapture(e.pointerId); } catch { /* synteettinen tapahtuma */ }
+        this.act.centerOn(this.tileFromEvent(e));
+      } else if (e.button === 2) {
+        e.preventDefault();
+        this.act.rightClick(this.tileFromEvent(e), e.shiftKey);
+      }
+    }, o);
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (!this._dragging) return;
+      if ((e.buttons & 1) !== 0) {
+        this.act.centerOn(this.tileFromEvent(e));
+      } else {
+        this.stopDrag();
+      }
+    }, o);
+
+    const endDrag = (e: PointerEvent): void => {
+      if (this._dragging && (this.activePointerId === null || e.pointerId === this.activePointerId)) {
+        this.stopDrag();
+      }
+    };
+    this.canvas.addEventListener('pointerup', endDrag, o);
+    this.canvas.addEventListener('pointercancel', endDrag, o);
+    this.canvas.addEventListener('lostpointercapture', endDrag, o);
+    this.canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); }, o);
+    this.canvas.addEventListener('wheel', (e) => { e.preventDefault(); }, { passive: false, signal: sig });
+  }
+
+  get dragging(): boolean { return this._dragging; }
+
+  private tileFromEvent(e: PointerEvent): Vec {
+    const rect = this.canvas.getBoundingClientRect();
+    return minimapTileAt(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, this.mapSize);
+  }
+
+  private stopDrag(): void {
+    if (this.activePointerId !== null) {
+      try {
+        if (this.canvas.hasPointerCapture?.(this.activePointerId)) {
+          this.canvas.releasePointerCapture(this.activePointerId);
+        }
+      } catch { /* sivuutetaan */ }
+    }
+    this._dragging = false;
+    this.activePointerId = null;
+  }
+
+  /** Lisää lyhyen laajenevan ympyräpalautteen annettuun karttapisteeseen. */
+  ping(at: Vec, tone: MinimapPingTone = 'move'): void {
+    this.pings.push({ x: at.x, y: at.y, tone, born: performance.now() });
+    if (this.pings.length > 16) this.pings.shift();
+  }
+
+  /** Päivittää saavutettavuustekstit ja vihjeet nykyiselle kielelle. */
+  retranslate(): void {
+    setAttr(this.el, 'aria-label', tr('Minimap', 'Pikkukartta'));
+    this.canvas.title = tr(
+      'Left-click or drag to move camera, right-click to issue orders',
+      'Vasen klikkaus tai veto siirtää kameraa, oikea klikkaus antaa käskyn',
+    );
+  }
+
+  /** Piirtää pikkukartan uudelleen vain, kun näkymä, kamera, valinta tai aktiiviset pingit muuttuvat. */
+  update(
+    view: GameView,
+    cam: CameraView,
+    selected: ReadonlySet<number>,
+    reveal?: RevealView | null,
+    editorChart?: Chart | null,
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const rev = reveal ?? null;
+    const ed = editorChart ?? null;
+    const mapSize = view.mapSize
+      ?? rev?.mapSize
+      ?? (view.liveTerrain.length >= 4
+        ? mapSizeOf(view.liveTerrain)
+        : view.chart.terrain.length >= 4
+          ? mapSizeOf(view.chart.terrain)
+          : MAP_SIZE);
+    this.mapSize = mapSize;
+
+    const cssW = this.canvas.clientWidth;
+    const cssH = this.canvas.clientHeight;
+    if (cssW <= 0 || cssH <= 0) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const pxW = Math.max(1, Math.round(cssW * dpr));
+    const pxH = Math.max(1, Math.round(cssH * dpr));
+    if (this.canvas.width !== pxW || this.canvas.height !== pxH) {
+      this.canvas.width = pxW;
+      this.canvas.height = pxH;
+      this.lastRenderKey = '';
+    }
+
+    const now = performance.now();
+    if (this.pings.length > 0) {
+      this.pings = this.pings.filter((p) => now - p.born < PING_MS);
+    }
+    const hasPings = this.pings.length > 0;
+
+    const season: Season = view.climate?.season ?? 'summer';
+    const mudVersion = view.mudMask ? (view.mudVersion ?? 0) : -1;
+    const specKey = `${view.spectateMode ?? ''}:${view.spectateTarget ?? ''}:${view.omniscient ? 1 : 0}`;
+
+    let selH1 = 0;
+    let selH2 = 0;
+    for (const id of selected) {
+      selH1 = (selH1 + Math.imul(id ^ 0x9e3779b1, 2654435761)) | 0;
+      selH2 ^= Math.imul(id ^ 0x85ebca6b, 3266489917);
+    }
+
+    const renderKey = `${view.tick}|${mapSize}|${view.chartVersion}|${view.liveTerrainVersion}|${season}|${mudVersion}|${specKey}`
+      + `|${Math.round(cam.x * 20)},${Math.round(cam.y * 20)},${Math.round(cam.halfW * 20)},${Math.round(cam.halfH * 20)}`
+      + `|${selected.size}:${selH1}:${selH2}|${pxW}x${pxH}`;
+
+    if (
+      !hasPings
+      && !this.hadPings
+      && view === this.lastView
+      && renderKey === this.lastRenderKey
+      && rev === this.lastReveal
+      && ed === this.lastEditorChart
+    ) {
+      return;
+    }
+
+    this.lastRenderKey = renderKey;
+    this.lastView = view;
+    this.lastReveal = rev;
+    this.lastEditorChart = ed;
+    this.hadPings = hasPings;
+
+    this.syncInkCache(ed ?? view.chart, mapSize, view.chartVersion, specKey, ed);
+    this.syncLiveCache(view, rev, mapSize, season, mudVersion, specKey);
+
+    const sx = cssW / mapSize;
+    const sy = cssH / mapSize;
+    const scale = Math.min(sx, sy);
+
+    ctx.setTransform(pxW / cssW, 0, 0, pxH / cssH, 0, 0);
+
+    // 1. Tuntematon pergamenttipohja
+    ctx.fillStyle = UNKNOWN_HEX;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // 2. Tutkittu mustekartta
+    if (this.inkCache) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this.inkCache.canvas, 0, 0, cssW, cssH);
+    }
+
+    // 3. Elävä värimaasto valoympyröiden sisällä (tai koko kartta paljastuksessa / kaikkinäkevässä tilassa)
+    if (this.liveCache) {
+      if (rev || view.omniscient) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(this.liveCache.canvas, 0, 0, cssW, cssH);
+      } else if (!ed && view.lights.length > 0) {
+        ctx.save();
+        ctx.beginPath();
+        for (const l of view.lights) {
+          if (l.r <= 0) continue;
+          const lx = l.x * sx;
+          const ly = l.y * sy;
+          const rx = l.r * sx;
+          const ry = l.r * sy;
+          ctx.moveTo(lx + rx, ly);
+          if (sx === sy) ctx.arc(lx, ly, rx, 0, Math.PI * 2);
+          else ctx.ellipse(lx, ly, rx, ry, 0, 0, Math.PI * 2);
+        }
+        ctx.clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(this.liveCache.canvas, 0, 0, cssW, cssH);
+        ctx.restore();
+      }
+    }
+
+    // 4. Pyörteet vesistöissä
+    const whirlpools = rev ? (rev.whirlpools ?? []) : ed ? [] : (view.whirlpools ?? []);
+    for (const w of whirlpools) {
+      if (w.r <= 0) continue;
+      const wx = w.x * sx;
+      const wy = w.y * sy;
+      const wr = Math.max(2, w.r * scale * 0.55);
+      ctx.beginPath();
+      ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(18, 44, 62, 0.55)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(wx, wy, wr * 0.55, 0, Math.PI * 1.35);
+      ctx.strokeStyle = 'rgba(214, 234, 238, 0.5)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+
+    // 5. Kultakaivokset
+    const drawMine = (mx: number, my: number, size: number, gold: number, live: boolean): void => {
+      const w = Math.max(3, size * sx);
+      const hPx = Math.max(3, size * sy);
+      const cx = (mx + size / 2) * sx;
+      const cy = (my + size / 2) * sy;
+      ctx.fillStyle = gold > 0 ? (live ? '#f2c438' : '#c8a248') : '#8a7959';
+      ctx.fillRect(cx - w / 2, cy - hPx / 2, w, hPx);
+      ctx.strokeStyle = 'rgba(42, 28, 14, 0.85)';
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(cx - w / 2, cy - hPx / 2, w, hPx);
+    };
+
+    if (rev) {
+      for (const m of rev.mines) drawMine(m.x, m.y, m.size ?? 2, m.gold, true);
+    } else if (ed) {
+      for (const m of ed.mines) drawMine(m.x, m.y, 2, m.gold, false);
+    } else {
+      for (const m of view.mines) drawMine(m.x, m.y, m.size ?? 2, m.gold, m.live);
+    }
+
+    // 6. Kartalle piirretyt musterakennukset ja vihollismerkinnät
+    if (!rev && !view.omniscient) {
+      const chart = ed ?? view.chart;
+      const liveEnemyBldIds = !ed && view.enemyBuildings.length > 0
+        ? new Set(view.enemyBuildings.map((b) => b.id))
+        : null;
+
+      ctx.globalAlpha = 0.65;
+      for (const b of chart.buildings.values()) {
+        if (liveEnemyBldIds?.has(b.id)) continue;
+        const sz = b.size || BUILDINGS[b.kind].size;
+        const bw = Math.max(2.5, sz * sx);
+        const bh = Math.max(2.5, sz * sy);
+        const cx = (b.x + sz / 2) * sx;
+        const cy = (b.y + sz / 2) * sy;
+        ctx.fillStyle = view.ffa && b.color != null ? ffaHex(b.color) : ed ? '#4d3a28' : '#8c2f22';
+        ctx.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
+      }
+
+      for (const m of chart.marks.values()) {
+        if (!ed && isLitAt(m.x, m.y, view.lights)) continue;
+        const age = view.tick - m.tick;
+        const fade = 1 - 0.6 * Math.min(1, Math.max(0, age) / MARK_FADE_TICKS);
+        ctx.globalAlpha = fade * 0.72;
+        ctx.fillStyle = view.ffa && m.color != null ? ffaHex(m.color) : ed ? '#4d3a28' : '#8c2f22';
+        ctx.beginPath();
+        ctx.arc(m.x * sx, m.y * sy, m.kind === 'commander' ? 2.6 : 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 7. Elävät rakennukset ja yksiköt
+    const drawBuilding = (bx: number, by: number, size: number, fill: string): void => {
+      const bw = Math.max(3, size * sx);
+      const bh = Math.max(3, size * sy);
+      const cx = (bx + size / 2) * sx;
+      const cy = (by + size / 2) * sy;
+      ctx.fillStyle = fill;
+      ctx.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
+      ctx.strokeStyle = 'rgba(24, 16, 10, 0.8)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+    };
+
+    const drawKingRing = (ux: number, uy: number, r: number, color = '#f7e29c'): void => {
+      ctx.beginPath();
+      ctx.arc(ux, uy, r + 1.3, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(24, 16, 10, 0.75)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ux, uy, r + 1.3, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    };
+
+    if (rev) {
+      for (const b of rev.buildings) {
+        const col = view.ffa && b.color != null ? ffaHex(b.color) : b.team === 0 ? '#2457a8' : '#c9382b';
+        drawBuilding(b.x, b.y, b.size, col);
+      }
+      for (const u of rev.units) {
+        const ux = u.x * sx;
+        const uy = u.y * sy;
+        const king = u.kind === 'commander';
+        const r = king ? 3.2 : 2.0;
+        ctx.fillStyle = view.ffa && u.color != null ? ffaHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829';
+        ctx.beginPath();
+        ctx.arc(ux, uy, r, 0, Math.PI * 2);
+        ctx.fill();
+        if (king) drawKingRing(ux, uy, r);
+      }
+    } else if (!ed) {
+      const ownBldColor = view.ffa && view.playerColor != null ? ffaHex(view.playerColor) : '#2457a8';
+      const ownUnitColor = view.ffa && view.playerColor != null ? ffaHex(view.playerColor) : '#2e72d2';
+
+      for (const b of view.buildings) drawBuilding(b.x, b.y, b.size, ownBldColor);
+      for (const b of view.allyBuildings) drawBuilding(b.x, b.y, b.size, '#2e9a4c');
+      for (const b of view.enemyBuildings) {
+        const col = view.ffa && b.color != null ? ffaHex(b.color) : '#c9382b';
+        drawBuilding(b.x, b.y, b.size, col);
+      }
+
+      for (const u of view.allyUnits) {
+        const ux = u.x * sx;
+        const uy = u.y * sy;
+        const king = u.kind === 'commander';
+        const r = king ? 3.0 : 2.0;
+        ctx.fillStyle = '#3ec47c';
+        ctx.beginPath();
+        ctx.arc(ux, uy, r, 0, Math.PI * 2);
+        ctx.fill();
+        if (king) drawKingRing(ux, uy, r);
+      }
+
+      for (const u of view.enemies) {
+        const ux = u.x * sx;
+        const uy = u.y * sy;
+        const king = u.kind === 'commander';
+        const r = king ? 3.2 : 2.1;
+        ctx.fillStyle = view.ffa && u.color != null ? ffaHex(u.color) : '#d93829';
+        ctx.beginPath();
+        ctx.arc(ux, uy, r, 0, Math.PI * 2);
+        ctx.fill();
+        if (king) drawKingRing(ux, uy, r, '#f2c438');
+      }
+
+      // Piirretään ensin tavalliset omat yksiköt, sitten valitut ja kuningas päällimmäiseksi.
+      for (let pass = 0; pass < 2; pass++) {
+        for (const u of view.own) {
+          const king = u.kind === 'commander';
+          const sel = selected.has(u.id);
+          const priority = king || sel;
+          if ((pass === 0) === priority) continue;
+          const ux = u.x * sx;
+          const uy = u.y * sy;
+          const r = king ? 3.2 : 2.1;
+          ctx.globalAlpha = u.live ? 1 : 0.5;
+          ctx.fillStyle = u.thrall !== null ? '#8c44c9' : ownUnitColor;
+          ctx.beginPath();
+          ctx.arc(ux, uy, r, 0, Math.PI * 2);
+          ctx.fill();
+          if (king) drawKingRing(ux, uy, r);
+          if (sel) {
+            ctx.beginPath();
+            ctx.arc(ux, uy, r + (king ? 2.5 : 1.5), 0, Math.PI * 2);
+            ctx.strokeStyle = '#fffdf4';
+            ctx.lineWidth = 1.3;
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 8. Aktiiviset pingit
+    for (const p of this.pings) {
+      const t = Math.max(0, Math.min(1, (now - p.born) / PING_MS));
+      const px = p.x * sx;
+      const py = p.y * sy;
+      const r = 3 + t * 14;
+      const color = PING_COLORS[p.tone];
+      ctx.globalAlpha = 1 - t;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2 * (1 - t * 0.4);
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.stroke();
+      if (t < 0.4) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.2 * (1 - t / 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // 9. Kameran näkymäkehys
+    const vp = minimapViewportRect(cam, mapSize, cssW, cssH);
+    const x0 = Math.max(1, vp.x);
+    const y0 = Math.max(1, vp.y);
+    const x1 = Math.min(cssW - 1, vp.x + vp.w);
+    const y1 = Math.min(cssH - 1, vp.y + vp.h);
+    const rw = Math.max(4, Math.min(cssW - 2, x1 - x0));
+    const rh = Math.max(4, Math.min(cssH - 2, y1 - y0));
+    const rx = Math.max(1, Math.min(x0, cssW - 1 - rw));
+    const ry = Math.max(1, Math.min(y0, cssH - 1 - rh));
+
+    ctx.strokeStyle = 'rgba(42, 28, 14, 0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(rx, ry, rw, rh);
+    ctx.strokeStyle = '#fff8e4';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx, ry, rw, rh);
+  }
+
+  private syncInkCache(chart: Chart, mapSize: number, chartVersion: number, specKey: string, ed: Chart | null): void {
+    if (
+      this.inkCache
+      && this.inkMapSize === mapSize
+      && this.inkChartVersion === chartVersion
+      && this.inkSpecKey === specKey
+      && this.inkEditorChart === ed
+    ) {
+      return;
+    }
+    const cache = ensureTerrainCache(this.inkCache, mapSize);
+    this.inkCache = cache;
+    if (!cache) return;
+
+    this.inkMapSize = mapSize;
+    this.inkChartVersion = chartVersion;
+    this.inkSpecKey = specKey;
+    this.inkEditorChart = ed;
+
+    const terrain = chart.terrain;
+    const data = cache.img.data;
+    const total = mapSize * mapSize;
+    for (let i = 0; i < total; i++) {
+      const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
+      const c = terrainColorRef(tile, 'ink');
+      const o = i * 4;
+      data[o] = c[0];
+      data[o + 1] = c[1];
+      data[o + 2] = c[2];
+      data[o + 3] = 255;
+    }
+    cache.ctx.putImageData(cache.img, 0, 0);
+  }
+
+  private syncLiveCache(
+    view: GameView,
+    rev: RevealView | null,
+    mapSize: number,
+    season: Season,
+    mudVersion: number,
+    specKey: string,
+  ): void {
+    if (
+      this.liveCache
+      && this.liveMapSize === mapSize
+      && this.liveTerrainVersion === view.liveTerrainVersion
+      && this.liveSeason === season
+      && this.liveMudVersion === mudVersion
+      && this.liveSpecKey === specKey
+      && this.liveReveal === rev
+    ) {
+      return;
+    }
+    const cache = ensureTerrainCache(this.liveCache, mapSize);
+    this.liveCache = cache;
+    if (!cache) return;
+
+    this.liveMapSize = mapSize;
+    this.liveTerrainVersion = view.liveTerrainVersion;
+    this.liveSeason = season;
+    this.liveMudVersion = mudVersion;
+    this.liveSpecKey = specKey;
+    this.liveReveal = rev;
+
+    const terrain = rev ? rev.terrain : view.liveTerrain;
+    const mudMask = !rev && view.mudMask && view.mudMask.length === mapSize * mapSize ? view.mudMask : null;
+    const data = cache.img.data;
+    const total = mapSize * mapSize;
+    for (let i = 0; i < total; i++) {
+      const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
+      const o = i * 4;
+      if (tile === T.UNKNOWN) {
+        data[o] = 0;
+        data[o + 1] = 0;
+        data[o + 2] = 0;
+        data[o + 3] = 0;
+        continue;
+      }
+      const c = terrainColorRef(tile, 'live', season, mudMask !== null && mudMask[i] !== 0);
+      data[o] = c[0];
+      data[o + 1] = c[1];
+      data[o + 2] = c[2];
+      data[o + 3] = 255;
+    }
+    cache.ctx.putImageData(cache.img, 0, 0);
+  }
+
+  destroy(): void {
+    this.stopDrag();
+    this.off.abort();
+  }
+}

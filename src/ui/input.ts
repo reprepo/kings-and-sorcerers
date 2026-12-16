@@ -48,7 +48,7 @@ export class Input {
   pan(): { x: number; y: number } {
     let x = 0, y = 0;
     for (const k of this.down) { const a = ARROWS[k]; if (a) { x += a[0]; y += a[1]; } }
-    if (this.inside && !this.middle && !this.box && !this.lineDrag?.active) {
+    if (this.inside && !this.middle && !this.box && !this.lineDrag?.active && !this.match.isMinimapDragging) {
       if (this.x < EDGE_PX) x -= 1; else if (this.x >= innerWidth - EDGE_PX) x += 1;
       if (this.y < EDGE_PX) y -= 1; else if (this.y >= innerHeight - EDGE_PX) y += 1;
     }

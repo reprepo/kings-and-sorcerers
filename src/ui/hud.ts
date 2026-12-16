@@ -133,6 +133,7 @@ export interface HudActions {
   donate?: (what: 'gold' | 'wood') => void;
   audio: AudioSettings;
   setAudio(patch: Partial<AudioSettings>): void;
+  onUiHidden?: (hidden: boolean) => void;
 }
 
 export class Hud {
@@ -166,6 +167,8 @@ export class Hud {
   private homeBtn: HTMLButtonElement;
   private menuBtn: HTMLButtonElement;
   private quitBtn: HTMLButtonElement;
+  private hideUiBtn: HTMLButtonElement;
+  private uiHidden = false;
   private speed: SpeedPicker;
   private factionControl: HudFactionControl;
   private audioControl: HudAudioControl;
@@ -213,19 +216,20 @@ export class Hud {
     const stock = (k: Lack): HTMLElement => h('span', { class: 'vara' }, icon(k), this.stocks[k]);
     this.stockEls = { gold: stock('gold'), wood: stock('wood'), food: stock('food') };
     this.varatBox = h('div', { class: 'varat', role: 'group' }, this.stockEls.gold, this.stockEls.wood, this.stockEls.food);
-    this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home });
-    this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu });
+    this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home, cls: 'piilotettava' });
+    this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu, cls: 'piilotettava' });
     this.top = h('header', { class: 'pergamentti ylapalkki' },
       this.factionControl.el, this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       this.homeBtn, this.menuBtn, this.quitBtn,
     );
+    this.hideUiBtn = button('', () => this.setUiHidden(!this.uiHidden), { cls: 'pergamentti piilota-ui-nappi' });
     this.skip = button('', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); });
     this.hideGoalsBtn = button('', () => show(this.goalBox, false));
     this.goalBox = h('section', { class: 'pergamentti tavoite', hidden: true },
       h('header', {}, this.goalNo, this.skip, this.hideGoalsBtn),
       this.goalTitle, this.goalHow);
     this.logPanel = h('section', { class: 'pergamentti loki' }, this.logTitle, this.list);
-    this.logBox = h('div', { class: 'oikea' }, this.goalBox, this.logPanel);
+    this.logBox = h('div', { class: 'oikea' }, this.hideUiBtn, this.goalBox, this.logPanel);
     this.applyStaticTexts();
   }
 
@@ -262,7 +266,29 @@ export class Hud {
     setText(this.logTitle, tr('Events', 'Tapahtumat'));
     setAttr(this.list, 'aria-label', tr('Events', 'Tapahtumat'));
     setAttr(this.logPanel, 'aria-label', tr('Event log', 'Tapahtumaloki'));
+    this.updateHideUiButton();
     this.speed.retranslate();
+  }
+
+  private updateHideUiButton(): void {
+    setAttr(this.hideUiBtn, 'aria-pressed', String(this.uiHidden));
+    setText(this.hideUiBtn.firstElementChild!, this.uiHidden ? tr('Show UI', 'Näytä UI') : tr('Hide UI', 'Piilota UI'));
+    setAttr(this.hideUiBtn, 'title', this.uiHidden
+      ? tr('Show hidden HUD elements.', 'Näytä piilotetut käyttöliittymän osat.')
+      : tr('Hide non-essential HUD elements.', 'Piilota ei-välttämättömät käyttöliittymän osat.'));
+  }
+
+  addTutorialPanel(el: HTMLElement): void {
+    this.goalBox.before(el);
+  }
+
+  isUiHidden(): boolean { return this.uiHidden; }
+
+  setUiHidden(on: boolean): void {
+    this.uiHidden = on;
+    this.updateHideUiButton();
+    if (on) this.audioControl.close();
+    this.act.onUiHidden?.(on);
   }
 
   retranslate(): void {

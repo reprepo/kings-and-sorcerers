@@ -103,6 +103,10 @@ export class HudAudioControl {
     this.sync(initial);
   }
 
+  close(): void {
+    if (this.open) this.setOpen(false);
+  }
+
   private setOpen(on: boolean): void {
     this.open = on;
     show(this.popover, on);

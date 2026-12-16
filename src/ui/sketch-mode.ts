@@ -31,6 +31,7 @@ export class SketchMode extends Editor {
   }
   private base: Chart;
   private chart: Chart;       // pohja ja luonnos yhdessä
+  get currentChart(): Chart { return this.chart; }
   private actions: Action[] = [];
   private edits: MapEdit[] = [];
   private nextId = -1;
