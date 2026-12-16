@@ -2,7 +2,7 @@
 // Uhrille näytettävä tieto tulee aina varjosta (Thrall.shadow), joten hallinta ei näy hänelle missään.
 import { planningMap } from './belief';
 import { buildingLight } from './climate';
-import { canSee } from './combat';
+import { canSee, invalidateCombatTeams } from './combat';
 import { MANA, SPELLS } from './data';
 import { followOrder, goHome, halt, lookAround, stampBuildings } from './movement';
 import { drop } from './orders';
@@ -127,6 +127,7 @@ function turnTo(w: World, u: Unit, to: Pick<Unit, 'master' | 'team' | 'nav' | 'c
   u.queue = []; u.gather = null;
   u.wantBurrow = u.burrowed; u.autoDig = false; u.turnUntil = 0;
   u.master = to.master; u.team = to.team; u.nav = to.nav; u.claimed = to.claimed;
+  invalidateCombatTeams();
   if (!knowsGround(w, u)) stampBuildings(w, u);
   u.navTile = -1;
   lookAround(w, u);

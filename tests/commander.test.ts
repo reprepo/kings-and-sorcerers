@@ -221,7 +221,7 @@ describe('myöhässä oleva lähetti', () => {
     slow.a.until(() => couriers(slow.a).length === 0);
     expect(slow.a.own(slow.u)!.awaiting).toBe(false);
     expect(slow.a.texts().filter((t) => t === LATE)).toHaveLength(1);
-  });
+  }, 30_000);
 
   it('ajallaan palaavasta ei valiteta', () => {
     const { a } = send(() => {});

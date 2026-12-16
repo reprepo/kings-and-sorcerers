@@ -50,7 +50,7 @@ export const passable = (t: number): boolean => t === T.GRASS || t === T.BRIDGE 
 export const idx = (x: number, y: number, size = MAP_SIZE): number => y * size + x;
 export const inMap = (x: number, y: number, size = MAP_SIZE): boolean => x >= 0 && y >= 0 && x < size && y < size;
 /** Palauttaa neliökartan sivun pituuden maastotaulukosta. */
-export const mapSizeOf = (terrain: { length: number }): number => Math.round(Math.sqrt(terrain.length));
+export const mapSizeOf = (terrain: { length: number }): number => (terrain.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.round(Math.sqrt(terrain.length)));
 
 /** Paikka ruutuina. Ruudun (x, y) keskipiste on (x + 0.5, y + 0.5). */
 export interface Vec { x: number; y: number }

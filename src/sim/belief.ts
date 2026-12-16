@@ -2,7 +2,7 @@
 // mitä scoutit tuovat tukikohtaan ja mitä palaavat lähetit kertovat.
 import { formatLogMsg, type LogMsg } from '../i18n';
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
-import { emptyChart, mergeChart } from './chart';
+import { clearChart, emptyChart, mergeChart } from './chart';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
 import { BUILDINGS, MINE_WORKERS, MUD_SPEED_MUL, SPELLS, TRAINING, isBuildingUpgrade, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
@@ -19,7 +19,7 @@ import {
   type PlayerId, type QueueStep, type Resources, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
-import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, sketches, speedOf, wayOf } from './units';
+import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
 import { alliesOf, asOwned, dist, jobOf, maxHpOf, tileOf, vec, veiled, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
@@ -150,46 +150,101 @@ function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp
 const EDGE_SLACK = 0.5; // yhteydessä ollut joukko putoaa vasta vähän reunan ulkopuolella, jotta se ei välky
 
 /** Komentajan käskyalueella tai oman valmiin rakennuksen valossa. Komentaja itse on aina. */
-const primaryTouch = (b: Belief, u: Unit, slack: number, buildings: number): boolean =>
-  isChief(u.kind) || b.areas.some((a) => dist(u, a) <= a.r + slack) || isLit(b, u, slack, buildings);
+function primaryTouch(b: Belief, u: Unit, slack: number, buildings: number): boolean {
+  if (isChief(u.kind)) return true;
+  const areas = b.areas, ux = u.x, uy = u.y;
+  for (let i = 0; i < areas.length; i++) {
+    const a = areas[i];
+    const dx = ux - a.x, dy = uy - a.y, r = a.r + slack;
+    if (dx * dx + dy * dy <= r * r) return true;
+  }
+  return isLit(b, u, slack, buildings);
+}
 
 /**
  * Ketkä näkyvät reaaliajassa ja tottelevat heti. Komentajat, rakennukset ja niiden kautta yhteydessä olevat valaisevat
  * ympäristönsä. Muut valossa seisovat ovat myös yhteydessä, mutta eivät itse valaise, joten ketjua ei synny.
  * Palauttaa yhteydessä olevat, myös tällä askeleella kaatuneet. true = valaisee.
  */
+const contactScratch = new Map<number, boolean>();
+const contactRest: Unit[] = [];
+
 function findContact(w: World, b: Belief): Map<number, boolean> {
-  const contact = new Map<number, boolean>();
+  const contact = contactScratch;
+  contact.clear();
   b.lights = [];
   b.areas = [];
-  for (const u of w.units) if (mine(b, u) && isChief(u.kind) && !u.dead) b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: commandRadius(w, u.kind as 'commander' | 'minicommander') });
-  for (const o of w.buildings) {
-    if (!mine(b, o) || !o.done || BUILDINGS[o.kind].light === 0) continue;
-    const c = centreOf(o);
-    b.lights.push({ x: c.x, y: c.y, px: c.x, py: c.y, r: buildingLight(w, o.kind) });
+  const me = b.me, units = w.units, sightMul = w.climate.sightMul, lightMul = w.climate.lightMul;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u.owner === me && (u.kind === 'commander' || u.kind === 'minicommander') && !u.dead) {
+      b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: commandRadius(w, u.kind) });
+    }
   }
-  const radio = w.buildings.some((o) => mine(b, o) && o.done && o.kind === 'futuristicTech');
-  const rest: Unit[] = [], buildings = b.lights.length;
-  for (const list of [w.units, w.fallen]) for (const u of list) {
-    const held = holds(b, u); // hallittu on isännälleen aina yhteydessä
-    if (!held && !mine(b, u)) continue;
-    const g = b.ghosts.get(u.id);
-    if (!held && !radio && !primaryTouch(b, u, g?.live && g.primary ? EDGE_SLACK : 0, buildings)) { rest.push(u); continue; }
-    contact.set(u.id, true);
-    if (!u.dead) b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: unitSight(w, u.kind), scout: sketches(u.kind) });
+  let radio = false;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const blds = w.buildings;
+  for (let i = 0; i < blds.length; i++) {
+    const o = blds[i];
+    if (o.owner !== me || !o.done) continue;
+    if (o.kind === 'futuristicTech') radio = true;
+    const baseLight = BUILDINGS[o.kind].light;
+    if (baseLight === 0) continue;
+    const half = o.size * 0.5, cx = o.x + half, cy = o.y + half, r = baseLight * lightMul;
+    b.lights.push({ x: cx, y: cy, px: cx, py: cy, r });
+    if (cx - r < minX) minX = cx - r;
+    if (cx + r > maxX) maxX = cx + r;
+    if (cy - r < minY) minY = cy - r;
+    if (cy + r > maxY) maxY = cy + r;
   }
-  for (const u of rest) if (isLit(b, u, b.ghosts.get(u.id)?.live ? EDGE_SLACK : 0)) contact.set(u.id, false);
+  contactRest.length = 0;
+  const buildings = b.lights.length;
+  const ghosts = b.ghosts;
+  for (let pass = 0; pass < 2; pass++) {
+    const list = pass === 0 ? units : w.fallen;
+    for (let i = 0; i < list.length; i++) {
+      const u = list[i];
+      const held = u.thrall !== null && u.master === me; // hallittu on isännälleen aina yhteydessä
+      if (!held && u.owner !== me) continue;
+      const g = ghosts.get(u.id);
+      if (!held && !radio && !primaryTouch(b, u, g?.live && g.primary ? EDGE_SLACK : 0, buildings)) { contactRest.push(u); continue; }
+      contact.set(u.id, true);
+      if (!u.dead) {
+        const r = STATS[u.kind].sight * sightMul;
+        b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r, scout: u.kind === 'scout' || u.kind === 'spy' });
+        if (u.x - r < minX) minX = u.x - r;
+        if (u.x + r > maxX) maxX = u.x + r;
+        if (u.y - r < minY) minY = u.y - r;
+        if (u.y + r > maxY) maxY = u.y + r;
+      }
+    }
+  }
+  for (let i = 0; i < contactRest.length; i++) {
+    const u = contactRest[i];
+    const slack = ghosts.get(u.id)?.live ? EDGE_SLACK : 0;
+    if (u.x < minX - slack || u.x > maxX + slack || u.y < minY - slack || u.y > maxY + slack) continue;
+    if (isLit(b, u, slack)) contact.set(u.id, false);
+  }
   b.ownLights = b.lights.slice();
   return contact;
 }
 
+let lastHitLight = 0;
+
 /** Onko paikka valossa. count = montako ensimmäistä valoa katsotaan: rakennukset ovat listan alussa. */
 function isLit(b: Belief, p: Vec, slack = 0, count = b.lights.length): boolean {
   const lights = b.lights;
-  for (let i = 0; i < count; i++) {
-    const l = lights[i];
-    const dx = l.x - p.x, dy = l.y - p.y, r = l.r + slack;
+  const px = p.x, py = p.y;
+  if (lastHitLight < count) {
+    const l = lights[lastHitLight];
+    const dx = l.x - px, dy = l.y - py, r = l.r + slack;
     if (dx * dx + dy * dy <= r * r) return true;
+  }
+  for (let i = 0; i < count; i++) {
+    if (i === lastHitLight) continue;
+    const l = lights[i];
+    const dx = l.x - px, dy = l.y - py, r = l.r + slack;
+    if (dx * dx + dy * dy <= r * r) { lastHitLight = i; return true; }
   }
   return false;
 }
@@ -701,13 +756,20 @@ function drawOwnBuildings(w: World, b: Belief): void {
   if (news) { b.chartVersion++; b.liveTerrainVersion++; }
 }
 
-export const buildingView = (o: Building): BuildingView => ({
-  id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: Math.max(1, Math.ceil(o.hp - 1e-6)), maxHp: o.maxHp,
-  progress: o.done ? 1 : Math.min(0.999, o.progress), builders: o.builders,
-  queue: o.queue.map((q, i) => ({ kind: q.kind, progress: i === 0 && !q.unpaid ? 1 - q.left / q.total : 0, ...(q.unpaid ? { unpaid: true as const } : {}) })),
-  ...(o.repeat ? { repeat: true as const } : {}),
-  ...(o.rally ? { rally: { ...o.rally, at: { ...o.rally.at } } } : {}),
-});
+export function buildingView(o: Building): BuildingView {
+  const v: BuildingView = {
+    id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: Math.max(1, Math.ceil(o.hp - 1e-6)), maxHp: o.maxHp,
+    progress: o.done ? 1 : Math.min(0.999, o.progress), builders: o.builders,
+    queue: o.queue.length === 0 ? [] : o.queue.map((q, i) => ({
+      kind: q.kind,
+      progress: i === 0 && !q.unpaid ? 1 - q.left / q.total : 0,
+      ...(q.unpaid ? { unpaid: true as const } : {}),
+    })),
+  };
+  if (o.repeat) v.repeat = true;
+  if (o.rally) v.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
+  return v;
+}
 
 /** Rakennukset ja varat. Ruoka lasketaan pelaajan tuntemista joukoista, jotta se ei paljasta kaukaista kuolemaa. */
 export function syncHoldings(w: World, b: Belief): void {
@@ -750,10 +812,18 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
       for (const p of b.pending) if (p.unitIds.includes(u.id) && !knownAs(b, u).received.has(p.order.seq)) receiveOrder(w, u, p.order);
       dropPending(b, u.id, () => true);
     }
-    Object.assign(g, looksNow(b, u));
-    if (g.thrall && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
+    const o = knownAs(b, u);
+    const held = holds(b, u);
+    g.x = u.x; g.y = u.y; g.px = u.px; g.py = u.py; g.hp = u.hp;
+    g.state = stateSeen(u); g.burrowed = u.burrowed; g.carrying = u.carrying;
+    g.followId = o.followId; g.mana = u.mana; g.looks = u.looks;
+    g.stance = o.stance; g.fight = o.fight; g.returnHome = o.returnHome;
+    g.job = jobOf(o); g.veilUntil = o.veilUntil; g.cloakUntil = o.cloakUntil;
+    g.thrall = held;
+    g.busy = u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0);
+    if (held && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
     g.live = true; g.seenAt = w.tick; g.missing = false; g.missingAt = 0; g.returnDueAt = 0; g.lost = false; g.primary = primary;
-    g.queue = knownAs(b, u).queue;
+    g.queue = o.queue;
     if (g.state === 'blocked' && !b.toldBlocked.has(u.blockedAt)) {
       b.toldBlocked.add(u.blockedAt);
       say(w, b, { k: 'pathBlocked', who: u.kind === 'commander' ? 'commander' : u.kind === 'minicommander' ? 'minicommander' : 'unit' }, 'bad', u);
@@ -794,7 +864,8 @@ function collectSketches(w: World, b: Belief): void {
       const ground = groundOf(w, b);
       for (const p of w.players) if (p.team === team) for (const t of p.ours) b.chart.terrain[t] = ground[t];
     }
-    u.sketch = emptyChart(w.mapSize);
+    if (fake) u.sketch = emptyChart(w.mapSize);
+    else clearChart(u.sketch);
     u.safe = false;
     u.sparedBy = null;
     b.away.delete(u.id);
@@ -828,14 +899,21 @@ function lightTerrain(w: World, b: Belief): void {
 }
 
 function reveal(w: World, b: Belief, at: Vec, sight: number): boolean {
-  const N = w.mapSize, r = sight + EDGE, ground = groundOf(w, b);
+  const N = w.mapSize, r = sight + EDGE, r2 = r * r, ground = groundOf(w, b), live = b.liveTerrain;
+  const ax = at.x, ay = at.y;
+  const y0 = Math.max(0, Math.floor(ay - r)), y1 = Math.min(N - 1, Math.floor(ay + r));
   let news = false;
-  for (let y = Math.max(0, Math.floor(at.y - r)); y <= Math.min(N - 1, Math.floor(at.y + r)); y++) {
-    for (let x = Math.max(0, Math.floor(at.x - r)); x <= Math.min(N - 1, Math.floor(at.x + r)); x++) {
-      const dx = x + 0.5 - at.x, dy = y + 0.5 - at.y, i = idx(x, y, N);
-      if (b.liveTerrain[i] === ground[i] || dx * dx + dy * dy > r * r) continue;
-      b.liveTerrain[i] = ground[i];
-      news = true;
+  for (let y = y0; y <= y1; y++) {
+    const dy = y + 0.5 - ay;
+    const rem = r2 - dy * dy;
+    if (rem < 0) continue;
+    const span = Math.sqrt(rem);
+    const x0 = Math.max(0, Math.ceil(ax - span - 0.5));
+    const x1 = Math.min(N - 1, Math.floor(ax + span - 0.5));
+    const row = y * N;
+    for (let x = x0; x <= x1; x++) {
+      const i = row + x;
+      if (live[i] !== ground[i]) { live[i] = ground[i]; news = true; }
     }
   }
   return news;

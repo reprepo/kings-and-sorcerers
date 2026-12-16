@@ -21,7 +21,6 @@ const SITE_WAIT = 3 * TPS;               // näin kauan odotetaan, että muut v�
 const HELPER_WAIT = 20 * TPS;            // näin kauan kuningas odottaa, että työläinen aloittaa
 const DANGER = 4;                        // näin lähellä oleva aseistettu vihollinen pelottaa työläistä
 const CALM_TICKS = 5 * TPS;              // töihin palataan, kun vihollisia ei ole näkynyt näin pitkään aikaan
-const MINE_NEAR = 30;                    // uusi työläinen ei lähde tätä kauemmas kaivokselle
 
 const resourceRect = (w: World, g: Gather): Rect =>
   tileRect(g.tile, g.kind === 'gold' ? (mineByTile(w, g.tile)?.size ?? 2) : 1, w.mapSize);
@@ -79,24 +78,6 @@ export function canAssignMine(w: World, u: Unit, tile: number): 'ok' | 'full' | 
   if (known && known.gold <= 0) return 'empty';
   if (mineWorkers(w, tile, u.id, u.team) >= m.maxWorkers) return 'full';
   return 'ok';
-}
-
-/** Lähin vapaa kaivos, josta yksikkö tietää ja jossa on tilaa. */
-export function nearestMine(w: World, u: Unit): number | null {
-  let best: Mine | null = null, bestD = MINE_NEAR;
-  const N = w.mapSize;
-  for (const m of w.mines) {
-    const d = dist(u, { x: m.x + m.size / 2, y: m.y + m.size / 2 });
-    if (d >= bestD) continue;
-    let known = u.nav[m.tile] === T.MINE;
-    if (!known && m.size > 2) {
-      for (let dy = 0; dy < m.size && !known; dy++) for (let dx = 0; dx < m.size && !known; dx++) {
-        if (u.nav[(m.y + dy) * N + m.x + dx] === T.MINE) known = true;
-      }
-    }
-    if (known && canAssignMine(w, u, m.tile) === 'ok') { best = m; bestD = d; }
-  }
-  return best ? best.tile : null;
 }
 
 /** Lähin puu, jonka viereen pääsee paikasta from kävellen. Muiden hakkaamia puita vältetään. */
@@ -263,8 +244,19 @@ function chop(w: World, tile: number): void {
 // ---- Pako ----
 
 /** Onko lähellä aseistettu vihollinen, jonka oma puoli näkee. */
-const threat = (w: World, u: Unit, at: Vec, r: number): boolean => w.units.some((o) =>
-  hostile(u.team, o) && Math.abs(o.x - at.x) <= r && dist(o, at) <= r && !o.burrowed && looksArmed(o) && noticeable(w, o) && (at === u || inSight(w, u, o)));
+function threat(w: World, u: Unit, at: Vec, r: number): boolean {
+  const all = w.units, team = u.team, r2 = r * r, ax = at.x, ay = at.y;
+  for (let i = 0; i < all.length; i++) {
+    const o = all[i];
+    if (o.team === team || o.dead || o.safe || o.burrowed || (o.thrall !== null && !o.thrall.struck)) continue;
+    const dx = o.x - ax;
+    if (dx > r || dx < -r) continue;
+    const dy = o.y - ay;
+    if (dy > r || dy < -r || dx * dx + dy * dy > r2) continue;
+    if (looksArmed(o) && noticeable(w, o) && (at === u || inSight(w, u, o))) return true;
+  }
+  return false;
+}
 const inSight = (w: World, u: Unit, o: Unit): boolean =>
   w.buildings.some((b) => b.owner === u.owner && b.done && dist(o, centreOf(b)) <= buildingLight(w, b.kind)) || w.units.some((f) => f.team === u.team && dist(f, o) <= unitSight(w, f.kind));
 const workplace = (w: World, u: Unit): Vec => (u.build ? centreOf(siteRect(u.build)) : u.gather ? centreOf(resourceRect(w, u.gather)) : u.post);

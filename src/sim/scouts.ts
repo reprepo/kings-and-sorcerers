@@ -1,5 +1,5 @@
 // Scout ja vakooja piirtävät näkemänsä omaan piirrokseensa ja luovuttavat sen vasta tukikohdassa (belief.ts).
-import { drawDisc } from './chart';
+import { drawDisc, unbindChartBounds } from './chart';
 import { unitSight } from './climate';
 import { forgeryOf } from './deceit';
 import { drawnAs } from './magic';
@@ -37,6 +37,7 @@ export function drawSketch(w: World, u: Unit): void {
 function drawHeld(w: World, u: Unit): void {
   const N = w.mapSize;
   const s = u.sketch!, { team } = asOwned(u), f = forgeryOf(w, s), sight = unitSight(w, u.kind);
+  unbindChartBounds(s);
   const hidden = new Set(w.buildings.filter((b) => b.team !== team && rectDist(u, b) <= sight).flatMap((b) => tilesOf(b, N))), truth = w.ground[team];
   for (let y = Math.max(0, Math.floor(u.y - sight)); y <= Math.min(N - 1, Math.floor(u.y + sight)); y++) {
     for (let x = Math.max(0, Math.floor(u.x - sight)); x <= Math.min(N - 1, Math.floor(u.x + sight)); x++) {

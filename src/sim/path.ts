@@ -10,7 +10,7 @@ export type Way = 'walk' | 'dig' | 'fly' | 'breach';
 /** Mihin maastoihin kulkutapa uskaltaa. Tuntematon kelpaa aina. Portti on kartalla GATE vain omistajalleen, muille BUILDING. */
 const table = (ok: (t: number) => boolean): Uint8Array => Uint8Array.from({ length: 256 }, (_, t) => (t === T.UNKNOWN || ok(t) ? 1 : 0));
 const walkOk = (t: number): boolean => passable(t) || t === T.GATE;
-const OPEN: Record<Way, Uint8Array> = {
+export const OPEN: Record<Way, Uint8Array> = {
   walk: table(walkOk),
   dig: table((t) => t !== T.WATER && t !== T.MOUNTAIN && t !== T.ICE), // sillan kohdalla kaivaudutaan siltaa pitkin, jään alla ei voi kaivautua
   fly: table(() => true),
@@ -178,22 +178,78 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', av
   const N = mapSizeOf(nav), open = OPEN[way];
   const checkMud = avoidMud != null && avoidMud.length === N * N && way !== 'dig';
   const r = BODY - 1e-9; // reunan hipaisu ei ole osuma
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const y0 = Math.floor(Math.min(a.y, b.y) - r), y1 = Math.floor(Math.max(a.y, b.y) + r);
+  const ax = a.x, ay = a.y, bx = b.x, by = b.y;
+  const dx = bx - ax, dy = by - ay;
+
+  const y0 = Math.floor((ay < by ? ay : by) - r);
+  const y1 = Math.floor((ay > by ? ay : by) + r);
+  if (y0 < 0 || y1 >= N) return false;
+  const minX = Math.floor((ax < bx ? ax : bx) - r);
+  const maxX = Math.floor((ax > bx ? ax : bx) + r);
+  if (minX < 0 || maxX >= N) return false;
+
+  // Nopea hylkäys: keskipiste ja neljännekset ovat aina pyyhkäistyssä kaistassa.
+  const d2 = dx * dx + dy * dy;
+  if (d2 > 4) {
+    const mi = Math.floor(ay + dy * 0.5) * N + Math.floor(ax + dx * 0.5), mc = nav[mi];
+    if (open[mc] !== 1 || (avoidIce && mc === T.ICE) || (checkMud && mc !== T.UNKNOWN && avoidMud[mi] !== 0)) return false;
+    const q1i = Math.floor(ay + dy * 0.25) * N + Math.floor(ax + dx * 0.25), q1c = nav[q1i];
+    if (open[q1c] !== 1 || (avoidIce && q1c === T.ICE) || (checkMud && q1c !== T.UNKNOWN && avoidMud[q1i] !== 0)) return false;
+    const q3i = Math.floor(ay + dy * 0.75) * N + Math.floor(ax + dx * 0.75), q3c = nav[q3i];
+    if (open[q3c] !== 1 || (avoidIce && q3c === T.ICE) || (checkMud && q3c !== T.UNKNOWN && avoidMud[q3i] !== 0)) return false;
+    if (d2 > 36) {
+      const e1i = Math.floor(ay + dy * 0.125) * N + Math.floor(ax + dx * 0.125), e1c = nav[e1i];
+      if (open[e1c] !== 1 || (avoidIce && e1c === T.ICE) || (checkMud && e1c !== T.UNKNOWN && avoidMud[e1i] !== 0)) return false;
+      const e7i = Math.floor(ay + dy * 0.875) * N + Math.floor(ax + dx * 0.875), e7c = nav[e7i];
+      if (open[e7c] !== 1 || (avoidIce && e7c === T.ICE) || (checkMud && e7c !== T.UNKNOWN && avoidMud[e7i] !== 0)) return false;
+    }
+  }
+
+  const invDy = dy !== 0 ? 1 / dy : 0;
+  if (!avoidIce && !checkMud) {
+    for (let ty = y0; ty <= y1; ty++) {
+      let t0 = 0, t1 = 1;
+      if (dy !== 0) {
+        const u = (ty - r - ay) * invDy, v = (ty + 1 + r - ay) * invDy;
+        if (u < v) {
+          if (u > 0) t0 = u;
+          if (v < 1) t1 = v;
+        } else {
+          if (v > 0) t0 = v;
+          if (u < 1) t1 = u;
+        }
+        if (t0 > t1) continue;
+      }
+      const xa = ax + dx * t0, xb = ax + dx * t1;
+      const x0 = Math.floor((xa < xb ? xa : xb) - r);
+      const x1 = Math.floor((xa > xb ? xa : xb) + r);
+      const row = ty * N;
+      for (let tx = x0; tx <= x1; tx++) {
+        if (open[nav[row + tx]] !== 1) return false;
+      }
+    }
+    return true;
+  }
   for (let ty = y0; ty <= y1; ty++) {
     // Se osa matkasta, jolla joukko koskee tähän riviin.
     let t0 = 0, t1 = 1;
     if (dy !== 0) {
-      const u = (ty - r - a.y) / dy, v = (ty + 1 + r - a.y) / dy;
-      t0 = Math.max(0, Math.min(u, v));
-      t1 = Math.min(1, Math.max(u, v));
+      const u = (ty - r - ay) * invDy, v = (ty + 1 + r - ay) * invDy;
+      if (u < v) {
+        if (u > 0) t0 = u;
+        if (v < 1) t1 = v;
+      } else {
+        if (v > 0) t0 = v;
+        if (u < 1) t1 = u;
+      }
       if (t0 > t1) continue;
     }
-    const xa = a.x + dx * t0, xb = a.x + dx * t1;
-    const x1 = Math.floor(Math.max(xa, xb) + r);
-    for (let tx = Math.floor(Math.min(xa, xb) - r); tx <= x1; tx++) {
-      if (!inMap(tx, ty, N)) return false;
-      const ti = ty * N + tx;
+    const xa = ax + dx * t0, xb = ax + dx * t1;
+    const x0 = Math.floor((xa < xb ? xa : xb) - r);
+    const x1 = Math.floor((xa > xb ? xa : xb) + r);
+    const row = ty * N;
+    for (let tx = x0; tx <= x1; tx++) {
+      const ti = row + tx;
       const cell = nav[ti];
       if (open[cell] !== 1 || (avoidIce && cell === T.ICE) || (checkMud && cell !== T.UNKNOWN && avoidMud[ti] !== 0)) return false;
     }

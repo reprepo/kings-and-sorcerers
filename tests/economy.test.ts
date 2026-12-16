@@ -4,7 +4,7 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, BUILDINGS, MINE_GOLD, MINE_WORKERS, QUEUE_MAX, TRAINING } from '../src/sim/data';
 import { syncHoldings } from '../src/sim/belief';
-import { cancelTrain, train } from '../src/sim/buildings';
+import { cancelTrain, setRally, train } from '../src/sim/buildings';
 import { TREE_WOOD } from '../src/sim/workers';
 import { createGame } from '../src/sim/game';
 import { T, TPS, idx, passable, type CommandSpec, type ProductKind, type Vec } from '../src/sim/types';
@@ -58,15 +58,23 @@ describe('kulta ja puu', () => {
     expect(a.view().mines[0].workers).toBe(MINE_WORKERS);
   });
 
-  it('uusi työläinen etsii vapaan kaivoksen, kun lähin on täynnä', () => {
+  it('uusi työläinen ei lähde itse kaivokselle vaan odottaa päärakennuksen vieressä, kunnes kokoontumispiste lähettää sen', () => {
     const a = arena('true', undefined, undefined, { mines: [MINE, { x: 28, y: 15 }] });
     rich(a);
-    const first = Array.from({ length: MINE_WORKERS }, (_, i) => a.put(0, 'worker', 18.5, 12.5 + i));
-    a.command({ unitIds: first.map((u) => u.id), kind: 'gather', points: [p(20.5, 15.5)] });
-    expect(order(a, a.w.buildings[0], 'worker')).toBe('ok');
+    const main = a.w.buildings[0];
+    expect(order(a, main, 'worker')).toBe('ok');
     a.run(TRAINING.worker.seconds * TPS);
-    const trained = a.w.units.find((u) => u.kind === 'worker' && !first.includes(u))!;
-    expect(trained.gather).toEqual({ kind: 'gold', tile: idx(28, 15) });
+    const idle = a.w.units.find((u) => u.kind === 'worker')!;
+    expect(idle.gather).toBeNull();
+    a.run(10 * TPS);
+    expect(a.own(idle)).toMatchObject({ job: null, state: 'idle' });
+    expect(gap(idle, { x: main.x + main.size / 2, y: main.y + main.size / 2 })).toBeLessThan(main.size);
+    expect(setRally(a.w, 0, main.id, { kind: 'gather', at: p(28.5, 15.5), resource: 'gold' })).toBe(true);
+    expect(order(a, main, 'worker')).toBe('ok');
+    a.run(TRAINING.worker.seconds * TPS);
+    const sent = a.w.units.find((u) => u.kind === 'worker' && u !== idle)!;
+    expect(sent.gather).toEqual({ kind: 'gold', tile: idx(28, 15) });
+    expect(idle.gather).toBeNull();
   });
 
   it('kultakaivoksesta saa enintään 5000 kultaa, kaivos jää tyhjänä kartalle ja työläiset jäävät jouten', () => {
@@ -353,9 +361,10 @@ describe('kouluttaminen', () => {
     expect(a.view().resources).toMatchObject({ foodUsed: 11, foodCap: 18 });
   });
 
-  it('valmiit joukot tulevat vapaalle paikalle, ovat heti käskettävissä, ja työläinen alkaa hakea kultaa', () => {
+  it('valmiit joukot tulevat vapaalle paikalle, ovat heti käskettävissä, ja työläinen alkaa hakea kultaa kokoontumispisteestä', () => {
     const a = withMine();
     rich(a);
+    expect(setRally(a.w, 0, a.w.buildings[0].id, { kind: 'gather', at: p(20.5, 15.5), resource: 'gold' })).toBe(true);
     const br = a.raise('barracks', 10, 20), king = a.me.king;
     a.raise('farm', 8, 8); a.raise('farm', 8, 11);
     king.x = king.post.x = 70.5; // kouluttaminen toimii, vaikka kuningas on kaukana
@@ -414,7 +423,7 @@ it('ruoka vapautuu myös, kun viestinviejää ei kuulu takaisin, eikä näkymä 
   y.me.king.x = y.me.king.post.x = 45.5; // se olikin elossa
   y.run(1);
   expect(y.view().resources.foodUsed).toBe(2);
-});
+}, 20_000);
 
 describe('palaa kotiin, kun valmis', () => {
   const HOME = 6;

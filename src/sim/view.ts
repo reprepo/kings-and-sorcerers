@@ -27,39 +27,63 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     const d = dist(centreOf(o), commander);
     if (d < nearest) { nearest = d; base = centreOf(o); }
   }
-  const awaiting = new Set<number>();
-  for (const p of b.pending) for (const id of p.unitIds) awaiting.add(id);
-  const own: OwnView[] = [];
+  let awaiting: Set<number> | null = null;
+  if (b.pending.length > 0) {
+    awaiting = new Set<number>();
+    for (let i = 0; i < b.pending.length; i++) {
+      const ids = b.pending[i].unitIds;
+      for (let j = 0; j < ids.length; j++) awaiting.add(ids[j]);
+    }
+  }
+  const own = new Array<OwnView>(b.ghosts.size);
+  let ownI = 0;
+  const mePower = me.power;
+  const tick = w.tick, night = w.climate.isNight;
   for (const g of b.ghosts.values()) {
     const held = g.thrall ? w.byId.get(g.id) : undefined; // hallitusta isäntä tietää aina kaiken
     const heldOwner = held ? w.players[held.owner] : undefined;
-    own.push({
+    const maxHp = heldOwner ? heldOwner.power[g.kind].hp : mePower[g.kind].hp;
+    const item: OwnView = {
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
-      hp: Math.ceil(g.hp), maxHp: maxHpOf(w, { owner: held?.owner ?? b.me, kind: g.kind }), state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
+      hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
-      queue: queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...(s.kind === 'follow' && s.targetId ? { targetId: s.targetId } : {}) })),
-      burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: w.tick < g.cloakUntil || isNightSpy(w, g) ? 'cloak' : w.tick < g.veilUntil ? 'veil' : null, looks: g.looks,
+      queue: g.live && g.queue.length === 0 ? [] : queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...(s.kind === 'follow' && s.targetId ? { targetId: s.targetId } : {}) })),
+      burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : tick < g.veilUntil ? 'veil' : null, looks: g.looks,
       thrall: held?.thrall ? {
         until: held.thrall.until, edit: editionOf(w, held),
         ...(w.ffa && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
-      } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting.has(g.id),
-      ...(g.busy ? { busy: true } : {}),
-    });
+      } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting !== null && awaiting.has(g.id),
+    };
+    if (g.busy) item.busy = true;
+    own[ownI++] = item;
   }
   const mate = alliesOf(w, b.me)[0] ?? null;
   const ally = mate ? { id: mate.id, faction: mate.faction, kingAlive: !mate.king.dead, linked: b.allyLinked && !mate.king.dead } : null;
+  const buildings = new Array<BuildingView>(b.buildings.length);
+  for (let i = 0; i < b.buildings.length; i++) {
+    const o = b.buildings[i];
+    const bv: BuildingView = {
+      id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: o.hp, maxHp: o.maxHp, progress: o.progress, builders: o.builders,
+      queue: o.queue.length === 0 ? [] : o.queue.map((q) => (q.unpaid ? { kind: q.kind, progress: q.progress, unpaid: true as const } : { kind: q.kind, progress: q.progress })),
+    };
+    if (o.repeat) bv.repeat = true;
+    if (o.rally) bv.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
+    buildings[i] = bv;
+  }
+  const lights = new Array<{ x: number; y: number; px: number; py: number; r: number }>(b.lights.length);
+  for (let i = 0; i < b.lights.length; i++) {
+    const l = b.lights[i];
+    lights[i] = { x: l.x, y: l.y, px: l.px, py: l.py, r: l.r };
+  }
   return {
-    tick: w.tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
+    tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
     resources: { ...b.resources }, upgrades: { ...me.upgrades },
-    buildings: b.buildings.map((o) => ({
-      ...o, queue: o.queue.map((q) => ({ ...q })),
-      ...(o.rally ? { rally: { ...o.rally, at: { ...o.rally.at } } } : {}),
-    })),
+    buildings,
     mines: b.mines.map((m) => ({ ...m })),
     commander: { x: commander.x, y: commander.y },
     commandAreas: b.areas.map((a) => ({ ...a })),
     chart: b.chart, chartVersion: b.chartVersion,
-    lights: b.lights.map(({ x, y, px, py, r }) => ({ x, y, px, py, r })), liveTerrain: b.liveTerrain, liveTerrainVersion: b.liveTerrainVersion,
+    lights, liveTerrain: b.liveTerrain, liveTerrainVersion: b.liveTerrainVersion,
     own, ally,
     allyUnits: b.allyUnits.map((a) => ({ ...a })),
     allyBuildings: b.allyBuildings.map((a) => ({ ...a })),
@@ -113,18 +137,23 @@ const trailSide = (w: World, viewer: Team, t: Trail): Team => (w.players[t.owner
 
 /** Pelaajan omien joukkojen jonossa olevat, vielä aloittamattomat rakennukset (vain omistajalle). */
 function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
-  const started = new Set<string>();
-  for (const o of b.buildings) started.add(`${o.kind}:${o.x},${o.y}`);
-  const seen = new Set<string>();
+  let started: Set<string> | null = null;
+  let seen: Set<string> | null = null;
   const out: PlannedBuildView[] = [];
   const push = (kind: PlannedBuildView['kind'], x: number, y: number): void => {
+    if (!started) {
+      started = new Set<string>();
+      for (const o of b.buildings) started.add(`${o.kind}:${o.x},${o.y}`);
+      seen = new Set<string>();
+    }
     const key = `${kind}:${x},${y}`;
-    if (started.has(key) || seen.has(key)) return;
-    seen.add(key);
+    if (started.has(key) || seen!.has(key)) return;
+    seen!.add(key);
     out.push({ kind, x, y });
   };
   const pushSteps = (steps: Step[]): void => {
-    for (const s of steps) {
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i];
       if (s.kind !== 'build' || !s.site) continue;
       for (const t of s.tiles ?? [s.site]) push(s.site.kind, t.x, t.y);
     }
@@ -145,13 +174,13 @@ function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
           push(u.build.kind, u.build.x, u.build.y);
         }
       }
-      pushSteps(u.queue);
+      if (u.queue.length > 0) pushSteps(u.queue);
     } else {
       const { trip, steps } = believedSteps(b, g);
       if (trip?.build) {
         for (const t of trip.build.tiles) push(trip.build.kind, t.x, t.y);
       }
-      pushSteps(steps);
+      if (steps.length > 0) pushSteps(steps);
     }
   }
   return out;
