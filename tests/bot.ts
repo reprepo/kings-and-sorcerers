@@ -120,8 +120,16 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     const needCastle = plan.workshop && minute > 6.5 && !!fortress && !mains.some((b) => b.kind === 'castle' || b.queue.some((q) => q.kind === 'castle')) && count('blacksmith') > 0;
     const upgradeMain: 'fortress' | 'castle' | null = needFortress ? 'fortress' : needCastle ? 'castle' : null;
     const upHost = upgradeMain === 'castle' ? fortress! : main;
-    if (upgradeMain && upHost.queue.length === 0) g.train(upHost.id, upgradeMain);
+    if (upgradeMain && upHost.queue.length === 0 && !ordered) g.train(upHost.id, upgradeMain);
     const trainMain = (mains.length > 1 ? mains.slice().reverse() : mains).find((b) => b.queue.length === 0 && (b.id !== upHost.id || !upgradeMain));
+    for (const b of mains) {
+      if (!b.rally && freeMine) {
+        const nearMine = v.mines
+          .filter((o) => o.gold > 0 && (gap(mineCenter(o), mine) < 3 || extras.some((e) => gap(mineCenter(o), e) < 3)))
+          .sort((a, o) => gap(mineCenter(a), b) - gap(mineCenter(o), b))[0];
+        if (nearMine) g.setRally(b.id, { kind: 'gather', at: { x: nearMine.x + 0.5, y: nearMine.y + 0.5 }, resource: 'gold' });
+      }
+    }
     const messengerCount = v.own.filter((u) => u.kind === 'messenger' && !u.thrall).length + v.buildings.reduce((s, b) => s + b.queue.filter((q) => q.kind === 'messenger').length, 0);
     if (workers.length < maxGold + plan.wood && trainMain) g.train(trainMain.id, 'worker');
     else if (stats.attacks > 0 && messengerCount === 0 && v.tick - messengerAt > 30 * TPS && trainMain && g.train(trainMain.id, 'messenger') === 'ok') messengerAt = v.tick;
@@ -165,7 +173,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       : plan.workshop && minute > 7 && count('blacksmith') > 0 && count('workshop') === 0 && !g.missingFor('workshop') ? 'workshop' : null;
     // Rakennukseen tai päärakennuksen päivitykseen säästetään, joten armeija odottaa hetken.
     const saveFor = ordered ? BUILDINGS[ordered.kind].cost : want ? BUILDINGS[want].cost : upgradeMain && upHost.queue.length === 0 ? MAIN_UPGRADES[upgradeMain].cost : null;
-    const saving = saveFor !== null && !site && here.length > 3 && (r.gold < saveFor.gold || r.wood < saveFor.wood);
+    const saving = saveFor !== null && !site && (ordered !== null || (here.length > 3 && (r.gold < saveFor.gold || r.wood < saveFor.wood)));
     const liveBuilders = [...stillIdle, ...liveGold, ...liveWood];
     if (want && !site && !ordered && liveBuilders.length > 0 && (gold.length > 1 || want === 'main' || want === 'farm') && r.gold >= BUILDINGS[want].cost.gold && r.wood >= BUILDINGS[want].cost.wood) {
       const front = want === 'barracks' || want === 'archerTower';
@@ -191,15 +199,16 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       }
     }
     const smith = v.buildings.find((b) => b.kind === 'blacksmith' && b.progress === 1);
-    if (plan.smith && smith && smith.queue.length === 0 && foodOf(troops) > 14) g.train(smith.id, v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor');
+    if (plan.smith && smith && smith.queue.length === 0 && !ordered && foodOf(troops) > 14) g.train(smith.id, v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor');
 
     const foe = v.enemies.find((e) => gap(e, mid) < 18 || mains.some((b) => gap(e, b) < 10)), k = v.own.find((u) => u.id === king)!;
     if (foe) {
       g.command({ unitIds: here.filter((u) => u.state !== 'fighting').map((u) => u.id), kind: 'attack', points: [foe], strength: 1, returnHome: true });
-      if (k.hp > 250 && here.length < 5 && gap(foe, k) < 18) g.command({ unitIds: [king], kind: 'attack', points: [foe], strength: 1 });
+      if (minute < 9 && k.hp > 250 && here.length < 5 && gap(foe, k) < 14) g.command({ unitIds: [king], kind: 'attack', points: [foe], strength: 1 });
       else if (gap(foe, k) < 9) g.command({ unitIds: [king], kind: 'move', points: [{ x: k.x + (k.x - foe.x), y: k.y + (k.y - foe.y) }], strength: 2 });
       return;
     }
+    if (k.state === 'idle' && gap(k, mid) > 6) g.command({ unitIds: [king], kind: 'move', points: [mid], strength: 1 });
     const ready = here.filter((u) => u.state === 'idle');
     if (plan.attack && foodOf(ready) >= plan.army) {
       stats.attacks++;

@@ -30,6 +30,7 @@ export interface Mind {
   readonly bridges: Set<number>; // kaikki sillat, joista on joskus kuultu
   fields: Map<string, { version: number; tick: number; field: Field }>;
   foes: Map<number, Foe>; foeBuildings: Map<number, FoeBuilding>;
+  clearedFoes: Map<number, number>; clearedBuildings: Map<number, number>; // tyhjäksi todettu piirrosmerkintä ei palaa kummittelemaan
   doubts: Doubt[];
   foeSeenAt: number;            // milloin vihollisen tukikohdasta on viimeksi saatu tietoa, -1 = ei koskaan
   reserve: Cost;                // tähän säästetään: joukkoihin käytetään vain se, mikä jää yli
@@ -52,7 +53,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
     foeHomes, front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
-    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
+    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
   };
   look(m);
   return m;
@@ -210,16 +211,21 @@ function seeFoes(m: Mind): void {
     foes.set(e.id, { id: e.id, kind: e.kind, x: e.x, y: e.y, tick: m.tick, health: e.hp / e.maxHp, seen: true, sketch: false });
   }
   for (const k of v.chart.marks.values()) {
+    if (k.tick <= (m.clearedFoes.get(k.id) ?? -1)) continue;
     const f = foes.get(k.id);
     if (!f || k.tick > f.tick) foes.set(k.id, { id: k.id, kind: k.kind, x: k.x, y: k.y, tick: k.tick, health: 1, seen: false, sketch: true });
   }
   for (const f of foes.values()) {
     if (f.seen) continue;
     // Paikka on sen jälkeen nähty tyhjänä, joko itse tai scoutin silmin.
-    if (lit(m, f, 1) || (v.chart.seenAt[tileAt(f, m.mapSize)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) foes.delete(f.id);
+    if (lit(m, f, 1) || (v.chart.seenAt[tileAt(f, m.mapSize)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) {
+      foes.delete(f.id);
+      m.clearedFoes.set(f.id, Math.max(m.clearedFoes.get(f.id) ?? -1, f.tick));
+    }
   }
 
   for (const b of v.chart.buildings.values()) {
+    if (b.tick <= (m.clearedBuildings.get(b.id) ?? -1)) continue;
     const old = foeBuildings.get(b.id);
     if (!old || b.tick > old.tick) foeBuildings.set(b.id, { ...b, hp: old?.hp ?? BUILDINGS[b.kind].hp, ready: true });
   }
@@ -231,7 +237,10 @@ function seeFoes(m: Mind): void {
   for (const b of foeBuildings.values()) {
     if (now.has(b.id)) continue;
     const c = centreOf(b);
-    if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c, m.mapSize)] > b.tick + SECOND && !v.chart.buildings.has(b.id))) foeBuildings.delete(b.id);
+    if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c, m.mapSize)] > b.tick + SECOND && !v.chart.buildings.has(b.id))) {
+      foeBuildings.delete(b.id);
+      m.clearedBuildings.set(b.id, Math.max(m.clearedBuildings.get(b.id) ?? -1, b.tick));
+    }
   }
   // Karsitaan tutkitut ja tyhjiksi todetut aloituspaikkaehdokkaat (vähintään yksi jätetään aina).
   for (let i = m.foeHomes.length - 1; i >= 0 && m.foeHomes.length > 1; i--) {

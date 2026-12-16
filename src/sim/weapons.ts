@@ -28,10 +28,13 @@ function blame(w: World, attacker: number, targetTeam: Team): void {
   if (by?.thrall && targetTeam === w.players[by.owner].team) by.thrall.struck = true;
 }
 
+export let hurtSeq = 0;
+
 function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): void {
   t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
   t.attacker = attacker;
   t.attackedAt = w.tick;
+  hurtSeq++;
   blame(w, attacker, t.team);
   if (t.hp <= 0) { t.hp = 0; t.dead = true; }
 }
@@ -40,6 +43,7 @@ function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, att
   b.hp -= damage * weapon.building * armorFactor(BUILDING_ARMOR);
   b.attacker = attacker;
   b.attackedAt = w.tick;
+  hurtSeq++;
   blame(w, attacker, b.team);
   w.news.push({ kind: 'attacked', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }

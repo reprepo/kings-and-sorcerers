@@ -34,18 +34,22 @@ export function stepScenario(s: Scenario): boolean {
   w.hits = []; w.fallen = []; w.changed = []; w.news = [];
   w.plans = 0;
   stepClimate(w);
-  for (const u of w.units) {
+  const units = w.units;
+  const tick = w.tick;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
     u.px = u.x; u.py = u.y; u.vx = 0; u.vy = 0;
-    if ((w.tick + u.id) % LOOK_EVERY === 0) lookAround(w, u);
+    if ((tick + u.id) % LOOK_EVERY === 0) lookAround(w, u);
   }
   stepShots(w);
-  for (const one of s.scripts) stepScript(w, one);
+  for (let i = 0; i < s.scripts.length; i++) stepScript(w, s.scripts[i]);
 
   const returned: { unit: Unit; courier: Courier }[] = [];
   const crews: Crews = new Map();
-  for (const u of w.units) {
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
     if (u.dead) continue;
-    if (u.courier && !u.thrall) {
+    if (u.courier !== null && !u.thrall) {
       if (courierStep(w, u)) {
         returned.push({ unit: u, courier: u.courier });
         u.courier = null;
@@ -66,9 +70,9 @@ export function stepScenario(s: Scenario): boolean {
     }
     if (fightStep(w, u) || u.rooted) continue;
     if (u.current?.kind === 'cast') castStep(w, u);
-    else if (u.active) followOrder(w, u);
-    else if (u.followId) followUnitStep(w, u, crews);
-    else if (!workStep(w, u, crews)) holdPost(w, u);
+    else if (u.active !== null) followOrder(w, u);
+    else if (u.followId !== 0) followUnitStep(w, u, crews);
+    else if ((u.build === null && u.gather === null) || !workStep(w, u, crews)) holdPost(w, u);
     if (u.stepDone) nextStep(w, u);
   }
   stepTowers(w);
@@ -79,13 +83,23 @@ export function stepScenario(s: Scenario): boolean {
   stepConstruction(w, crews);
   trainUnits(w);
   removeDestroyed(w);
-  for (const e of s.envoys) stepEnvoy(w, e);
+  for (let i = 0; i < s.envoys.length; i++) stepEnvoy(w, s.envoys[i]);
   stepMagic(w);
-  for (const u of w.units) if (u.sketch && !u.dead && (w.tick + u.id) % SKETCH_EVERY === 0) drawSketch(w, u);
+  const allUnits = w.units;
+  let anyDead = false;
+  for (let i = 0; i < allUnits.length; i++) {
+    const u = allUnits[i];
+    if (u.dead) { anyDead = true; continue; }
+    if (u.sketch !== null && (tick + u.id) % SKETCH_EVERY === 0) drawSketch(w, u);
+  }
 
-  w.fallen = w.units.filter((u) => u.dead);
+  if (anyDead) {
+    const fallen: Unit[] = [];
+    for (let i = 0; i < allUnits.length; i++) if (allUnits[i].dead) fallen.push(allUnits[i]);
+    w.fallen = fallen;
+  }
   recordFallenSnowMarks(w);
-  const home = returned.filter((r) => !r.unit.dead);
+  const home = returned.length > 0 ? returned.filter((r) => !r.unit.dead) : returned;
   if (w.fallen.length > 0) {
     for (const u of w.fallen) cancelAllDispatches(w, u);
     w.units = w.units.filter((u) => !u.dead);
@@ -104,7 +118,7 @@ export function stepScenario(s: Scenario): boolean {
   }
   for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) observeOwn(w, p.belief);
   linkAllies(w);
-  for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) inform(w, p, home.filter((r) => r.unit.owner === p.id), over);
+  for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) inform(w, p, home.length > 0 ? home.filter((r) => r.unit.owner === p.id) : home, over);
 
   for (const { king: k } of w.players) if (!k.dead && w.tick - k.attackedAt > KING_REST) k.hp = Math.min(STATS.commander.hp, k.hp + KING_HEAL);
   return over;

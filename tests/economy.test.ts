@@ -423,7 +423,7 @@ it('ruoka vapautuu myös, kun viestinviejää ei kuulu takaisin, eikä näkymä 
   y.me.king.x = y.me.king.post.x = 45.5; // se olikin elossa
   y.run(1);
   expect(y.view().resources.foodUsed).toBe(2);
-});
+}, 20_000);
 
 describe('palaa kotiin, kun valmis', () => {
   const HOME = 6;

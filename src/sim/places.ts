@@ -54,8 +54,17 @@ export function nearestBuilding(w: World, at: Vec, ok: (b: Building) => boolean)
 }
 
 /** Onko scout niin lähellä omaa päärakennusta, että piirros vaihtaa omistajaa. */
-export const atMain = (w: World, u: Unit): boolean =>
-  w.buildings.some((b) => b.owner === u.owner && isMain(b.kind) && b.done && dist(u, centreOf(b)) <= BASE_RADIUS + b.size / 2);
+export function atMain(w: World, u: Unit): boolean {
+  const blds = w.buildings, owner = u.owner, ux = u.x, uy = u.y;
+  for (let i = 0; i < blds.length; i++) {
+    const b = blds[i];
+    if (b.owner !== owner || !b.done || !isMain(b.kind)) continue;
+    const half = b.size * 0.5;
+    const dx = ux - (b.x + half), dy = uy - (b.y + half), r = BASE_RADIUS + half;
+    if (dx * dx + dy * dy <= r * r) return true;
+  }
+  return false;
+}
 
 /**
  * Paras vierusruutu yksikölle: lähellä ja mieluiten sellainen, johon kukaan muu ei ole menossa.

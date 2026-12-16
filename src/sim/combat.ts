@@ -3,12 +3,12 @@ import { buildingLight, unitSight } from './climate';
 import { BUILDINGS, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { findPath, lineClear } from './path';
-import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type Vec } from './types';
-import { STATS, TOWERS, isArmed, sketches, wayOf } from './units';
+import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type Team, type Vec } from './types';
+import { STATS, TOWERS, sketches, wayOf } from './units';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot } from './places';
 import { digAttack } from './special';
-import { canAim, fire, fireAt, looksArmed, noticeable } from './weapons';
+import { canAim, fire, fireAt, hurtSeq, looksArmed, noticeable } from './weapons';
 import { dist, hostile, spared, tileOf, veiled, vec, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat, pitkän kantaman ase kantamansa päästä
@@ -56,35 +56,42 @@ export function canSee(w: World, u: Unit, t: Unit): boolean {
 /** Hoitaa taistelun tälle askeleelle. Palauttaa true, jos yksikkö taistelee eikä siksi jatka matkaa. */
 export function fightStep(w: World, u: Unit): boolean {
   if (u.cool > 0) u.cool--;
-  if (!isArmed(u.kind)) return false;
+  const weapon = STATS[u.kind].weapon;
+  if (!weapon) return false;
   if (u.burrowed) return digAttack(w, u);
   const a = u.active;
   if (a?.ground) return groundAttackStep(w, u);
-  if (a && a.kind === 'attack' && !a.onsite && a.leg === a.points.length - 1 && dist(u, a.center) <= ATTACK_AREA_RADIUS) a.onsite = true;
+  if (a && a.kind === 'attack' && !a.onsite && a.leg === a.points.length - 1) {
+    const dx = u.x - a.center.x, dy = u.y - a.center.y;
+    if (dx * dx + dy * dy <= ATTACK_AREA_RADIUS * ATTACK_AREA_RADIUS) a.onsite = true;
+  }
 
   // Katapultti ja jätti käyvät ensin käsketyn rakennuksen kimppuun.
-  const prime = STATS[u.kind].weapon!.building > 1 ? orderedBuilding(w, u) : undefined;
+  const prime = weapon.building > 1 ? orderedBuilding(w, u) : undefined;
   if (prime) {
     if (u.target) disengage(u);
     return siegeStep(w, u, prime);
   }
-  const leader = followLeader(w, u);
-  let target = u.target ? w.byId.get(u.target) : undefined;
-  const sees = (t: Unit): boolean => canSee(w, u, t) || (leader !== undefined && dist(u, leader) <= GUARD_LEASH && canSee(w, leader, t));
-  const alerted = (t: Unit): boolean => {
-    if (t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS) return true;
-    if (t.target) {
-      const v = w.byId.get(t.target);
-      if (v && v.team === u.team && w.tick - v.attackedAt <= ASSIST_TICKS && dist(v, u) <= ASSIST_RADIUS) return true;
+  const leader = u.followId !== 0 ? followLeader(w, u) : undefined;
+  let target = u.target !== 0 ? w.byId.get(u.target) : undefined;
+  if (target) {
+    const bad = !hostile(u.team, target) || spared(u.team, target) || !noticeable(w, target) || !canAim(weapon, target) || dist(u, target) < weapon.minRange;
+    if (bad) {
+      target = undefined;
+    } else if (!(canSee(w, u, target) || (leader !== undefined && dist(u, leader) <= GUARD_LEASH && canSee(w, leader, target)))) {
+      let alerted = target.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS;
+      if (!alerted && target.target !== 0) {
+        const v = w.byId.get(target.target);
+        if (v && v.team === u.team && w.tick - v.attackedAt <= ASSIST_TICKS && dist(v, u) <= ASSIST_RADIUS) alerted = true;
+      }
+      if (!alerted && target.siege !== 0) {
+        const b = w.buildings.find((o) => o.id === target!.siege);
+        if (b && b.team === u.team && w.tick - b.attackedAt <= ASSIST_TICKS && rectDist(u, b) <= ASSIST_RADIUS) alerted = true;
+      }
+      if (!alerted) target = undefined;
     }
-    if (t.siege) {
-      const b = w.buildings.find((o) => o.id === t.siege);
-      if (b && b.team === u.team && w.tick - b.attackedAt <= ASSIST_TICKS && rectDist(u, b) <= ASSIST_RADIUS) return true;
-    }
-    return false;
-  };
-  if (target && (!hostile(u.team, target) || spared(u.team, target) || !noticeable(w, target) || !canAim(STATS[u.kind].weapon!, target) || dist(u, target) < STATS[u.kind].weapon!.minRange || (!sees(target) && !alerted(target)))) target = undefined;
-  if (u.target && !target) u.target = 0;
+  }
+  if (u.target !== 0 && !target) u.target = 0;
 
   // Takaa-ajon raja. Vartija pysyy suojeltavansa lähellä; hyökkäysalueella taistellaan niin kauan kuin kohde on alueella.
   if (target && leader) {
@@ -128,15 +135,108 @@ function disengage(u: Unit): void {
   halt(u);
 }
 
+// Askelkohtaiset välimuistit joukkojen ja äskettäin lyötyjen ryhmittelyyn puolittain (sama iterointijärjestys kuin w.units / w.buildings).
+let teamCacheWorld: World | null = null;
+let teamCacheTick = -1;
+let teamCacheLen = -1;
+let teamVersion = 0;
+let teamCacheVer = -1;
+const hostilesByTeam = new Map<Team, Unit[]>();
+let bldCacheWorld: World | null = null;
+let bldCacheTick = -1;
+let bldCacheLen = -1;
+const hostileBldsByTeam = new Map<Team, Building[]>();
+
+let assistCacheWorld: World | null = null;
+let assistCacheTick = -1;
+let assistCacheHurt = -1;
+let assistCacheTeamVer = -1;
+const assistUnitsByTeam = new Map<Team, Unit[]>();
+const assistBldsByTeam = new Map<Team, Building[]>();
+
+export function invalidateCombatTeams(): void { teamVersion++; }
+
+export function hostilesOf(w: World, team: Team): Unit[] {
+  if (teamCacheWorld !== w || teamCacheTick !== w.tick || teamCacheLen !== w.units.length || teamCacheVer !== teamVersion) {
+    teamCacheWorld = w;
+    teamCacheTick = w.tick;
+    teamCacheLen = w.units.length;
+    teamCacheVer = teamVersion;
+    hostilesByTeam.clear();
+  }
+  let list = hostilesByTeam.get(team);
+  if (!list) {
+    list = [];
+    const all = w.units;
+    for (let i = 0; i < all.length; i++) {
+      const t = all[i];
+      if (t.team !== team && !t.dead && !t.safe) list.push(t);
+    }
+    hostilesByTeam.set(team, list);
+  }
+  return list;
+}
+
+function hostileBuildingsOf(w: World, team: Team): Building[] {
+  if (bldCacheWorld !== w || bldCacheTick !== w.tick || bldCacheLen !== w.buildings.length) {
+    bldCacheWorld = w;
+    bldCacheTick = w.tick;
+    bldCacheLen = w.buildings.length;
+    hostileBldsByTeam.clear();
+  }
+  let list = hostileBldsByTeam.get(team);
+  if (!list) {
+    list = [];
+    const all = w.buildings;
+    for (let i = 0; i < all.length; i++) {
+      const b = all[i];
+      if (b.team !== team && b.hp > 0) list.push(b);
+    }
+    hostileBldsByTeam.set(team, list);
+  }
+  return list;
+}
+
+function ensureAssistCache(w: World): void {
+  if (assistCacheWorld === w && assistCacheTick === w.tick && assistCacheHurt === hurtSeq && assistCacheTeamVer === teamVersion) return;
+  assistCacheWorld = w;
+  assistCacheTick = w.tick;
+  assistCacheHurt = hurtSeq;
+  assistCacheTeamVer = teamVersion;
+  assistUnitsByTeam.clear();
+  assistBldsByTeam.clear();
+  const tick = w.tick;
+  const units = w.units;
+  for (let i = 0; i < units.length; i++) {
+    const f = units[i];
+    if (tick - f.attackedAt <= ASSIST_TICKS) {
+      let arr = assistUnitsByTeam.get(f.team);
+      if (!arr) { arr = []; assistUnitsByTeam.set(f.team, arr); }
+      arr.push(f);
+    }
+  }
+  const blds = w.buildings;
+  for (let i = 0; i < blds.length; i++) {
+    const b = blds[i];
+    if (tick - b.attackedAt <= ASSIST_TICKS) {
+      let arr = assistBldsByTeam.get(b.team);
+      if (!arr) { arr = []; assistBldsByTeam.set(b.team, arr); }
+      arr.push(b);
+    }
+  }
+}
+
 /** Paras kohde säännöillä, jotka ovat nyt voimassa. Nykyinen pidetään, ellei selvästi parempaa ole. */
 function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | undefined {
   const mode = engageMode(u);
   const onsite = u.active !== null && u.active.onsite;
   if (mode === 'none' && !onsite) return undefined;
+  const foes = hostilesOf(w, u.team);
+  if (foes.length === 0) return undefined;
   const paused = w.tick < u.pauseUntil;
   const weapon = STATS[u.kind].weapon!, range = weapon.range;
   const acquire = Math.max(ACQUIRE_RADIUS, range);
-  const leader = followLeader(w, u);
+  const leader = u.followId !== 0 ? followLeader(w, u) : undefined;
   const leaderNear = leader !== undefined && dist(u, leader) <= GUARD_LEASH;
   const leaderThreat = leaderNear && w.tick - leader.attackedAt <= RETALIATE_TICKS ? leader.attacker : 0;
   const leaderTarget = leaderNear ? leader.target : 0;
@@ -145,17 +245,36 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
 
   let assist: Set<number> | null = null;
   if (mode === 'any') {
-    for (const f of w.units) {
-      if (f.team === u.team && w.tick - f.attackedAt <= ASSIST_TICKS && dist(f, u) <= ASSIST_RADIUS) (assist ??= new Set()).add(f.attacker);
+    ensureAssistCache(w);
+    const aUnits = assistUnitsByTeam.get(u.team);
+    if (aUnits) {
+      for (let i = 0; i < aUnits.length; i++) {
+        const f = aUnits[i];
+        const dx = f.x - u.x, dy = f.y - u.y;
+        if (dx * dx + dy * dy <= ASSIST_RADIUS * ASSIST_RADIUS) (assist ??= new Set()).add(f.attacker);
+      }
     }
-    for (const b of w.buildings) if (b.team === u.team && w.tick - b.attackedAt <= ASSIST_TICKS && rectDist(u, b) <= ASSIST_RADIUS) (assist ??= new Set()).add(b.attacker);
+    const aBlds = assistBldsByTeam.get(u.team);
+    if (aBlds) {
+      for (let i = 0; i < aBlds.length; i++) {
+        const b = aBlds[i];
+        if (rectDist(u, b) <= ASSIST_RADIUS) (assist ??= new Set()).add(b.attacker);
+      }
+    }
   }
   const sight = unitSight(w, u.kind);
   const candidates: { t: Unit; score: number }[] = [];
-  for (const t of w.units) {
-    if (!hostile(u.team, t) || spared(u.team, t)) continue;
-    const dx = u.x - t.x, dy = u.y - t.y, d = Math.sqrt(dx * dx + dy * dy);
-    if (d > maxReach || d < weapon.minRange || !noticeable(w, t) || !canAim(weapon, t)) continue;
+  const ux = u.x, uy = u.y;
+  const maxReach2 = maxReach * maxReach;
+  for (let i = 0; i < foes.length; i++) {
+    const t = foes[i];
+    if (t.dead || t.safe || (t.thrall !== null && !t.thrall.struck) || spared(u.team, t)) continue;
+    const dx = ux - t.x, dy = uy - t.y;
+    if (dx > maxReach || dx < -maxReach || dy > maxReach || dy < -maxReach) continue;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > maxReach2) continue;
+    const d = Math.sqrt(d2);
+    if (d < weapon.minRange || !noticeable(w, t) || !canAim(weapon, t)) continue;
     const provoked = t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS && d <= ASSIST_REACH;
     const guardCall = leaderNear && (t.id === leaderThreat || t.id === leaderTarget) && (d <= ASSIST_REACH || dist(leader, t) <= ASSIST_REACH)
       && (canSee(w, u, t) || canSee(w, leader, t));
@@ -337,10 +456,13 @@ function chooseBuilding(w: World, u: Unit): Building | undefined {
   const a = u.active!;
   const ordered = orderedBuilding(w, u);
   if (ordered) return ordered;
+  const blds = hostileBuildingsOf(w, u.team);
+  if (blds.length === 0) return undefined;
   const free = engageMode(u) === 'any';
   let best: Building | undefined, bestD = Infinity;
-  for (const b of w.buildings) {
-    if (b.team === u.team || b.hp <= 0) continue;
+  for (let i = 0; i < blds.length; i++) {
+    const b = blds[i];
+    if (b.hp <= 0) continue;
     const inside = rectDist(a.center, b);
     if (isWall(b) && inside > WALL_AIMED) continue;
     const d = rectDist(u, b);
@@ -354,21 +476,33 @@ function chooseBuilding(w: World, u: Unit): Building | undefined {
 
 /** Tornit valitsevat kohteensa kuten fire at will -joukko. Päivitettävä torni ei ammu. */
 export function stepTowers(w: World): void {
-  for (const b of w.buildings) {
+  const blds = w.buildings;
+  for (let bi = 0; bi < blds.length; bi++) {
+    const b = blds[bi];
     const weapon = TOWERS[b.kind];
     if (!weapon || !b.done || b.hp <= 0) continue;
     if (b.cool > 0) b.cool--;
     if (b.queue.length > 0 && isBuildingUpgrade(b.queue[0].kind)) { b.target = 0; continue; }
     if (b.cool > 0) continue;
     const at = centreOf(b);
-    const ok = (t: Unit): boolean => hostile(b.team, t) && !spared(b.team, t) && dist(t, at) <= weapon.range && noticeable(w, t) && canAim(weapon, t);
+    const ax = at.x, ay = at.y, range = weapon.range, range2 = range * range;
+    const ok = (t: Unit): boolean => {
+      if (t.dead || t.safe || t.team === b.team || (t.thrall !== null && !t.thrall.struck) || spared(b.team, t)) return false;
+      const dx = t.x - ax, dy = t.y - ay;
+      return dx * dx + dy * dy <= range2 && noticeable(w, t) && canAim(weapon, t);
+    };
     let target = b.target ? w.byId.get(b.target) : undefined;
     if (!target || !ok(target) || !looksArmed(target)) {
       target = undefined;
       let best = Infinity;
-      for (const t of w.units) {
-        if (!ok(t)) continue;
-        const score = dist(t, at) + (looksArmed(t) ? 0 : 100);
+      const foes = hostilesOf(w, b.team);
+      for (let i = 0; i < foes.length; i++) {
+        const t = foes[i];
+        if (t.dead || t.safe || (t.thrall !== null && !t.thrall.struck) || spared(b.team, t)) continue;
+        const dx = t.x - ax, dy = t.y - ay;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > range2 || !noticeable(w, t) || !canAim(weapon, t)) continue;
+        const score = Math.sqrt(d2) + (looksArmed(t) ? 0 : 100);
         if (score < best) { best = score; target = t; }
       }
     }

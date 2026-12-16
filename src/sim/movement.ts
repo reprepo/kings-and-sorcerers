@@ -2,8 +2,8 @@
 // oikea maasto vaikuttaa vain siihen, mihin se oikeasti mahtuu.
 import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
 import { homeSpot, isHome } from './places';
-import { findPath, lineClear, openTo, searchCost } from './path';
-import { MAP_SIZE, T, TPS, idx, inMap, passable, type PlayerId, type Vec } from './types';
+import { OPEN, findPath, lineClear, openTo, searchCost } from './path';
+import { MAP_SIZE, T, TPS, idx, passable, type PlayerId, type Vec } from './types';
 import { STATS, isChief, layerOf, trustsMap, wayOf } from './units';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
@@ -19,23 +19,73 @@ const COHESION_MAX2 = COHESION_MAX * COHESION_MAX;
 const WAIT_SLOW = 1.5;     // etumatka ruutuina, jonka jälkeen nopeampi alkaa hidastaa
 const WAIT_STOP = 3.5;     // etumatka ruutuina, jossa nopeampi pysähtyy odottamaan hitaampia
 
-interface MarchMember { u: Unit; speed: number; prog: number }
 interface MarchCohort {
   minSpeed: number;
   minProg: number;
   minX: number; maxX: number;
   minY: number; maxY: number;
-  members: MarchMember[];
+  count: number;
+  xs: Float64Array;
+  ys: Float64Array;
+  speeds: Float64Array;
+  progs: Float64Array;
 }
 let marchWorld: World | null = null;
 let marchTick = -1;
 const marchInfo = new Map<string, MarchCohort>();
+const marchPool: MarchCohort[] = [];
+let marchPoolUsed = 0;
+let marchProgArr = new Float64Array(1024);
+let marchProgTick = new Int32Array(1024);
+let marchProgStamp = 0;
+const marchProgOverflow = new Map<number, number>();
+let marchWaiting = false;
+
+function allocCohort(): MarchCohort {
+  if (marchPoolUsed < marchPool.length) {
+    const c = marchPool[marchPoolUsed++];
+    c.count = 0;
+    return c;
+  }
+  const c: MarchCohort = {
+    minSpeed: Infinity, minProg: Infinity,
+    minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity,
+    count: 0,
+    xs: new Float64Array(64),
+    ys: new Float64Array(64),
+    speeds: new Float64Array(64),
+    progs: new Float64Array(64),
+  };
+  marchPool.push(c);
+  marchPoolUsed++;
+  return c;
+}
+
+function pushCohortMember(c: MarchCohort, x: number, y: number, speed: number, prog: number): void {
+  const n = c.count;
+  if (n >= c.xs.length) {
+    const cap = c.xs.length * 2;
+    const xs = new Float64Array(cap), ys = new Float64Array(cap), sp = new Float64Array(cap), pr = new Float64Array(cap);
+    xs.set(c.xs); ys.set(c.ys); sp.set(c.speeds); pr.set(c.progs);
+    c.xs = xs; c.ys = ys; c.speeds = sp; c.progs = pr;
+  }
+  c.xs[n] = x; c.ys[n] = y; c.speeds[n] = speed; c.progs[n] = prog;
+  c.count = n + 1;
+}
 
 /** Jäljellä oleva murtoviivan pituus pisteestä from pisteiden points[leg..last] kautta. */
 export function remainingDist(from: Vec, points: readonly Vec[], leg: number): number {
-  if (leg >= points.length) return 0;
-  let sum = dist(from, points[leg]!);
-  for (let i = leg; i + 1 < points.length; i++) sum += dist(points[i]!, points[i + 1]!);
+  const len = points.length;
+  if (leg >= len) return 0;
+  let p = points[leg]!;
+  let dx = from.x - p.x, dy = from.y - p.y;
+  let sum = Math.sqrt(dx * dx + dy * dy);
+  for (let i = leg; i + 1 < len; i++) {
+    const q = points[i + 1]!;
+    dx = p.x - q.x; dy = p.y - q.y;
+    sum += Math.sqrt(dx * dx + dy * dy);
+    p = q;
+  }
   return sum;
 }
 
@@ -44,21 +94,38 @@ function getMarchInfo(w: World): Map<string, MarchCohort> {
   marchWorld = w;
   marchTick = w.tick;
   marchInfo.clear();
-  for (let i = 0; i < w.units.length; i++) {
-    const o = w.units[i]!;
+  marchPoolUsed = 0;
+  marchProgStamp++;
+  if (marchProgStamp === 0x7fffffff) { marchProgTick.fill(0); marchProgStamp = 1; }
+  marchProgOverflow.clear();
+  const units = w.units;
+  for (let i = 0; i < units.length; i++) {
+    const o = units[i]!;
     const a = o.active;
     if (o.dead || !a || a.march === undefined || a.onsite || a.home || a.arrivedAt > 0) continue;
     if (o.target !== 0 || o.siege !== 0 || o.rooted || o.stuck >= 2) continue;
     const speed = effectiveSpeed(w, o);
     const rem = remainingDist(o, a.points, a.leg);
     const prog = (a.startRem ?? rem) - rem;
+    if (o.id < marchProgArr.length) {
+      marchProgArr[o.id] = prog;
+      marchProgTick[o.id] = marchProgStamp;
+    } else if (o.id < 8192) {
+      const cap = Math.max(o.id + 256, marchProgArr.length * 2);
+      const na = new Float64Array(cap), nt = new Int32Array(cap);
+      na.set(marchProgArr); nt.set(marchProgTick);
+      marchProgArr = na; marchProgTick = nt;
+      marchProgArr[o.id] = prog;
+      marchProgTick[o.id] = marchProgStamp;
+    } else {
+      marchProgOverflow.set(o.id, prog);
+    }
     let c = marchInfo.get(a.march);
     if (!c) {
-      c = {
-        minSpeed: speed, minProg: prog,
-        minX: o.x, maxX: o.x, minY: o.y, maxY: o.y,
-        members: [{ u: o, speed, prog }],
-      };
+      c = allocCohort();
+      c.minSpeed = speed; c.minProg = prog;
+      c.minX = o.x; c.maxX = o.x; c.minY = o.y; c.maxY = o.y;
+      pushCohortMember(c, o.x, o.y, speed, prog);
       marchInfo.set(a.march, c);
     } else {
       if (speed < c.minSpeed) c.minSpeed = speed;
@@ -67,21 +134,22 @@ function getMarchInfo(w: World): Map<string, MarchCohort> {
       if (o.x > c.maxX) c.maxX = o.x;
       if (o.y < c.minY) c.minY = o.y;
       if (o.y > c.maxY) c.maxY = o.y;
-      c.members.push({ u: o, speed, prog });
+      pushCohortMember(c, o.x, o.y, speed, prog);
     }
   }
   return marchInfo;
 }
 
-/** Palauttaa yksikön marssivauhdin: sovittaa nopeuden ryhmän hitaimpaan ja odottaa jäljessä olevia. */
-function marchPace(w: World, u: Unit, baseSpeed: number): { speed: number; waiting: boolean } {
+/** Palauttaa yksikön marssivauhdin (ja asettaa marchWaiting): sovittaa nopeuden ryhmän hitaimpaan ja odottaa jäljessä olevia. */
+function marchPace(w: World, u: Unit, baseSpeed: number): number {
+  marchWaiting = false;
   const a = u.active;
   if (!a || a.march === undefined || a.onsite || a.home || a.arrivedAt > 0 || u.goal !== a.points[a.leg]) {
-    return { speed: baseSpeed, waiting: false };
+    return baseSpeed;
   }
-  if (u.stuck >= 2) return { speed: baseSpeed, waiting: false };
+  if (u.stuck >= 2) return baseSpeed;
   const c = getMarchInfo(w).get(a.march);
-  if (!c || c.members.length <= 1) return { speed: baseSpeed, waiting: false };
+  if (!c || c.count <= 1) return baseSpeed;
 
   let minSpeed = c.minSpeed;
   let minProg = c.minProg;
@@ -90,27 +158,42 @@ function marchPace(w: World, u: Unit, baseSpeed: number): { speed: number; waiti
     minSpeed = Infinity;
     minProg = Infinity;
     let count = 0;
-    for (let i = 0; i < c.members.length; i++) {
-      const m = c.members[i]!;
-      const dx = m.u.x - u.x, dy = m.u.y - u.y;
-      if (dx * dx + dy * dy > COHESION_MAX2) continue;
+    const ux = u.x, uy = u.y;
+    const xs = c.xs, ys = c.ys, speeds = c.speeds, progs = c.progs, n = c.count;
+    for (let i = 0; i < n; i++) {
+      const dx = xs[i] - ux;
+      if (dx > COHESION_MAX || dx < -COHESION_MAX) continue;
+      const dy = ys[i] - uy;
+      if (dy > COHESION_MAX || dy < -COHESION_MAX || dx * dx + dy * dy > COHESION_MAX2) continue;
       count++;
-      if (m.speed < minSpeed) minSpeed = m.speed;
-      if (m.prog < minProg) minProg = m.prog;
+      const s = speeds[i];
+      if (s < minSpeed) minSpeed = s;
+      const pr = progs[i];
+      if (pr < minProg) minProg = pr;
     }
-    if (count <= 1) return { speed: baseSpeed, waiting: false };
+    if (count <= 1) return baseSpeed;
   }
 
-  const pace = Math.min(baseSpeed, minSpeed);
-  const rem = remainingDist(u, a.points, a.leg);
-  const prog = (a.startRem ?? rem) - rem;
+  const pace = baseSpeed < minSpeed ? baseSpeed : minSpeed;
+  let prog: number;
+  if (u.id < marchProgArr.length && marchProgTick[u.id] === marchProgStamp) {
+    prog = marchProgArr[u.id];
+  } else {
+    const ov = marchProgOverflow.get(u.id);
+    if (ov !== undefined) prog = ov;
+    else {
+      const rem = remainingDist(u, a.points, a.leg);
+      prog = (a.startRem ?? rem) - rem;
+    }
+  }
   const lead = prog - minProg;
-  if (lead >= WAIT_STOP) return { speed: 0, waiting: true };
+  if (lead >= WAIT_STOP) { marchWaiting = true; return 0; }
   if (lead > WAIT_SLOW) {
     const factor = 1 - (lead - WAIT_SLOW) / (WAIT_STOP - WAIT_SLOW);
-    return { speed: pace * factor, waiting: true };
+    marchWaiting = true;
+    return pace * factor;
   }
-  return { speed: pace, waiting: false };
+  return pace;
 }
 let planMap = new Uint8Array(MAP_SIZE * MAP_SIZE);
 function ensurePlanMap(n2: number): Uint8Array {
@@ -172,10 +255,15 @@ function cutPath(u: Unit, at: number): void {
 
 /** Kartta, jonka mukaan yksikkö suunnittelee reittinsä. Tulos on voimassa vain seuraavaan kutsuun asti. */
 export function believedMap(w: World, u: Unit): Uint8Array {
-  if (!trusting(w, u)) return u.nav;
+  if (!trusting(w, u) || u.claimed === u.nav) return u.nav;
   // Kartan väite kuljettavasta ruudusta pitää, vaikka silmät sanoisivat muuta: muuten joukko kiertäisi itse.
   const n2 = w.mapSize * w.mapSize, map = ensurePlanMap(n2);
-  for (let i = 0; i < n2; i++) map[i] = passable(u.claimed[i]) && u.claimed[i] !== T.ICE && u.nav[i] !== T.BUILDING ? u.claimed[i] : u.nav[i];
+  const claimed = u.claimed, nav = u.nav;
+  const GRASS = T.GRASS, BRIDGE = T.BRIDGE, BLD = T.BUILDING;
+  for (let i = 0; i < n2; i++) {
+    const c = claimed[i], n = nav[i];
+    map[i] = (c === GRASS || c === BRIDGE) && n !== BLD ? c : n;
+  }
   return map;
 }
 
@@ -249,11 +337,18 @@ function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array, mud: Uint8Array
   }
 }
 
+const aimCand: Vec = { x: 0, y: 0 };
+
 /** Tähtää kauimpaan polun kohtaan, johon on esteetön linja. */
 function updateAim(w: World, u: Unit): void {
   const way = wayOf(u), N = w.mapSize;
-  while (u.pathI < u.path.length && dist(u, centre(u.path[u.pathI], N)) < 0.45) u.pathI++;
-  const n = u.path.length;
+  const path = u.path, n = path.length;
+  while (u.pathI < n) {
+    const t = path[u.pathI];
+    const dx = u.x - ((t % N) + 0.5), dy = u.y - (Math.floor(t / N) + 0.5);
+    if (dx * dx + dy * dy >= 0.45 * 0.45) break;
+    u.pathI++;
+  }
   if (u.pathI >= n) {
     u.aim = !u.cut && !u.partial ? u.goal : null;
     return;
@@ -265,12 +360,14 @@ function updateAim(w: World, u: Unit): void {
   const goalTile = tileOf(u.goal!, N);
   if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way, !iceFine && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = Math.min(n - 1, u.pathI + LOOK_AHEAD); i > u.pathI; i--) {
-    const t = u.path[i], c = centre(t, N);
+    const t = path[i];
+    aimCand.x = (t % N) + 0.5;
+    aimCand.y = Math.floor(t / N) + 0.5;
     const avoid = !iceFine && u.nav[t] !== T.ICE;
     const avoidMud = !onMud && mud && mud[t] === 0 ? mud : null;
-    if (lineClear(u.nav, u, c, way, avoid, avoidMud)) { u.pathI = i; u.aim = c; return; }
+    if (lineClear(u.nav, u, aimCand, way, avoid, avoidMud)) { u.pathI = i; u.aim = { x: aimCand.x, y: aimCand.y }; return; }
   }
-  const next = centre(u.path[u.pathI], N);
+  const next = centre(path[u.pathI], N);
   if (dist(u, next) > 2.5 && !lineClear(u.nav, u, next, way)) { plan(w, u, u.goal!); if (u.pathI < u.path.length) u.aim = centre(u.path[u.pathI], N); return; }
   u.aim = next;
 }
@@ -284,7 +381,8 @@ export function follow(w: World, u: Unit): boolean {
   const atEnd = u.aim === u.goal || u.pathI >= u.path.length - 1;
   if (atEnd && d < 0.2) return true;
   const baseSpeed = effectiveSpeed(w, u);
-  const { speed, waiting } = marchPace(w, u, baseSpeed);
+  const speed = marchPace(w, u, baseSpeed);
+  const waiting = marchWaiting;
   steer(w, u, u.aim, speed);
 
   if ((w.tick + u.id) % STUCK_CHECK === 0) {
@@ -409,34 +507,118 @@ export function holdPost(w: World, u: Unit): void {
   if (follow(w, u)) { halt(u); u.post = vec(u); }
 }
 
-/** Mahtuuko yksikkö oikeasti pisteeseen. avoidIce = ruuhkatyöntö ei saa työntää siltaa/rantaa pitkin kulkevaa sulavalle jäälle. */
-function free(w: World, u: Unit, x: number, y: number, avoidIce = false): boolean {
-  const N = w.mapSize, tx = Math.floor(x), ty = Math.floor(y);
-  if (!inMap(tx, ty, N)) return false;
-  const cell = w.ground[u.team][idx(tx, ty, N)];
-  return openTo(wayOf(u), cell) && (!avoidIce || cell !== T.ICE);
+function shift(w: World, u: Unit, dx: number, dy: number, avoidIce = false): void {
+  const N = w.mapSize, ground = w.ground[u.team], open = OPEN[wayOf(u)];
+  const ux = u.x, uy = u.y;
+  const nx = ux + dx, ny = uy + dy;
+  const tx0 = Math.floor(ux), ty0 = Math.floor(uy);
+  const tx1 = Math.floor(nx), ty1 = Math.floor(ny);
+  const ICE = T.ICE;
+  let xOk = false;
+  if (tx1 >= 0 && tx1 < N && ty0 >= 0 && ty0 < N) {
+    const c = ground[ty0 * N + tx1];
+    xOk = open[c] === 1 && (!avoidIce || c !== ICE);
+  }
+  let yOk = false;
+  if (tx0 >= 0 && tx0 < N && ty1 >= 0 && ty1 < N) {
+    const c = ground[ty1 * N + tx0];
+    yOk = open[c] === 1 && (!avoidIce || c !== ICE);
+  }
+  // Vinottain ei pujahdeta kahden kulmittaisen esteen välistä.
+  if (xOk || yOk) {
+    if (tx1 >= 0 && tx1 < N && ty1 >= 0 && ty1 < N) {
+      const c = ground[ty1 * N + tx1];
+      if (open[c] === 1 && (!avoidIce || c !== ICE)) { u.x = nx; u.y = ny; return; }
+    }
+    if (xOk) u.x = nx;
+    else u.y = ny;
+  }
 }
 
-function shift(w: World, u: Unit, dx: number, dy: number, avoidIce = false): void {
-  const xOk = free(w, u, u.x + dx, u.y, avoidIce), yOk = free(w, u, u.x, u.y + dy, avoidIce);
-  // Vinottain ei pujahdeta kahden kulmittaisen esteen välistä.
-  if ((xOk || yOk) && free(w, u, u.x + dx, u.y + dy, avoidIce)) { u.x += dx; u.y += dy; }
-  else if (xOk) u.x += dx;
-  else if (yOk) u.y += dy;
-}
+const PUSH_PAD = BODY + 0.35; // riittää kattamaan saman askeleen sisäiset työnnöt
+let pushHead = new Int32Array(MAP_SIZE * MAP_SIZE).fill(-1);
+let pushDirty = new Int32Array(512);
+let pushNext = new Int32Array(256);
+let pushCand = new Int32Array(64);
+let pushLayer = new Uint8Array(256);
+const pushUnits: Unit[] = [];
 
 /** Siirtää yksiköt tämän askeleen verran ja työntää päällekkäiset erilleen. */
 export function moveAll(w: World): void {
-  for (const u of w.units) if (u.vx !== 0 || u.vy !== 0) shift(w, u, u.vx, u.vy);
-  const units = w.units.filter((u) => solid(w, u));
+  const all = w.units;
+  pushUnits.length = 0;
+  for (let i = 0; i < all.length; i++) {
+    const u = all[i];
+    if (u.vx !== 0 || u.vy !== 0) shift(w, u, u.vx, u.vy);
+    if (solid(w, u)) pushUnits.push(u);
+  }
+  const count = pushUnits.length;
+  if (count <= 1) return;
   const N = w.mapSize, iceOn = iceRisky(w), night = w.climate.isNight;
-  for (let i = 0; i < units.length; i++) {
-    const a = units[i];
+
+  const cells = N * N;
+  if (cells > pushHead.length) pushHead = new Int32Array(cells).fill(-1);
+  if (count > pushNext.length) pushNext = new Int32Array(Math.max(count, pushNext.length * 2));
+  if (count > pushDirty.length) pushDirty = new Int32Array(Math.max(count, pushDirty.length * 2));
+  if (count > pushLayer.length) pushLayer = new Uint8Array(Math.max(count, pushLayer.length * 2));
+
+  // Rakennetaan ruutuhajautus (1 ruutu/solu) käänteisessä järjestyksessä ja kirjataan vain käytetyt solut.
+  let dirtyLen = 0;
+  for (let i = count - 1; i >= 0; i--) {
+    const u = pushUnits[i];
+    const ly = layerOf(u);
+    pushLayer[i] = ly === 'ground' ? 0 : ly === 'air' ? 1 : 2;
+    let cx = Math.floor(u.x), cy = Math.floor(u.y);
+    if (cx < 0) cx = 0; else if (cx >= N) cx = N - 1;
+    if (cy < 0) cy = 0; else if (cy >= N) cy = N - 1;
+    const ci = cy * N + cx;
+    const prev = pushHead[ci];
+    if (prev === -1) pushDirty[dirtyLen++] = ci;
+    pushNext[i] = prev;
+    pushHead[ci] = i;
+  }
+
+  for (let i = 0; i < count; i++) {
+    const a = pushUnits[i];
+    const ax = a.x, ay = a.y;
     const avoidA = iceOn && w.ground[a.team][tileOf(a, N)] !== T.ICE;
-    for (let j = i + 1; j < units.length; j++) {
-      const b = units[j];
+    const layerA = pushLayer[i];
+    let cx = Math.floor(ax), cy = Math.floor(ay);
+    if (cx < 0) cx = 0; else if (cx >= N) cx = N - 1;
+    if (cy < 0) cy = 0; else if (cy >= N) cy = N - 1;
+    const x0 = cx > 0 ? cx - 1 : 0, x1 = cx + 1 < N ? cx + 1 : N - 1;
+    const y0 = cy > 0 ? cy - 1 : 0, y1 = cy + 1 < N ? cy + 1 : N - 1;
+    let candLen = 0;
+    for (let gy = y0; gy <= y1; gy++) {
+      const row = gy * N;
+      for (let gx = x0; gx <= x1; gx++) {
+        for (let j = pushHead[row + gx]; j !== -1; j = pushNext[j]) {
+          if (j <= i || pushLayer[j] !== layerA) continue;
+          const b = pushUnits[j];
+          const dx0 = b.x - ax, dy0 = b.y - ay;
+          if (dx0 > PUSH_PAD || dx0 < -PUSH_PAD || dy0 > PUSH_PAD || dy0 < -PUSH_PAD) continue;
+          if (candLen >= pushCand.length) {
+            const next = new Int32Array(pushCand.length * 2);
+            next.set(pushCand);
+            pushCand = next;
+          }
+          pushCand[candLen++] = j;
+        }
+      }
+    }
+    if (candLen > 1) {
+      // Säilytetään täsmälleen sama parijärjestys (nouseva j) kuin kaksoissilmukassa.
+      for (let k = 1; k < candLen; k++) {
+        const v = pushCand[k];
+        let p = k - 1;
+        while (p >= 0 && pushCand[p] > v) { pushCand[p + 1] = pushCand[p]; p--; }
+        pushCand[p + 1] = v;
+      }
+    }
+    for (let k = 0; k < candLen; k++) {
+      const b = pushUnits[pushCand[k]];
       let dx = b.x - a.x, dy = b.y - a.y;
-      if (dx > BODY || dx < -BODY || dy > BODY || dy < -BODY || layerOf(a) !== layerOf(b)) continue;
+      if (dx > BODY || dx < -BODY || dy > BODY || dy < -BODY) continue;
       let d = Math.sqrt(dx * dx + dy * dy);
       if (d >= BODY || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b) || (night && (a.kind === 'spy' || b.kind === 'spy'))))) continue; // näkymätön ei saa paljastua tönimisestä
       if (d < 0.01) { dx = (a.id % 2 ? 0.01 : -0.01); dy = ((b.id % 3) - 1) * 0.01; d = Math.sqrt(dx * dx + dy * dy); }
@@ -447,6 +629,7 @@ export function moveAll(w: World): void {
       if (wb) shift(w, b, dx * push * wb, dy * push * wb, iceOn && w.ground[b.team][tileOf(b, N)] !== T.ICE);
     }
   }
+  for (let i = 0; i < dirtyLen; i++) pushHead[pushDirty[i]] = -1;
 }
 
 /** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. */

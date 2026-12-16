@@ -244,8 +244,19 @@ function chop(w: World, tile: number): void {
 // ---- Pako ----
 
 /** Onko lähellä aseistettu vihollinen, jonka oma puoli näkee. */
-const threat = (w: World, u: Unit, at: Vec, r: number): boolean => w.units.some((o) =>
-  hostile(u.team, o) && Math.abs(o.x - at.x) <= r && dist(o, at) <= r && !o.burrowed && looksArmed(o) && noticeable(w, o) && (at === u || inSight(w, u, o)));
+function threat(w: World, u: Unit, at: Vec, r: number): boolean {
+  const all = w.units, team = u.team, r2 = r * r, ax = at.x, ay = at.y;
+  for (let i = 0; i < all.length; i++) {
+    const o = all[i];
+    if (o.team === team || o.dead || o.safe || o.burrowed || (o.thrall !== null && !o.thrall.struck)) continue;
+    const dx = o.x - ax;
+    if (dx > r || dx < -r) continue;
+    const dy = o.y - ay;
+    if (dy > r || dy < -r || dx * dx + dy * dy > r2) continue;
+    if (looksArmed(o) && noticeable(w, o) && (at === u || inSight(w, u, o))) return true;
+  }
+  return false;
+}
 const inSight = (w: World, u: Unit, o: Unit): boolean =>
   w.buildings.some((b) => b.owner === u.owner && b.done && dist(o, centreOf(b)) <= buildingLight(w, b.kind)) || w.units.some((f) => f.team === u.team && dist(f, o) <= unitSight(w, f.kind));
 const workplace = (w: World, u: Unit): Vec => (u.build ? centreOf(siteRect(u.build)) : u.gather ? centreOf(resourceRect(w, u.gather)) : u.post);
