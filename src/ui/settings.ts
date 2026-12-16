@@ -59,6 +59,8 @@ export interface Settings {
   startSeason: Season;
   startNight: boolean;
   climatePace: ClimatePace;
+  /** Siirrytäänkö koko näyttöön, kun ottelu alkaa. */
+  autoFullscreen: boolean;
 }
 const KEY = 'peli.asetukset';
 
@@ -71,7 +73,7 @@ export function parseSettings(raw: string | null): Settings {
     seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '',
     musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
     language: DEFAULT_LANG, seasons: true, dayNight: true,
-    startSeason: 'summer', startNight: false, climatePace: 'normal',
+    startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true,
   };
   if (!raw) return out;
   try {
@@ -91,6 +93,7 @@ export function parseSettings(raw: string | null): Settings {
     if (SEASON_LIST.includes(o?.startSeason as Season)) out.startSeason = o!.startSeason!;
     if (typeof o?.startNight === 'boolean') out.startNight = o.startNight;
     if (CLIMATE_PACE_LIST.includes(o?.climatePace as ClimatePace)) out.climatePace = o!.climatePace!;
+    if (typeof o?.autoFullscreen === 'boolean') out.autoFullscreen = o.autoFullscreen;
   } catch { /* oletukset */ }
   return out;
 }

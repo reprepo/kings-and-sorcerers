@@ -7,6 +7,7 @@ import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase
 import { Renderer } from '../render/renderer';
 import { createGame, createMatch, createTutorial } from '../sim/game';
 import { MAP_SIZES, type ClimatePace, type Faction, type Game, type MapSizeKey, type Season } from '../sim/types';
+import { autoFullscreen, cancelAutoFullscreen } from './fullscreen';
 import { OnlineMenu } from './lobby';
 import { randomSeed } from './logic';
 import { Match } from './match';
@@ -61,12 +62,15 @@ export class App {
     };
     this.menu = new StartMenu(this.settings, {
       onchange: save,
-      onstart: (seed) => void this.start(
-        seed, this.settings.faction, this.settings.opponent, this.settings.mapSize,
-        this.settings.seasons, this.settings.dayNight,
-        this.settings.startSeason, this.settings.startNight, this.settings.climatePace,
-      ),
-      ontutorial: () => void this.startTutorial(),
+      onstart: (seed) => {
+        this.maybeFullscreen();
+        void this.start(
+          seed, this.settings.faction, this.settings.opponent, this.settings.mapSize,
+          this.settings.seasons, this.settings.dayNight,
+          this.settings.startSeason, this.settings.startNight, this.settings.climatePace,
+        );
+      },
+      ontutorial: () => { this.maybeFullscreen(); void this.startTutorial(); },
       ononline: () => this.openOnline(''),
       onNextScene: () => this.showcase.next(),
       onViewChange: (open) => this.showcase.setFraming(open ? 'center' : 'menu'),
@@ -178,8 +182,14 @@ export class App {
   }
   private close(): void { this.match?.destroy(); this.match = null; }
 
+  /** Ottelun alkaessa koko näyttöön, ellei sitä ole asetuksista otettu pois. */
+  private maybeFullscreen(): void {
+    if (this.settings.autoFullscreen) autoFullscreen();
+  }
+
   // ---- Verkkopeli ----
   private openOnline(code: string): void {
+    cancelAutoFullscreen();
     this.close();
     this.menu.showMain();
     this.menu.el.hidden = true;
@@ -202,6 +212,7 @@ export class App {
     try {
       const renderer = await this.renderer;
       if (this.shown !== game) return; // huoneesta ehdittiin poistua
+      this.maybeFullscreen();
       this.showcase.stop();
       this.close();
       this.show(new Match('', game.view().faction, game.speed, renderer, this.host, {
@@ -247,6 +258,7 @@ export class App {
   }
 
   private quit(): void {
+    cancelAutoFullscreen();
     this.close();
     this.audio.setPaused(false);
     this.online.el.hidden = true;
