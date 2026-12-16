@@ -333,15 +333,27 @@ describe('M.O.L.E', () => {
 });
 
 describe('uudet joukot ja kartta', () => {
-  it('taistelujoukot pysähtyvät väärälle sillalle, vakooja ja flying wagon eivät', () => {
-    for (const [kind, stops] of [['cavalry', true], ['catapult', true], ['giant', true], ['mole', true], ['minicommander', true], ['spy', false], ['flyingWagon', false]] as const) {
+  it('komentaja pysähtyy väärälle sillalle, muut taistelujoukot palaavat kotiin, vakooja ja flying wagon eivät pysähdy', () => {
+    for (const [kind, outcome] of [
+      ['cavalry', 'home'], ['catapult', 'home'], ['giant', 'home'], ['mole', 'home'],
+      ['minicommander', 'blocked'], ['spy', 'cross'], ['flyingWagon', 'cross'],
+    ] as const) {
       const a = arena('true', river, (c) => { for (let x = 40; x < 44; x++) c[idx(x, 15)] = c[idx(x, 16)] = T.BRIDGE; });
       const u: Unit = a.put(0, kind, 26.5, 15.5);
       near(a, 24.5, 13.5);
       a.command({ unitIds: [u.id], points: [p(48.5, 15.5)], returnHome: false });
       a.until(() => !u.active, 4000);
-      expect(u.blocked, kind).toBe(stops);
-      expect(u.x > 45, kind).toBe(!stops);
+      if (outcome === 'blocked') {
+        expect(u.blocked, kind).toBe(true);
+        expect(u.x, kind).toBeLessThan(45);
+      } else if (outcome === 'home') {
+        expect(u.blocked, kind).toBe(false);
+        expect(u.x, kind).toBeLessThan(45);
+        expect(gap(u, a.me.base), kind).toBeLessThan(7);
+      } else {
+        expect(u.blocked, kind).toBe(false);
+        expect(u.x, kind).toBeGreaterThan(45);
+      }
     }
   });
 

@@ -253,7 +253,7 @@ function deliver(w: World, t: Unit, c: Courier): Report {
     forgeryOf(w, c)!.delivered = true;
   } else receiveOrder(w, t, c.order);
   return {
-    unitId: t.id, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(told),
+    unitId: t.id, kind: t.kind, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(told),
     stance: told.stance, fight: told.fight, returnHome: told.returnHome, burrowed: t.burrowed, job: jobOf(told), carrying: t.carrying,
     followId: told.followId,
     mana: t.mana, veilUntil: told.veilUntil, cloakUntil: told.cloakUntil, looks: t.looks,

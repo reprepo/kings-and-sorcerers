@@ -414,6 +414,7 @@ export type LogMsg =
   | { k: 'kingFellSpectateAlly' }
   | { k: 'kingFellEliminated' }
   | { k: 'unitLost'; kind: UnitKind; machine: boolean }
+  | { k: 'unitPresumedDead'; kind: UnitKind; machine: boolean }
   | { k: 'pathBlocked'; who: 'commander' | 'minicommander' | 'unit' }
   | { k: 'controlEnded' }
   | { k: 'sketchReturned'; kind: UnitKind; newMarks: number }
@@ -517,6 +518,12 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
       return fi
         ? `${name} ${m.machine ? 'tuhoutui' : 'kaatui'}.`
         : `${name} was ${m.machine ? 'destroyed' : 'slain'}.`;
+    }
+    case 'unitPresumedDead': {
+      const name = cap(unitName(m.kind, false, lang));
+      return fi
+        ? `${name} oletetaan ${m.machine ? 'tuhoutuneeksi' : 'kuolleeksi'}.`
+        : `${name} is presumed ${m.machine ? 'destroyed' : 'dead'}.`;
     }
     case 'pathBlocked':
       if (fi) {

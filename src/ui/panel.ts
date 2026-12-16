@@ -125,7 +125,10 @@ export class Panel {
     class: 'merkki vanha',
     title: tr('Unit is far away. You only see its last known position and health. Orders go by messenger.', 'Joukko on kaukana. Näet vain paikan ja kunnon, jotka viimeksi tiedettiin. Käskyn vie viestinviejä.'),
   });
-  private missing = h('span', { class: 'merkki kateissa', title: tr('The messenger could not find the unit.', 'Viestinviejä ei löytänyt joukkoa.') });
+  private missing = h('span', {
+    class: 'merkki kateissa',
+    title: tr('The unit has not returned in time or could not be found.', 'Joukko ei ole palannut arvioidussa ajassa tai sitä ei löytynyt.'),
+  });
   private state = h('p', { class: 'tila' });
   private soloHp = h('span', { class: 'kunto' });
   private soloFill = h('b');

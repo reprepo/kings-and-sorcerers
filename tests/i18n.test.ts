@@ -244,6 +244,10 @@ describe('simulaation lokit ja väärennösten paljastus molemmilla kielillä', 
     expect(formatLogMsg({ k: 'buildingDone', what: 'futuristicTech' }, 'fi')).toBe('Technologia futuristica valmistui.');
     expect(formatLogMsg({ k: 'mindControlDecoy' }, 'en')).toBe('Mind control failed: target is a decoy.');
     expect(formatLogMsg({ k: 'mindControlDecoy' }, 'fi')).toBe('Mielenhallinta ei tehonnut: kohde on valejoukko.');
+    expect(formatLogMsg({ k: 'unitPresumedDead', kind: 'swordsman', machine: false }, 'en')).toBe('Swordsman is presumed dead.');
+    expect(formatLogMsg({ k: 'unitPresumedDead', kind: 'swordsman', machine: false }, 'fi')).toBe('Miekkamies oletetaan kuolleeksi.');
+    expect(formatLogMsg({ k: 'unitPresumedDead', kind: 'catapult', machine: true }, 'en')).toBe('Catapult is presumed destroyed.');
+    expect(formatLogMsg({ k: 'unitPresumedDead', kind: 'catapult', machine: true }, 'fi')).toBe('Katapultti oletetaan tuhoutuneeksi.');
     expect(formatLieMsg({
       k: 'forgerySketch', time: '1:20', by: 'me', owner: 'foe', kind: 'scout',
       addedUnits: [['sorcerer', 2]], addedHouses: [['manaFountain', 1]], goneUnits: [], goneHouses: [], painted: [[T.BRIDGE, 3]], delivered: true,

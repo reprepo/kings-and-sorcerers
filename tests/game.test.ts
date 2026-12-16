@@ -122,8 +122,9 @@ describe('näkymä ei vuoda totuutta', () => {
       expect(v.lights.length).toBeLessThanOrEqual(v.own.filter((o) => o.live).length + v.buildings.filter((b) => b.progress === 1).length);
       for (const o of v.own) {
         const home = (slack: number): boolean => v.buildings.some((b) => b.progress === 1 && gap(o, { x: b.x + 1.5, y: b.y + 1.5 }) <= 11 + slack);
-        // Valossa seisova on aina oikea joukko, ja yhteys katkeaa vasta vähän reunan ulkopuolella.
-        if (lit(o) && !o.missing) expect(o.live).toBe(true);
+        // Valossa seisova elävä oma joukko on aina reaaliajassa, ja yhteys katkeaa vasta vähän reunan ulkopuolella.
+        const real = w.byId.get(o.id);
+        if (real && !real.dead && lit(real)) expect(o.live).toBe(true);
         if (o.live) expect(gap(o, v.commander) <= COMMAND_RADIUS + 0.5 || home(0.5) || v.lights.some((l) => gap(l, o) <= l.r + 0.5)).toBe(true);
         expect(o.live).toBe(o.seenAt === v.tick);
         const was = prev.own.find((p) => p.id === o.id);
