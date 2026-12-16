@@ -552,7 +552,7 @@ export class TutorialDirector {
     // Vaihe 16 (index 16): Vuodenajat ja yö — talven jäätyminen + yö
     if (this.step === 16 && !this.climateEntered) {
       this.climateEntered = true;
-      setTutorialClimate(w, 'winter', true, { solidIce: true, announce: true });
+      setTutorialClimate(w, 'winter', true, { announce: true });
       // Paljastetaan pohjoisen jääylitys kartalle, jotta pelaaja näkee jäätyneen joen heti
       if (p0.belief) {
         drawDisc(p0.belief.chart, w.ground[0]!, ICE_CROSSING.x, ICE_CROSSING.y, 8, w.tick);
@@ -1334,7 +1334,7 @@ export class TutorialDirector {
           this.touchedIce
             ? { at: ICE_CROSSING_EAST, radius: 5.5, key: 'step16-winter-shore' }
             : { at: ICE_CROSSING, radius: 6.5, key: 'step16-winter-ice' },
-          { canContinue: true, tipEn: 'Too many units stacked on one ice tile can crack thin ice!', tipFi: 'Liian moni joukko samalla jääruudulla voi murtaa ohuen jään!' },
+          { canContinue: true, tipEn: 'The ice holds any number of units, but it melts in Spring — get off it in time!', tipFi: 'Jää kestää kuinka monta joukkoa tahansa, mutta se sulaa keväällä — poistu siitä ajoissa!' },
         );
 
       default:

@@ -1,11 +1,10 @@
 // Kausisysteemi ja päivä–yö-järjestelmä: vuodenajat, sääjaksot, yövalaistus,
-// joen jäätyminen/kestävyys/murtuminen/sulaminen, lumijäljet ja kevään muta-alueet.
+// joen jäätyminen/sulaminen, lumijäljet ja kevään muta-alueet.
 import {
   BUILDINGS, DAY_CYCLE_TICKS, DAY_TICKS, DAY_TRANSITION_TICKS, FOG_SIGHT_MUL,
-  HIDDEN_TRACK_INTERVAL, MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL,
+  HIDDEN_TRACK_INTERVAL, ICE_PATH_COST, MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL,
   SEASON_TICKS, SNOW_MARK_TICKS, THAW_WARNING_TICKS,
 } from './data';
-import { changeTerrain } from './movement';
 import type { Way } from './path';
 import {
   COMMAND_RADIUS, T, idx, inMap,
@@ -57,7 +56,6 @@ export interface ClimateState {
   thawWarning: boolean;
   thawLeft: number;
   iceActive: boolean;
-  iceStrength: Uint8Array;
   mudActive: boolean;
   mudMask: Uint8Array;
   mudVersion: number;
@@ -104,7 +102,6 @@ export function createClimate(mapSize: number, seasonsOrOpts: boolean | ClimateO
     thawWarning: false,
     thawLeft: 0,
     iceActive: false,
-    iceStrength: new Uint8Array(n2),
     mudActive: false,
     mudMask: new Uint8Array(n2),
     mudVersion: 0,
@@ -188,6 +185,12 @@ export function inMud(w: World, u: { kind: UnitKind; burrowed: boolean; x: numbe
   return inMap(tx, ty, N) && c.mudMask[idx(tx, ty, N)] !== 0;
 }
 
+/** Jää kestää aina kaikki joukot; sitä vältetään vain sulamisvaroituksen aikana, kun se on sulamassa joukkojen alta. */
+export const iceRisky = (w: World): boolean => w.climate.iceActive && w.climate.thawWarning;
+
+/** Jään reittikustannuskerroin: talvella jää on tavallista maata, sulamisvaroituksen aikana sitä kierretään. */
+export const iceCostOf = (w: World): number => (iceRisky(w) ? ICE_PATH_COST : 1);
+
 /** Palauttaa mutamaskin reitinhaulle, jos muta hidastaa tätä kulkutapaa. */
 export function mudForWay(w: World, way: Way): Uint8Array | null {
   return w.climate.mudActive && way !== 'fly' && way !== 'dig' ? w.climate.mudMask : null;
@@ -244,14 +247,12 @@ function freezeRivers(w: World): void {
   const N = w.mapSize;
   const n2 = N * N;
   const base = w.ground[0]!;
-  c.iceStrength.fill(0);
   let frozeAny = false;
   for (let i = 0; i < n2; i++) {
     if (base[i] !== T.WATER) continue;
     const x = i % N, y = (i - x) / N;
     if (inWhirlpool(w, x, y)) continue;
     for (let t = 0; t < w.ground.length; t++) w.ground[t]![i] = T.ICE;
-    c.iceStrength[i] = w.rng.int(1, 3);
     frozeAny = true;
   }
   c.iceActive = frozeAny;
@@ -294,7 +295,6 @@ function meltAllIce(w: World): void {
   for (let i = 0; i < n2; i++) {
     if (base[i] !== T.ICE) continue;
     for (let t = 0; t < w.ground.length; t++) w.ground[t]![i] = T.WATER;
-    c.iceStrength[i] = 0;
     meltedTiles.add(i);
     meltedAny = true;
   }
@@ -818,47 +818,12 @@ function trackGapOf(kind: UnitKind): number {
   return 0.72;
 }
 
-/** Tarkistaa jään kuormituksen ja luo talviset lumijäljet ja osumamerkit (kutsutaan moveAll:n jälkeen). */
-export function stepIceAndMarks(w: World): void {
+/** Luo talviset lumijäljet ja osumamerkit (kutsutaan moveAll:n jälkeen). Jää ei murru kuorman alla. */
+export function stepSnowMarks(w: World): void {
   const c = w.climate;
   const N = w.mapSize;
   const base = w.ground[0]!;
 
-  // 1. Jään kestävyys ja murtuminen samanaikaisen kuorman alla
-  if (c.iceActive) {
-    let onIce: Map<number, Unit[]> | null = null;
-    for (let i = 0; i < w.units.length; i++) {
-      const u = w.units[i]!;
-      if (u.dead || flies(u.kind) || u.burrowed) continue;
-      const t = tileOf(u, N);
-      if (base[t] !== T.ICE) continue;
-      if (!onIce) onIce = new Map();
-      const arr = onIce.get(t);
-      if (arr) arr.push(u); else onIce.set(t, [u]);
-    }
-    if (onIce) {
-      const broken: number[] = [];
-      for (const [tile, list] of onIce) {
-        const cap = c.iceStrength[tile]!;
-        if (list.length <= cap) continue;
-        c.iceStrength[tile] = 0;
-        broken.push(tile);
-        for (const u of list) {
-          u.hp = 0;
-          u.dead = true;
-          c.drownedIds.add(u.id);
-        }
-        const x = (tile % N) + 0.5, y = Math.floor(tile / N) + 0.5;
-        c.iceBreaks.push({ tile, x, y, drowned: list.length });
-      }
-      if (broken.length > 0) {
-        // Yksittäinen avanto näkyy vain näköetäisyydeltä tai scoutin piirroksesta (ei globaalisti).
-        changeTerrain(w, broken, T.WATER, null);
-      }
-    }
-  }
-
-  // 2. Talven lumijäljet ja taistelumerkit
   if (c.season !== 'winter') return;
 
   for (let i = 0; i < w.units.length; i++) {
@@ -955,7 +920,7 @@ export function setTutorialClimate(
   w: World,
   season: Season,
   night: boolean,
-  opts: { weather?: Weather; thawWarning?: boolean; solidIce?: boolean; announce?: boolean } = {},
+  opts: { weather?: Weather; thawWarning?: boolean; announce?: boolean } = {},
 ): void {
   const c = w.climate;
   c.manual = true;
@@ -971,10 +936,6 @@ export function setTutorialClimate(
     c.thawLeft = 0;
     c.weather = opts.weather ?? 'snow';
     if (!c.iceActive) freezeRivers(w);
-    if (opts.solidIce) {
-      const base = w.ground[0]!;
-      for (let i = 0; i < base.length; i++) if (base[i] === T.ICE) c.iceStrength[i] = 3;
-    }
     if (opts.announce && prevSeason !== 'winter') announceAll(w, { k: 'seasonWinter' }, 'info');
   } else if (season === 'spring') {
     c.fogSpans = [];

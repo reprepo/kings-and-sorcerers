@@ -159,8 +159,8 @@ export function seasonTooltip(c: ClimateView): string {
   if (c.season === 'winter') {
     const snow = c.weather === 'snow' ? ` ${weatherLabel('snow')}.` : '';
     return (fi
-      ? `${name}${left} — Joki on jäässä (jää kestää 1–3 maajoukkoa kerrallaan; heikko jää voi pettää). Lumessa näkyy joukkojen jälkiä.`
-      : `${name}${left} — The river is frozen (ice holds 1–3 ground troops at once; thin ice may break). Snow shows troop tracks.`) + snow;
+      ? `${name}${left} — Joki on jäässä: maajoukot voivat kävellä sen yli. Lumessa näkyy joukkojen jälkiä.`
+      : `${name}${left} — The river is frozen: ground troops can walk across it. Snow shows troop tracks.`) + snow;
   }
   const thaw = c.thawWarning
     ? (fi

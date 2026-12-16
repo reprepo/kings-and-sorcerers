@@ -632,7 +632,7 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
     case 'seasonAutumn':
       return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. Fog and rain spells may reduce visibility.';
     case 'seasonWinter':
-      return fi ? 'Talvi alkoi. Joki on jäätynyt, mutta heikko jää voi pettää raskaiden joukkojen alla!' : 'Winter has begun. The river has frozen, but thin ice may break under heavy troops!';
+      return fi ? 'Talvi alkoi. Joki on jäätynyt, ja sen yli voi kävellä turvallisesti.' : 'Winter has begun. The river has frozen and can be crossed safely on foot.';
     case 'seasonSpring':
       return fi ? 'Kevät alkoi. Lumi sulaa ja maastoon muodostuu hidastavia muta-alueita.' : 'Spring has begun. Snow melts and slowing muddy areas appear.';
     case 'iceThawWarning':

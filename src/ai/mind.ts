@@ -152,7 +152,7 @@ function seeLand(m: Mind): void {
       landAt[i] = chart.seenAt[i];
       if (was === now) continue;
       // Vesi, jää, silta ja vuori eivät muutu: omat silmät voittavat piirroksen, ja kahden piirroksen ristiriita on epäilyttävä.
-      // Joen jäätyminen, sulaminen ja avannon synty (WATER <-> ICE) ovat kuitenkin luonnollisia eikä väärennöksiä.
+      // Joen jäätyminen ja sulaminen (WATER <-> ICE) ovat kuitenkin luonnollisia eikä väärennöksiä.
       if (!waterIceShift(was, now) && was !== T.UNKNOWN && (CROSSING(was) || CROSSING(now)) && now !== T.BUILDING && was !== T.BUILDING) {
         doubt(m, i);
         if (eyes[i]) continue;

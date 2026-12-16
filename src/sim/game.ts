@@ -7,7 +7,7 @@ import { lieEntriesOf } from './envoy';
 import { release } from './magic';
 import { createScenario, practice, type Scenario } from './scenario';
 import { createTutorialDirector, TUTORIAL_SEED } from './tutorial';
-import type { ClimateOptions } from './climate';
+import { iceRisky, type ClimateOptions } from './climate';
 import { stepScenario } from './sim';
 import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialUiEvent, type Vec } from './types';
 import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
@@ -168,7 +168,7 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       return (cached = buildView(w, activeBelief(), spec));
     },
     planRoute(unitIds: number[], points: Vec[]): Vec[] {
-      return match.over || spectating() ? [] : planRoute(b, unitIds, points, w.climate.mudActive ? w.climate.mudMask : null);
+      return match.over || spectating() ? [] : planRoute(b, unitIds, points, w.climate.mudActive ? w.climate.mudMask : null, iceRisky(w));
     },
     planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[] {
       return match.over || spectating() ? [] : planFormation(b, unitIds, line, from);

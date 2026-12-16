@@ -214,7 +214,8 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
     if ((p.x - m.home.x) * nx + (p.y - m.home.y) * ny > 0) risk[i] = Math.min(200, risk[i] + weight);
   }
   let land = m.land;
-  if (m.wasFrozen || thawWarning(m)) {
+  // Sulava jää on vettä: hyökkäys ei lähde sen yli. Talvella jää kestää kaikki, joten sitä ei kierretä.
+  if (thawWarning(m)) {
     const dry = m.land.slice();
     for (let i = 0; i < dry.length; i++) if (dry[i] === T.ICE) dry[i] = T.WATER;
     land = dry;
@@ -224,7 +225,7 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
     // Kartan mukaan perille ei pääse lainkaan: ehkä silta on pyyhitty siitä pois tai jää on ainoa reitti.
     const old = m.land.slice();
     for (const t of m.bridges) if (!m.eyes[t]) old[t] = T.BRIDGE;
-    if (m.wasFrozen || thawWarning(m)) {
+    if (thawWarning(m)) {
       for (let i = 0; i < risk.length; i++) if (old[i] === T.ICE) risk[i] = 200;
     }
     tiles = trace(explore(old, from, risk), openNear(old, to));
