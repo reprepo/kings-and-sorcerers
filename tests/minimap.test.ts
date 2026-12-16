@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CameraView } from '../src/audio/spatial';
 import { MAP_SIZES, T, type Season } from '../src/sim/types';
-import { isLitAt, minimapTileAt, minimapViewportRect, terrainColor } from '../src/ui/minimap';
+import { isLeader, isLitAt, isMainBuilding, minimapTileAt, minimapViewportRect, terrainColor } from '../src/ui/minimap';
 
 describe('minimapTileAt', () => {
   it('muuntaa kulmat ja keskikohdan oikeisiin ruutukoordinaatteihin', () => {
@@ -183,5 +183,24 @@ describe('isLitAt', () => {
     expect(isLitAt(10, 10, [])).toBe(false);
     expect(isLitAt(10, 10, [{ x: 10, y: 10, r: 0 }])).toBe(false);
     expect(isLitAt(10, 10, [{ x: 10, y: 10, r: -3 }])).toBe(false);
+  });
+});
+
+describe('pikkukartan suodatus', () => {
+  it('näyttää yksiköistä vain kuninkaan ja minikomentajat', () => {
+    expect(isLeader('commander')).toBe(true);
+    expect(isLeader('minicommander')).toBe(true);
+    for (const k of ['worker', 'scout', 'messenger', 'swordsman', 'archer', 'cavalry', 'catapult', 'sorcerer', 'decoy'] as const) {
+      expect(isLeader(k)).toBe(false);
+    }
+  });
+
+  it('tunnistaa päärakennukset (main, fortress, castle)', () => {
+    expect(isMainBuilding('main')).toBe(true);
+    expect(isMainBuilding('fortress')).toBe(true);
+    expect(isMainBuilding('castle')).toBe(true);
+    for (const k of ['barracks', 'farm', 'archerTower', 'wall', 'gate'] as const) {
+      expect(isMainBuilding(k)).toBe(false);
+    }
   });
 });

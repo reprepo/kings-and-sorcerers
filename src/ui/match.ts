@@ -204,7 +204,7 @@ export class Match {
     else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
-    this.hudBox = h('div', { class: 'hud' }, this.hud.top, this.minimap.el, this.panel.el, this.groupsBar.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
+    this.hudBox = h('div', { class: 'hud' }, h('div', { class: 'ylarivi' }, this.hud.top), this.minimap.el, this.panel.el, this.groupsBar.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
     this.el.append(this.hudBox, (this.net?.menu ?? this.pauseMenu!).el);
     // Hiirellä painettu nappi ei jää kohdistetuksi, jottei välilyönti paina sitä uudestaan.
     this.hudBox.addEventListener('click', (e) => {

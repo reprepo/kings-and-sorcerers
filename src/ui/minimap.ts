@@ -8,10 +8,12 @@ import {
   PLAYER_COLOR_HEX,
   T,
   mapSizeOf,
+  type BuildingKind,
   type Chart,
   type GameView,
   type RevealView,
   type Season,
+  type UnitKind,
   type Vec,
 } from '../sim/types';
 import { h, setAttr } from './dom';
@@ -109,6 +111,16 @@ const PING_COLORS: Record<MinimapPingTone, string> = {
 };
 
 const PING_MS = 550;
+
+/** Pikkukartalla näytetään yksiköistä vain kuningas ja minikomentajat. */
+export function isLeader(kind: UnitKind): boolean {
+  return kind === 'commander' || kind === 'minicommander';
+}
+
+/** Päärakennukset (town hall ja sen päivitykset) piirretään pikkukartalle pyöreinä. */
+export function isMainBuilding(kind: BuildingKind): boolean {
+  return kind === 'main' || kind === 'fortress' || kind === 'castle';
+}
 
 /** Muuntaa pikkukartan paikalliset pikselikoordinaatit kartan ruutukoordinaateiksi [0, mapSize]. */
 export function minimapTileAt(localX: number, localY: number, width: number, height: number, mapSize: number): Vec {
@@ -454,17 +466,25 @@ export class Minimap {
       ctx.stroke();
     }
 
+    // Pyöreä merkki ruutualueen keskelle (kultakaivokset ja päärakennukset).
+    const roundPath = (x: number, y: number, size: number, min: number): void => {
+      const rx = Math.max(min, size * sx) / 2;
+      const ry = Math.max(min, size * sy) / 2;
+      const cx = (x + size / 2) * sx;
+      const cy = (y + size / 2) * sy;
+      ctx.beginPath();
+      if (rx === ry) ctx.arc(cx, cy, rx, 0, Math.PI * 2);
+      else ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    };
+
     // 5. Kultakaivokset
     const drawMine = (mx: number, my: number, size: number, gold: number, live: boolean): void => {
-      const w = Math.max(3, size * sx);
-      const hPx = Math.max(3, size * sy);
-      const cx = (mx + size / 2) * sx;
-      const cy = (my + size / 2) * sy;
+      roundPath(mx, my, size, 3.5);
       ctx.fillStyle = gold > 0 ? (live ? '#f2c438' : '#c8a248') : '#8a7959';
-      ctx.fillRect(cx - w / 2, cy - hPx / 2, w, hPx);
+      ctx.fill();
       ctx.strokeStyle = 'rgba(42, 28, 14, 0.85)';
       ctx.lineWidth = 0.9;
-      ctx.strokeRect(cx - w / 2, cy - hPx / 2, w, hPx);
+      ctx.stroke();
     };
 
     if (rev) {
@@ -486,15 +506,21 @@ export class Minimap {
       for (const b of chart.buildings.values()) {
         if (liveEnemyBldIds?.has(b.id)) continue;
         const sz = b.size || BUILDINGS[b.kind].size;
+        ctx.fillStyle = view.ffa && b.color != null ? ffaHex(b.color) : ed ? '#4d3a28' : '#8c2f22';
+        if (isMainBuilding(b.kind)) {
+          roundPath(b.x, b.y, sz, 3);
+          ctx.fill();
+          continue;
+        }
         const bw = Math.max(2.5, sz * sx);
         const bh = Math.max(2.5, sz * sy);
         const cx = (b.x + sz / 2) * sx;
         const cy = (b.y + sz / 2) * sy;
-        ctx.fillStyle = view.ffa && b.color != null ? ffaHex(b.color) : ed ? '#4d3a28' : '#8c2f22';
         ctx.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
       }
 
       for (const m of chart.marks.values()) {
+        if (!isLeader(m.kind)) continue;
         if (!ed && isLitAt(m.x, m.y, view.lights)) continue;
         const age = view.tick - m.tick;
         const fade = 1 - 0.6 * Math.min(1, Math.max(0, age) / MARK_FADE_TICKS);
@@ -508,7 +534,16 @@ export class Minimap {
     }
 
     // 7. Elävät rakennukset ja yksiköt
-    const drawBuilding = (bx: number, by: number, size: number, fill: string): void => {
+    const drawBuilding = (bx: number, by: number, size: number, fill: string, kind: BuildingKind): void => {
+      if (isMainBuilding(kind)) {
+        roundPath(bx, by, size, 3.5);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(24, 16, 10, 0.8)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+        return;
+      }
       const bw = Math.max(3, size * sx);
       const bh = Math.max(3, size * sy);
       const cx = (bx + size / 2) * sx;
@@ -533,73 +568,72 @@ export class Minimap {
       ctx.stroke();
     };
 
+    // Minikomentajalla ohut tumma rengas, joka erottaa sen kuninkaan kultarenkaasta.
+    const drawCommanderRing = (ux: number, uy: number, r: number): void => {
+      ctx.beginPath();
+      ctx.arc(ux, uy, r + 0.6, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(24, 16, 10, 0.85)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    };
+
+    // Tavallisia joukkoja ei piirretä pikkukartalle, vain kuningas ja minikomentajat.
+    const drawLeader = (ux: number, uy: number, kind: UnitKind, fill: string, kingRing?: string): number => {
+      const king = kind === 'commander';
+      const r = king ? 3.2 : 2.4;
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(ux, uy, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (king) drawKingRing(ux, uy, r, kingRing);
+      else drawCommanderRing(ux, uy, r);
+      return r;
+    };
+
     if (rev) {
       for (const b of rev.buildings) {
         const col = view.ffa && b.color != null ? ffaHex(b.color) : b.team === 0 ? '#2457a8' : '#c9382b';
-        drawBuilding(b.x, b.y, b.size, col);
+        drawBuilding(b.x, b.y, b.size, col, b.kind);
       }
       for (const u of rev.units) {
-        const ux = u.x * sx;
-        const uy = u.y * sy;
-        const king = u.kind === 'commander';
-        const r = king ? 3.2 : 2.0;
-        ctx.fillStyle = view.ffa && u.color != null ? ffaHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829';
-        ctx.beginPath();
-        ctx.arc(ux, uy, r, 0, Math.PI * 2);
-        ctx.fill();
-        if (king) drawKingRing(ux, uy, r);
+        if (!isLeader(u.kind)) continue;
+        const col = view.ffa && u.color != null ? ffaHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829';
+        drawLeader(u.x * sx, u.y * sy, u.kind, col);
       }
     } else if (!ed) {
       const ownBldColor = view.ffa && view.playerColor != null ? ffaHex(view.playerColor) : '#2457a8';
       const ownUnitColor = view.ffa && view.playerColor != null ? ffaHex(view.playerColor) : '#2e72d2';
 
-      for (const b of view.buildings) drawBuilding(b.x, b.y, b.size, ownBldColor);
-      for (const b of view.allyBuildings) drawBuilding(b.x, b.y, b.size, '#2e9a4c');
+      for (const b of view.buildings) drawBuilding(b.x, b.y, b.size, ownBldColor, b.kind);
+      for (const b of view.allyBuildings) drawBuilding(b.x, b.y, b.size, '#2e9a4c', b.kind);
       for (const b of view.enemyBuildings) {
         const col = view.ffa && b.color != null ? ffaHex(b.color) : '#c9382b';
-        drawBuilding(b.x, b.y, b.size, col);
+        drawBuilding(b.x, b.y, b.size, col, b.kind);
       }
 
       for (const u of view.allyUnits) {
-        const ux = u.x * sx;
-        const uy = u.y * sy;
-        const king = u.kind === 'commander';
-        const r = king ? 3.0 : 2.0;
-        ctx.fillStyle = '#3ec47c';
-        ctx.beginPath();
-        ctx.arc(ux, uy, r, 0, Math.PI * 2);
-        ctx.fill();
-        if (king) drawKingRing(ux, uy, r);
+        if (!isLeader(u.kind)) continue;
+        drawLeader(u.x * sx, u.y * sy, u.kind, '#3ec47c');
       }
 
       for (const u of view.enemies) {
-        const ux = u.x * sx;
-        const uy = u.y * sy;
-        const king = u.kind === 'commander';
-        const r = king ? 3.2 : 2.1;
-        ctx.fillStyle = view.ffa && u.color != null ? ffaHex(u.color) : '#d93829';
-        ctx.beginPath();
-        ctx.arc(ux, uy, r, 0, Math.PI * 2);
-        ctx.fill();
-        if (king) drawKingRing(ux, uy, r, '#f2c438');
+        if (!isLeader(u.kind)) continue;
+        const col = view.ffa && u.color != null ? ffaHex(u.color) : '#d93829';
+        drawLeader(u.x * sx, u.y * sy, u.kind, col, '#f2c438');
       }
 
-      // Piirretään ensin tavalliset omat yksiköt, sitten valitut ja kuningas päällimmäiseksi.
+      // Piirretään ensin minikomentajat, sitten valitut ja kuningas päällimmäiseksi.
       for (let pass = 0; pass < 2; pass++) {
         for (const u of view.own) {
+          if (!isLeader(u.kind)) continue;
           const king = u.kind === 'commander';
           const sel = selected.has(u.id);
           const priority = king || sel;
           if ((pass === 0) === priority) continue;
           const ux = u.x * sx;
           const uy = u.y * sy;
-          const r = king ? 3.2 : 2.1;
           ctx.globalAlpha = u.live ? 1 : 0.5;
-          ctx.fillStyle = u.thrall !== null ? '#8c44c9' : ownUnitColor;
-          ctx.beginPath();
-          ctx.arc(ux, uy, r, 0, Math.PI * 2);
-          ctx.fill();
-          if (king) drawKingRing(ux, uy, r);
+          const r = drawLeader(ux, uy, u.kind, u.thrall !== null ? '#8c44c9' : ownUnitColor);
           if (sel) {
             ctx.beginPath();
             ctx.arc(ux, uy, r + (king ? 2.5 : 1.5), 0, Math.PI * 2);
