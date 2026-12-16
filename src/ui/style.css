@@ -308,6 +308,9 @@ button small:empty { display: none; }
 .jono i { width: calc(100% - 8px); height: 6px; border: 1px solid var(--muste); background: #fff8e4; }
 .jono i b { display: block; height: 100%; background: #b98a2c; }
 .jono button:hover:not(.tyhja) .nimi { text-decoration: line-through; }
+.jono button.maksamaton { border-style: dashed; opacity: .7; } /* toiston kohta, jota ei ole vielä maksettu */
+.rakenteilla { color: var(--punainen); font-size: 16px; font-weight: 600; margin: 0; }
+.toistomerkki { color: var(--punainen); font-size: 13px; font-weight: 600; margin: 0; }
 button[data-voima='2'][aria-pressed='true'] { background: var(--sininen); }
 button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .selitys { font-size: 13px; color: #543f29; }

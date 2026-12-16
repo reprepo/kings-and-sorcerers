@@ -7,7 +7,7 @@ import { withKey } from './hotkeys';
 import { price, setProblem } from './icons';
 
 export interface Ware { name: string; picture: Node | null; help: string; key?: string }
-export interface Offer { cost: Cost; food?: number; problem: Shortage | null; name?: string; key?: string; seconds?: number; pressed?: boolean }
+export interface Offer { cost: Cost; food?: number; problem: Shortage | null; name?: string; key?: string; seconds?: number; timeLabel?: string; pressed?: boolean }
 
 export class Shop<K extends string> {
   readonly el = h('div', { class: 'ostot' });
@@ -66,6 +66,6 @@ export class Shop<K extends string> {
     show(this.detail, !!w && !!o);
     if (!w || !o) return;
     setText(this.detailName, `${w.name}.`);
-    setText(this.detailText, w.help + (o.seconds ? ` ${tr('Time', 'Kesto')} ${Math.round(o.seconds)} s.` : ''));
+    setText(this.detailText, w.help + (o.seconds ? ` ${o.timeLabel ?? tr('Time', 'Kesto')} ${Math.round(o.seconds)} s.` : ''));
   }
 }

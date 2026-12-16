@@ -74,7 +74,8 @@ describe('koulutus, kehitys ja päivitys', () => {
   it('syyt sanoin: kesken, täynnä, edellytys, enimmäismäärä ja varat', () => {
     const q = { kind: 'worker' as const, progress: 0 }, main = building('main'), v = town({ buildings: [main] });
     expect(why(v, main, 'worker')).toBeNull();
-    expect(why(v, building('main', { progress: 0.9 }), 'worker')).toBe('Rakennus on kesken');
+    expect(why(v, building('main', { progress: 0.9 }), 'worker')).toBeNull(); // joukkoja saa jonoon jo työmaalle
+    expect(why(v, building('main', { progress: 0.9 }), 'fortress')).toBe('Rakennus on kesken');
     expect(why(v, building('main', { queue: [q, q, q, q, q] }), 'worker')).toBe('Jono on täynnä');
     expect(why(v, main, 'minicommander', 'requires')).toBe('Vaatii parakit');
     expect(why(town({ buildings: [building('barracks')] }), main, 'minicommander', 'limit')).toBe('Yksi jokaista päärakennusta kohti');

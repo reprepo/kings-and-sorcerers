@@ -162,7 +162,7 @@ describe('käyttöliittymän funktiot englanniksi (oletus) ja suomeksi', () => {
     expect(BUILD_GROUPS.map((g) => g.name)).toEqual(['Basic', 'Tech', 'Defense']);
     expect(shortage({ ...rich, gold: 10, wood: 0 }, { gold: 60, wood: 30 })?.text).toBe('Need 50 gold and 30 wood');
     expect(buildProblem(rich, 'manaFountain', 'blacksmith')?.text).toBe('Requires blacksmith');
-    expect(productProblem({ resources: rich, buildings: [], upgrades: { weapons: 0, armor: 0 }, faction: 'brute' }, building('main', { progress: 0.5 }), 'worker', 'ok')?.text).toBe('Building under construction');
+    expect(productProblem({ resources: rich, buildings: [], upgrades: { weapons: 0, armor: 0 }, faction: 'brute' }, building('main', { progress: 0.5 }), 'fortress', 'ok')?.text).toBe('Building under construction');
     expect(PLACE_FAIL.blocked).toBe('Cannot build here. Needs clear grass.');
     expect(goalText({ own: [unit('commander')], buildings: [], resources: rich }, 0).title).toBe('Build a town hall next to a gold mine');
     expect(goalText({ own: [unit('commander')], buildings: [], resources: rich }, 5).how).toContain('magical sanctum');

@@ -85,7 +85,7 @@ const LIMITS: Partial<Record<ProductKind, string>> = localizedRecord(
 
 /** Miksi tuotetta ei saa juuri nyt, tai null, jos saa. Peli tietää vastauksen, ja tämä kertoo syyn sanoin. */
 export function productProblem(v: Town, b: BuildingView, kind: ProductKind, result: TrainResult): Shortage | null {
-  if (b.progress < 1) return reason(tr('Building under construction', 'Rakennus on kesken'));
+  if (b.progress < 1 && !(kind in TRAINING)) return reason(tr('Building under construction', 'Rakennus on kesken')); // joukkoja saa jonoon jo työmaalle
   const info = productInfo(v, kind);
   if (!info) return reason(v.upgrades[kind as 'weapons'] >= UPGRADES[kind as 'weapons'].length ? tr('All levels complete', 'Kaikki tasot valmiina') : tr('Final level in progress', 'Viimeinen taso on tekeillä'));
   const upgrading = b.queue.some((q) => isBuildingUpgrade(q.kind));
