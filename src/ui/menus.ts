@@ -4,6 +4,7 @@ import { CLIMATE_LABELS, DAY_PHASE_LABELS, getLang, onOffLabel, seasonName, tr, 
 import type { ClimatePace, Faction, MapSizeKey, Season, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
+import { fullscreenButton } from './fullscreen';
 import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPicture } from './icons';
 import { formatTime, randomSeed } from './logic';
@@ -52,6 +53,7 @@ function keys(): readonly [keys: string, what: string][] {
       ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
       ['P, Esc, + ja −', 'tauko, valikko, nopeus'],
       ['Enter', 'kirjoita viesti verkkopelissä'],
+      ['F11', 'koko näyttö'],
       ['Ctrl + Z', 'kumoa viimeisin muutos karttaa väärentäessä'],
     ]
     : [
@@ -71,6 +73,7 @@ function keys(): readonly [keys: string, what: string][] {
       ['Arrow keys, Space', 'pan map, center on main building'],
       ['P, Esc, + and −', 'pause, menu, speed'],
       ['Enter', 'write a chat message online'],
+      ['F11', 'fullscreen'],
       ['Ctrl + Z', 'undo last edit while forging a map'],
     ];
 }
@@ -82,7 +85,7 @@ export function helpSection(): HTMLElement {
   return h('section', {}, h('h2', {}, tr('How to play', 'Näin pelaat')), list('vaiheet', steps()));
 }
 export function shortcuts(): HTMLElement {
-  return h('details', {}, h('summary', {}, tr('Shortcuts (optional)', 'Pikanäppäimet (vapaaehtoisia)')), list('ohjeet', keys()));
+  return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', keys()));
 }
 
 const factionCards = (): Record<Faction, { army: string; kinds: readonly UnitKind[] }> => ({
@@ -242,6 +245,7 @@ export class StartMenu {
   private startSeasonPicker!: SeasonPicker;
   private startNightPicker!: TogglePicker;
   private climatePacePicker!: ClimatePacePicker;
+  private autoFullscreenToggle!: TogglePicker;
   private startSeasonLabel!: HTMLElement;
   private startTimeLabel!: HTMLElement;
   private climatePaceBox!: HTMLElement;
@@ -359,6 +363,13 @@ export class StartMenu {
       cb.onchange(this.settings);
     });
     this.dayNightToggle.set(settings.dayNight);
+
+    this.autoFullscreenToggle = new TogglePicker(tr('Fullscreen when a match starts', 'Koko näyttö ottelun alkaessa'), (autoFullscreen) => {
+      this.settings = { ...this.settings, autoFullscreen };
+      this.autoFullscreenToggle.set(autoFullscreen);
+      cb.onchange(this.settings);
+    });
+    this.autoFullscreenToggle.set(settings.autoFullscreen);
 
     this.startSeasonPicker = new SeasonPicker((startSeason) => {
       this.settings = { ...this.settings, startSeason };
@@ -554,6 +565,10 @@ export class StartMenu {
         h('span', { class: 'otsake' }, tr('Default speed', 'Oletusnopeus')),
         this.settingsSpeed.el,
         h('p', { class: 'selitys' }, tr('You can also change speed during a match from the top bar or with + and −.', 'Nopeutta voi vaihtaa myös kesken ottelun yläpalkista tai näppäimillä + ja −.')),
+        h('span', { class: 'otsake' }, tr('Display', 'Näyttö')),
+        fullscreenButton(),
+        h('span', { class: 'otsake' }, tr('Fullscreen when a match starts', 'Koko näyttö ottelun alkaessa')),
+        this.autoFullscreenToggle.el,
       ),
     );
 
@@ -645,6 +660,7 @@ export class StartMenu {
     this.mapSize.set(s.mapSize);
     this.seasonsToggle.set(s.seasons);
     this.dayNightToggle.set(s.dayNight);
+    this.autoFullscreenToggle.set(s.autoFullscreen);
     this.startSeasonPicker.set(s.startSeason);
     this.startNightPicker.set(!s.startNight);
     this.climatePacePicker.set(s.climatePace);
@@ -722,9 +738,10 @@ export class PauseMenu {
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.picker.el,
           h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
           h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
+          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(),
           h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
           button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
-          button(tr('Quit match', 'Lopeta ottelu'), this.act.quit), shortcuts()),
+          button(tr('Quit match', 'Lopeta ottelu'), this.act.quit)),
         helpSection()),
     );
     this.el.replaceChildren(card);

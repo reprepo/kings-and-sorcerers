@@ -5,7 +5,8 @@ import type { LobbyClient, LobbyState, RemoteGame } from '../net/client';
 import { AudioControls } from './audio-controls';
 import { button, h, setAttr, setText, show } from './dom';
 import { LanguagePicker } from './hud';
-import { helpSection, shortcuts } from './menus';
+import { helpSection } from './menus';
+import { fullscreenButton } from './fullscreen';
 import { matchNotice, pausesText, rematch, speedName, type NetNow, type Notice } from './online';
 
 /** Verkko-ottelun yhteys. Paikallisessa ottelussa tätä ei ole. */
@@ -120,8 +121,9 @@ export class NetMenu {
           this.first, this.pause, this.pauses,
           h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
           h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
+          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(),
           speedLine,
-          this.resign, this.sure, this.quitBtn, shortcuts()),
+          this.resign, this.sure, this.quitBtn),
         helpSection()));
     this.el.replaceChildren(card);
     this.setSpectating(this.spectating);
