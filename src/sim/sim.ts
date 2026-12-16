@@ -1,5 +1,5 @@
 // Yksi askel totuutta ja sen jälkeen jokaisen pelaajan tiedon päivitys.
-import { freezeBelief, hearCourier, linkAllies, noteCourierDeparted, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
+import { freezeBelief, hearCourier, knownFoodUsed, linkAllies, noteCourierDeparted, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
 import { isDamaged, removeDestroyed, stepConstruction, stepTraining } from './buildings';
 import { emptyChart } from './chart';
 import { recordFallenSnowMarks, stepClimate, stepSnowMarks } from './climate';
@@ -161,7 +161,11 @@ const RALLY_WOOD_RADIUS = 5;
 
 /** Koulutetut joukot tulevat rakennuksen viereen. Ne tuntevat omistajansa kartan ja noudattavat mahdollista kokoontumispistettä. */
 function trainUnits(w: World): void {
-  for (const { kind, from } of stepTraining(w)) {
+  const foodUsed = (owner: Player['id']): number | undefined => {
+    const b = w.players[owner].belief;
+    return b ? knownFoodUsed(w, b) : undefined;
+  };
+  for (const { kind, from } of stepTraining(w, foodUsed)) {
     const b = w.players[from.owner].belief;
     const chart = b ? planningMap(b) : w.ground[w.players[from.owner].team];
     const u = addUnit(w, from.owner, kind, exitSpot(w, from), b ? chart.slice() : undefined);

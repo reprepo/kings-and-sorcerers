@@ -248,7 +248,8 @@ export interface BuildingView {
   hp: number; maxHp: number;
   progress: number;                   // 0..1, 1 = valmis
   builders: number;                   // montako rakentaa juuri nyt
-  queue: { kind: ProductKind; progress: number }[]; // ensimmäinen on työn alla
+  queue: { kind: ProductKind; progress: number; unpaid?: true }[]; // ensimmäinen on työn alla; unpaid = toisto maksaa sen vasta kärjessä
+  repeat?: true;                      // jono toistuu: valmistunut joukko palaa jonon perään
   rally?: RallyPoint | null;
 }
 /** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
@@ -420,6 +421,8 @@ export interface Game {
   cancelTrain(buildingId: number, index: number): void;
   /** Asettaa tai poistaa rakennuksen kokoontumispisteen. */
   setRally(buildingId: number, rally: RallyPoint | null): void;
+  /** Kytkee jonon toiston: valmistunut joukko palaa jonon perään ja maksetaan, kun se on taas kärjessä. */
+  setRepeat(buildingId: number, on: boolean): void;
   /** Vapauttaa hallitun yksikön heti. */
   release(unitId: number): void;
   /** Lahjoittaa 100 kultaa tai puuta liittolaiselle, kun yhteys on auki. Palauttaa true, jos onnistui. */

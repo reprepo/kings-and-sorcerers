@@ -79,13 +79,15 @@ export interface Building {
   done: boolean;
   builders: number;  // montako rakensi tai korjasi tällä askeleella
   owed: Cost;        // korjauksen hinnasta vielä maksamatta oleva osuus, alle yksi kumpaakin
-  queue: Product[];
+  queue: Product[];   // työmaankin jonoon saa lisätä joukkoja; koulutus alkaa, kun rakennus valmistuu
+  repeat?: boolean;   // valmistunut joukko palaa jonon perään maksamattomana
   rally?: RallyPoint | null;
   cool: number; target: number; // torni
   attacker: number; attackedAt: number;
 }
-/** Jonon kohta. left ja total askelina, cost on maksettu hinta, joka palautetaan peruttaessa. */
-export interface Product { kind: ProductKind; left: number; total: number; cost: Cost }
+/** Jonon kohta. left ja total askelina, cost on maksettu hinta, joka palautetaan peruttaessa.
+ *  unpaid = toiston lisäämä kohta, joka maksetaan vasta jonon kärjessä. Sille ei varata ruokaa eikä palauteta mitään. */
+export interface Product { kind: ProductKind; left: number; total: number; cost: Cost; unpaid?: true }
 
 /** Käsky, jota yksikkö on juuri toteuttamassa. Työkäskyistä tässä on vain matka paikalle. */
 export interface ActiveOrder {

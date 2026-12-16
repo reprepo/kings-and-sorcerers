@@ -102,12 +102,14 @@ function repair(w: World, b: Building, rate: number): void {
   }
 }
 
-/** Poistaa tuhotut rakennukset ja vapauttaa niiden ruudut. Koulutuksessa olleet menetetään. */
+/** Poistaa tuhotut rakennukset ja vapauttaa niiden ruudut. Valmiin rakennuksen koulutuksessa olleet menetetään,
+ *  mutta keskeneräisen työmaan jonoon maksetut palautetaan: niiden koulutus ei ollut vielä alkanut. */
 export function removeDestroyed(w: World): void {
   const gone = w.buildings.filter((b) => b.hp <= 0);
   if (gone.length === 0) return;
   w.buildings = w.buildings.filter((b) => b.hp > 0);
   for (const b of gone) {
+    if (!b.done) for (const q of b.queue) refund(w, b.owner, q);
     const tiles = tilesOf(b, w.mapSize);
     for (const t of tiles) w.occupied[t] = 0;
     changeTerrain(w, tiles, T.GRASS, b.owner);
@@ -135,7 +137,8 @@ export function missingFor(w: World, owner: PlayerId, kind: BuildingKind): Build
 export const foodCap = (w: World, owner: PlayerId): number =>
   Math.min(FOOD_MAX, w.buildings.reduce((sum, b) => sum + (b.owner === owner && b.done ? BUILDINGS[b.kind].food : 0), 0));
 const queueOf = (w: World, owner: PlayerId): Product[] => w.buildings.flatMap((b) => (b.owner === owner ? b.queue : []));
-export const queuedFood = (w: World, owner: PlayerId): number => queueOf(w, owner).reduce((sum, q) => sum + (isTrainable(q.kind) ? TRAINING[q.kind].food : 0), 0);
+/** Jonoon varattu ruoka. Toiston maksamattomat kohdat eivät varaa ruokaa ennen kuin ne maksetaan. */
+export const queuedFood = (w: World, owner: PlayerId): number => queueOf(w, owner).reduce((sum, q) => sum + (isTrainable(q.kind) && !q.unpaid ? TRAINING[q.kind].food : 0), 0);
 const queued = (w: World, owner: PlayerId, kind: ProductKind): number => queueOf(w, owner).filter((q) => q.kind === kind).length;
 
 interface Offer { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[] }
@@ -160,10 +163,11 @@ const countOf = (w: World, owner: PlayerId, kind: UnitKind): number => {
   return (b ? [...b.ghosts.values()].filter((g) => !g.lost && !g.thrall && g.kind === kind) : w.units.filter((u) => u.owner === owner && u.kind === kind)).length + queued(w, owner, kind as ProductKind);
 };
 
-/** used = ruoka, jonka pelaaja tietää olevan käytössä, jono mukaan lukien. */
+/** used = ruoka, jonka pelaaja tietää olevan käytössä, jono mukaan lukien.
+ *  Työmaan jonoon saa lisätä joukkoja (ei kehityksiä eikä päivityksiä); niiden koulutus alkaa, kun rakennus valmistuu. */
 export function canTrain(w: World, owner: PlayerId, buildingId: number, kind: ProductKind, used: number): TrainResult {
   const p = w.players[owner], b = w.buildings.find((o) => o.id === buildingId && o.owner === owner);
-  if (!b || !b.done) return 'notPossible';
+  if (!b || (!b.done && !isTrainable(kind))) return 'notPossible';
   const offer = offerOf(w, b, kind);
   if (offer === 'notPossible') return offer;
   if (offer !== 'limit' && firstMissing(w, owner, offer.requires)) return 'requires';
@@ -193,8 +197,24 @@ export function cancelTrain(w: World, owner: PlayerId, buildingId: number, index
   const p = w.players[owner], b = w.buildings.find((o) => o.id === buildingId && o.owner === owner);
   if (!b || !Number.isInteger(index) || index < 0 || index >= b.queue.length) return;
   const [q] = b.queue.splice(index, 1);
+  refund(w, p.id, q);
+}
+
+/** Palauttaa maksetun kohdan hinnan. Toiston maksamattomasta ei palauteta mitään. */
+function refund(w: World, owner: PlayerId, q: Product): void {
+  if (q.unpaid) return;
+  const p = w.players[owner];
   p.gold += q.cost.gold;
   p.wood += q.cost.wood;
+}
+
+/** Kytkee jonon toiston päälle tai pois joukkoja kouluttavassa rakennuksessa. Palauttaa true, jos muutos onnistui. */
+export function setRepeat(w: World, owner: PlayerId, buildingId: number, on: boolean): boolean {
+  const b = w.buildings.find((o) => o.id === buildingId && o.owner === owner && o.hp > 0);
+  if (!b || !canRally(b.kind) || typeof on !== 'boolean') return false;
+  if (on) b.repeat = true;
+  else delete b.repeat;
+  return true;
 }
 
 /** Asettaa tai poistaa rakennuksen kokoontumispisteen. Palauttaa true, jos muutos onnistui. */
@@ -217,12 +237,48 @@ export function setRally(w: World, owner: PlayerId, buildingId: number, rally: R
   return true;
 }
 
-/** Vie jonoja eteenpäin. Palauttaa tällä askeleella valmistuneet joukot ja rakennukset, joista ne tulevat. */
-export function stepTraining(w: World): { kind: TrainableKind; from: Building }[] {
+/** Ruoka, joka pelaajalla on käytössä. Ilman käsitystä (testit) lasketaan suoraan maailmasta. */
+const worldFoodUsed = (w: World, owner: PlayerId): number =>
+  w.units.reduce((sum, u) => sum + (u.owner === owner && isTrainable(u.kind) ? TRAINING[u.kind].food : 0), 0) + queuedFood(w, owner);
+
+/** Toiston lisäämä kohta maksetaan, kun se on jonon kärjessä. 'wait' = varat tai ruoka eivät vielä riitä,
+ *  'drop' = joukkoa ei voi enää tehdä (raja täynnä, edellytys puuttuu), joten se jää pois kierrosta. */
+function payQueued(w: World, b: Building, q: Product, used: number): 'paid' | 'wait' | 'drop' {
+  const p = w.players[b.owner];
+  const offer = offerOf(w, b, q.kind);
+  if (typeof offer === 'string' || firstMissing(w, b.owner, offer.requires)) return 'drop';
+  if (q.kind === 'decoy' && countOf(w, b.owner, q.kind) - 1 >= DECOY_MAX) return 'drop'; // countOf laskee tämänkin kohdan
+  if (q.kind === 'minicommander' && countOf(w, b.owner, q.kind) - 1 >= w.buildings.filter((o) => o.owner === b.owner && o.done && isMain(o.kind)).length) return 'drop';
+  if (p.gold < offer.cost.gold || p.wood < offer.cost.wood) return 'wait';
+  if (offer.food > 0 && used + offer.food > foodCap(w, b.owner)) return 'wait';
+  p.gold -= offer.cost.gold;
+  p.wood -= offer.cost.wood;
+  q.cost = offer.cost;
+  q.left = q.total = offer.seconds * TPS;
+  delete q.unpaid;
+  return 'paid';
+}
+
+/** Toisto: valmistunut joukko palaa jonon perään maksamattomana. */
+function requeue(w: World, b: Building, kind: TrainableKind): void {
+  const offer = offerOf(w, b, kind);
+  if (typeof offer === 'string' || b.queue.length >= QUEUE_MAX) return;
+  b.queue.push({ kind, left: offer.seconds * TPS, total: offer.seconds * TPS, cost: { gold: 0, wood: 0 }, unpaid: true });
+}
+
+/** Vie jonoja eteenpäin. Palauttaa tällä askeleella valmistuneet joukot ja rakennukset, joista ne tulevat.
+ *  Työmaan jono odottaa, kunnes rakennus valmistuu. foodUsed = pelaajan tietämä käytössä oleva ruoka. */
+export function stepTraining(w: World, foodUsed?: (owner: PlayerId) => number | undefined): { kind: TrainableKind; from: Building }[] {
   const out: { kind: TrainableKind; from: Building }[] = [];
   for (const b of w.buildings) {
     const q = b.queue[0];
-    if (!q || b.hp <= 0 || --q.left > 0) continue;
+    if (!q || !b.done || b.hp <= 0) continue;
+    if (q.unpaid) {
+      const paid = payQueued(w, b, q, foodUsed?.(b.owner) ?? worldFoodUsed(w, b.owner));
+      if (paid === 'drop') b.queue.shift();
+      if (paid !== 'paid') continue;
+    }
+    if (--q.left > 0) continue;
     b.queue.shift();
     if (isBuildingUpgrade(q.kind)) becomeUpgrade(w, b, q.kind);
     else if (isUpgrade(q.kind)) {
@@ -230,7 +286,10 @@ export function stepTraining(w: World): { kind: TrainableKind; from: Building }[
       p.upgrades[q.kind]++;
       refreshPower(p);
       w.news.push({ kind: 'researched', owner: b.owner, what: b.kind, research: q.kind, at: centreOf(b), unitId: 0 });
-    } else out.push({ kind: q.kind, from: b });
+    } else {
+      out.push({ kind: q.kind, from: b });
+      if (b.repeat) requeue(w, b, q.kind);
+    }
   }
   return out;
 }

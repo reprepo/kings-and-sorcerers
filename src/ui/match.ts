@@ -4,7 +4,7 @@ import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
-import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, canRally, satisfiesBuilding } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, canRally, satisfiesBuilding } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type Strength, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
@@ -14,7 +14,7 @@ import {
 } from './economy';
 import type { CursorLine, Editor, EditorHost } from './editor';
 import {
-  BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS, productKey,
+  BUILDING_ACTION_KEYS, REPEAT_KEY, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS, productKey,
 } from './hotkeys';
 import { ControlGroupsBar, pruneGroups, type ControlGroup } from './groups';
 import { Hud } from './hud';
@@ -190,7 +190,7 @@ export class Match {
       idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(),
       gather: (what) => this.gatherNearest(what), assist: () => this.assistNearest(), build: (k) => this.startPlacing(k),
       train: (id, k) => this.train(id, k), cancelTrain: (id, i) => this.cancelTrain(id, i),
-      rally: () => this.setRallyAim(), clearRally: () => this.clearRally(),
+      rally: () => this.setRallyAim(), clearRally: () => this.clearRally(), toggleRepeat: () => this.toggleRepeat(),
       repair: () => this.repairAim(), cast: (s) => this.castAim(s), release: () => this.release(), forge: () => this.startForging(),
       looks: (looks) => this.order({ type: 'looks', looks }),
     };
@@ -924,6 +924,15 @@ export class Match {
     this.audio.play('uiClick');
     this.reload();
   }
+  /** Kytkee valitun rakennuksen jonon toiston. */
+  toggleRepeat(): void {
+    if (this.frozen) return;
+    const b = this.selectedBuilding();
+    if (!b || !canRally(b.kind)) return;
+    this.game.setRepeat(b.id, !b.repeat);
+    this.audio.play('uiClick');
+    this.reload();
+  }
   private rallyTargetAt(sx: number, sy: number, b: BuildingView): {
     clear?: true;
     rally?: RallyPoint;
@@ -1080,11 +1089,12 @@ export class Match {
       const b = this.selectedBuilding();
       if (!b) return false;
       if (canRally(b.kind)) {
+        if (key === REPEAT_KEY.key && shift === REPEAT_KEY.shift) { this.toggleRepeat(); return true; }
         if (key === BUILDING_ACTION_KEYS.rally) { this.setRallyAim(); return true; }
         if (key === BUILDING_ACTION_KEYS.clearRally && b.rally != null) { this.clearRally(); return true; }
       }
-      if (b.progress >= 1) {
-        for (const k of productsOf(b.kind, this.view.faction)) {
+      for (const k of productsOf(b.kind, this.view.faction)) {
+        if (b.progress >= 1 || k in TRAINING) { // työmaan jonoon saa lisätä joukkoja
           if (productKey(b.kind, k) === key) {
             this.train(b.id, k);
             return true;

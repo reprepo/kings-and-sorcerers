@@ -704,7 +704,8 @@ function drawOwnBuildings(w: World, b: Belief): void {
 export const buildingView = (o: Building): BuildingView => ({
   id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: Math.max(1, Math.ceil(o.hp - 1e-6)), maxHp: o.maxHp,
   progress: o.done ? 1 : Math.min(0.999, o.progress), builders: o.builders,
-  queue: o.queue.map((q, i) => ({ kind: q.kind, progress: i === 0 ? 1 - q.left / q.total : 0 })),
+  queue: o.queue.map((q, i) => ({ kind: q.kind, progress: i === 0 && !q.unpaid ? 1 - q.left / q.total : 0, ...(q.unpaid ? { unpaid: true as const } : {}) })),
+  ...(o.repeat ? { repeat: true as const } : {}),
   ...(o.rally ? { rally: { ...o.rally, at: { ...o.rally.at } } } : {}),
 });
 
@@ -712,9 +713,14 @@ export const buildingView = (o: Building): BuildingView => ({
 export function syncHoldings(w: World, b: Belief): void {
   const p = w.players[b.me];
   b.buildings = w.buildings.filter((o) => mine(b, o)).map(buildingView);
+  b.resources = { gold: p.gold, wood: p.wood, foodUsed: knownFoodUsed(w, b), foodCap: foodCap(w, b.me) };
+}
+
+/** Käytössä oleva ruoka pelaajan tuntemista joukoista ja jonoista. */
+export function knownFoodUsed(w: World, b: Belief): number {
   let used = queuedFood(w, b.me);
   for (const g of b.ghosts.values()) if (isTrainable(g.kind) && !g.lost && !g.thrall) used += TRAINING[g.kind].food;
-  b.resources = { gold: p.gold, wood: p.wood, foodUsed: used, foodCap: foodCap(w, b.me) };
+  return used;
 }
 
 /** Kuolemasta kuullaan vain, jos se tapahtui yhteyden sisällä. */
