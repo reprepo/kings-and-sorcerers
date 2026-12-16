@@ -42,7 +42,7 @@ export const T = {
   BUILDING: 7, // rakennus tai sen työmaa, piirretään GameView.buildings-, enemyBuildings- tai Chart.buildings-tiedoista
   MINE: 8,     // kultakaivos, 2×2 (tavallinen) tai 3×3 (iso kultakaivos)
   GATE: 9,     // portti: omistajan joukot kulkevat läpi, muut eivät
-  ICE: 10,     // talvella jäätynyt joki (kuljettava maajoukoille, kestävyys 1–3)
+  ICE: 10,     // talvella jäätynyt joki (kuljettava maajoukoille, kestää aina)
   UNKNOWN: 255,
 } as const;
 /** Voiko ruudussa kulkea. UNKNOWN ei ole kuljettava: kutsuja päättää, miten tuntematonta kohdellaan. */

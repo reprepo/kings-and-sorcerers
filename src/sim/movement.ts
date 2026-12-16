@@ -1,6 +1,6 @@
 // Suunnistus ja liike. Yksikkö uskoo käskynsä karttaan ja siihen, mitä se itse näkee;
 // oikea maasto vaikuttaa vain siihen, mihin se oikeasti mahtuu.
-import { effectiveSpeed, mudForWay, unitSight } from './climate';
+import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
 import { homeSpot, isHome } from './places';
 import { findPath, lineClear, openTo, searchCost } from './path';
 import { MAP_SIZE, T, TPS, idx, inMap, passable, type PlayerId, type Vec } from './types';
@@ -155,7 +155,7 @@ function checkPath(w: World, u: Unit): void {
   for (let i = here; i < u.path.length; i++) {
     const t = u.path[i];
     if (!knownBlocked(u, t)) continue;
-    // Rakennus kierretään: omista tiedetään aina, ja vihollisen muuri on selvästi muuri. Murtunut jää (avanto) kierretään myös.
+    // Rakennus kierretään: omista tiedetään aina, ja vihollisen muuri on selvästi muuri. Kartan väittämää jäätä ei uskota silmiä vastaan, joten sekin kierretään.
     if (trusting(w, u) && passable(u.claimed[t]) && u.claimed[t] !== T.ICE && u.nav[t] !== T.BUILDING) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
     plan(w, u, u.goal!);
     return;
@@ -214,7 +214,7 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
   const trust = trusting(w, u), map = believedMap(w, u), way = wayOf(u), mud = mudForWay(w, way);
-  u.path = findPath(map, u, goal, way, mud);
+  u.path = findPath(map, u, goal, way, mud, iceCostOf(w));
   if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map, mud);
   const N = w.mapSize;
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u, N);
@@ -237,10 +237,10 @@ function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array, mud: Uint8Array
     const shared = o.path.slice(o.pathI, end + 1);
     if (!shared.every((t) => openTo(way, map[t]))) continue; // toinen ei vielä tiedä esteestä
     const N = w.mapSize;
-    const head = findPath(map, u, centre(shared[0], N), way, mud);
+    const head = findPath(map, u, centre(shared[0], N), way, mud, iceCostOf(w));
     if (head.at(-1) !== shared[0] || head.length > 2 * MATE_RADIUS) continue;
     const cost = searchCost();
-    const tail = findPath(map, centre(shared[shared.length - 1], N), goal, way, mud);
+    const tail = findPath(map, centre(shared[shared.length - 1], N), goal, way, mud, iceCostOf(w));
     w.plans += cost;
     const joined = [...head, ...shared.slice(1), ...tail];
     if (joined.length > u.path.length * 1.12 + 2) continue;
@@ -259,14 +259,14 @@ function updateAim(w: World, u: Unit): void {
     return;
   }
   const myTile = tileOf(u, N);
-  const onIce = u.nav[myTile] === T.ICE;
+  const iceFine = !iceRisky(w) || u.nav[myTile] === T.ICE; // talvella jää on tavallista maata, sulavaa ei oikaista
   const mud = mudForWay(w, way);
   const onMud = mud !== null && mud[myTile] !== 0;
   const goalTile = tileOf(u.goal!, N);
-  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way, !onIce && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
+  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way, !iceFine && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = Math.min(n - 1, u.pathI + LOOK_AHEAD); i > u.pathI; i--) {
     const t = u.path[i], c = centre(t, N);
-    const avoid = !onIce && u.nav[t] !== T.ICE;
+    const avoid = !iceFine && u.nav[t] !== T.ICE;
     const avoidMud = !onMud && mud && mud[t] === 0 ? mud : null;
     if (lineClear(u.nav, u, c, way, avoid, avoidMud)) { u.pathI = i; u.aim = c; return; }
   }
@@ -387,7 +387,7 @@ export function holdPost(w: World, u: Unit): void {
   if (follow(w, u)) { halt(u); u.post = vec(u); }
 }
 
-/** Mahtuuko yksikkö oikeasti pisteeseen. avoidIce = ruuhkatyöntö ei saa työntää siltaa/rantaa pitkin kulkevaa jäälle. */
+/** Mahtuuko yksikkö oikeasti pisteeseen. avoidIce = ruuhkatyöntö ei saa työntää siltaa/rantaa pitkin kulkevaa sulavalle jäälle. */
 function free(w: World, u: Unit, x: number, y: number, avoidIce = false): boolean {
   const N = w.mapSize, tx = Math.floor(x), ty = Math.floor(y);
   if (!inMap(tx, ty, N)) return false;
@@ -407,7 +407,7 @@ function shift(w: World, u: Unit, dx: number, dy: number, avoidIce = false): voi
 export function moveAll(w: World): void {
   for (const u of w.units) if (u.vx !== 0 || u.vy !== 0) shift(w, u, u.vx, u.vy);
   const units = w.units.filter((u) => solid(w, u));
-  const N = w.mapSize, iceOn = w.climate.iceActive, night = w.climate.isNight;
+  const N = w.mapSize, iceOn = iceRisky(w), night = w.climate.isNight;
   for (let i = 0; i < units.length; i++) {
     const a = units[i];
     const avoidA = iceOn && w.ground[a.team][tileOf(a, N)] !== T.ICE;

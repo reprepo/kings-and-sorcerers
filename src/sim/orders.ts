@@ -1,5 +1,6 @@
 // Käskyn muodostaminen, vastaanottaminen ja vaiheiden eteneminen. Sama koodi palvelee kaikkia pelaajia.
 import { isDamaged } from './buildings';
+import { iceRisky } from './climate';
 import { BUILDINGS } from './data';
 import { breakFollowCycle } from './follow';
 import { formationRowOf, formationTargets } from './formation';
@@ -68,7 +69,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
       ? { points: [work.at], slots: new Map(group.map((g) => [g.id, work.at])), dest: work.at }
       : isLine
         ? formationTargets(one.line!, at, chart)
-        : orderTargets(one.points, at, chart);
+        : orderTargets(one.points, at, chart, iceRisky(w));
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
       strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' ? one.targetId ?? 0 : 0, chart, from,
@@ -94,8 +95,8 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
 
 interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec }
 
-/** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. */
-export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array): Targets {
+/** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. avoidIce = sulavalle jäälle ei aseteta paikkoja. */
+export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array, avoidIce = false): Targets {
   const N = mapSizeOf(chart);
   // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun ryhmän puolelle.
   let from: Vec | undefined;
@@ -118,7 +119,7 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   }
   const end = points[points.length - 1]!;
   const fliers = group.filter((g) => flies(g.kind)), walkers = fliers.length > 0 ? group.filter((g) => !flies(g.kind)) : group;
-  const spots = slotsAround(chart, end, Math.max(1, walkers.length), prev);
+  const spots = slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce);
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));

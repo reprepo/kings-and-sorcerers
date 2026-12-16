@@ -7,10 +7,10 @@ import { same, ViewDecoder, ViewEncoder } from '../src/net/codec';
 import { parseClientMessage } from '../src/net/protocol';
 import { Hub, type Conn } from '../src/server/hub';
 import {
-  buildingLight, commandRadius, computeNightFactor, effectiveSpeed, inMud, isNightSpy, unitSight,
+  buildingLight, commandRadius, computeNightFactor, effectiveSpeed, iceCostOf, inMud, isNightSpy, unitSight,
 } from '../src/sim/climate';
 import {
-  BUILDINGS, DAY_CYCLE_TICKS, DAY_TICKS, FOG_SIGHT_MUL, HIDDEN_TRACK_INTERVAL,
+  BUILDINGS, DAY_CYCLE_TICKS, DAY_TICKS, FOG_SIGHT_MUL, HIDDEN_TRACK_INTERVAL, ICE_PATH_COST,
   MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL, SEASON_TICKS,
   SNOW_MARK_TICKS, THAW_WARNING_TICKS,
 } from '../src/sim/data';
@@ -191,8 +191,8 @@ describe('vuodenajat, syksyn sumu ja asetukset', () => {
   });
 });
 
-describe('talven jää, kestävyys, avannot, reitinhaku ja sulaminen', () => {
-  it('talvella joki jäätyy globaalisti (pyörteet eivät jäädy) ja jää kestää 1–3 maajoukkoa', () => {
+describe('talven jää, reitinhaku ja sulaminen', () => {
+  it('talvella joki jäätyy globaalisti (pyörteet eivät jäädy) ja jää on tavallista maata', () => {
     const a = arena('true', river);
     // Lisätään pyörre joelle kohtaan (41.5, 25.5)
     a.w.whirlpools.push({ x: 41.5, y: 25.5, r: 2.2, spin: 1 });
@@ -205,58 +205,53 @@ describe('talven jää, kestävyys, avannot, reitinhaku ja sulaminen', () => {
     expect(a.w.ground[0][iceTile]).toBe(T.ICE);
     expect(a.w.ground[0][whirlTile]).toBe(T.WATER); // pyörre ei jäädy
     expect(a.w.ground[0][bridgeTile]).toBe(T.BRIDGE);
-    expect(a.w.climate.iceStrength[iceTile]).toBeGreaterThanOrEqual(1);
-    expect(a.w.climate.iceStrength[iceTile]).toBeLessThanOrEqual(3);
+    expect(iceCostOf(a.w)).toBe(1);
 
     // Globaali tieto: pelaajan kartta päivittyi heti jääksi
     expect(a.view().chart.terrain[iceTile]).toBe(T.ICE);
     expect(a.view().chart.terrain[whirlTile]).toBe(T.WATER);
 
-    // Reitinhaku: jään kustannus on 3× -> läheinen silta voittaa jään, mutta kaukainen silta häviää jäälle
-    const nearBridge = findPath(a.w.ground[0], { x: 39.5, y: 38.5 }, { x: 44.5, y: 38.5 }, 'walk');
-    expect(nearBridge.some((t) => a.w.ground[0][t] === T.BRIDGE)).toBe(true);
+    // Talvella jää on tavallista maata: suora reitti jään yli voittaa läheisenkin sillan
+    const winter = findPath(a.w.ground[0], { x: 39.5, y: 38.5 }, { x: 44.5, y: 38.5 }, 'walk', null, iceCostOf(a.w));
+    expect(winter.some((t) => a.w.ground[0][t] === T.ICE)).toBe(true);
+    expect(winter.some((t) => a.w.ground[0][t] === T.BRIDGE)).toBe(false);
 
-    const farFromBridge = findPath(a.w.ground[0], { x: 39.5, y: 10.5 }, { x: 44.5, y: 10.5 }, 'walk');
+    // Sulavan jään kustannus on 3× -> läheinen silta voittaa jään, mutta kaukainen silta häviää jäälle
+    const nearBridge = findPath(a.w.ground[0], { x: 39.5, y: 38.5 }, { x: 44.5, y: 38.5 }, 'walk', null, ICE_PATH_COST);
+    expect(nearBridge.some((t) => a.w.ground[0][t] === T.BRIDGE)).toBe(true);
+    const farFromBridge = findPath(a.w.ground[0], { x: 39.5, y: 10.5 }, { x: 44.5, y: 10.5 }, 'walk', null, ICE_PATH_COST);
     expect(farFromBridge.some((t) => a.w.ground[0][t] === T.ICE)).toBe(true);
   });
 
-  it('jää murtuu kuorman ylittyessä, hukuttaa maajoukot, lentävä vaunu ei murra ja avanto näkyy vain valossa', () => {
+  it('jää ei murru: kuinka monta maajoukkoa tahansa voi seistä samalla jääruudulla', () => {
     const a = arena('true', river);
     jumpTo(a, SEASON_TICKS * 2);
 
-    const tile = idx(41, 60); // kaukana kuninkaasta (15.5, 15.5) -> pimeässä
-    a.w.climate.iceStrength[tile] = 1;
-
-    // Lentävä vaunu ei rasita jäätä vaikka olisi 2 kpl
-    const w1 = a.put(0, 'flyingWagon', 41.5, 60.5);
-    const w2 = a.put(0, 'flyingWagon', 41.5, 60.5);
-    a.run(1);
+    const tile = idx(41, 60);
+    const crowd = [
+      ...Array.from({ length: 8 }, () => a.put(1, 'swordsman', 41.5, 60.5)),
+      a.put(1, 'giant', 41.5, 60.5),
+      a.put(1, 'catapult', 41.5, 60.5),
+    ];
+    let breaks = 0;
+    a.run(20, () => { breaks += a.w.climate.iceBreaks.length; });
     expect(a.w.ground[0][tile]).toBe(T.ICE);
-    expect(w1.dead).toBe(false);
-    expect(w2.dead).toBe(false);
+    expect(crowd.every((u) => !u.dead)).toBe(true);
+    expect(breaks).toBe(0);
+  });
 
-    // 1 maajoukko kestää kestävyyden 1 laatalla
-    const s1 = a.put(1, 'swordsman', 41.5, 60.5);
-    a.run(1);
-    expect(a.w.ground[0][tile]).toBe(T.ICE);
-    expect(s1.dead).toBe(false);
+  it('suuri joukko marssii talvella joen yli jäätä pitkin ilman tappioita', () => {
+    const a = arena('true', river);
+    jumpTo(a, SEASON_TICKS * 2);
 
-    // 2. maajoukko samalla laatalla murtaa jään pysyvästi avannoksi
-    const s2 = a.put(1, 'swordsman', 41.4, 60.5);
-    a.run(1);
-    expect(a.w.ground[0][tile]).toBe(T.WATER);
-    expect(s1.dead).toBe(true);
-    expect(s2.dead).toBe(true);
-
-    // Pimeässä oleva avanto EI näy pelaajan 0 kartalla eikä liveTerrainissa!
-    expect(a.view(0).chart.terrain[tile]).toBe(T.ICE);
-    expect(a.view(0).liveTerrain[tile]).toBe(T.UNKNOWN);
-
-    // Kun oma kuningas tulee näköetäisyydelle, avanto näkyy liveTerrainissa
-    a.me.king.x = a.me.king.px = 38.5;
-    a.me.king.y = a.me.king.py = 60.5;
-    a.run(1);
-    expect(a.view(0).liveTerrain[tile]).toBe(T.WATER);
+    // Kuninkaan käskyalueella, jotta käsky menee perille heti
+    const army = Array.from({ length: 16 }, (_, i) => a.put(0, 'swordsman', 21.5 + (i % 4) * 0.6, 14.5 + Math.floor(i / 4) * 0.6));
+    const broke: number[] = [];
+    a.command({ unitIds: army.map((u) => u.id), points: [{ x: 48.5, y: 15.5 }] });
+    a.until(() => { broke.push(...a.w.climate.iceBreaks.map((b) => b.tile)); return army.every((u) => u.x > 45); }, 3000);
+    expect(broke).toHaveLength(0);
+    expect(army.every((u) => !u.dead)).toBe(true);
+    for (let y = 0; y < 30; y++) for (let x = 40; x < 44; x++) expect(a.w.ground[0][idx(x, y)]).toBe(T.ICE);
   });
 
   it('M.O.L.E ei voi kaivautua jään alla eikä jään päällä', () => {
@@ -281,7 +276,6 @@ describe('talven jää, kestävyys, avannot, reitinhaku ja sulaminen', () => {
     expect(a.w.ground[0][tile]).toBe(T.ICE);
 
     const doomed = a.put(0, 'swordsman', 41.5, 15.5);
-    a.w.climate.iceStrength[tile] = 3;
 
     // Kevään alku -> sulamisvaroitus päällä, jää vielä olemassa
     jumpTo(a, SEASON_TICKS * 3);
@@ -290,6 +284,7 @@ describe('talven jää, kestävyys, avannot, reitinhaku ja sulaminen', () => {
     expect(a.view().climate?.thawLeft).toBe(THAW_WARNING_TICKS);
     expect(a.w.ground[0][tile]).toBe(T.ICE);
     expect(doomed.dead).toBe(false);
+    expect(iceCostOf(a.w)).toBe(ICE_PATH_COST); // sulavaa jäätä kierretään
 
     // 20 s myöhemmin jää sulaa globaalisti ja jäälle jäänyt hukkuu
     a.run(THAW_WARNING_TICKS);
@@ -451,26 +446,31 @@ describe('ääniseuraaja, verkkoprotokolla ja koodekki', () => {
     tracker.update(a.view(), CAM);
     expect(sink.names()).toContain('dawn');
 
-    // Jää murtuu valossa -> iceBreak
+    // Talvi: jää ei murru, vaikka samalla ruudulla on monta joukkoa
     sink.clear();
     jumpTo(a, SEASON_TICKS * 2);
     tracker.update(a.view(), CAM);
     sink.clear();
-    const tile = idx(41, 15);
-    a.w.climate.iceStrength[tile] = 1;
     a.me.king.x = a.me.king.px = 38.5;
     a.me.king.y = a.me.king.py = 15.5;
-    a.put(1, 'swordsman', 41.5, 15.5);
-    a.put(1, 'swordsman', 41.5, 15.5);
+    a.me.king.rooted = true; // kuningas pysyy rannalla ja pitää paikan valossa
+    a.put(0, 'swordsman', 41.5, 15.5);
+    a.put(0, 'swordsman', 41.5, 15.5);
     a.run(1);
     tracker.update(a.view(), { ...CAM, x: 40, y: 15 });
-    expect(sink.names()).toContain('iceBreak');
+    expect(sink.names()).not.toContain('iceBreak');
 
     // Kevään sulamisvaroitus -> iceThaw
     sink.clear();
     jumpTo(a, SEASON_TICKS * 3);
     tracker.update(a.view(), CAM);
     expect(sink.names()).toContain('iceThaw');
+
+    // Jää sulaa valossa ja hukuttaa jäälle jääneet -> iceBreak
+    sink.clear();
+    a.run(THAW_WARNING_TICKS);
+    tracker.update(a.view(), { ...CAM, x: 40, y: 15 });
+    expect(sink.names()).toContain('iceBreak');
 
     // Vihollinen hyökkää oman joukon kimppuun -> underAttack kerran, ei spämmää jäähdytyksen aikana
     sink.clear();

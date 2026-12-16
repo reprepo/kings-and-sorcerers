@@ -1,4 +1,4 @@
-import { ICE_PATH_COST, MUD_PATH_COST } from './data';
+import { MUD_PATH_COST } from './data';
 import { MAP_SIZE, T, inMap, mapSizeOf, passable, type Vec } from './types';
 
 export const UNKNOWN_COST = 1.04;
@@ -105,8 +105,9 @@ function nearestWalkable(nav: Uint8Array, x: number, y: number, sx: number, sy: 
 /**
  * Reitti sen kartan mukaan, jonka joukko uskoo todeksi. Palauttaa ruudut ilman lähtöruutua.
  * Jos maaliin ei pääse, reitti vie saavutettavaan ruutuun, joka on lähinnä maalia.
+ * iceCost = jään kustannuskerroin (talvella 1, sulamisvaroituksen aikana suurempi, jotta sulava jää kierretään).
  */
-export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null): number[] {
+export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null, iceCost = 1): number[] {
   const N = mapSizeOf(nav), N2 = N * N;
   const open = OPEN[way];
   const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig';
@@ -152,7 +153,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
-      const baseMult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST : kind === T.ICE ? ICE_PATH_COST : 1;
+      const baseMult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST : kind === T.ICE ? iceCost : 1;
       const mult = hasMud && kind !== T.UNKNOWN && mud[next] !== 0 ? baseMult * MUD_PATH_COST : baseMult;
       const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * mult;
       const known = mark[next] === round;
@@ -202,9 +203,9 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', av
 
 /**
  * Paikat ryhmälle: ruutujen keskipisteitä lähimmästä alkaen, kaikki kulkuyhteydessä keskikohtaan.
- * Jos yhtenäinen alue loppuu kesken, samat paikat toistuvat.
+ * Jos yhtenäinen alue loppuu kesken, samat paikat toistuvat. avoidIce = sulava jää jää vapaaksi, ellei sitä pyydetä.
  */
-export function slotsAround(nav: Uint8Array, center: Vec, count: number, from?: Vec): Vec[] {
+export function slotsAround(nav: Uint8Array, center: Vec, count: number, from?: Vec, avoidIce = false): Vec[] {
   const N = mapSizeOf(nav);
   const cx = clampTile(center.x, N), cy = clampTile(center.y, N);
   const sx = from ? clampTile(from.x, N) : cx, sy = from ? clampTile(from.y, N) : cy;
@@ -214,7 +215,7 @@ export function slotsAround(nav: Uint8Array, center: Vec, count: number, from?: 
   if (first < 0) return Array.from({ length: count }, () => ({ x: cx + 0.5, y: cy + 0.5 }));
 
   const ox = first % N, oy = Math.floor(first / N);
-  const targetIsIce = nav[first] === T.ICE;
+  const iceOk = !avoidIce || nav[first] === T.ICE;
   const seen = new Set<number>([first]);
   const frontier = [first];
   while (slots.length < count && frontier.length > 0) {
@@ -227,11 +228,11 @@ export function slotsAround(nav: Uint8Array, center: Vec, count: number, from?: 
     const x = frontier[k] % N, y = Math.floor(frontier[k] / N);
     frontier.splice(k, 1);
     const cell = nav[y * N + x];
-    if ((cell !== T.GATE && (targetIsIce || cell !== T.ICE)) || slots.length === 0) slots.push({ x: x + 0.5, y: y + 0.5 }); // portti ja jää jäävät vapaiksi, ellei niitä pyydetä
+    if ((cell !== T.GATE && (iceOk || cell !== T.ICE)) || slots.length === 0) slots.push({ x: x + 0.5, y: y + 0.5 }); // portti ja sulava jää jäävät vapaiksi, ellei niitä pyydetä
     for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
       const i = ny * N + nx;
       if (!inMap(nx, ny, N) || OPEN.walk[nav[i]] !== 1 || seen.has(i)) continue;
-      if (!targetIsIce && nav[i] === T.ICE) continue;
+      if (!iceOk && nav[i] === T.ICE) continue;
       seen.add(i);
       frontier.push(i);
     }

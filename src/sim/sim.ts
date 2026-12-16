@@ -2,7 +2,7 @@
 import { freezeBelief, hearCourier, linkAllies, noteCourierDeparted, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
 import { isDamaged, removeDestroyed, stepConstruction, stepTraining } from './buildings';
 import { emptyChart } from './chart';
-import { recordFallenSnowMarks, stepClimate, stepIceAndMarks } from './climate';
+import { recordFallenSnowMarks, stepClimate, stepSnowMarks } from './climate';
 import { fightStep, stepTowers } from './combat';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
@@ -73,7 +73,7 @@ export function stepScenario(s: Scenario): boolean {
   }
   stepTowers(w);
   moveAll(w);
-  stepIceAndMarks(w);
+  stepSnowMarks(w);
   stepTrails(w);
   stepSpies(w);
   stepConstruction(w, crews);

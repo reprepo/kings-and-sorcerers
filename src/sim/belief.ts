@@ -493,8 +493,8 @@ export function planningMap(b: Belief): Uint8Array {
 }
 
 /** Reitin esikatselu ennen käskyä. */
-export const planRoute = (b: Belief, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null): Vec[] =>
-  previewRoute(b, planningMap(b), unitIds, validPoints(points, mapSizeOf(b.liveTerrain)), mudMask);
+export const planRoute = (b: Belief, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false): Vec[] =>
+  previewRoute(b, planningMap(b), unitIds, validPoints(points, mapSizeOf(b.liveTerrain)), mudMask, thaw);
 
 /** Muodostelmaviivan paikkojen esikatselu pelaajan kartan mukaan. */
 export function planFormation(b: Belief, unitIds: number[], line: Vec[], from?: Vec): Vec[] {

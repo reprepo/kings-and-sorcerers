@@ -1,7 +1,8 @@
 // Pelaajalle piirrettävät reitit. Kaukaisen joukon reitti lasketaan vain siitä, mitä pelaaja tietää;
 // yhteydessä olevan joukon reitti on sen oikea jäljellä oleva reitti.
 import { unitOf, type Belief, type Ghost } from './belief';
-import { mudForWay } from './climate';
+import { iceCostOf, mudForWay } from './climate';
+import { ICE_PATH_COST } from './data';
 import { believedMap } from './movement';
 import { canDo, orderTargets } from './orders';
 import { findPath, lineClear, type Way } from './path';
@@ -39,8 +40,9 @@ export interface RouteCache {
   live: Map<number, LivePlan>;
   planned: Map<string, Vec[]>; // reitit, jotka eivät muutu, ennen kuin pelaaja saa uutta tietoa
   mudVersion: number;
+  iceCost: number;            // sulamisvaroituksen alkaessa ja loppuessa reitit lasketaan uudestaan
 }
-export const createRouteCache = (): RouteCache => ({ keys: [], ids: [], live0: [], names: new Map(), regroupAt: 0, clusters: [], live: new Map(), planned: new Map(), mudVersion: -1 });
+export const createRouteCache = (): RouteCache => ({ keys: [], ids: [], live0: [], names: new Map(), regroupAt: 0, clusters: [], live: new Map(), planned: new Map(), mudVersion: -1, iceCost: 1 });
 
 const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 const sameTile = (a: Vec, b: Vec, N: number): boolean => tileOf(a, N) === tileOf(b, N);
@@ -75,14 +77,14 @@ const pathEnd = (tiles: number[], from: Vec, goal: Vec, N: number): Vec => {
 };
 
 /** Reitti pisteiden kautta. Ryhmän viiva viedään lopuksi ryhmän määränpäähän eikä edustajan omaan paikkaan. */
-function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec, mudMask: Uint8Array | null = null): Vec[] {
+function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec, mudMask: Uint8Array | null = null, iceCost = 1): Vec[] {
   const N = mapSizeOf(map);
   const out: Vec[] = [];
   if (points.length === 0) return out;
   const mud = mudMask && way !== 'fly' && way !== 'dig' ? mudMask : null;
   let at = from;
   for (const goal of points) {
-    const tiles = findPath(map, at, goal, way, mud);
+    const tiles = findPath(map, at, goal, way, mud, iceCost);
     const end = pathEnd(tiles, at, goal, N);
     for (const t of pull(map, way, at, tiles, 0, end, mud)) out.push(t.p);
     at = end;
@@ -92,11 +94,11 @@ function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec, mu
 }
 
 /** Vaiheet peräkkäin yhtenä viivana ilman lähtöpistettä. */
-function chain(from: Vec, parts: Part[], mudMask: Uint8Array | null = null): Vec[] {
+function chain(from: Vec, parts: Part[], mudMask: Uint8Array | null = null, iceCost = 1): Vec[] {
   const out: Vec[] = [];
   let at = from;
   for (const p of parts) {
-    for (const q of legs(p.map, p.way, at, p.points, p.dest, mudMask)) out.push(q);
+    for (const q of legs(p.map, p.way, at, p.points, p.dest, mudMask, iceCost)) out.push(q);
     at = out.at(-1) ?? at;
   }
   return out;
@@ -112,17 +114,17 @@ function finish(map: Uint8Array, way: Way, from: Vec, out: Vec[], slot: Vec, des
 
 const withStart = (from: Vec, rest: Vec[]): Vec[] => (rest.length > 0 ? [vec(from), ...rest] : []);
 
-/** Esikatselu: sama reitti, jonka joukko saisi oikeasta käskystä. Ei muuta mitään. */
-export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null): Vec[] {
+/** Esikatselu: sama reitti, jonka joukko saisi oikeasta käskystä. Ei muuta mitään. thaw = jää on sulamassa, joten sitä kierretään. */
+export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false): Vec[] {
   const group: Ghost[] = [];
   for (const id of new Set(unitIds)) {
     const g = b.ghosts.get(id);
     if (g && (g.kind !== 'messenger' || g.thrall)) group.push(g);
   }
   if (group.length === 0 || points.length === 0) return [];
-  const t = orderTargets(points, group, map);
+  const t = orderTargets(points, group, map, thaw);
   const rep = cluster(group, [])[0].rep;
-  return withStart(rep, legs(map, wayOf(rep), rep, [...t.points.slice(0, -1), t.slots.get(rep.id)!], t.dest, mudMask));
+  return withStart(rep, legs(map, wayOf(rep), rep, [...t.points.slice(0, -1), t.slots.get(rep.id)!], t.dest, mudMask, thaw ? ICE_PATH_COST : 1));
 }
 
 // ---- Ryhmät ----
@@ -269,8 +271,9 @@ function keyOf(w: World, b: Belief, g: Ghost): string | null {
 
 export function updateRoutes(w: World, b: Belief): void {
   const c = b.routeCache;
-  if (c.mudVersion !== w.climate.mudVersion) {
+  if (c.mudVersion !== w.climate.mudVersion || c.iceCost !== iceCostOf(w)) {
     c.mudVersion = w.climate.mudVersion;
+    c.iceCost = iceCostOf(w);
     c.live.clear();
     c.planned.clear();
   }
@@ -325,7 +328,7 @@ function stillPath(w: World, c: RouteCache, x: Cluster, line: Line): Vec[] {
   const key = `${x.key}/${x.rep}/${line.from.x}/${line.from.y}`;
   let path = c.planned.get(key);
   const mudMask = w.climate.mudActive ? w.climate.mudMask : null;
-  if (!path) c.planned.set(key, (path = withStart(line.from, chain(line.from, line.parts, mudMask))));
+  if (!path) c.planned.set(key, (path = withStart(line.from, chain(line.from, line.parts, mudMask, c.iceCost))));
   return path;
 }
 
@@ -340,7 +343,7 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
     const map = believedMap(w, u), points = line.parts[0].points, dest = a.dest;
     const way = wayOf(u), mud = mudForWay(w, way);
     const mudMask = w.climate.mudActive ? w.climate.mudMask : null;
-    const tiles = onWay ? u.path : findPath(map, u, points[0], way, mud);
+    const tiles = onWay ? u.path : findPath(map, u, points[0], way, mud, c.iceCost);
     const end = pathEnd(tiles, u, points[0], w.mapSize);
     const turns = pull(map, way, u, tiles, onWay ? Math.min(u.pathI, tiles.length) : 0, end, mud);
     // Kun määränpää näkyy suoraan, pathI on jo polun lopussa: jäljellä on yksi suora.
@@ -348,7 +351,7 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
     let tail: Vec[] = [];
     if (u.cut && onWay) tail = [];
     else {
-      if (points.length > 1) tail = legs(map, way, end, points.slice(1), dest, mudMask);
+      if (points.length > 1) tail = legs(map, way, end, points.slice(1), dest, mudMask, c.iceCost);
       else if (turns.length > 0) {
         const out = turns.map((t) => t.p);
         finish(map, way, u, out, points[0], dest);
@@ -356,7 +359,7 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
         if (out.length > turns.length) tail = [out[turns.length]];
       }
       const rest = line.parts.slice(1).map((p) => (p.map === u.claimed ? { ...p, map } : p));
-      tail = tail.concat(chain(tail.at(-1) ?? turns.at(-1)?.p ?? u, rest, mudMask));
+      tail = tail.concat(chain(tail.at(-1) ?? turns.at(-1)?.p ?? u, rest, mudMask, c.iceCost));
     }
     plan = { path: onWay ? u.path : null, length: tiles.length, leg: a.leg, key, turns, tail, at: 0 };
     c.live.set(u.id, plan);

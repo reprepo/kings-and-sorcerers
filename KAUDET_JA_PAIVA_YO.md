@@ -20,8 +20,7 @@ Tämä tiedosto sisältää vahvistetun pelisuunnitelman ja teknisen toteutussuu
 * **Globaali tieto vs. fog of war:**
 
   * Kaikki pelaajat ja yksiköt tietävät automaattisesti nykyisen vuodenajan, sään ja vuorokaudenajan (mm. joen jäätyminen ja sulaminen tiedetään heti globaalisti).
-  * Yksittäinen **rikkoutunut jäälaatta (avanto)** näkyy kuitenkin vasta näköetäisyydeltä tai scoutin tuomasta karttatiedosta.
-* **Determinismi:** Kaikki sääjaksot, jään kestävyysarvot ja kevään mutapaakut arvotaan ottelun omalla deterministisellä satunnaislukugeneraattorilla (`Rng`), jotta verkkopeli ja toistettavuus säilyvät täydellisinä.
+* **Determinismi:** Kaikki sääjaksot ja kevään mutapaakut arvotaan ottelun omalla deterministisellä satunnaislukugeneraattorilla (`Rng`), jotta verkkopeli ja toistettavuus säilyvät täydellisinä.
 
 \---
 
@@ -66,7 +65,7 @@ Tämä tiedosto sisältää vahvistetun pelisuunnitelman ja teknisen toteutussuu
 |-|-|-|
 |**Kesä**|Nykyinen tavallinen vehreä ilme|Ei muutoksia (perustila)|
 |**Syksy**|Oranssit/ruskaiset puut, syksyisempi nurmi, sade/sumu- ja lehtiefektit|Ajoittaiset sade-/sumujaksot (\~1–2 min kerrallaan): **−15 %** näköetäisyys (yhteisvaikutus yön kanssa)|
-|**Talvi**|Luminen maa, lumiset puut, jäätynyt joki, kevyt lumisade, **lumijäljet ja taistelumerkit**|Joki jäässä (kestävyys **1–3 joukkoa kerrallaan**, ei visuaalista indikaattoria); murtunut jää = avanto loppuiäksi talvea; pyörteet eivät jäädy; lentävä vaunu ei rasita jäätä|
+|**Talvi**|Luminen maa, lumiset puut, jäätynyt joki, kevyt lumisade, **lumijäljet ja taistelumerkit**|Joki jäässä: jää kestää **aina** kuinka monta joukkoa tahansa (ei murru); pyörteet eivät jäädy|
 |**Kevät**|Raikas kevään vihreä, kukkia, sulanut joki, tummanruskeat **mutapaakut**|Alussa \~20 s jään sulamisvaroitus (jäälle jääneet hukkuvat sulaessa); mutapaakut hidastavat maajoukkoja **\~35 %** ja kuivuvat kesällä|
 
 ### 3.1 Syksy: ruska ja sade-/sumujaksot
@@ -76,28 +75,18 @@ Tämä tiedosto sisältää vahvistetun pelisuunnitelman ja teknisen toteutussuu
 * Sade-/sumujakson aikana näköetäisyys pienenee **15 %** (`× 0.85`). Kerrotaan yön vaikutuksen kanssa (esim. yö + sumu: yksiköt `0.75 × 0.85 ≈ 63,75 %`, rakennukset `0.90 × 0.85 = 76,5 %`). Komentajan käskyalueeseen sade ei vaikuta (vain yö).
 * Visuaalisesti näkyy kevyt sade/sumuhuntu elävällä alueella.
 
-### 3.2 Talvi: jäätynyt joki ja kestävyys
+### 3.2 Talvi: jäätynyt joki
 
 * **Jäätyminen:** Talven alkaessa kaikki `T.WATER`-ruudut, jotka **eivät** ole pyörteen (`Whirlpool`) alueella, muuttuvat jäätyneeksi maastoksi (`T.ICE`).
-
-  * Jokaiselle jääruudulle arvotaan deterministisesti piilotettu kestävyys **`1`, `2` tai `3`**.
-  * Kestävyydellä **ei ole mitään visuaalista indikaattoria** eikä sitä välitetä `GameView`-näkymässä — jää pettää huonolla tuurilla.
-* **Murtuminen (samanaikainen kuorma):**
-
-  * Joka askeleella lasketaan kunkin `T.ICE`-ruudun päällä olevat **maajoukot** (`!flies` ja `!burrowed`; lentävä vaunu lentää yli rasittamatta jäätä, M.O.L.E ei voi kaivautua jään alla vaan kulkee pinnalla).
-  * Jos ruudulla olevien maajoukkojen määrä `> ruudun kestävyys` (esim. 2 joukkoa yhtä aikaa 1:n kestävällä laatalla), jää murtuu välittömästi:
-
-    1. Ruutu muuttuu pysyvästi `T.WATER`-avannoksi loppuiäksi talvea (ei jäädy uudelleen saman talven aikana).
-    2. Kaikki kyseisellä ruudulla olevat maajoukot putoavat jokeen ja kuolevat.
-    3. Syntyy näkyvä hajoamis-/roiske-efekti ja äänitehoste (`iceBreak`), ja pelaajalle tulee ilmoitus tapahtumalokiin (kun joukko on yhteydessä tai viestinviejä palaa raportoimaan).
+* **Jää ei murru:** Jää kestää aina kuinka monta maajoukkoa tahansa, joten joukot voivat kävellä talvella joen yli joukkojen määrästä riippumatta. M.O.L.E ei voi kaivautua jään alla vaan kulkee pinnalla.
 * **Reitinhaku jäällä (`src/sim/path.ts`):**
 
-  * `T.ICE` on kuljettava maajoukoille, mutta sen reittikustannus on **3×** normaaliin ruutuun/siltaan verrattuna.
-  * Joukot suosivat edelleen siltoja, mutta oikaisevat jään yli, kun käsketään suoraan jään yli tai silta on selvästi kaukana / poikki.
+  * Talvella `T.ICE` on maajoukoille tavallista kuljettavaa maata (reittikustannus 1×): joukot oikaisevat jään yli ja muodostelmapaikkoja voidaan asettaa jäälle.
+  * **Sulamisvaroituksen aikana** jään reittikustannus on **3×** (`ICE_PATH_COST`), muodostelmapaikkoja ei aseteta jäälle, suora kävely ei oikaise jään yli eikä ruuhkatyöntö työnnä rannalta jäälle.
 * **Kevään sulaminen:**
 
   * Talven päättyessä / kevään alussa tulee **\~20 sekunnin varoitus** ("Jää alkaa sulaa!", äänimerkki + loki-ilmoitus + visuaalinen sulamisilme).
-  * Varoituksen päättyessä kaikki jäljellä oleva `T.ICE` sulaa `T.WATER`:ksi, ja jäälle jääneet maajoukot hukkuvat.
+  * Varoituksen päättyessä kaikki jäljellä oleva `T.ICE` sulaa `T.WATER`:ksi, ja jäälle jääneet maajoukot hukkuvat (roiske-efekti ja `iceBreak`-ääni).
 
 ### 3.3 Talvi: lumijäljet ja taistelumerkit
 
@@ -121,7 +110,7 @@ Tämä tiedosto sisältää vahvistetun pelisuunnitelman ja teknisen toteutussuu
 
 Lisätään proseduraaliseen Web Audio -syntetisaattoriin (`src/audio/sfx.ts`) ja ääniseuraajaan (`src/audio/world-tracker.ts`):
 
-1. **`iceBreak`:** Terävä jään rasahtelu + syvä veden molskahdus (tilaäänellä hajoamispaikasta, kun näkyvissä).
+1. **`iceBreak`:** Terävä jään rasahtelu + syvä veden molskahdus, kun sulava jää hukuttaa joukkoja (tilaäänellä paikasta, kun näkyvissä).
 2. **`iceThaw`:** Matala jään narahdus/varoitusääni kevään sulamisvaroituksen alkaessa.
 3. **`dawn` \& `dusk`:** Hillityt, tunnelmalliset merkkiäänet aamunkoiton ja yön laskeutumisen hetkellä.
 4. **`underAttack`:** **Vakava varoitusääni** (esim. matala torvi-/rumpusointi), kun vihollinen hyökkää omien joukkojen kimppuun näköetäisyydellä — n. 10–12 s jäähdytyksellä, jotta varoitus kuuluu selvästi mutta ei toistu päällekkäin koko taistelun ajan.
@@ -133,10 +122,10 @@ Lisätään proseduraaliseen Web Audio -syntetisaattoriin (`src/audio/sfx.ts`) j
 |Kerros|Tiedostot|Keskeiset muutokset|
 |-|-|-|
 |**Tyypit \& vakioarvot**|`src/sim/types.ts`, `src/sim/data.ts`|`T.ICE`, `Season`, `Weather`, `SnowMark`, `MudPatch`, `IceBreakView`, `MatchSetup.seasons/dayNight`, `GameView`-kentät|
-|**Simulaatio**|Uusi `src/sim/climate.ts` + `world.ts`, `sim.ts`, `belief.ts`, `movement.ts`, `path.ts`, `special.ts`, `scouts.ts`, `combat.ts`, `view.ts`|Kausi- ja päivä–yö-tila, näkökertoimet, öinen vakooja, jään kestävyys \& murtuminen \& sulaminen, 3× jääreititys, lumijäljet (ml. näkymättömien 2 jälkeä / 4 s), taistelumerkit, kevään mutapaakut|
+|**Simulaatio**|Uusi `src/sim/climate.ts` + `world.ts`, `sim.ts`, `belief.ts`, `movement.ts`, `path.ts`, `special.ts`, `scouts.ts`, `combat.ts`, `view.ts`|Kausi- ja päivä–yö-tila, näkökertoimet, öinen vakooja, jään sulaminen, 3× jääreititys sulamisvaroituksen aikana, lumijäljet (ml. näkymättömien 2 jälkeä / 4 s), taistelumerkit, kevään mutapaakut|
 |**Tekoäly**|`src/ai/`|Yön ja syksyn sumun näkökertoimet, jään huomiointi|
 |**Verkkopeli**|`src/net/protocol.ts`, `src/net/codec.ts`, `src/server/`|Huoneasetukset (`seasons`, `dayNight`) ja uusien `GameView`-kenttien pakkaus/purku|
-|**Piirto**|`src/render/ground.ts`, `art.ts`, `drawings.ts`, `features.ts`, `renderer.ts`, uusi `src/render/climate.ts`|Vuodenaikapaletti ja yövarjostin, jääpinta \& avannot, ruska- \& lumipuut, mutaläikät, lumijäljet/taistelumerkit, sade/lumisade|
+|**Piirto**|`src/render/ground.ts`, `art.ts`, `drawings.ts`, `features.ts`, `renderer.ts`, uusi `src/render/climate.ts`|Vuodenaikapaletti ja yövarjostin, jääpinta, ruska- \& lumipuut, mutaläikät, lumijäljet/taistelumerkit, sade/lumisade|
 |**Käyttöliittymä \& i18n**|`src/ui/hud.ts`, `menus.ts`, `lobby.ts`, `style.css`, `src/i18n.ts`|Yläpalkin aurinko–kuu-pallo + vuodenaikanäyttö (kuvake + nimi + jäljellä oleva aika), asetusvalinnat, lokiviestit (FI \& EN)|
 |**Äänet**|`src/audio/sfx.ts`, `src/audio/world-tracker.ts`|`iceBreak`, `iceThaw`, `dawn`, `dusk`, `underAttack`|
 |**Testit**|Uusi `tests/climate.test.ts` + olemassa olevien testien ajo|Kattavat yksikkö- ja integraatiotestit kausille, päivä–yö-näkyvyydelle, jäälle, lumijäljille, mudalle, vakoojalle ja koodekille|

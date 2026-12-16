@@ -1,5 +1,4 @@
 // Etäisyydet ja tekoälyn oma reittihaku siitä kartasta, jonka se uskoo todeksi.
-import { ICE_PATH_COST } from '../sim/data';
 import { MAP_SIZE, T, TPS, mapSizeOf, passable, type Vec } from '../sim/types';
 
 export const SECOND = TPS, MINUTE = 60 * TPS;
@@ -87,8 +86,7 @@ export function explore(land: Uint8Array, at: Vec, extra: Uint8Array | null): Fi
       const n = ny * N + nx;
       if (!walkable(land[n]) || (dx !== 0 && dy !== 0 && (!walkable(land[y * N + nx]) || !walkable(land[ny * N + x])))) continue;
       const step = dx !== 0 && dy !== 0 ? SLANT : STRAIGHT;
-      const move = land[n] === T.ICE ? step * ICE_PATH_COST : step;
-      const next = c + move + (land[n] === T.UNKNOWN ? DARK : 0) + (extra ? extra[n] : 0);
+      const next = c + step + (land[n] === T.UNKNOWN ? DARK : 0) + (extra ? extra[n] : 0);
       if (next >= cost[n]) continue;
       cost[n] = next; from[n] = t;
       push(n, next);
