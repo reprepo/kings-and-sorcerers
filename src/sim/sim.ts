@@ -19,7 +19,7 @@ import { moleStep, stepSpies, stepTrails } from './special';
 import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
 import { STATS, isArmed, sketches } from './units';
 import { stepShots } from './weapons';
-import { canAssignMine, fleeStep, mineAt, nearestMine, workStep, type Crews } from './workers';
+import { canAssignMine, fleeStep, mineAt, workStep, type Crews } from './workers';
 import { addUnit, alliesOf, matchOver, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
@@ -159,7 +159,7 @@ function inform(w: World, p: Player, home: { unit: Unit; courier: Courier }[], o
 
 const RALLY_WOOD_RADIUS = 5;
 
-/** Koulutetut joukot tulevat rakennuksen viereen. Ne tuntevat omistajansa kartan ja noudattavat mahdollista kokoontumispistettä. */
+/** Koulutetut joukot tulevat rakennuksen viereen ja odottavat siellä. Ne tuntevat omistajansa kartan ja noudattavat mahdollista kokoontumispistettä. */
 function trainUnits(w: World): void {
   for (const { kind, from } of stepTraining(w)) {
     const b = w.players[from.owner].belief;
@@ -167,13 +167,8 @@ function trainUnits(w: World): void {
     const u = addUnit(w, from.owner, kind, exitSpot(w, from), b ? chart.slice() : undefined);
     stampBuildings(w, u);
     if (sketches(kind)) u.sketch = emptyChart(w.mapSize);
-    if (from.rally) {
-      applyRally(w, u, from, from.rally, chart);
-      continue;
-    }
-    if (kind !== 'worker') continue;
-    const mine = nearestMine(w, u);
-    if (mine !== null) u.gather = { kind: 'gold', tile: mine };
+    // Ilman kokoontumispistettä joukko (myös työläinen) jää odottamaan rakennuksen viereen.
+    if (from.rally) applyRally(w, u, from, from.rally, chart);
   }
 }
 

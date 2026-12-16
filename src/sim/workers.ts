@@ -21,7 +21,6 @@ const SITE_WAIT = 3 * TPS;               // näin kauan odotetaan, että muut v�
 const HELPER_WAIT = 20 * TPS;            // näin kauan kuningas odottaa, että työläinen aloittaa
 const DANGER = 4;                        // näin lähellä oleva aseistettu vihollinen pelottaa työläistä
 const CALM_TICKS = 5 * TPS;              // töihin palataan, kun vihollisia ei ole näkynyt näin pitkään aikaan
-const MINE_NEAR = 30;                    // uusi työläinen ei lähde tätä kauemmas kaivokselle
 
 const resourceRect = (w: World, g: Gather): Rect =>
   tileRect(g.tile, g.kind === 'gold' ? (mineByTile(w, g.tile)?.size ?? 2) : 1, w.mapSize);
@@ -79,24 +78,6 @@ export function canAssignMine(w: World, u: Unit, tile: number): 'ok' | 'full' | 
   if (known && known.gold <= 0) return 'empty';
   if (mineWorkers(w, tile, u.id, u.team) >= m.maxWorkers) return 'full';
   return 'ok';
-}
-
-/** Lähin vapaa kaivos, josta yksikkö tietää ja jossa on tilaa. */
-export function nearestMine(w: World, u: Unit): number | null {
-  let best: Mine | null = null, bestD = MINE_NEAR;
-  const N = w.mapSize;
-  for (const m of w.mines) {
-    const d = dist(u, { x: m.x + m.size / 2, y: m.y + m.size / 2 });
-    if (d >= bestD) continue;
-    let known = u.nav[m.tile] === T.MINE;
-    if (!known && m.size > 2) {
-      for (let dy = 0; dy < m.size && !known; dy++) for (let dx = 0; dx < m.size && !known; dx++) {
-        if (u.nav[(m.y + dy) * N + m.x + dx] === T.MINE) known = true;
-      }
-    }
-    if (known && canAssignMine(w, u, m.tile) === 'ok') { best = m; bestD = d; }
-  }
-  return best ? best.tile : null;
 }
 
 /** Lähin puu, jonka viereen pääsee paikasta from kävellen. Muiden hakkaamia puita vältetään. */

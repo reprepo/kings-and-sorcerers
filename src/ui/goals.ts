@@ -44,8 +44,8 @@ export function goalText(v: Info, i: number): Goal {
     }
     case 1:
       return fi
-        ? { title: 'Kouluta työläisiä', how: 'Klikkaa päärakennusta ja paina Työläinen. Uudet työläiset hakevat kultaa itse.' }
-        : { title: 'Train workers', how: 'Click the town hall and press Worker. New workers gather gold automatically.' };
+        ? { title: 'Kouluta työläisiä', how: 'Klikkaa päärakennusta ja paina Työläinen. Klikkaa sitten kultakaivosta oikealla, niin uudet työläiset menevät suoraan louhimaan. Muuten ne jäävät odottamaan päärakennuksen viereen.' }
+        : { title: 'Train workers', how: 'Click the town hall and press Worker. Then right-click a gold mine so new workers go straight to mining. Otherwise they wait next to the town hall.' };
     case 2: {
       const need = (['farm', 'barracks'] as const).filter((k) => !v.buildings.some((b) => b.kind === k)).map((k) => BUILDINGS[k].cost.wood);
       if (fi) {

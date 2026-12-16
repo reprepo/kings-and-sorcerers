@@ -1046,8 +1046,8 @@ export class TutorialDirector {
           0, 'workers_economy',
           'Train workers & gather gold and wood',
           'Kouluta työläisiä ja kerää kultaa sekä puuta',
-          'Click your finished Town Hall and train 2 Workers. New workers mine gold automatically! Then select a worker and right-click the forest (or press Gather wood). You can also build a Lumber Mill near trees.',
-          'Klikkaa valmista päärakennusta ja kouluta 2 työläistä. Uudet työläiset louhivat kultaa automaattisesti! Valitse sitten työläinen ja klikkaa metsää oikealla (tai paina Hae puuta). Voit rakentaa myös sahan puiden lähelle.',
+          'Click your finished Town Hall, then right-click the gold mine to set its rally point there, and train 2 Workers. New workers go to the rally point; without one they just wait next to the Town Hall. Then select a worker and right-click the forest (or press Gather wood). You can also build a Lumber Mill near trees.',
+          'Klikkaa valmista päärakennusta, klikkaa sitten kultakaivosta oikealla asettaaksesi kokoontumispisteen sinne ja kouluta 2 työläistä. Uudet työläiset menevät kokoontumispisteeseen; ilman sitä ne jäävät odottamaan päärakennuksen viereen. Valitse sitten työläinen ja klikkaa metsää oikealla (tai paina Hae puuta). Voit rakentaa myös sahan puiden lähelle.',
           [
             { id: 'workers', done: workers >= 2, labelEn: `Train 2 workers (${Math.min(workers, 2)}/2)`, labelFi: `Kouluta 2 työläistä (${Math.min(workers, 2)}/2)` },
             { id: 'wood', done: this.gatheredWood, labelEn: 'Send a worker to gather wood', labelFi: 'Lähetä työläinen hakemaan puuta' },

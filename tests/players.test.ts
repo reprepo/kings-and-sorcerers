@@ -283,6 +283,10 @@ describe('näkymä ei kerro toisesta mitään ennen näkemistä', () => {
           if (i === 2000) g.command({ unitIds: [kingOf(v).id], kind: 'build', building: 'main', points: [{ x: Math.floor(v.base.x) + 3, y: Math.floor(v.base.y) - 1 }], strength: 1 });
         }
         const g = busy.seat(foe), v = g.view();
+        if (v.buildings[0] && !v.buildings[0].rally && v.mines.length > 0) { // uudet työläiset lähtevät kaivokselle vain kokoontumispisteen kautta
+          const mine = v.mines.reduce((m, o) => (Math.hypot(o.x - v.base.x, o.y - v.base.y) < Math.hypot(m.x - v.base.x, m.y - v.base.y) ? o : m));
+          g.setRally(v.buildings[0].id, { kind: 'gather', at: { x: mine.x + 0.5, y: mine.y + 0.5 }, resource: 'gold' });
+        }
         if (i % 200 === 0 && v.buildings[0] && g.train(v.buildings[0].id, 'worker') === 'ok') trained++;
         const worker = v.own.find((u) => u.kind === 'worker');
         if (i === 1800) g.command({ unitIds: [worker!.id], kind: 'build', building: 'barracks', points: [{ x: Math.floor(v.base.x) + 3, y: Math.floor(v.base.y) + 3 }], strength: 1 });

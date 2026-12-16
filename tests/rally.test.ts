@@ -92,7 +92,7 @@ describe('kokoontumispisteen toteutus koulutettaessa', () => {
     return spawned!;
   };
 
-  it('ilman kokoontumispistettä säilyttää oletuskäyttäytymisen: työläinen kaivokselle, sotilas jää viereen', () => {
+  it('ilman kokoontumispistettä työläinen ja sotilas jäävät odottamaan rakennuksen viereen', () => {
     const a = arena('true', undefined, undefined, { mines: [{ x: 22, y: 14 }] });
     a.raise('farm', 8, 8);
     a.raise('farm', 8, 12);
@@ -100,7 +100,12 @@ describe('kokoontumispisteen toteutus koulutettaessa', () => {
     const barracks = a.raise('barracks', 14, 22);
 
     const worker = trainOne(a, main.id, 'worker');
-    expect(worker.gather?.kind).toBe('gold');
+    const workerSpawn = { x: worker.x, y: worker.y };
+    expect(worker.gather).toBeNull();
+    expect(worker.active).toBeNull();
+    a.run(40);
+    expect(worker.gather).toBeNull();
+    expect(gap(worker, workerSpawn)).toBeLessThan(1.5);
 
     const soldier = trainOne(a, barracks.id, 'swordsman');
     const spawnPos = { x: soldier.x, y: soldier.y };
