@@ -217,6 +217,46 @@ describe('ottelu verkon yli', () => {
     expect(a.state.game!.view().tick).toBeLessThan(2000);
   }, 40_000);
 
+  it('Saaristo: luoja valitsee karttatyypin, muut näkevät sen, koko on vähintään suuri ja ottelu alkaa saaristona', async () => {
+    const setups: MatchSetup[] = [];
+    const h = await host({ createMatch: (setup) => { setups.push(setup); return createMatch(setup); } });
+    const a = client(h), b = client(h);
+    a.create('Aino', 'brute', 'medium', undefined, undefined, undefined, undefined, undefined, 'archipelago');
+    await until(() => a.state.room, 'huone');
+    expect(a.state.room).toMatchObject({ mapKind: 'archipelago', mapSize: 'large' }); // keskikokoinen vaihtui suureksi
+    b.join(a.state.room!.code, 'Eero', 'noble');
+    await until(() => b.state.room, 'toinen pelaaja');
+    expect(b.state.room).toMatchObject({ mapKind: 'archipelago', mapSize: 'large' });
+    b.setMapKind('classic');
+    await until(() => b.state.error, 'vain luoja');
+    expect(a.state.room!.mapKind).toBe('archipelago');
+    a.setMapSize('small');
+    await until(() => a.state.error, 'liian pieni saaristo');
+    expect(a.state.room!.mapSize).toBe('large');
+    a.clearError();
+    a.setMapKind('classic'); a.setMapSize('small');
+    await until(() => b.state.room!.mapKind === 'classic' && b.state.room!.mapSize === 'small', 'klassinen pieni');
+    a.setMapKind('archipelago');
+    await until(() => b.state.room!.mapKind === 'archipelago' && b.state.room!.mapSize === 'large', 'saaristo suurena');
+    await begin(a, b);
+    expect(setups.at(-1)).toMatchObject({ mapKind: 'archipelago', mapSize: MAP_SIZES.large });
+    expect(a.state.game!.view()).toMatchObject({ mapKind: 'archipelago', mapSize: MAP_SIZES.large });
+    expect(b.state.game!.view().mapKind).toBe('archipelago');
+    b.resign();
+    await until(() => drain(a).result && drain(b).result, 'loppu');
+    expect(a.state.game!.reveal().mapKind).toBe('archipelago');
+  }, 20_000);
+
+  it('Classic-huoneen ottelu ei saa karttatyyppiä asetelmaan', async () => {
+    const setups: MatchSetup[] = [];
+    const h = await host({ createMatch: (setup) => { setups.push(setup); return createMatch(setup); } });
+    const [a, b] = await pair(h);
+    expect(a.state.room!.mapKind).toBe('classic');
+    await begin(a, b);
+    expect('mapKind' in setups[0]).toBe(false);
+    expect('mapKind' in a.state.game!.view()).toBe(false);
+  });
+
   it('valittu karttakoko (small ja huge) välittyy otteluun ja paljastukseen', async () => {
     const h = await host();
     for (const key of ['small', 'huge'] as const) {

@@ -2,12 +2,12 @@
 // Selain lähettää vain JSON-tekstiä. Palvelin lähettää JSON-tekstiä ja tavuviestejä, joiden ensimmäinen tavu on FRAME-koodi.
 import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
 import {
-  MAX_MAP_SIZE, T,
-  type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapSizeKey, type ProdMode, type ProductKind, type QueueStep,
+  MAP_KINDS, MAX_MAP_SIZE, T,
+  type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapKind, type MapSizeKey, type ProdMode, type ProductKind, type QueueStep,
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 2; // 2: huoneen luoja aloittaa ottelun (begin)
+export const PROTOCOL_VERSION = 3; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -43,6 +43,7 @@ export interface RoomView {
   phase: 'lobby' | 'match' | 'over'; // over = ottelu päättyi, ja uusi alkaa, kun kaikki ovat taas valmiita
   mode: Mode; modes: Mode[]; ai: boolean; // mitä palvelin osaa
   speed: number;
+  mapKind?: MapKind;       // puuttuu = 'classic'. Saaristossa koko on aina vähintään suuri
   mapSize: MapSizeKey;
   teamSpawn: TeamSpawnMode;
   seasons: boolean;
@@ -96,7 +97,7 @@ export type GameMessage =
   | { t: 'forgeLetter'; unitId: number; letter: Letter };
 
 export type LobbyMessage =
-  | { t: 'create'; name: string; faction: Faction; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }
+  | { t: 'create'; name: string; faction: Faction; mapKind?: MapKind; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }
   | { t: 'join'; code: string; name: string; faction: Faction }
   | { t: 'rejoin'; token: string }
   | { t: 'leave' }
@@ -109,7 +110,8 @@ export type LobbyMessage =
   | { t: 'setSeat'; seat: number; use: 'open' | 'ai'; level: AiLevel; faction: Faction }
   | { t: 'mode'; mode: Mode }
   | { t: 'speed'; speed: number }
-  | { t: 'mapSize'; mapSize: MapSizeKey }
+  | { t: 'mapKind'; mapKind: MapKind }               // Saaristo vaihtaa pienen ja keskikokoisen kartan suureksi
+  | { t: 'mapSize'; mapSize: MapSizeKey }            // Saaristossa vähintään suuri
   | { t: 'teamSpawn'; teamSpawn: TeamSpawnMode }
   | { t: 'seasons'; seasons: boolean }
   | { t: 'dayNight'; dayNight: boolean }
@@ -178,6 +180,7 @@ const stance = oneOf<Stance>('fireAtWill', 'standGround', 'whenAttacked', 'dontA
 const strength = oneOf<Strength>(1, 2, 3);
 const level = oneOf<AiLevel>('easy', 'normal', 'hard');
 const mapSizeKey = oneOf<MapSizeKey>(...MAP_SIZE_KEYS);
+const mapKindKey = oneOf<MapKind>(...MAP_KINDS);
 const teamSpawnMode = oneOf<TeamSpawnMode>(...TEAM_SPAWN_MODES);
 const seasonKey = oneOf<Season>(...SEASON_KEYS);
 const climatePaceKey = oneOf<ClimatePace>(...CLIMATE_PACES);
@@ -261,8 +264,8 @@ function read(o: Raw): ClientMessage {
   switch (o.t) {
     case 'create': return {
       t: 'create', name: name(o.name), faction: faction(o.faction),
-      ...optional<{ mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }>(
-        o, { mapSize: mapSizeKey, seasons: bool, dayNight: bool, startSeason: seasonKey, startNight: bool, climatePace: climatePaceKey },
+      ...optional<{ mapKind?: MapKind; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }>(
+        o, { mapKind: mapKindKey, mapSize: mapSizeKey, seasons: bool, dayNight: bool, startSeason: seasonKey, startNight: bool, climatePace: climatePaceKey },
       ),
     };
     case 'join': return { t: 'join', code: cleanCode(text(20)(o.code)), name: name(o.name), faction: faction(o.faction) };
@@ -274,6 +277,7 @@ function read(o: Raw): ClientMessage {
     case 'setSeat': return { t: 'setSeat', seat: seat(o.seat), use: oneOf<'open' | 'ai'>('open', 'ai')(o.use), level: level(o.level), faction: faction(o.faction) };
     case 'mode': return { t: 'mode', mode: oneOf<Mode>('duel', 'teams', 'ffa')(o.mode) };
     case 'speed': return { t: 'speed', speed: oneOf<number>(...SPEED_VALUES)(o.speed) };
+    case 'mapKind': return { t: 'mapKind', mapKind: mapKindKey(o.mapKind) };
     case 'mapSize': return { t: 'mapSize', mapSize: mapSizeKey(o.mapSize) };
     case 'teamSpawn': return { t: 'teamSpawn', teamSpawn: teamSpawnMode(o.teamSpawn) };
     case 'seasons': return { t: 'seasons', seasons: bool(o.seasons) };

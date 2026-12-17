@@ -20,6 +20,9 @@ function allSeenFor(size: number): Int32Array {
 const playerSummaries = (w: World): PlayerSummary[] =>
   w.players.map((p) => ({ id: p.id, faction: p.faction, color: p.color, alive: !p.king.dead, name: p.name }));
 
+
+/** Karttatyyppi näkymään. Classicissa kenttä jää pois (puuttuva = 'classic'). */
+const mapKindOf = (w: World): Pick<GameView, 'mapKind'> => (w.mapKind === 'classic' ? {} : { mapKind: w.mapKind });
 export function buildView(w: World, b: Belief, spectating = false): GameView {
   const me = w.players[b.me], commander = me.king;
   let base = me.base, nearest = Infinity; // aloituspaikka, kunnes päärakennus on valmis
@@ -86,7 +89,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     lights[i] = { x: l.x, y: l.y, px: l.px, py: l.py, r: l.r };
   }
   return {
-    tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
+    tick, mapSize: w.mapSize, ...mapKindOf(w), result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
     resources: { ...b.resources }, upgrades: { ...me.upgrades },
     buildings,
     mines: b.mines.map((m) => ({ ...m })),
@@ -264,7 +267,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
   }
   const terrain = w.ground[me.team];
   return {
-    tick: w.tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y },
+    tick: w.tick, mapSize: w.mapSize, ...mapKindOf(w), result: resultFor(w, me.team), base: { x: base.x, y: base.y },
     faction: me.faction, enemyFaction: rival.faction,
     resources: { gold: me.gold, wood: me.wood, foodUsed: 0, foodCap: 0 },
     upgrades: { ...me.upgrades },
@@ -330,7 +333,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
   }
   const terrain = w.ground[0]!;
   return {
-    tick: w.tick, mapSize: w.mapSize, result: 'lost', base: { x: me.base.x, y: me.base.y },
+    tick: w.tick, mapSize: w.mapSize, ...mapKindOf(w), result: 'lost', base: { x: me.base.x, y: me.base.y },
     faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
     resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     upgrades: { weapons: 0, armor: 0 },

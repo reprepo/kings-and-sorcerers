@@ -21,6 +21,13 @@ export const LARGE_SPAWN_MIN = MAP_SIZES.large;
 /** Karttakoko, josta alkaen kartan keskelle syntyy aina iso kultakaivos (hyvin suuri ja massiivinen). */
 export const BIG_MINE_MAP_MIN = MAP_SIZES.huge;
 export type TeamSpawnMode = 'sides' | 'random';
+/** Karttatyyppi: classic = joet ja sillat, archipelago = meri ja erilliset saaret (SAARISTO_JA_ILMASOTA.md). */
+export type MapKind = 'classic' | 'archipelago';
+export const MAP_KINDS: readonly MapKind[] = ['classic', 'archipelago'];
+/** Pienin karttakoko, jolla Saaristoa voi pelata (suuri). */
+export const ARCHIPELAGO_MIN_SIZE = MAP_SIZES.large;
+/** Sallitaanko karttatyyppi tämän kokoisella kartalla. */
+export const mapKindFits = (kind: MapKind, size: number): boolean => kind !== 'archipelago' || size >= ARCHIPELAGO_MIN_SIZE;
 export type SpectatorMode = 'omniscient' | 'own' | 'follow';
 export type SpectatorSettings = Record<SpectatorMode, boolean>;
 export const DEFAULT_SPECTATOR: SpectatorSettings = { omniscient: true, own: true, follow: true };
@@ -315,6 +322,7 @@ export interface ShotView {
 export interface GameView {
   tick: number;
   mapSize?: number;         // kartan sivun pituus ruutuina (oletus MAP_SIZE)
+  mapKind?: MapKind;        // karttatyyppi, puuttuu = 'classic'
   result: null | 'won' | 'lost';
   base: Vec;                // lähimmän valmiin päärakennuksen keskikohta kuninkaasta katsoen, muuten aloituspaikka
   faction: Faction;
@@ -365,6 +373,7 @@ export interface GameView {
 /** Totuus, jonka saa pyytää vasta ottelun päätyttyä. team: 0 = katsojan puoli, 1 = vastapuoli. Maasto on katsojan puolen kannalta. */
 export interface RevealView {
   mapSize?: number;
+  mapKind?: MapKind;         // puuttuu = 'classic'
   terrain: Uint8Array;
   whirlpools?: Whirlpool[];
   units: { team: Team; kind: UnitKind; x: number; y: number; faction?: Faction; color?: number }[];
@@ -397,6 +406,7 @@ export type TrainResult = 'ok' | 'gold' | 'wood' | 'food' | 'queueFull' | 'notPo
 export interface MatchSetup {
   seed: string;
   mapSize?: number; // kartan sivun pituus ruutuina, oletus MAP_SIZE (96)
+  mapKind?: MapKind; // oletus 'classic'. 'archipelago' vaatii vähintään suuren kartan eikä salli harjoitusvihollista (control: 'script').
   teamSpawn?: TeamSpawnMode; // 2 vs. 2 -sijoittelu: 'sides' (tiimit omilla puolillaan) tai 'random' (kaikki satunnaisesti)
   ffa?: boolean; // true = kaikki kaikkia vastaan -ottelu (enintään 6 pelaajaa)
   players: { faction: Faction; team: Team; control: 'seat' | 'script'; color?: number; name?: string }[]; // paikka listassa on pelaajan numero

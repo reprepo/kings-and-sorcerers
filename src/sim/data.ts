@@ -108,6 +108,11 @@ export const MINE_SIZE = 2;          // tavallisen kultakaivoksen sivun pituus r
 export const BIG_MINE_GOLD = 20000;  // kultaa isossa keskustan kultakaivoksessa
 export const BIG_MINE_WORKERS = 8;   // enintään näin monta työläistä isossa kultakaivoksessa kerrallaan
 export const BIG_MINE_SIZE = 3;      // ison kultakaivoksen sivun pituus ruutuina (3×3)
+// ---- Saaristo (SAARISTO_JA_ILMASOTA.md) ----
+export const STRAIT_MIN = 10;        // kahden saaren välissä on aina vähintään näin monta ruutua vettä (myös vinottain)
+export const ICE_RIM = 3;            // talvella saaren ympärille jäätyvän reunuksen leveys ruutuina
+/** Jääreunus: vesiruutu jäätyy, jos jokin maaruutu on siitä enintään näin kaukana (dx² + dy²). 3 ruutua suoraan, (3, 1) ja (2, 2) vinottain. */
+export const ICE_RIM_REACH2 = ICE_RIM * ICE_RIM + 1;
 export const QUEUE_MAX = 99;
 export const FOOD_MAX = 150;
 export const DECOY_MAX = 12;
