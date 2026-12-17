@@ -1,19 +1,19 @@
 // Sovelluksen runko: alkuvalikko, verkkopelin huone ja ottelun vaihto.
-import { setLang, tr, type Lang } from '../i18n';
+import { setLang, tr, mapKindErrorText, type Lang } from '../i18n';
 import { createAi } from '../ai/index';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
 import { Renderer } from '../render/renderer';
 import { createGame, createMatch, createTutorial } from '../sim/game';
-import { MAP_SIZES, type ClimatePace, type Faction, type Game, type MapSizeKey, type Season } from '../sim/types';
+import { MAP_SIZES, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type Season } from '../sim/types';
 import { autoFullscreen, cancelAutoFullscreen } from './fullscreen';
 import { OnlineMenu } from './lobby';
 import { randomSeed } from './logic';
 import { Match } from './match';
 import { StartMenu } from './menus';
 import { codeFromHash } from './online';
-import { loadSettings, saveSettings, type Opponent, type Settings } from './settings';
+import { DEFAULT_AI_OPPONENT, loadSettings, opponentAllowed, saveSettings, sizeAllowed, type Opponent, type Settings } from './settings';
 import { MenuShowcase } from './showcase';
 
 declare global {
@@ -67,7 +67,7 @@ export class App {
         void this.start(
           seed, this.settings.faction, this.settings.opponent, this.settings.mapSize,
           this.settings.seasons, this.settings.dayNight,
-          this.settings.startSeason, this.settings.startNight, this.settings.climatePace,
+          this.settings.startSeason, this.settings.startNight, this.settings.climatePace, this.settings.mapKind,
         );
       },
       ontutorial: (f) => { this.maybeFullscreen(); void this.startTutorial(f); },
@@ -110,7 +110,11 @@ export class App {
     startSeason: Season = this.settings.startSeason,
     startNight: boolean = this.settings.startNight,
     climatePace: ClimatePace = this.settings.climatePace,
+    mapKind: MapKind = this.settings.mapKind,
   ): Promise<void> {
+    // Saaristo: vähintään suuri kartta ja tekoäly vastustajana. Asetukset pitävät tämän jo, mutta simulaatio ei saa mahdotonta yhdistelmää.
+    if (!sizeAllowed(mapKind, mapSizeKey)) mapSizeKey = 'large';
+    if (!opponentAllowed(mapKind, opponent)) opponent = DEFAULT_AI_OPPONENT;
     this.menu.busy(true);
     try {
       const renderer = await this.renderer;
@@ -124,7 +128,7 @@ export class App {
         : (s: string, f: Faction): Game => {
           const enemy: Faction = f === 'brute' ? 'noble' : 'brute';
           const m = createMatch({
-            seed: s, mapSize, forgedStart: false, seasons, dayNight, ...climate,
+            seed: s, mapSize, ...(mapKind === 'classic' ? {} : { mapKind }), forgedStart: false, seasons, dayNight, ...climate,
             players: [{ faction: f, team: 0, control: 'seat' }, { faction: enemy, team: 1, control: 'seat' }],
           });
           const ai = createAi({ seed: `${s}/ai`, level: opponent }), seat = m.seat(0), foe = m.seat(1);
@@ -136,15 +140,16 @@ export class App {
         setAudio: (p) => this.setAudio(p),
         language: this.settings.language,
         setLanguage: (l) => this.setLanguage(l),
-        restart: (s) => void this.start(s, faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace),
-        fresh: () => void this.start('', faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace),
+        restart: (s) => void this.start(s, faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace, mapKind),
+        fresh: () => void this.start('', faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace, mapKind),
         quit: () => this.quit(),
       }, this.audio, make), renderer);
       this.menu.busy(false);
     } catch (e) {
       console.error(e);
       this.quit();
-      this.menu.fail(noWebGl());
+      // Saariston rajoista kertova simulaation virhe näytetään sellaisenaan, muuten syy on yleensä WebGL.
+      this.menu.fail((e instanceof Error ? mapKindErrorText(e.message) : null) ?? noWebGl());
     }
   }
 

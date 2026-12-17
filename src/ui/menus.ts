@@ -1,7 +1,7 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
 import type { AudioSettings } from '../audio/engine';
-import { CLIMATE_LABELS, DAY_PHASE_LABELS, getLang, onOffLabel, seasonName, tr, type Lang } from '../i18n';
-import type { ClimatePace, Faction, MapSizeKey, Season, UnitKind } from '../sim/types';
+import { CLIMATE_LABELS, DAY_PHASE_LABELS, MAP_KIND_TEXTS, getLang, onOffLabel, seasonName, tr, type Lang } from '../i18n';
+import type { ClimatePace, Faction, MapKind, MapSizeKey, Season, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
@@ -9,7 +9,7 @@ import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPicture } from './icons';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
-import { CLIMATE_PACE_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, type Opponent, type Settings } from './settings';
+import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
 import type { ShowcaseInfo, ShowcaseMode } from './showcase';
 
 function steps(): readonly [what: string, how: string][] {
@@ -133,6 +133,29 @@ class OpponentPicker {
     }
   }
   set(v: Opponent): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+  /** Saaristossa harjoitusvihollinen on pois käytöstä. */
+  allow(kind: MapKind): void {
+    for (const [k, b] of this.buttons) {
+      const ok = opponentAllowed(kind, k);
+      b.disabled = !ok;
+      b.title = ok ? '' : MAP_KIND_TEXTS.practiceRule;
+    }
+  }
+}
+
+/** Karttatyypin valinta (Klassinen / Saaristo). */
+class MapKindPicker {
+  readonly el: HTMLElement;
+  private buttons = new Map<MapKind, HTMLButtonElement>();
+  constructor(onpick: (m: MapKind) => void) {
+    this.el = h('div', { class: 'ryhma karttatyyppi', role: 'group', 'aria-label': MAP_KIND_TEXTS.map });
+    for (const m of MAP_KIND_CHOICES) {
+      const b = button(m.label, () => onpick(m.value), { cls: 'valinta' });
+      this.buttons.set(m.value, b);
+      this.el.append(b);
+    }
+  }
+  set(v: MapKind): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
 }
 
 /** Kartan koon valinta yksinpeliin. */
@@ -148,6 +171,14 @@ class MapSizePicker {
     }
   }
   set(v: MapSizeKey): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+  /** Saaristossa pieni ja keskikokoinen kartta ovat pois käytöstä. */
+  allow(kind: MapKind): void {
+    for (const [k, b] of this.buttons) {
+      const ok = sizeAllowed(kind, k);
+      b.disabled = !ok;
+      b.title = ok ? '' : MAP_KIND_TEXTS.sizeRule;
+    }
+  }
 }
 
 /** Kaksiasentoinen valinta (Päällä / Pois). */
@@ -254,6 +285,9 @@ export class StartMenu {
   private languagePicker!: LanguagePicker;
   private opponent!: OpponentPicker;
   private mapSize!: MapSizePicker;
+  private mapKind!: MapKindPicker;
+  private mapKindHelp!: HTMLElement;
+  private mapKindNote!: HTMLElement;
   private seasonsToggle!: TogglePicker;
   private dayNightToggle!: TogglePicker;
   private startSeasonPicker!: SeasonPicker;
@@ -351,6 +385,8 @@ export class StartMenu {
     this.languagePicker.set(settings.language);
 
     this.opponent = new OpponentPicker((opponent) => {
+      if (!opponentAllowed(this.settings.mapKind, opponent)) return;
+      setText(this.mapKindNote, '');
       this.settings = { ...this.settings, opponent };
       this.opponent.set(opponent);
       cb.onchange(this.settings);
@@ -358,11 +394,25 @@ export class StartMenu {
     this.opponent.set(settings.opponent);
 
     this.mapSize = new MapSizePicker((mapSize) => {
+      if (!sizeAllowed(this.settings.mapKind, mapSize)) return;
       this.settings = { ...this.settings, mapSize };
       this.mapSize.set(mapSize);
+      setText(this.mapKindNote, '');
       cb.onchange(this.settings);
     });
-    this.mapSize.set(settings.mapSize);
+
+    // Saaristo vaihtaa liian pienen koon suureksi ja harjoitusvihollisen tekoälyksi, ja kertoo siitä.
+    this.mapKindHelp = h('p', { class: 'selitys' });
+    this.mapKindNote = h('p', { class: 'selitys karttatyyppi-huomio', role: 'status' });
+    this.mapKind = new MapKindPicker((mapKind) => {
+      if (mapKind === this.settings.mapKind) return;
+      const fix = withMapKind(this.settings, mapKind);
+      this.settings = fix.settings;
+      this.syncMapKind();
+      setText(this.mapKindNote, [fix.sizeChanged ? MAP_KIND_TEXTS.sizeChanged : '', fix.opponentChanged ? MAP_KIND_TEXTS.opponentChanged : ''].filter(Boolean).join(' '));
+      cb.onchange(this.settings);
+    });
+    this.syncMapKind();
 
     this.seasonsToggle = new TogglePicker(CLIMATE_LABELS.seasons, (seasons) => {
       this.settings = { ...this.settings, seasons };
@@ -514,6 +564,10 @@ export class StartMenu {
           ),
         ),
         h('div', { class: 'ottelu-sarake' },
+          h('span', { class: 'otsake' }, MAP_KIND_TEXTS.map),
+          this.mapKind.el,
+          this.mapKindHelp,
+          this.mapKindNote,
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
           this.mapSize.el,
           h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
@@ -702,6 +756,19 @@ export class StartMenu {
     show(this.nextSceneBtn, true);
   }
 
+  /** Karttatyyppi, sen selitys ja mitä se sallii koosta ja vastustajasta. */
+  private syncMapKind(): void {
+    const kind = this.settings.mapKind;
+    this.mapKind.set(kind);
+    this.mapSize.allow(kind);
+    this.mapSize.set(this.settings.mapSize);
+    this.opponent.allow(kind);
+    this.opponent.set(this.settings.opponent);
+    setText(this.mapKindHelp, kind === 'archipelago'
+      ? `${MAP_KIND_TEXTS.archipelagoHelp} ${MAP_KIND_TEXTS.sizeRule} ${MAP_KIND_TEXTS.practiceRule}`
+      : MAP_KIND_TEXTS.classicHelp);
+  }
+
   private syncClimateLabels(): void {
     setText(this.startSeasonLabel, this.settings.seasons ? CLIMATE_LABELS.startSeason : CLIMATE_LABELS.seasonFixed);
     setText(this.startTimeLabel, this.settings.dayNight ? CLIMATE_LABELS.startTime : CLIMATE_LABELS.timeFixed);
@@ -714,8 +781,7 @@ export class StartMenu {
     this.playSpeed.set(s.speed);
     this.settingsSpeed.set(s.speed);
     this.languagePicker.set(s.language);
-    this.opponent.set(s.opponent);
-    this.mapSize.set(s.mapSize);
+    this.syncMapKind();
     this.seasonsToggle.set(s.seasons);
     this.dayNightToggle.set(s.dayNight);
     this.autoFullscreenToggle.set(s.autoFullscreen);

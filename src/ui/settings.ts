@@ -1,6 +1,6 @@
 // Asetukset, jotka säilyvät selaimessa pelikerrasta toiseen.
-import { CLIMATE_PACE_NAMES_EN, CLIMATE_PACE_NAMES_FI, DEFAULT_LANG, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SEASON_NAMES_EN, SEASON_NAMES_FI, SPEED_LABELS_EN, SPEED_LABELS_FI, getLang, tr, type Lang } from '../i18n';
-import type { ClimatePace, Faction, MapSizeKey, Season } from '../sim/types';
+import { CLIMATE_PACE_NAMES_EN, CLIMATE_PACE_NAMES_FI, DEFAULT_LANG, MAP_KIND_NAMES_EN, MAP_KIND_NAMES_FI, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SEASON_NAMES_EN, SEASON_NAMES_FI, SPEED_LABELS_EN, SPEED_LABELS_FI, getLang, tr, type Lang } from '../i18n';
+import { MAP_KINDS, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season } from '../sim/types';
 
 export const SPEED_LIST = [0.5, 1, 1.5, 2] as const;
 export const SPEEDS: readonly { value: number; readonly label: string }[] = SPEED_LIST.map((value) => ({
@@ -27,6 +27,27 @@ export const MAP_SIZE_CHOICES: readonly { value: MapSizeKey; readonly label: str
   get label(): string { return (getLang() === 'fi' ? MAP_SIZE_NAMES_FI : MAP_SIZE_NAMES_EN)[value]; },
 }));
 
+export const MAP_KIND_CHOICES: readonly { value: MapKind; readonly label: string }[] = MAP_KINDS.map((value) => ({
+  value,
+  get label(): string { return (getLang() === 'fi' ? MAP_KIND_NAMES_FI : MAP_KIND_NAMES_EN)[value]; },
+}));
+/** Sallitaanko koko tällä karttatyypillä: Saaristo vaatii vähintään suuren kartan. */
+export const sizeAllowed = (kind: MapKind, size: MapSizeKey): boolean => mapKindFits(kind, MAP_SIZES[size]);
+/** Sallitaanko vastustaja: harjoitusvihollinen ei osaa Saaristoa, joten siellä vastustaja on aina tekoäly. */
+export const opponentAllowed = (kind: MapKind, opponent: Opponent): boolean => kind !== 'archipelago' || opponent !== 'practice';
+export const DEFAULT_AI_OPPONENT: Opponent = 'normal';
+
+/** Mitä karttatyypin sääntö muutti: koko suureksi ja/tai harjoitusvihollinen tavalliseksi tekoälyksi. */
+export interface MapKindFix { settings: Settings; sizeChanged: boolean; opponentChanged: boolean }
+/** Asettaa karttatyypin ja korjaa koon ja vastustajan sen mukaan, jottei simulaatiolle päädy mahdotonta yhdistelmää. */
+export function withMapKind(s: Settings, mapKind: MapKind): MapKindFix {
+  const sizeChanged = !sizeAllowed(mapKind, s.mapSize), opponentChanged = !opponentAllowed(mapKind, s.opponent);
+  return {
+    settings: { ...s, mapKind, ...(sizeChanged ? { mapSize: 'large' as const } : {}), ...(opponentChanged ? { opponent: DEFAULT_AI_OPPONENT } : {}) },
+    sizeChanged, opponentChanged,
+  };
+}
+
 export const SEASON_LIST: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
 export const SEASON_CHOICES: readonly { value: Season; readonly label: string }[] = SEASON_LIST.map((value) => ({
   value,
@@ -48,6 +69,8 @@ export interface Settings {
   speed: number;
   faction: Faction;
   opponent: Opponent;
+  /** Karttatyyppi. Saaristossa koko on vähintään suuri eikä vastustaja ole harjoitusvihollinen (withMapKind). */
+  mapKind: MapKind;
   mapSize: MapSizeKey;
   name: string;
   musicVolume: number;
@@ -70,7 +93,7 @@ const unitRange = (v: unknown, fallback: number): number =>
 /** Tulkitsee tallennetun tekstin. Rikkinäinen tai vieras arvo palautuu oletukseen. */
 export function parseSettings(raw: string | null): Settings {
   const out: Settings = {
-    seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '',
+    seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapKind: 'classic', mapSize: 'medium', name: '',
     musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
     language: DEFAULT_LANG, seasons: true, dayNight: true,
     startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true,
@@ -94,6 +117,7 @@ export function parseSettings(raw: string | null): Settings {
     if (typeof o?.startNight === 'boolean') out.startNight = o.startNight;
     if (CLIMATE_PACE_LIST.includes(o?.climatePace as ClimatePace)) out.climatePace = o!.climatePace!;
     if (typeof o?.autoFullscreen === 'boolean') out.autoFullscreen = o.autoFullscreen;
+    if (MAP_KINDS.includes(o?.mapKind as MapKind)) return withMapKind(out, o!.mapKind!).settings;
   } catch { /* oletukset */ }
   return out;
 }

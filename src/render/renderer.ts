@@ -72,6 +72,7 @@ export class Renderer {
   private climate: ClimateLayer;
   private orders: OrderLayer;
   private mapSize = MAP_SIZE;
+  private sea = false;           // Saaristo (view.mapKind)
   private cam = { x: MAP_SIZE / 2, y: MAP_SIZE / 2, zoom: START_ZOOM };
   private size = { w: 1, h: 1, dpr: 1 };
   private placed = false;        // onko kamera asetettu tälle ottelulle
@@ -159,6 +160,7 @@ export class Renderer {
     this.world.addChildAt(this.ground.mesh, 0);
     this.world.addChildAt(this.sketch.view, 2);
 
+    if (this.sea) { this.sea = false; this.setSea(true); }
     this.buildings.mapSize = n;
     this.orders.setMapSize(n);
     this.chartVersion = this.liveVersion = -1;
@@ -281,6 +283,7 @@ export class Renderer {
     const now = performance.now(), a = Math.max(0, Math.min(1, alpha)), truth = this.revealView;
     if ((window.devicePixelRatio || 1) !== this.size.dpr) this.resize();
     this.resizeMap(view.mapSize ?? (view.liveTerrain.length >= 4 ? mapSizeOf(view.liveTerrain) : MAP_SIZE));
+    this.setSea(view.mapKind === 'archipelago');
     if (!this.placed) this.centerOn(view.base);
     const zoom = this.cam.zoom, { x: cx, y: cy } = this.cam, hw = this.size.w / 2 / zoom + 3, hh = this.size.h / 2 / zoom;
     // Korkeat kuvat ulottuvat ylös paikastaan, joten alareunassa on enemmän varaa.
@@ -299,7 +302,19 @@ export class Renderer {
     this.climate.frameScreen(view.climate, sketch, this.size.w, this.size.h, now);
     const tint = sketch ? 0xffffff : nightTint(view.climate?.nightFactor ?? 0);
     this.units.live.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = tint;
+    // Yksitavuiset tekstuurit (muste, soihdut) ovat kartan levyisiä. Suuren kartan 166 ei ole neljällä jaollinen,
+    // joten WebGL:n oletusrivitys (4) hylkäisi niiden lähetyksen eikä mustekarttaa näkyisi lainkaan.
+    this.gl.gl.pixelStorei(this.gl.gl.UNPACK_ALIGNMENT, 1);
     this.gl.render(this.stage);
+  }
+
+  /** Saaristo: syvyys lasketaan kartoille ja meri piirretään avomerenä. Pysyy, kunnes karttatyyppi vaihtuu. */
+  private setSea(on: boolean): void {
+    if (on === this.sea) return;
+    this.sea = on;
+    this.ink.setSea(on); this.liveField.setSea(on); this.sketch.setSea(on);
+    this.ground.setSea(on);
+    this.inkFeatures.setSea(on); this.liveFeatures.setSea(on);
   }
 
   /** Pelaajan oma näkymä tai ottelun jälkeen totuus. */
