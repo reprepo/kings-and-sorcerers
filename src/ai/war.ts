@@ -100,7 +100,7 @@ export function attackBudget(m: Mind, w: War, totalFood: number, launched = w.la
   return Math.min(cap, Math.max(1, Math.floor(totalFood * share)));
 }
 
-const HEAVY: ReadonlySet<string> = new Set(['flyingWagon', 'catapult', 'giant', 'mole']);
+const HEAVY: ReadonlySet<string> = new Set(['flyingWagon', 'bomber', 'catapult', 'giant', 'mole']);
 
 /** Valitsee hyökkäysjoukon enintään cap ruoan edestä tasapainoisesti eri joukkolajeista. Loppupelissä raskaat yksiköt priorisoidaan mukaan. */
 export function pickWave(troops: readonly OwnView[], cap: number, heavyFirst = false): OwnView[] {
