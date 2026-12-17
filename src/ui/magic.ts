@@ -1,13 +1,14 @@
 // Loitsujen, hallittujen yksiköiden ja valejoukkojen puhdas logiikka. Ei DOMia.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { FORGE, MANA, SPELLS, TRAINING } from '../sim/data';
+import { FORGE, HEAL_AMOUNT, MANA, SPELLS, TRAINING } from '../sim/data';
+import { canHealPassively } from '../sim/units';
 import { TPS } from '../sim/types';
 import type { Faction, OwnView, SpellKind, ThrallView, UnitKind, Vec } from '../sim/types';
 import { isSoldier, KIND_ORDER } from './logic';
 import { cap, KIND_NAMES, SPELL_NAMES } from './names';
 
 // ---- Loitsut ----
-export const SPELL_ORDER: readonly SpellKind[] = ['mindControl', 'veil', 'cloak', 'fireball'];
+export const SPELL_ORDER: readonly SpellKind[] = ['mindControl', 'cloak', 'heal', 'fireball'];
 export { SPELL_KEYS } from './hotkeys';
 const isCheap = (k: UnitKind): boolean => k === 'scout' || k === 'messenger';
 export function spellCost(spell: SpellKind, target: UnitKind): { mana: number; seconds: number } {
@@ -20,29 +21,39 @@ const mc = SPELLS.mindControl;
 export const SPELL_HELP: Record<SpellKind, string> = localizedRecord(
   {
     mindControl: `Takes control of an enemy unit. Scout and messenger cost ${mc.cheapMana} mana (${mc.cheapSeconds} s), others ${mc.mana} mana (${mc.seconds} s).`,
-    veil: `Hides your unit from enemy scouts and spies. Lasts ${SPELLS.veil.seconds} s.`,
-    cloak: `Hides your unit from all enemies. Lasts ${SPELLS.cloak.seconds} s, but attacking reveals it.`,
+    cloak: `Makes your unit invisible to all enemies. Lasts ${SPELLS.cloak.seconds} s, but attacking reveals it.`,
+    heal: `Instantly restores ${HEAL_AMOUNT} HP to a living unit of yours or your ally (range ${SPELLS.heal.range} tiles). Machines, decoys and burrowed units cannot be healed.`,
     fireball: `Launches a fireball anywhere (range ${SPELLS.fireball.range} tiles). The blast damages all ground units and buildings, including allies.`,
   },
   {
     mindControl: `Vihollisen joukko tottelee sinua. Tiedustelija ja viestinviejä ${mc.cheapMana} manaa ja ${mc.cheapSeconds} s, muut ${mc.mana} manaa ja ${mc.seconds} s.`,
-    veil: `Vihollisen tiedustelijat ja vakoojat eivät näe omaa joukkoasi. Kestää ${SPELLS.veil.seconds} s.`,
-    cloak: `Kukaan vihollinen ei näe omaa joukkoasi. Kestää ${SPELLS.cloak.seconds} s, mutta lyönti paljastaa sen.`,
+    cloak: `Oma joukkosi on näkymätön kaikille vihollisille. Kestää ${SPELLS.cloak.seconds} s, mutta lyönti paljastaa sen.`,
+    heal: `Palauttaa heti ${HEAL_AMOUNT} kestopistettä omalle tai liittolaisen elävälle joukolle (${SPELLS.heal.range} ruudun päähän). Koneita, valejoukkoja ja maan alla olevia ei voi parantaa.`,
     fireball: `Ampuu tulipallon mihin tahansa kohtaan (${SPELLS.fireball.range} ruudun päähän). Räjähdys vahingoittaa kaikkia maajoukkoja ja rakennuksia, myös omia.`,
   },
 );
 
-/** Joukko hiiren kohdalla, kun loitsulle etsitään kohdetta. */
-export interface SpellTarget { id: number; kind: UnitKind; at: Vec; side: 'own' | 'foe'; thrall?: boolean; burrowed?: boolean }
+/** Joukko hiiren kohdalla, kun loitsulle etsitään kohdetta. side: ally = liittolaisen joukko. */
+export interface SpellTarget { id: number; kind: UnitKind; at: Vec; side: 'own' | 'ally' | 'foe'; thrall?: boolean; burrowed?: boolean; hp?: number; maxHp?: number }
 /** Miksi loitsu ei tehoa kohteeseen, tai null, jos se tehoaa. Perustuu vain siihen, mitä pelaaja näkee. */
 export function spellFail(spell: SpellKind, t: SpellTarget): string | null {
   if (spell === 'fireball') return null;
+  if (spell === 'heal') {
+    if (t.side === 'foe') return tr('That is an enemy unit. Choose your own or an allied unit.', 'Tämä on vihollisen joukko. Valitse oma tai liittolaisen joukko.');
+    if (t.burrowed) return tr('Cannot cast on a burrowed unit', 'Maan alla olevaan ei voi loitsia');
+    if (!canHealPassively(t.kind)) return tr('Only living units can be healed', 'Vain eläviä joukkoja voi parantaa');
+    if (t.hp !== undefined && t.maxHp !== undefined && t.hp >= t.maxHp) return tr('Already at full health', 'Kestopisteet ovat jo täynnä');
+    return null;
+  }
   if (spell !== 'mindControl') {
-    return t.side === 'foe'
-      ? tr('That is an enemy unit. Choose one of yours.', 'Tämä on vihollisen joukko. Valitse oma.')
+    return t.side !== 'own'
+      ? (t.side === 'ally'
+        ? tr("That is your ally's unit. Choose one of yours.", 'Tämä on liittolaisen joukko. Valitse oma.')
+        : tr('That is an enemy unit. Choose one of yours.', 'Tämä on vihollisen joukko. Valitse oma.'))
       : t.burrowed ? tr('Cannot cast on a burrowed unit', 'Maan alla olevaan ei voi loitsia') : null;
   }
   if (t.thrall) return tr('Already under your control', 'Tämä on jo hallinnassasi');
+  if (t.side === 'ally') return tr("That is your ally's unit. Choose an enemy unit.", 'Tämä on liittolaisen joukko. Valitse vihollisen joukko.');
   if (t.side === 'own') return tr('That is your own unit. Choose an enemy unit.', 'Tämä on oma joukkosi. Valitse vihollisen joukko.');
   if (t.burrowed) return tr('Cannot cast on a burrowed unit', 'Maan alla olevaan ei voi loitsia');
   switch (t.kind) {
@@ -84,7 +95,9 @@ export function castLines(spell: SpellKind, t: SpellTarget | null, caster: Caste
     return [{
       text: spell === 'mindControl'
         ? tr('Point at an enemy unit', 'Osoita vihollisen joukkoa')
-        : tr('Point at your own unit', 'Osoita omaa joukkoa'),
+        : spell === 'heal'
+          ? tr('Point at your own or an allied living unit', 'Osoita omaa tai liittolaisen elävää joukkoa')
+          : tr('Point at your own unit', 'Osoita omaa joukkoa'),
       bad: false,
     }];
   }
@@ -92,7 +105,9 @@ export function castLines(spell: SpellKind, t: SpellTarget | null, caster: Caste
   if (fail) return [{ text: fail, bad: true }];
   const { mana, seconds } = spellCost(spell, t.kind);
   const lines = [{
-    text: fi
+    text: spell === 'heal'
+      ? (fi ? `${cap(KIND_NAMES[t.kind][0])}: ${mana} manaa, +${HEAL_AMOUNT} kestopistettä` : `${cap(KIND_NAMES[t.kind][0])}: ${mana} mana, +${HEAL_AMOUNT} HP`)
+      : fi
       ? `${cap(KIND_NAMES[t.kind][0])}: ${mana} manaa, kestää ${seconds} s`
       : `${cap(KIND_NAMES[t.kind][0])}: ${mana} mana, lasts ${seconds} s`,
     bad: false,
@@ -110,7 +125,9 @@ export const castGuide = (spell: SpellKind): string =>
     ? tr('Click an enemy unit to mind-control.', 'Klikkaa vihollisen joukkoa, jonka otat hallintaan.')
     : spell === 'fireball'
       ? tr('Fireball: click anywhere on the map. Hits friendly units and buildings too.', 'Tulipallo: klikkaa mihin tahansa kartalla. Osuu myös omiin joukkoihin ja rakennuksiin.')
-      : `${SPELL_NAMES[spell]}: ${tr('click one of your own units.', 'klikkaa omaa joukkoa.')}`);
+      : spell === 'heal'
+        ? `${SPELL_NAMES[spell]}: ${tr('click one of your own or an allied living unit.', 'klikkaa omaa tai liittolaisen elävää joukkoa.')}`
+        : `${SPELL_NAMES[spell]}: ${tr('click one of your own units.', 'klikkaa omaa joukkoa.')}`);
 
 // ---- Hallittu yksikkö ----
 export const secondsLeft = (until: number, tick: number): number => Math.max(0, Math.ceil((until - tick) / TPS));
@@ -186,7 +203,7 @@ export function commonLooks(units: readonly OwnView[]): UnitKind | null {
   return all.size === 1 ? [...all][0]! : null;
 }
 
-export const HIDDEN_TEXT: { readonly veil: string; readonly cloak: string } = localizedRecord(
-  { veil: 'Invisible to enemy scouts', cloak: 'Invisible to all enemies' },
-  { veil: 'Näkymätön vihollisen tiedustelijoilta', cloak: 'Näkymätön kaikilta vihollisilta' },
+export const HIDDEN_TEXT: { readonly cloak: string } = localizedRecord(
+  { cloak: 'Invisible to all enemies' },
+  { cloak: 'Näkymätön kaikilta vihollisilta' },
 );

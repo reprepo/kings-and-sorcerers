@@ -300,20 +300,21 @@ describe('passiivinen parantuminen', () => {
     });
     expect(sawSiegePause).toBeGreaterThan(5);
 
-    // 3. Ei-taisteluloitsut veil ja cloak eivät nollaa parantumisajastinta, mutta fireball ja mindControl nollaavat.
+    // 3. Ei-taisteluloitsut heal ja cloak eivät nollaa parantumisajastinta, mutta fireball ja mindControl nollaavat.
     const a4 = arena('true', undefined, undefined, { seasons: false, dayNight: false });
     const sorc = a4.put(0, 'sorcerer', 20.5, 15.5);
     const friend = a4.put(0, 'swordsman', 22.5, 15.5);
     friend.stance = 'dontAttack';
 
-    // veil
+    // heal
     sorc.hp = 35; sorc.mana = 100; sorc.attackedAt = a4.w.tick; sorc.foughtAt = -1e9;
-    const veilStartTick = a4.w.tick;
+    friend.hp = 10;
+    const healStartTick = a4.w.tick;
     a4.run(8 * TPS);
-    a4.command({ unitIds: [sorc.id], kind: 'cast', spell: 'veil', targetId: friend.id });
-    a4.until(() => friend.veilUntil > a4.w.tick, 60);
+    a4.command({ unitIds: [sorc.id], kind: 'cast', spell: 'heal', targetId: friend.id });
+    a4.until(() => sorc.mana < 100 - 20, 60);
     expect(sorc.foughtAt).toBeLessThan(0);
-    a4.run(veilStartTick + 15 * TPS - a4.w.tick);
+    a4.run(healStartTick + 15 * TPS - a4.w.tick);
     expect(sorc.hp).toBeCloseTo(35 + maxHpOf(a4.w, sorc) * 0.05, 2);
 
     // cloak

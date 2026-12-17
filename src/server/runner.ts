@@ -174,8 +174,11 @@ export class Runner {
     this.safely(() => {
       switch (m.t) {
         case 'cmd': g.command(m.spec); break;
-        case 'train': g.train(m.buildingId, m.kind); break;
+        case 'train': g.train(m.buildingId, m.kind, m.count); break;
         case 'cancelTrain': g.cancelTrain(m.buildingId, m.index); break;
+        case 'cancelTrainKind': g.cancelTrainKind(m.buildingId, m.kind, m.count); break;
+        case 'prodMode': g.setProdMode(m.buildingId, m.mode); break;
+        case 'quota': g.setQuota(m.buildingId, m.kind, m.target); break;
         case 'cancelBuild': g.cancelBuild(m.buildingId); break;
         case 'rally': g.setRally(m.buildingId, m.rally); break;
         case 'repeat': g.setRepeat(m.buildingId, m.on); break;

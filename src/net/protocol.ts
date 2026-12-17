@@ -3,7 +3,7 @@
 import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
 import {
   MAX_MAP_SIZE, T,
-  type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapSizeKey, type ProductKind, type QueueStep,
+  type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapSizeKey, type ProdMode, type ProductKind, type QueueStep,
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
@@ -80,8 +80,11 @@ export interface EliminatedNotice {
 
 export type GameMessage =
   | { t: 'cmd'; spec: CommandSpec }
-  | { t: 'train'; buildingId: number; kind: ProductKind }
+  | { t: 'train'; buildingId: number; kind: ProductKind; count?: number }
   | { t: 'cancelTrain'; buildingId: number; index: number }
+  | { t: 'cancelTrainKind'; buildingId: number; kind: ProductKind; count?: number }
+  | { t: 'prodMode'; buildingId: number; mode: ProdMode }
+  | { t: 'quota'; buildingId: number; kind: UnitKind; target: number }
   | { t: 'cancelBuild'; buildingId: number }
   | { t: 'rally'; buildingId: number; rally: RallyPoint | null }
   | { t: 'repeat'; buildingId: number; on: boolean }
@@ -163,11 +166,12 @@ const UNITS: Record<UnitKind, true> = {
   commander: true, minicommander: true, worker: true, scout: true, messenger: true, sorcerer: true, decoy: true, swordsman: true, spearman: true,
   archer: true, cavalry: true, catapult: true, giant: true, flyingWagon: true, spy: true, mole: true,
 };
-const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, veil: true, cloak: true, fireball: true };
+const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, cloak: true, heal: true, fireball: true };
 const unitKind = named<UnitKind>(UNITS);
 const building = named<BuildingKind>(BUILDINGS);
 const product = named<ProductKind>({ ...TRAINING, ...UPGRADES, cannonTower: true, fortress: true, castle: true });
 const spell = named<SpellKind>(SPELL_NAMES);
+const trainCount = int(1, 99);
 const faction = oneOf<Faction>('brute', 'noble');
 const stance = oneOf<Stance>('fireAtWill', 'whenAttacked', 'dontAttack');
 const strength = oneOf<Strength>(1, 2, 3);
@@ -207,7 +211,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
     kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
     ...optional<CommandSpec>(o, {
-      stance, fight: bool, ground: bool, returnHome: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
+      stance, fight: bool, ground: bool, returnHome: bool, repeat: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
     }),
   };
@@ -282,8 +286,11 @@ function read(o: Raw): ClientMessage {
     case 'leave': case 'pause': case 'resume': case 'resign': case 'pong': return { t: o.t };
     case 'chat': return { t: 'chat', text: cleanText(text(4 * LIMITS.chat)(o.text), LIMITS.chat) };
     case 'cmd': return { t: 'cmd', spec: commandSpec(o.spec) };
-    case 'train': return { t: 'train', buildingId: id(o.buildingId), kind: product(o.kind) };
+    case 'train': return { t: 'train', buildingId: id(o.buildingId), kind: product(o.kind), ...optional<{ count?: number }>(o, { count: trainCount }) };
     case 'cancelTrain': return { t: 'cancelTrain', buildingId: id(o.buildingId), index: int(0, 100)(o.index) };
+    case 'cancelTrainKind': return { t: 'cancelTrainKind', buildingId: id(o.buildingId), kind: product(o.kind), ...optional<{ count?: number }>(o, { count: trainCount }) };
+    case 'prodMode': return { t: 'prodMode', buildingId: id(o.buildingId), mode: oneOf<ProdMode>('queue', 'quota')(o.mode) };
+    case 'quota': return { t: 'quota', buildingId: id(o.buildingId), kind: unitKind(o.kind), target: int(0, 99)(o.target) };
     case 'cancelBuild': return { t: 'cancelBuild', buildingId: id(o.buildingId) };
     case 'rally': return { t: 'rally', buildingId: id(o.buildingId), rally: o.rally === null ? null : rallyPoint(o.rally) };
     case 'repeat': return { t: 'repeat', buildingId: id(o.buildingId), on: bool(o.on) };

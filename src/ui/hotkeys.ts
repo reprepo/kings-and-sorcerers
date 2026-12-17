@@ -13,7 +13,7 @@ export const UNIT_KEYS = { move: 'm', stop: 's', follow: 'o', returnHome: 'h', s
 export const COMBAT_KEYS = { attack: 'a', fight: 'f', fightMode: 'd', burrow: 'b', release: 'r', forge: 'g' } as const;
 export const STANCE_KEYS: Record<Stance, string> = { fireAtWill: 'l', whenAttacked: 'w', dontAttack: 'k' };
 export const STRENGTH_KEYS: Record<Strength, string> = { 1: 'n', 2: 'x', 3: 'u' };
-export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'i', veil: 'y', cloak: 'v', fireball: 'e' };
+export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'i', cloak: 'v', heal: 'y', fireball: 'e' };
 export const WORKER_KEYS = { gatherGold: 'g', gatherWood: 'w', assist: 'i', repair: 'r' } as const;
 export const BUILD_TAB_KEYS = ['z', 'x', 'v'] as const;
 
@@ -39,8 +39,10 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   cannonTower: 'c',
 };
 
-export const BUILDING_ACTION_KEYS = { rally: 'r', clearRally: 'l', cancelBuild: 'x' } as const;
-/** Jonon toisto: Shift+R, jottei törmää kokoontumispisteen R-näppäimeen. */
+/** prodMode = tuotantorakennuksen Jono/Kiintiö-kytkin (Q, vapaa kaikissa rakennuksissa). */
+export const BUILDING_ACTION_KEYS = { rally: 'r', clearRally: 'l', cancelBuild: 'x', prodMode: 'q' } as const;
+/** Toisto: Shift+R, jottei törmää kokoontumispisteen tai vapautuksen R-näppäimeen.
+ *  Sama näppäin kytkee rakennuksen jonon toiston ja yksiköiden käskyjonon toiston. */
 export const REPEAT_KEY = { key: 'r', shift: true, label: 'Shift+R' } as const;
 
 export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKind, string>>>> = {

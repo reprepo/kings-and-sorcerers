@@ -197,15 +197,15 @@ const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
 
 export const SPELL_NAMES_EN: Record<SpellKind, string> = {
   mindControl: 'Mind control',
-  veil: 'Weak invisibility',
-  cloak: 'Strong invisibility',
+  cloak: 'Invisibility',
+  heal: 'Heal',
   fireball: 'Fireball',
 };
 
 export const SPELL_NAMES_FI: Record<SpellKind, string> = {
   mindControl: 'Mielenhallinta',
-  veil: 'Heikko näkymättömyys',
-  cloak: 'Vahva näkymättömyys',
+  cloak: 'Näkymättömyys',
+  heal: 'Parannus',
   fireball: 'Tulipallo',
 };
 

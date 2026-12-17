@@ -3,7 +3,7 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { idx, MAP_SIZE, T } from '../src/sim/types';
-import { BUILDINGS, MAIN_UPGRADES, isBuildingUpgrade, trainInfo, UPGRADES } from '../src/sim/data';
+import { BUILDINGS, MAIN_UPGRADES, QUEUE_MAX, isBuildingUpgrade, trainInfo, UPGRADES } from '../src/sim/data';
 import type { BuildingKind, BuildingView, GameView, OwnView, ProductKind, TrainResult, UnitKind } from '../src/sim/types';
 import {
   BUILD_GROUPS, buildingAt, buildOptions, buildProblem, canStart, enemyBuildingAt, knownTile, mineAt, nearestResource, nearestSite, placementTile,
@@ -13,7 +13,7 @@ import { mineBlocks } from '../src/render/features';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 
 const unit = (kind: UnitKind): OwnView => ({
-  id: 1, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
+  id: 1, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, repeat: false,
   job: null, carrying: null, followId: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null,
 });
 const building = (kind: BuildingKind, o: Partial<BuildingView> = {}): BuildingView => ({
@@ -76,7 +76,7 @@ describe('koulutus, kehitys ja päivitys', () => {
     expect(why(v, main, 'worker')).toBeNull();
     expect(why(v, building('main', { progress: 0.9 }), 'worker')).toBeNull(); // joukkoja saa jonoon jo työmaalle
     expect(why(v, building('main', { progress: 0.9 }), 'fortress')).toBe('Rakennus on kesken');
-    expect(why(v, building('main', { queue: [q, q, q, q, q] }), 'worker')).toBe('Jono on täynnä');
+    expect(why(v, building('main', { queue: Array.from({ length: QUEUE_MAX }, () => q) }), 'worker')).toBe('Jono on täynnä');
     expect(why(v, main, 'minicommander', 'requires')).toBe('Vaatii parakit');
     expect(why(town({ buildings: [building('barracks')] }), main, 'minicommander', 'limit')).toBe('Yksi jokaista päärakennusta kohti');
     expect(why(town({ upgrades: { weapons: 3, armor: 0 } }), building('blacksmith'), 'weapons', 'limit')).toBe('Kaikki tasot valmiina');

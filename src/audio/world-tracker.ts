@@ -16,6 +16,7 @@ const HIT_SFX: Record<HitView['kind'], SfxName> = {
   stone: 'stone',
   bomb: 'bomb',
   magic: 'magic',
+  heal: 'spellHeal',
   fireball: 'fireball',
 };
 
@@ -177,10 +178,10 @@ export class WorldAudioTracker {
       if (u.burrowed !== prev.burrowed) {
         this.sink.playWorld('burrow', u, cam);
       }
-      if (u.hidden !== prev.hidden && u.hidden !== null) {
-        const passiveNightSpy = u.kind === 'spy' && u.hidden === 'cloak' && Boolean(view.climate?.isNight);
+      if (u.hidden !== prev.hidden && u.hidden === 'cloak') {
+        const passiveNightSpy = u.kind === 'spy' && Boolean(view.climate?.isNight);
         if (!passiveNightSpy) {
-          this.sink.playWorld(u.hidden === 'cloak' ? 'spellCloak' : 'spellVeil', u, cam);
+          this.sink.playWorld('spellCloak', u, cam);
         }
       }
     }
@@ -196,7 +197,7 @@ export class WorldAudioTracker {
     for (const prev of this.prevEnemies.values()) {
       if (enemyIds.has(prev.id) || ownIds.has(prev.id)) continue;
       if (!inLights(prev, view.lights)) continue;
-      const hitNear = view.hits.some((h) => Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
+      const hitNear = view.hits.some((h) => h.kind !== 'heal' && Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
       if (prev.hp < prev.maxHp || hitNear) {
         this.sink.playWorld('unitDeath', prev, cam);
       }
@@ -280,7 +281,7 @@ export class WorldAudioTracker {
         if (ownIds.has(prev.id)) continue;
         const drowned = view.iceBreaks?.some((br) => Math.hypot(br.x - prev.x, br.y - prev.y) <= 1.2) ?? false;
         if (drowned) continue;
-        const hitNear = view.hits.some((h) => Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
+        const hitNear = view.hits.some((h) => h.kind !== 'heal' && Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
         if (hitNear) {
           attacked = true;
           break;

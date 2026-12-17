@@ -172,9 +172,8 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       : plan.workshop && minute > 7 && count('lumberMill') === 0 ? 'lumberMill'
       : plan.workshop && minute > 7 && count('blacksmith') > 0 && count('workshop') === 0 && !g.missingFor('workshop') ? 'workshop' : null;
     // Rakennukseen tai päärakennuksen päivitykseen säästetään, joten armeija odottaa hetken.
-    const siteCost = site ? { gold: Math.ceil(BUILDINGS[site.kind].cost.gold * (1 - site.progress)), wood: Math.ceil(BUILDINGS[site.kind].cost.wood * (1 - site.progress)) } : null;
-    const saveFor = ordered ? BUILDINGS[ordered.kind].cost : siteCost ? siteCost : want ? BUILDINGS[want].cost : upgradeMain && upHost.queue.length === 0 ? MAIN_UPGRADES[upgradeMain].cost : null;
-    const saving = saveFor !== null && (ordered !== null || (siteCost !== null && (r.gold < saveFor.gold || r.wood < saveFor.wood)) || (here.length > 3 && (r.gold < saveFor.gold || r.wood < saveFor.wood)));
+    const saveFor = ordered ? BUILDINGS[ordered.kind].cost : want ? BUILDINGS[want].cost : upgradeMain && upHost.queue.length === 0 ? MAIN_UPGRADES[upgradeMain].cost : null;
+    const saving = saveFor !== null && !site && (ordered !== null || (here.length > 3 && (r.gold < saveFor.gold || r.wood < saveFor.wood)));
     const liveBuilders = [...stillIdle, ...liveGold, ...liveWood];
     if (want && !site && !ordered && liveBuilders.length > 0 && (gold.length > 1 || want === 'main' || want === 'farm') && r.gold >= BUILDINGS[want].cost.gold && r.wood >= BUILDINGS[want].cost.wood) {
       const front = want === 'barracks' || want === 'archerTower';

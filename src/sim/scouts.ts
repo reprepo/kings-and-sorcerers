@@ -7,7 +7,7 @@ import { rectDist, tileRect, tilesOf } from './places';
 import { T, idx, type Chart, type Team, type Vec } from './types';
 import { noticeable } from './weapons';
 import { mineWorkers } from './workers';
-import { asOwned, dist, veiled, type Unit, type World } from './world';
+import { asOwned, dist, type Unit, type World } from './world';
 
 export function drawSketch(w: World, u: Unit): void {
   if (u.thrall) { drawHeld(w, u); return; }
@@ -15,8 +15,8 @@ export function drawSketch(w: World, u: Unit): void {
   const sight = unitSight(w, u.kind);
   drawDisc(s, w.ground[u.team], u.x, u.y, sight, w.tick);
   for (const e of w.units) {
-    // Hallittu oma ei näytä viholliselta, ja heikkokin näkymättömyys piilottaa scoutilta.
-    if (e.team === u.team || (e.thrall && w.players[e.owner].team === u.team) || e.burrowed || veiled(w, e) || !noticeable(w, e) || dist(e, u) > sight) continue;
+    // Hallittu oma ei näytä viholliselta.
+    if (e.team === u.team || (e.thrall && w.players[e.owner].team === u.team) || e.burrowed || !noticeable(w, e) || dist(e, u) > sight) continue;
     const owner = w.players[e.owner];
     s.marks.set(e.id, {
       id: e.id, kind: drawnAs(u, e, s.marks.get(e.id)?.kind), x: e.x, y: e.y, tick: w.tick,

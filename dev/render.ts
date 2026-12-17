@@ -312,7 +312,7 @@ async function main(): Promise<void> {
       for (const k of Object.keys(BUILDINGS) as BuildingKind[]) document.body.append(Object.assign(new Image(64, 64), { src: buildingIcon(k, f), title: k }));
       document.body.append(document.createElement('hr'));
     }
-    for (const k of ['mana', 'mindControl', 'veil', 'cloak', 'quill', 'hammer'] as const) for (const px of [64, 32, 20]) document.body.append(Object.assign(new Image(px, px), { src: magicIcon(k), title: k }));
+    for (const k of ['mana', 'mindControl', 'cloak', 'heal', 'fireball', 'quill', 'hammer'] as const) for (const px of [64, 32, 20]) document.body.append(Object.assign(new Image(px, px), { src: magicIcon(k), title: k }));
     win.iconMs = performance.now() - t; win.ready = true;
     return;
   }

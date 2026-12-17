@@ -45,8 +45,8 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   hammerBuild: { cooldown: 380, priority: 'low' },
   // Taikuus ja huijaaminen
   spellMindControl: { cooldown: 160, priority: 'high' },
-  spellVeil: { cooldown: 150, priority: 'high' },
   spellCloak: { cooldown: 150, priority: 'high' },
+  spellHeal: { cooldown: 120, priority: 'high' },
   burrow: { cooldown: 180, priority: 'normal' },
   forgeOpen: { cooldown: 120, priority: 'high' },
   forgeStroke: { cooldown: 90, priority: 'normal' },

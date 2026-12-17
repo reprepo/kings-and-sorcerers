@@ -264,22 +264,25 @@ describe('muurit ja portit', () => {
     expect(time(3)).toBeLessThan(time(1) / 2);
   });
 
-  it('rahan loppuminen pysäyttää muurin odottamaan, kertoo syyn kerran ja jatkuu kun varat riittävät', () => {
+  it('jokainen muuripala maksetaan aloitettaessa, ja rahan loppuminen peruu loput käskystä ja kertoo syyn kerran', () => {
     const a = arena();
     a.me.gold = 12; a.me.wood = 100;
     const u = a.put(0, 'worker', 18.5, 20.5);
     a.command({ unitIds: [u.id], kind: 'build', building: 'wall', points: line(21, 19, 1, 0, 8) });
-    a.until(() => a.me.gold === 0 && a.texts().length > 0, 4000);
-    expect(walls(a).filter((b) => b.done)).toHaveLength(2);
-    expect(walls(a)).toHaveLength(3); // kolmas pala alkoi ja odottaa varoja
-    expect(walls(a)[2]!.progress).toBeCloseTo(0.4, 2);
-    expect(a.texts()).toEqual(['Kulta ei riitä. Muuri maksaa 5 kultaa ja 10 puuta.']);
-    a.run(30);
-    expect(a.texts()).toHaveLength(1); // ei roskapostita lokia
-    a.me.gold = 100;
-    a.until(() => !u.current, 4000);
-    expect(walls(a)).toHaveLength(8);
+    a.until(() => walls(a).length === 1, 4000);
+    expect([a.me.gold, a.me.wood]).toEqual([7, 90]); // koko pala veloitetaan heti työmaan alkaessa
+    a.until(() => a.texts().length > 0, 4000);
+    expect(walls(a)).toHaveLength(2); // kolmas pala ei ala lainkaan
     expect(walls(a).every((b) => b.done)).toBe(true);
+    expect([a.me.gold, a.me.wood]).toEqual([2, 80]);
+    expect(a.texts()).toEqual(['Kulta ei riitä. Muuri maksaa 5 kultaa ja 10 puuta.']);
+    expect(u.build).toBeNull();
+    // Käsky on peruttu: lokia ei roskapostiteta eikä työ jatku itsestään, vaikka varoja tulisi lisää.
+    a.me.gold = 100;
+    a.run(200);
+    expect(a.texts()).toHaveLength(1);
+    expect(walls(a)).toHaveLength(2);
+    expect(a.me.gold).toBe(100);
   });
 
   it('rakentaja jää umpinaisen muurin sisälle päärakennuksen luo eikä ulkopuolelle', () => {

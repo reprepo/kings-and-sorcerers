@@ -26,8 +26,8 @@ export function magicScene(scene: string, k: Kit): MagicExtra {
     own('decoy', 62.2, 64.5, { looks: 'swordsman' }); own('decoy', 64.8, 64.5, { looks: 'cavalry', hp: 60 });
     own('decoy', 67.4, 64.5, { looks: view.faction === 'brute' ? 'giant' : 'spearman' }); own('spy', 72.6, 64.5); own('messenger', 75, 64.5); own('scout', 77.6, 64.5); own('swordsman', 80, 64.5);
     (['sorcerer', 'decoy', 'swordsman', 'commander', 'spy', 'messenger', 'scout', 'archer'] as const).forEach((kind, i) => foe(kind, 57 + i * 2.6, 68, i % 3 ? 1 : 0.6));
-    // Näkymättömyys: tavallinen, heikko ja vahva
-    (['swordsman', 'cavalry', 'sorcerer', 'worker'] as const).forEach((kind, i) => ([null, 'veil', 'cloak'] as const).forEach((hidden, j) => own(kind, 57 + i * 7 + j * 2.1, 71.8, { hidden })));
+    // Näkymättömyys: tavallinen ja näkymätön
+    (['swordsman', 'cavalry', 'sorcerer', 'worker'] as const).forEach((kind, i) => ([null, 'cloak'] as const).forEach((hidden, j) => own(kind, 57 + i * 7 + j * 2.1, 71.8, { hidden })));
     // Hallitut viholliset
     own('scout', 57, 75.6, { thrall: thrall(58) }); own('messenger', 59.8, 75.6, { thrall: thrall(30) }); own('swordsman', 62.4, 75.6, { thrall: thrall(20) });
     own('cavalry', 65.4, 75.6, { thrall: thrall(12), hp: 60 }); own(view.faction === 'brute' ? 'mole' : 'giant', 69, 75.6, { thrall: thrall(4) }); own('archer', 72.6, 75.6, { thrall: thrall(18), hidden: 'cloak' });
@@ -47,11 +47,11 @@ export function magicScene(scene: string, k: Kit): MagicExtra {
       if (kind !== 'commander') own(kind, 57 + i * 2.6, 86.4, { live: false, seenAt: tick - (i % 3) * 0.3 * MARK_FADE_TICKS });
       k.mark(kind, 57 + i * 2.6, 89.4, (i % 3) * 0.3);
     });
-    own('swordsman', 74, 86.4, { live: false }); own('swordsman', 76, 86.4, { live: false, hidden: 'veil' }); own('swordsman', 78, 86.4, { live: false, hidden: 'cloak' });
+    own('swordsman', 74, 86.4, { live: false }); own('swordsman', 76, 86.4, { live: false, hidden: 'cloak' });
     const targets: Vec[] = [{ x: 62.2, y: 68 }, { x: 59.6, y: 68 }, { x: 59.1, y: 71.8 }];
     return {
       after: () => undefined,
-      hits: (now): HitView[] => (now % 14 === 0 ? [{ kind: 'magic', from: caster, to: targets[(now / 14) % 3 | 0], splash: 0 }] : []),
+      hits: (now): HitView[] => (now % 14 === 0 ? [{ kind: ((now / 14) % 3 | 0) === 2 ? 'heal' : 'magic', from: caster, to: targets[(now / 14) % 3 | 0], splash: 0 }] : []),
       control: (r) => r.aimSpell(q.has('aimspell') ? { from: caster, range: 6, target: q.get('aimspell') === 'bad' ? { x: 67.4, y: 68 } : { x: 64.8, y: 68 }, ok: q.get('aimspell') !== 'bad' } : null),
     };
   }

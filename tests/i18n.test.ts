@@ -20,7 +20,7 @@ afterEach(() => setLang(DEFAULT_LANG));
 
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: 1, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked',
-  fight: false, returnHome: false, job: null, carrying: null, followId: null, live: true, seenAt: 0,
+  fight: false, returnHome: false, repeat: false, job: null, carrying: null, followId: null, live: true, seenAt: 0,
   missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 const building = (kind: BuildingView['kind'], o: Partial<BuildingView> = {}): BuildingView => ({
@@ -90,8 +90,8 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
 
     expect(SPELL_NAMES).toEqual({
       mindControl: 'Mind control',
-      veil: 'Weak invisibility',
-      cloak: 'Strong invisibility',
+      cloak: 'Invisibility',
+      heal: 'Heal',
       fireball: 'Fireball',
     });
     expect(STANCE_UI.fireAtWill.label).toBe('Fire at will');
@@ -132,8 +132,8 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
 
     expect(SPELL_NAMES).toEqual({
       mindControl: 'Mielenhallinta',
-      veil: 'Heikko näkymättömyys',
-      cloak: 'Vahva näkymättömyys',
+      cloak: 'Näkymättömyys',
+      heal: 'Parannus',
       fireball: 'Tulipallo',
     });
     expect(STANCE_UI.fireAtWill.label).toBe('Hyökkää vapaasti');
@@ -185,7 +185,9 @@ describe('käyttöliittymän funktiot englanniksi (oletus) ja suomeksi', () => {
     expect(thrallHelp(unit('scout', { thrall: { until: 200, edit: null } }), [])).toContain('sorcerer');
     expect(closeReason('scout', { until: 100, edit: { what: 'sketch' } }, undefined, 100)).toContain('Mind control ended');
     expect(FORGE_LABEL.sketch).toBe('Forge map');
-    expect(HIDDEN_TEXT.veil).toBe('Invisible to enemy scouts');
+    expect(HIDDEN_TEXT.cloak).toBe('Invisible to all enemies');
+    expect(spellFail('heal', { id: 2, kind: 'catapult', at: { x: 0, y: 0 }, side: 'own' })).toBe('Only living units can be healed');
+    expect(castGuide('heal')).toContain('allied');
     expect(manaFail(20, 10)).toBe('Not enough mana: need 20, have 10');
     expect(FORGE_FAIL.far).toBe('Sorcerer is no longer close enough');
     expect(TERRAINS.map((t) => t.name)).toEqual(['Grass', 'Forest', 'Mountain', 'Water', 'Bridge', 'Blank']);

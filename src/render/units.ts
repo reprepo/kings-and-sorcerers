@@ -21,7 +21,7 @@ const TOP: Record<UnitKind, number> = {
   sorcerer: 2.15, decoy: 1.55,
 };
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
-const VEIL = { veil: { body: 0.62, tint: 0xd9f2ff, edge: 1 }, cloak: { body: 0.4, tint: 0x9fe0ff, edge: 1 } } as const;
+const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
 const DARK = 0x35175c; // hallinnan violetti
 /** Liikkeen tahti millisekunteina, hypyn korkeus ja keinunta. Pyörillä kulkevat vain tärisevät. */
 const WALK = { ms: 88, hop: 0.09, sway: 0.065 };
@@ -163,8 +163,8 @@ export class Figure {
     const hit = (o.now - this.hurt) / 160;
     this.body.tint = hit >= 0 && hit < 1 ? 0xff8f78 : o.ally ? 0xa6f0c8 : 0xffffff;
 
-    this.body.alpha = o.hidden ? VEIL[o.hidden].body : 1;
-    if (o.hidden) this.edge(name, o.hidden, bx, by, rot, 1 + squash, o.now);
+    this.body.alpha = o.hidden ? CLOAK.body : 1;
+    if (o.hidden) this.edge(name, bx, by, rot, 1 + squash, o.now);
     if (this.aura) this.aura.visible = !!o.hidden;
     if (o.grip != null) this.hold(o.grip, o.kind, o.now);
     if (this.grip) this.grip.ring.visible = this.grip.mark.visible = this.grip.arc.visible = o.grip != null;
@@ -212,13 +212,13 @@ export class Figure {
     }
   }
 
-  /** Näkymättömän reunus: ohut viiva tai sykkivä hohto vartalon takana. */
-  private edge(name: ArtName, kind: 'veil' | 'cloak', bx: number, by: number, rot: number, stretch: number, now: number): void {
+  /** Näkymättömän reunus: sykkivä hohto vartalon takana. */
+  private edge(name: ArtName, bx: number, by: number, rot: number, stretch: number, now: number): void {
     if (!this.aura) { this.aura = new Sprite(); this.root.addChildAt(this.aura, this.root.getChildIndex(this.body)); }
-    const s = this.aura, v = VEIL[kind], p = this.art.aura(name, kind === 'cloak'), k = (p.w * U) / p.texture.width;
-    s.texture = p.texture; s.anchor.set(p.ax, p.ay); s.tint = v.tint;
+    const s = this.aura, p = this.art.aura(name), k = (p.w * U) / p.texture.width;
+    s.texture = p.texture; s.anchor.set(p.ax, p.ay); s.tint = CLOAK.tint;
     s.position.set(bx * U, by * U); s.rotation = rot; s.scale.set(k * this.face, k * stretch);
-    s.alpha = kind === 'cloak' ? v.edge - 0.22 * (1 + Math.sin(now / 340 + this.id)) : v.edge;
+    s.alpha = CLOAK.edge - 0.22 * (1 + Math.sin(now / 340 + this.id));
   }
 
   /** Vihollisen yksikkö pelaajan hallinnassa: violetti kehä maassa ja merkki, jota kiertävä kaari lyhenee ajan mukana. */
@@ -441,14 +441,14 @@ export class UnitLayer {
 
   private hit(h: HitView, now: number): void {
     const dx = h.to.x - h.from.x, dy = h.to.y - h.from.y, len = Math.hypot(dx, dy) || 1;
-    const cast = h.kind === 'magic' || h.kind === 'fireball';
+    const cast = h.kind === 'magic' || h.kind === 'heal' || h.kind === 'fireball';
     const tower = h.kind === 'melee' || cast ? null : this.towerTop(h.from, h.to), who = tower ? null : this.nearest(h.from);
     if (who) {
       const push = h.kind === 'melee' ? 1 : h.kind === 'bomb' ? 0 : cast ? 0.35 : -0.3; // lyöjä syöksyy, ampuja nytkähtää taakse
       who.faceTo(dx); who.lunge = { born: now, dx: push * dx / len, dy: push * dy / len };
     }
     const staff = { x: h.from.x + Math.sign(dx || 1) * 0.4, y: h.from.y - 1.2 };
-    if (h.kind === 'magic') { // sauvan päästä kohteeseen, kohde ei vahingoitu
+    if (h.kind === 'magic' || h.kind === 'heal') { // sauvan päästä kohteeseen, kohde ei vahingoitu
       const at = this.nearest(h.to);
       this.effects.add(h, staff, BODY + (at?.lift ?? 0), now);
       return;

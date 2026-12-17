@@ -43,11 +43,15 @@ function keys(): readonly [keys: string, what: string][] {
       ['N, X, U', 'Normaali, Voimakas, Ehdoton'],
       ['G, W, I, R', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa'],
       ['Z, X, V', 'rakennusvälilehdet: Perus, Kehitys, Puolustus (ja rakennuksen näppäin)'],
-      ['R, L', 'rakennus: kokoontumispiste, nollaa lippu'],
-      ['I, Y, V, E', 'Mielenhallinta, näkymättömyydet ja tulipallo'],
+      ['R, L, Q', 'rakennus: kokoontumispiste, nollaa lippu, jono/kiintiö-tila'],
+      ['Klikkaus yksikkönappiin', 'vasen +1 (Shift +5), oikea −1 (Shift −5)'],
+      ['Shift + R', 'toista: käskyjono tai koulutusjono kiertää loputtomasti'],
+      ['I, V, Y, E', 'Mielenhallinta, näkymättömyys, parannus ja tulipallo'],
       ['B, G, R', 'M.O.L.E kaivaudu; hallittu yksikkö: väärennä, vapauta'],
       ['F1–F5', 'kuningas, komentajat, kaikki sotilaat, vapaa työläinen, vapaa tiedustelija'],
-      ['Ctrl + 1–9, 1–9', 'tallenna joukot tai rakennus ryhmään, valitse (2× keskitä)'],
+      ['Ctrl + 1–9', 'tallenna valinta ryhmään (korvaa vanhan)'],
+      ['Shift + 1–9', 'lisää valinta ryhmään'],
+      ['1–9', 'valitse ryhmä (2× keskitä)'],
       ['Shift + klikkaus', 'lisää valintaan tai poista siitä'],
       ['Shift + käsky', 'lisää jonoon, jono lähtee, kun nostat Shiftin'],
       ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
@@ -63,11 +67,15 @@ function keys(): readonly [keys: string, what: string][] {
       ['N, X, U', 'Normal, Strong, Absolute'],
       ['G, W, I, R', 'workers: gather gold, gather wood, help build, repair'],
       ['Z, X, V', 'build tabs: Basic, Tech, Defense (then building key)'],
-      ['R, L', 'building: set rally point, clear rally'],
-      ['I, Y, V, E', 'Mind control, invisibility spells, and fireball'],
+      ['R, L, Q', 'building: set rally point, clear rally, queue/quota mode'],
+      ['Click a unit button', 'left +1 (Shift +5), right −1 (Shift −5)'],
+      ['Shift + R', 'repeat: order queue or training queue loops forever'],
+      ['I, V, Y, E', 'Mind control, invisibility, heal, and fireball'],
       ['B, G, R', 'M.O.L.E burrow; controlled unit: forge, release'],
       ['F1–F5', 'king, commanders, all soldiers, idle worker, idle scout'],
-      ['Ctrl + 1–9, 1–9', 'save units or building to group, select (2× center)'],
+      ['Ctrl + 1–9', 'save selection to group (overwrites)'],
+      ['Shift + 1–9', 'add selection to group'],
+      ['1–9', 'select group (2× center)'],
       ['Shift + click', 'add to or remove from selection'],
       ['Shift + order', 'add to queue; sent when you release Shift'],
       ['Arrow keys, Space', 'pan map, center on main building'],
@@ -189,7 +197,13 @@ class ClimatePacePicker {
   set(v: ClimatePace): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
 }
 
-type MenuModal = 'play' | 'help' | 'settings';
+type MenuModal = 'play' | 'help' | 'settings' | 'tutorial';
+
+/** Tutoriaalin puolivalinta: kumpi puoli ja sen erikoisjoukot opetetaan. */
+const tutorialCards = (): Record<Faction, { units: string; kinds: readonly UnitKind[] }> => ({
+  noble: { units: tr('Spy + M.O.L.E', 'Vakooja + M.O.L.E'), kinds: ['spy', 'mole'] },
+  brute: { units: tr('Giant + Flying wagon', 'Jätti + Lentävä vaunu'), kinds: ['giant', 'flyingWagon'] },
+});
 
 const showcaseModeName = (mode: ShowcaseMode): string =>
   mode === 'full' ? tr('Color view', 'Värinäkymä') : tr('Ink map', 'Mustekartta');
@@ -226,7 +240,7 @@ function menuRule(): HTMLElement {
 export interface StartMenuCallbacks {
   onchange: (s: Settings) => void;
   onstart: (seed: string) => void;
-  ontutorial: () => void;
+  ontutorial: (faction: Faction) => void;
   ononline: () => void;
   onNextScene?: () => void;
   onViewChange?: (modalOpen: boolean) => void;
@@ -255,6 +269,8 @@ export class StartMenu {
   private tutorialBtn!: HTMLButtonElement;
   private start!: HTMLButtonElement;
   private helpCloseBtn!: HTMLButtonElement;
+  private tutorialCloseBtn!: HTMLButtonElement;
+  private tutorialChoices: HTMLButtonElement[] = [];
   private settingsCloseBtn!: HTMLButtonElement;
   private error!: HTMLElement;
   private mainError!: HTMLElement;
@@ -417,7 +433,7 @@ export class StartMenu {
 
     // Päävalikon napit
     this.playBtn = button(tr('Play', 'Pelaa'), () => this.openModal('play', this.playBtn), { cls: 'valikko-nappi paanappi' });
-    this.tutorialBtn = button(tr('Tutorial', 'Tutoriaali'), () => cb.ontutorial(), { cls: 'valikko-nappi' });
+    this.tutorialBtn = button(tr('Tutorial', 'Tutoriaali'), () => this.openModal('tutorial', this.tutorialBtn), { cls: 'valikko-nappi' });
     this.tutorialBtn.disabled = this.isBusy;
     const onlineBtn = button(tr('Online', 'Verkkopeli'), () => cb.ononline(), { cls: 'valikko-nappi' });
     const helpBtn = button(tr('How to play', 'Näin pelaat'), () => this.openModal('help', helpBtn), { cls: 'valikko-nappi' });
@@ -572,8 +588,8 @@ export class StartMenu {
       ),
     );
 
-    this.modals = { play: playModal, help: helpModal, settings: settingsModal };
-    this.modalOverlay = h('div', { class: 'alku-modaali', hidden: true }, playModal, helpModal, settingsModal);
+    this.modals = { play: playModal, help: helpModal, settings: settingsModal, tutorial: this.buildTutorialModal() };
+    this.modalOverlay = h('div', { class: 'alku-modaali', hidden: true }, playModal, helpModal, settingsModal, this.modals.tutorial);
     this.modalOverlay.addEventListener('click', (e) => {
       if (e.target === this.modalOverlay) this.closeModal();
     });
@@ -585,6 +601,47 @@ export class StartMenu {
       show(this.modalOverlay, true);
       this.el.classList.add('modaali-auki');
     }
+  }
+
+  /** 4) Tutoriaalin puolivalinta: Noble (vakooja + M.O.L.E) tai Brute (jätti + lentävä vaunu). */
+  private buildTutorialModal(): HTMLElement {
+    this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'modaali-sulje' });
+    const cards = tutorialCards();
+    const picker = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
+    this.tutorialChoices = [];
+    for (const f of ['noble', 'brute'] as const) {
+      const c = cards[f], pictures = c.kinds.map((k) => unitPicture(k, f)).filter((e) => e !== null);
+      const b = h('button', {
+        type: 'button', class: 'puoli',
+        onclick: () => {
+          if (this.isBusy) return;
+          this.showMain();
+          this.cb.ontutorial(f);
+        },
+      },
+        h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.units)),
+        ...(pictures.length ? [h('span', { class: 'kuvat' }, ...pictures)] : []));
+      b.disabled = this.isBusy;
+      this.tutorialChoices.push(b);
+      picker.append(b);
+    }
+    return h('div', {
+      class: 'pergamentti kortti modaali-kortti modaali-tutoriaali',
+      role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-tutoriaali', hidden: true,
+    },
+      h('div', { class: 'modaali-yla' },
+        h('h2', { id: 'modaali-otsikko-tutoriaali' }, tr('Tutorial', 'Tutoriaali')),
+        this.tutorialCloseBtn,
+      ),
+      h('div', { class: 'modaali-sisalto pino' },
+        h('span', { class: 'otsake' }, tr('Choose your faction', 'Valitse puolesi')),
+        h('p', { class: 'selitys' }, tr(
+          'The tutorial teaches every mechanic plus the special units of the faction you choose.',
+          'Tutoriaali opettaa kaikki pelimekaniikat sekä valitsemasi puolen erikoisjoukot.',
+        )),
+        picker,
+      ),
+    );
   }
 
   retranslate(): void {
@@ -614,6 +671,7 @@ export class StartMenu {
     if (!wasOpen) this.cb.onViewChange?.(true);
     if (kind === 'play') this.start.focus();
     else if (kind === 'help') this.helpCloseBtn.focus();
+    else if (kind === 'tutorial') this.tutorialChoices[0]?.focus();
     else this.settingsCloseBtn.focus();
   }
 
@@ -674,6 +732,7 @@ export class StartMenu {
     this.isBusy = on;
     this.start.disabled = on;
     this.tutorialBtn.disabled = on;
+    for (const b of this.tutorialChoices) b.disabled = on;
     setText(this.start, on ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu'));
   }
 
@@ -688,6 +747,7 @@ export class StartMenu {
     if (this.activeModal === 'play') this.start.focus();
     else if (this.activeModal === 'help') this.helpCloseBtn.focus();
     else if (this.activeModal === 'settings') this.settingsCloseBtn.focus();
+    else if (this.activeModal === 'tutorial') this.tutorialChoices[0]?.focus();
     else this.playBtn.focus();
   }
 }

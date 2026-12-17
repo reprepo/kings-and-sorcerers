@@ -93,14 +93,15 @@ describe('loitsu käskynä', () => {
 
   it('loitsut tulevat jonosta järjestyksessä, vähintään sekunnin välein', () => {
     const a = duel(), m = mage(a, 70.5, 80.5), us = [0, 1, 2].map((i) => a.put(1, 'archer', 72.5, 78.5 + i));
-    a.command({ unitIds: [m.id], kind: 'cast', spell: 'veil', targetId: us[0].id, then: us.slice(1).map((u) => ({ kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: u.id })) }, 1);
+    for (const u of us) u.hp = 5;
+    a.command({ unitIds: [m.id], kind: 'cast', spell: 'heal', targetId: us[0].id, then: us.slice(1).map((u) => ({ kind: 'cast' as const, points: [], strength: 1 as const, spell: 'heal' as const, targetId: u.id })) }, 1);
     expect(a.own(m)!.queue.map((q) => q.kind)).toEqual(['cast', 'cast']);
     const at: number[] = [];
-    a.run(4 * TPS, () => { us.forEach((u, i) => { if (u.veilUntil > 0) at[i] ??= a.w.tick; }); });
+    a.run(4 * TPS, () => { us.forEach((u, i) => { if (u.hp > 30) at[i] ??= a.w.tick; }); });
     expect(at).toHaveLength(3);
     expect(at[1] - at[0]).toBeGreaterThanOrEqual(TPS);
     expect(at[2] - at[1]).toBeGreaterThanOrEqual(TPS);
-    expect(m.mana).toBeCloseTo(100 - 45 + 2, 0);
+    expect(m.mana).toBeCloseTo(100 - 90 + 2, 0);
   });
 
   it('kaukainen sorcerer saa käskyn viestinviejältä', () => {
@@ -114,9 +115,10 @@ describe('loitsu käskynä', () => {
   });
 
   it('puuttuvaa manaa odotetaan kohteen lähellä enintään 30 sekuntia', () => {
-    const a = duel(), u = a.put(1, 'archer', 72.5, 80.5), [short, empty] = [mage(a, 70.5, 80.5, 10), mage(a, 70.5, 83.5, 5)];
-    cast(a, short, 'veil', u);
-    a.until(() => u.veilUntil > 0, 15 * TPS);
+    const a = duel(), u = a.put(1, 'archer', 72.5, 80.5), [short, empty] = [mage(a, 70.5, 80.5, 25), mage(a, 70.5, 83.5, 5)];
+    u.hp = 5;
+    cast(a, short, 'heal', u);
+    a.until(() => u.hp > 30, 15 * TPS);
     expect(said(a, 1)).toEqual([]);
     cast(a, empty, 'cloak', u);
     a.run(29 * TPS);
@@ -149,10 +151,10 @@ describe('loitsu käskynä', () => {
     for (const targetId of [unseen.id, 123456789, -5, NaN, Infinity, own.id, a.me.king.id, ...seen.map((u) => u.id)]) {
       a.command({ unitIds: [m.id], kind: 'cast', spell: 'mindControl', targetId }, 1);
     }
-    for (const targetId of [unseen.id, 123456789, seen[0].id, NaN]) for (const spell of ['veil', 'cloak', 'toString', undefined]) {
+    for (const targetId of [unseen.id, 123456789, seen[0].id, NaN]) for (const spell of ['heal', 'cloak', 'toString', undefined]) {
       a.command({ unitIds: [m.id], kind: 'cast', spell: spell as SpellKind, targetId }, 1);
     }
-    a.command({ unitIds: [own.id], kind: 'cast', spell: 'veil', targetId: own.id }, 1); // vain sorcerer loitsii
+    a.command({ unitIds: [own.id], kind: 'cast', spell: 'heal', targetId: own.id }, 1); // vain sorcerer loitsii
     expect(JSON.stringify(a.view(1).own)).toBe(before);
     expect([m.current, said(a, 1)]).toEqual([null, []]);
   });
@@ -673,31 +675,14 @@ describe('näkymättömyys', () => {
     zap(a, m, 'mindControl', t);
     a.until(() => t.thrall !== null, 30);
     expect(m.cloakUntil).toBe(end);
-    zap(a, m, 'veil', u);
-    a.until(() => u.veilUntil > 0, 30);
+    u.hp = 5;
+    m.mana = 100; // mind control vei 75, parannus maksaa 30
+    zap(a, m, 'heal', u);
+    a.until(() => u.hp > 5, 30);
     expect(m.cloakUntil).toBe(0);
-    expect([a.own(u)!.hidden, a.own(m)!.hidden]).toEqual(['veil', null]);
-    a.run(40 * TPS);
-    expect(a.own(u)!.hidden).toBeNull();
-  });
-
-  it('heikko: scout ei näe eikä piirrä, mutta muut näkevät', () => {
-    const a = duel('blank'), s = a.put(0, 'scout', 50.5, 50.5), u = a.put(1, 'archer', 54.5, 50.5);
-    u.stance = 'dontAttack';
-    u.veilUntil = 1e6;
-    a.run(10);
-    expect(s.sketch!.marks.size).toBe(0);
-    // Yhteydessä olevan scoutin valossakaan se ei näy, tavallisen joukon valossa näkyy.
-    const mini = a.put(0, 'minicommander', 43.5, 50.5);
-    mini.stance = 'dontAttack';
-    a.run(2);
-    expect(a.own(s)!.live).toBe(true);
-    expect(a.view(0).lights.some((l) => l.r === 9 && Math.hypot(l.x - u.x, l.y - u.y) < 9)).toBe(true);
-    expect(a.view(0).enemies).toEqual([]);
-    expect(Object.keys(a.view(0).lights[0]).sort()).toEqual(['px', 'py', 'r', 'x', 'y']);
-    a.put(0, 'worker', 49.5, 52.5);
-    a.run(2);
-    expect(a.view(0).enemies.map((e) => e.id)).toEqual([u.id]);
+    expect([a.own(u)!.hidden, a.own(m)!.hidden]).toEqual([null, null]);
+    a.run(25 * TPS);
+    expect(a.own(m)!.hidden).toBeNull();
   });
 
   it('näkymätön ei paljastu siitä, että paikalle rakennetaan', () => {

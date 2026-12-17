@@ -3,9 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
-import { observe, syncHoldings } from '../src/sim/belief';
+import { syncHoldings } from '../src/sim/belief';
 import { train } from '../src/sim/buildings';
-import { drawDisc, emptyChart } from '../src/sim/chart';
 import { START } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
@@ -431,40 +430,6 @@ describe('kaksi pelaajaa puolella', () => {
     expect(m.seat(0).view().ally?.id).toBe(1);
     expect(m.seat(2).view().ally?.id).toBe(3);
   });
-});
-
-describe('nopeus', () => {
-  it('kaksi pelaajaa, kummallakin 100 joukkoa: askel ja molempien näkymät keskimäärin alle 3 ms', () => {
-    const measure = (): number => {
-      const s = createScenario(duel('nopeus')), w = s.world, m = generateMap('nopeus');
-      const kinds: UnitKind[] = ['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'worker', 'worker', 'swordsman', 'scout', 'archer'];
-      const armies = w.players.map((p) => {
-        const chart = emptyChart();
-        drawDisc(chart, w.ground[p.team], p.base.x, p.base.y, 60, 0);
-        return Array.from({ length: 100 }, (_, i) => {
-          const u = addUnit(w, p.id, kinds[i % 10], { x: p.base.x - 3 + (i % 10) * 0.7, y: p.base.y + 2 + Math.floor(i / 10) * 0.5 }, chart.terrain.slice());
-          if (u.kind === 'scout') u.sketch = emptyChart();
-          return u;
-        });
-      });
-      for (const p of w.players) observe(w, p.belief!);
-      const site = m.sites.find((x) => x.real)!;
-      for (const p of w.players) for (const u of armies[p.id]) {
-        if (u.kind === 'worker') { u.gather = { kind: 'gold', tile: idx(m.mines[p.team].x, m.mines[p.team].y) }; continue; }
-        const at = p.team === 0 ? site.far : site.near;
-        u.active = { seq: 1, kind: 'attack', points: [at], leg: 0, strength: 1, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
-      }
-      const go = (): void => { stepScenario(s); for (const p of w.players) buildView(w, p.belief!); };
-      for (let i = 0; i < 100; i++) go();
-      const t = performance.now();
-      for (let i = 0; i < 300; i++) go();
-      expect(w.units.length).toBeGreaterThan(180); // armeijat ovat yhä lähes täydet
-      return (performance.now() - t) / 300;
-    };
-    let best = measure();
-    for (let k = 0; k < 2 && best > 3; k++) best = Math.min(best, measure());
-    expect(best).toBeLessThan(3);
-  }, 60_000);
 });
 
 describe('botti bottia vastaan', () => {

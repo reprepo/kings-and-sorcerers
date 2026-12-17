@@ -15,7 +15,7 @@ const GOOD: ClientMessage[] = [
   { t: 'spectator', spectator: { omniscient: true, own: false, follow: true } }, { t: 'spectate', mode: 'follow', target: 4 }, { t: 'spectate', mode: 'omniscient' },
   { t: 'seed', seed: '' }, { t: 'chat', text: 'Hei!' },
   { t: 'cmd', spec: { unitIds: [1, 1_000_002], kind: 'attack', points: [point, { x: 3.25, y: 4 }], strength: 3, stance: 'dontAttack', fight: true, returnHome: false, append: true, targetId: 1_000_001,
-    then: [{ kind: 'build', points: [point], strength: 1, building: 'wall' }, { kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: 4 }, { kind: 'cast', points: [point], strength: 1, spell: 'fireball' }, { kind: 'follow', points: [], strength: 1, targetId: 7 }] } },
+    then: [{ kind: 'build', points: [point], strength: 1, building: 'wall' }, { kind: 'cast', points: [], strength: 1, spell: 'heal', targetId: 4 }, { kind: 'cast', points: [point], strength: 1, spell: 'fireball' }, { kind: 'follow', points: [], strength: 1, targetId: 7 }] } },
   { t: 'cmd', spec: { unitIds: [2], kind: 'follow', points: [], strength: 1, targetId: 5 } },
   { t: 'cmd', spec: { unitIds: [1, 2], kind: 'move', points: [point], strength: 1, line: [point, { x: 8, y: 2 }],
     then: [{ kind: 'attack', points: [{ x: 5, y: 5 }], strength: 2, line: [{ x: 2, y: 5 }, { x: 8, y: 5 }] }] } },
@@ -86,5 +86,31 @@ describe('selaimen viestit', () => {
   it('palvelimen tuntematon viesti ohitetaan', () => {
     expect(parseServerMessage('{"t":"ping"}')).toEqual({ t: 'ping' });
     for (const raw of ['', 'null', '[]', '{"t":"valueOf"}', '{"t":3}']) expect(parseServerMessage(raw)).toBeNull();
+  });
+});
+
+describe('tuotannon ja toiston viestit', () => {
+  it('määrä, lajin peruminen, tuotantotila, kiintiö ja yksikön toisto kulkevat läpi', () => {
+    const good: ClientMessage[] = [
+      { t: 'train', buildingId: 5, kind: 'archer', count: 5 }, { t: 'train', buildingId: 5, kind: 'archer', count: 99 },
+      { t: 'cancelTrainKind', buildingId: 5, kind: 'archer' }, { t: 'cancelTrainKind', buildingId: 5, kind: 'weapons', count: 5 },
+      { t: 'prodMode', buildingId: 5, mode: 'quota' }, { t: 'prodMode', buildingId: 5, mode: 'queue' },
+      { t: 'quota', buildingId: 5, kind: 'swordsman', target: 0 }, { t: 'quota', buildingId: 5, kind: 'swordsman', target: 99 },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'none', points: [], strength: 1, repeat: true } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'cast', points: [], strength: 1, spell: 'heal', targetId: 3 } },
+    ];
+    for (const m of good) expect(parse(m)).toEqual(m);
+  });
+
+  it('väärät arvot hylätään', () => {
+    const bad: unknown[] = [
+      { t: 'train', buildingId: 5, kind: 'archer', count: 0 }, { t: 'train', buildingId: 5, kind: 'archer', count: 100 }, { t: 'train', buildingId: 5, kind: 'archer', count: 1.5 },
+      { t: 'cancelTrainKind', buildingId: 5 }, { t: 'cancelTrainKind', buildingId: 5, kind: 'lohikäärme' }, { t: 'cancelTrainKind', buildingId: 5, kind: 'archer', count: -1 },
+      { t: 'prodMode', buildingId: 5, mode: 'auto' }, { t: 'prodMode', buildingId: 5 }, { t: 'prodMode', buildingId: -1, mode: 'quota' },
+      { t: 'quota', buildingId: 5, kind: 'swordsman', target: 100 }, { t: 'quota', buildingId: 5, kind: 'swordsman', target: -1 }, { t: 'quota', buildingId: 5, kind: 'swordsman', target: 2.5 },
+      { t: 'quota', buildingId: 5, kind: 'weapons', target: 1 }, { t: 'quota', buildingId: 5, target: 1 },
+      cmd({ repeat: 'yes' }), cmd({ spell: 'veil' }),
+    ];
+    for (const m of bad) expect(parse(m), JSON.stringify(m)).toBeNull();
   });
 });

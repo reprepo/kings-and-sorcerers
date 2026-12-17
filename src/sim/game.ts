@@ -1,7 +1,7 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
 import { formatLieMsg } from '../i18n';
 import { buildingView, canPlace, commandUnits, donateResources, planFormation, planRoute, refresh, syncHoldings } from './belief';
-import { canTrain, cancelBuild, cancelTrain, missingFor, setRally, setRepeat, train } from './buildings';
+import { canTrain, cancelBuild, cancelTrain, cancelTrainKind, missingFor, setProdMode, setQuota, setRally, setRepeat, train } from './buildings';
 import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } from './deceit';
 import { lieEntriesOf } from './envoy';
 import { release } from './magic';
@@ -9,7 +9,7 @@ import { createScenario, practice, type Scenario } from './scenario';
 import { createTutorialDirector, TUTORIAL_SEED } from './tutorial';
 import { iceRisky, type ClimateOptions } from './climate';
 import { stepScenario } from './sim';
-import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialUiEvent, type Vec } from './types';
+import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialUiEvent, type UnitKind, type Vec } from './types';
 import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
@@ -61,9 +61,9 @@ export function createTutorial(faction: Faction = 'brute'): TutorialGame {
       if (!director.onTrain(kind)) return 'notPossible';
       return base.canTrain(buildingId, kind);
     },
-    train(buildingId: number, kind: ProductKind): TrainResult {
+    train(buildingId: number, kind: ProductKind, count?: number): TrainResult {
       if (!director.onTrain(kind)) return 'notPossible';
-      const res = base.train(buildingId, kind);
+      const res = base.train(buildingId, kind, count);
       dirty();
       return res;
     },
@@ -182,9 +182,9 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
     canTrain(buildingId: number, kind: ProductKind): TrainResult {
       return match.over || spectating() ? 'notPossible' : canTrain(w, me, buildingId, kind, b.resources.foodUsed);
     },
-    train(buildingId: number, kind: ProductKind): TrainResult {
+    train(buildingId: number, kind: ProductKind, count?: number): TrainResult {
       if (match.over || spectating()) return 'notPossible';
-      const answer = train(w, me, buildingId, kind, b.resources.foodUsed);
+      const answer = train(w, me, buildingId, kind, b.resources.foodUsed, count);
       syncHoldings(w, b);
       cached = null;
       return answer;
@@ -195,6 +195,24 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       syncHoldings(w, b);
       cached = null;
       dirty();
+    },
+    cancelTrainKind(buildingId: number, kind: ProductKind, count?: number): boolean {
+      if (match.over || spectating()) return false;
+      const ok = cancelTrainKind(w, me, buildingId, kind, count);
+      if (ok) { syncHoldings(w, b); cached = null; dirty(); }
+      return ok;
+    },
+    setProdMode(buildingId: number, mode: ProdMode): boolean {
+      if (match.over || spectating()) return false;
+      const ok = setProdMode(w, me, buildingId, mode);
+      if (ok) { syncHoldings(w, b); cached = null; dirty(); }
+      return ok;
+    },
+    setQuota(buildingId: number, kind: UnitKind, target: number): boolean {
+      if (match.over || spectating()) return false;
+      const ok = setQuota(w, me, buildingId, kind, target);
+      if (ok) { syncHoldings(w, b); cached = null; dirty(); }
+      return ok;
     },
     cancelBuild(buildingId: number): void {
       if (match.over || spectating()) return;

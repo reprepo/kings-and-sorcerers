@@ -5,7 +5,8 @@ import type { GameMessage } from '../src/net/protocol';
 import { RemoteGame } from '../src/net/remote-game';
 import { BUILDINGS, TRAINING, UPGRADES } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
-import { type BuildingKind, type GameView, type OwnView, type PlayerId, type ProductKind } from '../src/sim/types';
+import { TPS, type BuildingKind, type GameView, type OwnView, type PlayerId, type ProductKind } from '../src/sim/types';
+import { isQuotaMode, productClick } from '../src/ui/economy';
 import { SENSIBLE, playMatch } from './bot';
 
 const duel = (seed: string) => createMatch({ seed, players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }] });
@@ -110,6 +111,42 @@ describe('käskyt ja väärentäminen selaimessa', () => {
     expect(sent[1]).toEqual({ t: 'forgeSketch', unitId: 77, edits: [{ type: 'removeMark', id: 1 }] });
     g.push(at(2)); g.step();
     expect(g.openSketch(77)).toBeNull(); // yksikkö ei ole enää hallinnassa
+  });
+  it('nopeat kiintiöklikkaukset ja tilan vaihdot lasketaan edellisen lähetetyn päältä, kunnes palvelin vahvistaa', () => {
+    const br = { ...base.buildings[0], id: 500, kind: 'barracks' as const, queue: [] };
+    const v = (tick: number, patch: Partial<typeof br> = {}): GameView => at(tick, { buildings: [{ ...br, ...patch }] });
+    const { g, sent } = game(v(1));
+    const shown = () => g.view().buildings.find((b) => b.id === 500)!;
+    const click = (right: boolean, shift: boolean) => {
+      const c = productClick(shown(), 'swordsman', right, shift);
+      if (c?.type === 'quota') g.setQuota(500, c.kind, c.target);
+    };
+    // Kaksi vaihtoa ennen palvelimen vastausta: takaisin jonotilaan.
+    g.setProdMode(500, isQuotaMode(shown()) ? 'queue' : 'quota');
+    expect(shown().prodMode).toBe('quota');
+    g.setProdMode(500, isQuotaMode(shown()) ? 'queue' : 'quota');
+    g.setProdMode(500, isQuotaMode(shown()) ? 'queue' : 'quota');
+    expect(sent.map((m) => m.t === 'prodMode' && m.mode)).toEqual(['quota', 'queue', 'quota']);
+    // Kaksi vasenta ja Shift-klikkaus ennen kuin palvelin ehtii vastata: 1 + 1 + 5.
+    click(false, false); click(false, false); click(false, true);
+    expect(sent.filter((m) => m.t === 'quota').map((m) => m.t === 'quota' && m.target)).toEqual([1, 2, 7]);
+    expect(shown().quota).toEqual({ swordsman: 7 });
+    // Vanha näkymä ja välivaihe eivät pyyhi odottavaa arvoa.
+    g.push(v(1)); g.step();
+    g.push(v(2, { prodMode: 'quota', quota: { swordsman: 2 } })); g.step();
+    expect(shown()).toMatchObject({ prodMode: 'quota', quota: { swordsman: 7 } });
+    click(true, false);
+    expect(sent.at(-1)).toEqual({ t: 'quota', buildingId: 500, kind: 'swordsman', target: 6 });
+    // Kun palvelin näyttää saman arvon, näytetään taas suoraan palvelimen näkymä.
+    const confirmed = v(3, { prodMode: 'quota', quota: { swordsman: 6 } });
+    g.push(confirmed); g.step();
+    expect(g.view()).toBe(confirmed);
+    // Palvelimen hylkäämä muutos unohtuu ajan kanssa.
+    g.setQuota(500, 'swordsman', 9);
+    expect(shown().quota).toEqual({ swordsman: 9 });
+    const late = v(4 + 3 * TPS, { prodMode: 'quota', quota: { swordsman: 6 } });
+    g.push(late); g.step();
+    expect(g.view()).toBe(late);
   });
   it('kielletty muutos ei lähde palvelimelle', () => {
     const { g, sent } = game(thrall({ what: 'sketch' })), mark = { type: 'removeMark', id: 1 } as const;

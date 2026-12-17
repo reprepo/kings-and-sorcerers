@@ -28,11 +28,13 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (d < nearest) { nearest = d; base = centreOf(o); }
   }
   let awaiting: Set<number> | null = null;
+  let repeatAsked: Map<number, boolean> | null = null; // lähetin matkalla oleva toistoasetus, uusin voittaa
   if (b.pending.length > 0) {
     awaiting = new Set<number>();
     for (let i = 0; i < b.pending.length; i++) {
-      const ids = b.pending[i].unitIds;
+      const ids = b.pending[i].unitIds, rep = b.pending[i].order.repeat;
       for (let j = 0; j < ids.length; j++) awaiting.add(ids[j]);
+      if (rep !== undefined) for (let j = 0; j < ids.length; j++) (repeatAsked ??= new Map()).set(ids[j], rep);
     }
   }
   const own = new Array<OwnView>(b.ghosts.size);
@@ -45,16 +47,19 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     const maxHp = heldOwner ? heldOwner.power[g.kind].hp : mePower[g.kind].hp;
     const item: OwnView = {
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
-      hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome,
+      hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome, repeat: g.repeat,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
       queue: g.live && g.queue.length === 0 ? [] : queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...((s.kind === 'follow' || s.kind === 'repair') && s.targetId ? { targetId: s.targetId } : {}) })),
-      burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : tick < g.veilUntil ? 'veil' : null, looks: g.looks,
+      burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : null, looks: g.looks,
       thrall: held?.thrall ? {
         until: held.thrall.until, edit: editionOf(w, held),
         ...(w.ffa && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
       } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting !== null && awaiting.has(g.id),
     };
     if (g.busy) item.busy = true;
+    if (g.lost) item.lost = true;
+    const wantRepeat = repeatAsked?.get(g.id);
+    if (wantRepeat !== undefined && wantRepeat !== g.repeat) item.pendingRepeat = wantRepeat;
     const activeArea = areaOfGhost(w, b, g);
     if (activeArea) item.area = activeArea;
     own[ownI++] = item;
@@ -69,6 +74,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
       queue: o.queue.length === 0 ? [] : o.queue.map((q) => (q.unpaid ? { kind: q.kind, progress: q.progress, unpaid: true as const } : { kind: q.kind, progress: q.progress })),
     };
     if (o.repeat) bv.repeat = true;
+    if (o.prodMode) bv.prodMode = o.prodMode;
+    if (o.quota) bv.quota = { ...o.quota };
     if (o.rally) bv.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
     buildings[i] = bv;
   }
@@ -241,10 +248,10 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     if (u.team === me.team) {
       own.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
-        hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, fight: u.fight, returnHome: u.returnHome,
+        hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, fight: u.fight, returnHome: u.returnHome, repeat: u.repeat,
         job: jobOf(u), carrying: u.carrying, followId: u.followId || null, queue: [],
         burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
-        hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : w.tick < u.veilUntil ? 'veil' : null,
+        hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
         ...(u.courier || u.meetChiefId ? { busy: true } : {}),
       });

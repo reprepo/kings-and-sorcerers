@@ -20,10 +20,10 @@ import {
   type PlayerId, type QueueStep, type Resources, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
-import { STATS, TRAIL_TICKS, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
+import { STATS, TRAIL_TICKS, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, dist, jobOf, maxHpOf, tileOf, vec, veiled, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, dist, jobOf, maxHpOf, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -41,10 +41,10 @@ export const MISSING_EXPIRE_TICKS = 60 * TPS;
 export interface Ghost {
   id: number; kind: UnitKind;
   x: number; y: number; px: number; py: number;
-  hp: number; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; burrowed: boolean;
+  hp: number; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; repeat: boolean; burrowed: boolean;
   job: Job | null; carrying: 'gold' | 'wood' | null;
   followId: number;
-  mana: number; veilUntil: number; cloakUntil: number; looks: UnitKind | null;
+  mana: number; cloakUntil: number; looks: UnitKind | null;
   thrall: boolean;    // vihollisen yksikkö pelaajan hallinnassa. Oman yksikön hallinnasta haamu ei tiedä mitään
   busy: boolean;      // viestinviejä on käskymatkalla tai noutamassa käskyä
   live: boolean; seenAt: number; missing: boolean;
@@ -138,12 +138,12 @@ export const knownAs = (b: Belief, u: Unit): Unit => (mine(b, u) ? asOwned(u) : 
 export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { const u = w.byId.get(id); return u && knownAs(b, u); };
 
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'job' | 'veilUntil' | 'cloakUntil' | 'thrall' | 'busy'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'repeat' | 'job' | 'cloakUntil' | 'thrall' | 'busy'> {
   const o = knownAs(b, u);
   const held = holds(b, u);
   return {
     x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, carrying: u.carrying, followId: o.followId, mana: u.mana, looks: u.looks,
-    stance: o.stance, fight: o.fight, returnHome: o.returnHome, job: jobOf(o), veilUntil: o.veilUntil, cloakUntil: o.cloakUntil, thrall: held,
+    stance: o.stance, fight: o.fight, returnHome: o.returnHome, repeat: o.repeat, job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
     busy: u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0),
   };
 }
@@ -298,14 +298,14 @@ function isLit(b: Belief, p: Vec, slack = 0, count = b.lights.length): boolean {
 
 // ---- Käskyt ----
 
-const isQuery = (o: Order): boolean => !moves(o) && o.stance === undefined && o.fight === undefined && o.returnHome === undefined && o.burrow === undefined;
+const isQuery = (o: Order): boolean => !moves(o) && o.stance === undefined && o.fight === undefined && o.returnHome === undefined && o.repeat === undefined && o.burrow === undefined;
 
 /** Kumoaako uusi käsky vanhan vielä vahvistamattoman. Jonoon lisätty käsky ei kumoa aiempia vaiheita. */
 function supersedes(next: Order, old: Order): boolean {
   if (isQuery(old)) return true;
   if (moves(old)) return moves(next) && !next.append;
   return (old.stance === undefined || next.stance !== undefined) && (old.fight === undefined || next.fight !== undefined)
-    && (old.returnHome === undefined || next.returnHome !== undefined) && (old.burrow === undefined || next.burrow !== undefined);
+    && (old.returnHome === undefined || next.returnHome !== undefined) && (old.repeat === undefined || next.repeat !== undefined) && (old.burrow === undefined || next.burrow !== undefined);
 }
 
 function dropPending(b: Belief, unitId: number, match: (o: Order) => boolean): void {
@@ -324,7 +324,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   if (given.looks !== undefined) {
     dressUp(w, b, group, given.looks);
     // Pelkkä ulkoasun vaihto ei ole tilannekysely, joten viestinviejää ei lähde.
-    if (given.kind === 'none' && !given.then?.length && [given.stance, given.fight, given.returnHome, given.burrow].every((x) => x === undefined)) { refresh(w, b); return; }
+    if (given.kind === 'none' && !given.then?.length && [given.stance, given.fight, given.returnHome, given.repeat, given.burrow].every((x) => x === undefined)) { refresh(w, b); return; }
   }
 
   const wanted = stepSpecs(given);
@@ -597,6 +597,13 @@ function spellTarget(b: Belief, { spell, targetId, points }: QueueStep): Vec | n
   if (!spell || !Object.hasOwn(SPELLS, spell)) return null;
   if (spell === 'fireball') return validPoints(points, mapSizeOf(b.liveTerrain))[0] ?? null;
   if (targetId === undefined) return null;
+  if (spell === 'heal') {
+    // Parannus: oma tai liittolaisen elävä joukko maan päällä.
+    const g = b.ghosts.get(targetId);
+    if (g) return !g.lost && !g.burrowed && canHealPassively(g.kind) ? vec(g) : null;
+    const a = b.allyUnits.find((u) => u.id === targetId);
+    return a && !a.burrowed && canHealPassively(a.kind) ? vec(a) : null;
+  }
   if (spell !== 'mindControl') {
     const g = b.ghosts.get(targetId);
     return g && !g.burrowed ? vec(g) : null;
@@ -844,6 +851,13 @@ export function buildingView(o: Building): BuildingView {
     })),
   };
   if (o.repeat) v.repeat = true;
+  if (o.prodMode === 'quota') v.prodMode = 'quota';
+  if (o.quota) {
+    const quota: Partial<Record<UnitKind, number>> = {};
+    let any = false;
+    for (const [k, n] of Object.entries(o.quota) as [UnitKind, number][]) if (n > 0) { quota[k] = n; any = true; }
+    if (any) v.quota = quota;
+  }
   if (o.rally) v.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
   return v;
 }
@@ -893,8 +907,8 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.x = u.x; g.y = u.y; g.px = u.px; g.py = u.py; g.hp = u.hp;
     g.state = stateSeen(u); g.burrowed = u.burrowed; g.carrying = u.carrying;
     g.followId = o.followId; g.mana = u.mana; g.looks = u.looks;
-    g.stance = o.stance; g.fight = o.fight; g.returnHome = o.returnHome;
-    g.job = jobOf(o); g.veilUntil = o.veilUntil; g.cloakUntil = o.cloakUntil;
+    g.stance = o.stance; g.fight = o.fight; g.returnHome = o.returnHome; g.repeat = o.repeat;
+    g.job = jobOf(o); g.cloakUntil = o.cloakUntil;
     g.thrall = held;
     g.busy = u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0);
     if (held && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
@@ -1000,11 +1014,10 @@ function seeEnemies(w: World, b: Belief): void {
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity; // valojen yhteinen kehys karsii kaukaiset halvalla
   for (const l of b.lights) { left = Math.min(left, l.x - l.r); right = Math.max(right, l.x + l.r); top = Math.min(top, l.y - l.r); bottom = Math.max(bottom, l.y + l.r); }
   const outside = (x: number, y: number, size: number): boolean => x > right || x + size < left || y > bottom || y + size < top;
-  const plain = b.lights.some((l) => l.scout) ? b.lights.filter((l) => !l.scout) : b.lights;
   b.enemies = [];
   for (const u of w.units) {
     if (u.team === team || u.burrowed || outside(u.x, u.y, 0) || !noticeable(w, u) || !lit(u)) continue; // maan alla olevasta näkyy vain kohouma
-    if ((u.thrall && w.players[u.owner].team === team) || (veiled(w, u) && !plain.some((l) => dist(l, u) <= l.r))) continue; // hallittu oma on omannäköinen
+    if (u.thrall && w.players[u.owner].team === team) continue; // hallittu oma on omannäköinen
     const { kind, hp, maxHp } = guiseOf(w, u);
     const owner = w.players[u.owner];
     b.enemies.push({
@@ -1335,9 +1348,9 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     if (!g) {
       g = {
         id: r.unitId, kind: r.kind, x: r.x, y: r.y, px: r.x, py: r.y,
-        hp: r.hp, state: r.state, stance: r.stance, fight: r.fight, returnHome: r.returnHome, burrowed: r.burrowed,
+        hp: r.hp, state: r.state, stance: r.stance, fight: r.fight, returnHome: r.returnHome, repeat: r.repeat, burrowed: r.burrowed,
         job: r.job, carrying: r.carrying, followId: r.followId,
-        mana: r.mana, veilUntil: r.veilUntil, cloakUntil: r.cloakUntil, looks: r.looks,
+        mana: r.mana, cloakUntil: r.cloakUntil, looks: r.looks,
         thrall: false, busy: false, live: false, seenAt: r.tick, missing: false, missingAt: 0, returnDueAt: 0,
         primary: false, lost: false, route: [...r.ahead], trip: r.trip, queue: r.queue, litX: -99, litY: -99,
       };
@@ -1345,9 +1358,9 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     } else {
       if (g.live || r.tick < g.seenAt) continue;
       g.x = g.px = r.x; g.y = g.py = r.y;
-      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.burrowed = r.burrowed; g.job = r.job; g.carrying = r.carrying;
+      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.repeat = r.repeat; g.burrowed = r.burrowed; g.job = r.job; g.carrying = r.carrying;
       g.followId = r.followId;
-      g.mana = r.mana; g.veilUntil = r.veilUntil; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
+      g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
       g.trip = r.trip; g.queue = r.queue;
       const later = g.route.filter((leg) => leg.seq > seq);

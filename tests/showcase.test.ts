@@ -11,7 +11,7 @@ let nextId = 0;
 
 const makeOwn = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++nextId, kind, x: 48, y: 48, px: 48, py: 48, hp: 50, maxHp: 100,
-  state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false,
+  state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, repeat: false,
   job: null, carrying: null, followId: null, queue: [], burrowed: false, mana: null,
   hidden: null, looks: null, thrall: null, live: true, seenAt: 0, missing: false, awaiting: false,
   ...o,

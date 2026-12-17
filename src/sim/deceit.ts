@@ -177,7 +177,7 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
   c.forged = makeOrder(w, u.owner, {
     unitIds: [], kind, points: go ? [clampToMap(at!, w.mapSize)] : [], strength,
     ...(stance ? { stance } : {}), ...(fight !== undefined ? { fight } : {}),
-    ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}),
+    ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.repeat !== undefined ? { repeat: old.repeat } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}),
   }, c.todo.map((t) => ({ id: t.id, kind: t.kind, x: t.at.x, y: t.at.y })), old.chart, old.seq);
   c.forged.from = old.from;
   for (const s of c.forged.steps) s.from = old.from;

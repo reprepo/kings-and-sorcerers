@@ -7,7 +7,7 @@ import { MinePanel } from './mine-panel';
 import type { AreaAction } from './area';
 import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
-import { BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, QUICK_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
+import { BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture } from './icons';
 import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
 import { HIDDEN_TEXT } from './magic';
@@ -44,6 +44,7 @@ export interface PanelActions extends BuildingActions, MagicActions {
   strength(s: Strength): void;
   toggleFight(): void;
   toggleReturn(): void;
+  toggleUnitRepeat(): void;
   toggleBurrow(): void;
   gather(what: Resource): void;
   assist(): void;
@@ -155,6 +156,8 @@ export class Panel {
   private magic: MagicPanel;
   private home: HTMLButtonElement;
   private homeState = h('span', { class: 'arvo' });
+  private repeat: HTMLButtonElement;
+  private repeatState = h('span', { class: 'arvo' });
   private burrow: HTMLButtonElement;
   private burrowState = h('span', { class: 'arvo' });
   private kinds = h('div', { class: 'lajit' });
@@ -179,10 +182,10 @@ export class Panel {
   constructor(faction: Faction, act: PanelActions, initialTab = 0) {
     this.tab = initialTab;
     this.aims = {
-      move: button(tr('Move', 'Liiku'), () => act.aim('move'), { key: UNIT_KEYS.move, help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
-      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), { key: COMBAT_KEYS.attack, help: tr('Then click an area on the map. Double-click or double-press A to drag a custom circle area.', 'Klikkaa sitten kartalta alue. Tuplaklikkaus tai tupla-A avaa vedettävän ympyräalueen.') }),
-      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
-      follow: button(tr('Follow', 'Seuraa'), () => act.aim('follow'), { key: UNIT_KEYS.follow, help: tr('Then click a friendly or allied unit to follow. Right-clicking a friendly unit does this directly.', 'Klikkaa sitten omaa tai liittolaisen joukkoa, jota seurataan. Oikea klikkaus joukkoon tekee saman suoraan.') }),
+      move: button(tr('Move', 'Liiku'), () => act.aim('move'), { toggle: true, key: UNIT_KEYS.move, help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
+      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), { toggle: true, key: COMBAT_KEYS.attack, help: tr('Then click an area on the map. Double-click or double-press A to drag a custom circle area.', 'Klikkaa sitten kartalta alue. Tuplaklikkaus tai tupla-A avaa vedettävän ympyräalueen.') }),
+      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { toggle: true, key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
+      follow: button(tr('Follow', 'Seuraa'), () => act.aim('follow'), { toggle: true, key: UNIT_KEYS.follow, help: tr('Then click a friendly or allied unit to follow. Right-clicking a friendly unit does this directly.', 'Klikkaa sitten omaa tai liittolaisen joukkoa, jota seurataan. Oikea klikkaus joukkoon tekee saman suoraan.') }),
     };
     const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: UNIT_KEYS.stop, help: tr('Stops the unit.', 'Joukko pysähtyy.') });
     const selectSimilar = button(tr('Select similar', 'Valitse samanlaiset'), () => act.selectSimilar(), {
@@ -191,23 +194,31 @@ export class Panel {
     });
     this.queryBtn = button(tr('Check status', 'Kysy tilanne'), () => act.order({ type: 'query' }), { key: UNIT_KEYS.query, help: tr('A messenger visits distant units and reports their position and health.', 'Viestinviejä käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.') });
     this.gathers = [
-      button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { key: WORKER_KEYS.gatherGold, help: tr('Workers head to the nearest gold mine. Double-click or double-press G to drag a circle area.', 'Työläiset menevät lähimmälle kaivokselle. Tuplaklikkaus tai tupla-G avaa vedettävän alueen.') }),
-      button(tr('Gather wood', 'Hae puuta'), () => act.gather('wood'), { key: WORKER_KEYS.gatherWood, help: tr('Workers head to the nearest forest. Double-click or double-press W to drag a circle area.', 'Työläiset menevät lähimpään metsään. Tuplaklikkaus tai tupla-W avaa vedettävän alueen.') }),
+      button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { toggle: true, key: WORKER_KEYS.gatherGold, help: tr('Workers head to the nearest gold mine. Double-click or double-press G to drag a circle area.', 'Työläiset menevät lähimmälle kaivokselle. Tuplaklikkaus tai tupla-G avaa vedettävän alueen.') }),
+      button(tr('Gather wood', 'Hae puuta'), () => act.gather('wood'), { toggle: true, key: WORKER_KEYS.gatherWood, help: tr('Workers head to the nearest forest. Double-click or double-press W to drag a circle area.', 'Työläiset menevät lähimpään metsään. Tuplaklikkaus tai tupla-W avaa vedettävän alueen.') }),
     ];
-    this.assistBtn = button(tr('Help build', 'Auta rakentamaan'), () => act.assist(), { key: WORKER_KEYS.assist, help: tr('Goes to the nearest construction site. Double-click or double-press I to drag a circle area.', 'Menee lähimmälle työmaalle. Tuplaklikkaus tai tupla-I avaa vedettävän alueen.') });
-    this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { key: WORKER_KEYS.repair, help: tr('Click a damaged building or machine, or hold and drag a circle for area repair (double-click or double-press R for area mode).', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle (tuplaklikkaus tai tupla-R avaa aluetilan).') });
+    this.assistBtn = button(tr('Help build', 'Auta rakentamaan'), () => act.assist(), { toggle: true, key: WORKER_KEYS.assist, help: tr('Goes to the nearest construction site. Double-click or double-press I to drag a circle area.', 'Menee lähimmälle työmaalle. Tuplaklikkaus tai tupla-I avaa vedettävän alueen.') });
+    this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { toggle: true, key: WORKER_KEYS.repair, help: tr('Click a damaged building or machine, or hold and drag a circle for area repair (double-click or double-press R for area mode).', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle (tuplaklikkaus tai tupla-R avaa aluetilan).') });
     this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
     this.magic = new MagicPanel(faction, act);
     this.home = button(tr('Return home when done', 'Palaa kotiin, kun valmis'), () => act.toggleReturn(), {
-      key: UNIT_KEYS.returnHome, cls: 'valinta koti', help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.'),
+      key: UNIT_KEYS.returnHome, cls: 'valinta koti', toggle: true, help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.'),
     });
     this.home.append(this.homeState);
-    this.burrow = button('', () => act.toggleBurrow(), { key: COMBAT_KEYS.burrow, help: tr('Underground, M.O.L.E travels beneath units, buildings, and walls. Switching takes 1 second.', 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.') });
+    this.repeat = button(tr('Repeat orders', 'Toista käskyt'), () => act.toggleUnitRepeat(), {
+      key: REPEAT_KEY.label, cls: 'valinta koti', toggle: true,
+      help: tr(
+        'Loops the order queue: each finished order is added back to the end, so the whole queue repeats from start to finish. Build orders are not repeated.',
+        'Kierrättää käskyjonoa: valmis käsky lisätään takaisin jonon perään, joten koko jono toistuu alusta loppuun. Rakennuskäskyjä ei toisteta.',
+      ),
+    });
+    this.repeat.append(this.repeatState);
+    this.burrow = button('', () => act.toggleBurrow(), { key: COMBAT_KEYS.burrow, toggle: true, help: tr('Underground, M.O.L.E travels beneath units, buildings, and walls. Switching takes 1 second.', 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.') });
     this.burrow.append(this.burrowState);
     const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
       h('div', {}, this.aims.move, this.aims.attack, this.aims.fight, ...this.gathers),
       h('div', {}, this.aims.follow, stop, selectSimilar),
-      h('div', {}, this.home),
+      h('div', {}, this.home, this.repeat),
       h('div', {}, this.burrow),
       this.assistRow);
     this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
@@ -230,19 +241,19 @@ export class Panel {
     const stances = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Stance', 'Käytöstila') });
     for (const s of STANCES) {
       const note = h('small');
-      const el = button(STANCE_UI[s].label, () => act.order({ type: 'stance', stance: s }), { ...STANCE_UI[s], key: STANCE_KEYS[s], cls: 'valinta' });
+      const el = button(STANCE_UI[s].label, () => act.order({ type: 'stance', stance: s }), { ...STANCE_UI[s], key: STANCE_KEYS[s], cls: 'valinta', toggle: true });
       el.append(note);
       this.stance.set(s, { el, note });
       stances.append(el);
     }
     this.fight = button(tr('Fight mode', 'Taistelutila'), () => act.toggleFight(), {
-      key: COMBAT_KEYS.fightMode, cls: 'valinta fight', help: tr('When fight mode is on, the unit always stops to fight regardless of stance.', 'Kun taistelutila on päällä, joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.'),
+      key: COMBAT_KEYS.fightMode, cls: 'valinta fight', toggle: true, help: tr('When fight mode is on, the unit always stops to fight regardless of stance.', 'Kun taistelutila on päällä, joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.'),
     });
     this.fight.append(this.fightState);
 
     const strengths = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Next order strength', 'Seuraavan käskyn voimakkuus') });
     for (const s of STRENGTHS) {
-      const el = button(STRENGTH_UI[s].label, () => act.strength(s), { ...STRENGTH_UI[s], key: STRENGTH_KEYS[s], cls: 'valinta' });
+      const el = button(STRENGTH_UI[s].label, () => act.strength(s), { ...STRENGTH_UI[s], key: STRENGTH_KEYS[s], cls: 'valinta', toggle: true });
       this.strength.set(s, el);
       strengths.append(el);
     }
@@ -307,12 +318,12 @@ export class Panel {
       ? (fi ? `${s.total} valittuna` : `${s.total} selected`)
       : s.thralls.length ? `${tr('Controlled', 'Hallittu')} ${name}` : cap(name));
     this.magic.update({ units, own: state.own, tick: state.tick, casting: state.casting, tutorial: state.tutorial });
-    const veiled = units.filter((u) => u.hidden);
-    show(this.hidden, veiled.length > 0);
-    if (veiled.length) {
+    const cloaked = units.filter((u) => u.hidden);
+    show(this.hidden, cloaked.length > 0);
+    if (cloaked.length) {
       setText(this.hidden, s.total === 1
-        ? HIDDEN_TEXT[veiled[0]!.hidden!]
-        : (fi ? `${veiled.length} näkymätöntä joukkoa` : `${veiled.length} invisible units`));
+        ? HIDDEN_TEXT[cloaked[0]!.hidden!]
+        : (fi ? `${cloaked.length} näkymätöntä joukkoa` : `${cloaked.length} invisible units`));
     }
     this.kinds.classList.toggle('tiivis', s.kinds.length > TIGHT);
     for (const [kind, r] of this.rows) {
@@ -377,9 +388,10 @@ export class Panel {
         ? `Aseiden taso ${state.upgrades.weapons}, haarniskojen taso ${state.upgrades.armor}`
         : `Weapons level ${state.upgrades.weapons}, armor level ${state.upgrades.armor}`);
     }
-    show(this.burrow.parentElement!, s.burrow.of > 0);
+    show(this.burrow.parentElement!, s.burrow.of > 0 && (!tut || tut.commands.burrow));
     setButtonLabel(this.burrow, state.burrowNext ? tr('Burrow underground', 'Kaivaudu maan alle') : tr('Surface', 'Nouse pintaan'), COMBAT_KEYS.burrow);
     const down = s.burrow.onWayOn + s.burrow.onWayOff;
+    setAttr(this.burrow, 'aria-pressed', s.burrow.tally === 'all' ? 'true' : s.burrow.tally === 'some' ? 'mixed' : 'false');
     this.burrow.classList.toggle('tulossa', down > 0);
     setText(this.burrowState, down
       ? tr('order on the way', 'käsky matkalla')
@@ -421,6 +433,8 @@ export class Panel {
     show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden));
     show(this.home, !tut || tut.commands.returnHome);
     setSwitch(this.home, this.homeState, s.returnHome);
+    show(this.repeat, !tut || tut.commands.returnHome);
+    setSwitch(this.repeat, this.repeatState, s.repeat);
     this.updateBuild(state);
     if (!fighters || (tut && !tut.commands.stance && !tut.commands.strength && !tut.commands.fight)) return;
 

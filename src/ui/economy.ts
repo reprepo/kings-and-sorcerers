@@ -101,6 +101,43 @@ export function productProblem(v: Town, b: BuildingView, kind: ProductKind, resu
   return shortage(v.resources, { ...info.cost, food: info.food }) ?? (result === 'ok' ? null : reason(TRAIN_FAIL[result]));
 }
 
+// ---- Jono- ja kiintiötuotanto (BAR-tyyli) ----
+/** Montako kertaa Shift kertoo yksikkönapin klikkauksen. */
+export const SHIFT_STEP = 5;
+/** Onko rakennus kiintiötilassa. */
+export const isQuotaMode = (b: Pick<BuildingView, 'prodMode'>): boolean => b.prodMode === 'quota';
+/** Kiintiö koskee vain joukkoja; kehitykset ja päivitykset menevät aina jonoon. */
+export const usesQuota = (b: Pick<BuildingView, 'prodMode'>, kind: ProductKind): boolean => isQuotaMode(b) && kind in TRAINING;
+export const queuedOf = (b: Pick<BuildingView, 'queue'>, kind: ProductKind): number => b.queue.filter((q) => q.kind === kind).length;
+
+/** Mitä tuotenapin klikkaus tekee: vasen = +1, oikea = -1, Shift kertoo viidellä.
+ *  Jonotilassa lisää tai peruu jonosta, kiintiötilassa (joukoilla) muuttaa tavoitetta 0..QUEUE_MAX. */
+export type ProductClick =
+  | { type: 'train'; count: number }
+  | { type: 'cancel'; count: number }
+  | { type: 'quota'; kind: UnitKind; target: number };
+export function productClick(b: Pick<BuildingView, 'prodMode' | 'quota' | 'queue'>, kind: ProductKind, right: boolean, shift: boolean): ProductClick | null {
+  const step = shift ? SHIFT_STEP : 1;
+  if (usesQuota(b, kind)) {
+    const now = b.quota?.[kind as UnitKind] ?? 0;
+    const target = Math.max(0, Math.min(QUEUE_MAX, now + (right ? -step : step)));
+    return target === now ? null : { type: 'quota', kind: kind as UnitKind, target };
+  }
+  if (!right) return { type: 'train', count: step };
+  const queued = queuedOf(b, kind);
+  return queued > 0 ? { type: 'cancel', count: Math.min(step, queued) } : null;
+}
+
+/** Laskuri tuotekuvakkeen kulmaan: jonotilassa jonossa olevien määrä, kiintiötilassa "nyt/tavoite". */
+export function productCounter(b: Pick<BuildingView, 'prodMode' | 'quota' | 'queue'>, kind: ProductKind, have: number): { text: string; quota: boolean; full: boolean } {
+  if (usesQuota(b, kind)) {
+    const target = b.quota?.[kind as UnitKind] ?? 0;
+    return { text: target > 0 ? `${have}/${target}` : '', quota: true, full: target > 0 && have >= target };
+  }
+  const n = queuedOf(b, kind);
+  return { text: n > 0 ? String(n) : '', quota: false, full: false };
+}
+
 // ---- Sijoittaminen ----
 /** Rakennuksen vasen yläruutu, kun hiiri osoittaa sen keskikohtaa. */
 export function placementTile(kind: BuildingKind, mouse: Vec, mapSize = MAP_SIZE): Vec {

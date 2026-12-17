@@ -2,7 +2,7 @@
 import { getLang, tr } from '../i18n';
 import { FORGE, MANA, SPELLS } from '../sim/data';
 import type { Faction, OwnView, SpellKind, TutorialPermissions, UnitKind, Vec } from '../sim/types';
-import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
+import { addBarIndicator, button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { COMBAT_KEYS, withKey } from './hotkeys';
 import { magicPicture, unitPicture } from './icons';
 import { canForge, commonLooks, decoyLooks, FORGE_LABEL, secondsLeft, SPELL_HELP, SPELL_KEYS, SPELL_ORDER, spellPrice, thrallHelp } from './magic';
@@ -40,6 +40,7 @@ class SpellBox {
       ...(pic ? [pic] : []), h('span', { class: 'nimi' }, withKey(SPELL_NAMES[s], SPELL_KEYS[s])),
       h('span', { class: 'manahinta', 'aria-label': fi ? `${spellPrice(s).replace('/', ' tai ')} manaa` : `${spellPrice(s).replace('/', ' or ')} mana` }, ...(drop ? [drop] : []), spellPrice(s)),
       note);
+      addBarIndicator(el);
       this.buttons.set(s, { el, note });
       row.append(el);
     }

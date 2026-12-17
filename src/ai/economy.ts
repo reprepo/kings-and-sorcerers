@@ -184,11 +184,7 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
 }
 
 function build(m: Mind, e: Economy): void {
-  const sites = m.v.buildings.filter((b) => b.progress < 1);
-  m.reserve = {
-    gold: sum(e.projects, (p) => BUILDINGS[p.kind].cost.gold) + sum(sites, (b) => Math.ceil(BUILDINGS[b.kind].cost.gold * (1 - b.progress))),
-    wood: sum(e.projects, (p) => BUILDINGS[p.kind].cost.wood) + sum(sites, (b) => Math.ceil(BUILDINGS[b.kind].cost.wood * (1 - b.progress))),
-  };
+  m.reserve = { gold: sum(e.projects, (p) => BUILDINGS[p.kind].cost.gold), wood: sum(e.projects, (p) => BUILDINGS[p.kind].cost.wood) };
   let open = e.projects.length + m.v.buildings.filter((b) => b.progress < 1).length;
   for (const kind of wants(m, e)) {
     if (open >= m.skill.projects + Math.floor(m.v.resources.gold / 700)) return;

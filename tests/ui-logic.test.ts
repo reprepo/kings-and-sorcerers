@@ -12,7 +12,7 @@ import { DEFAULT_MUSIC_VOLUME, DEFAULT_SFX_VOLUME, parseSettings } from '../src/
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked',
-  fight: false, returnHome: false, job: null, carrying: null, followId: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
+  fight: false, returnHome: false, repeat: false, job: null, carrying: null, followId: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 
 describe('valinta', () => {

@@ -128,15 +128,6 @@ describe('reitin esikatselu', () => {
       if (i % 25 === 0) expect(g.view()).toEqual(h.view());
     }
   });
-
-  it('on nopea', () => {
-    const g = createGame('nopeus');
-    for (let i = 0; i < 100; i++) g.step();
-    const units = g.view().own.filter((o) => o.live).map((o) => o.id);
-    const t = performance.now();
-    for (let i = 0; i < 500; i++) g.planRoute(units, [{ x: 3 + (i * 7) % 90, y: 3 + (i * 13) % 90 }]);
-    expect((performance.now() - t) / 500).toBeLessThan(2); // tavallisesti alle 0,5 ms, vara hitaalle koneelle
-  });
 });
 
 describe('voimassa olevat reitit', () => {

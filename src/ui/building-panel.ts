@@ -1,9 +1,9 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, QUEUE_MAX, TRAINING, canRally, isBuildingUpgrade } from '../sim/data';
-import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions } from '../sim/types';
+import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
-import { productInfo, productsOf, shortage, type Shortage } from './economy';
+import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, productKey } from './hotkeys';
 import { productPicture } from './icons';
 import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productHelp, productName } from './names';
@@ -11,11 +11,14 @@ import { Shop, type Offer, type Ware } from './shop';
 
 export interface BuildingActions {
   train(buildingId: number, kind: ProductKind): void;
+  /** Tuotenapin klikkaus: vasen +1, oikea -1, Shift ±5. Jonotilassa jono, kiintiötilassa tavoite. */
+  adjustProduct(buildingId: number, kind: ProductKind, right: boolean, shift: boolean): void;
   cancelTrain(buildingId: number, index: number): void;
   cancelBuild(buildingId: number): void;
   rally(): void;
   clearRally(): void;
   toggleRepeat(): void;
+  toggleProdMode(): void;
 }
 /** Kaikki, mistä rakennuksen paneeli piirretään. */
 export interface BuildingState {
@@ -24,14 +27,28 @@ export interface BuildingState {
   problem(kind: ProductKind): Shortage | null;
   rallying: boolean;
   rallyLabel: string;
+  /** Montako tämän lajin joukkoa pelaajalla tiedetään olevan (kiintiölaskuria varten). */
+  armyCount?(kind: UnitKind): number;
   tutorial?: TutorialPermissions | null;
 }
 
-const FACTION_SPECIALS: ReadonlySet<ProductKind> = new Set(['giant', 'flyingWagon', 'spy', 'mole']);
+/** Näin monta jonon kohtaa näytetään kuvakkeina; loput kerrotaan lukuna. */
+const SLOT_SHOW = 10;
+/** Tyhjiä paikkoja näytetään vähintään näin monta, jotta jonon paikka erottuu. */
+const SLOT_MIN = 5;
 const isUnit = (k: ProductKind): boolean => k in TRAINING;
 /** Aikarivin nimi tuotteen lajin mukaan. */
 const timeLabel = (k: ProductKind): string =>
   isUpgrade(k) ? tr('Research time', 'Kehitysaika') : isBuildingUpgrade(k) ? tr('Upgrade time', 'Päivitysaika') : tr('Training time', 'Koulutusaika');
+
+const QUEUE_HINT = (): string => tr(
+  `Left-click adds 1, right-click removes 1 (Shift: ${SHIFT_STEP}).`,
+  `Vasen klikkaus lisää 1, oikea poistaa 1 (Shift: ${SHIFT_STEP}).`,
+);
+const QUOTA_HINT = (): string => tr(
+  `Quota: left-click raises the target by 1, right-click lowers it (Shift: ${SHIFT_STEP}). The counter shows units now / target.`,
+  `Kiintiö: vasen klikkaus nostaa tavoitetta 1:llä, oikea laskee (Shift: ${SHIFT_STEP}). Laskuri näyttää joukot nyt / tavoite.`,
+);
 
 const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
   { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
@@ -70,6 +87,9 @@ export class BuildingPanel {
   private rallyBtn: HTMLButtonElement;
   private clearRallyBtn: HTMLButtonElement;
   private repeatBtn: HTMLButtonElement;
+  private prodModeBtn: HTMLButtonElement;
+  private prodModeState = h('span', { class: 'arvo' });
+  private queueMore = h('span', { class: 'lisaa' });
   private rallyStatus = h('p', { class: 'tila' });
   private making = h('div', { class: 'koulutus' });
   private verb = h('h3');
@@ -87,14 +107,15 @@ export class BuildingPanel {
       wares.set(k, { name: productName(k), help: productHelp(k), picture: productPicture(k, faction) });
       this.pictures.set(k, productPicture(k, faction));
     }
-    this.shop = new Shop(wares, (k) => act.train(this.id, k));
+    this.shop = new Shop(wares, (k, how) => act.adjustProduct(this.id, k, how.right, how.shift), true);
     const queue = h('div', { class: 'jono', role: 'group', 'aria-label': tr('Queue', 'Jono') });
-    for (let i = 0; i < QUEUE_MAX; i++) {
+    for (let i = 0; i < SLOT_SHOW; i++) {
       const bar = h('b'), name = h('span', { class: 'nimi' });
       const el = h('button', { type: 'button', onclick: () => act.cancelTrain(this.id, i) }, name, h('i', {}, bar));
       this.slots.push({ el, name, bar });
       queue.append(el);
     }
+    queue.append(this.queueMore);
     this.rallyBtn = button(tr('Rally point', 'Kokoontumispiste'), () => act.rally(), {
       key: BUILDING_ACTION_KEYS.rally,
       help: tr(
@@ -110,21 +131,29 @@ export class BuildingPanel {
       ),
     });
     this.repeatBtn = button(tr('Repeat', 'Toista'), () => act.toggleRepeat(), {
-      key: REPEAT_KEY.label,
+      key: REPEAT_KEY.label, toggle: true,
       help: tr(
         'Repeat the queue: each finished unit rejoins the end of the queue. It is paid when it reaches the front again; production waits if gold, wood or food runs short.',
         'Toistaa jonoa: valmistunut joukko palaa jonon perään. Se maksetaan, kun se on taas jonon kärjessä; jos kulta, puu tai ruoka ei riitä, tuotanto odottaa.',
       ),
     });
+    this.prodModeBtn = button(tr('Queue / Quota', 'Jono / Kiintiö'), () => act.toggleProdMode(), {
+      key: BUILDING_ACTION_KEYS.prodMode, toggle: true, cls: 'valinta koti',
+      help: tr(
+        `Queue: units are trained in the order you add them. Quota: set a target for each unit type and the building keeps your army topped up automatically, making the type furthest below its target that you can afford right now. Left-click a unit +1, right-click -1 (Shift: ${SHIFT_STEP}).`,
+        `Jono: joukot koulutetaan lisäysjärjestyksessä. Kiintiö: aseta jokaiselle joukkolajille tavoite, niin rakennus täydentää armeijaa itse ja tekee sitä lajia, jota on suhteessa vähiten ja johon on juuri nyt varaa. Vasen klikkaus +1, oikea -1 (Shift: ${SHIFT_STEP}).`,
+      ),
+    });
+    this.prodModeBtn.append(this.prodModeState);
     this.rallyBox = h('div', { class: 'kokoontuminen', role: 'group', 'aria-label': tr('Rally point', 'Kokoontumispiste'), hidden: true },
-      h('div', { class: 'kaskyt' }, h('div', {}, this.rallyBtn, this.clearRallyBtn, this.repeatBtn)),
+      h('div', { class: 'kaskyt' }, h('div', {}, this.rallyBtn, this.clearRallyBtn, this.repeatBtn), h('div', {}, this.prodModeBtn)),
       this.rallyStatus,
     );
     this.cancelBuildBtn = button(tr('Cancel construction', 'Peru rakentaminen'), () => act.cancelBuild(this.id), {
       key: BUILDING_ACTION_KEYS.cancelBuild,
       help: tr(
-        'Cancel this unfinished site and free the space. Unspent resources are not used.',
-        'Peruu keskeneräisen työmaan ja vapauttaa paikan. Käyttämättömiä resursseja ei kulu.',
+        'Cancel this unfinished site and free the space. The unbuilt share of the cost is refunded, as are paid items in its training queue.',
+        'Peruu keskeneräisen työmaan ja vapauttaa paikan. Rakentamaton osuus hinnasta palautetaan, samoin jonon jo maksetut kohdat.',
       ),
     });
     this.making.append(this.verb, this.unfinished, this.shop.el, this.shop.detail, this.repeatMark, this.queueTitle, queue);
@@ -148,11 +177,8 @@ export class BuildingPanel {
     const ready = b.progress >= 1;
     show(this.site, !ready);
     const part = Math.floor(b.progress * 100);
-    const buildCost = BUILDINGS[b.kind].cost;
-    const siteWaiting = !ready && b.builders > 0 && ((buildCost.gold > 0 && s.town.resources.gold < 1) || (buildCost.wood > 0 && s.town.resources.wood < 1));
-    setText(this.siteText, siteWaiting
-      ? (fi ? `Rakennettu ${part} %. Odottaa varoja.` : `Built ${part}%. Waiting for resources.`)
-      : fi
+    // Työmaa maksetaan kokonaan, kun rakentaja aloittaa sen, joten se ei jää odottamaan varoja.
+    setText(this.siteText, fi
         ? `Rakennettu ${part} %. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'rakentaja' : 'rakentajaa'} työssä.` : 'Kukaan ei rakenna nyt.')
         : `Built ${part}%. ` + (b.builders ? `${b.builders} ${b.builders === 1 ? 'builder' : 'builders'} working.` : 'No one is building right now.'));
     setAttr(this.siteBar, 'style', `width:${part}%`);
@@ -168,11 +194,14 @@ export class BuildingPanel {
       setAttr(this.rallyBtn, 'aria-pressed', String(s.rallying));
       show(this.clearRallyBtn, b.rally != null);
       setAttr(this.repeatBtn, 'aria-pressed', String(!!b.repeat));
+      const quota = isQuotaMode(b);
+      setAttr(this.prodModeBtn, 'aria-pressed', String(quota));
+      setText(this.prodModeState, quota ? tr('quota', 'kiintiö') : tr('queue', 'jono'));
       setText(this.rallyStatus, s.rallyLabel);
     }
 
     // Työmaan jonoon saa lisätä joukkoja, mutta kehitykset ja päivitykset odottavat valmista rakennusta.
-    const kinds = productsOf(b.kind, s.town.faction).filter((k) => (!s.tutorial || !FACTION_SPECIALS.has(k)) && (ready || isUnit(k)));
+    const kinds = productsOf(b.kind, s.town.faction).filter((k) => ready || isUnit(k));
     show(this.making, kinds.length > 0);
     show(this.unfinished, !ready);
     const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
@@ -188,9 +217,15 @@ export class BuildingPanel {
     setText(this.verb, (VERBS[b.kind] ?? tr('Train', 'Kouluta')) + upgradesNote);
     this.shop.update(new Map(kinds.map((k): [ProductKind, Offer] => {
       const info = productInfo(s.town, k);
+      const quota = usesQuota(b, k);
+      const have = quota ? s.armyCount?.(k as UnitKind) ?? 0 : 0;
       return [k, {
-        cost: info?.cost ?? { gold: 0, wood: 0 }, food: info?.food ?? 0, seconds: info?.seconds ?? 0, timeLabel: timeLabel(k), problem: s.problem(k),
+        cost: info?.cost ?? { gold: 0, wood: 0 }, food: info?.food ?? 0, seconds: info?.seconds ?? 0, timeLabel: timeLabel(k),
+        // Kiintiön tavoitetta saa muuttaa, vaikka varat eivät juuri nyt riittäisi: tuotanto odottaa varoja.
+        problem: quota ? (s.problem(k)?.lacks.length ? null : s.problem(k)) : s.problem(k),
         key: productKey(b.kind, k),
+        counter: productCounter(b, k, have),
+        ...(isUnit(k) ? { hint: quota ? QUOTA_HINT() : QUEUE_HINT() } : {}),
         ...(isUpgrade(k) && info ? { name: `${productName(k)}, ${tr('lvl', 'taso')}\u00a0${info.level}` } : {}),
       }];
     })));
@@ -207,10 +242,14 @@ export class BuildingPanel {
       setText(this.repeatMark, tr('\u21bb Repeat on', '\u21bb Toisto päällä'));
     }
     setText(this.queueTitle, b.queue.length
-      ? tr('Queue. Paid on start. Click to cancel.', 'Jono. Maksetaan alkaessa. Klikkaus peruu.')
+      ? (fi ? `Jono (${b.queue.length}/${QUEUE_MAX}). Maksetaan alkaessa. Klikkaus peruu.` : `Queue (${b.queue.length}/${QUEUE_MAX}). Paid on start. Click to cancel.`)
       : tr('Queue is empty', 'Jono on tyhjä'));
-    const slots = b.kind === 'archerTower' || b.queue.some((q) => isBuildingUpgrade(q.kind)) ? b.queue.length : QUEUE_MAX; // päivityksen aikana jonoon ei mahdu muuta
+    const upgrading = b.kind === 'archerTower' || b.queue.some((q) => isBuildingUpgrade(q.kind)); // päivityksen aikana jonoon ei mahdu muuta
+    const slots = Math.min(SLOT_SHOW, upgrading ? b.queue.length : Math.max(SLOT_MIN, b.queue.length));
     show(this.queueTitle, slots > 0);
+    const more = b.queue.length - SLOT_SHOW;
+    show(this.queueMore, more > 0);
+    setText(this.queueMore, more > 0 ? `+${more}` : '');
     this.slots.forEach((slot, i) => {
       const q = b.queue[i];
       show(slot.el, i < slots);

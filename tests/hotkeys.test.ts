@@ -47,6 +47,9 @@ describe('käyttäjän pyytämät sidonnat', () => {
     expect(UNIT_KEYS.selectSimilar).toBe('q');
     expect(UNIT_KEYS.follow).toBe('o');
     expect(BUILDING_ACTION_KEYS.rally).toBe('r');
+    expect(BUILDING_ACTION_KEYS.prodMode).toBe('q');
+    expect(SPELL_KEYS.heal).toBe('y');
+    expect(SPELL_KEYS.cloak).toBe('v');
     expect(BUILD_TAB_KEYS).toEqual(['z', 'x', 'v']);
     expect(QUICK_KEYS).toEqual({ king: 'f1', commanders: 'f2', soldiers: 'f3', idleWorker: 'f4', idleScout: 'f5' });
   });
@@ -66,6 +69,7 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
         if (canRally(b)) {
           entries.push(['building.rally', BUILDING_ACTION_KEYS.rally]);
           entries.push(['building.clearRally', BUILDING_ACTION_KEYS.clearRally]);
+          entries.push(['building.prodMode', BUILDING_ACTION_KEYS.prodMode]);
         }
         for (const p of productsOf(b, faction)) {
           entries.push([`product.${p}`, productKey(b, p)]);

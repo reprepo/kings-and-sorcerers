@@ -70,7 +70,7 @@ export class App {
           this.settings.startSeason, this.settings.startNight, this.settings.climatePace,
         );
       },
-      ontutorial: () => { this.maybeFullscreen(); void this.startTutorial(); },
+      ontutorial: (f) => { this.maybeFullscreen(); void this.startTutorial(f); },
       ononline: () => this.openOnline(''),
       onNextScene: () => this.showcase.next(),
       onViewChange: (open) => this.showcase.setFraming(open ? 'center' : 'menu'),
@@ -148,24 +148,24 @@ export class App {
     }
   }
 
-  private async startTutorial(): Promise<void> {
+  /** Tutoriaali valitulla puolella; uusinta ja uusi peli pitävät saman puolen. */
+  private async startTutorial(faction: Faction): Promise<void> {
     this.menu.busy(true);
     try {
       const renderer = await this.renderer;
       await new Promise((r) => setTimeout(r, 20));
       this.showcase.stop();
       this.close();
-      const faction = this.settings.faction;
       this.show(new Match('TUTORIAL', faction, this.settings.speed, renderer, this.host, {
         speed: (v) => this.setSpeed(v),
         audio: this.settings,
         setAudio: (p) => this.setAudio(p),
         language: this.settings.language,
         setLanguage: (l) => this.setLanguage(l),
-        restart: () => void this.startTutorial(),
-        fresh: () => void this.startTutorial(),
+        restart: () => void this.startTutorial(faction),
+        fresh: () => void this.startTutorial(faction),
         quit: () => this.quit(),
-      }, this.audio, (_seed, f) => createTutorial(f)), renderer);
+      }, this.audio, () => createTutorial(faction)), renderer);
       this.menu.busy(false);
     } catch (e) {
       console.error(e);

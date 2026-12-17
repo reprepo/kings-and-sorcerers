@@ -9,8 +9,8 @@ import { Stamps } from './stamps';
 export const BODY = 0.42;           // vartalon korkeus maasta ruutuina
 const SCORCH_MS = 9000, MAX = 220;
 /** Lentonopeus ruutuina sekunnissa, kaaren korkeus suhteessa matkaan ja kuvan koko. */
-const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, cannon: { speed: 19, arc: 0.07, top: 0.7 }, stone: { speed: 10, arc: 0.36, top: 3.6 }, bomb: { speed: 0, arc: 0, top: 0 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, fireball: { speed: FIREBALL.speed, arc: 0, top: 0 } } as const;
-const FLASH_MS = 420, FLARE_MS = 190, PINK = 0xd9b0ff, EMBER = 0xffc65c;
+const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, cannon: { speed: 19, arc: 0.07, top: 0.7 }, stone: { speed: 10, arc: 0.36, top: 3.6 }, bomb: { speed: 0, arc: 0, top: 0 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, heal: { speed: 24, arc: 0.12, top: 0.55 }, fireball: { speed: FIREBALL.speed, arc: 0, top: 0 } } as const;
+const FLASH_MS = 420, HEAL_MS = 680, FLARE_MS = 190, PINK = 0xd9b0ff, EMBER = 0xffc65c, EMERALD = 0x4ee68a, HEAL_GOLD = 0xfff0a0;
 
 interface Shot { kind: Exclude<HitView['kind'], 'melee'>; from: Vec; to: Vec; born: number; ms: number }
 interface Boom { at: Vec; born: number; ms: number; splash: number; fire: number; seed: number; air: boolean }
@@ -25,10 +25,11 @@ export class Effects {
   private flashes: { at: Vec; angle: number; born: number }[] = [];
   private flares: { at: Vec; angle: number; born: number; seed: number }[] = []; // tulipallon laukaisuleimahdus
   private glints: { at: Vec; born: number; seed: number }[] = []; // loitsun välähdykset
+  private heals: { at: Vec; born: number; seed: number }[] = [];  // parannusloitsun purkaukset
   private seed = 0;
 
   constructor(art: Art) { this.low = new Stamps(art, this.under); this.high = new Stamps(art, this.over); }
-  reset(): void { this.shots = []; this.booms = []; this.flashes = []; this.flares = []; this.glints = []; }
+  reset(): void { this.shots = []; this.booms = []; this.flashes = []; this.flares = []; this.glints = []; this.heals = []; }
 
   /** Lisää osuman. lift ja aim ovat lähtö- ja osumakohdan korkeudet maasta. Palauttaa hetken, jolloin isku osuu. */
   add(h: HitView, from: Vec, aim: number, now: number): number {
@@ -36,13 +37,14 @@ export class Effects {
     let land = now + (rise ? 0 : 90);
     if (h.kind !== 'melee' && !rise) {
       const f = FLIGHT[h.kind], len = Math.hypot(to.x - from.x, to.y - from.y);
-      const ms = h.kind === 'bomb' ? 520 : h.kind === 'magic' ? Math.max(140, Math.min(280, (len / f.speed) * 1000)) : h.kind === 'fireball' ? Math.max(70, (len / f.speed) * 1000) : Math.max(h.kind === 'stone' ? 380 : 120, (len / f.speed) * 1000);
+      const ms = h.kind === 'bomb' ? 520 : h.kind === 'magic' || h.kind === 'heal' ? Math.max(140, Math.min(280, (len / f.speed) * 1000)) : h.kind === 'fireball' ? Math.max(70, (len / f.speed) * 1000) : Math.max(h.kind === 'stone' ? 380 : 120, (len / f.speed) * 1000);
       if (this.shots.length < MAX) this.shots.push({ kind: h.kind, from, to, born: now, ms });
       if (h.kind === 'cannon') this.flashes.push({ at: from, angle: Math.atan2(to.y - from.y, to.x - from.x), born: now });
       if (h.kind === 'fireball') this.flares.push({ at: from, angle: Math.atan2(to.y - from.y, to.x - from.x), born: now, seed: this.seed++ });
       land = now + ms;
     }
     if (h.kind === 'magic') { if (this.glints.length < MAX) this.glints.push({ at: to, born: land, seed: this.seed++ }); return land; }
+    if (h.kind === 'heal') { if (this.heals.length < MAX) this.heals.push({ at: to, born: land, seed: this.seed++ }); return land; }
     const dx = to.x - from.x, l = Math.hypot(dx, to.y - from.y) || 1;
     if (this.booms.length > MAX) this.booms.shift();
     this.booms.push({
@@ -78,7 +80,29 @@ export class Effects {
     for (const s of this.shots) this.shot(s, now);
     this.glints = this.glints.filter((g) => now < g.born + FLASH_MS);
     for (const g of this.glints) if (now >= g.born && inView(g.at.x, g.at.y)) this.glint(g.at, (now - g.born) / FLASH_MS, g.seed);
+    this.heals = this.heals.filter((g) => now < g.born + HEAL_MS);
+    for (const g of this.heals) if (now >= g.born && inView(g.at.x, g.at.y)) this.healBurst(g.at, (now - g.born) / HEAL_MS, g.seed);
     low.end(); high.end();
+  }
+
+  /** Parannusloitsu osui: smaragdinvihreä hohto, laajeneva rengas ja ylös leijailevat parannusristit sekä tuikkeet. */
+  private healBurst(at: Vec, t: number, seed: number): void {
+    const st = this.high;
+    this.low.put('ring', at.x, at.y + BODY * 0.85, 0.7 + 0.85 * Math.sqrt(t), 0.78 * (1 - t) ** 1.2, 0, EMERALD);
+    st.put('glow.white', at.x, at.y, 1.45 + 0.95 * Math.sqrt(t), 0.72 * (1 - t) ** 1.25, 0, EMERALD, 'add');
+    if (t < 0.55) st.put('glow.white', at.x, at.y, 0.9 + 0.45 * (t / 0.55), 0.55 * (1 - t / 0.55), 0, HEAL_GOLD, 'add');
+    for (let i = 0; i < 7; i++) {
+      const a = hash(seed, i + 10) * Math.PI * 2;
+      const spread = 0.22 + 0.52 * hash(seed, i + 20);
+      const lift = (0.35 + 0.85 * hash(seed, i + 30)) * t + 0.15 * Math.sqrt(t);
+      const px = at.x + Math.cos(a) * spread * (0.75 + 0.45 * t);
+      const py = at.y + Math.sin(a) * spread * 0.45 - lift;
+      const fade = t < 0.15 ? t / 0.15 : (1 - (t - 0.15) / 0.85) ** 1.15;
+      const isCross = i % 2 === 0;
+      const tint = i % 3 === 0 ? HEAL_GOLD : EMERALD;
+      const sc = (isCross ? 0.58 : 0.65) * (0.75 + 0.35 * hash(seed, i + 40)) * (1 - 0.35 * t);
+      st.put(isCross ? 'heal.cross' : 'spark', px, py, sc, 0.95 * fade, isCross ? 0 : a + t * 1.4, tint, 'add');
+    }
   }
 
   /** Loitsu osui: pieni violetti tähti ja muutama ulos lentävä tuike. */
@@ -108,6 +132,18 @@ export class Effects {
       const n = at(t + 0.04);
       st.put('magic.bolt', p.x, p.y, 1, 0.95, Math.atan2(n.y - p.y, n.x - p.x));
       for (let i = 1; i < 5; i++) if (t - i * 0.15 > 0) { const q = at(t - i * 0.15); st.put('spark', q.x + (hash(i, s.born | 0) - 0.5) * 0.3, q.y + (hash(i, s.born | 0, 1) - 0.5) * 0.3, 0.75 - i * 0.12, 0.9 - i * 0.17, i, PINK); }
+      return;
+    }
+    if (s.kind === 'heal') {
+      const n = at(t + 0.04), angle = Math.atan2(n.y - p.y, n.x - p.x);
+      st.put('glow.white', p.x, p.y, 1.05, 0.55, 0, EMERALD, 'add');
+      st.put('heal.bolt', p.x, p.y, 0.95, 0.95, angle);
+      for (let i = 1; i < 6; i++) if (t - i * 0.13 > 0) {
+        const q = at(t - i * 0.13);
+        const sx = q.x + (hash(i, s.born | 0) - 0.5) * 0.28;
+        const sy = q.y + (hash(i, s.born | 0, 1) - 0.5) * 0.28 - i * 0.03;
+        st.put('spark', sx, sy, 0.72 - i * 0.1, 0.92 - i * 0.15, i * 0.8 + t * 2, i % 2 ? HEAL_GOLD : EMERALD, 'add');
+      }
       return;
     }
     if (s.kind === 'fireball') {

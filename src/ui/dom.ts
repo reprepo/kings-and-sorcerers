@@ -16,10 +16,23 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return el;
 }
 
-/** Nappi. Pikanäppäin näytetään muodossa "Nimi (x)" ja vihjetekstissä. */
-export function button(label: string, onclick: (e: MouseEvent) => void, o: { key?: string; cls?: string; help?: string } = {}): HTMLButtonElement {
+/** BAR-tyylinen kahden palkin tilailmaisin napin alalaitaan keskelle. Väri tulee CSS:stä napin aria-pressed-arvon mukaan:
+ *  false = vasen palaa, true = oikea palaa, mixed = molemmat puoliksi (meripihka). */
+export function addBarIndicator(btn: HTMLElement): HTMLElement {
+  const existing = btn.querySelector(':scope > .bar-ind');
+  if (existing) return existing as HTMLElement;
+  const ind = h('span', { class: 'bar-ind', 'aria-hidden': 'true' }, h('i'), h('i'));
+  btn.classList.add('bar');
+  if (!btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', 'false');
+  btn.append(ind);
+  return ind;
+}
+
+/** Nappi. Pikanäppäin näytetään muodossa "Nimi (x)" ja vihjetekstissä. toggle = BAR-tyylinen tilailmaisin. */
+export function button(label: string, onclick: (e: MouseEvent) => void, o: { key?: string; cls?: string; help?: string; toggle?: boolean } = {}): HTMLButtonElement {
   const display = label && o.key ? withKey(label, o.key) : label;
   const b = h('button', { type: 'button', class: o.cls ?? '', onclick }, h('span', { class: 'nimi' }, display));
+  if (o.toggle) addBarIndicator(b);
   if (o.key) b.setAttribute('aria-keyshortcuts', o.key.toLowerCase());
   const keyHint = o.key ? (o.key.length === 1 ? o.key.toUpperCase() : o.key) : '';
   const title = [o.help, keyHint && `${tr('Shortcut', 'Pikanäppäin')} ${keyHint}.`].filter(Boolean).join(' ');

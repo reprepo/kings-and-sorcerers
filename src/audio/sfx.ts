@@ -34,8 +34,8 @@ export type SfxName =
   | 'hammerBuild'
   // Taikuus ja huijaaminen
   | 'spellMindControl'
-  | 'spellVeil'
   | 'spellCloak'
+  | 'spellHeal'
   | 'burrow'
   | 'forgeOpen'
   | 'forgeStroke'
@@ -482,17 +482,21 @@ export class SfxSynth {
         this.noise(ctx, dest, false, 'bandpass', 1800, 900, 5.0, t, 0.42, 0.1, 0.05);
         break;
       }
-      case 'spellVeil': {
-        // Kevyt usvahuntu: pehmeä ilmava suhahdus + korkea kimmellys
-        this.noise(ctx, dest, true, 'bandpass', 1400, 3200, 2.6, t, 0.36, 0.18, 0.06);
-        this.osc(ctx, dest, 'sine', 659.25, 880, t + 0.04, 0.34, 0.1, 0.05);
-        break;
-      }
       case 'spellCloak': {
         // Syvä näkymättömyysviitta: pehmeä laskeva humina + kuulas sointu
         this.noise(ctx, dest, true, 'bandpass', 2400, 620, 2.2, t, 0.48, 0.22, 0.06);
         this.osc(ctx, dest, 'sine', 523.25, 392.0, t, 0.46, 0.14, 0.05);
         this.osc(ctx, dest, 'sine', 783.99, 587.33, t + 0.05, 0.42, 0.1, 0.06);
+        break;
+      }
+      case 'spellHeal': {
+        const j = pitch * jitter(0.04);
+        // Lämmin, kohottava parannussointu: heleä harmoninen kilinä + pehmeä hohtava kimmellys
+        this.harpNote(ctx, dest, 523.25 * j, t, 0.36, 0.14);        // C5
+        this.harpNote(ctx, dest, 659.25 * j, t + 0.045, 0.38, 0.13); // E5
+        this.harpNote(ctx, dest, 783.99 * j, t + 0.09, 0.44, 0.13);  // G5
+        this.osc(ctx, dest, 'sine', 1046.5 * j, 1318.5 * j, t + 0.06, 0.38, 0.08, 0.04); // C6 -> E6
+        this.noise(ctx, dest, true, 'bandpass', 1800 * j, 3600 * j, 3.2, t, 0.32, 0.11, 0.04);
         break;
       }
       case 'burrow': {

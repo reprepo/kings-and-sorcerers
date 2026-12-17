@@ -117,6 +117,7 @@ export type Intent =
   | { type: 'stance'; stance: Stance }
   | { type: 'fightMode'; on: boolean }
   | { type: 'returnHome'; on: boolean }
+  | { type: 'repeat'; on: boolean }
   | { type: 'burrow'; on: boolean }
   | { type: 'looks'; looks: UnitKind };
 
@@ -153,6 +154,7 @@ export function buildCommand(units: readonly OwnView[], intent: Intent): Command
     case 'stance': return { ...spec, kind: 'none', stance: intent.stance };
     case 'fightMode': return { ...spec, kind: 'none', fight: intent.on };
     case 'returnHome': return { ...spec, kind: 'none', returnHome: intent.on };
+    case 'repeat': return { ...spec, kind: 'none', repeat: intent.on };
     case 'burrow': return { ...spec, kind: 'none', burrow: intent.on };
     case 'looks': return { ...spec, kind: 'none', looks: intent.looks };
   }
@@ -170,7 +172,7 @@ export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['typ
 
 // ---- Valinnan yhteenveto paneelia varten ----
 /** Vielä vahvistamattomat pyynnöt: mitä kaukaisen joukon tilaksi on käsketty. */
-export interface Requested { stance?: Stance; fight?: boolean; returnHome?: boolean; burrow?: boolean }
+export interface Requested { stance?: Stance; fight?: boolean; returnHome?: boolean; repeat?: boolean; burrow?: boolean }
 export type Tally = 'all' | 'some' | 'none';
 export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
 /** Mitä joukko tekee pelaajalle näytettynä: työ ja seuranta kertovat enemmän kuin liikkuminen. */
@@ -188,6 +190,7 @@ export interface Summary {
   stance: Record<Stance, { count: number; tally: Tally; onWay: number }>;
   fight: Switch;
   returnHome: Switch;
+  repeat: Switch;  // käskyjonon toisto
   burrow: Switch; // vain M.O.L.E:t
 }
 
@@ -204,8 +207,10 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     const count = armed.filter((u) => u.stance === s).length;
     return { count, tally: tally(count, armed.length), onWay: req.filter((r) => r?.stance === s).length };
   };
-  const toggle = (of: readonly OwnView[], key: 'fight' | 'returnHome' | 'burrow'): Switch => {
-    const count = of.filter((u) => u[key === 'burrow' ? 'burrowed' : key]).length, asked = of.map((u) => requested.get(u.id)?.[key]);
+  const toggle = (of: readonly OwnView[], key: 'fight' | 'returnHome' | 'repeat' | 'burrow'): Switch => {
+    const count = of.filter((u) => u[key === 'burrow' ? 'burrowed' : key]).length;
+    // Toiston matkalla oleva muutos voi tulla myös pelin näkymästä (pendingRepeat).
+    const asked = of.map((u) => requested.get(u.id)?.[key] ?? (key === 'repeat' ? u.pendingRepeat : undefined));
     return {
       count, of: of.length, tally: tally(count, of.length),
       onWayOn: asked.filter((v) => v === true).length, onWayOff: asked.filter((v) => v === false).length,
@@ -226,6 +231,7 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     stance: { fireAtWill: stanceOf('fireAtWill'), whenAttacked: stanceOf('whenAttacked'), dontAttack: stanceOf('dontAttack') },
     fight: toggle(armed, 'fight'),
     returnHome: toggle(units, 'returnHome'),
+    repeat: toggle(units, 'repeat'),
     burrow: toggle(units.filter((u) => u.kind === 'mole'), 'burrow'),
   };
 }
@@ -237,6 +243,10 @@ export function nextFight(units: readonly OwnView[], requested: ReadonlyMap<numb
 export function nextReturnHome(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
   return !units.every((u) => requested.get(u.id)?.returnHome ?? u.returnHome);
 }
+/** Käskyjonon toisto: pois vain, jos se on (tai on menossa) päälle kaikilla. */
+export function nextRepeat(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
+  return !units.every((u) => requested.get(u.id)?.repeat ?? u.pendingRepeat ?? u.repeat);
+}
 /** Kaivautuminen: kaikki nousevat vasta, kun kaikki ovat maan alla. */
 export function nextBurrow(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
   return !units.filter((u) => u.kind === 'mole').every((u) => requested.get(u.id)?.burrow ?? u.burrowed);
@@ -244,13 +254,14 @@ export function nextBurrow(units: readonly OwnView[], requested: ReadonlyMap<num
 
 /** Kirjaa kaukaisille lähetetyn tilan muutoksen. */
 export function noteRequest(requested: Map<number, Requested>, own: readonly OwnView[], spec: CommandSpec): void {
-  if (spec.stance === undefined && spec.fight === undefined && spec.returnHome === undefined && spec.burrow === undefined) return;
+  if (spec.stance === undefined && spec.fight === undefined && spec.returnHome === undefined && spec.repeat === undefined && spec.burrow === undefined) return;
   for (const u of own) {
     if (u.live || !spec.unitIds.includes(u.id)) continue;
     const r: Requested = { ...requested.get(u.id) };
     if (spec.stance !== undefined) r.stance = spec.stance;
     if (spec.fight !== undefined) r.fight = spec.fight;
     if (spec.returnHome !== undefined) r.returnHome = spec.returnHome;
+    if (spec.repeat !== undefined) r.repeat = spec.repeat;
     if (spec.burrow !== undefined) r.burrow = spec.burrow;
     requested.set(u.id, r);
   }
@@ -267,6 +278,7 @@ export function pruneRequests(requested: Map<number, Requested>, own: readonly O
     if (r.stance === u.stance) delete r.stance;
     if (r.fight === u.fight) delete r.fight;
     if (r.returnHome === u.returnHome) delete r.returnHome;
+    if (r.repeat === u.repeat) delete r.repeat;
     if (r.burrow === u.burrowed) delete r.burrow;
     if (!Object.keys(r).length) requested.delete(id);
   }

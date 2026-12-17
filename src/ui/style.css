@@ -1200,3 +1200,24 @@ input.koodi::placeholder { opacity: .45; }
 }
 
 
+
+/* ---- BAR-tyylinen kahden palkin tilailmaisin (Beyond All Reason) ----
+   Napin alalaidassa keskellä kaksi vaakapalkkia: vasen = pois, oikea = päällä, molemmat meripihkana = sekatila. */
+button.bar { position: relative; padding-bottom: 9px; }
+.bar-ind { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); display: flex; gap: 3px; pointer-events: none; }
+.bar-ind i { display: block; width: 12px; height: 3px; border-radius: 1px; background: #3b2a1a33; box-shadow: inset 0 0 0 1px #3b2a1a26; transition: background-color .12s; }
+button.bar[aria-pressed='false'] .bar-ind i:first-child, button.bar:not([aria-pressed]) .bar-ind i:first-child { background: #b3402e; box-shadow: 0 0 3px #e0624c99; }
+button.bar[aria-pressed='true'] .bar-ind i:last-child { background: #5fcf4f; box-shadow: 0 0 3px #8ef07a; }
+button.bar[aria-pressed='true'] .bar-ind i:first-child { background: #fff3da33; box-shadow: none; }
+button.bar[aria-pressed='mixed'] .bar-ind i { background: #e0a832; box-shadow: 0 0 3px #f2c96699; opacity: .85; }
+button.bar.tulossa .bar-ind i { animation: bar-ind-wait 1s ease-in-out infinite alternate; }
+@keyframes bar-ind-wait { from { opacity: 1; } to { opacity: .45; } }
+.osto.bar, .loitsu.bar { padding-bottom: 9px; }
+
+/* ---- Tuotantorakennuksen Jono/Kiintiö ---- */
+.osto { position: relative; }
+.osto .tuotantolaskuri { position: absolute; top: 2px; right: 3px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--muste); color: var(--pergamentti-vaalea); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; pointer-events: none; }
+.osto .tuotantolaskuri:empty { display: none; }
+.osto .tuotantolaskuri.kiintio { background: var(--sininen); }
+.osto .tuotantolaskuri.kiintio.taynna { background: var(--vihrea); }
+.jono .lisaa { align-self: center; font-weight: 700; font-size: 13px; padding: 0 4px; }

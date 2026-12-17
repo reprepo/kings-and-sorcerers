@@ -27,6 +27,22 @@ export function drawBolt(c: Ctx): void { // 112 x 48
   p.shape([[4, 25], [38, 19], [70, 15], [92, 12], [103, 24], [92, 36], [70, 32], [44, 29]], 'rgba(150,88,232,.75)', 0, NIGHT, 0.6);
   p.shape([[30, 24], [66, 20], [90, 17], [97, 24], [90, 31], [66, 28]], '#f3e4ff', 0, NIGHT, 0.6);
 }
+/** Lentävä parannusloitsun hohtopallo oikealle, kärki kohdassa 92, 24. */
+export function drawHealBolt(c: Ctx): void { // 112 x 48
+  glow(c, 88, 24, 24, '78,230,138', 0.92);
+  glow(c, 92, 24, 15, '255,244,176', 0.85);
+  const p = new Pen(c, 866, '#145230', 0.5);
+  p.shape([[10, 24], [44, 18], [74, 14], [93, 13], [103, 24], [93, 35], [74, 34], [44, 30]], 'rgba(78,230,138,.78)', 0, '#145230', 0.5);
+  p.shape([[38, 24], [70, 19], [90, 17], [98, 24], [90, 31], [70, 29]], '#fffbe0', 0, '#145230', 0.5);
+}
+/** Pieni parannusristi, valkoinen (väri annetaan piirrettäessä). */
+export function drawHealCross(c: Ctx): void { // 64 x 64
+  glow(c, 32, 32, 28, '255,255,255', 0.55);
+  new Pen(c, 867, '#fff', 0.2).shape(
+    [[26, 10], [38, 10], [38, 26], [54, 26], [54, 38], [38, 38], [38, 54], [26, 54], [26, 38], [10, 38], [10, 26], [26, 26]],
+    '#fff', 0, '#fff', 0,
+  );
+}
 /** Välähdys kohteessa. */
 export function drawFlash(c: Ctx): void { // 128 x 128
   glow(c, 64, 64, 62, '168,104,244', 0.7);
@@ -59,8 +75,8 @@ export function drawLooksBadge(c: Ctx): void { // 96 x 96, kuplan keskikohta 48,
 
 // ---- Paneelin kuvakkeet ---- (laatikko 128 x 128)
 
-export type MagicIcon = 'mana' | 'mindControl' | 'veil' | 'cloak' | 'fireball' | 'quill' | 'hammer';
-export const MAGIC_ICONS: readonly MagicIcon[] = ['mana', 'mindControl', 'veil', 'cloak', 'fireball', 'quill', 'hammer'];
+export type MagicIcon = 'mana' | 'mindControl' | 'cloak' | 'heal' | 'fireball' | 'quill' | 'hammer';
+export const MAGIC_ICONS: readonly MagicIcon[] = ['mana', 'mindControl', 'cloak', 'heal', 'fireball', 'quill', 'hammer'];
 const hood: Pt[] = [[64, 20], [84, 32], [90, 54], [84, 68], [104, 84], [112, 110], [64, 116], [16, 110], [24, 84], [44, 68], [38, 54], [44, 32]];
 const seal = (p: Pen, fill: string, edge: string): void => { p.oval(64, 64, 56, 56, fill, 7, INK); p.oval(64, 64, 48, 48, null, 3, edge); };
 
@@ -75,22 +91,35 @@ export function drawIcon(c: Ctx, what: MagicIcon): void {
     seal(p, VIOLET, LILAC);
     p.within([[18, 66], [38, 44], [64, 36], [90, 44], [110, 66], [90, 86], [64, 94], [38, 86]], '#fff8ff', 5, () => { p.oval(64, 65, 25, 25, '#b27bf5', 3.4); spiral(p, 64, 65, 19, 5, NIGHT); }, 0.8);
     for (const [x, y, u, v] of [[34, 38, 26, 27], [64, 28, 64, 14], [94, 38, 102, 27]]) p.line([[x, y], [u, v]], 5.5, LILAC);
-  } else if (what === 'veil' || what === 'cloak') {
-    const strong = what === 'cloak';
-    seal(p, strong ? '#27456f' : '#5f86ad', strong ? '#9fd8ff' : '#d6ebf7');
+  } else if (what === 'cloak') {
+    seal(p, '#27456f', '#9fd8ff');
     c.save(); c.beginPath(); c.arc(64, 64, 46, 0, 7); c.clip();
-    if (strong) { // pelkkä hohtava ääriviiva
-      glow(c, 64, 68, 58, '140,216,255', 0.75);
-      p.shape(hood, 'rgba(20,44,84,.55)', 0, INK, 0.5);
-      c.setLineDash([11, 8]); c.lineWidth = 5.5; c.strokeStyle = '#e9fbff'; c.lineJoin = 'round'; c.beginPath();
-      hood.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.stroke(); c.setLineDash([]);
-    } else { // harso: hahmo näkyy vielä läpi
-      p.shape(hood, 'rgba(236,246,252,.72)', 4.6, INK, 0.5);
-      p.shape([[64, 34], [76, 42], [78, 56], [64, 66], [50, 56], [52, 42]], 'rgba(53,70,96,.7)', 0, INK, 0.6);
-      for (const y of [78, 92, 106]) p.line([[18, y], [42, y - 6], [66, y + 3], [90, y - 5], [112, y]], 4.5, '#8fb4d2');
-    }
+    glow(c, 64, 68, 58, '140,216,255', 0.75);
+    p.shape(hood, 'rgba(20,44,84,.55)', 0, INK, 0.5);
+    c.setLineDash([11, 8]); c.lineWidth = 5.5; c.strokeStyle = '#e9fbff'; c.lineJoin = 'round'; c.beginPath();
+    hood.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.stroke(); c.setLineDash([]);
     c.restore();
-    if (strong) for (const [x, y, r] of [[34, 42, 11], [96, 52, 9], [84, 96, 8]]) p.shape(star(x, y, 4, r, r * 0.26), '#ffffff', 0, INK, 0);
+    for (const [x, y, r] of [[34, 42, 11], [96, 52, 9], [84, 96, 8]]) p.shape(star(x, y, 4, r, r * 0.26), '#ffffff', 0, INK, 0);
+  } else if (what === 'heal') { // säteilevä parannusristi sinetissä
+    seal(p, '#1b5e3c', '#b7f5be');
+    c.save(); c.beginPath(); c.arc(64, 64, 46, 0, 7); c.clip();
+    glow(c, 64, 64, 46, '78,230,138', 0.85);
+    glow(c, 64, 62, 28, '255,244,176', 0.7);
+    const cross: Pt[] = [
+      [53, 30], [75, 30], [75, 53], [98, 53], [98, 75], [75, 75],
+      [75, 98], [53, 98], [53, 75], [30, 75], [30, 53], [53, 53],
+    ];
+    p.within(cross, '#52e892', 5.2, () => {
+      glow(c, 64, 60, 32, '255,246,184', 0.9);
+      p.shape(
+        [[58, 36], [70, 36], [70, 58], [92, 58], [92, 70], [70, 70], [70, 92], [58, 92], [58, 70], [36, 70], [36, 58], [58, 58]],
+        '#fff8d6', 0, INK, 0,
+      );
+    }, 0.65);
+    c.restore();
+    for (const [x, y, r, col] of [[36, 38, 10, '#fff9d6'], [92, 36, 8, '#c8ffdc'], [38, 92, 7, '#c8ffdc'], [90, 90, 9, '#fff9d6']] as const) {
+      p.shape(star(x, y, 4, r, r * 0.28), col, 0, INK, 0);
+    }
   } else if (what === 'fireball') { // hehkuva tulipallo sinetissä
     seal(p, '#5e140a', '#ffd27a');
     c.save(); c.beginPath(); c.arc(64, 64, 46, 0, 7); c.clip();

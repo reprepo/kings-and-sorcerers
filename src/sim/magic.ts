@@ -3,12 +3,12 @@
 import { planningMap } from './belief';
 import { buildingLight } from './climate';
 import { canSee, invalidateCombatTeams } from './combat';
-import { MANA, SPELLS } from './data';
+import { HEAL_AMOUNT, MANA, SPELLS } from './data';
 import { followOrder, goHome, halt, lookAround, stampBuildings } from './movement';
 import { drop } from './orders';
 import { centreOf, rectDist } from './places';
 import { TPS, type EnemyView, type SpellKind, type Team, type UnitState } from './types';
-import { FIREBALL_WEAPON, flies, isArmed, isChief } from './units';
+import { FIREBALL_WEAPON, canHealPassively, flies, isArmed, isChief } from './units';
 import { noticeable } from './weapons';
 import { asOwned, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
 
@@ -20,6 +20,9 @@ const MANA_WAIT = 30 * TPS; // näin kauan puuttuvaa manaa odotetaan kohteen lä
 // ---- Loitsiminen ----
 
 const friendly = (u: Unit, t: Unit): boolean => t.owner === u.master || t.master === u.master;
+/** Parannettavissa: oma (myös itse ja hallittu) tai liittolaisen elävä joukko maan päällä. */
+export const healable = (u: Pick<Unit, 'team'>, t: Pick<Unit, 'team' | 'kind' | 'burrowed' | 'dead'>): boolean =>
+  !t.dead && !t.burrowed && t.team === u.team && canHealPassively(t.kind);
 /** Näkeekö puoli yksikön, jos se on valossa. Omistaja näkee omansa myös hallinnan aikana. */
 const shows = (w: World, team: Team, u: Unit): boolean => u.team === team || asOwned(u).team === team || noticeable(w, u);
 
@@ -33,6 +36,7 @@ const seesTarget = (w: World, u: Unit, t: Unit): boolean =>
 /** Tehoaako loitsu siihen, miltä kohde loitsijasta näyttää. Tunnistamaton valejoukko kelpaa, mutta loitsu menee hukkaan. */
 function suits(u: Unit, t: Unit, spell: SpellKind): boolean {
   if (t.burrowed) return false;
+  if (spell === 'heal') return healable(u, t);
   if (spell !== 'mindControl') return friendly(u, t);
   return t.team !== u.team && !t.thrall && !isChief(t.kind) && !flies(t.kind) && !(t.looks && (dist(u, t) <= UNMASK || flies(t.looks)));
 }
@@ -66,11 +70,12 @@ export function castStep(w: World, u: Unit): void {
     return;
   }
   const t = w.byId.get(targetId);
-  if (t && !t.dead && (friendly(u, t) || noticeable(w, t)) && seesTarget(w, u, t)) {
+  if (t && !t.dead && (friendly(u, t) || (spell === 'heal' && t.team === u.team) || noticeable(w, t)) && seesTarget(w, u, t)) {
     if (!suits(u, t, spell!)) { endCast(w, u, spell === 'mindControl' && t.looks ? 'wasted' : null); return; }
     if (dist(u, t) <= info.range) {
       if (u.goal) halt(u);
       if (w.tick < u.castAt + CAST_GAP) return;
+      if (spell === 'heal' && t.hp >= maxHpOf(w, t)) { endCast(w, u, null); return; } // jo täysissä voimissa: manaa ei kulu
       const cheap = t.kind === 'scout' || t.kind === 'messenger', cost = cheap ? info.cheapMana : info.mana;
       if (u.mana < cost) {
         if (u.castWait === 0) u.castWait = w.tick;
@@ -101,12 +106,19 @@ function endCast(w: World, u: Unit, fail: News['kind'] | null): void {
 function cast(w: World, u: Unit, t: Unit, spell: SpellKind, until: number): void {
   // Välähdyksen näkevät ne, jotka näkivät kummankin ennen loitsun vaikutusta.
   const sees = (team: Team): boolean => shows(w, team, u) && shows(w, team, t);
+  if (spell === 'heal') {
+    // Parannus paljastaa loitsijan, mutta ei keskeytä sen omaa passiivista parantumista.
+    u.cloakUntil = 0;
+    t.hp = Math.min(maxHpOf(w, t), t.hp + HEAL_AMOUNT);
+    w.hits.push({ kind: 'heal', from: vec(u), to: vec(t), splash: 0, seenBy: w.ground.map((_, team) => sees(team as Team)) });
+    return;
+  }
   w.hits.push({ kind: 'magic', from: vec(u), to: vec(t), splash: 0, seenBy: w.ground.map((_, team) => sees(team as Team)) });
   if (spell === 'mindControl') { u.foughtAt = w.tick; if (!t.looks) capture(w, u, t, until); return; }
   u.cloakUntil = 0; // muu kuin mind control paljastaa loitsijan
   // Omistajan loitsu hallitulle jää varjoon, jotta ero ei näy hänelle. Se alkaa vaikuttaa, kun hallinta päättyy.
   const on = t.master === u.master ? t : asOwned(t);
-  if (spell === 'veil') on.veilUntil = until; else on.cloakUntil = until;
+  on.cloakUntil = until;
 }
 
 // ---- Hallinta ----
@@ -141,8 +153,8 @@ function capture(w: World, by: Unit, u: Unit, until: number): void {
   u.thrall = { until, by: by.id, struck: false, shadow };
   if (u.sketch !== null || (u.courier !== null && !u.courier.home && u.courier.todo.length > 0)) u.sparedBy = by.team;
   turnTo(w, u, { master: by.master, team: by.team, nav, claimed: nav });
-  u.veilUntil = 0; u.cloakUntil = 0;
-  u.fight = false; u.returnHome = false;
+  u.cloakUntil = 0;
+  u.fight = false; u.returnHome = false; u.repeat = false;
   if (isArmed(u.kind)) u.stance = 'whenAttacked'; // ei paljasta itseään lyömällä ennen käskyä
 }
 
@@ -151,7 +163,7 @@ export function release(w: World, u: Unit): void {
   const s = u.thrall!.shadow;
   u.thrall = null;
   turnTo(w, u, s);
-  for (const k of ['stance', 'fight', 'returnHome', 'orderSeq', 'stanceSeq', 'fightSeq', 'homeSeq', 'burrowSeq', 'received', 'veilUntil', 'cloakUntil'] as const) copy(u, s, k);
+  for (const k of ['stance', 'fight', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'fightSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
   if (!u.sketch) return;
   // Scout vie piirroksensa kotiin, vaikka "Palaa kotiin" olisi pois päältä.
   const { returnHome } = u;

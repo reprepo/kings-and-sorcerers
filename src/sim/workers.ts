@@ -1,6 +1,6 @@
 // Työ: kullan ja puun haku sekä rakentaminen. Työläinen jatkaa kierrostaan itse, myös näkymättömissä.
 import { advanceAreaGold, advanceAreaWood, continueAreaWork } from './area';
-import { addBuilding, canBuildStep, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
+import { addBuilding, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
 import { buildingLight, unitSight } from './climate';
 import { BUILDINGS, isMain } from './data';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
@@ -394,21 +394,7 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     return;
   }
   if (site) {
-    if (s.repair) {
-      if (!canRepair(w.players[site.owner], site.kind)) { fail(w, u, 'repair', r); return; }
-    } else {
-      const p = w.players[site.owner];
-      if (!canBuildStep(p, site.kind)) {
-        const cost = BUILDINGS[site.kind].cost;
-        const lack = p.gold < 1 && cost.gold > 0 ? 'gold' : 'wood';
-        if (s.warned !== lack) {
-          w.news.push({ kind: lack, owner: u.owner, what: site.kind, at: centreOf(r), unitId: u.id });
-          s.warned = lack;
-        }
-      } else {
-        delete s.warned;
-      }
-    }
+    if (s.repair && !canRepair(w.players[site.owner], site.kind)) { fail(w, u, 'repair', r); return; }
     s.id = site.id;
     let crew = crews.get(site.id);
     if (!crew) crews.set(site.id, (crew = { workers: 0, kings: 0 }));
@@ -439,16 +425,8 @@ function begin(w: World, u: Unit, r: Rect): void {
   const s = u.build!, cost = BUILDINGS[s.kind].cost, p = w.players[u.owner];
   if (canPlaceOn(w.ground[u.team], s.kind, r) !== 'ok') { fail(w, u, 'occupied', r); return; }
   if (missingFor(w, u.owner, s.kind)) { fail(w, u, 'requires', r); return; }
-  if (!canBuildStep(p, s.kind)) {
-    const lack = p.gold < 1 && cost.gold > 0 ? 'gold' : 'wood';
-    if (s.warned !== lack) {
-      w.news.push({ kind: lack, owner: u.owner, what: s.kind, at: centreOf(r), unitId: u.id });
-      s.warned = lack;
-    }
-    s.since = w.tick;
-    return;
-  }
-  delete s.warned;
+  if (p.gold < cost.gold) { fail(w, u, 'gold', r); return; }
+  if (p.wood < cost.wood) { fail(w, u, 'wood', r); return; }
   // Huomaamaton vihollinen (vakooja) ei saa paljastua siitä, että paikka on varattu. Se vain siirtyy työmaan alta.
   const inWay = w.units.filter((o) => layerOf(o) === 'ground' && inRect(o, r) && (o.team === u.team || noticeable(w, o)));
   if (inWay.length > 0 && w.tick - s.since < SITE_WAIT) {
@@ -461,6 +439,9 @@ function begin(w: World, u: Unit, r: Rect): void {
     const side = openSide(w, u, idx(s.x, s.y, w.mapSize));
     if (side) { u.spot = side; plan(w, u, side); return; }
   }
+  // Koko hinta veloitetaan heti, kun työmaa aloitetaan.
+  p.gold -= cost.gold;
+  p.wood -= cost.wood;
   s.id = addBuilding(w, u.owner, s.kind, s.x, s.y).id;
 }
 

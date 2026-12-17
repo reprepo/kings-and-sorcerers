@@ -281,8 +281,10 @@ export class Input {
       e.preventDefault();
       if (e.repeat) return;
       const n = Number(digit);
+      // Ctrl tallentaa (korvaa), Shift lisää valitut ryhmään, pelkkä numero valitsee (2x keskittää).
       if (e.ctrlKey) { m.saveGroup(n); return; }
-      m.recallGroup(n, e.shiftKey, this.isDouble(digit));
+      if (e.shiftKey) { m.addToGroup(n); return; }
+      m.recallGroup(n, false, this.isDouble(digit));
       return;
     }
     if (e.ctrlKey || e.repeat) return;

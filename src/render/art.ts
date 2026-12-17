@@ -47,8 +47,8 @@ export type ArtName =
   | `unit.mole.under.${'own' | 'ghost'}`
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
-  // Loitsut: kipinä, välähdys, hallinnan kehä ja merkki, valejoukon kupla ja valkoinen hohto. icon.* vain paneeliin.
-  | 'spark' | 'magic.bolt' | 'magic.flash' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
+  // Loitsut: kipinä, välähdys, parannus, hallinnan kehä ja merkki, valejoukon kupla ja valkoinen hohto. icon.* vain paneeliin.
+  | 'spark' | 'magic.bolt' | 'magic.flash' | 'heal.bolt' | 'heal.cross' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
   | 'smoke' | 'dust' | `flame.${number}` | 'ring.building'
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
   | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
@@ -184,6 +184,8 @@ for (const g of ['gold', 'wood', 'stone'] as const) def(`chips.${g}`, 64, 64, 1,
 def('spark', 64, 64, 1, 32, 32, 0.5, m.drawSpark);
 def('magic.bolt', 112, 48, 1, 92, 24, 1.3, m.drawBolt);
 def('magic.flash', 128, 128, 1, 64, 64, 1.5, m.drawFlash);
+def('heal.bolt', 112, 48, 1, 92, 24, 1.3, m.drawHealBolt);
+def('heal.cross', 64, 64, 1, 32, 32, 0.55, m.drawHealCross);
 def('ring.thrall', 128, 80, 1, 64, 40, 1.62, m.drawThrallRing);
 def('badge.mind', 64, 64, 1, 32, 32, 0.7, m.drawMindBadge);
 def('badge.looks', 96, 96, 1, 48, 42, 1.05, m.drawLooksBadge);
@@ -249,8 +251,8 @@ export interface Piece { texture: Texture; w: number; h: number; ax: number; ay:
 
 export interface Art {
   get(name: ArtName): Piece;
-  /** Valkoinen reunus kuvan ympärille näkymättömille joukoille: ohut viiva tai pehmeä hohto. Tehdään vasta tarvittaessa. */
-  aura(name: ArtName, strong: boolean): Piece;
+  /** Valkoinen pehmeä hohtoreunus kuvan ympärille näkymättömille joukoille. Tehdään vasta tarvittaessa. */
+  aura(name: ArtName): Piece;
   /** Talviversio rakennuksen/muurin/kaivoksen kuvasta: lisää lunta katoille ja yläreunoille. Tehdään vasta tarvittaessa. */
   winter(name: ArtName): Piece;
   ground: Record<GroundName, CanvasSource>;
@@ -273,15 +275,15 @@ async function loadImage(name: ArtName | GroundName): Promise<HTMLImageElement |
 }
 
 /** Kuvan ääriviivan ulkopuolinen reunus. Keskusta jää tyhjäksi, jotta läpikuultava hahmo näkyy puhtaana. */
-function outlineOf(p: Piece, strong: boolean): Piece {
-  const f = p.texture.frame, k = 0.75, pad = strong ? 14 : 6, w = Math.ceil(f.width * k) + pad * 2, h = Math.ceil(f.height * k) + pad * 2;
+function outlineOf(p: Piece): Piece {
+  const f = p.texture.frame, k = 0.75, pad = 14, w = Math.ceil(f.width * k) + pad * 2, h = Math.ceil(f.height * k) + pad * 2;
   const [el, c] = canvas(w, h), from = p.texture.source.resource as HTMLCanvasElement;
   const stamp = (r: number, alpha: number): void => {
     c.globalAlpha = alpha;
     for (let i = 0; i < 16; i++) c.drawImage(from, f.x, f.y, f.width, f.height, pad + Math.cos(i * 0.3927) * r, pad + Math.sin(i * 0.3927) * r, f.width * k, f.height * k);
   };
-  if (strong) for (const [r, a] of [[11, 0.03], [8, 0.05], [5.5, 0.1]]) stamp(r, a);
-  stamp(strong ? 3 : 2.4, 1);
+  for (const [r, a] of [[11, 0.03], [8, 0.05], [5.5, 0.1]]) stamp(r, a);
+  stamp(3, 1);
   c.globalAlpha = 1; c.globalCompositeOperation = 'source-in'; c.fillStyle = '#fff'; c.fillRect(0, 0, w, h);
   c.globalCompositeOperation = 'destination-out'; c.drawImage(from, f.x, f.y, f.width, f.height, pad, pad, f.width * k, f.height * k);
   const texture = new Texture({ source: new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiply-alpha-on-upload' }) });
@@ -599,14 +601,13 @@ export async function loadArt(): Promise<Art> {
     if (!p) throw new Error(`Kuvaa ei ole: ${name}`);
     return p;
   };
-  const auras = new Map<string, Piece>();
+  const auras = new Map<ArtName, Piece>();
   const winters = new Map<ArtName, Piece>();
   return {
     atlases, ground, get,
-    aura: (name, strong) => {
-      const key = `${name}${strong ? '!' : ''}`;
-      let p = auras.get(key);
-      if (!p) { p = outlineOf(get(name), strong); auras.set(key, p); }
+    aura: (name) => {
+      let p = auras.get(name);
+      if (!p) { p = outlineOf(get(name)); auras.set(name, p); }
       return p;
     },
     winter: (name) => {

@@ -103,6 +103,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
   // Vaiheen oma fight alkaa vasta vaiheen alkaessa.
   if (spec.fight !== undefined && (spec.kind === 'none' || spec.kind === 'stop')) order.fight = spec.fight;
   if (spec.returnHome !== undefined) order.returnHome = spec.returnHome;
+  if (spec.repeat !== undefined) order.repeat = spec.repeat;
   if (spec.burrow !== undefined) order.burrow = spec.burrow;
   return order;
 }
@@ -191,6 +192,7 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   if (order.fight !== undefined && order.seq > u.fightSeq) { u.fight = order.fight; u.fightSeq = order.seq; resetFight(u); }
   const homeNews = order.returnHome !== undefined && order.seq > u.homeSeq;
   if (homeNews) { u.returnHome = order.returnHome!; u.homeSeq = order.seq; }
+  if (order.repeat !== undefined && order.seq > u.repeatSeq) { u.repeat = order.repeat; u.repeatSeq = order.seq; }
   if (order.burrow !== undefined && u.kind === 'mole' && order.seq > u.burrowSeq) { u.wantBurrow = order.burrow; u.autoDig = false; u.burrowSeq = order.seq; }
   if (u.rooted) return;
   const steps = order.steps.filter((s) => willDo(u.kind, u.thrall !== null, s));
@@ -236,14 +238,39 @@ export function drop(u: Unit): void {
   u.post = vec(u);
 }
 
-/** Nykyinen vaihe on valmis tai ohitettu: seuraava, aiempi työ tai koti. */
+/** Nykyinen vaihe on valmis tai ohitettu: seuraava, aiempi työ tai koti.
+ *  Toistossa valmis vaihe palaa jonon perään, jolloin koko jono kiertää eikä kotiin palata välissä. */
 export function nextStep(w: World, u: Unit): void {
   const last = u.current;
   u.current = null;
   u.stepDone = false;
+  if (last && u.repeat && canRepeat(w, last)) u.queue.push(cloneStep(last));
   if (startQueued(w, u)) return;
   if (last) u.finished = { seq: last.seq, from: last.from };
   goHome(w, u);
+}
+
+/** Toistetaanko vaihe: rakentamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
+function canRepeat(w: World, s: Step): boolean {
+  if (s.kind === 'build') return false;
+  if (s.targetId) {
+    const t = w.byId.get(s.targetId);
+    if (!t || t.dead) return false;
+  }
+  return true;
+}
+
+/** Vaiheen syvä kopio. Vaiheet voivat olla yhteisiä monelle yksikölle, joten alkuperäiseen ei kosketa. */
+export function cloneStep(s: Step): Step {
+  return {
+    ...s,
+    points: s.points.map(vec), dest: vec(s.dest), slots: new Map([...s.slots].map(([id, p]) => [id, vec(p)])),
+    ...(s.gather ? { gather: { ...s.gather } } : {}),
+    ...(s.site ? { site: { ...s.site } } : {}),
+    ...(s.tiles ? { tiles: s.tiles.map(vec) } : {}),
+    ...(s.area ? { area: { ...s.area, center: vec(s.area.center) } } : {}),
+    from: vec(s.from),
+  };
 }
 
 /** Aloittaa jonon ensimmäisen vaiheen, jonka voi aloittaa. */

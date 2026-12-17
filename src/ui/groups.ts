@@ -34,6 +34,13 @@ export type ResolvedGroup =
       selected: boolean;
     };
 
+/** Shift + 1–9: lisää valitut joukot ryhmään. Tyhjä (tai rakennus-) ryhmä korvautuu valituilla,
+ *  joukkoryhmään valitut yhdistetään ilman kaksoiskappaleita alkuperäinen järjestys säilyttäen. */
+export function mergeIntoGroup(prev: ControlGroup | undefined, ids: readonly number[]): ControlGroup {
+  if (prev?.kind !== 'units') return { kind: 'units', ids: [...new Set(ids)] };
+  return { kind: 'units', ids: [...new Set([...prev.ids, ...ids])] };
+}
+
 /** Valitsee ryhmän kuvakkeen lajin: kuningas > minikomentaja > lukuisin laji (tasatilanteessa KIND_ORDER). */
 export function leadUnitKind(units: readonly Pick<OwnView, 'kind'>[]): UnitKind | null {
   if (!units.length) return null;

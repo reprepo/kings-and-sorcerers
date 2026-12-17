@@ -108,17 +108,19 @@ export const MINE_SIZE = 2;          // tavallisen kultakaivoksen sivun pituus r
 export const BIG_MINE_GOLD = 20000;  // kultaa isossa keskustan kultakaivoksessa
 export const BIG_MINE_WORKERS = 8;   // enintään näin monta työläistä isossa kultakaivoksessa kerrallaan
 export const BIG_MINE_SIZE = 3;      // ison kultakaivoksen sivun pituus ruutuina (3×3)
-export const QUEUE_MAX = 5;
+export const QUEUE_MAX = 99;
 export const FOOD_MAX = 150;
 export const DECOY_MAX = 12;
 export const MANA = { max: 100, start: 50, perSecond: 0.5, fountain: 2.5, fountainRadius: 6 };
 /** Loitsujen hinnat, kantama ruutuina ja kesto sekunteina. cheap = scoutti tai lähetti. */
 export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range: number; seconds: number; cheapSeconds: number }> = {
   mindControl: { mana: 75, cheapMana: 25, range: 8.7, seconds: 25, cheapSeconds: 60 },
-  veil: { mana: 15, cheapMana: 15, range: 6, seconds: 40, cheapSeconds: 40 },
   cloak: { mana: 50, cheapMana: 50, range: 6, seconds: 20, cheapSeconds: 20 },
+  heal: { mana: 30, cheapMana: 30, range: 6, seconds: 0, cheapSeconds: 0 },
   fireball: { mana: 40, cheapMana: 40, range: 7, seconds: 0, cheapSeconds: 0 },
 };
+/** Parannusloitsun palauttama kestopistemäärä. */
+export const HEAL_AMOUNT = 90;
 /** Tulipallon vahinko, räjähdyksen säde ruutuina ja lentonopeus ruutuina sekunnissa. */
 export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 20 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15 };

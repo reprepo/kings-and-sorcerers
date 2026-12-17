@@ -14,7 +14,7 @@ import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
-  id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null, followId: null,
+  id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, repeat: false, job: null, carrying: null, followId: null,
   queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: kind === 'sorcerer' ? 50 : null, hidden: null, looks: null, thrall: null, ...o,
 });
 const held = (edit: ThrallView['edit'] = null, until = 200): ThrallView => ({ until, edit });
@@ -31,13 +31,29 @@ describe('loitsun kohde', () => {
   });
   it('näkymättömyys on omille, myös kuninkaalle, mutta ei maan alla olevalle', () => {
     expect(spellFail('cloak', foe('archer'))).toMatch(/vihollisen/);
-    expect(spellFail('veil', foe('commander', { side: 'own' }))).toBeNull();
-    expect(spellFail('veil', foe('mole', { side: 'own', burrowed: true }))).toMatch(/Maan alla/);
+    expect(spellFail('cloak', foe('commander', { side: 'own' }))).toBeNull();
+    expect(spellFail('cloak', foe('mole', { side: 'own', burrowed: true }))).toMatch(/Maan alla/);
+    expect(spellFail('cloak', foe('archer', { side: 'ally' }))).toMatch(/liittolaisen/);
+  });
+  it('parannus kelpaa omille ja liittolaisen eläville joukoille, ei koneille, valejoukoille eikä maan alla oleville', () => {
+    expect(spellFail('heal', foe('archer', { side: 'own', hp: 10, maxHp: 50 }))).toBeNull();
+    expect(spellFail('heal', foe('sorcerer', { side: 'own' }))).toBeNull(); // velho voi parantaa itseään
+    expect(spellFail('heal', foe('swordsman', { side: 'own', thrall: true, hp: 1, maxHp: 50 }))).toBeNull();
+    expect(spellFail('heal', foe('giant', { side: 'ally', hp: 10, maxHp: 300 }))).toBeNull();
+    expect(spellFail('heal', foe('archer'))).toMatch(/vihollisen/);
+    expect(spellFail('heal', foe('catapult', { side: 'own' }))).toMatch(/eläviä/);
+    expect(spellFail('heal', foe('flyingWagon', { side: 'ally' }))).toMatch(/eläviä/);
+    expect(spellFail('heal', foe('decoy', { side: 'own' }))).toMatch(/eläviä/);
+    expect(spellFail('heal', foe('spy', { side: 'own', burrowed: true }))).toMatch(/Maan alla/);
+    expect(spellFail('heal', foe('archer', { side: 'own', hp: 50, maxHp: 50 }))).toMatch(/täynnä/);
+  });
+  it('mielenhallinta ei kelpaa liittolaiseen', () => {
+    expect(spellFail('mindControl', foe('archer', { side: 'ally' }))).toMatch(/liittolaisen/);
   });
   it('scout ja lähetti ovat halpoja, vakooja ei', () => {
     expect([spellCost('mindControl', 'scout').mana, spellCost('mindControl', 'messenger').mana, spellCost('mindControl', 'spy').mana]).toEqual([25, 25, 75]);
     expect(spellCost('mindControl', 'scout').seconds).toBe(SPELLS.mindControl.cheapSeconds);
-    expect([spellPrice('mindControl'), spellPrice('veil')]).toEqual(['25/75', '15']);
+    expect([spellPrice('mindControl'), spellPrice('cloak'), spellPrice('heal')]).toEqual(['25/75', '50', '30']);
   });
 });
 
@@ -66,25 +82,32 @@ describe('loitsun tekijä', () => {
     const bad = judgeCast('mindControl', [foe('commander')], [far], 0, { x: 0, y: 0 }), poor = judgeCast('mindControl', [foe('archer')], [near], 0, { x: 0, y: 0 });
     expect([bad.intent, poor.intent, bad.aim!.ok]).toEqual([null, null, false]);
     expect(poor.lines).toContainEqual({ text: 'Mana ei riitä: tarvitaan 75, nyt 20', bad: true });
-    expect(judgeCast('veil', [], [near], 0, { x: 0, y: 0 }).lines).toEqual([{ text: 'Osoita omaa joukkoa', bad: false }]);
-    expect(castLines('veil', foe('archer', { side: 'own' }), null)[0]!.text).toBe('Jousimies: 15 manaa, kestää 40 s');
+    expect(judgeCast('cloak', [], [near], 0, { x: 0, y: 0 }).lines).toEqual([{ text: 'Osoita omaa joukkoa', bad: false }]);
+    expect(castLines('cloak', foe('archer', { side: 'own' }), null)[0]!.text).toBe('Jousimies: 50 manaa, kestää 20 s');
+    expect(castLines('heal', foe('archer', { side: 'ally' }), null)[0]!.text).toBe('Jousimies: 30 manaa, +90 kestopistettä');
+  });
+  it('parannus osuu tungoksessa lähimpään liittolaiseen, johon se tehoaa', () => {
+    const ready = unit('sorcerer', { mana: 60 });
+    const v = judgeCast('heal', [foe('archer', { id: 1 }), foe('catapult', { id: 2, side: 'own' }), foe('swordsman', { id: 3, side: 'ally', hp: 5, maxHp: 60 })], [ready], 0, { x: 0, y: 0 });
+    expect(v.intent).toMatchObject({ type: 'cast', spell: 'heal', targetId: 3, casterId: ready.id, mana: 30 });
+    expect(v.aim).toMatchObject({ ok: true, range: SPELLS.heal.range });
   });
 });
 
 describe('loitsu käskynä', () => {
   const a = unit('sorcerer'), b = unit('sorcerer'), sword = unit('swordsman');
-  const cast = (casterId: number, targetId: number): Step => ({ intent: { type: 'cast', spell: 'veil', casterId, targetId, mana: 15, at: { x: 3, y: 4 } }, strength: 3 });
+  const cast = (casterId: number, targetId: number): Step => ({ intent: { type: 'cast', spell: 'cloak', casterId, targetId, mana: 50, at: { x: 3, y: 4 } }, strength: 3 });
   it('lähtee vain loitsun tekijälle ilman pisteitä', () => {
-    expect(buildSpecs([a, b, sword], [cast(b.id, 7)], false)).toEqual([{ unitIds: [b.id], kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: 7 }]);
+    expect(buildSpecs([a, b, sword], [cast(b.id, 7)], false)).toEqual([{ unitIds: [b.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 7 }]);
   });
   it('jonossa kukin sorcerer saa omat loitsunsa, ja mana varataan', () => {
     const steps = [cast(a.id, 7), cast(b.id, 8), cast(a.id, 9)];
     expect(buildSpecs([a, b, sword], steps, true)).toEqual([
-      { unitIds: [a.id], kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: 7, then: [{ kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: 9 }], append: true },
-      { unitIds: [b.id], kind: 'cast', points: [], strength: 1, spell: 'veil', targetId: 8, append: true },
+      { unitIds: [a.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 7, then: [{ kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 9 }], append: true },
+      { unitIds: [b.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 8, append: true },
     ]);
-    expect(reservedMana(steps)).toEqual(new Map([[a.id, 30], [b.id, 15]]));
-    expect(stepLabel(steps[0]!.intent)).toBe('Heikko näkymättömyys');
+    expect(reservedMana(steps)).toEqual(new Map([[a.id, 100], [b.id, 50]]));
+    expect(stepLabel(steps[0]!.intent)).toBe('Näkymättömyys');
   });
   it('tulipallo kohdistuu mihin tahansa pisteeseen, näyttää räjähdyssäteen ja lähettää kohdepisteen', () => {
     const low = unit('sorcerer', { x: 10, y: 10, mana: 20 }), ready = unit('sorcerer', { x: 10, y: 10, mana: 50 });

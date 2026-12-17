@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { syncHoldings } from '../src/sim/belief';
 import { addBuilding, canTrain, cancelTrain, finishBuilding, queuedFood, setRepeat, train } from '../src/sim/buildings';
-import { trainInfo } from '../src/sim/data';
+import { BUILDINGS, trainInfo } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { TPS, type ProductKind } from '../src/sim/types';
 import type { Building } from '../src/sim/world';
@@ -151,14 +151,16 @@ describe('jonon toisto', () => {
     expect(g.view().buildings.find((b) => b.id === main.id)?.repeat).toBe(true);
     g.setRepeat(main.id, false);
     expect(g.view().buildings.find((b) => b.id === main.id)?.repeat).toBeUndefined();
-    // Jonoon saa lisätä vaikka ruokaa ei vielä ole, ja työmaan peruminen poistaa sen käyttämättä jonon varoja.
+    // Jonoon saa lisätä vaikka ruokaa ei vielä ole. Työmaan peruminen palauttaa rakentamattoman osuuden hinnasta,
+    // mutta maksamaton jonon kohta ei tuo mitään lisää.
     const goldBefore = g.view().resources.gold;
     expect(g.train(main.id, 'worker')).toBe('ok');
     expect(g.view().resources.gold).toBe(goldBefore);
     expect(g.view().buildings.find((b) => b.id === main.id)?.queue[0]?.unpaid).toBe(true);
+    const { progress } = g.view().buildings.find((b) => b.id === main.id)!;
     g.cancelBuild(main.id);
     expect(g.view().buildings.find((b) => b.id === main.id)).toBeUndefined();
-    expect(g.view().resources.gold).toBe(goldBefore);
+    expect(g.view().resources.gold).toBe(goldBefore + Math.round(BUILDINGS.main.cost.gold * (1 - progress)));
   });
 
   it('kehityksen ja rakennuspäivityksen saa jonoon ilman varoja ja ne alkavat heti kun varat riittävät', () => {

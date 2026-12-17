@@ -116,9 +116,10 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
             goals.delete(u.id); spells.delete(u.id);
             const s = SPELLS[cast.spell!], cheap = t.kind === 'scout' || t.kind === 'messenger';
             u.mana = Math.max(0, u.mana! - (cheap ? s.cheapMana : s.mana));
-            view.hits.push({ kind: 'magic', from: { x: u.x, y: u.y }, to: { x: t.x, y: t.y }, splash: 0 });
-            if (cast.spell !== 'mindControl') { const o = view.own.find((x) => x.id === t.id); if (o) o.hidden = cast.spell!; }
-            else { view.enemies = view.enemies.filter((e) => e !== t); const o = own(t.kind, t.x, t.y, { id: t.id }); enthrall(o, cheap ? s.cheapSeconds : s.seconds); }
+            view.hits.push({ kind: cast.spell === 'heal' ? 'heal' : 'magic', from: { x: u.x, y: u.y }, to: { x: t.x, y: t.y }, splash: 0 });
+            if (cast.spell === 'cloak') { const o = view.own.find((x) => x.id === t.id); if (o) o.hidden = 'cloak'; }
+            else if (cast.spell === 'heal') { const o = view.own.find((x) => x.id === t.id); if (o) o.hp = Math.min(o.maxHp, o.hp + 40); }
+            else if (cast.spell === 'mindControl') { view.enemies = view.enemies.filter((e) => e !== t); const o = own(t.kind, t.x, t.y, { id: t.id }); enthrall(o, cheap ? s.cheapSeconds : s.seconds); }
           }
         }
         const g = goals.get(u.id);

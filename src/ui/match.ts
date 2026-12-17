@@ -10,19 +10,20 @@ import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
   BUILD_GROUPS, buildingAt, buildOptions, buildProblem, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile,
-  isDamaged, isDamagedMachine, machineRepairCost, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage, type Resource, type Shortage,
+  isDamaged, isDamagedMachine, isQuotaMode, machineRepairCost, productClick, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage,
+  type Resource, type Shortage,
 } from './economy';
 import type { CursorLine, Editor, EditorHost } from './editor';
 import {
   BUILDING_ACTION_KEYS, REPEAT_KEY, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS, productKey,
 } from './hotkeys';
-import { ControlGroupsBar, pruneGroups, type ControlGroup } from './groups';
+import { ControlGroupsBar, mergeIntoGroup, pruneGroups, type ControlGroup } from './groups';
 import { Hud } from './hud';
 import { Input } from './input';
 import { LetterMode } from './letter-mode';
 import {
   advance, allSoldiers, applySelection, buildCommand, canAttackGround, canHit, clampToMap, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, nearestLeader, nextBurrow, nextFight,
-  nextIdle, nextLeader, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet, STANCES,
+  nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet, STANCES,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { canForge, castGuide, SPELL_ORDER, type SpellTarget, thrallHelp } from './magic';
@@ -195,10 +196,12 @@ export class Match {
       order: (i) => this.order(i), aim: (m) => this.setAim(m), selectSimilar: () => this.selectSimilar(), strength: (s) => this.setStrength(s),
       toggleFight: () => this.toggleFight(), onlyKind: (k) => this.onlyKind(k),
       commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
-      idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(),
+      idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(), toggleUnitRepeat: () => this.toggleUnitRepeat(),
       gather: (what) => this.gatherNearest(what), assist: () => this.assistNearest(), build: (k) => this.startPlacing(k),
       train: (id, k) => this.train(id, k), cancelTrain: (id, i) => this.cancelTrain(id, i), cancelBuild: (id) => this.cancelBuild(id),
+      adjustProduct: (id, k, right, shift) => this.adjustProduct(id, k, right, shift),
       rally: () => this.setRallyAim(), clearRally: () => this.clearRally(), toggleRepeat: () => this.toggleRepeat(),
+      toggleProdMode: () => this.toggleProdMode(),
       repair: () => this.repairAim(), cast: (s) => this.castAim(s), release: () => this.release(), forge: () => this.startForging(),
       looks: (looks) => this.order({ type: 'looks', looks }),
     };
@@ -434,6 +437,7 @@ export class Match {
         problem: (k) => this.productProblem(town, k),
         rallying: this.aimMode === 'rally',
         rallyLabel: this.rallyLabel(town),
+        armyCount: (k) => own.filter((u) => u.kind === k && !u.thrall && !u.lost).length, // sama sääntö kuin simulaation kiintiölaskennassa
         tutorial: tutPerms,
       },
       mine: this.frozen || town ? null : chosenMine, requested: this.requested,
@@ -849,6 +853,24 @@ export class Match {
     this.hud.say(tr(`Group ${n} saved`, `Ryhmä ${n} tallennettu`));
     this.refresh();
   }
+  /** Shift + 1–9: lisää valitut joukot ryhmään vaihtamatta valintaa. Tyhjä ryhmä luodaan. */
+  addToGroup(n: number): void {
+    if (this.frozen || this.editor) return;
+    const units = this.units();
+    if (!units.length) {
+      // Rakennus voi olla ryhmässä vain yksin, joten Shift toimii sille kuten tallennus.
+      if (this.selectedBuilding()) this.saveGroup(n);
+      return;
+    }
+    const prev = this.groups.get(n);
+    const next = mergeIntoGroup(prev, units.map((u) => u.id));
+    this.groups.set(n, next);
+    const added = next.kind === 'units' && prev?.kind === 'units' ? next.ids.length - prev.ids.length : units.length;
+    this.hud.say(getLang() === 'fi'
+      ? `Ryhmään ${n} lisätty ${added} ${added === 1 ? 'joukko' : 'joukkoa'}`
+      : `Added ${added} ${added === 1 ? 'unit' : 'units'} to group ${n}`);
+    this.refresh();
+  }
   recallGroup(n: number, add: boolean, center: boolean): void {
     if (this.frozen || this.editor) return;
     const g = this.groups.get(n);
@@ -988,6 +1010,33 @@ export class Match {
     this.game.setRally(b.id, null);
     if (this.aimMode === 'rally') this.setAimMode(null);
     this.audio.play('uiClick');
+    this.reload();
+  }
+  /** Vaihtaa valitun tuotantorakennuksen jono- ja kiintiötilan välillä. */
+  toggleProdMode(): void {
+    if (this.frozen || this.ended) return;
+    const b = this.selectedBuilding();
+    if (!b || !canRally(b.kind)) return;
+    this.game.setProdMode(b.id, isQuotaMode(b) ? 'queue' : 'quota');
+    this.audio.play('uiClick');
+    this.reload();
+  }
+  /** Tuotenapin klikkaus (BAR): vasen +1, oikea -1, Shift ±5. Jonotilassa jono, kiintiötilassa tavoite. */
+  adjustProduct(buildingId: number, kind: ProductKind, right: boolean, shift: boolean): void {
+    const b = this.view.buildings.find((x) => x.id === buildingId);
+    if (this.ended || !b) return;
+    const click = productClick(b, kind, right, shift);
+    if (!click) { if (right) this.audio.play('uiError'); return; }
+    if (click.type === 'train') { this.train(buildingId, kind, click.count); return; }
+    if (click.type === 'cancel') {
+      if (this.game.cancelTrainKind(buildingId, kind, click.count)) this.audio.play('uiClick');
+      this.reload();
+      return;
+    }
+    const problem = this.productProblem(b, kind);
+    // Kiintiön voi nostaa, vaikka varat puuttuvat juuri nyt; muut esteet (lukko, vaatimus) kerrotaan.
+    if (!right && problem && problem.lacks.length === 0) { this.tellShortage(problem); return; }
+    if (this.game.setQuota(buildingId, click.kind, click.target)) this.audio.play(right ? 'uiClick' : 'trainStart');
     this.reload();
   }
   /** Kytkee valitun rakennuksen jonon toiston. */
@@ -1176,13 +1225,15 @@ export class Match {
       if (b.progress < 1 && key === BUILDING_ACTION_KEYS.cancelBuild) { this.cancelBuild(b.id); return true; }
       if (canRally(b.kind)) {
         if (key === REPEAT_KEY.key && shift === REPEAT_KEY.shift) { this.toggleRepeat(); return true; }
+        if (key === BUILDING_ACTION_KEYS.prodMode) { this.toggleProdMode(); return true; }
         if (key === BUILDING_ACTION_KEYS.rally) { this.setRallyAim(); return true; }
         if (key === BUILDING_ACTION_KEYS.clearRally && b.rally != null) { this.clearRally(); return true; }
       }
       for (const k of productsOf(b.kind, this.view.faction)) {
         if (b.progress >= 1 || k in TRAINING) { // työmaan jonoon saa lisätä joukkoja
           if (productKey(b.kind, k) === key) {
-            this.train(b.id, k);
+            // Pikanäppäin toimii kuten vasen klikkaus: +1, Shiftin kanssa +5 (kiintiötilassa tavoitteeseen).
+            this.adjustProduct(b.id, k, false, shift);
             return true;
           }
         }
@@ -1194,6 +1245,7 @@ export class Match {
     const units = this.units();
     if (!units.length) return false;
 
+    if (key === REPEAT_KEY.key && shift === REPEAT_KEY.shift) { this.toggleUnitRepeat(); return true; }
     if (key === UNIT_KEYS.move) { this.setAim('move'); return true; }
     if (key === UNIT_KEYS.stop) { this.order({ type: 'stop' }); return true; }
     if (key === UNIT_KEYS.follow) { this.setAim('follow'); return true; }
@@ -1283,7 +1335,17 @@ export class Match {
     if (tut && !tut.commands.returnHome) { this.denyLocked(); return; }
     this.order({ type: 'returnHome', on: nextReturnHome(this.units(), this.requested) });
   }
-  toggleBurrow(): void { this.order({ type: 'burrow', on: nextBurrow(this.units(), this.requested) }); }
+  /** Kytkee valittujen joukkojen käskyjonon toiston (Shift+R). */
+  toggleUnitRepeat(): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.returnHome) { this.denyLocked(); return; }
+    this.order({ type: 'repeat', on: nextRepeat(this.units(), this.requested) });
+  }
+  toggleBurrow(): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.burrow) { this.denyLocked(); return; }
+    this.order({ type: 'burrow', on: nextBurrow(this.units(), this.requested) });
+  }
 
   // ---- Työt ja rakentaminen ----
   /** Työläiset lähimpään tunnettuun kaivokseen tai metsään. Tuplaklikkaus / tuplanäppäin avaa aluetilan. */
@@ -1455,12 +1517,12 @@ export class Match {
     if (tut && !tut.products.includes(kind)) return TUTORIAL_LOCKED();
     return productProblem(this.view, b, kind, this.game.canTrain(b.id, kind));
   }
-  train(buildingId: number, kind: ProductKind): void {
+  train(buildingId: number, kind: ProductKind, count = 1): void {
     const b = this.view.buildings.find((x) => x.id === buildingId);
     if (this.ended || !b) return;
     const problem = this.productProblem(b, kind);
     if (problem && problem.lacks.length === 0) { this.tellShortage(problem); return; }
-    const res = this.game.train(buildingId, kind);
+    const res = this.game.train(buildingId, kind, count);
     if (res !== 'ok') { if (problem) this.tellShortage(problem); return; }
     this.audio.play('trainStart');
     this.reload();
@@ -1594,6 +1656,8 @@ export class Match {
       if (intent.type === 'stance' && !tut.commands.stance) { this.denyLocked(); return; }
       if (intent.type === 'fightMode' && !tut.commands.fight) { this.denyLocked(); return; }
       if (intent.type === 'returnHome' && !tut.commands.returnHome) { this.denyLocked(); return; }
+      if (intent.type === 'repeat' && !tut.commands.returnHome) { this.denyLocked(); return; }
+      if (intent.type === 'burrow' && !tut.commands.burrow) { this.denyLocked(); return; }
       if (intent.type === 'query' && !tut.commands.query) { this.denyLocked(); return; }
       if (intent.type === 'looks' && !tut.commands.looks) { this.denyLocked(); return; }
       if (intent.type === 'stop' && !tut.commands.stop) { this.denyLocked(); return; }
@@ -1654,10 +1718,17 @@ export class Match {
   /** Joukot hiiren kohdalla, lähin ensin. */
   private unitsAt(sx: number, sy: number): SpellTarget[] {
     const shown = new Map(this.screenUnits().map((u) => [u.id, u])), r = this.pickRadius();
-    const own = this.view.own.map((u) => ({ ...shown.get(u.id)!, at: { x: u.x, y: u.y }, side: 'own' as const, burrowed: u.burrowed }));
+    const own = this.view.own.map((u) => ({ ...shown.get(u.id)!, at: { x: u.x, y: u.y }, side: 'own' as const, burrowed: u.burrowed, hp: u.hp, maxHp: u.maxHp }));
+    // Parannus kelpaa myös liittolaisen eläville joukoille.
+    const allies = this.picking?.type === 'cast' && this.picking.spell === 'heal'
+      ? this.view.allyUnits.map((u) => {
+        const p = this.renderer.tileToScreen({ x: u.px + (u.x - u.px) * this.acc, y: u.py + (u.y - u.py) * this.acc });
+        return { id: u.id, kind: u.kind, ...this.bodyAt(u.kind, p), at: { x: u.x, y: u.y }, side: 'ally' as const, burrowed: u.burrowed, hp: u.hp, maxHp: u.maxHp };
+      })
+      : [];
     const foes = this.foes().map((f) => ({ ...f, side: 'foe' as const }));
     const d = (u: { sx: number; sy: number; tall?: number }): number => Math.hypot(u.sx - sx, Math.max(0, Math.abs(u.sy - sy) - (u.tall ?? 0)));
-    return [...own, ...foes].filter((u) => d(u) <= r).sort((a, b) => d(a) - d(b));
+    return [...own, ...allies, ...foes].filter((u) => d(u) <= r).sort((a, b) => d(a) - d(b));
   }
   private judge(sx: number, sy: number): Verdict | null {
     const mode = this.picking, p = this.renderer.screenToTile(sx, sy);

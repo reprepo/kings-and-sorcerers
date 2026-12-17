@@ -5,12 +5,12 @@ import { BUILDINGS, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { findPath, lineClear } from './path';
 import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type Team, type Vec } from './types';
-import { STATS, TOWERS, sketches, wayOf } from './units';
+import { STATS, TOWERS, wayOf } from './units';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot } from './places';
 import { digAttack } from './special';
 import { canAim, fire, fireAt, hurtSeq, looksArmed, noticeable } from './weapons';
-import { dist, hostile, spared, tileOf, veiled, vec, type Building, type Unit, type World } from './world';
+import { dist, hostile, spared, tileOf, vec, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat, pitkän kantaman ase kantamansa päästä
 const ASSIST_RADIUS = 5;              // näin lähellä olevaa omaa autetaan
@@ -46,7 +46,7 @@ const inArea = (u: Unit, t: Unit, slack: number): boolean =>
 /** Näkeekö yksikkö tai lähellä oleva oma joukko/rakennus kohteen. */
 export function canSee(w: World, u: Unit, t: Unit): boolean {
   if (dist(u, t) <= unitSight(w, u.kind)) return true;
-  for (const f of w.units) if (f.team === u.team && f !== u && dist(f, t) <= unitSight(w, f.kind) && dist(f, u) <= 10 && !(sketches(f.kind) && veiled(w, t))) return true;
+  for (const f of w.units) if (f.team === u.team && f !== u && dist(f, t) <= unitSight(w, f.kind) && dist(f, u) <= 10) return true;
   for (const b of w.buildings) {
     if (b.team !== u.team || !b.done || BUILDINGS[b.kind].light === 0) continue;
     const c = centreOf(b), r = buildingLight(w, b.kind);

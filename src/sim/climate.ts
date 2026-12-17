@@ -12,7 +12,7 @@ import {
   type SnowMark, type SnowMarkKind, type UnitKind, type Weather,
 } from './types';
 import { STATS, flies, speedOf } from './units';
-import { cloaked, dist, tileOf, veiled, type Unit, type World } from './world';
+import { cloaked, dist, tileOf, type Unit, type World } from './world';
 import type { LogMsg } from '../i18n';
 import { say } from './belief';
 
@@ -835,7 +835,7 @@ export function stepSnowMarks(w: World): void {
     const tile = base[idx(tx, ty, N)];
     if (tile === T.WATER || tile === T.BRIDGE) continue;
 
-    const hidden = cloaked(w, u) || veiled(w, u) || isNightSpy(w, u);
+    const hidden = cloaked(w, u) || isNightSpy(w, u);
     let tr = c.trackers.get(u.id);
     if (!tr) {
       tr = { x: u.px, y: u.py, hiddenTick: -HIDDEN_TRACK_INTERVAL };

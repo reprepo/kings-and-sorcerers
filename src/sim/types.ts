@@ -95,8 +95,9 @@ export interface RallyPoint {
   targetId?: number;
 }
 export type Job = 'gold' | 'wood' | 'build' | 'repair';
-/** veil = heikko näkymättömyys (scouteilta), cloak = vahva (kaikilta), fireball = tulipallo pisteeseen */
-export type SpellKind = 'mindControl' | 'veil' | 'cloak' | 'fireball';
+/** cloak = näkymättömyys (kaikilta), heal = parannus elävälle yksikölle, fireball = tulipallo pisteeseen */
+export type SpellKind = 'mindControl' | 'cloak' | 'heal' | 'fireball';
+export type ProdMode = 'queue' | 'quota';
 export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 
 // ---- Kartta, jonka joku uskoo todeksi ----
@@ -131,6 +132,7 @@ export interface CommandSpec {
   fight?: boolean;    // jos annettu, kytkee fightin päälle tai pois
   ground?: boolean;   // attack: ammu haluttuun maapisteeseen (aluevahinkojoukot)
   returnHome?: boolean; // jos annettu, kytkee "Palaa kotiin, kun valmis" -asetuksen
+  repeat?: boolean;     // jos annettu, kytkee käskyjonon toiston päälle tai pois
   burrow?: boolean;     // jos annettu, M.O.L.E kaivautuu maan alle (true) tai nousee pintaan (false)
   building?: BuildingKind; // build
   buildingId?: number;     // assist ja repair
@@ -168,7 +170,8 @@ export interface OwnView {
   x: number; y: number;   // paikka nyt
   px: number; py: number; // paikka edellisellä askeleella (sulavaa liikettä varten)
   hp: number; maxHp: number;
-  state: UnitState; stance: Stance; fight: boolean; returnHome: boolean;
+  state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; repeat: boolean;
+  pendingRepeat?: boolean;         // lähetin matkalla oleva toistoasetuksen muutos
   job: Job | null;                 // työläisen nykyinen työ
   carrying: 'gold' | 'wood' | null;
   followId: number | null;         // seurattavan yksikön id, null = ei seuraa ketään
@@ -176,12 +179,13 @@ export interface OwnView {
   queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; ground?: boolean; building?: BuildingKind; targetId?: number; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
   burrowed: boolean;      // M.O.L.E maan alla
   mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
-  hidden: 'veil' | 'cloak' | null; // oma joukko on näkymätön
+  hidden: 'cloak' | null; // oma joukko on näkymätön
   looks: UnitKind | null; // miltä valejoukko näyttää viholliselle
   thrall: ThrallView | null; // ei null = vihollisen yksikkö, joka on nyt pelaajan hallinnassa
   live: boolean;          // näkyy reaaliajassa ja tottelee heti
   seenAt: number;         // askel, jolta tieto on
   missing: boolean;       // viestinviejä ei löytänyt joukkoa
+  lost?: boolean;         // true = joukko on pelaajan tiedon mukaan menetetty: ei varaa ruokaa eikä täytä kiintiötä
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
 }
@@ -263,6 +267,8 @@ export interface BuildingView {
   builders: number;                   // montako rakentaa juuri nyt
   queue: { kind: ProductKind; progress: number; unpaid?: true }[]; // ensimmäinen on työn alla; unpaid = maksetaan vasta kärjessä alkaessa
   repeat?: true;                      // jono toistuu: valmistunut joukko palaa jonon perään
+  prodMode?: ProdMode;                // 'queue' (oletus) = jono, 'quota' = automaattinen kiintiötuotanto
+  quota?: Partial<Record<UnitKind, number>>; // kiintiötavoitteet yksikkölajeittain (vain > 0)
   rally?: RallyPoint | null;
 }
 /** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
@@ -295,7 +301,7 @@ export interface RouteView {
 export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; tone: 'info' | 'good' | 'bad' }
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball'; from: Vec; to: Vec; splash: number }
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal'; from: Vec; to: Vec; splash: number }
 
 export interface GameView {
   tick: number;
@@ -426,18 +432,24 @@ export interface Game {
   canPlace(kind: BuildingKind, at: Vec): PlaceResult;
   /** Miksi rakennusta ei vielä voi rakentaa: puuttuva edellytys tai null. Ei tarkista varoja. */
   missingFor(kind: BuildingKind): BuildingKind | null;
-  /** Lisää joukon, kehityksen tai päivityksen jonoon. Maksetaan vasta, kun kohta alkaa jonon kärjessä. */
-  train(buildingId: number, kind: ProductKind): TrainResult;
+  /** Lisää joukon, kehityksen tai päivityksen jonoon (count kpl, oletus 1). Maksetaan vasta, kun kohta alkaa jonon kärjessä. */
+  train(buildingId: number, kind: ProductKind, count?: number): TrainResult;
   /** Tarkistaa voiko kohdan aloittaa heti ('ok'), puuttuuko vain varoja/ruokaa ('gold'/'wood'/'food') vai onko esto. */
   canTrain(buildingId: number, kind: ProductKind): TrainResult;
   /** Peruu jonon kohdan; jos kohta oli jo alkanut, palauttaa jäljellä olevan osuuden hinnasta. */
   cancelTrain(buildingId: number, index: number): void;
-  /** Peruu keskeneräisen rakennustyömaan ja vapauttaa sen ruudut. */
+  /** Peruu jonon lopusta alkaen enintään count kpl annetun lajin kohtia (ensin maksamattomat). */
+  cancelTrainKind(buildingId: number, kind: ProductKind, count?: number): boolean;
+  /** Peruu keskeneräisen rakennustyömaan, vapauttaa sen ruudut ja palauttaa rakentamattoman osuuden hinnasta. */
   cancelBuild(buildingId: number): void;
   /** Asettaa tai poistaa rakennuksen kokoontumispisteen. */
   setRally(buildingId: number, rally: RallyPoint | null): void;
   /** Kytkee jonon toiston: valmistunut joukko palaa jonon perään ja maksetaan, kun se on taas kärjessä. */
   setRepeat(buildingId: number, on: boolean): void;
+  /** Vaihtaa rakennuksen tuotantotilan jonon ja kiintiötuotannon välillä. */
+  setProdMode(buildingId: number, mode: ProdMode): boolean;
+  /** Asettaa yksikkölajin kiintiötavoitteen (0..99) rakennuksessa. */
+  setQuota(buildingId: number, kind: UnitKind, target: number): boolean;
   /** Vapauttaa hallitun yksikön heti. */
   release(unitId: number): void;
   /** Lahjoittaa 100 kultaa tai puuta liittolaiselle, kun yhteys on auki. Palauttaa true, jos onnistui. */
@@ -457,7 +469,7 @@ export type TutorialCommandKey =
   | 'move' | 'attack' | 'fight' | 'stop'
   | 'gather' | 'assist' | 'repair'
   | 'stance' | 'strength' | 'queue' | 'formation'
-  | 'returnHome' | 'follow' | 'query'
+  | 'returnHome' | 'follow' | 'query' | 'burrow'
   | 'forgeSketch' | 'forgeLetter' | 'release' | 'looks';
 
 export interface TutorialPermissions {

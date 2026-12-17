@@ -4,7 +4,7 @@ import { LIMITS, type GameMessage, type MatchEnd } from './protocol';
 import { forgeable, localRules, type Local } from './local';
 import {
   DONATE_AMOUNT, TPS, type BuildingKind, type Chart, type CommandSpec, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit,
-  type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type TrainResult, type Vec,
+  type PlaceResult, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type TrainResult, type UnitKind, type Vec,
 } from '../sim/types';
 
 const BUFFER_MS = 100;
@@ -14,6 +14,12 @@ const REFRESH_MS = 250;     // avoin piirros tai käsky haetaan uudestaan näin 
 const FORGET_MS = 1500;     // vanhempaa vastausta ei enää näytetä
 
 interface Opened<V> { value: V | null; at: number; asked: number }
+/** Lähetetty, mutta palvelimen näkymässä vielä näkymätön arvo. after = uusin palvelimen askel lähetyshetkellä. */
+interface Sent<V> { value: V; after: number }
+/** Rakennuksen tuotantotilan ja kiintiöiden muutokset, joita palvelin ei ole vielä vahvistanut. */
+interface PendingProd { mode?: Sent<ProdMode>; quota: Partial<Record<UnitKind, Sent<number>>> }
+/** Näin monen askeleen jälkeen vahvistamaton muutos unohdetaan (palvelin hylkäsi sen). */
+const PENDING_STEPS = 3 * TPS;
 
 /** Miten monta näkymää piirtohetkellä vaihtui ja missä kohdassa askelta ollaan (0..1). */
 export interface FrameStep { steps: number; alpha: number }
@@ -31,6 +37,9 @@ export class RemoteGame implements Game {
   private rules: Local | null = null;
   private sketches = new Map<number, Opened<Chart>>();
   private letters = new Map<number, Opened<LetterView>>();
+  // Nopeat peräkkäiset klikkaukset laskevat uuden arvon edellisen lähetetyn päältä, eivät vanhasta näkymästä.
+  private pendingProd = new Map<number, PendingProd>();
+  private shown: { from: GameView; view: GameView } | null = null;
 
   constructor(first: GameView, readonly seat: number, readonly speed: number, private send: (m: GameMessage) => void) { this.current = first; }
 
@@ -104,7 +113,47 @@ export class RemoteGame implements Game {
   // ---- Näkymä ja paikalliset kyselyt ----
   /** Kartan siemen paljastuu vasta ottelun päätyttyä, sitä ennen tyhjä. */
   get seed(): string { return this.end?.seed ?? ''; }
-  view(): GameView { return this.current; }
+  view(): GameView {
+    if (this.pendingProd.size === 0) return this.current;
+    if (this.shown?.from !== this.current) this.shown = { from: this.current, view: this.withPending(this.current) };
+    return this.shown.view;
+  }
+  /** Uusin palvelimelta saapunut askel, myös puskurissa odottava. */
+  private get newest(): number { return Math.max(this.current.tick, this.queue.at(-1)?.tick ?? 0); }
+  /** Poistaa muutokset, jotka näkymä jo näyttää tai jotka vanhenivat, ja näyttää loput rakennuksissa. */
+  private withPending(v: GameView): GameView {
+    const settled = <V>(x: Sent<V>, now: V): boolean => v.tick > x.after && (now === x.value || v.tick > x.after + PENDING_STEPS);
+    for (const [id, p] of this.pendingProd) {
+      const b = v.buildings.find((o) => o.id === id);
+      if (!b) { this.pendingProd.delete(id); continue; }
+      if (p.mode && settled(p.mode, b.prodMode ?? 'queue')) delete p.mode;
+      for (const k of Object.keys(p.quota) as UnitKind[]) if (settled(p.quota[k]!, b.quota?.[k] ?? 0)) delete p.quota[k];
+      if (!p.mode && Object.keys(p.quota).length === 0) this.pendingProd.delete(id);
+    }
+    if (this.pendingProd.size === 0) return v;
+    return {
+      ...v,
+      buildings: v.buildings.map((b) => {
+        const p = this.pendingProd.get(b.id);
+        if (!p) return b;
+        const out = { ...b };
+        if (p.mode) { if (p.mode.value === 'quota') out.prodMode = 'quota'; else delete out.prodMode; }
+        const ks = Object.keys(p.quota) as UnitKind[];
+        if (ks.length > 0) {
+          const quota = { ...b.quota };
+          for (const k of ks) { const n = p.quota[k]!.value; if (n > 0) quota[k] = n; else delete quota[k]; }
+          if (Object.keys(quota).length > 0) out.quota = quota; else delete out.quota;
+        }
+        return out;
+      }),
+    };
+  }
+  private remember(buildingId: number, set: (p: PendingProd, sent: number) => void): void {
+    let p = this.pendingProd.get(buildingId);
+    if (!p) this.pendingProd.set(buildingId, (p = { quota: {} }));
+    set(p, this.newest);
+    this.shown = null;
+  }
   private get local(): Local { return (this.rules ??= localRules(this.current)); }
   planRoute(unitIds: number[], points: Vec[]): Vec[] { return this.local.planRoute(unitIds, points); }
   planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[] { return this.local.planFormation(unitIds, line, from); }
@@ -115,11 +164,34 @@ export class RemoteGame implements Game {
   // ---- Käskyt ----
   private get over(): boolean { return this.end !== null || this.current.result !== null; }
   command(spec: CommandSpec): void { if (!this.over) this.send({ t: 'cmd', spec }); }
-  train(buildingId: number, kind: ProductKind): TrainResult {
+  train(buildingId: number, kind: ProductKind, count?: number): TrainResult {
     const answer = this.over ? 'notPossible' : this.canTrain(buildingId, kind);
     const queued = answer === 'ok' || answer === 'gold' || answer === 'wood' || answer === 'food';
-    if (queued) this.send({ t: 'train', buildingId, kind });
+    const n = count === undefined ? 1 : Math.max(1, Math.min(99, Math.floor(count) || 1));
+    if (queued) this.send(n > 1 ? { t: 'train', buildingId, kind, count: n } : { t: 'train', buildingId, kind });
     return queued ? 'ok' : answer;
+  }
+  /** Arvio näkymän mukaan: onko jonossa tätä lajia. Palvelin tekee varsinaisen perumisen. */
+  cancelTrainKind(buildingId: number, kind: ProductKind, count?: number): boolean {
+    if (this.over || this.current.spectating) return false;
+    const b = this.current.buildings.find((o) => o.id === buildingId);
+    if (!b?.queue.some((q) => q.kind === kind)) return false;
+    const n = count === undefined ? 1 : Math.max(1, Math.min(99, Math.floor(count) || 1));
+    this.send(n > 1 ? { t: 'cancelTrainKind', buildingId, kind, count: n } : { t: 'cancelTrainKind', buildingId, kind });
+    return true;
+  }
+  setProdMode(buildingId: number, mode: ProdMode): boolean {
+    if (this.over || this.current.spectating || (mode !== 'queue' && mode !== 'quota') || !this.current.buildings.some((o) => o.id === buildingId)) return false;
+    this.send({ t: 'prodMode', buildingId, mode });
+    this.remember(buildingId, (p, after) => { p.mode = { value: mode, after }; });
+    return true;
+  }
+  setQuota(buildingId: number, kind: UnitKind, target: number): boolean {
+    if (this.over || this.current.spectating || !Number.isFinite(target) || !this.current.buildings.some((o) => o.id === buildingId)) return false;
+    const value = Math.max(0, Math.min(99, Math.round(target)));
+    this.send({ t: 'quota', buildingId, kind, target: value });
+    this.remember(buildingId, (p, after) => { p.quota[kind] = { value, after }; });
+    return true;
   }
   cancelTrain(buildingId: number, index: number): void { if (!this.over) this.send({ t: 'cancelTrain', buildingId, index }); }
   cancelBuild(buildingId: number): void { if (!this.over) this.send({ t: 'cancelBuild', buildingId }); }
