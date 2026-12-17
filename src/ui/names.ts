@@ -29,10 +29,10 @@ const UNIT_HELP_EN: Record<UnitKind, string> = {
   cavalry: 'Fast. Strong against archers and unarmed units.',
   catapult: 'Strong against buildings. Splash hits friendly units too. Can fire at ground (A) and clear trees in 3 hits. The stone explodes on the first enemy in its way. Cannot hit adjacent or flying targets.',
   giant: 'Hits multiple targets at once, including allies. Strong against buildings.',
-  flyingWagon: 'Bombs from the air and hits friendly units too. Can bomb a target spot (A). Only archers and towers can hit it.',
+  flyingWagon: 'Bombs from the air and hits friendly units too. Can bomb a target spot (A). Only archers, sorcerers and towers can hit it.',
   spy: 'Maps the terrain without being recognized by enemies. Does not fight.',
   mole: 'Travels underground beneath units and walls. Surfacing hits nearby allies too.',
-  sorcerer: 'Throws fireballs, mind-controls enemy units, forges maps and orders, and turns allies invisible. Does not otherwise fight.',
+  sorcerer: 'Shoots weak energy bolts for free, also at flying units. Uses mana to throw fireballs, mind-control enemy units, forge maps and orders, heal, and turn allies invisible.',
   decoy: 'Looks like a real unit from afar, not up close. Does not fight.',
 };
 
@@ -48,10 +48,10 @@ const UNIT_HELP_FI: Record<UnitKind, string> = {
   cavalry: 'Nopea. Vahva jousimiehiä ja aseettomia vastaan.',
   catapult: 'Vahva rakennuksia vastaan. Räjähdys osuu myös omiin. Voi ampua haluttuun kohtaan (A) ja raivata puita 3 osumalla. Kivi räjähtää ensimmäiseen eteen tulevaan viholliseen. Ei osu aivan viereen eikä lentäviin.',
   giant: 'Osuu moneen kerralla, myös omiin. Vahva rakennuksia vastaan.',
-  flyingWagon: 'Pommittaa ilmasta ja osuu myös omiin. Voi pommittaa haluttua kohtaa (A). Siihen osuvat vain nuolet.',
+  flyingWagon: 'Pommittaa ilmasta ja osuu myös omiin. Voi pommittaa haluttua kohtaa (A). Siihen osuvat vain jousimiehet, velhot ja tornit.',
   spy: 'Piirtää karttaa, eikä vihollinen tunnista häntä. Ei taistele.',
   mole: 'Kulkee maan alla joukkojen ja muurien ali. Pintaan nousu osuu myös omiin.',
-  sorcerer: 'Heittää tulipalloja, ottaa vihollisen joukkoja hallintaan, väärentää karttoja ja käskyjä sekä tekee omista näkymättömiä. Ei taistele muuten.',
+  sorcerer: 'Ampuu heikkoja energiaiskuja ilman manaa, myös lentäviin. Manalla se heittää tulipalloja, ottaa vihollisen joukkoja hallintaan, väärentää karttoja ja käskyjä, parantaa ja tekee omista näkymättömiä.',
   decoy: 'Näyttää kaukaa oikealta joukolta, läheltä ei. Ei taistele.',
 };
 

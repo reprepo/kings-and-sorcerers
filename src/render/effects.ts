@@ -8,12 +8,12 @@ import { Stamps } from './stamps';
 export const BODY = 0.42;           // vartalon korkeus maasta ruutuina
 const SCORCH_MS = 9000, MAX = 220;
 /** Lentonopeus ruutuina sekunnissa, kaaren korkeus suhteessa matkaan ja kuvan koko. */
-const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, heal: { speed: 24, arc: 0.12, top: 0.55 } } as const;
+const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, bolt: { speed: 20, arc: 0, top: 0 }, heal: { speed: 24, arc: 0.12, top: 0.55 } } as const;
 const LAST_LEG_MS = 50; // osuva ammus lentää viimeisen askeleensa loppuun tässä ajassa
-const FLASH_MS = 420, HEAL_MS = 680, FLARE_MS = 190, PINK = 0xd9b0ff, EMBER = 0xffc65c, EMERALD = 0x4ee68a, HEAL_GOLD = 0xfff0a0;
+const FLASH_MS = 420, HEAL_MS = 680, ZAP_MS = 240, FLARE_MS = 190, PINK = 0xd9b0ff, EMBER = 0xffc65c, EMERALD = 0x4ee68a, AZURE = 0x4aa8ff, ICE = 0xbfe6ff, HEAL_GOLD = 0xfff0a0;
 
-/** Nuoli tai loitsu, joka lentää vain kuvassa. Räjähtävät ammukset lentävät simulaatiossa (ShotView). */
-interface Shot { kind: 'arrow' | 'magic' | 'heal'; from: Vec; to: Vec; born: number; ms: number }
+/** Nuoli, energiaisku tai loitsu, joka lentää vain kuvassa. Räjähtävät ammukset lentävät simulaatiossa (ShotView). */
+interface Shot { kind: 'arrow' | 'magic' | 'heal' | 'bolt'; from: Vec; to: Vec; born: number; ms: number }
 /** Osuneen ammuksen viimeinen askel: se ei ole enää näkymässä, mutta räjähdys on vasta askeleen lopussa. */
 interface LastLeg { kind: ShotView['kind']; from: Vec; to: Vec; z: number; born: number; seed: number }
 /** seen = paikka, jossa ammus tuli näkyviin (vana ei ulotu sen taakse), shift = kuvan lähtöpaikka simulaation lähtöpaikkaan nähden. */
@@ -34,11 +34,12 @@ export class Effects {
   private flashes: { at: Vec; angle: number; born: number }[] = [];
   private flares: { at: Vec; angle: number; born: number; seed: number }[] = []; // tulipallon laukaisuleimahdus
   private glints: { at: Vec; born: number; seed: number }[] = []; // loitsun välähdykset
+  private zaps: { at: Vec; born: number; seed: number }[] = [];   // energiaiskun osumat
   private heals: { at: Vec; born: number; seed: number }[] = [];  // parannusloitsun purkaukset
   private seed = 0;
 
   constructor(art: Art) { this.low = new Stamps(art, this.under); this.high = new Stamps(art, this.over); }
-  reset(): void { this.shots = []; this.legs = []; this.flying = []; this.flights.clear(); this.booms = []; this.flashes = []; this.flares = []; this.glints = []; this.heals = []; }
+  reset(): void { this.shots = []; this.legs = []; this.flying = []; this.flights.clear(); this.booms = []; this.flashes = []; this.flares = []; this.glints = []; this.zaps = []; this.heals = []; }
 
   /** Lisää osuman. lift ja aim ovat lähtö- ja osumakohdan korkeudet maasta. Palauttaa hetken, jolloin isku osuu. */
   add(h: HitView, from: Vec, aim: number, now: number): number {
@@ -47,13 +48,14 @@ export class Effects {
     if (h.z !== undefined) {
       land = now + LAST_LEG_MS;
       if (this.legs.length < MAX) this.legs.push({ kind: h.kind as ShotView['kind'], from: h.from, to: h.to, z: h.z, born: now, seed: this.seed++ });
-    } else if (h.kind === 'arrow' || h.kind === 'magic' || h.kind === 'heal') {
+    } else if (h.kind === 'arrow' || h.kind === 'magic' || h.kind === 'heal' || h.kind === 'bolt') {
       const f = FLIGHT[h.kind], len = Math.hypot(to.x - from.x, to.y - from.y);
-      const ms = h.kind === 'arrow' ? Math.max(120, (len / f.speed) * 1000) : Math.max(140, Math.min(280, (len / f.speed) * 1000));
+      const ms = h.kind === 'arrow' || h.kind === 'bolt' ? Math.max(120, (len / f.speed) * 1000) : Math.max(140, Math.min(280, (len / f.speed) * 1000));
       if (this.shots.length < MAX) this.shots.push({ kind: h.kind, from, to, born: now, ms });
       land = now + ms;
     }
     if (h.kind === 'magic') { if (this.glints.length < MAX) this.glints.push({ at: to, born: land, seed: this.seed++ }); return land; }
+    if (h.kind === 'bolt') { if (this.zaps.length < MAX) this.zaps.push({ at: to, born: land, seed: this.seed++ }); return land; }
     if (h.kind === 'heal') { if (this.heals.length < MAX) this.heals.push({ at: to, born: land, seed: this.seed++ }); return land; }
     const dx = to.x - from.x, l = Math.hypot(dx, to.y - from.y) || 1;
     if (this.booms.length > MAX) this.booms.shift();
@@ -96,6 +98,8 @@ export class Effects {
     }
     this.glints = this.glints.filter((g) => now < g.born + FLASH_MS);
     for (const g of this.glints) if (now >= g.born && inView(g.at.x, g.at.y)) this.glint(g.at, (now - g.born) / FLASH_MS, g.seed);
+    this.zaps = this.zaps.filter((g) => now < g.born + ZAP_MS);
+    for (const g of this.zaps) if (now >= g.born && inView(g.at.x, g.at.y)) this.zap(g.at, (now - g.born) / ZAP_MS, g.seed);
     this.heals = this.heals.filter((g) => now < g.born + HEAL_MS);
     for (const g of this.heals) if (now >= g.born && inView(g.at.x, g.at.y)) this.healBurst(g.at, (now - g.born) / HEAL_MS, g.seed);
     low.end(); high.end();
@@ -132,12 +136,29 @@ export class Effects {
     }
   }
 
+  /** Energiaisku osui: pieni sininen leimahdus ja kolme kipinää. Selvästi loitsun välähdystä pienempi. */
+  private zap(at: Vec, t: number, seed: number): void {
+    const st = this.high, turn = hash(seed, 3) * 6;
+    st.put('glow.white', at.x, at.y, 0.7 + 0.5 * t, 0.75 * (1 - t), 0, AZURE, 'add');
+    for (let i = 0; i < 3; i++) {
+      const a = turn + i * 2.094, d = 0.1 + 0.35 * Math.sqrt(t);
+      st.put('spark', at.x + Math.cos(a) * d, at.y + Math.sin(a) * d * 0.8, 0.55 * (1 - t * 0.5), 1 - t, a, ICE, 'add');
+    }
+  }
+
   private shot(s: Shot, now: number): void {
     const t = Math.max(0, (now - s.born) / s.ms), st = this.high;
     const f = FLIGHT[s.kind], arc = Math.min(f.top, Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) * f.arc);
     const at = (q: number): Vec => ({ x: s.from.x + (s.to.x - s.from.x) * q, y: s.from.y + (s.to.y - s.from.y) * q - arc * 4 * q * (1 - q) });
     const p = at(t);
     if (s.kind === 'arrow') { const n = at(t + 0.04); st.put('arrow', p.x, p.y, 1, 1, Math.atan2(n.y - p.y, n.x - p.x)); return; }
+    if (s.kind === 'bolt') {
+      const n = at(t + 0.04);
+      st.put('glow.white', p.x, p.y, 0.6, 0.5, 0, AZURE, 'add');
+      st.put('energy.bolt', p.x, p.y, 1, 1, Math.atan2(n.y - p.y, n.x - p.x));
+      for (let i = 1; i < 3; i++) if (t - i * 0.12 > 0) { const q = at(t - i * 0.12); st.put('spark', q.x, q.y, 0.45 - i * 0.1, 0.7 - i * 0.2, i, ICE, 'add'); }
+      return;
+    }
     if (s.kind === 'magic') {
       const n = at(t + 0.04);
       st.put('magic.bolt', p.x, p.y, 1, 0.95, Math.atan2(n.y - p.y, n.x - p.x));

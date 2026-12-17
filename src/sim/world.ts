@@ -10,7 +10,7 @@ import {
 import type { Belief } from './belief';
 import { createClimate, type ClimateOptions, type ClimateState } from './climate';
 import type { Trip } from './routes';
-import { isArmed, isChief, powerTable, sketches, type Multipliers, type PowerTable, type Weapon } from './units';
+import { isArmed, isChief, isSupport, powerTable, sketches, type Multipliers, type PowerTable, type Weapon } from './units';
 
 /** Käskyn yksi vaihe. Sama olio on kaikilla käskyn saajilla, joten sitä ei saa muuttaa. */
 export interface Step {
@@ -407,7 +407,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
   const u: Unit = {
     id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
     hp: p.power[kind].hp, dead: false, rooted: false,
-    stance: isChief(kind) && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', fight: false, returnHome: sketches(kind) && seat, repeat: false,
+    stance: isChief(kind) && seat ? 'whenAttacked' : isSupport(kind) ? 'standGround' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', fight: false, returnHome: sketches(kind) && seat, repeat: false,
     orderSeq: 0, stanceSeq: 0, fightSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, received: new Set(),
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
     finished: null, followId: 0, followWork: false, followLast: null, area: null,

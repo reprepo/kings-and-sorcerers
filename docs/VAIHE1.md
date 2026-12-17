@@ -66,6 +66,7 @@ Miekkamies ja jousimies ovat väliaikaisia, koska joukkotyypit ovat vielä pää
 
 **Käytöstila** (pysyvä, vaihdetaan käskyllä):
 - **fire at will:** hyökkää jokaisen lähelle tulevan vihollisen kimppuun (noin 6 ruutua) ja auttaa 5 ruudun päässä olevaa omaa, jota lyödään
+- **stand ground:** hyökkää aseensa kantamalla olevien kimppuun mutta ei lähde perään. Vain alueelle annettu hyökkäyskäsky liikuttaa sitä taistelussa.
 - **attack when attacked:** lyö takaisin vain sitä, joka löi
 - **don't attack:** ei taistele
 

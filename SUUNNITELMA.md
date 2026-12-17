@@ -50,7 +50,7 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 ### Taistelu ja käskyt
 
 * Taistelu toimii kuten Warcraftissa.
-* Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Siinä valitaan käytöstila: **fire at will**, **attack when attacked** tai **don't attack**.
+* Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Siinä valitaan käytöstila: **fire at will**, **stand ground** (hyökkää kantamalla, ei jahtaa), **attack when attacked** tai **don't attack**.
 * Kaikki komennot löytyvät samasta valikosta painikkeina, joten pelaaminen ei vaadi näppäimistöä. Näppäimet ovat vain vapaaehtoisia pikavalintoja. *(pikavalinnat ovat ehdotus)*
 * Pelaaja valitsee vain määränpään, ja reitti piirtyy kartalle automaattisesti. Se lasketaan pelaajan omasta kartasta, joten väärennetty kartta johtaa myös reitin harhaan.
 * Käskyt voi laittaa jonoon pitämällä Shiftiä pohjassa, esimerkiksi: taistele ensin, mene sitten paikkaan X.

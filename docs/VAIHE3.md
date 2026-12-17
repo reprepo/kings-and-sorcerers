@@ -9,7 +9,7 @@ Tämä jatkaa aiempia `VAIHE*.md`-tiedostoja. Uusin voittaa. Kohdat merkinnäll�
 | Sorcerer | 70 | 2.2 | 8 | 180/60/2 | 30 | Mana fountain |
 | Valejoukko | 15 | 2.2 | 3 | 10/20/0 | 6 | Workshop |
 
-Kaikki ovat aseettomia. Factionin kertoimet eivät koske niitä. Valejoukkoja saa olla enintään 12 pelaajaa kohti. *(oletus)*
+Valejoukko on aseeton. Factionin kertoimet ja sepän päivitykset eivät koske kumpaakaan. Valejoukkoja saa olla enintään 12 pelaajaa kohti. *(oletus)*
 
 **Mana fountain** (2×2, 120 kultaa, 120 puuta, 35 s, 500 hp, valo 7, vaatii blacksmithin).
 
@@ -17,6 +17,15 @@ Kaikki ovat aseettomia. Factionin kertoimet eivät koske niitä. Valejoukkoja sa
 
 - Sorcererilla on enintään 100 manaa, alussa 50. Se palautuu 0,5/s ja lisäksi 2,5/s, kun oma valmis mana fountain on enintään 6 ruudun päässä.
 - Pelaaja näkee manan omien sorcererien tiedoissa, kaukaisesta viimeksi tiedetyn.
+
+## Energiaisku
+
+Sorcerer ampuu itse pieniä sinisiä energiaiskuja (`HitView.kind === 'bolt'`), jotka eivät kuluta manaa: vahinko 4–6, väli 1,5 s, kantama 5 ruutua. Isku osuu maassa ja ilmassa oleviin joukkoihin ja hyökkäyskäskyllä rakennuksiin, ei maan alle.
+
+- Sorcererin käytöstila on alussa **stand ground**: se ampuu kantamalla olevia mutta ei lähde perään.
+- Loitsukäsky menee iskun edelle: loitsiva tai manaa odottava sorcerer ei ammu.
+- Isku poistaa sorcererin näkymättömyyden kuten muukin lyönti.
+- Sorcerer ei ole sotilas: "kaikki sotilaat" ei valitse sitä, ja se kiertää esteet itse eikä pysähdy väärään karttaan. Viholliset pitävät sitä kuitenkin aseistettuna kohteena. *(oletus)*
 
 ## Loitsut
 

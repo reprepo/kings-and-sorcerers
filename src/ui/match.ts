@@ -2391,7 +2391,7 @@ export class Match {
         }
       }
       if (foe?.building) lines.push({ text: `${tr('Enemy', 'Vihollisen')} ${buildingInline(foe.building)}`, cls: 'attack' });
-      else if (foe?.unit && !units.some((u) => canHit(u.kind, foe.unit!))) lines.push({ text: tr('Only archers can hit flying units', 'Vain jousimiehet osuvat lentävään'), cls: 'attack' });
+      else if (foe?.unit && !units.some((u) => canHit(u.kind, foe.unit!))) lines.push({ text: tr('Only archers and sorcerers can hit flying units', 'Vain jousimiehet ja velhot osuvat lentävään'), cls: 'attack' });
       if (this.unreachable) lines.push({ text: tr('Cannot reach here according to your map', 'Kartan mukaan tänne ei pääse'), cls: '' });
       const n = this.collected.length;
       if (n) {

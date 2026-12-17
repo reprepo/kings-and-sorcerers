@@ -61,7 +61,7 @@ export const STATS: Record<UnitKind, Stats> = {
   flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
   spy: stats(60, 0, 2.4, 8),
   mole: stats(420, 3, 2.0, 7, weapon(24, 32, 1.6, 1.3)),
-  sorcerer: stats(70, 0, 2.2, 8),
+  sorcerer: stats(70, 0, 2.2, 8, weapon(4, 6, 1.5, 5, { hits: AIRBORNE, look: 'bolt' })), // energiaisku, ei kuluta manaa
   decoy: stats(15, 0, 2.2, 3),
   worker: stats(50, 0, 2.2, 6),
   scout: stats(60, 0, 3.8, 9),
@@ -97,13 +97,15 @@ export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
 /** Kuningas ja minikomentaja: aina yhteydessä, ja lähetit kulkevat heidän luotaan. */
 export const isChief = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander';
-/** Kaikki taistelevat joukot paitsi komentajat. */
-export const isSoldier = (k: UnitKind): boolean => isArmed(k) && !isChief(k);
+/** Aseistettu tukijoukko: tottelee hyökkäyskäskyjä ja käytöstilaa, mutta ei ole sotilas. */
+export const isSupport = (k: UnitKind): boolean => k === 'sorcerer';
+/** Kaikki taistelevat joukot paitsi komentajat ja tukijoukot. */
+export const isSoldier = (k: UnitKind): boolean => isArmed(k) && !isChief(k) && !isSupport(k);
 /** Piirtää karttaa ja tuo piirroksen kotiin. */
 export const sketches = (k: UnitKind): boolean => k === 'scout' || k === 'spy';
 export const flies = (k: UnitKind): boolean => k === 'flyingWagon';
 /** Taistelujoukot ja komentajat kulkevat käskynsä kartan mukaan ja pysähtyvät, jos kartta oli väärä. Muut kiertävät itse. */
-export const trustsMap = (k: UnitKind): boolean => isArmed(k) && !flies(k);
+export const trustsMap = (k: UnitKind): boolean => isArmed(k) && !flies(k) && !isSupport(k);
 
 interface Placed { kind: UnitKind; burrowed: boolean }
 export const layerOf = (u: Placed): Layer => (flies(u.kind) ? 'air' : u.burrowed ? 'below' : 'ground');

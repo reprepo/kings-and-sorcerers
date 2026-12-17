@@ -370,6 +370,7 @@ describe('kaksi pelaajaa puolella', () => {
   it('liittolaiset eivät taistele keskenään ja portti on auki molemmille, mutta räjähdys osuu myös liittolaiseen', () => {
     const a = four();
     const [own, ally, foe] = [a.put(0, 'swordsman', 40.5, 30.5), a.put(2, 'swordsman', 41.5, 30.5), a.put(1, 'sorcerer', 42.5, 33.5)];
+    foe.stance = 'dontAttack';
     a.run(3 * TPS);
     expect([own.hp, ally.hp, foe.hp < 70]).toEqual([own.hp, 120, true]);
     expect(own.hp).toBe(120);

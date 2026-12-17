@@ -15,6 +15,7 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   // Taistelu
   melee: { cooldown: 60, priority: 'normal' },
   arrow: { cooldown: 65, priority: 'normal' },
+  energyBolt: { cooldown: 65, priority: 'normal' },
   cannon: { cooldown: 110, priority: 'normal' },
   stone: { cooldown: 110, priority: 'normal' },
   bomb: { cooldown: 120, priority: 'normal' },

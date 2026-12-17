@@ -39,7 +39,7 @@ function keys(): readonly [keys: string, what: string][] {
     ? [
       ['M, A, F, O', 'liiku, hyökkää alueelle, taistele, seuraa'],
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
-      ['L, W, K, D', 'Hyökkää vapaasti, Puolustaudu, Älä hyökkää, taistelutila'],
+      ['L, J, W, K, D', 'Hyökkää vapaasti, Pidä paikka, Puolustaudu, Älä hyökkää, taistelutila'],
       ['N, X, U', 'Normaali, Voimakas, Ehdoton'],
       ['G, W, I, R', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa'],
       ['Z, X, V', 'rakennusvälilehdet: Perus, Kehitys, Puolustus (ja rakennuksen näppäin)'],
@@ -63,7 +63,7 @@ function keys(): readonly [keys: string, what: string][] {
     : [
       ['M, A, F, O', 'move, attack area, fight, follow'],
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
-      ['L, W, K, D', "Fire at will, Attack when attacked, Don't attack, fight mode"],
+      ['L, J, W, K, D', "Fire at will, Stand ground, Attack when attacked, Don't attack, fight mode"],
       ['N, X, U', 'Normal, Strong, Absolute'],
       ['G, W, I, R', 'workers: gather gold, gather wood, help build, repair'],
       ['Z, X, V', 'build tabs: Basic, Tech, Defense (then building key)'],
