@@ -3,6 +3,7 @@
 import { continueAreaCombat, continueAreaWork } from './area';
 import { isDamaged, isMachineDamaged } from './buildings';
 import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
+import { breaksIce, iceToAvoid, occupiedIce } from './naval';
 import { homeSpot, isHome } from './places';
 import { OPEN, findPath, lineClear, openTo, searchCost, type Way } from './path';
 import type { Regions } from './regions';
@@ -330,7 +331,8 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
   const trust = trusting(w, u), map = believedMap(w, u), way = wayOf(u), mud = mudForWay(w, way);
-  u.path = findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u));
+  const avoid = way === 'sail' ? iceToAvoid(w, u) : NO_TILES;
+  u.path = avoid.length > 0 ? sailAround(w, u, goal, map, avoid) : findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u));
   if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map, mud);
   const N = w.mapSize;
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u, N);
@@ -339,6 +341,47 @@ export function plan(w: World, u: Unit, goal: Vec): void {
     const i = u.path.findIndex((t) => knownBlocked(u, t));
     if (i >= 0) cutPath(u, i);
   }
+}
+
+const NO_TILES: number[] = [];
+let aroundMap = new Uint8Array(0);
+const AROUND_SLACK = 1.5; // kiertotie kelpaa, jos se päättyy enintään näin kauas suoran reitin päästä
+
+/**
+ * Jäätä rikkovan laivan reitti: jääruudut, joilla laiva näkee joukon seisovan, kierretään (naval.ts). Jos kiertotietä ei ole,
+ * laiva menee suoraan ja rikkoo ensimmäisen tällaisen ruudun (Unit.icePlow).
+ */
+function sailAround(w: World, u: Unit, goal: Vec, map: Uint8Array, avoid: readonly number[]): number[] {
+  const n2 = map.length, cost = iceCostOf(w), regions = regionsOf(w, u);
+  if (aroundMap.length < n2) aroundMap = new Uint8Array(n2);
+  const blocked = aroundMap.length === n2 ? aroundMap : aroundMap.subarray(0, n2);
+  blocked.set(map);
+  for (const t of avoid) blocked[t] = T.BUILDING;
+  const around = findPath(blocked, u, goal, 'sail', null, cost, regions);
+  const straight = findPath(map, u, goal, 'sail', null, cost, regions);
+  const N = w.mapSize;
+  const end = (p: number[]): Vec => (p.length > 0 ? centre(p[p.length - 1], N) : vec(u));
+  if (straight.length === 0 || dist(end(around), end(straight)) <= AROUND_SLACK) return around;
+  u.icePlow = straight.find((t) => avoid.includes(t)) ?? -1;
+  return straight;
+}
+
+/** Jäätä rikkova laiva ei aja jäällä seisovan joukon alle, jos se voi kiertää (naval.ts). Palauttaa false, jos laiva odottaa tämän askeleen. */
+function mayBreak(w: World, u: Unit): boolean {
+  const N = w.mapSize, here = tileOf(u, N);
+  const nx = Math.floor(u.x + u.vx), ny = Math.floor(u.y + u.vy);
+  if (nx < 0 || ny < 0 || nx >= N || ny >= N) return true;
+  const next = ny * N + nx;
+  if (next === here || next === u.icePlow || !occupiedIce(w, u, next)) return true;
+  if (u.goal) plan(w, u, u.goal);
+  if (u.icePlow === next) return true;
+  // Odotetaan ja keskitytään omaan ruutuun, josta kiertotie lähtee kulmia leikkaamatta.
+  u.iceDodge = w.tick + TPS;
+  const c = centre(here, N), d = dist(u, c), step = Math.min(d, effectiveSpeed(w, u));
+  u.vx = d > 1e-6 ? ((c.x - u.x) / d) * step : 0;
+  u.vy = d > 1e-6 ? ((c.y - u.y) / d) * step : 0;
+  u.aim = null;
+  return false;
 }
 
 /** Tuntemattoman yli kuljetaan samaa reittiä kuin vieressä oleva, joka on lähtenyt samalla käskyllä: muuten ryhmä hajoaisi pienistä eroista. */
@@ -381,6 +424,8 @@ function updateAim(w: World, u: Unit): void {
     u.aim = !u.cut && !u.partial ? u.goal : null;
     return;
   }
+  // Jäällä seisovaa joukkoa kiertävä laiva kulkee reittiä ruutu kerrallaan oikaisematta.
+  if (u.iceDodge > w.tick) { u.aim = centre(path[u.pathI], N); return; }
   const myTile = tileOf(u, N);
   const iceFine = !iceRisky(w) || u.nav[myTile] === T.ICE; // talvella jää on tavallista maata, sulavaa ei oikaista
   const mud = mudForWay(w, way);
@@ -608,8 +653,10 @@ const pushUnits: Unit[] = [];
 export function moveAll(w: World): void {
   const all = w.units;
   pushUnits.length = 0;
+  const breaking = w.climate.iceActive;
   for (let i = 0; i < all.length; i++) {
     const u = all[i];
+    if (breaking && (u.vx !== 0 || u.vy !== 0) && breaksIce(u)) mayBreak(w, u);
     if (u.vx !== 0 || u.vy !== 0) shift(w, u, u.vx, u.vy);
     if (solid(w, u)) pushUnits.push(u);
   }
@@ -628,7 +675,7 @@ export function moveAll(w: World): void {
   for (let i = count - 1; i >= 0; i--) {
     const u = pushUnits[i];
     const ly = layerOf(u);
-    pushLayer[i] = ly === 'ground' ? 0 : ly === 'air' ? 1 : ly === 'sea' ? 3 : 2;
+    pushLayer[i] = ly === 'ground' ? 0 : ly === 'air' ? 1 : ly === 'sea' ? 3 : ly === 'deep' ? 4 : 2;
     let cx = Math.floor(u.x), cy = Math.floor(u.y);
     if (cx < 0) cx = 0; else if (cx >= N) cx = N - 1;
     if (cy < 0) cy = 0; else if (cy >= N) cy = N - 1;
@@ -684,7 +731,7 @@ export function moveAll(w: World): void {
       let dx = b.x - a.x, dy = b.y - a.y;
       if (dx > body || dx < -body || dy > body || dy < -body) continue;
       let d = Math.sqrt(dx * dx + dy * dy);
-      if (d >= body || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b) || (night && (a.kind === 'spy' || b.kind === 'spy'))))) continue; // näkymätön ei saa paljastua tönimisestä
+      if (d >= body || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b) || a.dived || b.dived || (night && (a.kind === 'spy' || b.kind === 'spy'))))) continue; // näkymätön ei saa paljastua tönimisestä
       if (d < 0.01) { dx = (a.id % 2 ? 0.01 : -0.01); dy = ((b.id % 3) - 1) * 0.01; d = Math.sqrt(dx * dx + dy * dy); }
       const push = Math.min(0.05, (body - d) * 0.25) / d;
       const wa = a.rooted ? 0 : b.rooted ? 2 : 1;

@@ -59,7 +59,7 @@ export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKi
   manaFountain: { sorcerer: 'o' },
   blacksmith: { weapons: 'w', armor: 'a' },
   archerTower: { cannonTower: 'c', rocketTower: 'k' },
-  shipyard: { transportShip: 't' },
+  shipyard: { transportShip: 't', fighterShip: 'h', antiAirShip: 'a', battleship: 'b', flagship: 'f', fireShip: 'i', submarine: 's' },
 };
 
 export function productKey(building: BuildingKind, product: ProductKind): string | undefined {

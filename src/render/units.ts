@@ -22,6 +22,7 @@ const TOP: Record<UnitKind, number> = {
   sorcerer: 2.15, decoy: 1.55,
   fighter: 3.4, bomber: 3.4, airTransport: 3.4, // väliaikaisesti kuten flying wagon
   transportShip: 2.05, // väliaikaisesti kuten katapultti
+  fighterShip: 2.05, antiAirShip: 2.05, battleship: 2.05, flagship: 2.05, fireShip: 2.05, submarine: 2.05, // väliaikaisesti kuten kuljetuslaiva
 };
 /** Bruten katapultti on korkea linko, Noblen matala. */
 const isSling = (kind: UnitKind, faction: Faction): boolean => kind === 'catapult' && faction === 'brute';

@@ -86,6 +86,31 @@ export function ringSpot(w: World, u: Unit, r: Rect, extra?: (p: Vec) => number)
   return spots[Math.min(u.misses, spots.length - 1)].p;
 }
 
+/**
+ * Vesiruutu, josta laiva yltää neliöön kantamallaan (taistelulaiva rantaa vastaan). Laivan kartan mukaan, lähin ensin;
+ * muiden jo valitsemat paikat tuntuvat kauemmilta. null, jos sopivaa vettä ei ole.
+ */
+export function seaSpot(w: World, u: Unit, r: Rect, range: number): Vec | null {
+  const N = w.mapSize, reach = range - 0.5;
+  const x0 = Math.max(0, Math.floor(r.x - reach)), x1 = Math.min(N - 1, Math.floor(r.x + r.size + reach));
+  const y0 = Math.max(0, Math.floor(r.y - reach)), y1 = Math.min(N - 1, Math.floor(r.y + r.size + reach));
+  const spots: { p: Vec; cost: number }[] = [];
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const c = u.nav[idx(x, y, N)];
+      if (c !== T.WATER && c !== T.ICE) continue;
+      const p = { x: x + 0.5, y: y + 0.5 };
+      if (rectDist(p, r) > reach) continue;
+      let cost = dist(u, p);
+      for (const o of w.units) if (o.id !== u.id && o.spot && Math.abs(o.spot.x - p.x) + Math.abs(o.spot.y - p.y) < 1.5) cost += CROWD;
+      spots.push({ p, cost });
+    }
+  }
+  if (spots.length === 0) return null;
+  spots.sort((a, b) => a.cost - b.cost || a.p.y - b.p.y || a.p.x - b.p.x);
+  return spots[Math.min(u.misses, spots.length - 1)].p;
+}
+
 // ---- Koti ----
 
 /** Minne joukko kävelee käskyn jälkeen: lähimmälle päärakennukselle tai sinne, missä kuningas oli. */
@@ -112,6 +137,11 @@ export const isHome = (w: World, u: Unit, from: Vec): boolean => {
 // ---- Laivojen koti: lähin oma valmis telakka ----
 
 const SHIP_HOME_FAR = 7;
+/** Onko joukko oman valmiin telakan luona (sukellusvene luovuttaa piirroksensa vain siellä). */
+export function atYard(w: World, u: Unit): boolean {
+  const yard = nearestYard(w, u.owner, u);
+  return yard !== null && dist(u, centreOf(yard)) <= SHIP_HOME_FAR + 0.5;
+}
 /** Pelaajan lähin valmis telakka. */
 export const nearestYard = (w: World, owner: PlayerId, at: Vec): Building | null =>
   nearestBuilding(w, at, (b) => b.owner === owner && b.kind === 'shipyard' && b.done);
@@ -179,7 +209,8 @@ export function exitSpot(w: World, r: Building, kind?: UnitKind): Vec {
 /** Vapaa vesiruutu telakan merenpuoleisen sivun edessä. Jos sivu on jäässä tai täynnä, lähin vapaa vesi tai jää. */
 function shipExit(w: World, r: Building): Vec {
   const N = w.mapSize, ground = w.ground[r.team];
-  const free = (p: Vec): boolean => !w.units.some((u) => isShip(u.kind) && !u.dead && Math.abs(u.x - p.x) < 1.4 && Math.abs(u.y - p.y) < 1.4);
+  // Vihollisen sukelluksissa oleva sukellusvene ei saa paljastua siitä, ettei uusi laiva mahdu sen kohdalle.
+  const free = (p: Vec): boolean => !w.units.some((u) => isShip(u.kind) && !u.dead && (u.team === r.team || !u.dived) && Math.abs(u.x - p.x) < 1.4 && Math.abs(u.y - p.y) < 1.4);
   for (let gap = 1; gap <= 4; gap++) {
     const front = dockFront(r, gap);
     for (const p of slotsAround(ground, front, 12, undefined, false, 'sail')) {

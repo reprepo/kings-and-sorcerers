@@ -23,10 +23,10 @@ const REJECT_TICKS = 60;
 const STRAGGLER_RADIUS = 15; // löytyneen ryhmän puuttuvia etsitään vain näin läheltä
 const STUCK_LIMIT = 60;
 
-/** Lähin elossa oleva komentaja. Jos kaikki ovat kaatuneet, kuninkaan viimeinen paikka. */
+/** Lähin elossa oleva komentaja (myös lippulaiva). Jos kaikki ovat kaatuneet, kuninkaan viimeinen paikka. */
 export function nearestChief(w: World, owner: PlayerId, at: Vec): Unit {
   let best = w.players[owner].king, bestD = best.dead ? Infinity : dist(best, at);
-  for (const u of w.units) if (u.kind === 'minicommander' && u.owner === owner && !u.dead && dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
+  for (const u of w.units) if ((u.kind === 'minicommander' || u.kind === 'flagship') && u.owner === owner && !u.dead && dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
   return best;
 }
 
@@ -141,6 +141,8 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
           if (u.dispatches.length === 0) u.post = vec(u);
           continue;
         }
+        // Lippulaiva odottaa rannassa: näkyvissä oleva lähetti soutaa sen luo.
+        if (isShip(u.kind) && d.mLive) return true;
         d.stuckTicks++;
         if (d.stuckTicks > STUCK_LIMIT) {
           u.dispatches.shift();

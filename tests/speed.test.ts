@@ -10,6 +10,7 @@ import { createScenario, practice } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { MAP_SIZES, idx, type BuildingKind, type CommandSpec, type Faction, type MatchSetup, type Team, type UnitKind } from '../src/sim/types';
 import { slotsAround } from '../src/sim/path';
+import { isShip } from '../src/sim/data';
 import { sameIsland } from '../src/sim/regions';
 import { buildView } from '../src/sim/view';
 import { addUnit } from '../src/sim/world';
@@ -161,4 +162,48 @@ describe('Saaristo ja laivastot', () => {
     for (let k = 0; k < 2 && best > 6; k++) best = Math.min(best, measure());
     expect(best).toBeLessThan(6);
   }, 120_000);
+  it('massiivinen saaristo talvella, kummallakin 40 laivan sekalaivasto ja 80 maajoukkoa, laivastot taistelevat: askel ja näkymät keskimäärin alle 8 ms', () => {
+    const measure = (): number => {
+      const s = createScenario({ seed: 'merisota', mapKind: 'archipelago', mapSize: MAP_SIZES.massive, startSeason: 'winter', players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }] });
+      const w = s.world, N = w.mapSize;
+      const harbours = w.players.map((p) => w.islands.find((i) => i.kind === 'start' && sameIsland(w.regions, i.at, p.base))!.harbour);
+      const fleets: UnitKind[][] = [
+        ['fighterShip', 'fighterShip', 'antiAirShip', 'battleship', 'fireShip', 'transportShip', 'fighterShip', 'antiAirShip'],
+        ['fighterShip', 'fighterShip', 'antiAirShip', 'battleship', 'submarine', 'transportShip', 'fighterShip', 'antiAirShip'],
+      ];
+      const h0 = harbours[0], sea = slotsAround(w.ground[0], { x: h0.x + 1.5, y: h0.y + 1.5 }, 80, undefined, false, 'sail');
+      const armies = w.players.map((p) => {
+        const chart = emptyChart(N);
+        drawDisc(chart, w.ground[p.team], p.base.x, p.base.y, 2 * N, 0);
+        // Laivastot aloittavat vierekkäin pelaajan 0 sataman edessä, joten ne taistelevat heti.
+        const water = sea.slice(p.id * 40, p.id * 40 + 40);
+        const land = slotsAround(w.ground[p.team], p.base, 80);
+        return [
+          ...water.map((at, i) => addUnit(w, p.id, i === 0 ? 'flagship' : fleets[p.id][i % 8], at, chart.terrain.slice())),
+          ...land.map((at, i) => addUnit(w, p.id, (['swordsman', 'archer', 'spearman', 'worker'] as const)[i % 4], at, chart.terrain.slice())),
+        ];
+      });
+      for (const p of w.players) observe(w, p.belief!);
+      // Laivastot purjehtivat toistensa satamiin ja taistelevat matkalla; maajoukot pysyvät saarillaan.
+      for (const p of w.players) for (const u of armies[p.id]) {
+        const foe = w.players[1 - p.id], h = harbours[foe.id];
+        const ship = isShip(u.kind);
+        const at = ship ? { x: h.x + 1.5, y: h.y + 1.5 } : { x: foe.base.x, y: foe.base.y };
+        u.stance = ship ? 'fireAtWill' : 'dontAttack';
+        u.active = { seq: 1, kind: ship ? 'attack' : 'move', points: [at], leg: 0, strength: 1, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
+      }
+      const go = (): void => { stepScenario(s); for (const p of w.players) buildView(w, p.belief!); };
+      for (let i = 0; i < 60; i++) go();
+      const t = performance.now();
+      for (let i = 0; i < 200; i++) go();
+      expect(w.climate.iceActive).toBe(true);
+      const afloat = w.units.filter((u) => isShip(u.kind)).length;
+      expect(afloat).toBeLessThan(80); // taistelu on käynnissä
+      expect(afloat).toBeGreaterThan(20);
+      return (performance.now() - t) / 200;
+    };
+    let best = measure();
+    for (let k = 0; k < 2 && best > 8; k++) best = Math.min(best, measure());
+    expect(best).toBeLessThan(8);
+  }, 180_000);
 });

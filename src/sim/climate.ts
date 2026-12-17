@@ -168,8 +168,8 @@ export const unitSight = (w: World, kind: UnitKind): number => STATS[kind].sight
 /** Rakennuksen tehokas valosäde huomioiden yön ja syksyn sumun. */
 export const buildingLight = (w: World, kind: BuildingKind): number => BUILDINGS[kind].light * w.climate.lightMul;
 
-/** Komentajan tehokas käskyalue (vain yö vaikuttaa, ei sumu). */
-export const commandRadius = (w: World, kind: 'commander' | 'minicommander'): number =>
+/** Komentajan tehokas käskyalue (vain yö vaikuttaa, ei sumu). Minikomentajalla ja lippulaivalla on sama alue. */
+export const commandRadius = (w: World, kind: UnitKind): number =>
   (kind === 'commander' ? COMMAND_RADIUS : MINI_RADIUS) * w.climate.commandMul;
 
 /** Onko vakooja yösuojassa (täysin näkymätön vihollisille). */
@@ -196,9 +196,12 @@ export function mudForWay(w: World, way: Way): Uint8Array | null {
 }
 
 /** Yksikön tehokas etenemisnopeus ruutuina askeleessa (huomioi kevään mudan). */
-export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean }): number {
+export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean; iceSlow?: number }): number {
   const base = speedOf(u);
-  if (isShip(u.kind)) { // laiva kulkee jäässä puolella nopeudella (jään rikkominen tulee myöhemmin)
+  if (isShip(u.kind)) {
+    // Jäätä rikkova laiva kulkee puolella nopeudella (naval.ts, Unit.iceSlow). Sukellusvene sukeltaa jään alta täydellä nopeudella.
+    if (u.kind === 'submarine') return base;
+    if ((u.iceSlow ?? 0) > w.tick) return base * SHIP_ICE_SPEED;
     const N = w.mapSize, tx = Math.floor(u.x), ty = Math.floor(u.y);
     return inMap(tx, ty, N) && w.ground[0][idx(tx, ty, N)] === T.ICE ? base * SHIP_ICE_SPEED : base;
   }

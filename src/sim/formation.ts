@@ -2,6 +2,7 @@
 import { openTo, slotsAround } from './path';
 import { MAP_SIZE, T, idx, inMap, mapSizeOf, type UnitKind, type Vec } from './types';
 import { flies } from './units';
+import { isShip } from './data';
 import { dist, vec } from './world';
 
 export interface FormationUnit { id: number; kind: UnitKind; x: number; y: number }
@@ -10,6 +11,7 @@ export interface FormationResult { points: Vec[]; slots: Map<number, Vec>; dest:
 const MIN_SPACING = 1.05;  // vähimmäisväli saman rivin yksiköiden välillä ruutuina
 const ROW_GAP = 1.25;      // rivien väli syvyyssuunnassa ruutuina
 const MIN_SEPARATION = 0.78;
+const SHIP_SEPARATION = 1.8; // laivat ovat isompia: sama väli kuin shipSlots-paikoilla (orders.ts)
 const SNAP_RADIUS = 12;
 const SIMPLIFY_EPS = 0.18; // Ramer-Douglas-Peucker -tarkkuus ruutuina
 const MAX_CURVE_POINTS = 48;
@@ -212,30 +214,32 @@ export function formationTargets(
         if (flies(u.kind)) {
           slots.set(u.id, ideal);
         } else {
-          slots.set(u.id, snapWalker(ideal, chart, N, taken, takenTiles, from));
+          slots.set(u.id, snapWalker(ideal, chart, N, taken, takenTiles, from, isShip(u.kind) ? 'sail' : 'walk'));
         }
       }
       depth++;
     }
   }
 
-  const walkers = group.some((u) => !flies(u.kind));
-  const dest = walkers ? (slotsAround(chart, mid, 1, from)[0] ?? mid) : mid;
+  const walkers = group.some((u) => !flies(u.kind) && !isShip(u.kind)), fleet = !walkers && group.some((u) => isShip(u.kind));
+  const dest = walkers || fleet ? (slotsAround(chart, mid, 1, from, false, fleet ? 'sail' : 'walk')[0] ?? mid) : mid;
   return { points: [dest], slots, dest };
 }
 
-/** Siirtää maayksikön kohdepisteen lähimpään vapaaseen kuljettavaan ruutuun, jos se osuu esteeseen tai toisen päälle. */
-function snapWalker(ideal: Vec, chart: Uint8Array, N: number, taken: Vec[], takenTiles: Set<number>, from: Vec): Vec {
+/** Siirtää maayksikön kohdepisteen lähimpään vapaaseen kuljettavaan ruutuun, jos se osuu esteeseen tai toisen päälle.
+ *  Laiva (way 'sail') siirretään samoin lähimpään veteen, väljemmin. */
+function snapWalker(ideal: Vec, chart: Uint8Array, N: number, taken: Vec[], takenTiles: Set<number>, from: Vec, way: 'walk' | 'sail' = 'walk'): Vec {
+  const sep = way === 'sail' ? SHIP_SEPARATION : MIN_SEPARATION;
   const tileOpen = (x: number, y: number): boolean => {
     if (!inMap(x, y, N)) return false;
     const v = chart[idx(x, y, N)]!;
-    return openTo('walk', v) && v !== T.GATE;
+    return openTo(way, v) && v !== T.GATE;
   };
   const clearOfOthers = (p: Vec): boolean => {
     for (let i = 0; i < taken.length; i++) {
       const o = taken[i]!;
       const dx = p.x - o.x, dy = p.y - o.y;
-      if (dx * dx + dy * dy < MIN_SEPARATION * MIN_SEPARATION) return false;
+      if (dx * dx + dy * dy < sep * sep) return false;
     }
     return true;
   };
@@ -282,7 +286,7 @@ function snapWalker(ideal: Vec, chart: Uint8Array, N: number, taken: Vec[], take
     }
   }
 
-  const fallback = slotsAround(chart, ideal, 1, from)[0] ?? ideal;
+  const fallback = slotsAround(chart, ideal, 1, from, false, way)[0] ?? ideal;
   taken.push(fallback);
   takenTiles.add(idx(Math.floor(fallback.x), Math.floor(fallback.y), N));
   return fallback;

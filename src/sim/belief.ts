@@ -12,7 +12,7 @@ import { guiseOf, stateSeen } from './magic';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, startCourier } from './messengers';
 import { halt } from './movement';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, type Way } from './path';
-import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, tilesOf, workRound } from './places';
+import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, rectDist, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
@@ -193,7 +193,7 @@ function findPrimaryContact(w: World, b: Belief): void {
   const allyAreas: { x: number; y: number; r: number }[] = [];
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (u.dead || (u.kind !== 'commander' && u.kind !== 'minicommander')) continue;
+    if (u.dead || !isChief(u.kind)) continue;
     if (u.owner === me) {
       b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: commandRadius(w, u.kind) });
     } else if (linkedAllies.has(u.owner)) {
@@ -967,11 +967,11 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
 
 const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona. */
+/** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona, sukellusvene vain oman telakan luona. */
 function collectSketches(w: World, b: Belief): void {
   for (const u of w.units) {
     if (!mine(b, u) || !u.sketch) continue;
-    if (!atMain(w, u)) { b.away.add(u.id); continue; }
+    if (!(u.kind === 'submarine' ? atYard(w, u) : atMain(w, u))) { b.away.add(u.id); continue; }
     if (u.thrall) continue;
     const back = b.away.has(u.id);
     if (!back && (w.tick + u.id) % MERGE_EVERY !== 0) continue;
@@ -1078,7 +1078,7 @@ function seeEnemies(w: World, b: Belief): void {
   const breaks = w.climate.iceBreaks;
   for (let i = 0; i < breaks.length; i++) {
     const br = breaks[i]!;
-    if (!outside(br.x, br.y, 0) && lit(br)) b.iceBreaks.push({ x: br.x, y: br.y, drowned: br.drowned });
+    if (!outside(br.x, br.y, 0) && lit(br)) b.iceBreaks.push({ x: br.x, y: br.y, drowned: br.drowned, ...(br.lead ? { lead: true as const } : {}) });
   }
   // Lyönti näytetään vain, kun sen molemmat päät ovat valossa: muuten nuoli paljastaisi ampujan. Ammuksen osumassa from ei ole ampuja.
   b.hits = w.hits.filter((h) => (h.z !== undefined || lit(h.from)) && lit(h.to) && (!h.seenBy || h.seenBy[team])).map(hitView);
@@ -1118,7 +1118,7 @@ function seeAllies(w: World, b: Belief): void {
     b.allyUnits.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction,
-      ...(u.rowing ? { rowing: true as const } : {}),
+      ...(u.rowing ? { rowing: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}),
     });
   }
   for (const o of w.buildings) {

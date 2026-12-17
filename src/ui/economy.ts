@@ -75,11 +75,11 @@ const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = localizedRecord(
 const LIMITS: Partial<Record<ProductKind, string>> = localizedRecord(
   {
     minicommander: 'One per main building', cannonTower: 'Upgrade already in progress', rocketTower: 'Upgrade already in progress', fortress: 'Upgrade already in progress', castle: 'Upgrade already in progress',
-    decoy: `At most ${DECOY_MAX} decoys allowed`,
+    decoy: `At most ${DECOY_MAX} decoys allowed`, flagship: 'One per player',
   },
   {
     minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', rocketTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
-    decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`,
+    decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`, flagship: 'Yksi pelaajaa kohti',
   },
 );
 

@@ -29,7 +29,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   wall: { size: 1, cost: { gold: 5, wood: 10 }, seconds: 6, hp: 500, food: 0, light: 0, makes: [] },
   gate: { size: 1, cost: { gold: 20, wood: 30 }, seconds: 10, hp: 450, food: 0, light: 0, makes: [], requires: ['fortress'] },
   // Telakka rakennetaan maalle niin, että yksi sivu on kokonaan merta vasten (canPlaceOn). Laivat lähtevät siltä sivulta.
-  shipyard: { size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, food: 0, light: 7, makes: ['transportShip'], requires: ['fortress'], maps: ['archipelago'] },
+  shipyard: { size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, food: 0, light: 7, makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'], requires: ['fortress'], maps: ['archipelago'] },
 };
 /** Voiko rakennusta rakentaa tällä karttatyypillä (telakka vain Saaristossa). */
 export const buildingAllowed = (kind: BuildingKind, map: MapKind): boolean => BUILDINGS[kind].maps?.includes(map) ?? true;
@@ -51,7 +51,14 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   fighter: { cost: { gold: 150, wood: 80 }, food: 3, seconds: 24 },
   bomber: { cost: { gold: 260, wood: 180 }, food: 4, seconds: 40 },
   airTransport: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 30 },
+  // Laivat (SAARISTO_JA_ILMASOTA.md, luku 6). Tulilaiva ja sukellusvene ovat factionin omia, joten niiden arvot ovat valmiita.
   transportShip: { cost: { gold: 120, wood: 140 }, food: 2, seconds: 25 },
+  fighterShip: { cost: { gold: 140, wood: 110 }, food: 3, seconds: 24 },
+  antiAirShip: { cost: { gold: 170, wood: 120 }, food: 3, seconds: 28 },
+  battleship: { cost: { gold: 420, wood: 320 }, food: 7, seconds: 60 },
+  flagship: { cost: { gold: 600, wood: 450 }, food: 8, seconds: 80 },
+  fireShip: { cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute' },
+  submarine: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble' },
   spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: ['blacksmith'], faction: 'noble' },
   mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: ['lumberMill'], faction: 'noble' },
 };
@@ -135,7 +142,9 @@ export const ICE_RIM = 3;            // talvella saaren ympärille jäätyvän r
 export const ICE_RIM_REACH2 = ICE_RIM * ICE_RIM + 1;
 export const QUEUE_MAX = 99;
 export const FOOD_MAX = 150;
-export const DECOY_MAX = 12;
+/** Joukkojen enimmäismäärät pelaajaa kohti. Minikomentajien määrä riippuu päärakennuksista (buildings.ts). */
+export const UNIT_LIMITS: Partial<Record<UnitKind, number>> = { decoy: 12, flagship: 1 };
+export const DECOY_MAX = UNIT_LIMITS.decoy!;
 export const MANA = { max: 100, start: 50, perSecond: 0.5, fountain: 2.5, fountainRadius: 6 };
 /** Loitsujen hinnat, kantama ruutuina ja kesto sekunteina. cheap = scoutti tai lähetti. */
 export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range: number; seconds: number; cheapSeconds: number }> = {
@@ -151,8 +160,16 @@ export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 20 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15 };
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 /** Laivat: kulkevat vain vedessä ja jäässä (kulkutapa 'sail'), ovat merellä (kerros 'sea') ja lasketaan koneiksi. Uudet laivat lisätään tähän. */
-export const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip']);
+export const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine']);
 export const isShip = (k: UnitKind): boolean => SHIPS.has(k);
+/** Isot laivat: ilmatorjuntalaivan vahinko niihin on heikko (× 0,4). Muut laivat ja soutuveneet ovat pieniä. */
+export const BIG_SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'battleship', 'flagship']);
+/** Lippulaiva: oma käskyalue (sama kuin minikomentajalla, MINI_RADIUS) ja vahinkobonus omille laivoille auran sisällä. */
+export const FLAGSHIP = { aura: 6, damage: 1.1 } as const;
+/** Tulilaiva räjähtää kerran: vahinko ja säde ruutuina. Räjähdys satuttaa myös omia. Upotettu tulilaiva ei räjähdä. */
+export const FIRE_SHIP = { damage: 130, radius: 2, reach: 1.8 } as const;
+/** Sukellusvene näkyy viholliselle ja siihen voi osua vain, kun se on enintään näin monen ruudun päässä maasta. */
+export const SUB_SHORE = 2;
 /** Koneet eivät parane itsestään: työläiset korjaavat ne (laivat rannasta käsin). */
 export const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole', 'fighter', 'bomber', 'airTransport', ...SHIPS]);
 /** Lentävät joukot: leijuvat rajatta, kulkevat kaiken yli ja niihin osuvat vain ilmaan ampuvat aseet. */
@@ -163,7 +180,7 @@ export const ROWERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['messenger', 'sc
 export const canRow = (k: UnitKind): boolean => ROWERS.has(k);
 /** Soutuveneen nopeus ruutuina sekunnissa. Vene on joukon oma: sen kestopisteet ovat joukon omat. */
 export const ROW_SPEED = 1.8;
-/** Laivan nopeuskerroin jäässä (jään rikkominen tulee myöhemmin). */
+/** Laivan nopeuskerroin jäässä. Laiva rikkoo jään (railo), paitsi sukellusvene, joka sukeltaa jään alta täydellä nopeudella. */
 export const SHIP_ICE_SPEED = 0.5;
 
 /** Koneen täyden korjauksen hinta ja kesto sekunteina (sama kaava kuin rakennuksissa). */
@@ -174,7 +191,7 @@ export function machineRepairValue(kind: UnitKind, faction: Faction): { cost: Co
 }
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
 /** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
-export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4, bomber: 1.4 };
+export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4, bomber: 1.4, battleship: 1.2 };
 
 // ---- Kuljetukset (src/sim/transport.ts) ----
 /** Kuljetusten paikkamäärät. */

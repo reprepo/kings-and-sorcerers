@@ -64,6 +64,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (g.lost) item.lost = true;
     if (g.aboard) item.aboard = g.aboard;
     if (g.rowing) item.rowing = true;
+    if (g.kind === 'submarine' && g.live && w.byId.get(g.id)?.dived) item.submerged = true;
     if (g.cargo.length > 0) item.cargo = g.cargo.slice();
     const wantRepeat = repeatAsked?.get(g.id);
     if (wantRepeat !== undefined && wantRepeat !== g.repeat) item.pendingRepeat = wantRepeat;
@@ -263,7 +264,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
         ...(u.courier || u.meetChiefId ? { busy: true } : {}),
         ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}),
-        ...(u.rowing ? { rowing: true as const } : {}),
+        ...(u.rowing ? { rowing: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}),
       });
     } else if (!u.burrowed && !u.aboard) {
       enemies.push({
@@ -299,7 +300,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     snowMarks: w.climate.snowMarks.slice(),
     mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
     mudVersion: w.climate.mudVersion,
-    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned }) => ({ x, y, drowned })),
+    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
   };
 }
 
@@ -365,7 +366,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     snowMarks: w.climate.snowMarks.slice(),
     mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
     mudVersion: w.climate.mudVersion,
-    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned }) => ({ x, y, drowned })),
+    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
     ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,
     spectateMode: 'omniscient', spectateTarget: null, players,
   };

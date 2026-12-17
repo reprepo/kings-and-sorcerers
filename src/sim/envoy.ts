@@ -57,7 +57,7 @@ function hidingPlace(w: World, main: Building, towards: Vec): Vec {
   const N = w.mapSize, { owner, team } = main, ground = w.ground[team];
   const lights: { p: Vec; r: number }[] = w.buildings.filter((b) => b.owner === owner && b.done).map((b) => ({ p: centreOf(b), r: BUILDINGS[b.kind].light }));
   for (const u of w.units) if (u.owner === owner) lights.push({ p: u, r: STATS[u.kind].sight });
-  const foes = w.units.filter((u) => u.team !== team);
+  const foes = w.units.filter((u) => u.team !== team && !u.dived);
   const start = tileOf(slotsAround(ground, centreOf(main), 1)[0], N);
   const steps = new Map<number, number>([[start, 0]]);
   let best = centreOfTile(start, N), bestScore = Infinity;

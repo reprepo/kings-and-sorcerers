@@ -1,5 +1,5 @@
 // Rakennukset: työmaan aloitus, valmistuminen, tuhoutuminen ja joukkojen kouluttaminen.
-import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from './data';
+import { BUILDINGS, buildingAllowed, UNIT_LIMITS, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from './data';
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
@@ -282,7 +282,8 @@ export function canQueue(w: World, owner: PlayerId, buildingId: number, kind: Pr
   if (offer === 'notPossible') return offer;
   if (offer !== 'limit' && firstMissing(w, owner, offer.requires)) return 'requires';
   if (offer === 'limit') return offer;
-  if (kind === 'decoy' && countOf(w, owner, kind) >= DECOY_MAX) return 'limit';
+  const most = UNIT_LIMITS[kind as UnitKind];
+  if (most !== undefined && countOf(w, owner, kind as UnitKind) >= most) return 'limit';
   if (kind === 'minicommander') {
     if (countOf(w, owner, kind) >= w.buildings.filter((o) => o.owner === owner && o.done && isMain(o.kind)).length) return 'limit';
   }
@@ -460,7 +461,8 @@ function payQueued(w: World, b: Building, q: Product, used: number): 'paid' | 'w
   const p = w.players[b.owner];
   const offer = offerOf(w, b, q.kind, q);
   if (typeof offer === 'string' || firstMissing(w, b.owner, offer.requires)) return 'drop';
-  if (q.kind === 'decoy' && countOf(w, b.owner, q.kind, true) >= DECOY_MAX) return 'drop';
+  const most = UNIT_LIMITS[q.kind as UnitKind];
+  if (most !== undefined && countOf(w, b.owner, q.kind as UnitKind, true) >= most) return 'drop';
   if (q.kind === 'minicommander' && countOf(w, b.owner, q.kind, true) >= w.buildings.filter((o) => o.owner === b.owner && o.done && isMain(o.kind)).length) return 'drop';
   if (p.gold < offer.cost.gold || p.wood < offer.cost.wood) return 'wait';
   if (offer.food > 0 && used + offer.food > foodCap(w, b.owner)) return 'wait';

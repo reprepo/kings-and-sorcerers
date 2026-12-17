@@ -87,7 +87,9 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'giant' | 'flyingWagon'  // vain Brute
   | 'spy' | 'mole'           // vain Noble
   | 'fighter' | 'bomber' | 'airTransport' // Air complexin ilmajoukot
-  | 'transportShip';         // Shipyardin laivat (vain Saaristossa)
+  | 'transportShip' | 'fighterShip' | 'antiAirShip' | 'battleship' | 'flagship' // Shipyardin laivat (vain Saaristossa)
+  | 'fireShip'               // vain Brute
+  | 'submarine';             // vain Noble
 export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
@@ -206,6 +208,7 @@ export interface OwnView {
   aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka)
   cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
   rowing?: true;          // lähetti tai scout soutaa vedessä (kerros 'sea')
+  submerged?: true;       // sukellusvene on yli SUB_SHORE ruudun päässä rannasta: vihollinen ei näe eikä osu siihen
 }
 /** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää sorcererin taialla. */
 export interface ThrallView {
@@ -233,6 +236,7 @@ export interface AllyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
   rowing?: true;          // lähetti tai scout soutaa vedessä
+  submerged?: true;       // liittolaisen sukellusvene on sukelluksissa (vihollinen ei näe sitä)
 }
 /** Liittolaisen rakennus (näkyy aina liittolaiselle). */
 export interface AllyBuildingView {
@@ -259,8 +263,9 @@ export interface SnowMark {
   kind: SnowMarkKind;
   tick: number;
 }
-/** Näkyvissä rikkoutunut jäälaatta tällä askeleella (roiske- ja äänitehostetta varten). */
-export interface IceBreakView { x: number; y: number; drowned: number }
+/** Näkyvissä rikkoutunut jäälaatta tällä askeleella (roiske- ja äänitehostetta varten).
+ *  lead = laiva rikkoi jään (railo), muuten jää suli keväällä. drowned = montako hukkui. */
+export interface IceBreakView { x: number; y: number; drowned: number; lead?: true }
 /** Globaali ilmasto- ja vuorokaudenaikatila pelaajan näkymässä. */
 export interface ClimateView {
   seasons: boolean;
