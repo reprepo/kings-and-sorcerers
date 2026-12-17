@@ -1,19 +1,19 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CATAPULT_TREE_HITS } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS, isCarrier } from '../sim/data';
 import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
 import type { AreaAction } from './area';
 import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
-import { BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
+import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture } from './icons';
-import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
+import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, loadOf, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
 import { HIDDEN_TEXT } from './magic';
 import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent, UNIT_HELP } from './names';
-import { STANCE_UI, STRENGTH_UI } from './panel-text';
+import { cargoText, STANCE_UI, STRENGTH_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
 
 const STATE_NAMES: Record<Activity, string> = localizedRecord(
@@ -29,17 +29,17 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 /** Lajit, joista paneeli kertoo yhden rivin, kun ne ovat yksin valittuina. */
-const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'messenger', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole', 'decoy'];
+const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'messenger', 'spy', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'mole', 'decoy'];
 const MORE: Partial<Record<UnitKind, string>> = localizedRecord(
   { scout: ' The sketch is added to your map when the scout returns to your town hall.' },
   { scout: ' Piirros siirtyy kartallesi, kun tiedustelija palaa päärakennuksen luo.' },
 );
 
-export type Aim = null | 'move' | 'attack' | 'fight' | 'follow' | 'rally';
+export type Aim = null | 'move' | 'attack' | 'fight' | 'follow' | 'unload' | 'rally';
 
 export interface PanelActions extends BuildingActions, MagicActions {
   order(intent: Intent): void;
-  aim(mode: 'move' | 'attack' | 'fight' | 'follow'): void;
+  aim(mode: 'move' | 'attack' | 'fight' | 'follow' | 'unload'): void;
   selectSimilar(): void;
   strength(s: Strength): void;
   toggleFight(): void;
@@ -147,6 +147,8 @@ export class Panel {
   private strength = new Map<Strength, HTMLButtonElement>();
   private strengthHelp = h('p', { class: 'selitys' });
   private aims: Record<'move' | 'attack' | 'fight' | 'follow', HTMLButtonElement>;
+  private unload: HTMLButtonElement;
+  private cargo = h('p', { class: 'tila kyydissa' });
   private queryBtn: HTMLButtonElement;
   private gathers: HTMLButtonElement[];
   private assistRow: HTMLElement;
@@ -187,6 +189,11 @@ export class Panel {
       fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { toggle: true, key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
       follow: button(tr('Follow', 'Seuraa'), () => act.aim('follow'), { toggle: true, key: UNIT_KEYS.follow, help: tr('Then click a friendly or allied unit to follow. Right-clicking a friendly unit does this directly.', 'Klikkaa sitten omaa tai liittolaisen joukkoa, jota seurataan. Oikea klikkaus joukkoon tekee saman suoraan.') }),
     };
+    this.unload = button(tr('Unload', 'Pura'), () => act.aim('unload'), {
+      toggle: true, key: CARRIER_KEYS.unload,
+      help: tr('Then click the map: the transport goes there and sets everyone aboard down. Hold Shift to queue. To board, select units and right-click your transport.',
+        'Klikkaa sitten karttaa: kuljetus menee sinne ja laskee kaikki kyydissä olevat maahan. Shift lisää jonoon. Kyytiin: valitse joukot ja klikkaa omaa kuljetusta oikealla.'),
+    });
     const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: UNIT_KEYS.stop, help: tr('Stops the unit.', 'Joukko pysähtyy.') });
     const selectSimilar = button(tr('Select similar', 'Valitse samanlaiset'), () => act.selectSimilar(), {
       key: UNIT_KEYS.selectSimilar,
@@ -218,6 +225,7 @@ export class Panel {
     const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
       h('div', {}, this.aims.move, this.aims.attack, this.aims.fight, ...this.gathers),
       h('div', {}, this.aims.follow, stop, selectSimilar),
+      h('div', {}, this.unload),
       h('div', {}, this.home, this.repeat),
       h('div', {}, this.burrow),
       this.assistRow);
@@ -264,7 +272,7 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
+      commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
@@ -431,6 +439,11 @@ export class Panel {
     setAttr(this.repairBtn, 'aria-pressed', String(state.repairing || areaMode === 'repair'));
     this.repairBtn.classList.toggle('alue', areaMode === 'repair');
     show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden));
+    const carriers = units.filter((u) => isCarrier(u.kind) && !u.thrall);
+    show(this.unload.parentElement!, carriers.length > 0 && (!tut || tut.commands.move));
+    setAttr(this.unload, 'aria-pressed', String(aim === 'unload'));
+    show(this.cargo, carriers.length > 0);
+    if (carriers.length) setText(this.cargo, cargoText(carriers.map((c) => loadOf(c, state.own)), carriers.length));
     show(this.home, !tut || tut.commands.returnHome);
     setSwitch(this.home, this.homeState, s.returnHome);
     show(this.repeat, !tut || tut.commands.returnHome);

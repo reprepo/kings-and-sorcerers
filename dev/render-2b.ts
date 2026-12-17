@@ -3,7 +3,7 @@ import { BUILDINGS } from '../src/sim/data';
 import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZE;
-export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd'];
+export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd', 'air'];
 export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
@@ -13,7 +13,7 @@ export interface Kit {
   movers: { u: OwnView | EnemyView; path: (t: number) => Vec }[];
 }
 export interface Extra { after: ((t: number) => void) | null; hits: ((tick: number) => HitView[]) | null }
-const KINDS: UnitKind[] = ['commander', 'minicommander', 'worker', 'scout', 'messenger', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'spy', 'mole'];
+const KINDS: UnitKind[] = ['commander', 'minicommander', 'worker', 'scout', 'messenger', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'spy', 'mole', 'fighter', 'bomber', 'airTransport'];
 
 /** Muurikuvio merkkeinä: # muuri, G portti, S scout tower, A archer tower, C cannon tower (vasen yläruutu). */
 const PATTERN = [
@@ -46,10 +46,11 @@ export function newScene(scene: string, k: Kit): Extra {
   const place = (u: { x: number; y: number; px: number; py: number }, x: number, y: number): void => { u.x = u.px = x; u.y = u.py = y; };
 
   if (scene === 'units') { // rivit: oma, vihollinen, haamu, merkintä; viimeisessä M.O.L.E maan alla
-    grass(50, 60, 96, 92); known(50, 60, 96, 92);
+    grass(50, 60, N, 92); known(50, 60, N, 92);
     place(boss, 58, 63);
     KINDS.forEach((kind, i) => {
-      const x = 58 + i * 2.6 + (i > 8 ? (i - 8) * 0.9 : 0);
+      const x = i < 14 ? 58 + i * 2.6 + (i > 8 ? (i - 8) * 0.9 : 0) : 60 + (i - 14) * 5; // ilmajoukot omalla rivillään
+      if (i >= 14) { own(kind, x, 89); foe(kind, x + 17, 89); return; }
       if (kind !== 'commander') own(kind, x, 63, { hp: i % 3 ? 120 : 80 });
       foe(kind, x, 67.2, i % 3 ? 1 : 0.5);
       own(kind, x, 77.5, { live: false, seenAt: view.tick - (i % 3) * 0.3 * MARK_FADE_TICKS });
@@ -81,6 +82,31 @@ export function newScene(scene: string, k: Kit): Extra {
     foe('commander', 69, 71.5); foe('swordsman', 71, 71); foe('spearman', 72.5, 70.8); foe('giant', 75.5, 72);
     k.mark('archer', 55, 73, 0.1); k.mark('commander', 62, 73.2, 0.4);
     return { after: null, hits: null };
+  }
+
+  if (scene === 'air') { // air complex, rocket towerit ja ilmataistelu: luotivanat, ilotulitteet ja pommit
+    grass(50, 56, N, 92); known(50, 56, N, 92);
+    place(boss, 60, 80);
+    build('airComplex', 56, 70); build('airComplex', 62, 70, 0.5); build('rocketTower', 70, 76); build('archerTower', 74, 76, 1).queue.push({ kind: 'rocketTower', progress: 0.5 });
+    enemy('rocketTower', 86, 76, true, true); enemy('airComplex', 84, 68, true, true);
+    const fighter = own('fighter', 74, 72, { state: 'moving' }), bomber = own('bomber', 70, 84), ship = own('airTransport', 62, 86);
+    const foes = [foe('fighter', 80, 72), foe('bomber', 81, 79, 0.6), foe('airTransport', 78, 85)];
+    movers.push({ u: fighter, path: (t) => ({ x: 76 + Math.cos(t * 0.6) * 2.4, y: 72 + Math.sin(t * 0.6) * 1.4 }) });
+    movers.push({ u: foes[0], path: (t) => ({ x: 80 + Math.cos(t * 0.5 + 2) * 1.8, y: 71.5 + Math.sin(t * 0.5 + 2) * 1.2 }) });
+    void bomber; void ship;
+    const at = (u: { x: number; y: number }): Vec => ({ x: u.x, y: u.y });
+    return {
+      after: null,
+      hits: (tick) => {
+        const out: HitView[] = [];
+        if (tick % 9 === 0) out.push({ kind: 'gun', from: at(fighter), to: at(foes[0]), splash: 0 });
+        if (tick % 13 === 4) out.push({ kind: 'gun', from: at(foes[0]), to: at(fighter), splash: 0 });
+        if (tick % 44 === 6) out.push({ kind: 'rocket', from: { x: 71, y: 77 }, to: at(foes[1 + ((tick / 44) | 0) % 2]), splash: 1.8 });
+        if (tick % 52 === 30) out.push({ kind: 'rocket', from: { x: 87, y: 77 }, to: at(fighter), splash: 1.8 });
+        if (tick % 60 === 20) out.push({ kind: 'bomb', from: at(bomber), to: { x: 71, y: 86 }, splash: 1.4 });
+        return out;
+      },
+    };
   }
 
   // ---- Piiritys ja kuormitus ----

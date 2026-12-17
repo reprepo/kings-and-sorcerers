@@ -1,5 +1,6 @@
 // Pelimaailman ääniseuraaja: vertailee peräkkäisiä GameView-näkymiä ja laukaisee
 // taistelu-, liike-, rakennus-, koulutus-, loitsu- ja ilmoitusäänet.
+import { AIRCRAFT } from '../sim/data';
 import { TPS, type BuildingKind, type GameView, type HitView, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import type { PlayOptions, SfxName } from './sfx';
 import { spatialize, type CameraView } from './spatial';
@@ -19,6 +20,8 @@ const HIT_SFX: Record<HitView['kind'], SfxName> = {
   heal: 'spellHeal',
   fireball: 'fireball',
   bolt: 'energyBolt',
+  gun: 'gun',
+  rocket: 'rocket',
 };
 
 const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'minicommander']);
@@ -42,6 +45,7 @@ interface PrevOwn {
   hidden: OwnView['hidden'];
   thrall: boolean;
   busy: boolean;
+  cargo: number;   // kuljetuksen kyydissä olevien määrä
 }
 
 interface PrevEnemy {
@@ -132,7 +136,7 @@ export class WorldAudioTracker {
       : [...view.hits].sort((a, b) =>
           Math.hypot(a.to.x - cam.x, a.to.y - cam.y) - Math.hypot(b.to.x - cam.x, b.to.y - cam.y)).slice(0, 6);
     for (const h of hits) {
-      const pos = h.kind === 'arrow' || h.kind === 'bolt' ? { x: (h.from.x + h.to.x) / 2, y: (h.from.y + h.to.y) / 2 } : h.to;
+      const pos = h.kind === 'arrow' || h.kind === 'bolt' || h.kind === 'gun' ? { x: (h.from.x + h.to.x) / 2, y: (h.from.y + h.to.y) / 2 } : h.to;
       this.sink.playWorld(HIT_SFX[h.kind], pos, cam);
     }
   }
@@ -191,6 +195,9 @@ export class WorldAudioTracker {
       if (u.burrowed !== prev.burrowed) {
         this.sink.playWorld('burrow', u, cam);
       }
+      // Kuljetukseen nousu ja purku kuuluvat kuljetuksen kohdalta.
+      const cargo = u.cargo?.length ?? 0;
+      if (cargo !== prev.cargo && u.live) this.sink.playWorld(cargo > prev.cargo ? 'board' : 'unload', u, cam, { gain: 0.8 });
       if (u.hidden !== prev.hidden && u.hidden === 'cloak') {
         const passiveNightSpy = u.kind === 'spy' && Boolean(view.climate?.isNight);
         if (!passiveNightSpy) {
@@ -225,7 +232,7 @@ export class WorldAudioTracker {
       const pos = center(b);
       if (!prev) {
         this.sink.playWorld(b.progress >= 1 ? 'buildComplete' : 'buildStart', pos, cam);
-      } else if ((prev.progress < 1 && b.progress >= 1) || (prev.kind !== b.kind && b.kind === 'cannonTower')) {
+      } else if ((prev.progress < 1 && b.progress >= 1) || (prev.kind !== b.kind && (b.kind === 'cannonTower' || b.kind === 'rocketTower'))) {
         // Rakennuksen valmistuminen kuuluu aina selvästi, vaikka kamera olisi muualla.
         const mix = spatialize(pos, cam);
         if (mix.gain > 0.35) this.sink.playWorld('buildComplete', pos, cam);
@@ -341,7 +348,7 @@ export class WorldAudioTracker {
     let movers = 0;
 
     const consider = (kind: UnitKind, x: number, y: number, px: number, py: number, burrowed = false): void => {
-      if (kind === 'flyingWagon' || burrowed) return;
+      if (burrowed) return;
       if (Math.hypot(x - px, y - py) < 0.025) return;
       const mix = spatialize({ x, y }, cam);
       if (mix.gain < 0.25) return;
@@ -350,7 +357,7 @@ export class WorldAudioTracker {
     };
 
     for (const u of view.own) {
-      if (!u.live) continue;
+      if (!u.live || u.aboard) continue; // kyydissä oleva ei astele
       consider(u.kind, u.x, u.y, u.px, u.py, u.burrowed);
     }
     for (const e of view.enemies) {
@@ -360,7 +367,7 @@ export class WorldAudioTracker {
     if (!best) return;
     this.lastStepTick = view.tick;
     const picked = best as { kind: UnitKind; pos: Vec; gain: number };
-    const sfx: SfxName = picked.kind === 'giant' ? 'giantStep' : HOOF_KINDS.has(picked.kind) ? 'hoofStep' : 'marchStep';
+    const sfx: SfxName = AIRCRAFT.has(picked.kind) ? 'airHum' : picked.kind === 'giant' ? 'giantStep' : HOOF_KINDS.has(picked.kind) ? 'hoofStep' : 'marchStep';
     // Useampi joukko marssii hieman täyteläisemmin, mutta ääni pysyy aina hillittynä.
     const groupScale = Math.min(1.15, 0.72 + Math.min(movers, 6) * 0.07);
     this.sink.playWorld(sfx, picked.pos, cam, { gain: groupScale });
@@ -392,7 +399,7 @@ export class WorldAudioTracker {
     for (const u of view.own) {
       this.prevOwn.set(u.id, {
         id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, live: u.live,
-        burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null, busy: Boolean(u.busy),
+        burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null, busy: Boolean(u.busy), cargo: u.cargo?.length ?? 0,
       });
     }
     this.prevEnemies.clear();

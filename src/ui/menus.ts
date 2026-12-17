@@ -20,6 +20,7 @@ function steps(): readonly [what: string, how: string][] {
       ['Suojaa tukikohta', 'Tornit ampuvat itse. Muurin vedät hiirellä, ja portista pääsevät vain omat.'],
       ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Shift pohjassa käsky menee jonoon.'],
       ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, hyökkää, hakee tai korjaa sitä, mikä on hiiren kohdalla.'],
+      ['Lennä', 'Ilmakeskus kouluttaa hävittäjiä, pommittajia ja ilmakuljetuksia. Kyytiin: valitse joukot ja klikkaa omaa kuljetusta oikealla. Maihin: Pura (T) ja klikkaa karttaa. Ilotulitustorni ampuu vain lentäviä.'],
       ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai viestinviejän hallintaan ja väärentää sen kartan tai käskyn manalla.'],
       ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
     ]
@@ -29,6 +30,7 @@ function steps(): readonly [what: string, how: string][] {
       ['Defend your base', 'Towers shoot automatically. Drag with the mouse to build a wall; only your units can pass through gates.'],
       ['Give orders', 'Click an order in the bottom-left panel, then click the map. Hold Shift to queue orders.'],
       ['Right-click', 'The fastest way to give orders. Units move, attack, gather, or repair whatever is under the cursor.'],
+      ['Take to the air', 'The air complex trains fighters, bombers and air transports. To board, select units and right-click your transport; to unload, press Unload (T) and click the map. The rocket tower shoots only at flying units.'],
       ['Deceive', 'A sorcerer can mind-control an enemy scout or messenger and use mana to forge its map or order.'],
       ['Move the camera', 'Scroll to zoom. Drag with the middle button or move the mouse to the window edge.'],
     ];
@@ -48,6 +50,7 @@ function keys(): readonly [keys: string, what: string][] {
       ['Shift + R', 'toista: käskyjono tai koulutusjono kiertää loputtomasti'],
       ['I, V, Y, E', 'Mielenhallinta, näkymättömyys, parannus ja tulipallo'],
       ['B, G, R', 'M.O.L.E kaivaudu; hallittu yksikkö: väärennä, vapauta'],
+      ['T', 'kuljetus: pura kyydissä olevat (oikea klikkaus omaan kuljetukseen: nouse kyytiin)'],
       ['F1–F5', 'kuningas, komentajat, kaikki sotilaat, vapaa työläinen, vapaa tiedustelija'],
       ['Ctrl + 1–9', 'tallenna valinta ryhmään (korvaa vanhan)'],
       ['Shift + 1–9', 'lisää valinta ryhmään'],
@@ -72,6 +75,7 @@ function keys(): readonly [keys: string, what: string][] {
       ['Shift + R', 'repeat: order queue or training queue loops forever'],
       ['I, V, Y, E', 'Mind control, invisibility, heal, and fireball'],
       ['B, G, R', 'M.O.L.E burrow; controlled unit: forge, release'],
+      ['T', 'transport: unload passengers (right-click your transport to board)'],
       ['F1–F5', 'king, commanders, all soldiers, idle worker, idle scout'],
       ['Ctrl + 1–9', 'save selection to group (overwrites)'],
       ['Shift + 1–9', 'add selection to group'],

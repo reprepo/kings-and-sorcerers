@@ -10,6 +10,8 @@ export type SfxName =
   | 'magic'
   | 'fireball'
   | 'energyBolt'
+  | 'gun'
+  | 'rocket'
   | 'unitDeath'
   | 'buildingDestroy'
   // Valinta, käskyt ja liikkuminen
@@ -24,6 +26,9 @@ export type SfxName =
   | 'marchStep'
   | 'hoofStep'
   | 'giantStep'
+  | 'airHum'
+  | 'board'
+  | 'unload'
   // Talous ja rakentaminen
   | 'buildStart'
   | 'buildComplete'
@@ -316,6 +321,30 @@ export class SfxSynth {
         this.osc(ctx, dest, 'triangle', 440 * j, 220 * j, t, 0.22, 0.16, 0.01);
         break;
       }
+      case 'gun': {
+        const j = pitch * jitter(0.08);
+        // Hävittäjän pienet tykit: kolmen laukauksen nopea räiske
+        for (let i = 0; i < 3; i++) {
+          const dt = i * 0.07, k = j * (1 - i * 0.04);
+          this.noise(ctx, dest, false, 'bandpass', 2100 * k, 700 * k, 1.4, t + dt, 0.06, 0.3 - i * 0.05, 0.002);
+          this.osc(ctx, dest, 'square', 190 * k, 70 * k, t + dt, 0.045, 0.1, 0.002);
+        }
+        break;
+      }
+      case 'rocket': {
+        const j = pitch * jitter(0.1);
+        // Ilotulite: sihisevä nousu, kirkas pamahdus ja rätisevä kipinäsade
+        this.noise(ctx, dest, false, 'bandpass', 1800 * j, 5200 * j, 2.2, t, 0.42, 0.22, 0.03);
+        this.osc(ctx, dest, 'sine', 900 * j, 2600 * j, t, 0.4, 0.06, 0.05);
+        const pop = t + 0.42;
+        this.osc(ctx, dest, 'sine', 170 * j, 42 * j, pop, 0.32, 0.46, 0.002);
+        this.noise(ctx, dest, true, 'lowpass', 2400 * j, 300 * j, 0.9, pop, 0.36, 0.42, 0.002);
+        for (let i = 0; i < 7; i++) {
+          const dt = 0.06 + i * 0.045 + Math.random() * 0.03;
+          this.noise(ctx, dest, false, 'highpass', 4200 * j, 3000 * j, 1.2, pop + dt, 0.025, 0.16 * (1 - i * 0.1), 0.001);
+        }
+        break;
+      }
       case 'unitDeath': {
         const j = pitch * jitter(0.1);
         // Hiljainen kaatuminen: matala tömähdys + varusteiden kahina
@@ -417,6 +446,38 @@ export class SfxSynth {
         // Jätin syvä maan tärähdys
         this.osc(ctx, dest, 'sine', 82 * j, 34 * j, t, 0.22, 0.36, 0.006);
         this.noise(ctx, dest, true, 'lowpass', 280 * j, 95 * j, 1.0, t, 0.18, 0.24, 0.008);
+        break;
+      }
+
+      case 'airHum': {
+        const j = pitch * jitter(0.08);
+        // Lentävien siipien ja potkurin pehmeä surina, joka häipyy
+        const flt = ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(520 * j, t);
+        flt.Q.value = 1.6;
+        flt.connect(dest);
+        this.osc(ctx, flt, 'sawtooth', 96 * j, 104 * j, t, 0.42, 0.1, 0.12);
+        this.osc(ctx, flt, 'triangle', 48 * j, 52 * j, t, 0.42, 0.08, 0.12);
+        this.noise(ctx, dest, true, 'bandpass', 700 * j, 900 * j, 1.4, t, 0.4, 0.08, 0.14);
+        break;
+      }
+      case 'board': {
+        const j = pitch * jitter(0.06);
+        // Kyytiin: köysitikkaiden narahdus ja kaksi nousevaa askelta laudalle
+        this.noise(ctx, dest, true, 'bandpass', 900 * j, 1300 * j, 3.2, t, 0.1, 0.12, 0.01);
+        this.osc(ctx, dest, 'triangle', 220 * j, 262 * j, t + 0.02, 0.06, 0.13, 0.003);
+        this.osc(ctx, dest, 'triangle', 294 * j, 349 * j, t + 0.09, 0.07, 0.13, 0.003);
+        this.noise(ctx, dest, true, 'lowpass', 600 * j, 300 * j, 1.2, t + 0.09, 0.06, 0.1, 0.003);
+        break;
+      }
+      case 'unload': {
+        const j = pitch * jitter(0.06);
+        // Purku: luukun kolahdus ja laskeva köysi
+        this.osc(ctx, dest, 'triangle', 349 * j, 294 * j, t, 0.07, 0.13, 0.003);
+        this.osc(ctx, dest, 'triangle', 262 * j, 196 * j, t + 0.07, 0.08, 0.13, 0.003);
+        this.osc(ctx, dest, 'sine', 140 * j, 70 * j, t + 0.12, 0.1, 0.18, 0.003);
+        this.noise(ctx, dest, true, 'bandpass', 1300 * j, 700 * j, 2.6, t, 0.14, 0.1, 0.01);
         break;
       }
 
