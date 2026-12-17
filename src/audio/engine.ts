@@ -40,6 +40,11 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   airHum: { cooldown: 380, priority: 'low' },
   board: { cooldown: 80, priority: 'high' },
   unload: { cooldown: 80, priority: 'high' },
+  shipLaunch: { cooldown: 400, priority: 'high' },
+  shipSail: { cooldown: 520, priority: 'low' },
+  rowing: { cooldown: 360, priority: 'low' },
+  shipSink: { cooldown: 300, priority: 'high' },
+  harbourBell: { cooldown: 600, priority: 'high' },
   // Talous ja rakentaminen
   buildStart: { cooldown: 110, priority: 'normal' },
   buildComplete: { cooldown: 180, priority: 'high' },

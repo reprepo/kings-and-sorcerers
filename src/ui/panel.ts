@@ -1,7 +1,7 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, isCarrier } from '../sim/data';
-import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
+import type { BuildingKind, Faction, MapKind, MineView, OwnView, SpellKind, Stance, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
 import type { AreaAction } from './area';
@@ -29,10 +29,15 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 /** Lajit, joista paneeli kertoo yhden rivin, kun ne ovat yksin valittuina. */
-const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'messenger', 'spy', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'mole', 'decoy'];
+const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'messenger', 'spy', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'mole', 'decoy', 'transportShip'];
 const MORE: Partial<Record<UnitKind, string>> = localizedRecord(
   { scout: ' The sketch is added to your map when the scout returns to your town hall.' },
   { scout: ' Piirros siirtyy kartallesi, kun tiedustelija palaa päärakennuksen luo.' },
+);
+/** Saaristossa lähetti ja scout soutavat meren yli itse. */
+const ROWS: Partial<Record<UnitKind, string>> = localizedRecord(
+  { scout: ' Rows across the sea on its own.', messenger: ' Rows across the sea on its own.' },
+  { scout: ' Soutaa meren yli itse.', messenger: ' Soutaa meren yli itse.' },
 );
 
 export type Aim = null | 'move' | 'attack' | 'fight' | 'follow' | 'unload' | 'rally';
@@ -85,6 +90,7 @@ export interface PanelState {
   idleScouts: number;
   idleWorkers: number;
   tutorial?: TutorialPermissions | null;
+  mapKind?: MapKind; // puuttuu = 'classic'
 }
 
 const switchText = (s: Switch): string => {
@@ -389,7 +395,7 @@ export class Panel {
     show(this.queryBtn, !tut || tut.commands.query);
     const soloKind = s.kinds.length === 1 && !s.thralls.length ? s.kinds[0]!.kind : null;
     show(this.note, soloKind !== null && NOTED.includes(soloKind));
-    setText(this.note, soloKind ? UNIT_HELP[soloKind] + (MORE[soloKind] ?? '') : '');
+    setText(this.note, soloKind ? UNIT_HELP[soloKind] + (MORE[soloKind] ?? '') + (state.mapKind === 'archipelago' ? ROWS[soloKind] ?? '' : '') : '');
     show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
     if (state.upgrades) {
       setText(this.gear, fi
@@ -471,7 +477,7 @@ export class Panel {
 
   private updateBuild(state: PanelState): void {
     const tut = state.tutorial ?? null;
-    const rawOptions = buildOptions(state.units);
+    const rawOptions = buildOptions(state.units, state.mapKind);
     const options = tut ? rawOptions.filter((k) => tut.buildings.includes(k)) : rawOptions;
     show(this.buildBox, options.length > 0);
     if (!options.length) return;

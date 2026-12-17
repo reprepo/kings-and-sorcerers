@@ -1,12 +1,13 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { isMachine, SPELLS } from '../sim/data';
+import { canRow, isMachine, isShip, SPELLS } from '../sim/data';
 import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type UnitKind, type Vec } from '../sim/types';
 import { unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
 import type { LightField } from './light';
 import { hash } from './pen';
+import { CREW_LEVELS, WAKES } from './ships';
 import { SWINGS } from './troops';
 
 const MIN_PX = 25;          // yksikön pienin leveys ruudulla, kun kartta on kaukana
@@ -21,12 +22,18 @@ const TOP: Record<UnitKind, number> = {
   cavalry: 2.4, catapult: 2.05, giant: 2.95, flyingWagon: 3.4, spy: 1.45, mole: 1.95,
   sorcerer: 2.15, decoy: 1.55,
   fighter: 1.95, bomber: 2.6, airTransport: 3.75,
-  transportShip: 2.05, // väliaikaisesti kuten katapultti
-  fighterShip: 2.05, antiAirShip: 2.05, battleship: 2.05, flagship: 2.05, fireShip: 2.05, submarine: 2.05, // väliaikaisesti kuten kuljetuslaiva
+  transportShip: 2.35,
+  fighterShip: 2.35, antiAirShip: 2.35, battleship: 2.35, flagship: 2.35, fireShip: 2.35, submarine: 2.35, // väliaikaisesti kuten kuljetuslaiva
 };
+/** Soutuveneessä istuvan pään yläreuna. */
+const ROW_TOP = 1.15;
+/** Laivan keinunta: vartalon nousu ja kallistus sekä niiden tahti millisekunteina. */
+const SEA = { bob: 0.035, roll: 0.035, ms: 1300 };
+/** Uppoaminen ja veteen siirtymisen loiskahdus millisekunteina. */
+const SINK_MS = 1700, SPLASH_MS = 520;
 /** Bruten katapultti on korkea linko, Noblen matala. */
 const isSling = (kind: UnitKind, faction: Faction): boolean => kind === 'catapult' && faction === 'brute';
-const topOf = (kind: UnitKind, faction: Faction): number => (isSling(kind, faction) ? 2.55 : TOP[kind]);
+const topOf = (kind: UnitKind, faction: Faction, rowing = false): number => (rowing ? ROW_TOP : isSling(kind, faction) ? 2.55 : TOP[kind]);
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
 const DARK = 0x35175c; // hallinnan violetti
@@ -37,10 +44,13 @@ const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
   catapult: { ms: 45, hop: 0.03, sway: 0.012 }, mole: { ms: 34, hop: 0.03, sway: 0.01 }, flyingWagon: { ms: 420, hop: 0.1, sway: 0.03 },
   fighter: { ms: 240, hop: 0.07, sway: 0.035 }, bomber: { ms: 380, hop: 0.08, sway: 0.025 }, airTransport: { ms: 560, hop: 0.09, sway: 0.015 },
 };
-/** Hahmon keskikohta ruutuina paikan yläpuolella: tähän hiirellä osutaan. */
-export const bodyHeight = (kind: UnitKind, faction: Faction, mark = false): number => topOf(kind, faction) * 0.45 + (mark ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // merkintä on maassa
+/** Hahmon keskikohta ruutuina paikan yläpuolella: tähän hiirellä osutaan. Laivaan osuu myös rungosta. */
+export const bodyHeight = (kind: UnitKind, faction: Faction, mark = false): number =>
+  isShip(kind) ? topOf(kind, faction) * 0.3 : topOf(kind, faction) * 0.45 + (mark ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // merkintä on maassa
 /** Paljonko korkean hahmon osuma-alue jatkuu keskikohdasta ylös ja alas ruutuina. */
-export const bodyReach = (kind: UnitKind, faction: Faction): number => Math.max(0, topOf(kind, faction) * 0.5 - 0.95);
+export const bodyReach = (kind: UnitKind, faction: Faction): number => (isShip(kind) ? topOf(kind, faction) * 0.32 : Math.max(0, topOf(kind, faction) * 0.5 - 0.95));
+/** Kyydissä olevien määrästä laivan kannella näkyvä taso 0..CREW_LEVELS. */
+export const crewLevel = (aboard: number): number => (aboard <= 0 ? 0 : Math.min(CREW_LEVELS, 1 + Math.floor((aboard - 1) / 3.4)));
 
 /** Lingon heitto millisekunteina: varsi singahtaa ylös, jää hetkeksi keinumaan ja vinssataan takaisin alas. */
 const SWING_UP = 120, SWING_REST = 330, SWING_BACK = 1500, SLING_TIP = 2.75;
@@ -81,6 +91,13 @@ export class Figure {
   private sign: Sprite | null = null;   // vakoojan naamio
   private aura: Sprite | null = null;   // näkymättömän reunus
   private grip: { ring: Sprite; mark: Sprite; arc: Graphics; key: number } | null = null; // hallittu yksikkö
+  private ripple: Sprite | null = null; // vesirengas laivan ja veneen alla
+  private wake: Sprite | null = null;   // vana laivan perässä
+  private rowing: boolean | null = null;
+  private splash = -1e9;                // hetki, jolloin joukko siirtyi veneeseen tai maihin
+  private sinkY: number | null = null;  // vartalon korkeus uppoamisen alkaessa
+  private rippleX = 0;                  // vesirenkaan leveyskerroin viimeksi
+  ship = false;
   private mimic: { box: Container; pic: Sprite; name: string } | null = null; // miltä valejoukko näyttää
   burrowed = false;
   lift = 0;                             // lentokorkeus ruutuina
@@ -97,6 +114,8 @@ export class Figure {
   target: Vec | null = null; // mitä työläinen hakkaa
   targetAt = -1e9;
   gone = 0;                 // hetki, jolloin yksikkö katosi näkyvistä
+  hp = 1;                   // viimeksi nähty kuntoprosentti (uppoava laiva)
+  sinks = false;            // katoaminen näytetään uppoamisena
 
   constructor(private art: Art, readonly id: number) {
     this.shadow = sprite(art, 'shadow');
@@ -114,15 +133,21 @@ export class Figure {
     selected?: boolean; hp?: number; badge?: 'question' | 'scroll' | 'stop' | ''; now: number; tilePx: number;
     work?: Job | null; job?: Job | null; carrying?: OwnView['carrying'];
     hidden?: OwnView['hidden']; grip?: number | null; // grip = hallinnan jäljellä oleva osuus 0..1
+    rowing?: boolean; crew?: number;                   // soutaa veneessä; laivan kannella näkyvä kuorma 0..CREW_LEVELS
   }): void {
-    const work = o.work ?? null, under = !!o.burrowed, gait = GAIT[o.kind] ?? WALK;
+    const live = o.look === 'own' || o.look === 'enemy';
+    const work = o.work ?? null, under = !!o.burrowed, gait = GAIT[o.kind] ?? WALK, ship = isShip(o.kind), rowing = !!o.rowing && canRow(o.kind), wet = ship || rowing;
+    this.ship = ship;
+    if (this.rowing !== null && this.rowing !== rowing) this.splash = o.now;
+    this.rowing = rowing;
     this.burrowed = under;
     this.lift = o.look === 'mark' ? 0 : ALTITUDE[o.kind] ?? 0;
-    const live = o.look === 'own' || o.look === 'enemy';
     this.sling = isSling(o.kind, o.faction);
     const swing = this.sling && live ? swingPose(o.now - this.lunge.born) : null;
     const name: ArtName = swing !== null ? `unit.catapult.brute.swing.${swing}.${o.look === 'enemy' ? 'enemy' : 'own'}` : under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
-      : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}` : unitArt(o.kind, o.faction, o.look);
+      : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}`
+      : rowing ? `unit.${o.kind as 'scout' | 'messenger'}.${o.faction}.row${live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004 && Math.floor(o.now / 380 + hash(this.id, 7) * 2) % 2 ? 1 : 0}.${o.look}`
+      : ship && o.look === 'own' && o.crew ? `unit.${o.kind as 'transportShip'}.${o.faction}.own.crew${o.crew}` : unitArt(o.kind, o.faction, o.look);
     if (name !== this.bodyName) {
       this.bodyName = name;
       const p = this.art.get(name);
@@ -143,10 +168,13 @@ export class Figure {
 
     // Kävelyn keinunta ja iskun nytkähdys
     let bx = 0, by = 0, rot = 0;
-    if (moving) {
+    if (wet && live) { // laiva ja vene keinuvat aalloilla, liikkeessä keula nousee hieman
+      const t = o.now / SEA.ms + hash(this.id, 3) * 6, k = rowing ? 1.6 : 1;
+      by = Math.sin(t * 2.1) * SEA.bob * k; rot = Math.sin(t) * SEA.roll * k - (moving ? 0.02 * this.face : 0);
+    } else if (moving) {
       const t = o.now / gait.ms + hash(this.id, 3) * 6, m = under ? 0.35 : 1;
       by = -Math.abs(Math.sin(t)) * gait.hop * m; rot = Math.sin(t) * gait.sway * m;
-    } else if (live) by = Math.sin(o.now / 620 + hash(this.id, 5) * 6) * 0.012;
+    } else if (live && !wet) by = Math.sin(o.now / 620 + hash(this.id, 5) * 6) * 0.012;
     if (this.lift) by = -this.lift + Math.sin(o.now / 700 + hash(this.id, 5) * 6) * 0.09;
     const l = (o.now - this.lunge.born) / LUNGE_MS;
     if (l >= 0 && l < 1) {
@@ -179,7 +207,7 @@ export class Figure {
     if (this.load) this.load.visible = !!o.carrying;
 
     const scale = (this.w * U) / this.body.texture.width;
-    const squash = moving || work ? 0 : live ? Math.sin(o.now / 620 + hash(this.id, 5) * 6) * 0.012 : 0;
+    const squash = moving || work || wet ? 0 : live ? Math.sin(o.now / 620 + hash(this.id, 5) * 6) * 0.012 : 0;
     this.body.position.set(bx * U, by * U);
     this.body.rotation = rot;
     this.body.scale.set(scale * this.face, scale * (1 + squash));
@@ -192,7 +220,8 @@ export class Figure {
     if (o.grip != null) this.hold(o.grip, topOf(o.kind, o.faction), o.now);
     if (this.grip) this.grip.ring.visible = this.grip.mark.visible = this.grip.arc.visible = o.grip != null;
 
-    this.shadow.visible = (live || this.lift > 0) && !under;
+    this.water(o.now, live, wet, ship, moving ? Math.hypot(o.dx, o.dy) : 0);
+    this.shadow.visible = (live || this.lift > 0) && !under && !wet;
     this.shadow.scale.set((this.w * 0.72 * U) / 64);
     this.shadow.alpha = (this.lift ? 0.85 : 1) * (o.hidden ? 0.5 : 1);
     const teamTint = o.color !== undefined ? PLAYER_COLORS[o.color % PLAYER_COLORS.length] : undefined;
@@ -204,7 +233,7 @@ export class Figure {
       this.ring.alpha = o.selected ? 1 : o.ally ? 0.7 : o.look === 'mark' ? 0.55 : 0.85;
     }
 
-    const top = (under ? -1.05 : -topOf(o.kind, o.faction)) - this.lift - 0.06;
+    const top = (under ? -1.05 : -topOf(o.kind, o.faction, rowing)) - this.lift - 0.06;
     const hp = o.hp ?? 1, bar = hp > 0 && (hp < 0.999 || !!o.selected);
     this.hpBack.visible = this.hpFill.visible = bar && o.look !== 'mark';
     if (bar) {
@@ -224,6 +253,52 @@ export class Figure {
       this.badge.position.set(Math.min(0.8, this.w * 0.36) * U, (top + 0.2 + Math.sin(o.now / 330) * 0.03) * U);
       this.badge.scale.set((0.66 * U) / this.badge.texture.width);
     }
+  }
+
+  /** Vesirengas laivan tai veneen alla, vana liikkuvan laivan perässä ja loiskahdus veteen siirryttäessä. */
+  private water(now: number, live: boolean, wet: boolean, ship: boolean, speed: number): void {
+    const splash = (now - this.splash) / SPLASH_MS, splashing = splash >= 0 && splash < 1;
+    if ((wet && live) || splashing) {
+      const r = this.ripple ??= this.under(), p = this.art.get('ripple'), size = ship ? this.w * 0.82 : 1.25;
+      r.texture = p.texture; r.anchor.set(p.ax, p.ay); r.visible = true;
+      const grow = splashing ? 1 + splash * 0.9 : 1 + 0.04 * Math.sin(now / 500 + this.id);
+      r.scale.set((size * U * grow) / p.texture.width, (size * U * grow * (ship ? 0.62 : 0.8)) / p.texture.width);
+      this.rippleX = r.scale.x;
+      r.position.set(0, -0.02 * U);
+      r.alpha = splashing ? 1 - splash : ship ? 0.85 : 0.7;
+    } else if (this.ripple) this.ripple.visible = false;
+    const going = ship && live && speed > 0.004;
+    if (going) {
+      const s = this.wake ??= this.under(), p = this.art.get(`wake.${Math.floor(now / 170 + this.id) % WAKES}`), k = (this.w * 0.7 * U) / p.texture.width;
+      s.texture = p.texture; s.anchor.set(p.ax, p.ay); s.visible = true;
+      s.position.set(-this.face * this.w * 0.3 * U, 0.02 * U);
+      s.scale.set(k * this.face, k * 0.8);
+      s.alpha = Math.min(1, speed * 12);
+    } else if (this.wake) this.wake.visible = false;
+  }
+
+  /** Laiva uppoaa: kallistuu, painuu veteen ja haalistuu. Palauttaa false, kun se on kadonnut. */
+  sink(now: number, since: number): boolean {
+    const t = (now - since) / SINK_MS;
+    if (t >= 1) return false;
+    this.sinkY ??= this.body.position.y;
+    this.body.rotation = -this.face * 0.5 * Math.min(1, t * 1.6);
+    this.body.position.y = this.sinkY + 0.5 * U * t * t;
+    this.body.alpha = 1 - t * t;
+    for (const s of [this.hpBack, this.hpFill, this.badge, this.ring, this.wake]) if (s) s.visible = false;
+    if (this.ripple) {
+      this.ripple.visible = true;
+      this.ripple.alpha = 1 - t;
+      const k = 1 + t * 0.8; this.ripple.scale.set(this.rippleX * k, this.rippleX * k * 0.62);
+    }
+    return true;
+  }
+
+  /** Uusi kuva kaiken muun alle (vesi). */
+  private under(): Sprite {
+    const s = new Sprite();
+    this.root.addChildAt(s, 0);
+    return s;
   }
 
   /** Omistajalle näkyvä merkki: tämä vakooja on naamioitunut. */
@@ -323,6 +398,15 @@ function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly Bui
   return best;
 }
 
+/** Onko kohta avovettä (jäällä kävellään). tiles puuttuu = ei tiedetä. */
+function isSeaTile(tiles: Uint8Array | undefined, x: number, y: number): boolean {
+  if (!tiles) return false;
+  const n = mapSizeOf(tiles), tx = Math.floor(x), ty = Math.floor(y);
+  if (tx < 0 || ty < 0 || tx >= n || ty >= n) return false;
+  const t = tiles[ty * n + tx];
+  return t === T.WATER;
+}
+
 /** Hallinnan jäljellä oleva osuus. Kesto riippuu siitä, onko yksikkö scout tai lähetti. */
 function gripLeft(u: OwnView, tick: number): number {
   const s = SPELLS.mindControl;
@@ -371,7 +455,7 @@ export class UnitLayer {
   frame(view: GameView, alpha: number, selected: ReadonlySet<number>, light: LightField, tiles: Uint8Array, tilePx: number, now: number, inView: InView): void {
     const keep = new Set<string>();
     for (const u of view.own) {
-      if (u.aboard) continue; // kyydissä oleva piirtyy vain kuljetuksena (väliaikainen ratkaisu)
+      if (u.aboard) continue; // kyydissä oleva näkyy kuljetuksen kannella
       const key = `o${u.id}`;
       keep.add(key);
       const known = this.figures.has(key), f = this.figure(key, u.id, !u.live ? this.ghosts : ALTITUDE[u.kind] ? this.air : this.live);
@@ -393,7 +477,9 @@ export class UnitLayer {
         alpha: u.live ? 1 : 0.97 - 0.27 * Math.min(1, age),
         selected: selected.has(u.id), hp: u.maxHp > 0 ? u.hp / u.maxHp : 1,
         badge: u.missing ? 'question' : u.awaiting ? 'scroll' : u.state === 'blocked' ? 'stop' : '',
+        rowing: !!u.rowing, crew: crewLevel(u.cargo?.length ?? 0),
       });
+      f.hp = u.maxHp > 0 ? u.hp / u.maxHp : 1; f.sinks = u.live && f.ship; // oma laiva katoaa vain uppoamalla
       if (u.kind === 'spy') f.disguise(!u.thrall); // hallitulla on samassa kohdassa hallinnan merkki
       if (u.kind === 'decoy') f.pretend(u.thrall ? null : u.looks, view.faction, u.kind);
     }
@@ -404,8 +490,9 @@ export class UnitLayer {
       if (this.seen(f, a, inView)) f.set({
         kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', ally: true, now, tilePx,
         x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha,
-        dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1,
+        dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1, rowing: !!a.rowing,
       });
+      f.hp = a.maxHp > 0 ? a.hp / a.maxHp : 1; f.sinks = f.ship && f.hp < 0.5;
     }
     for (const e of view.enemies) {
       const key = `e${e.id}`;
@@ -413,8 +500,9 @@ export class UnitLayer {
       const f = this.figure(key, e.id, ALTITUDE[e.kind] ? this.air : this.live);
       if (this.seen(f, e, inView)) f.set({
         kind: e.kind, faction: e.faction ?? view.enemyFaction, look: 'enemy', color: e.color, now, tilePx, x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha,
-        dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1,
+        dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1, rowing: !!e.rowing,
       });
+      f.hp = e.maxHp > 0 ? e.hp / e.maxHp : 1; f.sinks = f.ship && f.hp < 0.5; // pahasti vaurioitunut vihollislaiva upposi eikä purjehtinut pois
     }
     for (const m of view.chart.marks.values()) {
       // Valossa näkyy todellisuus, joten merkintä väistyy.
@@ -424,12 +512,17 @@ export class UnitLayer {
       keep.add(key);
       const f = this.figure(key, m.id, this.marks);
       if (!this.seen(f, m, inView)) continue;
-      f.set({ kind: m.kind, faction: m.faction ?? view.enemyFaction, look: 'mark', color: m.color, now, tilePx, x: m.x, y: m.y, dx: hash(m.id, 8) < 0.5 ? -1 : 1, dy: 0, alpha: (1 - 0.6 * Math.min(1, age)) * shown });
+      const wet = canRow(m.kind) && isSeaTile(view.chart.terrain, m.x, m.y); // vedessä nähty lähetti tai scout merkitään veneenä
+      f.set({ kind: m.kind, faction: m.faction ?? view.enemyFaction, look: 'mark', color: m.color, now, tilePx, x: m.x, y: m.y, dx: hash(m.id, 8) < 0.5 ? -1 : 1, dy: 0, alpha: (1 - 0.6 * Math.min(1, age)) * shown, rowing: wet });
       f.root.rotation = (hash(m.id, 9) - 0.5) * 0.16; // leimat eivät osu aivan suoraan
     }
     for (const [key, f] of this.figures) {
       if (keep.has(key)) continue;
       f.gone ||= now;
+      if (f.sinks && key[0] !== 'm') {
+        if (f.root.visible && f.sink(now, f.gone)) continue;
+        f.root.destroy({ children: true }); this.figures.delete(key); continue;
+      }
       const a = key[0] === 'm' ? 0 : 1 - (now - f.gone) / 260;
       if (a <= 0) { f.root.destroy({ children: true }); this.figures.delete(key); } else f.root.alpha = a;
     }
@@ -443,13 +536,13 @@ export class UnitLayer {
   }
 
   /** Ottelun jälkeen: kaikki todelliset yksiköt. */
-  reveal(units: RevealView['units'], factions: readonly [Faction, Faction], tilePx: number, now: number, inView: InView): void {
+  reveal(units: RevealView['units'], factions: readonly [Faction, Faction], tilePx: number, now: number, inView: InView, tiles?: Uint8Array): void {
     const keep = new Set<string>();
     units.forEach((u, i) => {
       const key = `r${i}`;
       keep.add(key);
       const f = this.figure(key, i, ALTITUDE[u.kind] ? this.air : this.live);
-      if (this.seen(f, u, inView)) f.set({ kind: u.kind, faction: u.faction ?? factions[u.team === 0 ? 0 : 1], look: u.team === 0 ? 'own' : 'enemy', color: u.color, x: u.x, y: u.y, dx: 0, dy: 0, alpha: 1, now, tilePx });
+      if (this.seen(f, u, inView)) f.set({ kind: u.kind, faction: u.faction ?? factions[u.team === 0 ? 0 : 1], look: u.team === 0 ? 'own' : 'enemy', color: u.color, x: u.x, y: u.y, dx: 0, dy: 0, alpha: 1, now, tilePx, rowing: canRow(u.kind) && isSeaTile(tiles, u.x, u.y) });
     });
     for (const [key, f] of this.figures) if (!keep.has(key)) { f.root.destroy({ children: true }); this.figures.delete(key); }
     this.effects.fly([], 1);

@@ -29,6 +29,12 @@ export type SfxName =
   | 'airHum'
   | 'board'
   | 'unload'
+  // Merellä
+  | 'shipLaunch'
+  | 'shipSail'
+  | 'rowing'
+  | 'shipSink'
+  | 'harbourBell'
   // Talous ja rakentaminen
   | 'buildStart'
   | 'buildComplete'
@@ -478,6 +484,56 @@ export class SfxSynth {
         this.osc(ctx, dest, 'triangle', 262 * j, 196 * j, t + 0.07, 0.08, 0.13, 0.003);
         this.osc(ctx, dest, 'sine', 140 * j, 70 * j, t + 0.12, 0.1, 0.18, 0.003);
         this.noise(ctx, dest, true, 'bandpass', 1300 * j, 700 * j, 2.6, t, 0.14, 0.1, 0.01);
+        break;
+      }
+
+      // ---- Merellä ----
+      case 'shipLaunch': {
+        const j = pitch * jitter(0.05);
+        // Vesillelasku: rungon narahdus luiskalla, iso loiskahdus ja laivan torvi
+        this.osc(ctx, dest, 'sawtooth', 92 * j, 70 * j, t, 0.3, 0.05, 0.06);
+        this.noise(ctx, dest, true, 'bandpass', 700 * j, 420 * j, 4, t, 0.28, 0.08, 0.05);
+        this.noise(ctx, dest, true, 'lowpass', 1800 * j, 260 * j, 0.7, t + 0.26, 0.6, 0.34, 0.01);
+        this.noise(ctx, dest, false, 'highpass', 2600 * j, 1500 * j, 0.7, t + 0.3, 0.35, 0.1, 0.01);
+        this.hornNote(ctx, dest, 196 * j, t + 0.5, 0.5, 0.15); // G3
+        this.hornNote(ctx, dest, 293.66 * j, t + 0.66, 0.6, 0.16); // D4
+        break;
+      }
+      case 'shipSail': {
+        const j = pitch * jitter(0.1);
+        // Purjehdus: aallon liplatus keulaa vasten ja köyden narahdus
+        this.noise(ctx, dest, true, 'lowpass', 520 * j, 900 * j, 0.8, t, 0.5, 0.11, 0.16);
+        this.noise(ctx, dest, true, 'bandpass', 1100 * j, 700 * j, 1.2, t + 0.12, 0.36, 0.06, 0.12);
+        this.osc(ctx, dest, 'sawtooth', 130 * j, 118 * j, t + 0.2, 0.12, 0.025, 0.03);
+        break;
+      }
+      case 'rowing': {
+        const j = pitch * jitter(0.1);
+        // Airon veto: pieni loiskahdus ja hankain kolahdus
+        this.noise(ctx, dest, true, 'bandpass', 1500 * j, 600 * j, 1.5, t, 0.16, 0.13, 0.01);
+        this.osc(ctx, dest, 'triangle', 240 * j, 200 * j, t + 0.12, 0.05, 0.06, 0.002);
+        this.noise(ctx, dest, true, 'lowpass', 800 * j, 300 * j, 1, t + 0.04, 0.2, 0.06, 0.02);
+        break;
+      }
+      case 'shipSink': {
+        const j = pitch * jitter(0.06);
+        // Uppoaminen: rungon ratina, pitkä kurlutus ja kupliva vesi
+        this.osc(ctx, dest, 'sawtooth', 110 * j, 45 * j, t, 0.7, 0.07, 0.05);
+        this.noise(ctx, dest, true, 'lowpass', 1200 * j, 140 * j, 0.8, t + 0.05, 1.1, 0.34, 0.02);
+        for (let i = 0; i < 6; i++) {
+          const dt = 0.25 + i * 0.13 + Math.random() * 0.05;
+          this.osc(ctx, dest, 'sine', (300 + Math.random() * 260) * j, (520 + Math.random() * 300) * j, t + dt, 0.06, 0.07 * (1 - i * 0.12), 0.004);
+        }
+        break;
+      }
+      case 'harbourBell': {
+        // Satamakello: kaksi kirkasta lyöntiä
+        for (const [dt, f] of [[0, 523.25], [0.32, 523.25]] as const) {
+          this.osc(ctx, dest, 'sine', f, f, t + dt, 1.1, 0.12, 0.002);
+          this.osc(ctx, dest, 'sine', f * 2.76, f * 2.76, t + dt, 0.5, 0.05, 0.002);
+          this.osc(ctx, dest, 'sine', f * 5.4, f * 5.4, t + dt, 0.22, 0.025, 0.002);
+        }
+        this.harpNote(ctx, dest, 392.0, t + 0.05, 0.5, 0.1);
         break;
       }
 

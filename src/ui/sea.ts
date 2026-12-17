@@ -1,0 +1,64 @@
+// Merelle lähtemisen puhdas käyttöliittymälogiikka: rannan etsiminen laivan kyytiin nousua ja maihinnousua varten. Ei DOMia.
+// Säännöt seuraavat simulaatiota (sim/transport.ts): laivaan noustaan ja siitä lasketaan maihin SHIP_REACH-etäisyydeltä.
+import { tr } from '../i18n';
+import { isShip } from '../sim/data';
+import { SHIP_REACH } from '../sim/transport';
+import { T, type Vec } from '../sim/types';
+
+/** Ruudun maasto pelaajan tietojen mukaan (T.UNKNOWN = ei tiedetä). */
+export type KnownAt = (x: number, y: number) => number;
+
+const isSeaCode = (t: number): boolean => t === T.WATER || t === T.ICE;
+/** Maaruutu, jolle maajoukko voi astua laivasta (ruoho, silta, metsän laita ei käy). */
+const isShore = (t: number): boolean => t === T.GRASS || t === T.BRIDGE;
+
+/** Onko pisteen lähellä (reach ruutua) tunnettua ruutua, joka täyttää ehdon. */
+function near(known: KnownAt, p: Vec, reach: number, test: (t: number) => boolean): boolean {
+  const r = Math.ceil(reach);
+  for (let y = Math.floor(p.y) - r; y <= Math.floor(p.y) + r; y++) for (let x = Math.floor(p.x) - r; x <= Math.floor(p.x) + r; x++) {
+    if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) > reach + 0.5) continue;
+    if (test(known(x, y))) return true;
+  }
+  return false;
+}
+
+/** Onko laiva tarpeeksi lähellä rantaa, että siihen voi nousta tai siitä voi laskea maihin. */
+export const shipAtShore = (known: KnownAt, ship: Vec): boolean => near(known, ship, SHIP_REACH, isShore);
+
+/** Purkukohdan arvio laivalle: 'ok', 'noShore' (keskellä merta) tai 'inland' (laiva pysähtyy lähimpään veteen, joka on kaukana). */
+export type UnloadSpot = 'ok' | 'noShore' | 'inland';
+export function unloadSpot(known: KnownAt, p: Vec): UnloadSpot {
+  const here = known(Math.floor(p.x), Math.floor(p.y));
+  if (isSeaCode(here)) return near(known, p, SHIP_REACH, isShore) ? 'ok' : 'noShore';
+  if (here === T.UNKNOWN) return 'ok'; // ei tiedetä: annetaan yrittää
+  return near(known, p, SHIP_REACH, isSeaCode) ? 'ok' : 'inland';
+}
+
+/** Kursorin varoitus laivan purkukohdalle. null = kohta käy. */
+export function unloadWarning(spot: UnloadSpot): string | null {
+  if (spot === 'noShore') return tr('No shore nearby: the ship cannot unload here', 'Rantaa ei ole lähellä: laiva ei voi purkaa tähän');
+  if (spot === 'inland') return tr('Too far from the sea: the ship unloads at the nearest shore', 'Liian kaukana merestä: laiva purkaa lähimmälle rannalle');
+  return null;
+}
+
+/** Kursorin varoitus kyytiin nousulle: laiva on liian kaukana rannasta. null = voi nousta. */
+export function boardWarning(known: KnownAt, carrier: Vec & { kind: Parameters<typeof isShip>[0] }): string | null {
+  if (!isShip(carrier.kind) || shipAtShore(known, carrier)) return null;
+  return tr('The ship is too far from shore: bring it to the beach first', 'Laiva on liian kaukana rannasta: tuo se ensin rantaan');
+}
+
+/** Kaikki valitut ovat laivoja: käskyn merkki ja muodostelma kuuluvat veteen. */
+export const allShips = (units: readonly { kind: Parameters<typeof isShip>[0] }[]): boolean => units.length > 0 && units.every((u) => isShip(u.kind));
+
+/** Lähin tunnettu meriruutu pisteen ympäriltä (enintään reach ruutua), käskyn merkkiä varten. null = ei löydy. */
+export function nearestSea(known: KnownAt, p: Vec, reach = 6): Vec | null {
+  const cx = Math.floor(p.x), cy = Math.floor(p.y);
+  if (isSeaCode(known(cx, cy))) return p;
+  let best: Vec | null = null, d = Infinity;
+  for (let y = cy - reach; y <= cy + reach; y++) for (let x = cx - reach; x <= cx + reach; x++) {
+    if (!isSeaCode(known(x, y))) continue;
+    const q = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y);
+    if (q < d && q <= reach) { d = q; best = { x: x + 0.5, y: y + 0.5 }; }
+  }
+  return best;
+}

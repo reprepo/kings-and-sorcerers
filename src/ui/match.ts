@@ -4,13 +4,13 @@ import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
-import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, canRally, isCarrier, isMachine, isMain, satisfiesBuilding } from '../sim/data';
+import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, canRally, isCarrier, isMachine, isMain, isShip, satisfiesBuilding } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type Strength, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
-  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile,
-  isDamaged, isDamagedMachine, isQuotaMode, machineRepairCost, productClick, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage,
+  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, dockHint, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile, shipyardFail,
+  isDamaged, isDamagedMachine, isQuotaMode, knownTile, machineRepairCost, productClick, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage,
   type Resource, type Shortage,
 } from './economy';
 import type { CursorLine, Editor, EditorHost } from './editor';
@@ -27,6 +27,7 @@ import {
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { canForge, castGuide, SPELL_ORDER, type SpellTarget, thrallHelp } from './magic';
+import { allShips, boardWarning, nearestSea, unloadSpot, unloadWarning, type KnownAt } from './sea';
 import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
 import { isLitAt, Minimap } from './minimap';
@@ -414,7 +415,7 @@ export class Match {
     } else if (this.aimMode === 'unload' ? !units.some((u) => isCarrier(u.kind) && !u.thrall) : this.aimMode !== null && !units.some((u) => isArmed(u.kind) || this.aimMode === 'move' || this.aimMode === 'follow')) {
       this.setAimMode(null);
     }
-    if (this.placing && !buildOptions(units).includes(this.placing)) this.stopPlacing();
+    if (this.placing && !buildOptions(units, this.view.mapKind).includes(this.placing)) this.stopPlacing();
     if (this.area && !recipients(units, areaIntentType(this.area)).length) this.setAreaMode(null);
     const { picking } = this;
     if (picking && !recipients(units, picking.type).length) this.picking = null;
@@ -459,7 +460,7 @@ export class Match {
       messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested),
       leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,
       idleScouts: idleUnits(own, 'scout').length, idleWorkers: idleUnits(own, 'worker').length,
-      tutorial: tutPerms,
+      tutorial: tutPerms, mapKind: this.view.mapKind,
     });
     if (this.tutorialState && this.tutorialPanel) {
       const slow = this.tutorialSpotlightIntensity(performance.now()) > 0.05 && this.tutorialState.slowMoHint && !this.editor;
@@ -1099,6 +1100,23 @@ export class Match {
         cls: 'attack', special: true,
       };
     }
+    const friend = this.pickFriendlyAt(sx, sy);
+    const follow = friend && {
+      rally: { kind: 'follow' as const, at: friend.at, targetId: friend.id },
+      flash: 'follow' as const, sfx: 'orderMove' as const,
+      hint: fi
+        ? `Kokoontuminen: seuraa ${friend.ally ? 'liittolaisen ' : ''}${KIND_NAMES[friend.kind][1]}`
+        : `Rally: follow ${friend.ally ? "ally's " : ''}${KIND_NAMES[friend.kind][0]}`,
+      cls: '', special: true,
+    };
+    if (b.kind === 'shipyard') { // laivat eivät rakenna eivätkä kerää: ne seuraavat tai odottavat vedessä
+      return follow ?? {
+        rally: { kind: 'move', at: clampToMap(p, this.mapSize) },
+        flash: 'move', sfx: 'orderMove',
+        hint: tr('Rally point: ships wait in the nearest water', 'Kokoontumispiste: laivat odottavat lähimmässä vedessä'),
+        cls: '', special: false,
+      };
+    }
     if (isMain(b.kind)) {
       const m = this.repairMachineAt(sx, sy);
       if (m && !m.burrowed && m.hp < m.maxHp) {
@@ -1112,17 +1130,7 @@ export class Match {
         };
       }
     }
-    const friend = this.pickFriendlyAt(sx, sy);
-    if (friend) {
-      return {
-        rally: { kind: 'follow', at: friend.at, targetId: friend.id },
-        flash: 'follow', sfx: 'orderMove',
-        hint: fi
-          ? `Kokoontuminen: seuraa ${friend.ally ? 'liittolaisen ' : ''}${KIND_NAMES[friend.kind][1]}`
-          : `Rally: follow ${friend.ally ? "ally's " : ''}${KIND_NAMES[friend.kind][0]}`,
-        cls: '', special: true,
-      };
-    }
+    if (follow) return follow;
     const tb = buildingAt(this.view.buildings, p);
     if (tb && tb.progress < 1) {
       return {
@@ -1172,7 +1180,8 @@ export class Match {
     }
     if (target.rally) {
       this.game.setRally(b.id, target.rally);
-      if (target.flash) this.flash(target.rally.at, target.flash);
+      const wet = b.kind === 'shipyard' && target.rally.kind === 'move' ? nearestSea(this.knownAt, target.rally.at) : null;
+      if (target.flash) this.flash(wet ?? target.rally.at, target.flash);
       this.audio.play(target.sfx);
       if (this.aimMode === 'rally') this.setAimMode(null);
       this.reload();
@@ -1289,7 +1298,7 @@ export class Match {
         this.repairAim();
         return true;
       }
-      const options = buildOptions(units);
+      const options = buildOptions(units, this.view.mapKind);
       if (options.length > 1) {
         const tabIdx = (BUILD_TAB_KEYS as readonly string[]).indexOf(key);
         if (tabIdx !== -1) {
@@ -1489,6 +1498,7 @@ export class Match {
   }
   private placeFail({ at, result }: LinePlan['tiles'][number]): string {
     if (this.placing === 'gate' && buildingAt(this.view.buildings, { x: at.x + 0.5, y: at.y + 0.5 })?.kind === 'wall') return tr('Cannot place a gate on top of a wall. Leave a gap in the wall.', 'Muurin tilalle ei voi tehdä porttia. Jätä muuriin aukko.');
+    if (result !== 'ok' && this.placing === 'shipyard') { const why = shipyardFail(this.view, at); if (why) return why; }
     return result === 'ok' ? '' : PLACE_FAIL[result];
   }
   get isDrawing(): boolean { return this.dragFrom !== null; }
@@ -1599,7 +1609,10 @@ export class Match {
       this.planned.set(`${c.x},${c.y}`, intent.building);
     }
     const tone = intent.type === 'assist' || intent.type === 'repair' ? 'build' : intent.type === 'board' ? 'follow' : intent.type === 'unload' ? 'move' : intent.type;
-    this.flash(intent.type === 'gather' ? resourceCenter(this.view, intent.at) : stepPlace(intent), tone);
+    const place = intent.type === 'gather' ? resourceCenter(this.view, intent.at) : stepPlace(intent);
+    // Pelkät laivat: merkki sinne veteen, johon ne pysähtyvät.
+    const wet = (intent.type === 'move' || intent.type === 'unload') && allShips(this.units()) ? nearestSea(this.knownAt, place) : null;
+    this.flash(wet ?? place, tone);
     if (shift) { this.collected = [...this.collected, step]; this.refresh(); return; }
     if (this.collected.length) { this.collected = [...this.collected, step]; this.sendQueue(); return; }
     const stay = this.placing === 'wall'; // muuria voi jatkaa heti
@@ -1696,6 +1709,8 @@ export class Match {
     this.send([spec]);
   }
 
+  /** Ruudun maasto pelaajan tietojen mukaan. */
+  private knownAt: KnownAt = (x, y) => knownTile(this.view, x, y);
   private flash(at: Vec, tone: Overlay['flashes'][number]['tone']): void {
     this.overlay.flashes = [...this.overlay.flashes, { at, tone, born: performance.now() }];
   }
@@ -1955,6 +1970,7 @@ export class Match {
   canLineDrag(mode: 'smart' | Exclude<Aim, null>): boolean {
     if (this.frozen || this.ended || this.menuOpen) return false;
     if (mode === 'follow' || mode === 'rally' || mode === 'unload') return false;
+    if (this.units().some((u) => isShip(u.kind))) return false; // muodostelman paikat ovat maalla
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.formation) return false;
     const type = mode === 'smart' ? 'move' : mode;
@@ -2338,6 +2354,10 @@ export class Match {
         lines.push({ text: tr('Unload here', 'Pura tähän'), cls: '' });
         const carried = units.filter((u) => isCarrier(u.kind) && !u.thrall).reduce((n, u) => n + loadOf(u, this.view.own).used, 0);
         if (!carried) lines.push({ text: tr('Nobody aboard yet', 'Kyydissä ei ole vielä ketään'), cls: 'attack' });
+        else if (units.some((u) => isShip(u.kind) && !u.thrall)) {
+          const warn = unloadWarning(unloadSpot(this.knownAt, this.renderer.screenToTile(this.input.x, this.input.y)));
+          if (warn) lines.push({ text: warn, cls: 'attack' });
+        }
       } else if (aim) {
         lines.push({
           text: fi
@@ -2349,6 +2369,10 @@ export class Match {
       if (this.placing) lines.push({ text: BUILDING_NAMES[this.placing], cls: 'rakennus' });
       const plan = this.placing && this.line;
       if (plan && !plan.free && plan.tiles.every((t) => t.result === plan.tiles[0]!.result)) lines.push({ text: this.placeFail(plan.tiles[0]!), cls: 'attack' });
+      else if (plan && this.placing === 'shipyard' && plan.tiles.length === 1 && plan.tiles[0]!.result === 'ok') {
+        const where = dockHint(this.view, plan.tiles[0]!.at);
+        if (where) lines.push({ text: where, cls: 'rakennus' });
+      }
       else if (plan && this.placing && this.dragFrom) {
         const n = plan.build.length, { cost } = BUILDINGS[this.placing];
         const shape = this.dragShape();
@@ -2407,6 +2431,8 @@ export class Match {
             const room = boardingRoom(units, board, this.view.own), load = loadOf(board, this.view.own);
             lines.push({ text: `${tr('Right-click: board', 'Oikea klikkaus: nouse kyytiin')} (${KIND_NAMES[board.kind][0]} ${load.used}/${load.slots})`, cls: '' });
             if (room.need > room.free) lines.push({ text: room.free > 0 ? tr(`Room for only ${room.free} more`, `Tilaa vain ${room.free} lisää`) : tr('Transport is full', 'Kuljetus on täynnä'), cls: 'attack' });
+            const far = boardWarning(this.knownAt, board);
+            if (far) lines.push({ text: far, cls: 'attack' });
           } else if (friend) {
             lines.push({
               text: fi

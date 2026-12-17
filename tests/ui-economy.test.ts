@@ -26,7 +26,9 @@ describe('kuka rakentaa mitä', () => {
     expect(canStart('commander', 'main')).toBe(true);
     expect(canStart('commander', 'farm')).toBe(false);
     expect(buildOptions([unit('commander')])).toEqual(['main']);
-    expect(buildOptions([unit('commander'), unit('worker')])).toEqual(BUILD_GROUPS.flatMap((g) => g.kinds));
+    // Telakka vain Saaristossa
+    expect(buildOptions([unit('commander'), unit('worker')])).toEqual(BUILD_GROUPS.flatMap((g) => g.kinds).filter((k) => k !== 'shipyard'));
+    expect(buildOptions([unit('commander'), unit('worker')], 'archipelago')).toEqual(BUILD_GROUPS.flatMap((g) => g.kinds));
     expect(buildOptions([unit('worker'), unit('archer')])).toEqual([]);
     expect(buildOptions([])).toEqual([]);
     expect(buildOptions([unit('minicommander')])).toEqual([]);

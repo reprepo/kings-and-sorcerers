@@ -1,8 +1,9 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { localizedRecord, tr } from '../i18n';
-import { BUILDINGS, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
+import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
-import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
+import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MapKind, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
+import { dockSides } from '../render/dock';
 import { isUpgrade, requiresText } from './names';
 
 export const isBuilder = (k: UnitKind): boolean => k === 'worker' || k === 'commander';
@@ -15,10 +16,10 @@ export const BUILD_GROUPS: readonly { readonly name: string; kinds: readonly Bui
   { get name() { return tr('Defense', 'Puolustus'); }, kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);
-/** Rakennukset, jotka valitut voivat aloittaa. Tyhjä, jos mukana on muitakin kuin omia rakentajia. */
-export function buildOptions(units: readonly OwnView[]): BuildingKind[] {
+/** Rakennukset, jotka valitut voivat aloittaa tällä karttatyypillä (telakka vain Saaristossa). Tyhjä, jos mukana on muitakin kuin omia rakentajia. */
+export function buildOptions(units: readonly OwnView[], mapKind: MapKind = 'classic'): BuildingKind[] {
   if (!units.length || !units.every((u) => isBuilder(u.kind) && !u.thrall)) return [];
-  return BUILD_ORDER.filter((b) => units.some((u) => canStart(u.kind, b)));
+  return BUILD_ORDER.filter((b) => buildingAllowed(b, mapKind) && units.some((u) => canStart(u.kind, b)));
 }
 
 // ---- Varat ----
@@ -161,6 +162,26 @@ export const PLACE_FAIL: Record<Exclude<PlaceResult, 'ok'>, string> = localizedR
     unknown: 'Tätä paikkaa ei ole kartallasi.',
   },
 );
+
+/** Telakan oma syy, miksi paikka ei käy, kun ala itse on tyhjää ruohoa. null = ei telakan syytä. */
+export function shipyardFail(v: Known, at: Vec): string | null {
+  const n = v.mapSize ?? (mapSizeOf(v.chart.terrain) || MAP_SIZE), size = BUILDINGS.shipyard.size;
+  for (let y = at.y; y < at.y + size; y++) for (let x = at.x; x < at.x + size; x++) if (knownTile(v, x, y) !== T.GRASS) return null;
+  const d = dockSides((i) => knownTile(v, i % n, Math.floor(i / n)), n, at.x, at.y, size);
+  if (d.dock) return null;
+  if (d.maybe) return tr('Part of this shore is not on your map. Scout it first.', 'Osa rannasta puuttuu kartaltasi. Tiedustele se ensin.');
+  return tr('A shipyard needs one whole side (3 tiles) against the sea.', 'Telakan yhden sivun pitää olla koko leveydeltään (3 ruutua) merta vasten.');
+}
+/** Mille puolelle telakan laivat lähtevät. null = sivua ei tiedetä. */
+export function dockHint(v: Known, at: Vec): string | null {
+  const n = v.mapSize ?? (mapSizeOf(v.chart.terrain) || MAP_SIZE);
+  const side = dockSides((i) => knownTile(v, i % n, Math.floor(i / n)), n, at.x, at.y, BUILDINGS.shipyard.size).dock;
+  if (!side) return null;
+  return tr(
+    `Ships launch to the ${{ n: 'north', e: 'east', s: 'south', w: 'west' }[side]}`,
+    `Laivat lähtevät ${{ n: 'pohjoiseen', e: 'itään', s: 'etelään', w: 'länteen' }[side]}`,
+  );
+}
 
 /** Rakennus, jonka ruuduilla piste on. */
 export const buildingAt = <B extends { x: number; y: number; size: number }>(bs: readonly B[], p: Vec): B | null =>
