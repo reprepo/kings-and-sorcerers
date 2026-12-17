@@ -29,11 +29,14 @@ const UNIT_HELP_EN: Record<UnitKind, string> = {
   cavalry: 'Fast. Strong against archers and unarmed units.',
   catapult: 'Strong against buildings. Splash hits friendly units too. Can fire at ground (A) and clear trees in 3 hits. The stone explodes on the first enemy in its way. Cannot hit adjacent or flying targets.',
   giant: 'Hits multiple targets at once, including allies. Strong against buildings.',
-  flyingWagon: 'Bombs from the air and hits friendly units too. Can bomb a target spot (A). Only archers, sorcerers and towers can hit it.',
+  flyingWagon: 'Bombs from the air and hits friendly units too. Can bomb a target spot (A). Only archers, sorcerers, fighters, archer and rocket towers and the castle can hit it.',
   spy: 'Maps the terrain without being recognized by enemies. Does not fight.',
   mole: 'Travels underground beneath units and walls. Surfacing hits nearby allies too.',
   sorcerer: 'Shoots weak energy bolts for free, also at flying units. Uses mana to throw fireballs, mind-control enemy units, forge maps and orders, heal, and turn allies invisible.',
   decoy: 'Looks like a real unit from afar, not up close. Does not fight.',
+  fighter: 'Fast aircraft whose guns hit only flying units.',
+  bomber: 'Drops bombs on units and buildings below (double damage to buildings), hitting friendly units too. Cannot hit flying units. Can bomb a target spot (A).',
+  airTransport: 'Carries 10 units (a giant takes 2) over rivers and walls. Loads and unloads on any walkable ground. If it is destroyed, everyone aboard dies.',
 };
 
 const UNIT_HELP_FI: Record<UnitKind, string> = {
@@ -48,11 +51,14 @@ const UNIT_HELP_FI: Record<UnitKind, string> = {
   cavalry: 'Nopea. Vahva jousimiehiä ja aseettomia vastaan.',
   catapult: 'Vahva rakennuksia vastaan. Räjähdys osuu myös omiin. Voi ampua haluttuun kohtaan (A) ja raivata puita 3 osumalla. Kivi räjähtää ensimmäiseen eteen tulevaan viholliseen. Ei osu aivan viereen eikä lentäviin.',
   giant: 'Osuu moneen kerralla, myös omiin. Vahva rakennuksia vastaan.',
-  flyingWagon: 'Pommittaa ilmasta ja osuu myös omiin. Voi pommittaa haluttua kohtaa (A). Siihen osuvat vain jousimiehet, velhot ja tornit.',
+  flyingWagon: 'Pommittaa ilmasta ja osuu myös omiin. Voi pommittaa haluttua kohtaa (A). Siihen osuvat vain jousimiehet, velhot, hävittäjät, jousi- ja ilotulitustornit sekä linna.',
   spy: 'Piirtää karttaa, eikä vihollinen tunnista häntä. Ei taistele.',
   mole: 'Kulkee maan alla joukkojen ja muurien ali. Pintaan nousu osuu myös omiin.',
   sorcerer: 'Ampuu heikkoja energiaiskuja ilman manaa, myös lentäviin. Manalla se heittää tulipalloja, ottaa vihollisen joukkoja hallintaan, väärentää karttoja ja käskyjä, parantaa ja tekee omista näkymättömiä.',
   decoy: 'Näyttää kaukaa oikealta joukolta, läheltä ei. Ei taistele.',
+  fighter: 'Nopea lentokone, jonka tykit osuvat vain lentäviin.',
+  bomber: 'Pudottaa pommeja joukkoihin ja rakennuksiin (rakennuksiin kaksinkertainen vahinko), myös omiin. Ei osu lentäviin. Voi pommittaa haluttua kohtaa (A).',
+  airTransport: 'Kuljettaa 10 joukkoa (jätti vie 2 paikkaa) jokien ja muurien yli. Lastaa ja purkaa missä tahansa kuljettavassa maastossa. Jos se tuhoutuu, kaikki kyydissä olevat kuolevat.',
 };
 
 /** Vahvuudet yhdellä lyhyellä rivillä. */
@@ -71,11 +77,13 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   lumberMill: 'Wood can also be delivered here. Build it next to a forest.',
   blacksmith: 'Improves weapons and armor for all soldiers.',
   workshop: 'Builds catapults, other machines, and decoys.',
+  airComplex: 'Builds fighters, bombers, air transports and (Brute) flying wagons.',
   manaFountain: 'Trains the sorcerer. Sorcerer mana regenerates rapidly nearby.',
   futuristicTech: 'Radio hub: shows all your units in real time and delivers orders instantly without messengers.',
   scoutTower: 'Sees 14 tiles away. Does not attack.',
-  archerTower: 'Automatically shoots 7 tiles away, including flying units. Can be upgraded to a cannon tower.',
+  archerTower: 'Automatically shoots 7 tiles away, including flying units. Can be upgraded to a cannon tower or a rocket tower.',
   cannonTower: 'Fires 7 tiles away, including underground targets. Explodes in a 2-tile radius (hits allies too), but cannot hit flying units. The ball explodes on the first enemy in its way, and a distant wall of yours can stop it.',
+  rocketTower: 'Fires rockets 9 tiles away that hit only flying units, exploding in a 1.8-tile radius.',
   wall: 'Blocks everyone. Drag with the mouse to build a long wall.',
   gate: 'Only your own units can pass through. Leave a 1-tile gap in the wall for it.',
 };
@@ -89,11 +97,13 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen.',
   blacksmith: 'Parantaa kaikkien sotilaiden aseita ja haarniskoja.',
   workshop: 'Rakentaa katapultteja, muita koneita ja valejoukkoja.',
+  airComplex: 'Rakentaa hävittäjiä, pommittajia, ilmakuljetuksia ja (Brute) lentäviä vaunuja.',
   manaFountain: 'Kouluttaa velhon. Velhon mana palautuu nopeasti sen lähellä.',
   futuristicTech: 'Radiokeskus: näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman viestinviejiä.',
   scoutTower: 'Näkee 14 ruudun päähän. Ei ammu.',
-  archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä tykkitornin.',
+  archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä tykki- tai ilotulitustornin.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Räjähtää 2 ruudun säteellä (osuu myös omiin), mutta ei lentäviin. Kuula räjähtää ensimmäiseen viholliseen, ja kaukana oleva oma muuri voi pysäyttää sen.',
+  rocketTower: 'Ampuu ilotulitteita 9 ruudun päähän. Osuu vain lentäviin ja räjähtää 1,8 ruudun säteellä.',
   wall: 'Estää kaikkien kulun. Vedä hiirellä, niin muurista tulee pitkä.',
   gate: 'Vain omat joukkosi pääsevät läpi. Jätä sille muuriin yhden ruudun aukko.',
 };
@@ -107,7 +117,7 @@ export const productName = (k: ProductKind): string =>
 export const productHelp = (k: ProductKind): string =>
   (k === 'weapons' ? tr('Each level increases soldier damage by 10%.', 'Jokainen taso lisää sotilaiden vahinkoa 10\u00a0%.')
     : k === 'armor' ? tr('Each level adds 1.5 armor to soldiers.', 'Jokainen taso lisää sotilaille 1,5 panssaria.')
-    : k === 'cannonTower' ? `${BUILDING_HELP.cannonTower} ${tr('The tower does not fire while upgrading.', 'Torni ei ammu päivityksen aikana.')}`
+    : k === 'cannonTower' || k === 'rocketTower' ? `${BUILDING_HELP[k]} ${tr('The tower does not fire while upgrading.', 'Torni ei ammu päivityksen aikana.')}`
     : k === 'fortress' ? `${BUILDING_HELP.fortress} ${tr('Training is paused while upgrading.', 'Koulutus ei toimi päivityksen aikana.')}`
     : k === 'castle' ? `${BUILDING_HELP.castle} ${tr('Training is paused while upgrading.', 'Koulutus ei toimi päivityksen aikana.')}`
     : UNIT_HELP[k]);

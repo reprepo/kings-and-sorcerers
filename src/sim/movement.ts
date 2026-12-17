@@ -667,6 +667,6 @@ export function moveAll(w: World): void {
   for (let i = 0; i < dirtyLen; i++) pushHead[pushDirty[i]] = -1;
 }
 
-/** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. */
+/** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. Kyydissä olevat eivät ole maassa lainkaan. */
 const solid = (w: World, u: Unit): boolean =>
-  u.kind !== 'messenger' && !u.burrowed && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;
+  u.aboard === 0 && u.kind !== 'messenger' && !u.burrowed && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;

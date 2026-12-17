@@ -6,15 +6,16 @@ import { changeTerrain } from './movement';
 import { centreOf, nearestPoint, rectDist } from './places';
 import { fly, launch, launches, leadPoint } from './shots';
 import { T, idx, type Team, type Vec } from './types';
-import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, isArmed, layerOf, type Weapon } from './units';
+import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, hitsBuildings, isArmed, layerOf, type Weapon } from './units';
 import { TREE_WOOD } from './workers';
 import { cloaked, dist, spared, vec, type Building, type Unit, type World } from './world';
 
 export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
 
-/** Voiko vastapuoli huomata yksikön: paljastumaton vakooja näyttää omalta, öinen vakooja on täysin näkymätön, ja maan alla olevasta kertoo vain tuore kohouma. */
+/** Voiko vastapuoli huomata yksikön: paljastumaton vakooja näyttää omalta, öinen vakooja on täysin näkymätön, ja maan alla olevasta kertoo vain tuore kohouma.
+ *  Kuljetuksen kyydissä olevaa ei näe kukaan: näkyvissä on vain kuljetus. */
 export function noticeable(w: World, u: Unit): boolean {
-  if (u.dead || u.safe || cloaked(w, u) || isNightSpy(w, u)) return false;
+  if (u.dead || u.safe || u.aboard !== 0 || cloaked(w, u) || isNightSpy(w, u)) return false;
   if (u.kind === 'spy') return w.tick < u.exposedUntil;
   return !u.burrowed || (u.mound !== null && w.tick - u.mound.tick <= TRAIL_TICKS);
 }
@@ -62,7 +63,7 @@ export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Wea
     if (d <= radius) hurtUnit(w, u, weapon, share(u, d), attacker);
   }
   for (const b of w.buildings) {
-    if (b.hp <= 0 || b.id === attacker) continue;
+    if (b.hp <= 0 || b.id === attacker || !hitsBuildings(weapon)) continue;
     const d = rectDist(at, b);
     if (d <= radius) hurtBuilding(w, b, weapon, share(b, d), attacker);
   }
@@ -93,7 +94,7 @@ export function fire(w: World, shooter: { id: number; team: Team }, from: Vec, w
   const at = isBuilding(target) ? nearestPoint(from, target) : vec(target);
   w.hits.push({ kind: weapon.look, from: vec(from), to: at, splash: weapon.splash });
   if (weapon.splash > 0) blast(w, shooter.team, at, weapon.splash, weapon, damage, shooter.id, target);
-  else if (isBuilding(target)) hurtBuilding(w, target, weapon, damage, shooter.id);
+  else if (isBuilding(target)) { if (hitsBuildings(weapon)) hurtBuilding(w, target, weapon, damage, shooter.id); }
   else if (!spared(shooter.team, target)) hurtUnit(w, target, weapon, damage, shooter.id);
 }
 

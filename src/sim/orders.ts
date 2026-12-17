@@ -2,7 +2,7 @@
 import { beginAreaStep, clampAreaRadius } from './area';
 import { isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
-import { BUILDINGS } from './data';
+import { BUILDINGS, canBoard, isCarrier } from './data';
 import { breakFollowCycle } from './follow';
 import { formationRowOf, formationTargets } from './formation';
 import { cancelAllDispatches } from './messengers';
@@ -11,6 +11,7 @@ import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
 import { canAttackGround, flies, isArmed } from './units';
+import { canCarry } from './transport';
 import { dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile } from './workers';
 
@@ -58,7 +59,7 @@ export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uin
     }
   }
   if (spec.kind === 'cast' && p && spec.spell) return { at: p };
-  if (spec.kind === 'follow' && p && spec.targetId) return { at: p };
+  if ((spec.kind === 'follow' || spec.kind === 'board') && p && spec.targetId) return { at: p };
   return null;
 }
 
@@ -72,7 +73,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
   const order: Order = { seq, by: owner, kind: spec.kind, append: spec.append === true, steps: [], chart, from };
   let at = group; // missä joukko on, kun vaihe alkaa
   for (const one of stepSpecs(spec)) {
-    const walk = one.kind === 'move' || one.kind === 'attack';
+    const walk = one.kind === 'move' || one.kind === 'attack' || one.kind === 'unload';
     const work = walk ? null : workTarget(w, owner, one, chart);
     if (!walk && !work) continue;
     const isArea = one.areaRadius !== undefined && one.areaRadius > 0 && one.points.length > 0
@@ -85,7 +86,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
         : orderTargets(one.points, at, chart, iceRisky(w));
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
-      strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' ? one.targetId ?? 0 : 0, chart, from,
+      strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : 0, chart, from,
       ...(isLine ? { line: true } : {}),
       ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
     };
@@ -170,13 +171,17 @@ function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<numbe
   return slots;
 }
 
-/** Työ: hallittu ei tee sitä isännälleen. */
+/** Työ: hallittu ei tee sitä isännälleen. Kyytiin nousu ja purku ovat työtä. */
 const isWork = (s: Pick<Step, 'kind'>): boolean => s.kind !== 'move' && s.kind !== 'attack' && s.kind !== 'cast' && s.kind !== 'follow';
 /** Tekeekö yksikkö vaiheen. held = vihollisen yksikkö, joka on hallinnassa. */
 export const willDo = (kind: UnitKind, held: boolean, step: Pick<Step, 'kind'>): boolean => canDo(kind, step) && !(held && isWork(step));
 /** Osaako yksikkö tehdä vaiheen. Muut ohittavat sen. */
 export const canDo = (kind: UnitKind, step: Pick<Step, 'kind'>): boolean =>
-  step.kind === 'move' || step.kind === 'attack' || step.kind === 'follow' || (step.kind === 'cast' ? kind === 'sorcerer' : kind === 'worker' || (kind === 'commander' && step.kind !== 'gather'));
+  step.kind === 'move' || step.kind === 'attack' || step.kind === 'follow' || (
+    step.kind === 'board' ? canBoard(kind)
+      : step.kind === 'unload' ? isCarrier(kind)
+        : step.kind === 'cast' ? kind === 'sorcerer'
+          : kind === 'worker' || (kind === 'commander' && step.kind !== 'gather'));
 
 /**
  * Yksikkö saa käskyn. Asetukset seurataan liikekäskyistä erikseen. Vaiheiden säännöt, kun lähetit tulevat eri järjestyksessä:
@@ -221,6 +226,7 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     if (steps.length === 0 || (u.current && (u.area !== null || (u.current.kind !== 'gather' && u.current.kind !== 'follow')))) return;
     drop(u);
   }
+  if (u.aboard !== 0) return; // kyydissä käsky odottaa jonossa purkuun asti
   if (!startQueued(w, u) && !knowsGround(w, u)) adoptChart(w, u, order.chart);
 }
 
@@ -328,6 +334,16 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     u.followId = target.id;
     u.followWork = false;
     u.followLast = step.points[0] ? vec(step.points[0]) : vec(target);
+    u.gather = null;
+    u.active = null;
+    return true;
+  }
+  if (step.kind === 'board') {
+    const carrier = w.byId.get(step.targetId);
+    if (!carrier || !canCarry(carrier, u)) return false;
+    if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
+    halt(u);
+    u.current = step;
     u.gather = null;
     u.active = null;
     return true;

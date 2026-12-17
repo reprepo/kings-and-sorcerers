@@ -1,5 +1,5 @@
 // Koulutus: mitä joukkoja tehdään, milloin kehitetään aseita ja mihin raha riittää.
-import { MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
+import { BUILDINGS, MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
 import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
 import { SECOND, sum } from './geo';
 import { isGone, minute, ready, unitCount, type Mind } from './mind';
@@ -80,11 +80,14 @@ export function runTraining(m: Mind, t: Training): void {
   }
   if (army >= skill.army) return;
 
-  // Työpajat kouluttavat raskaat piirityskoneet omassa tahdissaan (pitkä rakennusaika ei pysäytä parakkeja).
+  // Työpajat ja Air complex kouluttavat raskaat koneet omassa tahdissaan (pitkä rakennusaika ei pysäytä parakkeja).
+  // Flying wagon tehdään Air complexissa, joten ilman sitä työpaja jatkaa katapulteilla.
   let savedHeavy = false;
-  for (const b of ready(m, 'workshop')) {
+  const air = ready(m, 'airComplex').length > 0;
+  for (const b of [...ready(m, 'workshop'), ...ready(m, 'airComplex')]) {
     if (b.queue.length > 0) continue;
-    const kind = machineFor(m);
+    let kind = machineFor(m, air);
+    if (kind && !BUILDINGS[b.kind].makes.includes(kind)) kind = b.kind === 'workshop' ? machineFor(m, false) : null;
     if (!kind) continue;
     if (!buy(b, kind) && !danger && !savedHeavy && army >= 24) {
       const why = game.canTrain(b.id, kind);
@@ -140,8 +143,8 @@ export function runTraining(m: Mind, t: Training): void {
   }
 }
 
-/** Katapultteja torneja vastaan, M.O.L.E:ja ja flying wagoneita loppupeliin. */
-export function machineFor(m: Mind): TrainableKind | null {
+/** Katapultteja torneja vastaan, M.O.L.E:ja ja flying wagoneita loppupeliin. canWagon = false: wagoneita ei voi nyt tehdä. */
+export function machineFor(m: Mind, canWagon = true): TrainableKind | null {
   const { faction } = m.v, t = minute(m), hard = m.skill.upgrades >= 3;
   if (!m.skill.heavy) return null;
   const cats = unitCount(m, 'catapult');
@@ -156,7 +159,7 @@ export function machineFor(m: Mind): TrainableKind | null {
   }
   const wagons = unitCount(m, 'flyingWagon');
   const catGoal = Math.round((hard ? 2 : 1) + late * (hard ? 3 : 2));
-  const wagonGoal = t < (hard ? 15 : 18) ? 0 : Math.round(1 + late * (hard ? 2 : 1));
+  const wagonGoal = !canWagon || t < (hard ? 15 : 18) ? 0 : Math.round(1 + late * (hard ? 2 : 1));
   if (wagons < wagonGoal && cats >= Math.min(2, catGoal)) return 'flyingWagon';
   if (cats < catGoal) return 'catapult';
   if (wagons < wagonGoal) return 'flyingWagon';
@@ -172,7 +175,7 @@ function counter(m: Mind, style: Mix): Mix {
   const part = (k: UnitKind): number => (power[k] ?? 0) / all, out: Mix = { ...style };
   const scale = (k: TrainableKind, by: number): void => { if (out[k]) out[k] *= by; };
   scale('spearman', 1 + 3 * part('cavalry') - 0.6 * part('archer'));
-  scale('archer', 1 + 1.2 * part('spearman') + 6 * part('flyingWagon') - 0.5 * part('cavalry'));
+  scale('archer', 1 + 1.2 * part('spearman') + 6 * (part('flyingWagon') + part('bomber') + part('fighter')) - 0.5 * part('cavalry'));
   scale('cavalry', 1 + 2 * part('archer') + part('catapult') - 0.8 * part('spearman'));
   scale('swordsman', 1 + 0.6 * part('archer') + 0.5 * part('swordsman'));
   return out;

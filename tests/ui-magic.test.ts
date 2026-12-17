@@ -175,8 +175,8 @@ describe('hallitut', () => {
 
 describe('valejoukot', () => {
   it('näyttävät vain oman factionin taistelujoukoilta', () => {
-    expect(decoyLooks('brute')).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon']);
-    expect(decoyLooks('noble')).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'mole']);
+    expect(decoyLooks('brute')).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber']);
+    expect(decoyLooks('noble')).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'fighter', 'bomber', 'mole']);
   });
   it('ulkoasu vaihtuu vain yhteydessä olevilta', () => {
     const near = unit('decoy', { looks: 'archer' }), far = unit('decoy', { live: false, looks: 'cavalry' });
@@ -232,7 +232,7 @@ describe('korjaaminen', () => {
     expect(machineRepairCost({ kind: 'catapult', hp: 130, maxHp: 130 }, 'brute')).toEqual({ gold: 0, wood: 0 });
     expect(machineRepairCost({ kind: 'catapult', hp: 65, maxHp: 130 }, 'noble')).toEqual({ gold: 18, wood: 15 });
     expect(machineRepairCost({ kind: 'catapult', hp: 0, maxHp: 130 }, 'noble')).toEqual({ gold: 35, wood: 30 });
-    expect(machineRepairCost({ kind: 'flyingWagon', hp: 300, maxHp: 600 }, 'brute')).toEqual({ gold: 105, wood: 75 });
+    expect(machineRepairCost({ kind: 'flyingWagon', hp: 300, maxHp: 600 }, 'brute')).toEqual({ gold: 75, wood: 53 });
     expect(machineRepairCost({ kind: 'mole', hp: 210, maxHp: 420 }, 'noble')).toEqual({ gold: 39, wood: 24 });
     expect(machineRepairCost({ kind: 'swordsman', hp: 50, maxHp: 120 }, 'brute')).toEqual({ gold: 0, wood: 0 });
   });

@@ -11,7 +11,7 @@ import {
   type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type Season,
   type SnowMark, type SnowMarkKind, type UnitKind, type Weather,
 } from './types';
-import { STATS, flies, speedOf } from './units';
+import { STATS, flies, offGround, speedOf } from './units';
 import { cloaked, dist, tileOf, type Unit, type World } from './world';
 import type { LogMsg } from '../i18n';
 import { say } from './belief';
@@ -306,7 +306,7 @@ function meltAllIce(w: World): void {
   // Jäälle jääneet maajoukot hukkuvat.
   const byTile = new Map<number, Unit[]>();
   for (const u of w.units) {
-    if (u.dead || flies(u.kind) || u.burrowed) continue;
+    if (u.dead || offGround(u) || u.burrowed) continue;
     const t = tileOf(u, N);
     if (!meltedTiles.has(t)) continue;
     u.hp = 0;
@@ -827,7 +827,7 @@ export function stepSnowMarks(w: World): void {
 
   for (let i = 0; i < w.units.length; i++) {
     const u = w.units[i]!;
-    if (u.dead || flies(u.kind) || u.burrowed) continue;
+    if (u.dead || offGround(u) || u.burrowed) continue;
     const dx = u.x - u.px, dy = u.y - u.py;
     if (dx * dx + dy * dy < 0.0004) continue; // ei liikkunut
     const tx = Math.floor(u.x), ty = Math.floor(u.y);
@@ -904,7 +904,7 @@ export function recordFallenSnowMarks(w: World): void {
   const N = w.mapSize, base = w.ground[0]!;
   for (const u of w.fallen) {
     c.trackers.delete(u.id);
-    if (flies(u.kind) || u.burrowed || c.drownedIds.has(u.id)) continue;
+    if (offGround(u) || u.burrowed || c.drownedIds.has(u.id)) continue;
     const tx = Math.floor(u.x), ty = Math.floor(u.y);
     if (!inMap(tx, ty, N)) continue;
     const tile = base[idx(tx, ty, N)];

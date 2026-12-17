@@ -372,7 +372,7 @@ describe('Unified interactive tutorial', () => {
     expect(survivor).toBeDefined();
   });
 
-  it('teaches the Brute specials: Giant, then Lumber mill + Flying wagon', () => {
+  it('teaches the Brute specials: Giant, then Lumber mill + Air complex + Flying wagon', () => {
     const g = createTutorial('brute');
     for (let i = 0; i < STEP_FACTION_UNIT; i++) { g.notifyTutorial('skip'); g.step(); }
     expect(g.tutorialState().stepIndex).toBe(STEP_FACTION_UNIT);
@@ -385,15 +385,33 @@ describe('Unified interactive tutorial', () => {
     expect(g.tutorialState().stepId).toBe('faction_flying_wagon');
 
     const ws = g.view().buildings.find((b) => b.kind === 'workshop')!;
+    // Lentävä vaunu ei enää tule työpajasta.
+    expect(g.train(ws.id, 'flyingWagon')).toBe('notPossible');
+    expect(g.tutorialState().permissions.buildings).toContain('airComplex');
     if (!g.view().buildings.some((b) => b.kind === 'lumberMill' && b.progress >= 1)) {
       const worker = g.view().own.find((u) => u.kind === 'worker')!;
       g.command({ unitIds: [worker.id], kind: 'build', building: 'lumberMill', points: [{ x: 18, y: 30 }], strength: 1 });
       stepMany(g, 900);
       expect(g.view().buildings.some((b) => b.kind === 'lumberMill' && b.progress >= 1)).toBe(true);
     }
-    expect(g.train(ws.id, 'mole')).not.toBe('ok');
-    expect(g.train(ws.id, 'flyingWagon')).toBe('ok');
-    stepMany(g, 1400);
+    expect(g.tutorialState().checklist.find((c) => c.id === 'air')?.done).toBe(false);
+    const builders = g.view().own.filter((u) => u.kind === 'worker').slice(0, 3).map((u) => u.id);
+    const near = [] as { x: number; y: number }[];
+    for (let r = 0; r <= 12 && near.length === 0; r++) {
+      for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) {
+        const p = { x: 24 + dx, y: 36 + dy };
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === r && g.canPlace('airComplex', p) === 'ok') near.push(p);
+      }
+    }
+    const spot = near[0]!;
+    expect(spot).toBeDefined();
+    g.command({ unitIds: builders, kind: 'build', building: 'airComplex', points: [spot], strength: 1 });
+    stepMany(g, 1500);
+    const air = g.view().buildings.find((b) => b.kind === 'airComplex' && b.progress >= 1)!;
+    expect(air).toBeDefined();
+    expect(g.train(air.id, 'mole')).not.toBe('ok');
+    expect(g.train(air.id, 'flyingWagon')).toBe('ok');
+    stepMany(g, 1700);
     expect(g.view().own.some((u) => u.kind === 'flyingWagon')).toBe(true);
     expect(g.tutorialState().stepIndex).toBe(STEP_CLIMATE);
   });

@@ -59,6 +59,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     };
     if (g.busy) item.busy = true;
     if (g.lost) item.lost = true;
+    if (g.aboard) item.aboard = g.aboard;
+    if (g.cargo.length > 0) item.cargo = g.cargo.slice();
     const wantRepeat = repeatAsked?.get(g.id);
     if (wantRepeat !== undefined && wantRepeat !== g.repeat) item.pendingRepeat = wantRepeat;
     const activeArea = areaOfGhost(w, b, g);
@@ -255,8 +257,9 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
         ...(u.courier || u.meetChiefId ? { busy: true } : {}),
+        ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}),
       });
-    } else if (!u.burrowed) {
+    } else if (!u.burrowed && !u.aboard) {
       enemies.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), maxHp, state: stateOf(u),
       });
@@ -320,7 +323,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
   }
   const enemies: EnemyView[] = [];
   for (const u of w.units) {
-    if (u.dead || u.burrowed) continue;
+    if (u.dead || u.burrowed || u.aboard) continue;
     const owner = w.players[u.owner];
     enemies.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,

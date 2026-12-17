@@ -5,7 +5,7 @@ import { BUILDINGS, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { findPath, lineClear } from './path';
 import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type Team, type Vec } from './types';
-import { STATS, TOWERS, wayOf } from './units';
+import { STATS, TOWERS, hitsBuildings, wayOf } from './units';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot } from './places';
 import { digAttack } from './special';
@@ -442,6 +442,10 @@ function orderedBuilding(w: World, u: Unit): Building | undefined {
 
 function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
   if (u.rooted) return false;
+  if (!hitsBuildings(STATS[u.kind].weapon!)) { // ilmatorjunta ei lyö rakennuksia
+    if (u.siege) { u.siege = 0; u.spot = null; halt(u); }
+    return false;
+  }
   if (!prime && (!u.active || u.active.kind !== 'attack')) {
     if (u.siege) { u.siege = 0; u.spot = null; halt(u); }
     return false;

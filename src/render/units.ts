@@ -15,11 +15,12 @@ const TOOLS = { gold: 'pick', wood: 'axe', build: 'hammer', repair: 'hammer' } a
 const SWING_MS = { gold: 980, wood: 1060, build: 640, repair: 640 } as const;
 const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone' } as const;
 /** Lentokorkeus ja hahmon yläreuna ruutuina maasta. */
-const ALTITUDE: Partial<Record<UnitKind, number>> = { flyingWagon: 1.55 };
+const ALTITUDE: Partial<Record<UnitKind, number>> = { flyingWagon: 1.55, fighter: 1.55, bomber: 1.55, airTransport: 1.55 };
 const TOP: Record<UnitKind, number> = {
   commander: 2.1, minicommander: 2.5, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
   cavalry: 2.4, catapult: 2.05, giant: 2.95, flyingWagon: 3.4, spy: 1.45, mole: 1.95,
   sorcerer: 2.15, decoy: 1.55,
+  fighter: 3.4, bomber: 3.4, airTransport: 3.4, // väliaikaisesti kuten flying wagon
 };
 /** Bruten katapultti on korkea linko, Noblen matala. */
 const isSling = (kind: UnitKind, faction: Faction): boolean => kind === 'catapult' && faction === 'brute';
@@ -367,6 +368,7 @@ export class UnitLayer {
   frame(view: GameView, alpha: number, selected: ReadonlySet<number>, light: LightField, tiles: Uint8Array, tilePx: number, now: number, inView: InView): void {
     const keep = new Set<string>();
     for (const u of view.own) {
+      if (u.aboard) continue; // kyydissä oleva piirtyy vain kuljetuksena (väliaikainen ratkaisu)
       const key = `o${u.id}`;
       keep.add(key);
       const known = this.figures.has(key), f = this.figure(key, u.id, !u.live ? this.ghosts : ALTITUDE[u.kind] ? this.air : this.live);

@@ -165,12 +165,12 @@ const point: Read<Vec> = (v) => { const o = record(v); return { x: coordinate(o.
 const named = <V extends string>(table: Record<V, unknown>): Read<V> => (v) => (typeof v === 'string' && Object.hasOwn(table, v) ? v as V : bad());
 const UNITS: Record<UnitKind, true> = {
   commander: true, minicommander: true, worker: true, scout: true, messenger: true, sorcerer: true, decoy: true, swordsman: true, spearman: true,
-  archer: true, cavalry: true, catapult: true, giant: true, flyingWagon: true, spy: true, mole: true,
+  archer: true, cavalry: true, catapult: true, giant: true, flyingWagon: true, spy: true, mole: true, fighter: true, bomber: true, airTransport: true,
 };
 const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, cloak: true, heal: true, fireball: true };
 const unitKind = named<UnitKind>(UNITS);
 const building = named<BuildingKind>(BUILDINGS);
-const product = named<ProductKind>({ ...TRAINING, ...UPGRADES, cannonTower: true, fortress: true, castle: true });
+const product = named<ProductKind>({ ...TRAINING, ...UPGRADES, cannonTower: true, rocketTower: true, fortress: true, castle: true });
 const spell = named<SpellKind>(SPELL_NAMES);
 const trainCount = int(1, 99);
 const faction = oneOf<Faction>('brute', 'noble');
@@ -200,7 +200,7 @@ const resourceKind = oneOf<'gold' | 'wood'>('gold', 'wood');
 const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
-    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow')(o.kind),
+    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
     ...optional<QueueStep>(o, { fight: bool, ground: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
@@ -209,7 +209,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
   const o = record(v);
   return {
     unitIds: list(id, LIMITS.units)(o.unitIds),
-    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow')(o.kind),
+    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
     ...optional<CommandSpec>(o, {
       stance, fight: bool, ground: bool, returnHome: bool, repeat: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,

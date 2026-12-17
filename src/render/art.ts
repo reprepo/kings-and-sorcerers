@@ -110,6 +110,8 @@ const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
   futuristicTech: { ...BIG, draw: drawFuturisticTech },
   scoutTower: { w: 128, h: 288, ay: 222, tiles: 1.45, px: 1.1, draw: t.drawScoutTower },
   archerTower: { ...TALL, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
+  // Väliaikaiset kuvat, kunnes ilmakeskus ja ilotulitustorni saavat omansa: työpaja ja tykkitorni.
+  airComplex: { ...BIG, draw: w.drawWorkshop }, rocketTower: { ...TALL, draw: t.drawCannonTower },
 };
 const isBlock = (kind: BuildingKind): kind is 'wall' | 'gate' => kind === 'wall' || kind === 'gate';
 for (const look of LOOKS) {
@@ -119,7 +121,7 @@ for (const look of LOOKS) {
       const add = (name: ArtName, st: s.Style, stage: Stage): void => def(name, f.w, f.h, f.px, f.w / 2, f.ay, f.tiles, (c) => f.draw(c, st, stage));
       // Päivitysrakennukset (cannon tower, fortress, castle) syntyvät vain päivittämällä, joten niillä ei ole työmaan vaiheita.
       if (kind === 'main' || kind === 'farm' || kind === 'scoutTower') add(`site.${BUILDINGS[kind].size}.${faction}.${look}`, plain, 'site');
-      if (kind !== 'cannonTower' && kind !== 'fortress' && kind !== 'castle') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${faction}.${stage}.${look}`, plain, stage);
+      if (kind !== 'cannonTower' && kind !== 'rocketTower' && kind !== 'fortress' && kind !== 'castle') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${faction}.${stage}.${look}`, plain, stage);
       for (const side of SIDES) add(`building.${kind}.${faction}.${side}.${look}`, { look, enemy: side === 'enemy', faction }, 'done');
     }
     for (const side of ['low', ...SIDES] as const) {
@@ -139,7 +141,7 @@ export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy:
     return kind === 'wall' ? `wall.${links}.${faction}.${stage === 'done' ? side : 'low'}.${look}` : `gate.${upright ? 'v' : 'h'}.${faction}.${stage === 'done' ? side : 'low'}.${look}`;
   }
   if (stage !== 'done') {
-    if (kind === 'cannonTower') return buildingArt('archerTower', stage, look, enemy, faction);
+    if (kind === 'cannonTower' || kind === 'rocketTower') return buildingArt('archerTower', stage, look, enemy, faction);
     if (kind === 'fortress' || kind === 'castle') return buildingArt('main', stage, look, enemy, faction);
     return `building.${kind}.${faction}.${enemy ? 'frame' : stage}.${look}`;
   }

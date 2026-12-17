@@ -17,6 +17,7 @@ import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
 import { moleStep, stepSpies, stepTrails } from './special';
+import { boardStep, carryCargo, sinkCargo, unloadAll } from './transport';
 import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
 import { canHealPassively, isArmed, sketches } from './units';
 import { stepShots } from './weapons';
@@ -52,6 +53,16 @@ export function stepScenario(s: Scenario): boolean {
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (u.dead) continue;
+    if (u.aboard !== 0) {
+      // Kyydissä ei liikuta eikä taistella. Komentaja ojentaa silti odottavat käskyt luokseen tulevalle lähetille.
+      if (u.dispatches.length > 0 && !u.thrall) {
+        chiefDispatchStep(w, u, (courier, d) => {
+          const b = w.players[u.owner].belief;
+          if (b) noteCourierDeparted(w, b, courier, d.order, d.targets);
+        });
+      }
+      continue;
+    }
     if (u.courier !== null && !u.thrall) {
       if (courierStep(w, u)) {
         returned.push({ unit: u, courier: u.courier });
@@ -73,6 +84,7 @@ export function stepScenario(s: Scenario): boolean {
     }
     if (fightStep(w, u) || u.rooted) continue;
     if (u.current?.kind === 'cast') castStep(w, u);
+    else if (u.current?.kind === 'board') boardStep(w, u);
     else if (u.active !== null) followOrder(w, u);
     else if (u.followId !== 0) followUnitStep(w, u, crews, unitCrews);
     else if (u.build !== null || u.gather !== null) { if (!workStep(w, u, crews, unitCrews)) holdPost(w, u); }
@@ -83,10 +95,14 @@ export function stepScenario(s: Scenario): boolean {
       }
     }
     else holdPost(w, u);
-    if (u.stepDone) nextStep(w, u);
+    if (u.stepDone) {
+      if (u.current?.kind === 'unload') unloadAll(w, u);
+      nextStep(w, u);
+    }
   }
   stepTowers(w);
   moveAll(w);
+  carryCargo(w);
   stepShots(w);
   stepSnowMarks(w);
   stepTrails(w);
@@ -97,6 +113,7 @@ export function stepScenario(s: Scenario): boolean {
   removeDestroyed(w);
   for (let i = 0; i < s.envoys.length; i++) stepEnvoy(w, s.envoys[i]);
   stepMagic(w);
+  sinkCargo(w);
   const allUnits = w.units;
   let anyDead = false;
   for (let i = 0; i < allUnits.length; i++) {

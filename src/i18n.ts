@@ -69,6 +69,9 @@ export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
   mole: ['M.O.L.E', 'M.O.L.E.s'],
   sorcerer: ['sorcerer', 'sorcerers'],
   decoy: ['decoy', 'decoys'],
+  fighter: ['fighter', 'fighters'],
+  bomber: ['bomber', 'bombers'],
+  airTransport: ['air transport', 'air transports'],
 };
 
 export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
@@ -88,6 +91,9 @@ export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
   mole: ['M.O.L.E', 'M.O.L.E:a'],
   sorcerer: ['velho', 'velhoa'],
   decoy: ['valejoukko', 'valejoukkoa'],
+  fighter: ['hävittäjä', 'hävittäjää'],
+  bomber: ['pommittaja', 'pommittajaa'],
+  airTransport: ['ilmakuljetus', 'ilmakuljetusta'],
 };
 
 export const unitName = (k: UnitKind, many = false, lang: Lang = currentLang): string =>
@@ -109,6 +115,8 @@ export const BUILDING_NAMES_EN: Record<BuildingKind, string> = {
   cannonTower: 'Cannon tower',
   wall: 'Wall',
   gate: 'Gate',
+  airComplex: 'Air complex',
+  rocketTower: 'Rocket tower',
 };
 
 export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
@@ -127,6 +135,8 @@ export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
   cannonTower: 'Tykkitorni',
   wall: 'Muuri',
   gate: 'Portti',
+  airComplex: 'Ilmakeskus',
+  rocketTower: 'Ilotulitustorni',
 };
 
 export const buildingName = (k: BuildingKind, lang: Lang = currentLang): string =>
@@ -154,6 +164,8 @@ const NEEDED_FI: Record<BuildingKind, string> = {
   cannonTower: 'tykkitornin',
   wall: 'muurin',
   gate: 'portin',
+  airComplex: 'ilmakeskuksen',
+  rocketTower: 'ilotulitustornin',
 };
 
 export const requiresBuildingText = (b: BuildingKind, lang: Lang = currentLang): string =>
@@ -175,6 +187,8 @@ const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
   cannonTower: ['tykkitorni', 'tykkitornia'],
   wall: ['muuri', 'muuria'],
   gate: ['portti', 'porttia'],
+  airComplex: ['ilmakeskus', 'ilmakeskusta'],
+  rocketTower: ['ilotulitustorni', 'ilotulitustornia'],
 };
 
 const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
@@ -193,6 +207,8 @@ const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
   cannonTower: ['cannon tower', 'cannon towers'],
   wall: ['wall', 'walls'],
   gate: ['gate', 'gates'],
+  airComplex: ['air complex', 'air complexes'],
+  rocketTower: ['rocket tower', 'rocket towers'],
 };
 
 export const SPELL_NAMES_EN: Record<SpellKind, string> = {

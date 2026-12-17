@@ -36,6 +36,7 @@ const BRIDGE_MID: Vec = { x: 35.5, y: 41.5 };
 const BRIDGE_WEST: Vec = { x: 32.5, y: 41.5 };
 const BRIDGE_EAST: Vec = { x: 42.5, y: 41.5 };
 const SANCTUM_SPOT: Vec = { x: 22.5, y: 36.5 };
+const AIR_SPOT: Vec = { x: SANCTUM_SPOT.x + 4, y: SANCTUM_SPOT.y - 4 }; // Air complexin suunta
 const CATAPULT_TREES: Vec = { x: 29.5, y: 31.5 };
 const ICE_CROSSING: Vec = { x: 35.5, y: 21.5 };
 const ICE_CROSSING_EAST: Vec = { x: 40.5, y: 21.5 };
@@ -162,7 +163,7 @@ export const STEP_CLIMATE = 18;
 export const STEP_FINALE = 19;
 export const TUTORIAL_STEP_COUNT = 20;
 
-/** Valitun puolen erikoisjoukot: jalkaväki parakeista ja kone työpajasta (vaatii sahan). */
+/** Valitun puolen erikoisjoukot: jalkaväki parakeista ja kone (Brute: lentävä vaunu Air complexista, Noble: M.O.L.E työpajasta). Molemmat vaativat sahan. */
 export function factionSpecials(faction: Faction): { unit: 'giant' | 'spy'; machine: 'flyingWagon' | 'mole' } {
   return faction === 'brute' ? { unit: 'giant', machine: 'flyingWagon' } : { unit: 'spy', machine: 'mole' };
 }
@@ -203,7 +204,11 @@ export function permissionsForStep(step: number, faction: Faction = 'brute'): Tu
   if (step >= 14) { c.push('forgeLetter'); }
   if (step >= 15) { b.push('workshop'); p.push('castle', 'cannonTower', 'catapult', 'decoy'); c.push('looks'); }
   if (step >= STEP_FACTION_UNIT) { p.push(specials.unit); }
-  if (step >= STEP_FACTION_MACHINE) { p.push(specials.machine); if (specials.machine === 'mole') c.push('burrow'); }
+  if (step >= STEP_FACTION_MACHINE) {
+    p.push(specials.machine);
+    if (specials.machine === 'mole') c.push('burrow');
+    else b.push('airComplex'); // lentävä vaunu tehdään Air complexissa
+  }
   if (step >= STEP_FINALE) { b.push('futuristicTech'); }
 
   return makePermissions(b, p, s, c);
@@ -903,6 +908,7 @@ export class TutorialDirector {
       case STEP_FACTION_MACHINE: {
         const { machine } = factionSpecials(this.faction);
         ensureBuilding('lumberMill', FOREST_SPOT);
+        if (machine === 'flyingWagon') ensureBuilding('airComplex', AIR_SPOT);
         if (this.countOwn(machine) < 1) addUnit(w, 0, machine, STAGING_SPOT);
         this.didBurrow = true;
         break;
@@ -1060,7 +1066,7 @@ export class TutorialDirector {
       }
       case STEP_FACTION_MACHINE: {
         const { machine } = factionSpecials(this.faction);
-        return this.hasDone('lumberMill') && this.countOwn(machine) >= 1 && (machine !== 'mole' || this.didBurrow);
+        return this.hasDone('lumberMill') && (machine !== 'flyingWagon' || this.hasDone('airComplex')) && this.countOwn(machine) >= 1 && (machine !== 'mole' || this.didBurrow);
       }
       case STEP_CLIMATE: return this.crossedIce || this.manualContinue;
       default: return false;
@@ -1500,17 +1506,20 @@ export class TutorialDirector {
     const millItem: TutorialChecklistItem = { id: 'mill', done: millDone, labelEn: 'Build a Lumber mill (Basic tab)', labelFi: 'Rakenna saha (Perus-välilehti)' };
     if (this.faction === 'brute') {
       const has = this.countOwn('flyingWagon') >= 1;
+      const air = this.ownBuilding('airComplex'), airDone = this.hasDone('airComplex');
+      const airSpot = { at: air ? centreOf(air) : AIR_SPOT, radius: 5.0, key: 'step17-air' };
       return make(
         5, 'faction_flying_wagon',
-        'Lumber mill & Flying wagon',
-        'Saha ja lentävä vaunu',
-        'The Flying wagon needs a Lumber mill. Select a worker and build a Lumber mill next to a forest (if you do not have one yet), then click your Workshop and train a Flying wagon [F]. It flies over walls and rivers and bombs from the air — only archers and towers can hit it. Its bombs hit your own units too, and Attack ground [A] bombs a chosen spot.',
-        'Lentävä vaunu vaatii sahan. Valitse työläinen ja rakenna saha metsän viereen (jos sinulla ei vielä ole), klikkaa sitten työpajaa ja kouluta Lentävä vaunu [F]. Se lentää muurien ja jokien yli ja pommittaa ilmasta — siihen osuvat vain jousimiehet ja tornit. Pommit osuvat myös omiin, ja Ammu kohtaan [A] pommittaa valittua kohtaa.',
+        'Air complex & Flying wagon',
+        'Ilmakeskus ja lentävä vaunu',
+        'The Flying wagon is built at the Air complex, which needs a Lumber mill and a Blacksmith. Select a worker and build a Lumber mill next to a forest (if you do not have one yet), then build an Air complex (Tech tab). Click it and train a Flying wagon [F]. It flies over walls and rivers and bombs from the air — only archers, sorcerers, fighters, towers and the castle can hit it. Its bombs hit your own units too, and Attack ground [A] bombs a chosen spot.',
+        'Lentävä vaunu tehdään ilmakeskuksessa, joka vaatii sahan ja sepän pajan. Valitse työläinen ja rakenna saha metsän viereen (jos sinulla ei vielä ole), rakenna sitten ilmakeskus (Kehitys-välilehti). Klikkaa sitä ja kouluta Lentävä vaunu [F]. Se lentää muurien ja jokien yli ja pommittaa ilmasta — siihen osuvat vain jousimiehet, velhot, hävittäjät, tornit ja linna. Pommit osuvat myös omiin, ja Ammu kohtaan [A] pommittaa valittua kohtaa.',
         [
           millItem,
-          { id: 'wagon', done: has, labelEn: 'Train a Flying wagon at the Workshop', labelFi: 'Kouluta lentävä vaunu työpajassa' },
+          { id: 'air', done: airDone, labelEn: 'Build an Air complex (Tech tab)', labelFi: 'Rakenna ilmakeskus (Kehitys-välilehti)' },
+          { id: 'wagon', done: has, labelEn: 'Train a Flying wagon at the Air complex', labelFi: 'Kouluta lentävä vaunu ilmakeskuksessa' },
         ],
-        !millDone ? millSpot : wsSpot,
+        !millDone ? millSpot : airSpot,
         { tipEn: 'If food runs short, build another Farm.', tipFi: 'Jos ruoka loppuu, rakenna lisää maatiloja.' },
       );
     }

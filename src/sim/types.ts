@@ -76,17 +76,19 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'sorcerer' | 'decoy' // decoy = valejoukko
   | 'swordsman' | 'spearman' | 'archer' | 'cavalry' | 'catapult'
   | 'giant' | 'flyingWagon'  // vain Brute
-  | 'spy' | 'mole';          // vain Noble
+  | 'spy' | 'mole'           // vain Noble
+  | 'fighter' | 'bomber' | 'airTransport'; // Air complexin ilmajoukot
 export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
-/** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower päivittää archer towerin, fortress/castle päärakennuksen. */
-export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'fortress' | 'castle';
+/** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
+export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
 /** standGround = hyökkää kantamalla olevien kimppuun mutta ei lähde paikaltaan. */
 export type Stance = 'fireAtWill' | 'standGround' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
 export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
-  | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
+  | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate'
+  | 'airComplex' | 'rocketTower';
 export type RallyKind = 'move' | 'attack' | 'fight' | 'gather' | 'assist' | 'repair' | 'follow';
 export interface RallyPoint {
   kind: RallyKind;
@@ -122,9 +124,10 @@ export interface CommandSpec {
    *  gather = hae kultaa tai puuta, build = aloita uusi rakennus, assist = auta keskeneräisen rakentamisessa,
    *  repair = korjaa oma rakennus (buildingId), cast = loitsi spell kohteeseen targetId (vain sorcerer),
    *  follow = seuraa omaa tai liittolaisen yksikköä (targetId), vartioi sitä ja auta sen toimissa.
-   *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta. Muut yksiköt jätetään pois. */
-  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow';
-  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, follow tai yksikköloitsu.
+   *  board = nouse oman kuljetuksen (targetId) kyytiin, unload = kuljetus lentää tai ajaa pisteeseen ja purkaa kaikki kyydissä olevat.
+   *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta, unload vain kuljetuksia. Muut yksiköt jätetään pois. */
+  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload';
+  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, follow, board tai yksikköloitsu.
    *  cast + fireball: yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
@@ -143,7 +146,7 @@ export interface CommandSpec {
   then?: QueueStep[];
   /** true (Shift pohjassa) = käsky ja sen then-vaiheet lisätään joukon nykyisten käskyjen perään eivätkä korvaa niitä. */
   append?: boolean;
-  targetId?: number;  // cast: loitsun kohde. follow: seurattava yksikkö. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
+  targetId?: number;  // cast: loitsun kohde. follow: seurattava yksikkö. board: kuljetus. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
   /** Vedetty muodostelmaviiva (väh. 2 pistettä) move- tai attack-käskyssä: joukot sijoittuvat riveihin tätä viivaa pitkin. */
   line?: Vec[];
   /** Aluekäskyn säde ruutuina (BAR-tyyli: keskipiste on points[0]). */
@@ -154,7 +157,7 @@ export interface CommandSpec {
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
 export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
-  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' };
+  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
 export interface AreaOrderView {
@@ -189,6 +192,8 @@ export interface OwnView {
   lost?: boolean;         // true = joukko on pelaajan tiedon mukaan menetetty: ei varaa ruokaa eikä täytä kiintiötä
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
+  aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka)
+  cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
 }
 /** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää sorcererin taialla. */
 export interface ThrallView {

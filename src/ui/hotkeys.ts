@@ -26,6 +26,7 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   // Tech (x)
   blacksmith: 'b',
   workshop: 'k',
+  airComplex: 'e',
   manaFountain: 'a',
   futuristicTech: 't',
   // Defense (v)
@@ -37,6 +38,7 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   fortress: 'f',
   castle: 'a',
   cannonTower: 'c',
+  rocketTower: 'k',
 };
 
 /** prodMode = tuotantorakennuksen Jono/Kiintiö-kytkin (Q, vapaa kaikissa rakennuksissa). */
@@ -50,10 +52,11 @@ export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKi
   fortress: { worker: 'w', messenger: 'm', minicommander: 'c', castle: 'a' },
   castle: { worker: 'w', messenger: 'm', minicommander: 'c' },
   barracks: { swordsman: 's', spearman: 'e', archer: 'a', cavalry: 'c', scout: 'o', giant: 'g', spy: 'y' },
-  workshop: { catapult: 'c', flyingWagon: 'f', mole: 'm', decoy: 'd' },
+  workshop: { catapult: 'c', mole: 'm', decoy: 'd' },
+  airComplex: { fighter: 'h', bomber: 'b', airTransport: 't', flyingWagon: 'f' },
   manaFountain: { sorcerer: 'o' },
   blacksmith: { weapons: 'w', armor: 'a' },
-  archerTower: { cannonTower: 'c' },
+  archerTower: { cannonTower: 'c', rocketTower: 'k' },
 };
 
 export function productKey(building: BuildingKind, product: ProductKind): string | undefined {

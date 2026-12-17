@@ -1,6 +1,6 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
+import { BUILDINGS, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
 import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { isUpgrade, requiresText } from './names';
@@ -11,7 +11,7 @@ export const canStart = (k: UnitKind, b: BuildingKind): boolean => k === 'worker
 
 export const BUILD_GROUPS: readonly { readonly name: string; kinds: readonly BuildingKind[] }[] = [
   { get name() { return tr('Basic', 'Perus'); }, kinds: ['main', 'farm', 'barracks', 'lumberMill'] },
-  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'workshop', 'manaFountain', 'futuristicTech'] },
+  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'workshop', 'airComplex', 'manaFountain', 'futuristicTech'] },
   { get name() { return tr('Defense', 'Puolustus'); }, kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);
@@ -54,7 +54,7 @@ export interface ProductInfo { cost: Cost; food: number; seconds: number; requir
 type Town = Pick<GameView, 'resources' | 'buildings' | 'upgrades' | 'faction'>;
 /** Hinta ja aika. Kehityksellä seuraavan tason tiedot jonossa olevien jälkeen, tai null, kun kaikki tasot on tehty. */
 export function productInfo(v: Pick<Town, 'buildings' | 'upgrades' | 'faction'>, kind: ProductKind): ProductInfo | null {
-  if (kind === 'cannonTower') return { ...CANNON_UPGRADE, food: 0 };
+  if (isTowerUpgrade(kind)) return { ...TOWER_UPGRADES[kind], food: 0 };
   if (isMainUpgrade(kind)) return { ...MAIN_UPGRADES[kind], food: 0 };
   if (!isUpgrade(kind)) return trainInfo(kind, v.faction);
   const queued = v.buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === kind).length, 0);
@@ -74,11 +74,11 @@ const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = localizedRecord(
 );
 const LIMITS: Partial<Record<ProductKind, string>> = localizedRecord(
   {
-    minicommander: 'One per main building', cannonTower: 'Upgrade already in progress', fortress: 'Upgrade already in progress', castle: 'Upgrade already in progress',
+    minicommander: 'One per main building', cannonTower: 'Upgrade already in progress', rocketTower: 'Upgrade already in progress', fortress: 'Upgrade already in progress', castle: 'Upgrade already in progress',
     decoy: `At most ${DECOY_MAX} decoys allowed`,
   },
   {
-    minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
+    minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', rocketTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
     decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`,
   },
 );

@@ -17,12 +17,14 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   farm: { size: 2, cost: { gold: 60, wood: 60 }, seconds: 25, hp: 400, food: 8, light: 7, makes: [] },
   lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
   blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: ['fortress', 'barracks'] },
-  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'flyingWagon', 'mole', 'decoy'], requires: ['castle', 'blacksmith'] },
+  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'mole', 'decoy'], requires: ['castle', 'blacksmith'] },
+  airComplex: { size: 3, cost: { gold: 300, wood: 250 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['fighter', 'bomber', 'airTransport', 'flyingWagon'], requires: ['fortress', 'lumberMill', 'blacksmith'] },
   manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer'], requires: ['fortress', 'blacksmith'] },
   futuristicTech: { size: 3, cost: { gold: 8_000, wood: 3_500 }, seconds: 90, hp: 1200, food: 0, light: 9, makes: [], requires: ['workshop'] },
   scoutTower: { size: 1, cost: { gold: 40, wood: 60 }, seconds: 20, hp: 300, food: 0, light: 14, makes: [] },
-  archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower'], requires: ['fortress', 'barracks'] },
+  archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower', 'rocketTower'], requires: ['fortress', 'barracks'] },
   cannonTower: { size: 2, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 750, food: 0, light: 9, makes: [] }, // vain archer towerin päivityksenä
+  rocketTower: { size: 2, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 700, food: 0, light: 9, makes: [] }, // vain archer towerin päivityksenä, ampuu vain lentäviin
   wall: { size: 1, cost: { gold: 5, wood: 10 }, seconds: 6, hp: 500, food: 0, light: 0, makes: [] },
   gate: { size: 1, cost: { gold: 20, wood: 30 }, seconds: 10, hp: 450, food: 0, light: 0, makes: [], requires: ['fortress'] },
 };
@@ -40,7 +42,10 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   sorcerer: { cost: { gold: 180, wood: 60 }, food: 2, seconds: 30 },
   decoy: { cost: { gold: 10, wood: 20 }, food: 0, seconds: 6 },
   giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: ['blacksmith'], faction: 'brute' },
-  flyingWagon: { cost: { gold: 700, wood: 500 }, food: 8, seconds: 75, requires: ['lumberMill'], faction: 'brute' },
+  flyingWagon: { cost: { gold: 500, wood: 350 }, food: 6, seconds: 75, faction: 'brute' }, // Air complexissa, joka itse vaatii lumber millin
+  fighter: { cost: { gold: 150, wood: 80 }, food: 3, seconds: 24 },
+  bomber: { cost: { gold: 260, wood: 180 }, food: 4, seconds: 40 },
+  airTransport: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 30 },
   spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: ['blacksmith'], faction: 'noble' },
   mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: ['lumberMill'], faction: 'noble' },
 };
@@ -61,6 +66,14 @@ export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requir
 export const CANNON_UPGRADE: { cost: Cost; seconds: number; requires: readonly BuildingKind[] } = {
   cost: { gold: 150, wood: 80 }, seconds: 30, requires: ['castle', 'blacksmith'],
 };
+/** Archer towerin toinen päivitys: rocket tower ampuu vain lentäviin. Archer towerista tulee joko cannon tai rocket tower. */
+export const ROCKET_UPGRADE: { cost: Cost; seconds: number; requires: readonly BuildingKind[] } = {
+  cost: { gold: 130, wood: 80 }, seconds: 30, requires: ['fortress'],
+};
+/** Archer towerin päivitykset ja niiden hinnat. */
+export const TOWER_UPGRADES: Record<'cannonTower' | 'rocketTower', { cost: Cost; seconds: number; requires: readonly BuildingKind[] }> = {
+  cannonTower: CANNON_UPGRADE, rocketTower: ROCKET_UPGRADE,
+};
 export const MAIN_UPGRADES: Record<'fortress' | 'castle', { cost: Cost; seconds: number }> = {
   fortress: { cost: { gold: 600, wood: 300 }, seconds: 60 },
   castle: { cost: { gold: 900, wood: 500 }, seconds: 90 },
@@ -72,7 +85,8 @@ export const mainTier = (k: BuildingKind): 0 | 1 | 2 | 3 => (k === 'castle' ? 3 
 export const satisfiesBuilding = (have: BuildingKind, need: BuildingKind): boolean =>
   have === need || (isMain(need) && mainTier(have) >= mainTier(need));
 export const isMainUpgrade = (k: ProductKind): k is 'fortress' | 'castle' => k === 'fortress' || k === 'castle';
-export const isBuildingUpgrade = (k: ProductKind): k is 'cannonTower' | 'fortress' | 'castle' => k === 'cannonTower' || isMainUpgrade(k);
+export const isTowerUpgrade = (k: ProductKind | BuildingKind): k is 'cannonTower' | 'rocketTower' => k === 'cannonTower' || k === 'rocketTower';
+export const isBuildingUpgrade = (k: ProductKind): k is 'cannonTower' | 'rocketTower' | 'fortress' | 'castle' => isTowerUpgrade(k) || isMainUpgrade(k);
 /** Voiko rakennus kouluttaa joukkoja ja käyttää kokoontumispistettä. */
 export const canRally = (kind: BuildingKind): boolean =>
   BUILDINGS[kind].makes.some((k) => k in TRAINING);
@@ -80,7 +94,7 @@ export const canRally = (kind: BuildingKind): boolean =>
 export function fullBuildingValue(kind: BuildingKind): { cost: Cost; seconds: number } {
   const sum = (a: { cost: Cost; seconds: number }, b: { cost: Cost; seconds: number }) =>
     ({ cost: { gold: a.cost.gold + b.cost.gold, wood: a.cost.wood + b.cost.wood }, seconds: a.seconds + b.seconds });
-  if (kind === 'cannonTower') return sum(BUILDINGS.archerTower, CANNON_UPGRADE);
+  if (isTowerUpgrade(kind)) return sum(BUILDINGS.archerTower, TOWER_UPGRADES[kind]);
   if (kind === 'fortress') return sum(BUILDINGS.main, MAIN_UPGRADES.fortress);
   if (kind === 'castle') return sum(sum(BUILDINGS.main, MAIN_UPGRADES.fortress), MAIN_UPGRADES.castle);
   return BUILDINGS[kind];
@@ -125,7 +139,9 @@ export const HEAL_AMOUNT = 90;
 export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 20 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15 };
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
-export const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole']);
+export const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole', 'fighter', 'bomber', 'airTransport']);
+/** Lentävät joukot: leijuvat rajatta, kulkevat kaiken yli ja niihin osuvat vain ilmaan ampuvat aseet. */
+export const AIRCRAFT: ReadonlySet<UnitKind> = new Set<UnitKind>(['flyingWagon', 'fighter', 'bomber', 'airTransport']);
 export const isMachine = (k: UnitKind): boolean => MACHINES.has(k);
 
 /** Koneen täyden korjauksen hinta ja kesto sekunteina (sama kaava kuin rakennuksissa). */
@@ -136,7 +152,16 @@ export function machineRepairValue(kind: UnitKind, faction: Faction): { cost: Co
 }
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
 /** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
-export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4 };
+export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4, bomber: 1.4 };
+
+// ---- Kuljetukset (src/sim/transport.ts) ----
+/** Kuljetusten paikkamäärät. Laiva lisätään tähän, kun se tulee. */
+export const TRANSPORT_SLOTS: Partial<Record<UnitKind, number>> = { airTransport: 10 };
+export const isCarrier = (k: UnitKind): boolean => TRANSPORT_SLOTS[k] !== undefined;
+/** Montako paikkaa joukko vie kuljetuksesta: jätti kaksi, muut yhden. */
+export const cargoSize = (k: UnitKind): number => (k === 'giant' ? 2 : 1);
+/** Voiko joukon lastata kuljetukseen. Lentävät, kuljetukset ja lähetit eivät nouse kyytiin. */
+export const canBoard = (k: UnitKind): boolean => !AIRCRAFT.has(k) && !isCarrier(k) && k !== 'messenger';
 /** Montako katapultin osumaa tarvitaan yhden puuruudun raivaamiseen. */
 export const CATAPULT_TREE_HITS = 3;
 

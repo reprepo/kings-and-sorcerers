@@ -1,19 +1,20 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
-import { GROUND_SPLASH } from '../sim/data';
+import { AIRCRAFT, GROUND_SPLASH } from '../sim/data';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
 import type { BuildingKind, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
-const SOLDIERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'mole']);
+const SOLDIERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'mole']);
 export const isSoldier = (k: UnitKind): boolean => SOLDIERS.has(k);
 /** Kuningas ja minikomentajat: joukot heidän lähellään tottelevat heti. */
 export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander';
 /** Velho taistelee, mutta ei ole sotilas: "kaikki sotilaat" ja asepäivitykset eivät koske sitä. */
 export const isArmed = (k: UnitKind): boolean => isSoldier(k) || isLeader(k) || k === 'sorcerer';
-/** Lentävään osuvat joukoista vain jousimiehet ja velhot. */
-export const canHit = (k: UnitKind, target: UnitKind): boolean => isArmed(k) && (target !== 'flyingWagon' || k === 'archer' || k === 'sorcerer');
+/** Lentävään osuvat joukoista vain jousimiehet, velhot ja hävittäjät. Hävittäjä ei osu muihin. */
+export const canHit = (k: UnitKind, target: UnitKind): boolean =>
+  isArmed(k) && (AIRCRAFT.has(target) ? k === 'archer' || k === 'sorcerer' || k === 'fighter' : k !== 'fighter');
 /** Aluevahinkoa ampuvat yksiköt voivat ampua suoraan maapisteeseen (a-komento). */
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
 /** Maahan ampuvien valittujen suurin räjähdyssäde, tai null, jos mukana on tavallisia taistelujoukkoja tai ei ketään aseellista. */
@@ -197,7 +198,7 @@ export interface Summary {
 
 export const STANCES: readonly Stance[] = ['fireAtWill', 'standGround', 'whenAttacked', 'dontAttack'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult',
-  'giant', 'flyingWagon', 'mole', 'spy', 'sorcerer', 'decoy', 'scout', 'messenger', 'worker'];
+  'giant', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'mole', 'spy', 'sorcerer', 'decoy', 'scout', 'messenger', 'worker'];
 const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 

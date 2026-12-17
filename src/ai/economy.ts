@@ -159,7 +159,7 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   const barracks = n('barracks'), readyBarracks = ready(m, 'barracks'), army = sum(m.soldiers, (u) => foodOf(u.kind)), danger = m.tick - m.alarm < 20 * SECOND;
   const coming = sum(v.buildings, (b) => (b.progress < 1 ? BUILDINGS[b.kind].food : 0)) + sum(e.projects, (p) => BUILDINGS[p.kind].food);
   const room = r.foodCap + coming - r.foodUsed;
-  const farm = r.foodCap + coming < FOOD_MAX && room < 2 + readyBarracks.length * 4 + ready(m, 'workshop').length * 6 + ready(m, 'main').length * 2 + (t > 8 ? 4 : 0) + Math.min(12, Math.floor(r.gold / 100));
+  const farm = r.foodCap + coming < FOOD_MAX && room < 2 + readyBarracks.length * 4 + (ready(m, 'workshop').length + ready(m, 'airComplex').length) * 6 + ready(m, 'main').length * 2 + (t > 8 ? 4 : 0) + Math.min(12, Math.floor(r.gold / 100));
 
   if (barracks === 0 && workers >= 5) out.push('barracks');
   if (farm) out.push('farm');
@@ -172,6 +172,8 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   if (barracks > 0 && barracks < barracksCap(m) && busy && workers >= 5 + barracks * 4) out.push('barracks');
   const workshops = n('workshop');
   if (n('blacksmith') > 0 && workshops < skill.workshops && ((workshops === 0 && t > 8 && army >= 12) || (workshops > 0 && t > 16 && army >= 32 && r.gold >= 400 && r.wood >= 250))) out.push('workshop');
+  // Brute tekee flying wagonit Air complexissa: se rakennetaan, kun loppupelin koneita aletaan tarvita.
+  if (v.faction === 'brute' && skill.heavy && workshops > 0 && n('airComplex') === 0 && t > (skill.upgrades >= 3 ? 13 : 16) && army >= 20) out.push('airComplex');
   const mainCount = n('main');
   const activeMains = m.v.buildings.filter((b) => isMain(b.kind) && m.v.mines.some((o) => o.gold > 0 && gap(centreOf(b), { x: o.x + (o.size ?? 2) / 2, y: o.y + (o.size ?? 2) / 2 }) < 16)).length + e.projects.filter((p) => p.kind === 'main').length;
   const freshMine = nearestMine(m, m.home, Math.round(m.mapSize * 1.5), false, true);

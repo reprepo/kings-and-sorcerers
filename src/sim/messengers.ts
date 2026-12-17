@@ -101,7 +101,7 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
         if (u.dispatches.length === 0) u.post = vec(u);
         continue;
       }
-      if (!u.rooted) {
+      if (!u.rooted && u.aboard === 0) { // kyydissä odotetaan lähettiä paikallaan
         if (!u.goal || dist(u.goal, d.lastAt) > 1.5) plan(w, u, d.lastAt);
         if (follow(w, u)) {
           u.dispatches.shift();
@@ -131,7 +131,7 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
     }
 
     const target = d.mLive ? vec(m) : d.lastAt;
-    if (!u.rooted) {
+    if (!u.rooted && u.aboard === 0) {
       if (!u.goal || dist(u.goal, target) > 1.5) plan(w, u, target);
       if (follow(w, u)) {
         halt(u);
@@ -254,7 +254,7 @@ function deliver(w: World, t: Unit, c: Courier): Report {
   } else receiveOrder(w, t, c.order);
   return {
     unitId: t.id, kind: t.kind, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(told),
-    stance: told.stance, fight: told.fight, returnHome: told.returnHome, repeat: told.repeat, burrowed: t.burrowed, job: jobOf(told), carrying: t.carrying,
+    stance: told.stance, fight: told.fight, returnHome: told.returnHome, repeat: told.repeat, burrowed: t.burrowed, aboard: t.aboard, cargo: t.cargo.slice(), job: jobOf(told), carrying: t.carrying,
     followId: told.followId,
     mana: t.mana, cloakUntil: told.cloakUntil, looks: t.looks,
     tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(),

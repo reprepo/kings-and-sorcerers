@@ -1,5 +1,5 @@
 // Rakennukset: työmaan aloitus, valmistuminen, tuhoutuminen ja joukkojen kouluttaminen.
-import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from './data';
+import { BUILDINGS, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from './data';
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
@@ -132,7 +132,7 @@ function repair(w: World, b: Building, rate: number): void {
 export type UnitCrews = Map<number, Map<PlayerId, { workers: number; kings: number }>>;
 
 export const isMachineDamaged = (w: World, u: Unit): boolean =>
-  !u.dead && isMachine(u.kind) && !u.thrall && !u.burrowed && u.hp > 0 && u.hp < maxHpOf(w, u);
+  !u.dead && isMachine(u.kind) && !u.thrall && !u.burrowed && u.aboard === 0 && u.hp > 0 && u.hp < maxHpOf(w, u);
 
 /** Onko korjaajalla varaa jatkaa koneen korjausta. */
 export function canRepairMachine(p: Cost, kind: UnitKind, faction: Faction): boolean {
@@ -211,7 +211,7 @@ const firstMissing = (w: World, owner: PlayerId, reqs?: readonly BuildingKind[])
 
 /** Puuttuva edellytys. Omista rakennuksista tiedetään aina, joten tämä ei paljasta mitään. */
 export function missingFor(w: World, owner: PlayerId, kind: BuildingKind): BuildingKind | null {
-  const need = kind === 'cannonTower' ? CANNON_UPGRADE.requires : BUILDINGS[kind].requires;
+  const need = isTowerUpgrade(kind) ? TOWER_UPGRADES[kind].requires : BUILDINGS[kind].requires;
   return firstMissing(w, owner, need);
 }
 
@@ -228,7 +228,7 @@ function offerOf(w: World, b: Building, kind: ProductKind, exclude?: Product): O
   if (!BUILDINGS[b.kind].makes.includes(kind)) return 'notPossible';
   const others = exclude ? b.queue.filter((q) => q !== exclude) : b.queue;
   if (others.some((q) => isBuildingUpgrade(q.kind))) return 'limit';
-  if (kind === 'cannonTower') return others.length > 0 ? 'limit' : { ...CANNON_UPGRADE, food: 0 };
+  if (isTowerUpgrade(kind)) return others.length > 0 ? 'limit' : { ...TOWER_UPGRADES[kind], food: 0 };
   if (isMainUpgrade(kind)) return others.length > 0 ? 'limit' : { ...MAIN_UPGRADES[kind], food: 0 };
   const p = w.players[b.owner];
   if (isUpgrade(kind)) {
@@ -490,8 +490,8 @@ export function stepTraining(w: World, foodUsed?: (owner: PlayerId) => number | 
   return out;
 }
 
-/** Rakennus vaihtuu päivitettyyn lajiin (cannon tower, fortress tai castle). Vauriot säilyvät. */
-function becomeUpgrade(w: World, b: Building, kind: 'cannonTower' | 'fortress' | 'castle'): void {
+/** Rakennus vaihtuu päivitettyyn lajiin (cannon tower, rocket tower, fortress tai castle). Vauriot säilyvät. */
+function becomeUpgrade(w: World, b: Building, kind: 'cannonTower' | 'rocketTower' | 'fortress' | 'castle'): void {
   const max = BUILDINGS[kind].hp;
   b.hp += max - b.maxHp;
   b.maxHp = max;

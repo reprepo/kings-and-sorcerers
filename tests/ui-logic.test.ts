@@ -142,7 +142,7 @@ describe('pikavalinnat ja esikatselu', () => {
     expect(allSoldiers([a, unit('commander'), unit('worker'), unit('scout'), unit('messenger'), b])).toEqual([a.id, b.id]);
   });
   it('kaikki taistelevat lajit ovat sotilaita, vakooja ja komentajat eivät', () => {
-    expect(KIND_ORDER.filter(isSoldier)).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'mole']);
+    expect(KIND_ORDER.filter(isSoldier)).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'mole']);
   });
   it('paneeli tuntee kaikki lajit', () => {
     expect([...KIND_ORDER].sort()).toEqual(Object.keys(KIND_NAMES).sort());

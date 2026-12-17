@@ -194,6 +194,8 @@ function knownLabel(q: Known, places: Places): string {
     case 'repair': return q.areaRadius ? (fi ? 'Aluekorjaus' : 'Area repair') : (fi ? 'Korjaa' : 'Repair');
     case 'cast': return fi ? 'Loitsi' : 'Cast';
     case 'follow': return fi ? 'Seuraa' : 'Follow';
+    case 'board': return fi ? 'Nouse kyytiin' : 'Board';
+    case 'unload': return fi ? 'Pura kuljetus' : 'Unload';
   }
 }
 

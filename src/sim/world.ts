@@ -93,7 +93,7 @@ export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dod
 /** Rakennus tai työmaa. Työmaa peittää ruutunsa heti alusta. team on aina omistajan puoli. */
 export interface Building {
   readonly id: number; owner: PlayerId; team: Team;
-  kind: BuildingKind; // vaihtuu vain, kun archer towerista tulee cannon tower
+  kind: BuildingKind; // vaihtuu vain päivityksessä (archer towerista cannon tai rocket tower, päärakennuksen tasot)
   readonly x: number; readonly y: number; readonly size: number; // vasen yläruutu
   hp: number; maxHp: number;
   progress: number;  // 0..1
@@ -140,6 +140,7 @@ export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: Rou
 export interface Report {
   unitId: number; kind: UnitKind; x: number; y: number; hp: number;
   before: UnitState; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; repeat: boolean; burrowed: boolean;
+  aboard: number; cargo: number[];
   job: Job | null; carrying: Gather['kind'] | null;
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
@@ -256,6 +257,10 @@ export interface Unit {
   safe: boolean;           // palaava scout, jota vihollinen ei huomaa ennen kuin piirros on perillä
   sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai viestinviejää ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
+
+  // Kuljetus (transport.ts)
+  aboard: number;          // kuljetus, jonka kyydissä yksikkö on, 0 = ei kyydissä
+  cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
@@ -417,7 +422,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     siege: 0, repairOwed: new Map(), gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
     mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
-    safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0,
+    safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0, aboard: 0, cargo: [],
   };
   w.units.push(u);
   w.byId.set(u.id, u);

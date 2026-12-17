@@ -273,7 +273,7 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
         mapSize: w.mapSize,
         terrain: w.ground[team].slice(),
         whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
-        units: w.units.map((u) => {
+        units: w.units.filter((u) => u.aboard === 0).map((u) => {
           const owner = w.players[u.owner];
           return {
             team: sideOf(team, owner), kind: u.kind, x: u.x, y: u.y,

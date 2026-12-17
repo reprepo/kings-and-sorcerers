@@ -5,7 +5,7 @@ import { clampAreaRadius } from './area';
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, SPELLS, TRAINING, isBuildingUpgrade, isMachine, satisfiesBuilding } from './data';
+import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, SPELLS, TRAINING, isBuildingUpgrade, isCarrier, isMachine, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
@@ -48,6 +48,8 @@ export interface Ghost {
   mana: number; cloakUntil: number; looks: UnitKind | null;
   thrall: boolean;    // vihollisen yksikkö pelaajan hallinnassa. Oman yksikön hallinnasta haamu ei tiedä mitään
   busy: boolean;      // viestinviejä on käskymatkalla tai noutamassa käskyä
+  aboard: number;     // kuljetus, jonka kyydissä joukko viimeksi tiedettiin olevan, 0 = ei kyydissä
+  cargo: number[];    // kuljetuksen kyydissä viimeksi tiedetyt joukot
   live: boolean; seenAt: number; missing: boolean;
   missingAt: number;   // askel, jolloin joukko merkittiin kadonneeksi, 0 = ei kadoksissa
   returnDueAt: number; // askel, jolloin kotiin palaavan joukon pitäisi viimeistään palata, 0 = ei odoteta
@@ -140,13 +142,14 @@ export const knownAs = (b: Belief, u: Unit): Unit => (mine(b, u) ? asOwned(u) : 
 export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { const u = w.byId.get(id); return u && knownAs(b, u); };
 
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'repeat' | 'job' | 'cloakUntil' | 'thrall' | 'busy'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'repeat' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo'> {
   const o = knownAs(b, u);
   const held = holds(b, u);
   return {
     x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, carrying: u.carrying, followId: o.followId, mana: u.mana, looks: u.looks,
     stance: o.stance, fight: o.fight, returnHome: o.returnHome, repeat: o.repeat, job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
     busy: u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0),
+    aboard: u.aboard, cargo: u.cargo.slice(),
   };
 }
 
@@ -538,6 +541,14 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
     const at = followTarget(b, one.targetId);
     return at && group.some((g) => g.id !== one.targetId) ? { ...one, points: [at] } : null;
   }
+  if (one.kind === 'board') {
+    const at = carrierTarget(b, one.targetId);
+    return at && group.some((g) => g.id !== one.targetId && willDo(g.kind, g.thrall, one)) ? { ...one, points: [at], line: undefined, areaRadius: undefined } : null;
+  }
+  if (one.kind === 'unload') {
+    const points = validPoints(one.points, w.mapSize);
+    return points.length > 0 && group.some((g) => willDo(g.kind, g.thrall, one)) ? { ...one, points, line: undefined, areaRadius: undefined, targetId: undefined } : null;
+  }
   const able = group.filter((g) => willDo(g.kind, g.thrall, one));
   if (one.areaRadius !== undefined && one.areaRadius > 0 && (one.kind === 'repair' || one.kind === 'assist' || (one.kind === 'gather' && (one.resource === 'wood' || one.resource === 'gold')))) {
     const points = validPoints(one.points, w.mapSize);
@@ -552,7 +563,7 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
   if (able.length === 0 || !workTarget(w, b.me, one, planningMap(b))) return null;
   if (one.kind === 'build') {
     if (!able.some((g) => canStart(g, one.building!))) { say(w, b, { k: 'kingOnlyMain' }, 'info'); return null; }
-    if (one.building === 'cannonTower' || one.building === 'fortress' || one.building === 'castle') return null; // vain päivityksenä
+    if (one.building === 'cannonTower' || one.building === 'rocketTower' || one.building === 'fortress' || one.building === 'castle') return null; // vain päivityksenä
     // Edellytys voi olla jo työn alla, päivityksenä jonossa tai samassa jonossa.
     const coming = (k: BuildingKind): boolean => w.buildings.some((o) => mine(b, o) && (satisfiesBuilding(o.kind, k) || o.queue.some((q) => isBuildingUpgrade(q.kind) && satisfiesBuilding(q.kind, k))))
       || before.some((s) => s.building !== undefined && satisfiesBuilding(s.building, k))
@@ -582,6 +593,13 @@ function followTarget(b: Belief, targetId?: number): Vec | null {
   if (g && (g.kind !== 'messenger' || g.thrall || !g.busy)) return vec(g);
   const a = b.allyUnits.find((u) => u.id === targetId);
   return a ? vec(a) : null;
+}
+
+/** Oman kuljetuksen tunnettu paikka, tai null, jos kohde ei ole oma kuljetus. */
+function carrierTarget(b: Belief, targetId?: number): Vec | null {
+  if (!targetId) return null;
+  const g = b.ghosts.get(targetId);
+  return g && !g.thrall && !g.lost && isCarrier(g.kind) ? vec(g) : null;
 }
 
 /** Korjattavan koneen tunnettu paikka, tai null, jos kohdetta ei tunneta tai sitä ei voi korjata. */
@@ -914,6 +932,8 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.job = jobOf(o); g.cloakUntil = o.cloakUntil;
     g.thrall = held;
     g.busy = u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0);
+    g.aboard = u.aboard;
+    if (!sameIds(g.cargo, u.cargo)) g.cargo = u.cargo.slice();
     if (held && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
     g.live = true; g.seenAt = w.tick; g.missing = false; g.missingAt = 0; g.returnDueAt = 0; g.lost = false; g.primary = primary;
     g.queue = o.queue;
@@ -940,6 +960,8 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.returnDueAt = returning ? w.tick + estimateReturnTicks(w, b, g) : 0;
   }
 }
+
+const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona. */
 function collectSketches(w: World, b: Belief): void {
@@ -1084,7 +1106,7 @@ function seeAllies(w: World, b: Belief): void {
   for (const l of b.lights) { left = Math.min(left, l.x - l.r); right = Math.max(right, l.x + l.r); top = Math.min(top, l.y - l.r); bottom = Math.max(bottom, l.y + l.r); }
   const outside = (x: number, y: number, size: number): boolean => x > right || x + size < left || y > bottom || y + size < top;
   for (const u of w.units) {
-    if (u.dead || u.owner === b.me || u.team !== team || outside(u.x, u.y, 0)) continue;
+    if (u.dead || u.owner === b.me || u.team !== team || u.aboard !== 0 || outside(u.x, u.y, 0)) continue; // kyydissä olevista näkyy vain kuljetus
     if (u.burrowed && !b.allyLinked) continue;
     if (!lit(u)) continue;
     b.allyUnits.push({
@@ -1353,7 +1375,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     if (!g) {
       g = {
         id: r.unitId, kind: r.kind, x: r.x, y: r.y, px: r.x, py: r.y,
-        hp: r.hp, state: r.state, stance: r.stance, fight: r.fight, returnHome: r.returnHome, repeat: r.repeat, burrowed: r.burrowed,
+        hp: r.hp, state: r.state, stance: r.stance, fight: r.fight, returnHome: r.returnHome, repeat: r.repeat, burrowed: r.burrowed, aboard: r.aboard, cargo: r.cargo,
         job: r.job, carrying: r.carrying, followId: r.followId,
         mana: r.mana, cloakUntil: r.cloakUntil, looks: r.looks,
         thrall: false, busy: false, live: false, seenAt: r.tick, missing: false, missingAt: 0, returnDueAt: 0,
@@ -1363,7 +1385,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     } else {
       if (g.live || r.tick < g.seenAt) continue;
       g.x = g.px = r.x; g.y = g.py = r.y;
-      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.repeat = r.repeat; g.burrowed = r.burrowed; g.job = r.job; g.carrying = r.carrying;
+      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.repeat = r.repeat; g.burrowed = r.burrowed; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying;
       g.followId = r.followId;
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
