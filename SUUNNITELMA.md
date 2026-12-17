@@ -162,7 +162,7 @@ Päätitte, että ensin tehdään pieni yksinpelitesti. Vaiheiden 2–6 järjest
 4. **Verkkopeli 1 vs. 1 (valmis):** huoneet koodilla, chat, tauko, katkoksen odotus ja paluu, luovutus, uusintaottelu (säännöt: `docs/VAIHE4.md`)
 5. **2 vs. 2 ja yhteispeli (valmis):** neljän pelaajan kartat, liittolaisyhteys ja karttojen yhdistyminen, resurssilahjoitukset, kuninkaan kaatumisen jälkeinen periminen ja katsojatila (säännöt: `docs/VAIHE5.md`)
 6. **Tekoälyvastustaja (valmis):** kolme vaikeustasoa, huijaa ja epäilee karttaansa, käytettävissä yksinpelissä ja verkkopelissä (säännöt: `docs/VAIHE6.md`)
-7. **Futuristic tech -radiokeskus (valmis):** 40 000 kultaa ja 10 000 puuta; näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman lähettejä.
+7. **Futuristic tech -radiokeskus (valmis):** 8 000 kultaa ja 3 500 puuta; näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman lähettejä.
 
 ## 8\. Tilanne (13.12.2026)
 
@@ -175,7 +175,7 @@ Kaikki suunnitellut vaiheet (1–6) sekä Futuristic tech -radiokeskus on toteut
 | 4 verkkopeli 1 vs. 1 | Valmis ja `origin/main`issa (testattu kahdella selaimella kuninkaan kuolemaan asti) |
 | 5 2 vs. 2 ja yhteispeli | Valmis ja `origin/main`issa (testattu yksikkö-, verkko- ja selaintesteillä) |
 | 6 tekoäly | Valmis ja `origin/main`issa (Brute–Noble-tasapaino 50–60 %, vaikeustasoero 91–100 %, avg < 0,1 ms) |
-| Futuristic tech | Valmis ja `origin/main`issa (40 000 kultaa, 10 000 puuta, reaaliaikainen näkyvyys ja välittömät käskyt) |
+| Futuristic tech | Valmis ja `origin/main`issa (8 000 kultaa, 3 500 puuta, reaaliaikainen näkyvyys ja välittömät käskyt) |
 
 ### Koodin säännöt
 

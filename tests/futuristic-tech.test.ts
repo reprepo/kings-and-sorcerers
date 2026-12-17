@@ -1,4 +1,4 @@
-// Futuristic tech (radiokeskus): 40 000 kultaa, 10 000 puuta -> kaikki omat joukot reaaliajassa ja käskyt heti perille ilman lähettejä.
+// Futuristic tech (radiokeskus): 8 000 kultaa, 3 500 puuta -> kaikki omat joukot reaaliajassa ja käskyt heti perille ilman lähettejä.
 import { describe, expect, it } from 'vitest';
 import { addBuilding, finishBuilding } from '../src/sim/buildings';
 import { BUILDINGS } from '../src/sim/data';
@@ -10,8 +10,8 @@ import { addUnit } from '../src/sim/world';
 import { canStart } from '../src/ui/economy';
 
 describe('Futuristic tech (radiokeskus)', () => {
-  it('maksaa täsmälleen 40 000 kultaa ja 10 000 puuta ja vaatii työläisen', () => {
-    expect(BUILDINGS.futuristicTech.cost).toEqual({ gold: 40_000, wood: 10_000 });
+  it('maksaa täsmälleen 8 000 kultaa ja 3 500 puuta ja vaatii työläisen', () => {
+    expect(BUILDINGS.futuristicTech.cost).toEqual({ gold: 8_000, wood: 3_500 });
     expect(BUILDINGS.futuristicTech.requires).toEqual(['workshop']);
     expect(canStart('worker', 'futuristicTech')).toBe(true);
     expect(canStart('commander', 'futuristicTech')).toBe(false);
