@@ -1,5 +1,5 @@
 // Kielituki (englanti ja suomi). Ei DOM-riippuvuuksia: toimii selaimessa, palvelimella ja testeissä.
-import { T, type BuildingKind, type ClimatePace, type Faction, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
+import { T, type BuildingKind, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
 
 export type Lang = 'en' | 'fi';
 export const DEFAULT_LANG: Lang = 'en';
@@ -334,6 +334,38 @@ export const CLIMATE_LABELS_FI = {
 export const CLIMATE_LABELS: Record<keyof typeof CLIMATE_LABELS_EN, string> = localizedRecord(CLIMATE_LABELS_EN, CLIMATE_LABELS_FI);
 export const onOffLabel = (on: boolean, lang: Lang = currentLang): string =>
   (on ? tr('On', 'Päällä', lang) : tr('Off', 'Pois', lang));
+
+// ---- Karttatyyppi: Klassinen ja Saaristo ----
+
+export const MAP_KIND_NAMES_EN: Record<MapKind, string> = { classic: 'Classic', archipelago: 'Archipelago' };
+export const MAP_KIND_NAMES_FI: Record<MapKind, string> = { classic: 'Klassinen', archipelago: 'Saaristo' };
+export const MAP_KIND_NAMES: Record<MapKind, string> = localizedRecord(MAP_KIND_NAMES_EN, MAP_KIND_NAMES_FI);
+export const mapKindName = (k: MapKind, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? MAP_KIND_NAMES_FI : MAP_KIND_NAMES_EN)[k];
+export const MAP_KIND_TEXTS_EN = {
+  map: 'Map',
+  classicHelp: 'One continent with rivers and bridges.',
+  archipelagoHelp: 'Open sea and separate islands. Everyone starts on their own island.',
+  sizeRule: 'Archipelago requires at least a large map.',
+  practiceRule: 'The practice enemy is not available on Archipelago.',
+  sizeChanged: 'The map size changed to Large because Archipelago requires at least a large map.',
+  opponentChanged: 'The opponent changed to Normal AI because the practice enemy is not available on Archipelago.',
+} as const;
+export const MAP_KIND_TEXTS_FI = {
+  map: 'Kartta',
+  classicHelp: 'Yksi manner, jossa on jokia ja siltoja.',
+  archipelagoHelp: 'Avomerta ja erillisiä saaria. Jokainen aloittaa omalta saareltaan.',
+  sizeRule: 'Saaristo vaatii vähintään suuren kartan.',
+  practiceRule: 'Harjoitusvihollinen ei ole käytettävissä Saaristossa.',
+  sizeChanged: 'Kartan koko vaihtui suureksi, koska Saaristo vaatii vähintään suuren kartan.',
+  opponentChanged: 'Vastustajaksi vaihtui tavallinen tekoäly, koska harjoitusvihollinen ei ole käytettävissä Saaristossa.',
+} as const;
+export const MAP_KIND_TEXTS: Record<keyof typeof MAP_KIND_TEXTS_EN, string> = localizedRecord(MAP_KIND_TEXTS_EN, MAP_KIND_TEXTS_FI);
+/** Simulaation virhe Saariston rajoista (createScenario) nykyisellä kielellä. null, jos teksti on jokin muu. */
+export function mapKindErrorText(raw: string, lang: Lang = currentLang): string | null {
+  const key = (['sizeRule', 'practiceRule'] as const).find((k) => MAP_KIND_TEXTS_FI[k] === raw || MAP_KIND_TEXTS_EN[k] === raw);
+  return key ? (lang === 'fi' ? MAP_KIND_TEXTS_FI : MAP_KIND_TEXTS_EN)[key] : null;
+}
 
 export const STANCE_LABELS_EN: Record<Stance, { label: string; key: string; help: string }> = {
   fireAtWill: { label: 'Fire at will', key: 'L', help: 'Attacks any nearby enemy and helps nearby allies.' },

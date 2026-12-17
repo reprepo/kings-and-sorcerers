@@ -16,6 +16,7 @@ import {
   type UnitKind,
   type Vec,
 } from '../sim/types';
+import { seaBand, seaDepth, type SeaBand } from '../render/sea';
 import { h, setAttr } from './dom';
 
 export type MinimapPingTone = 'move' | 'attack' | 'build' | 'gather' | 'follow';
@@ -170,6 +171,42 @@ function terrainColorRef(tile: number, mode: 'ink' | 'live', season: Season = 's
   }
 }
 
+// ---- Saaristo: meri syvyyden mukaan ja hiekkarannat ----
+
+const SEA_SHADE: Record<'ink' | 'live', Record<SeaBand, readonly [mul: number, add: Rgb]>> = {
+  ink: { coast: [1.0, [16, 14, 10]], shelf: [1.0, [0, 0, 0]], open: [0.9, [0, 2, 4]] },
+  live: { coast: [1.0, [34, 40, 16]], shelf: [1.0, [0, 0, 0]], open: [0.7, [0, 2, 8]] },
+};
+const BEACH_RGB: Record<Season, Rgb> = {
+  summer: [214, 196, 140], autumn: [200, 178, 124], winter: [222, 230, 240], spring: [210, 194, 140],
+};
+
+/**
+ * Saariston ruudun väri pikkukartalla: vesi vaalenee rannan lähellä ja tummuu avomerellä (depth = etäisyys maahan
+ * ruutuina), ja veden vieressä oleva ruoho on hiekkarantaa elävällä kartalla. Muut ruudut kuten terrainColor.
+ */
+export function seaTerrainColor(tile: number, mode: 'ink' | 'live', season: Season, depth: number, shore: boolean, mud = false): [number, number, number] {
+  if (tile === T.WATER) {
+    const base = terrainColorRef(tile, mode, season), [mul, add] = SEA_SHADE[mode][seaBand(depth)];
+    return [Math.min(255, Math.round(base[0] * mul + add[0])), Math.min(255, Math.round(base[1] * mul + add[1])), Math.min(255, Math.round(base[2] * mul + add[2]))];
+  }
+  if (mode === 'live' && shore && tile === T.GRASS && !mud) { const c = BEACH_RGB[season]; return [c[0], c[1], c[2]]; }
+  if (mode === 'live' && tile === T.ICE) return [176, 210, 234]; // jääreunus erottuu lumisesta saaresta
+  return terrainColor(tile, mode, season, mud);
+}
+
+/** Onko maaruutu veden (tai jään) vieressä. */
+function nextToWater(terrain: Uint8Array, N: number, i: number): boolean {
+  const x = i % N, y = (i - x) / N;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const X = x + dx, Y = y + dy;
+    if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+    const t = terrain[Y * N + X];
+    if (t === T.WATER || t === T.ICE) return true;
+  }
+  return false;
+}
+
 /** Palauttaa maastoruudun RGB-värin joko mustekartalle ('ink') tai elävälle värinäkymälle ('live'). */
 export function terrainColor(
   tile: number,
@@ -239,6 +276,8 @@ export class Minimap {
   private inkChartVersion = -1;
   private inkSpecKey = '';
   private inkEditorChart: Chart | null = null;
+  private inkSea = false;
+  private liveSea = false;
 
   private liveCache: TerrainCache | null = null;
   private liveMapSize = -1;
@@ -404,8 +443,9 @@ export class Minimap {
     this.lastEditorChart = ed;
     this.hadPings = hasPings;
 
-    this.syncInkCache(ed ?? view.chart, mapSize, view.chartVersion, specKey, ed);
-    this.syncLiveCache(view, rev, mapSize, season, mudVersion, specKey);
+    const sea = (rev?.mapKind ?? view.mapKind) === 'archipelago';
+    this.syncInkCache(ed ?? view.chart, mapSize, view.chartVersion, specKey, ed, sea);
+    this.syncLiveCache(view, rev, mapSize, season, mudVersion, specKey, sea);
 
     const sx = cssW / mapSize;
     const sy = cssH / mapSize;
@@ -687,9 +727,10 @@ export class Minimap {
     ctx.strokeRect(rx, ry, rw, rh);
   }
 
-  private syncInkCache(chart: Chart, mapSize: number, chartVersion: number, specKey: string, ed: Chart | null): void {
+  private syncInkCache(chart: Chart, mapSize: number, chartVersion: number, specKey: string, ed: Chart | null, sea: boolean): void {
     if (
       this.inkCache
+      && this.inkSea === sea
       && this.inkMapSize === mapSize
       && this.inkChartVersion === chartVersion
       && this.inkSpecKey === specKey
@@ -702,6 +743,7 @@ export class Minimap {
     if (!cache) return;
 
     this.inkMapSize = mapSize;
+    this.inkSea = sea;
     this.inkChartVersion = chartVersion;
     this.inkSpecKey = specKey;
     this.inkEditorChart = ed;
@@ -709,9 +751,10 @@ export class Minimap {
     const terrain = chart.terrain;
     const data = cache.img.data;
     const total = mapSize * mapSize;
+    const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
-      const c = terrainColorRef(tile, 'ink');
+      const c = depth && tile === T.WATER ? seaTerrainColor(tile, 'ink', 'summer', depth[i]!, false) : terrainColorRef(tile, 'ink');
       const o = i * 4;
       data[o] = c[0];
       data[o + 1] = c[1];
@@ -728,9 +771,11 @@ export class Minimap {
     season: Season,
     mudVersion: number,
     specKey: string,
+    sea: boolean,
   ): void {
     if (
       this.liveCache
+      && this.liveSea === sea
       && this.liveMapSize === mapSize
       && this.liveTerrainVersion === view.liveTerrainVersion
       && this.liveSeason === season
@@ -745,6 +790,7 @@ export class Minimap {
     if (!cache) return;
 
     this.liveMapSize = mapSize;
+    this.liveSea = sea;
     this.liveTerrainVersion = view.liveTerrainVersion;
     this.liveSeason = season;
     this.liveMudVersion = mudVersion;
@@ -755,9 +801,16 @@ export class Minimap {
     const mudMask = !rev && view.mudMask && view.mudMask.length === mapSize * mapSize ? view.mudMask : null;
     const data = cache.img.data;
     const total = mapSize * mapSize;
+    const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
       const o = i * 4;
+      if (depth && (tile === T.WATER || tile === T.GRASS || tile === T.ICE)) {
+        const mud = mudMask !== null && mudMask[i] !== 0;
+        const c = seaTerrainColor(tile, 'live', season, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud);
+        data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
+        continue;
+      }
       if (tile === T.UNKNOWN) {
         data[o] = 0;
         data[o + 1] = 0;

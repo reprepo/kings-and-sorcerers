@@ -185,6 +185,8 @@ export class FeatureLayer {
   private shakes = new Map<number, { born: number; dir: number }>();
   private season: Season = 'summer';
   private dirty = true;
+  /** Saaristo: avomerellä aaltoja on harvemmassa, koska meren pinta piirtyy varjostimessa. */
+  private sea = false;
 
   constructor(private art: Art, private look: Look, readonly mapSize = MAP_SIZE) {
     this.was = new Uint8Array(mapSize * mapSize).fill(T.UNKNOWN);
@@ -201,6 +203,9 @@ export class FeatureLayer {
     this.season = 'summer';
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
   }
+
+  /** Saaristo päälle tai pois. Vaikuttaa vasta seuraavaan päivitykseen, joten kutsutaan ennen ensimmäistä. */
+  setSea(on: boolean): void { this.sea = on; }
 
   /** Vaihtaa puiden, vuorten, talojen ja mättäiden vuodenaikailmeen elävällä kartalla. */
   setSeason(season: Season): void {
@@ -350,7 +355,7 @@ export class FeatureLayer {
       it.hidden = this.look === 'colour' && this.season === 'winter';
       return it;
     }
-    if (t === T.WATER && h < 0.2) {
+    if (t === T.WATER && h < (this.sea ? 0.075 : 0.2)) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const k = at(tiles, x + dx, y + dy, N);
         if (k !== T.WATER && k !== T.UNKNOWN) return null;

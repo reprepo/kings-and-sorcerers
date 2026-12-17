@@ -1,11 +1,11 @@
 // Verkkopelin tekstit ja tilat. Puhdas logiikka, ei DOMia.
 import {
-  CLIMATE_LABELS, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI,
+  CLIMATE_LABELS, MAP_KIND_TEXTS, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI,
   TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI, aiLevelLabel, getLang, localizedRecord, onOffLabel, speedLabel, tr, translateNetError,
 } from '../i18n';
 import type { LobbyState } from '../net/client';
 import { LAYOUTS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
-import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, type ClimatePace, type Faction, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type TeamSpawnMode } from '../sim/types';
+import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, mapKindFits, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type TeamSpawnMode } from '../sim/types';
 import { FACTION_NAMES } from './names';
 
 export const CODE_LENGTH = 5;
@@ -51,7 +51,20 @@ export const TEAM_SPAWN_NAMES: Record<TeamSpawnMode, string> = localizedRecord(T
 export const SPECTATOR_MODE_NAMES: Record<SpectatorMode, string> = localizedRecord(SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI);
 export const speedName = (v: number): string => speedLabel(v);
 export const isLargeMapRequired = (r: RoomView): boolean => r.mode === 'ffa' && r.seats.filter((s) => s.kind !== 'open').length >= 5;
-export const isMapSizeAllowed = (r: RoomView, k: MapSizeKey): boolean => !isLargeMapRequired(r) || MAP_SIZES[k] >= LARGE_SPAWN_MIN;
+/** Huoneen karttatyyppi. Vanha palvelin ei lähetä sitä, jolloin kartta on klassinen. */
+export const mapKindOf = (r: RoomView): MapKind => r.mapKind ?? 'classic';
+export const isMapSizeAllowed = (r: RoomView, k: MapSizeKey): boolean =>
+  (!isLargeMapRequired(r) || MAP_SIZES[k] >= LARGE_SPAWN_MIN) && mapKindFits(mapKindOf(r), MAP_SIZES[k]);
+/** Miksi koko ei käy: Saariston tai 5–6 pelaajan sääntö. null = käy. */
+export const mapSizeProblem = (r: RoomView, k: MapSizeKey): string | null => {
+  if (!mapKindFits(mapKindOf(r), MAP_SIZES[k])) return MAP_KIND_TEXTS.sizeRule;
+  return isMapSizeAllowed(r, k) ? null : tr('5–6 players require at least a large map.', '5–6 pelaajaa vaatii vähintään suuren kartan.');
+};
+/** Selitys koon valinnan alle: mitkä säännöt rajaavat kokoa nyt. Tyhjä = ei rajoja. */
+export const mapSizeNote = (r: RoomView): string => [
+  mapKindOf(r) === 'archipelago' ? MAP_KIND_TEXTS.sizeRule : '',
+  isLargeMapRequired(r) ? tr('5–6 players use at least a large map.', '5–6 pelaajaa käyttää vähintään suurta karttaa.') : '',
+].filter(Boolean).join(' ');
 export const spectatorOf = (r: RoomView): SpectatorSettings => r.spectator ?? DEFAULT_SPECTATOR;
 export const spectatorSummary = (s: SpectatorSettings): string => {
   const on = SPECTATOR_MODES.filter((m) => s[m]).map((m) => SPECTATOR_MODE_NAMES[m]);
