@@ -1011,6 +1011,10 @@ input.koodi::placeholder { opacity: .45; }
 .kuka { flex: 1 1 110px; min-width: 0; line-height: 1.2; }
 .kuka strong, .kuka small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kuka small:empty { display: none; }
+.kuka strong.luoja { display: flex; align-items: center; gap: 5px; }
+.kuka strong.luoja > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.kuka .kruunu { flex: none; }
+.kuka .kruunu svg { width: 18px; height: 18px; }
 .paikka button { font-size: 14px; padding: 3px 9px; }
 .valmius { min-width: 104px; margin-left: auto; text-align: right; font-size: 14px; color: #543f29; }
 .paikka.ready .valmius { color: var(--vihrea); font-weight: 600; }

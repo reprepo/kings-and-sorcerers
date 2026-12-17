@@ -170,6 +170,7 @@ class Room {
     const seat = this.playing.indexOf(p), live = this.phase === 'match';
     switch (m.t) {
       case 'leave': this.remove(p); return;
+      case 'begin': if (p === this.host && this.canStart(p)) this.start(); else fail(p.conn, 'notAllowed'); return;
       case 'chat':
         if (m.text) for (const h of this.humans) tell(h.conn, { t: 'chat', seat: this.seats.indexOf(p), name: p.name, text: m.text });
         return;
@@ -183,11 +184,11 @@ class Room {
     }
     if (live || !this.change(p, m)) { fail(p.conn, 'notAllowed'); return; }
     this.publish();
-    this.maybeStart();
+    if (this.phase === 'over' && this.canStart(null)) this.start(); // uusintaottelu alkaa, kun kaikki haluavat sen
   }
 
   /** Palauttaa false, jos muutosta ei saa tehdä. */
-  private change(p: Human, m: Exclude<LobbyMessage, { t: 'create' | 'join' | 'rejoin' | 'leave' }>): boolean {
+  private change(p: Human, m: Exclude<LobbyMessage, { t: 'create' | 'join' | 'rejoin' | 'leave' | 'begin' }>): boolean {
     switch (m.t) {
       case 'name': p.name = m.name; return true;
       case 'faction': p.faction = m.faction; p.ready = false; return true;
@@ -232,7 +233,8 @@ class Room {
   publish(): void {
     const seats = this.seats.map((s, i): SeatView => {
       const team = LAYOUTS[this.mode][i];
-      if (s?.kind === 'human') return { team, kind: 'human', name: s.name, faction: s.faction, level: null, ready: s.ready, connected: s.conn !== null, host: s === this.host };
+      // Odotushuoneessa luoja on aina valmis: hän aloittaa ottelun itse.
+      if (s?.kind === 'human') return { team, kind: 'human', name: s.name, faction: s.faction, level: null, ready: s.ready || (s === this.host && this.phase === 'lobby'), connected: s.conn !== null, host: s === this.host };
       if (s) return { team, kind: 'ai', name: AI_NAMES[s.level], faction: s.faction, level: s.level, ready: true, connected: true, host: false };
       return { team, kind: 'open', name: '', faction: 'brute', level: null, ready: false, connected: false, host: false };
     });
@@ -250,11 +252,15 @@ class Room {
   }
 
   // ---- Ottelu ----
-  private maybeStart(): void {
+  /** Voiko ottelun aloittaa: paikat on täytetty ja muut ihmiset ovat valmiina. by = aloittaja, jonka valmiutta ei kysytä. */
+  private canStart(by: Human | null): boolean {
+    if (this.phase === 'match') return false;
+    const waits = (h: Human): boolean => !h.conn || (h !== by && !h.ready);
+    if (this.mode === 'ffa') return this.occupiedCount >= 2 && this.humans.length > 0 && !this.humans.some(waits);
+    return !this.seats.some((s) => s === null || (s.kind === 'human' && waits(s)));
+  }
+  private start(): void {
     const ffa = this.mode === 'ffa';
-    if (ffa) {
-      if (this.occupiedCount < 2 || this.humans.length === 0 || this.humans.some((h) => !h.ready || !h.conn)) return;
-    } else if (this.seats.some((s) => s === null || (s.kind === 'human' && (!s.ready || !s.conn)))) return;
     this.enforceMapSize();
     const active: { lobbySeat: number; occ: Human | Ai; team: Team }[] = [];
     this.seats.forEach((s, i) => {

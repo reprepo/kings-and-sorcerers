@@ -241,8 +241,8 @@ export class Renderer {
 
   // ---- Piirto ----
 
-  /** Uusi ottelu: unohdetaan kaikki edellisestä. */
-  reset(): void {
+  /** Uusi ottelu: unohdetaan kaikki edellisestä. mapSize = uuden ottelun kartan koko, jotta kameran voi heti asettaa sen mukaan. */
+  reset(mapSize?: number): void {
     this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear(); this.ground.resetClimate();
     this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.climate.reset(); this.orders.reset();
     this.units.live.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = 0xffffff;
@@ -252,6 +252,7 @@ export class Renderer {
     this.revealView = null; this.revealDirty = false; this.fullLight = false; this.placed = false;
     this.sketch.show(null, null); this.letter.show(null);
     this.cam.zoom = START_ZOOM;
+    if (mapSize) this.resizeMap(mapSize); // muuten kamera rajattaisiin edellisen kartan (esim. valikon taustapelin) reunoihin
     this.clamp();
   }
 

@@ -222,9 +222,9 @@ export class Match {
       if (e.detail > 0 && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
     });
     this.setSpeed(speed);
-    renderer.reset();
+    renderer.reset(this.mapSize);
     renderer.showReveal(null);
-    renderer.centerOn(this.view.commander);
+    renderer.centerOn(this.view.commander); // kamera alkaa omasta kuninkaasta
     this.revealMine();
     this.worldAudio.update(this.view, renderer.camera());
     this.input = new Input(host, this);

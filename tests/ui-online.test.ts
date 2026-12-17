@@ -5,7 +5,7 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { LobbyClient } from '../src/net/client';
 import { LAYOUTS, type MatchStatus, type Mode, type RoomView, type SeatView } from '../src/net/protocol';
-import { TEAM_SPAWN_NAMES, codeFromHash, codeProblem, endText, explainError, inviteLink, mapSizeName, matchNotice, pausesText, rematch, seatGroups, speedName, tidyCode, waitingFor, type NetNow } from '../src/ui/online';
+import { TEAM_SPAWN_NAMES, canBegin, codeFromHash, codeProblem, endText, explainError, inviteLink, mapSizeName, matchNotice, pausesText, rematch, seatGroups, speedName, tidyCode, waitingFor, type NetNow } from '../src/ui/online';
 
 const human = (name: string, o: Partial<SeatView> = {}): Partial<SeatView> => ({ kind: 'human', name, connected: true, ...o });
 function room(seats: Partial<SeatView>[], o: Partial<RoomView> = {}): RoomView {
@@ -43,7 +43,7 @@ describe('odotushuone', () => {
   it('kahden pelaajan huone: omat ja vapaat rivit ilman tekoälyä', () => {
     const [g, e] = seatGroups(room([human('Aino', { host: true, ready: true })]));
     expect([g!.title, e!.title]).toEqual([null, null]);
-    expect(g!.rows[0]).toMatchObject({ title: 'Aino', note: 'sinä, huoneen luoja', own: true, state: 'ready' });
+    expect(g!.rows[0]).toMatchObject({ title: 'Aino', note: 'sinä, huoneen luoja', own: true, host: true, state: 'ready' });
     expect(e!.rows[0]).toMatchObject({ title: 'Vapaa paikka', state: 'open', canTake: false, canAddAi: false });
   });
   it('neljän paikan huone: puolet, paikan vaihto ja tekoälyt vain luojalle', () => {
@@ -58,9 +58,21 @@ describe('odotushuone', () => {
   });
   it('kertoo, mitä ottelun alku odottaa', () => {
     expect(waitingFor(room([human('Aino')]))).toMatch(/toista pelaajaa/);
-    expect(waitingFor(room([human('Aino'), human('Eero')]))).toMatch(/kaikki/);
-    expect(waitingFor(room([human('Aino'), human('Eero', { ready: true })]))).toMatch(/painat Valmis/);
-    expect(waitingFor(room([human('Aino', { ready: true }), human('Eero')]))).toBe('Odotetaan, että Eero on valmis.');
+    // Odotushuoneessa luoja (Aino) aloittaa pelin, kun muut ovat valmiita.
+    const lobby = (eero: boolean, you = 0) => room([human('Aino', { host: true, ready: true }), human('Eero', { ready: eero })], { you });
+    expect(waitingFor(lobby(false))).toBe('Odotetaan, että Eero on valmis.');
+    expect(canBegin(lobby(false))).toBe(false);
+    expect(waitingFor(lobby(true))).toMatch(/Aloita peli/);
+    expect(canBegin(lobby(true))).toBe(true);
+    expect(waitingFor(lobby(false, 1))).toMatch(/Paina Valmis\. Huoneen luoja aloittaa/);
+    expect(waitingFor(lobby(true, 1))).toBe('Odotetaan, että Aino aloittaa pelin.');
+    expect(canBegin(lobby(true, 1))).toBe(false); // vain luoja aloittaa
+    expect(canBegin(room([human('Aino', { host: true, ready: true })]))).toBe(false); // vapaa paikka
+    expect(canBegin(room([human('Aino', { host: true, ready: true }), human('Eero', { ready: true, connected: false })]))).toBe(false);
+    // Ottelun jälkeen uusintaottelu alkaa, kun kaikki pyytävät sitä.
+    expect(waitingFor(room([human('Aino'), human('Eero')], { phase: 'over', you: 1 }))).toMatch(/kaikki/);
+    expect(waitingFor(room([human('Aino'), human('Eero', { ready: true })], { phase: 'over', you: 1 }))).toBe('Odotetaan, että Aino on valmis.');
+    expect(waitingFor(room([human('Aino', { ready: true }), human('Eero')], { phase: 'over', you: 1 }))).toMatch(/painat Valmis/);
     expect(waitingFor(room([human('Aino'), human('Eero')], { phase: 'match' }))).toBe('Ottelu alkaa…');
     expect(speedName(1.5)).toBe('Nopea');
     expect(mapSizeName('small')).toBe('Pieni');

@@ -5,7 +5,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Käyttäjän päätös: 
 ## Pelaajalle
 
 - `npm run host` rakentaa pelin ja käynnistää palvelimen. Se tulostaa osoitteen, jonka voi antaa kaverille (`http://192.168.x.x:8080`), ja avaa pelin samasta osoitteesta.
-- Alkuvalikossa on **Verkkopeli**. Yksi luo huoneen ja saa viisikirjaimisen koodin, toinen liittyy koodilla. Huoneen luoja valitsee nopeuden ja seedin, kumpikin oman factioninsa ja nimensä. Ottelu alkaa, kun kaikki ovat valmiita.
+- Alkuvalikossa on **Verkkopeli**. Yksi luo huoneen ja saa viisikirjaimisen koodin, toinen liittyy koodilla. Huoneen luoja valitsee nopeuden ja seedin, kumpikin oman factioninsa ja nimensä. Huoneen luojan nimen perässä on kruunu. Muut painavat Valmis, ja vain luoja aloittaa ottelun Aloita peli -napista, kun kaikki muut ovat valmiita. Uusintaottelu alkaa, kun kaikki ovat pyytäneet sitä. Ottelun alussa kamera on omassa kuninkaassa.
 - Nopeus on kaikilla sama, eikä sitä voi muuttaa ottelun aikana.
 - **Tauko:** kumpikin voi pyytää taukoa kolme kertaa. *(oletus)*
 - **Yhteys katkeaa:** peli pysähtyy enintään 60 sekunniksi ja odottaa. Samalla selaimella pääsee takaisin automaattisesti. Jos pelaaja ei palaa, hän häviää. *(oletus)*

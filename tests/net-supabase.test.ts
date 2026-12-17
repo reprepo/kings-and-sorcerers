@@ -95,8 +95,9 @@ describe('Supabase Realtime -moninpeli', () => {
     host.setSpeed(2);
     await waitFor(() => guest.state.room?.speed === 2);
 
-    host.setReady(true);
     guest.setReady(true);
+    await waitFor(() => host.state.room?.seats[1]?.ready === true);
+    host.begin();
     await waitFor(() => host.state.game !== null && guest.state.game !== null);
 
     // Peli etenee ja kumpikin saa päivityksiä.
@@ -127,8 +128,9 @@ describe('Supabase Realtime -moninpeli', () => {
 
     guest1.join(code, 'Eero', 'noble');
     await waitFor(() => guest1.state.room?.code === code);
-    host.setReady(true);
     guest1.setReady(true);
+    await waitFor(() => host.state.room?.seats[1]?.ready === true);
+    host.begin();
     await waitFor(() => host.state.game !== null && guest1.state.game !== null);
 
     // Vieras sulkee välilehden ja avaa uuden saman sessionStoragen kanssa.
@@ -221,8 +223,9 @@ describe('Supabase Realtime -moninpeli', () => {
     await waitFor(() => host.state.room !== null);
     guest.join(host.state.room!.code, 'Eero', 'noble');
     await waitFor(() => guest.state.room?.seats.filter((s) => s.kind === 'human').length === 2);
-    host.setReady(true);
     guest.setReady(true);
+    await waitFor(() => host.state.room?.seats[1]?.ready === true);
+    host.begin();
     await waitFor(() => guest.state.game !== null);
 
     const from = log.length;

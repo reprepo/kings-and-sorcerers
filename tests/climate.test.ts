@@ -549,8 +549,8 @@ describe('ääniseuraaja, verkkoprotokolla ja koodekki', () => {
     c0.message(JSON.stringify({ t: 'climatePace', climatePace: 'long' }));
     const c1 = hub.connect(mkConn(1));
     c1.message(JSON.stringify({ t: 'join', code: roomMsg.room.code, name: 'Guest', faction: 'noble' }));
-    c0.message(JSON.stringify({ t: 'ready', ready: true }));
     c1.message(JSON.stringify({ t: 'ready', ready: true }));
+    c0.message(JSON.stringify({ t: 'begin' })); // luoja aloittaa, kun vieras on valmis
 
     expect(seenSetups).toEqual([{ seasons: false, dayNight: false, startSeason: 'autumn', startNight: true, climatePace: 'long' }]);
     hub.dispose();

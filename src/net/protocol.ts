@@ -7,7 +7,7 @@ import {
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2; // 2: huoneen luoja aloittaa ottelun (begin)
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -105,6 +105,7 @@ export type LobbyMessage =
   | { t: 'ready'; ready: boolean }
   | { t: 'seat'; seat: number }                    // siirry tyhjälle paikalle
   // Vain huoneen luoja:
+  | { t: 'begin' }                                 // aloita ottelu, kun muut ovat valmiita
   | { t: 'setSeat'; seat: number; use: 'open' | 'ai'; level: AiLevel; faction: Faction }
   | { t: 'mode'; mode: Mode }
   | { t: 'speed'; speed: number }
@@ -283,7 +284,7 @@ function read(o: Raw): ClientMessage {
     case 'spectator': return { t: 'spectator', spectator: spectatorSettings(o.spectator) };
     case 'spectate': return { t: 'spectate', mode: spectatorMode(o.mode), ...optional<{ target?: number }>(o, { target: seat }) };
     case 'seed': return { t: 'seed', seed: cleanText(text(4 * LIMITS.seed)(o.seed), LIMITS.seed) };
-    case 'leave': case 'pause': case 'resume': case 'resign': case 'pong': return { t: o.t };
+    case 'leave': case 'begin': case 'pause': case 'resume': case 'resign': case 'pong': return { t: o.t };
     case 'chat': return { t: 'chat', text: cleanText(text(4 * LIMITS.chat)(o.text), LIMITS.chat) };
     case 'cmd': return { t: 'cmd', spec: commandSpec(o.spec) };
     case 'train': return { t: 'train', buildingId: id(o.buildingId), kind: product(o.kind), ...optional<{ count?: number }>(o, { count: trainCount }) };

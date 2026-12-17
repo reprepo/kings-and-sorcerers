@@ -117,6 +117,8 @@ export class LobbyClient {
   setReady(ready: boolean): void { this.send({ t: 'ready', ready }); }
   takeSeat(seat: number): void { this.send({ t: 'seat', seat }); }
   // Vain huoneen luoja:
+  /** Aloittaa ottelun. Palvelin hyväksyy sen, kun muut ovat valmiita. */
+  begin(): void { this.send({ t: 'begin' }); }
   setSpeed(speed: number): void { this.send({ t: 'speed', speed }); }
   setMapSize(mapSize: MapSizeKey): void { this.send({ t: 'mapSize', mapSize }); }
   setTeamSpawn(teamSpawn: TeamSpawnMode): void { this.send({ t: 'teamSpawn', teamSpawn }); }

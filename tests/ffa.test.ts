@@ -201,7 +201,9 @@ describe('FFA huone ja verkko-ottelu', () => {
     await until(() => a.state.room!.spectator?.omniscient === false, 'spectator-asetus');
 
     // Kaikki 3 valmiiksi -> ottelu alkaa ilman että paikat 2, 3, 4 on täytetty!
-    a.setReady(true); b.setReady(true); c.setReady(true);
+    b.setReady(true); c.setReady(true);
+    await until(() => a.state.room!.seats.filter((s) => s.kind === 'human').every((s) => s.ready), 'muut valmiita');
+    a.begin();
     await until(() => a.state.game && b.state.game && c.state.game, 'ffa-ottelu alkoi');
     expect(a.state.matchPlayers).toHaveLength(3);
     expect(c.state.game!.view().playerColor).toBe(5);
@@ -256,7 +258,7 @@ describe('FFA-käyttöliittymälogiikka', () => {
     expect(groups[0]!.rows[0]!.color).toBeTruthy();
     expect(groups[0]!.rows[2]!.canTake).toBe(true);
     expect(waitingFor(ffaRoom([human('Aino', { host: true })]))).toMatch(/vähintään yhtä vastustajaa/);
-    expect(waitingFor(r2)).toMatch(/kaikki ovat valmiita/);
+    expect(waitingFor(r2)).toBe('Odotetaan, että Eero on valmis.');
     expect(isLargeMapRequired(r2)).toBe(false);
     expect(isMapSizeAllowed(r2, 'small')).toBe(true);
 

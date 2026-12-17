@@ -56,9 +56,16 @@ async function pair(h: Host, mapSize?: MapSizeKey): Promise<[LobbyClient, LobbyC
   await until(() => a.state.room!.seats.every((s) => s.kind === 'human') && b.state.room, 'toinen pelaaja');
   return [a, b];
 }
+/** Odotushuoneessa toinen kertoo olevansa valmis ja luoja aloittaa. Ottelun jälkeen uusinta alkaa, kun molemmat pyytävät sitä. */
 async function begin(a: LobbyClient, b: LobbyClient): Promise<void> {
   const old = a.state.game;
-  a.setReady(true); b.setReady(true);
+  if (a.state.room!.phase === 'over') { a.setReady(true); b.setReady(true); }
+  else {
+    const [lead, other] = a.state.room!.seats[a.state.room!.you]!.host ? [a, b] : [b, a];
+    other.setReady(true);
+    await until(() => lead.state.room!.seats[other.state.room!.you]?.ready, 'valmis');
+    lead.begin();
+  }
   await until(() => a.state.game && a.state.game !== old && b.state.game && a.state.status && b.state.status, 'ottelu');
 }
 const king = (v: GameView) => v.own.find((u) => u.kind === 'commander')!;
@@ -71,7 +78,7 @@ describe('odotushuone', () => {
     expect(a.state.room!.mapSize).toBe('large');
     expect(b.state.room!.mapSize).toBe('large');
     expect(a.state.room!.teamSpawn).toBe('sides');
-    expect(a.state.room!.seats.map((s) => [s.team, s.name, s.faction, s.host, s.ready])).toEqual([[0, 'Aino', 'brute', true, false], [1, 'Eero', 'noble', false, false]]);
+    expect(a.state.room!.seats.map((s) => [s.team, s.name, s.faction, s.host, s.ready])).toEqual([[0, 'Aino', 'brute', true, true], [1, 'Eero', 'noble', false, false]]);
     expect([a.state.room!.you, b.state.room!.you]).toEqual([0, 1]);
     a.setSpeed(1.5); a.setSeed('salainen'); b.setFaction('brute'); b.setName('Ville');
     await until(() => b.state.room!.seats[1].name === 'Ville' && a.state.room!.seats[1].name === 'Ville', 'nimi');
@@ -105,6 +112,22 @@ describe('odotushuone', () => {
     a.setMode('teams'); a.setAi(1, 'easy', 'brute');
     await until(() => a.state.error, 'ei tuettu');
     expect(a.state.room!.mode).toBe('duel');
+  });
+
+  it('vain luoja aloittaa ottelun, ja vasta kun muut ovat valmiita', async () => {
+    const h = await host(), [a, b] = await pair(h);
+    a.begin();
+    await until(() => a.state.error, 'toinen ei ole valmis');
+    a.clearError();
+    b.setReady(true);
+    await until(() => a.state.room!.seats[1].ready, 'valmis');
+    await sleep(50);
+    expect(a.state.game).toBeNull(); // kaikkien valmius ei yksin aloita ottelua
+    b.begin();
+    await until(() => b.state.error, 'vain luoja');
+    expect(a.state.room!.phase).toBe('lobby');
+    a.begin();
+    await until(() => a.state.game && b.state.game, 'ottelu');
   });
 
   it('täysi, väärä koodi, poistuminen ja luojan vaihtuminen', async () => {
@@ -154,7 +177,7 @@ describe('odotushuone', () => {
     await until(() => a.state.room, 'huone');
     a.setMode('teams'); a.setAi(1, 'easy', 'noble'); a.setAi(2, 'hard', 'brute'); a.setAi(3, 'normal', 'brute');
     await until(() => a.state.room!.seats.length === 4 && a.state.room!.seats.every((s) => s.kind !== 'open'), 'paikat');
-    a.setReady(true);
+    a.begin();
     await until(() => a.state.game && thoughts[1] > 2, 'tekoäly pelaa');
     expect(setups[0].players.map((p) => [p.team, p.faction])).toEqual([[0, 'brute'], [0, 'noble'], [1, 'brute'], [1, 'brute']]);
   });

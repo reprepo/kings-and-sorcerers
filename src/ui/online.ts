@@ -75,6 +75,7 @@ export interface SeatRow {
   color: string | null;
   state: 'open' | 'ready' | 'notReady' | 'lost';
   own: boolean;
+  host: boolean;        // huoneen luoja: kruunu nimen perään
   canTake: boolean;     // siirry tähän
   canAddAi: boolean; ai: AiLevel | null; // ai: luoja saa vaihtaa tason ja poistaa
 }
@@ -97,7 +98,7 @@ function seatRow(r: RoomView, s: SeatView, seat: number, host: boolean, movable:
   const own = seat === r.you, open = s.kind === 'open';
   const title = open ? tr('Open seat', 'Vapaa paikka') : s.kind === 'ai' && s.level ? aiLevelLabel(s.level) : s.name;
   return {
-    seat, own, faction: s.faction, color: colored ? (PLAYER_COLOR_HEX[seat] ?? null) : null,
+    seat, own, host: s.host, faction: s.faction, color: colored ? (PLAYER_COLOR_HEX[seat] ?? null) : null,
     title,
     note: open
       ? (colored ? tr('Left out if empty', 'Jää pois, jos tyhjä') : tr('Waiting for player', 'Odottaa pelaajaa'))
@@ -113,11 +114,20 @@ export const SEAT_STATE: Record<SeatRow['state'], string> = localizedRecord(
 
 const listed = (names: readonly string[]): string =>
   (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${tr('and', 'ja')} ${names.at(-1)}`);
+/** Puuttuuko huoneesta vielä pelaajia: kaksintaistelussa ja joukkueissa kaikki paikat täytetään, vapaassa ottelussa riittää kaksi. */
+const lacksPlayers = (r: RoomView): boolean =>
+  (r.mode === 'ffa' ? r.seats.filter((x) => x.kind !== 'open').length < 2 : r.seats.some((x) => x.kind === 'open'));
+/** Muut ihmispelaajat, jotka eivät vielä ole valmiita. Odotushuoneessa palvelin merkitsee luojan aina valmiiksi. */
+const unready = (r: RoomView): string[] =>
+  r.seats.filter((s, i) => i !== r.you && s.kind === 'human' && (!s.ready || !s.connected)).map((s) => s.name);
+/** Saako tämä pelaaja aloittaa ottelun: vain huoneen luoja, ja vasta kun paikat on täytetty ja muut ovat valmiita. */
+export const canBegin = (r: RoomView): boolean =>
+  r.phase !== 'match' && !!r.seats[r.you]?.host && !lacksPlayers(r) && unready(r).length === 0;
 /** Mitä ottelun alkaminen odottaa. */
 export function waitingFor(r: RoomView): string {
   const fi = getLang() === 'fi';
   if (r.phase === 'match') return fi ? 'Ottelu alkaa…' : 'Starting match…';
-  const others = r.seats.filter((s, i) => i !== r.you && s.kind === 'human' && (!s.ready || !s.connected)).map((s) => s.name);
+  const others = unready(r), me = r.seats[r.you];
   if (r.mode === 'ffa') {
     const occupied = r.seats.filter((s) => s.kind !== 'open').length;
     if (occupied < 2) return fi ? 'Odotetaan vähintään yhtä vastustajaa (2–6 pelaajaa).' : 'Waiting for at least one opponent (2–6 players).';
@@ -126,14 +136,25 @@ export function waitingFor(r: RoomView): string {
       ? (fi ? 'Huoneessa on vapaita paikkoja. Ottelu alkaa, kun kaikki paikat on täytetty.' : 'There are open seats. The match starts when all seats are filled.')
       : (fi ? 'Odotetaan toista pelaajaa. Anna hänelle huoneen koodi.' : 'Waiting for another player. Share the room code.');
   }
-  if (!r.seats[r.you]?.ready) {
+  const waiting = fi ? `Odotetaan, että ${listed(others)} on valmis.` : `Waiting for ${listed(others)} to get ready.`;
+  // Luoja aloittaa ottelun itse. Uusintaottelu alkaa myös, kun kaikki luoja mukaan lukien ovat pyytäneet sitä.
+  if (me?.host && (r.phase === 'lobby' || !me.ready)) {
+    return others.length ? waiting : (fi ? 'Kaikki ovat valmiita. Aloita peli, kun haluat.' : 'Everyone is ready. Start the game when you like.');
+  }
+  if (!me?.ready) {
+    if (r.phase === 'lobby') return fi ? 'Paina Valmis. Huoneen luoja aloittaa pelin, kun kaikki ovat valmiita.' : 'Press Ready. The host starts the game when everyone is ready.';
     return others.length
       ? (fi ? 'Ottelu alkaa, kun kaikki ovat valmiita.' : 'The match starts when everyone is ready.')
       : (fi ? 'Muut ovat valmiita. Ottelu alkaa, kun painat Valmis.' : 'Everyone else is ready. Press Ready to start.');
   }
-  return others.length
-    ? (fi ? `Odotetaan, että ${listed(others)} on valmis.` : `Waiting for ${listed(others)} to get ready.`)
-    : (fi ? 'Ottelu alkaa…' : 'Starting match…');
+  if (others.length) return waiting;
+  if (r.phase === 'lobby') {
+    const host = r.seats.find((s) => s.host)?.name;
+    return host
+      ? (fi ? `Odotetaan, että ${host} aloittaa pelin.` : `Waiting for ${host} to start the game.`)
+      : (fi ? 'Odotetaan, että huoneen luoja aloittaa pelin.' : 'Waiting for the host to start the game.');
+  }
+  return fi ? 'Ottelu alkaa…' : 'Starting match…';
 }
 
 // ---- Ottelun aikana ----
@@ -234,10 +255,7 @@ export function rematch(s: Pick<LobbyState, 'connection' | 'room' | 'error'>): {
   const r = s.room, no = { label: fi ? 'Uusintaottelu' : 'Rematch', ready: false, enabled: false };
   if (!r) return { ...no, room: false, text: s.error ? translateNetError(s.error) : (fi ? 'Huone on suljettu.' : 'The room is closed.') };
   if (s.connection !== 'online') return { ...no, room: true, text: fi ? 'Yhteys katkesi. Yritetään palata huoneeseen…' : 'Connection lost. Trying to rejoin the room…' };
-  const lackPlayers = r.mode === 'ffa'
-    ? r.seats.filter((x) => x.kind !== 'open').length < 2
-    : r.seats.some((x) => x.kind === 'open');
-  if (lackPlayers) return { ...no, room: true, text: fi ? 'Toinen pelaaja poistui. Huoneeseen voi liittyä uusi pelaaja.' : 'Another player left. A new player can join the room.' };
+  if (lacksPlayers(r)) return { ...no, room: true, text: fi ? 'Toinen pelaaja poistui. Huoneeseen voi liittyä uusi pelaaja.' : 'Another player left. A new player can join the room.' };
   const ready = !!r.seats[r.you]?.ready, keen = r.seats.filter((x, i) => i !== r.you && x.kind === 'human' && x.ready).map((x) => x.name);
   return {
     label: ready ? (fi ? 'Peru uusintaottelu' : 'Cancel rematch') : (fi ? 'Uusintaottelu' : 'Rematch'),

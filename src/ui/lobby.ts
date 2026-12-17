@@ -6,9 +6,10 @@ import type { ClimatePace, Faction, MapSizeKey, Season } from '../sim/types';
 import { ChatBox } from './chat';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { SpeedPicker } from './hud';
+import { icon } from './icons';
 import { FactionPicker } from './menus';
 import { FACTION_NAMES } from './names';
-import { climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapSizeName, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, spectatorSummary, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
+import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapSizeName, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, spectatorSummary, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, type Settings } from './settings';
 
 const FACTIONS: readonly Faction[] = ['brute', 'noble'];
@@ -184,7 +185,11 @@ class RoomCard {
   ) {
     this.speed = new SpeedPicker((v) => { if (v !== lobby.state.room?.speed) lobby.setSpeed(v); });
     this.seed.addEventListener('change', () => { if (this.seed.value.trim() !== (lobby.state.room?.seed ?? '')) lobby.setSeed(this.seed.value); });
-    this.ready = button(tr('Ready', 'Valmis'), () => { lobby.clearError(); lobby.setReady(!this.mine?.ready); }, { cls: 'paanappi' });
+    // Muilla Valmis-nappi, huoneen luojalla Aloita peli.
+    this.ready = button(tr('Ready', 'Valmis'), () => {
+      lobby.clearError();
+      if (this.mine?.host) lobby.begin(); else lobby.setReady(!this.mine?.ready);
+    }, { cls: 'paanappi' });
     this.chat = new ChatBox((t) => lobby.say(t), false);
     this.el = h('div', { class: 'pergamentti kortti verkko huone' },
       h('div', { class: 'huonepaa' },
@@ -306,10 +311,16 @@ class RoomCard {
     if (end) setText(this.last, fi ? `Viime ottelu: ${end.title.toLowerCase()}. ${end.reason}` : `Last match: ${end.title.toLowerCase()}. ${end.reason}`);
     setText(this.wait, s.connection === 'online' ? waitingFor(r) : tr('Connection lost. Retrying…', 'Yhteys katkesi. Yritetään uudestaan…'));
     setText(this.error, explainError(s.error));
-    const ready = !!r.seats[r.you]?.ready;
-    setText(this.ready.firstElementChild!, ready ? tr('Not ready', 'En ole vielä valmis') : tr('Ready', 'Valmis'));
-    this.ready.classList.toggle('paanappi', !ready);
-    this.ready.disabled = !live || s.connection !== 'online';
+    const ready = !!r.seats[r.you]?.ready, usable = live && s.connection === 'online';
+    if (host) {
+      setText(this.ready.firstElementChild!, tr('Start game', 'Aloita peli'));
+      this.ready.classList.add('paanappi');
+      this.ready.disabled = !usable || !canBegin(r);
+    } else {
+      setText(this.ready.firstElementChild!, ready ? tr('Not ready', 'En ole vielä valmis') : tr('Ready', 'Valmis'));
+      this.ready.classList.toggle('paanappi', !ready);
+      this.ready.disabled = !usable;
+    }
     this.chat.update(s.chat, r.you);
   }
   private invite(code: string): (Node | string)[] {
@@ -332,7 +343,11 @@ class RoomCard {
     const swatch = p.color ? h('span', { class: 'varipiste', style: `background:${p.color}`, 'aria-hidden': 'true' }) : null;
     return h('div', { class: `paikka ${p.state}${p.own ? ' oma' : ''}` },
       ...(swatch ? [swatch] : []),
-      h('div', { class: 'kuka' }, h('strong', {}, p.title), h('small', {}, p.note)),
+      h('div', { class: 'kuka' },
+        p.host
+          ? h('strong', { class: 'luoja' }, h('span', {}, p.title), h('span', { class: 'kruunu', title: tr('Host', 'Huoneen luoja') }, icon('crown')))
+          : h('strong', {}, p.title),
+        h('small', {}, p.note)),
       ...(side ? [side] : []),
       ...(p.canTake ? [button(tr('Take seat', 'Siirry tähän'), () => lobby.takeSeat(p.seat))] : []),
       ...(p.canAddAi ? [button(tr('Add AI', 'Lisää tekoäly'), () => lobby.setAi(p.seat, 'normal', 'noble'))] : []),

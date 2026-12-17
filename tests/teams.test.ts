@@ -474,8 +474,9 @@ describe('2 vs. 2 verkon yli (yhteispeli)', () => {
       'tekoälyt ja asetukset',
     );
 
-    a.setReady(true);
     b.setReady(true);
+    await until(() => a.state.room!.seats[b.state.room!.you]?.ready, 'valmis');
+    a.begin();
     await until(() => a.state.game && b.state.game, 'ottelu alkoi');
     expect(a.state.game!.view().mapSize).toBe(MAP_SIZES.large);
     expect(b.state.game!.view().mapSize).toBe(MAP_SIZES.large);

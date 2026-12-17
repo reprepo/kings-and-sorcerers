@@ -221,7 +221,7 @@ describe('käyttöliittymän funktiot englanniksi (oletus) ja suomeksi', () => {
     const groups = seatGroups(r);
     expect(groups[0]!.rows[0]).toMatchObject({ title: 'Alice', note: 'you, host' });
     expect(groups[1]!.rows[0]!.title).toBe('Hard AI');
-    expect(waitingFor(r)).toBe('Everyone else is ready. Press Ready to start.');
+    expect(waitingFor(r)).toBe('Everyone is ready. Start the game when you like.');
     expect(matchNotice({ connection: 'online', status: { paused: { by: 0, othersMayResumeIn: 0 }, waiting: [], pausesLeft: 2 }, at: 0, lostAt: null, names: ['Alice'], you: 0 }, 0)).toMatchObject({ title: 'Paused' });
     expect(endText({ result: 'won', reason: 'king', by: null, seed: 'abc' }, 0, ['Alice', 'Bob'])).toEqual({ title: 'Victory', tone: 'voitto', reason: 'The enemy king is dead.' });
     expect(eliminatedText({ reason: 'king', by: null, allowed: { omniscient: false, own: true, follow: false } }).title).toBe('Defeat');
