@@ -1,6 +1,7 @@
 // Koulutus: mitä joukkoja tehdään, milloin kehitetään aseita ja mihin raha riittää.
 import { BUILDINGS, MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
 import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
+import { airProduct, towerToRocket } from './air';
 import { SECOND, sum } from './geo';
 import { isGone, minute, ready, unitCount, type Mind } from './mind';
 import { foodOf, isSoldier, valueOf } from './stats';
@@ -78,18 +79,28 @@ export function runTraining(m: Mind, t: Training): void {
     const kind = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor';
     if (v.upgrades[kind] < skill.upgrades && can(smith, kind, 120, 60)) game.train(smith.id, kind);
   }
+  // Rocket tower, kun vihollisen lentäviä on nähty (kaikki tasot). Hädässä päivitetään varoista välittämättä.
+  const rocket = towerToRocket(m);
+  if (rocket && can(rocket, 'rocketTower', 130, 80)) {
+    if (game.train(rocket.id, 'rocketTower') === 'ok') { v.resources.gold -= 130; v.resources.wood -= 80; }
+  }
   if (army >= skill.army) return;
 
   // Työpajat ja Air complex kouluttavat raskaat koneet omassa tahdissaan (pitkä rakennusaika ei pysäytä parakkeja).
-  // Flying wagon tehdään Air complexissa, joten ilman sitä työpaja jatkaa katapulteilla.
+  // Flying wagon tehdään Air complexissa, joten ilman sitä työpaja jatkaa katapulteilla. Air complexissa hävittäjät
+  // nähtyjä lentäviä vastaan menevät kaiken edelle, sitten vaunut, kuljetukset ja pommittajat (air.ts).
   let savedHeavy = false;
   const air = ready(m, 'airComplex').length > 0;
   for (const b of [...ready(m, 'workshop'), ...ready(m, 'airComplex')]) {
     if (b.queue.length > 0) continue;
-    let kind = machineFor(m, air);
+    let kind = machineFor(m, air), urgent = false;
     if (kind && !BUILDINGS[b.kind].makes.includes(kind)) kind = b.kind === 'workshop' ? machineFor(m, false) : null;
+    if (b.kind === 'airComplex') {
+      const want = airProduct(m);
+      if (want && (want.kind === 'fighter' || !kind)) { kind = want.kind; urgent = want.urgent; }
+    }
     if (!kind) continue;
-    if (!buy(b, kind) && !danger && !savedHeavy && army >= 24) {
+    if (!buy(b, kind) && (urgent || (!danger && !savedHeavy && army >= 24 && (kind === 'flyingWagon' || b.kind === 'workshop')))) {
       const why = game.canTrain(b.id, kind);
       if (canSave(why)) {
         const { cost } = trainInfo(kind, v.faction);

@@ -3,11 +3,12 @@ import { BUILDINGS } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
 import { SECOND, centreOf, clampPoint, fieldLimit, gap, least, middle, sum, tileAt, toward } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, order, powerOf, ready, type Foe, type Mind } from './mind';
-import { isArmed, isTower, towerValue, valueOf } from './stats';
+import { AA_TOWER, airValueOf, flies, hitsAir, hitsGround, isArmed, isTower, towerValue, valueOf } from './stats';
 
 export interface Defence { orderedAt: number; kingAt: number; target: Vec | null }
 export const createDefence = (): Defence => ({ orderedAt: -1e9, kingAt: -1e9, target: null });
-export interface Threat { foes: Foe[]; power: number; at: Vec; ours: number } // at = lähin uhka, ours = kotona olevien voima torneineen
+// at = lähin uhka, ours = kotona olevien voima torneineen, air = uhka on pelkkiä lentäviä (vain ilmaan ampuvat voivat torjua sen)
+export interface Threat { foes: Foe[]; power: number; at: Vec; ours: number; air: boolean }
 
 const WATCH = 17;
 
@@ -15,27 +16,36 @@ const WATCH = 17;
 export function findThreat(m: Mind, home: readonly OwnView[]): Threat | null {
   const near = (f: Foe): boolean => (m.main !== null && gap(f, m.home) < WATCH) || (m.king !== null && gap(f, m.king) < 12) || m.v.buildings.some((b) => gap(f, centreOf(b)) < 9);
   const foes: Foe[] = [];
-  for (const f of m.foes.values()) if (f.seen && isArmed(f.kind) && near(f)) foes.push(f);
+  // Hävittäjä ei satuta maajoukkoja eikä rakennuksia: siitä huolehtii ilmasota (air.ts).
+  for (const f of m.foes.values()) if (f.seen && isArmed(f.kind) && hitsGround(f.kind) && near(f)) foes.push(f);
   if (foes.length === 0) return null;
   m.alarm = m.tick;
   const at = least(foes, (f) => gap(f, m.home) + (f.kind === 'commander' ? 2 : 0))!;
   // Hyökkääjät tulevat usein jonossa: mukaan lasketaan kaikki, jotka juuri nähtiin lähistöllä.
-  const all = new Set([...foes, ...foesNear(m, at, 14, 10 * SECOND)]);
+  const all = new Set([...foes, ...foesNear(m, at, 14, 10 * SECOND)].filter((f) => hitsGround(f.kind)));
+  const air = [...all].every((f) => flies(f.kind));
+  if (air) {
+    // Pommittajia ja lentäviä vaunuja vastaan kelpaavat vain jousimiehet, hävittäjät ja ilmaan ampuvat tornit.
+    const aa = sum(m.v.buildings, (b) => (b.progress === 1 && AA_TOWER[b.kind] && gap(centreOf(b), at) < AA_TOWER[b.kind]!.range + 4 ? AA_TOWER[b.kind]!.risk * 40 * (b.hp / b.maxHp) : 0));
+    const ours = powerOf(m, home.filter((u) => hitsAir(u.kind))) + sum(m.v.own.filter((u) => u.kind === 'fighter' && u.live && gap(u, at) < 20), (u) => airValueOf(u.kind) * (u.hp / u.maxHp)) + aa;
+    return { foes: [...all], power: foePower(m, all), at, ours, air };
+  }
   const towers = sum(m.v.buildings, (b) => (b.progress === 1 && isTower(b.kind) && gap(centreOf(b), at) < 11 ? towerValue(b.kind) * (b.hp / b.maxHp) : 0));
-  return { foes: [...all], power: foePower(m, all), at, ours: powerOf(m, home) + towers };
+  return { foes: [...all], power: foePower(m, all), at, ours: powerOf(m, home) + towers, air };
 }
 
-/** Kotijoukot uhkaa vastaan. Selvästi heikompina ne odottavat tornien ja kuninkaan luona, jotta voima ei mene hukkaan yksitellen. */
-export function defend(m: Mind, d: Defence, threat: Threat, home: OwnView[]): void {
-  const king = m.king, kingPower = king ? valueOf('commander', m.v.faction) * (king.hp / king.maxHp) : 0;
+/** Kotijoukot uhkaa vastaan. Selvästi heikompina ne odottavat tornien ja kuninkaan luona, jotta voima ei mene hukkaan yksitellen.
+ *  Pelkkiä lentäviä vastaan lähtevät vain ilmaan ampuvat: miekkamies ei yllä pommittajaan. kingBusy = kuningasta ohjataan muualla (pako ilmateitse). */
+export function defend(m: Mind, d: Defence, threat: Threat, home: OwnView[], kingBusy = false): void {
+  const king = m.king, kingPower = king && !threat.air ? valueOf('commander', m.v.faction) * (king.hp / king.maxHp) : 0;
   const brave = threat.ours + kingPower * 0.7 > threat.power * 0.7 || gap(threat.at, m.home) < 8;
   if (m.tick - d.orderedAt > (m.skill.focus ? 1.2 : 2.5) * SECOND) {
     d.orderedAt = m.tick;
-    const free = home.filter((u) => u.live && u.state !== 'fighting');
+    const free = home.filter((u) => u.live && u.state !== 'fighting' && (!threat.air || hitsAir(u.kind)));
     if (brave) order(m, free, 'attack', [threat.at], { returnHome: true });
     else order(m, free.filter((u) => gap(u, stand(m)) > 4), 'move', [stand(m)], { returnHome: false });
   }
-  guardKing(m, d, threat, brave);
+  if (!kingBusy) guardKing(m, d, threat, brave && !threat.air);
 }
 
 /** Paikka, jossa puolustetaan: torni tai päärakennus. */

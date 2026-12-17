@@ -4,7 +4,7 @@ import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type BuildingM
 import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
 import type { Skill } from './levels';
 import { Dice } from './rng';
-import { isArmed, isSoldier, isTower, valueOf } from './stats';
+import { flies, hitsGround, isSoldier, isTower, valueOf } from './stats';
 
 /** Vihollinen, jonka tekoäly muistaa nähneensä. seen = näkyy juuri nyt. sketch = tieto on scoutin piirroksesta. */
 export interface Foe { id: number; kind: UnitKind; x: number; y: number; tick: number; health: number; seen: boolean; sketch: boolean }
@@ -38,6 +38,13 @@ export interface Mind {
   alarm: number;                // askel, jolloin kotona viimeksi nähtiin uhka
   asked: Map<number, { first: number; last: number }>; // milloin kaukaisen joukon vointia on kysytty viime näkemän jälkeen
   beaten: boolean;              // vihollisen tukikohta on hävitetty: jäljellä on enää kuninkaan etsintä
+  // Erikoistehtävissä olevat omat joukot (ilmaisku, maihinlasku, myöhemmin laivasto). Sota ja puolustus eivät käske niitä,
+  // eivätkä ne ole m.soldiers-listassa. Tehtävän omistaja (air.ts) lisää ja poistaa ne.
+  held: Set<number>;
+  aboard: Set<number>;          // omat joukot kuljetuksen kyydissä juuri nyt: order() ei käske niitä
+  // Nähdyt vihollisen lentävät (myös piirroksista, joten väärennös voi pelotella) ja milloin Air complex on viimeksi nähty.
+  foeFliers: Map<number, { kind: UnitKind; x: number; y: number; tick: number }>;
+  foeAirComplexAt: number;      // -1 = ei koskaan
 }
 
 export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
@@ -54,6 +61,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     foeHomes, front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
+    held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1,
   };
   look(m);
   return m;
@@ -64,12 +72,14 @@ export function look(m: Mind): void {
   const v = (m.v = m.game.view());
   m.tick = v.tick;
   m.king = null; m.workers = []; m.soldiers = []; m.minis = [];
+  m.aboard.clear();
   for (const u of v.own) {
     if (u.thrall || isGone(m, u)) continue; // hallittuja vihollisia ohjaa huijaaminen
+    if (u.aboard) m.aboard.add(u.id);
     if (u.kind === 'commander') m.king = u;
     else if (u.kind === 'worker') m.workers.push(u);
     else if (u.kind === 'minicommander') m.minis.push(u);
-    else if (isSoldier(u.kind)) m.soldiers.push(u);
+    else if (isSoldier(u.kind) && !m.held.has(u.id) && !u.aboard) m.soldiers.push(u);
   }
   const mains = v.buildings.filter((b) => isMain(b.kind) && b.progress === 1);
   m.main = mains.find((b) => b.id === m.main?.id) ?? least(mains, (b) => gap(centreOf(b), m.king ?? m.home)) ?? null;
@@ -242,6 +252,14 @@ function seeFoes(m: Mind): void {
       m.clearedBuildings.set(b.id, Math.max(m.clearedBuildings.get(b.id) ?? -1, b.tick));
     }
   }
+  // Lentävät muistetaan pidempään kuin muut: niihin varaudutaan torneilla ja hävittäjillä.
+  for (const f of foes.values()) {
+    if (!flies(f.kind)) continue;
+    const old = m.foeFliers.get(f.id);
+    if (!old || f.tick > old.tick) m.foeFliers.set(f.id, { kind: f.kind, x: f.x, y: f.y, tick: f.tick });
+  }
+  for (const [id, f] of m.foeFliers) if (m.tick - f.tick > 8 * MINUTE) m.foeFliers.delete(id);
+  for (const b of foeBuildings.values()) if (b.kind === 'airComplex') m.foeAirComplexAt = Math.max(m.foeAirComplexAt, b.tick);
   // Karsitaan tutkitut ja tyhjiksi todetut aloituspaikkaehdokkaat (vähintään yksi jätetään aina).
   for (let i = m.foeHomes.length - 1; i >= 0 && m.foeHomes.length > 1; i--) {
     const p = m.foeHomes[i];
@@ -293,10 +311,10 @@ export const foePower = (m: Mind, fs: Iterable<Foe>): number => {
   for (const f of fs) s += valueOf(f.kind, m.v.enemyFaction) * (0.35 + 0.65 * f.health);
   return s;
 };
-/** Aseistetut viholliset paikan lähellä, enintään age askelta vanhan tiedon mukaan. */
+/** Maajoukkoja uhkaavat viholliset paikan lähellä, enintään age askelta vanhan tiedon mukaan. Hävittäjä ei ole uhka maassa. */
 export function foesNear(m: Mind, at: Vec, r: number, age: number): Foe[] {
   const out: Foe[] = [];
-  for (const f of m.foes.values()) if (isArmed(f.kind) && m.tick - f.tick <= age && gap(f, at) <= r) out.push(f);
+  for (const f of m.foes.values()) if (hitsGround(f.kind) && m.tick - f.tick <= age && gap(f, at) <= r) out.push(f);
   return out;
 }
 export function towersNear(m: Mind, at: Vec, r: number): FoeBuilding[] {
@@ -307,9 +325,11 @@ export function towersNear(m: Mind, at: Vec, r: number): FoeBuilding[] {
 
 // ---- Käskyt ----
 
+/** Liike- tai hyökkäyskäsky. Kyydissä olevia ei käsketä: käsky jäisi odottamaan purkua ja veisi ne väärään paikkaan. */
 export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'attack', points: Vec[], more: Partial<CommandSpec> = {}): void {
-  if (us.length === 0 || points.length === 0) return;
-  m.game.command({ unitIds: us.map((u) => u.id), kind, points, strength: 1 as Strength, ...more });
+  const ids = us.map((u) => u.id).filter((id) => !m.aboard.has(id));
+  if (ids.length === 0 || points.length === 0) return;
+  m.game.command({ unitIds: ids, kind, points, strength: 1 as Strength, ...more });
 }
 
 export const ownCount = (m: Mind, kind: BuildingKind): number => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind)).length;

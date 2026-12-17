@@ -1,6 +1,7 @@
 // Talous: työläiset, rakennusjärjestys, rakennuspaikat ja korjaaminen.
 import { BUILDINGS, FOOD_MAX, isMain, type Cost } from '../sim/data';
 import { T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type Vec } from '../sim/types';
+import { airComplexWanted } from './air';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
 import { fieldFrom, foeBase, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
 import { foodOf } from './stats';
@@ -36,7 +37,7 @@ function foundHome(m: Mind, e: Economy): void {
   const site = m.v.buildings.find((b) => isMain(b.kind)), king = m.king;
   m.reserve = BUILDINGS.main.cost;
   if (site) {
-    const idle = [...(king ? [king] : []), ...m.workers].filter((u) => u.job !== 'build' && u.live && u.state !== 'fighting');
+    const idle = [...(king ? [king] : []), ...m.workers].filter((u) => u.job !== 'build' && u.live && u.state !== 'fighting' && !u.aboard);
     if (idle.length > 0 && m.tick - e.helpedAt > 4 * SECOND) { e.helpedAt = m.tick; m.game.command({ unitIds: idle.map((u) => u.id), kind: 'assist', buildingId: site.id, points: [], strength: 1 }); }
     return;
   }
@@ -172,8 +173,8 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   if (barracks > 0 && barracks < barracksCap(m) && busy && workers >= 5 + barracks * 4) out.push('barracks');
   const workshops = n('workshop');
   if (n('blacksmith') > 0 && workshops < skill.workshops && ((workshops === 0 && t > 8 && army >= 12) || (workshops > 0 && t > 16 && army >= 32 && r.gold >= 400 && r.wood >= 250))) out.push('workshop');
-  // Brute tekee flying wagonit Air complexissa: se rakennetaan, kun loppupelin koneita aletaan tarvita.
-  if (v.faction === 'brute' && skill.heavy && workshops > 0 && n('airComplex') === 0 && t > (skill.upgrades >= 3 ? 13 : 16) && army >= 20) out.push('airComplex');
+  // Air complex: ilmajoukot (air.ts) ja Bruten flying wagonit loppupeliin.
+  if (n('airComplex') === 0 && (airComplexWanted(m, army) || (v.faction === 'brute' && skill.heavy && workshops > 0 && t > (skill.upgrades >= 3 ? 13 : 16) && army >= 20))) out.push('airComplex');
   const mainCount = n('main');
   const activeMains = m.v.buildings.filter((b) => isMain(b.kind) && m.v.mines.some((o) => o.gold > 0 && gap(centreOf(b), { x: o.x + (o.size ?? 2) / 2, y: o.y + (o.size ?? 2) / 2 }) < 16)).length + e.projects.filter((p) => p.kind === 'main').length;
   const freshMine = nearestMine(m, m.home, Math.round(m.mapSize * 1.5), false, true);
@@ -298,7 +299,7 @@ function roomy(m: Mind, x: number, y: number, size: number): boolean {
 /** Kuningas rakentaa nopeasti, joten se auttaa kotona, kun on rauhallista. */
 function kingHelps(m: Mind, e: Economy): void {
   const k = m.king;
-  if (!k || m.tick - m.alarm < 12 * SECOND || k.state !== 'idle' || k.job !== null || m.tick - e.helpedAt < 2 * SECOND) return;
+  if (!k || k.aboard || m.tick - m.alarm < 12 * SECOND || k.state !== 'idle' || k.job !== null || m.tick - e.helpedAt < 2 * SECOND) return;
   const site = least(m.v.buildings.filter((b) => b.progress < 1 && gap(centreOf(b), m.home) < 16), (b) => gap(centreOf(b), k));
   if (!site) return;
   e.helpedAt = m.tick;
@@ -316,7 +317,7 @@ function repair(m: Mind, e: Economy): void {
 /** Kuningas takaisin kodin suojaan. */
 export function kingHome(m: Mind): void {
   const k = m.king;
-  if (!k || !m.main || k.state !== 'idle' || k.job !== null) return;
+  if (!k || k.aboard || !m.main || k.state !== 'idle' || k.job !== null) return;
   const spot = { x: m.home.x - m.front.x * 3.5, y: m.home.y - m.front.y * 3.5 };
   if (gap(k, spot) > 4 && k.live) order(m, [k], 'move', [spot]);
 }
