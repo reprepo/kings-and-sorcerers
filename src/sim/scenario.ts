@@ -113,7 +113,7 @@ function startSeats(w: World): void {
     const chart = emptyChart(w.mapSize);
     drawDisc(chart, w.ground[p.team], p.base.x, p.base.y, START_CHART_RADIUS, 0);
     p.king = addUnit(w, p.id, 'commander', p.base, chart.terrain.slice());
-    p.belief = createBelief(p.id, chart);
+    p.belief = createBelief(p.id, chart, w.mapKind);
   }
 }
 

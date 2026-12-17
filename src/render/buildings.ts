@@ -35,6 +35,7 @@ const SHAPE: Record<BuildingKind, Shape> = {
   archerTower: { top: [-1.35, -1, -1.9, -2.7], fires: TOWER_FIRES }, cannonTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES },
   rocketTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES }, // väliaikaisesti kuten cannon tower
   airComplex: { top: [-1.75, -1.5, -1.5, -2.15], fires: [[0.4, -0.7, 1.2], [-0.9, -0.4, 1], [1, 0, 0.9], [-0.3, -0.9, 1], [0.2, 0.5, 0.9]] }, // väliaikaisesti kuten workshop
+  shipyard: { top: [-1.75, -1.5, -1.5, -2.15], fires: [[0.4, -0.7, 1.2], [-0.9, -0.4, 1], [1, 0, 0.9], [-0.3, -0.9, 1], [0.2, 0.5, 0.9]] }, // väliaikaisesti kuten workshop
   wall: BLOCK, gate: BLOCK,
 };
 const topOf = (kind: BuildingKind, stage: Stage): number => SHAPE[kind].top[(['site', 'frame', 'almost', 'done'] as const).indexOf(stage)];

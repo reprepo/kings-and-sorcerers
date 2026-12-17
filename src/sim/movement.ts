@@ -4,14 +4,17 @@ import { continueAreaCombat, continueAreaWork } from './area';
 import { isDamaged, isMachineDamaged } from './buildings';
 import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
 import { homeSpot, isHome } from './places';
-import { OPEN, findPath, lineClear, openTo, searchCost } from './path';
+import { OPEN, findPath, lineClear, openTo, searchCost, type Way } from './path';
+import type { Regions } from './regions';
 import { MAP_SIZE, T, TPS, idx, passable, type PlayerId, type Vec } from './types';
-import { STATS, isChief, layerOf, trustsMap, wayOf } from './units';
+import { STATS, isChief, isShip, layerOf, trustsMap, wayOf } from './units';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
 const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
 
 const BODY = 0.8;          // yksiköiden vähimmäisväli
+const SHIP_BODY = 1.6;     // laivojen vähimmäisväli (laivat ovat isompia)
+const SEA_BODY = 1.2;      // laivan ja soutuveneen vähimmäisväli
 const LOOK_AHEAD = 28;     // montako polun solmua oikaistaan kerralla
 const STUCK_CHECK = 10;    // askelia tarkistusten välillä
 const PLAN_BUDGET = 5000;  // näin monta ruutua käskyjen reittihaut saavat käydä läpi askeleella, loput jonottavat
@@ -205,6 +208,19 @@ function ensurePlanMap(n2: number): Uint8Array {
 
 const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 const knownBlocked = (u: Unit, t: number): boolean => !openTo(wayOf(u), u.nav[t]);
+/**
+ * Saariston saaret ja merialueet reitinhakuun: mahdoton matka toiselle saarelle tai merelle hylätään heti (path.ts, sameRegionGoal).
+ * Classicissa jää ja sillat yhdistävät alueita, joten ei käytetä. Maa ja vesi eivät muutu, joten kartta voi olla tästä väärässä
+ * vain väärennöksen takia: jos pelaajan piirrosta on väärennetty, hylkäys jätetään pois, jotta väärennetty salmi tai saari
+ * johtaa joukot harhaan kuten ennenkin (haku tehdään silloin kokonaan pelaajan kartalla).
+ */
+export function regionsOf(w: World, u?: { owner: number; master: number }): Regions | null {
+  if (w.mapKind !== 'archipelago') return null;
+  if (u) for (const f of w.forgeries) if ((f.owner === u.owner || f.owner === u.master) && f.tiles.size > 0) return null;
+  return w.regions;
+}
+/** Väittikö käskyn kartta ruutua kuljettavaksi tällä kulkutavalla: maata kävelijälle, avovettä laivalle. Jäätä ei uskota silmiä vastaan. */
+const claimedOpen = (way: Way, c: number): boolean => (way === 'sail' ? c === T.WATER : passable(c) && c !== T.ICE);
 /** Taistelujoukko ja komentajat luottavat karttaan, muut omiin silmiinsä. Lentävä ei tarvitse karttaa. */
 const trusting = (w: World, u: Unit): boolean => trustsMap(u.kind) && !knowsGround(w, u) && !u.active?.home;
 
@@ -241,7 +257,7 @@ function checkPath(w: World, u: Unit): void {
     const t = u.path[i];
     if (!knownBlocked(u, t)) continue;
     // Rakennus kierretään: omista tiedetään aina, ja vihollisen muuri on selvästi muuri. Kartan väittämää jäätä ei uskota silmiä vastaan, joten sekin kierretään.
-    if (trusting(w, u) && passable(u.claimed[t]) && u.claimed[t] !== T.ICE && u.nav[t] !== T.BUILDING) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
+    if (trusting(w, u) && claimedOpen(wayOf(u), u.claimed[t]) && u.nav[t] !== T.BUILDING) { u.pathI = Math.min(u.pathI, here); cutPath(u, i); return; }
     plan(w, u, u.goal!);
     return;
   }
@@ -259,9 +275,19 @@ function cutPath(u: Unit, at: number): void {
 export function believedMap(w: World, u: Unit): Uint8Array {
   if (!trusting(w, u) || u.claimed === u.nav) return u.nav;
   // Kartan väite kuljettavasta ruudusta pitää, vaikka silmät sanoisivat muuta: muuten joukko kiertäisi itse.
+  // Laivalle väite avovedestä pitää samoin: väärennetty salmi johtaa sen rantaan.
   const n2 = w.mapSize * w.mapSize, map = ensurePlanMap(n2);
   const claimed = u.claimed, nav = u.nav;
-  const GRASS = T.GRASS, BRIDGE = T.BRIDGE, BLD = T.BUILDING;
+  const BLD = T.BUILDING;
+  if (isShip(u.kind)) {
+    const WATER = T.WATER;
+    for (let i = 0; i < n2; i++) {
+      const c = claimed[i], n = nav[i];
+      map[i] = c === WATER && n !== BLD ? c : n;
+    }
+    return map;
+  }
+  const GRASS = T.GRASS, BRIDGE = T.BRIDGE;
   for (let i = 0; i < n2; i++) {
     const c = claimed[i], n = nav[i];
     map[i] = (c === GRASS || c === BRIDGE) && n !== BLD ? c : n;
@@ -304,7 +330,7 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
   const trust = trusting(w, u), map = believedMap(w, u), way = wayOf(u), mud = mudForWay(w, way);
-  u.path = findPath(map, u, goal, way, mud, iceCostOf(w));
+  u.path = findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u));
   if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map, mud);
   const N = w.mapSize;
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u, N);
@@ -327,10 +353,10 @@ function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array, mud: Uint8Array
     const shared = o.path.slice(o.pathI, end + 1);
     if (!shared.every((t) => openTo(way, map[t]))) continue; // toinen ei vielä tiedä esteestä
     const N = w.mapSize;
-    const head = findPath(map, u, centre(shared[0], N), way, mud, iceCostOf(w));
+    const head = findPath(map, u, centre(shared[0], N), way, mud, iceCostOf(w), regionsOf(w, u));
     if (head.at(-1) !== shared[0] || head.length > 2 * MATE_RADIUS) continue;
     const cost = searchCost();
-    const tail = findPath(map, centre(shared[shared.length - 1], N), goal, way, mud, iceCostOf(w));
+    const tail = findPath(map, centre(shared[shared.length - 1], N), goal, way, mud, iceCostOf(w), regionsOf(w, u));
     w.plans += cost;
     const joined = [...head, ...shared.slice(1), ...tail];
     if (joined.length > u.path.length * 1.12 + 2) continue;
@@ -602,7 +628,7 @@ export function moveAll(w: World): void {
   for (let i = count - 1; i >= 0; i--) {
     const u = pushUnits[i];
     const ly = layerOf(u);
-    pushLayer[i] = ly === 'ground' ? 0 : ly === 'air' ? 1 : 2;
+    pushLayer[i] = ly === 'ground' ? 0 : ly === 'air' ? 1 : ly === 'sea' ? 3 : 2;
     let cx = Math.floor(u.x), cy = Math.floor(u.y);
     if (cx < 0) cx = 0; else if (cx >= N) cx = N - 1;
     if (cy < 0) cy = 0; else if (cy >= N) cy = N - 1;
@@ -618,11 +644,13 @@ export function moveAll(w: World): void {
     const ax = a.x, ay = a.y;
     const avoidA = iceOn && w.ground[a.team][tileOf(a, N)] !== T.ICE;
     const layerA = pushLayer[i];
+    // Merellä laivat ovat isompia: haetaan kahden ruudun päästä.
+    const reach = layerA === 3 ? 2 : 1, pad = layerA === 3 ? SHIP_BODY + 0.35 : PUSH_PAD;
     let cx = Math.floor(ax), cy = Math.floor(ay);
     if (cx < 0) cx = 0; else if (cx >= N) cx = N - 1;
     if (cy < 0) cy = 0; else if (cy >= N) cy = N - 1;
-    const x0 = cx > 0 ? cx - 1 : 0, x1 = cx + 1 < N ? cx + 1 : N - 1;
-    const y0 = cy > 0 ? cy - 1 : 0, y1 = cy + 1 < N ? cy + 1 : N - 1;
+    const x0 = cx >= reach ? cx - reach : 0, x1 = cx + reach < N ? cx + reach : N - 1;
+    const y0 = cy >= reach ? cy - reach : 0, y1 = cy + reach < N ? cy + reach : N - 1;
     let candLen = 0;
     for (let gy = y0; gy <= y1; gy++) {
       const row = gy * N;
@@ -631,7 +659,7 @@ export function moveAll(w: World): void {
           if (j <= i || pushLayer[j] !== layerA) continue;
           const b = pushUnits[j];
           const dx0 = b.x - ax, dy0 = b.y - ay;
-          if (dx0 > PUSH_PAD || dx0 < -PUSH_PAD || dy0 > PUSH_PAD || dy0 < -PUSH_PAD) continue;
+          if (dx0 > pad || dx0 < -pad || dy0 > pad || dy0 < -pad) continue;
           if (candLen >= pushCand.length) {
             const next = new Int32Array(pushCand.length * 2);
             next.set(pushCand);
@@ -652,12 +680,13 @@ export function moveAll(w: World): void {
     }
     for (let k = 0; k < candLen; k++) {
       const b = pushUnits[pushCand[k]];
+      const body = layerA !== 3 ? BODY : isShip(a.kind) && isShip(b.kind) ? SHIP_BODY : SEA_BODY;
       let dx = b.x - a.x, dy = b.y - a.y;
-      if (dx > BODY || dx < -BODY || dy > BODY || dy < -BODY) continue;
+      if (dx > body || dx < -body || dy > body || dy < -body) continue;
       let d = Math.sqrt(dx * dx + dy * dy);
-      if (d >= BODY || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b) || (night && (a.kind === 'spy' || b.kind === 'spy'))))) continue; // näkymätön ei saa paljastua tönimisestä
+      if (d >= body || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b) || (night && (a.kind === 'spy' || b.kind === 'spy'))))) continue; // näkymätön ei saa paljastua tönimisestä
       if (d < 0.01) { dx = (a.id % 2 ? 0.01 : -0.01); dy = ((b.id % 3) - 1) * 0.01; d = Math.sqrt(dx * dx + dy * dy); }
-      const push = Math.min(0.05, (BODY - d) * 0.25) / d;
+      const push = Math.min(0.05, (body - d) * 0.25) / d;
       const wa = a.rooted ? 0 : b.rooted ? 2 : 1;
       const wb = b.rooted ? 0 : a.rooted ? 2 : 1;
       if (wa) shift(w, a, -dx * push * wa, -dy * push * wa, avoidA);
@@ -665,6 +694,15 @@ export function moveAll(w: World): void {
     }
   }
   for (let i = 0; i < dirtyLen; i++) pushHead[pushDirty[i]] = -1;
+}
+
+/** Soutaako lähetti tai scout nyt: vedessä soutaa, maalla ja jäällä kävelee. Päivitetään liikkeen jälkeen. */
+export function updateRowing(w: World): void {
+  const N = w.mapSize, ground = w.ground[0];
+  for (const u of w.units) {
+    if (!u.oars) continue;
+    u.rowing = !u.dead && u.aboard === 0 && ground[tileOf(u, N)] === T.WATER;
+  }
 }
 
 /** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. Kyydissä olevat eivät ole maassa lainkaan. */

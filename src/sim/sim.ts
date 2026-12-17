@@ -10,7 +10,7 @@ import { stepEnvoy } from './envoy';
 import { followUnitStep } from './follow';
 import { castStep, release, stepMagic } from './magic';
 import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep } from './messengers';
-import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings } from './movement';
+import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings, updateRowing } from './movement';
 import { exitSpot } from './places';
 import { clampToMap, makeOrder, nextStep, receiveOrder } from './orders';
 import { updateRoutes } from './routes';
@@ -102,6 +102,7 @@ export function stepScenario(s: Scenario): boolean {
   }
   stepTowers(w);
   moveAll(w);
+  updateRowing(w);
   carryCargo(w);
   stepShots(w);
   stepSnowMarks(w);
@@ -219,7 +220,7 @@ function trainUnits(w: World): void {
   for (const { kind, from } of stepTraining(w, foodUsed)) {
     const b = w.players[from.owner].belief;
     const chart = b ? planningMap(b) : w.ground[w.players[from.owner].team];
-    const u = addUnit(w, from.owner, kind, exitSpot(w, from), b ? chart.slice() : undefined);
+    const u = addUnit(w, from.owner, kind, exitSpot(w, from, kind), b ? chart.slice() : undefined);
     stampBuildings(w, u);
     if (sketches(kind)) u.sketch = emptyChart(w.mapSize);
     // Ilman kokoontumispistettä joukko (myös työläinen) jää odottamaan rakennuksen viereen.

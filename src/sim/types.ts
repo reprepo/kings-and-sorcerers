@@ -21,6 +21,8 @@ export const LARGE_SPAWN_MIN = MAP_SIZES.large;
 /** Karttakoko, josta alkaen kartan keskelle syntyy aina iso kultakaivos (hyvin suuri ja massiivinen). */
 export const BIG_MINE_MAP_MIN = MAP_SIZES.huge;
 export type TeamSpawnMode = 'sides' | 'random';
+/** Rakennuksen sivu: n = ylä, e = oikea, s = ala, w = vasen. Telakan laivat lähtevät merta vasten olevalta sivulta. */
+export type SeaSide = 'n' | 'e' | 's' | 'w';
 /** Karttatyyppi: classic = joet ja sillat, archipelago = meri ja erilliset saaret (SAARISTO_JA_ILMASOTA.md). */
 export type MapKind = 'classic' | 'archipelago';
 export const MAP_KINDS: readonly MapKind[] = ['classic', 'archipelago'];
@@ -84,7 +86,8 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'swordsman' | 'spearman' | 'archer' | 'cavalry' | 'catapult'
   | 'giant' | 'flyingWagon'  // vain Brute
   | 'spy' | 'mole'           // vain Noble
-  | 'fighter' | 'bomber' | 'airTransport'; // Air complexin ilmajoukot
+  | 'fighter' | 'bomber' | 'airTransport' // Air complexin ilmajoukot
+  | 'transportShip';         // Shipyardin laivat (vain Saaristossa)
 export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
@@ -95,7 +98,8 @@ export type Stance = 'fireAtWill' | 'standGround' | 'whenAttacked' | 'dontAttack
 export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
   | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate'
-  | 'airComplex' | 'rocketTower';
+  | 'airComplex' | 'rocketTower'
+  | 'shipyard'; // vain Saaristossa
 export type RallyKind = 'move' | 'attack' | 'fight' | 'gather' | 'assist' | 'repair' | 'follow';
 export interface RallyPoint {
   kind: RallyKind;
@@ -201,6 +205,7 @@ export interface OwnView {
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
   aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka)
   cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
+  rowing?: true;          // lähetti tai scout soutaa vedessä (kerros 'sea')
 }
 /** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää sorcererin taialla. */
 export interface ThrallView {
@@ -214,22 +219,26 @@ export interface EnemyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState;
   owner?: PlayerId; faction?: Faction; color?: number;
+  rowing?: true;          // lähetti tai scout soutaa vedessä
 }
 /** Vihollisen rakennus, joka näkyy juuri nyt. */
 export interface EnemyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number;
   owner?: PlayerId; faction?: Faction; color?: number;
+  dock?: SeaSide;         // telakan merta vasten oleva sivu
 }
 export interface PlayerSummary { id: PlayerId; faction: Faction; color: number; alive: boolean; name?: string }
 /** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai liittolaisen valossa). */
 export interface AllyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
+  rowing?: true;          // lähetti tai scout soutaa vedessä
 }
 /** Liittolaisen rakennus (näkyy aina liittolaiselle). */
 export interface AllyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number;
   hp: number; maxHp: number; progress: number; faction: Faction;
+  dock?: SeaSide;         // telakan merta vasten oleva sivu
 }
 /** Liittolaisen perustiedot: kuninkaan elossaolosta tiedetään aina. */
 export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean }
@@ -283,6 +292,7 @@ export interface BuildingView {
   prodMode?: ProdMode;                // 'queue' (oletus) = jono, 'quota' = automaattinen kiintiötuotanto
   quota?: Partial<Record<UnitKind, number>>; // kiintiötavoitteet yksikkölajeittain (vain > 0)
   rally?: RallyPoint | null;
+  dock?: SeaSide;                     // telakan merta vasten oleva sivu: laivat lähtevät siltä
 }
 /** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
 export interface MineView {

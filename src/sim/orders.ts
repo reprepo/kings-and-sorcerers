@@ -10,7 +10,7 @@ import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movem
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
-import { canAttackGround, flies, isArmed } from './units';
+import { canAttackGround, flies, isArmed, isShip } from './units';
 import { canCarry } from './transport';
 import { dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile } from './workers';
@@ -123,10 +123,12 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   }
   const points: Vec[] = [];
   let prev = from;
+  // Pelkkä laivasto kiertää välipisteet vedessä, muut maalla.
+  const fleet = group.length > 0 && group.every((g) => isShip(g.kind));
   for (let i = 0; i < given.length; i++) {
     const p = given[i]!;
     if (i < given.length - 1) {
-      const snapped = slotsAround(chart, p, 1, prev)[0] ?? p;
+      const snapped = slotsAround(chart, p, 1, prev, false, fleet ? 'sail' : 'walk')[0] ?? p;
       points.push(snapped);
       prev = snapped;
     } else {
@@ -134,12 +136,32 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
     }
   }
   const end = points[points.length - 1]!;
-  const fliers = group.filter((g) => flies(g.kind)), walkers = fliers.length > 0 ? group.filter((g) => !flies(g.kind)) : group;
-  const spots = slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce);
+  const fliers = group.filter((g) => flies(g.kind)), ships = group.filter((g) => isShip(g.kind));
+  const walkers = fliers.length > 0 || ships.length > 0 ? group.filter((g) => !flies(g.kind) && !isShip(g.kind)) : group;
+  const spots = walkers.length > 0 || ships.length === 0 ? slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce) : [];
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
-  return { points, slots, dest: walkers.length > 0 ? spots[0]! : vec(end) };
+  // Laivat asettuvat veteen väljemmin, koska ne ovat isompia.
+  const harbour = ships.length > 0 ? shipSlots(chart, end, ships.length, prev) : [];
+  if (ships.length > 0) {
+    const order = ships.slice().sort((a, b) => dist(a, harbour[0] ?? end) - dist(b, harbour[0] ?? end) || a.id - b.id);
+    order.forEach((g, i) => slots.set(g.id, harbour[Math.min(i, harbour.length - 1)] ?? vec(end)));
+  }
+  return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end) };
+}
+
+const SHIP_GAP = 1.8;
+/** Paikat laivoille vedessä tai jäässä lähimmästä alkaen, vähintään SHIP_GAP toisistaan. Kartalla tuntematon vesi kelpaa. */
+export function shipSlots(chart: Uint8Array, center: Vec, count: number, from?: Vec): Vec[] {
+  const pool = slotsAround(chart, center, Math.max(4, count * 6), from, false, 'sail');
+  const out: Vec[] = [];
+  for (const p of pool) {
+    if (out.every((q) => Math.abs(q.x - p.x) >= SHIP_GAP || Math.abs(q.y - p.y) >= SHIP_GAP)) out.push(p);
+    if (out.length >= count) break;
+  }
+  for (let i = 0; out.length < count && pool.length > 0; i++) out.push(pool[i % pool.length]);
+  return out;
 }
 
 const AIR_SLOTS = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [1.2, 1.2], [-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2]];

@@ -1,9 +1,10 @@
 // Rakennukset: työmaan aloitus, valmistuminen, tuhoutuminen ja joukkojen kouluttaminen.
-import { BUILDINGS, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from './data';
+import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from './data';
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
-import { T, TPS, inMap, mapSizeOf, type BuildingKind, type Faction, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
+import { isSea, seaSideOf } from './regions';
+import { T, TPS, idx, inMap, mapSizeOf, type BuildingKind, type MapKind, type SeaSide, type Faction, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
 import { isTrainable, layerOf } from './units';
 import { maxHpOf, refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
 
@@ -14,23 +15,48 @@ const QUOTA_MAX = 99;      // kiintiötavoitteen yläraja yksikkölajia kohden
 
 
 /** Sopiiko rakennus paikkaan annetun kartan mukaan. Tunnettu este voittaa tuntemattoman. */
-export function canPlaceOn(map: Uint8Array, kind: BuildingKind, at: Vec): PlaceResult {
+/** mapKind annettuna myös karttatyyppi tarkistetaan (telakka vain Saaristossa). */
+export function canPlaceOn(map: Uint8Array, kind: BuildingKind, at: Vec, mapKind?: MapKind): PlaceResult {
   const size = BUILDINGS[kind].size, N = mapSizeOf(map);
+  if (mapKind !== undefined && !buildingAllowed(kind, mapKind)) return 'blocked';
   if (!Number.isInteger(at.x) || !Number.isInteger(at.y) || !inMap(at.x, at.y, N) || !inMap(at.x + size - 1, at.y + size - 1, N)) return 'blocked';
   let unknown = false;
   for (const t of tilesOf({ x: at.x, y: at.y, size }, N)) {
     if (map[t] === T.UNKNOWN) unknown = true;
     else if (map[t] !== T.GRASS) return 'blocked';
   }
+  if (kind === 'shipyard') {
+    const dock = dockOn(map, at.x, at.y, size);
+    if (dock === 'blocked') return 'blocked';
+    if (dock === 'unknown') unknown = true;
+  }
   return unknown ? 'unknown' : 'ok';
+}
+
+/** Telakan merenpuoleinen sivu: kaikki sivun ulkopuolen ruudut vettä tai jäätä. 'unknown', jos sivu voi olla merta (osa tuntematonta). */
+function dockOn(map: Uint8Array, x: number, y: number, size: number): SeaSide | 'unknown' | 'blocked' {
+  const side = seaSideOf(map, x, y, size);
+  if (side) return side;
+  const N = mapSizeOf(map);
+  const maybe = (x0: number, y0: number, dx: number, dy: number): boolean => {
+    for (let k = 0; k < size; k++) {
+      const tx = x0 + dx * k, ty = y0 + dy * k;
+      if (!inMap(tx, ty, N)) return false;
+      const c = map[idx(tx, ty, N)];
+      if (c !== T.UNKNOWN && !isSea(c)) return false;
+    }
+    return true;
+  };
+  return maybe(x, y - 1, 1, 0) || maybe(x + size, y, 0, 1) || maybe(x, y + size, 1, 0) || maybe(x - 1, y, 0, 1) ? 'unknown' : 'blocked';
 }
 
 /** Aloittaa työmaan. Paikan pitää olla tyhjä; hinnan maksaa kutsuja. */
 export function addBuilding(w: World, owner: PlayerId, kind: BuildingKind, x: number, y: number): Building {
   const info = BUILDINGS[kind], p = w.players[owner];
+  const dock = kind === 'shipyard' ? seaSideOf(w.ground[0], x, y, info.size) : null;
   const b: Building = {
     id: p.ids.next++, owner, team: p.team, kind, x, y, size: info.size, hp: info.hp * START_HP, maxHp: info.hp, progress: 0, done: false, builders: 0, owed: { gold: 0, wood: 0 }, queue: [],
-    cool: 0, target: 0, attacker: 0, attackedAt: -1e9,
+    cool: 0, target: 0, attacker: 0, attackedAt: -1e9, ...(dock ? { dock } : {}),
   };
   w.buildings.push(b);
   const tiles = tilesOf(b, w.mapSize);

@@ -39,6 +39,8 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   castle: 'a',
   cannonTower: 'c',
   rocketTower: 'k',
+  // Saaristo
+  shipyard: 'y',
 };
 
 /** prodMode = tuotantorakennuksen Jono/Kiintiö-kytkin (Q, vapaa kaikissa rakennuksissa). */
@@ -57,6 +59,7 @@ export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKi
   manaFountain: { sorcerer: 'o' },
   blacksmith: { weapons: 'w', armor: 'a' },
   archerTower: { cannonTower: 'c', rocketTower: 'k' },
+  shipyard: { transportShip: 't' },
 };
 
 export function productKey(building: BuildingKind, product: ProductKind): string | undefined {

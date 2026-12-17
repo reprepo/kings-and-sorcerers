@@ -1,11 +1,11 @@
 // Totuus: mitä pelissä oikeasti on ja tapahtuu. Pelaaja näkee siitä vain sen, minkä belief.ts päästää läpi.
 import { Rng } from './rng';
-import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, FACTIONS, MANA, MINE_GOLD, MINE_SIZE, MINE_WORKERS, type Cost } from './data';
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, FACTIONS, MANA, MINE_GOLD, MINE_SIZE, MINE_WORKERS, canRow, type Cost } from './data';
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Strength, type Team,
-  type MapKind, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
+  type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
 } from './types';
 import { computeRegions, type Regions } from './regions';
 import type { IslandSpec } from './archipelago';
@@ -109,6 +109,7 @@ export interface Building {
   rally?: RallyPoint | null;
   cool: number; target: number; // torni
   attacker: number; attackedAt: number;
+  readonly dock?: SeaSide; // telakan merta vasten oleva sivu: laivat lähtevät siltä
 }
 /** Jonon kohta. left ja total askelina, cost on maksettu hinta, josta jäljellä oleva osuus palautetaan peruttaessa.
  *  unpaid = aloittamaton jonon kohta, joka maksetaan vasta jonon kärjessä. Sille ei varata ruokaa eikä palauteta mitään. */
@@ -260,6 +261,10 @@ export interface Unit {
   sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai viestinviejää ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
 
+  // Merellä
+  readonly oars: boolean;  // Saariston lähetti tai scout: soutaa vedessä omalla veneellään (kulkutapa 'row')
+  rowing: boolean;         // soutaa juuri nyt vedessä (kerros 'sea'); päivittyy liikkeen jälkeen
+
   // Kuljetus (transport.ts)
   aboard: number;          // kuljetus, jonka kyydissä yksikkö on, 0 = ei kyydissä
   cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
@@ -279,7 +284,7 @@ export interface Shot {
 /** Tapahtuma, joka kuuluu omistajalle. Belief päättää, kuuleeko hän tai joku muu siitä. */
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
-    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull';
+    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore';
   owner: PlayerId;
   what: BuildingKind | null;
   research?: UpgradeKind;
@@ -437,11 +442,15 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
     mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
     safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0, aboard: 0, cargo: [],
+    oars: rowsOn(w.mapKind, kind), rowing: false,
   };
   w.units.push(u);
   w.byId.set(u.id, u);
   return u;
 }
+
+/** Soutaako tämä joukko vedessä tällä karttatyypillä: Saariston lähetti ja scout. Classicissa joet ylitetään silloilla. */
+export const rowsOn = (map: MapKind, kind: UnitKind): boolean => map === 'archipelago' && canRow(kind);
 
 /** Onko yksikkö puolen vihollinen. Hallinnassa olevaa omaa ei epäillä, ennen kuin se on lyönyt. */
 export const hostile = (team: Team, u: Unit): boolean => u.team !== team && (u.thrall === null || u.thrall.struck);

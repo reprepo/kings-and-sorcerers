@@ -72,6 +72,7 @@ export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
   fighter: ['fighter', 'fighters'],
   bomber: ['bomber', 'bombers'],
   airTransport: ['air transport', 'air transports'],
+  transportShip: ['transport ship', 'transport ships'],
 };
 
 export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
@@ -94,6 +95,7 @@ export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
   fighter: ['hävittäjä', 'hävittäjää'],
   bomber: ['pommittaja', 'pommittajaa'],
   airTransport: ['ilmakuljetus', 'ilmakuljetusta'],
+  transportShip: ['kuljetuslaiva', 'kuljetuslaivaa'],
 };
 
 export const unitName = (k: UnitKind, many = false, lang: Lang = currentLang): string =>
@@ -117,6 +119,7 @@ export const BUILDING_NAMES_EN: Record<BuildingKind, string> = {
   gate: 'Gate',
   airComplex: 'Air complex',
   rocketTower: 'Rocket tower',
+  shipyard: 'Shipyard',
 };
 
 export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
@@ -137,6 +140,7 @@ export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
   gate: 'Portti',
   airComplex: 'Ilmakeskus',
   rocketTower: 'Ilotulitustorni',
+  shipyard: 'Telakka',
 };
 
 export const buildingName = (k: BuildingKind, lang: Lang = currentLang): string =>
@@ -166,6 +170,7 @@ const NEEDED_FI: Record<BuildingKind, string> = {
   gate: 'portin',
   airComplex: 'ilmakeskuksen',
   rocketTower: 'ilotulitustornin',
+  shipyard: 'telakan',
 };
 
 export const requiresBuildingText = (b: BuildingKind, lang: Lang = currentLang): string =>
@@ -189,6 +194,7 @@ const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
   gate: ['portti', 'porttia'],
   airComplex: ['ilmakeskus', 'ilmakeskusta'],
   rocketTower: ['ilotulitustorni', 'ilotulitustornia'],
+  shipyard: ['telakka', 'telakkaa'],
 };
 
 const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
@@ -209,6 +215,7 @@ const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
   gate: ['gate', 'gates'],
   airComplex: ['air complex', 'air complexes'],
   rocketTower: ['rocket tower', 'rocket towers'],
+  shipyard: ['shipyard', 'shipyards'],
 };
 
 export const SPELL_NAMES_EN: Record<SpellKind, string> = {
@@ -451,6 +458,7 @@ export type LogMsg =
   | { k: 'buildingRequires'; what: BuildingKind; need: BuildingKind }
   | { k: 'siteOccupied' }
   | { k: 'siteUnreachable' }
+  | { k: 'noShore' }
   | { k: 'repairLack' }
   | { k: 'manaLack' }
   | { k: 'mindControlDecoy' }
@@ -613,6 +621,8 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
       return fi ? 'Rakennuspaikka ei ole vapaa.' : 'Building site is not clear.';
     case 'siteUnreachable':
       return fi ? 'Rakentaja ei pääse rakennuspaikalle.' : 'Builder cannot reach the building site.';
+    case 'noShore':
+      return fi ? 'Kuljetus ei voi purkaa: rantaa ei ole lähellä.' : 'The transport cannot unload: no shore nearby.';
     case 'repairLack':
       return fi ? 'Varat eivät riitä korjaukseen.' : 'Not enough resources to repair.';
     case 'manaLack':

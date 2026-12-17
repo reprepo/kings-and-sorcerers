@@ -1,12 +1,12 @@
 // Viestinviejät: koulutetut yksiköt, jotka hakevat käskyn kuninkaalta/komentajalta, vievät sen kauas ja palaavat vapaiksi.
 import { unitSight } from './climate';
-import { findPath } from './path';
+import { findPath, type Way } from './path';
 import { follow, halt, plan, stampBuildings } from './movement';
 import { drop, receiveOrder } from './orders';
 import { aheadOf } from './places';
 import { tripOf } from './routes';
 import { mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
-import { STATS } from './units';
+import { STATS, isShip } from './units';
 import { forgeryOf } from './deceit';
 import { shadowOf, stateSeen } from './magic';
 import { asOwned, dist, jobOf, stateOf, vec, type Courier, type CourierTarget, type Dispatch, type Order, type Report, type RouteLeg, type Unit, type World } from './world';
@@ -183,14 +183,16 @@ export function messengerMeetStep(w: World, u: Unit): boolean {
   return true;
 }
 
-/** Paikat, joista joukkoa etsitään: viimeisin tiedetty paikka, sitten käskettyjen matkojen varret ja määränpäät. */
+/** Paikat, joista joukkoa etsitään: viimeisin tiedetty paikka, sitten käskettyjen matkojen varret ja määränpäät.
+ *  Laivaa etsitään sen purjehdusreitin varrelta. */
 function expandLeads(t: CourierTarget): Vec[] {
   const leads: Vec[] = [vec(t.at)];
   let from: Vec = t.at;
+  const way: Way = isShip(t.kind) ? 'sail' : 'walk';
   for (const leg of t.route) {
     const N = mapSizeOf(leg.chart);
     for (const p of leg.points) {
-      const path = findPath(leg.chart, from, p);
+      const path = findPath(leg.chart, from, p, way);
       for (let i = ROUTE_SAMPLE; i < path.length - 2; i += ROUTE_SAMPLE) {
         leads.push({ x: (path[i] % N) + 0.5, y: Math.floor(path[i] / N) + 0.5 });
       }

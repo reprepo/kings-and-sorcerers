@@ -1,5 +1,5 @@
-// Kuljetukset: joukkojen lastaus, kyydissä olo, purku ja tuho. Yhteinen kaikille kuljetuksille (nyt ilmakuljetus,
-// myöhemmin kuljetuslaiva). Missä lastata ja purkaa saa, on kuljetuskohtainen sääntö (CarrierPolicy).
+// Kuljetukset: joukkojen lastaus, kyydissä olo, purku ja tuho. Yhteinen kaikille kuljetuksille (ilmakuljetus ja
+// kuljetuslaiva). Missä lastata ja purkaa saa, on kuljetuskohtainen sääntö (CarrierPolicy).
 //
 // Kyydissä oleva joukko (Unit.aboard = kuljetuksen id) pysyy maailmassa ja pelaajan joukoissa, mutta:
 // - se ei liiku, taistele, tee töitä eikä loitsi. Sen paikka on aina kuljetuksen paikka.
@@ -20,7 +20,7 @@ import { iceRisky } from './climate';
 import { follow, halt, lookAround, plan } from './movement';
 import { drop, nextStep } from './orders';
 import { slotsAround } from './path';
-import { TPS, type UnitKind, type Vec } from './types';
+import { T, TPS, inMap, idx, type UnitKind, type Vec } from './types';
 import { dist, vec, type Unit, type World } from './world';
 
 /** Näin läheltä joukko nousee kuljetukseen. */
@@ -33,10 +33,12 @@ const GIVE_UP = 3 * TPS;         // paikallaan olevan kuljetuksen luo päässyt 
 
 /** Missä kuljetus saa ottaa joukkoja kyytiin ja laskea niitä maahan. */
 export interface CarrierPolicy {
-  /** Saako joukko nousta kyytiin nyt, kun se on BOARD_REACH-etäisyydellä kuljetuksesta. */
+  /** Saako joukko nousta kyytiin nyt, kun se on reach-etäisyydellä kuljetuksesta. */
   canLoad(w: World, carrier: Unit, passenger: Unit): boolean;
   /** Paikat, joihin count kyydissä olevaa lasketaan kuljetuksen nykyisestä paikasta. Tyhjä = tässä ei voi purkaa. */
   dropSpots(w: World, carrier: Unit, count: number): Vec[];
+  /** Näin läheltä joukko nousee kyytiin (oletus BOARD_REACH). */
+  readonly reach?: number;
 }
 
 /** Ilmakuljetus lastaa ja purkaa missä tahansa kuljettavassa maastossa: nousija kävelee sen alle, ja purettavat lasketaan lähimpään kuljettavaan maahan. */
@@ -48,10 +50,34 @@ export const AIR_POLICY: CarrierPolicy = {
   },
 };
 
-/** Kuljetusten säännöt lajeittain. Kuljetuslaiva lisätään tänne omalla rantasäännöllään. */
-export const CARRIERS: Partial<Record<UnitKind, CarrierPolicy>> = { airTransport: AIR_POLICY };
+/** Laivasta noustaan ja lasketaan maihin näin läheltä: laiva on vedessä ja joukot rannassa. */
+export const SHIP_REACH = 3;
+
+/** Seisooko joukko maalla tai jäällä (ei soudu eikä ole vedessä). */
+function onLand(w: World, u: Unit): boolean {
+  const N = w.mapSize, tx = Math.floor(u.x), ty = Math.floor(u.y);
+  return inMap(tx, ty, N) && w.ground[u.team][idx(tx, ty, N)] !== T.WATER && !u.rowing;
+}
+
+/**
+ * Kuljetuslaiva lastaa ja purkaa vain rannassa: nousija kävelee rantaan laivan kohdalle ja nousee kyytiin, kun laiva on
+ * SHIP_REACH-etäisyydellä, ja purettavat lasketaan laivan viereisille maaruuduille. Keskellä merta ei voi purkaa.
+ */
+export const SHIP_POLICY: CarrierPolicy = {
+  reach: SHIP_REACH,
+  canLoad: (w, _c, p) => onLand(w, p),
+  dropSpots(w, carrier, count) {
+    const spots = slotsAround(w.ground[carrier.team], carrier, count, undefined, iceRisky(w));
+    return spots.length > 0 && dist(spots[0], carrier) <= SHIP_REACH ? spots : [];
+  },
+};
+
+/** Kuljetusten säännöt lajeittain. */
+export const CARRIERS: Partial<Record<UnitKind, CarrierPolicy>> = { airTransport: AIR_POLICY, transportShip: SHIP_POLICY };
 
 const policyOf = (c: Unit): CarrierPolicy | undefined => CARRIERS[c.kind];
+/** Näin läheltä joukko nousee tämän kuljetuksen kyytiin. */
+export const boardReach = (c: Unit): number => policyOf(c)?.reach ?? BOARD_REACH;
 
 /** Kyydissä olevien viemät paikat. */
 export function usedSlots(w: World, c: Unit): number {
@@ -75,7 +101,7 @@ export function boardStep(w: World, u: Unit): void {
   if (!c || !canCarry(c, u)) { endBoard(u); return; }
   if (u.burrowed) { u.wantBurrow = false; return; } // M.O.L.E nousee ensin pintaan
   const d = dist(u, c);
-  if (d <= BOARD_REACH && policyOf(c)!.canLoad(w, c, u)) {
+  if (d <= boardReach(c) && policyOf(c)!.canLoad(w, c, u)) {
     if (freeSlots(w, c) < cargoSize(u.kind)) { endBoard(u); return; } // täynnä: jäädään odottamaan uutta käskyä
     embark(c, u);
     return;
@@ -116,7 +142,10 @@ export function unloadAll(w: World, c: Unit): Unit[] {
   if (!policy || c.cargo.length === 0) return [];
   const riders = c.cargo.map((id) => w.byId.get(id)).filter((p): p is Unit => p !== undefined && !p.dead);
   const spots = policy.dropSpots(w, c, riders.length);
-  if (spots.length === 0) return [];
+  if (spots.length === 0) {
+    w.news.push({ kind: 'noShore', owner: c.owner, what: null, at: vec(c), unitId: c.id });
+    return [];
+  }
   c.cargo = [];
   riders.forEach((p, i) => disembark(w, p, spots[Math.min(i, spots.length - 1)]));
   return riders;

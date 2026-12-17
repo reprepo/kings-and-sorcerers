@@ -8,7 +8,9 @@ import { createGame } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
 import { createScenario, practice } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
-import { idx, type BuildingKind, type CommandSpec, type Faction, type MatchSetup, type Team, type UnitKind } from '../src/sim/types';
+import { MAP_SIZES, idx, type BuildingKind, type CommandSpec, type Faction, type MatchSetup, type Team, type UnitKind } from '../src/sim/types';
+import { slotsAround } from '../src/sim/path';
+import { sameIsland } from '../src/sim/regions';
 import { buildView } from '../src/sim/view';
 import { addUnit } from '../src/sim/world';
 
@@ -120,4 +122,43 @@ describe('reitin esikatselu', () => {
     for (let i = 0; i < 500; i++) g.planRoute(units, [{ x: 3 + (i * 7) % 90, y: 3 + (i * 13) % 90 }]);
     expect((performance.now() - t) / 500).toBeLessThan(2); // tavallisesti alle 0,5 ms, vara hitaalle koneelle
   });
+});
+
+describe('Saaristo ja laivastot', () => {
+  it('massiivinen saaristo, kummallakin 40 laivaa ja 80 maajoukkoa matkalla vastustajan saarelle: askel ja näkymät keskimäärin alle 6 ms', () => {
+    const measure = (): number => {
+      const s = createScenario({ seed: 'merinopeus', mapKind: 'archipelago', mapSize: MAP_SIZES.massive, players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }] });
+      const w = s.world, N = w.mapSize;
+      const harbours = w.players.map((p) => w.islands.find((i) => i.kind === 'start' && sameIsland(w.regions, i.at, p.base))!.harbour);
+      const armies = w.players.map((p) => {
+        const chart = emptyChart(N);
+        drawDisc(chart, w.ground[p.team], p.base.x, p.base.y, 2 * N, 0);
+        const h = harbours[p.id];
+        const water = slotsAround(w.ground[p.team], { x: h.x + 1.5, y: h.y + 1.5 }, 40, undefined, false, 'sail');
+        const land = slotsAround(w.ground[p.team], p.base, 80);
+        return [
+          ...water.map((at) => addUnit(w, p.id, 'transportShip', at, chart.terrain.slice())),
+          ...land.map((at, i) => addUnit(w, p.id, (['swordsman', 'archer', 'spearman', 'worker'] as const)[i % 4], at, chart.terrain.slice())),
+        ];
+      });
+      for (const p of w.players) observe(w, p.belief!);
+      for (const p of w.players) for (const u of armies[p.id]) {
+        const foe = w.players[1 - p.id], h = harbours[foe.id];
+        const at = u.kind === 'transportShip' ? { x: h.x + 1.5, y: h.y + 1.5 } : { x: foe.base.x, y: foe.base.y };
+        u.stance = 'dontAttack';
+        u.active = { seq: 1, kind: 'move', points: [at], leg: 0, strength: 1, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
+      }
+      const go = (): void => { stepScenario(s); for (const p of w.players) buildView(w, p.belief!); };
+      for (let i = 0; i < 60; i++) go();
+      const t = performance.now();
+      for (let i = 0; i < 200; i++) go();
+      expect(w.units.filter((u) => u.kind === 'transportShip').length).toBe(80);
+      expect(w.units.filter((u) => u.kind !== 'transportShip' && u.kind !== 'commander').every((u) => sameIsland(w.regions, u, w.players[u.owner].base))).toBe(true);
+      expect(w.units.filter((u) => u.kind === 'transportShip' && (u.x !== u.px || u.y !== u.py)).length).toBeGreaterThan(60); // laivastot ovat liikkeellä
+      return (performance.now() - t) / 200;
+    };
+    let best = measure();
+    for (let k = 0; k < 2 && best > 6; k++) best = Math.min(best, measure());
+    expect(best).toBeLessThan(6);
+  }, 120_000);
 });

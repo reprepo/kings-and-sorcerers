@@ -8,7 +8,7 @@
 // Funktiot eivät tunne maailmaa, joten niitä voi käyttää myös pelaajan omaan karttaan (Chart.terrain), jos
 // tuntemattomat ruudut ensin päätetään joko maaksi tai vedeksi.
 import { ICE_RIM_REACH2 } from './data';
-import { T, idx, inMap, mapSizeOf, type Vec } from './types';
+import { T, idx, inMap, mapSizeOf, type SeaSide, type Vec } from './types';
 
 /** Onko maastokoodi vettä saarten ja merten kannalta (vesi tai jää). Silta ja kaikki muu on maata. */
 export const isSea = (t: number): boolean => t === T.WATER || t === T.ICE;
@@ -127,7 +127,7 @@ export function seasOf(r: Regions, island: number): number[] {
   return [...out].sort((a, b) => a - b);
 }
 
-export type SeaSide = 'n' | 'e' | 's' | 'w';
+export type { SeaSide };
 
 /**
  * Sivu, jolta size×size-alue (vasen yläruutu x, y) on kokonaan merta vasten: koko sivun ulkopuolinen rivi on vettä

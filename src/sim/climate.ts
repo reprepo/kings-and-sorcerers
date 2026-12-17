@@ -3,7 +3,7 @@
 import {
   BUILDINGS, DAY_CYCLE_TICKS, DAY_TICKS, DAY_TRANSITION_TICKS, FOG_SIGHT_MUL,
   HIDDEN_TRACK_INTERVAL, ICE_PATH_COST, MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL,
-  SEASON_TICKS, SNOW_MARK_TICKS, THAW_WARNING_TICKS, isMachine,
+  SEASON_TICKS, SHIP_ICE_SPEED, SNOW_MARK_TICKS, THAW_WARNING_TICKS, isMachine,
 } from './data';
 import type { Way } from './path';
 import {
@@ -11,7 +11,7 @@ import {
   type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type Season,
   type SnowMark, type SnowMarkKind, type UnitKind, type Weather,
 } from './types';
-import { STATS, flies, offGround, speedOf } from './units';
+import { STATS, flies, isShip, offGround, speedOf } from './units';
 import { cloaked, dist, tileOf, type Unit, type World } from './world';
 import type { LogMsg } from '../i18n';
 import { say } from './belief';
@@ -196,8 +196,12 @@ export function mudForWay(w: World, way: Way): Uint8Array | null {
 }
 
 /** Yksikön tehokas etenemisnopeus ruutuina askeleessa (huomioi kevään mudan). */
-export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number }): number {
+export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean }): number {
   const base = speedOf(u);
+  if (isShip(u.kind)) { // laiva kulkee jäässä puolella nopeudella (jään rikkominen tulee myöhemmin)
+    const N = w.mapSize, tx = Math.floor(u.x), ty = Math.floor(u.y);
+    return inMap(tx, ty, N) && w.ground[0][idx(tx, ty, N)] === T.ICE ? base * SHIP_ICE_SPEED : base;
+  }
   return inMud(w, u) ? base * MUD_SPEED_MUL : base;
 }
 
@@ -309,10 +313,10 @@ function meltAllIce(w: World): void {
   if (!meltedAny) return;
   c.terrainChanged = true;
 
-  // Jäälle jääneet maajoukot hukkuvat.
+  // Jäälle jääneet maajoukot hukkuvat. Laivat jäävät veteen, ja Saariston lähetti ja scout jatkavat soutaen.
   const byTile = new Map<number, Unit[]>();
   for (const u of w.units) {
-    if (u.dead || offGround(u) || u.burrowed) continue;
+    if (u.dead || offGround(u) || u.burrowed || u.oars) continue;
     const t = tileOf(u, N);
     if (!meltedTiles.has(t)) continue;
     u.hp = 0;
@@ -347,7 +351,7 @@ function meltAllIce(w: World): void {
         if (u.claimed !== u.nav && u.claimed[i] === T.ICE) u.claimed[i] = T.WATER;
       }
     }
-    if (u.goal && !flies(u.kind) && u.path.some((t) => meltedTiles.has(t))) {
+    if (u.goal && !flies(u.kind) && !isShip(u.kind) && !u.oars && u.path.some((t) => meltedTiles.has(t))) {
       u.goal = null;
       u.path = [];
       u.pathI = 0;

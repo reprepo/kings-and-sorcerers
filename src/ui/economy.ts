@@ -11,7 +11,7 @@ export const canStart = (k: UnitKind, b: BuildingKind): boolean => k === 'worker
 
 export const BUILD_GROUPS: readonly { readonly name: string; kinds: readonly BuildingKind[] }[] = [
   { get name() { return tr('Basic', 'Perus'); }, kinds: ['main', 'farm', 'barracks', 'lumberMill'] },
-  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'workshop', 'airComplex', 'manaFountain', 'futuristicTech'] },
+  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'workshop', 'airComplex', 'shipyard', 'manaFountain', 'futuristicTech'] },
   { get name() { return tr('Defense', 'Puolustus'); }, kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);

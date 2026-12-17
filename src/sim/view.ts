@@ -63,6 +63,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (g.busy) item.busy = true;
     if (g.lost) item.lost = true;
     if (g.aboard) item.aboard = g.aboard;
+    if (g.rowing) item.rowing = true;
     if (g.cargo.length > 0) item.cargo = g.cargo.slice();
     const wantRepeat = repeatAsked?.get(g.id);
     if (wantRepeat !== undefined && wantRepeat !== g.repeat) item.pendingRepeat = wantRepeat;
@@ -83,6 +84,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.prodMode) bv.prodMode = o.prodMode;
     if (o.quota) bv.quota = { ...o.quota };
     if (o.rally) bv.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
+    if (o.dock) bv.dock = o.dock;
     buildings[i] = bv;
   }
   const lights = new Array<{ x: number; y: number; px: number; py: number; r: number }>(b.lights.length);
@@ -242,7 +244,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
       }
     } else {
       enemyBuildings.push({
-        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
+        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}),
       });
     }
   }
@@ -261,10 +263,12 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
         ...(u.courier || u.meetChiefId ? { busy: true } : {}),
         ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}),
+        ...(u.rowing ? { rowing: true as const } : {}),
       });
     } else if (!u.burrowed && !u.aboard) {
       enemies.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), maxHp, state: stateOf(u),
+        ...(u.rowing ? { rowing: true as const } : {}),
       });
     }
   }
@@ -321,7 +325,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     const owner = w.players[o.owner];
     enemyBuildings.push({
       id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
-      owner: o.owner, faction: owner.faction, color: owner.color,
+      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}),
     });
   }
   const enemies: EnemyView[] = [];
@@ -331,7 +335,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     enemies.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u),
-      owner: u.owner, faction: owner.faction, color: owner.color,
+      owner: u.owner, faction: owner.faction, color: owner.color, ...(u.rowing ? { rowing: true as const } : {}),
     });
   }
   const terrain = w.ground[0]!;

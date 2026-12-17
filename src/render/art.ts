@@ -112,6 +112,7 @@ const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
   archerTower: { ...TALL, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
   // Väliaikaiset kuvat, kunnes ilmakeskus ja ilotulitustorni saavat omansa: työpaja ja tykkitorni.
   airComplex: { ...BIG, draw: w.drawWorkshop }, rocketTower: { ...TALL, draw: t.drawCannonTower },
+  shipyard: { ...BIG, draw: w.drawWorkshop }, // väliaikainen: telakka piirretään kuin työpaja
 };
 const isBlock = (kind: BuildingKind): kind is 'wall' | 'gate' => kind === 'wall' || kind === 'gate';
 for (const look of LOOKS) {

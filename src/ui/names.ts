@@ -37,6 +37,7 @@ const UNIT_HELP_EN: Record<UnitKind, string> = {
   fighter: 'Fast aircraft whose guns hit only flying units.',
   bomber: 'Drops bombs on units and buildings below (double damage to buildings), hitting friendly units too. Cannot hit flying units. Can bomb a target spot (A).',
   airTransport: 'Carries 10 units (a giant takes 2) over rivers and walls. Loads and unloads on any walkable ground. If it is destroyed, everyone aboard dies.',
+  transportShip: 'Carries 10 units (a giant takes 2) between islands. Loads and unloads at the shore. Unarmed. If it sinks, everyone aboard dies.',
 };
 
 const UNIT_HELP_FI: Record<UnitKind, string> = {
@@ -59,6 +60,7 @@ const UNIT_HELP_FI: Record<UnitKind, string> = {
   fighter: 'Nopea lentokone, jonka tykit osuvat vain lentäviin.',
   bomber: 'Pudottaa pommeja joukkoihin ja rakennuksiin (rakennuksiin kaksinkertainen vahinko), myös omiin. Ei osu lentäviin. Voi pommittaa haluttua kohtaa (A).',
   airTransport: 'Kuljettaa 10 joukkoa (jätti vie 2 paikkaa) jokien ja muurien yli. Lastaa ja purkaa missä tahansa kuljettavassa maastossa. Jos se tuhoutuu, kaikki kyydissä olevat kuolevat.',
+  transportShip: 'Kuljettaa 10 joukkoa (jätti vie 2 paikkaa) saarelta toiselle. Lastaa ja purkaa rannassa. Ei ammu. Jos se uppoaa, kaikki kyydissä olevat kuolevat.',
 };
 
 /** Vahvuudet yhdellä lyhyellä rivillä. */
@@ -84,6 +86,7 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   archerTower: 'Automatically shoots 7 tiles away, including flying units. Can be upgraded to a cannon tower or a rocket tower.',
   cannonTower: 'Fires 7 tiles away, including underground targets. Explodes in a 2-tile radius (hits allies too), but cannot hit flying units. The ball explodes on the first enemy in its way, and a distant wall of yours can stop it.',
   rocketTower: 'Fires rockets 9 tiles away that hit only flying units, exploding in a 1.8-tile radius.',
+  shipyard: 'Builds ships. Archipelago only: build it on land with one full side against the sea. Ships leave from that side.',
   wall: 'Blocks everyone. Drag with the mouse to build a long wall.',
   gate: 'Only your own units can pass through. Leave a 1-tile gap in the wall for it.',
 };
@@ -104,6 +107,7 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä. Siitä voi tehdä tykki- tai ilotulitustornin.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Räjähtää 2 ruudun säteellä (osuu myös omiin), mutta ei lentäviin. Kuula räjähtää ensimmäiseen viholliseen, ja kaukana oleva oma muuri voi pysäyttää sen.',
   rocketTower: 'Ampuu ilotulitteita 9 ruudun päähän. Osuu vain lentäviin ja räjähtää 1,8 ruudun säteellä.',
+  shipyard: 'Rakentaa laivoja. Vain Saaristossa: rakenna maalle niin, että yksi sivu on kokonaan merta vasten. Laivat lähtevät siltä sivulta.',
   wall: 'Estää kaikkien kulun. Vedä hiirellä, niin muurista tulee pitkä.',
   gate: 'Vain omat joukkosi pääsevät läpi. Jätä sille muuriin yhden ruudun aukko.',
 };

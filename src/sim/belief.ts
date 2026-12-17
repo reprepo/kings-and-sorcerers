@@ -11,12 +11,12 @@ import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, startCourier } from './messengers';
 import { halt } from './movement';
-import { findPath, type Way } from './path';
+import { ROW_WATER_COST, SAIL_ICE_COST, findPath, type Way } from './path';
 import { aheadOf, atMain, centreOf, centreOfTile, homePoint, rectDist, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
-  type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type IceBreakView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
+  type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type IceBreakView, type Job, type LogEntry, type MapKind, type MineMark, type MineView, type PlaceResult,
   type PlayerId, type QueueStep, type Resources, type ShotView, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
@@ -24,7 +24,7 @@ import { hitView, shotView } from './shots';
 import { STATS, TRAIL_TICKS, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, dist, jobOf, maxHpOf, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, dist, jobOf, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -50,6 +50,8 @@ export interface Ghost {
   busy: boolean;      // viestinviejä on käskymatkalla tai noutamassa käskyä
   aboard: number;     // kuljetus, jonka kyydissä joukko viimeksi tiedettiin olevan, 0 = ei kyydissä
   cargo: number[];    // kuljetuksen kyydissä viimeksi tiedetyt joukot
+  oars: boolean;      // Saariston lähetti tai scout: soutaa vedessä (kulkutapa 'row')
+  rowing: boolean;    // souti viimeksi nähtäessä
   live: boolean; seenAt: number; missing: boolean;
   missingAt: number;   // askel, jolloin joukko merkittiin kadonneeksi, 0 = ei kadoksissa
   returnDueAt: number; // askel, jolloin kotiin palaavan joukon pitäisi viimeistään palata, 0 = ei odoteta
@@ -107,11 +109,12 @@ export interface Belief {
   away: Set<number>;      // scoutit, jotka ovat käyneet poissa viime luovutuksen jälkeen
   toldBlocked: Set<string>; // vaiheet, joiden katkeamisesta on jo kerrottu
   alarmAt: number; fieldAlarmAt: number; chiefAlarmAt: number; siegeAlarmAt: number; wallAlarmAt: number;
+  readonly mapKind: MapKind; // karttatyyppi tiedetään aina (telakka vain Saaristossa)
 }
 
-export function createBelief(me: PlayerId, chart: Chart): Belief {
+export function createBelief(me: PlayerId, chart: Chart, mapKind: MapKind = 'classic'): Belief {
   return {
-    me, chart, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], contact: new Map(), contactRest: [], allyLinked: false, allyChartVer: -1,
+    me, chart, mapKind, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], contact: new Map(), contactRest: [], allyLinked: false, allyChartVer: -1,
     routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
@@ -142,14 +145,14 @@ export const knownAs = (b: Belief, u: Unit): Unit => (mine(b, u) ? asOwned(u) : 
 export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { const u = w.byId.get(id); return u && knownAs(b, u); };
 
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'repeat' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'repeat' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'oars' | 'rowing'> {
   const o = knownAs(b, u);
   const held = holds(b, u);
   return {
     x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, carrying: u.carrying, followId: o.followId, mana: u.mana, looks: u.looks,
     stance: o.stance, fight: o.fight, returnHome: o.returnHome, repeat: o.repeat, job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
     busy: u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0),
-    aboard: u.aboard, cargo: u.cargo.slice(),
+    aboard: u.aboard, cargo: u.cargo.slice(), oars: u.oars, rowing: u.rowing,
   };
 }
 
@@ -634,7 +637,7 @@ function spellTarget(b: Belief, { spell, targetId, points }: QueueStep): Vec | n
 }
 
 /** Voiko rakennuksen sijoittaa tähän sen mukaan, mitä pelaaja tietää. */
-export const canPlace = (b: Belief, kind: BuildingKind, at: Vec): PlaceResult => canPlaceOn(planningMap(b), kind, at);
+export const canPlace = (b: Belief, kind: BuildingKind, at: Vec): PlaceResult => canPlaceOn(planningMap(b), kind, at, b.mapKind);
 
 const validPoints = (points: Vec[], N: number): Vec[] => points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => clampToMap(p, N));
 
@@ -880,6 +883,7 @@ export function buildingView(o: Building): BuildingView {
     if (any) v.quota = quota;
   }
   if (o.rally) v.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
+  if (o.dock) v.dock = o.dock;
   return v;
 }
 
@@ -932,7 +936,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.job = jobOf(o); g.cloakUntil = o.cloakUntil;
     g.thrall = held;
     g.busy = u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0);
-    g.aboard = u.aboard;
+    g.aboard = u.aboard; g.rowing = u.rowing;
     if (!sameIds(g.cargo, u.cargo)) g.cargo = u.cargo.slice();
     if (held && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
     g.live = true; g.seenAt = w.tick; g.missing = false; g.missingAt = 0; g.returnDueAt = 0; g.lost = false; g.primary = primary;
@@ -1048,6 +1052,7 @@ function seeEnemies(w: World, b: Belief): void {
     b.enemies.push({
       id: u.id, kind, x: u.x, y: u.y, px: u.px, py: u.py, hp, maxHp, state: stateSeen(u),
       ...(w.ffa ? { owner: u.owner, faction: owner.faction, color: owner.color } : {}),
+      ...(u.rowing ? { rowing: true as const } : {}),
     });
   }
   b.enemyBuildings = [];
@@ -1058,6 +1063,7 @@ function seeEnemies(w: World, b: Belief): void {
     b.enemyBuildings.push({
       id, kind, x, y, size, hp, maxHp, progress,
       ...(w.ffa ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}),
+      ...(o.dock ? { dock: o.dock } : {}),
     });
   }
   seeTrails(w, b);
@@ -1112,13 +1118,14 @@ function seeAllies(w: World, b: Belief): void {
     b.allyUnits.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction,
+      ...(u.rowing ? { rowing: true as const } : {}),
     });
   }
   for (const o of w.buildings) {
     if (o.owner === b.me || o.team !== team) continue;
     if (!b.allyLinked && (outside(o.x, o.y, o.size) || !b.lights.some((l) => rectDist(l, o) <= l.r))) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
-    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction });
+    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(o.dock ? { dock: o.dock } : {}) });
   }
 }
 
@@ -1230,6 +1237,7 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
         : n.kind === 'requires' ? { k: 'buildingRequires', what: n.what!, need: missingFor(w, b.me, n.what!) ?? 'main' }
         : n.kind === 'occupied' ? { k: 'siteOccupied' }
         : n.kind === 'unreachable' ? { k: 'siteUnreachable' }
+        : n.kind === 'noShore' ? { k: 'noShore' }
         : n.kind === 'repair' ? { k: 'repairLack' }
         : n.kind === 'mana' ? { k: 'manaLack' }
         : n.kind === 'wasted' ? { k: 'mindControlDecoy' }
@@ -1244,14 +1252,19 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
 
 // ---- Myöhässä oleva lähetti ----
 
-/** Matkan pituus pelaajan kartalla. */
-function knownDistance(chart: Uint8Array, a: Vec, b: Vec): number {
+/** Ruudun hidaste kulkutavalle: soutaja on vedessä hitaampi, laiva jäässä. */
+function wayCost(way: Way, tile: number): number {
+  return way === 'row' && tile === T.WATER ? ROW_WATER_COST : way === 'sail' && tile === T.ICE ? SAIL_ICE_COST : 1;
+}
+
+/** Matkan pituus pelaajan kartalla (Saaristossa lähetti soutaa salmien yli, ja soutu on hitaampaa). */
+function knownDistance(chart: Uint8Array, a: Vec, b: Vec, way: Way = 'walk'): number {
   const direct = dist(a, b);
   if (direct < 4) return direct;
   const N = mapSizeOf(chart);
   let sum = 0, prev = -1;
-  for (const t of findPath(chart, a, b)) {
-    sum += prev >= 0 && t % N !== prev % N && Math.floor(t / N) !== Math.floor(prev / N) ? Math.SQRT2 : 1;
+  for (const t of findPath(chart, a, b, way)) {
+    sum += (prev >= 0 && t % N !== prev % N && Math.floor(t / N) !== Math.floor(prev / N) ? Math.SQRT2 : 1) * wayCost(way, chart[t]);
     prev = t;
   }
   return Math.max(sum, direct);
@@ -1260,6 +1273,7 @@ function knownDistance(chart: Uint8Array, a: Vec, b: Vec): number {
 /** Kuinka monessa askeleessa viestinviejän pitäisi ehtiä takaisin. Perustuu vain siihen, mitä pelaaja tietää. */
 function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route: RouteLeg[] }[]): number {
   const chart = planningMap(b);
+  const way: Way = rowsOn(b.mapKind, 'messenger') ? 'row' : 'walk';
   // Samalla käskyllä lähteneet kulkevat yhdessä, joten heistä riittää yksi.
   const legOf = (g: { route: RouteLeg[] }): number => g.route.at(-1)?.seq ?? 0;
   const rest = targets.filter((g, i) => legOf(g) === 0 || targets.findIndex((o) => legOf(o) === legOf(g)) === i);
@@ -1267,11 +1281,11 @@ function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route
   while (rest.length > 0) {
     const next = rest.reduce((p, q) => (dist(at, q) < dist(at, p) ? q : p));
     rest.splice(rest.indexOf(next), 1);
-    length += knownDistance(chart, at, next);
+    length += knownDistance(chart, at, next, way);
     at = next;
-    for (const leg of next.route) for (const p of leg.points) { length += knownDistance(leg.chart, at, p); at = p; }
+    for (const leg of next.route) for (const p of leg.points) { length += knownDistance(leg.chart, at, p, way); at = p; }
   }
-  const back = knownDistance(chart, at, chief);
+  const back = knownDistance(chart, at, chief, way);
   return Math.ceil(((length + back) / STATS.messenger.speed) * LATE_FACTOR) + LATE_EXTRA;
 }
 
@@ -1283,11 +1297,13 @@ function knownTravelDistance(chart: Uint8Array, way: Way, a: Vec, b: Vec, mud: U
   let sum = 0, prev = -1;
   for (const t of findPath(chart, a, b, way, mud)) {
     const step = prev >= 0 && t % N !== prev % N && Math.floor(t / N) !== Math.floor(prev / N) ? Math.SQRT2 : 1;
-    sum += step * (mud && mud[t] ? 1 / MUD_SPEED_MUL : 1);
+    sum += step * (mud && mud[t] ? 1 / MUD_SPEED_MUL : 1) * wayCost(way, chart[t]);
     prev = t;
   }
   return Math.max(sum, direct);
 }
+
+const walking = (g: Ghost): { kind: UnitKind; burrowed: boolean } => ({ kind: g.kind, burrowed: g.burrowed });
 
 /** Arvioi askelina, milloin kotiin palaavan joukon pitäisi viimeistään olla takaisin. Perustuu vain pelaajan tietoon. */
 function estimateReturnTicks(w: World, b: Belief, g: Ghost): number {
@@ -1304,11 +1320,11 @@ function estimateReturnTicks(w: World, b: Belief, g: Ghost): number {
   let travelTicks = 0;
   for (let i = 0; i < legs.length; i++) {
     const leg = legs[i];
-    let legSpeed = speedOf(g);
+    let legSpeed = speedOf(walking(g)); // soutu lasketaan ruutujen hidasteena (wayCost)
     const isHomeLeg = (g.trip?.id.startsWith('h') && i === 0) || (i === legs.length - 1 && g.returnHome && g.route.length > 1);
     if (leg.seq > 0 && !isHomeLeg) {
       for (const o of b.ghosts.values()) {
-        if (o.route.some((r) => r.seq === leg.seq)) legSpeed = Math.min(legSpeed, speedOf(o));
+        if (o.route.some((r) => r.seq === leg.seq)) legSpeed = Math.min(legSpeed, speedOf(walking(o)));
       }
     }
     for (const p of leg.points) {
@@ -1376,6 +1392,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       g = {
         id: r.unitId, kind: r.kind, x: r.x, y: r.y, px: r.x, py: r.y,
         hp: r.hp, state: r.state, stance: r.stance, fight: r.fight, returnHome: r.returnHome, repeat: r.repeat, burrowed: r.burrowed, aboard: r.aboard, cargo: r.cargo,
+        oars: rowsOn(b.mapKind, r.kind), rowing: false,
         job: r.job, carrying: r.carrying, followId: r.followId,
         mana: r.mana, cloakUntil: r.cloakUntil, looks: r.looks,
         thrall: false, busy: false, live: false, seenAt: r.tick, missing: false, missingAt: 0, returnDueAt: 0,
@@ -1385,7 +1402,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     } else {
       if (g.live || r.tick < g.seenAt) continue;
       g.x = g.px = r.x; g.y = g.py = r.y;
-      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.repeat = r.repeat; g.burrowed = r.burrowed; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying;
+      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.repeat = r.repeat; g.burrowed = r.burrowed; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying; g.rowing = false;
       g.followId = r.followId;
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
