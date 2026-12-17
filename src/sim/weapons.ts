@@ -4,6 +4,7 @@ import { isNightSpy } from './climate';
 import { CATAPULT_TREE_HITS } from './data';
 import { changeTerrain } from './movement';
 import { centreOf, nearestPoint, rectDist } from './places';
+import { fly, launch, launches, leadPoint } from './shots';
 import { T, idx, type Team, type Vec } from './types';
 import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, isArmed, layerOf, type Weapon } from './units';
 import { TREE_WOOD } from './workers';
@@ -85,29 +86,32 @@ export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Wea
 
 export const isBuilding = (t: Unit | Building): t is Building => 'builders' in t;
 
-/** Yksi lyönti tai laukaus. power = ampujan vahinkokerroin. */
+/** Yksi lyönti tai laukaus. power = ampujan vahinkokerroin. Lentävä ammus tekee vahingon vasta osuessaan (stepShots). */
 export function fire(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, target: Unit | Building): void {
   const damage = w.rng.int(weapon.dmgMin, weapon.dmgMax) * power;
+  if (launches(weapon)) { launch(w, shooter, from, weapon, damage, isBuilding(target) ? nearestPoint(from, target) : leadPoint(w, from, weapon, target)); return; }
   const at = isBuilding(target) ? nearestPoint(from, target) : vec(target);
   w.hits.push({ kind: weapon.look, from: vec(from), to: at, splash: weapon.splash });
-  if (weapon.speed > 0) w.shots.push({ at, landAt: w.tick + Math.round(dist(from, at) / weapon.speed), team: shooter.team, weapon, damage, attacker: shooter.id });
-  else if (weapon.splash > 0) blast(w, shooter.team, at, weapon.splash, weapon, damage, shooter.id, target);
+  if (weapon.splash > 0) blast(w, shooter.team, at, weapon.splash, weapon, damage, shooter.id, target);
   else if (isBuilding(target)) hurtBuilding(w, target, weapon, damage, shooter.id);
   else if (!spared(shooter.team, target)) hurtUnit(w, target, weapon, damage, shooter.id);
 }
 
 /** Laukaus suoraan maapisteeseen (aluevahinkojoukkojen hyökkäys maahan). */
 export function fireAt(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, to: Vec): void {
-  const damage = w.rng.int(weapon.dmgMin, weapon.dmgMax) * power;
-  const at = vec(to);
-  w.hits.push({ kind: weapon.look, from: vec(from), to: at, splash: weapon.splash });
-  if (weapon.speed > 0) w.shots.push({ at, landAt: w.tick + Math.round(dist(from, at) / weapon.speed), team: shooter.team, weapon, damage, attacker: shooter.id });
-  else blast(w, shooter.team, at, weapon.splash, weapon, damage, shooter.id);
+  launch(w, shooter, from, weapon, w.rng.int(weapon.dmgMin, weapon.dmgMax) * power, to);
 }
 
-/** Ilmassa olevat kivet osuvat sinne, mihin ne ammuttiin. */
+/** Ammukset lentävät askeleen. Joukot ovat jo liikkuneet, joten osuma ratkeaa samoista paikoista, jotka näkymä näyttää. */
 export function stepShots(w: World): void {
   if (w.shots.length === 0) return;
-  for (const s of w.shots) if (s.landAt <= w.tick) blast(w, s.team, s.at, s.weapon.splash, s.weapon, s.damage, s.attacker);
-  w.shots = w.shots.filter((s) => s.landAt > w.tick);
+  w.shots = w.shots.filter((s) => {
+    if (s.born === w.tick) return true;
+    const at = fly(w, s);
+    if (!at) return true;
+    const { weapon } = s;
+    w.hits.push({ kind: weapon.look, from: { x: s.px, y: s.py }, to: at, splash: weapon.splash, z: s.pz });
+    blast(w, s.team, at, weapon.splash, weapon, s.damage, s.attacker);
+    return false;
+  });
 }

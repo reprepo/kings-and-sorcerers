@@ -8,6 +8,7 @@ import { followOrder, goHome, halt, lookAround, stampBuildings } from './movemen
 import { drop } from './orders';
 import { centreOf, rectDist } from './places';
 import { TPS, type EnemyView, type SpellKind, type Team, type UnitState } from './types';
+import { launch } from './shots';
 import { FIREBALL_WEAPON, canHealPassively, flies, isArmed, isChief } from './units';
 import { noticeable } from './weapons';
 import { asOwned, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
@@ -60,8 +61,7 @@ export function castStep(w: World, u: Unit): void {
       u.foughtAt = w.tick;
       u.cloakUntil = 0; // tulipallo paljastaa loitsijan
       const damage = w.rng.int(FIREBALL_WEAPON.dmgMin, FIREBALL_WEAPON.dmgMax);
-      w.hits.push({ kind: 'fireball', from: vec(u), to: vec(at), splash: FIREBALL_WEAPON.splash });
-      w.shots.push({ at: vec(at), landAt: w.tick + Math.round(dist(u, at) / FIREBALL_WEAPON.speed), team: u.team, weapon: FIREBALL_WEAPON, damage, attacker: u.id });
+      launch(w, u, u, FIREBALL_WEAPON, damage, at);
       endCast(w, u, null);
       return;
     }

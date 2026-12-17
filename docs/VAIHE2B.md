@@ -42,6 +42,18 @@ Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmi
 - Siitä jää kohouma (trail), joka näkyy 20 sekuntia. Jos kohouma on näkökentässä, myös vihollinen huomaa sen.
 - Hyökkäyskäskyllä se kulkee maan alla kohteen luo ja nousee pintaan sen alta. Nousu tekee 60 räjähdysvahinkoa 1,5 ruudun säteellä vihollisiin. Pinnalla se taistelee tavallisesti.
 
+## Lentävät ammukset
+
+Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipallo ovat maailmassa omina olioinaan (`src/sim/shots.ts`). Nuolet osuvat heti.
+
+- Vahinko tulee vasta, kun ammus osuu. Räjähdys satuttaa kaikkia säteellään, myös omia.
+- Ammus räjähtää **ensimmäiseen viholliseen** (maassa oleva joukko tai rakennus), joka on sen tiellä. Omien, liittolaisten, lentävien ja maan alla olevien ohi se lentää.
+- **Oma muuri tai portti** pysäyttää ammuksen vain, jos se on lentänyt vähintään 4 ruutua ja on enintään 0,5 ruudun korkeudella. Muurin lähellä oleva torni ampuu siis sen yli. *(luvut ovat oletuksia)*
+- Katapultin kivi lentää alle 2,5 ruudun päässä olevien yli, ja pommi osuu matkalla olevaan vasta pudottuaan 1,2 ruudun korkeudelle. *(oletus)*
+- Ampuja **ennakoi** kohteen liikkeen: suoraan kävelevä saa osuman, mutta suuntaa vaihtamalla voi väistää.
+- Nopeudet: kivi 10, kuula 19 ja tulipallo 20 ruutua sekunnissa. Pommi putoaa 0,5 s.
+- Ammus näkyy aina, kun se on valossa, vaikka se olisi ammuttu pimeästä. Ampujan paikkaa peli ei silloin kerro.
+
 ## Minikomentajat
 
 - Koulutetaan päärakennuksessa. Niitä saa olla yksi jokaista valmista päärakennusta kohti. Jos päärakennus tuhoutuu, ylimääräinen minikomentaja säilyy, mutta uutta ei saa.
@@ -55,7 +67,7 @@ Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmi
 - **Workshop:** katapultit, flying wagon ja M.O.L.E. *(Rakennus on Clauden lisäys. oletus)*
 - **Scout tower:** näkee 14 ruudun päähän.
 - **Archer tower:** ampuu 9–13 vahinkoa 1,2 s välein, kantama 7, osuu myös ilmaan.
-- **Cannon tower:** archer towerin päivitys. 30–40 vahinkoa 2,6 s välein, kantama 7, räjähdys (säde 1,2), 1,75× miekkamiehiin ja piirityskoneisiin, osuu maan alle mutta ei ilmaan. Torni ei ammu päivityksen aikana.
+- **Cannon tower:** archer towerin päivitys. 30–40 vahinkoa 2,6 s välein, kantama 7, räjähdys (säde 2), 1,75× miekkamiehiin ja piirityskoneisiin, osuu maan alle mutta ei ilmaan. Torni ei ammu päivityksen aikana.
 - **Muuri ja portti:** muuri estää kaikkien kulun, portista pääsevät vain omat. Muuria voi vetää hiirellä monta ruutua kerralla. Portti on Clauden lisäys. *(oletus)*
 - Edellytykset ovat tiedostossa `data.ts` (`requires`).
 - Muurit ja portit eivät valaise.

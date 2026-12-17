@@ -190,16 +190,19 @@ describe('tulipallo', () => {
     expect(a.own(m)!.state).toBe('moving');
     let launched = false;
     a.until(() => {
-      if (a.w.hits.some((h) => h.kind === 'fireball')) launched = true;
+      if (a.w.shots.some((s) => s.weapon.look === 'fireball')) launched = true;
       return launched;
     }, 400);
     expect(gap(m, target)).toBeLessThanOrEqual(SPELLS.fireball.range);
     expect(gap(m, target)).toBeGreaterThan(SPELLS.fireball.range - 0.3);
     expect(m.mana).toBeLessThan(90 - SPELLS.fireball.mana + 3);
     expect(a.w.shots).toHaveLength(1);
-    expect(a.view(1).hits.some((h) => h.kind === 'fireball' && h.splash === FIREBALL.splash)).toBe(true);
+    expect(a.view(1).shots).toMatchObject([{ kind: 'fireball', from: { x: m.x, y: m.y } }]);
+    expect(a.view(1).hits).toEqual([]);
     a.run(1);
     expect([m.current, m.active]).toEqual([null, null]);
+    a.until(() => a.w.hits.some((h) => h.kind === 'fireball' && h.splash === FIREBALL.splash), 20);
+    expect(a.w.shots).toHaveLength(0);
   });
 
   it('räjähdys vahingoittaa sekä vihollisen että omia maajoukkoja ja rakennuksia, mutta ei lentäviä, maan alla olevia tai ulkopuolisia', () => {

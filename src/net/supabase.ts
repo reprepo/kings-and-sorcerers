@@ -1,19 +1,26 @@
 // Verkkopeli Supabase Realtime Broadcastin yli: huoneen luojan selain ajaa Hub + Runner -palvelinta.
+//
+// Supabase laskee jokaisen broadcast-viestin lähettäjälle ja jokaiselle kanavan kuuntelijalle. Siksi:
+// - Huonekanavalla (peli-room2-KOODI) kulkee vain vieraan avausviesti. Varsinainen liikenne kulkee
+//   vieraan omalla kanavalla (peli-room2-KOODI-vierastunnus), jolla on vain isäntä ja tämä vieras.
+// - Isäntä kerää vieraalle menevät kehykset hetken ajan ja lähettää ne yhtenä viestinä.
 import { createClient } from '@supabase/supabase-js';
 import { createAi } from '../ai/index';
 import { createMatch } from '../sim/game';
 import { Hub, type Conn, type HubOptions } from '../server/hub';
 import type { SocketFactory, SocketLike, TokenStore } from './client';
-import { FRAME, PROTOCOL_VERSION, type ClientMessage } from './protocol';
+import { PROTOCOL_VERSION, type ClientMessage } from './protocol';
 
-const CHANNEL_PREFIX = 'peli-room-';
+const CHANNEL_PREFIX = 'peli-room2-'; // vaihdettiin, kun liikenne siirtyi vieraskohtaisille kanaville
 const ROOM_KEY = 'peli.sb.huone';
-const CHUNK_SIZE = 60_000;
-const MIN_DELTA_MS = 0;       // oletuksena kaikki askeleet välitetään, jotta RemoteGame interpoloi sulavasti
+const CHUNK_SIZE = 60_000;     // yhden viestin enimmäiskoko merkkeinä (Supabasen raja on 256 kt)
+const FLUSH_MS = 100;          // isäntä kerää vieraan kehykset näin pitkältä ajalta yhteen viestiin
 const PING_MS = 5_000;
 const SUBSCRIBE_TIMEOUT_MS = 10_000;
 const OPEN_RETRY_MS = 1_200;
 const NO_ROOM_TIMEOUT_MS = 4_000;
+const MAX_PEERS = 16;          // yhtä aikaa avoimia vieraskanavia
+const PEER_ID = /^[0-9a-f]{16}$/;
 
 export interface BroadcastChannelLike {
   onBroadcast(event: string, cb: (payload: Record<string, unknown>) => void): void;
@@ -28,16 +35,22 @@ export interface SupabaseTransportOptions {
   hub?: Partial<HubOptions>;
   store?: TokenStore | null;
   pingMs?: number;
-  minDeltaMs?: number;
+  flushMs?: number;
   noRoomTimeoutMs?: number;
   openRetryMs?: number;
   subscribeTimeoutMs?: number;
 }
 
+/** Yksi kehys koottua viestiä varten: t = teksti, b = base64-koodatut tavut. */
+interface Item { k: 't' | 'b'; d: string }
+
 const randomHex = (n: number): string =>
   Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 const defaultStore = (): TokenStore | null => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
+
+const roomTopic = (code: string): string => `${CHANNEL_PREFIX}${code}`;
+const peerTopic = (code: string, peerId: string): string => `${CHANNEL_PREFIX}${code}-${peerId}`;
 
 export function toBase64(bytes: Uint8Array): string {
   const parts: string[] = [];
@@ -102,22 +115,28 @@ function defaultHubOptions(override?: Partial<HubOptions>): HubOptions {
 // ---- Huoneen luoja (isäntäselain) ----
 
 interface RemotePeer {
+  channel: BroadcastChannelLike;
+  ready: boolean;                 // vieraskanava on tilattu
   link: { message(raw: string): void; closed(): void };
   beat: ReturnType<typeof setInterval>;
+  subTimer: ReturnType<typeof setTimeout> | null;
+  flushTimer: ReturnType<typeof setTimeout> | null;
+  batch: Item[];
+  batchLen: number;               // koottujen kehysten koko merkkeinä
   silent: number;
   receivedAny: boolean;
-  lastDeltaAt: number;
   closed: boolean;
 }
 
 function createHostSocket(o: SupabaseTransportOptions): SocketLike {
   const pingMs = o.pingMs ?? PING_MS;
-  const minDeltaMs = o.minDeltaMs ?? MIN_DELTA_MS;
+  const flushMs = o.flushMs ?? FLUSH_MS;
   const subTimeoutMs = o.subscribeTimeoutMs ?? SUBSCRIBE_TIMEOUT_MS;
 
   const hub = new Hub(defaultHubOptions(o.hub));
   const peers = new Map<string, RemotePeer>();
-  let channel: BroadcastChannelLike | null = null;
+  let roomCode = '';
+  let channel: BroadcastChannelLike | null = null; // huonekanava, jolla vieraat ilmoittautuvat
   let subscribed = false;
   let closed = false;
   let readyState = 0;
@@ -137,118 +156,167 @@ function createHostSocket(o: SupabaseTransportOptions): SocketLike {
     }
   };
 
-  const cleanupPeers = (broadcastClose: boolean): void => {
-    if (broadcastClose && subscribed && channel) {
-      channel.send('s2c', { to: '*', kind: 'close', code: 1000 });
+  /** Lähettää vieraalle kootut kehykset järjestyksessä: pienet yhtenä viestinä, suuret paloina. */
+  const flushPeer = (peer: RemotePeer): void => {
+    if (peer.flushTimer) { clearTimeout(peer.flushTimer); peer.flushTimer = null; }
+    if (peer.closed || !peer.ready || peer.batch.length === 0) return;
+    const items = peer.batch;
+    peer.batch = [];
+    peer.batchLen = 0;
+    let group: Item[] = [];
+    let groupLen = 0;
+    const sendGroup = (): void => {
+      if (group.length > 0) peer.channel.send('s2c', { kind: 'm', items: group });
+      group = [];
+      groupLen = 0;
+    };
+    for (const item of items) {
+      if (item.d.length > CHUNK_SIZE) {
+        sendGroup();
+        const id = chunkSeq++;
+        const n = Math.ceil(item.d.length / CHUNK_SIZE);
+        for (let i = 0; i < n; i++) {
+          peer.channel.send('s2c', { kind: 'c', id, i, n, data: item.d.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE) });
+        }
+        continue;
+      }
+      if (groupLen + item.d.length > CHUNK_SIZE) sendGroup();
+      group.push(item);
+      groupLen += item.d.length;
     }
-    for (const peer of peers.values()) {
-      peer.closed = true;
+    sendGroup();
+  };
+
+  const sendToPeer = (peer: RemotePeer, data: string | Uint8Array): void => {
+    if (closed || peer.closed) return;
+    const item: Item = typeof data === 'string' ? { k: 't', d: data } : { k: 'b', d: toBase64(data) };
+    peer.batch.push(item);
+    peer.batchLen += item.d.length;
+    if (!peer.ready) return; // lähtee, kun kanava on tilattu
+    if (peer.batchLen >= CHUNK_SIZE || flushMs <= 0) flushPeer(peer);
+    else peer.flushTimer ??= setTimeout(() => { peer.flushTimer = null; flushPeer(peer); }, flushMs);
+  };
+
+  const dropPeer = (peerId: string, notifyHub: boolean, closeCode?: number): void => {
+    const peer = peers.get(peerId);
+    if (!peer || peer.closed) return;
+    clearInterval(peer.beat);
+    if (peer.subTimer) { clearTimeout(peer.subTimer); peer.subTimer = null; }
+    flushPeer(peer); // esimerkiksi virheilmoitus ennen sulkemista
+    if (closeCode !== undefined && peer.ready) peer.channel.send('s2c', { kind: 'close', code: closeCode });
+    peer.closed = true;
+    peer.batch = [];
+    peer.channel.close();
+    peers.delete(peerId);
+    if (notifyHub) peer.link.closed();
+  };
+
+  /** Viesti vieraan omalla kanavalla. */
+  const handlePeer = (peerId: string, peer: RemotePeer, payload: Record<string, unknown>): void => {
+    if (closed || peer.closed) return;
+    if (payload.kind === 't' && typeof payload.data === 'string') {
+      peer.silent = 0;
+      peer.receivedAny = true;
+      peer.link.message(payload.data);
+    } else if (payload.kind === 'close') {
+      dropPeer(peerId, true);
+    }
+  };
+
+  const openPeer = (peerId: string): void => {
+    const ch = o.channels(peerTopic(roomCode, peerId));
+    const peer: RemotePeer = {
+      channel: ch,
+      ready: false,
+      link: { message: () => {}, closed: () => {} },
+      beat: setInterval(() => {
+        if (++peer.silent > 3) dropPeer(peerId, true, 1006);
+        else sendToPeer(peer, '{"t":"ping"}');
+      }, pingMs),
+      subTimer: null,
+      flushTimer: null,
+      batch: [],
+      batchLen: 0,
+      silent: 0,
+      receivedAny: false,
+      closed: false,
+    };
+    peers.set(peerId, peer);
+    ch.onBroadcast('c2s', (payload) => handlePeer(peerId, peer, payload));
+    peer.subTimer = setTimeout(() => { if (!peer.ready) dropPeer(peerId, true); }, subTimeoutMs);
+    ch.subscribe((status) => {
+      if (closed || peer.closed) return;
+      if (status === 'SUBSCRIBED') {
+        peer.ready = true;
+        if (peer.subTimer) { clearTimeout(peer.subTimer); peer.subTimer = null; }
+        flushPeer(peer);
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        dropPeer(peerId, true);
+      }
+    });
+    const conn: Conn = {
+      send: (data) => sendToPeer(peer, data),
+      close: (code) => dropPeer(peerId, false, code),
+      get buffered() { return peer.batchLen; },
+    };
+    peer.link = hub.connect(conn);
+  };
+
+  /** Viesti huonekanavalla: vain vieraan ilmoittautuminen. */
+  const handleRoom = (payload: Record<string, unknown>): void => {
+    if (closed || payload.kind !== 'open') return;
+    const peerId = typeof payload.from === 'string' ? payload.from : '';
+    if (!PEER_ID.test(peerId)) return;
+    const existing = peers.get(peerId);
+    if (existing) {
+      // Vieras ei ole vielä vastannut: ehkä ensimmäinen tervehdys ei ehtinyt perille.
+      if (!existing.receivedAny && existing.ready) sendToPeer(existing, JSON.stringify({ t: 'hello', version: PROTOCOL_VERSION }));
+      return;
+    }
+    if (peers.size >= MAX_PEERS) return;
+    openPeer(peerId);
+  };
+
+  const closeAllPeers = (): void => {
+    for (const [peerId, peer] of [...peers]) {
       clearInterval(peer.beat);
+      if (peer.subTimer) clearTimeout(peer.subTimer);
+      flushPeer(peer);
+      if (peer.ready) peer.channel.send('s2c', { kind: 'close', code: 1000, gone: true });
+      peer.closed = true;
+      peer.batch = [];
+      peer.channel.close();
+      peers.delete(peerId);
     }
-    peers.clear();
   };
 
   const onUnload = (): void => {
-    if (!closed && subscribed && channel) {
-      channel.send('s2c', { to: '*', kind: 'close', code: 1000 });
+    if (closed) return;
+    for (const peer of peers.values()) {
+      if (peer.ready && !peer.closed) peer.channel.send('s2c', { kind: 'close', code: 1000, gone: true });
     }
   };
 
   const shutdown = (code?: number): void => {
     if (closed) return;
+    closeAllPeers();
     closed = true;
     readyState = 3;
     if (subTimer) { clearTimeout(subTimer); subTimer = null; }
     if (localBeat) { clearInterval(localBeat); localBeat = null; }
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', onUnload);
-    cleanupPeers(true);
     hub.dispose();
     if (channel) { channel.close(); channel = null; }
     pending = [];
     if (code !== undefined) socket.onclose?.({ code });
   };
 
-  const sendToPeer = (peerId: string, data: string | Uint8Array, peer: RemotePeer): void => {
-    if (closed || peer.closed || !subscribed || !channel) return;
-    if (typeof data === 'string') {
-      channel.send('s2c', { to: peerId, kind: 't', data });
-      return;
-    }
-    if (data[0] === FRAME.delta) peer.lastDeltaAt = performance.now();
-    const b64 = toBase64(data);
-    if (b64.length <= CHUNK_SIZE) {
-      channel.send('s2c', { to: peerId, kind: 'b', data: b64 });
-      return;
-    }
-    const id = chunkSeq++;
-    const n = Math.ceil(b64.length / CHUNK_SIZE);
-    for (let i = 0; i < n; i++) {
-      channel.send('s2c', { to: peerId, kind: 'c', id, i, n, data: b64.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE) });
-    }
-  };
-
-  const dropPeer = (peerId: string, notifyHub: boolean, closeCode?: number): void => {
-    const peer = peers.get(peerId);
-    if (!peer || peer.closed) return;
-    peer.closed = true;
-    clearInterval(peer.beat);
-    peers.delete(peerId);
-    if (closeCode !== undefined && subscribed && channel) {
-      channel.send('s2c', { to: peerId, kind: 'close', code: closeCode });
-    }
-    if (notifyHub) peer.link.closed();
-  };
-
-  const handleGuest = (payload: Record<string, unknown>): void => {
-    if (closed) return;
-    const peerId = typeof payload.from === 'string' ? payload.from : '';
-    const kind = payload.kind;
-    if (!peerId) return;
-
-    if (kind === 'open') {
-      const existing = peers.get(peerId);
-      if (existing) {
-        if (!existing.receivedAny) sendToPeer(peerId, JSON.stringify({ t: 'hello', version: PROTOCOL_VERSION }), existing);
-        return;
-      }
-      const peer: RemotePeer = {
-        link: { message: () => {}, closed: () => {} },
-        beat: setInterval(() => {
-          if (++peer.silent > 3) dropPeer(peerId, true, 1006);
-          else sendToPeer(peerId, '{"t":"ping"}', peer);
-        }, pingMs),
-        silent: 0,
-        receivedAny: false,
-        lastDeltaAt: 0,
-        closed: false,
-      };
-      const conn: Conn = {
-        send: (data) => sendToPeer(peerId, data, peer),
-        close: (code) => dropPeer(peerId, false, code),
-        get buffered() { return performance.now() - peer.lastDeltaAt < minDeltaMs ? 1_000_000 : 0; },
-      };
-      peers.set(peerId, peer);
-      peer.link = hub.connect(conn);
-      return;
-    }
-
-    const peer = peers.get(peerId);
-    if (!peer) return;
-
-    if (kind === 't' && typeof payload.data === 'string') {
-      peer.silent = 0;
-      peer.receivedAny = true;
-      peer.link.message(payload.data);
-    } else if (kind === 'close') {
-      dropPeer(peerId, true);
-    }
-  };
-
   const openChannel = (code: string): void => {
     if (closed || channel) return;
-    const ch = o.channels(`${CHANNEL_PREFIX}${code}`);
+    roomCode = code;
+    const ch = o.channels(roomTopic(code));
     channel = ch;
-    ch.onBroadcast('c2s', handleGuest);
+    ch.onBroadcast('c2s', handleRoom);
     subTimer = setTimeout(() => { if (!subscribed) shutdown(1006); }, subTimeoutMs);
     ch.subscribe((status) => {
       if (closed || channel !== ch) return;
@@ -330,10 +398,12 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
   }
 
   let closed = false;
-  let subscribed = false;
+  let subscribed = false;          // kumpikin kanava on tilattu
   let gotAny = false;
   let readyState = 0;
-  let channel: BroadcastChannelLike | null = null;
+  let room: BroadcastChannelLike | null = null; // suljetaan, kun isäntä on vastannut
+  let own: BroadcastChannelLike | null = null;
+  let roomReady = false, ownReady = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let noRoomTimer: ReturnType<typeof setTimeout> | null = null;
   let subTimer: ReturnType<typeof setTimeout> | null = null;
@@ -346,10 +416,12 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
     if (subTimer) { clearTimeout(subTimer); subTimer = null; }
   };
 
+  const closeRoom = (): void => {
+    if (room) { const ch = room; room = null; ch.close(); }
+  };
+
   const onUnload = (): void => {
-    if (!closed && subscribed && channel) {
-      channel.send('c2s', { from: peerId, kind: 'close' });
-    }
+    if (!closed && subscribed && own) own.send('c2s', { kind: 'close' });
   };
 
   const shutdown = (codeToEmit?: number, sendClose = true): void => {
@@ -358,10 +430,9 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
     readyState = 3;
     clearTimers();
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', onUnload);
-    if (sendClose && subscribed && channel) {
-      channel.send('c2s', { from: peerId, kind: 'close' });
-    }
-    if (channel) { channel.close(); channel = null; }
+    if (sendClose && subscribed && own) own.send('c2s', { kind: 'close' });
+    closeRoom();
+    if (own) { const ch = own; own = null; ch.close(); }
     chunks.clear();
     if (codeToEmit !== undefined) socket.onclose?.({ code: codeToEmit });
   };
@@ -375,14 +446,22 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
     shutdown();
   };
 
+  const deliver = (item: unknown): void => {
+    if (closed || !item || typeof item !== 'object') return;
+    const { k, d } = item as { k?: unknown; d?: unknown };
+    if (typeof d !== 'string') return;
+    if (k === 't') socket.onmessage?.({ data: d });
+    else if (k === 'b') socket.onmessage?.({ data: fromBase64(d).buffer });
+  };
+
   const socket: SocketLike = {
     get readyState() { return readyState; },
     binaryType: 'arraybuffer',
     onmessage: null,
     onclose: null,
     send(raw) {
-      if (closed || !subscribed || !channel) return;
-      channel.send('c2s', { from: peerId, kind: 't', data: raw });
+      if (closed || !subscribed || !own) return;
+      own.send('c2s', { kind: 't', data: raw });
     },
     close() { shutdown(undefined, true); },
   };
@@ -392,26 +471,18 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
     return socket;
   }
 
-  const ch = o.channels(`${CHANNEL_PREFIX}${code}`);
-  channel = ch;
-
-  ch.onBroadcast('s2c', (payload) => {
+  const onHost = (payload: Record<string, unknown>): void => {
     if (closed) return;
-    const to = payload.to;
-    if (to !== peerId && to !== '*') return;
-
     if (!gotAny) {
       gotAny = true;
       if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
       if (noRoomTimer) { clearTimeout(noRoomTimer); noRoomTimer = null; }
+      closeRoom(); // isäntä vastasi: muiden vieraiden ilmoittautumisia ei tarvitse kuulla
     }
 
     const kind = payload.kind;
-    if (kind === 't' && typeof payload.data === 'string') {
-      socket.onmessage?.({ data: payload.data });
-    } else if (kind === 'b' && typeof payload.data === 'string') {
-      const bytes = fromBase64(payload.data);
-      socket.onmessage?.({ data: bytes.buffer });
+    if (kind === 'm' && Array.isArray(payload.items)) {
+      for (const item of payload.items) deliver(item);
     } else if (kind === 'c' && typeof payload.id === 'number' && typeof payload.i === 'number' && typeof payload.n === 'number' && typeof payload.data === 'string') {
       const { id, i, n, data } = payload as { id: number; i: number; n: number; data: string };
       if (n <= 0 || i < 0 || i >= n) return;
@@ -424,40 +495,48 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
       if (entry.parts[i] === undefined) { entry.parts[i] = data; entry.got++; }
       if (entry.got === n) {
         chunks.delete(id);
-        const bytes = fromBase64(entry.parts.join(''));
-        socket.onmessage?.({ data: bytes.buffer });
+        deliver({ k: 'b', d: entry.parts.join('') });
       }
     } else if (kind === 'close') {
-      const closeCode = typeof payload.code === 'number' ? payload.code : 1000;
-      if (to === '*') {
-        failSynthetic('gone', 'Huoneen luoja sulki huoneen.');
-      } else {
-        shutdown(closeCode, false);
-      }
+      if (payload.gone === true) failSynthetic('gone', 'Huoneen luoja sulki huoneen.');
+      else shutdown(typeof payload.code === 'number' ? payload.code : 1000, false);
     }
-  });
+  };
+
+  const bothReady = (): void => {
+    if (closed || subscribed || !roomReady || !ownReady || !room) return;
+    subscribed = true;
+    readyState = 1;
+    if (subTimer) { clearTimeout(subTimer); subTimer = null; }
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', onUnload);
+    const sendOpen = (): void => { room?.send('c2s', { from: peerId, kind: 'open' }); };
+    sendOpen();
+    retryTimer = setTimeout(() => { if (!closed && !gotAny) sendOpen(); }, openRetryMs);
+    noRoomTimer = setTimeout(() => {
+      if (!closed && !gotAny) {
+        if (first.t === 'rejoin') failSynthetic('gone', 'Huonetta ei enää ole.');
+        else failSynthetic('noRoom', 'Tällä koodilla ei löydy huonetta. Tarkista koodi.');
+      }
+    }, noRoomMs);
+  };
+
+  // Oma kanava tilataan ennen ilmoittautumista, jotta isännän ensimmäinen vastaus ei mene ohi.
+  const ownCh = o.channels(peerTopic(code, peerId));
+  own = ownCh;
+  ownCh.onBroadcast('s2c', onHost);
+  const roomCh = o.channels(roomTopic(code));
+  room = roomCh;
 
   subTimer = setTimeout(() => { if (!subscribed) shutdown(1006, false); }, subTimeoutMs);
-  ch.subscribe((status) => {
-    if (closed || channel !== ch) return;
-    if (status === 'SUBSCRIBED') {
-      subscribed = true;
-      readyState = 1;
-      if (subTimer) { clearTimeout(subTimer); subTimer = null; }
-      if (typeof window !== 'undefined') window.addEventListener('pagehide', onUnload);
-      ch.send('c2s', { from: peerId, kind: 'open' });
-      retryTimer = setTimeout(() => {
-        if (!closed && !gotAny && subscribed) ch.send('c2s', { from: peerId, kind: 'open' });
-      }, openRetryMs);
-      noRoomTimer = setTimeout(() => {
-        if (!closed && !gotAny) {
-          if (first.t === 'rejoin') failSynthetic('gone', 'Huonetta ei enää ole.');
-          else failSynthetic('noRoom', 'Tällä koodilla ei löydy huonetta. Tarkista koodi.');
-        }
-      }, noRoomMs);
-    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-      shutdown(1006, false);
-    }
+  ownCh.subscribe((status) => {
+    if (closed || own !== ownCh) return;
+    if (status === 'SUBSCRIBED') { ownReady = true; bothReady(); }
+    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') shutdown(1006, false);
+  });
+  roomCh.subscribe((status) => {
+    if (closed || room !== roomCh) return; // suljettu tarkoituksella isännän vastattua
+    if (status === 'SUBSCRIBED') { roomReady = true; bothReady(); }
+    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') shutdown(1006, false);
   });
 
   return socket;

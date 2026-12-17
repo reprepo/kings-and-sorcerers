@@ -112,8 +112,8 @@ export class SketchMode extends Editor {
   private markAt(sx: number, sy: number): Mark | null {
     const r = this.host.renderer, a = r.tileToScreen({ x: 0, y: 0 }), b = r.tileToScreen({ x: 1, y: 0 });
     return pickNearest([...this.chart.marks.values()].map((m) => {
-      const p = r.tileToScreen(m);
-      return { ...m, sx: p.x, sy: p.y - r.bodyOffset(m.kind, true), tall: r.bodyReach(m.kind) };
+      const p = r.tileToScreen(m), f = m.faction ?? this.view.enemyFaction;
+      return { ...m, sx: p.x, sy: p.y - r.bodyOffset(m.kind, f, true), tall: r.bodyReach(m.kind, f) };
     }), sx, sy, Math.max(14, (b.x - a.x) * 0.75));
   }
   private mapSize(): number { return mapSizeOf(this.chart.terrain) || MAP_SIZE; }

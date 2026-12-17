@@ -95,10 +95,11 @@ describe('katapultti ja jätti', () => {
     let shot = 0;
     a.until(() => a.w.shots.length > 0);
     shot = a.w.tick;
-    expect(a.view().hits.length + a.w.hits.length).toBeGreaterThan(0);
-    expect(a.w.hits[0]).toMatchObject({ kind: 'stone', splash: 1.3 });
+    expect(a.w.shots).toMatchObject([{ x: 40.5, y: 40.5, to: { x: 48.5, y: 40.5 } }]);
+    expect(a.w.hits).toEqual([]);
     expect(lost(still)).toBe(0);
     a.until(() => a.w.shots.length === 0);
+    expect(a.w.hits[0]).toMatchObject({ kind: 'stone', splash: 1.3 });
     expect((a.w.tick - shot) / TPS).toBeCloseTo(0.8, 1);
     expect(lost(still)).toBeGreaterThan(20);
     expect(lost(beside)).toBeCloseTo(lost(still), 6);

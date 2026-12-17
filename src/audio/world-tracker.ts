@@ -68,6 +68,7 @@ export class WorldAudioTracker {
   private prevEnemies = new Map<number, PrevEnemy>();
   private prevBuildings = new Map<number, PrevBuilding>();
   private prevEnemyBuildings = new Map<number, PrevBuilding>();
+  private prevShots = new Set<number>(); // jo kuullut ammukset
   private prevUpgrades = { weapons: 0, armor: 0 };
   private prevIsNight: boolean | null = null;
   private prevThawWarning = false;
@@ -85,6 +86,7 @@ export class WorldAudioTracker {
     this.prevEnemies.clear();
     this.prevBuildings.clear();
     this.prevEnemyBuildings.clear();
+    this.prevShots.clear();
     this.prevUpgrades = { weapons: 0, armor: 0 };
     this.prevIsNight = null;
     this.prevThawWarning = false;
@@ -107,6 +109,7 @@ export class WorldAudioTracker {
     const stepped = view.tick > this.prevTick;
     if (stepped) {
       this.checkHits(view, cam);
+      this.checkShots(view, cam);
       this.checkIceBreaks(view, cam);
       this.checkClimate(view);
       this.checkUnits(view, cam);
@@ -131,6 +134,15 @@ export class WorldAudioTracker {
       const pos = h.kind === 'arrow' ? { x: (h.from.x + h.to.x) / 2, y: (h.from.y + h.to.y) / 2 } : h.to;
       this.sink.playWorld(HIT_SFX[h.kind], pos, cam);
     }
+  }
+
+  /** Tykki jysähtää jo laukaistessa. Räjähdys kuuluu vasta osumasta (checkHits). */
+  private checkShots(view: GameView, cam: CameraView): void {
+    const shots = view.shots ?? [];
+    for (const s of shots) {
+      if (s.kind === 'cannon' && s.from && !this.prevShots.has(s.id) && Math.hypot(s.x - s.from.x, s.y - s.from.y) <= 3) this.sink.playWorld('cannon', s.from, cam, { gain: 0.6 });
+    }
+    this.prevShots = new Set(shots.map((s) => s.id));
   }
 
   private checkIceBreaks(view: GameView, cam: CameraView): void {

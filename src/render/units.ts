@@ -1,12 +1,13 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { isMachine, SPELLS } from '../sim/data';
-import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type UnitKind, type Vec } from '../sim/types';
 import { unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
 import type { LightField } from './light';
 import { hash } from './pen';
+import { SWINGS } from './troops';
 
 const MIN_PX = 25;          // yksikön pienin leveys ruudulla, kun kartta on kaukana
 const LUNGE_MS = 230;
@@ -20,6 +21,9 @@ const TOP: Record<UnitKind, number> = {
   cavalry: 2.4, catapult: 2.05, giant: 2.95, flyingWagon: 3.4, spy: 1.45, mole: 1.95,
   sorcerer: 2.15, decoy: 1.55,
 };
+/** Bruten katapultti on korkea linko, Noblen matala. */
+const isSling = (kind: UnitKind, faction: Faction): boolean => kind === 'catapult' && faction === 'brute';
+const topOf = (kind: UnitKind, faction: Faction): number => (isSling(kind, faction) ? 2.55 : TOP[kind]);
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
 const DARK = 0x35175c; // hallinnan violetti
@@ -30,9 +34,21 @@ const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
   catapult: { ms: 45, hop: 0.03, sway: 0.012 }, mole: { ms: 34, hop: 0.03, sway: 0.01 }, flyingWagon: { ms: 420, hop: 0.1, sway: 0.03 },
 };
 /** Hahmon keskikohta ruutuina paikan yläpuolella: tähän hiirellä osutaan. */
-export const bodyHeight = (kind: UnitKind, mark = false): number => TOP[kind] * 0.45 + (mark ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // merkintä on maassa
+export const bodyHeight = (kind: UnitKind, faction: Faction, mark = false): number => topOf(kind, faction) * 0.45 + (mark ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // merkintä on maassa
 /** Paljonko korkean hahmon osuma-alue jatkuu keskikohdasta ylös ja alas ruutuina. */
-export const bodyReach = (kind: UnitKind): number => Math.max(0, TOP[kind] * 0.5 - 0.95);
+export const bodyReach = (kind: UnitKind, faction: Faction): number => Math.max(0, topOf(kind, faction) * 0.5 - 0.95);
+
+/** Lingon heitto millisekunteina: varsi singahtaa ylös, jää hetkeksi keinumaan ja vinssataan takaisin alas. */
+const SWING_UP = 120, SWING_REST = 330, SWING_BACK = 1500, SLING_TIP = 2.75;
+/** Varren asento, kun laukaisusta on kulunut ms. null = varsi on alhaalla ja kivi lingossa. */
+export function swingPose(ms: number): number | null {
+  const last = SWINGS - 1;
+  if (ms < 0 || ms >= SWING_UP + SWING_REST + SWING_BACK) return null;
+  if (ms < SWING_UP) return Math.min(last, 1 + Math.floor((ms / SWING_UP) ** 1.4 * last));
+  const rest = ms - SWING_UP;
+  if (rest < SWING_REST) return rest > 90 && rest < 200 ? last - 1 : last;
+  return Math.max(0, last - 1 - Math.floor(((rest - SWING_REST) / SWING_BACK) * last));
+}
 
 // Otteen ja olan paikat ruutuina jaloista, katse oikealle. Samat kohdat kuin piirroksessa.
 const HAND = { x: 0.29, y: -0.46 }, KING_HAND = { x: 0.72, y: -0.72 };
@@ -64,6 +80,7 @@ export class Figure {
   private mimic: { box: Container; pic: Sprite; name: string } | null = null; // miltä valejoukko näyttää
   burrowed = false;
   lift = 0;                             // lentokorkeus ruutuina
+  sling = false;                        // Bruten linko, jonka varsi heilahtaa laukaisussa
   private badgeName = '';
   private bodyName = '';
   private face = 1;
@@ -97,14 +114,16 @@ export class Figure {
     const work = o.work ?? null, under = !!o.burrowed, gait = GAIT[o.kind] ?? WALK;
     this.burrowed = under;
     this.lift = o.look === 'mark' ? 0 : ALTITUDE[o.kind] ?? 0;
-    const name: ArtName = under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
+    const live = o.look === 'own' || o.look === 'enemy';
+    this.sling = isSling(o.kind, o.faction);
+    const swing = this.sling && live ? swingPose(o.now - this.lunge.born) : null;
+    const name: ArtName = swing !== null ? `unit.catapult.brute.swing.${swing}.${o.look === 'enemy' ? 'enemy' : 'own'}` : under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
       : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}` : unitArt(o.kind, o.faction, o.look);
     if (name !== this.bodyName) {
       this.bodyName = name;
       const p = this.art.get(name);
       this.body.texture = p.texture; this.body.anchor.set(p.ax, p.ay); this.w = p.w;
     }
-    const live = o.look === 'own' || o.look === 'enemy';
     // Kaukaa katsottuna pienet suurennetaan luettaviksi, isot vähemmän.
     const k = Math.max(1, (MIN_PX / (o.tilePx * 1.7)) * Math.min(1, 1.9 / this.w) ** 0.5);
     this.pos = { x: o.x, y: o.y };
@@ -128,7 +147,7 @@ export class Figure {
     const l = (o.now - this.lunge.born) / LUNGE_MS;
     if (l >= 0 && l < 1) {
       const s = Math.sin(l * Math.PI) * 0.34;
-      bx += this.lunge.dx * s; by += this.lunge.dy * s; rot += this.face * Math.sin(l * Math.PI) * 0.2;
+      bx += this.lunge.dx * s; by += this.lunge.dy * s; rot += this.face * Math.sin(l * Math.PI) * (this.sling ? 0.05 : 0.2); // korkea linko ei saa kaatuilla
     }
     if (work) { // kohotus hitaasti, isku nopeasti
       const t = (o.now / SWING_MS[work] + hash(this.id, 6)) % 1;
@@ -166,7 +185,7 @@ export class Figure {
     this.body.alpha = o.hidden ? CLOAK.body : 1;
     if (o.hidden) this.edge(name, bx, by, rot, 1 + squash, o.now);
     if (this.aura) this.aura.visible = !!o.hidden;
-    if (o.grip != null) this.hold(o.grip, o.kind, o.now);
+    if (o.grip != null) this.hold(o.grip, topOf(o.kind, o.faction), o.now);
     if (this.grip) this.grip.ring.visible = this.grip.mark.visible = this.grip.arc.visible = o.grip != null;
 
     this.shadow.visible = (live || this.lift > 0) && !under;
@@ -181,7 +200,7 @@ export class Figure {
       this.ring.alpha = o.selected ? 1 : o.ally ? 0.7 : o.look === 'mark' ? 0.55 : 0.85;
     }
 
-    const top = (under ? -1.05 : -TOP[o.kind]) - this.lift - 0.06;
+    const top = (under ? -1.05 : -topOf(o.kind, o.faction)) - this.lift - 0.06;
     const hp = o.hp ?? 1, bar = hp > 0 && (hp < 0.999 || !!o.selected);
     this.hpBack.visible = this.hpFill.visible = bar && o.look !== 'mark';
     if (bar) {
@@ -222,9 +241,9 @@ export class Figure {
   }
 
   /** Vihollisen yksikkö pelaajan hallinnassa: violetti kehä maassa ja merkki, jota kiertävä kaari lyhenee ajan mukana. */
-  private hold(part: number, kind: UnitKind, now: number): void {
+  private hold(part: number, top: number, now: number): void {
     const g = this.grip ??= { ring: this.root.addChildAt(sprite(this.art, 'ring.thrall'), 1), mark: this.root.addChild(sprite(this.art, 'badge.mind', 0.86)), arc: this.root.addChild(new Graphics()), key: -1 };
-    const r = this.art.get('ring.thrall'), x = -Math.min(0.85, this.w * 0.4) * U, y = (-TOP[kind] - this.lift + 0.12) * U;
+    const r = this.art.get('ring.thrall'), x = -Math.min(0.85, this.w * 0.4) * U, y = (-top - this.lift + 0.12) * U;
     g.ring.scale.set(((r.w * U * Math.max(1, this.w * 0.56)) / r.texture.width) * (1 + 0.03 * Math.sin(now / 260)));
     g.ring.alpha = 0.86 + 0.14 * Math.sin(now / 260);
     g.mark.position.set(x, y); g.mark.rotation = -now / 900; g.arc.position.set(x, y);
@@ -412,7 +431,9 @@ export class UnitLayer {
     if (view.tick !== this.hitTick) {
       this.hitTick = view.tick;
       for (const h of view.hits) this.hit(h, now);
+      for (const s of view.shots ?? []) if (!this.effects.knows(s.id)) this.fired(s, now);
     }
+    this.effects.fly(view.shots ?? [], alpha);
     this.effects.frame(now, inView);
   }
 
@@ -426,6 +447,7 @@ export class UnitLayer {
       if (this.seen(f, u, inView)) f.set({ kind: u.kind, faction: u.faction ?? factions[u.team === 0 ? 0 : 1], look: u.team === 0 ? 'own' : 'enemy', color: u.color, x: u.x, y: u.y, dx: 0, dy: 0, alpha: 1, now, tilePx });
     });
     for (const [key, f] of this.figures) if (!keep.has(key)) { f.root.destroy({ children: true }); this.figures.delete(key); }
+    this.effects.fly([], 1);
     this.effects.frame(now, inView);
   }
 
@@ -439,23 +461,36 @@ export class UnitLayer {
     return best;
   }
 
+  /** Uusi ammus: jos laukaisu näkyi, ampuja nytkähtää ja ammus lähtee tornin huipulta, sauvasta tai koneesta. */
+  private fired(s: ShotView, now: number): void {
+    if (!s.from || Math.hypot(s.x - s.from.x, s.y - s.from.y) > 3) { this.effects.track(s, null, now); return; } // ilmestyi valoon kesken lennon
+    const dx = Math.cos(s.angle), dy = Math.sin(s.angle);
+    const tower = s.kind === 'cannon' ? this.towerTop(s.from, { x: s.from.x + dx, y: s.from.y + dy }) : null, who = tower ? null : this.nearest(s.from);
+    if (who) {
+      const push = s.kind === 'bomb' ? 0 : s.kind === 'fireball' ? 0.35 : -0.3;
+      who.faceTo(dx); who.lunge = { born: now, dx: push * dx, dy: push * dy };
+    }
+    const high = who?.sling ? { x: s.from.x, y: s.from.y - SLING_TIP } : tower; // linko irrottaa kiven varren ollessa pystyssä
+    this.effects.track(s, s.kind === 'fireball' ? { x: s.from.x + Math.sign(dx || 1) * 0.4, y: s.from.y - 1.2 } : high ?? { x: s.from.x, y: s.from.y - s.pz }, now);
+  }
+
   private hit(h: HitView, now: number): void {
     const dx = h.to.x - h.from.x, dy = h.to.y - h.from.y, len = Math.hypot(dx, dy) || 1;
-    const cast = h.kind === 'magic' || h.kind === 'heal' || h.kind === 'fireball';
-    const tower = h.kind === 'melee' || cast ? null : this.towerTop(h.from, h.to), who = tower ? null : this.nearest(h.from);
+    const cast = h.kind === 'magic' || h.kind === 'heal', flown = h.z !== undefined; // lentäneen ammuksen ampuja nytkähti jo laukaisussa
+    const tower = h.kind === 'melee' || cast || flown ? null : this.towerTop(h.from, h.to), who = tower || flown ? null : this.nearest(h.from);
     if (who) {
       const push = h.kind === 'melee' ? 1 : h.kind === 'bomb' ? 0 : cast ? 0.35 : -0.3; // lyöjä syöksyy, ampuja nytkähtää taakse
       who.faceTo(dx); who.lunge = { born: now, dx: push * dx / len, dy: push * dy / len };
     }
     const staff = { x: h.from.x + Math.sign(dx || 1) * 0.4, y: h.from.y - 1.2 };
-    if (h.kind === 'magic' || h.kind === 'heal') { // sauvan päästä kohteeseen, kohde ei vahingoitu
+    if (cast) { // sauvan päästä kohteeseen, kohde ei vahingoitu
       const at = this.nearest(h.to);
       this.effects.add(h, staff, BODY + (at?.lift ?? 0), now);
       return;
     }
     // Rakennuksen ruutuihin osunut isku kuuluu rakennukselle, vaikka vieressä seisoisi joku.
     const near = this.nearest(h.to), whom = near && near !== who ? near : null;
-    const from = h.kind === 'fireball' ? staff : tower ?? { x: h.from.x, y: h.from.y - BODY - (who?.lift ?? 0) - (h.kind === 'stone' ? 1 : 0) };
+    const from = tower ?? { x: h.from.x, y: h.from.y - BODY - (who?.lift ?? 0) };
     const land = this.effects.add(h, from, BODY * 0.9 + (h.splash > 0 ? 0 : whom?.lift ?? 0), now);
     if (h.kind === 'stone' && h.splash > 0) this.onTreeHit(h.to, h.splash, land);
     if (this.onBuildingHit(h.to, land, true)) return;

@@ -5,7 +5,7 @@ import {
   advance, allSoldiers, applySelection, buildCommand, canHit, formatTime, idleUnits, isSoldier, KIND_ORDER, nearestLeader, nextBurrow, nextFight, nextIdle, nextLeader,
   nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, randomSeed, routeMisses, summarize, type Requested,
 } from '../src/ui/logic';
-import { bodyHeight, bodyReach } from '../src/render/units';
+import { bodyHeight, bodyReach, swingPose } from '../src/render/units';
 import { KIND_NAMES, leaderFrom } from '../src/ui/names';
 import { DEFAULT_MUSIC_VOLUME, DEFAULT_SFX_VOLUME, parseSettings } from '../src/ui/settings';
 
@@ -78,9 +78,22 @@ describe('valinta', () => {
     setLang(DEFAULT_LANG);
   });
   it('flying wagonin osumakohta on ilmassa, mutta kartan merkinnän maassa', () => {
-    expect(bodyHeight('flyingWagon')).toBeGreaterThan(2.5);
-    expect(bodyHeight('flyingWagon', true)).toBeLessThan(1.5);
-    expect(bodyReach('giant')).toBeGreaterThan(bodyReach('worker'));
+    expect(bodyHeight('flyingWagon', 'brute')).toBeGreaterThan(2.5);
+    expect(bodyHeight('flyingWagon', 'brute', true)).toBeLessThan(1.5);
+    expect(bodyReach('giant', 'brute')).toBeGreaterThan(bodyReach('worker', 'brute'));
+  });
+  it('Bruten korkeaan linkoon osuu ylempää kuin Noblen katapulttiin', () => {
+    expect(bodyHeight('catapult', 'brute')).toBeGreaterThan(bodyHeight('catapult', 'noble'));
+    expect(bodyReach('catapult', 'brute')).toBeGreaterThan(bodyReach('catapult', 'noble'));
+  });
+  it('lingon varsi nousee laukaisussa, laskeutuu takaisin ja on lopuksi ladattu', () => {
+    const top = 7, at = (ms: number): number | null => swingPose(ms);
+    expect(at(-1)).toBeNull();
+    expect(at(0)).not.toBeNull();
+    expect([130, 200, 400].map(at)).toContain(top);
+    const back = [500, 800, 1100, 1400, 1700].map((ms) => at(ms) ?? -1);
+    expect([...back].sort((a, b) => b - a)).toEqual(back);
+    expect(at(2500)).toBeNull();
   });
   it('Shift lisää, ja poistaa vasta kun kaikki osutut olivat valittuina', () => {
     const cur = new Set([1, 2]);

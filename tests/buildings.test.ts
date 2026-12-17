@@ -207,9 +207,12 @@ describe('tornit', () => {
     const dmgCenter = 1000 - center.hp, dmgMid = 1000 - mid.hp, dmgEdge = 1000 - edge.hp, dmgOwn = 1000 - own.hp;
     expect(dmgCenter).toBeGreaterThanOrEqual(30);
     expect(dmgCenter).toBeLessThanOrEqual(40);
-    expect(dmgMid / dmgCenter).toBeCloseTo(0.875, 5);
-    expect(dmgEdge / dmgCenter).toBeCloseTo(0.75, 5);
-    expect(dmgOwn / dmgCenter).toBeCloseTo(0.875, 5);
+    // Kuula osuu keskimmäiseen. Muut ovat voineet työntyä hieman lennon aikana, joten osuus lasketaan osumahetken paikoista.
+    const share = (u: Unit): number => 1 - 0.25 * (Math.hypot(u.x - center.x, u.y - center.y) / 2);
+    expect(share(edge)).toBeLessThan(0.8);
+    expect(dmgMid / dmgCenter).toBeCloseTo(share(mid), 5);
+    expect(dmgEdge / dmgCenter).toBeCloseTo(share(edge), 5);
+    expect(dmgOwn / dmgCenter).toBeCloseTo(share(own), 5);
     expect(out.hp).toBe(1000);
     expect(ownWall.hp).toBeLessThan(ownWall.maxHp);
     expect(tower.hp).toBe(tower.maxHp);
@@ -218,7 +221,7 @@ describe('tornit', () => {
     const hugger = a.put(1, 'archer', 42.5, 41.0);
     hugger.stance = 'dontAttack'; hugger.hp = 1000;
     tower.cool = 0; tower.target = hugger.id;
-    a.run(2);
+    a.run(4);
     expect(hugger.hp).toBeLessThan(1000);
     expect(tower.hp).toBe(tower.maxHp);
   });

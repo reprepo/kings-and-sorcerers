@@ -2,7 +2,7 @@
 import { Container, WebGLRenderer } from 'pixi.js';
 import type { CameraView } from '../audio/spatial';
 import { BUILDINGS } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type Chart, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type Chart, type Faction, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { loadArt, type Art } from './art';
 import { BuildingLayer } from './buildings';
 import { ClimateLayer, nightTint } from './climate';
@@ -196,9 +196,9 @@ export class Renderer {
     return { x: this.size.w / 2 + (p.x - c.x) * c.zoom, y: this.size.h / 2 + (p.y - c.y) * c.zoom };
   }
   /** Montako pikseliä yksikön kuvan keskikohta on sen paikan yläpuolella. Lentävä vaunu on selvästi korkeammalla. */
-  bodyOffset(kind: UnitKind, mark = false): number { return bodyHeight(kind, mark) * this.unitZoom; }
+  bodyOffset(kind: UnitKind, faction: Faction, mark = false): number { return bodyHeight(kind, faction, mark) * this.unitZoom; }
   /** Montako pikseliä osuma-alue jatkuu ylös ja alas, jotta myös jätin jalat ja vaunun pallo kelpaavat. */
-  bodyReach(kind: UnitKind): number { return bodyReach(kind) * this.unitZoom; }
+  bodyReach(kind: UnitKind, faction: Faction): number { return bodyReach(kind, faction) * this.unitZoom; }
   private get unitZoom(): number { return Math.max(this.cam.zoom, 25 / 1.7); }
   /** Siirtää kameraa: positiivinen dx näyttää lisää oikealta. */
   panBy(dxPx: number, dyPx: number): void {

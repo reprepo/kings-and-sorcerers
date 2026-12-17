@@ -1,7 +1,6 @@
 // Ammukset, osumat ja räjähdykset. Kaikki piirretään joka kuvassa leimoina: mitään ei jää siivottavaksi.
 import { Container } from 'pixi.js';
-import { FIREBALL } from '../sim/data';
-import type { HitView, Vec } from '../sim/types';
+import type { HitView, ShotView, Vec } from '../sim/types';
 import { BLASTS, FIREBALLS, type Art, type ArtName } from './art';
 import { hash } from './pen';
 import { Stamps } from './stamps';
@@ -9,10 +8,16 @@ import { Stamps } from './stamps';
 export const BODY = 0.42;           // vartalon korkeus maasta ruutuina
 const SCORCH_MS = 9000, MAX = 220;
 /** Lentonopeus ruutuina sekunnissa, kaaren korkeus suhteessa matkaan ja kuvan koko. */
-const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, cannon: { speed: 19, arc: 0.07, top: 0.7 }, stone: { speed: 10, arc: 0.36, top: 3.6 }, bomb: { speed: 0, arc: 0, top: 0 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, heal: { speed: 24, arc: 0.12, top: 0.55 }, fireball: { speed: FIREBALL.speed, arc: 0, top: 0 } } as const;
+const FLIGHT = { arrow: { speed: 17, arc: 0.2, top: 1.3 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, heal: { speed: 24, arc: 0.12, top: 0.55 } } as const;
+const LAST_LEG_MS = 50; // osuva ammus lentää viimeisen askeleensa loppuun tässä ajassa
 const FLASH_MS = 420, HEAL_MS = 680, FLARE_MS = 190, PINK = 0xd9b0ff, EMBER = 0xffc65c, EMERALD = 0x4ee68a, HEAL_GOLD = 0xfff0a0;
 
-interface Shot { kind: Exclude<HitView['kind'], 'melee'>; from: Vec; to: Vec; born: number; ms: number }
+/** Nuoli tai loitsu, joka lentää vain kuvassa. Räjähtävät ammukset lentävät simulaatiossa (ShotView). */
+interface Shot { kind: 'arrow' | 'magic' | 'heal'; from: Vec; to: Vec; born: number; ms: number }
+/** Osuneen ammuksen viimeinen askel: se ei ole enää näkymässä, mutta räjähdys on vasta askeleen lopussa. */
+interface LastLeg { kind: ShotView['kind']; from: Vec; to: Vec; z: number; born: number; seed: number }
+/** seen = paikka, jossa ammus tuli näkyviin (vana ei ulotu sen taakse), shift = kuvan lähtöpaikka simulaation lähtöpaikkaan nähden. */
+interface Flight { seen: Vec; shift: Vec | null; seed: number }
 interface Boom { at: Vec; born: number; ms: number; splash: number; fire: number; seed: number; air: boolean }
 
 export class Effects {
@@ -21,6 +26,10 @@ export class Effects {
   private low: Stamps;
   private high: Stamps;
   private shots: Shot[] = [];
+  private legs: LastLeg[] = [];
+  private flying: readonly ShotView[] = [];
+  private flights = new Map<number, Flight>();
+  private alpha = 1;
   private booms: Boom[] = [];
   private flashes: { at: Vec; angle: number; born: number }[] = [];
   private flares: { at: Vec; angle: number; born: number; seed: number }[] = []; // tulipallon laukaisuleimahdus
@@ -29,18 +38,19 @@ export class Effects {
   private seed = 0;
 
   constructor(art: Art) { this.low = new Stamps(art, this.under); this.high = new Stamps(art, this.over); }
-  reset(): void { this.shots = []; this.booms = []; this.flashes = []; this.flares = []; this.glints = []; this.heals = []; }
+  reset(): void { this.shots = []; this.legs = []; this.flying = []; this.flights.clear(); this.booms = []; this.flashes = []; this.flares = []; this.glints = []; this.heals = []; }
 
   /** Lisää osuman. lift ja aim ovat lähtö- ja osumakohdan korkeudet maasta. Palauttaa hetken, jolloin isku osuu. */
   add(h: HitView, from: Vec, aim: number, now: number): number {
-    const to = { x: h.to.x, y: h.to.y - aim }, rise = h.kind === 'bomb' && h.from.x === h.to.x && h.from.y === h.to.y; // pintaan nouseva M.O.L.E räjäyttää maan heti
+    const to = { x: h.to.x, y: h.to.y - aim }, rise = h.kind === 'bomb' && h.z === undefined; // pintaan nouseva M.O.L.E räjäyttää maan heti
     let land = now + (rise ? 0 : 90);
-    if (h.kind !== 'melee' && !rise) {
+    if (h.z !== undefined) {
+      land = now + LAST_LEG_MS;
+      if (this.legs.length < MAX) this.legs.push({ kind: h.kind as ShotView['kind'], from: h.from, to: h.to, z: h.z, born: now, seed: this.seed++ });
+    } else if (h.kind === 'arrow' || h.kind === 'magic' || h.kind === 'heal') {
       const f = FLIGHT[h.kind], len = Math.hypot(to.x - from.x, to.y - from.y);
-      const ms = h.kind === 'bomb' ? 520 : h.kind === 'magic' || h.kind === 'heal' ? Math.max(140, Math.min(280, (len / f.speed) * 1000)) : h.kind === 'fireball' ? Math.max(70, (len / f.speed) * 1000) : Math.max(h.kind === 'stone' ? 380 : 120, (len / f.speed) * 1000);
+      const ms = h.kind === 'arrow' ? Math.max(120, (len / f.speed) * 1000) : Math.max(140, Math.min(280, (len / f.speed) * 1000));
       if (this.shots.length < MAX) this.shots.push({ kind: h.kind, from, to, born: now, ms });
-      if (h.kind === 'cannon') this.flashes.push({ at: from, angle: Math.atan2(to.y - from.y, to.x - from.x), born: now });
-      if (h.kind === 'fireball') this.flares.push({ at: from, angle: Math.atan2(to.y - from.y, to.x - from.x), born: now, seed: this.seed++ });
       land = now + ms;
     }
     if (h.kind === 'magic') { if (this.glints.length < MAX) this.glints.push({ at: to, born: land, seed: this.seed++ }); return land; }
@@ -78,6 +88,12 @@ export class Effects {
       }
     }
     for (const s of this.shots) this.shot(s, now);
+    for (const s of this.flying) if (inView(s.x, s.y)) this.flight(s, now);
+    this.legs = this.legs.filter((l) => now < l.born + LAST_LEG_MS);
+    for (const l of this.legs) {
+      const t = (now - l.born) / LAST_LEG_MS, g = { x: l.from.x + (l.to.x - l.from.x) * t, y: l.from.y + (l.to.y - l.from.y) * t };
+      this.missile(l.kind, { x: g.x, y: g.y - l.z + (l.z - Math.min(l.z, BODY)) * t }, g, Math.atan2(l.to.y - l.from.y, l.to.x - l.from.x), 0, 1, l.seed, now);
+    }
     this.glints = this.glints.filter((g) => now < g.born + FLASH_MS);
     for (const g of this.glints) if (now >= g.born && inView(g.at.x, g.at.y)) this.glint(g.at, (now - g.born) / FLASH_MS, g.seed);
     this.heals = this.heals.filter((g) => now < g.born + HEAL_MS);
@@ -118,12 +134,6 @@ export class Effects {
 
   private shot(s: Shot, now: number): void {
     const t = Math.max(0, (now - s.born) / s.ms), st = this.high;
-    if (s.kind === 'bomb') { // putoaa kiihtyen
-      const q = t * t;
-      st.put('shadow', s.to.x, s.to.y, 0.4 + 0.5 * q, 0.35 + 0.5 * q);
-      st.put('shot.bomb', s.from.x + (s.to.x - s.from.x) * t, s.from.y + (s.to.y - s.from.y) * q, 1, 1, 0.5 * Math.sin(t * 5));
-      return;
-    }
     const f = FLIGHT[s.kind], arc = Math.min(f.top, Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) * f.arc);
     const at = (q: number): Vec => ({ x: s.from.x + (s.to.x - s.from.x) * q, y: s.from.y + (s.to.y - s.from.y) * q - arc * 4 * q * (1 - q) });
     const p = at(t);
@@ -146,31 +156,63 @@ export class Effects {
       }
       return;
     }
-    if (s.kind === 'fireball') {
-      const angle = Math.atan2(s.to.y - s.from.y, s.to.x - s.from.x), frame = Math.floor((now - s.born) / 38) % FIREBALLS;
-      const nx = -Math.sin(angle), ny = Math.cos(angle);
-      // Tulipallo valaisee maan altaan lentäessään
-      this.low.put('glow.white', p.x, p.y + 0.55, 2.2, 0.34, 0, 0xff7a1a, 'add');
-      // Savu- ja hehkuvana suoraan ammuksen takana
-      for (let i = 6; i >= 1; i--) {
-        const qt = t - i * 0.055;
-        if (qt <= 0) continue;
-        const q = at(qt), spread = (hash(i, s.born | 0) - 0.5) * (0.14 + i * 0.03), k = 1 - i / 7;
-        if (i >= 3) st.put('smoke', q.x + nx * spread, q.y + ny * spread - (i - 2) * 0.04, 0.32 + i * 0.06, 0.34 * k, i + t * 3);
-        st.put('glow.white', q.x + nx * spread * 0.5, q.y + ny * spread * 0.5, 0.95 * k + 0.25, 0.65 * k, 0, i <= 2 ? 0xffb838 : i <= 4 ? 0xf55e12 : 0xb82406, 'add');
-        if (i % 2 === 1) st.put('spark', q.x + nx * spread * 1.6, q.y + ny * spread * 1.6, 0.6 * k + 0.15, 0.9 * k, angle + i, EMBER, 'add');
-      }
-      st.put(`shot.fireball.${frame}`, p.x, p.y, 1, 1, angle);
-      st.put('glow.white', p.x, p.y, 1.35 + 0.12 * Math.sin(now * 0.05), 0.55, 0, 0xffaa30, 'add');
+  }
+
+  /** Näkymän ammukset tälle kuvalle. */
+  fly(shots: readonly ShotView[], alpha: number): void {
+    this.flying = shots; this.alpha = alpha;
+    if (this.flights.size > 0) { const ids = new Set(shots.map((s) => s.id)); for (const id of this.flights.keys()) if (!ids.has(id)) this.flights.delete(id); }
+  }
+  knows(id: number): boolean { return this.flights.has(id); }
+  /** Uusi ammus tuli näkyviin. muzzle = piipun suu tai sauvan pää, jos laukaisu näkyi. */
+  track(s: ShotView, muzzle: Vec | null, now: number): void {
+    this.flights.set(s.id, { seen: { x: s.px, y: s.py }, shift: muzzle && s.from ? { x: muzzle.x - s.from.x, y: muzzle.y - (s.from.y - s.pz) } : null, seed: this.seed++ });
+    if (muzzle && s.kind === 'cannon') this.flashes.push({ at: muzzle, angle: s.angle, born: now });
+    if (muzzle && s.kind === 'fireball') this.flares.push({ at: muzzle, angle: s.angle, born: now, seed: this.seed++ });
+  }
+
+  private flight(s: ShotView, now: number): void {
+    const f = this.flights.get(s.id), a = this.alpha, z = s.pz + (s.z - s.pz) * a;
+    const x = s.px + (s.x - s.px) * a, y = s.py + (s.y - s.py) * a;
+    // Kuva lähtee piipun suusta ja liukuu parissa ruudussa simulaation radalle.
+    const k = f?.shift && s.from ? Math.max(0, 1 - Math.hypot(x - s.from.x, y - s.from.y) / 2) : 0, shift = f?.shift ?? { x: 0, y: 0 };
+    const step = Math.hypot(s.x - s.px, s.y - s.py);
+    this.missile(s.kind, { x: x + shift.x * k, y: y - z + shift.y * k }, { x, y }, s.angle, step > 0 ? (s.z - s.pz) / step : 0, f ? Math.hypot(x - f.seen.x, y - f.seen.y) : 0, f?.seed ?? 0, now);
+  }
+
+  /** Räjähtävä ammus kohdassa p. ground = paikka maassa sen alla, climb = nousu ruutua kohti, trail = vanan enimmäispituus ruutuina. */
+  private missile(kind: ShotView['kind'], p: Vec, ground: Vec, angle: number, climb: number, trail: number, seed: number, now: number): void {
+    const st = this.high, high = Math.max(0, ground.y - p.y), dx = Math.cos(angle), dy = Math.sin(angle) - climb;
+    const back = (d: number): Vec => ({ x: p.x - dx * d, y: p.y - dy * d });
+    if (kind === 'bomb') {
+      const near = Math.max(0, 1 - high / 1.9);
+      st.put('shadow', ground.x, ground.y, 0.4 + 0.5 * near, 0.35 + 0.5 * near);
+      st.put('shot.bomb', p.x, p.y, 1, 1, 0.5 * Math.sin(now * 0.0096 + seed));
       return;
     }
-    if (s.kind === 'stone') {
-      st.put('shadow', p.x, s.from.y + (s.to.y - s.from.y) * t + BODY + 0.2, 0.7, 0.6);
-      st.put('shot.stone', p.x, p.y, 1 + 0.35 * Math.sin(t * Math.PI), 1, t * 7);
+    if (kind === 'stone') {
+      st.put('shadow', ground.x, ground.y + 0.2, 0.7, 0.6);
+      st.put('shot.stone', p.x, p.y, 1 + 0.35 * Math.min(1, high / 3.6), 1, now * 0.009 + seed);
       return;
     }
-    for (let i = 3; i > 0; i--) { const q = at(Math.max(0, t - i * 0.05)); st.put('dust', q.x, q.y, 0.28 + i * 0.05, 0.5 - i * 0.12, i); }
-    st.put('shot.cannon', p.x, p.y, 0.85);
+    if (kind === 'cannon') {
+      for (let i = 3; i > 0; i--) if (i * 0.3 <= trail) { const q = back(i * 0.3); st.put('dust', q.x, q.y, 0.28 + i * 0.05, 0.5 - i * 0.12, i); }
+      st.put('shot.cannon', p.x, p.y, 0.85);
+      return;
+    }
+    const turn = Math.atan2(dy, dx), nx = -Math.sin(turn), ny = Math.cos(turn);
+    // Tulipallo valaisee maan altaan lentäessään
+    this.low.put('glow.white', ground.x, ground.y, 2.2, 0.34, 0, 0xff7a1a, 'add');
+    // Savu- ja hehkuvana suoraan ammuksen takana
+    for (let i = 6; i >= 1; i--) {
+      if (i * 0.36 > trail) continue;
+      const q = back(i * 0.36), spread = (hash(i, seed) - 0.5) * (0.14 + i * 0.03), k = 1 - i / 7;
+      if (i >= 3) st.put('smoke', q.x + nx * spread, q.y + ny * spread - (i - 2) * 0.04, 0.32 + i * 0.06, 0.34 * k, i + now * 0.008);
+      st.put('glow.white', q.x + nx * spread * 0.5, q.y + ny * spread * 0.5, 0.95 * k + 0.25, 0.65 * k, 0, i <= 2 ? 0xffb838 : i <= 4 ? 0xf55e12 : 0xb82406, 'add');
+      if (i % 2 === 1) st.put('spark', q.x + nx * spread * 1.6, q.y + ny * spread * 1.6, 0.6 * k + 0.15, 0.9 * k, turn + i, EMBER, 'add');
+    }
+    st.put(`shot.fireball.${Math.floor(now / 38) % FIREBALLS}`, p.x, p.y, 1, 1, turn);
+    st.put('glow.white', p.x, p.y, 1.35 + 0.12 * Math.sin(now * 0.05), 0.55, 0, 0xffaa30, 'add');
   }
 
   /** Räjähdys, jonka koko on splash ruutua: leimahdus, kokkareet, savurengas ja palojälki. */

@@ -17,9 +17,10 @@ import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, wo
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
   type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type IceBreakView, type Job, type LogEntry, type MineMark, type MineView, type PlaceResult,
-  type PlayerId, type QueueStep, type Resources, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
+  type PlayerId, type QueueStep, type Resources, type ShotView, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
+import { hitView, shotView } from './shots';
 import { STATS, TRAIL_TICKS, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
@@ -98,6 +99,7 @@ export interface Belief {
   iceBreaks: IceBreakView[]; // tällä askeleella valossa rikkoutuneet jäälaatat
   areas: GameView['commandAreas'];
   hits: HitView[];
+  shots: ShotView[];      // valossa lentävät ammukset
   log: LogEntry[];
   nextLogId: number; nextPending: number;
   away: Set<number>;      // scoutit, jotka ovat käyneet poissa viime luovutuksen jälkeen
@@ -112,7 +114,7 @@ export function createBelief(me: PlayerId, chart: Chart): Belief {
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
-    enemies: [], enemyBuildings: [], trails: [], snowMarks: [], iceBreaks: [], areas: [], hits: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
+    enemies: [], enemyBuildings: [], trails: [], snowMarks: [], iceBreaks: [], areas: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9,
   };
 }
@@ -816,6 +818,7 @@ export function freezeBelief(w: World, fallen: Player): void {
   b.allyUnits = [];
   b.allyBuildings = [];
   b.hits = [];
+  b.shots = [];
   b.trails = [];
   b.snowMarks = [];
   b.iceBreaks = [];
@@ -1049,8 +1052,10 @@ function seeEnemies(w: World, b: Belief): void {
     const br = breaks[i]!;
     if (!outside(br.x, br.y, 0) && lit(br)) b.iceBreaks.push({ x: br.x, y: br.y, drowned: br.drowned });
   }
-  // Lyönti näytetään vain, kun sen molemmat päät ovat valossa: muuten nuoli paljastaisi ampujan.
-  b.hits = w.hits.filter((h) => lit(h.from) && lit(h.to) && (!h.seenBy || h.seenBy[team])).map((h) => ({ kind: h.kind, from: vec(h.from), to: vec(h.to), splash: h.splash }));
+  // Lyönti näytetään vain, kun sen molemmat päät ovat valossa: muuten nuoli paljastaisi ampujan. Ammuksen osumassa from ei ole ampuja.
+  b.hits = w.hits.filter((h) => (h.z !== undefined || lit(h.from)) && lit(h.to) && (!h.seenBy || h.seenBy[team])).map(hitView);
+  // Ammus näkyy kuten yksikkö: aina valossa, vaikka se olisi ammuttu pimeästä.
+  b.shots = w.shots.filter(lit).map((s) => shotView(s, lit(s.from)));
 
   if (king.attackedAt === w.tick && w.tick - b.chiefAlarmAt > ALARM_GAP) {
     b.chiefAlarmAt = w.tick;

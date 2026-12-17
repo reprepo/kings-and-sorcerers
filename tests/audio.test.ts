@@ -164,6 +164,15 @@ describe('maailman ääniseuraaja', () => {
     expect(sink.names().filter((n) => n === 'unitDeath')).toHaveLength(2);
   });
 
+  it('tykki jysähtää kerran laukaistessa, mutta pimeästä ammuttu kuula kuuluu vasta osumasta', () => {
+    const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+    const shot = { id: 7, kind: 'cannon' as const, x: 40, y: 40, px: 40, py: 40, z: 1.6, pz: 1.6, angle: 0, from: { x: 40, y: 40 } };
+    tracker.update(makeView({ tick: 1 }), CAM);
+    tracker.update(makeView({ tick: 2, shots: [shot, { ...shot, id: 8, from: null }] }), CAM);
+    tracker.update(makeView({ tick: 3, shots: [{ ...shot, x: 41 }] }), CAM);
+    expect(sink.names()).toEqual(['cannon']);
+  });
+
   it('laukaisee rakentamisen, koulutuksen, päivitykset, loitsut ja kaivautumisen', () => {
     const sink = new SpySink();
     const tracker = new WorldAudioTracker(sink);

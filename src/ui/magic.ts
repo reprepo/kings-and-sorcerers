@@ -23,13 +23,13 @@ export const SPELL_HELP: Record<SpellKind, string> = localizedRecord(
     mindControl: `Takes control of an enemy unit. Scout and messenger cost ${mc.cheapMana} mana (${mc.cheapSeconds} s), others ${mc.mana} mana (${mc.seconds} s).`,
     cloak: `Makes your unit invisible to all enemies. Lasts ${SPELLS.cloak.seconds} s, but attacking reveals it.`,
     heal: `Instantly restores ${HEAL_AMOUNT} HP to a living unit of yours or your ally (range ${SPELLS.heal.range} tiles). Machines, decoys and burrowed units cannot be healed.`,
-    fireball: `Launches a fireball anywhere (range ${SPELLS.fireball.range} tiles). The blast damages all ground units and buildings, including allies.`,
+    fireball: `Launches a fireball anywhere (range ${SPELLS.fireball.range} tiles). It explodes on the first enemy in its way, and the blast damages all ground units and buildings, including allies.`,
   },
   {
     mindControl: `Vihollisen joukko tottelee sinua. Tiedustelija ja viestinviejä ${mc.cheapMana} manaa ja ${mc.cheapSeconds} s, muut ${mc.mana} manaa ja ${mc.seconds} s.`,
     cloak: `Oma joukkosi on näkymätön kaikille vihollisille. Kestää ${SPELLS.cloak.seconds} s, mutta lyönti paljastaa sen.`,
     heal: `Palauttaa heti ${HEAL_AMOUNT} kestopistettä omalle tai liittolaisen elävälle joukolle (${SPELLS.heal.range} ruudun päähän). Koneita, valejoukkoja ja maan alla olevia ei voi parantaa.`,
-    fireball: `Ampuu tulipallon mihin tahansa kohtaan (${SPELLS.fireball.range} ruudun päähän). Räjähdys vahingoittaa kaikkia maajoukkoja ja rakennuksia, myös omia.`,
+    fireball: `Ampuu tulipallon mihin tahansa kohtaan (${SPELLS.fireball.range} ruudun päähän). Se räjähtää ensimmäiseen eteen tulevaan viholliseen, ja räjähdys vahingoittaa kaikkia maajoukkoja ja rakennuksia, myös omia.`,
   },
 );
 

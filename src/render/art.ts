@@ -18,7 +18,7 @@ import type { Ctx } from './pen';
 import { drawFuturisticTech } from './radio';
 import * as s from './structures';
 import * as t from './towers';
-import { drawTroop, type Troop } from './troops';
+import { drawSwing, drawTroop, SWINGS, type Troop } from './troops';
 import * as w from './workshops';
 
 export const TREES = 6, MOUNTAINS = 5, HOUSES = 4, TUFTS = 3, WAVES = 2, DASHES = 3, TRAILS = 3, BLASTS = 2, FIREBALLS = 3;
@@ -44,7 +44,7 @@ export type ArtName =
   | `wall.${number}.${Faction}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${Faction}.${'low' | Side}.${Look}`
   | `unit.${Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}`
   | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}`
-  | `unit.mole.under.${'own' | 'ghost'}`
+  | `unit.mole.under.${'own' | 'ghost'}` | `unit.catapult.brute.swing.${number}.${'own' | 'enemy'}`
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
   // Loitsut: kipinä, välähdys, parannus, hallinnan kehä ja merkki, valejoukon kupla ja valkoinen hohto. icon.* vain paneeliin.
@@ -157,8 +157,10 @@ const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number
   spy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.7 }, mole: { w: 216, h: 168, ax: 98, ay: 148, tiles: 2.7 }, burrowed: { w: 160, h: 104, ax: 80, ay: 70, tiles: 2.1 },
   sorcerer: { w: 140, h: 172, ax: 62, ay: 155, tiles: 2.02, dy: 44 }, decoy: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
 };
+/** Bruten katapultti on korkea linko. Heiton aikana varsi nousee vielä ylemmäs, joten asennoilla on korkeampi laatikko. */
+const SLING = { w: 208, h: 212, ax: 102, ay: 190, tiles: 2.82, dy: 0 }, SLING_UP = 84;
 const isFolk = (k: Troop | Folk): k is Folk => k === 'sorcerer' || k === 'decoy';
-const troop = (name: ArtName, kind: Troop | Folk, faction: Faction, look: UnitLook): void => { const f = TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => (isFolk(kind) ? drawFolk(c, kind, faction, look, f.dy) : drawTroop(c, kind, faction, look, f.dy))); };
+const troop = (name: ArtName, kind: Troop | Folk, faction: Faction, look: UnitLook): void => { const f = kind === 'catapult' && faction === 'brute' ? SLING : TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => (isFolk(kind) ? drawFolk(c, kind, faction, look, f.dy) : drawTroop(c, kind, faction, look, f.dy))); };
 for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) for (const f of FACTIONS) def(`unit.${kind}.${f}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => drawCivic(c, kind, f, look));
   for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
@@ -166,6 +168,7 @@ for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
 }
 for (const look of ['own', 'ghost'] as const) troop(`unit.mole.under.${look}`, 'burrowed', 'noble', look);
+for (const look of SIDES) for (let i = 0; i < SWINGS; i++) def(`unit.catapult.brute.swing.${i}.${look}`, SLING.w, SLING.h + SLING_UP, 1.4, SLING.ax, SLING.ay + SLING_UP * 0.94, SLING.tiles, (c) => drawSwing(c, i, look, SLING_UP));
 const SPECIAL: ReadonlySet<UnitKind> = new Set<UnitKind>(['giant', 'flyingWagon', 'spy', 'mole']);
 /** Yksikön kuva. Kaikilla yhteisillä yksiköillä on oma Brute- ja Noble-mallinsa. */
 export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtName => (SPECIAL.has(kind) ? `unit.${kind as Special}.${look}` : `unit.${kind as Common}.${faction}.${look}`);

@@ -7,6 +7,7 @@ import { editionOf } from './deceit';
 import { idx, T, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
+import { hitView, shotView } from './shots';
 import { alliesOf, dist, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Step, type Trail, type World } from './world';
 
 const allSeenCache = new Map<number, Int32Array>();
@@ -104,7 +105,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     })),
     plannedBuilds: collectPlannedBuilds(w, b),
     routes: b.routes.slice(),
-    log: b.log.slice(), hits: b.hits.slice(),
+    log: b.log.slice(), hits: b.hits.slice(), shots: b.shots.slice(),
     whirlpools: seenWhirlpools(w, b),
     climate: climateViewOf(w),
     snowMarks: b.snowMarks.slice(),
@@ -282,7 +283,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     enemies, enemyBuildings,
     trails: w.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: sideOf(me.team, t) })),
     pending: [], plannedBuilds: [], routes: [], log: [],
-    hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
+    hits: w.hits.map(hitView), shots: w.shots.map((s) => shotView(s, true)),
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
     climate: climateViewOf(w),
     snowMarks: w.climate.snowMarks.slice(),
@@ -348,7 +349,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     enemies, enemyBuildings,
     trails: w.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: sideOf(me.team, t) })),
     pending: [], plannedBuilds: [], routes: [], log: me.belief ? me.belief.log.slice() : [],
-    hits: w.hits.map(({ kind, from, to, splash }) => ({ kind, from, to, splash })),
+    hits: w.hits.map(hitView), shots: w.shots.map((s) => shotView(s, true)),
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
     climate: climateViewOf(w),
     snowMarks: w.climate.snowMarks.slice(),

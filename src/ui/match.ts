@@ -749,12 +749,14 @@ export class Match {
     const a = this.acc;
     return this.view.own.map((u) => {
       const p = this.renderer.tileToScreen(u.live ? { x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a } : u);
-      return { id: u.id, kind: u.kind, thrall: !!u.thrall, busy: !!u.busy, ...this.bodyAt(u.kind, p) };
+      return { id: u.id, kind: u.kind, thrall: !!u.thrall, busy: !!u.busy, ...this.bodyAt(u.kind, this.looksFrom(u), p) };
     });
   }
+  /** Minkä factionin mallilla yksikkö piirretään: hallittu näyttää entiseltä omistajaltaan. */
+  private looksFrom(u: OwnView): Faction { return u.thrall ? u.thrall.faction ?? this.view.enemyFaction : this.view.faction; }
   /** Hahmo piirretään jalat paikan kohdalla, joten osumakohta on vartalon keskellä sen yläpuolella. Flying wagon on korkealla. */
-  private bodyAt(kind: UnitKind, p: Vec, mark = false): { sx: number; sy: number; tall: number } {
-    return { sx: p.x, sy: p.y - this.renderer.bodyOffset(kind, mark), tall: this.renderer.bodyReach(kind) };
+  private bodyAt(kind: UnitKind, faction: Faction, p: Vec, mark = false): { sx: number; sy: number; tall: number } {
+    return { sx: p.x, sy: p.y - this.renderer.bodyOffset(kind, faction, mark), tall: this.renderer.bodyReach(kind, faction) };
   }
   private tilePx(): number {
     const a = this.renderer.tileToScreen({ x: 0, y: 0 }), b = this.renderer.tileToScreen({ x: 1, y: 0 });
@@ -1723,7 +1725,7 @@ export class Match {
     const allies = this.picking?.type === 'cast' && this.picking.spell === 'heal'
       ? this.view.allyUnits.map((u) => {
         const p = this.renderer.tileToScreen({ x: u.px + (u.x - u.px) * this.acc, y: u.py + (u.y - u.py) * this.acc });
-        return { id: u.id, kind: u.kind, ...this.bodyAt(u.kind, p), at: { x: u.x, y: u.y }, side: 'ally' as const, burrowed: u.burrowed, hp: u.hp, maxHp: u.maxHp };
+        return { id: u.id, kind: u.kind, ...this.bodyAt(u.kind, u.faction, p), at: { x: u.x, y: u.y }, side: 'ally' as const, burrowed: u.burrowed, hp: u.hp, maxHp: u.maxHp };
       })
       : [];
     const foes = this.foes().map((f) => ({ ...f, side: 'foe' as const }));
@@ -1805,9 +1807,9 @@ export class Match {
     const a = this.acc;
     const visible = new Set([...this.view.enemies, ...this.view.own].map((e) => e.id)); // hallittu ei ole enää merkintä
     return [
-      ...this.view.enemies.map((e) => ({ id: e.id, kind: e.kind, mark: false, at: { x: e.x, y: e.y }, show: { x: e.px + (e.x - e.px) * a, y: e.py + (e.y - e.py) * a } })),
-      ...[...this.view.chart.marks.values()].filter((m) => !visible.has(m.id)).map((m) => ({ id: m.id, kind: m.kind, mark: true, at: { x: m.x, y: m.y }, show: { x: m.x, y: m.y } })),
-    ].map((f) => { const p = this.renderer.tileToScreen(f.show); return { id: f.id, kind: f.kind, at: f.at, ...this.bodyAt(f.kind, p, f.mark) }; });
+      ...this.view.enemies.map((e) => ({ id: e.id, kind: e.kind, faction: e.faction, mark: false, at: { x: e.x, y: e.y }, show: { x: e.px + (e.x - e.px) * a, y: e.py + (e.y - e.py) * a } })),
+      ...[...this.view.chart.marks.values()].filter((m) => !visible.has(m.id)).map((m) => ({ id: m.id, kind: m.kind, faction: m.faction, mark: true, at: { x: m.x, y: m.y }, show: { x: m.x, y: m.y } })),
+    ].map((f) => { const p = this.renderer.tileToScreen(f.show); return { id: f.id, kind: f.kind, at: f.at, ...this.bodyAt(f.kind, f.faction ?? this.view.enemyFaction, p, f.mark) }; });
   }
   /** Vihollinen tai vihollismerkintä hiiren kohdalla. */
   private foeAt(sx: number, sy: number): Foe | null {
@@ -1826,13 +1828,13 @@ export class Match {
       .filter((u) => isCommandable(u) && u.id !== excludeId)
       .map((u) => {
         const p = this.renderer.tileToScreen(u.live ? { x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a } : u);
-        return { id: u.id, kind: u.kind, ally: false, at: { x: u.x, y: u.y }, ...this.bodyAt(u.kind, p) };
+        return { id: u.id, kind: u.kind, ally: false, at: { x: u.x, y: u.y }, ...this.bodyAt(u.kind, this.looksFrom(u), p) };
       });
     const allies = this.view.allyUnits
       .filter((u) => u.kind !== 'messenger')
       .map((u) => {
         const p = this.renderer.tileToScreen({ x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a });
-        return { id: u.id, kind: u.kind, ally: true, at: { x: u.x, y: u.y }, ...this.bodyAt(u.kind, p) };
+        return { id: u.id, kind: u.kind, ally: true, at: { x: u.x, y: u.y }, ...this.bodyAt(u.kind, u.faction, p) };
       });
     const hit = pickNearest([...own, ...allies], sx, sy, this.pickRadius() * (tight ? 0.6 : 1));
     return hit && { id: hit.id, kind: hit.kind, ally: hit.ally, at: hit.at };
@@ -1857,14 +1859,14 @@ export class Match {
       const show = u.live ? { x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a } : { x: u.x, y: u.y };
       const p = this.renderer.tileToScreen(show);
       const target: RepairMachineTarget = { id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp, burrowed: u.burrowed, faction: this.view.faction, ally: false };
-      entries.push({ target, ...this.bodyAt(u.kind, p) });
+      entries.push({ target, ...this.bodyAt(u.kind, target.faction, p) });
       if (u.kind === 'flyingWagon') groundEntries.push({ target, sx: p.x, sy: p.y, tall: 0 });
     }
     for (const u of this.view.allyUnits) {
       if (!isMachine(u.kind)) continue;
       const p = this.renderer.tileToScreen({ x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a });
       const target: RepairMachineTarget = { id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp, burrowed: u.burrowed, faction: u.faction, ally: true };
-      entries.push({ target, ...this.bodyAt(u.kind, p) });
+      entries.push({ target, ...this.bodyAt(u.kind, target.faction, p) });
       if (u.kind === 'flyingWagon') groundEntries.push({ target, sx: p.x, sy: p.y, tall: 0 });
     }
     const hit = pickNearest(entries, sx, sy, radius) ?? pickNearest(groundEntries, sx, sy, radius);

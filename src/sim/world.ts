@@ -214,6 +214,7 @@ export interface Unit {
   cut: boolean;        // polku katkeaa kohtaan, jonka kartta väitti kuljettavaksi
   aim: Vec | null;
   vx: number; vy: number;
+  mx: number; my: number;  // edellisen askeleen toteutunut siirtymä: tästä ampuja ennakoi liikkeen
   checkX: number; checkY: number; stuck: number;
   ghostUntil: number;  // ei väistele muita tähän asti (ruuhkan purku)
 
@@ -260,8 +261,13 @@ export interface Unit {
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
 }
 
-/** Lentävä kivi. Osuu paikkaan, vaikka kohde olisi ehtinyt pois. */
-export interface Shot { at: Vec; landAt: number; team: Team; weapon: Weapon; damage: number; attacker: number }
+/** Lentävä ammus (shots.ts). Lentää pisteestä from pisteeseen to, mutta räjähtää jo matkalla, jos osuu johonkin. */
+export interface Shot {
+  id: number; from: Vec; to: Vec;
+  x: number; y: number; px: number; py: number; z: number; pz: number; // paikka ja korkeus nyt ja askelta aiemmin
+  length: number; step: number; steps: number; // koko matka ruutuina, lennetyt ja kaikki askeleet
+  born: number; team: Team; weapon: Weapon; damage: number; attacker: number;
+}
 
 /** Tapahtuma, joka kuuluu omistajalle. Belief päättää, kuuleeko hän tai joku muu siitä. */
 export interface News {
@@ -406,7 +412,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
     finished: null, followId: 0, followWork: false, followLast: null, area: null,
     nav, claimed: nav, navTile: -1, goal: null, path: [], pathI: 0, partial: false, cut: false, aim: null,
-    vx: 0, vy: 0, checkX: at.x, checkY: at.y, stuck: 0, ghostUntil: 0,
+    vx: 0, vy: 0, mx: 0, my: 0, checkX: at.x, checkY: at.y, stuck: 0, ghostUntil: 0,
     target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, foughtAt: -1e9, rejected: new Map(),
     siege: 0, repairOwed: new Map(), gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,

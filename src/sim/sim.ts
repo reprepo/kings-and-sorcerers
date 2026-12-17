@@ -40,10 +40,10 @@ export function stepScenario(s: Scenario): boolean {
   const tick = w.tick;
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
+    u.mx = u.x - u.px; u.my = u.y - u.py;
     u.px = u.x; u.py = u.y; u.vx = 0; u.vy = 0;
     if ((tick + u.id) % LOOK_EVERY === 0) lookAround(w, u);
   }
-  stepShots(w);
   for (let i = 0; i < s.scripts.length; i++) stepScript(w, s.scripts[i]);
 
   const returned: { unit: Unit; courier: Courier }[] = [];
@@ -87,6 +87,7 @@ export function stepScenario(s: Scenario): boolean {
   }
   stepTowers(w);
   moveAll(w);
+  stepShots(w);
   stepSnowMarks(w);
   stepTrails(w);
   stepSpies(w);

@@ -14,9 +14,10 @@ import { artNames, loadArt, paint } from '../src/render/art';
 import { Renderer, type Overlay } from '../src/render/renderer';
 import {
   ATTACK_AREA_RADIUS, COMMAND_RADIUS, MAP_SIZE, MARK_FADE_TICKS, T, TPS,
-  type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type UnitKind, type Vec,
+  type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type ShotView, type UnitKind, type Vec,
 } from '../src/sim/types';
-import { BUILDINGS, MINI_RADIUS } from '../src/sim/data';
+import { BUILDINGS, FIREBALL, MINI_RADIUS } from '../src/sim/data';
+import { CANNON_SPEED, STONE_SPEED, heightAt } from '../src/sim/units';
 import { buildingIcon, magicIcon, unitIcon } from '../src/render/icons';
 import { ROWS } from './render-map';
 import { newScene, NEW_SCENES as SCENES_2B } from './render-2b';
@@ -248,6 +249,28 @@ function fellTree(): void {
   view.chartVersion++; view.liveTerrainVersion++;
 }
 
+// ---- Lentävät ammukset ---- Näkymien hits-listan räjähtävä laukaus lentää ensin ShotView'na ja osuu vasta perillä, kuten pelissä.
+const flies = (h: HitView): boolean => h.kind === 'cannon' || h.kind === 'stone' || h.kind === 'bomb' || h.kind === 'fireball';
+const flights: { s: ShotView; to: Vec; splash: number; step: number; steps: number }[] = [];
+let landed: HitView[] = [];
+function flyShots(fired: HitView[]): void {
+  landed = [];
+  for (const f of flights.slice()) {
+    const { s, to } = f, from = s.from!, q = ++f.step / f.steps, len = Math.hypot(to.x - from.x, to.y - from.y);
+    s.px = s.x; s.py = s.y; s.pz = s.z;
+    s.x = from.x + (to.x - from.x) * q; s.y = from.y + (to.y - from.y) * q; s.z = heightAt(s.kind, len, q);
+    if (f.step < f.steps) continue;
+    flights.splice(flights.indexOf(f), 1);
+    landed.push({ kind: s.kind, from: { x: s.px, y: s.py }, to, splash: f.splash, z: s.pz });
+  }
+  for (const h of fired) {
+    const kind = h.kind as ShotView['kind'], len = Math.hypot(h.to.x - h.from.x, h.to.y - h.from.y), z = heightAt(kind, len, 0);
+    const steps = kind === 'bomb' ? 10 : Math.max(1, Math.round((len / { cannon: CANNON_SPEED, stone: STONE_SPEED, fireball: FIREBALL.speed }[kind]) * TPS));
+    flights.push({ s: { id: id++, kind, x: h.from.x, y: h.from.y, px: h.from.x, py: h.from.y, z, pz: z, angle: Math.atan2(h.to.y - h.from.y, h.to.x - h.from.x), from: h.from }, to: h.to, splash: h.splash, step: 0, steps });
+  }
+  view.shots = flights.map((f) => ({ ...f.s }));
+}
+
 // ---- Askellus ----
 function step(): void {
   view.tick++;
@@ -282,7 +305,9 @@ function step(): void {
   if (!eco && view.tick % 26 === 13) hits.push({ kind: 'melee', from: fighters[1], to: foes[1], splash: 0 }, { kind: 'melee', from: foes[0], to: fighters[0], splash: 0 });
   if (!eco && view.tick % 30 === 5) hits.push({ kind: 'arrow', from: shooter, to: foes[0], splash: 0 });
   if (!eco && view.tick % 30 === 20) hits.push({ kind: 'arrow', from: foes[2], to: fighters[0], splash: 0 });
-  view.hits = [...hits, ...(extraHits?.(view.tick) ?? [])];
+  const extra = extraHits?.(view.tick) ?? [];
+  flyShots(extra.filter(flies));
+  view.hits = [...hits, ...extra.filter((h) => !flies(h)), ...landed];
 }
 
 // Esikatselu valitusta joukosta valesillan (?lieway) tai oikean sillan yli.

@@ -270,8 +270,8 @@ describe('katapultin puiden raivaus', () => {
     a.command({ unitIds: [cat.id], kind: 'attack', ground: true, points: [p(44.5, 40.5)] });
 
     const waitImpact = (): void => {
-      a.until(() => a.w.hits.some((h) => h.kind === 'stone'), 200);
-      a.until(() => a.w.shots.length === 0, 100);
+      a.until(() => a.w.shots.length > 0, 200);
+      a.until(() => a.w.hits.some((h) => h.kind === 'stone'), 100);
     };
 
     waitImpact();

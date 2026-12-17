@@ -14,8 +14,11 @@ function memoryStore(): TokenStore {
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
 }
 
+/** Yksi lähetys väylällä: kanava, tapahtuma, sisältö ja montako kuuntelijaa sen sai. */
+interface Sent { topic: string; event: string; payload: Record<string, unknown>; delivered: number }
+
 /** In-memory broadcast -väylä, joka jäljittelee Supabase Realtime -kanavia (self: false). */
-function createMockBus(): ChannelFactory {
+function createMockBus(log: Sent[] = []): ChannelFactory {
   type Peer = { listeners: Map<string, ((p: Record<string, unknown>) => void)[]>; open: boolean };
   const topics = new Map<string, Set<Peer>>();
   return (name: string): BroadcastChannelLike => {
@@ -39,12 +42,14 @@ function createMockBus(): ChannelFactory {
         if (!peer.open) return;
         const copy = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>;
         const set = topics.get(name);
-        if (!set) return;
-        for (const other of [...set]) {
+        let delivered = 0;
+        for (const other of [...(set ?? [])]) {
           if (other === peer || !other.open) continue;
+          delivered++; // Supabase laskee viestin jokaiselle kuuntelijalle, kuuntelipa tämä tapahtumaa tai ei
           const handlers = other.listeners.get(event);
           if (handlers) queueMicrotask(() => { if (other.open) for (const fn of handlers) fn(copy); });
         }
+        log.push({ topic: name, event, payload: copy, delivered });
       },
       close() {
         peer.open = false;
@@ -72,8 +77,8 @@ describe('Supabase Realtime -moninpeli', () => {
   it('luoja ja vieras pelaavat ottelun läpi, viestit ja luovutus toimivat', async () => {
     const channels = createMockBus();
     const hostStore = memoryStore(), guestStore = memoryStore();
-    const host = new LobbyClient({ store: hostStore, connect: createSupabaseTransport({ channels, store: hostStore, minDeltaMs: 10 }) });
-    const guest = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels, store: guestStore, minDeltaMs: 10 }) });
+    const host = new LobbyClient({ store: hostStore, connect: createSupabaseTransport({ channels, store: hostStore, flushMs: 10 }) });
+    const guest = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels, store: guestStore, flushMs: 10 }) });
 
     host.create('Aino', 'brute');
     await waitFor(() => host.state.room !== null);
@@ -113,8 +118,8 @@ describe('Supabase Realtime -moninpeli', () => {
   it('vieras voi palata huoneeseen ja otteluun yhteyden sulkemisen jälkeen', async () => {
     const channels = createMockBus();
     const hostStore = memoryStore(), guestStore = memoryStore();
-    const host = new LobbyClient({ store: hostStore, connect: createSupabaseTransport({ channels, store: hostStore, minDeltaMs: 10 }) });
-    const guest1 = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels, store: guestStore, minDeltaMs: 10 }) });
+    const host = new LobbyClient({ store: hostStore, connect: createSupabaseTransport({ channels, store: hostStore, flushMs: 10 }) });
+    const guest1 = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels, store: guestStore, flushMs: 10 }) });
 
     host.create('Aino', 'brute');
     await waitFor(() => host.state.room !== null);
@@ -130,7 +135,7 @@ describe('Supabase Realtime -moninpeli', () => {
     guest1.close();
     await waitFor(() => host.state.status?.waiting.length === 1);
 
-    const guest2 = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels, store: guestStore, minDeltaMs: 10 }) });
+    const guest2 = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels, store: guestStore, flushMs: 10 }) });
     expect(guest2.resume()).toBe(true);
     await waitFor(() => guest2.state.connection === 'online' && guest2.state.game !== null);
     await waitFor(() => host.state.status?.waiting.length === 0);
@@ -166,5 +171,75 @@ describe('Supabase Realtime -moninpeli', () => {
     host.leave();
     await waitFor(() => guest.state.room === null && guest.state.error !== null);
     expect(guest.state.error).toMatch(/luoja sulki huoneen/);
+  });
+
+  it('isännän viestit kulkevat vieraan omalla kanavalla eivätkä monistu muille vieraille', async () => {
+    const log: Sent[] = [];
+    const channels = createMockBus(log);
+    const hostStore = memoryStore(), aStore = memoryStore(), bStore = memoryStore();
+    const host = new LobbyClient({ store: hostStore, connect: createSupabaseTransport({ channels, store: hostStore, flushMs: 10 }) });
+    const a = new LobbyClient({ store: aStore, connect: createSupabaseTransport({ channels, store: aStore, flushMs: 10 }) });
+    const b = new LobbyClient({ store: bStore, connect: createSupabaseTransport({ channels, store: bStore, flushMs: 10 }) });
+
+    host.create('Aino', 'brute');
+    await waitFor(() => host.state.room !== null);
+    const code = host.state.room!.code;
+    host.setMode('teams');
+    await waitFor(() => host.state.room?.mode === 'teams');
+
+    a.join(code, 'Eero', 'noble');
+    await waitFor(() => a.state.room !== null);
+    b.join(code, 'Iida', 'noble');
+    await waitFor(() => [host, a, b].every((c) => c.state.room?.seats.filter((s) => s.kind === 'human').length === 3));
+
+    a.say('Moi kaikki');
+    await waitFor(() => b.state.chat.some((c) => c.text === 'Moi kaikki') && host.state.chat.some((c) => c.text === 'Moi kaikki'));
+
+    const room = `peli-room2-${code}`;
+    const fromHost = log.filter((s) => s.event === 's2c');
+    expect(fromHost.length).toBeGreaterThan(0);
+    for (const s of fromHost) {
+      expect(s.topic.startsWith(`${room}-`)).toBe(true);
+      expect(s.delivered).toBeLessThanOrEqual(1);
+    }
+    // Huonekanavalla kulkevat vain ilmoittautumiset.
+    for (const s of log.filter((x) => x.topic === room)) expect(s.payload.kind).toBe('open');
+
+    host.leave();
+    a.leave();
+    b.leave();
+  });
+
+  it('isäntä kokoaa vieraan kehykset harvempiin viesteihin', async () => {
+    const log: Sent[] = [];
+    const channels = createMockBus(log);
+    const hostStore = memoryStore(), guestStore = memoryStore();
+    const host = new LobbyClient({ store: hostStore, connect: createSupabaseTransport({ channels, store: hostStore, flushMs: 100 }) });
+    const guest = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels, store: guestStore, flushMs: 100 }) });
+
+    host.create('Aino', 'brute');
+    await waitFor(() => host.state.room !== null);
+    guest.join(host.state.room!.code, 'Eero', 'noble');
+    await waitFor(() => guest.state.room?.seats.filter((s) => s.kind === 'human').length === 2);
+    host.setReady(true);
+    guest.setReady(true);
+    await waitFor(() => guest.state.game !== null);
+
+    const from = log.length;
+    await new Promise((r) => setTimeout(r, 1000));
+    const sent = log.slice(from).filter((s) => s.event === 's2c');
+    const frames = sent.reduce((n, s) => n + (Array.isArray(s.payload.items) ? s.payload.items.length : 1), 0);
+    expect(frames).toBeGreaterThanOrEqual(15); // 20 askelta sekunnissa
+    expect(sent.length).toBeLessThanOrEqual(Math.ceil(frames / 1.5));
+
+    // Kaikki askeleet tulevat silti perille järjestyksessä.
+    const game = guest.state.game!;
+    const ticks: number[] = [];
+    while (game.buffered > 0) { game.step(); ticks.push(game.view().tick); }
+    expect(ticks.length).toBeGreaterThan(10);
+    for (let i = 1; i < ticks.length; i++) expect(ticks[i]).toBe(ticks[i - 1] + 1);
+
+    host.leave();
+    guest.leave();
   });
 });

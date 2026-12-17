@@ -301,7 +301,15 @@ export interface RouteView {
 export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; tone: 'info' | 'good' | 'bad' }
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal'; from: Vec; to: Vec; splash: number }
+/** z = lentäneen ammuksen korkeus pisteessä from. Silloin tämä on osuma, ja from on ammuksen paikka askelta aiemmin eikä ampuja. */
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal'; from: Vec; to: Vec; splash: number; z?: number }
+/** Ilmassa oleva räjähtävä ammus. px, py, pz = paikka askelta aiemmin, z = korkeus maasta, angle = lentosuunta.
+ *  from = lähtöpaikka, null jos se ei ole valossa: ammus näkyy, mutta ampujaa ei kerrota. */
+export interface ShotView {
+  id: number; kind: 'cannon' | 'stone' | 'bomb' | 'fireball';
+  x: number; y: number; px: number; py: number; z: number; pz: number;
+  angle: number; from: Vec | null;
+}
 
 export interface GameView {
   tick: number;
@@ -337,6 +345,7 @@ export interface GameView {
   routes: RouteView[];      // voimassa olevat käskyt, sekä vahvistetut että vahvistamattomat
   log: LogEntry[];          // vanhin ensin, enintään 50
   hits: HitView[];
+  shots?: ShotView[];       // valossa lentävät ammukset
   whirlpools?: Whirlpool[]; // pelaajan havaitsemat pyörteet vesistöissä
   climate?: ClimateView;    // globaali vuodenaika-, sää- ja vuorokaudenaikatila
   snowMarks?: SnowMark[];   // elävässä valossa näkyvät lumijäljet ja taistelumerkit talvella

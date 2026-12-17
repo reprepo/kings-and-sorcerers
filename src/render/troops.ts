@@ -468,11 +468,11 @@ function minicommander(p: Pen, k: Kit): void {
   hand(p, k, 112, 39, 5.2);
 }
 
-// ---- Katapultti ---- (laatikko 192 x 168, maa kohdassa 96, 152)
+// ---- Katapultti (Noble) ---- (laatikko 192 x 168, maa kohdassa 96, 152)
 function catapult(p: Pen, k: Kit): void {
-  const B = k.brute, wood = k.wood;
+  if (k.brute) { trebuchet(p, k, 'loaded'); return; }
+  const wood = k.wood;
   const wheel = (x: number, y: number, r: number): void => {
-    if (B) { p.oval(x, y, r, r, wood, 4); p.line([[x - r * 0.8, y - 4], [x + r * 0.8, y - 5]], 2.2, k.ink); p.line([[x - r * 0.8, y + 5], [x + r * 0.8, y + 6]], 2.2, k.ink); p.oval(x, y, 5, 5, k.steel, 2.6); return; }
     p.oval(x, y, r, r, k.paper, 8, k.ink); p.oval(x, y, r, r, null, 3.6, wood);
     for (let i = 0; i < 4; i++) { const a = i * 0.785 + 0.2; rod(p, k, [x - Math.cos(a) * r * 0.85, y - Math.sin(a) * r * 0.85], [x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85], 2.2, wood); }
     p.oval(x, y, 6, 6, k.gold, 2.8);
@@ -480,27 +480,96 @@ function catapult(p: Pen, k: Kit): void {
   wheel(52, 128, 18); wheel(150, 128, 18);       // takapyörät
   rod(p, k, [22, 122], [176, 118], 9, wood);       // takapuomi
   // Heittovarsi: kuppi vasemmalla takana, kivi valmiina
-  rod(p, k, [112, 112], [38, 44], B ? 10 : 7.5, wood);
-  for (const t of [0.25, 0.5]) { const X = 112 - 74 * t, Y = 112 - 68 * t; p.line([[X - 6, Y + 6], [X + 6, Y - 6]], 6.5, k.ink); p.line([[X - 5, Y + 5], [X + 5, Y - 5]], 3, B ? k.furDark : k.gold); }
-  p.oval(33, 30, 15, 14, k.look === 'live' ? '#a89a84' : k.steel, 3.4); p.line([[26, 26], [34, 22]], 3, k.shine);
+  rod(p, k, [112, 112], [38, 44], 7.5, wood);
+  for (const t of [0.25, 0.5]) { const X = 112 - 74 * t, Y = 112 - 68 * t; p.line([[X - 6, Y + 6], [X + 6, Y - 6]], 6.5, k.ink); p.line([[X - 5, Y + 5], [X + 5, Y - 5]], 3, k.gold); }
+  p.oval(33, 30, 15, 14, k.look === 'live' ? STONE : k.steel, 3.4); p.line([[26, 26], [34, 22]], 3, k.shine);
   p.shape([[14, 34], [20, 48], [36, 54], [50, 46], [52, 34], [40, 42], [26, 42]], k.leather, 3.4, k.ink, 0.5);
   // Pystypukki ja poikkipuu pehmusteineen
-  rod(p, k, [104, 136], [122, 50], B ? 10 : 8, wood); rod(p, k, [150, 132], [124, 52], B ? 9 : 7, wood);
-  p.shape([[110, 46], [136, 42], [138, 58], [112, 62]], B ? k.fur : k.main, 3.2, k.ink, 0.3);
+  rod(p, k, [104, 136], [122, 50], 8, wood); rod(p, k, [150, 132], [124, 52], 7, wood);
+  p.shape([[110, 46], [136, 42], [138, 58], [112, 62]], k.main, 3.2, k.ink, 0.3);
   // Etupuoli: runko ja pyörät
   rod(p, k, [14, 138], [178, 134], 11, wood); p.line([[24, 137], [168, 133]], 1.8, k.ink);
-  if (B) { // piikit ja kallo keulassa, taljoja
-    for (const x of [176, 181]) p.shape([[x, 128], [x + 13, 126 + (x - 176)], [x, 138]], k.steel, 2.6, k.ink, 0);
-    p.shape([[62, 130], [94, 127], [96, 148], [88, 142], [80, 152], [72, 143], [64, 150]], k.main, 3, k.ink, 0.2);
-    p.oval(146, 106, 10, 9, k.horn, 3); p.oval(142, 105, 2.4, 3, k.ink); p.oval(150, 105, 2.4, 3, k.ink); p.line([[141, 115], [151, 115]], 4, k.horn); horn(p, k, 137, 103, -1, 0.8); horn(p, k, 155, 103, 1, 0.8);
-  } else {
-    for (const x of [16, 177]) p.shape([[x - 7, 129], [x + 7, 128], [x + 7, 143], [x - 7, 144]], k.gold, 2.6, k.ink, 0.1);
-    p.within([[68, 118], [84, 113], [100, 118], [98, 136], [84, 149], [70, 137]], k.paper, 3.2, () => { p.shape([[84, 108], [104, 108], [104, 131], [84, 131]], k.main, 0, k.ink, 0); p.shape([[62, 131], [84, 131], [84, 154], [62, 154]], k.main, 0, k.ink, 0); }, 0.4, k.ink);
-  }
+  for (const x of [16, 177]) p.shape([[x - 7, 129], [x + 7, 128], [x + 7, 143], [x - 7, 144]], k.gold, 2.6, k.ink, 0.1);
+  p.within([[68, 118], [84, 113], [100, 118], [98, 136], [84, 149], [70, 137]], k.paper, 3.2, () => { p.shape([[84, 108], [104, 108], [104, 131], [84, 131]], k.main, 0, k.ink, 0); p.shape([[62, 131], [84, 131], [84, 154], [62, 154]], k.main, 0, k.ink, 0); }, 0.4, k.ink);
   wheel(44, 138, 20); wheel(142, 138, 20);
   // Viiri pukin päässä
   p.line([[123, 46], [123, 8]], 3.4, k.ink);
-  p.shape(B ? [[124, 8], [152, 10], [145, 18], [153, 25], [143, 28], [124, 30]] : [[124, 8], [158, 17], [124, 28]], k.main, 3, k.ink, 0.2);
+  p.shape([[124, 8], [158, 17], [124, 28]], k.main, 3, k.ink, 0.2);
+}
+
+// ---- Vastapainolinko (Bruten katapultti) ---- (laatikko 208 x 212, maa kohdassa 106, 198)
+const STONE = '#a89a84';
+/** Varren kulma asteina vaakatasosta lepoasennosta (pitkä pää alhaalla takana) heiton loppuun (pitkä pää ylhäällä edessä). */
+const SWING = [-37, -18, 4, 26, 48, 70, 90, 108] as const;
+/** Montako asentoa varrella on laukaisun jälkeen. 0 = alhaalla, viimeinen = ylhäällä. */
+export const SWINGS = SWING.length;
+
+/** pose = varren asento, kun linko on tyhjä. 'loaded' = varsi alhaalla ja kivi lingossa. */
+function trebuchet(p0: Pen, k: Kit, pose: number | 'loaded'): void {
+  // Joka osalla on oma kynä, jotta runko pysyy täsmälleen samana varren liikkuessa.
+  const pen = (seed: number): Pen => new Pen(p0.c, seed, k.ink, 0.7);
+  const wood = k.wood, live = k.look === 'live', X = 112, Y = 50; // akseli
+  const wheel = (p: Pen, x: number, y: number, r: number): void => {
+    p.oval(x, y, r, r, wood, 4.2);
+    for (const d of [-0.36, 0.34]) { const h = r * Math.sqrt(1 - d * d) * 0.9; p.line([[x - h, y + r * d], [x + h, y + r * d - 1]], 2.2, k.ink); }
+    p.oval(x, y, 6.4, 6.4, k.steel, 2.8);
+  };
+  /** Köysisidos puun ympärillä. */
+  const lash = (p: Pen, x: number, y: number, r: number, turn = 0): void => {
+    for (const d of [-4.5, 0.5, 5.5]) {
+      const ox = Math.cos(turn) * d, oy = Math.sin(turn) * d, ux = -Math.sin(turn) * r, uy = Math.cos(turn) * r;
+      p.line([[x + ox - ux, y + oy - uy], [x + ox + ux, y + oy + uy]], 5.4, k.ink); p.line([[x + ox - ux * 0.9, y + oy - uy * 0.9], [x + ox + ux * 0.9, y + oy + uy * 0.9]], 2.6, k.horn);
+    }
+  };
+
+  // Takapuoli: pyörät, puomi ja takimmainen A-pukki
+  const back = pen(341);
+  wheel(back, 56, 174, 18); wheel(back, 164, 174, 18);
+  rod(back, k, [24, 166], [194, 163], 9, wood);
+  rod(back, k, [84, 164], [124, 34], 8, live ? k.furDark : wood); rod(back, k, [172, 162], [118, 34], 8, live ? k.furDark : wood);
+
+  // Heittovarsi: pitkässä päässä linko, lyhyessä roikkuu lohkare
+  const arm = pen(342), a = ((pose === 'loaded' ? SWING[0] : SWING[pose]) * Math.PI) / 180, co = Math.cos(a), si = Math.sin(a);
+  const tip: Pt = [X - co * 108, Y - si * 108], butt: Pt = [X + co * 40, Y + si * 40], on = (d: number): Pt => [X - co * d, Y - si * d];
+  const up = pose !== 'loaded' && pose >= SWINGS - 2; // heiton lopussa tyhjä linko lentää varren jatkeeksi
+  const bag: Pt = pose === 'loaded' ? [tip[0] + 10, tip[1] + 26] : up ? [tip[0] + 22, tip[1] - 8 + (pose === SWINGS - 1 ? 14 : 0)] : [tip[0] + 3, tip[1] + 24];
+  for (const d of [-7, 7]) { const side: Pt = up ? [bag[0], bag[1] + d * 0.6] : [bag[0] + d, bag[1]]; arm.line([tip, side], 3, k.ink, 0); }
+  if (pose === 'loaded') {
+    arm.oval(bag[0], bag[1] + 2, 15, 14, live ? STONE : k.steel, 3.4); arm.line([[bag[0] - 7, bag[1] - 3], [bag[0] + 1, bag[1] - 7]], 3, k.shine);
+    arm.shape([[bag[0] - 18, bag[1] + 1], [bag[0] - 13, bag[1] + 15], [bag[0] + 1, bag[1] + 20], [bag[0] + 14, bag[1] + 15], [bag[0] + 18, bag[1] + 1], [bag[0] + 8, bag[1] + 9], [bag[0] - 8, bag[1] + 9]], k.leather, 3, k.ink, 0.5);
+  } else arm.shape(up ? [[bag[0] - 5, bag[1] - 7], [bag[0] + 6, bag[1] - 4], [bag[0] + 7, bag[1] + 6], [bag[0] - 4, bag[1] + 7]] : [[bag[0] - 9, bag[1] - 3], [bag[0] + 9, bag[1] - 3], [bag[0] + 6, bag[1] + 8], [bag[0] - 6, bag[1] + 8]], k.leather, 3, k.ink, 0.5);
+  rod(arm, k, butt, on(46), 12, wood); rod(arm, k, on(40), tip, 8, wood); // runkotukki ja ohuempi kärki
+  lash(arm, ...on(43), 9, a); lash(arm, ...on(76), 7, a);
+  // Vastapaino: köysiin sidottu lohkare riippuu aina suoraan alaspäin
+  const [wx, wy] = [butt[0], butt[1] + 33];
+  for (const d of [-11, 11]) arm.line([butt, [wx + d, wy - 12]], 5, k.ink, 0);
+  arm.within([[wx - 25, wy + 6], [wx - 21, wy - 12], [wx - 8, wy - 20], [wx + 12, wy - 22], [wx + 20, wy - 9], [wx + 27, wy + 2], [wx + 18, wy + 19], [wx - 2, wy + 24], [wx - 17, wy + 19]], live ? '#8f8677' : k.steel, 4, () => {
+    if (live) { arm.oval(wx + 12, wy + 14, 20, 12, 'rgba(48,34,22,.28)'); arm.line([[wx - 14, wy - 8], [wx - 4, wy - 14]], 4, 'rgba(255,255,255,.45)'); }
+    for (const d of [-1, 1]) for (const [w, color] of [[6.4, k.ink], [3, k.horn]] as const) arm.line([[wx - d * 12, wy - 26], [wx + d * 3, wy], [wx + d * 22, wy + 24]], w, color);
+    arm.line([[wx + 14, wy - 12], [wx + 18, wy - 4], [wx + 15, wy + 3]], 2, k.ink); arm.line([[wx - 19, wy - 2], [wx - 14, wy + 4]], 2, k.ink); // halkeamia
+  }, 0.08, k.ink);
+  arm.oval(butt[0], butt[1], 5, 5, k.steel, 2.8);
+
+  // Etupuoli: A-pukki karkeista hirsistä, poikkipuu ja akseli
+  const front = pen(343);
+  // Hirret menevät huipulla ristiin, ja niiden päät on veistetty teräviksi
+  for (const d of [1, -1]) {
+    rod(front, k, [112 - d * 48, 178], [112 + d * 4, 40], 10, wood);
+    front.shape([[112 + d * 10, 42], [112 + d * 14, 18], [112 - d * 2, 36]], k.horn, 3, k.ink, 0.1);
+  }
+  rod(front, k, [74, 130], [152, 128], 7.5, wood);
+  lash(front, 84, 130, 8, 0.1); lash(front, 141, 128, 8, -0.1);
+  front.oval(X, Y, 9, 9, k.steel, 3.4); front.oval(X, Y, 3, 3, k.ink);
+  // Runko, piikkikeula, joukkueen värinen talja ja sarvikallo
+  rod(front, k, [14, 180], [188, 176], 12, wood); front.line([[26, 179], [178, 175]], 1.8, k.ink);
+  for (const [y, d] of [[168, 11], [177, 17]] as const) front.shape([[187, y - 3], [187 + d, y + 1], [187, y + 8]], k.steel, 2.8, k.ink, 0);
+  front.shape([[84, 132], [140, 130], [142, 160], [134, 152], [127, 168], [118, 156], [110, 172], [103, 157], [94, 165], [90, 152], [82, 158]], k.main, 3.2, k.ink, 0.2);
+  front.save(0.92, 9, 10, () => {
+    horn(front, k, 102, 140, -1, 0.86); horn(front, k, 122, 140, 1, 0.86);
+    front.shape([[99, 140], [104, 132], [120, 132], [125, 140], [122, 150], [117, 153], [117, 160], [107, 160], [107, 153], [102, 150]], k.horn, 3, k.ink, 0.4);
+    front.oval(107, 144, 3, 3.6, k.ink); front.oval(117, 144, 3, 3.6, k.ink);
+  });
+  wheel(front, 46, 178, 21); wheel(front, 156, 178, 21);
 }
 
 // ---- Jätti (Brute) ---- (laatikko 216 x 240, jalat kohdassa 104, 226)
@@ -654,4 +723,9 @@ export function drawTroop(c: Ctx, kind: Troop, faction: Faction, look: UnitLook,
   haloed(c, look, (f) => {
     f.translate(4, 5 + dy); TROOPS[kind](new Pen(f, 330, k.ink, 0.7), k);
   }, 0.94);
+}
+/** Bruten lingon varsi heiton eri vaiheissa, 0 = alhaalla ja tyhjänä. */
+export function drawSwing(c: Ctx, pose: number, look: UnitLook, dy: number): void {
+  const k = kit(look, 'brute');
+  haloed(c, look, (f) => { f.translate(4, 5 + dy); trebuchet(new Pen(f, 330, k.ink, 0.7), k, pose); }, 0.94);
 }

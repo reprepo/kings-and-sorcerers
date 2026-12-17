@@ -15,7 +15,8 @@ export interface Weapon {
   edge: number;              // vahingon osuus aivan räjähdyksen reunalla (1 = tasainen, 0.75 = heikkenee 75 %:iin)
   hits: readonly Layer[];
   look: HitView['kind'];
-  speed: number;             // ammuksen nopeus ruutua askeleessa, 0 = osuu heti
+  speed: number;             // ammuksen nopeus ruutua askeleessa, 0 = osuu heti (ellei fall > 0)
+  fall: number;              // putoavan pommin lentoaika askelina matkasta riippumatta, 0 = ei putoa
   vs: Partial<Record<UnitKind, number>>; // vahinkokertoimet
   building: number;          // vahinkokerroin rakennuksiin
 }
@@ -28,15 +29,26 @@ export interface Stats {
 }
 
 const weapon = (dmgMin: number, dmgMax: number, cdSec: number, range: number, extra: Partial<Weapon> = {}): Weapon => ({
-  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, edge: 1, hits: ['ground'], look: 'melee', speed: 0, vs: {}, building: 1, ...extra,
+  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, edge: 1, hits: ['ground'], look: 'melee', speed: 0, fall: 0, vs: {}, building: 1, ...extra,
 });
 const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapon | null = null): Stats =>
   ({ hp, armor, range: w?.range ?? 0, speed: speed / TPS, sight, weapon: w });
 
 const AIRBORNE: readonly Layer[] = ['ground', 'air'];
 const EXPLOSIVE: readonly Layer[] = ['ground', 'below'];
-/** Katapultin kivi lentää näin nopeasti (ruutua sekunnissa) ja osuu sinne, missä kohde oli. */
-export const STONE_SPEED = 10;
+/** Katapultin kiven ja tykinkuulan nopeus ruutua sekunnissa sekä pommin putoamisaika sekunteina. */
+export const STONE_SPEED = 10, CANNON_SPEED = 19, BOMB_FALL = 0.5;
+
+/** Räjähtävien ammusten lentorata: lähtökorkeus, kaaren korkeus suhteessa matkaan ja kaaren yläraja ruutuina. */
+const ARCS: Partial<Record<HitView['kind'], { start: number; arc: number; top: number }>> = {
+  stone: { start: 1.4, arc: 0.36, top: 3.6 }, cannon: { start: 1.6, arc: 0.07, top: 0.7 }, fireball: { start: 1.2, arc: 0, top: 0 }, bomb: { start: 1.9, arc: 0, top: 0 },
+};
+/** Ammuksen korkeus maasta, kun matkasta (length ruutua) on lennetty osuus q. Pommi putoaa kiihtyen. */
+export function heightAt(look: HitView['kind'], length: number, q: number): number {
+  const a = ARCS[look];
+  if (!a) return 0;
+  return a.start * (1 - (look === 'bomb' ? q * q : q)) + Math.min(a.top, length * a.arc) * 4 * q * (1 - q);
+}
 
 export const STATS: Record<UnitKind, Stats> = {
   swordsman: stats(120, 3, 2.2, 7, weapon(10, 14, 1.3, 1.1)),
@@ -46,7 +58,7 @@ export const STATS: Record<UnitKind, Stats> = {
   catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3 })),
   minicommander: stats(260, 4, 3.9, 8, weapon(14, 18, 1.4, 1.2)),
   giant: stats(550, 2, 1.6, 7, weapon(28, 38, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
-  flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb' })),
+  flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
   spy: stats(60, 0, 2.4, 8),
   mole: stats(420, 3, 2.0, 7, weapon(24, 32, 1.6, 1.3)),
   sorcerer: stats(70, 0, 2.2, 8),
@@ -60,10 +72,10 @@ export const STATS: Record<UnitKind, Stats> = {
 /** Tornien ja castlen aseet. Kantama mitataan rakennuksen keskeltä. */
 export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
   archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
-  cannonTower: weapon(30, 40, 2.6, 7, { splash: 2, edge: 0.75, hits: EXPLOSIVE, look: 'cannon', vs: { swordsman: 1.75, catapult: 1.75 } }),
+  cannonTower: weapon(30, 40, 2.6, 7, { splash: 2, edge: 0.75, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, vs: { swordsman: 1.75, catapult: 1.75 } }),
   castle: weapon(12, 16, 1.2, 8, { hits: AIRBORNE, look: 'arrow' }),
 };
-/** Sorcererin tulipallo: lentää pisteeseen ja räjähtää vahingoittaen kaikkia maajoukkoja ja rakennuksia, myös omia. */
+/** Sorcererin tulipallo: lentää kohti pistettä ja räjähtää perillä tai ensimmäiseen viholliseen, vahingoittaen kaikkia maajoukkoja ja rakennuksia, myös omia. */
 export const FIREBALL_WEAPON: Weapon = weapon(FIREBALL.dmgMin, FIREBALL.dmgMax, 0, SPELLS.fireball.range, {
   splash: FIREBALL.splash, hits: ['ground'], look: 'fireball', speed: FIREBALL.speed / TPS,
 });
