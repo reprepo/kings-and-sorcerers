@@ -1,6 +1,6 @@
 // Pelimaailman ääniseuraaja: vertailee peräkkäisiä GameView-näkymiä ja laukaisee
 // taistelu-, liike-, rakennus-, koulutus-, loitsu- ja ilmoitusäänet.
-import { AIRCRAFT } from '../sim/data';
+import { AIRCRAFT, isShip } from '../sim/data';
 import { TPS, type BuildingKind, type GameView, type HitView, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import type { PlayOptions, SfxName } from './sfx';
 import { spatialize, type CameraView } from './spatial';
@@ -46,10 +46,12 @@ interface PrevOwn {
   thrall: boolean;
   busy: boolean;
   cargo: number;   // kuljetuksen kyydissä olevien määrä
+  rowing: boolean; // lähetti tai scout soutaa
 }
 
 interface PrevEnemy {
   id: number;
+  kind: UnitKind;
   x: number;
   y: number;
   hp: number;
@@ -186,9 +188,9 @@ export class WorldAudioTracker {
         if (u.thrall) {
           this.sink.playWorld('spellMindControl', u, cam);
         } else if (u.kind !== 'messenger' || !u.busy) {
-          const mix = spatialize(u, cam);
-          if (mix.gain > 0.3) this.sink.playWorld('trainComplete', u, cam);
-          else this.sink.play('trainComplete', { gain: 0.7, pan: mix.pan });
+          const mix = spatialize(u, cam), sfx: SfxName = isShip(u.kind) ? 'shipLaunch' : 'trainComplete';
+          if (mix.gain > 0.3) this.sink.playWorld(sfx, u, cam);
+          else this.sink.play(sfx, { gain: 0.7, pan: mix.pan });
         }
         continue;
       }
@@ -198,6 +200,8 @@ export class WorldAudioTracker {
       // Kuljetukseen nousu ja purku kuuluvat kuljetuksen kohdalta.
       const cargo = u.cargo?.length ?? 0;
       if (cargo !== prev.cargo && u.live) this.sink.playWorld(cargo > prev.cargo ? 'board' : 'unload', u, cam, { gain: 0.8 });
+      // Veneeseen tai maihin: loiskahdus
+      if (!!u.rowing !== prev.rowing && u.live) this.sink.playWorld('rowing', u, cam, { gain: 1.1 });
       if (u.hidden !== prev.hidden && u.hidden === 'cloak') {
         const passiveNightSpy = u.kind === 'spy' && Boolean(view.climate?.isNight);
         if (!passiveNightSpy) {
@@ -210,7 +214,7 @@ export class WorldAudioTracker {
     for (const prev of this.prevOwn.values()) {
       if (ownIds.has(prev.id)) continue;
       if ((prev.kind === 'messenger' && prev.busy) || prev.thrall) continue;
-      this.sink.playWorld('unitDeath', prev, cam);
+      this.sink.playWorld(isShip(prev.kind) ? 'shipSink' : 'unitDeath', prev, cam);
     }
 
     // Näkyvissä kaatuneet viholliset
@@ -219,7 +223,7 @@ export class WorldAudioTracker {
       if (!inLights(prev, view.lights)) continue;
       const hitNear = view.hits.some((h) => h.kind !== 'heal' && Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
       if (prev.hp < prev.maxHp || hitNear) {
-        this.sink.playWorld('unitDeath', prev, cam);
+        this.sink.playWorld(isShip(prev.kind) ? 'shipSink' : 'unitDeath', prev, cam);
       }
     }
   }
@@ -234,9 +238,9 @@ export class WorldAudioTracker {
         this.sink.playWorld(b.progress >= 1 ? 'buildComplete' : 'buildStart', pos, cam);
       } else if ((prev.progress < 1 && b.progress >= 1) || (prev.kind !== b.kind && (b.kind === 'cannonTower' || b.kind === 'rocketTower'))) {
         // Rakennuksen valmistuminen kuuluu aina selvästi, vaikka kamera olisi muualla.
-        const mix = spatialize(pos, cam);
-        if (mix.gain > 0.35) this.sink.playWorld('buildComplete', pos, cam);
-        else this.sink.play('buildComplete', { gain: 0.72, pan: mix.pan });
+        const mix = spatialize(pos, cam), sfx: SfxName = b.kind === 'shipyard' ? 'harbourBell' : 'buildComplete';
+        if (mix.gain > 0.35) this.sink.playWorld(sfx, pos, cam);
+        else this.sink.play(sfx, { gain: 0.72, pan: mix.pan });
       }
     }
 
@@ -344,30 +348,30 @@ export class WorldAudioTracker {
   private checkAmbientMovement(view: GameView, cam: CameraView): void {
     if (view.tick - this.lastStepTick < 10) return;
 
-    let best: { kind: UnitKind; pos: Vec; gain: number } | null = null;
+    let best: { kind: UnitKind; pos: Vec; gain: number; rowing: boolean } | null = null;
     let movers = 0;
 
-    const consider = (kind: UnitKind, x: number, y: number, px: number, py: number, burrowed = false): void => {
+    const consider = (kind: UnitKind, x: number, y: number, px: number, py: number, burrowed = false, rowing = false): void => {
       if (burrowed) return;
       if (Math.hypot(x - px, y - py) < 0.025) return;
       const mix = spatialize({ x, y }, cam);
       if (mix.gain < 0.25) return;
       movers++;
-      if (!best || mix.gain > best.gain) best = { kind, pos: { x, y }, gain: mix.gain };
+      if (!best || mix.gain > best.gain) best = { kind, pos: { x, y }, gain: mix.gain, rowing };
     };
 
     for (const u of view.own) {
       if (!u.live || u.aboard) continue; // kyydissä oleva ei astele
-      consider(u.kind, u.x, u.y, u.px, u.py, u.burrowed);
+      consider(u.kind, u.x, u.y, u.px, u.py, u.burrowed, !!u.rowing);
     }
     for (const e of view.enemies) {
-      consider(e.kind, e.x, e.y, e.px, e.py);
+      consider(e.kind, e.x, e.y, e.px, e.py, false, !!e.rowing);
     }
 
     if (!best) return;
     this.lastStepTick = view.tick;
-    const picked = best as { kind: UnitKind; pos: Vec; gain: number };
-    const sfx: SfxName = AIRCRAFT.has(picked.kind) ? 'airHum' : picked.kind === 'giant' ? 'giantStep' : HOOF_KINDS.has(picked.kind) ? 'hoofStep' : 'marchStep';
+    const picked = best as { kind: UnitKind; pos: Vec; gain: number; rowing: boolean };
+    const sfx: SfxName = picked.rowing ? 'rowing' : isShip(picked.kind) ? 'shipSail' : AIRCRAFT.has(picked.kind) ? 'airHum' : picked.kind === 'giant' ? 'giantStep' : HOOF_KINDS.has(picked.kind) ? 'hoofStep' : 'marchStep';
     // Useampi joukko marssii hieman täyteläisemmin, mutta ääni pysyy aina hillittynä.
     const groupScale = Math.min(1.15, 0.72 + Math.min(movers, 6) * 0.07);
     this.sink.playWorld(sfx, picked.pos, cam, { gain: groupScale });
@@ -399,12 +403,12 @@ export class WorldAudioTracker {
     for (const u of view.own) {
       this.prevOwn.set(u.id, {
         id: u.id, kind: u.kind, x: u.x, y: u.y, hp: u.hp, live: u.live,
-        burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null, busy: Boolean(u.busy), cargo: u.cargo?.length ?? 0,
+        burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null, busy: Boolean(u.busy), cargo: u.cargo?.length ?? 0, rowing: !!u.rowing,
       });
     }
     this.prevEnemies.clear();
     for (const e of view.enemies) {
-      this.prevEnemies.set(e.id, { id: e.id, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp });
+      this.prevEnemies.set(e.id, { id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp });
     }
     this.prevBuildings.clear();
     for (const b of view.buildings) {

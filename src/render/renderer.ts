@@ -106,6 +106,7 @@ export class Renderer {
     this.liveFeatures = new FeatureLayer(art, 'colour');
     this.units = new UnitLayer(art);
     this.buildings = new BuildingLayer(art, this.units.live);
+    this.buildings.known = this.known;
     this.units.onBuildingHit = (at, when, strict) => this.buildings.hit(at, when, strict);
     this.units.onTreeHit = (at, radius, when) => this.liveFeatures.shakeTrees(at, radius, when);
     this.units.towerTop = (from, to) => this.buildings.towerTop(from, to);
@@ -374,7 +375,7 @@ export class Renderer {
     this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView, winter);
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
     this.climate.frameWorld(truth ? undefined : view.snowMarks, truth ? undefined : view.iceBreaks, view.tick, this.light, now, inView);
-    if (truth) this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView);
+    if (truth) this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView, truth.terrain);
     else this.units.frame(view, a, overlay.selected, this.light, this.liveField.tiles, zoom, now, inView);
     this.buildings.place(truth ? null : overlay, view.buildings, this.known, zoom, now);
     const sp = !truth && overlay.spotlight ? overlay.spotlight : null;

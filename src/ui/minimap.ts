@@ -1,7 +1,7 @@
 // Pikkukartta: näyttää pelaajan tunteman mustekartan, elävän valon alueet, yksiköt, rakennukset ja kameran kehyksen.
 import type { CameraView } from '../audio/spatial';
 import { tr } from '../i18n';
-import { BUILDINGS } from '../sim/data';
+import { BUILDINGS, isShip } from '../sim/data';
 import {
   MAP_SIZE,
   MARK_FADE_TICKS,
@@ -630,7 +630,17 @@ export class Minimap {
       return r;
     };
 
+    // Laivat näkyvät pienenä runkona: kuningaskin voi olla kyydissä.
+    const drawShip = (ux: number, uy: number, fill: string): void => {
+      ctx.beginPath();
+      ctx.moveTo(ux - 3.4, uy - 0.6); ctx.lineTo(ux + 3.4, uy - 0.6); ctx.lineTo(ux + 2, uy + 1.6); ctx.lineTo(ux - 2, uy + 1.6); ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.strokeStyle = 'rgba(24, 16, 10, 0.85)'; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ux, uy - 0.6); ctx.lineTo(ux, uy - 3.6); ctx.stroke();
+    };
+
     if (rev) {
+      for (const u of rev.units) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, view.ffa && u.color != null ? ffaHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829');
       for (const b of rev.buildings) {
         const col = view.ffa && b.color != null ? ffaHex(b.color) : b.team === 0 ? '#2457a8' : '#c9382b';
         drawBuilding(b.x, b.y, b.size, col, b.kind);
@@ -651,6 +661,9 @@ export class Minimap {
         drawBuilding(b.x, b.y, b.size, col, b.kind);
       }
 
+      for (const u of view.own) if (isShip(u.kind) && u.live) drawShip(u.x * sx, u.y * sy, ownUnitColor);
+      for (const u of view.allyUnits) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, '#3ec47c');
+      for (const u of view.enemies) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, view.ffa && u.color != null ? ffaHex(u.color) : '#d93829');
       for (const u of view.allyUnits) {
         if (!isLeader(u.kind)) continue;
         drawLeader(u.x * sx, u.y * sy, u.kind, '#3ec47c');

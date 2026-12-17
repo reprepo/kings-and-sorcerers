@@ -339,7 +339,7 @@ export class Hud {
       this.logEntries.push(e);
       this.list.append(this.entry(e));
       this.lastLog = e.id;
-      if (e.msg?.k === 'noFreeMessengers') this.sayCenter(formatLogMsg(e.msg));
+      if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg)); // pelaajan oma käsky ei onnistunut
     }
     while (this.logEntries.length > 50) this.logEntries.shift();
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();

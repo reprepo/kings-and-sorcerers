@@ -3,7 +3,7 @@ import { BUILDINGS } from '../src/sim/data';
 import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZE;
-export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd', 'air'];
+export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd', 'air', 'sea'];
 export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
@@ -107,6 +107,30 @@ export function newScene(scene: string, k: Kit): Extra {
         return out;
       },
     };
+  }
+
+  if (scene === 'sea') { // telakat neljään suuntaan ja rakenteilla, kuljetuslaivat, soutajat ja merkinnät vedessä
+    view.mapKind = 'archipelago';
+    grass(48, 54, N, 94);
+    const water = (x0: number, y0: number, x1: number, y1: number): void => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) truth[y * N + x] = T.WATER; };
+    water(64, 66, 80, 80); water(48, 87, N, 94);
+    known(48, 54, N, 94);
+    place(boss, 58, 76);
+    build('shipyard', 61, 70); build('shipyard', 80, 70); build('shipyard', 70, 63); build('shipyard', 70, 80);
+    build('shipyard', 52, 84, 0.05); build('shipyard', 57, 84, 0.3); build('shipyard', 62, 84, 0.7);
+    enemy('shipyard', 82, 84, true, true); enemy('shipyard', 88, 84, false, true);
+    const cargo = [1, 2, 3, 4, 5, 6, 7];
+    const ship = own('transportShip', 70, 72, { state: 'moving', cargo });
+    own('transportShip', 76, 77, { cargo: [1] }); own('transportShip', 67, 77.5, { live: false });
+    const rower = own('messenger', 66, 68, { state: 'moving', rowing: true }), scout = own('scout', 77, 68, { rowing: true });
+    const enemyShip = foe('transportShip', 70, 90.5), enemyRower = foe('scout', 80, 90);
+    enemyRower.rowing = true; void scout;
+    k.mark('scout', 88, 91, 0.2); k.mark('transportShip', 92, 90, 0.4); k.mark('messenger', 90, 86, 0.1);
+    movers.push({ u: ship, path: (t) => ({ x: 72 + Math.cos(t * 0.25) * 4.5, y: 73 + Math.sin(t * 0.25) * 2.6 }) });
+    movers.push({ u: rower, path: (t) => ({ x: 66 + ((t * 0.6) % 8), y: 68 + Math.sin(t * 0.3) * 0.4 }) });
+    movers.push({ u: enemyShip, path: (t) => ({ x: 60 + ((t * 1.2) % 30), y: 90.5 }) });
+    movers.push({ u: enemyRower, path: (t) => ({ x: 92 - ((t * 0.8) % 20), y: 90 + Math.sin(t) * 0.3 }) });
+    return { after: null, hits: null };
   }
 
   // ---- Piiritys ja kuormitus ----

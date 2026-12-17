@@ -196,6 +196,28 @@ describe('maailman ääniseuraaja', () => {
     expect(hum.names()).not.toContain('marchStep');
   });
 
+  it('merellä: vesillelasku, purjehdus, soutu, loiskahdus, uppoaminen ja telakan kello', () => {
+    const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+    const ship = (o: Partial<OwnView> = {}) => ownUnit(5, { kind: 'transportShip', ...o });
+    tracker.update(makeView({ tick: 1, own: [ownUnit(6, { kind: 'scout' })], buildings: [building(9, { kind: 'shipyard', size: 3, progress: 0.9 })] }), CAM);
+    tracker.update(makeView({ tick: 2, own: [ship(), ownUnit(6, { kind: 'scout', rowing: true })], buildings: [building(9, { kind: 'shipyard', size: 3, progress: 1 })] }), CAM);
+    expect(sink.names()).toEqual(expect.arrayContaining(['shipLaunch', 'rowing', 'harbourBell']));
+    expect(sink.names()).not.toContain('trainComplete');
+    expect(sink.names()).not.toContain('buildComplete');
+    sink.clear();
+    tracker.update(makeView({ tick: 3, own: [ownUnit(6, { kind: 'scout', rowing: true })] }), CAM);
+    expect(sink.names()).toContain('shipSink');
+    expect(sink.names()).not.toContain('unitDeath');
+    // Liikkuva laiva liplattaa ja soutaja soutaa, kumpikaan ei marssi.
+    const sea = new SpySink(), t2 = new WorldAudioTracker(sea);
+    t2.update(makeView({ tick: 0 }), CAM);
+    t2.update(makeView({ tick: 20, own: [ship({ x: 40.2, px: 40 })] }), CAM);
+    t2.update(makeView({ tick: 40, own: [ship(), ownUnit(8, { kind: 'messenger', rowing: true, x: 40.2, px: 40 })] }), CAM);
+    expect(sea.names()).toEqual(expect.arrayContaining(['shipSail', 'rowing']));
+    expect(sea.names()).not.toContain('marchStep');
+    expect(sea.names()).not.toContain('hoofStep');
+  });
+
   it('laukaisee rakentamisen, koulutuksen, päivitykset, loitsut ja kaivautumisen', () => {
     const sink = new SpySink();
     const tracker = new WorldAudioTracker(sink);
