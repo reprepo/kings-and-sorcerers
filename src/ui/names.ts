@@ -38,6 +38,12 @@ const UNIT_HELP_EN: Record<UnitKind, string> = {
   bomber: 'Drops powder bombs on ground units, buildings (double damage) and machines below, hitting friendly units too. Cannot hit flying units. Can bomb a target spot (A). Only archers, sorcerers, fighters, archer and rocket towers and the castle can hit it.',
   airTransport: 'Unarmed. Carries 10 units (a giant takes 2) over rivers, walls and water. To board, select units and right-click the transport; to unload, press Unload (T) and click the map. Loads and unloads on any walkable ground. If it is destroyed, everyone aboard dies. Only archers, sorcerers, fighters, archer and rocket towers and the castle can hit it.',
   transportShip: 'Carries 10 units (a giant takes 2) between islands. Loads and unloads at the shore. Unarmed. If it sinks, everyone aboard dies.',
+  fighterShip: 'Fast and cheap warship that hunts transport ships (×1.75 damage) and rowboats. Fires only at ships.',
+  antiAirShip: 'Double damage to flying units, normal damage to small ships and weak damage (×0.4) to transport ships, battleships and flagships.',
+  battleship: 'Beats other ships one on one. The only ship that fires at the shore: units and buildings (double damage to buildings). The catapult outranges it.',
+  flagship: 'A floating commander: ships and units within 8 tiles obey immediately, and messengers carry orders through it. Your ships within 6 tiles deal 10 % more damage. One per player.',
+  fireShip: 'Sails among enemy ships and explodes once (130 damage in radius 2), hurting friendly ships too. If it is sunk first, it does not explode.',
+  submarine: 'Does not attack. Maps the sea like a scout with twice the scout\'s view. Enemies can see and hit it only within 2 tiles of a shore. Its map reaches you when it returns to your shipyard.',
 };
 
 const UNIT_HELP_FI: Record<UnitKind, string> = {
@@ -61,6 +67,12 @@ const UNIT_HELP_FI: Record<UnitKind, string> = {
   bomber: 'Pudottaa ruutipommeja alla oleviin maajoukkoihin, rakennuksiin (kaksinkertainen vahinko) ja koneisiin, myös omiin. Ei osu lentäviin. Voi pommittaa haluttua kohtaa (A). Siihen osuvat vain jousimiehet, velhot, hävittäjät, jousi- ja ilotulitustornit sekä linna.',
   airTransport: 'Aseeton. Kuljettaa 10 joukkoa (jätti vie 2 paikkaa) jokien, muurien ja veden yli. Kyytiin: valitse joukot ja klikkaa kuljetusta oikealla. Maihin: paina Pura (T) ja klikkaa karttaa. Lastaa ja purkaa missä tahansa kuljettavassa maastossa. Jos se tuhoutuu, kaikki kyydissä olevat kuolevat. Siihen osuvat vain jousimiehet, velhot, hävittäjät, jousi- ja ilotulitustornit sekä linna.',
   transportShip: 'Kuljettaa 10 joukkoa (jätti vie 2 paikkaa) saarelta toiselle. Lastaa ja purkaa rannassa. Ei ammu. Jos se uppoaa, kaikki kyydissä olevat kuolevat.',
+  fighterShip: 'Nopea ja halpa sotalaiva, joka jahtaa kuljetuslaivoja (vahinko × 1,75) ja soutuveneitä. Ampuu vain laivoihin.',
+  antiAirShip: 'Kaksinkertainen vahinko lentäviin, normaali pieniin laivoihin ja heikko (× 0,4) kuljetus-, taistelu- ja lippulaivoihin.',
+  battleship: 'Voittaa muut laivat yksi vastaan yksi. Ainoa laiva, joka ampuu rannalle: joukkoihin ja rakennuksiin (rakennuksiin kaksinkertainen vahinko). Katapultti yltää kauemmas.',
+  flagship: 'Kelluva komentaja: laivat ja joukot 8 ruudun sisällä tottelevat heti, ja lähetit kulkevat sen kautta. Omat laivat 6 ruudun sisällä tekevät 10 % enemmän vahinkoa. Yksi pelaajaa kohti.',
+  fireShip: 'Purjehtii vihollislaivojen keskelle ja räjähtää kerran (130 vahinkoa 2 ruudun säteellä), myös omiin. Jos se upotetaan ensin, se ei räjähdä.',
+  submarine: 'Ei hyökkää. Piirtää merta kuten scout ja näkee kaksi kertaa niin suuren alueen. Vihollinen näkee sen ja osuu siihen vain 2 ruudun päässä rannasta. Piirros tulee perille, kun se palaa omalle telakalle.',
 };
 
 /** Vahvuudet yhdellä lyhyellä rivillä. */

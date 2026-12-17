@@ -73,6 +73,12 @@ export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
   bomber: ['bomber', 'bombers'],
   airTransport: ['air transport', 'air transports'],
   transportShip: ['transport ship', 'transport ships'],
+  fighterShip: ['fighter ship', 'fighter ships'],
+  antiAirShip: ['anti-air ship', 'anti-air ships'],
+  battleship: ['battleship', 'battleships'],
+  flagship: ['flagship', 'flagships'],
+  fireShip: ['fire ship', 'fire ships'],
+  submarine: ['submarine', 'submarines'],
 };
 
 export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
@@ -96,6 +102,12 @@ export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
   bomber: ['pommittaja', 'pommittajaa'],
   airTransport: ['ilmakuljetus', 'ilmakuljetusta'],
   transportShip: ['kuljetuslaiva', 'kuljetuslaivaa'],
+  fighterShip: ['hävittäjälaiva', 'hävittäjälaivaa'],
+  antiAirShip: ['ilmatorjuntalaiva', 'ilmatorjuntalaivaa'],
+  battleship: ['taistelulaiva', 'taistelulaivaa'],
+  flagship: ['lippulaiva', 'lippulaivaa'],
+  fireShip: ['tulilaiva', 'tulilaivaa'],
+  submarine: ['sukellusvene', 'sukellusvenettä'],
 };
 
 export const unitName = (k: UnitKind, many = false, lang: Lang = currentLang): string =>

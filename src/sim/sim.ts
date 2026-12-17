@@ -17,6 +17,7 @@ import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
 import { moleStep, stepSpies, stepTrails } from './special';
+import { breakIce, updateDiving } from './naval';
 import { boardStep, carryCargo, sinkCargo, unloadAll } from './transport';
 import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
 import { canHealPassively, isArmed, sketches } from './units';
@@ -103,6 +104,8 @@ export function stepScenario(s: Scenario): boolean {
   stepTowers(w);
   moveAll(w);
   updateRowing(w);
+  updateDiving(w);
+  breakIce(w);
   carryCargo(w);
   stepShots(w);
   stepSnowMarks(w);

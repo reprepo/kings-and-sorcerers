@@ -204,7 +204,7 @@ export function stepMagic(w: World): void {
       const near = w.buildings.some((b) => b.owner === u.master && b.kind === 'manaFountain' && b.done && b.hp > 0 && rectDist(u, b) <= MANA.fountainRadius);
       u.mana = Math.min(MANA.max, u.mana + (MANA.perSecond + (near ? MANA.fountain : 0)) / TPS);
     }
-    if (u.looks) u.unmasked = w.units.some((o) => hostile(u.team, o) && !o.dead && !o.safe && dist(o, u) <= UNMASK);
+    if (u.looks) u.unmasked = w.units.some((o) => hostile(u.team, o) && !o.dead && !o.safe && !o.dived && dist(o, u) <= UNMASK); // sukelluksissa oleva ei paljastu tästäkään
     if (!u.thrall) continue;
     const by = w.byId.get(u.thrall.by);
     if (w.tick >= u.thrall.until || !by || by.dead) { release(w, u); continue; }

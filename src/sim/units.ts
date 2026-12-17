@@ -1,11 +1,12 @@
 // Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
-import { AIRCRAFT, FACTIONS, FIREBALL, GROUND_SPLASH, ROW_SPEED, hasFactionStats, isMachine, isShip, MACHINES, SPELLS, TRAINING } from './data';
+import { AIRCRAFT, BIG_SHIPS, FACTIONS, FIRE_SHIP, FIREBALL, GROUND_SPLASH, ROW_SPEED, hasFactionStats, isMachine, isShip, MACHINES, SPELLS, TRAINING } from './data';
 import type { Way } from './path';
 import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
 /** Missä kohde on. Ase osuu vain niihin kerroksiin, jotka sille on annettu (Weapon.hits).
- *  sea = laiva tai soutuveneessä soutava lähetti tai scout. carried = kuljetuksen kyydissä: mikään ase ei osu siihen, eikä sitä voi valita kohteeksi. */
-export type Layer = 'ground' | 'air' | 'below' | 'carried' | 'sea';
+ *  sea = laiva tai soutuveneessä soutava lähetti tai scout. carried = kuljetuksen kyydissä: mikään ase ei osu siihen, eikä sitä voi valita kohteeksi.
+ *  deep = sukellusvene kaukana rannasta (Unit.dived): mikään ase tai räjähdys ei osu siihen, eikä vihollinen huomaa sitä. */
+export type Layer = 'ground' | 'air' | 'below' | 'carried' | 'sea' | 'deep';
 
 export interface Weapon {
   dmgMin: number; dmgMax: number;
@@ -40,6 +41,14 @@ const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapo
 const AIRBORNE: readonly Layer[] = ['ground', 'air', 'sea'];
 const EXPLOSIVE: readonly Layer[] = ['ground', 'below', 'sea'];
 const ANTI_AIR: readonly Layer[] = ['air'];
+/** Laivojen tykit osuvat vain merellä oleviin (laivat ja soutuveneet). Maalle ampuu vain taistelulaiva. */
+const NAVAL: readonly Layer[] = ['sea'];
+const FLAK: readonly Layer[] = ['air', 'sea'];
+/** Ilmatorjuntalaivan kertoimet: lentäviin × 2, isoihin laivoihin × 0,4, muihin normaali. */
+const AA_VS: Partial<Record<UnitKind, number>> = Object.fromEntries([
+  ...[...AIRCRAFT].map((k) => [k, 2] as const),
+  ...[...BIG_SHIPS].map((k) => [k, 0.4] as const),
+]);
 /** Katapultin kiven ja tykinkuulan nopeus ruutua sekunnissa sekä pommin putoamisaika sekunteina. */
 export const STONE_SPEED = 10, CANNON_SPEED = 19, BOMB_FALL = 0.5;
 
@@ -75,8 +84,16 @@ export const STATS: Record<UnitKind, Stats> = {
   fighter: stats(220, 0, 4.0, 9, weapon(12, 16, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
   bomber: stats(320, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2 })),
   airTransport: stats(300, 0, 2.6, 8),
-  // Laivat (luku 6). Kuljetuslaiva ei ammu.
+  // Laivat (luku 6). Kuljetuslaiva ei ammu. Vain taistelulaiva ampuu maalle ja rakennuksiin.
   transportShip: stats(450, 2, 2.4, 8),
+  fighterShip: stats(320, 1, 3.4, 9, weapon(14, 18, 1.4, 5, { hits: NAVAL, look: 'cannon', building: 0, vs: { transportShip: 1.75 } })),
+  antiAirShip: stats(420, 1, 2.6, 9, weapon(16, 22, 1.5, 7, { hits: FLAK, look: 'cannon', building: 0, vs: AA_VS })),
+  battleship: stats(1100, 4, 1.5, 9, weapon(50, 65, 3.5, 7, { splash: GROUND_SPLASH.battleship!, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, building: 2 })),
+  flagship: stats(1400, 5, 1.8, 10, weapon(30, 40, 2.5, 6, { hits: NAVAL, look: 'cannon', building: 0 })),
+  // Tulilaiva räjähtää kerran vihollislaivojen keskellä (naval.ts). Ase kertoo vain, keihin se tähtää ja kuinka läheltä.
+  fireShip: stats(120, 0, 3.6, 7, weapon(FIRE_SHIP.damage, FIRE_SHIP.damage, 1, FIRE_SHIP.reach, { splash: FIRE_SHIP.radius, hits: NAVAL, look: 'fireball', building: 0 })),
+  // Sukellusvene ei hyökkää. Se piirtää karttaa kuten scout, ja sen näkemä pinta-ala on kaksinkertainen (9 × √2 ≈ 12,7).
+  submarine: stats(120, 0, 2.2, 12.7),
 };
 
 /** Tornien ja castlen aseet. Kantama mitataan rakennuksen keskeltä. */
@@ -107,13 +124,16 @@ export const isTrainable = (k: string): k is TrainableKind => k in TRAINING;
 export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
 /** Kuningas ja minikomentaja: aina yhteydessä, ja lähetit kulkevat heidän luotaan. */
-export const isChief = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander';
+/** Aseistettu laiva, joka väistää lyhyemmän kantaman ampujia latauksen ajan (combat.ts). Tulilaiva ei väistä. */
+export const canKite = (k: UnitKind): boolean => isShip(k) && k !== 'fireShip' && STATS[k].weapon !== null;
+/** Lippulaiva on kelluva komentaja: sama käskyalue kuin minikomentajalla, ja lähetit kulkevat sen kautta. */
+export const isChief = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander' || k === 'flagship';
 /** Aseistettu tukijoukko: tottelee hyökkäyskäskyjä ja käytöstilaa, mutta ei ole sotilas. */
 export const isSupport = (k: UnitKind): boolean => k === 'sorcerer';
 /** Kaikki taistelevat joukot paitsi komentajat ja tukijoukot. */
 export const isSoldier = (k: UnitKind): boolean => isArmed(k) && !isChief(k) && !isSupport(k);
 /** Piirtää karttaa ja tuo piirroksen kotiin. */
-export const sketches = (k: UnitKind): boolean => k === 'scout' || k === 'spy';
+export const sketches = (k: UnitKind): boolean => k === 'scout' || k === 'spy' || k === 'submarine';
 export const flies = (k: UnitKind): boolean => AIRCRAFT.has(k);
 /** Taistelujoukot, komentajat ja laivat kulkevat käskynsä kartan mukaan ja pysähtyvät, jos kartta oli väärä. Muut kiertävät itse.
  *  Siksi väärennetty saari tai salmi johtaa laivastonkin harhaan. */
@@ -121,9 +141,9 @@ export const trustsMap = (k: UnitKind): boolean => (isArmed(k) && !flies(k) && !
 export { isShip };
 
 /** Yksikön paikkaan liittyvät tiedot. oars = osaa soutaa (Saariston lähetti ja scout), rowing = soutaa juuri nyt vedessä. */
-interface Placed { kind: UnitKind; burrowed: boolean; aboard?: number; oars?: boolean; rowing?: boolean }
+interface Placed { kind: UnitKind; burrowed: boolean; aboard?: number; oars?: boolean; rowing?: boolean; dived?: boolean }
 export const layerOf = (u: Placed): Layer =>
-  (u.aboard ? 'carried' : flies(u.kind) ? 'air' : isShip(u.kind) || u.rowing ? 'sea' : u.burrowed ? 'below' : 'ground');
+  (u.aboard ? 'carried' : flies(u.kind) ? 'air' : u.dived ? 'deep' : isShip(u.kind) || u.rowing ? 'sea' : u.burrowed ? 'below' : 'ground');
 /** Osuuko ase rakennuksiin. */
 export const hitsBuildings = (weapon: Weapon): boolean => weapon.building > 0;
 /** Ilmassa, kyydissä tai vedessä: ei kävele maassa, joten ei huku, ei jätä jälkiä eikä hidastu mudassa. */

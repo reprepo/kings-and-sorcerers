@@ -264,6 +264,10 @@ export interface Unit {
   // Merellä
   readonly oars: boolean;  // Saariston lähetti tai scout: soutaa vedessä omalla veneellään (kulkutapa 'row')
   rowing: boolean;         // soutaa juuri nyt vedessä (kerros 'sea'); päivittyy liikkeen jälkeen
+  dived: boolean;          // sukellusvene yli SUB_SHORE ruudun päässä maasta (kerros 'deep'); päivittyy liikkeen jälkeen (naval.ts)
+  iceSlow: number;         // laiva rikkoo jäätä: kulkee puolella nopeudella tähän askeleeseen asti (naval.ts)
+  iceDodge: number;        // laiva kiertää jäällä seisovaa joukkoa tähän askeleeseen asti: ei oikaise reitillä (movement.ts)
+  icePlow: number;         // jääruutu, jolla seisovan joukon läpi laiva on päättänyt mennä, koska kiertotietä ei ole. -1 = ei mikään
 
   // Kuljetus (transport.ts)
   aboard: number;          // kuljetus, jonka kyydissä yksikkö on, 0 = ei kyydissä
@@ -442,7 +446,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
     mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
     safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0, aboard: 0, cargo: [],
-    oars: rowsOn(w.mapKind, kind), rowing: false,
+    oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceDodge: 0, icePlow: -1,
   };
   w.units.push(u);
   w.byId.set(u.id, u);
