@@ -72,7 +72,7 @@ export const STATS: Record<UnitKind, Stats> = {
   messenger: stats(40, 0, 4.2, 7),
   commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
   // Ilmajoukot (SAARISTO_JA_ILMASOTA.md, luku 7). Hävittäjä osuu vain lentäviin, pommittaja maahan ja rakennuksiin.
-  fighter: stats(220, 0, 4.0, 9, weapon(12, 16, 0.9, 4.5, { hits: ANTI_AIR, look: 'arrow', building: 0 })),
+  fighter: stats(220, 0, 4.0, 9, weapon(12, 16, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
   bomber: stats(320, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2 })),
   airTransport: stats(300, 0, 2.6, 8),
   // Laivat (luku 6). Kuljetuslaiva ei ammu.
@@ -84,7 +84,7 @@ export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
   archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
   cannonTower: weapon(30, 40, 2.6, 7, { splash: 2, edge: 0.75, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, vs: { swordsman: 1.75, catapult: 1.75 } }),
   castle: weapon(12, 16, 1.2, 8, { hits: AIRBORNE, look: 'arrow' }),
-  rocketTower: weapon(26, 36, 2.2, 9, { splash: 1.8, hits: ANTI_AIR, look: 'cannon', building: 0 }), // ilotulitteet räjähtävät ilmassa
+  rocketTower: weapon(26, 36, 2.2, 9, { splash: 1.8, hits: ANTI_AIR, look: 'rocket', building: 0 }), // ilotulitteet räjähtävät ilmassa
 };
 /** Sorcererin tulipallo: lentää kohti pistettä ja räjähtää perillä tai ensimmäiseen viholliseen, vahingoittaen kaikkia maajoukkoja ja rakennuksia, myös omia. */
 export const FIREBALL_WEAPON: Weapon = weapon(FIREBALL.dmgMin, FIREBALL.dmgMax, 0, SPELLS.fireball.range, {

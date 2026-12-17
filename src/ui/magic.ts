@@ -60,7 +60,8 @@ export function spellFail(spell: SpellKind, t: SpellTarget): string | null {
     case 'commander': return tr('Cannot mind-control the king', 'Kuningasta ei voi ottaa hallintaan');
     case 'minicommander': return tr('Cannot mind-control a commander', 'Komentajaa ei voi ottaa hallintaan');
     case 'decoy': return tr('Cannot mind-control a decoy', 'Valejoukkoa ei voi ottaa hallintaan');
-    case 'flyingWagon': return tr('Cannot mind-control flying units', 'Lentävää ei voi ottaa hallintaan');
+    case 'flyingWagon': case 'fighter': case 'bomber': case 'airTransport':
+      return tr('Cannot mind-control flying units', 'Lentävää ei voi ottaa hallintaan');
     default: return null;
   }
 }

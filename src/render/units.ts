@@ -20,7 +20,7 @@ const TOP: Record<UnitKind, number> = {
   commander: 2.1, minicommander: 2.5, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
   cavalry: 2.4, catapult: 2.05, giant: 2.95, flyingWagon: 3.4, spy: 1.45, mole: 1.95,
   sorcerer: 2.15, decoy: 1.55,
-  fighter: 3.4, bomber: 3.4, airTransport: 3.4, // väliaikaisesti kuten flying wagon
+  fighter: 1.95, bomber: 2.6, airTransport: 3.75,
   transportShip: 2.05, // väliaikaisesti kuten katapultti
 };
 /** Bruten katapultti on korkea linko, Noblen matala. */
@@ -34,6 +34,7 @@ const WALK = { ms: 88, hop: 0.09, sway: 0.065 };
 const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
   minicommander: { ms: 68, hop: 0.12, sway: 0.06 }, scout: { ...WALK, ms: 62 }, messenger: { ...WALK, ms: 62 }, cavalry: { ms: 70, hop: 0.12, sway: 0.06 }, giant: { ms: 190, hop: 0.1, sway: 0.05 },
   catapult: { ms: 45, hop: 0.03, sway: 0.012 }, mole: { ms: 34, hop: 0.03, sway: 0.01 }, flyingWagon: { ms: 420, hop: 0.1, sway: 0.03 },
+  fighter: { ms: 240, hop: 0.07, sway: 0.035 }, bomber: { ms: 380, hop: 0.08, sway: 0.025 }, airTransport: { ms: 560, hop: 0.09, sway: 0.015 },
 };
 /** Hahmon keskikohta ruutuina paikan yläpuolella: tähän hiirellä osutaan. */
 export const bodyHeight = (kind: UnitKind, faction: Faction, mark = false): number => topOf(kind, faction) * 0.45 + (mark ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // merkintä on maassa
@@ -494,6 +495,12 @@ export class UnitLayer {
     // Rakennuksen ruutuihin osunut isku kuuluu rakennukselle, vaikka vieressä seisoisi joku.
     const near = this.nearest(h.to), whom = near && near !== who ? near : null;
     const from = h.kind === 'bolt' ? staff : tower ?? { x: h.from.x, y: h.from.y - BODY - (who?.lift ?? 0) };
+    // Hävittäjän luodit ja ilotulitteet osuvat lentäviin: ne räjähtävät ilmassa kohteen korkeudella, eivät maassa tai rakennuksessa.
+    if (h.kind === 'gun' || h.kind === 'rocket') {
+      const land = this.effects.add(h, from, BODY * 0.9 + (whom?.lift ?? ALTITUDE.fighter!), now);
+      if (whom) whom.hurt = land;
+      return;
+    }
     const land = this.effects.add(h, from, BODY * 0.9 + (h.splash > 0 ? 0 : whom?.lift ?? 0), now);
     if (h.kind === 'stone' && h.splash > 0) this.onTreeHit(h.to, h.splash, land);
     if (this.onBuildingHit(h.to, land, true)) return;

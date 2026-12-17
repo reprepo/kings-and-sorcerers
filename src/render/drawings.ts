@@ -544,9 +544,11 @@ export function drawPreviewGoal(c: Ctx, color: string): void { // 64 x 64
 
 // ---- Käskyjonon numeroidut pysähdykset ----
 
-export type StopIcon = 'move' | 'attack' | 'gather' | 'build' | 'cast' | 'follow';
-const STOP_INK: Record<StopIcon, string> = { move: '#33200f', attack: '#a3200f', gather: '#9a6a12', build: '#7b4a22', cast: '#6a35ad', follow: '#1e667e' };
-const STOP_PALE: Record<StopIcon, string> = { move: '#fffbe6', attack: '#ffb7a3', gather: '#ffe08a', build: '#efc894', cast: '#dcbcff', follow: '#b8e8f5' };
+/** board = nousu kuljetuksen kyytiin, unload = purku kyydistä. */
+export type StopIcon = 'move' | 'attack' | 'gather' | 'build' | 'cast' | 'follow' | 'board' | 'unload';
+export const STOP_ICONS: readonly StopIcon[] = ['move', 'attack', 'gather', 'build', 'cast', 'follow', 'board', 'unload'];
+const STOP_INK: Record<StopIcon, string> = { move: '#33200f', attack: '#a3200f', gather: '#9a6a12', build: '#7b4a22', cast: '#6a35ad', follow: '#1e667e', board: '#2f7a46', unload: '#a8542a' };
+const STOP_PALE: Record<StopIcon, string> = { move: '#fffbe6', attack: '#ffb7a3', gather: '#ffe08a', build: '#efc894', cast: '#dcbcff', follow: '#b8e8f5', board: '#bfeccb', unload: '#ffc9a6' };
 
 /** Pyöreä merkki numerolle, kohta 46, 56. Lajin kuva kulmassa. preview = vielä lähettämätön. */
 export function drawStop(c: Ctx, kind: StopIcon, preview: boolean): void { // 112 x 100
@@ -563,6 +565,13 @@ export function drawStop(c: Ctx, kind: StopIcon, preview: boolean): void { // 11
     p.shape([[75, 16], [97, 16], [97, 29], [86, 42], [75, 29]], '#2e88a6', 2.4, '#153a47', 0);
     p.line([[86, 20], [86, 36]], 2.2, '#fbf1d2');
     p.line([[80, 27], [92, 27]], 2.2, '#fbf1d2');
+  }
+  else if (kind === 'board' || kind === 'unload') { // kori ja nuoli sisään tai ulos
+    p.shape([[73, 18], [99, 18], [96, 27], [76, 27]], '#a8733f', 2.2, '#33200f', 0.1);
+    p.line([[72, 18], [100, 18]], 3.2, '#33200f');
+    const up = kind === 'board', [y0, y1] = up ? [45, 27] : [25, 45], d = up ? 1 : -1, col = STOP_INK[kind];
+    p.line([[86, y0], [86, y1 + d * 6]], 8.5, '#33200f'); p.line([[86, y0], [86, y1 + d * 6]], 4.4, col);
+    p.shape([[75, y1 + d * 10], [86, y1 - d * 1], [97, y1 + d * 10]], col, 2.2, '#33200f', 0);
   }
   else small(kind === 'gather' ? 'pick' : 'hammer', 0.5);
 }

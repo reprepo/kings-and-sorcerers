@@ -64,7 +64,7 @@ function torso(p: Pen, k: Kit, x: number, y: number, s = 1): void {
   } else { body(p, k, x, y, s); plate(p, k, x, y, s); }
 }
 /** Factionin kypärä. (x, y) = pään keskikohta. */
-function helmet(p: Pen, k: Kit, x: number, y: number, s: number, crest = false): void {
+export function helmet(p: Pen, k: Kit, x: number, y: number, s: number, crest = false): void {
   const at = (pts: Pt[]): Pt[] => pts.map(([a, b]) => [x + a * s, y + b * s]);
   if (k.brute) {
     horn(p, k, x - 16 * s, y - 12 * s, -1, s); horn(p, k, x + 17 * s, y - 13 * s, 1, s);

@@ -325,7 +325,8 @@ export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
 /** z = lentäneen ammuksen korkeus pisteessä from. Silloin tämä on osuma, ja from on ammuksen paikka askelta aiemmin eikä ampuja. */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt'; from: Vec; to: Vec; splash: number; z?: number }
+/** gun = hävittäjän tykit, rocket = ilotulitustornin raketti (molemmat osuvat heti, lento näkyy vain kuvassa). */
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt' | 'gun' | 'rocket'; from: Vec; to: Vec; splash: number; z?: number }
 /** Ilmassa oleva räjähtävä ammus. px, py, pz = paikka askelta aiemmin, z = korkeus maasta, angle = lentosuunta.
  *  from = lähtöpaikka, null jos se ei ole valossa: ammus näkyy, mutta ampujaa ei kerrota. */
 export interface ShotView {

@@ -168,3 +168,18 @@ export function drawMask(c: Ctx): void { // 64 x 64
   p.shape([[10, 26], [20, 22], [32, 27], [44, 22], [54, 26], [52, 37], [43, 42], [34, 36], [30, 36], [21, 42], [12, 37]], '#2d3350', 2.6, '#1d1620', 0.5);
   p.oval(22, 31, 5, 3.8, '#fffdf0'); p.oval(42, 31, 5, 3.8, '#fffdf0');
 }
+
+/** Hävittäjän luotivana: valkoinen kärki ja kellertävä, häipyvä pyrstö. Kärki kohdassa 88, 8. */
+export function drawTracer(c: Ctx): void { // 96 x 16
+  const g = c.createLinearGradient(4, 0, 92, 0);
+  g.addColorStop(0, 'rgba(230,90,20,0)'); g.addColorStop(0.55, 'rgba(240,120,30,.75)'); g.addColorStop(1, 'rgba(255,190,70,1)');
+  c.fillStyle = g; c.beginPath(); c.moveTo(4, 8); c.lineTo(84, 3.5); c.quadraticCurveTo(95, 8, 84, 12.5); c.closePath(); c.fill();
+  c.fillStyle = '#fff6c8'; c.beginPath(); c.moveTo(40, 8); c.lineTo(84, 6); c.quadraticCurveTo(90, 8, 84, 10); c.closePath(); c.fill();
+}
+/** Ilotulitusraketti lennossa oikealle: raidallinen putki, kärkikartio ja keppi. Keskikohta 32, 16. */
+export function drawRocket(c: Ctx): void { // 64 x 32
+  const p = new Pen(c, 850, INK, 0.3);
+  p.line([[4, 17], [26, 16]], 3.4, '#8a5f35');
+  p.within([[22, 10], [46, 10], [46, 22], [22, 22]], '#f4ead0', 2.4, () => { for (const x of [26, 36]) p.shape([[x, 8], [x + 5, 8], [x + 2, 24], [x - 3, 24]], '#d8432f', 0, INK, 0); }, 0);
+  p.shape([[46, 9], [60, 16], [46, 23]], '#f1c232', 2.2, INK, 0);
+}

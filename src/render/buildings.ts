@@ -33,8 +33,8 @@ const SHAPE: Record<BuildingKind, Shape> = {
   futuristicTech: { top: [-1.75, -1.7, -2.2, -3.1], fires: [[-0.9, -0.2, 1], [0.5, -1.1, 1.1], [1.1, -0.3, 0.9], [-0.2, 0.7, 1], [0.1, -1.7, 0.9]] },
   scoutTower: { top: [-0.75, -0.9, -1.9, -2.6], fires: [[0, -1.6, 0.7], [0.1, -0.6, 0.7], [-0.15, 0.1, 0.7], [0.2, -1.1, 0.6], [-0.2, -1.8, 0.6]] },
   archerTower: { top: [-1.35, -1, -1.9, -2.7], fires: TOWER_FIRES }, cannonTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES },
-  rocketTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES }, // väliaikaisesti kuten cannon tower
-  airComplex: { top: [-1.75, -1.5, -1.5, -2.15], fires: [[0.4, -0.7, 1.2], [-0.9, -0.4, 1], [1, 0, 0.9], [-0.3, -0.9, 1], [0.2, 0.5, 0.9]] }, // väliaikaisesti kuten workshop
+  rocketTower: { top: [-1.35, -1, -1.9, -2.3], fires: TOWER_FIRES },
+  airComplex: { top: [-1.75, -1.3, -1.45, -2.25], fires: [[-0.85, -0.55, 1.2], [0.4, -0.75, 1], [1.1, -0.2, 0.9], [-0.3, 0.35, 1], [0.55, 0.5, 0.9]] },
   shipyard: { top: [-1.75, -1.5, -1.5, -2.15], fires: [[0.4, -0.7, 1.2], [-0.9, -0.4, 1], [1, 0, 0.9], [-0.3, -0.9, 1], [0.2, 0.5, 0.9]] }, // väliaikaisesti kuten workshop
   wall: BLOCK, gate: BLOCK,
 };
@@ -46,13 +46,13 @@ const BUSY: Partial<Record<BuildingKind, { door: Vec; smoke: Vec }>> = {
   fortress: { door: { x: 0, y: 0.65 }, smoke: { x: 0.25, y: -1.65 } },
   castle: { door: { x: 0, y: 0.62 }, smoke: { x: 0.2, y: -1.85 } },
   barracks: { door: { x: -0.94, y: 0.32 }, smoke: { x: 0.56, y: -1.83 } },
-  workshop: { door: { x: -0.88, y: 0.4 }, smoke: { x: 0.3, y: -1.45 } }, blacksmith: { door: { x: 0.55, y: 0.25 }, smoke: { x: 0.64, y: -1.6 } },
+  workshop: { door: { x: -0.88, y: 0.4 }, smoke: { x: 0.3, y: -1.45 } }, airComplex: { door: { x: -0.9, y: 0.45 }, smoke: { x: -0.85, y: -1.15 } }, blacksmith: { door: { x: 0.55, y: 0.25 }, smoke: { x: 0.64, y: -1.6 } },
 };
 /** Kohta, josta torni tai linna ampuu oikealle: jousi aukossa, tykin suu tai linnan kulmatorni. */
-const MUZZLE: Partial<Record<BuildingKind, Vec>> = { archerTower: { x: 0.45, y: -1.5 }, cannonTower: { x: 0.78, y: -1.62 }, castle: { x: 0.95, y: -1.35 } };
-/** Kehät sijoitettaessa: scout tower näkee kauas, archer tower ampuu 7 ruutua. Muilla torneilla ei ole ampumakehää. */
-const SHOOTS: Partial<Record<BuildingKind, number>> = { archerTower: 7, cannonTower: 7, castle: 8 };
-const LINKS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 'scoutTower', 'archerTower', 'cannonTower']);
+const MUZZLE: Partial<Record<BuildingKind, Vec>> = { archerTower: { x: 0.45, y: -1.5 }, cannonTower: { x: 0.78, y: -1.62 }, rocketTower: { x: 0.5, y: -1.95 }, castle: { x: 0.95, y: -1.35 } };
+/** Kehät sijoitettaessa: scout tower näkee kauas, archer tower ampuu 7 ruutua ja rocket tower 9. Muilla torneilla ei ole ampumakehää. */
+const SHOOTS: Partial<Record<BuildingKind, number>> = { archerTower: 7, cannonTower: 7, rocketTower: 9, castle: 8 };
+const LINKS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 'scoutTower', 'archerTower', 'cannonTower', 'rocketTower']);
 const isBlock = (k: BuildingKind): boolean => k === 'wall' || k === 'gate';
 
 /** Ruudut, joihin muuri liittyy. */

@@ -1,6 +1,6 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
-import { AIRCRAFT, GROUND_SPLASH } from '../sim/data';
+import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from '../sim/data';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
 import type { BuildingKind, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
@@ -23,14 +23,15 @@ export function groundSplashOf(units: readonly Pick<OwnView, 'kind'>[]): number 
   if (!armed.length || !armed.every((u) => canAttackGround(u.kind))) return null;
   return Math.max(...armed.map((u) => GROUND_SPLASH[u.kind]!));
 }
-/** Vapaata viestinviejää voi ohjata normaalisti, mutta käskymatkalla tai noudossa olevaa ei. Hallittu vihollisen viestinviejä tottelee. */
-export const isCommandable = (u: { kind: UnitKind; thrall?: unknown; busy?: boolean }): boolean =>
-  u.kind !== 'messenger' || !!u.thrall || !u.busy;
+/** Vapaata viestinviejää voi ohjata normaalisti, mutta käskymatkalla tai noudossa olevaa ei. Hallittu vihollisen viestinviejä tottelee.
+ *  Kuljetuksen kyydissä olevaa ei voi valita: se on kuljetuksen sisällä, ja käskyt annetaan kuljetukselle. */
+export const isCommandable = (u: { kind: UnitKind; thrall?: unknown; busy?: boolean; aboard?: number }): boolean =>
+  !u.aboard && (u.kind !== 'messenger' || !!u.thrall || !u.busy);
 /** Omat joukot ilman hallittuja. */
 export const ownOnly = (own: readonly OwnView[]): OwnView[] => own.filter((u) => !u.thrall);
 
 // ---- Valinta ----
-export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number; thrall?: boolean; busy?: boolean }
+export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number; thrall?: boolean; busy?: boolean; aboard?: number }
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 /** Lähin kohde säteen sisällä, tai null. tall = montako pikseliä korkea hahmo jatkuu keskikohdasta ylös ja alas. */
@@ -111,7 +112,9 @@ export type StepIntent =
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist' | 'repair'; buildingId?: number; targetId?: number; at: Vec; areaRadius?: number }
   | { type: 'cast'; spell: SpellKind; targetId?: number; casterId: number; mana: number; at: Vec } // at = kohteen paikka nyt
-  | { type: 'follow'; targetId: number; targetKind: UnitKind; ally?: boolean; at: Vec };
+  | { type: 'follow'; targetId: number; targetKind: UnitKind; ally?: boolean; at: Vec }
+  | { type: 'board'; targetId: number; targetKind: UnitKind; at: Vec } // nouse oman kuljetuksen kyytiin, at = kuljetuksen paikka nyt
+  | { type: 'unload'; at: Vec };                                          // kuljetus menee paikkaan ja laskee kyydissä olevat maahan
 /** Käskyt, jotka vaikuttavat heti ja koko jonoon. */
 export type Intent =
   | { type: 'stop' }
@@ -140,6 +143,8 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (type === 'query') return !u.live;
     if (type === 'burrow') return u.kind === 'mole';
     if (type === 'cast') return u.kind === 'sorcerer';
+    if (type === 'board') return canBoard(u.kind) && !u.thrall;
+    if (type === 'unload') return isCarrier(u.kind) && !u.thrall;
     if (type === 'looks') return u.kind === 'decoy' && u.live; // ulkoasun vaihto vaatii yhteyden
     return true;
   });
@@ -164,6 +169,45 @@ export function buildCommand(units: readonly OwnView[], intent: Intent): Command
 
 /** Valittu nappi uuden painalluksen jälkeen: sama nappi peruu valinnan, mutta Shift pohjassa (keep) jatkaa jonoa. */
 export const pressed = <T>(current: T | null, button: T, keep: boolean): T | null => (current === button && !keep ? null : button);
+
+// ---- Kuljetukset ----
+/** Kuljetuksen kuorma: käytetyt ja kaikki paikat sekä kyydissä olevat lajeittain (KIND_ORDER-järjestyksessä). */
+export interface Load { used: number; slots: number; kinds: { kind: UnitKind; count: number }[] }
+export function loadOf(carrier: Pick<OwnView, 'kind' | 'cargo'>, own: readonly Pick<OwnView, 'id' | 'kind'>[]): Load {
+  const byId = new Map(own.map((u) => [u.id, u]));
+  const riders = (carrier.cargo ?? []).map((id) => byId.get(id)).filter((u) => u !== undefined);
+  return {
+    used: riders.reduce((n, u) => n + cargoSize(u.kind), 0),
+    slots: TRANSPORT_SLOTS[carrier.kind] ?? 0,
+    kinds: KIND_ORDER.map((kind) => ({ kind, count: riders.filter((u) => u.kind === kind).length })).filter((k) => k.count > 0),
+  };
+}
+/** Paljonko valituista nousijoista mahtuu kyytiin: tarvittavat paikat ja vapaat paikat. */
+export function boardingRoom(units: readonly OwnView[], carrier: Pick<OwnView, 'id' | 'kind' | 'cargo'>, own: readonly Pick<OwnView, 'id' | 'kind'>[]): { need: number; free: number } {
+  const load = loadOf(carrier, own);
+  const need = recipients(units, 'board').filter((u) => u.id !== carrier.id).reduce((n, u) => n + cargoSize(u.kind), 0);
+  return { need, free: load.slots - load.used };
+}
+/**
+ * Tarkoittaako tavallinen käskyklikkaus omaan joukkoon kyytiin nousua: kohde on oma kuljetus (ei hallittu eikä liittolaisen),
+ * ja valituista ainakin yksi muu kuin kuljetus itse voi nousta kyytiin. Muuten klikkaus on seuraamiskäsky.
+ */
+export function boardsOnClick(units: readonly OwnView[], target: Pick<OwnView, 'id' | 'kind' | 'thrall'> & { ally?: boolean }): boolean {
+  if (target.ally || target.thrall || !isCarrier(target.kind)) return false;
+  return recipients(units, 'board').some((u) => u.id !== target.id);
+}
+/** Ryhmän tai muun listan joukot valittaviksi: kyydissä olevan tilalle tulee sen kuljetus (kerran). */
+export function selectableIds(own: readonly Pick<OwnView, 'id' | 'aboard'>[], ids: readonly number[]): number[] {
+  const byId = new Map(own.map((u) => [u.id, u]));
+  const out: number[] = [];
+  for (const id of ids) {
+    const u = byId.get(id);
+    if (!u) continue;
+    const pick = u.aboard && byId.has(u.aboard) ? u.aboard : u.aboard ? 0 : id;
+    if (pick && !out.includes(pick)) out.push(pick);
+  }
+  return out;
+}
 
 // ---- Reitin esikatselu ----
 /** Päättyykö kartasta laskettu reitti selvästi muualle kuin pyydettiin. Hyökkäykselle riittää, että alueelle pääsee. */

@@ -10,6 +10,8 @@ import type { BuildingKind, Faction, SnowMarkKind, UnitKind } from '../sim/types
 import { BUILDINGS } from '../sim/data';
 import { drawFolk, type Folk } from './casters';
 import { drawCivic, type Civic } from './civic';
+import { AIR_BOX, drawAircraft } from './aircraft';
+import { drawAirComplex, drawRocketTower } from './airfield';
 import * as d from './drawings';
 import * as e from './effects-art';
 import { drawManaFountain } from './fountain';
@@ -51,7 +53,7 @@ export type ArtName =
   | 'spark' | 'magic.bolt' | 'energy.bolt' | 'magic.flash' | 'heal.bolt' | 'heal.cross' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
   | 'smoke' | 'dust' | `flame.${number}` | 'ring.building'
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
-  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
+  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | 'shot.rocket' | 'tracer' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
   | `flag.rally.${Faction}.${'pole' | 'cloth'}`
   | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'stamp.lie.en' | 'white' | 'shadow';
@@ -110,8 +112,7 @@ const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
   futuristicTech: { ...BIG, draw: drawFuturisticTech },
   scoutTower: { w: 128, h: 288, ay: 222, tiles: 1.45, px: 1.1, draw: t.drawScoutTower },
   archerTower: { ...TALL, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
-  // Väliaikaiset kuvat, kunnes ilmakeskus ja ilotulitustorni saavat omansa: työpaja ja tykkitorni.
-  airComplex: { ...BIG, draw: w.drawWorkshop }, rocketTower: { ...TALL, draw: t.drawCannonTower },
+  airComplex: { ...BIG, draw: drawAirComplex }, rocketTower: { ...TALL, draw: drawRocketTower },
   shipyard: { ...BIG, draw: w.drawWorkshop }, // väliaikainen: telakka piirretään kuin työpaja
 };
 const isBlock = (kind: BuildingKind): kind is 'wall' | 'gate' => kind === 'wall' || kind === 'gate';
@@ -169,6 +170,8 @@ for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
   troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
+  // Ilmajoukot: ankkuri koneen pohjassa, lentokorkeus lisätään piirrettäessä.
+  for (const kind of ['fighter', 'bomber', 'airTransport'] as const) for (const f of FACTIONS) { const b = AIR_BOX[kind]; def(`unit.${kind}.${f}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawAircraft(c, kind, f, look)); }
 }
 for (const look of ['own', 'ghost'] as const) troop(`unit.mole.under.${look}`, 'burrowed', 'noble', look);
 for (const look of SIDES) for (let i = 0; i < SWINGS; i++) def(`unit.catapult.brute.swing.${i}.${look}`, SLING.w, SLING.h + SLING_UP, 1.4, SLING.ax, SLING.ay + SLING_UP * 0.94, SLING.tiles, (c) => drawSwing(c, i, look, SLING_UP));
@@ -215,6 +218,8 @@ def('clods', 192, 144, 1, 96, 120, 2, e.drawClods);
 def('scorch', 192, 128, 0.7, 96, 64, 2, e.drawScorch);
 def('muzzle', 112, 80, 1, 8, 40, 1.1, e.drawMuzzle);
 for (const b of ['cannon', 'stone', 'bomb'] as const) def(`shot.${b}`, 64, 64, 1, 32, 36, b === 'stone' ? 0.72 : 0.6, (c) => e.drawBall(c, b));
+def('shot.rocket', 64, 32, 1, 32, 16, 0.62, e.drawRocket);
+def('tracer', 96, 16, 1, 88, 8, 0.9, e.drawTracer);
 times(FIREBALLS, (i) => def(`shot.fireball.${i}`, 160, 96, 1, 116, 48, 1.55, (c) => e.drawFireball(c, i)));
 for (const b of ['question', 'scroll', 'stop'] as const) def(`badge.${b}`, 64, 64, 1, 32, 32, 0.55, (c) => d.drawBadge(c, b));
 def('arrow', 96, 24, 1, 48, 12, 0.95, d.drawArrow);
@@ -224,7 +229,7 @@ for (const [kind, color] of [['move', '#fffbe6'], ['attack', '#ffb7a3'], ['fight
   def(`goal.preview.${kind}`, 64, 64, 1, 32, 32, 0.95, (c) => d.drawPreviewGoal(c, color));
 }
 // Käskyjono: merkin ankkuri on numeron keskellä.
-for (const k of ['move', 'attack', 'gather', 'build', 'cast', 'follow'] as const) {
+for (const k of d.STOP_ICONS) {
   def(`stop.sent.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, false));
   def(`stop.preview.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, true));
 }

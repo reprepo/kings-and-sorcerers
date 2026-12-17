@@ -60,14 +60,14 @@ const NOTES: Partial<Record<BuildingKind, string>> = localizedRecord(
     main: 'Provides 10 food. Gold and wood are delivered here.',
     fortress: 'Provides 10 food, wider sight. Gold and wood are delivered here.',
     castle: 'Provides 10 food, widest sight. Shoots arrows 8 tiles away.',
-    barracks: '', blacksmith: '', workshop: '', archerTower: 'Automatically shoots 7 tiles away, including flying units.',
+    barracks: '', blacksmith: '', workshop: '', archerTower: 'Automatically shoots 7 tiles away, at ground and flying units. Upgrade it into a cannon tower or a rocket tower, not both.',
     lumberMill: 'Wood can also be delivered here.', wall: 'Blocks everyone.', gate: 'Only your own units can pass through.',
   },
   {
     main: 'Tuo 10 ruokaa. Kulta ja puu tuodaan tänne.',
     fortress: 'Tuo 10 ruokaa, laajempi näkökenttä. Kulta ja puu tuodaan tänne.',
     castle: 'Tuo 10 ruokaa, laajin näkökenttä. Ampuu nuolia 8 ruudun päähän.',
-    barracks: '', blacksmith: '', workshop: '', archerTower: 'Ampuu itse 7 ruudun päähän, myös lentäviä.',
+    barracks: '', blacksmith: '', workshop: '', archerTower: 'Ampuu itse 7 ruudun päähän maajoukkoja ja lentäviä. Siitä voi tehdä joko tykki- tai ilotulitustornin, ei molempia.',
     lumberMill: 'Myös tänne voi tuoda puuta.', wall: 'Estää kaikkien kulun.', gate: 'Vain omat joukkosi pääsevät läpi.',
   },
 );

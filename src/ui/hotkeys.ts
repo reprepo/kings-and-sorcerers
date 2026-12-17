@@ -10,6 +10,8 @@ export function withKey(label: string, key?: string | null): string {
 export const GLOBAL_KEYS = { pause: 'p', home: 'space', menu: 'esc' } as const;
 export const QUICK_KEYS = { king: 'f1', commanders: 'f2', soldiers: 'f3', idleWorker: 'f4', idleScout: 'f5' } as const;
 export const UNIT_KEYS = { move: 'm', stop: 's', follow: 'o', returnHome: 'h', selectSimilar: 'q', query: 'c' } as const;
+/** Kuljetuksen napit: näkyvät, kun valituissa on kuljetus. T = unload Troops (U on käskyn voimakkuus). */
+export const CARRIER_KEYS = { unload: 't' } as const;
 export const COMBAT_KEYS = { attack: 'a', fight: 'f', fightMode: 'd', burrow: 'b', release: 'r', forge: 'g' } as const;
 export const STANCE_KEYS: Record<Stance, string> = { fireAtWill: 'l', standGround: 'j', whenAttacked: 'w', dontAttack: 'k' };
 export const STRENGTH_KEYS: Record<Strength, string> = { 1: 'n', 2: 'x', 3: 'u' };

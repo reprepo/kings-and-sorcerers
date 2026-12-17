@@ -21,6 +21,8 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   bomb: { cooldown: 120, priority: 'normal' },
   magic: { cooldown: 100, priority: 'normal' },
   fireball: { cooldown: 110, priority: 'high' },
+  gun: { cooldown: 90, priority: 'normal' },
+  rocket: { cooldown: 160, priority: 'normal' },
   unitDeath: { cooldown: 95, priority: 'normal' },
   buildingDestroy: { cooldown: 140, priority: 'high' },
   // Valinta, käskyt ja liikkuminen
@@ -35,6 +37,9 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   marchStep: { cooldown: 320, priority: 'low' },
   hoofStep: { cooldown: 320, priority: 'low' },
   giantStep: { cooldown: 420, priority: 'low' },
+  airHum: { cooldown: 380, priority: 'low' },
+  board: { cooldown: 80, priority: 'high' },
+  unload: { cooldown: 80, priority: 'high' },
   // Talous ja rakentaminen
   buildStart: { cooldown: 110, priority: 'normal' },
   buildComplete: { cooldown: 180, priority: 'high' },

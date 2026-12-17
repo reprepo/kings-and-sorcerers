@@ -49,7 +49,7 @@ function shingles(p: Pen, r: Roof, color: string | null, lines: string, rows = 4
   for (let j = 1; j < rows; j++) p.line([r.at(0, j / rows), r.at(1, j / rows)], 1.9, lines);
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const u = (i + (j % 2) * 0.5 + 0.2) / cols; p.line([r.at(u, j / rows), r.at(u, (j + 0.9) / rows)], 1.5, lines); }
 }
-const start = (c: Ctx, st: Style, stage: Stage, seed: number, big: boolean): Pen | null => {
+export const start = (c: Ctx, st: Style, stage: Stage, seed: number, big: boolean): Pen | null => {
   const p = new Pen(c, seed, INK, 0.9);
   if (stage === 'site') {
     const plot = st.faction === 'brute' ? bruteSite : site;
@@ -268,7 +268,7 @@ export function drawBlacksmith(c: Ctx, st: Style, stage: Stage): void {
 }
 
 // ---- Konepaja ---- (laatikko 320 x 320, keskikohta 160, 200)
-function gear(p: Pen, look: Look, x: number, y: number, r: number, color: string): void {
+export function gear(p: Pen, look: Look, x: number, y: number, r: number, color: string): void {
   const pts: Pt[] = [], n = 9;
   for (let i = 0; i < n * 4; i++) { const a = (i / (n * 4)) * Math.PI * 2, k = i % 4 < 2 ? r : r * 0.78; pts.push([x + Math.cos(a) * k, y + Math.sin(a) * k]); }
   p.shape(pts, tone(look, color), 3.2, INK, 0); p.oval(x, y, r * 0.36, r * 0.36, look === 'ink' ? INK : '#5a4632', 2.6);

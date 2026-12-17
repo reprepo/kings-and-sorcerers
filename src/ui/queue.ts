@@ -36,13 +36,16 @@ function toQueueStep(i: StepIntent, strength: Strength, mapSize = MAP_SIZE): Que
       ? { kind: 'cast', points: [clampToMap(i.at, mapSize)], strength: 1, spell: i.spell }
       : { kind: 'cast', points: [], strength: 1, spell: i.spell, targetId: i.targetId };
     case 'follow': return { kind: 'follow', points: [], strength, targetId: i.targetId };
+    case 'board': return { kind: 'board', points: [], strength: 1, targetId: i.targetId };
+    case 'unload': return { kind: 'unload', points: [clampToMap(i.at, mapSize)], strength: 1 };
   }
 }
 
-/** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer, seuranta jättää kohteen itsensä pois. */
+/** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer, seuranta ja kyytiin nousu jättävät kohteen itsensä pois. */
 const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
   (i.type === 'cast' ? units.filter((u) => u.id === i.casterId)
     : i.type === 'follow' ? units.filter((u) => isCommandable(u) && u.id !== i.targetId)
+    : i.type === 'board' ? recipients(units, 'board').filter((u) => u.id !== i.targetId)
     : recipients(units, i.type, i.type === 'build' ? i.building : undefined));
 
 /**
@@ -174,6 +177,8 @@ export function stepLabel(i: StepIntent): string {
     case 'follow': return fi
       ? `Seuraa ${i.ally ? 'liittolaisen ' : ''}${KIND_NAMES[i.targetKind][1]}`
       : `Follow ${i.ally ? "ally's " : ''}${KIND_NAMES[i.targetKind][0]}`;
+    case 'board': return fi ? `Nouse kyytiin (${KIND_NAMES[i.targetKind][0]})` : `Board ${KIND_NAMES[i.targetKind][0]}`;
+    case 'unload': return fi ? 'Pura kuljetus' : 'Unload';
   }
 }
 
