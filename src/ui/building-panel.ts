@@ -42,12 +42,12 @@ const timeLabel = (k: ProductKind): string =>
   isUpgrade(k) ? tr('Research time', 'Kehitysaika') : isBuildingUpgrade(k) ? tr('Upgrade time', 'Päivitysaika') : tr('Training time', 'Koulutusaika');
 
 const QUEUE_HINT = (): string => tr(
-  `Left-click adds 1, right-click removes 1 (Shift: ${SHIFT_STEP}).`,
-  `Vasen klikkaus lisää 1, oikea poistaa 1 (Shift: ${SHIFT_STEP}).`,
+  `Left-click adds 1, right-click removes 1 (Shift: ${SHIFT_STEP}). The right corner shows how many are queued; a dim left corner shows a saved quota (units now / target).`,
+  `Vasen klikkaus lisää 1, oikea poistaa 1 (Shift: ${SHIFT_STEP}). Oikea kulma näyttää jonossa olevat, himmeä vasen kulma tallessa olevan kiintiön (joukot nyt / tavoite).`,
 );
 const QUOTA_HINT = (): string => tr(
-  `Quota: left-click raises the target by 1, right-click lowers it (Shift: ${SHIFT_STEP}). The counter shows units now / target.`,
-  `Kiintiö: vasen klikkaus nostaa tavoitetta 1:llä, oikea laskee (Shift: ${SHIFT_STEP}). Laskuri näyttää joukot nyt / tavoite.`,
+  `Quota: left-click raises the target by 1, right-click lowers it (Shift: ${SHIFT_STEP}). The left corner shows units now / target.`,
+  `Kiintiö: vasen klikkaus nostaa tavoitetta 1:llä, oikea laskee (Shift: ${SHIFT_STEP}). Vasen kulma näyttää joukot nyt / tavoite.`,
 );
 
 const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
@@ -218,7 +218,7 @@ export class BuildingPanel {
     this.shop.update(new Map(kinds.map((k): [ProductKind, Offer] => {
       const info = productInfo(s.town, k);
       const quota = usesQuota(b, k);
-      const have = quota ? s.armyCount?.(k as UnitKind) ?? 0 : 0;
+      const have = isUnit(k) ? s.armyCount?.(k as UnitKind) ?? 0 : 0;
       return [k, {
         cost: info?.cost ?? { gold: 0, wood: 0 }, food: info?.food ?? 0, seconds: info?.seconds ?? 0, timeLabel: timeLabel(k),
         // Kiintiön tavoitetta saa muuttaa, vaikka varat eivät juuri nyt riittäisi: tuotanto odottaa varoja.

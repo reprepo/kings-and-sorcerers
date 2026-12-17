@@ -1218,6 +1218,7 @@ button.bar.tulossa .bar-ind i { animation: bar-ind-wait 1s ease-in-out infinite 
 .osto { position: relative; }
 .osto .tuotantolaskuri { position: absolute; top: 2px; right: 3px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--muste); color: var(--pergamentti-vaalea); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; pointer-events: none; }
 .osto .tuotantolaskuri:empty { display: none; }
-.osto .tuotantolaskuri.kiintio { background: var(--sininen); }
+.osto .tuotantolaskuri.kiintio { right: auto; left: 3px; background: var(--sininen); }
 .osto .tuotantolaskuri.kiintio.taynna { background: var(--vihrea); }
+.osto .tuotantolaskuri.kiintio.lepaa { opacity: .5; } /* jonotila: kiintiö tallessa mutta ei voimassa */
 .jono .lisaa { align-self: center; font-weight: 700; font-size: 13px; padding: 0 4px; }

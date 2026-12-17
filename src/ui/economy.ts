@@ -128,14 +128,19 @@ export function productClick(b: Pick<BuildingView, 'prodMode' | 'quota' | 'queue
   return queued > 0 ? { type: 'cancel', count: Math.min(step, queued) } : null;
 }
 
-/** Laskuri tuotekuvakkeen kulmaan: jonotilassa jonossa olevien määrä, kiintiötilassa "nyt/tavoite". */
-export function productCounter(b: Pick<BuildingView, 'prodMode' | 'quota' | 'queue'>, kind: ProductKind, have: number): { text: string; quota: boolean; full: boolean } {
-  if (usesQuota(b, kind)) {
-    const target = b.quota?.[kind as UnitKind] ?? 0;
-    return { text: target > 0 ? `${have}/${target}` : '', quota: true, full: target > 0 && have >= target };
-  }
-  const n = queuedOf(b, kind);
-  return { text: n > 0 ? String(n) : '', quota: false, full: false };
+/** Kiintiömerkki: active = kiintiötila päällä (muuten tallessa oleva tavoite näytetään himmeänä). */
+export interface QuotaBadge { text: string; active: boolean; full: boolean }
+/** Tuotekuvakkeen laskurit. queue = jonossa olevien määrä (oikea yläkulma, vain jonotilassa joukoilla),
+ *  quota = joukkojen "nyt/tavoite" (vasen yläkulma): kiintiötilassa aina (ilman tavoitetta pelkkä määrä),
+ *  jonotilassa vain, jos lajille on asetettu tavoite. */
+export function productCounter(b: Pick<BuildingView, 'prodMode' | 'quota' | 'queue'>, kind: ProductKind, have: number): { queue: string; quota: QuotaBadge | null } {
+  const quotaMode = usesQuota(b, kind);
+  const n = quotaMode ? 0 : queuedOf(b, kind);
+  const queue = n > 0 ? String(n) : '';
+  if (!(kind in TRAINING)) return { queue, quota: null };
+  const target = b.quota?.[kind as UnitKind] ?? 0;
+  if (target > 0) return { queue, quota: { text: `${have}/${target}`, active: quotaMode, full: have >= target } };
+  return { queue, quota: quotaMode ? { text: String(have), active: true, full: false } : null };
 }
 
 // ---- Sijoittaminen ----

@@ -2,15 +2,15 @@
 import { tr } from '../i18n';
 import type { Cost } from '../sim/data';
 import { h, setAttr, setText, show } from './dom';
-import type { Shortage } from './economy';
+import type { QuotaBadge, Shortage } from './economy';
 import { withKey } from './hotkeys';
 import { price, setProblem } from './icons';
 
 export interface Ware { name: string; picture: Node | null; help: string; key?: string }
-/** counter = laskuri kuvakkeen kulmassa (jonossa olevat tai kiintiö "nyt/tavoite"). */
+/** counter = laskurit kuvakkeen kulmissa: queue = jonossa olevat (oikea), quota = kiintiö "nyt/tavoite" (vasen). */
 export interface Offer {
   cost: Cost; food?: number; problem: Shortage | null; name?: string; key?: string; seconds?: number; timeLabel?: string; pressed?: boolean;
-  counter?: { text: string; quota: boolean; full: boolean };
+  counter?: { queue: string; quota: QuotaBadge | null };
   hint?: string; // lisärivi selitykseen, esim. hiiren napit
 }
 /** Klikkauksen tiedot: right = oikea nappi, shift = Shift pohjassa. */
@@ -19,7 +19,7 @@ export interface PickInfo { right: boolean; shift: boolean }
 export class Shop<K extends string> {
   readonly el = h('div', { class: 'ostot' });
   readonly detail = h('p', { class: 'selitys valittu' });
-  private items = new Map<K, { el: HTMLButtonElement; name: HTMLElement; price: HTMLElement; note: HTMLElement; counter: HTMLElement }>();
+  private items = new Map<K, { el: HTMLButtonElement; name: HTMLElement; price: HTMLElement; note: HTMLElement; counter: HTMLElement; quota: HTMLElement }>();
   private shown = new Map<K, Offer>();
   private pointed: K | null = null;
   private detailName = h('b');
@@ -30,9 +30,10 @@ export class Shop<K extends string> {
     for (const [kind, w] of wares) {
       const name = h('span', { class: 'nimi' }, withKey(w.name, w.key)), cost = h('span', { class: 'ostohinta' }), note = h('small');
       const counter = h('b', { class: 'tuotantolaskuri', 'aria-hidden': 'true' });
+      const quota = h('b', { class: 'tuotantolaskuri kiintio', 'aria-hidden': 'true' });
       const point = (): void => { this.pointed = kind; this.explain(); };
       const el = h('button', { type: 'button', class: 'osto', onclick: (e: MouseEvent) => pick(kind, { right: false, shift: e.shiftKey }), onmouseenter: point, onfocus: point },
-        ...(w.picture ? [w.picture] : []), name, cost, note, counter);
+        ...(w.picture ? [w.picture] : []), name, cost, note, counter, quota);
       if (rightClick) {
         el.addEventListener('contextmenu', (e) => {
           e.preventDefault();
@@ -43,7 +44,7 @@ export class Shop<K extends string> {
         setAttr(el, 'aria-keyshortcuts', w.key.toLowerCase());
         setAttr(el, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${w.key.length === 1 ? w.key.toUpperCase() : w.key}.`);
       }
-      this.items.set(kind, { el, name, price: cost, note, counter });
+      this.items.set(kind, { el, name, price: cost, note, counter, quota });
       this.el.append(el);
     }
     this.detail.append(this.detailName, ' ', this.detailText);
@@ -70,9 +71,11 @@ export class Shop<K extends string> {
       if (i.price.dataset.key !== key) { i.price.dataset.key = key; i.price.replaceChildren(price({ ...o.cost, food: o.food ?? 0 })); }
       setProblem(i.el, i.note, o.problem);
       setAttr(i.el, 'aria-pressed', String(!!o.pressed));
-      setText(i.counter, o.counter?.text ?? '');
-      i.counter.classList.toggle('kiintio', !!o.counter?.quota);
-      i.counter.classList.toggle('taynna', !!o.counter?.full);
+      setText(i.counter, o.counter?.queue ?? '');
+      const q = o.counter?.quota;
+      setText(i.quota, q?.text ?? '');
+      i.quota.classList.toggle('lepaa', !!q && !q.active);
+      i.quota.classList.toggle('taynna', !!q?.active && q.full);
       if (o.pressed) this.pointed = kind;
     }
     this.explain();
