@@ -1,0 +1,236 @@
+# Saaristokartta, laivat ja ilmajoukot: suunnitelma
+
+Päivitetty 17.12.2026
+
+Uusi karttatyyppi **Archipelago (suom. Saaristo)**, laivasto ja molempiin karttoihin tulevat ilmajoukot.
+
+Merkinnät: *(ehdotus)* = Clauden ehdotus. **Vahvistit kaikki ehdotukset 17.12.2026** luvun 12 muutoksin, joten ne ovat nyt päätöksiä. **Hinnat ja taisteluarvot** saa säätää testiotteluiden perusteella, ja muutokset listataan lukuun 12.
+
+---
+
+## 1. Yhteenveto
+
+| | Classic (Klassinen) | Archipelago (Saaristo) |
+|---|---|---|
+| Kartta | Nykyinen, ei muutu | Satunnainen meri ja erillisiä saaria |
+| Karttakoot | Kaikki | Vain suuri, hyvin suuri ja massiivinen |
+| Shipyard ja laivat | Ei | Kyllä |
+| Air complex ja ilmajoukot | Kyllä | Kyllä |
+| Rocket tower | Kyllä | Kyllä |
+
+Eteneminen ottelussa:
+
+1. **Päärakennus (taso 1):** vain scoutit ja lähetit pääsevät saarelta toiselle soutuveneillä.
+2. **Fortress (taso 2):** shipyard, laivat ja rocket tower. Saarten valtaus ja maihinnousut alkavat. Air complex ja ilmasota avautuvat, kun pelaajalla on lisäksi lumber mill ja blacksmith.
+
+## 2. Valinta aloitusruudussa
+
+* Valinta **Kartta: Klassinen / Saaristo** on sekä yksinpelin valikossa että verkkopelin huoneessa. Oletus on Klassinen. *(oletus on ehdotus)*
+* Verkkopelissä huoneen luoja valitsee kartan, ja muut näkevät valinnan.
+* Kun Saaristo on valittu, pieni ja keskikokoinen kartta ovat pois käytöstä. Jos jompikumpi oli valittuna, koko vaihtuu suureksi. *(ehdotus)*
+* Palvelin tarkistaa saman rajan, joten liian pientä saaristoa ei voi aloittaa.
+* Yksinpelin **harjoitusvihollinen** ei ole valittavissa Saaristossa, koska sen hyökkäysaallot kävelevät perille. Vastustajana on tekoäly kolmella vaikeustasolla. *(ehdotus)*
+
+## 3. Saariston synty
+
+### Saaret
+
+* Meri ja saaret syntyvät seedistä satunnaisesti. Sama seed tuottaa aina saman kartan.
+* Saaret eivät koskaan kiinnity toisiinsa, eivät edes talvella jään kautta.
+* Kahden saaren välissä on aina vähintään **10 ruutua** vettä. Talvella siitä jää auki vähintään 4 ruutua. *(luvut ovat ehdotus)*
+
+| Saari | Kaivokset | Puu | Säde ruutuina *(ehdotus)* |
+|---|---|---|---|
+| Aloitussaari | 2 tavallista *(ehdotus)* | Metsiä | noin 17 |
+| Iso saari | 2–3 tavallista | Metsiä | 13–18 |
+| Pieni saari | 1 tavallinen | Vähän | 6–9 |
+| Rikas pieni saari | 1 iso | Ei lainkaan | 6–8 |
+| Keskussaari | 1 iso | Metsiä | 13–18 |
+
+* Tavallisessa kaivoksessa on 5 000 ja isossa 20 000 kultaa, kuten nyt.
+* Pienistä saarista satunnaisesti noin **neljäsosa** on rikkaita. Niille mahtuu päärakennus mutta ei kunnon puolustusta.
+* Hyvin suurella ja massiivisella kartalla keskellä on **kaksi** keskussaarta.
+* Muita kuin aloitussaaria on noin 5–8 suurella, 7–11 hyvin suurella ja 14–22 massiivisella kartalla, mutta aina vähintään yksi pelaajaa kohti. *(ehdotus)*
+
+### Reiluus
+
+* Jokainen aloittaa omalta saareltaan, myös 2 vs. 2 -pelin liittolaiset. Liittolaisten saaret ovat vierekkäin, kun aloitustapa on "sides". *(ehdotus)*
+* Aloitussaaret ovat yhtä hyviä: sama määrä kultaa, puuta ja rakennustilaa.
+* Matka lähimmälle vapaalle saarelle saa erota pelaajien välillä enintään 25 %. Muuten kartta arvotaan uudelleen. *(ehdotus)*
+* Jokaisella saarella on rantaa, johon voi nousta maihin ja rakentaa shipyardin.
+* Saaristossa ei ole jokia, siltoja eikä pyörteitä. *(ehdotus)*
+
+## 4. Liikkuminen merellä
+
+### Soutuvene
+
+* **Lähetti ja scout** vaihtavat rannassa itsestään soutuveneeseen ja nousevat perillä maihin. Vene on ilmainen eikä vaadi shipyardia.
+* Vene on hidas (1,8 ruutua sekunnissa) ja helppo upottaa. *(nopeus on ehdotus)*
+* Lähettejä ja scoutteja voi siis yhä siepata ja huijata myös merellä.
+* Kaikki muut, myös kuningas, työläiset ja vakooja, tarvitsevat kuljetuksen. *(ehdotus)*
+
+### Kuljetukset
+
+* Transport shipiin ja air transportiin mahtuu kumpaankin **10 joukkoa**. Jokainen joukko vie yhden paikan, paitsi **jätti kaksi**.
+* Jos kuljetus tuhoutuu, **kaikki kyydissä olevat kuolevat**. Jos kuningas on kyydissä, pelaaja häviää.
+* Kun kuningas tai minikomentaja on transport shipissä, laivan ympärillä on yhtä suuri käskytyskehä kuin hänellä on maalla. Sama koskee air transportia. *(air transport on ehdotus)*
+* **Kyytiin:** valitse joukot ja klikkaa kuljetusta. **Maihin:** valitse kuljetus ja klikkaa Pura-painikkeen jälkeen rantaa. Molemmat voi laittaa jonoon Shiftillä. *(ehdotus)*
+* Transport ship lastaa ja purkaa rannassa, air transport missä tahansa kuljettavassa maastossa. *(ehdotus)*
+* Kyydissä olevat eivät ammu, eikä niihin voi tähdätä erikseen. *(ehdotus)*
+
+### Käskyt ja väärentäminen
+
+* Laivat ja ilmajoukot noudattavat samaa sääntöä kuin maajoukot: lähellä komentajaa ne tottelevat heti, kaukana vasta lähetin saavuttua.
+* Laivat luottavat pelaajan karttaan, kuten taistelujoukot nyt. Väärennetty saari tai salmi johtaa siis laivastonkin harhaan. *(ehdotus)*
+* Kuljetusta, jossa on joukkoja, ei voi ottaa mind controliin. Muuten vihollinen voisi kaapata kuninkaan yhdellä loitsulla. *(ehdotus)*
+
+## 5. Talvi
+
+* Saarten ympärille jäätyy kapea reunus, leveydeltään **3 ruutua**. Avomeri pysyy auki. *(leveys on ehdotus)*
+* Maajoukot voivat kävellä reunuksella, mutta toiselle saarelle ei pääse.
+* Laivat kulkevat jäässä puolella nopeudella ja **rikkovat jään**. Jäljelle jää avoin railo, jossa maajoukot eivät voi kävellä. *(nopeus on ehdotus)*
+* Railo pysyy auki kevääseen asti. *(ehdotus)*
+* Jos jää rikkoutuu joukon alta, joukko hukkuu samoin kuin keväällä jään sulaessa. *(ehdotus)*
+* Classicissa joet jäätyvät kuten nyt.
+
+## 6. Shipyard ja laivat
+
+**Shipyard (Telakka):** 3×3, 200 kultaa ja 250 puuta, 55 s, 900 hp. Vaatii fortressin. Se rakennetaan maalle niin, että yksi sivu on kokonaan merta vasten, ja laivat lähtevät siltä sivulta.
+
+| Laiva | Kulta / puu | Ruoka | Aika | Hp | Panssari | Nopeus | Kantama | Vahinko |
+|---|---|---|---|---|---|---|---|---|
+| Transport ship (Kuljetuslaiva) | 120 / 140 | 2 | 25 s | 450 | 2 | 2,4 | – | – |
+| Fighter ship (Hävittäjälaiva) | 140 / 110 | 3 | 24 s | 320 | 1 | 3,4 | 5 | 14–18 / 1,4 s |
+| Anti-air ship (Ilmatorjuntalaiva) | 170 / 120 | 3 | 28 s | 420 | 1 | 2,6 | 7 | 16–22 / 1,5 s |
+| Battleship (Taistelulaiva) | 420 / 320 | 7 | 60 s | 1 100 | 4 | 1,5 | 7 | 50–65 / 3,5 s, alue 1,2 |
+| Flagship (Lippulaiva) | 600 / 450 | 8 | 80 s | 1 400 | 5 | 1,8 | 6 | 30–40 / 2,5 s |
+| Fire ship (Tulilaiva), vain Brute | 60 / 80 | 1 | 14 s | 120 | 0 | 3,6 | – | 130 kerran, alue 2 |
+| Submarine (Sukellusvene), vain Noble | 180 / 120 | 2 | 35 s | 120 | 0 | 2,2 | – | – |
+
+Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin paitsi tulilaivaan ja sukellusveneeseen, joiden arvot ovat valmiita.
+
+### Roolit
+
+* **Transport ship** kuljettaa joukkoja eikä ammu.
+* **Fighter ship** on nopea ja halpa. Se jahtaa kuljetuslaivoja ja veneitä (vahinko kuljetuslaivaan × 1,75).
+* **Anti-air ship** tekee ison vahingon lentäviin (× 2) ja normaalin vahingon fighter shipeihin, tulilaivoihin ja soutuveneisiin. Isoihin laivoihin vahinko on heikko (× 0,4).
+* **Battleship** voittaa muut laivat yksi vastaan yksi ja on ainoa laiva, joka ampuu maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa.
+* **Flagship** on kelluva komentaja. Sillä on oma käskytyskehä (8 ruutua, sama kuin minikomentajalla) ilman kyydissä olevaa komentajaa. Enintään 6 ruudun päässä olevat omat laivat tekevät 10 % enemmän vahinkoa. Niitä saa olla yksi pelaajaa kohti.
+* **Fire ship** räjähtää vihollislaivojen keskellä ja tuhoutuu itse. Räjähdys satuttaa myös omia. Jos se upotetaan ennen perille pääsyä, se ei räjähdä. *(viimeinen kohta on ehdotus)*
+* **Submarine** ei hyökkää, vaan piirtää karttaa kuten scout ja näkee kaksi kertaa niin suuren alueen.
+  * Vihollinen voi nähdä sen ja osua siihen vain, kun se on enintään **2 ruudun** päässä rannasta.
+  * Kaksinkertainen pinta-ala tarkoittaa 12,7 ruudun näköetäisyyttä (scoutilla 9).
+  * Piirros siirtyy pelaajalle, kun sukellusvene palaa omalle shipyardille. *(ehdotus)*
+
+### Laivoihin osuminen
+
+* Laivoihin osuvat jousimiehet, katapultit, sorcererit, archer tower, cannon tower, castle, bomber, flying wagon ja aseistetut laivat.
+* Lähitaistelijat, fighter ja rocket tower eivät osu laivoihin.
+* Laivat lasketaan koneiksi: ne eivät parane itsestään, vaan työläiset korjaavat ne rannasta käsin.
+
+## 7. Air complex ja ilmajoukot
+
+**Air complex (Ilmakeskus):** 3×3, 300 kultaa ja 250 puuta, 60 s, 900 hp. Vaatii fortressin, lumber millin ja blacksmithin. Saatavilla molemmissa kartoissa.
+
+| Joukko | Kulta / puu | Ruoka | Aika | Hp | Nopeus | Kantama | Vahinko |
+|---|---|---|---|---|---|---|---|
+| Fighter (Hävittäjä) | 150 / 80 | 3 | 24 s | 220 | 4,0 | 4,5 | 12–16 / 0,9 s |
+| Bomber (Pommittaja) | 260 / 180 | 4 | 40 s | 320 | 2,2 | 1,5 | 40–55 / 3,5 s, alue 1,4 |
+| Air transport (Ilmakuljetus) | 180 / 120 | 2 | 30 s | 300 | 2,6 | – | – |
+| Flying wagon, vain Brute | 500 / 350 (ennen 700 / 500) | 6 (ennen 8) | 75 s | 600 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,4 |
+
+* **Fighter** ampuu tykeillä ja osuu vain lentäviin.
+* **Bomber** pudottaa ruutipommeja maahan, rakennuksiin (× 2) ja laivoihin. Se ei osu lentäviin.
+* **Air transport** kuljettaa 10 joukkoa myös Classicissa, esimerkiksi joen ja muurien yli.
+* **Flying wagon** siirtyy workshopista Air complexiin ja halpenee. Wagon itse ei enää vaadi lumber millia (Air complex vaatii sen).
+* Lentävät voivat leijua rajatta, kuten flying wagon nyt. *(ehdotus)*
+
+### Rocket tower (Ilotulitustorni)
+
+* Archer towerin päivitys, joka avautuu **fortressista** molemmille factioneille. Archer towerista valitaan siis joko cannon tower tai rocket tower.
+* Ampuu ilotulitteita ja osuu **vain lentäviin**.
+* 130 kultaa ja 80 puuta, 30 s, 700 hp, kantama 9, vahinko 26–36 / 2,2 s, alue 1,8.
+* Torni on saatavilla ennen ilmajoukkoja, joten siihen voi varautua ajoissa.
+
+## 8. Tekoäly
+
+Tekoäly osaa Saariston heti ensimmäisessä julkaistussa versiossa. Se näkee edelleen vain sen, minkä ihminenkin näkisi.
+
+| Taito | Helppo | Tavallinen | Vaikea |
+|---|---|---|---|
+| Shipyard ja kuljetukset | Kyllä | Kyllä | Kyllä |
+| Uusien saarten valtaus | 1 | 2–3 | Niin monta kuin kannattaa, rikkaat ensin |
+| Maihinnousu | Ilman saattajia | Fighter shipit saattavat | Battleshipit tyhjentävät rannan ensin |
+| Laivaston koostumus | Aina sama | Vastaa nähtyihin laivoihin | Vastaa ja käyttää flagshipiä |
+| Erikoislaivat | Ei | Joskus | Kyllä |
+| Ilmajoukot ja ilmatorjunta | Vain rocket tower | Kyllä | Kyllä, myös maihinlasku |
+| Kuninkaan kuljettaminen | Ei koskaan | Vain pakoon | Vain pakoon, saattajien kanssa |
+
+*(koko taulukko on ehdotus)*
+
+Tavoitteet ovat samat kuin vaiheessa 6: ottelu ratkeaa 12–35 minuutissa vähintään 80 prosentissa otteluista, ja kumpikin faction voittaa 40–60 %. Saaristossa ylärajaksi ehdotan 45 minuuttia, koska matkat ovat pitkiä. Classic mitataan uudelleen, koska ilmajoukot muuttavat sen tasapainoa.
+
+## 9. Tekninen toteutus
+
+| Kerros | Tiedostot | Muutokset |
+|---|---|---|
+| Tyypit ja luvut | `src/sim/types.ts`, `data.ts`, `units.ts` | `MapKind = 'classic' \| 'archipelago'`, `MatchSetup.mapKind`, uudet yksiköt ja rakennukset, uusi kerros `sea` aseiden osumille |
+| Kartta | Uusi `src/sim/archipelago.ts`, `mapgen.ts`, `scenario.ts` | Saarten luonti ja tarkistus. Nykyinen `generateMap` jää Classicille ennalleen. |
+| Liikkuminen | `path.ts`, `movement.ts`, `routes.ts` | Kulkutavat `sail` (vesi ja jää) ja `row` (maa ja vesi). Saarille ja merialueille numerot, jotta mahdoton reitti hylätään heti ilman hakua. |
+| Kuljetus | Uusi `src/sim/transport.ts`, `orders.ts`, `sim.ts` | Lastaus, purku, kyydissä olevat ja uppoaminen |
+| Komentajat | `messengers.ts`, `belief.ts` | Soutuvene, kuljetuksen käskytyskehä, flagship komentajana |
+| Talvi | `climate.ts` | Jääreunus ja railot |
+| Taistelu | `combat.ts`, `weapons.ts`, `buildings.ts`, `special.ts` | Laivat ja lentävät, tulilaiva, sukellusveneen näkyvyys, rocket tower |
+| Tiedustelu | `scouts.ts`, `view.ts` | Sukellusveneen piirros. Näkymä ei saa paljastaa sukellusvenettä. |
+| Tekoäly | `src/ai/`, uusi `naval.ts` | Luku 8 |
+| Verkkopeli | `src/net/protocol.ts`, `codec.ts`, `client.ts`, `src/server/hub.ts` | Huoneen `mapKind`, kokoraja, uudet käskyt ja `PROTOCOL_VERSION` 3 |
+| Käyttöliittymä | `menus.ts`, `lobby.ts`, `online.ts`, `settings.ts`, `panel.ts`, `hotkeys.ts`, `minimap.ts`, `i18n.ts` | Karttavalinta, lastaus ja purku, uudet paneelit, tekstit suomeksi ja englanniksi |
+| Piirto ja äänet | `src/render/`, `src/audio/` | Meri, rannat, railot, laivat, ilmajoukot ja uudet rakennukset kummallekin factionille |
+| Tutoriaali | `src/sim/tutorial.ts` | Flying wagonin vaihe siirtyy Air complexiin. Saaristolle ei tule omaa tutoriaalia tässä versiossa. *(ehdotus)* |
+
+### Testit
+
+* Sama seed tuottaa Classicissa täsmälleen saman kartan kuin ennen muutosta.
+* Sadoilla seedeillä ja kaikilla kolmella koolla: saaret eivät kosketa toisiaan edes talvella, jokaisella saarella on kaivos ja jokaiselle pääsee laivalla.
+* Lastaus, purku, paikkojen laskeminen ja uppoaminen, myös kuninkaan kanssa.
+* Vihollisen näkymässä ei ole sukellusvenettä, kun se on yli 2 ruudun päässä rannasta.
+* Nopeus: ottelu massiivisella merikartalla täysillä laivastoilla pysyy `tests/speed.test.ts`:n rajoissa.
+
+## 10. Vaiheet
+
+1. **Kartta ja valinta:** saariston luonti, meri piirrettynä, valikko ja huoneasetus.
+2. **Merille:** shipyard, transport ship, soutuveneet ja käskytys merellä.
+3. **Merisota:** muut laivat, erikoislaivat ja talven jää.
+4. **Ilmasota:** Air complex, ilmajoukot, flying wagonin siirto ja rocket tower molempiin karttoihin.
+5. **Tekoäly:** merellä ja ilmassa, kaikki vaikeustasot.
+6. **Viimeistely:** tasapainotus, äänet, ohjetekstit ja selaintestaus.
+
+Saaristo tulee pelaajien valittavaksi vasta, kun vaihe 5 on valmis, koska tekoälyn pitää osata kartta heti. Vaihe 4 on mahdollista julkaista Classiciin jo aiemmin. *(ehdotus)*
+
+## 11. Vahvistettavat kohdat
+
+Nämä ehdotukset vaikuttavat peliin eniten:
+
+1. **Sukellusveneen näkö:** "2x alue" tarkoittaa pinta-alaa (12,7 ruutua). 
+2. **Rikkoutuva jää:** saako laiva hukuttaa jäällä seisovat joukot ajamalla niiden alta? Kyllä, mutta laiva automaattisesti väistää jäällä seisovia joukkoja.
+3. **Kuningas ja soutuvene:** kuningas ei pääse saareltaan ilman kuljetusta. Onko se sopivaa, vai saako hän paeta soutuveneellä? Se on sopivaa, ei soutuvenettä.
+4. **Mind control:** lastattua kuljetusta ei voi kaapata. Kyllä.
+5. **Harjoitusvihollinen:** se puuttuu Saaristosta. Kyllä.
+
+## 12. Vahvistukset 17.12.2026
+
+Kaikki *(ehdotus)*-kohdat on hyväksytty sellaisinaan, paitsi:
+
+* **Rikkaat pienet saaret:** noin neljäsosa pienistä saarista (ei kolmasosa).
+* **Air complex:** vaatii fortressin, lumber millin ja blacksmithin (ei castlea).
+* **Rikkoutuva jää:** laiva voi hukuttaa jäällä seisovat joukot, mutta se väistää niitä automaattisesti.
+
+Muut päätökset:
+
+* Kaikki 6 vaihetta toteutetaan ja julkaistaan `main`-haaraan yhdellä kertaa vaiheen 6 jälkeen.
+* Olemassa olevia testejä, tutoriaalia ja Classicin tekoälyä saa päivittää uusien sääntöjen mukaan. Classicin karttageneraattori pysyy täsmälleen samana.
+* Hintoja ja taisteluarvoja saa säätää testiotteluiden perusteella. Muutokset listataan alle.
+
+### Säädetyt luvut
+
+Ei vielä muutoksia.
