@@ -160,7 +160,7 @@ export function openLetter(w: World, me: PlayerId, unitId: number): LetterView |
   };
 }
 
-const STANCES: Record<Stance, true> = { fireAtWill: true, whenAttacked: true, dontAttack: true };
+const STANCES: Record<Stance, true> = { fireAtWill: true, standGround: true, whenAttacked: true, dontAttack: true };
 
 export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Letter): ForgeResult {
   const u = heldBy(w, me, unitId), c = u && openOrder(u);

@@ -81,7 +81,8 @@ export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower päivittää archer towerin, fortress/castle päärakennuksen. */
 export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'fortress' | 'castle';
-export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
+/** standGround = hyökkää kantamalla olevien kimppuun mutta ei lähde paikaltaan. */
+export type Stance = 'fireAtWill' | 'standGround' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
 export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
@@ -302,7 +303,7 @@ export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
 /** z = lentäneen ammuksen korkeus pisteessä from. Silloin tämä on osuma, ja from on ammuksen paikka askelta aiemmin eikä ampuja. */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal'; from: Vec; to: Vec; splash: number; z?: number }
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt'; from: Vec; to: Vec; splash: number; z?: number }
 /** Ilmassa oleva räjähtävä ammus. px, py, pz = paikka askelta aiemmin, z = korkeus maasta, angle = lentosuunta.
  *  from = lähtöpaikka, null jos se ei ole valossa: ammus näkyy, mutta ampujaa ei kerrota. */
 export interface ShotView {

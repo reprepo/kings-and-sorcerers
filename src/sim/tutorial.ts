@@ -314,6 +314,7 @@ export class TutorialDirector {
   private dummyIds: number[] = [];
   private decoyScoutId = 0;
   private scoutForged = false;
+  private heldFire = new Set<number>(); // velhot, jotka eivät saa ampua kaapattavaa vihollista
   private scoutReleasedAfterForge = false;
   private enemyMessengerId = 0;
   private messengerTargetIds: number[] = [];
@@ -538,6 +539,8 @@ export class TutorialDirector {
       }
     }
 
+    this.holdSorcererFire();
+
     // Vaihe 13 (index 13): Vihollisen tiedustelija sillalla -> kaappaa, väärennä kartta ja vapauta
     if (this.step === 13 && !this.scoutForged) {
       const existing = w.byId.get(this.decoyScoutId);
@@ -608,6 +611,20 @@ export class TutorialDirector {
         if (u && !u.dead) { u.hp = 0; u.dead = true; }
       }
     }
+  }
+
+  /** Vaiheissa 13–14 kaapataan vihollisia: velho ei saa ampua niitä ennen loitsua. Pelaajan oma käytöstilan vaihto pysyy voimassa. */
+  private holdSorcererFire(): void {
+    const hold = this.step === 13 || this.step === 14;
+    if (!hold && this.heldFire.size === 0) return;
+    for (const u of this.w.units) {
+      if (u.owner !== 0 || u.dead || u.thrall || u.kind !== 'sorcerer') continue;
+      if (hold && !this.heldFire.has(u.id)) {
+        this.heldFire.add(u.id);
+        if (u.stance === 'standGround') u.stance = 'dontAttack';
+      } else if (!hold && this.heldFire.has(u.id) && u.stance === 'dontAttack') u.stance = 'standGround';
+    }
+    if (!hold) this.heldFire.clear();
   }
 
   private spawnTutorialEnemyScout(): void {

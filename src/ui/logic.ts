@@ -10,9 +10,10 @@ const SOLDIERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['swordsman', 'spearma
 export const isSoldier = (k: UnitKind): boolean => SOLDIERS.has(k);
 /** Kuningas ja minikomentajat: joukot heidän lähellään tottelevat heti. */
 export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander';
-export const isArmed = (k: UnitKind): boolean => isSoldier(k) || isLeader(k);
-/** Lentävään osuvat joukoista vain jousimiehet. */
-export const canHit = (k: UnitKind, target: UnitKind): boolean => isArmed(k) && (target !== 'flyingWagon' || k === 'archer');
+/** Velho taistelee, mutta ei ole sotilas: "kaikki sotilaat" ja asepäivitykset eivät koske sitä. */
+export const isArmed = (k: UnitKind): boolean => isSoldier(k) || isLeader(k) || k === 'sorcerer';
+/** Lentävään osuvat joukoista vain jousimiehet ja velhot. */
+export const canHit = (k: UnitKind, target: UnitKind): boolean => isArmed(k) && (target !== 'flyingWagon' || k === 'archer' || k === 'sorcerer');
 /** Aluevahinkoa ampuvat yksiköt voivat ampua suoraan maapisteeseen (a-komento). */
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
 /** Maahan ampuvien valittujen suurin räjähdyssäde, tai null, jos mukana on tavallisia taistelujoukkoja tai ei ketään aseellista. */
@@ -194,7 +195,7 @@ export interface Summary {
   burrow: Switch; // vain M.O.L.E:t
 }
 
-export const STANCES: readonly Stance[] = ['fireAtWill', 'whenAttacked', 'dontAttack'];
+export const STANCES: readonly Stance[] = ['fireAtWill', 'standGround', 'whenAttacked', 'dontAttack'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult',
   'giant', 'flyingWagon', 'mole', 'spy', 'sorcerer', 'decoy', 'scout', 'messenger', 'worker'];
 const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'follow', 'moving', 'idle'];
@@ -228,7 +229,7 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     awaiting: units.filter((u) => u.awaiting).length,
     states: STATE_ORDER.map((state) => ({ state, count: units.filter((u) => activity(u) === state).length })).filter((s) => s.count),
     armed: armed.length,
-    stance: { fireAtWill: stanceOf('fireAtWill'), whenAttacked: stanceOf('whenAttacked'), dontAttack: stanceOf('dontAttack') },
+    stance: { fireAtWill: stanceOf('fireAtWill'), standGround: stanceOf('standGround'), whenAttacked: stanceOf('whenAttacked'), dontAttack: stanceOf('dontAttack') },
     fight: toggle(armed, 'fight'),
     returnHome: toggle(units, 'returnHome'),
     repeat: toggle(units, 'repeat'),

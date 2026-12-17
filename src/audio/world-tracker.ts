@@ -18,6 +18,7 @@ const HIT_SFX: Record<HitView['kind'], SfxName> = {
   magic: 'magic',
   heal: 'spellHeal',
   fireball: 'fireball',
+  bolt: 'energyBolt',
 };
 
 const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'minicommander']);
@@ -131,7 +132,7 @@ export class WorldAudioTracker {
       : [...view.hits].sort((a, b) =>
           Math.hypot(a.to.x - cam.x, a.to.y - cam.y) - Math.hypot(b.to.x - cam.x, b.to.y - cam.y)).slice(0, 6);
     for (const h of hits) {
-      const pos = h.kind === 'arrow' ? { x: (h.from.x + h.to.x) / 2, y: (h.from.y + h.to.y) / 2 } : h.to;
+      const pos = h.kind === 'arrow' || h.kind === 'bolt' ? { x: (h.from.x + h.to.x) / 2, y: (h.from.y + h.to.y) / 2 } : h.to;
       this.sink.playWorld(HIT_SFX[h.kind], pos, cam);
     }
   }

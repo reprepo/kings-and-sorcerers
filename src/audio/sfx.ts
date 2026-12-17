@@ -9,6 +9,7 @@ export type SfxName =
   | 'bomb'
   | 'magic'
   | 'fireball'
+  | 'energyBolt'
   | 'unitDeath'
   | 'buildingDestroy'
   // Valinta, käskyt ja liikkuminen
@@ -297,6 +298,13 @@ export class SfxSynth {
         this.osc(ctx, dest, 'sine', 587 * j, 880 * j, t, 0.26, 0.16, 0.015);
         this.osc(ctx, dest, 'triangle', 880 * j, 1175 * j, t + 0.02, 0.24, 0.12, 0.02);
         this.noise(ctx, dest, false, 'bandpass', 2800 * j, 4600 * j, 4.5, t, 0.22, 0.14, 0.02);
+        break;
+      }
+      case 'energyBolt': {
+        const j = pitch * jitter(0.08);
+        // Velhon energiaisku: lyhyt, vaimea sähköinen napsahdus
+        this.osc(ctx, dest, 'triangle', 980 * j, 420 * j, t, 0.1, 0.12, 0.003);
+        this.noise(ctx, dest, false, 'bandpass', 3600 * j, 1900 * j, 3.5, t, 0.08, 0.1, 0.003);
         break;
       }
       case 'fireball': {

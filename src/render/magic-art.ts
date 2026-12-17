@@ -27,6 +27,13 @@ export function drawBolt(c: Ctx): void { // 112 x 48
   p.shape([[4, 25], [38, 19], [70, 15], [92, 12], [103, 24], [92, 36], [70, 32], [44, 29]], 'rgba(150,88,232,.75)', 0, NIGHT, 0.6);
   p.shape([[30, 24], [66, 20], [90, 17], [97, 24], [90, 31], [66, 28]], '#f3e4ff', 0, NIGHT, 0.6);
 }
+/** Velhon pieni sininen energiaisku oikealle, kärki kohdassa 72, 20. */
+export function drawEnergyBolt(c: Ctx): void { // 88 x 40
+  glow(c, 66, 20, 19, '70,160,255', 0.95);
+  const p = new Pen(c, 867, '#123a78', 0.4);
+  p.shape([[6, 20], [34, 15], [58, 12], [72, 20], [58, 28], [34, 25]], 'rgba(58,142,240,.8)', 0, '#123a78', 0.5);
+  p.shape([[34, 20], [56, 16], [67, 20], [56, 24]], '#e6f6ff', 0, '#123a78', 0.4);
+}
 /** Lentävä parannusloitsun hohtopallo oikealle, kärki kohdassa 92, 24. */
 export function drawHealBolt(c: Ctx): void { // 112 x 48
   glow(c, 88, 24, 24, '78,230,138', 0.92);

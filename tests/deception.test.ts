@@ -378,7 +378,7 @@ describe('hallinta', () => {
 
     // Molemmat otetaan hallintaan ja vapautetaan heti hallitsijan ja liittolaisen tulilinjalta.
     const m = control(a, s, { x: 48.5, y: 52.5 });
-    m.mana = 100;
+    m.mana = 100; m.stance = 'dontAttack'; // ei ammu vakoojaa ennen sen kaappaamista
     a.run(TPS);
     zap(a, m, 'mindControl', spy);
     a.until(() => spy.thrall !== null, 20);

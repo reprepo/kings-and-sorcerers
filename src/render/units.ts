@@ -477,9 +477,9 @@ export class UnitLayer {
   private hit(h: HitView, now: number): void {
     const dx = h.to.x - h.from.x, dy = h.to.y - h.from.y, len = Math.hypot(dx, dy) || 1;
     const cast = h.kind === 'magic' || h.kind === 'heal', flown = h.z !== undefined; // lentäneen ammuksen ampuja nytkähti jo laukaisussa
-    const tower = h.kind === 'melee' || cast || flown ? null : this.towerTop(h.from, h.to), who = tower || flown ? null : this.nearest(h.from);
+    const tower = h.kind === 'melee' || h.kind === 'bolt' || cast || flown ? null : this.towerTop(h.from, h.to), who = tower || flown ? null : this.nearest(h.from);
     if (who) {
-      const push = h.kind === 'melee' ? 1 : h.kind === 'bomb' ? 0 : cast ? 0.35 : -0.3; // lyöjä syöksyy, ampuja nytkähtää taakse
+      const push = h.kind === 'melee' ? 1 : h.kind === 'bomb' ? 0 : cast ? 0.35 : h.kind === 'bolt' ? 0.2 : -0.3; // lyöjä syöksyy, ampuja nytkähtää taakse
       who.faceTo(dx); who.lunge = { born: now, dx: push * dx / len, dy: push * dy / len };
     }
     const staff = { x: h.from.x + Math.sign(dx || 1) * 0.4, y: h.from.y - 1.2 };
@@ -490,7 +490,7 @@ export class UnitLayer {
     }
     // Rakennuksen ruutuihin osunut isku kuuluu rakennukselle, vaikka vieressä seisoisi joku.
     const near = this.nearest(h.to), whom = near && near !== who ? near : null;
-    const from = tower ?? { x: h.from.x, y: h.from.y - BODY - (who?.lift ?? 0) };
+    const from = h.kind === 'bolt' ? staff : tower ?? { x: h.from.x, y: h.from.y - BODY - (who?.lift ?? 0) };
     const land = this.effects.add(h, from, BODY * 0.9 + (h.splash > 0 ? 0 : whom?.lift ?? 0), now);
     if (h.kind === 'stone' && h.splash > 0) this.onTreeHit(h.to, h.splash, land);
     if (this.onBuildingHit(h.to, land, true)) return;

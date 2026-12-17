@@ -321,11 +321,13 @@ export const onOffLabel = (on: boolean, lang: Lang = currentLang): string =>
 
 export const STANCE_LABELS_EN: Record<Stance, { label: string; key: string; help: string }> = {
   fireAtWill: { label: 'Fire at will', key: 'L', help: 'Attacks any nearby enemy and helps nearby allies.' },
+  standGround: { label: 'Stand ground', key: 'J', help: 'Attacks enemies within weapon range but never chases them.' },
   whenAttacked: { label: 'Attack when attacked', key: 'W', help: 'Only fights back against attackers.' },
   dontAttack: { label: "Don't attack", key: 'K', help: 'Does not fight.' },
 };
 export const STANCE_LABELS_FI: Record<Stance, { label: string; key: string; help: string }> = {
   fireAtWill: { label: 'Hyökkää vapaasti', key: 'L', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
+  standGround: { label: 'Pidä paikka', key: 'J', help: 'Hyökkää kantamalla olevien vihollisten kimppuun, mutta ei lähde perään.' },
   whenAttacked: { label: 'Puolustaudu', key: 'W', help: 'Lyö takaisin vain sitä, joka löi.' },
   dontAttack: { label: 'Älä hyökkää', key: 'K', help: 'Ei taistele.' },
 };

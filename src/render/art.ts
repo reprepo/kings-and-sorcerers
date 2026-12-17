@@ -48,7 +48,7 @@ export type ArtName =
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
   // Loitsut: kipinä, välähdys, parannus, hallinnan kehä ja merkki, valejoukon kupla ja valkoinen hohto. icon.* vain paneeliin.
-  | 'spark' | 'magic.bolt' | 'magic.flash' | 'heal.bolt' | 'heal.cross' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
+  | 'spark' | 'magic.bolt' | 'energy.bolt' | 'magic.flash' | 'heal.bolt' | 'heal.cross' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
   | 'smoke' | 'dust' | `flame.${number}` | 'ring.building'
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
   | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
@@ -187,6 +187,7 @@ for (const g of ['gold', 'wood', 'stone'] as const) def(`chips.${g}`, 64, 64, 1,
 def('spark', 64, 64, 1, 32, 32, 0.5, m.drawSpark);
 def('magic.bolt', 112, 48, 1, 92, 24, 1.3, m.drawBolt);
 def('magic.flash', 128, 128, 1, 64, 64, 1.5, m.drawFlash);
+def('energy.bolt', 88, 40, 1, 72, 20, 0.85, m.drawEnergyBolt);
 def('heal.bolt', 112, 48, 1, 92, 24, 1.3, m.drawHealBolt);
 def('heal.cross', 64, 64, 1, 32, 32, 0.55, m.drawHealCross);
 def('ring.thrall', 128, 80, 1, 64, 40, 1.62, m.drawThrallRing);

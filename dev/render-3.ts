@@ -51,7 +51,8 @@ export function magicScene(scene: string, k: Kit): MagicExtra {
     const targets: Vec[] = [{ x: 62.2, y: 68 }, { x: 59.6, y: 68 }, { x: 59.1, y: 71.8 }];
     return {
       after: () => undefined,
-      hits: (now): HitView[] => (now % 14 === 0 ? [{ kind: ((now / 14) % 3 | 0) === 2 ? 'heal' : 'magic', from: caster, to: targets[(now / 14) % 3 | 0], splash: 0 }] : []),
+      hits: (now): HitView[] => (now % 14 === 0 ? [{ kind: ((now / 14) % 3 | 0) === 2 ? 'heal' : 'magic', from: caster, to: targets[(now / 14) % 3 | 0], splash: 0 }]
+        : now % 14 === 7 ? [{ kind: 'bolt', from: caster, to: targets[0], splash: 0 }] : []),
       control: (r) => r.aimSpell(q.has('aimspell') ? { from: caster, range: 6, target: q.get('aimspell') === 'bad' ? { x: 67.4, y: 68 } : { x: 64.8, y: 68 }, ok: q.get('aimspell') !== 'bad' } : null),
     };
   }
