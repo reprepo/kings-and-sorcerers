@@ -8,7 +8,7 @@ import { BOARD_REACH, capturable, freeSlots } from '../src/sim/transport';
 import { T, TPS, idx, type ProductKind, type UnitKind } from '../src/sim/types';
 import { STATS, TOWERS, layerOf } from '../src/sim/units';
 import type { Building, Unit } from '../src/sim/world';
-import { DUEL, arena, gap, type Arena } from './arena';
+import { DUEL, FOUR, arena, gap, type Arena, type Seats } from './arena';
 
 const rich = (a: Arena): void => { a.me.gold = 20000; a.me.wood = 20000; };
 const buy = (a: Arena, b: Building, kind: ProductKind) => { const r = train(a.w, 0, b.id, kind, a.b.resources.foodUsed); syncHoldings(a.w, a.b); return r; };
@@ -318,6 +318,61 @@ describe('kuljetukset', () => {
     board(a, [sw], c);
     a.until(() => sw.aboard === c.id, 30 * TPS);
     expect(gap(c, { x: 40.5, y: 36.5 })).toBeLessThan(BOARD_REACH + 8);
+  });
+
+  it('jo kyydissä oleva ei nouse takaisin purun jälkeen, kun ryhmä käsketään samaan kuljetukseen; jonossa myöhempi nousu säilyy', () => {
+    const a = field();
+    const c = a.put(0, 'airTransport', 30.5, 30.5);
+    const first = a.put(0, 'swordsman', 28.5, 30.5), second = a.put(0, 'swordsman', 28.5, 32.5);
+    board(a, [first], c);
+    a.until(() => first.aboard === c.id, 20 * TPS);
+    // Ryhmävalinta säilyy: sama valinta käsketään kyytiin, kun toinen on vielä maassa.
+    board(a, [first, second], c);
+    a.until(() => second.aboard === c.id, 20 * TPS);
+    expect(first.queue).toEqual([]);
+    unload(a, c, 40.5, 30.5);
+    a.until(() => c.cargo.length === 0, 30 * TPS);
+    a.run(5 * TPS);
+    expect(first.aboard).toBe(0);
+    expect(second.aboard).toBe(0);
+    expect(c.cargo).toEqual([]);
+
+    // Kyydissä jonoon lisätty kävely ja sen jälkeinen nousu ovat oikea suunnitelma: ne tehdään purun jälkeen.
+    board(a, [first], c);
+    a.until(() => first.aboard === c.id, 20 * TPS);
+    a.command({ unitIds: [first.id], kind: 'move', points: [{ x: 44.5, y: 34.5 }], append: true });
+    board(a, [first], c, true);
+    expect(first.queue.map((s) => s.kind)).toEqual(['move', 'board']);
+    unload(a, c, 36.5, 30.5);
+    a.until(() => first.aboard === 0, 30 * TPS);
+    a.until(() => first.aboard === c.id, 30 * TPS);
+  });
+
+  it('2 vs. 2: kyydissä kaatunut kuningas siirtää omaisuuden liittolaiselle, eikä ottelu pääty', () => {
+    const a = field('true', undefined, undefined, { seats: FOUR });
+    const c = a.put(0, 'airTransport', 30.5, 30.5), king = a.me.king;
+    board(a, [king], c);
+    a.until(() => king.aboard === c.id, 20 * TPS);
+    c.hp = 0; c.dead = true;
+    a.run(2);
+    expect(king.dead).toBe(true);
+    expect(a.me.heir).toBe(2);
+    expect(a.result).toBeNull();
+  });
+
+  it('FFA: kyydissä kaatunut kuningas pudottaa pelaajan, ja muut jatkavat', () => {
+    const THREE: Seats = [{ team: 0, base: { x: 15.5, y: 15.5 } }, { team: 1, base: { x: 80.5, y: 80.5 } }, { team: 2, base: { x: 80.5, y: 15.5 } }];
+    const a = field('true', undefined, undefined, { seats: THREE });
+    const c = a.put(0, 'airTransport', 30.5, 30.5), king = a.me.king, sw = a.put(0, 'swordsman', 29.5, 32.5);
+    board(a, [king, sw], c);
+    a.until(() => king.aboard === c.id && sw.aboard === c.id, 20 * TPS);
+    c.hp = 0; c.dead = true;
+    a.run(2);
+    expect(king.dead).toBe(true);
+    expect(a.me.eliminated).toBe(true);
+    expect(a.w.units.some((u) => u.owner === 0)).toBe(false);
+    expect(a.result).toBe('lost');
+    expect(a.w.players.filter((p) => !p.king.dead)).toHaveLength(2);
   });
 });
 

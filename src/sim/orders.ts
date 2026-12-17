@@ -248,7 +248,11 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     if (steps.length === 0 || (u.current && (u.area !== null || (u.current.kind !== 'gather' && u.current.kind !== 'follow')))) return;
     drop(u);
   }
-  if (u.aboard !== 0) return; // kyydissä käsky odottaa jonossa purkuun asti
+  if (u.aboard !== 0) { // kyydissä käsky odottaa jonossa purkuun asti
+    // Nousu siihen kuljetukseen, jonka kyydissä joukko jo on, on tehty. Muuten joukko nousisi takaisin heti purun jälkeen.
+    while (u.queue.length > 0 && u.queue[0].kind === 'board' && u.queue[0].targetId === u.aboard) u.queue.shift();
+    return;
+  }
   if (!startQueued(w, u) && !knowsGround(w, u)) adoptChart(w, u, order.chart);
 }
 

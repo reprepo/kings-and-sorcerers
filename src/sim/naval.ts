@@ -17,7 +17,7 @@
 import { FIRE_SHIP, FLAGSHIP, SHIP_ICE_SPEED, SUB_SHORE, isShip } from './data';
 import { changeTerrain } from './movement';
 import { isSea } from './regions';
-import { T, idx, inMap, type Vec } from './types';
+import { T, idx, inMap, type Team, type Vec } from './types';
 import { STATS, layerOf, offGround } from './units';
 import { blast, noticeable } from './weapons';
 import { dist, tileOf, vec, type Unit, type World } from './world';
@@ -113,12 +113,12 @@ function standsOnIce(w: World): Map<number, Unit[]> {
   return iceStands;
 }
 
-/** Näkeekö laiva jääruudulla seisovan joukon: oman puolen joukot aina, vihollisen vain, jos sen voi huomata. */
-const seenOn = (w: World, ship: Unit, list: readonly Unit[]): boolean =>
+/** Näkeekö laiva (tai telakka) jääruudulla seisovan joukon: oman puolen joukot aina, vihollisen vain, jos sen voi huomata. */
+const seenOn = (w: World, ship: { team: Team }, list: readonly Unit[]): boolean =>
   list.some((o) => o.team === ship.team || noticeable(w, o));
 
-/** Onko ruutu jäätä, jolla laiva näkee joukon seisovan. */
-export function occupiedIce(w: World, ship: Unit, tile: number): boolean {
+/** Onko ruutu jäätä, jolla laiva näkee joukon seisovan. Telakka kysyy samaa laivan lähtöpaikasta (places.ts). */
+export function occupiedIce(w: World, ship: { team: Team }, tile: number): boolean {
   if (!w.climate.iceActive || w.ground[0][tile] !== T.ICE) return false;
   const list = standsOnIce(w).get(tile);
   return list !== undefined && seenOn(w, ship, list);
@@ -158,20 +158,21 @@ export function breakIce(w: World): void {
     u.iceSlow = w.tick + slowTicks(u);
   }
   if (broken.length === 0) return;
-  const stands = standsOnIce(w);
   changeTerrain(w, broken, T.WATER, null);
-  for (const t of broken) {
-    let drowned = 0;
-    for (const o of stands.get(t) ?? []) {
-      // Joukko on voinut siirtyä pois tai kuolla jo tällä askeleella.
-      if (!sinks(o) || tileOf(o, N) !== t) continue;
-      o.hp = 0;
-      o.dead = true;
-      c.drownedIds.add(o.id);
-      drowned++;
-    }
-    c.iceBreaks.push({ tile: t, x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5, drowned, lead: true });
+  // Hukkuvat lasketaan liikkeen jälkeisistä paikoista. Väistötieto (standsOnIce) on voitu laskea tällä askeleella ennen
+  // liikettä, joten siitä puuttuisi joukko, joka astui ruutuun samalla askeleella kuin laiva.
+  const drowned = new Map<number, number>();
+  for (let i = 0; i < units.length; i++) {
+    const o = units[i];
+    if (!sinks(o)) continue;
+    const t = tileOf(o, N);
+    if (!broken.includes(t)) continue;
+    o.hp = 0;
+    o.dead = true;
+    c.drownedIds.add(o.id);
+    drowned.set(t, (drowned.get(t) ?? 0) + 1);
   }
+  for (const t of broken) c.iceBreaks.push({ tile: t, x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5, drowned: drowned.get(t) ?? 0, lead: true });
   // Rikkoutuneelle jäälle jääneet tiedot pois, jotta väistäminen ei näe enää olemattomia.
   iceTick = -1;
 }

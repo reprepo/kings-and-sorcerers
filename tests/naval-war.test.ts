@@ -6,7 +6,7 @@ import { PROTOCOL_VERSION, parseClientMessage } from '../src/net/protocol';
 import { syncHoldings } from '../src/sim/belief';
 import { canTrain, train } from '../src/sim/buildings';
 import { AIRCRAFT, BIG_SHIPS, FACTIONS, FIRE_SHIP, FLAGSHIP, MINI_RADIUS, SHIPS, SUB_SHORE, TRAINING, UNIT_LIMITS, trainInfo } from '../src/sim/data';
-import { auraOf, nearLand } from '../src/sim/naval';
+import { auraOf, breakIce, iceToAvoid, nearLand } from '../src/sim/naval';
 import { isSea } from '../src/sim/regions';
 import { T, TPS, idx, type Faction, type ProductKind, type UnitKind, type Vec } from '../src/sim/types';
 import { STATS, armorFactor, isChief, layerOf } from '../src/sim/units';
@@ -539,6 +539,38 @@ describe('talvi: jäänmurto ja railot', () => {
     expect(victim.dead).toBe(true);
     expect(drowned).toBe(1);
     expect(b.w.ground[0][idx(67, 20)]).toBe(T.WATER);
+  });
+
+  it('jään rikkoutuessa hukkuu myös joukko, joka astui ruutuun samalla askeleella kuin laiva', () => {
+    const { a } = winter();
+    expect(a.w.ground[0][idx(46, 31)]).toBe(T.ICE);
+    const ship = a.put(0, 'fighterShip', 46.5, 31.5);
+    // Väistötieto lasketaan askeleen alussa (reitti ja liike), ennen kuin joukko on astunut ruutuun.
+    expect(iceToAvoid(a.w, ship)).toEqual([]);
+    const sw = a.put(0, 'swordsman', 46.5, 31.5);
+    breakIce(a.w);
+    expect(a.w.ground[0][idx(46, 31)]).toBe(T.WATER);
+    expect(sw.dead).toBe(true);
+    expect(a.w.climate.iceBreaks.find((b) => b.tile === idx(46, 31))).toMatchObject({ drowned: 1, lead: true });
+  });
+
+  it('telakalta talvella lähtevä laiva ei synny jäälle, jolla seisoo joukko', () => {
+    const { a } = winter();
+    rich(a);
+    a.raise('fortress', 26, 14);
+    a.raise('farm', 30, 24);
+    const yard = a.raise('shipyard', 42, 30);
+    expect(yard.dock).toBe('e');
+    // Työläiset seisovat jääreunuksella telakan edessä.
+    const ws = [p(45.5, 31.5), p(46.5, 31.5), p(45.5, 30.5), p(45.5, 32.5), p(46.5, 30.5), p(46.5, 32.5)].map((q) => a.put(0, 'worker', q.x, q.y));
+    for (const wk of ws) { wk.rooted = true; expect(a.w.ground[0][tileOf(wk)]).toBe(T.ICE); }
+    expect(buy(a, yard, 'fighterShip')).toBe('ok');
+    a.until(() => a.w.units.some((u) => u.kind === 'fighterShip'), 40 * TPS);
+    const ship = a.w.units.find((u) => u.kind === 'fighterShip')!;
+    a.run(2);
+    expect(ws.filter((wk) => wk.dead)).toHaveLength(0);
+    expect(isSea(a.w.ground[0][tileOf(ship)])).toBe(true);
+    expect(gap(ship, p(45.5, 31.5))).toBeLessThan(5);
   });
 
   it('railon yli kulkeva maajoukko etsii uuden reitin eikä jää jumiin', () => {

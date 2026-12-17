@@ -1,6 +1,7 @@
 // Rakennusten ja työpaikkojen sijainnit: etäisyydet, vierusruudut ja koti.
 import { isMain, isShip } from './data';
 import { slotsAround, walkable } from './path';
+import { occupiedIce } from './naval';
 import { isSea } from './regions';
 import { BASE_RADIUS, MAP_SIZE, T, idx, inMap, passable, type PlayerId, type SeaSide, type UnitKind, type Vec } from './types';
 import { cloaked, dist, vec, type Building, type Gather, type RouteLeg, type Step, type Unit, type World } from './world';
@@ -210,7 +211,9 @@ export function exitSpot(w: World, r: Building, kind?: UnitKind): Vec {
 function shipExit(w: World, r: Building): Vec {
   const N = w.mapSize, ground = w.ground[r.team];
   // Vihollisen sukelluksissa oleva sukellusvene ei saa paljastua siitä, ettei uusi laiva mahdu sen kohdalle.
-  const free = (p: Vec): boolean => !w.units.some((u) => isShip(u.kind) && !u.dead && (u.team === r.team || !u.dived) && Math.abs(u.x - p.x) < 1.4 && Math.abs(u.y - p.y) < 1.4);
+  // Uusi laiva ei synny jäälle, jolla seisoo joukko: se rikkoisi jään ja hukuttaisi joukon (laiva väistää, naval.ts).
+  const free = (p: Vec): boolean => !occupiedIce(w, r, idx(Math.floor(p.x), Math.floor(p.y), N))
+    && !w.units.some((u) => isShip(u.kind) && !u.dead && (u.team === r.team || !u.dived) && Math.abs(u.x - p.x) < 1.4 && Math.abs(u.y - p.y) < 1.4);
   for (let gap = 1; gap <= 4; gap++) {
     const front = dockFront(r, gap);
     for (const p of slotsAround(ground, front, 12, undefined, false, 'sail')) {
