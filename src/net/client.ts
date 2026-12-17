@@ -6,7 +6,7 @@ import {
   type AiLevel, type ClientMessage, type EliminatedNotice, type MatchEnd, type MatchStatus, type Mode, type RoomView, type StartPlayer,
 } from './protocol';
 import { RemoteGame } from './remote-game';
-import type { Chart, ClimatePace, Faction, MapSizeKey, RevealView, Season, SpectatorMode, SpectatorSettings, TeamSpawnMode } from '../sim/types';
+import type { Chart, ClimatePace, Faction, MapKind, MapSizeKey, RevealView, Season, SpectatorMode, SpectatorSettings, TeamSpawnMode } from '../sim/types';
 
 export { RemoteGame } from './remote-game';
 
@@ -87,10 +87,11 @@ export class LobbyClient {
   // ---- Huone ----
   create(
     name: string, faction: Faction, mapSize?: MapSizeKey, seasons?: boolean, dayNight?: boolean,
-    startSeason?: Season, startNight?: boolean, climatePace?: ClimatePace,
+    startSeason?: Season, startNight?: boolean, climatePace?: ClimatePace, mapKind?: MapKind,
   ): void {
     this.enter({
       t: 'create', name, faction,
+      ...(mapKind ? { mapKind } : {}),
       ...(mapSize ? { mapSize } : {}),
       ...(seasons !== undefined ? { seasons } : {}),
       ...(dayNight !== undefined ? { dayNight } : {}),
@@ -120,6 +121,7 @@ export class LobbyClient {
   /** Aloittaa ottelun. Palvelin hyväksyy sen, kun muut ovat valmiita. */
   begin(): void { this.send({ t: 'begin' }); }
   setSpeed(speed: number): void { this.send({ t: 'speed', speed }); }
+  setMapKind(mapKind: MapKind): void { this.send({ t: 'mapKind', mapKind }); }
   setMapSize(mapSize: MapSizeKey): void { this.send({ t: 'mapSize', mapSize }); }
   setTeamSpawn(teamSpawn: TeamSpawnMode): void { this.send({ t: 'teamSpawn', teamSpawn }); }
   setSeasons(seasons: boolean): void { this.send({ t: 'seasons', seasons }); }

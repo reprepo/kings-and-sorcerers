@@ -240,15 +240,21 @@ function inWhirlpool(w: World, x: number, y: number): boolean {
   return false;
 }
 
-/** Talven alku: jäädyttää kaikki ei-pyörre-vesiruudut ja päivittää tiedon globaalisti. */
+/**
+ * Talven alku: jäädyttää kaikki ei-pyörre-vesiruudut ja päivittää tiedon globaalisti.
+ * Saaristossa jäätyy vain kapea reunus saarten ympärillä (regions.shore, ICE_RIM ruutua). Avomeri pysyy auki, eikä
+ * jää koskaan yhdistä saaria, koska niiden välissä on aina vähintään STRAIT_MIN ruutua vettä.
+ */
 function freezeRivers(w: World): void {
   const c = w.climate;
   const N = w.mapSize;
   const n2 = N * N;
   const base = w.ground[0]!;
+  const rimOnly = w.mapKind === 'archipelago', shore = w.regions.shore;
   let frozeAny = false;
   for (let i = 0; i < n2; i++) {
     if (base[i] !== T.WATER) continue;
+    if (rimOnly && shore[i] === 0) continue;
     const x = i % N, y = (i - x) / N;
     if (inWhirlpool(w, x, y)) continue;
     for (let t = 0; t < w.ground.length; t++) w.ground[t]![i] = T.ICE;

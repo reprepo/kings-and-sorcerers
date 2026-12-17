@@ -5,8 +5,10 @@ import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Strength, type Team,
-  type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
+  type MapKind, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
 } from './types';
+import { computeRegions, type Regions } from './regions';
+import type { IslandSpec } from './archipelago';
 import type { Belief } from './belief';
 import { createClimate, type ClimateOptions, type ClimateState } from './climate';
 import type { Trip } from './routes';
@@ -312,6 +314,11 @@ export type Hit = HitView & { seenBy?: boolean[] };
 
 export interface World {
   readonly mapSize: number;
+  readonly mapKind: MapKind;
+  /** Saaret ja merialueet oikeasta maastosta ottelun alussa. Maan ja veden raja ei muutu, joten numerointi pysyy oikeana (regions.ts). */
+  readonly regions: Regions;
+  /** Saariston saaret siinä järjestyksessä kuin kartta ne loi (archipelago.ts). Classicissa tyhjä. */
+  readonly islands: readonly IslandSpec[];
   readonly ffa: boolean;
   tick: number;
   rng: Rng;
@@ -338,10 +345,14 @@ export interface World {
 
 const ID_BLOCK = 1_000_000;
 
+/** Karttatyyppi ja Saariston saaret maailmaa luotaessa. Oletus on Classic ilman saaria. */
+export interface MapInfo { mapKind?: MapKind; islands?: readonly IslandSpec[] }
+
 /** Kuninkaat lisää kutsuja. */
 export function createWorld(
   terrain: Uint8Array, setups: PlayerSetup[], mines: readonly MineSpec[], rng: Rng,
   whirlpools: Whirlpool[] = [], ffa = false, climate: boolean | ClimateOptions = true, dayNight = true,
+  info: MapInfo = {},
 ): World {
   // Yhteisestä numeroinnista toinen paikka voisi päätellä, montako joukkoa muut ovat tehneet. Siksi usealla paikalla on omat numerot.
   const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
@@ -356,6 +367,9 @@ export function createWorld(
   const ground = Array.from({ length: teamCount }, (_, i) => (i === 0 ? terrain : terrain.slice()));
   return {
     mapSize: N,
+    mapKind: info.mapKind ?? 'classic',
+    regions: computeRegions(terrain),
+    islands: info.islands ?? [],
     ffa: ffa || new Set(setups.map((p) => p.team)).size > 2,
     tick: 0, rng, players, ground, occupied: new Int32Array(N * N),
     mines: mines.map((m) => {

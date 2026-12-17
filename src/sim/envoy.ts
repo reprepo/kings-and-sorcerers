@@ -24,7 +24,8 @@ export interface Deception { fakeBridgeTiles: number[]; fakeMarks: Vec[]; remove
 
 export interface Envoy {
   owner: PlayerId; unit: Unit | null; orderSeq: number;
-  fake: BridgeSite; real: BridgeSite; // paikka, jossa siltaa ei ole, ja silta, jolla scout kävi. near on omistajan puolella
+  fake: BridgeSite; real: BridgeSite; // paikka, jossa siltaa ei ole, ja silta, jolla scout kävi. near on omistajan puolella.
+  // Saaristossa siltoja ei ole: fake ja real ovat oman saaren rantoja kahden lähimmän vapaan saaren suunnalla (tiles on tyhjä).
   fakeIds: number[] | null;           // väärennetyn armeijan merkinnät, null = piirros on tosi
   deception: Deception;
 }
@@ -104,7 +105,7 @@ function arrive(w: World, e: Envoy, main: Building): void {
   const looks = walk.filter((_, i) => i % 2 === 0);
   if (capped && walk.length > 0 && looks[looks.length - 1] !== walk[walk.length - 1]) looks.push(walk[walk.length - 1]);
   if (reachedFake) looks.push(fake.near);
-  if (reachedReal) looks.push(real.near, centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)], N));
+  if (reachedReal) looks.push(real.near, ...(real.tiles.length > 0 ? [centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)], N)] : []));
   for (const p of looks) drawDisc(sketch, ground, p.x, p.y, sight, w.tick);
   if (reachedFake) drawDisc(sketch, ground, fake.far.x, fake.far.y, 4, w.tick);
   for (const p of looks) drawBuildings(w, sketch, team, p, sight);
