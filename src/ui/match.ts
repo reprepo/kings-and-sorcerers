@@ -21,7 +21,7 @@ import {
 import { ControlGroupsBar, mergeIntoGroup, pruneGroups, type ControlGroup } from './groups';
 import { Hud } from './hud';
 import { Input } from './input';
-import { inkPlainButtons } from './ink';
+import { inkMatchButtons, inkPlainButtons } from './ink';
 import { LetterMode } from './letter-mode';
 import {
   advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight, nextHold, nextStance,
@@ -233,6 +233,7 @@ export class Match {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
     this.hudBox = h('div', { class: 'hud' }, h('div', { class: 'ylarivi' }, this.hud.top), this.minimap.el, this.panel.el, this.groupsBar.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
+    inkMatchButtons(this.hudBox); // napit musteella kuten valikoissa
     this.el.append(this.hudBox, (this.net?.menu ?? this.pauseMenu!).el);
     // Hiirellä painettu nappi ei jää kohdistetuksi, jottei välilyönti paina sitä uudestaan.
     this.hudBox.addEventListener('click', (e) => {

@@ -3,6 +3,8 @@
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
 import '../src/ui/style.css';
+import type { AudioEngine } from '../src/audio/engine';
+import { getLang } from '../src/i18n';
 import { Renderer } from '../src/render/renderer';
 import { BUILDINGS, DECOY_MAX, FORGE, MANA, SPELLS, trainInfo } from '../src/sim/data';
 import {
@@ -26,7 +28,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   const view: GameView = {
     tick: 2000, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 75.5 }, faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute',
     resources: { gold: 900, wood: 600, foodUsed: 24, foodCap: 60 }, upgrades: { weapons: 1, armor: 0 }, buildings: [], commandAreas: [],
-    chart: { terrain: truth.slice(), seenAt: new Int32Array(N * N).fill(0), marks: new Map(), buildings: new Map() }, chartVersion: 1,
+    chart: { terrain: truth.slice(), seenAt: new Int32Array(N * N).fill(0), marks: new Map(), buildings: new Map(), mines: [] }, chartVersion: 1, mines: [], ally: null, allyUnits: [], allyBuildings: [], spectating: false,
     lights: [], liveTerrain: truth.slice(), liveTerrainVersion: 1, own: [], enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],
   };
   const log = (text: string, at?: Vec): void => { view.log = [...view.log, { id: next++, tick: view.tick, text, tone: 'info', ...(at ? { at } : {}) }]; };
@@ -52,7 +54,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   const sketchFor = (id: number): Chart => {
     let c = charts.get(id);
     if (c) return c;
-    c = { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map(), buildings: new Map() };
+    c = { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map(), buildings: new Map(), mines: [] };
     for (let i = 0; i < N * N; i++) if (Math.hypot(i % N - 76, Math.floor(i / N) - 76) < 15) { c.terrain[i] = truth[i]!; c.seenAt[i] = view.tick; }
     for (const b of view.buildings) if (Math.hypot(b.x - 76, b.y - 76) < 14) c.buildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: view.tick });
     for (const u of view.own.filter((o) => !o.thrall && o.live && o.kind !== 'messenger').slice(0, 9)) c.marks.set(u.id, { id: u.id, kind: u.kind, x: u.x, y: u.y, tick: view.tick });
@@ -180,7 +182,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
       return 'ok';
     },
     reveal: () => ({
-      terrain: truth, units: view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })), buildings: view.buildings.map((b) => ({ ...b, team: 0 as const })), fakeBridgeTiles: [], fakeMarks: [],
+      terrain: truth, units: view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })), buildings: view.buildings.map((b) => ({ ...b, team: 0 as const })), fakeBridgeTiles: [], fakeMarks: [], mines: [],
       lies: Array.from({ length: Number(q.get('lies') ?? 45) }, (_, i) => `${4 + i}:${String((i * 7) % 60).padStart(2, '0')} ${i % 3 ? 'Sinä lisäsit vihollisen karttaan 3 miekkamiestä.' : 'Vihollinen muutti lähettisi käskyn: Liiku vaihtui Hyökkäykseksi, ja paikka siirtyi 14 ruutua itään.'}`),
     }),
     finish(): void { view.result = 'won'; },
@@ -192,6 +194,11 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
 
 const host = document.getElementById('kartta')!, ui = document.getElementById('ui')!;
 const renderer = await Renderer.create(host), game = fakeGame();
-const match: Match = new Match('testi', faction, 1, renderer, host, { speed: (v) => match.setSpeed(v), restart: () => location.reload(), fresh: () => location.reload(), quit: () => location.reload() }, () => game);
+// Äänetön moottori: testisivu ei soita mitään.
+const silent = new Proxy({}, { get: () => () => undefined }) as unknown as AudioEngine;
+const match: Match = new Match('testi', faction, 1, renderer, host, {
+  speed: (v) => match.setSpeed(v), audio: { musicVolume: 0, sfxVolume: 0, muted: true }, setAudio: () => {}, language: getLang(), setLanguage: () => {},
+  restart: () => location.reload(), fresh: () => location.reload(), quit: () => location.reload(),
+}, silent, () => game);
 ui.append(match.el);
 Object.assign(window, { uiTest: { match, game, calls, renderer, finish: () => game.finish(), find: (kind: UnitKind, n = 0, thrall = false) => [...game.view().own, ...(thrall ? [] : game.view().enemies)].filter((u) => u.kind === kind && (!thrall || ('thrall' in u && u.thrall)))[n] } });
