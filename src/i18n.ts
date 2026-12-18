@@ -536,7 +536,8 @@ const COURIER_STATE_EN: Record<UnitState, [string, string]> = {
   idle: ['a unit was idle', 'units were idle'],
 };
 
-export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
+/** sea = Saariston ottelu: jää on saarten ympärillä eikä joessa. */
+export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): string {
   const fi = lang === 'fi';
   switch (m.k) {
     case 'openingScout':
@@ -704,15 +705,22 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
     case 'seasonAutumn':
       return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. Fog and rain spells may reduce visibility.';
     case 'seasonWinter':
+      if (sea) {
+        return fi
+          ? 'Talvi alkoi. Saarten ympärille jäätyi kapea reunus, jolla voi kävellä. Laivat rikkovat jään.'
+          : 'Winter has begun. A narrow rim of walkable ice has frozen around the islands. Ships break through it.';
+      }
       return fi ? 'Talvi alkoi. Joki on jäätynyt, ja sen yli voi kävellä turvallisesti.' : 'Winter has begun. The river has frozen and can be crossed safely on foot.';
     case 'seasonSpring':
       return fi ? 'Kevät alkoi. Lumi sulaa ja maastoon muodostuu hidastavia muta-alueita.' : 'Spring has begun. Snow melts and slowing muddy areas appear.';
     case 'iceThawWarning':
       return fi ? 'Varoitus: Jää alkaa sulaa! Poistu jäältä nopeasti!' : 'Warning: The ice is beginning to thaw! Get off the ice quickly!';
     case 'iceThawed':
+      if (sea) return fi ? 'Jää on sulanut.' : 'The ice has thawed.';
       return fi ? 'Joki on sulanut.' : 'The river has thawed.';
     case 'unitDrowned': {
       const name = cap(unitName(m.kind, false, lang));
+      if (sea) return fi ? `Jää petti: ${name.toLowerCase()} hukkui mereen!` : `Ice broke: ${name} drowned in the sea!`;
       return fi ? `Jää petti: ${name.toLowerCase()} hukkui jokeen!` : `Ice broke: ${name} drowned in the river!`;
     }
     case 'dawnBroke':

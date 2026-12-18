@@ -183,6 +183,7 @@ export class Hud {
   private skip: HTMLButtonElement;
   private hideGoalsBtn: HTMLButtonElement;
   private lastView: GameView | null = null;
+  private sea = false; // Saariston ottelu: talven tekstit puhuvat jääreunuksesta eikä joesta
   private isPaused = false;
   private onlineTabs: LogTabs | null = null;
   private stocks: Record<Lack, HTMLElement> = { gold: h('b'), wood: h('b'), food: h('b') };
@@ -308,8 +309,9 @@ export class Hud {
   }
 
   update(view: GameView): void {
+    this.sea = view.mapKind === 'archipelago';
     setText(this.time, formatTime(view.tick));
-    this.climate.update(view.climate);
+    this.climate.update(view.climate, this.sea);
     const r = view.resources;
     setText(this.stocks.gold, String(Math.floor(r.gold)));
     setText(this.stocks.wood, String(Math.floor(r.wood)));
@@ -339,7 +341,7 @@ export class Hud {
       this.logEntries.push(e);
       this.list.append(this.entry(e));
       this.lastLog = e.id;
-      if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg)); // pelaajan oma käsky ei onnistunut
+      if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg, undefined, this.sea)); // pelaajan oma käsky ei onnistunut
     }
     while (this.logEntries.length > 50) this.logEntries.shift();
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();
@@ -421,7 +423,7 @@ export class Hud {
   }
 
   private entry(e: LogEntry): HTMLElement {
-    const text = e.msg ? formatLogMsg(e.msg) : e.text;
+    const text = e.msg ? formatLogMsg(e.msg, undefined, this.sea) : e.text;
     const inner = [h('time', {}, formatTime(e.tick)), h('span', {}, text)];
     const at = e.at;
     return h('li', { class: e.tone }, at

@@ -140,8 +140,9 @@ export class Renderer {
     this.world.removeChild(this.ground.mesh, this.sketch.view);
     this.inkFeatures.destroy();
     this.liveFeatures.destroy();
-    this.sketch.destroy();
+    // Maan varjostin ensin: se sitoo myös luonnoskerroksen tekstuurit, eikä sidottua tekstuuria saa tuhota (PixiJS varoittaa).
     this.ground.destroy();
+    this.sketch.destroy();
     this.ink.destroy();
     this.liveField.destroy();
     this.progress.destroy();
@@ -396,7 +397,7 @@ export class Renderer {
     this.watcher.disconnect();
     this.gl.canvas.remove();
     this.units.reset(); this.buildings.reset();
-    this.sketch.destroy(); this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.climate.destroy(); this.ground.destroy();
+    this.ground.destroy(); this.sketch.destroy(); this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.climate.destroy();
     this.stage.destroy({ children: true });
     this.ink.destroy(); this.liveField.destroy(); this.progress.destroy(); this.light.destroy();
     this.gl.destroy();

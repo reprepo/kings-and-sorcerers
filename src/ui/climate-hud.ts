@@ -137,7 +137,8 @@ export function orbTooltip(c: ClimateView): string {
     : `${phase} — ${dayPhaseLabel('dawn', 'en')} in ${left}. Unit sight −25%, building light & command range −10%, spies invisible.`;
 }
 
-export function seasonTooltip(c: ClimateView): string {
+/** sea = Saariston ottelu: talvella jäätyy saarten reunus, ei jokea. */
+export function seasonTooltip(c: ClimateView, sea = false): string {
   const fi = getLang() === 'fi';
   const name = seasonName(c.season);
   const left = c.seasons
@@ -158,6 +159,11 @@ export function seasonTooltip(c: ClimateView): string {
   }
   if (c.season === 'winter') {
     const snow = c.weather === 'snow' ? ` ${weatherLabel('snow')}.` : '';
+    if (sea) {
+      return (fi
+        ? `${name}${left} — Saarten ympärillä on kapea jääreunus, jolla maajoukot voivat kävellä. Laivat rikkovat jään ja kulkevat siinä puolella nopeudella. Lumessa näkyy joukkojen jälkiä.`
+        : `${name}${left} — A narrow rim of ice around the islands: ground troops can walk on it. Ships break the ice and move through it at half speed. Snow shows troop tracks.`) + snow;
+    }
     return (fi
       ? `${name}${left} — Joki on jäässä: maajoukot voivat kävellä sen yli. Lumessa näkyy joukkojen jälkiä.`
       : `${name}${left} — The river is frozen: ground troops can walk across it. Snow shows troop tracks.`) + snow;
@@ -212,6 +218,7 @@ export class ClimateWidget {
   private lastOrbTickKey = '';
   private lastTooltipKey = '';
   private lastClimate: ClimateView | null = null;
+  private sea = false;
 
   constructor() {
     const uid = `orb-${nextOrbId++}`;
@@ -310,8 +317,9 @@ export class ClimateWidget {
     if (this.lastClimate) this.update(this.lastClimate);
   }
 
-  update(c: ClimateView | undefined): void {
+  update(c: ClimateView | undefined, sea = this.sea): void {
     this.lastClimate = c ?? null;
+    this.sea = sea;
     const showOrb = !!c && (c.dayNight || c.isNight);
     const showSeason = !!c && (c.seasons || c.season !== 'summer');
     const anyOn = showOrb || showSeason;
@@ -398,7 +406,7 @@ export class ClimateWidget {
     if (c.seasons) setText(this.seasonTimeEl, formatTime(Math.max(0, c.seasonLeft)));
 
     const thawSec = c.thawWarning ? Math.max(1, Math.ceil(c.thawLeft / TPS)) : 0;
-    const weatherKey = `${getLang()}|${c.season}|${c.weather}|${thawSec}|${Math.floor(Math.max(0, c.seasonLeft) / TPS)}`;
+    const weatherKey = `${getLang()}|${this.sea}|${c.season}|${c.weather}|${thawSec}|${Math.floor(Math.max(0, c.seasonLeft) / TPS)}`;
     if (weatherKey !== this.lastWeatherKey) {
       this.lastWeatherKey = weatherKey;
 
@@ -406,10 +414,9 @@ export class ClimateWidget {
       if (c.thawWarning) {
         const label = `${thawWarningLabel()} ${thawSec}\u00a0s`;
         this.thawBadge.innerHTML = `${THAW_BADGE_SVG}<span>${label}</span>`;
-        setAttr(this.thawBadge, 'title', tr(
-          `The river ice is thawing in ${thawSec} s! Move ground troops off the ice.`,
-          `Joen jää sulaa ${thawSec} s kuluttua! Siirrä maajoukot pois jäältä.`,
-        ));
+        setAttr(this.thawBadge, 'title', this.sea
+          ? tr(`The ice is thawing in ${thawSec} s! Move ground troops off the ice.`, `Jää sulaa ${thawSec} s kuluttua! Siirrä maajoukot pois jäältä.`)
+          : tr(`The river ice is thawing in ${thawSec} s! Move ground troops off the ice.`, `Joen jää sulaa ${thawSec} s kuluttua! Siirrä maajoukot pois jäältä.`));
       }
 
       const showWeather = !c.thawWarning && (c.weather === 'fog' || c.weather === 'snow');
@@ -425,7 +432,7 @@ export class ClimateWidget {
         }
       }
 
-      const tip = seasonTooltip(c);
+      const tip = seasonTooltip(c, this.sea);
       setAttr(this.seasonBox, 'title', tip);
     }
   }
