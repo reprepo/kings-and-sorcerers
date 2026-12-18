@@ -34,7 +34,7 @@ export function trainTricksters(m: Mind): void {
 
 /** Oman rannan paikka sillan luona, jota vihollisen scoutit ja lähetit kulkevat. */
 function ambushSpot(m: Mind): Vec | null {
-  const tiles = trace(explore(m.land, foeBase(m), null), openNear(m.land, m.home));
+  const tiles = trace(explore(m.walk, foeBase(m), null), openNear(m.walk, m.home));
   let last = -1;
   tiles.forEach((t, i) => { if (m.land[t] === T.BRIDGE) last = i; });
   if (last < 0 || last + 7 >= tiles.length - 12) return null;
@@ -160,7 +160,7 @@ function ghostArmy(m: Mind, sketch: Chart, at: Vec, n: number, strong: boolean):
 
 /** Pyyhkii sillan, jota pitkin meille tullaan, ja piirtää toisen paikkaan, jossa sitä ei ole. */
 function moveBridge(m: Mind, sketch: Chart): MapEdit[] {
-  const N = m.mapSize, out: MapEdit[] = [], tiles = trace(explore(m.land, foeBase(m), null), openNear(m.land, m.home)).filter((t) => m.land[t] === T.BRIDGE);
+  const N = m.mapSize, out: MapEdit[] = [], tiles = trace(explore(m.walk, foeBase(m), null), openNear(m.walk, m.home)).filter((t) => m.land[t] === T.BRIDGE);
   if (tiles.length === 0) return out;
   const old = pointOf(tiles[Math.floor(tiles.length / 2)], N), fake = fakeCrossing(m, sketch, old);
   if (!fake) return out;

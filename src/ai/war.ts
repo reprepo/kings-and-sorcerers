@@ -7,6 +7,19 @@ import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
 
 type Phase = 'home' | 'march' | 'siege' | 'back';
+/**
+ * Saaristo: matkat meren yli hoitaa laivasto (naval.ts). Classicissa War.sea puuttuu, eikä mikään alla muutu.
+ * parted = pisteet ovat eri saarilla, tai jälkimmäisen saari ei ole tiedossa. cross = laivasto vie joukot kohteen saarelle:
+ * 'took' = laivasto otti joukot (sota ei enää käske niitä), 'wait' = odotetaan laivoja, 'no' = sota jatkaa maitse.
+ * strand = joukot ovat vieraalla saarella ja palaavat kotiin laivalla (true = laivasto otti ne).
+ * hunt = kuninkaan etsintä jatkuu toisella saarella (true = laivasto hoitaa).
+ */
+export interface SeaHooks {
+  parted(m: Mind, a: Vec, b: Vec): boolean;
+  cross(m: Mind, w: War, troops: OwnView[], goal: Vec): 'took' | 'wait' | 'no';
+  strand(m: Mind, w: War, force: OwnView[], at: Vec): boolean;
+  hunt(m: Mind, w: War, troops: OwnView[]): boolean;
+}
 export interface War {
   phase: Phase; force: Set<number>; path: Vec[]; leg: number; legAt: number; phaseAt: number;
   orderedAt: number; target: Vec | null; searched: Vec[]; moved: number;
@@ -15,6 +28,7 @@ export interface War {
   launches: number; stuck: number;
   sent: number;            // nykyiseen hyökkäyserään sidottu ruoka
   opening: number;         // minuutti, jolloin ensimmäinen hyökkäys voi aikaisintaan lähteä
+  sea?: SeaHooks;          // vain Saaristossa
 }
 export const createWar = (m: Mind): War => ({
   phase: 'home', force: new Set(), path: [], leg: 0, legAt: 0, phaseAt: 0, orderedAt: -1e9, target: null, searched: [], moved: 0,
@@ -24,7 +38,9 @@ export const createWar = (m: Mind): War => ({
 const SPREAD = 9;
 
 export const forceOf = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => w.force.has(u.id));
-export const homeTroops = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => !w.force.has(u.id) && u.live && u.state !== 'blocked' && gap(u, m.home) < 32);
+export const homeTroops = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => !w.force.has(u.id) && u.live && u.state !== 'blocked' && gap(u, m.home) < 32 && onHome(m, w, u));
+/** Saaristossa kotijoukot ovat kotisaarella. Classicissa aina tosi. */
+const onHome = (m: Mind, w: War, u: Vec): boolean => !w.sea || !w.sea.parted(m, u, m.home);
 
 export function runWar(m: Mind, w: War, threatened: number): void {
   const scale = Math.max(1, m.mapSize / MAP_SIZE);
@@ -32,9 +48,8 @@ export function runWar(m: Mind, w: War, threatened: number): void {
   const force = forceOf(m, w), near = force.filter((u) => u.live);
   if (w.phase === 'home') { gatherAtHome(m, w); if (threatened <= 0) consider(m, w); return; }
   if (force.length === 0) { w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 50 : m.skill.attackRest) * SECOND); finish(m, w, 'home'); return; }
-  const minis = m.minis.filter((u) => u.live);
   if (near.length === 0) { lostTouch(m, w, force); return; }
-  const at = crowd(near);
+  const at = crowd(near), minis = m.minis.filter((u) => u.live && (!w.sea || !w.sea.parted(m, u, at))); // Saaristossa vain saman saaren
   leadMinis(m, minis, at, w);
   if (w.phase === 'back') { comeBack(m, w, force, at); return; }
   if (threatened > 0 && recall(m, w, force, at, threatened)) return;
@@ -66,8 +81,8 @@ function gatherAtHome(m: Mind, w: War): void {
   if (!m.main || m.tick - w.orderedAt < 4 * SECOND || m.tick - m.alarm < 4 * SECOND) return;
   w.orderedAt = m.tick;
   const spot = rally(m);
-  order(m, m.soldiers.filter((u) => u.live && u.state === 'idle' && gap(u, spot) > 6), 'move', [spot], { returnHome: false });
-  const far = m.minis.filter((u) => u.state === 'idle' && gap(u, m.home) > 7);
+  order(m, m.soldiers.filter((u) => u.live && u.state === 'idle' && gap(u, spot) > 6 && onHome(m, w, u)), 'move', [spot], { returnHome: false });
+  const far = m.minis.filter((u) => u.state === 'idle' && gap(u, m.home) > 7 && onHome(m, w, u));
   order(m, far, 'move', [{ x: m.home.x + m.front.x * 4, y: m.home.y + m.front.y * 4 }]);
 }
 
@@ -141,7 +156,7 @@ function consider(m: Mind, w: War): void {
   const noGold = !m.mine || !m.workers.some((u) => u.job === 'gold' && (u.live || m.tick - u.seenAt < 90 * SECOND));
   const waited = m.tick - w.phaseAt;
   const stalled = noGold && minute(m) > w.opening + 4 && waited > 90 * SECOND && !m.v.buildings.some((b) => b.queue.length > 0) && m.v.resources.gold < Math.max(80, m.reserve.gold);
-  const troops = stalled ? m.soldiers.filter((u) => !w.force.has(u.id) && u.live && gap(u, m.home) < 32) : homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.35);
+  const troops = stalled ? m.soldiers.filter((u) => !w.force.has(u.id) && u.live && gap(u, m.home) < 32 && onHome(m, w, u)) : homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.35);
   const food = sum(troops, (u) => foodOf(u.kind));
   const cap = m.beaten ? skill.army : waveCap(m, w);
   const budget = stalled ? food : attackBudget(m, w, food);
@@ -179,7 +194,10 @@ function sweepAround(m: Mind, center: Vec): Vec[] {
 }
 
 function launch(m: Mind, w: War, troops: OwnView[]): void {
-  const goal = foeKing(m) ?? foeBase(m), path = routeTo(m, w, crowd(troops), goal);
+  if (troops.length === 0) return;
+  const goal = foeKing(m) ?? foeBase(m);
+  if (w.sea && w.sea.parted(m, crowd(troops), goal)) { w.sea.cross(m, w, troops, goal); return; }
+  const path = routeTo(m, w, crowd(troops), goal);
   if (path.length === 0) return;
   w.launches++;
   if (!m.minis.some((u) => u.live && gap(u, m.home) < 20)) {
@@ -213,17 +231,17 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
     const p = pointOf(i, N);
     if ((p.x - m.home.x) * nx + (p.y - m.home.y) * ny > 0) risk[i] = Math.min(200, risk[i] + weight);
   }
-  let land = m.land;
+  let land = m.walk;
   // Sulava jää on vettä: hyökkäys ei lähde sen yli. Talvella jää kestää kaikki, joten sitä ei kierretä.
   if (thawWarning(m)) {
-    const dry = m.land.slice();
+    const dry = m.walk.slice();
     for (let i = 0; i < dry.length; i++) if (dry[i] === T.ICE) dry[i] = T.WATER;
     land = dry;
   }
   let tiles = trace(explore(land, from, risk), openNear(land, to));
   if (tiles.length === 0 || gap(pointOf(tiles[tiles.length - 1], N), to) > 6) {
     // Kartan mukaan perille ei pääse lainkaan: ehkä silta on pyyhitty siitä pois tai jää on ainoa reitti.
-    const old = m.land.slice();
+    const old = m.walk.slice();
     for (const t of m.bridges) if (!m.eyes[t]) old[t] = T.BRIDGE;
     if (thawWarning(m)) {
       for (let i = 0; i < risk.length; i++) if (old[i] === T.ICE) risk[i] = 200;
@@ -239,6 +257,26 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
   }
   if (tiles.length > 0) out.push({ x: to.x, y: to.y });
   return out;
+}
+
+/**
+ * Saaristo: laivasto laski joukot maihin kohteen saarelle (naval.ts). Jos hyökkäys on jo käynnissä samalla saarella,
+ * ne ovat apujoukkoja; muuten tästä alkaa uusi hyökkäys kuten maitse tulleilla.
+ */
+export function landed(m: Mind, w: War, troops: OwnView[], at: Vec): void {
+  if (troops.length === 0) return;
+  const food = sum(troops, (u) => foodOf(u.kind));
+  if ((w.phase === 'march' || w.phase === 'siege') && w.force.size > 0) {
+    for (const u of troops) w.force.add(u.id);
+    w.sent += food;
+    return;
+  }
+  const goal = foeKing(m) ?? foeBase(m), path = w.sea && w.sea.parted(m, at, goal) ? [] : routeTo(m, w, at, goal);
+  w.launches++;
+  w.force = new Set(troops.map((u) => u.id));
+  w.sent = food;
+  w.phase = path.length > 0 ? 'march' : 'siege';
+  w.phaseAt = m.tick; w.path = path; w.leg = 0; w.legAt = m.tick; w.orderedAt = -1e9; w.stuck = 0; w.searched = []; w.target = null;
 }
 
 /** Toinen reitti samaan paikkaan: valehyökkäyksen suunta. */
@@ -330,8 +368,9 @@ function siege(m: Mind, w: War, near: OwnView[], at: Vec): void {
     return;
   }
   if (troops.length < near.length * 0.6) return;
-  const goal = king && m.tick - king.tick < 3 * MINUTE ? king : foeBase(m);
-  if (gap(at, goal) > 28 && ![...m.foeBuildings.values()].some((b) => gap(centreOf(b), at) < 30)) {
+  const goal = king && m.tick - king.tick < 3 * MINUTE ? king : foeBase(m), away = ![...m.foeBuildings.values()].some((b) => gap(centreOf(b), at) < 30);
+  if (w.sea && away && seaward(m, w, near, at, goal)) return; // tämä saari on tyhjä: seuraavalle laivalla
+  if (gap(at, goal) > 28 && away) {
     const path = routeTo(m, w, at, goal);
     if (path.length > 0) {
       w.phase = 'march'; w.phaseAt = m.tick; w.path = path; w.leg = 0; w.legAt = m.tick; w.orderedAt = -1e9; w.target = null; w.searched = []; w.stuck = 0;
@@ -340,8 +379,18 @@ function siege(m: Mind, w: War, near: OwnView[], at: Vec): void {
   }
   const next = nextTarget(m, w, at);
   if (!next) { hunt(m, w, near); return; }
+  if (w.sea && seaward(m, w, near, at, next.at)) return; // kohde on toisella saarella
   w.target = next.at;
   order(m, troops, 'attack', [next.at], { returnHome: false, ...(next.id ? { targetId: next.id } : {}) });
+}
+
+/** Saaristo: kohde on toisella saarella. Joukot laivoihin (sota päättyy, ja maihinnousu aloittaa uuden) tai odottamaan laivoja. */
+function seaward(m: Mind, w: War, near: OwnView[], at: Vec, goal: Vec): boolean {
+  if (!w.sea || !w.sea.parted(m, at, goal)) return false;
+  const r = w.sea.cross(m, w, near, goal);
+  if (r === 'took') finish(m, w, 'home');
+  else if (r === 'wait' && m.tick - w.phaseAt > 4 * MINUTE) finish(m, w, 'back'); // laivoja ei tule: kotiin
+  return r !== 'no';
 }
 
 const aim = new WeakMap<War, { at: Vec; tick: number }>();
@@ -378,10 +427,11 @@ function nextTarget(m: Mind, w: War, at: Vec): { at: Vec; id?: number } | null {
 /** Tukikohta on hävitetty, mutta kuningas on karussa: pienet ryhmät haravoivat kartan ja hyökkäävät näkemänsä kimppuun. */
 function hunt(m: Mind, w: War, troops: OwnView[]): void {
   m.beaten = true;
-  const field = explore(m.land, crowd(troops), null), base = foeBase(m), cells: Vec[] = [];
+  if (w.sea && w.sea.hunt(m, w, troops)) return;
+  const field = explore(m.walk, crowd(troops), null), base = foeBase(m), cells: Vec[] = [];
   const step = Math.max(8, Math.round(Math.max(11, m.mapSize / 8.7) * Math.max(0.7, sightMul(m))));
   for (let y = 6; y < m.mapSize; y += step) for (let x = 6; x < m.mapSize; x += step) {
-    const p = { x: x + 0.5, y: y + 0.5 }, near = pointOf(openNear(m.land, p), m.mapSize);
+    const p = { x: x + 0.5, y: y + 0.5 }, near = pointOf(openNear(m.walk, p), m.mapSize);
     if (m.land[tileAt(near, m.mapSize)] === T.ICE) continue;
     if (gap(near, p) < 5 && reaches(field, near) && gap(near, m.home) > 15 && !lit(m, near, 1)) cells.push(near);
   }
@@ -413,6 +463,7 @@ function losing(m: Mind, w: War, near: OwnView[], at: Vec): boolean {
 }
 
 function comeBack(m: Mind, w: War, force: OwnView[], at: Vec): void {
+  if (w.sea && w.sea.strand(m, w, force, at)) { finish(m, w, 'home'); return; } // vieraalta saarelta palataan laivalla
   const home = force.filter((u) => u.live && gap(u, m.home) < 18).length;
   const timeout = 120 * SECOND * Math.max(1, m.mapSize / MAP_SIZE);
   if (home >= force.filter((u) => u.live).length * 0.7 || m.tick - w.phaseAt > timeout) { finish(m, w, 'home'); return; }
@@ -434,7 +485,8 @@ function recall(m: Mind, w: War, force: OwnView[], at: Vec, need: number): boole
 }
 
 function reinforce(m: Mind, w: War, at: Vec, threatened: number): void {
-  if (w.phase === 'siege' || threatened > 0 || m.tick % (5 * SECOND) >= m.skill.pace) return;
+  // Saaristossa apujoukot tuodaan laivoilla myös piirityksen aikana: aallot ovat laivojen kokoisia.
+  if ((w.phase === 'siege' && !w.sea) || threatened > 0 || m.tick % (5 * SECOND) >= m.skill.pace) return;
   const home = homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.5);
   const allowed = attackBudget(m, w, sum(home, (u) => foodOf(u.kind)) + w.sent, Math.max(0, w.launches - 1));
   const room = allowed - w.sent;
@@ -442,6 +494,7 @@ function reinforce(m: Mind, w: War, at: Vec, threatened: number): void {
   const force = forceOf(m, w);
   const fresh = pickWave(home, room, m.skill.heavy && minute(m) >= 18 && room >= 20), power = powerOf(m, fresh);
   if (power < Math.max(160, powerOf(m, force) * 0.35)) return;
+  if (w.sea && fresh.length > 0 && w.sea.parted(m, crowd(fresh), at)) { w.sea.cross(m, w, fresh, at); return; } // apujoukot laivalla
   const path = routeTo(m, w, crowd(fresh), at);
   if (path.length === 0) return;
   for (const u of fresh) w.force.add(u.id);
@@ -451,7 +504,7 @@ function reinforce(m: Mind, w: War, at: Vec, threatened: number): void {
 
 /** Minikomentaja on kaatunut tai jäänyt jälkeen: lähetti vie viimeisen käskyn. */
 function lostTouch(m: Mind, w: War, force: OwnView[]): void {
-  const mini = m.minis.find((u) => u.live);
+  const mini = m.minis.find((u) => u.live && (!w.sea || !w.sea.parted(m, u, middle(force))));
   if (mini && m.tick - w.phaseAt < 90 * SECOND * Math.max(1, m.mapSize / MAP_SIZE)) {
     const last = middle(force), leg = w.phase === 'march' ? w.path[w.leg] : undefined;
     const at = leg && gap(last, leg) > 1 ? clampPoint(toward(last, leg, Math.min(7, gap(last, leg))), m.mapSize) : last;

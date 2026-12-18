@@ -2,6 +2,7 @@
 import { BUILDINGS, isMain, satisfiesBuilding, type Cost } from '../sim/data';
 import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type Strength, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
+import { islesOf, ringHomes, type Isles } from './isles';
 import type { Skill } from './levels';
 import { Dice } from './rng';
 import { flies, hitsGround, isSoldier, isTower, valueOf } from './stats';
@@ -45,12 +46,19 @@ export interface Mind {
   // Nähdyt vihollisen lentävät (myös piirroksista, joten väärennös voi pelotella) ja milloin Air complex on viimeksi nähty.
   foeFliers: Map<number, { kind: UnitKind; x: number; y: number; tick: number }>;
   foeAirComplexAt: number;      // -1 = ei koskaan
+  // Saaristo (naval.ts). Classicissa isles on null, walk on sama taulukko kuin land, pledge on nolla ja shore null.
+  isles: Isles | null;          // saaret omasta kartasta (isles.ts)
+  walk: Uint8Array;             // maasto kävelijän reittihakuun: Saaristossa kaukainen tuntematon on vettä
+  pledge: Cost;                 // laivaston matkoihin sidotut varat (uuden saaren päärakennus): talous säästää ne
+  shore: Vec | null;            // oma ranta, jolle vihollisen maihinnousua odotetaan
 }
 
 export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   const v = game.view(), king = v.own.find((u) => u.kind === 'commander'), start = king ? { x: king.x, y: king.y } : { ...v.base };
   const mapSize = v.mapSize ?? (v.liveTerrain.length >= 4 ? mapSizeOf(v.liveTerrain) : MAP_SIZE), N2 = mapSize * mapSize;
-  const foeHomes: Vec[] = spawnAnchors(mapSize).filter((p) => gap(p, start) > 16);
+  // Saaristossa aloitussaaret ovat kehällä tasavälein; muualla aloituspaikat ovat kiinteät.
+  const islands = v.mapKind === 'archipelago', players = v.players?.length ?? (v.ally ? 4 : 2);
+  const foeHomes: Vec[] = (islands ? ringHomes(start, mapSize, players) : spawnAnchors(mapSize)).filter((p) => gap(p, start) > 16);
   for (let i = foeHomes.length - 1; i > 0; i--) {
     const j = Math.floor(dice.next() * (i + 1));
     [foeHomes[i], foeHomes[j]] = [foeHomes[j], foeHomes[i]];
@@ -62,7 +70,10 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1,
+    isles: null, walk: new Uint8Array(0), pledge: { gold: 0, wood: 0 }, shore: null,
   };
+  m.walk = m.land;
+  if (islands) m.isles = islesOf(m.land, mapSize, -1, m.tick, null);
   look(m);
   return m;
 }
@@ -77,14 +88,17 @@ export function look(m: Mind): void {
     if (u.thrall || isGone(m, u)) continue; // hallittuja vihollisia ohjaa huijaaminen
     if (u.aboard) m.aboard.add(u.id);
     if (u.kind === 'commander') m.king = u;
-    else if (u.kind === 'worker') m.workers.push(u);
-    else if (u.kind === 'minicommander') m.minis.push(u);
+    else if (u.kind === 'worker') { if (!m.isles || !m.held.has(u.id)) m.workers.push(u); } // merimatkalla olevia talous ei käske
+    else if (u.kind === 'minicommander') { if (!m.isles || !m.held.has(u.id)) m.minis.push(u); } // Saaristossa merimatkalla oleva ei johda
     else if (isSoldier(u.kind) && !m.held.has(u.id) && !u.aboard) m.soldiers.push(u);
   }
   const mains = v.buildings.filter((b) => isMain(b.kind) && b.progress === 1);
   m.main = mains.find((b) => b.id === m.main?.id) ?? least(mains, (b) => gap(centreOf(b), m.king ?? m.home)) ?? null;
   if (m.main) m.home = centreOf(m.main);
   seeLand(m);
+  // Saaret lasketaan uudestaan, kun maasto on muuttunut, mutta enintään parin sekunnin välein (koko kartta käydään läpi).
+  if (m.isles && m.isles.landVersion !== m.landVersion && (m.tick - m.isles.tick >= 2 * SECOND || m.isles.landVersion < 0)) m.isles = islesOf(m.land, m.mapSize, m.landVersion, m.tick, m.isles);
+  m.walk = m.isles ? m.isles.walk : m.land;
   seeFoes(m);
   const target = foeBase(m), d = gap(m.home, target) || 1;
   m.front = { x: (target.x - m.home.x) / d, y: (target.y - m.home.y) / d };
@@ -205,10 +219,10 @@ export const lit = (m: Mind, p: Vec, slack = 0): boolean => m.v.lights.some((l) 
 
 /** Etäisyydet paikasta. Lasketaan uudestaan, kun maasto on muuttunut, mutta enintään muutaman sekunnin välein. */
 export function fieldFrom(m: Mind, name: string, at: Vec, extra: Uint8Array | null = null): Field {
-  const old = m.fields.get(name), cooldown = Math.round(5 * mapScale(m)) * SECOND;
-  if (old && old.field.start === tileAt(at, m.mapSize) && (old.version === m.landVersion || m.tick - old.tick < cooldown)) return old.field;
-  const field = explore(m.land, at, extra);
-  m.fields.set(name, { version: m.landVersion, tick: m.tick, field });
+  const old = m.fields.get(name), cooldown = Math.round(5 * mapScale(m)) * SECOND, version = m.isles ? m.isles.version : m.landVersion;
+  if (old && old.field.start === tileAt(at, m.mapSize) && (old.version === version || m.tick - old.tick < cooldown)) return old.field;
+  const field = explore(m.walk, at, extra);
+  m.fields.set(name, { version, tick: m.tick, field });
   return field;
 }
 
