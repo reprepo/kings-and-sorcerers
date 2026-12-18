@@ -240,7 +240,7 @@ export class ControlGroupsBar {
 
   constructor(private faction: Faction, private actions: ControlGroupsActions) {
     this.el = h('div', {
-      class: 'ryhmapalkki pergamentti',
+      class: 'ryhmapalkki pergamentti revittu',
       role: 'group',
       'aria-label': tr('Control groups', 'Ryhmät'),
       hidden: true,

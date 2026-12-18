@@ -231,17 +231,17 @@ export class Hud {
     this.varatBox = h('div', { class: 'varat', role: 'group' }, this.stockEls.gold, this.stockEls.wood, this.stockEls.food);
     this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home, cls: 'piilotettava koti-nappi' });
     this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu, cls: 'piilotettava' });
-    this.top = h('header', { class: 'pergamentti ylapalkki' },
+    this.top = h('header', { class: 'pergamentti revittu ylapalkki' },
       this.factionControl.el, this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       this.homeBtn, this.menuBtn, this.quitBtn,
     );
-    this.hideUiBtn = button('', () => this.setUiHidden(!this.uiHidden), { cls: 'pergamentti piilota-ui-nappi' });
+    this.hideUiBtn = button('', () => this.setUiHidden(!this.uiHidden), { cls: 'pergamentti revittu piilota-ui-nappi' });
     this.skip = button('', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); });
     this.hideGoalsBtn = button('', () => show(this.goalBox, false));
-    this.goalBox = h('section', { class: 'pergamentti tavoite', hidden: true },
+    this.goalBox = h('section', { class: 'pergamentti revittu tavoite', hidden: true },
       h('header', {}, this.goalNo, this.skip, this.hideGoalsBtn),
       this.goalTitle, this.goalHow);
-    this.logPanel = h('section', { class: 'pergamentti loki' }, this.logTitle, this.list);
+    this.logPanel = h('section', { class: 'pergamentti revittu loki' }, this.logTitle, this.list);
     this.logBox = h('div', { class: 'oikea' }, this.hideUiBtn, this.goalBox, this.logPanel);
     this.applyStaticTexts();
     addEventListener('resize', () => this.fitTopBar(), { signal: this.off.signal });

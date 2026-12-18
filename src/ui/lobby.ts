@@ -7,6 +7,7 @@ import { ChatBox } from './chat';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { SpeedPicker } from './hud';
 import { icon } from './icons';
+import { inkPlainButtons } from './ink';
 import { FactionPicker } from './menus';
 import { FACTION_NAMES } from './names';
 import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeName, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, spectatorSummary, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
@@ -35,6 +36,7 @@ export class OnlineMenu {
 
   constructor(private lobby: LobbyClient, settings: Settings, private onchange: (s: Settings) => void, private back: () => void) {
     this.settings = settings;
+    inkPlainButtons(this.el);
     this.build();
   }
 
@@ -54,7 +56,7 @@ export class OnlineMenu {
     );
     this.waitText = h('p', { class: 'johdanto' });
     this.waitHelp = h('p', { class: 'selitys' });
-    this.wait = h('div', { class: 'pergamentti kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitHelp, button(tr('Cancel', 'Peru'), () => this.lobby.leave()));
+    this.wait = h('div', { class: 'pergamentti revittu kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitHelp, button(tr('Cancel', 'Peru'), () => this.lobby.leave()));
     this.el.replaceChildren(this.entry.el, this.wait, this.room.el);
   }
 
@@ -120,7 +122,7 @@ class EntryCard {
       if (bad) { this.fail(bad); this.code.focus(); return; }
       lobby.join(tidyCode(this.code.value), this.settings.name.trim() || tr('Player', 'Pelaaja'), this.settings.faction);
     });
-    this.el = h('div', { class: 'pergamentti kortti verkko' },
+    this.el = h('div', { class: 'pergamentti revittu kortti verkko' },
       h('h1', {}, tr('Online', 'Verkkopeli')),
       h('p', { class: 'johdanto' }, tr('Play against a friend online. One creates a room and the other joins with the code.', 'Pelaa kaveria vastaan verkossa. Toinen luo huoneen, ja toinen liittyy siihen koodilla.')),
       h('div', { class: 'nimirivi' }, h('label', { for: 'nimi' }, tr('Your name', 'Nimesi')), this.name),
@@ -197,7 +199,7 @@ class RoomCard {
       if (this.mine?.host) lobby.begin(); else lobby.setReady(!this.mine?.ready);
     }, { cls: 'paanappi' });
     this.chat = new ChatBox((t) => lobby.say(t), false);
-    this.el = h('div', { class: 'pergamentti kortti verkko huone' },
+    this.el = h('div', { class: 'pergamentti revittu kortti verkko huone' },
       h('div', { class: 'huonepaa' },
         h('div', {}, h('span', { class: 'otsake' }, tr('Room code', 'Huoneen koodi')), h('div', { class: 'koodirivi' }, this.code, copyButton(() => lobby.state.room?.code ?? '', tr('Copy code', 'Kopioi koodi')))),
         this.address),

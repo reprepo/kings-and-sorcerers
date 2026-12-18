@@ -67,10 +67,38 @@ export function inkBox<T extends HTMLElement>(el: T, seed: number): T {
   return el;
 }
 
+/** Ikkunoiden toissijaiset napit, jotka saavat musteella piirretyn laatikon. Pää-, valinta- ja ryhmänapit pysyvät täytettyinä. */
+export const PLAIN_BUTTON = 'button:not(.paanappi, .valinta, .puoli, .mustenappi, [aria-pressed])';
+const BUTTON_GROUP = '.ryhma, .puolet, .aanisaatimet';
+
+let inkSeed = 101;
+
+function inkPlain(root: HTMLElement): void {
+  const found = root.matches(PLAIN_BUTTON) ? [root] : [...root.querySelectorAll<HTMLElement>(PLAIN_BUTTON)];
+  for (const b of found) {
+    if (b.closest(BUTTON_GROUP)) continue;
+    b.classList.add('mustenappi');
+    inkBox(b, inkSeed++);
+  }
+}
+
+/** Piirtää ikkunan toissijaisille napeille mustelaatikot, myös myöhemmin lisätyille (esim. huoneen pelaajarivit). */
+export function inkPlainButtons(root: HTMLElement): void {
+  ensureInkFilters();
+  inkPlain(root);
+  if (typeof MutationObserver === 'undefined') return;
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement) inkPlain(n);
+  }).observe(root, { childList: true, subtree: true });
+}
+
 let filtersAdded = false;
 
 /** Valikkonappien pergamentinpalojen määrä: jokaisella palalla on oma repeytymänsä. */
 export const PARCHMENT_PIECES = 5;
+
+/** Peliruudun ja ikkunoiden revittyjen pergamenttien määrä: hillitympi repeytymä kuin päävalikossa. */
+export const TORN_PIECES = 3;
 
 interface ParchmentFilter { id: string; seed: number; freq: string; tear: number; dy: number; blur: number; shadow: number }
 
@@ -101,11 +129,17 @@ export function ensureInkFilters(): void {
     { seed: 58, freq: '0.07 0.15' },
     { seed: 72, freq: '0.055 0.2' },
   ].slice(0, PARCHMENT_PIECES);
+  const torn = [
+    { seed: 83, freq: '0.045 0.055' },
+    { seed: 91, freq: '0.055 0.06' },
+    { seed: 97, freq: '0.04 0.05' },
+  ].slice(0, TORN_PIECES);
   const holder = document.createElement('div');
   holder.innerHTML =
     `<svg xmlns="${SVG_NS}" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">` +
     parchmentFilter({ id: 'pergamentti-reuna', seed: 11, freq: '0.045 0.11', tear: 7, dy: 4, blur: 5, shadow: 0.5 }) +
     pieces.map((p, i) => parchmentFilter({ id: `pergamentti-pala-${i + 1}`, ...p, tear: 6, dy: 2, blur: 2.2, shadow: 0.45 })).join('') +
+    torn.map((p, i) => parchmentFilter({ id: `pergamentti-revitty-${i + 1}`, ...p, tear: 4, dy: 3, blur: 3.5, shadow: 0.42 })).join('') +
     '<filter id="muste-veto" x="-10%" y="-30%" width="120%" height="160%">' +
     '<feTurbulence type="fractalNoise" baseFrequency="0.6" numOctaves="1" seed="5" result="k"/>' +
     '<feDisplacementMap in="SourceGraphic" in2="k" scale="1.4" xChannelSelector="R" yChannelSelector="G"/>' +
