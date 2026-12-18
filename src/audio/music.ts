@@ -12,6 +12,9 @@ export const MUSIC_TRACKS: readonly MusicTrack[] = [
   { id: 'luostarin_hamara', title: 'Luostarin hämärä', src: '/music/luostarin_hamara.mp3' },
   { id: 'pyhiinvaeltajan_tie', title: 'Pyhiinvaeltajan tie', src: '/music/pyhiinvaeltajan_tie.mp3' },
   { id: 'hamaran_harjanne', title: 'Hämärän harjanne', src: '/music/hamaran_harjanne.mp3' },
+  { id: 'hiipuva_hiillos', title: 'Hiipuva hiillos', src: '/music/hiipuva_hiillos.mp3' },
+  { id: 'kylan_karkelot', title: 'Kylän karkelot', src: '/music/kylan_karkelot.mp3' },
+  { id: 'kuninkaiden_kutsu', title: 'Kuninkaiden kutsu', src: '/music/kuninkaiden_kutsu.mp3' },
 ];
 
 /**
