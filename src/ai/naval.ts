@@ -223,7 +223,8 @@ export function navalWants(m: Mind, count: (k: BuildingKind) => number): Buildin
 }
 
 /** Telakan paikka kotisaaren rannalla: lähellä kotia, yksi sivu kokonaan merta vasten. Telakka saa ulottua veteen
- *  (sim/yard.ts), ja tekoäly suosii sellaista paikkaa: mitä vähemmän maaruutuja telakka vie, sitä enemmän tilaa jää muille. */
+ *  (sim/yard.ts), mutta tekoäly suosii kuivaa paikkaa: jokainen vesiruutu tuntuu YARD_WET ruutua kauemmalta. Veteen ulottuva
+ *  telakka valitaan, kun rannalla ei ole lähellä tilaa kokonaan maalle (ahdas tai kallioinen ranta). */
 export function shipyardSpot(m: Mind, failed: Map<string, number>): Vec | null {
   if (!m.isles) return null;
   const home = homeIsle(m), N = m.mapSize, r = 24, found: { x: number; y: number; c: number }[] = [];
@@ -240,15 +241,19 @@ export function shipyardSpot(m: Mind, failed: Map<string, number>): Vec | null {
       if (!ok || land === 0 || isle !== home) continue;
       // Ei kaivoksen viereen: työläisten tie pysyy auki.
       if (m.mine && gap(c, m.mine) < 5) continue;
-      found.push({ x, y, c: gap(c, m.home) + (m.shore ? gap(c, m.shore) * 0.1 : 0) + land * YARD_LAND });
+      found.push({ x, y, c: gap(c, m.home) + (m.shore ? gap(c, m.shore) * 0.1 : 0) + (9 - land) * YARD_WET });
     }
   }
   found.sort((a, b) => a.c - b.c || a.y - b.y || a.x - b.x);
   for (const s of found) if (m.game.canPlace('shipyard', { x: s.x, y: s.y }) === 'ok') return { x: s.x, y: s.y };
   return null;
 }
-/** Telakan jokainen maaruutu tuntuu näin monta ruutua kauemmalta: vesirantaan ulottuva telakka säästää maata. */
-const YARD_LAND = 0.6;
+/**
+ * Telakan jokainen vesiruutu tuntuu näin monta ruutua kauemmalta. Mereen työntyvä telakka vie laivoilta vesireittiä
+ * (kapea salmi voi tukkeutua) ja siirtää laivojen lähtöpaikan kauemmas kotoa; aiempi suosinta (maaruutu = +0,6) vei
+ * telakat lähes kokonaan veteen ja muutti ottelut niin, että tekoäly menetti uudisasukasretkiä (ks. tests/ai-fleet.test.ts).
+ */
+const YARD_WET = 1.5;
 /** Onko 3×3-alueen jokin sivu kokonaan vettä tai jäätä (telakan merisivu). */
 function dockSide(land: Uint8Array, x: number, y: number, N: number): boolean {
   const wet = (tx: number, ty: number): boolean => tx >= 0 && ty >= 0 && tx < N && ty < N && (land[ty * N + tx] === T.WATER || land[ty * N + tx] === T.ICE);

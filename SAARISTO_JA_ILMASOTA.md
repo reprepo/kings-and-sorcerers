@@ -104,7 +104,7 @@ Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
 * Jos telakka on osin vedessä, jonkin sen vierusruuduista pitää olla kuljettavaa maata: **työläiset rakentavat maalta**, eivätkä tarvitse venettä.
 * Vesiruudut ovat rakennuksen ruutuja kuten muutkin: laivat ja maajoukot kiertävät ne. Rakennuksen kadotessa ne palaavat vedeksi (maan ja veden raja on tallessa `World.regions`-tiedossa). Telakan alla odottanut laiva siirtyy viereiseen veteen.
 * Näkymä kertoo vesiruudut (`wet`, bitti `dy * 3 + dx`), ja piirto näyttää niiden kohdalla vettä ja lankkulaiturin paaluineen.
-* Tekoäly suosii paikkaa, jossa telakka vie vähän maata (jokainen maaruutu tuntuu 0,6 ruutua kauemmalta).
+* Tekoäly rakentaa telakan mieluiten kokonaan maalle: jokainen vesiruutu tuntuu 1,5 ruutua kauemmalta (`YARD_WET`). Veteen ulottuva telakka valitaan ahtaalla rannalla. Aiempi päinvastainen suosinta vei tekoälyn telakat lähes kokonaan veteen ja muutti otteluita niin, että vaikea tekoäly menetti uudisasukasretkiä.
 
 | Laiva | Kulta / puu | Ruoka | Aika | Hp | Panssari | Nopeus | Kantama | Vahinko |
 |---|---|---|---|---|---|---|---|---|
