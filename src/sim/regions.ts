@@ -132,7 +132,7 @@ export type { SeaSide };
 /**
  * Sivu, jolta size×size-alue (vasen yläruutu x, y) on kokonaan merta vasten: koko sivun ulkopuolinen rivi on vettä
  * tai jäätä. Järjestys n, e, s, w; ensimmäinen sopiva palautetaan. null = ei yhtään. Ei tarkista itse aluetta.
- * Telakka (3×3) rakennetaan niin, että yksi sivu on kokonaan merta vasten, ja laivat lähtevät siltä sivulta.
+ * Kartan luonti etsii tällä satamapaikat; pelaajan telakan säännön (osin vedessäkin) antaa yard.ts.
  */
 export function seaSideOf(terrain: Uint8Array, x: number, y: number, size = 3): SeaSide | null {
   const N = mapSizeOf(terrain);

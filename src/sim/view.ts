@@ -51,7 +51,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     const maxHp = heldOwner ? heldOwner.power[g.kind].hp : mePower[g.kind].hp;
     const item: OwnView = {
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
-      hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome, repeat: g.repeat,
+      hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, hold: g.hold, fight: g.fight, returnHome: g.returnHome, repeat: g.repeat,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
       queue: g.live && g.queue.length === 0 ? [] : queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...((s.kind === 'follow' || s.kind === 'repair') && s.targetId ? { targetId: s.targetId } : {}) })),
       burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : null, looks: g.looks,
@@ -86,6 +86,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.quota) bv.quota = { ...o.quota };
     if (o.rally) bv.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
     if (o.dock) bv.dock = o.dock;
+    if (o.wet) bv.wet = o.wet;
+    if (o.aim) bv.aim = { x: o.aim.x, y: o.aim.y };
     buildings[i] = bv;
   }
   const lights = new Array<{ x: number; y: number; px: number; py: number; r: number }>(b.lights.length);
@@ -245,7 +247,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
       }
     } else {
       enemyBuildings.push({
-        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}),
+        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
       });
     }
   }
@@ -257,7 +259,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     if (u.team === me.team) {
       own.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
-        hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, fight: u.fight, returnHome: u.returnHome, repeat: u.repeat,
+        hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, hold: u.hold, fight: u.fight, returnHome: u.returnHome, repeat: u.repeat,
         job: jobOf(u), carrying: u.carrying, followId: u.followId || null, queue: [],
         burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
         hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : null,
@@ -326,7 +328,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     const owner = w.players[o.owner];
     enemyBuildings.push({
       id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
-      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}),
+      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
     });
   }
   const enemies: EnemyView[] = [];

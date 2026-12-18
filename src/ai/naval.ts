@@ -222,26 +222,38 @@ export function navalWants(m: Mind, count: (k: BuildingKind) => number): Buildin
   return ['shipyard'];
 }
 
-/** Telakan paikka kotisaaren rannalla: lähellä kotia, yksi sivu kokonaan merta vasten. */
+/** Telakan paikka kotisaaren rannalla: lähellä kotia, yksi sivu kokonaan merta vasten. Telakka saa ulottua veteen
+ *  (sim/yard.ts), mutta tekoäly suosii kuivaa paikkaa: jokainen vesiruutu tuntuu YARD_WET ruutua kauemmalta. Veteen ulottuva
+ *  telakka valitaan, kun rannalla ei ole lähellä tilaa kokonaan maalle (ahdas tai kallioinen ranta). */
 export function shipyardSpot(m: Mind, failed: Map<string, number>): Vec | null {
   if (!m.isles) return null;
   const home = homeIsle(m), N = m.mapSize, r = 24, found: { x: number; y: number; c: number }[] = [];
   for (let y = Math.max(1, Math.floor(m.home.y - r)); y <= Math.min(N - 4, m.home.y + r); y++) {
     for (let x = Math.max(1, Math.floor(m.home.x - r)); x <= Math.min(N - 4, m.home.x + r); x++) {
       if (failed.has(`${x}/${y}`) || !dockSide(m.land, x, y, N)) continue;
-      let ok = true;
-      for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) if (m.land[(y + dy) * N + x + dx] !== T.GRASS) ok = false;
+      let land = 0, ok = true, isle = 0;
+      for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) {
+        const t = m.land[(y + dy) * N + x + dx];
+        if (t === T.GRASS) { land++; isle ||= isleAt(m.isles, { x: x + dx + 0.5, y: y + dy + 0.5 }); }
+        else if (t !== T.WATER && t !== T.ICE) ok = false;
+      }
       const c = { x: x + 1.5, y: y + 1.5 };
-      if (!ok || isleAt(m.isles, c) !== home) continue;
+      if (!ok || land === 0 || isle !== home) continue;
       // Ei kaivoksen viereen: työläisten tie pysyy auki.
       if (m.mine && gap(c, m.mine) < 5) continue;
-      found.push({ x, y, c: gap(c, m.home) + (m.shore ? gap(c, m.shore) * 0.1 : 0) });
+      found.push({ x, y, c: gap(c, m.home) + (m.shore ? gap(c, m.shore) * 0.1 : 0) + (9 - land) * YARD_WET });
     }
   }
   found.sort((a, b) => a.c - b.c || a.y - b.y || a.x - b.x);
   for (const s of found) if (m.game.canPlace('shipyard', { x: s.x, y: s.y }) === 'ok') return { x: s.x, y: s.y };
   return null;
 }
+/**
+ * Telakan jokainen vesiruutu tuntuu näin monta ruutua kauemmalta. Mereen työntyvä telakka vie laivoilta vesireittiä
+ * (kapea salmi voi tukkeutua) ja siirtää laivojen lähtöpaikan kauemmas kotoa; aiempi suosinta (maaruutu = +0,6) vei
+ * telakat lähes kokonaan veteen ja muutti ottelut niin, että tekoäly menetti uudisasukasretkiä (ks. tests/ai-fleet.test.ts).
+ */
+const YARD_WET = 1.5;
 /** Onko 3×3-alueen jokin sivu kokonaan vettä tai jäätä (telakan merisivu). */
 function dockSide(land: Uint8Array, x: number, y: number, N: number): boolean {
   const wet = (tx: number, ty: number): boolean => tx >= 0 && ty >= 0 && tx < N && ty < N && (land[ty * N + tx] === T.WATER || land[ty * N + tx] === T.ICE);
@@ -562,7 +574,8 @@ function planSettle(m: Mind, nav: Naval): void {
   if (settled >= nav.plan && income >= 2500) { nav.expand = false; nav.saving = false; return; }
   if (m.tick - m.alarm < 20 * SECOND || nav.voyages.some((v) => v.kind === 'invade' && v.phase === 'board')) return;
   // Toinen ja myöhemmät saaret vasta, kun edellinen on pystyssä ja talous kestää.
-  if (settled > 0 && income >= 2500 && (minute(m) < 9 + settled * 3 || list.some((i) => i && i.id !== home && i.mains > i.readyMains))) return;
+  // Tahti tulee tason laajentumisesta (levels.ts): toinen, kolmas ja neljäs saari: vaikea 10,3 / 12,5 / 14,8 min, tavallinen 12 / 15 / 18, helppo 13,3.
+  if (settled > 0 && income >= 2500 && (minute(m) < m.skill.expandAt + 2.5 + settled * m.skill.expandEvery * 0.75 || list.some((i) => i && i.id !== home && i.mains > i.readyMains))) return;
   const target = settleTarget(m, nav);
   nav.expand = target !== null && settled === 0;
   if (!target) return;

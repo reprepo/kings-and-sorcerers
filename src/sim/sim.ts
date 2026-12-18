@@ -12,7 +12,7 @@ import { castStep, release, stepMagic } from './magic';
 import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep } from './messengers';
 import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings, updateRowing } from './movement';
 import { exitSpot } from './places';
-import { clampToMap, makeOrder, nextStep, receiveOrder, shipSlots, type Berth } from './orders';
+import { clampToMap, makeOrder, nextStep, patrolRepair, receiveOrder, shipSlots, type Berth } from './orders';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
@@ -84,6 +84,7 @@ export function stepScenario(s: Scenario): boolean {
       })) continue;
     }
     if (fightStep(w, u) || u.rooted) continue;
+    if (u.current?.patrol) patrolRepair(w, u); // partioiva työläinen korjaa reitin varrelta
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.current?.kind === 'board') boardStep(w, u);
     else if (u.active !== null) followOrder(w, u);

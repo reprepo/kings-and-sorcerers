@@ -35,6 +35,17 @@ export function findThreat(m: Mind, home: readonly OwnView[]): Threat | null {
   return { foes: [...all], power: foePower(m, all), at, ours: powerOf(m, home) + towers, air };
 }
 
+/**
+ * Laajennuksen puolustajat: kun uhka on kaukana kodista, mukaan otetaan myös sen lähellä olevat joukot, jotka eivät ole
+ * hyökkäyksessä (busy). Kotijoukot lähtevät apuun puolustuksen tavalliseen tapaan, jos voimat riittävät.
+ */
+export function outpostDefenders(m: Mind, home: readonly OwnView[], at: Vec, busy: ReadonlySet<number>): OwnView[] {
+  if (gap(at, m.home) < 20) return [...home];
+  const ids = new Set(home.map((u) => u.id));
+  const near = m.soldiers.filter((u) => !ids.has(u.id) && !busy.has(u.id) && u.live && u.state !== 'blocked' && gap(u, at) < 30 && (!m.isles || sameIsle(m, u, at)));
+  return [...home, ...near];
+}
+
 /** Kotijoukot uhkaa vastaan. Selvästi heikompina ne odottavat tornien ja kuninkaan luona, jotta voima ei mene hukkaan yksitellen.
  *  Pelkkiä lentäviä vastaan lähtevät vain ilmaan ampuvat: miekkamies ei yllä pommittajaan. kingBusy = kuningasta ohjataan muualla (pako ilmateitse). */
 export function defend(m: Mind, d: Defence, threat: Threat, home: OwnView[], kingBusy = false): void {
@@ -44,10 +55,22 @@ export function defend(m: Mind, d: Defence, threat: Threat, home: OwnView[], kin
     d.orderedAt = m.tick;
     // Saaristossa vain samalla saarella olevat: toiselle saarelle ei kävellä (sameIsle on Classicissa aina tosi).
     const free = home.filter((u) => u.live && u.state !== 'fighting' && (!threat.air || hitsAir(u.kind)) && (!m.isles || sameIsle(m, u, threat.at)));
-    if (brave) order(m, free, 'attack', [threat.at], { returnHome: true });
+    if (brave) order(m, gap(threat.at, m.home) >= 20 ? enough(m, home, free, threat) : free, 'attack', [threat.at], { returnHome: true });
     else order(m, free.filter((u) => gap(u, stand(m)) > 4), 'move', [stand(m)], { returnHome: false });
   }
   if (!kingBusy) guardKing(m, d, threat, brave && !threat.air);
+}
+
+/** Kaukaiselle laajennukselle lähtee lähimmistä alkaen vain sen verran, että voitto on selvä: koti ei jää tyhjäksi. */
+function enough(m: Mind, home: readonly OwnView[], free: readonly OwnView[], threat: Threat): OwnView[] {
+  const out: OwnView[] = [], need = threat.power * 1.6 + 40;
+  let have = powerOf(m, home.filter((u) => u.live && gap(u, threat.at) < 12)); // jo paikalla olevat
+  for (const u of [...free].sort((a, b) => gap(a, threat.at) - gap(b, threat.at) || a.id - b.id)) {
+    if (gap(u, threat.at) < 12) { out.push(u); continue; }
+    if (have >= need) break;
+    out.push(u); have += powerOf(m, [u]);
+  }
+  return out;
 }
 
 /** Paikka, jossa puolustetaan: torni tai päärakennus. */

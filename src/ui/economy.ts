@@ -3,7 +3,7 @@ import { localizedRecord, tr } from '../i18n';
 import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
 import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MapKind, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
-import { dockSides } from '../render/dock';
+import { checkYard, dockSides } from '../render/dock';
 import { isUpgrade, requiresText } from './names';
 
 export const isBuilder = (k: UnitKind): boolean => k === 'worker' || k === 'commander';
@@ -164,14 +164,18 @@ export const PLACE_FAIL: Record<Exclude<PlaceResult, 'ok'>, string> = localizedR
   },
 );
 
-/** Telakan oma syy, miksi paikka ei käy, kun ala itse on tyhjää ruohoa. null = ei telakan syytä. */
+/** Telakan oma syy, miksi paikka ei käy (sääntö: sim/yard.ts). null = ei telakan syytä, yleinen syy riittää. */
 export function shipyardFail(v: Known, at: Vec): string | null {
-  const n = v.mapSize ?? (mapSizeOf(v.chart.terrain) || MAP_SIZE), size = BUILDINGS.shipyard.size;
-  for (let y = at.y; y < at.y + size; y++) for (let x = at.x; x < at.x + size; x++) if (knownTile(v, x, y) !== T.GRASS) return null;
-  const d = dockSides((i) => knownTile(v, i % n, Math.floor(i / n)), n, at.x, at.y, size);
-  if (d.dock) return null;
-  if (d.maybe) return tr('Part of this shore is not on your map. Scout it first.', 'Osa rannasta puuttuu kartaltasi. Tiedustele se ensin.');
-  return tr('A shipyard needs one whole side (3 tiles) against the sea.', 'Telakan yhden sivun pitää olla koko leveydeltään (3 ruutua) merta vasten.');
+  const n = v.mapSize ?? (mapSizeOf(v.chart.terrain) || MAP_SIZE);
+  const c = checkYard((i) => knownTile(v, i % n, Math.floor(i / n)), n, at.x, at.y, BUILDINGS.shipyard.size);
+  if (c.result === 'ok') return null;
+  if (c.result === 'unknown') return c.why === 'noSea' ? tr('Part of this shore is not on your map. Scout it first.', 'Osa rannasta puuttuu kartaltasi. Tiedustele se ensin.') : null;
+  switch (c.why) {
+    case 'ground': return tr('A shipyard needs clear grass or open sea under it.', 'Telakan alla pitää olla tyhjää ruohoa tai avointa merta.');
+    case 'noLand': return tr('At least one tile of the shipyard (for example a corner) must be on land.', 'Vähintään yhden telakan ruudun (esimerkiksi kulman) pitää olla maalla.');
+    case 'noShore': return tr('Workers build from land: put the shipyard next to open shore.', 'Työläiset rakentavat maalta: telakan vieressä pitää olla vapaata rantaa.');
+    default: return tr('A shipyard needs one whole side (3 tiles) against the sea.', 'Telakan yhden sivun pitää olla koko leveydeltään (3 ruutua) merta vasten.');
+  }
 }
 /** Mille puolelle telakan laivat lähtevät. null = sivua ei tiedetä. */
 export function dockHint(v: Known, at: Vec): string | null {

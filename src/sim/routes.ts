@@ -153,6 +153,7 @@ function cluster(units: Ghost[], previous: number[]): { rep: Ghost; members: Gho
 export const stopOf = (s: Step): Stop => ({
   at: vec(s.area ? s.area.center : s.ground ? s.points[s.points.length - 1] : s.dest), kind: s.kind,
   ...(s.kind === 'move' && s.fight ? { fight: true } : {}),
+  ...(s.patrol ? { patrol: true } : {}),
   ...(s.kind === 'attack' && s.ground ? { ground: true } : {}),
   ...(s.area ? { areaRadius: s.area.radius, ...(s.area.resource ? { resource: s.area.resource } : {}) } : {}),
 });

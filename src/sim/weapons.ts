@@ -67,7 +67,7 @@ export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Wea
     const d = rectDist(at, b);
     if (d <= radius) hurtBuilding(w, b, weapon, share(b, d), attacker);
   }
-  if (weapon.look === 'stone' && radius > 0) {
+  if (weapon.fells && radius > 0) { // katapultti, pommittaja ja tykkitorni kaatavat puita
     const N = w.mapSize, r2 = radius * radius, chip = Math.ceil(TREE_WOOD / CATAPULT_TREE_HITS);
     const felled: number[] = [];
     for (let ty = Math.max(0, Math.floor(at.y - radius)); ty <= Math.min(N - 1, Math.floor(at.y + radius)); ty++) {

@@ -1,7 +1,8 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
 import { getLang } from '../i18n';
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { canRally, FLAGSHIP, isShip } from '../sim/data';
+import { canAimTower, canRally, FLAGSHIP, isShip } from '../sim/data';
+import { TOWERS } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type OwnView, type RallyPoint, type RevealView, type Vec } from '../sim/types';
 import { unitArt, type Art } from './art';
 import { spans } from './features';
@@ -12,7 +13,8 @@ import { Stamps } from './stamps';
 
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, BLUE = 0x2b5796, GOLD = 0xc98a1c;
 const DEFAULT_OWN_COLOR = 0x3f74bd;
-const TONES = { move: BLUE, attack: RED, fight: GOLD, gather: 0x4d7a2a, build: 0x9a6427, cast: 0x7a3fc4, follow: 0x227894 } as const;
+const PATROL = 0xb03a7a; // partio: ruusunpunainen, erottuu muista käskyväreistä
+const TONES = { move: BLUE, attack: RED, fight: GOLD, patrol: PATROL, gather: 0x4d7a2a, build: 0x9a6427, cast: 0x7a3fc4, follow: 0x227894 } as const;
 const AREA_TONES = {
   repair: 0x2e8a64,
   assist: 0x9a6427,
@@ -83,6 +85,7 @@ export class OrderLayer {
   private routes: RouteLayer;
   private areaOrders = new Graphics();
   private followLines = new Graphics();
+  private patrolLines = new Graphics();
   private rallyLine = new Graphics();
   private rallyCloth = new Sprite();
   private rallyPole = new Sprite();
@@ -102,7 +105,7 @@ export class OrderLayer {
 
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
-    this.below.addChild(this.areaLayer, this.areaOrders, this.routes.view, this.followLines);
+    this.below.addChild(this.areaLayer, this.areaOrders, this.routes.view, this.followLines, this.patrolLines);
     const lieImages = new Container();
     this.lies.addChild(lieImages, this.lieLines);
     this.rallyCloth.visible = this.rallyPole.visible = false;
@@ -178,6 +181,7 @@ export class OrderLayer {
     if (!revealed) this.routes.frame(view, alpha, o, tilePx, now);
     this.drawActiveAreas(view, o, tilePx, now, revealed);
     this.drawFollowLines(view, alpha, o, tilePx, now, revealed);
+    this.drawPatrols(view, o, tilePx, now, revealed);
     this.drawRally(view, alpha, o, tilePx, now, revealed);
 
     // Painallusten palaute ja tähtäys
@@ -405,6 +409,41 @@ export class OrderLayer {
     g.circle(sx, sy, sr).stroke({ width: 2.5, color: 0xffe6a1, alpha: 0.65 * intensity });
   }
 
+  /** Valittujen partioreitit: suljettu, liikkuva katkoviiva partiopisteiden kautta ja merkki jokaisessa pisteessä (BAR Patrol). */
+  private drawPatrols(view: GameView, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
+    const g = this.patrolLines;
+    g.clear();
+    if (revealed || o.selected.size === 0) return;
+    const px = U / tilePx, haloW = Math.max(0.14 * U, 4 * px), lineW = Math.max(0.07 * U, 2 * px);
+    const dash = Math.max(0.4, 8 / tilePx), gap = Math.max(0.3, 6 / tilePx), period = dash + gap, shift = ((now / 900) % 1) * period;
+    const seen = new Set<string>();
+    for (const r of view.routes) {
+      if (!r.unitIds.some((id) => o.selected.has(id))) continue;
+      const loop = r.stops.filter((s) => s.patrol).map((s) => s.at);
+      if (loop.length < 2) continue;
+      const key = loop.map((p) => `${Math.round(p.x * 2)},${Math.round(p.y * 2)}`).join(';');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i]!, b = loop[(i + 1) % loop.length]!, dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+        if (len < 0.2) continue;
+        const ux = dx / len, uy = dy / len;
+        for (let d = -period + shift; d < len; d += period) {
+          const d0 = Math.max(0, d), d1 = Math.min(len, d + dash);
+          if (d1 - d0 < 0.06) continue;
+          const x0 = (a.x + ux * d0) * U, y0 = (a.y + uy * d0) * U, x1 = (a.x + ux * d1) * U, y1 = (a.y + uy * d1) * U;
+          g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: haloW, color: CREAM, alpha: 0.6, cap: 'round' });
+          g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: lineW, color: TONES.patrol, alpha: 0.9, cap: 'round' });
+        }
+      }
+      const rr = Math.max(0.3, 7 / tilePx);
+      for (const p of loop) { // vinoneliö jokaisessa partiopisteessä
+        g.poly([p.x * U, (p.y - rr) * U, (p.x + rr) * U, p.y * U, p.x * U, (p.y + rr) * U, (p.x - rr) * U, p.y * U])
+          .fill({ color: TONES.patrol, alpha: 0.9 }).stroke({ width: Math.max(1.2, 1.4 * px), color: CREAM, alpha: 0.85 });
+      }
+    }
+  }
+
   /** Valittujen seuraajien yhteys seurattavaan yksikköön (BAR-tyylinen seurantalinja). */
   private drawFollowLines(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
     const g = this.followLines;
@@ -448,6 +487,22 @@ export class OrderLayer {
     }
   }
 
+  /** Valitun tykkitornin kantama tähdätessä ja käsketty maapiste (G) punaisena hiusristikkona. */
+  private drawTowerAim(g: Graphics, b: GameView['buildings'][number], o: Overlay, tilePx: number, now: number): void {
+    const px = U / tilePx, range = TOWERS[b.kind]?.range ?? 0, centre = { x: b.x + b.size / 2, y: b.y + b.size / 2 };
+    if (o.aim === 'attack' && range > 0) {
+      dashedCircle(g, centre, range, CREAM, Math.max(4, 3.6 * px), 0.5, now / 9000);
+      dashedCircle(g, centre, range, RED, Math.max(2.2, 1.8 * px), 0.8, now / 9000);
+    }
+    const at = b.aim;
+    if (!at) return;
+    const r = Math.max(0.45, 9.5 / tilePx) * U, c = r * 1.5, x = at.x * U, y = at.y * U;
+    g.moveTo(centre.x * U, centre.y * U).lineTo(x, y).stroke({ width: Math.max(1.5, 1.6 * px), color: RED, alpha: 0.45 });
+    g.circle(x, y, r).stroke({ width: Math.max(4.5, 4 * px), color: CREAM, alpha: 0.7 });
+    g.circle(x, y, r).stroke({ width: Math.max(2.2, 2 * px), color: RED, alpha: 0.95 });
+    g.moveTo(x - c, y).lineTo(x + c, y).moveTo(x, y - c).lineTo(x, y + c).stroke({ width: Math.max(2.2, 2 * px), color: RED, alpha: 0.95, cap: 'round' });
+  }
+
   /** Valitun kouluttavan rakennuksen kokoontumispiste: katkoviiva ja faction-kohtainen lippu. */
   private drawRally(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
     const g = this.rallyLine;
@@ -455,6 +510,7 @@ export class OrderLayer {
     const b = !revealed && o.selectedBuilding !== null
       ? view.buildings.find((x) => x.id === o.selectedBuilding)
       : undefined;
+    if (b && canAimTower(b.kind)) this.drawTowerAim(g, b, o, tilePx, now);
     if (!b || !canRally(b.kind)) {
       this.rallyCloth.visible = this.rallyPole.visible = false;
       return;

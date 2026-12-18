@@ -45,7 +45,7 @@ const ENEMY_OUTPOST: Vec = { x: 47.5, y: 49.5 };
 const ALL_COMMANDS: readonly TutorialCommandKey[] = [
   'move', 'attack', 'fight', 'stop',
   'gather', 'assist', 'repair',
-  'stance', 'strength', 'queue', 'formation',
+  'stance', 'strength', 'queue', 'formation', 'patrol',
   'returnHome', 'follow', 'query', 'burrow',
   'forgeSketch', 'forgeLetter', 'release', 'looks',
 ];
@@ -195,7 +195,7 @@ export function permissionsForStep(step: number, faction: Faction = 'brute'): Tu
   if (step >= 5) { b.push('blacksmith'); p.push('fortress', 'weapons', 'armor', 'cavalry'); }
   if (step >= 6) { b.push('scoutTower', 'archerTower', 'wall', 'gate'); }
   if (step >= 7) { c.push('attack', 'fight', 'repair'); }
-  if (step >= 8) { c.push('stance', 'strength', 'formation', 'queue', 'returnHome', 'follow'); }
+  if (step >= 8) { c.push('stance', 'strength', 'formation', 'queue', 'patrol', 'returnHome', 'follow'); }
   if (step >= 9) { p.push('scout'); }
   if (step >= 10) { p.push('messenger', 'minicommander'); c.push('query'); }
   if (step >= 11) { b.push('manaFountain'); p.push('sorcerer'); }
@@ -360,12 +360,14 @@ export class TutorialDirector {
     if (spec.kind === 'cast' && spec.spell && !perms.spells.includes(spec.spell)) return false;
     const isQuery = spec.kind === 'none'
       && spec.stance === undefined
+      && spec.hold === undefined
       && spec.fight === undefined
       && spec.returnHome === undefined
       && spec.looks === undefined
       && spec.burrow === undefined;
     if (isQuery && !cmds.query) return false;
-    if (spec.stance !== undefined && !cmds.stance) return false;
+    if ((spec.stance !== undefined || spec.hold !== undefined) && !cmds.stance) return false;
+    if ((spec.patrol || spec.then?.some((s) => s.patrol)) && !cmds.patrol) return false;
     if (spec.fight !== undefined && !cmds.fight) return false;
     if (spec.returnHome !== undefined && !cmds.returnHome) return false;
     if (spec.looks !== undefined && !cmds.looks) return false;
@@ -376,7 +378,7 @@ export class TutorialDirector {
     // Kirjataan pelaajan tekemät erikoistoiminnot
     if (spec.line && spec.line.length >= 2) this.didFormation = true;
     if (spec.append || (spec.then && spec.then.length > 0)) this.didQueue = true;
-    if (spec.stance !== undefined || spec.fight !== undefined || spec.strength !== 1) this.didStanceOrStrength = true;
+    if (spec.stance !== undefined || spec.hold !== undefined || spec.fight !== undefined || spec.strength !== 1) this.didStanceOrStrength = true;
     if (spec.looks !== undefined) this.decoyChangedLooks = true;
     if (spec.burrow === true) this.didBurrow = true;
     if (spec.kind === 'cast') {
@@ -626,8 +628,8 @@ export class TutorialDirector {
       if (u.owner !== 0 || u.dead || u.thrall || u.kind !== 'sorcerer') continue;
       if (hold && !this.heldFire.has(u.id)) {
         this.heldFire.add(u.id);
-        if (u.stance === 'standGround') u.stance = 'dontAttack';
-      } else if (!hold && this.heldFire.has(u.id) && u.stance === 'dontAttack') u.stance = 'standGround';
+        if (u.stance === 'fireAtWill' && u.hold) u.stance = 'dontAttack'; // velhon oletus: vapaasti, paikka pidetään
+      } else if (!hold && this.heldFire.has(u.id) && u.stance === 'dontAttack') u.stance = 'fireAtWill';
     }
     if (!hold) this.heldFire.clear();
   }
@@ -1264,8 +1266,8 @@ export class TutorialDirector {
           2, 'combat_controls',
           'Formations, stances, order strength & queuing',
           'Muodostelmat, käytöstilat, voimakkuus ja käskyjono',
-          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L/W/K), Fight mode (D), or Order strength (N/X/U).\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
-          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L/W/K), taistelutilaa (D) tai käskyn voimakkuutta (N/X/U).\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
+          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, J holds position), Fight mode (D), or Order strength (N/X/U). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
+          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L kiertää, J pitää paikan), taistelutilaa (D) tai käskyn voimakkuutta (N/X/U). Partio (P) kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
           [
             { id: 'formation', done: this.didFormation, labelEn: 'Drag a formation line with right-click', labelFi: 'Vedä muodostelmaviiva oikealla napilla' },
             { id: 'stance', done: this.didStanceOrStrength, labelEn: 'Change Stance, Fight mode, or Order strength', labelFi: 'Vaihda käytöstilaa, taistelutilaa tai voimakkuutta' },
@@ -1414,13 +1416,13 @@ export class TutorialDirector {
           4, 'castle_workshop_catapult_decoy',
           'Castle, Workshop, Decoys & Catapults',
           'Linna, työpaja, valejoukot ja katapultit',
-          'Upgrade your Fortress to a Castle (it shoots arrows and unlocks Cannon Towers & Workshop!). Build a Workshop (Tech tab), train a Decoy and a Catapult:\n• Select the Decoy and change its disguise so enemies see a fake threat.\n• Select the Catapult, press Attack ground [A], and bombard the spotlighted trees (3 hits clear a tree!).',
-          'Päivitä Linnoitus Linnaksi (se ampuu nuolia ja avaa tykkitornit sekä työpajan!). Rakenna Työpaja (Kehitys-välilehti) ja kouluta Valejoukko sekä Katapultti:\n• Valitse valejoukko ja vaihda sen ulkoasua paneelista.\n• Valitse katapultti, paina Ammu kohtaan [A] ja pommita valaistuja puita (3 osumaa kaataa puun!).',
+          'Upgrade your Fortress to a Castle (it shoots arrows and unlocks Cannon Towers & Workshop!). Build a Workshop (Tech tab), train a Decoy and a Catapult:\n• Select the Decoy and change its disguise so enemies see a fake threat.\n• Select the Catapult, press Attack ground [G], and bombard the spotlighted trees (3 hits clear a tree!).',
+          'Päivitä Linnoitus Linnaksi (se ampuu nuolia ja avaa tykkitornit sekä työpajan!). Rakenna Työpaja (Kehitys-välilehti) ja kouluta Valejoukko sekä Katapultti:\n• Valitse valejoukko ja vaihda sen ulkoasua paneelista.\n• Valitse katapultti, paina Ammu kohtaan [G] ja pommita valaistuja puita (3 osumaa kaataa puun!).',
           [
             { id: 'castle', done: castleDone, labelEn: 'Upgrade Fortress to Castle', labelFi: 'Päivitä Linnoitus Linnaksi' },
             { id: 'workshop', done: wsDone, labelEn: 'Build a Workshop (Tech tab)', labelFi: 'Rakenna työpaja (Kehitys-välilehti)' },
             { id: 'decoy', done: this.decoyChangedLooks, labelEn: 'Train a Decoy and change its disguise', labelFi: 'Kouluta valejoukko ja vaihda sen ulkoasu' },
-            { id: 'catapult', done: this.catapultClearedTree, labelEn: 'Clear a tree with Catapult Attack ground [A]', labelFi: 'Raivaa puu katapultin Ammu kohtaan [A] -käskyllä' },
+            { id: 'catapult', done: this.catapultClearedTree, labelEn: 'Clear a tree with Catapult Attack ground [G]', labelFi: 'Raivaa puu katapultin Ammu kohtaan [G] -käskyllä' },
           ],
           spot,
           { tipEn: 'You can also click your Archer Tower to upgrade it into a Cannon Tower!', tipFi: 'Voit myös klikata jousitornia ja päivittää sen tykkitorniksi!' },
@@ -1512,8 +1514,8 @@ export class TutorialDirector {
         5, 'faction_flying_wagon',
         'Air complex & Flying wagon',
         'Ilmakeskus ja lentävä vaunu',
-        'The Flying wagon is built at the Air complex, which needs a Lumber mill and a Blacksmith. Select a worker and build a Lumber mill next to a forest (if you do not have one yet), then build an Air complex (Tech tab). Click it and train a Flying wagon [F]. It flies over walls and rivers and bombs from the air — only archers, sorcerers, fighters, archer and rocket towers and the castle can hit it. Its bombs hit your own units too, and Attack ground [A] bombs a chosen spot.',
-        'Lentävä vaunu tehdään ilmakeskuksessa, joka vaatii sahan ja sepän pajan. Valitse työläinen ja rakenna saha metsän viereen (jos sinulla ei vielä ole), rakenna sitten ilmakeskus (Kehitys-välilehti). Klikkaa sitä ja kouluta Lentävä vaunu [F]. Se lentää muurien ja jokien yli ja pommittaa ilmasta — siihen osuvat vain jousimiehet, velhot, hävittäjät, jousi- ja ilotulitustornit sekä linna. Pommit osuvat myös omiin, ja Ammu kohtaan [A] pommittaa valittua kohtaa.',
+        'The Flying wagon is built at the Air complex, which needs a Lumber mill and a Blacksmith. Select a worker and build a Lumber mill next to a forest (if you do not have one yet), then build an Air complex (Tech tab). Click it and train a Flying wagon [F]. It flies over walls and rivers and bombs from the air — only archers, sorcerers, fighters, archer and rocket towers and the castle can hit it. Its bombs hit your own units too, and Attack ground [G] bombs a chosen spot.',
+        'Lentävä vaunu tehdään ilmakeskuksessa, joka vaatii sahan ja sepän pajan. Valitse työläinen ja rakenna saha metsän viereen (jos sinulla ei vielä ole), rakenna sitten ilmakeskus (Kehitys-välilehti). Klikkaa sitä ja kouluta Lentävä vaunu [F]. Se lentää muurien ja jokien yli ja pommittaa ilmasta — siihen osuvat vain jousimiehet, velhot, hävittäjät, jousi- ja ilotulitustornit sekä linna. Pommit osuvat myös omiin, ja Ammu kohtaan [G] pommittaa valittua kohtaa.',
         [
           millItem,
           { id: 'air', done: airDone, labelEn: 'Build an Air complex (Tech tab)', labelFi: 'Rakenna ilmakeskus (Kehitys-välilehti)' },

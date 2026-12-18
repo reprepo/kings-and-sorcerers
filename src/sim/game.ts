@@ -5,6 +5,7 @@ import { canTrain, cancelBuild, cancelTrain, cancelTrainKind, missingFor, setPro
 import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } from './deceit';
 import { lieEntriesOf } from './envoy';
 import { release } from './magic';
+import { aimTower } from './combat';
 import { createScenario, practice, type Scenario } from './scenario';
 import { createTutorialDirector, TUTORIAL_SEED } from './tutorial';
 import { iceRisky, type ClimateOptions } from './climate';
@@ -236,6 +237,14 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
     setRepeat(buildingId: number, on: boolean): void {
       if (match.over || spectating()) return;
       if (setRepeat(w, me, buildingId, on)) {
+        syncHoldings(w, b);
+        cached = null;
+        dirty();
+      }
+    },
+    aimTower(buildingId: number, at: Vec | null): void {
+      if (match.over || spectating()) return;
+      if (aimTower(w, me, buildingId, at)) {
         syncHoldings(w, b);
         cached = null;
         dirty();

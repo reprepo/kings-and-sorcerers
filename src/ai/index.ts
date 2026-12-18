@@ -2,9 +2,9 @@
 import type { Game } from '../sim/types';
 import { createAir, fleeByAir, kingAway, runAir, type Air } from './air';
 import { createDeceit, runDeceit, trainTricksters, type Deceit } from './deceit';
-import { createDefence, defend, findThreat, lastStand, type Defence } from './defence';
+import { createDefence, defend, findThreat, lastStand, outpostDefenders, type Defence } from './defence';
 import { createEconomy, kingHome, runEconomy, type Economy } from './economy';
-import { MINUTE, SECOND } from './geo';
+import { MINUTE, SECOND, gap } from './geo';
 import { SKILLS, type Level } from './levels';
 import { askSilent, createMind, look, type Mind } from './mind';
 import type { FleetStats } from './fleet';
@@ -69,7 +69,9 @@ export function createAi(opts: { seed: string; level: Level }): Ai {
 
 function fight({ m, defence, war, air, naval }: Brain): void {
   if (m.tick > MINUTE && lastStand(m, defence)) return;
-  const home = homeTroops(m, war), threat = findThreat(m, home);
+  let home = homeTroops(m, war), threat = findThreat(m, home);
+  // Laajennukseen hyökätään: sen lähellä olevat joukot puolustavat, ja kotijoukot tulevat apuun.
+  if (threat && gap(threat.at, m.home) >= 20) { home = outpostDefenders(m, home, threat.at, war.force); threat = findThreat(m, home); }
   const flying = fleeByAir(m, air, threat); // kuningas pakenee ilmateitse: puolustus ei käske sitä
   const sailing = naval !== null && !flying && fleeBySea(m, naval, threat); // tai meritse (Saaristo)
   if (threat) defend(m, defence, threat, home, flying || sailing);

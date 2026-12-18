@@ -1,11 +1,12 @@
 // Pikanäppäinkartan muotoilu, ristiriidattomuus kaikissa konteksteissa ja yhdenmukaisuus i18n-tekstien kanssa.
 import { describe, expect, it } from 'vitest';
 import { STANCE_LABELS_EN, STANCE_LABELS_FI, STRENGTH_LABELS_EN, STRENGTH_LABELS_FI } from '../src/i18n';
-import { BUILDINGS, canRally } from '../src/sim/data';
+import { BUILDINGS, canAimTower, canRally } from '../src/sim/data';
 import type { BuildingKind, Faction, Stance, Strength } from '../src/sim/types';
+import { STANCES } from '../src/ui/logic';
 import { BUILD_GROUPS, productsOf } from '../src/ui/economy';
 import {
-  BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, GLOBAL_KEYS, QUICK_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS,
+  BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, GLOBAL_KEYS, QUICK_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS,
   productKey, withKey,
 } from '../src/ui/hotkeys';
 
@@ -53,6 +54,24 @@ describe('käyttäjän pyytämät sidonnat', () => {
     expect(BUILD_TAB_KEYS).toEqual(['z', 'x', 'v']);
     expect(QUICK_KEYS).toEqual({ king: 'f1', commanders: 'f2', soldiers: 'f3', idleWorker: 'f4', idleScout: 'f5' });
   });
+
+  it('A hyökkää kohteeseen tai alueelle, G ampuu maapisteeseen ja väärennys siirtyi G:ltä Z:lle', () => {
+    expect(COMBAT_KEYS.attack).toBe('a');
+    expect(COMBAT_KEYS.ground).toBe('g');
+    expect(COMBAT_KEYS.forge).toBe('z');
+    expect(TOWER_KEYS).toEqual({ ground: 'g', stop: 's' });
+    // Velhon näkymättömyys on V, joten väärennys ei voi olla V (hallitun voi valita velhon kanssa).
+    expect(COMBAT_KEYS.forge).not.toBe(SPELL_KEYS.cloak);
+  });
+
+  it('BAR-tyyli: L kiertää tulitilaa, J pitää paikan, P partioi ja tauko on Pause-näppäimessä', () => {
+    expect(STANCE_KEYS).toEqual({ cycle: 'l', hold: 'j' });
+    expect(UNIT_KEYS.patrol).toBe('p');
+    expect(GLOBAL_KEYS.pause).toBe('pause');
+    // W ja K eivät enää ole käytöstiloja: W on työläisten puunhaku.
+    expect(Object.values(STANCE_KEYS)).not.toContain('w');
+    expect(Object.values(STANCE_KEYS)).not.toContain('k');
+  });
 });
 
 describe('ristiriidattomuus kaikissa konteksteissa', () => {
@@ -66,6 +85,10 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
           ['global.pause', GLOBAL_KEYS.pause],
           ['building.cancelBuild', BUILDING_ACTION_KEYS.cancelBuild],
         ];
+        if (canAimTower(b)) {
+          entries.push(['tower.ground', TOWER_KEYS.ground]);
+          entries.push(['tower.stop', TOWER_KEYS.stop]);
+        }
         if (canRally(b)) {
           entries.push(['building.rally', BUILDING_ACTION_KEYS.rally]);
           entries.push(['building.clearRally', BUILDING_ACTION_KEYS.clearRally]);
@@ -125,11 +148,12 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
 });
 
 describe('i18n-pikanäppäinmerkinnät vastaavat hotkeys.ts-karttaa', () => {
-  it('STANCE_LABELS_EN ja STANCE_LABELS_FI vastaavat STANCE_KEYS-arvoja', () => {
-    for (const s of Object.keys(STANCE_KEYS) as Stance[]) {
-      expect(STANCE_LABELS_EN[s].key.toLowerCase()).toBe(STANCE_KEYS[s]);
-      expect(STANCE_LABELS_FI[s].key.toLowerCase()).toBe(STANCE_KEYS[s]);
+  it('jokaisella tulitilalla on nimi ja selitys molemmilla kielillä', () => {
+    for (const s of STANCES as readonly Stance[]) {
+      expect(STANCE_LABELS_EN[s].label && STANCE_LABELS_EN[s].help).toBeTruthy();
+      expect(STANCE_LABELS_FI[s].label && STANCE_LABELS_FI[s].help).toBeTruthy();
     }
+    expect(Object.keys(STANCE_LABELS_EN).sort()).toEqual([...STANCES].sort());
   });
 
   it('STRENGTH_LABELS_EN ja STRENGTH_LABELS_FI vastaavat STRENGTH_KEYS-arvoja', () => {

@@ -17,6 +17,7 @@ import {
   type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type ShotView, type UnitKind, type Vec,
 } from '../src/sim/types';
 import { BUILDINGS, FIREBALL, MINI_RADIUS } from '../src/sim/data';
+import { checkYard } from '../src/sim/yard';
 import { CANNON_SPEED, STONE_SPEED, heightAt } from '../src/sim/units';
 import { buildingIcon, magicIcon, unitIcon } from '../src/render/icons';
 import { ROWS } from './render-map';
@@ -99,6 +100,7 @@ const foe = (kind: UnitKind, x: number, y: number, hp = 1): EnemyView => {
 const build = (kind: BuildingKind, x: number, y: number, progress = 1, hp = 0.1 + 0.9 * progress, builders = 0): BuildingView => {
   const info = BUILDINGS[kind];
   const b: BuildingView = { id: id++, kind, x, y, size: info.size, hp: info.hp * hp, maxHp: info.hp, progress, builders, queue: [] };
+  if (kind === 'shipyard') { const c = checkYard((i) => truth[i] ?? T.UNKNOWN, N, x, y, info.size); if (c.wet) b.wet = c.wet; } // osin vedessä
   view.buildings.push(b);
   for (let j = y; j < y + info.size; j++) truth.fill(T.BUILDING, j * N + x, j * N + x + info.size);
   return b;

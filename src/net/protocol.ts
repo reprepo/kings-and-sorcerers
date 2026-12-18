@@ -89,6 +89,7 @@ export type GameMessage =
   | { t: 'cancelBuild'; buildingId: number }
   | { t: 'rally'; buildingId: number; rally: RallyPoint | null }
   | { t: 'repeat'; buildingId: number; on: boolean }
+  | { t: 'towerAim'; buildingId: number; at: Vec | null }
   | { t: 'release'; unitId: number }
   | { t: 'donate'; what: 'gold' | 'wood' }
   | { t: 'openSketch'; unitId: number }
@@ -177,7 +178,7 @@ const product = named<ProductKind>({ ...TRAINING, ...UPGRADES, cannonTower: true
 const spell = named<SpellKind>(SPELL_NAMES);
 const trainCount = int(1, 99);
 const faction = oneOf<Faction>('brute', 'noble');
-const stance = oneOf<Stance>('fireAtWill', 'standGround', 'whenAttacked', 'dontAttack');
+const stance = oneOf<Stance>('fireAtWill', 'whenAttacked', 'dontAttack');
 const strength = oneOf<Strength>(1, 2, 3);
 const level = oneOf<AiLevel>('easy', 'normal', 'hard');
 const mapSizeKey = oneOf<MapSizeKey>(...MAP_SIZE_KEYS);
@@ -206,7 +207,7 @@ const queueStep: Read<QueueStep> = (v) => {
   return {
     kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
-    ...optional<QueueStep>(o, { fight: bool, ground: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
+    ...optional<QueueStep>(o, { fight: bool, patrol: bool, ground: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
 };
 const commandSpec: Read<CommandSpec> = (v) => {
@@ -216,7 +217,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
     kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
     ...optional<CommandSpec>(o, {
-      stance, fight: bool, ground: bool, returnHome: bool, repeat: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
+      stance, hold: bool, fight: bool, patrol: bool, ground: bool, returnHome: bool, repeat: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
     }),
   };
@@ -300,6 +301,7 @@ function read(o: Raw): ClientMessage {
     case 'cancelBuild': return { t: 'cancelBuild', buildingId: id(o.buildingId) };
     case 'rally': return { t: 'rally', buildingId: id(o.buildingId), rally: o.rally === null ? null : rallyPoint(o.rally) };
     case 'repeat': return { t: 'repeat', buildingId: id(o.buildingId), on: bool(o.on) };
+    case 'towerAim': return { t: 'towerAim', buildingId: id(o.buildingId), at: o.at === null ? null : point(o.at) };
     case 'release': case 'openSketch': case 'openLetter': return { t: o.t, unitId: id(o.unitId) };
     case 'donate': return { t: 'donate', what: oneOf<'gold' | 'wood'>('gold', 'wood')(o.what) };
     case 'forgeSketch': return { t: 'forgeSketch', unitId: id(o.unitId), edits: list(mapEdit, LIMITS.edits)(o.edits) };

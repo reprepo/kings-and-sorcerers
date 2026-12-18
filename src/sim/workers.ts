@@ -431,9 +431,10 @@ function begin(w: World, u: Unit, r: Rect): void {
   if (p.gold < cost.gold) { fail(w, u, 'gold', r); return; }
   if (p.wood < cost.wood) { fail(w, u, 'wood', r); return; }
   // Huomaamaton vihollinen (vakooja) ei saa paljastua siitä, että paikka on varattu. Se vain siirtyy työmaan alta.
-  const inWay = w.units.filter((o) => layerOf(o) === 'ground' && inRect(o, r) && (o.team === u.team || noticeable(w, o)));
+  // Veteen ulottuvan telakan alla voi olla laiva tai soutaja: ne väistyvät samoin (addBuilding siirtää jääneet viereiseen veteen).
+  const inWay = w.units.filter((o) => (layerOf(o) === 'ground' || layerOf(o) === 'sea') && inRect(o, r) && (o.team === u.team || noticeable(w, o)));
   if (inWay.length > 0 && w.tick - s.since < SITE_WAIT) {
-    for (const o of inWay) if (o.team === u.team && !o.active && !o.gather && !o.build) stepAside(o, r, w.mapSize);
+    for (const o of inWay) if (o.team === u.team && layerOf(o) === 'ground' && !o.active && !o.gather && !o.build) stepAside(o, r, w.mapSize);
     return;
   }
   if (inWay.some((o) => hostile(u.team, o))) { fail(w, u, 'occupied', r); return; }

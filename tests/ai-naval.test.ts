@@ -64,8 +64,9 @@ describe('telakka ja kuljetuslaivat', () => {
       expect(navalWants(m, () => 0), level).toEqual(['shipyard']);
       const spot = shipyardSpot(m, new Map())!;
       expect(spot, level).not.toBeNull();
-      // 3 × 3 ruohoa kotisaarella, ja yksi sivu kokonaan merta.
-      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) expect(m.land[(spot.y + dy) * N + spot.x + dx]).toBe(T.GRASS);
+      // Rannalla on tilaa: tekoäly rakentaa telakan kokonaan maalle (vesiruutu tuntuu kauemmalta, naval.ts YARD_WET).
+      const tiles = [0, 1, 2].flatMap((dy) => [0, 1, 2].map((dx) => m.land[(spot.y + dy) * N + spot.x + dx]));
+      expect(tiles.every((t) => t === T.GRASS), level).toBe(true);
       expect(isleAt(m.isles!, { x: spot.x + 1.5, y: spot.y + 1.5 })).toBe(isleAt(m.isles!, m.home));
       expect(m.land[(spot.y + 1) * N + spot.x - 1] === T.WATER || m.land[(spot.y - 1) * N + spot.x + 1] === T.WATER || m.land[(spot.y + 3) * N + spot.x + 1] === T.WATER).toBe(true);
 
@@ -77,16 +78,41 @@ describe('telakka ja kuljetuslaivat', () => {
     expect(SKILLS.easy.ships).toBeLessThan(SKILLS.normal.ships);
     expect(SKILLS.normal.ships).toBeLessThan(SKILLS.hard.ships);
   });
+
+  it('ahtaalla rannalla telakka ulottuu veteen: yksi rivi maata riittää', () => {
+    const m = mind(stage((v) => harbour(v, 7, { yard: false, ship: false })), 'hard');
+    // Metsää toiseen riviin rannasta (8-naapuruus): kuivalle telakalle ei ole tilaa, vain rantarivi on ruohoa.
+    const wet = (i: number): boolean => m.land[i] === T.WATER || m.land[i] === T.ICE;
+    const near = (i: number, f: (j: number) => boolean): boolean => {
+      const x = i % N, y = Math.floor(i / N);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const tx = x + dx, ty = y + dy;
+        if ((dx || dy) && tx >= 0 && ty >= 0 && tx < N && ty < N && f(ty * N + tx)) return true;
+      }
+      return false;
+    };
+    const shore = new Set<number>();
+    for (let i = 0; i < N * N; i++) if (m.land[i] === T.GRASS && near(i, wet)) shore.add(i);
+    for (let i = 0; i < N * N; i++) if (m.land[i] === T.GRASS && !shore.has(i) && near(i, (j) => shore.has(j))) m.land[i] = T.FOREST;
+    const spot = shipyardSpot(m, new Map())!;
+    expect(spot).not.toBeNull();
+    const tiles = [0, 1, 2].flatMap((dy) => [0, 1, 2].map((dx) => m.land[(spot.y + dy) * N + spot.x + dx]));
+    for (const t of tiles) expect([T.GRASS, T.WATER, T.ICE]).toContain(t);
+    const land = tiles.filter((t) => t === T.GRASS).length;
+    expect(land).toBeGreaterThan(0);
+    expect(land).toBeLessThan(9);
+    expect(isleAt(m.isles!, { x: spot.x + 1.5, y: spot.y + 1.5 })).toBe(isleAt(m.isles!, m.home));
+  });
 });
 
 describe('uudet saaret', () => {
-  it('valtausten määrä: helppo 1, tavallinen 2–3, vaikea niin monta kuin kannattaa', () => {
+  it('valtausten määrä: helppo 1–2, tavallinen 3–4, vaikea niin monta kuin kannattaa', () => {
     const plans = (level: Level): number[] => Array.from({ length: 12 }, (_, i) => {
       const s = stage((v) => harbour(v, 5));
       return createNaval(createMind(s.game, SKILLS[level], new Dice(`suunnitelma${i}`)), createWar(mind(s, level))).plan;
     });
-    expect(new Set(plans('easy'))).toEqual(new Set([1]));
-    expect(new Set(plans('normal'))).toEqual(new Set([2, 3]));
+    expect(new Set(plans('easy'))).toEqual(new Set([1, 2]));
+    expect(new Set(plans('normal'))).toEqual(new Set([3, 4]));
     expect(Math.min(...plans('hard'))).toBeGreaterThan(10);
   });
 
@@ -238,7 +264,7 @@ describe('Saaristo oikeissa otteluissa', () => {
     const hard = r.ais[0].inspect()!.naval!, easy = r.ais[1].inspect()!.naval!;
     expect(hard.landings).toBeGreaterThan(0);
     expect(hard.settled).toBeGreaterThan(0);
-    expect(easy.plan).toBe(1);
+    expect(SKILLS.easy.isles).toContain(easy.plan);
     // Hävinnyt kuningas kuoli: ottelu ei päättynyt aikarajaan.
     expect(r.match.over).toBe(true);
     expect(r.match.seat(1 as PlayerId).view().result).toBe('lost');

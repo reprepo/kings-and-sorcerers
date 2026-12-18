@@ -112,6 +112,8 @@ export class House {
   private base = 1;                     // kuvan mittakaava
   private face = 1;
   private stubs: Sprite[] = [];         // muurin jatkeet tornin taakse
+  private piers: [Graphics, Graphics] | null = null; // veteen ulottuvan telakan laituri paaluineen: väreissä ja musteella
+  private pierKey = -1;
   private shade = 1;                    // liveosuus viimeksi
   hurt = -1e9;
   gone = 0;
@@ -168,12 +170,14 @@ export class House {
       this.base = this.ink.scale.y;
       this.join(snowy);
     }
+    if ((b.wet ?? 0) !== this.pierKey) this.pier(b.wet ?? 0);
     this.top = topOf(b.kind, stage);
     this.shade = share;
     this.body.alpha = share; this.body.visible = share > 0 && e.mode !== 'chart';
     // Näkyvän vihollisen mustekuva on kartan oma merkintä. Omat ja liittolaisen rakennukset näkyvät myös pimeässä musteena.
     this.ink.alpha = 1 - share; this.ink.visible = share < 1 && e.mode !== 'enemy';
     for (const s of this.stubs) { const own = s.label === 'ink' ? this.ink : this.body; s.alpha = own.alpha; s.visible = own.visible; }
+    if (this.piers) for (const [k, g] of this.piers.entries()) { const own = k ? this.ink : this.body; g.alpha = own.alpha; g.visible = own.visible && this.pierKey !== 0; }
     const base = this.base, pop = (now - this.stageBorn) / 320, hit = (now - this.hurt) / 170;
     const grow = pop < 1 ? 1 - 0.16 * (1 - pop) * Math.cos(pop * 7) : 1;
     this.body.scale.set(base * this.face, base * grow); this.ink.scale.set(base * this.face, base * grow);
@@ -230,6 +234,32 @@ export class House {
       if (!single) s.position.set(((i % 2) - 0.5) * U, ((i >> 1) - 0.5) * U);
       s.label = look;
       this.root.addChildAt(s, i >> 1 ? this.stubs.length : 0); this.stubs.push(s);
+    }
+  }
+  /** Telakan vesiruutujen alle lankkulaituri paaluineen (Building.wet). Piirretään kuvan taakse, joten vain reunat näkyvät. */
+  private pier(wet: number): void {
+    this.pierKey = wet;
+    if (!wet) { if (this.piers) for (const g of this.piers) g.visible = false; return; }
+    const piers = this.piers ??= [new Graphics(), new Graphics()];
+    for (const g of piers) { g.clear(); if (!g.parent) this.root.addChildAt(g, 0); }
+    const [colour, ink] = piers, n = this.e.b.size, h = n / 2, k = U;
+    const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < n && y < n && (wet & (1 << (y * n + x))) !== 0;
+    for (let i = 0; i < n * n; i++) {
+      if (!(wet & (1 << i))) continue;
+      const tx = i % n, ty = Math.floor(i / n), x = (tx - h) * k, y = (ty - h) * k;
+      // Paalut kannen alla: etelän reunalla näkyvät pystyssä vaahtorenkaineen, muualla kulmissa paalujen päät.
+      if (!inside(tx, ty + 1)) for (const f of [0.14, 0.5, 0.86]) {
+        const px = x + f * k, top = y + 0.9 * k, foot = y + 1.16 * k;
+        colour.rect(px - 0.05 * k, top, 0.1 * k, foot - top).fill({ color: 0x4a2f1a }).stroke({ width: 0.025 * k, color: 0x24160b });
+        colour.ellipse(px, foot, 0.13 * k, 0.045 * k).stroke({ width: 0.03 * k, color: 0xffffff, alpha: 0.8 });
+        ink.moveTo(px, top).lineTo(px, foot).stroke({ width: 0.05 * k, color: 0x2b1d12 });
+        ink.moveTo(px - 0.12 * k, foot + 0.02 * k).quadraticCurveTo(px, foot - 0.04 * k, px + 0.12 * k, foot + 0.02 * k).stroke({ width: 0.025 * k, color: 0x2b1d12 });
+      }
+      colour.rect(x + 0.02 * k, y + 0.02 * k, 0.96 * k, 0.96 * k).fill({ color: 0x9a6a3c }).stroke({ width: 0.035 * k, color: 0x3a2414 });
+      for (let j = 1; j < 4; j++) colour.moveTo(x + 0.04 * k, y + (j / 4) * k).lineTo(x + 0.96 * k, y + (j / 4) * k).stroke({ width: 0.02 * k, color: 0x5e3b1e, alpha: 0.7 });
+      for (const [cx, cy] of [[0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]]) colour.circle(x + cx * k, y + cy * k, 0.055 * k).fill({ color: 0x5a3820 });
+      ink.rect(x + 0.04 * k, y + 0.04 * k, 0.92 * k, 0.92 * k).fill({ color: 0xf3e6c8, alpha: 0.55 }).stroke({ width: 0.035 * k, color: 0x2b1d12 });
+      for (let j = 1; j < 4; j++) ink.moveTo(x + 0.08 * k, y + (j / 4) * k).lineTo(x + 0.92 * k, y + (j / 4) * k).stroke({ width: 0.015 * k, color: 0x2b1d12, alpha: 0.6 });
     }
   }
   private hammer(): Sprite {
@@ -577,10 +607,11 @@ export class BuildingLayer {
       const size = BUILDINGS[p.kind].size;
       const sortedTiles = [...p.tiles].sort((a, b) => (a.at.y + size * 0.78) - (b.at.y + size * 0.78));
       for (const { at, result, affordable } of sortedTiles) {
-        const bad: boolean[] = [], unknown = result === 'unknown', ok = result === 'ok';
+        const bad: boolean[] = [], unknown = result === 'unknown', ok = result === 'ok', yard = p.kind === 'shipyard';
         for (let i = 0; i < size * size; i++) {
-          const x = at.x + (i % size), y = at.y + ((i / size) | 0);
-          bad.push(x < 0 || y < 0 || x >= n || y >= n || known(y * n + x) !== T.GRASS
+          const x = at.x + (i % size), y = at.y + ((i / size) | 0), c = x < 0 || y < 0 || x >= n || y >= n ? -1 : known(y * n + x);
+          // Telakka saa ulottua veteen (sim/yard.ts): vesi- ja jääruudut eivät ole sen esteitä.
+          bad.push(c < 0 || (c !== T.GRASS && !(yard && (c === T.WATER || c === T.ICE)))
             || buildings.some((b) => x >= b.x && y >= b.y && x < b.x + b.size && y < b.y + b.size));
         }
         const all = unknown || !bad.includes(true); // jos syy ei ole maastossa, koko ala on punainen
