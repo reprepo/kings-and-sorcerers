@@ -12,7 +12,12 @@ import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
 import type { ShowcaseInfo, ShowcaseMode } from './showcase';
 
-function steps(): readonly [what: string, how: string][] {
+/** Merta koskevat ohjeet näkyvät vain Saaristossa (map puuttuu = kaikki). */
+const SEA_STEPS = new Set(['Merille', 'Merisota', 'Talven jää', 'Go to sea', 'Naval war', 'Winter ice']);
+export function helpSteps(map?: MapKind): readonly [what: string, how: string][] {
+  return map === 'classic' ? allSteps().filter(([what]) => !SEA_STEPS.has(what)) : allSteps();
+}
+function allSteps(): readonly [what: string, how: string][] {
   return getLang() === 'fi'
     ? [
       ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille.'],
@@ -103,8 +108,8 @@ function keys(): readonly [keys: string, what: string][] {
 const list = (cls: string, rows: readonly [string, string][]): HTMLElement =>
   h('dl', { class: cls }, ...rows.flatMap(([k, w]) => [h('dt', {}, k), h('dd', {}, w)]));
 
-export function helpSection(): HTMLElement {
-  return h('section', {}, h('h2', {}, tr('How to play', 'Näin pelaat')), list('vaiheet', steps()));
+export function helpSection(map?: MapKind): HTMLElement {
+  return h('section', {}, h('h2', {}, tr('How to play', 'Näin pelaat')), list('vaiheet', helpSteps(map)));
 }
 export function shortcuts(): HTMLElement {
   return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', keys()));
@@ -626,7 +631,7 @@ export class StartMenu {
       ),
       h('div', { class: 'modaali-sisalto' },
         h('p', { class: 'johdanto' }, introText()),
-        list('vaiheet', steps()),
+        list('vaiheet', helpSteps()),
         shortcuts(),
       ),
     );
@@ -846,6 +851,7 @@ export class PauseMenu {
     private seed: string,
     audio: AudioSettings,
     language: Lang,
+    private map: MapKind,
     private act: {
       resume(): void;
       speed(v: number): void;
@@ -882,7 +888,7 @@ export class PauseMenu {
           h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
           button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
           button(tr('Quit match', 'Lopeta ottelu'), this.act.quit)),
-        helpSection()),
+        helpSection(this.map)),
     );
     this.el.replaceChildren(card);
   }

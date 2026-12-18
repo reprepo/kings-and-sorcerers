@@ -288,7 +288,7 @@ button small:empty { display: none; }
 .osto .kuva { grid-row: 1 / 3; width: 35px; height: 36px; align-self: center; }
 .osto > :not(.kuva) { grid-column: 2; }
 .osto > small:not(.kuva) { grid-column: 1 / -1; }
-.osto .nimi { font-weight: 600; font-size: 13.5px; }
+.osto .nimi { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
 .osto small { color: var(--punainen); font-weight: 600; }
 #ui .osto[aria-disabled='true'] { opacity: 1; background: none; border-color: #3b2a1a80; }
 .osto[aria-disabled='true'] .nimi, .osto[aria-disabled='true'] > .kuva, .osto[aria-disabled='true'] > .ostohinta { opacity: .55; }
@@ -1248,6 +1248,7 @@ button.bar.tulossa .bar-ind i { animation: bar-ind-wait 1s ease-in-out infinite 
 .osto { position: relative; }
 .osto .tuotantolaskuri { position: absolute; top: 2px; right: 3px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--muste); color: var(--pergamentti-vaalea); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; pointer-events: none; }
 .osto .tuotantolaskuri:empty { display: none; }
+.osto:has(> .tuotantolaskuri:not(.kiintio):not(:empty)) > .nimi { padding-right: 19px; } /* pitkä nimi rivittyy eikä jää jonon määrän alle */
 .osto .tuotantolaskuri.kiintio { right: auto; left: 3px; background: var(--sininen); }
 .osto .tuotantolaskuri.kiintio.taynna { background: var(--vihrea); }
 .osto .tuotantolaskuri.kiintio.lepaa { opacity: .5; } /* jonotila: kiintiö tallessa mutta ei voimassa */
