@@ -4,7 +4,7 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 import type { OwnView, UnitKind } from '../src/sim/types';
 import { CARRIER_KEYS, COMBAT_KEYS, GLOBAL_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS } from '../src/ui/hotkeys';
 import { boardingRoom, boardsOnClick, isCommandable, loadOf, recipients, selectableIds } from '../src/ui/logic';
-import { BUILDING_HELP, UNIT_HELP } from '../src/ui/names';
+import { BUILDING_HELP } from '../src/ui/names';
 import { cargoText } from '../src/ui/panel-text';
 import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
 
@@ -87,10 +87,9 @@ describe('tekstit', () => {
     expect(stepLabel({ type: 'unload', at: p })).toBe('Unload');
   });
 
-  it('ohjeet kertovat, mihin ilmajoukot ja ilotulitustorni osuvat', () => {
+  it('ohjeet kertovat, mihin ilotulitustorni osuu', () => {
     for (const lang of ['fi', 'en'] as const) {
       setLang(lang);
-      for (const k of ['fighter', 'bomber', 'airTransport', 'flyingWagon'] as const) expect(UNIT_HELP[k].length).toBeGreaterThan(20);
       expect(BUILDING_HELP.rocketTower).toMatch(lang === 'fi' ? /vain lentäviin/ : /only flying/);
       expect(BUILDING_HELP.airComplex).toMatch(lang === 'fi' ? /sahan ja sepän/ : /lumber mill and blacksmith/);
     }

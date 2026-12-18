@@ -10,7 +10,7 @@ import { BUILDINGS, FACTIONS, TRANSPORT_SLOTS } from '../src/sim/data';
 import { MAP_SIZE, T, type BuildingKind, type Faction, type GameView, type OwnView, type SeaSide, type UnitKind } from '../src/sim/types';
 import { BUILD_GROUPS, buildOptions, dockHint, shipyardFail } from '../src/ui/economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, BUILDING_ACTION_KEYS, CARRIER_KEYS, COMBAT_KEYS, PRODUCT_KEYS, UNIT_KEYS, WORKER_KEYS } from '../src/ui/hotkeys';
-import { BUILDING_NAMES, UNIT_HELP } from '../src/ui/names';
+import { BUILDING_NAMES, KIND_NAMES } from '../src/ui/names';
 import { allShips, boardWarning, nearestSea, shipAtShore, unloadSpot, unloadWarning, type KnownAt } from '../src/ui/sea';
 
 afterEach(() => setLang(DEFAULT_LANG));
@@ -42,7 +42,7 @@ describe('jokaisella yksiköllä ja rakennuksella on kuva', () => {
 
   it('jokainen yksikkölaji kummallekin factionille kaikissa ilmeissä', () => {
     const missing: string[] = [];
-    for (const kind of Object.keys(UNIT_HELP) as UnitKind[]) for (const f of factions) for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
+    for (const kind of Object.keys(KIND_NAMES) as UnitKind[]) for (const f of factions) for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
       const name = unitArt(kind, f, look);
       if (!names.has(name)) missing.push(name);
     }

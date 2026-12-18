@@ -10,7 +10,7 @@ import { price, setProblem } from './icons';
 const JOINTS = /(?<=\p{L}{3})(?=torjunta|laiva|kuljetus|torni|rakennus|komentaja|viejä)/gu;
 export const breakable = (name: string): string => name.replace(JOINTS, '\u00ad');
 
-export interface Ware { name: string; picture: Node | null; help: string; key?: string }
+export interface Ware { name: string; picture: Node | null; help?: string; key?: string }
 /** counter = laskurit kuvakkeen kulmissa: queue = jonossa olevat (oikea), quota = kiintiö "nyt/tavoite" (vasen). */
 export interface Offer {
   cost: Cost; food?: number; problem: Shortage | null; name?: string; key?: string; seconds?: number; timeLabel?: string; pressed?: boolean;
@@ -91,6 +91,7 @@ export class Shop<K extends string> {
     show(this.detail, !!w && !!o);
     if (!w || !o) return;
     setText(this.detailName, `${w.name}.`);
-    setText(this.detailText, w.help + (o.seconds ? ` ${o.timeLabel ?? tr('Time', 'Kesto')} ${Math.round(o.seconds)} s.` : '') + (o.hint ? ` ${o.hint}` : ''));
+    const time = o.seconds ? `${o.timeLabel ?? tr('Time', 'Kesto')} ${Math.round(o.seconds)} s.` : '';
+    setText(this.detailText, [w.help, time, o.hint].filter(Boolean).join(' '));
   }
 }

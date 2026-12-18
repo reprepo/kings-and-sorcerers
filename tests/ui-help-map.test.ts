@@ -1,31 +1,23 @@
 // Ohjetekstit karttatyypin mukaan: Classicissa ei puhuta laivoista, ja pitkät suomenkieliset nimet rivittyvät napeissa.
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
-import type { UnitKind } from '../src/sim/types';
 import { helpKeys, helpMapChoice, helpSteps, rememberHelpMap } from '../src/ui/menus';
 import { isChief } from '../src/sim/units';
 import { SPELL_HELP, spellFail } from '../src/ui/magic';
-import { BUILDING_HELP, FACTION_HELP, UNIT_HELP, setHelpMap } from '../src/ui/names';
+import { BUILDING_HELP, FACTION_HELP, setHelpMap } from '../src/ui/names';
 import { cannotHitReason } from '../src/ui/sea';
 import { breakable } from '../src/ui/shop';
 
 afterEach(() => { setLang(DEFAULT_LANG); setHelpMap('classic'); });
 
-const AIR: readonly UnitKind[] = ['fighter', 'bomber', 'airTransport', 'flyingWagon'];
-
 describe('ohjeet karttatyypin mukaan', () => {
   for (const lang of ['en', 'fi'] as const) {
-    it(`ilmajoukkojen ohjeet mainitsevat ilmatorjuntalaivat vain Saaristossa (${lang})`, () => {
+    it(`linnoituksen ohje mainitsee telakan vain Saaristossa (${lang})`, () => {
       setLang(lang);
-      const ship = lang === 'fi' ? /laiv/ : /ship/;
       setHelpMap('classic');
-      for (const k of AIR) expect(UNIT_HELP[k], k).not.toMatch(ship);
-      for (const k of AIR) expect(UNIT_HELP[k], k).toMatch(lang === 'fi' ? /linna/ : /castle/);
       expect(BUILDING_HELP.fortress).not.toMatch(lang === 'fi' ? /telak/ : /shipyard/);
       setHelpMap('archipelago');
-      for (const k of AIR) expect(UNIT_HELP[k], k).toMatch(ship);
       expect(BUILDING_HELP.fortress).toMatch(lang === 'fi' ? /telak/ : /shipyard/);
-      expect(Object.keys(UNIT_HELP)).toContain('battleship');
     });
 
     it(`pelin ohjeessa meriosiot vain Saaristossa (${lang})`, () => {
@@ -100,12 +92,10 @@ describe('tekstit vastaavat simulaatiota', () => {
       setLang(lang);
       const ship = lang === 'fi' ? /laiv|sukellusvene/ : /ship|submarine/;
       setHelpMap('classic');
-      expect(UNIT_HELP.bomber).not.toMatch(ship);
       expect(SPELL_HELP.fireball).not.toMatch(ship);
       for (const f of ['brute', 'noble'] as const) expect(FACTION_HELP[f]).not.toMatch(ship);
       expect(cannotHitReason(['swordsman'], { unit: 'fighter' })).not.toMatch(ship);
       setHelpMap('archipelago');
-      expect(UNIT_HELP.bomber).toMatch(ship);
       expect(SPELL_HELP.fireball).toMatch(ship);
       expect(cannotHitReason(['swordsman'], { unit: 'fighter' })).toMatch(ship);
     });
