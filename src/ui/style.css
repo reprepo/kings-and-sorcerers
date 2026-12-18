@@ -243,7 +243,7 @@ button small:empty { display: none; }
 .merkki.vanha { border-style: dashed; color: var(--muste); }
 .merkki.kateissa { color: var(--punainen); font-weight: 600; }
 .lajit { display: flex; flex-direction: column; gap: 4px; }
-.lajirivi { min-height: 24px; display: grid; grid-template-columns: 138px 1fr auto; align-items: center; gap: 8px; }
+.lajirivi { min-height: 24px; display: grid; grid-template-columns: minmax(138px, max-content) 1fr auto; align-items: center; gap: 8px; }
 .laji { justify-content: flex-start; padding: 1px 4px; min-height: 24px; border-color: transparent; background: none; text-decoration: underline dotted 1px; text-underline-offset: 3px; white-space: nowrap; }
 /* Monta lajia: kaksi palstaa ilman pylväitä, jotta kaikki mahtuu näkyviin */
 .lajit.tiivis { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
@@ -259,6 +259,23 @@ button small:empty { display: none; }
 .solut i.vanha { border-style: dashed; }
 .solut i.vanha b { opacity: .55; }
 .kunto { font-size: 14px; text-align: right; min-width: 44px; white-space: nowrap; }
+/* Otsikon kuvake ja joukon arvot (panssari, vahinko, kantama, näkö) */
+.paneeli header h2 { display: flex; align-items: center; gap: 6px; }
+.otsikko-kuva { display: flex; }
+.otsikko-kuva .kuva { width: 28px; height: 28px; }
+.laji .kuva { width: 20px; height: 20px; margin-right: 3px; }
+.statsit { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 11px; margin: 0; font-size: 13.5px; line-height: 1.25; }
+.stat { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.stat dt { display: inline-flex; align-items: center; gap: 3px; color: var(--muste-haalea); }
+.stat dd { margin: 0; font-weight: 600; }
+.stat-kuvake { display: flex; }
+.stat-kuvake svg { display: block; width: 15px; height: 15px; }
+/* Tiiviillä rivillä nimi jää vain ruudunlukijalle ja vihjeeseen */
+.statsit:not(.nimetty) .stat-nimi { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.statsit:not(.nimetty) { gap: 1px 8px; font-size: 12.5px; }
+.statsit.nimetty { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 1px 22px; }
+.lajirivi .statsit { grid-column: 1 / -1; margin: -3px 0 1px 5px; }
+.tiivis .lajirivi .statsit { margin: -2px 0 3px 0; }
 .jonolista { font-size: 14px; }
 .jonolista b { font-weight: 600; }
 .jonolista.uusi { color: var(--sininen); }
@@ -380,7 +397,8 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .ui-piilotettu .ylapalkki .nopeus,
 .ui-piilotettu .ylapalkki .hud-aanet,
 .ui-piilotettu .ylapalkki .piilotettava,
-.ui-piilotettu .pikavalinnat { display: none; }
+.ui-piilotettu .pikavalinnat,
+.ui-piilotettu .statsit { display: none; }
 .ui-piilotettu .paneeli { border-bottom: 2px solid var(--muste); border-radius: 3px; }
 .tavoite { padding: 8px 12px 11px 14px; display: flex; flex-direction: column; gap: 2px; }
 .tavoite header { display: flex; align-items: center; gap: 6px; }
@@ -624,62 +642,53 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
   gap: 10px;
   margin-top: 4px;
 }
+/* Päävalikon napit ovat karttarullia: arkki venyy, rullat pysyvät pyöreinä. Valittu (hiiri tai näppäimistö) suurenee. */
 .valikko-nappi {
+  position: relative;
+  isolation: isolate;
   width: 100%;
-  min-height: 43px;
-  padding: 8px 16px;
-  font-size: 16.5px;
+  min-height: 46px;
+  padding: 8px 34px;
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: .2px;
   color: var(--muste);
-  background: linear-gradient(180deg, #f5ebd1 0%, #e4d3aa 100%);
-  border: 1.5px solid #2b1d11;
-  border-radius: 3px;
-  box-shadow:
-    inset 0 0 0 2.5px rgba(247, 238, 214, 0.6),
-    inset 0 0 0 3.5px rgba(59, 42, 26, 0.28),
-    0 3px 10px rgba(10, 6, 3, 0.34);
-  transition: transform .14s ease, background .14s ease, box-shadow .14s ease, border-color .14s ease;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 5px rgba(10, 6, 3, 0.45));
+  transform-origin: 50% 50%;
+  transition: transform .16s ease, filter .16s ease;
 }
-.valikko-nappi:hover {
-  background: linear-gradient(180deg, #fff9e8 0%, #efe0b9 100%);
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 0 0 2.5px rgba(255, 250, 236, 0.78),
-    inset 0 0 0 3.5px rgba(59, 42, 26, 0.36),
-    0 6px 14px rgba(10, 6, 3, 0.42);
+.valikko-nappi .nimi { position: relative; z-index: 2; text-shadow: 0 0 4px #f6ebcf, 0 0 2px #f6ebcf; }
+.kartta-arkki, .kartta-rulla { position: absolute; z-index: 0; pointer-events: none; }
+.kartta-arkki { inset: 0 10px; }
+.kartta-rulla { top: -5px; bottom: -5px; width: 20px; z-index: 1; }
+.kartta-rulla.vasen { left: 0; }
+.kartta-rulla.oikea { right: 0; }
+.kartta-arkki svg, .kartta-rulla svg { display: block; overflow: visible; }
+.valikko-nappi:hover, .valikko-nappi:active, .valikko-nappi:focus-visible { background: none; }
+.valikko-nappi:hover, .valikko-nappi:focus-visible {
+  z-index: 1;
+  transform: scale(1.1);
+  filter: drop-shadow(0 6px 9px rgba(10, 6, 3, 0.55));
 }
-.valikko-nappi:active {
-  transform: translateY(0);
-  background: linear-gradient(180deg, #e2d0a3 0%, #d4be8b 100%);
-}
+.alku-kehys .valikko-nappi:focus-visible { outline: none; }
+/* Hiiri valitsee: näppäimistön valinta ei jää suureksi toisen napin rinnalle */
+.paavalikko:hover .valikko-nappi:focus-visible:not(:hover) { z-index: 0; transform: none; filter: drop-shadow(0 3px 5px rgba(10, 6, 3, 0.45)); }
+.valikko-nappi:active { transform: scale(1.06); }
+.valikko-nappi:disabled { background: none; opacity: .55; transform: none; filter: drop-shadow(0 2px 3px rgba(10, 6, 3, 0.3)); }
 .valikko-nappi.paanappi {
-  min-height: 50px;
+  min-height: 54px;
   font-family: var(--otsikko);
-  font-size: 23px;
+  font-size: 25px;
   font-weight: 400;
   letter-spacing: .5px;
-  color: #fff5de;
-  background: linear-gradient(180deg, #a13728 0%, #83291d 100%);
-  border-color: #4a150e;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 230, 184, 0.3),
-    inset 0 0 0 3px rgba(74, 21, 14, 0.25),
-    inset 0 0 0 4px rgba(216, 178, 99, 0.24),
-    0 5px 14px rgba(10, 6, 3, 0.44);
+  color: #8c2318;
+  background: none;
 }
-.valikko-nappi.paanappi:hover {
-  background: linear-gradient(180deg, #b54030 0%, #922f21 100%);
-  border-color: #631d13;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 234, 194, 0.36),
-    inset 0 0 0 3px rgba(74, 21, 14, 0.2),
-    inset 0 0 0 4px rgba(232, 198, 122, 0.36),
-    0 7px 18px rgba(10, 6, 3, 0.5);
-}
-.valikko-nappi.paanappi:active {
-  background: linear-gradient(180deg, #83291d 0%, #702116 100%);
-}
+.valikko-nappi.paanappi .nimi { text-shadow: 0 0 5px #fbefcf, 0 0 2px #fbefcf; }
 .alku-virhe {
   margin-top: 2px;
   padding: 7px 10px;
@@ -884,7 +893,7 @@ summary:hover { color: var(--muste); }
   .kulma { width: 420px; }
   .oikea { width: 400px; }
   .loki ol { height: 210px; font-size: 16px; }
-  .lajirivi { grid-template-columns: 156px 1fr auto; }
+  .lajirivi { grid-template-columns: minmax(156px, max-content) 1fr auto; }
   .hud { --pk: 228px; }
 }
 
@@ -903,8 +912,8 @@ summary:hover { color: var(--muste); }
   .alku-kehys { padding: 22px 24px 20px; gap: 9px; }
   .alku-kehys h1 { font-size: 38px; }
   .paavalikko { gap: 8px; }
-  .valikko-nappi { min-height: 39px; }
-  .valikko-nappi.paanappi { min-height: 45px; font-size: 21px; }
+  .valikko-nappi { min-height: 41px; }
+  .valikko-nappi.paanappi { min-height: 48px; font-size: 22px; }
   .modaali-yla h2 { font-size: 27px; }
   .puoli { min-height: 76px; padding: 4px 14px; }
   .vaiheet { margin-top: 4px; }
@@ -928,7 +937,6 @@ summary:hover { color: var(--muste); }
 
 @media (prefers-reduced-motion: reduce) {
   .alku-kehys, .valikko-nappi, .tausta-nappi { transition: none; }
-  .valikko-nappi:hover { transform: none; }
   .tausta-piste, .alku-modaali, .modaali-kortti, .aika-pallo .tahti, .sulaa-merkki { animation: none; }
 }
 

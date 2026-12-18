@@ -8,13 +8,14 @@ import type { AreaAction } from './area';
 import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
-import { buildingPicture } from './icons';
+import { buildingPicture, unitPicture } from './icons';
 import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, loadOf, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
 import { HIDDEN_TEXT } from './magic';
 import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent, UNIT_HELP } from './names';
 import { cargoText, STANCE_UI, STRENGTH_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
+import { StatLine, unitStats } from './unit-stats';
 
 const STATE_NAMES: Record<Activity, string> = localizedRecord(
   {
@@ -134,8 +135,12 @@ class QueueList {
 export class Panel {
   readonly el: HTMLElement;
   private box: HTMLElement;
-  private title = h('h2');
-  private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement }>();
+  private titleText = h('span');
+  private titlePic = h('span', { class: 'otsikko-kuva', 'aria-hidden': 'true', hidden: true });
+  private titlePicKey = '';
+  private title = h('h2', {}, this.titlePic, this.titleText);
+  private soloStats = new StatLine(true);
+  private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement; stats: StatLine }>();
   private live = h('span', {
     class: 'merkki yhteys',
     title: tr('Unit is near the king, a commander, or a friendly building. Obeys immediately.', 'Joukko on lähellä kuningasta, komentajaa tai omaa rakennusta. Se tottelee heti.'),
@@ -197,7 +202,7 @@ export class Panel {
   private building: BuildingPanel;
   private mine: MinePanel;
 
-  constructor(faction: Faction, act: PanelActions, initialTab = 0) {
+  constructor(private faction: Faction, act: PanelActions, initialTab = 0) {
     this.tab = initialTab;
     this.aims = {
       move: button(tr('Move', 'Liiku'), () => act.aim('move'), { toggle: true, key: UNIT_KEYS.move, help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
@@ -257,8 +262,11 @@ export class Panel {
       const name = button('', () => act.onlyKind(k), { cls: 'laji', help: `${UNIT_HELP[k]} ${tr('Click to select only these.', 'Klikkaus valitsee vain nämä.')}` });
       const cells = h('span', { class: 'solut', 'aria-hidden': 'true' });
       const hp = h('span', { class: 'kunto' });
-      const row = h('div', { class: 'lajirivi' }, name, cells, hp);
-      this.rows.set(k, { row, name: name.firstElementChild as HTMLElement, cells, hp });
+      const stats = new StatLine(false);
+      const row = h('div', { class: 'lajirivi' }, name, cells, hp, stats.el);
+      this.rows.set(k, { row, name: name.firstElementChild as HTMLElement, cells, hp, stats });
+      const pic = unitPicture(k, faction);
+      if (pic) name.prepend(pic);
       this.kinds.append(row);
     }
 
@@ -288,7 +296,7 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
+      this.soloStats.el, commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
@@ -306,6 +314,16 @@ export class Panel {
   }
 
   get currentTab(): number { return this.tab; }
+
+  /** Otsikon kuvake: avain on "laji|faction", tyhjä piilottaa sen. */
+  private setTitlePicture(key: string): void {
+    if (key === this.titlePicKey) return;
+    this.titlePicKey = key;
+    const [kind, faction] = key.split('|') as [UnitKind, Faction];
+    const pic = key ? unitPicture(kind, faction) : null;
+    this.titlePic.replaceChildren(...(pic ? [pic] : []));
+    show(this.titlePic, pic !== null);
+  }
 
   setTab(index: number): void {
     if (index < 0 || index >= BUILD_GROUPS.length) return;
@@ -338,9 +356,16 @@ export class Panel {
     const s = summarize(units, requested);
 
     const name = KIND_NAMES[units[0]!.kind][0];
-    setText(this.title, s.total > 1
+    setText(this.titleText, s.total > 1
       ? (fi ? `${s.total} valittuna` : `${s.total} selected`)
       : s.thralls.length ? `${tr('Controlled', 'Hallittu')} ${name}` : cap(name));
+    // Kuvake ja arvot kertovat yhdestä lajista. Monta lajia: otsikossa vain määrä, ja arvot ovat lajiriveillä.
+    const first = units[0]!;
+    const oneKind = s.total === 1 || (s.kinds.length === 1 && !s.thralls.length);
+    const faction = first.thrall?.faction ?? this.faction;
+    this.setTitlePicture(oneKind ? `${first.kind}|${faction}` : '');
+    show(this.soloStats.el, s.total === 1);
+    if (s.total === 1) this.soloStats.set(unitStats(first.kind, faction, first.thrall ? null : state.upgrades));
     this.magic.update({ units, own: state.own, tick: state.tick, casting: state.casting, tutorial: state.tutorial });
     const cloaked = units.filter((u) => u.hidden);
     show(this.hidden, cloaked.length > 0);
@@ -358,6 +383,7 @@ export class Panel {
       setText(r.name, `${n} ${KIND_NAMES[kind][n === 1 ? 0 : 1]}`);
       const hp = k.units.reduce((a, u) => a + u.hp, 0), max = k.units.reduce((a, u) => a + u.maxHp, 0);
       setText(r.hp, `${percent(hp, max)} %`);
+      r.stats.set(unitStats(kind, this.faction, state.upgrades));
       while (r.cells.childElementCount > n) r.cells.lastElementChild!.remove();
       while (r.cells.childElementCount < n) r.cells.append(h('i', {}, h('b')));
       k.units.forEach((u, i) => {

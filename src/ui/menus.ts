@@ -8,6 +8,7 @@ import { fullscreenButton } from './fullscreen';
 import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPicture } from './icons';
 import { formatTime, randomSeed } from './logic';
+import { mapScrollArt } from './map-scroll';
 import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
 import type { ShowcaseInfo, ShowcaseMode } from './showcase';
@@ -507,6 +508,7 @@ export class StartMenu {
     const onlineBtn = button(tr('Online', 'Verkkopeli'), () => cb.ononline(), { cls: 'valikko-nappi' });
     const helpBtn = button(tr('How to play', 'Näin pelaat'), () => this.openModal('help', helpBtn), { cls: 'valikko-nappi' });
     const settingsBtn = button(tr('Settings', 'Asetukset'), () => this.openModal('settings', settingsBtn), { cls: 'valikko-nappi' });
+    [this.playBtn, this.tutorialBtn, onlineBtn, helpBtn, settingsBtn].forEach((b, i) => b.append(...mapScrollArt(i, i === 0)));
 
     const hero = h('section', { class: 'alku-kehys', 'aria-label': tr('Main menu', 'Alkuvalikko') },
       menuCrest(),
