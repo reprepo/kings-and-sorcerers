@@ -12,7 +12,7 @@ import { castStep, release, stepMagic } from './magic';
 import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep } from './messengers';
 import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings, updateRowing } from './movement';
 import { exitSpot } from './places';
-import { clampToMap, makeOrder, nextStep, receiveOrder } from './orders';
+import { clampToMap, makeOrder, nextStep, receiveOrder, shipSlots, type Berth } from './orders';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
@@ -20,10 +20,10 @@ import { moleStep, stepSpies, stepTrails } from './special';
 import { breakIce, updateDiving } from './naval';
 import { boardStep, carryCargo, sinkCargo, unloadAll } from './transport';
 import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
-import { canHealPassively, isArmed, sketches } from './units';
+import { canHealPassively, isArmed, isShip, sketches } from './units';
 import { stepShots } from './weapons';
 import { canAssignMine, fleeStep, mineAt, workStep, type Crews, type UnitCrews } from './workers';
-import { addUnit, alliesOf, matchOver, maxHpOf, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
+import { addUnit, alliesOf, dist, matchOver, maxHpOf, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
 const SKETCH_EVERY = 5;
@@ -307,8 +307,22 @@ function rallySpec(w: World, u: Unit, from: Building, rally: RallyPoint, chart: 
   }
 }
 
+const BERTH_REACH = 14;
+/** Telakalta tuleva laiva ei aja edellisten päälle: se saa kokoontumispisteen läheltä paikan, jossa ei ole omaa laivaa eikä toisen laivan määränpäätä. */
+function rallyBerth(w: World, u: Unit, at: Vec, chart: Uint8Array): Vec {
+  const taken: Berth[] = [];
+  for (const o of w.units) {
+    if (o === u || o.owner !== u.owner || o.dead || o.aboard !== 0 || !isShip(o.kind)) continue;
+    const goal = o.active && !o.active.home ? o.active.points[o.active.points.length - 1] : undefined;
+    if (goal && dist(goal, at) < BERTH_REACH) taken.push({ at: goal, kind: o.kind });
+    if (dist(o, at) < BERTH_REACH) taken.push({ at: vec(o), kind: o.kind });
+  }
+  return shipSlots(chart, at, [u.kind], u, taken)[0] ?? at;
+}
+
 function applyRally(w: World, u: Unit, from: Building, rally: RallyPoint, chart: Uint8Array): void {
   const spec = rallySpec(w, u, from, rally, chart);
+  if (spec.kind === 'move' && isShip(u.kind)) spec.points = [rallyBerth(w, u, spec.points[0]!, chart)];
   const order = makeOrder(w, from.owner, spec, [u], chart);
   if (order.steps.length > 0) receiveOrder(w, u, order);
   if (spec.kind !== 'move' && !u.active && !u.followId && !u.build && !u.gather) {
