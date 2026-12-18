@@ -60,11 +60,9 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
       expect(BUILDING_NAMES.futuristicTech).toBe('Technologia futuristica');
     }
     setLang('en');
-    expect(FACTION_HELP.brute).toContain('Strong and expensive');
-    expect(FACTION_HELP.noble).toContain('M.O.L.E');
+    expect(FACTION_HELP).toEqual({ brute: 'Smash the opponent.', noble: 'Outsmart the opponent.' });
     setLang('fi');
-    expect(FACTION_HELP.brute).toContain('Voimakkaat ja kalliit');
-    expect(FACTION_HELP.noble).toContain('vakooja');
+    expect(FACTION_HELP).toEqual({ brute: 'Murskaa vihollinen.', noble: 'Päihitä vastustaja älyllä.' });
   });
 
   it('englanninkieliset yksikkö-, rakennus-, loitsu- ja tilanimet', () => {
