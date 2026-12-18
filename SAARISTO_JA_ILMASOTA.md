@@ -168,7 +168,7 @@ Tekoäly osaa Saariston heti ensimmäisessä julkaistussa versiossa. Se näkee e
 | Taito | Helppo | Tavallinen | Vaikea |
 |---|---|---|---|
 | Shipyard ja kuljetukset | Kyllä | Kyllä | Kyllä |
-| Uusien saarten valtaus | 1 | 2–3 | Niin monta kuin kannattaa, rikkaat ensin |
+| Uusien saarten valtaus | 1–2 | 3–4 | Niin monta kuin kannattaa, rikkaat ensin |
 | Maihinnousu | Ilman saattajia | Fighter shipit saattavat | Battleshipit tyhjentävät rannan ensin |
 | Laivaston koostumus | Aina sama | Vastaa nähtyihin laivoihin | Vastaa ja käyttää flagshipiä |
 | Erikoislaivat | Ei | Joskus | Kyllä |
@@ -274,7 +274,7 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 |---|---|---|
 | Ratkeaa ajoissa vähintään 80 % (Classic 12–35 min, Saaristo 12–45 min) | 76 %, ei täyty | 80 % |
 | Brute voittaa 40–60 % | 45 % (tasoittain 40–50 %) | 47 % (tavallinen 37 %) |
-| Vaikea voittaa tavallisen vähintään 75 % | 62–67 %, ei täyty | 65 %, ei täyty |
+| Vaikea voittaa tavallisen vähintään 75 % | 77 % laajentumisen jälkeen (ennen 62–67 %) | 84 % laajentumisen jälkeen (ennen 65 %) |
 | Tavallinen voittaa helpon vähintään 75 % | 88–100 % | 100 % |
 | Ajattelu alle 1 ms askelta kohti | 0,02–0,09 ms | 0,04–0,23 ms |
 
@@ -291,7 +291,8 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 
 ### Tiedossa olevat puutteet
 
-* Vaikea tekoäly voittaa tavallisen vain noin 65 % otteluista kummallakin kartalla. Classicissa luku oli 60–63 % jo ennen tätä työtä.
+* ~~Vaikea tekoäly voittaa tavallisen vain noin 65 % otteluista kummallakin kartalla.~~ Korjattu laajentumisella (`docs/VAIHE6.md`, luku Laajentuminen): 77 % Classicissa ja 84 % Saaristossa.
+* Laajentumisen jälkeen tasaväkiset helpot ja tavalliset tekoälyt jäävät Saaristossa useammin tasan (Brute – Noble ratkesi 12–45 minuutissa 61 %, ennen 80 %).
 * Tekoäly ostaa taistelulaivoja ja lippulaivan vain ylijäämällä, joten rannan tyhjennys ennen maihinnousua toteutuu noin joka kuudennessa vaikean ottelussa.
 * Helppo vastaan helppo venyy Saaristossa usein yli 45 minuutin.
 * Lastatun vihollisen kuljetuksen kaappaus näyttää kursorissa mahdolliselta, vaikka peli estää sen.

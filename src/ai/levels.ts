@@ -13,7 +13,14 @@ export interface Skill {
   towers: number;
   upgrades: number;    // ylin kehitystaso
   scouts: number;
-  mains: number;
+  mains: number;       // päärakennuksia enintään (koti ja laajennukset)
+  // Laajentuminen (economy.ts): uusi päärakennus kaivoksen luo
+  expandAt: number;    // minuutti, josta alkaen ensimmäinen laajennus rakennetaan
+  expandEvery: number; // minuuttia laajennusten välissä
+  expandArmy: number;  // armeijaa (ruokana) vähintään ennen laajennusta
+  perMain: number;     // lisätyöläisiä jokaista kultaa kaivavaa laajennusta kohti
+  outTowers: number;   // torneja laajennusta kohti
+  outBold: number;     // kiistanalaisen (vihollisen puoleisen) laajennuspaikan sakko: pienempi = rohkeampi
   margin: number;      // näin monta kertaa vahvempi sen pitää uskoa olevansa ennen hyökkäystä
   firstAttack: number; // minuutti, jota ennen ei hyökätä
   launch: number;      // pienin hyökkäyserä, joka lähtee alkupelissä (ruokana)
@@ -53,21 +60,24 @@ export interface Skill {
 
 export const SKILLS: Record<Level, Skill> = {
   easy: {
-    pace: 50, workers: 8, barracks: 1, workshops: 0, army: 56, trainBurst: 3, trainRest: 26, projects: 1, towers: 1, upgrades: 1, scouts: 1, mains: 2, margin: 1.15, firstAttack: 6, launch: 6, wave: 10, waveStep: 2, waveMax: 42, attackRest: 65,
+    pace: 50, workers: 8, barracks: 1, workshops: 0, army: 56, trainBurst: 3, trainRest: 26, projects: 1, towers: 1, upgrades: 1, scouts: 1, mains: 3, margin: 1.15, firstAttack: 6, launch: 6, wave: 10, waveStep: 2, waveMax: 42, attackRest: 65,
+    expandAt: 7, expandEvery: 5, expandArmy: 8, perMain: 3, outTowers: 1, outBold: 14,
     heavy: false, kingBuilds: false, counters: false, focus: false, doubts: false, tricks: 0,
     airForce: false, airFrom: Infinity, bombers: 0, fighters: 0, raidRisk: 0, rockets: 1, rocketWatch: Infinity, landings: false, kingFlight: 'never',
-    isles: [1, 1], richFirst: false, ships: 2, settlers: 3, guards: 1, landing: 'bare',
+    isles: [1, 2], richFirst: false, ships: 2, settlers: 3, guards: 1, landing: 'bare',
     fleet: 'fixed', fleetFood: 3, specials: 0, seaReach: 0,
   },
   normal: {
-    pace: 26, workers: 14, barracks: 3, workshops: 2, army: 96, trainBurst: 5, trainRest: 12, projects: 2, towers: 2, upgrades: 2, scouts: 1, mains: 3, margin: 1.15, firstAttack: 5.5, launch: 8, wave: 12, waveStep: 4, waveMax: 78, attackRest: 45,
+    pace: 26, workers: 14, barracks: 3, workshops: 2, army: 96, trainBurst: 5, trainRest: 12, projects: 2, towers: 2, upgrades: 2, scouts: 1, mains: 4, margin: 1.15, firstAttack: 5.5, launch: 8, wave: 12, waveStep: 4, waveMax: 78, attackRest: 45,
+    expandAt: 6.5, expandEvery: 4, expandArmy: 8, perMain: 4, outTowers: 1, outBold: 10,
     heavy: true, kingBuilds: false, counters: true, focus: true, doubts: false, tricks: 0.4,
     airForce: true, airFrom: 13, bombers: 3, fighters: 3, raidRisk: 0.9, rockets: 2, rocketWatch: Infinity, landings: false, kingFlight: 'flee',
-    isles: [2, 3], richFirst: false, ships: 4, settlers: 4, guards: 2, landing: 'escorted',
+    isles: [3, 4], richFirst: false, ships: 4, settlers: 4, guards: 2, landing: 'escorted',
     fleet: 'react', fleetFood: 15, specials: 1, seaReach: 34,
   },
   hard: {
-    pace: 12, workers: 20, barracks: 4, workshops: 2, army: 130, trainBurst: 8, trainRest: 5, projects: 3, towers: 3, upgrades: 3, scouts: 2, mains: 3, margin: 1.15, firstAttack: 5, launch: 10, wave: 16, waveStep: 6, waveMax: 112, attackRest: 30,
+    pace: 12, workers: 20, barracks: 4, workshops: 2, army: 130, trainBurst: 8, trainRest: 5, projects: 3, towers: 3, upgrades: 3, scouts: 2, mains: 5, margin: 1.15, firstAttack: 5, launch: 10, wave: 16, waveStep: 6, waveMax: 112, attackRest: 30,
+    expandAt: 5.5, expandEvery: 3, expandArmy: 8, perMain: 5, outTowers: 2, outBold: 6,
     heavy: true, kingBuilds: true, counters: true, focus: true, doubts: true, tricks: 0.85,
     airForce: true, airFrom: 11, bombers: 5, fighters: 5, raidRisk: 0.6, rockets: 3, rocketWatch: 17, landings: true, kingFlight: 'escorted',
     isles: [99, 99], richFirst: true, ships: 6, settlers: 5, guards: 3, landing: 'cleared',

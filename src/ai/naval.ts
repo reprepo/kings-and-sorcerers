@@ -569,7 +569,8 @@ function planSettle(m: Mind, nav: Naval): void {
   if (settled >= nav.plan && income >= 2500) { nav.expand = false; nav.saving = false; return; }
   if (m.tick - m.alarm < 20 * SECOND || nav.voyages.some((v) => v.kind === 'invade' && v.phase === 'board')) return;
   // Toinen ja myöhemmät saaret vasta, kun edellinen on pystyssä ja talous kestää.
-  if (settled > 0 && income >= 2500 && (minute(m) < 9 + settled * 3 || list.some((i) => i && i.id !== home && i.mains > i.readyMains))) return;
+  // Tahti tulee tason laajentumisesta (levels.ts): toinen, kolmas ja neljäs saari: vaikea 10,3 / 12,5 / 14,8 min, tavallinen 12 / 15 / 18, helppo 13,3.
+  if (settled > 0 && income >= 2500 && (minute(m) < m.skill.expandAt + 2.5 + settled * m.skill.expandEvery * 0.75 || list.some((i) => i && i.id !== home && i.mains > i.readyMains))) return;
   const target = settleTarget(m, nav);
   nav.expand = target !== null && settled === 0;
   if (!target) return;

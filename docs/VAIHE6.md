@@ -173,8 +173,8 @@ Tekoäly elää saarilla (SAARISTO_JA_ILMASOTA.md, luku 8, ensimmäinen vaihe: i
 
 | Taso | Saaristossa |
 |---|---|
-| Helppo | Telakka heti fortressin jälkeen, enintään 2 kuljetuslaivaa. Valtaa yhden uuden saaren (3 työläistä ja 1 vartija), lähimmän turvallisen. Maihinnousu ilman saattajia. Kuningasta ei kuljeteta koskaan. |
-| Tavallinen | Enintään 4 laivaa. Valtaa 2–3 saarta (4 työläistä, 2 vartijaa), kiistanalaiset (yhtä lähellä vihollista kuin kotia) vasta muiden jälkeen. Kuningas pakenee laivalla yksin, kun se on kotonaan häviämässä ja toisella saarella on oma päärakennus. |
+| Helppo | Telakka heti fortressin jälkeen, enintään 2 kuljetuslaivaa. Valtaa 1–2 uutta saarta (3 työläistä ja 1 vartija), lähimmän turvallisen; toisen aikaisintaan 15. minuutilla (Laajentuminen, 18.12.2026). Maihinnousu ilman saattajia. Kuningasta ei kuljeteta koskaan. |
+| Tavallinen | Enintään 4 laivaa. Valtaa 3–4 saarta (ennen 2–3; 4 työläistä, 2 vartijaa), kiistanalaiset (yhtä lähellä vihollista kuin kotia) vasta muiden jälkeen. Kuningas pakenee laivalla yksin, kun se on kotonaan häviämässä ja toisella saarella on oma päärakennus. |
 | Vaikea | Enintään 6 laivaa. Valtaa niin monta saarta kuin kannattaa, rikkaat (iso kaivos) ensin, myös kiistanalaiset (5 työläistä, 3 vartijaa). Kuningas pakenee vain saattajien kanssa (hätätilassa yksin). Maihinnousuun voi yhdistyä sen ilmamaihinlasku ja pommittajat (air.ts). |
 
 - **Saaret omasta kartasta.** `islesOf` merkitsee saaret tekoälyn omasta kartasta (`Mind.land`). Tuntematon ruutu yli 3 ruudun päässä tunnetusta maasta on vettä (`Mind.walk`), joten kävelyreitit, tiedustelukentät ja huijauksen paikat eivät enää kulje tuntemattoman meren yli. Väärennetty saari tai salmi johtaa tekoälyn harhaan: se voi lähteä valtaamaan saarta, jota ei ole. Epäonnistunut purku kirjataan epäilyksi (`Mind.doubts`), ja laiva kokeilee toista rantaa (enintään 3 kertaa) ja tuo lopulta joukot takaisin.
@@ -272,3 +272,60 @@ Laivaston käyttö (keskimäärin tekoälyä kohti ottelussa; rakennettu = kaikk
 - **Kuninkaan saatto sota-aluksilla** toteutui kerran 72 vaikean ottelussa; vaikean kuninkaan pako on harvinainen.
 
 **Arvot:** laivojen ja telakan hintoihin, kestoon ja vahinkoon ei koskettu, eikä FACTIONS-kertoimiin tai maajoukkojen arvoihin. Tekoälyn omat luvut ovat `levels.ts`:ssä (`fleet`, `fleetFood` 3 / 15 / 30, `specials` 0 / 1 / 3, `seaReach` 0 / 34 / 40) ja `stats.ts`:ssä (`SEA_VALUE`: fighter ship 40, anti-air ship 32, battleship 95, flagship 100, tulilaiva 30).
+
+## Laajentuminen (18.12.2026)
+
+Tekoäly laajentuu enemmän ja aiemmin kaikilla tasoilla, Classicissa ja Saaristossa. Koodi on `src/ai/economy.ts` (paikka, tahti, tornit, työläiset), `src/ai/defence.ts` ja `src/ai/index.ts` (puolustus), `src/ai/levels.ts` (tason luvut) ja `src/ai/naval.ts` (saarten valtauksen tahti; telakan paikkaan ei koskettu).
+
+| Taso | Ensimmäinen laajennus | Väli | Päärakennuksia enintään | Torneja laajennusta kohti | Lisätyöläisiä laajennusta kohti | Uusia saaria |
+|---|---|---|---|---|---|---|
+| Helppo | 7. min (ennen 8.) | 5 min (ennen 7) | 3 (ennen 2) | 1 | 3 | 1–2 (ennen 1) |
+| Tavallinen | 6,5. min | 4 min | 4 (ennen 3) | 1 | 4 | 3–4 (ennen 2–3) |
+| Vaikea | 5,5. min | 3 min | 5 (ennen 3) | 2 | 5 | niin monta kuin kannattaa |
+
+- **Paikka** (`expansionSite`): kaivos, jossa on paljon kultaa (iso kaivos ensin), metsää lähellä ja lyhyt kävelymatka kotoa. Ohitetaan tyhjät kaivokset, oman päärakennuksen vieressä olevat, alle 22 ruudun päässä vihollisen kodista olevat, vihollisen rakennuksen tai tornin vierestä ja sellaiset, joiden lähellä on nähty yli 120 voiman edestä vihollisia (3 minuutin sisällä). Vihollisen puoleinen (kiistanalainen) paikka saa tason mukaisen sakon (`outBold`: helppo 14, tavallinen 10, vaikea 6), joten vaikea uskaltaa keskikartan isolle kaivokselle ja helppo ei. Saaristossa paikka on kotisaarella tai saarella, jolla on jo oma päärakennus; uudet saaret vallataan edelleen laivoilla.
+- **Tahti:** päärakennus tilataan tason minuutista alkaen ennen kodin lisätorneja ja -parakkeja, jotta muut työmaat eivät vie sen varoja (se on yhä säästettävä kohde). Kotikaivoksen loputtua seuraava kaivos saa päärakennuksen heti kuten ennen. Saaristossa toinen, kolmas ja neljäs saari vallataan aikaisintaan `expandAt + 2,5 + valtaukset × expandEvery × 0,75` minuutin kohdalla (vaikea 10,3 / 12,5 / 14,8, tavallinen 12 / 15 / 18 kuten ennen, helppo 13,3).
+- **Talous:** työläisten katto kasvaa jokaisesta kultaa kaivavasta laajennuksesta (`perMain`), ja Classicissa työläinen menee lähimpään kaivokseen, jonka vieressä on oma päärakennus ja tilaa, joten laajennuksen työläiset jäävät sinne eivätkä kävele kotiin.
+- **Tornit:** jokainen valmis laajennus (päärakennus yli 14 ruudun päässä kodista, myös toisella saarella) saa tason verran archer towereita 7 ruudun säteelle vihollisen puolelle, ei kaivoksen ja päärakennuksen väliin. Rakentajana on laajennuksen (saman saaren) työläinen. Laajennusten tornit eivät vie kodin tornikiintiötä.
+- **Puolustus:** kun uhka on yli 20 ruudun päässä kodista, puolustamaan lähtevät myös sen lähellä (30 ruutua, samalla saarella) olevat joukot, jotka eivät ole hyökkäyksessä. Kotoa lähtee lähimmistä alkaen vain sen verran, että voima on 1,6 kertaa uhka + 40 (paikalla jo olevat lasketaan mukaan), joten koti ei tyhjene. Hyökkäyksessä oleva armeija palaa kuten ennen, kun uhka on sitä suurempi (`recall`).
+
+### Mittaukset (18.12.2026)
+
+`tests/ai-measure.ts` (uudet kentät `exp`, `at15`, `at25`, `lost`, `towers`, `army20`), Classic 24 ottelua asetelmaa kohti (siemenet `mitta0..23`, raja 40 min) ja iso Saaristo 12 ottelua (siemenet `saari0..11`, raja 45 min), paikat vaihdellen. "Ennen" on `main` (b639291) samalla mittarilla; sen ottelut ovat samat kuin aiemmissa luvuissa.
+
+| Ottelu | Ennen: A–B–tasan (A% ratkenneista) | Nyt | Ratkesi ajoissa ennen / nyt |
+|---|---|---|---|
+| Brute – Noble, helppo | 10–13–1 (43 %) | 10–8–6 (56 %) | 58 / 63 % |
+| Brute – Noble, tavallinen | 10–11–3 (48 %) | 10–12–2 (45 %) | 83 / 92 % |
+| Brute – Noble, vaikea | 13–8–3 (62 %) | 11–8–5 (58 %) | 88 / 75 % |
+| Vaikea – tavallinen, Brute | 15–9–0 (63 %) | 17–7–0 (71 %) | 92 / 83 % |
+| Vaikea – tavallinen, Noble | 14–7–3 (67 %) | 16–3–5 (84 %) | 67 / 67 % |
+| Tavallinen – helppo, Brute | 24–0–0 (100 %) | 20–3–1 (87 %) | 71 / 58 % |
+| Tavallinen – helppo, Noble | 21–3–0 (88 %) | 21–2–1 (91 %) | 83 / 83 % |
+| Saaristo: Brute – Noble, helppo | 5–4–3 (56 %) | 3–2–7 (60 %) | 75 / 42 % |
+| Saaristo: Brute – Noble, tavallinen | 5–5–2 (50 %) | 2–5–5 (29 %) | 83 / 58 % |
+| Saaristo: Brute – Noble, vaikea | 8–2–2 (80 %) | 8–2–2 (80 %) | 83 / 83 % |
+| Saaristo: vaikea – tavallinen, Brute | 8–2–2 (80 %) | 8–2–2 (80 %) | 83 / 83 % |
+| Saaristo: vaikea – tavallinen, Noble | 5–5–2 (50 %) | 8–1–3 (89 %) | 83 / 75 % |
+| Saaristo: tavallinen – helppo, Brute | 12–0–0 (100 %) | 11–1–0 (92 %) | 100 / 100 % |
+| Saaristo: tavallinen – helppo, Noble | 11–0–1 (100 %) | 12–0–0 (100 %) | 92 / 100 % |
+
+Laajentuminen (keskimäärin tekoälyä kohti kaikissa otteluissa, joissa taso pelasi; "laajennuksia" = kuinka monesti valmiiden päärakennusten määrä nousi uuteen ennätykseen, Saaristossa myös vallatut saaret):
+
+| Kartta, taso | Laajennuksia ennen → nyt | 1. laajennus valmis (min) | Valmiina 15 min mennessä | Päärakennuksia 15. min | Menetettyjä | Torneja (enimmillään) |
+|---|---|---|---|---|---|---|
+| Classic, helppo | 1,5 → 1,6 | 10,9 → 9,7 | 75 → 90 % | 2,2 → 2,3 | 1,4 → 1,0 | 0,9 → 2,6 |
+| Classic, tavallinen | 1,4 → 1,6 | 11,3 → 9,1 | 74 → 80 % | 2,1 → 2,5 | 0,6 → 0,7 | 2,0 → 3,9 |
+| Classic, vaikea | 1,5 → 2,3 | 10,7 → 7,4 | 75 → 98 % | 2,3 → 3,0 | 0,6 → 0,7 | 2,9 → 8,6 |
+| Saaristo, helppo | 1,4 → 1,9 | 12,4 → 11,8 | 77 → 81 % | 1,9 → 2,1 | 0,8 → 1,3 | 1,2 → 3,2 |
+| Saaristo, tavallinen | 1,7 → 2,2 | 10,8 → 10,7 | 86 → 81 % | 2,1 → 2,3 | 0,7 → 0,7 | 2,3 → 5,4 |
+| Saaristo, vaikea | 2,3 → 3,1 | 9,5 → 8,6 | 88 → 88 % | 2,0 → 2,6 | 0,8 → 0,5 | 3,6 → 12,9 |
+
+- **Vaikeustasojen ero kasvoi:** vaikea voittaa tavallisen Classicissa 77 % (33–10–5; ennen 64 %, 29–16–3) ja Saaristossa 84 % (16–3–5; ennen 65 %, 13–7–4). Tavoite ≥ 75 % täyttyy nyt ensimmäistä kertaa kummallakin kartalla.
+- **Tavallinen voittaa helpon** Classicissa 89 % (41–5–2; ennen 94 %, 45–3–0) ja Saaristossa 96 % (23–1–0; ennen 100 %). Helppo on hieman sitkeämpi, koska se laajentuu aiemmin; tavoite ≥ 75 % täyttyy. Kokeiltiin myös helpon laajentumista 8. minuutista 6 minuutin välein: tavallinen voitti helpon 96 % (45–2–1), mutta helpon Classic-laajennusten määrä ei kasvanut (1,4), joten valittiin 7 / 5 min.
+- **Faction-tasapaino:** Brute voittaa Classicissa 53 % (31–28–13; ennen 51 %) ja Saaristossa 59 % (13–9–14; ennen 62 %).
+- **Tiedossa oleva haitta:** tasaväkiset helpot ja tavalliset jäävät Saaristossa useammin tasan (helppo 7/12, tavallinen 5/12; ennen 3 ja 2), koska kumpikin pitää saarensa torneilla. 12–45 min ikkunassa ratkesi Brute – Noble -otteluista Saaristossa 61 % (ennen 80 %). Classicissa ikkuna parani (77 %, ennen 76 %).
+- **Korjattu kesken mittausten:** ensimmäinen versio rakensi laajennuksen tornin jopa 11 ruudun päähän, jolloin 9 ruudun laskenta ei nähnyt sitä ja torneja tuli liikaa (vaikealla Saaristossa enimmillään 14). Nyt torni on enintään 7 ruudun päässä päärakennuksesta.
+- **Ajattelu** 0,04–0,48 ms askelta kohti (tavoite < 1 ms täyttyy; kone oli mittauksen aikana muiden ajojen kuormittama, joten luvut ovat ylärajoja).
+- **Päivitetyt testit:** `tests/ai-naval.test.ts` tarkistaa uudet saarimäärät (helppo 1–2, tavallinen 3–4). `tests/ai-air.test.ts` käyttää maihinlaskuotteluna siementä `mitta5` Noble ensimmäisenä (`mitta0`:ssa maihinlaskua ei enää tule 24 minuutissa; vaikea Brute laskee maihin, ja ottelu ratkeaa 15. minuutilla). `tests/ai.test.ts`:n väärennetyn alun ottelu `valhe1` (ennen ratkesi 39. minuutilla) jää nyt tasan, joten tilalla on `valhe6` (ratkeaa ennen 34,9 ja nyt 22,0 minuutissa). Kymmenellä muulla väärennetyn alun siemenellä (tavallinen – tavallinen, raja 40 min) ratkesi ennen 7 ja nyt 6: tasaväkisessä loppupelissä kaikki kartan kulta voi olla kaivettu, ja voittajan on vaikea löytää yksin pakoilevaa kuningasta.
+- Testit: `tests/ai-expand.test.ts` (paikan valinta, laajennuksen torni ja puolustus, sekä ottelut: vaikea 4 päärakennusta 14 minuutissa Classicissa ja 5 Saaristossa 17 minuutissa, tavalliset ja helpot laajentuvat ennen 13. ja 11. minuuttia; jokainen ottelutesti epäonnistuu ennen muutosta).
