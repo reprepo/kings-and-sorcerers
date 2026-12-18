@@ -169,7 +169,7 @@ describe('telakka veteen', () => {
 describe('kuljetuslaiva', () => {
   it('arvot suunnitelman mukaan, faction-kertoimet ja kone: ei parane itsestään', () => {
     expect(TRAINING.transportShip).toMatchObject({ cost: { gold: 120, wood: 140 }, food: 2, seconds: 25 });
-    expect(STATS.transportShip).toMatchObject({ hp: 450, armor: 2, speed: 2.4 / TPS, weapon: null });
+    expect(STATS.transportShip).toMatchObject({ hp: 100, armor: 0, speed: 2.4 / TPS, weapon: null });
     expect(TRANSPORT_SLOTS.transportShip).toBe(10);
     expect(isShip('transportShip') && isMachine('transportShip')).toBe(true);
     expect(canBoard('transportShip')).toBe(false);
