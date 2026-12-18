@@ -3,7 +3,8 @@
 import { tr } from '../i18n';
 import { isShip } from '../sim/data';
 import { SHIP_REACH } from '../sim/transport';
-import { T, type Vec } from '../sim/types';
+import { T, type UnitKind, type Vec } from '../sim/types';
+import { canHit, canHitBuildings, isArmed, targetLayer } from './logic';
 
 /** Ruudun maasto pelaajan tietojen mukaan (T.UNKNOWN = ei tiedetä). */
 export type KnownAt = (x: number, y: number) => number;
@@ -61,4 +62,43 @@ export function nearestSea(known: KnownAt, p: Vec, reach = 6): Vec | null {
     if (q < d && q <= reach) { d = q; best = { x: x + 0.5, y: y + 0.5 }; }
   }
   return best;
+}
+
+// ---- Miksi laiva ei ammu ----
+
+/** Kohde hiiren alla: vihollisjoukko (rowing = soutaa veneessä) tai rakennus. */
+export interface HitTarget { unit?: UnitKind; rowing?: boolean; building?: boolean }
+
+/**
+ * Kursorin selitys, kun yksikään valituista aseistetuista ei osu kohteeseen. null = joku osuu, tai valituissa ei ole aseistettuja.
+ * Säännöt ovat samat kuin simulaatiossa: laivoihin eivät osu lähitaistelijat eivätkä hävittäjät, maalle ampuu laivoista vain
+ * taistelulaiva, ja lentäviin osuvat vain jousimiehet, velhot, hävittäjät ja ilmatorjuntalaiva.
+ */
+export function cannotHitReason(kinds: readonly UnitKind[], target: HitTarget): string | null {
+  const armed = kinds.filter(isArmed);
+  if (!armed.length) return null;
+  const ships = armed.every(isShip), fighters = armed.every((k) => k === 'fighter');
+  if (target.building) {
+    if (armed.some(canHitBuildings)) return null;
+    if (ships) return tr('Only the battleship can fire at buildings from the sea', 'Laivoista vain taistelulaiva ampuu rakennuksiin');
+    if (fighters) return tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin');
+    return tr('These units cannot hit buildings', 'Nämä joukot eivät osu rakennuksiin');
+  }
+  if (!target.unit || armed.some((k) => canHit(k, target.unit!, target.rowing))) return null;
+  const layer = targetLayer(target.unit, target.rowing);
+  if (layer === 'air') {
+    return ships
+      ? tr('Of ships, only the anti-air ship hits flying units', 'Laivoista vain ilmatorjuntalaiva osuu lentäviin')
+      : tr('Only archers, sorcerers, fighters and anti-air ships can hit flying units', 'Vain jousimiehet, velhot, hävittäjät ja ilmatorjuntalaivat osuvat lentäviin');
+  }
+  if (layer === 'sea') {
+    return fighters
+      ? tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin')
+      : tr('Melee units and fighters cannot hit ships: use archers, catapults, sorcerers, bombers or warships', 'Lähitaistelijat ja hävittäjät eivät osu laivoihin: käytä jousimiehiä, katapultteja, velhoja, pommittajia tai sotalaivoja');
+  }
+  if (ships) return armed.includes('fireShip') && armed.every((k) => k === 'fireShip')
+    ? tr('Fire ships attack only ships', 'Tulilaiva hyökkää vain laivoihin')
+    : tr('Only the battleship can fire at land', 'Laivoista vain taistelulaiva ampuu maalle');
+  if (fighters) return tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin');
+  return tr('These units cannot hit this target', 'Nämä joukot eivät osu tähän kohteeseen');
 }

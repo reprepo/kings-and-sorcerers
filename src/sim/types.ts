@@ -237,6 +237,7 @@ export interface AllyView {
   hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
   rowing?: true;          // lähetti tai scout soutaa vedessä
   submerged?: true;       // liittolaisen sukellusvene on sukelluksissa (vihollinen ei näe sitä)
+  king?: true;            // liittolaisen kuningas on tämän kuljetuksen kyydissä (näytetään viirinä)
 }
 /** Liittolaisen rakennus (näkyy aina liittolaiselle). */
 export interface AllyBuildingView {

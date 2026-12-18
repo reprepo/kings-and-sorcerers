@@ -1,6 +1,7 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
-import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from '../sim/data';
+import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier, isShip } from '../sim/data';
+import { STATS } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
 import type { BuildingKind, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
@@ -8,13 +9,20 @@ import { canStart, isBuilder, type Resource } from './economy';
 // ---- Yksikkölajit ----
 const SOLDIERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'mole']);
 export const isSoldier = (k: UnitKind): boolean => SOLDIERS.has(k);
-/** Kuningas ja minikomentajat: joukot heidän lähellään tottelevat heti. */
-export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander';
-/** Velho taistelee, mutta ei ole sotilas: "kaikki sotilaat" ja asepäivitykset eivät koske sitä. */
-export const isArmed = (k: UnitKind): boolean => isSoldier(k) || isLeader(k) || k === 'sorcerer';
-/** Lentävään osuvat joukoista vain jousimiehet, velhot ja hävittäjät. Hävittäjä ei osu muihin. */
-export const canHit = (k: UnitKind, target: UnitKind): boolean =>
-  isArmed(k) && (AIRCRAFT.has(target) ? k === 'archer' || k === 'sorcerer' || k === 'fighter' : k !== 'fighter');
+/** Kuningas, minikomentajat ja lippulaiva: joukot niiden lähellä tottelevat heti, ja lähetit lähtevät niiden luota. */
+export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander' || k === 'flagship';
+/** Aseistetut: sotilaat, komentajat, velho ja sotalaivat. Velho ja sotalaivat eivät ole sotilaita: "kaikki sotilaat" ja asepäivitykset eivät koske niitä. */
+export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
+/** Missä kohde on aseiden kannalta: lentävä, merellä (laiva tai soutaja) vai maassa. */
+export const targetLayer = (target: UnitKind, rowing = false): 'air' | 'sea' | 'ground' => (AIRCRAFT.has(target) ? 'air' : isShip(target) || rowing ? 'sea' : 'ground');
+/** Osuuko joukko kohteeseen: sama sääntö kuin simulaatiossa (ase osuu vain omiin kerroksiinsa). Lentävään osuvat jousimiehet,
+ *  velhot, hävittäjät ja ilmatorjuntalaiva; laivoihin eivät lähitaistelijat eivätkä hävittäjät; maalle laivoista vain taistelulaiva. */
+export const canHit = (k: UnitKind, target: UnitKind, rowing = false): boolean => {
+  const w = STATS[k].weapon;
+  return w !== null && w.hits.includes(targetLayer(target, rowing));
+};
+/** Osuuko joukko rakennuksiin. Hävittäjä, ilmatorjunta ja muut laivat kuin taistelulaiva eivät osu. */
+export const canHitBuildings = (k: UnitKind): boolean => (STATS[k].weapon?.building ?? 0) > 0;
 /** Aluevahinkoa ampuvat yksiköt voivat ampua suoraan maapisteeseen (a-komento). */
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
 /** Maahan ampuvien valittujen suurin räjähdyssäde, tai null, jos mukana on tavallisia taistelujoukkoja tai ei ketään aseellista. */

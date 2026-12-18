@@ -16,7 +16,7 @@ import {
   type UnitKind,
   type Vec,
 } from '../sim/types';
-import { seaBand, seaDepth, type SeaBand } from '../render/sea';
+import { leadMask, seaBand, seaDepth, type SeaBand } from '../render/sea';
 import { h, setAttr } from './dom';
 
 export type MinimapPingTone = 'move' | 'attack' | 'build' | 'gather' | 'follow';
@@ -185,7 +185,11 @@ const BEACH_RGB: Record<Season, Rgb> = {
  * Saariston ruudun väri pikkukartalla: vesi vaalenee rannan lähellä ja tummuu avomerellä (depth = etäisyys maahan
  * ruutuina), ja veden vieressä oleva ruoho on hiekkarantaa elävällä kartalla. Muut ruudut kuten terrainColor.
  */
-export function seaTerrainColor(tile: number, mode: 'ink' | 'live', season: Season, depth: number, shore: boolean, mud = false): [number, number, number] {
+/** Railo talven jääreunuksessa: tumma avovesi erottuu valkoisesta jäästä. */
+export const LEAD_RGB: Record<'ink' | 'live', Rgb> = { ink: [96, 112, 116], live: [30, 62, 92] };
+
+export function seaTerrainColor(tile: number, mode: 'ink' | 'live', season: Season, depth: number, shore: boolean, mud = false, lead = false): [number, number, number] {
+  if (tile === T.WATER && lead) { const c = LEAD_RGB[mode]; return [c[0], c[1], c[2]]; }
   if (tile === T.WATER) {
     const base = terrainColorRef(tile, mode, season), [mul, add] = SEA_SHADE[mode][seaBand(depth)];
     return [Math.min(255, Math.round(base[0] * mul + add[0])), Math.min(255, Math.round(base[1] * mul + add[1])), Math.min(255, Math.round(base[2] * mul + add[2]))];
@@ -765,9 +769,10 @@ export class Minimap {
     const data = cache.img.data;
     const total = mapSize * mapSize;
     const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
+    const leads = depth ? leadMask(terrain, mapSize, depth) : null;
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
-      const c = depth && tile === T.WATER ? seaTerrainColor(tile, 'ink', 'summer', depth[i]!, false) : terrainColorRef(tile, 'ink');
+      const c = depth && tile === T.WATER ? seaTerrainColor(tile, 'ink', 'summer', depth[i]!, false, false, leads![i] === 1) : terrainColorRef(tile, 'ink');
       const o = i * 4;
       data[o] = c[0];
       data[o + 1] = c[1];
@@ -815,12 +820,13 @@ export class Minimap {
     const data = cache.img.data;
     const total = mapSize * mapSize;
     const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
+    const leads = depth ? leadMask(terrain, mapSize, depth) : null;
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
       const o = i * 4;
       if (depth && (tile === T.WATER || tile === T.GRASS || tile === T.ICE)) {
         const mud = mudMask !== null && mudMask[i] !== 0;
-        const c = seaTerrainColor(tile, 'live', season, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud);
+        const c = seaTerrainColor(tile, 'live', season, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud, leads![i] === 1);
         data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
         continue;
       }

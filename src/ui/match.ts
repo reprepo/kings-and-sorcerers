@@ -22,12 +22,12 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { LetterMode } from './letter-mode';
 import {
-  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, canHit, clampToMap, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight,
+  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight,
   nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet, selectableIds, STANCES,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { canForge, castGuide, SPELL_ORDER, type SpellTarget, thrallHelp } from './magic';
-import { allShips, boardWarning, nearestSea, unloadSpot, unloadWarning, type KnownAt } from './sea';
+import { allShips, boardWarning, cannotHitReason, nearestSea, unloadSpot, unloadWarning, type KnownAt } from './sea';
 import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
 import { isLitAt, Minimap } from './minimap';
@@ -791,7 +791,11 @@ export class Match {
     this.cancelAreaDrag();
     this.building = null;
     this.mine = null;
-    if (this.ready && changed && ids.size > 0) this.audio.play('selectUnit');
+    if (this.ready && changed && ids.size > 0) {
+      this.audio.play('selectUnit');
+      // Lippulaivan valinta: torvi ja laivakello (moottori rajoittaa toistoa).
+      if (this.view?.own.some((u) => ids.has(u.id) && u.kind === 'flagship')) this.audio.play('flagshipHorn', { gain: 0.55 });
+    }
     this.refresh();
   }
   private selectBuilding(b: BuildingView): void {
@@ -1835,18 +1839,18 @@ export class Match {
   }
 
   /** Näkyvät viholliset ja kartan vihollismerkinnät ruudulla. */
-  private foes(): { id: number; kind: UnitKind; at: Vec; sx: number; sy: number; tall: number }[] {
+  private foes(): { id: number; kind: UnitKind; at: Vec; sx: number; sy: number; tall: number; rowing: boolean }[] {
     const a = this.acc;
     const visible = new Set([...this.view.enemies, ...this.view.own].map((e) => e.id)); // hallittu ei ole enää merkintä
     return [
-      ...this.view.enemies.map((e) => ({ id: e.id, kind: e.kind, faction: e.faction, mark: false, at: { x: e.x, y: e.y }, show: { x: e.px + (e.x - e.px) * a, y: e.py + (e.y - e.py) * a } })),
-      ...[...this.view.chart.marks.values()].filter((m) => !visible.has(m.id)).map((m) => ({ id: m.id, kind: m.kind, faction: m.faction, mark: true, at: { x: m.x, y: m.y }, show: { x: m.x, y: m.y } })),
-    ].map((f) => { const p = this.renderer.tileToScreen(f.show); return { id: f.id, kind: f.kind, at: f.at, ...this.bodyAt(f.kind, f.faction ?? this.view.enemyFaction, p, f.mark) }; });
+      ...this.view.enemies.map((e) => ({ id: e.id, kind: e.kind, faction: e.faction, mark: false, rowing: !!e.rowing, at: { x: e.x, y: e.y }, show: { x: e.px + (e.x - e.px) * a, y: e.py + (e.y - e.py) * a } })),
+      ...[...this.view.chart.marks.values()].filter((m) => !visible.has(m.id)).map((m) => ({ id: m.id, kind: m.kind, faction: m.faction, mark: true, rowing: false, at: { x: m.x, y: m.y }, show: { x: m.x, y: m.y } })),
+    ].map((f) => { const p = this.renderer.tileToScreen(f.show); return { id: f.id, kind: f.kind, at: f.at, rowing: f.rowing, ...this.bodyAt(f.kind, f.faction ?? this.view.enemyFaction, p, f.mark) }; });
   }
   /** Vihollinen tai vihollismerkintä hiiren kohdalla. */
   private foeAt(sx: number, sy: number): Foe | null {
     const hit = pickNearest(this.foes(), sx, sy, this.pickRadius());
-    if (hit) return { id: hit.id, at: hit.at, unit: hit.kind };
+    if (hit) return { id: hit.id, at: hit.at, unit: hit.kind, ...(hit.rowing ? { rowing: true } : {}) };
     const b = enemyBuildingAt(this.view, this.renderer.screenToTile(sx, sy));
     return b && { id: b.id, at: b.at, building: b.kind };
   }
@@ -2458,14 +2462,8 @@ export class Match {
         }
       }
       if (foe?.building) lines.push({ text: `${tr('Enemy', 'Vihollisen')} ${buildingInline(foe.building)}`, cls: 'attack' });
-      else if (foe?.unit && armed && !units.some((u) => canHit(u.kind, foe.unit!))) {
-        lines.push({
-          text: AIRCRAFT.has(foe.unit)
-            ? tr('Only archers, sorcerers and fighters can hit flying units', 'Vain jousimiehet, velhot ja hävittäjät osuvat lentävään')
-            : tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin'),
-          cls: 'attack',
-        });
-      }
+      const why = foe && armed ? cannotHitReason(units.map((u) => u.kind), { unit: foe.unit, rowing: foe.rowing, building: !!foe.building }) : null;
+      if (why) lines.push({ text: why, cls: 'attack' });
       if (this.unreachable) lines.push({ text: tr('Cannot reach here according to your map', 'Kartan mukaan tänne ei pääse'), cls: '' });
       const n = this.collected.length;
       if (n) {
@@ -2492,7 +2490,7 @@ const localEnd = (result: 'won' | 'lost'): EndText => (result === 'won'
   : { title: tr('Defeat', 'Tappio'), tone: 'tappio', reason: tr('Your king is dead.', 'Kuninkaasi on kuollut.') });
 
 /** Vihollinen hiiren kohdalla: joukko tai rakennus. */
-interface Foe { id: number; at: Vec; unit?: UnitKind; building?: BuildingKind }
+interface Foe { id: number; at: Vec; unit?: UnitKind; rowing?: boolean; building?: BuildingKind }
 /** Oma tai liittolaisen yksikkö hiiren kohdalla seurattavaksi. */
 interface Friend { id: number; kind: UnitKind; ally: boolean; at: Vec }
 

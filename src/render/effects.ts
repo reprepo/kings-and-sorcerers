@@ -1,7 +1,7 @@
 // Ammukset, osumat ja räjähdykset. Kaikki piirretään joka kuvassa leimoina: mitään ei jää siivottavaksi.
 import { Container } from 'pixi.js';
-import type { HitView, ShotView, Vec } from '../sim/types';
-import { BLASTS, FIREBALLS, type Art, type ArtName } from './art';
+import type { HitView, ShotView, UnitKind, Vec } from '../sim/types';
+import { BLASTS, FIREBALLS, SPLASHES, WRECKS, type Art, type ArtName } from './art';
 import { hash } from './pen';
 import { Stamps } from './stamps';
 
@@ -11,7 +11,13 @@ const SCORCH_MS = 9000, MAX = 220;
 const FLIGHT = {
   arrow: { speed: 17, arc: 0.2, top: 1.3 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, bolt: { speed: 20, arc: 0, top: 0 }, heal: { speed: 24, arc: 0.12, top: 0.55 },
   gun: { speed: 36, arc: 0, top: 0 }, rocket: { speed: 14, arc: 0.14, top: 0.9 },
+  shell: { speed: 24, arc: 0.06, top: 0.45 }, // laivan tykinkuula, joka osuu heti simulaatiossa
 } as const;
+/** Laivat, joiden tykit osuvat heti (ei lentävää ammusta simulaatiossa). Lippulaiva ampuu kaksi kuulaa kerralla. */
+const SHIP_GUNS: Partial<Record<UnitKind, { balls: number; size: number }>> = {
+  fighterShip: { balls: 1, size: 0.75 }, antiAirShip: { balls: 1, size: 0.7 }, flagship: { balls: 2, size: 0.9 },
+};
+const SPLASH_MS = 900, WRECK_MS = 5200, FLAK_MS = 700, DIVE_MS = 900;
 const LAST_LEG_MS = 50; // osuva ammus lentää viimeisen askeleensa loppuun tässä ajassa
 const FLASH_MS = 420, HEAL_MS = 680, ZAP_MS = 240, FLARE_MS = 190, GUN_FLASH_MS = 70, POP_MS = 230, BURST_MS = 1350, PINK = 0xd9b0ff, EMBER = 0xffc65c, EMERALD = 0x4ee68a, AZURE = 0x4aa8ff, ICE = 0xbfe6ff, HEAL_GOLD = 0xfff0a0;
 
@@ -23,7 +29,9 @@ interface Burst { at: Vec; born: number; r: number; seed: number }
 interface LastLeg { kind: ShotView['kind']; from: Vec; to: Vec; z: number; born: number; seed: number }
 /** seen = paikka, jossa ammus tuli näkyviin (vana ei ulotu sen taakse), shift = kuvan lähtöpaikka simulaation lähtöpaikkaan nähden. */
 interface Flight { seen: Vec; shift: Vec | null; seed: number }
-interface Boom { at: Vec; born: number; ms: number; splash: number; fire: number; seed: number; air: boolean }
+interface Boom { at: Vec; born: number; ms: number; splash: number; fire: number; seed: number; air: boolean; wet: boolean; big?: boolean }
+/** Vesipatsas: size = korkeus suhteessa tavalliseen, foam = vaahtorengas leviää. */
+interface Spray { at: Vec; born: number; size: number; seed: number }
 
 export class Effects {
   readonly under = new Container(); // palojäljet maassa
@@ -36,7 +44,7 @@ export class Effects {
   private flights = new Map<number, Flight>();
   private alpha = 1;
   private booms: Boom[] = [];
-  private flashes: { at: Vec; angle: number; born: number }[] = [];
+  private flashes: { at: Vec; angle: number; born: number; size?: number }[] = [];
   private flares: { at: Vec; angle: number; born: number; seed: number }[] = []; // tulipallon laukaisuleimahdus
   private glints: { at: Vec; born: number; seed: number }[] = []; // loitsun välähdykset
   private zaps: { at: Vec; born: number; seed: number }[] = [];   // energiaiskun osumat
@@ -44,14 +52,23 @@ export class Effects {
   private guns: { at: Vec; angle: number; born: number }[] = [];  // hävittäjän suuliekit
   private pops: { at: Vec; born: number; seed: number }[] = [];   // luotien osumat
   private bursts: Burst[] = [];                                    // ilotulitteet
+  private sprays: Spray[] = [];                                    // vesipatsaat
+  private wrecks: { at: Vec; born: number; seed: number }[] = [];  // palavat hylynkappaleet tulilaivan räjähdyksen jälkeen
+  private flak: { at: Vec; born: number; seed: number }[] = [];    // ilmatorjunnan tuprahdukset
+  private dives: { at: Vec; born: number; up: boolean; seed: number }[] = []; // sukellusveneen sukellus ja pintaan nousu
   private seed = 0;
+  /** Onko kohta avovettä. Asetetaan joka kuvassa (units.ts). */
+  wet: (x: number, y: number) => boolean = () => false;
 
   constructor(art: Art) { this.low = new Stamps(art, this.under); this.high = new Stamps(art, this.over); }
-  reset(): void { this.shots = []; this.legs = []; this.flying = []; this.flights.clear(); this.booms = []; this.flashes = []; this.flares = []; this.glints = []; this.zaps = []; this.heals = []; this.guns = []; this.pops = []; this.bursts = []; }
+  reset(): void { this.shots = []; this.legs = []; this.flying = []; this.flights.clear(); this.booms = []; this.flashes = []; this.flares = []; this.glints = []; this.zaps = []; this.heals = []; this.guns = []; this.pops = []; this.bursts = []; this.sprays = []; this.wrecks = []; this.flak = []; this.dives = []; }
 
-  /** Lisää osuman. lift ja aim ovat lähtö- ja osumakohdan korkeudet maasta. Palauttaa hetken, jolloin isku osuu. */
-  add(h: HitView, from: Vec, aim: number, now: number): number {
+  /** Lisää osuman. lift ja aim ovat lähtö- ja osumakohdan korkeudet maasta. shooter = ampujan laji, jos se tiedetään (laivan tykki).
+   *  Palauttaa hetken, jolloin isku osuu. */
+  add(h: HitView, from: Vec, aim: number, now: number, shooter?: UnitKind): number {
     const to = { x: h.to.x, y: h.to.y - aim }, rise = h.kind === 'bomb' && h.z === undefined; // pintaan nouseva M.O.L.E räjäyttää maan heti
+    const gun = h.kind === 'cannon' && h.z === undefined && shooter ? SHIP_GUNS[shooter] : undefined;
+    if (gun) return this.broadside(h, from, to, aim > 1, gun, now);
     let land = now + (rise ? 0 : 90);
     if (h.z !== undefined) {
       land = now + LAST_LEG_MS;
@@ -73,14 +90,52 @@ export class Effects {
     if (h.kind === 'heal') { if (this.heals.length < MAX) this.heals.push({ at: to, born: land, seed: this.seed++ }); return land; }
     const dx = to.x - from.x, l = Math.hypot(dx, to.y - from.y) || 1;
     if (this.booms.length > MAX) this.booms.shift();
+    const wet = h.splash > 0 && aim <= 1 && this.wet(h.to.x, h.to.y);
+    // Tulilaiva räjähtää paikallaan (from = to) merellä: iso tulipatsas, höyry ja palavia hylynkappaleita.
+    const big = h.kind === 'fireball' && wet && h.from.x === h.to.x && h.from.y === h.to.y;
     this.booms.push({
-      at: h.splash > 0 ? { x: h.to.x, y: h.to.y } : { x: to.x - (dx / l) * 0.22, y: to.y }, born: land, ms: h.splash > 0 ? SCORCH_MS : 210,
-      splash: h.splash, fire: rise ? 0.4 : h.kind === 'fireball' ? 2 : h.kind === 'cannon' || h.kind === 'bomb' ? 1 : h.kind === 'stone' ? 0.55 : 0, seed: this.seed++, air: aim > 1,
+      at: h.splash > 0 ? { x: h.to.x, y: h.to.y } : { x: to.x - (dx / l) * 0.22, y: to.y }, born: land, ms: h.splash > 0 ? (wet ? (big ? WRECK_MS : 1400) : SCORCH_MS) : 210,
+      splash: h.splash, fire: rise ? 0.4 : h.kind === 'fireball' ? 2 : h.kind === 'cannon' || h.kind === 'bomb' ? 1 : h.kind === 'stone' ? 0.55 : 0, seed: this.seed++, air: aim > 1, wet, big,
     });
+    if (wet) this.spray(h.to, land, Math.max(0.8, h.splash * (big ? 1.25 : 0.9)));
+    if (big) for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + hash(this.seed, i) * 0.8, d = h.splash * (0.35 + 0.5 * hash(this.seed, i + 7));
+      const at = { x: h.to.x + Math.cos(a) * d, y: h.to.y + Math.sin(a) * d * 0.66 };
+      if (this.wet(at.x, at.y) && this.wrecks.length < MAX) this.wrecks.push({ at, born: land + 120 + i * 40, seed: this.seed++ });
+    }
     return land;
   }
+
+  /** Laivan tykit (osuvat heti simulaatiossa): suuliekki ja savu laidalla, kuula lentää, ja perillä osuma, vesipatsas tai ilmassa
+   *  ilmatorjunnan tuprahdus. Lippulaiva ampuu kaksi kuulaa, joista toinen nostaa vesipatsaan laivan viereen. */
+  private broadside(h: HitView, from: Vec, to: Vec, air: boolean, gun: { balls: number; size: number }, now: number): number {
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    let first = now;
+    for (let i = 0; i < gun.balls; i++) {
+      const born = now + i * 90, len = Math.hypot(to.x - from.x, to.y - from.y), ms = Math.max(90, Math.min(320, (len / FLIGHT.shell.speed) * 1000));
+      const off = i ? { x: (hash(this.seed, 3) - 0.5) * 0.9, y: 0.35 + hash(this.seed, 4) * 0.3 } : { x: 0, y: 0 };
+      const end = { x: to.x + off.x, y: to.y + off.y };
+      if (this.flashes.length < MAX) this.flashes.push({ at: from, angle, born, size: gun.size });
+      if (this.shots.length < MAX) this.shots.push({ kind: 'shell', from, to: end, born, ms, seed: this.seed++ });
+      const land = born + ms;
+      if (i === 0) first = land;
+      if (air) { if (this.flak.length < MAX) this.flak.push({ at: end, born: land, seed: this.seed++ }); continue; }
+      if (i === 0) {
+        this.booms.push({ at: { x: to.x, y: to.y }, born: land, ms: 210, splash: 0, fire: 1, seed: this.seed++, air: false, wet: false });
+        // Osuman viereen nousee pieni roiske: kuula osuu laivan kylkeen vesirajassa.
+        const side = { x: h.to.x + (hash(this.seed, 5) - 0.5) * 0.6, y: h.to.y + 0.3 };
+        if (this.wet(side.x, side.y)) this.spray(side, land + 40, 0.4 * gun.size);
+      } else if (this.wet(h.to.x + off.x, h.to.y + off.y)) this.spray({ x: h.to.x + off.x, y: h.to.y + off.y }, land, 0.6);
+    }
+    return first;
+  }
+
+  private spray(at: Vec, born: number, size: number): void { if (this.sprays.length < MAX) this.sprays.push({ at: { x: at.x, y: at.y }, born, size, seed: this.seed++ }); }
+
+  /** Sukellusvene sukeltaa (up = false) tai nousee pintaan: kuplia, vaahtoa ja pieni loiskahdus. */
+  dive(at: Vec, up: boolean, now: number): void { if (this.dives.length < MAX) this.dives.push({ at, born: now, up, seed: this.seed++ }); }
   /** Maa pöllähtää: M.O.L.E kaivautuu tai nousee. */
-  burst(at: Vec, size: number, now: number): void { this.booms.push({ at, born: now, ms: 900, splash: size, fire: 0, seed: this.seed++, air: false }); }
+  burst(at: Vec, size: number, now: number): void { this.booms.push({ at, born: now, ms: 900, splash: size, fire: 0, seed: this.seed++, air: false, wet: false }); }
 
   frame(now: number, inView: (x: number, y: number) => boolean): void {
     const { low, high } = this;
@@ -91,9 +146,10 @@ export class Effects {
     this.flares = this.flares.filter((f) => now < f.born + FLARE_MS);
     for (const b of this.booms) if (now >= b.born && inView(b.at.x, b.at.y)) { if (b.splash > 0) this.blast(b, now); else { const t = (now - b.born) / b.ms; high.put('impact', b.at.x, b.at.y, 0.45 + 0.75 * t, 1 - t * t, hash(b.seed, 3) * 6); } }
     for (const f of this.flashes) {
-      const t = (now - f.born) / 520, co = Math.cos(f.angle), si = Math.sin(f.angle);
-      if (t < 0.2) high.put('muzzle', f.at.x, f.at.y, 0.75 + t * 2, 1 - t, f.angle);
-      for (let i = 0; i < 4; i++) high.put('dust', f.at.x + co * (0.3 + i * 0.28) * (0.5 + t), f.at.y + si * (0.3 + i * 0.28) * (0.5 + t) - 0.35 * t, 0.45 + 0.7 * t, 0.85 * (1 - t), i + t);
+      const t = (now - f.born) / 520, co = Math.cos(f.angle), si = Math.sin(f.angle), k = f.size ?? 1;
+      if (t < 0) continue;
+      if (t < 0.2) high.put('muzzle', f.at.x, f.at.y, (0.75 + t * 2) * k, 1 - t, f.angle);
+      for (let i = 0; i < 4; i++) high.put(f.size ? 'smoke' : 'dust', f.at.x + co * (0.3 + i * 0.28) * (0.5 + t) * k, f.at.y + si * (0.3 + i * 0.28) * (0.5 + t) * k - 0.35 * t, (0.45 + 0.7 * t) * k, 0.85 * (1 - t), i + t);
     }
     for (const f of this.flares) if (inView(f.at.x, f.at.y)) {
       const t = (now - f.born) / FLARE_MS;
@@ -126,7 +182,62 @@ export class Effects {
     for (const g of this.pops) if (now >= g.born && inView(g.at.x, g.at.y)) this.pop(g.at, (now - g.born) / POP_MS, g.seed);
     this.bursts = this.bursts.filter((b) => now < b.born + BURST_MS);
     for (const b of this.bursts) if (now >= b.born && inView(b.at.x, b.at.y)) this.firework(b, now);
+    this.sprays = this.sprays.filter((g) => now < g.born + SPLASH_MS);
+    for (const g of this.sprays) if (now >= g.born && inView(g.at.x, g.at.y)) this.water(g, (now - g.born) / SPLASH_MS);
+    this.wrecks = this.wrecks.filter((g) => now < g.born + WRECK_MS);
+    for (const g of this.wrecks) if (now >= g.born && inView(g.at.x, g.at.y)) this.wreck(g.at, (now - g.born) / WRECK_MS, g.seed, now);
+    this.flak = this.flak.filter((g) => now < g.born + FLAK_MS);
+    for (const g of this.flak) if (now >= g.born && inView(g.at.x, g.at.y)) this.puff(g.at, (now - g.born) / FLAK_MS, g.seed);
+    this.dives = this.dives.filter((g) => now < g.born + DIVE_MS);
+    for (const g of this.dives) if (now >= g.born && inView(g.at.x, g.at.y)) this.bubbles(g.at, (now - g.born) / DIVE_MS, g.up, g.seed);
     low.end(); high.end();
+  }
+
+  /** Vesipatsas nousee ja romahtaa, ja vaahtorengas leviää. */
+  private water(g: Spray, t: number): void {
+    const rise = t < 0.35 ? Math.sqrt(t / 0.35) : 1 - ((t - 0.35) / 0.65) ** 1.4, k = g.size;
+    this.low.put('foam', g.at.x, g.at.y, k * (0.6 + 1.1 * Math.sqrt(t)), 0.85 * (1 - t), 0);
+    if (rise > 0.02) this.high.put(`splash.${g.seed % SPLASHES}`, g.at.x, g.at.y + 0.05, k * (0.75 + 0.15 * t), Math.min(1, rise * 1.4) * (1 - t * 0.6), (hash(g.seed, 2) - 0.5) * 0.15, 0xffffff, 'normal', hash(g.seed, 3) < 0.5);
+    // Putoavat pisarat
+    if (t > 0.3) for (let i = 0; i < 4; i++) {
+      const a = (hash(g.seed, i + 10) - 0.5) * 2.4, d = k * (0.3 + 0.5 * t);
+      this.high.put('spark', g.at.x + Math.sin(a) * d, g.at.y - k * 1.1 * (1 - t) + 0.6 * t * t, 0.35 * k, 0.8 * (1 - t), a, 0xe4f6ff);
+    }
+  }
+
+  /** Tulilaivan jälkeen kelluva palava hylynkappale: liekki hiipuu, savu nousee ja kappale painuu veteen. */
+  private wreck(at: Vec, t: number, seed: number, now: number): void {
+    const bob = Math.sin(now / 420 + seed) * 0.03, sink = t > 0.75 ? (t - 0.75) / 0.25 : 0;
+    this.low.put('foam', at.x, at.y + 0.05, 0.55, 0.45 * (1 - t), 0);
+    this.high.put(`wreck.${seed % WRECKS}`, at.x, at.y + bob + sink * 0.25, 0.75, 1 - sink, (hash(seed, 1) - 0.5) * 0.4, 0xffffff, 'normal', hash(seed, 2) < 0.5);
+    if (t < 0.8) {
+      this.high.put('glow.white', at.x, at.y - 0.2, 0.9, 0.45 * (1 - t / 0.8), 0, 0xff8a24, 'add');
+      for (let i = 0; i < 2; i++) {
+        const q = ((now / 1300 + i * 0.5 + hash(seed, 4)) % 1);
+        this.high.put('smoke', at.x + (hash(seed, i + 5) - 0.5) * 0.3 + q * 0.25, at.y - 0.4 - q * 1.3, 0.35 + q * 0.6, 0.5 * (1 - q) * (1 - t), i + q);
+      }
+    }
+  }
+
+  /** Ilmatorjunnan kuula räjähtää ilmassa: oranssi välähdys ja musta savutuprahdus. */
+  private puff(at: Vec, t: number, seed: number): void {
+    const st = this.high, turn = hash(seed, 1) * 6;
+    if (t < 0.3) st.put('glow.white', at.x, at.y, 0.8 + t, 0.9 * (1 - t / 0.3), 0, 0xffb347, 'add');
+    for (let i = 0; i < 5; i++) {
+      const a = turn + i * 1.26, d = 0.12 + 0.4 * Math.sqrt(t);
+      st.put('smoke', at.x + Math.cos(a) * d, at.y + Math.sin(a) * d * 0.8 + 0.15 * t, 0.35 + 0.45 * t, 0.85 * (1 - t), a, 0x3a3633);
+    }
+    for (let i = 0; i < 3; i++) { const a = turn + i * 2.1; st.put('spark', at.x + Math.cos(a) * 0.4 * t, at.y + Math.sin(a) * 0.4 * t + 0.3 * t * t, 0.4, 1 - t, a, 0xff9a2e); }
+  }
+
+  /** Sukellus: kuplia nousee ja vaahtorengas leviää. Pintaan noustessa vettä valuu ja pieni roiske. */
+  private bubbles(at: Vec, t: number, up: boolean, seed: number): void {
+    this.low.put('foam', at.x, at.y, 0.7 + 0.9 * Math.sqrt(t), 0.8 * (1 - t), 0);
+    for (let i = 0; i < 7; i++) {
+      const q = (t * 1.6 + hash(seed, i)) % 1, a = hash(seed, i + 20) * Math.PI * 2, d = 0.2 + 0.6 * hash(seed, i + 30);
+      this.high.put('spark', at.x + Math.cos(a) * d, at.y + Math.sin(a) * d * 0.5 - q * 0.25, 0.28 + 0.15 * q, (1 - q) * (1 - t), 0, 0xeaf8ff);
+    }
+    if (up && t < 0.5) this.high.put(`splash.${seed % SPLASHES}`, at.x, at.y + 0.05, 0.45 * (1 - t), 1 - t * 2);
   }
 
   /** Parannusloitsu osui: smaragdinvihreä hohto, laajeneva rengas ja ylös leijailevat parannusristit sekä tuikkeet. */
@@ -209,11 +320,17 @@ export class Effects {
   }
 
   private shot(s: Shot, now: number): void {
-    const t = Math.max(0, (now - s.born) / s.ms), st = this.high;
+    if (now < s.born) return; // lippulaivan toinen kuula lähtee hetken päästä
+    const t = (now - s.born) / s.ms, st = this.high;
     const f = FLIGHT[s.kind], arc = Math.min(f.top, Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) * f.arc);
     const at = (q: number): Vec => ({ x: s.from.x + (s.to.x - s.from.x) * q, y: s.from.y + (s.to.y - s.from.y) * q - arc * 4 * q * (1 - q) });
     const p = at(t);
     if (s.kind === 'arrow') { const n = at(t + 0.04); st.put('arrow', p.x, p.y, 1, 1, Math.atan2(n.y - p.y, n.x - p.x)); return; }
+    if (s.kind === 'shell') { // tykinkuula ja lyhyt savuvana
+      for (let i = 2; i > 0; i--) if (t - i * 0.12 > 0) { const q = at(t - i * 0.12); st.put('dust', q.x, q.y, 0.22 + i * 0.05, 0.45 - i * 0.12, i); }
+      st.put('shot.cannon', p.x, p.y, 0.7);
+      return;
+    }
     if (s.kind === 'gun') { // kaksi luotivanaa peräkkäin
       const angle = Math.atan2(s.to.y - s.from.y, s.to.x - s.from.x);
       st.put('tracer', p.x, p.y, 1, 1, angle);
@@ -318,6 +435,7 @@ export class Effects {
   /** Räjähdys, jonka koko on splash ruutua: leimahdus, kokkareet, savurengas ja palojälki. */
   private blast(b: Boom, now: number): void {
     const age = now - b.born, r = b.splash, st = this.high, { x, y } = b.at, turn = hash(b.seed, 1) * 6;
+    if (b.wet) { this.seaBlast(b, now); return; }
     if (!b.air) {
       const fade = Math.min(1, age / 120) * (b.fire ? Math.min(1, (b.ms - age) / 4000) : Math.max(0, 1 - age / 900));
       if (fade > 0) this.low.put('scorch', x, y, r * 1.05, fade * (b.fire ? 0.95 : 0.4), turn);
@@ -353,6 +471,42 @@ export class Effects {
     const f = age / 260;
     if (b.fire && f < 1) st.put(`blast.${b.seed % BLASTS}`, x, y - 0.15, r * (0.55 + 0.6 * Math.sqrt(f)) * (0.6 + 0.4 * b.fire), f < 0.4 ? 1 : 1 - (f - 0.4) / 0.6, turn);
     else if (!b.fire && f < 1) st.put('impact', x, y - 0.1, r * (0.7 + 0.9 * f), 1 - f, turn);
+  }
+
+  /** Räjähdys merellä: ei palojälkeä eikä kokkareita, vaan höyryä ja savua. Tulipallo (tulilaiva) leimahtaa isona tulipatsaana,
+   *  ja sen ympärille jää hetkeksi palava vesirengas. Vesipatsas ja vaahto piirretään erikseen (water). */
+  private seaBlast(b: Boom, now: number): void {
+    const age = now - b.born, r = b.splash, st = this.high, { x, y } = b.at, turn = hash(b.seed, 1) * 6, d = age / 1100;
+    if (d < 1) for (let i = 0; i < 6; i++) { // höyry ja savu nousevat
+      const a = turn + (i / 6) * Math.PI * 2, k = r * (0.3 + 0.6 * Math.sqrt(d));
+      st.put(b.fire >= 2 || i % 2 ? 'smoke' : 'dust', x + Math.cos(a) * k, y + Math.sin(a) * k * 0.5 - 0.9 * d * (1 + i * 0.1), (0.5 + 0.9 * d) * (0.5 + r * 0.35), 0.75 * (1 - d), a + d, b.fire >= 2 ? 0x5b4a3e : 0xe8f2f6);
+    }
+    if (b.fire < 2) {
+      const f = age / 220;
+      if (b.fire && f < 1) st.put(`blast.${b.seed % BLASTS}`, x, y - 0.2, r * (0.4 + 0.4 * Math.sqrt(f)), f < 0.4 ? 1 : 1 - (f - 0.4) / 0.6, turn);
+      return;
+    }
+    const k = b.big ? 1.35 : 1, f = age / 520;
+    if (f < 1) {
+      st.put(`fire.blast.${b.seed % BLASTS}`, x, y - 0.3 - 0.4 * f, r * k * (0.5 + 0.75 * Math.sqrt(f)), f < 0.3 ? 1 : (1 - (f - 0.3) / 0.7) ** 1.25, turn + f * 0.25);
+      if (age < 260) { const g = age / 260; st.put('glow.white', x, y - 0.2, r * k * (1.3 + 1.2 * Math.sqrt(g)), 0.95 * (1 - g) ** 1.3, 0, g < 0.4 ? 0xffe49c : 0xff8020, 'add'); }
+    }
+    // Palava vesirengas: liekinkielet kiertävät räjähdyksen reunaa ja hiipuvat.
+    const ring = age / 2600;
+    if (b.big && ring < 1) {
+      this.low.put('glow.white', x, y, r * 2.4, 0.45 * (1 - ring), 0, 0xff6a10, 'add');
+      for (let i = 0; i < 10; i++) {
+        const a = turn + (i / 10) * Math.PI * 2, rr = r * (0.55 + 0.4 * Math.sqrt(ring));
+        st.put(`flame.${(i + Math.floor(now / 110)) % 3}`, x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.6, 0.55 * (1 - ring) + 0.15, 0.9 * (1 - ring), 0);
+      }
+    }
+    const sp = age / 750;
+    if (sp < 1) for (let i = 0; i < 14; i++) {
+      const a = turn + (i / 14) * Math.PI * 2 + (hash(b.seed, i + 20) - 0.5) * 0.35;
+      const reach = r * k * (0.35 + 0.95 * Math.sqrt(sp)) * (0.75 + 0.45 * hash(b.seed, i + 40));
+      const lift = -1.1 * Math.sin(sp * Math.PI) * (0.6 + 0.6 * hash(b.seed, i + 60));
+      st.put('spark', x + Math.cos(a) * reach, y + Math.sin(a) * reach * 0.6 + lift, (0.8 - 0.35 * sp) * (0.8 + 0.4 * hash(b.seed, i)), (1 - sp) ** 1.1, a, i % 3 ? EMBER : 0xff7b24, 'add');
+    }
   }
 }
 

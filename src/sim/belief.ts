@@ -1119,6 +1119,7 @@ function seeAllies(w: World, b: Belief): void {
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction,
       ...(u.rowing ? { rowing: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}),
+      ...(u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),
     });
   }
   for (const o of w.buildings) {

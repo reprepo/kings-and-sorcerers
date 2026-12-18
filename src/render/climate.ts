@@ -26,6 +26,7 @@ interface IceDrop { a: number; sp: number; lift: number; r: number }
 interface IceBreakFx {
   x: number; y: number; born: number; drowned: number;
   shards: IceShard[]; drops: IceDrop[];
+  cracks: number[][]; // laivan rikkoma railo: säröt säteittäin (ruutuina keskipisteestä, x,y-pareja)
 }
 
 interface SnowFlake { u: number; v: number; vx: number; vy: number; r: number; phase: number; a: number }
@@ -164,16 +165,23 @@ export class ClimateLayer {
     if (breaks?.length && tick !== this.lastIceTick) {
       this.lastIceTick = tick;
       for (const b of breaks) {
-        const cx = b.x + 0.5, cy = b.y + 0.5;
+        const cx = b.x, cy = b.y; // simulaatio antaa jo ruudun keskipisteen
         if (!inView(cx, cy)) continue;
-        const r = rand(tick * 31 + b.x * 97 + b.y * 193);
-        const shards: IceShard[] = Array.from({ length: 12 }, (_, i) => ({
-          a: (i / 12) * Math.PI * 2 + (r() - 0.5) * 0.45,
-          sp: 0.45 + r() * 0.85,
-          spin: (r() - 0.5) * 7,
-          sz: 0.14 + r() * 0.16,
-          lift: 0.45 + r() * 0.7,
+        const r = rand(tick * 31 + Math.floor(b.x) * 97 + Math.floor(b.y) * 193);
+        // Laivan keula työntää lohkareita sivuun (matala kaari), kevään sulaminen sinkoaa ne ylös.
+        const lead = !!b.lead;
+        const shards: IceShard[] = Array.from({ length: lead ? 9 : 12 }, (_, i) => ({
+          a: (i / (lead ? 9 : 12)) * Math.PI * 2 + (r() - 0.5) * 0.45,
+          sp: lead ? 0.3 + r() * 0.45 : 0.45 + r() * 0.85,
+          spin: (r() - 0.5) * (lead ? 2.5 : 7),
+          sz: lead ? 0.16 + r() * 0.2 : 0.14 + r() * 0.16,
+          lift: lead ? 0.08 + r() * 0.18 : 0.45 + r() * 0.7,
         }));
+        const cracks = lead ? Array.from({ length: 6 }, (_, i) => {
+          const a = (i / 6) * Math.PI * 2 + (r() - 0.5) * 0.7, len = 0.55 + r() * 0.55, pts: number[] = [0, 0];
+          for (let k = 1; k <= 4; k++) { const q = (k / 4) * len, j = (r() - 0.5) * 0.18; pts.push(Math.cos(a) * q - Math.sin(a) * j, Math.sin(a) * q + Math.cos(a) * j); }
+          return pts;
+        }) : [];
         const dropCount = b.drowned > 0 ? 14 : 9;
         const drops: IceDrop[] = Array.from({ length: dropCount }, () => ({
           a: r() * Math.PI * 2,
@@ -181,7 +189,7 @@ export class ClimateLayer {
           lift: 0.6 + r() * 0.95,
           r: 0.05 + r() * 0.06,
         }));
-        this.iceFx.push({ x: cx, y: cy, born: now, drowned: b.drowned, shards, drops });
+        this.iceFx.push({ x: cx, y: cy, born: now, drowned: b.drowned, shards, drops, cracks });
       }
       if (this.iceFx.length > 24) this.iceFx.splice(0, this.iceFx.length - 24);
     }
@@ -200,6 +208,15 @@ export class ClimateLayer {
       if (!inView(fx.x, fx.y)) continue;
       const cx = fx.x * U, cy = fx.y * U;
       const fade = 1 - t;
+
+      // Railon säröt leviävät jäähän keskipisteestä ja haalistuvat.
+      for (const c of fx.cracks) {
+        const grow = Math.min(1, t * 5), n = Math.max(2, Math.ceil((c.length / 2) * grow));
+        const pts: number[] = [];
+        for (let k = 0; k < n; k++) pts.push(cx + c[k * 2] * U * grow, cy + c[k * 2 + 1] * U * 0.72 * grow);
+        g.poly(pts, false).stroke({ color: 0x24465e, width: Math.max(1, 2.2 * fade), alpha: 0.8 * fade });
+        g.poly(pts, false).stroke({ color: 0xf4fbff, width: Math.max(0.6, 0.9 * fade), alpha: 0.6 * fade });
+      }
 
       // Tumma avannon vesiaalto + vaalea roiskekehä
       const ring1 = (0.28 + t * 0.95) * U;
