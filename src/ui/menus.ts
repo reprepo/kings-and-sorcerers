@@ -345,6 +345,25 @@ function menuRule(): HTMLElement {
   return el;
 }
 
+const ARROW_STEP: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
+const usable = (b: HTMLButtonElement): boolean => !b.disabled && b.getClientRects().length > 0;
+
+/** Nuolinäppäimet siirtävät fokusta napista toiseen ja kiertävät ympäri: päävalikossa, valitsinryhmässä
+ *  (role=group) tai muuten saman ikkunan napeissa. Tekstikentät ja liukusäätimet pitävät nuolensa. */
+function moveFocusByArrow(e: KeyboardEvent): void {
+  const step = ARROW_STEP[e.key];
+  if (!step || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const from = e.target;
+  if (!(from instanceof HTMLButtonElement)) return;
+  const scope = from.closest('nav, [role="group"], [role="dialog"]');
+  if (!scope) return;
+  const buttons = [...scope.querySelectorAll('button')].filter(usable);
+  const at = buttons.indexOf(from);
+  if (at < 0 || buttons.length < 2) return;
+  e.preventDefault();
+  buttons[(at + step + buttons.length) % buttons.length].focus();
+}
+
 export interface StartMenuCallbacks {
   onchange: (s: Settings) => void;
   onstart: (seed: string) => void;
@@ -409,6 +428,7 @@ export class StartMenu {
         this.closeModal();
       }
     });
+    this.el.addEventListener('keydown', moveFocusByArrow);
   }
 
   private build(): void {
@@ -417,7 +437,7 @@ export class StartMenu {
     this.mainError = h('p', { class: 'virhe alku-virhe', role: 'alert' }, this.lastError);
     this.sceneSeed = h('code');
     this.sceneSeason = h('span', { class: 'tausta-tila' });
-    this.sceneMode = h('span', { class: 'tausta-tila' });
+    this.sceneMode = h('span', { class: 'tausta-tila karttalappu' });
     this.muteIcon = h('span', { class: 'kuvakepaikka' });
 
     const setSpeed = (speed: number): void => {
@@ -562,12 +582,14 @@ export class StartMenu {
     this.audioControls = new AudioControls(settings, setAudio);
 
     // Päävalikon napit
-    this.playBtn = button(tr('Play', 'Pelaa'), () => this.openModal('play', this.playBtn), { cls: 'valikko-nappi paanappi' });
+    this.playBtn = button(tr('Play', 'Pelaa'), () => this.openModal('play', this.playBtn), { cls: 'valikko-nappi' });
     this.tutorialBtn = button(tr('Tutorial', 'Tutoriaali'), () => this.openModal('tutorial', this.tutorialBtn), { cls: 'valikko-nappi' });
     this.tutorialBtn.disabled = this.isBusy;
     const onlineBtn = button(tr('Online', 'Verkkopeli'), () => cb.ononline(), { cls: 'valikko-nappi' });
     const helpBtn = button(tr('How to play', 'Näin pelaat'), () => this.openModal('help', helpBtn), { cls: 'valikko-nappi' });
     const settingsBtn = button(tr('Settings', 'Asetukset'), () => this.openModal('settings', settingsBtn), { cls: 'valikko-nappi' });
+    // Jokaisella napilla oma aarrekarttansa (aarrekartat/kartta-1…5.svg)
+    [this.playBtn, this.tutorialBtn, onlineBtn, helpBtn, settingsBtn].forEach((b, i) => b.classList.add(`kartta-${i + 1}`));
 
     const hero = h('section', { class: 'alku-kehys', 'aria-label': tr('Main menu', 'Alkuvalikko') },
       menuCrest(),
