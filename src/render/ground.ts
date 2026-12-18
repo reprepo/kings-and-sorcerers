@@ -5,7 +5,7 @@ import { MAP_SIZE, T, type ClimateView, type Whirlpool } from '../sim/types';
 import type { Art } from './art';
 import type { LightField } from './light';
 import { rand } from './pen';
-import { DEPTH_MAX, seaDepth } from './sea';
+import { DEPTH_MAX, LEAD_DEPTH, seaDepth } from './sea';
 
 /** Maailman yksiköitä ruutua kohti. */
 export const U = 32;
@@ -77,9 +77,13 @@ export class TerrainField {
     this.reset();
   }
 
+  /** Jääruutujen määrä: kun jäätä on, Saariston reunuksen avovesi on railoa. */
+  iceTiles = 0;
+
   reset(): void {
     const NS = this.ns;
     this.tiles.fill(T.UNKNOWN);
+    this.iceTiles = 0;
     for (let i = 0; i < NS * NS; i++) { this.half[i * 2] = toHalf(-FAR); this.half[i * 2 + 1] = 0; }
     this.kinds.fill(0);
     this.shape.update(); this.kind.update();
@@ -127,6 +131,7 @@ export class TerrainField {
       if (old === t) continue;
       cur[i] = t;
       changed.push(i);
+      this.iceTiles += (t === T.ICE ? 1 : 0) - (old === T.ICE ? 1 : 0);
       if ((!soft(old) || !soft(t)) && !iceFlip(old, t)) this.fresh.push(i);
       const x = i % N, y = (i / N) | 0;
       box = box ? grow(box, x, y) : { x0: x, y0: y, x1: x, y1: y };
@@ -362,8 +367,10 @@ uniform float uThaw;  // 0..1 kevään jään sulamisvaroitus
 uniform float uFog;   // 0..1 syksyn sade-/sumuhuntu
 uniform float uMudFade; // 0..1 kevään muta-alueiden näkyvyys
 uniform float uSea;   // 1 = Saaristo: avomeri, matalikot ja hiekkarannat
+uniform float uInkLeads, uLiveLeads; // 1 = kartalla on jäätä, joten jääreunuksen avovesi on laivojen rikkomaa railoa
 const vec3 INK = vec3(0.215, 0.145, 0.085);
 const float DEPTH_MAX = ${DEPTH_MAX.toFixed(1)};
+const float LEAD_DEPTH = ${LEAD_DEPTH.toFixed(2)};
 
 // Viiva, jonka keskikohta on kohdassa d = 0 ja puolikas leveys w ruutuina.
 float stroke(float d, float w) {
@@ -496,6 +503,11 @@ void main() {
   // Saaristo: avomeri on hieman viileämpää ja tummempaa kuin rantavesi.
   float depI = uSea > 0.5 ? texture(uInkDepth, uq).r * DEPTH_MAX + (n1.b - 0.5) * 2.6 + (n2.r - 0.5) * 0.9 : 0.0;
   if (uSea > 0.5) sea = mix(sea, sea * vec3(0.90, 0.94, 0.99), smoothstep(3.0, 11.0, depI) * (1.0 - inkIce));
+  // Railo: tumma laveeraus jään keskellä ja pieniä jäälohkareita.
+  float leadI = uSea * uInkLeads * (1.0 - smoothstep(LEAD_DEPTH - 0.45, LEAD_DEPTH + 0.25, texture(uInkDepth, uq).r * DEPTH_MAX)) * (1.0 - inkIce);
+  float inkFloe = leadI * smoothstep(0.66, 0.69, texture(uNoise, p / 2.3 + vec2(0.41, 0.17)).r + (n3.g - 0.5) * 0.12);
+  sea = mix(sea, sea * vec3(0.74, 0.80, 0.84), leadI * 0.85);
+  sea = mix(sea, inkFrozen, inkFloe * 0.9);
   sea = mix(sea, inkFrozen, inkIce * 0.82);
   vec3 map = mix(land, sea, smoothstep(-0.03, 0.05, d));
   // Rantaviiva ja sen suuntaiset vesiviivat
@@ -510,7 +522,7 @@ void main() {
   map = mix(map, INK, lines * (1.0 - inkIce * 0.76) * far * inside);
   // Avannon ja jään reuna mustekartalla
   float inkIceRim = inkIce * (1.0 - inkIce) * 4.0 * smoothstep(0.02, 0.14, d);
-  map = mix(map, INK, inkIceRim * 0.55 * inside);
+  map = mix(map, INK, inkIceRim * (0.55 + 0.3 * leadI) * inside);
   if (uSea > 0.5) {
     // Matalikon raja katkoviivana ja hiekkaranta pisteinä, kuten vanhoissa merikartoissa.
     float shoal = stroke(depI - 4.2, width(0.024, 0.5)) * smoothstep(0.42, 0.58, fract((p.x + p.y) * 0.85 + n2.b * 1.4));
@@ -593,7 +605,7 @@ void main() {
 
     vec2 flow = vec2(sin(uTime * 0.5 + p.y * 0.7), cos(uTime * 0.4 + p.x * 0.6)) * 0.12;
     vec2 sw0 = vec2(0.0), sw1 = vec2(0.0);
-    float swMask = 0.0, vDepth = 0.0, vEye = 0.0, vFoam = 0.0;
+    float swMask = 0.0, vDepth = 0.0, vEye = 0.0, vFoam = 0.0, lead = 0.0;
     float t0 = fract(uTime * 0.25), t1 = fract(uTime * 0.25 + 0.5);
     if (e > 0.02) {
       liveWhirl(p, uW0, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
@@ -617,12 +629,14 @@ void main() {
       float swell = texture(uNoise, p / 34.0 + vec2(uTime * 0.0045, -uTime * 0.003)).g;
       w = mix(w, w * vec3(0.90, 1.05, 1.00) + vec3(0.02, 0.05, 0.04), shelf * 0.55);
       w = mix(w, w * vec3(0.58, 0.70, 0.87) * (0.93 + 0.14 * swell), deep);
+      lead = uLiveLeads * (1.0 - smoothstep(LEAD_DEPTH - 0.45, LEAD_DEPTH + 0.25, texture(uLiveDepth, uq).r * DEPTH_MAX));
     }
     if (vDepth > 0.0) {
       w = mix(w, vec3(0.05, 0.16, 0.24), clamp(vDepth * 0.72, 0.0, 0.80));
       w = mix(w, vec3(0.02, 0.07, 0.14), clamp(vEye * 0.88, 0.0, 0.92));
     }
-    float ice = smoothstep(0.54, 0.70, lk.a + (n3.r - 0.5) * 0.16);
+    // Railon reuna on rikottua jäätä: rosoisempi kuin luonnollinen avanto.
+    float ice = smoothstep(0.54, 0.70, lk.a + (n3.r - 0.5) * 0.16 + lead * (n2.g - 0.5) * 0.36);
     float foam = stroke(e - 0.24 - 0.05 * sin(uTime * 1.3 + p.x * 1.1 + p.y * 1.7) - (n2.g - 0.5) * 0.16, width(0.035, 0.5));
     w = mix(w, vec3(0.95, 0.98, 0.94), foam * (1.0 - ice) * 0.75 * smoothstep(0.25, 0.42, n3.r));
     if (vFoam > 0.0) {
@@ -646,6 +660,18 @@ void main() {
       float iceRim = ice * (1.0 - ice) * 4.0;
       w = mix(w, iceCol, ice);
       w = mix(w, vec3(0.90, 0.96, 1.0), iceRim * 0.72);
+    }
+    if (lead > 0.001) {
+      // Railo: kylmä, tumma avovesi, jonka pinnalla kelluu rikottuja jäälohkareita, eniten jään reunan lähellä.
+      float open = lead * (1.0 - ice);
+      w = mix(w, vec3(0.06, 0.15, 0.24) * (0.9 + 0.2 * n2.b), open * 0.72);
+      float fn = texture(uNoise, p / 3.6 + vec2(0.37, 0.11)).r + (n3.a - 0.5) * 0.05;
+      float many = mix(0.0, 0.06, smoothstep(0.08, 0.45, lk.a)); // jään reunan lähellä lohkareita on enemmän
+      float chunk = smoothstep(0.700, 0.712, fn + many) * open;
+      float chunkRim = (smoothstep(0.672, 0.688, fn + many) - smoothstep(0.700, 0.712, fn + many)) * open;
+      w = mix(w, vec3(0.10, 0.22, 0.32), chunkRim * 0.75);
+      w = mix(w, mix(vec3(0.78, 0.88, 0.95), vec3(0.93, 0.97, 1.0), n2.r), chunk * 0.95);
+      w = mix(w, vec3(0.30, 0.44, 0.56), ice * (1.0 - ice) * 4.0 * lead * 0.55); // murtunut reuna
     }
     g = mix(g, w, smoothstep(-0.03, 0.05, e));
     g = mix(g, vec3(0.17, 0.13, 0.10), stroke(e, width(0.046, 0.85) * press) * 0.9);
@@ -723,6 +749,8 @@ export class Ground {
     uFog: { value: 0, type: 'f32' },
     uMudFade: { value: 0, type: 'f32' },
     uSea: { value: 0, type: 'f32' },
+    uInkLeads: { value: 0, type: 'f32' },
+    uLiveLeads: { value: 0, type: 'f32' },
   });
   private whirls = [
     this.uniforms.uniforms.uW0,
@@ -738,6 +766,8 @@ export class Ground {
   private torchBytes: Uint8Array;
   private torchTex: BufferImageSource;
   private torchKey = '';
+  private inkField: TerrainField;
+  private liveField: TerrainField;
   private lastSec = -1;
   private snapped = false;
 
@@ -761,6 +791,7 @@ export class Ground {
       attributes: { aPosition: { buffer: new Float32Array([a, a, b, a, b, b, a, b]), format: 'float32x2' } },
       indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
     });
+    this.inkField = ink; this.liveField = live;
     this.main = this.shader(art, ink, live, progress, light);
     this.old = this.shader(art, sketch.field, live, sketch.progress, sketch.light);
     this.mesh = new Mesh({ geometry, shader: this.main });
@@ -885,6 +916,8 @@ export class Ground {
     }
 
     u.uNight = sketch ? 0 : (climate?.nightFactor ?? 0);
+    u.uInkLeads = this.inkField.iceTiles > 0 ? 1 : 0;
+    u.uLiveLeads = this.liveField.iceTiles > 0 ? 1 : 0;
     u.uPx = px; u.uTime = seconds % 1000; u.uOld = sketch ? 1 : 0;
     u.uSize[0] = w; u.uSize[1] = h;
     for (let i = 0; i < 4; i++) {

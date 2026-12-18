@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { artNames, buildingArt, unitArt, type ArtName } from '../src/render/art';
 import { dockSides } from '../src/render/dock';
-import { CREW_LEVELS, SHIP_KINDS, WAKES } from '../src/render/ships';
+import { CARGO_SHIPS, CREW_LEVELS, WAKES } from '../src/render/ships';
 import { bodyHeight, bodyReach, crewLevel } from '../src/render/units';
 import { BUILDINGS, FACTIONS, TRANSPORT_SLOTS } from '../src/sim/data';
 import { MAP_SIZE, T, type BuildingKind, type Faction, type GameView, type OwnView, type SeaSide, type UnitKind } from '../src/sim/types';
@@ -63,7 +63,7 @@ describe('jokaisella yksiköllä ja rakennuksella on kuva', () => {
   });
 
   it('laivoilla on kansikuorma, soutajilla vene ja vedellä vana ja rengas', () => {
-    for (const kind of SHIP_KINDS) for (const f of factions) for (let n = 1; n <= CREW_LEVELS; n++) expect(names.has(`unit.${kind}.${f}.own.crew${n}`)).toBe(true);
+    for (const kind of CARGO_SHIPS) for (const f of factions) for (let n = 1; n <= CREW_LEVELS; n++) expect(names.has(`unit.${kind}.${f}.own.crew${n}`)).toBe(true);
     for (const who of ['messenger', 'scout'] as const) for (const f of factions) for (const s of [0, 1] as const) for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
       expect(names.has(`unit.${who}.${f}.row${s}.${look}`)).toBe(true);
     }

@@ -1,8 +1,8 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
 import { getLang } from '../i18n';
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { canRally } from '../sim/data';
-import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type RallyPoint, type RevealView, type Vec } from '../sim/types';
+import { canRally, FLAGSHIP, isShip } from '../sim/data';
+import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type OwnView, type RallyPoint, type RevealView, type Vec } from '../sim/types';
 import { unitArt, type Art } from './art';
 import { spans } from './features';
 import { U } from './ground';
@@ -49,6 +49,17 @@ function rallyColor(rally: RallyPoint, ownColor: number): number {
   }
 }
 
+/** Omat laivat, jotka saavat lippulaivan vahvistuksen: sama sääntö kuin simulaatiossa (naval.ts auraOf), mutta pelaajan tiedoista.
+ *  Lippulaiva itse ja kyydissä olevat eivät saa vahvistusta. */
+export function auraTargets(own: readonly Pick<OwnView, 'id' | 'kind' | 'x' | 'y' | 'aboard' | 'thrall' | 'live'>[], flags: readonly Pick<OwnView, 'x' | 'y'>[]): Set<number> {
+  const out = new Set<number>();
+  for (const s of own) {
+    if (!isShip(s.kind) || s.kind === 'flagship' || s.aboard || s.thrall || !s.live) continue;
+    if (flags.some((f) => Math.hypot(f.x - s.x, f.y - s.y) <= FLAGSHIP.aura)) out.add(s.id);
+  }
+  return out;
+}
+
 /** Loitsun tähtäys: loitsijan paikka ja kantama, osoitettu kohde ja kelpaako se. splash = alueloitsun räjähdyssäde. */
 export interface SpellAim { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number }
 
@@ -85,6 +96,9 @@ export class OrderLayer {
   private lieKey: RevealView | null = null;
   private lieZoom = 0;
   private mapSize = MAP_SIZE;
+  private auraRing = new Graphics();  // valitun lippulaivan vahvistusalue
+  private auraKey = '';
+  private auraMarks: Stamps;          // vahvistusta saavien laivojen merkit
 
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
@@ -95,6 +109,10 @@ export class OrderLayer {
     this.above.addChild(this.routes.top, this.lies, this.rallyLine, this.live, this.aimLayer, this.rallyCloth, this.rallyPole);
     this.aim = new Stamps(art, this.aimLayer);
     this.lieStamps = new Stamps(art, lieImages);
+    this.areaLayer.addChild(this.auraRing);
+    const marks = new Container();
+    this.above.addChild(marks);
+    this.auraMarks = new Stamps(art, marks);
   }
 
   setMapSize(n: number): void {
@@ -103,6 +121,34 @@ export class OrderLayer {
   }
 
   spell: SpellAim | null = null;
+
+  /** Valitun lippulaivan vahvistusalue (kultainen katkoviiva) ja merkki niiden omien laivojen yllä, jotka saavat vahvistuksen nyt.
+   *  Käskyalue (MINI_RADIUS) näkyy jo muiden komentajien tapaan commandAreas-kehänä. */
+  private drawFlagshipAura(view: GameView, alpha: number, o: Overlay, px: number, zoom: number, now: number, revealed: boolean): void {
+    const at = (u: { x: number; y: number; px: number; py: number }): Vec => ({ x: u.px + (u.x - u.px) * alpha, y: u.py + (u.y - u.py) * alpha });
+    const flags = revealed ? [] : view.own.filter((u) => u.kind === 'flagship' && u.live && !u.thrall && !u.aboard && o.selected.has(u.id));
+    this.auraMarks.begin();
+    const key = `${zoom}`;
+    if (this.auraKey !== key) {
+      this.auraKey = key;
+      this.auraRing.clear();
+      dashedCircle(this.auraRing, { x: 0, y: 0 }, FLAGSHIP.aura, CREAM, Math.max(2.4, 3 * px), 0.3, 0, 0.55);
+      dashedCircle(this.auraRing, { x: 0, y: 0 }, FLAGSHIP.aura, GOLD, Math.max(1.6, 1.8 * px), 0.75, 0, 0.55);
+    }
+    this.auraRing.visible = flags.length > 0;
+    if (flags.length) {
+      const c = at(flags[0]!);
+      this.auraRing.position.set(c.x * U, c.y * U);
+      this.auraRing.rotation = now / 9000;
+      const boosted = auraTargets(view.own, flags);
+      for (const s of view.own) {
+        if (!boosted.has(s.id)) continue;
+        const p = at(s);
+        this.auraMarks.put('aura.mark', p.x, p.y + 0.55 + Math.sin(now / 300 + s.id) * 0.04, 1.15, 0.95); // vesirajan alla: purjeet eivät peitä
+      }
+    }
+    this.auraMarks.end();
+  }
 
   reset(): void {
     this.lieKey = null;
@@ -127,6 +173,7 @@ export class OrderLayer {
       a.g.position.set((c.px + (c.x - c.px) * alpha) * U, (c.py + (c.y - c.py) * alpha) * U);
     });
     this.areas.forEach((a, i) => { a.g.visible = i < view.commandAreas.length; });
+    this.drawFlagshipAura(view, alpha, o, px, zoom, now, revealed);
 
     if (!revealed) this.routes.frame(view, alpha, o, tilePx, now);
     this.drawActiveAreas(view, o, tilePx, now, revealed);

@@ -13,8 +13,11 @@ import { Pen, type Ctx, type Pt } from './pen';
 import { beard, helmet, horn, kit, rod, type Kit } from './troops';
 
 /** Laivat, joilla on oma piirros. */
-export type ShipArt = 'transportShip';
-export const SHIP_KINDS: readonly ShipArt[] = ['transportShip'];
+export type ShipArt = 'transportShip' | 'fighterShip' | 'antiAirShip' | 'battleship' | 'flagship' | 'fireShip' | 'submarine';
+export const SHIP_KINDS: readonly ShipArt[] = ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'];
+/** Laivat, joiden kannella näkyy kuorma (kyydissä olevat). */
+export type CargoShip = 'transportShip';
+export const CARGO_SHIPS: readonly CargoShip[] = ['transportShip'];
 /** Kuorman näkyvät tasot: 1 = muutama pää laidan yllä, 3 = kansi täynnä. */
 export const CREW_LEVELS = 3;
 
@@ -22,6 +25,12 @@ export const CREW_LEVELS = 3;
 export interface ShipBox { w: number; h: number; ax: number; ay: number; tiles: number; deck: number; bow: number; stern: number }
 export const SHIP_BOX: Record<ShipArt, ShipBox> = {
   transportShip: { w: 320, h: 280, ax: 160, ay: 236, tiles: 3.3, deck: 162, bow: 292, stern: 30 },
+  fighterShip: { w: 240, h: 220, ax: 120, ay: 186, tiles: 2.45, deck: 148, bow: 232, stern: 10 },
+  antiAirShip: { w: 280, h: 250, ax: 140, ay: 210, tiles: 2.85, deck: 160, bow: 272, stern: 12 },
+  battleship: { w: 410, h: 340, ax: 205, ay: 290, tiles: 4.2, deck: 216, bow: 400, stern: 12 },
+  flagship: { w: 430, h: 380, ax: 215, ay: 326, tiles: 4.4, deck: 256, bow: 420, stern: 10 },
+  fireShip: { w: 212, h: 210, ax: 106, ay: 178, tiles: 2.2, deck: 146, bow: 204, stern: 8 },
+  submarine: { w: 252, h: 150, ax: 126, ay: 116, tiles: 2.6, deck: 88, bow: 246, stern: 4 },
 };
 
 const FOAM = 'rgba(255,255,255,.9)', DEEP = 'rgba(28,70,92,.38)';
@@ -197,9 +206,551 @@ function rowboat(p: Pen, k: Kit, who: Rower, stroke: 0 | 1): void {
   waterline(p, k, 26, 150, 104);
 }
 
+// ---- Sotalaivojen yhteiset osat ----
+
+/** Valurauta elävänä, kartalla teräksen paperisävy. */
+const iron = (k: Kit): string => (k.look === 'live' ? (k.unitLook === 'own' ? '#4d4a48' : '#3b3634') : k.steel);
+/** Tervan ja savun tumma sävy. */
+const tar = (k: Kit): string => (k.look === 'live' ? '#2e221a' : k.furDark);
+const FLAME = ['#f4772a', '#ffc94a', '#fff3b0'] as const;
+
+/** Tykinputki pisteestä (x, y) kulmaan a (0 = keulaan päin), suulla rengas. */
+function cannon(p: Pen, k: Kit, x: number, y: number, len: number, a: number, w = 7): void {
+  const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+  p.line([[x, y], [ex, ey]], w + 4.4, k.ink, 0);
+  p.line([[x, y], [ex, ey]], w, k.brute ? iron(k) : k.gold, 0);
+  p.oval(ex, ey, w * 0.62, w * 0.62, iron(k), 2.2);
+  if (k.look === 'live') p.oval(ex, ey, w * 0.3, w * 0.3, '#160e08');
+}
+
+/** Tykkiluukku kyljessä ja siitä työntyvä putki. */
+function gunPort(p: Pen, k: Kit, x: number, y: number, s = 1): void {
+  p.shape([[x - 9 * s, y - 8 * s], [x + 9 * s, y - 8 * s], [x + 9 * s, y + 8 * s], [x - 9 * s, y + 8 * s]], k.look === 'live' ? '#1d130b' : k.ink, 2, k.ink, 0);
+  p.line([[x - 9 * s, y - 11 * s], [x + 9 * s, y - 11 * s]], 3 * s, k.brute ? k.leather : k.gold);
+  p.line([[x - 2 * s, y + 1 * s], [x + 14 * s, y + 2 * s]], 7 * s + 3, k.ink, 0);
+  p.line([[x - 2 * s, y + 1 * s], [x + 14 * s, y + 2 * s]], 7 * s, iron(k), 0);
+}
+
+/** Viiri mastonhuipussa, hulmuaa taakse (vasemmalle). */
+function pennant(p: Pen, k: Kit, x: number, y: number, len: number, color: string, wide = 12): void {
+  p.shape([[x, y], [x - len * 0.35, y + 4], [x - len * 0.7, y - 1], [x - len, y + 3], [x - len * 0.72, y + wide * 0.55], [x - len * 0.95, y + wide],
+    [x - len * 0.5, y + wide * 0.8], [x, y + wide]], color, 2.2, k.ink, 0.4);
+}
+
+/** Lippunauha: köysi pisteiden välillä ja siinä pienet kolmioliput vuorotellen joukkueen värillä ja kullalla. */
+function bunting(p: Pen, k: Kit, pts: readonly Pt[]): void {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [a, b] = [pts[i], pts[i + 1]], n = Math.max(3, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 22));
+    const sag = (t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + Math.sin(Math.PI * t) * 16];
+    p.line(Array.from({ length: 9 }, (_, j) => sag(j / 8)), 1.4, k.ink);
+    for (let j = 1; j < n; j++) {
+      const [x, y] = sag(j / n);
+      p.shape([[x - 6, y], [x + 6, y], [x, y + 13]], j % 2 ? k.main : k.brute ? k.horn : k.gold, 1.6, k.ink, 0);
+    }
+  }
+}
+
+/** Lyhty varressa. */
+function lantern(p: Pen, k: Kit, x: number, y: number, s = 1): void {
+  rod(p, k, [x, y + 24 * s], [x, y + 6 * s], 2.4, k.wood);
+  p.shape([[x - 6 * s, y - 8 * s], [x + 6 * s, y - 8 * s], [x + 7 * s, y + 6 * s], [x - 7 * s, y + 6 * s]], k.look === 'live' ? '#ffd56a' : k.gold, 2.2, k.ink, 0.2);
+  p.shape([[x - 7 * s, y - 8 * s], [x, y - 15 * s], [x + 7 * s, y - 8 * s]], k.brute ? k.furDark : k.gold, 2, k.ink, 0.1);
+}
+
+/** Raakapurje raakapuineen: laidat mastosta half, ylä top, ala bottom. Sisältö (raidat, tunnus) piirretään inside-funktiossa. */
+function squareSail(p: Pen, k: Kit, mast: number, top: number, bottom: number, half: number, fill: string, inside: () => void): void {
+  rod(p, k, [mast - half - 4, top - 2], [mast + half + 4, top - 4], 4.2, k.brute ? k.furDark : k.wood);
+  const belly = (bottom - top) * 0.1;
+  const pts: Pt[] = [[mast - half, top], [mast + half, top - 2], [mast + half + belly, (top + bottom) / 2], [mast + half - 2, bottom], [mast - half - 2, bottom + 2], [mast - half - belly * 0.6, (top + bottom) / 2]];
+  p.within(pts, fill, 3.2, () => {
+    inside();
+    if (k.look === 'live') p.shape([[mast + half * 0.45, top - 6], [mast + half + 20, top - 6], [mast + half + 20, bottom + 6], [mast + half * 0.6, bottom + 6]], 'rgba(60,40,20,.15)', 0, k.ink, 0);
+  }, 0.6, k.ink);
+}
+
+/** Pystyraidat (Noble) tai vaakaraidat (Brute) purjeessa joukkueen värillä. */
+function sailStripes(p: Pen, k: Kit, mast: number, top: number, bottom: number, half: number): void {
+  if (k.brute) for (const f of [0.22, 0.62]) { const y = top + (bottom - top) * f; p.shape([[mast - half - 20, y], [mast + half + 20, y + 2], [mast + half + 20, y + 14], [mast - half - 20, y + 12]], k.main, 0, k.ink, 0); }
+  else { const n = 5, step = (half * 2 + 12) / n; for (let i = 0; i < n; i += 2) { const a = mast - half - 6 + i * step; p.shape([[a, top - 10], [a + step, top - 10], [a + step + 2, bottom + 10], [a + 2, bottom + 10]], k.main, 0, k.ink, 0); } }
+}
+
+/** Kultainen kruunu tai Bruten kallo purjeen keskellä. */
+function emblem(p: Pen, k: Kit, x: number, y: number, s: number): void {
+  if (k.brute) {
+    p.shape([[x - 16 * s, y - 12 * s], [x + 14 * s, y - 12 * s], [x + 18 * s, y + 3 * s], [x + 8 * s, y + 16 * s], [x - 10 * s, y + 16 * s], [x - 20 * s, y + 3 * s]], k.horn, 2.4, k.ink, 0.4);
+    for (const d of [-7, 6]) p.oval(x + d * s, y + 1 * s, 4 * s, 4.6 * s, k.ink);
+    p.line([[x - 6 * s, y + 11 * s], [x + 5 * s, y + 11 * s]], 1.8, k.ink);
+  } else p.shape([[x - 18 * s, y + 13 * s], [x - 20 * s, y - 9 * s], [x - 9 * s, y + 2 * s], [x, y - 15 * s], [x + 9 * s, y + 2 * s], [x + 20 * s, y - 9 * s], [x + 18 * s, y + 13 * s]], k.gold, 2.4, k.ink, 0.1);
+}
+
+/** Taistelulaivan purjeessa vain yksi joukkueen värinen vyö: purjeet ovat pienet ja tykit pääosassa. */
+function warBand(p: Pen, k: Kit, mast: number, top: number, bottom: number, half: number): void {
+  const y = (top + bottom) / 2;
+  p.shape([[mast - half - 20, y - 10], [mast + half + 20, y - 12], [mast + half + 20, y + 8], [mast - half - 20, y + 10]], k.main, 0, k.ink, 0);
+}
+
+/** Raskas kansitykki lavetilla, putki keulaan ja hieman ylös. */
+function heavyGun(p: Pen, k: Kit, x: number, y: number): void {
+  p.shape([[x - 20, y + 10], [x - 16, y - 6], [x + 14, y - 6], [x + 18, y + 10]], k.brute ? k.furDark : k.wood, 2.6, k.ink, 0.1);
+  for (const d of [-10, 10]) p.oval(x + d, y + 10, 6, 6, k.brute ? k.steel : k.gold, 2.2);
+  p.oval(x - 8, y - 8, 11, 10, iron(k), 2.6);
+  cannon(p, k, x - 6, y - 9, 40, -0.22, 11);
+}
+
+/** Bruten kilpi laidalla. */
+function shield(p: Pen, k: Kit, x: number, y: number, r = 12): void {
+  p.oval(x, y, r, r * 0.92, k.main, 2.6); p.line([[x - r + 1, y], [x + r - 1, y]], 2.2, k.ink); p.oval(x, y, r * 0.32, r * 0.32, k.steel, 2);
+}
+
+/** Niittirivi rautalevyssä. */
+function rivets(p: Pen, k: Kit, x0: number, x1: number, y: number, step = 14): void {
+  for (let x = x0; x <= x1; x += step) p.oval(x, y, 2, 2, k.look === 'live' ? '#b7b2a8' : k.ink);
+}
+
+/** Liekinkieli pohjasta (x, y) ylös, korkeus h. */
+function flame(p: Pen, k: Kit, x: number, y: number, h: number, lean = 0): void {
+  const live = k.look === 'live';
+  p.shape([[x - h * 0.32, y], [x - h * 0.3 + lean * 0.3, y - h * 0.45], [x - h * 0.08 + lean * 0.6, y - h * 0.7], [x + lean, y - h], [x + h * 0.12 + lean * 0.5, y - h * 0.62], [x + h * 0.3 + lean * 0.2, y - h * 0.4], [x + h * 0.32, y]],
+    live ? FLAME[0] : k.paper, 2.2, live ? '#9a3412' : k.ink, 0.7);
+  if (live) p.shape([[x - h * 0.16, y], [x - h * 0.1 + lean * 0.4, y - h * 0.4], [x + lean * 0.7, y - h * 0.62], [x + h * 0.12 + lean * 0.3, y - h * 0.3], [x + h * 0.16, y]], FLAME[1], 0, k.ink, 0.7);
+}
+
+/** Savupöllähdys. */
+function smoke(p: Pen, k: Kit, x: number, y: number, s: number): void {
+  const c = k.look === 'live' ? 'rgba(70,62,56,.55)' : 'rgba(60,40,20,.18)';
+  for (const [dx, dy, r] of [[0, 0, 12], [10, -12, 10], [-2, -26, 9], [12, -36, 7]] as const) p.oval(x + dx * s, y + dy * s, r * s, r * s * 0.85, c, k.look === 'live' ? 0 : 1.6, k.ink);
+}
+
+// ---- Hävittäjälaiva ---- (laatikko 240 x 220, vesiraja y = 186) Pieni ja nopea: matala runko, latinalaispurje ja keulatykki.
+function nobleFighter(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.fighterShip.ay, mast = 112;
+  p.line([[mast + 4, 18], [216, 132]], 1.6, k.ink); p.line([[mast, 30], [30, 128]], 1.6, k.ink);
+  rod(p, k, [mast, 146], [mast + 6, 22], 5, k.wood);
+  pennant(p, k, mast + 6, 20, 54, k.main, 11);
+  // Latinalaispurje vinossa raa'assa
+  rod(p, k, [44, 136], [196, 18], 3.6, k.wood);
+  const sail: Pt[] = [[50, 132], [190, 24], [182, 74], [168, 132]];
+  p.within(sail, live ? '#f4ead0' : k.paper, 3.2, () => {
+    p.shape([[120, 0], [240, 0], [240, 220], [150, 220]], k.main, 0, k.ink, 0);
+    p.line([[60, 128], [184, 36]], 5, k.gold);
+    if (live) p.shape([[150, 20], [240, 20], [240, 140], [160, 140]], 'rgba(60,40,20,.14)', 0, k.ink, 0);
+  }, 0.5, k.ink);
+  // Keulatykki
+  cannon(p, k, 186, 138, 30, -0.12, 6.5);
+  // Runko: matala ja pitkä, terävä keula
+  const hull: Pt[] = [[10, 136], [44, 148], [130, 150], [196, 144], [234, 124], [222, 150], [204, 172], [184, ay], [44, ay], [22, 166]];
+  p.within(hull, k.wood, 3.6, () => {
+    strakes(p, k, 14, 230, [160, 174], 3);
+    p.shape([[0, 150], [240, 138], [240, 154], [0, 166]], k.main, 0, k.ink, 0);
+    p.line([[8, 148], [120, 154], [228, 132]], 3.6, k.gold);
+    if (live) p.shape([[0, 172], [240, 164], [240, 200], [0, 200]], 'rgba(40,20,10,.22)', 0, k.ink, 0);
+  }, 0.2, k.ink);
+  p.oval(220, 132, 5, 5, k.gold, 2.2);
+  waterline(p, k, 36, 206, ay);
+}
+
+function bruteFighter(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.fighterShip.ay, mast = 108;
+  p.line([[mast, 24], [214, 136]], 1.8, k.ink); p.line([[mast, 24], [26, 132]], 1.8, k.ink);
+  rod(p, k, [mast, 148], [mast + 4, 18], 6, k.furDark);
+  p.shape([[mast + 1, 18], [mast + 4, 2], [mast + 9, 18]], k.horn, 2.2, k.ink, 0.1);
+  rod(p, k, [40, 134], [194, 20], 4, k.furDark);
+  const sail: Pt[] = [[46, 130], [188, 26], [178, 70], [184, 100], [164, 132], [120, 126]];
+  p.within(sail, k.fur, 3.4, () => {
+    p.shape([[90, 0], [140, 0], [130, 220], [80, 220]], k.main, 0, k.ink, 0);
+    for (let i = 0; i < 3; i++) p.line([[150 + i * 8, 70], [138 + i * 8, 104]], 2.2, k.ink); // kynnenjäljet
+    if (live) p.shape([[150, 20], [240, 20], [240, 140], [150, 140]], 'rgba(30,16,8,.2)', 0, k.ink, 0);
+  }, 0.4, k.ink);
+  cannon(p, k, 184, 140, 28, -0.1, 7);
+  // Luinen puskin vesirajassa
+  p.shape([[200, 170], [236, 176], [224, 184], [198, 184]], k.horn, 2.6, k.ink, 0.3);
+  const hull: Pt[] = [[8, 128], [18, 146], [60, 154], [140, 154], [200, 146], [222, 124], [230, 136], [216, 168], [192, ay], [46, ay], [24, 166]];
+  p.within(hull, k.wood, 3.8, () => {
+    strakes(p, k, 10, 230, [164, 176], 4);
+    p.line([[12, 150], [120, 158], [222, 136]], 4.4, k.leather);
+    if (live) p.shape([[0, 170], [240, 164], [240, 200], [0, 200]], 'rgba(30,14,6,.28)', 0, k.ink, 0);
+  }, 0.25, k.ink);
+  for (const x of [56, 86, 140]) shield(p, k, x, 154 - Math.abs(x - 110) * 0.03, 11);
+  p.shape([[8, 128], [2, 108], [12, 98], [22, 106], [16, 116]], k.wood, 2.8, k.ink, 0.6);
+  p.shape([[214, 130], [228, 112], [240, 120], [232, 134]], k.horn, 2.4, k.ink, 0.4);
+  waterline(p, k, 40, 204, ay);
+}
+
+// ---- Ilmatorjuntalaiva ---- (laatikko 280 x 250, vesiraja y = 210) Kannella taivaalle osoittavat raketit tai harppuunat, pieni purje.
+/** Rakettiteline: kehikko ja kolme rakettia kulmassa ylös keulaan päin. */
+function rocketRack(p: Pen, k: Kit, x: number, y: number): void {
+  const live = k.look === 'live', a = -1.05, dx = Math.cos(a), dy = Math.sin(a);
+  rod(p, k, [x - 18, y], [x + 22, y], 4, k.wood);
+  rod(p, k, [x - 12, y], [x - 12 + dx * 46, y + dy * 46], 3.2, k.gold);
+  rod(p, k, [x + 16, y], [x - 12 + dx * 46 + 4, y + dy * 46 + 10], 2.6, k.wood);
+  for (let i = 0; i < 3; i++) {
+    const bx = x - 16 + i * 11, by = y - 6 - i * 3, ex = bx + dx * 52, ey = by + dy * 52;
+    p.line([[bx, by], [ex, ey]], 9.5, k.ink, 0); p.line([[bx, by], [ex, ey]], 6, i === 1 ? k.main : live ? '#d23b2a' : k.paper, 0);
+    p.line([[bx + dx * 18, by + dy * 18], [bx + dx * 24, by + dy * 24]], 6, k.gold, 0);
+    p.shape([[ex - dy * 5, ey + dx * 5], [ex + dx * 12, ey + dy * 12], [ex + dy * 5, ey - dx * 5]], k.gold, 2, k.ink, 0); // kärki
+    p.line([[bx, by], [bx - dx * 10, by - dy * 10]], 1.6, k.ink); // sytytyslanka
+  }
+}
+
+/** Harppuunaballista: kaari ja ylös osoittava väkäkärkinen harppuuna, jalustassa kallo. */
+function skyBallista(p: Pen, k: Kit, x: number, y: number): void {
+  const a = -1.15, dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx;
+  rod(p, k, [x - 14, y], [x + 14, y], 5, k.furDark);
+  rod(p, k, [x, y], [x + dx * 14, y + dy * 14], 5, k.furDark);
+  const cx = x + dx * 20, cy = y + dy * 20;
+  // Kaari ja jänne
+  p.line([[cx + nx * 26 - dx * 6, cy + ny * 26 - dy * 6], [cx + dx * 6, cy + dy * 6], [cx - nx * 26 - dx * 6, cy - ny * 26 - dy * 6]], 5.4, k.ink);
+  p.line([[cx + nx * 26 - dx * 6, cy + ny * 26 - dy * 6], [cx + dx * 6, cy + dy * 6], [cx - nx * 26 - dx * 6, cy - ny * 26 - dy * 6]], 3, k.horn);
+  p.line([[cx + nx * 26 - dx * 6, cy + ny * 26 - dy * 6], [cx - dx * 8, cy - dy * 8], [cx - nx * 26 - dx * 6, cy - ny * 26 - dy * 6]], 1.4, k.ink);
+  // Harppuuna
+  const tx = cx + dx * 48, ty = cy + dy * 48;
+  rod(p, k, [cx - dx * 10, cy - dy * 10], [tx, ty], 2.8, k.wood);
+  p.shape([[tx + nx * 7, ty + ny * 7], [tx + dx * 16, ty + dy * 16], [tx - nx * 7, ty - ny * 7], [tx + dx * 4, ty + dy * 4]], k.steel, 2, k.ink, 0);
+  // Kallo jalustassa
+  p.shape([[x - 9, y - 2], [x + 9, y - 2], [x + 10, y + 8], [x + 4, y + 14], [x - 4, y + 14], [x - 10, y + 8]], k.horn, 2.2, k.ink, 0.4);
+  for (const d of [-4, 4]) p.oval(x + d, y + 5, 2.4, 2.6, k.ink);
+}
+
+function nobleAntiAir(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.antiAirShip.ay, mast = 82;
+  p.line([[mast, 34], [24, 140]], 1.6, k.ink); p.line([[mast, 34], [150, 150]], 1.6, k.ink);
+  rod(p, k, [mast, 162], [mast, 28], 5.4, k.wood);
+  pennant(p, k, mast, 28, 40, k.main, 10);
+  squareSail(p, k, mast, 52, 116, 36, live ? '#f4ead0' : k.paper, () => { sailStripes(p, k, mast, 52, 116, 36); emblem(p, k, mast, 86, 0.62); });
+  // Kaksi rakettitelinettä kannella
+  rocketRack(p, k, 150, 158); rocketRack(p, k, 214, 152);
+  const hull: Pt[] = [[12, 142], [50, 156], [140, 162], [220, 156], [268, 132], [262, 160], [240, 190], [216, ay], [56, ay], [30, 188], [18, 166]];
+  p.within(hull, k.wood, 3.8, () => {
+    strakes(p, k, 16, 262, [176, 192], 4);
+    p.shape([[0, 160], [280, 148], [280, 168], [0, 180]], k.main, 0, k.ink, 0);
+    p.line([[10, 158], [140, 166], [270, 144]], 4, k.gold);
+    if (live) p.shape([[0, 188], [280, 180], [280, 226], [0, 226]], 'rgba(40,20,10,.22)', 0, k.ink, 0);
+  }, 0.2, k.ink);
+  // Ilotulitetähdet laidassa: rakettilaiva erottuu kaukaa
+  for (const x of [100, 172]) { p.oval(x, 158 - (x - 100) * 0.02, 9, 9, k.gold, 2.2); p.oval(x, 158 - (x - 100) * 0.02, 3.4, 3.4, k.main); }
+  rod(p, k, [262, 136], [280, 118], 3, k.wood);
+  waterline(p, k, 46, 236, ay);
+}
+
+function bruteAntiAir(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.antiAirShip.ay, mast = 78;
+  p.line([[mast, 30], [22, 140]], 1.8, k.ink); p.line([[mast, 30], [150, 152]], 1.8, k.ink);
+  rod(p, k, [mast, 162], [mast, 24], 6.4, k.furDark);
+  p.shape([[mast - 4, 24], [mast + 2, 8], [mast + 8, 24]], k.horn, 2.2, k.ink, 0.1);
+  squareSail(p, k, mast, 46, 114, 38, k.fur, () => { sailStripes(p, k, mast, 46, 114, 38); });
+  p.save(1.3, 152 - 152 * 1.3, 158 - 158 * 1.3, () => skyBallista(p, k, 152, 158)); p.save(1.3, 218 - 218 * 1.3, 152 - 152 * 1.3, () => skyBallista(p, k, 218, 152));
+  const hull: Pt[] = [[8, 130], [18, 150], [60, 162], [150, 166], [230, 158], [262, 130], [272, 144], [254, 186], [230, ay], [56, ay], [30, 186], [16, 160]];
+  p.within(hull, k.wood, 4, () => {
+    strakes(p, k, 10, 270, [178, 192, 204], 5);
+    p.line([[12, 160], [140, 170], [266, 140]], 4.6, k.leather);
+    if (live) p.shape([[0, 186], [280, 180], [280, 226], [0, 226]], 'rgba(30,14,6,.28)', 0, k.ink, 0);
+  }, 0.25, k.ink);
+  for (const x of [46, 76, 112]) shield(p, k, x, 164, 12);
+  p.shape([[8, 130], [0, 110], [10, 98], [22, 104], [16, 116]], k.wood, 2.8, k.ink, 0.6);
+  p.shape([[254, 136], [266, 116], [280, 118], [276, 138]], k.horn, 2.4, k.ink, 0.4);
+  horn(p, k, 262, 120, 1, 0.7);
+  waterline(p, k, 44, 246, ay);
+}
+
+// ---- Taistelulaiva ---- (laatikko 410 x 340, vesiraja y = 290) Isoin ja raskain: kaksi mastoa, kaksi tykkiriviä ja korkeat kastellit.
+function nobleBattleship(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.battleship.ay, m1 = 168, m2 = 286;
+  for (const m of [m1, m2]) { p.line([[m, 30], [m - 70, 200]], 1.6, k.ink); p.line([[m, 30], [m + 70, 200]], 1.6, k.ink); }
+  p.line([[m2, 30], [398, 176]], 1.8, k.ink);
+  rod(p, k, [m1, 212], [m1, 22], 7, k.wood); rod(p, k, [m2, 210], [m2, 40], 6.4, k.wood);
+  for (const [m, t] of [[m1, 34], [m2, 52]] as const) p.shape([[m - 13, t], [m + 13, t], [m + 10, t + 12], [m - 10, t + 12]], k.wood, 2.6, k.ink, 0.1);
+  pennant(p, k, m1, 22, 46, k.main, 11); pennant(p, k, m2, 40, 36, k.gold, 9);
+  // Reivatut purjeet: sotalaiva kulkee tykit edellä, ei purjeet
+  squareSail(p, k, m1, 72, 150, 52, live ? '#e9dfc6' : k.paper, () => warBand(p, k, m1, 72, 150, 52));
+  squareSail(p, k, m2, 86, 150, 42, live ? '#e9dfc6' : k.paper, () => warBand(p, k, m2, 86, 150, 42));
+  for (const m of [m1, m2]) for (const y of [m === m1 ? 162 : 160]) p.line([[m - 40, y], [m + 40, y - 2]], 7, k.ink); // kääritty purje raa'assa
+  // Korkea peräkastelli ja keulakastelli
+  p.within([[14, 120], [104, 128], [104, 216], [24, 216]], k.wood, 3.6, () => {
+    p.line([[10, 146], [110, 152]], 4.4, k.gold);
+    for (const x of [30, 56, 80]) p.shape([[x, 186], [x, 164], [x + 14, 165], [x + 14, 187]], live ? '#ffe48c' : k.paper, 2.2, k.ink, 0.1);
+  }, 0.06, k.ink);
+  for (let x = 16; x <= 104; x += 11) p.line([[x, 120 + (x - 14) * 0.09], [x, 108 + (x - 14) * 0.09]], 2.2, k.ink);
+  p.line([[12, 108], [106, 116]], 4.4, k.ink); p.line([[12, 108], [106, 116]], 2, k.gold);
+  p.within([[318, 164], [380, 150], [384, 200], [322, 206]], k.wood, 3.4, () => p.line([[314, 176], [388, 164]], 3.6, k.gold), 0.1, k.ink);
+  // Runko: kaksi tykkiriviä
+  const hull: Pt[] = [[12, 196], [70, 212], [210, 218], [330, 206], [396, 166], [388, 206], [362, 254], [330, ay], [80, ay], [40, 262], [22, 230]];
+  p.within(hull, k.wood, 4.4, () => {
+    strakes(p, k, 16, 390, [262, 278], 4);
+    p.shape([[0, 214], [410, 196], [410, 222], [0, 240]], k.main, 0, k.ink, 0);
+    p.line([[10, 212], [210, 222], [400, 186]], 4.6, k.gold);
+    p.line([[16, 246], [210, 254], [390, 224]], 3.4, k.gold);
+    if (live) p.shape([[0, 262], [410, 252], [410, 310], [0, 310]], 'rgba(40,20,10,.22)', 0, k.ink, 0);
+  }, 0.2, k.ink);
+  // Panssarivyö ja kaksi tykkiriviä
+  p.within([[40, 222], [370, 204], [366, 248], [44, 262]], iron(k), 2.4, () => { for (let x = 90; x < 370; x += 46) { p.line([[x, 200], [x, 266]], 1.8, k.ink); rivets(p, k, x - 40, x - 8, 250 - (x - 40) * 0.055, 10); } }, 0.1, k.ink);
+  for (const x of [120, 166, 212, 258, 304]) gunPort(p, k, x, 238 - Math.max(0, x - 210) * 0.12, 1);
+  for (const x of [100, 146, 192, 238, 284, 330]) gunPort(p, k, x, 272 - Math.max(0, x - 210) * 0.12, 0.85);
+  heavyGun(p, k, 236, 200); heavyGun(p, k, 340, 186);
+  rod(p, k, [390, 172], [410, 146], 3.6, k.wood);
+  p.oval(394, 172, 7, 7, k.gold, 2.4);
+  waterline(p, k, 70, 350, ay);
+}
+
+function bruteBattleship(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.battleship.ay, m1 = 160, m2 = 280;
+  for (const m of [m1, m2]) { p.line([[m, 28], [m - 74, 196]], 2, k.ink); p.line([[m, 28], [m + 74, 196]], 2, k.ink); }
+  rod(p, k, [m1, 214], [m1, 20], 8, k.furDark); rod(p, k, [m2, 212], [m2, 40], 7, k.furDark);
+  for (const m of [m1, m2]) for (const y of [90, 150]) p.line([[m - 6, y], [m + 6, y + 2]], 3.4, k.steel);
+  p.shape([[m1 - 5, 20], [m1 + 2, 0], [m1 + 9, 20]], k.horn, 2.4, k.ink, 0.1);
+  squareSail(p, k, m1, 68, 150, 54, k.fur, () => { warBand(p, k, m1, 68, 150, 54); emblem(p, k, m1, 104, 0.8); });
+  squareSail(p, k, m2, 84, 150, 42, k.fur, () => warBand(p, k, m2, 84, 150, 42));
+  for (const m of [m1, m2]) p.line([[m - 40, 162], [m + 40, 160]], 7, k.ink);
+  // Hirsilinna perässä ja piikit
+  p.within([[16, 118], [100, 124], [104, 214], [22, 214]], k.furDark, 3.6, () => {
+    for (const y of [140, 164, 188]) p.line([[10, y], [110, y + 4]], 2, k.ink);
+    p.shape([[40, 176], [40, 156], [62, 157], [62, 177]], live ? '#ffb35a' : k.paper, 2.2, k.ink, 0.1);
+  }, 0.1, k.ink);
+  for (let x = 20; x <= 100; x += 16) p.shape([[x - 4, 120 + (x - 16) * 0.07], [x, 102 + (x - 16) * 0.07], [x + 4, 120 + (x - 16) * 0.07]], k.horn, 2, k.ink, 0.1);
+  // Rautapanssaroitu runko
+  const hull: Pt[] = [[10, 184], [24, 204], [80, 216], [210, 220], [320, 210], [372, 176], [388, 190], [368, 246], [334, ay], [80, ay], [42, 262], [22, 228]];
+  p.within(hull, k.wood, 4.4, () => {
+    strakes(p, k, 14, 384, [258, 274], 5);
+    for (const [x0, x1] of [[40, 130], [130, 220], [220, 310], [310, 380]] as const) {
+      p.shape([[x0, 212], [x1, 210], [x1, 248], [x0, 250]], iron(k), 2.4, k.ink, 0);
+      rivets(p, k, x0 + 7, x1 - 4, 216); rivets(p, k, x0 + 7, x1 - 4, 244);
+    }
+    if (live) p.shape([[0, 256], [410, 248], [410, 310], [0, 310]], 'rgba(30,14,6,.3)', 0, k.ink, 0);
+  }, 0.2, k.ink);
+  for (const x of [106, 152, 198, 244, 290]) gunPort(p, k, x, 230, 1);
+  for (const x of [130, 220, 310]) gunPort(p, k, x, 266, 0.8);
+  p.line([[14, 206], [200, 214], [376, 188]], 5, k.leather);
+  heavyGun(p, k, 226, 202); heavyGun(p, k, 330, 192);
+  // Rautainen puskin ja sarvet keulassa
+  p.shape([[352, 248], [408, 262], [390, 274], [350, 270]], k.steel, 2.8, k.ink, 0.2);
+  p.shape([[362, 182], [384, 160], [404, 166], [400, 186], [380, 196]], k.horn, 2.8, k.ink, 0.4);
+  p.oval(390, 174, 4, 4.4, k.ink);
+  horn(p, k, 372, 168, 1, 1.05);
+  waterline(p, k, 70, 356, ay);
+}
+
+// ---- Lippulaiva ---- (laatikko 430 x 380, vesiraja y = 326) Komentajan laiva: kolme mastoa, isoin purje, paljon viirejä ja suuri lippu.
+/** Suuri lippu tangossa: kuninkaallinen kruunulippu tai Bruten sotalippu. */
+function standard(p: Pen, k: Kit, x: number, y: number): void {
+  const live = k.look === 'live';
+  rod(p, k, [x, y + 120], [x, y - 6], 4, k.brute ? k.furDark : k.gold);
+  if (k.brute) {
+    p.oval(x, y - 10, 7, 7, k.horn, 2.2);
+    const cloth: Pt[] = [[x, y], [x - 74, y + 6], [x - 82, y + 30], [x - 70, y + 52], [x - 54, y + 44], [x - 40, y + 58], [x - 20, y + 48], [x, y + 56]];
+    p.within(cloth, k.main, 3, () => {
+      p.shape([[x - 90, y + 22], [x + 4, y + 18], [x + 4, y + 30], [x - 90, y + 34]], live ? '#2a1a10' : k.ink, 0, k.ink, 0);
+    }, 0.4, k.ink);
+    emblem(p, k, x - 40, y + 26, 0.75);
+    horn(p, k, x - 56, y + 14, -1, 0.7); horn(p, k, x - 24, y + 14, 1, 0.7);
+  } else {
+    p.shape([[x - 8, y - 6], [x, y - 20], [x + 8, y - 6]], k.gold, 2, k.ink, 0.1);
+    const cloth: Pt[] = [[x, y], [x - 40, y + 6], [x - 84, y], [x - 78, y + 26], [x - 86, y + 54], [x - 42, y + 50], [x, y + 56]];
+    p.within(cloth, k.main, 3, () => {
+      p.line([[x - 90, y + 4], [x + 4, y + 2]], 4, k.gold); p.line([[x - 90, y + 52], [x + 4, y + 52]], 4, k.gold);
+    }, 0.4, k.ink);
+    emblem(p, k, x - 42, y + 28, 0.9);
+  }
+}
+
+function nobleFlagship(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.flagship.ay, masts = [128, 226, 318] as const, tops = [62, 14, 52] as const;
+  p.line([[masts[1], 14], [420, 210]], 1.8, k.ink); p.line([[masts[0], 62], [20, 190]], 1.6, k.ink);
+  for (const [i, m] of masts.entries()) { p.line([[m, tops[i] + 10], [m - 60, 236]], 1.4, k.ink); p.line([[m, tops[i] + 10], [m + 60, 236]], 1.4, k.ink); }
+  for (const [i, m] of masts.entries()) rod(p, k, [m, 246], [m, tops[i]], i === 1 ? 8 : 6, k.wood);
+  for (const [i, m] of masts.entries()) p.shape([[m - 13, tops[i] + 14], [m + 13, tops[i] + 14], [m + 10, tops[i] + 26], [m - 10, tops[i] + 26]], k.gold, 2.4, k.ink, 0.1);
+  // Viirit jokaisessa mastossa
+  pennant(p, k, masts[0], tops[0], 44, k.gold, 10); pennant(p, k, masts[1], tops[1], 70, k.main, 14); pennant(p, k, masts[2], tops[2], 44, k.gold, 10);
+  const paper = live ? '#f6ecd2' : k.paper;
+  squareSail(p, k, masts[0], 92, 196, 42, paper, () => sailStripes(p, k, masts[0], 92, 196, 42));
+  squareSail(p, k, masts[1], 46, 214, 66, paper, () => { sailStripes(p, k, masts[1], 46, 214, 66); emblem(p, k, masts[1], 128, 1.25); });
+  squareSail(p, k, masts[2], 84, 198, 44, paper, () => sailStripes(p, k, masts[2], 84, 198, 44));
+  // Kultainen peräkastelli, ikkunat ja kolme lyhtyä
+  p.within([[10, 130], [96, 140], [98, 256], [20, 256]], k.wood, 3.6, () => {
+    p.shape([[0, 150], [110, 158], [110, 174], [0, 166]], k.main, 0, k.ink, 0);
+    p.line([[6, 150], [104, 160]], 4, k.gold); p.line([[6, 176], [104, 182]], 4, k.gold);
+    for (const x of [24, 46, 68]) p.shape([[x, 222], [x, 196], [x + 14, 197], [x + 14, 223]], live ? '#ffe48c' : k.paper, 2.2, k.ink, 0.1);
+  }, 0.06, k.ink);
+  for (let x = 12; x <= 96; x += 10) p.line([[x, 132 + (x - 10) * 0.1], [x, 120 + (x - 10) * 0.1]], 2.2, k.ink);
+  p.line([[8, 120], [98, 130]], 4.6, k.ink); p.line([[8, 120], [98, 130]], 2.2, k.gold);
+  for (const x of [14, 54]) lantern(p, k, x, 98 + x * 0.1, 1);
+  standard(p, k, 100, 22);
+  bunting(p, k, [[masts[0], tops[0] + 4], [masts[1], tops[1] + 4], [masts[2], tops[2] + 4], [420, 196]]);
+  // Runko: kultaraidat, yksi tykkirivi ja vaakunakilvet
+  const hull: Pt[] = [[12, 236], [70, 252], [220, 258], [340, 248], [412, 206], [404, 250], [378, 296], [344, ay], [80, ay], [40, 298], [22, 266]];
+  p.within(hull, k.wood, 4.4, () => {
+    strakes(p, k, 16, 404, [296, 312], 4);
+    p.shape([[0, 254], [430, 234], [430, 262], [0, 282]], k.main, 0, k.ink, 0);
+    p.line([[10, 252], [220, 262], [414, 226]], 5, k.gold);
+    p.line([[14, 284], [220, 292], [400, 262]], 3.6, k.gold);
+    if (live) p.shape([[0, 298], [430, 290], [430, 350], [0, 350]], 'rgba(40,20,10,.2)', 0, k.ink, 0);
+  }, 0.2, k.ink);
+  for (const x of [126, 186, 246, 306]) gunPort(p, k, x, 272 - Math.max(0, x - 220) * 0.12, 0.9);
+  for (const x of [156, 216, 276]) {
+    const y = 250 - Math.max(0, x - 220) * 0.1;
+    p.within([[x - 11, y - 9], [x + 11, y - 9], [x + 10, y + 4], [x, y + 12], [x - 10, y + 4]], k.main, 2.4, () => {
+      p.line([[x, y - 9], [x, y + 12]], 2.6, k.gold); p.line([[x - 11, y - 1], [x + 11, y - 1]], 2.6, k.gold);
+    }, 0.2, k.ink);
+  }
+  // Keulapuu ja kultainen keulakuva
+  rod(p, k, [404, 212], [430, 186], 3.6, k.wood);
+  p.shape([[396, 214], [410, 200], [422, 206], [416, 222], [404, 228]], k.gold, 2.6, k.ink, 0.5);
+  waterline(p, k, 70, 370, ay);
+}
+
+function bruteFlagship(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.flagship.ay, masts = [128, 226, 318] as const, tops = [62, 12, 52] as const;
+  for (const [i, m] of masts.entries()) { p.line([[m, tops[i] + 8], [m - 64, 232]], 2, k.ink); p.line([[m, tops[i] + 8], [m + 64, 232]], 2, k.ink); }
+  for (const [i, m] of masts.entries()) rod(p, k, [m, 246], [m, tops[i]], i === 1 ? 9 : 7, k.furDark);
+  for (const [i, m] of masts.entries()) { p.shape([[m - 5, tops[i]], [m + 2, tops[i] - 18], [m + 9, tops[i]]], k.horn, 2.4, k.ink, 0.1); for (const y of [tops[i] + 60, tops[i] + 120]) p.line([[m - 7, y], [m + 7, y + 2]], 3.4, k.steel); }
+  pennant(p, k, masts[0], tops[0] + 6, 42, k.main, 10); pennant(p, k, masts[1], tops[1] + 6, 66, k.main, 14); pennant(p, k, masts[2], tops[2] + 6, 42, k.main, 10);
+  squareSail(p, k, masts[0], 92, 196, 42, k.fur, () => sailStripes(p, k, masts[0], 92, 196, 42));
+  squareSail(p, k, masts[1], 44, 214, 68, k.fur, () => { sailStripes(p, k, masts[1], 44, 214, 68); emblem(p, k, masts[1], 130, 1.4); horn(p, k, masts[1] - 28, 112, -1, 1.1); horn(p, k, masts[1] + 26, 112, 1, 1.1); });
+  squareSail(p, k, masts[2], 82, 198, 44, k.fur, () => sailStripes(p, k, masts[2], 82, 198, 44));
+  // Hirsilinna, soihdut ja sotalippu
+  p.within([[12, 128], [98, 136], [100, 256], [20, 256]], k.furDark, 3.6, () => {
+    for (const y of [152, 178, 204, 230]) p.line([[8, y], [106, y + 4]], 2, k.ink);
+    p.shape([[34, 216], [34, 194], [60, 195], [60, 217]], live ? '#ffb35a' : k.paper, 2.2, k.ink, 0.1);
+  }, 0.1, k.ink);
+  for (let x = 16; x <= 96; x += 16) p.shape([[x - 4, 130 + (x - 12) * 0.08], [x, 110 + (x - 12) * 0.08], [x + 4, 130 + (x - 12) * 0.08]], k.horn, 2, k.ink, 0.1);
+  for (const x of [20, 60]) { rod(p, k, [x, 128], [x, 96], 3, k.furDark); flame(p, k, x, 98, 22); }
+  standard(p, k, 100, 18);
+  bunting(p, k, [[masts[0], tops[0] + 4], [masts[1], tops[1] + 4], [masts[2], tops[2] + 4], [420, 196]]);
+  const hull: Pt[] = [[10, 224], [24, 244], [80, 256], [220, 260], [340, 250], [394, 214], [410, 228], [388, 286], [350, ay], [80, ay], [42, 300], [22, 266]];
+  p.within(hull, k.wood, 4.4, () => {
+    strakes(p, k, 14, 404, [294, 310], 5);
+    p.line([[14, 250], [200, 262], [400, 228]], 5.4, k.leather);
+    p.line([[16, 280], [210, 290], [394, 260]], 3.4, k.leather);
+    if (live) p.shape([[0, 292], [430, 286], [430, 350], [0, 350]], 'rgba(30,14,6,.28)', 0, k.ink, 0);
+  }, 0.2, k.ink);
+  for (const x of [130, 190, 250, 310]) gunPort(p, k, x, 274 - Math.max(0, x - 220) * 0.1, 0.9);
+  for (const x of [62, 100, 156, 216, 276, 336]) shield(p, k, x, 254 - Math.max(0, x - 220) * 0.08, 13);
+  // Keulan villisianpää sarvineen ja rautapuskin
+  p.shape([[370, 286], [426, 300], [410, 312], [368, 306]], k.steel, 2.8, k.ink, 0.2);
+  p.shape([[380, 220], [398, 194], [424, 188], [430, 206], [420, 222], [400, 230]], k.horn, 3, k.ink, 0.45);
+  p.oval(412, 202, 4.4, 4.8, k.ink);
+  horn(p, k, 396, 196, 1, 1.15);
+  p.shape([[420, 222], [430, 234], [430, 216]], k.horn, 2.2, k.ink, 0.4);
+  waterline(p, k, 70, 376, ay);
+}
+
+// ---- Tulilaiva (Brute) ---- (laatikko 212 x 210, vesiraja y = 178) Vanha paikattu runko täynnä tervatynnyreitä ja risuja, soihtu keulassa.
+function fireShip(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.fireShip.ay, mast = 86;
+  if (live) { smoke(p, k, 70, 74, 1.1); smoke(p, k, 128, 82, 0.8); }
+  // Lyhyt masto ja repaleinen purje
+  rod(p, k, [mast, 140], [mast, 40], 5, k.furDark);
+  const sail: Pt[] = [[mast - 34, 52], [mast + 32, 50], [mast + 36, 80], [mast + 26, 96], [mast + 12, 88], [mast - 4, 100], [mast - 22, 90], [mast - 36, 98]];
+  p.within(sail, k.fur, 3, () => {
+    p.shape([[mast - 50, 62], [mast + 50, 64], [mast + 50, 76], [mast - 50, 74]], k.main, 0, k.ink, 0);
+    p.oval(mast + 14, 84, 6, 5, live ? 'rgba(30,20,10,.55)' : k.paper, 1.6); // palanut reikä
+  }, 0.4, k.ink);
+  rod(p, k, [mast - 38, 52], [mast + 36, 50], 3.6, k.furDark);
+  // Risukimput ja tervatynnyrit kannella
+  for (const [x, y] of [[32, 132], [140, 130]] as const) {
+    for (let i = -3; i <= 3; i++) p.line([[x - 22, y + i * 3], [x + 22, y + i * 3 - 6]], 2.2, live ? '#8a6a3c' : k.ink);
+    p.line([[x - 4, y - 12], [x - 2, y + 12]], 3.4, k.leather);
+  }
+  for (const [x, y, s] of [[66, 130, 1], [110, 128, 1.1], [88, 118, 0.85]] as const) {
+    p.within([[x - 14 * s, y - 16 * s], [x + 14 * s, y - 16 * s], [x + 16 * s, y], [x + 14 * s, y + 16 * s], [x - 14 * s, y + 16 * s], [x - 16 * s, y]], tar(k), 2.6, () => {
+      for (const d of [-8, 8]) p.line([[x - 20 * s, y + d * s], [x + 20 * s, y + d * s]], 3, k.steel);
+    }, 0.6, k.ink);
+    p.oval(x, y - 16 * s, 12 * s, 3.4 * s, tar(k), 2, k.ink);
+  }
+  if (live) for (const [x, y, h, l] of [[40, 124, 26, -4], [110, 112, 30, 3], [148, 122, 20, -2]] as const) flame(p, k, x, y, h, l);
+  else for (const [x, y] of [[40, 124], [110, 112]] as const) flame(p, k, x, y, 22);
+  // Paikattu runko ja tervavanat
+  const hull: Pt[] = [[8, 120], [16, 140], [60, 148], [140, 148], [182, 138], [196, 116], [204, 130], [190, 160], [170, ay], [40, ay], [20, 160]];
+  p.within(hull, k.wood, 3.8, () => {
+    strakes(p, k, 10, 200, [156, 168], 4);
+    p.shape([[52, 146], [82, 146], [80, 170], [54, 172]], k.furDark, 2, k.ink, 0.1); // paikka
+    for (const x of [100, 132, 160]) p.line([[x, 144], [x - 2, 162], [x + 1, 176]], 4, tar(k));
+    if (live) p.shape([[0, 162], [212, 156], [212, 200], [0, 200]], 'rgba(30,14,6,.3)', 0, k.ink, 0);
+  }, 0.3, k.ink);
+  p.shape([[8, 120], [0, 102], [10, 92], [20, 100], [14, 110]], k.wood, 2.6, k.ink, 0.6);
+  // Soihtu keulassa
+  rod(p, k, [186, 140], [204, 84], 3.4, k.wood);
+  p.shape([[198, 92], [210, 88], [210, 98], [200, 100]], k.leather, 2, k.ink, 0.2);
+  flame(p, k, 205, 90, 30, 2);
+  waterline(p, k, 34, 186, ay);
+}
+
+// ---- Sukellusvene (Noble) ---- (laatikko 252 x 150, vesiraja y = 116) Matala niitattu messinkirunko, torni, periskooppi ja potkuri.
+function submarine(p: Pen, k: Kit): void {
+  const live = k.look === 'live', ay = SHIP_BOX.submarine.ay;
+  const brass = k.gold, plate = live ? (k.unitLook === 'own' ? '#5f7c8c' : '#6e5f58') : k.paper;
+  // Periskooppi ja torni
+  periscope(p, k, 150, 46, 8);
+  p.within([[110, 90], [116, 52], [134, 42], [164, 42], [176, 54], [178, 90]], plate, 3.2, () => {
+    p.line([[108, 60], [180, 60]], 3.6, brass);
+    p.shape([[100, 66], [190, 66], [190, 76], [100, 76]], k.main, 0, k.ink, 0);
+    rivets(p, k, 120, 172, 84, 10);
+  }, 0.4, k.ink);
+  p.oval(146, 70, 7, 7, brass, 2.4); p.oval(146, 70, 3.6, 3.6, live ? '#9ad8ff' : k.paper, 1.4);
+  pennant(p, k, 134, 26, 28, k.main, 8); rod(p, k, [134, 44], [134, 24], 2, k.wood);
+  // Sikarirunko: puolet vedenpinnan alla
+  const hull: Pt[] = [[14, 104], [30, 92], [80, 84], [180, 84], [226, 92], [246, 104], [236, 118], [200, 126], [60, 126], [24, 118]];
+  p.within(hull, plate, 3.6, () => {
+    for (const x of [62, 104, 196]) p.line([[x, 80], [x - 2, 130]], 2, k.ink);
+    p.line([[12, 96], [120, 90], [250, 98]], 3, brass);
+    rivets(p, k, 30, 230, 104, 12);
+    p.shape([[0, 112], [252, 108], [252, 140], [0, 140]], live ? 'rgba(20,50,70,.35)' : 'rgba(60,40,20,.08)', 0, k.ink, 0);
+  }, 0.5, k.ink);
+  // Keulan ja perän evät, potkuri
+  p.shape([[218, 96], [240, 86], [236, 98]], brass, 2, k.ink, 0.2);
+  p.shape([[30, 96], [14, 84], [20, 100]], brass, 2, k.ink, 0.2);
+  rod(p, k, [16, 108], [4, 108], 2.6, k.steel);
+  p.oval(4, 102, 3, 7, brass, 2, k.ink, 0.3); p.oval(4, 114, 3, 7, brass, 2, k.ink, -0.3);
+  waterline(p, k, 26, 230, ay);
+}
+
+/** Periskooppi: putki pohjasta (x, y) ylös kohtaan top ja keulaan päin kääntyvä pää linsseineen. */
+function periscope(p: Pen, k: Kit, x: number, y: number, top: number): void {
+  const live = k.look === 'live', steel = live ? '#8f9aa0' : k.steel;
+  p.line([[x, y], [x, top]], 7.4, k.ink, 0); p.line([[x, y], [x, top]], 3.6, steel, 0);
+  p.line([[x - 2, top], [x + 13, top]], 8.4, k.ink, 0); p.line([[x - 2, top], [x + 13, top]], 4.6, steel, 0);
+  p.line([[x, top + 10], [x, top + 14]], 5, k.gold, 0);
+  p.oval(x + 15, top, 2.6, 3.6, live ? '#9ad8ff' : k.paper, 1.6);
+}
+
+/** Sukelluksissa oleva oma sukellusvene: tumma läpikuultava varjo pinnan alla, pinnalla vain periskooppi ja sen vana. */
+function submarineDived(c: Ctx, look: UnitLook): void { // 252 x 110, periskooppi kohdassa 150, 58
+  const k = kit(look, 'noble'), p = new Pen(c, 377, k.ink, 0.6), live = look === 'own' || look === 'enemy';
+  c.save();
+  c.globalAlpha = live ? 0.6 : 0.4;
+  const hull: Pt[] = [[12, 72], [30, 62], [90, 58], [180, 58], [226, 63], [248, 72], [228, 82], [180, 87], [70, 87], [28, 82]];
+  const deep = live ? '#14374c' : 'rgba(60,40,20,.5)';
+  p.shape(hull, deep, 0, k.ink, 0.6);
+  p.shape([[118, 60], [126, 44], [164, 44], [172, 60]], deep, 0, k.ink, 0.6);
+  p.shape([[226, 66], [242, 58], [240, 70]], deep, 0, k.ink, 0.2); p.shape([[30, 66], [14, 58], [18, 70]], deep, 0, k.ink, 0.2);
+  c.globalAlpha = live ? 0.35 : 0.3; // valo kimaltaa selässä
+  p.line([[40, 64], [120, 60], [210, 63]], 4, live ? '#9fd4e8' : k.paper);
+  c.globalAlpha = live ? 0.55 : 0.5;
+  p.shape(hull, null, 2.2, live ? '#0e2433' : k.ink, 0.6);
+  p.line([[118, 60], [126, 44], [164, 44], [172, 60]], 2, live ? '#0e2433' : k.ink);
+  c.restore();
+  // Pinnan väreily rungon yllä
+  const foam = live ? 'rgba(255,255,255,.7)' : k.ink;
+  for (const [x0, x1, y] of [[30, 110, 50], [176, 232, 54], [60, 200, 94]] as const) {
+    p.line(Array.from({ length: 7 }, (_, i): Pt => [x0 + ((x1 - x0) * i) / 6, y + (i % 2 ? -2 : 2)]), 2, foam);
+  }
+  // Periskooppi ja sen vana
+  periscope(p, k, 150, 58, 18);
+  p.oval(150, 60, 14, 4.5, null, 2.4, foam);
+  for (const s of [-1, 1]) p.line([[142, 60], [118, 60 + s * 9], [96, 60 + s * 15]], 2.2, foam);
+}
+
 const SHIP_DRAW: Record<ShipArt, [(p: Pen, k: Kit, load: number) => void, (p: Pen, k: Kit, load: number) => void]> = {
   transportShip: [nobleTransport, bruteTransport],
+  fighterShip: [nobleFighter, bruteFighter],
+  antiAirShip: [nobleAntiAir, bruteAntiAir],
+  battleship: [nobleBattleship, bruteBattleship],
+  flagship: [nobleFlagship, bruteFlagship],
+  fireShip: [fireShip, fireShip],
+  submarine: [submarine, submarine],
 };
+
+/** Sukelluksissa oleva sukellusvene omistajalle ja liittolaiselle (vihollinen ei näe sitä lainkaan). */
+export const DIVED_BOX = { w: 252, h: 110, ax: 130, ay: 76, tiles: 2.6 };
+export function drawSubmarineDived(c: Ctx, look: UnitLook = 'own'): void { c.save(); c.translate(0, 4); submarineDived(c, look); c.restore(); }
 
 /** Laiva. load = kyydissä olevien taso 0..CREW_LEVELS (näkyy vain omana). */
 export function drawShip(c: Ctx, kind: ShipArt, faction: Faction, look: UnitLook, load = 0): void {

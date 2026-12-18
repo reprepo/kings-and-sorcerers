@@ -1,9 +1,11 @@
 // Testisivun näkymät vaiheen 2 osalle 2: yksikköruudukko, muurit, piiritys, vihollisen tukikohta ja kuormitus.
 import { BUILDINGS } from '../src/sim/data';
+import { fleetScene } from './render-fleet';
+import { navyScene } from './render-navy';
 import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZE;
-export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd', 'air', 'sea'];
+export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
 export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
@@ -11,6 +13,7 @@ export interface Kit {
   mark: (kind: UnitKind, x: number, y: number, age: number) => Mark;
   build: (kind: BuildingKind, x: number, y: number, progress?: number, hp?: number, builders?: number) => BuildingView;
   movers: { u: OwnView | EnemyView; path: (t: number) => Vec }[];
+  selected?: Set<number>;
 }
 export interface Extra { after: ((t: number) => void) | null; hits: ((tick: number) => HitView[]) | null }
 const KINDS: UnitKind[] = ['commander', 'minicommander', 'worker', 'scout', 'messenger', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'spy', 'mole', 'fighter', 'bomber', 'airTransport'];
@@ -45,6 +48,8 @@ export function newScene(scene: string, k: Kit): Extra {
   };
   const place = (u: { x: number; y: number; px: number; py: number }, x: number, y: number): void => { u.x = u.px = x; u.y = u.py = y; };
 
+  if (scene === 'fleet') return fleetScene(k);
+  if (scene === 'navy') return navyScene(k, k.selected ?? new Set());
   if (scene === 'units') { // rivit: oma, vihollinen, haamu, merkintä; viimeisessä M.O.L.E maan alla
     grass(50, 60, N, 92); known(50, 60, N, 92);
     place(boss, 58, 63);
