@@ -3,7 +3,8 @@ import { BUILDINGS, MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
 import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
 import { airProduct, towerToRocket } from './air';
 import { SECOND, sum } from './geo';
-import { isGone, minute, ready, unitCount, type Mind } from './mind';
+import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
+import { shipProduct } from './naval';
 import { foodOf, isSoldier, valueOf } from './stats';
 
 type Mix = Partial<Record<TrainableKind, number>>;
@@ -70,7 +71,8 @@ export function runTraining(m: Mind, t: Training): void {
   }
   // Viestinviejä kaukokäskyihin (25 kultaa, 0 ruokaa): pidetään 1 valmiina kotona, kun armeija on kasassa.
   const freeMain = ready(m, 'main').find((b) => b.queue.length === 0);
-  const wantMessengers = army >= 10 || v.own.some((u) => !u.live && !u.thrall && !isGone(m, u) && isSoldier(u.kind)) ? 1 : 0;
+  // Saaristossa lähetti vie käskyt merellä oleville laivoille ja saarille jääneille.
+  const wantMessengers = army >= 10 || v.own.some((u) => !u.live && !u.thrall && !isGone(m, u) && isSoldier(u.kind)) || (m.isles !== null && ownCount(m, 'shipyard') > 0) ? 1 : 0;
   if (freeMain && !upgrading && m.tick - t.messengerAt > 45 * SECOND && unitCount(m, 'messenger') < wantMessengers) {
     if (buy(freeMain, 'messenger')) t.messengerAt = m.tick;
   }
@@ -83,6 +85,14 @@ export function runTraining(m: Mind, t: Training): void {
   const rocket = towerToRocket(m);
   if (rocket && can(rocket, 'rocketTower', 130, 80)) {
     if (game.train(rocket.id, 'rocketTower') === 'ok') { v.resources.gold -= 130; v.resources.wood -= 80; }
+  }
+  // Saaristo: telakka tekee kuljetuslaivoja (naval.ts). Ensimmäiseen säästetään, jos varat eivät riitä.
+  if (m.isles) for (const b of ready(m, 'shipyard')) {
+    if (b.queue.length > 0 || !shipProduct(m)) continue;
+    if (!buy(b, 'transportShip') && unitCount(m, 'transportShip') === 0 && canSave(game.canTrain(b.id, 'transportShip'))) {
+      const { cost } = trainInfo('transportShip', v.faction);
+      m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
+    }
   }
   if (army >= skill.army) return;
 

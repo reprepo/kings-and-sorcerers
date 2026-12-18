@@ -3,6 +3,7 @@ import { BUILDINGS } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
 import { SECOND, centreOf, clampPoint, fieldLimit, gap, least, middle, sum, tileAt, toward } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, order, powerOf, ready, type Foe, type Mind } from './mind';
+import { sameIsle } from './naval';
 import { AA_TOWER, airValueOf, flies, hitsAir, hitsGround, isArmed, isTower, towerValue, valueOf } from './stats';
 
 export interface Defence { orderedAt: number; kingAt: number; target: Vec | null }
@@ -41,7 +42,8 @@ export function defend(m: Mind, d: Defence, threat: Threat, home: OwnView[], kin
   const brave = threat.ours + kingPower * 0.7 > threat.power * 0.7 || gap(threat.at, m.home) < 8;
   if (m.tick - d.orderedAt > (m.skill.focus ? 1.2 : 2.5) * SECOND) {
     d.orderedAt = m.tick;
-    const free = home.filter((u) => u.live && u.state !== 'fighting' && (!threat.air || hitsAir(u.kind)));
+    // Saaristossa vain samalla saarella olevat: toiselle saarelle ei kävellä (sameIsle on Classicissa aina tosi).
+    const free = home.filter((u) => u.live && u.state !== 'fighting' && (!threat.air || hitsAir(u.kind)) && (!m.isles || sameIsle(m, u, threat.at)));
     if (brave) order(m, free, 'attack', [threat.at], { returnHome: true });
     else order(m, free.filter((u) => gap(u, stand(m)) > 4), 'move', [stand(m)], { returnHome: false });
   }

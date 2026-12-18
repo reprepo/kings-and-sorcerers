@@ -37,6 +37,13 @@ export interface Skill {
   rocketWatch: number; // minuutti, josta alkaen yksi rocket tower tehdään varmuuden vuoksi (Infinity = vain nähtyihin)
   landings: boolean;   // maihinlasku ilmakuljetuksella
   kingFlight: 'never' | 'flee' | 'escorted'; // kuninkaan kuljettaminen: ei koskaan / vain pakoon / pakoon saattajien kanssa
+  // Saaristo (SAARISTO_JA_ILMASOTA.md, luku 8, naval.ts)
+  isles: readonly [number, number]; // uusia saaria vähintään ja enintään (ottelu arpoo väliltä)
+  richFirst: boolean;  // valtaa rikkaat saaret (iso kaivos) ensin
+  ships: number;       // kuljetuslaivoja enintään
+  settlers: number;    // työläisiä uuden saaren retkikunnassa
+  guards: number;      // sotilaita retkikunnan mukana
+  landing: 'bare' | 'escorted' | 'cleared'; // maihinnousu: ilman saattajia / sota-alusten saattamana / ranta tyhjennetään ensin (toinen vaihe)
 }
 
 export const SKILLS: Record<Level, Skill> = {
@@ -44,15 +51,18 @@ export const SKILLS: Record<Level, Skill> = {
     pace: 50, workers: 8, barracks: 1, workshops: 0, army: 56, trainBurst: 3, trainRest: 26, projects: 1, towers: 1, upgrades: 1, scouts: 1, mains: 2, margin: 1.15, firstAttack: 6, launch: 6, wave: 10, waveStep: 2, waveMax: 42, attackRest: 65,
     heavy: false, kingBuilds: false, counters: false, focus: false, doubts: false, tricks: 0,
     airForce: false, airFrom: Infinity, bombers: 0, fighters: 0, raidRisk: 0, rockets: 1, rocketWatch: Infinity, landings: false, kingFlight: 'never',
+    isles: [1, 1], richFirst: false, ships: 2, settlers: 3, guards: 1, landing: 'bare',
   },
   normal: {
     pace: 26, workers: 14, barracks: 3, workshops: 2, army: 96, trainBurst: 5, trainRest: 12, projects: 2, towers: 2, upgrades: 2, scouts: 1, mains: 3, margin: 1.15, firstAttack: 5.5, launch: 8, wave: 12, waveStep: 4, waveMax: 78, attackRest: 45,
     heavy: true, kingBuilds: false, counters: true, focus: true, doubts: false, tricks: 0.4,
     airForce: true, airFrom: 13, bombers: 3, fighters: 3, raidRisk: 0.9, rockets: 2, rocketWatch: Infinity, landings: false, kingFlight: 'flee',
+    isles: [2, 3], richFirst: false, ships: 4, settlers: 4, guards: 2, landing: 'escorted',
   },
   hard: {
     pace: 12, workers: 20, barracks: 4, workshops: 2, army: 130, trainBurst: 8, trainRest: 5, projects: 3, towers: 3, upgrades: 3, scouts: 2, mains: 3, margin: 1.15, firstAttack: 5, launch: 10, wave: 16, waveStep: 6, waveMax: 112, attackRest: 30,
     heavy: true, kingBuilds: true, counters: true, focus: true, doubts: true, tricks: 0.85,
     airForce: true, airFrom: 11, bombers: 5, fighters: 5, raidRisk: 0.6, rockets: 3, rocketWatch: 17, landings: true, kingFlight: 'escorted',
+    isles: [99, 99], richFirst: true, ships: 6, settlers: 5, guards: 3, landing: 'cleared',
   },
 };

@@ -166,3 +166,41 @@ Varmistus toisilla siemenillä (`tasa0..23`, sama asetelma, Brute–Noble–tasa
 - 12–35 min ikkunassa ratkesi `mitta`-siemenillä 76 % (ennen 85 %) ja `tasa`-siemenillä 76 % (ennen 81 %). **Tavoite 80 % ei täyty**: tasaväkiset helpot tekoälyt pelaavat usein 35–40 minuuttia.
 - Vaikea voittaa tavallisen 62–67 % (ennen 60–63 %). **Tavoite 75 % ei vieläkään täyty**, eikä tähän löytynyt tässä mitattavaa korjausta. Tavallinen voittaa helpon 88–100 % (ennen 79–96 %).
 - Testit, joissa oli vanhat hinnat: `tests/buildings.test.ts` ja `tests/sea.test.ts` vertaavat nyt Bruten hintaa Noblen hintaan (Brute kalliimpi), `tests/ui-magic.test.ts` laskee korjaushinnat uusilla kertoimilla. `tests/ai-air.test.ts` käyttää maihinlaskuotteluna siementä `mitta0` (vaikea Brute laskee maihin 18. minuutilla; `mitta5`:ssä maihinlaskua ei enää tullut 24 minuutissa). `tests/ai.test.ts`:n väärennetyn alun ottelussa `valhe1` ratkeaa vasta 39. minuutilla, joten aikaraja nostettiin 60 sekunnista 120 sekuntiin.
+
+## Saaristo (18.12.2026)
+
+Tekoäly elää saarilla (SAARISTO_JA_ILMASOTA.md, luku 8, ensimmäinen vaihe: ilman sota-aluksia). Koodi on `src/ai/naval.ts` (telakka, laivat, matkat) ja `src/ai/isles.ts` (saaret omasta kartasta). Classicissa mikään näistä ei ole käytössä: `Mind.isles` on `null`, `War.sea` puuttuu, eikä yksikään uusi haara arvo noppaa, joten Classicin ottelut ovat bitilleen samat kuin ennen (tarkistettu neljän Classic-ottelun tilatiivisteellä ennen ja jälkeen).
+
+| Taso | Saaristossa |
+|---|---|
+| Helppo | Telakka heti fortressin jälkeen, enintään 2 kuljetuslaivaa. Valtaa yhden uuden saaren (3 työläistä ja 1 vartija), lähimmän turvallisen. Maihinnousu ilman saattajia. Kuningasta ei kuljeteta koskaan. |
+| Tavallinen | Enintään 4 laivaa. Valtaa 2–3 saarta (4 työläistä, 2 vartijaa), kiistanalaiset (yhtä lähellä vihollista kuin kotia) vasta muiden jälkeen. Kuningas pakenee laivalla yksin, kun se on kotonaan häviämässä ja toisella saarella on oma päärakennus. |
+| Vaikea | Enintään 6 laivaa. Valtaa niin monta saarta kuin kannattaa, rikkaat (iso kaivos) ensin, myös kiistanalaiset (5 työläistä, 3 vartijaa). Kuningas pakenee vain saattajien kanssa (hätätilassa yksin). Maihinnousuun voi yhdistyä sen ilmamaihinlasku ja pommittajat (air.ts). |
+
+- **Saaret omasta kartasta.** `islesOf` merkitsee saaret tekoälyn omasta kartasta (`Mind.land`). Tuntematon ruutu yli 3 ruudun päässä tunnetusta maasta on vettä (`Mind.walk`), joten kävelyreitit, tiedustelukentät ja huijauksen paikat eivät enää kulje tuntemattoman meren yli. Väärennetty saari tai salmi johtaa tekoälyn harhaan: se voi lähteä valtaamaan saarta, jota ei ole. Epäonnistunut purku kirjataan epäilyksi (`Mind.doubts`), ja laiva kokeilee toista rantaa (enintään 3 kertaa) ja tuo lopulta joukot takaisin.
+- **Kävelykäskyt vain omalla saarella.** Kultaa kaivetaan ja puuta hakataan omalla saarella, rakentaja on samalla saarella kuin työmaa, puolustus lähettää vain uhan saarella olevat joukot, minikomentajat seuraavat vain saman saaren joukkoa, eikä kuningasta käsketä kävellen kotiin toiselta saarelta. Testi seuraa oikeassa ottelussa jokaista kävelijän käskyä: tunnetun veden yli ei käsketä ketään.
+- **Talous.** Telakka rakennetaan kotisaaren rannalle (yksi sivu kokonaan merta) heti fortressin jälkeen. Ensimmäinen laiva valtausta varten, sitten niin monta, että hyökkäysaalto mahtuu kyytiin (tason raja). Uuden saaren päärakennuksen hinta varataan (`Mind.pledge`), kun valtaus on tulossa tai kun kaivettavaa kultaa on alle 2 500. Kun kotisaaren kulta loppuu, ylimääräiset työläiset viedään saarelle, jolla on valmis päärakennus ja kultaa. Kotiin jää aina vähintään 3 työläistä.
+- **Maihinnousu.** Sota (`war.ts`) kysyy merikoukuilta (`War.sea`), onko kohde toisella saarella. Joukot ja lähin minikomentaja nousevat laivoihin telakan vierestä (siellä laivat tottelevat heti), laivat purkavat noin 12 ruudun päähän kohteesta tornien kantaman ulkopuolelle, ja maihin noussut joukko jatkaa sotana (`landed`): marssi tai piiritys ja apujoukot laivoilla. Tyhjäksi jääneeltä saarelta joukko jatkaa seuraavalle tai palaa laivalla (`strand`), ja saarille jääneet haetaan kotiin (enintään 2 yritystä yksikköä kohti). Uusi hyökkäys lähtee vasta, kun laivoja on tarpeeksi lähes koko aallolle (3 minuutin odotuksen jälkeen tai kullan loputtua heti).
+- **Puolustus.** Vihollisen kuljetuslaiva oman saaren lähellä: kotijoukot siirtyvät lähimmälle rannalle, ja toinen torni rakennetaan sille puolelle (`Mind.shore`).
+- **Toinen vaihe (sota-alukset, erikoislaivat).** Saumakohdat: `escortFor` (nyt tyhjä; `Skill.landing`: tavallinen `'escorted'` = fighter shipit saattavat, vaikea `'cleared'` = battleshipit tyhjentävät rannan), `shipGoal` (laivaston koostumus), `survey`/`beaches`/`embark` (matkat) ja `seaHooks` (sodan koukut).
+
+### Mittaukset Saaristossa (18.12.2026)
+
+Iso Saaristo-kartta (166 × 166), 12 ottelua asetelmaa kohti, paikat vaihdeltu vuorotellen, raja 45 min (Saariston ottelun yläraja). Asetelmat `a-…` (`node <hakemisto>/ai-measure.js a-bn-normal 0 11`; `ah-` = huge, `am-` = massive). Ennen tätä työtä tekoäly ei Saaristossa rakentanut telakkaa eikä laivoja, kotisaaren kulta loppui noin 16. minuutilla eikä yksikään ottelu ratkennut.
+
+| Ottelu | A% ratkenneista (A–B–tasan) | Ratkesi 12–45 min | Keskimäärin min | ms/askel |
+|---|---|---|---|---|
+| Brute – Noble, helppo | 12 % (1–7–4) | 67 % | 33,0 | 0,040 |
+| Brute – Noble, tavallinen | 20 % (2–8–2) | 83 % | 25,2 | 0,092 |
+| Brute – Noble, vaikea | 10 % (1–9–2) | 83 % | 26,4 | 0,198 |
+| Vaikea – tavallinen, Brute | 100 % (11–0–1) | 92 % | 26,2 | 0,142 |
+| Vaikea – tavallinen, Noble | 64 % (7–4–1) | 92 % | 28,7 | 0,161 |
+| Tavallinen – helppo, Brute | 92 % (11–1–0) | 100 % | 23,0 | 0,054 |
+| Tavallinen – helppo, Noble | 100 % (12–0–0) | 100 % | 26,5 | 0,068 |
+
+- **Kuninkaan kuolemaan 12–45 minuutissa: 88 %** (74/84, tavoite ≥ 80 % täyttyy). Helppo–helppo jää 67 %:iin: sen otteluista neljä venyy yli 45 minuutin.
+- **Vaikea voittaa tavallisen 82 %** (18/22 ratkenneesta; tavoite ≥ 75 % täyttyy) ja **tavallinen helpon 96 %** (23/24).
+- **Ajattelu 0,04–0,20 ms askelta kohti** (tavoite < 1 ms täyttyy). Yksittäinen huippu voi olla kymmeniä millisekunteja (saarten ja rantojen laskenta, valtauspaikan haku), kun kone on kuormitettu.
+- **Faction-tasapaino ei täyty**: Brute voittaa 10–20 % (4/28). Sama epätasapaino näkyy Classicissa (yllä, 0–23 %), joten se ei johdu Saaristosta; sitä ei tässä jahdattu. Mittausten välillä luku vaihteli paljon (aiemmassa 12 ottelun ajossa tavallinen Brute voitti 5/11), joten 12 ottelun otos on pieni.
+- Joka ottelussa molemmat rakentavat telakan 6.–9. minuutilla, tekevät 2–7 kuljetuslaivaa, valtaavat 1–4 saarta ja tekevät useita maihinnousuja. Kotikulta loppuu silti 10.–16. minuutilla, ja ratkaisemattomat ottelut ovat yleensä molemminpuolista uupumusta: kumpikaan ei saa pidettyä uutta saarta, ja armeijat kuluvat loppuun.
+- Laivojen ja telakan hintoihin ei koskettu.

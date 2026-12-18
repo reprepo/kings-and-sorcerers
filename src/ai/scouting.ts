@@ -29,9 +29,10 @@ function recruit(m: Mind, s: Scouting, now: number): void {
   const barracks = ready(m, 'barracks')[0];
   if (!barracks || m.tick < s.wait || m.tick - m.alarm < 15 * SECOND || m.workers.length < 6) return;
   const queued = m.v.buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === 'scout' || q.kind === 'spy').length, 0);
-  if (now + queued >= m.skill.scouts + (m.beaten ? 2 : 0)) return;
-  // Vakooja pääsee vihollisen tukikohtaan asti, joten Noble vaihtaa siihen, kun voi.
-  if (m.v.faction === 'noble' && m.skill.counters && minute(m) > 6 && unitCount(m, 'spy') === 0 && m.game.canTrain(barracks.id, 'spy') !== 'requires') {
+  // Saaristossa tutkittavaa on enemmän, ja scout soutaa saarelta toiselle.
+  if (now + queued >= m.skill.scouts + (m.beaten ? 2 : 0) + (m.isles ? 1 : 0)) return;
+  // Vakooja pääsee vihollisen tukikohtaan asti, joten Noble vaihtaa siihen, kun voi. Saaristossa vakooja ei pääse saarelta toiselle.
+  if (m.v.faction === 'noble' && m.skill.counters && !m.isles && minute(m) > 6 && unitCount(m, 'spy') === 0 && m.game.canTrain(barracks.id, 'spy') !== 'requires') {
     if (m.game.canTrain(barracks.id, 'spy') === 'ok') m.game.train(barracks.id, 'spy');
     return;
   }
@@ -44,7 +45,8 @@ export const newsAge = (m: Mind): number => (m.foeSeenAt < 0 ? Infinity : m.tick
 function send(m: Mind, s: Scouting, u: OwnView): void {
   const others = s.tours.map((t) => t.goal), doubt = m.skill.doubts ? m.doubts.find((d) => !d.checked) : undefined;
   let goal: Tour['goal'] = 'land', points: Vec[] = [];
-  if (m.beaten) points = landTour(m, u);
+  const sea = m.isles !== null && u.kind === 'scout'; // Saaristossa scout soutaa: koko kartta on sen ulottuvilla
+  if (m.beaten) points = sea ? seaTour(m, u) : landTour(m, u);
   else if (doubt && !others.includes('doubt') && (!thawWarning(m) || m.land[tileAt(doubt.at, m.mapSize)] !== T.ICE)) {
     goal = 'doubt'; doubt.checked = true;
     points = [doubt.at];
@@ -52,11 +54,11 @@ function send(m: Mind, s: Scouting, u: OwnView): void {
     goal = 'base';
     points = baseTour(m, s, u);
   }
-  if (points.length === 0) points = landTour(m, u);
+  if (points.length === 0) points = sea ? seaTour(m, u) : landTour(m, u);
   if (points.length === 0) return;
   let length = 0, at: Vec = u;
   for (const p of [...points, m.home]) { length += gap(at, p); at = p; }
-  const speed = u.kind === 'spy' ? 2.4 : 3.8;
+  const speed = u.kind === 'spy' ? 2.4 : sea ? 2.2 : 3.8;
   s.tours.push({ unitId: u.id, sentAt: m.tick, due: m.tick + Math.max(LIMIT, ((length * 1.5) / speed + 20) * SECOND), goal });
   order(m, [u], 'move', [...points, m.home], { returnHome: true });
 }
@@ -112,6 +114,42 @@ function landTour(m: Mind, u: OwnView): Vec[] {
   if (!first) return [];
   const out = [first.p];
   // Muutama kohde samalta suunnalta, ja ne kierretään järjestyksessä.
+  for (const s of spots) if (out.length < 4 && s.score > first.score - 1.6 && out.every((p) => gap(p, s.p) > 8) && out.some((p) => gap(p, s.p) < 24)) out.push(s.p);
+  const round: Vec[] = [];
+  let at: Vec = u;
+  while (out.length > 0) { const next = least(out, (p) => gap(p, at))!; out.splice(out.indexOf(next), 1); round.push(next); at = next; }
+  return round;
+}
+
+/**
+ * Saaristo: scout soutaa, joten se voi tutkia minkä tahansa paikan. Ensin oman saaren ympäristö ja lähisaaret,
+ * sitten kohti vihollisen arvattua kotia. Matka lasketaan suoraan (soutu on hidasta, joten kaukaiset paikat ovat kalliita).
+ */
+function seaTour(m: Mind, u: OwnView): Vec[] {
+  const base = foeBase(m), line = gap(m.home, base) || 1, early = minute(m) < 6;
+  const N = m.mapSize, scale = Math.max(1, N / 96), earlyCap = Math.round(48 * (N / 96)), avoidIce = thawWarning(m);
+  const spots: { p: Vec; score: number }[] = [];
+  for (let gy = 4; gy < N; gy += 8) for (let gx = 4; gx < N; gx += 8) {
+    if (avoidIce && m.land[gy * N + gx] === T.ICE) continue;
+    let dark = 0, age = 0, n = 0;
+    for (let dy = -3; dy <= 3; dy += 3) for (let dx = -3; dx <= 3; dx += 3) {
+      const y = gy + dy, x = gx + dx;
+      if (y < 0 || y >= N || x < 0 || x >= N) continue;
+      const i = y * N + x, at = m.landAt[i];
+      n++;
+      if (at < 0) dark++; else age += Math.min(1, (m.tick - at) / ((m.beaten ? 3 : 8) * MINUTE));
+    }
+    if (n === 0) continue;
+    const p = { x: gx + 0.5, y: gy + 0.5 }, worth = (dark * 3 + age) / n;
+    if (worth < 0.4 || foesNear(m, p, 10, 2 * MINUTE).length > 0 || towersNear(m, p, 10).length > 0) continue;
+    const detour = (gap(m.home, p) + gap(p, base)) / line - 1, far = gap(m.home, p) * 1.6;
+    if (early && far > earlyCap * 1.6) continue;
+    spots.push({ p, score: worth * 2 - detour * 1.2 - far * (0.008 / scale) + m.dice.next() * 0.5 });
+  }
+  spots.sort((a, b) => b.score - a.score);
+  const first = spots[0];
+  if (!first) return [];
+  const out = [first.p];
   for (const s of spots) if (out.length < 4 && s.score > first.score - 1.6 && out.every((p) => gap(p, s.p) > 8) && out.some((p) => gap(p, s.p) < 24)) out.push(s.p);
   const round: Vec[] = [];
   let at: Vec = u;
