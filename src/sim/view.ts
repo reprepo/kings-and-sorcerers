@@ -79,7 +79,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     const o = b.buildings[i];
     const bv: BuildingView = {
       id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: o.hp, maxHp: o.maxHp, progress: o.progress, builders: o.builders,
-      queue: o.queue.length === 0 ? [] : o.queue.map((q) => (q.unpaid ? { kind: q.kind, progress: q.progress, unpaid: true as const } : { kind: q.kind, progress: q.progress })),
+      queue: o.queue.length === 0 ? [] : o.queue.map((q) => ({ kind: q.kind, progress: q.progress, ...(q.unpaid ? { unpaid: true as const } : {}), ...(q.quota ? { quota: true as const } : {}) })),
     };
     if (o.repeat) bv.repeat = true;
     if (o.prodMode) bv.prodMode = o.prodMode;

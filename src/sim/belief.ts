@@ -872,6 +872,7 @@ export function buildingView(o: Building): BuildingView {
       kind: q.kind,
       progress: i === 0 && !q.unpaid ? 1 - q.left / q.total : 0,
       ...(q.unpaid ? { unpaid: true as const } : {}),
+      ...(q.fromQuota ? { quota: true as const } : {}),
     })),
   };
   if (o.repeat) v.repeat = true;

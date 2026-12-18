@@ -1972,11 +1972,10 @@ export class Match {
     return what && { what };
   }
 
-  /** Voiko hiirellä vetää muodostelmaviivan (vähintään 2 käskettävää joukkoa valittuna). */
+  /** Voiko hiirellä vetää muodostelmaviivan (vähintään 2 käskettävää joukkoa valittuna). Laivat ja lentävät tekevät oman linjansa. */
   canLineDrag(mode: 'smart' | Exclude<Aim, null>): boolean {
     if (this.frozen || this.ended || this.menuOpen) return false;
     if (mode === 'follow' || mode === 'rally' || mode === 'unload') return false;
-    if (this.units().some((u) => isShip(u.kind))) return false; // muodostelman paikat ovat maalla
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.formation) return false;
     const type = mode === 'smart' ? 'move' : mode;

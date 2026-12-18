@@ -109,7 +109,8 @@ export const SHIFT_STEP = 5;
 export const isQuotaMode = (b: Pick<BuildingView, 'prodMode'>): boolean => b.prodMode === 'quota';
 /** Kiintiö koskee vain joukkoja; kehitykset ja päivitykset menevät aina jonoon. */
 export const usesQuota = (b: Pick<BuildingView, 'prodMode'>, kind: ProductKind): boolean => isQuotaMode(b) && kind in TRAINING;
-export const queuedOf = (b: Pick<BuildingView, 'queue'>, kind: ProductKind): number => b.queue.filter((q) => q.kind === kind).length;
+/** Pelaajan itse jonottamat (kiintiön lisäämät eivät kuulu tähän: niitä ohjataan tavoitteella). */
+export const queuedOf = (b: Pick<BuildingView, 'queue'>, kind: ProductKind): number => b.queue.filter((q) => q.kind === kind && !q.quota).length;
 
 /** Mitä tuotenapin klikkaus tekee: vasen = +1, oikea = -1, Shift kertoo viidellä.
  *  Jonotilassa lisää tai peruu jonosta, kiintiötilassa (joukoilla) muuttaa tavoitetta 0..QUEUE_MAX. */
@@ -129,18 +130,18 @@ export function productClick(b: Pick<BuildingView, 'prodMode' | 'quota' | 'queue
   return queued > 0 ? { type: 'cancel', count: Math.min(step, queued) } : null;
 }
 
-/** Kiintiömerkki: active = kiintiötila päällä (muuten tallessa oleva tavoite näytetään himmeänä). */
+/** Kiintiömerkki: active = merkki näytetään kirkkaana (tavoite on voimassa tai kiintiötila on päällä). */
 export interface QuotaBadge { text: string; active: boolean; full: boolean }
-/** Tuotekuvakkeen laskurit. queue = jonossa olevien määrä (oikea yläkulma, vain jonotilassa joukoilla),
+/** Tuotekuvakkeen laskurit. queue = itse jonotettujen määrä (oikea yläkulma, vain jonotilassa joukoilla),
  *  quota = joukkojen "nyt/tavoite" (vasen yläkulma): kiintiötilassa aina (ilman tavoitetta pelkkä määrä),
- *  jonotilassa vain, jos lajille on asetettu tavoite. */
+ *  jonotilassa vain, jos lajille on asetettu tavoite. Tavoite on voimassa kummassakin tilassa. */
 export function productCounter(b: Pick<BuildingView, 'prodMode' | 'quota' | 'queue'>, kind: ProductKind, have: number): { queue: string; quota: QuotaBadge | null } {
   const quotaMode = usesQuota(b, kind);
   const n = quotaMode ? 0 : queuedOf(b, kind);
   const queue = n > 0 ? String(n) : '';
   if (!(kind in TRAINING)) return { queue, quota: null };
   const target = b.quota?.[kind as UnitKind] ?? 0;
-  if (target > 0) return { queue, quota: { text: `${have}/${target}`, active: quotaMode, full: have >= target } };
+  if (target > 0) return { queue, quota: { text: `${have}/${target}`, active: true, full: have >= target } };
   return { queue, quota: quotaMode ? { text: String(have), active: true, full: false } : null };
 }
 

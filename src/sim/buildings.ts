@@ -316,17 +316,29 @@ export function train(w: World, owner: PlayerId, buildingId: number, kind: Produ
   return first!;
 }
 
-function trainOne(w: World, owner: PlayerId, buildingId: number, kind: ProductKind, used: number, fromQuota = false): TrainResult {
+function trainOne(w: World, owner: PlayerId, buildingId: number, kind: ProductKind, used: number): TrainResult {
   const answer = canQueue(w, owner, buildingId, kind);
   if (answer !== 'ok') return answer;
   const b = w.buildings.find((o) => o.id === buildingId && o.owner === owner)!, offer = offerOf(w, b, kind) as Offer;
-  const q: Product = { kind, left: offer.seconds * TPS, total: offer.seconds * TPS, cost: { gold: 0, wood: 0 }, unpaid: true, ...(fromQuota ? { fromQuota: true as const } : {}) };
+  const q: Product = { kind, left: offer.seconds * TPS, total: offer.seconds * TPS, cost: { gold: 0, wood: 0 }, unpaid: true };
   b.queue.push(q);
   if (b.done && b.queue.length === 1) payQueued(w, b, q, used);
   return 'ok';
 }
 
-/** Peruu jonon lopusta alkaen enintään count kpl lajin kohtia: ensin maksamattomat, sitten maksetut (palautuksella). */
+/** Kiintiön puuttuva joukko jonon kärkeen (BAR): kaikkien aloittamattomien edelle, mutta kesken oleva kohta saa valmistua. */
+function quotaOne(w: World, b: Building, kind: TrainableKind, used: number): boolean {
+  if (canQueue(w, b.owner, b.id, kind) !== 'ok') return false;
+  const offer = offerOf(w, b, kind) as Offer;
+  const q: Product = { kind, left: offer.seconds * TPS, total: offer.seconds * TPS, cost: { gold: 0, wood: 0 }, unpaid: true, fromQuota: true };
+  const at = b.queue.length > 0 && !b.queue[0].unpaid ? 1 : 0;
+  b.queue.splice(at, 0, q);
+  if (at === 0 && b.done) payQueued(w, b, q, used);
+  return true;
+}
+
+/** Peruu jonon lopusta alkaen enintään count kpl lajin kohtia: ensin maksamattomat, sitten maksetut (palautuksella).
+ *  Kiintiön lisäämiin kohtiin ei kosketa: niitä ohjataan kiintiön tavoitteella. */
 export function cancelTrainKind(w: World, owner: PlayerId, buildingId: number, kind: ProductKind, count = 1): boolean {
   const b = w.buildings.find((o) => o.id === buildingId && o.owner === owner);
   if (!b || !Number.isFinite(count)) return false;
@@ -334,7 +346,7 @@ export function cancelTrainKind(w: World, owner: PlayerId, buildingId: number, k
   for (const paid of [false, true]) {
     for (let i = b.queue.length - 1; i >= 0 && left > 0; i--) {
       const q = b.queue[i];
-      if (q.kind !== kind || !q.unpaid === !paid) continue;
+      if (q.kind !== kind || !q.unpaid === !paid || q.fromQuota) continue;
       b.queue.splice(i, 1);
       refund(w, owner, q);
       left--; removed = true;
@@ -368,15 +380,13 @@ export function setRepeat(w: World, owner: PlayerId, buildingId: number, on: boo
   return true;
 }
 
-/** Vaihtaa tuotantotilan. Jonotilaan palattaessa kiintiön lisäämät maksamattomat kohdat poistetaan. */
+/** Vaihtaa tuotantotilan eli sen, mitä joukkonapin klikkaus tekee: jonotilassa lisää jonoon, kiintiötilassa muuttaa tavoitetta.
+ *  Asetettu kiintiö on voimassa kummassakin tilassa. */
 export function setProdMode(w: World, owner: PlayerId, buildingId: number, mode: ProdMode): boolean {
   const b = w.buildings.find((o) => o.id === buildingId && o.owner === owner && o.hp > 0);
   if (!b || !canRally(b.kind) || (mode !== 'queue' && mode !== 'quota')) return false;
   if (mode === 'quota') b.prodMode = 'quota';
-  else {
-    delete b.prodMode;
-    b.queue = b.queue.filter((q) => !(q.fromQuota && q.unpaid));
-  }
+  else delete b.prodMode;
   return true;
 }
 
@@ -395,7 +405,7 @@ export function setQuota(w: World, owner: PlayerId, buildingId: number, kind: Un
 
 /** Poistaa jonon lopusta kiintiön lisäämiä maksamattomia kohtia, joita tavoite ei enää tarvitse. */
 function trimQuota(w: World, b: Building, kind: UnitKind): void {
-  let extra = countOf(w, b.owner, kind) - (b.prodMode === 'quota' ? b.quota?.[kind] ?? 0 : 0);
+  let extra = countOf(w, b.owner, kind) - (b.quota?.[kind] ?? 0);
   for (let i = b.queue.length - 1; i >= 0 && extra > 0; i--) {
     const q = b.queue[i];
     if (q.kind !== kind || !q.fromQuota || !q.unpaid) continue;
@@ -424,11 +434,29 @@ function quotaPick(w: World, b: Building, used: number, fresh: Fresh, payable: b
   return paid ?? (payable ? null : best);
 }
 
-/** Kiintiötila: tyhjään jonoon lisätään seuraava laji. Jos mihinkään ei ole varaa, jäädään odottamaan suhteessa vajaimpaa. */
+/** Kiintiö (voimassa kummassakin tilassa): kun tavoitteesta puuttuu joukkoja eikä jonossa ole vielä kiintiön kohtaa,
+ *  seuraava laji nostetaan jonon kärkeen muiden edelle. Jos mihinkään ei ole varaa, valitaan suhteessa vajain. */
 function fillQuota(w: World, b: Building, used: number, fresh: Fresh): void {
-  if (b.prodMode !== 'quota' || !b.quota || b.queue.length > 0 || !b.done || b.hp <= 0) return;
+  if (!b.quota || !b.done || b.hp <= 0 || b.queue.some((q) => q.fromQuota)) return;
   const kind = quotaPick(w, b, used, fresh, false);
-  if (kind) trainOne(w, b.owner, b.id, kind, used, true);
+  if (kind) quotaOne(w, b, kind, used);
+}
+
+/** Kärjessä odottava kiintiön kohta ei pysäytä rakennusta: se vaihtuu kiintiön lajiin, jonka voi maksaa heti,
+ *  tai sen ohi pääsee jonossa seuraava kohta, jos se voidaan maksaa. Kiintiön kohta yrittää uudelleen tämän jälkeen. */
+function unblockQuota(w: World, b: Building, q: Product, used: number, fresh: Fresh): void {
+  b.queue.shift();
+  const kind = quotaPick(w, b, used, fresh, true);
+  if (kind && quotaOne(w, b, kind, used)) return;
+  b.queue.unshift(q);
+  const next = b.queue[1];
+  if (!next || !next.unpaid || next.fromQuota) return;
+  b.queue.splice(1, 1);
+  b.queue.unshift(next);
+  const paid = payQueued(w, b, next, used);
+  if (paid === 'paid') return;
+  b.queue.shift();
+  if (paid === 'wait') b.queue.splice(1, 0, next);
 }
 
 /** Asettaa tai poistaa rakennuksen kokoontumispisteen. Palauttaa true, jos muutos onnistui. */
@@ -486,20 +514,15 @@ function requeue(w: World, b: Building, kind: TrainableKind): void {
 export function stepTraining(w: World, foodUsed?: (owner: PlayerId) => number | undefined): { kind: TrainableKind; from: Building }[] {
   const out: { kind: TrainableKind; from: Building }[] = [];
   for (const b of w.buildings) {
-    if (b.prodMode === 'quota' && b.queue.length === 0) fillQuota(w, b, foodUsed?.(b.owner) ?? worldFoodUsed(w, b.owner), out);
+    if (b.quota) fillQuota(w, b, foodUsed?.(b.owner) ?? worldFoodUsed(w, b.owner), out);
     const q = b.queue[0];
     if (!q || !b.done || b.hp <= 0) continue;
     if (q.unpaid) {
       const used = foodUsed?.(b.owner) ?? worldFoodUsed(w, b.owner);
       const paid = payQueued(w, b, q, used);
       if (paid === 'drop') b.queue.shift();
-      // Kiintiön odottava kohta vaihtuu lajiin, jonka voi maksaa heti: rakennus ei seiso varojen takia turhaan.
-      if (paid === 'wait' && q.fromQuota && b.prodMode === 'quota' && b.queue.length === 1) {
-        b.queue.shift();
-        const kind = quotaPick(w, b, used, out, true);
-        if (kind) trainOne(w, b.owner, b.id, kind, used, true);
-        else b.queue.push(q);
-      }
+      // Kiintiön odottava kohta ei pidä rakennusta seisomassa varojen takia.
+      if (paid === 'wait' && q.fromQuota) unblockQuota(w, b, q, used, out);
       if (paid !== 'paid') continue;
     }
     if (--q.left > 0) continue;
@@ -512,7 +535,7 @@ export function stepTraining(w: World, foodUsed?: (owner: PlayerId) => number | 
       w.news.push({ kind: 'researched', owner: b.owner, what: b.kind, research: q.kind, at: centreOf(b), unitId: 0 });
     } else {
       out.push({ kind: q.kind, from: b });
-      if (b.repeat && b.prodMode !== 'quota') requeue(w, b, q.kind);
+      if (b.repeat && b.prodMode !== 'quota' && !q.fromQuota) requeue(w, b, q.kind);
     }
   }
   return out;

@@ -2,7 +2,7 @@
 import { beginAreaStep, clampAreaRadius } from './area';
 import { isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
-import { BUILDINGS, canBoard, isCarrier } from './data';
+import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canBoard, isCarrier } from './data';
 import { breakFollowCycle } from './follow';
 import { formationRowOf, formationTargets } from './formation';
 import { cancelAllDispatches } from './messengers';
@@ -149,14 +149,7 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end) };
 }
 
-const SHIP_GAP = 1.8;
-/**
- * Laivan piirroksen leveys ruutuina (render/ships.ts SHIP_BOX.tiles; tests/ship-spacing.test.ts pitää ne samoina).
- * Paikoilleen asettuvat laivat jättävät toisilleen tilaa tämän mukaan, jotteivät ne peitä toisiaan.
- */
-export const SHIP_LENGTH: Partial<Record<UnitKind, number>> = {
-  transportShip: 3.3, fighterShip: 2.45, antiAirShip: 2.85, battleship: 4.2, flagship: 4.4, fireShip: 2.2, submarine: 2.6,
-};
+export { SHIP_LENGTH };
 /** Mahtuvatko kaksi laivaa näin lähekkäin: sivusuunnassa 3/4 keskileveydestä, pystysuunnassa puolet (mastot saavat mennä edellisen eteen), aina vähintään SHIP_GAP. */
 export function shipsApart(a: Vec, ak: UnitKind, b: Vec, bk: UnitKind): boolean {
   const len = ((SHIP_LENGTH[ak] ?? 2.4) + (SHIP_LENGTH[bk] ?? 2.4)) / 2;

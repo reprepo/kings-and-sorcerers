@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { syncHoldings } from '../src/sim/belief';
-import { cancelTrainKind, setProdMode, setQuota, train } from '../src/sim/buildings';
+import { cancelTrainKind, setProdMode, setQuota, setRepeat, train } from '../src/sim/buildings';
 import { BUILDINGS, HEAL_AMOUNT, SPELLS, trainInfo } from '../src/sim/data';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { TPS, type ProductKind, type UnitKind, type Vec } from '../src/sim/types';
@@ -185,7 +185,7 @@ describe('tuotannon määrä, peruminen ja kiintiö', () => {
     expect(cancelTrainKind(a.w, 0, main.id, 'worker')).toBe(false);
   });
 
-  it('kiintiötila täyttää armeijan tavoitteeseen asti ja näkyy rakennuksessa', () => {
+  it('kiintiö täyttää armeijan tavoitteeseen asti kummassakin tilassa ja näkyy rakennuksessa', () => {
     const a = arena();
     rich(a);
     a.raise('farm', 24, 14); a.raise('farm', 28, 14);
@@ -193,11 +193,9 @@ describe('tuotannon määrä, peruminen ja kiintiö', () => {
     a.put(0, 'swordsman', 30.5, 30.5); // olemassa oleva lasketaan mukaan
     expect(setQuota(a.w, 0, br.id, 'swordsman', 3)).toBe(true);
     expect(setQuota(a.w, 0, br.id, 'archer', 1)).toBe(true);
-    a.run(5);
-    expect(br.queue).toEqual([]); // jonotilassa kiintiö ei tee mitään
-    expect(setProdMode(a.w, 0, br.id, 'quota')).toBe(true);
     a.run(1);
-    expect(br.queue[0]?.fromQuota).toBe(true);
+    expect(br.queue[0]?.fromQuota).toBe(true); // kiintiö on voimassa myös jonotilassa
+    expect(setProdMode(a.w, 0, br.id, 'quota')).toBe(true);
     a.until(() => count(a, 'swordsman') === 3 && count(a, 'archer') === 1 && br.queue.length === 0, 400 * TPS);
     a.run(60 * TPS);
     expect([count(a, 'swordsman'), count(a, 'archer')]).toEqual([3, 1]);
@@ -250,6 +248,71 @@ describe('tuotannon määrä, peruminen ja kiintiö', () => {
     expect([count(a, 'swordsman'), count(a, 'archer'), br.queue.length]).toEqual([2, 1, 0]);
   });
 
+  it('puuttuva kiintiöjoukko koulutetaan seuraavana jonossa olevien edellä, kesken oleva saa valmistua (BAR)', () => {
+    const a = arena();
+    rich(a);
+    a.raise('farm', 24, 14); a.raise('farm', 28, 14);
+    const br = a.raise('barracks', 20, 20);
+    a.put(0, 'swordsman', 30.5, 30.5);
+    a.run(2);
+    expect(buy(a, br, 'archer', 3)).toBe('ok');
+    a.run(TPS);
+    expect(br.queue[0]?.unpaid).toBeUndefined(); // ensimmäinen jousimies on jo työn alla
+    setProdMode(a.w, 0, br.id, 'quota');
+    setQuota(a.w, 0, br.id, 'swordsman', 2); // 1/2: yksi puuttuu
+    setProdMode(a.w, 0, br.id, 'queue');
+    a.run(1);
+    expect(br.queue.map((q) => [q.kind, q.fromQuota ?? false])).toEqual([['archer', false], ['swordsman', true], ['archer', false], ['archer', false]]);
+    a.until(() => count(a, 'archer') === 1, 60 * TPS);
+    a.run(1);
+    expect(br.queue.map((q) => [q.kind, q.unpaid ?? false])).toEqual([['swordsman', false], ['archer', true], ['archer', true]]);
+    a.until(() => count(a, 'swordsman') === 2, 60 * TPS);
+    // Menetetty joukko täydennetään taas ennen jonossa odottavia: aloitettu jousimies saa valmistua.
+    const sword = a.w.units.find((u) => u.owner === 0 && u.kind === 'swordsman' && !u.dead)!;
+    a.run(TPS);
+    expect(br.queue[0]?.kind).toBe('archer');
+    a.b.ghosts.get(sword.id)!.lost = true; // pelaaja tietää joukon menetetyksi
+    a.run(1);
+    expect(br.queue.map((q) => q.kind)).toEqual(['archer', 'swordsman', 'archer']);
+    expect(br.queue[1]?.fromQuota).toBe(true);
+  });
+
+  it('kiintiön kohta, johon ei ole varaa, päästää maksettavissa olevan jonon kohdan ohi ja yrittää sen jälkeen uudelleen', () => {
+    const a = arena();
+    a.raise('farm', 24, 14); a.raise('farm', 28, 14);
+    const br = a.raise('barracks', 20, 20);
+    a.run(2);
+    a.me.gold = 0; a.me.wood = 0;
+    buy(a, br, 'swordsman'); // odottaa varoja
+    setQuota(a.w, 0, br.id, 'archer', 1); // jousimies vaatii puuta
+    a.run(1);
+    expect(br.queue.map((q) => [q.kind, q.fromQuota ?? false, q.unpaid])).toEqual([['archer', true, true], ['swordsman', false, true]]);
+    const sword = trainInfo('swordsman', a.me.faction).cost;
+    a.me.gold = sword.gold; // miekkamieheen riittää, jousimieheen ei
+    a.run(1);
+    expect(br.queue.map((q) => [q.kind, q.fromQuota ?? false, q.unpaid ?? false])).toEqual([['swordsman', false, false], ['archer', true, true]]);
+    a.until(() => count(a, 'swordsman') === 1, 60 * TPS);
+    a.run(2);
+    expect(br.queue.map((q) => [q.kind, q.unpaid])).toEqual([['archer', true]]); // kiintiö odottaa taas kärjessä
+    a.me.wood = 1000; a.me.gold = 1000;
+    a.until(() => count(a, 'archer') === 1, 60 * TPS);
+    a.run(30);
+    expect(br.queue.length).toBe(0);
+  });
+
+  it('jonon toisto ei toista kiintiön joukkoja', () => {
+    const a = arena();
+    rich(a);
+    a.raise('farm', 24, 14);
+    const br = a.raise('barracks', 20, 20);
+    a.run(2);
+    setRepeat(a.w, 0, br.id, true);
+    setQuota(a.w, 0, br.id, 'swordsman', 1);
+    a.until(() => count(a, 'swordsman') === 1, 60 * TPS);
+    a.run(30);
+    expect(br.queue).toEqual([]);
+  });
+
   it('menetetyksi tiedetty joukko ei täytä kiintiötä, ja sama tieto näkyy pelaajan näkymässä', () => {
     const a = arena();
     rich(a);
@@ -266,7 +329,7 @@ describe('tuotannon määrä, peruminen ja kiintiö', () => {
     expect(br.queue.map((q) => q.kind)).toEqual(['swordsman']);
   });
 
-  it('kiintiön pienentäminen ja jonotilaan palaaminen poistavat kiintiön maksamattomat kohdat', () => {
+  it('kiintiön pienentäminen poistaa kiintiön maksamattomat kohdat, jonotilaan palaaminen ei', () => {
     const a = arena();
     const br = a.raise('barracks', 20, 20);
     a.me.gold = 0; a.me.wood = 0; // kohdat jäävät odottamaan maksamattomina
@@ -280,7 +343,9 @@ describe('tuotannon määrä, peruminen ja kiintiö', () => {
     setQuota(a.w, 0, br.id, 'spearman', 1);
     br.queue.push({ kind: 'spearman', left: 1, total: 1, cost: { gold: 0, wood: 0 }, unpaid: true, fromQuota: true });
     expect(setProdMode(a.w, 0, br.id, 'queue')).toBe(true);
-    expect(br.queue.map((q) => q.kind)).toEqual(['archer']);
+    expect(br.queue.map((q) => q.kind)).toEqual(['archer', 'spearman']);
+    // Käsin peruminen ei koske kiintiön kohtiin.
+    expect(cancelTrainKind(a.w, 0, br.id, 'spearman')).toBe(false);
     // Väärät arvot hylätään.
     expect(setQuota(a.w, 0, br.id, 'worker', 1)).toBe(false); // ei tehdä parakeissa
     expect(setQuota(a.w, 0, br.id, 'swordsman', NaN)).toBe(false);

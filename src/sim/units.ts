@@ -83,9 +83,9 @@ export const STATS: Record<UnitKind, Stats> = {
   // Ilmajoukot (SAARISTO_JA_ILMASOTA.md, luku 7). Hävittäjä osuu vain lentäviin, pommittaja maahan ja rakennuksiin.
   fighter: stats(220, 0, 4.0, 9, weapon(12, 16, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
   bomber: stats(320, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2 })),
-  airTransport: stats(300, 0, 2.6, 8),
+  airTransport: stats(67, 0, 2.6, 8), // hauras kuten kuljetuslaiva
   // Laivat (luku 6). Kuljetuslaiva ei ammu. Vain taistelulaiva ampuu maalle ja rakennuksiin.
-  transportShip: stats(450, 2, 2.4, 8),
+  transportShip: stats(100, 0, 2.4, 8), // hauras: tarvitsee saattajan
   fighterShip: stats(320, 1, 3.4, 9, weapon(14, 18, 1.4, 5, { hits: NAVAL, look: 'cannon', building: 0, vs: { transportShip: 1.75 } })),
   antiAirShip: stats(420, 1, 2.6, 9, weapon(16, 22, 1.5, 7, { hits: FLAK, look: 'cannon', building: 0, vs: AA_VS })),
   battleship: stats(1100, 4, 1.5, 9, weapon(50, 65, 3.5, 7, { splash: GROUND_SPLASH.battleship!, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, building: 2 })),

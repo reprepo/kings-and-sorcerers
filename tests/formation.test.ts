@@ -372,3 +372,74 @@ describe('paikallinen esikatselu (localRules)', () => {
     expect(localRules(gv).planFormation(ownIds, mLine)).toEqual(g.planFormation(ownIds, mLine));
   });
 });
+
+describe('laivojen ja lentävien linja', () => {
+  /** Vasen puolisko maata, oikea puolisko merta (x >= 40). */
+  const coast = (): Uint8Array => {
+    const chart = openChart();
+    for (let y = 0; y < MAP_SIZE; y++) for (let x = 40; x < MAP_SIZE; x++) chart[idx(x, y)] = T.WATER;
+    return chart;
+  };
+  const isRow = (vs: readonly Vec[], y: number): void => { for (const v of vs) expect(v.y).toBeCloseTo(y, 1); };
+
+  it('eri laivat muodostavat yhden linjan veteen ilman lajin mukaisia rivejä', () => {
+    const chart = coast();
+    const line = [p(44.5, 30.5), p(60.5, 30.5)];
+    const kinds = ['battleship', 'fighterShip', 'transportShip', 'antiAirShip', 'fireShip'] as const;
+    const group: FormationUnit[] = kinds.map((kind, i) => ({ id: i + 1, kind, x: 45 + i * 3, y: 40 }));
+    const { slots, dest } = formationTargets(line, group, chart);
+    const all = [...slots.values()];
+    expect(all).toHaveLength(5);
+    isRow(all, 30.5); // kaikki samalla viivalla: ei etu- eikä takalinjaa
+    for (const v of all) expect(chart[idx(Math.floor(v.x), Math.floor(v.y))]).toBe(T.WATER);
+    const xs = all.map((v) => v.x).sort((a, b) => a - b);
+    for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(3); // väli suurimman laivan mukaan
+    expect(chart[idx(Math.floor(dest.x), Math.floor(dest.y))]).toBe(T.WATER);
+  });
+
+  it('lyhyelle viivalle mahtumattomat laivat menevät uuteen riviin taakse lähtöpaikan puolelle', () => {
+    const chart = coast();
+    const line = [p(48.5, 30.5), p(54.5, 30.5)];
+    const group: FormationUnit[] = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, kind: 'fighterShip', x: 45 + i * 3, y: 45 }));
+    const all = [...formationTargets(line, group, chart).slots.values()];
+    const front = all.filter((v) => Math.abs(v.y - 30.5) < 0.1), back = all.filter((v) => v.y > 31);
+    expect(front.length).toBeGreaterThan(1);
+    expect(front.length + back.length).toBe(6);
+    for (const v of back) expect(v.y).toBeGreaterThanOrEqual(30.5 + 1.8 - 1e-6);
+  });
+
+  it('eri lentävät muodostavat yhden linjan tarkasti viivalle', () => {
+    const chart = openChart();
+    const line = [p(20.5, 20.5), p(30.5, 20.5)];
+    const kinds = ['bomber', 'fighter', 'airTransport', 'flyingWagon', 'fighter'] as const;
+    const group: FormationUnit[] = kinds.map((kind, i) => ({ id: i + 1, kind, x: 22 + i * 2, y: 35 }));
+    const all = [...formationTargets(line, group, chart).slots.values()];
+    isRow(all, 20.5);
+    expect(Math.min(...all.map((v) => v.x))).toBeCloseTo(20.5, 2);
+    expect(Math.max(...all.map((v) => v.x))).toBeCloseTo(30.5, 2);
+  });
+
+  it('sekavalinnassa maa-, meri- ja ilmajoukot muodostavat kukin oman linjansa samalle viivalle', () => {
+    const chart = coast();
+    const line = [p(30.5, 30.5), p(50.5, 30.5)];
+    const group: FormationUnit[] = [
+      ...Array.from({ length: 3 }, (_, i) => ({ id: 1 + i, kind: 'swordsman' as const, x: 31 + i, y: 40 })),
+      ...Array.from({ length: 3 }, (_, i) => ({ id: 10 + i, kind: 'archer' as const, x: 31 + i, y: 41 })),
+      ...Array.from({ length: 3 }, (_, i) => ({ id: 20 + i, kind: 'fighter' as const, x: 35 + i, y: 41 })),
+      ...Array.from({ length: 2 }, (_, i) => ({ id: 30 + i, kind: 'fighterShip' as const, x: 45 + i * 3, y: 41 })),
+    ];
+    const { slots } = formationTargets(line, group, chart);
+    const at = (ids: number[]): Vec[] => ids.map((id) => slots.get(id)!);
+    // Lentävät ovat etulinjassa viivalla, eivät maajoukkojen takana.
+    isRow(at([20, 21, 22]), 30.5);
+    // Laivat ovat yhdessä linjassa vedessä viivan kohdalla.
+    const ships = at([30, 31]);
+    isRow(ships, 30.5);
+    for (const v of ships) expect(v.x).toBeGreaterThanOrEqual(40);
+    // Maajoukot pitävät rivinsä maalla: miekkamiehet edessä, jousimiehet takana.
+    const swords = at([1, 2, 3]), archers = at([10, 11, 12]);
+    for (const v of [...swords, ...archers]) expect(v.x).toBeLessThan(40);
+    expect(Math.max(...swords.map((v) => v.y))).toBeLessThan(Math.min(...archers.map((v) => v.y)));
+  });
+
+});

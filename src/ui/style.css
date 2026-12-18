@@ -332,6 +332,7 @@ button small:empty { display: none; }
 .jono i b { display: block; height: 100%; background: #b98a2c; }
 .jono button:hover:not(.tyhja) .nimi { text-decoration: line-through; }
 .jono button.maksamaton { border-style: dashed; opacity: .7; } /* toiston kohta, jota ei ole vielä maksettu */
+.jono button.kiintio { border-color: var(--sininen); } /* kiintiön lisäämä kohta: koulutetaan muun jonon edellä */
 .rakenteilla { color: var(--punainen); font-size: 16px; font-weight: 600; margin: 0; }
 .toistomerkki { color: var(--punainen); font-size: 13px; font-weight: 600; margin: 0; }
 button[data-voima='2'][aria-pressed='true'] { background: var(--sininen); }
@@ -1251,5 +1252,5 @@ button.bar.tulossa .bar-ind i { animation: bar-ind-wait 1s ease-in-out infinite 
 .osto:has(> .tuotantolaskuri:not(.kiintio):not(:empty)) > .nimi { padding-right: 19px; } /* pitkä nimi rivittyy eikä jää jonon määrän alle */
 .osto .tuotantolaskuri.kiintio { right: auto; left: 3px; background: var(--sininen); }
 .osto .tuotantolaskuri.kiintio.taynna { background: var(--vihrea); }
-.osto .tuotantolaskuri.kiintio.lepaa { opacity: .5; } /* jonotila: kiintiö tallessa mutta ei voimassa */
+.osto .tuotantolaskuri.kiintio.lepaa { opacity: .5; } /* kiintiötila ilman tavoitetta */
 .jono .lisaa { align-self: center; font-weight: 700; font-size: 13px; padding: 0 4px; }
