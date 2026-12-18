@@ -43,7 +43,12 @@ export interface Skill {
   ships: number;       // kuljetuslaivoja enintään
   settlers: number;    // työläisiä uuden saaren retkikunnassa
   guards: number;      // sotilaita retkikunnan mukana
-  landing: 'bare' | 'escorted' | 'cleared'; // maihinnousu: ilman saattajia / sota-alusten saattamana / ranta tyhjennetään ensin (toinen vaihe)
+  landing: 'bare' | 'escorted' | 'cleared'; // maihinnousu: ilman saattajia / fighter shipien saattamana / battleshipit tyhjentävät rannan ensin
+  // Merisota (fleet.ts)
+  fleet: 'fixed' | 'react' | 'flagship'; // laivaston koostumus: aina sama / vastaa nähtyihin laivoihin ja lentäviin / vastaa ja käyttää flagshipiä
+  fleetFood: number;   // sota-alusten ruoka enintään
+  specials: number;    // tulilaivoja (Brute) enintään; 0 = ei erikoislaivoja. Noble tekee sukellusveneen, kun specials > 0.
+  seaReach: number;    // kuinka kaukana telakasta nähtyjä vihollislaivoja jahdataan (ruutuja)
 }
 
 export const SKILLS: Record<Level, Skill> = {
@@ -52,17 +57,20 @@ export const SKILLS: Record<Level, Skill> = {
     heavy: false, kingBuilds: false, counters: false, focus: false, doubts: false, tricks: 0,
     airForce: false, airFrom: Infinity, bombers: 0, fighters: 0, raidRisk: 0, rockets: 1, rocketWatch: Infinity, landings: false, kingFlight: 'never',
     isles: [1, 1], richFirst: false, ships: 2, settlers: 3, guards: 1, landing: 'bare',
+    fleet: 'fixed', fleetFood: 6, specials: 0, seaReach: 24,
   },
   normal: {
     pace: 26, workers: 14, barracks: 3, workshops: 2, army: 96, trainBurst: 5, trainRest: 12, projects: 2, towers: 2, upgrades: 2, scouts: 1, mains: 3, margin: 1.15, firstAttack: 5.5, launch: 8, wave: 12, waveStep: 4, waveMax: 78, attackRest: 45,
     heavy: true, kingBuilds: false, counters: true, focus: true, doubts: false, tricks: 0.4,
     airForce: true, airFrom: 13, bombers: 3, fighters: 3, raidRisk: 0.9, rockets: 2, rocketWatch: Infinity, landings: false, kingFlight: 'flee',
     isles: [2, 3], richFirst: false, ships: 4, settlers: 4, guards: 2, landing: 'escorted',
+    fleet: 'react', fleetFood: 15, specials: 1, seaReach: 34,
   },
   hard: {
     pace: 12, workers: 20, barracks: 4, workshops: 2, army: 130, trainBurst: 8, trainRest: 5, projects: 3, towers: 3, upgrades: 3, scouts: 2, mains: 3, margin: 1.15, firstAttack: 5, launch: 10, wave: 16, waveStep: 6, waveMax: 112, attackRest: 30,
     heavy: true, kingBuilds: true, counters: true, focus: true, doubts: true, tricks: 0.85,
     airForce: true, airFrom: 11, bombers: 5, fighters: 5, raidRisk: 0.6, rockets: 3, rocketWatch: 17, landings: true, kingFlight: 'escorted',
     isles: [99, 99], richFirst: true, ships: 6, settlers: 5, guards: 3, landing: 'cleared',
+    fleet: 'flagship', fleetFood: 30, specials: 3, seaReach: 40,
   },
 };

@@ -7,6 +7,7 @@ import { createEconomy, kingHome, runEconomy, type Economy } from './economy';
 import { MINUTE, SECOND } from './geo';
 import { SKILLS, type Level } from './levels';
 import { askSilent, createMind, look, type Mind } from './mind';
+import type { FleetStats } from './fleet';
 import { createNaval, fleeBySea, kingAbroad, runNaval, type Naval } from './naval';
 import { Dice } from './rng';
 import { createScouting, runScouting, type Scouting } from './scouting';
@@ -24,7 +25,7 @@ export interface Ai {
 export interface AiState {
   war: { phase: string; launches: number; force: number };
   air: { raids: number; landings: number; flights: number };
-  naval: (Naval['stats'] & { plan: number; voyages: string[] }) | null;
+  naval: (Naval['stats'] & { plan: number; voyages: string[]; fleet: FleetStats }) | null;
 }
 
 interface Brain { m: Mind; economy: Economy; training: Training; scouting: Scouting; defence: Defence; war: War; deceit: Deceit; air: Air; naval: Naval | null }
@@ -60,7 +61,7 @@ export function createAi(opts: { seed: string; level: Level }): Ai {
       return {
         war: { phase: war.phase, launches: war.launches, force: war.force.size },
         air: { raids: air.raids, landings: air.landings, flights: air.flights },
-        naval: naval ? { ...naval.stats, plan: naval.plan, voyages: naval.voyages.map((v) => `${v.kind}:${v.phase}:${v.riders.length}${v.site ? `@${v.site.x},${v.site.y}` : ''}`) } : null,
+        naval: naval ? { ...naval.stats, plan: naval.plan, fleet: naval.fleet.stats, voyages: naval.voyages.map((v) => `${v.kind}:${v.phase}:${v.riders.length}${v.site ? `@${v.site.x},${v.site.y}` : ''}`) } : null,
       };
     },
   };

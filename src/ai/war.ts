@@ -164,7 +164,8 @@ function consider(m: Mind, w: War): void {
   const impatient = w.launches > 0 && waited >= (skill.attackRest + 110) * SECOND;
   const minWave = impatient ? skill.launch : Math.min(cap * 0.65, Math.max(skill.launch, Math.round(cap * 0.6)));
   const need = stalled ? (m.v.resources.gold < 60 ? 1 : 2) : m.beaten ? 8 : armyFull ? Math.min(food, minWave) : minWave;
-  if (!m.main || minute(m) < w.opening || m.tick < w.restUntil || food < need || budget < (stalled ? 1 : Math.min(skill.launch, need))) return;
+  // Tyhjä joukko ei lähde: ruoka voi olla täynnä (laivat, työläiset), vaikka kotona ei ole yhtään sotilasta (need olisi 0).
+  if (troops.length === 0 || !m.main || minute(m) < w.opening || m.tick < w.restUntil || food < need || budget < (stalled ? 1 : Math.min(skill.launch, need))) return;
   if (!m.beaten && w.launches > 0 && m.foeBuildings.size === 0 && !foeKing(m) && m.foeSeenAt > 0 && m.tick - m.foeSeenAt < 3 * MINUTE && m.foeHomes.length <= 1) m.beaten = true;
   if (m.beaten) {
     if (foeKing(m) || m.foeBuildings.size > 0) m.beaten = false; else { hunt(m, w, troops); return; }

@@ -1,5 +1,5 @@
 // Mitä pelaaja tietää joukkojen arvoista (docs/VAIHE2B.md). value on arvio yhden joukon taisteluvoimasta: miekkamies = 36.
-import { FACTIONS, TRAINING, hasFactionStats } from '../sim/data';
+import { FACTIONS, TRAINING, hasFactionStats, isShip } from '../sim/data';
 import type { BuildingKind, Faction, UnitKind } from '../sim/types';
 
 // Voima maataistelussa. Hävittäjä ei osu maahan eikä rakennuksiin, joten sen maavoima on nolla (ilmavoima: AIR_VALUE).
@@ -7,7 +7,10 @@ const VALUE: Partial<Record<UnitKind, number>> = {
   swordsman: 36, spearman: 24, archer: 30, cavalry: 50, catapult: 55, giant: 115, flyingWagon: 190, fighter: 0, bomber: 110, mole: 105, minicommander: 60, commander: 100, sorcerer: 14,
 };
 const TOWER: Partial<Record<BuildingKind, number>> = { archerTower: 80, cannonTower: 120 };
-export const SPEED: Partial<Record<UnitKind, number>> = { catapult: 1.3, giant: 1.6, flyingWagon: 1.2, fighter: 4.0, bomber: 2.2, airTransport: 2.6, mole: 1.5, cavalry: 3.9, scout: 3.8 };
+export const SPEED: Partial<Record<UnitKind, number>> = {
+  catapult: 1.3, giant: 1.6, flyingWagon: 1.2, fighter: 4.0, bomber: 2.2, airTransport: 2.6, mole: 1.5, cavalry: 3.9, scout: 3.8,
+  transportShip: 2.4, fighterShip: 3.4, antiAirShip: 2.6, battleship: 1.5, flagship: 1.8, fireShip: 3.6, submarine: 2.2,
+};
 
 /** Yhden terveen joukon voima. Factionin kertoimet ja kehitykset muuttavat sitä vähän. */
 export function valueOf(kind: UnitKind, faction: Faction, upgrades = 0): number {
@@ -40,3 +43,24 @@ export const airValueOf = (kind: UnitKind): number => AIR_VALUE[kind] ?? 0;
 export const AA_TOWER: Partial<Record<BuildingKind, { risk: number; range: number }>> = {
   rocketTower: { risk: 3, range: 9 }, archerTower: { risk: 1, range: 7 }, castle: { risk: 1.3, range: 8 },
 };
+
+// ---- Merisota ----
+
+/**
+ * Voima meritaistelussa laivaa vastaan (hävittäjälaiva = 40). Arvio on kestävyyden ja tulivoiman tulon neliöjuuri:
+ * taistelulaiva ja lippulaiva kestävät ja satuttavat moninkertaisesti, ilmatorjuntalaiva on heikko isoja laivoja vastaan
+ * (× 0,4), ja tulilaiva räjähtää kerran (130 vahinkoa 2 ruudun säteellä). Kuljetuslaiva, sukellusvene ja soutuvene eivät ammu.
+ * Laivat eivät ole maavoimaa (VALUE): vain taistelulaiva ampuu maalle, ja siitä huolehtii merisota (fleet.ts).
+ */
+const SEA_VALUE: Partial<Record<UnitKind, number>> = { fighterShip: 40, antiAirShip: 32, battleship: 95, flagship: 100, fireShip: 30 };
+/** Yhden terveen laivan voima meritaistelussa. Factionin kertoimet muuttavat sitä kuten maajoukoilla. */
+export function seaValueOf(kind: UnitKind, faction: Faction): number {
+  const f = FACTIONS[faction], own = kind === 'fireShip' || !hasFactionStats(kind);
+  return (SEA_VALUE[kind] ?? 0) * (own ? 1 : Math.sqrt(f.hp * f.damage));
+}
+/** Osuu laivoihin ja soutuveneisiin (SAARISTO_JA_ILMASOTA.md, luku 6): jousimies, katapultti, sorcerer, pommittaja, lentävä vaunu
+ *  ja aseistetut laivat. Lähitaistelijat, hävittäjä ja rocket tower eivät. */
+export const hitsSea = (kind: UnitKind): boolean =>
+  kind === 'archer' || kind === 'catapult' || kind === 'sorcerer' || kind === 'bomber' || kind === 'flyingWagon' || (isShip(kind) && kind in SEA_VALUE);
+/** Laivoihin ampuvat tornit ja kantama rakennuksen keskeltä (rocket tower ampuu vain lentäviin). */
+export const SEA_TOWER: Partial<Record<BuildingKind, number>> = { archerTower: 7, cannonTower: 7, castle: 8 };
