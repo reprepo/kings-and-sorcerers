@@ -142,25 +142,50 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
-  // Laivat asettuvat veteen väljemmin, koska ne ovat isompia.
-  const harbour = ships.length > 0 ? shipSlots(chart, end, ships.length, prev) : [];
-  if (ships.length > 0) {
-    const order = ships.slice().sort((a, b) => dist(a, harbour[0] ?? end) - dist(b, harbour[0] ?? end) || a.id - b.id);
-    order.forEach((g, i) => slots.set(g.id, harbour[Math.min(i, harbour.length - 1)] ?? vec(end)));
-  }
+  // Laivat asettuvat veteen väljemmin, koska ne ovat isompia. Lähin laiva saa lähimmän paikan.
+  const fleetOrder = ships.slice().sort((a, b) => dist(a, end) - dist(b, end) || a.id - b.id);
+  const harbour = ships.length > 0 ? shipSlots(chart, end, fleetOrder.map((g) => g.kind), prev) : [];
+  fleetOrder.forEach((g, i) => slots.set(g.id, harbour[i] ?? vec(end)));
   return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end) };
 }
 
 const SHIP_GAP = 1.8;
-/** Paikat laivoille vedessä tai jäässä lähimmästä alkaen, vähintään SHIP_GAP toisistaan. Kartalla tuntematon vesi kelpaa. */
-export function shipSlots(chart: Uint8Array, center: Vec, count: number, from?: Vec): Vec[] {
-  const pool = slotsAround(chart, center, Math.max(4, count * 6), from, false, 'sail');
-  const out: Vec[] = [];
+/**
+ * Laivan piirroksen leveys ruutuina (render/ships.ts SHIP_BOX.tiles; tests/ship-spacing.test.ts pitää ne samoina).
+ * Paikoilleen asettuvat laivat jättävät toisilleen tilaa tämän mukaan, jotteivät ne peitä toisiaan.
+ */
+export const SHIP_LENGTH: Partial<Record<UnitKind, number>> = {
+  transportShip: 3.3, fighterShip: 2.45, antiAirShip: 2.85, battleship: 4.2, flagship: 4.4, fireShip: 2.2, submarine: 2.6,
+};
+/** Mahtuvatko kaksi laivaa näin lähekkäin: sivusuunnassa 3/4 keskileveydestä, pystysuunnassa puolet (mastot saavat mennä edellisen eteen), aina vähintään SHIP_GAP. */
+export function shipsApart(a: Vec, ak: UnitKind, b: Vec, bk: UnitKind): boolean {
+  const len = ((SHIP_LENGTH[ak] ?? 2.4) + (SHIP_LENGTH[bk] ?? 2.4)) / 2;
+  return Math.abs(a.x - b.x) >= Math.max(SHIP_GAP, len * 0.75) || Math.abs(a.y - b.y) >= Math.max(SHIP_GAP, len * 0.5);
+}
+export interface Berth { at: Vec; kind: UnitKind }
+/** Lähin vapaa paikka laivalle valmiista ehdokkaista. Jos väljää paikkaa ei ole, se, jossa on eniten tilaa. */
+function freeBerth(pool: readonly Vec[], kind: UnitKind, taken: readonly Berth[]): Vec | undefined {
+  let best: Vec | undefined, room = -1;
   for (const p of pool) {
-    if (out.every((q) => Math.abs(q.x - p.x) >= SHIP_GAP || Math.abs(q.y - p.y) >= SHIP_GAP)) out.push(p);
-    if (out.length >= count) break;
+    let worst = Infinity;
+    for (const t of taken) {
+      if (shipsApart(p, kind, t.at, t.kind)) continue;
+      worst = Math.min(worst, Math.max(Math.abs(p.x - t.at.x), Math.abs(p.y - t.at.y)));
+    }
+    if (worst === Infinity) return p;
+    if (worst > room) { room = worst; best = p; }
   }
-  for (let i = 0; out.length < count && pool.length > 0; i++) out.push(pool[i % pool.length]);
+  return best;
+}
+/** Paikat laivoille vedessä tai jäässä lähimmästä alkaen niin, etteivät ne peitä toisiaan (shipsApart). kinds-järjestyksessä. Kartalla tuntematon vesi kelpaa. */
+export function shipSlots(chart: Uint8Array, center: Vec, kinds: readonly UnitKind[], from?: Vec, taken: readonly Berth[] = []): Vec[] {
+  const pool = slotsAround(chart, center, Math.max(8, (kinds.length + taken.length) * 10), from, false, 'sail');
+  const busy = taken.slice(), out: Vec[] = [];
+  for (const kind of kinds) {
+    const at = freeBerth(pool, kind, busy) ?? pool[0] ?? vec(center);
+    out.push(at);
+    busy.push({ at, kind });
+  }
   return out;
 }
 

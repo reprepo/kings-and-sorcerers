@@ -63,16 +63,20 @@ export function goalText(v: Info, i: number): Goal {
       return fi
         ? { title: 'Kouluta sotilaita', how: 'Klikkaa parakkeja ja paina jotakin sotilasta, esimerkiksi Miekkamies.' }
         : { title: 'Train soldiers', how: 'Click the barracks and press a soldier, such as Swordsman.' };
-    case 4:
+    case 4: {
+      const fort = ready(v, 'fortress', 'castle');
       return fi
         ? {
           title: 'Rakenna sepän paja tai torneja', optional: true,
-          how: 'Valitse työläinen ja avaa Kehitys tai Puolustus. Sepän paja parantaa aseita, ja tornit suojaavat tukikohtaa.',
+          how: (fort ? '' : 'Molemmat vaativat linnoituksen: klikkaa päärakennusta ja paranna se linnoitukseksi. ')
+            + 'Valitse työläinen ja avaa Kehitys tai Puolustus. Sepän paja parantaa aseita, ja tornit suojaavat tukikohtaa.',
         }
         : {
           title: 'Build a blacksmith or towers', optional: true,
-          how: 'Select a worker and open Tech or Defense. The blacksmith upgrades weapons, and towers protect your base.',
+          how: (fort ? '' : 'Both need a fortress: click the town hall and upgrade it into a fortress. ')
+            + 'Select a worker and open Tech or Defense. The blacksmith upgrades weapons, and towers protect your base.',
         };
+    }
     case 5: {
       if (fi) {
         const need = !ready(v, 'blacksmith') ? 'Rakenna ensin sepän paja ja sitten taian pyhäkkö. Molemmat ovat Kehitys-välilehdellä.'

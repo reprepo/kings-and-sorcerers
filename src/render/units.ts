@@ -122,6 +122,27 @@ export class Figure {
   hp = 1;                   // viimeksi nähty kuntoprosentti (uppoava laiva)
   sinks = false;            // katoaminen näytetään uppoamisena
 
+  /** Piirroksen leveys ruutuina. */
+  get width(): number { return this.w; }
+  private clipMask: Graphics | null = null;
+  /**
+   * Leveä vihollinen (laiva, ilmakuljetus) näkyvyyden reunalla: kuva rajataan valojen ympyröihin, jottei se
+   * leviä tutkimattoman pergamentin päälle. lights = näkyvän alueen ympyrät ruutuina, null = ei rajausta.
+   */
+  clip(lights: readonly { x: number; y: number; r: number }[] | null): void {
+    if (!lights || lights.length === 0) {
+      if (this.clipMask) { this.root.mask = null; this.clipMask.destroy(); this.clipMask = null; }
+      return;
+    }
+    const g = this.clipMask ??= this.root.addChild(new Graphics());
+    g.clear();
+    // Maskin piirros on hahmon omissa koordinaateissa: hahmo on siirretty ja kauempaa katsottuna suurennettu.
+    const k = this.root.scale.x || 1, ox = this.root.position.x, oy = this.root.position.y;
+    for (const l of lights) g.circle((l.x * U - ox) / k, (l.y * U - oy) / k, (l.r * U) / k);
+    g.fill(0xffffff);
+    this.root.mask = g;
+  }
+
   constructor(private art: Art, readonly id: number) {
     this.shadow = sprite(art, 'shadow');
     this.ring = sprite(art, 'ring');
@@ -442,6 +463,23 @@ function gripLeft(u: OwnView, tick: number): number {
   return (u.thrall!.until - tick) / (TPS * (u.kind === 'scout' || u.kind === 'messenger' ? s.cheapSeconds : s.seconds));
 }
 
+/** Valojen reunan pehmeys ruutuina: maasto häivyttyy pergamenttiin suunnilleen tämän verran ympyrän ulkopuolella. */
+const LIGHT_SOFT = 0.3;
+/**
+ * Valot, joihin leveä hahmo rajataan, kun se on näkyvän alueen reunalla. null = hahmo mahtuu valoon kokonaan
+ * (tai on kapea, jolloin se näkyy kokonaan kuten muutkin joukot).
+ */
+function edgeLights(f: Figure, lights: GameView['lights'], light: LightField, alpha: number): { x: number; y: number; r: number }[] | null {
+  const half = f.width / 2;
+  if (half < 0.8 || light.at(f.pos.x, f.pos.y) >= half + 0.6) return null;
+  const out: { x: number; y: number; r: number }[] = [];
+  for (const l of lights) {
+    const x = l.px + (l.x - l.px) * alpha, y = l.py + (l.y - l.py) * alpha, r = l.r + LIGHT_SOFT;
+    if (Math.hypot(x - f.pos.x, y - f.pos.y) < r + half + 3) out.push({ x, y, r });
+  }
+  return out;
+}
+
 export class UnitLayer {
   readonly marks = new Container({ sortableChildren: true });
   readonly ghosts = new Container({ sortableChildren: true });
@@ -531,10 +569,13 @@ export class UnitLayer {
       const key = `e${e.id}`;
       keep.add(key);
       const f = this.figure(key, e.id, ALTITUDE[e.kind] ? this.air : this.live);
-      if (this.seen(f, e, inView)) f.set({
-        kind: e.kind, faction: e.faction ?? view.enemyFaction, look: 'enemy', color: e.color, now, tilePx, x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha,
-        dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1, rowing: !!e.rowing,
-      });
+      if (this.seen(f, e, inView)) {
+        f.set({
+          kind: e.kind, faction: e.faction ?? view.enemyFaction, look: 'enemy', color: e.color, now, tilePx, x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha,
+          dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1, rowing: !!e.rowing,
+        });
+        f.clip(edgeLights(f, view.lights, light, alpha));
+      }
       f.hp = e.maxHp > 0 ? e.hp / e.maxHp : 1; f.sinks = f.ship && f.hp < 0.5; // pahasti vaurioitunut vihollislaiva upposi eikä purjehtinut pois
     }
     for (const m of view.chart.marks.values()) {

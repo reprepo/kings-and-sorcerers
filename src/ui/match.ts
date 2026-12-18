@@ -6,6 +6,7 @@ import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
 import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, canRally, isCarrier, isMachine, isMain, isShip, satisfiesBuilding } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type Strength, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
+import { flies } from '../sim/units';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
@@ -37,7 +38,7 @@ import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText 
 import type { LobbyState } from '../net/client';
 import type { EliminatedNotice } from '../net/protocol';
 import { ChatBox, type LogTabs } from './chat';
-import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText } from './names';
+import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText, setHelpMap } from './names';
 import { formatTime } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
 import {
@@ -186,6 +187,7 @@ export class Match {
     this.faction = faction;
     this.game = link?.game ?? make(seed, faction);
     this.view = this.game.view();
+    setHelpMap(this.view.mapKind); // ohjetekstit puhuvat laivoista vain Saaristossa
     this.worldAudio = new WorldAudioTracker(this.audio);
     this.hud = new Hud({
       faction,
@@ -219,7 +221,7 @@ export class Match {
     });
     this.thralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
     if (link) this.net = this.goOnline(link);
-    else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, {
+    else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, this.view.mapKind ?? 'classic', {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
     this.hudBox = h('div', { class: 'hud' }, h('div', { class: 'ylarivi' }, this.hud.top), this.minimap.el, this.panel.el, this.groupsBar.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
@@ -590,7 +592,7 @@ export class Match {
   private goOnline(link: NetLink): Online {
     const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
     const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
-    const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, audio: this.act.audio, language: this.act.language }, {
+    const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, audio: this.act.audio, language: this.act.language, map: this.view.mapKind ?? 'classic' }, {
       close: () => this.openMenu(false),
       pause: () => this.togglePause(),
       resign: () => {
@@ -760,7 +762,7 @@ export class Match {
     const a = this.acc;
     return this.view.own.filter((u) => !u.aboard).map((u) => {
       const p = this.renderer.tileToScreen(u.live ? { x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a } : u);
-      return { id: u.id, kind: u.kind, thrall: !!u.thrall, busy: !!u.busy, ...this.bodyAt(u.kind, this.looksFrom(u), p) };
+      return { id: u.id, kind: u.kind, thrall: !!u.thrall, busy: !!u.busy, fy: flies(u.kind) ? p.y + 1e5 : p.y, ...this.bodyAt(u.kind, this.looksFrom(u), p) };
     });
   }
   /** Minkä factionin mallilla yksikkö piirretään: hallittu näyttää entiseltä omistajaltaan. */

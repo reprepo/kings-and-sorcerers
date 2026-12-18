@@ -5,6 +5,7 @@ import { isShip } from '../sim/data';
 import { SHIP_REACH } from '../sim/transport';
 import { T, type UnitKind, type Vec } from '../sim/types';
 import { canHit, canHitBuildings, isArmed, targetLayer } from './logic';
+import { helpOnArchipelago } from './names';
 
 /** Ruudun maasto pelaajan tietojen mukaan (T.UNKNOWN = ei tiedetä). */
 export type KnownAt = (x: number, y: number) => number;
@@ -89,7 +90,9 @@ export function cannotHitReason(kinds: readonly UnitKind[], target: HitTarget): 
   if (layer === 'air') {
     return ships
       ? tr('Of ships, only the anti-air ship hits flying units', 'Laivoista vain ilmatorjuntalaiva osuu lentäviin')
-      : tr('Only archers, sorcerers, fighters and anti-air ships can hit flying units', 'Vain jousimiehet, velhot, hävittäjät ja ilmatorjuntalaivat osuvat lentäviin');
+      : helpOnArchipelago()
+        ? tr('Only archers, sorcerers, fighters and anti-air ships can hit flying units', 'Vain jousimiehet, velhot, hävittäjät ja ilmatorjuntalaivat osuvat lentäviin')
+        : tr('Only archers, sorcerers and fighters can hit flying units', 'Vain jousimiehet, velhot ja hävittäjät osuvat lentäviin');
   }
   if (layer === 'sea') {
     return fighters

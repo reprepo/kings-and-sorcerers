@@ -5,7 +5,7 @@ import { generateArchipelago } from '../src/sim/archipelago';
 import { ICE_RIM } from '../src/sim/data';
 import { createScenario } from '../src/sim/scenario';
 import { MAP_SIZES, T, type MapSizeKey } from '../src/sim/types';
-import { seaTerrainColor, terrainColor } from '../src/ui/minimap';
+import { LEAD_RGB, seaTerrainColor, terrainColor, widenLeads } from '../src/ui/minimap';
 
 const G = T.GRASS, W = T.WATER, U = T.UNKNOWN;
 const lum = (c: readonly number[]): number => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
@@ -95,5 +95,19 @@ describe('saaristo pikkukartalla kaikilla kolmella koolla', () => {
     const iceCol = seaTerrainColor(T.ICE, 'live', 'winter', 1, false), snow = seaTerrainColor(G, 'live', 'winter', 0, false);
     expect(iceCol).not.toEqual(snow);
     expect(iceCol[2] - iceCol[0]).toBeGreaterThan(snow[2] - snow[0]); // jää on sinisempää kuin lumi
+  });
+});
+
+describe('railot pikkukartalla', () => {
+  it('ruudun levyinen railo levenee viereisiin jääruutuihin, maa ja vesi eivät muutu', () => {
+    const N = 7, t = new Uint8Array(N * N).fill(T.ICE);
+    for (let x = 0; x < N; x++) t[6 * N + x] = T.GRASS;
+    const leads = new Uint8Array(N * N);
+    for (let y = 0; y < 6; y++) { t[y * N + 3] = T.WATER; leads[y * N + 3] = 1; }
+    const wide = widenLeads(leads, t, N);
+    for (let y = 0; y < 6; y++) for (const x of [2, 3, 4]) expect(wide[y * N + x], `${x},${y}`).toBe(1);
+    expect(wide[2 * N + 1]).toBe(0);
+    for (let x = 0; x < N; x++) expect(wide[6 * N + x]).toBe(0);
+    expect(seaTerrainColor(T.ICE, 'live', 'winter', 1, false, false, true)).toEqual([...LEAD_RGB.live]);
   });
 });

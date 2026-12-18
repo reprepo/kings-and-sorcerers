@@ -6,6 +6,10 @@ import type { QuotaBadge, Shortage } from './economy';
 import { withKey } from './hotkeys';
 import { price, setProblem } from './icons';
 
+/** Pitkät suomen yhdyssanat (Ilmatorjuntalaiva) saavat tavutuskohdan, jotta nimi rivittyy kapeassa napissa eikä valu yli. */
+const JOINTS = /(?<=\p{L}{3})(?=torjunta|laiva|kuljetus|torni|rakennus|komentaja|viejä)/gu;
+export const breakable = (name: string): string => name.replace(JOINTS, '\u00ad');
+
 export interface Ware { name: string; picture: Node | null; help: string; key?: string }
 /** counter = laskurit kuvakkeen kulmissa: queue = jonossa olevat (oikea), quota = kiintiö "nyt/tavoite" (vasen). */
 export interface Offer {
@@ -28,7 +32,7 @@ export class Shop<K extends string> {
   /** pick saa klikkauksen tiedot; oikea klikkaus välitetään vain, jos rightClick on päällä. */
   constructor(private wares: ReadonlyMap<K, Ware>, pick: (kind: K, how: PickInfo) => void, rightClick = false) {
     for (const [kind, w] of wares) {
-      const name = h('span', { class: 'nimi' }, withKey(w.name, w.key)), cost = h('span', { class: 'ostohinta' }), note = h('small');
+      const name = h('span', { class: 'nimi' }, withKey(breakable(w.name), w.key)), cost = h('span', { class: 'ostohinta' }), note = h('small');
       const counter = h('b', { class: 'tuotantolaskuri', 'aria-hidden': 'true' });
       const quota = h('b', { class: 'tuotantolaskuri kiintio', 'aria-hidden': 'true' });
       const point = (): void => { this.pointed = kind; this.explain(); };
@@ -59,7 +63,7 @@ export class Shop<K extends string> {
       if (!o) continue;
       const w = this.wares.get(kind)!;
       const shortcut = o.key ?? w.key;
-      setText(i.name, withKey(o.name ?? w.name, shortcut));
+      setText(i.name, withKey(breakable(o.name ?? w.name), shortcut));
       if (shortcut) {
         setAttr(i.el, 'aria-keyshortcuts', shortcut.toLowerCase());
         setAttr(i.el, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${shortcut.length === 1 ? shortcut.toUpperCase() : shortcut}.`);
