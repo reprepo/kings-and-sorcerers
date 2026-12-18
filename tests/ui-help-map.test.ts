@@ -107,8 +107,6 @@ describe('tekstit vastaavat simulaatiota', () => {
       setHelpMap('archipelago');
       expect(UNIT_HELP.bomber).toMatch(ship);
       expect(SPELL_HELP.fireball).toMatch(ship);
-      expect(FACTION_HELP.brute).toMatch(lang === 'fi' ? /tulilaiva/ : /fire ship/);
-      expect(FACTION_HELP.noble).toMatch(lang === 'fi' ? /sukellusvene/ : /submarine/);
       expect(cannotHitReason(['swordsman'], { unit: 'fighter' })).toMatch(ship);
     });
     it(`tykkitorni vaatii linnan ja sepän pajan (${lang})`, () => {

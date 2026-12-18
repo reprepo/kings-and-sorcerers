@@ -175,8 +175,8 @@ export class HelpBrowser {
 }
 
 const factionCards = (): Record<Faction, { army: string; kinds: readonly UnitKind[] }> => ({
-  brute: { army: tr('Strong and expensive units', 'Voimakkaat ja kalliit joukot'), kinds: ['swordsman', 'giant', 'flyingWagon'] },
-  noble: { army: tr('Cheap and weaker units', 'Halvat ja heikommat joukot'), kinds: ['swordsman', 'spy', 'mole'] },
+  brute: { army: tr('Smash the opponent', 'Murskaa vihollinen'), kinds: ['swordsman', 'giant', 'flyingWagon'] },
+  noble: { army: tr('Outsmart the opponent', 'Päihitä vastustaja älyllä'), kinds: ['swordsman', 'spy', 'mole'] },
 });
 
 /** Kaksi korttia, joista toinen on aina valittuna. Vihollinen saa toisen. */
@@ -633,7 +633,6 @@ export class StartMenu {
         h('div', { class: 'ottelu-sarake' },
           h('span', { class: 'otsake' }, tr('Opponent', 'Vastustaja')),
           this.opponent.el,
-          h('p', { class: 'selitys' }, tr('The AI plays by the same rules as a human and can also deceive you.', 'Tekoäly pelaa samoilla säännöillä kuin ihminen ja osaa myös huijata.')),
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')),
           this.playSpeed.el,
           h('div', { class: 'ilmasto-valinnat' },
@@ -666,7 +665,6 @@ export class StartMenu {
           h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
           h('label', { for: 'seed' }, tr('Seed', 'Karttakoodi')),
           h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
-          h('p', { class: 'selitys' }, tr('The same seed always generates the same map.', 'Samalla karttakoodilla syntyy aina sama kartta.')),
         ),
       ),
       this.error,

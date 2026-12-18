@@ -186,19 +186,14 @@ export const SPELL_NAMES: Record<SpellKind, string> = localizedRecord(SPELL_NAME
 export const FACTION_NAMES: Record<Faction, string> = FACTION_NAMES_COMMON;
 
 const FACTION_HELP_EN: Record<Faction, string> = {
-  brute: 'Strong and expensive units. Special units: giant and flying wagon.',
-  noble: 'Cheap and weaker units. Special units: spy and M.O.L.E.',
+  brute: 'Smash the opponent.',
+  noble: 'Outsmart the opponent.',
 };
 const FACTION_HELP_FI: Record<Faction, string> = {
-  brute: 'Voimakkaat ja kalliit joukot. Erikoisjoukot: jätti ja lentävä vaunu.',
-  noble: 'Halvat ja heikommat joukot. Erikoisjoukot: vakooja ja M.O.L.E.',
+  brute: 'Murskaa vihollinen.',
+  noble: 'Päihitä vastustaja älyllä.',
 };
-const FACTION_SHIP: Record<Faction, readonly [string, string]> = {
-  brute: [' On the Archipelago also the fire ship.', ' Saaristossa myös tulilaiva.'],
-  noble: [' On the Archipelago also the submarine.', ' Saaristossa myös sukellusvene.'],
-};
-export const FACTION_HELP: Record<Faction, string> = mapAware(localizedRecord(FACTION_HELP_EN, FACTION_HELP_FI),
-  (text, f) => text + (helpMap === 'archipelago' ? tr(...FACTION_SHIP[f]) : ''));
+export const FACTION_HELP: Record<Faction, string> = localizedRecord(FACTION_HELP_EN, FACTION_HELP_FI);
 
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 
