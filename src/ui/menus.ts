@@ -7,7 +7,7 @@ import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
 import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPicture } from './icons';
-import { ensureInkFilters, inkBox, inkPlainButtons } from './ink';
+import { ensureInkFilters, inkBox, inkCrestSvg, inkPlainButtons, inkRuleSvg } from './ink';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
@@ -322,27 +322,16 @@ const introText = (): string => tr(
   'Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie viestinviejä.',
 );
 
+/** Alkuruudun kruunu ja viivat, musteella käsin piirrettyinä (ink.ts). */
 function menuCrest(): HTMLElement {
   const el = h('div', { class: 'alku-koriste', 'aria-hidden': 'true' });
-  el.innerHTML =
-    '<svg viewBox="0 0 220 26" width="220" height="26">' +
-    '<path d="M6 15h66M148 15h66" stroke="currentColor" stroke-width="1" opacity=".55" stroke-linecap="round"/>' +
-    '<path d="M77 15l4-3.2 4 3.2-4 3.2zM135 15l4-3.2 4 3.2-4 3.2z" fill="currentColor" opacity=".7"/>' +
-    '<path d="M94 20.5h32M96.5 18L94 9.5l8.5 4.8L110 5.5l7.5 8.8 8.5-4.8-2.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>' +
-    '<circle cx="94" cy="7.5" r="1.3" fill="currentColor"/>' +
-    '<circle cx="110" cy="3.6" r="1.6" fill="currentColor"/>' +
-    '<circle cx="126" cy="7.5" r="1.3" fill="currentColor"/>' +
-    '</svg>';
+  el.innerHTML = inkCrestSvg();
   return el;
 }
 
 function menuRule(): HTMLElement {
   const el = h('div', { class: 'alku-erotin', 'aria-hidden': 'true' });
-  el.innerHTML =
-    '<svg viewBox="0 0 220 12" width="220" height="12">' +
-    '<path d="M4 6h94M122 6h94" stroke="currentColor" stroke-width="1" opacity=".45" stroke-linecap="round"/>' +
-    '<path d="M110 1.5l4.5 4.5-4.5 4.5L105.5 6z" fill="currentColor" opacity=".75"/>' +
-    '</svg>';
+  el.innerHTML = inkRuleSvg();
   return el;
 }
 
@@ -590,10 +579,10 @@ export class StartMenu {
     const onlineBtn = button(tr('Online', 'Verkkopeli'), () => cb.ononline(), { cls: 'valikko-nappi' });
     const helpBtn = button(tr('How to play', 'Näin pelaat'), () => this.openModal('help', helpBtn), { cls: 'valikko-nappi' });
     const settingsBtn = button(tr('Settings', 'Asetukset'), () => this.openModal('settings', settingsBtn), { cls: 'valikko-nappi' });
-    // Jokaisella napilla oma aarrekarttansa (aarrekartat/kartta-1…5.svg)
-    [this.playBtn, this.tutorialBtn, onlineBtn, helpBtn, settingsBtn].forEach((b, i) => b.classList.add(`kartta-${i + 1}`));
+    // Jokainen nappi on oma revitty pergamentinpalansa (pergamentti-pala-1…5)
+    [this.playBtn, this.tutorialBtn, onlineBtn, helpBtn, settingsBtn].forEach((b, i) => b.classList.add(`pala-${i + 1}`));
 
-    const hero = h('section', { class: 'alku-kehys', 'aria-label': tr('Main menu', 'Alkuvalikko') },
+    const hero = h('section', { class: 'alku-kehys revittu', 'aria-label': tr('Main menu', 'Alkuvalikko') },
       menuCrest(),
       h('h1', {}, 'Kings and Sorcerers'),
       h('p', { class: 'alku-alaotsikko' }, tr('Build your kingdom', 'Rakenna valtakuntasi')),
@@ -1014,7 +1003,7 @@ export class EndScreen {
       this.el.classList.add('sivussa');
     }, { cls: 'paanappi' });
     this.el = h('section', { class: `loppu ${o.tone}`, 'aria-label': tr('Match ended', 'Ottelu päättyi') },
-      h('div', { class: 'pergamentti kortti' },
+      h('div', { class: 'pergamentti revittu kortti' },
         h('h1', {}, o.title),
         h('p', { class: 'johdanto' }, o.reason),
         fi
@@ -1025,6 +1014,7 @@ export class EndScreen {
       ));
     this.truth.hidden = !o.reveal;
     setAttr(this.el, 'tabindex', '-1');
+    inkPlainButtons(this.el);
   }
   focus(): void { this.truth.focus(); }
 }

@@ -21,6 +21,7 @@ import {
 import { ControlGroupsBar, mergeIntoGroup, pruneGroups, type ControlGroup } from './groups';
 import { Hud } from './hud';
 import { Input } from './input';
+import { inkPlainButtons } from './ink';
 import { LetterMode } from './letter-mode';
 import {
   advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight, nextHold, nextStance,
@@ -581,7 +582,7 @@ export class Match {
     }, { cls: 'paanappi' }) : null;
     const leaveBtn = button(tr('Leave', 'Poistu'), () => this.act.quit(), { cls: canWatch ? undefined : 'paanappi' });
     const el = h('section', { class: 'loppu tappio', 'aria-label': tr('Eliminated', 'Putosit ottelusta') },
-      h('div', { class: 'pergamentti kortti' },
+      h('div', { class: 'pergamentti revittu kortti' },
         h('h1', {}, text.title),
         h('p', { class: 'johdanto' }, text.reason),
         getLang() === 'fi'
@@ -589,6 +590,7 @@ export class Match {
           : h('p', {}, 'Duration ', h('strong', {}, formatTime(this.view.tick)), ', faction ', h('strong', {}, FACTION_NAMES[this.view.faction])),
         h('div', { class: 'pino' }, ...(watchBtn ? [watchBtn] : []), leaveBtn),
       ));
+    inkPlainButtons(el);
     this.eliminatedOverlay = el;
     this.el.append(el);
     this.audio.playFanfare('defeat');
