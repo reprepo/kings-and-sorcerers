@@ -38,7 +38,7 @@ export type Duty = 'guard' | 'repair' | 'escort' | 'clear' | 'fire' | 'scout';
 /** Vaikean rannan tyhjennys: taistelulaivat (ja lippulaiva) ampuvat purkupaikan tornit ja puolustajat ennen maihinnousua. */
 export interface Clearing { isle: number; drop: Vec; ships: number[]; at: number; due: number; done: number; looked: boolean }
 /** Saattue: saattajat seuraavat matkan ensimmäistä laivaa. */
-interface Convoy { voyage: Voyage; ids: number[]; lead: number }
+interface Convoy { voyage: Voyage; ids: number[]; lead: number; cover?: Vec } // cover = suojapaikka purkupaikan edustalla (ei seurata)
 export interface FleetStats {
   built: Record<string, number>; // sota-aluksia valmistunut lajeittain
   escorts: number; kingEscorts: number; clearings: number; cleared: number; hunts: number; battles: number; fires: number; dives: number; retreats: number;
@@ -247,10 +247,33 @@ export function escortVoyage(m: Mind, nav: Naval, v: Voyage): void {
   const picked = pool.slice(0, flee ? 4 : hard(m) ? 6 : 3);
   if (picked.length === 0) return;
   for (const u of picked) { f.duty.set(u.id, 'escort'); f.told.delete(u.id); }
-  follow(m, picked, v.ships[0]);
-  f.convoys.push({ voyage: v, ids: picked.map((u) => u.id), lead: v.ships[0] });
+  // Kuninkaan laivaa seurataan. Maihinnousun ja valtauksen saattajat ajavat omaa reittiään suojapaikkaan purkupaikan
+  // edustalle (hyökkäysliike, voima 1: ne ampuvat matkalla ja perillä uhkaa): kuljetusten perässä ne tukkivat sataman ja
+  // purkupaikan, ja isoilla kartoilla maihinnousut jäivät puolitiehen (docs/VAIHE6.md, Merisota).
+  const cover = flee ? null : coverPoint(m, v);
+  if (cover) order(m, picked, 'attack', [cover], { strength: 1 });
+  else follow(m, picked, v.ships[0]);
+  f.convoys.push({ voyage: v, ids: picked.map((u) => u.id), lead: v.ships[0], cover: cover ?? undefined });
   f.stats.escorts++;
   if (flee) f.stats.kingEscorts++;
+}
+
+/** Suojapaikka: vesiruutu 5–9 ruudun päässä purkupaikasta, lähimpänä tulosuuntaa (lastauspaikkaa). null = ei vettä. */
+function coverPoint(m: Mind, v: Voyage): Vec | null {
+  const drop = v.drop[0], from = v.pickup[0] ?? m.home, N = m.mapSize;
+  if (!drop) return null;
+  let best: Vec | null = null, score = Infinity;
+  for (let y = Math.max(1, Math.floor(drop.y - 9)); y <= Math.min(N - 2, drop.y + 9); y++) {
+    for (let x = Math.max(1, Math.floor(drop.x - 9)); x <= Math.min(N - 2, drop.x + 9); x++) {
+      const k = m.walk[y * N + x];
+      if (k !== T.WATER && k !== T.ICE) continue;
+      const p = { x: x + 0.5, y: y + 0.5 }, d = gap(p, drop);
+      if (d < 5 || d > 9) continue;
+      const sc = gap(p, from) + Math.abs(d - 7) * 2 + (k === T.ICE ? 3 : 0);
+      if (sc < score) { best = p; score = sc; }
+    }
+  }
+  return best;
 }
 
 function stepConvoys(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], port: Vec | null): void {
@@ -260,9 +283,9 @@ function stepConvoys(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], por
     const going = nav.voyages.includes(c.voyage) && c.voyage.phase !== 'ashore';
     const ships = c.ids.map((id) => own.get(id)!);
     if (going && c.ids.length > 0) {
-      // Johtaja upposi: seurataan matkan seuraavaa laivaa.
+      // Johtaja upposi: seurataan matkan seuraavaa laivaa (kuninkaan pako). Suojapaikkaan ajavat jatkavat matkaansa.
       const lead = c.voyage.ships.find((id) => m.v.own.some((u) => u.id === id && !isGone(m, u)));
-      if (lead !== undefined && lead !== c.lead) { c.lead = lead; follow(m, ships, lead); }
+      if (lead !== undefined && !c.cover && lead !== c.lead) { c.lead = lead; follow(m, ships, lead); }
       if (lead !== undefined) continue;
     }
     // Perillä (tai matka päättyi): saattajat palaavat vartioon.

@@ -127,7 +127,8 @@ describe('maihinnousun saattajat', () => {
     transport.cargo = riders.map((u) => u.id);
     think(s, m, nav, 1);
     expect(voyage.phase).toBe('sail');
-    const follows = s.orders.filter((o) => o.kind === 'follow' && o.targetId === 300);
+    // Saattajat ajavat suojapaikkaan purkupaikan edustalle (hyökkäysliike), eivät seuraa kuljetusta.
+    const follows = s.orders.filter((o) => o.kind === 'attack' && o.targetId === undefined && o.unitIds.every((id) => id >= 410 && id <= 413));
     return { s, m, nav, voyage, escorts: follows.flatMap((o) => o.unitIds).sort((a, c) => a - c), follows };
   };
 
@@ -135,14 +136,21 @@ describe('maihinnousun saattajat', () => {
     expect(landing('easy').escorts).toEqual([]);
     const normal = landing('normal');
     expect(normal.escorts).toEqual([410, 411]);
-    // Saattajat taistelevat matkalla (voimakkuus 1: ne vastaavat kuljetusta uhkaaviin).
+    // Saattajat taistelevat matkalla (voimakkuus 1), ja suojapaikka on vedessä purkupaikan edustalla.
     expect(normal.follows.every((o) => o.strength === 1)).toBe(true);
+    for (const o of normal.follows) {
+      const p = o.points[0];
+      expect(normal.m.walk[Math.floor(p.y) * N + Math.floor(p.x)]).toBe(T.WATER);
+      expect(gap(p, normal.voyage.drop[0])).toBeLessThan(11);
+      expect(gap(p, normal.voyage.drop[0])).toBeGreaterThan(4);
+    }
+    expect(normal.s.orders.some((o) => o.kind === 'follow' && o.targetId === 300)).toBe(false);
     expect(landing('hard').escorts).toEqual([410, 411, 413]);
     // Ilmatorjuntalaiva mukaan, kun vihollisen lentäviä on nähty.
     expect(landing('normal', (v) => { v.enemies = [enemy(900, 'bomber', 70, 70)]; }).escorts).toEqual([410, 411, 412]);
   });
 
-  it('perillä saattajat palaavat telakan edustalle; upotetun johtajan tilalle seurataan seuraavaa laivaa', () => {
+  it('perillä saattajat palaavat telakan edustalle', () => {
     const { s, m, nav, voyage } = landing('normal');
     const transport = s.view.own.find((u) => u.id === 300)!;
     // Purku tehty: matkustajat ovat maissa ja laiva on tyhjä.

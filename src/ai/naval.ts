@@ -15,8 +15,8 @@
 // - survey(m): saarten tiedot (kaivokset, metsä, omat ja vihollisen rakennukset, rantaruudut). beaches(...): rantapaikat.
 // - seaHooks(nav): sodan koukut (War.sea): cross = maihinnousu ja apujoukot, strand = paluu, hunt = kuninkaan etsintä.
 // - navalWants(m), shipyardSpot(m, failed), shipProduct(m): talous ja koulutus kysyvät näiltä.
-// - embark(...): uusi matka. escortFor(m, nav, v) on toisen vaiheen saumakohta: tavallinen saattaa maihinnousun
-//   fighter shipeillä ja vaikea tyhjentää rannan battleshipeillä (Skill.landing). Nyt se ei tee mitään.
+// - embark(...): uusi matka. escortFor(m, nav, v): saattajat (fleet.ts): tavallinen saattaa maihinnousun fighter shipeillä,
+//   ja vaikean battleshipit tyhjentävät rannan ennen lastausta (shoreGate, Skill.landing).
 // - fleeBySea(m, nav, threat): kuninkaan pako, kingAbroad(m): kuningas on toisella saarella kuin koti.
 // - runNaval(m, nav, threat): joka taisteluajatuksella.
 import { BUILDINGS, cargoSize, canBoard, isMain, isShip, TRANSPORT_SLOTS, type Cost } from '../sim/data';
