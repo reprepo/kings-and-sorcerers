@@ -252,6 +252,7 @@ button small:empty { display: none; }
 .matkalla { font-size: 14px; white-space: nowrap; }
 .matkalla.kylla { color: var(--sininen); font-weight: 600; }
 .kaukana button { margin-left: auto; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.kaukana .matkalla { white-space: normal; min-width: 0; } /* pitkä "Viestinviejä lähtee kuninkaalta" rivittyy, ettei Tarkista tila -nappi valu paneelin yli */
 .taistelu { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #3b2a1a66; padding-top: 7px; }
 .otsikkorivi { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .taistelu .ryhma > button { flex: 1 1 0; flex-direction: column; gap: 1px; padding: 4px 4px 6px; font-size: 14px; line-height: 1.15; }
