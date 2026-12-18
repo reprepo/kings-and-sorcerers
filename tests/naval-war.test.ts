@@ -100,6 +100,7 @@ describe('laivat ja niiden arvot', () => {
     const at = (x: number, y: number) => p(x, y);
     const hurt = (shooter: UnitKind, target: UnitKind): number => {
       const t = a.put(1, target, AIRCRAFT.has(target) ? 30.5 : 50.5, 60.5);
+      t.hp = 1e4; // hauraskin kohde kestää koko vahingon, jotta kerroin näkyy
       const before = t.hp;
       blast(a.w, 0, at(t.x, t.y), 0.1, STATS[shooter].weapon!, 100, -1);
       const lost = before - t.hp;
@@ -215,7 +216,7 @@ describe('taistelu merellä', () => {
     a.command({ unitIds: fleet.map((u) => u.id), points: [p(51.5, 50.5)], line: [p(44.5, 50.5), p(58.5, 50.5)] });
     a.run(15 * TPS);
     for (const u of fleet) expect(isSea(a.w.ground[0][tileOf(u)])).toBe(true);
-    expect(fleet.every((u) => Math.abs(u.y - 50.5) < 4)).toBe(true);
+    expect(fleet.every((u) => Math.abs(u.y - 50.5) < 0.6)).toBe(true); // yksi linja: ei rivejä lajin mukaan
     a.command({ unitIds: fleet.map((u) => u.id), kind: 'move', fight: true, points: [p(42.5, 70.5)], areaRadius: 8 });
     a.run(15 * TPS);
     for (const u of fleet) expect(isSea(a.w.ground[0][tileOf(u)])).toBe(true);

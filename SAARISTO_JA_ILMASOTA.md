@@ -108,7 +108,7 @@ Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
 
 | Laiva | Kulta / puu | Ruoka | Aika | Hp | Panssari | Nopeus | Kantama | Vahinko |
 |---|---|---|---|---|---|---|---|---|
-| Transport ship (Kuljetuslaiva) | 120 / 140 | 2 | 25 s | 450 | 2 | 2,4 | – | – |
+| Transport ship (Kuljetuslaiva) | 120 / 140 | 2 | 25 s | 100 (ennen 450) | 0 (ennen 2) | 2,4 | – | – |
 | Fighter ship (Hävittäjälaiva) | 140 / 110 | 3 | 24 s | 320 | 1 | 3,4 | 5 | 14–18 / 1,4 s |
 | Anti-air ship (Ilmatorjuntalaiva) | 170 / 120 | 3 | 28 s | 420 | 1 | 2,6 | 7 | 16–22 / 1,5 s |
 | Battleship (Taistelulaiva) | 420 / 320 | 7 | 60 s | 1 100 | 4 | 1,5 | 7 | 50–65 / 3,5 s, alue 1,2 |
@@ -122,6 +122,7 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 
 * **Transport ship** kuljettaa joukkoja eikä ammu.
 * **Fighter ship** on nopea ja halpa. Se jahtaa kuljetuslaivoja ja veneitä (vahinko kuljetuslaivaan × 1,75).
+* **Kuljetuslaiva ja air transport ovat hauraita** ja kuolevat helposti: kuljetus tarvitsee saattajan, ja sen menettäminen vie kyydissä olevat mukanaan.
 * **Anti-air ship** tekee ison vahingon lentäviin (× 2) ja normaalin vahingon fighter shipeihin, tulilaivoihin ja soutuveneisiin. Isoihin laivoihin vahinko on heikko (× 0,4).
 * **Battleship** voittaa muut laivat yksi vastaan yksi ja on ainoa laiva, joka ampuu maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa. **Ammu kohtaan (G)** tulittaa valittua rantakohtaa; ammukset eivät kaada puita.
 * **Flagship** on kelluva komentaja. Sillä on oma käskytyskehä (8 ruutua, sama kuin minikomentajalla) ilman kyydissä olevaa komentajaa. Enintään 6 ruudun päässä olevat omat laivat tekevät 10 % enemmän vahinkoa. Niitä saa olla yksi pelaajaa kohti.
@@ -145,7 +146,7 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 |---|---|---|---|---|---|---|---|
 | Fighter (Hävittäjä) | 150 / 80 | 3 | 24 s | 220 | 4,0 | 4,5 | 12–16 / 0,9 s |
 | Bomber (Pommittaja) | 260 / 180 | 4 | 40 s | 320 | 2,2 | 1,5 | 40–55 / 3,5 s, alue 1,4 |
-| Air transport (Ilmakuljetus) | 180 / 120 | 2 | 30 s | 300 | 2,6 | – | – |
+| Air transport (Ilmakuljetus) | 180 / 120 | 2 | 30 s | 67 (ennen 300) | 2,6 | – | – |
 | Flying wagon, vain Brute | 500 / 350 (ennen 700 / 500) | 6 (ennen 8) | 75 s | 600 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,4 |
 
 * **Fighter** ampuu tykeillä ja osuu vain lentäviin.

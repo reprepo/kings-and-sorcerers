@@ -113,9 +113,11 @@ describe('Jono/Kiintiö-tuotanto', () => {
     // Kiintiötilassa määrä näkyy aina, vaikka tavoitetta ei olisi.
     expect(productCounter(b, 'cavalry', 4)).toEqual({ queue: '', quota: { text: '4', active: true, full: false } });
   });
-  it('laskuri: jonotilassa tallessa oleva kiintiö näkyy himmeänä jonolaskurin rinnalla', () => {
-    const b = barracks({ quota: { archer: 5 }, queue: [{ kind: 'archer', progress: 0, unpaid: true }] });
-    expect(productCounter(b, 'archer', 3)).toEqual({ queue: '1', quota: { text: '3/5', active: false, full: false } });
+  it('laskuri: jonotilassa voimassa oleva kiintiö näkyy jonolaskurin rinnalla, eikä kiintiön kohta kuulu jonolaskuriin', () => {
+    const b = barracks({ quota: { archer: 5 }, queue: [{ kind: 'archer', progress: 0.5, quota: true }, { kind: 'archer', progress: 0, unpaid: true }] });
+    expect(productCounter(b, 'archer', 3)).toEqual({ queue: '1', quota: { text: '3/5', active: true, full: false } });
+    expect(queuedOf(b, 'archer')).toBe(1);
+    expect(productClick(b, 'archer', true, true)).toEqual({ type: 'cancel', count: 1 }); // peruu vain itse jonotetun
     expect(productCounter(b, 'swordsman', 4)).toEqual({ queue: '', quota: null }); // ei tavoitetta → ei kiintiömerkkiä
     const smith = barracks({ kind: 'blacksmith', prodMode: 'quota', queue: [{ kind: 'weapons', progress: 0 }] });
     expect(productCounter(smith, 'weapons', 0)).toEqual({ queue: '1', quota: null }); // kehityksillä ei kiintiötä

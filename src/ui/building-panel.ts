@@ -48,8 +48,8 @@ const timeLabel = (k: ProductKind): string =>
   isUpgrade(k) ? tr('Research time', 'Kehitysaika') : isBuildingUpgrade(k) ? tr('Upgrade time', 'Päivitysaika') : tr('Training time', 'Koulutusaika');
 
 const QUEUE_HINT = (): string => tr(
-  `Left-click adds 1, right-click removes 1 (Shift: ${SHIFT_STEP}). The right corner shows how many are queued; a dim left corner shows a saved quota (units now / target).`,
-  `Vasen klikkaus lisää 1, oikea poistaa 1 (Shift: ${SHIFT_STEP}). Oikea kulma näyttää jonossa olevat, himmeä vasen kulma tallessa olevan kiintiön (joukot nyt / tavoite).`,
+  `Left-click adds 1, right-click removes 1 (Shift: ${SHIFT_STEP}). The right corner shows how many you queued; the left corner shows the quota (units now / target), whose missing units are trained before the rest of the queue.`,
+  `Vasen klikkaus lisää 1, oikea poistaa 1 (Shift: ${SHIFT_STEP}). Oikea kulma näyttää itse jonottamasi, vasen kulma kiintiön (joukot nyt / tavoite), jonka puuttuvat joukot koulutetaan muun jonon edellä.`,
 );
 const QUOTA_HINT = (): string => tr(
   `Quota: left-click raises the target by 1, right-click lowers it (Shift: ${SHIFT_STEP}). The left corner shows units now / target.`,
@@ -150,8 +150,8 @@ export class BuildingPanel {
     this.prodModeBtn = button(tr('Queue / Quota', 'Jono / Kiintiö'), () => act.toggleProdMode(), {
       key: BUILDING_ACTION_KEYS.prodMode, toggle: true, cls: 'valinta koti',
       help: tr(
-        `Queue: units are trained in the order you add them. Quota: set a target for each unit type and the building keeps your army topped up automatically, making the type furthest below its target that you can afford right now. Left-click a unit +1, right-click -1 (Shift: ${SHIFT_STEP}).`,
-        `Jono: joukot koulutetaan lisäysjärjestyksessä. Kiintiö: aseta jokaiselle joukkolajille tavoite, niin rakennus täydentää armeijaa itse ja tekee sitä lajia, jota on suhteessa vähiten ja johon on juuri nyt varaa. Vasen klikkaus +1, oikea -1 (Shift: ${SHIFT_STEP}).`,
+        `Queue: clicking a unit adds it to the queue, trained in the order you add them. Quota: clicking a unit sets a target for its type, and the building keeps your army topped up, making the type furthest below its target that you can afford right now. A quota stays in force in both modes: a missing unit is trained next, before the rest of the queue (a unit already in training finishes first). Left-click +1, right-click -1 (Shift: ${SHIFT_STEP}).`,
+        `Jono: joukkonapin klikkaus lisää joukon jonoon, ja joukot koulutetaan lisäysjärjestyksessä. Kiintiö: klikkaus asettaa lajille tavoitteen, ja rakennus täydentää armeijaa tekemällä sitä lajia, jota on suhteessa vähiten ja johon on juuri nyt varaa. Kiintiö on voimassa kummassakin tilassa: puuttuva joukko koulutetaan seuraavaksi muun jonon edellä (jo kesken oleva saa valmistua). Vasen klikkaus +1, oikea -1 (Shift: ${SHIFT_STEP}).`,
       ),
     });
     this.prodModeBtn.append(this.prodModeState);
@@ -292,12 +292,14 @@ export class BuildingPanel {
       setAttr(slot.el, 'aria-disabled', String(!q));
       slot.el.classList.toggle('tyhja', !q);
       slot.el.classList.toggle('maksamaton', !!q?.unpaid);
+      slot.el.classList.toggle('kiintio', !!q?.quota);
       if (slot.name.dataset.kind !== (q?.kind ?? '')) {
         slot.name.dataset.kind = q?.kind ?? '';
         const pic = q && this.pictures.get(q.kind)?.cloneNode(true);
         slot.name.replaceChildren(...(pic ? [pic] : q ? [productName(q.kind)] : []));
       }
-      const what = q && (q.unpaid
+      const what = q && (q.quota ? (fi ? `Kiintiö: ${productName(q.kind)}. Klikkaus peruu, mutta kiintiö lisää sen takaisin, kunnes tavoite täyttyy. Laske tavoitetta, jos et halua sitä.` : `Quota: ${productName(q.kind)}. Clicking cancels it, but the quota adds it back until the target is met. Lower the target if you do not want it.`)
+        : q.unpaid
         ? (fi ? `Peru: ${productName(q.kind)}. Ei vielä maksettu.` : `Cancel: ${productName(q.kind)}. Not paid yet.`)
         : (fi ? `Peru: ${productName(q.kind)}. Jäljellä oleva osuus palautetaan.` : `Cancel: ${productName(q.kind)}. Remaining cost is refunded.`));
       setAttr(slot.el, 'title', what ?? ''); setAttr(slot.el, 'aria-label', what ?? tr('Empty slot', 'Tyhjä paikka'));

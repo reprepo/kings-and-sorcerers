@@ -41,7 +41,7 @@ describe('Air complex ja ilmajoukot', () => {
     expect(STATS.bomber).toMatchObject({ hp: 320, speed: 2.2 / TPS });
     expect(STATS.bomber.weapon).toMatchObject({ dmgMin: 40, dmgMax: 55, range: 1.5, splash: 1.4, building: 2 });
     expect(STATS.bomber.weapon!.hits).not.toContain('air');
-    expect(STATS.airTransport).toMatchObject({ hp: 300, speed: 2.6 / TPS, weapon: null });
+    expect(STATS.airTransport).toMatchObject({ hp: 67, speed: 2.6 / TPS, weapon: null });
 
     const a = arena();
     rich(a);

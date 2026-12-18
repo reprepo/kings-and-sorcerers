@@ -298,9 +298,9 @@ export interface BuildingView {
   hp: number; maxHp: number;
   progress: number;                   // 0..1, 1 = valmis
   builders: number;                   // montako rakentaa juuri nyt
-  queue: { kind: ProductKind; progress: number; unpaid?: true }[]; // ensimmäinen on työn alla; unpaid = maksetaan vasta kärjessä alkaessa
+  queue: { kind: ProductKind; progress: number; unpaid?: true; quota?: true }[]; // ensimmäinen on työn alla; unpaid = maksetaan vasta kärjessä alkaessa; quota = kiintiön lisäämä
   repeat?: true;                      // jono toistuu: valmistunut joukko palaa jonon perään
-  prodMode?: ProdMode;                // 'queue' (oletus) = jono, 'quota' = automaattinen kiintiötuotanto
+  prodMode?: ProdMode;                // mitä joukkonappi tekee: 'queue' (oletus) = lisää jonoon, 'quota' = muuttaa kiintiötä. Kiintiö on voimassa kummassakin.
   quota?: Partial<Record<UnitKind, number>>; // kiintiötavoitteet yksikkölajeittain (vain > 0)
   rally?: RallyPoint | null;
   dock?: SeaSide;                     // telakan merta vasten oleva sivu: laivat lähtevät siltä

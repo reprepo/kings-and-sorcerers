@@ -2,7 +2,7 @@
 import { openTo, slotsAround } from './path';
 import { MAP_SIZE, T, idx, inMap, mapSizeOf, type UnitKind, type Vec } from './types';
 import { flies } from './units';
-import { isShip } from './data';
+import { SHIP_GAP, SHIP_LENGTH, isShip } from './data';
 import { dist, vec } from './world';
 
 export interface FormationUnit { id: number; kind: UnitKind; x: number; y: number }
@@ -11,12 +11,14 @@ export interface FormationResult { points: Vec[]; slots: Map<number, Vec>; dest:
 const MIN_SPACING = 1.05;  // vähimmäisväli saman rivin yksiköiden välillä ruutuina
 const ROW_GAP = 1.25;      // rivien väli syvyyssuunnassa ruutuina
 const MIN_SEPARATION = 0.78;
-const SHIP_SEPARATION = 1.8; // laivat ovat isompia: sama väli kuin shipSlots-paikoilla (orders.ts)
+const SHIP_SEPARATION = SHIP_GAP; // laivat ovat isompia: sama väli kuin shipSlots-paikoilla (orders.ts)
+const AIR_SPACING = 1.2;   // lentävien väli linjalla ja rivien välillä (sama kuin AIR_SLOTS, orders.ts)
 const SNAP_RADIUS = 12;
 const SIMPLIFY_EPS = 0.18; // Ramer-Douglas-Peucker -tarkkuus ruutuina
 const MAX_CURVE_POINTS = 48;
 
-/** Missä rivissä joukko kulkee: lähitaistelijat eteen, jousimiehet niiden taakse, muut perälle. */
+/** Missä rivissä maajoukko kulkee: lähitaistelijat eteen, jousimiehet niiden taakse, muut perälle.
+ *  Laivoilla ja lentävillä ei ole rivejä lajin mukaan: ne muodostavat oman yhden linjansa (formationTargets). */
 export const FORMATION_ROWS: Partial<Record<UnitKind, number>> = {
   swordsman: 0, giant: 0, mole: 0, spearman: 1, cavalry: 1, archer: 2, catapult: 3,
 };
@@ -136,10 +138,12 @@ export function curveMidpoint(curve: readonly Vec[]): Vec {
 }
 
 /**
- * Sijoittaa joukot riveihin vedetyn viivan tai kaaren taakse:
- * - Lähitaistelijat (swordsman, giant, mole) etulinjaan, muut lajit riveittäin taakse.
- * - Jos viiva on lyhyt, saman lajin joukot jakautuvat useampaan riviin.
- * - Maayksiköiden esteeseen osuvat paikat siirretään lähimpään vapaaseen kuljettavaan ruutuun; lentävät pysyvät tarkasti viivalla.
+ * Sijoittaa joukot riveihin vedetyn viivan tai kaaren taakse. Maa-, meri- ja ilmajoukot muodostavat kukin oman linjansa samalle viivalle:
+ * - Maajoukoista lähitaistelijat (swordsman, giant, mole) etulinjaan, muut lajit riveittäin taakse.
+ * - Laivat ovat yhtä linjaa lajista riippumatta, väljemmin kuin maajoukot, ja asettuvat lähimpään veteen.
+ * - Lentävät ovat yhtä linjaa lajista riippumatta tarkasti viivalla, maajoukkojen yllä.
+ * - Jos viiva on lyhyt, ylimääräiset menevät seuraavaan riviin taakse (lähtöpaikan puolelle).
+ * - Maayksiköiden ja laivojen esteeseen osuvat paikat siirretään lähimpään vapaaseen kuljettavaan ruutuun.
  */
 export function formationTargets(
   curve: readonly Vec[],
@@ -175,22 +179,16 @@ export function formationTargets(
   };
   const globalBack = { x: backSign * -refTy, y: backSign * refTx };
 
-  const perRow = Math.max(1, Math.floor(total / MIN_SPACING) + 1);
-  const taken: Vec[] = [];
-  const takenTiles = new Set<number>();
-  let depth = 0;
-
-  for (let row = 0; row <= 4; row++) {
-    const rowUnits = group.filter((u) => formationRowOf(u.kind) === row);
-    if (rowUnits.length === 0) continue;
-
+  /** Asettaa joukot riveihin viivan taakse syvyydestä depth alkaen (gap = rivien väli). Rivi on täynnä, kun viivalle ei mahdu
+   *  enempää spacing-välein. put sovittaa ihannepaikan maastoon. Palauttaa seuraavan vapaan syvyyden. */
+  const placeRows = (units: readonly FormationUnit[], spacing: number, gap: number, put: (ideal: Vec) => Vec, depth = 0): number => {
+    const perRow = Math.max(1, Math.floor(total / spacing) + 1);
     // Jos joukkoja on enemmän kuin yhteen riviin mahtuu, edempänä olevat menevät etummaiseen aliriviin.
-    const byDepth = rowUnits.slice().sort((a, b) => {
+    const byDepth = units.slice().sort((a, b) => {
       const da = a.x * globalBack.x + a.y * globalBack.y;
       const db = b.x * globalBack.x + b.y * globalBack.y;
       return da - db || a.id - b.id;
     });
-
     for (let start = 0; start < byDepth.length; start += perRow) {
       const sub = byDepth.slice(start, start + perRow);
       const m = sub.length;
@@ -210,20 +208,40 @@ export function formationTargets(
         const s = m === 1 ? total / 2 : sStart + (i / (m - 1)) * sSpan;
         const p = samplePos(pts, lengths, s);
         const n = backNormal(s);
-        const ideal = clampPoint({ x: p.x + n.x * depth * ROW_GAP, y: p.y + n.y * depth * ROW_GAP }, N);
-        if (flies(u.kind)) {
-          slots.set(u.id, ideal);
-        } else {
-          slots.set(u.id, snapWalker(ideal, chart, N, taken, takenTiles, from, isShip(u.kind) ? 'sail' : 'walk'));
-        }
+        slots.set(u.id, put(clampPoint({ x: p.x + n.x * depth * gap, y: p.y + n.y * depth * gap }, N)));
       }
       depth++;
     }
+    return depth;
+  };
+
+  // Maajoukot: rivit lajin mukaan.
+  const land = group.filter((u) => !flies(u.kind) && !isShip(u.kind));
+  const walk = snapper(chart, N, from, 'walk');
+  let depth = 0;
+  for (let row = 0; row <= 4; row++) {
+    const rowUnits = land.filter((u) => formationRowOf(u.kind) === row);
+    if (rowUnits.length > 0) depth = placeRows(rowUnits, MIN_SPACING, ROW_GAP, walk, depth);
   }
+  // Laivat: yksi linja lähimpään veteen, väli suurimman laivan mukaan.
+  const ships = group.filter((u) => isShip(u.kind));
+  if (ships.length > 0) {
+    const longest = Math.max(...ships.map((u) => SHIP_LENGTH[u.kind] ?? 2.4));
+    placeRows(ships, Math.max(SHIP_GAP, longest * 0.75), Math.max(SHIP_GAP, longest * 0.6), snapper(chart, N, from, 'sail'));
+  }
+  // Lentävät: yksi linja tarkasti viivalla.
+  const air = group.filter((u) => flies(u.kind));
+  if (air.length > 0) placeRows(air, AIR_SPACING, AIR_SPACING, (ideal) => ideal);
 
   const walkers = group.some((u) => !flies(u.kind) && !isShip(u.kind)), fleet = !walkers && group.some((u) => isShip(u.kind));
   const dest = walkers || fleet ? (slotsAround(chart, mid, 1, from, false, fleet ? 'sail' : 'walk')[0] ?? mid) : mid;
   return { points: [dest], slots, dest };
+}
+
+/** Yhden kulkutavan sijoittaja: muistaa jo varatut paikat, jotta saman linjan joukot eivät mene päällekkäin. */
+function snapper(chart: Uint8Array, N: number, from: Vec, way: 'walk' | 'sail'): (ideal: Vec) => Vec {
+  const taken: Vec[] = [], takenTiles = new Set<number>();
+  return (ideal) => snapWalker(ideal, chart, N, taken, takenTiles, from, way);
 }
 
 /** Siirtää maayksikön kohdepisteen lähimpään vapaaseen kuljettavaan ruutuun, jos se osuu esteeseen tai toisen päälle.
