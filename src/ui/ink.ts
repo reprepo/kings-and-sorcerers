@@ -262,27 +262,20 @@ export function inkPlainButtons(root: HTMLElement): void {
 
 /** Ottelussa jätetään piirtämättä napit, joilla on oma ulkonäkönsä: loki, lajien nimet, piilota-UI, kyltit ja tutoriaali. */
 const MATCH_SKIP = '.valintamuste, .valikko-nappi, .tausta-nappi, .piilota-ui-nappi, .laji, .loki button, .kyltit button, .tutoriaali button';
-/** Napit, joiden sisältö on rajattu (overflow: hidden): ympyrä piirretään napin sisään. */
-const MATCH_CONTAINED = '.ryhma-nappi';
-
 const matchSeeds = new WeakMap<HTMLElement, number>();
 
-/** Yksi ottelun nappi: mustelaatikko ja valintaa varten valmiiksi piirretty ympyrä, joka näkyy vain painettuna. */
+/** Yksi ottelun nappi: mustelaatikko. Painettua nappia ei ympyröidä, vaan sen laatikko ja teksti ovat punaista mustetta. */
 function inkMatchButton(b: HTMLButtonElement): void {
   if (b.matches(MATCH_SKIP) || (b.classList.contains('mustenappi') && !b.classList.contains('pelimuste'))) return;
   let seed = matchSeeds.get(b);
   if (seed === undefined) {
     seed = inkSeed;
-    inkSeed += 2;
+    inkSeed++;
     matchSeeds.set(b, seed);
     b.classList.add('mustenappi', 'pelimuste');
   }
   // Jos napin sisältö on rakennettu uudelleen, puuttuvat piirrokset lisätään takaisin.
   if (!b.querySelector(':scope > .mustelaatikko')) inkBox(b, seed);
-  if (!b.querySelector(':scope > .musteympyra')) {
-    const contained = b.matches(MATCH_CONTAINED);
-    inkOval(b, seed + 1, contained ? 4 : 3, contained);
-  }
 }
 
 function inkMatch(root: HTMLElement): void {
@@ -292,7 +285,7 @@ function inkMatch(root: HTMLElement): void {
 
 /**
  * Ottelun käyttöliittymä (joukko- ja rakennuspaneeli, yläpalkki, ryhmäpalkki) samaan pergamenttityyliin kuin valikot:
- * napit saavat musteella piirretyn laatikon, ja painettu nappi kierretään punaisella musteella. Myöhemmin lisätyt napit
+ * napit saavat musteella piirretyn laatikon, ja painetun napin laatikko on punaista mustetta. Myöhemmin lisätyt napit
  * (uudelleen rakennettu paneeli, ryhmät, jono, loitsut) piirretään myös.
  */
 export function inkMatchButtons(root: HTMLElement): void {
