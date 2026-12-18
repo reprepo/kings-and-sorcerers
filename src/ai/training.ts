@@ -99,6 +99,8 @@ export function runTraining(m: Mind, t: Training): void {
       const war = danger ? null : warshipProduct(m);
       if (!war) continue;
       const { cost } = trainInfo(war, v.faction);
+      // Ei säästetä sota-aluksiin: kokeiltu vaikealle (ydinlaivasto varauksella), ja vaikean ja tavallisen ottelut jäivät
+      // useammin ratkaisematta, kun maihinnousujen joukot ohenivat (docs/VAIHE6.md, Merisota).
       if (v.resources.gold - cost.gold >= m.reserve.gold + FLEET_CUSHION.gold && v.resources.wood - cost.wood >= m.reserve.wood + FLEET_CUSHION.wood && !buy(b, war)) fleetKeep = foodOf(war);
       continue;
     }

@@ -7,13 +7,14 @@
 // ihmiseen: se voi rakentaa ilmatorjuntaa tai hävittäjälaivoja turhaan.
 //
 // Tasot (Skill.fleet, Skill.landing, Skill.specials):
-// - Helppo: aina sama pieni laivasto (2 hävittäjälaivaa), joka vartioi kotivesiä ja jahtaa lähelle tulevia kuljetuksia.
+// - Helppo: aina sama pieni laivasto (1 hävittäjälaiva minuutista 15), joka vartioi telakan edustaa jahtaamatta mitään.
 //   Maihinnousu ilman saattajia, ei erikoislaivoja.
 // - Tavallinen: vastaa nähtyihin laivoihin (lisää hävittäjälaivoja, taistelulaiva nähtyjä taistelulaivoja vastaan) ja
 //   lentäviin (ilmatorjuntalaivat). Hävittäjälaivat saattavat maihinnousun. Erikoislaivoja joskus: tulilaiva vain, kun
 //   vihollisen laivoja on nähty useita, sukellusvene vain, kun tieto vihollisen saaresta on vanhaa.
-// - Vaikea: kuten tavallinen, mutta kaksi taistelulaivaa tyhjentää rannan ennen maihinnousua ja suojaa sitä, lippulaiva kulkee
-//   laivaston mukana kelluvana komentajana (käskyt perille heti, +10 % vahinko), tulilaivat ja sukellusvene aina.
+// - Vaikea: kuten tavallinen, mutta taistelulaivat tyhjentävät rannan ennen maihinnousua ja suojaavat sitä, lippulaiva kulkee
+//   laivaston mukana kelluvana komentajana (käskyt perille heti, +10 % vahinko), tulilaivat ja sukellusvene aina. Tulilaiva
+//   lähtee myös kauas vihollisen laivarykelmään (harbourRaid).
 //
 // Laivojen tehtävät (Fleet.duty): guard = telakan edustalla (port) ja kotivesien puolustus, escort = saattaa kuljetusta,
 // clear = rannan tyhjennys ja peite, fire = tulilaiva matkalla kohteeseen, scout = sukellusvene kierroksella, repair = korjattavana.
@@ -99,27 +100,33 @@ const foeNavy = (f: Fleet): boolean => [...f.seen.values()].some((s) => s.kind !
 
 /**
  * Tavoiteltu laivasto tärkeysjärjestyksessä: [laji, montako]. Kuljetuslaivat (naval.ts) menevät aina näiden edelle, eikä
- * sota-aluksiin käytetä enempää ruokaa kuin Skill.fleetFood (ja alle puolet armeijan ruoasta): maihinnousut voittavat ottelun.
+ * sota-aluksiin käytetä enempää ruokaa kuin Skill.fleetFood (ja alle 45 %, vaikealla 60 % maajoukkojen ruoasta): maihinnousut voittavat ottelun.
  */
 export function fleetGoal(m: Mind, nav: Naval): [WarKind, number][] {
   const s = m.skill;
   if (ready(m, 'shipyard').length === 0) return [];
   const army = sum(m.soldiers, (u) => foodOf(u.kind));
-  if (army < 12 || minute(m) < (s.fleet === 'fixed' ? 12 : 9)) return [];
-  if (s.fleet === 'fixed') return [['fighterShip', 2]];
+  if (army < 12 || minute(m) < (s.fleet === 'fixed' ? 15 : 9)) return [];
+  // Helppo: yksi fighter ship. Kahdella helppo–helppo-ottelut jäivät useammin ratkaisematta (docs/VAIHE6.md, Merisota).
+  if (s.fleet === 'fixed') return [['fighterShip', 1]];
   const seen = seenShips(nav.fleet), a = foeAir(m), big = seen.battleship + seen.flagship, armed = seen.fighterShip + seen.antiAirShip + seen.fireShip;
   const out: [WarKind, number][] = [['fighterShip', 2]];
+  // Erikoislaivat: vaikea heti hävittäjälaivojen jälkeen (halpoja), tavallinen viimeisenä.
+  const specials: [WarKind, number][] = [];
+  if (s.specials > 0) {
+    if (m.v.faction === 'brute') {
+      const foes = seen.transportShip + armed + big;
+      if (foes >= (hard(m) ? 2 : 3)) specials.push(['fireShip', Math.min(s.specials, Math.ceil(foes / 2))]);
+    } else if (hard(m) || newsAge(m) > 4 * MINUTE) specials.push(['submarine', 1]);
+  }
+  // Vaikea: yksi erikoislaiva heti (halpa), loput taistelulaivan ja lippulaivan jälkeen.
+  if (hard(m) && specials.length > 0) out.push([specials[0][0], 1]);
   if (airSeen(m)) out.push(['antiAirShip', Math.min(hard(m) ? 2 : 1, 1 + Math.floor((a.strikers + a.carriers) / 3))]);
   if (hard(m)) out.push(['battleship', 1], ['flagship', 1], ['battleship', 2]);
   else if (big > 0) out.push(['battleship', 1]);
   out.push(['fighterShip', Math.min(hard(m) ? 4 : 3, 2 + Math.floor(seen.transportShip / 3 + armed * 0.5))]);
+  out.push(...specials);
   if (hard(m) && big > 0) out.push(['battleship', 3]);
-  if (s.specials > 0) {
-    if (m.v.faction === 'brute') {
-      const foes = seen.transportShip + armed + big;
-      if (foes >= (hard(m) ? 2 : 3)) out.push(['fireShip', Math.min(s.specials, Math.ceil(foes / 2))]);
-    } else if (hard(m) || newsAge(m) > 4 * MINUTE) out.push(['submarine', 1]);
-  }
   return out;
 }
 
@@ -129,7 +136,8 @@ export function warshipProduct(m: Mind): WarKind | null {
   if (!nav || nav.saving || unitCount(m, 'transportShip') < nav.shipGoal) return null;
   let used = 0;
   for (const k of WAR_KINDS) used += unitCount(m, k) * foodOf(k);
-  const cap = Math.min(m.skill.fleetFood, Math.max(6, sum(m.soldiers, (u) => foodOf(u.kind)) * 0.45));
+  // Sota-alusten ruoka enintään 45 % (vaikea 60 %, jotta lippulaivakin mahtuu) maajoukkojen ruoasta: maihinnousut ensin.
+  const cap = Math.min(m.skill.fleetFood, Math.max(6, sum(m.soldiers, (u) => foodOf(u.kind)) * (hard(m) ? 0.6 : 0.45)));
   for (const [kind, n] of fleetGoal(m, nav)) {
     if (unitCount(m, kind) >= n) continue;
     return used + foodOf(kind) <= cap ? kind : null;
@@ -394,7 +402,30 @@ function fireShip(m: Mind, f: Fleet, u: OwnView, all: readonly OwnView[], port: 
     f.duty.set(u.id, 'fire');
     f.stats.fires++;
     tell(m, f, [u], `fire${best.id}`, 0, (us) => order(m, us, 'attack', [{ x: best!.x, y: best!.y }], { targetId: best!.id, stance: 'fireAtWill', strength: 1 }));
+    return;
+  }
+  // Vaikea lähettää tulilaivan myös kauemmas: vihollisen laivarykelmään, joka on nähty äskettäin (esimerkiksi sen telakan
+  // edustalla) ilman tornien suojaa. Perillä se iskee ensimmäiseen näkemäänsä vihollislaivaan.
+  const raid = hard(m) && u.state === 'idle' && gap(u, port) < 10 ? harbourRaid(m, u, mine) : null;
+  if (raid) {
+    f.duty.set(u.id, 'fire');
+    f.stats.fires++;
+    tell(m, f, [u], 'raid', 0, (us) => order(m, us, 'attack', [raid], { stance: 'fireAtWill', strength: 1 }));
   } else if (u.state === 'idle' && gap(u, port) > 8) tell(m, f, [u], 'port', 20, (us) => order(m, us, 'move', [port]));
+}
+
+/** Kaukainen tulilaivan kohde: vähintään kaksi vihollislaivaa 3 ruudun sisällä (nähty enintään 90 s sitten), ei tornien suojassa. */
+function harbourRaid(m: Mind, u: OwnView, mine: readonly OwnView[]): Vec | null {
+  const F = m.v.enemyFaction, ships = [...m.foes.values()].filter((o) => isShip(o.kind) && o.kind !== 'submarine' && m.tick - o.tick < 90 * SECOND && gap(o, u) < 75);
+  let best: Vec | null = null, score = 70;
+  for (const o of ships) {
+    if (guarded(m, o) || mine.some((s) => gap(s, o) < 6)) continue;
+    const group = ships.filter((p) => gap(p, o) < 3);
+    if (group.length < 2) continue;
+    const worth = sum(group, (p) => seaValueOf(p.kind, F) + (p.kind === 'transportShip' ? 45 : 0)) - gap(o, u) * 0.2;
+    if (worth > score) { best = { x: o.x, y: o.y }; score = worth; }
+  }
+  return best;
 }
 
 /** Onko vihollisen laiva laivoihin ampuvan tornin suojassa. */
@@ -467,7 +498,10 @@ function control(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], port: V
   const guards = all.filter((u) => dutyOf(f, u) === 'guard' && u.kind !== 'fireShip' && u.kind !== 'submarine');
   if (guards.length === 0) return;
   const F = m.v.enemyFaction, mine = m.v.buildings.map(centreOf), reach = m.skill.seaReach;
-  const homeWater = (p: Vec): boolean => gap(p, port) < reach || mine.some((c) => gap(c, p) < 16);
+  // Helppo ei jahtaa: sen laivat vartioivat telakan edustaa ja ampuvat vain kantamalleen tulevia. Jahdattuina helppojen
+  // saattajattomat maihinnousut upposivat, ja helppo–helppo-ottelut jäivät ratkaisematta (docs/VAIHE6.md, Merisota).
+  const shore = reach > 0 ? 16 : 0;
+  const homeWater = (p: Vec): boolean => gap(p, port) < reach || mine.some((c) => gap(c, p) < shore);
   const rowing = new Set(m.v.enemies.filter((e) => e.rowing).map((e) => e.id));
   const fresh = [...m.foes.values()].filter((o) => m.tick - o.tick <= 12 * SECOND && (isShip(o.kind) || rowing.has(o.id)));
   const fit = guards.filter((u) => u.live && u.hp > u.maxHp * 0.45);

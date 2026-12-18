@@ -48,7 +48,7 @@ export interface Skill {
   fleet: 'fixed' | 'react' | 'flagship'; // laivaston koostumus: aina sama / vastaa nähtyihin laivoihin ja lentäviin / vastaa ja käyttää flagshipiä
   fleetFood: number;   // sota-alusten ruoka enintään
   specials: number;    // tulilaivoja (Brute) enintään; 0 = ei erikoislaivoja. Noble tekee sukellusveneen, kun specials > 0.
-  seaReach: number;    // kuinka kaukana telakasta nähtyjä vihollislaivoja jahdataan (ruutuja)
+  seaReach: number;    // kuinka kaukana telakasta nähtyjä vihollislaivoja jahdataan (ruutuja); 0 = ei jahdata
 }
 
 export const SKILLS: Record<Level, Skill> = {
@@ -57,7 +57,7 @@ export const SKILLS: Record<Level, Skill> = {
     heavy: false, kingBuilds: false, counters: false, focus: false, doubts: false, tricks: 0,
     airForce: false, airFrom: Infinity, bombers: 0, fighters: 0, raidRisk: 0, rockets: 1, rocketWatch: Infinity, landings: false, kingFlight: 'never',
     isles: [1, 1], richFirst: false, ships: 2, settlers: 3, guards: 1, landing: 'bare',
-    fleet: 'fixed', fleetFood: 6, specials: 0, seaReach: 24,
+    fleet: 'fixed', fleetFood: 3, specials: 0, seaReach: 0,
   },
   normal: {
     pace: 26, workers: 14, barracks: 3, workshops: 2, army: 96, trainBurst: 5, trainRest: 12, projects: 2, towers: 2, upgrades: 2, scouts: 1, mains: 3, margin: 1.15, firstAttack: 5.5, launch: 8, wave: 12, waveStep: 4, waveMax: 78, attackRest: 45,

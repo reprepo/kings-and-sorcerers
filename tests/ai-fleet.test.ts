@@ -36,7 +36,7 @@ const kinds = (goal: [string, number][]): Set<string> => new Set(goal.map(([k]) 
 describe('laivaston koostumus', () => {
   it('helppo tekee aina saman pienen laivaston; tavallinen ja vaikea vastaavat nähtyihin laivoihin ja lentäviin', () => {
     const seen = (level: Level, foes: GameView['enemies'], who: 0 | 1 = 0) => {
-      const { s, m, nav } = port(level, (v) => { v.enemies = foes; }, who);
+      const { s, m, nav } = port(level, (v) => { v.enemies = foes; }, who, 16);
       runNaval(m, nav, null);
       void s;
       return fleetGoal(m, nav);
@@ -44,7 +44,7 @@ describe('laivaston koostumus', () => {
     const bombers = [enemy(900, 'bomber', 70, 70), enemy(901, 'bomber', 72, 70)];
     const big = [enemy(910, 'battleship', 45, 60)];
     // Helppo: sama laivasto, näki se mitä tahansa.
-    for (const foes of [[], bombers, big]) expect(seen('easy', foes)).toEqual([['fighterShip', 2]]);
+    for (const foes of [[], bombers, big]) expect(seen('easy', foes)).toEqual([['fighterShip', 1]]);
     // Tavallinen: ilmatorjuntaa vain nähtyjä lentäviä vastaan, taistelulaiva vain nähtyä taistelulaivaa vastaan, ei lippulaivaa.
     expect(kinds(seen('normal', []))).toEqual(new Set(['fighterShip']));
     expect(kinds(seen('normal', bombers))).toEqual(new Set(['fighterShip', 'antiAirShip']));
@@ -258,16 +258,19 @@ describe('erikoislaivat', () => {
 });
 
 describe('meren hallinta', () => {
-  it('hävittäjälaivat jahtaavat kotivesille tulleen kuljetuksen kaikilla tasoilla', () => {
-    for (const level of ['easy', 'normal', 'hard'] as Level[]) {
-      const { s, m, nav } = port(level, (v) => {
-        v.own.push(ship(v, 410, 'fighterShip', 52.5, 76.5), ship(v, 411, 'fighterShip', 52.5, 80.5));
-        v.enemies = [enemy(980, 'transportShip', 50, 62)];
-      });
+  it('hävittäjälaivat jahtaavat kotivesille tulleen kuljetuksen; helppo ei jahtaa', () => {
+    const hunt = (level: Level, at: Vec | null) => {
+      const { s, m, nav } = port(level, (v) => { v.own.push(ship(v, 410, 'fighterShip', 52.5, 76.5), ship(v, 411, 'fighterShip', 52.5, 80.5)); });
+      runNaval(m, nav, null);
+      const p = at ?? anchorage(m)!;
+      s.view.enemies = [enemy(980, 'transportShip', p.x, p.y - 3)];
       think(s, m, nav);
-      for (const id of [410, 411]) expect(to(s, id).some((o) => o.kind === 'attack' && o.targetId === 980), `${level} ${id}`).toBe(true);
-      expect(nav.fleet.stats.hunts).toBe(1);
-    }
+      return { hunted: [410, 411].filter((id) => to(s, id).some((o) => o.kind === 'attack' && o.targetId === 980)), hunts: nav.fleet.stats.hunts };
+    };
+    for (const level of ['normal', 'hard'] as Level[]) expect(hunt(level, { x: 50, y: 65 }), level).toEqual({ hunted: [410, 411], hunts: 1 });
+    expect(hunt('easy', { x: 50, y: 65 })).toEqual({ hunted: [], hunts: 0 });
+    expect(hunt('easy', null)).toEqual({ hunted: [], hunts: 0 });
+    expect(hunt('normal', null)).toEqual({ hunted: [410, 411], hunts: 1 });
   });
 
   it('vahvempaan laivastoon ei syötetä laivoja yksitellen: ne palaavat telakan suojaan', () => {
@@ -310,6 +313,20 @@ describe('Classic ja oikeat ottelut', () => {
     for (let i = 0; i < 60; i++) { s.view.tick++; ai.step(s.game); }
     expect(ai.inspect()?.naval).toBeNull();
     expect(s.trained.some((t) => ['transportShip', 'fighterShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'antiAirShip'].includes(t.kind))).toBe(false);
+  });
+
+  it('laivasto on toistettava: sama tilanne antaa samat käskyt', () => {
+    const run = (): string => {
+      const { s, m, nav } = port('hard', (v) => {
+        v.own.push(ship(v, 410, 'fighterShip', 52.5, 76.5), ship(v, 411, 'battleship', 52.5, 80.5, { hp: 900, maxHp: 900 }), ship(v, 412, 'fireShip', 51.5, 78.5));
+        v.enemies.push(enemy(900, 'transportShip', 60.5, 70.5), enemy(901, 'transportShip', 61.5, 70.5), enemy(902, 'fighterShip', 62.5, 71.5));
+      });
+      for (let i = 0; i < 6; i++) think(s, m, nav, 2);
+      return JSON.stringify(s.orders);
+    };
+    const first = run();
+    expect(first.length).toBeGreaterThan(10);
+    expect(run()).toBe(first);
   });
 
   it('vaikeat tekoälyt käyttävät sota-aluksia oikeassa ottelussa nopeasti ajatellen', () => {
