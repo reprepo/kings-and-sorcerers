@@ -67,28 +67,188 @@ export function inkBox<T extends HTMLElement>(el: T, seed: number): T {
   return el;
 }
 
-/** Ikkunoiden toissijaiset napit, jotka saavat musteella piirretyn laatikon. Pää-, valinta- ja ryhmänapit pysyvät täytettyinä. */
-export const PLAIN_BUTTON = 'button:not(.paanappi, .valinta, .puoli, .mustenappi, [aria-pressed])';
-const BUTTON_GROUP = '.ryhma, .puolet, .aanisaatimet';
+/**
+ * Käsin ympyröity soikio: kynä aloittaa jostain kohtaa, kiertää kerran ympäri ja jatkaa vähän yli,
+ * ja säde elää hieman kierroksen aikana. Soikio täyttää annetun alueen; square > 2 tekee siitä
+ * kulmikkaamman (superellipsi), jotta leveän kortin kulmatkin jäävät lenkin sisään.
+ */
+export function inkOvalPath(w: number, h: number, seed: number, square = 2): string {
+  const r = rng(seed);
+  const cx = w / 2, cy = h / 2;
+  const rx = w / 2 - 1.5, ry = h / 2 - 1.5;
+  const start = -Math.PI * (0.55 + r() * 0.5); // vasemmalta ylhäältä, kuten kynällä
+  const sweep = Math.PI * 2 + 0.35 + r() * 0.35;
+  const wob = 0.025 + r() * 0.025, phase = r() * Math.PI * 2;
+  const drift = 0.05 + r() * 0.04; // loppu kiertää vähän sisemmäs tai ulommas
+  const sign = r() < 0.5 ? -1 : 1;
+  const n = 28;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const a = start + sweep * t;
+    const k = 1 + wob * Math.sin(2 * a + phase) + sign * drift * t * t;
+    const c = Math.cos(a), sn = Math.sin(a), e = 2 / square;
+    pts.push([cx + Math.sign(c) * Math.abs(c) ** e * rx * k, cy + Math.sign(sn) * Math.abs(sn) ** e * ry * k]);
+  }
+  // Pehmeä käyrä: pisteet ovat ohjauspisteitä, käyrä kulkee niiden puolivälien kautta.
+  let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+    d += `Q${r1(pts[i][0])} ${r1(pts[i][1])} ${r1(mx)} ${r1(my)}`;
+  }
+  const last = pts[pts.length - 1];
+  return `${d}L${r1(last[0])} ${r1(last[1])}`;
+}
+
+/** Valinnan ympärille piirretty soikio, joka näkyy vain valitulla (aria-pressed=true) napilla. */
+export function inkOval<T extends HTMLElement>(el: T, seed: number, square = 2): T {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'musteympyra');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  svg.append(path);
+  el.append(svg);
+  let drawn = '';
+  const draw = (): void => {
+    const w = svg.clientWidth, h = svg.clientHeight; // CSS-koko ilman avautumisanimaation skaalausta
+    if (w === 0 || h === 0 || drawn === `${w}x${h}`) return;
+    drawn = `${w}x${h}`;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    path.setAttribute('d', inkOvalPath(w, h, seed, square));
+  };
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(draw).observe(el);
+  return el;
+}
+
+type Pt = readonly [number, number];
+
+/**
+ * Siveltimellä tai sulkakynällä vedetty viiva täytettynä muotona: kulkee pisteiden a → c → b kautta
+ * (neliöllinen käyrä) ja on paksuimmillaan keskellä, ohentuen päistään.
+ */
+export function taperedStroke(a: Pt, c: Pt, b: Pt, width: number, steps = 14): string {
+  const at = (t: number): Pt => {
+    const u = 1 - t;
+    return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]];
+  };
+  const left: Pt[] = [], right: Pt[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const p = at(t);
+    const q = at(Math.min(1, t + 0.01)), o = at(Math.max(0, t - 0.01));
+    let dx = q[0] - o[0], dy = q[1] - o[1];
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len; dy /= len;
+    // Vedon alku painuu hieman voimakkaammin kuin loppu.
+    const hw = (width / 2) * Math.max(0.12, Math.sin(Math.PI * t) ** 0.7) * (1.08 - 0.16 * t);
+    left.push([p[0] - dy * hw, p[1] + dx * hw]);
+    right.push([p[0] + dy * hw, p[1] - dx * hw]);
+  }
+  const all = [...left, ...right.reverse()];
+  return `M${all.map((p) => `${r1(p[0])} ${r1(p[1])}`).join('L')}Z`;
+}
+
+/** Epätasainen mustetäplä (kruunun helmet, pisteet). */
+function inkBlot(x: number, y: number, rad: number, seed: number): string {
+  const r = rng(seed);
+  const n = 7;
+  const pts: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const k = rad * (0.82 + r() * 0.36);
+    pts.push([x + Math.cos(a) * k, y + Math.sin(a) * k]);
+  }
+  let d = `M${r1((pts[0][0] + pts[1][0]) / 2)} ${r1((pts[0][1] + pts[1][1]) / 2)}`;
+  for (let i = 1; i <= n; i++) {
+    const p = pts[i % n], q = pts[(i + 1) % n];
+    d += `Q${r1(p[0])} ${r1(p[1])} ${r1((p[0] + q[0]) / 2)} ${r1((p[1] + q[1]) / 2)}`;
+  }
+  return `${d}Z`;
+}
+
+/** Vinoneliö neljänä erillisenä, hieman yli jatkuvana vetona. */
+function inkDiamond(x: number, y: number, rw: number, rh: number, width: number): string {
+  const top: Pt = [x, y - rh], right: Pt = [x + rw, y], bottom: Pt = [x, y + rh], left: Pt = [x - rw, y];
+  const side = (p: Pt, q: Pt, over: number, bow: number): string => {
+    const dx = q[0] - p[0], dy = q[1] - p[1];
+    const a: Pt = [p[0] - dx * over, p[1] - dy * over], b: Pt = [q[0] + dx * over, q[1] + dy * over];
+    const c: Pt = [(a[0] + b[0]) / 2 - dy * bow, (a[1] + b[1]) / 2 + dx * bow];
+    return taperedStroke(a, c, b, width, 8);
+  };
+  return side(left, top, 0.12, 0.05) + side(top, right, 0.06, -0.04) + side(right, bottom, 0.14, 0.06) + side(bottom, left, 0.08, -0.03);
+}
+
+/** Alkuruudun kruunu ja sen sivuille vedetyt viivat musteella (viewBox 220 × 32). */
+export function inkCrestSvg(): string {
+  const s = (a: Pt, c: Pt, b: Pt, w: number): string => taperedStroke(a, c, b, w);
+  const lines =
+    s([6, 19.6], [40, 18.1], [74, 19.2], 1.7) +
+    s([146, 19.1], [181, 20.2], [214, 18.7], 1.7);
+  const diamonds = inkDiamond(80.5, 19.2, 4, 3.6, 1.5) + inkDiamond(139.5, 19, 4, 3.6, 1.5);
+  // Kruunu: kaksi vannetta ja viisi sakarain vetoa, jotka eivät aivan osu yhteen.
+  const crown =
+    s([93.4, 28.2], [110, 27.4], [127, 28.4], 2.1) +
+    s([94.6, 24.4], [110.5, 24.9], [125.6, 24], 1.5) +
+    s([96.2, 24.6], [94.4, 18], [93.2, 11.4], 1.9) +
+    s([93.6, 11.2], [97.8, 14.4], [102.4, 18.2], 1.7) +
+    s([102.2, 18.4], [106, 12], [110.2, 6.4], 1.9) +
+    s([109.8, 6.2], [113.8, 12.4], [117.8, 18.4], 1.7) +
+    s([117.6, 18.6], [122, 14.6], [126.6, 11], 1.9) +
+    s([126.8, 11.4], [125.4, 18], [124.4, 24.4], 1.8);
+  const blots =
+    inkBlot(93, 8.6, 1.7, 3) + inkBlot(110.2, 3.6, 2.1, 5) + inkBlot(127, 8.4, 1.7, 7) +
+    inkBlot(102.5, 26.4, 0.75, 9) + inkBlot(110.3, 26.3, 0.9, 11) + inkBlot(118.2, 26.5, 0.75, 13);
+  return '<svg viewBox="0 0 220 32" width="220" height="32" class="muste-piirros">' +
+    `<path d="${lines}" fill="currentColor" opacity=".72"/>` +
+    `<path d="${diamonds}" fill="currentColor" opacity=".8"/>` +
+    `<path d="${crown}${blots}" fill="currentColor"/>` +
+    '</svg>';
+}
+
+/** Alkuruudun erotin: kaksi ohenevaa vetoa ja niiden välissä piirretty vinoneliö (viewBox 220 × 14). */
+export function inkRuleSvg(): string {
+  const lines =
+    taperedStroke([5, 7.6], [52, 6.2], [99, 7.1], 1.5) +
+    taperedStroke([121, 7], [170, 7.9], [215, 6.6], 1.5);
+  return '<svg viewBox="0 0 220 14" width="220" height="14" class="muste-piirros">' +
+    `<path d="${lines}" fill="currentColor" opacity=".62"/>` +
+    `<path d="${inkDiamond(110, 7, 4.4, 4.4, 1.6)}${inkBlot(110, 7, 1.1, 17)}" fill="currentColor" opacity=".85"/>` +
+    '</svg>';
+}
+
+/** Valinnat (valitsinryhmät ja puolikortit): valittu ympyröidään musteella. */
+const CHOICE_BUTTON = '.ryhma > button, button.valinta, button.puoli';
+/** Napit, joilla on jo oma pergamentti- tai mustepiirroksensa. */
+const OWN_LOOK = '.mustenappi, .valintamuste, .valikko-nappi, .tausta-nappi';
 
 let inkSeed = 101;
 
-function inkPlain(root: HTMLElement): void {
-  const found = root.matches(PLAIN_BUTTON) ? [root] : [...root.querySelectorAll<HTMLElement>(PLAIN_BUTTON)];
+function inkMenu(root: HTMLElement): void {
+  const found = root instanceof HTMLButtonElement ? [root] : [...root.querySelectorAll<HTMLButtonElement>('button')];
   for (const b of found) {
-    if (b.closest(BUTTON_GROUP)) continue;
-    b.classList.add('mustenappi');
-    inkBox(b, inkSeed++);
+    if (b.matches(OWN_LOOK)) continue;
+    if (b.matches(CHOICE_BUTTON)) {
+      b.classList.add('valintamuste');
+      inkOval(b, inkSeed++, b.classList.contains('puoli') ? 5 : 2.6);
+    } else {
+      b.classList.add('mustenappi');
+      inkBox(b, inkSeed++);
+    }
   }
 }
 
-/** Piirtää ikkunan toissijaisille napeille mustelaatikot, myös myöhemmin lisätyille (esim. huoneen pelaajarivit). */
+/**
+ * Ottelun ulkopuolinen valikko (alkuvalikon ikkunat, tauko, verkkoaula, loppuruutu) pergamenttityyliin:
+ * tavalliset ja päänapit saavat musteella piirretyn laatikon, valinnat ympyröidään. Myös myöhemmin lisätyt
+ * napit (esim. huoneen pelaajarivit, uudelleen rakennettu sisältö) piirretään.
+ */
 export function inkPlainButtons(root: HTMLElement): void {
   ensureInkFilters();
-  inkPlain(root);
+  root.classList.add('mustevalikko');
+  inkMenu(root);
   if (typeof MutationObserver === 'undefined') return;
   new MutationObserver((records) => {
-    for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement) inkPlain(n);
+    for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement) inkMenu(n);
   }).observe(root, { childList: true, subtree: true });
 }
 
