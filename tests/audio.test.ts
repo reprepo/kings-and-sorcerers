@@ -108,7 +108,7 @@ describe('spatiaalinen vaimennus ja rajoitin', () => {
 
 describe('musiikin soittolista', () => {
   it('sisältää kaikki 5 kappaletta eikä toista edellistä heti kierroksen alussa', () => {
-    expect(MUSIC_TRACKS).toHaveLength(5);
+    expect(MUSIC_TRACKS).toHaveLength(8);
     for (const last of MUSIC_TRACKS) {
       // Testataan deterministisellä satunnaisuudella, joka muuten jättäisi viimeisen alkuun
       for (let seed = 0; seed < 10; seed++) {
