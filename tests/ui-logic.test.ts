@@ -58,6 +58,14 @@ describe('valinta', () => {
     expect(pickNearest(units, 14, 10, 10)?.id).toBe(2);
     expect(pickNearest(units, 100, 10, 10)).toBeNull();
   });
+  it('lähekkäin seisovista osuu edessä piirretty, jos klikkaus on sen kohdalla', () => {
+    // Vakooja seisoo jousimiehen edessä (jalat alempana). Klikkaus vakoojan pään kohdalle on lähempänä jousimiehen keskikohtaa.
+    const archer = { ...at(1, 'archer', 100, 87), fy: 101 }, spy = { ...at(2, 'spy', 100, 103), fy: 114 };
+    expect(pickNearest([spy, archer], 100, 94, 14)?.id).toBe(2);
+    expect(pickNearest([archer, spy], 100, 94, 14)?.id).toBe(2);
+    // Selvästi takana olevan keskelle klikattaessa osuu se.
+    expect(pickNearest([spy, archer], 100, 86, 14)?.id).toBe(1);
+  });
   it('korkeaan hahmoon osuu koko sen korkeudelta', () => {
     const units = [{ ...at(1, 'giant', 10, 50), tall: 20 }, at(2, 'archer', 40, 50)];
     expect(pickNearest(units, 10, 78, 10)?.id).toBe(1);

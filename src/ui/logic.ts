@@ -39,18 +39,26 @@ export const isCommandable = (u: { kind: UnitKind; thrall?: unknown; busy?: bool
 export const ownOnly = (own: readonly OwnView[]): OwnView[] => own.filter((u) => !u.thrall);
 
 // ---- Valinta ----
-export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number; thrall?: boolean; busy?: boolean; aboard?: number }
+export interface ScreenUnit { id: number; kind: UnitKind; sx: number; sy: number; fy?: number; thrall?: boolean; busy?: boolean; aboard?: number }
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 /** Lähin kohde säteen sisällä, tai null. tall = montako pikseliä korkea hahmo jatkuu keskikohdasta ylös ja alas. */
-export function pickNearest<U extends { sx: number; sy: number; tall?: number }>(units: readonly U[], sx: number, sy: number, radius: number): U | null {
+/**
+ * Lähin säteen sisällä. tall = korkean hahmon osuma-alue ylös ja alas, fy = jalkojen kohta ruudulla.
+ * Lähekkäin seisovista edessä piirretty (jalat alempana) voittaa, jos klikkaus on selvästi sen kohdalla:
+ * muuten takana olevan keskikohta voi olla lähempänä, vaikka kursori on edessä seisovan päällä.
+ */
+export function pickNearest<U extends { sx: number; sy: number; tall?: number; fy?: number }>(units: readonly U[], sx: number, sy: number, radius: number): U | null {
   let best: U | null = null;
   let bestD = radius * radius;
+  const near = (radius * 0.75) ** 2;
+  let front: U | null = null;
   for (const u of units) {
     const d = (u.sx - sx) ** 2 + Math.max(0, Math.abs(u.sy - sy) - (u.tall ?? 0)) ** 2;
     if (d <= bestD) { best = u; bestD = d; }
+    if (u.fy !== undefined && d <= near && (front === null || u.fy > front.fy!)) front = u;
   }
-  return best;
+  return front && best && best.fy !== undefined && front.fy! > best.fy ? front : best;
 }
 
 /** Laatikon sisällä olevat. Kuningas tulee mukaan vain, jos muita ei ole, jottei häntä lähetetä rintamalle vahingossa.
