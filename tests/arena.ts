@@ -7,7 +7,7 @@ import { Rng } from '../src/sim/rng';
 import { updateRoutes } from '../src/sim/routes';
 import type { Scenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
-import { MAP_SIZE, T, idx, type BuildingKind, type CommandSpec, type Faction, type GameView, type MineSpec, type PlayerId, type Team, type UnitKind, type Vec } from '../src/sim/types';
+import { MAP_SIZE, T, idx, type BuildingKind, type CommandSpec, type Faction, type GameView, type MapKind, type MineSpec, type PlayerId, type Team, type UnitKind, type Vec } from '../src/sim/types';
 import { buildView } from '../src/sim/view';
 import { EVEN, sketches } from '../src/sim/units';
 import { addUnit, createWorld, refreshPower, resultFor, type Building, type Player, type PlayerSetup, type Unit, type World } from '../src/sim/world';
@@ -49,10 +49,11 @@ export const FOUR: Seats = [...DUEL, { team: 0, base: { x: 15.5, y: 50.5 } }, { 
  * Pelaajan valmis päärakennus on ruuduissa 14..16, keskikohta (15.5, 15.5), ja kuningas sen vieressä. Vihollisella on vain kuningas
  * kohdassa (78.5, 80.5). Hyökkäyksiä ei tule. Ilman faction-valintaa joukoilla on taulukon arvot sellaisinaan.
  * seats = kaikki ovat tavallisia pelaajia, ja jokaisella on oma päärakennus.
+ * mapKind = karttatyyppi ('archipelago': saaret ja meret lasketaan maastosta, telakka sallitaan, lähetti ja scout soutavat).
  */
 export function arena(
   chartKind: 'true' | 'blank' = 'true', shape?: (t: Uint8Array) => void, lie?: (chart: Uint8Array) => void,
-  opts: { main?: boolean; mines?: MineSpec[]; faction?: Faction; seats?: Seats; seasons?: boolean; dayNight?: boolean } = {},
+  opts: { main?: boolean; mines?: MineSpec[]; faction?: Faction; seats?: Seats; seasons?: boolean; dayNight?: boolean; mapKind?: MapKind } = {},
 ): Arena {
   const terrain = full();
   shape?.(terrain);
@@ -63,14 +64,14 @@ export function arena(
   }
   const first = opts.faction ?? 'brute', second = first === 'brute' ? 'noble' : 'brute';
   const setups = (opts.seats ?? DUEL).map((p, i): PlayerSetup => ({ ...p, faction: p.team === 0 ? first : second, control: opts.seats || i === 0 ? 'seat' : 'script' }));
-  const w = createWorld(terrain, setups, mines, new Rng('kenttä'), [], false, opts.seasons ?? true, opts.dayNight ?? true);
+  const w = createWorld(terrain, setups, mines, new Rng('kenttä'), [], false, opts.seasons ?? true, opts.dayNight ?? true, { mapKind: opts.mapKind });
   if (!opts.faction) for (const p of w.players) { p.multipliers = EVEN; refreshPower(p); }
   const charts = w.players.map((p) => {
     const chart = emptyChart();
     drawDisc(chart, terrain, p.base.x, p.base.y, chartKind === 'true' ? 200 : 13, 0);
     lie?.(chart.terrain);
     p.king = addUnit(w, p.id, 'commander', { x: p.base.x + (p.team === 0 ? 2 : -2), y: p.base.y }, chart.terrain.slice());
-    if (p.control === 'seat') p.belief = createBelief(p.id, chart); else p.king.rooted = true;
+    if (p.control === 'seat') p.belief = createBelief(p.id, chart, w.mapKind); else p.king.rooted = true;
     return chart;
   });
   const look = (): void => {

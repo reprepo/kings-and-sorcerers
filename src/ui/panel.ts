@@ -1,19 +1,19 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CATAPULT_TREE_HITS } from '../sim/data';
-import type { BuildingKind, Faction, MineView, OwnView, SpellKind, Stance, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
+import { BUILDINGS, CATAPULT_TREE_HITS, isCarrier, isShip } from '../sim/data';
+import type { BuildingKind, Faction, MapKind, MineView, OwnView, SpellKind, Stance, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
 import type { AreaAction } from './area';
 import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
-import { BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
+import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture } from './icons';
-import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
+import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, loadOf, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
 import { HIDDEN_TEXT } from './magic';
 import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent, UNIT_HELP } from './names';
-import { STANCE_UI, STRENGTH_UI } from './panel-text';
+import { cargoText, STANCE_UI, STRENGTH_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
 
 const STATE_NAMES: Record<Activity, string> = localizedRecord(
@@ -29,17 +29,32 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 /** Lajit, joista paneeli kertoo yhden rivin, kun ne ovat yksin valittuina. */
-const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'messenger', 'spy', 'catapult', 'giant', 'flyingWagon', 'mole', 'decoy'];
+const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'messenger', 'spy', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'mole', 'decoy', 'transportShip',
+  'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'];
 const MORE: Partial<Record<UnitKind, string>> = localizedRecord(
   { scout: ' The sketch is added to your map when the scout returns to your town hall.' },
   { scout: ' Piirros siirtyy kartallesi, kun tiedustelija palaa päärakennuksen luo.' },
 );
+/** Saaristossa lähetti ja scout soutavat meren yli itse. */
+const ROWS: Partial<Record<UnitKind, string>> = localizedRecord(
+  { scout: ' Rows across the sea on its own.', messenger: ' Rows across the sea on its own.' },
+  { scout: ' Soutaa meren yli itse.', messenger: ' Soutaa meren yli itse.' },
+);
 
-export type Aim = null | 'move' | 'attack' | 'fight' | 'follow' | 'rally';
+/** Kotiinpaluun nappi: maajoukot palaavat päärakennukselle, laivat telakalle ja sukellusvene vie sinne piirroksensa. */
+export const homeKind = (units: readonly Pick<OwnView, 'kind'>[]): 'land' | 'ships' | 'submarine' =>
+  units.length > 0 && units.every((u) => u.kind === 'submarine') ? 'submarine' : units.length > 0 && units.every((u) => isShip(u.kind)) ? 'ships' : 'land';
+const HOME_TEXT: Record<'land' | 'ships' | 'submarine', { label: string; help: string }> = {
+  get land() { return { label: tr('Return home when done', 'Palaa kotiin, kun valmis'), help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.') }; },
+  get ships() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the ship sails back to your nearest shipyard.', 'Laiva purjehtii käskyn jälkeen itse lähimmälle omalle telakalle.') }; },
+  get submarine() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the submarine sails back to your nearest shipyard and hands over its map there.', 'Sukellusvene purjehtii käskyn jälkeen lähimmälle omalle telakalle ja luovuttaa piirroksensa siellä.') }; },
+};
+
+export type Aim = null | 'move' | 'attack' | 'fight' | 'follow' | 'unload' | 'rally';
 
 export interface PanelActions extends BuildingActions, MagicActions {
   order(intent: Intent): void;
-  aim(mode: 'move' | 'attack' | 'fight' | 'follow'): void;
+  aim(mode: 'move' | 'attack' | 'fight' | 'follow' | 'unload'): void;
   selectSimilar(): void;
   strength(s: Strength): void;
   toggleFight(): void;
@@ -85,6 +100,7 @@ export interface PanelState {
   idleScouts: number;
   idleWorkers: number;
   tutorial?: TutorialPermissions | null;
+  mapKind?: MapKind; // puuttuu = 'classic'
 }
 
 const switchText = (s: Switch): string => {
@@ -147,6 +163,8 @@ export class Panel {
   private strength = new Map<Strength, HTMLButtonElement>();
   private strengthHelp = h('p', { class: 'selitys' });
   private aims: Record<'move' | 'attack' | 'fight' | 'follow', HTMLButtonElement>;
+  private unload: HTMLButtonElement;
+  private cargo = h('p', { class: 'tila kyydissa' });
   private queryBtn: HTMLButtonElement;
   private gathers: HTMLButtonElement[];
   private assistRow: HTMLElement;
@@ -187,6 +205,11 @@ export class Panel {
       fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { toggle: true, key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
       follow: button(tr('Follow', 'Seuraa'), () => act.aim('follow'), { toggle: true, key: UNIT_KEYS.follow, help: tr('Then click a friendly or allied unit to follow. Right-clicking a friendly unit does this directly.', 'Klikkaa sitten omaa tai liittolaisen joukkoa, jota seurataan. Oikea klikkaus joukkoon tekee saman suoraan.') }),
     };
+    this.unload = button(tr('Unload', 'Pura'), () => act.aim('unload'), {
+      toggle: true, key: CARRIER_KEYS.unload,
+      help: tr('Then click the map: the transport goes there and sets everyone aboard down. Hold Shift to queue. To board, select units and right-click your transport.',
+        'Klikkaa sitten karttaa: kuljetus menee sinne ja laskee kaikki kyydissä olevat maahan. Shift lisää jonoon. Kyytiin: valitse joukot ja klikkaa omaa kuljetusta oikealla.'),
+    });
     const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: UNIT_KEYS.stop, help: tr('Stops the unit.', 'Joukko pysähtyy.') });
     const selectSimilar = button(tr('Select similar', 'Valitse samanlaiset'), () => act.selectSimilar(), {
       key: UNIT_KEYS.selectSimilar,
@@ -201,8 +224,8 @@ export class Panel {
     this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { toggle: true, key: WORKER_KEYS.repair, help: tr('Click a damaged building or machine, or hold and drag a circle for area repair (double-click or double-press R for area mode).', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle (tuplaklikkaus tai tupla-R avaa aluetilan).') });
     this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
     this.magic = new MagicPanel(faction, act);
-    this.home = button(tr('Return home when done', 'Palaa kotiin, kun valmis'), () => act.toggleReturn(), {
-      key: UNIT_KEYS.returnHome, cls: 'valinta koti', toggle: true, help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.'),
+    this.home = button(HOME_TEXT.land.label, () => act.toggleReturn(), {
+      key: UNIT_KEYS.returnHome, cls: 'valinta koti', toggle: true, help: HOME_TEXT.land.help,
     });
     this.home.append(this.homeState);
     this.repeat = button(tr('Repeat orders', 'Toista käskyt'), () => act.toggleUnitRepeat(), {
@@ -218,6 +241,7 @@ export class Panel {
     const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
       h('div', {}, this.aims.move, this.aims.attack, this.aims.fight, ...this.gathers),
       h('div', {}, this.aims.follow, stop, selectSimilar),
+      h('div', {}, this.unload),
       h('div', {}, this.home, this.repeat),
       h('div', {}, this.burrow),
       this.assistRow);
@@ -264,7 +288,7 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
+      commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
@@ -381,7 +405,7 @@ export class Panel {
     show(this.queryBtn, !tut || tut.commands.query);
     const soloKind = s.kinds.length === 1 && !s.thralls.length ? s.kinds[0]!.kind : null;
     show(this.note, soloKind !== null && NOTED.includes(soloKind));
-    setText(this.note, soloKind ? UNIT_HELP[soloKind] + (MORE[soloKind] ?? '') : '');
+    setText(this.note, soloKind ? UNIT_HELP[soloKind] + (MORE[soloKind] ?? '') + (state.mapKind === 'archipelago' ? ROWS[soloKind] ?? '' : '') : '');
     show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
     if (state.upgrades) {
       setText(this.gear, fi
@@ -431,7 +455,16 @@ export class Panel {
     setAttr(this.repairBtn, 'aria-pressed', String(state.repairing || areaMode === 'repair'));
     this.repairBtn.classList.toggle('alue', areaMode === 'repair');
     show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden));
+    const carriers = units.filter((u) => isCarrier(u.kind) && !u.thrall);
+    show(this.unload.parentElement!, carriers.length > 0 && (!tut || tut.commands.move));
+    setAttr(this.unload, 'aria-pressed', String(aim === 'unload'));
+    show(this.cargo, carriers.length > 0);
+    if (carriers.length) setText(this.cargo, cargoText(carriers.map((c) => loadOf(c, state.own)), carriers.length));
     show(this.home, !tut || tut.commands.returnHome);
+    // Laivat palaavat telakalle: sukellusvene luovuttaa piirroksensa siellä.
+    const home = HOME_TEXT[homeKind(units)];
+    setButtonLabel(this.home, home.label, UNIT_KEYS.returnHome);
+    setAttr(this.home, 'title', `${home.help} ${tr('Shortcut', 'Pikanäppäin')} ${UNIT_KEYS.returnHome.toUpperCase()}.`);
     setSwitch(this.home, this.homeState, s.returnHome);
     show(this.repeat, !tut || tut.commands.returnHome);
     setSwitch(this.repeat, this.repeatState, s.repeat);
@@ -458,7 +491,7 @@ export class Panel {
 
   private updateBuild(state: PanelState): void {
     const tut = state.tutorial ?? null;
-    const rawOptions = buildOptions(state.units);
+    const rawOptions = buildOptions(state.units, state.mapKind);
     const options = tut ? rawOptions.filter((k) => tut.buildings.includes(k)) : rawOptions;
     show(this.buildBox, options.length > 0);
     if (!options.length) return;

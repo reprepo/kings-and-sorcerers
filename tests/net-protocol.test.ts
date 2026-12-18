@@ -9,6 +9,7 @@ const point = { x: 1, y: 2 };
 
 const GOOD: ClientMessage[] = [
   { t: 'create', name: 'Aino', faction: 'brute' }, { t: 'create', name: 'Aino', faction: 'brute', mapSize: 'large' },
+  { t: 'create', name: 'Aino', faction: 'brute', mapKind: 'archipelago', mapSize: 'huge' }, { t: 'mapKind', mapKind: 'archipelago' }, { t: 'mapKind', mapKind: 'classic' },
   { t: 'join', code: 'ABCDE', name: 'Eero', faction: 'noble' }, { t: 'rejoin', token: 'abc' },
   { t: 'leave' }, { t: 'pause' }, { t: 'resume' }, { t: 'resign' }, { t: 'pong' }, { t: 'ready', ready: true }, { t: 'seat', seat: 5 }, { t: 'mode', mode: 'teams' }, { t: 'mode', mode: 'ffa' },
   { t: 'setSeat', seat: 1, use: 'ai', level: 'hard', faction: 'brute' }, { t: 'speed', speed: 1.5 }, { t: 'mapSize', mapSize: 'huge' }, { t: 'teamSpawn', teamSpawn: 'random' },
@@ -41,7 +42,7 @@ describe('selaimen viestit', () => {
     const edit = (e: unknown) => ({ t: 'forgeSketch', unitId: 1, edits: [e] });
     const bad: unknown[] = [
       null, 1, 'x', [], {}, { t: 'toString' }, { t: '__proto__' }, { t: 'start' }, { t: 'create' }, { t: 'create', name: 'A', faction: 'orc' }, { t: 'create', name: 'A', faction: 'brute', mapSize: 'giant' }, { t: 'create', name: 'x'.repeat(500), faction: 'brute' },
-      { t: 'join', code: 5, name: 'A', faction: 'brute' }, { t: 'speed', speed: 100 }, { t: 'speed', speed: '1' }, { t: 'mapSize', mapSize: 'giant' }, { t: 'teamSpawn', teamSpawn: 'ffa' }, { t: 'seat', seat: 6 }, { t: 'seat', seat: -1 }, { t: 'ready', ready: 1 },
+      { t: 'join', code: 5, name: 'A', faction: 'brute' }, { t: 'speed', speed: 100 }, { t: 'speed', speed: '1' }, { t: 'mapSize', mapSize: 'giant' }, { t: 'mapKind', mapKind: 'islands' }, { t: 'mapKind' }, { t: 'create', name: 'A', faction: 'brute', mapKind: 'sea' }, { t: 'teamSpawn', teamSpawn: 'ffa' }, { t: 'seat', seat: 6 }, { t: 'seat', seat: -1 }, { t: 'ready', ready: 1 },
       { t: 'spectator', spectator: { omniscient: 1, own: true, follow: true } }, { t: 'spectate', mode: 'free' }, { t: 'spectate', mode: 'follow', target: 6 },
       { t: 'cmd' }, cmd({ unitIds: 'kaikki' }), cmd({ unitIds: [1.5] }), cmd({ unitIds: [-1] }), cmd({ unitIds: [null] }), cmd({ unitIds: many(LIMITS.units + 1, 1) }), cmd({ kind: 'win' }), cmd({ kind: 'constructor' }),
       cmd({ points: [null] }), cmd({ points: [{ x: 1 }] }), cmd({ points: [{ x: '1', y: 1 }] }), cmd({ points: [{ x: 1e9, y: 1 }] }), cmd({ points: many(LIMITS.points + 1, point) }), cmd({ points: { length: 1 } }),

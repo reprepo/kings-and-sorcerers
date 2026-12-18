@@ -21,6 +21,15 @@ export const LARGE_SPAWN_MIN = MAP_SIZES.large;
 /** Karttakoko, josta alkaen kartan keskelle syntyy aina iso kultakaivos (hyvin suuri ja massiivinen). */
 export const BIG_MINE_MAP_MIN = MAP_SIZES.huge;
 export type TeamSpawnMode = 'sides' | 'random';
+/** Rakennuksen sivu: n = ylä, e = oikea, s = ala, w = vasen. Telakan laivat lähtevät merta vasten olevalta sivulta. */
+export type SeaSide = 'n' | 'e' | 's' | 'w';
+/** Karttatyyppi: classic = joet ja sillat, archipelago = meri ja erilliset saaret (SAARISTO_JA_ILMASOTA.md). */
+export type MapKind = 'classic' | 'archipelago';
+export const MAP_KINDS: readonly MapKind[] = ['classic', 'archipelago'];
+/** Pienin karttakoko, jolla Saaristoa voi pelata (suuri). */
+export const ARCHIPELAGO_MIN_SIZE = MAP_SIZES.large;
+/** Sallitaanko karttatyyppi tämän kokoisella kartalla. */
+export const mapKindFits = (kind: MapKind, size: number): boolean => kind !== 'archipelago' || size >= ARCHIPELAGO_MIN_SIZE;
 export type SpectatorMode = 'omniscient' | 'own' | 'follow';
 export type SpectatorSettings = Record<SpectatorMode, boolean>;
 export const DEFAULT_SPECTATOR: SpectatorSettings = { omniscient: true, own: true, follow: true };
@@ -76,17 +85,23 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'sorcerer' | 'decoy' // decoy = valejoukko
   | 'swordsman' | 'spearman' | 'archer' | 'cavalry' | 'catapult'
   | 'giant' | 'flyingWagon'  // vain Brute
-  | 'spy' | 'mole';          // vain Noble
+  | 'spy' | 'mole'           // vain Noble
+  | 'fighter' | 'bomber' | 'airTransport' // Air complexin ilmajoukot
+  | 'transportShip' | 'fighterShip' | 'antiAirShip' | 'battleship' | 'flagship' // Shipyardin laivat (vain Saaristossa)
+  | 'fireShip'               // vain Brute
+  | 'submarine';             // vain Noble
 export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
-/** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower päivittää archer towerin, fortress/castle päärakennuksen. */
-export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'fortress' | 'castle';
+/** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
+export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
 /** standGround = hyökkää kantamalla olevien kimppuun mutta ei lähde paikaltaan. */
 export type Stance = 'fireAtWill' | 'standGround' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
 export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
-  | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate';
+  | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate'
+  | 'airComplex' | 'rocketTower'
+  | 'shipyard'; // vain Saaristossa
 export type RallyKind = 'move' | 'attack' | 'fight' | 'gather' | 'assist' | 'repair' | 'follow';
 export interface RallyPoint {
   kind: RallyKind;
@@ -122,9 +137,10 @@ export interface CommandSpec {
    *  gather = hae kultaa tai puuta, build = aloita uusi rakennus, assist = auta keskeneräisen rakentamisessa,
    *  repair = korjaa oma rakennus (buildingId), cast = loitsi spell kohteeseen targetId (vain sorcerer),
    *  follow = seuraa omaa tai liittolaisen yksikköä (targetId), vartioi sitä ja auta sen toimissa.
-   *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta. Muut yksiköt jätetään pois. */
-  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow';
-  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, follow tai yksikköloitsu.
+   *  board = nouse oman kuljetuksen (targetId) kyytiin, unload = kuljetus lentää tai ajaa pisteeseen ja purkaa kaikki kyydissä olevat.
+   *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta, unload vain kuljetuksia. Muut yksiköt jätetään pois. */
+  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload';
+  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, follow, board tai yksikköloitsu.
    *  cast + fireball: yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
@@ -143,7 +159,7 @@ export interface CommandSpec {
   then?: QueueStep[];
   /** true (Shift pohjassa) = käsky ja sen then-vaiheet lisätään joukon nykyisten käskyjen perään eivätkä korvaa niitä. */
   append?: boolean;
-  targetId?: number;  // cast: loitsun kohde. follow: seurattava yksikkö. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
+  targetId?: number;  // cast: loitsun kohde. follow: seurattava yksikkö. board: kuljetus. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
   /** Vedetty muodostelmaviiva (väh. 2 pistettä) move- tai attack-käskyssä: joukot sijoittuvat riveihin tätä viivaa pitkin. */
   line?: Vec[];
   /** Aluekäskyn säde ruutuina (BAR-tyyli: keskipiste on points[0]). */
@@ -154,7 +170,7 @@ export interface CommandSpec {
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
 export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
-  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' };
+  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
 export interface AreaOrderView {
@@ -189,6 +205,10 @@ export interface OwnView {
   lost?: boolean;         // true = joukko on pelaajan tiedon mukaan menetetty: ei varaa ruokaa eikä täytä kiintiötä
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
+  aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka)
+  cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
+  rowing?: true;          // lähetti tai scout soutaa vedessä (kerros 'sea')
+  submerged?: true;       // sukellusvene on yli SUB_SHORE ruudun päässä rannasta: vihollinen ei näe eikä osu siihen
 }
 /** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää sorcererin taialla. */
 export interface ThrallView {
@@ -202,22 +222,28 @@ export interface EnemyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState;
   owner?: PlayerId; faction?: Faction; color?: number;
+  rowing?: true;          // lähetti tai scout soutaa vedessä
 }
 /** Vihollisen rakennus, joka näkyy juuri nyt. */
 export interface EnemyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number;
   owner?: PlayerId; faction?: Faction; color?: number;
+  dock?: SeaSide;         // telakan merta vasten oleva sivu
 }
 export interface PlayerSummary { id: PlayerId; faction: Faction; color: number; alive: boolean; name?: string }
 /** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai liittolaisen valossa). */
 export interface AllyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
+  rowing?: true;          // lähetti tai scout soutaa vedessä
+  submerged?: true;       // liittolaisen sukellusvene on sukelluksissa (vihollinen ei näe sitä)
+  king?: true;            // liittolaisen kuningas on tämän kuljetuksen kyydissä (näytetään viirinä)
 }
 /** Liittolaisen rakennus (näkyy aina liittolaiselle). */
 export interface AllyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number;
   hp: number; maxHp: number; progress: number; faction: Faction;
+  dock?: SeaSide;         // telakan merta vasten oleva sivu
 }
 /** Liittolaisen perustiedot: kuninkaan elossaolosta tiedetään aina. */
 export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean }
@@ -238,8 +264,9 @@ export interface SnowMark {
   kind: SnowMarkKind;
   tick: number;
 }
-/** Näkyvissä rikkoutunut jäälaatta tällä askeleella (roiske- ja äänitehostetta varten). */
-export interface IceBreakView { x: number; y: number; drowned: number }
+/** Näkyvissä rikkoutunut jäälaatta tällä askeleella (roiske- ja äänitehostetta varten).
+ *  lead = laiva rikkoi jään (railo), muuten jää suli keväällä. drowned = montako hukkui. */
+export interface IceBreakView { x: number; y: number; drowned: number; lead?: true }
 /** Globaali ilmasto- ja vuorokaudenaikatila pelaajan näkymässä. */
 export interface ClimateView {
   seasons: boolean;
@@ -271,6 +298,7 @@ export interface BuildingView {
   prodMode?: ProdMode;                // 'queue' (oletus) = jono, 'quota' = automaattinen kiintiötuotanto
   quota?: Partial<Record<UnitKind, number>>; // kiintiötavoitteet yksikkölajeittain (vain > 0)
   rally?: RallyPoint | null;
+  dock?: SeaSide;                     // telakan merta vasten oleva sivu: laivat lähtevät siltä
 }
 /** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
 export interface MineView {
@@ -303,7 +331,8 @@ export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
 /** z = lentäneen ammuksen korkeus pisteessä from. Silloin tämä on osuma, ja from on ammuksen paikka askelta aiemmin eikä ampuja. */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt'; from: Vec; to: Vec; splash: number; z?: number }
+/** gun = hävittäjän tykit, rocket = ilotulitustornin raketti (molemmat osuvat heti, lento näkyy vain kuvassa). */
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt' | 'gun' | 'rocket'; from: Vec; to: Vec; splash: number; z?: number }
 /** Ilmassa oleva räjähtävä ammus. px, py, pz = paikka askelta aiemmin, z = korkeus maasta, angle = lentosuunta.
  *  from = lähtöpaikka, null jos se ei ole valossa: ammus näkyy, mutta ampujaa ei kerrota. */
 export interface ShotView {
@@ -315,6 +344,7 @@ export interface ShotView {
 export interface GameView {
   tick: number;
   mapSize?: number;         // kartan sivun pituus ruutuina (oletus MAP_SIZE)
+  mapKind?: MapKind;        // karttatyyppi, puuttuu = 'classic'
   result: null | 'won' | 'lost';
   base: Vec;                // lähimmän valmiin päärakennuksen keskikohta kuninkaasta katsoen, muuten aloituspaikka
   faction: Faction;
@@ -365,6 +395,7 @@ export interface GameView {
 /** Totuus, jonka saa pyytää vasta ottelun päätyttyä. team: 0 = katsojan puoli, 1 = vastapuoli. Maasto on katsojan puolen kannalta. */
 export interface RevealView {
   mapSize?: number;
+  mapKind?: MapKind;         // puuttuu = 'classic'
   terrain: Uint8Array;
   whirlpools?: Whirlpool[];
   units: { team: Team; kind: UnitKind; x: number; y: number; faction?: Faction; color?: number }[];
@@ -397,6 +428,7 @@ export type TrainResult = 'ok' | 'gold' | 'wood' | 'food' | 'queueFull' | 'notPo
 export interface MatchSetup {
   seed: string;
   mapSize?: number; // kartan sivun pituus ruutuina, oletus MAP_SIZE (96)
+  mapKind?: MapKind; // oletus 'classic'. 'archipelago' vaatii vähintään suuren kartan eikä salli harjoitusvihollista (control: 'script').
   teamSpawn?: TeamSpawnMode; // 2 vs. 2 -sijoittelu: 'sides' (tiimit omilla puolillaan) tai 'random' (kaikki satunnaisesti)
   ffa?: boolean; // true = kaikki kaikkia vastaan -ottelu (enintään 6 pelaajaa)
   players: { faction: Faction; team: Team; control: 'seat' | 'script'; color?: number; name?: string }[]; // paikka listassa on pelaajan numero

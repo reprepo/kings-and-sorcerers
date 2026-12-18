@@ -1,5 +1,5 @@
 // Kielituki (englanti ja suomi). Ei DOM-riippuvuuksia: toimii selaimessa, palvelimella ja testeissä.
-import { T, type BuildingKind, type ClimatePace, type Faction, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
+import { T, type BuildingKind, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
 
 export type Lang = 'en' | 'fi';
 export const DEFAULT_LANG: Lang = 'en';
@@ -69,6 +69,16 @@ export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
   mole: ['M.O.L.E', 'M.O.L.E.s'],
   sorcerer: ['sorcerer', 'sorcerers'],
   decoy: ['decoy', 'decoys'],
+  fighter: ['fighter', 'fighters'],
+  bomber: ['bomber', 'bombers'],
+  airTransport: ['air transport', 'air transports'],
+  transportShip: ['transport ship', 'transport ships'],
+  fighterShip: ['fighter ship', 'fighter ships'],
+  antiAirShip: ['anti-air ship', 'anti-air ships'],
+  battleship: ['battleship', 'battleships'],
+  flagship: ['flagship', 'flagships'],
+  fireShip: ['fire ship', 'fire ships'],
+  submarine: ['submarine', 'submarines'],
 };
 
 export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
@@ -88,6 +98,16 @@ export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
   mole: ['M.O.L.E', 'M.O.L.E:a'],
   sorcerer: ['velho', 'velhoa'],
   decoy: ['valejoukko', 'valejoukkoa'],
+  fighter: ['hävittäjä', 'hävittäjää'],
+  bomber: ['pommittaja', 'pommittajaa'],
+  airTransport: ['ilmakuljetus', 'ilmakuljetusta'],
+  transportShip: ['kuljetuslaiva', 'kuljetuslaivaa'],
+  fighterShip: ['hävittäjälaiva', 'hävittäjälaivaa'],
+  antiAirShip: ['ilmatorjuntalaiva', 'ilmatorjuntalaivaa'],
+  battleship: ['taistelulaiva', 'taistelulaivaa'],
+  flagship: ['lippulaiva', 'lippulaivaa'],
+  fireShip: ['tulilaiva', 'tulilaivaa'],
+  submarine: ['sukellusvene', 'sukellusvenettä'],
 };
 
 export const unitName = (k: UnitKind, many = false, lang: Lang = currentLang): string =>
@@ -109,6 +129,9 @@ export const BUILDING_NAMES_EN: Record<BuildingKind, string> = {
   cannonTower: 'Cannon tower',
   wall: 'Wall',
   gate: 'Gate',
+  airComplex: 'Air complex',
+  rocketTower: 'Rocket tower',
+  shipyard: 'Shipyard',
 };
 
 export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
@@ -127,6 +150,9 @@ export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
   cannonTower: 'Tykkitorni',
   wall: 'Muuri',
   gate: 'Portti',
+  airComplex: 'Ilmakeskus',
+  rocketTower: 'Ilotulitustorni',
+  shipyard: 'Telakka',
 };
 
 export const buildingName = (k: BuildingKind, lang: Lang = currentLang): string =>
@@ -154,6 +180,9 @@ const NEEDED_FI: Record<BuildingKind, string> = {
   cannonTower: 'tykkitornin',
   wall: 'muurin',
   gate: 'portin',
+  airComplex: 'ilmakeskuksen',
+  rocketTower: 'ilotulitustornin',
+  shipyard: 'telakan',
 };
 
 export const requiresBuildingText = (b: BuildingKind, lang: Lang = currentLang): string =>
@@ -175,6 +204,9 @@ const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
   cannonTower: ['tykkitorni', 'tykkitornia'],
   wall: ['muuri', 'muuria'],
   gate: ['portti', 'porttia'],
+  airComplex: ['ilmakeskus', 'ilmakeskusta'],
+  rocketTower: ['ilotulitustorni', 'ilotulitustornia'],
+  shipyard: ['telakka', 'telakkaa'],
 };
 
 const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
@@ -193,6 +225,9 @@ const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
   cannonTower: ['cannon tower', 'cannon towers'],
   wall: ['wall', 'walls'],
   gate: ['gate', 'gates'],
+  airComplex: ['air complex', 'air complexes'],
+  rocketTower: ['rocket tower', 'rocket towers'],
+  shipyard: ['shipyard', 'shipyards'],
 };
 
 export const SPELL_NAMES_EN: Record<SpellKind, string> = {
@@ -319,6 +354,38 @@ export const CLIMATE_LABELS: Record<keyof typeof CLIMATE_LABELS_EN, string> = lo
 export const onOffLabel = (on: boolean, lang: Lang = currentLang): string =>
   (on ? tr('On', 'Päällä', lang) : tr('Off', 'Pois', lang));
 
+// ---- Karttatyyppi: Klassinen ja Saaristo ----
+
+export const MAP_KIND_NAMES_EN: Record<MapKind, string> = { classic: 'Classic', archipelago: 'Archipelago' };
+export const MAP_KIND_NAMES_FI: Record<MapKind, string> = { classic: 'Klassinen', archipelago: 'Saaristo' };
+export const MAP_KIND_NAMES: Record<MapKind, string> = localizedRecord(MAP_KIND_NAMES_EN, MAP_KIND_NAMES_FI);
+export const mapKindName = (k: MapKind, lang: Lang = currentLang): string =>
+  (lang === 'fi' ? MAP_KIND_NAMES_FI : MAP_KIND_NAMES_EN)[k];
+export const MAP_KIND_TEXTS_EN = {
+  map: 'Map',
+  classicHelp: 'One continent with rivers and bridges.',
+  archipelagoHelp: 'Open sea and separate islands. Everyone starts on their own island.',
+  sizeRule: 'Archipelago requires at least a large map.',
+  practiceRule: 'The practice enemy is not available on Archipelago.',
+  sizeChanged: 'The map size changed to Large because Archipelago requires at least a large map.',
+  opponentChanged: 'The opponent changed to Normal AI because the practice enemy is not available on Archipelago.',
+} as const;
+export const MAP_KIND_TEXTS_FI = {
+  map: 'Kartta',
+  classicHelp: 'Yksi manner, jossa on jokia ja siltoja.',
+  archipelagoHelp: 'Avomerta ja erillisiä saaria. Jokainen aloittaa omalta saareltaan.',
+  sizeRule: 'Saaristo vaatii vähintään suuren kartan.',
+  practiceRule: 'Harjoitusvihollinen ei ole käytettävissä Saaristossa.',
+  sizeChanged: 'Kartan koko vaihtui suureksi, koska Saaristo vaatii vähintään suuren kartan.',
+  opponentChanged: 'Vastustajaksi vaihtui tavallinen tekoäly, koska harjoitusvihollinen ei ole käytettävissä Saaristossa.',
+} as const;
+export const MAP_KIND_TEXTS: Record<keyof typeof MAP_KIND_TEXTS_EN, string> = localizedRecord(MAP_KIND_TEXTS_EN, MAP_KIND_TEXTS_FI);
+/** Simulaation virhe Saariston rajoista (createScenario) nykyisellä kielellä. null, jos teksti on jokin muu. */
+export function mapKindErrorText(raw: string, lang: Lang = currentLang): string | null {
+  const key = (['sizeRule', 'practiceRule'] as const).find((k) => MAP_KIND_TEXTS_FI[k] === raw || MAP_KIND_TEXTS_EN[k] === raw);
+  return key ? (lang === 'fi' ? MAP_KIND_TEXTS_FI : MAP_KIND_TEXTS_EN)[key] : null;
+}
+
 export const STANCE_LABELS_EN: Record<Stance, { label: string; key: string; help: string }> = {
   fireAtWill: { label: 'Fire at will', key: 'L', help: 'Attacks any nearby enemy and helps nearby allies.' },
   standGround: { label: 'Stand ground', key: 'J', help: 'Attacks enemies within weapon range but never chases them.' },
@@ -435,6 +502,7 @@ export type LogMsg =
   | { k: 'buildingRequires'; what: BuildingKind; need: BuildingKind }
   | { k: 'siteOccupied' }
   | { k: 'siteUnreachable' }
+  | { k: 'noShore' }
   | { k: 'repairLack' }
   | { k: 'manaLack' }
   | { k: 'mindControlDecoy' }
@@ -468,7 +536,8 @@ const COURIER_STATE_EN: Record<UnitState, [string, string]> = {
   idle: ['a unit was idle', 'units were idle'],
 };
 
-export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
+/** sea = Saariston ottelu: jää on saarten ympärillä eikä joessa. */
+export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): string {
   const fi = lang === 'fi';
   switch (m.k) {
     case 'openingScout':
@@ -597,6 +666,8 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
       return fi ? 'Rakennuspaikka ei ole vapaa.' : 'Building site is not clear.';
     case 'siteUnreachable':
       return fi ? 'Rakentaja ei pääse rakennuspaikalle.' : 'Builder cannot reach the building site.';
+    case 'noShore':
+      return fi ? 'Kuljetus ei voi purkaa: rantaa ei ole lähellä.' : 'The transport cannot unload: no shore nearby.';
     case 'repairLack':
       return fi ? 'Varat eivät riitä korjaukseen.' : 'Not enough resources to repair.';
     case 'manaLack':
@@ -634,15 +705,22 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang): string {
     case 'seasonAutumn':
       return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. Fog and rain spells may reduce visibility.';
     case 'seasonWinter':
+      if (sea) {
+        return fi
+          ? 'Talvi alkoi. Saarten ympärille jäätyi kapea reunus, jolla voi kävellä. Laivat rikkovat jään.'
+          : 'Winter has begun. A narrow rim of walkable ice has frozen around the islands. Ships break through it.';
+      }
       return fi ? 'Talvi alkoi. Joki on jäätynyt, ja sen yli voi kävellä turvallisesti.' : 'Winter has begun. The river has frozen and can be crossed safely on foot.';
     case 'seasonSpring':
       return fi ? 'Kevät alkoi. Lumi sulaa ja maastoon muodostuu hidastavia muta-alueita.' : 'Spring has begun. Snow melts and slowing muddy areas appear.';
     case 'iceThawWarning':
       return fi ? 'Varoitus: Jää alkaa sulaa! Poistu jäältä nopeasti!' : 'Warning: The ice is beginning to thaw! Get off the ice quickly!';
     case 'iceThawed':
+      if (sea) return fi ? 'Jää on sulanut.' : 'The ice has thawed.';
       return fi ? 'Joki on sulanut.' : 'The river has thawed.';
     case 'unitDrowned': {
       const name = cap(unitName(m.kind, false, lang));
+      if (sea) return fi ? `Jää petti: ${name.toLowerCase()} hukkui mereen!` : `Ice broke: ${name} drowned in the sea!`;
       return fi ? `Jää petti: ${name.toLowerCase()} hukkui jokeen!` : `Ice broke: ${name} drowned in the river!`;
     }
     case 'dawnBroke':

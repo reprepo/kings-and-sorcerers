@@ -10,6 +10,7 @@ import { centreOf, rectDist } from './places';
 import { TPS, type EnemyView, type SpellKind, type Team, type UnitState } from './types';
 import { launch } from './shots';
 import { FIREBALL_WEAPON, canHealPassively, flies, isArmed, isChief } from './units';
+import { capturable } from './transport';
 import { noticeable } from './weapons';
 import { asOwned, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
 
@@ -36,10 +37,10 @@ const seesTarget = (w: World, u: Unit, t: Unit): boolean =>
 
 /** Tehoaako loitsu siihen, miltä kohde loitsijasta näyttää. Tunnistamaton valejoukko kelpaa, mutta loitsu menee hukkaan. */
 function suits(u: Unit, t: Unit, spell: SpellKind): boolean {
-  if (t.burrowed) return false;
+  if (t.burrowed || t.aboard !== 0) return false; // kyydissä olevaan ei voi loitsia erikseen
   if (spell === 'heal') return healable(u, t);
   if (spell !== 'mindControl') return friendly(u, t);
-  return t.team !== u.team && !t.thrall && !isChief(t.kind) && !flies(t.kind) && !(t.looks && (dist(u, t) <= UNMASK || flies(t.looks)));
+  return t.team !== u.team && !t.thrall && !isChief(t.kind) && !flies(t.kind) && capturable(t) && !(t.looks && (dist(u, t) <= UNMASK || flies(t.looks)));
 }
 
 /** Loitsuvaihe: lähemmäs kohdetta ja loitsu, kun mana riittää ja edellisestä on kulunut sekunti.
@@ -203,7 +204,7 @@ export function stepMagic(w: World): void {
       const near = w.buildings.some((b) => b.owner === u.master && b.kind === 'manaFountain' && b.done && b.hp > 0 && rectDist(u, b) <= MANA.fountainRadius);
       u.mana = Math.min(MANA.max, u.mana + (MANA.perSecond + (near ? MANA.fountain : 0)) / TPS);
     }
-    if (u.looks) u.unmasked = w.units.some((o) => hostile(u.team, o) && !o.dead && !o.safe && dist(o, u) <= UNMASK);
+    if (u.looks) u.unmasked = w.units.some((o) => hostile(u.team, o) && !o.dead && !o.safe && !o.dived && dist(o, u) <= UNMASK); // sukelluksissa oleva ei paljastu tästäkään
     if (!u.thrall) continue;
     const by = w.byId.get(u.thrall.by);
     if (w.tick >= u.thrall.until || !by || by.dead) { release(w, u); continue; }

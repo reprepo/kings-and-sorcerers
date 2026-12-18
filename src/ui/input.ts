@@ -88,8 +88,8 @@ export class Input {
         } else if (m.aim === 'rally') {
           m.rallyAt(e.clientX, e.clientY);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
-        } else if (m.aim === 'follow') {
-          m.commandAt(e.clientX, e.clientY, 'follow', e.shiftKey);
+        } else if (m.aim === 'follow' || m.aim === 'unload') {
+          m.commandAt(e.clientX, e.clientY, m.aim, e.shiftKey);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
         } else if (m.canLineDrag(m.aim!)) {
           this.lineDrag = { button: 0, mode: m.aim!, x0: e.clientX, y0: e.clientY, active: false };

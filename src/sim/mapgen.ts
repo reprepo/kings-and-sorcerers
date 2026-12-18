@@ -78,10 +78,10 @@ export function generateMap(
 
 // ---- Kohina ----
 
-type Noise = (x: number, y: number) => number;
+export type Noise = (x: number, y: number) => number;
 
 /** Gradienttikohina, noin -0.7..0.7. cell = kuvion koko ruutuina. */
-function gradientNoise(rng: Rng, cell: number): Noise {
+export function gradientNoise(rng: Rng, cell: number): Noise {
   const size = 64;
   const gx = new Float64Array(size * size);
   const gy = new Float64Array(size * size);
@@ -107,7 +107,7 @@ function gradientNoise(rng: Rng, cell: number): Noise {
   };
 }
 
-function layered(rng: Rng, cell: number, octaves: number): Noise {
+export function layered(rng: Rng, cell: number, octaves: number): Noise {
   const layers = Array.from({ length: octaves }, (_, i) => gradientNoise(rng, cell / (1 << i)));
   return (x, y) => layers.reduce((sum, f, i) => sum + f(x, y) / (1 << i), 0);
 }

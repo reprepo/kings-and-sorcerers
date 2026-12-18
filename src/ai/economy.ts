@@ -1,8 +1,10 @@
 // Talous: työläiset, rakennusjärjestys, rakennuspaikat ja korjaaminen.
 import { BUILDINGS, FOOD_MAX, isMain, type Cost } from '../sim/data';
 import { T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type Vec } from '../sim/types';
+import { airComplexWanted } from './air';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
 import { fieldFrom, foeBase, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
+import { isleOf, navalWants, ownIsles, shipyardSpot } from './naval';
 import { foodOf } from './stats';
 
 interface Project { kind: BuildingKind; at: Vec; tick: number; builder: number }
@@ -36,7 +38,7 @@ function foundHome(m: Mind, e: Economy): void {
   const site = m.v.buildings.find((b) => isMain(b.kind)), king = m.king;
   m.reserve = BUILDINGS.main.cost;
   if (site) {
-    const idle = [...(king ? [king] : []), ...m.workers].filter((u) => u.job !== 'build' && u.live && u.state !== 'fighting');
+    const idle = [...(king ? [king] : []), ...m.workers].filter((u) => u.job !== 'build' && u.live && u.state !== 'fighting' && !u.aboard);
     if (idle.length > 0 && m.tick - e.helpedAt > 4 * SECOND) { e.helpedAt = m.tick; m.game.command({ unitIds: idle.map((u) => u.id), kind: 'assist', buildingId: site.id, points: [], strength: 1 }); }
     return;
   }
@@ -50,15 +52,18 @@ function foundHome(m: Mind, e: Economy): void {
 
 /** Lähelle kaivosta, jotta kuormat kulkevat lyhyen matkan, ja mieluiten metsän puolelle. Ilman kaivosta kelpaa avoin paikka. */
 function mainSpot(m: Mind, from: Vec): Vec | null {
-  const mine = nearestMine(m, from, m.tick < MINUTE ? 22 : 60), wood = nearestForest(m, mine ?? from), reach = fieldFrom(m, 'home', from);
+  const mine = nearestMine(m, from, m.tick < MINUTE ? 22 : 60, false, false, true), wood = nearestForest(m, mine ?? from), reach = fieldFrom(m, 'home', from);
   const cost = (c: Vec): number => (mine ? 3 * Math.abs(gap(c, mine) - 4.3) : 0) + gap(c, from) * 0.15 + (wood ? gap(c, wood) * 0.3 : 0) + (reaches(reach, c) ? 0 : 1000);
   if (mine && m.tick > MINUTE) { m.mine = mine; return bestSpot(m, 'main', mine, 9, cost, new Map()) ?? bestSpot(m, 'main', from, 14, cost, new Map()); }
   return bestSpot(m, 'main', mine ?? from, 10, cost, new Map());
 }
 
-/** Lähin tunnettu kaivos, jossa on vielä kultaa (ja haluttaessa tilaa) eikä sen luona ole vihollisia. */
-function nearestMine(m: Mind, at: Vec, r: number, needSpace = false, skipMains = false): Vec | null {
-  const N = m.mapSize;
+/**
+ * Lähin tunnettu kaivos, jossa on vielä kultaa (ja haluttaessa tilaa) eikä sen luona ole vihollisia.
+ * Saaristossa vain kävellen saavutettavat: saman saaren kaivokset tai (ellei strict) saaret, joilla on oma päärakennus.
+ */
+function nearestMine(m: Mind, at: Vec, r: number, needSpace = false, skipMains = false, strict = false): Vec | null {
+  const N = m.mapSize, here = m.isles ? isleOf(m, at) : 0, owned = m.isles && !strict ? ownIsles(m) : null;
   let best: Vec | null = null, bestD = r;
   for (let i = 0; i < m.land.length; i++) {
     if (m.land[i] !== T.MINE) continue;
@@ -68,6 +73,7 @@ function nearestMine(m: Mind, at: Vec, r: number, needSpace = false, skipMains =
     if (info && (info.gold <= 0 || (needSpace && info.workers >= info.maxWorkers))) continue;
     const sz = info?.size ?? (inMap(x + 2, y, N) && m.land[i + 2] === T.MINE ? 3 : 2);
     const c = { x: x + sz / 2, y: y + sz / 2 }, d = gap(c, at);
+    if (m.isles && d < bestD) { const isle = isleOf(m, c); if (isle !== here && !owned?.has(isle)) continue; }
     if (skipMains && m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), c) < 12)) continue;
     if (d < bestD && foesNear(m, c, 16, 3 * MINUTE).length < 3 && gap(c, foeBase(m)) > 22) { best = c; bestD = d; }
   }
@@ -118,14 +124,36 @@ function shareWork(m: Mind, e: Economy): void {
 }
 
 function sendToGold(m: Mind, u: OwnView): boolean {
-  const target = nearestMine(m, m.home, Math.round(m.mapSize * 1.5), true);
+  // Saaristossa työläinen kaivaa omalla saarellaan: toiselle saarelle ei kävellä.
+  const target = m.isles ? nearestMine(m, u, Math.round(m.mapSize * 1.5), true, false, true) : nearestMine(m, m.home, Math.round(m.mapSize * 1.5), true);
   if (!target) return false;
   m.game.command({ unitIds: [u.id], kind: 'gather', points: [target], strength: 1 });
   return true;
 }
 /** Metsä, josta kuorman saa nopeimmin perille ja jonka lähellä ei ole vihollisia. */
 function sendToWood(m: Mind, u: OwnView): boolean {
+  if (m.isles) return sendToIsleWood(m, u);
   const drops = [m.home, ...ready(m, 'lumberMill').map(centreOf)], f = fieldFrom(m, 'home', m.home);
+  let best: Vec | null = null, cost = Infinity;
+  for (let i = 0; i < m.land.length; i++) {
+    if (m.land[i] !== T.FOREST || m.v.chart.terrain[i] !== T.FOREST) continue;
+    const p = pointOf(i, m.mapSize);
+    let d = Infinity;
+    for (const o of drops) d = Math.min(d, gap(p, o));
+    if (d > 26 || d >= cost || !beside(f.cost, i, m.mapSize)) continue;
+    if (foesNear(m, p, 8, 20 * SECOND).length > 0) continue;
+    best = p; cost = d;
+  }
+  if (!best) return false;
+  m.game.command({ unitIds: [u.id], kind: 'gather', points: [best], strength: 1 });
+  return true;
+}
+/** Saaristossa puuta hakataan omalla saarella, ja kuorma viedään saaren päärakennukseen tai sahalle. Rikkaalla saarella puuta ei ole. */
+function sendToIsleWood(m: Mind, u: OwnView): boolean {
+  const isle = isleOf(m, u), drops = m.v.buildings.filter((b) => b.progress === 1 && (isMain(b.kind) || b.kind === 'lumberMill') && isleOf(m, centreOf(b)) === isle).map(centreOf);
+  const hall = least(drops, (p) => gap(p, u));
+  if (!hall) return false;
+  const f = fieldFrom(m, `puu${isle}`, hall);
   let best: Vec | null = null, cost = Infinity;
   for (let i = 0; i < m.land.length; i++) {
     if (m.land[i] !== T.FOREST || m.v.chart.terrain[i] !== T.FOREST) continue;
@@ -159,19 +187,22 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   const barracks = n('barracks'), readyBarracks = ready(m, 'barracks'), army = sum(m.soldiers, (u) => foodOf(u.kind)), danger = m.tick - m.alarm < 20 * SECOND;
   const coming = sum(v.buildings, (b) => (b.progress < 1 ? BUILDINGS[b.kind].food : 0)) + sum(e.projects, (p) => BUILDINGS[p.kind].food);
   const room = r.foodCap + coming - r.foodUsed;
-  const farm = r.foodCap + coming < FOOD_MAX && room < 2 + readyBarracks.length * 4 + ready(m, 'workshop').length * 6 + ready(m, 'main').length * 2 + (t > 8 ? 4 : 0) + Math.min(12, Math.floor(r.gold / 100));
+  const farm = r.foodCap + coming < FOOD_MAX && room < 2 + readyBarracks.length * 4 + (ready(m, 'workshop').length + ready(m, 'airComplex').length) * 6 + ready(m, 'main').length * 2 + (t > 8 ? 4 : 0) + Math.min(12, Math.floor(r.gold / 100));
 
   if (barracks === 0 && workers >= 5) out.push('barracks');
   if (farm) out.push('farm');
   if (danger && army < 10) return out; // ensin armeija, sitten muu
   if (n('lumberMill') === 0 && workers >= 8 && barracks > 0) out.push('lumberMill');
   if (n('blacksmith') === 0 && t > 4 && army >= 6) out.push('blacksmith');
+  if (m.isles) out.push(...navalWants(m, n)); // Saaristo: telakka heti fortressin jälkeen
   const towers = n('archerTower') + n('cannonTower');
   if (towers < skill.towers && t > 5 + towers * 4 && army >= 8) out.push('archerTower');
   const busy = readyBarracks.length === barracks && (readyBarracks.every((b) => b.queue.length > 0) || (r.gold >= 250 && r.wood >= 150));
   if (barracks > 0 && barracks < barracksCap(m) && busy && workers >= 5 + barracks * 4) out.push('barracks');
   const workshops = n('workshop');
   if (n('blacksmith') > 0 && workshops < skill.workshops && ((workshops === 0 && t > 8 && army >= 12) || (workshops > 0 && t > 16 && army >= 32 && r.gold >= 400 && r.wood >= 250))) out.push('workshop');
+  // Air complex: ilmajoukot (air.ts) ja Bruten flying wagonit loppupeliin.
+  if (n('airComplex') === 0 && (airComplexWanted(m, army) || (v.faction === 'brute' && skill.heavy && workshops > 0 && t > (skill.upgrades >= 3 ? 13 : 16) && army >= 20))) out.push('airComplex');
   const mainCount = n('main');
   const activeMains = m.v.buildings.filter((b) => isMain(b.kind) && m.v.mines.some((o) => o.gold > 0 && gap(centreOf(b), { x: o.x + (o.size ?? 2) / 2, y: o.y + (o.size ?? 2) / 2 }) < 16)).length + e.projects.filter((p) => p.kind === 'main').length;
   const freshMine = nearestMine(m, m.home, Math.round(m.mapSize * 1.5), false, true);
@@ -184,7 +215,7 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
 }
 
 function build(m: Mind, e: Economy): void {
-  m.reserve = { gold: sum(e.projects, (p) => BUILDINGS[p.kind].cost.gold), wood: sum(e.projects, (p) => BUILDINGS[p.kind].cost.wood) };
+  m.reserve = { gold: sum(e.projects, (p) => BUILDINGS[p.kind].cost.gold) + m.pledge.gold, wood: sum(e.projects, (p) => BUILDINGS[p.kind].cost.wood) + m.pledge.wood };
   let open = e.projects.length + m.v.buildings.filter((b) => b.progress < 1).length;
   for (const kind of wants(m, e)) {
     if (open >= m.skill.projects + Math.floor(m.v.resources.gold / 700)) return;
@@ -193,7 +224,7 @@ function build(m: Mind, e: Economy): void {
     m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
     if (left.gold < cost.gold || left.wood < cost.wood) {
       // Pienen puutteen takia säästetään, samoin ensimmäiseen työpajaan ja lisäpäärakennukseen; muuten ei jäädytetä taloutta.
-      const keep = kind === 'main' || (kind === 'workshop' && ownCount(m, 'workshop') === 0);
+      const keep = kind === 'main' || kind === 'shipyard' || (kind === 'workshop' && ownCount(m, 'workshop') === 0);
       if (cost.gold > 160 && left.gold < cost.gold * 0.5 && !(keep && m.mine !== null && m.workers.some((u) => u.job === 'gold'))) {
         m.reserve = { gold: m.reserve.gold - cost.gold, wood: m.reserve.wood - cost.wood };
         continue;
@@ -224,7 +255,8 @@ function settleProjects(m: Mind, e: Economy): void {
 }
 
 function builderNear(m: Mind, e: Economy, at: Vec): OwnView | undefined {
-  const able = m.workers.filter((u) => u.live && u.job !== 'build' && u.job !== 'repair' && !e.projects.some((p) => p.builder === u.id));
+  const isle = m.isles ? isleOf(m, at) : 0; // Saaristossa rakentaja on samalla saarella
+  const able = m.workers.filter((u) => u.live && u.job !== 'build' && u.job !== 'repair' && !e.projects.some((p) => p.builder === u.id) && (!m.isles || isleOf(m, u) === isle));
   return least(able, (u) => gap(u, at) + (u.carrying ? 4 : 0));
 }
 
@@ -233,10 +265,14 @@ function spotFor(m: Mind, e: Economy, kind: BuildingKind): Vec | null {
   // Vihollisen puolelle parakit ja tornit, taakse maatilat ja muut.
   if (kind === 'barracks') return bestSpot(m, kind, at(7), 11, (c) => gap(c, at(7)), e.failed) ?? bestSpot(m, kind, home, 22, (c) => gap(c, home), e.failed);
   if (kind === 'archerTower') {
-    const towers = m.v.buildings.filter((b) => b.kind === 'archerTower' || b.kind === 'cannonTower'), want = towers.length === 0 ? at(7) : m.mine ? toward(m.mine, at(40), 3) : at(5);
+    const towers = m.v.buildings.filter((b) => b.kind === 'archerTower' || b.kind === 'cannonTower');
+    // Saaristossa toinen torni sille rannalle, jolle vihollisen laivoja on nähty.
+    const shore = m.shore && towers.length > 0 && gap(m.shore, home) < 22 ? toward(m.shore, home, 3) : null;
+    const want = shore ?? (towers.length === 0 ? at(7) : m.mine ? toward(m.mine, at(40), 3) : at(5));
     return bestSpot(m, kind, want, 9, (c) => gap(c, want) + (towers.some((b) => gap(centreOf(b), c) < 4) ? 6 : 0), e.failed);
   }
   if (kind === 'scoutTower') return m.outpost && bestSpot(m, kind, m.outpost, 6, (c) => gap(c, m.outpost!), e.failed);
+  if (kind === 'shipyard') return shipyardSpot(m, e.failed);
   if (kind === 'lumberMill') {
     const wood = nearestForest(m, home);
     return wood && bestSpot(m, kind, wood, 8, (c) => 12 - Math.min(12, forestAround(m, c) * 0.6) + gap(c, home) * 0.35, e.failed);
@@ -296,7 +332,7 @@ function roomy(m: Mind, x: number, y: number, size: number): boolean {
 /** Kuningas rakentaa nopeasti, joten se auttaa kotona, kun on rauhallista. */
 function kingHelps(m: Mind, e: Economy): void {
   const k = m.king;
-  if (!k || m.tick - m.alarm < 12 * SECOND || k.state !== 'idle' || k.job !== null || m.tick - e.helpedAt < 2 * SECOND) return;
+  if (!k || k.aboard || m.tick - m.alarm < 12 * SECOND || k.state !== 'idle' || k.job !== null || m.tick - e.helpedAt < 2 * SECOND) return;
   const site = least(m.v.buildings.filter((b) => b.progress < 1 && gap(centreOf(b), m.home) < 16), (b) => gap(centreOf(b), k));
   if (!site) return;
   e.helpedAt = m.tick;
@@ -314,7 +350,7 @@ function repair(m: Mind, e: Economy): void {
 /** Kuningas takaisin kodin suojaan. */
 export function kingHome(m: Mind): void {
   const k = m.king;
-  if (!k || !m.main || k.state !== 'idle' || k.job !== null) return;
+  if (!k || k.aboard || !m.main || k.state !== 'idle' || k.job !== null) return;
   const spot = { x: m.home.x - m.front.x * 3.5, y: m.home.y - m.front.y * 3.5 };
   if (gap(k, spot) > 4 && k.live) order(m, [k], 'move', [spot]);
 }

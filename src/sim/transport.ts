@@ -1,0 +1,196 @@
+// Kuljetukset: joukkojen lastaus, kyydissä olo, purku ja tuho. Yhteinen kaikille kuljetuksille (ilmakuljetus ja
+// kuljetuslaiva). Missä lastata ja purkaa saa, on kuljetuskohtainen sääntö (CarrierPolicy).
+//
+// Kyydissä oleva joukko (Unit.aboard = kuljetuksen id) pysyy maailmassa ja pelaajan joukoissa, mutta:
+// - se ei liiku, taistele, tee töitä eikä loitsi. Sen paikka on aina kuljetuksen paikka.
+// - siihen ei osu mikään ase (kerros 'carried'), eikä vihollinen näe sitä (noticeable = false). Näkyvissä on vain kuljetus.
+// - se ottaa käskyjä vastaan kuten ennenkin (lähellä komentajaa heti, kaukana lähetin kautta), mutta käsky jää odottamaan
+//   ja alkaa vasta purun jälkeen. Kyytiin noustessa nykyinen työ ja käsky päättyvät; Shiftillä jonoon lisätyt vaiheet jäävät.
+// - kyydissä oleva kuningas tai komentaja tuo kuljetuksen ympärille saman käskyalueen kuin maalla, koska hän on sen kohdalla.
+// - se paranee itsestään kuten muutkin, mutta sitä ei voi korjata, parantaa loitsulla eikä ottaa hallintaan.
+// - jos kuljetus tuhoutuu, kaikki kyydissä kuolevat. Kuninkaan kuolema ratkaisee ottelun kuten aina.
+// - kuljetusta, jossa on joukkoja, ei voi ottaa hallintaan.
+// - kyydissä oleva näkee kuljetuksen kohdalta kuten maassa (scoutin piirros jatkuu), ja omistaja näkee sen omissa joukoissaan
+//   (OwnView.aboard; kuljetuksella OwnView.cargo). Liittolaiset ja katsojat näkevät vain kuljetuksen.
+// - lähetti tuo käskyn kuljetuksen kohdalle; kyydissä oleva komentaja ei kävele lähettiä vastaan vaan odottaa kyydissä.
+// - ryhmävalinnat säilyvät. Muodostelma ei säily: purku laskee joukot lähimpiin vapaisiin ruutuihin kuljetuksen ympärille.
+// - lähetti ja lentävät eivät nouse kyytiin, eikä hallittu (mind control) joukko nouse tai pura isännälleen.
+import { TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from './data';
+import { iceRisky } from './climate';
+import { follow, halt, lookAround, plan } from './movement';
+import { drop, nextStep } from './orders';
+import { slotsAround } from './path';
+import { T, TPS, inMap, idx, type UnitKind, type Vec } from './types';
+import { dist, vec, type Unit, type World } from './world';
+
+/** Näin läheltä joukko nousee kuljetukseen. */
+export const BOARD_REACH = 2;
+/** Näin kauas kuljetuksesta kyydissä olevat voidaan laskea maahan. */
+export const UNLOAD_REACH = 3.5;
+const REPLAN_DIST = 2;           // näin paljon siirtynyt kuljetus laskee nousijalle uuden reitin
+const REPLAN_EVERY = 6;
+const GIVE_UP = 3 * TPS;         // paikallaan olevan kuljetuksen luo päässyt mutta liian kauas jäänyt luovuttaa tämän jälkeen
+
+/** Missä kuljetus saa ottaa joukkoja kyytiin ja laskea niitä maahan. */
+export interface CarrierPolicy {
+  /** Saako joukko nousta kyytiin nyt, kun se on reach-etäisyydellä kuljetuksesta. */
+  canLoad(w: World, carrier: Unit, passenger: Unit): boolean;
+  /** Paikat, joihin count kyydissä olevaa lasketaan kuljetuksen nykyisestä paikasta. Tyhjä = tässä ei voi purkaa. */
+  dropSpots(w: World, carrier: Unit, count: number): Vec[];
+  /** Näin läheltä joukko nousee kyytiin (oletus BOARD_REACH). */
+  readonly reach?: number;
+}
+
+/** Ilmakuljetus lastaa ja purkaa missä tahansa kuljettavassa maastossa: nousija kävelee sen alle, ja purettavat lasketaan lähimpään kuljettavaan maahan. */
+export const AIR_POLICY: CarrierPolicy = {
+  canLoad: () => true,
+  dropSpots(w, carrier, count) {
+    const spots = slotsAround(w.ground[carrier.team], carrier, count, undefined, iceRisky(w));
+    return spots.length > 0 && dist(spots[0], carrier) <= UNLOAD_REACH ? spots : [];
+  },
+};
+
+/** Laivasta noustaan ja lasketaan maihin näin läheltä: laiva on vedessä ja joukot rannassa. */
+export const SHIP_REACH = 3;
+
+/** Seisooko joukko maalla tai jäällä (ei soudu eikä ole vedessä). */
+function onLand(w: World, u: Unit): boolean {
+  const N = w.mapSize, tx = Math.floor(u.x), ty = Math.floor(u.y);
+  return inMap(tx, ty, N) && w.ground[u.team][idx(tx, ty, N)] !== T.WATER && !u.rowing;
+}
+
+/**
+ * Kuljetuslaiva lastaa ja purkaa vain rannassa: nousija kävelee rantaan laivan kohdalle ja nousee kyytiin, kun laiva on
+ * SHIP_REACH-etäisyydellä, ja purettavat lasketaan laivan viereisille maaruuduille. Keskellä merta ei voi purkaa.
+ */
+export const SHIP_POLICY: CarrierPolicy = {
+  reach: SHIP_REACH,
+  canLoad: (w, _c, p) => onLand(w, p),
+  dropSpots(w, carrier, count) {
+    const spots = slotsAround(w.ground[carrier.team], carrier, count, undefined, iceRisky(w));
+    return spots.length > 0 && dist(spots[0], carrier) <= SHIP_REACH ? spots : [];
+  },
+};
+
+/** Kuljetusten säännöt lajeittain. */
+export const CARRIERS: Partial<Record<UnitKind, CarrierPolicy>> = { airTransport: AIR_POLICY, transportShip: SHIP_POLICY };
+
+const policyOf = (c: Unit): CarrierPolicy | undefined => CARRIERS[c.kind];
+/** Näin läheltä joukko nousee tämän kuljetuksen kyytiin. */
+export const boardReach = (c: Unit): number => policyOf(c)?.reach ?? BOARD_REACH;
+
+/** Kyydissä olevien viemät paikat. */
+export function usedSlots(w: World, c: Unit): number {
+  let used = 0;
+  for (const id of c.cargo) { const p = w.byId.get(id); if (p && !p.dead) used += cargoSize(p.kind); }
+  return used;
+}
+export const freeSlots = (w: World, c: Unit): number => (TRANSPORT_SLOTS[c.kind] ?? 0) - usedSlots(w, c);
+
+/** Voiko joukko nousta tämän kuljetuksen kyytiin (paikasta ja tilasta riippumatta): oma kuljetus, kumpikaan ei ole hallinnassa. */
+export const canCarry = (c: Unit, u: Unit): boolean =>
+  !c.dead && !u.dead && c !== u && isCarrier(c.kind) && policyOf(c) !== undefined && canBoard(u.kind)
+  && c.owner === u.owner && c.thrall === null && u.thrall === null && c.aboard === 0 && u.aboard === 0 && !u.rooted;
+
+/** Voiko yksikön ottaa hallintaan kuljetuksen puolesta: kuljetusta, jossa on joukkoja, ei voi. */
+export const capturable = (u: Unit): boolean => u.cargo.length === 0 && u.aboard === 0;
+
+/** Nousuvaihe (step.kind === 'board'): kävellään kuljetuksen luo ja noustaan kyytiin, kun ollaan tarpeeksi lähellä. */
+export function boardStep(w: World, u: Unit): void {
+  const c = w.byId.get(u.current!.targetId);
+  if (!c || !canCarry(c, u)) { endBoard(u); return; }
+  if (u.burrowed) { u.wantBurrow = false; return; } // M.O.L.E nousee ensin pintaan
+  const d = dist(u, c);
+  if (d <= boardReach(c) && policyOf(c)!.canLoad(w, c, u)) {
+    if (freeSlots(w, c) < cargoSize(u.kind)) { endBoard(u); return; } // täynnä: jäädään odottamaan uutta käskyä
+    embark(c, u);
+    return;
+  }
+  const moving = c.x !== c.px || c.y !== c.py || c.active !== null || c.goal !== null;
+  if (!u.goal || (dist(u.goal, c) > REPLAN_DIST && (w.tick + u.id) % REPLAN_EVERY === 0)) plan(w, u, vec(c));
+  if (follow(w, u)) {
+    halt(u);
+    u.post = vec(u);
+    if (moving) { u.restUntil = 0; return; }
+    // Kuljetuksen luo ei pääse (esimerkiksi se leijuu veden yllä): odotetaan hetki ja luovutaan.
+    if (u.restUntil === 0) u.restUntil = w.tick + GIVE_UP;
+    else if (w.tick >= u.restUntil) { u.restUntil = 0; endBoard(u); }
+  }
+}
+
+function endBoard(u: Unit): void {
+  halt(u);
+  u.post = vec(u);
+  u.restUntil = 0;
+  u.stepDone = true;
+}
+
+/** Joukko nousee kyytiin. Nykyinen vaihe ja työ päättyvät, jonossa olevat vaiheet jäävät odottamaan purkua. */
+export function embark(c: Unit, u: Unit): void {
+  drop(u);
+  halt(u);
+  u.gather = null;
+  u.aboard = c.id;
+  c.cargo.push(u.id);
+  u.x = c.x; u.y = c.y;
+  u.post = vec(c);
+}
+
+/** Purkuvaihe valmis: kuljetus on perillä ja laskee kaikki kyydissä olevat maahan. Palauttaa maahan lasketut. */
+export function unloadAll(w: World, c: Unit): Unit[] {
+  const policy = policyOf(c);
+  if (!policy || c.cargo.length === 0) return [];
+  const riders = c.cargo.map((id) => w.byId.get(id)).filter((p): p is Unit => p !== undefined && !p.dead);
+  const spots = policy.dropSpots(w, c, riders.length);
+  if (spots.length === 0) {
+    w.news.push({ kind: 'noShore', owner: c.owner, what: null, at: vec(c), unitId: c.id });
+    return [];
+  }
+  c.cargo = [];
+  riders.forEach((p, i) => disembark(w, p, spots[Math.min(i, spots.length - 1)]));
+  return riders;
+}
+
+function disembark(w: World, p: Unit, at: Vec): void {
+  p.aboard = 0;
+  p.x = p.px = at.x; p.y = p.py = at.y;
+  halt(p);
+  p.post = vec(at);
+  p.navTile = -1;
+  lookAround(w, p);
+  // Kyydissä saatu käsky tai jonoon jäänyt vaihe alkaa nyt.
+  if (!p.active && !p.current && p.queue.length > 0) nextStep(w, p);
+}
+
+/** Kyydissä olevat kulkevat kuljetuksen mukana. Kutsutaan liikkeen jälkeen. */
+export function carryCargo(w: World): void {
+  const units = w.units;
+  for (let i = 0; i < units.length; i++) {
+    const c = units[i];
+    if (c.cargo.length === 0) continue;
+    for (const id of c.cargo) {
+      const p = w.byId.get(id);
+      if (p) { p.x = c.x; p.y = c.y; p.px = c.px; p.py = c.py; }
+    }
+  }
+}
+
+/** Tuhoutuneen kuljetuksen kyydissä olevat kuolevat. Kuolleet poistetaan kyydistä. Kutsutaan ennen kaatuneiden keräämistä. */
+export function sinkCargo(w: World): void {
+  const units = w.units;
+  for (let i = 0; i < units.length; i++) {
+    const c = units[i];
+    if (c.cargo.length === 0) continue;
+    if (c.dead) {
+      for (const id of c.cargo) {
+        const p = w.byId.get(id);
+        if (p && !p.dead) { p.hp = 0; p.dead = true; }
+      }
+      c.cargo = [];
+      continue;
+    }
+    if (c.cargo.some((id) => { const p = w.byId.get(id); return !p || p.dead || p.aboard !== c.id; })) {
+      c.cargo = c.cargo.filter((id) => { const p = w.byId.get(id); return p !== undefined && !p.dead && p.aboard === c.id; });
+    }
+  }
+}

@@ -45,6 +45,8 @@ export class SketchLayer {
   }
 
   get open(): boolean { return !!this.chart; }
+  /** Saaristo: syvyys ja harvemmat aallot kuten omalla kartalla. */
+  setSea(on: boolean): void { this.field.setSea(on); this.features.setSea(on); }
 
   show(chart: Chart | null, hover: SketchHover | null): void {
     if (!chart || !this.chart) this.fresh = true;

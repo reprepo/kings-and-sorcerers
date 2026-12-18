@@ -1,7 +1,7 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
 import type { AudioSettings } from '../audio/engine';
-import { CLIMATE_LABELS, DAY_PHASE_LABELS, getLang, onOffLabel, seasonName, tr, type Lang } from '../i18n';
-import type { ClimatePace, Faction, MapSizeKey, Season, UnitKind } from '../sim/types';
+import { CLIMATE_LABELS, DAY_PHASE_LABELS, MAP_KIND_TEXTS, getLang, onOffLabel, seasonName, tr, type Lang } from '../i18n';
+import type { ClimatePace, Faction, MapKind, MapSizeKey, Season, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
@@ -9,10 +9,15 @@ import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPicture } from './icons';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
-import { CLIMATE_PACE_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, type Opponent, type Settings } from './settings';
+import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
 import type { ShowcaseInfo, ShowcaseMode } from './showcase';
 
-function steps(): readonly [what: string, how: string][] {
+/** Merta koskevat ohjeet näkyvät vain Saaristossa (map puuttuu = kaikki). */
+const SEA_STEPS = new Set(['Merille', 'Merisota', 'Talven jää', 'Go to sea', 'Naval war', 'Winter ice']);
+export function helpSteps(map?: MapKind): readonly [what: string, how: string][] {
+  return map === 'classic' ? allSteps().filter(([what]) => !SEA_STEPS.has(what)) : allSteps();
+}
+function allSteps(): readonly [what: string, how: string][] {
   return getLang() === 'fi'
     ? [
       ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille.'],
@@ -20,6 +25,10 @@ function steps(): readonly [what: string, how: string][] {
       ['Suojaa tukikohta', 'Tornit ampuvat itse. Muurin vedät hiirellä, ja portista pääsevät vain omat.'],
       ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Shift pohjassa käsky menee jonoon.'],
       ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, hyökkää, hakee tai korjaa sitä, mikä on hiiren kohdalla.'],
+      ['Lennä', 'Ilmakeskus kouluttaa hävittäjiä, pommittajia ja ilmakuljetuksia. Kyytiin: valitse joukot ja klikkaa omaa kuljetusta oikealla. Maihin: Pura (T) ja klikkaa karttaa. Ilotulitustorni ampuu vain lentäviä.'],
+      ['Merille', 'Saaristossa telakka rakennetaan rantaan niin, että yksi sivu on merta vasten. Vain lähetti ja tiedustelija soutavat itse; muut, kuningaskin, tarvitsevat kuljetuslaivan. Laiva lastaa ja purkaa rannassa. Jos kuljetus uppoaa, kaikki kyydissä kuolevat, ja kuninkaan mukana häviät.'],
+      ['Merisota', 'Sotalaivat ampuvat vain laivoja ja soutuveneitä, paitsi taistelulaiva, joka ampuu myös rannalle ja rakennuksiin. Ilmatorjuntalaiva ampuu lentäviä. Lähitaistelijat ja hävittäjät eivät osu laivoihin. Lippulaiva käskee lähellä olevia ja vahvistaa omia laivoja. Tulilaiva (Brute) räjähtää vihollislaivojen keskellä. Sukellusvene (Noble) piirtää merta näkymättömänä ja tuo piirroksen telakalle.'],
+      ['Talven jää', 'Talvella saarten ympärille jäätyy kapea reunus, jolla voi kävellä. Laiva rikkoo jään ja kulkee siinä puolella nopeudella. Railo pysyy auki kevääseen. Laiva kiertää jäällä seisovat joukot, jos voi, mutta railoon jäänyt hukkuu kuten keväällä sulavalla jäällä.'],
       ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai viestinviejän hallintaan ja väärentää sen kartan tai käskyn manalla.'],
       ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
     ]
@@ -29,6 +38,10 @@ function steps(): readonly [what: string, how: string][] {
       ['Defend your base', 'Towers shoot automatically. Drag with the mouse to build a wall; only your units can pass through gates.'],
       ['Give orders', 'Click an order in the bottom-left panel, then click the map. Hold Shift to queue orders.'],
       ['Right-click', 'The fastest way to give orders. Units move, attack, gather, or repair whatever is under the cursor.'],
+      ['Take to the air', 'The air complex trains fighters, bombers and air transports. To board, select units and right-click your transport; to unload, press Unload (T) and click the map. The rocket tower shoots only at flying units.'],
+      ['Go to sea', 'On the Archipelago, build a shipyard on the shore with one side against the sea. Only messengers and scouts row by themselves; everyone else, the king too, needs a transport ship. Ships load and unload at the shore. If a transport sinks, everyone aboard dies, and with the king you lose.'],
+      ['Naval war', 'Warships fire only at ships and rowboats, except the battleship, which also shells the shore and buildings. The anti-air ship shoots flying units. Melee units and fighters cannot hit ships. The flagship commands nearby units and strengthens your ships. The fire ship (Brute) explodes among enemy ships. The submarine (Noble) maps the sea unseen and brings its map back to the shipyard.'],
+      ['Winter ice', 'In winter a narrow rim of ice you can walk on freezes around the islands. Ships break the ice and move through it at half speed. The open lead stays until spring. Ships steer around units standing on the ice when they can, but anyone left in a lead drowns, just like on melting ice in spring.'],
       ['Deceive', 'A sorcerer can mind-control an enemy scout or messenger and use mana to forge its map or order.'],
       ['Move the camera', 'Scroll to zoom. Drag with the middle button or move the mouse to the window edge.'],
     ];
@@ -48,6 +61,9 @@ function keys(): readonly [keys: string, what: string][] {
       ['Shift + R', 'toista: käskyjono tai koulutusjono kiertää loputtomasti'],
       ['I, V, Y, E', 'Mielenhallinta, näkymättömyys, parannus ja tulipallo'],
       ['B, G, R', 'M.O.L.E kaivaudu; hallittu yksikkö: väärennä, vapauta'],
+      ['T', 'kuljetus: pura kyydissä olevat (oikea klikkaus omaan kuljetukseen: nouse kyytiin; laiva rannassa)'],
+      ['T, H, A, B, F, I, S', 'telakka: kuljetus-, hävittäjä-, ilmatorjunta-, taistelu- ja lippulaiva, tulilaiva (Brute), sukellusvene (Noble)'],
+      ['H (laivat)', 'palaa telakalle, kun valmis; sukellusvene tuo piirroksensa'],
       ['F1–F5', 'kuningas, komentajat, kaikki sotilaat, vapaa työläinen, vapaa tiedustelija'],
       ['Ctrl + 1–9', 'tallenna valinta ryhmään (korvaa vanhan)'],
       ['Shift + 1–9', 'lisää valinta ryhmään'],
@@ -72,6 +88,9 @@ function keys(): readonly [keys: string, what: string][] {
       ['Shift + R', 'repeat: order queue or training queue loops forever'],
       ['I, V, Y, E', 'Mind control, invisibility, heal, and fireball'],
       ['B, G, R', 'M.O.L.E burrow; controlled unit: forge, release'],
+      ['T', 'transport: unload passengers (right-click your transport to board; ships at the shore)'],
+      ['T, H, A, B, F, I, S', 'shipyard: transport, fighter, anti-air, battle and flag ship, fire ship (Brute), submarine (Noble)'],
+      ['H (ships)', 'return to shipyard when done; a submarine brings back its map'],
       ['F1–F5', 'king, commanders, all soldiers, idle worker, idle scout'],
       ['Ctrl + 1–9', 'save selection to group (overwrites)'],
       ['Shift + 1–9', 'add selection to group'],
@@ -89,8 +108,8 @@ function keys(): readonly [keys: string, what: string][] {
 const list = (cls: string, rows: readonly [string, string][]): HTMLElement =>
   h('dl', { class: cls }, ...rows.flatMap(([k, w]) => [h('dt', {}, k), h('dd', {}, w)]));
 
-export function helpSection(): HTMLElement {
-  return h('section', {}, h('h2', {}, tr('How to play', 'Näin pelaat')), list('vaiheet', steps()));
+export function helpSection(map?: MapKind): HTMLElement {
+  return h('section', {}, h('h2', {}, tr('How to play', 'Näin pelaat')), list('vaiheet', helpSteps(map)));
 }
 export function shortcuts(): HTMLElement {
   return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', keys()));
@@ -133,6 +152,29 @@ class OpponentPicker {
     }
   }
   set(v: Opponent): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+  /** Saaristossa harjoitusvihollinen on pois käytöstä. */
+  allow(kind: MapKind): void {
+    for (const [k, b] of this.buttons) {
+      const ok = opponentAllowed(kind, k);
+      b.disabled = !ok;
+      b.title = ok ? '' : MAP_KIND_TEXTS.practiceRule;
+    }
+  }
+}
+
+/** Karttatyypin valinta (Klassinen / Saaristo). */
+class MapKindPicker {
+  readonly el: HTMLElement;
+  private buttons = new Map<MapKind, HTMLButtonElement>();
+  constructor(onpick: (m: MapKind) => void) {
+    this.el = h('div', { class: 'ryhma karttatyyppi', role: 'group', 'aria-label': MAP_KIND_TEXTS.map });
+    for (const m of MAP_KIND_CHOICES) {
+      const b = button(m.label, () => onpick(m.value), { cls: 'valinta' });
+      this.buttons.set(m.value, b);
+      this.el.append(b);
+    }
+  }
+  set(v: MapKind): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
 }
 
 /** Kartan koon valinta yksinpeliin. */
@@ -148,6 +190,14 @@ class MapSizePicker {
     }
   }
   set(v: MapSizeKey): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+  /** Saaristossa pieni ja keskikokoinen kartta ovat pois käytöstä. */
+  allow(kind: MapKind): void {
+    for (const [k, b] of this.buttons) {
+      const ok = sizeAllowed(kind, k);
+      b.disabled = !ok;
+      b.title = ok ? '' : MAP_KIND_TEXTS.sizeRule;
+    }
+  }
 }
 
 /** Kaksiasentoinen valinta (Päällä / Pois). */
@@ -254,6 +304,9 @@ export class StartMenu {
   private languagePicker!: LanguagePicker;
   private opponent!: OpponentPicker;
   private mapSize!: MapSizePicker;
+  private mapKind!: MapKindPicker;
+  private mapKindHelp!: HTMLElement;
+  private mapKindNote!: HTMLElement;
   private seasonsToggle!: TogglePicker;
   private dayNightToggle!: TogglePicker;
   private startSeasonPicker!: SeasonPicker;
@@ -351,6 +404,8 @@ export class StartMenu {
     this.languagePicker.set(settings.language);
 
     this.opponent = new OpponentPicker((opponent) => {
+      if (!opponentAllowed(this.settings.mapKind, opponent)) return;
+      setText(this.mapKindNote, '');
       this.settings = { ...this.settings, opponent };
       this.opponent.set(opponent);
       cb.onchange(this.settings);
@@ -358,11 +413,25 @@ export class StartMenu {
     this.opponent.set(settings.opponent);
 
     this.mapSize = new MapSizePicker((mapSize) => {
+      if (!sizeAllowed(this.settings.mapKind, mapSize)) return;
       this.settings = { ...this.settings, mapSize };
       this.mapSize.set(mapSize);
+      setText(this.mapKindNote, '');
       cb.onchange(this.settings);
     });
-    this.mapSize.set(settings.mapSize);
+
+    // Saaristo vaihtaa liian pienen koon suureksi ja harjoitusvihollisen tekoälyksi, ja kertoo siitä.
+    this.mapKindHelp = h('p', { class: 'selitys' });
+    this.mapKindNote = h('p', { class: 'selitys karttatyyppi-huomio', role: 'status' });
+    this.mapKind = new MapKindPicker((mapKind) => {
+      if (mapKind === this.settings.mapKind) return;
+      const fix = withMapKind(this.settings, mapKind);
+      this.settings = fix.settings;
+      this.syncMapKind();
+      setText(this.mapKindNote, [fix.sizeChanged ? MAP_KIND_TEXTS.sizeChanged : '', fix.opponentChanged ? MAP_KIND_TEXTS.opponentChanged : ''].filter(Boolean).join(' '));
+      cb.onchange(this.settings);
+    });
+    this.syncMapKind();
 
     this.seasonsToggle = new TogglePicker(CLIMATE_LABELS.seasons, (seasons) => {
       this.settings = { ...this.settings, seasons };
@@ -514,6 +583,10 @@ export class StartMenu {
           ),
         ),
         h('div', { class: 'ottelu-sarake' },
+          h('span', { class: 'otsake' }, MAP_KIND_TEXTS.map),
+          this.mapKind.el,
+          this.mapKindHelp,
+          this.mapKindNote,
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
           this.mapSize.el,
           h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
@@ -558,7 +631,7 @@ export class StartMenu {
       ),
       h('div', { class: 'modaali-sisalto' },
         h('p', { class: 'johdanto' }, introText()),
-        list('vaiheet', steps()),
+        list('vaiheet', helpSteps()),
         shortcuts(),
       ),
     );
@@ -702,6 +775,19 @@ export class StartMenu {
     show(this.nextSceneBtn, true);
   }
 
+  /** Karttatyyppi, sen selitys ja mitä se sallii koosta ja vastustajasta. */
+  private syncMapKind(): void {
+    const kind = this.settings.mapKind;
+    this.mapKind.set(kind);
+    this.mapSize.allow(kind);
+    this.mapSize.set(this.settings.mapSize);
+    this.opponent.allow(kind);
+    this.opponent.set(this.settings.opponent);
+    setText(this.mapKindHelp, kind === 'archipelago'
+      ? `${MAP_KIND_TEXTS.archipelagoHelp} ${MAP_KIND_TEXTS.sizeRule} ${MAP_KIND_TEXTS.practiceRule}`
+      : MAP_KIND_TEXTS.classicHelp);
+  }
+
   private syncClimateLabels(): void {
     setText(this.startSeasonLabel, this.settings.seasons ? CLIMATE_LABELS.startSeason : CLIMATE_LABELS.seasonFixed);
     setText(this.startTimeLabel, this.settings.dayNight ? CLIMATE_LABELS.startTime : CLIMATE_LABELS.timeFixed);
@@ -714,8 +800,7 @@ export class StartMenu {
     this.playSpeed.set(s.speed);
     this.settingsSpeed.set(s.speed);
     this.languagePicker.set(s.language);
-    this.opponent.set(s.opponent);
-    this.mapSize.set(s.mapSize);
+    this.syncMapKind();
     this.seasonsToggle.set(s.seasons);
     this.dayNightToggle.set(s.dayNight);
     this.autoFullscreenToggle.set(s.autoFullscreen);
@@ -766,6 +851,7 @@ export class PauseMenu {
     private seed: string,
     audio: AudioSettings,
     language: Lang,
+    private map: MapKind,
     private act: {
       resume(): void;
       speed(v: number): void;
@@ -802,7 +888,7 @@ export class PauseMenu {
           h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
           button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
           button(tr('Quit match', 'Lopeta ottelu'), this.act.quit)),
-        helpSection()),
+        helpSection(this.map)),
     );
     this.el.replaceChildren(card);
   }

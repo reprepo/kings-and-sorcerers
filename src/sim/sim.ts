@@ -10,18 +10,20 @@ import { stepEnvoy } from './envoy';
 import { followUnitStep } from './follow';
 import { castStep, release, stepMagic } from './magic';
 import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep } from './messengers';
-import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings } from './movement';
+import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings, updateRowing } from './movement';
 import { exitSpot } from './places';
-import { clampToMap, makeOrder, nextStep, receiveOrder } from './orders';
+import { clampToMap, makeOrder, nextStep, receiveOrder, shipSlots, type Berth } from './orders';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
 import { moleStep, stepSpies, stepTrails } from './special';
+import { breakIce, updateDiving } from './naval';
+import { boardStep, carryCargo, sinkCargo, unloadAll } from './transport';
 import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
-import { canHealPassively, isArmed, sketches } from './units';
+import { canHealPassively, isArmed, isShip, sketches } from './units';
 import { stepShots } from './weapons';
 import { canAssignMine, fleeStep, mineAt, workStep, type Crews, type UnitCrews } from './workers';
-import { addUnit, alliesOf, matchOver, maxHpOf, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
+import { addUnit, alliesOf, dist, matchOver, maxHpOf, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
 const SKETCH_EVERY = 5;
@@ -52,6 +54,16 @@ export function stepScenario(s: Scenario): boolean {
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (u.dead) continue;
+    if (u.aboard !== 0) {
+      // Kyydissä ei liikuta eikä taistella. Komentaja ojentaa silti odottavat käskyt luokseen tulevalle lähetille.
+      if (u.dispatches.length > 0 && !u.thrall) {
+        chiefDispatchStep(w, u, (courier, d) => {
+          const b = w.players[u.owner].belief;
+          if (b) noteCourierDeparted(w, b, courier, d.order, d.targets);
+        });
+      }
+      continue;
+    }
     if (u.courier !== null && !u.thrall) {
       if (courierStep(w, u)) {
         returned.push({ unit: u, courier: u.courier });
@@ -73,6 +85,7 @@ export function stepScenario(s: Scenario): boolean {
     }
     if (fightStep(w, u) || u.rooted) continue;
     if (u.current?.kind === 'cast') castStep(w, u);
+    else if (u.current?.kind === 'board') boardStep(w, u);
     else if (u.active !== null) followOrder(w, u);
     else if (u.followId !== 0) followUnitStep(w, u, crews, unitCrews);
     else if (u.build !== null || u.gather !== null) { if (!workStep(w, u, crews, unitCrews)) holdPost(w, u); }
@@ -83,10 +96,17 @@ export function stepScenario(s: Scenario): boolean {
       }
     }
     else holdPost(w, u);
-    if (u.stepDone) nextStep(w, u);
+    if (u.stepDone) {
+      if (u.current?.kind === 'unload') unloadAll(w, u);
+      nextStep(w, u);
+    }
   }
   stepTowers(w);
   moveAll(w);
+  updateRowing(w);
+  updateDiving(w);
+  breakIce(w);
+  carryCargo(w);
   stepShots(w);
   stepSnowMarks(w);
   stepTrails(w);
@@ -97,6 +117,7 @@ export function stepScenario(s: Scenario): boolean {
   removeDestroyed(w);
   for (let i = 0; i < s.envoys.length; i++) stepEnvoy(w, s.envoys[i]);
   stepMagic(w);
+  sinkCargo(w);
   const allUnits = w.units;
   let anyDead = false;
   for (let i = 0; i < allUnits.length; i++) {
@@ -202,7 +223,7 @@ function trainUnits(w: World): void {
   for (const { kind, from } of stepTraining(w, foodUsed)) {
     const b = w.players[from.owner].belief;
     const chart = b ? planningMap(b) : w.ground[w.players[from.owner].team];
-    const u = addUnit(w, from.owner, kind, exitSpot(w, from), b ? chart.slice() : undefined);
+    const u = addUnit(w, from.owner, kind, exitSpot(w, from, kind), b ? chart.slice() : undefined);
     stampBuildings(w, u);
     if (sketches(kind)) u.sketch = emptyChart(w.mapSize);
     // Ilman kokoontumispistettä joukko (myös työläinen) jää odottamaan rakennuksen viereen.
@@ -286,8 +307,22 @@ function rallySpec(w: World, u: Unit, from: Building, rally: RallyPoint, chart: 
   }
 }
 
+const BERTH_REACH = 14;
+/** Telakalta tuleva laiva ei aja edellisten päälle: se saa kokoontumispisteen läheltä paikan, jossa ei ole omaa laivaa eikä toisen laivan määränpäätä. */
+function rallyBerth(w: World, u: Unit, at: Vec, chart: Uint8Array): Vec {
+  const taken: Berth[] = [];
+  for (const o of w.units) {
+    if (o === u || o.owner !== u.owner || o.dead || o.aboard !== 0 || !isShip(o.kind)) continue;
+    const goal = o.active && !o.active.home ? o.active.points[o.active.points.length - 1] : undefined;
+    if (goal && dist(goal, at) < BERTH_REACH) taken.push({ at: goal, kind: o.kind });
+    if (dist(o, at) < BERTH_REACH) taken.push({ at: vec(o), kind: o.kind });
+  }
+  return shipSlots(chart, at, [u.kind], u, taken)[0] ?? at;
+}
+
 function applyRally(w: World, u: Unit, from: Building, rally: RallyPoint, chart: Uint8Array): void {
   const spec = rallySpec(w, u, from, rally, chart);
+  if (spec.kind === 'move' && isShip(u.kind)) spec.points = [rallyBerth(w, u, spec.points[0]!, chart)];
   const order = makeOrder(w, from.owner, spec, [u], chart);
   if (order.steps.length > 0) receiveOrder(w, u, order);
   if (spec.kind !== 'move' && !u.active && !u.followId && !u.build && !u.gather) {

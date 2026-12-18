@@ -10,6 +10,8 @@ export function withKey(label: string, key?: string | null): string {
 export const GLOBAL_KEYS = { pause: 'p', home: 'space', menu: 'esc' } as const;
 export const QUICK_KEYS = { king: 'f1', commanders: 'f2', soldiers: 'f3', idleWorker: 'f4', idleScout: 'f5' } as const;
 export const UNIT_KEYS = { move: 'm', stop: 's', follow: 'o', returnHome: 'h', selectSimilar: 'q', query: 'c' } as const;
+/** Kuljetuksen napit: näkyvät, kun valituissa on kuljetus. T = unload Troops (U on käskyn voimakkuus). */
+export const CARRIER_KEYS = { unload: 't' } as const;
 export const COMBAT_KEYS = { attack: 'a', fight: 'f', fightMode: 'd', burrow: 'b', release: 'r', forge: 'g' } as const;
 export const STANCE_KEYS: Record<Stance, string> = { fireAtWill: 'l', standGround: 'j', whenAttacked: 'w', dontAttack: 'k' };
 export const STRENGTH_KEYS: Record<Strength, string> = { 1: 'n', 2: 'x', 3: 'u' };
@@ -26,6 +28,7 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   // Tech (x)
   blacksmith: 'b',
   workshop: 'k',
+  airComplex: 'e',
   manaFountain: 'a',
   futuristicTech: 't',
   // Defense (v)
@@ -37,6 +40,9 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   fortress: 'f',
   castle: 'a',
   cannonTower: 'c',
+  rocketTower: 'k',
+  // Saaristo
+  shipyard: 'y',
 };
 
 /** prodMode = tuotantorakennuksen Jono/Kiintiö-kytkin (Q, vapaa kaikissa rakennuksissa). */
@@ -50,10 +56,12 @@ export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKi
   fortress: { worker: 'w', messenger: 'm', minicommander: 'c', castle: 'a' },
   castle: { worker: 'w', messenger: 'm', minicommander: 'c' },
   barracks: { swordsman: 's', spearman: 'e', archer: 'a', cavalry: 'c', scout: 'o', giant: 'g', spy: 'y' },
-  workshop: { catapult: 'c', flyingWagon: 'f', mole: 'm', decoy: 'd' },
+  workshop: { catapult: 'c', mole: 'm', decoy: 'd' },
+  airComplex: { fighter: 'h', bomber: 'b', airTransport: 't', flyingWagon: 'f' },
   manaFountain: { sorcerer: 'o' },
   blacksmith: { weapons: 'w', armor: 'a' },
-  archerTower: { cannonTower: 'c' },
+  archerTower: { cannonTower: 'c', rocketTower: 'k' },
+  shipyard: { transportShip: 't', fighterShip: 'h', antiAirShip: 'a', battleship: 'b', flagship: 'f', fireShip: 'i', submarine: 's' },
 };
 
 export function productKey(building: BuildingKind, product: ProductKind): string | undefined {

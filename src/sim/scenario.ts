@@ -5,14 +5,15 @@ import { initClimate, type ClimateOptions } from './climate';
 import { BUILDINGS, START } from './data';
 import { createWaves, type Patrol, type Script } from './enemy';
 import { createEnvoy, type Envoy } from './envoy';
+import { generateArchipelago, type IslandSpec } from './archipelago';
 import { generateMap, type BridgeSite } from './mapgen';
 import { slotsAround } from './path';
 import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { ringOf } from './places';
-import { LARGE_SPAWN_MIN, MAP_SIZE, MAX_PLAYERS, T, TPS, type BuildingKind, type Faction, type MatchSetup, type UnitKind, type Vec } from './types';
-import { addUnit, createWorld, dist, rivalsOf, type Player, type Unit, type World } from './world';
+import { ARCHIPELAGO_MIN_SIZE, LARGE_SPAWN_MIN, MAP_SIZE, MAX_PLAYERS, T, TPS, type BuildingKind, type Faction, type MatchSetup, type UnitKind, type Vec } from './types';
+import { addUnit, createWorld, dist, rivalsOf, tileOf, type Player, type Unit, type World } from './world';
 
 const START_CHART_RADIUS = 13;
 const SAFE_FROM_BASE = 24;   // partiot eivät tule tätä lähemmäs vastapuolen aloituspaikkaa
@@ -38,6 +39,12 @@ export const practice = (
 const seenFromBase = (base: Vec, s: BridgeSite): BridgeSite => (dist(base, s.near) <= dist(base, s.far) ? s : { ...s, near: s.far, far: s.near });
 
 export function createScenario(setup: MatchSetup): Scenario {
+  const mapKind = setup.mapKind ?? 'classic';
+  const mapSize = setup.mapSize ?? MAP_SIZE;
+  if (mapKind === 'archipelago') {
+    if (mapSize < ARCHIPELAGO_MIN_SIZE) throw new Error('Saaristo vaatii vähintään suuren kartan.');
+    if (setup.players.some((p) => p.control === 'script')) throw new Error('Harjoitusvihollinen ei ole käytettävissä Saaristossa.');
+  }
   const t0 = setup.players.filter((p) => p.team === 0).length, t1 = setup.players.filter((p) => p.team === 1).length;
   const uniqueTeams = new Set(setup.players.map((p) => p.team)).size;
   const ffa = (setup.ffa === true || uniqueTeams > 2)
@@ -47,40 +54,17 @@ export function createScenario(setup: MatchSetup): Scenario {
   const duel = !ffa && setup.players.length === 2 && t0 === 1 && t1 === 1;
   const teams = !ffa && setup.players.length === 4 && t0 === 2 && t1 === 2 && setup.players.every((p) => p.control === 'seat');
   if (!duel && !teams && !ffa) throw new Error('Ottelussa pitää olla 1 vs. 1, 2 vs. 2 tai FFA (2–6 pelaajaa).');
-  const mapSize = setup.mapSize ?? MAP_SIZE;
   if (ffa && setup.players.length > 4 && mapSize < LARGE_SPAWN_MIN) {
     throw new Error('5–6 pelaajan FFA vaatii vähintään suuren kartan.');
   }
+  if (mapKind === 'archipelago') return createIslands(setup, mapSize, ffa, teams);
   const map = generateMap(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', ffa ? setup.players.length : undefined);
   const rng = new Rng(`${setup.seed}/ottelu`);
   for (let i = 0; i < map.terrain.length; i++) if (map.terrain[i] === T.KEEP) map.terrain[i] = T.GRASS; // linnan paikalle nousee päärakennus
-  const teamSlot = [0, 0];
-  const bases = setup.players.map((p, i) => {
-    if (ffa) return (map.bases ?? [map.playerBase, map.enemyBase])[i]!;
-    if (!teams) return p.team === 0 ? map.playerBase : map.enemyBase;
-    const slot = teamSlot[p.team]++;
-    return map.teamBases![p.team * 2 + slot];
-  });
-  const w = createWorld(
-    map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools, ffa,
-    {
-      seasons: setup.seasons ?? true,
-      dayNight: setup.dayNight ?? true,
-      startSeason: setup.startSeason ?? 'summer',
-      startNight: setup.startNight ?? false,
-      climatePace: setup.climatePace ?? 'normal',
-    },
-  );
+  const bases = basesOf(setup, map, ffa, teams);
+  const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools, ffa, climateOf(setup));
   const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
-
-  // Paikalla istuvalla on vain kuningas, varat ja kartta aloituspaikan ympäristöstä.
-  for (const p of seats) {
-    p.gold = START.gold; p.wood = START.wood;
-    const chart = emptyChart(w.mapSize);
-    drawDisc(chart, w.ground[p.team], p.base.x, p.base.y, START_CHART_RADIUS, 0);
-    p.king = addUnit(w, p.id, 'commander', p.base, chart.terrain.slice());
-    p.belief = createBelief(p.id, chart);
-  }
+  startSeats(w);
 
   const sitesOf = (p: Player): { fake: BridgeSite; real: BridgeSite[] } => {
     const sites = map.sites.map((s) => seenFromBase(p.base, s));
@@ -98,6 +82,44 @@ export function createScenario(setup: MatchSetup): Scenario {
   const envoys = seats.map((p) => { const { fake, real } = sitesOf(p); return createEnvoy(w, p.id, fake, real[0], setup.forgedStart === true); });
   const s: Scenario = { world: w, scripts: forts.map((f) => ({ owner: f.me.id, patrols: placePatrols(w, f.me, f.fake, f.guarded, f.free), waves: createWaves() })), envoys };
 
+  begin(w);
+  return s;
+}
+
+/** Aloituspaikat pelaajajärjestyksessä: FFA:ssa listasta, 2 vs. 2 -ottelussa puolittain, muuten puolen mukaan. */
+function basesOf(setup: MatchSetup, map: { playerBase: Vec; enemyBase: Vec; teamBases?: Vec[]; bases?: Vec[] }, ffa: boolean, teams: boolean): Vec[] {
+  const teamSlot = [0, 0];
+  return setup.players.map((p, i) => {
+    if (ffa) return (map.bases ?? [map.playerBase, map.enemyBase])[i]!;
+    if (!teams) return p.team === 0 ? map.playerBase : map.enemyBase;
+    const slot = teamSlot[p.team]++;
+    return map.teamBases![p.team * 2 + slot];
+  });
+}
+
+const climateOf = (setup: MatchSetup): ClimateOptions => ({
+  seasons: setup.seasons ?? true,
+  dayNight: setup.dayNight ?? true,
+  startSeason: setup.startSeason ?? 'summer',
+  startNight: setup.startNight ?? false,
+  climatePace: setup.climatePace ?? 'normal',
+});
+
+/** Paikalla istuvalla on vain kuningas, varat ja kartta aloituspaikan ympäristöstä. */
+function startSeats(w: World): void {
+  for (const p of w.players) {
+    if (p.control !== 'seat') continue;
+    p.gold = START.gold; p.wood = START.wood;
+    const chart = emptyChart(w.mapSize);
+    drawDisc(chart, w.ground[p.team], p.base.x, p.base.y, START_CHART_RADIUS, 0);
+    p.king = addUnit(w, p.id, 'commander', p.base, chart.terrain.slice());
+    p.belief = createBelief(p.id, chart, w.mapKind);
+  }
+}
+
+/** Ilmasto, avausviesti, liittolaisten yhteys ja ensimmäinen näkymä. */
+function begin(w: World): void {
+  const seats = w.players.filter((p) => p.control === 'seat');
   initClimate(w);
   for (const { belief } of seats) {
     say(w, belief!, { k: 'openingScout' }, 'info');
@@ -108,7 +130,57 @@ export function createScenario(setup: MatchSetup): Scenario {
     seeWorld(w, belief!);
     updateRoutes(w, belief!);
   }
-  return s;
+}
+
+// ---- Saaristo ----
+
+/**
+ * Saariston ottelu: jokainen aloittaa omalta saareltaan. Harjoitusvihollista, partioita ja vartijoita ei ole.
+ * Alussa palaava scout tutkii oman saaren rannat kahden lähimmän vapaan saaren suunnalta. Piirros on aina tosi.
+ */
+function createIslands(setup: MatchSetup, mapSize: number, ffa: boolean, teams: boolean): Scenario {
+  const map = generateArchipelago(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', ffa ? setup.players.length : undefined);
+  const rng = new Rng(`${setup.seed}/ottelu`);
+  const bases = basesOf(setup, map, ffa, teams);
+  const w = createWorld(
+    map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, [], ffa, climateOf(setup), undefined,
+    { mapKind: 'archipelago', islands: map.islands },
+  );
+  startSeats(w);
+  const envoys = w.players.map((p) => { const { first, second } = shoresOf(w, map.islands, p); return createEnvoy(w, p.id, first, second, false); });
+  begin(w);
+  return { world: w, scripts: [], envoys };
+}
+
+/**
+ * Scoutin tutkimat paikat Saaristossa sillan paikkojen muodossa: near = oman saaren rantaruutu lähimpänä vapaata saarta,
+ * far = sen saaren lähin ranta (scout näkee vastarannan salmen yli). Sillan ruutuja ei ole.
+ */
+function shoresOf(w: World, islands: readonly IslandSpec[], p: Player): { first: BridgeSite; second: BridgeSite } {
+  const N = w.mapSize, { island } = w.regions, own = island[tileOf(p.base, N)];
+  const centre = (t: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
+  // Jokaiselle vapaalle saarelle sen lähin ruutu aloituspaikasta.
+  const near = islands.filter((s) => s.player === null).map((s) => {
+    const id = island[tileOf(s.at, N)];
+    let best = -1, bestD = Infinity;
+    for (let t = 0; t < island.length; t++) {
+      if (island[t] !== id) continue;
+      const d = dist(centre(t), p.base);
+      if (d < bestD) { best = t; bestD = d; }
+    }
+    return { far: centre(best), d: bestD };
+  }).sort((a, b) => a.d - b.d);
+  const site = (far: Vec, real: boolean): BridgeSite => {
+    let best = tileOf(p.base, N), bestD = Infinity;
+    for (let t = 0; t < island.length; t++) {
+      if (island[t] !== own || w.ground[p.team][t] !== T.GRASS) continue;
+      const d = dist(centre(t), far);
+      if (d < bestD) { best = t; bestD = d; }
+    }
+    return { t: 0, tiles: [], near: centre(best), far, real };
+  };
+  const first = site(near[0].far, false);
+  return { first, second: site((near[1] ?? near[0]).far, true) };
 }
 
 // ---- Harjoitusvihollisen linna ----

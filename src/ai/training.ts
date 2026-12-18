@@ -1,11 +1,16 @@
 // Koulutus: mitä joukkoja tehdään, milloin kehitetään aseita ja mihin raha riittää.
-import { MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
+import { BUILDINGS, MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
 import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
+import { airProduct, towerToRocket } from './air';
 import { SECOND, sum } from './geo';
-import { isGone, minute, ready, unitCount, type Mind } from './mind';
+import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
+import { warshipProduct } from './fleet';
+import { shipProduct } from './naval';
 import { foodOf, isSoldier, valueOf } from './stats';
 
 type Mix = Partial<Record<TrainableKind, number>>;
+/** Sota-alus ostetaan vain, kun sen jälkeen jää näin paljon yli varausten (Saaristo, fleet.ts). */
+const FLEET_CUSHION = { gold: 250, wood: 100 };
 export interface Training { style: Mix; messengerAt: number; burst: number; restUntil: number }
 
 /** Jokaisessa ottelussa on hieman oma tyylinsä. */
@@ -69,7 +74,8 @@ export function runTraining(m: Mind, t: Training): void {
   }
   // Viestinviejä kaukokäskyihin (25 kultaa, 0 ruokaa): pidetään 1 valmiina kotona, kun armeija on kasassa.
   const freeMain = ready(m, 'main').find((b) => b.queue.length === 0);
-  const wantMessengers = army >= 10 || v.own.some((u) => !u.live && !u.thrall && !isGone(m, u) && isSoldier(u.kind)) ? 1 : 0;
+  // Saaristossa lähetti vie käskyt merellä oleville laivoille ja saarille jääneille.
+  const wantMessengers = army >= 10 || v.own.some((u) => !u.live && !u.thrall && !isGone(m, u) && isSoldier(u.kind)) || (m.isles !== null && ownCount(m, 'shipyard') > 0) ? 1 : 0;
   if (freeMain && !upgrading && m.tick - t.messengerAt > 45 * SECOND && unitCount(m, 'messenger') < wantMessengers) {
     if (buy(freeMain, 'messenger')) t.messengerAt = m.tick;
   }
@@ -78,15 +84,48 @@ export function runTraining(m: Mind, t: Training): void {
     const kind = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor';
     if (v.upgrades[kind] < skill.upgrades && can(smith, kind, 120, 60)) game.train(smith.id, kind);
   }
+  // Rocket tower, kun vihollisen lentäviä on nähty (kaikki tasot). Hädässä päivitetään varoista välittämättä.
+  const rocket = towerToRocket(m);
+  if (rocket && can(rocket, 'rocketTower', 130, 80)) {
+    if (game.train(rocket.id, 'rocketTower') === 'ok') { v.resources.gold -= 130; v.resources.wood -= 80; }
+  }
+  // Saaristo: telakka tekee kuljetuslaivoja (naval.ts). Ensimmäiseen säästetään, jos varat eivät riitä. Kun kuljetuksia on
+  // tarpeeksi, sota-aluksia (fleet.ts) vain ylimääräisillä varoilla: maihinnousut ratkaisevat ottelun, eivät laivat.
+  // Kun sota-alus olisi varojen puolesta ostettavissa mutta ruoka on täynnä, parakit pitävät sille tilaa (fleetKeep).
+  let fleetKeep = 0;
+  if (m.isles) for (const b of ready(m, 'shipyard')) {
+    if (b.queue.length > 0) continue;
+    if (!shipProduct(m)) {
+      const war = danger ? null : warshipProduct(m);
+      if (!war) continue;
+      const { cost } = trainInfo(war, v.faction);
+      // Ei säästetä sota-aluksiin: kokeiltu vaikealle (ydinlaivasto varauksella), ja vaikean ja tavallisen ottelut jäivät
+      // useammin ratkaisematta, kun maihinnousujen joukot ohenivat (docs/VAIHE6.md, Merisota).
+      if (v.resources.gold - cost.gold >= m.reserve.gold + FLEET_CUSHION.gold && v.resources.wood - cost.wood >= m.reserve.wood + FLEET_CUSHION.wood && !buy(b, war)) fleetKeep = foodOf(war);
+      continue;
+    }
+    if (!buy(b, 'transportShip') && unitCount(m, 'transportShip') === 0 && canSave(game.canTrain(b.id, 'transportShip'))) {
+      const { cost } = trainInfo('transportShip', v.faction);
+      m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
+    }
+  }
   if (army >= skill.army) return;
 
-  // Työpajat kouluttavat raskaat piirityskoneet omassa tahdissaan (pitkä rakennusaika ei pysäytä parakkeja).
+  // Työpajat ja Air complex kouluttavat raskaat koneet omassa tahdissaan (pitkä rakennusaika ei pysäytä parakkeja).
+  // Flying wagon tehdään Air complexissa, joten ilman sitä työpaja jatkaa katapulteilla. Air complexissa hävittäjät
+  // nähtyjä lentäviä vastaan menevät kaiken edelle, sitten vaunut, kuljetukset ja pommittajat (air.ts).
   let savedHeavy = false;
-  for (const b of ready(m, 'workshop')) {
+  const air = ready(m, 'airComplex').length > 0;
+  for (const b of [...ready(m, 'workshop'), ...ready(m, 'airComplex')]) {
     if (b.queue.length > 0) continue;
-    const kind = machineFor(m);
+    let kind = machineFor(m, air), urgent = false;
+    if (kind && !BUILDINGS[b.kind].makes.includes(kind)) kind = b.kind === 'workshop' ? machineFor(m, false) : null;
+    if (b.kind === 'airComplex') {
+      const want = airProduct(m);
+      if (want && (want.kind === 'fighter' || !kind)) { kind = want.kind; urgent = want.urgent; }
+    }
     if (!kind) continue;
-    if (!buy(b, kind) && !danger && !savedHeavy && army >= 24) {
+    if (!buy(b, kind) && (urgent || (!danger && !savedHeavy && army >= 24 && (kind === 'flyingWagon' || b.kind === 'workshop')))) {
       const why = game.canTrain(b.id, kind);
       if (canSave(why)) {
         const { cost } = trainInfo(kind, v.faction);
@@ -121,7 +160,7 @@ export function runTraining(m: Mind, t: Training): void {
   // Rauhan aikana yksi kerrallaan, jotta erien väliin jää oikea tauko; hädässä rikas pitää jonossa kaksi.
   const depth = danger && v.resources.gold > 600 ? 2 : 1;
   for (const b of ready(m, 'barracks')) {
-    if (b.queue.length >= depth) continue;
+    if (b.queue.length >= depth || (fleetKeep > 0 && v.resources.foodUsed + fleetKeep > v.resources.foodCap)) continue;
     const order = (Object.keys(wish) as TrainableKind[]).filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)))
       .sort((x, y) => (unitCount(m, x) * TRAINING[x].food) / wish[x]! - (unitCount(m, y) * TRAINING[y].food) / wish[y]!);
     if (order[0] === 'giant' && !danger && !savedHeavy && skill.heavy && minute(m) >= 15 && army >= 24) {
@@ -140,8 +179,8 @@ export function runTraining(m: Mind, t: Training): void {
   }
 }
 
-/** Katapultteja torneja vastaan, M.O.L.E:ja ja flying wagoneita loppupeliin. */
-export function machineFor(m: Mind): TrainableKind | null {
+/** Katapultteja torneja vastaan, M.O.L.E:ja ja flying wagoneita loppupeliin. canWagon = false: wagoneita ei voi nyt tehdä. */
+export function machineFor(m: Mind, canWagon = true): TrainableKind | null {
   const { faction } = m.v, t = minute(m), hard = m.skill.upgrades >= 3;
   if (!m.skill.heavy) return null;
   const cats = unitCount(m, 'catapult');
@@ -156,7 +195,7 @@ export function machineFor(m: Mind): TrainableKind | null {
   }
   const wagons = unitCount(m, 'flyingWagon');
   const catGoal = Math.round((hard ? 2 : 1) + late * (hard ? 3 : 2));
-  const wagonGoal = t < (hard ? 15 : 18) ? 0 : Math.round(1 + late * (hard ? 2 : 1));
+  const wagonGoal = !canWagon || t < (hard ? 15 : 18) ? 0 : Math.round(1 + late * (hard ? 2 : 1));
   if (wagons < wagonGoal && cats >= Math.min(2, catGoal)) return 'flyingWagon';
   if (cats < catGoal) return 'catapult';
   if (wagons < wagonGoal) return 'flyingWagon';
@@ -172,7 +211,7 @@ function counter(m: Mind, style: Mix): Mix {
   const part = (k: UnitKind): number => (power[k] ?? 0) / all, out: Mix = { ...style };
   const scale = (k: TrainableKind, by: number): void => { if (out[k]) out[k] *= by; };
   scale('spearman', 1 + 3 * part('cavalry') - 0.6 * part('archer'));
-  scale('archer', 1 + 1.2 * part('spearman') + 6 * part('flyingWagon') - 0.5 * part('cavalry'));
+  scale('archer', 1 + 1.2 * part('spearman') + 6 * (part('flyingWagon') + part('bomber') + part('fighter')) - 0.5 * part('cavalry'));
   scale('cavalry', 1 + 2 * part('archer') + part('catapult') - 0.8 * part('spearman'));
   scale('swordsman', 1 + 0.6 * part('archer') + 0.5 * part('swordsman'));
   return out;

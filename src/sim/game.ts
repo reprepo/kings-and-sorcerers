@@ -13,6 +13,9 @@ import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Fact
 import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
+// Saaret ja merialueet: käyttöliittymä ja tekoäly voivat laskea ne omasta kartastaan (Chart.terrain). Ks. regions.ts.
+export { computeRegions, isSea, islandAt, sameIsland, sameSea, seaAt, seaSideOf, seasOf, shoreAt, type Regions, type SeaSide } from './regions';
+
 /** Harjoitusottelu: pelaaja 0 scriptiä vastaan. */
 export const createGame = (
   seed: string, faction: Faction = 'brute', mapSize: number = MAP_SIZE,
@@ -271,9 +274,10 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       const lieEntries = [...s.envoys.flatMap(lieEntriesOf), ...forgeryLieEntries(w, me)];
       return {
         mapSize: w.mapSize,
+        ...(w.mapKind === 'classic' ? {} : { mapKind: w.mapKind }),
         terrain: w.ground[team].slice(),
         whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
-        units: w.units.map((u) => {
+        units: w.units.filter((u) => u.aboard === 0).map((u) => {
           const owner = w.players[u.owner];
           return {
             team: sideOf(team, owner), kind: u.kind, x: u.x, y: u.y,

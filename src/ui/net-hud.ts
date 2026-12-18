@@ -1,5 +1,6 @@
 // Verkkopelin osat ottelussa: kyltti, joka kertoo, miksi peli seisoo, valikko ja uusintaottelu.
 import type { AudioSettings } from '../audio/engine';
+import type { MapKind } from '../sim/types';
 import { getLang, tr, type Lang } from '../i18n';
 import type { LobbyClient, LobbyState, RemoteGame } from '../net/client';
 import { AudioControls } from './audio-controls';
@@ -81,7 +82,7 @@ export class NetMenu {
   private lastNet: NetState | null = null;
 
   constructor(
-    private opts: { speed: number; ffa?: boolean; audio: AudioSettings; language: Lang },
+    private opts: { speed: number; ffa?: boolean; audio: AudioSettings; language: Lang; map?: MapKind },
     private act: { close(): void; pause(): void; resign(): void; quit(): void; setAudio(p: Partial<AudioSettings>): void; setLanguage(lang: Lang): void },
   ) {
     this.currentAudio = { ...opts.audio };
@@ -124,7 +125,7 @@ export class NetMenu {
           h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(),
           speedLine,
           this.resign, this.sure, this.quitBtn),
-        helpSection()));
+        helpSection(o.map)));
     this.el.replaceChildren(card);
     this.setSpectating(this.spectating);
     if (this.lastNet) this.update(this.lastNet);

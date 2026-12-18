@@ -5,7 +5,7 @@ import { canHealPassively } from '../sim/units';
 import { TPS } from '../sim/types';
 import type { Faction, OwnView, SpellKind, ThrallView, UnitKind, Vec } from '../sim/types';
 import { isSoldier, KIND_ORDER } from './logic';
-import { cap, KIND_NAMES, SPELL_NAMES } from './names';
+import { cap, helpOnArchipelago, KIND_NAMES, SPELL_NAMES } from './names';
 
 // ---- Loitsut ----
 export const SPELL_ORDER: readonly SpellKind[] = ['mindControl', 'cloak', 'heal', 'fireball'];
@@ -18,7 +18,7 @@ export function spellCost(spell: SpellKind, target: UnitKind): { mana: number; s
 /** Hinta painikkeeseen: halvin ja kallein. */
 export const spellPrice = (spell: SpellKind): string => [...new Set([SPELLS[spell].cheapMana, SPELLS[spell].mana])].join('/');
 const mc = SPELLS.mindControl;
-export const SPELL_HELP: Record<SpellKind, string> = localizedRecord(
+const SPELL_HELP_BASE: Record<SpellKind, string> = localizedRecord(
   {
     mindControl: `Takes control of an enemy unit. Scout and messenger cost ${mc.cheapMana} mana (${mc.cheapSeconds} s), others ${mc.mana} mana (${mc.seconds} s).`,
     cloak: `Makes your unit invisible to all enemies. Lasts ${SPELLS.cloak.seconds} s, but attacking reveals it.`,
@@ -32,6 +32,15 @@ export const SPELL_HELP: Record<SpellKind, string> = localizedRecord(
     fireball: `Ampuu tulipallon mihin tahansa kohtaan (${SPELLS.fireball.range} ruudun päähän). Se räjähtää ensimmäiseen eteen tulevaan viholliseen, ja räjähdys vahingoittaa kaikkia maajoukkoja ja rakennuksia, myös omia.`,
   },
 );
+/** Saaristossa tulipallo osuu myös laivoihin. */
+export const SPELL_HELP: Record<SpellKind, string> = new Proxy(SPELL_HELP_BASE, {
+  get: (t, k, r) => {
+    const v = Reflect.get(t, k, r);
+    return k === 'fireball' && typeof v === 'string' && helpOnArchipelago()
+      ? v.replace('all ground units and buildings', 'all ground units, ships and buildings').replace('kaikkia maajoukkoja ja rakennuksia', 'kaikkia maajoukkoja, laivoja ja rakennuksia')
+      : v;
+  },
+});
 
 /** Joukko hiiren kohdalla, kun loitsulle etsitään kohdetta. side: ally = liittolaisen joukko. */
 export interface SpellTarget { id: number; kind: UnitKind; at: Vec; side: 'own' | 'ally' | 'foe'; thrall?: boolean; burrowed?: boolean; hp?: number; maxHp?: number }
@@ -59,8 +68,10 @@ export function spellFail(spell: SpellKind, t: SpellTarget): string | null {
   switch (t.kind) {
     case 'commander': return tr('Cannot mind-control the king', 'Kuningasta ei voi ottaa hallintaan');
     case 'minicommander': return tr('Cannot mind-control a commander', 'Komentajaa ei voi ottaa hallintaan');
+    case 'flagship': return tr('Cannot mind-control the flagship', 'Lippulaivaa ei voi ottaa hallintaan');
     case 'decoy': return tr('Cannot mind-control a decoy', 'Valejoukkoa ei voi ottaa hallintaan');
-    case 'flyingWagon': return tr('Cannot mind-control flying units', 'Lentävää ei voi ottaa hallintaan');
+    case 'flyingWagon': case 'fighter': case 'bomber': case 'airTransport':
+      return tr('Cannot mind-control flying units', 'Lentävää ei voi ottaa hallintaan');
     default: return null;
   }
 }

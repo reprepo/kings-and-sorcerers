@@ -58,6 +58,14 @@ describe('valinta', () => {
     expect(pickNearest(units, 14, 10, 10)?.id).toBe(2);
     expect(pickNearest(units, 100, 10, 10)).toBeNull();
   });
+  it('lähekkäin seisovista osuu edessä piirretty, jos klikkaus on sen kohdalla', () => {
+    // Vakooja seisoo jousimiehen edessä (jalat alempana). Klikkaus vakoojan pään kohdalle on lähempänä jousimiehen keskikohtaa.
+    const archer = { ...at(1, 'archer', 100, 87), fy: 101 }, spy = { ...at(2, 'spy', 100, 103), fy: 114 };
+    expect(pickNearest([spy, archer], 100, 94, 14)?.id).toBe(2);
+    expect(pickNearest([archer, spy], 100, 94, 14)?.id).toBe(2);
+    // Selvästi takana olevan keskelle klikattaessa osuu se.
+    expect(pickNearest([spy, archer], 100, 86, 14)?.id).toBe(1);
+  });
   it('korkeaan hahmoon osuu koko sen korkeudelta', () => {
     const units = [{ ...at(1, 'giant', 10, 50), tall: 20 }, at(2, 'archer', 40, 50)];
     expect(pickNearest(units, 10, 78, 10)?.id).toBe(1);
@@ -142,7 +150,7 @@ describe('pikavalinnat ja esikatselu', () => {
     expect(allSoldiers([a, unit('commander'), unit('worker'), unit('scout'), unit('messenger'), b])).toEqual([a.id, b.id]);
   });
   it('kaikki taistelevat lajit ovat sotilaita, vakooja ja komentajat eivät', () => {
-    expect(KIND_ORDER.filter(isSoldier)).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'mole']);
+    expect(KIND_ORDER.filter(isSoldier)).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'mole']);
   });
   it('paneeli tuntee kaikki lajit', () => {
     expect([...KIND_ORDER].sort()).toEqual(Object.keys(KIND_NAMES).sort());
@@ -252,7 +260,7 @@ describe('aika ja asetukset', () => {
     expect(randomSeed()).toMatch(/^[a-z2-9]{7}$/);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
-    const def = { seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true, startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true };
+    const def = { seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapKind: 'classic', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true, startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true };
     expect(parseSettings('{oops')).toEqual(def);
     expect(parseSettings('null')).toEqual(def);
     expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ ...def, seed: 'äö' });

@@ -1,11 +1,12 @@
 // Hinnat ja muut luvut, joita sekä säännöt että käyttöliittymä tarvitsevat. Selitykset: docs/VAIHE2.md ja docs/VAIHE2B.md.
-import type { BuildingKind, Faction, ProductKind, SpellKind, TrainableKind, UnitKind, UpgradeKind } from './types';
+import type { BuildingKind, Faction, MapKind, ProductKind, SpellKind, TrainableKind, UnitKind, UpgradeKind } from './types';
 
 export interface Cost { gold: number; wood: number }
 export interface BuildingInfo {
   size: number; cost: Cost; seconds: number; hp: number; food: number; light: number;
   makes: ProductKind[];               // mitä rakennuksessa voi kouluttaa, kehittää tai päivittää
   requires?: readonly BuildingKind[]; // nämä rakennukset pitää olla valmiina
+  maps?: readonly MapKind[];          // vain näillä karttatyypeillä, puuttuu = kaikilla
 }
 export interface TrainInfo { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; faction?: Faction }
 
@@ -17,15 +18,21 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   farm: { size: 2, cost: { gold: 60, wood: 60 }, seconds: 25, hp: 400, food: 8, light: 7, makes: [] },
   lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
   blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: ['fortress', 'barracks'] },
-  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'flyingWagon', 'mole', 'decoy'], requires: ['castle', 'blacksmith'] },
+  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'mole', 'decoy'], requires: ['castle', 'blacksmith'] },
+  airComplex: { size: 3, cost: { gold: 300, wood: 250 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['fighter', 'bomber', 'airTransport', 'flyingWagon'], requires: ['fortress', 'lumberMill', 'blacksmith'] },
   manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer'], requires: ['fortress', 'blacksmith'] },
   futuristicTech: { size: 3, cost: { gold: 8_000, wood: 3_500 }, seconds: 90, hp: 1200, food: 0, light: 9, makes: [], requires: ['workshop'] },
   scoutTower: { size: 1, cost: { gold: 40, wood: 60 }, seconds: 20, hp: 300, food: 0, light: 14, makes: [] },
-  archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower'], requires: ['fortress', 'barracks'] },
+  archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower', 'rocketTower'], requires: ['fortress', 'barracks'] },
   cannonTower: { size: 2, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 750, food: 0, light: 9, makes: [] }, // vain archer towerin päivityksenä
+  rocketTower: { size: 2, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 700, food: 0, light: 9, makes: [] }, // vain archer towerin päivityksenä, ampuu vain lentäviin
   wall: { size: 1, cost: { gold: 5, wood: 10 }, seconds: 6, hp: 500, food: 0, light: 0, makes: [] },
   gate: { size: 1, cost: { gold: 20, wood: 30 }, seconds: 10, hp: 450, food: 0, light: 0, makes: [], requires: ['fortress'] },
+  // Telakka rakennetaan maalle niin, että yksi sivu on kokonaan merta vasten (canPlaceOn). Laivat lähtevät siltä sivulta.
+  shipyard: { size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, food: 0, light: 7, makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'], requires: ['fortress'], maps: ['archipelago'] },
 };
+/** Voiko rakennusta rakentaa tällä karttatyypillä (telakka vain Saaristossa). */
+export const buildingAllowed = (kind: BuildingKind, map: MapKind): boolean => BUILDINGS[kind].maps?.includes(map) ?? true;
 
 export const TRAINING: Record<TrainableKind, TrainInfo> = {
   worker: { cost: { gold: 50, wood: 0 }, food: 1, seconds: 12 },
@@ -40,7 +47,18 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   sorcerer: { cost: { gold: 180, wood: 60 }, food: 2, seconds: 30 },
   decoy: { cost: { gold: 10, wood: 20 }, food: 0, seconds: 6 },
   giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: ['blacksmith'], faction: 'brute' },
-  flyingWagon: { cost: { gold: 700, wood: 500 }, food: 8, seconds: 75, requires: ['lumberMill'], faction: 'brute' },
+  flyingWagon: { cost: { gold: 500, wood: 350 }, food: 6, seconds: 75, faction: 'brute' }, // Air complexissa, joka itse vaatii lumber millin
+  fighter: { cost: { gold: 150, wood: 80 }, food: 3, seconds: 24 },
+  bomber: { cost: { gold: 260, wood: 180 }, food: 4, seconds: 40 },
+  airTransport: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 30 },
+  // Laivat (SAARISTO_JA_ILMASOTA.md, luku 6). Tulilaiva ja sukellusvene ovat factionin omia, joten niiden arvot ovat valmiita.
+  transportShip: { cost: { gold: 120, wood: 140 }, food: 2, seconds: 25 },
+  fighterShip: { cost: { gold: 140, wood: 110 }, food: 3, seconds: 24 },
+  antiAirShip: { cost: { gold: 170, wood: 120 }, food: 3, seconds: 28 },
+  battleship: { cost: { gold: 420, wood: 320 }, food: 7, seconds: 60 },
+  flagship: { cost: { gold: 600, wood: 450 }, food: 8, seconds: 80 },
+  fireShip: { cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute' },
+  submarine: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble' },
   spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: ['blacksmith'], faction: 'noble' },
   mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: ['lumberMill'], faction: 'noble' },
 };
@@ -61,6 +79,14 @@ export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requir
 export const CANNON_UPGRADE: { cost: Cost; seconds: number; requires: readonly BuildingKind[] } = {
   cost: { gold: 150, wood: 80 }, seconds: 30, requires: ['castle', 'blacksmith'],
 };
+/** Archer towerin toinen päivitys: rocket tower ampuu vain lentäviin. Archer towerista tulee joko cannon tai rocket tower. */
+export const ROCKET_UPGRADE: { cost: Cost; seconds: number; requires: readonly BuildingKind[] } = {
+  cost: { gold: 130, wood: 80 }, seconds: 30, requires: ['fortress'],
+};
+/** Archer towerin päivitykset ja niiden hinnat. */
+export const TOWER_UPGRADES: Record<'cannonTower' | 'rocketTower', { cost: Cost; seconds: number; requires: readonly BuildingKind[] }> = {
+  cannonTower: CANNON_UPGRADE, rocketTower: ROCKET_UPGRADE,
+};
 export const MAIN_UPGRADES: Record<'fortress' | 'castle', { cost: Cost; seconds: number }> = {
   fortress: { cost: { gold: 600, wood: 300 }, seconds: 60 },
   castle: { cost: { gold: 900, wood: 500 }, seconds: 90 },
@@ -72,7 +98,8 @@ export const mainTier = (k: BuildingKind): 0 | 1 | 2 | 3 => (k === 'castle' ? 3 
 export const satisfiesBuilding = (have: BuildingKind, need: BuildingKind): boolean =>
   have === need || (isMain(need) && mainTier(have) >= mainTier(need));
 export const isMainUpgrade = (k: ProductKind): k is 'fortress' | 'castle' => k === 'fortress' || k === 'castle';
-export const isBuildingUpgrade = (k: ProductKind): k is 'cannonTower' | 'fortress' | 'castle' => k === 'cannonTower' || isMainUpgrade(k);
+export const isTowerUpgrade = (k: ProductKind | BuildingKind): k is 'cannonTower' | 'rocketTower' => k === 'cannonTower' || k === 'rocketTower';
+export const isBuildingUpgrade = (k: ProductKind): k is 'cannonTower' | 'rocketTower' | 'fortress' | 'castle' => isTowerUpgrade(k) || isMainUpgrade(k);
 /** Voiko rakennus kouluttaa joukkoja ja käyttää kokoontumispistettä. */
 export const canRally = (kind: BuildingKind): boolean =>
   BUILDINGS[kind].makes.some((k) => k in TRAINING);
@@ -80,7 +107,7 @@ export const canRally = (kind: BuildingKind): boolean =>
 export function fullBuildingValue(kind: BuildingKind): { cost: Cost; seconds: number } {
   const sum = (a: { cost: Cost; seconds: number }, b: { cost: Cost; seconds: number }) =>
     ({ cost: { gold: a.cost.gold + b.cost.gold, wood: a.cost.wood + b.cost.wood }, seconds: a.seconds + b.seconds });
-  if (kind === 'cannonTower') return sum(BUILDINGS.archerTower, CANNON_UPGRADE);
+  if (isTowerUpgrade(kind)) return sum(BUILDINGS.archerTower, TOWER_UPGRADES[kind]);
   if (kind === 'fortress') return sum(BUILDINGS.main, MAIN_UPGRADES.fortress);
   if (kind === 'castle') return sum(sum(BUILDINGS.main, MAIN_UPGRADES.fortress), MAIN_UPGRADES.castle);
   return BUILDINGS[kind];
@@ -88,8 +115,8 @@ export function fullBuildingValue(kind: BuildingKind): { cost: Cost; seconds: nu
 
 /** Kertoimet taistelujoukoille. Työläiset, scoutit ja kuningas ovat samat kaikilla. */
 export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: number; time: number }> = {
-  brute: { hp: 1.13, damage: 1.08, cost: 1.24, time: 1.08 },
-  noble: { hp: 0.99, damage: 1.0, cost: 0.71, time: 0.69 },
+  brute: { hp: 1.13, damage: 1.08, cost: 0.95, time: 0.9 },
+  noble: { hp: 0.99, damage: 1.0, cost: 0.85, time: 0.75 },
 };
 const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'decoy']);
 export const hasFactionStats = (k: UnitKind): boolean => !SHARED.has(k);
@@ -108,9 +135,16 @@ export const MINE_SIZE = 2;          // tavallisen kultakaivoksen sivun pituus r
 export const BIG_MINE_GOLD = 20000;  // kultaa isossa keskustan kultakaivoksessa
 export const BIG_MINE_WORKERS = 8;   // enintään näin monta työläistä isossa kultakaivoksessa kerrallaan
 export const BIG_MINE_SIZE = 3;      // ison kultakaivoksen sivun pituus ruutuina (3×3)
+// ---- Saaristo (SAARISTO_JA_ILMASOTA.md) ----
+export const STRAIT_MIN = 10;        // kahden saaren välissä on aina vähintään näin monta ruutua vettä (myös vinottain)
+export const ICE_RIM = 3;            // talvella saaren ympärille jäätyvän reunuksen leveys ruutuina
+/** Jääreunus: vesiruutu jäätyy, jos jokin maaruutu on siitä enintään näin kaukana (dx² + dy²). 3 ruutua suoraan, (3, 1) ja (2, 2) vinottain. */
+export const ICE_RIM_REACH2 = ICE_RIM * ICE_RIM + 1;
 export const QUEUE_MAX = 99;
 export const FOOD_MAX = 150;
-export const DECOY_MAX = 12;
+/** Joukkojen enimmäismäärät pelaajaa kohti. Minikomentajien määrä riippuu päärakennuksista (buildings.ts). */
+export const UNIT_LIMITS: Partial<Record<UnitKind, number>> = { decoy: 12, flagship: 1 };
+export const DECOY_MAX = UNIT_LIMITS.decoy!;
 export const MANA = { max: 100, start: 50, perSecond: 0.5, fountain: 2.5, fountainRadius: 6 };
 /** Loitsujen hinnat, kantama ruutuina ja kesto sekunteina. cheap = scoutti tai lähetti. */
 export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range: number; seconds: number; cheapSeconds: number }> = {
@@ -125,8 +159,29 @@ export const HEAL_AMOUNT = 90;
 export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 20 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15 };
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
-export const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole']);
+/** Laivat: kulkevat vain vedessä ja jäässä (kulkutapa 'sail'), ovat merellä (kerros 'sea') ja lasketaan koneiksi. Uudet laivat lisätään tähän. */
+export const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine']);
+export const isShip = (k: UnitKind): boolean => SHIPS.has(k);
+/** Isot laivat: ilmatorjuntalaivan vahinko niihin on heikko (× 0,4). Muut laivat ja soutuveneet ovat pieniä. */
+export const BIG_SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'battleship', 'flagship']);
+/** Lippulaiva: oma käskyalue (sama kuin minikomentajalla, MINI_RADIUS) ja vahinkobonus omille laivoille auran sisällä. */
+export const FLAGSHIP = { aura: 6, damage: 1.1 } as const;
+/** Tulilaiva räjähtää kerran: vahinko ja säde ruutuina. Räjähdys satuttaa myös omia. Upotettu tulilaiva ei räjähdä. */
+export const FIRE_SHIP = { damage: 130, radius: 2, reach: 1.8 } as const;
+/** Sukellusvene näkyy viholliselle ja siihen voi osua vain, kun se on enintään näin monen ruudun päässä maasta. */
+export const SUB_SHORE = 2;
+/** Koneet eivät parane itsestään: työläiset korjaavat ne (laivat rannasta käsin). */
+export const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole', 'fighter', 'bomber', 'airTransport', ...SHIPS]);
+/** Lentävät joukot: leijuvat rajatta, kulkevat kaiken yli ja niihin osuvat vain ilmaan ampuvat aseet. */
+export const AIRCRAFT: ReadonlySet<UnitKind> = new Set<UnitKind>(['flyingWagon', 'fighter', 'bomber', 'airTransport']);
 export const isMachine = (k: UnitKind): boolean => MACHINES.has(k);
+/** Saaristossa nämä vaihtavat rannassa itse soutuveneeseen (kulkutapa 'row') ja nousevat perillä maihin. Kaikki muut tarvitsevat kuljetuksen. */
+export const ROWERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['messenger', 'scout']);
+export const canRow = (k: UnitKind): boolean => ROWERS.has(k);
+/** Soutuveneen nopeus ruutuina sekunnissa. Vene on joukon oma: sen kestopisteet ovat joukon omat. */
+export const ROW_SPEED = 1.8;
+/** Laivan nopeuskerroin jäässä. Laiva rikkoo jään (railo), paitsi sukellusvene, joka sukeltaa jään alta täydellä nopeudella. */
+export const SHIP_ICE_SPEED = 0.5;
 
 /** Koneen täyden korjauksen hinta ja kesto sekunteina (sama kaava kuin rakennuksissa). */
 export function machineRepairValue(kind: UnitKind, faction: Faction): { cost: Cost; seconds: number } {
@@ -136,7 +191,16 @@ export function machineRepairValue(kind: UnitKind, faction: Faction): { cost: Co
 }
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
 /** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
-export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4 };
+export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4, bomber: 1.4, battleship: 1.2 };
+
+// ---- Kuljetukset (src/sim/transport.ts) ----
+/** Kuljetusten paikkamäärät. */
+export const TRANSPORT_SLOTS: Partial<Record<UnitKind, number>> = { airTransport: 10, transportShip: 10 };
+export const isCarrier = (k: UnitKind): boolean => TRANSPORT_SLOTS[k] !== undefined;
+/** Montako paikkaa joukko vie kuljetuksesta: jätti kaksi, muut yhden. */
+export const cargoSize = (k: UnitKind): number => (k === 'giant' ? 2 : 1);
+/** Voiko joukon lastata kuljetukseen. Lentävät, laivat, kuljetukset ja lähetit eivät nouse kyytiin. */
+export const canBoard = (k: UnitKind): boolean => !AIRCRAFT.has(k) && !SHIPS.has(k) && !isCarrier(k) && k !== 'messenger';
 /** Montako katapultin osumaa tarvitaan yhden puuruudun raivaamiseen. */
 export const CATAPULT_TREE_HITS = 3;
 

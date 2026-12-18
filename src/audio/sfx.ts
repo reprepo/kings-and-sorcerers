@@ -10,6 +10,8 @@ export type SfxName =
   | 'magic'
   | 'fireball'
   | 'energyBolt'
+  | 'gun'
+  | 'rocket'
   | 'unitDeath'
   | 'buildingDestroy'
   // Valinta, käskyt ja liikkuminen
@@ -24,6 +26,24 @@ export type SfxName =
   | 'marchStep'
   | 'hoofStep'
   | 'giantStep'
+  | 'airHum'
+  | 'board'
+  | 'unload'
+  // Merellä
+  | 'shipLaunch'
+  | 'shipSail'
+  | 'rowing'
+  | 'shipSink'
+  | 'harbourBell'
+  | 'shipGun'        // hävittäjälaivan ja ilmatorjuntalaivan tykki
+  | 'broadside'      // lippulaivan kaksoislaukaus ja taistelulaivan raskas tykki
+  | 'flak'           // ilmatorjuntakuula räjähtää ilmassa
+  | 'waterSplash'    // kuula tai räjähdys nostaa vesipatsaan
+  | 'fireShipBlast'  // tulilaiva räjähtää
+  | 'iceCrack'       // laiva rikkoo jäätä railoksi
+  | 'subDive'        // oma sukellusvene sukeltaa
+  | 'subSurface'     // oma sukellusvene nousee pintaan
+  | 'flagshipHorn'   // lippulaiva lasketaan vesille tai saa käskyn
   // Talous ja rakentaminen
   | 'buildStart'
   | 'buildComplete'
@@ -316,6 +336,30 @@ export class SfxSynth {
         this.osc(ctx, dest, 'triangle', 440 * j, 220 * j, t, 0.22, 0.16, 0.01);
         break;
       }
+      case 'gun': {
+        const j = pitch * jitter(0.08);
+        // Hävittäjän pienet tykit: kolmen laukauksen nopea räiske
+        for (let i = 0; i < 3; i++) {
+          const dt = i * 0.07, k = j * (1 - i * 0.04);
+          this.noise(ctx, dest, false, 'bandpass', 2100 * k, 700 * k, 1.4, t + dt, 0.06, 0.3 - i * 0.05, 0.002);
+          this.osc(ctx, dest, 'square', 190 * k, 70 * k, t + dt, 0.045, 0.1, 0.002);
+        }
+        break;
+      }
+      case 'rocket': {
+        const j = pitch * jitter(0.1);
+        // Ilotulite: sihisevä nousu, kirkas pamahdus ja rätisevä kipinäsade
+        this.noise(ctx, dest, false, 'bandpass', 1800 * j, 5200 * j, 2.2, t, 0.42, 0.22, 0.03);
+        this.osc(ctx, dest, 'sine', 900 * j, 2600 * j, t, 0.4, 0.06, 0.05);
+        const pop = t + 0.42;
+        this.osc(ctx, dest, 'sine', 170 * j, 42 * j, pop, 0.32, 0.46, 0.002);
+        this.noise(ctx, dest, true, 'lowpass', 2400 * j, 300 * j, 0.9, pop, 0.36, 0.42, 0.002);
+        for (let i = 0; i < 7; i++) {
+          const dt = 0.06 + i * 0.045 + Math.random() * 0.03;
+          this.noise(ctx, dest, false, 'highpass', 4200 * j, 3000 * j, 1.2, pop + dt, 0.025, 0.16 * (1 - i * 0.1), 0.001);
+        }
+        break;
+      }
       case 'unitDeath': {
         const j = pitch * jitter(0.1);
         // Hiljainen kaatuminen: matala tömähdys + varusteiden kahina
@@ -417,6 +461,170 @@ export class SfxSynth {
         // Jätin syvä maan tärähdys
         this.osc(ctx, dest, 'sine', 82 * j, 34 * j, t, 0.22, 0.36, 0.006);
         this.noise(ctx, dest, true, 'lowpass', 280 * j, 95 * j, 1.0, t, 0.18, 0.24, 0.008);
+        break;
+      }
+
+      case 'airHum': {
+        const j = pitch * jitter(0.08);
+        // Lentävien siipien ja potkurin pehmeä surina, joka häipyy
+        const flt = ctx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(520 * j, t);
+        flt.Q.value = 1.6;
+        flt.connect(dest);
+        this.osc(ctx, flt, 'sawtooth', 96 * j, 104 * j, t, 0.42, 0.1, 0.12);
+        this.osc(ctx, flt, 'triangle', 48 * j, 52 * j, t, 0.42, 0.08, 0.12);
+        this.noise(ctx, dest, true, 'bandpass', 700 * j, 900 * j, 1.4, t, 0.4, 0.08, 0.14);
+        break;
+      }
+      case 'board': {
+        const j = pitch * jitter(0.06);
+        // Kyytiin: köysitikkaiden narahdus ja kaksi nousevaa askelta laudalle
+        this.noise(ctx, dest, true, 'bandpass', 900 * j, 1300 * j, 3.2, t, 0.1, 0.12, 0.01);
+        this.osc(ctx, dest, 'triangle', 220 * j, 262 * j, t + 0.02, 0.06, 0.13, 0.003);
+        this.osc(ctx, dest, 'triangle', 294 * j, 349 * j, t + 0.09, 0.07, 0.13, 0.003);
+        this.noise(ctx, dest, true, 'lowpass', 600 * j, 300 * j, 1.2, t + 0.09, 0.06, 0.1, 0.003);
+        break;
+      }
+      case 'unload': {
+        const j = pitch * jitter(0.06);
+        // Purku: luukun kolahdus ja laskeva köysi
+        this.osc(ctx, dest, 'triangle', 349 * j, 294 * j, t, 0.07, 0.13, 0.003);
+        this.osc(ctx, dest, 'triangle', 262 * j, 196 * j, t + 0.07, 0.08, 0.13, 0.003);
+        this.osc(ctx, dest, 'sine', 140 * j, 70 * j, t + 0.12, 0.1, 0.18, 0.003);
+        this.noise(ctx, dest, true, 'bandpass', 1300 * j, 700 * j, 2.6, t, 0.14, 0.1, 0.01);
+        break;
+      }
+
+      // ---- Merellä ----
+      case 'shipLaunch': {
+        const j = pitch * jitter(0.05);
+        // Vesillelasku: rungon narahdus luiskalla, iso loiskahdus ja laivan torvi
+        this.osc(ctx, dest, 'sawtooth', 92 * j, 70 * j, t, 0.3, 0.05, 0.06);
+        this.noise(ctx, dest, true, 'bandpass', 700 * j, 420 * j, 4, t, 0.28, 0.08, 0.05);
+        this.noise(ctx, dest, true, 'lowpass', 1800 * j, 260 * j, 0.7, t + 0.26, 0.6, 0.34, 0.01);
+        this.noise(ctx, dest, false, 'highpass', 2600 * j, 1500 * j, 0.7, t + 0.3, 0.35, 0.1, 0.01);
+        this.hornNote(ctx, dest, 196 * j, t + 0.5, 0.5, 0.15); // G3
+        this.hornNote(ctx, dest, 293.66 * j, t + 0.66, 0.6, 0.16); // D4
+        break;
+      }
+      case 'shipSail': {
+        const j = pitch * jitter(0.1);
+        // Purjehdus: aallon liplatus keulaa vasten ja köyden narahdus
+        this.noise(ctx, dest, true, 'lowpass', 520 * j, 900 * j, 0.8, t, 0.5, 0.11, 0.16);
+        this.noise(ctx, dest, true, 'bandpass', 1100 * j, 700 * j, 1.2, t + 0.12, 0.36, 0.06, 0.12);
+        this.osc(ctx, dest, 'sawtooth', 130 * j, 118 * j, t + 0.2, 0.12, 0.025, 0.03);
+        break;
+      }
+      case 'rowing': {
+        const j = pitch * jitter(0.1);
+        // Airon veto: pieni loiskahdus ja hankain kolahdus
+        this.noise(ctx, dest, true, 'bandpass', 1500 * j, 600 * j, 1.5, t, 0.16, 0.13, 0.01);
+        this.osc(ctx, dest, 'triangle', 240 * j, 200 * j, t + 0.12, 0.05, 0.06, 0.002);
+        this.noise(ctx, dest, true, 'lowpass', 800 * j, 300 * j, 1, t + 0.04, 0.2, 0.06, 0.02);
+        break;
+      }
+      case 'shipSink': {
+        const j = pitch * jitter(0.06);
+        // Uppoaminen: rungon ratina, pitkä kurlutus ja kupliva vesi
+        this.osc(ctx, dest, 'sawtooth', 110 * j, 45 * j, t, 0.7, 0.07, 0.05);
+        this.noise(ctx, dest, true, 'lowpass', 1200 * j, 140 * j, 0.8, t + 0.05, 1.1, 0.34, 0.02);
+        for (let i = 0; i < 6; i++) {
+          const dt = 0.25 + i * 0.13 + Math.random() * 0.05;
+          this.osc(ctx, dest, 'sine', (300 + Math.random() * 260) * j, (520 + Math.random() * 300) * j, t + dt, 0.06, 0.07 * (1 - i * 0.12), 0.004);
+        }
+        break;
+      }
+      case 'harbourBell': {
+        // Satamakello: kaksi kirkasta lyöntiä
+        for (const [dt, f] of [[0, 523.25], [0.32, 523.25]] as const) {
+          this.osc(ctx, dest, 'sine', f, f, t + dt, 1.1, 0.12, 0.002);
+          this.osc(ctx, dest, 'sine', f * 2.76, f * 2.76, t + dt, 0.5, 0.05, 0.002);
+          this.osc(ctx, dest, 'sine', f * 5.4, f * 5.4, t + dt, 0.22, 0.025, 0.002);
+        }
+        this.harpNote(ctx, dest, 392.0, t + 0.05, 0.5, 0.1);
+        break;
+      }
+
+      case 'shipGun': {
+        const j = pitch * jitter(0.07);
+        // Kevyt laivatykki: terävä pamaus, laidan kumahdus ja lyhyt savun suhahdus
+        this.osc(ctx, dest, 'sine', 170 * j, 48 * j, t, 0.26, 0.42, 0.002);
+        this.noise(ctx, dest, true, 'lowpass', 1400 * j, 220 * j, 0.8, t, 0.3, 0.4, 0.002);
+        this.noise(ctx, dest, false, 'bandpass', 2400 * j, 900 * j, 1.4, t, 0.09, 0.24, 0.001);
+        this.osc(ctx, dest, 'triangle', 92 * j, 70 * j, t + 0.03, 0.2, 0.08, 0.01);
+        break;
+      }
+      case 'broadside': {
+        const j = pitch * jitter(0.05);
+        // Raskas laivatykki: kaksi peräkkäistä jyrähdystä ja pitkä kaiku veden yllä
+        for (const [dt, k] of [[0, 1], [0.11, 0.8]] as const) {
+          this.osc(ctx, dest, 'sine', 118 * j * (2 - k), 26 * j, t + dt, 0.55, 0.55 * k, 0.003);
+          this.noise(ctx, dest, true, 'lowpass', 900 * j, 110 * j, 0.8, t + dt, 0.62, 0.5 * k, 0.004);
+        }
+        this.noise(ctx, dest, true, 'lowpass', 420 * j, 120 * j, 0.6, t + 0.2, 1.1, 0.18, 0.12);
+        break;
+      }
+      case 'flak': {
+        const j = pitch * jitter(0.1);
+        // Ilmassa räjähtävä kuula: kuiva, korkealla kuuluva poksahdus ilman maan jyrinää
+        this.noise(ctx, dest, false, 'bandpass', 1900 * j, 700 * j, 1.1, t, 0.16, 0.36, 0.001);
+        this.osc(ctx, dest, 'sine', 260 * j, 120 * j, t, 0.14, 0.22, 0.002);
+        this.noise(ctx, dest, true, 'highpass', 3200 * j, 2200 * j, 0.7, t + 0.04, 0.22, 0.08, 0.01);
+        break;
+      }
+      case 'waterSplash': {
+        const j = pitch * jitter(0.1);
+        // Vesipatsas: syvä molskahdus ja putoavan veden kohina
+        this.osc(ctx, dest, 'sine', 200 * j, 60 * j, t, 0.24, 0.32, 0.004);
+        this.noise(ctx, dest, true, 'lowpass', 1800 * j, 500 * j, 0.9, t, 0.32, 0.3, 0.008);
+        this.noise(ctx, dest, false, 'highpass', 2400 * j, 1600 * j, 0.6, t + 0.18, 0.55, 0.12, 0.05);
+        break;
+      }
+      case 'fireShipBlast': {
+        const j = pitch * jitter(0.05);
+        // Tulilaiva: tervatynnyrien leimahdus, raskas räjähdys, rätisevä tuli ja höyryn sihinä
+        this.noise(ctx, dest, false, 'bandpass', 900 * j, 300 * j, 0.7, t, 0.18, 0.4, 0.001);
+        this.osc(ctx, dest, 'sine', 96 * j, 22 * j, t + 0.02, 0.9, 0.62, 0.003);
+        this.noise(ctx, dest, true, 'lowpass', 1100 * j, 80 * j, 0.7, t + 0.02, 1.0, 0.62, 0.003);
+        for (let i = 0; i < 7; i++) this.noise(ctx, dest, false, 'bandpass', (2400 + Math.random() * 1800) * j, 1500 * j, 4, t + 0.35 + i * 0.11 + Math.random() * 0.05, 0.04, 0.12, 0.002);
+        this.noise(ctx, dest, false, 'highpass', 4200 * j, 3000 * j, 0.6, t + 0.3, 1.2, 0.1, 0.2);
+        break;
+      }
+      case 'iceCrack': {
+        const j = pitch * jitter(0.12);
+        // Keula murskaa jäätä: matala narahdus ja rouskuvat lohkareet, ei suurta molskahdusta
+        this.osc(ctx, dest, 'sawtooth', 140 * j, 90 * j, t, 0.18, 0.06, 0.02);
+        this.noise(ctx, dest, false, 'bandpass', 2800 * j, 1500 * j, 2.6, t, 0.05, 0.24, 0.002);
+        this.noise(ctx, dest, false, 'bandpass', 2000 * j, 1100 * j, 2.2, t + 0.07, 0.07, 0.2, 0.002);
+        this.noise(ctx, dest, true, 'lowpass', 700 * j, 260 * j, 1.2, t + 0.05, 0.3, 0.16, 0.02);
+        break;
+      }
+      case 'subDive': {
+        const j = pitch * jitter(0.04);
+        // Sukellus: painolastin kohina, laskeva kurlutus ja kuplat
+        this.noise(ctx, dest, true, 'lowpass', 1600 * j, 220 * j, 1.2, t, 0.8, 0.22, 0.05);
+        this.osc(ctx, dest, 'sine', 330 * j, 120 * j, t + 0.1, 0.6, 0.1, 0.05);
+        for (let i = 0; i < 5; i++) this.osc(ctx, dest, 'sine', (420 + Math.random() * 300) * j, (700 + Math.random() * 300) * j, t + 0.25 + i * 0.1, 0.05, 0.06, 0.004);
+        break;
+      }
+      case 'subSurface': {
+        const j = pitch * jitter(0.04);
+        // Pintaan nousu: nouseva puhallus, vesi valuu kannelta ja pieni loiskahdus
+        this.noise(ctx, dest, true, 'bandpass', 500 * j, 1400 * j, 1.4, t, 0.55, 0.2, 0.08);
+        this.osc(ctx, dest, 'sine', 140 * j, 300 * j, t, 0.4, 0.08, 0.06);
+        this.noise(ctx, dest, false, 'highpass', 2600 * j, 1800 * j, 0.6, t + 0.4, 0.6, 0.1, 0.05);
+        break;
+      }
+      case 'flagshipHorn': {
+        const j = pitch * jitter(0.02);
+        // Lippulaivan torvi ja laivakello: matala kvintti ja kaksi kellon lyöntiä
+        this.hornNote(ctx, dest, 146.83 * j, t, 0.9, 0.2);        // D3
+        this.hornNote(ctx, dest, 220.0 * j, t + 0.02, 0.9, 0.16);  // A3
+        for (const dt of [0.55, 0.85]) {
+          this.osc(ctx, dest, 'sine', 659.25, 659.25, t + dt, 0.9, 0.09, 0.002);
+          this.osc(ctx, dest, 'sine', 659.25 * 2.76, 659.25 * 2.76, t + dt, 0.35, 0.03, 0.002);
+        }
         break;
       }
 

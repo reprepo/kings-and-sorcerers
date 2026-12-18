@@ -4,17 +4,17 @@ import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
 import { banner, bar, earth, pennon, PLANK, plankPile, scaffold, SIDE, site, skull, stake, STONE, stonePile, teamTone, TIMBER, tone, tusk, WALL, type Stage, type Style } from './structures';
 
-interface Shed {
+export interface Shed {
   x0: number; xm: number; x1: number; // päädyn vasen reuna, kulma ja pitkän sivun loppu
   y: number; wall: number; peak: number;
   wallColor: string; sideColor: string;
   open?: () => void;                  // avoimen pitkän sivun sisältö
   roof: (w: Roof) => void;            // katon pinta, leikattu kattoon
 }
-interface Roof { at: (u: number, v: number) => Pt } // u = harjan suunta, v = harjalta räystäälle
+export interface Roof { at: (u: number, v: number) => Pt } // u = harjan suunta, v = harjalta räystäälle
 
 /** Talo päädystä ja pitkältä sivulta. Vaiheet: runko, katto kesken, valmis. */
-function shed(p: Pen, look: Look, stage: Stage, o: Shed): void {
+export function shed(p: Pen, look: Look, stage: Stage, o: Shed): void {
   const { x0, xm, x1, y, wall, peak } = o, w = xm - x0, ax = (x0 + xm) / 2, top = y - wall, ink = look === 'ink';
   const ridge: [Pt, Pt] = [[ax - 4, top - peak - 9], [x1 - w * 0.34, top - peak - 16]], eaves: [Pt, Pt] = [[xm + 2, top + 8], [x1 + 13, top - 1]];
   const mix = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -44,12 +44,12 @@ function shed(p: Pen, look: Look, stage: Stage, o: Shed): void {
   bar(p, look, [ridge[0][0] + 2, ridge[0][1] + 1], [x0 - 10, top + 9], 5, '#8a5f35'); bar(p, look, [ridge[0][0] + 2, ridge[0][1] + 1], [xm + 2, top + 10], 5, '#8a5f35');
 }
 /** Paanukatto: vaakarivit ja limittyvät saumat. */
-function shingles(p: Pen, r: Roof, color: string | null, lines: string, rows = 4, cols = 9): void {
+export function shingles(p: Pen, r: Roof, color: string | null, lines: string, rows = 4, cols = 9): void {
   if (color) p.shape([r.at(-0.1, -0.1), r.at(1.1, -0.1), r.at(1.1, 1.1), r.at(-0.1, 1.1)], color, 0, INK, 0);
   for (let j = 1; j < rows; j++) p.line([r.at(0, j / rows), r.at(1, j / rows)], 1.9, lines);
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const u = (i + (j % 2) * 0.5 + 0.2) / cols; p.line([r.at(u, j / rows), r.at(u, (j + 0.9) / rows)], 1.5, lines); }
 }
-const start = (c: Ctx, st: Style, stage: Stage, seed: number, big: boolean): Pen | null => {
+export const start = (c: Ctx, st: Style, stage: Stage, seed: number, big: boolean): Pen | null => {
   const p = new Pen(c, seed, INK, 0.9);
   if (stage === 'site') {
     const plot = st.faction === 'brute' ? bruteSite : site;
@@ -268,7 +268,7 @@ export function drawBlacksmith(c: Ctx, st: Style, stage: Stage): void {
 }
 
 // ---- Konepaja ---- (laatikko 320 x 320, keskikohta 160, 200)
-function gear(p: Pen, look: Look, x: number, y: number, r: number, color: string): void {
+export function gear(p: Pen, look: Look, x: number, y: number, r: number, color: string): void {
   const pts: Pt[] = [], n = 9;
   for (let i = 0; i < n * 4; i++) { const a = (i / (n * 4)) * Math.PI * 2, k = i % 4 < 2 ? r : r * 0.78; pts.push([x + Math.cos(a) * k, y + Math.sin(a) * k]); }
   p.shape(pts, tone(look, color), 3.2, INK, 0); p.oval(x, y, r * 0.36, r * 0.36, look === 'ink' ? INK : '#5a4632', 2.6);

@@ -2,7 +2,7 @@
 import { beginAreaStep, clampAreaRadius } from './area';
 import { isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
-import { BUILDINGS } from './data';
+import { BUILDINGS, canBoard, isCarrier } from './data';
 import { breakFollowCycle } from './follow';
 import { formationRowOf, formationTargets } from './formation';
 import { cancelAllDispatches } from './messengers';
@@ -10,7 +10,8 @@ import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movem
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
-import { canAttackGround, flies, isArmed } from './units';
+import { canAttackGround, flies, isArmed, isShip } from './units';
+import { canCarry } from './transport';
 import { dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile } from './workers';
 
@@ -58,7 +59,7 @@ export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uin
     }
   }
   if (spec.kind === 'cast' && p && spec.spell) return { at: p };
-  if (spec.kind === 'follow' && p && spec.targetId) return { at: p };
+  if ((spec.kind === 'follow' || spec.kind === 'board') && p && spec.targetId) return { at: p };
   return null;
 }
 
@@ -72,7 +73,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
   const order: Order = { seq, by: owner, kind: spec.kind, append: spec.append === true, steps: [], chart, from };
   let at = group; // missä joukko on, kun vaihe alkaa
   for (const one of stepSpecs(spec)) {
-    const walk = one.kind === 'move' || one.kind === 'attack';
+    const walk = one.kind === 'move' || one.kind === 'attack' || one.kind === 'unload';
     const work = walk ? null : workTarget(w, owner, one, chart);
     if (!walk && !work) continue;
     const isArea = one.areaRadius !== undefined && one.areaRadius > 0 && one.points.length > 0
@@ -85,7 +86,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
         : orderTargets(one.points, at, chart, iceRisky(w));
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
-      strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' ? one.targetId ?? 0 : 0, chart, from,
+      strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : 0, chart, from,
       ...(isLine ? { line: true } : {}),
       ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
     };
@@ -122,10 +123,12 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   }
   const points: Vec[] = [];
   let prev = from;
+  // Pelkkä laivasto kiertää välipisteet vedessä, muut maalla.
+  const fleet = group.length > 0 && group.every((g) => isShip(g.kind));
   for (let i = 0; i < given.length; i++) {
     const p = given[i]!;
     if (i < given.length - 1) {
-      const snapped = slotsAround(chart, p, 1, prev)[0] ?? p;
+      const snapped = slotsAround(chart, p, 1, prev, false, fleet ? 'sail' : 'walk')[0] ?? p;
       points.push(snapped);
       prev = snapped;
     } else {
@@ -133,12 +136,57 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
     }
   }
   const end = points[points.length - 1]!;
-  const fliers = group.filter((g) => flies(g.kind)), walkers = fliers.length > 0 ? group.filter((g) => !flies(g.kind)) : group;
-  const spots = slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce);
+  const fliers = group.filter((g) => flies(g.kind)), ships = group.filter((g) => isShip(g.kind));
+  const walkers = fliers.length > 0 || ships.length > 0 ? group.filter((g) => !flies(g.kind) && !isShip(g.kind)) : group;
+  const spots = walkers.length > 0 || ships.length === 0 ? slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce) : [];
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
-  return { points, slots, dest: walkers.length > 0 ? spots[0]! : vec(end) };
+  // Laivat asettuvat veteen väljemmin, koska ne ovat isompia. Lähin laiva saa lähimmän paikan.
+  const fleetOrder = ships.slice().sort((a, b) => dist(a, end) - dist(b, end) || a.id - b.id);
+  const harbour = ships.length > 0 ? shipSlots(chart, end, fleetOrder.map((g) => g.kind), prev) : [];
+  fleetOrder.forEach((g, i) => slots.set(g.id, harbour[i] ?? vec(end)));
+  return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end) };
+}
+
+const SHIP_GAP = 1.8;
+/**
+ * Laivan piirroksen leveys ruutuina (render/ships.ts SHIP_BOX.tiles; tests/ship-spacing.test.ts pitää ne samoina).
+ * Paikoilleen asettuvat laivat jättävät toisilleen tilaa tämän mukaan, jotteivät ne peitä toisiaan.
+ */
+export const SHIP_LENGTH: Partial<Record<UnitKind, number>> = {
+  transportShip: 3.3, fighterShip: 2.45, antiAirShip: 2.85, battleship: 4.2, flagship: 4.4, fireShip: 2.2, submarine: 2.6,
+};
+/** Mahtuvatko kaksi laivaa näin lähekkäin: sivusuunnassa 3/4 keskileveydestä, pystysuunnassa puolet (mastot saavat mennä edellisen eteen), aina vähintään SHIP_GAP. */
+export function shipsApart(a: Vec, ak: UnitKind, b: Vec, bk: UnitKind): boolean {
+  const len = ((SHIP_LENGTH[ak] ?? 2.4) + (SHIP_LENGTH[bk] ?? 2.4)) / 2;
+  return Math.abs(a.x - b.x) >= Math.max(SHIP_GAP, len * 0.75) || Math.abs(a.y - b.y) >= Math.max(SHIP_GAP, len * 0.5);
+}
+export interface Berth { at: Vec; kind: UnitKind }
+/** Lähin vapaa paikka laivalle valmiista ehdokkaista. Jos väljää paikkaa ei ole, se, jossa on eniten tilaa. */
+function freeBerth(pool: readonly Vec[], kind: UnitKind, taken: readonly Berth[]): Vec | undefined {
+  let best: Vec | undefined, room = -1;
+  for (const p of pool) {
+    let worst = Infinity;
+    for (const t of taken) {
+      if (shipsApart(p, kind, t.at, t.kind)) continue;
+      worst = Math.min(worst, Math.max(Math.abs(p.x - t.at.x), Math.abs(p.y - t.at.y)));
+    }
+    if (worst === Infinity) return p;
+    if (worst > room) { room = worst; best = p; }
+  }
+  return best;
+}
+/** Paikat laivoille vedessä tai jäässä lähimmästä alkaen niin, etteivät ne peitä toisiaan (shipsApart). kinds-järjestyksessä. Kartalla tuntematon vesi kelpaa. */
+export function shipSlots(chart: Uint8Array, center: Vec, kinds: readonly UnitKind[], from?: Vec, taken: readonly Berth[] = []): Vec[] {
+  const pool = slotsAround(chart, center, Math.max(8, (kinds.length + taken.length) * 10), from, false, 'sail');
+  const busy = taken.slice(), out: Vec[] = [];
+  for (const kind of kinds) {
+    const at = freeBerth(pool, kind, busy) ?? pool[0] ?? vec(center);
+    out.push(at);
+    busy.push({ at, kind });
+  }
+  return out;
 }
 
 const AIR_SLOTS = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [1.2, 1.2], [-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2]];
@@ -170,13 +218,17 @@ function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<numbe
   return slots;
 }
 
-/** Työ: hallittu ei tee sitä isännälleen. */
+/** Työ: hallittu ei tee sitä isännälleen. Kyytiin nousu ja purku ovat työtä. */
 const isWork = (s: Pick<Step, 'kind'>): boolean => s.kind !== 'move' && s.kind !== 'attack' && s.kind !== 'cast' && s.kind !== 'follow';
 /** Tekeekö yksikkö vaiheen. held = vihollisen yksikkö, joka on hallinnassa. */
 export const willDo = (kind: UnitKind, held: boolean, step: Pick<Step, 'kind'>): boolean => canDo(kind, step) && !(held && isWork(step));
 /** Osaako yksikkö tehdä vaiheen. Muut ohittavat sen. */
 export const canDo = (kind: UnitKind, step: Pick<Step, 'kind'>): boolean =>
-  step.kind === 'move' || step.kind === 'attack' || step.kind === 'follow' || (step.kind === 'cast' ? kind === 'sorcerer' : kind === 'worker' || (kind === 'commander' && step.kind !== 'gather'));
+  step.kind === 'move' || step.kind === 'attack' || step.kind === 'follow' || (
+    step.kind === 'board' ? canBoard(kind)
+      : step.kind === 'unload' ? isCarrier(kind)
+        : step.kind === 'cast' ? kind === 'sorcerer'
+          : kind === 'worker' || (kind === 'commander' && step.kind !== 'gather'));
 
 /**
  * Yksikkö saa käskyn. Asetukset seurataan liikekäskyistä erikseen. Vaiheiden säännöt, kun lähetit tulevat eri järjestyksessä:
@@ -220,6 +272,11 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     // Keruu (ilman aluetta) ja seuranta eivät lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
     if (steps.length === 0 || (u.current && (u.area !== null || (u.current.kind !== 'gather' && u.current.kind !== 'follow')))) return;
     drop(u);
+  }
+  if (u.aboard !== 0) { // kyydissä käsky odottaa jonossa purkuun asti
+    // Nousu siihen kuljetukseen, jonka kyydissä joukko jo on, on tehty. Muuten joukko nousisi takaisin heti purun jälkeen.
+    while (u.queue.length > 0 && u.queue[0].kind === 'board' && u.queue[0].targetId === u.aboard) u.queue.shift();
+    return;
   }
   if (!startQueued(w, u) && !knowsGround(w, u)) adoptChart(w, u, order.chart);
 }
@@ -328,6 +385,16 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     u.followId = target.id;
     u.followWork = false;
     u.followLast = step.points[0] ? vec(step.points[0]) : vec(target);
+    u.gather = null;
+    u.active = null;
+    return true;
+  }
+  if (step.kind === 'board') {
+    const carrier = w.byId.get(step.targetId);
+    if (!carrier || !canCarry(carrier, u)) return false;
+    if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
+    halt(u);
+    u.current = step;
     u.gather = null;
     u.active = null;
     return true;

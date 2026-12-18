@@ -1,8 +1,9 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CANNON_UPGRADE, DECOY_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
+import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
-import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
+import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MapKind, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
+import { dockSides } from '../render/dock';
 import { isUpgrade, requiresText } from './names';
 
 export const isBuilder = (k: UnitKind): boolean => k === 'worker' || k === 'commander';
@@ -11,14 +12,14 @@ export const canStart = (k: UnitKind, b: BuildingKind): boolean => k === 'worker
 
 export const BUILD_GROUPS: readonly { readonly name: string; kinds: readonly BuildingKind[] }[] = [
   { get name() { return tr('Basic', 'Perus'); }, kinds: ['main', 'farm', 'barracks', 'lumberMill'] },
-  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'workshop', 'manaFountain', 'futuristicTech'] },
+  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'workshop', 'airComplex', 'shipyard', 'manaFountain', 'futuristicTech'] },
   { get name() { return tr('Defense', 'Puolustus'); }, kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);
-/** Rakennukset, jotka valitut voivat aloittaa. Tyhjä, jos mukana on muitakin kuin omia rakentajia. */
-export function buildOptions(units: readonly OwnView[]): BuildingKind[] {
+/** Rakennukset, jotka valitut voivat aloittaa tällä karttatyypillä (telakka vain Saaristossa). Tyhjä, jos mukana on muitakin kuin omia rakentajia. */
+export function buildOptions(units: readonly OwnView[], mapKind: MapKind = 'classic'): BuildingKind[] {
   if (!units.length || !units.every((u) => isBuilder(u.kind) && !u.thrall)) return [];
-  return BUILD_ORDER.filter((b) => units.some((u) => canStart(u.kind, b)));
+  return BUILD_ORDER.filter((b) => buildingAllowed(b, mapKind) && units.some((u) => canStart(u.kind, b)));
 }
 
 // ---- Varat ----
@@ -54,7 +55,7 @@ export interface ProductInfo { cost: Cost; food: number; seconds: number; requir
 type Town = Pick<GameView, 'resources' | 'buildings' | 'upgrades' | 'faction'>;
 /** Hinta ja aika. Kehityksellä seuraavan tason tiedot jonossa olevien jälkeen, tai null, kun kaikki tasot on tehty. */
 export function productInfo(v: Pick<Town, 'buildings' | 'upgrades' | 'faction'>, kind: ProductKind): ProductInfo | null {
-  if (kind === 'cannonTower') return { ...CANNON_UPGRADE, food: 0 };
+  if (isTowerUpgrade(kind)) return { ...TOWER_UPGRADES[kind], food: 0 };
   if (isMainUpgrade(kind)) return { ...MAIN_UPGRADES[kind], food: 0 };
   if (!isUpgrade(kind)) return trainInfo(kind, v.faction);
   const queued = v.buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === kind).length, 0);
@@ -74,12 +75,12 @@ const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = localizedRecord(
 );
 const LIMITS: Partial<Record<ProductKind, string>> = localizedRecord(
   {
-    minicommander: 'One per main building', cannonTower: 'Upgrade already in progress', fortress: 'Upgrade already in progress', castle: 'Upgrade already in progress',
-    decoy: `At most ${DECOY_MAX} decoys allowed`,
+    minicommander: 'One per main building', cannonTower: 'Upgrade already in progress', rocketTower: 'Upgrade already in progress', fortress: 'Upgrade already in progress', castle: 'Upgrade already in progress',
+    decoy: `At most ${DECOY_MAX} decoys allowed`, flagship: 'One per player',
   },
   {
-    minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
-    decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`,
+    minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', rocketTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
+    decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`, flagship: 'Yksi pelaajaa kohti',
   },
 );
 
@@ -161,6 +162,26 @@ export const PLACE_FAIL: Record<Exclude<PlaceResult, 'ok'>, string> = localizedR
     unknown: 'Tätä paikkaa ei ole kartallasi.',
   },
 );
+
+/** Telakan oma syy, miksi paikka ei käy, kun ala itse on tyhjää ruohoa. null = ei telakan syytä. */
+export function shipyardFail(v: Known, at: Vec): string | null {
+  const n = v.mapSize ?? (mapSizeOf(v.chart.terrain) || MAP_SIZE), size = BUILDINGS.shipyard.size;
+  for (let y = at.y; y < at.y + size; y++) for (let x = at.x; x < at.x + size; x++) if (knownTile(v, x, y) !== T.GRASS) return null;
+  const d = dockSides((i) => knownTile(v, i % n, Math.floor(i / n)), n, at.x, at.y, size);
+  if (d.dock) return null;
+  if (d.maybe) return tr('Part of this shore is not on your map. Scout it first.', 'Osa rannasta puuttuu kartaltasi. Tiedustele se ensin.');
+  return tr('A shipyard needs one whole side (3 tiles) against the sea.', 'Telakan yhden sivun pitää olla koko leveydeltään (3 ruutua) merta vasten.');
+}
+/** Mille puolelle telakan laivat lähtevät. null = sivua ei tiedetä. */
+export function dockHint(v: Known, at: Vec): string | null {
+  const n = v.mapSize ?? (mapSizeOf(v.chart.terrain) || MAP_SIZE);
+  const side = dockSides((i) => knownTile(v, i % n, Math.floor(i / n)), n, at.x, at.y, BUILDINGS.shipyard.size).dock;
+  if (!side) return null;
+  return tr(
+    `Ships launch to the ${{ n: 'north', e: 'east', s: 'south', w: 'west' }[side]}`,
+    `Laivat lähtevät ${{ n: 'pohjoiseen', e: 'itään', s: 'etelään', w: 'länteen' }[side]}`,
+  );
+}
 
 /** Rakennus, jonka ruuduilla piste on. */
 export const buildingAt = <B extends { x: number; y: number; size: number }>(bs: readonly B[], p: Vec): B | null =>

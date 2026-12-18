@@ -3,7 +3,7 @@
 import { planningMap, planFormation as formation, planRoute as plan, canPlace as place, type Belief } from '../sim/belief';
 import { canTrain as trainable, missingFor as missing } from '../sim/buildings';
 import type { BuildingKind, GameView, PlaceResult, ProductKind, TrainResult, ForgeResult, Vec } from '../sim/types';
-import type { World } from '../sim/world';
+import { rowsOn, type World } from '../sim/world';
 
 export interface Local {
   planRoute(unitIds: number[], points: Vec[]): Vec[];
@@ -18,7 +18,10 @@ export function localRules(v: GameView): Local {
   // Haamut ovat näkymän omia yksiköitä, ja kartta lasketaan vain kerran näkymää kohti.
   const b = (): Belief => {
     if (belief) return belief;
-    const stub = { me: 0, planning: null, chart: v.chart, lights: v.lights, liveTerrain: v.liveTerrain, ghosts: new Map(v.own.map((u) => [u.id, u])) };
+    // Karttatyyppi ratkaisee telakan paikat ja sen, soutavatko lähetti ja scout (kulkutapa 'row').
+    const mapKind = v.mapKind ?? 'classic';
+    const ghosts = new Map(v.own.map((u) => [u.id, { ...u, oars: rowsOn(mapKind, u.kind), rowing: u.rowing === true }]));
+    const stub = { me: 0, planning: null, chart: v.chart, lights: v.lights, liveTerrain: v.liveTerrain, ghosts, mapKind };
     belief = stub as unknown as Belief;
     planningMap(belief);
     return belief;

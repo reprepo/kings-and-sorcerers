@@ -6,21 +6,28 @@
 // Ankkuri (ax, ay) on kohta, joka osuu ruudun keskelle: puulla tyvi, yksiköllä jalat.
 import '@fontsource/im-fell-english/latin-400.css';
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
-import type { BuildingKind, Faction, SnowMarkKind, UnitKind } from '../sim/types';
+import type { BuildingKind, Faction, SeaSide, SnowMarkKind, UnitKind } from '../sim/types';
 import { BUILDINGS } from '../sim/data';
 import { drawFolk, type Folk } from './casters';
 import { drawCivic, type Civic } from './civic';
+import { AIR_BOX, drawAircraft } from './aircraft';
+import { drawAirComplex, drawRocketTower } from './airfield';
 import * as d from './drawings';
 import * as e from './effects-art';
 import { drawManaFountain } from './fountain';
+import { drawShipyard, HARBOUR_BOX, type DockArt } from './harbour';
 import * as m from './magic-art';
+import * as n from './naval-art';
 import type { Ctx } from './pen';
 import { drawFuturisticTech } from './radio';
+import { CARGO_SHIPS, CREW_LEVELS, DIVED_BOX, drawRipple, drawRowboat, drawShip, drawSubmarineDived, drawWake, ROWBOAT, SHIP_BOX, SHIP_KINDS, WAKES, type CargoShip, type Rower } from './ships';
 import * as s from './structures';
 import * as t from './towers';
 import { drawSwing, drawTroop, SWINGS, type Troop } from './troops';
 import * as w from './workshops';
 
+export { SPLASHES } from './naval-art';
+export const WRECKS = 2;
 export const TREES = 6, MOUNTAINS = 5, HOUSES = 4, TUFTS = 3, WAVES = 2, DASHES = 3, TRAILS = 3, BLASTS = 2, FIREBALLS = 3;
 
 type Look = d.Look;
@@ -28,7 +35,7 @@ export type UnitLook = d.UnitLook;
 export type Stage = s.Stage;
 type Side = 'own' | 'enemy';
 /** Vain yhdelle factionille kuuluvat erikoisyksiköt. Kaikilla muilla on oma Brute- ja Noble-mallinsa. */
-type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole';
+type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole' | 'fireShip' | 'submarine';
 type Common = Exclude<UnitKind, Special>;
 export type ArtName =
   | `${'tree' | 'mountain' | 'house' | 'tuft' | 'wave'}.${number}.${Look}`
@@ -40,18 +47,25 @@ export type ArtName =
   // Työmaan vaiheet, valmiit rakennukset sekä muurit ja portit aina factionin mukaan.
   | `site.${number}.${Faction}.${Look}` | `building.${BuildingKind}.${Faction}.${'frame' | 'almost'}.${Look}`
   | `building.${BuildingKind}.${Faction}.${Side}.${Look}`
+  // Telakka merenpuoleisen sivun mukaan (länsi = itä peilattuna)
+  | `building.shipyard.${Faction}.${'frame' | 'almost' | Side}.${Look}.${DockArt}`
   // Muurin numero: naapurit pohjoisessa 1, idässä 2, etelässä 4, lännessä 8
   | `wall.${number}.${Faction}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${Faction}.${'low' | Side}.${Look}`
   | `unit.${Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}`
   | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}`
   | `unit.mole.under.${'own' | 'ghost'}` | `unit.catapult.brute.swing.${number}.${'own' | 'enemy'}`
+  // Laivat: kyydissä olevat näkyvät omassa laivassa, soutava lähetti tai scout veneessä (kaksi airojen asentoa), vana ja vesirengas.
+  | `unit.${CargoShip}.${Faction}.own.crew${number}` | `unit.${Rower}.${Faction}.row${0 | 1}.${UnitLook}` | `wake.${number}` | 'ripple'
+  // Sukelluksissa oleva sukellusvene omistajalle ja liittolaiselle
+  | 'unit.submarine.dived'
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
   // Loitsut: kipinä, välähdys, parannus, hallinnan kehä ja merkki, valejoukon kupla ja valkoinen hohto. icon.* vain paneeliin.
   | 'spark' | 'magic.bolt' | 'energy.bolt' | 'magic.flash' | 'heal.bolt' | 'heal.cross' | 'ring.thrall' | 'badge.mind' | 'badge.looks' | 'glow.white' | `icon.${m.MagicIcon}`
   | 'smoke' | 'dust' | `flame.${number}` | 'ring.building'
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
-  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
+  | `splash.${number}` | 'foam' | `wreck.${number}` | 'badge.king' | 'aura.mark'
+  | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | 'shot.rocket' | 'tracer' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
   | `flag.rally.${Faction}.${'pole' | 'cloth'}`
   | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'stamp.lie.en' | 'white' | 'shadow';
@@ -102,7 +116,7 @@ for (const kind of ['foot', 'hoof', 'wheel', 'heavy', 'scuff', 'blood', 'arrow',
 // ---- Rakennukset ---- Ankkuri on rakennuksen ruutujen keskikohta.
 interface House { w: number; h: number; ay: number; tiles: number; px: number; draw: (c: Ctx, st: s.Style, stage: Stage) => void }
 const BIG = { w: 320, h: 320, ay: 200, tiles: 4.1, px: 1.1 }, SMALL = { w: 256, h: 256, ay: 150, tiles: 2.9, px: 1 }, TALL = { w: 256, h: 336, ay: 230, tiles: 2.9, px: 1 };
-const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
+const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate' | 'shipyard'>, House> = {
   main: { ...BIG, draw: s.drawTownHall }, fortress: { ...BIG, draw: s.drawFortress }, castle: { ...BIG, draw: s.drawCastle },
   barracks: { ...BIG, draw: s.drawBarracks }, workshop: { ...BIG, draw: w.drawWorkshop },
   farm: { ...SMALL, draw: s.drawFarm }, lumberMill: { ...SMALL, draw: w.drawLumberMill }, blacksmith: { ...SMALL, draw: w.drawBlacksmith },
@@ -110,7 +124,11 @@ const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate'>, House> = {
   futuristicTech: { ...BIG, draw: drawFuturisticTech },
   scoutTower: { w: 128, h: 288, ay: 222, tiles: 1.45, px: 1.1, draw: t.drawScoutTower },
   archerTower: { ...TALL, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
+  airComplex: { ...BIG, draw: drawAirComplex }, rocketTower: { ...TALL, draw: drawRocketTower },
 };
+const DOCKS: readonly DockArt[] = ['e', 's', 'n'];
+/** Telakan kuvan suunta: länsi on itä peilattuna. Tuntematon sivu piirretään itään. */
+export const dockArt = (dock: SeaSide | undefined): DockArt => (dock === 's' || dock === 'n' ? dock : 'e');
 const isBlock = (kind: BuildingKind): kind is 'wall' | 'gate' => kind === 'wall' || kind === 'gate';
 for (const look of LOOKS) {
   for (const faction of FACTIONS) {
@@ -119,8 +137,13 @@ for (const look of LOOKS) {
       const add = (name: ArtName, st: s.Style, stage: Stage): void => def(name, f.w, f.h, f.px, f.w / 2, f.ay, f.tiles, (c) => f.draw(c, st, stage));
       // Päivitysrakennukset (cannon tower, fortress, castle) syntyvät vain päivittämällä, joten niillä ei ole työmaan vaiheita.
       if (kind === 'main' || kind === 'farm' || kind === 'scoutTower') add(`site.${BUILDINGS[kind].size}.${faction}.${look}`, plain, 'site');
-      if (kind !== 'cannonTower' && kind !== 'fortress' && kind !== 'castle') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${faction}.${stage}.${look}`, plain, stage);
+      if (kind !== 'cannonTower' && kind !== 'rocketTower' && kind !== 'fortress' && kind !== 'castle') for (const stage of ['frame', 'almost'] as const) add(`building.${kind}.${faction}.${stage}.${look}`, plain, stage);
       for (const side of SIDES) add(`building.${kind}.${faction}.${side}.${look}`, { look, enemy: side === 'enemy', faction }, 'done');
+    }
+    for (const dock of DOCKS) {
+      const H = HARBOUR_BOX, add = (name: ArtName, st: s.Style, stage: Stage): void => def(name, H.w, H.h, H.px, H.w / 2, H.ay, H.tiles, (c) => drawShipyard(c, st, stage, dock));
+      for (const stage of ['frame', 'almost'] as const) add(`building.shipyard.${faction}.${stage}.${look}.${dock}`, plain, stage);
+      for (const side of SIDES) add(`building.shipyard.${faction}.${side}.${look}.${dock}`, { look, enemy: side === 'enemy', faction }, 'done');
     }
     for (const side of ['low', ...SIDES] as const) {
       const st: s.Style = { look, enemy: side === 'enemy', faction }, low = side === 'low';
@@ -130,16 +153,17 @@ for (const look of LOOKS) {
   }
 }
 
-/** Rakennuksen kuva. links = muurin naapurit. Vihollisen keskeneräisellä ei ole joukkueen väriä. */
-export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy: boolean, faction: Faction, links = 0): ArtName {
+/** Rakennuksen kuva. links = muurin naapurit, dock = telakan merenpuoleinen sivu. Vihollisen keskeneräisellä ei ole joukkueen väriä. */
+export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy: boolean, faction: Faction, links = 0, dock?: SeaSide): ArtName {
   const side: Side = enemy ? 'enemy' : 'own';
   if (stage === 'site') return `site.${BUILDINGS[kind].size}.${faction}.${look}`;
+  if (kind === 'shipyard') return `building.shipyard.${faction}.${stage === 'done' ? side : enemy ? 'frame' : stage}.${look}.${dockArt(dock)}`;
   if (isBlock(kind)) {
     const upright = (links & 5) !== 0 && (links & 10) === 0;
     return kind === 'wall' ? `wall.${links}.${faction}.${stage === 'done' ? side : 'low'}.${look}` : `gate.${upright ? 'v' : 'h'}.${faction}.${stage === 'done' ? side : 'low'}.${look}`;
   }
   if (stage !== 'done') {
-    if (kind === 'cannonTower') return buildingArt('archerTower', stage, look, enemy, faction);
+    if (kind === 'cannonTower' || kind === 'rocketTower') return buildingArt('archerTower', stage, look, enemy, faction);
     if (kind === 'fortress' || kind === 'castle') return buildingArt('main', stage, look, enemy, faction);
     return `building.${kind}.${faction}.${enemy ? 'frame' : stage}.${look}`;
   }
@@ -166,10 +190,28 @@ for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
   troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
+  // Ilmajoukot: ankkuri koneen pohjassa, lentokorkeus lisätään piirrettäessä.
+  for (const kind of ['fighter', 'bomber', 'airTransport'] as const) for (const f of FACTIONS) { const b = AIR_BOX[kind]; def(`unit.${kind}.${f}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawAircraft(c, kind, f, look)); }
+  // Laivat: ankkuri vesirajassa. Soutuvene korvaa lähetin ja scoutin vedessä.
+  for (const kind of SHIP_KINDS) {
+    const b = SHIP_BOX[kind];
+    if (kind === 'fireShip' || kind === 'submarine') def(`unit.${kind}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawShip(c, kind, kind === 'fireShip' ? 'brute' : 'noble', look));
+    else for (const f of FACTIONS) def(`unit.${kind}.${f}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawShip(c, kind, f, look));
+  }
+  for (const who of ['messenger', 'scout'] as const) for (const f of FACTIONS) for (const s of [0, 1] as const) {
+    def(`unit.${who}.${f}.row${s}.${look}`, ROWBOAT.w, ROWBOAT.h, 1.4, ROWBOAT.ax, ROWBOAT.ay, ROWBOAT.tiles, (c) => drawRowboat(c, who, f, look, s));
+  }
 }
+for (const kind of CARGO_SHIPS) for (const f of FACTIONS) for (let n = 1; n <= CREW_LEVELS; n++) {
+  const b = SHIP_BOX[kind];
+  def(`unit.${kind}.${f}.own.crew${n}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawShip(c, kind, f, 'own', n));
+}
+times(WAKES, (i) => def(`wake.${i}`, 224, 80, 1, 212, 40, 2.6, (c) => drawWake(c, i)));
+def('ripple', 192, 64, 1, 96, 32, 2.4, drawRipple);
+def('unit.submarine.dived', DIVED_BOX.w, DIVED_BOX.h, 1.4, DIVED_BOX.ax, DIVED_BOX.ay, DIVED_BOX.tiles, (c) => drawSubmarineDived(c, 'own'));
 for (const look of ['own', 'ghost'] as const) troop(`unit.mole.under.${look}`, 'burrowed', 'noble', look);
 for (const look of SIDES) for (let i = 0; i < SWINGS; i++) def(`unit.catapult.brute.swing.${i}.${look}`, SLING.w, SLING.h + SLING_UP, 1.4, SLING.ax, SLING.ay + SLING_UP * 0.94, SLING.tiles, (c) => drawSwing(c, i, look, SLING_UP));
-const SPECIAL: ReadonlySet<UnitKind> = new Set<UnitKind>(['giant', 'flyingWagon', 'spy', 'mole']);
+const SPECIAL: ReadonlySet<UnitKind> = new Set<UnitKind>(['giant', 'flyingWagon', 'spy', 'mole', 'fireShip', 'submarine']);
 /** Yksikön kuva. Kaikilla yhteisillä yksiköillä on oma Brute- ja Noble-mallinsa. */
 export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtName => (SPECIAL.has(kind) ? `unit.${kind as Special}.${look}` : `unit.${kind as Common}.${faction}.${look}`);
 // Työnteko: hahmo ilman työkalua, erikseen heilahtava työkalu (ankkuri otteessa) ja lastut. Kantamus kiinnittyy olalle.
@@ -209,9 +251,17 @@ times(TRAILS, (i) => def(`trail.${i}`, 112, 72, 1, 56, 38, 1.5, (c) => e.drawTra
 times(BLASTS, (i) => def(`blast.${i}`, 192, 192, 1, 96, 96, 2, (c) => e.drawBlast(c, i)));
 times(BLASTS, (i) => def(`fire.blast.${i}`, 256, 256, 1, 128, 128, 2.35, (c) => e.drawFireBlast(c, i)));
 def('clods', 192, 144, 1, 96, 120, 2, e.drawClods);
+// Merisota: vesipatsas, vaahtorengas, palava hylky, kuninkaan viiri laivassa ja lippulaivan vahvistuksen merkki.
+times(n.SPLASHES, (i) => def(`splash.${i}`, 128, 128, 1, 64, 116, 1.5, (c) => n.drawSplash(c, i)));
+def('foam', 128, 64, 1, 64, 32, 1.6, n.drawFoam);
+times(WRECKS, (i) => def(`wreck.${i}`, 96, 64, 1, 48, 44, 1.1, (c) => n.drawWreck(c, i)));
+def('badge.king', 80, 96, 1.2, 20, 92, 0.78, n.drawKingBanner);
+def('aura.mark', 64, 48, 1, 32, 24, 0.62, n.drawAuraMark);
 def('scorch', 192, 128, 0.7, 96, 64, 2, e.drawScorch);
 def('muzzle', 112, 80, 1, 8, 40, 1.1, e.drawMuzzle);
 for (const b of ['cannon', 'stone', 'bomb'] as const) def(`shot.${b}`, 64, 64, 1, 32, 36, b === 'stone' ? 0.72 : 0.6, (c) => e.drawBall(c, b));
+def('shot.rocket', 64, 32, 1, 32, 16, 0.62, e.drawRocket);
+def('tracer', 96, 16, 1, 88, 8, 0.9, e.drawTracer);
 times(FIREBALLS, (i) => def(`shot.fireball.${i}`, 160, 96, 1, 116, 48, 1.55, (c) => e.drawFireball(c, i)));
 for (const b of ['question', 'scroll', 'stop'] as const) def(`badge.${b}`, 64, 64, 1, 32, 32, 0.55, (c) => d.drawBadge(c, b));
 def('arrow', 96, 24, 1, 48, 12, 0.95, d.drawArrow);
@@ -221,7 +271,7 @@ for (const [kind, color] of [['move', '#fffbe6'], ['attack', '#ffb7a3'], ['fight
   def(`goal.preview.${kind}`, 64, 64, 1, 32, 32, 0.95, (c) => d.drawPreviewGoal(c, color));
 }
 // Käskyjono: merkin ankkuri on numeron keskellä.
-for (const k of ['move', 'attack', 'gather', 'build', 'cast', 'follow'] as const) {
+for (const k of d.STOP_ICONS) {
   def(`stop.sent.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, false));
   def(`stop.preview.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, true));
 }
@@ -549,9 +599,16 @@ function snowRoofOf(p: Piece, name: ArtName): Piece {
 /** Kaikkien kuvien nimet, testisivua varten. */
 export const artNames = (): ArtName[] => [...DEFS.keys()];
 
+/** Puuttuva kuva ei saa kaataa ottelua: virhe kerrotaan kerran konsolissa ja tilalle tulee kysymysmerkki. */
+const told = new Set<string>();
+function missing(name: ArtName): ArtName {
+  if (!told.has(name)) { told.add(name); console.error(`Kuvaa ei ole: ${name}`); }
+  return 'badge.question';
+}
+
 /** Piirtää yhden kuvan omalle kankaalleen. */
 export function paint(name: ArtName, scale = 1): HTMLCanvasElement {
-  const f = DEFS.get(name);
+  const f = DEFS.get(name) ?? DEFS.get(missing(name));
   if (!f) throw new Error(`Kuvaa ei ole: ${name}`);
   const [el, c] = canvas(Math.round(f.w * f.px * scale), Math.round(f.h * f.px * scale));
   c.scale(f.px * scale, f.px * scale);
@@ -600,11 +657,7 @@ export async function loadArt(): Promise<Art> {
     if (img) c.drawImage(img, 0, 0, 1024, 1024); else GROUND[name](c, 1024);
     ground[name] = new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', addressMode: 'repeat' });
   }
-  const get = (name: ArtName): Piece => {
-    const p = pieces.get(name);
-    if (!p) throw new Error(`Kuvaa ei ole: ${name}`);
-    return p;
-  };
+  const get = (name: ArtName): Piece => pieces.get(name) ?? pieces.get(missing(name))!;
   const auras = new Map<ArtName, Piece>();
   const winters = new Map<ArtName, Piece>();
   return {

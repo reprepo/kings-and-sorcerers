@@ -1,7 +1,7 @@
 // Pikkukartta: näyttää pelaajan tunteman mustekartan, elävän valon alueet, yksiköt, rakennukset ja kameran kehyksen.
 import type { CameraView } from '../audio/spatial';
 import { tr } from '../i18n';
-import { BUILDINGS } from '../sim/data';
+import { BUILDINGS, isShip } from '../sim/data';
 import {
   MAP_SIZE,
   MARK_FADE_TICKS,
@@ -16,6 +16,7 @@ import {
   type UnitKind,
   type Vec,
 } from '../sim/types';
+import { leadMask, seaBand, seaDepth, type SeaBand } from '../render/sea';
 import { h, setAttr } from './dom';
 
 export type MinimapPingTone = 'move' | 'attack' | 'build' | 'gather' | 'follow';
@@ -170,6 +171,65 @@ function terrainColorRef(tile: number, mode: 'ink' | 'live', season: Season = 's
   }
 }
 
+// ---- Saaristo: meri syvyyden mukaan ja hiekkarannat ----
+
+const SEA_SHADE: Record<'ink' | 'live', Record<SeaBand, readonly [mul: number, add: Rgb]>> = {
+  ink: { coast: [1.0, [16, 14, 10]], shelf: [1.0, [0, 0, 0]], open: [0.9, [0, 2, 4]] },
+  live: { coast: [1.0, [34, 40, 16]], shelf: [1.0, [0, 0, 0]], open: [0.7, [0, 2, 8]] },
+};
+const BEACH_RGB: Record<Season, Rgb> = {
+  summer: [214, 196, 140], autumn: [200, 178, 124], winter: [222, 230, 240], spring: [210, 194, 140],
+};
+
+/**
+ * Saariston ruudun väri pikkukartalla: vesi vaalenee rannan lähellä ja tummuu avomerellä (depth = etäisyys maahan
+ * ruutuina), ja veden vieressä oleva ruoho on hiekkarantaa elävällä kartalla. Muut ruudut kuten terrainColor.
+ */
+/**
+ * Railot pikkukartalle: ruudun levyinen railo jää suurella kartalla alle pikselin, joten sen viereiset
+ * jääruudut maalataan samalla värillä. Pelkkä kuva, ei vaikuta mihinkään muuhun.
+ */
+export function widenLeads(leads: Uint8Array, terrain: ArrayLike<number>, N: number): Uint8Array {
+  const out = leads.slice();
+  for (let i = 0; i < leads.length; i++) {
+    if (leads[i] !== 1) continue;
+    const x = i % N, y = (i - x) / N;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+      const j = ny * N + nx;
+      if (terrain[j] === T.ICE) out[j] = 1;
+    }
+  }
+  return out;
+}
+
+/** Railo talven jääreunuksessa: tumma avovesi erottuu valkoisesta jäästä. */
+export const LEAD_RGB: Record<'ink' | 'live', Rgb> = { ink: [96, 112, 116], live: [30, 62, 92] };
+
+export function seaTerrainColor(tile: number, mode: 'ink' | 'live', season: Season, depth: number, shore: boolean, mud = false, lead = false): [number, number, number] {
+  if ((tile === T.WATER || tile === T.ICE) && lead) { const c = LEAD_RGB[mode]; return [c[0], c[1], c[2]]; }
+  if (tile === T.WATER) {
+    const base = terrainColorRef(tile, mode, season), [mul, add] = SEA_SHADE[mode][seaBand(depth)];
+    return [Math.min(255, Math.round(base[0] * mul + add[0])), Math.min(255, Math.round(base[1] * mul + add[1])), Math.min(255, Math.round(base[2] * mul + add[2]))];
+  }
+  if (mode === 'live' && shore && tile === T.GRASS && !mud) { const c = BEACH_RGB[season]; return [c[0], c[1], c[2]]; }
+  if (mode === 'live' && tile === T.ICE) return [176, 210, 234]; // jääreunus erottuu lumisesta saaresta
+  return terrainColor(tile, mode, season, mud);
+}
+
+/** Onko maaruutu veden (tai jään) vieressä. */
+function nextToWater(terrain: Uint8Array, N: number, i: number): boolean {
+  const x = i % N, y = (i - x) / N;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const X = x + dx, Y = y + dy;
+    if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+    const t = terrain[Y * N + X];
+    if (t === T.WATER || t === T.ICE) return true;
+  }
+  return false;
+}
+
 /** Palauttaa maastoruudun RGB-värin joko mustekartalle ('ink') tai elävälle värinäkymälle ('live'). */
 export function terrainColor(
   tile: number,
@@ -239,6 +299,8 @@ export class Minimap {
   private inkChartVersion = -1;
   private inkSpecKey = '';
   private inkEditorChart: Chart | null = null;
+  private inkSea = false;
+  private liveSea = false;
 
   private liveCache: TerrainCache | null = null;
   private liveMapSize = -1;
@@ -404,8 +466,9 @@ export class Minimap {
     this.lastEditorChart = ed;
     this.hadPings = hasPings;
 
-    this.syncInkCache(ed ?? view.chart, mapSize, view.chartVersion, specKey, ed);
-    this.syncLiveCache(view, rev, mapSize, season, mudVersion, specKey);
+    const sea = (rev?.mapKind ?? view.mapKind) === 'archipelago';
+    this.syncInkCache(ed ?? view.chart, mapSize, view.chartVersion, specKey, ed, sea);
+    this.syncLiveCache(view, rev, mapSize, season, mudVersion, specKey, sea);
 
     const sx = cssW / mapSize;
     const sy = cssH / mapSize;
@@ -590,7 +653,17 @@ export class Minimap {
       return r;
     };
 
+    // Laivat näkyvät pienenä runkona: kuningaskin voi olla kyydissä.
+    const drawShip = (ux: number, uy: number, fill: string): void => {
+      ctx.beginPath();
+      ctx.moveTo(ux - 3.4, uy - 0.6); ctx.lineTo(ux + 3.4, uy - 0.6); ctx.lineTo(ux + 2, uy + 1.6); ctx.lineTo(ux - 2, uy + 1.6); ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.strokeStyle = 'rgba(24, 16, 10, 0.85)'; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ux, uy - 0.6); ctx.lineTo(ux, uy - 3.6); ctx.stroke();
+    };
+
     if (rev) {
+      for (const u of rev.units) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, view.ffa && u.color != null ? ffaHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829');
       for (const b of rev.buildings) {
         const col = view.ffa && b.color != null ? ffaHex(b.color) : b.team === 0 ? '#2457a8' : '#c9382b';
         drawBuilding(b.x, b.y, b.size, col, b.kind);
@@ -611,6 +684,9 @@ export class Minimap {
         drawBuilding(b.x, b.y, b.size, col, b.kind);
       }
 
+      for (const u of view.own) if (isShip(u.kind) && u.live) drawShip(u.x * sx, u.y * sy, ownUnitColor);
+      for (const u of view.allyUnits) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, '#3ec47c');
+      for (const u of view.enemies) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, view.ffa && u.color != null ? ffaHex(u.color) : '#d93829');
       for (const u of view.allyUnits) {
         if (!isLeader(u.kind)) continue;
         drawLeader(u.x * sx, u.y * sy, u.kind, '#3ec47c');
@@ -687,9 +763,10 @@ export class Minimap {
     ctx.strokeRect(rx, ry, rw, rh);
   }
 
-  private syncInkCache(chart: Chart, mapSize: number, chartVersion: number, specKey: string, ed: Chart | null): void {
+  private syncInkCache(chart: Chart, mapSize: number, chartVersion: number, specKey: string, ed: Chart | null, sea: boolean): void {
     if (
       this.inkCache
+      && this.inkSea === sea
       && this.inkMapSize === mapSize
       && this.inkChartVersion === chartVersion
       && this.inkSpecKey === specKey
@@ -702,6 +779,7 @@ export class Minimap {
     if (!cache) return;
 
     this.inkMapSize = mapSize;
+    this.inkSea = sea;
     this.inkChartVersion = chartVersion;
     this.inkSpecKey = specKey;
     this.inkEditorChart = ed;
@@ -709,9 +787,11 @@ export class Minimap {
     const terrain = chart.terrain;
     const data = cache.img.data;
     const total = mapSize * mapSize;
+    const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
+    const leads = depth ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
-      const c = terrainColorRef(tile, 'ink');
+      const c = depth && (tile === T.WATER || (tile === T.ICE && leads![i] === 1)) ? seaTerrainColor(tile, 'ink', 'summer', depth[i]!, false, false, leads![i] === 1) : terrainColorRef(tile, 'ink');
       const o = i * 4;
       data[o] = c[0];
       data[o + 1] = c[1];
@@ -728,9 +808,11 @@ export class Minimap {
     season: Season,
     mudVersion: number,
     specKey: string,
+    sea: boolean,
   ): void {
     if (
       this.liveCache
+      && this.liveSea === sea
       && this.liveMapSize === mapSize
       && this.liveTerrainVersion === view.liveTerrainVersion
       && this.liveSeason === season
@@ -745,6 +827,7 @@ export class Minimap {
     if (!cache) return;
 
     this.liveMapSize = mapSize;
+    this.liveSea = sea;
     this.liveTerrainVersion = view.liveTerrainVersion;
     this.liveSeason = season;
     this.liveMudVersion = mudVersion;
@@ -755,9 +838,17 @@ export class Minimap {
     const mudMask = !rev && view.mudMask && view.mudMask.length === mapSize * mapSize ? view.mudMask : null;
     const data = cache.img.data;
     const total = mapSize * mapSize;
+    const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
+    const leads = depth ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
       const o = i * 4;
+      if (depth && (tile === T.WATER || tile === T.GRASS || tile === T.ICE)) {
+        const mud = mudMask !== null && mudMask[i] !== 0;
+        const c = seaTerrainColor(tile, 'live', season, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud, leads![i] === 1);
+        data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
+        continue;
+      }
       if (tile === T.UNKNOWN) {
         data[o] = 0;
         data[o + 1] = 0;

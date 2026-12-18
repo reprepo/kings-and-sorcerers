@@ -24,7 +24,8 @@ export interface Deception { fakeBridgeTiles: number[]; fakeMarks: Vec[]; remove
 
 export interface Envoy {
   owner: PlayerId; unit: Unit | null; orderSeq: number;
-  fake: BridgeSite; real: BridgeSite; // paikka, jossa siltaa ei ole, ja silta, jolla scout kävi. near on omistajan puolella
+  fake: BridgeSite; real: BridgeSite; // paikka, jossa siltaa ei ole, ja silta, jolla scout kävi. near on omistajan puolella.
+  // Saaristossa siltoja ei ole: fake ja real ovat oman saaren rantoja kahden lähimmän vapaan saaren suunnalla (tiles on tyhjä).
   fakeIds: number[] | null;           // väärennetyn armeijan merkinnät, null = piirros on tosi
   deception: Deception;
 }
@@ -56,7 +57,7 @@ function hidingPlace(w: World, main: Building, towards: Vec): Vec {
   const N = w.mapSize, { owner, team } = main, ground = w.ground[team];
   const lights: { p: Vec; r: number }[] = w.buildings.filter((b) => b.owner === owner && b.done).map((b) => ({ p: centreOf(b), r: BUILDINGS[b.kind].light }));
   for (const u of w.units) if (u.owner === owner) lights.push({ p: u, r: STATS[u.kind].sight });
-  const foes = w.units.filter((u) => u.team !== team);
+  const foes = w.units.filter((u) => u.team !== team && !u.dived);
   const start = tileOf(slotsAround(ground, centreOf(main), 1)[0], N);
   const steps = new Map<number, number>([[start, 0]]);
   let best = centreOfTile(start, N), bestScore = Infinity;
@@ -104,7 +105,7 @@ function arrive(w: World, e: Envoy, main: Building): void {
   const looks = walk.filter((_, i) => i % 2 === 0);
   if (capped && walk.length > 0 && looks[looks.length - 1] !== walk[walk.length - 1]) looks.push(walk[walk.length - 1]);
   if (reachedFake) looks.push(fake.near);
-  if (reachedReal) looks.push(real.near, centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)], N));
+  if (reachedReal) looks.push(real.near, ...(real.tiles.length > 0 ? [centreOfTile(real.tiles[Math.floor(real.tiles.length / 2)], N)] : []));
   for (const p of looks) drawDisc(sketch, ground, p.x, p.y, sight, w.tick);
   if (reachedFake) drawDisc(sketch, ground, fake.far.x, fake.far.y, 4, w.tick);
   for (const p of looks) drawBuildings(w, sketch, team, p, sight);

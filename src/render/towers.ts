@@ -10,7 +10,7 @@ function bricks(p: Pen, look: Look, x0: number, y0: number, x1: number, y1: numb
   for (let i = 0; i < n; i++) { const x = x0 + p.r() * (x1 - x0 - 14), y = y0 + p.r() * (y1 - y0); p.line([[x, y], [x + 9 + p.r() * 6, y]], 1.7, look === 'ink' ? INK : 'rgba(70,52,34,.55)'); }
 }
 /** Pyöreä kivitorni, joka levenee alas. */
-function shaft(p: Pen, st: Style, x: number, y: number, half: number, base: number, h: number, rough: boolean): void {
+export function shaft(p: Pen, st: Style, x: number, y: number, half: number, base: number, h: number, rough: boolean): void {
   const { look } = st, ink = look === 'ink', stone = tone(look, st.enemy ? '#b3a495' : STONE), dark = st.enemy ? '#8a7a6d' : DARK;
   const top: Pt[] = rough ? courses(p, x - half, x + half, y - h + 8, 5) : [[x - half, y - h], [x + half, y - h]];
   p.within([[x - base, y - 4], [x - half, y - h * 0.45], ...top, [x + half, y - h * 0.45], [x + base, y - 4], [x + base * 0.6, y + 9], [x, y + 13], [x - base * 0.6, y + 9]], stone, 3.8, () => {

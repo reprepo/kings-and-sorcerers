@@ -3,7 +3,7 @@ import {
   CLOSE, LAYOUTS, LIMITS, PROTOCOL_VERSION, parseClientMessage,
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
-import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, type ClimatePace, type Faction, type Game, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
+import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
 import { Runner, TIMING, type MatchLike, type Timing } from './runner';
 
 const randomBytes = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
@@ -66,6 +66,7 @@ class Room {
   private mode: Mode = 'duel';
   private phase: RoomView['phase'] = 'lobby';
   private speed = 1;
+  private mapKind: MapKind = 'classic';
   private mapSize: MapSizeKey;
   private teamSpawn: TeamSpawnMode = 'sides';
   private seasons = true;
@@ -84,8 +85,9 @@ class Room {
 
   constructor(
     readonly code: string, private hub: Hub, mapSize: MapSizeKey = 'medium', seasons = true, dayNight = true,
-    startSeason: Season = 'summer', startNight = false, climatePace: ClimatePace = 'normal',
+    startSeason: Season = 'summer', startNight = false, climatePace: ClimatePace = 'normal', mapKind: MapKind = 'classic',
   ) {
+    this.mapKind = mapKind;
     this.mapSize = mapSize;
     this.seasons = seasons;
     this.dayNight = dayNight;
@@ -93,14 +95,19 @@ class Room {
     this.startNight = startNight;
     this.climatePace = climatePace;
     this.seats = LAYOUTS[this.mode].map(() => null);
+    this.enforceMapSize();
   }
 
   get humans(): Human[] { return this.seats.filter((s): s is Human => s?.kind === 'human'); }
   get occupiedCount(): number { return this.seats.filter((s) => s !== null).length; }
   get largeMapRequired(): boolean { return this.mode === 'ffa' && this.occupiedCount >= 5; }
   get joinProblem(): ErrorCode | null { return this.phase === 'match' ? 'started' : this.seats.includes(null) ? null : 'full'; }
+  /** Pienin koko, jonka asetelma sallii: 5–6 pelaajan FFA ja Saaristo vaativat suuren kartan. */
+  private sizeFits(size: MapSizeKey): boolean {
+    return !(this.largeMapRequired && MAP_SIZES[size] < LARGE_SPAWN_MIN) && mapKindFits(this.mapKind, MAP_SIZES[size]);
+  }
   private enforceMapSize(): void {
-    if (this.largeMapRequired && MAP_SIZES[this.mapSize] < LARGE_SPAWN_MIN) this.mapSize = 'large';
+    if (!this.sizeFits(this.mapSize)) this.mapSize = 'large';
   }
 
   add(p: Human): void {
@@ -213,8 +220,11 @@ class Room {
           this.mode = m.mode;
           this.enforceMapSize();
         } else if (m.t === 'speed') this.speed = m.speed;
-        else if (m.t === 'mapSize') {
-          if (this.largeMapRequired && MAP_SIZES[m.mapSize] < LARGE_SPAWN_MIN) return false;
+        else if (m.t === 'mapKind') {
+          this.mapKind = m.mapKind;
+          this.enforceMapSize(); // Saaristo vaihtaa pienen ja keskikokoisen kartan suureksi
+        } else if (m.t === 'mapSize') {
+          if (!this.sizeFits(m.mapSize)) return false;
           this.mapSize = m.mapSize;
         } else if (m.t === 'teamSpawn') this.teamSpawn = m.teamSpawn;
         else if (m.t === 'seasons') this.seasons = m.seasons;
@@ -242,7 +252,7 @@ class Room {
       tell(p.conn, {
         t: 'room', room: {
           code: this.code, phase: this.phase, mode: this.mode, modes: this.hub.modes, ai: this.hub.options.createAi !== undefined, speed: this.speed,
-          mapSize: this.mapSize, teamSpawn: this.teamSpawn, seasons: this.seasons, dayNight: this.dayNight,
+          mapKind: this.mapKind, mapSize: this.mapSize, teamSpawn: this.teamSpawn, seasons: this.seasons, dayNight: this.dayNight,
           startSeason: this.startSeason, startNight: this.startNight, climatePace: this.climatePace,
           spectator: { ...this.spectator },
           seats, you: this.seats.indexOf(p), customSeed: this.seed !== '', seed: this.seedBy === p && p === this.host ? this.seed : null,
@@ -272,6 +282,7 @@ class Room {
     try {
       const match = this.hub.options.createMatch({
         seed, mapSize: MAP_SIZES[this.mapSize],
+        ...(this.mapKind === 'classic' ? {} : { mapKind: this.mapKind }),
         ...(this.mode === 'teams' ? { teamSpawn: this.teamSpawn } : {}),
         ...(ffa ? { ffa: true } : {}),
         forgedStart: false,
@@ -360,7 +371,7 @@ export class Hub {
       } else if (m.t === 'create' || m.t === 'join') {
         if (p) { fail(conn, 'notAllowed'); return; }
         const room = m.t === 'create'
-          ? this.open(m.mapSize, m.seasons, m.dayNight, m.startSeason, m.startNight, m.climatePace)
+          ? this.open(m.mapSize, m.seasons, m.dayNight, m.startSeason, m.startNight, m.climatePace, m.mapKind)
           : this.rooms.get(m.code), problem = room ? room.joinProblem : m.t === 'create' ? 'tooMany' : 'noRoom';
         if (!room || problem) { fail(conn, problem ?? 'noRoom'); return; }
         me = { kind: 'human', token: randomToken(18), name: m.name, faction: m.faction, ready: false, conn, room, hold: null, last: [] };
@@ -386,12 +397,12 @@ export class Hub {
 
   private open(
     mapSize: MapSizeKey = 'medium', seasons = true, dayNight = true,
-    startSeason: Season = 'summer', startNight = false, climatePace: ClimatePace = 'normal',
+    startSeason: Season = 'summer', startNight = false, climatePace: ClimatePace = 'normal', mapKind: MapKind = 'classic',
   ): Room | null {
     if (this.rooms.size >= (this.options.maxRooms ?? 50)) return null;
     let code: string;
     do code = Array.from({ length: CODE_LENGTH }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
-    const room = new Room(code, this, mapSize, seasons, dayNight, startSeason, startNight, climatePace);
+    const room = new Room(code, this, mapSize, seasons, dayNight, startSeason, startNight, climatePace, mapKind);
     this.rooms.set(code, room);
     return room;
   }

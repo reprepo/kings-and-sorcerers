@@ -10,8 +10,8 @@ import { arena, gap } from './arena';
 const parse = (m: unknown): ClientMessage | null => parseClientMessage(JSON.stringify(m));
 
 describe('canRally', () => {
-  const rallyable: BuildingKind[] = ['main', 'fortress', 'castle', 'barracks', 'workshop', 'manaFountain'];
-  const nonRallyable: BuildingKind[] = ['farm', 'lumberMill', 'blacksmith', 'futuristicTech', 'scoutTower', 'archerTower', 'cannonTower', 'wall', 'gate'];
+  const rallyable: BuildingKind[] = ['main', 'fortress', 'castle', 'barracks', 'workshop', 'manaFountain', 'airComplex', 'shipyard'];
+  const nonRallyable: BuildingKind[] = ['farm', 'lumberMill', 'blacksmith', 'futuristicTech', 'scoutTower', 'archerTower', 'cannonTower', 'rocketTower', 'wall', 'gate'];
 
   it('sallii kokoontumispisteen vain joukkoja kouluttaville rakennuksille', () => {
     for (const k of rallyable) expect(canRally(k), k).toBe(true);

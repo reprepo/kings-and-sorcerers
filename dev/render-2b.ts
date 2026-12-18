@@ -1,9 +1,11 @@
 // Testisivun näkymät vaiheen 2 osalle 2: yksikköruudukko, muurit, piiritys, vihollisen tukikohta ja kuormitus.
 import { BUILDINGS } from '../src/sim/data';
+import { fleetScene } from './render-fleet';
+import { navyScene } from './render-navy';
 import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZE;
-export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd'];
+export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
 export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
@@ -11,9 +13,10 @@ export interface Kit {
   mark: (kind: UnitKind, x: number, y: number, age: number) => Mark;
   build: (kind: BuildingKind, x: number, y: number, progress?: number, hp?: number, builders?: number) => BuildingView;
   movers: { u: OwnView | EnemyView; path: (t: number) => Vec }[];
+  selected?: Set<number>;
 }
 export interface Extra { after: ((t: number) => void) | null; hits: ((tick: number) => HitView[]) | null }
-const KINDS: UnitKind[] = ['commander', 'minicommander', 'worker', 'scout', 'messenger', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'spy', 'mole'];
+const KINDS: UnitKind[] = ['commander', 'minicommander', 'worker', 'scout', 'messenger', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'spy', 'mole', 'fighter', 'bomber', 'airTransport'];
 
 /** Muurikuvio merkkeinä: # muuri, G portti, S scout tower, A archer tower, C cannon tower (vasen yläruutu). */
 const PATTERN = [
@@ -45,11 +48,14 @@ export function newScene(scene: string, k: Kit): Extra {
   };
   const place = (u: { x: number; y: number; px: number; py: number }, x: number, y: number): void => { u.x = u.px = x; u.y = u.py = y; };
 
+  if (scene === 'fleet') return fleetScene(k);
+  if (scene === 'navy') return navyScene(k, k.selected ?? new Set());
   if (scene === 'units') { // rivit: oma, vihollinen, haamu, merkintä; viimeisessä M.O.L.E maan alla
-    grass(50, 60, 96, 92); known(50, 60, 96, 92);
+    grass(50, 60, N, 92); known(50, 60, N, 92);
     place(boss, 58, 63);
     KINDS.forEach((kind, i) => {
-      const x = 58 + i * 2.6 + (i > 8 ? (i - 8) * 0.9 : 0);
+      const x = i < 14 ? 58 + i * 2.6 + (i > 8 ? (i - 8) * 0.9 : 0) : 60 + (i - 14) * 5; // ilmajoukot omalla rivillään
+      if (i >= 14) { own(kind, x, 89); foe(kind, x + 17, 89); return; }
       if (kind !== 'commander') own(kind, x, 63, { hp: i % 3 ? 120 : 80 });
       foe(kind, x, 67.2, i % 3 ? 1 : 0.5);
       own(kind, x, 77.5, { live: false, seenAt: view.tick - (i % 3) * 0.3 * MARK_FADE_TICKS });
@@ -80,6 +86,55 @@ export function newScene(scene: string, k: Kit): Extra {
     place(boss, 84, 72); own('cavalry', 76, 78); own('spy', 74, 70.5); own('swordsman', 70, 79); own('archer', 71.5, 79.5);
     foe('commander', 69, 71.5); foe('swordsman', 71, 71); foe('spearman', 72.5, 70.8); foe('giant', 75.5, 72);
     k.mark('archer', 55, 73, 0.1); k.mark('commander', 62, 73.2, 0.4);
+    return { after: null, hits: null };
+  }
+
+  if (scene === 'air') { // air complex, rocket towerit ja ilmataistelu: luotivanat, ilotulitteet ja pommit
+    grass(50, 56, N, 92); known(50, 56, N, 92);
+    place(boss, 60, 80);
+    build('airComplex', 56, 70); build('airComplex', 62, 70, 0.5); build('rocketTower', 70, 76); build('archerTower', 74, 76, 1).queue.push({ kind: 'rocketTower', progress: 0.5 });
+    enemy('rocketTower', 86, 76, true, true); enemy('airComplex', 84, 68, true, true);
+    const fighter = own('fighter', 74, 72, { state: 'moving' }), bomber = own('bomber', 70, 84), ship = own('airTransport', 62, 86);
+    const foes = [foe('fighter', 80, 72), foe('bomber', 81, 79, 0.6), foe('airTransport', 78, 85)];
+    movers.push({ u: fighter, path: (t) => ({ x: 76 + Math.cos(t * 0.6) * 2.4, y: 72 + Math.sin(t * 0.6) * 1.4 }) });
+    movers.push({ u: foes[0], path: (t) => ({ x: 80 + Math.cos(t * 0.5 + 2) * 1.8, y: 71.5 + Math.sin(t * 0.5 + 2) * 1.2 }) });
+    void bomber; void ship;
+    const at = (u: { x: number; y: number }): Vec => ({ x: u.x, y: u.y });
+    return {
+      after: null,
+      hits: (tick) => {
+        const out: HitView[] = [];
+        if (tick % 9 === 0) out.push({ kind: 'gun', from: at(fighter), to: at(foes[0]), splash: 0 });
+        if (tick % 13 === 4) out.push({ kind: 'gun', from: at(foes[0]), to: at(fighter), splash: 0 });
+        if (tick % 44 === 6) out.push({ kind: 'rocket', from: { x: 71, y: 77 }, to: at(foes[1 + ((tick / 44) | 0) % 2]), splash: 1.8 });
+        if (tick % 52 === 30) out.push({ kind: 'rocket', from: { x: 87, y: 77 }, to: at(fighter), splash: 1.8 });
+        if (tick % 60 === 20) out.push({ kind: 'bomb', from: at(bomber), to: { x: 71, y: 86 }, splash: 1.4 });
+        return out;
+      },
+    };
+  }
+
+  if (scene === 'sea') { // telakat neljään suuntaan ja rakenteilla, kuljetuslaivat, soutajat ja merkinnät vedessä
+    view.mapKind = 'archipelago';
+    grass(48, 54, N, 94);
+    const water = (x0: number, y0: number, x1: number, y1: number): void => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) truth[y * N + x] = T.WATER; };
+    water(64, 66, 80, 80); water(48, 87, N, 94);
+    known(48, 54, N, 94);
+    place(boss, 58, 76);
+    build('shipyard', 61, 70); build('shipyard', 80, 70); build('shipyard', 70, 63); build('shipyard', 70, 80);
+    build('shipyard', 52, 84, 0.05); build('shipyard', 57, 84, 0.3); build('shipyard', 62, 84, 0.7);
+    enemy('shipyard', 82, 84, true, true); enemy('shipyard', 88, 84, false, true);
+    const cargo = [1, 2, 3, 4, 5, 6, 7];
+    const ship = own('transportShip', 70, 72, { state: 'moving', cargo });
+    own('transportShip', 76, 77, { cargo: [1] }); own('transportShip', 67, 77.5, { live: false });
+    const rower = own('messenger', 66, 68, { state: 'moving', rowing: true }), scout = own('scout', 77, 68, { rowing: true });
+    const enemyShip = foe('transportShip', 70, 90.5), enemyRower = foe('scout', 80, 90);
+    enemyRower.rowing = true; void scout;
+    k.mark('scout', 88, 91, 0.2); k.mark('transportShip', 92, 90, 0.4); k.mark('messenger', 90, 86, 0.1);
+    movers.push({ u: ship, path: (t) => ({ x: 72 + Math.cos(t * 0.25) * 4.5, y: 73 + Math.sin(t * 0.25) * 2.6 }) });
+    movers.push({ u: rower, path: (t) => ({ x: 66 + ((t * 0.6) % 8), y: 68 + Math.sin(t * 0.3) * 0.4 }) });
+    movers.push({ u: enemyShip, path: (t) => ({ x: 60 + ((t * 1.2) % 30), y: 90.5 }) });
+    movers.push({ u: enemyRower, path: (t) => ({ x: 92 - ((t * 0.8) % 20), y: 90 + Math.sin(t) * 0.3 }) });
     return { after: null, hits: null };
   }
 

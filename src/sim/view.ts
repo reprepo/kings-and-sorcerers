@@ -20,6 +20,9 @@ function allSeenFor(size: number): Int32Array {
 const playerSummaries = (w: World): PlayerSummary[] =>
   w.players.map((p) => ({ id: p.id, faction: p.faction, color: p.color, alive: !p.king.dead, name: p.name }));
 
+
+/** Karttatyyppi näkymään. Classicissa kenttä jää pois (puuttuva = 'classic'). */
+const mapKindOf = (w: World): Pick<GameView, 'mapKind'> => (w.mapKind === 'classic' ? {} : { mapKind: w.mapKind });
 export function buildView(w: World, b: Belief, spectating = false): GameView {
   const me = w.players[b.me], commander = me.king;
   let base = me.base, nearest = Infinity; // aloituspaikka, kunnes päärakennus on valmis
@@ -59,6 +62,10 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     };
     if (g.busy) item.busy = true;
     if (g.lost) item.lost = true;
+    if (g.aboard) item.aboard = g.aboard;
+    if (g.rowing) item.rowing = true;
+    if (g.kind === 'submarine' && g.live && w.byId.get(g.id)?.dived) item.submerged = true;
+    if (g.cargo.length > 0) item.cargo = g.cargo.slice();
     const wantRepeat = repeatAsked?.get(g.id);
     if (wantRepeat !== undefined && wantRepeat !== g.repeat) item.pendingRepeat = wantRepeat;
     const activeArea = areaOfGhost(w, b, g);
@@ -78,6 +85,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.prodMode) bv.prodMode = o.prodMode;
     if (o.quota) bv.quota = { ...o.quota };
     if (o.rally) bv.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
+    if (o.dock) bv.dock = o.dock;
     buildings[i] = bv;
   }
   const lights = new Array<{ x: number; y: number; px: number; py: number; r: number }>(b.lights.length);
@@ -86,7 +94,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     lights[i] = { x: l.x, y: l.y, px: l.px, py: l.py, r: l.r };
   }
   return {
-    tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
+    tick, mapSize: w.mapSize, ...mapKindOf(w), result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
     resources: { ...b.resources }, upgrades: { ...me.upgrades },
     buildings,
     mines: b.mines.map((m) => ({ ...m })),
@@ -237,7 +245,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
       }
     } else {
       enemyBuildings.push({
-        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
+        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}),
       });
     }
   }
@@ -255,16 +263,19 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
         ...(u.courier || u.meetChiefId ? { busy: true } : {}),
+        ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}),
+        ...(u.rowing ? { rowing: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}),
       });
-    } else if (!u.burrowed) {
+    } else if (!u.burrowed && !u.aboard) {
       enemies.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), maxHp, state: stateOf(u),
+        ...(u.rowing ? { rowing: true as const } : {}),
       });
     }
   }
   const terrain = w.ground[me.team];
   return {
-    tick: w.tick, mapSize: w.mapSize, result: resultFor(w, me.team), base: { x: base.x, y: base.y },
+    tick: w.tick, mapSize: w.mapSize, ...mapKindOf(w), result: resultFor(w, me.team), base: { x: base.x, y: base.y },
     faction: me.faction, enemyFaction: rival.faction,
     resources: { gold: me.gold, wood: me.wood, foodUsed: 0, foodCap: 0 },
     upgrades: { ...me.upgrades },
@@ -289,7 +300,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     snowMarks: w.climate.snowMarks.slice(),
     mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
     mudVersion: w.climate.mudVersion,
-    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned }) => ({ x, y, drowned })),
+    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
   };
 }
 
@@ -315,22 +326,22 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     const owner = w.players[o.owner];
     enemyBuildings.push({
       id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
-      owner: o.owner, faction: owner.faction, color: owner.color,
+      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}),
     });
   }
   const enemies: EnemyView[] = [];
   for (const u of w.units) {
-    if (u.dead || u.burrowed) continue;
+    if (u.dead || u.burrowed || u.aboard) continue;
     const owner = w.players[u.owner];
     enemies.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u),
-      owner: u.owner, faction: owner.faction, color: owner.color,
+      owner: u.owner, faction: owner.faction, color: owner.color, ...(u.rowing ? { rowing: true as const } : {}),
     });
   }
   const terrain = w.ground[0]!;
   return {
-    tick: w.tick, mapSize: w.mapSize, result: 'lost', base: { x: me.base.x, y: me.base.y },
+    tick: w.tick, mapSize: w.mapSize, ...mapKindOf(w), result: 'lost', base: { x: me.base.x, y: me.base.y },
     faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
     resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     upgrades: { weapons: 0, armor: 0 },
@@ -355,7 +366,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     snowMarks: w.climate.snowMarks.slice(),
     mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
     mudVersion: w.climate.mudVersion,
-    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned }) => ({ x, y, drowned })),
+    iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
     ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,
     spectateMode: 'omniscient', spectateTarget: null, players,
   };

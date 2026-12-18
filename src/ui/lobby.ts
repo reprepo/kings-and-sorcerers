@@ -1,16 +1,16 @@
 // Verkkopelin valikot: huoneen luominen, liittyminen ja odotushuone.
-import { CLIMATE_LABELS, CLIMATE_PACE_NAMES, DAY_PHASE_LABELS, SEASON_NAMES, climatePaceLabel, dayPhaseLabel, getLang, onOffLabel, seasonName, tr } from '../i18n';
+import { CLIMATE_LABELS, CLIMATE_PACE_NAMES, DAY_PHASE_LABELS, MAP_KIND_NAMES, MAP_KIND_TEXTS, SEASON_NAMES, climatePaceLabel, dayPhaseLabel, getLang, onOffLabel, seasonName, tr } from '../i18n';
 import type { LobbyClient, LobbyState } from '../net/client';
 import { CLIMATE_PACES, LIMITS, MAP_SIZE_KEYS, SEASON_KEYS, SPECTATOR_MODES, TEAM_SPAWN_MODES, type AiLevel, type RoomView } from '../net/protocol';
-import type { ClimatePace, Faction, MapSizeKey, Season } from '../sim/types';
+import { MAP_KINDS, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season } from '../sim/types';
 import { ChatBox } from './chat';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { SpeedPicker } from './hud';
 import { icon } from './icons';
 import { FactionPicker } from './menus';
 import { FACTION_NAMES } from './names';
-import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapSizeName, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, spectatorSummary, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
-import { NAME_MAX, type Settings } from './settings';
+import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeName, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, spectatorSummary, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
+import { NAME_MAX, withMapKind, type Settings } from './settings';
 
 const FACTIONS: readonly Faction[] = ['brute', 'noble'];
 const LEVELS: readonly AiLevel[] = ['easy', 'normal', 'hard'];
@@ -44,6 +44,7 @@ export class OnlineMenu {
     this.room = new RoomCard(
       this.lobby,
       (faction) => { this.entry.setFaction(faction); },
+      (mapKind) => { this.entry.setMapKind(mapKind); },
       (mapSize) => { this.entry.setMapSize(mapSize); },
       (seasons) => { this.entry.setSeasons(seasons); },
       (dayNight) => { this.entry.setDayNight(dayNight); },
@@ -105,6 +106,7 @@ class EntryCard {
       this.settings.startSeason,
       this.settings.startNight,
       this.settings.climatePace,
+      this.settings.mapKind,
     ), { cls: 'paanappi' });
     const join = h('form', { class: 'pino' },
       h('h2', {}, tr('Join room', 'Liity huoneeseen')),
@@ -134,6 +136,8 @@ class EntryCard {
   }
   get codeValue(): string { return this.code.value; }
   private change(o: Partial<Settings>): void { this.settings = { ...this.settings, ...o }; this.onchange(this.settings); }
+  /** Huoneen luoja vaihtoi karttatyypin: palvelin vaihtaa liian pienen koon suureksi, ja sama tehdään asetuksiin. */
+  setMapKind(mapKind: MapKind): void { this.change(withMapKind(this.settings, mapKind).settings); }
   setFaction(faction: Faction): void { this.faction.set(faction); this.change({ faction }); }
   setMapSize(mapSize: MapSizeKey): void { this.change({ mapSize }); }
   setSeasons(seasons: boolean): void { this.change({ seasons }); }
@@ -159,6 +163,7 @@ class RoomCard {
   private seats = h('div', { class: 'paikat' });
   private speed: SpeedPicker;
   private speedText = h('p');
+  private mapKind = h('div', { class: 'pino' });
   private mapSize = h('div');
   private mapSizeNote = h('p', { class: 'selitys' });
   private teamSpawn = h('div', { class: 'pino' });
@@ -176,6 +181,7 @@ class RoomCard {
   constructor(
     private lobby: LobbyClient,
     private onfaction: (f: Faction) => void,
+    private onmapkind: (k: MapKind) => void,
     private onmapsize: (k: MapSizeKey) => void,
     private onseasons: (on: boolean) => void,
     private ondaynight: (on: boolean) => void,
@@ -199,6 +205,7 @@ class RoomCard {
       h('div', { class: 'palstat puolikkaat' },
         h('div', { class: 'pino' }, h('h2', {}, tr('Players', 'Pelaajat')), this.modes, this.seats,
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.speed.el, this.speedText,
+          this.mapKind,
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')), this.mapSize, this.mapSizeNote,
           this.teamSpawn,
           this.spectator,
@@ -229,19 +236,29 @@ class RoomCard {
     show(this.speed.el, host); show(this.speedText, !host);
     this.speed.set(r.speed);
     setText(this.speedText, speedName(r.speed));
+    // Karttatyyppi: luoja valitsee, muut näkevät valinnan.
+    const kind = mapKindOf(r);
+    this.fill(this.mapKind, [getLang(), kind, host], () => [
+      h('span', { class: 'otsake' }, MAP_KIND_TEXTS.map),
+      host
+        ? group(MAP_KIND_TEXTS.map, MAP_KINDS, MAP_KIND_NAMES, kind, (k) => { this.lobby.setMapKind(k); this.onmapkind(k); }, 'karttatyyppi')
+        : h('p', {}, MAP_KIND_NAMES[kind]),
+      h('p', { class: 'selitys' }, kind === 'archipelago' ? MAP_KIND_TEXTS.archipelagoHelp : MAP_KIND_TEXTS.classicHelp),
+    ]);
     const largeOnly = isLargeMapRequired(r);
-    this.fill(this.mapSize, [getLang(), r.mapSize, host, largeOnly], () => {
+    this.fill(this.mapSize, [getLang(), r.mapSize, host, largeOnly, kind], () => {
       if (!host) return [h('p', {}, mapSizeName(r.mapSize))];
       return [h('div', { class: 'ryhma karttakoko', role: 'group', 'aria-label': tr('Map size', 'Kartan koko') }, ...MAP_SIZE_KEYS.map((k) => {
         const ok = isMapSizeAllowed(r, k);
-        const b = button(MAP_SIZE_NAMES[k], () => { if (ok && k !== r.mapSize) { this.lobby.setMapSize(k); this.onmapsize(k); } }, { cls: 'valinta', help: ok ? undefined : tr('5–6 players require at least a large map.', '5–6 pelaajaa vaatii vähintään suuren kartan.') });
+        const b = button(MAP_SIZE_NAMES[k], () => { if (ok && k !== r.mapSize) { this.lobby.setMapSize(k); this.onmapsize(k); } }, { cls: 'valinta', help: mapSizeProblem(r, k) ?? undefined });
         setAttr(b, 'aria-pressed', String(k === r.mapSize));
         b.disabled = !ok;
         return b;
       }))];
     });
-    show(this.mapSizeNote, largeOnly);
-    setText(this.mapSizeNote, largeOnly ? tr('5–6 players use at least a large map.', '5–6 pelaajaa käyttää vähintään suurta karttaa.') : '');
+    const note = mapSizeNote(r);
+    show(this.mapSizeNote, note !== '');
+    setText(this.mapSizeNote, note);
     show(this.teamSpawn, r.mode === 'teams');
     this.fill(this.teamSpawn, [getLang(), r.teamSpawn, host], () => [
       h('span', { class: 'otsake' }, tr('Starting positions', 'Aloituspaikat')),

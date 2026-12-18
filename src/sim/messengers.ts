@@ -1,12 +1,12 @@
 // Viestinviejät: koulutetut yksiköt, jotka hakevat käskyn kuninkaalta/komentajalta, vievät sen kauas ja palaavat vapaiksi.
 import { unitSight } from './climate';
-import { findPath } from './path';
+import { findPath, type Way } from './path';
 import { follow, halt, plan, stampBuildings } from './movement';
 import { drop, receiveOrder } from './orders';
 import { aheadOf } from './places';
 import { tripOf } from './routes';
 import { mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
-import { STATS } from './units';
+import { STATS, isShip } from './units';
 import { forgeryOf } from './deceit';
 import { shadowOf, stateSeen } from './magic';
 import { asOwned, dist, jobOf, stateOf, vec, type Courier, type CourierTarget, type Dispatch, type Order, type Report, type RouteLeg, type Unit, type World } from './world';
@@ -23,10 +23,10 @@ const REJECT_TICKS = 60;
 const STRAGGLER_RADIUS = 15; // löytyneen ryhmän puuttuvia etsitään vain näin läheltä
 const STUCK_LIMIT = 60;
 
-/** Lähin elossa oleva komentaja. Jos kaikki ovat kaatuneet, kuninkaan viimeinen paikka. */
+/** Lähin elossa oleva komentaja (myös lippulaiva). Jos kaikki ovat kaatuneet, kuninkaan viimeinen paikka. */
 export function nearestChief(w: World, owner: PlayerId, at: Vec): Unit {
   let best = w.players[owner].king, bestD = best.dead ? Infinity : dist(best, at);
-  for (const u of w.units) if (u.kind === 'minicommander' && u.owner === owner && !u.dead && dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
+  for (const u of w.units) if ((u.kind === 'minicommander' || u.kind === 'flagship') && u.owner === owner && !u.dead && dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
   return best;
 }
 
@@ -101,7 +101,7 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
         if (u.dispatches.length === 0) u.post = vec(u);
         continue;
       }
-      if (!u.rooted) {
+      if (!u.rooted && u.aboard === 0) { // kyydissä odotetaan lähettiä paikallaan
         if (!u.goal || dist(u.goal, d.lastAt) > 1.5) plan(w, u, d.lastAt);
         if (follow(w, u)) {
           u.dispatches.shift();
@@ -131,7 +131,7 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
     }
 
     const target = d.mLive ? vec(m) : d.lastAt;
-    if (!u.rooted) {
+    if (!u.rooted && u.aboard === 0) {
       if (!u.goal || dist(u.goal, target) > 1.5) plan(w, u, target);
       if (follow(w, u)) {
         halt(u);
@@ -141,6 +141,8 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
           if (u.dispatches.length === 0) u.post = vec(u);
           continue;
         }
+        // Lippulaiva odottaa rannassa: näkyvissä oleva lähetti soutaa sen luo.
+        if (isShip(u.kind) && d.mLive) return true;
         d.stuckTicks++;
         if (d.stuckTicks > STUCK_LIMIT) {
           u.dispatches.shift();
@@ -183,14 +185,16 @@ export function messengerMeetStep(w: World, u: Unit): boolean {
   return true;
 }
 
-/** Paikat, joista joukkoa etsitään: viimeisin tiedetty paikka, sitten käskettyjen matkojen varret ja määränpäät. */
+/** Paikat, joista joukkoa etsitään: viimeisin tiedetty paikka, sitten käskettyjen matkojen varret ja määränpäät.
+ *  Laivaa etsitään sen purjehdusreitin varrelta. */
 function expandLeads(t: CourierTarget): Vec[] {
   const leads: Vec[] = [vec(t.at)];
   let from: Vec = t.at;
+  const way: Way = isShip(t.kind) ? 'sail' : 'walk';
   for (const leg of t.route) {
     const N = mapSizeOf(leg.chart);
     for (const p of leg.points) {
-      const path = findPath(leg.chart, from, p);
+      const path = findPath(leg.chart, from, p, way);
       for (let i = ROUTE_SAMPLE; i < path.length - 2; i += ROUTE_SAMPLE) {
         leads.push({ x: (path[i] % N) + 0.5, y: Math.floor(path[i] / N) + 0.5 });
       }
@@ -254,7 +258,7 @@ function deliver(w: World, t: Unit, c: Courier): Report {
   } else receiveOrder(w, t, c.order);
   return {
     unitId: t.id, kind: t.kind, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(told),
-    stance: told.stance, fight: told.fight, returnHome: told.returnHome, repeat: told.repeat, burrowed: t.burrowed, job: jobOf(told), carrying: t.carrying,
+    stance: told.stance, fight: told.fight, returnHome: told.returnHome, repeat: told.repeat, burrowed: t.burrowed, aboard: t.aboard, cargo: t.cargo.slice(), job: jobOf(told), carrying: t.carrying,
     followId: told.followId,
     mana: t.mana, cloakUntil: told.cloakUntil, looks: t.looks,
     tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(),

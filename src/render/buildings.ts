@@ -2,9 +2,10 @@
 // Rakennukset ovat samassa kerroksessa yksiköiden kanssa, joten joukko voi kulkea niiden edestä ja takaa.
 import { tr } from '../i18n';
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { MAP_SIZE, mapSizeOf, PLAYER_COLORS, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, PLAYER_COLORS, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type SeaSide, type Vec } from '../sim/types';
 import { BUILDINGS, isBuildingUpgrade } from '../sim/data';
 import { buildingArt, type Art, type ArtName, type Stage } from './art';
+import { dockSides, sideTiles } from './dock';
 import { mineBlocks } from './features';
 import { U } from './ground';
 import type { LightField } from './light';
@@ -33,6 +34,9 @@ const SHAPE: Record<BuildingKind, Shape> = {
   futuristicTech: { top: [-1.75, -1.7, -2.2, -3.1], fires: [[-0.9, -0.2, 1], [0.5, -1.1, 1.1], [1.1, -0.3, 0.9], [-0.2, 0.7, 1], [0.1, -1.7, 0.9]] },
   scoutTower: { top: [-0.75, -0.9, -1.9, -2.6], fires: [[0, -1.6, 0.7], [0.1, -0.6, 0.7], [-0.15, 0.1, 0.7], [0.2, -1.1, 0.6], [-0.2, -1.8, 0.6]] },
   archerTower: { top: [-1.35, -1, -1.9, -2.7], fires: TOWER_FIRES }, cannonTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES },
+  rocketTower: { top: [-1.35, -1, -1.9, -2.3], fires: TOWER_FIRES },
+  airComplex: { top: [-1.75, -1.3, -1.45, -2.25], fires: [[-0.85, -0.55, 1.2], [0.4, -0.75, 1], [1.1, -0.2, 0.9], [-0.3, 0.35, 1], [0.55, 0.5, 0.9]] },
+  shipyard: { top: [-1.75, -1.7, -2.2, -2.25], fires: [[-0.9, -0.5, 1.1], [0.6, -0.4, 1], [1.2, 0.3, 0.9], [-0.3, 0.4, 1], [0.1, -1.1, 0.9]] },
   wall: BLOCK, gate: BLOCK,
 };
 const topOf = (kind: BuildingKind, stage: Stage): number => SHAPE[kind].top[(['site', 'frame', 'almost', 'done'] as const).indexOf(stage)];
@@ -43,13 +47,13 @@ const BUSY: Partial<Record<BuildingKind, { door: Vec; smoke: Vec }>> = {
   fortress: { door: { x: 0, y: 0.65 }, smoke: { x: 0.25, y: -1.65 } },
   castle: { door: { x: 0, y: 0.62 }, smoke: { x: 0.2, y: -1.85 } },
   barracks: { door: { x: -0.94, y: 0.32 }, smoke: { x: 0.56, y: -1.83 } },
-  workshop: { door: { x: -0.88, y: 0.4 }, smoke: { x: 0.3, y: -1.45 } }, blacksmith: { door: { x: 0.55, y: 0.25 }, smoke: { x: 0.64, y: -1.6 } },
+  workshop: { door: { x: -0.88, y: 0.4 }, smoke: { x: 0.3, y: -1.45 } }, airComplex: { door: { x: -0.9, y: 0.45 }, smoke: { x: -0.85, y: -1.15 } }, blacksmith: { door: { x: 0.55, y: 0.25 }, smoke: { x: 0.64, y: -1.6 } },
 };
 /** Kohta, josta torni tai linna ampuu oikealle: jousi aukossa, tykin suu tai linnan kulmatorni. */
-const MUZZLE: Partial<Record<BuildingKind, Vec>> = { archerTower: { x: 0.45, y: -1.5 }, cannonTower: { x: 0.78, y: -1.62 }, castle: { x: 0.95, y: -1.35 } };
-/** Kehät sijoitettaessa: scout tower näkee kauas, archer tower ampuu 7 ruutua. Muilla torneilla ei ole ampumakehää. */
-const SHOOTS: Partial<Record<BuildingKind, number>> = { archerTower: 7, cannonTower: 7, castle: 8 };
-const LINKS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 'scoutTower', 'archerTower', 'cannonTower']);
+const MUZZLE: Partial<Record<BuildingKind, Vec>> = { archerTower: { x: 0.45, y: -1.5 }, cannonTower: { x: 0.78, y: -1.62 }, rocketTower: { x: 0.5, y: -1.95 }, castle: { x: 0.95, y: -1.35 } };
+/** Kehät sijoitettaessa: scout tower näkee kauas, archer tower ampuu 7 ruutua ja rocket tower 9. Muilla torneilla ei ole ampumakehää. */
+const SHOOTS: Partial<Record<BuildingKind, number>> = { archerTower: 7, cannonTower: 7, rocketTower: 9, castle: 8 };
+const LINKS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 'scoutTower', 'archerTower', 'cannonTower', 'rocketTower']);
 const isBlock = (k: BuildingKind): boolean => k === 'wall' || k === 'gate';
 
 /** Ruudut, joihin muuri liittyy. */
@@ -78,7 +82,7 @@ export function sides(s: Links, b: Plot, mapSize = MAP_SIZE): number {
 
 /** Missä tiedossa rakennus on: oma, liittolaisen, näkyvä vihollinen, vihollisen rakennus kartalla tai lopun totuus. */
 type Mode = 'own' | 'ally' | 'enemy' | 'chart' | 'truth';
-export interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolean; faction: Faction; mask: number; color?: number }
+export interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolean; faction: Faction; mask: number; color?: number; dock?: SeaSide }
 type InView = (x: number, y: number) => boolean;
 
 const DUST_MS = 800, FALL_MS = 1500;
@@ -154,12 +158,13 @@ export class House {
     const prevKind = this.e.b.kind;
     this.e = e;
     const b = e.b, stage = stageOf(b.progress), small = isBlock(b.kind), snowy = winter && stage === 'done';
-    const pictures = `${b.kind}${stage}${e.mask}${e.faction}${snowy ? 'W' : ''}`;
+    const pictures = `${b.kind}${stage}${e.mask}${e.faction}${snowy ? 'W' : ''}${e.dock ?? ''}`;
     if (pictures !== this.pictures) {
       if (this.stage && (this.stage !== stage || prevKind !== b.kind)) this.stageBorn = now; // ensimmäisellä kerralla ei tupruta
       this.stage = stage; this.pictures = pictures;
-      dress(this.body, this.art, buildingArt(b.kind, stage, 'colour', e.enemy, e.faction, e.mask), undefined, snowy);
-      dress(this.ink, this.art, buildingArt(b.kind, stage, 'ink', e.enemy, e.faction, e.mask));
+      dress(this.body, this.art, buildingArt(b.kind, stage, 'colour', e.enemy, e.faction, e.mask, e.dock), undefined, snowy);
+      dress(this.ink, this.art, buildingArt(b.kind, stage, 'ink', e.enemy, e.faction, e.mask, e.dock));
+      if (b.kind === 'shipyard') this.face = e.dock === 'w' ? -1 : 1; // länsi on itä peilattuna
       this.base = this.ink.scale.y;
       this.join(snowy);
     }
@@ -216,7 +221,7 @@ export class House {
     for (const s of this.stubs) s.destroy();
     this.stubs = [];
     const { b, enemy, faction, mask, mode } = this.e;
-    if (isBlock(b.kind)) return;
+    if (isBlock(b.kind) || b.kind === 'shipyard') return;
     const single = b.size === 1; // vartiotorni seisoo muurin päällä
     for (let i = 0; i < (single ? 1 : 4); i++) if (single ? mask : mask & (1 << i)) for (const look of ['ink', 'colour'] as const) {
       if (look === (mode === 'enemy' || mode === 'truth' ? 'ink' : mode === 'chart' ? 'colour' : '')) continue;
@@ -420,7 +425,7 @@ export class BuildingLayer {
     const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, share: number, faction?: Faction, color?: number): void => {
       keep.add(key);
       const links = enemy ? this.links.enemy : this.links.own;
-      const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y, n) : sides(links, b, n), color };
+      const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y, n) : sides(links, b, n), color, dock: b.kind === 'shipyard' ? this.dockOf(b) : undefined };
       let h = this.houses.get(key);
       if (!h) { h = new House(this.art, e); this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
       h.root.visible = inView(h.c.x, h.c.y) && !(mode === 'chart' && share >= 1);
@@ -522,6 +527,22 @@ export class BuildingLayer {
     m.label.position.set(0, labelY); m.label.scale.set(scale);
   }
 
+  /** Ruudun maasto pelaajan tietojen mukaan. Asetetaan tiedostossa renderer.ts. */
+  known: (i: number) => number = () => T.UNKNOWN;
+  private docks = new Map<string, SeaSide | undefined>();
+  /** Telakan sivu: näkymästä, ja kartan merkinnälle tunnetusta maastosta (sivu ei muutu, joten se muistetaan). */
+  private dockOf(b: { x: number; y: number; size: number; dock?: SeaSide }): SeaSide | undefined {
+    if (b.dock) return b.dock;
+    const key = `${b.x},${b.y}`;
+    let d = this.docks.get(key);
+    if (d === undefined) {
+      const s = dockSides(this.known, this.mapSize, b.x, b.y, b.size);
+      d = s.dock ?? s.maybe ?? undefined;
+      if (s.dock) this.docks.set(key, d);
+    }
+    return d;
+  }
+
   /** Sijoitettava rakennus, rakennusveto sekä jonossa olevat haamurakennukset. known antaa ruudun maaston pelaajan tietojen mukaan. */
   place(o: Overlay | null, buildings: readonly BuildingView[], known: (i: number) => number, tilePx: number, now: number): void {
     const p = o?.placing ?? null, queued = o?.queuedBuilds ?? [], g = this.tiles, st = this.ghosts;
@@ -547,8 +568,9 @@ export class BuildingLayer {
           .fill({ color: q.affordable ? 0xfbf1d2 : 0xc8321f, alpha: q.affordable ? 0.14 : 0.22 })
           .stroke({ width: Math.max(1.5, 1.4 * px), color: q.affordable ? 0x3f9a35 : 0xc8321f, alpha: q.affordable ? 0.55 : 0.75 });
         const c = { x: q.x + size / 2, y: q.y + size / 2 };
-        const name = buildingArt(q.kind, 'done', 'colour', false, this.faction, isBlock(q.kind) && joined ? maskAt(joined, q.x, q.y, n) : 0);
-        st.put(name, c.x, c.y, 1, q.affordable ? 0.56 : 0.6, 0, q.affordable ? 0xffffff : 0xff6b5b);
+        const dock = q.kind === 'shipyard' ? this.dockOf({ x: q.x, y: q.y, size }) : undefined;
+        const name = buildingArt(q.kind, 'done', 'colour', false, this.faction, isBlock(q.kind) && joined ? maskAt(joined, q.x, q.y, n) : 0, dock);
+        st.put(name, c.x, c.y, 1, q.affordable ? 0.56 : 0.6, 0, q.affordable ? 0xffffff : 0xff6b5b, 'normal', dock === 'w');
       }
     }
     if (p) {
@@ -569,13 +591,41 @@ export class BuildingLayer {
             .stroke({ width: Math.max(1.6, 1.5 * px), color: red ? 0x8e1a0e : 0x1f5f20, alpha: 0.85 });
         }
         const c = { x: at.x + size / 2, y: at.y + size / 2 };
-        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, isBlock(p.kind) && joined ? maskAt(joined, at.x, at.y, n) : 0);
+        const dock = p.kind === 'shipyard' && !bad.includes(true) ? this.dockPreview(at, size, known, ok, px) : undefined;
+        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, isBlock(p.kind) && joined ? maskAt(joined, at.x, at.y, n) : 0, dock);
         const tint = ok ? (affordable === false ? 0xff6b5b : 0xe4ffd8) : unknown ? 0xffc9ae : 0xff9f8c;
-        st.put(name, c.x, c.y, 1, (unknown ? 0.6 : 0.68) + 0.06 * Math.sin(now / 260), 0, tint);
+        st.put(name, c.x, c.y, 1, (unknown ? 0.6 : 0.68) + 0.06 * Math.sin(now / 260), 0, tint, 'normal', dock === 'w');
         if (unknown) st.put('badge.question', c.x, c.y, Math.max(size > 1 ? 0.9 : 0.6, 26 * px / U) / 0.55);
       }
     }
     st.end();
+  }
+
+  /** Telakan esikatselu: merenpuoleinen sivu sinisenä nuolen kera; jos sitä ei ole, sivujen maaruudut punaisina. Palauttaa kuvan suunnan. */
+  private dockPreview(at: Vec, size: number, known: (i: number) => number, ok: boolean, px: number): SeaSide | undefined {
+    const g = this.tiles, n = this.mapSize, d = dockSides(known, n, at.x, at.y, size), side = d.dock ?? d.maybe;
+    const strip = (s: SeaSide, color: number, alpha: number): void => {
+      for (const t of sideTiles(s, at.x, at.y, size)) {
+        if (t.x < 0 || t.y < 0 || t.x >= n || t.y >= n) continue;
+        g.roundRect(t.x * U + 3, t.y * U + 3, U - 6, U - 6, 5).fill({ color, alpha }).stroke({ width: Math.max(1.4, 1.3 * px), color, alpha: Math.min(1, alpha * 2.2) });
+      }
+    };
+    if (side) {
+      strip(side, d.dock ? 0x2f7fc0 : 0xd8b25a, 0.5);
+      // Nuoli rakennuksen keskeltä merelle: laivat lähtevät tästä
+      const v = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] }[side], cx = (at.x + size / 2) * U, cy = (at.y + size / 2) * U;
+      const tip = { x: cx + v[0] * (size / 2 + 2.3) * U, y: cy + v[1] * (size / 2 + 2.3) * U }, back = { x: cx + v[0] * (size / 2 + 1.35) * U, y: cy + v[1] * (size / 2 + 1.35) * U };
+      const w = 0.42 * U, k = { x: -v[1], y: v[0] };
+      g.poly([tip.x, tip.y, back.x + k.x * w, back.y + k.y * w, back.x - k.x * w, back.y - k.y * w]).fill({ color: ok ? 0x2f7fc0 : 0xd8b25a, alpha: 0.85 }).stroke({ width: Math.max(1.5, 1.4 * px), color: 0x14324e, alpha: 0.9 });
+      return side;
+    }
+    // Ei merenpuoleista sivua: näytetään, mitkä sivujen ruudut ovat maata
+    for (const s of ['n', 'e', 's', 'w'] as const) for (const t of sideTiles(s, at.x, at.y, size)) {
+      if (t.x < 0 || t.y < 0 || t.x >= n || t.y >= n) continue;
+      const c = known(t.y * n + t.x), sea = c === T.WATER || c === T.ICE;
+      g.roundRect(t.x * U + 4, t.y * U + 4, U - 8, U - 8, 5).fill({ color: sea ? 0x2f7fc0 : 0xc8321f, alpha: sea ? 0.3 : 0.18 });
+    }
+    return undefined;
   }
 
   /** Näkö- ja ampumakehä sijoitettavalle ja valitulle tornille. */

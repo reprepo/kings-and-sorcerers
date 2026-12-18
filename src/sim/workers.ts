@@ -2,11 +2,11 @@
 import { advanceAreaGold, advanceAreaWood, continueAreaWork } from './area';
 import { addBuilding, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
 import { buildingLight, unitSight } from './climate';
-import { BUILDINGS, isMain } from './data';
+import { BUILDINGS, isMain, isShip } from './data';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, lineClear, walkable } from './path';
-import { T, TPS, idx, type PlayerId, type Team, type Vec } from './types';
+import { T, TPS, idx, type PlayerId, type Team, type UnitKind, type Vec } from './types';
 import { TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
 import { dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
@@ -14,6 +14,8 @@ import { dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, 
 export const LOAD = 10;                  // kuorman koko
 export const TREE_WOOD = 200;
 export const UNIT_REPAIR_REACH = 1.8;    // koneen korjausetäisyys ruutuina
+export const SHIP_REPAIR_REACH = 2.8;    // laiva korjataan rannasta käsin, joten se on kauempana
+const repairReach = (k: UnitKind): number => (isShip(k) ? SHIP_REPAIR_REACH : UNIT_REPAIR_REACH);
 const WORK_TICKS = { gold: 4 * TPS, wood: 4 * TPS };
 const REST_TICKS = 2 * TPS;              // tauko, kun mihinkään ei pääse
 const MAX_MISSES = 6;
@@ -323,7 +325,7 @@ function nextTile(w: World, u: Unit, kind: Building['kind'], tiles: Vec[]): Site
     const site = w.buildings.find((b) => b.owner === u.owner && b.kind === kind && b.x === x && b.y === y);
     if (site) {
       if (site.done) continue;
-    } else if (canPlaceOn(u.nav, kind, { x, y }) !== 'ok') continue; // valmis tai varattu paikka ohitetaan
+    } else if (canPlaceOn(u.nav, kind, { x, y }, w.mapKind) !== 'ok') continue; // valmis tai varattu paikka ohitetaan
     const next: Site = { id: site?.id ?? 0, kind, x, y };
     if (!taken) return next;
     if (!taken.has(idx(x, y, N))) return next;
@@ -358,7 +360,8 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     if (!target || target.team !== u.team || !isMachineDamaged(w, target)) { moveOn(w, u); return; }
     if (w.tick < u.restUntil) return;
     const d = dist(u, target);
-    if (d > UNIT_REPAIR_REACH) {
+    const reach = repairReach(target.kind);
+    if (d > reach) {
       if (d <= 5 && lineClear(u.nav, u, target)) {
         if (u.goal) halt(u);
         steer(w, u, target);
@@ -366,7 +369,7 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
         if (!u.goal || dist(u.goal, target) > 1.5) plan(w, u, vec(target));
         if (follow(w, u)) {
           halt(u);
-          if (dist(u, target) > UNIT_REPAIR_REACH) failMachine(w, u, target, 'unreachable');
+          if (dist(u, target) > reach) failMachine(w, u, target, 'unreachable');
         }
       }
       return;
@@ -423,7 +426,7 @@ function moveOn(w: World, u: Unit): void {
 
 function begin(w: World, u: Unit, r: Rect): void {
   const s = u.build!, cost = BUILDINGS[s.kind].cost, p = w.players[u.owner];
-  if (canPlaceOn(w.ground[u.team], s.kind, r) !== 'ok') { fail(w, u, 'occupied', r); return; }
+  if (canPlaceOn(w.ground[u.team], s.kind, r, w.mapKind) !== 'ok') { fail(w, u, 'occupied', r); return; }
   if (missingFor(w, u.owner, s.kind)) { fail(w, u, 'requires', r); return; }
   if (p.gold < cost.gold) { fail(w, u, 'gold', r); return; }
   if (p.wood < cost.wood) { fail(w, u, 'wood', r); return; }

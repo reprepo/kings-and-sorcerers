@@ -6,10 +6,14 @@ import { halt } from './movement';
 import { slotsAround, walkable } from './path';
 import { centreOf, nearestDrop, rectDist, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, T, idx, inMap, type Vec } from './types';
-import { STATS, canAttackGround, isArmed } from './units';
+import { STATS, canAttackGround, hitsBuildings, isArmed } from './units';
+import { isShip } from './data';
 import { canAim, noticeable } from './weapons';
 import { beginBuild, buildSpot, canAssignMine, gatherSpot, mineWorkers } from './workers';
 import { dist, hostile, spared, tileOf, vec, type AreaState, type Building, type Step, type Unit, type World } from './world';
+
+/** Laiva hakee alueelta paikkansa vedestä, muut maalta. */
+const slotWay = (u: Unit): 'walk' | 'sail' => (isShip(u.kind) ? 'sail' : 'walk');
 
 export const AREA_MIN_RADIUS = 1;
 export const AREA_MAX_RADIUS = 48;
@@ -36,7 +40,7 @@ function makeSweepPoints(w: World, u: Unit, center: Vec, radius: number): Vec[] 
   });
   const snap = (p: Vec): Vec => {
     const c = clamp(p);
-    return slotsAround(u.nav, c, 1, u)[0] ?? c;
+    return slotsAround(u.nav, c, 1, u, false, slotWay(u))[0] ?? c;
   };
   if (radius <= 4.5) return [snap(center)];
   const count = radius > 11 ? 6 : 4;
@@ -279,7 +283,7 @@ function startCombatSweep(u: Unit, step: Step, area: AreaState, onsite: boolean)
 }
 
 function walkToArea(u: Unit, step: Step, area: AreaState, kind: 'move' | 'attack'): boolean {
-  const dest = slotsAround(u.nav, area.center, 1, u)[0] ?? vec(area.center);
+  const dest = slotsAround(u.nav, area.center, 1, u, false, slotWay(u))[0] ?? vec(area.center);
   u.active = {
     seq: step.seq, kind, points: [vec(dest)], leg: 0, strength: step.strength,
     center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: 0,
@@ -416,7 +420,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
       if (score < bestScore) { bestScore = score; bestFoe = t; }
     }
     if (bestFoe) {
-      const dest = slotsAround(u.nav, bestFoe, 1, u)[0] ?? vec(bestFoe);
+      const dest = slotsAround(u.nav, bestFoe, 1, u, false, slotWay(u))[0] ?? vec(bestFoe);
       u.active = {
         seq: step.seq, kind: area.kind === 'attack' ? 'attack' : 'move', points: [vec(dest)], leg: 0, strength: step.strength,
         center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: true, arrivedAt: 0, targetId: bestFoe.id,
@@ -426,7 +430,8 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
     }
 
     // 2. Hyökkäysalueella tarkistetaan myös näkyvät tai kartalta tunnetut vihollisen rakennukset ympyrän sisältä.
-    if (area.kind === 'attack') {
+    // Laivoista vain taistelulaiva lyö rakennuksia.
+    if (area.kind === 'attack' && (!isShip(u.kind) || hitsBuildings(weapon))) {
       let bestBld: Building | null = null, bestBScore = Infinity;
       const sight = unitSight(w, u.kind);
       for (const b of w.buildings) {
@@ -444,7 +449,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
       }
       if (bestBld) {
         const c = centreOf(bestBld);
-        const dest = slotsAround(u.nav, c, 1, u)[0] ?? c;
+        const dest = slotsAround(u.nav, c, 1, u, false, slotWay(u))[0] ?? c;
         u.active = {
           seq: step.seq, kind: 'attack', points: [vec(dest)], leg: 0, strength: step.strength,
           center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: true, arrivedAt: 0, targetId: bestBld.id,

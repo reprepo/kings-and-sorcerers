@@ -1,7 +1,9 @@
 // Rakennusten ja työpaikkojen sijainnit: etäisyydet, vierusruudut ja koti.
-import { isMain } from './data';
+import { isMain, isShip } from './data';
 import { slotsAround, walkable } from './path';
-import { BASE_RADIUS, MAP_SIZE, idx, inMap, passable, type PlayerId, type Vec } from './types';
+import { occupiedIce } from './naval';
+import { isSea } from './regions';
+import { BASE_RADIUS, MAP_SIZE, T, idx, inMap, passable, type PlayerId, type SeaSide, type UnitKind, type Vec } from './types';
 import { cloaked, dist, vec, type Building, type Gather, type RouteLeg, type Step, type Unit, type World } from './world';
 
 /** Neliö ruutuina: rakennus, kaivos (size 2) tai puu (size 1). */
@@ -85,6 +87,31 @@ export function ringSpot(w: World, u: Unit, r: Rect, extra?: (p: Vec) => number)
   return spots[Math.min(u.misses, spots.length - 1)].p;
 }
 
+/**
+ * Vesiruutu, josta laiva yltää neliöön kantamallaan (taistelulaiva rantaa vastaan). Laivan kartan mukaan, lähin ensin;
+ * muiden jo valitsemat paikat tuntuvat kauemmilta. null, jos sopivaa vettä ei ole.
+ */
+export function seaSpot(w: World, u: Unit, r: Rect, range: number): Vec | null {
+  const N = w.mapSize, reach = range - 0.5;
+  const x0 = Math.max(0, Math.floor(r.x - reach)), x1 = Math.min(N - 1, Math.floor(r.x + r.size + reach));
+  const y0 = Math.max(0, Math.floor(r.y - reach)), y1 = Math.min(N - 1, Math.floor(r.y + r.size + reach));
+  const spots: { p: Vec; cost: number }[] = [];
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const c = u.nav[idx(x, y, N)];
+      if (c !== T.WATER && c !== T.ICE) continue;
+      const p = { x: x + 0.5, y: y + 0.5 };
+      if (rectDist(p, r) > reach) continue;
+      let cost = dist(u, p);
+      for (const o of w.units) if (o.id !== u.id && o.spot && Math.abs(o.spot.x - p.x) + Math.abs(o.spot.y - p.y) < 1.5) cost += CROWD;
+      spots.push({ p, cost });
+    }
+  }
+  if (spots.length === 0) return null;
+  spots.sort((a, b) => a.cost - b.cost || a.p.y - b.p.y || a.p.x - b.p.x);
+  return spots[Math.min(u.misses, spots.length - 1)].p;
+}
+
 // ---- Koti ----
 
 /** Minne joukko kävelee käskyn jälkeen: lähimmälle päärakennukselle tai sinne, missä kuningas oli. */
@@ -94,6 +121,7 @@ export function homePoint(w: World, owner: PlayerId, at: Vec, from: Vec): Vec {
 }
 
 export function homeSpot(w: World, u: Unit, from: Vec): Vec {
+  if (isShip(u.kind)) return shipHome(w, u, from);
   const main = nearestMain(w, u.master, u);
   const spots = main
     ? slotsAround(w.ground[u.team], centreOf(main), 90).filter((s) => { const d = dist(s, centreOf(main)); return d >= HOME_NEAR && d <= HOME_FAR; })
@@ -102,9 +130,42 @@ export function homeSpot(w: World, u: Unit, from: Vec): Vec {
 }
 
 export const isHome = (w: World, u: Unit, from: Vec): boolean => {
+  if (isShip(u.kind)) { const yard = nearestYard(w, u.master, u); return yard ? dist(u, centreOf(yard)) <= SHIP_HOME_FAR + 0.5 : dist(u, from) <= 3; }
   const main = nearestMain(w, u.master, u);
   return main ? dist(u, centreOf(main)) <= HOME_FAR + 0.5 : dist(u, from) <= 3;
 };
+
+// ---- Laivojen koti: lähin oma valmis telakka ----
+
+const SHIP_HOME_FAR = 7;
+/** Onko joukko oman valmiin telakan luona (sukellusvene luovuttaa piirroksensa vain siellä). */
+export function atYard(w: World, u: Unit): boolean {
+  const yard = nearestYard(w, u.owner, u);
+  return yard !== null && dist(u, centreOf(yard)) <= SHIP_HOME_FAR + 0.5;
+}
+/** Pelaajan lähin valmis telakka. */
+export const nearestYard = (w: World, owner: PlayerId, at: Vec): Building | null =>
+  nearestBuilding(w, at, (b) => b.owner === owner && b.kind === 'shipyard' && b.done);
+
+function shipHome(w: World, u: Unit, from: Vec): Vec {
+  const yard = nearestYard(w, u.master, u);
+  const ground = w.ground[u.team];
+  const spots = yard
+    ? slotsAround(ground, dockFront(yard, 3), 24, undefined, false, 'sail').filter((s) => dist(s, centreOf(yard)) <= SHIP_HOME_FAR)
+    : slotsAround(u.nav, from, 8, undefined, false, 'sail');
+  return spots.length > 0 ? spots[u.id % spots.length] : vec(from);
+}
+
+/** Piste telakan merenpuoleisen sivun edessä gap ruudun päässä keskeltä. */
+export function dockFront(b: { x: number; y: number; size: number; dock?: SeaSide }, gap: number): Vec {
+  const h = b.size / 2;
+  switch (b.dock) {
+    case 'n': return { x: b.x + h, y: b.y - gap + 0.5 };
+    case 'e': return { x: b.x + b.size + gap - 0.5, y: b.y + h };
+    case 'w': return { x: b.x - gap + 0.5, y: b.y + h };
+    default: return { x: b.x + h, y: b.y + b.size + gap - 0.5 };
+  }
+}
 
 /** Matkat, joiden varrella yksikkö on tästä eteenpäin. Näistä lähetti etsii sitä. */
 export function aheadOf(w: World, u: Unit): RouteLeg[] {
@@ -130,9 +191,10 @@ export function workRound(w: World, owner: PlayerId, g: Gather, at: Vec): Vec[] 
   return drop ? [target, centreOf(drop)] : [target];
 }
 
-/** Vapaa paikka rakennuksen vieressä uudelle joukolle. */
-export function exitSpot(w: World, r: Building): Vec {
+/** Vapaa paikka rakennuksen vieressä uudelle joukolle. Laiva lähtee telakan merenpuoleiselta sivulta veteen. */
+export function exitSpot(w: World, r: Building, kind?: UnitKind): Vec {
   const N = w.mapSize;
+  if (kind && isShip(kind)) return shipExit(w, r);
   const front = { x: r.x + r.size / 2, y: r.y + r.size + 0.5 }, ground = w.ground[r.team];
   for (let gap = 1; gap <= 8; gap++) {
     const spots = ringOf(r, gap, N)
@@ -143,4 +205,22 @@ export function exitSpot(w: World, r: Building): Vec {
     if (spots.length > 0) return spots[0];
   }
   return slotsAround(ground, front, 1)[0];
+}
+
+/** Vapaa vesiruutu telakan merenpuoleisen sivun edessä. Jos sivu on jäässä tai täynnä, lähin vapaa vesi tai jää. */
+function shipExit(w: World, r: Building): Vec {
+  const N = w.mapSize, ground = w.ground[r.team];
+  // Vihollisen sukelluksissa oleva sukellusvene ei saa paljastua siitä, ettei uusi laiva mahdu sen kohdalle.
+  // Uusi laiva ei synny jäälle, jolla seisoo joukko: se rikkoisi jään ja hukuttaisi joukon (laiva väistää, naval.ts).
+  const free = (p: Vec): boolean => !occupiedIce(w, r, idx(Math.floor(p.x), Math.floor(p.y), N))
+    && !w.units.some((u) => isShip(u.kind) && !u.dead && (u.team === r.team || !u.dived) && Math.abs(u.x - p.x) < 1.4 && Math.abs(u.y - p.y) < 1.4);
+  for (let gap = 1; gap <= 4; gap++) {
+    const front = dockFront(r, gap);
+    for (const p of slotsAround(ground, front, 12, undefined, false, 'sail')) {
+      if (dist(p, front) > r.size + 1) break;
+      const t = idx(Math.floor(p.x), Math.floor(p.y), N);
+      if (isSea(ground[t]) && ground[t] !== T.BUILDING && free(p)) return p;
+    }
+  }
+  return slotsAround(ground, dockFront(r, 1), 1, undefined, false, 'sail')[0] ?? dockFront(r, 1);
 }

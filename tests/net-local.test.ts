@@ -14,7 +14,7 @@ const duel = (seed: string) => createMatch({ seed, players: [{ faction: 'brute',
 describe('paikalliset kyselyt', () => {
   it('canPlace, missingFor, canTrain ja planRoute vastaavat samaa kuin simi koko ottelun ajan', () => {
     const m = duel('paikallinen'), answers = new Set<string>();
-    const kinds = Object.keys(BUILDINGS) as BuildingKind[], products = [...Object.keys(TRAINING), ...Object.keys(UPGRADES), 'cannonTower', 'fortress', 'castle'] as ProductKind[];
+    const kinds = Object.keys(BUILDINGS) as BuildingKind[], products = [...Object.keys(TRAINING), ...Object.keys(UPGRADES), 'cannonTower', 'rocketTower', 'fortress', 'castle'] as ProductKind[];
     let seed = 3;
     const rnd = (n: number): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
     let routes = 0;

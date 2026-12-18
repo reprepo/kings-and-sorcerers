@@ -6,7 +6,7 @@ import { bar, courses, earth, skull, stake, teamTone, tone, tusk, type Stage, ty
 import { E, N, S, W } from './towers';
 
 /** Karkea lohkarekivitornin runko, joka levenee alas. */
-function bruteShaft(p: Pen, st: Style, x: number, y: number, half: number, base: number, h: number, rough: boolean): void {
+export function bruteShaft(p: Pen, st: Style, x: number, y: number, half: number, base: number, h: number, rough: boolean): void {
   const { look } = st, ink = look === 'ink', { stone, dark } = bruteStone(st);
   const top: Pt[] = rough ? courses(p, x - half, x + half, y - h + 8, 5) : [[x - half, y - h], [x + half, y - h]];
   p.within([[x - base, y - 4], [x - half, y - h * 0.45], ...top, [x + half, y - h * 0.45], [x + base, y - 4], [x + base * 0.6, y + 9], [x, y + 13], [x - base * 0.6, y + 9]], stone, 3.8, () => {

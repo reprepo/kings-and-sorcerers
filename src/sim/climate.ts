@@ -3,7 +3,7 @@
 import {
   BUILDINGS, DAY_CYCLE_TICKS, DAY_TICKS, DAY_TRANSITION_TICKS, FOG_SIGHT_MUL,
   HIDDEN_TRACK_INTERVAL, ICE_PATH_COST, MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL,
-  SEASON_TICKS, SNOW_MARK_TICKS, THAW_WARNING_TICKS, isMachine,
+  SEASON_TICKS, SHIP_ICE_SPEED, SNOW_MARK_TICKS, THAW_WARNING_TICKS, isMachine,
 } from './data';
 import type { Way } from './path';
 import {
@@ -11,7 +11,7 @@ import {
   type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type Season,
   type SnowMark, type SnowMarkKind, type UnitKind, type Weather,
 } from './types';
-import { STATS, flies, speedOf } from './units';
+import { STATS, flies, isShip, offGround, speedOf } from './units';
 import { cloaked, dist, tileOf, type Unit, type World } from './world';
 import type { LogMsg } from '../i18n';
 import { say } from './belief';
@@ -168,8 +168,8 @@ export const unitSight = (w: World, kind: UnitKind): number => STATS[kind].sight
 /** Rakennuksen tehokas valosäde huomioiden yön ja syksyn sumun. */
 export const buildingLight = (w: World, kind: BuildingKind): number => BUILDINGS[kind].light * w.climate.lightMul;
 
-/** Komentajan tehokas käskyalue (vain yö vaikuttaa, ei sumu). */
-export const commandRadius = (w: World, kind: 'commander' | 'minicommander'): number =>
+/** Komentajan tehokas käskyalue (vain yö vaikuttaa, ei sumu). Minikomentajalla ja lippulaivalla on sama alue. */
+export const commandRadius = (w: World, kind: UnitKind): number =>
   (kind === 'commander' ? COMMAND_RADIUS : MINI_RADIUS) * w.climate.commandMul;
 
 /** Onko vakooja yösuojassa (täysin näkymätön vihollisille). */
@@ -196,8 +196,15 @@ export function mudForWay(w: World, way: Way): Uint8Array | null {
 }
 
 /** Yksikön tehokas etenemisnopeus ruutuina askeleessa (huomioi kevään mudan). */
-export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number }): number {
+export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean; iceSlow?: number }): number {
   const base = speedOf(u);
+  if (isShip(u.kind)) {
+    // Jäätä rikkova laiva kulkee puolella nopeudella (naval.ts, Unit.iceSlow). Sukellusvene sukeltaa jään alta täydellä nopeudella.
+    if (u.kind === 'submarine') return base;
+    if ((u.iceSlow ?? 0) > w.tick) return base * SHIP_ICE_SPEED;
+    const N = w.mapSize, tx = Math.floor(u.x), ty = Math.floor(u.y);
+    return inMap(tx, ty, N) && w.ground[0][idx(tx, ty, N)] === T.ICE ? base * SHIP_ICE_SPEED : base;
+  }
   return inMud(w, u) ? base * MUD_SPEED_MUL : base;
 }
 
@@ -240,15 +247,21 @@ function inWhirlpool(w: World, x: number, y: number): boolean {
   return false;
 }
 
-/** Talven alku: jäädyttää kaikki ei-pyörre-vesiruudut ja päivittää tiedon globaalisti. */
+/**
+ * Talven alku: jäädyttää kaikki ei-pyörre-vesiruudut ja päivittää tiedon globaalisti.
+ * Saaristossa jäätyy vain kapea reunus saarten ympärillä (regions.shore, ICE_RIM ruutua). Avomeri pysyy auki, eikä
+ * jää koskaan yhdistä saaria, koska niiden välissä on aina vähintään STRAIT_MIN ruutua vettä.
+ */
 function freezeRivers(w: World): void {
   const c = w.climate;
   const N = w.mapSize;
   const n2 = N * N;
   const base = w.ground[0]!;
+  const rimOnly = w.mapKind === 'archipelago', shore = w.regions.shore;
   let frozeAny = false;
   for (let i = 0; i < n2; i++) {
     if (base[i] !== T.WATER) continue;
+    if (rimOnly && shore[i] === 0) continue;
     const x = i % N, y = (i - x) / N;
     if (inWhirlpool(w, x, y)) continue;
     for (let t = 0; t < w.ground.length; t++) w.ground[t]![i] = T.ICE;
@@ -303,10 +316,10 @@ function meltAllIce(w: World): void {
   if (!meltedAny) return;
   c.terrainChanged = true;
 
-  // Jäälle jääneet maajoukot hukkuvat.
+  // Jäälle jääneet maajoukot hukkuvat. Laivat jäävät veteen, ja Saariston lähetti ja scout jatkavat soutaen.
   const byTile = new Map<number, Unit[]>();
   for (const u of w.units) {
-    if (u.dead || flies(u.kind) || u.burrowed) continue;
+    if (u.dead || offGround(u) || u.burrowed || u.oars) continue;
     const t = tileOf(u, N);
     if (!meltedTiles.has(t)) continue;
     u.hp = 0;
@@ -341,7 +354,7 @@ function meltAllIce(w: World): void {
         if (u.claimed !== u.nav && u.claimed[i] === T.ICE) u.claimed[i] = T.WATER;
       }
     }
-    if (u.goal && !flies(u.kind) && u.path.some((t) => meltedTiles.has(t))) {
+    if (u.goal && !flies(u.kind) && !isShip(u.kind) && !u.oars && u.path.some((t) => meltedTiles.has(t))) {
       u.goal = null;
       u.path = [];
       u.pathI = 0;
@@ -827,7 +840,7 @@ export function stepSnowMarks(w: World): void {
 
   for (let i = 0; i < w.units.length; i++) {
     const u = w.units[i]!;
-    if (u.dead || flies(u.kind) || u.burrowed) continue;
+    if (u.dead || offGround(u) || u.burrowed) continue;
     const dx = u.x - u.px, dy = u.y - u.py;
     if (dx * dx + dy * dy < 0.0004) continue; // ei liikkunut
     const tx = Math.floor(u.x), ty = Math.floor(u.y);
@@ -904,7 +917,7 @@ export function recordFallenSnowMarks(w: World): void {
   const N = w.mapSize, base = w.ground[0]!;
   for (const u of w.fallen) {
     c.trackers.delete(u.id);
-    if (flies(u.kind) || u.burrowed || c.drownedIds.has(u.id)) continue;
+    if (offGround(u) || u.burrowed || c.drownedIds.has(u.id)) continue;
     const tx = Math.floor(u.x), ty = Math.floor(u.y);
     if (!inMap(tx, ty, N)) continue;
     const tile = base[idx(tx, ty, N)];

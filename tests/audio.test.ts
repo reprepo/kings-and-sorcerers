@@ -173,6 +173,51 @@ describe('maailman ääniseuraaja', () => {
     expect(sink.names()).toEqual(['cannon']);
   });
 
+  it('ilmasota: hävittäjän tykit, raketti, kyytiin nousu, purku ja lentävien surina', () => {
+    const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+    const plane = (o: Partial<OwnView> = {}) => ownUnit(5, { kind: 'airTransport', ...o });
+    tracker.update(makeView({ tick: 1, own: [plane({ cargo: [] }), ownUnit(6)] }), CAM);
+    tracker.update(makeView({
+      tick: 2,
+      own: [plane({ cargo: [6] }), ownUnit(6, { aboard: 5 })],
+      hits: [
+        { kind: 'gun', from: { x: 38, y: 40 }, to: { x: 42, y: 40 }, splash: 0 },
+        { kind: 'rocket', from: { x: 36, y: 40 }, to: { x: 43, y: 40 }, splash: 1.8 },
+      ],
+    }), CAM);
+    expect(sink.names()).toEqual(expect.arrayContaining(['gun', 'rocket', 'board']));
+    tracker.update(makeView({ tick: 3, own: [plane({ cargo: [] }), ownUnit(6)] }), CAM);
+    expect(sink.names()).toContain('unload');
+    // Liikkuva lentokone surisee, ei marssi.
+    const hum = new SpySink(), t2 = new WorldAudioTracker(hum);
+    t2.update(makeView({ tick: 0 }), CAM);
+    t2.update(makeView({ tick: 20, own: [ownUnit(7, { kind: 'fighter', x: 40.2, px: 40 })] }), CAM);
+    expect(hum.names()).toContain('airHum');
+    expect(hum.names()).not.toContain('marchStep');
+  });
+
+  it('merellä: vesillelasku, purjehdus, soutu, loiskahdus, uppoaminen ja telakan kello', () => {
+    const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+    const ship = (o: Partial<OwnView> = {}) => ownUnit(5, { kind: 'transportShip', ...o });
+    tracker.update(makeView({ tick: 1, own: [ownUnit(6, { kind: 'scout' })], buildings: [building(9, { kind: 'shipyard', size: 3, progress: 0.9 })] }), CAM);
+    tracker.update(makeView({ tick: 2, own: [ship(), ownUnit(6, { kind: 'scout', rowing: true })], buildings: [building(9, { kind: 'shipyard', size: 3, progress: 1 })] }), CAM);
+    expect(sink.names()).toEqual(expect.arrayContaining(['shipLaunch', 'rowing', 'harbourBell']));
+    expect(sink.names()).not.toContain('trainComplete');
+    expect(sink.names()).not.toContain('buildComplete');
+    sink.clear();
+    tracker.update(makeView({ tick: 3, own: [ownUnit(6, { kind: 'scout', rowing: true })] }), CAM);
+    expect(sink.names()).toContain('shipSink');
+    expect(sink.names()).not.toContain('unitDeath');
+    // Liikkuva laiva liplattaa ja soutaja soutaa, kumpikaan ei marssi.
+    const sea = new SpySink(), t2 = new WorldAudioTracker(sea);
+    t2.update(makeView({ tick: 0 }), CAM);
+    t2.update(makeView({ tick: 20, own: [ship({ x: 40.2, px: 40 })] }), CAM);
+    t2.update(makeView({ tick: 40, own: [ship(), ownUnit(8, { kind: 'messenger', rowing: true, x: 40.2, px: 40 })] }), CAM);
+    expect(sea.names()).toEqual(expect.arrayContaining(['shipSail', 'rowing']));
+    expect(sea.names()).not.toContain('marchStep');
+    expect(sea.names()).not.toContain('hoofStep');
+  });
+
   it('laukaisee rakentamisen, koulutuksen, päivitykset, loitsut ja kaivautumisen', () => {
     const sink = new SpySink();
     const tracker = new WorldAudioTracker(sink);

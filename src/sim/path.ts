@@ -1,12 +1,14 @@
-import { MUD_PATH_COST } from './data';
+import { MUD_PATH_COST, ROW_SPEED, SHIP_ICE_SPEED } from './data';
+import type { Regions } from './regions';
 import { MAP_SIZE, T, inMap, mapSizeOf, passable, type Vec } from './types';
 
 export const UNKNOWN_COST = 1.04;
 const BREACH_COST = 25;   // rakennuksen läpi murtautuva kiertää mieluummin näin monta ruutua
 const BODY = 0.3; // puolikas joukon leveydestä
 
-/** Kulkutapa. breach = kävelijä, joka voi murtaa rakennukset tieltään. */
-export type Way = 'walk' | 'dig' | 'fly' | 'breach';
+/** Kulkutapa. breach = kävelijä, joka voi murtaa rakennukset tieltään. sail = laiva (vesi ja jää).
+ *  row = Saariston lähetti ja scout: kävelee maalla ja soutaa vedessä. */
+export type Way = 'walk' | 'dig' | 'fly' | 'breach' | 'sail' | 'row';
 /** Mihin maastoihin kulkutapa uskaltaa. Tuntematon kelpaa aina. Portti on kartalla GATE vain omistajalleen, muille BUILDING. */
 const table = (ok: (t: number) => boolean): Uint8Array => Uint8Array.from({ length: 256 }, (_, t) => (t === T.UNKNOWN || ok(t) ? 1 : 0));
 const walkOk = (t: number): boolean => passable(t) || t === T.GATE;
@@ -15,7 +17,12 @@ export const OPEN: Record<Way, Uint8Array> = {
   dig: table((t) => t !== T.WATER && t !== T.MOUNTAIN && t !== T.ICE), // sillan kohdalla kaivaudutaan siltaa pitkin, jään alla ei voi kaivautua
   fly: table(() => true),
   breach: table((t) => walkOk(t) || t === T.BUILDING),
+  sail: table((t) => t === T.WATER || t === T.ICE),
+  row: table((t) => walkOk(t) || t === T.WATER),
 };
+/** Reittihaun kustannuskerroin laivan jäälle (puolet hitaampi) ja soutajan vedelle (soutaminen on kävelyä hitaampaa). */
+export const SAIL_ICE_COST = 1 / SHIP_ICE_SPEED;
+export const ROW_WATER_COST = 4 / ROW_SPEED; // lähetti ja scout kävelevät noin 4 ruutua sekunnissa
 export const openTo = (way: Way, t: number): boolean => OPEN[way][t] === 1;
 
 /** Voiko joukko uskoa pääsevänsä ruutuun: kuljettava tai tuntematon. */
@@ -102,15 +109,40 @@ function nearestWalkable(nav: Uint8Array, x: number, y: number, sx: number, sy: 
   return best;
 }
 
+/** Oikean maaston alue, jolla ruutu on kulkutavan kannalta: kävelijälle saari (myös sen jääreunus), laivalle merialue. 0 = ei tiedetä. */
+function regionOf(r: Regions, way: Way, t: number): number {
+  return way === 'sail' ? r.sea[t] : way === 'walk' || way === 'dig' || way === 'breach' ? r.shore[t] : 0;
+}
+
+/**
+ * Mahdoton matka hylätään ilman hakua: jos maali on oikeasti toisella saarella (kävelijä) tai toisella merialueella (laiva),
+ * haku tähtää sen sijaan omalla alueella olevaan kuljettavaan ruutuun, joka on lähinnä maalia suoralla linjalla lähdöstä maaliin.
+ * Vain silloin, kun pelaajan kartta ja totuus ovat samaa mieltä maasta ja vedestä: väärennetty saari tai salmi johtaa yhä harhaan.
+ */
+function sameRegionGoal(nav: Uint8Array, r: Regions, way: Way, start: number, goal: number, N: number): number {
+  const own = regionOf(r, way, start), there = regionOf(r, way, goal);
+  if (own === 0 || there === 0 || own === there) return goal;
+  const open = OPEN[way];
+  const sx = start % N + 0.5, sy = Math.floor(start / N) + 0.5, gx = goal % N + 0.5, gy = Math.floor(goal / N) + 0.5;
+  const steps = Math.ceil(Math.max(Math.abs(gx - sx), Math.abs(gy - sy)) * 2);
+  let best = start;
+  for (let k = 1; k <= steps; k++) {
+    const q = k / steps, x = Math.floor(sx + (gx - sx) * q), y = Math.floor(sy + (gy - sy) * q), t = y * N + x;
+    if (regionOf(r, way, t) === own && open[nav[t]] === 1) best = t;
+  }
+  return best;
+}
+
 /**
  * Reitti sen kartan mukaan, jonka joukko uskoo todeksi. Palauttaa ruudut ilman lähtöruutua.
  * Jos maaliin ei pääse, reitti vie saavutettavaan ruutuun, joka on lähinnä maalia.
  * iceCost = jään kustannuskerroin (talvella 1, sulamisvaroituksen aikana suurempi, jotta sulava jää kierretään).
+ * regions = Saariston saaret ja merialueet: mahdoton matka toiselle saarelle tai merelle hylätään heti (sameRegionGoal).
  */
-export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null, iceCost = 1): number[] {
+export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null, iceCost = 1, regions: Regions | null = null): number[] {
   const N = mapSizeOf(nav), N2 = N * N;
   const open = OPEN[way];
-  const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig';
+  const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig' && way !== 'sail';
   searched = 0;
   const sx = clampTile(from.x, N), sy = clampTile(from.y, N);
   const wantX = clampTile(to.x, N), wantY = clampTile(to.y, N);
@@ -120,6 +152,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
 
   // Haku tähtää suoraan lähimpään kuljettavaan ruutuun, jotta koko karttaa ei tarvitse käydä läpi.
   let goal = nearestWalkable(nav, wantX, wantY, sx, sy, way, N);
+  if (goal >= 0 && regions && regions.size === N) goal = sameRegionGoal(nav, regions, way, start, goal, N);
   const away = (x: number, y: number): number => (x - wantX) * (x - wantX) + (y - wantY) * (y - wantY);
   if (goal < 0 || away(sx, sy) <= away(goal % N, Math.floor(goal / N))) goal = start;
   if (goal === start) return [];
@@ -153,7 +186,8 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
-      const baseMult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST : kind === T.ICE ? iceCost : 1;
+      const baseMult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST
+        : kind === T.ICE ? (way === 'sail' ? SAIL_ICE_COST : iceCost) : kind === T.WATER && way === 'row' ? ROW_WATER_COST : 1;
       const mult = hasMud && kind !== T.UNKNOWN && mud[next] !== 0 ? baseMult * MUD_PATH_COST : baseMult;
       const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * mult;
       const known = mark[next] === round;
@@ -260,12 +294,15 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', av
 /**
  * Paikat ryhmälle: ruutujen keskipisteitä lähimmästä alkaen, kaikki kulkuyhteydessä keskikohtaan.
  * Jos yhtenäinen alue loppuu kesken, samat paikat toistuvat. avoidIce = sulava jää jää vapaaksi, ellei sitä pyydetä.
+ * way = 'sail' antaa paikat vedestä ja jäästä laivoille, 'row' maalta tai vedestä soutajille, muuten maalta.
  */
-export function slotsAround(nav: Uint8Array, center: Vec, count: number, from?: Vec, avoidIce = false): Vec[] {
+export function slotsAround(nav: Uint8Array, center: Vec, count: number, from?: Vec, avoidIce = false, way: 'walk' | 'sail' | 'row' = 'walk'): Vec[] {
   const N = mapSizeOf(nav);
+  const open = OPEN[way];
+  if (way === 'sail') avoidIce = false; // laiva ei huku sulavassa jäässä
   const cx = clampTile(center.x, N), cy = clampTile(center.y, N);
   const sx = from ? clampTile(from.x, N) : cx, sy = from ? clampTile(from.y, N) : cy;
-  const first = nearestWalkable(nav, cx, cy, sx, sy, 'walk', N);
+  const first = nearestWalkable(nav, cx, cy, sx, sy, way, N);
   const slots: Vec[] = [];
   if (count <= 0) return slots;
   if (first < 0) return Array.from({ length: count }, () => ({ x: cx + 0.5, y: cy + 0.5 }));
@@ -287,7 +324,7 @@ export function slotsAround(nav: Uint8Array, center: Vec, count: number, from?: 
     if ((cell !== T.GATE && (iceOk || cell !== T.ICE)) || slots.length === 0) slots.push({ x: x + 0.5, y: y + 0.5 }); // portti ja sulava jää jäävät vapaiksi, ellei niitä pyydetä
     for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
       const i = ny * N + nx;
-      if (!inMap(nx, ny, N) || OPEN.walk[nav[i]] !== 1 || seen.has(i)) continue;
+      if (!inMap(nx, ny, N) || open[nav[i]] !== 1 || seen.has(i)) continue;
       if (!iceOk && nav[i] === T.ICE) continue;
       seen.add(i);
       frontier.push(i);

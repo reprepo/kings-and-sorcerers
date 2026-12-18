@@ -1,12 +1,14 @@
 // Totuus: mitä pelissä oikeasti on ja tapahtuu. Pelaaja näkee siitä vain sen, minkä belief.ts päästää läpi.
 import { Rng } from './rng';
-import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, FACTIONS, MANA, MINE_GOLD, MINE_SIZE, MINE_WORKERS, type Cost } from './data';
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, FACTIONS, MANA, MINE_GOLD, MINE_SIZE, MINE_WORKERS, canRow, type Cost } from './data';
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Strength, type Team,
-  type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
+  type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
 } from './types';
+import { computeRegions, type Regions } from './regions';
+import type { IslandSpec } from './archipelago';
 import type { Belief } from './belief';
 import { createClimate, type ClimateOptions, type ClimateState } from './climate';
 import type { Trip } from './routes';
@@ -93,7 +95,7 @@ export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dod
 /** Rakennus tai työmaa. Työmaa peittää ruutunsa heti alusta. team on aina omistajan puoli. */
 export interface Building {
   readonly id: number; owner: PlayerId; team: Team;
-  kind: BuildingKind; // vaihtuu vain, kun archer towerista tulee cannon tower
+  kind: BuildingKind; // vaihtuu vain päivityksessä (archer towerista cannon tai rocket tower, päärakennuksen tasot)
   readonly x: number; readonly y: number; readonly size: number; // vasen yläruutu
   hp: number; maxHp: number;
   progress: number;  // 0..1
@@ -107,6 +109,7 @@ export interface Building {
   rally?: RallyPoint | null;
   cool: number; target: number; // torni
   attacker: number; attackedAt: number;
+  readonly dock?: SeaSide; // telakan merta vasten oleva sivu: laivat lähtevät siltä
 }
 /** Jonon kohta. left ja total askelina, cost on maksettu hinta, josta jäljellä oleva osuus palautetaan peruttaessa.
  *  unpaid = aloittamaton jonon kohta, joka maksetaan vasta jonon kärjessä. Sille ei varata ruokaa eikä palauteta mitään. */
@@ -140,6 +143,7 @@ export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: Rou
 export interface Report {
   unitId: number; kind: UnitKind; x: number; y: number; hp: number;
   before: UnitState; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; repeat: boolean; burrowed: boolean;
+  aboard: number; cargo: number[];
   job: Job | null; carrying: Gather['kind'] | null;
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
@@ -256,6 +260,18 @@ export interface Unit {
   safe: boolean;           // palaava scout, jota vihollinen ei huomaa ennen kuin piirros on perillä
   sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai viestinviejää ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
+
+  // Merellä
+  readonly oars: boolean;  // Saariston lähetti tai scout: soutaa vedessä omalla veneellään (kulkutapa 'row')
+  rowing: boolean;         // soutaa juuri nyt vedessä (kerros 'sea'); päivittyy liikkeen jälkeen
+  dived: boolean;          // sukellusvene yli SUB_SHORE ruudun päässä maasta (kerros 'deep'); päivittyy liikkeen jälkeen (naval.ts)
+  iceSlow: number;         // laiva rikkoo jäätä: kulkee puolella nopeudella tähän askeleeseen asti (naval.ts)
+  iceDodge: number;        // laiva kiertää jäällä seisovaa joukkoa tähän askeleeseen asti: ei oikaise reitillä (movement.ts)
+  icePlow: number;         // jääruutu, jolla seisovan joukon läpi laiva on päättänyt mennä, koska kiertotietä ei ole. -1 = ei mikään
+
+  // Kuljetus (transport.ts)
+  aboard: number;          // kuljetus, jonka kyydissä yksikkö on, 0 = ei kyydissä
+  cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
@@ -272,7 +288,7 @@ export interface Shot {
 /** Tapahtuma, joka kuuluu omistajalle. Belief päättää, kuuleeko hän tai joku muu siitä. */
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
-    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull';
+    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore';
   owner: PlayerId;
   what: BuildingKind | null;
   research?: UpgradeKind;
@@ -307,6 +323,11 @@ export type Hit = HitView & { seenBy?: boolean[] };
 
 export interface World {
   readonly mapSize: number;
+  readonly mapKind: MapKind;
+  /** Saaret ja merialueet oikeasta maastosta ottelun alussa. Maan ja veden raja ei muutu, joten numerointi pysyy oikeana (regions.ts). */
+  readonly regions: Regions;
+  /** Saariston saaret siinä järjestyksessä kuin kartta ne loi (archipelago.ts). Classicissa tyhjä. */
+  readonly islands: readonly IslandSpec[];
   readonly ffa: boolean;
   tick: number;
   rng: Rng;
@@ -333,10 +354,14 @@ export interface World {
 
 const ID_BLOCK = 1_000_000;
 
+/** Karttatyyppi ja Saariston saaret maailmaa luotaessa. Oletus on Classic ilman saaria. */
+export interface MapInfo { mapKind?: MapKind; islands?: readonly IslandSpec[] }
+
 /** Kuninkaat lisää kutsuja. */
 export function createWorld(
   terrain: Uint8Array, setups: PlayerSetup[], mines: readonly MineSpec[], rng: Rng,
   whirlpools: Whirlpool[] = [], ffa = false, climate: boolean | ClimateOptions = true, dayNight = true,
+  info: MapInfo = {},
 ): World {
   // Yhteisestä numeroinnista toinen paikka voisi päätellä, montako joukkoa muut ovat tehneet. Siksi usealla paikalla on omat numerot.
   const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
@@ -351,6 +376,9 @@ export function createWorld(
   const ground = Array.from({ length: teamCount }, (_, i) => (i === 0 ? terrain : terrain.slice()));
   return {
     mapSize: N,
+    mapKind: info.mapKind ?? 'classic',
+    regions: computeRegions(terrain),
+    islands: info.islands ?? [],
     ffa: ffa || new Set(setups.map((p) => p.team)).size > 2,
     tick: 0, rng, players, ground, occupied: new Int32Array(N * N),
     mines: mines.map((m) => {
@@ -417,12 +445,16 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     siege: 0, repairOwed: new Map(), gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
     mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
-    safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0,
+    safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0, aboard: 0, cargo: [],
+    oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceDodge: 0, icePlow: -1,
   };
   w.units.push(u);
   w.byId.set(u.id, u);
   return u;
 }
+
+/** Soutaako tämä joukko vedessä tällä karttatyypillä: Saariston lähetti ja scout. Classicissa joet ylitetään silloilla. */
+export const rowsOn = (map: MapKind, kind: UnitKind): boolean => map === 'archipelago' && canRow(kind);
 
 /** Onko yksikkö puolen vihollinen. Hallinnassa olevaa omaa ei epäillä, ennen kuin se on lyönyt. */
 export const hostile = (team: Team, u: Unit): boolean => u.team !== team && (u.thrall === null || u.thrall.struck);

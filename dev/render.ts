@@ -31,7 +31,7 @@ const truth = Uint8Array.from(ROWS.join(''), (c) => '.t^~=hK'.indexOf(c));
 for (let y = 78; y < 81; y++) truth.fill(T.GRASS, y * N + 77, y * N + 80); // oma päärakennus tulee rakennuslistasta
 for (const [x, y] of [[82, 71], [63, 70], [27, 25], [45, 60]]) for (const i of [y * N + x, (y + 1) * N + x]) truth.fill(T.MINE, i, i + 2);
 const eco = ['village', 'stages', 'fire', 'big', ...NEW_SCENES].includes(scene);
-const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, decoy: 3 };
+const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, decoy: 3, fighter: 9, bomber: 8, airTransport: 8, transportShip: 7, fighterShip: 8, antiAirShip: 8, battleship: 8, flagship: 9, fireShip: 6, submarine: 9 };
 const faction = (q.get('faction') ?? 'noble') as Faction;
 
 const view: GameView = {
@@ -40,7 +40,7 @@ const view: GameView = {
   faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute', upgrades: { weapons: 0, armor: 0 }, commandAreas: [], enemyBuildings: [], trails: [],
   resources: { gold: 550, wood: 200, foodUsed: 3, foodCap: 10 }, buildings: [],
   chartVersion: 1, lights: [], liveTerrain: new Uint8Array(N * N).fill(T.UNKNOWN), liveTerrainVersion: 1,
-  own: [], enemies: [], pending: [], routes: [], log: [], hits: [],
+  own: [], enemies: [], pending: [], routes: [], log: [], hits: [], mines: [], allyUnits: [], allyBuildings: [],
 };
 
 // ---- Pelaajan kartta: tunnetut alueet, valesilta ja valejoukot ----
@@ -233,7 +233,7 @@ if (NEW_SCENES.includes(scene)) {
   view.own.length = view.enemies.length = view.routes.length = movers.length = view.buildings.length = 0;
   view.chart.marks.clear(); selected.clear();
   view.own.push(boss);
-  const kit = { view, truth, own, foe, mark, build, movers, boss, nextId: () => id++, q };
+  const kit = { view, truth, own, foe, mark, build, movers, boss, nextId: () => id++, q, selected };
   if (MAGIC_SCENES.includes(scene)) ({ after, hits: extraHits, control } = magicScene(scene, kit));
   else ({ after, hits: extraHits } = newScene(scene, kit));
 }
@@ -250,7 +250,7 @@ function fellTree(): void {
 }
 
 // ---- Lentävät ammukset ---- Näkymien hits-listan räjähtävä laukaus lentää ensin ShotView'na ja osuu vasta perillä, kuten pelissä.
-const flies = (h: HitView): boolean => h.kind === 'cannon' || h.kind === 'stone' || h.kind === 'bomb' || h.kind === 'fireball';
+const flies = (h: HitView & { instant?: true }): boolean => !h.instant && (h.kind === 'cannon' || h.kind === 'stone' || h.kind === 'bomb' || h.kind === 'fireball'); // laivan tykki osuu heti
 const flights: { s: ShotView; to: Vec; splash: number; step: number; steps: number }[] = [];
 let landed: HitView[] = [];
 function flyShots(fired: HitView[]): void {
@@ -419,7 +419,11 @@ async function main(): Promise<void> {
     gap.push(now - last);
     acc += Math.min(0.25, (now - last) / 1000) * TPS;
     last = now;
-    while (acc >= 1) { if (!q.has('still')) step(); acc--; }
+    // Hidas kuva (ohjelmistopiirto) ottaa monta askelta kerralla: kaikkien askelten osumat ja jäänmurrot näytetään.
+    const seen: HitView[] = [], broke: NonNullable<GameView['iceBreaks']> = [];
+    while (acc >= 1) { if (!q.has('still')) { step(); seen.push(...view.hits); broke.push(...(view.iceBreaks ?? [])); } acc--; }
+    if (seen.length) view.hits = seen;
+    if (broke.length) view.iceBreaks = broke;
     if (q.has('flash')) overlay.flashes = (['move', 'attack', 'fight', 'gather', 'build'] as const).map((tone, i) => ({ at: { x: 70 + i * 3, y: 73 }, tone, born: now - 180 }));
     const t0 = performance.now();
     control?.(renderer, now / 1000);
