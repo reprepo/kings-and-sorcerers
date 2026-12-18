@@ -6,15 +6,25 @@ import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type Faction, type GameView, type LogE
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { ClimateWidget } from './climate-hud';
-import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
+import { button, h, setAttr, setText, show } from './dom';
 import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
-import { GLOBAL_KEYS } from './hotkeys';
+import { GLOBAL_KEYS, withKey } from './hotkeys';
 import { icon, unitPicture } from './icons';
 import { formatTime } from './logic';
 import { FACTION_HELP, FACTION_NAMES } from './names';
 import { SPECTATOR_MODE_NAMES } from './online';
 import { SPEEDS } from './settings';
+
+/** Yläpalkin napin nimi: pikanäppäin omassa osassaan, jotta kapea palkki voi piilottaa sen. */
+function setTopLabel(btn: HTMLButtonElement, label: string, key: string): void {
+  const el = btn.querySelector('.nimi');
+  if (!el || el.textContent === withKey(label, key)) return;
+  el.replaceChildren(label, h('span', { class: 'nappain' }, ` (${key.toLowerCase()})`));
+}
+
+/** Yläpalkin tiivistysasteet: kukin aste lisää edellisten päälle, kunnes palkki mahtuu pikkukartan ja reunan väliin. */
+export const TOP_BAR_LEVELS = 5;
 
 /** Nopeuden valinta. Sama palikka alkuvalikossa, yläpalkissa ja taukovalikossa. */
 export class SpeedPicker {
@@ -23,6 +33,7 @@ export class SpeedPicker {
   constructor(onpick: (v: number) => void) {
     for (const s of SPEEDS) {
       const b = button(s.label, () => onpick(s.value), { cls: 'valinta' });
+      b.append(h('span', { class: 'lyhyt', 'aria-hidden': 'true' }, `${s.value}×`)); // kapeassa yläpalkissa nimen tilalla
       this.buttons.set(s.value, b);
       this.el.append(b);
     }
@@ -33,6 +44,7 @@ export class SpeedPicker {
     for (const s of SPEEDS) {
       const b = this.buttons.get(s.value);
       if (b) setText(b.firstElementChild!, s.label);
+      if (b) setAttr(b, 'title', s.label);
     }
   }
 }
@@ -217,7 +229,7 @@ export class Hud {
     const stock = (k: Lack): HTMLElement => h('span', { class: 'vara' }, icon(k), this.stocks[k]);
     this.stockEls = { gold: stock('gold'), wood: stock('wood'), food: stock('food') };
     this.varatBox = h('div', { class: 'varat', role: 'group' }, this.stockEls.gold, this.stockEls.wood, this.stockEls.food);
-    this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home, cls: 'piilotettava' });
+    this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home, cls: 'piilotettava koti-nappi' });
     this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu, cls: 'piilotettava' });
     this.top = h('header', { class: 'pergamentti ylapalkki' },
       this.factionControl.el, this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
@@ -232,11 +244,12 @@ export class Hud {
     this.logPanel = h('section', { class: 'pergamentti loki' }, this.logTitle, this.list);
     this.logBox = h('div', { class: 'oikea' }, this.hideUiBtn, this.goalBox, this.logPanel);
     this.applyStaticTexts();
+    addEventListener('resize', () => this.fitTopBar(), { signal: this.off.signal });
   }
 
   private applyStaticTexts(): void {
     const fi = getLang() === 'fi';
-    setButtonLabel(this.pauseBtn, this.isPaused ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'), GLOBAL_KEYS.pause);
+    setTopLabel(this.pauseBtn, this.isPaused ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'), GLOBAL_KEYS.pause);
     setAttr(this.pauseBtn, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${GLOBAL_KEYS.pause.toUpperCase()}.`);
     setText(this.quitBtn.firstElementChild!, tr('Quit', 'Lopeta'));
     setAttr(this.quitBtn, 'title', tr('Return to the main menu.', 'Palaa alkuvalikkoon.'));
@@ -253,11 +266,11 @@ export class Hud {
     setAttr(this.stockEls.gold, 'title', tr('Gold', 'Kulta'));
     setAttr(this.stockEls.wood, 'title', tr('Wood', 'Puu'));
     setAttr(this.stockEls.food, 'title', tr('Food: used and maximum. Farms and main buildings add more.', 'Ruoka: käytössä ja enimmäismäärä. Maatila ja päärakennus tuovat lisää.'));
-    setButtonLabel(this.homeBtn, tr('Home', 'Koti'), GLOBAL_KEYS.home);
+    setTopLabel(this.homeBtn, tr('Home', 'Koti'), GLOBAL_KEYS.home);
     const spaceKey = tr('Space', 'Välilyönti');
     setAttr(this.homeBtn, 'aria-keyshortcuts', GLOBAL_KEYS.home);
     setAttr(this.homeBtn, 'title', `${tr('Centers on your main building.', 'Näyttää päärakennuksen kartalla.')} ${tr('Shortcut', 'Pikanäppäin')} ${spaceKey}.`);
-    setButtonLabel(this.menuBtn, tr('Menu', 'Valikko'), GLOBAL_KEYS.menu);
+    setTopLabel(this.menuBtn, tr('Menu', 'Valikko'), GLOBAL_KEYS.menu);
     setAttr(this.menuBtn, 'title', `${tr('Shortcut', 'Pikanäppäin')} Esc.`);
     setText(this.skip.firstElementChild!, tr('Skip', 'Ohita'));
     setAttr(this.skip, 'title', tr('Shows the next goal.', 'Näyttää seuraavan tavoitteen.'));
@@ -333,6 +346,7 @@ export class Hud {
       setAttr(this.donateWood, 'aria-disabled', String(r.wood < DONATE_AMOUNT));
     }
     this.updateGoal(view);
+    this.fitTopBar();
     const fresh = view.log.filter((e) => e.id > this.lastLog);
     if (!fresh.length) return;
     // Seurataan uusinta, ellei pelaaja ole itse vierittänyt ylöspäin.
@@ -444,17 +458,46 @@ export class Hud {
   }
   /** Tauko verkko-ottelussa: jäljellä olevat pyynnöt näkyvät napissa. */
   setPauseButton(label: string, enabled: boolean): void {
-    setButtonLabel(this.pauseBtn, label, GLOBAL_KEYS.pause);
+    setTopLabel(this.pauseBtn, label, GLOBAL_KEYS.pause);
     setAttr(this.pauseBtn, 'aria-disabled', String(!enabled));
+    this.fitTopBar();
   }
   setSpeed(v: number): void { this.speed.set(v); }
+
+  /**
+   * Yläpalkki mahtuu pikkukartan ja oikean reunan väliin: tiivistetään askel kerrallaan
+   * (välit ja pikanäppäimet, nimet kuvakkeiksi, lyhyet nopeudet, Koti-nappi pois, lopulta kahdelle riville).
+   * Mitataan vain, kun leveys, kieli tai palkin sisältö muuttuu.
+   */
+  fitTopBar(force = false): void {
+    const row = this.top.parentElement;
+    if (!row || !this.top.isConnected) return;
+    const thralls = row.parentElement?.querySelector<HTMLElement>('.hallitut:not([hidden])') ?? null;
+    let mask = 0;
+    for (let i = 0; i < this.top.children.length; i++) if (!(this.top.children[i] as HTMLElement).hidden) mask |= 1 << i;
+    const key = `${innerWidth}|${getLang()}|${this.top.textContent?.length ?? 0}|${mask}|${thralls ? thralls.offsetWidth : 0}`;
+    if (!force && key === this.fitKey) return;
+    this.fitKey = key;
+    // Oikeaan reunaan jää tilaa hallittujen joukkojen listalle, jos se on yläpalkin korkeudella.
+    const right = thralls && thralls.getBoundingClientRect().top < this.top.getBoundingClientRect().bottom ? thralls.offsetWidth + 22 : 10;
+    row.style.setProperty('--oikea-vara', `${right}px`);
+    const pk = parseFloat(getComputedStyle(row).getPropertyValue('--pk')) || 192;
+    const room = row.clientWidth - (pk + 40) - right;
+    for (let level = 0; level <= TOP_BAR_LEVELS; level++) {
+      for (let i = 1; i <= TOP_BAR_LEVELS; i++) this.top.classList.toggle(`tiivis-${i}`, i <= level);
+      if (level === TOP_BAR_LEVELS || this.top.scrollWidth <= room) break;
+    }
+  }
+  private fitKey = '';
+  private off = new AbortController();
   setAudio(s: AudioSettings): void { this.lastAudio = { ...s }; this.audioControl.sync(s); }
-  destroy(): void { this.factionControl.destroy(); this.audioControl.destroy(); }
+  destroy(): void { this.factionControl.destroy(); this.audioControl.destroy(); this.off.abort(); }
   setPaused(on: boolean): void {
     this.isPaused = on;
     setAttr(this.pauseBtn, 'aria-pressed', String(on));
-    setButtonLabel(this.pauseBtn, on ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'), GLOBAL_KEYS.pause);
+    setTopLabel(this.pauseBtn, on ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'), GLOBAL_KEYS.pause);
     show(this.pausedSign, on);
+    this.fitTopBar();
   }
   /** Ohje siitä, mitä kartalta klikataan. null piilottaa sen. */
   setGuide(text: string | null, note = tr('Hold Shift to queue orders.', 'Pidä Shift pohjassa, niin käsky menee jonoon.')): void {

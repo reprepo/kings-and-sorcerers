@@ -73,7 +73,7 @@ button small:empty { display: none; }
 /* ---- Ottelu ---- */
 /* Yläpalkki on keskellä, mutta kapealla näytöllä se väistää vasemman yläkulman pikkukarttaa oikealle. */
 .hud { --pk: 192px; }
-.ylarivi { position: absolute; top: 10px; left: 0; right: 0; z-index: 20; display: grid; grid-template-columns: minmax(calc(var(--pk) + 40px), 1fr) auto minmax(10px, 1fr); align-items: start; }
+.ylarivi { position: absolute; top: 10px; left: 0; right: 0; z-index: 20; display: grid; grid-template-columns: minmax(calc(var(--pk) + 40px), 1fr) auto minmax(var(--oikea-vara, 10px), 1fr); align-items: start; }
 .ylapalkki { grid-column: 2; position: relative; display: flex; align-items: center; gap: 11px; padding: 6px 12px; white-space: nowrap; }
 .hud-puoli { position: relative; display: inline-flex; align-items: center; padding-right: 9px; border-right: 1px solid #3b2a1a55; }
 .hud-puoli .puolinappi { gap: 6px; padding: 3px 9px 3px 5px; font-weight: 600; }
@@ -175,6 +175,21 @@ button small:empty { display: none; }
   0%, 100% { filter: brightness(1); box-shadow: 0 0 0 1px rgba(242, 196, 76, 0.55); }
   50% { filter: brightness(1.18); box-shadow: 0 0 8px rgba(201, 56, 43, 0.65); }
 }
+/* Kapea ikkuna, pitkä kieli tai sääpilleri: Hud.fitTopBar lisää tiivistysasteita, kunnes palkki mahtuu. */
+.nopeus .lyhyt { display: none; }
+.ylapalkki.tiivis-1 { gap: 7px; padding: 6px 9px; }
+.ylapalkki.tiivis-1 .hud-puoli { padding-right: 6px; }
+.ylapalkki.tiivis-1 .ilmasto { padding: 0 5px; }
+.ylapalkki.tiivis-1 .nappain { display: none; }
+.ylapalkki.tiivis-2 .puolinimi, .ylapalkki.tiivis-2 .kausi-nimi { display: none; }
+.ylapalkki.tiivis-2 .hud-puoli .puolinappi { padding: 3px 5px; }
+.ylapalkki.tiivis-3 .nopeus .nimi { display: none; }
+.ylapalkki.tiivis-3 .nopeus .lyhyt { display: inline; }
+.ylapalkki.tiivis-3 .vara { gap: 4px; padding: 2px 3px; }
+.ylapalkki.tiivis-4 .koti-nappi { display: none; } /* Koti: välilyönti tekee saman */
+.ylapalkki.tiivis-5 { flex-wrap: wrap; justify-content: center; row-gap: 5px; white-space: normal; }
+.ylapalkki.tiivis-5 > * { white-space: nowrap; }
+
 /* ---- Pikkukartta ---- */
 .minimap { position: absolute; left: 10px; top: 10px; padding: 6px; line-height: 0; }
 .minimap-canvas { display: block; width: var(--pk); height: var(--pk); border: 1px solid #3b2a1a99; border-radius: 1px; cursor: crosshair; touch-action: none; }
@@ -207,6 +222,10 @@ button small:empty { display: none; }
 
 /* Paneeli ja sen alla pikavalinnat, jotka pysyvät paikallaan */
 .kulma { position: absolute; left: 12px; bottom: 12px; width: 372px; display: flex; flex-direction: column; }
+/* Korkea paneeli ei peitä pikkukarttaa: kulma loppuu kartan alle, ja paneeli vierittyy. */
+.kulma { max-height: calc(100vh - var(--pk) - 44px); }
+.kulma > * { flex: none; }
+.kulma > .paneeli { flex: 0 1 auto; min-height: 0; }
 .paneeli { padding: 10px 14px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 0; border-radius: 3px 3px 0 0; max-height: calc(100vh - 130px); overflow: auto; }
 .pikavalinnat { display: flex; gap: 6px; padding: 9px 10px; }
 .pikavalinnat button { flex: 1 1 0; padding: 3px 4px; font-size: 13px; line-height: 1.1; min-height: 38px; gap: 4px; position: relative; }
@@ -526,6 +545,7 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .puoli .kuva { width: 60px; height: 60px; }
 .puoli[aria-pressed='true'] { background: var(--muste); color: var(--pergamentti-vaalea); box-shadow: 0 0 0 3px var(--punainen); }
 .ruutu { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; padding: 10px; }
+.ruutu.himmennys { z-index: 30; } /* tauko- ja asetusikkuna yläpalkin päällä */
 .verkko-ruutu {
   background: radial-gradient(ellipse at 50% 45%, rgba(26, 18, 11, 0.24), rgba(20, 13, 7, 0.54));
 }
