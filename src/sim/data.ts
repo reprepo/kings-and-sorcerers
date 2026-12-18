@@ -108,8 +108,8 @@ export function fullBuildingValue(kind: BuildingKind): { cost: Cost; seconds: nu
 
 /** Kertoimet taistelujoukoille. Työläiset, scoutit ja kuningas ovat samat kaikilla. */
 export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: number; time: number }> = {
-  brute: { hp: 1.13, damage: 1.08, cost: 1.24, time: 1.08 },
-  noble: { hp: 0.99, damage: 1.0, cost: 0.71, time: 0.69 },
+  brute: { hp: 1.13, damage: 1.08, cost: 0.95, time: 0.9 },
+  noble: { hp: 0.99, damage: 1.0, cost: 0.85, time: 0.75 },
 };
 const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'decoy']);
 export const hasFactionStats = (k: UnitKind): boolean => !SHARED.has(k);

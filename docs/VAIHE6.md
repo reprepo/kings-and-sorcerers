@@ -88,6 +88,81 @@ Tekoäly käyttää Air complexia, ilmajoukkoja ja rocket toweria (SAARISTO_JA_I
 - Brute – Noble 12–35 min ikkunassa: ennen 86 %, nyt 85 % (tavoite ≥ 80 % täyttyy).
 - Ajattelu keskimäärin 0,02–0,09 ms askelta kohti (tavoite < 1 ms täyttyy).
 - Ilmajoukkojen käyttö 168 ottelussa: tavallinen ja vaikea rakentavat Air complexin useimmissa yli 15 minuutin otteluissa, tekevät pommittajia ja rocket towereita; hävittäjiä vain, kun vihollisen lentäviä on nähty. Vaikean maihinlasku toteutui 6 ottelussa 72:sta (vaatii kuljetuksen, pommittajan ja kultaa). Helppo ei tee ilmajoukkoja; rocket towerin se tekee, kun näkee vihollisen lentäviä.
-- **Faction-tasapaino ei täyty** (Brute voittaa 0–23 %), mutta epätasapaino on sama jo ennen tekoälyn ilmasotaa ja myös `main`-haaran versiossa 782a7ca (helppo 5–17–2, tavallinen 0–21–3, vaikea 3–19–2). Se ei siis johdu ilmasodasta vaan 13.12. jälkeisistä muutoksista. Maajoukkojen arvoihin ei tässä koskettu.
+- **Faction-tasapaino ei täyty** (Brute voittaa 0–23 %; korjattu, ks. Faction-tasapaino (18.12.2026)), mutta epätasapaino on sama jo ennen tekoälyn ilmasotaa ja myös `main`-haaran versiossa 782a7ca (helppo 5–17–2, tavallinen 0–21–3, vaikea 3–19–2). Se ei siis johdu ilmasodasta vaan 13.12. jälkeisistä muutoksista. Maajoukkojen arvoihin ei tässä koskettu.
 - **Vaikea voittaa tavallisen 60–63 %**, ei 75 %:a. Jo ennen ilmasotaa luku oli 63–72 %. Häviöotteluissa vaikealla on usein kotikaivos tyhjänä 10. minuutilla, eikä sen puolella ole vapaata laajennuskaivosta (kartan kaivokset voivat olla epäsymmetrisesti), jolloin 10–15 työläistä seisoo. Kokeiltiin aiempaa laajentumista, työläisten koulutuksen jarrua ja kaivosten tiedustelua: vaikutus jäi kohinan sisään, ja yksi niistä sai `valhe4`-ottelun jäämään ratkaisematta, joten ne jätettiin pois.
 - Tavallinen voittaa helpon 79–96 %.
+
+## Faction-tasapaino (18.12.2026)
+
+Brute voitti Noblen tekoälyotteluissa enää 0–23 % ratkenneista (tavoite 40–60 %). Syy selvitettiin mittaamalla vanhoja versioita ja kokeilemalla muutoksia yksi kerrallaan.
+
+### Syy
+
+Mittaukset tehtiin samoilla siemenillä (`mitta0..23`, paikat vaihdellen, raja 40 min) vanhoissa versioissa. Luvut ovat Brute–Noble–tasan.
+
+| Versio | Helppo | Tavallinen | Vaikea |
+|---|---|---|---|
+| 7e3e087 (tasapainotettu 13.12.) | 15–4–5 | 4–11–9 (siemenillä `tasa0..23`: 10–10–4) | 6–15–3 |
+| 49120f6 (tulipallo) | | 4–11–9 | |
+| d9bf343 (Town hall, Fortress, Castle) | | 3–18–3 | 7–13–4 |
+| 8f6b7fd (kaivoksissa 5 000 kultaa ja 5 työläistä) | 5–14–5 | 3–21–0 | 2–21–1 |
+| 6d5c4ad, 51ca546, 2c4503f, 05bd9fd (13.12. illalla) | | 2–18–4, 2–19–3, 3–13–8, 3–13–8 | |
+| 5eed539 (14.12.) | | 1–21–2 | |
+| tämä haara ennen korjausta | 5–17–2 | 0–21–3 | 3–19–2 |
+
+- Epätasapaino syntyi jo 13.12., heti tasapainotuksen jälkeen. 7e3e087:ssä Brute voitti 25 ottelua ja Noble 30, kolme commitia myöhemmin (8f6b7fd) 10 ja 56. 14.–17.12. tehdyt muutokset (passiivinen parantuminen, koneiden korjaus, linkokatapultti, velhon energiaisku, rakentamisen alkumaksu, tekoälyn talous) eivät muuttaneet kuvaa: Brute oli jo valmiiksi lähes aina häviöllä.
+- Taistelu sinänsä ei muuttunut. Testikentällä 18 Bruten perusjoukkoa voittaa 18 Noblen perusjoukkoa (6–7 jää henkiin), mutta 21 Noblea voittaa 18 Brutea (8 jää henkiin). Brute on siis yksikköä kohti vain noin 10–15 % vahvempi. Samalla kultamäärällä Noble sai vanhoilla kertoimilla 1,75 kertaa enemmän joukkoja (hinta 1,24 / 0,71) ja koulutti ne 1,57 kertaa nopeammin (aika 1,08 / 0,69). Tasan kultaa käyttäneistä armeijoista Noble voitti ja säilytti 17 joukkoaan 21:stä. Tulos on sama 7e3e087:ssä ja nykyversiossa.
+- 13.12. kertoimet olivat tasapainossa vain silloisessa taloudessa: kaivokset eivät loppuneet, ottelut venyivät (paljon tasapelejä), armeijat kasvoivat ruokarajaan asti, ja jätin sai heti blacksmithin jälkeen. Silloin ratkaisi voima ruokaa kohti, ja siinä Brute on parempi. Fortress-vaatimus (d9bf343) siirsi jätit, ratsuväen ja blacksmithin 600 kullan ja 300 puun päivityksen taakse, ja rajalliset kaivokset (8f6b7fd) tekivät kullasta pullonkaulan. Sen jälkeen ratkaisee voima kultaa ja koulutusaikaa kohti, ja siinä Noble oli selvästi parempi.
+- Tekoäly ei pelaa Brutea huonosti, vaan factionit olivat aidosti eriarvoiset. Kokeet nykyversiossa (tavallinen, 24 ottelua): loputtomat kaivokset 1–15–8, Bruten hinta 0,95 / 1,05 / 1,10: 2–7–1 (10 ottelua) / 3–18–3 / 2–20–2, Bruten aika 0,85 / 0,75: 6–17–1 / 3–18–3, Noblen aika 0,85: 2–21–1, Noblen hinta 0,85: 8–14–2. Yksikään kerroin ei yksin riittänyt, vaan sekä hinta- että aikaeroa piti kaventaa.
+
+### Muutos
+
+Vain `FACTIONS`-kertoimien hinta ja koulutusaika (`src/sim/data.ts`). HP:hen, vahinkoon, omiin erikoisyksiköihin ja tekoälyyn ei koskettu.
+
+| Kerroin | Ennen | Nyt |
+|---|---|---|
+| Brute, hinta | 1,24 | 0,95 |
+| Brute, koulutusaika | 1,08 | 0,90 |
+| Noble, hinta | 0,71 | 0,85 |
+| Noble, koulutusaika | 0,69 | 0,75 |
+
+Esimerkkejä (kulta / puu, sekuntia): miekkamies Brute 120/0, 17,3 s → 90/0, 14,4 s ja Noble 65/0, 11,0 s → 80/0, 12,0 s. Keihäsmies Brute 60/25 → 50/20, Noble 35/15 → 45/15. Katapultti Brute 200/175 → 150/135, Noble 115/100 → 135/120. Koneiden korjaus maksaa samassa suhteessa (puoliksi rikkinäinen katapultti Brute 30/27 → 23/21, Noble 18/15 → 21/18).
+
+Kokeillut vaihtoehdot (Brute–Noble–tasan, helppo / tavallinen / vaikea):
+
+| Brute hinta, aika | Noble hinta, aika | Helppo | Tavallinen | Vaikea |
+|---|---|---|---|---|
+| 1,24, 0,90 | 0,85, 0,69 | | 3–19–2 | |
+| 1,00, 0,95 | 0,85, 0,80 | 14–6–4 | 9–13–2 | 13–9–2 |
+| 1,00, 1,00 | 0,85, 0,72 | 9–12–3 | 7–13–4 | 6–9–0 (15 ottelua) |
+| 1,25, 1,10 ja HP 1,25, vahinko 1,2 | 0,85, 0,85 ja HP 0,88, vahinko 0,92 (vaiheen 2 alkuperäiset) | | 8–14–2 | 13–7–4 |
+| **0,95, 0,90** | **0,85, 0,75** | **10–13–1** | **10–11–3** | **13–8–3** |
+
+Helppo tekoäly kouluttaa erissä pitkin tauoin, joten sen armeijan koko riippuu enemmän ajasta kuin kullasta. Siksi koulutusajan ero ratkaisee helpolla tasolla enemmän kuin hintaero.
+
+### Mittaukset (18.12.2026, korjauksen jälkeen)
+
+`tests/ai-measure.ts`, 24 ottelua asetelmaa kohti, siemenet `mitta0..23`, paikat vaihdellen, raja 40 min. "Ennen" on sama haara ennen korjausta (luku Ilmasota, Mittaukset).
+
+| Ottelu | Ennen: A% ratkenneista (A–B–tasan) | Nyt: A% ratkenneista (A–B–tasan) | 12–35 min nyt | ms/askel nyt |
+|---|---|---|---|---|
+| Brute – Noble, helppo | 23 % (5–17–2) | 43 % (10–13–1) | 58 % | 0,019 |
+| Brute – Noble, tavallinen | 0 % (0–22–2) | 48 % (10–11–3) | 83 % | 0,043 |
+| Brute – Noble, vaikea | 18 % (4–18–2) | 62 % (13–8–3) | 88 % | 0,088 |
+| Vaikea – tavallinen, Brute | 60 % (12–8–4) | 62 % (15–9–0) | 92 % | 0,049 |
+| Vaikea – tavallinen, Noble | 63 % (12–7–5) | 67 % (14–7–3) | 67 % | 0,054 |
+| Tavallinen – helppo, Brute | 96 % (22–1–1) | 100 % (24–0–0) | 71 % | 0,022 |
+| Tavallinen – helppo, Noble | 79 % (19–5–0) | 88 % (21–3–0) | 83 % | 0,025 |
+
+Varmistus toisilla siemenillä (`tasa0..23`, sama asetelma, Brute–Noble–tasan):
+
+| Taso | Ennen | Nyt |
+|---|---|---|
+| Helppo | 4–17–3 (19 %) | 10–11–3 (48 %) |
+| Tavallinen | 2–16–6 (11 %) | 6–13–5 (32 %) |
+| Vaikea | 4–18–2 (18 %) | 7–12–5 (37 %) |
+
+- Brute – Noble yhteensä: `mitta`-siemenillä 33–32 (51 %), `tasa`-siemenillä 23–36 (39 %), kaikki 144 ottelua 56–68 (45 %). Tasoittain molemmat siemenjoukot yhdessä: helppo 20–24 (45 %), tavallinen 16–24 (40 %), vaikea 20–20 (50 %). Tavoite 40–60 % täyttyy kokonaisuutena ja tasoittain, mutta 24 ottelun otos heiluu siemenjoukosta toiseen noin ±15 prosenttiyksikköä (tavallinen `tasa`-siemenillä 32 %).
+- 12–35 min ikkunassa ratkesi `mitta`-siemenillä 76 % (ennen 85 %) ja `tasa`-siemenillä 76 % (ennen 81 %). **Tavoite 80 % ei täyty**: tasaväkiset helpot tekoälyt pelaavat usein 35–40 minuuttia.
+- Vaikea voittaa tavallisen 62–67 % (ennen 60–63 %). **Tavoite 75 % ei vieläkään täyty**, eikä tähän löytynyt tässä mitattavaa korjausta. Tavallinen voittaa helpon 88–100 % (ennen 79–96 %).
+- Testit, joissa oli vanhat hinnat: `tests/buildings.test.ts` ja `tests/sea.test.ts` vertaavat nyt Bruten hintaa Noblen hintaan (Brute kalliimpi), `tests/ui-magic.test.ts` laskee korjaushinnat uusilla kertoimilla. `tests/ai-air.test.ts` käyttää maihinlaskuotteluna siementä `mitta0` (vaikea Brute laskee maihin 18. minuutilla; `mitta5`:ssä maihinlaskua ei enää tullut 24 minuutissa). `tests/ai.test.ts`:n väärennetyn alun ottelussa `valhe1` ratkeaa vasta 39. minuutilla, joten aikaraja nostettiin 60 sekunnista 120 sekuntiin.

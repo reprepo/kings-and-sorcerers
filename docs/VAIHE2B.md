@@ -29,8 +29,10 @@ Factionin kertoimet eivät koske omia erikoisyksiköitä.
 
 | Faction | HP | Vahinko | Hinta | Koulutusaika |
 |---|---|---|---|---|
-| Brute | 1,13 | 1,08 | 1,24 | 1,08 |
-| Noble | 0,99 | 1,00 | 0,71 | 0,69 |
+| Brute | 1,13 | 1,08 | 0,95 | 0,90 |
+| Noble | 0,99 | 1,00 | 0,85 | 0,75 |
+
+Hinta ja koulutusaika muutettiin 18.12.2026 (aiemmin Brute 1,24 / 1,08 ja Noble 0,71 / 0,69), ks. `docs/VAIHE6.md`, Faction-tasapaino (18.12.2026). Brute on yhä kalliimpi ja hitaampi kouluttaa kuin Noble, mutta ero on pienempi.
 
 Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmies 50/20/1, jousimies 60/30/2, ratsuväki 115/20/3, katapultti 160/140/4, minikomentaja 250/50/4. Omat yksiköt valmiine hintoineen: jätti 380/100/6, flying wagon 700/500/8, vakooja 100/0/1, M.O.L.E 260/160/5.
 

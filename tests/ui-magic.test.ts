@@ -227,11 +227,11 @@ describe('korjaaminen', () => {
       expect(isDamagedMachine(unit(k, { hp: 10, maxHp: 100 }))).toBe(false);
     }
 
-    expect(machineRepairCost({ kind: 'catapult', hp: 65, maxHp: 130 }, 'brute')).toEqual({ gold: 30, wood: 27 });
-    expect(machineRepairCost({ kind: 'catapult', hp: 0, maxHp: 130 }, 'brute')).toEqual({ gold: 60, wood: 53 });
+    expect(machineRepairCost({ kind: 'catapult', hp: 65, maxHp: 130 }, 'brute')).toEqual({ gold: 23, wood: 21 });
+    expect(machineRepairCost({ kind: 'catapult', hp: 0, maxHp: 130 }, 'brute')).toEqual({ gold: 45, wood: 41 });
     expect(machineRepairCost({ kind: 'catapult', hp: 130, maxHp: 130 }, 'brute')).toEqual({ gold: 0, wood: 0 });
-    expect(machineRepairCost({ kind: 'catapult', hp: 65, maxHp: 130 }, 'noble')).toEqual({ gold: 18, wood: 15 });
-    expect(machineRepairCost({ kind: 'catapult', hp: 0, maxHp: 130 }, 'noble')).toEqual({ gold: 35, wood: 30 });
+    expect(machineRepairCost({ kind: 'catapult', hp: 65, maxHp: 130 }, 'noble')).toEqual({ gold: 21, wood: 18 });
+    expect(machineRepairCost({ kind: 'catapult', hp: 0, maxHp: 130 }, 'noble')).toEqual({ gold: 41, wood: 36 });
     expect(machineRepairCost({ kind: 'flyingWagon', hp: 300, maxHp: 600 }, 'brute')).toEqual({ gold: 75, wood: 53 });
     expect(machineRepairCost({ kind: 'mole', hp: 210, maxHp: 420 }, 'noble')).toEqual({ gold: 39, wood: 24 });
     expect(machineRepairCost({ kind: 'swordsman', hp: 50, maxHp: 120 }, 'brute')).toEqual({ gold: 0, wood: 0 });
@@ -242,11 +242,11 @@ describe('korjaaminen', () => {
     });
     const ownOk = judgeRepair(machine(), rich);
     expect(ownOk.intent).toEqual({ type: 'repair', targetId: 77, at: { x: 12, y: 14 } });
-    expect(ownOk.lines).toEqual([{ text: 'Korjaa katapultti: noin 30 kultaa ja 27 puuta', bad: false }]);
+    expect(ownOk.lines).toEqual([{ text: 'Korjaa katapultti: noin 23 kultaa ja 21 puuta', bad: false }]);
 
     const ownShort = judgeRepair(machine(), { ...rich, gold: 10 });
     expect(ownShort.intent).toEqual({ type: 'repair', targetId: 77, at: { x: 12, y: 14 } });
-    expect(ownShort.lines[1]).toEqual({ text: 'Puuttuu 20 kultaa', bad: true });
+    expect(ownShort.lines[1]).toEqual({ text: 'Puuttuu 13 kultaa', bad: true });
 
     const allyOk = judgeRepair(machine({ id: 88, kind: 'mole', x: 20, y: 15, hp: 210, maxHp: 420, faction: 'noble', ally: true }), rich);
     expect(allyOk.intent).toEqual({ type: 'repair', targetId: 88, at: { x: 20, y: 15 } });

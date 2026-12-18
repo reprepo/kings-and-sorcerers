@@ -105,8 +105,8 @@ describe('kuljetuslaiva', () => {
     expect(isShip('transportShip') && isMachine('transportShip')).toBe(true);
     expect(canBoard('transportShip')).toBe(false);
     const brute = trainInfo('transportShip', 'brute');
-    expect(brute.cost.gold).toBeGreaterThan(120);
-    expect(FACTIONS.brute.cost).toBeGreaterThan(1);
+    expect(brute.cost.gold).toBe(Math.round(120 * FACTIONS.brute.cost / 5) * 5);
+    expect(FACTIONS.brute.cost).toBeGreaterThan(FACTIONS.noble.cost);
     const noble = trainInfo('transportShip', 'noble');
     expect(noble.seconds).toBeLessThan(25);
     const a = isles();

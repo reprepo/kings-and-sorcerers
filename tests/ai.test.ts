@@ -115,7 +115,7 @@ describe('huijatuksi tuleminen', () => {
       const r = playAis(seed, [{ faction: 'brute', level: 'normal' }, { faction: 'brute', level: 'normal' }], 40, { forgedStart: true });
       expect(r.winner, seed).not.toBeNull();
     }
-  }, 60_000);
+  }, 120_000); // valhe1 ratkeaa vasta 39. minuutilla
 });
 
 describe('hyökkäysaallot ja vaikeustasot', () => {
