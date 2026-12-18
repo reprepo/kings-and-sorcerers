@@ -1,7 +1,7 @@
 // Kaavamainen pelaaja tasapainotesteihin: käyttää vain julkista rajapintaa ja sitä, mitä näkymässä on.
 // Ainoa oikopolku on, että se tietää oikean sillan paikan.
 import { expect } from 'vitest';
-import { BUILDINGS, MAIN_UPGRADES, isMain } from '../src/sim/data';
+import { BUILDINGS, FOOD_MAX, MAIN_UPGRADES, isMain } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
 import { findPath } from '../src/sim/path';
@@ -160,8 +160,8 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     }
     const activeMains = mains.filter((b) => v.mines.some((o) => o.gold > 500 && gap(b, mineCenter(o)) < 12)).length;
     const needExpand = plan.soldiers > 0 && !!expMine && !mains.some((b) => gap(b, mineCenter(expMine)) < 12) && barracks.length >= plan.barracks && (activeMains < 2 && ((homeMine?.gold ?? 0) <= 3500 || minute > 5));
-    const needFood = r.foodCap - r.foodUsed <= 2 + barracks.length * 3 && r.foodCap < 150;
-    const urgentFood = r.foodCap - r.foodUsed <= 3 && r.foodCap < 150;
+    const needFood = r.foodCap - r.foodUsed <= 2 + barracks.length * 3 && r.foodCap < FOOD_MAX;
+    const urgentFood = r.foodCap - r.foodUsed <= 3 && r.foodCap < FOOD_MAX;
     const want: BuildingKind | null = barracks.length === 0 ? 'barracks'
       : urgentFood ? 'farm'
       : minute > 4.5 && count('archerTower') + count('cannonTower') < plan.towers && !g.missingFor('archerTower') ? 'archerTower'

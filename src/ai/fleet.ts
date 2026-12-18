@@ -122,7 +122,7 @@ export function fleetGoal(m: Mind, nav: Naval): [WarKind, number][] {
   // Vaikea: yksi erikoislaiva heti (halpa), loput taistelulaivan ja lippulaivan jälkeen.
   if (hard(m) && specials.length > 0) out.push([specials[0][0], 1]);
   if (airSeen(m)) out.push(['antiAirShip', Math.min(hard(m) ? 2 : 1, 1 + Math.floor((a.strikers + a.carriers) / 3))]);
-  if (hard(m)) out.push(['battleship', 1], ['flagship', 1], ['battleship', 2]);
+  if (hard(m)) out.push(['battleship', 1], ['flagship', 1], ['battleship', 2]); // lippulaiva vaatii castlen, muuten ohitetaan (warshipProduct)
   else if (big > 0) out.push(['battleship', 1]);
   out.push(['fighterShip', Math.min(hard(m) ? 4 : 3, 2 + Math.floor(seen.transportShip / 3 + armed * 0.5))]);
   out.push(...specials);
@@ -139,7 +139,7 @@ export function warshipProduct(m: Mind): WarKind | null {
   // Sota-alusten ruoka enintään 45 % (vaikea 60 %, jotta lippulaivakin mahtuu) maajoukkojen ruoasta: maihinnousut ensin.
   const cap = Math.min(m.skill.fleetFood, Math.max(6, sum(m.soldiers, (u) => foodOf(u.kind)) * (hard(m) ? 0.6 : 0.45)));
   for (const [kind, n] of fleetGoal(m, nav)) {
-    if (unitCount(m, kind) >= n) continue;
+    if (unitCount(m, kind) >= n || (kind === 'flagship' && ready(m, 'castle').length === 0)) continue;
     return used + foodOf(kind) <= cap ? kind : null;
   }
   return null;

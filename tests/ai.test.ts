@@ -8,7 +8,7 @@ import { createMind, foeBase, look } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
 import { createTraining, machineFor, runTraining } from '../src/ai/training';
 import { attackBudget, createWar, guessFoe, pickWave, runWar, waveCap } from '../src/ai/war';
-import { BUILDINGS } from '../src/sim/data';
+import { BUILDINGS, FOOD_MAX } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
 import { T, TPS, idx, type BuildingKind, type BuildingView, type CommandSpec, type Game, type GameView, type Mark, type OwnView, type ProductKind, type UnitKind } from '../src/sim/types';
 import { playAis } from './ai-match';
@@ -179,7 +179,7 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
 
     // 30 min jälkeen rajoitus on poistunut ja hyökkäys voi käyttää täyden waveMaxin.
     s.view.tick = 30 * 60 * TPS; look(m);
-    expect(attackBudget(m, w, 120, 0)).toBe(SKILLS.hard.waveMax);
+    expect(attackBudget(m, w, SKILLS.hard.waveMax + 20, 0)).toBe(SKILLS.hard.waveMax);
   });
 
   it('loppupelissä raskaat yksiköt koulutetaan ja priorisoidaan hyökkäysaaltoihin (easy ilman flying wagoneita)', () => {
@@ -352,7 +352,7 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
     // Peräkkäiset aallot ilman minikomentajaa: lähtö asettaa attackRest-tauon ja rajaa erän koon.
     const s = stage((v) => {
       v.tick = 15 * 60 * TPS;
-      v.resources.foodUsed = 140;
+      v.resources.foodUsed = FOOD_MAX - 10;
       v.chart.terrain.fill(T.GRASS);
       v.chart.seenAt.fill(1);
       v.chartVersion++;

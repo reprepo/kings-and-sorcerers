@@ -1,5 +1,5 @@
 // Armeija: milloin lähdetään, mitä reittiä, miten piiritys etenee ja milloin vetäydytään.
-import { isMain } from '../sim/data';
+import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, tileAt, toward, trace } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
@@ -160,7 +160,7 @@ function consider(m: Mind, w: War): void {
   const food = sum(troops, (u) => foodOf(u.kind));
   const cap = m.beaten ? skill.army : waveCap(m, w);
   const budget = stalled ? food : attackBudget(m, w, food);
-  const armyFull = stalled || food >= skill.army * 0.85 || m.v.resources.foodUsed >= 140;
+  const armyFull = stalled || food >= skill.army * 0.85 || m.v.resources.foodUsed >= FOOD_MAX - 10;
   const impatient = w.launches > 0 && waited >= (skill.attackRest + 110) * SECOND;
   const minWave = impatient ? skill.launch : Math.min(cap * 0.65, Math.max(skill.launch, Math.round(cap * 0.6)));
   const need = stalled ? (m.v.resources.gold < 60 ? 1 : 2) : m.beaten ? 8 : armyFull ? Math.min(food, minWave) : minWave;
