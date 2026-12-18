@@ -7,6 +7,7 @@ import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
 import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPicture } from './icons';
+import { ensureInkFilters, inkBox } from './ink';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
@@ -433,11 +434,12 @@ export class StartMenu {
 
   private build(): void {
     const { cb, settings } = this;
+    ensureInkFilters();
     this.error = h('p', { class: 'virhe', role: 'alert' }, this.lastError);
     this.mainError = h('p', { class: 'virhe alku-virhe', role: 'alert' }, this.lastError);
     this.sceneSeed = h('code');
     this.sceneSeason = h('span', { class: 'tausta-tila' });
-    this.sceneMode = h('span', { class: 'tausta-tila karttalappu' });
+    this.sceneMode = h('span', { class: 'tausta-tila' });
     this.muteIcon = h('span', { class: 'kuvakepaikka' });
 
     const setSpeed = (speed: number): void => {
@@ -608,8 +610,7 @@ export class StartMenu {
 
     // Oikean alakulman elävän taustan pilleri
     this.sceneDetails = h('span', { class: 'tausta-kuvaus', hidden: true },
-      h('span', { class: 'tausta-piste', 'aria-hidden': 'true' }),
-      h('span', { class: 'tausta-nimike' }, tr('Map ', 'Kartta '), this.sceneSeed),
+      h('span', { class: 'tausta-nimike' }, tr('Map: ', 'Kartta: '), this.sceneSeed),
       this.sceneSeason,
       this.sceneMode,
     );
@@ -617,12 +618,13 @@ export class StartMenu {
       cls: 'tausta-nappi',
       help: tr('Switch the live background to a new map', 'Vaihda taustan elävä näkymä uuteen karttaan'),
     });
+    inkBox(this.nextSceneBtn, 17);
     this.nextSceneBtn.hidden = true;
-    this.muteBtn = h('button', {
+    this.muteBtn = inkBox(h('button', {
       type: 'button',
       class: 'tausta-nappi tausta-aani',
       onclick: () => setAudio({ muted: !this.settings.muted }),
-    }, this.muteIcon);
+    }, this.muteIcon), 42);
     this.syncMuteButton(settings.muted);
     const pill = h('aside', { class: 'tausta-tieto', 'aria-label': tr('Background view', 'Taustanäkymä') },
       this.sceneDetails,
