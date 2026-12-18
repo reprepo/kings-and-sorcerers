@@ -45,7 +45,7 @@ const ENEMY_OUTPOST: Vec = { x: 47.5, y: 49.5 };
 const ALL_COMMANDS: readonly TutorialCommandKey[] = [
   'move', 'attack', 'fight', 'stop',
   'gather', 'assist', 'repair',
-  'stance', 'strength', 'queue', 'formation',
+  'stance', 'strength', 'queue', 'formation', 'patrol',
   'returnHome', 'follow', 'query', 'burrow',
   'forgeSketch', 'forgeLetter', 'release', 'looks',
 ];
@@ -195,7 +195,7 @@ export function permissionsForStep(step: number, faction: Faction = 'brute'): Tu
   if (step >= 5) { b.push('blacksmith'); p.push('fortress', 'weapons', 'armor', 'cavalry'); }
   if (step >= 6) { b.push('scoutTower', 'archerTower', 'wall', 'gate'); }
   if (step >= 7) { c.push('attack', 'fight', 'repair'); }
-  if (step >= 8) { c.push('stance', 'strength', 'formation', 'queue', 'returnHome', 'follow'); }
+  if (step >= 8) { c.push('stance', 'strength', 'formation', 'queue', 'patrol', 'returnHome', 'follow'); }
   if (step >= 9) { p.push('scout'); }
   if (step >= 10) { p.push('messenger', 'minicommander'); c.push('query'); }
   if (step >= 11) { b.push('manaFountain'); p.push('sorcerer'); }
@@ -360,12 +360,14 @@ export class TutorialDirector {
     if (spec.kind === 'cast' && spec.spell && !perms.spells.includes(spec.spell)) return false;
     const isQuery = spec.kind === 'none'
       && spec.stance === undefined
+      && spec.hold === undefined
       && spec.fight === undefined
       && spec.returnHome === undefined
       && spec.looks === undefined
       && spec.burrow === undefined;
     if (isQuery && !cmds.query) return false;
-    if (spec.stance !== undefined && !cmds.stance) return false;
+    if ((spec.stance !== undefined || spec.hold !== undefined) && !cmds.stance) return false;
+    if ((spec.patrol || spec.then?.some((s) => s.patrol)) && !cmds.patrol) return false;
     if (spec.fight !== undefined && !cmds.fight) return false;
     if (spec.returnHome !== undefined && !cmds.returnHome) return false;
     if (spec.looks !== undefined && !cmds.looks) return false;
@@ -376,7 +378,7 @@ export class TutorialDirector {
     // Kirjataan pelaajan tekemät erikoistoiminnot
     if (spec.line && spec.line.length >= 2) this.didFormation = true;
     if (spec.append || (spec.then && spec.then.length > 0)) this.didQueue = true;
-    if (spec.stance !== undefined || spec.fight !== undefined || spec.strength !== 1) this.didStanceOrStrength = true;
+    if (spec.stance !== undefined || spec.hold !== undefined || spec.fight !== undefined || spec.strength !== 1) this.didStanceOrStrength = true;
     if (spec.looks !== undefined) this.decoyChangedLooks = true;
     if (spec.burrow === true) this.didBurrow = true;
     if (spec.kind === 'cast') {
@@ -626,8 +628,8 @@ export class TutorialDirector {
       if (u.owner !== 0 || u.dead || u.thrall || u.kind !== 'sorcerer') continue;
       if (hold && !this.heldFire.has(u.id)) {
         this.heldFire.add(u.id);
-        if (u.stance === 'standGround') u.stance = 'dontAttack';
-      } else if (!hold && this.heldFire.has(u.id) && u.stance === 'dontAttack') u.stance = 'standGround';
+        if (u.stance === 'fireAtWill' && u.hold) u.stance = 'dontAttack'; // velhon oletus: vapaasti, paikka pidetään
+      } else if (!hold && this.heldFire.has(u.id) && u.stance === 'dontAttack') u.stance = 'fireAtWill';
     }
     if (!hold) this.heldFire.clear();
   }
@@ -1264,8 +1266,8 @@ export class TutorialDirector {
           2, 'combat_controls',
           'Formations, stances, order strength & queuing',
           'Muodostelmat, käytöstilat, voimakkuus ja käskyjono',
-          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L/W/K), Fight mode (D), or Order strength (N/X/U).\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
-          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L/W/K), taistelutilaa (D) tai käskyn voimakkuutta (N/X/U).\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
+          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, J holds position), Fight mode (D), or Order strength (N/X/U). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
+          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L kiertää, J pitää paikan), taistelutilaa (D) tai käskyn voimakkuutta (N/X/U). Partio (P) kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
           [
             { id: 'formation', done: this.didFormation, labelEn: 'Drag a formation line with right-click', labelFi: 'Vedä muodostelmaviiva oikealla napilla' },
             { id: 'stance', done: this.didStanceOrStrength, labelEn: 'Change Stance, Fight mode, or Order strength', labelFi: 'Vaihda käytöstilaa, taistelutilaa tai voimakkuutta' },

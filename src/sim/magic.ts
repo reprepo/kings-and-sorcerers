@@ -164,7 +164,7 @@ export function release(w: World, u: Unit): void {
   const s = u.thrall!.shadow;
   u.thrall = null;
   turnTo(w, u, s);
-  for (const k of ['stance', 'fight', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'fightSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
+  for (const k of ['stance', 'hold', 'fight', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'holdSeq', 'fightSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
   if (!u.sketch) return;
   // Scout vie piirroksensa kotiin, vaikka "Palaa kotiin" olisi pois päältä.
   const { returnHome } = u;

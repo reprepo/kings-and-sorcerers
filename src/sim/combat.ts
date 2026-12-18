@@ -28,19 +28,22 @@ const MAX_CHASE_PATH = 16;
 const THINK_EVERY = 5;
 const WALL_AIMED = 1.5;               // muuriin koskee vain käsky, joka osoittaa sitä
 
-/** hold = kuten any, mutta vain kantamalla oleviin eikä perään lähdetä. */
-type Mode = 'any' | 'hold' | 'retaliate' | 'none';
+type Mode = 'any' | 'retaliate' | 'none';
 
-/** Käskyn voimakkuus, käytöstila ja fight yhdessä: saako taistella nyt. */
+/** Käskyn voimakkuus, tulitila ja fight yhdessä: saako taistella nyt. Partiomatkalla taistellaan tulitilan mukaan. */
 export function engageMode(u: Unit): Mode {
   const travelling = u.active !== null && !u.active.onsite;
   const strength = travelling ? u.active!.strength : u.current?.kind === 'follow' ? u.current.strength : 1;
   if (strength === 3) return 'none';
   if (u.fight) return 'any';
   if (strength === 2) return 'none';
-  if (travelling && u.active!.kind === 'move' && !u.active!.home) return 'none';
-  return u.stance === 'fireAtWill' ? 'any' : u.stance === 'standGround' ? 'hold' : u.stance === 'whenAttacked' ? 'retaliate' : 'none';
+  if (travelling && u.active!.kind === 'move' && !u.active!.home && !u.active!.patrol) return 'none';
+  return u.stance === 'fireAtWill' ? 'any' : u.stance === 'whenAttacked' ? 'retaliate' : 'none';
 }
+
+/** Pitääkö yksikkö paikkansa (BAR Hold position): taistelee vain kantamalla olevia vastaan eikä lähde perään.
+ *  Käy minkä tahansa tulitilan kanssa. Taistelutila (fight) ohittaa sen. */
+export const holding = (u: Unit): boolean => u.hold && !u.fight;
 
 const areaRadiusOf = (u: Unit): number => u.active?.areaRadius ?? ATTACK_AREA_RADIUS;
 const inArea = (u: Unit, t: Unit, slack: number): boolean =>
@@ -102,7 +105,7 @@ export function fightStep(w: World, u: Unit): boolean {
     }
   }
   // Paikkansa pitävä ei lähde kantamalta poistuneen perään, paitsi hyökkäysalueella.
-  if (target && engageMode(u) === 'hold' && dist(u, target) > weapon.range && !inArea(u, target, 1.5)) target = undefined;
+  if (target && holding(u) && dist(u, target) > weapon.range && !inArea(u, target, 1.5)) target = undefined;
   if (u.target !== 0 && !target) u.target = 0;
 
   // Takaa-ajon raja. Vartija pysyy suojeltavansa lähellä; hyökkäysalueella taistellaan niin kauan kuin kohde on alueella.
@@ -134,7 +137,7 @@ export function fightStep(w: World, u: Unit): boolean {
     if (u.engageFrom) disengage(u);
     const guardMode = engageMode(u);
     const guardSiege = leader && leader.siege && guardMode !== 'none' && dist(u, leader) <= GUARD_LEASH
-      ? w.buildings.find((o) => o.id === leader.siege && o.team !== u.team && o.hp > 0 && (guardMode !== 'hold' || rectDist(u, o) <= weapon.range))
+      ? w.buildings.find((o) => o.id === leader.siege && o.team !== u.team && o.hp > 0 && (!holding(u) || rectDist(u, o) <= weapon.range))
       : undefined;
     return siegeStep(w, u, guardSiege);
   }
@@ -257,7 +260,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
   const leaderThreat = leaderNear && w.tick - leader.attackedAt <= RETALIATE_TICKS ? leader.attacker : 0;
   const leaderTarget = leaderNear ? leader.target : 0;
   // Muualla kuin hyökkäysalueella kaukaisempi ei kelpaa millään säännöllä.
-  const maxReach = u.rooted || (mode === 'hold' && !onsite) ? range : paused ? PAUSE_REACH : onsite ? Infinity : Math.max(acquire, ASSIST_REACH, leaderNear ? GUARD_LEASH : 0);
+  const maxReach = u.rooted || (holding(u) && !onsite) ? range : paused ? PAUSE_REACH : onsite ? Infinity : Math.max(acquire, ASSIST_REACH, leaderNear ? GUARD_LEASH : 0);
 
   let assist: Set<number> | null = null;
   if (mode === 'any') {
@@ -310,7 +313,6 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
       (onsite && inArea(u, t, t === current ? 1.5 : 0) && (d <= sight || canSee(w, u, t))) ||
       (onsite && t.id === u.active!.targetId && inArea(u, t, 3) && (d <= sight || canSee(w, u, t))) ||
       (mode === 'any' && (inAcquire || provoked || guardCall || guardNear || (d <= ASSIST_REACH && assist !== null && assist.has(t.id)))) ||
-      (mode === 'hold' && d <= range && (d <= sight || canSee(w, u, t))) ||
       (mode === 'retaliate' && (provoked || guardCall || (t === current && d <= range)));
     if (!allowed) continue;
     const until = u.rejected.get(t.id);
@@ -381,7 +383,7 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
  * Laiva perääntyy silloin vedessä ja palaa ampumaan, kun ase on taas valmis. Paikkansa pitävä ei väistä.
  */
 function kites(u: Unit, t: Unit): boolean {
-  if (u.cool <= 0 || u.rooted || !canKite(u.kind) || engageMode(u) === 'hold') return false;
+  if (u.cool <= 0 || u.rooted || !canKite(u.kind) || holding(u)) return false;
   const theirs = STATS[t.kind].weapon;
   if (!theirs || !canHit(theirs, u) || theirs.range >= STATS[u.kind].range) return false;
   return dist(u, t) <= theirs.range + 1;
@@ -511,7 +513,7 @@ function chooseBuilding(w: World, u: Unit): Building | undefined {
   if (ordered) return ordered;
   const blds = hostileBuildingsOf(w, u.team);
   if (blds.length === 0) return undefined;
-  const mode = engageMode(u), reach = mode === 'any' ? ACQUIRE_RADIUS : mode === 'hold' ? STATS[u.kind].range : -1;
+  const mode = engageMode(u), reach = mode !== 'any' ? -1 : holding(u) ? STATS[u.kind].range : ACQUIRE_RADIUS;
   const areaR = a.areaRadius ?? ATTACK_AREA_RADIUS;
   let spreadSiege: Map<number, number> | null = null;
   if (a.areaRadius !== undefined) {

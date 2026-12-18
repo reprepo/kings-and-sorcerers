@@ -51,7 +51,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     const maxHp = heldOwner ? heldOwner.power[g.kind].hp : mePower[g.kind].hp;
     const item: OwnView = {
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
-      hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, fight: g.fight, returnHome: g.returnHome, repeat: g.repeat,
+      hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, hold: g.hold, fight: g.fight, returnHome: g.returnHome, repeat: g.repeat,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
       queue: g.live && g.queue.length === 0 ? [] : queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...((s.kind === 'follow' || s.kind === 'repair') && s.targetId ? { targetId: s.targetId } : {}) })),
       burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : null, looks: g.looks,
@@ -257,7 +257,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     if (u.team === me.team) {
       own.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
-        hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, fight: u.fight, returnHome: u.returnHome, repeat: u.repeat,
+        hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, hold: u.hold, fight: u.fight, returnHome: u.returnHome, repeat: u.repeat,
         job: jobOf(u), carrying: u.carrying, followId: u.followId || null, queue: [],
         burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
         hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : null,

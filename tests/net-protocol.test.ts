@@ -15,7 +15,7 @@ const GOOD: ClientMessage[] = [
   { t: 'setSeat', seat: 1, use: 'ai', level: 'hard', faction: 'brute' }, { t: 'speed', speed: 1.5 }, { t: 'mapSize', mapSize: 'huge' }, { t: 'teamSpawn', teamSpawn: 'random' },
   { t: 'spectator', spectator: { omniscient: true, own: false, follow: true } }, { t: 'spectate', mode: 'follow', target: 4 }, { t: 'spectate', mode: 'omniscient' },
   { t: 'seed', seed: '' }, { t: 'chat', text: 'Hei!' },
-  { t: 'cmd', spec: { unitIds: [1, 1_000_002], kind: 'attack', points: [point, { x: 3.25, y: 4 }], strength: 3, stance: 'dontAttack', fight: true, returnHome: false, append: true, targetId: 1_000_001,
+  { t: 'cmd', spec: { unitIds: [1, 1_000_002], kind: 'attack', points: [point, { x: 3.25, y: 4 }], strength: 3, stance: 'dontAttack', hold: false, fight: true, returnHome: false, append: true, targetId: 1_000_001,
     then: [{ kind: 'build', points: [point], strength: 1, building: 'wall' }, { kind: 'cast', points: [], strength: 1, spell: 'heal', targetId: 4 }, { kind: 'cast', points: [point], strength: 1, spell: 'fireball' }, { kind: 'follow', points: [], strength: 1, targetId: 7 }] } },
   { t: 'cmd', spec: { unitIds: [2], kind: 'follow', points: [], strength: 1, targetId: 5 } },
   { t: 'cmd', spec: { unitIds: [1, 2], kind: 'move', points: [point], strength: 1, line: [point, { x: 8, y: 2 }],

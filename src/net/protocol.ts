@@ -177,7 +177,7 @@ const product = named<ProductKind>({ ...TRAINING, ...UPGRADES, cannonTower: true
 const spell = named<SpellKind>(SPELL_NAMES);
 const trainCount = int(1, 99);
 const faction = oneOf<Faction>('brute', 'noble');
-const stance = oneOf<Stance>('fireAtWill', 'standGround', 'whenAttacked', 'dontAttack');
+const stance = oneOf<Stance>('fireAtWill', 'whenAttacked', 'dontAttack');
 const strength = oneOf<Strength>(1, 2, 3);
 const level = oneOf<AiLevel>('easy', 'normal', 'hard');
 const mapSizeKey = oneOf<MapSizeKey>(...MAP_SIZE_KEYS);
@@ -206,7 +206,7 @@ const queueStep: Read<QueueStep> = (v) => {
   return {
     kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
-    ...optional<QueueStep>(o, { fight: bool, ground: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
+    ...optional<QueueStep>(o, { fight: bool, patrol: bool, ground: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
 };
 const commandSpec: Read<CommandSpec> = (v) => {
@@ -216,7 +216,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
     kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
     points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
     ...optional<CommandSpec>(o, {
-      stance, fight: bool, ground: bool, returnHome: bool, repeat: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
+      stance, hold: bool, fight: bool, patrol: bool, ground: bool, returnHome: bool, repeat: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
     }),
   };

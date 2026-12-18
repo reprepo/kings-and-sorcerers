@@ -11,7 +11,7 @@ import { DEFAULT_MUSIC_VOLUME, DEFAULT_SFX_VOLUME, parseSettings } from '../src/
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
-  id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked',
+  id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', hold: false,
   fight: false, returnHome: false, repeat: false, job: null, carrying: null, followId: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 
@@ -174,7 +174,7 @@ describe('pikavalinnat ja esikatselu', () => {
 describe('yhteenveto', () => {
   it('kertoo sekalaisen käytöstilan ja yhteyden', () => {
     const s = summarize([
-      unit('swordsman', { stance: 'fireAtWill', fight: true }), unit('swordsman', { live: false, awaiting: true }),
+      unit('swordsman', { stance: 'fireAtWill', hold: false, fight: true }), unit('swordsman', { live: false, awaiting: true }),
       unit('archer', { live: false, missing: true }), unit('scout', { stance: 'fireAtWill' }),
     ]);
     expect(s).toMatchObject({ total: 4, live: 2, known: 1, missing: 1, awaiting: 1, armed: 3 });
