@@ -1,7 +1,8 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
 import { getLang } from '../i18n';
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { canRally, FLAGSHIP, isShip } from '../sim/data';
+import { canAimTower, canRally, FLAGSHIP, isShip } from '../sim/data';
+import { TOWERS } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type OwnView, type RallyPoint, type RevealView, type Vec } from '../sim/types';
 import { unitArt, type Art } from './art';
 import { spans } from './features';
@@ -448,6 +449,22 @@ export class OrderLayer {
     }
   }
 
+  /** Valitun tykkitornin kantama tähdätessä ja käsketty maapiste (G) punaisena hiusristikkona. */
+  private drawTowerAim(g: Graphics, b: GameView['buildings'][number], o: Overlay, tilePx: number, now: number): void {
+    const px = U / tilePx, range = TOWERS[b.kind]?.range ?? 0, centre = { x: b.x + b.size / 2, y: b.y + b.size / 2 };
+    if (o.aim === 'attack' && range > 0) {
+      dashedCircle(g, centre, range, CREAM, Math.max(4, 3.6 * px), 0.5, now / 9000);
+      dashedCircle(g, centre, range, RED, Math.max(2.2, 1.8 * px), 0.8, now / 9000);
+    }
+    const at = b.aim;
+    if (!at) return;
+    const r = Math.max(0.45, 9.5 / tilePx) * U, c = r * 1.5, x = at.x * U, y = at.y * U;
+    g.moveTo(centre.x * U, centre.y * U).lineTo(x, y).stroke({ width: Math.max(1.5, 1.6 * px), color: RED, alpha: 0.45 });
+    g.circle(x, y, r).stroke({ width: Math.max(4.5, 4 * px), color: CREAM, alpha: 0.7 });
+    g.circle(x, y, r).stroke({ width: Math.max(2.2, 2 * px), color: RED, alpha: 0.95 });
+    g.moveTo(x - c, y).lineTo(x + c, y).moveTo(x, y - c).lineTo(x, y + c).stroke({ width: Math.max(2.2, 2 * px), color: RED, alpha: 0.95, cap: 'round' });
+  }
+
   /** Valitun kouluttavan rakennuksen kokoontumispiste: katkoviiva ja faction-kohtainen lippu. */
   private drawRally(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
     const g = this.rallyLine;
@@ -455,6 +472,7 @@ export class OrderLayer {
     const b = !revealed && o.selectedBuilding !== null
       ? view.buildings.find((x) => x.id === o.selectedBuilding)
       : undefined;
+    if (b && canAimTower(b.kind)) this.drawTowerAim(g, b, o, tilePx, now);
     if (!b || !canRally(b.kind)) {
       this.rallyCloth.visible = this.rallyPole.visible = false;
       return;

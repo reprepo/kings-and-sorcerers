@@ -114,7 +114,7 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 * **Transport ship** kuljettaa joukkoja eikä ammu.
 * **Fighter ship** on nopea ja halpa. Se jahtaa kuljetuslaivoja ja veneitä (vahinko kuljetuslaivaan × 1,75).
 * **Anti-air ship** tekee ison vahingon lentäviin (× 2) ja normaalin vahingon fighter shipeihin, tulilaivoihin ja soutuveneisiin. Isoihin laivoihin vahinko on heikko (× 0,4).
-* **Battleship** voittaa muut laivat yksi vastaan yksi ja on ainoa laiva, joka ampuu maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa.
+* **Battleship** voittaa muut laivat yksi vastaan yksi ja on ainoa laiva, joka ampuu maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa. **Ammu kohtaan (G)** tulittaa valittua rantakohtaa; ammukset eivät kaada puita.
 * **Flagship** on kelluva komentaja. Sillä on oma käskytyskehä (8 ruutua, sama kuin minikomentajalla) ilman kyydissä olevaa komentajaa. Enintään 6 ruudun päässä olevat omat laivat tekevät 10 % enemmän vahinkoa. Niitä saa olla yksi pelaajaa kohti.
 * **Fire ship** räjähtää vihollislaivojen keskellä ja tuhoutuu itse. Räjähdys satuttaa myös omia. Jos se upotetaan ennen perille pääsyä, se ei räjähdä. *(viimeinen kohta on ehdotus)*
 * **Submarine** ei hyökkää, vaan piirtää karttaa kuten scout ja näkee kaksi kertaa niin suuren alueen.
@@ -140,7 +140,7 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 | Flying wagon, vain Brute | 500 / 350 (ennen 700 / 500) | 6 (ennen 8) | 75 s | 600 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,4 |
 
 * **Fighter** ampuu tykeillä ja osuu vain lentäviin.
-* **Bomber** pudottaa ruutipommeja maahan, rakennuksiin (× 2) ja laivoihin. Se ei osu lentäviin.
+* **Bomber** pudottaa ruutipommeja maahan, rakennuksiin (× 2) ja laivoihin. Se ei osu lentäviin. **Ammu kohtaan (G)** pommittaa valittua kohtaa, ja pommit kaatavat puita kuten katapultin kivet (3 osumaa). Lentävän vaunun pommit eivät kaada puita.
 * **Air transport** kuljettaa 10 joukkoa myös Classicissa, esimerkiksi joen ja muurien yli.
 * **Flying wagon** siirtyy workshopista Air complexiin ja halpenee. Wagon itse ei enää vaadi lumber millia (Air complex vaatii sen).
 * Lentävät voivat leijua rajatta, kuten flying wagon nyt. *(ehdotus)*

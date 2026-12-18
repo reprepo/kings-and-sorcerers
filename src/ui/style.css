@@ -321,8 +321,8 @@ button small:empty { display: none; }
 .kaivos-paikat i.varattu { background: #b98a2c; }
 .kaivos.taynna .kaivos-paikat i.varattu { background: var(--punainen); }
 .tyomaa, .koulutus { display: flex; flex-direction: column; gap: 6px; }
-.kokoontuminen { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #3b2a1a66; padding-top: 6px; }
-.kokoontuminen .kaskyt { margin: 0; }
+.kokoontuminen, .tornikasky { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #3b2a1a66; padding-top: 6px; }
+.kokoontuminen .kaskyt, .tornikasky .kaskyt { margin: 0; }
 .jono { display: flex; gap: 4px; }
 .jono button { flex: 1 1 0; min-width: 0; white-space: nowrap; height: 40px; flex-direction: column; gap: 3px; padding: 3px 0; font-size: 11.5px; letter-spacing: -.3px; line-height: 1; }
 .jono .kuva { width: 26px; height: 26px; }

@@ -54,7 +54,9 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 * Kaikki komennot löytyvät samasta valikosta painikkeina, joten pelaaminen ei vaadi näppäimistöä. Näppäimet ovat vain vapaaehtoisia pikavalintoja. *(pikavalinnat ovat ehdotus)*
 * Pelaaja valitsee vain määränpään, ja reitti piirtyy kartalle automaattisesti. Se lasketaan pelaajan omasta kartasta, joten väärennetty kartta johtaa myös reitin harhaan.
 * Käskyt voi laittaa jonoon pitämällä Shiftiä pohjassa, esimerkiksi: taistele ensin, mene sitten paikkaan X.
-* Joukon voi käskeä hyökkäämään alueelle.
+* Joukon voi käskeä hyökkäämään alueelle (**A**): klikkaus viholliseen hyökkää sen kimppuun, klikkaus tyhjään kohtaan hyökkää kaikkien alueella olevien kimppuun, ja vetämällä alueen koon voi valita itse.
+* **Ammu kohtaan (G)**: räjähtäviä ammuksia ampuvat (katapultti, pommittaja, lentävä vaunu ja taistelulaiva) tulittavat valittua maapistettä, kunnes saavat uuden käskyn. Jousiampujat, velhot, jousitorni ja linna eivät osaa tätä, ja sekavalinnassa muut jättävät käskyn väliin. Valitulle **cannon towerille** voi antaa saman käskyn kantaman sisälle; **Seis (S)** palauttaa sen ampumaan itse lähintä vihollista.
+* Katapultti, pommittaja ja cannon tower kaatavat puita räjähdyksillään (3 osumaa puuta kohti). Kun G-käsky osuu puuruutuun, ampuminen loppuu puun kaaduttua. Katapulttien ja pommittajien aluehyökkäys pelkkään metsään raivaa alueen puut.
 * Valikossa on valinta **Palaa kotiin, kun valmis**: joukko kävelee käskyn jälkeen itse kotiin. Kun se tulee näkökenttään, se muuttuu harmaasta haamusta oikeaksi joukoksi, joka näkyy reaaliajassa.
 * **Fight**-komennolla joukko pysähtyy aina taistelemaan, vaikka sillä olisi voimakas käsky mennä jonnekin.
 * Käskyä antaessa valitaan, miten voimakas se on. Tasot ovat normaali, voimakas (ohittaa käytöstilan) ja ehdoton (ohittaa myös fightin). *(kolme tasoa on ehdotus)*
@@ -119,7 +121,7 @@ Jos taistelujoukko on mind controlissa, omistaja huomaa sen vain näkemällä: y
 
 * Sovitut: päärakennus (päätukikohta ja uudet tukikohdat), parakit, scout tower (watch-tower), archer tower, muurit, blacksmith, lumber mill, maatila, mana fountain
 * **Blacksmith** päivittää aseita ja haarniskoja: joukot tekevät enemmän vahinkoa ja ottavat sitä vähemmän.
-* **Archer towerin** voi päivittää **cannon toweriksi**. Se tekee lisävahinkoa miekkamiehiin ja piiritysjoukkoihin, kuten katapultteihin, mutta ei voi hyökätä ilmaan.
+* **Archer towerin** voi päivittää **cannon toweriksi**. Se tekee lisävahinkoa miekkamiehiin ja piiritysjoukkoihin, kuten katapultteihin, mutta ei voi hyökätä ilmaan. Sen voi käskeä ampumaan valittua kohtaa (G), ja sen kuulat kaatavat puita.
 
 ### Joukot
 

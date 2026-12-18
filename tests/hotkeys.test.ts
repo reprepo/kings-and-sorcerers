@@ -1,11 +1,11 @@
 // Pikanäppäinkartan muotoilu, ristiriidattomuus kaikissa konteksteissa ja yhdenmukaisuus i18n-tekstien kanssa.
 import { describe, expect, it } from 'vitest';
 import { STANCE_LABELS_EN, STANCE_LABELS_FI, STRENGTH_LABELS_EN, STRENGTH_LABELS_FI } from '../src/i18n';
-import { BUILDINGS, canRally } from '../src/sim/data';
+import { BUILDINGS, canAimTower, canRally } from '../src/sim/data';
 import type { BuildingKind, Faction, Stance, Strength } from '../src/sim/types';
 import { BUILD_GROUPS, productsOf } from '../src/ui/economy';
 import {
-  BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, GLOBAL_KEYS, QUICK_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS,
+  BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, GLOBAL_KEYS, QUICK_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS,
   productKey, withKey,
 } from '../src/ui/hotkeys';
 
@@ -53,6 +53,15 @@ describe('käyttäjän pyytämät sidonnat', () => {
     expect(BUILD_TAB_KEYS).toEqual(['z', 'x', 'v']);
     expect(QUICK_KEYS).toEqual({ king: 'f1', commanders: 'f2', soldiers: 'f3', idleWorker: 'f4', idleScout: 'f5' });
   });
+
+  it('A hyökkää kohteeseen tai alueelle, G ampuu maapisteeseen ja väärennys siirtyi G:ltä Z:lle', () => {
+    expect(COMBAT_KEYS.attack).toBe('a');
+    expect(COMBAT_KEYS.ground).toBe('g');
+    expect(COMBAT_KEYS.forge).toBe('z');
+    expect(TOWER_KEYS).toEqual({ ground: 'g', stop: 's' });
+    // Velhon näkymättömyys on V, joten väärennys ei voi olla V (hallitun voi valita velhon kanssa).
+    expect(COMBAT_KEYS.forge).not.toBe(SPELL_KEYS.cloak);
+  });
 });
 
 describe('ristiriidattomuus kaikissa konteksteissa', () => {
@@ -66,6 +75,10 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
           ['global.pause', GLOBAL_KEYS.pause],
           ['building.cancelBuild', BUILDING_ACTION_KEYS.cancelBuild],
         ];
+        if (canAimTower(b)) {
+          entries.push(['tower.ground', TOWER_KEYS.ground]);
+          entries.push(['tower.stop', TOWER_KEYS.stop]);
+        }
         if (canRally(b)) {
           entries.push(['building.rally', BUILDING_ACTION_KEYS.rally]);
           entries.push(['building.clearRally', BUILDING_ACTION_KEYS.clearRally]);

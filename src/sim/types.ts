@@ -299,6 +299,7 @@ export interface BuildingView {
   quota?: Partial<Record<UnitKind, number>>; // kiintiötavoitteet yksikkölajeittain (vain > 0)
   rally?: RallyPoint | null;
   dock?: SeaSide;                     // telakan merta vasten oleva sivu: laivat lähtevät siltä
+  aim?: Vec;                          // tykkitornin käsketty maapiste (G), puuttuu = ampuu itse lähintä vihollista
 }
 /** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
 export interface MineView {
@@ -488,6 +489,8 @@ export interface Game {
   setRally(buildingId: number, rally: RallyPoint | null): void;
   /** Kytkee jonon toiston: valmistunut joukko palaa jonon perään ja maksetaan, kun se on taas kärjessä. */
   setRepeat(buildingId: number, on: boolean): void;
+  /** Käskee tykkitornin ampumaan maapistettä kantamansa sisällä (G), tai null = palaa automaattiseen tulitukseen. */
+  aimTower(buildingId: number, at: Vec | null): void;
   /** Vaihtaa rakennuksen tuotantotilan jonon ja kiintiötuotannon välillä. */
   setProdMode(buildingId: number, mode: ProdMode): boolean;
   /** Asettaa yksikkölajin kiintiötavoitteen (0..99) rakennuksessa. */

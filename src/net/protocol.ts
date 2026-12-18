@@ -89,6 +89,7 @@ export type GameMessage =
   | { t: 'cancelBuild'; buildingId: number }
   | { t: 'rally'; buildingId: number; rally: RallyPoint | null }
   | { t: 'repeat'; buildingId: number; on: boolean }
+  | { t: 'towerAim'; buildingId: number; at: Vec | null }
   | { t: 'release'; unitId: number }
   | { t: 'donate'; what: 'gold' | 'wood' }
   | { t: 'openSketch'; unitId: number }
@@ -300,6 +301,7 @@ function read(o: Raw): ClientMessage {
     case 'cancelBuild': return { t: 'cancelBuild', buildingId: id(o.buildingId) };
     case 'rally': return { t: 'rally', buildingId: id(o.buildingId), rally: o.rally === null ? null : rallyPoint(o.rally) };
     case 'repeat': return { t: 'repeat', buildingId: id(o.buildingId), on: bool(o.on) };
+    case 'towerAim': return { t: 'towerAim', buildingId: id(o.buildingId), at: o.at === null ? null : point(o.at) };
     case 'release': case 'openSketch': case 'openLetter': return { t: o.t, unitId: id(o.unitId) };
     case 'donate': return { t: 'donate', what: oneOf<'gold' | 'wood'>('gold', 'wood')(o.what) };
     case 'forgeSketch': return { t: 'forgeSketch', unitId: id(o.unitId), edits: list(mapEdit, LIMITS.edits)(o.edits) };

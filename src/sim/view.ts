@@ -86,6 +86,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.quota) bv.quota = { ...o.quota };
     if (o.rally) bv.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
     if (o.dock) bv.dock = o.dock;
+    if (o.aim) bv.aim = { x: o.aim.x, y: o.aim.y };
     buildings[i] = bv;
   }
   const lights = new Array<{ x: number; y: number; px: number; py: number; r: number }>(b.lights.length);

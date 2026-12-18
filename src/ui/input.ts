@@ -88,7 +88,10 @@ export class Input {
         } else if (m.aim === 'rally') {
           m.rallyAt(e.clientX, e.clientY);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
-        } else if (m.aim === 'follow' || m.aim === 'unload') {
+        } else if (m.aim === 'towerGround') {
+          m.towerAimAt(e.clientX, e.clientY, e.shiftKey);
+          this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        } else if (m.aim === 'follow' || m.aim === 'unload' || m.aim === 'ground') { // maahan ampuminen on aina yksi piste
           m.commandAt(e.clientX, e.clientY, m.aim, e.shiftKey);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
         } else if (m.canLineDrag(m.aim!)) {
