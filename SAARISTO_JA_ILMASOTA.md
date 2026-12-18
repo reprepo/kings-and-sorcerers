@@ -282,6 +282,7 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 ### Toteutuksessa tehdyt valinnat
 
 * Uusilla ilmajoukoilla panssari on 0, koska taulukossa ei ollut panssaria.
+* Lippulaivan voi rakentaa vasta, kun pelaajalla on castle (telakka itse vaatii fortressin).
 * Ilmatorjuntalaivan "isot laivat" ovat kuljetuslaiva, taistelulaiva ja lippulaiva.
 * Tulilaiva räjähtää 1,8 ruudun päässä kohteesta ja hakeutuu vain laivoihin, ei soutuveneisiin.
 * Sukellusvene kulkee jään alta täydellä nopeudella eikä riko jäätä.

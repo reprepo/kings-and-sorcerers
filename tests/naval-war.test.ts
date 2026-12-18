@@ -54,7 +54,7 @@ describe('laivat ja niiden arvot', () => {
     expect(TRAINING.fighterShip).toEqual({ cost: { gold: 140, wood: 110 }, food: 3, seconds: 24 });
     expect(TRAINING.antiAirShip).toEqual({ cost: { gold: 170, wood: 120 }, food: 3, seconds: 28 });
     expect(TRAINING.battleship).toEqual({ cost: { gold: 420, wood: 320 }, food: 7, seconds: 60 });
-    expect(TRAINING.flagship).toEqual({ cost: { gold: 600, wood: 450 }, food: 8, seconds: 80 });
+    expect(TRAINING.flagship).toEqual({ cost: { gold: 600, wood: 450 }, food: 8, seconds: 80, requires: ['castle'] });
     expect(TRAINING.fireShip).toEqual({ cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute' });
     expect(TRAINING.submarine).toEqual({ cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble' });
     const row = (k: UnitKind) => {
@@ -77,7 +77,7 @@ describe('laivat ja niiden arvot', () => {
       const a = isles({ faction });
       rich(a);
       a.raise('farm', 30, 30); a.raise('farm', 33, 30); a.raise('farm', 36, 30); a.raise('farm', 30, 33);
-      a.raise('fortress', 26, 14);
+      a.raise('castle', 26, 14);
       const yard = a.raise('shipyard', 42, 30);
       for (const k of ['fighterShip', 'antiAirShip', 'battleship', 'flagship', 'transportShip'] as const) expect(canTrain(a.w, 0, yard.id, k, 0), `${faction} ${k}`).toBe('ok');
       expect(canTrain(a.w, 0, yard.id, 'fireShip', 0)).toBe(faction === 'brute' ? 'ok' : 'notPossible');
@@ -238,10 +238,22 @@ describe('taistelu merellä', () => {
 });
 
 describe('lippulaiva', () => {
+  it('vaatii castlen: fortress ei riitä', () => {
+    const a = isles();
+    rich(a);
+    a.raise('farm', 30, 30); a.raise('farm', 33, 30); a.raise('farm', 36, 30);
+    const keep = a.raise('fortress', 26, 14);
+    const yard = a.raise('shipyard', 42, 30);
+    expect(canTrain(a.w, 0, yard.id, 'flagship', 0)).toBe('requires');
+    expect(canTrain(a.w, 0, yard.id, 'battleship', 0)).toBe('ok');
+    keep.kind = 'castle';
+    expect(canTrain(a.w, 0, yard.id, 'flagship', 0)).toBe('ok');
+  });
+
   it('niitä saa olla yksi pelaajaa kohti', () => {
     const a = isles();
     rich(a);
-    a.raise('farm', 30, 30); a.raise('farm', 33, 30); a.raise('farm', 36, 30); a.raise('fortress', 26, 14);
+    a.raise('farm', 30, 30); a.raise('farm', 33, 30); a.raise('farm', 36, 30); a.raise('castle', 26, 14);
     const yard = a.raise('shipyard', 42, 30);
     expect(UNIT_LIMITS.flagship).toBe(1);
     expect(buy(a, yard, 'flagship')).toBe('ok');

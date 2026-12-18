@@ -12,7 +12,7 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 * **Pelimuodot:** 1 vs. 1, yhdessä tekoälyä vastaan ja 2 vs. 2
 * **Ottelun kesto:** 20–30 min
 * **Tempo:** valittavissa asetuksista. Verkkopelissä nopeus on kaikilla sama, ja se valitaan ottelua luotaessa *(ehdotus)*
-* **Armeijan koko:** enintään 50–150 yksikköä pelaajaa kohti
+* **Armeijan koko:** enintään 50–250 yksikköä pelaajaa kohti
 * **Ohjaus:** kaikki liikkuvat joukot, myös valejoukot, liikkuvat hiiren painalluksella kuten Warcraftissa ja Beyond All Reasonissa
 * **Voitto:** vihollisen pääkomentaja kuolee
 

@@ -56,7 +56,7 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   fighterShip: { cost: { gold: 140, wood: 110 }, food: 3, seconds: 24 },
   antiAirShip: { cost: { gold: 170, wood: 120 }, food: 3, seconds: 28 },
   battleship: { cost: { gold: 420, wood: 320 }, food: 7, seconds: 60 },
-  flagship: { cost: { gold: 600, wood: 450 }, food: 8, seconds: 80 },
+  flagship: { cost: { gold: 600, wood: 450 }, food: 8, seconds: 80, requires: ['castle'] },
   fireShip: { cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute' },
   submarine: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble' },
   spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: ['blacksmith'], faction: 'noble' },
@@ -143,7 +143,7 @@ export const ICE_RIM = 3;            // talvella saaren ympärille jäätyvän r
 /** Jääreunus: vesiruutu jäätyy, jos jokin maaruutu on siitä enintään näin kaukana (dx² + dy²). 3 ruutua suoraan, (3, 1) ja (2, 2) vinottain. */
 export const ICE_RIM_REACH2 = ICE_RIM * ICE_RIM + 1;
 export const QUEUE_MAX = 99;
-export const FOOD_MAX = 150;
+export const FOOD_MAX = 250;
 /** Joukkojen enimmäismäärät pelaajaa kohti. Minikomentajien määrä riippuu päärakennuksista (buildings.ts). */
 export const UNIT_LIMITS: Partial<Record<UnitKind, number>> = { decoy: 12, flagship: 1 };
 export const DECOY_MAX = UNIT_LIMITS.decoy!;
