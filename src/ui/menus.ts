@@ -527,6 +527,8 @@ export class StartMenu {
     const onlineBtn = button(tr('Online', 'Verkkopeli'), () => cb.ononline(), { cls: 'valikko-nappi' });
     const helpBtn = button(tr('How to play', 'Näin pelaat'), () => this.openModal('help', helpBtn), { cls: 'valikko-nappi' });
     const settingsBtn = button(tr('Settings', 'Asetukset'), () => this.openModal('settings', settingsBtn), { cls: 'valikko-nappi' });
+    // Jokaisella napilla oma aarrekarttansa (aarrekartat/kartta-1…5.svg)
+    [this.playBtn, this.tutorialBtn, onlineBtn, helpBtn, settingsBtn].forEach((b, i) => b.classList.add(`kartta-${i + 1}`));
 
     const hero = h('section', { class: 'alku-kehys', 'aria-label': tr('Main menu', 'Alkuvalikko') },
       menuCrest(),

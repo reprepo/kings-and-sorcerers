@@ -642,7 +642,7 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
   gap: 10px;
   margin-top: 4px;
 }
-/* Päävalikon napit: sama aarrekartta jokaisessa (vasemmalla manner, oikealla saaristo), teksti nauhalla keskellä. */
+/* Päävalikon napit: jokaisessa oma aarrekartta (manner vasemmalla, meri ja saaret oikealla), teksti nauhalla keskellä. */
 .valikko-nappi {
   position: relative;
   width: 100%;
@@ -653,7 +653,7 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
   justify-content: center;
   overflow: hidden;
   color: var(--muste);
-  background: #e8d4a2 url('./aarrekartta.svg') center / cover no-repeat;
+  background: #e8d4a2 center / cover no-repeat;
   border: 1.5px solid #2b1d11;
   border-radius: 3px;
   box-shadow:
@@ -662,6 +662,11 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
     0 3px 10px rgba(10, 6, 3, 0.34);
   transition: transform .14s ease, box-shadow .14s ease, filter .14s ease;
 }
+.valikko-nappi.kartta-1 { background-image: url('./aarrekartat/kartta-1.svg'); }
+.valikko-nappi.kartta-2 { background-image: url('./aarrekartat/kartta-2.svg'); }
+.valikko-nappi.kartta-3 { background-image: url('./aarrekartat/kartta-3.svg'); }
+.valikko-nappi.kartta-4 { background-image: url('./aarrekartat/kartta-4.svg'); }
+.valikko-nappi.kartta-5 { background-image: url('./aarrekartat/kartta-5.svg'); }
 .valikko-nappi .nimi {
   position: relative;
   padding: 3px 22px 4px;
@@ -768,7 +773,7 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
   color: var(--muste);
   background:
     linear-gradient(rgba(243, 232, 204, 0.55), rgba(243, 232, 204, 0.55)),
-    #e8d4a2 url('./aarrekartta.svg') 72% center / auto 160% no-repeat;
+    #e8d4a2 url('./aarrekartat/kartta-3.svg') 72% center / auto 160% no-repeat;
   border: 1px solid #2b1d11;
   box-shadow: inset 0 0 0 1px rgba(247, 238, 214, 0.4), inset 0 0 6px rgba(122, 81, 38, 0.45);
 }
