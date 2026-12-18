@@ -894,6 +894,26 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
   gap: 24px;
   align-items: start;
 }
+/* Yksinpelin kokoonpano: pelimuoto, puolet ja botit */
+.kokoonpano { display: flex; flex-direction: column; gap: 6px; }
+.kokoonpano .pelimuoto > button, .kokoonpano-sijoittelu .ryhma > button { flex: 1 1 0; padding: 6px 6px; font-size: 13.5px; white-space: nowrap; }
+.kokoonpano-yla { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.kokoonpano-maara { font-weight: 600; font-size: 15px; }
+.kokoonpano-puolet { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; align-items: start; }
+.kokoonpano-puolet.yksi { grid-template-columns: 1fr; }
+.kokoonpano-puoli { display: flex; flex-direction: column; gap: 5px; }
+.kokoonpano-puoli h4 { margin: 0; font-size: 15px; }
+.kokoonpano-puoli .paikat { margin-bottom: 0; }
+.kokoonpano .paikka.botti { min-height: 0; padding: 4px 8px; gap: 4px 8px; }
+.kokoonpano .paikka.botti .kuka { flex: 1 1 86px; }
+.kokoonpano .paikka.botti .ryhma > button { font-size: 13px; padding: 2px 7px; }
+.kokoonpano-puolet.yksi .paikka.botti .kuka { flex-basis: 120px; }
+.kokoonpano .poista-botti { padding: 0 9px; font-size: 17px; line-height: 1.3; }
+.kokoonpano .lisaa-botti { align-self: flex-start; font-size: 14px; padding: 4px 12px; }
+.kokoonpano button:disabled { opacity: .42; cursor: not-allowed; }
+.kokoonpano-sijoittelu { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.kokoonpano-sijoittelu .ryhma { flex: 1 1 auto; }
+.kokoonpano .selitys { margin: 0; }
 .ottelu-sarake { display: flex; flex-direction: column; gap: 6px; }
 .ottelu-sarake label { font-weight: 600; font-size: 13px; color: var(--muste-haalea); }
 .ottelu-sarake label:not(:first-child) { margin-top: 8px; }
@@ -990,6 +1010,7 @@ summary:hover { color: var(--muste); }
   .tausta-tieto { left: 12px; right: 12px; bottom: 12px; justify-content: center; flex-wrap: wrap; }
   .modaali-kortti { padding: 16px 18px 18px; }
   .ottelu-ruudukko { grid-template-columns: 1fr; gap: 12px; }
+  .kokoonpano-puolet { grid-template-columns: 1fr; }
   .ottelu-lomake .karttakoko { flex-wrap: wrap; }
   .puolet { grid-template-columns: 1fr; }
 }
@@ -1102,6 +1123,10 @@ input.koodi::placeholder { opacity: .45; }
 .paikka { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; min-height: 52px; border: 1.5px solid #3b2a1a80; border-radius: 3px; background: #fbf0d3; }
 .paikka.oma { border-color: var(--muste); box-shadow: inset 4px 0 0 var(--sininen); }
 .paikka.open { border-style: dashed; background: none; }
+.paikka.closed { border-style: dotted; background: none; }
+.paikka.closed .kuka { opacity: .62; }
+.paikka.closed .kuka strong { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.paikat > .lisaa-paikka { align-self: flex-start; font-size: 14px; padding: 3px 12px; margin-bottom: 4px; }
 .kuka { flex: 1 1 110px; min-width: 0; line-height: 1.2; }
 .kuka strong, .kuka small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kuka small:empty { display: none; }

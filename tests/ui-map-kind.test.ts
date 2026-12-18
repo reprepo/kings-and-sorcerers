@@ -25,12 +25,12 @@ describe('asetukset: karttatyyppi säilyy ja pysyy sallittuna', () => {
     expect(parseSettings('{"mapKind":7}').mapKind).toBe('classic');
   });
   it('tallennettu asetus kulkee JSONin läpi muuttumattomana', () => {
-    const s = withMapKind(base({ mapSize: 'massive', opponent: 'hard' }), 'archipelago').settings;
+    const s = withMapKind(base({ mapSize: 'massive', enemies: [{ faction: 'noble', level: 'hard' }] }), 'archipelago').settings;
     expect(parseSettings(JSON.stringify(s))).toEqual(s);
   });
   it('rikkinäinen tallennus (Saaristo pienellä kartalla harjoitusvihollista vastaan) korjautuu luettaessa', () => {
     const s = parseSettings('{"mapKind":"archipelago","mapSize":"small","opponent":"practice"}');
-    expect(s).toMatchObject({ mapKind: 'archipelago', mapSize: 'large', opponent: DEFAULT_AI_OPPONENT });
+    expect(s).toMatchObject({ mapKind: 'archipelago', mapSize: 'large', enemies: [{ faction: 'noble', level: DEFAULT_AI_OPPONENT }] });
   });
 });
 
@@ -40,7 +40,7 @@ describe('Saariston säännöt valikossa', () => {
     expect(MAP_SIZE_LIST.every((k) => sizeAllowed('classic', k))).toBe(true);
     expect(OPPONENT_LIST.filter((o) => !opponentAllowed('archipelago', o))).toEqual(['practice']);
     expect(OPPONENT_LIST.every((o) => opponentAllowed('classic', o))).toBe(true);
-    expect(DEFAULT_AI_OPPONENT).toBe(parseSettings(null).opponent);
+    expect(DEFAULT_AI_OPPONENT).toBe(parseSettings(null).enemies[0]!.level);
   });
   it('Saaristo vaihtaa pienen ja keskikokoisen kartan suureksi, isommat säilyvät', () => {
     for (const k of ['small', 'medium'] as MapSizeKey[]) {
@@ -55,13 +55,13 @@ describe('Saariston säännöt valikossa', () => {
     }
   });
   it('Saaristo vaihtaa harjoitusvihollisen oletustekoälyksi, tekoälyn taso säilyy', () => {
-    const fix = withMapKind(base({ opponent: 'practice', mapSize: 'huge' }), 'archipelago');
+    const fix = withMapKind(base({ enemies: [{ faction: 'noble', level: 'practice' }], mapSize: 'huge' }), 'archipelago');
     expect(fix).toMatchObject({ sizeChanged: false, opponentChanged: true });
-    expect(fix.settings.opponent).toBe('normal');
-    for (const o of ['easy', 'normal', 'hard'] as const) expect(withMapKind(base({ opponent: o }), 'archipelago').settings.opponent).toBe(o);
+    expect(fix.settings.enemies[0]!.level).toBe('normal');
+    for (const o of ['easy', 'normal', 'hard'] as const) expect(withMapKind(base({ enemies: [{ faction: 'noble', level: o }] }), 'archipelago').settings.enemies[0]!.level).toBe(o);
   });
   it('paluu Klassiseen ei muuta kokoa eikä vastustajaa, eikä muihin asetuksiin kosketa', () => {
-    const arch = withMapKind(base({ mapSize: 'small', opponent: 'practice', seed: 'abc', faction: 'noble', seasons: false }), 'archipelago').settings;
+    const arch = withMapKind(base({ mapSize: 'small', enemies: [{ faction: 'noble', level: 'practice' }], seed: 'abc', faction: 'noble', seasons: false }), 'archipelago').settings;
     const back = withMapKind(arch, 'classic');
     expect(back).toMatchObject({ sizeChanged: false, opponentChanged: false });
     expect(back.settings).toEqual({ ...arch, mapKind: 'classic' });
@@ -69,8 +69,8 @@ describe('Saariston säännöt valikossa', () => {
   });
   it('jokainen valikossa mahdollinen yhdistelmä kelpaa simulaatiolle', () => {
     for (const k of MAP_KINDS) for (const size of MAP_SIZE_LIST) for (const opponent of OPPONENT_LIST) {
-      const s = withMapKind(base({ mapSize: size, opponent }), k).settings;
-      expect(sizeAllowed(s.mapKind, s.mapSize) && opponentAllowed(s.mapKind, s.opponent)).toBe(true);
+      const s = withMapKind(base({ mapSize: size, enemies: [{ faction: 'noble', level: opponent }] }), k).settings;
+      expect(sizeAllowed(s.mapKind, s.mapSize) && opponentAllowed(s.mapKind, s.enemies[0]!.level)).toBe(true);
     }
   });
 });

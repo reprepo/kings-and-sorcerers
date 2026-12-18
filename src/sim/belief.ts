@@ -85,7 +85,7 @@ export interface Belief {
   contact: Map<number, boolean>;
   contactRest: Unit[];
   allyLinked: boolean;    // onko juuri nyt yhteys elävään liittolaiseen
-  allyChartVer: number;   // liittolaisen chartVersion viimeisimmän yhdistämisen jälkeen, -1 = ei yhteyttä
+  allyChartVer: Map<PlayerId, number>; // kunkin liittolaisen chartVersion viimeisimmän yhdistämisen jälkeen, puuttuu = ei yhteyttä
   routes: RouteView[]; routeCache: RouteCache;
   liveTerrain: Uint8Array; liveTerrainVersion: number;
   litBuildings: Map<number, number>; // rakennukset ja suurin näköetäisyys, joka niistä on viety liveTerrainiin
@@ -114,7 +114,7 @@ export interface Belief {
 
 export function createBelief(me: PlayerId, chart: Chart, mapKind: MapKind = 'classic'): Belief {
   return {
-    me, chart, mapKind, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], contact: new Map(), contactRest: [], allyLinked: false, allyChartVer: -1,
+    me, chart, mapKind, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], contact: new Map(), contactRest: [], allyLinked: false, allyChartVer: new Map(),
     routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
@@ -701,8 +701,14 @@ export function areAlliesLinked(_w: World, a: Player, b: Player): boolean {
   return a.id !== b.id && a.team === b.team && !a.king.dead && !b.king.dead;
 }
 
-/** Yhdistää elävien liittolaisten valot, maaston ja kartat joka askeleella. */
+/** Yhdistää elävien liittolaisten valot, maaston ja kartat joka askeleella. Puolella voi olla useampi liittolainen. */
 export function linkAllies(w: World): void {
+  // Valot: oma ja kaikkien yhteydessä olevien liittolaisten. Ensimmäinen pari aloittaa omista valoista.
+  const lit = new Set<Belief>();
+  const lights = (x: Belief): Light[] => {
+    if (!lit.has(x)) { lit.add(x); x.lights = x.ownLights.slice(); }
+    return x.lights;
+  };
   for (let i = 0; i < w.players.length; i++) {
     const a = w.players[i];
     if (!a.belief || a.king.dead || a.heir !== null) continue;
@@ -710,11 +716,11 @@ export function linkAllies(w: World): void {
       const b = w.players[j];
       if (a.team !== b.team || !b.belief || b.king.dead || b.heir !== null) continue;
       const ba = a.belief, bb = b.belief;
-      if (!areAlliesLinked(w, a, b)) { ba.allyChartVer = -1; bb.allyChartVer = -1; continue; }
+      if (!areAlliesLinked(w, a, b)) { ba.allyChartVer.delete(b.id); bb.allyChartVer.delete(a.id); continue; }
       ba.allyLinked = true;
       bb.allyLinked = true;
       // Kartat yhdistyvät kumpaankin suuntaan heti alusta alkaen ja aina, kun jommankumman kartta muuttuu.
-      if (ba.allyChartVer !== bb.chartVersion || bb.allyChartVer !== ba.chartVersion) {
+      if (ba.allyChartVer.get(b.id) !== bb.chartVersion || bb.allyChartVer.get(a.id) !== ba.chartVersion) {
         const ground = w.ground[a.team];
         const ga = mergeChart(ba.chart, bb.chart);
         for (const t of a.ours) ba.chart.terrain[t] = ground[t];
@@ -724,11 +730,11 @@ export function linkAllies(w: World): void {
         for (const t of b.ours) bb.chart.terrain[t] = ground[t];
         for (const t of a.ours) bb.chart.terrain[t] = ground[t];
         if (gb.changed) bb.chartVersion++;
-        ba.allyChartVer = bb.chartVersion;
-        bb.allyChartVer = ba.chartVersion;
+        ba.allyChartVer.set(b.id, bb.chartVersion);
+        bb.allyChartVer.set(a.id, ba.chartVersion);
       }
-      ba.lights = [...ba.ownLights, ...bb.ownLights];
-      bb.lights = [...bb.ownLights, ...ba.ownLights];
+      lights(ba).push(...bb.ownLights);
+      lights(bb).push(...ba.ownLights);
       let newsA = false, newsB = false;
       for (const l of bb.ownLights) if (reveal(w, ba, l, l.r)) newsA = true;
       for (const l of ba.ownLights) if (reveal(w, bb, l, l.r)) newsB = true;

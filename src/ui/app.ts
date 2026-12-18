@@ -6,7 +6,7 @@ import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
 import { Renderer } from '../render/renderer';
 import { createGame, createMatch, createTutorial } from '../sim/game';
-import { MAP_SIZES, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type Season } from '../sim/types';
+import { MAP_SIZES, type Faction, type Game, type PlayerId } from '../sim/types';
 import { autoFullscreen, cancelAutoFullscreen } from './fullscreen';
 import { ensureInkFilters } from './ink';
 import { OnlineMenu } from './lobby';
@@ -14,7 +14,7 @@ import { randomSeed } from './logic';
 import { Match } from './match';
 import { StartMenu } from './menus';
 import { codeFromHash } from './online';
-import { DEFAULT_AI_OPPONENT, loadSettings, opponentAllowed, saveSettings, sizeAllowed, type Opponent, type Settings } from './settings';
+import { botNames, fixLineup, lineupOf, loadSettings, saveSettings, type Settings } from './settings';
 import { MenuShowcase } from './showcase';
 
 declare global {
@@ -66,11 +66,7 @@ export class App {
       onchange: save,
       onstart: (seed) => {
         this.maybeFullscreen();
-        void this.start(
-          seed, this.settings.faction, this.settings.opponent, this.settings.mapSize,
-          this.settings.seasons, this.settings.dayNight,
-          this.settings.startSeason, this.settings.startNight, this.settings.climatePace, this.settings.mapKind,
-        );
+        void this.start(seed, this.settings);
       },
       ontutorial: (f) => { this.maybeFullscreen(); void this.startTutorial(f); },
       ononline: () => this.openOnline(''),
@@ -102,39 +98,39 @@ export class App {
     addEventListener('hashchange', () => { const c = codeFromHash(location.hash); if (c && !this.match && !this.lobby.state.room) this.openOnline(c); });
   }
 
-  private async start(
-    seed: string,
-    faction: Faction,
-    opponent: Opponent,
-    mapSizeKey: MapSizeKey = this.settings.mapSize,
-    seasons: boolean = this.settings.seasons,
-    dayNight: boolean = this.settings.dayNight,
-    startSeason: Season = this.settings.startSeason,
-    startNight: boolean = this.settings.startNight,
-    climatePace: ClimatePace = this.settings.climatePace,
-    mapKind: MapKind = this.settings.mapKind,
-  ): Promise<void> {
-    // Saaristo: vähintään suuri kartta ja tekoäly vastustajana. Asetukset pitävät tämän jo, mutta simulaatio ei saa mahdotonta yhdistelmää.
-    if (!sizeAllowed(mapKind, mapSizeKey)) mapSizeKey = 'large';
-    if (!opponentAllowed(mapKind, opponent)) opponent = DEFAULT_AI_OPPONENT;
+  /** Yksinpeli asetusten kokoonpanolla. Uusinta ja uusi peli käyttävät samaa kokoonpanoa. */
+  private async start(seed: string, chosen: Settings): Promise<void> {
+    // Asetukset pitävät koon ja tasot jo sallittuina, mutta simulaatio ei saa mahdotonta yhdistelmää.
+    const cfg = fixLineup(chosen).settings;
+    const { faction, mapKind, seasons, dayNight, startSeason, startNight, climatePace, teamSpawn } = cfg;
+    const lineup = lineupOf(cfg), ffa = cfg.playMode === 'ffa';
+    const practice = lineup.length === 2 && lineup[1]!.bot === 'practice';
     this.menu.busy(true);
     try {
       const renderer = await this.renderer;
       await new Promise((r) => setTimeout(r, 20)); // napin teksti ehtii näkyviin ennen kartan luontia
       this.showcase.stop();
       this.close();
-      const mapSize = MAP_SIZES[mapSizeKey];
+      const mapSize = MAP_SIZES[cfg.mapSize];
       const climate = { startSeason, startNight, climatePace };
-      const make = opponent === 'practice'
+      const botName = botNames(lineup.map((p) => p.bot));
+      const make = practice
         ? (s: string, f: Faction): Game => createGame(s, f, mapSize, seasons, dayNight, climate)
         : (s: string, f: Faction): Game => {
-          const enemy: Faction = f === 'brute' ? 'noble' : 'brute';
           const m = createMatch({
             seed: s, mapSize, ...(mapKind === 'classic' ? {} : { mapKind }), forgedStart: false, seasons, dayNight, ...climate,
-            players: [{ faction: f, team: 0, control: 'seat' }, { faction: enemy, team: 1, control: 'seat' }],
+            ...(ffa ? { ffa: true } : lineup.length > 2 ? { teamSpawn } : {}),
+            players: lineup.map((p, i) => ({
+              faction: i === 0 ? f : p.faction, team: p.team, control: 'seat' as const,
+              ...(ffa ? { color: i, name: botName[i] ?? (cfg.name || tr('You', 'Sinä')) } : {}),
+            })),
           });
-          const ai = createAi({ seed: `${s}/ai`, level: opponent }), seat = m.seat(0), foe = m.seat(1);
-          return { ...seat, step() { ai.step(foe); m.step(); } };
+          // Ensimmäisen botin siemen on sama kuin ennen, jotta 1 vs. 1 -ottelu pysyy samana.
+          const bots = lineup.flatMap((p, i) => (p.bot && p.bot !== 'practice'
+            ? [{ ai: createAi({ seed: i === 1 ? `${s}/ai` : `${s}/ai${i}`, level: p.bot }), seat: m.seat(i as PlayerId) }]
+            : []));
+          const seat = m.seat(0);
+          return { ...seat, step() { for (const b of bots) b.ai.step(b.seat); m.step(); } };
         };
       this.show(new Match(seed || randomSeed(), faction, this.settings.speed, renderer, this.host, {
         speed: (v) => this.setSpeed(v),
@@ -142,8 +138,8 @@ export class App {
         setAudio: (p) => this.setAudio(p),
         language: this.settings.language,
         setLanguage: (l) => this.setLanguage(l),
-        restart: (s) => void this.start(s, faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace, mapKind),
-        fresh: () => void this.start('', faction, opponent, mapSizeKey, seasons, dayNight, startSeason, startNight, climatePace, mapKind),
+        restart: (s) => void this.start(s, cfg),
+        fresh: () => void this.start('', cfg),
         quit: () => this.quit(),
       }, this.audio, make), renderer);
       this.menu.busy(false);

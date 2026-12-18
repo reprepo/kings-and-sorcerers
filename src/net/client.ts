@@ -6,7 +6,7 @@ import {
   type AiLevel, type ClientMessage, type EliminatedNotice, type MatchEnd, type MatchStatus, type Mode, type RoomView, type StartPlayer,
 } from './protocol';
 import { RemoteGame } from './remote-game';
-import type { Chart, ClimatePace, Faction, MapKind, MapSizeKey, RevealView, Season, SpectatorMode, SpectatorSettings, TeamSpawnMode } from '../sim/types';
+import type { Chart, ClimatePace, Faction, MapKind, MapSizeKey, RevealView, Season, SpectatorMode, SpectatorSettings, Team, TeamSpawnMode } from '../sim/types';
 
 export { RemoteGame } from './remote-game';
 
@@ -133,7 +133,12 @@ export class LobbyClient {
   setSeed(seed: string): void { this.send({ t: 'seed', seed: seed.slice(0, LIMITS.seed) }); }
   setMode(mode: Mode): void { this.send({ t: 'mode', mode }); }
   setAi(seat: number, level: AiLevel, faction: Faction): void { this.send({ t: 'setSeat', seat, use: 'ai', level, faction }); }
+  /** Vapauttaa paikan: poistaa tekoälyn tai avaa suljetun paikan. */
   clearSeat(seat: number): void { this.send({ t: 'setSeat', seat, use: 'open', level: 'normal', faction: 'brute' }); }
+  /** Sulkee vapaan paikan: siihen ei voi liittyä, ja se jää ottelusta pois. */
+  closeSeat(seat: number): void { this.send({ t: 'setSeat', seat, use: 'closed', level: 'normal', faction: 'brute' }); }
+  /** Joukkueottelussa uusi vapaa paikka puolelle. */
+  addSeat(team: Team): void { this.send({ t: 'addSeat', team }); }
 
   // ---- Ottelu ----
   say(text: string): void { if (text.trim()) this.send({ t: 'chat', text: text.slice(0, LIMITS.chat) }); }
