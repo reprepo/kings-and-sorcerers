@@ -2,6 +2,7 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { canRow, isMachine, isShip, SPELLS } from '../sim/data';
 import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type UnitKind, type Vec } from '../sim/types';
+import { flapFrame, flapLift, flapPhase, flaps } from './aircraft';
 import { unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
@@ -16,6 +17,8 @@ const TOOLS = { gold: 'pick', wood: 'axe', build: 'hammer', repair: 'hammer' } a
 const SWING_MS = { gold: 980, wood: 1060, build: 640, repair: 640 } as const;
 const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone' } as const;
 /** Lentokorkeus ja hahmon yläreuna ruutuina maasta. */
+/** Siipien isku nostaa runkoa näin monta ruutua. */
+const FLAP_RISE = 0.05;
 const ALTITUDE: Partial<Record<UnitKind, number>> = { flyingWagon: 1.55, fighter: 1.55, bomber: 1.55, airTransport: 1.55 };
 const TOP: Record<UnitKind, number> = {
   commander: 2.1, minicommander: 2.5, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
@@ -174,7 +177,9 @@ export class Figure {
     this.lift = o.look === 'mark' ? 0 : ALTITUDE[o.kind] ?? 0;
     this.sling = isSling(o.kind, o.faction);
     const swing = this.sling && live ? swingPose(o.now - this.lunge.born) : null;
-    const name: ArtName = swing !== null ? `unit.catapult.brute.swing.${swing}.${o.look === 'enemy' ? 'enemy' : 'own'}` : under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
+    const wing = live && (o.kind === 'fighter' || o.kind === 'bomber') && flaps(o.kind, o.faction) ? flapPhase(o.kind, o.now, hash(this.id, 8)) : null;
+    const name: ArtName = swing !== null ? `unit.catapult.brute.swing.${swing}.${o.look === 'enemy' ? 'enemy' : 'own'}`
+      : wing !== null ? `unit.${o.kind as 'fighter' | 'bomber'}.${o.faction}.flap${flapFrame(wing)}.${o.look === 'enemy' ? 'enemy' : 'own'}` : under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
       : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}`
       : rowing ? `unit.${o.kind as 'scout' | 'messenger'}.${o.faction}.row${live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004 && Math.floor(o.now / 380 + hash(this.id, 7) * 2) % 2 ? 1 : 0}.${o.look}`
       : dived ? 'unit.submarine.dived'
@@ -206,7 +211,7 @@ export class Figure {
       const t = o.now / gait.ms + hash(this.id, 3) * 6, m = under ? 0.35 : 1;
       by = -Math.abs(Math.sin(t)) * gait.hop * m; rot = Math.sin(t) * gait.sway * m;
     } else if (live && !wet) by = Math.sin(o.now / 620 + hash(this.id, 5) * 6) * 0.012;
-    if (this.lift) by = -this.lift + Math.sin(o.now / 700 + hash(this.id, 5) * 6) * 0.09;
+    if (this.lift) by = -this.lift + Math.sin(o.now / 700 + hash(this.id, 5) * 6) * 0.09 - (wing === null ? 0 : flapLift(wing) * FLAP_RISE);
     const l = (o.now - this.lunge.born) / LUNGE_MS;
     if (l >= 0 && l < 1) {
       const s = Math.sin(l * Math.PI) * 0.34;

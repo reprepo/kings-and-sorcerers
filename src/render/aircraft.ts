@@ -7,25 +7,57 @@ import { arm, beard, fur, hand, helmet, kit, rod, type Kit } from './troops';
 
 export type Aircraft = 'fighter' | 'bomber' | 'airTransport';
 
-/** Sulkasiipi, joka nousee juuresta (x, y) taakse ylös. */
-function featherWing(p: Pen, k: Kit, x: number, y: number, s: number, fill: string): void {
-  const at = (a: number, b: number): Pt => [x + a * s, y + b * s];
+/** Siiven iskun asennot, iskun kesto ja alaspäin iskun osuus kierroksesta. Isku alas on nopea, nousu verkkainen. */
+export const FLAPS = 12;
+const FLAP_MS: Partial<Record<Aircraft, number>> = { fighter: 1000, bomber: 1500 };
+const DOWN = 0.4;
+/** Siipi kääntyy rungon pituusakselin ympäri: 0 = ylhäällä kuten piirroksessa, WING_DOWN = alhaalla rungon alla. */
+const WING_DOWN = 2.5, SPAN = 82, TIP_LAG = 0.12;
+/** Räpyttääkö kone siivillään: sulkasiipinen hävittäjä sekä nahkasiipiset hävittäjä ja pommittaja. */
+export const flaps = (kind: Aircraft, faction: Faction): boolean => kind === 'fighter' || (kind === 'bomber' && faction === 'brute');
+/** Siiven asento 0 (ylhäällä) .. 1 (alhaalla) kierroksen kohdassa t. */
+function stroke(t: number): number {
+  const u = ((t % 1) + 1) % 1, ease = (v: number): number => (1 - Math.cos(Math.PI * v)) / 2;
+  return u < DOWN ? ease(u / DOWN) : 1 - ease((u - DOWN) / (1 - DOWN));
+}
+/** Kierroksen kohta 0..1 hetkellä ms. Jokaisella koneella oma vaihe, ettei parvi räpyttele tahdissa. */
+export const flapPhase = (kind: Aircraft, ms: number, offset: number): number => (ms / (FLAP_MS[kind] ?? 1000) + offset) % 1;
+/** Piirrettävä asento kierroksen kohdasta. */
+export const flapFrame = (phase: number): number => Math.floor(phase * FLAPS) % FLAPS;
+/** Rungon nousu 0..1: alaspäin isku kantaa, joten runko on ylimmillään iskun lopussa. */
+export const flapLift = (phase: number): number => stroke(phase - 0.1);
+
+/** Siiven pisteet juuresta (x, y). Isku painaa siiven rungon alle; kärki tulee perässä, joten siipi taipuu. */
+function wingAt(x: number, y: number, s: number, phase: number | null): (a: number, b: number) => Pt {
+  if (phase === null) return (a, b) => [x + a * s, y + b * s];
+  return (a, b) => {
+    const u = Math.min(1, Math.max(0, -b / SPAN));
+    return [x + a * s, y + b * Math.cos(WING_DOWN * stroke(phase - TIP_LAG * u * u)) * s];
+  };
+}
+/** Siivellä on oma kynänsä, ettei sen muoto muuta muun koneen huojuntaa asennosta toiseen. */
+const wingPen = (p: Pen, seed: number): Pen => new Pen(p.c, seed, p.ink, p.wobble);
+
+/** Sulkasiipi, joka nousee juuresta (x, y) taakse ylös. phase = iskun kohta, null = paikallaan. */
+function featherWing(p0: Pen, k: Kit, x: number, y: number, s: number, fill: string, phase: number | null, seed: number): void {
+  const p = wingPen(p0, seed), at = wingAt(x, y, s, phase);
   const edge = [at(0, 0), at(-4, -34), at(-22, -62), at(-52, -80), at(-70, -82)];
-  const notches = [at(-64, -70), at(-60, -54), at(-54, -38), at(-42, -22), at(-26, -8)];
+  const notch = [[-64, -70], [-60, -54], [-54, -38], [-42, -22], [-26, -8]] as const;
+  const notches = notch.map(([a, b]) => at(a, b));
   const tips = [at(-74, -62), at(-70, -44), at(-60, -26), at(-44, -8)];
   const pts: Pt[] = [...edge];
   for (let i = 0; i < notches.length; i++) { pts.push(notches[i]); if (tips[i]) pts.push(tips[i]); }
   pts.push(at(-22, 4));
   p.within(pts, fill, 3.4, () => {
-    for (const n of notches) p.line([n, [n[0] + 22 * s, n[1] - 10 * s]], 2, k.ink);
+    for (const [a, b] of notch) p.line([at(a, b), at(a + 22, b - 10)], 2, k.ink);
     if (k.look === 'live') p.line([at(-10, -30), at(-28, -56), at(-50, -70)], 6 * s, 'rgba(255,255,255,.4)');
   }, 0.5, k.ink);
   p.line(edge.slice(0, 4), 8 * s, k.ink); p.line(edge.slice(0, 4), 4 * s, k.gold);
 }
 
 /** Lepakon nahkasiipi luisilla sormilla juuresta (x, y) taakse ylös. */
-function batWing(p: Pen, k: Kit, x: number, y: number, s: number, fill: string, patch: boolean): void {
-  const at = (a: number, b: number): Pt => [x + a * s, y + b * s];
+function batWing(p0: Pen, k: Kit, x: number, y: number, s: number, fill: string, patch: boolean, phase: number | null, seed: number): void {
+  const p = wingPen(p0, seed), at = wingAt(x, y, s, phase);
   const elbow = at(-26, -58), tips = [at(-72, -80), at(-82, -46), at(-62, -14)];
   p.within([at(0, 0), at(-4, -30), elbow, tips[0], at(-58, -56), tips[1], at(-60, -30), tips[2], at(-34, -6), at(-12, 2)], fill, 3.4, () => {
     if (patch) { p.shape([at(-40, -40), at(-24, -44), at(-22, -28), at(-38, -24)], k.main, 2.4, k.ink, 0.1); for (const d of [-36, -30]) p.line([at(d, -46), at(d + 1, -40)], 1.8, k.ink); }
@@ -33,7 +65,7 @@ function batWing(p: Pen, k: Kit, x: number, y: number, s: number, fill: string, 
   }, 0.3, k.ink);
   for (const t of tips) { p.line([elbow, t], 5.2 * s, k.ink); p.line([elbow, t], 2.4 * s, k.horn); }
   p.line([at(0, 0), at(-4, -30), elbow], 7 * s, k.ink); p.line([at(0, 0), at(-4, -30), elbow], 3.4 * s, k.horn);
-  p.shape([[elbow[0] - 3 * s, elbow[1] + 2 * s], [elbow[0] + 2 * s, elbow[1] - 12 * s], [elbow[0] + 5 * s, elbow[1] + 1 * s]], k.horn, 2.2, k.ink, 0);
+  p.shape([at(-29, -56), at(-24, -70), at(-21, -57)], k.horn, 2.2, k.ink, 0);
 }
 
 /** Kahva- tai pommivyön tynnyri: puu ja rautavanteet. */
@@ -57,9 +89,9 @@ function propeller(p: Pen, k: Kit, x: number, y: number, r: number): void {
 }
 
 // ---- Hävittäjä ---- (laatikko 212 x 160, rungon pohja kohdassa 98, 146)
-function nobleFighter(p: Pen, k: Kit): void {
+function nobleFighter(p: Pen, k: Kit, flap: number | null): void {
   const live = k.look === 'live';
-  featherWing(p, k, 124, 112, 0.92, live ? '#d9cba6' : k.paper);
+  featherWing(p, k, 124, 112, 0.92, live ? '#d9cba6' : k.paper, flap, 41);
   // Pyrstöviuhka ja joukkueen nauha
   p.shape([[28, 118], [6, 108], [14, 118], [2, 128], [28, 126]], k.main, 2.4, k.ink, 0.2);
   for (const [y, r] of [[112, -0.6], [121, -0.1], [130, 0.4]]) p.oval(30, y, 20, 7, k.paper, 2.6, k.ink, r);
@@ -70,7 +102,7 @@ function nobleFighter(p: Pen, k: Kit): void {
     if (live) p.line([[56, 119], [146, 115]], 3, 'rgba(255,255,255,.4)');
   }, 0.5, k.ink);
   p.oval(194, 125, 6, 6, k.gold, 2.4);
-  featherWing(p, k, 98, 118, 1.1, k.paper);
+  featherWing(p, k, 98, 118, 1.1, k.paper, flap, 42);
   // Lentäjä
   p.shape([[108, 118], [110, 100], [134, 100], [138, 118]], k.main, 2.8, k.ink, 0.4);
   head(p, k, 122, 88, 0.7); helmet(p, k, 122, 87, 0.7);
@@ -84,9 +116,9 @@ function nobleFighter(p: Pen, k: Kit): void {
   arm(p, k, [[156, 106], [166, 108]], 8, k.dark); hand(p, k, 169, 106, 4.4);
 }
 
-function bruteFighter(p: Pen, k: Kit): void {
+function bruteFighter(p: Pen, k: Kit, flap: number | null): void {
   const live = k.look === 'live';
-  batWing(p, k, 126, 108, 0.9, k.furDark, false);
+  batWing(p, k, 126, 108, 0.9, k.furDark, false, flap, 43);
   // Repaleinen nahkapyrstö joukkueen värissä
   p.shape([[40, 116], [10, 94], [18, 112], [4, 120], [18, 128], [6, 142], [40, 130]], k.main, 2.8, k.ink, 0.15);
   // Hirsirunko, rautavanteet ja selkäpiikit
@@ -104,7 +136,7 @@ function bruteFighter(p: Pen, k: Kit): void {
   p.shape([[164, 104], [188, 104], [200, 116], [194, 130], [170, 130], [160, 118]], k.horn, 3, k.ink, 0.4);
   p.oval(181, 113, 3.4, 4, k.ink); p.line([[190, 122], [198, 122]], 2, k.ink);
   p.shape([[186, 126], [200, 128], [206, 114], [198, 120], [188, 120]], k.horn, 2.4, k.ink, 0.5);
-  batWing(p, k, 100, 114, 1.08, k.fur, true);
+  batWing(p, k, 100, 114, 1.08, k.fur, true, flap, 44);
   // Ratsastaja
   p.shape([[112, 112], [114, 96], [138, 96], [140, 112]], k.main, 2.8, k.ink, 0.4);
   fur(p, k, 126, 98, 15, 8);
@@ -151,9 +183,9 @@ function nobleBomber(p: Pen, k: Kit): void {
   p.line([[126, 204], [126, 212]], 3, k.ink); bomb(p, k, 126, 220, 9, false);
 }
 
-function bruteBomber(p: Pen, k: Kit): void {
+function bruteBomber(p: Pen, k: Kit, flap: number | null): void {
   const live = k.look === 'live';
-  batWing(p, k, 148, 118, 1.15, k.furDark, false);
+  batWing(p, k, 148, 118, 1.15, k.furDark, false, flap, 45);
   p.shape([[42, 132], [8, 104], [18, 128], [2, 140], [18, 150], [8, 170], [42, 152]], k.main, 3, k.ink, 0.15);
   for (const x of [84, 106, 128, 150, 172]) p.shape([[x - 7, 122], [x - 1, 100], [x + 8, 121]], k.horn, 2.4, k.ink, 0.1);
   // Paksu hirsirunko
@@ -170,7 +202,7 @@ function bruteBomber(p: Pen, k: Kit): void {
   p.shape([[176, 122], [178, 104], [202, 104], [204, 122]], k.main, 2.8, k.ink, 0.4);
   fur(p, k, 190, 106, 16, 8);
   head(p, k, 190, 90, 0.76); beard(p, k, 195, 96, 0.64); helmet(p, k, 190, 89, 0.76);
-  batWing(p, k, 116, 126, 1.25, k.fur, true);
+  batWing(p, k, 116, 126, 1.25, k.fur, true, flap, 46);
   // Köysillä vatsaan sidotut ruutitynnyrit ja piikkipommi
   for (const x of [88, 166]) p.line([[x, 156], [x + 4, 196]], 3, k.ink);
   keg(p, k, 98, 180, 14); keg(p, k, 156, 180, 14); keg(p, k, 127, 186, 16, true);
@@ -261,17 +293,19 @@ function bruteTransport(p: Pen, k: Kit): void {
   ladder(p, k, 160, 262, 292);
 }
 
-const AIRCRAFT: Record<Aircraft, [(p: Pen, k: Kit) => void, (p: Pen, k: Kit) => void]> = {
+type Draw = (p: Pen, k: Kit, flap: number | null) => void;
+const AIRCRAFT: Record<Aircraft, [Draw, Draw]> = {
   fighter: [nobleFighter, bruteFighter], bomber: [nobleBomber, bruteBomber], airTransport: [nobleTransport, bruteTransport],
 };
-/** Laatikot: leveys, korkeus, ankkuri ja leveys ruutuina. Ankkuri on koneen pohjassa. */
+/** Laatikot: leveys, korkeus, ankkuri ja leveys ruutuina. Ankkuri on koneen pohjassa. Hävittäjän laatikossa on tilaa alas lyödyille siiville. */
 export const AIR_BOX: Record<Aircraft, { w: number; h: number; ax: number; ay: number; tiles: number }> = {
-  fighter: { w: 212, h: 160, ax: 98, ay: 146, tiles: 2.5 },
+  fighter: { w: 212, h: 196, ax: 98, ay: 146, tiles: 2.5 },
   bomber: { w: 256, h: 232, ax: 122, ay: 214, tiles: 3.45 },
   airTransport: { w: 300, h: 300, ax: 154, ay: 282, tiles: 4.3 },
 };
 
-export function drawAircraft(c: Ctx, kind: Aircraft, faction: Faction, look: UnitLook): void {
-  const k = kit(look, faction), draw = AIRCRAFT[kind][k.brute ? 1 : 0];
-  haloed(c, look, (f) => { f.translate(4, 5); draw(new Pen(f, 340, k.ink, 0.7), k); }, 0.94);
+/** Kone. flap = siiven iskun asento 0..FLAPS-1, null = siivet ylhäällä paikallaan. */
+export function drawAircraft(c: Ctx, kind: Aircraft, faction: Faction, look: UnitLook, flap: number | null = null): void {
+  const k = kit(look, faction), draw = AIRCRAFT[kind][k.brute ? 1 : 0], phase = flap === null ? null : flap / FLAPS;
+  haloed(c, look, (f) => { f.translate(4, 5); draw(new Pen(f, 340, k.ink, 0.7), k, phase); }, 0.94);
 }

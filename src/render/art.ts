@@ -10,7 +10,7 @@ import type { BuildingKind, Faction, SeaSide, SnowMarkKind, UnitKind } from '../
 import { BUILDINGS } from '../sim/data';
 import { drawFolk, type Folk } from './casters';
 import { drawCivic, type Civic } from './civic';
-import { AIR_BOX, drawAircraft } from './aircraft';
+import { AIR_BOX, drawAircraft, FLAPS, flaps } from './aircraft';
 import { drawAirComplex, drawRocketTower } from './airfield';
 import * as d from './drawings';
 import * as e from './effects-art';
@@ -54,6 +54,8 @@ export type ArtName =
   | `unit.${Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}`
   | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}`
   | `unit.mole.under.${'own' | 'ghost'}` | `unit.catapult.brute.swing.${number}.${'own' | 'enemy'}`
+  // Siipien räpytys: hävittäjät ja Bruten pommittaja, vain näkyvissä olevat
+  | `unit.${'fighter' | 'bomber'}.${Faction}.flap${number}.${'own' | 'enemy'}`
   // Laivat: kyydissä olevat näkyvät omassa laivassa, soutava lähetti tai scout veneessä (kaksi airojen asentoa), vana ja vesirengas.
   | `unit.${CargoShip}.${Faction}.own.crew${number}` | `unit.${Rower}.${Faction}.row${0 | 1}.${UnitLook}` | `wake.${number}` | 'ripple'
   // Sukelluksissa oleva sukellusvene omistajalle ja liittolaiselle
@@ -210,6 +212,10 @@ times(WAKES, (i) => def(`wake.${i}`, 224, 80, 1, 212, 40, 2.6, (c) => drawWake(c
 def('ripple', 192, 64, 1, 96, 32, 2.4, drawRipple);
 def('unit.submarine.dived', DIVED_BOX.w, DIVED_BOX.h, 1.4, DIVED_BOX.ax, DIVED_BOX.ay, DIVED_BOX.tiles, (c) => drawSubmarineDived(c, 'own'));
 for (const look of ['own', 'ghost'] as const) troop(`unit.mole.under.${look}`, 'burrowed', 'noble', look);
+for (const look of SIDES) for (const kind of ['fighter', 'bomber'] as const) for (const f of FACTIONS) if (flaps(kind, f)) for (let i = 0; i < FLAPS; i++) {
+  const b = AIR_BOX[kind];
+  def(`unit.${kind}.${f}.flap${i}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawAircraft(c, kind, f, look, i));
+}
 for (const look of SIDES) for (let i = 0; i < SWINGS; i++) def(`unit.catapult.brute.swing.${i}.${look}`, SLING.w, SLING.h + SLING_UP, 1.4, SLING.ax, SLING.ay + SLING_UP * 0.94, SLING.tiles, (c) => drawSwing(c, i, look, SLING_UP));
 const SPECIAL: ReadonlySet<UnitKind> = new Set<UnitKind>(['giant', 'flyingWagon', 'spy', 'mole', 'fireShip', 'submarine']);
 /** Yksikön kuva. Kaikilla yhteisillä yksiköillä on oma Brute- ja Noble-mallinsa. */
