@@ -1,10 +1,10 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, QUEUE_MAX, TRAINING, canRally, isBuildingUpgrade } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade } from '../sim/data';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
-import { BUILDING_ACTION_KEYS, REPEAT_KEY, productKey } from './hotkeys';
+import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
 import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productHelp, productName } from './names';
 import { Shop, type Offer, type Ware } from './shop';
@@ -19,6 +19,10 @@ export interface BuildingActions {
   clearRally(): void;
   toggleRepeat(): void;
   toggleProdMode(): void;
+  /** Tykkitornin G-tähtäys: klikkaa sitten kohta kantaman sisältä. */
+  towerGround(): void;
+  /** Tykkitorni lopettaa maapisteen ampumisen ja palaa automaattiseen tulitukseen. */
+  towerStop(): void;
 }
 /** Kaikki, mistä rakennuksen paneeli piirretään. */
 export interface BuildingState {
@@ -27,6 +31,8 @@ export interface BuildingState {
   problem(kind: ProductKind): Shortage | null;
   rallying: boolean;
   rallyLabel: string;
+  /** Tykkitornin G-tähtäys on päällä. */
+  towerAiming?: boolean;
   /** Montako tämän lajin joukkoa pelaajalla tiedetään olevan (kiintiölaskuria varten). */
   armyCount?(kind: UnitKind): number;
   tutorial?: TutorialPermissions | null;
@@ -100,6 +106,10 @@ export class BuildingPanel {
   private queueTitle = h('h3');
   private slots: { el: HTMLButtonElement; name: HTMLElement; bar: HTMLElement }[] = [];
   private note = h('p', { class: 'selitys' });
+  private towerBox: HTMLElement;
+  private towerGroundBtn: HTMLButtonElement;
+  private towerStopBtn: HTMLButtonElement;
+  private towerStatus = h('p', { class: 'tila' });
 
   constructor(faction: Faction, act: BuildingActions) {
     const wares = new Map<ProductKind, Ware>();
@@ -149,6 +159,21 @@ export class BuildingPanel {
       h('div', { class: 'kaskyt' }, h('div', {}, this.rallyBtn, this.clearRallyBtn, this.repeatBtn), h('div', {}, this.prodModeBtn)),
       this.rallyStatus,
     );
+    this.towerGroundBtn = button(tr('Attack ground', 'Ammu kohtaan'), () => act.towerGround(), {
+      key: TOWER_KEYS.ground, toggle: true,
+      help: tr(
+        `Then click a spot within range: the tower keeps firing at it instead of enemies until you press Stop. A tree falls in ${CATAPULT_TREE_HITS} hits, and then the tower goes back to firing on its own.`,
+        `Klikkaa sitten kohta kantaman sisältä: torni ampuu sitä vihollisten sijaan, kunnes painat Seis. Puu kaatuu ${CATAPULT_TREE_HITS} osumalla, minkä jälkeen torni ampuu taas itse.`,
+      ),
+    });
+    this.towerStopBtn = button(tr('Stop', 'Seis'), () => act.towerStop(), {
+      key: TOWER_KEYS.stop,
+      help: tr('Stops firing at the chosen spot. The tower fires at the nearest enemy on its own again.', 'Lopettaa kohtaan ampumisen. Torni ampuu taas itse lähintä vihollista.'),
+    });
+    this.towerBox = h('div', { class: 'tornikasky', role: 'group', 'aria-label': tr('Tower orders', 'Tornin käskyt'), hidden: true },
+      h('div', { class: 'kaskyt' }, h('div', {}, this.towerGroundBtn, this.towerStopBtn)),
+      this.towerStatus,
+    );
     this.cancelBuildBtn = button(tr('Cancel construction', 'Peru rakentaminen'), () => act.cancelBuild(this.id), {
       key: BUILDING_ACTION_KEYS.cancelBuild,
       help: tr(
@@ -160,7 +185,7 @@ export class BuildingPanel {
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp, this.cancelBuildBtn);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),
-      this.site, this.note, this.rallyBox, this.making);
+      this.site, this.note, this.towerBox, this.rallyBox, this.making);
   }
 
   update(s: BuildingState | null): void {
@@ -198,6 +223,16 @@ export class BuildingPanel {
       setAttr(this.prodModeBtn, 'aria-pressed', String(quota));
       setText(this.prodModeState, quota ? tr('quota', 'kiintiö') : tr('queue', 'jono'));
       setText(this.rallyStatus, s.rallyLabel);
+    }
+
+    const aimable = ready && canAimTower(b.kind) && (!s.tutorial || s.tutorial.commands.attack);
+    show(this.towerBox, aimable);
+    if (aimable) {
+      setAttr(this.towerGroundBtn, 'aria-pressed', String(!!s.towerAiming));
+      show(this.towerStopBtn, !!b.aim);
+      setText(this.towerStatus, b.aim
+        ? tr('Firing at the chosen spot.', 'Ampuu valittua kohtaa.')
+        : tr('Fires at the nearest enemy on its own.', 'Ampuu itse lähintä vihollista.'));
     }
 
     // Työmaan jonoon saa lisätä joukkoja, mutta kehitykset ja päivitykset odottavat valmista rakennusta.

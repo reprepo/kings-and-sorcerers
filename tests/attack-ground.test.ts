@@ -5,10 +5,12 @@ afterAll(() => setLang(DEFAULT_LANG));
 import { parseClientMessage, type ClientMessage } from '../src/net/protocol';
 import { CATAPULT_TREE_HITS, GROUND_SPLASH } from '../src/sim/data';
 import { T, TPS, idx, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
-import { STATS } from '../src/sim/units';
+import { aimTower } from '../src/sim/combat';
+import { createGame } from '../src/sim/game';
+import { STATS, TOWERS } from '../src/sim/units';
 import { TREE_WOOD } from '../src/sim/workers';
 import { stateOf } from '../src/sim/world';
-import { canAttackGround, groundSplashOf, type StepIntent } from '../src/ui/logic';
+import { canAttackGround, fellsTrees, groundAimSplash, groundSplashOf, type StepIntent } from '../src/ui/logic';
 import { buildSpecs, knownQueue, stepLabel, type Step } from '../src/ui/queue';
 import { arena, gap, type Arena } from './arena';
 
@@ -21,7 +23,7 @@ function near(a: Arena, x: number, y: number): void {
 
 let uiId = 0;
 const viewUnit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
-  id: ++uiId, kind, x: 10, y: 10, px: 10, py: 10, hp: 100, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, repeat: false,
+  id: ++uiId, kind, x: 10, y: 10, px: 10, py: 10, hp: 100, maxHp: 100, state: 'idle', stance: 'whenAttacked', hold: false, fight: false, returnHome: false, repeat: false,
   job: null, carrying: null, followId: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 const uiStep = (intent: StepIntent, strength: Step['strength'] = 1): Step => ({ intent, strength });
@@ -524,5 +526,134 @@ describe('verkkoprotokolla (ground)', () => {
       { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], strength: 1, then: [{ kind: 'attack', points: [pt], strength: 1, ground: 0 }] } },
     ];
     for (const m of bad) expect(parse(m), JSON.stringify(m)).toBeNull();
+  });
+});
+
+describe('G-käsky: vain räjähtävät ampujat ampuvat kohtaan', () => {
+  it('sekavalinnassa ground-käsky menee vain katapultille, pommittajalle, lentävälle vaunulle ja taistelulaivalle', () => {
+    const cat = viewUnit('catapult'), bomber = viewUnit('bomber'), ship = viewUnit('battleship');
+    const archer = viewUnit('archer'), sorcerer = viewUnit('sorcerer'), sword = viewUnit('swordsman');
+    const at = p(30.5, 30.5);
+    const specs = buildSpecs([cat, bomber, ship, archer, sorcerer, sword], [uiStep({ type: 'attack', at, ground: true })], false);
+    expect(specs).toEqual([{ unitIds: [cat.id, bomber.id, ship.id], kind: 'attack', points: [at], strength: 1, ground: true }]);
+    // Pelkät jousiampujat ja velhot eivät saa käskyä lainkaan.
+    expect(buildSpecs([archer, sorcerer], [uiStep({ type: 'attack', at, ground: true })], false)).toEqual([]);
+    // A tyhjään kohtaan on tavallinen aluehyökkäys kaikille aseellisille, myös katapultille.
+    expect(buildSpecs([cat, archer], [uiStep({ type: 'attack', at })], false)).toEqual([
+      { unitIds: [cat.id, archer.id], kind: 'attack', points: [at], strength: 1 },
+    ]);
+  });
+
+  it('groundAimSplash antaa G-tähtäyksen ympyrän sekavalinnastakin, fellsTrees vain katapultille ja pommittajalle', () => {
+    expect(groundAimSplash([viewUnit('catapult'), viewUnit('swordsman')])).toBe(GROUND_SPLASH.catapult);
+    expect(groundAimSplash([viewUnit('bomber'), viewUnit('catapult')])).toBe(GROUND_SPLASH.bomber);
+    expect(groundAimSplash([viewUnit('archer'), viewUnit('sorcerer')])).toBeNull();
+    const fellers = (['catapult', 'bomber', 'flyingWagon', 'battleship', 'archer', 'sorcerer'] as UnitKind[]).filter(fellsTrees);
+    expect(fellers).toEqual(['catapult', 'bomber']);
+    expect(TOWERS.cannonTower!.fells).toBe(true);
+    expect(TOWERS.archerTower!.fells).toBe(false);
+  });
+
+  it('stepLabel nimeää alueen puunraivauksen', () => {
+    expect(stepLabel({ type: 'attack', at: p(1, 1), ground: true, areaRadius: 3 })).toBe('Raivaa puut alueelta');
+  });
+});
+
+describe('pommittajan puiden kaato', () => {
+  it('pommittaja kaataa puun G-käskyllä ja lopettaa sitten', () => {
+    const tree = idx(44, 40);
+    const a = arena('true', (t) => { t[tree] = T.FOREST; });
+    near(a, 38.5, 40.5);
+    const bomber = a.put(0, 'bomber', 40.5, 40.5);
+    a.command({ unitIds: [bomber.id], kind: 'attack', ground: true, points: [p(44.5, 40.5)] });
+    a.run(1);
+    expect(bomber.active?.groundTree).toBe(true);
+
+    let bombs = 0;
+    a.until(() => {
+      bombs += a.w.hits.filter((h) => h.kind === 'bomb').length;
+      return !bomber.active && a.w.shots.length === 0;
+    }, 1200);
+    a.run(6 * TPS, () => { bombs += a.w.hits.filter((h) => h.kind === 'bomb').length; });
+
+    expect(a.w.ground[0][tree]).toBe(T.GRASS);
+    expect(bombs).toBe(CATAPULT_TREE_HITS);
+  });
+
+  it('pommittaja raivaa aluehyökkäyksellä (ground) metsäruudut ympyrän sisältä', () => {
+    const a = arena('true', (t) => { for (const x of [43, 44, 45]) t[idx(x, 40)] = T.FOREST; t[idx(52, 40)] = T.FOREST; });
+    near(a, 38.5, 40.5);
+    const bomber = a.put(0, 'bomber', 40.5, 40.5);
+    a.command({ unitIds: [bomber.id], kind: 'attack', ground: true, points: [p(44.5, 40.5)], areaRadius: 2 });
+    a.until(() => [43, 44, 45].every((x) => a.w.ground[0][idx(x, 40)] === T.GRASS), 60 * TPS);
+    expect(a.w.ground[0][idx(52, 40)]).toBe(T.FOREST);
+  });
+});
+
+describe('tykkitornin G-käsky', () => {
+  function towerArena(shape?: (t: Uint8Array) => void): { a: Arena; tower: ReturnType<Arena['raise']> } {
+    const a = arena('true', shape);
+    const tower = a.raise('cannonTower', 40, 40); // keskikohta (41, 41), kantama 7
+    return { a, tower };
+  }
+  const cannonHits = (a: Arena): number => a.w.hits.filter((h) => h.kind === 'cannon').length;
+
+  it('ampuu käskettyä maapistettä vihollisten sijaan ja palaa Seis-käskyllä automaattiin', () => {
+    const { a, tower } = towerArena();
+    const foe = a.put(1, 'swordsman', 37.5, 41.5);
+    foe.stance = 'dontAttack'; foe.rooted = true;
+    const spot = p(46.5, 41.5);
+    expect(aimTower(a.w, 0, tower.id, spot)).toBe(true);
+    a.run(1);
+    expect(a.view().buildings.find((b) => b.id === tower.id)?.aim).toEqual(spot);
+
+    const hp = foe.hp;
+    let shots = 0;
+    a.run(10 * TPS, () => { shots += cannonHits(a); });
+    expect(shots).toBeGreaterThanOrEqual(3);
+    expect(foe.hp).toBe(hp); // vihollinen saa olla rauhassa
+    expect(tower.target).toBe(0);
+
+    expect(aimTower(a.w, 0, tower.id, null)).toBe(true);
+    expect(tower.aim).toBeUndefined();
+    a.until(() => foe.hp < hp, 10 * TPS);
+  });
+
+  it('hylkää kantaman ulkopuolisen pisteen, vieraan tornin ja muut tornit', () => {
+    const { a, tower } = towerArena();
+    expect(aimTower(a.w, 0, tower.id, p(41, 49))).toBe(false); // 8 ruutua keskeltä
+    expect(aimTower(a.w, 1, tower.id, p(44, 41))).toBe(false); // ei omistaja
+    const archers = a.raise('archerTower', 30, 30);
+    expect(aimTower(a.w, 0, archers.id, p(31, 33))).toBe(false);
+    expect(tower.aim).toBeUndefined();
+  });
+
+  it('kaataa puun kuten katapultti ja palaa sitten ampumaan itse', () => {
+    const tree = idx(45, 41);
+    const { a, tower } = towerArena((t) => { t[tree] = T.FOREST; });
+    expect(aimTower(a.w, 0, tower.id, p(45.5, 41.5))).toBe(true);
+    expect(tower.aim?.tree).toBe(true);
+    a.until(() => a.w.ground[0][tree] === T.GRASS, 30 * TPS);
+    a.run(1);
+    expect(tower.aim).toBeUndefined();
+    let more = 0;
+    a.run(6 * TPS, () => { more += cannonHits(a); });
+    expect(more).toBe(0); // ei vihollisia: torni ei enää ammu
+  });
+
+  it('Game-rajapinta: aimTower näkyy rakennuksen näkymässä ja null poistaa sen', () => {
+    const game = createGame('tykkitorni');
+    const v = game.view();
+    expect(v.buildings.every((b) => b.aim === undefined)).toBe(true);
+    game.aimTower(123456, { x: 1, y: 1 }); // tuntematon rakennus ei kaada mitään
+    expect(game.view().buildings.every((b) => b.aim === undefined)).toBe(true);
+  });
+
+  it('kaikki maasta ammutut kuulat kaatavat puita: tavallinen laukaus vihollisen vieressä olevaan metsään', () => {
+    const tree = idx(45, 41);
+    const { a } = towerArena((t) => { t[tree] = T.FOREST; });
+    const foe = a.put(1, 'swordsman', 45.5, 42.5);
+    foe.stance = 'dontAttack'; foe.rooted = true;
+    a.until(() => (a.w.chopped.get(tree) ?? 0) > 0 || a.w.ground[0][tree] === T.GRASS, 20 * TPS);
   });
 });

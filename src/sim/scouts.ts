@@ -45,7 +45,7 @@ function drawHeld(w: World, u: Unit): void {
       if (dx * dx + dy * dy > sight * sight) continue;
       const fake = f?.tiles.get(i);
       if (fake?.now === T.UNKNOWN) continue;
-      if (!fake) s.terrain[i] = hidden.has(i) ? T.GRASS : truth[i];
+      if (!fake) s.terrain[i] = hidden.has(i) ? (w.regions.sea[i] ? T.WATER : T.GRASS) : truth[i]; // telakan alla on vettä
       s.seenAt[i] = w.tick;
     }
   }
@@ -55,7 +55,7 @@ function drawHeld(w: World, u: Unit): void {
     if (!tiles.some((t) => s.seenAt[t] === w.tick)) continue;
     if (f?.houses.has(id)) { b.tick = w.tick; for (const t of tiles) s.seenAt[t] = w.tick; continue; }
     s.buildings.delete(id);
-    for (const t of tiles) { if (s.terrain[t] === T.BUILDING) s.terrain[t] = T.GRASS; s.seenAt[t] = w.tick; }
+    for (const t of tiles) { if (s.terrain[t] === T.BUILDING) s.terrain[t] = w.regions.sea[t] ? T.WATER : T.GRASS; s.seenAt[t] = w.tick; }
   }
   drawMines(w, s, u, sight, team);
 }
@@ -79,7 +79,7 @@ export function drawBuildings(w: World, s: Chart, team: Team, at: Vec, sight: nu
     if (b.team === team || b.hp <= 0 || rectDist(at, b) > sight) continue;
     const owner = w.players[b.owner];
     s.buildings.set(b.id, {
-      id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick,
+      id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick, ...(b.wet ? { wet: b.wet } : {}),
       ...(w.ffa ? { owner: b.owner, faction: owner.faction, color: owner.color } : {}),
     });
     for (const t of tilesOf(b, w.mapSize)) { s.terrain[t] = w.ground[team][t]; s.seenAt[t] = w.tick; }

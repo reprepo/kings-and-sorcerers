@@ -88,10 +88,13 @@ export class Input {
         } else if (m.aim === 'rally') {
           m.rallyAt(e.clientX, e.clientY);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
-        } else if (m.aim === 'follow' || m.aim === 'unload') {
+        } else if (m.aim === 'towerGround') {
+          m.towerAimAt(e.clientX, e.clientY, e.shiftKey);
+          this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
+        } else if (m.aim === 'follow' || m.aim === 'unload' || m.aim === 'ground') { // maahan ampuminen on aina yksi piste
           m.commandAt(e.clientX, e.clientY, m.aim, e.shiftKey);
           this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY };
-        } else if (m.canLineDrag(m.aim!)) {
+        } else if (m.aim !== 'patrol' && m.canLineDrag(m.aim!)) {
           this.lineDrag = { button: 0, mode: m.aim!, x0: e.clientX, y0: e.clientY, active: false };
         } else if (m.canDirectAreaDrag()) {
           this.areaDrag = { x0: e.clientX, y0: e.clientY, active: false, explicit: false };
@@ -269,7 +272,7 @@ export class Input {
       const k = e.key.toLowerCase();
       if (k === 'z' && e.ctrlKey) m.editor.undo();
       else if (e.ctrlKey || e.repeat) return;
-      else if (k === 'p') m.togglePause();
+      else if (k === GLOBAL_KEYS.pause) m.togglePause();
       else if (k === '+' || k === '-') m.stepSpeed(k === '+' ? 1 : -1);
       else return;
       e.preventDefault();

@@ -13,7 +13,7 @@ describe('velhon energiaisku', () => {
   it('velho ampuu itse kantamalla olevaa: vähän vahinkoa, tasainen tahti eikä manaa kulu', () => {
     const a = arena();
     const m = a.put(0, 'sorcerer', 20.5, 20.5), foe = target(a, 'scout', 24.5, 20.5);
-    expect(m.stance).toBe('standGround');
+    expect([m.stance, m.hold]).toEqual(['fireAtWill', true]);
     const mana = m.mana, hp = foe.hp;
     let shots = 0;
     a.run(15 * TPS, () => { shots += bolts(a); });
@@ -63,7 +63,7 @@ describe('velhon energiaisku', () => {
   });
 
   it('isku paljastaa näkymättömän velhon, ja "älä hyökkää" pitää sen piilossa', () => {
-    for (const stance of ['standGround', 'dontAttack'] as Stance[]) {
+    for (const stance of ['fireAtWill', 'dontAttack'] as Stance[]) {
       const a = arena();
       const m = a.put(0, 'sorcerer', 20.5, 20.5);
       target(a, 'scout', 23.5, 20.5);
@@ -82,24 +82,24 @@ describe('velhon energiaisku', () => {
     const own = a.view().own.filter((u) => u.id === m.id || u.id === s.id);
     expect(allSoldiers(own)).toEqual([s.id]);
     expect(recipients(own, 'attack').map((u) => u.id).sort()).toEqual([m.id, s.id].sort());
-    expect(buildCommand(own, { type: 'stance', stance: 'standGround' })!.unitIds).toContain(m.id);
-    expect(summarize(own).stance.standGround).toMatchObject({ count: 1, tally: 'some' });
+    expect(buildCommand(own, { type: 'hold', on: true })!.unitIds).toContain(m.id);
+    expect(summarize(own).hold).toMatchObject({ count: 1, tally: 'some' });
     expect(canHit('sorcerer', 'flyingWagon')).toBe(true);
     const before = a.w.players[0]!.power.sorcerer.damage;
     expect(before).toBe(1);
   });
 });
 
-describe('käytöstila stand ground', () => {
-  it('on valittavissa kaikille taistelijoille', () => {
-    expect(STANCES).toEqual(['fireAtWill', 'standGround', 'whenAttacked', 'dontAttack']);
+describe('paikan pitäminen (hold position)', () => {
+  it('tulitiloja on kolme, ja paikan pitäminen on erillinen kytkin', () => {
+    expect(STANCES).toEqual(['dontAttack', 'whenAttacked', 'fireAtWill']);
   });
 
   for (const kind of ['swordsman', 'archer', 'cavalry', 'sorcerer'] as UnitKind[]) {
     it(`${kind} hyökkää kantamalla mutta ei liiku lähellä olevan perään`, () => {
       const a = arena();
       const range = STATS[kind].range, u = a.put(0, kind, 20.5, 20.5);
-      u.stance = 'standGround';
+      u.stance = 'fireAtWill'; u.hold = true;
       const out = target(a, 'swordsman', 20.5 + range + 0.5, 20.5);
       a.run(5 * TPS);
       expect([u.x, u.y, u.target, out.hp]).toEqual([20.5, 20.5, 0, 1e6]);
@@ -112,10 +112,10 @@ describe('käytöstila stand ground', () => {
   }
 
   it('ei lähde pakenevan eikä kaukaa ampuvan perään, toisin kuin fire at will', () => {
-    const moved = (stance: Stance): number => {
+    const moved = (hold: boolean): number => {
       const a = arena();
       const u = a.put(0, 'swordsman', 20.5, 20.5), archer = a.put(1, 'archer', 25.3, 20.5), run = a.put(1, 'swordsman', 21.5, 20.5);
-      u.stance = stance; u.hp = 1e6; archer.rooted = true; archer.hp = 1e6; run.hp = 1e6; run.stance = 'dontAttack';
+      u.hold = hold; u.hp = 1e6; archer.rooted = true; archer.hp = 1e6; run.hp = 1e6; run.stance = 'dontAttack';
       a.until(() => u.target === run.id, 50);
       run.x = run.post.x = 24.5; run.y = run.post.y = 20.5;
       let far = 0;
@@ -123,14 +123,14 @@ describe('käytöstila stand ground', () => {
       expect(u.hp).toBeLessThan(1e6); // jousimies osui
       return far;
     };
-    expect(moved('standGround')).toBeLessThan(0.3);
-    expect(moved('fireAtWill')).toBeGreaterThan(2);
+    expect(moved(true)).toBeLessThan(0.3);
+    expect(moved(false)).toBeGreaterThan(2);
   });
 
   it('hyökkäyskäsky alueelle saa liikkumaan alueella, ja sen jälkeen joukko taas pysyy paikallaan', () => {
     const a = arena();
     const u = a.put(0, 'swordsman', 20.5, 20.5), foe = a.put(1, 'worker', 31.5, 22.5);
-    u.stance = 'standGround'; foe.rooted = true;
+    u.hold = true; foe.rooted = true;
     a.command({ unitIds: [u.id], kind: 'attack', points: [{ x: 30.5, y: 20.5 }] });
     a.until(() => foe.dead, 800);
     a.until(() => !u.active, 200);
@@ -141,10 +141,10 @@ describe('käytöstila stand ground', () => {
     expect(gap(u, at)).toBeLessThan(0.3);
   });
 
-  it('vartija auttaa vain kantamalla, kun käytöstila on stand ground', () => {
+  it('vartija auttaa vain kantamalla, kun se pitää paikkansa', () => {
     const a = arena();
     const lead = a.put(0, 'worker', 20.5, 20.5), guard = a.put(0, 'swordsman', 19, 20.5);
-    guard.stance = 'standGround'; lead.rooted = true; lead.hp = 1e6;
+    guard.hold = true; lead.rooted = true; lead.hp = 1e6;
     a.command({ unitIds: [guard.id], kind: 'follow', targetId: lead.id, points: [] });
     const raider = target(a, 'swordsman', 23.5, 20.5);
     lead.attacker = raider.id; lead.attackedAt = a.w.tick;
@@ -154,7 +154,9 @@ describe('käytöstila stand ground', () => {
 
   it('käsky välittyy verkon ja käskyn väärennyksen läpi', async () => {
     const { parseClientMessage } = await import('../src/net/protocol');
-    const spec = { unitIds: [1], kind: 'none', points: [], strength: 1, stance: 'standGround' };
-    expect(parseClientMessage(JSON.stringify({ t: 'cmd', spec }))).toMatchObject({ spec: { stance: 'standGround' } });
+    const spec = { unitIds: [1], kind: 'none', points: [], strength: 1, stance: 'whenAttacked', hold: true };
+    expect(parseClientMessage(JSON.stringify({ t: 'cmd', spec }))).toMatchObject({ spec: { stance: 'whenAttacked', hold: true } });
+    // Vanha neljäs tila ei enää kelpaa: paikan pitäminen on oma kytkimensä.
+    expect(parseClientMessage(JSON.stringify({ t: 'cmd', spec: { ...spec, stance: 'standGround' } }))).toBeNull();
   });
 });

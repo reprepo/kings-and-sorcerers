@@ -26,7 +26,7 @@ describe('Futuristic tech (radiokeskus)', () => {
     // Merkitään haamu ensin näkyväksi, sitten kauas pimeään.
     b0.ghosts.set(far.id, {
       id: far.id, kind: 'swordsman', x: farPos.x, y: farPos.y, px: farPos.x, py: farPos.y, hp: far.hp,
-      state: 'idle', stance: 'fireAtWill', fight: false, returnHome: false, repeat: false, burrowed: false, job: null, carrying: null, followId: 0,
+      state: 'idle', stance: 'fireAtWill', hold: false, fight: false, returnHome: false, repeat: false, burrowed: false, job: null, carrying: null, followId: 0,
       mana: 0, cloakUntil: 0, looks: null, thrall: false, busy: false, aboard: 0, cargo: [], oars: false, rowing: false, live: false, seenAt: 0, missing: false,
       missingAt: 0, returnDueAt: 0, primary: false, lost: false, route: [], trip: null, queue: [], litX: -99, litY: -99,
     });

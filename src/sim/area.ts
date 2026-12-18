@@ -6,7 +6,7 @@ import { halt } from './movement';
 import { slotsAround, walkable } from './path';
 import { centreOf, nearestDrop, rectDist, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, T, idx, inMap, type Vec } from './types';
-import { STATS, canAttackGround, hitsBuildings, isArmed } from './units';
+import { STATS, canAttackGround, fellsTrees, hitsBuildings, isArmed } from './units';
 import { isShip } from './data';
 import { canAim, noticeable } from './weapons';
 import { beginBuild, buildSpot, canAssignMine, gatherSpot, mineWorkers } from './workers';
@@ -178,7 +178,7 @@ export function pickAreaMine(w: World, u: Unit, area: AreaState): number | null 
   return best;
 }
 
-/** Katapultin aluepuiden raivaus: seuraava metsäruutu alueelta. */
+/** Katapultin tai pommittajan aluepuiden raivaus: seuraava metsäruutu alueelta. */
 function pickAreaGroundTree(w: World, u: Unit, area: AreaState): Vec | null {
   const N = w.mapSize;
   const cx = area.center.x, cy = area.center.y, r2 = area.radius * area.radius;
@@ -216,7 +216,7 @@ export function beginAreaStep(w: World, u: Unit, step: Step): boolean {
   if (!kind) return false;
 
   const isCombat = kind === 'attack' || kind === 'fight';
-  const groundTree = Boolean(kind === 'attack' && step.ground && u.kind === 'catapult' && canAttackGround(u.kind));
+  const groundTree = Boolean(kind === 'attack' && step.ground && fellsTrees(u.kind) && canAttackGround(u.kind));
   const area: AreaState = {
     kind,
     center: vec(spec.center),

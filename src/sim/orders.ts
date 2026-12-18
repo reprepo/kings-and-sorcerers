@@ -1,6 +1,6 @@
 // Käskyn muodostaminen, vastaanottaminen ja vaiheiden eteneminen. Sama koodi palvelee kaikkia pelaajia.
 import { beginAreaStep, clampAreaRadius } from './area';
-import { isDamaged, isMachineDamaged } from './buildings';
+import { canRepair, isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
 import { BUILDINGS, canBoard, isCarrier } from './data';
 import { breakFollowCycle } from './follow';
@@ -8,9 +8,9 @@ import { formationRowOf, formationTargets } from './formation';
 import { cancelAllDispatches } from './messengers';
 import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movement';
 import { slotsAround } from './path';
-import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
-import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
-import { canAttackGround, flies, isArmed, isShip } from './units';
+import { centreOf, centreOfTile, nearestDrop, rectDist, tileRect } from './places';
+import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
+import { canAttackGround, fellsTrees, flies, isArmed, isShip } from './units';
 import { canCarry } from './transport';
 import { dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile } from './workers';
@@ -22,7 +22,7 @@ const redirected = (u: Unit, order: Order): Unit => (u.thrall && order.by !== u.
 /** Käskyn saaja sellaisena kuin käskijä sen tuntee. */
 export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 
-type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'> & { kind: CommandSpec['kind'] };
+type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'patrol' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'> & { kind: CommandSpec['kind'] };
 
 /** Työkäskyn kohde. null = käsky ei tarkoita mitään. Loitsun paikan täyttää belief: se on kohteen paikka pelaajan tiedon mukaan. */
 export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
@@ -72,7 +72,10 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
   const from = vec(w.players[owner].king);
   const order: Order = { seq, by: owner, kind: spec.kind, append: spec.append === true, steps: [], chart, from };
   let at = group; // missä joukko on, kun vaihe alkaa
-  for (const one of stepSpecs(spec)) {
+  let patrolFrom: Addressee[] | null = null; // missä joukko on, kun partio alkaa: sinne palataan kierroksen lopuksi
+  for (const raw of stepSpecs(spec)) {
+    const one: StepSpec = raw.patrol && raw.kind === 'move' ? { ...raw, fight: undefined, line: undefined, areaRadius: undefined } : raw;
+    if (one.patrol) patrolFrom ??= at;
     const walk = one.kind === 'move' || one.kind === 'attack' || one.kind === 'unload';
     const work = walk ? null : workTarget(w, owner, one, chart);
     if (!walk && !work) continue;
@@ -92,6 +95,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
     };
     if (one.kind === 'cast') step.spell = one.spell;
     if (one.fight !== undefined) step.fight = one.fight;
+    if (one.patrol && one.kind === 'move') step.patrol = true;
     if (one.kind === 'attack' && one.ground) step.ground = true;
     if (work?.gather) step.gather = work.gather;
     if (work?.site) step.site = work.site;
@@ -100,7 +104,9 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
     order.steps.push(step);
     at = group.map((g) => ({ ...g, ...t.slots.get(g.id)! }));
   }
+  if (patrolFrom) order.steps.push(patrolHome(order, patrolFrom, chart, from));
   if (spec.stance !== undefined) order.stance = spec.stance;
+  if (spec.hold !== undefined) order.hold = spec.hold;
   // Vaiheen oma fight alkaa vasta vaiheen alkaessa.
   if (spec.fight !== undefined && (spec.kind === 'none' || spec.kind === 'stop')) order.fight = spec.fight;
   if (spec.returnHome !== undefined) order.returnHome = spec.returnHome;
@@ -110,6 +116,18 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
 }
 
 interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec }
+
+/** Partion viimeinen vaihe: jokainen palaa omaan lähtöpaikkaansa, ja kierros alkaa alusta (BAR Patrol). */
+function patrolHome(order: Order, start: Addressee[], chart: Uint8Array, from: Vec): Step {
+  const slots = new Map(start.map((g) => [g.id, { x: g.x, y: g.y }]));
+  let x = 0, y = 0;
+  for (const g of start) { x += g.x / start.length; y += g.y / start.length; }
+  const dest = start.length > 0 ? { x, y } : vec(from);
+  return {
+    id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: 'move', points: [dest], slots, dest,
+    strength: order.steps.find((s) => s.patrol)?.strength ?? 1, targetId: 0, chart, from, patrol: true,
+  };
+}
 
 /** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. avoidIce = sulavalle jäälle ei aseteta paikkoja. */
 export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array, avoidIce = false): Targets {
@@ -241,13 +259,16 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   if (u.received.has(order.seq)) return;
   u.received.add(order.seq);
   if (order.stance !== undefined && order.seq > u.stanceSeq) { u.stance = order.stance; u.stanceSeq = order.seq; resetFight(u); }
+  if (order.hold !== undefined && order.seq > u.holdSeq) { u.hold = order.hold; u.holdSeq = order.seq; resetFight(u); }
   if (order.fight !== undefined && order.seq > u.fightSeq) { u.fight = order.fight; u.fightSeq = order.seq; resetFight(u); }
   const homeNews = order.returnHome !== undefined && order.seq > u.homeSeq;
   if (homeNews) { u.returnHome = order.returnHome!; u.homeSeq = order.seq; }
   if (order.repeat !== undefined && order.seq > u.repeatSeq) { u.repeat = order.repeat; u.repeatSeq = order.seq; }
   if (order.burrow !== undefined && u.kind === 'mole' && order.seq > u.burrowSeq) { u.wantBurrow = order.burrow; u.autoDig = false; u.burrowSeq = order.seq; }
   if (u.rooted) return;
-  const steps = order.steps.filter((s) => willDo(u.kind, u.thrall !== null, s));
+  let steps = order.steps.filter((s) => willDo(u.kind, u.thrall !== null, s));
+  // Jo partioiva saa jonon perään vain uudet partiopisteet: paluu lähtöpaikkaan on jo kierroksessa.
+  if (order.append && steps.some((s) => s.patrol) && isPatrolling(u)) steps = steps.filter((s) => s !== order.steps.at(-1) || !s.patrol);
 
   if (order.kind !== 'stop' && order.steps.length === 0) {
     // Käskynsä jo täyttänyt joukko noudattaa muuttunutta asetusta heti.
@@ -295,13 +316,16 @@ export function drop(u: Unit): void {
   u.post = vec(u);
 }
 
+/** Partioiko yksikkö: nykyinen vaihe tai jokin jonossa oleva on partiovaihe. */
+export const isPatrolling = (u: Unit): boolean => !!u.current?.patrol || u.queue.some((s) => s.patrol);
+
 /** Nykyinen vaihe on valmis tai ohitettu: seuraava, aiempi työ tai koti.
- *  Toistossa valmis vaihe palaa jonon perään, jolloin koko jono kiertää eikä kotiin palata välissä. */
+ *  Toistossa valmis vaihe palaa jonon perään, jolloin koko jono kiertää eikä kotiin palata välissä. Partiovaihe palaa aina. */
 export function nextStep(w: World, u: Unit): void {
   const last = u.current;
   u.current = null;
   u.stepDone = false;
-  if (last && u.repeat && canRepeat(w, last)) u.queue.push(cloneStep(last));
+  if (last && (u.repeat || last.patrol) && canRepeat(w, last)) u.queue.push(cloneStep(last));
   if (startQueued(w, u)) return;
   if (last) u.finished = { seq: last.seq, from: last.from };
   goHome(w, u);
@@ -328,6 +352,35 @@ export function cloneStep(s: Step): Step {
     ...(s.area ? { area: { ...s.area, center: vec(s.area.center) } } : {}),
     from: vec(s.from),
   };
+}
+
+const PATROL_REPAIR_REACH = 6;          // näin lähellä reittiä oleva vaurioitunut oma rakennus korjataan
+const PATROL_REPAIR_AGAIN = 20 * TPS;   // samaan rakennukseen palataan aikaisintaan näin pian
+const PATROL_REPAIR_EVERY = 10;
+
+/** Partioiva rakentaja korjaa reitin varrella vaurioituneet omat rakennukset (BAR). Korjaus tulee jonon kärkeen,
+ *  ja partio jatkuu siitä vaiheesta, joka jäi kesken. true = korjaus alkoi. */
+export function patrolRepair(w: World, u: Unit): boolean {
+  const cur = u.current;
+  if (!cur?.patrol || u.thrall || !canDo(u.kind, { kind: 'repair' }) || (w.tick + u.id) % PATROL_REPAIR_EVERY !== 0) return false;
+  const p = w.players[u.owner];
+  let best: (typeof w.buildings)[number] | undefined, bestD = PATROL_REPAIR_REACH;
+  for (const b of w.buildings) {
+    if (b.owner !== u.owner || !isDamaged(b) || !canRepair(p, b.kind) || (u.rejected.get(-b.id) ?? 0) > w.tick) continue;
+    const d = rectDist(u, b);
+    if (d <= bestD) { best = b; bestD = d; }
+  }
+  if (!best) return false;
+  u.rejected.set(-best.id, w.tick + PATROL_REPAIR_AGAIN); // negatiivinen avain: rakennus, ei yksikkö
+  const at = centreOf(best);
+  const fix: Step = {
+    id: `${cur.id}r`, seq: cur.seq, kind: 'repair', points: [at], dest: at, slots: new Map([[u.id, at]]), strength: 1, targetId: 0,
+    site: { id: best.id, kind: best.kind, x: best.x, y: best.y }, chart: cur.chart, from: cur.from,
+  };
+  u.queue.unshift(fix, cur);
+  u.current = null; u.active = null; u.build = null; u.spot = null;
+  halt(u);
+  return startQueued(w, u);
 }
 
 /** Aloittaa jonon ensimmäisen vaiheen, jonka voi aloittaa. */
@@ -419,7 +472,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   const areaCenter = step.line ? slot : center;
   const ground = step.kind === 'attack' && step.ground === true && canAttackGround(u.kind);
   const tile = tileOf(areaCenter, w.mapSize);
-  const groundTree = ground && u.kind === 'catapult' && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
+  const groundTree = ground && fellsTrees(u.kind) && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
   const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2;
   u.active = {
     seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
@@ -427,6 +480,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: step.targetId,
     ...(ground ? { ground: true } : {}), ...(groundTree ? { groundTree: true } : {}),
     ...(march ? { march: step.id, startRem: remainingDist(u, points, 0) } : {}),
+    ...(step.patrol && step.kind === 'move' ? { patrol: true } : {}),
   };
   // M.O.L.E lähtee hyökkäykseen maan alle, ellei käsketty muuta tai kohde ole jo vieressä.
   if (u.kind === 'mole' && step.kind === 'attack' && !step.surface && !u.burrowed && (points.length > 1 || dist(u, areaCenter) > ATTACK_AREA_RADIUS)) {

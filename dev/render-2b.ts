@@ -123,6 +123,7 @@ export function newScene(scene: string, k: Kit): Extra {
     place(boss, 58, 76);
     build('shipyard', 61, 70); build('shipyard', 80, 70); build('shipyard', 70, 63); build('shipyard', 70, 80);
     build('shipyard', 52, 84, 0.05); build('shipyard', 57, 84, 0.3); build('shipyard', 62, 84, 0.7);
+    build('shipyard', 63, 73); build('shipyard', 66, 78, 0.5); // osin vedessä: laituri paaluineen
     enemy('shipyard', 82, 84, true, true); enemy('shipyard', 88, 84, false, true);
     const cargo = [1, 2, 3, 4, 5, 6, 7];
     const ship = own('transportShip', 70, 72, { state: 'moving', cargo });

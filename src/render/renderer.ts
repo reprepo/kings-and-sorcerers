@@ -5,6 +5,7 @@ import { BUILDINGS } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type Chart, type Faction, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { loadArt, type Art } from './art';
 import { BuildingLayer } from './buildings';
+import { wetTiles } from './dock';
 import { ClimateLayer, nightTint } from './climate';
 import { FeatureLayer } from './features';
 import { Ground, InkProgress, MARGIN, TerrainField, U, type TorchSource } from './ground';
@@ -30,13 +31,13 @@ export interface Overlay {
   dragBox: { x0: number; y0: number; x1: number; y1: number } | null; // ruudun pikseleinä
   queued: { at: Vec; kind: QueueStep['kind']; fight?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // Shift pohjassa kerätyt vaiheet, joita ei ole vielä lähetetty
   hover: Vec | null;                             // hiiren kohta ruutuina
-  aim: null | 'move' | 'attack' | 'fight';       // tähdättävä käsky
+  aim: null | 'move' | 'attack' | 'fight' | 'patrol'; // tähdättävä käsky
   aimSplash?: number;                            // räjähdyssäde ruutuina, kun tähdätään katapultilla maahan
   areaAim?: AreaDragOverlay['action'] | null;    // aluetila päällä ennen hiirivetoa
   areaDrag?: AreaDragOverlay | null;             // BAR-tyylisen ympyräalueen veto käynnissä
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
   formation?: { kind: 'move' | 'attack' | 'fight'; curve: Vec[]; slots: Vec[] } | null; // vedetyn muodostelman viiva ja yksikköpaikat
-  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
+  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'patrol' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
   selectedBuilding: number | null;               // oman rakennuksen id
   selectedMine?: number | null;                  // valitun kultakaivoksen id (vasemman yläruudun indeksi)
   /** Sijoitettava rakennus, at = vasen yläruutu. Vedolla monta kohtaa järjestyksessä, muuten yksi. */
@@ -80,6 +81,9 @@ export class Renderer {
   private liveVersion = -1;
   private spectateKey = '';
   private emptyMineKey = '';
+  private wetKey = '';           // veteen ulottuvien telakoiden vesiruudut viimeksi
+  private inkRaw: Uint8Array | null = null;  // kartta sellaisenaan (ink.tiles on telakoiden alta vettä)
+  private liveRaw: Uint8Array | null = null; // valossa näkyvä maasto sellaisenaan
   private revealView: RevealView | null = null;
   private revealDirty = false;
   private fullLight = false;
@@ -331,24 +335,30 @@ export class Renderer {
     const emptyList = truth ? truth.mines.filter((m) => m.gold <= 0).map((m) => m.y * this.mapSize + m.x) : view.mines.filter((m) => m.gold <= 0).map((m) => m.tile);
     const emptyKey = `${emptyList.join()}|${knownMines.map((m) => `${m.x},${m.y},${m.size ?? 2}`).join(';')}`;
     const minesKeyChanged = emptyKey !== this.emptyMineKey;
-    if (view.chartVersion !== this.chartVersion || minesKeyChanged) {
-      const chartChanged = view.chartVersion !== this.chartVersion;
+    // Veteen ulottuvan telakan alla maa piirretään vedeksi: rakennus seisoo paalujen päällä (buildings.ts).
+    const wet = wetUnder(truth ? truth.buildings : [...view.buildings, ...view.allyBuildings, ...view.enemyBuildings, ...view.chart.buildings.values()], this.mapSize);
+    const wetChanged = wet.key !== this.wetKey;
+    this.wetKey = wet.key;
+    this.inkRaw = view.chart.terrain;
+    this.liveRaw = truth ? truth.terrain : view.liveTerrain;
+    if (view.chartVersion !== this.chartVersion || minesKeyChanged || wetChanged) {
+      const chartChanged = view.chartVersion !== this.chartVersion || wetChanged;
       this.chartVersion = view.chartVersion;
       this.emptyMineKey = emptyKey;
-      const changed = chartChanged ? this.ink.update(view.chart.terrain) : [];
+      const changed = chartChanged ? this.ink.update(floodUnder(view.chart.terrain, wet.tiles)) : [];
       if (chartChanged && this.ink.fresh.length) this.progress.start(this.ink.fresh, now, view.base.x, view.base.y);
       this.inkFeatures.update(this.ink.tiles, changed, new Set(emptyList), knownMines);
     }
-    const liveChanged = view.liveTerrainVersion !== this.liveVersion || this.revealDirty;
+    const liveChanged = view.liveTerrainVersion !== this.liveVersion || this.revealDirty || wetChanged;
     if (liveChanged) {
-      const changed = this.liveField.update(truth ? truth.terrain : view.liveTerrain), playing = !this.revealDirty && this.liveVersion >= 0;
+      const changed = this.liveField.update(floodUnder(this.liveRaw, wet.tiles)), playing = !this.revealDirty && this.liveVersion >= 0;
       this.liveVersion = view.liveTerrainVersion;
       this.revealDirty = false;
       const felled = this.liveFeatures.update(this.liveField.tiles, changed);
       // Puu kaatuu näkyvästi vain, jos se oli jo selvästi valossa. Muuten se oli hakattu aiemmin.
       if (playing) for (const tree of felled) if (this.light.at(tree.x / U, tree.y / U) > 0.7) this.buildings.fell(tree, now);
     }
-    if (liveChanged || minesKeyChanged) this.buildings.terrain(this.liveField.tiles, knownMines);
+    if (liveChanged || minesKeyChanged) this.buildings.terrain(this.liveRaw, knownMines);
     const season = view.climate?.season ?? 'summer';
     const winter = season === 'winter';
     this.liveFeatures.setSeason(season);
@@ -377,7 +387,7 @@ export class Renderer {
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
     this.climate.frameWorld(truth ? undefined : view.snowMarks, truth ? undefined : view.iceBreaks, view.tick, this.light, now, inView);
     if (truth) this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView, truth.terrain);
-    else this.units.frame(view, a, overlay.selected, this.light, this.liveField.tiles, zoom, now, inView);
+    else this.units.frame(view, a, overlay.selected, this.light, this.liveRaw, zoom, now, inView);
     this.buildings.place(truth ? null : overlay, view.buildings, this.known, zoom, now);
     const sp = !truth && overlay.spotlight ? overlay.spotlight : null;
     const spotScreen = sp
@@ -389,8 +399,8 @@ export class Renderer {
 
   /** Ruudun maasto pelaajan tietojen mukaan: valossa todellisuus, muualla kartta. */
   private known = (i: number): number => {
-    const live = this.liveField.tiles[i];
-    return live !== T.UNKNOWN && this.light.at(i % this.mapSize + 0.5, ((i / this.mapSize) | 0) + 0.5) >= 0 ? live : this.ink.tiles[i];
+    const live = (this.liveRaw ?? this.liveField.tiles)[i];
+    return live !== T.UNKNOWN && this.light.at(i % this.mapSize + 0.5, ((i / this.mapSize) | 0) + 0.5) >= 0 ? live : (this.inkRaw ?? this.ink.tiles)[i];
   };
 
   destroy(): void {
@@ -403,4 +413,19 @@ export class Renderer {
     this.gl.destroy();
     this.art.destroy();
   }
+}
+
+/** Veteen ulottuvien telakoiden vesiruudut (Building.wet) ja niiden tunniste muutosten huomaamiseen. */
+function wetUnder(buildings: Iterable<{ x: number; y: number; size: number; wet?: number }>, n: number): { tiles: number[]; key: string } {
+  const tiles: number[] = [];
+  for (const b of buildings) if (b.wet) for (const t of wetTiles(b.wet, b.x, b.y, b.size)) if (t.x >= 0 && t.y >= 0 && t.x < n && t.y < n) tiles.push(t.y * n + t.x);
+  tiles.sort((a, b) => a - b);
+  return { tiles: [...new Set(tiles)], key: tiles.join() };
+}
+/** Maasto, jossa telakan vesiruudut ovat vettä rakennuksen sijaan. Ilman telakoita sama taulukko. */
+function floodUnder(terrain: Uint8Array, wet: readonly number[]): Uint8Array {
+  if (wet.length === 0) return terrain;
+  const out = terrain.slice();
+  for (const t of wet) if (out[t] === T.BUILDING) out[t] = T.WATER;
+  return out;
 }

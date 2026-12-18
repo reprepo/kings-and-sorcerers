@@ -266,7 +266,7 @@ describe('dynaaminen aluehyökkäys ja aluetaistelu', () => {
 
 describe('protokolla ja UI-logiikka aluekäskyille', () => {
   const unit = (id: number, kind: OwnView['kind']): OwnView => ({
-    id, kind, x: 10, y: 10, px: 10, py: 10, hp: 100, maxHp: 100, state: 'idle', stance: 'fireAtWill',
+    id, kind, x: 10, y: 10, px: 10, py: 10, hp: 100, maxHp: 100, state: 'idle', stance: 'fireAtWill', hold: false,
     fight: false, returnHome: false, repeat: false, job: null, carrying: null, followId: null, queue: [], burrowed: false,
     mana: null, hidden: null, looks: null, thrall: null, live: true, seenAt: 0, missing: false, awaiting: false,
   });

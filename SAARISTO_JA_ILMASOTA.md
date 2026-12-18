@@ -95,7 +95,16 @@ Eteneminen ottelussa:
 
 ## 6. Shipyard ja laivat
 
-**Shipyard (Telakka):** 3×3, 200 kultaa ja 250 puuta, 55 s, 900 hp. Vaatii fortressin. Se rakennetaan maalle niin, että yksi sivu on kokonaan merta vasten, ja laivat lähtevät siltä sivulta.
+**Shipyard (Telakka):** 3×3, 200 kultaa ja 250 puuta, 55 s, 900 hp. Vaatii fortressin. Se rakennetaan rantaan niin, että yksi sivu on kokonaan merta vasten, ja laivat lähtevät siltä sivulta.
+
+Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
+
+* Jokainen ruutu on ruohoa tai merta (vettä tai jäätä), ja **vähintään yksi ruutu on maata**, esimerkiksi rantaan osuva kulma.
+* Jokin sivu on kokonaan merta vasten (järjestys pohjoinen, itä, etelä, länsi kuten ennen). Laivat lähtevät siltä sivulta.
+* Jos telakka on osin vedessä, jonkin sen vierusruuduista pitää olla kuljettavaa maata: **työläiset rakentavat maalta**, eivätkä tarvitse venettä.
+* Vesiruudut ovat rakennuksen ruutuja kuten muutkin: laivat ja maajoukot kiertävät ne. Rakennuksen kadotessa ne palaavat vedeksi (maan ja veden raja on tallessa `World.regions`-tiedossa). Telakan alla odottanut laiva siirtyy viereiseen veteen.
+* Näkymä kertoo vesiruudut (`wet`, bitti `dy * 3 + dx`), ja piirto näyttää niiden kohdalla vettä ja lankkulaiturin paaluineen.
+* Tekoäly rakentaa telakan mieluiten kokonaan maalle: jokainen vesiruutu tuntuu 1,5 ruutua kauemmalta (`YARD_WET`). Veteen ulottuva telakka valitaan ahtaalla rannalla. Aiempi päinvastainen suosinta vei tekoälyn telakat lähes kokonaan veteen ja muutti otteluita niin, että vaikea tekoäly menetti uudisasukasretkiä.
 
 | Laiva | Kulta / puu | Ruoka | Aika | Hp | Panssari | Nopeus | Kantama | Vahinko |
 |---|---|---|---|---|---|---|---|---|
@@ -114,7 +123,7 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 * **Transport ship** kuljettaa joukkoja eikä ammu.
 * **Fighter ship** on nopea ja halpa. Se jahtaa kuljetuslaivoja ja veneitä (vahinko kuljetuslaivaan × 1,75).
 * **Anti-air ship** tekee ison vahingon lentäviin (× 2) ja normaalin vahingon fighter shipeihin, tulilaivoihin ja soutuveneisiin. Isoihin laivoihin vahinko on heikko (× 0,4).
-* **Battleship** voittaa muut laivat yksi vastaan yksi ja on ainoa laiva, joka ampuu maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa.
+* **Battleship** voittaa muut laivat yksi vastaan yksi ja on ainoa laiva, joka ampuu maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa. **Ammu kohtaan (G)** tulittaa valittua rantakohtaa; ammukset eivät kaada puita.
 * **Flagship** on kelluva komentaja. Sillä on oma käskytyskehä (8 ruutua, sama kuin minikomentajalla) ilman kyydissä olevaa komentajaa. Enintään 6 ruudun päässä olevat omat laivat tekevät 10 % enemmän vahinkoa. Niitä saa olla yksi pelaajaa kohti.
 * **Fire ship** räjähtää vihollislaivojen keskellä ja tuhoutuu itse. Räjähdys satuttaa myös omia. Jos se upotetaan ennen perille pääsyä, se ei räjähdä. *(viimeinen kohta on ehdotus)*
 * **Submarine** ei hyökkää, vaan piirtää karttaa kuten scout ja näkee kaksi kertaa niin suuren alueen.
@@ -140,7 +149,7 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 | Flying wagon, vain Brute | 500 / 350 (ennen 700 / 500) | 6 (ennen 8) | 75 s | 600 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,4 |
 
 * **Fighter** ampuu tykeillä ja osuu vain lentäviin.
-* **Bomber** pudottaa ruutipommeja maahan, rakennuksiin (× 2) ja laivoihin. Se ei osu lentäviin.
+* **Bomber** pudottaa ruutipommeja maahan, rakennuksiin (× 2) ja laivoihin. Se ei osu lentäviin. **Ammu kohtaan (G)** pommittaa valittua kohtaa, ja pommit kaatavat puita kuten katapultin kivet (3 osumaa). Lentävän vaunun pommit eivät kaada puita.
 * **Air transport** kuljettaa 10 joukkoa myös Classicissa, esimerkiksi joen ja muurien yli.
 * **Flying wagon** siirtyy workshopista Air complexiin ja halpenee. Wagon itse ei enää vaadi lumber millia (Air complex vaatii sen).
 * Lentävät voivat leijua rajatta, kuten flying wagon nyt. *(ehdotus)*
@@ -159,7 +168,7 @@ Tekoäly osaa Saariston heti ensimmäisessä julkaistussa versiossa. Se näkee e
 | Taito | Helppo | Tavallinen | Vaikea |
 |---|---|---|---|
 | Shipyard ja kuljetukset | Kyllä | Kyllä | Kyllä |
-| Uusien saarten valtaus | 1 | 2–3 | Niin monta kuin kannattaa, rikkaat ensin |
+| Uusien saarten valtaus | 1–2 | 3–4 | Niin monta kuin kannattaa, rikkaat ensin |
 | Maihinnousu | Ilman saattajia | Fighter shipit saattavat | Battleshipit tyhjentävät rannan ensin |
 | Laivaston koostumus | Aina sama | Vastaa nähtyihin laivoihin | Vastaa ja käyttää flagshipiä |
 | Erikoislaivat | Ei | Joskus | Kyllä |
@@ -265,7 +274,7 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 |---|---|---|
 | Ratkeaa ajoissa vähintään 80 % (Classic 12–35 min, Saaristo 12–45 min) | 76 %, ei täyty | 80 % |
 | Brute voittaa 40–60 % | 45 % (tasoittain 40–50 %) | 47 % (tavallinen 37 %) |
-| Vaikea voittaa tavallisen vähintään 75 % | 62–67 %, ei täyty | 65 %, ei täyty |
+| Vaikea voittaa tavallisen vähintään 75 % | 77 % laajentumisen jälkeen (ennen 62–67 %) | 84 % laajentumisen jälkeen (ennen 65 %) |
 | Tavallinen voittaa helpon vähintään 75 % | 88–100 % | 100 % |
 | Ajattelu alle 1 ms askelta kohti | 0,02–0,09 ms | 0,04–0,23 ms |
 
@@ -282,7 +291,8 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 
 ### Tiedossa olevat puutteet
 
-* Vaikea tekoäly voittaa tavallisen vain noin 65 % otteluista kummallakin kartalla. Classicissa luku oli 60–63 % jo ennen tätä työtä.
+* ~~Vaikea tekoäly voittaa tavallisen vain noin 65 % otteluista kummallakin kartalla.~~ Korjattu laajentumisella (`docs/VAIHE6.md`, luku Laajentuminen): 77 % Classicissa ja 84 % Saaristossa.
+* Laajentumisen jälkeen tasaväkiset helpot ja tavalliset tekoälyt jäävät Saaristossa useammin tasan (Brute – Noble ratkesi 12–45 minuutissa 61 %, ennen 80 %).
 * Tekoäly ostaa taistelulaivoja ja lippulaivan vain ylijäämällä, joten rannan tyhjennys ennen maihinnousua toteutuu noin joka kuudennessa vaikean ottelussa.
 * Helppo vastaan helppo venyy Saaristossa usein yli 45 minuutin.
 * Lastatun vihollisen kuljetuksen kaappaus näyttää kursorissa mahdolliselta, vaikka peli estää sen.

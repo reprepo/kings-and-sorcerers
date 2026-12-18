@@ -50,11 +50,15 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 ### Taistelu ja käskyt
 
 * Taistelu toimii kuten Warcraftissa.
-* Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Siinä valitaan käytöstila: **fire at will**, **stand ground** (hyökkää kantamalla, ei jahtaa), **attack when attacked** tai **don't attack**.
+* Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Käytöstila on Beyond All Reasonin tapaan yksi nappi, joka kiertää tulitilat **don't attack** → **attack when attacked** → **fire at will** (vasen klikkaus tai L eteenpäin, oikea klikkaus tai Shift+L taaksepäin). Napin alalaidan kolmiosainen palkki näyttää tilan (punainen, keltainen, vihreä); sekavalinnassa kaikki osat sykkivät himmeänä meripihkana.
+* **Pidä paikka** (hold position, J) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa: joukko ampuu kantamalla olevia, mutta ei lähde perään. Velho pitää paikkansa oletuksena.
+* **Partio** (P): joukko kulkee edestakaisin nykyisen paikkansa ja klikatun kohdan välillä. Shiftillä lisätään pisteitä, ja reitti kiertää ne kaikki ja palaa lähtöpaikkaan. Partioiva taistelee matkalla tulitilansa mukaan ja palaa sitten reitille, ja työläinen korjaa reitin varrella vaurioituneet omat rakennukset. Toimii maajoukoille, laivoille ja lentäville, ja kaukaisille käsky menee viestinviejän mukana. Seis tai uusi käsky ilman Shiftiä lopettaa partion. Tauko on siksi Pause-näppäimessä.
 * Kaikki komennot löytyvät samasta valikosta painikkeina, joten pelaaminen ei vaadi näppäimistöä. Näppäimet ovat vain vapaaehtoisia pikavalintoja. *(pikavalinnat ovat ehdotus)*
 * Pelaaja valitsee vain määränpään, ja reitti piirtyy kartalle automaattisesti. Se lasketaan pelaajan omasta kartasta, joten väärennetty kartta johtaa myös reitin harhaan.
 * Käskyt voi laittaa jonoon pitämällä Shiftiä pohjassa, esimerkiksi: taistele ensin, mene sitten paikkaan X.
-* Joukon voi käskeä hyökkäämään alueelle.
+* Joukon voi käskeä hyökkäämään alueelle (**A**): klikkaus viholliseen hyökkää sen kimppuun, klikkaus tyhjään kohtaan hyökkää kaikkien alueella olevien kimppuun, ja vetämällä alueen koon voi valita itse.
+* **Ammu kohtaan (G)**: räjähtäviä ammuksia ampuvat (katapultti, pommittaja, lentävä vaunu ja taistelulaiva) tulittavat valittua maapistettä, kunnes saavat uuden käskyn. Jousiampujat, velhot, jousitorni ja linna eivät osaa tätä, ja sekavalinnassa muut jättävät käskyn väliin. Valitulle **cannon towerille** voi antaa saman käskyn kantaman sisälle; **Seis (S)** palauttaa sen ampumaan itse lähintä vihollista.
+* Katapultti, pommittaja ja cannon tower kaatavat puita räjähdyksillään (3 osumaa puuta kohti). Kun G-käsky osuu puuruutuun, ampuminen loppuu puun kaaduttua. Katapulttien ja pommittajien aluehyökkäys pelkkään metsään raivaa alueen puut.
 * Valikossa on valinta **Palaa kotiin, kun valmis**: joukko kävelee käskyn jälkeen itse kotiin. Kun se tulee näkökenttään, se muuttuu harmaasta haamusta oikeaksi joukoksi, joka näkyy reaaliajassa.
 * **Fight**-komennolla joukko pysähtyy aina taistelemaan, vaikka sillä olisi voimakas käsky mennä jonnekin.
 * Käskyä antaessa valitaan, miten voimakas se on. Tasot ovat normaali, voimakas (ohittaa käytöstilan) ja ehdoton (ohittaa myös fightin). *(kolme tasoa on ehdotus)*
@@ -119,7 +123,7 @@ Jos taistelujoukko on mind controlissa, omistaja huomaa sen vain näkemällä: y
 
 * Sovitut: päärakennus (päätukikohta ja uudet tukikohdat), parakit, scout tower (watch-tower), archer tower, muurit, blacksmith, lumber mill, maatila, mana fountain
 * **Blacksmith** päivittää aseita ja haarniskoja: joukot tekevät enemmän vahinkoa ja ottavat sitä vähemmän.
-* **Archer towerin** voi päivittää **cannon toweriksi**. Se tekee lisävahinkoa miekkamiehiin ja piiritysjoukkoihin, kuten katapultteihin, mutta ei voi hyökätä ilmaan.
+* **Archer towerin** voi päivittää **cannon toweriksi**. Se tekee lisävahinkoa miekkamiehiin ja piiritysjoukkoihin, kuten katapultteihin, mutta ei voi hyökätä ilmaan. Sen voi käskeä ampumaan valittua kohtaa (G), ja sen kuulat kaatavat puita.
 
 ### Joukot
 
@@ -162,6 +166,7 @@ Päätitte, että ensin tehdään pieni yksinpelitesti. Vaiheiden 2–6 järjest
 4. **Verkkopeli 1 vs. 1 (valmis):** huoneet koodilla, chat, tauko, katkoksen odotus ja paluu, luovutus, uusintaottelu (säännöt: `docs/VAIHE4.md`)
 5. **2 vs. 2 ja yhteispeli (valmis):** neljän pelaajan kartat, liittolaisyhteys ja karttojen yhdistyminen, resurssilahjoitukset, kuninkaan kaatumisen jälkeinen periminen ja katsojatila (säännöt: `docs/VAIHE5.md`)
 6. **Tekoälyvastustaja (valmis):** kolme vaikeustasoa, huijaa ja epäilee karttaansa, käytettävissä yksinpelissä ja verkkopelissä (säännöt: `docs/VAIHE6.md`)
+   * *Laajentuminen (18.12.2026):* kaikki tasot rakentavat lisää päärakennuksia aiemmin (vaikea 5,5., tavallinen 6,5. ja helppo 7. minuutista) arvokkaiden ja turvallisten kaivosten luo, tekevät laajennuksille tornit ja puolustavat niitä. Vaikea voittaa tavallisen nyt 77 % (Classic) ja 84 % (Saaristo), ennen 64–65 %. Luvut: `docs/VAIHE6.md`, luku Laajentuminen.
 7. **Futuristic tech -radiokeskus (valmis):** 8 000 kultaa ja 3 500 puuta; näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman lähettejä.
 
 ## 8\. Tilanne (13.12.2026)
@@ -174,7 +179,7 @@ Kaikki suunnitellut vaiheet (1–6) sekä Futuristic tech -radiokeskus on toteut
 | 3 huijaaminen | Valmis ja `origin/main`issa (sis. tulipallo, manapohjainen väärennös, selaintestaus) |
 | 4 verkkopeli 1 vs. 1 | Valmis ja `origin/main`issa (testattu kahdella selaimella kuninkaan kuolemaan asti) |
 | 5 2 vs. 2 ja yhteispeli | Valmis ja `origin/main`issa (testattu yksikkö-, verkko- ja selaintesteillä) |
-| 6 tekoäly | Valmis ja `origin/main`issa (Brute–Noble-tasapaino 50–60 %, vaikeustasoero 91–100 %, avg < 0,1 ms) |
+| 6 tekoäly | Valmis ja `origin/main`issa (Brute–Noble-tasapaino 50–60 %, vaikeustasoero 91–100 %, avg < 0,1 ms). Laajentuminen 18.12.: vaikea – tavallinen 77 % / 84 % (Classic / Saaristo), tavallinen – helppo 89 % / 96 %, Brute – Noble 53 % / 59 % |
 | Futuristic tech | Valmis ja `origin/main`issa (8 000 kultaa, 3 500 puuta, reaaliaikainen näkyvyys ja välittömät käskyt) |
 
 ### Koodin säännöt

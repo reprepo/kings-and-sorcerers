@@ -201,6 +201,9 @@ export class RemoteGame implements Game {
   setRepeat(buildingId: number, on: boolean): void {
     if (!this.over && !this.current.spectating) this.send({ t: 'repeat', buildingId, on });
   }
+  aimTower(buildingId: number, at: Vec | null): void {
+    if (!this.over && !this.current.spectating) this.send({ t: 'towerAim', buildingId, at });
+  }
   release(unitId: number): void { if (!this.over && !this.current.spectating) this.send({ t: 'release', unitId }); }
   donate(what: 'gold' | 'wood'): boolean {
     if (this.over || this.current.spectating || !this.current.ally?.linked || this.current.resources[what] < DONATE_AMOUNT) return false;

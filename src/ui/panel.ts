@@ -1,7 +1,7 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, isCarrier, isShip } from '../sim/data';
-import type { BuildingKind, Faction, MapKind, MineView, OwnView, SpellKind, Stance, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
+import type { BuildingKind, Faction, MapKind, MineView, OwnView, SpellKind, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
 import type { AreaAction } from './area';
@@ -9,7 +9,7 @@ import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
-import { canAttackGround, groundSplashOf, isSoldier, KIND_ORDER, loadOf, STANCES, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
+import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
 import { HIDDEN_TEXT } from './magic';
 import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent, UNIT_HELP } from './names';
@@ -51,13 +51,16 @@ const HOME_TEXT: Record<'land' | 'ships' | 'submarine', { label: string; help: s
   get submarine() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the submarine sails back to your nearest shipyard and hands over its map there.', 'Sukellusvene purjehtii käskyn jälkeen lähimmälle omalle telakalle ja luovuttaa piirroksensa siellä.') }; },
 };
 
-export type Aim = null | 'move' | 'attack' | 'fight' | 'follow' | 'unload' | 'rally';
+/** ground = joukkojen maahan ampuminen (G), towerGround = valitun tykkitornin maapiste (G), patrol = partio (P). */
+export type Aim = null | 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow' | 'unload' | 'rally' | 'towerGround';
 
 export interface PanelActions extends BuildingActions, MagicActions {
   order(intent: Intent): void;
-  aim(mode: 'move' | 'attack' | 'fight' | 'follow' | 'unload'): void;
+  aim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow' | 'unload'): void;
   selectSimilar(): void;
   strength(s: Strength): void;
+  cycleStance(step: 1 | -1): void; // tulitilanappi: vasen klikkaus eteenpäin, oikea taaksepäin
+  toggleHold(): void;
   toggleFight(): void;
   toggleReturn(): void;
   toggleUnitRepeat(): void;
@@ -162,12 +165,15 @@ export class Panel {
   private awaiting = h('p', { class: 'matkalla', title: tr('The messenger will report back whether the order was delivered.', 'Viestinviejä kertoo palattuaan, menikö käsky perille.') });
   private farRow: HTMLElement;
   private combat = h('div', { class: 'taistelu' });
-  private stance = new Map<Stance, { el: HTMLButtonElement; note: HTMLElement }>();
+  private stanceBtn: HTMLButtonElement;
+  private stanceNote = h('small');
+  private holdBtn: HTMLButtonElement;
+  private holdState = h('span', { class: 'arvo' });
   private fight: HTMLButtonElement;
   private fightState = h('span', { class: 'arvo' });
   private strength = new Map<Strength, HTMLButtonElement>();
   private strengthHelp = h('p', { class: 'selitys' });
-  private aims: Record<'move' | 'attack' | 'fight' | 'follow', HTMLButtonElement>;
+  private aims: Record<'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow', HTMLButtonElement>;
   private unload: HTMLButtonElement;
   private cargo = h('p', { class: 'tila kyydissa' });
   private queryBtn: HTMLButtonElement;
@@ -206,8 +212,18 @@ export class Panel {
     this.tab = initialTab;
     this.aims = {
       move: button(tr('Move', 'Liiku'), () => act.aim('move'), { toggle: true, key: UNIT_KEYS.move, help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
-      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), { toggle: true, key: COMBAT_KEYS.attack, help: tr('Then click an area on the map. Double-click or double-press A to drag a custom circle area.', 'Klikkaa sitten kartalta alue. Tuplaklikkaus tai tupla-A avaa vedettävän ympyräalueen.') }),
+      attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), {
+        toggle: true, key: COMBAT_KEYS.attack,
+        help: tr('Then click an enemy to attack it, or the map to attack everyone in the area. Double-click or double-press A to drag a custom circle area.',
+          'Klikkaa sitten vihollista, niin joukot hyökkäävät sen kimppuun, tai karttaa, niin ne hyökkäävät kaikkien alueella olevien kimppuun. Tuplaklikkaus tai tupla-A avaa vedettävän ympyräalueen.'),
+      }),
+      ground: button(tr('Attack ground', 'Ammu kohtaan'), () => act.aim('ground'), { toggle: true, key: COMBAT_KEYS.ground }),
       fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { toggle: true, key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
+      patrol: button(tr('Patrol', 'Partioi'), () => act.aim('patrol'), {
+        toggle: true, key: UNIT_KEYS.patrol,
+        help: tr('Then click the map: units patrol back and forth between here and there, fighting enemies they meet by their stance. Shift-click more points to patrol a loop. Workers repair damaged buildings along the way.',
+          'Klikkaa sitten karttaa: joukot partioivat edestakaisin nykyisen paikkansa ja kohdan välillä ja taistelevat matkalla käytöstilansa mukaan. Shift-klikkauksilla lisää pisteitä kierrokseen. Työläiset korjaavat matkan varrella vaurioituneet rakennukset.'),
+      }),
       follow: button(tr('Follow', 'Seuraa'), () => act.aim('follow'), { toggle: true, key: UNIT_KEYS.follow, help: tr('Then click a friendly or allied unit to follow. Right-clicking a friendly unit does this directly.', 'Klikkaa sitten omaa tai liittolaisen joukkoa, jota seurataan. Oikea klikkaus joukkoon tekee saman suoraan.') }),
     };
     this.unload = button(tr('Unload', 'Pura'), () => act.aim('unload'), {
@@ -244,8 +260,8 @@ export class Panel {
     this.burrow = button('', () => act.toggleBurrow(), { key: COMBAT_KEYS.burrow, toggle: true, help: tr('Underground, M.O.L.E travels beneath units, buildings, and walls. Switching takes 1 second.', 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.') });
     this.burrow.append(this.burrowState);
     const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
-      h('div', {}, this.aims.move, this.aims.attack, this.aims.fight, ...this.gathers),
-      h('div', {}, this.aims.follow, stop, selectSimilar),
+      h('div', {}, this.aims.move, this.aims.attack, this.aims.ground, this.aims.fight, ...this.gathers),
+      h('div', {}, this.aims.follow, this.aims.patrol, stop, selectSimilar),
       h('div', {}, this.unload),
       h('div', {}, this.home, this.repeat),
       h('div', {}, this.burrow),
@@ -270,14 +286,16 @@ export class Panel {
       this.kinds.append(row);
     }
 
-    const stances = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Stance', 'Käytöstila') });
-    for (const s of STANCES) {
-      const note = h('small');
-      const el = button(STANCE_UI[s].label, () => act.order({ type: 'stance', stance: s }), { ...STANCE_UI[s], key: STANCE_KEYS[s], cls: 'valinta', toggle: true });
-      el.append(note);
-      this.stance.set(s, { el, note });
-      stances.append(el);
-    }
+    // BAR-tyyli: yksi nappi kiertää tulitilat, ja palkin kolme osaa näyttävät, mikä on päällä.
+    this.stanceBtn = button('', () => act.cycleStance(1), { key: STANCE_KEYS.cycle, cls: 'valinta tulitila bar3' });
+    this.stanceBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); act.cycleStance(-1); });
+    this.stanceBtn.append(this.stanceNote, h('span', { class: 'bar-ind', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')));
+    this.holdBtn = button(tr('Hold position', 'Pidä paikka'), () => act.toggleHold(), {
+      key: STANCE_KEYS.hold, cls: 'valinta', toggle: true,
+      help: tr('Units fire at enemies within range but never chase them. Works with any stance.', 'Joukko ampuu kantamalla olevia vihollisia, mutta ei lähde perään. Toimii minkä tahansa käytöstilan kanssa.'),
+    });
+    this.holdBtn.append(this.holdState);
+    const stances = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Stance', 'Käytöstila') }, this.stanceBtn, this.holdBtn);
     this.fight = button(tr('Fight mode', 'Taistelutila'), () => act.toggleFight(), {
       key: COMBAT_KEYS.fightMode, cls: 'valinta fight', toggle: true, help: tr('When fight mode is on, the unit always stops to fight regardless of stance.', 'Kun taistelutila on päällä, joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.'),
     });
@@ -446,24 +464,21 @@ export class Panel {
     setText(this.burrowState, down
       ? tr('order on the way', 'käsky matkalla')
       : s.burrow.tally === 'some' ? `${tr('underground', 'maan alla')} ${s.burrow.count} / ${s.burrow.of}` : '');
-    const groundOnly = groundSplashOf(units) !== null;
-    const hasGround = groundOnly || units.some((u) => canAttackGround(u.kind));
-    const attackLabel = groundOnly ? tr('Attack ground', 'Ammu kohtaan') : tr('Attack area', 'Hyökkää alueelle');
-    const attackTitle = groundOnly
-      ? (units.some((u) => u.kind === 'catapult')
+    const hasGround = units.some((u) => canAttackGround(u.kind));
+    if (hasGround) {
+      const others = units.some((u) => isArmed(u.kind) && !canAttackGround(u.kind));
+      setAttr(this.aims.ground, 'title', (units.some((u) => fellsTrees(u.kind))
         ? (fi
-          ? `Klikkaa sitten kartalta kohta tai kohde. Katapultti tulittaa kohtaa ja kaataa puun ${CATAPULT_TREE_HITS} osumalla. Pikanäppäin A.`
-          : `Then click a spot or target on the map. Catapults bombard the spot and clear trees in ${CATAPULT_TREE_HITS} hits. Shortcut A.`)
-        : tr('Then click a spot or target on the map. Continuously bombs the chosen spot. Shortcut A.', 'Klikkaa sitten kartalta kohta tai kohde. Pommittaa valittua kohtaa jatkuvasti. Pikanäppäin A.'))
-      : hasGround
-        ? tr('Then click an area on the map. Units attack the area, and splash units fire at the chosen spot. Shortcut A.', 'Klikkaa sitten kartalta alue. Joukot hyökkäävät alueelle, ja aluevahinkojoukot ampuvat valittuun kohtaan. Pikanäppäin A.')
-        : tr('Then click an area on the map. Units will attack everyone there. Shortcut A.', 'Klikkaa sitten kartalta alue. Joukko hyökkää siellä kaikkien kimppuun. Pikanäppäin A.');
-    setButtonLabel(this.aims.attack, attackLabel, COMBAT_KEYS.attack);
-    setAttr(this.aims.attack, 'title', attackTitle);
+          ? `Klikkaa sitten kartalta kohta: räjähtävät ampujat tulittavat sitä, kunnes annat uuden käskyn. Katapultti ja pommittaja kaatavat puun ${CATAPULT_TREE_HITS} osumalla ja lopettavat sitten.`
+          : `Then click a spot on the map: explosive units keep firing at it until given a new order. Catapults and bombers clear a tree in ${CATAPULT_TREE_HITS} hits and then stop.`)
+        : tr('Then click a spot on the map: explosive units keep firing at it until given a new order.', 'Klikkaa sitten kartalta kohta: räjähtävät ampujat tulittavat sitä, kunnes annat uuden käskyn.'))
+        + (others ? tr(' Other selected units ignore this order.', ' Muut valitut eivät tottele tätä käskyä.') : '')
+        + ` ${tr('Shortcut', 'Pikanäppäin')} ${COMBAT_KEYS.ground.toUpperCase()}.`);
+    }
     const areaMode = state.areaMode ?? null;
     for (const [k, b] of Object.entries(this.aims)) {
-      const allowed = !tut || (k === 'move' ? tut.commands.move : k === 'follow' ? tut.commands.follow : k === 'attack' ? tut.commands.attack : tut.commands.fight);
-      show(b, allowed && (k === 'move' || k === 'follow' || fighters));
+      const allowed = !tut || (k === 'move' ? tut.commands.move : k === 'follow' ? tut.commands.follow : k === 'attack' || k === 'ground' ? tut.commands.attack : k === 'patrol' ? tut.commands.patrol : tut.commands.fight);
+      show(b, allowed && (k === 'move' || k === 'follow' || k === 'patrol' || (fighters && (k !== 'ground' || hasGround))));
       const isArea = (k === 'attack' && areaMode === 'attack') || (k === 'fight' && areaMode === 'fight');
       setAttr(b, 'aria-pressed', String(aim === k || isArea));
       b.classList.toggle('alue', isArea);
@@ -497,15 +512,8 @@ export class Panel {
     this.updateBuild(state);
     if (!fighters || (tut && !tut.commands.stance && !tut.commands.strength && !tut.commands.fight)) return;
 
-    for (const [st, b] of this.stance) {
-      const v = s.stance[st];
-      setAttr(b.el, 'aria-pressed', v.tally === 'all' ? 'true' : v.tally === 'some' ? 'mixed' : 'false');
-      b.el.classList.toggle('tulossa', v.onWay > 0);
-      const parts = [];
-      if (v.tally === 'some') parts.push(`${v.count} / ${s.armed}`);
-      if (v.onWay) parts.push(tr('on the way', 'matkalla'));
-      setText(b.note, parts.join(', '));
-    }
+    this.updateStance(s);
+    setSwitch(this.holdBtn, this.holdState, s.hold);
     setSwitch(this.fight, this.fightState, s.fight);
 
     for (const [st, el] of this.strength) {
@@ -513,6 +521,27 @@ export class Panel {
       setAttr(el, 'data-voima', String(st));
     }
     setText(this.strengthHelp, STRENGTH_UI[strength].help);
+  }
+
+  /** Tulitilanappi: nimi ja palkki näyttävät yhteisen tilan, sekavalinnassa lukumäärät. */
+  private updateStance(s: ReturnType<typeof summarize>): void {
+    const fs = s.fireState ?? 'fireAtWill';
+    const mixed = fs === 'mixed';
+    const label = mixed ? tr('Mixed stance', 'Sekalainen käytöstila') : STANCE_UI[fs].label;
+    setButtonLabel(this.stanceBtn, label, STANCE_KEYS.cycle);
+    setAttr(this.stanceBtn, 'data-tila', fs);
+    const onWay = s.stance.fireAtWill.onWay + s.stance.whenAttacked.onWay + s.stance.dontAttack.onWay;
+    this.stanceBtn.classList.toggle('tulossa', onWay > 0);
+    const parts: string[] = [];
+    if (mixed) {
+      for (const st of ['fireAtWill', 'whenAttacked', 'dontAttack'] as const) {
+        if (s.stance[st].count) parts.push(`${STANCE_UI[st].label} ${s.stance[st].count}`);
+      }
+    }
+    if (onWay) parts.push(tr('on the way', 'matkalla'));
+    setText(this.stanceNote, parts.join(', '));
+    const help = mixed ? tr('The selected units have different stances.', 'Valituilla joukoilla on eri käytöstilat.') : STANCE_UI[fs].help;
+    setAttr(this.stanceBtn, 'title', `${help} ${tr('Left click or L: next stance. Right click or Shift+L: previous.', 'Vasen klikkaus tai L: seuraava tila. Oikea klikkaus tai Shift+L: edellinen.')}`);
   }
 
   private updateBuild(state: PanelState): void {

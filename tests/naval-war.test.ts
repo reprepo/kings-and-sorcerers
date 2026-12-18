@@ -178,7 +178,7 @@ describe('taistelu merellä', () => {
     kingAt(a, 20.5, 20.5);
     radio(a);
     const ship = a.put(0, 'battleship', 49.5, 40.5);
-    ship.stance = 'standGround';
+    ship.hold = true;
     ship.rooted = true;
     const cat = a.put(1, 'catapult', 57.5, 40.5);
     cat.rooted = true;
@@ -188,18 +188,18 @@ describe('taistelu merellä', () => {
   });
 
   it('aseistettu laiva väistää lyhyemmän kantaman ampujaa latauksen ajan ja pysyy vedessä; paikkansa pitävä ei väistä', () => {
-    const run = (stance: 'fireAtWill' | 'standGround') => {
+    const run = (hold: boolean) => {
       const a = isles();
       kingAt(a, 20.5, 20.5);
       radio(a);
       const aa = a.put(0, 'antiAirShip', 50.5, 40.5);
-      aa.stance = stance;
+      aa.hold = hold;
       const foe = dummy(a, 'fighterShip', 50.5, 45.5);
       let far = 0, wet = true;
       a.run(12 * TPS, () => { far = Math.max(far, gap(aa, foe)); if (!isSea(a.w.ground[0][tileOf(aa)])) wet = false; });
       return { far, hit: foe.hp < 1e6, wet };
     };
-    const kite = run('fireAtWill'), hold = run('standGround');
+    const kite = run(false), hold = run(true);
     expect(kite.hit && hold.hit).toBe(true);
     expect(kite.wet).toBe(true);
     expect(kite.far).toBeGreaterThan(STATS.fighterShip.range + 0.5);
