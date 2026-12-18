@@ -6,7 +6,7 @@ import { button, h, setAttr, setText, show } from './dom';
 import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
-import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productHelp, productName } from './names';
+import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName } from './names';
 import { Shop, type Offer, type Ware } from './shop';
 
 export interface BuildingActions {
@@ -114,7 +114,7 @@ export class BuildingPanel {
   constructor(faction: Faction, act: BuildingActions) {
     const wares = new Map<ProductKind, Ware>();
     for (const b of Object.keys(BUILDINGS) as BuildingKind[]) for (const k of productsOf(b, faction)) {
-      wares.set(k, { name: productName(k), help: productHelp(k), picture: productPicture(k, faction) });
+      wares.set(k, { name: productName(k), picture: productPicture(k, faction) });
       this.pictures.set(k, productPicture(k, faction));
     }
     this.shop = new Shop(wares, (k, how) => act.adjustProduct(this.id, k, how.right, how.shift), true);

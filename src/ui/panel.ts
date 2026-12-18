@@ -12,7 +12,7 @@ import { buildingPicture, unitPicture } from './icons';
 import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
 import { HIDDEN_TEXT } from './magic';
 import { MagicPanel, type MagicActions } from './magic-panel';
-import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent, UNIT_HELP } from './names';
+import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { cargoText, STANCE_UI, STRENGTH_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
 import { StatLine, unitStats } from './unit-stats';
@@ -29,18 +29,6 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
 );
 const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
-/** Lajit, joista paneeli kertoo yhden rivin, kun ne ovat yksin valittuina. */
-const NOTED: readonly UnitKind[] = ['commander', 'minicommander', 'scout', 'messenger', 'spy', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'mole', 'decoy', 'transportShip',
-  'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'];
-const MORE: Partial<Record<UnitKind, string>> = localizedRecord(
-  { scout: ' The sketch is added to your map when the scout returns to your town hall.' },
-  { scout: ' Piirros siirtyy kartallesi, kun tiedustelija palaa päärakennuksen luo.' },
-);
-/** Saaristossa lähetti ja scout soutavat meren yli itse. */
-const ROWS: Partial<Record<UnitKind, string>> = localizedRecord(
-  { scout: ' Rows across the sea on its own.', messenger: ' Rows across the sea on its own.' },
-  { scout: ' Soutaa meren yli itse.', messenger: ' Soutaa meren yli itse.' },
-);
 
 /** Kotiinpaluun nappi: maajoukot palaavat päärakennukselle, laivat telakalle ja sukellusvene vie sinne piirroksensa. */
 export const homeKind = (units: readonly Pick<OwnView, 'kind'>[]): 'land' | 'ships' | 'submarine' =>
@@ -198,7 +186,6 @@ export class Panel {
   private tab = 0;
   private lastPlacing: BuildingKind | null = null;
   private last: PanelState | null = null;
-  private note = h('p', { class: 'selitys' });
   private soldierBtn: HTMLButtonElement;
   private scoutBtn: HTMLButtonElement;
   private workerBtn: HTMLButtonElement;
@@ -275,7 +262,7 @@ export class Panel {
 
     this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, this.queryBtn);
     for (const k of KIND_ORDER) {
-      const name = button('', () => act.onlyKind(k), { cls: 'laji', help: `${UNIT_HELP[k]} ${tr('Click to select only these.', 'Klikkaus valitsee vain nämä.')}` });
+      const name = button('', () => act.onlyKind(k), { cls: 'laji', help: tr('Click to select only these.', 'Klikkaus valitsee vain nämä.') });
       const cells = h('span', { class: 'solut', 'aria-hidden': 'true' });
       const hp = h('span', { class: 'kunto' });
       const stats = new StatLine(false);
@@ -314,7 +301,7 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      this.soloStats.el, commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat, this.note,
+      this.soloStats.el, commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
@@ -447,9 +434,6 @@ export class Panel {
     const fighters = s.armed > 0 && !gather; // kuningas työläisten kanssa on rakentamassa, ei taistelemassa
     show(this.combat, fighters && (!tut || tut.commands.stance || tut.commands.strength || tut.commands.fight));
     show(this.queryBtn, !tut || tut.commands.query);
-    const soloKind = s.kinds.length === 1 && !s.thralls.length ? s.kinds[0]!.kind : null;
-    show(this.note, soloKind !== null && NOTED.includes(soloKind));
-    setText(this.note, soloKind ? UNIT_HELP[soloKind] + (MORE[soloKind] ?? '') + (state.mapKind === 'archipelago' ? ROWS[soloKind] ?? '' : '') : '');
     show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
     if (state.upgrades) {
       setText(this.gear, fi

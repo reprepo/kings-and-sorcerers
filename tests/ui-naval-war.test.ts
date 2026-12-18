@@ -8,14 +8,12 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { artNames, type ArtName } from '../src/render/art';
 import { auraTargets } from '../src/render/orders';
 import { LEAD_DEPTH, leadMask, seaDepth } from '../src/render/sea';
-import { BUILDINGS, FLAGSHIP, isShip, MINI_RADIUS } from '../src/sim/data';
-import { STATS } from '../src/sim/units';
+import { BUILDINGS, FLAGSHIP, isShip } from '../src/sim/data';
 import { T, type BuildingView, type EnemyView, type GameView, type HitView, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 import { productProblem, productsOf } from '../src/ui/economy';
 import { BUILDING_ACTION_KEYS, PRODUCT_KEYS } from '../src/ui/hotkeys';
 import { canHit, canHitBuildings, isArmed, isLeader, recipients } from '../src/ui/logic';
 import { LEAD_RGB, seaTerrainColor } from '../src/ui/minimap';
-import { UNIT_HELP } from '../src/ui/names';
 import { homeKind } from '../src/ui/panel';
 import { cannotHitReason } from '../src/ui/sea';
 
@@ -107,24 +105,6 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     expect(homeKind([unit('swordsman'), unit('fighterShip')])).toBe('land');
     expect(homeKind([unit('fighterShip'), unit('battleship')])).toBe('ships');
     expect(homeKind([unit('submarine')])).toBe('submarine');
-  });
-});
-
-describe('ohjeet', () => {
-  it('jokaisen laivan ohje kertoo kantaman ja säännöt kummallakin kielellä', () => {
-    for (const lang of ['en', 'fi'] as const) {
-      setLang(lang);
-      for (const k of WARSHIPS) {
-        const text = UNIT_HELP[k];
-        expect(text.length, k).toBeGreaterThan(60);
-        const w = STATS[k].weapon;
-        if (w && k !== 'fireShip') expect(text, `${lang} ${k}`).toContain(String(w.range).replace('.', lang === 'fi' ? ',' : '.'));
-      }
-      expect(UNIT_HELP.fireShip).toContain('130');
-      expect(UNIT_HELP.flagship).toContain(String(FLAGSHIP.aura));
-      expect(UNIT_HELP.flagship).toContain(String(MINI_RADIUS));
-      expect(UNIT_HELP.flagship).toContain(String(Math.round((FLAGSHIP.damage - 1) * 100)));
-    }
   });
 });
 
