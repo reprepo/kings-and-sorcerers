@@ -4,7 +4,7 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { syncHoldings } from '../src/sim/belief';
 import { canTrain, cancelTrain, missingFor, train } from '../src/sim/buildings';
-import { BUILDINGS, CANNON_UPGRADE, MAIN_UPGRADES, TRAINING, UPGRADES, trainInfo } from '../src/sim/data';
+import { BUILDINGS, CANNON_UPGRADE, MAIN_UPGRADES, UPGRADES, trainInfo } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { openTo } from '../src/sim/path';
 import { T, TPS, idx, type ProductKind, type Vec } from '../src/sim/types';
@@ -72,7 +72,7 @@ describe('factionin hinnat', () => {
       const br = a.raise('barracks', 20, 20), cost = trainInfo('spearman', faction).cost;
       expect(buy(a, br, 'spearman')).toBe('ok');
       expect([20000 - a.me.gold, 20000 - a.me.wood]).toEqual([cost.gold, cost.wood]);
-      expect(cost.gold > TRAINING.spearman.cost.gold).toBe(faction === 'brute');
+      expect(cost.gold > trainInfo('spearman', faction === 'brute' ? 'noble' : 'brute').cost.gold).toBe(faction === 'brute'); // Brute on kalliimpi kuin Noble
       let steps = 0;
       a.until(() => { steps++; return a.w.units.some((u) => u.kind === 'spearman'); });
       expect(steps / TPS).toBeCloseTo(trainInfo('spearman', faction).seconds, 0);

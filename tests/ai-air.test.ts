@@ -294,7 +294,7 @@ describe('ilmasota oikeissa otteluissa', () => {
 
   it('vaikea käyttää ilmajoukkoja ja tekee maihinlaskun, ottelu on toistettava ja ajattelu pysyy nopeana', () => {
     // Maihinlasku vaatii kuljetuksen, pommittajan ja kultaa, joten sitä ei nähdä joka ottelussa: tässä Brute laskee maihin.
-    const a = played('mitta5', 'hard', 'noble'), b = played('mitta5', 'hard', 'noble');
+    const a = played('mitta0', 'hard'), b = played('mitta0', 'hard');
     expect(a.trace === b.trace).toBe(true);
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);
     expect(a.landed[0] + a.landed[1]).toBeGreaterThan(0);
