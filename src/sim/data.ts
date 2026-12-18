@@ -98,6 +98,8 @@ export const mainTier = (k: BuildingKind): 0 | 1 | 2 | 3 => (k === 'castle' ? 3 
 export const satisfiesBuilding = (have: BuildingKind, need: BuildingKind): boolean =>
   have === need || (isMain(need) && mainTier(have) >= mainTier(need));
 export const isMainUpgrade = (k: ProductKind): k is 'fortress' | 'castle' => k === 'fortress' || k === 'castle';
+/** Tornit, joille voi käskeä maapisteen (G): tykkitornin räjähtävät kuulat kuten katapultilla. */
+export const canAimTower = (k: BuildingKind): boolean => k === 'cannonTower';
 export const isTowerUpgrade = (k: ProductKind | BuildingKind): k is 'cannonTower' | 'rocketTower' => k === 'cannonTower' || k === 'rocketTower';
 export const isBuildingUpgrade = (k: ProductKind): k is 'cannonTower' | 'rocketTower' | 'fortress' | 'castle' => isTowerUpgrade(k) || isMainUpgrade(k);
 /** Voiko rakennus kouluttaa joukkoja ja käyttää kokoontumispistettä. */

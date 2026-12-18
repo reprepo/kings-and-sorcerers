@@ -41,11 +41,12 @@ function toQueueStep(i: StepIntent, strength: Strength, mapSize = MAP_SIZE): Que
   }
 }
 
-/** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer, seuranta ja kyytiin nousu jättävät kohteen itsensä pois. */
+/** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer, seuranta ja kyytiin nousu jättävät kohteen itsensä pois. Muut kuin räjähtävät ampujat jättävät G-käskyn väliin. */
 const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
   (i.type === 'cast' ? units.filter((u) => u.id === i.casterId)
     : i.type === 'follow' ? units.filter((u) => isCommandable(u) && u.id !== i.targetId)
     : i.type === 'board' ? recipients(units, 'board').filter((u) => u.id !== i.targetId)
+    : i.type === 'attack' && i.ground ? recipients(units, 'ground') // maahan ampuminen koskee vain räjähtäviä ampujia
     : recipients(units, i.type, i.type === 'build' ? i.building : undefined));
 
 /**
@@ -168,7 +169,7 @@ export function stepLabel(i: StepIntent): string {
   switch (i.type) {
     case 'move': return i.line ? (fi ? 'Liiku linjaan' : 'Move in line') : (fi ? 'Liiku' : 'Move');
     case 'fight': return i.areaRadius ? (fi ? 'Aluetaistelu' : 'Area fight') : i.line ? (fi ? 'Taistelulinjaan' : 'Fight in line') : (fi ? 'Taistele' : 'Fight');
-    case 'attack': return i.areaRadius ? (fi ? 'Aluehyökkäys' : 'Area attack') : i.line ? (fi ? 'Hyökkää linjaan' : 'Attack in line') : i.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
+    case 'attack': return i.areaRadius ? (i.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : i.line ? (fi ? 'Hyökkää linjaan' : 'Attack in line') : i.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return i.areaRadius ? `${gatherLabel(i.what)} (${fi ? 'alue' : 'area'})` : gatherLabel(i.what);
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
     case 'assist': return i.areaRadius ? (fi ? 'Aluerakennus' : 'Area help build') : (fi ? 'Auta rakentamaan' : 'Help build');
@@ -189,7 +190,7 @@ function knownLabel(q: Known, places: Places): string {
   const fi = getLang() === 'fi';
   switch (q.kind) {
     case 'move': return q.fight ? (q.areaRadius ? (fi ? 'Aluetaistelu' : 'Area fight') : (fi ? 'Taistele' : 'Fight')) : (fi ? 'Liiku' : 'Move');
-    case 'attack': return q.areaRadius ? (fi ? 'Aluehyökkäys' : 'Area attack') : q.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
+    case 'attack': return q.areaRadius ? (q.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : q.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return q.areaRadius ? `${gatherLabel(q.resource ?? places.resource(q.at))} (${fi ? 'alue' : 'area'})` : gatherLabel(places.resource(q.at));
     case 'build': {
       const b = q.building ?? places.building(q.at);

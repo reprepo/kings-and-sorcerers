@@ -21,6 +21,7 @@ export interface Weapon {
   fall: number;              // putoavan pommin lentoaika askelina matkasta riippumatta, 0 = ei putoa
   vs: Partial<Record<UnitKind, number>>; // vahinkokertoimet
   building: number;          // vahinkokerroin rakennuksiin, 0 = ei osu rakennuksiin lainkaan (ilmatorjunta)
+  fells: boolean;            // räjähdys kaataa puita (katapultti, pommittaja ja tykkitorni)
 }
 export interface Stats {
   hp: number; armor: number;
@@ -31,7 +32,7 @@ export interface Stats {
 }
 
 const weapon = (dmgMin: number, dmgMax: number, cdSec: number, range: number, extra: Partial<Weapon> = {}): Weapon => ({
-  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, edge: 1, hits: ['ground'], look: 'melee', speed: 0, fall: 0, vs: {}, building: 1, ...extra,
+  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, edge: 1, hits: ['ground'], look: 'melee', speed: 0, fall: 0, vs: {}, building: 1, fells: false, ...extra,
 });
 const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapon | null = null): Stats =>
   ({ hp, armor, range: w?.range ?? 0, speed: speed / TPS, sight, weapon: w });
@@ -68,7 +69,7 @@ export const STATS: Record<UnitKind, Stats> = {
   spearman: stats(85, 1, 2.2, 7, weapon(7, 10, 1.4, 1.6, { vs: { cavalry: 2.5 } })),
   archer: stats(70, 0, 2.3, 8, weapon(10, 14, 1.5, 5.5, { hits: AIRBORNE, look: 'arrow', vs: { spearman: 1.4 } })),
   cavalry: stats(170, 2, 3.9, 8, weapon(14, 19, 1.3, 1.2, { vs: { archer: 1.5, worker: 1.5, scout: 1.5, messenger: 1.5, spy: 1.5 } })),
-  catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3 })),
+  catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3, fells: true })),
   minicommander: stats(260, 4, 3.9, 8, weapon(14, 18, 1.4, 1.2)),
   giant: stats(550, 2, 1.6, 7, weapon(28, 38, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
   flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
@@ -82,7 +83,7 @@ export const STATS: Record<UnitKind, Stats> = {
   commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
   // Ilmajoukot (SAARISTO_JA_ILMASOTA.md, luku 7). Hävittäjä osuu vain lentäviin, pommittaja maahan ja rakennuksiin.
   fighter: stats(220, 0, 4.0, 9, weapon(12, 16, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
-  bomber: stats(320, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2 })),
+  bomber: stats(320, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2, fells: true })),
   airTransport: stats(300, 0, 2.6, 8),
   // Laivat (luku 6). Kuljetuslaiva ei ammu. Vain taistelulaiva ampuu maalle ja rakennuksiin.
   transportShip: stats(450, 2, 2.4, 8),
@@ -99,7 +100,7 @@ export const STATS: Record<UnitKind, Stats> = {
 /** Tornien ja castlen aseet. Kantama mitataan rakennuksen keskeltä. */
 export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
   archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
-  cannonTower: weapon(30, 40, 2.6, 7, { splash: 2, edge: 0.75, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, vs: { swordsman: 1.75, catapult: 1.75 } }),
+  cannonTower: weapon(30, 40, 2.6, 7, { splash: 2, edge: 0.75, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, vs: { swordsman: 1.75, catapult: 1.75 }, fells: true }),
   castle: weapon(12, 16, 1.2, 8, { hits: AIRBORNE, look: 'arrow' }),
   rocketTower: weapon(26, 36, 2.2, 9, { splash: 1.8, hits: ANTI_AIR, look: 'rocket', building: 0 }), // ilotulitteet räjähtävät ilmassa
 };
@@ -123,6 +124,8 @@ export const canHealPassively = (k: UnitKind): boolean => !isMachine(k) && k !==
 export const isTrainable = (k: string): k is TrainableKind => k in TRAINING;
 export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
+/** Kaatavatko joukon räjähdykset puita: katapultti ja pommittaja (tykkitorni myös, TOWERS). */
+export const fellsTrees = (k: UnitKind): boolean => STATS[k].weapon?.fells === true;
 /** Kuningas ja minikomentaja: aina yhteydessä, ja lähetit kulkevat heidän luotaan. */
 /** Aseistettu laiva, joka väistää lyhyemmän kantaman ampujia latauksen ajan (combat.ts). Tulilaiva ei väistä. */
 export const canKite = (k: UnitKind): boolean => isShip(k) && k !== 'fireShip' && STATS[k].weapon !== null;

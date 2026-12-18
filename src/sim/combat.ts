@@ -1,10 +1,10 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
 import { continueAreaCombat } from './area';
 import { buildingLight, unitSight } from './climate';
-import { BUILDINGS, isBuildingUpgrade } from './data';
+import { BUILDINGS, canAimTower, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { findPath, lineClear } from './path';
-import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type Team, type Vec } from './types';
+import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type PlayerId, type Team, type Vec } from './types';
 import { STATS, TOWERS, canKite, hitsBuildings, wayOf, type Weapon } from './units';
 import { auraOf, explode } from './naval';
 import { isShip } from './data';
@@ -414,7 +414,7 @@ function canSeePoint(w: World, u: Unit, at: Vec): boolean {
   return false;
 }
 
-/** Hyökkäys maapisteeseen: lähestyy ampumaetäisyydelle ja ampuu pistettä (katapultti lopettaa, kun kohdepuu kaatuu). */
+/** Hyökkäys maapisteeseen: lähestyy ampumaetäisyydelle ja ampuu pistettä (katapultti ja pommittaja lopettavat, kun kohdepuu kaatuu). */
 function groundAttackStep(w: World, u: Unit): boolean {
   const a = u.active!;
   if (a.leg < a.points.length - 1) return false;
@@ -539,7 +539,21 @@ function chooseBuilding(w: World, u: Unit): Building | undefined {
 
 // ---- Tornit ----
 
-/** Tornit valitsevat kohteensa kuten fire at will -joukko. Päivitettävä torni ei ammu. */
+/** Käskee oman valmiin tykkitornin ampumaan maapistettä kantamansa sisällä, tai null = palaa automaattiseen tulitukseen.
+ *  Puuruutuun tähdätessä torni lopettaa, kun puu kaatuu, kuten katapultti. Palauttaa true, jos käsky meni perille. */
+export function aimTower(w: World, owner: PlayerId, buildingId: number, at: Vec | null): boolean {
+  const b = w.buildings.find((o) => o.id === buildingId && o.owner === owner && o.hp > 0);
+  if (!b || !b.done || !canAimTower(b.kind)) return false;
+  if (at === null) { delete b.aim; return true; }
+  if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return false;
+  const N = w.mapSize, p = { x: Math.min(N - 0.5, Math.max(0.5, at.x)), y: Math.min(N - 0.5, Math.max(0.5, at.y)) };
+  if (dist(centreOf(b), p) > TOWERS[b.kind]!.range + 1e-6) return false;
+  b.aim = { at: p, tree: w.ground[b.team][tileOf(p, N)] === T.FOREST };
+  b.target = 0;
+  return true;
+}
+
+/** Tornit valitsevat kohteensa kuten fire at will -joukko. Päivitettävä torni ei ammu. Tykkitorni, jolle on käsketty maapiste, ampuu vain sitä. */
 export function stepTowers(w: World): void {
   const blds = w.buildings;
   for (let bi = 0; bi < blds.length; bi++) {
@@ -548,8 +562,15 @@ export function stepTowers(w: World): void {
     if (!weapon || !b.done || b.hp <= 0) continue;
     if (b.cool > 0) b.cool--;
     if (b.queue.length > 0 && isBuildingUpgrade(b.queue[0].kind)) { b.target = 0; continue; }
+    if (b.aim?.tree && w.ground[b.team][tileOf(b.aim.at, w.mapSize)] !== T.FOREST) delete b.aim; // puu kaatui: takaisin automaattiin
     if (b.cool > 0) continue;
     const at = centreOf(b);
+    if (b.aim) {
+      b.target = 0;
+      b.cool = weapon.cooldown;
+      fireAt(w, b, at, weapon, 1, b.aim.at);
+      continue;
+    }
     const ax = at.x, ay = at.y, range = weapon.range, range2 = range * range;
     const ok = (t: Unit): boolean => {
       if (t.dead || t.safe || t.team === b.team || (t.thrall !== null && !t.thrall.struck) || spared(b.team, t)) return false;

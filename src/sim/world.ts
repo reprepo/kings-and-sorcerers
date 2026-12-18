@@ -69,7 +69,7 @@ export interface AreaState {
   sweep: Vec[];           // taistelualueen tarkistuspisteet isolle ympyrälle
   sweepI: number;         // seuraavan tarkistuspisteen indeksi
   skip: Set<number>;      // saavuttamattomiksi todetut rakennus-id:t tai ruudut tässä vaiheessa
-  groundTree?: boolean;   // katapultin aluepuiden raivaus
+  groundTree?: boolean;   // katapultin tai pommittajan aluepuiden raivaus
 }
 
 export interface Gather { kind: 'gold' | 'wood'; tile: number } // kaivoksen vasen yläruutu tai metsäruutu
@@ -108,6 +108,7 @@ export interface Building {
   quota?: Partial<Record<UnitKind, number>>;
   rally?: RallyPoint | null;
   cool: number; target: number; // torni
+  aim?: { at: Vec; tree: boolean }; // tykkitornin käsketty maapiste (G); tree = puuruutu, ampuminen loppuu sen kaaduttua
   attacker: number; attackedAt: number;
   readonly dock?: SeaSide; // telakan merta vasten oleva sivu: laivat lähtevät siltä
   readonly wet?: number;   // telakan vedessä olevat ruudut bitteinä (dy * size + dx), puuttuu = kokonaan maalla
@@ -131,7 +132,7 @@ export interface ActiveOrder {
   arrivedAt: number;   // milloin omalle paikalle päästiin, 0 = ei vielä
   targetId: number;
   ground?: boolean;    // ampuu suoraan maapisteeseen center
-  groundTree?: boolean; // katapultti ampuu puuruutuun ja lopettaa, kun se kaatuu
+  groundTree?: boolean; // katapultti tai pommittaja ampuu puuruutuun ja lopettaa, kun se kaatuu
   areaRadius?: number; // dynaamisen aluehyökkäyksen / aluetaistelun säde
   march?: string;      // yhteisen marssin tunnus (step.id), kun ryhmässä on >= 2 yksikköä
   startRem?: number;   // jäljellä oleva matka vaiheen alussa marssin etenemistä varten

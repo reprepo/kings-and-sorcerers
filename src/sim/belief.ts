@@ -885,6 +885,7 @@ export function buildingView(o: Building): BuildingView {
   if (o.rally) v.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
   if (o.dock) v.dock = o.dock;
   if (o.wet) v.wet = o.wet;
+  if (o.aim) v.aim = { x: o.aim.at.x, y: o.aim.at.y };
   return v;
 }
 

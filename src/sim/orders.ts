@@ -10,7 +10,7 @@ import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movem
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
-import { canAttackGround, flies, isArmed, isShip } from './units';
+import { canAttackGround, fellsTrees, flies, isArmed, isShip } from './units';
 import { canCarry } from './transport';
 import { dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile } from './workers';
@@ -419,7 +419,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   const areaCenter = step.line ? slot : center;
   const ground = step.kind === 'attack' && step.ground === true && canAttackGround(u.kind);
   const tile = tileOf(areaCenter, w.mapSize);
-  const groundTree = ground && u.kind === 'catapult' && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
+  const groundTree = ground && fellsTrees(u.kind) && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
   const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2;
   u.active = {
     seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',

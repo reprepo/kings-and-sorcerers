@@ -1,9 +1,9 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
 import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier, isShip } from '../sim/data';
-import { STATS } from '../sim/units';
+import { STATS, TOWERS } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
-import type { BuildingKind, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
+import type { BuildingKind, BuildingView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
@@ -23,8 +23,20 @@ export const canHit = (k: UnitKind, target: UnitKind, rowing = false): boolean =
 };
 /** Osuuko joukko rakennuksiin. Hävittäjä, ilmatorjunta ja muut laivat kuin taistelulaiva eivät osu. */
 export const canHitBuildings = (k: UnitKind): boolean => (STATS[k].weapon?.building ?? 0) > 0;
-/** Aluevahinkoa ampuvat yksiköt voivat ampua suoraan maapisteeseen (a-komento). */
+/** Räjähtäviä ammuksia ampuvat yksiköt voivat ampua suoraan maapisteeseen (G-käsky). Jousiampujat ja velhot eivät. */
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
+/** Kaatavatko joukon räjähdykset puita (katapultti ja pommittaja), sama sääntö kuin simulaatiossa. */
+export const fellsTrees = (k: UnitKind): boolean => STATS[k].weapon?.fells === true;
+/** Yltääkö tornin ase pisteeseen: kantama mitataan rakennuksen keskeltä, kuten simulaatiossa. */
+export function towerReaches(b: Pick<BuildingView, 'kind' | 'x' | 'y' | 'size'>, at: Vec): boolean {
+  const w = TOWERS[b.kind];
+  return !!w && Math.hypot(at.x - (b.x + b.size / 2), at.y - (b.y + b.size / 2)) <= w.range;
+}
+/** Maahan ampuvien valittujen suurin räjähdyssäde (G-tähtäyksen ympyrä), tai null, jos valituissa ei ole niitä. */
+export function groundAimSplash(units: readonly Pick<OwnView, 'kind' | 'thrall'>[]): number | null {
+  const ground = units.filter((u) => canAttackGround(u.kind) && !u.thrall);
+  return ground.length ? Math.max(...ground.map((u) => GROUND_SPLASH[u.kind]!)) : null;
+}
 /** Maahan ampuvien valittujen suurin räjähdyssäde, tai null, jos mukana on tavallisia taistelujoukkoja tai ei ketään aseellista. */
 export function groundSplashOf(units: readonly Pick<OwnView, 'kind'>[]): number | null {
   const armed = units.filter((u) => isArmed(u.kind));
@@ -148,13 +160,15 @@ export function clampToMap(p: Vec, mapSize = MAP_SIZE): Vec {
 }
 
 /** Joukot, joita käsky koskee. Aseettomia ei lähetetä hyökkäämään, hallittu ei tee töitä hallitsijalle, ja tilannetta kysytään vain kaukaisilta. */
-export function recipients(units: readonly OwnView[], type: Intent['type'] | StepIntent['type'], building: BuildingKind = 'main'): OwnView[] {
+/** type 'ground' = maapisteeseen ampuvat (G). */
+export function recipients(units: readonly OwnView[], type: Intent['type'] | StepIntent['type'] | 'ground', building: BuildingKind = 'main'): OwnView[] {
   if (type === 'build' && !units.some((u) => canStart(u.kind, building) && !u.thrall)) return [];
   return units.filter((u) => {
     if (!isCommandable(u)) return false;
     if (type === 'gather') return u.kind === 'worker' && !u.thrall;
     if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind) && !u.thrall; // kuningas auttaa työläisen aloittamaa
     if (type === 'attack' || type === 'stance' || type === 'fightMode') return isArmed(u.kind);
+    if (type === 'ground') return canAttackGround(u.kind);
     if (type === 'fight') return true; // scoutit ja työläiset kulkevat mukana
     if (type === 'query') return !u.live;
     if (type === 'burrow') return u.kind === 'mole';
