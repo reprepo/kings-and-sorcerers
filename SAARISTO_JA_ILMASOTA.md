@@ -1,6 +1,6 @@
 # Saaristokartta, laivat ja ilmajoukot: suunnitelma
 
-Päivitetty 17.12.2026
+Päivitetty 18.12.2026
 
 Uusi karttatyyppi **Archipelago (suom. Saaristo)**, laivasto ja molempiin karttoihin tulevat ilmajoukot.
 
@@ -243,3 +243,48 @@ Muut päätökset:
 | Noble, koulutusaika | 0,69 | 0,75 |
 
 Esimerkki: miekkamies maksaa Brutella 90 kultaa (ennen 120) ja Noblella 80 (ennen 65). Mittaukset ja kokeillut vaihtoehdot ovat tiedostossa `docs/VAIHE6.md`, luvussa "Faction-tasapaino (18.12.2026)". Muutoksen voi perua komennolla `git revert c74d849`.
+
+## 13. Tilanne (18.12.2026)
+
+Kaikki kuusi vaihetta on toteutettu. Lopullinen tarkistus: `npm run check`, `npm test` (76 tiedostoa, 1 094 testiä), `npm run build` ja `npm run build:server` menevät läpi. Selaimessa pelattiin oikeita otteluita molemmilla kartoilla, molemmilla factioneilla ja kahden selaimen verkkopelissä.
+
+| Vaihe | Tilanne |
+|---|---|
+| 1 Kartta ja valinta | Valmis: saariston luonti, karttavalinta valikossa ja huoneessa, meri, rannat ja pikkukartta |
+| 2 Merille | Valmis: telakka, kuljetuslaiva, soutuveneet, lastaus ja purku, käskytys merellä |
+| 3 Merisota | Valmis: kuusi sotalaivaa, lippulaiva, tulilaiva, sukellusvene, jään rikkominen ja railot |
+| 4 Ilmasota | Valmis molemmissa kartoissa: Air complex, fighter, bomber, air transport, rocket tower, flying wagonin siirto |
+| 5 Tekoäly | Valmis kaikilla tasoilla merellä ja ilmassa |
+| 6 Viimeistely | Valmis: äänet, ohjetekstit, selaintestaus ja tasapainon mittaus |
+
+### Mittaukset ja tavoitteet
+
+Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasapaino, Saaristo ja Merisota).
+
+| Tavoite | Classic | Saaristo |
+|---|---|---|
+| Ratkeaa ajoissa vähintään 80 % (Classic 12–35 min, Saaristo 12–45 min) | 76 %, ei täyty | 80 % |
+| Brute voittaa 40–60 % | 45 % (tasoittain 40–50 %) | 47 % (tavallinen 37 %) |
+| Vaikea voittaa tavallisen vähintään 75 % | 62–67 %, ei täyty | 65 %, ei täyty |
+| Tavallinen voittaa helpon vähintään 75 % | 88–100 % | 100 % |
+| Ajattelu alle 1 ms askelta kohti | 0,02–0,09 ms | 0,04–0,23 ms |
+
+### Toteutuksessa tehdyt valinnat
+
+* Uusilla ilmajoukoilla panssari on 0, koska taulukossa ei ollut panssaria.
+* Ilmatorjuntalaivan "isot laivat" ovat kuljetuslaiva, taistelulaiva ja lippulaiva.
+* Tulilaiva räjähtää 1,8 ruudun päässä kohteesta ja hakeutuu vain laivoihin, ei soutuveneisiin.
+* Sukellusvene kulkee jään alta täydellä nopeudella eikä riko jäätä.
+* Laiva kiertää jäällä seisovat joukot. Joukko hukkuu vain, jos kiertotietä ei ole tai se astuu laivan eteen.
+* Kuuden pelaajan suurella kartalla aloitussaaren säde on 12 ja viiden pelaajan 15, koska 17 ei mahdu.
+* Jokainen pelaaja saa lähelleen yhtä hyvän vapaan saaren, jotta 25 prosentin reiluusraja täyttyy.
+* Pikanäppäimet: telakka Y, Air complex E, rocket tower K, Pura T. Telakassa T, H, A, B, F, I ja S, Air complexissa H, B, T ja F.
+
+### Tiedossa olevat puutteet
+
+* Vaikea tekoäly voittaa tavallisen vain noin 65 % otteluista kummallakin kartalla. Classicissa luku oli 60–63 % jo ennen tätä työtä.
+* Tekoäly ostaa taistelulaivoja ja lippulaivan vain ylijäämällä, joten rannan tyhjennys ennen maihinnousua toteutuu noin joka kuudennessa vaikean ottelussa.
+* Helppo vastaan helppo venyy Saaristossa usein yli 45 minuutin.
+* Lastatun vihollisen kuljetuksen kaappaus näyttää kursorissa mahdolliselta, vaikka peli estää sen.
+* Pudonneen FFA-pelaajan loppuruudussa katsojapalkki jää päällimmäiseksi.
+* Saaristolla ei ole omaa tutoriaalia, ja alkuvalikon taustapeli on aina Classic.
