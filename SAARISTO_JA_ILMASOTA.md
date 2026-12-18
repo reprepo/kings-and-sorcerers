@@ -233,4 +233,13 @@ Muut päätökset:
 
 ### Säädetyt luvut
 
-Ei vielä muutoksia.
+**Factionien kertoimet (`FACTIONS`, commit c74d849).** Tekoälyotteluissa Brute voitti Noblen vain 0–23 % ratkenneista otteluista (tavoite 40–60 %). Syy ei ollut tässä suunnitelmassa: epätasapaino syntyi jo 13.12., kun kaivoksista tuli rajallisia ja jätit, ratsuväki ja blacksmith siirtyivät Fortressin taakse. Sen jälkeen ratkaisi kulta ja koulutusaika, joissa Noble oli kaukana edellä. Hp ja vahinko eivät muuttuneet.
+
+| Kerroin | Ennen | Nyt |
+|---|---|---|
+| Brute, hinta | 1,24 | 0,95 |
+| Brute, koulutusaika | 1,08 | 0,90 |
+| Noble, hinta | 0,71 | 0,85 |
+| Noble, koulutusaika | 0,69 | 0,75 |
+
+Esimerkki: miekkamies maksaa Brutella 90 kultaa (ennen 120) ja Noblella 80 (ennen 65). Mittaukset ja kokeillut vaihtoehdot ovat tiedostossa `docs/VAIHE6.md`, luvussa "Faction-tasapaino (18.12.2026)". Muutoksen voi perua komennolla `git revert c74d849`.
