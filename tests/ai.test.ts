@@ -111,11 +111,12 @@ describe('huijatuksi tuleminen', () => {
   });
 
   it('ottelut ratkeavat, vaikka kummankin ensimmäinen piirros on väärennetty', () => {
-    for (const seed of ['valhe1', 'valhe4', 'valhe9']) {
+    // valhe1 jäi laajentumisen jälkeen tasan (docs/VAIHE6.md, Laajentuminen); tilalla valhe6, joka ratkesi ennen ja jälkeen.
+    for (const seed of ['valhe6', 'valhe4', 'valhe9']) {
       const r = playAis(seed, [{ faction: 'brute', level: 'normal' }, { faction: 'brute', level: 'normal' }], 40, { forgedStart: true });
       expect(r.winner, seed).not.toBeNull();
     }
-  }, 120_000); // valhe1 ratkeaa vasta 39. minuutilla
+  }, 120_000);
 });
 
 describe('hyökkäysaallot ja vaikeustasot', () => {

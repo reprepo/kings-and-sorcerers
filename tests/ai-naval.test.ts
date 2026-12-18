@@ -80,13 +80,13 @@ describe('telakka ja kuljetuslaivat', () => {
 });
 
 describe('uudet saaret', () => {
-  it('valtausten määrä: helppo 1, tavallinen 2–3, vaikea niin monta kuin kannattaa', () => {
+  it('valtausten määrä: helppo 1–2, tavallinen 3–4, vaikea niin monta kuin kannattaa', () => {
     const plans = (level: Level): number[] => Array.from({ length: 12 }, (_, i) => {
       const s = stage((v) => harbour(v, 5));
       return createNaval(createMind(s.game, SKILLS[level], new Dice(`suunnitelma${i}`)), createWar(mind(s, level))).plan;
     });
-    expect(new Set(plans('easy'))).toEqual(new Set([1]));
-    expect(new Set(plans('normal'))).toEqual(new Set([2, 3]));
+    expect(new Set(plans('easy'))).toEqual(new Set([1, 2]));
+    expect(new Set(plans('normal'))).toEqual(new Set([3, 4]));
     expect(Math.min(...plans('hard'))).toBeGreaterThan(10);
   });
 
@@ -238,7 +238,7 @@ describe('Saaristo oikeissa otteluissa', () => {
     const hard = r.ais[0].inspect()!.naval!, easy = r.ais[1].inspect()!.naval!;
     expect(hard.landings).toBeGreaterThan(0);
     expect(hard.settled).toBeGreaterThan(0);
-    expect(easy.plan).toBe(1);
+    expect(SKILLS.easy.isles).toContain(easy.plan);
     // Hävinnyt kuningas kuoli: ottelu ei päättynyt aikarajaan.
     expect(r.match.over).toBe(true);
     expect(r.match.seat(1 as PlayerId).view().result).toBe('lost');

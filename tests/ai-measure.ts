@@ -47,7 +47,11 @@ for (let i = Number(first); i <= Number(last) && four; i++) {
 for (let i = Number(first); i <= Number(last) && sides; i++) {
   const swap = i % 2 === 1, order: [Side, Side] = swap ? [sides[1], sides[0]] : sides;
   // Ilmajoukkojen ja ilmatorjunnan käyttö: suurin samaan aikaan nähty määrä kummallakin paikalla.
-  const most = [0, 1].map(() => ({ air: {} as Record<string, number>, fleet: {} as Record<string, number>, rocket: 0, airComplex: 0, landings: 0, mains: 0, idle: 0, ships: 0, yard: -1, gold0: -1, naval: null as unknown }));
+  // Laajentuminen: exp[k] = minuutti, jolloin valmiita päärakennuksia oli ensimmäisen kerran k + 2; at15/at25 = valmiita
+  // päärakennuksia 15. ja 25. minuutilla; lost = menetetyt valmiit päärakennukset; towers = tornit (suurin määrä).
+  const most = [0, 1].map(() => ({ air: {} as Record<string, number>, fleet: {} as Record<string, number>, rocket: 0, airComplex: 0, landings: 0, mains: 0, idle: 0, ships: 0, yard: -1, gold0: -1, naval: null as unknown,
+    exp: [] as number[], at15: 0, at25: 0, lost: 0, towers: 0, army20: 0 }));
+  const readyMains = [new Set<number>(), new Set<number>()];
   const aboard = [new Set<number>(), new Set<number>()];
   let ais: Ai[] = [];
   const each = (views: GameView[], all: Ai[]): void => views.forEach((v, p) => {
@@ -60,6 +64,14 @@ for (let i = Number(first); i <= Number(last) && sides; i++) {
     most[p].rocket = Math.max(most[p].rocket, v.buildings.filter((b) => b.kind === 'rocketTower').length);
     most[p].airComplex = Math.max(most[p].airComplex, v.buildings.filter((b) => b.kind === 'airComplex').length);
     most[p].mains = Math.max(most[p].mains, v.buildings.filter((b) => b.kind === 'main' || b.kind === 'fortress' || b.kind === 'castle').length);
+    const ready = v.buildings.filter((b) => (b.kind === 'main' || b.kind === 'fortress' || b.kind === 'castle') && b.progress === 1);
+    for (const id of readyMains[p]) if (!ready.some((b) => b.id === id)) { readyMains[p].delete(id); most[p].lost++; }
+    for (const b of ready) readyMains[p].add(b.id);
+    while (ready.length >= most[p].exp.length + 2) most[p].exp.push(+(v.tick / 1200).toFixed(1));
+    if (v.tick === 1200 * 15) most[p].at15 = ready.length;
+    if (v.tick === 1200 * 25) most[p].at25 = ready.length;
+    if (v.tick === 1200 * 20) most[p].army20 = v.resources.foodUsed - v.own.filter((u) => u.kind === 'worker').length;
+    most[p].towers = Math.max(most[p].towers, v.buildings.filter((b) => b.kind === 'archerTower' || b.kind === 'cannonTower' || b.kind === 'rocketTower').length);
     // Toimettomat työläiset: talouden pullonkaula (esimerkiksi kaivos loppui eikä uutta löydy).
     most[p].idle = Math.max(most[p].idle, v.own.filter((u) => u.kind === 'worker' && u.live && u.job === null && u.state === 'idle').length);
     // Maihinlasku: kyydissä ollut joukko on nyt maassa yli 25 ruudun päässä kotoa.
