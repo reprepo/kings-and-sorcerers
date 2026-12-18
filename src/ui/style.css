@@ -643,25 +643,25 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
   gap: 10px;
   margin-top: 4px;
 }
-/* Päävalikon napit: jokaisessa oma aarrekartta (manner vasemmalla, meri ja saaret oikealla), teksti nauhalla keskellä. */
+/* Päävalikon napit: jokaisessa oma aarrekartta (manner vasemmalla, meri ja saaret oikealla), teksti nauhalla keskellä.
+   Kartta on taipunut paperi: ylä- ja alareuna aaltoilevat yhdensuuntaisina, sivut ovat repaleiset ja palaneet.
+   Muoto tulee kuvan läpinäkyvyydestä, joten varjo on drop-shadow ja kuvasuhde on kuvan (320 × 54). */
 .valikko-nappi {
+  --varjo: drop-shadow(0 3px 4px rgba(10, 6, 3, 0.5));
   position: relative;
   width: 100%;
-  min-height: 46px;
+  aspect-ratio: 320 / 54;
   padding: 6px 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
   color: var(--muste);
-  background: #e8d4a2 center / cover no-repeat;
-  border: 1.5px solid #2b1d11;
-  border-radius: 3px;
-  box-shadow:
-    inset 0 0 0 2px rgba(247, 238, 214, 0.35),
-    inset 0 0 0 3px rgba(59, 42, 26, 0.3),
-    0 3px 10px rgba(10, 6, 3, 0.34);
-  transition: transform .14s ease, box-shadow .14s ease, filter .14s ease;
+  background: transparent center / 100% 100% no-repeat;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  filter: var(--varjo);
+  transition: transform .14s ease, filter .14s ease;
 }
 .valikko-nappi.kartta-1 { background-image: url('./aarrekartat/kartta-1.svg'); }
 .valikko-nappi.kartta-2 { background-image: url('./aarrekartat/kartta-2.svg'); }
@@ -686,25 +686,19 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 }
 /* Valittu nappi (hiiri tai näppäimistö) suurenee */
 .valikko-nappi:hover:not(:disabled), .valikko-nappi:focus-visible {
+  --varjo: drop-shadow(0 7px 8px rgba(10, 6, 3, 0.6));
   z-index: 1;
   transform: scale(1.08);
-  box-shadow:
-    inset 0 0 0 2px rgba(255, 250, 236, 0.5),
-    inset 0 0 0 3px rgba(59, 42, 26, 0.36),
-    0 7px 16px rgba(10, 6, 3, 0.5);
 }
 .alku-kehys .valikko-nappi:focus-visible { outline: none; }
 /* Hiiri valitsee: näppäimistön valinta ei jää suureksi toisen napin rinnalle */
 .paavalikko:hover .valikko-nappi:focus-visible:not(:hover) {
+  --varjo: drop-shadow(0 3px 4px rgba(10, 6, 3, 0.5));
   z-index: 0;
   transform: none;
-  box-shadow:
-    inset 0 0 0 2px rgba(247, 238, 214, 0.35),
-    inset 0 0 0 3px rgba(59, 42, 26, 0.3),
-    0 3px 10px rgba(10, 6, 3, 0.34);
 }
-.valikko-nappi:active:not(:disabled) { transform: scale(1.04); filter: brightness(0.95); }
-.valikko-nappi:disabled { filter: grayscale(.6) brightness(.85); }
+.valikko-nappi:active:not(:disabled) { transform: scale(1.04); filter: var(--varjo) brightness(0.95); }
+.valikko-nappi:disabled { filter: var(--varjo) grayscale(.6) brightness(.85); }
 .valikko-nappi:disabled .nimi { color: var(--muste-haalea); }
 .alku-virhe {
   margin-top: 2px;
@@ -957,7 +951,6 @@ summary:hover { color: var(--muste); }
   .alku-kehys { padding: 22px 24px 20px; gap: 9px; }
   .alku-kehys h1 { font-size: 38px; }
   .paavalikko { gap: 8px; }
-  .valikko-nappi { min-height: 41px; }
   .valikko-nappi .nimi { font-size: 18px; }
   .modaali-yla h2 { font-size: 27px; }
   .puoli { min-height: 76px; padding: 4px 14px; }
