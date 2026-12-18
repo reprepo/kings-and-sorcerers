@@ -182,7 +182,7 @@ Tekoäly elää saarilla (SAARISTO_JA_ILMASOTA.md, luku 8, ensimmäinen vaihe: i
 - **Talous.** Telakka rakennetaan kotisaaren rannalle (yksi sivu kokonaan merta) heti fortressin jälkeen. Ensimmäinen laiva valtausta varten, sitten niin monta, että hyökkäysaalto mahtuu kyytiin (tason raja). Uuden saaren päärakennuksen hinta varataan (`Mind.pledge`), kun valtaus on tulossa tai kun kaivettavaa kultaa on alle 2 500. Kun kotisaaren kulta loppuu, ylimääräiset työläiset viedään saarelle, jolla on valmis päärakennus ja kultaa. Kotiin jää aina vähintään 3 työläistä.
 - **Maihinnousu.** Sota (`war.ts`) kysyy merikoukuilta (`War.sea`), onko kohde toisella saarella. Joukot ja lähin minikomentaja nousevat laivoihin telakan vierestä (siellä laivat tottelevat heti), laivat purkavat noin 12 ruudun päähän kohteesta tornien kantaman ulkopuolelle, ja maihin noussut joukko jatkaa sotana (`landed`): marssi tai piiritys ja apujoukot laivoilla. Tyhjäksi jääneeltä saarelta joukko jatkaa seuraavalle tai palaa laivalla (`strand`), ja saarille jääneet haetaan kotiin (enintään 2 yritystä yksikköä kohti). Uusi hyökkäys lähtee vasta, kun laivoja on tarpeeksi lähes koko aallolle (3 minuutin odotuksen jälkeen tai kullan loputtua heti).
 - **Puolustus.** Vihollisen kuljetuslaiva oman saaren lähellä: kotijoukot siirtyvät lähimmälle rannalle, ja toinen torni rakennetaan sille puolelle (`Mind.shore`).
-- **Toinen vaihe (sota-alukset, erikoislaivat).** Saumakohdat: `escortFor` (nyt tyhjä; `Skill.landing`: tavallinen `'escorted'` = fighter shipit saattavat, vaikea `'cleared'` = battleshipit tyhjentävät rannan), `shipGoal` (laivaston koostumus), `survey`/`beaches`/`embark` (matkat) ja `seaHooks` (sodan koukut).
+- **Toinen vaihe (sota-alukset, erikoislaivat)** on tehty: ks. Merisota (18.12.2026).
 
 ### Mittaukset Saaristossa (18.12.2026)
 
@@ -201,6 +201,74 @@ Iso Saaristo-kartta (166 × 166), 12 ottelua asetelmaa kohti, paikat vaihdeltu v
 - **Kuninkaan kuolemaan 12–45 minuutissa: 88 %** (74/84, tavoite ≥ 80 % täyttyy). Helppo–helppo jää 67 %:iin: sen otteluista neljä venyy yli 45 minuutin.
 - **Vaikea voittaa tavallisen 82 %** (18/22 ratkenneesta; tavoite ≥ 75 % täyttyy) ja **tavallinen helpon 96 %** (23/24).
 - **Ajattelu 0,04–0,20 ms askelta kohti** (tavoite < 1 ms täyttyy). Yksittäinen huippu voi olla kymmeniä millisekunteja (saarten ja rantojen laskenta, valtauspaikan haku), kun kone on kuormitettu.
-- **Faction-tasapaino ei täyty**: Brute voittaa 10–20 % (4/28). Sama epätasapaino näkyy Classicissa (yllä, 0–23 %), joten se ei johdu Saaristosta; sitä ei tässä jahdattu. Mittausten välillä luku vaihteli paljon (aiemmassa 12 ottelun ajossa tavallinen Brute voitti 5/11), joten 12 ottelun otos on pieni.
+- ~~**Faction-tasapaino ei täyty**: Brute voittaa 10–20 % (4/28).~~ **Korjaus (Merisota-työn yhteydessä mitattu uudelleen):** yllä olevat Brute – Noble -rivit on mitattu ilman faction-kertoimia (Faction-tasapaino (18.12.2026)). Samalla koodilla kuin tämä luku (6585fcb, lisäksi `war.ts`:n kaatumiskorjaus, ks. Merisota), 24 ottelua asetelmaa kohti: helppo 47 % (8–9–7), tavallinen 39 % (7–11–6), vaikea 68 % (15–7–2), yhteensä 53 % (30–27–15). Tasapaino täyttyy siis kokonaisuutena ja helpolla, tavallinen on rajalla ja vaikea Bruten eduksi. Kuninkaan kuolemaan 12–45 minuutissa ratkesi samoissa otteluissa 79 % (helppo 71 %, tavallinen 75 %, vaikea 92 %).
 - Joka ottelussa molemmat rakentavat telakan 6.–9. minuutilla, tekevät 2–7 kuljetuslaivaa, valtaavat 1–4 saarta ja tekevät useita maihinnousuja. Kotikulta loppuu silti 10.–16. minuutilla, ja ratkaisemattomat ottelut ovat yleensä molemminpuolista uupumusta: kumpikaan ei saa pidettyä uutta saarta, ja armeijat kuluvat loppuun.
 - Laivojen ja telakan hintoihin ei koskettu.
+
+## Merisota (18.12.2026)
+
+Tekoäly käyttää sota-aluksia Saaristossa (SAARISTO_JA_ILMASOTA.md, luku 8, toinen vaihe). Koodi on `src/ai/fleet.ts`; saumat `naval.ts`:ssä (`escortFor` → `escortVoyage`, vaikean maihinnousun portti `shoreGate`, `runNaval` → `runFleet`) ja `training.ts`:ssä (`warshipProduct`). Laivojen arvot meritaistelussa ovat `stats.ts`:ssä (`SEA_VALUE`, `seaValueOf`, `hitsSea`, `SEA_TOWER`). Classicissa mikään näistä ei ole käytössä (ei telakkaa), ja Classicin ottelut ovat bitilleen samat kuin ennen (tarkistettu neljän Classic-ottelun tilatiivisteellä ennen ja jälkeen).
+
+| Taso | Merellä |
+|---|---|
+| Helppo | Aina sama laivasto: 1 fighter ship minuutista 15 (kun armeijaa on vähintään 12). Se vartioi telakan edustaa eikä jahtaa mitään (ampuu vain kantamalleen tulevia). Maihinnousu ilman saattajia, ei erikoislaivoja. |
+| Tavallinen | Minuutista 9: 2 fighter shipiä, anti-air ship nähtyjä lentäviä vastaan, battleship vain nähtyä battleshipiä tai flagshipiä vastaan, lisää fighter shipejä nähtyjä kuljetuksia ja sota-aluksia vastaan (enintään 3). Fighter shipit (ja anti-air ship, jos lentäviä on nähty) saattavat maihinnousua, enintään 3. Erikoislaivoja joskus: Brute tekee tulilaivan, kun vihollisen laivoja on nähty vähintään 3, Noble sukellusveneen, kun tieto vihollisen saaresta on yli 4 minuuttia vanhaa. Jahtaa kuljetuksia ja veneitä 34 ruudun päähän telakasta. |
+| Vaikea | Kuten tavallinen, mutta laivasto: 2 fighter shipiä, yksi erikoislaiva, anti-air ship(it), battleship, flagship, toinen battleship, lisää fighter shipejä (enintään 4), loput erikoislaivat (tulilaivoja enintään 3). Battleshipit tyhjentävät rannan ennen maihinnousua, flagship kulkee laivaston mukana (komento ja aura) suojassa. Saattajia enintään 6 (myös flagship), kuninkaan paossa 4 (tavallisen kuningas pakenee yksin). Tulilaiva myös kauas vihollisen laivarykelmään, sukellusvene kiertää vihollisen saaret 3 minuutin välein. Jahtaa 40 ruudun päähän. |
+
+- **Kuljetukset ensin.** Telakka tekee sota-aluksia vasta, kun kuljetuslaivoja on tavoitteen verran eikä naval.ts säästä uuteen kuljetukseen. Sota-alus ostetaan vain ylimääräisillä varoilla (varausten päälle jää 250 kultaa ja 100 puuta), ja sota-alusten ruoka on enintään `Skill.fleetFood` (3 / 15 / 30) ja 45 % (vaikealla 60 %) maajoukkojen ruoasta: maihinnousut voittavat ottelun. Kun sota-alus ei mahdu ruokarajaan (150), kasarmit pitävät sille paikan. Vaikealle kokeiltiin säästämistä ydinlaivastoon (fighter shipit, battleship ja flagship varauksella), mutta vaikean ottelut jäivät useammin ratkaisematta (vaikea – tavallinen, Brute 6–0–4 ja Brute – Noble 5–2–3 kymmenessä ottelussa), joten se poistettiin.
+- **Saattajat.** Kun maihinnousun tai (jos vihollisen sota-aluksia on nähty) valtauksen kuljetukset lähtevät, vapaat ja terveet vartiolaivat ajavat omaa reittiään suojapaikkaan purkupaikan edustalle (vettä 5–9 ruudun päässä, tulosuunnassa; hyökkäysliike, voima 1: ne ampuvat matkalla ja perillä uhkaa). Ensimmäinen versio seurasi kuljetusta (`follow`), mutta saattajat tukkivat sataman ja purkupaikan: isolla ja valtavalla kartalla vaikea – vaikea jäi tasan 3/4 (ilman saattajia 0/2). Vain kuninkaan pakolaivaa seurataan. Kun matka päättyy, saattajat palaavat telakan edustalle.
+- **Rannan tyhjennys (vaikea).** Ennen kuin joukot nousevat kotona laivoihin, `shoreGate` katsoo purkupaikan: tornit (archer tower, cannon tower, castle) 11 ruudun ja nähdyt maajoukot 9 ruudun sisällä. Jos niitä on ja vapaita battleshipejä on, kuljetukset odottavat, battleshipit ajavat veteen paikkaan, josta torni on kantamalla mutta nähdyt katapultit (kantama 8,5) eivät yllä (tai mahdollisimman kaukana niistä), ja ampuvat tornit ja puolustajat. Joukot lähtevät, kun kohteita ei enää näy tai aikaraja täyttyy; battleshipit jäävät suojaksi. Ilman puolustajia battleshipit lähtevät vain suojaksi eivätkä pidätä maihinnousua.
+- **Tulilaiva (Brute).** Hyökkää lähelle tulleeseen arvokkaaseen kohteeseen (kuljetus kyydissä olevineen, sota-alusrykelmä), ei koskaan, jos oma laiva on 3,8 ruudun sisällä (räjähdys osuu omiinkin) tai kohde on tornien suojassa. Vaikea lähettää sen myös kauas vähintään kahden vihollislaivan rykelmään. Upotettu tulilaiva ei räjähdä. Vartiossa sen asento on `dontAttack`, jotta se ei räjähdä turhaan.
+- **Sukellusvene (Noble).** Kiertää vihollisen kotisaaren (vaikea myös toisen vihollissaaren) vedessä kahdeksan pisteen kehällä saaren reunan ulkopuolella ja palaa telakalle (`returnHome`) tuomaan kartan. Vihollinen ei näe sukelluksissa olevaa sukellusvenettä, eikä tekoälykään: piilossa olevaan ei reagoida, pinnalla olevaa jahdataan.
+- **Meren hallinta.** Vartiolaivat jahtaavat kotivesille (telakan lähellä tai 16 ruudun päässä omista rakennuksista) tulleita kuljetuksia ja veneitä (helppo ei jahtaa). Aseistettua laivastoa vastaan lähdetään vain, jos oma koottu voima on selvästi suurempi; muuten palataan telakan edustalle tornien suojaan (laivoja ei syötetä yksitellen). Rannan katapultit ampuvat lähelle tulevia battleshipejä (ne yltävät kauemmas). Anti-air shipit ampuvat kotiin tulevia lentäviä.
+- **Korjaus.** Laiva, jonka kunto on alle 40 % (flagship 55 %), palaa telakalle, ja työläinen korjaa sen (kaikki omat laivat, ei vain kuljetukset). Vartioon se palaa 85 %:ssa.
+- **Talvi.** Telakan edusta valitaan mieluiten avovedestä. Laivat murtavat jäätä, ja simulaatio itse väistää omia joukkoja jäällä, joten tekoäly ei tee jäälle erillistä logiikkaa.
+- **Korjattu kaatuminen** (`war.ts`, `consider`): kun ruokaa oli käytössä yli 140 eikä kotona ollut joukkoja, sota kutsui `hunt(crowd([]))` ja kaatui (TypeError). Nyt tyhjä joukko ohitetaan. Muutos vaikuttaa vain tilanteeseen, joka ennen kaatui (Saaristossa armeija on usein saarilla), joten Classic ei muutu.
+
+### Mittaukset merisodassa (18.12.2026)
+
+Iso Saaristo-kartta (166 × 166), raja 45 min, paikat vaihdeltu vuorotellen, siemenet `saari0..`. "Ennen" on sama haara ennen sota-aluksia (6585fcb ja `war.ts`:n kaatumiskorjaus; Brute – Noble 24 ottelua, muut luvusta Saaristo, 12 ottelua). Koonti `npx vite build --ssr tests/ai-measure.ts --outDir <hakemisto>`, ajo `node <hakemisto>/ai-measure.js a-bn-hard 0 23`. Uudet asetelmat `2v2-normal`, `2v2-hard`, `ffa-normal` ja `ffa-hard` (Saaristossa etuliitteellä `a-`/`ah-`/`am-`).
+
+| Ottelu | Ennen: A% ratkenneista (A–B–tasan) | Nyt: A% ratkenneista (A–B–tasan) | 12–45 min nyt (ennen) | ms/askel nyt |
+|---|---|---|---|---|
+| Brute – Noble, helppo (24) | 47 % (8–9–7) | 50 % (7–7–10) | 58 % (71 %) | 0,041 |
+| Brute – Noble, tavallinen (24) | 39 % (7–11–6) | 37 % (7–12–5) | 79 % (75 %) | 0,066 |
+| Brute – Noble, vaikea (24) | 68 % (15–7–2) | 55 % (11–9–4) | 83 % (92 %) | 0,141 |
+| Vaikea – tavallinen, Brute (12) | 100 % (11–0–1) | 80 % (8–2–2) | 83 % (92 %) | 0,113 |
+| Vaikea – tavallinen, Noble (12) | 64 % (7–4–1) | 50 % (5–5–2) | 83 % (92 %) | 0,099 |
+| Tavallinen – helppo, Brute (12) | 92 % (11–1–0) | 100 % (12–0–0) | 100 % (100 %) | 0,041 |
+| Tavallinen – helppo, Noble (12) | 100 % (12–0–0) | 100 % (11–0–1) | 92 % (100 %) | 0,042 |
+
+Pistokokeet (3–4 ottelua): valtava kartta, vaikea Brute – Noble: 1–1–2 (ennen 4–0–0); massiivinen, tavallinen: 2–0–0 (ennen 2–0–0); 2v2 vaikea (iso): 2 ratkesi 31–32 minuutissa, 1 tasan; FFA vaikea (iso): Brute voitti 2 (38 ja 42 min), 1:ssä kaksi oli elossa 45 minuutin kohdalla. Ajattelu 0,10–0,23 ms askelta kohti.
+
+Laivaston käyttö (keskimäärin tekoälyä kohti ottelussa; rakennettu = kaikki rakennetut, myös upotettujen tilalle; kaikki isot Saaristo-ottelut yllä, helppo 72, tavallinen 96, vaikea 72 kertaa):
+
+| Taso | Rakennettu | Saattoja | Jahteja | Rannan tyhjennyksiä | Tulilaivaiskuja | Sukelluksia | Korjaukseen |
+|---|---|---|---|---|---|---|---|
+| Helppo | 1,1 fighter ship | 0 | 0 | 0 | 0 | 0 | 0,4 |
+| Tavallinen | 1,9 fighter ship, 0,15 anti-air ship; Brute 0,2 tulilaivaa, Noble 0,3 sukellusvenettä | 2,4 | 2,4 | 0 | 0 | Noble 0,5 | 0,6 |
+| Vaikea | 1,2 fighter ship, 0,15 battleship, 0,15 anti-air ship, 0,04 flagship (3 kertaa 72:sta); Brute 0,5 tulilaivaa, Noble 0,14 sukellusvenettä | 1,7 | 1,5 | 0,17 | Brute 0,22 | Noble 0,5 | 0,4 |
+
+- **Kuninkaan kuolemaan 12–45 minuutissa: 80 %** (96/120 isolla kartalla; ennen 79 % Brute – Noble -otteluissa). Tavoite 80 % täyttyy juuri ja juuri. Heikoin on helppo – helppo: 10 ottelua 24:stä jää tasan (ennen 7). Ero tuli otteluista, jotka ennen ratkesivat 37.–42. minuutilla: helpon yksikin fighter ship (140 kultaa, 3 ruokaa) riittää venyttämään niitä yli 45 minuutin. Kahdella fighter shipillä, jotka jahtasivat kotivesillä, tasapelejä tuli 14 (helppo upotti toisen saattajattomat maihinnousut), joten helppo ei enää jahtaa ja tekee vain yhden laivan.
+- **Faction-tasapaino**: Brute voittaa 50 % / 37 % / 55 % (helppo / tavallinen / vaikea), yhteensä 25–28 (47 %). Kokonaisuutena ja helpolla ja vaikealla tavoite 40–60 % täyttyy, tavallisella ei aivan (37 %; ennen 39 %, ja saman koodin aiemmassa ajossa ennen saattajamuutosta 45 %). Ennen vaikea Brute voitti 68 %.
+- **Tavallinen voittaa helpon 100 %** (23/23 ratkennutta; tavoite ≥ 75 % täyttyy). **Vaikea voittaa tavallisen 65 %** (13/20; ennen 82 %). **Tavoite 75 % ei täyty**: tavallinenkin saattaa maihinnousunsa ja jahtaa kuljetuksia, joten vaikean etu pieneni. Saman koodin eri versioissa luku oli 64–68 %; vaikean laivaston tiukentaminen ei auttanut (alla).
+- **Ajattelu 0,04–0,23 ms askelta kohti** (tavoite < 1 ms täyttyy).
+- **Classic ennallaan**: Brute – Noble Classicissa 12 ottelua tasoa kohti (`bn-easy`, `bn-normal`, `bn-hard`, siemenet `mitta0..11`, raja 40 min): helppo 5–7–0, tavallinen 7–4–1, vaikea 7–4–1; 12–35 minuutissa 89 %. Tilatiivisteet neljästä Classic-ottelusta ovat samat ennen ja jälkeen.
+- Valtavalla kartalla vaikea – vaikea jää vielä usein tasan (2/4; ennen 0/4). Ensimmäisellä saattajaversiolla tasan jäi 3/4 ja massiivisella tavallinen – tavallinen 2/2; suojapaikkaan ajavat saattajat korjasivat massiivisen (0/2) mutta valtavalla otos on liian pieni sanomaan muuta kuin että ero on yhä olemassa. Tasapeleissä vaikea Brute hallitsee (enemmän saaria ja laivoja) mutta ei saa Noblen kuningasta kiinni.
+
+**Kokeillut ja hylätyt** (mitattu ja poistettu):
+- Vaikea säästää ydinlaivastoon (2 fighter shipiä, battleship ja flagship varauksella, kun ensimmäinen saari on vallattu tai 14. minuutista): vaikea – tavallinen, Brute 6–0–4 ja Brute – Noble 5–2–3 kymmenessä ottelussa, eli tasapelejä tuli selvästi enemmän.
+- Vaikean erikoislaivat kaikki heti fighter shipien jälkeen: Brute teki 2–5 tulilaivaa ennen battleshipiä, ja Brute – Noble vaikea 6–0–1 seitsemässä ottelussa. Nyt yksi erikoislaiva heti, loput battleshipin ja flagshipin jälkeen.
+- Helpon 2 fighter shipiä, jotka jahtaavat kotivesille tulevia: helppo – helppo 4–6–14.
+- Isompi kultapuskuri sota-aluksille (300 + 70 × koulutuserä): vaikea – tavallinen, Brute 6–2–4, eikä valtavan kartan tasapelit vähentyneet.
+- Kasarmit eivät pidä paikkaa sota-alukselle ruokarajalla: ei eroa valtavalla kartalla (1/1 tasan).
+
+**Mitkä laivat jäävät käyttämättä tai hallitsevat:**
+- **Fighter ship** on tekoälyn työjuhta: saattaja, jahti ja puolustus. Se ei hallitse: tavallisen ja vaikean ottelut ratkeavat edelleen maihinnousuilla, ja Brute – Noble pysyy lähellä tasaa.
+- **Battleship ja flagship** jäävät harvinaisiksi (battleship 0,15 ja flagship 0,04 vaikeaa tekoälyä kohti), koska ne ostetaan vain ylimääräisillä varoilla ja kulta loppuu kotisaarelta 10.–16. minuutilla. Rannan tyhjennys toteutuu siksi vain noin joka kuudennella vaikealla. Hintoja ei laskettu, koska tavoitteena oli koskea vain välttämättömään; säästäminen niihin heikensi vaikeaa (yllä).
+- **Anti-air ship** tehdään vain nähtyjä lentäviä vastaan, ja Saaristossa lentäviä nähdään harvoin ennen kuin ottelu on ratkennut.
+- **Tulilaiva** räjähti noin joka viidennellä vaikealla Brutella (tavallisella ei kertaakaan): vihollisen laivat ovat harvoin rykelmässä ilman omia laivoja lähellä.
+- **Sukellusvene** tuo kartan (noin 0,5 sukellusta Noblea kohti); sen vaikutusta voittoihin ei voi erottaa.
+- **Kuninkaan saatto sota-aluksilla** toteutui kerran 72 vaikean ottelussa; vaikean kuninkaan pako on harvinainen.
+
+**Arvot:** laivojen ja telakan hintoihin, kestoon ja vahinkoon ei koskettu, eikä FACTIONS-kertoimiin tai maajoukkojen arvoihin. Tekoälyn omat luvut ovat `levels.ts`:ssä (`fleet`, `fleetFood` 3 / 15 / 30, `specials` 0 / 1 / 3, `seaReach` 0 / 34 / 40) ja `stats.ts`:ssä (`SEA_VALUE`: fighter ship 40, anti-air ship 32, battleship 95, flagship 100, tulilaiva 30).

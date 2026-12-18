@@ -4,10 +4,13 @@ import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/
 import { airProduct, towerToRocket } from './air';
 import { SECOND, sum } from './geo';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
+import { warshipProduct } from './fleet';
 import { shipProduct } from './naval';
 import { foodOf, isSoldier, valueOf } from './stats';
 
 type Mix = Partial<Record<TrainableKind, number>>;
+/** Sota-alus ostetaan vain, kun sen jälkeen jää näin paljon yli varausten (Saaristo, fleet.ts). */
+const FLEET_CUSHION = { gold: 250, wood: 100 };
 export interface Training { style: Mix; messengerAt: number; burst: number; restUntil: number }
 
 /** Jokaisessa ottelussa on hieman oma tyylinsä. */
@@ -86,9 +89,21 @@ export function runTraining(m: Mind, t: Training): void {
   if (rocket && can(rocket, 'rocketTower', 130, 80)) {
     if (game.train(rocket.id, 'rocketTower') === 'ok') { v.resources.gold -= 130; v.resources.wood -= 80; }
   }
-  // Saaristo: telakka tekee kuljetuslaivoja (naval.ts). Ensimmäiseen säästetään, jos varat eivät riitä.
+  // Saaristo: telakka tekee kuljetuslaivoja (naval.ts). Ensimmäiseen säästetään, jos varat eivät riitä. Kun kuljetuksia on
+  // tarpeeksi, sota-aluksia (fleet.ts) vain ylimääräisillä varoilla: maihinnousut ratkaisevat ottelun, eivät laivat.
+  // Kun sota-alus olisi varojen puolesta ostettavissa mutta ruoka on täynnä, parakit pitävät sille tilaa (fleetKeep).
+  let fleetKeep = 0;
   if (m.isles) for (const b of ready(m, 'shipyard')) {
-    if (b.queue.length > 0 || !shipProduct(m)) continue;
+    if (b.queue.length > 0) continue;
+    if (!shipProduct(m)) {
+      const war = danger ? null : warshipProduct(m);
+      if (!war) continue;
+      const { cost } = trainInfo(war, v.faction);
+      // Ei säästetä sota-aluksiin: kokeiltu vaikealle (ydinlaivasto varauksella), ja vaikean ja tavallisen ottelut jäivät
+      // useammin ratkaisematta, kun maihinnousujen joukot ohenivat (docs/VAIHE6.md, Merisota).
+      if (v.resources.gold - cost.gold >= m.reserve.gold + FLEET_CUSHION.gold && v.resources.wood - cost.wood >= m.reserve.wood + FLEET_CUSHION.wood && !buy(b, war)) fleetKeep = foodOf(war);
+      continue;
+    }
     if (!buy(b, 'transportShip') && unitCount(m, 'transportShip') === 0 && canSave(game.canTrain(b.id, 'transportShip'))) {
       const { cost } = trainInfo('transportShip', v.faction);
       m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
@@ -145,7 +160,7 @@ export function runTraining(m: Mind, t: Training): void {
   // Rauhan aikana yksi kerrallaan, jotta erien väliin jää oikea tauko; hädässä rikas pitää jonossa kaksi.
   const depth = danger && v.resources.gold > 600 ? 2 : 1;
   for (const b of ready(m, 'barracks')) {
-    if (b.queue.length >= depth) continue;
+    if (b.queue.length >= depth || (fleetKeep > 0 && v.resources.foodUsed + fleetKeep > v.resources.foodCap)) continue;
     const order = (Object.keys(wish) as TrainableKind[]).filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)))
       .sort((x, y) => (unitCount(m, x) * TRAINING[x].food) / wish[x]! - (unitCount(m, y) * TRAINING[y].food) / wish[y]!);
     if (order[0] === 'giant' && !danger && !savedHeavy && skill.heavy && minute(m) >= 15 && army >= 24) {

@@ -15,14 +15,15 @@
 // - survey(m): saarten tiedot (kaivokset, metsä, omat ja vihollisen rakennukset, rantaruudut). beaches(...): rantapaikat.
 // - seaHooks(nav): sodan koukut (War.sea): cross = maihinnousu ja apujoukot, strand = paluu, hunt = kuninkaan etsintä.
 // - navalWants(m), shipyardSpot(m, failed), shipProduct(m): talous ja koulutus kysyvät näiltä.
-// - embark(...): uusi matka. escortFor(m, nav, v) on toisen vaiheen saumakohta: tavallinen saattaa maihinnousun
-//   fighter shipeillä ja vaikea tyhjentää rannan battleshipeillä (Skill.landing). Nyt se ei tee mitään.
+// - embark(...): uusi matka. escortFor(m, nav, v): saattajat (fleet.ts): tavallinen saattaa maihinnousun fighter shipeillä,
+//   ja vaikean battleshipit tyhjentävät rannan ennen lastausta (shoreGate, Skill.landing).
 // - fleeBySea(m, nav, threat): kuninkaan pako, kingAbroad(m): kuningas on toisella saarella kuin koti.
 // - runNaval(m, nav, threat): joka taisteluajatuksella.
-import { BUILDINGS, cargoSize, canBoard, isMain, TRANSPORT_SLOTS, type Cost } from '../sim/data';
+import { BUILDINGS, cargoSize, canBoard, isMain, isShip, TRANSPORT_SLOTS, type Cost } from '../sim/data';
 import { T, type BuildingKind, type OwnView, type QueueStep, type Vec } from '../sim/types';
 import { hold, release } from './air';
 import type { Threat } from './defence';
+import { createFleet, escortVoyage, runFleet, shoreGate, type Fleet } from './fleet';
 import { MINUTE, SECOND, centreOf, gap, least, middle, pointOf, reaches, sum, tileAt } from './geo';
 import { isleAt } from './isles';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Mind } from './mind';
@@ -175,6 +176,7 @@ export interface Naval {
   shipGoal: number;
   saving: boolean;               // uuden saaren päärakennukseen säästetään (vain varat puuttuvat)
   expand: boolean;               // kannattava vapaa saari on tiedossa, eikä yhtään ole vielä vallattu: maihinnousu odottaa
+  fleet: Fleet;                  // sota-alukset (fleet.ts)
   // Tilastoja testeille ja mittauksille.
   stats: { settles: number; settled: number; invasions: number; landings: number; evacuations: number; rescues: number; flights: number; noShore: number };
 }
@@ -184,7 +186,7 @@ export function createNaval(m: Mind, war: War): Naval {
   const [lo, hi] = m.skill.isles;
   const nav: Naval = {
     war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(),
-    nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, expand: false,
+    nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, expand: false, fleet: createFleet(),
     stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0 },
   };
   fleets.set(m, nav);
@@ -281,6 +283,7 @@ export function runNaval(m: Mind, nav: Naval, threat: Threat | null): void {
   watchShores(m, nav, threat);
   repairShips(m, nav);
   pruneHomes(m);
+  runFleet(m, nav);
 }
 
 const ownMap = (m: Mind): Map<number, OwnView> => {
@@ -418,10 +421,10 @@ function unload(m: Mind, ship: number, drop: Vec[], after: Vec | null): void {
 }
 
 /**
- * Toisen vaiheen saumakohta: maihinnousun saattajat (Skill.landing: 'escorted' = fighter shipit, 'cleared' = battleshipit
- * tyhjentävät rannan ensin). Ensimmäisessä vaiheessa sota-aluksia ei ole, joten maihinnousu tehdään ilman saattajia.
+ * Maihinnousun saattajat (Skill.landing: 'bare' = ei saattajia, 'escorted' = hävittäjälaivat, 'cleared' = lisäksi lippulaiva;
+ * taistelulaivat ovat jo tyhjentäneet rannan, shoreGate). Myös vaikean kuninkaan pako saatetaan. Ks. fleet.ts.
  */
-export function escortFor(_m: Mind, _nav: Naval, _v: Voyage): void { /* toinen vaihe */ }
+export function escortFor(m: Mind, nav: Naval, v: Voyage): void { escortVoyage(m, nav, v); }
 
 function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): void {
   let busy = 0;
@@ -635,6 +638,11 @@ function cross(m: Mind, nav: Naval, troops: OwnView[], goal: Vec): 'took' | 'wai
     picked.push(u); slots += cargoSize(u.kind);
   }
   if (picked.length === 0) return fliers.length > 0 ? 'no' : 'wait';
+  // Vaikea: taistelulaivat tyhjentävät purkupaikan ensin (ja lähtevät jo, kun laivoja vielä odotetaan).
+  if (m.skill.landing === 'cleared' && w.phase === 'home') {
+    const early = landingBeaches(m, to, goal, 1, at)[0];
+    if (early && shoreGate(m, nav, to, early, true) === 'wait') return 'wait';
+  }
   // Uusi hyökkäys lähtee vasta, kun laivoja on ainakin kaksi (helpolla yksi) ja ne ovat lähes täynnä: pieni maihinnousu
   // hukkuu tornien ja kotijoukkojen alle, eikä apua tule nopeasti. Apujoukot käynnissä olevaan hyökkäykseen lähtevät heti.
   const all = slotsOf(walkers), minShips = Math.max(1, Math.min(nav.shipGoal, Math.ceil(all * 0.8 / CAPACITY))), waited = m.tick - w.phaseAt > 3 * MINUTE;
@@ -801,7 +809,8 @@ function watchShores(m: Mind, nav: Naval, threat: Threat | null): void {
   const own = ownIsles(m), w = nav.war;
   let best: { at: Vec; isle: number; d: number } | null = null;
   for (const f of m.foes.values()) {
-    if (f.kind !== SHIP || m.tick - f.tick > 30 * SECOND) continue;
+    // Kuljetus (maihinnousu) tai taistelulaiva (rannan pommitus): tornit sille puolelle.
+    if ((f.kind !== SHIP && f.kind !== 'battleship') || m.tick - f.tick > 30 * SECOND) continue;
     for (const isle of own) {
       const spot = beaches(m, isle, 1, (p) => gap(p, f))[0];
       if (!spot) continue;
@@ -823,7 +832,8 @@ function repairShips(m: Mind, nav: Naval): void {
   nav.repairAt = m.tick;
   const busy = busyIds(nav), yard = ready(m, 'shipyard')[0];
   if (!yard) return;
-  const broken = least(ships(m).filter((u) => u.live && !busy.has(u.id) && u.hp < u.maxHp * 0.6 && gap(u, centreOf(yard)) < 10 && u.state === 'idle'), (u) => u.hp / u.maxHp);
+  // Kuljetuslaivat ja sota-alukset (vartiossa tai korjattavana telakan edustalla).
+  const broken = least(m.v.own.filter((u) => isShip(u.kind) && !u.thrall && u.live && !busy.has(u.id) && u.hp < u.maxHp * 0.6 && gap(u, centreOf(yard)) < 10 && u.state === 'idle'), (u) => u.hp / u.maxHp);
   if (!broken) return;
   const worker = least(m.workers.filter((u) => u.live && (u.job === 'gold' || u.job === 'wood') && !u.carrying && sameIsle(m, u, centreOf(yard))), (u) => gap(u, broken));
   if (worker && gap(worker, broken) < 25) m.game.command({ unitIds: [worker.id], kind: 'repair', targetId: broken.id, points: [], strength: 1 });
