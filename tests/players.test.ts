@@ -423,10 +423,11 @@ describe('kaksi pelaajaa puolella', () => {
     expect([0, 1, 2, 3].map((id) => a.view(id as PlayerId).result)).toEqual(['won', 'lost', 'won', 'lost']);
   }, 30_000);
 
-  it('ottelu vaatii 1 vs. 1 tai 2 vs. 2 asetelman', () => {
+  it('ottelussa on kaksi puolta (myös epätasaiset, kuten 2 vs. 1) tai FFA', () => {
     const seat = { faction: 'brute', control: 'seat' } as const;
     expect(() => createMatch({ seed: 'x', players: [{ ...seat, team: 0 }, { ...seat, team: 0 }] })).toThrow();
-    expect(() => createMatch({ seed: 'x', players: [0, 0, 1].map((team) => ({ ...seat, team: team as Team })) })).toThrow();
+    expect(() => createMatch({ seed: 'x', players: [0, 0, 1].map((team) => ({ ...seat, team: team as Team })) })).not.toThrow();
+    expect(() => createMatch({ seed: 'x', players: [{ ...seat, team: 0 }, { ...seat, team: 1 }, { faction: 'brute', team: 1, control: 'script' }] })).toThrow();
     const m = createMatch({ seed: 'x', players: [0, 0, 1, 1].map((team) => ({ ...seat, team: team as Team })) });
     expect(m.seat(0).view().ally?.id).toBe(1);
     expect(m.seat(2).view().ally?.id).toBe(3);

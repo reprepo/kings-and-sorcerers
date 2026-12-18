@@ -240,7 +240,11 @@ class RoomCard {
     show(this.modes, r.modes.length > 1);
     this.fill(this.modes, [getLang(), r.mode, r.modes, host], () => [group(tr('Game mode', 'Pelimuoto'), r.modes, MODE_NAMES, r.mode, (m) => this.lobby.setMode(m), undefined, !host)]);
     const groups = seatGroups(r);
-    this.fill(this.seats, [getLang(), groups], () => groups.flatMap((g) => [...(g.title ? [h('h3', {}, g.title)] : []), ...g.rows.map((row) => this.row(row))]));
+    this.fill(this.seats, [getLang(), groups], () => groups.flatMap((g) => [
+      ...(g.title ? [h('h3', {}, g.title)] : []),
+      ...g.rows.map((row) => this.row(row)),
+      ...(g.canAdd && g.team !== null ? [button(tr('+ Add seat', '+ Lisää paikka'), () => this.lobby.addSeat(g.team!), { cls: 'lisaa-paikka' })] : []),
+    ]));
     this.speed.set(r.speed);
     this.speed.lock(!host);
     // Karttatyyppi: luoja valitsee, muut näkevät saman valinnan lukittuna.
@@ -351,7 +355,7 @@ class RoomCard {
     const { lobby } = this, level: AiLevel = p.ai ?? 'normal';
     const side = p.own ? group(tr('Your faction', 'Puolesi'), FACTIONS, FACTION_NAMES, p.faction, (f) => { lobby.setFaction(f); this.onfaction(f); })
       : p.ai ? group(tr('AI faction', 'Tekoälyn puoli'), FACTIONS, FACTION_NAMES, p.faction, (f) => lobby.setAi(p.seat, level, f))
-        : p.state !== 'open' ? h('span', { class: 'puolinimi' }, FACTION_NAMES[p.faction]) : null;
+        : p.state !== 'open' && p.state !== 'closed' ? h('span', { class: 'puolinimi' }, FACTION_NAMES[p.faction]) : null;
     const swatch = p.color ? h('span', { class: 'varipiste', style: `background:${p.color}`, 'aria-hidden': 'true' }) : null;
     return h('div', { class: `paikka ${p.state}${p.own ? ' oma' : ''}` },
       ...(swatch ? [swatch] : []),
@@ -361,9 +365,11 @@ class RoomCard {
           : h('strong', {}, p.title),
         h('small', {}, p.note)),
       ...(side ? [side] : []),
+      ...(p.canClose ? [button(tr('Close seat', 'Sulje paikka'), () => lobby.closeSeat(p.seat), { help: tr('Nobody can join this seat, and it is left out of the match.', 'Paikkaan ei voi liittyä, ja se jää ottelusta pois.') })] : []),
+      ...(p.canOpen ? [button(tr('Reopen seat', 'Avaa paikka'), () => lobby.clearSeat(p.seat))] : []),
       ...(p.canTake ? [button(tr('Take seat', 'Siirry tähän'), () => lobby.takeSeat(p.seat))] : []),
       ...(p.canAddAi ? [button(tr('Add AI', 'Lisää tekoäly'), () => lobby.setAi(p.seat, 'normal', 'noble'))] : []),
       ...(p.ai ? [group(tr('AI difficulty', 'Tekoälyn taso'), LEVELS, LEVEL_NAMES, p.ai, (l) => lobby.setAi(p.seat, l, p.faction)), button(tr('Remove', 'Poista'), () => lobby.clearSeat(p.seat))] : []),
-      ...(p.state === 'open' ? [] : [h('span', { class: 'valmius' }, SEAT_STATE[p.state])]));
+      ...(p.state === 'open' || p.state === 'closed' ? [] : [h('span', { class: 'valmius' }, SEAT_STATE[p.state])]));
   }
 }

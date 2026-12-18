@@ -260,7 +260,7 @@ describe('aika ja asetukset', () => {
     expect(randomSeed()).toMatch(/^[a-z2-9]{7}$/);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
-    const def = { seed: '', speed: 1, faction: 'brute', opponent: 'normal', mapKind: 'classic', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true, startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true };
+    const def = { seed: '', speed: 1, faction: 'brute', playMode: 'teams', allies: [], enemies: [{ faction: 'noble', level: 'normal' }], rivals: [{ faction: 'noble', level: 'normal' }], teamSpawn: 'sides', mapKind: 'classic', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true, startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true };
     expect(parseSettings('{oops')).toEqual(def);
     expect(parseSettings('null')).toEqual(def);
     expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ ...def, seed: 'äö' });
@@ -269,9 +269,10 @@ describe('aika ja asetukset', () => {
     expect(parseSettings('{"autoFullscreen":"no"}').autoFullscreen).toBe(true);
     expect(parseSettings('{"faction":"noble"}').faction).toBe('noble');
     expect(parseSettings('{"faction":"orc"}').faction).toBe('brute');
-    expect(parseSettings('{"opponent":"practice"}').opponent).toBe('practice');
-    expect(parseSettings('{"opponent":"hard"}').opponent).toBe('hard');
-    expect(parseSettings('{"opponent":"boss"}').opponent).toBe('normal');
+    // Vanha yhden vastustajan asetus siirtyy kokoonpanoon vastakkaisella puolella.
+    expect(parseSettings('{"opponent":"practice"}').enemies).toEqual([{ faction: 'noble', level: 'practice' }]);
+    expect(parseSettings('{"opponent":"hard","faction":"noble"}').enemies).toEqual([{ faction: 'brute', level: 'hard' }]);
+    expect(parseSettings('{"opponent":"boss"}').enemies).toEqual([{ faction: 'noble', level: 'normal' }]);
     expect(parseSettings('{"mapSize":"small"}').mapSize).toBe('small');
     expect(parseSettings('{"mapSize":"medium"}').mapSize).toBe('medium');
     expect(parseSettings('{"mapSize":"large"}').mapSize).toBe('large');

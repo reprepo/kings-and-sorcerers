@@ -4,8 +4,8 @@ import {
   TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI, aiLevelLabel, getLang, localizedRecord, onOffLabel, speedLabel, tr, translateNetError,
 } from '../i18n';
 import type { LobbyState } from '../net/client';
-import { LAYOUTS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
-import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, mapKindFits, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type TeamSpawnMode } from '../sim/types';
+import { MAX_SEATS, MAX_SIDE_SEATS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
+import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, mapKindFits, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
 import { FACTION_NAMES } from './names';
 
 export const CODE_LENGTH = 5;
@@ -38,8 +38,8 @@ export const explainError = (error: string | null): string => {
 
 // ---- Huone ----
 export const MODE_NAMES: Record<Mode, string> = localizedRecord(
-  { duel: '1 vs. 1', teams: '2 vs. 2', ffa: 'FFA (2–6)' },
-  { duel: '1 vs. 1', teams: '2 vs. 2', ffa: 'Kaikki kaikkia vastaan (2–6)' },
+  { duel: '1 vs. 1', teams: 'Teams', ffa: 'FFA (2–6)' },
+  { duel: '1 vs. 1', teams: 'Joukkueet', ffa: 'Kaikki kaikkia vastaan (2–6)' },
 );
 export const LEVEL_NAMES: Record<AiLevel, string> = localizedRecord(
   { easy: 'Easy', normal: 'Normal', hard: 'Hard' },
@@ -50,7 +50,9 @@ export const mapSizeName = (k: MapSizeKey): string => MAP_SIZE_NAMES[k];
 export const TEAM_SPAWN_NAMES: Record<TeamSpawnMode, string> = localizedRecord(TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI);
 export const SPECTATOR_MODE_NAMES: Record<SpectatorMode, string> = localizedRecord(SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI);
 export const speedName = (v: number): string => speedLabel(v);
-export const isLargeMapRequired = (r: RoomView): boolean => r.mode === 'ffa' && r.seats.filter((s) => s.kind !== 'open').length >= 5;
+/** 5–6 pelaajaa vaatii suuren kartan: FFA:ssa varatut paikat, joukkueissa kaikki sulkemattomat (ne täytetään ennen alkua). */
+export const isLargeMapRequired = (r: RoomView): boolean =>
+  (r.mode === 'ffa' ? r.seats.filter((s) => s.kind === 'human' || s.kind === 'ai').length : r.mode === 'teams' ? r.seats.filter((s) => s.kind !== 'closed').length : 0) >= 5;
 /** Huoneen karttatyyppi. Vanha palvelin ei lähetä sitä, jolloin kartta on klassinen. */
 export const mapKindOf = (r: RoomView): MapKind => r.mapKind ?? 'classic';
 export const isMapSizeAllowed = (r: RoomView, k: MapSizeKey): boolean =>
@@ -86,50 +88,73 @@ export const climateSummary = (seasons: boolean, dayNight: boolean): string =>
 export interface SeatRow {
   seat: number; title: string; note: string; faction: Faction;
   color: string | null;
-  state: 'open' | 'ready' | 'notReady' | 'lost';
+  state: 'open' | 'closed' | 'ready' | 'notReady' | 'lost';
   own: boolean;
   host: boolean;        // huoneen luoja: kruunu nimen perään
   canTake: boolean;     // siirry tähän
+  canClose: boolean;    // luoja voi sulkea vapaan paikan
+  canOpen: boolean;     // luoja voi avata suljetun paikan
   canAddAi: boolean; ai: AiLevel | null; // ai: luoja saa vaihtaa tason ja poistaa
 }
-/** Huoneen paikat riveinä puolittain. Yhden pelaajan puolilla ei ole otsikkoa. */
-export function seatGroups(r: RoomView): { title: string | null; rows: SeatRow[] }[] {
-  const host = !!r.seats[r.you]?.host;
+export interface SeatGroup { title: string | null; team: Team | null; rows: SeatRow[]; canAdd: boolean }
+const isPlayerSeat = (s: SeatView): boolean => s.kind === 'human' || s.kind === 'ai';
+/** Saako luoja sulkea paikan: kaksintaistelussa ei, joukkueissa puolelle jää muu paikka, FFA:ssa vähintään kaksi muuta. */
+export function canCloseSeat(r: RoomView, seat: number): boolean {
+  const others = r.seats.filter((s, i) => i !== seat && s.kind !== 'closed');
+  if (r.mode === 'ffa') return others.length >= 2;
+  return r.mode === 'teams' && others.some((s) => s.team === r.seats[seat]?.team);
+}
+/** Voiko joukkueottelun puolelle lisätä paikan (paikkoja enintään 6, puolella enintään 5). */
+export function canAddSeat(r: RoomView, team: Team): boolean {
+  if (r.mode !== 'teams' || r.seats.filter((s) => s.kind !== 'closed').length >= MAX_SEATS) return false;
+  if (r.seats.some((s) => s.kind === 'closed' && s.team === team)) return true;
+  return r.seats.filter((s) => s.team === team).length < MAX_SIDE_SEATS && (r.seats.length < MAX_SEATS || r.seats.some((s) => s.kind === 'closed'));
+}
+/** Huoneen paikat riveinä puolittain. Kaksintaistelun puolilla ei ole otsikkoa. */
+export function seatGroups(r: RoomView): SeatGroup[] {
+  const host = !!r.seats[r.you]?.host, lobby = r.phase !== 'match';
   if (r.mode === 'ffa') {
     return [{
-      title: tr('Free-for-all (2–6 players)', 'Kaikki kaikkia vastaan (2–6 pelaajaa)'),
+      title: tr('Free-for-all (2–6 players)', 'Kaikki kaikkia vastaan (2–6 pelaajaa)'), team: null, canAdd: false,
       rows: r.seats.map((s, seat) => seatRow(r, s, seat, host, true, true)),
     }];
   }
-  const teams = [...new Set(r.seats.map((s) => s.team))], paired = LAYOUTS[r.mode].length > 2;
+  const paired = r.mode === 'teams', mine = r.seats[r.you]?.team ?? 0;
+  const teams = [...new Set(r.seats.map((s) => s.team))].sort((a, b) => a - b);
   return teams.map((team) => ({
-    title: paired ? (r.seats[r.you]?.team === team ? tr('Your team', 'Oma puoli') : tr('Opponents', 'Vastustajat')) : null,
+    title: paired ? (mine === team ? tr('Your team', 'Oma puoli') : tr('Opponents', 'Vastustajat')) : null,
+    team, canAdd: paired && host && lobby && canAddSeat(r, team),
     rows: r.seats.flatMap((s, seat) => (s.team === team ? [seatRow(r, s, seat, host, paired, false)] : [])),
   }));
 }
 function seatRow(r: RoomView, s: SeatView, seat: number, host: boolean, movable: boolean, colored: boolean): SeatRow {
-  const own = seat === r.you, open = s.kind === 'open';
-  const title = open ? tr('Open seat', 'Vapaa paikka') : s.kind === 'ai' && s.level ? aiLevelLabel(s.level) : s.name;
+  const own = seat === r.you, open = s.kind === 'open', closed = s.kind === 'closed';
+  const title = closed ? tr('Closed seat', 'Suljettu paikka') : open ? tr('Open seat', 'Vapaa paikka') : s.kind === 'ai' && s.level ? aiLevelLabel(s.level) : s.name;
   return {
-    seat, own, host: s.host, faction: s.faction, color: colored ? (PLAYER_COLOR_HEX[seat] ?? null) : null,
+    seat, own, host: s.host, faction: s.faction, color: colored && !closed ? (PLAYER_COLOR_HEX[seat] ?? null) : null,
     title,
-    note: open
-      ? (colored ? tr('Left out if empty', 'Jää pois, jos tyhjä') : tr('Waiting for player', 'Odottaa pelaajaa'))
-      : [own ? tr('you', 'sinä') : '', s.host ? tr('host', 'huoneen luoja') : ''].filter(Boolean).join(', '),
-    state: open ? 'open' : !s.connected ? 'lost' : s.ready ? 'ready' : 'notReady',
-    canTake: open && movable, canAddAi: open && host && r.ai, ai: host && s.kind === 'ai' ? s.level : null,
+    note: closed
+      ? tr('Left out of the match', 'Jää pois ottelusta')
+      : open
+        ? (colored ? tr('Left out if empty', 'Jää pois, jos tyhjä') : tr('Waiting for player', 'Odottaa pelaajaa'))
+        : [own ? tr('you', 'sinä') : '', s.host ? tr('host', 'huoneen luoja') : ''].filter(Boolean).join(', '),
+    state: closed ? 'closed' : open ? 'open' : !s.connected ? 'lost' : s.ready ? 'ready' : 'notReady',
+    canTake: open && movable, canClose: open && host && canCloseSeat(r, seat), canOpen: closed && host,
+    canAddAi: open && host && r.ai, ai: host && s.kind === 'ai' ? s.level : null,
   };
 }
 export const SEAT_STATE: Record<SeatRow['state'], string> = localizedRecord(
-  { open: '', ready: 'Ready', notReady: 'Not ready', lost: 'Disconnected' },
-  { open: '', ready: 'Valmis', notReady: 'Ei vielä valmis', lost: 'Yhteys poikki' },
+  { open: '', closed: '', ready: 'Ready', notReady: 'Not ready', lost: 'Disconnected' },
+  { open: '', closed: '', ready: 'Valmis', notReady: 'Ei vielä valmis', lost: 'Yhteys poikki' },
 );
 
 const listed = (names: readonly string[]): string =>
   (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${tr('and', 'ja')} ${names.at(-1)}`);
-/** Puuttuuko huoneesta vielä pelaajia: kaksintaistelussa ja joukkueissa kaikki paikat täytetään, vapaassa ottelussa riittää kaksi. */
+/** Puuttuuko huoneesta vielä pelaajia: kaksintaistelussa ja joukkueissa vapaat paikat täytetään ja kummallakin puolella on joku, vapaassa ottelussa riittää kaksi. */
 const lacksPlayers = (r: RoomView): boolean =>
-  (r.mode === 'ffa' ? r.seats.filter((x) => x.kind !== 'open').length < 2 : r.seats.some((x) => x.kind === 'open'));
+  (r.mode === 'ffa'
+    ? r.seats.filter(isPlayerSeat).length < 2
+    : r.seats.some((x) => x.kind === 'open') || ([0, 1] as const).some((t) => !r.seats.some((x) => x.team === t && isPlayerSeat(x))));
 /** Muut ihmispelaajat, jotka eivät vielä ole valmiita. Odotushuoneessa palvelin merkitsee luojan aina valmiiksi. */
 const unready = (r: RoomView): string[] =>
   r.seats.filter((s, i) => i !== r.you && s.kind === 'human' && (!s.ready || !s.connected)).map((s) => s.name);
@@ -142,11 +167,11 @@ export function waitingFor(r: RoomView): string {
   if (r.phase === 'match') return fi ? 'Ottelu alkaa…' : 'Starting match…';
   const others = unready(r), me = r.seats[r.you];
   if (r.mode === 'ffa') {
-    const occupied = r.seats.filter((s) => s.kind !== 'open').length;
+    const occupied = r.seats.filter(isPlayerSeat).length;
     if (occupied < 2) return fi ? 'Odotetaan vähintään yhtä vastustajaa (2–6 pelaajaa).' : 'Waiting for at least one opponent (2–6 players).';
   } else if (r.seats.some((s) => s.kind === 'open')) {
-    return r.seats.length > 2
-      ? (fi ? 'Huoneessa on vapaita paikkoja. Ottelu alkaa, kun kaikki paikat on täytetty.' : 'There are open seats. The match starts when all seats are filled.')
+    return r.mode === 'teams'
+      ? (fi ? 'Huoneessa on vapaita paikkoja. Ottelu alkaa, kun kaikki paikat on täytetty tai suljettu.' : 'There are open seats. The match starts when all seats are filled or closed.')
       : (fi ? 'Odotetaan toista pelaajaa. Anna hänelle huoneen koodi.' : 'Waiting for another player. Share the room code.');
   }
   const waiting = fi ? `Odotetaan, että ${listed(others)} on valmis.` : `Waiting for ${listed(others)} to get ready.`;

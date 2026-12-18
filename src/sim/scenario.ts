@@ -53,15 +53,19 @@ export function createScenario(setup: MatchSetup): Scenario {
     && setup.players.every((p) => p.control === 'seat');
   const duel = !ffa && setup.players.length === 2 && t0 === 1 && t1 === 1;
   const teams = !ffa && setup.players.length === 4 && t0 === 2 && t1 === 2 && setup.players.every((p) => p.control === 'seat');
-  if (!duel && !teams && !ffa) throw new Error('Ottelussa pitää olla 1 vs. 1, 2 vs. 2 tai FFA (2–6 pelaajaa).');
-  if (ffa && setup.players.length > 4 && mapSize < LARGE_SPAWN_MIN) {
-    throw new Error('5–6 pelaajan FFA vaatii vähintään suuren kartan.');
+  // Muut kahden puolen asetelmat, esim. 1 vs. 2 tai 2 vs. 4: kartta tehdään kuten FFA:lle ja paikat jaetaan puolille.
+  const sided = !ffa && !duel && !teams && t0 >= 1 && t1 >= 1 && t0 + t1 === setup.players.length
+    && setup.players.length <= MAX_PLAYERS && setup.players.every((p) => p.control === 'seat');
+  if (!duel && !teams && !ffa && !sided) throw new Error('Ottelussa pitää olla kaksi puolta (yhteensä 2–6 pelaajaa) tai FFA (2–6 pelaajaa).');
+  if ((ffa || sided) && setup.players.length > 4 && mapSize < LARGE_SPAWN_MIN) {
+    throw new Error('5–6 pelaajan ottelu vaatii vähintään suuren kartan.');
   }
-  if (mapKind === 'archipelago') return createIslands(setup, mapSize, ffa, teams);
-  const map = generateMap(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', ffa ? setup.players.length : undefined);
+  const count = ffa || sided ? setup.players.length : undefined;
+  if (mapKind === 'archipelago') return createIslands(setup, mapSize, ffa, teams, count);
+  const map = generateMap(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', count);
   const rng = new Rng(`${setup.seed}/ottelu`);
   for (let i = 0; i < map.terrain.length; i++) if (map.terrain[i] === T.KEEP) map.terrain[i] = T.GRASS; // linnan paikalle nousee päärakennus
-  const bases = basesOf(setup, map, ffa, teams);
+  const bases = basesOf(setup, map, ffa, teams, sided);
   const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools, ffa, climateOf(setup));
   const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
   startSeats(w);
@@ -87,7 +91,10 @@ export function createScenario(setup: MatchSetup): Scenario {
 }
 
 /** Aloituspaikat pelaajajärjestyksessä: FFA:ssa listasta, 2 vs. 2 -ottelussa puolittain, muuten puolen mukaan. */
-function basesOf(setup: MatchSetup, map: { playerBase: Vec; enemyBase: Vec; teamBases?: Vec[]; bases?: Vec[] }, ffa: boolean, teams: boolean): Vec[] {
+function basesOf(
+  setup: MatchSetup, map: { playerBase: Vec; enemyBase: Vec; teamBases?: Vec[]; bases?: Vec[] }, ffa: boolean, teams: boolean, sided = false,
+): Vec[] {
+  if (sided) return sideBases(setup, map.bases!);
   const teamSlot = [0, 0];
   return setup.players.map((p, i) => {
     if (ffa) return (map.bases ?? [map.playerBase, map.enemyBase])[i]!;
@@ -95,6 +102,38 @@ function basesOf(setup: MatchSetup, map: { playerBase: Vec; enemyBase: Vec; team
     const slot = teamSlot[p.team]++;
     return map.teamBases![p.team * 2 + slot];
   });
+}
+
+/**
+ * Epätasaisten puolten aloituspaikat. 'sides': puolet saavat ryhmät, joissa omat ovat lähekkäin ja viholliset kaukana
+ * (kaikki jaot käydään läpi, niitä on enintään 20). 'random': paikat arvotaan.
+ */
+function sideBases(setup: MatchSetup, bases: readonly Vec[]): Vec[] {
+  const n = setup.players.length, want = setup.players.filter((p) => p.team === 0).length;
+  let order: number[];
+  if (setup.teamSpawn === 'random') {
+    const rng = new Rng(`${setup.seed}/puolet`);
+    order = bases.map((_, i) => i);
+    for (let i = n - 1; i > 0; i--) { const j = rng.int(0, i); [order[i], order[j]] = [order[j]!, order[i]!]; }
+  } else {
+    let best = -Infinity, bestMask = 0;
+    for (let mask = 0; mask < 1 << n; mask++) {
+      let bits = 0;
+      for (let i = 0; i < n; i++) if (mask & (1 << i)) bits++;
+      if (bits !== want) continue;
+      let inter = 0, interN = 0, intra = 0, intraN = 0;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const d = dist(bases[i]!, bases[j]!), same = ((mask >> i) & 1) === ((mask >> j) & 1);
+        if (same) { intra += d; intraN++; } else { inter += d; interN++; }
+      }
+      const score = inter / interN - (intraN ? intra / intraN : 0);
+      if (score > best + 1e-9) { best = score; bestMask = mask; }
+    }
+    order = [...bases.keys()].sort((a, b) => ((bestMask >> b) & 1) - ((bestMask >> a) & 1) || a - b);
+  }
+  // order: ensin puolen 0 paikat, sitten puolen 1.
+  const slot = [0, want];
+  return setup.players.map((p) => bases[order[slot[p.team]!++]!]!);
 }
 
 const climateOf = (setup: MatchSetup): ClimateOptions => ({
@@ -138,10 +177,10 @@ function begin(w: World): void {
  * Saariston ottelu: jokainen aloittaa omalta saareltaan. Harjoitusvihollista, partioita ja vartijoita ei ole.
  * Alussa palaava scout tutkii oman saaren rannat kahden lähimmän vapaan saaren suunnalta. Piirros on aina tosi.
  */
-function createIslands(setup: MatchSetup, mapSize: number, ffa: boolean, teams: boolean): Scenario {
-  const map = generateArchipelago(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', ffa ? setup.players.length : undefined);
+function createIslands(setup: MatchSetup, mapSize: number, ffa: boolean, teams: boolean, count: number | undefined): Scenario {
+  const map = generateArchipelago(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', count);
   const rng = new Rng(`${setup.seed}/ottelu`);
-  const bases = basesOf(setup, map, ffa, teams);
+  const bases = basesOf(setup, map, ffa, teams, !ffa && !teams && count !== undefined);
   const w = createWorld(
     map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, [], ffa, climateOf(setup), undefined,
     { mapKind: 'archipelago', islands: map.islands },

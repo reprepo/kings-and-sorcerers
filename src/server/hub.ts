@@ -1,6 +1,6 @@
 // Huoneet ja pelaajat. Ei tunne verkkokirjastoa: yhteys annetaan Conn-oliona.
 import {
-  CLOSE, LAYOUTS, LIMITS, PROTOCOL_VERSION, parseClientMessage,
+  CLOSE, LAYOUTS, LIMITS, MAX_SEATS, MAX_SIDE_SEATS, PROTOCOL_VERSION, parseClientMessage,
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
@@ -55,7 +55,13 @@ const ERRORS: Record<ErrorCode, string> = {
 
 interface Human { kind: 'human'; token: string; name: string; faction: Faction; ready: boolean; conn: Conn | null; room: Room; hold: ReturnType<typeof setTimeout> | null; last: (string | Uint8Array)[] }
 interface Ai { kind: 'ai'; level: AiLevel; faction: Faction }
-type Occupant = Human | Ai | null;
+/** Luojan sulkema paikka: siihen ei voi liittyä eikä siirtyä, ja se jää ottelusta pois. */
+interface Closed { kind: 'closed' }
+type Occupant = Human | Ai | Closed | null;
+const CLOSED: Closed = { kind: 'closed' };
+const isPlayer = (s: Occupant): s is Human | Ai => s !== null && s.kind !== 'closed';
+/** Joukkueottelun alkuasetelma n pelaajalle: 2 vs. 2, ja ylimääräiset vuorotellen puolille. */
+const teamLayout = (n: number): Team[] => Array.from({ length: Math.max(4, n) }, (_, i) => (i < 4 ? LAYOUTS.teams[i]! : ((i % 2) as Team)));
 
 const AI_NAMES: Record<AiLevel, string> = { easy: 'Helppo tekoäly', normal: 'Tavallinen tekoäly', hard: 'Vaikea tekoäly' };
 const tell = (conn: Conn | null, m: ServerMessage): void => conn?.send(JSON.stringify(m));
@@ -63,6 +69,8 @@ const fail = (conn: Conn | null, code: ErrorCode): void => tell(conn, { t: 'erro
 
 class Room {
   seats: Occupant[];
+  /** Paikan puoli. Joukkueottelussa luoja voi lisätä paikkoja, joten puolet eivät aina ole LAYOUTS-asetelman mukaiset. */
+  private teams: Team[] = [...LAYOUTS.duel];
   private mode: Mode = 'duel';
   private phase: RoomView['phase'] = 'lobby';
   private speed = 1;
@@ -94,15 +102,43 @@ class Room {
     this.startSeason = startSeason;
     this.startNight = startNight;
     this.climatePace = climatePace;
-    this.seats = LAYOUTS[this.mode].map(() => null);
+    this.seats = this.teams.map(() => null);
     this.enforceMapSize();
   }
 
   get humans(): Human[] { return this.seats.filter((s): s is Human => s?.kind === 'human'); }
-  get occupiedCount(): number { return this.seats.filter((s) => s !== null).length; }
-  get largeMapRequired(): boolean { return this.mode === 'ffa' && this.occupiedCount >= 5; }
+  get occupiedCount(): number { return this.seats.filter(isPlayer).length; }
+  /** Paikat, joita ei ole suljettu. */
+  get activeCount(): number { return this.seats.filter((s) => s?.kind !== 'closed').length; }
+  /** 5–6 pelaajaa vaatii suuren kartan: FFA:ssa varatut paikat, joukkueissa kaikki avoimet (ne täytetään ennen alkua). */
+  get largeMapRequired(): boolean {
+    return this.mode === 'ffa' ? this.occupiedCount >= 5 : this.mode === 'teams' && this.activeCount >= 5;
+  }
+  /** Saako paikan sulkea: kaksintaistelussa ei, joukkueissa puolelle jää muu paikka, FFA:ssa vähintään kaksi muuta. */
+  private canClose(seat: number): boolean {
+    const others = this.seats.map((s, i) => (i !== seat && s?.kind !== 'closed' ? i : -1)).filter((i) => i >= 0);
+    if (this.mode === 'ffa') return others.length >= 2;
+    return this.mode === 'teams' && others.some((i) => this.teams[i] === this.teams[seat]);
+  }
+  /** Joukkueottelussa uusi vapaa paikka puolelle: suljettu paikka avataan, tai lisätään uusi (paikkoja enintään 6). */
+  private addSeat(team: Team): boolean {
+    if (this.mode !== 'teams' || this.activeCount >= MAX_SEATS) return false;
+    const closed = this.seats.findIndex((s, i) => s?.kind === 'closed' && this.teams[i] === team);
+    if (closed >= 0) { this.seats[closed] = null; return true; }
+    if (this.teams.filter((t) => t === team).length >= MAX_SIDE_SEATS) return false;
+    if (this.seats.length >= MAX_SEATS) {
+      // Tila loppui: toisen puolen suljettu paikka väistyy.
+      const spare = this.seats.findIndex((s) => s?.kind === 'closed');
+      if (spare < 0) return false;
+      this.seats.splice(spare, 1);
+      this.teams.splice(spare, 1);
+    }
+    this.seats.push(null);
+    this.teams.push(team);
+    return true;
+  }
   get joinProblem(): ErrorCode | null { return this.phase === 'match' ? 'started' : this.seats.includes(null) ? null : 'full'; }
-  /** Pienin koko, jonka asetelma sallii: 5–6 pelaajan FFA ja Saaristo vaativat suuren kartan. */
+  /** Pienin koko, jonka asetelma sallii: 5–6 pelaajaa ja Saaristo vaativat suuren kartan. */
   private sizeFits(size: MapSizeKey): boolean {
     return !(this.largeMapRequired && MAP_SIZES[size] < LARGE_SPAWN_MIN) && mapKindFits(this.mapKind, MAP_SIZES[size]);
   }
@@ -210,13 +246,20 @@ class Room {
         if (m.t === 'setSeat') {
           const old = this.seats[m.seat];
           if (old === undefined || old?.kind === 'human' || (m.use === 'ai' && !this.hub.options.createAi)) return false;
-          this.seats[m.seat] = m.use === 'ai' ? { kind: 'ai', level: m.level, faction: m.faction } : null;
+          if (m.use === 'closed' && (old?.kind === 'closed' || !this.canClose(m.seat))) return false;
+          this.seats[m.seat] = m.use === 'ai' ? { kind: 'ai', level: m.level, faction: m.faction } : m.use === 'closed' ? CLOSED : null;
+          this.enforceMapSize();
+        } else if (m.t === 'addSeat') {
+          if (!this.addSeat(m.team)) return false;
           this.enforceMapSize();
         } else if (m.t === 'mode') {
-          const taken = this.seats.filter((s) => s !== null), size = LAYOUTS[m.mode].length;
-          if (!this.hub.modes.includes(m.mode) || taken.length > size) return false;
-          if (this.seats.length > size) this.seats = taken;
-          while (this.seats.length < size) this.seats.push(null);
+          // Suljetut paikat avautuvat. Joukkueissa paikkoja on vähintään neljä, ja kaikki nykyiset pelaajat mahtuvat.
+          const seats = this.seats.map((s) => (s?.kind === 'closed' ? null : s)), taken = seats.filter(isPlayer);
+          const layout = m.mode === 'teams' ? teamLayout(taken.length) : LAYOUTS[m.mode];
+          if (!this.hub.modes.includes(m.mode) || taken.length > layout.length) return false;
+          this.seats = seats.length > layout.length ? taken : seats;
+          while (this.seats.length < layout.length) this.seats.push(null);
+          this.teams = [...layout];
           this.mode = m.mode;
           this.enforceMapSize();
         } else if (m.t === 'speed') this.speed = m.speed;
@@ -242,9 +285,10 @@ class Room {
 
   publish(): void {
     const seats = this.seats.map((s, i): SeatView => {
-      const team = LAYOUTS[this.mode][i];
+      const team = this.teams[i]!;
       // Odotushuoneessa luoja on aina valmis: hän aloittaa ottelun itse.
       if (s?.kind === 'human') return { team, kind: 'human', name: s.name, faction: s.faction, level: null, ready: s.ready || (s === this.host && this.phase === 'lobby'), connected: s.conn !== null, host: s === this.host };
+      if (s?.kind === 'closed') return { team, kind: 'closed', name: '', faction: 'brute', level: null, ready: false, connected: false, host: false };
       if (s) return { team, kind: 'ai', name: AI_NAMES[s.level], faction: s.faction, level: s.level, ready: true, connected: true, host: false };
       return { team, kind: 'open', name: '', faction: 'brute', level: null, ready: false, connected: false, host: false };
     });
@@ -267,15 +311,17 @@ class Room {
     if (this.phase === 'match') return false;
     const waits = (h: Human): boolean => !h.conn || (h !== by && !h.ready);
     if (this.mode === 'ffa') return this.occupiedCount >= 2 && this.humans.length > 0 && !this.humans.some(waits);
-    return !this.seats.some((s) => s === null || (s.kind === 'human' && waits(s)));
+    // Kaksi puolta: vapaat paikat täytetään (suljetut jäävät pois), ja kummallakin puolella on joku.
+    const sides = ([0, 1] as const).every((t) => this.seats.some((s, i) => this.teams[i] === t && isPlayer(s)));
+    return sides && !this.seats.some((s) => s === null || (s.kind === 'human' && waits(s)));
   }
   private start(): void {
     const ffa = this.mode === 'ffa';
     this.enforceMapSize();
     const active: { lobbySeat: number; occ: Human | Ai; team: Team }[] = [];
     this.seats.forEach((s, i) => {
-      if (!s) return;
-      active.push({ lobbySeat: i, occ: s, team: ffa ? (active.length as Team) : LAYOUTS[this.mode][i]! });
+      if (!isPlayer(s)) return;
+      active.push({ lobbySeat: i, occ: s, team: ffa ? (active.length as Team) : this.teams[i]! });
     });
     const seed = this.seed || randomHex(6);
     for (const p of this.humans) { p.ready = false; p.last = []; }

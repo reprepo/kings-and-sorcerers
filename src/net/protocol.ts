@@ -7,7 +7,7 @@ import {
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 3; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot
+export const PROTOCOL_VERSION = 4; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -29,12 +29,18 @@ export const SPECTATOR_MODES: readonly SpectatorMode[] = ['omniscient', 'own', '
 export const SEASON_KEYS: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
 export const CLIMATE_PACES: readonly ClimatePace[] = ['short', 'normal', 'long'];
 export type AiLevel = 'easy' | 'normal' | 'hard';
-/** duel = 1 vs. 1, teams = 2 vs. 2, ffa = kaikki kaikkia vastaan (enintään 6). Luku on paikan puoli. */
+/**
+ * duel = 1 vs. 1, teams = kaksi puolta (alussa 2 vs. 2, luoja voi lisätä ja sulkea paikkoja), ffa = kaikki kaikkia vastaan (enintään 6).
+ * LAYOUTS on huoneen alkuasetelma: luku on paikan puoli.
+ */
 export type Mode = 'duel' | 'teams' | 'ffa';
 export const LAYOUTS: Record<Mode, readonly Team[]> = { duel: [0, 1], teams: [0, 0, 1, 1], ffa: [0, 1, 2, 3, 4, 5] };
+/** Pelaajia ottelussa enintään, ja paikkoja yhdellä puolella enintään (joukkueottelussa). */
+export const MAX_SEATS = 6;
+export const MAX_SIDE_SEATS = 5;
 
 export interface SeatView {
-  team: Team; kind: 'open' | 'human' | 'ai';
+  team: Team; kind: 'open' | 'closed' | 'human' | 'ai'; // closed = luoja sulki paikan: siihen ei voi liittyä, ja se jää ottelusta pois
   name: string; faction: Faction; level: AiLevel | null; // level vain tekoälyllä
   ready: boolean; connected: boolean; host: boolean;
 }
@@ -108,7 +114,8 @@ export type LobbyMessage =
   | { t: 'seat'; seat: number }                    // siirry tyhjälle paikalle
   // Vain huoneen luoja:
   | { t: 'begin' }                                 // aloita ottelu, kun muut ovat valmiita
-  | { t: 'setSeat'; seat: number; use: 'open' | 'ai'; level: AiLevel; faction: Faction }
+  | { t: 'setSeat'; seat: number; use: 'open' | 'ai' | 'closed'; level: AiLevel; faction: Faction }
+  | { t: 'addSeat'; team: Team }                   // joukkueottelussa uusi vapaa paikka puolelle
   | { t: 'mode'; mode: Mode }
   | { t: 'speed'; speed: number }
   | { t: 'mapKind'; mapKind: MapKind }               // Saaristo vaihtaa pienen ja keskikokoisen kartan suureksi
@@ -276,7 +283,8 @@ function read(o: Raw): ClientMessage {
     case 'faction': return { t: 'faction', faction: faction(o.faction) };
     case 'ready': return { t: 'ready', ready: bool(o.ready) };
     case 'seat': return { t: 'seat', seat: seat(o.seat) };
-    case 'setSeat': return { t: 'setSeat', seat: seat(o.seat), use: oneOf<'open' | 'ai'>('open', 'ai')(o.use), level: level(o.level), faction: faction(o.faction) };
+    case 'setSeat': return { t: 'setSeat', seat: seat(o.seat), use: oneOf<'open' | 'ai' | 'closed'>('open', 'ai', 'closed')(o.use), level: level(o.level), faction: faction(o.faction) };
+    case 'addSeat': return { t: 'addSeat', team: oneOf<Team>(0, 1)(o.team) };
     case 'mode': return { t: 'mode', mode: oneOf<Mode>('duel', 'teams', 'ffa')(o.mode) };
     case 'speed': return { t: 'speed', speed: oneOf<number>(...SPEED_VALUES)(o.speed) };
     case 'mapKind': return { t: 'mapKind', mapKind: mapKindKey(o.mapKind) };

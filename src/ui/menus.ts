@@ -10,7 +10,8 @@ import { icon, unitPicture } from './icons';
 import { ensureInkFilters, inkBox, inkCrestSvg, inkPlainButtons, inkRuleSvg } from './ink';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
-import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
+import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, SEASON_CHOICES, fixLineup, playerCount, sizeAllowed, withMapKind, type Settings } from './settings';
+import { LineupEditor, lineupNote } from './lineup';
 import type { ClipKind, ShowcaseInfo, ShowcaseMode } from './showcase';
 
 /** Ohjeen rivi: otsikko, teksti ja karttatyyppi, jolla rivi näkyy (puuttuu = molemmilla). */
@@ -198,29 +199,6 @@ export class FactionPicker {
   set(f: Faction): void { for (const [k, b] of this.cards) setAttr(b, 'aria-pressed', String(k === f)); }
 }
 
-/** Vastustajan valinta yksinpeliin. */
-class OpponentPicker {
-  readonly el: HTMLElement;
-  private buttons = new Map<Opponent, HTMLButtonElement>();
-  constructor(onpick: (o: Opponent) => void) {
-    this.el = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Opponent', 'Vastustaja') });
-    for (const o of OPPONENTS) {
-      const b = button(o.label, () => onpick(o.value), { cls: 'valinta' });
-      this.buttons.set(o.value, b);
-      this.el.append(b);
-    }
-  }
-  set(v: Opponent): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
-  /** Saaristossa harjoitusvihollinen on pois käytöstä. */
-  allow(kind: MapKind): void {
-    for (const [k, b] of this.buttons) {
-      const ok = opponentAllowed(kind, k);
-      b.disabled = !ok;
-      b.title = ok ? '' : MAP_KIND_TEXTS.practiceRule;
-    }
-  }
-}
-
 /** Karttatyypin valinta (Klassinen / Saaristo). */
 class MapKindPicker {
   readonly el: HTMLElement;
@@ -249,12 +227,12 @@ class MapSizePicker {
     }
   }
   set(v: MapSizeKey): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
-  /** Saaristossa pieni ja keskikokoinen kartta ovat pois käytöstä. */
-  allow(kind: MapKind): void {
+  /** Saaristossa ja 5–6 pelaajalla pieni ja keskikokoinen kartta ovat pois käytöstä. */
+  allow(kind: MapKind, players: number): void {
     for (const [k, b] of this.buttons) {
-      const ok = sizeAllowed(kind, k);
+      const ok = sizeAllowed(kind, k, players);
       b.disabled = !ok;
-      b.title = ok ? '' : MAP_KIND_TEXTS.sizeRule;
+      b.title = ok ? '' : sizeAllowed(kind, k) ? tr('5–6 players require at least a large map.', '5–6 pelaajaa vaatii vähintään suuren kartan.') : MAP_KIND_TEXTS.sizeRule;
     }
   }
 }
@@ -381,7 +359,7 @@ export class StartMenu {
   private playSpeed!: SpeedPicker;
   private settingsSpeed!: SpeedPicker;
   private languagePicker!: LanguagePicker;
-  private opponent!: OpponentPicker;
+  private lineup!: LineupEditor;
   private mapSize!: MapSizePicker;
   private mapKind!: MapKindPicker;
   private mapKindHelp!: HTMLElement;
@@ -487,17 +465,16 @@ export class StartMenu {
     });
     this.languagePicker.set(settings.language);
 
-    this.opponent = new OpponentPicker((opponent) => {
-      if (!opponentAllowed(this.settings.mapKind, opponent)) return;
-      setText(this.mapKindNote, '');
-      this.settings = { ...this.settings, opponent };
-      this.opponent.set(opponent);
+    this.lineup = new LineupEditor(settings, (patch) => {
+      const fix = fixLineup({ ...this.settings, ...patch });
+      this.settings = fix.settings;
+      this.syncMapKind();
+      setText(this.mapKindNote, lineupNote(fix, playerCount(fix.settings), fix.settings.mapKind));
       cb.onchange(this.settings);
     });
-    this.opponent.set(settings.opponent);
 
     this.mapSize = new MapSizePicker((mapSize) => {
-      if (!sizeAllowed(this.settings.mapKind, mapSize)) return;
+      if (!sizeAllowed(this.settings.mapKind, mapSize, playerCount(this.settings))) return;
       this.settings = { ...this.settings, mapSize };
       this.mapSize.set(mapSize);
       setText(this.mapKindNote, '');
@@ -514,7 +491,7 @@ export class StartMenu {
       rememberHelpMap(null); // ohje seuraa taas ottelun asetusta
       this.help?.set(mapKind, false);
       this.syncMapKind();
-      setText(this.mapKindNote, [fix.sizeChanged ? MAP_KIND_TEXTS.sizeChanged : '', fix.opponentChanged ? MAP_KIND_TEXTS.opponentChanged : ''].filter(Boolean).join(' '));
+      setText(this.mapKindNote, lineupNote(fix, playerCount(fix.settings), mapKind));
       cb.onchange(this.settings);
     });
     this.syncMapKind();
@@ -580,6 +557,7 @@ export class StartMenu {
     this.faction = new FactionPicker((faction) => {
       this.settings = { ...this.settings, faction };
       this.faction.set(faction);
+      this.lineup.set(this.settings);
       cb.onchange(this.settings);
     });
     this.faction.set(settings.faction);
@@ -644,10 +622,9 @@ export class StartMenu {
         h('span', { class: 'otsake' }, tr('Choose your faction', 'Valitse puolesi')),
         this.faction.el,
       ),
+      this.lineup.el,
       h('div', { class: 'ottelu-ruudukko' },
         h('div', { class: 'ottelu-sarake' },
-          h('span', { class: 'otsake' }, tr('Opponent', 'Vastustaja')),
-          this.opponent.el,
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')),
           this.playSpeed.el,
           h('div', { class: 'ilmasto-valinnat' },
@@ -868,10 +845,9 @@ export class StartMenu {
   private syncMapKind(): void {
     const kind = this.settings.mapKind;
     this.mapKind.set(kind);
-    this.mapSize.allow(kind);
+    this.mapSize.allow(kind, playerCount(this.settings));
     this.mapSize.set(this.settings.mapSize);
-    this.opponent.allow(kind);
-    this.opponent.set(this.settings.opponent);
+    this.lineup.set(this.settings);
     setText(this.mapKindHelp, kind === 'archipelago'
       ? `${MAP_KIND_TEXTS.archipelagoHelp} ${MAP_KIND_TEXTS.sizeRule} ${MAP_KIND_TEXTS.practiceRule}`
       : MAP_KIND_TEXTS.classicHelp);
