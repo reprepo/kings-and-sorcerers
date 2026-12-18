@@ -11,7 +11,7 @@ import { ensureInkFilters, inkBox, inkPlainButtons } from './ink';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
-import type { ShowcaseInfo, ShowcaseMode } from './showcase';
+import type { ClipKind, ShowcaseInfo, ShowcaseMode } from './showcase';
 
 /** Ohjeen rivi: otsikko, teksti ja karttatyyppi, jolla rivi näkyy (puuttuu = molemmilla). */
 type HelpRow = readonly [what: string, how: string, only?: MapKind];
@@ -317,6 +317,18 @@ const tutorialCards = (): Record<Faction, { units: string; kinds: readonly UnitK
 const showcaseModeName = (mode: ShowcaseMode): string =>
   mode === 'full' ? tr('Color view', 'Värinäkymä') : tr('Ink map', 'Mustekartta');
 
+const clipName = (clip: ClipKind): string | null => ({
+  any: null,
+  raid: tr('Attack on a base', 'Hyökkäys tukikohtaan'),
+  landing: tr('Landing', 'Maihinnousu'),
+  naval: tr('Naval battle', 'Meritaistelu'),
+  capture: tr('Island capture', 'Saaren valtaus'),
+})[clip];
+
+/** Taustan kartan tyyppi ja haetun klipin aihe, esim. "Saaristo · Maihinnousu". */
+const showcaseSceneName = (info: ShowcaseInfo): string =>
+  [mapKindName(info.mapKind), clipName(info.clip)].filter(Boolean).join(' · ');
+
 const introText = (): string => tr(
   'Build a base, train units, and slay the enemy king. If your own king dies, you lose. Units near your king or buildings obey immediately; distant orders are carried by messengers.',
   'Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie viestinviejä.',
@@ -410,6 +422,7 @@ export class StartMenu {
   private sceneSeed!: HTMLElement;
   private sceneSeason!: HTMLElement;
   private sceneMode!: HTMLElement;
+  private sceneKind!: HTMLElement;
   private nextSceneBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private muteIcon!: HTMLElement;
@@ -440,6 +453,7 @@ export class StartMenu {
     this.sceneSeed = h('code');
     this.sceneSeason = h('span', { class: 'tausta-tila' });
     this.sceneMode = h('span', { class: 'tausta-tila' });
+    this.sceneKind = h('span', { class: 'tausta-tila' });
     this.muteIcon = h('span', { class: 'kuvakepaikka' });
 
     const setSpeed = (speed: number): void => {
@@ -611,6 +625,7 @@ export class StartMenu {
     // Oikean alakulman elävän taustan pilleri
     this.sceneDetails = h('span', { class: 'tausta-kuvaus', hidden: true },
       h('span', { class: 'tausta-nimike' }, tr('Map: ', 'Kartta: '), this.sceneSeed),
+      this.sceneKind,
       this.sceneSeason,
       this.sceneMode,
     );
@@ -855,6 +870,7 @@ export class StartMenu {
   setShowcase(info: ShowcaseInfo): void {
     this.lastShowcase = info;
     setText(this.sceneSeed, info.seed);
+    setText(this.sceneKind, showcaseSceneName(info));
     setText(this.sceneSeason, seasonName(info.season));
     setText(this.sceneMode, showcaseModeName(info.mode));
     show(this.sceneDetails, true);

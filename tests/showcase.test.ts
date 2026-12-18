@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createAi } from '../src/ai/index';
 import { createShowcase } from '../src/sim/game';
 import {
-  MAP_SIZE, T,
+  ARCHIPELAGO_MIN_SIZE, MAP_SIZE, T, TPS,
   type BuildingKind, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type OwnView, type UnitKind,
 } from '../src/sim/types';
-import { clampFocus, createCameraState, pickFocus, stepCamera } from '../src/ui/showcase';
+import { clampFocus, createCameraState, drawLane, findClip, pickFocus, stepCamera, type ClipKind } from '../src/ui/showcase';
 
 let nextId = 0;
 
@@ -355,4 +355,77 @@ describe('createCameraState ja stepCamera', () => {
     expect(maxDispReduced).toBeLessThan(maxDispNormal * 0.35);
     expect(maxZoomR - minZoomR).toBeLessThan((maxZoomN - minZoomN) * 0.35);
   });
+});
+
+describe('haettavat klipit: findClip ja drawLane', () => {
+  const ALL: ClipKind[] = ['raid', 'landing', 'naval', 'capture'];
+
+  it('hyökkäys: vähintään kolme taistelevaa vihollista omien rakennusten lähellä, kamera hyökkääjiin ja näkökulma puolustajaan', () => {
+    const view = makeView({
+      buildings: [makeBuilding('main', { x: 18, y: 18 })],
+      enemies: [
+        makeEnemy('swordsman', { x: 22, y: 20, state: 'fighting' }),
+        makeEnemy('archer', { x: 23, y: 21, state: 'fighting' }),
+        makeEnemy('spearman', { x: 21, y: 22, state: 'fighting' }),
+      ],
+    });
+    const ev = findClip(view, ALL);
+    expect(ev?.kind).toBe('raid');
+    expect(ev?.own).toBe(true);
+    expect(Math.hypot(ev!.at.x - 22, ev!.at.y - 21)).toBeLessThan(2);
+    // Kaksi ei vielä riitä, eikä kaukana taisteleva joukko ole hyökkääjä.
+    expect(findClip({ ...view, enemies: view.enemies.slice(0, 2) }, ALL)).toBeNull();
+    expect(findClip({ ...view, enemies: view.enemies.map((e) => ({ ...e, x: e.x + 30 })) }, ALL)).toBeNull();
+    // Työläiset ja lähetit eivät ole hyökkääjiä.
+    expect(findClip({ ...view, enemies: view.enemies.map((e) => ({ ...e, kind: 'worker' as const })) }, ALL)).toBeNull();
+  });
+
+  it('omien hyökkäys vastustajan tukikohtaan näytetään vastustajan näkökulmasta', () => {
+    const view = makeView({
+      enemyBuildings: [makeEnemyBuilding('barracks', { x: 70, y: 70 })],
+      own: [0, 1, 2].map((i) => makeOwn('cavalry', { x: 68 + i, y: 72, state: 'fighting' })),
+    });
+    expect(findClip(view, ['raid'])).toMatchObject({ kind: 'raid', own: false });
+    expect(findClip(view, ['capture'])).toBeNull();
+  });
+
+  it('Saaristossa hyökkäys on maihinnousu, meritaistelu tunnistetaan laivoista ja valtaus keskeneräisestä päärakennuksesta', () => {
+    const sea = { mapKind: 'archipelago' as const, mapSize: ARCHIPELAGO_MIN_SIZE, tick: 5 * 60 * TPS };
+    const landing = makeView({
+      ...sea,
+      buildings: [makeBuilding('main', { x: 40, y: 40 })],
+      enemies: [makeEnemy('swordsman', { x: 42, y: 44, state: 'fighting' }), makeEnemy('giant', { x: 43, y: 43, state: 'fighting' })],
+    });
+    expect(findClip(landing, ['landing', 'naval'])?.kind).toBe('landing');
+    expect(findClip(landing, ['raid'])).toBeNull();
+
+    const naval = makeView({
+      ...sea,
+      own: [makeOwn('battleship', { x: 80, y: 90, state: 'fighting' })],
+      enemies: [makeEnemy('fireShip', { x: 86, y: 92 })],
+    });
+    expect(findClip(naval, ['landing', 'naval'])).toMatchObject({ kind: 'naval', own: true });
+    expect(findClip({ ...naval, mapKind: 'classic' }, ALL)).toBeNull();
+
+    const capture = makeView({ ...sea, enemyBuildings: [makeEnemyBuilding('main', { x: 120, y: 30, progress: 0.2 })] });
+    expect(findClip(capture, ['capture'])).toMatchObject({ kind: 'capture', own: false });
+    expect(findClip({ ...capture, enemyBuildings: [makeEnemyBuilding('main', { progress: 0.9 })] }, ['capture'])).toBeNull();
+    expect(findClip({ ...capture, tick: 10 }, ['capture'])).toBeNull(); // aloituksen rakennus ei ole valtaus
+  });
+
+  it('drawLane: noin puolet Saaristoa, loput klassisia pikaklippejä ja hyökkäyksiä', () => {
+    const counts = { isles: 0, raid: 0, quick: 0 };
+    for (let i = 0; i < 1000; i++) counts[drawLane((i + 0.5) / 1000)]++;
+    expect(counts).toEqual({ isles: 500, raid: 250, quick: 250 });
+  });
+
+  it('oikeassa klassisessa tekoälyottelussa löytyy hyökkäys vastustajan tukikohtaan', () => {
+    const { match, step } = makeShowcaseMatch('raid01');
+    let found = null;
+    while (!found && !match.over && match.tick < 14 * 60 * TPS) {
+      step(TPS);
+      found = findClip(match.omniscientView(0), ['raid']);
+    }
+    expect(found?.kind).toBe('raid');
+  }, 60_000);
 });

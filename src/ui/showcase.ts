@@ -1,18 +1,26 @@
 // Alkuvalikon elävä taustapeli: tekoälyjen välisiä otteluita satunnaisilla siemenillä
-// ja pehmeästi vaihtuvilla kohtauksilla.
+// ja pehmeästi vaihtuvilla kohtauksilla. Klassisen kartan pikaklippien lisäksi taustalla haetaan
+// hetkiä, joissa armeija hyökkää vastustajan tukikohtaan, sekä Saariston maihinnousuja,
+// meritaisteluja ja saarten valtauksia.
 import { createAi, type Ai, type Level } from '../ai/index';
 import type { Overlay, Renderer } from '../render/renderer';
 import { createShowcase } from '../sim/game';
-import { MAP_SIZE, mapSizeOf, TPS, type Faction, type Game, type GameView, type PlayerId, type Season, type ShowcaseMatch, type Vec } from '../sim/types';
+import { ARCHIPELAGO_MIN_SIZE, MAP_SIZE, mapSizeOf, TPS, type Faction, type Game, type GameView, type MapKind, type PlayerId, type Season, type ShowcaseMatch, type UnitKind, type Vec } from '../sim/types';
 import { advance, isSoldier, randomSeed } from './logic';
 
 export type ShowcaseMode = 'full' | 'ink';
 export type ShowcaseFraming = 'menu' | 'center';
+/** Klipin aihe: any = kamera valitsee kiinnostavimman, muut ovat taustalla haettuja tapahtumia.
+ *  raid = hyökkäys vastustajan tukikohtaan (Klassinen), landing = maihinnousu vihollisen saarelle,
+ *  naval = meritaistelu, capture = uuden päärakennuksen rakentaminen saarelle (Saaristo). */
+export type ClipKind = 'any' | 'raid' | 'landing' | 'naval' | 'capture';
 
 export interface ShowcaseInfo {
   seed: string;
   mode: ShowcaseMode;
   season: Season;
+  mapKind: MapKind;
+  clip: ClipKind;
 }
 
 const SHOWCASE_SEASONS: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
@@ -74,8 +82,24 @@ const INITIAL_WARM_SPAN = 20 * TPS; // enintään ~3000 askelta
 const NEXT_WARM_MIN = 130 * TPS;    // 2600 askelta (~2,1 min)
 const NEXT_WARM_SPAN = 190 * TPS;   // 2600..6400 askelta (~2,1..5,3 min)
 
-const ACTIVE_WARM_BUDGET_MS = 3.5;  // taustalämmitys elävän kohtauksen aikana
-const IDLE_WARM_BUDGET_MS = 10;     // lämmitys verhon ollessa täysin peittävä
+// Haettavat klipit: tapahtumaa etsitään vasta minimiajan jälkeen ja enintään kattoon asti (mittaukset: klassisen
+// hyökkäykset alkavat noin 6–8 min, Saariston valtaukset noin 7–9 min ja maihinnousut noin 11–13 min kohdalla).
+const RAID_MIN = 4 * 60 * TPS;
+const RAID_CAP = 14 * 60 * TPS;
+const ISLES_MIN = 5 * 60 * TPS;
+const ISLES_CAP = 16 * 60 * TPS;
+const HUNT_SPAN = 60 * TPS;         // satunnainen lisäviive, ettei jokainen klippi ala samasta kohdasta
+const CAPTURE_MIN_TICK = 60 * TPS;  // aloituksen keskeneräiset rakennukset eivät ole valtauksia
+const CAPTURE_MAX_PROGRESS = 0.6;   // valtaus näytetään, kun rakennus on vielä kesken
+const REUSE_GAP = 30 * TPS;         // näytetyn ottelun seuraava tapahtuma haetaan aikaisintaan näin myöhemmin
+const REUSE_SPAN = 4 * 60 * TPS;    // ja enintään näin pitkältä
+const REUSE_MAX = 2;                // sama ottelu antaa enintään 1 + REUSE_MAX klippiä
+const RAID_DIST = 12;               // näin lähellä vastustajan rakennusta taisteleva joukko on hyökkääjä
+const RAID_MIN_UNITS = 3;
+const LANDING_MIN_UNITS = 2;
+
+const ACTIVE_WARM_BUDGET_MS = 4.5;  // taustalämmitys elävän kohtauksen aikana
+const IDLE_WARM_BUDGET_MS = 10;    // lämmitys verhon ollessa täysin peittävä
 const MAX_DT_S = 0.1;
 const PLAY_SPEED = 1.0;
 
@@ -261,6 +285,80 @@ export function pickFocus(view: GameView, mode: ShowcaseMode): Vec {
   return clampFocus(view.base, mapSize);
 }
 
+// ---- Haettavien klippien tunnistus ----
+
+const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine']);
+const NOT_RAIDERS: ReadonlySet<UnitKind> = new Set<UnitKind>([...SHIPS, 'fighter', 'bomber', 'airTransport', 'worker', 'messenger']);
+
+/** Tunnistettu tapahtuma. own = tapahtuma näkyy parhaiten näkymän omalle pelaajalle (puolustaja, laivaston tai rakennuksen omistaja). */
+export interface ClipEvent {
+  kind: Exclude<ClipKind, 'any'>;
+  at: Vec;
+  own: boolean;
+}
+
+interface Fighter { kind: UnitKind; x: number; y: number; state: string }
+interface Footprint { x: number; y: number; size: number }
+
+/** Maajoukot, jotka taistelevat vastustajan rakennusten lähellä. */
+function raiders(units: readonly Fighter[], targets: readonly Footprint[]): FocusPoint[] {
+  const pts: FocusPoint[] = [];
+  const r2 = RAID_DIST * RAID_DIST;
+  for (const u of units) {
+    if (u.state !== 'fighting' || NOT_RAIDERS.has(u.kind)) continue;
+    for (const b of targets) {
+      const dx = u.x - (b.x + b.size / 2), dy = u.y - (b.y + b.size / 2);
+      if (dx * dx + dy * dy <= r2) {
+        pts.push({ x: u.x, y: u.y, weight: 1 });
+        break;
+      }
+    }
+  }
+  return pts;
+}
+
+/** Etsii kaikkinäkevästä näkymästä halutun tapahtuman: meritaistelun, hyökkäyksen tukikohtaan tai saaren valtauksen. */
+export function findClip(view: GameView, wanted: readonly ClipKind[]): ClipEvent | null {
+  const mapSize = view.mapSize ?? (mapSizeOf(view.chart.terrain) || MAP_SIZE);
+  const sea = view.mapKind === 'archipelago';
+
+  if (sea && wanted.includes('naval')) {
+    const mine = view.own.filter((u) => SHIPS.has(u.kind));
+    const theirs = view.enemies.filter((u) => SHIPS.has(u.kind));
+    const d2Max = SKIRMISH_DIST * SKIRMISH_DIST;
+    const pts = new Map<object, FocusPoint>();
+    for (const a of mine) {
+      for (const b of theirs) {
+        const dx = a.x - b.x, dy = a.y - b.y;
+        if (dx * dx + dy * dy > d2Max || (a.state !== 'fighting' && b.state !== 'fighting')) continue;
+        pts.set(a, { x: a.x, y: a.y, weight: 1 });
+        pts.set(b, { x: b.x, y: b.y, weight: 1 });
+      }
+    }
+    const at = pts.size >= 2 ? bestCluster([...pts.values()], SKIRMISH_DIST) : null;
+    if (at) return { kind: 'naval', at: clampFocus(at, mapSize), own: true };
+  }
+
+  const raidKind = sea ? 'landing' : 'raid';
+  if (wanted.includes(raidKind)) {
+    const intoOurs = raiders(view.enemies, view.buildings);
+    const intoTheirs = raiders(view.own, view.enemyBuildings);
+    const own = intoOurs.length >= intoTheirs.length;
+    const pts = own ? intoOurs : intoTheirs;
+    const at = pts.length >= (sea ? LANDING_MIN_UNITS : RAID_MIN_UNITS) ? bestCluster(pts, SKIRMISH_DIST) : null;
+    if (at) return { kind: raidKind, at: clampFocus(at, mapSize), own };
+  }
+
+  if (sea && wanted.includes('capture') && view.tick >= CAPTURE_MIN_TICK) {
+    const fresh = (b: Footprint & { kind: string; progress: number }): boolean => b.kind === 'main' && b.progress < CAPTURE_MAX_PROGRESS;
+    const ours = view.buildings.find(fresh);
+    const theirs = ours ? undefined : view.enemyBuildings.find(fresh);
+    const b = ours ?? theirs;
+    if (b) return { kind: 'capture', at: clampFocus({ x: b.x + b.size / 2, y: b.y + b.size / 2 }, mapSize), own: !!ours };
+  }
+  return null;
+}
+
 /** Luo kohtauksen alkuasennon kameralle suoraan kohdepisteeseen. */
 export function createCameraState(focus: Vec, framing: ShowcaseFraming, viewportWidth: number, random: () => number = Math.random, mapSize = MAP_SIZE): CameraState {
   const clamped = clampFocus(focus, mapSize);
@@ -316,8 +414,26 @@ export function stepCamera(cam: CameraState, opts: CameraStepOpts): CameraState 
 
 // ---- Simuloidun kohtauksen elinkaari ----
 
+/** Klippijono: quick = klassisen kartan pikaklippi, raid = hyökkäys vastustajan tukikohtaan, isles = Saariston tapahtuma. */
+export type Lane = 'quick' | 'raid' | 'isles';
+export const LANES: readonly Lane[] = ['isles', 'raid', 'quick'];
+/** Noin puolet klipeistä on Saaristosta. Klassiset jakautuvat pikaklippeihin ja hyökkäyksiin. */
+const LANE_WEIGHTS: Readonly<Record<Lane, number>> = { isles: 0.5, raid: 0.25, quick: 0.25 };
+
+/** Arpoo halutun jonon painojen mukaan (r väliltä [0, 1)). */
+export function drawLane(r: number): Lane {
+  let acc = 0;
+  for (const lane of LANES) {
+    acc += LANE_WEIGHTS[lane];
+    if (r < acc) return lane;
+  }
+  return 'quick';
+}
+
 interface SceneSim {
   seed: string;
+  lane: Lane;
+  mapKind: MapKind;
   mode: ShowcaseMode;
   season: Season;
   perspective: PlayerId;
@@ -327,12 +443,41 @@ interface SceneSim {
   ai0: Ai;
   ai1: Ai;
   targetTicks: number;
+  capTicks: number;
+  wanted: readonly ClipKind[]; // tyhjä = pikaklippi, joka on valmis targetTicksin kohdalla
+  clip: ClipKind;
+  anchor: Vec | null;          // löydetyn tapahtuman paikka
   ready: boolean;
   retries: number;
+  reuses: number;
   cachedView: { tick: number; perspective: PlayerId; view: GameView } | null;
 }
 
-function createSceneSim(mode: ShowcaseMode, initial: boolean, season: Season, retries = 0): SceneSim {
+/** Saaren valtaus tai taistelu (maihinnousu tai meritaistelu sen mukaan, kumpi tulee ensin). */
+const islesWanted = (): readonly ClipKind[] => (Math.random() < 0.4 ? ['capture'] : ['landing', 'naval']);
+
+/** Näytetty haettu klippi jatkaa samaa ottelua seuraavaan tapahtumaan: myöhemmät hyökkäykset tulevat
+ *  1–3 minuutin välein, joten ne löytyvät paljon nopeammin kuin uudesta ottelusta. null = ottelu on käytetty. */
+const reusable = (sim: SceneSim): boolean =>
+  sim.wanted.length > 0 && sim.clip !== 'any' && !sim.match.over && sim.reuses < REUSE_MAX;
+
+function reuseSim(sim: SceneSim): SceneSim | null {
+  if (!reusable(sim)) return null;
+  const tick = sim.match.tick;
+  return {
+    ...sim,
+    wanted: sim.lane === 'isles' ? islesWanted() : sim.wanted,
+    targetTicks: tick + REUSE_GAP,
+    capTicks: tick + REUSE_SPAN,
+    clip: 'any',
+    anchor: null,
+    ready: false,
+    reuses: sim.reuses + 1,
+    cachedView: null,
+  };
+}
+
+function createSceneSim(lane: Lane, initial: boolean, season: Season, retries = 0): SceneSim {
   const seed = randomSeed();
   const swap = Math.random() < 0.5;
   const f0: Faction = swap ? 'noble' : 'brute';
@@ -341,6 +486,7 @@ function createSceneSim(mode: ShowcaseMode, initial: boolean, season: Season, re
   const level0: Level = Math.random() < 0.5 ? 'normal' : 'hard';
   const level1: Level = Math.random() < 0.5 ? 'normal' : 'hard';
   const startNight = Math.random() < 0.4;
+  const mapKind: MapKind = lane === 'isles' ? 'archipelago' : 'classic';
   const match = createShowcase({
     seed,
     forgedStart: false,
@@ -348,6 +494,7 @@ function createSceneSim(mode: ShowcaseMode, initial: boolean, season: Season, re
     dayNight: true,
     startSeason: season,
     startNight,
+    ...(mapKind === 'archipelago' ? { mapKind, mapSize: ARCHIPELAGO_MIN_SIZE } : {}),
     players: [
       { faction: f0, team: 0, control: 'seat' },
       { faction: f1, team: 1, control: 'seat' },
@@ -357,10 +504,26 @@ function createSceneSim(mode: ShowcaseMode, initial: boolean, season: Season, re
   const seat1 = match.seat(1);
   const ai0 = createAi({ seed: `${seed}/0`, level: level0 });
   const ai1 = createAi({ seed: `${seed}/1`, level: level1 });
-  const minTicks = initial ? INITIAL_WARM_MIN : NEXT_WARM_MIN;
-  const span = initial ? INITIAL_WARM_SPAN : NEXT_WARM_SPAN;
-  const targetTicks = minTicks + Math.floor(Math.random() * span);
-  return { seed, mode, season, perspective, match, seat0, seat1, ai0, ai1, targetTicks, ready: false, retries, cachedView: null };
+  let targetTicks: number, capTicks: number, wanted: readonly ClipKind[];
+  if (lane === 'quick') {
+    const minTicks = initial ? INITIAL_WARM_MIN : NEXT_WARM_MIN;
+    const span = initial ? INITIAL_WARM_SPAN : NEXT_WARM_SPAN;
+    targetTicks = capTicks = minTicks + Math.floor(Math.random() * span);
+    wanted = [];
+  } else if (lane === 'raid') {
+    targetTicks = RAID_MIN + Math.floor(Math.random() * HUNT_SPAN);
+    capTicks = RAID_CAP;
+    wanted = ['raid'];
+  } else {
+    targetTicks = ISLES_MIN + Math.floor(Math.random() * HUNT_SPAN);
+    capTicks = ISLES_CAP;
+    // Saaren valtaus tai taistelu (maihinnousu tai meritaistelu sen mukaan, kumpi tulee ensin).
+    wanted = islesWanted();
+  }
+  return {
+    seed, lane, mapKind, mode: 'full', season, perspective, match, seat0, seat1, ai0, ai1,
+    targetTicks, capTicks, wanted, clip: 'any', anchor: null, ready: false, retries, reuses: 0, cachedView: null,
+  };
 }
 
 function stepSim(sim: SceneSim): void {
@@ -397,22 +560,34 @@ function finalizePerspective(sim: SceneSim): void {
   if (altLive > curLive) sim.perspective = alt;
 }
 
+/** Hakee tapahtumaa kerran pelisekunnissa. Löytyessä kohtaus alkaa siitä, ja näkökulma on tapahtuman puolella. */
+function detect(sim: SceneSim): boolean {
+  if (sim.match.tick % TPS !== 0) return false;
+  const ev = findClip(sim.match.omniscientView(sim.perspective), sim.wanted);
+  if (!ev) return false;
+  sim.clip = ev.kind;
+  sim.anchor = ev.at;
+  if (!ev.own) sim.perspective = sim.perspective === 0 ? 1 : 0;
+  return true;
+}
+
 function warmScene(sim: SceneSim, budgetMs: number, initial: boolean): SceneSim {
   if (sim.ready) return sim;
   const deadline = performance.now() + budgetMs;
+  const hunting = sim.wanted.length > 0;
   while (!sim.ready) {
+    // Jatkettu ottelu päättyi tai seuraavaa tapahtumaa ei tullut: tilalle uusi ottelu.
+    if (sim.reuses > 0 && (sim.match.over || sim.match.tick >= sim.capTicks)) return createSceneSim(sim.lane, initial, sim.season);
     if (sim.match.over) {
-      if (isLivelyEnough(sim) || sim.retries >= MAX_SIM_RETRIES) {
-        finalizePerspective(sim);
-        sim.ready = true;
-        break;
+      // Haettu tapahtuma jäi näkemättä tai ottelu päättyi liian tyhjänä: arvotaan uusi siemen seuraavalla ruudulla.
+      if (sim.retries < MAX_SIM_RETRIES && (hunting || !isLivelyEnough(sim))) {
+        return createSceneSim(sim.lane, initial, sim.season, sim.retries + 1);
       }
-      // Ottelu päättyi liian tyhjänä: arvotaan uusi siemen seuraavalla ruudulla.
-      return createSceneSim(sim.mode, initial, sim.season, sim.retries + 1);
-    }
-    if (sim.match.tick >= sim.targetTicks) {
-      finalizePerspective(sim);
       sim.ready = true;
+      break;
+    }
+    if (sim.match.tick >= sim.targetTicks && (!hunting || detect(sim) || sim.match.tick >= sim.capTicks)) {
+      sim.ready = true; // katossa haku päättyy, ja klippi näytetään tavallisena (clip = 'any')
       break;
     }
     stepSim(sim);
@@ -446,7 +621,10 @@ export class MenuShowcase {
   private nextSeason = createSeasonBag();
 
   private active: SceneSim | null = null;
-  private nextSim: SceneSim | null = null;
+  /** Taustalla lämpenevät seuraavat klipit, yksi kutakin jonoa kohti. */
+  private pool: Partial<Record<Lane, SceneSim>> = {};
+  /** Jono, joka arvottiin mutta ei ollut valmis: se näytetään heti kun ehtii, jottei Saariston osuus jää pieneksi. */
+  private owed: Lane | null = null;
   private cam: CameraState | null = null;
   private focus: Vec = { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
   private recentHit: { at: Vec; leftMs: number } | null = null;
@@ -488,7 +666,8 @@ export class MenuShowcase {
     this.lastTime = 0;
     this.recentHit = null;
     this.active = null;
-    this.nextSim = null;
+    this.pool = {};
+    this.owed = null;
     this.cam = null;
     this.nextMode = 'full';
 
@@ -507,7 +686,8 @@ export class MenuShowcase {
     this.veil.style.opacity = '0';
     this.veil.hidden = true;
     this.active = null;
-    this.nextSim = null;
+    this.pool = {};
+    this.owed = null;
     this.cam = null;
     this.recentHit = null;
     this.acc = 0;
@@ -572,7 +752,15 @@ export class MenuShowcase {
 
   private activateScene(sim: SceneSim): void {
     if (!this.gl) return;
+    const done = this.active;
+    if (done && done !== sim && !this.pool[done.lane]) {
+      const again = reuseSim(done);
+      if (again) this.pool[done.lane] = again;
+    }
     this.active = sim;
+    sim.mode = this.nextMode;
+    sim.cachedView = null;
+    if (sim.clip === 'any') finalizePerspective(sim);
     this.nextMode = sim.mode === 'full' ? 'ink' : 'full';
     this.acc = 0;
     this.sceneMs = 0;
@@ -584,12 +772,14 @@ export class MenuShowcase {
     this.gl.setFullLight(sim.mode === 'full');
     const view = viewFor(sim);
     const mapSize = view.mapSize ?? (mapSizeOf(view.chart.terrain) || MAP_SIZE);
-    this.focus = pickFocus(view, sim.mode);
+    this.focus = sim.anchor ?? pickFocus(view, sim.mode);
     this.cam = createCameraState(this.focus, this.framing, this.viewportWidth(), Math.random, mapSize);
     this.gl.setCamera(this.cam.x, this.cam.y, this.cam.zoom);
     this.gl.frame(view, 1, EMPTY_OVERLAY);
 
-    this.callbacks?.onScene?.({ seed: sim.seed, mode: sim.mode, season: view.climate?.season ?? sim.season });
+    this.callbacks?.onScene?.({
+      seed: sim.seed, mode: sim.mode, season: view.climate?.season ?? sim.season, mapKind: sim.mapKind, clip: sim.clip,
+    });
     this.phase = 'fadeIn';
     this.phaseMs = 0;
   }
@@ -626,7 +816,7 @@ export class MenuShowcase {
     this.focusTimerMs += dtMs;
     if (this.focusTimerMs >= FOCUS_INTERVAL_MS) {
       this.focusTimerMs = 0;
-      this.focus = this.recentHit ? this.recentHit.at : pickFocus(view, sim.mode);
+      this.focus = this.eventFocus(sim, view) ?? (this.recentHit ? this.recentHit.at : pickFocus(view, sim.mode));
     }
 
     this.cam = stepCamera(this.cam, {
@@ -641,15 +831,58 @@ export class MenuShowcase {
     this.gl.frame(view, sim.match.over ? 1 : this.acc, EMPTY_OVERLAY);
   }
 
-  private ensureAndWarmNext(budgetMs: number): void {
-    if (!this.nextSim) {
-      // Luodaan seuraava ottelu erillisellä ruudulla, jotta kartan luonti ja lämmitys eivät kasaudu.
-      this.nextSim = createSceneSim(this.nextMode, false, this.nextSeason());
-      return;
+  /** Haetun klipin kamera pysyy tapahtumassa niin kauan kuin se jatkuu. */
+  private eventFocus(sim: SceneSim, view: GameView): Vec | null {
+    if (sim.clip === 'any') return null;
+    const seen = sim.mode === 'full' ? view : sim.match.omniscientView(sim.perspective);
+    return findClip(seen, sim.wanted)?.at ?? null;
+  }
+
+  /** Lämmittää jonojen klippejä annetulla aikabudjetilla. Kun mitään ei ole valmiina, pikaklippi menee edelle. */
+  private warmPool(budgetMs: number): void {
+    const deadline = performance.now() + budgetMs;
+    const anyReady = LANES.some((l) => this.pool[l]?.ready);
+    const order: Lane[] = anyReady
+      ? [...(this.owed ? [this.owed] : []), ...LANES.filter((l) => l !== this.owed)]
+      : ['quick', ...LANES.filter((l) => l !== 'quick')];
+    for (const lane of order) {
+      const sim = this.pool[lane];
+      if (!sim) {
+        // Ruudulla oleva haettu ottelu palaa jonoonsa, kun sen klippi päättyy.
+        if (this.active?.lane === lane && reusable(this.active)) continue;
+        // Uusi ottelu luodaan omalla ruudullaan, jotta kartan luonti ja lämmitys eivät kasaudu.
+        this.pool[lane] = createSceneSim(lane, false, this.nextSeason());
+        return;
+      }
+      if (sim.ready) continue;
+      const left = deadline - performance.now();
+      if (left <= 0) return;
+      const warmed = warmScene(sim, left, false);
+      this.pool[lane] = warmed;
+      if (!warmed.ready) return;
     }
-    if (!this.nextSim.ready) {
-      this.nextSim = warmScene(this.nextSim, budgetMs, false);
+  }
+
+  /** Ottaa seuraavan valmiin klipin: velkaa oleva jono ensin, muuten arvottu. Jos arvottu ei ole valmis, se jää velaksi. */
+  private takeReady(): SceneSim | null {
+    const ready = LANES.filter((l) => this.pool[l]?.ready);
+    if (ready.length === 0) return null;
+    let lane: Lane;
+    if (this.owed && ready.includes(this.owed)) {
+      lane = this.owed;
+      this.owed = null;
+    } else {
+      const want = drawLane(Math.random());
+      if (ready.includes(want)) {
+        lane = want;
+      } else {
+        this.owed ??= want;
+        lane = ready.includes('quick') ? 'quick' : ready[0]!;
+      }
     }
+    const sim = this.pool[lane]!;
+    delete this.pool[lane];
+    return sim;
   }
 
   private tick = (now: number): void => {
@@ -665,7 +898,7 @@ export class MenuShowcase {
       case 'boot': {
         this.veil.style.opacity = '1';
         if (!this.active) {
-          this.active = createSceneSim(this.nextMode, true, this.nextSeason());
+          this.active = createSceneSim('quick', true, this.nextSeason());
         } else if (!this.active.ready) {
           this.active = warmScene(this.active, IDLE_WARM_BUDGET_MS, true);
         }
@@ -693,7 +926,7 @@ export class MenuShowcase {
         this.sceneMs += dtMs;
         this.advanceActive(dtS, dtMs);
         if (this.active?.match.over) this.overMs += dtMs;
-        this.ensureAndWarmNext(ACTIVE_WARM_BUDGET_MS);
+        this.warmPool(ACTIVE_WARM_BUDGET_MS);
         if (this.sceneMs >= SCENE_MS || this.overMs >= OVER_GRACE_MS) {
           this.phase = 'fadeOut';
           this.phaseMs = 0;
@@ -706,7 +939,7 @@ export class MenuShowcase {
         const opacity = smoothstep(this.phaseMs / FADE_OUT_MS);
         this.veil.style.opacity = String(opacity);
         this.advanceActive(dtS, dtMs);
-        this.ensureAndWarmNext(ACTIVE_WARM_BUDGET_MS);
+        this.warmPool(ACTIVE_WARM_BUDGET_MS);
         if (this.phaseMs >= FADE_OUT_MS) {
           this.veil.style.opacity = '1';
           this.phase = 'swap';
@@ -717,16 +950,9 @@ export class MenuShowcase {
 
       case 'swap': {
         this.veil.style.opacity = '1';
-        if (!this.nextSim) {
-          this.nextSim = createSceneSim(this.nextMode, false, this.nextSeason());
-        } else if (!this.nextSim.ready) {
-          this.nextSim = warmScene(this.nextSim, IDLE_WARM_BUDGET_MS, false);
-        }
-        if (this.nextSim.ready && this.gl) {
-          const ready = this.nextSim;
-          this.nextSim = null;
-          this.activateScene(ready);
-        }
+        const ready = this.gl ? this.takeReady() : null;
+        if (ready) this.activateScene(ready);
+        else this.warmPool(IDLE_WARM_BUDGET_MS);
         break;
       }
     }
