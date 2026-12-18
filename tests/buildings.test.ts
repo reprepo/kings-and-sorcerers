@@ -8,7 +8,7 @@ import { BUILDINGS, CANNON_UPGRADE, MAIN_UPGRADES, UPGRADES, trainInfo } from '.
 import { createGame } from '../src/sim/game';
 import { openTo } from '../src/sim/path';
 import { T, TPS, idx, type ProductKind, type Vec } from '../src/sim/types';
-import type { Building, Unit } from '../src/sim/world';
+import { maxHpOf, type Building, type Unit } from '../src/sim/world';
 import { arena, gap, type Arena, type Seats } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
@@ -412,7 +412,7 @@ describe('päärakennuksen päivitykset', () => {
     expect(buy(a, castle, 'worker')).toBe('ok');
     a.until(() => a.w.hits.some((h) => h.kind === 'arrow'), 10);
     a.until(() => ground.dead, 1000);
-    a.until(() => flyer.hp < 600, 100);
+    a.until(() => flyer.hp < maxHpOf(a.w, flyer), 100);
     expect(a.w.units.some((u) => u.kind === 'worker')).toBe(true);
   });
 

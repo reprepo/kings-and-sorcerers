@@ -9,7 +9,7 @@ import { centreOf, rectDist, tilesOf } from '../src/sim/places';
 import { createScenario, practice } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { T, TPS, idx, type UnitKind, type Vec } from '../src/sim/types';
-import type { Building, Unit } from '../src/sim/world';
+import { maxHpOf, type Building, type Unit } from '../src/sim/world';
 import { arena, gap, type Arena } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
@@ -104,8 +104,8 @@ describe('rakennusten kimppuun', () => {
     const u = a.put(0, 'flyingWagon', 38.5, 40.5);
     a.command({ unitIds: [u.id], kind: 'attack', points: [p(45, 41)] });
     a.until(() => tower.hp <= 0, 2000);
-    expect(u.hp).toBeLessThan(600);
-    expect(u.hp).toBeGreaterThan(100); // selviää yhdestä tornista, mutta ei kahdesta
+    expect(u.hp).toBeLessThan(maxHpOf(a.w, u));
+    expect(u.hp).toBeGreaterThan(0); // selviää niukasti yhdestä tornista, mutta ei kahdesta
   });
 });
 

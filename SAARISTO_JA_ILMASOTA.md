@@ -123,7 +123,7 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 * **Transport ship** kuljettaa joukkoja eikä ammu.
 * **Fighter ship** on nopea ja halpa. Se jahtaa kuljetuslaivoja ja veneitä (vahinko kuljetuslaivaan × 1,75).
 * **Kuljetuslaiva ja air transport ovat hauraita** ja kuolevat helposti: kuljetus tarvitsee saattajan, ja sen menettäminen vie kyydissä olevat mukanaan.
-* **Anti-air ship** tekee ison vahingon lentäviin (× 2) ja normaalin vahingon fighter shipeihin, tulilaivoihin ja soutuveneisiin. Isoihin laivoihin vahinko on heikko (× 0,4).
+* **Anti-air ship** tekee ison vahingon lentäviin (× 2,6) ja normaalin vahingon fighter shipeihin, tulilaivoihin ja soutuveneisiin. Isoihin laivoihin vahinko on heikko (× 0,4).
 * **Battleship** voittaa muut laivat yksi vastaan yksi ja on ainoa laiva, joka ampuu maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa. **Ammu kohtaan (G)** tulittaa valittua rantakohtaa; ammukset eivät kaada puita.
 * **Flagship** on kelluva komentaja. Sillä on oma käskytyskehä (8 ruutua, sama kuin minikomentajalla) ilman kyydissä olevaa komentajaa. Enintään 6 ruudun päässä olevat omat laivat tekevät 10 % enemmän vahinkoa. Niitä saa olla yksi pelaajaa kohti.
 * **Fire ship** räjähtää vihollislaivojen keskellä ja tuhoutuu itse. Räjähdys satuttaa myös omia. Jos se upotetaan ennen perille pääsyä, se ei räjähdä. *(viimeinen kohta on ehdotus)*
@@ -144,10 +144,10 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 
 | Joukko | Kulta / puu | Ruoka | Aika | Hp | Nopeus | Kantama | Vahinko |
 |---|---|---|---|---|---|---|---|
-| Fighter (Hävittäjä) | 150 / 80 | 3 | 24 s | 220 | 4,0 | 4,5 | 12–16 / 0,9 s |
-| Bomber (Pommittaja) | 260 / 180 | 4 | 40 s | 320 | 2,2 | 1,5 | 40–55 / 3,5 s, alue 1,4 |
+| Fighter (Hävittäjä) | 150 / 80 | 3 | 24 s | 220 | 4,0 | 4,5 | 16–21 / 0,9 s |
+| Bomber (Pommittaja) | 260 / 180 | 4 | 40 s | 240 | 2,2 | 1,5 | 40–55 / 3,5 s, alue 1,4 |
 | Air transport (Ilmakuljetus) | 180 / 120 | 2 | 30 s | 67 (ennen 300) | 2,6 | – | – |
-| Flying wagon, vain Brute | 500 / 350 (ennen 700 / 500) | 6 (ennen 8) | 75 s | 600 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,4 |
+| Flying wagon, vain Brute | 500 / 350 (ennen 700 / 500) | 6 (ennen 8) | 75 s | 450 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,4 |
 
 * **Fighter** ampuu tykeillä ja osuu vain lentäviin.
 * **Bomber** pudottaa ruutipommeja maahan, rakennuksiin (× 2) ja laivoihin. Se ei osu lentäviin. **Ammu kohtaan (G)** pommittaa valittua kohtaa, ja pommit kaatavat puita kuten katapultin kivet (3 osumaa). Lentävän vaunun pommit eivät kaada puita.
@@ -159,7 +159,7 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 
 * Archer towerin päivitys, joka avautuu **fortressista** molemmille factioneille. Archer towerista valitaan siis joko cannon tower tai rocket tower.
 * Ampuu ilotulitteita ja osuu **vain lentäviin**.
-* 130 kultaa ja 80 puuta, 30 s, 700 hp, kantama 9, vahinko 26–36 / 2,2 s, alue 1,8.
+* 130 kultaa ja 80 puuta, 30 s, 700 hp, kantama 9, vahinko 34–47 / 2,2 s, alue 1,8.
 * Torni on saatavilla ennen ilmajoukkoja, joten siihen voi varautua ajoissa.
 
 ## 8. Tekoäly

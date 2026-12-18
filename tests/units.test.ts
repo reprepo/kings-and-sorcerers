@@ -5,7 +5,7 @@ afterAll(() => setLang(DEFAULT_LANG));
 import { FACTIONS } from '../src/sim/data';
 import { T, TPS, idx, type BuildingKind, type Team, type UnitKind, type Vec } from '../src/sim/types';
 import { STATS, armorFactor } from '../src/sim/units';
-import type { Unit } from '../src/sim/world';
+import { maxHpOf, type Unit } from '../src/sim/world';
 import { arena, gap, river, type Arena } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
@@ -175,10 +175,10 @@ describe('flying wagon', () => {
     a.run(8 * TPS);
     expect(foes.some((f) => f.hp < 120)).toBe(true);
     expect(own.hp).toBeLessThan(STATS.worker.hp);
-    expect(u.hp).toBe(600);
+    expect(u.hp).toBe(maxHpOf(a.w, u));
     a.put(1, 'archer', 43.5, 38.5).hp = 1e6;
     a.run(5 * TPS);
-    expect(u.hp).toBeLessThan(600);
+    expect(u.hp).toBeLessThan(maxHpOf(a.w, u));
   });
 });
 

@@ -95,7 +95,7 @@ describe('laivat ja niiden arvot', () => {
     }
   });
 
-  it('kertoimet: hävittäjälaiva × 1,75 kuljetuslaivaan, ilmatorjunta × 2 lentäviin ja × 0,4 isoihin laivoihin', () => {
+  it('kertoimet: hävittäjälaiva × 1,75 kuljetuslaivaan, ilmatorjunta × 2,6 lentäviin ja × 0,4 isoihin laivoihin', () => {
     const a = isles();
     const at = (x: number, y: number) => p(x, y);
     const hurt = (shooter: UnitKind, target: UnitKind): number => {
@@ -110,7 +110,7 @@ describe('laivat ja niiden arvot', () => {
     };
     expect(hurt('fighterShip', 'transportShip')).toBeCloseTo(1.75, 6);
     expect(hurt('fighterShip', 'fighterShip')).toBeCloseTo(1, 6);
-    for (const k of ['fighter', 'bomber', 'airTransport', 'flyingWagon'] as const) expect(hurt('antiAirShip', k), k).toBeCloseTo(2, 6);
+    for (const k of ['fighter', 'bomber', 'airTransport', 'flyingWagon'] as const) expect(hurt('antiAirShip', k), k).toBeCloseTo(2.6, 6);
     for (const k of ['fighterShip', 'fireShip'] as const) expect(hurt('antiAirShip', k), k).toBeCloseTo(1, 6);
     for (const k of ['transportShip', 'battleship', 'flagship'] as const) expect(hurt('antiAirShip', k), k).toBeCloseTo(0.4, 6);
     expect([...BIG_SHIPS].sort()).toEqual(['battleship', 'flagship', 'transportShip']);

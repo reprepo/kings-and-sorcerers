@@ -45,9 +45,9 @@ const ANTI_AIR: readonly Layer[] = ['air'];
 /** Laivojen tykit osuvat vain merellä oleviin (laivat ja soutuveneet). Maalle ampuu vain taistelulaiva. */
 const NAVAL: readonly Layer[] = ['sea'];
 const FLAK: readonly Layer[] = ['air', 'sea'];
-/** Ilmatorjuntalaivan kertoimet: lentäviin × 2, isoihin laivoihin × 0,4, muihin normaali. */
+/** Ilmatorjuntalaivan kertoimet: lentäviin × 2,6, isoihin laivoihin × 0,4, muihin normaali. */
 const AA_VS: Partial<Record<UnitKind, number>> = Object.fromEntries([
-  ...[...AIRCRAFT].map((k) => [k, 2] as const),
+  ...[...AIRCRAFT].map((k) => [k, 2.6] as const),
   ...[...BIG_SHIPS].map((k) => [k, 0.4] as const),
 ]);
 /** Katapultin kiven ja tykinkuulan nopeus ruutua sekunnissa sekä pommin putoamisaika sekunteina. */
@@ -72,7 +72,7 @@ export const STATS: Record<UnitKind, Stats> = {
   catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3, fells: true })),
   minicommander: stats(260, 4, 3.9, 8, weapon(14, 18, 1.4, 1.2)),
   giant: stats(550, 2, 1.6, 7, weapon(28, 38, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
-  flyingWagon: stats(600, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
+  flyingWagon: stats(450, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
   spy: stats(60, 0, 2.4, 8),
   mole: stats(420, 3, 2.0, 7, weapon(24, 32, 1.6, 1.3)),
   sorcerer: stats(70, 0, 2.2, 8, weapon(4, 6, 1.5, 5, { hits: AIRBORNE, look: 'bolt' })), // energiaisku, ei kuluta manaa
@@ -82,8 +82,8 @@ export const STATS: Record<UnitKind, Stats> = {
   messenger: stats(40, 0, 4.2, 7),
   commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
   // Ilmajoukot (SAARISTO_JA_ILMASOTA.md, luku 7). Hävittäjä osuu vain lentäviin, pommittaja maahan ja rakennuksiin.
-  fighter: stats(220, 0, 4.0, 9, weapon(12, 16, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
-  bomber: stats(320, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2, fells: true })),
+  fighter: stats(220, 0, 4.0, 9, weapon(16, 21, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
+  bomber: stats(240, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2, fells: true })),
   airTransport: stats(67, 0, 2.6, 8), // hauras kuten kuljetuslaiva
   // Laivat (luku 6). Kuljetuslaiva ei ammu. Vain taistelulaiva ampuu maalle ja rakennuksiin.
   transportShip: stats(100, 0, 2.4, 8), // hauras: tarvitsee saattajan
@@ -102,7 +102,7 @@ export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
   archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
   cannonTower: weapon(30, 40, 2.6, 7, { splash: 2, edge: 0.75, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, vs: { swordsman: 1.75, catapult: 1.75 }, fells: true }),
   castle: weapon(12, 16, 1.2, 8, { hits: AIRBORNE, look: 'arrow' }),
-  rocketTower: weapon(26, 36, 2.2, 9, { splash: 1.8, hits: ANTI_AIR, look: 'rocket', building: 0 }), // ilotulitteet räjähtävät ilmassa
+  rocketTower: weapon(34, 47, 2.2, 9, { splash: 1.8, hits: ANTI_AIR, look: 'rocket', building: 0 }), // ilotulitteet räjähtävät ilmassa
 };
 /** Sorcererin tulipallo: lentää kohti pistettä ja räjähtää perillä tai ensimmäiseen viholliseen, vahingoittaen kaikkia maajoukkoja ja rakennuksia, myös omia. */
 export const FIREBALL_WEAPON: Weapon = weapon(FIREBALL.dmgMin, FIREBALL.dmgMax, 0, SPELLS.fireball.range, {

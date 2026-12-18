@@ -21,7 +21,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Kaikki luvut ovat oletuk
 | Katapultti | 130 | 40–55 | 0 | 4.5 | 8.5 | 1.3 | 8 | Räjähdys (säde 1,3), osuu myös maan alle, 3× rakennuksiin, ei osu ilmaan, ei ammu alle 2,5 ruudun päähän |
 | Minikomentaja | 260 | 14–18 | 4 | 1.4 | 1.2 | 2.3 | 8 | Käskyalue 8 ruutua |
 | Jätti (Brute) | 550 | 28–38 | 2 | 2.2 | 1.6 | 1.6 | 7 | Lyö kaikkia 1,6 ruudun säteellä kohteesta: muut kuin kohde saavat 35 % vahingosta. 2,5× rakennuksiin |
-| Flying wagon (Brute) | 600 | 45–60 | 0 | 2.8 | 3.5 | 1.2 | 9 | Lentää kaiken yli, pommi (säde 1,4), osuu maahan ja maan alle. Siihen osuvat vain jousimiehet ja archer towerit |
+| Flying wagon (Brute) | 450 | 45–60 | 0 | 2.8 | 3.5 | 1.2 | 9 | Lentää kaiken yli, pommi (säde 1,4), osuu maahan ja maan alle. Siihen osuvat vain jousimiehet ja archer towerit |
 | Vakooja (Noble) | 60 | – | 0 | – | – | 2.4 | 8 | Katso alta |
 | M.O.L.E (Noble) | 420 | 24–32 | 3 | 1.6 | 1.3 | 2.0 | 7 | Katso alta |
 
