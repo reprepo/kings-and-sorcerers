@@ -52,6 +52,7 @@ export function inkBox<T extends HTMLElement>(el: T, seed: number): T {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'mustelaatikko');
   svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('preserveAspectRatio', 'none'); // mitat ovat reunan kanssa, SVG on reunan sisällä: venytetään, ettei laatikko kutistu
   const path = document.createElementNS(SVG_NS, 'path');
   svg.append(path);
   el.append(svg);
@@ -259,6 +260,54 @@ export function inkPlainButtons(root: HTMLElement): void {
   }).observe(root, { childList: true, subtree: true });
 }
 
+/** Ottelussa jätetään piirtämättä napit, joilla on oma ulkonäkönsä: loki, lajien nimet, piilota-UI, kyltit ja tutoriaali. */
+const MATCH_SKIP = '.valintamuste, .valikko-nappi, .tausta-nappi, .piilota-ui-nappi, .laji, .loki button, .kyltit button, .tutoriaali button';
+/** Napit, joiden sisältö on rajattu (overflow: hidden): ympyrä piirretään napin sisään. */
+const MATCH_CONTAINED = '.ryhma-nappi';
+
+const matchSeeds = new WeakMap<HTMLElement, number>();
+
+/** Yksi ottelun nappi: mustelaatikko ja valintaa varten valmiiksi piirretty ympyrä, joka näkyy vain painettuna. */
+function inkMatchButton(b: HTMLButtonElement): void {
+  if (b.matches(MATCH_SKIP) || (b.classList.contains('mustenappi') && !b.classList.contains('pelimuste'))) return;
+  let seed = matchSeeds.get(b);
+  if (seed === undefined) {
+    seed = inkSeed;
+    inkSeed += 2;
+    matchSeeds.set(b, seed);
+    b.classList.add('mustenappi', 'pelimuste');
+  }
+  // Jos napin sisältö on rakennettu uudelleen, puuttuvat piirrokset lisätään takaisin.
+  if (!b.querySelector(':scope > .mustelaatikko')) inkBox(b, seed);
+  if (!b.querySelector(':scope > .musteympyra')) {
+    const contained = b.matches(MATCH_CONTAINED);
+    inkOval(b, seed + 1, contained ? 4 : 3, contained);
+  }
+}
+
+function inkMatch(root: HTMLElement): void {
+  if (root instanceof HTMLButtonElement) inkMatchButton(root);
+  else for (const b of root.querySelectorAll<HTMLButtonElement>('button')) inkMatchButton(b);
+}
+
+/**
+ * Ottelun käyttöliittymä (joukko- ja rakennuspaneeli, yläpalkki, ryhmäpalkki) samaan pergamenttityyliin kuin valikot:
+ * napit saavat musteella piirretyn laatikon, ja painettu nappi kierretään punaisella musteella. Myöhemmin lisätyt napit
+ * (uudelleen rakennettu paneeli, ryhmät, jono, loitsut) piirretään myös.
+ */
+export function inkMatchButtons(root: HTMLElement): void {
+  ensureInkFilters();
+  root.classList.add('mustepeli');
+  inkMatch(root);
+  if (typeof MutationObserver === 'undefined') return;
+  new MutationObserver((records) => {
+    for (const r of records) {
+      for (const n of r.addedNodes) if (n instanceof HTMLElement) inkMatch(n);
+      if (r.target instanceof HTMLButtonElement && r.removedNodes.length) inkMatchButton(r.target);
+    }
+  }).observe(root, { childList: true, subtree: true });
+}
+
 let filtersAdded = false;
 
 /** Valikkonappien pergamentinpalojen määrä: jokaisella palalla on oma repeytymänsä. */
@@ -307,6 +356,11 @@ export function ensureInkFilters(): void {
     parchmentFilter({ id: 'pergamentti-reuna', seed: 11, freq: '0.045 0.11', tear: 7, dy: 4, blur: 5, shadow: 0.5 }) +
     pieces.map((p, i) => parchmentFilter({ id: `pergamentti-pala-${i + 1}`, ...p, tear: 6, dy: 2, blur: 2.2, shadow: 0.45 })).join('') +
     torn.map((p, i) => parchmentFilter({ id: `pergamentti-revitty-${i + 1}`, ...p, tear: 4, dy: 3, blur: 3.5, shadow: 0.42 })).join('') +
+    // Vesivärin repaleinen reuna palkkien täytöille
+    '<filter id="vesivari" x="-10%" y="-40%" width="120%" height="180%">' +
+    '<feTurbulence type="fractalNoise" baseFrequency="0.45" numOctaves="2" seed="13" result="k"/>' +
+    '<feDisplacementMap in="SourceGraphic" in2="k" scale="1.8" xChannelSelector="R" yChannelSelector="G"/>' +
+    '</filter>' +
     '<filter id="muste-veto" x="-10%" y="-30%" width="120%" height="160%">' +
     '<feTurbulence type="fractalNoise" baseFrequency="0.6" numOctaves="1" seed="5" result="k"/>' +
     '<feDisplacementMap in="SourceGraphic" in2="k" scale="1.4" xChannelSelector="R" yChannelSelector="G"/>' +
