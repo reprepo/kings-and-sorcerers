@@ -1,5 +1,5 @@
 // Verkkopelin valikot: huoneen luominen, liittyminen ja odotushuone.
-import { CLIMATE_LABELS, CLIMATE_PACE_NAMES, DAY_PHASE_LABELS, MAP_KIND_NAMES, MAP_KIND_TEXTS, SEASON_NAMES, climatePaceLabel, dayPhaseLabel, getLang, onOffLabel, seasonName, tr } from '../i18n';
+import { CLIMATE_LABELS, CLIMATE_PACE_NAMES, DAY_PHASE_LABELS, MAP_KIND_NAMES, MAP_KIND_TEXTS, SEASON_NAMES, getLang, onOffLabel, tr } from '../i18n';
 import type { LobbyClient, LobbyState } from '../net/client';
 import { CLIMATE_PACES, LIMITS, MAP_SIZE_KEYS, SEASON_KEYS, SPECTATOR_MODES, TEAM_SPAWN_MODES, type AiLevel, type RoomView } from '../net/protocol';
 import { MAP_KINDS, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season } from '../sim/types';
@@ -10,19 +10,26 @@ import { icon } from './icons';
 import { inkPlainButtons } from './ink';
 import { FactionPicker } from './menus';
 import { FACTION_NAMES } from './names';
-import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeName, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, spectatorSummary, speedName, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
+import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, withMapKind, type Settings } from './settings';
 
 const FACTIONS: readonly Faction[] = ['brute', 'noble'];
 const LEVELS: readonly AiLevel[] = ['easy', 'normal', 'hard'];
 
-/** Nappirivi, jossa yksi on valittuna. */
-function group<K extends string>(label: string, all: readonly K[], names: Record<K, string>, now: K, pick: (k: K) => void, cls?: string): HTMLElement {
-  return h('div', { class: cls ? `ryhma ${cls}` : 'ryhma', role: 'group', 'aria-label': label }, ...all.map((k) => {
+/** Nappirivi, jossa yksi on valittuna. Lukittuna (muut kuin huoneen luoja) sama rivi näkyy haaleana eikä sitä voi muuttaa. */
+function group<K extends string>(label: string, all: readonly K[], names: Record<K, string>, now: K, pick: (k: K) => void, cls?: string, locked = false): HTMLElement {
+  return lockable(h('div', { class: cls ? `ryhma ${cls}` : 'ryhma', role: 'group', 'aria-label': label }, ...all.map((k) => {
     const b = button(names[k], () => { if (k !== now) pick(k); }, { cls: 'valinta' });
     setAttr(b, 'aria-pressed', String(k === now));
     return b;
-  }));
+  })), locked);
+}
+
+/** Lukitsee valitsinryhmän: napit pois käytöstä ja ryhmä haaleaksi. */
+function lockable<T extends HTMLElement>(el: T, locked: boolean): T {
+  el.classList.toggle('lukittu', locked);
+  if (locked) for (const b of el.querySelectorAll('button')) b.disabled = true;
+  return el;
 }
 
 export class OnlineMenu {
@@ -164,7 +171,6 @@ class RoomCard {
   private modes = h('div');
   private seats = h('div', { class: 'paikat' });
   private speed: SpeedPicker;
-  private speedText = h('p');
   private mapKind = h('div', { class: 'pino' });
   private mapSize = h('div');
   private mapSizeNote = h('p', { class: 'selitys' });
@@ -206,7 +212,7 @@ class RoomCard {
       this.last,
       h('div', { class: 'palstat puolikkaat' },
         h('div', { class: 'pino' }, h('h2', {}, tr('Players', 'Pelaajat')), this.modes, this.seats,
-          h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.speed.el, this.speedText,
+          h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.speed.el,
           this.mapKind,
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')), this.mapSize, this.mapSizeNote,
           this.teamSpawn,
@@ -232,70 +238,57 @@ class RoomCard {
     setText(this.code, r.code);
     this.fill(this.address, [getLang(), r.code], () => this.invite(r.code));
     show(this.modes, r.modes.length > 1);
-    this.fill(this.modes, [getLang(), r.mode, r.modes, host], () => [host ? group(tr('Game mode', 'Pelimuoto'), r.modes, MODE_NAMES, r.mode, (m) => this.lobby.setMode(m)) : h('p', {}, MODE_NAMES[r.mode])]);
+    this.fill(this.modes, [getLang(), r.mode, r.modes, host], () => [group(tr('Game mode', 'Pelimuoto'), r.modes, MODE_NAMES, r.mode, (m) => this.lobby.setMode(m), undefined, !host)]);
     const groups = seatGroups(r);
     this.fill(this.seats, [getLang(), groups], () => groups.flatMap((g) => [...(g.title ? [h('h3', {}, g.title)] : []), ...g.rows.map((row) => this.row(row))]));
-    show(this.speed.el, host); show(this.speedText, !host);
     this.speed.set(r.speed);
-    setText(this.speedText, speedName(r.speed));
-    // Karttatyyppi: luoja valitsee, muut näkevät valinnan.
+    this.speed.lock(!host);
+    // Karttatyyppi: luoja valitsee, muut näkevät saman valinnan lukittuna.
     const kind = mapKindOf(r);
     this.fill(this.mapKind, [getLang(), kind, host], () => [
       h('span', { class: 'otsake' }, MAP_KIND_TEXTS.map),
-      host
-        ? group(MAP_KIND_TEXTS.map, MAP_KINDS, MAP_KIND_NAMES, kind, (k) => { this.lobby.setMapKind(k); this.onmapkind(k); }, 'karttatyyppi')
-        : h('p', {}, MAP_KIND_NAMES[kind]),
+      group(MAP_KIND_TEXTS.map, MAP_KINDS, MAP_KIND_NAMES, kind, (k) => { this.lobby.setMapKind(k); this.onmapkind(k); }, 'karttatyyppi', !host),
       h('p', { class: 'selitys' }, kind === 'archipelago' ? MAP_KIND_TEXTS.archipelagoHelp : MAP_KIND_TEXTS.classicHelp),
     ]);
     const largeOnly = isLargeMapRequired(r);
-    this.fill(this.mapSize, [getLang(), r.mapSize, host, largeOnly, kind], () => {
-      if (!host) return [h('p', {}, mapSizeName(r.mapSize))];
-      return [h('div', { class: 'ryhma karttakoko', role: 'group', 'aria-label': tr('Map size', 'Kartan koko') }, ...MAP_SIZE_KEYS.map((k) => {
+    this.fill(this.mapSize, [getLang(), r.mapSize, host, largeOnly, kind], () => [
+      lockable(h('div', { class: 'ryhma karttakoko', role: 'group', 'aria-label': tr('Map size', 'Kartan koko') }, ...MAP_SIZE_KEYS.map((k) => {
         const ok = isMapSizeAllowed(r, k);
-        const b = button(MAP_SIZE_NAMES[k], () => { if (ok && k !== r.mapSize) { this.lobby.setMapSize(k); this.onmapsize(k); } }, { cls: 'valinta', help: mapSizeProblem(r, k) ?? undefined });
+        const b = button(MAP_SIZE_NAMES[k], () => { if (ok && k !== r.mapSize) { this.lobby.setMapSize(k); this.onmapsize(k); } }, { cls: 'valinta', help: host ? mapSizeProblem(r, k) ?? undefined : undefined });
         setAttr(b, 'aria-pressed', String(k === r.mapSize));
         b.disabled = !ok;
         return b;
-      }))];
-    });
+      })), !host),
+    ]);
     const note = mapSizeNote(r);
     show(this.mapSizeNote, note !== '');
     setText(this.mapSizeNote, note);
     show(this.teamSpawn, r.mode === 'teams');
     this.fill(this.teamSpawn, [getLang(), r.teamSpawn, host], () => [
       h('span', { class: 'otsake' }, tr('Starting positions', 'Aloituspaikat')),
-      host ? group(tr('Starting positions', 'Aloituspaikat'), TEAM_SPAWN_MODES, TEAM_SPAWN_NAMES, r.teamSpawn, (ts) => this.lobby.setTeamSpawn(ts)) : h('p', {}, TEAM_SPAWN_NAMES[r.teamSpawn]),
+      group(tr('Starting positions', 'Aloituspaikat'), TEAM_SPAWN_MODES, TEAM_SPAWN_NAMES, r.teamSpawn, (ts) => this.lobby.setTeamSpawn(ts), undefined, !host),
     ]);
     const spec = spectatorOf(r);
     show(this.spectator, r.mode === 'ffa');
     this.fill(this.spectator, [getLang(), spec, host], () => [
       h('span', { class: 'otsake' }, tr('Spectator mode (after elimination)', 'Katsojatila (putoamisen jälkeen)')),
-      host
-        ? h('div', { class: 'ryhma katsojavalinta', role: 'group', 'aria-label': tr('Allowed spectator modes', 'Katsojatilan sallitut tilat') }, ...SPECTATOR_MODES.map((m) => {
-          const b = button(SPECTATOR_MODE_NAMES[m], () => this.lobby.setSpectator({ ...spec, [m]: !spec[m] }), { cls: 'valinta' });
-          setAttr(b, 'aria-pressed', String(spec[m]));
-          return b;
-        }))
-        : h('p', {}, spectatorSummary(spec)),
+      lockable(h('div', { class: 'ryhma katsojavalinta', role: 'group', 'aria-label': tr('Allowed spectator modes', 'Katsojatilan sallitut tilat') }, ...SPECTATOR_MODES.map((m) => {
+        const b = button(SPECTATOR_MODE_NAMES[m], () => this.lobby.setSpectator({ ...spec, [m]: !spec[m] }), { cls: 'valinta' });
+        setAttr(b, 'aria-pressed', String(spec[m]));
+        return b;
+      })), !host),
     ]);
     const { seasons, dayNight, startSeason, startNight, climatePace } = climateOf(r);
     this.fill(this.climate, [getLang(), seasons, dayNight, startSeason, startNight, climatePace, host], () => {
       const seasonLbl = seasons ? CLIMATE_LABELS.startSeason : CLIMATE_LABELS.seasonFixed;
       const timeLbl = dayNight ? CLIMATE_LABELS.startTime : CLIMATE_LABELS.timeFixed;
-      if (!host) {
-        return [
-          h('div', { class: 'ilmasto-kohta' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.seasons), h('p', {}, `${onOffLabel(seasons)} (${seasonName(startSeason)})`)),
-          h('div', { class: 'ilmasto-kohta' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.dayNight), h('p', {}, `${onOffLabel(dayNight)} (${dayPhaseLabel(startNight ? 'night' : 'day')})`)),
-          ...(seasons || dayNight ? [h('div', { class: 'ilmasto-kohta ilmasto-koko' }, h('span', { class: 'otsake' }, CLIMATE_LABELS.cycleLength), h('p', {}, climatePaceLabel(climatePace)))] : []),
-        ];
-      }
       const toggle = (label: string, val: boolean, pick: (v: boolean) => void, onTxt = onOffLabel(true), offTxt = onOffLabel(false)): HTMLElement =>
-        h('div', { class: 'ryhma kytkin', role: 'group', 'aria-label': label },
+        lockable(h('div', { class: 'ryhma kytkin', role: 'group', 'aria-label': label },
           ...[true, false].map((v) => {
             const b = button(v ? onTxt : offTxt, () => { if (v !== val) pick(v); }, { cls: 'valinta' });
             setAttr(b, 'aria-pressed', String(v === val));
             return b;
-          }));
+          })), !host);
       return [
         h('div', { class: 'ilmasto-kohta' },
           h('span', { class: 'otsake' }, CLIMATE_LABELS.seasons),
@@ -307,7 +300,7 @@ class RoomCard {
         ),
         h('div', { class: 'ilmasto-kohta ilmasto-koko' },
           h('span', { class: 'otsake' }, seasonLbl),
-          group(seasonLbl, SEASON_KEYS, SEASON_NAMES, startSeason, (sv) => { this.lobby.setStartSeason(sv); this.onstartseason(sv); }, 'kausivalinta'),
+          group(seasonLbl, SEASON_KEYS, SEASON_NAMES, startSeason, (sv) => { this.lobby.setStartSeason(sv); this.onstartseason(sv); }, 'kausivalinta', !host),
         ),
         h('div', { class: 'ilmasto-kohta' },
           h('span', { class: 'otsake' }, timeLbl),
@@ -316,7 +309,7 @@ class RoomCard {
         ...(seasons || dayNight ? [
           h('div', { class: 'ilmasto-kohta' },
             h('span', { class: 'otsake' }, CLIMATE_LABELS.cycleLength),
-            group(CLIMATE_LABELS.cycleLength, CLIMATE_PACES, CLIMATE_PACE_NAMES, climatePace, (pv) => { this.lobby.setClimatePace(pv); this.onclimatepace(pv); }, 'syklikesto'),
+            group(CLIMATE_LABELS.cycleLength, CLIMATE_PACES, CLIMATE_PACE_NAMES, climatePace, (pv) => { this.lobby.setClimatePace(pv); this.onclimatepace(pv); }, 'syklikesto', !host),
           ),
         ] : []),
       ];

@@ -71,11 +71,13 @@ export function inkBox<T extends HTMLElement>(el: T, seed: number): T {
  * Käsin ympyröity soikio: kynä aloittaa jostain kohtaa, kiertää kerran ympäri ja jatkaa vähän yli,
  * ja säde elää hieman kierroksen aikana. Soikio täyttää annetun alueen; square > 2 tekee siitä
  * kulmikkaamman (superellipsi), jotta leveän kortin kulmatkin jäävät lenkin sisään.
+ * contain pitää koko vedon alueen sisällä: muuten kierroksen loppu voi kiertää hieman sen yli.
  */
-export function inkOvalPath(w: number, h: number, seed: number, square = 2): string {
+export function inkOvalPath(w: number, h: number, seed: number, square = 2, contain = false): string {
   const r = rng(seed);
   const cx = w / 2, cy = h / 2;
-  const rx = w / 2 - 1.5, ry = h / 2 - 1.5;
+  const fit = contain ? 1 / 1.14 : 1; // säteen suurin kasvu: wob ≤ 0.05 ja drift ≤ 0.09
+  const rx = (w / 2 - 1.5) * fit, ry = (h / 2 - 1.5) * fit;
   const start = -Math.PI * (0.55 + r() * 0.5); // vasemmalta ylhäältä, kuten kynällä
   const sweep = Math.PI * 2 + 0.35 + r() * 0.35;
   const wob = 0.025 + r() * 0.025, phase = r() * Math.PI * 2;
@@ -101,7 +103,7 @@ export function inkOvalPath(w: number, h: number, seed: number, square = 2): str
 }
 
 /** Valinnan ympärille piirretty soikio, joka näkyy vain valitulla (aria-pressed=true) napilla. */
-export function inkOval<T extends HTMLElement>(el: T, seed: number, square = 2): T {
+export function inkOval<T extends HTMLElement>(el: T, seed: number, square = 2, contain = false): T {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'musteympyra');
   svg.setAttribute('aria-hidden', 'true');
@@ -114,7 +116,7 @@ export function inkOval<T extends HTMLElement>(el: T, seed: number, square = 2):
     if (w === 0 || h === 0 || drawn === `${w}x${h}`) return;
     drawn = `${w}x${h}`;
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    path.setAttribute('d', inkOvalPath(w, h, seed, square));
+    path.setAttribute('d', inkOvalPath(w, h, seed, square, contain));
   };
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(draw).observe(el);
   return el;
@@ -216,7 +218,7 @@ export function inkRuleSvg(): string {
     '</svg>';
 }
 
-/** Valinnat (valitsinryhmät ja puolikortit): valittu ympyröidään musteella. */
+/** Valinnat (valitsinryhmät ja puolikortit): valittu ympyröidään musteella, ja ryhmän vaihtoehdot saavat yhteisen laatikon. */
 const CHOICE_BUTTON = '.ryhma > button, button.valinta, button.puoli';
 /** Napit, joilla on jo oma pergamentti- tai mustepiirroksensa. */
 const OWN_LOOK = '.mustenappi, .valintamuste, .valikko-nappi, .tausta-nappi';
@@ -228,8 +230,13 @@ function inkMenu(root: HTMLElement): void {
   for (const b of found) {
     if (b.matches(OWN_LOOK)) continue;
     if (b.matches(CHOICE_BUTTON)) {
+      const group = b.parentElement, boxed = !!group?.classList.contains('ryhma');
+      if (group && boxed && !group.classList.contains('valintalaatikko')) {
+        group.classList.add('valintalaatikko');
+        inkBox(group, inkSeed++);
+      }
       b.classList.add('valintamuste');
-      inkOval(b, inkSeed++, b.classList.contains('puoli') ? 5 : 2.6);
+      inkOval(b, inkSeed++, b.classList.contains('puoli') ? 5 : 2.6, boxed); // laatikossa ympyrä ei ylitä laatikon reunaa
     } else {
       b.classList.add('mustenappi');
       inkBox(b, inkSeed++);
