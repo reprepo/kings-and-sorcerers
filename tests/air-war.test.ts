@@ -37,8 +37,8 @@ describe('Air complex ja ilmajoukot', () => {
     expect(TRAINING.airTransport).toMatchObject({ cost: { gold: 180, wood: 120 }, food: 2, seconds: 30 });
     expect(TRAINING.flyingWagon).toMatchObject({ cost: { gold: 500, wood: 350 }, food: 6, faction: 'brute' });
     expect(STATS.fighter).toMatchObject({ hp: 220, speed: 4.0 / TPS });
-    expect(STATS.fighter.weapon).toMatchObject({ dmgMin: 12, dmgMax: 16, range: 4.5, hits: ['air'], building: 0 });
-    expect(STATS.bomber).toMatchObject({ hp: 320, speed: 2.2 / TPS });
+    expect(STATS.fighter.weapon).toMatchObject({ dmgMin: 16, dmgMax: 21, range: 4.5, hits: ['air'], building: 0 });
+    expect(STATS.bomber).toMatchObject({ hp: 240, speed: 2.2 / TPS });
     expect(STATS.bomber.weapon).toMatchObject({ dmgMin: 40, dmgMax: 55, range: 1.5, splash: 1.4, building: 2 });
     expect(STATS.bomber.weapon!.hits).not.toContain('air');
     expect(STATS.airTransport).toMatchObject({ hp: 67, speed: 2.6 / TPS, weapon: null });
@@ -143,7 +143,7 @@ describe('maalikerrokset', () => {
     a.run(ROCKET_UPGRADE.seconds * TPS + 1);
     expect(tower.kind).toBe('rocketTower');
     expect(tower.maxHp).toBe(700);
-    expect(TOWERS.rocketTower).toMatchObject({ dmgMin: 26, dmgMax: 36, range: 9, splash: 1.8, hits: ['air'] });
+    expect(TOWERS.rocketTower).toMatchObject({ dmgMin: 34, dmgMax: 47, range: 9, splash: 1.8, hits: ['air'] });
     expect(canTrain(a.w, 0, tower.id, 'cannonTower', 0)).toBe('notPossible');
 
     const ground = dummy(a, 'swordsman', 45.5, 41.0);
