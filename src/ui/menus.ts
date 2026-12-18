@@ -12,12 +12,16 @@ import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
 import type { ShowcaseInfo, ShowcaseMode } from './showcase';
 
-/** Merta koskevat ohjeet näkyvät vain Saaristossa (map puuttuu = kaikki). */
-const SEA_STEPS = new Set(['Merille', 'Merisota', 'Talven jää', 'Go to sea', 'Naval war', 'Winter ice']);
-export function helpSteps(map?: MapKind): readonly [what: string, how: string][] {
-  return map === 'classic' ? allSteps().filter(([what]) => !SEA_STEPS.has(what)) : allSteps();
+/** Ohjeen rivi: otsikko, teksti ja karttatyyppi, jolla rivi näkyy (puuttuu = molemmilla). */
+type HelpRow = readonly [what: string, how: string, only?: MapKind];
+const forMap = (rows: readonly HelpRow[], map: MapKind): readonly [string, string][] =>
+  rows.filter(([, , only]) => only === undefined || only === map).map(([what, how]) => [what, how]);
+
+/** Pelin ohje karttatyypin mukaan: Classicissa ei puhuta laivoista eikä saarista, Saaristossa on meri- ja ilmasodan osat. */
+export function helpSteps(map: MapKind = 'classic'): readonly [what: string, how: string][] {
+  return forMap(allSteps(), map);
 }
-function allSteps(): readonly [what: string, how: string][] {
+function allSteps(): readonly HelpRow[] {
   return getLang() === 'fi'
     ? [
       ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille.'],
@@ -25,10 +29,12 @@ function allSteps(): readonly [what: string, how: string][] {
       ['Suojaa tukikohta', 'Tornit ampuvat itse. Muurin vedät hiirellä, ja portista pääsevät vain omat.'],
       ['Anna käsky', 'Paina käskyä vasemman alakulman paneelista ja klikkaa sitten karttaa. Shift pohjassa käsky menee jonoon.'],
       ['Oikea klikkaus', 'Nopein tapa käskeä. Joukko liikkuu, hyökkää, hakee tai korjaa sitä, mikä on hiiren kohdalla.'],
+      ['Joet ja sillat', 'Mannerta halkovat joet. Armeija pääsee yli silloista tai talvella jäätynyttä jokea pitkin. Keväällä jää sulaa, ja jäälle jääneet hukkuvat.', 'classic'],
+      ['Saaret', 'Jokainen aloittaa omalta saareltaan, ja meren yli pääsee vain laivalla tai ilmakuljetuksella. Laajenna viemällä työläisiä vapaalle saarelle ja rakentamalla sinne uusi päärakennus kultakaivoksen viereen.', 'archipelago'],
       ['Lennä', 'Ilmakeskus kouluttaa hävittäjiä, pommittajia ja ilmakuljetuksia. Kyytiin: valitse joukot ja klikkaa omaa kuljetusta oikealla. Maihin: Pura (T) ja klikkaa karttaa. Ilotulitustorni ampuu vain lentäviä.'],
-      ['Merille', 'Saaristossa telakka rakennetaan rantaan niin, että yksi sivu on merta vasten. Vain lähetti ja tiedustelija soutavat itse; muut, kuningaskin, tarvitsevat kuljetuslaivan. Laiva lastaa ja purkaa rannassa. Jos kuljetus uppoaa, kaikki kyydissä kuolevat, ja kuninkaan mukana häviät.'],
-      ['Merisota', 'Sotalaivat ampuvat vain laivoja ja soutuveneitä, paitsi taistelulaiva, joka ampuu myös rannalle ja rakennuksiin. Ilmatorjuntalaiva ampuu lentäviä. Lähitaistelijat ja hävittäjät eivät osu laivoihin. Lippulaiva käskee lähellä olevia ja vahvistaa omia laivoja. Tulilaiva (Brute) räjähtää vihollislaivojen keskellä. Sukellusvene (Noble) piirtää merta näkymättömänä ja tuo piirroksen telakalle.'],
-      ['Talven jää', 'Talvella saarten ympärille jäätyy kapea reunus, jolla voi kävellä. Laiva rikkoo jään ja kulkee siinä puolella nopeudella. Railo pysyy auki kevääseen. Laiva kiertää jäällä seisovat joukot, jos voi, mutta railoon jäänyt hukkuu kuten keväällä sulavalla jäällä.'],
+      ['Merille', 'Telakka rakennetaan rantaan. Se saa olla osin vedessä, kunhan vähintään yksi sen ruuduista (esimerkiksi kulma) on maalla, yksi sivu on kokonaan merta vasten ja työläiset pääsevät sen viereen maalta. Laivat lähtevät merenpuoleiselta sivulta. Vain lähetti ja tiedustelija soutavat itse; muut, kuningaskin, tarvitsevat kuljetuslaivan. Laiva lastaa ja purkaa rannassa. Jos kuljetus uppoaa, kaikki kyydissä kuolevat, ja kuninkaan mukana häviät.', 'archipelago'],
+      ['Merisota', 'Sotalaivat ampuvat vain laivoja ja soutuveneitä, paitsi taistelulaiva, joka ampuu myös rannalle ja rakennuksiin. Ilmatorjuntalaiva ampuu lentäviä. Lähitaistelijat ja hävittäjät eivät osu laivoihin. Lippulaiva käskee lähellä olevia ja vahvistaa omia laivoja. Tulilaiva (Brute) räjähtää vihollislaivojen keskellä. Sukellusvene (Noble) piirtää merta näkymättömänä ja tuo piirroksen telakalle.', 'archipelago'],
+      ['Talven jää', 'Talvella saarten ympärille jäätyy kapea reunus, jolla voi kävellä. Laiva rikkoo jään ja kulkee siinä puolella nopeudella. Railo pysyy auki kevääseen. Laiva kiertää jäällä seisovat joukot, jos voi, mutta railoon jäänyt hukkuu kuten keväällä sulavalla jäällä.', 'archipelago'],
       ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai viestinviejän hallintaan ja väärentää sen kartan tai käskyn manalla.'],
       ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
     ]
@@ -38,16 +44,22 @@ function allSteps(): readonly [what: string, how: string][] {
       ['Defend your base', 'Towers shoot automatically. Drag with the mouse to build a wall; only your units can pass through gates.'],
       ['Give orders', 'Click an order in the bottom-left panel, then click the map. Hold Shift to queue orders.'],
       ['Right-click', 'The fastest way to give orders. Units move, attack, gather, or repair whatever is under the cursor.'],
+      ['Rivers and bridges', 'Rivers cut across the continent. Armies cross at bridges, or in winter over the frozen river. In spring the ice melts, and anyone still on it drowns.', 'classic'],
+      ['Islands', 'Everyone starts on their own island, and only ships and air transports cross the sea. To expand, carry workers to a free island and build a new main building next to its gold mine.', 'archipelago'],
       ['Take to the air', 'The air complex trains fighters, bombers and air transports. To board, select units and right-click your transport; to unload, press Unload (T) and click the map. The rocket tower shoots only at flying units.'],
-      ['Go to sea', 'On the Archipelago, build a shipyard on the shore with one side against the sea. Only messengers and scouts row by themselves; everyone else, the king too, needs a transport ship. Ships load and unload at the shore. If a transport sinks, everyone aboard dies, and with the king you lose.'],
-      ['Naval war', 'Warships fire only at ships and rowboats, except the battleship, which also shells the shore and buildings. The anti-air ship shoots flying units. Melee units and fighters cannot hit ships. The flagship commands nearby units and strengthens your ships. The fire ship (Brute) explodes among enemy ships. The submarine (Noble) maps the sea unseen and brings its map back to the shipyard.'],
-      ['Winter ice', 'In winter a narrow rim of ice you can walk on freezes around the islands. Ships break the ice and move through it at half speed. The open lead stays until spring. Ships steer around units standing on the ice when they can, but anyone left in a lead drowns, just like on melting ice in spring.'],
+      ['Go to sea', 'Build a shipyard on the shore. It may stand partly in the water as long as at least one of its tiles (for example a corner) is on land, one whole side faces the sea, and workers can reach it from land. Ships launch from the sea side. Only messengers and scouts row by themselves; everyone else, the king too, needs a transport ship. Ships load and unload at the shore. If a transport sinks, everyone aboard dies, and with the king you lose.', 'archipelago'],
+      ['Naval war', 'Warships fire only at ships and rowboats, except the battleship, which also shells the shore and buildings. The anti-air ship shoots flying units. Melee units and fighters cannot hit ships. The flagship commands nearby units and strengthens your ships. The fire ship (Brute) explodes among enemy ships. The submarine (Noble) maps the sea unseen and brings its map back to the shipyard.', 'archipelago'],
+      ['Winter ice', 'In winter a narrow rim of ice you can walk on freezes around the islands. Ships break the ice and move through it at half speed. The open lead stays until spring. Ships steer around units standing on the ice when they can, but anyone left in a lead drowns, just like on melting ice in spring.', 'archipelago'],
       ['Deceive', 'A sorcerer can mind-control an enemy scout or messenger and use mana to forge its map or order.'],
       ['Move the camera', 'Scroll to zoom. Drag with the middle button or move the mouse to the window edge.'],
     ];
 }
 
-function keys(): readonly [keys: string, what: string][] {
+/** Pikanäppäimet karttatyypin mukaan (laivojen näppäimet vain Saaristossa). */
+export function helpKeys(map: MapKind = 'classic'): readonly [keys: string, what: string][] {
+  return forMap(keys(), map);
+}
+function keys(): readonly HelpRow[] {
   return getLang() === 'fi'
     ? [
       ['M, A, F, O', 'liiku, hyökkää alueelle, taistele, seuraa'],
@@ -61,9 +73,10 @@ function keys(): readonly [keys: string, what: string][] {
       ['Shift + R', 'toista: käskyjono tai koulutusjono kiertää loputtomasti'],
       ['I, V, Y, E', 'Mielenhallinta, näkymättömyys, parannus ja tulipallo'],
       ['B, G, R', 'M.O.L.E kaivaudu; hallittu yksikkö: väärennä, vapauta'],
-      ['T', 'kuljetus: pura kyydissä olevat (oikea klikkaus omaan kuljetukseen: nouse kyytiin; laiva rannassa)'],
-      ['T, H, A, B, F, I, S', 'telakka: kuljetus-, hävittäjä-, ilmatorjunta-, taistelu- ja lippulaiva, tulilaiva (Brute), sukellusvene (Noble)'],
-      ['H (laivat)', 'palaa telakalle, kun valmis; sukellusvene tuo piirroksensa'],
+      ['T', 'ilmakuljetus: pura kyydissä olevat (oikea klikkaus omaan ilmakuljetukseen: nouse kyytiin)', 'classic'],
+      ['T', 'kuljetus: pura kyydissä olevat (oikea klikkaus omaan kuljetukseen: nouse kyytiin; laiva rannassa)', 'archipelago'],
+      ['T, H, A, B, F, I, S', 'telakka: kuljetus-, hävittäjä-, ilmatorjunta-, taistelu- ja lippulaiva, tulilaiva (Brute), sukellusvene (Noble)', 'archipelago'],
+      ['H (laivat)', 'palaa telakalle, kun valmis; sukellusvene tuo piirroksensa', 'archipelago'],
       ['F1–F5', 'kuningas, komentajat, kaikki sotilaat, vapaa työläinen, vapaa tiedustelija'],
       ['Ctrl + 1–9', 'tallenna valinta ryhmään (korvaa vanhan)'],
       ['Shift + 1–9', 'lisää valinta ryhmään'],
@@ -88,9 +101,10 @@ function keys(): readonly [keys: string, what: string][] {
       ['Shift + R', 'repeat: order queue or training queue loops forever'],
       ['I, V, Y, E', 'Mind control, invisibility, heal, and fireball'],
       ['B, G, R', 'M.O.L.E burrow; controlled unit: forge, release'],
-      ['T', 'transport: unload passengers (right-click your transport to board; ships at the shore)'],
-      ['T, H, A, B, F, I, S', 'shipyard: transport, fighter, anti-air, battle and flag ship, fire ship (Brute), submarine (Noble)'],
-      ['H (ships)', 'return to shipyard when done; a submarine brings back its map'],
+      ['T', 'air transport: unload passengers (right-click your air transport to board)', 'classic'],
+      ['T', 'transport: unload passengers (right-click your transport to board; ships at the shore)', 'archipelago'],
+      ['T, H, A, B, F, I, S', 'shipyard: transport, fighter, anti-air, battle and flag ship, fire ship (Brute), submarine (Noble)', 'archipelago'],
+      ['H (ships)', 'return to shipyard when done; a submarine brings back its map', 'archipelago'],
       ['F1–F5', 'king, commanders, all soldiers, idle worker, idle scout'],
       ['Ctrl + 1–9', 'save selection to group (overwrites)'],
       ['Shift + 1–9', 'add selection to group'],
@@ -105,14 +119,54 @@ function keys(): readonly [keys: string, what: string][] {
     ];
 }
 
-const list = (cls: string, rows: readonly [string, string][]): HTMLElement =>
+const list = (cls: string, rows: readonly (readonly [string, string])[]): HTMLElement =>
   h('dl', { class: cls }, ...rows.flatMap(([k, w]) => [h('dt', {}, k), h('dd', {}, w)]));
 
-export function helpSection(map?: MapKind): HTMLElement {
-  return h('section', {}, h('h2', {}, tr('How to play', 'Näin pelaat')), list('vaiheet', helpSteps(map)));
+const mapKindName = (map: MapKind): string => MAP_KIND_CHOICES.find((c) => c.value === map)?.label ?? map;
+
+/** Ottelun aikainen ohje: vain sen karttatyypin ohjeet, jolla pelataan. */
+export function helpSection(map: MapKind = 'classic'): HTMLElement {
+  return h('section', { class: 'ohje', 'data-map': map },
+    h('h2', {}, tr('How to play', 'Näin pelaat')),
+    h('p', { class: 'selitys ohje-kartta' }, `${MAP_KIND_TEXTS.map}: ${mapKindName(map)}`),
+    list('vaiheet', helpSteps(map)),
+    shortcuts(map));
 }
-export function shortcuts(): HTMLElement {
-  return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', keys()));
+export function shortcuts(map: MapKind = 'classic'): HTMLElement {
+  return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', helpKeys(map)));
+}
+
+/** Alkuvalikon ohjeen karttatyyppi tämän istunnon ajan: viimeksi ohjeesta tai ottelun asetuksista valittu. */
+let helpChoice: MapKind | null = null;
+export const helpMapChoice = (fallback: MapKind): MapKind => helpChoice ?? fallback;
+export const rememberHelpMap = (map: MapKind | null): void => { helpChoice = map; };
+
+/** Alkuvalikon ohje: Classic / Saaristo -valitsin ja valitun karttatyypin ohjeet. */
+export class HelpBrowser {
+  readonly el: HTMLElement;
+  private body = h('div', { class: 'ohje-runko' });
+  private picker = new Map<MapKind, HTMLButtonElement>();
+  private map: MapKind;
+  constructor(fallback: MapKind) {
+    this.map = helpMapChoice(fallback);
+    const group = h('div', { class: 'ryhma karttatyyppi ohje-valinta', role: 'group', 'aria-label': tr('Instructions for map', 'Ohjeet kartalle') });
+    for (const m of MAP_KIND_CHOICES) {
+      const b = button(m.label, () => this.set(m.value, true), { cls: 'valinta' });
+      this.picker.set(m.value, b);
+      group.append(b);
+    }
+    this.el = h('div', { class: 'ohje-selain' }, group, this.body);
+    this.set(this.map, false);
+  }
+  get current(): MapKind { return this.map; }
+  /** remember = käyttäjä valitsi itse: valinta muistetaan istunnon ajan. */
+  set(map: MapKind, remember: boolean): void {
+    this.map = map;
+    if (remember) rememberHelpMap(map);
+    for (const [k, b] of this.picker) setAttr(b, 'aria-pressed', String(k === map));
+    this.body.replaceChildren(list('vaiheet', helpSteps(map)), shortcuts(map));
+    this.body.setAttribute('data-map', map);
+  }
 }
 
 const factionCards = (): Record<Faction, { army: string; kinds: readonly UnitKind[] }> => ({
@@ -322,6 +376,7 @@ export class StartMenu {
   private tutorialBtn!: HTMLButtonElement;
   private start!: HTMLButtonElement;
   private helpCloseBtn!: HTMLButtonElement;
+  private help!: HelpBrowser;
   private tutorialCloseBtn!: HTMLButtonElement;
   private tutorialChoices: HTMLButtonElement[] = [];
   private settingsCloseBtn!: HTMLButtonElement;
@@ -427,6 +482,8 @@ export class StartMenu {
       if (mapKind === this.settings.mapKind) return;
       const fix = withMapKind(this.settings, mapKind);
       this.settings = fix.settings;
+      rememberHelpMap(null); // ohje seuraa taas ottelun asetusta
+      this.help?.set(mapKind, false);
       this.syncMapKind();
       setText(this.mapKindNote, [fix.sizeChanged ? MAP_KIND_TEXTS.sizeChanged : '', fix.opponentChanged ? MAP_KIND_TEXTS.opponentChanged : ''].filter(Boolean).join(' '));
       cb.onchange(this.settings);
@@ -619,7 +676,8 @@ export class StartMenu {
       playForm,
     );
 
-    // 2) Näin pelaat -modaali
+    // 2) Näin pelaat -modaali: Classic / Saaristo -valitsin, oletuksena ottelun asetusten karttatyyppi
+    this.help = new HelpBrowser(this.help?.current ?? settings.mapKind);
     this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'modaali-sulje' });
     const helpModal = h('div', {
       class: 'pergamentti kortti modaali-kortti modaali-ohje',
@@ -631,8 +689,7 @@ export class StartMenu {
       ),
       h('div', { class: 'modaali-sisalto' },
         h('p', { class: 'johdanto' }, introText()),
-        list('vaiheet', helpSteps()),
-        shortcuts(),
+        this.help.el,
       ),
     );
 

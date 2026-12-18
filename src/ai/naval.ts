@@ -222,26 +222,33 @@ export function navalWants(m: Mind, count: (k: BuildingKind) => number): Buildin
   return ['shipyard'];
 }
 
-/** Telakan paikka kotisaaren rannalla: lähellä kotia, yksi sivu kokonaan merta vasten. */
+/** Telakan paikka kotisaaren rannalla: lähellä kotia, yksi sivu kokonaan merta vasten. Telakka saa ulottua veteen
+ *  (sim/yard.ts), ja tekoäly suosii sellaista paikkaa: mitä vähemmän maaruutuja telakka vie, sitä enemmän tilaa jää muille. */
 export function shipyardSpot(m: Mind, failed: Map<string, number>): Vec | null {
   if (!m.isles) return null;
   const home = homeIsle(m), N = m.mapSize, r = 24, found: { x: number; y: number; c: number }[] = [];
   for (let y = Math.max(1, Math.floor(m.home.y - r)); y <= Math.min(N - 4, m.home.y + r); y++) {
     for (let x = Math.max(1, Math.floor(m.home.x - r)); x <= Math.min(N - 4, m.home.x + r); x++) {
       if (failed.has(`${x}/${y}`) || !dockSide(m.land, x, y, N)) continue;
-      let ok = true;
-      for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) if (m.land[(y + dy) * N + x + dx] !== T.GRASS) ok = false;
+      let land = 0, ok = true, isle = 0;
+      for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3 && ok; dx++) {
+        const t = m.land[(y + dy) * N + x + dx];
+        if (t === T.GRASS) { land++; isle ||= isleAt(m.isles, { x: x + dx + 0.5, y: y + dy + 0.5 }); }
+        else if (t !== T.WATER && t !== T.ICE) ok = false;
+      }
       const c = { x: x + 1.5, y: y + 1.5 };
-      if (!ok || isleAt(m.isles, c) !== home) continue;
+      if (!ok || land === 0 || isle !== home) continue;
       // Ei kaivoksen viereen: työläisten tie pysyy auki.
       if (m.mine && gap(c, m.mine) < 5) continue;
-      found.push({ x, y, c: gap(c, m.home) + (m.shore ? gap(c, m.shore) * 0.1 : 0) });
+      found.push({ x, y, c: gap(c, m.home) + (m.shore ? gap(c, m.shore) * 0.1 : 0) + land * YARD_LAND });
     }
   }
   found.sort((a, b) => a.c - b.c || a.y - b.y || a.x - b.x);
   for (const s of found) if (m.game.canPlace('shipyard', { x: s.x, y: s.y }) === 'ok') return { x: s.x, y: s.y };
   return null;
 }
+/** Telakan jokainen maaruutu tuntuu näin monta ruutua kauemmalta: vesirantaan ulottuva telakka säästää maata. */
+const YARD_LAND = 0.6;
 /** Onko 3×3-alueen jokin sivu kokonaan vettä tai jäätä (telakan merisivu). */
 function dockSide(land: Uint8Array, x: number, y: number, N: number): boolean {
   const wet = (tx: number, ty: number): boolean => tx >= 0 && ty >= 0 && tx < N && ty < N && (land[ty * N + tx] === T.WATER || land[ty * N + tx] === T.ICE);

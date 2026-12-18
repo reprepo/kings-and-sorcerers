@@ -3,9 +3,9 @@ import { BUILDINGS, buildingAllowed, UNIT_LIMITS, TOWER_UPGRADES, isTowerUpgrade
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
-import { isSea, seaSideOf } from './regions';
-import { T, TPS, idx, inMap, mapSizeOf, type BuildingKind, type MapKind, type SeaSide, type Faction, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
+import { T, TPS, inMap, mapSizeOf, type BuildingKind, type MapKind, type Faction, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
 import { isTrainable, layerOf } from './units';
+import { checkYard } from './yard';
 import { maxHpOf, refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
 
 const START_HP = 0.1;       // työmaan kestopisteet alussa, osuus täysistä
@@ -15,66 +15,59 @@ const QUOTA_MAX = 99;      // kiintiötavoitteen yläraja yksikkölajia kohden
 
 
 /** Sopiiko rakennus paikkaan annetun kartan mukaan. Tunnettu este voittaa tuntemattoman. */
-/** mapKind annettuna myös karttatyyppi tarkistetaan (telakka vain Saaristossa). */
+/** mapKind annettuna myös karttatyyppi tarkistetaan (telakka vain Saaristossa). Telakan sääntö on tiedostossa yard.ts. */
 export function canPlaceOn(map: Uint8Array, kind: BuildingKind, at: Vec, mapKind?: MapKind): PlaceResult {
   const size = BUILDINGS[kind].size, N = mapSizeOf(map);
   if (mapKind !== undefined && !buildingAllowed(kind, mapKind)) return 'blocked';
   if (!Number.isInteger(at.x) || !Number.isInteger(at.y) || !inMap(at.x, at.y, N) || !inMap(at.x + size - 1, at.y + size - 1, N)) return 'blocked';
+  if (kind === 'shipyard') return checkYard((i) => map[i], N, at.x, at.y, size).result;
   let unknown = false;
   for (const t of tilesOf({ x: at.x, y: at.y, size }, N)) {
     if (map[t] === T.UNKNOWN) unknown = true;
     else if (map[t] !== T.GRASS) return 'blocked';
   }
-  if (kind === 'shipyard') {
-    const dock = dockOn(map, at.x, at.y, size);
-    if (dock === 'blocked') return 'blocked';
-    if (dock === 'unknown') unknown = true;
-  }
   return unknown ? 'unknown' : 'ok';
 }
 
-/** Telakan merenpuoleinen sivu: kaikki sivun ulkopuolen ruudut vettä tai jäätä. 'unknown', jos sivu voi olla merta (osa tuntematonta). */
-function dockOn(map: Uint8Array, x: number, y: number, size: number): SeaSide | 'unknown' | 'blocked' {
-  const side = seaSideOf(map, x, y, size);
-  if (side) return side;
-  const N = mapSizeOf(map);
-  const maybe = (x0: number, y0: number, dx: number, dy: number): boolean => {
-    for (let k = 0; k < size; k++) {
-      const tx = x0 + dx * k, ty = y0 + dy * k;
-      if (!inMap(tx, ty, N)) return false;
-      const c = map[idx(tx, ty, N)];
-      if (c !== T.UNKNOWN && !isSea(c)) return false;
-    }
-    return true;
-  };
-  return maybe(x, y - 1, 1, 0) || maybe(x + size, y, 0, 1) || maybe(x, y + size, 1, 0) || maybe(x - 1, y, 0, 1) ? 'unknown' : 'blocked';
+/** Maasto rakennuksen alla, kun rakennus poistuu: telakan vesiruudut palaavat vedeksi, muut ruohoksi.
+ *  Maan ja veden raja ottelun alusta on tallessa (w.regions), joten erillistä muistia ei tarvita. */
+export function clearSite(w: World, b: Building): void {
+  const tiles = tilesOf(b, w.mapSize), wet = tiles.filter((t) => w.regions.sea[t] !== 0);
+  for (const t of tiles) w.occupied[t] = 0;
+  if (wet.length === 0) { changeTerrain(w, tiles, T.GRASS, b.owner); return; }
+  changeTerrain(w, tiles.filter((t) => w.regions.sea[t] === 0), T.GRASS, b.owner);
+  changeTerrain(w, wet, T.WATER, b.owner);
 }
 
 /** Aloittaa työmaan. Paikan pitää olla tyhjä; hinnan maksaa kutsuja. */
 export function addBuilding(w: World, owner: PlayerId, kind: BuildingKind, x: number, y: number): Building {
   const info = BUILDINGS[kind], p = w.players[owner];
-  const dock = kind === 'shipyard' ? seaSideOf(w.ground[0], x, y, info.size) : null;
+  const yard = kind === 'shipyard' ? checkYard((i) => w.ground[0][i], w.mapSize, x, y, info.size) : null;
+  const dock = yard?.dock ?? null, wet = yard?.wet ?? 0;
   const b: Building = {
     id: p.ids.next++, owner, team: p.team, kind, x, y, size: info.size, hp: info.hp * START_HP, maxHp: info.hp, progress: 0, done: false, builders: 0, owed: { gold: 0, wood: 0 }, queue: [],
-    cool: 0, target: 0, attacker: 0, attackedAt: -1e9, ...(dock ? { dock } : {}),
+    cool: 0, target: 0, attacker: 0, attackedAt: -1e9, ...(dock ? { dock } : {}), ...(wet ? { wet } : {}),
   };
   w.buildings.push(b);
   const tiles = tilesOf(b, w.mapSize);
   for (const t of tiles) w.occupied[t] = b.id;
   changeTerrain(w, tiles, T.BUILDING, owner);
   for (const u of w.units) if (layerOf(u) === 'ground' && inRect(u, b)) shove(w, u);
+  // Veteen ulottuvan telakan alta laivat, soutajat ja sukellusveneet siirtyvät viereiseen veteen.
+  if (wet) for (const u of w.units) if ((layerOf(u) === 'sea' || layerOf(u) === 'deep') && inRect(u, b)) shove(w, u, 'sail');
   return b;
 }
 
-/** Siirtää rakennuksen alle jääneen viereen. */
-function shove(w: World, u: Unit): void {
+/** Siirtää rakennuksen alle jääneen viereen (laivan viereiseen veteen). */
+function shove(w: World, u: Unit, way: 'walk' | 'sail' = 'walk'): void {
   let best = u as Vec, bestD = Infinity;
   const map = w.ground[u.team];
-  for (const s of slotsAround(map, u, 12)) {
+  for (const s of slotsAround(map, u, 12, undefined, false, way)) {
     const d = (s.x - u.x) * (s.x - u.x) + (s.y - u.y) * (s.y - u.y);
-    if (d < bestD && openTo('walk', map[tileOf(s, w.mapSize)])) { best = s; bestD = d; }
+    if (d < bestD && openTo(way, map[tileOf(s, w.mapSize)])) { best = s; bestD = d; }
   }
   u.x = best.x; u.y = best.y;
+  if (way === 'sail') { u.px = u.x; u.py = u.y; }
   if (!u.active) u.post = vec(u);
 }
 
@@ -115,9 +108,7 @@ export function cancelBuild(w: World, owner: PlayerId, buildingId: number): bool
   p.gold += Math.round(cost.gold * left);
   p.wood += Math.round(cost.wood * left);
   for (const q of b.queue) refund(w, b.owner, q);
-  const tiles = tilesOf(b, w.mapSize);
-  for (const t of tiles) w.occupied[t] = 0;
-  changeTerrain(w, tiles, T.GRASS, b.owner);
+  clearSite(w, b);
   for (const u of w.units) {
     if (u.dead || u.owner !== owner) continue;
     const match = u.build && u.build.unitId === undefined && (u.build.id === b.id || (u.build.id === 0 && u.build.kind === b.kind && u.build.x === b.x && u.build.y === b.y));
@@ -217,9 +208,7 @@ export function removeDestroyed(w: World): void {
   w.buildings = w.buildings.filter((b) => b.hp > 0);
   for (const b of gone) {
     if (!b.done) for (const q of b.queue) refund(w, b.owner, q);
-    const tiles = tilesOf(b, w.mapSize);
-    for (const t of tiles) w.occupied[t] = 0;
-    changeTerrain(w, tiles, T.GRASS, b.owner);
+    clearSite(w, b);
     w.news.push({ kind: 'destroyed', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
   }
 }

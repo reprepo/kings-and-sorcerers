@@ -786,6 +786,8 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 }
 .modaali-pelaa { max-width: 860px; }
 .modaali-ohje { max-width: 720px; }
+.ohje-valinta { margin: 4px 0 6px; }
+.ohje-kartta { margin: 0; }
 .modaali-asetukset { max-width: 500px; }
 @keyframes modaali-tausta {
   from { opacity: 0; }

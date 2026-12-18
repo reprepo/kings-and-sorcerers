@@ -141,8 +141,12 @@ describe('telakan sijoitus', () => {
     expect(shipyardFail(viewOf(terrain()), { x: 10, y: 5 })).toMatch(/whole side \(3 tiles\) against the sea/);
     expect(shipyardFail(viewOf(terrain()), { x: 17, y: 5 })).toBeNull();
     expect(shipyardFail(viewOf(terrain((m) => { m[6 * N + 20] = T.UNKNOWN; })), { x: 17, y: 5 })).toMatch(/not on your map/);
-    // Ala ei ole ruohoa: yleinen syy riittää
-    expect(shipyardFail(viewOf(terrain((m) => { m[5 * N + 17] = T.FOREST; })), { x: 17, y: 5 })).toBeNull();
+    // Ala ei ole ruohoa eikä merta
+    expect(shipyardFail(viewOf(terrain((m) => { m[5 * N + 17] = T.FOREST; })), { x: 17, y: 5 })).toMatch(/clear grass or open sea/);
+    // Veteen ulottuva telakka käy, kokonaan vedessä oleva ei, eikä luoto, jolle rakentaja ei pääse maalta
+    expect(shipyardFail(viewOf(terrain()), { x: 19, y: 5 })).toBeNull();
+    expect(shipyardFail(viewOf(terrain()), { x: 20, y: 5 })).toMatch(/at least one tile/i);
+    expect(shipyardFail(viewOf(terrain((m) => { m[20 * N + 26] = T.GRASS; })), { x: 26, y: 20 })).toMatch(/from land/);
     expect(dockHint(viewOf(terrain()), { x: 17, y: 5 })).toBe('Ships launch to the east');
     expect(dockHint(viewOf(terrain()), { x: 10, y: 5 })).toBeNull();
     setLang('fi');

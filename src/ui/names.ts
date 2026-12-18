@@ -141,7 +141,7 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   archerTower: 'Automatically shoots 7 tiles away, at ground and flying units. Upgrade it into either a cannon tower (castle and blacksmith) or a rocket tower (fortress), not both.',
   cannonTower: 'Fires 7 tiles away, including underground targets. Explodes in a 2-tile radius (hits allies too), but cannot hit flying units. The ball explodes on the first enemy in its way, and a distant wall of yours can stop it.',
   rocketTower: 'Fireworks tower: fires rockets 9 tiles away that burst in a 1.8-tile radius. Hits only flying units (aircraft and flying wagons), never ground units or buildings.',
-  shipyard: 'Builds ships. Archipelago only: build it on land with one full side against the sea. Ships leave from that side.',
+  shipyard: 'Builds ships. Archipelago only: build it on the shore with one full side against the sea. It may stand partly in the water if at least one tile (for example a corner) is on land and workers can reach it from land. Ships leave from the sea side.',
   wall: 'Blocks everyone. Drag with the mouse to build a long wall.',
   gate: 'Only your own units can pass through. Leave a 1-tile gap in the wall for it.',
 };
@@ -162,7 +162,7 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   archerTower: 'Ampuu itse 7 ruudun päähän sekä maajoukkoja että lentäviä. Siitä voi tehdä joko tykkitornin (linna ja sepän paja) tai ilotulitustornin (linnoitus), ei molempia.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Räjähtää 2 ruudun säteellä (osuu myös omiin), mutta ei lentäviin. Kuula räjähtää ensimmäiseen viholliseen, ja kaukana oleva oma muuri voi pysäyttää sen.',
   rocketTower: 'Ampuu ilotulitteita 9 ruudun päähän, ja ne räjähtävät 1,8 ruudun säteellä. Osuu vain lentäviin (ilmajoukkoihin ja lentäviin vaunuihin), ei koskaan maajoukkoihin eikä rakennuksiin.',
-  shipyard: 'Rakentaa laivoja. Vain Saaristossa: rakenna maalle niin, että yksi sivu on kokonaan merta vasten. Laivat lähtevät siltä sivulta.',
+  shipyard: 'Rakentaa laivoja. Vain Saaristossa: rakenna rantaan niin, että yksi sivu on kokonaan merta vasten. Telakka saa olla osin vedessä, kunhan vähintään yksi ruutu (esimerkiksi kulma) on maalla ja työläiset pääsevät sen viereen maalta. Laivat lähtevät merenpuoleiselta sivulta.',
   wall: 'Estää kaikkien kulun. Vedä hiirellä, niin muurista tulee pitkä.',
   gate: 'Vain omat joukkosi pääsevät läpi. Jätä sille muuriin yhden ruudun aukko.',
 };

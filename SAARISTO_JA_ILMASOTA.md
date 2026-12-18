@@ -95,7 +95,16 @@ Eteneminen ottelussa:
 
 ## 6. Shipyard ja laivat
 
-**Shipyard (Telakka):** 3×3, 200 kultaa ja 250 puuta, 55 s, 900 hp. Vaatii fortressin. Se rakennetaan maalle niin, että yksi sivu on kokonaan merta vasten, ja laivat lähtevät siltä sivulta.
+**Shipyard (Telakka):** 3×3, 200 kultaa ja 250 puuta, 55 s, 900 hp. Vaatii fortressin. Se rakennetaan rantaan niin, että yksi sivu on kokonaan merta vasten, ja laivat lähtevät siltä sivulta.
+
+Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
+
+* Jokainen ruutu on ruohoa tai merta (vettä tai jäätä), ja **vähintään yksi ruutu on maata**, esimerkiksi rantaan osuva kulma.
+* Jokin sivu on kokonaan merta vasten (järjestys pohjoinen, itä, etelä, länsi kuten ennen). Laivat lähtevät siltä sivulta.
+* Jos telakka on osin vedessä, jonkin sen vierusruuduista pitää olla kuljettavaa maata: **työläiset rakentavat maalta**, eivätkä tarvitse venettä.
+* Vesiruudut ovat rakennuksen ruutuja kuten muutkin: laivat ja maajoukot kiertävät ne. Rakennuksen kadotessa ne palaavat vedeksi (maan ja veden raja on tallessa `World.regions`-tiedossa). Telakan alla odottanut laiva siirtyy viereiseen veteen.
+* Näkymä kertoo vesiruudut (`wet`, bitti `dy * 3 + dx`), ja piirto näyttää niiden kohdalla vettä ja lankkulaiturin paaluineen.
+* Tekoäly suosii paikkaa, jossa telakka vie vähän maata (jokainen maaruutu tuntuu 0,6 ruutua kauemmalta).
 
 | Laiva | Kulta / puu | Ruoka | Aika | Hp | Panssari | Nopeus | Kantama | Vahinko |
 |---|---|---|---|---|---|---|---|---|

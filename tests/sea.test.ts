@@ -10,6 +10,7 @@ import { BUILDINGS, FACTIONS, ROW_SPEED, TRAINING, TRANSPORT_SLOTS, buildingAllo
 import type { Forgery } from '../src/sim/deceit';
 import { findPath, searchCost, slotsAround } from '../src/sim/path';
 import { isSea, sameIsland } from '../src/sim/regions';
+import { checkYard } from '../src/sim/yard';
 import { createScenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { capturable, freeSlots } from '../src/sim/transport';
@@ -57,12 +58,14 @@ describe('telakka', () => {
     expect(missingFor(a.w, 0, 'shipyard')).toBeNull();
   });
 
-  it('rakennetaan maalle niin, että yksi sivu on kokonaan merta vasten; Classic hylkää telakan', () => {
+  it('rakennetaan rantaan niin, että yksi sivu on kokonaan merta vasten; Classic hylkää telakan', () => {
     const a = isles();
     expect(canPlace(a.b, 'shipyard', { x: 42, y: 30 })).toBe('ok');   // itäsivu x = 45 on merta
     expect(canPlace(a.b, 'shipyard', { x: 57, y: 30 })).toBe('ok');   // länsisivu x = 56 on merta
     expect(canPlace(a.b, 'shipyard', { x: 40, y: 30 })).toBe('blocked'); // ei rannassa
-    expect(canPlace(a.b, 'shipyard', { x: 43, y: 30 })).toBe('blocked'); // osa vedessä
+    expect(canPlace(a.b, 'shipyard', { x: 43, y: 30 })).toBe('ok');   // osa vedessä: telakka saa ulottua veteen
+    expect(canPlace(a.b, 'shipyard', { x: 44, y: 30 })).toBe('ok');   // vain yksi sarake maalla
+    expect(canPlace(a.b, 'shipyard', { x: 45, y: 30 })).toBe('blocked'); // kokonaan vedessä
     expect(canPlace(a.b, 'shipyard', { x: 72, y: 53 })).toBe('ok');   // järven rantaan (oma merialueensa)
     const blank = isles({}, 'blank');
     expect(canPlace(blank.b, 'shipyard', { x: 42, y: 30 })).toBe('unknown');
@@ -94,6 +97,72 @@ describe('telakka', () => {
     expect(Math.abs(ship.y - 31.5)).toBeLessThan(3);
     a.until(() => gap(ship, { x: 52.5, y: 20.5 }) < 1.5, 20 * TPS);
     expect(isSea(tileAt(a, ship))).toBe(true);
+  });
+});
+
+/** Salmen lisäksi lahti x = 43..44, y >= 31: telakka (44, 30) on maalla vain yhdellä ruudulla (44, 30). Salmessa luoto (50, 50). */
+function bay(t: Uint8Array): void {
+  sea(t);
+  for (let y = 31; y < 60; y++) for (let x = 43; x <= 44; x++) t[idx(x, y)] = T.WATER;
+  t[idx(50, 50)] = T.GRASS;
+}
+const bayIsles = (opts: Parameters<typeof arena>[3] = {}): Arena => arena('true', bay, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false, ...opts });
+const yardTiles = (x: number, y: number): number[] => [0, 1, 2].flatMap((dy) => [0, 1, 2].map((dx) => idx(x + dx, y + dy)));
+
+describe('telakka veteen', () => {
+  it('yksi maaruutu riittää; ilman maata, merenpuoleista sivua tai maalta pääsyä ei käy', () => {
+    const a = bayIsles(), map = a.w.ground[0], known = (i: number): number => map[i]!;
+    expect(canPlace(a.b, 'shipyard', { x: 44, y: 30 })).toBe('ok');
+    expect(checkYard(known, 96, 44, 30)).toMatchObject({ result: 'ok', dock: 'e' });
+    expect(yardTiles(44, 30).filter((t) => map[t] === T.GRASS)).toEqual([idx(44, 30)]);
+    expect(canPlace(a.b, 'shipyard', { x: 43, y: 32 })).toBe('blocked');            // ei yhtään maaruutua
+    expect(checkYard(known, 96, 43, 32).why).toBe('noLand');
+    expect(canPlace(a.b, 'shipyard', { x: 40, y: 20 })).toBe('blocked');            // ei merta
+    expect(checkYard(known, 96, 40, 20).why).toBe('noSea');
+    expect(canPlace(a.b, 'shipyard', { x: 50, y: 50 })).toBe('blocked');            // luodolle rakentaja ei pääse maalta
+    expect(checkYard(known, 96, 50, 50).why).toBe('noShore');
+    // Vesiruudut bitteinä: telakan (44, 30) ruuduista vain vasen yläkulma on maata.
+    expect(checkYard(known, 96, 44, 30).wet).toBe(0b111111110);
+  });
+
+  it('työläinen rakentaa telakan maalta, vesiruudut estävät laivat ja maajoukot, ja purettaessa vesi palaa', () => {
+    const a = bayIsles();
+    rich(a);
+    kingAt(a, 38.5, 26.5);
+    a.raise('fortress', 26, 14);
+    a.raise('farm', 30, 24);
+    const parked = a.put(0, 'transportShip', 45.5, 31.5); // telakan alla odottava laiva siirtyy pois
+    const wk = a.put(0, 'worker', 40.5, 28.5);
+    a.command({ unitIds: [wk.id], kind: 'build', building: 'shipyard', points: [{ x: 44, y: 30 }] });
+    const yard = (): Building | undefined => a.w.buildings.find((b) => b.kind === 'shipyard');
+    a.until(() => yard()?.done === true, 120 * TPS);
+    const y = yard()!;
+    expect(y.dock).toBe('e');
+    expect(y.wet).toBe(0b111111110);
+    expect(a.view().buildings.find((b) => b.id === y.id)!.wet).toBe(y.wet);
+    expect(a.w.units.find((u) => u.id === wk.id)!.x).toBeLessThan(44.2);   // rakentaja seisoi maalla
+    expect(isSea(tileAt(a, parked))).toBe(true);
+    expect(parked.x >= 44 && parked.x < 47 && parked.y >= 30 && parked.y < 33).toBe(false);
+    for (const t of yardTiles(44, 30)) expect(a.w.ground[0][t]).toBe(T.BUILDING);
+    // Laiva ei purjehdi telakan läpi eikä maajoukko kävele sen yli.
+    const sail = findPath(a.w.ground[0], { x: 44.5, y: 35.5 }, { x: 45.5, y: 31.5 }, 'sail');
+    expect(sail.includes(idx(45, 31))).toBe(false);
+    expect(findPath(a.w.ground[0], { x: 42.5, y: 30.5 }, { x: 45.5, y: 30.5 }).includes(idx(45, 30))).toBe(false);
+    // Laiva syntyy merelle ja pääsee salmeen.
+    expect(setRally(a.w, 0, y.id, { kind: 'move', at: { x: 52.5, y: 20.5 } })).toBe(true);
+    expect(buy(a, y, 'transportShip')).toBe('ok');
+    a.until(() => a.w.units.filter((u) => u.kind === 'transportShip').length === 2, 30 * TPS);
+    const ship = a.w.units.filter((u) => u.kind === 'transportShip').find((u) => u.id !== parked.id)!;
+    expect(isSea(tileAt(a, ship))).toBe(true);
+    expect(ship.x).toBeGreaterThan(47);
+    a.until(() => gap(ship, { x: 52.5, y: 20.5 }) < 1.5, 20 * TPS);
+    expect(isSea(tileAt(a, ship))).toBe(true);
+    // Tuhottu telakka: vesiruudut palaavat vedeksi ja maaruutu ruohoksi.
+    y.hp = 0;
+    a.run(2);
+    expect(a.w.buildings.some((b) => b.id === y.id)).toBe(false);
+    expect(a.w.ground[0][idx(44, 30)]).toBe(T.GRASS);
+    for (const t of yardTiles(44, 30).slice(1)) expect(a.w.ground[0][t]).toBe(T.WATER);
   });
 });
 

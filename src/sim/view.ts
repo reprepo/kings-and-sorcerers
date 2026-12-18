@@ -86,6 +86,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.quota) bv.quota = { ...o.quota };
     if (o.rally) bv.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
     if (o.dock) bv.dock = o.dock;
+    if (o.wet) bv.wet = o.wet;
     buildings[i] = bv;
   }
   const lights = new Array<{ x: number; y: number; px: number; py: number; r: number }>(b.lights.length);
@@ -245,7 +246,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
       }
     } else {
       enemyBuildings.push({
-        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}),
+        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
       });
     }
   }
@@ -326,7 +327,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     const owner = w.players[o.owner];
     enemyBuildings.push({
       id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
-      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}),
+      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
     });
   }
   const enemies: EnemyView[] = [];

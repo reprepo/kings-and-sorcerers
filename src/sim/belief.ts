@@ -884,6 +884,7 @@ export function buildingView(o: Building): BuildingView {
   }
   if (o.rally) v.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
   if (o.dock) v.dock = o.dock;
+  if (o.wet) v.wet = o.wet;
   return v;
 }
 
@@ -1063,7 +1064,7 @@ function seeEnemies(w: World, b: Belief): void {
     b.enemyBuildings.push({
       id, kind, x, y, size, hp, maxHp, progress,
       ...(w.ffa ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}),
-      ...(o.dock ? { dock: o.dock } : {}),
+      ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
     });
   }
   seeTrails(w, b);
@@ -1126,7 +1127,7 @@ function seeAllies(w: World, b: Belief): void {
     if (o.owner === b.me || o.team !== team) continue;
     if (!b.allyLinked && (outside(o.x, o.y, o.size) || !b.lights.some((l) => rectDist(l, o) <= l.r))) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
-    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(o.dock ? { dock: o.dock } : {}) });
+    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}) });
   }
 }
 

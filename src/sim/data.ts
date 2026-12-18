@@ -28,7 +28,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   rocketTower: { size: 2, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 700, food: 0, light: 9, makes: [] }, // vain archer towerin päivityksenä, ampuu vain lentäviin
   wall: { size: 1, cost: { gold: 5, wood: 10 }, seconds: 6, hp: 500, food: 0, light: 0, makes: [] },
   gate: { size: 1, cost: { gold: 20, wood: 30 }, seconds: 10, hp: 450, food: 0, light: 0, makes: [], requires: ['fortress'] },
-  // Telakka rakennetaan maalle niin, että yksi sivu on kokonaan merta vasten (canPlaceOn). Laivat lähtevät siltä sivulta.
+  // Telakka rakennetaan rantaan niin, että yksi sivu on kokonaan merta vasten; se saa ulottua veteen, kunhan vähintään yksi ruutu on maalla (yard.ts).
   shipyard: { size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, food: 0, light: 7, makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'], requires: ['fortress'], maps: ['archipelago'] },
 };
 /** Voiko rakennusta rakentaa tällä karttatyypillä (telakka vain Saaristossa). */

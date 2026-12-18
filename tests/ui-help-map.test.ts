@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import type { UnitKind } from '../src/sim/types';
-import { helpSteps } from '../src/ui/menus';
+import { helpKeys, helpMapChoice, helpSteps, rememberHelpMap } from '../src/ui/menus';
 import { isChief } from '../src/sim/units';
 import { SPELL_HELP, spellFail } from '../src/ui/magic';
 import { BUILDING_HELP, FACTION_HELP, UNIT_HELP, setHelpMap } from '../src/ui/names';
@@ -37,9 +37,49 @@ describe('ohjeet karttatyypin mukaan', () => {
         expect(titles('archipelago')).toContain(t);
       }
       expect(titles('classic')).toContain(lang === 'fi' ? 'Lennä' : 'Take to the air');
-      for (const [, how] of helpSteps('classic')) expect(how).not.toMatch(lang === 'fi' ? /laiva|saari/i : /\bship|island/i);
+      for (const [, how] of helpSteps('classic')) expect(how).not.toMatch(lang === 'fi' ? /laiva|saari|telak/i : /\bship|island/i);
+      // Kummallakin on omat osionsa: Classicissa joet ja sillat, Saaristossa saaret.
+      expect(titles('classic')).toContain(lang === 'fi' ? 'Joet ja sillat' : 'Rivers and bridges');
+      expect(titles('archipelago')).not.toContain(lang === 'fi' ? 'Joet ja sillat' : 'Rivers and bridges');
+      expect(titles('archipelago')).toContain(lang === 'fi' ? 'Saaret' : 'Islands');
+      expect(titles('classic')).not.toContain(lang === 'fi' ? 'Saaret' : 'Islands');
+      // Saariston ohjeessa on myös ilmasota, ja oletus on Classic.
+      expect(titles('archipelago')).toContain(lang === 'fi' ? 'Lennä' : 'Take to the air');
+      expect(titles()).toEqual(titles('classic'));
+    });
+
+    it(`telakan ohje kertoo uuden sijoitussäännön (${lang})`, () => {
+      setLang(lang);
+      const sea = helpSteps('archipelago').find(([t]) => t === (lang === 'fi' ? 'Merille' : 'Go to sea'))![1];
+      expect(sea).toMatch(lang === 'fi' ? /osin vedessä/ : /partly in the water/);
+      expect(sea).toMatch(lang === 'fi' ? /vähintään yksi/ : /at least one/);
+      expect(BUILDING_HELP.shipyard).toMatch(lang === 'fi' ? /osin vedessä/ : /partly in the water/);
+    });
+
+    it(`pikanäppäimissä laivat vain Saaristossa (${lang})`, () => {
+      setLang(lang);
+      const ship = lang === 'fi' ? /laiv|telak/i : /\bship|shipyard/i;
+      for (const [, what] of helpKeys('classic')) expect(what).not.toMatch(ship);
+      expect(helpKeys('archipelago').some(([, what]) => ship.test(what))).toBe(true);
+      // Kuljetuksen purku (T) on kummassakin, mutta omalla tekstillään.
+      expect(helpKeys('classic').filter(([k]) => k === 'T')).toHaveLength(1);
+      expect(helpKeys('archipelago').filter(([k]) => k === 'T')).toHaveLength(1);
+      expect(helpKeys('classic').length).toBeLessThan(helpKeys('archipelago').length);
     });
   }
+});
+
+describe('alkuvalikon ohjeen karttatyyppi', () => {
+  it('oletus on ottelun asetusten karttatyyppi, ja oma valinta muistetaan istunnon ajan', () => {
+    rememberHelpMap(null);
+    expect(helpMapChoice('classic')).toBe('classic');
+    expect(helpMapChoice('archipelago')).toBe('archipelago');
+    rememberHelpMap('archipelago');
+    expect(helpMapChoice('classic')).toBe('archipelago');
+    rememberHelpMap('classic');
+    expect(helpMapChoice('archipelago')).toBe('classic');
+    rememberHelpMap(null);
+  });
 });
 
 describe('pitkät nimet napeissa', () => {

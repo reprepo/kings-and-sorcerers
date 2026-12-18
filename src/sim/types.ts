@@ -119,7 +119,7 @@ export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 // ---- Kartta, jonka joku uskoo todeksi ----
 export interface Mark { id: number; kind: UnitKind; x: number; y: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number }
 /** Vihollisen rakennus sellaisena kuin scout sen piirsi. */
-export interface BuildingMark { id: number; kind: BuildingKind; x: number; y: number; size: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number }
+export interface BuildingMark { id: number; kind: BuildingKind; x: number; y: number; size: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number; wet?: number }
 /** Kultakaivoksen tila sellaisena kuin se piirrettiin kartalle. tile = vasemman yläruudun indeksi. */
 export interface MineMark { tile: number; x: number; y: number; gold: number; workers: number; tick: number }
 export interface Chart {
@@ -229,6 +229,7 @@ export interface EnemyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number;
   owner?: PlayerId; faction?: Faction; color?: number;
   dock?: SeaSide;         // telakan merta vasten oleva sivu
+  wet?: number;           // telakan vedessä olevat ruudut bitteinä (dy * size + dx)
 }
 export interface PlayerSummary { id: PlayerId; faction: Faction; color: number; alive: boolean; name?: string }
 /** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai liittolaisen valossa). */
@@ -244,6 +245,7 @@ export interface AllyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number;
   hp: number; maxHp: number; progress: number; faction: Faction;
   dock?: SeaSide;         // telakan merta vasten oleva sivu
+  wet?: number;           // telakan vedessä olevat ruudut bitteinä (dy * size + dx)
 }
 /** Liittolaisen perustiedot: kuninkaan elossaolosta tiedetään aina. */
 export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean }
@@ -299,6 +301,7 @@ export interface BuildingView {
   quota?: Partial<Record<UnitKind, number>>; // kiintiötavoitteet yksikkölajeittain (vain > 0)
   rally?: RallyPoint | null;
   dock?: SeaSide;                     // telakan merta vasten oleva sivu: laivat lähtevät siltä
+  wet?: number;                       // telakan vedessä olevat ruudut bitteinä (dy * size + dx), puuttuu = kokonaan maalla
 }
 /** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
 export interface MineView {

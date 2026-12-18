@@ -110,6 +110,7 @@ export interface Building {
   cool: number; target: number; // torni
   attacker: number; attackedAt: number;
   readonly dock?: SeaSide; // telakan merta vasten oleva sivu: laivat lähtevät siltä
+  readonly wet?: number;   // telakan vedessä olevat ruudut bitteinä (dy * size + dx), puuttuu = kokonaan maalla
 }
 /** Jonon kohta. left ja total askelina, cost on maksettu hinta, josta jäljellä oleva osuus palautetaan peruttaessa.
  *  unpaid = aloittamaton jonon kohta, joka maksetaan vasta jonon kärjessä. Sille ei varata ruokaa eikä palauteta mitään. */
