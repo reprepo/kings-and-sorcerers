@@ -1512,7 +1512,7 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 
 /* ---- Ottelun napit musteella (ink.ts: inkMatchButtons merkitsee napit luokalla pelimuste) ----
    Joukko- ja rakennuspaneeli, yläpalkki ja ryhmäpalkki. Täytön ja reunan tilalla on musteella piirretty laatikko.
-   Painettu nappi: punaisella musteella vedetty laatikko, sen ympäri punainen lenkki ja hieman tummempi pohja. */
+   Painettu nappi: punaisella musteella vedetty laatikko ja hieman tummempi pohja. */
 #ui .pelimuste { --korostus: var(--punainen); background: none; background-clip: padding-box; border-color: transparent; box-shadow: none; }
 #ui .pelimuste:hover { background: rgba(59, 38, 18, 0.08); }
 #ui .pelimuste:active { background: rgba(59, 38, 18, 0.15); }
@@ -1520,11 +1520,8 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 #ui .pelimuste[aria-pressed='true'], #ui .ryhma-nappi.pelimuste.valittu { color: var(--korostus); background: rgba(96, 44, 22, 0.13); font-weight: 600; }
 #ui .pelimuste[aria-pressed='true']:hover, #ui .ryhma-nappi.pelimuste.valittu:hover { background: rgba(96, 44, 22, 0.19); }
 .pelimuste[aria-pressed='true'] > .mustelaatikko, .ryhma-nappi.valittu > .mustelaatikko { stroke-width: 1.9; opacity: 1; }
-.pelimuste[aria-pressed='true'] > .musteympyra, .ryhma-nappi.valittu > .musteympyra { opacity: .9; stroke: var(--korostus); }
 /* Ruudukkonapeissa (osto, loitsu) piirros kattaa koko napin eikä asetu jollekin sarakkeelle */
-.pelimuste > .mustelaatikko, .pelimuste > .musteympyra { grid-column: auto; grid-row: auto; }
-.pelimuste > .musteympyra { left: -4px; top: -4px; width: calc(100% + 8px); height: calc(100% + 8px); }
-.ryhma-nappi > .musteympyra { inset: 0; width: 100%; height: 100%; }
+.pelimuste > .mustelaatikko { grid-column: auto; grid-row: auto; }
 #ui .pelimuste[aria-pressed='mixed'] { background: none; } /* tilailmaisin näyttää sekatilan */
 #ui .pelimuste[data-voima='2'] { --korostus: var(--sininen); }
 /* Pois käytöstä: haalea, kuivunut muste */
