@@ -94,8 +94,9 @@ export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
 export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
-/** standGround = hyökkää kantamalla olevien kimppuun mutta ei lähde paikaltaan. */
-export type Stance = 'fireAtWill' | 'standGround' | 'whenAttacked' | 'dontAttack';
+/** Tulitila (BAR-tyyli): fireAtWill = ampuu kaikkia, whenAttacked = vain lyöjiä, dontAttack = ei taistele.
+ *  Paikan pitäminen (hold) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa. */
+export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
 export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
@@ -145,8 +146,10 @@ export interface CommandSpec {
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
   strength: Strength;
-  stance?: Stance;    // jos annettu, vaihtaa käytöstilan
+  stance?: Stance;    // jos annettu, vaihtaa käytöstilan (tulitilan)
+  hold?: boolean;     // jos annettu, kytkee paikan pitämisen: ampuu kantamalla olevia, mutta ei lähde perään
   fight?: boolean;    // jos annettu, kytkee fightin päälle tai pois
+  patrol?: boolean;   // move: partioi. Partiovaiheet kiertävät loputtomasti, ja lopuksi palataan lähtöpaikkaan
   ground?: boolean;   // attack: ammu haluttuun maapisteeseen (aluevahinkojoukot)
   returnHome?: boolean; // jos annettu, kytkee "Palaa kotiin, kun valmis" -asetuksen
   repeat?: boolean;     // jos annettu, kytkee käskyjonon toiston päälle tai pois
@@ -169,7 +172,7 @@ export interface CommandSpec {
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
-export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
+export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'patrol' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
   & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
@@ -187,13 +190,13 @@ export interface OwnView {
   x: number; y: number;   // paikka nyt
   px: number; py: number; // paikka edellisellä askeleella (sulavaa liikettä varten)
   hp: number; maxHp: number;
-  state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; repeat: boolean;
+  state: UnitState; stance: Stance; hold: boolean; fight: boolean; returnHome: boolean; repeat: boolean;
   pendingRepeat?: boolean;         // lähetin matkalla oleva toistoasetuksen muutos
   job: Job | null;                 // työläisen nykyinen työ
   carrying: 'gold' | 'wood' | null;
   followId: number | null;         // seurattavan yksikön id, null = ei seuraa ketään
   area?: AreaOrderView | null;     // aktiivinen dynaaminen aluekäsky (BAR-tyyli)
-  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; ground?: boolean; building?: BuildingKind; targetId?: number; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
+  queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; patrol?: boolean; ground?: boolean; building?: BuildingKind; targetId?: number; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
   burrowed: boolean;      // M.O.L.E maan alla
   mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
   hidden: 'cloak' | null; // oma joukko on näkymätön
@@ -328,7 +331,7 @@ export interface RouteView {
   kind: 'move' | 'attack';
   path: Vec[];        // murtoviiva joukon tiedetystä paikasta määränpäähän, vain taitekohdat
   unitIds: number[];
-  stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
+  stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; patrol?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
   confirmed: boolean; // false = käsky on vielä lähetin matkassa
 }
 export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; tone: 'info' | 'good' | 'bad' }
@@ -516,7 +519,7 @@ export interface Game {
 export type TutorialCommandKey =
   | 'move' | 'attack' | 'fight' | 'stop'
   | 'gather' | 'assist' | 'repair'
-  | 'stance' | 'strength' | 'queue' | 'formation'
+  | 'stance' | 'strength' | 'queue' | 'formation' | 'patrol'
   | 'returnHome' | 'follow' | 'query' | 'burrow'
   | 'forgeSketch' | 'forgeLetter' | 'release' | 'looks';
 

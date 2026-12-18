@@ -23,6 +23,7 @@ function toQueueStep(i: StepIntent, strength: Strength, mapSize = MAP_SIZE): Que
   switch (i.type) {
     case 'move': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, ...(line ? { line } : {}) };
     case 'fight': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, fight: true, ...(areaRadius ? { areaRadius } : line ? { line } : {}) };
+    case 'patrol': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, patrol: true };
     case 'attack': return { kind: 'attack', points: [clampToMap(i.at, mapSize)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }), ...(i.ground ? { ground: true } : {}), ...(areaRadius ? { areaRadius } : line ? { line } : {}) };
     case 'gather': return { kind: 'gather', points: [clampToMap(i.at, mapSize)], strength: 1, ...(areaRadius ? { areaRadius, resource: i.what } : {}) };
     case 'build': return { kind: 'build', points: buildTiles(i), strength: 1, building: i.building };
@@ -169,6 +170,7 @@ export function stepLabel(i: StepIntent): string {
   switch (i.type) {
     case 'move': return i.line ? (fi ? 'Liiku linjaan' : 'Move in line') : (fi ? 'Liiku' : 'Move');
     case 'fight': return i.areaRadius ? (fi ? 'Aluetaistelu' : 'Area fight') : i.line ? (fi ? 'Taistelulinjaan' : 'Fight in line') : (fi ? 'Taistele' : 'Fight');
+    case 'patrol': return fi ? 'Partioi' : 'Patrol';
     case 'attack': return i.areaRadius ? (i.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : i.line ? (fi ? 'Hyökkää linjaan' : 'Attack in line') : i.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return i.areaRadius ? `${gatherLabel(i.what)} (${fi ? 'alue' : 'area'})` : gatherLabel(i.what);
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
@@ -183,13 +185,13 @@ export function stepLabel(i: StepIntent): string {
   }
 }
 
-type Known = { kind: QueueStep['kind']; at: Vec; building?: BuildingKind; fight?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' };
+type Known = { kind: QueueStep['kind']; at: Vec; building?: BuildingKind; fight?: boolean; patrol?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' };
 /** Mitä paikoista tiedetään: resurssi ja sinne käsketty rakennus. */
 export interface Places { resource(p: Vec): Resource | null; building(p: Vec): BuildingKind | null }
 function knownLabel(q: Known, places: Places): string {
   const fi = getLang() === 'fi';
   switch (q.kind) {
-    case 'move': return q.fight ? (q.areaRadius ? (fi ? 'Aluetaistelu' : 'Area fight') : (fi ? 'Taistele' : 'Fight')) : (fi ? 'Liiku' : 'Move');
+    case 'move': return q.patrol ? (fi ? 'Partioi' : 'Patrol') : q.fight ? (q.areaRadius ? (fi ? 'Aluetaistelu' : 'Area fight') : (fi ? 'Taistele' : 'Fight')) : (fi ? 'Liiku' : 'Move');
     case 'attack': return q.areaRadius ? (q.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : q.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return q.areaRadius ? `${gatherLabel(q.resource ?? places.resource(q.at))} (${fi ? 'alue' : 'area'})` : gatherLabel(places.resource(q.at));
     case 'build': {
@@ -217,7 +219,7 @@ export function knownQueue(units: readonly OwnView[], routes: readonly RouteView
   for (const u of units) {
     const steps = knownSteps(u, routes);
     if (!steps.length) continue;
-    const key = steps.map((q) => `${q.kind}${q.fight ? '!' : ''}${q.ground ? 'g' : ''}${q.building ?? ''}${Math.round(q.at.x)},${Math.round(q.at.y)}`).join(';');
+    const key = steps.map((q) => `${q.kind}${q.fight ? '!' : ''}${q.patrol ? 'p' : ''}${q.ground ? 'g' : ''}${q.building ?? ''}${Math.round(q.at.x)},${Math.round(q.at.y)}`).join(';');
     const s = seen.get(key);
     if (s) s.count++;
     else seen.set(key, { steps, count: 1 });

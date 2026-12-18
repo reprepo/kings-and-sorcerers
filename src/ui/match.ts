@@ -23,8 +23,8 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { LetterMode } from './letter-mode';
 import {
-  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight,
-  nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet, selectableIds, STANCES, towerReaches,
+  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight, nextHold, nextStance,
+  nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet, selectableIds, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { canForge, castGuide, SPELL_ORDER, type SpellTarget, thrallHelp } from './magic';
@@ -68,6 +68,7 @@ const AIM_TEXT: Record<Exclude<Aim, null>, string> = localizedRecord(
     attack: 'Click an enemy or the map: whom or which area should the unit attack?',
     ground: 'Click the map: where to fire?',
     fight: 'Click the map: where should the unit advance in fight mode?',
+    patrol: 'Click the map: where should the units patrol to? Shift-click to add more patrol points.',
     follow: 'Click a friendly or allied unit to follow.',
     unload: 'Click the map: where should the transport set its passengers down?',
     rally: 'Click the map to set the rally point. Click the building itself to reset.',
@@ -78,6 +79,7 @@ const AIM_TEXT: Record<Exclude<Aim, null>, string> = localizedRecord(
     attack: 'Klikkaa vihollista tai karttaa: kenen kimppuun tai mille alueelle joukko hyökkää?',
     ground: 'Klikkaa karttaa: mihin kohtaan ammutaan?',
     fight: 'Klikkaa karttaa: minne joukko etenee taistelutila päällä?',
+    patrol: 'Klikkaa karttaa: mihin asti joukot partioivat? Shift-klikkauksella lisää partiopisteitä.',
     follow: 'Klikkaa omaa tai liittolaisen joukkoa, jota seurataan.',
     unload: 'Klikkaa karttaa: mihin kuljetus laskee kyydissä olevat?',
     rally: 'Klikkaa karttaa asettaaksesi kokoontumispisteen. Klikkaa rakennusta nollataksesi.',
@@ -208,6 +210,7 @@ export class Match {
     this.panelActions = {
       order: (i) => this.order(i), aim: (m) => this.setAim(m), selectSimilar: () => this.selectSimilar(), strength: (s) => this.setStrength(s),
       toggleFight: () => this.toggleFight(), onlyKind: (k) => this.onlyKind(k),
+      cycleStance: (step) => this.cycleStance(step), toggleHold: () => this.toggleHold(),
       commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
       idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(), toggleUnitRepeat: () => this.toggleUnitRepeat(),
       gather: (what) => this.gatherNearest(what), assist: () => this.assistNearest(), build: (k) => this.startPlacing(k),
@@ -437,7 +440,7 @@ export class Match {
       const resource = i.type === 'gather' ? i.what : undefined;
       return i.type === 'fight'
         ? { at: stepPlace(i), kind: 'move', fight: true, ...(areaRadius ? { areaRadius } : {}) }
-        : {
+        : i.type === 'patrol' ? { at: stepPlace(i), kind: 'move', patrol: true } : {
           at: stepPlace(i), kind: i.type,
           ...(i.type === 'attack' && i.ground ? { ground: true } : {}),
           ...(areaRadius ? { areaRadius } : {}),
@@ -690,7 +693,7 @@ export class Match {
 
   private setAimMode(mode: Aim): void {
     this.aimMode = mode;
-    this.overlay.aim = mode === 'move' || mode === 'attack' || mode === 'fight' ? mode : mode === 'ground' || mode === 'towerGround' ? 'attack' : null;
+    this.overlay.aim = mode === 'move' || mode === 'attack' || mode === 'fight' || mode === 'patrol' ? mode : mode === 'ground' || mode === 'towerGround' ? 'attack' : null;
   }
   private setAreaMode(mode: AreaAction | null): void {
     this.area = mode;
@@ -966,7 +969,7 @@ export class Match {
     this.refresh();
   }
 
-  setAim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'follow' | 'unload'): void {
+  setAim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow' | 'unload'): void {
     if (this.frozen) return;
     const tut = this.tutorialPerms();
     if (tut && !tut.commands[mode === 'unload' ? 'move' : mode === 'ground' ? 'attack' : mode]) { this.denyLocked(); return; }
@@ -977,7 +980,7 @@ export class Match {
       this.hud.say(tr('Only catapults, bombers, flying wagons and battleships can attack the ground', 'Vain katapultti, pommittaja, lentävä vaunu ja taistelulaiva voivat ampua kohtaan'));
       return;
     }
-    if (mode !== 'move' && mode !== 'follow' && mode !== 'unload' && !units.some((u) => isArmed(u.kind))) { this.hud.say(tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella')); return; }
+    if (mode !== 'move' && mode !== 'follow' && mode !== 'unload' && mode !== 'patrol' && !units.some((u) => isArmed(u.kind))) { this.hud.say(tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella')); return; }
     if (mode === 'attack' || mode === 'fight') {
       const now = performance.now();
       if (this.lastAction?.id === mode && now - this.lastAction.t < ACTION_DOUBLE_MS) {
@@ -1338,6 +1341,7 @@ export class Match {
     if (key === UNIT_KEYS.move) { this.setAim('move'); return true; }
     if (key === UNIT_KEYS.stop) { this.order({ type: 'stop' }); return true; }
     if (key === UNIT_KEYS.follow) { this.setAim('follow'); return true; }
+    if (key === UNIT_KEYS.patrol) { this.setAim('patrol'); return true; }
     if (key === UNIT_KEYS.returnHome) { this.toggleReturn(); return true; }
     if (key === UNIT_KEYS.selectSimilar) { this.selectSimilar(shift); return true; }
     if (key === UNIT_KEYS.query && units.some((u) => !u.live)) { this.order({ type: 'query' }); return true; }
@@ -1387,9 +1391,8 @@ export class Match {
       if (key === COMBAT_KEYS.ground && units.some((u) => canAttackGround(u.kind))) { this.setAim('ground'); return true; }
       if (key === COMBAT_KEYS.fight) { this.setAim('fight'); return true; }
       if (key === COMBAT_KEYS.fightMode) { this.toggleFight(); return true; }
-      for (const s of STANCES) {
-        if (STANCE_KEYS[s] === key) { this.order({ type: 'stance', stance: s }); return true; }
-      }
+      if (key === STANCE_KEYS.cycle) { this.cycleStance(shift ? -1 : 1); return true; }
+      if (key === STANCE_KEYS.hold) { this.toggleHold(); return true; }
       for (const s of [1, 2, 3] as const) {
         if (STRENGTH_KEYS[s] === key) { this.setStrength(s); return true; }
       }
@@ -1412,6 +1415,21 @@ export class Match {
     }
 
     return false;
+  }
+
+  /** Tulitilanappi (BAR): kiertää tulitilat eteen- tai taaksepäin. Sekavalinnassa kaikki saavat saman uuden tilan. */
+  cycleStance(step: 1 | -1): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.stance) { this.denyLocked(); return; }
+    const stance = nextStance(this.units(), this.requested, step);
+    if (stance) this.order({ type: 'stance', stance });
+    else this.order({ type: 'stance', stance: 'fireAtWill' }); // ilmoittaa, ettei valituilla ole aseita
+  }
+  /** Paikan pitäminen (J): ampuu kantamalla olevia, mutta ei lähde perään. */
+  toggleHold(): void {
+    const tut = this.tutorialPerms();
+    if (tut && !tut.commands.stance) { this.denyLocked(); return; }
+    this.order({ type: 'hold', on: nextHold(this.units(), this.requested) });
   }
 
   toggleFight(): void {
@@ -1646,6 +1664,7 @@ export class Match {
       if (!tut.commands.queue) shift = false;
       if (intent.type === 'attack' && !tut.commands.attack) { this.denyLocked(); return; }
       if (intent.type === 'fight' && !tut.commands.fight) { this.denyLocked(); return; }
+      if (intent.type === 'patrol' && !tut.commands.patrol) { this.denyLocked(); return; }
       if (intent.type === 'gather' && !tut.commands.gather) { this.denyLocked(); return; }
       if (intent.type === 'assist' && !tut.commands.assist) { this.denyLocked(); return; }
       if (intent.type === 'repair' && !tut.commands.repair) { this.denyLocked(); return; }
@@ -1751,7 +1770,7 @@ export class Match {
     if (this.frozen) return;
     const tut = this.tutorialPerms();
     if (tut) {
-      if (intent.type === 'stance' && !tut.commands.stance) { this.denyLocked(); return; }
+      if ((intent.type === 'stance' || intent.type === 'hold') && !tut.commands.stance) { this.denyLocked(); return; }
       if (intent.type === 'fightMode' && !tut.commands.fight) { this.denyLocked(); return; }
       if (intent.type === 'returnHome' && !tut.commands.returnHome) { this.denyLocked(); return; }
       if (intent.type === 'repeat' && !tut.commands.returnHome) { this.denyLocked(); return; }
@@ -1769,7 +1788,7 @@ export class Match {
       return;
     }
     if (intent.type === 'stop') this.collected = [];
-    if (this.tutorial && (intent.type === 'stance' || intent.type === 'fightMode')) {
+    if (this.tutorial && (intent.type === 'stance' || intent.type === 'hold' || intent.type === 'fightMode')) {
       this.tutorial.notifyTutorial('stanceOrStrength');
     }
     this.send([spec]);
@@ -1972,7 +1991,7 @@ export class Match {
   }
 
   /** Mitä klikkaus tässä kohdassa tarkoittaisi. 'smart' on tavallinen oikea klikkaus. */
-  private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight'): { type: 'move' | 'attack' | 'fight'; at: Vec; foe: Foe | null } {
+  private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight' | 'patrol'): { type: 'move' | 'attack' | 'fight' | 'patrol'; at: Vec; foe: Foe | null } {
     const seeksFoe = mode === 'smart' || mode === 'attack';
     const foe = seeksFoe && this.units().some((u) => isArmed(u.kind)) ? this.foeAt(sx, sy) : null;
     const type = mode === 'smart' ? (foe ? 'attack' : 'move') : mode;
@@ -2006,7 +2025,8 @@ export class Match {
         ? { type: 'repair', targetId: repairable.id, at: { x: repairable.x, y: repairable.y } }
         : friend
           ? this.friendIntent(friend)
-          : { type: t.type, at: { x: Math.floor(t.at.x) + 0.5, y: Math.floor(t.at.y) + 0.5 } };
+          : t.type === 'patrol' ? { type: 'patrol', at: { x: Math.floor(t.at.x) + 0.5, y: Math.floor(t.at.y) + 0.5 } }
+            : { type: t.type, at: { x: Math.floor(t.at.x) + 0.5, y: Math.floor(t.at.y) + 0.5 } };
     }
     const steps = [...this.collected.map((c) => c.intent), ...(intent && !isEndless(this.collected) ? [intent] : [])];
     const last = steps[steps.length - 1];
@@ -2037,7 +2057,7 @@ export class Match {
   /** Voiko hiirellä vetää muodostelmaviivan (vähintään 2 käskettävää joukkoa valittuna). */
   canLineDrag(mode: 'smart' | Exclude<Aim, null>): boolean {
     if (this.frozen || this.ended || this.menuOpen) return false;
-    if (mode === 'follow' || mode === 'rally' || mode === 'unload' || mode === 'ground' || mode === 'towerGround') return false;
+    if (mode === 'follow' || mode === 'rally' || mode === 'unload' || mode === 'patrol' || mode === 'ground' || mode === 'towerGround') return false;
     if (this.units().some((u) => isShip(u.kind))) return false; // muodostelman paikat ovat maalla
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.formation) return false;
@@ -2176,9 +2196,13 @@ export class Match {
   }
 
   /** Klikkaus kartalla, joka antaa käskyn tai lisää sen jonoon. */
-  commandAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'ground' | 'fight' | 'follow' | 'unload', shift: boolean): void {
+  commandAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow' | 'unload', shift: boolean): void {
     if (this.frozen || !this.selected.size) return;
     const tut = this.tutorialPerms();
+    if (mode === 'patrol') {
+      this.issue({ type: 'patrol', at: clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize) }, shift);
+      return;
+    }
     if (mode === 'ground') {
       this.issue(this.groundIntent(clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize)), shift);
       return;
@@ -2230,8 +2254,13 @@ export class Match {
   /** Oikea klikkaus minikartalla: kokoontumispiste rakennukselle tai liikkumis-/hyökkäyskäsky valituille joukoille. */
   private minimapRightClick(tile: Vec, shift: boolean): void {
     if (this.frozen || this.ended || this.menuOpen || this.editor) return;
-    if ((this.aimMode || this.area || this.placing || this.picking) && !shift) { this.cancelAim(); return; }
     const p = clampToMap(tile, this.mapSize);
+    if (this.aimMode === 'patrol' && this.selected.size) { // partio toimii myös pikakartalta
+      this.issue({ type: 'patrol', at: p }, shift);
+      this.minimap.ping(p, 'move');
+      return;
+    }
+    if ((this.aimMode || this.area || this.placing || this.picking) && !shift) { this.cancelAim(); return; }
     if (this.canSetRally()) {
       const b = this.selectedBuilding();
       if (!b || !canRally(b.kind)) return;
@@ -2436,11 +2465,11 @@ export class Match {
           const warn = unloadWarning(unloadSpot(this.knownAt, this.renderer.screenToTile(this.input.x, this.input.y)));
           if (warn) lines.push({ text: warn, cls: 'attack' });
         }
-      } else if (aim === 'move' || aim === 'attack' || aim === 'fight') {
+      } else if (aim === 'move' || aim === 'attack' || aim === 'fight' || aim === 'patrol') {
         lines.push({
           text: fi
-            ? { move: 'Liiku', attack: foe ? 'Hyökkää' : 'Hyökkää alueelle', fight: 'Taistele' }[aim]
-            : { move: 'Move', attack: foe ? 'Attack' : 'Attack area', fight: 'Fight' }[aim],
+            ? { move: 'Liiku', attack: foe ? 'Hyökkää' : 'Hyökkää alueelle', fight: 'Taistele', patrol: 'Partioi' }[aim]
+            : { move: 'Move', attack: foe ? 'Attack' : 'Attack area', fight: 'Fight', patrol: 'Patrol' }[aim],
           cls: aim,
         });
       }

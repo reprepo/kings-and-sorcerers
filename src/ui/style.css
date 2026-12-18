@@ -275,6 +275,7 @@ button small:empty { display: none; }
 .taistelu { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #3b2a1a66; padding-top: 7px; }
 .otsikkorivi { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .taistelu .ryhma > button { flex: 1 1 0; flex-direction: column; gap: 1px; padding: 4px 4px 6px; font-size: 14px; line-height: 1.15; }
+.taistelu .ryhma > button.tulitila { flex-grow: 1.6; } /* BAR-tulitilanappi: nimi vaihtuu, joten se saa enemmän tilaa */
 .taistelu .fight { font-size: 14px; min-height: 28px; padding: 2px 9px 4px; }
 .taistelu .fight .arvo::before { content: '· '; }
 /* Pysyvä valinta, jossa on rasti */
@@ -1233,16 +1234,24 @@ input.koodi::placeholder { opacity: .45; }
 
 
 
-/* ---- BAR-tyylinen kahden palkin tilailmaisin (Beyond All Reason) ----
-   Napin alalaidassa keskellä kaksi vaakapalkkia: vasen = pois, oikea = päällä, molemmat meripihkana = sekatila. */
-button.bar { position: relative; padding-bottom: 9px; }
-.bar-ind { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); display: flex; gap: 3px; pointer-events: none; }
-.bar-ind i { display: block; width: 12px; height: 3px; border-radius: 1px; background: #3b2a1a33; box-shadow: inset 0 0 0 1px #3b2a1a26; transition: background-color .12s; }
+/* ---- BAR-tyylinen tilailmaisin (Beyond All Reason) ----
+   Napin koko alalaidan levyinen palkki, joka on jaettu kahteen yhtä suureen osaan (keskellä pieni rako):
+   vasen = pois, oikea = päällä, molemmat meripihkana = sekatila.
+   Tulitilanapissa (bar3) osia on kolme: Älä hyökkää (punainen), Puolustaudu (keltainen), Hyökkää vapaasti (vihreä). */
+button.bar, button.bar3 { position: relative; padding-bottom: 9px; }
+.bar-ind { position: absolute; left: 4px; right: 4px; bottom: 2px; display: flex; gap: 3px; pointer-events: none; }
+.bar-ind i { display: block; flex: 1 1 0; min-width: 0; height: 3px; border-radius: 1px; background: #3b2a1a33; box-shadow: inset 0 0 0 1px #3b2a1a26; transition: background-color .12s; }
 button.bar[aria-pressed='false'] .bar-ind i:first-child, button.bar:not([aria-pressed]) .bar-ind i:first-child { background: #b3402e; box-shadow: 0 0 3px #e0624c99; }
 button.bar[aria-pressed='true'] .bar-ind i:last-child { background: #5fcf4f; box-shadow: 0 0 3px #8ef07a; }
 button.bar[aria-pressed='true'] .bar-ind i:first-child { background: #fff3da33; box-shadow: none; }
 button.bar[aria-pressed='mixed'] .bar-ind i { background: #e0a832; box-shadow: 0 0 3px #f2c96699; opacity: .85; }
-button.bar.tulossa .bar-ind i { animation: bar-ind-wait 1s ease-in-out infinite alternate; }
+button.bar3[data-tila='dontAttack'] .bar-ind i:nth-child(1) { background: #b3402e; box-shadow: 0 0 3px #e0624c99; }
+button.bar3[data-tila='whenAttacked'] .bar-ind i:nth-child(2) { background: #e0a832; box-shadow: 0 0 3px #f2c966cc; }
+button.bar3[data-tila='fireAtWill'] .bar-ind i:nth-child(3) { background: #5fcf4f; box-shadow: 0 0 3px #8ef07a; }
+/* Sekavalinta: kaikki kolme osaa himmeänä meripihkana ja sykkien, jotta sen erottaa yksittäisestä keltaisesta osasta. */
+button.bar3[data-tila='mixed'] .bar-ind i { background: #e0a83299; box-shadow: none; animation: bar-ind-mixed 1.4s ease-in-out infinite alternate; }
+@keyframes bar-ind-mixed { from { opacity: .9; } to { opacity: .35; } }
+button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-ind-wait 1s ease-in-out infinite alternate; }
 @keyframes bar-ind-wait { from { opacity: 1; } to { opacity: .45; } }
 .osto.bar, .loitsu.bar { padding-bottom: 9px; }
 

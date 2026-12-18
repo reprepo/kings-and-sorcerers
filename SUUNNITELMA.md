@@ -50,7 +50,9 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 ### Taistelu ja käskyt
 
 * Taistelu toimii kuten Warcraftissa.
-* Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Siinä valitaan käytöstila: **fire at will**, **stand ground** (hyökkää kantamalla, ei jahtaa), **attack when attacked** tai **don't attack**.
+* Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Käytöstila on Beyond All Reasonin tapaan yksi nappi, joka kiertää tulitilat **don't attack** → **attack when attacked** → **fire at will** (vasen klikkaus tai L eteenpäin, oikea klikkaus tai Shift+L taaksepäin). Napin alalaidan kolmiosainen palkki näyttää tilan (punainen, keltainen, vihreä); sekavalinnassa kaikki osat sykkivät himmeänä meripihkana.
+* **Pidä paikka** (hold position, J) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa: joukko ampuu kantamalla olevia, mutta ei lähde perään. Velho pitää paikkansa oletuksena.
+* **Partio** (P): joukko kulkee edestakaisin nykyisen paikkansa ja klikatun kohdan välillä. Shiftillä lisätään pisteitä, ja reitti kiertää ne kaikki ja palaa lähtöpaikkaan. Partioiva taistelee matkalla tulitilansa mukaan ja palaa sitten reitille, ja työläinen korjaa reitin varrella vaurioituneet omat rakennukset. Toimii maajoukoille, laivoille ja lentäville, ja kaukaisille käsky menee viestinviejän mukana. Seis tai uusi käsky ilman Shiftiä lopettaa partion. Tauko on siksi Pause-näppäimessä.
 * Kaikki komennot löytyvät samasta valikosta painikkeina, joten pelaaminen ei vaadi näppäimistöä. Näppäimet ovat vain vapaaehtoisia pikavalintoja. *(pikavalinnat ovat ehdotus)*
 * Pelaaja valitsee vain määränpään, ja reitti piirtyy kartalle automaattisesti. Se lasketaan pelaajan omasta kartasta, joten väärennetty kartta johtaa myös reitin harhaan.
 * Käskyt voi laittaa jonoon pitämällä Shiftiä pohjassa, esimerkiksi: taistele ensin, mene sitten paikkaan X.

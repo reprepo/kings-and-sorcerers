@@ -42,7 +42,7 @@ export const MISSING_EXPIRE_TICKS = 60 * TPS;
 export interface Ghost {
   id: number; kind: UnitKind;
   x: number; y: number; px: number; py: number;
-  hp: number; state: UnitState; stance: Stance; fight: boolean; returnHome: boolean; repeat: boolean; burrowed: boolean;
+  hp: number; state: UnitState; stance: Stance; hold: boolean; fight: boolean; returnHome: boolean; repeat: boolean; burrowed: boolean;
   job: Job | null; carrying: 'gold' | 'wood' | null;
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
@@ -145,12 +145,12 @@ export const knownAs = (b: Belief, u: Unit): Unit => (mine(b, u) ? asOwned(u) : 
 export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { const u = w.byId.get(id); return u && knownAs(b, u); };
 
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'fight' | 'returnHome' | 'repeat' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'oars' | 'rowing'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'hold' | 'fight' | 'returnHome' | 'repeat' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'oars' | 'rowing'> {
   const o = knownAs(b, u);
   const held = holds(b, u);
   return {
     x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, carrying: u.carrying, followId: o.followId, mana: u.mana, looks: u.looks,
-    stance: o.stance, fight: o.fight, returnHome: o.returnHome, repeat: o.repeat, job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
+    stance: o.stance, hold: o.hold, fight: o.fight, returnHome: o.returnHome, repeat: o.repeat, job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
     busy: u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0),
     aboard: u.aboard, cargo: u.cargo.slice(), oars: u.oars, rowing: u.rowing,
   };
@@ -306,13 +306,13 @@ function isLit(b: Belief, p: Vec, slack = 0, count = b.lights.length): boolean {
 
 // ---- Käskyt ----
 
-const isQuery = (o: Order): boolean => !moves(o) && o.stance === undefined && o.fight === undefined && o.returnHome === undefined && o.repeat === undefined && o.burrow === undefined;
+const isQuery = (o: Order): boolean => !moves(o) && o.stance === undefined && o.hold === undefined && o.fight === undefined && o.returnHome === undefined && o.repeat === undefined && o.burrow === undefined;
 
 /** Kumoaako uusi käsky vanhan vielä vahvistamattoman. Jonoon lisätty käsky ei kumoa aiempia vaiheita. */
 function supersedes(next: Order, old: Order): boolean {
   if (isQuery(old)) return true;
   if (moves(old)) return moves(next) && !next.append;
-  return (old.stance === undefined || next.stance !== undefined) && (old.fight === undefined || next.fight !== undefined)
+  return (old.stance === undefined || next.stance !== undefined) && (old.hold === undefined || next.hold !== undefined) && (old.fight === undefined || next.fight !== undefined)
     && (old.returnHome === undefined || next.returnHome !== undefined) && (old.repeat === undefined || next.repeat !== undefined) && (old.burrow === undefined || next.burrow !== undefined);
 }
 
@@ -332,7 +332,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   if (given.looks !== undefined) {
     dressUp(w, b, group, given.looks);
     // Pelkkä ulkoasun vaihto ei ole tilannekysely, joten viestinviejää ei lähde.
-    if (given.kind === 'none' && !given.then?.length && [given.stance, given.fight, given.returnHome, given.repeat, given.burrow].every((x) => x === undefined)) { refresh(w, b); return; }
+    if (given.kind === 'none' && !given.then?.length && [given.stance, given.hold, given.fight, given.returnHome, given.repeat, given.burrow].every((x) => x === undefined)) { refresh(w, b); return; }
   }
 
   const wanted = stepSpecs(given);
@@ -349,7 +349,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   }
   const rest = given.kind === 'none' || given.kind === 'stop';
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
-    ...given, ...steps[0], fight: steps[0].fight, ground: steps[0].ground, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
+    ...given, ...steps[0], fight: steps[0].fight, patrol: steps[0].patrol, ground: steps[0].ground, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
   };
   const order = makeOrder(w, b.me, spec, group, planningMap(b));
   const far: Ghost[] = [];
@@ -526,6 +526,7 @@ function dressUp(w: World, b: Belief, group: Ghost[], looks: UnitKind): void {
 function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before: QueueStep[]): QueueStep | null {
   if (one.kind === 'move' || one.kind === 'attack') {
     const points = validPoints(one.points, w.mapSize);
+    if (one.patrol && one.kind === 'move') return points.length > 0 ? { ...one, points: [points[points.length - 1]!], fight: undefined, line: undefined, areaRadius: undefined } : null;
     if (one.areaRadius !== undefined && one.areaRadius > 0 && (one.kind === 'attack' || one.fight === true)) {
       return points.length > 0 ? { ...one, points: [points[0]!], line: undefined, areaRadius: clampAreaRadius(one.areaRadius, w.mapSize) } : null;
     }
@@ -934,7 +935,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.x = u.x; g.y = u.y; g.px = u.px; g.py = u.py; g.hp = u.hp;
     g.state = stateSeen(u); g.burrowed = u.burrowed; g.carrying = u.carrying;
     g.followId = o.followId; g.mana = u.mana; g.looks = u.looks;
-    g.stance = o.stance; g.fight = o.fight; g.returnHome = o.returnHome; g.repeat = o.repeat;
+    g.stance = o.stance; g.hold = o.hold; g.fight = o.fight; g.returnHome = o.returnHome; g.repeat = o.repeat;
     g.job = jobOf(o); g.cloakUntil = o.cloakUntil;
     g.thrall = held;
     g.busy = u.kind === 'messenger' && !held && (u.courier !== null || u.meetChiefId !== 0);
@@ -1394,7 +1395,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     if (!g) {
       g = {
         id: r.unitId, kind: r.kind, x: r.x, y: r.y, px: r.x, py: r.y,
-        hp: r.hp, state: r.state, stance: r.stance, fight: r.fight, returnHome: r.returnHome, repeat: r.repeat, burrowed: r.burrowed, aboard: r.aboard, cargo: r.cargo,
+        hp: r.hp, state: r.state, stance: r.stance, hold: r.hold, fight: r.fight, returnHome: r.returnHome, repeat: r.repeat, burrowed: r.burrowed, aboard: r.aboard, cargo: r.cargo,
         oars: rowsOn(b.mapKind, r.kind), rowing: false,
         job: r.job, carrying: r.carrying, followId: r.followId,
         mana: r.mana, cloakUntil: r.cloakUntil, looks: r.looks,
@@ -1405,7 +1406,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     } else {
       if (g.live || r.tick < g.seenAt) continue;
       g.x = g.px = r.x; g.y = g.py = r.y;
-      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.fight = r.fight; g.returnHome = r.returnHome; g.repeat = r.repeat; g.burrowed = r.burrowed; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying; g.rowing = false;
+      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.hold = r.hold; g.fight = r.fight; g.returnHome = r.returnHome; g.repeat = r.repeat; g.burrowed = r.burrowed; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying; g.rowing = false;
       g.followId = r.followId;
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;

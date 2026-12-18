@@ -4,7 +4,7 @@ import type { Stance, Strength, UnitKind } from '../sim/types';
 import type { Load } from './logic';
 import { KIND_NAMES } from './names';
 
-export const STANCE_UI: Record<Stance, { label: string; key: string; help: string }> = localizedRecord(STANCE_LABELS_EN, STANCE_LABELS_FI);
+export const STANCE_UI: Record<Stance, { label: string; help: string }> = localizedRecord(STANCE_LABELS_EN, STANCE_LABELS_FI);
 export const STRENGTH_UI: Record<Strength, { label: string; key: string; help: string }> = localizedRecord(STRENGTH_LABELS_EN, STRENGTH_LABELS_FI);
 
 /** Kuljetusten kuorma tekstinä: "Kyydissä 7/10: 5 miekkamiestä, 1 jätti". Monella kuljetuksella paikat lasketaan yhteen. */

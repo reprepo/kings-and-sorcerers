@@ -31,13 +31,13 @@ export interface Overlay {
   dragBox: { x0: number; y0: number; x1: number; y1: number } | null; // ruudun pikseleinä
   queued: { at: Vec; kind: QueueStep['kind']; fight?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // Shift pohjassa kerätyt vaiheet, joita ei ole vielä lähetetty
   hover: Vec | null;                             // hiiren kohta ruutuina
-  aim: null | 'move' | 'attack' | 'fight';       // tähdättävä käsky
+  aim: null | 'move' | 'attack' | 'fight' | 'patrol'; // tähdättävä käsky
   aimSplash?: number;                            // räjähdyssäde ruutuina, kun tähdätään katapultilla maahan
   areaAim?: AreaDragOverlay['action'] | null;    // aluetila päällä ennen hiirivetoa
   areaDrag?: AreaDragOverlay | null;             // BAR-tyylisen ympyräalueen veto käynnissä
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
   formation?: { kind: 'move' | 'attack' | 'fight'; curve: Vec[]; slots: Vec[] } | null; // vedetyn muodostelman viiva ja yksikköpaikat
-  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
+  flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'patrol' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
   selectedBuilding: number | null;               // oman rakennuksen id
   selectedMine?: number | null;                  // valitun kultakaivoksen id (vasemman yläruudun indeksi)
   /** Sijoitettava rakennus, at = vasen yläruutu. Vedolla monta kohtaa järjestyksessä, muuten yksi. */
