@@ -319,7 +319,7 @@ export class Minimap {
 
   constructor(private act: MinimapActions) {
     this.canvas = h('canvas', { class: 'minimap-canvas' });
-    this.el = h('section', { class: 'pergamentti minimap' }, this.canvas);
+    this.el = h('section', { class: 'pergamentti revittu minimap' }, this.canvas);
     this.ctx = this.canvas.getContext('2d');
     this.retranslate();
 

@@ -7,7 +7,7 @@ import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
 import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPicture } from './icons';
-import { ensureInkFilters, inkBox } from './ink';
+import { ensureInkFilters, inkBox, inkPlainButtons } from './ink';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, OPPONENTS, SEASON_CHOICES, opponentAllowed, sizeAllowed, withMapKind, type Opponent, type Settings } from './settings';
@@ -694,7 +694,7 @@ export class StartMenu {
       cb.onstart(this.seed.value.trim());
     });
     const playModal = h('div', {
-      class: 'pergamentti kortti modaali-kortti modaali-pelaa',
+      class: 'pergamentti revittu kortti modaali-kortti modaali-pelaa',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-pelaa', hidden: true,
     },
       h('div', { class: 'modaali-yla' },
@@ -708,7 +708,7 @@ export class StartMenu {
     this.help = new HelpBrowser(this.help?.current ?? settings.mapKind);
     this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'modaali-sulje' });
     const helpModal = h('div', {
-      class: 'pergamentti kortti modaali-kortti modaali-ohje',
+      class: 'pergamentti revittu kortti modaali-kortti modaali-ohje',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-ohje', hidden: true,
     },
       h('div', { class: 'modaali-yla' },
@@ -724,7 +724,7 @@ export class StartMenu {
     // 3) Asetukset -modaali
     this.settingsCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'modaali-sulje' });
     const settingsModal = h('div', {
-      class: 'pergamentti kortti modaali-kortti modaali-asetukset',
+      class: 'pergamentti revittu kortti modaali-kortti modaali-asetukset',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-asetukset', hidden: true,
     },
       h('div', { class: 'modaali-yla' },
@@ -748,6 +748,7 @@ export class StartMenu {
 
     this.modals = { play: playModal, help: helpModal, settings: settingsModal, tutorial: this.buildTutorialModal() };
     this.modalOverlay = h('div', { class: 'alku-modaali', hidden: true }, playModal, helpModal, settingsModal, this.modals.tutorial);
+    inkPlainButtons(this.modalOverlay);
     this.modalOverlay.addEventListener('click', (e) => {
       if (e.target === this.modalOverlay) this.closeModal();
     });
@@ -784,7 +785,7 @@ export class StartMenu {
       picker.append(b);
     }
     return h('div', {
-      class: 'pergamentti kortti modaali-kortti modaali-tutoriaali',
+      class: 'pergamentti revittu kortti modaali-kortti modaali-tutoriaali',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-tutoriaali', hidden: true,
     },
       h('div', { class: 'modaali-yla' },
@@ -948,6 +949,7 @@ export class PauseMenu {
   ) {
     this.currentAudio = { ...audio };
     this.currentLang = language;
+    inkPlainButtons(this.el);
     this.build();
   }
 
@@ -962,7 +964,7 @@ export class PauseMenu {
     });
     this.languagePicker.set(this.currentLang);
     this.audioControls = new AudioControls(this.currentAudio, (p) => this.act.setAudio(p));
-    const card = h('div', { class: 'pergamentti kortti' },
+    const card = h('div', { class: 'pergamentti revittu kortti' },
       h('h1', {}, tr('Paused', 'Tauko')),
       h('div', { class: 'palstat' },
         h('div', { class: 'pino' }, this.first,

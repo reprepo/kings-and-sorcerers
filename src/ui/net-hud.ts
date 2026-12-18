@@ -8,6 +8,7 @@ import { button, h, setAttr, setText, show } from './dom';
 import { LanguagePicker } from './hud';
 import { helpSection } from './menus';
 import { fullscreenButton } from './fullscreen';
+import { inkPlainButtons } from './ink';
 import { matchNotice, pausesText, rematch, speedName, type NetNow, type Notice } from './online';
 
 /** Verkko-ottelun yhteys. Paikallisessa ottelussa tätä ei ole. */
@@ -87,6 +88,7 @@ export class NetMenu {
   ) {
     this.currentAudio = { ...opts.audio };
     this.currentLang = opts.language;
+    inkPlainButtons(this.el);
     this.build();
   }
 
@@ -114,7 +116,7 @@ export class NetMenu {
     const speedLine = fi
       ? h('p', {}, 'Nopeus on ', h('strong', {}, speedName(o.speed)), '. Se on kaikilla sama.')
       : h('p', {}, 'Speed is ', h('strong', {}, speedName(o.speed)), '. It is the same for everyone.');
-    const card = h('div', { class: 'pergamentti kortti' },
+    const card = h('div', { class: 'pergamentti revittu kortti' },
       h('h1', {}, tr('Menu', 'Valikko')),
       h('div', { class: 'palstat' },
         h('div', { class: 'pino' },

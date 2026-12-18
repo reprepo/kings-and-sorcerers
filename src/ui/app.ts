@@ -8,6 +8,7 @@ import { Renderer } from '../render/renderer';
 import { createGame, createMatch, createTutorial } from '../sim/game';
 import { MAP_SIZES, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type Season } from '../sim/types';
 import { autoFullscreen, cancelAutoFullscreen } from './fullscreen';
+import { ensureInkFilters } from './ink';
 import { OnlineMenu } from './lobby';
 import { randomSeed } from './logic';
 import { Match } from './match';
@@ -44,6 +45,7 @@ export class App {
 
   constructor(private host: HTMLElement, private ui: HTMLElement) {
     setLang(this.settings.language);
+    ensureInkFilters(); // pergamenttien ja mustevetojen suotimet ottelun ja verkkoaulan laatikoille
     this.renderer = Renderer.create(host);
     this.renderer.catch(() => { /* kerrotaan, kun ottelua yritetään aloittaa */ });
     const save = (s: Settings): void => {

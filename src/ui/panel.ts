@@ -325,7 +325,7 @@ export class Panel {
     this.leaderBtn = button(tr('Commanders', 'Komentajat'), () => act.leaders(), { key: QUICK_KEYS.commanders, help: tr('Cycles through the king and commanders and centers on them.', 'Valitsee vuorotellen kuninkaan ja komentajat ja näyttää heidät kartalla.') });
     this.building = new BuildingPanel(faction, act);
     this.mine = new MinePanel();
-    this.el = h('div', { class: 'kulma' }, this.box, this.building.el, this.mine.el,
+    this.el = h('div', { class: 'kulma revittu' }, this.box, this.building.el, this.mine.el,
       this.quick = h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': tr('Select units', 'Valitse joukot') },
         button(tr('King', 'Kuningas'), () => act.commander(), { key: QUICK_KEYS.king, help: tr('Selects the king. Click again to center on them.', 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.') }),
         this.leaderBtn, this.soldierBtn, this.workerBtn, this.scoutBtn));
