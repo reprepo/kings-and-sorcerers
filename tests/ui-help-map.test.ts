@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import type { UnitKind } from '../src/sim/types';
 import { helpSteps } from '../src/ui/menus';
-import { BUILDING_HELP, UNIT_HELP, setHelpMap } from '../src/ui/names';
+import { isChief } from '../src/sim/units';
+import { SPELL_HELP, spellFail } from '../src/ui/magic';
+import { BUILDING_HELP, FACTION_HELP, UNIT_HELP, setHelpMap } from '../src/ui/names';
+import { cannotHitReason } from '../src/ui/sea';
 import { breakable } from '../src/ui/shop';
 
 afterEach(() => { setLang(DEFAULT_LANG); setHelpMap('classic'); });
@@ -48,5 +51,34 @@ describe('pitkät nimet napeissa', () => {
     expect(breakable('Laiva')).toBe('Laiva');
     expect(breakable('Anti-air ship')).toBe('Anti-air ship');
     expect(breakable('Transport ship')).toBe('Transport ship');
+  });
+});
+
+describe('tekstit vastaavat simulaatiota', () => {
+  for (const lang of ['en', 'fi'] as const) {
+    it(`laivoja koskevat lisäykset näkyvät vain Saaristossa (${lang})`, () => {
+      setLang(lang);
+      const ship = lang === 'fi' ? /laiv|sukellusvene/ : /ship|submarine/;
+      setHelpMap('classic');
+      expect(UNIT_HELP.bomber).not.toMatch(ship);
+      expect(SPELL_HELP.fireball).not.toMatch(ship);
+      for (const f of ['brute', 'noble'] as const) expect(FACTION_HELP[f]).not.toMatch(ship);
+      expect(cannotHitReason(['swordsman'], { unit: 'fighter' })).not.toMatch(ship);
+      setHelpMap('archipelago');
+      expect(UNIT_HELP.bomber).toMatch(ship);
+      expect(SPELL_HELP.fireball).toMatch(ship);
+      expect(FACTION_HELP.brute).toMatch(lang === 'fi' ? /tulilaiva/ : /fire ship/);
+      expect(FACTION_HELP.noble).toMatch(lang === 'fi' ? /sukellusvene/ : /submarine/);
+      expect(cannotHitReason(['swordsman'], { unit: 'fighter' })).toMatch(ship);
+    });
+    it(`tykkitorni vaatii linnan ja sepän pajan (${lang})`, () => {
+      setLang(lang);
+      expect(BUILDING_HELP.archerTower).toMatch(lang === 'fi' ? /linna ja sepän paja/ : /castle and blacksmith/);
+    });
+  }
+  it('lippulaivaa ei tarjota hallintaan, kuten simulaatio (isChief)', () => {
+    expect(isChief('flagship')).toBe(true);
+    expect(spellFail('mindControl', { id: 1, kind: 'flagship', at: { x: 0, y: 0 }, side: 'foe' })).not.toBeNull();
+    expect(spellFail('mindControl', { id: 1, kind: 'fighterShip', at: { x: 0, y: 0 }, side: 'foe' })).toBeNull();
   });
 });

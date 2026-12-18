@@ -35,6 +35,8 @@ const AIR_HITTERS_CLASSIC_FI = 'Siihen osuvat vain jousimiehet, velhot, hävitt�
 /** Ottelun karttatyyppi ohjeteksteille: Classicissa ohjeet eivät puhu laivoista. Match asettaa sen ennen paneelien luontia. */
 let helpMap: MapKind = 'classic';
 export const setHelpMap = (map: MapKind | undefined): void => { helpMap = map ?? 'classic'; };
+/** Ollaanko ohjeissa Saariston kartalla: laivoja koskevat lauseet näytetään vain siellä. */
+export const helpOnArchipelago = (): boolean => helpMap === 'archipelago';
 const seaFree = (text: string): string =>
   helpMap === 'archipelago' ? text : text.replace(AIR_HITTERS_EN, AIR_HITTERS_CLASSIC_EN).replace(AIR_HITTERS_FI, AIR_HITTERS_CLASSIC_FI);
 /** Saaristossa linnoitus avaa myös telakan. */
@@ -115,7 +117,9 @@ const UNIT_HELP_FI: Record<UnitKind, string> = {
 };
 
 /** Vahvuudet yhdellä lyhyellä rivillä. */
-export const UNIT_HELP: Record<UnitKind, string> = mapAware(localizedRecord(UNIT_HELP_EN, UNIT_HELP_FI), seaFree);
+const seaUnitExtra = (k: UnitKind): string =>
+  helpMap === 'archipelago' && k === 'bomber' ? tr(' It also hits ships.', ' Osuu myös laivoihin.') : '';
+export const UNIT_HELP: Record<UnitKind, string> = mapAware(localizedRecord(UNIT_HELP_EN, UNIT_HELP_FI), (text, k) => seaFree(text) + seaUnitExtra(k));
 
 export const BUILDING_NAMES: Record<BuildingKind, string> = localizedRecord(BUILDING_NAMES_EN, BUILDING_NAMES_FI);
 
@@ -134,7 +138,7 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   manaFountain: 'Trains the sorcerer. Sorcerer mana regenerates rapidly nearby.',
   futuristicTech: 'Radio hub: shows all your units in real time and delivers orders instantly without messengers.',
   scoutTower: 'Sees 14 tiles away. Does not attack.',
-  archerTower: 'Automatically shoots 7 tiles away, at ground and flying units. Upgrade it into either a cannon tower (castle) or a rocket tower (fortress), not both.',
+  archerTower: 'Automatically shoots 7 tiles away, at ground and flying units. Upgrade it into either a cannon tower (castle and blacksmith) or a rocket tower (fortress), not both.',
   cannonTower: 'Fires 7 tiles away, including underground targets. Explodes in a 2-tile radius (hits allies too), but cannot hit flying units. The ball explodes on the first enemy in its way, and a distant wall of yours can stop it.',
   rocketTower: 'Fireworks tower: fires rockets 9 tiles away that burst in a 1.8-tile radius. Hits only flying units (aircraft and flying wagons), never ground units or buildings.',
   shipyard: 'Builds ships. Archipelago only: build it on land with one full side against the sea. Ships leave from that side.',
@@ -155,7 +159,7 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   manaFountain: 'Kouluttaa velhon. Velhon mana palautuu nopeasti sen lähellä.',
   futuristicTech: 'Radiokeskus: näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman viestinviejiä.',
   scoutTower: 'Näkee 14 ruudun päähän. Ei ammu.',
-  archerTower: 'Ampuu itse 7 ruudun päähän sekä maajoukkoja että lentäviä. Siitä voi tehdä joko tykkitornin (linna) tai ilotulitustornin (linnoitus), ei molempia.',
+  archerTower: 'Ampuu itse 7 ruudun päähän sekä maajoukkoja että lentäviä. Siitä voi tehdä joko tykkitornin (linna ja sepän paja) tai ilotulitustornin (linnoitus), ei molempia.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Räjähtää 2 ruudun säteellä (osuu myös omiin), mutta ei lentäviin. Kuula räjähtää ensimmäiseen viholliseen, ja kaukana oleva oma muuri voi pysäyttää sen.',
   rocketTower: 'Ampuu ilotulitteita 9 ruudun päähän, ja ne räjähtävät 1,8 ruudun säteellä. Osuu vain lentäviin (ilmajoukkoihin ja lentäviin vaunuihin), ei koskaan maajoukkoihin eikä rakennuksiin.',
   shipyard: 'Rakentaa laivoja. Vain Saaristossa: rakenna maalle niin, että yksi sivu on kokonaan merta vasten. Laivat lähtevät siltä sivulta.',
@@ -189,7 +193,12 @@ const FACTION_HELP_FI: Record<Faction, string> = {
   brute: 'Voimakkaat ja kalliit joukot. Erikoisjoukot: jätti ja lentävä vaunu.',
   noble: 'Halvat ja heikommat joukot. Erikoisjoukot: vakooja ja M.O.L.E.',
 };
-export const FACTION_HELP: Record<Faction, string> = localizedRecord(FACTION_HELP_EN, FACTION_HELP_FI);
+const FACTION_SHIP: Record<Faction, readonly [string, string]> = {
+  brute: [' On the Archipelago also the fire ship.', ' Saaristossa myös tulilaiva.'],
+  noble: [' On the Archipelago also the submarine.', ' Saaristossa myös sukellusvene.'],
+};
+export const FACTION_HELP: Record<Faction, string> = mapAware(localizedRecord(FACTION_HELP_EN, FACTION_HELP_FI),
+  (text, f) => text + (helpMap === 'archipelago' ? tr(...FACTION_SHIP[f]) : ''));
 
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 

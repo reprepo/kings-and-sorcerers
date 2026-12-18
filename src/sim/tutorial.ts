@@ -1231,7 +1231,7 @@ export class TutorialDirector {
             { id: 'wall', done: wallDone, labelEn: 'Build a Wall or Gate', labelFi: 'Rakenna muuri tai portti' },
           ],
           { at: DEFENSE_SPOT, radius: 6.5, key: 'step6-defense' },
-          { tipEn: 'Scout Towers don’t shoot, but illuminate a huge 14-tile radius!', tipFi: 'Vartiotorni ei ammu, mutta valaisee valtavan 14 ruudun alueen!' },
+          { tipEn: 'Scout Towers don’t shoot, but illuminate a huge 14-tile radius!', tipFi: 'Tähystystorni ei ammu, mutta valaisee valtavan 14 ruudun alueen!' },
         );
       }
 
@@ -1512,8 +1512,8 @@ export class TutorialDirector {
         5, 'faction_flying_wagon',
         'Air complex & Flying wagon',
         'Ilmakeskus ja lentävä vaunu',
-        'The Flying wagon is built at the Air complex, which needs a Lumber mill and a Blacksmith. Select a worker and build a Lumber mill next to a forest (if you do not have one yet), then build an Air complex (Tech tab). Click it and train a Flying wagon [F]. It flies over walls and rivers and bombs from the air — only archers, sorcerers, fighters, towers and the castle can hit it. Its bombs hit your own units too, and Attack ground [A] bombs a chosen spot.',
-        'Lentävä vaunu tehdään ilmakeskuksessa, joka vaatii sahan ja sepän pajan. Valitse työläinen ja rakenna saha metsän viereen (jos sinulla ei vielä ole), rakenna sitten ilmakeskus (Kehitys-välilehti). Klikkaa sitä ja kouluta Lentävä vaunu [F]. Se lentää muurien ja jokien yli ja pommittaa ilmasta — siihen osuvat vain jousimiehet, velhot, hävittäjät, tornit ja linna. Pommit osuvat myös omiin, ja Ammu kohtaan [A] pommittaa valittua kohtaa.',
+        'The Flying wagon is built at the Air complex, which needs a Lumber mill and a Blacksmith. Select a worker and build a Lumber mill next to a forest (if you do not have one yet), then build an Air complex (Tech tab). Click it and train a Flying wagon [F]. It flies over walls and rivers and bombs from the air — only archers, sorcerers, fighters, archer and rocket towers and the castle can hit it. Its bombs hit your own units too, and Attack ground [A] bombs a chosen spot.',
+        'Lentävä vaunu tehdään ilmakeskuksessa, joka vaatii sahan ja sepän pajan. Valitse työläinen ja rakenna saha metsän viereen (jos sinulla ei vielä ole), rakenna sitten ilmakeskus (Kehitys-välilehti). Klikkaa sitä ja kouluta Lentävä vaunu [F]. Se lentää muurien ja jokien yli ja pommittaa ilmasta — siihen osuvat vain jousimiehet, velhot, hävittäjät, jousi- ja ilotulitustornit sekä linna. Pommit osuvat myös omiin, ja Ammu kohtaan [A] pommittaa valittua kohtaa.',
         [
           millItem,
           { id: 'air', done: airDone, labelEn: 'Build an Air complex (Tech tab)', labelFi: 'Rakenna ilmakeskus (Kehitys-välilehti)' },
