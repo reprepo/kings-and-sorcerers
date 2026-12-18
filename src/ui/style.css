@@ -1082,6 +1082,7 @@ input.koodi::placeholder { opacity: .45; }
 .koodirivi { display: flex; align-items: center; gap: 14px; min-height: 46px; }
 .osoite code { font-size: 17px; overflow-wrap: anywhere; }
 .huone .pino { gap: 6px; }
+.huone label[for="huoneseed"] { margin-top: 6px; }
 .huone .nopeus > button { flex: 1 1 auto; }
 .huone .karttakoko { flex-wrap: wrap; }
 .huone .karttakoko > button { flex: 1 1 auto; white-space: nowrap; }
@@ -1356,6 +1357,13 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
   background: no-repeat center / 3px 100% var(--viiva-pysty);
   pointer-events: none;
 }
+/* Ryhmän vaihtoehdot yhteisessä musteella piirretyssä laatikossa; tilaa jätetään valinnan ympyrälle. */
+.mustevalikko .ryhma.valintalaatikko { position: relative; padding: 6px 7px; color: var(--muste); }
+.ryhma.valintalaatikko > .mustelaatikko { opacity: .85; }
+/* Lukittu ryhmä (huoneessa muut kuin luoja): sama näkymä haaleana, ei muokattavissa */
+.mustevalikko .ryhma.lukittu { opacity: .5; }
+.mustevalikko .ryhma.lukittu > button:disabled { opacity: 1; cursor: default; }
+.mustevalikko .ryhma.lukittu > .valintamuste:hover { background: none; }
 .musteympyra {
   position: absolute;
   left: -4px;

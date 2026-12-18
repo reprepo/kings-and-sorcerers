@@ -39,6 +39,11 @@ export class SpeedPicker {
     }
   }
   set(v: number): void { for (const [k, b] of this.buttons) setAttr(b, 'aria-pressed', String(k === v)); }
+  /** Lukittuna valinta näkyy haaleana eikä sitä voi muuttaa (verkkohuoneessa muut kuin luoja). */
+  lock(on: boolean): void {
+    this.el.classList.toggle('lukittu', on);
+    for (const b of this.buttons.values()) b.disabled = on;
+  }
   retranslate(): void {
     setAttr(this.el, 'aria-label', tr('Game speed', 'Pelin nopeus'));
     for (const s of SPEEDS) {
