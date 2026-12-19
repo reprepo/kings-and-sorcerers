@@ -9,9 +9,10 @@ import { aimTower } from './combat';
 import { createScenario, practice, type Scenario } from './scenario';
 import type { Stage } from './staging';
 import { createTutorialDirector, TUTORIAL_SEED } from './tutorial';
+import { createSeaDirector, SEA_SEED } from './tutorial-sea';
 import { iceRisky, type ClimateOptions } from './climate';
 import { stepScenario } from './sim';
-import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialUiEvent, type UnitKind, type Vec } from './types';
+import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialPart, type TutorialUiEvent, type UnitKind, type Vec } from './types';
 import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
@@ -29,9 +30,13 @@ export function createMatch(setup: MatchSetup): MatchHandle {
   return buildMatch(setup).match;
 }
 
-/** Yhtenäinen interaktiivinen tutoriaaliottelu. */
-export function createTutorial(faction: Faction = 'brute'): TutorialGame {
-  const { scenario: s, director } = createTutorialDirector(faction);
+/**
+ * Interaktiivinen tutoriaaliottelu: part 'basics' = perusteet, 'sea' = Saaristo.
+ * startStep = Saariston vaihe, josta aloitetaan: aiemmat vaiheet ohitetaan valmiiksi tehtyinä (lopputaistelun uusinta).
+ */
+export function createTutorial(faction: Faction = 'brute', part: TutorialPart = 'basics', startStep = 0): TutorialGame {
+  const sea = part === 'sea';
+  const { scenario: s, director } = sea ? createSeaDirector(faction, startStep) : createTutorialDirector(faction);
   let version = 0;
   const dirty = (): number => ++version;
   const match: MatchHandle & { over: boolean } = {
@@ -54,7 +59,7 @@ export function createTutorial(faction: Faction = 'brute'): TutorialGame {
     },
     seat(): Game { return base; },
   };
-  const base = createSeat(TUTORIAL_SEED, s, match, 0, true, () => version, dirty);
+  const base = createSeat(sea ? SEA_SEED : TUTORIAL_SEED, s, match, 0, true, () => version, dirty);
   return {
     ...base,
     command(spec: CommandSpec): void {
@@ -87,7 +92,7 @@ export function createTutorial(faction: Faction = 'brute'): TutorialGame {
     forgeLetter(unitId: number, letter: Letter): ForgeResult {
       if (!director.state().permissions.commands.forgeLetter) return 'notPossible';
       const res = base.forgeLetter(unitId, letter);
-      if (res === 'ok') director.onForgeLetter();
+      if (res === 'ok') director.onForgeLetter(unitId, letter);
       dirty();
       return res;
     },

@@ -1,7 +1,7 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
 import type { AudioSettings } from '../audio/engine';
 import { CLIMATE_LABELS, DAY_PHASE_LABELS, MAP_KIND_TEXTS, getLang, onOffLabel, tr, type Lang } from '../i18n';
-import type { ClimatePace, Faction, MapKind, MapSizeKey, Season, UnitKind } from '../sim/types';
+import type { ClimatePace, Faction, MapKind, MapSizeKey, Season, TutorialPart, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
@@ -284,11 +284,79 @@ class ClimatePacePicker {
 
 type MenuModal = 'play' | 'help' | 'settings' | 'tutorial';
 
-/** Tutoriaalin puolivalinta: kumpi puoli ja sen erikoisjoukot opetetaan. */
-const tutorialCards = (): Record<Faction, { units: string; kinds: readonly UnitKind[] }> => ({
-  noble: { units: tr('Spy + M.O.L.E', 'Vakooja + M.O.L.E'), kinds: ['spy', 'mole'] },
-  brute: { units: tr('Giant + Flying wagon', 'Jätti + Lentävä vaunu'), kinds: ['giant', 'flyingWagon'] },
+/** Tutoriaalien valitsin: nimi, kuvaus ja kummankin puolen erikoisjoukot, jotka siinä opetetaan. */
+interface TutorialInfo { name: string; help: string; cards: Record<Faction, { units: string; kinds: readonly UnitKind[] }> }
+const tutorialInfo = (): Record<TutorialPart, TutorialInfo> => ({
+  basics: {
+    name: tr('Basics', 'Perusteet'),
+    help: tr(
+      'Teaches the basic mechanics plus the special units of the faction you choose.',
+      'Opettaa perusmekaniikat sekä valitsemasi puolen erikoisjoukot.',
+    ),
+    cards: {
+      noble: { units: tr('Spy + M.O.L.E', 'Vakooja + M.O.L.E'), kinds: ['spy', 'mole'] },
+      brute: { units: tr('Giant + Flying wagon', 'Jätti + Lentävä vaunu'), kinds: ['giant', 'flyingWagon'] },
+    },
+  },
+  sea: {
+    name: mapKindName('archipelago'),
+    help: tr(
+      'Teaches ships, landings, air war and winter ice. Play the basics first if the game is new to you.',
+      'Opettaa laivat, maihinnousun, ilmasodan ja talven jään. Pelaa ensin perusteet, jos peli on sinulle uusi.',
+    ),
+    cards: {
+      noble: { units: tr('Submarine', 'Sukellusvene'), kinds: ['submarine'] },
+      brute: { units: tr('Fire ship + Flying wagon', 'Tulilaiva + Lentävä vaunu'), kinds: ['fireShip', 'flyingWagon'] },
+    },
+  },
 });
+
+/** Tutoriaalin valinta: ylhäällä Perusteet / Saaristo, alla puolet. Puolen klikkaus aloittaa valitun tutoriaalin. */
+export class TutorialChooser {
+  readonly el: HTMLElement;
+  private part: TutorialPart | null = null;
+  private info = tutorialInfo();
+  private parts = new Map<TutorialPart, HTMLButtonElement>();
+  private help = h('p', { class: 'selitys', role: 'status' });
+  private cards = new Map<Faction, { btn: HTMLButtonElement; units: HTMLElement; pictures: HTMLElement }>();
+  constructor(onstart: (faction: Faction, part: TutorialPart) => void) {
+    const picker = h('div', { class: 'ryhma tutoriaalivalinta', role: 'group', 'aria-label': tr('Choose a tutorial', 'Valitse tutoriaali') });
+    for (const p of ['basics', 'sea'] as const) {
+      const b = button(this.info[p].name, () => this.set(p), { cls: 'valinta' });
+      this.parts.set(p, b);
+      picker.append(b);
+    }
+    const factions = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
+    for (const f of ['noble', 'brute'] as const) {
+      const units = h('span'), pictures = h('span');
+      const btn = h('button', { type: 'button', class: 'puoli', onclick: () => onstart(f, this.current) },
+        h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), units), pictures);
+      this.cards.set(f, { btn, units, pictures });
+      factions.append(btn);
+    }
+    this.el = h('div', { class: 'modaali-sisalto pino' },
+      picker,
+      this.help,
+      h('span', { class: 'otsake' }, tr('Choose your faction', 'Valitse puolesi')),
+      factions,
+    );
+    this.set('basics');
+  }
+  get current(): TutorialPart { return this.part ?? 'basics'; }
+  set(part: TutorialPart): void {
+    if (part === this.part) return;
+    this.part = part;
+    for (const [k, b] of this.parts) setAttr(b, 'aria-pressed', String(k === part));
+    const { help, cards } = this.info[part];
+    setText(this.help, help);
+    for (const [f, card] of this.cards) {
+      setText(card.units, cards[f].units);
+      card.pictures.replaceChildren(unitPictureRow(cards[f].kinds, f));
+    }
+  }
+  disable(on: boolean): void { for (const { btn } of this.cards.values()) btn.disabled = on; }
+  focus(): void { this.parts.get(this.current)!.focus(); }
+}
 
 const introText = (): string => tr(
   'Build a base, train units, and slay the enemy king. If your own king dies, you lose; in a team match, only when all your side\'s kings are dead. Units near your king or buildings obey immediately; distant orders are carried by messengers.',
@@ -330,7 +398,7 @@ function moveFocusByArrow(e: KeyboardEvent): void {
 export interface StartMenuCallbacks {
   onchange: (s: Settings) => void;
   onstart: (seed: string) => void;
-  ontutorial: (faction: Faction) => void;
+  ontutorial: (faction: Faction, part: TutorialPart) => void;
   ononline: () => void;
   onNextScene?: () => void;
   onViewChange?: (modalOpen: boolean) => void;
@@ -364,7 +432,7 @@ export class StartMenu {
   private helpCloseBtn!: HTMLButtonElement;
   private help!: HelpBrowser;
   private tutorialCloseBtn!: HTMLButtonElement;
-  private tutorialChoices: HTMLButtonElement[] = [];
+  private tutorial!: TutorialChooser;
   private settingsCloseBtn!: HTMLButtonElement;
   private error!: HTMLElement;
   private mainError!: HTMLElement;
@@ -715,28 +783,17 @@ export class StartMenu {
     }
   }
 
-  /** 4) Tutoriaalin puolivalinta: Noble (vakooja + M.O.L.E) tai Brute (jätti + lentävä vaunu). */
+  /** 4) Tutoriaalin valinta: Perusteet tai Saaristo ja puoli. */
   private buildTutorialModal(): HTMLElement {
     this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
-    const cards = tutorialCards();
-    const picker = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
-    this.tutorialChoices = [];
-    for (const f of ['noble', 'brute'] as const) {
-      const c = cards[f];
-      const b = h('button', {
-        type: 'button', class: 'puoli',
-        onclick: () => {
-          if (this.isBusy) return;
-          this.showMain();
-          this.cb.ontutorial(f);
-        },
-      },
-        h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.units)),
-        unitPictureRow(c.kinds, f));
-      b.disabled = this.isBusy;
-      this.tutorialChoices.push(b);
-      picker.append(b);
-    }
+    const part = this.tutorial?.current ?? 'basics'; // kielen vaihto ei muuta valintaa
+    this.tutorial = new TutorialChooser((f, p) => {
+      if (this.isBusy) return;
+      this.showMain();
+      this.cb.ontutorial(f, p);
+    });
+    this.tutorial.set(part);
+    this.tutorial.disable(this.isBusy);
     return h('div', {
       class: 'pergamentti revittu kortti modaali-kortti modaali-tutoriaali',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-tutoriaali', hidden: true,
@@ -745,14 +802,7 @@ export class StartMenu {
         h('h2', { id: 'modaali-otsikko-tutoriaali' }, tr('Tutorial', 'Tutoriaali')),
         this.tutorialCloseBtn,
       ),
-      h('div', { class: 'modaali-sisalto pino' },
-        h('span', { class: 'otsake' }, tr('Choose your faction', 'Valitse puolesi')),
-        h('p', { class: 'selitys' }, tr(
-          'The tutorial teaches every mechanic plus the special units of the faction you choose.',
-          'Tutoriaali opettaa kaikki pelimekaniikat sekä valitsemasi puolen erikoisjoukot.',
-        )),
-        picker,
-      ),
+      this.tutorial.el,
     );
   }
 
@@ -783,7 +833,7 @@ export class StartMenu {
     if (!wasOpen) this.cb.onViewChange?.(true);
     if (kind === 'play') this.start.focus();
     else if (kind === 'help') this.helpCloseBtn.focus();
-    else if (kind === 'tutorial') this.tutorialChoices[0]?.focus();
+    else if (kind === 'tutorial') { this.tutorial.set('basics'); this.tutorial.focus(); }
     else this.settingsCloseBtn.focus();
   }
 
@@ -853,7 +903,7 @@ export class StartMenu {
     this.isBusy = on;
     this.start.disabled = on;
     this.tutorialBtn.disabled = on;
-    for (const b of this.tutorialChoices) b.disabled = on;
+    this.tutorial.disable(on);
     setText(this.start, on ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu'));
   }
 
@@ -868,7 +918,7 @@ export class StartMenu {
     if (this.activeModal === 'play') this.start.focus();
     else if (this.activeModal === 'help') this.helpCloseBtn.focus();
     else if (this.activeModal === 'settings') this.settingsCloseBtn.focus();
-    else if (this.activeModal === 'tutorial') this.tutorialChoices[0]?.focus();
+    else if (this.activeModal === 'tutorial') this.tutorial.focus();
     else this.playBtn.focus();
   }
 }
@@ -942,11 +992,13 @@ export class PauseMenu {
   open(on: boolean): void { this.el.hidden = !on; if (on) this.first.focus(); }
 }
 
+/** first = tärkein nappi ylimpänä (esim. lopputaistelun uusinta). */
 export class EndScreen {
   readonly el: HTMLElement;
   private truth: HTMLButtonElement;
+  private primary: HTMLButtonElement;
   private lies = h('div', { class: 'valheet', hidden: true });
-  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => string[]) | null; actions: readonly HTMLElement[] }) {
+  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => string[]) | null; actions: readonly HTMLElement[]; first?: HTMLButtonElement | null }) {
     const fi = getLang() === 'fi';
     this.truth = button(tr('Show true map', 'Näytä oikea kartta'), () => {
       const lies = o.reveal!();
@@ -962,7 +1014,8 @@ export class EndScreen {
       this.lies.hidden = false;
       this.truth.hidden = true;
       this.el.classList.add('sivussa');
-    }, { cls: 'paanappi' });
+    }, { cls: o.first ? '' : 'paanappi' });
+    this.primary = o.first ?? this.truth;
     this.el = h('section', { class: `loppu ${o.tone}`, 'aria-label': tr('Match ended', 'Ottelu päättyi') },
       h('div', { class: 'pergamentti revittu kortti' },
         h('h1', {}, o.title),
@@ -971,11 +1024,11 @@ export class EndScreen {
           ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(o.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[o.faction]), ', karttakoodi ', h('code', {}, o.seed))
           : h('p', {}, 'Duration ', h('strong', {}, formatTime(o.tick)), ', faction ', h('strong', {}, FACTION_NAMES[o.faction]), ', seed ', h('code', {}, o.seed)),
         this.lies,
-        h('div', { class: 'pino' }, this.truth, ...o.actions),
+        h('div', { class: 'pino' }, ...(o.first ? [o.first] : []), this.truth, ...o.actions),
       ));
     this.truth.hidden = !o.reveal;
     setAttr(this.el, 'tabindex', '-1');
     inkPlainButtons(this.el);
   }
-  focus(): void { this.truth.focus(); }
+  focus(): void { this.primary.focus(); }
 }

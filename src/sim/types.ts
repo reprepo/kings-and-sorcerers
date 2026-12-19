@@ -535,6 +535,8 @@ export interface Game {
 }
 
 // ---- Tutoriaali ----
+/** basics = perusteet (tutorial.ts), sea = Saaristo (tutorial-sea.ts). */
+export type TutorialPart = 'basics' | 'sea';
 export type TutorialCommandKey =
   | 'move' | 'attack' | 'fight' | 'stop'
   | 'gather' | 'assist' | 'repair'
@@ -554,6 +556,7 @@ export interface TutorialChecklistItem {
   readonly done: boolean;
   readonly labelEn: string;
   readonly labelFi: string;
+  readonly optional?: boolean; // vapaaehtoinen kohta: vaihe valmistuu ilmankin
 }
 
 export interface TutorialSpotlight {

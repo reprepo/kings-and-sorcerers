@@ -15,6 +15,10 @@ function checkMark(done: boolean, i: number): HTMLElement {
   return el;
 }
 
+/** Hävisikö pelaaja viimeisessä vaiheessa: silloin loppuruutu voi tarjota lopputaistelua uudestaan. */
+export const lostFinale = (state: Pick<TutorialState, 'stepIndex' | 'stepCount'> | null, tone: 'voitto' | 'tappio' | 'kesken'): boolean =>
+  state !== null && tone === 'tappio' && state.stepIndex === state.stepCount - 1;
+
 export interface TutorialUiActions {
   focusSpot(): void;
   dismissSlowMo(): void;
@@ -120,7 +124,9 @@ export class TutorialPanel {
       'li',
       { class: item.done ? 'valmis' : '' },
       checkMark(item.done, i),
-      h('span', {}, fi ? item.labelFi : item.labelEn),
+      // Vapaaehtoisen merkintä on yliviivattavan tekstin ulkopuolella, joten se pysyy luettavana myös tehtynä.
+      h('span', {}, h('span', { class: 'kohta' }, fi ? item.labelFi : item.labelEn),
+        ...(item.optional ? [' ', inkBox(h('span', { class: 'vapaaehtoinen' }, tr('optional', 'vapaaehtoinen')), 321)] : [])),
     )));
 
     const tipText = fi ? state.tipFi : state.tipEn;

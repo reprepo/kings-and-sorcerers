@@ -119,6 +119,7 @@ export function stepScenario(s: Scenario): boolean {
   removeDestroyed(w);
   for (let i = 0; i < s.envoys.length; i++) stepEnvoy(w, s.envoys[i]);
   stepMagic(w);
+  s.guard?.(w);
   sinkCargo(w);
   const allUnits = w.units;
   let anyDead = false;
