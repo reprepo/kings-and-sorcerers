@@ -2,6 +2,18 @@
 import { getLang, tr } from '../i18n';
 import type { TutorialState } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
+import { inkBox, inkBoxPath, taperedStroke } from './ink';
+
+/** Tarkistuslistan ruutu ja tehdyn kohdan rasti kynällä vedettynä; joka rivillä hieman eri käsiala. */
+function checkMark(done: boolean, i: number): HTMLElement {
+  const el = h('span', { class: 'rasti', 'aria-hidden': 'true' });
+  const k = (i % 3) * 0.5;
+  el.innerHTML = '<svg viewBox="0 0 18 18" width="18" height="18">' +
+    `<path transform="translate(2 4)" d="${inkBoxPath(12.5, 12.5, 301 + i)}" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" opacity=".85"/>` +
+    (done ? `<path class="vahvistus" d="${taperedStroke([4.2, 9 - k], [6.4, 11], [7.8, 14.2], 2.4)}${taperedStroke([7.4, 14.6], [10.5, 7 + k], [17.2, 1.6 + k], 2.6)}"/>` : '') +
+    '</svg>';
+  return el;
+}
 
 export interface TutorialUiActions {
   focusSpot(): void;
@@ -13,8 +25,8 @@ export interface TutorialUiActions {
 export class TutorialPanel {
   readonly el: HTMLElement;
   private chapter = h('span', { class: 'tutoriaali-luku' });
-  private counter = h('span', { class: 'tutoriaali-nro' });
-  private slowBadge = h('span', { class: 'tutoriaali-hidastus', hidden: true });
+  private counter = h('span', { class: 'tutoriaali-nro' }, h('span'));
+  private slowBadge = h('span', { class: 'tutoriaali-hidastus', hidden: true }, h('span'));
   private barFill = h('b');
   private title = h('h2');
   private body = h('p', { class: 'tutoriaali-teksti' });
@@ -36,7 +48,7 @@ export class TutorialPanel {
     show(this.resumeBtn, false);
     show(this.continueBtn, false);
 
-    this.el = h('section', { class: 'pergamentti tutoriaali', 'aria-live': 'polite' },
+    this.el = h('section', { class: 'pergamentti revittu tutoriaali', 'aria-live': 'polite' },
       h('header', { class: 'tutoriaali-yla' },
         h('div', { class: 'tutoriaali-meta' }, this.chapter, this.counter),
         this.slowBadge,
@@ -53,12 +65,15 @@ export class TutorialPanel {
         this.skipBtn,
       ),
     );
+    inkBox(this.counter, 311);
+    inkBox(this.slowBadge, 312);
+    inkBox(this.el, 313).lastElementChild!.classList.add('valokehys'); // näkyy, kun lavavalo on päällä
     this.applyStaticTexts();
   }
 
   private applyStaticTexts(): void {
     setAttr(this.el, 'aria-label', tr('Tutorial', 'Tutoriaali'));
-    setText(this.slowBadge, tr('Spotlight · Slow motion', 'Lavavalo · Hidastus'));
+    setText(this.slowBadge.firstElementChild!, tr('Spotlight · Slow motion', 'Lavavalo · Hidastus'));
     setText(this.focusBtn.firstElementChild!, tr('Show spot', 'Näytä kohta'));
     setAttr(this.focusBtn, 'title', tr('Center camera and shine the spotlight on the objective.', 'Keskitä kamera ja näytä kohde lavavalolla.'));
     setText(this.resumeBtn.firstElementChild!, tr('Resume speed', 'Normaalinopeus'));
@@ -92,7 +107,7 @@ export class TutorialPanel {
     setText(this.chapter, fi
       ? `Luku ${state.chapterIndex + 1}/${state.chapterCount} · ${chTitle}`
       : `Chapter ${state.chapterIndex + 1}/${state.chapterCount} · ${chTitle}`);
-    setText(this.counter, `${state.stepIndex + 1} / ${state.stepCount}`);
+    setText(this.counter.firstElementChild!, `${state.stepIndex + 1} / ${state.stepCount}`);
     const pct = Math.round(((state.stepIndex + 1) / state.stepCount) * 100);
     setAttr(this.barFill, 'style', `width:${pct}%`);
 
@@ -101,10 +116,10 @@ export class TutorialPanel {
     setText(this.title, fi ? state.titleFi : state.titleEn);
     setText(this.body, fi ? state.bodyFi : state.bodyEn);
 
-    this.checklist.replaceChildren(...state.checklist.map((item) => h(
+    this.checklist.replaceChildren(...state.checklist.map((item, i) => h(
       'li',
       { class: item.done ? 'valmis' : '' },
-      h('span', { class: 'rasti', 'aria-hidden': 'true' }, item.done ? '✓' : '○'),
+      checkMark(item.done, i),
       h('span', {}, fi ? item.labelFi : item.labelEn),
     )));
 
