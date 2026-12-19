@@ -1,11 +1,11 @@
-// Joukkojen, rakennusten ja tuotteiden nimet sekä rakennusten lyhyet kuvaukset.
+// Joukkojen, rakennusten ja tuotteiden nimet sekä rakennusten ja joukkojen lyhyet kuvaukset.
 import {
   BUILDING_NAMES_EN, BUILDING_NAMES_FI, FACTION_NAMES_COMMON, SPELL_NAMES_EN, SPELL_NAMES_FI,
   UNIT_NAMES_EN, UNIT_NAMES_FI, UPGRADE_NAMES_EN, UPGRADE_NAMES_FI,
   buildingInline, cap, getLang, localizedRecord, requiresBuildingText, tr,
 } from '../i18n';
 import { isBuildingUpgrade } from '../sim/data';
-import type { BuildingKind, Faction, MapKind, ProductKind, SpellKind, UnitKind, UpgradeKind } from '../sim/types';
+import type { BuildingKind, Faction, MapKind, ProductKind, SpellKind, TrainableKind, UnitKind, UpgradeKind } from '../sim/types';
 
 export { buildingInline, cap };
 
@@ -35,23 +35,23 @@ export const BUILDING_NAMES: Record<BuildingKind, string> = localizedRecord(BUIL
 export const requiresText = (b: BuildingKind): string => requiresBuildingText(b);
 
 const BUILDING_HELP_EN: Record<BuildingKind, string> = {
-  main: 'Provides 10 food and trains workers. Gold and wood are delivered here. Can be upgraded to a fortress.',
+  main: 'Provides 10 food and trains workers.',
   fortress: 'Stronger main building with wider sight. Unlocks the blacksmith, magical sanctum, archer tower, rocket tower upgrade and gate, and with a lumber mill and blacksmith the air complex. Can be upgraded to a castle.',
   castle: 'Strongest main building with the widest sight, firing arrows up to 8 tiles away. Unlocks the workshop, cannon tower, and level 3 upgrades.',
-  barracks: 'Trains soldiers and scouts.',
+  barracks: 'Trains troops.',
   farm: 'Provides 8 food.',
   lumberMill: 'Wood can also be delivered here. Build it next to a forest.',
-  blacksmith: 'Improves weapons and armor for all soldiers.',
-  workshop: 'Builds catapults, M.O.L.E.s (Noble) and decoys.',
-  airComplex: 'Builds aircraft: fighters, bombers and air transports, and for the Brute flying wagons. Requires a fortress, lumber mill and blacksmith.',
-  manaFountain: 'Trains the sorcerer. Sorcerer mana regenerates rapidly nearby.',
-  futuristicTech: 'Radio hub: shows all your units in real time and delivers orders instantly without messengers.',
+  blacksmith: 'Improves weapons and armor.',
+  workshop: 'Builds war machines and decoys.',
+  airComplex: 'Builds aircraft.',
+  manaFountain: 'Trains sorcerers, their mana regenerates rapidly nearby.',
+  futuristicTech: 'Radio hub: See your units in real time, and orders arrive instantly.',
   scoutTower: 'Sees 14 tiles away. Does not attack.',
-  archerTower: 'Automatically shoots 7 tiles away, at ground and flying units. Upgrade it into either a cannon tower (castle and blacksmith) or a rocket tower (fortress), not both.',
+  archerTower: 'Shoots ground and flying units. Can be upgraded to a cannon tower or rocket tower.',
   cannonTower: 'Fires 7 tiles away, including underground targets. Explodes in a 1.25-tile radius (hits allies too) at half damage outside the tile it hits, but cannot hit flying units. The ball explodes on the first enemy in its way, and a distant wall of yours can stop it. Can be ordered to fire at a chosen spot (G) and fells trees in 3 hits.',
   rocketTower: 'Fireworks tower: fires rockets 9 tiles away that burst in a 1.8-tile radius. Hits only flying units (aircraft and flying wagons), never ground units or buildings.',
-  shipyard: 'Builds ships. Archipelago only: build it on the shore with one full side against the sea. It may stand partly in the water if at least one tile (for example a corner) is on land and workers can reach it from land. Ships leave from the sea side.',
-  wall: 'Blocks everyone. Drag with the mouse to build a long wall.',
+  shipyard: 'Builds ships.',
+  wall: 'Blocks the way. Drag with the mouse for a long wall.',
   gate: 'Only your own units can pass through. Leave a 1-tile gap in the wall for it.',
 };
 
@@ -59,24 +59,81 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Voidaan päivittää linnoitukseksi.',
   fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin, ilotulitustornin ja portin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
   castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa työpajan, tykkitornin ja 3. tason kehitykset.',
-  barracks: 'Kouluttaa sotilaita ja tiedustelijoita.',
+  barracks: 'Kouluttaa joukkoja.',
   farm: 'Tuo 8 ruokaa.',
   lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen.',
-  blacksmith: 'Parantaa kaikkien sotilaiden aseita ja haarniskoja.',
-  workshop: 'Rakentaa katapultteja, M.O.L.E:ja (Noble) ja valejoukkoja.',
-  airComplex: 'Rakentaa ilmajoukkoja: hävittäjiä, pommittajia ja ilmakuljetuksia sekä Brutelle lentäviä vaunuja. Vaatii linnoituksen, sahan ja sepän pajan.',
-  manaFountain: 'Kouluttaa velhon. Velhon mana palautuu nopeasti sen lähellä.',
-  futuristicTech: 'Radiokeskus: näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman viestinviejiä.',
+  blacksmith: 'Parantaa aseita ja haarniskoja.',
+  workshop: 'Rakentaa sotakoneita ja valejoukkoja.',
+  airComplex: 'Rakentaa ilmajoukkoja.',
+  manaFountain: 'Kouluttaa velhoja ja palauttaa niiden manaa.',
+  futuristicTech: 'Radiokeskus: Näet joukkosi reaaliajassa, ja käskyt menevät perille heti.',
   scoutTower: 'Näkee 14 ruudun päähän. Ei ammu.',
-  archerTower: 'Ampuu itse 7 ruudun päähän sekä maajoukkoja että lentäviä. Siitä voi tehdä joko tykkitornin (linna ja sepän paja) tai ilotulitustornin (linnoitus), ei molempia.',
+  archerTower: 'Ampuu maajoukkoja ja lentäviä. Voidaan päivittää tykki- tai ilotulitustorniksi.',
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Räjähtää 1,25 ruudun säteellä (osuu myös omiin, osumaruudun ulkopuolella puolella vahingolla), mutta ei osu lentäviin. Kuula räjähtää ensimmäiseen viholliseen, ja kaukana oleva oma muuri voi pysäyttää sen. Sen voi käskeä ampumaan haluttuun kohtaan (G), ja se kaataa puita 3 osumalla.',
   rocketTower: 'Ampuu ilotulitteita 9 ruudun päähän, ja ne räjähtävät 1,8 ruudun säteellä. Osuu vain lentäviin (ilmajoukkoihin ja lentäviin vaunuihin), ei koskaan maajoukkoihin eikä rakennuksiin.',
-  shipyard: 'Rakentaa laivoja. Vain Saaristossa: rakenna rantaan niin, että yksi sivu on kokonaan merta vasten. Telakka saa olla osin vedessä, kunhan vähintään yksi ruutu (esimerkiksi kulma) on maalla ja työläiset pääsevät sen viereen maalta. Laivat lähtevät merenpuoleiselta sivulta.',
-  wall: 'Estää kaikkien kulun. Vedä hiirellä, niin muurista tulee pitkä.',
+  shipyard: 'Rakentaa laivoja.',
+  wall: 'Estää kulun. Vedä hiirellä pitkä muuri.',
   gate: 'Vain omat joukkosi pääsevät läpi. Jätä sille muuriin yhden ruudun aukko.',
 };
 
 export const BUILDING_HELP: Record<BuildingKind, string> = mapAware(localizedRecord(BUILDING_HELP_EN, BUILDING_HELP_FI), (text, k) => text + seaExtra(k));
+
+/** Joukkojen lyhyet kuvaukset koulutusvalikkoon, kun osoitat joukkoa. */
+const UNIT_HELP_EN: Record<TrainableKind, string> = {
+  worker: 'Gathers gold and wood, and builds.',
+  messenger: 'Delivers orders to distant units.',
+  minicommander: 'Nearby units obey immediately.',
+  swordsman: 'Tough melee fighter.',
+  spearman: 'Weak melee fighter, strong against cavalry.',
+  archer: 'Shoots ground and flying units from range.',
+  cavalry: 'Fast. Strong against archers.',
+  scout: 'Fast rider who maps the terrain.',
+  giant: 'Hits many at once, strong against buildings.',
+  spy: 'Maps the terrain unnoticed by the enemy.',
+  catapult: 'Fires from long range. Strong against buildings.',
+  mole: 'Travels underground beneath units and walls.',
+  decoy: 'Fools the enemy by looking like a real unit from afar.',
+  sorcerer: 'Skilled spellcaster and forger.',
+  fighter: 'Fast nightmare for aircraft.',
+  bomber: 'Bombs ground units and buildings.',
+  airTransport: 'Carries units by air.',
+  flyingWagon: 'Slow and tough bomber.',
+  transportShip: 'Carries units across the sea.',
+  fighterShip: 'Fast warship for small threats.',
+  antiAirShip: 'Strong against flying units, weak against big ships.',
+  battleship: 'Slow and tough. Also fires at land.',
+  flagship: "The commander's ship, with a very long range.",
+  fireShip: 'Explodes among enemy ships.',
+  submarine: 'Maps the terrain hidden underwater. Visible only near the shore.',
+};
+const UNIT_HELP_FI: Record<TrainableKind, string> = {
+  worker: 'Kerää kultaa ja puuta ja rakentaa.',
+  messenger: 'Vie käskyjä kaukaisille joukoille.',
+  minicommander: 'Lähellä olevat joukot tottelevat heti.',
+  swordsman: 'Kestävä lähitaistelija.',
+  spearman: 'Heikko lähitaistelija, vahva ratsuväkeä vastaan.',
+  archer: 'Ampuu kaukaa maajoukkoja ja lentäviä.',
+  cavalry: 'Nopea. Vahva jousimiehiä vastaan.',
+  scout: 'Nopea ratsastaja, joka piirtää karttaa.',
+  giant: 'Osuu moneen kerralla, vahva rakennuksia vastaan.',
+  spy: 'Piirtää karttaa vihollisen huomaamatta.',
+  catapult: 'Ampuu kauas. Vahva rakennuksia vastaan.',
+  mole: 'Kulkee maan alla joukkojen ja muurien ali.',
+  decoy: 'Huijaa vihollista näyttäen kaukaa oikealta joukolta.',
+  sorcerer: 'Taitava loitsija, joka osaa väärentää.',
+  fighter: 'Nopea lentokoneiden painajainen.',
+  bomber: 'Pommittaa maajoukkoja ja rakennuksia.',
+  airTransport: 'Kuljettaa joukkoja ilmassa.',
+  flyingWagon: 'Hidas ja kestävä pommittaja.',
+  transportShip: 'Kuljettaa joukkoja meren yli.',
+  fighterShip: 'Nopea sotalaiva pikku-uhkien torjuntaan.',
+  antiAirShip: 'Vahva lentäviä, heikko isoja laivoja vastaan.',
+  battleship: 'Hidas ja kestävä. Ampuu myös maalle.',
+  flagship: 'Komentajan laiva, jolla on hyvin pitkä kantama.',
+  fireShip: 'Räjähtää vihollislaivojen keskellä.',
+  submarine: 'Piirtää karttaa piilossa veden alla. Näkyy vain rannan lähellä.',
+};
+export const UNIT_HELP: Record<TrainableKind, string> = localizedRecord(UNIT_HELP_EN, UNIT_HELP_FI);
 
 const UPGRADE_NAMES: Record<UpgradeKind, string> = localizedRecord(UPGRADE_NAMES_EN, UPGRADE_NAMES_FI);
 export const isUpgrade = (k: ProductKind): k is UpgradeKind => k === 'weapons' || k === 'armor';
