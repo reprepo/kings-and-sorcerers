@@ -8,7 +8,8 @@ import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
 import { Renderer } from '../render/renderer';
 import { createLocalMatch, createTutorial, practice as practiceSetup } from '../sim/game';
-import { MAP_SIZES, type Faction, type PlayerId } from '../sim/types';
+import { SEA_FINALE } from '../sim/tutorial-sea';
+import { MAP_SIZES, type Faction, type PlayerId, type TutorialPart } from '../sim/types';
 import { autoFullscreen, cancelAutoFullscreen } from './fullscreen';
 import { ensureInkFilters } from './ink';
 import { OnlineMenu } from './lobby';
@@ -70,7 +71,7 @@ export class App {
         this.maybeFullscreen();
         void this.start(seed, this.settings);
       },
-      ontutorial: (f) => { this.maybeFullscreen(); void this.startTutorial(f); },
+      ontutorial: (f, part) => { this.maybeFullscreen(); void this.startTutorial(f, part); },
       ononline: () => this.openOnline(''),
       onNextScene: () => this.showcase.next(),
       onViewChange: (open) => this.showcase.setFraming(open ? 'center' : 'menu'),
@@ -154,8 +155,8 @@ export class App {
     }
   }
 
-  /** Tutoriaali valitulla puolella; uusinta ja uusi peli pitävät saman puolen. */
-  private async startTutorial(faction: Faction): Promise<void> {
+  /** Valittu tutoriaali valitulla puolella; uusinta ja uusi peli aloittavat saman tutoriaalin alusta samalla puolella. */
+  private async startTutorial(faction: Faction, part: TutorialPart, startStep = 0): Promise<void> {
     this.menu.busy(true);
     try {
       const renderer = await this.renderer;
@@ -168,10 +169,11 @@ export class App {
         setAudio: (p) => this.setAudio(p),
         language: this.settings.language,
         setLanguage: (l) => this.setLanguage(l),
-        restart: () => void this.startTutorial(faction),
-        fresh: () => void this.startTutorial(faction),
+        restart: () => void this.startTutorial(faction, part),
+        fresh: () => void this.startTutorial(faction, part),
+        ...(part === 'sea' ? { retryFinale: () => void this.startTutorial(faction, part, SEA_FINALE) } : {}),
         quit: () => this.quit(),
-      }, this.audio, () => createTutorial(faction)), renderer);
+      }, this.audio, () => createTutorial(faction, part, startStep)), renderer);
       this.menu.busy(false);
     } catch (e) {
       console.error(e);

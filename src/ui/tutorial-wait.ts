@@ -10,9 +10,11 @@ type Info = Pick<GameView, 'own' | 'routes'>;
 /** Työ, joka ei lopu itsestään: partio, keruu, seuraaminen ja maahan ampuminen. */
 const endless = (s: Pick<Stop, 'kind' | 'patrol' | 'ground'>): boolean => !!s.patrol || !!s.ground || s.kind === 'gather' || s.kind === 'follow';
 
-/** Onko joukolla käsky, joka valmistuu aikanaan. Loputon työ jonon kärjessä pysäyttää koko jonon, joten sitä ei odoteta. */
+/** Onko joukolla käsky, joka valmistuu aikanaan. Loputon työ jonon kärjessä pysäyttää koko jonon, joten sitä ei odoteta.
+ *  Yhteyden ulkopuolella olevaa (esim. toisella saarella) ei myöskään odoteta: sen viimeisin tieto voi jäädä "matkalla"-tilaan,
+ *  eikä pelaaja saa tietää, milloin se on perillä. */
 function busy(u: OwnView, stops: readonly Stop[] | undefined): boolean {
-  if (u.thrall || u.lost || u.missing || u.repeat || u.followId !== null || u.state === 'blocked' || u.aboard) return false;
+  if (!u.live || u.thrall || u.lost || u.missing || u.repeat || u.followId !== null || u.state === 'blocked' || u.aboard) return false;
   const working = u.job === 'build' || u.job === 'repair', area = u.area != null && u.area.kind !== 'gather';
   // Perillä olevalla ei ole enää reittiä, mutta sen työ tai jono voi olla kesken.
   const steps: readonly Pick<Stop, 'kind' | 'patrol' | 'ground'>[] = stops ?? u.queue;
