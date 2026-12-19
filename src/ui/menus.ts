@@ -85,7 +85,7 @@ function keys(): readonly HelpRow[] {
       ['Shift + käsky', 'lisää jonoon, jono lähtee, kun nostat Shiftin'],
       ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
       ['Pause, Esc, + ja −', 'tauko, valikko, nopeus'],
-      ['Enter', 'kirjoita viesti verkkopelissä'],
+      ['Enter', 'kirjoita viesti tai komento (/help näyttää komennot)'],
       ['§', '2×: pingaa liittolaiselle (myös pikkukartalla); kirjoita halutessasi teksti, Enter lähettää ja Esc peruu; pohjassa + veto: piirrä'],
       ['F11', 'koko näyttö'],
       ['Ctrl + Z', 'kumoa viimeisin muutos karttaa väärentäessä'],
@@ -116,7 +116,7 @@ function keys(): readonly HelpRow[] {
       ['Shift + order', 'add to queue; sent when you release Shift'],
       ['Arrow keys, Space', 'pan map, center on main building'],
       ['Pause, Esc, + and −', 'pause, menu, speed'],
-      ['Enter', 'write a chat message online'],
+      ['Enter', 'write a chat message or a command (/help lists the commands)'],
       ['§ or `', '2×: ping your ally (also on the minimap); type a text if you like, Enter sends and Esc cancels; hold + drag: draw'],
       ['F11', 'fullscreen'],
       ['Ctrl + Z', 'undo last edit while forging a map'],
@@ -946,7 +946,7 @@ export class EndScreen {
   readonly el: HTMLElement;
   private truth: HTMLButtonElement;
   private lies = h('div', { class: 'valheet', hidden: true });
-  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => string[]) | null; actions: readonly HTMLElement[] }) {
+  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => string[]) | null; actions: readonly HTMLElement[]; note?: string | undefined }) {
     const fi = getLang() === 'fi';
     this.truth = button(tr('Show true map', 'Näytä oikea kartta'), () => {
       const lies = o.reveal!();
@@ -970,6 +970,7 @@ export class EndScreen {
         fi
           ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(o.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[o.faction]), ', karttakoodi ', h('code', {}, o.seed))
           : h('p', {}, 'Duration ', h('strong', {}, formatTime(o.tick)), ', faction ', h('strong', {}, FACTION_NAMES[o.faction]), ', seed ', h('code', {}, o.seed)),
+        ...(o.note ? [h('p', { class: 'dev-huomautus' }, o.note)] : []),
         this.lies,
         h('div', { class: 'pino' }, this.truth, ...o.actions),
       ));

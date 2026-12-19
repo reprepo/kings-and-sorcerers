@@ -70,6 +70,7 @@ export function towerToRocket(m: Mind): BuildingView | null {
 interface Battery { at: Vec; range: number; risk: number }
 /** Tunnetut ilmaan ampuvat tornit. Lasketaan kerran ajatusta kohti: lista on lyhyt, ja reitit käyvät sen läpi monesti. */
 const batteries = new WeakMap<Mind, { tick: number; list: Battery[] }>();
+export const forgetAir = (m: Mind): void => { batteries.delete(m); };
 function aaTowers(m: Mind): Battery[] {
   const old = batteries.get(m);
   if (old && old.tick === m.tick) return old.list;

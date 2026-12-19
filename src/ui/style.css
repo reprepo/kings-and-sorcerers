@@ -1589,3 +1589,33 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 /* Ryhmän vaihtoehdot omissa laatikoissaan pienellä raolla */
 .mustepeli .ryhma:has(> .pelimuste) { gap: 3px; }
 #ui .ryhma > .pelimuste { margin-left: 0; border-radius: 3px; }
+
+/* ---- Yksinpelin chat ja devmode ---- */
+.viestit li.peli { white-space: pre-line; color: #543f29; }
+.loki .viestit.yksin ol { height: 120px; }
+.dev-huomautus { font-weight: 600; color: var(--punainen); }
+.dev-ylapalkki { display: inline-flex; align-items: center; gap: 6px; }
+.dev-merkki { background: var(--punainen); color: #fff3da; border-radius: 3px; padding: 1px 7px; font-size: 13px; letter-spacing: .04em; }
+.dev-piirros { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dev-tiedot { position: absolute; left: 396px; bottom: 66px; max-width: calc(100vw - 396px - 372px); padding: 5px 9px; background: #241708d9; color: #fbf1d8; border-radius: 3px; font: 12px/1.45 ui-monospace, monospace; white-space: pre-line; pointer-events: none; }
+.dev-paikka { position: absolute; inset: 0; pointer-events: none; z-index: 26; } /* yläpalkin ja loppuruudun päällä, valikon alla */
+.dev-paneeli { position: absolute; right: 12px; top: 76px; width: 348px; max-height: calc(100vh - 92px); display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; pointer-events: auto; box-shadow: 0 4px 14px #0006; }
+.dev-paneeli button { font-size: 14px; min-height: 28px; padding: 3px 8px; }
+.dev-otsikko { display: flex; align-items: center; gap: 6px; cursor: move; touch-action: none; user-select: none; }
+.dev-otsikko strong { margin-right: auto; font: 400 21px/1.1 var(--otsikko); }
+.dev-paneeli .dev-pieni { min-width: 28px; padding: 1px 7px; }
+.dev-valilehdet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.dev-sisus { display: flex; flex-direction: column; gap: 9px; overflow: hidden auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; }
+.dev-pino { display: flex; flex-direction: column; gap: 5px; }
+.dev-paneeli .dev-kytkin { text-align: left; justify-content: flex-start; }
+.dev-ryhma { display: flex; flex-direction: column; gap: 3px; }
+.dev-rivi { display: flex; flex-wrap: wrap; align-items: end; gap: 5px; }
+.dev-kentta { display: flex; flex-direction: column; gap: 1px; flex: 1 1 90px; min-width: 0; font-size: 13px; color: var(--muste-haalea); }
+.dev-kentta select, .dev-kentta input { pointer-events: auto; font: inherit; font-size: 14px; color: var(--muste); background: var(--pergamentti-vaalea); border: 1.5px solid var(--muste); border-radius: 3px; padding: 3px 6px; min-height: 28px; width: 100%; min-width: 0; }
+.dev-sisus > * { flex: none; }
+.ylapalkki .dev-nappi { padding-inline: 7px; }
+.ylapalkki.tiivis-4 .dev-merkki { display: none; } /* kapealla näytöllä punainen nappi on merkki */
+.dev-ohje { margin: 0; font-size: 13px; color: var(--muste-haalea); }
+.dev-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.dev-lista li { display: flex; align-items: center; gap: 5px; font-size: 14px; }
+.dev-lista li > span { margin-right: auto; }

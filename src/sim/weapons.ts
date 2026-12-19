@@ -9,7 +9,7 @@ import { fly, launch, launches, leadPoint } from './shots';
 import { T, idx, type Team, type Vec } from './types';
 import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, hitsBuildings, isArmed, layerOf, type Weapon } from './units';
 import { TREE_WOOD } from './workers';
-import { cloaked, dist, spared, vec, type Building, type Unit, type World } from './world';
+import { cloaked, devRule, dist, spared, vec, type Building, type Unit, type World } from './world';
 
 export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
 
@@ -36,7 +36,7 @@ const TOUCH = 0.01; // näin lähellä rakennuksen reunaa räjähtänyt ammus os
 export let hurtSeq = 0;
 
 function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): void {
-  t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
+  if (!devRule(w, 'god', t.owner)) t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
   const own = razer(w, attacker, t);
   if (own) { // käskystä tuhottava oma ei puolustaudu, pakene eikä hälytä muita avuksi
     if (own.master !== t.master) w.news.push({ kind: 'betrayed', owner: t.master, by: own.master, what: null, unit: t.kind, at: vec(t), unitId: t.id });
@@ -50,7 +50,7 @@ function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: n
 }
 
 function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, attacker: number): void {
-  b.hp -= damage * weapon.building * armorFactor(BUILDING_ARMOR);
+  if (!devRule(w, 'god', b.owner)) b.hp -= damage * weapon.building * armorFactor(BUILDING_ARMOR);
   const own = razer(w, attacker, b);
   if (own) {
     if (own.master !== b.owner) w.news.push({ kind: 'betrayed', owner: b.owner, by: own.master, what: b.kind, at: centreOf(b), unitId: 0 });

@@ -38,6 +38,8 @@ interface MarchCohort {
 }
 let marchWorld: World | null = null;
 let marchTick = -1;
+/** Unohtaa askelkohtaisen välimuistin, kun maailmaa on muutettu askelten välissä (dev.ts). */
+export function forgetMarchCache(): void { marchWorld = null; }
 const marchInfo = new Map<string, MarchCohort>();
 const marchPool: MarchCohort[] = [];
 let marchPoolUsed = 0;

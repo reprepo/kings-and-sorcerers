@@ -32,6 +32,7 @@ const LACK_NAMES: Record<Lack, string> = localizedRecord(
 
 /** Mitä hinnasta puuttuu. Null, kun varat riittävät. */
 export function shortage(r: Resources, need: { gold: number; wood: number; food?: number }): Shortage | null {
+  if (r.free) return null;
   const missing: Shortage['missing'] = {}, food = need.food ?? 0;
   if (r.gold < need.gold) missing.gold = Math.ceil(need.gold - r.gold);
   if (r.wood < need.wood) missing.wood = Math.ceil(need.wood - r.wood);

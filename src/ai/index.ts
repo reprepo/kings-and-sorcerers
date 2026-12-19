@@ -1,18 +1,18 @@
 // Tekoälyvastustaja (docs/VAIHE6.md). Pelaa samalla Game-rajapinnalla kuin ihminen ja näkee vain oman näkymänsä.
-import type { Game } from '../sim/types';
-import { createAir, fleeByAir, kingAway, runAir, type Air } from './air';
+import type { BuildingKind, Game, UnitKind, Vec } from '../sim/types';
+import { createAir, fleeByAir, forgetAir, kingAway, runAir, type Air } from './air';
 import { createDeceit, runDeceit, trainTricksters, type Deceit } from './deceit';
 import { createDefence, defend, findThreat, lastStand, outpostDefenders, type Defence } from './defence';
 import { createEconomy, kingHome, runEconomy, type Economy } from './economy';
 import { MINUTE, SECOND, gap } from './geo';
 import { SKILLS, type Level } from './levels';
-import { askSilent, createMind, look, type Mind } from './mind';
-import type { FleetStats } from './fleet';
-import { createNaval, fleeBySea, kingAbroad, runNaval, type Naval } from './naval';
+import { askSilent, createMind, foeBase, look, type Mind } from './mind';
+import { forgetFleet, type FleetStats } from './fleet';
+import { createNaval, fleeBySea, forgetNaval, kingAbroad, runNaval, type Naval } from './naval';
 import { Dice } from './rng';
 import { createScouting, runScouting, type Scouting } from './scouting';
 import { createTraining, runTraining, type Training } from './training';
-import { createWar, homeTroops, runWar, type War } from './war';
+import { createWar, forgetWar, homeTroops, runWar, type War } from './war';
 
 export type { Level } from './levels';
 export interface Ai {
@@ -20,6 +20,24 @@ export interface Ai {
   step(game: Game): void;
   /** Tekoälyn sisäinen tila testeille ja mittauksille (ei vaikuta peliin). null ennen ensimmäistä askelta. */
   inspect(): AiState | null;
+  /** Mitä tekoäly aikoo ja uskoo. Vain luettavaksi (yksinpelin devmode). null ennen ensimmäistä askelta. */
+  think(): AiThought | null;
+  /** Olio, josta koko muisti löytyy, tilan tallennusta varten. */
+  readonly memory: object;
+  /** Unohtaa lasketut välitulokset, kun muisti on palautettu aiempaan tilaan. */
+  forget(): void;
+}
+/** Tekoälyn aikeet ja käsitys vihollisesta sen omien havaintojen mukaan. */
+export interface AiThought {
+  level: Level; phase: string; launches: number; force: number; soldiers: number; workers: number;
+  threatAgo: number | null;                          // askelia siitä, kun kotona nähtiin uhka
+  beaten: boolean;                                   // uskoo vihollisen tukikohdan olevan hävitetty
+  saving: { gold: number; wood: number };            // tähän säästetään
+  home: Vec; foeBase: Vec; target: Vec | null; expansion: Vec | null;
+  building: { kind: BuildingKind; at: Vec }[];       // tilatut työmaat
+  foes: { kind: UnitKind; x: number; y: number; tick: number; seen: boolean; sketch: boolean }[];
+  foeBuildings: { kind: BuildingKind; x: number; y: number; size: number }[];
+  doubts: { at: Vec; checked: boolean }[];           // paikat, joissa kartta on ollut ristiriidassa
 }
 /** Mitä tekoäly on tehnyt: ilmasodan ja laivaston tilastot sekä sodan vaihe. */
 export interface AiState {
@@ -32,14 +50,16 @@ interface Brain { m: Mind; economy: Economy; training: Training; scouting: Scout
 
 export function createAi(opts: { seed: string; level: Level }): Ai {
   const skill = SKILLS[opts.level], dice = new Dice(`${opts.seed}/${opts.level}`);
-  let brain: Brain | null = null, clock = 0;
+  const memory: { brain: Brain | null; clock: number; dice: Dice } = { brain: null, clock: 0, dice };
   return {
+    memory,
     step(game): void {
-      const now = clock++;
+      const now = memory.clock++;
+      let brain = memory.brain;
       if (!brain) {
         const m = createMind(game, skill, dice);
         // Järjestys on sama kuin ennen Saaristoa: osat arpovat alkuarvonsa samasta nopasta.
-        brain = { m, economy: createEconomy(), training: createTraining(m), scouting: createScouting(m), defence: createDefence(), war: createWar(m), deceit: createDeceit(), air: createAir(), naval: null };
+        brain = memory.brain = { m, economy: createEconomy(), training: createTraining(m), scouting: createScouting(m), defence: createDefence(), war: createWar(m), deceit: createDeceit(), air: createAir(), naval: null };
         if (m.isles) brain.naval = createNaval(m, brain.war);
         runEconomy(m, brain.economy);
         return;
@@ -55,7 +75,26 @@ export function createAi(opts: { seed: string; level: Level }): Ai {
       else if (beat % 4 === 2) { askSilent(brain.m, (brain.war.phase === 'home' ? 45 : 80) * SECOND); runScouting(brain.m, brain.scouting); }
       else runDeceit(brain.m, brain.deceit, brain.war);
     },
+    forget(): void {
+      if (!memory.brain) return;
+      const { m, war } = memory.brain;
+      forgetAir(m); forgetFleet(m); forgetNaval(m); forgetWar(war);
+    },
+    think(): AiThought | null {
+      if (!memory.brain) return null;
+      const { m, war, economy } = memory.brain;
+      return {
+        level: opts.level, phase: war.phase, launches: war.launches, force: war.force.size, soldiers: m.soldiers.length, workers: m.workers.length,
+        threatAgo: m.alarm > 0 ? m.tick - m.alarm : null, beaten: m.beaten, saving: { ...m.reserve },
+        home: { ...m.home }, foeBase: { ...foeBase(m) }, target: war.target && { ...war.target }, expansion: economy.expansion && { ...economy.expansion },
+        building: economy.projects.map((p) => ({ kind: p.kind, at: { ...p.at } })),
+        foes: [...m.foes.values()].map(({ kind, x, y, tick, seen, sketch }) => ({ kind, x, y, tick, seen, sketch })),
+        foeBuildings: [...m.foeBuildings.values()].map(({ kind, x, y, size }) => ({ kind, x, y, size })),
+        doubts: m.doubts.map((d) => ({ at: { ...d.at }, checked: d.checked })),
+      };
+    },
     inspect(): AiState | null {
+      const { brain } = memory;
       if (!brain) return null;
       const { war, air, naval } = brain;
       return {
