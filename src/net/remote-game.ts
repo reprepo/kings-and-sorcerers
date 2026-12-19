@@ -1,6 +1,6 @@
 // Verkkopeli samalla Game-rajapinnalla kuin paikallinen ottelu. Näkymät tulevat palvelimelta ja odottavat hetken puskurissa,
 // jotta liike on sulavaa. Käskyt lähtevät viesteinä, ja niiden vaikutus näkyy seuraavissa näkymissä.
-import { LIMITS, type GameMessage, type MatchEnd } from './protocol';
+import { LIMITS, type GameMessage, type MatchEnd, type TeamMark } from './protocol';
 import { forgeable, localRules, type Local } from './local';
 import {
   DONATE_AMOUNT, TPS, type BuildingKind, type Chart, type CommandSpec, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit,
@@ -27,6 +27,8 @@ export interface FrameStep { steps: number; alpha: number }
 export class RemoteGame implements Game {
   /** Väärennöksen lopullinen vastaus palvelimelta. */
   onForged: ((unitId: number, what: 'sketch' | 'letter', result: ForgeResult) => void) | null = null;
+  /** Liittolaisen pingi tai piirros. */
+  onMark: ((m: TeamMark) => void) | null = null;
   private current: GameView;
   private queue: GameView[] = [];
   private end: MatchEnd | null = null;

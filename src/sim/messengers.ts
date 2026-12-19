@@ -9,7 +9,7 @@ import { mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
 import { STATS, isShip } from './units';
 import { forgeryOf } from './deceit';
 import { shadowOf, stateSeen } from './magic';
-import { asOwned, dist, jobOf, stateOf, vec, type Courier, type CourierTarget, type Dispatch, type Order, type Report, type RouteLeg, type Unit, type World } from './world';
+import { asOwned, dist, jobOf, lentKings, stateOf, vec, type Courier, type CourierTarget, type Dispatch, type Errand, type Order, type Player, type Report, type RouteLeg, type Unit, type World } from './world';
 import type { Belief } from './belief';
 
 export const HANDOFF_RADIUS = 2.5;
@@ -23,11 +23,18 @@ const REJECT_TICKS = 60;
 const STRAGGLER_RADIUS = 15; // löytyneen ryhmän puuttuvia etsitään vain näin läheltä
 const STUCK_LIMIT = 60;
 
-/** Lähin elossa oleva komentaja (myös lippulaiva). Jos kaikki ovat kaatuneet, kuninkaan viimeinen paikka. */
+/** Lähin elossa oleva komentaja (myös lippulaiva ja oman kuninkaan kuoltua liittolaisen kuningas). Jos kaikki ovat kaatuneet, kuninkaan viimeinen paikka. */
 export function nearestChief(w: World, owner: PlayerId, at: Vec): Unit {
   let best = w.players[owner].king, bestD = best.dead ? Infinity : dist(best, at);
   for (const u of w.units) if ((u.kind === 'minicommander' || u.kind === 'flagship') && u.owner === owner && !u.dead && dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
+  for (const u of lentKings(w, owner)) if (dist(u, at) < bestD) { best = u; bestD = dist(u, at); }
   return best;
+}
+
+/** Paikka, josta pelaajan käskyt lähtevät: oma kuningas tai hänen kuoltuaan lähin elossa oleva komentaja. */
+export function commandPost(w: World, owner: PlayerId): Vec {
+  const { king } = w.players[owner];
+  return vec(king.dead ? nearestChief(w, owner, king) : king);
 }
 
 /** Lähettää olemassa olevan viestinviejän matkaan viemään käskyä. */
@@ -159,10 +166,37 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
   return false;
 }
 
+/** Peruu kuninkaattoman pelaajan noudon liittolaisen kuninkaalta. */
+export function cancelErrand(w: World, p: Player, e: Errand): void {
+  p.errands = p.errands.filter((o) => o !== e);
+  cancelDispatch(w, p.belief, e.chief, e);
+}
+
+/** Kuninkaattoman pelaajan noudot liittolaisen kuninkaalta: viestinviejä kävelee, kuningas jatkaa omia toimiaan. */
+export function stepErrands(w: World, p: Player, onHanded: (courier: Unit, e: Errand) => void): void {
+  if (p.errands.length === 0) return;
+  const b = p.belief;
+  for (const e of p.errands.slice()) {
+    if (b) e.targets = e.targets.filter((t) => b.ghosts.get(t.id)?.live === false);
+    const m = w.byId.get(e.messengerId);
+    if (e.targets.length === 0 || e.chief.dead || !m || m.dead || m.courier || m.meetChiefId !== e.chief.id) { cancelErrand(w, p, e); continue; }
+    if (m.thrall) continue;
+    if (dist(m, e.chief) <= HANDOFF_RADIUS) {
+      p.errands = p.errands.filter((o) => o !== e);
+      startCourier(w, m, e.order, e.targets);
+      onHanded(m, e);
+      continue;
+    }
+    e.stuckTicks = m.goal ? 0 : e.stuckTicks + 1; // pysähtynyt kesken matkan: kuninkaan luo ei pääse
+    if (e.stuckTicks > STUCK_LIMIT) cancelErrand(w, p, e);
+  }
+}
+
 /** Viestinviejän askel kävellessä kuninkaan/komentajan luo hakemaan käskyä. Palauttaa true, jos se kävelee vastaan. */
 export function messengerMeetStep(w: World, u: Unit): boolean {
   const chief = w.byId.get(u.meetChiefId);
-  const d = chief && !chief.dead ? chief.dispatches.find((x) => x.messengerId === u.id) : undefined;
+  const waiting = chief?.owner === u.owner ? chief.dispatches : w.players[u.owner].errands;
+  const d = chief && !chief.dead ? waiting.find((x) => x.messengerId === u.id) : undefined;
   if (!chief || !d) {
     u.meetChiefId = 0;
     halt(u);

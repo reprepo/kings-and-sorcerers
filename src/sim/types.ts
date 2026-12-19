@@ -34,9 +34,24 @@ export type SpectatorMode = 'omniscient' | 'own' | 'follow';
 export type SpectatorSettings = Record<SpectatorMode, boolean>;
 export const DEFAULT_SPECTATOR: SpectatorSettings = { omniscient: true, own: true, follow: true };
 export const MAX_PLAYERS = 6;
-/** Pelaajien tunnusvärit FFA-otteluissa (enintään 6 pelaajaa). */
+/** Pelaajien tunnusvärit, kun pelaajia on enemmän kuin kaksi: FFA ja joukkueottelut (enintään 6 pelaajaa). */
 export const PLAYER_COLORS = [0x2e6bd9, 0xc9382b, 0x2e9a4c, 0xd99b1e, 0x8c44c9, 0x1f9da8] as const;
 export const PLAYER_COLOR_HEX = ['#2e6bd9', '#c9382b', '#2e9a4c', '#d99b1e', '#8c44c9', '#1f9da8'] as const;
+/** Joukkueottelun tunnusvärit pelaajajärjestyksessä: puoli 0 saa kylmiä värejä (sininen, vihreä, turkoosi) ja puoli 1 lämpimiä
+ *  (punainen, keltainen, violetti), jotta puolet erottuvat toisistaan. Yli kolmen pelaajan puoli jatkaa toisen puolen vapailla väreillä. */
+const SIDE_COLORS = [[0, 2, 5, 4, 3, 1], [1, 3, 4, 5, 2, 0]] as const;
+export function sideColors(teams: readonly number[]): number[] {
+  const used = new Set<number>(), out = new Array<number>(teams.length).fill(0);
+  // Kummankin puolen kolme ensimmäistä ensin, jotta iso puoli ei vie pienen puolen omia värejä.
+  const rank = teams.map((t, i) => teams.slice(0, i).filter((o) => o === t).length);
+  const order = teams.map((_, i) => i).sort((a, b) => Number(rank[a]! >= 3) - Number(rank[b]! >= 3) || a - b);
+  for (const i of order) {
+    const c = SIDE_COLORS[teams[i] === 0 ? 0 : 1].find((x) => !used.has(x)) ?? i;
+    used.add(c);
+    out[i] = c;
+  }
+  return out;
+}
 /** Pyörre vesistössä: keskipiste, säde ruutuina ja kiertosuunta. */
 export interface Whirlpool { x: number; y: number; r: number; spin: 1 | -1 }
 export const COMMAND_RADIUS = 11; // tätä lähempänä komentajaa käsky menee perille heti
@@ -241,17 +256,18 @@ export interface AllyView {
   hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
   rowing?: true;          // lähetti tai scout soutaa vedessä
   submerged?: true;       // liittolaisen sukellusvene on sukelluksissa (vihollinen ei näe sitä)
+  color?: number;         // omistajan tunnusväri
   king?: true;            // liittolaisen kuningas on tämän kuljetuksen kyydissä (näytetään viirinä)
 }
 /** Liittolaisen rakennus (näkyy aina liittolaiselle). */
 export interface AllyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number;
-  hp: number; maxHp: number; progress: number; faction: Faction;
+  hp: number; maxHp: number; progress: number; faction: Faction; color?: number;
   dock?: SeaSide;         // telakan merta vasten oleva sivu
   wet?: number;           // telakan vedessä olevat ruudut bitteinä (dy * size + dx)
 }
 /** Liittolaisen perustiedot: kuninkaan elossaolosta tiedetään aina. */
-export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean }
+export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean; color?: number } // linked = pelaa yhä (myös ilman kuningasta): jaettu näkyvyys ja lahjoitukset
 /** Maan alla kulkevan M.O.L.E:n jättämä kohouma. Oma näkyy aina, vihollisen vain näkökentässä. team: 0 = katsojan puoli, 1 = vastapuoli. */
 export interface TrailView { x: number; y: number; tick: number; team: Team }
 
@@ -338,8 +354,9 @@ export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
 /** z = lentäneen ammuksen korkeus pisteessä from. Silloin tämä on osuma, ja from on ammuksen paikka askelta aiemmin eikä ampuja. */
+/** volley = lippulaivan maatykin luoti (osuu heti). Jos ampuja on pimeässä, näkyy vain osuma: from = to. */
 /** gun = hävittäjän tykit, rocket = ilotulitustornin raketti (molemmat osuvat heti, lento näkyy vain kuvassa). */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt' | 'gun' | 'rocket'; from: Vec; to: Vec; splash: number; z?: number }
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt' | 'gun' | 'rocket' | 'volley'; from: Vec; to: Vec; splash: number; z?: number }
 /** Ilmassa oleva räjähtävä ammus. px, py, pz = paikka askelta aiemmin, z = korkeus maasta, angle = lentosuunta.
  *  from = lähtöpaikka, null jos se ei ole valossa: ammus näkyy, mutta ampujaa ei kerrota. */
 export interface ShotView {
@@ -374,7 +391,7 @@ export interface GameView {
   ally: AllyInfo | null;    // null 1 vs. 1 -ottelussa
   allyUnits: AllyView[];
   allyBuildings: AllyBuildingView[];
-  spectating: boolean;      // true, kun oma kuningas on kaatunut ja katsotaan liittolaisen näkymää
+  spectating: boolean;      // true, kun pelaaja on lähtenyt tai pudonnut ja vain katsoo
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
   trails: TrailView[];
@@ -391,7 +408,7 @@ export interface GameView {
   mudVersion?: number;      // kasvaa aina, kun muta-alueet luodaan tai kuivuvat
   iceBreaks?: IceBreakView[]; // tällä askeleella valossa rikkoutuneet jäälaatat
   ffa?: boolean;            // true = kaikki kaikkia vastaan -ottelu
-  playerColor?: number;     // katsojan oma tunnusväri (0..5) FFA-ottelussa
+  playerColor?: number;     // katsojan oma tunnusväri (0..5), kun pelaajia on enemmän kuin kaksi tai ottelu on FFA
   eliminated?: boolean;     // true = pelaajan kuningas on kaatunut, mutta FFA-ottelu jatkuu muille
   omniscient?: boolean;     // true = kaikkinäkevä katsojatila
   spectateMode?: SpectatorMode;

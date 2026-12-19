@@ -464,7 +464,7 @@ describe('verkko ja determinismi', () => {
     a.run(5);
     const v2 = a.view();
     expect(d.decode(e.encode(v2))).toEqual(v2);
-    expect(PROTOCOL_VERSION).toBe(4);
+    expect(PROTOCOL_VERSION).toBe(5);
   });
 
   it('merimatkat ovat deterministisiä', () => {

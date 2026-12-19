@@ -8,7 +8,7 @@ import { idx, T, type AreaOrderView, type BuildingView, type EnemyBuildingView, 
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
 import { hitView, shotView } from './shots';
-import { alliesOf, dist, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Step, type Trail, type World } from './world';
+import { alliesOf, dist, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Step, type Trail, type World } from './world';
 
 const allSeenCache = new Map<number, Int32Array>();
 function allSeenFor(size: number): Int32Array {
@@ -18,7 +18,7 @@ function allSeenFor(size: number): Int32Array {
 }
 
 const playerSummaries = (w: World): PlayerSummary[] =>
-  w.players.map((p) => ({ id: p.id, faction: p.faction, color: p.color, alive: !p.king.dead, name: p.name }));
+  w.players.map((p) => ({ id: p.id, faction: p.faction, color: p.color, alive: isPlaying(w, p), name: p.name }));
 
 
 /** Karttatyyppi näkymään. Classicissa kenttä jää pois (puuttuva = 'classic'). */
@@ -57,7 +57,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
       burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : null, looks: g.looks,
       thrall: held?.thrall ? {
         until: held.thrall.until, edit: editionOf(w, held),
-        ...(w.ffa && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
+        ...(w.colored && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
       } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting !== null && awaiting.has(g.id),
     };
     if (g.busy) item.busy = true;
@@ -72,8 +72,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (activeArea) item.area = activeArea;
     own[ownI++] = item;
   }
-  const mate = alliesOf(w, b.me)[0] ?? null;
-  const ally = mate ? { id: mate.id, faction: mate.faction, kingAlive: !mate.king.dead, linked: b.allyLinked && !mate.king.dead } : null;
+  const mates = alliesOf(w, b.me), mate = mates.find((p) => isPlaying(w, p)) ?? mates[0]; // sama, jolle lahjoitukset menevät
+  const ally = mate ? { id: mate.id, faction: mate.faction, kingAlive: !mate.king.dead, linked: b.allyLinked && isPlaying(w, mate), ...(w.colored ? { color: mate.color } : {}) } : null;
   const buildings = new Array<BuildingView>(b.buildings.length);
   for (let i = 0; i < b.buildings.length; i++) {
     const o = b.buildings[i];
@@ -122,7 +122,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
     mudVersion: w.climate.mudVersion,
     iceBreaks: b.iceBreaks.slice(),
-    ...(w.ffa ? { ffa: true, playerColor: me.color, eliminated: me.eliminated, players: playerSummaries(w) } : {}),
+    ...(w.colored ? { playerColor: me.color } : {}),
+    ...(w.ffa ? { ffa: true, eliminated: me.eliminated, players: playerSummaries(w) } : {}),
   };
 }
 
@@ -315,8 +316,8 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     return { ...v, result: 'lost', eliminated: true, omniscient: false, spectateMode: 'own', spectateTarget: null, players };
   }
   if (mode === 'follow') {
-    const chosen = (target !== undefined && w.players[target] && !w.players[target].king.dead ? w.players[target] : null)
-      ?? w.players.find((p) => !p.king.dead)
+    const chosen = (target !== undefined && w.players[target] && isPlaying(w, w.players[target]) ? w.players[target] : null)
+      ?? w.players.find((p) => isPlaying(w, p))
       ?? me;
     const v = buildView(w, chosen.belief!, true);
     return { ...v, result: 'lost', eliminated: true, omniscient: false, spectateMode: 'follow', spectateTarget: chosen.id, players };

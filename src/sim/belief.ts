@@ -9,7 +9,7 @@ import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, SPELLS, TRAINING, isB
 import { forgeryOf } from './deceit';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
-import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, startCourier } from './messengers';
+import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { halt } from './movement';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, type Way } from './path';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, rectDist, stepLeg, tilesOf, workRound } from './places';
@@ -24,7 +24,7 @@ import { hitView, shotView } from './shots';
 import { STATS, TRAIL_TICKS, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, dist, jobOf, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, dist, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -188,13 +188,14 @@ function findPrimaryContact(w: World, b: Belief): void {
   const linkedAllies = new Set<PlayerId>();
   for (let i = 0; i < w.players.length; i++) {
     const other = w.players[i];
-    if (areAlliesLinked(w, mePlayer, other) && other.heir === null && !other.eliminated) linkedAllies.add(other.id);
+    if (areAlliesLinked(w, mePlayer, other)) linkedAllies.add(other.id);
   }
   const allyAreas: { x: number; y: number; r: number }[] = [];
+  const lent = lentKings(w, me); // oman kuninkaan kuoltua liittolaisen kuninkaan käskyalue on myös oma
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (u.dead || !isChief(u.kind)) continue;
-    if (u.owner === me) {
+    if (u.owner === me || lent.includes(u)) {
       b.areas.push({ x: u.x, y: u.y, px: u.px, py: u.py, r: commandRadius(w, u.kind) });
     } else if (linkedAllies.has(u.owner)) {
       allyAreas.push({ x: u.x, y: u.y, r: commandRadius(w, u.kind) });
@@ -365,15 +366,18 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   refresh(w, b);
 }
 
-/** Etsii vapaan viestinviejän ja lähimmän kuninkaan/komentajan; ojentaa käskyn heti tai lähettää heidät toisiaan vastaan. */
+/** Etsii vapaan viestinviejän ja lähimmän kuninkaan/komentajan; ojentaa käskyn heti tai lähettää heidät toisiaan vastaan.
+ *  Oman kuninkaan kuoltua käskyn voi hakea myös liittolaisen kuninkaalta, joka ei itse lähde vastaan: siksi sinne kelpaa vain yhteydessä oleva. */
 function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void {
   const chiefs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind));
+  const me = w.players[b.me], lent = lentKings(w, b.me);
   const farIds = new Set(far.map((g) => g.id));
-  const reserved = new Set<number>();
+  const reserved = new Set<number>(me.errands.map((e) => e.messengerId));
   for (const c of chiefs) for (const d of c.dispatches) reserved.add(d.messengerId);
 
   const isFreeGhost = (g: Ghost, ignoreReserved = false): boolean => {
     if (g.kind !== 'messenger' || g.thrall || g.missing || g.lost || farIds.has(g.id)) return false;
+    if (chiefs.length === 0 && !g.live) return false;
     if (!ignoreReserved && reserved.has(g.id)) return false;
     if (g.live) {
       const u = w.byId.get(g.id);
@@ -385,14 +389,10 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void
   let hasFree = [...b.ghosts.values()].some((g) => isFreeGhost(g));
   if (!hasFree) {
     // Jos vanha vielä ojentamaton nouto korvautuu kokonaan tällä käskyllä, sen viestinviejä vapautuu käyttöön.
-    for (const c of chiefs) {
-      for (const d of c.dispatches) {
-        if (supersedes(order, d.order) && d.targets.every((t) => farIds.has(t.id))) { hasFree = true; break; }
-      }
-      if (hasFree) break;
-    }
+    const freed = (d: Dispatch): boolean => supersedes(order, d.order) && d.targets.every((t) => farIds.has(t.id));
+    hasFree = chiefs.some((c) => c.dispatches.some(freed)) || me.errands.some(freed);
   }
-  if (chiefs.length === 0 || !hasFree) {
+  if (chiefs.length + lent.length === 0 || !hasFree) {
     say(w, b, { k: 'noFreeMessengers' }, 'bad');
     return;
   }
@@ -400,18 +400,22 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void
   for (const g of far) dropPending(b, g.id, (old) => supersedes(order, old));
 
   // Karsitaan korvautuneet kohteet vielä ojentamattomista noudoista.
+  const prune = (d: Dispatch): boolean => { // true = jokin kohde karsittiin
+    if (!supersedes(order, d.order)) return false;
+    const before = d.targets.length;
+    d.targets = d.targets.filter((t) => !farIds.has(t.id));
+    if (d.targets.length === before) return false;
+    for (const id of farIds) {
+      const g = b.ghosts.get(id);
+      if (g) g.route = g.route.filter((leg) => leg.seq !== d.order.seq);
+    }
+    return true;
+  };
+  for (const e of me.errands.slice()) if (prune(e) && e.targets.length === 0) { cancelErrand(w, me, e); reserved.delete(e.messengerId); }
   for (const c of chiefs) {
     for (let i = c.dispatches.length - 1; i >= 0; i--) {
       const d = c.dispatches[i]!;
-      if (!supersedes(order, d.order)) continue;
-      const before = d.targets.length;
-      d.targets = d.targets.filter((t) => !farIds.has(t.id));
-      if (d.targets.length === before) continue;
-      for (const id of farIds) {
-        const g = b.ghosts.get(id);
-        if (g) g.route = g.route.filter((leg) => leg.seq !== d.order.seq);
-      }
-      if (d.targets.length === 0) {
+      if (prune(d) && d.targets.length === 0) {
         c.dispatches.splice(i, 1);
         cancelDispatch(w, b, c, d);
         reserved.delete(d.messengerId);
@@ -427,18 +431,19 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void
   }
 
   // Valitaan kuningas/komentaja + sen lähin vapaa viestinviejä parhaan kokonaismatkan mukaan.
-  let bestChief = chiefs[0]!;
+  let bestChief = chiefs[0] ?? lent[0]!;
   let bestMessenger = free[0]!;
   let bestScore = Infinity;
-  for (const c of chiefs) {
+  for (const c of [...chiefs, ...lent]) {
     let nearM = free[0]!, nearD = Infinity;
     for (const m of free) {
+      if (c.owner !== b.me && !m.live) continue;
       const d = dist(c, m);
       if (d < nearD) { nearD = d; nearM = m; }
     }
     let targetD = Infinity;
     for (const f of far) targetD = Math.min(targetD, dist(nearM, f));
-    const score = nearD * 2 + targetD + c.dispatches.length * 8;
+    const score = nearD * 2 + targetD + (c.owner === b.me ? c.dispatches.length * 8 : 0);
     if (score < bestScore) { bestScore = score; bestChief = c; bestMessenger = nearM; }
   }
 
@@ -461,7 +466,8 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void
   }
 
   const mUnit = w.byId.get(bestMessenger.id);
-  if (bestChief.dispatches.length === 0 && mUnit && !mUnit.dead && !mUnit.courier && dist(bestChief, mUnit) <= HANDOFF_RADIUS) {
+  const ownChief = bestChief.owner === b.me;
+  if ((!ownChief || bestChief.dispatches.length === 0) && mUnit && !mUnit.dead && !mUnit.courier && dist(bestChief, mUnit) <= HANDOFF_RADIUS) {
     startCourier(w, mUnit, order, targets);
     noteCourierDeparted(w, b, mUnit, order, targets);
     return;
@@ -470,9 +476,9 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void
   const d: Dispatch = {
     order, pendingSeq, messengerId: bestMessenger.id, mLive: bestMessenger.live, lastAt: vec(bestMessenger), targets, stuckTicks: 0,
   };
-  bestChief.dispatches.push(d);
+  if (ownChief) bestChief.dispatches.push(d); else me.errands.push({ ...d, chief: bestChief });
   bestMessenger.busy = true;
-  if (bestChief.dispatches.length === 1) { drop(bestChief); halt(bestChief); }
+  if (ownChief && bestChief.dispatches.length === 1) { drop(bestChief); halt(bestChief); }
   if (mUnit && !mUnit.dead && !mUnit.courier) {
     mUnit.meetChiefId = bestChief.id;
     if (bestMessenger.live && !mUnit.thrall) { drop(mUnit); halt(mUnit); }
@@ -499,7 +505,7 @@ export function refresh(w: World, b: Belief): void {
   const mePlayer = w.players[b.me];
   for (let i = 0; i < w.players.length; i++) {
     const other = w.players[i];
-    if (areAlliesLinked(w, mePlayer, other) && other.heir === null && !other.eliminated && other.belief) {
+    if (areAlliesLinked(w, mePlayer, other) && other.belief) {
       b.lights.push(...other.belief.ownLights);
     }
   }
@@ -696,12 +702,12 @@ export function observeOwn(w: World, b: Belief): void {
   collectSketches(w, b);
 }
 
-/** Ovatko kaksi samalla puolella pelaavaa elävää liittolaista yhteydessä (aina, kun molemmat ovat elossa). */
-export function areAlliesLinked(_w: World, a: Player, b: Player): boolean {
-  return a.id !== b.id && a.team === b.team && !a.king.dead && !b.king.dead;
+/** Ovatko kaksi liittolaista yhteydessä: aina, kun molemmat pelaavat yhä, myös kuninkaansa menettänyt. */
+export function areAlliesLinked(w: World, a: Player, b: Player): boolean {
+  return a.id !== b.id && a.team === b.team && isPlaying(w, a) && isPlaying(w, b);
 }
 
-/** Yhdistää elävien liittolaisten valot, maaston ja kartat joka askeleella. Puolella voi olla useampi liittolainen. */
+/** Yhdistää yhä pelaavien liittolaisten valot, maaston ja kartat joka askeleella. Puolella voi olla useampi liittolainen. */
 export function linkAllies(w: World): void {
   // Valot: oma ja kaikkien yhteydessä olevien liittolaisten. Ensimmäinen pari aloittaa omista valoista.
   const lit = new Set<Belief>();
@@ -711,10 +717,10 @@ export function linkAllies(w: World): void {
   };
   for (let i = 0; i < w.players.length; i++) {
     const a = w.players[i];
-    if (!a.belief || a.king.dead || a.heir !== null) continue;
+    if (!a.belief || !isPlaying(w, a)) continue;
     for (let j = i + 1; j < w.players.length; j++) {
       const b = w.players[j];
-      if (a.team !== b.team || !b.belief || b.king.dead || b.heir !== null) continue;
+      if (a.team !== b.team || !b.belief || !isPlaying(w, b)) continue;
       const ba = a.belief, bb = b.belief;
       if (!areAlliesLinked(w, a, b)) { ba.allyChartVer.delete(b.id); bb.allyChartVer.delete(a.id); continue; }
       ba.allyLinked = true;
@@ -756,11 +762,11 @@ export function seeWorld(w: World, b: Belief): void {
   syncHoldings(w, b);
 }
 
-/** Lahjoittaa 100 kultaa tai puuta elävälle, yhteydessä olevalle liittolaiselle. */
+/** Lahjoittaa 100 kultaa tai puuta yhä pelaavalle liittolaiselle. Kumpikaan ei tarvitse elävää kuningasta. */
 export function donateResources(w: World, from: PlayerId, what: 'gold' | 'wood'): boolean {
   const me = w.players[from], b = me.belief;
-  if (!b || me.king.dead || me.heir !== null || !b.allyLinked) return false;
-  const ally = alliesOf(w, from).find((p) => !p.king.dead && p.heir === null && p.belief);
+  if (!b || !isPlaying(w, me) || !b.allyLinked) return false;
+  const ally = alliesOf(w, from).find((p) => isPlaying(w, p) && p.belief);
   if (!ally || !ally.belief || me[what] < DONATE_AMOUNT) return false;
   me[what] -= DONATE_AMOUNT;
   ally[what] += DONATE_AMOUNT;
@@ -771,9 +777,11 @@ export function donateResources(w: World, from: PlayerId, what: 'gold' | 'wood')
   return true;
 }
 
-/** Kuninkaan kaaduttua joukot, rakennukset, resurssit ja kaukaiset haamut siirtyvät elävälle liittolaiselle. */
+/** Pelaajan lähdettyä joukot, rakennukset, resurssit ja kaukaiset haamut siirtyvät liittolaiselle, jonka kuningas elää. */
 export function transferEstate(w: World, fallen: Player, heir: Player): void {
   fallen.heir = heir.id;
+  for (const p of w.players) if (p.heir === fallen.id) p.heir = heir.id; // aiemmin lähtenyt katsoo nyt uutta perijää
+  for (const e of fallen.errands.slice()) cancelErrand(w, fallen, e);
   heir.gold += fallen.gold;
   heir.wood += fallen.wood;
   fallen.gold = 0;
@@ -812,7 +820,7 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
   }
 
   if (hb && fb) {
-    // Kaukana olleista joukoista liittolainen saa tiedon siitä, missä kaatunut pelaaja luuli niiden olevan.
+    // Kaukana olleista joukoista liittolainen saa tiedon siitä, missä lähtenyt pelaaja luuli niiden olevan.
     for (const [id, g] of fb.ghosts) {
       if (g.kind === 'commander' || (g.kind === 'messenger' && g.busy) || hb.ghosts.has(id)) continue;
       hb.ghosts.set(id, { ...g, live: false, primary: false, busy: false, route: g.route.slice(), queue: g.queue.slice() });
@@ -826,8 +834,8 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
     fb.pending = [];
     fb.expected = [];
     fb.ghosts.clear();
-    say(w, hb, { k: 'allyKingFell' }, 'bad', fallen.king);
-    say(w, fb, { k: 'kingFellSpectateAlly' }, 'bad', fallen.king);
+    say(w, hb, { k: 'allyLeft' }, 'bad', fallen.king);
+    say(w, fb, { k: 'leftSpectateAlly' }, 'bad', fallen.king);
   }
 }
 
@@ -1061,7 +1069,7 @@ function seeEnemies(w: World, b: Belief): void {
     const owner = w.players[u.owner];
     b.enemies.push({
       id: u.id, kind, x: u.x, y: u.y, px: u.px, py: u.py, hp, maxHp, state: stateSeen(u),
-      ...(w.ffa ? { owner: u.owner, faction: owner.faction, color: owner.color } : {}),
+      ...(w.colored ? { owner: u.owner, faction: owner.faction, color: owner.color } : {}),
       ...(u.rowing ? { rowing: true as const } : {}),
     });
   }
@@ -1072,7 +1080,7 @@ function seeEnemies(w: World, b: Belief): void {
     const owner = w.players[o.owner];
     b.enemyBuildings.push({
       id, kind, x, y, size, hp, maxHp, progress,
-      ...(w.ffa ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}),
+      ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}),
       ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
     });
   }
@@ -1091,7 +1099,9 @@ function seeEnemies(w: World, b: Belief): void {
     if (!outside(br.x, br.y, 0) && lit(br)) b.iceBreaks.push({ x: br.x, y: br.y, drowned: br.drowned, ...(br.lead ? { lead: true as const } : {}) });
   }
   // Lyönti näytetään vain, kun sen molemmat päät ovat valossa: muuten nuoli paljastaisi ampujan. Ammuksen osumassa from ei ole ampuja.
-  b.hits = w.hits.filter((h) => (h.z !== undefined || lit(h.from)) && lit(h.to) && (!h.seenBy || h.seenBy[team])).map(hitView);
+  // Lippulaivan maatykki yltää näkökenttää kauemmas: pimeästä ammutusta näkyy vain osuma, ja maapisteeseen ampunut puoli näkee oman tulensa.
+  b.hits = w.hits.filter((h) => (h.z !== undefined || h.kind === 'volley' || lit(h.from)) && (lit(h.to) || (h.by === team && lit(h.from))) && (!h.seenBy || h.seenBy[team]))
+    .map((h) => (h.kind === 'volley' && !lit(h.from) ? { ...hitView(h), from: vec(h.to) } : hitView(h)));
   // Ammus näkyy kuten yksikkö: aina valossa, vaikka se olisi ammuttu pimeästä.
   b.shots = w.shots.filter(lit).map((s) => shotView(s, lit(s.from)));
 
@@ -1107,7 +1117,7 @@ function seeEnemies(w: World, b: Belief): void {
   }
   const inField = b.enemies.find((e) => !byBase(e));
   if (inField) {
-    if (w.tick - b.fieldAlarmAt > ALARM_GAP) say(w, b, { k: 'enemiesNearKing' }, 'bad', inField);
+    if (w.tick - b.fieldAlarmAt > ALARM_GAP) say(w, b, { k: king.dead ? 'enemiesNearUnits' : 'enemiesNearKing' }, 'bad', inField);
     b.fieldAlarmAt = w.tick;
   }
 }
@@ -1127,7 +1137,7 @@ function seeAllies(w: World, b: Belief): void {
     if (!lit(u)) continue;
     b.allyUnits.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
-      hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction,
+      hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction, ...(w.colored ? { color: w.players[u.owner].color } : {}),
       ...(u.rowing ? { rowing: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}),
       ...(u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),
     });
@@ -1136,7 +1146,7 @@ function seeAllies(w: World, b: Belief): void {
     if (o.owner === b.me || o.team !== team) continue;
     if (!b.allyLinked && (outside(o.x, o.y, o.size) || !b.lights.some((l) => rectDist(l, o) <= l.r))) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
-    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}) });
+    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(w.colored ? { color: w.players[o.owner].color } : {}), ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}) });
   }
 }
 

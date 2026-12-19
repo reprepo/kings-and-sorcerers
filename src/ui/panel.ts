@@ -453,9 +453,9 @@ export class Panel {
       const others = units.some((u) => isArmed(u.kind) && !canAttackGround(u.kind));
       setAttr(this.aims.ground, 'title', (units.some((u) => fellsTrees(u.kind))
         ? (fi
-          ? `Klikkaa sitten kartalta kohta: räjähtävät ampujat tulittavat sitä, kunnes annat uuden käskyn. Katapultti ja pommittaja kaatavat puun ${CATAPULT_TREE_HITS} osumalla ja lopettavat sitten.`
-          : `Then click a spot on the map: explosive units keep firing at it until given a new order. Catapults and bombers clear a tree in ${CATAPULT_TREE_HITS} hits and then stop.`)
-        : tr('Then click a spot on the map: explosive units keep firing at it until given a new order.', 'Klikkaa sitten kartalta kohta: räjähtävät ampujat tulittavat sitä, kunnes annat uuden käskyn.'))
+          ? `Klikkaa sitten kartalta kohta: räjähtävät ampujat ja lippulaiva tulittavat sitä, kunnes annat uuden käskyn. Katapultti ja pommittaja kaatavat puun ${CATAPULT_TREE_HITS} osumalla ja lopettavat sitten.`
+          : `Then click a spot on the map: explosive units and the flagship keep firing at it until given a new order. Catapults and bombers clear a tree in ${CATAPULT_TREE_HITS} hits and then stop.`)
+        : tr('Then click a spot on the map: explosive units and the flagship keep firing at it until given a new order.', 'Klikkaa sitten kartalta kohta: räjähtävät ampujat ja lippulaiva tulittavat sitä, kunnes annat uuden käskyn.'))
         + (others ? tr(' Other selected units ignore this order.', ' Muut valitut eivät tottele tätä käskyä.') : '')
         + ` ${tr('Shortcut', 'Pikanäppäin')} ${COMBAT_KEYS.ground.toUpperCase()}.`);
     }

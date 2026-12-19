@@ -20,7 +20,7 @@ export function drawSketch(w: World, u: Unit): void {
     const owner = w.players[e.owner];
     s.marks.set(e.id, {
       id: e.id, kind: drawnAs(u, e, s.marks.get(e.id)?.kind), x: e.x, y: e.y, tick: w.tick,
-      ...(w.ffa ? { owner: e.owner, faction: owner.faction, color: owner.color } : {}),
+      ...(w.colored ? { owner: e.owner, faction: owner.faction, color: owner.color } : {}),
     });
   }
   drawBuildings(w, s, u.team, u, sight);
@@ -80,7 +80,7 @@ export function drawBuildings(w: World, s: Chart, team: Team, at: Vec, sight: nu
     const owner = w.players[b.owner];
     s.buildings.set(b.id, {
       id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick, ...(b.wet ? { wet: b.wet } : {}),
-      ...(w.ffa ? { owner: b.owner, faction: owner.faction, color: owner.color } : {}),
+      ...(w.colored ? { owner: b.owner, faction: owner.faction, color: owner.color } : {}),
     });
     for (const t of tilesOf(b, w.mapSize)) { s.terrain[t] = w.ground[team][t]; s.seenAt[t] = w.tick; }
   }

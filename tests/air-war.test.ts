@@ -356,7 +356,7 @@ describe('kuljetukset', () => {
     a.until(() => first.aboard === c.id, 30 * TPS);
   });
 
-  it('2 vs. 2: kyydissä kaatunut kuningas siirtää omaisuuden liittolaiselle, eikä ottelu pääty', () => {
+  it('2 vs. 2: kyydissä kaatunut kuningas ei päätä ottelua, ja omaisuus jää pelaajalle', () => {
     const a = field('true', undefined, undefined, { seats: FOUR });
     const c = a.put(0, 'airTransport', 30.5, 30.5), king = a.me.king;
     board(a, [king], c);
@@ -364,7 +364,8 @@ describe('kuljetukset', () => {
     c.hp = 0; c.dead = true;
     a.run(2);
     expect(king.dead).toBe(true);
-    expect(a.me.heir).toBe(2);
+    expect(a.me.heir).toBeNull();
+    expect(a.w.buildings.some((b) => b.owner === 0)).toBe(true);
     expect(a.result).toBeNull();
   });
 

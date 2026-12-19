@@ -223,6 +223,7 @@ describe('käyttöliittymän funktiot englanniksi (oletus) ja suomeksi', () => {
     expect(matchNotice({ connection: 'online', status: { paused: { by: 0, othersMayResumeIn: 0 }, waiting: [], pausesLeft: 2 }, at: 0, lostAt: null, names: ['Alice'], you: 0 }, 0)).toMatchObject({ title: 'Paused' });
     expect(endText({ result: 'won', reason: 'king', by: null, seed: 'abc' }, 0, ['Alice', 'Bob'])).toEqual({ title: 'Victory', tone: 'voitto', reason: 'The enemy king is dead.' });
     expect(eliminatedText({ reason: 'king', by: null, allowed: { omniscient: false, own: true, follow: false } }).title).toBe('Defeat');
+    expect(eliminatedText({ reason: 'resign', by: 0, allowed: { omniscient: false, own: true, follow: false } }, true).reason).toBe('You resigned the match. Your units and buildings now belong to your ally.');
     expect(rematch({ connection: 'online', room: null, error: 'Huone on täynnä.' }).text).toBe('The room is full.');
   });
 });
@@ -242,6 +243,11 @@ describe('simulaation lokit ja väärennösten paljastus molemmilla kielillä', 
     expect(formatLogMsg({ k: 'buildingDone', what: 'manaFountain' }, 'fi')).toBe('Taian pyhäkkö valmistui.');
     expect(formatLogMsg({ k: 'buildingDone', what: 'futuristicTech' }, 'en')).toBe('Technologia futuristica complete.');
     expect(formatLogMsg({ k: 'buildingDone', what: 'futuristicTech' }, 'fi')).toBe('Technologia futuristica valmistui.');
+    expect(formatLogMsg({ k: 'kingFellPlayOn' }, 'en')).toMatch(/play on/);
+    expect(formatLogMsg({ k: 'kingFellPlayOn' }, 'fi')).toMatch(/jatkaa peliä/);
+    expect(formatLogMsg({ k: 'allyKingFell', last: true }, 'en')).toMatch(/you both lose/);
+    expect(formatLogMsg({ k: 'allyKingFell', last: true }, 'fi')).toMatch(/häviätte/);
+    expect(formatLogMsg({ k: 'allyKingFell', last: false }, 'fi')).not.toMatch(/häviätte/);
     expect(formatLogMsg({ k: 'mindControlDecoy' }, 'en')).toBe('Mind control failed: target is a decoy.');
     expect(formatLogMsg({ k: 'mindControlDecoy' }, 'fi')).toBe('Mielenhallinta ei tehonnut: kohde on valejoukko.');
     expect(formatLogMsg({ k: 'unitPresumedDead', kind: 'swordsman', machine: false }, 'en')).toBe('Swordsman is presumed dead.');

@@ -37,6 +37,7 @@ export type SfxName =
   | 'harbourBell'
   | 'shipGun'        // hävittäjälaivan ja ilmatorjuntalaivan tykki
   | 'broadside'      // lippulaivan kaksoislaukaus ja taistelulaivan raskas tykki
+  | 'rapidGun'       // lippulaivan pikatykki maalle
   | 'flak'           // ilmatorjuntakuula räjähtää ilmassa
   | 'waterSplash'    // kuula tai räjähdys nostaa vesipatsaan
   | 'fireShipBlast'  // tulilaiva räjähtää
@@ -68,6 +69,7 @@ export type SfxName =
   | 'noticeGood'
   | 'noticeBad'
   | 'chatMsg'
+  | 'teamPing'       // oma tai liittolaisen pingi kartalla
   | 'victory'
   | 'defeat'
   // Vuodenajat, päivä–yö ja varoitukset
@@ -565,6 +567,16 @@ export class SfxSynth {
         this.noise(ctx, dest, true, 'lowpass', 420 * j, 120 * j, 0.6, t + 0.2, 1.1, 0.18, 0.12);
         break;
       }
+      case 'rapidGun': {
+        const j = pitch * jitter(0.06);
+        // Pikatykki: kolme kuivaa laukausta tasaisin välein, jolloin neljä ääntä sekunnissa soi yhtenäisenä papatuksena
+        for (let i = 0; i < 3; i++) {
+          const dt = i * 0.083;
+          this.noise(ctx, dest, false, 'bandpass', 1500 * j, 480 * j, 1.2, t + dt, 0.06, 0.2, 0.002);
+          this.osc(ctx, dest, 'square', 140 * j, 52 * j, t + dt, 0.05, 0.08, 0.002);
+        }
+        break;
+      }
       case 'flak': {
         const j = pitch * jitter(0.1);
         // Ilmassa räjähtävä kuula: kuiva, korkealla kuuluva poksahdus ilman maan jyrinää
@@ -774,6 +786,14 @@ export class SfxSynth {
       }
       case 'chatMsg': {
         this.harpNote(ctx, dest, 587.33, t, 0.24, 0.11);
+        break;
+      }
+      case 'teamPing': {
+        // Kirkas kaksoiskello, joka erottuu taistelusta ja viestin harpusta
+        for (const [f, dt, peak] of [[987.77, 0, 0.2], [1479.98, 0.11, 0.22], [1479.98, 0.36, 0.1]] as const) {
+          this.osc(ctx, dest, 'sine', f, f, t + dt, 0.5, peak, 0.004);
+          this.osc(ctx, dest, 'sine', f * 2.76, f * 2.76, t + dt, 0.16, peak * 0.3, 0.002);
+        }
         break;
       }
       case 'victory': {

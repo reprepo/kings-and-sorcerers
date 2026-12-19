@@ -30,16 +30,16 @@ export function goalText(v: Info, i: number): Goal {
   const fi = getLang() === 'fi';
   switch (i) {
     case 0: {
-      const site = v.buildings.find((b) => isMain(b.kind));
+      const site = v.buildings.find((b) => isMain(b.kind)), king = v.own.some((u) => u.kind === 'commander');
       if (fi) {
         const how = !site ? 'Paina alhaalta vasemmalta Päärakennus ja klikkaa sitten paikka kartalta.'
-          : site.builders > 0 ? 'Rakennus on tekeillä. Kuninkaan pitää pysyä paikalla, kunnes se on valmis.'
-            : 'Rakentaminen on kesken. Valitse kuningas ja paina Auta rakentamaan.';
+          : site.builders > 0 ? `Rakennus on tekeillä. ${king ? 'Kuninkaan' : 'Työläisen'} pitää pysyä paikalla, kunnes se on valmis.`
+            : `Rakentaminen on kesken. Valitse ${king ? 'kuningas' : 'työläinen'} ja paina Auta rakentamaan.`;
         return { title: 'Rakenna päärakennus kaivoksen viereen', how };
       }
       const how = !site ? 'Click Town hall at the bottom left, then click a spot on the map.'
-        : site.builders > 0 ? 'Under construction. The king must stay there until it is finished.'
-          : 'Construction is paused. Select the king and click Help build.';
+        : site.builders > 0 ? `Under construction. The ${king ? 'king' : 'worker'} must stay there until it is finished.`
+          : `Construction is paused. Select ${king ? 'the king' : 'a worker'} and click Help build.`;
       return { title: 'Build a town hall next to a gold mine', how };
     }
     case 1:

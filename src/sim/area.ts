@@ -1,7 +1,7 @@
 // BAR-tyyliset dynaamiset ympyräaluekäskyt: korjaus, rakennusapu, keruu, hyökkäys ja taistelu.
 import { isDamaged, isMachineDamaged } from './buildings';
 import { unitSight } from './climate';
-import { canSee, hostilesOf } from './combat';
+import { canSee, hostilesOf, sideSees } from './combat';
 import { halt } from './movement';
 import { slotsAround, walkable } from './path';
 import { centreOf, nearestDrop, rectDist, tileRect } from './places';
@@ -403,15 +403,21 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
   }
 
   // 1. Jos alueella näkyy vielä vihollisyksiköitä, edetään niitä kohti (jakaen kohteita).
-  const weapon = STATS[u.kind].weapon;
+  const weapon = STATS[u.kind].weapon, shore = STATS[u.kind].shore;
+  // Lippulaiva ei pääse maakohteen luo: kohde kelpaa vain, jos maatykki yltää siihen lähimmästä vedestä.
+  const outOfReach = (gap: number, id: number): boolean => {
+    if (!shore || gap <= shore.range) return false;
+    area.skip.add(id);
+    return true;
+  };
   if (weapon) {
     const foes = hostilesOf(w, u.team);
     let bestFoe: Unit | null = null, bestScore = Infinity;
     for (let i = 0; i < foes.length; i++) {
       const t = foes[i]!;
-      if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !noticeable(w, t) || !canAim(weapon, t)) continue;
+      if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !noticeable(w, t) || !(canAim(weapon, t) || (shore && canAim(shore, t) && !area.skip.has(t.id)))) continue;
       if (dist(t, area.center) > area.radius) continue;
-      if (!canSee(w, u, t)) continue;
+      if (!(shore ? sideSees(w, u, t) : canSee(w, u, t))) continue;
       const until = u.rejected.get(t.id);
       if (until !== undefined && until > w.tick) continue;
       let taken = 0;
@@ -421,6 +427,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
     }
     if (bestFoe) {
       const dest = slotsAround(u.nav, bestFoe, 1, u, false, slotWay(u))[0] ?? vec(bestFoe);
+      if (!canAim(weapon, bestFoe) && outOfReach(dist(dest, bestFoe), bestFoe.id)) return continueAreaCombat(w, u);
       u.active = {
         seq: step.seq, kind: area.kind === 'attack' ? 'attack' : 'move', points: [vec(dest)], leg: 0, strength: step.strength,
         center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: true, arrivedAt: 0, targetId: bestFoe.id,
@@ -430,14 +437,14 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
     }
 
     // 2. Hyökkäysalueella tarkistetaan myös näkyvät tai kartalta tunnetut vihollisen rakennukset ympyrän sisältä.
-    // Laivoista vain taistelulaiva lyö rakennuksia.
-    if (area.kind === 'attack' && (!isShip(u.kind) || hitsBuildings(weapon))) {
+    // Laivoista vain taistelulaiva ja lippulaiva lyövät rakennuksia.
+    if (area.kind === 'attack' && (!isShip(u.kind) || hitsBuildings(shore ?? weapon))) {
       let bestBld: Building | null = null, bestBScore = Infinity;
       const sight = unitSight(w, u.kind);
       for (const b of w.buildings) {
         if (b.team === u.team || b.hp <= 0) continue;
-        if (rectDist(area.center, b) > area.radius) continue;
-        const spotted = rectDist(u, b) <= sight
+        if (rectDist(area.center, b) > area.radius || (shore && area.skip.has(b.id))) continue;
+        const spotted = shore ? sideSees(w, u, b) : rectDist(u, b) <= sight
           || u.nav[idx(b.x, b.y, w.mapSize)] === T.BUILDING
           || w.units.some((f) => f.team === u.team && !f.dead && rectDist(f, b) <= unitSight(w, f.kind));
         if (!spotted) continue;
@@ -450,6 +457,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
       if (bestBld) {
         const c = centreOf(bestBld);
         const dest = slotsAround(u.nav, c, 1, u, false, slotWay(u))[0] ?? c;
+        if (outOfReach(rectDist(dest, bestBld), bestBld.id)) return continueAreaCombat(w, u);
         u.active = {
           seq: step.seq, kind: 'attack', points: [vec(dest)], leg: 0, strength: step.strength,
           center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: true, arrivedAt: 0, targetId: bestBld.id,

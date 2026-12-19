@@ -1,7 +1,8 @@
 // Yksi käynnissä oleva ottelu: askellus kellon mukaan, käskyt, tauot, katkokset ja loppu. Ei tunne huoneita eikä verkkoa.
 import { pack, ViewEncoder } from '../net/codec';
-import { FRAME, type EndReason, type GameMessage, type MatchEnd, type MatchStatus, type ServerMessage } from '../net/protocol';
-import { DEFAULT_SPECTATOR, TPS, type Faction, type Game, type GameView, type PlayerId, type RevealView, type SpectatorMode, type SpectatorSettings, type Team } from '../sim/types';
+import { MarkBudget, SERVER_MARKS } from '../net/marks';
+import { FRAME, type EndReason, type GameMessage, type MarkMessage, type MatchEnd, type MatchStatus, type ServerMessage, type TeamMark } from '../net/protocol';
+import { DEFAULT_SPECTATOR, MAX_MAP_SIZE, TPS, type Faction, type Game, type GameView, type PlayerId, type RevealView, type SpectatorMode, type SpectatorSettings, type Team } from '../sim/types';
 
 /** MatchHandle ja luovutus. Jos simissä ei ole luovutusta, palvelin ratkaisee tuloksen itse, mutta totuutta ei silloin saa näyttää. */
 export interface MatchLike {
@@ -39,6 +40,7 @@ interface Seat extends RunnerSeat {
   lostAt: number; deadline: number; graceLeft: number; pausesLeft: number; gone: boolean;
   eliminated: boolean; eliminatedReason: EndReason; eliminatedBy: number | null;
   spectateMode: SpectatorMode | null; spectateTarget: PlayerId | undefined;
+  marks: Record<MarkMessage['t'], MarkBudget>; // säilyy katkoksen yli, jottei uusi yhteys nollaa rajaa
 }
 
 const json = (m: ServerMessage): string => JSON.stringify(m);
@@ -68,6 +70,7 @@ export class Runner {
     this.seats = seats.map((s, i) => ({
       ...s, id: i as PlayerId, game: match.seat(i as PlayerId), queue: [], encoder: null, lostAt: 0, deadline: 0, graceLeft: timing.graceTotalMs, pausesLeft: timing.pauses, gone: false,
       eliminated: false, eliminatedReason: 'king', eliminatedBy: null, spectateMode: null, spectateTarget: undefined,
+      marks: { teamPing: new MarkBudget(SERVER_MARKS.teamPing), teamDraw: new MarkBudget(SERVER_MARKS.teamDraw) },
     }));
     for (const s of this.seats) if (s.human) this.welcome(s);
     this.sendStatus();
@@ -164,6 +167,19 @@ export class Runner {
     if (m.t === 'openSketch') this.safely(() => this.sendSketch(s, m.unitId));
     else if (m.t === 'openLetter') this.safely(() => this.sendLetter(s, m.unitId));
     else if (s.queue.length < QUEUE_MAX) s.queue.push(m);
+  }
+  /** Pingi tai piirros saman puolen muille pelaajille heti, myös tauolla. Ei kulje simulaation eikä käskyjonon kautta.
+   *  Väri on ottelun pelaajaväri; ilman erikseen annettua väriä se on simulaatiossa pelaajan numero. */
+  mark(seat: number, m: MarkMessage): void {
+    const s = this.seats[seat];
+    if (this.done || !s || s.gone || !s.marks[m.t].take()) return;
+    this.safely(() => {
+      const v = s.game.view(), size = v.mapSize ?? MAX_MAP_SIZE;
+      if (v.spectating || v.eliminated) return;
+      if ((m.t === 'teamPing' ? [m.at] : m.points).some((p) => p.x > size || p.y > size)) return;
+      const out: TeamMark = { ...m, seat: s.id, name: s.name ?? '', color: v.playerColor ?? s.id };
+      for (const o of this.seats) if (o !== s && o.team === s.team && !o.gone) this.say(o, out);
+    });
   }
   /** Yhden käskyn virhe ei kaada ottelua. */
   private safely(act: () => void): void {

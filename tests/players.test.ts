@@ -414,9 +414,10 @@ describe('kaksi pelaajaa puolella', () => {
     a.w.players[1].king.hp = 0; a.w.players[1].king.dead = true;
     a.run(500);
     expect([a.result, a.view(1).result, a.view(3).result]).toEqual([null, null, null]);
-    // Kuninkaansa menettäneen omaisuus on siirtynyt liittolaiselle, ja hän jää katsojaksi.
-    expect(a.w.players[1].heir).toBe(3);
-    expect(a.view(3).ally?.kingAlive).toBe(false);
+    // Kuninkaansa menettänyt pelaa yhä omillaan.
+    expect(a.w.players[1].heir).toBeNull();
+    expect(a.w.buildings.some((b) => b.owner === 1)).toBe(true);
+    expect(a.view(3).ally).toMatchObject({ kingAlive: false, linked: true });
     a.run(500);
     a.w.players[3].king.hp = 0; a.w.players[3].king.dead = true;
     a.run(1);

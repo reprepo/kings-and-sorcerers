@@ -29,20 +29,21 @@ export interface Stats {
   speed: number;    // ruutuja askeleessa
   sight: number;
   weapon: Weapon | null;
+  shore: Weapon | null; // toinen ase maalla oleviin ja rakennuksiin (lippulaiva), null = weapon hoitaa kaiken
 }
 
 const weapon = (dmgMin: number, dmgMax: number, cdSec: number, range: number, extra: Partial<Weapon> = {}): Weapon => ({
   dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, outside: 1, hits: ['ground'], look: 'melee', speed: 0, fall: 0, vs: {}, building: 1, fells: false, ...extra,
 });
-const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapon | null = null): Stats =>
-  ({ hp, armor, range: w?.range ?? 0, speed: speed / TPS, sight, weapon: w });
+const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapon | null = null, shore: Weapon | null = null): Stats =>
+  ({ hp, armor, range: w?.range ?? 0, speed: speed / TPS, sight, weapon: w, shore });
 
 // Laivoihin osuvat jousimiehet, katapultit, sorcererit, archer tower, cannon tower, castle, pommittaja ja lentävä vaunu
 // (SAARISTO_JA_ILMASOTA.md, luku 6). Lähitaistelijat, hävittäjä ja rocket tower eivät osu.
 const AIRBORNE: readonly Layer[] = ['ground', 'air', 'sea'];
 const EXPLOSIVE: readonly Layer[] = ['ground', 'below', 'sea'];
 const ANTI_AIR: readonly Layer[] = ['air'];
-/** Laivojen tykit osuvat vain merellä oleviin (laivat ja soutuveneet). Maalle ampuu vain taistelulaiva. */
+/** Laivojen tykit osuvat vain merellä oleviin (laivat ja soutuveneet). Maalle ampuvat taistelulaiva ja lippulaivan maatykki (Stats.shore). */
 const NAVAL: readonly Layer[] = ['sea'];
 const FLAK: readonly Layer[] = ['air', 'sea'];
 /** Ilmatorjuntalaivan kertoimet: lentäviin × 2,6, isoihin laivoihin × 0,4, muihin normaali. */
@@ -85,12 +86,14 @@ export const STATS: Record<UnitKind, Stats> = {
   fighter: stats(220, 0, 4.0, 9, weapon(16, 21, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
   bomber: stats(240, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2, fells: true })),
   airTransport: stats(100, 0, 2.6, 8), // hauras kuten kuljetuslaiva
-  // Laivat (luku 6). Kuljetuslaiva ei ammu. Vain taistelulaiva ampuu maalle ja rakennuksiin.
+  // Laivat (luku 6). Kuljetuslaiva ei ammu. Maalle ja rakennuksiin ampuvat taistelulaiva ja lippulaiva.
   transportShip: stats(100, 0, 2.4, 8), // hauras: tarvitsee saattajan
   fighterShip: stats(320, 1, 3.4, 9, weapon(14, 18, 1.4, 5, { hits: NAVAL, look: 'cannon', building: 0, vs: { transportShip: 1.75 } })),
   antiAirShip: stats(420, 1, 2.6, 9, weapon(16, 22, 1.5, 7, { hits: FLAK, look: 'cannon', building: 0, vs: AA_VS })),
   battleship: stats(1100, 4, 1.5, 9, weapon(50, 65, 3.5, 7, { splash: GROUND_SPLASH.battleship!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, building: 2 })),
-  flagship: stats(1400, 5, 1.8, 10, weapon(30, 40, 2.5, 6, { hits: NAVAL, look: 'cannon', building: 0 })),
+  // Lippulaivalla on kaksi asetta: tykit laivoihin (6 ruutua) ja pikatykki maalle (16 ruutua, 4 laukausta sekunnissa).
+  flagship: stats(1400, 5, 1.8, 10, weapon(30, 40, 2.5, 6, { hits: NAVAL, look: 'cannon', building: 0 }),
+    weapon(6, 9, 0.25, 16, { look: 'volley', building: 1.3 })),
   // Tulilaiva räjähtää kerran vihollislaivojen keskellä (naval.ts). Ase kertoo vain, keihin se tähtää ja kuinka läheltä.
   fireShip: stats(120, 0, 3.6, 7, weapon(FIRE_SHIP.damage, FIRE_SHIP.damage, 1, FIRE_SHIP.reach, { splash: FIRE_SHIP.radius, hits: NAVAL, look: 'fireball', building: 0 })),
   // Sukellusvene ei hyökkää. Se piirtää karttaa kuten scout, ja sen näkemä pinta-ala on kaksinkertainen (9 × √2 ≈ 12,7).
@@ -123,6 +126,8 @@ export { isMachine, MACHINES };
 export const canHealPassively = (k: UnitKind): boolean => !isMachine(k) && k !== 'decoy';
 export const isTrainable = (k: string): k is TrainableKind => k in TRAINING;
 export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
+/** Ase, jolla joukko ampuu maapisteeseen (G). */
+export const groundGun = (k: UnitKind): Weapon | null => STATS[k].shore ?? STATS[k].weapon;
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
 /** Kaatavatko joukon räjähdykset puita: katapultti ja pommittaja (tykkitorni myös, TOWERS). */
 export const fellsTrees = (k: UnitKind): boolean => STATS[k].weapon?.fells === true;

@@ -181,7 +181,7 @@ export class House {
     const base = this.base, pop = (now - this.stageBorn) / 320, hit = (now - this.hurt) / 170;
     const grow = pop < 1 ? 1 - 0.16 * (1 - pop) * Math.cos(pop * 7) : 1;
     this.body.scale.set(base * this.face, base * grow); this.ink.scale.set(base * this.face, base * grow);
-    this.body.tint = hit >= 0 && hit < 1 ? 0xffb09c : e.mode === 'ally' ? 0xb2f0cf : 0xffffff;
+    this.body.tint = hit >= 0 && hit < 1 ? 0xffb09c : 0xffffff;
     this.body.x = hit >= 0 && hit < 1 ? Math.sin(hit * 12) * 0.03 * U : 0;
 
     const colorRing = e.color !== undefined && e.mode !== 'chart' && b.kind !== 'wall';
@@ -463,9 +463,9 @@ export class BuildingLayer {
     };
     if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, 1, b.faction, b.color);
     else {
-      const ownColor = view.ffa ? view.playerColor : undefined;
+      const ownColor = view.playerColor;
       for (const b of view.buildings) show(`o${b.id}`, b, 'own', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }), view.faction, ownColor);
-      for (const b of view.allyBuildings) show(`a${b.id}`, { ...b, builders: 0, queue: [] }, 'ally', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }), b.faction);
+      for (const b of view.allyBuildings) show(`a${b.id}`, { ...b, builders: 0, queue: [] }, 'ally', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }), b.faction, b.color);
       const seen = new Map<number, number>();
       for (const b of view.enemyBuildings) {
         // Riittää, että jokin kulma on valossa.

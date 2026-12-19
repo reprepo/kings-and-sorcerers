@@ -16,14 +16,14 @@ export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
 /** Missä kohde on aseiden kannalta: lentävä, merellä (laiva tai soutaja) vai maassa. */
 export const targetLayer = (target: UnitKind, rowing = false): 'air' | 'sea' | 'ground' => (AIRCRAFT.has(target) ? 'air' : isShip(target) || rowing ? 'sea' : 'ground');
 /** Osuuko joukko kohteeseen: sama sääntö kuin simulaatiossa (ase osuu vain omiin kerroksiinsa). Lentävään osuvat jousimiehet,
- *  velhot, hävittäjät ja ilmatorjuntalaiva; laivoihin eivät lähitaistelijat eivätkä hävittäjät; maalle laivoista vain taistelulaiva. */
+ *  velhot, hävittäjät ja ilmatorjuntalaiva; laivoihin eivät lähitaistelijat eivätkä hävittäjät; maalle laivoista taistelulaiva ja lippulaiva. */
 export const canHit = (k: UnitKind, target: UnitKind, rowing = false): boolean => {
-  const w = STATS[k].weapon;
-  return w !== null && w.hits.includes(targetLayer(target, rowing));
+  const { weapon, shore } = STATS[k], layer = targetLayer(target, rowing);
+  return weapon !== null && (weapon.hits.includes(layer) || (shore?.hits.includes(layer) ?? false));
 };
-/** Osuuko joukko rakennuksiin. Hävittäjä, ilmatorjunta ja muut laivat kuin taistelulaiva eivät osu. */
-export const canHitBuildings = (k: UnitKind): boolean => (STATS[k].weapon?.building ?? 0) > 0;
-/** Räjähtäviä ammuksia ampuvat yksiköt voivat ampua suoraan maapisteeseen (G-käsky). Jousiampujat ja velhot eivät. */
+/** Osuuko joukko rakennuksiin. Hävittäjä, ilmatorjunta ja muut laivat kuin taistelulaiva ja lippulaiva eivät osu. */
+export const canHitBuildings = (k: UnitKind): boolean => ((STATS[k].shore ?? STATS[k].weapon)?.building ?? 0) > 0;
+/** Räjähtäviä ammuksia ampuvat yksiköt ja lippulaiva voivat ampua suoraan maapisteeseen (G-käsky). Jousiampujat ja velhot eivät. */
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
 /** Kaatavatko joukon räjähdykset puita (katapultti ja pommittaja), sama sääntö kuin simulaatiossa. */
 export const fellsTrees = (k: UnitKind): boolean => STATS[k].weapon?.fells === true;
@@ -243,10 +243,12 @@ export function selectableIds(own: readonly Pick<OwnView, 'id' | 'aboard'>[], id
 }
 
 // ---- Reitin esikatselu ----
-/** Päättyykö kartasta laskettu reitti selvästi muualle kuin pyydettiin. Hyökkäykselle riittää, että alueelle pääsee. */
-export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['type']): boolean {
+/** Lippulaivan maatykin kantama, jos valituissa on lippulaiva, muuten 0. */
+export const shoreReach = (units: readonly Pick<OwnView, 'kind'>[]): number => Math.max(0, ...units.map((u) => STATS[u.kind].shore?.range ?? 0));
+/** Päättyykö kartasta laskettu reitti selvästi muualle kuin pyydettiin. Hyökkäykselle riittää, että alueelle pääsee. reach = valittujen kauimmas maalle ampuva ase (shoreReach). */
+export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['type'], reach = 0): boolean {
   const end = path[path.length - 1];
-  return !end || Math.hypot(end.x - to.x, end.y - to.y) > (type === 'attack' || type === 'cast' ? ATTACK_AREA_RADIUS : type === 'move' || type === 'fight' || type === 'patrol' ? 2.5 : 4);
+  return !end || Math.hypot(end.x - to.x, end.y - to.y) > (type === 'attack' ? Math.max(ATTACK_AREA_RADIUS, reach) : type === 'cast' ? ATTACK_AREA_RADIUS : type === 'move' || type === 'fight' || type === 'patrol' ? 2.5 : 4);
 }
 
 // ---- Valinnan yhteenveto paneelia varten ----

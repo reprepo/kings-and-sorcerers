@@ -25,7 +25,7 @@ import { inkMatchButtons, inkPlainButtons } from './ink';
 import { LetterMode } from './letter-mode';
 import {
   advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight, nextHold, nextStance,
-  nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet, selectableIds, towerReaches,
+  nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { canForge, castGuide, SPELL_ORDER, type SpellTarget, thrallHelp } from './magic';
@@ -51,6 +51,7 @@ import { costText, judgeCast, judgeRepair, type PickMode, type RepairMachineTarg
 import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
+import { ownMarkColor, TeamMarks } from './team-marks';
 import { TutorialPanel } from './tutorial-ui';
 import { affordable, buildShapeTiles, fromNearest, gateInWall, isWallPart, planBuild, SPACING_MAX, type BuildShape, type LinePlan } from './walls';
 
@@ -179,6 +180,7 @@ export class Match {
   private net: Online | null = null;
   private opening: { unitId: number; until: number } | null = null; // muokkaustila odottaa palvelimen vastausta
   private input: Input;
+  private marks: TeamMarks;                     // pingit ja piirrokset omalle puolelle
   private worldAudio: WorldAudioTracker;
   private ready = false;
   private tutorial: TutorialGame | null = null;
@@ -232,9 +234,18 @@ export class Match {
     else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, this.view.mapKind ?? 'classic', {
       resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
+    this.marks = new TeamMarks({
+      toScreen: (p) => this.renderer.tileToScreen(p),
+      toTile: (x, y) => clampToMap(this.renderer.screenToTile(x, y), this.mapSize),
+      color: () => ownMarkColor(this.view, link?.game.seat ?? 0),
+      send: link ? (m) => link.lobby.mark(m) : null,
+      play: (name) => this.audio.play(name), say: (t) => this.hud.say(t),
+    });
+    this.minimap.marks = this.marks.store;
+    if (link) link.game.onMark = (m) => this.marks.receive(m);
     this.hudBox = h('div', { class: 'hud' }, h('div', { class: 'ylarivi' }, this.hud.top), this.minimap.el, this.panel.el, this.groupsBar.el, this.thralls.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
     inkMatchButtons(this.hudBox); // napit musteella kuten valikoissa
-    this.el.append(this.hudBox, (this.net?.menu ?? this.pauseMenu!).el);
+    this.el.append(this.marks.under, this.hudBox, this.marks.over, (this.net?.menu ?? this.pauseMenu!).el);
     // Hiirellä painettu nappi ei jää kohdistetuksi, jottei välilyönti paina sitä uudestaan.
     this.hudBox.addEventListener('click', (e) => {
       if (e.detail > 0 && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
@@ -269,7 +280,8 @@ export class Match {
   destroy(): void {
     cancelAnimationFrame(this.raf);
     this.editor?.destroy();
-    if (this.net) this.net.link.game.onForged = null;
+    if (this.net) this.net.link.game.onForged = this.net.link.game.onMark = null;
+    this.marks.destroy();
     this.audio.setPaused(false);
     this.hud.destroy();
     this.minimap.destroy();
@@ -338,6 +350,7 @@ export class Match {
     this.updatePreview();
     this.updateCursor(); // asettaa myös loitsun tähtäyksen ja muokkaustilan piirroksen
     this.renderer.frame(this.view, this.ended ? 1 : this.acc, this.overlay);
+    this.marks.frame(!this.net || this.net.state.online);
     this.minimap.update(
       this.view,
       this.renderer.camera(),
@@ -573,7 +586,7 @@ export class Match {
     this.cancelAim();
     this.overlay.dragBox = null;
     this.refresh();
-    const text = eliminatedText(notice);
+    const text = eliminatedText(notice, !this.view.ffa);
     const canWatch = hasAnySpectatorMode(notice.allowed);
     const watchBtn = canWatch ? button(tr('Spectate', 'Katso'), () => {
       this.watchingAfterElimination = true;
@@ -607,7 +620,7 @@ export class Match {
   private goOnline(link: NetLink): Online {
     const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
     const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
-    const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, audio: this.act.audio, language: this.act.language, map: this.view.mapKind ?? 'classic' }, {
+    const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, team: this.view.ally !== null, audio: this.act.audio, language: this.act.language, map: this.view.mapKind ?? 'classic' }, {
       close: () => this.openMenu(false),
       pause: () => this.togglePause(),
       resign: () => {
@@ -678,6 +691,22 @@ export class Match {
     this.net.tabs.write();
   }
 
+  // ---- Pingit ja piirtäminen liittolaiselle (§) ----
+  /** Pudonnut, luovuttanut tai katsoja ei lähetä merkkejä, eikä niitä tehdä yhteyden ollessa poikki. */
+  private get canMark(): boolean {
+    return !this.frozen && !this.menuOpen && !this.view.eliminated && !this.hasResigned && (!this.net || this.net.state.online);
+  }
+  /** onMap = hiiri on pääkartan päällä. Pikkukartalla piste on sen osoittama ruutu, ja muiden paneelien päällä ei pingata. */
+  pingAt(sx: number, sy: number, onMap: boolean): void {
+    if (!this.canMark) return;
+    const mini = onMap ? null : this.minimap.tileAt(sx, sy);
+    if (mini || onMap) this.marks.ping(clampToMap(mini ?? this.renderer.screenToTile(sx, sy), this.mapSize));
+  }
+  markText(sx: number, sy: number): void { if (this.canMark) this.marks.askText(sx, sy); }
+  drawStart(sx: number, sy: number): void { if (this.canMark) this.marks.drawStart(sx, sy); }
+  drawMove(sx: number, sy: number): void { if (this.canMark) this.marks.drawMove(sx, sy); else this.marks.drawEnd(); }
+  drawEnd(): void { this.marks.drawEnd(); }
+
   get isOver(): boolean { return this.ended; }
   get isMinimapDragging(): boolean { return this.minimap.dragging; }
   private get mapSize(): number { return this.view.mapSize ?? (mapSizeOf(this.view.chart.terrain) || MAP_SIZE); }
@@ -685,7 +714,7 @@ export class Match {
   private donate(what: 'gold' | 'wood'): void {
     if (this.frozen) return;
     if (this.game.donate(what)) { this.audio.play('uiClick'); this.reload(); }
-    else { this.audio.play('uiError'); this.hud.say(this.view.ally?.kingAlive ? tr('Not enough resources to send', 'Varat eivät riitä lahjoitukseen') : tr('Ally defeated', 'Liittolainen kaatui')); }
+    else { this.audio.play('uiError'); this.hud.say(this.view.ally?.linked ? tr('Not enough resources to send', 'Varat eivät riitä lahjoitukseen') : tr('Your ally is out of the match', 'Liittolainen ei ole enää pelissä')); }
   }
   get isOnline(): boolean { return this.net !== null; }
   get isMenuOpen(): boolean { return this.menuOpen; }
@@ -753,6 +782,8 @@ export class Match {
   }
   openMenu(on: boolean): void {
     if (this.ended) return;
+    this.marks.closeText();
+    this.marks.drawEnd();
     this.menuOpen = on;
     this.hudBox.inert = on;
     (this.net?.menu ?? this.pauseMenu!).open(on);
@@ -940,7 +971,11 @@ export class Match {
     if (sameSet(next, this.selected)) this.renderer.centerOn(middle(this.units()));
     this.select(next);
   }
-  selectCommander(): void { this.selectOrShow(this.view.own.filter((u) => u.kind === 'commander').map((u) => u.id)); }
+  selectCommander(): void {
+    const ids = this.view.own.filter((u) => u.kind === 'commander').map((u) => u.id);
+    if (!ids.length && !this.frozen) this.hud.say(tr('Your king has fallen. You are playing on without a king.', 'Kuninkaasi on kaatunut. Jatkat peliä ilman kuningasta.'));
+    this.selectOrShow(ids);
+  }
   /** Kuningas ja minikomentajat vuorotellen, heti kartalla näytettyinä. */
   selectLeader(): void {
     const u = nextLeader(this.view.own, this.selected);
@@ -980,7 +1015,7 @@ export class Match {
     if (!units.length) { this.hud.say(tr('Select units first', 'Valitse ensin joukkoja')); return; }
     if (mode === 'unload' && !recipients(units, 'unload').length) { this.hud.say(CANNOT.unload!); return; }
     if (mode === 'ground' && !units.some((u) => canAttackGround(u.kind))) {
-      this.hud.say(tr('Only catapults, bombers, flying wagons and battleships can attack the ground', 'Vain katapultti, pommittaja, lentävä vaunu ja taistelulaiva voivat ampua kohtaan'));
+      this.hud.say(tr('Only catapults, bombers, flying wagons, battleships and flagships can attack the ground', 'Vain katapultti, pommittaja, lentävä vaunu, taistelulaiva ja lippulaiva voivat ampua kohtaan'));
       return;
     }
     if (mode !== 'move' && mode !== 'follow' && mode !== 'unload' && mode !== 'patrol' && !units.some((u) => isArmed(u.kind))) { this.hud.say(tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella')); return; }
@@ -2043,7 +2078,7 @@ export class Match {
     if (key === this.previewKey) return;
     this.previewKey = key;
     const whole = this.game.planRoute(to.map((u) => u.id), points);
-    this.unreachable = routeMisses(whole, points[points.length - 1]!, last.type);
+    this.unreachable = routeMisses(whole, points[points.length - 1]!, last.type, shoreReach(to));
     const path = before.length ? pathFrom(whole, before[before.length - 1]!) : whole;
     this.overlay.preview = path.length ? { path, kind: last.type === 'attack' || last.type === 'fight' ? last.type : 'move' } : null;
   }

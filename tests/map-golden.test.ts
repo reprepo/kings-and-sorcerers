@@ -1,6 +1,7 @@
 // Klassisen kartan kultainen testi: Saariston lisäys ei saa muuttaa Classicin karttoja tai ottelun alkua yhtään.
 // Tiivisteet laskettiin koodista ennen Saariston lisäämistä. Jos jokin näistä muuttuu, Classicin kartat ovat muuttuneet.
 import { describe, expect, it } from 'vitest';
+import { HOME_MINE_GOLD, MINE_GOLD } from '../src/sim/data';
 import { generateMap, type GameMap } from '../src/sim/mapgen';
 import { createScenario, practice } from '../src/sim/scenario';
 import { MAP_SIZES, type MapSizeKey, type MatchSetup, type TeamSpawnMode } from '../src/sim/types';
@@ -11,11 +12,15 @@ function fnv(s: string): string {
   return h.toString(16).padStart(8, '0');
 }
 
+/** Aloituskaivosten kulta nousi myöhemmin 5000:sta 8500:aan. Tiivisteeseen se luetaan vanhana, joten kaiken muun pitää yhä
+ *  olla ennallaan. Kartassa tavallisen kaivoksen kulta puuttui (old = undefined), ja ottelussa se oli MINE_GOLD. */
+const oldGold = (mines: unknown, old?: number): unknown => JSON.parse(JSON.stringify(mines, (_, v: unknown) => (v === HOME_MINE_GOLD ? old : v)));
+
 /** Vain ne kentät, jotka kartalla oli ennen Saaristoa, samassa järjestyksessä. */
 const mapHash = (m: GameMap): string => fnv(Array.from(m.terrain).join(',') + JSON.stringify({
   terrain: undefined, playerBase: m.playerBase, enemyBase: m.enemyBase,
   ...(m.teamBases ? { teamBases: m.teamBases } : {}), ...(m.bases ? { bases: m.bases } : {}),
-  sites: m.sites, mines: m.mines, whirlpools: m.whirlpools, riverKind: m.riverKind,
+  sites: m.sites, mines: oldGold(m.mines), whirlpools: m.whirlpools, riverKind: m.riverKind,
 }));
 
 const MODES: Record<string, [boolean, TeamSpawnMode, number | undefined]> = {
@@ -102,7 +107,7 @@ describe('Classic-kartta ennallaan', () => {
       for (const s of [setup, { ...setup, mapKind: 'classic' as const }]) {
         const w = createScenario(s).world;
         const h = fnv(Array.from(w.ground[0]).join(',') + JSON.stringify(w.units.map((u) => [u.id, u.owner, u.kind, u.x, u.y]))
-          + JSON.stringify(w.buildings.map((b) => [b.id, b.kind, b.x, b.y])) + JSON.stringify(w.mines)
+          + JSON.stringify(w.buildings.map((b) => [b.id, b.kind, b.x, b.y])) + JSON.stringify(oldGold(w.mines, MINE_GOLD))
           + JSON.stringify(w.players.map((p) => [p.base, p.gold, p.wood])));
         expect(`${name} ${h}`).toBe(`${name} ${SCENARIOS[name]}`);
       }

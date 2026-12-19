@@ -478,8 +478,10 @@ export type LogMsg =
   | { k: 'cantBuildThere' }
   | { k: 'donated'; what: 'gold' | 'wood'; amount: number }
   | { k: 'receivedDonation'; what: 'gold' | 'wood'; amount: number }
-  | { k: 'allyKingFell' }
-  | { k: 'kingFellSpectateAlly' }
+  | { k: 'allyKingFell'; last: boolean } // last = lukijan kuningas on puolensa viimeinen
+  | { k: 'kingFellPlayOn' }
+  | { k: 'allyLeft' }
+  | { k: 'leftSpectateAlly' }
   | { k: 'kingFellEliminated' }
   | { k: 'unitLost'; kind: UnitKind; machine: boolean }
   | { k: 'unitPresumedDead'; kind: UnitKind; machine: boolean }
@@ -489,6 +491,7 @@ export type LogMsg =
   | { k: 'kingAttacked' }
   | { k: 'enemiesNearBase' }
   | { k: 'enemiesNearKing' }
+  | { k: 'enemiesNearUnits' }
   | { k: 'enemyBuildingDestroyed'; what: BuildingKind }
   | { k: 'wallBreached'; what: BuildingKind }
   | { k: 'researched'; research: UpgradeKind; level: number }
@@ -572,13 +575,26 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
         ? `Liittolainen lahjoitti sinulle ${m.amount} ${m.what === 'gold' ? 'kultaa' : 'puuta'}.`
         : `Your ally sent you ${m.amount} ${m.what}.`;
     case 'allyKingFell':
+      if (!m.last) {
+        return fi
+          ? 'Liittolaisen kuningas kaatui. Liittolainen jatkaa peliä ilman kuningasta.'
+          : "An ally's king has fallen. Your ally plays on without a king.";
+      }
       return fi
-        ? 'Liittolaisen kuningas kaatui. Hänen joukkonsa, rakennuksensa ja varansa siirtyivät sinulle.'
-        : "Your ally's king has fallen. Their units, buildings, and resources are now yours.";
-    case 'kingFellSpectateAlly':
+        ? 'Liittolaisen kuningas kaatui. Liittolainen jatkaa peliä, mutta häviätte, jos sinunkin kuninkaasi kaatuu.'
+        : "Your ally's king has fallen. Your ally plays on, but if your king falls too, you both lose.";
+    case 'kingFellPlayOn':
       return fi
-        ? 'Kuninkaasi kaatui. Olet nyt katsojana liittolaisesi puolella.'
-        : 'Your king has fallen. You are now spectating your ally.';
+        ? 'Kuninkaasi kaatui. Voit jatkaa peliä niin kauan kuin liittolaisen kuningas elää.'
+        : "Your king has fallen. You can play on as long as an ally's king lives.";
+    case 'allyLeft':
+      return fi
+        ? 'Liittolainen lähti ottelusta. Hänen joukkonsa, rakennuksensa ja varansa siirtyivät sinulle.'
+        : 'Your ally has left the match. Their units, buildings, and resources are now yours.';
+    case 'leftSpectateAlly':
+      return fi
+        ? 'Lähdit ottelusta. Joukkosi, rakennuksesi ja varasi siirtyivät liittolaiselle.'
+        : 'You have left the match. Your units, buildings, and resources now belong to your ally.';
     case 'kingFellEliminated':
       return fi
         ? 'Kuninkaasi on kaatunut. Putosit ottelusta.'
@@ -619,6 +635,8 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi ? 'Kuninkaan kimppuun on hyökätty!' : 'Your king is under attack!';
     case 'enemiesNearBase':
       return fi ? 'Tukikohdan lähellä näkyy vihollisia.' : 'Enemies spotted near your base.';
+    case 'enemiesNearUnits':
+      return fi ? 'Joukkojesi lähellä näkyy vihollisia.' : 'Enemies spotted near your units.';
     case 'enemiesNearKing':
       return fi ? 'Kuninkaan lähellä näkyy vihollisia.' : 'Enemies spotted near your king.';
     case 'enemyBuildingDestroyed':

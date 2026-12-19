@@ -9,7 +9,7 @@ import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
 import { followUnitStep } from './follow';
 import { castStep, release, stepMagic } from './magic';
-import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep } from './messengers';
+import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep, stepErrands } from './messengers';
 import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings, updateRowing } from './movement';
 import { exitSpot } from './places';
 import { clampToMap, makeOrder, nextStep, patrolRepair, receiveOrder, shipSlots, type Berth } from './orders';
@@ -102,6 +102,7 @@ export function stepScenario(s: Scenario): boolean {
       nextStep(w, u);
     }
   }
+  for (const p of w.players) stepErrands(w, p, (courier, e) => { if (p.belief) noteCourierDeparted(w, p.belief, courier, e.order, e.targets); });
   stepTowers(w);
   moveAll(w);
   updateRowing(w);
@@ -139,13 +140,15 @@ export function stepScenario(s: Scenario): boolean {
     w.units = w.units.filter((u) => !u.dead);
     for (const u of w.fallen) w.byId.delete(u.id);
   }
-  // Jos toinen kuningas kaatui, omaisuus siirtyy elävälle liittolaiselle. FFA:ssa putoajan joukot ja rakennukset tuhoutuvat.
+  // Kuninkaan kaaduttua pelaaja jatkaa omillaan niin kauan kuin liittolaisen kuningas elää. Lähteneen omaisuus siirtyy liittolaiselle.
+  // FFA:ssa putoajan joukot ja rakennukset tuhoutuvat.
   const over = matchOver(w);
   for (const p of w.players) {
     if (!p.king.dead || p.heir !== null || p.eliminated) continue;
     const heir = alliesOf(w, p.id).find((a) => !a.king.dead);
     if (heir) {
-      transferEstate(w, p, heir);
+      if (p.left) transferEstate(w, p, heir);
+      else if (w.fallen.includes(p.king)) tellKingFell(w, p);
     } else if (!over) {
       eliminatePlayer(w, p);
     }
@@ -164,6 +167,15 @@ export function stepScenario(s: Scenario): boolean {
   linkAllies(w);
   for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) inform(w, p, home.length > 0 ? home.filter((r) => r.unit.owner === p.id) : home, over);
   return over;
+}
+
+/** Kuningas kaatui, mutta puoli elää: kaatuneelle ja liittolaisille kerrotaan, miten peli jatkuu. */
+function tellKingFell(w: World, p: Player): void {
+  if (p.belief) say(w, p.belief, { k: 'kingFellPlayOn' }, 'bad', p.king);
+  const allies = alliesOf(w, p.id), kings = allies.filter((a) => !a.king.dead);
+  for (const a of allies) {
+    if (a.belief && a.heir === null) say(w, a.belief, { k: 'allyKingFell', last: kings.length === 1 && kings[0] === a }, 'bad', p.king);
+  }
 }
 
 /** Pelaaja putoaa kesken FFA-ottelun: kaikki hänen joukkonsa ja rakennuksensa tuhoutuvat. */

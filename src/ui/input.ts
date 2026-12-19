@@ -1,6 +1,7 @@
 // Hiiri ja näppäimistö: muuttaa tapahtumat ottelun toiminnoiksi.
 import { GLOBAL_KEYS } from './hotkeys';
 import type { Box } from './logic';
+import { isMarkKey, MarkGesture } from './mark-gesture';
 import type { Match } from './match';
 
 const EDGE_PX = 6;      // reunavierityksen leveys
@@ -28,6 +29,7 @@ export class Input {
   private lastClick = { t: -Infinity, x: 0, y: 0 };
   private lastOrder = { t: -Infinity, x: 0, y: 0 }; // klikkaus, joka antoi käskyn
   private lastKey = { t: -Infinity, key: '' }; // kaksoispainallus keskittää kameran
+  private mark = new MarkGesture(); // § : pingit ja piirtäminen liittolaiselle
   private off = new AbortController();
 
   constructor(private host: HTMLElement, private match: Match) {
@@ -49,7 +51,7 @@ export class Input {
   pan(): { x: number; y: number } {
     let x = 0, y = 0;
     for (const k of this.down) { const a = ARROWS[k]; if (a) { x += a[0]; y += a[1]; } }
-    if (this.inside && !this.middle && !this.box && !this.lineDrag?.active && !this.areaDrag?.active && !this.match.isMinimapDragging) {
+    if (this.inside && !this.middle && !this.box && !this.mark.pressed && !this.lineDrag?.active && !this.areaDrag?.active && !this.match.isMinimapDragging) {
       if (this.x < EDGE_PX) x -= 1; else if (this.x >= innerWidth - EDGE_PX) x += 1;
       if (this.y < EDGE_PX) y -= 1; else if (this.y >= innerHeight - EDGE_PX) y += 1;
     }
@@ -64,6 +66,12 @@ export class Input {
     e.preventDefault(); // ei tekstin maalausta eikä keskinapin vieritystilaa
     if (e.button === 1) { this.middle = { x: e.clientX, y: e.clientY }; return; }
     if (m.isOver) return;
+    if (this.mark.pressed) return; // muut napit odottavat, kunnes viiva on valmis
+    if (e.button === 0 && !this.box && !this.lineDrag && !this.areaDrag) {
+      const act = this.mark.mouseDown(e.clientX, e.clientY, e.timeStamp);
+      if (act === 'text') m.markText(e.clientX, e.clientY);
+      if (act) return;
+    }
     if (m.editor) { // muokkaustila saa napit, vieritys ja zoomaus toimivat kuten aina
       if (e.button === 0) m.editor.down(e.clientX, e.clientY);
       else if (e.button === 2) m.editor.cancelStroke();
@@ -136,7 +144,14 @@ export class Input {
     if (this.box && !(e.buttons & 1)) { this.box = null; this.match.setDragBox(null); }
     if (this.lineDrag && !(e.buttons & (this.lineDrag.button === 0 ? 1 : 2))) this.cancelLineDrag();
     if (this.areaDrag && !(e.buttons & 1)) this.cancelAreaDrag();
-    if (!(e.buttons & 1)) { this.match.stopDrawing(); this.match.editor?.up(); }
+    if (this.mark.pressed) {
+      if (!(e.buttons & 1)) this.endMark();
+      else {
+        const act = this.mark.mouseMove(e.clientX, e.clientY);
+        if (typeof act === 'object') this.match.drawStart(act.x, act.y);
+        if (act) this.match.drawMove(e.clientX, e.clientY);
+      }
+    } else if (!(e.buttons & 1)) { this.match.stopDrawing(); this.match.editor?.up(); }
     else this.match.editor?.move(e.clientX, e.clientY);
     if (this.areaDrag) {
       if (!this.areaDrag.active && Math.hypot(e.clientX - this.areaDrag.x0, e.clientY - this.areaDrag.y0) > DRAG_PX) {
@@ -170,6 +185,7 @@ export class Input {
     this.alt = e.altKey;
     this.ctrl = e.ctrlKey;
     if (e.button === 1) this.middle = null;
+    if (e.button === 0 && this.endMark()) return;
     if (this.areaDrag && e.button === 0) {
       const d = this.areaDrag;
       this.areaDrag = null;
@@ -231,11 +247,18 @@ export class Input {
     this.ctrl = e.ctrlKey || e.key === 'Control';
     if (e.key === 'Escape') {
       if (!e.repeat) {
-        if (this.areaDrag) this.cancelAreaDrag();
+        if (this.mark.pressed) { if (this.mark.stop()) m.drawEnd(); }
+        else if (this.areaDrag) this.cancelAreaDrag();
         else if (this.lineDrag) this.cancelLineDrag();
         else m.escape();
       }
       e.preventDefault();
+      return;
+    }
+    // Eleiden aika on tapahtuman oma aika, jottei hidas kuva venytä kaksoispainallusta.
+    if (isMarkKey(e) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      if (!m.isMenuOpen && !m.isOver && this.mark.keyDown(e.timeStamp, e.repeat)) m.pingAt(this.x, this.y, this.hover);
       return;
     }
     if (e.key === 'F1' || e.key === 'F2' || e.key === 'F3' || e.key === 'F4' || e.key === 'F5') {
@@ -306,6 +329,7 @@ export class Input {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.down.delete(e.key);
+    if (isMarkKey(e) && this.mark.keyUp()) this.match.drawEnd();
     this.alt = e.altKey && e.key !== 'Alt';
     this.ctrl = e.ctrlKey && e.key !== 'Control';
     const m = this.match;
@@ -316,6 +340,7 @@ export class Input {
   /** Ikkuna menetti kohdistuksen: näppäinten nostoja ei enää kuulla. Kesken jäänyttä jonoa ei lähetetä. */
   private onBlur = (): void => {
     this.down.clear();
+    if (this.mark.reset()) this.match.drawEnd();
     this.middle = null;
     this.box = null;
     this.match.setDragBox(null);
@@ -329,6 +354,12 @@ export class Input {
     this.match.clearQueue();
   };
 
+  /** Vasen nappi nousi § pohjassa alkaneen painalluksen jälkeen. false = painallus kuului pelille. */
+  private endMark(): boolean {
+    const was = this.mark.mouseUp();
+    if (was === 'stroke') this.match.drawEnd();
+    return was !== null;
+  }
   private cancelLineDrag(): void {
     this.lineDrag = null;
     this.match.cancelLineDrag();

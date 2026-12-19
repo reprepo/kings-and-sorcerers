@@ -5,7 +5,7 @@ import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Strength, type Team,
-  type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool,
+  type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool, sideColors,
 } from './types';
 import { computeRegions, type Regions } from './regions';
 import type { IslandSpec } from './archipelago';
@@ -181,6 +181,8 @@ export interface Dispatch {
   targets: { id: number; kind: UnitKind; at: Vec; route: RouteLeg[] }[];
   stuckTicks: number;        // laskuri, jos reitti on täysin poikki
 }
+/** Kuninkaansa menettäneen nouto liittolaisen kuninkaalta. Kuningas ei kävele vastaan eikä hänen omiin käskyihinsä kosketa. */
+export interface Errand extends Dispatch { chief: Unit }
 
 /** Vihollisen hallinta. shadow = yksikkö sellaisena kuin omistaja sen yhä luulee olevan: sen asetukset, vaiheet ja tieto maastosta.
  *  Omistajan käskyt menevät sille. Paikka ja kunto päivittyvät oikeasta. */
@@ -236,6 +238,7 @@ export interface Unit {
   rejected: Map<number, number>; // kohde -> askel, johon asti sitä ei yritetä
 
   siege: number;       // rakennus, jota lyödään, 0 = ei mitään
+  shoreTarget: number; // joukko tai rakennus, jota lippulaivan maatykki ampuu (Stats.shore), 0 = ei mitään
   repairOwed: Map<PlayerId, Cost>; // koneen korjauksen hinnasta maksamatta oleva osuus maksajittain
 
   // Työ
@@ -312,7 +315,9 @@ export interface Player {
   multipliers: Multipliers; power: PowerTable;
   readonly base: Vec;      // aloituspaikka
   king: Unit;              // sama yksikkö myös kuoltuaan
-  heir: PlayerId | null;   // liittolainen, jolle omaisuus siirtyi kuninkaan kaaduttua (katsojatila)
+  left: boolean;           // luovutti tai katosi lopullisesti (MatchHandle.resign)
+  heir: PlayerId | null;   // liittolainen, jolle lähteneen omaisuus siirtyi (katsojatila)
+  errands: Errand[];       // noudot liittolaisen kuninkaalta, kun oma on kuollut
   eliminated: boolean;     // true, kun pelaaja putosi kesken FFA-ottelun
   ours: Set<number>;       // ruudut, joiden viimeisin rakennus on tai oli oma: niistä tiedetään aina
   belief: Belief | null;   // null = script, joka tuntee maaston aina
@@ -324,7 +329,8 @@ export type PlayerSetup = Pick<Player, 'team' | 'faction' | 'control' | 'base'> 
 export interface Trail { x: number; y: number; tick: number; owner: PlayerId; master: PlayerId; team: Team }
 
 /** seenBy = puolet, jotka näkivät loitsussa kummankin pään. Ilman sitä ratkaisee pelkkä valo. */
-export type Hit = HitView & { seenBy?: boolean[] };
+/** by = puoli, joka ampui maapisteeseen: se näkee laukauksensa, vaikka piste olisi pimeässä. */
+export type Hit = HitView & { seenBy?: boolean[]; by?: Team };
 
 export interface World {
   readonly mapSize: number;
@@ -334,6 +340,7 @@ export interface World {
   /** Saariston saaret siinä järjestyksessä kuin kartta ne loi (archipelago.ts). Classicissa tyhjä. */
   readonly islands: readonly IslandSpec[];
   readonly ffa: boolean;
+  readonly colored: boolean; // näkyykö pelaajien tunnusvärit: FFA ja yli kahden pelaajan joukkueottelut
   tick: number;
   rng: Rng;
   players: Player[];       // paikka listassa on pelaajan id
@@ -370,10 +377,11 @@ export function createWorld(
 ): World {
   // Yhteisestä numeroinnista toinen paikka voisi päätellä, montako joukkoa muut ovat tehneet. Siksi usealla paikalla on omat numerot.
   const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
+  const sides = sideColors(setups.map((p) => p.team)), isFfa = ffa || new Set(setups.map((p) => p.team)).size > 2;
   const players = setups.map(({ team, faction, control, base, color, name }, i): Player => ({
-    id: i as PlayerId, team, faction, control, color: color ?? i, name: name ?? `Pelaaja ${i + 1}`, base,
+    id: i as PlayerId, team, faction, control, color: color ?? (isFfa ? i : sides[i]!), name: name ?? `Pelaaja ${i + 1}`, base,
     gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, multipliers: FACTIONS[faction], power: null!,
-    king: null!, heir: null, eliminated: false, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
+    king: null!, left: false, heir: null, errands: [], eliminated: false, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
   }));
   players.forEach(refreshPower);
   const N = mapSizeOf(terrain);
@@ -384,7 +392,7 @@ export function createWorld(
     mapKind: info.mapKind ?? 'classic',
     regions: computeRegions(terrain),
     islands: info.islands ?? [],
-    ffa: ffa || new Set(setups.map((p) => p.team)).size > 2,
+    ffa: isFfa, colored: isFfa || setups.length > 2,
     tick: 0, rng, players, ground, occupied: new Int32Array(N * N),
     mines: mines.map((m) => {
       const big = Boolean(m.big || (m.size ?? MINE_SIZE) >= BIG_MINE_SIZE);
@@ -416,6 +424,14 @@ export function aliveTeams(w: World): Team[] {
   for (const p of w.players) if (!p.king.dead) seen.add(p.team);
   return [...seen];
 }
+/** Pelaako pelaaja yhä: oma tai liittolaisen kuningas elää, eikä hän ole lähtenyt tai pudonnut. Oman kuninkaan kuolema ei yksin lopeta peliä. */
+export const isPlaying = (w: World, p: Player): boolean =>
+  p.heir === null && !p.eliminated && w.players.some((o) => o.team === p.team && !o.king.dead);
+/** Liittolaisten elävät kuninkaat, jotka välittävät pelaajan käskyjä oman kuninkaan kuoltua. Tyhjä, kun oma elää. */
+export const lentKings = (w: World, id: PlayerId): Unit[] => {
+  const p = w.players[id];
+  return p.king.dead && isPlaying(w, p) ? alliesOf(w, id).filter((a) => !a.king.dead).map((a) => a.king) : [];
+};
 /** Onko koko ottelu ratkennut (enintään yksi puoli elossa). */
 export const matchOver = (w: World): boolean => aliveTeams(w).length <= 1;
 /** Ottelun tulos puolen kannalta. Puoli häviää, kun sen kaikki kuninkaat ovat kaatuneet. Jos viimeiset kaatuvat samalla askeleella, kumpikin voittaa. */
@@ -440,14 +456,14 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
   const u: Unit = {
     id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
     hp: p.power[kind].hp, dead: false, rooted: false,
-    stance: isChief(kind) && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), fight: false, returnHome: sketches(kind) && seat, repeat: false,
+    stance: isChief(kind) && kind !== 'flagship' && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), fight: false, returnHome: sketches(kind) && seat, repeat: false,
     orderSeq: 0, stanceSeq: 0, holdSeq: 0, fightSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, received: new Set(),
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
     finished: null, followId: 0, followWork: false, followLast: null, area: null,
     nav, claimed: nav, navTile: -1, goal: null, path: [], pathI: 0, partial: false, cut: false, aim: null,
     vx: 0, vy: 0, mx: 0, my: 0, checkX: at.x, checkY: at.y, stuck: 0, ghostUntil: 0,
     target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, foughtAt: -1e9, rejected: new Map(),
-    siege: 0, repairOwed: new Map(), gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
+    siege: 0, shoreTarget: 0, repairOwed: new Map(), gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
     mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
     safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0, aboard: 0, cargo: [],
@@ -470,6 +486,6 @@ export const asOwned = (u: Unit): Unit => u.thrall?.shadow ?? u;
 export const cloaked = (w: World, u: Unit): boolean => w.tick < u.cloakUntil;
 
 export const stateOf = (u: Unit): UnitState =>
-  u.target || u.siege || (u.active?.ground && u.active.onsite) ? 'fighting' : u.blocked ? 'blocked' : u.active || u.goal ? 'moving' : 'idle';
+  u.target || u.siege || (u.shoreTarget && (!u.active || u.active.onsite)) || (u.active?.ground && u.active.onsite) ? 'fighting' : u.blocked ? 'blocked' : u.active || u.goal ? 'moving' : 'idle';
 
 export const jobOf = (u: Unit): Job | null => (u.build ? (u.build.repair ? 'repair' : 'build') : u.gather ? u.gather.kind : null);

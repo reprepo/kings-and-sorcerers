@@ -341,12 +341,13 @@ export class Hud {
     show(this.allyBox, view.ally !== null && !view.spectating);
     if (view.ally && !view.spectating) {
       const a = view.ally;
-      setText(this.allyText, !a.kingAlive
-        ? tr('Ally defeated', 'Liittolainen kaatui')
-        : tr('Ally', 'Liittolainen'));
-      this.allyBox.classList.toggle('yhteys', a.kingAlive && a.linked);
-      show(this.donateGold, a.kingAlive && a.linked);
-      show(this.donateWood, a.kingAlive && a.linked);
+      setText(this.allyText, a.kingAlive ? tr('Ally', 'Liittolainen')
+        : a.linked ? tr('Ally (king dead)', 'Liittolainen (kuningas kuollut)')
+          : tr('Ally is out', 'Liittolainen on poissa'));
+      if (a.color !== undefined) this.allyText.style.setProperty('--liittolaisvari', PLAYER_COLOR_HEX[a.color % PLAYER_COLOR_HEX.length]!);
+      this.allyBox.classList.toggle('yhteys', a.linked);
+      show(this.donateGold, a.linked);
+      show(this.donateWood, a.linked);
       setAttr(this.donateGold, 'aria-disabled', String(r.gold < DONATE_AMOUNT));
       setAttr(this.donateWood, 'aria-disabled', String(r.wood < DONATE_AMOUNT));
     }
@@ -360,6 +361,7 @@ export class Hud {
       this.logEntries.push(e);
       this.list.append(this.entry(e));
       this.lastLog = e.id;
+      if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
       if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg, undefined, this.sea)); // pelaajan oma käsky ei onnistunut
     }
     while (this.logEntries.length > 50) this.logEntries.shift();
@@ -387,8 +389,8 @@ export class Hud {
     const fi = getLang() === 'fi';
     if (!view.ffa) {
       setText(this.spectatorText, tr(
-        "Your king has fallen — you are spectating your ally's view. You can still use chat.",
-        'Kuninkaasi kaatui — seuraat liittolaisesi näkymää. Voit yhä kirjoittaa keskusteluun.',
+        'You have left the match and are now spectating. You can still use chat.',
+        'Lähdit ottelusta ja olet nyt katsojana. Voit yhä kirjoittaa keskusteluun.',
       ));
       show(this.spectatorControls, false);
       return;
@@ -514,9 +516,9 @@ export class Hud {
     setText(this.toast, text); show(this.toast, true);
     this.toastUntil = performance.now() + Math.max(2600, text.length * 65);
   }
-  sayCenter(text: string): void {
+  sayCenter(text: string, ms = 2600): void {
     setText(this.centerNotice, text); show(this.centerNotice, true);
-    this.centerNoticeUntil = performance.now() + 2600;
+    this.centerNoticeUntil = performance.now() + ms;
   }
   /** Hiiren vieressä oleva teksti nykäisee, kun klikkaus ei kelpaa. */
   nudge(): void {

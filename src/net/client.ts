@@ -3,7 +3,7 @@ import { netErrorText, translateNetError } from '../i18n';
 import { ViewDecoder, unpack } from './codec';
 import {
   CLOSE, FRAME, LIMITS, PROTOCOL_VERSION, WS_PATH, parseServerMessage,
-  type AiLevel, type ClientMessage, type EliminatedNotice, type MatchEnd, type MatchStatus, type Mode, type RoomView, type StartPlayer,
+  type AiLevel, type ClientMessage, type EliminatedNotice, type MarkMessage, type MatchEnd, type MatchStatus, type Mode, type RoomView, type StartPlayer,
 } from './protocol';
 import { RemoteGame } from './remote-game';
 import type { Chart, ClimatePace, Faction, MapKind, MapSizeKey, RevealView, Season, SpectatorMode, SpectatorSettings, Team, TeamSpawnMode } from '../sim/types';
@@ -142,6 +142,8 @@ export class LobbyClient {
 
   // ---- Ottelu ----
   say(text: string): void { if (text.trim()) this.send({ t: 'chat', text: text.slice(0, LIMITS.chat) }); }
+  /** Pingi tai piirros oman puolen pelaajille. Oma merkki ei tule takaisin, joten lähettäjä näyttää sen itse. */
+  mark(m: MarkMessage): void { this.send(m); }
   pause(): void { this.send({ t: 'pause' }); }
   unpause(): void { this.send({ t: 'resume' }); }
   resign(): void { this.send({ t: 'resign' }); }
@@ -240,6 +242,7 @@ export class LobbyClient {
       case 'start': this.starting = m; break;
       case 'status': this.set({ status: m.status }); break;
       case 'chat': this.set({ chat: [...this.now.chat, { id: this.nextChat++, seat: m.seat, name: m.name, text: m.text }].slice(-CHAT_KEPT) }); break;
+      case 'teamPing': case 'teamDraw': game?.onMark?.(m); break;
       case 'letter': game?.setLetter(m.unitId, m.letter); break;
       case 'forged': game?.onForged?.(m.unitId, m.what, m.result); break;
       case 'eliminated': this.set({ eliminated: { reason: m.reason, by: m.by, allowed: m.allowed }, spectatorAllowed: m.allowed }); break;
