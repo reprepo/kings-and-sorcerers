@@ -1,5 +1,5 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
-import { Container, Graphics, Sprite } from 'pixi.js';
+import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { canRow, isMachine, isShip, SPELLS } from '../sim/data';
 import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type UnitKind, type Vec } from '../sim/types';
 import { flapFrame, flapLift, flapPhase, flaps } from './aircraft';
@@ -40,6 +40,8 @@ const topOf = (kind: UnitKind, faction: Faction, rowing = false): number => (row
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
 const DARK = 0x35175c; // hallinnan violetti
+/** Näkymättömyyden aika: palkki kunnon alla, sama sininen kuin paneelissa (--vesi-sininen), ja sekunnit palkkien päällä, jos ne ovat luettavan kokoisia. */
+const CLOAK_TIME = { fill: 0x4f80b4, step: 0.21, text: 0.46, minPx: 9 } as const;
 /** Liikkeen tahti millisekunteina, hypyn korkeus ja keinunta. Pyörillä kulkevat vain tärisevät. */
 const WALK = { ms: 88, hop: 0.09, sway: 0.065 };
 const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
@@ -95,6 +97,7 @@ export class Figure {
   private load: Sprite | null = null;
   private sign: Sprite | null = null;   // vakoojan naamio
   private aura: Sprite | null = null;   // näkymättömän reunus
+  private veil: { back: Sprite; fill: Sprite; text: Text; seconds: number } | null = null; // näkymättömyyden jäljellä oleva aika
   private grip: { ring: Sprite; mark: Sprite; arc: Graphics; key: number } | null = null; // hallittu yksikkö
   private ripple: Sprite | null = null; // vesirengas laivan ja veneen alla
   private wake: Sprite | null = null;   // vana laivan perässä
@@ -185,6 +188,7 @@ export class Figure {
     selected?: boolean; hp?: number; badge?: 'question' | 'scroll' | 'stop' | ''; now: number; tilePx: number;
     work?: Job | null; job?: Job | null; carrying?: OwnView['carrying'];
     hidden?: OwnView['hidden']; grip?: number | null; // grip = hallinnan jäljellä oleva osuus 0..1
+    cloakTicks?: number | null;                        // näkymättömyyttä jäljellä askelina, null = ei tiedossa olevaa loppua
     rowing?: boolean; crew?: number;                   // soutaa veneessä; laivan kannella näkyvä kuorma 0..CREW_LEVELS
     submerged?: boolean; king?: boolean;               // oma tai liittolaisen sukellusvene sukelluksissa; kuningas kyydissä
   }): void {
@@ -297,10 +301,12 @@ export class Figure {
     const hp = o.hp ?? 1, bar = hp > 0 && (dived ? !!o.selected : hp < 0.999 || !!o.selected);
     this.flag(!!o.king && ship, top, by, o.now);
     this.hpBack.visible = this.hpFill.visible = bar && o.look !== 'mark';
+    const w = Math.max(0.95, Math.min(2, this.w * 0.64)) * U, h = 0.15 * U;
+    const timed = this.cloakTime(o.cloakTicks ?? 0, top * U, w, h, bar ? CLOAK_TIME.step : 0, o.tilePx * k);
     if (bar) {
-      const w = Math.max(0.95, Math.min(2, this.w * 0.64)) * U, h = 0.15 * U;
-      this.hpBack.position.set(0, top * U); this.hpBack.scale.set((w + 3) / 8, (h + 3) / 8);
-      this.hpFill.position.set(-w / 2, top * U); this.hpFill.scale.set((w * Math.min(1, hp)) / 8, h / 8);
+      const y = (top - (timed ? CLOAK_TIME.step : 0)) * U; // aikapalkki on kunnon alla, joten kunto väistää ylös
+      this.hpBack.position.set(0, y); this.hpBack.scale.set((w + 3) / 8, (h + 3) / 8);
+      this.hpFill.position.set(-w / 2, y); this.hpFill.scale.set((w * Math.min(1, hp)) / 8, h / 8);
       this.hpFill.tint = !live ? 0xb59c6c : hp > 0.55 ? 0x6cae3e : hp > 0.28 ? 0xe2a52b : 0xd0402a;
     }
 
@@ -364,7 +370,7 @@ export class Figure {
     if (how === 2) this.body.scale.y = this.sinkSY * (1 - 0.35 * tip);
     this.body.position.y = this.sinkY + (how === 1 ? 0.65 : 0.5) * U * t * t;
     this.body.alpha = 1 - t * t;
-    for (const s of [this.hpBack, this.hpFill, this.badge, this.ring, this.wake, this.banner]) if (s) s.visible = false;
+    for (const s of [this.hpBack, this.hpFill, this.badge, this.ring, this.wake, this.banner, this.veil?.back, this.veil?.fill, this.veil?.text]) if (s) s.visible = false;
     if (this.ripple) {
       this.ripple.visible = true;
       this.ripple.alpha = 1 - t;
@@ -411,6 +417,35 @@ export class Figure {
     const R = 0.4 * U, a = -Math.PI / 2, b = a + (key / 60) * Math.PI * 2;
     g.arc.clear().circle(0, 0, R).stroke({ width: 5, color: DARK, alpha: 0.85 });
     if (key) g.arc.moveTo(Math.cos(a) * R, Math.sin(a) * R).arc(0, 0, R, a, b).stroke({ width: 2.8, color: key > 12 ? 0xe2c6ff : 0xff9ad0, cap: 'round' });
+  }
+
+  /** Näkymättömyyden palkki ja sekunnit. lift = kunnon palkille jäävä väli. Teksti piirretään uudelleen vain sekunnin vaihtuessa. Palauttaa, näkyykö palkki. */
+  private cloakTime(ticks: number, y: number, w: number, h: number, lift: number, tilePx: number): boolean {
+    if (ticks <= 0) {
+      if (this.veil) this.veil.back.visible = this.veil.fill.visible = this.veil.text.visible = false;
+      return false;
+    }
+    const v = this.veil ??= this.makeVeil();
+    v.back.visible = v.fill.visible = true;
+    v.back.position.set(0, y); v.back.scale.set((w + 3) / 8, (h + 3) / 8);
+    v.fill.position.set(-w / 2, y); v.fill.scale.set((w * Math.min(1, ticks / (TPS * SPELLS.cloak.seconds))) / 8, h / 8);
+    v.text.visible = CLOAK_TIME.text * tilePx >= CLOAK_TIME.minPx;
+    if (!v.text.visible) return true;
+    v.text.position.set(0, y - (lift + 0.1) * U);
+    const seconds = Math.ceil(ticks / TPS);
+    if (seconds !== v.seconds) { v.seconds = seconds; v.text.text = `${seconds} s`; }
+    return true;
+  }
+  private makeVeil(): NonNullable<Figure['veil']> {
+    const back = sprite(this.art, 'white'), fill = sprite(this.art, 'white');
+    back.tint = 0x2a1a0e; back.anchor.set(0.5); fill.tint = CLOAK_TIME.fill; fill.anchor.set(0, 0.5);
+    const size = 44, text = new Text({
+      text: '',
+      style: { fontFamily: 'Palatino Linotype, Palatino, Georgia, serif', fontSize: size, fontWeight: '600', fill: '#fbf1d8', stroke: { color: '#2a1a0e', width: 9, join: 'round' } },
+    });
+    text.anchor.set(0.5, 1); text.scale.set((CLOAK_TIME.text * U) / size);
+    this.status.addChild(back, fill, text); // maan alla olevan aika näkyy puiden päällä kuten kuntokin
+    return { back, fill, text, seconds: -1 };
   }
 
   /** Oman valejoukon kupla: miltä joukolta se näyttää viholliselle. null = ei kuplaa. */
@@ -581,7 +616,7 @@ export class UnitLayer {
         work: work && f.target ? work : null, job: u.job, carrying: u.carrying,
         kind: u.kind, faction: u.thrall ? (u.thrall.faction ?? view.enemyFaction) : view.faction, burrowed: u.burrowed, look: !u.live ? 'ghost' : u.thrall ? 'enemy' : 'own', now, tilePx,
         color: u.thrall?.color ?? view.playerColor,
-        hidden: u.hidden, grip: u.thrall ? gripLeft(u, view.tick) : null,
+        hidden: u.hidden, cloakTicks: u.hiddenUntil ? u.hiddenUntil - view.tick : null, grip: u.thrall ? gripLeft(u, view.tick) : null,
         x: u.live ? u.px + (u.x - u.px) * alpha : u.x, y: u.live ? u.py + (u.y - u.py) * alpha : u.y,
         dx: u.live ? u.x - u.px : 0, dy: u.live ? u.y - u.py : 0,
         alpha: u.live ? 1 : 0.97 - 0.27 * Math.min(1, age),

@@ -10,7 +10,7 @@ import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } f
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
 import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
-import { HIDDEN_TEXT } from './magic';
+import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { cargoText, STANCE_UI } from './panel-text';
@@ -103,6 +103,20 @@ function setSwitch(b: HTMLElement, value: HTMLElement, s: Switch): void {
   setText(value, switchText(s));
 }
 
+/** Näkymättömyyden jäljellä oleva aika: palkki ja sekunnit kunnon vieressä. null piilottaa. */
+class CloakTime {
+  private fill = h('b');
+  readonly bar = h('i', { class: 'palkki peite' }, this.fill);
+  readonly text = h('span', { class: 'kunto peiteaika' });
+  set(c: CloakLeft | null): void {
+    show(this.bar, !!c); show(this.text, !!c);
+    if (!c) return;
+    setAttr(this.fill, 'style', `width:${Math.round(c.part * 100)}%`);
+    setText(this.text, `${c.seconds} s`);
+    setAttr(this.text, 'aria-label', tr(`Invisible for ${c.seconds} seconds`, `Näkymätön vielä ${c.seconds} sekuntia`));
+  }
+}
+
 /** Numeroitu lista käskyistä yhdellä tai kahdella rivillä. */
 class QueueList {
   private title = h('b');
@@ -127,7 +141,7 @@ export class Panel {
   private titlePicKey = '';
   private title = h('h2', {}, this.titlePic, this.titleText);
   private soloStats = new StatLine(true);
-  private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement; stats: StatLine }>();
+  private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement; cloak: CloakTime; stats: StatLine }>();
   private live = h('span', {
     class: 'merkki yhteys',
     title: tr('Unit is near the king, a commander, or a friendly building. Obeys immediately.', 'Joukko on lähellä kuningasta, komentajaa tai omaa rakennusta. Se tottelee heti.'),
@@ -144,6 +158,8 @@ export class Panel {
   private soloHp = h('span', { class: 'kunto' });
   private soloFill = h('b');
   private soloBar = h('i', { class: 'palkki vihrea' }, this.soloFill);
+  private soloCloak = new CloakTime();
+  private solo = h('div', { class: 'kunnot' }, this.soloBar, this.soloHp, this.soloCloak.bar, this.soloCloak.text);
   private queue = new QueueList('');
   private collected = new QueueList('uusi');
   private awaiting = h('p', { class: 'matkalla', title: tr('The messenger will report back whether the order was delivered.', 'Viestinviejä kertoo palattuaan, menikö käsky perille.') });
@@ -254,9 +270,9 @@ export class Panel {
       const name = button('', () => act.onlyKind(k), { cls: 'laji', help: tr('Click to select only these.', 'Klikkaus valitsee vain nämä.') });
       const cells = h('span', { class: 'solut', 'aria-hidden': 'true' });
       const hp = h('span', { class: 'kunto' });
-      const stats = new StatLine(false);
-      const row = h('div', { class: 'lajirivi' }, name, cells, hp, stats.el);
-      this.rows.set(k, { row, name: name.firstElementChild as HTMLElement, cells, hp, stats });
+      const cloak = new CloakTime(), stats = new StatLine(false);
+      const row = h('div', { class: 'lajirivi' }, name, cells, h('span', { class: 'lajikunto' }, hp, h('span', { class: 'lajipeite' }, cloak.text, cloak.bar)), stats.el);
+      this.rows.set(k, { row, name: name.firstElementChild as HTMLElement, cells, hp, cloak, stats });
       const pic = unitPicture(k, faction);
       if (pic) name.prepend(pic);
       this.kinds.append(row);
@@ -283,7 +299,8 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      this.soloStats.el, commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat,
+      h('div', { class: 'vieritys' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat),
+      commands,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
@@ -370,6 +387,7 @@ export class Panel {
       setText(r.name, `${n} ${KIND_NAMES[kind][n === 1 ? 0 : 1]}`);
       const hp = k.units.reduce((a, u) => a + u.hp, 0), max = k.units.reduce((a, u) => a + u.maxHp, 0);
       setText(r.hp, `${percent(hp, max)} %`);
+      r.cloak.set(cloakLeft(k.units, state.tick));
       r.stats.set(unitStats(kind, this.faction, state.upgrades));
       while (r.cells.childElementCount > n) r.cells.lastElementChild!.remove();
       while (r.cells.childElementCount < n) r.cells.append(h('i', {}, h('b')));
@@ -382,11 +400,12 @@ export class Panel {
     }
 
     // Yhden joukon kunto mahtuu tilan viereen.
-    show(this.soloBar, s.total === 1); show(this.soloHp, s.total === 1);
+    show(this.solo, s.total === 1);
     if (s.total === 1) {
       setText(this.soloHp, `${Math.ceil(s.hp)} / ${s.maxHp}`);
       setAttr(this.soloFill, 'style', `width:${percent(s.hp, s.maxHp)}%`);
-      this.soloBar.parentElement!.classList.toggle('heikko', s.hp / s.maxHp <= 0.35);
+      this.soloCloak.set(cloakLeft(units, state.tick));
+      this.solo.classList.toggle('heikko', s.hp / s.maxHp <= 0.35);
     }
 
     const only = (n: number): string => (n === s.total ? '' : ` ${n}`);

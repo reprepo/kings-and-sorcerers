@@ -6,7 +6,7 @@ import '../src/ui/style.css';
 import type { AudioEngine } from '../src/audio/engine';
 import { getLang } from '../src/i18n';
 import { Renderer } from '../src/render/renderer';
-import { BUILDINGS, DECOY_MAX, FORGE, MANA, SPELLS, trainInfo } from '../src/sim/data';
+import { BUILDINGS, DECOY_MAX, FORGE, MANA, SPELLS, trainInfo, UPGRADES } from '../src/sim/data';
 import {
   COMMAND_RADIUS, MAP_SIZE, T, TPS,
   type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyView, type Faction, type Game, type GameView, type Letter, type LetterView,
@@ -109,6 +109,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
       for (const u of view.own) {
         u.px = u.x; u.py = u.y;
         if (u.mana !== null && u.live) u.mana = Math.min(MANA.max, u.mana + MANA.perSecond / TPS);
+        if (u.hiddenUntil && view.tick >= u.hiddenUntil) { u.hidden = null; delete u.hiddenUntil; }
         const cast = spells.get(u.id);
         if (cast) {
           const t = view.own.find((o) => o.id === cast.targetId) ?? view.enemies.find((o) => o.id === cast.targetId);
@@ -119,7 +120,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
             const s = SPELLS[cast.spell!], cheap = t.kind === 'scout' || t.kind === 'messenger';
             u.mana = Math.max(0, u.mana! - (cheap ? s.cheapMana : s.mana));
             view.hits.push({ kind: cast.spell === 'heal' ? 'heal' : 'magic', from: { x: u.x, y: u.y }, to: { x: t.x, y: t.y }, splash: 0 });
-            if (cast.spell === 'cloak') { const o = view.own.find((x) => x.id === t.id); if (o) o.hidden = 'cloak'; }
+            if (cast.spell === 'cloak') { const o = view.own.find((x) => x.id === t.id); if (o) { o.hidden = 'cloak'; o.hiddenUntil = view.tick + s.seconds * TPS; } }
             else if (cast.spell === 'heal') { const o = view.own.find((x) => x.id === t.id); if (o) o.hp = Math.min(o.maxHp, o.hp + 40); }
             else if (cast.spell === 'mindControl') { view.enemies = view.enemies.filter((e) => e !== t); const o = own(t.kind, t.x, t.y, { id: t.id }); enthrall(o, cheap ? s.cheapSeconds : s.seconds); }
           }
@@ -150,7 +151,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     planRoute: (ids, points) => { const u = view.own.find((o) => ids.includes(o.id)); return u ? [{ x: u.x, y: u.y }, ...points] : []; },
     canPlace: () => 'ok', missingFor: () => null,
     train(id, kind): 'ok' { calls.push({ name: 'train', args: [id, kind] }); view.buildings.find((b) => b.id === id)!.queue.push({ kind, progress: 0 }); return 'ok'; },
-    canTrain: (_id, kind: ProductKind) => (kind === 'decoy' && q.has('limit') ? 'limit' : kind in BUILDINGS ? 'ok' : trainInfo(kind as TrainableKind, faction) && 'ok'),
+    canTrain: (_id, kind: ProductKind) => (kind === 'decoy' && q.has('limit') ? 'limit' : kind in BUILDINGS || kind in UPGRADES ? 'ok' : trainInfo(kind as TrainableKind, faction) && 'ok'),
     cancelTrain(id, i): void { view.buildings.find((b) => b.id === id)!.queue.splice(i, 1); },
     cancelBuild(id): void { view.buildings = view.buildings.filter((b) => b.id !== id || b.progress >= 1); },
     release(id): void { calls.push({ name: 'release', args: [id] }); free(id); },

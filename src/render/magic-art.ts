@@ -82,8 +82,8 @@ export function drawLooksBadge(c: Ctx): void { // 96 x 96, kuplan keskikohta 48,
 
 // ---- Paneelin kuvakkeet ---- (laatikko 128 x 128)
 
-export type MagicIcon = 'mana' | 'mindControl' | 'cloak' | 'heal' | 'fireball' | 'quill' | 'hammer';
-export const MAGIC_ICONS: readonly MagicIcon[] = ['mana', 'mindControl', 'cloak', 'heal', 'fireball', 'quill', 'hammer'];
+export type MagicIcon = 'mana' | 'mindControl' | 'cloak' | 'heal' | 'fireball' | 'quill' | 'hammer' | 'clock';
+export const MAGIC_ICONS: readonly MagicIcon[] = ['mana', 'mindControl', 'cloak', 'heal', 'fireball', 'quill', 'hammer', 'clock'];
 const hood: Pt[] = [[64, 20], [84, 32], [90, 54], [84, 68], [104, 84], [112, 110], [64, 116], [16, 110], [24, 84], [44, 68], [38, 54], [44, 32]];
 const seal = (p: Pen, fill: string, edge: string): void => { p.oval(64, 64, 56, 56, fill, 7, INK); p.oval(64, 64, 48, 48, null, 3, edge); };
 
@@ -144,6 +144,16 @@ export function drawIcon(c: Ctx, what: MagicIcon): void {
     glow(c, 64, 72, 22, '255,252,220', 0.95);
     for (const [x, y, r] of [[38, 36, 6], [90, 38, 5], [46, 26, 4]]) glow(c, x, y, r, '255,232,160', 0.9);
     c.restore();
+  } else if (what === 'clock') { // taskukello: messinkikehä ja vesivärillä sivelty taulu, luettava myös 15 pikselin koossa
+    p.oval(64, 12, 11, 9, '#d8a53c', 7);
+    p.oval(64, 70, 54, 54, '#d8a53c', 8);
+    p.within(Array.from({ length: 12 }, (_, i): Pt => { const a = (i / 12) * 6.283; return [64 + Math.cos(a) * 39, 70 + Math.sin(a) * 39]; }), '#f6e7c1', 4, () => {
+      glow(c, 48, 52, 34, '255,252,236', 0.9); // vesiväri: vaalea läikkä ja alareunaan kertynyt pigmentti
+      glow(c, 84, 98, 34, '176,112,44', 0.6);
+      glow(c, 46, 102, 22, '190,132,62', 0.4);
+    });
+    for (const [x, y, u, v] of [[64, 35, 64, 41], [99, 70, 93, 70], [64, 105, 64, 99], [29, 70, 35, 70]]) p.line([[x, y], [u, v]], 5);
+    p.line([[64, 71], [63, 58], [64, 46]], 8.5); p.line([[63, 70], [72, 75], [81, 80]], 8.5); p.oval(64, 70, 5.5, 5.5, INK);
   } else if (what === 'quill') {
     p.within([[34, 92], [36, 62], [52, 36], [78, 16], [112, 6], [110, 36], [94, 66], [68, 86], [46, 96]], '#fbf5e2', 6, () => p.shape([[88, 0], [128, 0], [128, 50], [104, 44]], '#3f74bd', 0, INK, 0.3), 0.65);
     p.line([[12, 120], [34, 96], [62, 64], [98, 22]], 6.5); for (const [x, y, u, v] of [[48, 80, 70, 78], [62, 64, 86, 58], [76, 47, 98, 38]]) p.line([[x, y], [u, v]], 3.4);

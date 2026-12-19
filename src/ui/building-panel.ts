@@ -47,15 +47,6 @@ const isUnit = (k: ProductKind): boolean => k in TRAINING;
 const timeLabel = (k: ProductKind): string =>
   isUpgrade(k) ? tr('Research time', 'Kehitysaika') : isBuildingUpgrade(k) ? tr('Upgrade time', 'Päivitysaika') : tr('Training time', 'Koulutusaika');
 
-const QUEUE_HINT = (): string => tr(
-  `Left-click adds 1, right-click removes 1 (Shift: ${SHIFT_STEP}). The right corner shows how many you queued; the left corner shows the quota (units now / target), whose missing units are trained before the rest of the queue.`,
-  `Vasen klikkaus lisää 1, oikea poistaa 1 (Shift: ${SHIFT_STEP}). Oikea kulma näyttää itse jonottamasi, vasen kulma kiintiön (joukot nyt / tavoite), jonka puuttuvat joukot koulutetaan muun jonon edellä.`,
-);
-const QUOTA_HINT = (): string => tr(
-  `Quota: left-click raises the target by 1, right-click lowers it (Shift: ${SHIFT_STEP}). The left corner shows units now / target.`,
-  `Kiintiö: vasen klikkaus nostaa tavoitetta 1:llä, oikea laskee (Shift: ${SHIFT_STEP}). Vasen kulma näyttää joukot nyt / tavoite.`,
-);
-
 const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
   { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
   { main: 'Kouluta tai päivitä', fortress: 'Kouluta tai päivitä', blacksmith: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' },
@@ -150,8 +141,8 @@ export class BuildingPanel {
     this.prodModeBtn = button(tr('Queue / Quota', 'Jono / Kiintiö'), () => act.toggleProdMode(), {
       key: BUILDING_ACTION_KEYS.prodMode, toggle: true, cls: 'valinta koti',
       help: tr(
-        `Queue: clicking a unit adds it to the queue, trained in the order you add them. Quota: clicking a unit sets a target for its type, and the building keeps your army topped up, making the type furthest below its target that you can afford right now. A quota stays in force in both modes: a missing unit is trained next, before the rest of the queue (a unit already in training finishes first). Left-click +1, right-click -1 (Shift: ${SHIFT_STEP}).`,
-        `Jono: joukkonapin klikkaus lisää joukon jonoon, ja joukot koulutetaan lisäysjärjestyksessä. Kiintiö: klikkaus asettaa lajille tavoitteen, ja rakennus täydentää armeijaa tekemällä sitä lajia, jota on suhteessa vähiten ja johon on juuri nyt varaa. Kiintiö on voimassa kummassakin tilassa: puuttuva joukko koulutetaan seuraavaksi muun jonon edellä (jo kesken oleva saa valmistua). Vasen klikkaus +1, oikea -1 (Shift: ${SHIFT_STEP}).`,
+        `Queue: clicking a unit adds it to the queue, trained in the order you add them. Quota: clicking a unit sets a target for its type, and the building keeps your army topped up, making the type furthest below its target that you can afford right now. A quota stays in force in both modes: a missing unit is trained next, before the rest of the queue (a unit already in training finishes first). Left-click +1, right-click -1 (Shift: ${SHIFT_STEP}). The right corner of a unit button shows how many you queued, the left corner the quota (units now / target).`,
+        `Jono: joukkonapin klikkaus lisää joukon jonoon, ja joukot koulutetaan lisäysjärjestyksessä. Kiintiö: klikkaus asettaa lajille tavoitteen, ja rakennus täydentää armeijaa tekemällä sitä lajia, jota on suhteessa vähiten ja johon on juuri nyt varaa. Kiintiö on voimassa kummassakin tilassa: puuttuva joukko koulutetaan seuraavaksi muun jonon edellä (jo kesken oleva saa valmistua). Vasen klikkaus +1, oikea -1 (Shift: ${SHIFT_STEP}). Joukkonapin oikea kulma näyttää itse jonottamasi, vasen kulma kiintiön (joukot nyt / tavoite).`,
       ),
     });
     this.prodModeBtn.append(this.prodModeState);
@@ -172,7 +163,6 @@ export class BuildingPanel {
     });
     this.towerBox = h('div', { class: 'tornikasky', role: 'group', 'aria-label': tr('Tower orders', 'Tornin käskyt'), hidden: true },
       h('div', { class: 'kaskyt' }, h('div', {}, this.towerGroundBtn, this.towerStopBtn)),
-      this.towerStatus,
     );
     this.cancelBuildBtn = button(tr('Cancel construction', 'Peru rakentaminen'), () => act.cancelBuild(this.id), {
       key: BUILDING_ACTION_KEYS.cancelBuild,
@@ -181,11 +171,11 @@ export class BuildingPanel {
         'Peruu keskeneräisen työmaan ja vapauttaa paikan. Rakentamaton osuus hinnasta palautetaan, samoin jonon jo maksetut kohdat.',
       ),
     });
-    this.making.append(this.verb, this.unfinished, this.shop.el, this.shop.detail, this.repeatMark, this.queueTitle, queue);
+    this.making.append(this.verb, this.unfinished, this.shop.el, this.repeatMark, this.queueTitle, queue);
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp, this.cancelBuildBtn);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),
-      this.site, this.note, this.towerBox, this.rallyBox, this.making);
+      h('div', { class: 'vieritys' }, this.site, this.note, this.towerStatus, this.making), this.rallyBox, this.towerBox);
   }
 
   update(s: BuildingState | null): void {
@@ -227,6 +217,7 @@ export class BuildingPanel {
 
     const aimable = ready && canAimTower(b.kind) && (!s.tutorial || s.tutorial.commands.attack);
     show(this.towerBox, aimable);
+    show(this.towerStatus, aimable);
     if (aimable) {
       setAttr(this.towerGroundBtn, 'aria-pressed', String(!!s.towerAiming));
       show(this.towerStopBtn, !!b.aim);
@@ -260,7 +251,6 @@ export class BuildingPanel {
         problem: quota ? (s.problem(k)?.lacks.length ? null : s.problem(k)) : s.problem(k),
         key: productKey(b.kind, k),
         counter: productCounter(b, k, have),
-        ...(isUnit(k) ? { hint: quota ? QUOTA_HINT() : QUEUE_HINT() } : {}),
         ...(isUpgrade(k) && info ? { name: `${productName(k)}, ${tr('lvl', 'taso')}\u00a0${info.level}` } : {}),
       }];
     })));

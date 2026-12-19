@@ -256,6 +256,9 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma > * { flex: none; }
 .kulma > .paneeli { flex: 0 1 auto; min-height: 0; }
 .paneeli { padding: 10px 14px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 0; border-radius: 3px 3px 0 0; max-height: calc(100vh - 130px); overflow: auto; }
+/* Keskiosa vierittyy, jos tila loppuu: otsikko ja alimpana olevat toiminnot näkyvät aina. Sivuvara on piirrettyjen laatikoiden ylitykselle. */
+.vieritys { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; display: flex; flex-direction: column; gap: inherit; margin: 0 -14px; padding: 2px 14px; }
+.vieritys > * { flex: none; }
 .pikavalinnat { display: flex; gap: 6px; padding: 9px 10px; }
 .pikavalinnat button { flex: 1 1 0; padding: 3px 4px; font-size: 13px; line-height: 1.1; min-height: 38px; gap: 4px; position: relative; }
 /* Viisi nappia, kun minikomentajia on */
@@ -291,11 +294,24 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .solut i.vanha::after { background-image: var(--kehys-haalea); }
 .solut i.vanha b { opacity: .5; }
 .kunto { font-size: 14px; text-align: right; min-width: 44px; white-space: nowrap; }
+/* Kunto ja sen alla näkymättömyyden jäljellä oleva aika samoissa sarakkeissa */
+.kunnot { flex: 0 1 190px; margin-left: auto; display: grid; grid-template-columns: minmax(30px, 130px) auto; align-items: center; justify-content: end; gap: 3px 10px; }
+.palkki.peite b { --vari: var(--vesi-sininen); }
+.peiteaika { color: #2f5c8c; font-weight: 600; }
+.lajikunto { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+/* Lajirivillä aika on tiivis: sekunnit ja ohut palkki niiden alla */
+.lajipeite { width: 30px; }
+.lajipeite:has(> [hidden]) { display: none; }
+.lajipeite .peiteaika { display: block; min-width: 0; font-size: 12px; line-height: 14px; text-align: center; }
+.lajipeite .palkki { height: 6px; }
+.tiivis .lajikunto { flex-direction: column; align-items: flex-end; gap: 0; } /* kahdessa palstassa aika on prosentin alla */
 /* Otsikon kuvake ja joukon arvot (panssari, vahinko, kantama, näkö) */
 .paneeli header h2 { display: flex; align-items: center; gap: 6px; }
 .otsikko-kuva { display: flex; }
 .otsikko-kuva .kuva { width: 28px; height: 28px; }
 .laji .kuva { width: 20px; height: 20px; margin-right: 3px; }
+.tiivis .laji { gap: 5px; }
+.tiivis .laji .kuva { margin-right: 0; }
 .statsit { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 11px; margin: 0; font-size: 13.5px; line-height: 1.25; }
 .stat { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .stat dt { display: inline-flex; align-items: center; gap: 3px; color: var(--muste-haalea); }
@@ -315,7 +331,6 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .jonolista li:not(:last-child)::after { content: ', '; white-space: normal; }
 .jonolista ol { display: inline; margin: 0; padding: 0; list-style: none; }
 .tilarivi { display: flex; align-items: center; gap: 10px; }
-.tilarivi .palkki.vihrea { max-width: 130px; min-width: 30px; margin-left: auto; }
 .tila { font-size: 14px; }
 .matkalla { font-size: 14px; white-space: nowrap; }
 .matkalla.kylla { color: var(--sininen); font-weight: 600; }
@@ -363,6 +378,13 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .ostohinta .hinta { gap: 0 4px; font-size: 13px; flex-wrap: nowrap; }
 .ostohinta .hinta > span { gap: 1px; }
 .ostohinta .kuvake svg { width: 14px; height: 14px; }
+/* Tuotantonappi: hinta ja sen perässä valmistusaika omalla rivillään kuvan ja nimen alla */
+.koulutus .osto { grid-template-rows: minmax(36px, auto); }
+.koulutus .osto > .kuva { grid-row: 1; }
+.koulutus .osto > .nimi { align-self: center; }
+.koulutus .osto > .ostohinta { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 4px; }
+.kesto { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; font-size: 13px; white-space: nowrap; }
+.osto .kesto .kuva { width: 16px; height: 16px; }
 .osto small .hinta { font-size: 13px; vertical-align: top; }
 .palkki { display: block; height: 12px; }
 .palkki b { display: block; height: 100%; }
@@ -392,7 +414,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .rakenteilla { color: var(--punainen); font-size: 16px; font-weight: 600; margin: 0; }
 .toistomerkki { color: var(--punainen); font-size: 13px; font-weight: 600; margin: 0; }
 .selitys { font-size: 13px; color: #543f29; }
-/* Käskyt ovat paneelin pääasia */
+/* Käskyt ovat paneelin pääasia: alimpana, aina samassa kohdassa, viivan erottamina */
+.paneeli > .kaskyt { flex: none; background: no-repeat left top / 100% 3px var(--viiva-vaaka); padding-top: 8px; }
 .kaskyt { display: flex; flex-direction: column; gap: 6px; margin: 2px 0; }
 .kaskyt > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .kaskyt button { flex: 1 1 auto; min-height: 40px; border-width: 2px; padding: 5px 6px; font-size: 14px; font-weight: 600; line-height: 1.1; white-space: nowrap; background: #fbf0d3; }
@@ -991,6 +1014,8 @@ summary:hover { color: var(--muste); }
   .hud { --pk: 164px; }
   .paneeli { gap: 5px; padding: 8px 14px; }
   .kaskyt { gap: 5px; margin: 0; }
+  .paneeli > .kaskyt { padding-top: 6px; }
+  .vieritys { padding-top: 0; padding-bottom: 0; }
   .kaskyt button { min-height: 36px; padding: 3px 7px; }
   .taistelu { gap: 5px; padding-top: 5px; }
   .tiivis .lajirivi, .tiivis .laji { min-height: 22px; }

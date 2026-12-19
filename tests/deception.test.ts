@@ -11,6 +11,7 @@ import { train } from '../src/sim/buildings';
 import { release } from '../src/sim/magic';
 import { DECOY_MAX, FIREBALL, FORGE, MANA, SPELLS } from '../src/sim/data';
 import { T, TPS, idx, type Chart, type GameView, type Letter, type MapEdit, type PlayerId, type SpellKind, type UnitKind, type Vec } from '../src/sim/types';
+import { pack, unpack } from '../src/net/codec';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { STATS } from '../src/sim/units';
 import { blast } from '../src/sim/weapons';
@@ -112,6 +113,23 @@ describe('loitsu käskynä', () => {
     expect(a.own(m)!.awaiting).toBe(true);
     a.until(() => u.cloakUntil > 0, 1200);
     expect(a.own(u)!.hidden).toBeNull(); // tieto ei ole vielä palannut
+  });
+
+  it('näkymättömyyden loppuaika kulkee omistajan näkymässä, myös verkon yli, mutta ei viholliselle', () => {
+    const a = duel(), m = mage(a, 70.5, 80.5), u = a.put(1, 'archer', 72.5, 80.5);
+    expect('hiddenUntil' in a.own(u)!).toBe(false);
+    cast(a, m, 'cloak', u);
+    a.until(() => u.cloakUntil > a.w.tick, 400);
+    const until = u.cloakUntil;
+    a.run(1);
+    expect([a.own(u)!.hidden, a.own(u)!.hiddenUntil]).toEqual(['cloak', until]);
+    const net = unpack(pack(a.view(1))) as GameView;
+    expect(net.own.find((o) => o.id === u.id)!.hiddenUntil).toBe(until);
+    expect(a.view(1).own.filter((o) => 'hiddenUntil' in o).map((o) => o.id)).toEqual([u.id]);
+    expect(JSON.stringify([a.view(0).enemies, a.view(0).own])).not.toContain('hiddenUntil');
+    a.until(() => a.w.tick >= until, 30 * TPS);
+    a.run(1);
+    expect([a.own(u)!.hidden, 'hiddenUntil' in a.own(u)!]).toEqual([null, false]);
   });
 
   it('puuttuvaa manaa odotetaan kohteen lähellä enintään 30 sekuntia', () => {
