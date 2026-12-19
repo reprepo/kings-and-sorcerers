@@ -201,7 +201,7 @@ export class Match {
     this.hud = new Hud({
       faction,
       speed: (v) => act.speed(v), pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
-      cancelAim: () => this.cancelAim(), home: () => this.centerBase(), quit: () => act.quit(),
+      cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(),
       spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w) => this.donate(w),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
       onUiHidden: (hidden) => this.hudBox.classList.toggle('ui-piilotettu', hidden),
@@ -351,6 +351,7 @@ export class Match {
     this.updateCursor(); // asettaa myös loitsun tähtäyksen ja muokkaustilan piirroksen
     this.renderer.frame(this.view, this.ended ? 1 : this.acc, this.overlay);
     this.marks.frame(!this.net || this.net.state.online);
+    this.hud.setErasable(this.marks.store.strokes.length > 0);
     this.minimap.update(
       this.view,
       this.renderer.camera(),
@@ -696,13 +697,13 @@ export class Match {
   private get canMark(): boolean {
     return !this.frozen && !this.menuOpen && !this.view.eliminated && !this.hasResigned && (!this.net || this.net.state.online);
   }
-  /** onMap = hiiri on pääkartan päällä. Pikkukartalla piste on sen osoittama ruutu, ja muiden paneelien päällä ei pingata. */
-  pingAt(sx: number, sy: number, onMap: boolean): void {
+  /** Avaa pingin tekstikentän. Pingi tulee hiiren nykyiseen kohtaan, vaikka hiiri tai kamera liikkuisi kirjoittaessa.
+   *  onMap = hiiri on pääkartan päällä. Pikkukartalla piste on sen osoittama ruutu, ja muiden paneelien päällä ei pingata. */
+  askPing(sx: number, sy: number, onMap: boolean): void {
     if (!this.canMark) return;
     const mini = onMap ? null : this.minimap.tileAt(sx, sy);
-    if (mini || onMap) this.marks.ping(clampToMap(mini ?? this.renderer.screenToTile(sx, sy), this.mapSize));
+    if (mini || onMap) this.marks.askText(clampToMap(mini ?? this.renderer.screenToTile(sx, sy), this.mapSize));
   }
-  markText(sx: number, sy: number): void { if (this.canMark) this.marks.askText(sx, sy); }
   drawStart(sx: number, sy: number): void { if (this.canMark) this.marks.drawStart(sx, sy); }
   drawMove(sx: number, sy: number): void { if (this.canMark) this.marks.drawMove(sx, sy); else this.marks.drawEnd(); }
   drawEnd(): void { this.marks.drawEnd(); }

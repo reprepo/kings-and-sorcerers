@@ -67,11 +67,7 @@ export class Input {
     if (e.button === 1) { this.middle = { x: e.clientX, y: e.clientY }; return; }
     if (m.isOver) return;
     if (this.mark.pressed) return; // muut napit odottavat, kunnes viiva on valmis
-    if (e.button === 0 && !this.box && !this.lineDrag && !this.areaDrag) {
-      const act = this.mark.mouseDown(e.clientX, e.clientY, e.timeStamp);
-      if (act === 'text') m.markText(e.clientX, e.clientY);
-      if (act) return;
-    }
+    if (e.button === 0 && !this.box && !this.lineDrag && !this.areaDrag && this.mark.mouseDown(e.clientX, e.clientY)) return;
     if (m.editor) { // muokkaustila saa napit, vieritys ja zoomaus toimivat kuten aina
       if (e.button === 0) m.editor.down(e.clientX, e.clientY);
       else if (e.button === 2) m.editor.cancelStroke();
@@ -258,7 +254,7 @@ export class Input {
     // Eleiden aika on tapahtuman oma aika, jottei hidas kuva venytä kaksoispainallusta.
     if (isMarkKey(e) && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
-      if (!m.isMenuOpen && !m.isOver && this.mark.keyDown(e.timeStamp, e.repeat)) m.pingAt(this.x, this.y, this.hover);
+      if (!m.isMenuOpen && !m.isOver && this.mark.keyDown(e.timeStamp, e.repeat)) m.askPing(this.x, this.y, this.hover);
       return;
     }
     if (e.key === 'F1' || e.key === 'F2' || e.key === 'F3' || e.key === 'F4' || e.key === 'F5') {

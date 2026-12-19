@@ -781,7 +781,7 @@ export class Minimap {
     ctx.strokeRect(rx, ry, rw, rh);
   }
 
-  /** Oman puolen piirrokset ja sykkivät pingit lähettäjän värillä. */
+  /** Oman puolen piirrokset ja sykkivät neliöpingit lähettäjän värillä. */
   private drawMarks(ctx: CanvasRenderingContext2D, marks: MinimapMarks, sx: number, sy: number, now: number): void {
     ctx.lineWidth = 1.6;
     ctx.lineJoin = 'round';
@@ -796,17 +796,14 @@ export class Minimap {
       ctx.globalAlpha = 1 - t;
       ctx.strokeStyle = p.color;
       ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(x, y, 4 + t * 16, 0, Math.PI * 2);
-      ctx.stroke();
+      const ring = 4 + t * 16, half = 4 + Math.sin(t * Math.PI * 2);
+      ctx.strokeRect(x - ring, y - ring, 2 * ring, 2 * ring);
       ctx.globalAlpha = 1;
       ctx.fillStyle = p.color;
       ctx.strokeStyle = '#fffdf4';
       ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(x, y, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      ctx.fillRect(x - half, y - half, 2 * half, 2 * half);
+      ctx.strokeRect(x - half, y - half, 2 * half, 2 * half);
     }
   }
 
