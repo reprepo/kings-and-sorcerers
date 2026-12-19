@@ -1,6 +1,6 @@
 // Alkuvalikko, taukovalikko ja loppuruutu.
 import type { AudioSettings } from '../audio/engine';
-import { CLIMATE_LABELS, DAY_PHASE_LABELS, MAP_KIND_TEXTS, getLang, onOffLabel, seasonName, tr, type Lang } from '../i18n';
+import { CLIMATE_LABELS, DAY_PHASE_LABELS, MAP_KIND_TEXTS, getLang, onOffLabel, tr, type Lang } from '../i18n';
 import type { ClimatePace, Faction, MapKind, MapSizeKey, Season, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
@@ -12,7 +12,7 @@ import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, SEASON_CHOICES, fixLineup, playerCount, sizeAllowed, withMapKind, type Settings } from './settings';
 import { LineupEditor, lineupNote } from './lineup';
-import type { ClipKind, ShowcaseInfo, ShowcaseMode } from './showcase';
+import type { ShowcaseInfo } from './showcase';
 
 /** Ohjeen rivi: otsikko, teksti ja karttatyyppi, jolla rivi näkyy (puuttuu = molemmilla). */
 type HelpRow = readonly [what: string, how: string, only?: MapKind];
@@ -292,21 +292,6 @@ const tutorialCards = (): Record<Faction, { units: string; kinds: readonly UnitK
   brute: { units: tr('Giant + Flying wagon', 'Jätti + Lentävä vaunu'), kinds: ['giant', 'flyingWagon'] },
 });
 
-const showcaseModeName = (mode: ShowcaseMode): string =>
-  mode === 'full' ? tr('Color view', 'Värinäkymä') : tr('Ink map', 'Mustekartta');
-
-const clipName = (clip: ClipKind): string | null => ({
-  any: null,
-  raid: tr('Attack on a base', 'Hyökkäys tukikohtaan'),
-  landing: tr('Landing', 'Maihinnousu'),
-  naval: tr('Naval battle', 'Meritaistelu'),
-  capture: tr('Island capture', 'Saaren valtaus'),
-})[clip];
-
-/** Taustan kartan tyyppi ja haetun klipin aihe, esim. "Saaristo · Maihinnousu". */
-const showcaseSceneName = (info: ShowcaseInfo): string =>
-  [mapKindName(info.mapKind), clipName(info.clip)].filter(Boolean).join(' · ');
-
 const introText = (): string => tr(
   'Build a base, train units, and slay the enemy king. If your own king dies, you lose. Units near your king or buildings obey immediately; distant orders are carried by messengers.',
   'Rakenna tukikohta, kouluta joukkoja ja surmaa vihollisen kuningas. Jos oma kuninkaasi kuolee, häviät. Kuninkaan ja omien rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie viestinviejä.',
@@ -387,9 +372,6 @@ export class StartMenu {
   private mainError!: HTMLElement;
   private sceneDetails!: HTMLElement;
   private sceneSeed!: HTMLElement;
-  private sceneSeason!: HTMLElement;
-  private sceneMode!: HTMLElement;
-  private sceneKind!: HTMLElement;
   private nextSceneBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private muteIcon!: HTMLElement;
@@ -418,9 +400,6 @@ export class StartMenu {
     this.error = h('p', { class: 'virhe', role: 'alert' }, this.lastError);
     this.mainError = h('p', { class: 'virhe alku-virhe', role: 'alert' }, this.lastError);
     this.sceneSeed = h('code');
-    this.sceneSeason = h('span', { class: 'tausta-tila' });
-    this.sceneMode = h('span', { class: 'tausta-tila' });
-    this.sceneKind = h('span', { class: 'tausta-tila' });
     this.muteIcon = h('span', { class: 'kuvakepaikka' });
 
     const setSpeed = (speed: number): void => {
@@ -592,9 +571,6 @@ export class StartMenu {
     // Oikean alakulman elävän taustan pilleri
     this.sceneDetails = h('span', { class: 'tausta-kuvaus', hidden: true },
       h('span', { class: 'tausta-nimike' }, tr('Map: ', 'Kartta: '), this.sceneSeed),
-      this.sceneKind,
-      this.sceneSeason,
-      this.sceneMode,
     );
     this.nextSceneBtn = button(tr('Switch view', 'Vaihda näkymää'), () => cb.onNextScene?.(), {
       cls: 'tausta-nappi',
@@ -834,9 +810,6 @@ export class StartMenu {
   setShowcase(info: ShowcaseInfo): void {
     this.lastShowcase = info;
     setText(this.sceneSeed, info.seed);
-    setText(this.sceneKind, showcaseSceneName(info));
-    setText(this.sceneSeason, seasonName(info.season));
-    setText(this.sceneMode, showcaseModeName(info.mode));
     show(this.sceneDetails, true);
     show(this.nextSceneBtn, true);
   }
