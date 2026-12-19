@@ -122,6 +122,7 @@ export function buildShapeTiles(
 
 /** Montako kappaletta varat riittävät. */
 export function affordable(r: Resources, kind: BuildingKind): number {
+  if (r.free) return Infinity;
   const c = BUILDINGS[kind].cost;
   return Math.min(c.gold ? Math.floor(r.gold / c.gold) : Infinity, c.wood ? Math.floor(r.wood / c.wood) : Infinity);
 }

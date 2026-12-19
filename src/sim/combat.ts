@@ -191,6 +191,8 @@ const assistUnitsByTeam = new Map<Team, Unit[]>();
 const assistBldsByTeam = new Map<Team, Building[]>();
 
 export function invalidateCombatTeams(): void { teamVersion++; }
+/** Unohtaa askelkohtaiset välimuistit, kun maailmaa on muutettu askelten välissä (dev.ts). */
+export function forgetCombatCaches(): void { teamCacheWorld = bldCacheWorld = assistCacheWorld = null; }
 
 export function hostilesOf(w: World, team: Team): Unit[] {
   if (teamCacheWorld !== w || teamCacheTick !== w.tick || teamCacheLen !== w.units.length || teamCacheVer !== teamVersion) {

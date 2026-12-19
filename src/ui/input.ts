@@ -66,6 +66,7 @@ export class Input {
     e.preventDefault(); // ei tekstin maalausta eikä keskinapin vieritystilaa
     if (e.button === 1) { this.middle = { x: e.clientX, y: e.clientY }; return; }
     if (m.isOver) return;
+    if (m.hasDevTool) { if (e.button === 0) { m.devClick(e.clientX, e.clientY); this.lastOrder = { t: performance.now(), x: e.clientX, y: e.clientY }; } else if (e.button === 2) m.cancelDevTool(); return; }
     if (this.mark.pressed) return; // muut napit odottavat, kunnes viiva on valmis
     if (e.button === 0 && !this.box && !this.lineDrag && !this.areaDrag && this.mark.mouseDown(e.clientX, e.clientY)) return;
     if (m.editor) { // muokkaustila saa napit, vieritys ja zoomaus toimivat kuten aina
@@ -236,6 +237,7 @@ export class Input {
 
   private onKey = (e: KeyboardEvent): void => {
     const t = e.target;
+    if (/^F([6-9]|10)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && this.match.devKey(e.key, e.repeat)) { e.preventDefault(); return; }
     if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
     const m = this.match;
     this.shift = e.shiftKey || e.key === 'Shift';

@@ -5,14 +5,14 @@ import {
   HIDDEN_TRACK_INTERVAL, ICE_PATH_COST, MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL,
   SEASON_TICKS, SHIP_ICE_SPEED, SNOW_MARK_TICKS, THAW_WARNING_TICKS, isMachine,
 } from './data';
-import type { Way } from './path';
+import { slotsAround, type Way } from './path';
 import {
   COMMAND_RADIUS, T, idx, inMap,
   type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type Season,
   type SnowMark, type SnowMarkKind, type UnitKind, type Weather,
 } from './types';
 import { STATS, flies, isShip, offGround, speedOf } from './units';
-import { cloaked, dist, tileOf, type Unit, type World } from './world';
+import { cloaked, devRule, dist, tileOf, type Unit, type World } from './world';
 import type { LogMsg } from '../i18n';
 import { say } from './belief';
 
@@ -296,6 +296,16 @@ function freezeRivers(w: World): void {
   }
 }
 
+/** Devmoden kuolemattomuus: hukkuva siirtyy lähimmälle maalle. false = sääntö ei koske tätä joukkoa. */
+export function rescued(w: World, u: Unit): boolean {
+  if (!devRule(w, 'god', u.owner)) return false;
+  const at = slotsAround(w.ground[u.team]!, u, 1)[0]!;
+  u.x = u.px = at.x; u.y = u.py = at.y;
+  u.goal = null; u.path = []; u.pathI = 0; u.aim = null;
+  if (!u.active) u.post = { x: at.x, y: at.y };
+  return true;
+}
+
 /** Kevään sulaminen: kaikki jäljellä oleva jää sulaa vedeksi, ja jäälle jääneet hukkuvat. */
 function meltAllIce(w: World): void {
   const c = w.climate;
@@ -321,7 +331,7 @@ function meltAllIce(w: World): void {
   for (const u of w.units) {
     if (u.dead || offGround(u) || u.burrowed || u.oars) continue;
     const t = tileOf(u, N);
-    if (!meltedTiles.has(t)) continue;
+    if (!meltedTiles.has(t) || rescued(w, u)) continue;
     u.hp = 0;
     u.dead = true;
     c.drownedIds.add(u.id);
@@ -988,6 +998,23 @@ export function setTutorialClimate(
   c.sightMul = nightSight * fogMul;
   c.lightMul = nightLight * fogMul;
   c.commandMul = nightLight;
+}
+
+/** Devmode: vaihtaa kauden, vuorokaudenajan tai sään heti, ja ilmasto pysyy siinä. null = takaisin ottelun omaan kelloon. */
+export function setDevClimate(w: World, change: { season?: Season; night?: boolean; weather?: Weather } | null): void {
+  const c = w.climate;
+  if (change === null) {
+    if (!c.manual) return;
+    const season = SEASONS[(c.startSeasonIdx + (c.seasons ? Math.floor(w.tick / c.seasonTicks) : 0)) % 4]!;
+    if (season !== c.season) setTutorialClimate(w, season, c.isNight, { weather: season === 'winter' ? 'snow' : 'clear' });
+    if (season === 'autumn' && c.fogSpans.length === 0) c.fogSpans = scheduleAutumnFog(w);
+    c.manual = false;
+    return;
+  }
+  const season = change.season ?? c.season, calm = season === 'winter' ? 'snow' : 'clear';
+  const weather = change.weather ?? (season === c.season ? c.weather : calm);
+  setTutorialClimate(w, season, change.night ?? c.isNight, { weather, thawWarning: season === c.season && c.thawWarning });
+  c.nightFactor = c.targetNightFactor;
 }
 
 /** Koostaa globaalin ClimateView-olion pelaajan näkymään. */

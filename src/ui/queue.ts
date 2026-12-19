@@ -144,9 +144,8 @@ export function queuedBuildGhosts(
     if (seen.has(key)) return;
     seen.add(key);
     const { cost } = BUILDINGS[kind];
-    const ok = remGold >= cost.gold && remWood >= cost.wood;
-    remGold -= cost.gold;
-    remWood -= cost.wood;
+    const ok = resources.free === true || (remGold >= cost.gold && remWood >= cost.wood);
+    if (!resources.free) { remGold -= cost.gold; remWood -= cost.wood; }
     ghosts.push({ kind, x, y, affordable: ok });
   };
   if (planned) for (const p of planned) add(p.kind, p.x, p.y);

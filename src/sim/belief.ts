@@ -26,7 +26,7 @@ import { hitView, shotView } from './shots';
 import { STATS, TRAIL_TICKS, canHealPassively, flies, isArmed, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, dist, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, devRule, dist, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -204,7 +204,7 @@ function findPrimaryContact(w: World, b: Belief): void {
       allyAreas.push({ x: u.x, y: u.y, r: commandRadius(w, u.kind) });
     }
   }
-  let radio = false;
+  let radio = devRule(w, 'contact', me);
   const allyBldLights: { x: number; y: number; r: number }[] = [];
   const blds = w.buildings;
   for (let i = 0; i < blds.length; i++) {
@@ -932,7 +932,7 @@ export function buildingView(o: Building): BuildingView {
 export function syncHoldings(w: World, b: Belief): void {
   const p = w.players[b.me];
   b.buildings = w.buildings.filter((o) => mine(b, o)).map(buildingView);
-  b.resources = { gold: p.gold, wood: p.wood, foodUsed: knownFoodUsed(w, b), foodCap: foodCap(w, b.me) };
+  b.resources = { gold: p.gold, wood: p.wood, foodUsed: knownFoodUsed(w, b), foodCap: foodCap(w, b.me), ...(devRule(w, 'free', b.me) ? { free: true as const } : {}) };
 }
 
 /** Käytössä oleva ruoka pelaajan tuntemista joukoista ja jonoista. */
