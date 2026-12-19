@@ -87,7 +87,7 @@ const movers: Mover[] = [];
 const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): OwnView => {
   const maxHp = kind === 'commander' ? 500 : 120;
   const u: OwnView = {
-    id: id++, kind, x, y, px: x, py: y, hp: maxHp, maxHp, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null, queue: [],
+    id: id++, kind, x, y, px: x, py: y, hp: maxHp, maxHp, state: 'idle', stance: 'whenAttacked', returnHome: false, job: null, carrying: null, queue: [],
     live: true, seenAt: view.tick, missing: false, awaiting: false, burrowed: false, mana: kind === 'sorcerer' ? 50 : null, hidden: null, looks: kind === 'decoy' ? 'swordsman' : null, thrall: null, ...o,
   };
   view.own.push(u);

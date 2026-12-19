@@ -21,10 +21,10 @@ describe('käytöstila ja fight matkalla', () => {
     it(`${stance}, fight ${fight}, vihollinen ${hit ? 'lyö' : 'ei lyö'}: ${expected ? 'pysähtyy' : 'jatkaa'}`, () => {
       const a = arena();
       const u = a.put(0, 'swordsman', 40.5, 40.5);
-      u.stance = stance; u.fight = fight;
+      u.stance = stance;
       const foe = a.put(1, 'archer', 48.5, 43.5);
       if (!hit) foe.stance = 'dontAttack';
-      tell(a, u, { points: [{ x: 62.5, y: 40.5 }] });
+      tell(a, u, { points: [{ x: 62.5, y: 40.5 }], ...(fight ? { fight } : {}) });
       let fought = false;
       a.until(() => { fought ||= u.target !== 0; return !u.active; }, 1500);
       expect(fought).toBe(expected);
@@ -87,6 +87,43 @@ describe('käytöstila ja fight matkalla', () => {
     a.until(() => !u.active, 1500);
     expect(foe.dead).toBe(true);
     expect(u.x).toBeGreaterThan(61);
+  });
+
+  it('Taistele vaikuttaa vain käskyn ajan: perillä käytöstila on taas voimassa', () => {
+    const a = arena();
+    const u = a.put(0, 'swordsman', 40.5, 40.5);
+    u.stance = 'dontAttack';
+    tell(a, u, { kind: 'move', fight: true, points: [{ x: 50.5, y: 40.5 }] });
+    a.until(() => u.current === null && !u.active, 1500);
+    const foe = passive(a, u.x + 2, u.y), hp = foe.hp;
+    a.run(100, () => expect(u.target).toBe(0));
+    expect(foe.hp).toBe(hp);
+  });
+
+  it('liikekäsky kesken Taistele-käskyn vie suoraan perille', () => {
+    const a = arena();
+    const u = a.put(0, 'swordsman', 40.5, 40.5);
+    const foe = passive(a, 48.5, 43.5);
+    tell(a, u, { kind: 'move', fight: true, points: [{ x: 62.5, y: 40.5 }] });
+    a.until(() => u.target === foe.id);
+    tell(a, u, { points: [{ x: 62.5, y: 40.5 }] });
+    a.until(() => { if (u.active) expect(u.target).toBe(0); return !u.active; }, 1000);
+    expect(foe.dead).toBe(false);
+  });
+
+  it('Taistele ohittaa paikan pitämisen vain käskyn ajan', () => {
+    const a = arena();
+    const u = a.put(0, 'swordsman', 40.5, 40.5);
+    u.hold = true;
+    const onWay = passive(a, 48.5, 43.5);
+    tell(a, u, { kind: 'move', fight: true, points: [{ x: 62.5, y: 40.5 }] });
+    a.until(() => u.current === null && !u.active, 1500);
+    expect(onWay.dead).toBe(true);
+    expect(u.hold).toBe(true);
+    const at = { x: u.x, y: u.y }, near = passive(a, u.x + 4, u.y), hp = near.hp;
+    a.run(100);
+    expect(near.hp).toBe(hp);
+    expect(Math.hypot(u.x - at.x, u.y - at.y)).toBeLessThan(0.5);
   });
 });
 

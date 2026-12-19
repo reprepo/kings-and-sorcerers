@@ -22,7 +22,7 @@ export interface Step {
   points: Vec[];
   dest: Vec;               // paikka, johon ryhmän keskikohta tulee
   slots: Map<number, Vec>; // jokaisen yksikön oma paikka määränpäässä
-  fight?: boolean;         // vaihtuu, kun vaihe alkaa
+  fight?: boolean;         // Taistele (F): matkalla pysähdytään taistelemaan, vain tämän vaiheen ajan
   patrol?: boolean;        // partiovaihe: valmistuttuaan se palaa jonon perään, joten partioreitti kiertää loputtomasti
   ground?: boolean;        // attack: ammu maapisteeseen (aluevahinkojoukot)
   targetId: number;        // 0 = ei kohdetta
@@ -148,7 +148,7 @@ export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: Rou
 /** Mitä lähetti näki joukosta käskyn antaessaan. */
 export interface Report {
   unitId: number; kind: UnitKind; x: number; y: number; hp: number;
-  before: UnitState; state: UnitState; stance: Stance; hold: boolean; fight: boolean; returnHome: boolean; repeat: boolean; burrowed: boolean;
+  before: UnitState; state: UnitState; stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean; burrowed: boolean;
   aboard: number; cargo: number[];
   job: Job | null; carrying: Gather['kind'] | null;
   followId: number;
@@ -203,11 +203,11 @@ export interface Unit {
   x: number; y: number; px: number; py: number;
   hp: number; dead: boolean;
   rooted: boolean; // ei liiku koskaan (vihollisen kuningas)
-  stance: Stance; hold: boolean; fight: boolean; returnHome: boolean; repeat: boolean; // hold = pitää paikkansa (BAR Hold position)
+  stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean; // hold = pitää paikkansa (BAR Hold position)
 
   // Käskyt
   orderSeq: number;           // viimeisin käsky, joka korvasi aiemmat. Sitä vanhemmat eivät enää vaikuta
-  stanceSeq: number; holdSeq: number; fightSeq: number; homeSeq: number; repeatSeq: number; burrowSeq: number;
+  stanceSeq: number; holdSeq: number; homeSeq: number; repeatSeq: number; burrowSeq: number;
   received: Set<number>;
   active: ActiveOrder | null; // matka, jolla yksikkö on juuri nyt
   current: Step | null;       // vaihe, jota tehdään. null = jouten, kotimatkalla, esteellä tai jatkuvassa keruussa
@@ -466,8 +466,8 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
   const u: Unit = {
     id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, pen: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
     hp: p.power[kind].hp, dead: false, rooted: false,
-    stance: isChief(kind) && kind !== 'flagship' && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), fight: false, returnHome: sketches(kind) && seat, repeat: false,
-    orderSeq: 0, stanceSeq: 0, holdSeq: 0, fightSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, received: new Set(),
+    stance: isChief(kind) && kind !== 'flagship' && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), returnHome: sketches(kind) && seat, repeat: false,
+    orderSeq: 0, stanceSeq: 0, holdSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, received: new Set(),
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
     finished: null, followId: 0, followWork: false, followLast: null, area: null,
     nav, claimed: nav, navTile: -1, goal: null, path: [], pathI: 0, partial: false, cut: false, aim: null,

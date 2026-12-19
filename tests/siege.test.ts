@@ -26,7 +26,6 @@ describe('rakennusten kimppuun', () => {
     near(a, 40.5, 36.5);
     const farm = a.raise('farm', 42, 40, 1);
     const u = a.put(0, 'swordsman', 40.5, 40.5);
-    u.fight = true;
     a.run(100);
     a.command({ unitIds: [u.id], points: [p(40.5, 44.5)] });
     a.until(() => !u.active);

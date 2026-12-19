@@ -567,7 +567,7 @@ describe('uhri ei saa tietää', () => {
       if (busy) a.command({ unitIds: [u.id], points: [{ x: 17.5, y: 12.5 }], fight: true }, 1);
       const seen = (): unknown => {
         const v = a.view(0), o = v.own.find((x) => x.id === u.id)!;
-        return [o.stance, o.fight, o.returnHome, o.queue, o.job, o.awaiting, o.live, o.missing, o.thrall, o.hidden, v.pending, v.log, v.resources, v.enemies, v.hits, v.routes.map((r) => [r.kind, r.unitIds, r.stops, r.confirmed])];
+        return [o.stance, o.returnHome, o.queue, o.job, o.awaiting, o.live, o.missing, o.thrall, o.hidden, v.pending, v.log, v.resources, v.enemies, v.hits, v.routes.map((r) => [r.kind, r.unitIds, r.stops, r.confirmed])];
       };
       const out = [seen()];
       a.run(5);
@@ -581,7 +581,7 @@ describe('uhri ei saa tietää', () => {
         // Vapautettu ei palaa vanhoihin asetuksiin: omistajan valitsema käytöstila on se, minkä hän näkee.
         letGo(a, u);
         a.run(1);
-        expect([u.stance, u.returnHome, u.fight, u.active, u.queue]).toEqual(['whenAttacked', true, false, null, []]);
+        expect([u.stance, u.returnHome, u.active, u.queue]).toEqual(['whenAttacked', true, null, []]);
       }
       return out;
     };
@@ -1030,7 +1030,7 @@ describe('käskyn väärentäminen', () => {
       const { a, u, v, c, back } = crowd(spec);
       if (fake) expect(forgeLetter(a.w, 1, c.id, { kind: 'stop', at: null, recipients: [u.id] })).toBe('ok');
       back();
-      const { stance, returnHome, hold, fight, awaiting, missing, hp, kind } = a.own(v)!, early = { stance, returnHome, hold, fight, awaiting, missing, hp, kind };
+      const { stance, returnHome, hold, awaiting, missing, hp, kind } = a.own(v)!, early = { stance, returnHome, hold, awaiting, missing, hp, kind };
       const path = a.view(0).routes.filter((q) => q.unitIds.includes(v.id)).map((q) => q.stops.at(-1)!.at);
       a.run(90 * TPS);
       return { early, path, end: a.own(v)!, log: said(a, 0) };

@@ -212,7 +212,7 @@ function chosen(w: World, me: PlayerId, u: Unit, c: Courier, ids: number[] | und
 /** Sama käsky niin, että lisätty joukko tottelee sitä: uudempi kuin kaikki, mitä joukko on jo saanut, mutta vanhempi kuin mikään, mikä on
  *  vielä matkalla sille. Siksi omistajan myöhemmät käskyt toimivat ja näyttävät samalta kuin aina. */
 export function redated(order: Order, t: Unit): Order {
-  const last = Math.max(t.orderSeq, t.stanceSeq, t.holdSeq, t.fightSeq, t.homeSeq, t.repeatSeq, t.burrowSeq, t.current?.seq ?? 0, ...t.queue.map((s) => s.seq));
+  const last = Math.max(t.orderSeq, t.stanceSeq, t.holdSeq, t.homeSeq, t.repeatSeq, t.burrowSeq, t.current?.seq ?? 0, ...t.queue.map((s) => s.seq));
   const seq = (last + Math.floor(last) + 1) / 2;
   return { ...order, seq, steps: order.steps.map((s, i) => ({ ...s, seq, id: `${seq}.${i}` })) };
 }
@@ -237,10 +237,10 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
   c.dropped = originals.filter((t) => !todo.includes(t));
   c.todo = todo;
   // Muut asetukset säilyvät, jotta joukko ei poikkea odotetusta enempää kuin väärentäjä halusi.
-  const old = c.order, last = old.steps.at(-1), fight = go ? (kind === 'move' && last?.kind === 'move' ? last.fight : undefined) : old.fight;
+  const old = c.order, last = old.steps.at(-1), fight = kind === 'move' && last?.kind === 'move' && last.fight;
   c.forged = makeOrder(w, u.owner, {
     unitIds: [], kind, points: go ? [clampToMap(at!, w.mapSize)] : [],
-    ...(stance ? { stance } : {}), ...(fight !== undefined ? { fight } : {}),
+    ...(stance ? { stance } : {}), ...(fight ? { fight } : {}),
     ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.repeat !== undefined ? { repeat: old.repeat } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}),
   }, c.todo.map((t) => ({ id: t.id, kind: t.kind, x: t.at.x, y: t.at.y })), old.chart, old.seq);
   c.forged.from = old.from;

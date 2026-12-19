@@ -194,12 +194,12 @@ describe('käskyjen järjestys', () => {
     addMessenger(a, 0.5, -0.5);
     const u = a.put(0, 'swordsman', 60.5, 15.5);
     a.command({ unitIds: [u.id], points: [{ x: 60.5, y: 30.5 }] });
-    a.command({ unitIds: [u.id], kind: 'none', fight: true });
+    a.command({ unitIds: [u.id], kind: 'none', hold: true });
     expect(a.view().pending.map((p) => p.seq)).toEqual([1, 2]);
     a.command({ unitIds: [u.id], points: [{ x: 60.5, y: 40.5 }] });
     expect(a.view().pending.map((p) => p.seq)).toEqual([2, 3]);
     a.until(() => activeCouriers(a).length === 0);
-    expect(u.fight).toBe(true);
+    expect(u.hold).toBe(true);
     expect(u.orderSeq).toBe(3);
   });
 });
