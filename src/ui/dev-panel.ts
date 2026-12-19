@@ -3,6 +3,7 @@ import { dayPhaseLabel, seasonName, tr, weatherLabel } from '../i18n';
 import { devBuildings, devUnits } from '../sim/game';
 import type { BuildingKind, DevClimate, GameView, PlayerId, Season, UnitKind, Weather } from '../sim/types';
 import { addBarIndicator, button, h, setAttr, setText, show } from './dom';
+import { inkMatchButtons } from './ink';
 import { DEV_SPEEDS, type DevTab, type DevToggle, type LocalSession } from './local';
 import { formatTime } from './logic';
 import { BUILDING_NAMES, KIND_NAMES } from './names';
@@ -46,7 +47,8 @@ export class DevPanel {
 
   constructor(private s: LocalSession, private act: DevPanelActions, first: DevPanelView) {
     this.now = first;
-    this.el = h('section', { class: 'pergamentti dev-paneeli' });
+    this.el = h('section', { class: 'pergamentti revittu dev-paneeli' });
+    inkMatchButtons(this.el); // napit musteella kuten ottelun muissa paneeleissa, myös välilehden vaihtuessa
     this.build();
     const keep = (): void => this.place();
     addEventListener('resize', keep, { signal: this.off.signal });

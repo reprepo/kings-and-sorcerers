@@ -52,7 +52,7 @@ export class LocalControls {
   private panel: DevPanel | null = null;
   private overlay: DevOverlay;
   private slot = h('div', { class: 'dev-paikka' });
-  private info = h('div', { class: 'dev-tiedot', hidden: true });
+  private info = h('div', { class: 'pergamentti revittu dev-tiedot', hidden: true });
   private tool: DevTool | null = null;
   private carried: number[] | null = null; // siirrettävät, joille odotetaan paikkaa
   private lies: { key: string; data: DevLies } | null = null;
