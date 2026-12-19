@@ -7,9 +7,10 @@ import { isBuildingUpgrade } from '../sim/data';
 import { T } from '../sim/types';
 import type { BuildingKind, Faction, ProductKind, UnitKind } from '../sim/types';
 
-export type IconName = 'gold' | 'wood' | 'food' | 'soundOn' | 'soundOff' | 'crown';
+export type IconName = 'gold' | 'wood' | 'food' | 'soundOn' | 'soundOff' | 'crown' | 'eraser';
 const INK = 'stroke="#3b2a1a" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"';
 const SHAPES: Record<IconName, string> = {
+  eraser: `<path d="M9.4 1.8l4.8 4.8-4.4 4.4L5 6.2z" fill="#5f86a8" ${INK}/><path d="M5 6.2l4.8 4.8-2.2 2.2H4.8L1.9 10.3q-.6-.6 0-1.2z" fill="#e59a94" ${INK}/><path d="M4.8 13.2h9.4" ${INK}/>`,
   gold: `<circle cx="8" cy="8" r="6.2" fill="#e2ad2b" ${INK}/><path d="M5 10.2V6.4l1.6 1.3L8 5.3l1.4 2.4L11 6.4v3.8z" fill="#fbe9a6" stroke="#7a5510" stroke-width=".8" stroke-linejoin="round"/>`,
   wood: `<path d="M4 4.6h8.2a3.4 3.4 0 0 1 0 6.8H4z" fill="#9a6437" ${INK}/><path d="M7.5 7h4M8.5 9.3h3.2" stroke="#5d3a1c" stroke-width="1" stroke-linecap="round"/><ellipse cx="4" cy="8" rx="2.5" ry="3.4" fill="#e6c48f" ${INK}/><ellipse cx="4" cy="8" rx=".9" ry="1.4" fill="none" stroke="#8a5c30" stroke-width=".8"/>`,
   food: `<path d="M2 10.2C2 6 5 3.6 8 3.6s6 2.4 6 6.6c0 1.2-.8 2-2 2H4c-1.2 0-2-.8-2-2z" fill="#d39a4e" ${INK}/><path d="M5.2 8.6l1.3-2M8 8.3l1-2.2M10.8 8.6l.7-1.7" stroke="#6b4218" stroke-width="1.1" stroke-linecap="round"/>`,

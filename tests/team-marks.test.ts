@@ -198,16 +198,16 @@ describe('§-eleet', () => {
   });
   it('ilman §:ää hiiri kuuluu pelille', () => {
     const g = new MarkGesture();
-    expect(g.mouseDown(5, 5, 0)).toBeNull();
+    expect(g.mouseDown(5, 5)).toBe(false);
     expect(g.mouseMove(50, 5)).toBe(false);
     expect(g.mouseUp()).toBeNull();
     g.keyDown(0); g.keyUp();
-    expect(g.mouseDown(5, 5, 10)).toBeNull();
+    expect(g.mouseDown(5, 5)).toBe(false);
   });
   it('pohjassa vetäminen on viiva painalluskohdasta alkaen', () => {
     const g = new MarkGesture();
     g.keyDown(0);
-    expect(g.mouseDown(100, 100, 50)).toBe('press');
+    expect(g.mouseDown(100, 100)).toBe(true);
     expect(g.mouseMove(102, 101)).toBe(false);
     expect(g.mouseMove(110, 100)).toEqual({ x: 100, y: 100 });
     expect(g.mouseMove(120, 100)).toBe(true);
@@ -217,27 +217,21 @@ describe('§-eleet', () => {
   });
   it('§:n nosto tai keskeytys päättää viivan, mutta hiiren nappi ei siirry pelille', () => {
     const g = new MarkGesture();
-    g.keyDown(0); g.mouseDown(0, 0, 10); g.mouseMove(50, 0);
+    g.keyDown(0); g.mouseDown(0, 0); g.mouseMove(50, 0);
     expect(g.keyUp()).toBe(true);
     expect(g.pressed).toBe(true);
     expect(g.mouseMove(80, 0)).toBe(false);
     expect(g.mouseUp()).toBe('click');
-    expect(g.mouseDown(0, 0, 20)).toBeNull();
+    expect(g.mouseDown(0, 0)).toBe(false);
   });
-  it('tuplaklikkaus avaa tekstin, kahden viivan alku ei', () => {
+  it('§ pohjassa klikkaaminen ei tee mitään, ei kahdestikaan', () => {
     const g = new MarkGesture();
     g.keyDown(0);
-    expect(g.mouseDown(10, 10, 100)).toBe('press'); g.mouseUp();
-    expect(g.mouseDown(12, 11, 300)).toBe('text');
-    expect(g.mouseMove(90, 90)).toBe(false);
-    expect(g.mouseUp()).toBe('click');
-    expect(g.mouseDown(12, 11, 500)).toBe('press'); g.mouseMove(40, 11); g.mouseUp();
-    expect(g.mouseDown(12, 11, 600)).toBe('press'); g.mouseUp();
-    expect(g.mouseDown(80, 80, 700)).toBe('press');
+    for (let i = 0; i < 2; i++) { expect(g.mouseDown(10, 10)).toBe(true); expect(g.mouseUp()).toBe('click'); }
   });
   it('kohdistuksen menetys nollaa kaiken', () => {
     const g = new MarkGesture();
-    g.keyDown(0); g.mouseDown(0, 0, 10); g.mouseMove(50, 0);
+    g.keyDown(0); g.mouseDown(0, 0); g.mouseMove(50, 0);
     expect(g.reset()).toBe(true);
     expect([g.held, g.pressed]).toEqual([false, false]);
     expect(g.keyDown(100)).toBe(false);
@@ -245,6 +239,15 @@ describe('§-eleet', () => {
 });
 
 describe('näkyvät merkit', () => {
+  it('kumi poistaa omat ja liittolaisen viivat mutta ei pingejä', () => {
+    const s = new MarkStore();
+    s.ping(at, 'apua', 'A', 0, 0); s.stroke(line(2), 0, 0); s.stroke(line(3), 1, 0);
+    const v = s.version;
+    s.clearStrokes();
+    expect([s.strokes.length, s.pings.length, s.version]).toEqual([0, 1, v + 1]);
+    s.clearStrokes();
+    expect(s.version).toBe(v + 1); // tyhjää ei piirretä uudestaan
+  });
   it('pingi, tekstipingi ja viiva vanhenevat omaan tahtiinsa', () => {
     const s = new MarkStore();
     s.ping(at, '', 'A', 0, 0); s.ping(at, 'apua', 'A', 0, 0); s.stroke(line(2), 1, 0);

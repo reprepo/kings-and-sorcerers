@@ -93,7 +93,7 @@ function keys(): readonly HelpRow[] {
       ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
       ['Pause, Esc, + ja −', 'tauko, valikko, nopeus'],
       ['Enter', 'kirjoita viesti verkkopelissä'],
-      ['§', '2×: pingaa liittolaiselle (myös pikkukartalla); pohjassa + veto: piirrä, pohjassa + tuplaklikkaus: pingi tekstillä'],
+      ['§', '2×: pingaa liittolaiselle (myös pikkukartalla); kirjoita halutessasi teksti, Enter lähettää ja Esc peruu; pohjassa + veto: piirrä'],
       ['F11', 'koko näyttö'],
       ['Ctrl + Z', 'kumoa viimeisin muutos karttaa väärentäessä'],
     ]
@@ -125,7 +125,7 @@ function keys(): readonly HelpRow[] {
       ['Arrow keys, Space', 'pan map, center on main building'],
       ['Pause, Esc, + and −', 'pause, menu, speed'],
       ['Enter', 'write a chat message online'],
-      ['§ or `', '2×: ping your ally (also on the minimap); hold + drag: draw, hold + double-click: ping with text'],
+      ['§ or `', '2×: ping your ally (also on the minimap); type a text if you like, Enter sends and Esc cancels; hold + drag: draw'],
       ['F11', 'fullscreen'],
       ['Ctrl + Z', 'undo last edit while forging a map'],
     ];

@@ -143,6 +143,8 @@ export interface HudActions {
   pause(): void;
   menu(): void;
   cancelAim(): void;
+  /** Kumi: tyhjentää §-piirrokset omalta ruudulta. */
+  erase(): void;
   centerOn(p: Vec): void;
   home(): void;
   quit(): void;
@@ -185,6 +187,7 @@ export class Hud {
   private menuBtn: HTMLButtonElement;
   private quitBtn: HTMLButtonElement;
   private hideUiBtn: HTMLButtonElement;
+  private eraseBtn: HTMLButtonElement;
   private uiHidden = false;
   private speed: SpeedPicker;
   private factionControl: HudFactionControl;
@@ -241,13 +244,16 @@ export class Hud {
       this.homeBtn, this.menuBtn, this.quitBtn,
     );
     this.hideUiBtn = button('', () => this.setUiHidden(!this.uiHidden), { cls: 'pergamentti revittu piilota-ui-nappi' });
+    this.eraseBtn = button('', () => act.erase(), { cls: 'pergamentti revittu piilota-ui-nappi kumi-nappi' });
+    this.eraseBtn.replaceChildren(icon('eraser'));
+    this.eraseBtn.disabled = true;
     this.skip = button('', () => { this.goal++; if (this.lastView) this.updateGoal(this.lastView); });
     this.hideGoalsBtn = button('', () => show(this.goalBox, false));
     this.goalBox = h('section', { class: 'pergamentti revittu tavoite', hidden: true },
       h('header', {}, this.goalNo, this.skip, this.hideGoalsBtn),
       this.goalTitle, this.goalHow);
     this.logPanel = h('section', { class: 'pergamentti revittu loki' }, this.logTitle, this.list);
-    this.logBox = h('div', { class: 'oikea' }, this.hideUiBtn, this.goalBox, this.logPanel);
+    this.logBox = h('div', { class: 'oikea' }, h('div', { class: 'oikea-napit' }, this.eraseBtn, this.hideUiBtn), this.goalBox, this.logPanel);
     this.applyStaticTexts();
     addEventListener('resize', () => this.fitTopBar(), { signal: this.off.signal });
   }
@@ -285,9 +291,14 @@ export class Hud {
     setText(this.logTitle, tr('Events', 'Tapahtumat'));
     setAttr(this.list, 'aria-label', tr('Events', 'Tapahtumat'));
     setAttr(this.logPanel, 'aria-label', tr('Event log', 'Tapahtumaloki'));
+    setAttr(this.eraseBtn, 'aria-label', tr('Erase drawings', 'Kumita piirrokset'));
+    setAttr(this.eraseBtn, 'title', tr('Erases all drawings (§) from your screen. Your ally still sees them.', 'Kumittaa kaikki piirrokset (§) omalta ruudultasi. Liittolainen näkee ne yhä.'));
     this.updateHideUiButton();
     this.speed.retranslate();
   }
+
+  /** Kumi on himmeä, kun kartalla ei ole piirroksia. */
+  setErasable(on: boolean): void { if (this.eraseBtn.disabled === on) this.eraseBtn.disabled = !on; }
 
   private updateHideUiButton(): void {
     setAttr(this.hideUiBtn, 'aria-pressed', String(this.uiHidden));
