@@ -64,8 +64,8 @@ describe('käyttäjän pyytämät sidonnat', () => {
     expect(COMBAT_KEYS.forge).not.toBe(SPELL_KEYS.cloak);
   });
 
-  it('BAR-tyyli: L kiertää tulitilaa, J pitää paikan, P partioi ja tauko on Pause-näppäimessä', () => {
-    expect(STANCE_KEYS).toEqual({ cycle: 'l', hold: 'j' });
+  it('BAR-tyyli: L kiertää tulitilaa, D pitää paikan, P partioi ja tauko on Pause-näppäimessä', () => {
+    expect(STANCE_KEYS).toEqual({ cycle: 'l', hold: 'd' });
     expect(UNIT_KEYS.patrol).toBe('p');
     expect(GLOBAL_KEYS.pause).toBe('pause');
     // W ja K eivät enää ole käytöstiloja: W on työläisten puunhaku.
@@ -124,7 +124,6 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
       ...Object.entries(UNIT_KEYS).map(([k, v]): [string, string] => [`unit.${k}`, v]),
       ['combat.attack', COMBAT_KEYS.attack],
       ['combat.fight', COMBAT_KEYS.fight],
-      ['combat.fightMode', COMBAT_KEYS.fightMode],
       ...Object.entries(STANCE_KEYS).map(([k, v]): [string, string] => [`stance.${k}`, v]),
       ['worker.assist', WORKER_KEYS.assist],
       ['worker.repair', WORKER_KEYS.repair],

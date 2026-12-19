@@ -157,7 +157,7 @@ function capture(w: World, by: Unit, u: Unit, until: number): void {
   if (u.sketch !== null || (u.courier !== null && !u.courier.home && u.courier.todo.length > 0)) u.sparedBy = by.team;
   turnTo(w, u, { master: by.master, team: by.team, nav, claimed: nav });
   u.cloakUntil = 0;
-  u.fight = false; u.returnHome = false; u.repeat = false;
+  u.returnHome = false; u.repeat = false;
   if (isArmed(u.kind)) u.stance = 'whenAttacked'; // ei paljasta itseään lyömällä ennen käskyä
 }
 
@@ -166,7 +166,7 @@ export function release(w: World, u: Unit): void {
   const s = u.thrall!.shadow;
   u.thrall = null;
   turnTo(w, u, s);
-  for (const k of ['stance', 'hold', 'fight', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'holdSeq', 'fightSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
+  for (const k of ['stance', 'hold', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'holdSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
   if (!u.sketch) return;
   // Scout vie piirroksensa kotiin, vaikka "Palaa kotiin" olisi pois päältä.
   const { returnHome } = u;

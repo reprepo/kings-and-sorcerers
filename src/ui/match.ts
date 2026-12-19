@@ -24,7 +24,7 @@ import { Input } from './input';
 import { inkMatchButtons, inkPlainButtons } from './ink';
 import { LetterMode } from './letter-mode';
 import {
-  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight, nextHold, nextStance,
+  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextHold, nextStance,
   nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -71,7 +71,7 @@ const AIM_TEXT: Record<Exclude<Aim, null>, string> = localizedRecord(
     move: 'Click the map: where should the unit move?',
     attack: 'Click an enemy or the map: whom or which area should the unit attack? Click your own or an ally\'s unit or building to destroy it.',
     ground: 'Click the map: where to fire?',
-    fight: 'Click the map: where should the unit advance in fight mode?',
+    fight: 'Click the map: where should the unit advance, fighting on the way?',
     patrol: 'Click the map: where should the units patrol to? Shift-click to add more patrol points.',
     follow: 'Click a friendly or allied unit to follow.',
     unload: 'Click the map: where should the transport set its passengers down?',
@@ -82,7 +82,7 @@ const AIM_TEXT: Record<Exclude<Aim, null>, string> = localizedRecord(
     move: 'Klikkaa karttaa: minne joukko liikkuu?',
     attack: 'Klikkaa vihollista tai karttaa: kenen kimppuun tai mille alueelle joukko hyökkää? Oman tai liittolaisen joukon tai rakennuksen klikkaus tuhoaa sen.',
     ground: 'Klikkaa karttaa: mihin kohtaan ammutaan?',
-    fight: 'Klikkaa karttaa: minne joukko etenee taistelutila päällä?',
+    fight: 'Klikkaa karttaa: minne joukko etenee taistellen?',
     patrol: 'Klikkaa karttaa: mihin asti joukot partioivat? Shift-klikkauksella lisää partiopisteitä.',
     follow: 'Klikkaa omaa tai liittolaisen joukkoa, jota seurataan.',
     unload: 'Klikkaa karttaa: mihin kuljetus laskee kyydissä olevat?',
@@ -221,7 +221,7 @@ export class Match {
     });
     this.panelActions = {
       order: (i) => this.order(i), aim: (m) => this.setAim(m),
-      toggleFight: () => this.toggleFight(), onlyKind: (k) => this.onlyKind(k),
+      onlyKind: (k) => this.onlyKind(k),
       cycleStance: (step) => this.cycleStance(step), toggleHold: () => this.toggleHold(),
       commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
       idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(), toggleUnitRepeat: () => this.toggleUnitRepeat(),
@@ -1489,7 +1489,6 @@ export class Match {
       if (key === COMBAT_KEYS.attack) { this.setAim('attack'); return true; }
       if (key === COMBAT_KEYS.ground && units.some((u) => canAttackGround(u.kind))) { this.setAim('ground'); return true; }
       if (key === COMBAT_KEYS.fight) { this.setAim('fight'); return true; }
-      if (key === COMBAT_KEYS.fightMode) { this.toggleFight(); return true; }
       if (key === STANCE_KEYS.cycle) { this.cycleStance(shift ? -1 : 1); return true; }
       if (key === STANCE_KEYS.hold) { this.toggleHold(); return true; }
     }
@@ -1521,19 +1520,13 @@ export class Match {
     if (stance) this.order({ type: 'stance', stance });
     else this.order({ type: 'stance', stance: 'fireAtWill' }); // ilmoittaa, ettei valituilla ole aseita
   }
-  /** Paikan pitäminen (J): ampuu kantamalla olevia, mutta ei lähde perään. */
+  /** Paikan pitäminen (D): ampuu kantamalla olevia, mutta ei lähde perään. */
   toggleHold(): void {
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.stance) { this.denyLocked(); return; }
     this.order({ type: 'hold', on: nextHold(this.units(), this.requested) });
   }
 
-  toggleFight(): void {
-    const tut = this.tutorialPerms();
-    if (tut && !tut.commands.fight) { this.denyLocked(); return; }
-    this.order({ type: 'fightMode', on: nextFight(this.units(), this.requested) });
-    this.tutorial?.notifyTutorial('stance');
-  }
 
   toggleReturn(): void {
     const tut = this.tutorialPerms();
@@ -1867,7 +1860,6 @@ export class Match {
     const tut = this.tutorialPerms();
     if (tut) {
       if ((intent.type === 'stance' || intent.type === 'hold') && !tut.commands.stance) { this.denyLocked(); return; }
-      if (intent.type === 'fightMode' && !tut.commands.fight) { this.denyLocked(); return; }
       if (intent.type === 'returnHome' && !tut.commands.returnHome) { this.denyLocked(); return; }
       if (intent.type === 'repeat' && !tut.commands.returnHome) { this.denyLocked(); return; }
       if (intent.type === 'burrow' && !tut.commands.burrow) { this.denyLocked(); return; }
@@ -1884,7 +1876,7 @@ export class Match {
       return;
     }
     if (intent.type === 'stop') this.collected = [];
-    if (this.tutorial && (intent.type === 'stance' || intent.type === 'hold' || intent.type === 'fightMode')) {
+    if (this.tutorial && (intent.type === 'stance' || intent.type === 'hold')) {
       this.tutorial.notifyTutorial('stance');
     }
     this.send([spec]);

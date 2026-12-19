@@ -234,7 +234,7 @@ describe('dynaaminen aluehyökkäys ja aluetaistelu', () => {
     expect(farEnemy.dead).toBe(false);
   });
 
-  it('aluetaistelu (fight) kytkee taistelutilan, raivaa vihollisyksiköt ympyrästä ja päättyy', () => {
+  it('aluetaistelu (fight) raivaa vihollisyksiköt ympyrästä ja päättyy', () => {
     const a = arena();
     const s1 = a.put(0, 'swordsman', 20.5, 20.5);
     const e1 = a.put(1, 'worker', 29.5, 20.5);
@@ -243,7 +243,7 @@ describe('dynaaminen aluehyökkäys ja aluetaistelu', () => {
     a.run(1);
 
     a.command({ unitIds: [s1.id], kind: 'move', fight: true, points: [{ x: 32, y: 20.5 }], areaRadius: 7 });
-    expect(s1.fight).toBe(true);
+    expect(s1.current?.fight).toBe(true);
     a.until(() => e1.dead && e2.dead, 1500);
     a.until(() => s1.area === null && s1.active === null, 1000);
   });
@@ -267,7 +267,7 @@ describe('dynaaminen aluehyökkäys ja aluetaistelu', () => {
 describe('protokolla ja UI-logiikka aluekäskyille', () => {
   const unit = (id: number, kind: OwnView['kind']): OwnView => ({
     id, kind, x: 10, y: 10, px: 10, py: 10, hp: 100, maxHp: 100, state: 'idle', stance: 'fireAtWill', hold: false,
-    fight: false, returnHome: false, repeat: false, job: null, carrying: null, followId: null, queue: [], burrowed: false,
+    returnHome: false, repeat: false, job: null, carrying: null, followId: null, queue: [], burrowed: false,
     mana: null, hidden: null, looks: null, thrall: null, live: true, seenAt: 0, missing: false, awaiting: false,
   });
 

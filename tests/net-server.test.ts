@@ -200,7 +200,7 @@ describe('ottelu verkon yli', () => {
     expect([va.faction, vb.faction, va.enemyFaction]).toEqual(['brute', 'noble', 'noble']);
     expect(king(va).id).not.toBe(king(vb).id);
     expect([a.state.game!.seed, b.state.game!.seed]).toEqual(['', '']);
-    a.state.game!.command({ unitIds: [king(va).id], kind: 'attack', points: [map.enemyBase], fight: true });
+    a.state.game!.command({ unitIds: [king(va).id], kind: 'attack', points: [map.enemyBase] });
     b.state.game!.command({ unitIds: [king(vb).id, king(va).id], kind: 'stop', points: [], stance: 'fireAtWill' }); // toisen kuningas ei tottele
     await until(() => drain(a).result && drain(b).result, 'loppu', 25_000);
     const results = [drain(a).result, drain(b).result];

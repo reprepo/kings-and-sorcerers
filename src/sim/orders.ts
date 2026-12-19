@@ -94,7 +94,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
       ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
     };
     if (one.kind === 'cast') step.spell = one.spell;
-    if (one.fight !== undefined) step.fight = one.fight;
+    if (one.fight && one.kind === 'move') step.fight = true;
     if (one.patrol && one.kind === 'move') step.patrol = true;
     if (one.kind === 'attack' && one.ground) step.ground = true;
     if (one.kind === 'attack' && one.own) step.own = true;
@@ -108,8 +108,6 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
   if (patrolFrom) order.steps.push(patrolHome(order, patrolFrom, chart, from));
   if (spec.stance !== undefined) order.stance = spec.stance;
   if (spec.hold !== undefined) order.hold = spec.hold;
-  // Vaiheen oma fight alkaa vasta vaiheen alkaessa.
-  if (spec.fight !== undefined && (spec.kind === 'none' || spec.kind === 'stop')) order.fight = spec.fight;
   if (spec.returnHome !== undefined) order.returnHome = spec.returnHome;
   if (spec.repeat !== undefined) order.repeat = spec.repeat;
   if (spec.burrow !== undefined) order.burrow = spec.burrow;
@@ -254,7 +252,6 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   u.received.add(order.seq);
   if (order.stance !== undefined && order.seq > u.stanceSeq) { u.stance = order.stance; u.stanceSeq = order.seq; resetFight(u); }
   if (order.hold !== undefined && order.seq > u.holdSeq) { u.hold = order.hold; u.holdSeq = order.seq; resetFight(u); }
-  if (order.fight !== undefined && order.seq > u.fightSeq) { u.fight = order.fight; u.fightSeq = order.seq; resetFight(u); }
   const homeNews = order.returnHome !== undefined && order.seq > u.homeSeq;
   if (homeNews) { u.returnHome = order.returnHome!; u.homeSeq = order.seq; }
   if (order.repeat !== undefined && order.seq > u.repeatSeq) { u.repeat = order.repeat; u.repeatSeq = order.seq; }
@@ -397,7 +394,6 @@ function adoptChart(w: World, u: Unit, chart: Uint8Array): void {
 
 /** false = vaihetta ei voi tehdä tai se ei vaadi mitään, joten jatketaan heti seuraavaan. */
 function beginStep(w: World, u: Unit, step: Step): boolean {
-  if (step.fight !== undefined && step.seq >= u.fightSeq) { u.fight = step.fight; u.fightSeq = step.seq; }
   if (step.area) {
     if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
     return beginAreaStep(w, u, step);

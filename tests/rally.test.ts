@@ -123,12 +123,12 @@ describe('kokoontumispisteen toteutus koulutettaessa', () => {
 
     const soldier = trainOne(a, barracks.id, 'swordsman');
     expect(soldier.active?.kind).toBe('move');
-    expect(soldier.fight).toBe(false);
+    expect(soldier.current?.fight).toBeUndefined();
     a.until(() => gap(soldier, dest) < 2, 600);
     expect(gap(soldier, dest)).toBeLessThan(2);
   });
 
-  it('fight-rally kytkee taistelutilan aseistetulle ja liikkuu kohteeseen', () => {
+  it('fight-rally antaa aseistetulle Taistele-käskyn kohteeseen', () => {
     const a = arena();
     a.raise('farm', 8, 8);
     const barracks = a.raise('barracks', 14, 22);
@@ -137,14 +137,14 @@ describe('kokoontumispisteen toteutus koulutettaessa', () => {
 
     expect(setRally(a.w, 0, barracks.id, { kind: 'fight', at: dest })).toBe(true);
     const soldier = trainOne(a, barracks.id, 'swordsman');
-    expect(soldier.fight).toBe(true);
+    expect(soldier.current?.fight).toBe(true);
     expect(soldier.active?.kind).toBe('move');
     a.until(() => gap(soldier, dest) < 2, 600);
 
-    // Aseeton työläinen ei saa taistelutilaa vaan tavallisen liikkumisen
+    // Aseeton työläinen ei saa Taistele-käskyä vaan tavallisen liikkumisen
     expect(setRally(a.w, 0, main.id, { kind: 'fight', at: dest })).toBe(true);
     const worker = trainOne(a, main.id, 'worker');
-    expect(worker.fight).toBe(false);
+    expect(worker.current?.fight).toBeUndefined();
     expect(worker.active?.kind).toBe('move');
   });
 

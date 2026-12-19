@@ -340,8 +340,6 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .otsikkorivi { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .taistelu .ryhma > button { flex: 1 1 0; flex-direction: column; gap: 1px; padding: 4px 4px 6px; font-size: 14px; line-height: 1.15; }
 .taistelu .ryhma > button.tulitila { flex-grow: 1.6; } /* BAR-tulitilanappi: nimi vaihtuu, joten se saa enemmän tilaa */
-.taistelu .fight { font-size: 14px; min-height: 28px; padding: 2px 9px 4px; }
-.taistelu .fight .arvo::before { content: '· '; }
 /* Pysyvä valinta, jossa on rasti */
 .kaskyt .koti { flex: 3 1 auto; flex-direction: column; gap: 1px; font-size: 14px; }
 .koti .arvo { font-weight: 400; font-size: 13px; }

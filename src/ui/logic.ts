@@ -150,7 +150,6 @@ export type Intent =
   | { type: 'query' }
   | { type: 'stance'; stance: Stance }
   | { type: 'hold'; on: boolean }
-  | { type: 'fightMode'; on: boolean }
   | { type: 'returnHome'; on: boolean }
   | { type: 'repeat'; on: boolean }
   | { type: 'burrow'; on: boolean }
@@ -169,7 +168,7 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (!isCommandable(u)) return false;
     if (type === 'gather') return u.kind === 'worker' && !u.thrall;
     if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind) && !u.thrall; // kuningas auttaa työläisen aloittamaa
-    if (type === 'attack' || type === 'stance' || type === 'hold' || type === 'fightMode') return isArmed(u.kind);
+    if (type === 'attack' || type === 'stance' || type === 'hold') return isArmed(u.kind);
     if (type === 'ground') return canAttackGround(u.kind);
     if (type === 'fight') return true; // scoutit ja työläiset kulkevat mukana
     if (type === 'query') return !u.live;
@@ -204,7 +203,6 @@ export function buildCommand(units: readonly OwnView[], intent: Intent): Command
     case 'query': return { ...spec, kind: 'none' };
     case 'stance': return { ...spec, kind: 'none', stance: intent.stance };
     case 'hold': return { ...spec, kind: 'none', hold: intent.on };
-    case 'fightMode': return { ...spec, kind: 'none', fight: intent.on };
     case 'returnHome': return { ...spec, kind: 'none', returnHome: intent.on };
     case 'repeat': return { ...spec, kind: 'none', repeat: intent.on };
     case 'burrow': return { ...spec, kind: 'none', burrow: intent.on };
@@ -265,7 +263,7 @@ export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['typ
 
 // ---- Valinnan yhteenveto paneelia varten ----
 /** Vielä vahvistamattomat pyynnöt: mitä kaukaisen joukon tilaksi on käsketty. */
-export interface Requested { stance?: Stance; hold?: boolean; fight?: boolean; returnHome?: boolean; repeat?: boolean; burrow?: boolean }
+export interface Requested { stance?: Stance; hold?: boolean; returnHome?: boolean; repeat?: boolean; burrow?: boolean }
 export type Tally = 'all' | 'some' | 'none';
 export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
 /** Mitä joukko tekee pelaajalle näytettynä: työ ja seuranta kertovat enemmän kuin liikkuminen. */
@@ -284,7 +282,6 @@ export interface Summary {
   /** Tulitilanapin näyttämä tila: kaikkien yhteinen tai 'mixed'. Matkalla oleva pyyntö lasketaan jo uudeksi tilaksi. */
   fireState: Stance | 'mixed' | null;
   hold: Switch;   // paikan pitäminen (BAR Hold position)
-  fight: Switch;
   returnHome: Switch;
   repeat: Switch;  // käskyjonon toisto
   burrow: Switch; // vain M.O.L.E:t
@@ -304,7 +301,7 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     const count = armed.filter((u) => u.stance === s).length;
     return { count, tally: tally(count, armed.length), onWay: req.filter((r) => r?.stance === s).length };
   };
-  const toggle = (of: readonly OwnView[], key: 'hold' | 'fight' | 'returnHome' | 'repeat' | 'burrow'): Switch => {
+  const toggle = (of: readonly OwnView[], key: 'hold' | 'returnHome' | 'repeat' | 'burrow'): Switch => {
     const count = of.filter((u) => u[key === 'burrow' ? 'burrowed' : key]).length;
     // Toiston matkalla oleva muutos voi tulla myös pelin näkymästä (pendingRepeat).
     const asked = of.map((u) => requested.get(u.id)?.[key] ?? (key === 'repeat' ? u.pendingRepeat : undefined));
@@ -328,7 +325,6 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     stance: { fireAtWill: stanceOf('fireAtWill'), whenAttacked: stanceOf('whenAttacked'), dontAttack: stanceOf('dontAttack') },
     fireState: fireStateOf(armed, requested),
     hold: toggle(armed, 'hold'),
-    fight: toggle(armed, 'fight'),
     returnHome: toggle(units, 'returnHome'),
     repeat: toggle(units, 'repeat'),
     burrow: toggle(units.filter((u) => u.kind === 'mole'), 'burrow'),
@@ -355,10 +351,6 @@ export function nextStance(units: readonly OwnView[], requested: ReadonlyMap<num
 export function nextHold(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
   return !units.filter((u) => isArmed(u.kind)).every((u) => requested.get(u.id)?.hold ?? u.hold);
 }
-/** Fight-napin seuraava arvo: pois vain, jos se on (tai on menossa) päälle kaikilla. */
-export function nextFight(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
-  return !units.filter((u) => isArmed(u.kind)).every((u) => requested.get(u.id)?.fight ?? u.fight);
-}
 export function nextReturnHome(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
   return !units.every((u) => requested.get(u.id)?.returnHome ?? u.returnHome);
 }
@@ -373,13 +365,12 @@ export function nextBurrow(units: readonly OwnView[], requested: ReadonlyMap<num
 
 /** Kirjaa kaukaisille lähetetyn tilan muutoksen. */
 export function noteRequest(requested: Map<number, Requested>, own: readonly OwnView[], spec: CommandSpec): void {
-  if (spec.stance === undefined && spec.hold === undefined && spec.fight === undefined && spec.returnHome === undefined && spec.repeat === undefined && spec.burrow === undefined) return;
+  if (spec.stance === undefined && spec.hold === undefined && spec.returnHome === undefined && spec.repeat === undefined && spec.burrow === undefined) return;
   for (const u of own) {
     if (u.live || !spec.unitIds.includes(u.id)) continue;
     const r: Requested = { ...requested.get(u.id) };
     if (spec.stance !== undefined) r.stance = spec.stance;
     if (spec.hold !== undefined) r.hold = spec.hold;
-    if (spec.fight !== undefined) r.fight = spec.fight;
     if (spec.returnHome !== undefined) r.returnHome = spec.returnHome;
     if (spec.repeat !== undefined) r.repeat = spec.repeat;
     if (spec.burrow !== undefined) r.burrow = spec.burrow;
@@ -397,7 +388,6 @@ export function pruneRequests(requested: Map<number, Requested>, own: readonly O
     // Muu käsky voi olla vielä matkalla, vaikka tämä muutos on jo vahvistettu.
     if (r.stance === u.stance) delete r.stance;
     if (r.hold === u.hold) delete r.hold;
-    if (r.fight === u.fight) delete r.fight;
     if (r.returnHome === u.returnHome) delete r.returnHome;
     if (r.repeat === u.repeat) delete r.repeat;
     if (r.burrow === u.burrowed) delete r.burrow;

@@ -35,7 +35,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   const log = (text: string, at?: Vec): void => { view.log = [...view.log, { id: next++, tick: view.tick, text, tone: 'info', ...(at ? { at } : {}) }]; };
   const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): OwnView => {
     const u: OwnView = {
-      id: next++, kind, x, y, px: x, py: y, hp: 80, maxHp: 100, state: 'idle', stance: 'whenAttacked', fight: false, returnHome: false, job: null, carrying: null, queue: [], burrowed: false,
+      id: next++, kind, x, y, px: x, py: y, hp: 80, maxHp: 100, state: 'idle', stance: 'whenAttacked', returnHome: false, job: null, carrying: null, queue: [], burrowed: false,
       mana: kind === 'sorcerer' ? 62 : null, hidden: null, looks: kind === 'decoy' ? 'swordsman' : null, thrall: null, live: true, seenAt: 0, missing: false, awaiting: false, ...o,
     };
     view.own.push(u);
@@ -153,7 +153,6 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
       for (const u of view.own.filter((o) => spec.unitIds.includes(o.id))) {
         if (spec.kind === 'stop' || (spec.kind !== 'none' && !spec.append)) { goals.delete(u.id); spells.delete(u.id); u.job = null; }
         if (spec.stance) u.stance = spec.stance;
-        if (spec.fight !== undefined) u.fight = spec.fight;
         if (spec.looks && u.kind === 'decoy') u.looks = spec.looks;
         step(spec, u);
         for (const s of spec.then ?? []) step(s, u);

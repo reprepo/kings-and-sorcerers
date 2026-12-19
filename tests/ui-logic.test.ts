@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import type { OwnView, UnitKind } from '../src/sim/types';
 import {
-  advance, allSoldiers, applySelection, buildCommand, canHit, formatTime, idleUnits, isSoldier, KIND_ORDER, nearestLeader, nextBurrow, nextFight, nextIdle, nextLeader,
+  advance, allSoldiers, applySelection, buildCommand, canHit, formatTime, idleUnits, isSoldier, KIND_ORDER, nearestLeader, nextBurrow, nextHold, nextIdle, nextLeader,
   nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, randomSeed, routeMisses, summarize, type Requested,
 } from '../src/ui/logic';
 import { bodyHeight, bodyReach, swingPose } from '../src/render/units';
@@ -12,7 +12,7 @@ import { DEFAULT_MUSIC_VOLUME, DEFAULT_SFX_VOLUME, parseSettings } from '../src/
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', hold: false,
-  fight: false, returnHome: false, repeat: false, job: null, carrying: null, followId: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
+  returnHome: false, repeat: false, job: null, carrying: null, followId: null, live: true, seenAt: 0, missing: false, awaiting: false, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 
 describe('valinta', () => {
@@ -133,9 +133,9 @@ describe('käskyt', () => {
     expect(buildCommand(all, { type: 'query' })).toEqual({ unitIds: [far.id], kind: 'none', points: [] });
     expect(buildCommand([sword], { type: 'query' })).toBeNull();
   });
-  it('käytöstila, fight ja seis', () => {
+  it('käytöstila, paikan pitäminen ja seis', () => {
     expect(buildCommand(all, { type: 'stance', stance: 'dontAttack' })).toMatchObject({ kind: 'none', stance: 'dontAttack', unitIds: [sword.id, boss.id, far.id] });
-    expect(buildCommand(all, { type: 'fightMode', on: false })).toMatchObject({ kind: 'none', fight: false });
+    expect(buildCommand(all, { type: 'hold', on: false })).toMatchObject({ kind: 'none', hold: false });
     expect(buildCommand(all, { type: 'stop' })).toMatchObject({ kind: 'stop', points: [] });
   });
   it('palaa kotiin on asetus kaikille käskettäville lajeille', () => {
@@ -174,13 +174,13 @@ describe('pikavalinnat ja esikatselu', () => {
 describe('yhteenveto', () => {
   it('kertoo sekalaisen käytöstilan ja yhteyden', () => {
     const s = summarize([
-      unit('swordsman', { stance: 'fireAtWill', hold: false, fight: true }), unit('swordsman', { live: false, awaiting: true }),
+      unit('swordsman', { stance: 'fireAtWill', hold: true }), unit('swordsman', { live: false, awaiting: true }),
       unit('archer', { live: false, missing: true }), unit('scout', { stance: 'fireAtWill' }),
     ]);
     expect(s).toMatchObject({ total: 4, live: 2, known: 1, missing: 1, awaiting: 1, armed: 3 });
     expect(s.stance.fireAtWill).toMatchObject({ count: 1, tally: 'some' });
     expect(s.stance.dontAttack.tally).toBe('none');
-    expect(s.fight).toMatchObject({ count: 1, tally: 'some' });
+    expect(s.hold).toMatchObject({ count: 1, tally: 'some' });
     expect(s.kinds.map((k) => k.kind)).toEqual(['swordsman', 'archer', 'scout']);
   });
   it('muistaa kaukaiselle lähetetyn muutoksen vahvistukseen asti', () => {
@@ -236,11 +236,11 @@ describe('yhteenveto', () => {
     expect(s.states).toEqual([{ state: 'blocked', count: 1 }, { state: 'build', count: 1 }, { state: 'gold', count: 2 }, { state: 'follow', count: 1 }]);
     expect(idleUnits([unit('worker', { followId: 9 }), unit('worker')], 'worker')).toHaveLength(1);
   });
-  it('fight kytkeytyy ensin kaikille ja vasta sitten pois', () => {
-    const a = unit('swordsman', { fight: true }), b = unit('swordsman');
-    expect(nextFight([a, b], new Map())).toBe(true);
-    expect(nextFight([a, b], new Map([[b.id, { fight: true }]]))).toBe(false);
-    expect(nextFight([a, unit('scout')], new Map())).toBe(false);
+  it('paikan pitäminen kytkeytyy ensin kaikille ja vasta sitten pois', () => {
+    const a = unit('swordsman', { hold: true }), b = unit('swordsman');
+    expect(nextHold([a, b], new Map())).toBe(true);
+    expect(nextHold([a, b], new Map([[b.id, { hold: true }]]))).toBe(false);
+    expect(nextHold([a, unit('scout')], new Map())).toBe(false);
   });
 });
 
