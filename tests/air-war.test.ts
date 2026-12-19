@@ -35,7 +35,7 @@ describe('Air complex ja ilmajoukot', () => {
     expect(TRAINING.fighter).toMatchObject({ cost: { gold: 150, wood: 80 }, food: 3, seconds: 24 });
     expect(TRAINING.bomber).toMatchObject({ cost: { gold: 260, wood: 180 }, food: 4, seconds: 40 });
     expect(TRAINING.airTransport).toMatchObject({ cost: { gold: 180, wood: 120 }, food: 2, seconds: 30 });
-    expect(TRAINING.flyingWagon).toMatchObject({ cost: { gold: 500, wood: 350 }, food: 6, faction: 'brute' });
+    expect(TRAINING.flyingWagon).toMatchObject({ cost: { gold: 350, wood: 250 }, food: 6, faction: 'brute' });
     expect(STATS.fighter).toMatchObject({ hp: 220, speed: 4.0 / TPS });
     expect(STATS.fighter.weapon).toMatchObject({ dmgMin: 16, dmgMax: 21, range: 4.5, hits: ['air'], building: 0 });
     expect(STATS.bomber).toMatchObject({ hp: 240, speed: 2.2 / TPS });

@@ -68,7 +68,7 @@ describe('laivat ja niiden arvot', () => {
     expect(STATS.flagship.shore).toMatchObject({ range: 16, dmgMin: 6, dmgMax: 9, cooldown: TPS / 4, splash: 0, building: 1.3, hits: ['ground'] });
     for (const k of SHIPS) if (k !== 'flagship') expect(STATS[k].shore, k).toBeNull();
     expect(row('fireShip').slice(0, 3)).toEqual([120, 0, 3.6]);
-    expect(FIRE_SHIP).toMatchObject({ damage: 130, radius: 2 });
+    expect(FIRE_SHIP).toMatchObject({ damage: 190, radius: 2 });
     expect(STATS.fireShip.weapon).toMatchObject({ splash: 2, outside: 1 }); // täysi vahinko koko säteellä
     expect(row('submarine')).toEqual([120, 0, 2.2, null]);
     expect(STATS.submarine.sight).toBeCloseTo(9 * Math.SQRT2, 1);
@@ -327,7 +327,7 @@ describe('lippulaiva', () => {
 });
 
 describe('tulilaiva', () => {
-  it('räjähtää vihollislaivojen keskellä kerran: 130 vahinkoa 2 ruudun säteellä, myös omiin, ja tuhoutuu', () => {
+  it('räjähtää vihollislaivojen keskellä kerran: 190 vahinkoa 2 ruudun säteellä, myös omiin, ja tuhoutuu', () => {
     const a = isles();
     kingAt(a, 20.5, 20.5);
     radio(a);

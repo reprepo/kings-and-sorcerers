@@ -19,6 +19,8 @@ const SETUPS: Record<string, [Side, Side]> = {
   'ne-noble': [{ faction: 'noble', level: 'normal' }, { faction: 'noble', level: 'easy' }],
 };
 const AIR: UnitKind[] = ['fighter', 'bomber', 'airTransport', 'flyingWagon'];
+// Factionien omat joukot: montako kukin puoli koulutti ottelun aikana.
+const OWN: UnitKind[] = ['giant', 'flyingWagon', 'fireShip', 'mole', 'spy', 'submarine'];
 const NAVY: UnitKind[] = ['fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'];
 const FOUR: Record<string, Side[]> = {
   '2v2-normal': [{ faction: 'brute', level: 'normal', team: 0 }, { faction: 'noble', level: 'normal', team: 1 }, { faction: 'noble', level: 'normal', team: 0 }, { faction: 'brute', level: 'normal', team: 1 }],
@@ -51,6 +53,7 @@ for (let i = Number(first); i <= Number(last) && sides; i++) {
   // päärakennuksia 15. ja 25. minuutilla; lost = menetetyt valmiit päärakennukset; towers = tornit (suurin määrä).
   const most = [0, 1].map(() => ({ air: {} as Record<string, number>, fleet: {} as Record<string, number>, rocket: 0, airComplex: 0, landings: 0, mains: 0, idle: 0, ships: 0, yard: -1, gold0: -1, naval: null as unknown,
     exp: [] as number[], at15: 0, at25: 0, lost: 0, towers: 0, army20: 0 }));
+  const trained = [0, 1].map(() => Object.fromEntries(OWN.map((k) => [k, new Set<number>()])) as Record<string, Set<number>>);
   const readyMains = [new Set<number>(), new Set<number>()];
   const aboard = [new Set<number>(), new Set<number>()];
   let ais: Ai[] = [];
@@ -59,6 +62,7 @@ for (let i = Number(first); i <= Number(last) && sides; i++) {
     most[p].ships = Math.max(most[p].ships, v.own.filter((u) => u.kind === 'transportShip').length);
     if (most[p].yard < 0 && v.buildings.some((b) => b.kind === 'shipyard' && b.progress === 1)) most[p].yard = +(v.tick / 1200).toFixed(1); // minuutteina
     if (most[p].gold0 < 0 && v.tick > 1200 * 10 && v.resources.gold < 20) most[p].gold0 = +(v.tick / 1200).toFixed(1); // kulta loppui
+    for (const u of v.own) trained[p][u.kind]?.add(u.id);
     for (const k of AIR) most[p].air[k] = Math.max(most[p].air[k] ?? 0, v.own.filter((u) => u.kind === k).length);
     if (isle) for (const k of NAVY) most[p].fleet[k] = Math.max(most[p].fleet[k] ?? 0, v.own.filter((u) => u.kind === k).length);
     most[p].rocket = Math.max(most[p].rocket, v.buildings.filter((b) => b.kind === 'rocketTower').length);
@@ -85,5 +89,6 @@ for (let i = Number(first); i <= Number(last) && sides; i++) {
   // Saariston tekoälyn omat tilastot (valtaukset, maihinnousut, evakuoinnit).
   if (isle) [0, 1].forEach((p) => { const n = ais[p]?.inspect()?.naval; if (n) { const { voyages: _v, ...rest } = n; most[p].naval = rest; } });
   const winner = r.winner === null ? null : r.winner === a ? 'A' : 'B';
-  console.log(JSON.stringify({ setup: name, seed: i, winner, minutes: +r.minutes.toFixed(2), ms: +r.msPerStep.toFixed(4), A: most[a], B: most[1 - a] }));
+  const own = (p: number): Record<string, number> => Object.fromEntries(OWN.flatMap((k) => (trained[p][k].size > 0 ? [[k, trained[p][k].size]] : [])));
+  console.log(JSON.stringify({ setup: name, seed: i, winner, minutes: +r.minutes.toFixed(2), ms: +r.msPerStep.toFixed(4), A: { ...most[a], own: own(a) }, B: { ...most[1 - a], own: own(1 - a) } }));
 }

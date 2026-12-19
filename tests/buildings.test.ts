@@ -72,7 +72,8 @@ describe('factionin hinnat', () => {
       const br = a.raise('barracks', 20, 20), cost = trainInfo('spearman', faction).cost;
       expect(buy(a, br, 'spearman')).toBe('ok');
       expect([20000 - a.me.gold, 20000 - a.me.wood]).toEqual([cost.gold, cost.wood]);
-      expect(cost.gold > trainInfo('spearman', faction === 'brute' ? 'noble' : 'brute').cost.gold).toBe(faction === 'brute'); // Brute on kalliimpi kuin Noble
+      const other = trainInfo('spearman', faction === 'brute' ? 'noble' : 'brute').cost;
+      expect(cost.gold + cost.wood > other.gold + other.wood).toBe(faction === 'brute'); // Brute on kalliimpi kuin Noble
       let steps = 0;
       a.until(() => { steps++; return a.w.units.some((u) => u.kind === 'spearman'); });
       expect(steps / TPS).toBeCloseTo(trainInfo('spearman', faction).seconds, 0);

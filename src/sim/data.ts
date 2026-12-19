@@ -47,7 +47,7 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   sorcerer: { cost: { gold: 180, wood: 60 }, food: 2, seconds: 30 },
   decoy: { cost: { gold: 10, wood: 20 }, food: 0, seconds: 6 },
   giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: ['blacksmith'], faction: 'brute' },
-  flyingWagon: { cost: { gold: 500, wood: 350 }, food: 6, seconds: 75, faction: 'brute' }, // Air complexissa, joka itse vaatii lumber millin
+  flyingWagon: { cost: { gold: 350, wood: 250 }, food: 6, seconds: 75, faction: 'brute' }, // Air complexissa, joka itse vaatii lumber millin
   fighter: { cost: { gold: 150, wood: 80 }, food: 3, seconds: 24 },
   bomber: { cost: { gold: 260, wood: 180 }, food: 4, seconds: 40 },
   airTransport: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 30 },
@@ -115,10 +115,13 @@ export function fullBuildingValue(kind: BuildingKind): { cost: Cost; seconds: nu
   return BUILDINGS[kind];
 }
 
-/** Kertoimet taistelujoukoille. Työläiset, scoutit ja kuningas ovat samat kaikilla. */
+/**
+ * Kertoimet taistelujoukoille. Työläiset, scoutit ja kuningas ovat samat kaikilla.
+ * Bruten joukoilla on Nobleen verrattuna 10 % enemmän kestoa ja 5 % enemmän vahinkoa, ja ne maksavat 10 % enemmän ja koulutus kestää 15 % kauemmin.
+ */
 export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: number; time: number }> = {
-  brute: { hp: 1.13, damage: 1.08, cost: 0.95, time: 0.9 },
-  noble: { hp: 0.99, damage: 1.0, cost: 0.85, time: 0.75 },
+  brute: { hp: 1.13, damage: 1.08, cost: 0.935, time: 0.8625 },
+  noble: { hp: 1.027, damage: 1.029, cost: 0.85, time: 0.75 },
 };
 /** Näiden kestoon puolen kerroin ei vaikuta: ilmakuljetus kestää kummallakin puolella yhtä paljon. */
 export const SAME_HP: ReadonlySet<UnitKind> = new Set<UnitKind>(['airTransport']);
@@ -183,7 +186,7 @@ export const BIG_SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShi
 /** Lippulaiva: oma käskyalue (sama kuin minikomentajalla, MINI_RADIUS) ja vahinkobonus omille laivoille auran sisällä. */
 export const FLAGSHIP = { aura: 6, damage: 1.1 } as const;
 /** Tulilaiva räjähtää kerran: vahinko ja säde ruutuina. Räjähdys satuttaa myös omia. Upotettu tulilaiva ei räjähdä. */
-export const FIRE_SHIP = { damage: 130, radius: 2, reach: 1.8 } as const;
+export const FIRE_SHIP = { damage: 190, radius: 2, reach: 1.8 } as const;
 /** Sukellusvene näkyy viholliselle ja siihen voi osua vain, kun se on enintään näin monen ruudun päässä maasta. */
 export const SUB_SHORE = 2;
 /** Koneet eivät parane itsestään: työläiset korjaavat ne (laivat rannasta käsin). */

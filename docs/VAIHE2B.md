@@ -20,21 +20,21 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Kaikki luvut ovat oletuk
 | Ratsuväki | 170 | 14–19 | 2 | 1.3 | 1.2 | 3.9 | 8 | 1,5× vahinko jousimiehiin ja aseettomiin, myös vakoojaan |
 | Katapultti | 130 | 40–55 | 0 | 4.5 | 8.5 | 1.3 | 8 | Räjähdys (säde 1,25), osuu myös maan alle, 3× rakennuksiin, ei osu ilmaan, ei ammu alle 2,5 ruudun päähän |
 | Minikomentaja | 260 | 14–18 | 4 | 1.4 | 1.2 | 2.3 | 8 | Käskyalue 8 ruutua |
-| Jätti (Brute) | 550 | 28–38 | 2 | 2.2 | 1.6 | 1.6 | 7 | Lyö kaikkia 1,6 ruudun säteellä kohteesta: muut kuin kohde saavat 35 % vahingosta. 2,5× rakennuksiin |
+| Jätti (Brute) | 550 | 29–40 | 2 | 2.2 | 1.6 | 1.6 | 7 | Lyö kaikkia 1,6 ruudun säteellä kohteesta: muut kuin kohde saavat 35 % vahingosta. 2,5× rakennuksiin |
 | Flying wagon (Brute) | 450 | 45–60 | 0 | 2.8 | 3.5 | 1.2 | 9 | Lentää kaiken yli, pommi (säde 1,25), osuu maahan ja maan alle. Siihen osuvat vain jousimiehet ja archer towerit |
 | Vakooja (Noble) | 60 | – | 0 | – | – | 2.4 | 8 | Katso alta |
-| M.O.L.E (Noble) | 420 | 24–32 | 3 | 1.6 | 1.3 | 2.0 | 7 | Katso alta |
+| M.O.L.E (Noble) | 420 | 25–34 | 3 | 1.6 | 1.3 | 2.0 | 7 | Katso alta |
 
 Factionin kertoimet eivät koske omia erikoisyksiköitä.
 
 | Faction | HP | Vahinko | Hinta | Koulutusaika |
 |---|---|---|---|---|
-| Brute | 1,13 | 1,08 | 0,95 | 0,90 |
-| Noble | 0,99 | 1,00 | 0,85 | 0,75 |
+| Brute | 1,13 | 1,08 | 0,935 | 0,8625 |
+| Noble | 1,027 | 1,029 | 0,85 | 0,75 |
 
-Hinta ja koulutusaika muutettiin 18.12.2026 (aiemmin Brute 1,24 / 1,08 ja Noble 0,71 / 0,69), ks. `docs/VAIHE6.md`, Faction-tasapaino (18.12.2026). Brute on yhä kalliimpi ja hitaampi kouluttaa kuin Noble, mutta ero on pienempi.
+Bruten joukoilla on 10 % enemmän HP:ta ja 5 % enemmän vahinkoa kuin Noblen joukoilla, ja ne maksavat 10 % enemmän ja koulutus kestää 15 % kauemmin (19.12.2026, ks. `docs/VAIHE6.md`, Faction-tasapaino (19.12.2026)). Hinnat pyöristetään viiteen, joten yksittäisen joukon hintaero on 8–13 %.
 
-Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmies 50/20/1, jousimies 60/30/2, ratsuväki 115/20/3, katapultti 160/140/4, minikomentaja 250/50/4. Omat yksiköt valmiine hintoineen: jätti 380/100/6, flying wagon 700/500/8, vakooja 100/0/1, M.O.L.E 260/160/5.
+Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmies 50/20/1, jousimies 60/30/2, ratsuväki 115/20/3, katapultti 160/140/4, minikomentaja 250/50/4. Omat yksiköt valmiine hintoineen: jätti 380/100/6, flying wagon 350/250/6, vakooja 100/0/1, M.O.L.E 260/160/5.
 
 **Vakooja** näyttää vihollisen silmin omalta joukolta, joten vihollinen ei hyökkää sen kimppuun. Se piirtää karttaa kuten scout ja tuo piirroksen kotiin. Vihollisen kuningas ja tornit huomaavat sen 3 ruudun päästä, ja silloin se on 8 sekuntia tavallinen vihollinen kaikille. *(oletus)*
 

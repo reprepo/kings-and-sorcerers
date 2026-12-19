@@ -4,7 +4,7 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { FACTIONS } from '../src/sim/data';
 import { T, TPS, idx, type BuildingKind, type Team, type UnitKind, type Vec } from '../src/sim/types';
-import { STATS, armorFactor } from '../src/sim/units';
+import { EMERGE, STATS, armorFactor } from '../src/sim/units';
 import { maxHpOf, type Unit } from '../src/sim/world';
 import { arena, gap, river, type Arena } from './arena';
 
@@ -273,7 +273,7 @@ describe('M.O.L.E', () => {
     expect(u.burrowed).toBe(true);
     a.until(() => !u.burrowed, 600);
     expect(gap(u, foes[0])).toBeLessThan(1.6);
-    for (const f of foes) expect(f.hp).toBeCloseTo(120 - 60 * armorFactor(3), 3);
+    for (const f of foes) expect(f.hp).toBeCloseTo(120 - EMERGE.damage * armorFactor(3), 3);
     expect(u.hp).toBeGreaterThan(380);
     expect(a.w.hits.some((h) => h.kind === 'bomb' && h.splash === 1.5)).toBe(true);
     a.until(() => guard.dead && foes.every((f) => f.dead), 1500);
@@ -289,7 +289,7 @@ describe('M.O.L.E', () => {
     const own = dummy(a, 'swordsman', 41.2, 40.5, 0);
     a.command({ unitIds: [u.id], kind: 'none', burrow: false });
     a.until(() => !u.burrowed, 200);
-    expect(lost(own)).toBeCloseTo(60 * armorFactor(3), 3);
+    expect(lost(own)).toBeCloseTo(EMERGE.damage * armorFactor(3), 3);
     expect(u.hp).toBe(STATS.mole.hp);
   });
 
