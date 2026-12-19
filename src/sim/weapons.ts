@@ -101,9 +101,12 @@ export function fire(w: World, shooter: { id: number; team: Team }, from: Vec, w
   else if (!spared(shooter.team, target)) hurtUnit(w, target, weapon, damage, shooter.id);
 }
 
-/** Laukaus suoraan maapisteeseen (aluevahinkojoukkojen hyökkäys maahan). */
-export function fireAt(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, to: Vec): void {
-  launch(w, shooter, from, weapon, w.rng.int(weapon.dmgMin, weapon.dmgMax) * power, to);
+/** Laukaus suoraan maapisteeseen (aluevahinkojoukkojen hyökkäys maahan). Heti osuva ase (lippulaivan maatykki) tekee vahingon radius-säteellä. */
+export function fireAt(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, to: Vec, radius = weapon.splash): void {
+  const damage = w.rng.int(weapon.dmgMin, weapon.dmgMax) * power;
+  if (launches(weapon)) { launch(w, shooter, from, weapon, damage, to); return; }
+  w.hits.push({ kind: weapon.look, from: vec(from), to: vec(to), splash: radius, by: shooter.team });
+  blast(w, shooter.team, to, radius, weapon, damage, shooter.id);
 }
 
 /** Ammukset lentävät askeleen. Joukot ovat jo liikkuneet, joten osuma ratkeaa samoista paikoista, jotka näkymä näyttää. */

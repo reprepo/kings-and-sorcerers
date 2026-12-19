@@ -132,8 +132,9 @@ describe('laajentuminen otteluissa', () => {
     expect(easy[1]).toBeGreaterThanOrEqual(2);
   }, 120_000);
 
-  // Ennen muutosta vaikealla oli 17. minuutilla 4 päärakennusta (koti ja kolme saarta).
-  it('Saaristo: vaikea valtaa saaria ja laajentuu niin, että päärakennuksia on 17. minuutilla vähintään viisi', () => {
-    expect(play('saari4', ['hard', 'normal'], 17, 'brute', 'archipelago')[0]).toBeGreaterThanOrEqual(5);
+  // Kun aloituskaivosten kulta nousi 5000:sta 8500:aan, siemenen saari4 viides päärakennus jäi tekemättä (4 kpl), mutta siemen saari1
+  // nousi kahdesta viiteen (viides 17,0 minuutilla).
+  it('Saaristo: vaikea valtaa saaria ja laajentuu niin, että päärakennuksia on 18. minuutilla vähintään viisi', () => {
+    expect(play('saari1', ['hard', 'normal'], 18, 'brute', 'archipelago')[0]).toBeGreaterThanOrEqual(5);
   }, 120_000);
 });

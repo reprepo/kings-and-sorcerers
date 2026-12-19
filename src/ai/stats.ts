@@ -50,7 +50,7 @@ export const AA_TOWER: Partial<Record<BuildingKind, { risk: number; range: numbe
  * Voima meritaistelussa laivaa vastaan (hävittäjälaiva = 40). Arvio on kestävyyden ja tulivoiman tulon neliöjuuri:
  * taistelulaiva ja lippulaiva kestävät ja satuttavat moninkertaisesti, ilmatorjuntalaiva on heikko isoja laivoja vastaan
  * (× 0,4), ja tulilaiva räjähtää kerran (130 vahinkoa 2 ruudun säteellä). Kuljetuslaiva, sukellusvene ja soutuvene eivät ammu.
- * Laivat eivät ole maavoimaa (VALUE): vain taistelulaiva ampuu maalle, ja siitä huolehtii merisota (fleet.ts).
+ * Laivat eivät ole maavoimaa (VALUE): maalle ampuvat taistelulaiva ja lippulaiva, ja siitä huolehtii merisota (fleet.ts).
  */
 const SEA_VALUE: Partial<Record<UnitKind, number>> = { fighterShip: 40, antiAirShip: 32, battleship: 95, flagship: 100, fireShip: 30 };
 /** Yhden terveen laivan voima meritaistelussa. Factionin kertoimet muuttavat sitä kuten maajoukoilla. */

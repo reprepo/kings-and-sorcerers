@@ -49,7 +49,7 @@ export function createTutorial(faction: Faction = 'brute'): TutorialGame {
     },
     resign(id: PlayerId): void {
       const p = s.world.players[id];
-      if (p) { p.king.hp = 0; p.king.dead = true; }
+      if (p) { p.left = true; p.king.hp = 0; p.king.dead = true; }
     },
     seat(): Game { return base; },
   };
@@ -123,7 +123,7 @@ function buildMatch(setup: MatchSetup): { match: MatchHandle; scenario: Scenario
     get tick() { return s.world.tick; },
     step(): void {
       if (match.over) return;
-      for (const { king } of resigned) { king.hp = 0; king.dead = true; }
+      for (const p of resigned) { p.left = true; p.king.hp = 0; p.king.dead = true; }
       match.over = stepScenario(s);
       if (s.world.changed.length > 0 || s.world.climate.terrainChanged) terrainVersion++;
     },
@@ -290,14 +290,14 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
           const owner = w.players[u.owner];
           return {
             team: sideOf(team, owner), kind: u.kind, x: u.x, y: u.y,
-            ...(w.ffa ? { faction: owner.faction, color: owner.color } : {}),
+            ...(w.colored ? { faction: owner.faction, color: owner.color } : {}),
           };
         }),
         buildings: w.buildings.map((o) => {
           const owner = w.players[o.owner];
           return {
             ...buildingView(o), team: sideOf(team, o),
-            ...(w.ffa ? { faction: owner.faction, color: owner.color } : {}),
+            ...(w.colored ? { faction: owner.faction, color: owner.color } : {}),
           };
         }),
         mines: w.mines.map((m) => ({ x: m.x, y: m.y, gold: m.gold, size: m.size })),

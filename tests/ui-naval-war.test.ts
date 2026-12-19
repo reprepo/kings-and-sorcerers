@@ -12,7 +12,7 @@ import { BUILDINGS, FLAGSHIP, isShip } from '../src/sim/data';
 import { T, type BuildingView, type EnemyView, type GameView, type HitView, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 import { productProblem, productsOf } from '../src/ui/economy';
 import { BUILDING_ACTION_KEYS, PRODUCT_KEYS } from '../src/ui/hotkeys';
-import { canHit, canHitBuildings, isArmed, isLeader, recipients } from '../src/ui/logic';
+import { canAttackGround, canHit, canHitBuildings, isArmed, isLeader, recipients, routeMisses, shoreReach } from '../src/ui/logic';
 import { LEAD_RGB, seaTerrainColor } from '../src/ui/minimap';
 import { homeKind } from '../src/ui/panel';
 import { cannotHitReason } from '../src/ui/sea';
@@ -76,14 +76,21 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     expect(canHit('swordsman', 'battleship')).toBe(false);
     expect(canHit('archer', 'battleship')).toBe(true);
     expect(canHitBuildings('battleship')).toBe(true);
-    expect(canHitBuildings('flagship')).toBe(false);
+    expect(canHitBuildings('flagship')).toBe(true);
+    expect(canHit('flagship', 'swordsman')).toBe(true);
+    expect(canHit('flagship', 'fighterShip')).toBe(true);
+    expect(canHit('flagship', 'fighter')).toBe(false);
+    expect(canAttackGround('flagship')).toBe(true);
+    expect(canAttackGround('fighterShip')).toBe(false);
     expect(canHitBuildings('fireShip')).toBe(false);
   });
 
   it('kursori kertoo, miksi valitut eivät osu', () => {
     expect(cannotHitReason(['fighterShip'], { unit: 'swordsman' })).toMatch(/battleship/i);
     expect(cannotHitReason(['fireShip'], { unit: 'swordsman' })).toMatch(/Fire ships/);
-    expect(cannotHitReason(['flagship'], { building: true })).toMatch(/battleship/i);
+    expect(cannotHitReason(['fighterShip'], { building: true })).toMatch(/flagship/i);
+    expect(cannotHitReason(['flagship'], { building: true })).toBeNull();
+    expect(cannotHitReason(['flagship'], { unit: 'swordsman' })).toBeNull();
     expect(cannotHitReason(['fighterShip'], { unit: 'fighter' })).toMatch(/anti-air/i);
     expect(cannotHitReason(['swordsman'], { unit: 'transportShip' })).toBeTruthy();
     // Joku valituista osuu: ei selitystä.
@@ -94,6 +101,15 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     expect(cannotHitReason(['submarine'], { unit: 'swordsman' })).toBeNull();
     setLang('fi');
     expect(cannotHitReason(['fighterShip'], { unit: 'swordsman' })).toMatch(/taistelulaiva/i);
+  });
+
+  it('lippulaivan hyökkäysreitti kelpaa, kun maatykki yltää merestä kohteeseen', () => {
+    const path = [{ x: 10, y: 10 }, { x: 20, y: 10 }], to = { x: 34, y: 10 };
+    expect(shoreReach([unit('flagship')])).toBe(16);
+    expect(shoreReach([unit('battleship')])).toBe(0);
+    expect(routeMisses(path, to, 'attack', 16)).toBe(false);
+    expect(routeMisses(path, to, 'attack')).toBe(true);
+    expect(routeMisses(path, to, 'move', 16)).toBe(true);
   });
 
   it('kyytiin käsketään vain ne, jotka eivät jo ole kyydissä', () => {
@@ -185,6 +201,13 @@ describe('merisodan äänet', () => {
     expect(hitSound(hit({ z: 0, splash: 1.2 }), 'battleship', false, true)).toBe('waterSplash');
     expect(hitSound(hit({ z: 0, splash: 1.2 }), 'battleship', false, false)).toBe('cannon');
     expect(hitSound(hit({}), null, false, false)).toBe('cannon'); // tykkitorni
+  });
+
+  it('lippulaivan pikatykki kuuluu ampujan kohdalta kerran laukausta kohti', () => {
+    const sink = new SpySink(), tr = new WorldAudioTracker(sink);
+    tr.update(view({ tick: 1 }), CAM);
+    tr.update(view({ tick: 2, hits: [hit({ kind: 'volley', to: { x: 52, y: 40 } })] }), CAM);
+    expect(sink.events.filter((e) => e.name === 'rapidGun').map((e) => e.pos)).toEqual([{ x: 40, y: 40 }]);
   });
 
   it('ampuja tunnistetaan laivaksi vain, jos laiva on lähtöpisteessä', () => {

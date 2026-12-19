@@ -2,7 +2,7 @@
 import { getLang, tr } from '../i18n';
 import { FORGE, MANA, SPELLS } from '../sim/data';
 import type { Faction, OwnView, SpellKind, TutorialPermissions, UnitKind, Vec } from '../sim/types';
-import { addBarIndicator, button, h, setAttr, setButtonLabel, setText, show } from './dom';
+import { addBarIndicator, button, h, setAttr, setButtonLabel, setText, show, SteadyText } from './dom';
 import { COMBAT_KEYS, withKey } from './hotkeys';
 import { magicPicture, unitPicture } from './icons';
 import { canForge, commonLooks, decoyLooks, FORGE_LABEL, secondsLeft, SPELL_HELP, SPELL_KEYS, SPELL_ORDER, spellPrice, thrallHelp } from './magic';
@@ -23,14 +23,14 @@ class SpellBox {
   readonly el: HTMLElement;
   private bars = h('div', { class: 'manat' });
   private buttons = new Map<SpellKind, { el: HTMLButtonElement; note: HTMLElement }>();
-  private help = h('p', { class: 'selitys valittu' });
+  private help = new SteadyText(h('p', { class: 'selitys valittu' }));
   private pointed: SpellKind = 'mindControl';
 
   constructor(act: MagicActions) {
     const fi = getLang() === 'fi';
     const row = h('div', { class: 'loitsut', role: 'group', 'aria-label': tr('Spells', 'Loitsut') });
     for (const s of SPELL_ORDER) {
-      const point = (): void => { this.pointed = s; setText(this.help, SPELL_HELP[s]); };
+      const point = (): void => { this.pointed = s; this.help.set(SPELL_HELP[s]); };
       const note = h('small'), pic = magicPicture(s), drop = magicPicture('mana');
       const el = h('button', {
         type: 'button', class: 'loitsu', 'aria-keyshortcuts': SPELL_KEYS[s],
@@ -45,7 +45,8 @@ class SpellBox {
       row.append(el);
     }
     const drop = magicPicture('mana');
-    this.el = h('div', { class: 'taika' }, h('div', { class: 'manarivi' }, ...(drop ? [drop] : []), h('h3', {}, 'Mana'), this.bars), row, this.help);
+    this.el = h('div', { class: 'taika' }, h('div', { class: 'manarivi' }, ...(drop ? [drop] : []), h('h3', {}, 'Mana'), this.bars), row, this.help.el);
+    this.help.reserve(SPELL_ORDER.map((s) => ['', SPELL_HELP[s]] as const));
   }
 
   update(s: MagicState): void {
@@ -76,7 +77,7 @@ class SpellBox {
       setText(b.note, locked ? tr('Unlocks later', 'Avautuu myöhemmin') : poor ? tr('Not enough mana', 'Mana ei riitä') : '');
     }
     if (s.casting) this.pointed = s.casting;
-    setText(this.help, SPELL_HELP[this.pointed]);
+    this.help.set(SPELL_HELP[this.pointed]);
     this.el.classList.toggle('lyhyt', s.units.length > casters.length); // sekalaisessa valinnassa tila loppuisi kesken
   }
 }

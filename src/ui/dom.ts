@@ -51,6 +51,29 @@ export function setText(el: Element, s: string): void { if (el.textContent !== s
 export function setAttr(el: Element, name: string, v: string): void { if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
 export function show(el: HTMLElement, on: boolean): void { if (el.hidden === on) el.hidden = !on; }
 
+/** Selitysteksti, joka vaihtuu osoitettaessa mutta ei muuta korkeuttaan: kaikki vaihtoehdot ovat näkymättöminä samassa
+ *  ruudukon solussa, joten tila on aina pisimmän mukainen. Muuten alareunaan ankkuroitu paneeli siirtyisi osoittimen alta. */
+export class SteadyText {
+  private now: HTMLElement;
+  private spare: HTMLElement[] = [];
+  constructor(readonly el: HTMLElement, ...content: (Node | string)[]) {
+    this.now = h('span', {}, ...content);
+    el.classList.add('vakaa');
+    el.append(this.now);
+  }
+  set(text: string): void { setText(this.now, text); }
+  /** [lihavoitu alku, teksti]: lihavointi vie enemmän tilaa, joten sekin varataan oikein. */
+  reserve(texts: readonly (readonly [string, string])[]): void {
+    while (this.spare.length > texts.length) this.spare.pop()!.remove();
+    while (this.spare.length < texts.length) {
+      const s = h('span', { class: 'varaus', 'aria-hidden': 'true' }, h('b'), ' ', h('span'));
+      this.spare.push(s);
+      this.el.append(s);
+    }
+    texts.forEach(([name, text], i) => { const s = this.spare[i]!; setText(s.firstElementChild!, name); setText(s.lastElementChild!, text); });
+  }
+}
+
 /** Kopioi tekstin. Lähiverkon http-osoitteessa selain ei anna leikepöytää, joten varalla on vanha tapa. */
 async function copyText(text: string): Promise<boolean> {
   if (navigator.clipboard) { try { await navigator.clipboard.writeText(text); return true; } catch { /* kokeillaan vanhaa tapaa */ } }

@@ -8,7 +8,7 @@ import { homeSpot, isHome } from './places';
 import { OPEN, findPath, lineClear, openTo, searchCost, type Way } from './path';
 import type { Regions } from './regions';
 import { MAP_SIZE, T, TPS, idx, passable, type PlayerId, type Vec } from './types';
-import { STATS, isChief, isShip, layerOf, trustsMap, wayOf } from './units';
+import { groundGun, isChief, isShip, layerOf, trustsMap, wayOf } from './units';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
 const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
@@ -527,7 +527,7 @@ export function followOrder(w: World, u: Unit): void {
   if (u.cut) { block(w, u); return; }
   if (!last) { a.leg++; return; }
   if (a.ground) {
-    const weapon = STATS[u.kind].weapon, d = dist(u, a.center);
+    const weapon = groundGun(u.kind), d = dist(u, a.center);
     if (weapon && d <= weapon.range && d >= weapon.minRange) { a.onsite = true; halt(u); return; }
     if (weapon && d > weapon.range) { block(w, u); return; }
   }

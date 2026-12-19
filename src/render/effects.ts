@@ -11,6 +11,7 @@ const SCORCH_MS = 9000, MAX = 220;
 const FLIGHT = {
   arrow: { speed: 17, arc: 0.2, top: 1.3 }, magic: { speed: 26, arc: 0.1, top: 0.5 }, bolt: { speed: 20, arc: 0, top: 0 }, heal: { speed: 24, arc: 0.12, top: 0.55 },
   gun: { speed: 36, arc: 0, top: 0 }, rocket: { speed: 14, arc: 0.14, top: 0.9 },
+  volley: { speed: 46, arc: 0, top: 0 }, // lippulaivan pikatykki
   shell: { speed: 24, arc: 0.06, top: 0.45 }, // laivan tykinkuula, joka osuu heti simulaatiossa
 } as const;
 /** Laivat, joiden tykit osuvat heti (ei lentävää ammusta simulaatiossa). Lippulaiva ampuu kaksi kuulaa kerralla. */
@@ -49,7 +50,7 @@ export class Effects {
   private glints: { at: Vec; born: number; seed: number }[] = []; // loitsun välähdykset
   private zaps: { at: Vec; born: number; seed: number }[] = [];   // energiaiskun osumat
   private heals: { at: Vec; born: number; seed: number }[] = [];  // parannusloitsun purkaukset
-  private guns: { at: Vec; angle: number; born: number }[] = [];  // hävittäjän suuliekit
+  private guns: { at: Vec; angle: number; born: number }[] = [];  // hävittäjän ja pikatykin suuliekit
   private pops: { at: Vec; born: number; seed: number }[] = [];   // luotien osumat
   private bursts: Burst[] = [];                                    // ilotulitteet
   private sprays: Spray[] = [];                                    // vesipatsaat
@@ -69,17 +70,21 @@ export class Effects {
     const to = { x: h.to.x, y: h.to.y - aim }, rise = h.kind === 'bomb' && h.z === undefined; // pintaan nouseva M.O.L.E räjäyttää maan heti
     const gun = h.kind === 'cannon' && h.z === undefined && shooter ? SHIP_GUNS[shooter] : undefined;
     if (gun) return this.broadside(h, from, to, aim > 1, gun, now);
+    if (h.kind === 'volley' && h.from.x === h.to.x && h.from.y === h.to.y) { // ampuja on pimeässä: näkyy vain osuma
+      if (this.pops.length < MAX) this.pops.push({ at: to, born: now, seed: this.seed++ });
+      return now;
+    }
     let land = now + (rise ? 0 : 90);
     if (h.z !== undefined) {
       land = now + LAST_LEG_MS;
       if (this.legs.length < MAX) this.legs.push({ kind: h.kind as ShotView['kind'], from: h.from, to: h.to, z: h.z, born: now, seed: this.seed++ });
     } else if (h.kind in FLIGHT) {
       const kind = h.kind as Shot['kind'], f = FLIGHT[kind], len = Math.hypot(to.x - from.x, to.y - from.y), fly = (len / f.speed) * 1000;
-      const ms = kind === 'gun' ? Math.max(60, Math.min(200, fly)) : kind === 'rocket' ? Math.max(420, Math.min(700, fly)) : kind === 'arrow' || kind === 'bolt' ? Math.max(120, fly) : Math.max(140, Math.min(280, fly));
+      const ms = kind === 'gun' ? Math.max(60, Math.min(200, fly)) : kind === 'volley' ? Math.max(60, Math.min(350, fly)) : kind === 'rocket' ? Math.max(420, Math.min(700, fly)) : kind === 'arrow' || kind === 'bolt' ? Math.max(120, fly) : Math.max(140, Math.min(280, fly));
       if (this.shots.length < MAX) this.shots.push({ kind, from, to, born: now, ms, seed: this.seed++ });
       land = now + ms;
     }
-    if (h.kind === 'gun') {
+    if (h.kind === 'gun' || h.kind === 'volley') {
       if (this.guns.length < MAX) this.guns.push({ at: from, angle: Math.atan2(to.y - from.y, to.x - from.x), born: now });
       if (this.pops.length < MAX) this.pops.push({ at: to, born: land, seed: this.seed++ });
       return land;
@@ -331,7 +336,7 @@ export class Effects {
       st.put('shot.cannon', p.x, p.y, 0.7);
       return;
     }
-    if (s.kind === 'gun') { // kaksi luotivanaa peräkkäin
+    if (s.kind === 'gun' || s.kind === 'volley') { // kaksi luotivanaa peräkkäin
       const angle = Math.atan2(s.to.y - s.from.y, s.to.x - s.from.x);
       st.put('tracer', p.x, p.y, 1, 1, angle);
       if (t > 0.3) { const q = at(t - 0.3); st.put('tracer', q.x, q.y, 0.8, 0.85, angle); }

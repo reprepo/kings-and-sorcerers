@@ -158,7 +158,7 @@ export class Figure {
   }
 
   set(o: {
-    kind: UnitKind; faction: Faction; burrowed?: boolean; look: 'own' | 'enemy' | 'ghost' | 'mark'; ally?: boolean; color?: number; x: number; y: number; dx: number; dy: number; alpha: number;
+    kind: UnitKind; faction: Faction; burrowed?: boolean; look: 'own' | 'enemy' | 'ghost' | 'mark'; color?: number; x: number; y: number; dx: number; dy: number; alpha: number;
     selected?: boolean; hp?: number; badge?: 'question' | 'scroll' | 'stop' | ''; now: number; tilePx: number;
     work?: Job | null; job?: Job | null; carrying?: OwnView['carrying'];
     hidden?: OwnView['hidden']; grip?: number | null; // grip = hallinnan jäljellä oleva osuus 0..1
@@ -248,7 +248,7 @@ export class Figure {
     this.body.rotation = rot;
     this.body.scale.set(scale * this.face, scale * (1 + squash));
     const hit = (o.now - this.hurt) / 160;
-    this.body.tint = hit >= 0 && hit < 1 ? 0xff8f78 : o.ally ? 0xa6f0c8 : 0xffffff;
+    this.body.tint = hit >= 0 && hit < 1 ? 0xff8f78 : 0xffffff;
 
     this.body.alpha = o.hidden ? CLOAK.body : 1;
     if (o.hidden) this.edge(name, bx, by, rot, 1 + squash, o.now);
@@ -261,12 +261,12 @@ export class Figure {
     this.shadow.scale.set((this.w * 0.72 * U) / 64);
     this.shadow.alpha = (this.lift ? 0.85 : 1) * (o.hidden ? 0.5 : 1);
     const teamTint = o.color !== undefined ? PLAYER_COLORS[o.color % PLAYER_COLORS.length] : undefined;
-    this.ring.visible = !!o.selected || !!o.ally || teamTint !== undefined;
+    this.ring.visible = !!o.selected || teamTint !== undefined;
     if (this.ring.visible) {
       const r = this.art.get('ring');
       this.ring.scale.set((r.w * U * Math.max(1, this.w * 0.59)) / r.texture.width);
-      this.ring.tint = o.selected ? (live ? 0xfff07a : 0xf4dfa6) : o.ally ? 0x3ec47c : (teamTint ?? 0xfff07a);
-      this.ring.alpha = o.selected ? 1 : o.ally ? 0.7 : o.look === 'mark' ? 0.55 : 0.85;
+      this.ring.tint = o.selected ? (live ? 0xfff07a : 0xf4dfa6) : (teamTint ?? 0xfff07a);
+      this.ring.alpha = o.selected ? 1 : o.look === 'mark' ? 0.55 : 0.85;
     }
 
     const top = (under ? -1.05 : dived ? -0.55 : -topOf(o.kind, o.faction, rowing)) - this.lift - 0.06;
@@ -545,7 +545,7 @@ export class UnitLayer {
       f.set({
         work: work && f.target ? work : null, job: u.job, carrying: u.carrying,
         kind: u.kind, faction: u.thrall ? (u.thrall.faction ?? view.enemyFaction) : view.faction, burrowed: u.burrowed, look: !u.live ? 'ghost' : u.thrall ? 'enemy' : 'own', now, tilePx,
-        color: view.ffa ? (u.thrall?.color ?? view.playerColor) : undefined,
+        color: u.thrall?.color ?? view.playerColor,
         hidden: u.hidden, grip: u.thrall ? gripLeft(u, view.tick) : null,
         x: u.live ? u.px + (u.x - u.px) * alpha : u.x, y: u.live ? u.py + (u.y - u.py) * alpha : u.y,
         dx: u.live ? u.x - u.px : 0, dy: u.live ? u.y - u.py : 0,
@@ -564,7 +564,7 @@ export class UnitLayer {
       const known = this.figures.has(key), f = this.figure(key, a.id, ALTITUDE[a.kind] ? this.air : this.live);
       if (known && a.kind === 'submarine') this.diving(f, !!a.submerged, a, now);
       if (this.seen(f, a, inView)) f.set({
-        kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', ally: true, now, tilePx,
+        kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', color: a.color, now, tilePx,
         x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha,
         dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1, rowing: !!a.rowing, submerged: !!a.submerged, king: !!a.king,
       });
@@ -670,7 +670,7 @@ export class UnitLayer {
     const dx = h.to.x - h.from.x, dy = h.to.y - h.from.y, len = Math.hypot(dx, dy) || 1;
     const cast = h.kind === 'magic' || h.kind === 'heal', flown = h.z !== undefined; // lentäneen ammuksen ampuja nytkähti jo laukaisussa
     const tower = h.kind === 'melee' || h.kind === 'bolt' || cast || flown ? null : this.towerTop(h.from, h.to), who = tower || flown ? null : this.nearest(h.from);
-    if (who) {
+    if (who && h.kind !== 'volley') { // pikatykki ei käännä eikä nykäise laivaa: se ampuu ajaessaankin sivulle
       const push = h.kind === 'melee' ? 1 : h.kind === 'bomb' ? 0 : cast ? 0.35 : h.kind === 'bolt' ? 0.2 : -0.3; // lyöjä syöksyy, ampuja nytkähtää taakse
       who.faceTo(dx); who.lunge = { born: now, dx: push * dx / len, dy: push * dy / len };
     }

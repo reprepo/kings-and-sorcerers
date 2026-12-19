@@ -822,8 +822,8 @@ function watchShores(m: Mind, nav: Naval, threat: Threat | null): void {
   const own = ownIsles(m), w = nav.war;
   let best: { at: Vec; isle: number; d: number } | null = null;
   for (const f of m.foes.values()) {
-    // Kuljetus (maihinnousu) tai taistelulaiva (rannan pommitus): tornit sille puolelle.
-    if ((f.kind !== SHIP && f.kind !== 'battleship') || m.tick - f.tick > 30 * SECOND) continue;
+    // Kuljetus (maihinnousu), taistelulaiva tai lippulaiva (rannan pommitus): tornit sille puolelle.
+    if ((f.kind !== SHIP && f.kind !== 'battleship' && f.kind !== 'flagship') || m.tick - f.tick > 30 * SECOND) continue;
     for (const isle of own) {
       const spot = beaches(m, isle, 1, (p) => gap(p, f))[0];
       if (!spot) continue;

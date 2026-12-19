@@ -133,7 +133,8 @@ export function trainInfo(kind: TrainableKind, faction: Faction): TrainInfo {
 }
 
 export const START: Cost = { gold: 550, wood: 200 };
-export const MINE_GOLD = 5000;       // kultaa yhdessä tavallisessa kultakaivoksessa
+export const HOME_MINE_GOLD = 8500;  // kultaa aloituspaikan omassa kultakaivoksessa
+export const MINE_GOLD = 5000;       // kultaa yhdessä muussa tavallisessa kultakaivoksessa
 export const MINE_WORKERS = 5;       // enintään näin monta työläistä tavallisessa kultakaivoksessa kerrallaan
 export const MINE_SIZE = 2;          // tavallisen kultakaivoksen sivun pituus ruutuina (2×2)
 export const BIG_MINE_GOLD = 20000;  // kultaa isossa keskustan kultakaivoksessa
@@ -208,6 +209,7 @@ export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
 /** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
 export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = {
   catapult: SPLASH.radius, flyingWagon: SPLASH.radius, bomber: SPLASH.radius, battleship: SPLASH.radius,
+  flagship: 0.75, // maatykki: säde koskee vain maapisteeseen ampumista, kohteeseen tähdätty luoti osuu vain siihen
 };
 
 // ---- Kuljetukset (src/sim/transport.ts) ----

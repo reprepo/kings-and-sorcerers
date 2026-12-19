@@ -5,7 +5,7 @@ import {
 } from '../i18n';
 import type { LobbyState } from '../net/client';
 import { MAX_SEATS, MAX_SIDE_SEATS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
-import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, mapKindFits, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
+import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, mapKindFits, sideColors, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
 import { FACTION_NAMES } from './names';
 
 export const CODE_LENGTH = 5;
@@ -116,27 +116,30 @@ export function seatGroups(r: RoomView): SeatGroup[] {
   if (r.mode === 'ffa') {
     return [{
       title: tr('Free-for-all (2–6 players)', 'Kaikki kaikkia vastaan (2–6 pelaajaa)'), team: null, canAdd: false,
-      rows: r.seats.map((s, seat) => seatRow(r, s, seat, host, true, true)),
+      rows: r.seats.map((s, seat) => seatRow(r, s, seat, host, true, seat)),
     }];
   }
   const paired = r.mode === 'teams', mine = r.seats[r.you]?.team ?? 0;
   const teams = [...new Set(r.seats.map((s) => s.team))].sort((a, b) => a - b);
+  // Joukkueottelun tunnusvärit samassa järjestyksessä kuin ottelussa: suljetut paikat jäävät pois.
+  const playing = r.seats.flatMap((s, seat) => (s.kind === 'closed' ? [] : [seat])), sides = sideColors(playing.map((i) => r.seats[i]!.team));
+  const colorOf = (seat: number): number | null => (paired && playing.length > 2 ? sides[playing.indexOf(seat)] ?? null : null);
   return teams.map((team) => ({
     title: paired ? (mine === team ? tr('Your team', 'Oma puoli') : tr('Opponents', 'Vastustajat')) : null,
     team, canAdd: paired && host && lobby && canAddSeat(r, team),
-    rows: r.seats.flatMap((s, seat) => (s.team === team ? [seatRow(r, s, seat, host, paired, false)] : [])),
+    rows: r.seats.flatMap((s, seat) => (s.team === team ? [seatRow(r, s, seat, host, paired, colorOf(seat))] : [])),
   }));
 }
-function seatRow(r: RoomView, s: SeatView, seat: number, host: boolean, movable: boolean, colored: boolean): SeatRow {
+function seatRow(r: RoomView, s: SeatView, seat: number, host: boolean, movable: boolean, color: number | null): SeatRow {
   const own = seat === r.you, open = s.kind === 'open', closed = s.kind === 'closed';
   const title = closed ? tr('Closed seat', 'Suljettu paikka') : open ? tr('Open seat', 'Vapaa paikka') : s.kind === 'ai' && s.level ? aiLevelLabel(s.level) : s.name;
   return {
-    seat, own, host: s.host, faction: s.faction, color: colored && !closed ? (PLAYER_COLOR_HEX[seat] ?? null) : null,
+    seat, own, host: s.host, faction: s.faction, color: color !== null && !closed ? (PLAYER_COLOR_HEX[color] ?? null) : null,
     title,
     note: closed
       ? tr('Left out of the match', 'Jää pois ottelusta')
       : open
-        ? (colored ? tr('Left out if empty', 'Jää pois, jos tyhjä') : tr('Waiting for player', 'Odottaa pelaajaa'))
+        ? (r.mode === 'ffa' ? tr('Left out if empty', 'Jää pois, jos tyhjä') : tr('Waiting for player', 'Odottaa pelaajaa'))
         : [own ? tr('you', 'sinä') : '', s.host ? tr('host', 'huoneen luoja') : ''].filter(Boolean).join(', '),
     state: closed ? 'closed' : open ? 'open' : !s.connected ? 'lost' : s.ready ? 'ready' : 'notReady',
     canTake: open && movable, canClose: open && host && canCloseSeat(r, seat), canOpen: closed && host,
@@ -276,8 +279,13 @@ export function endText(end: MatchEnd, you: number, names: readonly string[]): E
     ? { title: fi ? 'Ottelu keskeytyi' : 'Match interrupted', tone: 'kesken', reason }
     : { title: end.result === 'won' ? (fi ? 'Voitto' : 'Victory') : (fi ? 'Tappio' : 'Defeat'), tone: end.result === 'won' ? 'voitto' : 'tappio', reason };
 }
-export function eliminatedText(e: EliminatedNotice): EndText {
+/** toAlly = joukkuepeli: lähteneen joukot eivät tuhoutuneet vaan siirtyivät liittolaiselle, ja puoli on yhä pelissä. */
+export function eliminatedText(e: EliminatedNotice, toAlly = false): EndText {
   const fi = getLang() === 'fi';
+  if (toAlly) {
+    const why = e.reason === 'timeout' ? tr('You were disconnected for too long.', 'Yhteytesi oli poikki liian kauan.') : tr('You resigned the match.', 'Luovutit ottelun.');
+    return { title: tr('You left the match', 'Lähdit ottelusta'), tone: 'tappio', reason: `${why} ${tr('Your units and buildings now belong to your ally.', 'Joukkosi ja rakennuksesi siirtyivät liittolaiselle.')}` };
+  }
   const reason = fi
     ? (e.reason === 'resign' ? 'Luovutit ottelun. Joukkosi ja rakennuksesi tuhoutuivat.'
       : e.reason === 'timeout' ? 'Yhteytesi oli poikki liian kauan.'

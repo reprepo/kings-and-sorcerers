@@ -83,7 +83,7 @@ export class NetMenu {
   private lastNet: NetState | null = null;
 
   constructor(
-    private opts: { speed: number; ffa?: boolean; audio: AudioSettings; language: Lang; map?: MapKind },
+    private opts: { speed: number; ffa?: boolean; team?: boolean; audio: AudioSettings; language: Lang; map?: MapKind },
     private act: { close(): void; pause(): void; resign(): void; quit(): void; setAudio(p: Partial<AudioSettings>): void; setLanguage(lang: Lang): void },
   ) {
     this.currentAudio = { ...opts.audio };
@@ -111,6 +111,7 @@ export class NetMenu {
     this.sure = h('div', { class: 'varmistus', role: 'alert', hidden: true },
       h('p', {}, o.ffa
         ? tr('Resign the match? Your king and units will be destroyed, and others will continue.', 'Luovutetaanko ottelu? Kuninkaasi ja joukkosi tuhoutuvat, ja muut jatkavat ottelua.')
+        : o.team ? tr("Resign the match? Your units, buildings and resources go to your ally. If no ally's king is alive, your side loses.", 'Luovutetaanko ottelu? Joukkosi, rakennuksesi ja varasi siirtyvät liittolaiselle. Jos yhdenkään liittolaisen kuningas ei elä, puolesi häviää.')
         : tr('Resign the match? Your opponent will win immediately.', 'Luovutetaanko ottelu? Vastustaja voittaa heti.')),
       h('div', {}, button(tr('Resign', 'Luovuta'), this.act.resign, { cls: 'paanappi' }), button(tr('Cancel', 'Peru'), () => this.ask(false))));
     const speedLine = fi

@@ -164,7 +164,7 @@ Päätitte, että ensin tehdään pieni yksinpelitesti. Vaiheiden 2–6 järjest
    * *Osa 2 (valmis):* tornit, muurit, blacksmith, lumber mill, minikomentajat, uudet joukot, Brute ja Noble (säännöt: `docs/VAIHE2B.md`)
 3. **Huijaaminen (valmis):** sorcerer, mana, loitsut (myös tulipallo), valejoukot, kartan ja käskyn väärentäminen manalla (säännöt: `docs/VAIHE3.md`)
 4. **Verkkopeli 1 vs. 1 (valmis):** huoneet koodilla, chat, tauko, katkoksen odotus ja paluu, luovutus, uusintaottelu (säännöt: `docs/VAIHE4.md`)
-5. **2 vs. 2 ja yhteispeli (valmis):** neljän pelaajan kartat, liittolaisyhteys ja karttojen yhdistyminen, resurssilahjoitukset, kuninkaan kaatumisen jälkeinen periminen ja katsojatila (säännöt: `docs/VAIHE5.md`)
+5. **2 vs. 2 ja yhteispeli (valmis):** neljän pelaajan kartat, liittolaisyhteys ja karttojen yhdistyminen, resurssilahjoitukset, pelin jatkuminen oman kuninkaan kaaduttua, lähteneen omaisuuden siirtyminen ja katsojatila (säännöt: `docs/VAIHE5.md`)
 6. **Tekoälyvastustaja (valmis):** kolme vaikeustasoa, huijaa ja epäilee karttaansa, käytettävissä yksinpelissä ja verkkopelissä (säännöt: `docs/VAIHE6.md`)
    * *Laajentuminen (18.12.2026):* kaikki tasot rakentavat lisää päärakennuksia aiemmin (vaikea 5,5., tavallinen 6,5. ja helppo 7. minuutista) arvokkaiden ja turvallisten kaivosten luo, tekevät laajennuksille tornit ja puolustavat niitä. Vaikea voittaa tavallisen nyt 77 % (Classic) ja 84 % (Saaristo), ennen 64–65 %. Luvut: `docs/VAIHE6.md`, luku Laajentuminen.
 7. **Futuristic tech -radiokeskus (valmis):** 8 000 kultaa ja 3 500 puuta; näyttää kaikki omat joukot reaaliajassa ja vie käskyt perille heti ilman lähettejä.

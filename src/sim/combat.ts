@@ -1,17 +1,17 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
 import { continueAreaCombat } from './area';
 import { buildingLight, unitSight } from './climate';
-import { BUILDINGS, canAimTower, isBuildingUpgrade } from './data';
+import { BUILDINGS, GROUND_SPLASH, canAimTower, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { findPath, lineClear } from './path';
 import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type PlayerId, type Team, type Vec } from './types';
-import { STATS, TOWERS, canKite, hitsBuildings, wayOf, type Weapon } from './units';
+import { STATS, TOWERS, canKite, groundGun, hitsBuildings, wayOf, type Weapon } from './units';
 import { auraOf, explode } from './naval';
 import { isShip } from './data';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot, seaSpot } from './places';
 import { digAttack } from './special';
-import { canAim, canHit, fire, fireAt, hurtSeq, looksArmed, noticeable } from './weapons';
+import { canAim, canHit, fire, fireAt, hurtSeq, isBuilding, looksArmed, noticeable } from './weapons';
 import { dist, hostile, spared, tileOf, vec, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat, pitkän kantaman ase kantamansa päästä
@@ -72,12 +72,16 @@ export function fightStep(w: World, u: Unit): boolean {
   }
   if (u.burrowed) return digAttack(w, u);
   const a = u.active;
-  if (a?.ground) return groundAttackStep(w, u);
+  if (a?.ground) { u.shoreTarget = 0; return groundAttackStep(w, u); }
   if (a && (a.kind === 'attack' || a.areaRadius !== undefined) && !a.onsite && a.leg === a.points.length - 1) {
     const r = a.areaRadius ?? ATTACK_AREA_RADIUS;
     const dx = u.x - a.center.x, dy = u.y - a.center.y;
     if (dx * dx + dy * dy <= r * r) a.onsite = true;
   }
+
+  // Lippulaivan maatykki ampuu ensin nimenomaan käskettyä maakohdetta.
+  const shore = STATS[u.kind].shore;
+  if (shore && namedShoreStep(w, u, shore)) return true;
 
   // Katapultti ja jätti käyvät ensin käsketyn rakennuksen kimppuun.
   const prime = weapon.building > 1 ? orderedBuilding(w, u) : undefined;
@@ -135,6 +139,7 @@ export function fightStep(w: World, u: Unit): boolean {
   }
   if (!target) {
     if (u.engageFrom) disengage(u);
+    if (shore) return shoreStep(w, u, shore);
     const guardMode = engageMode(u);
     const guardSiege = leader && leader.siege && guardMode !== 'none' && dist(u, leader) <= GUARD_LEASH
       ? w.buildings.find((o) => o.id === leader.siege && o.team !== u.team && o.hp > 0 && (!holding(u) || rectDist(u, o) <= weapon.range))
@@ -142,6 +147,7 @@ export function fightStep(w: World, u: Unit): boolean {
     return siegeStep(w, u, guardSiege);
   }
   if (u.siege) { u.siege = 0; u.spot = null; }
+  u.shoreTarget = 0; // laivataistelu menee maatulituksen edelle
   approachAndStrike(w, u, target);
   return u.target !== 0;
 }
@@ -389,10 +395,9 @@ function kites(u: Unit, t: Unit): boolean {
   return dist(u, t) <= theirs.range + 1;
 }
 
-function strike(w: World, u: Unit, t: Unit | Building): void {
+function strike(w: World, u: Unit, t: Unit | Building, weapon: Weapon = STATS[u.kind].weapon!): void {
   if (u.kind === 'fireShip') { explode(w, u); return; } // tulilaiva räjähtää kerran eikä lataa
   if (u.cool > 0) return;
-  const weapon = STATS[u.kind].weapon!;
   u.cool = weapon.cooldown;
   u.cloakUntil = 0; // lyönti paljastaa
   u.foughtAt = w.tick;
@@ -401,11 +406,11 @@ function strike(w: World, u: Unit, t: Unit | Building): void {
 
 function strikePoint(w: World, u: Unit, at: Vec): void {
   if (u.cool > 0) return;
-  const weapon = STATS[u.kind].weapon!;
+  const weapon = groundGun(u.kind)!;
   u.cool = weapon.cooldown;
   u.cloakUntil = 0;
   u.foughtAt = w.tick;
-  fireAt(w, u, u, weapon, w.players[u.owner].power[u.kind].damage * auraOf(w, u), at);
+  fireAt(w, u, u, weapon, w.players[u.owner].power[u.kind].damage * auraOf(w, u), at, GROUND_SPLASH[u.kind]);
 }
 
 /** Näkeekö yksikkö tai oma joukko/rakennus kohdepisteen. */
@@ -420,7 +425,7 @@ function canSeePoint(w: World, u: Unit, at: Vec): boolean {
 function groundAttackStep(w: World, u: Unit): boolean {
   const a = u.active!;
   if (a.leg < a.points.length - 1) return false;
-  const weapon = STATS[u.kind].weapon!, d = dist(u, a.center);
+  const weapon = groundGun(u.kind)!, d = dist(u, a.center);
   if (a.groundTree) {
     const tile = tileOf(a.center, w.mapSize);
     if ((d <= weapon.range || u.nav[tile] !== T.FOREST) && w.ground[u.team][tile] !== T.FOREST) {
@@ -436,7 +441,8 @@ function groundAttackStep(w: World, u: Unit): boolean {
   if (u.target) disengage(u);
   if (u.siege) { u.siege = 0; u.spot = null; }
   if (d < weapon.minRange) { if (!u.rooted) backOff(w, u, a.center); return true; }
-  const wantRange = canSeePoint(w, u, a.center) ? weapon.range : Math.min(weapon.range, unitSight(w, u.kind) - 0.5);
+  // Lippulaiva avaa tulen täydeltä kantamalta pimeäänkin: muuten se purjehtisi ensin tornien eteen.
+  const wantRange = STATS[u.kind].shore || canSeePoint(w, u, a.center) ? weapon.range : Math.min(weapon.range, unitSight(w, u.kind) - 0.5);
   if (d <= wantRange || (a.onsite && d <= weapon.range)) {
     a.onsite = true;
     if (u.goal) halt(u);
@@ -445,6 +451,84 @@ function groundAttackStep(w: World, u: Unit): boolean {
   }
   if (u.rooted) return true;
   return false;
+}
+
+// ---- Lippulaivan maatykki ----
+// Toinen ase (Stats.shore) yltää 16 ruutua maalla oleviin ja rakennuksiin. Se ei koskaan liikuta laivaa: laiva ei lähde maakohteen
+// perään eikä väistä sitä, ja matkalla se ampuu ohi ajaessaan. Vain hyökkäyskäsky pysäyttää laivan ampumaan. Laukausten väli on
+// yhteinen tykkien kanssa, joten laiva ampuu kerrallaan vain jompaakumpaa.
+
+/** Näkeekö yksikön puoli kohteen juuri nyt: omassa tai yhteydessä olevan liittolaisen valossa, kuten pelaajan näkymässä. */
+export function sideSees(w: World, u: Unit, t: Unit | Building): boolean {
+  const gap = (from: Vec): number => (isBuilding(t) ? rectDist(from, t) : dist(from, t));
+  if (gap(u) <= unitSight(w, u.kind)) return true;
+  const b = w.players[u.master].belief;
+  if (b) return b.lights.some((l) => gap(l) <= l.r);
+  return w.units.some((f) => f.team === u.team && !f.dead && gap(f) <= unitSight(w, f.kind))
+    || w.buildings.some((o) => o.team === u.team && o.done && BUILDINGS[o.kind].light > 0 && gap(centreOf(o)) <= buildingLight(w, o.kind));
+}
+
+/** Voiko maatykki ampua kohdetta tästä: vihollinen, kantamalla ja näkyvissä. */
+function shoreReaches(w: World, u: Unit, gun: Weapon, t: Unit | Building): boolean {
+  if (isBuilding(t)) return t.team !== u.team && t.hp > 0 && rectDist(u, t) <= gun.range && sideSees(w, u, t);
+  return dist(u, t) <= gun.range && hostile(u.team, t) && !spared(u.team, t) && noticeable(w, t) && canAim(gun, t) && sideSees(w, u, t);
+}
+const shoreTargetOf = (w: World, id: number): Unit | Building | undefined => (id === 0 ? undefined : w.byId.get(id) ?? w.buildings.find((b) => b.id === id && b.hp > 0));
+
+/** Käskyssä nimetty maakohde: laiva pysähtyy heti, kun tykki yltää siihen, ja ampuu tulitilasta riippumatta. */
+function namedShoreStep(w: World, u: Unit, gun: Weapon): boolean {
+  const a = u.active;
+  if (!a || a.targetId === 0 || (a.kind !== 'attack' && a.areaRadius === undefined)) return false;
+  const t = shoreTargetOf(w, a.targetId);
+  if (!t) {
+    // Kaukaa tuhottu kohde: laiva jää ampumapaikalleen eikä aja rantaan.
+    if (u.shoreTarget === a.targetId) { u.shoreTarget = 0; a.points = [vec(u)]; a.leg = 0; a.onsite = true; }
+    return false;
+  }
+  if (!shoreReaches(w, u, gun, t)) return false;
+  if (u.target) disengage(u);
+  if (u.goal) halt(u);
+  a.onsite = true;
+  u.shoreTarget = t.id;
+  strike(w, u, t, gun);
+  return true;
+}
+
+/** Vapaa maatulitus tulitilan mukaan. Palauttaa true, kun laiva pysähtyy ampumaan hyökkäysalueella olevaa kohdetta. */
+function shoreStep(w: World, u: Unit, gun: Weapon): boolean {
+  const mode = engageMode(u), a = u.active;
+  const attacking = a !== null && a.leg === a.points.length - 1 && (a.kind === 'attack' || a.areaRadius !== undefined);
+  const inside = (t: Unit | Building): boolean => attacking && (isBuilding(t) ? rectDist(a.center, t) : dist(a.center, t)) <= (a.areaRadius ?? ATTACK_AREA_RADIUS);
+  const allowed = (t: Unit | Building): boolean => inside(t) || mode === 'any'
+    || (mode === 'retaliate' && (t.id === u.shoreTarget || (t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS)));
+  let target = shoreTargetOf(w, u.shoreTarget);
+  if (target && !(allowed(target) && shoreReaches(w, u, gun, target))) target = undefined;
+  if ((mode !== 'none' || attacking) && (w.tick + u.id) % THINK_EVERY === 0) target = chooseShoreTarget(w, u, gun, allowed, inside, target);
+  u.shoreTarget = target?.id ?? 0;
+  if (!target) return false;
+  strike(w, u, target, gun);
+  if (!inside(target)) return false;
+  if (u.goal) halt(u);
+  a!.onsite = true;
+  return true;
+}
+
+/** Lähin sallittu kohde: ensin hyökkäysalueella olevat, sitten aseistetut joukot ja tornit, aseettomat ja muut rakennukset. Muuria ammutaan vain käskystä. */
+function chooseShoreTarget(
+  w: World, u: Unit, gun: Weapon, allowed: (t: Unit | Building) => boolean, inside: (t: Unit | Building) => boolean, current: Unit | Building | undefined,
+): Unit | Building | undefined {
+  const found: { t: Unit | Building; score: number }[] = [];
+  const add = (t: Unit | Building, d: number, rank: number): void => {
+    if (d <= gun.range && allowed(t)) found.push({ t, score: d + rank * 100 - (inside(t) ? 1000 : 0) - (t === current ? 3 : 0) });
+  };
+  for (const t of hostilesOf(w, u.team)) {
+    if (Math.abs(t.x - u.x) <= gun.range && Math.abs(t.y - u.y) <= gun.range) add(t, dist(u, t), looksArmed(t) ? 0 : 1);
+  }
+  for (const b of hostileBuildingsOf(w, u.team)) {
+    if (!isWall(b)) add(b, rectDist(u, b), b.done && TOWERS[b.kind] ? 0 : 2);
+  }
+  found.sort((x, y) => x.score - y.score || x.t.id - y.t.id);
+  return found.find((f) => shoreReaches(w, u, gun, f.t))?.t; // näkyvyys on kallein tarkistus, joten se tehdään vasta järjestyksessä
 }
 
 // ---- Rakennusten kimppuun ----

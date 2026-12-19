@@ -217,6 +217,7 @@ class Room {
       case 'chat':
         if (m.text) for (const h of this.humans) tell(h.conn, { t: 'chat', seat: this.seats.indexOf(p), name: p.name, text: m.text });
         return;
+      case 'teamPing': case 'teamDraw': if (live && seat >= 0) this.runner!.mark(seat, m); return;
       case 'pause': if (live && seat >= 0) this.runner!.pause(seat); return;
       case 'resume': if (live && seat >= 0) this.runner!.resume(seat); return;
       case 'resign': if (live && seat >= 0) this.runner!.giveUp(seat, 'resign'); return;

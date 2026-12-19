@@ -23,6 +23,11 @@ describe('joukon arvot paneelissa', () => {
     expect(unitStats('commander', 'brute', null).damage).toEqual([18, 24]);
   });
 
+  it('lippulaivalla näkyvät tykit ja maatykki erikseen, muilla vain yksi ase', () => {
+    expect(unitStats('flagship', 'noble', null)).toMatchObject({ range: 'long', shore: { range: 16, perSecond: 4, seaRange: 6 } });
+    expect(unitStats('battleship', 'noble', null).shore).toBeUndefined();
+  });
+
   it('näkökenttä pyöristetään kokonaisiksi ruuduiksi', () => {
     expect(unitStats('submarine', 'noble', null).sight).toBe(13);
   });

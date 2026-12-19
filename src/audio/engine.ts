@@ -47,6 +47,7 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   harbourBell: { cooldown: 600, priority: 'high' },
   shipGun: { cooldown: 100, priority: 'normal' },
   broadside: { cooldown: 160, priority: 'normal' },
+  rapidGun: { cooldown: 200, priority: 'normal' }, // laukaus on 250 ms välein: yksi ääni laukausta kohti, eivätkä kaksi laivaa kasaudu
   flak: { cooldown: 90, priority: 'normal' },
   waterSplash: { cooldown: 140, priority: 'low' },
   fireShipBlast: { cooldown: 200, priority: 'high' },
@@ -78,6 +79,7 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   noticeGood: { cooldown: 260, priority: 'high' },
   noticeBad: { cooldown: 300, priority: 'high' },
   chatMsg: { cooldown: 220, priority: 'high' },
+  teamPing: { cooldown: 250, priority: 'high' },
   victory: { cooldown: 500, priority: 'high' },
   defeat: { cooldown: 500, priority: 'high' },
   // Vuodenajat, päivä–yö ja varoitukset

@@ -2,7 +2,7 @@
 import { getLang } from '../i18n';
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { canAimTower, canRally, FLAGSHIP, isShip } from '../sim/data';
-import { TOWERS } from '../sim/units';
+import { STATS, TOWERS } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type OwnView, type RallyPoint, type RevealView, type Vec } from '../sim/types';
 import { unitArt, type Art } from './art';
 import { spans } from './features';
@@ -101,6 +101,7 @@ export class OrderLayer {
   private mapSize = MAP_SIZE;
   private auraRing = new Graphics();  // valitun lippulaivan vahvistusalue
   private auraKey = '';
+  private reachRing = new Graphics(); // maatykin kantama, kun valitulla lippulaivalla tähdätään hyökkäystä tai maapistettä
   private auraMarks: Stamps;          // vahvistusta saavien laivojen merkit
 
   constructor(private art: Art) {
@@ -112,7 +113,7 @@ export class OrderLayer {
     this.above.addChild(this.routes.top, this.lies, this.rallyLine, this.live, this.aimLayer, this.rallyCloth, this.rallyPole);
     this.aim = new Stamps(art, this.aimLayer);
     this.lieStamps = new Stamps(art, lieImages);
-    this.areaLayer.addChild(this.auraRing);
+    this.areaLayer.addChild(this.auraRing, this.reachRing);
     const marks = new Container();
     this.above.addChild(marks);
     this.auraMarks = new Stamps(art, marks);
@@ -137,11 +138,17 @@ export class OrderLayer {
       this.auraRing.clear();
       dashedCircle(this.auraRing, { x: 0, y: 0 }, FLAGSHIP.aura, CREAM, Math.max(2.4, 3 * px), 0.3, 0, 0.55);
       dashedCircle(this.auraRing, { x: 0, y: 0 }, FLAGSHIP.aura, GOLD, Math.max(1.6, 1.8 * px), 0.75, 0, 0.55);
+      const reach = STATS.flagship.shore!.range;
+      this.reachRing.clear();
+      dashedCircle(this.reachRing, { x: 0, y: 0 }, reach, CREAM, Math.max(4, 3.8 * px), 0.5);
+      dashedCircle(this.reachRing, { x: 0, y: 0 }, reach, RED, Math.max(2.4, 2 * px), 0.85);
     }
     this.auraRing.visible = flags.length > 0;
+    this.reachRing.visible = flags.length > 0 && o.aim === 'attack';
     if (flags.length) {
       const c = at(flags[0]!);
       this.auraRing.position.set(c.x * U, c.y * U);
+      this.reachRing.position.set(c.x * U, c.y * U);
       this.auraRing.rotation = now / 9000;
       const boosted = auraTargets(view.own, flags);
       for (const s of view.own) {
@@ -516,7 +523,7 @@ export class OrderLayer {
       return;
     }
 
-    const ownColor = view.ffa && view.playerColor !== undefined
+    const ownColor = view.playerColor !== undefined
       ? PLAYER_COLORS[view.playerColor % PLAYER_COLORS.length]
       : DEFAULT_OWN_COLOR;
     const mapSize = view.mapSize ?? this.mapSize;

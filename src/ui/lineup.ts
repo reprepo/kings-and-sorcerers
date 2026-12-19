@@ -1,6 +1,6 @@
 // Yksinpelin kokoonpano Pelaa-valikossa: pelimuoto, liittolaiset ja vastustajat (botit) sekä sijoittelu.
 import { MAP_KIND_TEXTS, tr } from '../i18n';
-import { PLAYER_COLOR_HEX, type Faction, type TeamSpawnMode } from '../sim/types';
+import { PLAYER_COLOR_HEX, sideColors, type Faction, type TeamSpawnMode } from '../sim/types';
 import { button, h, setAttr } from './dom';
 import { FACTION_NAMES } from './names';
 import { TEAM_SPAWN_NAMES } from './online';
@@ -98,8 +98,11 @@ export class LineupEditor {
   private side(title: string | null, list: List, addLabel: string): HTMLElement {
     const s = this.s, bots = s[list], ffa = list === 'rivals';
     const rows: HTMLElement[] = [];
-    if (list !== 'enemies') rows.push(this.me(ffa));
-    bots.forEach((b, i) => rows.push(this.bot(list, i, b, ffa ? (PLAYER_COLOR_HEX[i + 1] ?? null) : null)));
+    // Samat tunnusvärit kuin ottelussa. Kahden pelaajan joukkueottelussa värejä ei näytetä.
+    const sides = sideColors([0, ...s.allies.map(() => 0), ...s.enemies.map(() => 1)]), colored = ffa || sides.length > 2;
+    const first = list === 'enemies' ? 1 + s.allies.length : 1;
+    if (list !== 'enemies') rows.push(this.me(colored));
+    bots.forEach((b, i) => rows.push(this.bot(list, i, b, colored ? (PLAYER_COLOR_HEX[ffa ? i + 1 : sides[first + i]!] ?? null) : null)));
     const add = button(`+ ${addLabel}`, () => this.add(list), { cls: 'lisaa-botti' });
     add.dataset.k = `lisaa:${list}`;
     add.disabled = !canAddBot(s);

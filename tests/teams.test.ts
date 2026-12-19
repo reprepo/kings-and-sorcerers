@@ -125,8 +125,8 @@ describe('liittolaisten jatkuva näkyvyys, karttojen yhdistyminen ja lahjoitukse
     expect(dist(p0.king, p1.king)).toBeGreaterThan(25);
     const v0Start = buildView(w, p0.belief!);
     const v1Start = buildView(w, p1.belief!);
-    expect(v0Start.ally).toEqual({ id: 1, faction: 'noble', kingAlive: true, linked: true });
-    expect(v1Start.ally).toEqual({ id: 0, faction: 'brute', kingAlive: true, linked: true });
+    expect(v0Start.ally).toEqual({ id: 1, faction: 'noble', kingAlive: true, linked: true, color: 2 });
+    expect(v1Start.ally).toEqual({ id: 0, faction: 'brute', kingAlive: true, linked: true, color: 0 });
     expect(v0Start.allyUnits.some((u) => u.id === p1.king.id)).toBe(true);
     expect(v1Start.allyUnits.some((u) => u.id === p0.king.id)).toBe(true);
     // P0 näkee myös P1:n aloituspaikan maaston omassa kartassaan ja liveTerrainissa.
@@ -327,8 +327,8 @@ describe('joukkojen käskeminen liittolaisen alueella', () => {
   });
 });
 
-describe('kuninkaan kuolema, periminen ja katsojatila', () => {
-  it('kaatuneen joukot, rakennukset, resurssit ja kaukaiset haamut siirtyvät liittolaiselle; ruokaraja voi ylittyä', () => {
+describe('lähteneen omaisuus ja katsojatila', () => {
+  it('lähteneen joukot, rakennukset, resurssit ja kaukaiset haamut siirtyvät liittolaiselle; ruokaraja voi ylittyä', () => {
     const s = createScenario(teamsSetup('perinto-1'));
     const w = s.world;
     const p0 = w.players[0], p1 = w.players[1];
@@ -352,8 +352,8 @@ describe('kuninkaan kuolema, periminen ja katsojatila', () => {
     const extras = Array.from({ length: 5 }, (_, i) => addUnit(w, 0, 'swordsman', { x: p0.base.x - 2 + i * 0.6, y: p0.base.y - 2 }));
     stepScenario(s);
 
-    // P0:n kuningas kaatuu!
-    p0.king.hp = 0; p0.king.dead = true;
+    // P0 luovuttaa: kuningas kuolee, ja kaikki siirtyy (pelkkä kuninkaan kuolema ei siirrä mitään, ks. kingless.test.ts).
+    p0.left = true; p0.king.hp = 0; p0.king.dead = true;
     stepScenario(s);
 
     expect(p0.heir).toBe(1);
@@ -407,7 +407,7 @@ describe('kuninkaan kuolema, periminen ja katsojatila', () => {
 });
 
 describe('tekoäly 2 vs. 2 ja protokolla', () => {
-  it('neljä tekoälyä pelaa 2 vs. 2 -ottelua ja kestää yhden kuninkaan kuoleman', () => {
+  it('neljä tekoälyä pelaa 2 vs. 2 -ottelua ja kestää yhden luovutuksen', () => {
     const m = createMatch(teamsSetup('ai-tiimi-1'));
     const seats = ([0, 1, 2, 3] as PlayerId[]).map((id) => m.seat(id));
     const ais = seats.map((_, i) => createAi({ seed: `ai-tiimi-1/${i}`, level: 'easy' }));

@@ -16,7 +16,9 @@ interface Player {
   gold: number; wood: number;
   upgrades: Record<UpgradeKind, number>; multipliers: Multipliers; power: PowerTable;
   base: Vec;                    // aloituspaikka
-  king: Unit;
+  king: Unit;                   // sama yksikkö myös kuoltuaan
+  left: boolean;                // luovutti tai katosi lopullisesti
+  heir: PlayerId | null;        // liittolainen, jolle lähteneen omaisuus siirtyi
   ours: Set<number>;            // ruudut, joiden viimeisin rakennus on tai oli oma
   belief: Belief | null;        // scriptillä ei ole käsitystä: se tietää maaston aina
   ids: { next: number };        // seuraavan yksikön tai rakennuksen id
@@ -41,7 +43,8 @@ interface MatchHandle { step(): void; seat(id: PlayerId): Game; readonly tick: n
 - `createGame(seed, faction)` säilyy: se on harjoitusottelu, jossa pelaaja 0 on paikalla ja pelaaja 1 on script. Sen kulku on askel askeleelta sama kuin ennen muutosta.
 - `seat(id).step()` on sallittu vain, jos ottelussa on yksi paikka. Muuten ottelua askelletaan `MatchHandle.step()`:llä.
 - `createMatch` on tiedostossa `game.ts`. Se hyväksyy kaksi puolta, joilla on yhteensä 2–6 pelaajaa (myös epätasaiset, kuten 1 vs. 2 tai 2 vs. 4), tai FFA:n (2–6 pelaajaa, jokainen omalla puolellaan). 1 vs. 1 ja 2 vs. 2 käyttävät omia aloituspaikkojaan. Muissa kahden puolen asetelmissa kartta tehdään kuten FFA:lle, ja paikat jaetaan puolille niin, että omat ovat lähekkäin (`teamSpawn: 'sides'`) tai satunnaisesti (`'random'`). 5–6 pelaajaa vaatii vähintään suuren kartan.
-- Puolella voi olla useampi liittolainen: valot, kartat ja maasto yhdistyvät jokaisen elävän liittolaisen kanssa. Näkymän `ally` ja lahjoitukset koskevat ensimmäistä elävää liittolaista.
+- Puolella voi olla useampi liittolainen: valot, kartat ja maasto yhdistyvät jokaisen pelissä olevan liittolaisen kanssa. Näkymän `ally` ja lahjoitukset koskevat ensimmäistä pelissä olevaa liittolaista.
+- Pelaaja on pelissä (`isPlaying`), kun hän ei ole lähtenyt ja hänen puolellaan elää ainakin yksi kuningas. Oma kuningas voi siis olla kuollut: näkymässä ei silloin ole omaa `commander`-joukkoa, ja `AllyInfo.kingAlive` voi olla `false`, vaikka `linked` on `true`.
 - `TrailView.team` ja `RevealView`n `team` ovat katsojan kannalta: 0 = oma puoli, 1 = vastapuoli.
 - Puoli häviää, kun sen kaikki kuninkaat ovat kaatuneet. Jos viimeiset kuninkaat kaatuvat samalla askeleella, kumpikin puoli saa tuloksen `won` (`resultFor`).
 - `forgedStart: true` väärentää jokaisen paikan palaavan scoutin piirroksen. Muuten piirros on tosi. `createGame` käyttää väärennystä.

@@ -47,7 +47,7 @@ Eteneminen ottelussa:
 | Rikas pieni saari | 1 iso | Ei lainkaan | 6–8 |
 | Keskussaari | 1 iso | Metsiä | 13–18 |
 
-* Tavallisessa kaivoksessa on 5 000 ja isossa 20 000 kultaa, kuten nyt.
+* Aloitussaaren kaivoksissa on 8 500, muissa tavallisissa 5 000 ja isossa 20 000 kultaa.
 * Pienistä saarista satunnaisesti noin **neljäsosa** on rikkaita. Niille mahtuu päärakennus mutta ei kunnon puolustusta.
 * Hyvin suurella ja massiivisella kartalla keskellä on **kaksi** keskussaarta.
 * Muita kuin aloitussaaria on noin 5–8 suurella, 7–11 hyvin suurella ja 14–22 massiivisella kartalla, mutta aina vähintään yksi pelaajaa kohti. *(ehdotus)*
@@ -112,7 +112,7 @@ Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
 | Fighter ship (Hävittäjälaiva) | 140 / 110 | 3 | 24 s | 320 | 1 | 3,4 | 5 | 14–18 / 1,4 s |
 | Anti-air ship (Ilmatorjuntalaiva) | 170 / 120 | 3 | 28 s | 420 | 1 | 2,6 | 7 | 16–22 / 1,5 s |
 | Battleship (Taistelulaiva) | 420 / 320 | 7 | 60 s | 1 100 | 4 | 1,5 | 7 | 50–65 / 3,5 s, alue 1,25 (ennen 1,2) |
-| Flagship (Lippulaiva) | 600 / 450 | 8 | 80 s | 1 400 | 5 | 1,8 | 6 | 30–40 / 2,5 s |
+| Flagship (Lippulaiva) | 600 / 450 | 8 | 80 s | 1 400 | 5 | 1,8 | laivoihin 6, maalle 16 | laivoihin 30–40 / 2,5 s, maalle 6–9 / 0,25 s |
 | Fire ship (Tulilaiva), vain Brute | 60 / 80 | 1 | 14 s | 120 | 0 | 3,6 | – | 130 kerran, alue 2 |
 | Submarine (Sukellusvene), vain Noble | 180 / 120 | 2 | 35 s | 120 | 0 | 2,2 | – | – |
 
@@ -124,8 +124,14 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 * **Fighter ship** on nopea ja halpa. Se jahtaa kuljetuslaivoja ja veneitä (vahinko kuljetuslaivaan × 1,75).
 * **Kuljetuslaiva ja air transport ovat hauraita** ja kuolevat helposti: kuljetus tarvitsee saattajan, ja sen menettäminen vie kyydissä olevat mukanaan.
 * **Anti-air ship** tekee ison vahingon lentäviin (× 2,6) ja normaalin vahingon fighter shipeihin, tulilaivoihin ja soutuveneisiin. Isoihin laivoihin vahinko on heikko (× 0,4).
-* **Battleship** voittaa muut laivat yksi vastaan yksi ja on ainoa laiva, joka ampuu maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa. **Ammu kohtaan (G)** tulittaa valittua rantakohtaa; ammukset eivät kaada puita.
+* **Battleship** voittaa muut laivat yksi vastaan yksi ja ampuu myös maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa. **Ammu kohtaan (G)** tulittaa valittua rantakohtaa; ammukset eivät kaada puita.
 * **Flagship** on kelluva komentaja. Sillä on oma käskytyskehä (8 ruutua, sama kuin minikomentajalla) ilman kyydissä olevaa komentajaa. Enintään 6 ruudun päässä olevat omat laivat tekevät 10 % enemmän vahinkoa. Niitä saa olla yksi pelaajaa kohti.
+  * **Pikatykki maalle** yltää 16 ruutua eli useimpien isojen saarten keskelle. Se ampuu neljä 6–9 vahingon laukausta sekunnissa (noin 30 vahinkoa sekunnissa), rakennuksiin × 1,3. Luoti osuu vain kohteeseensa.
+  * Se ampuu itse maajoukkoja ja rakennuksia, jotka oma tai liittolaisen valo näyttää: ensin aseistetut joukot ja tornit, sitten aseettomat, viimeiseksi muut rakennukset. Muureja se ampuu vain käskystä. Lippulaiva on uutena **Hyökkää vapaasti** -tilassa, ja tulitila rajoittaa myös pikatykkiä.
+  * Maakohde ei liikuta laivaa: se ei lähde kohteen perään, ja matkalla se ampuu ohi ajaessaan. Hyökkäyskäsky pysäyttää sen 16 ruudun päähän kohteesta, jos kohde näkyy; muuten laiva ajaa lähemmäs.
+  * Laivat menevät edelle: kun lippulaiva taistelee laivaa vastaan (kantama 6), pikatykki vaikenee. Vain nimetty maakohde tai maapiste ohittaa laivat.
+  * **Ammu kohtaan (G)** tulittaa maapistettä 16 ruudun päästä myös pimeään. Silloin jokainen laukaus osuu kaikkiin 0,75 ruudun säteellä, myös omiin.
+  * Vihollinen näkee pimeästä ammutusta tulesta vain osumat.
 * **Fire ship** räjähtää vihollislaivojen keskellä ja tuhoutuu itse. Räjähdys satuttaa myös omia. Jos se upotetaan ennen perille pääsyä, se ei räjähdä. *(viimeinen kohta on ehdotus)*
 * **Submarine** ei hyökkää, vaan piirtää karttaa kuten scout ja näkee kaksi kertaa niin suuren alueen.
   * Vihollinen voi nähdä sen ja osua siihen vain, kun se on enintään **2 ruudun** päässä rannasta.

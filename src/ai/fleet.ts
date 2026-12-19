@@ -296,6 +296,14 @@ function stepConvoys(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], por
 
 // ---- Rannan tyhjennys (vaikea) ----
 
+/** Kuinka kaukaa laiva tulittaa rantaa. Lippulaivan maatykki yltää 16 ruutua, mutta sen oma näkö on 10: se ampuu tornien ja katapulttien ulottumattomista. */
+const shellReach = (k: UnitKind): number => (k === 'flagship' ? 9.5 : 6.2);
+/** Rantaa tulittavat laivat: taistelulaivat, tai lippulaiva yksin, jos taistelulaivoja ei ole. */
+const shellers = (us: readonly OwnView[]): OwnView[] => {
+  const bigs = us.filter((u) => u.kind === 'battleship');
+  return bigs.length > 0 ? bigs : us.filter((u) => u.kind === 'flagship');
+};
+
 interface ShoreTarget { at: Vec; id: number; rank: number }
 
 /** Purkupaikkaa uhkaavat: laivoihin ampuvat tornit 11 ruudun sisällä ja äskettäin nähdyt maajoukot 9 ruudun sisällä. */
@@ -354,11 +362,11 @@ export function shoreGate(m: Mind, nav: Naval, isle: number, drop: Vec, fresh: b
   if (c && c.isle === isle) return c.done >= 0 ? 'go' : 'wait';
   if (!fresh) return 'go';
   const fleet = warships(m).filter((u) => u.live && u.hp > u.maxHp * 0.6 && dutyOf(f, u) === 'guard');
-  const bigs = fleet.filter((u) => u.kind === 'battleship');
+  const bigs = shellers(fleet);
   if (bigs.length === 0) return 'go';
   if (c) { sendHome(m, f, c.ships.map((id) => m.v.own.find((u) => u.id === id)).filter((u): u is OwnView => u !== undefined), anchorage(m)); f.clearing = null; }
   const flag = fleet.find((u) => u.kind === 'flagship');
-  const group = flag ? [...bigs, flag] : bigs;
+  const group = flag && !bigs.includes(flag) ? [...bigs, flag] : bigs;
   const far = Math.max(...bigs.map((u) => gap(u, drop)));
   const needed = shoreTargets(m, drop).length > 0;
   f.clearing = { isle, drop: { x: drop.x, y: drop.y }, ships: group.map((u) => u.id), at: m.tick, due: m.tick + Math.round((far / 1.5 * 1.4 + 100) * SECOND), done: needed ? -1 : m.tick, looked: false };
@@ -372,7 +380,7 @@ function stepClearing(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], po
   if (!c) return;
   const own = new Map(all.map((u) => [u.id, u]));
   c.ships = c.ships.filter((id) => own.has(id) && f.duty.get(id) === 'clear');
-  const group = c.ships.map((id) => own.get(id)!), bigs = group.filter((u) => u.kind === 'battleship');
+  const group = c.ships.map((id) => own.get(id)!), bigs = shellers(group);
   const end = (): void => { sendHome(m, f, group, port); f.clearing = null; };
   if (bigs.length === 0) { if (c.done < 0) c.done = m.tick; end(); return; }
   if (bigs.some((u) => u.live && gap(u, c.drop) < 11)) c.looked = true;
@@ -386,10 +394,10 @@ function stepClearing(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], po
   const list = targets.length > 0 ? targets : coastTargets(m, c.isle, c.drop);
   if (c.done >= 0 && !landing && ((m.tick - c.done > 90 * SECOND && list.length === 0) || m.tick - c.done > 5 * MINUTE)) { end(); return; }
   const flag = group.find((u) => u.kind === 'flagship');
-  if (flag) tell(m, f, [flag], `follow${bigs[0].id}`, 40, (us) => follow(m, us, bigs[0].id));
+  if (flag && !bigs.includes(flag)) tell(m, f, [flag], `follow${bigs[0].id}`, 40, (us) => follow(m, us, bigs[0].id));
   for (const u of bigs) {
     const t = least(list, (o) => o.rank * 4 + gap(o.at, u) * 0.2 + gap(o.at, c.drop) * 0.4);
-    const spot = t ? fireSpot(m, t.at, 6.2, t.id) : null;
+    const spot = t ? fireSpot(m, t.at, shellReach(u.kind), t.id) : null;
     if (!t || !spot) {
       // Ei mitään ammuttavaa: odotetaan purkupaikan edustalla ja ammutaan, mitä rantaan tulee.
       const wait = fireSpot(m, c.drop, 6) ?? c.drop;

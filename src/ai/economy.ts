@@ -35,7 +35,7 @@ export function runEconomy(m: Mind, e: Economy): void {
 
 // ---- Päärakennus ----
 
-/** Ei valmista päärakennusta: kuningas rakentaa sen, ja kaikki auttavat. */
+/** Ei valmista päärakennusta: kuningas rakentaa sen, ja kaikki auttavat. Kuninkaan kuoltua sen aloittaa työläinen. */
 function foundHome(m: Mind, e: Economy): void {
   const site = m.v.buildings.find((b) => isMain(b.kind)), king = m.king;
   m.reserve = BUILDINGS.main.cost;
@@ -45,11 +45,12 @@ function foundHome(m: Mind, e: Economy): void {
     return;
   }
   const { gold, wood } = m.v.resources;
-  if (!king || gold < BUILDINGS.main.cost.gold || wood < BUILDINGS.main.cost.wood || m.tick - e.helpedAt < 6 * SECOND) return;
-  if (king.job === 'build' || king.queue.some((q) => q.kind === 'build') || foesNear(m, king, 10, 3 * SECOND).length > 0) return;
+  const lead = king ?? m.workers.find((u) => u.live && !u.aboard);
+  if (!lead || gold < BUILDINGS.main.cost.gold || wood < BUILDINGS.main.cost.wood || m.tick - e.helpedAt < 6 * SECOND) return;
+  if (lead.job === 'build' || lead.queue.some((q) => q.kind === 'build') || foesNear(m, lead, 10, 3 * SECOND).length > 0) return;
   e.helpedAt = m.tick;
-  const at = mainSpot(m, king);
-  if (at) m.game.command({ unitIds: [king.id, ...m.workers.filter((u) => u.live).map((u) => u.id)], kind: 'build', building: 'main', points: [at], strength: 2 });
+  const at = mainSpot(m, lead);
+  if (at) m.game.command({ unitIds: [lead.id, ...m.workers.filter((u) => u.live && u !== lead).map((u) => u.id)], kind: 'build', building: 'main', points: [at], strength: 2 });
 }
 
 /** Lähelle kaivosta, jotta kuormat kulkevat lyhyen matkan, ja mieluiten metsän puolelle. Ilman kaivosta kelpaa avoin paikka. */

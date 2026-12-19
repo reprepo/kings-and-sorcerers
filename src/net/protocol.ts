@@ -7,7 +7,7 @@ import {
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 4; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot
+export const PROTOCOL_VERSION = 5; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley')
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -15,6 +15,7 @@ export const LIMITS = {
   perSecond: 60,
   name: 20, seed: 40, chat: 200,
   units: 400, points: 200, steps: 64, edits: 2000,
+  pingText: 60, strokePoints: 64, // pingin teksti ja yhden piirrosviestin pisteet
 } as const;
 /** Sulkemisen syyt, joiden jälkeen selain ei yritä uudestaan. */
 export const CLOSE = { replaced: 4001, flood: 4002 } as const;
@@ -129,7 +130,14 @@ export type LobbyMessage =
   | { t: 'spectator'; spectator: SpectatorSettings }
   | { t: 'seed'; seed: string };                   // tyhjä = arvotaan
 
-export type ClientMessage = LobbyMessage | GameMessage
+/** Pingi tai piirros omalle puolelle. Ei kuulu simulaatioon: palvelin välittää sen kuten chatin, mutta vain samalle puolelle. */
+export type MarkMessage =
+  | { t: 'teamPing'; at: Vec; text?: string }
+  | { t: 'teamDraw'; points: Vec[] };
+/** Sama perillä: seat = lähettäjän paikka ottelussa, color = hänen tunnusvärinsä ottelussa (PLAYER_COLORS). */
+export type TeamMark = MarkMessage & { seat: number; name: string; color: number };
+
+export type ClientMessage = LobbyMessage | GameMessage | MarkMessage
   | { t: 'pause' } | { t: 'resume' } | { t: 'resign' }
   | { t: 'spectate'; mode: SpectatorMode; target?: number }
   | { t: 'chat'; text: string }
@@ -145,6 +153,7 @@ export type ServerMessage =
   | { t: 'start'; match: number; seat: number; speed: number; players?: StartPlayer[]; spectator?: SpectatorSettings }
   | { t: 'status'; status: MatchStatus }
   | { t: 'chat'; seat: number; name: string; text: string }
+  | TeamMark
   | { t: 'letter'; unitId: number; letter: LetterView | null }
   | { t: 'forged'; unitId: number; what: 'sketch' | 'letter'; result: ForgeResult }
   | { t: 'eliminated'; reason: EndReason; by: number | null; allowed: SpectatorSettings }
@@ -171,6 +180,9 @@ const id = int(0, 2 ** 40);
 const coordinate: Read<number> = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 10 * MAX_MAP_SIZE ? v : bad());
 const inside: Read<number> = (v) => (typeof v === 'number' && v >= 0 && v < MAX_MAP_SIZE ? v : bad());
 const point: Read<Vec> = (v) => { const o = record(v); return { x: coordinate(o.x), y: coordinate(o.y) }; };
+/** Pingin ja piirroksen piste on aina suurimmankin kartan sisällä. Palvelin tarkistaa vielä ottelun oman kartan koon. */
+const markCoordinate: Read<number> = (v) => (typeof v === 'number' && v >= 0 && v <= MAX_MAP_SIZE ? v : bad());
+const markPoint: Read<Vec> = (v) => { const o = record(v); return { x: markCoordinate(o.x), y: markCoordinate(o.y) }; };
 
 const named = <V extends string>(table: Record<V, unknown>): Read<V> => (v) => (typeof v === 'string' && Object.hasOwn(table, v) ? v as V : bad());
 const UNITS: Record<UnitKind, true> = {
@@ -269,6 +281,15 @@ export const cleanName = (s: string): string => cleanText(s, LIMITS.name) || 'Pe
 export const cleanCode = (s: string): string => s.toUpperCase().replace(/[^A-Z]/g, '');
 const name: Read<string> = (v) => cleanName(text(4 * LIMITS.name)(v));
 
+function readMark(o: Raw): MarkMessage {
+  if (o.t === 'teamDraw') {
+    const points = list(markPoint, LIMITS.strokePoints)(o.points);
+    return points.length >= 2 ? { t: 'teamDraw', points } : bad();
+  }
+  const words = o.text === undefined ? '' : cleanText(text(4 * LIMITS.pingText)(o.text), LIMITS.pingText);
+  return { t: 'teamPing', at: markPoint(o.at), ...(words ? { text: words } : {}) };
+}
+
 function read(o: Raw): ClientMessage {
   switch (o.t) {
     case 'create': return {
@@ -300,6 +321,7 @@ function read(o: Raw): ClientMessage {
     case 'seed': return { t: 'seed', seed: cleanText(text(4 * LIMITS.seed)(o.seed), LIMITS.seed) };
     case 'leave': case 'begin': case 'pause': case 'resume': case 'resign': case 'pong': return { t: o.t };
     case 'chat': return { t: 'chat', text: cleanText(text(4 * LIMITS.chat)(o.text), LIMITS.chat) };
+    case 'teamPing': case 'teamDraw': return readMark(o);
     case 'cmd': return { t: 'cmd', spec: commandSpec(o.spec) };
     case 'train': return { t: 'train', buildingId: id(o.buildingId), kind: product(o.kind), ...optional<{ count?: number }>(o, { count: trainCount }) };
     case 'cancelTrain': return { t: 'cancelTrain', buildingId: id(o.buildingId), index: int(0, 100)(o.index) };
@@ -330,13 +352,18 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 }
 
 const SERVER_TYPES: Record<ServerMessage['t'], true> = {
-  hello: true, joined: true, room: true, left: true, error: true, start: true, status: true, chat: true, letter: true, forged: true, eliminated: true, over: true, ping: true,
+  hello: true, joined: true, room: true, left: true, error: true, start: true, status: true, chat: true, teamPing: true, teamDraw: true, letter: true, forged: true, eliminated: true, over: true, ping: true,
 };
-/** Oman palvelimen viesti. Sisältöön luotetaan, mutta tuntematon laji ohitetaan. */
+/** Oman palvelimen viesti. Sisältöön luotetaan, mutta tuntematon laji ohitetaan. Merkit tarkistetaan, koska ne ovat toisen pelaajan tekemiä. */
 export function parseServerMessage(raw: string): ServerMessage | null {
   try {
     const o = JSON.parse(raw) as { t?: unknown } | null;
-    return typeof o?.t === 'string' && Object.hasOwn(SERVER_TYPES, o.t) ? o as ServerMessage : null;
+    if (typeof o?.t !== 'string' || !Object.hasOwn(SERVER_TYPES, o.t)) return null;
+    if (o.t === 'teamPing' || o.t === 'teamDraw') {
+      const m = o as Raw;
+      return { ...readMark(m), seat: seat(m.seat), name: name(m.name), color: seat(m.color) };
+    }
+    return o as ServerMessage;
   } catch {
     return null;
   }

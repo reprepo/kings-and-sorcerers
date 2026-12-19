@@ -8,7 +8,7 @@
 // jokaiselle pelaajalle samassa asennossa oleva lähisaari ("satelliitti"), jos sellaiset mahtuvat, ja lopuksi
 // muut saaret satunnaisesti kauemmas. Jokaisen saaren ympärille varataan STRAIT_MIN ruutua vettä (myös vinottain),
 // joten saaret eivät koskaan kosketa toisiaan, eivät edes talven jääreunuksen kautta.
-import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, MINE_SIZE, STRAIT_MIN } from './data';
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, HOME_MINE_GOLD, MINE_SIZE, STRAIT_MIN } from './data';
 import { layered, gradientNoise, type Noise } from './mapgen';
 import { computeRegions, seaSideOf, type SeaSide } from './regions';
 import { Rng } from './rng';
@@ -230,7 +230,8 @@ function makePatch(rng: Rng, nz: Noises, kind: IslandKind, r: number, mineCount:
     }
     if (options.length === 0) return null;
     const m = rng.pick(options);
-    const spec: MineSpec = bigMine ? { x: m.x, y: m.y, size: BIG_MINE_SIZE, gold: BIG_MINE_GOLD, maxWorkers: BIG_MINE_WORKERS, big: true } : { x: m.x, y: m.y };
+    const spec: MineSpec = bigMine ? { x: m.x, y: m.y, size: BIG_MINE_SIZE, gold: BIG_MINE_GOLD, maxWorkers: BIG_MINE_WORKERS, big: true }
+      : { x: m.x, y: m.y, ...(kind === 'start' ? { gold: HOME_MINE_GOLD } : {}) };
     mines.push(spec);
     for (let dy = 0; dy < ms; dy++) for (let dx = 0; dx < ms; dx++) cells[(m.y + dy) * S + m.x + dx] = T.MINE;
     const mc = mineCentre(spec), room = ms / 2 + (kind === 'start' ? MINE_CLEAR : MINE_ROOM);

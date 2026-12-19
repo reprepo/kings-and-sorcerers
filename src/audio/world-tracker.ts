@@ -21,6 +21,7 @@ const HIT_SFX: Record<HitView['kind'], SfxName> = {
   fireball: 'fireball',
   bolt: 'energyBolt',
   gun: 'gun',
+  volley: 'rapidGun',
   rocket: 'rocket',
 };
 
@@ -169,8 +170,8 @@ export class WorldAudioTracker {
       const ship = h.kind === 'cannon' || h.kind === 'fireball' ? shooterShip(view, h.from) : null;
       const air = ship !== null && [...view.enemies, ...view.own].some((u) => AIRCRAFT.has(u.kind) && Math.hypot(u.x - h.to.x, u.y - h.to.y) < 0.6);
       const sfx = hitSound(h, ship, air, wet(h.to));
-      // Laivan tykki kuuluu ampujan kohdalta, osuma vain hiljaa perillä.
-      if (sfx === 'shipGun' || sfx === 'broadside') { this.sink.playWorld(sfx, h.from, cam); continue; }
+      // Lippulaivan pikatykki ja laivan tykki kuuluvat ampujan kohdalta, osuma vain hiljaa perillä.
+      if (sfx === 'shipGun' || sfx === 'broadside' || sfx === 'rapidGun') { this.sink.playWorld(sfx, h.from, cam); continue; }
       this.sink.playWorld(sfx, pos, cam);
     }
   }

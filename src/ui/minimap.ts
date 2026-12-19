@@ -253,7 +253,7 @@ export function isLitAt(x: number, y: number, lights: readonly { x: number; y: n
   return false;
 }
 
-function ffaHex(color: number): string {
+function playerHex(color: number): string {
   const n = PLAYER_COLOR_HEX.length;
   return PLAYER_COLOR_HEX[((color % n) + n) % n]!;
 }
@@ -264,6 +264,14 @@ interface Ping {
   tone: MinimapPingTone;
   born: number;
 }
+
+/** Oman puolen pingit ja piirrokset (team-marks.ts). Värit ovat CSS-värejä. */
+export interface MinimapMarks {
+  readonly version: number;
+  readonly pings: readonly { at: Vec; color: string; born: number }[];
+  readonly strokes: readonly { points: readonly Vec[]; color: string }[];
+}
+const TEAM_PING_CYCLE_MS = 1100;
 
 interface TerrainCache {
   canvas: HTMLCanvasElement;
@@ -310,6 +318,8 @@ export class Minimap {
   private liveSpecKey = '';
   private liveReveal: RevealView | null = null;
 
+  /** Oman puolen merkit, joita tämä vain lukee. */
+  marks: MinimapMarks | null = null;
   private pings: Ping[] = [];
   private hadPings = false;
   private lastRenderKey = '';
@@ -360,6 +370,13 @@ export class Minimap {
   }
 
   get dragging(): boolean { return this._dragging; }
+
+  /** Kartan ruutu ikkunan pisteessä tai null, jos piste ei ole pikkukartan päällä. */
+  tileAt(clientX: number, clientY: number): Vec | null {
+    const r = this.canvas.getBoundingClientRect();
+    if (clientX < r.left || clientX >= r.right || clientY < r.top || clientY >= r.bottom) return null;
+    return minimapTileAt(clientX - r.left, clientY - r.top, r.width, r.height, this.mapSize);
+  }
 
   private tileFromEvent(e: PointerEvent): Vec {
     const rect = this.canvas.getBoundingClientRect();
@@ -432,7 +449,7 @@ export class Minimap {
     if (this.pings.length > 0) {
       this.pings = this.pings.filter((p) => now - p.born < PING_MS);
     }
-    const hasPings = this.pings.length > 0;
+    const hasPings = this.pings.length > 0 || (this.marks?.pings.length ?? 0) > 0;
 
     const season: Season = view.climate?.season ?? 'summer';
     const mudVersion = view.mudMask ? (view.mudVersion ?? 0) : -1;
@@ -447,7 +464,7 @@ export class Minimap {
 
     const renderKey = `${view.tick}|${mapSize}|${view.chartVersion}|${view.liveTerrainVersion}|${season}|${mudVersion}|${specKey}`
       + `|${Math.round(cam.x * 20)},${Math.round(cam.y * 20)},${Math.round(cam.halfW * 20)},${Math.round(cam.halfH * 20)}`
-      + `|${selected.size}:${selH1}:${selH2}|${pxW}x${pxH}`;
+      + `|${selected.size}:${selH1}:${selH2}|${pxW}x${pxH}|${this.marks?.version ?? 0}`;
 
     if (
       !hasPings
@@ -569,7 +586,7 @@ export class Minimap {
       for (const b of chart.buildings.values()) {
         if (liveEnemyBldIds?.has(b.id)) continue;
         const sz = b.size || BUILDINGS[b.kind].size;
-        ctx.fillStyle = view.ffa && b.color != null ? ffaHex(b.color) : ed ? '#4d3a28' : '#8c2f22';
+        ctx.fillStyle = b.color != null ? playerHex(b.color) : ed ? '#4d3a28' : '#8c2f22';
         if (isMainBuilding(b.kind)) {
           roundPath(b.x, b.y, sz, 3);
           ctx.fill();
@@ -588,7 +605,7 @@ export class Minimap {
         const age = view.tick - m.tick;
         const fade = 1 - 0.6 * Math.min(1, Math.max(0, age) / MARK_FADE_TICKS);
         ctx.globalAlpha = fade * 0.72;
-        ctx.fillStyle = view.ffa && m.color != null ? ffaHex(m.color) : ed ? '#4d3a28' : '#8c2f22';
+        ctx.fillStyle = m.color != null ? playerHex(m.color) : ed ? '#4d3a28' : '#8c2f22';
         ctx.beginPath();
         ctx.arc(m.x * sx, m.y * sy, m.kind === 'commander' ? 2.6 : 1.8, 0, Math.PI * 2);
         ctx.fill();
@@ -663,38 +680,38 @@ export class Minimap {
     };
 
     if (rev) {
-      for (const u of rev.units) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, view.ffa && u.color != null ? ffaHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829');
+      for (const u of rev.units) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, u.color != null ? playerHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829');
       for (const b of rev.buildings) {
-        const col = view.ffa && b.color != null ? ffaHex(b.color) : b.team === 0 ? '#2457a8' : '#c9382b';
+        const col = b.color != null ? playerHex(b.color) : b.team === 0 ? '#2457a8' : '#c9382b';
         drawBuilding(b.x, b.y, b.size, col, b.kind);
       }
       for (const u of rev.units) {
         if (!isLeader(u.kind)) continue;
-        const col = view.ffa && u.color != null ? ffaHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829';
+        const col = u.color != null ? playerHex(u.color) : u.team === 0 ? '#2e72d2' : '#d93829';
         drawLeader(u.x * sx, u.y * sy, u.kind, col);
       }
     } else if (!ed) {
-      const ownBldColor = view.ffa && view.playerColor != null ? ffaHex(view.playerColor) : '#2457a8';
-      const ownUnitColor = view.ffa && view.playerColor != null ? ffaHex(view.playerColor) : '#2e72d2';
+      const ownBldColor = view.playerColor != null ? playerHex(view.playerColor) : '#2457a8';
+      const ownUnitColor = view.playerColor != null ? playerHex(view.playerColor) : '#2e72d2';
 
       for (const b of view.buildings) drawBuilding(b.x, b.y, b.size, ownBldColor, b.kind);
-      for (const b of view.allyBuildings) drawBuilding(b.x, b.y, b.size, '#2e9a4c', b.kind);
+      for (const b of view.allyBuildings) drawBuilding(b.x, b.y, b.size, b.color != null ? playerHex(b.color) : '#2e9a4c', b.kind);
       for (const b of view.enemyBuildings) {
-        const col = view.ffa && b.color != null ? ffaHex(b.color) : '#c9382b';
+        const col = b.color != null ? playerHex(b.color) : '#c9382b';
         drawBuilding(b.x, b.y, b.size, col, b.kind);
       }
 
       for (const u of view.own) if (isShip(u.kind) && u.live) drawShip(u.x * sx, u.y * sy, ownUnitColor);
-      for (const u of view.allyUnits) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, '#3ec47c');
-      for (const u of view.enemies) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, view.ffa && u.color != null ? ffaHex(u.color) : '#d93829');
+      for (const u of view.allyUnits) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, u.color != null ? playerHex(u.color) : '#3ec47c');
+      for (const u of view.enemies) if (isShip(u.kind)) drawShip(u.x * sx, u.y * sy, u.color != null ? playerHex(u.color) : '#d93829');
       for (const u of view.allyUnits) {
         if (!isLeader(u.kind)) continue;
-        drawLeader(u.x * sx, u.y * sy, u.kind, '#3ec47c');
+        drawLeader(u.x * sx, u.y * sy, u.kind, u.color != null ? playerHex(u.color) : '#3ec47c');
       }
 
       for (const u of view.enemies) {
         if (!isLeader(u.kind)) continue;
-        const col = view.ffa && u.color != null ? ffaHex(u.color) : '#d93829';
+        const col = u.color != null ? playerHex(u.color) : '#d93829';
         drawLeader(u.x * sx, u.y * sy, u.kind, col, '#f2c438');
       }
 
@@ -743,6 +760,7 @@ export class Minimap {
       }
     }
     ctx.globalAlpha = 1;
+    if (this.marks) this.drawMarks(ctx, this.marks, sx, sy, now);
 
     // 9. Kameran näkymäkehys
     const vp = minimapViewportRect(cam, mapSize, cssW, cssH);
@@ -761,6 +779,35 @@ export class Minimap {
     ctx.strokeStyle = '#fff8e4';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(rx, ry, rw, rh);
+  }
+
+  /** Oman puolen piirrokset ja sykkivät pingit lähettäjän värillä. */
+  private drawMarks(ctx: CanvasRenderingContext2D, marks: MinimapMarks, sx: number, sy: number, now: number): void {
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    for (const s of marks.strokes) {
+      ctx.strokeStyle = s.color;
+      ctx.beginPath();
+      s.points.forEach((p, i) => { if (i) ctx.lineTo(p.x * sx, p.y * sy); else ctx.moveTo(p.x * sx, p.y * sy); });
+      ctx.stroke();
+    }
+    for (const p of marks.pings) {
+      const x = p.at.x * sx, y = p.at.y * sy, t = ((now - p.born) % TEAM_PING_CYCLE_MS) / TEAM_PING_CYCLE_MS;
+      ctx.globalAlpha = 1 - t;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(x, y, 4 + t * 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#fffdf4';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   private syncInkCache(chart: Chart, mapSize: number, chartVersion: number, specKey: string, ed: Chart | null, sea: boolean): void {

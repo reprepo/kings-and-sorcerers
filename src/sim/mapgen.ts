@@ -1,4 +1,4 @@
-import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, MINE_SIZE } from './data';
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, HOME_MINE_GOLD, MINE_SIZE } from './data';
 import { Rng } from './rng';
 import {
   BIG_MINE_MAP_MIN, LARGE_SPAWN_MIN, MAP_SIZE, T, idx, inMap, passable, spawnAnchors,
@@ -1537,7 +1537,7 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, co
     dx /= l; dy /= l;
     const m = homeMineSafe(rng, terrain, b, dx, dy, bases, ends, mines, N);
     if (!m) return null;
-    mines.push(m);
+    mines.push({ ...m, gold: HOME_MINE_GOLD });
     putMine(terrain, m, N);
   }
 

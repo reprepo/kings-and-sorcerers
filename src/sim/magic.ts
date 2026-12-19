@@ -4,6 +4,7 @@ import { planningMap } from './belief';
 import { buildingLight } from './climate';
 import { canSee, invalidateCombatTeams } from './combat';
 import { HEAL_AMOUNT, MANA, SPELLS } from './data';
+import { commandPost } from './messengers';
 import { followOrder, goHome, halt, lookAround, stampBuildings } from './movement';
 import { drop } from './orders';
 import { centreOf, rectDist } from './places';
@@ -169,7 +170,7 @@ export function release(w: World, u: Unit): void {
   // Scout vie piirroksensa kotiin, vaikka "Palaa kotiin" olisi pois päältä.
   const { returnHome } = u;
   u.returnHome = true;
-  u.finished = { seq: u.orderSeq, from: vec(w.players[u.owner].king) };
+  u.finished = { seq: u.orderSeq, from: commandPost(w, u.owner) };
   goHome(w, u);
   u.returnHome = returnHome;
 }

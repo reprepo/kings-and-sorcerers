@@ -1,7 +1,7 @@
 // Ostonapit: kuva, nimi, hinta ja syy, miksi nappi ei ole käytössä. Alla yksi selitysrivi osoitetusta napista.
 import { tr } from '../i18n';
 import type { Cost } from '../sim/data';
-import { h, setAttr, setText, show } from './dom';
+import { h, setAttr, setText, show, SteadyText } from './dom';
 import type { QuotaBadge, Shortage } from './economy';
 import { withKey } from './hotkeys';
 import { price, setProblem } from './icons';
@@ -28,6 +28,7 @@ export class Shop<K extends string> {
   private pointed: K | null = null;
   private detailName = h('b');
   private detailText = h('span');
+  private steady = new SteadyText(this.detail, this.detailName, ' ', this.detailText);
 
   /** pick saa klikkauksen tiedot; oikea klikkaus välitetään vain, jos rightClick on päällä. */
   constructor(private wares: ReadonlyMap<K, Ware>, pick: (kind: K, how: PickInfo) => void, rightClick = false) {
@@ -51,7 +52,6 @@ export class Shop<K extends string> {
       this.items.set(kind, { el, name, price: cost, note, counter, quota });
       this.el.append(el);
     }
-    this.detail.append(this.detailName, ' ', this.detailText);
   }
 
   update(offers: ReadonlyMap<K, Offer>): void {
@@ -82,6 +82,7 @@ export class Shop<K extends string> {
       i.quota.classList.toggle('taynna', !!q?.active && q.full);
       if (o.pressed) this.pointed = kind;
     }
+    this.steady.reserve([...offers].flatMap(([kind, o]) => { const w = this.wares.get(kind); return w ? [[`${w.name}.`, this.text(w, o)] as const] : []; }));
     this.explain();
   }
 
@@ -91,7 +92,10 @@ export class Shop<K extends string> {
     show(this.detail, !!w && !!o);
     if (!w || !o) return;
     setText(this.detailName, `${w.name}.`);
+    setText(this.detailText, this.text(w, o));
+  }
+  private text(w: Ware, o: Offer): string {
     const time = o.seconds ? `${o.timeLabel ?? tr('Time', 'Kesto')} ${Math.round(o.seconds)} s.` : '';
-    setText(this.detailText, [w.help, time, o.hint].filter(Boolean).join(' '));
+    return [w.help, time, o.hint].filter(Boolean).join(' ');
   }
 }

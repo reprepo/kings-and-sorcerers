@@ -5,7 +5,7 @@ import { iceRisky } from './climate';
 import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canBoard, isCarrier } from './data';
 import { breakFollowCycle } from './follow';
 import { formationRowOf, formationTargets } from './formation';
-import { cancelAllDispatches } from './messengers';
+import { cancelAllDispatches, commandPost } from './messengers';
 import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movement';
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, rectDist, tileRect } from './places';
@@ -69,7 +69,7 @@ export const stepSpecs = (spec: CommandSpec): StepSpec[] =>
 
 /** seq annetaan vain, kun käsky korvaa toisen: väärennetyllä on alkuperäisen numero. */
 export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: Addressee[], chart: Uint8Array, seq = w.nextSeq++): Order {
-  const from = vec(w.players[owner].king);
+  const from = commandPost(w, owner);
   const order: Order = { seq, by: owner, kind: spec.kind, append: spec.append === true, steps: [], chart, from };
   let at = group; // missä joukko on, kun vaihe alkaa
   let patrolFrom: Addressee[] | null = null; // missä joukko on, kun partio alkaa: sinne palataan kierroksen lopuksi
@@ -504,6 +504,6 @@ function startWork(w: World, u: Unit, step: Step): Vec | null | 'skip' {
 }
 
 function resetFight(u: Unit): void {
-  u.target = 0; u.siege = 0; u.engageFrom = null;
+  u.target = 0; u.siege = 0; u.shoreTarget = 0; u.engageFrom = null;
   u.goal = null; u.path = []; u.aim = null;
 }
