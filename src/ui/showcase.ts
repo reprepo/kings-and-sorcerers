@@ -3,6 +3,8 @@
 // hetkiä, joissa armeija hyökkää vastustajan tukikohtaan, sekä Saariston maihinnousuja,
 // meritaisteluja ja saarten valtauksia. Ottelut pyörivät Web Workereissa (showcase-engine.ts);
 // tämä tiedosto hoitaa verhon, kameran ja piirron.
+// Sivun ensimmäinen klippi on kevyt (opening), jotta se näkyy heti: lavastettu ottelu, vain sen omat kuvat ja
+// yksinkertainen maan varjostin. Muu valmistellaan sen taustalla.
 import type { Overlay, Renderer } from '../render/renderer';
 import { MAP_SIZE, mapSizeOf, type GameView, type Vec } from '../sim/types';
 import {
@@ -41,6 +43,7 @@ export interface CameraStepOpts {
 const SCENE_MS = 17_000;
 const FADE_OUT_MS = 850;
 const FADE_IN_MS = 950;
+const OPENING_FADE_MS = 350; // sivun ensimmäinen klippi tulee näkyviin nopeammin
 const OVER_GRACE_MS = 2_500;
 const MAX_DT_S = 0.1;
 
@@ -165,8 +168,12 @@ export class MenuShowcase {
   private sceneMs = 0;
   private overMs = 0;
   private nextMode: ShowcaseMode = 'full';
+  /** Sivun ensimmäinen klippi: wait = odottaa, show = ruudulla, skip = pelaaja pyysi jo seuraavaa. */
+  private opening: 'off' | 'wait' | 'show' | 'skip' = 'off';
 
   private links: EngineLink[] = [];
+  /** Käynnistää loput moottorit, kun sivun ensimmäinen klippi on näkyvissä. */
+  private openLater: (() => void) | null = null;
   /** Valmiit klipit ja moottori, jossa kukin on. */
   private ready = new Map<Lane, EngineLink>();
   /** Jono, joka arvottiin mutta ei ollut valmis: se näytetään heti kun ehtii, jottei Saariston osuus jää pieneksi. */
@@ -195,6 +202,8 @@ export class MenuShowcase {
       (r) => {
         if (this.destroyed) return;
         this.gl = r;
+        if (this.opening === 'wait') r.prepareOpening();
+        this.hurryOpening();
       },
       () => {
         this.glFailed = true;
@@ -207,7 +216,8 @@ export class MenuShowcase {
     }
   }
 
-  start(): void {
+  /** opening = sivu avattiin juuri: ensimmäinen klippi on kevyt, jotta se tulee heti näkyviin. */
+  start(opening = false): void {
     if (this.running || this.destroyed || this.glFailed) return;
     this.running = true;
     this.phase = 'boot';
@@ -221,6 +231,7 @@ export class MenuShowcase {
     this.playingLink = null;
     this.view = null;
     this.cam = null;
+    this.opening = opening ? 'wait' : 'off';
     this.openEngines();
 
     this.veil.hidden = false;
@@ -245,11 +256,15 @@ export class MenuShowcase {
 
   next(): void {
     if (!this.running || this.destroyed) return;
+    if (this.opening !== 'off' && !this.successorReady()) {
+      if (this.opening === 'show') this.opening = 'skip'; // vaihtuu heti, kun on mihin vaihtaa
+      return;
+    }
     if (this.phase === 'play') {
       this.phase = 'fadeOut';
       this.phaseMs = 0;
     } else if (this.phase === 'fadeIn') {
-      const curOpacity = 1 - smoothstep(this.phaseMs / FADE_IN_MS);
+      const curOpacity = 1 - smoothstep(this.phaseMs / this.fadeInMs());
       this.phase = 'fadeOut';
       this.phaseMs = curOpacity * FADE_OUT_MS;
     }
@@ -275,20 +290,45 @@ export class MenuShowcase {
     const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2;
     try {
       if (typeof Worker === 'undefined') throw new Error('Web Worker ei ole käytettävissä');
-      for (const lanes of laneGroups(cores)) {
-        const worker = new Worker(new URL('./showcase-worker.ts', import.meta.url), { type: 'module' });
-        const link: EngineLink = {
-          send: (msg) => worker.postMessage(msg),
-          close: () => worker.terminate(),
-          unpacker: new ViewUnpacker(),
+      const groups = laneGroups(cores);
+      if (this.opening === 'wait') {
+        // Ensimmäinen klippi saa koneen itselleen: muut ottelut alkavat vasta, kun se on näkyvissä.
+        const first = groups.find((g) => g.includes('quick'))!;
+        const link = this.openWorker();
+        link.send({ t: 'init', lanes: ['quick'], opening: true });
+        this.openLater = () => {
+          link.send({ t: 'init', lanes: first });
+          for (const lanes of groups) if (lanes !== first) this.openWorker().send({ t: 'init', lanes });
         };
-        worker.onmessage = (e: MessageEvent<EngineOut>) => this.onEngine(link, e.data);
-        worker.onerror = () => {
-          if (this.links.includes(link)) this.fallBackInline();
-        };
-        this.links.push(link);
-        link.send({ t: 'init', lanes });
+      } else {
+        for (const lanes of groups) this.openWorker().send({ t: 'init', lanes });
       }
+    } catch {
+      this.fallBackInline();
+    }
+  }
+
+  private openWorker(): EngineLink {
+    const worker = new Worker(new URL('./showcase-worker.ts', import.meta.url), { type: 'module' });
+    const link: EngineLink = {
+      send: (msg) => worker.postMessage(msg),
+      close: () => worker.terminate(),
+      unpacker: new ViewUnpacker(),
+    };
+    worker.onmessage = (e: MessageEvent<EngineOut>) => this.onEngine(link, e.data);
+    worker.onerror = () => {
+      if (this.links.includes(link)) this.fallBackInline();
+    };
+    this.links.push(link);
+    return link;
+  }
+
+  private startLater(): void {
+    const open = this.openLater;
+    this.openLater = null;
+    if (!open) return;
+    try {
+      open();
     } catch {
       this.fallBackInline();
     }
@@ -316,7 +356,13 @@ export class MenuShowcase {
       sliceMs: INLINE_SLICE_MS,
     });
     this.links.push(link);
-    link.send({ t: 'init', lanes: [...LANES] });
+    if (this.opening === 'wait') {
+      link.send({ t: 'init', lanes: ['quick'], opening: true });
+      this.openLater = () => link.send({ t: 'init', lanes: [...LANES] });
+    } else {
+      this.opening = 'off';
+      link.send({ t: 'init', lanes: [...LANES] });
+    }
     // Kesken jäänyt toisto alkaa alusta varamoottorissa.
     if (this.phase !== 'boot') {
       this.phase = 'swap';
@@ -327,6 +373,7 @@ export class MenuShowcase {
   private closeEngines(): void {
     for (const link of this.links) link.close();
     this.links = [];
+    this.openLater = null;
     this.ready.clear();
     this.awaiting = null;
     this.playingLink = null;
@@ -337,6 +384,7 @@ export class MenuShowcase {
     switch (msg.t) {
       case 'ready':
         this.ready.set(msg.lane, link);
+        this.hurryOpening();
         break;
       case 'missing':
         this.ready.delete(msg.lane);
@@ -396,6 +444,18 @@ export class MenuShowcase {
     return Math.max(1, this.host.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
   }
 
+  private fadeInMs(): number { return this.opening === 'off' ? FADE_IN_MS : OPENING_FADE_MS; }
+
+  /** Voiko sivun ensimmäisestä klipistä siirtyä eteenpäin ilman tyhjää taustaa: seuraava klippi, kaikki kuvat ja maan varjostin ovat valmiina. */
+  private successorReady(): boolean {
+    return this.ready.size > 0 && !!this.gl?.complete;
+  }
+
+  /** Sivun ensimmäinen klippi pyydetään heti eikä vasta ruudunpäivityksessä, joka on sivun avautuessa jopa sekunnin myöhässä. */
+  private hurryOpening(): void {
+    if (this.running && this.opening === 'wait' && !document.hidden) this.requestNext();
+  }
+
   /** Pyytää seuraavan valmiin klipin: velkaa oleva jono ensin, muuten arvottu. Jos arvottu ei ole valmis, se jää velaksi. */
   private requestNext(): void {
     if (this.awaiting || !this.gl || this.ready.size === 0) return;
@@ -434,6 +494,7 @@ export class MenuShowcase {
 
     this.gl.reset();
     this.gl.setFullLight(info.mode === 'full');
+    if (this.opening === 'wait') this.gl.setOpening();
     const mapSize = view.mapSize ?? (mapSizeOf(view.chart.terrain) || MAP_SIZE);
     this.cam = createCameraState(focus, this.framing, this.viewportWidth(), Math.random, mapSize);
     this.gl.setCamera(this.cam.x, this.cam.y, this.cam.zoom);
@@ -442,6 +503,7 @@ export class MenuShowcase {
     this.callbacks?.onScene?.(info);
     this.phase = 'fadeIn';
     this.phaseMs = 0;
+    this.opening = this.opening === 'wait' ? 'show' : 'off';
   }
 
   /** Piirtää moottorin uusimman näkymän ja liu'uttaa yksiköt edellisestä askeleesta tähän. */
@@ -481,13 +543,14 @@ export class MenuShowcase {
 
       case 'fadeIn': {
         this.phaseMs += dtMs;
-        const opacity = 1 - smoothstep(this.phaseMs / FADE_IN_MS);
+        const opacity = 1 - smoothstep(this.phaseMs / this.fadeInMs());
         this.veil.style.opacity = String(opacity);
         this.drawActive(dtS);
-        if (this.phaseMs >= FADE_IN_MS) {
+        if (this.phaseMs >= this.fadeInMs()) {
           this.veil.style.opacity = '0';
           this.phase = 'play';
           this.phaseMs = 0;
+          this.startLater();
         }
         break;
       }
@@ -497,7 +560,9 @@ export class MenuShowcase {
         this.sceneMs += dtMs;
         this.drawActive(dtS);
         if (this.over) this.overMs += dtMs;
-        if (this.sceneMs >= SCENE_MS || this.overMs >= OVER_GRACE_MS) {
+        // Sivun ensimmäinen klippi jatkuu, kunnes seuraava on valmis.
+        const done = this.opening === 'skip' || this.sceneMs >= SCENE_MS || this.overMs >= OVER_GRACE_MS;
+        if (done && (this.opening === 'off' || this.successorReady())) {
           this.phase = 'fadeOut';
           this.phaseMs = 0;
         }

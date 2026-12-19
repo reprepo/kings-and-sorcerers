@@ -91,7 +91,7 @@ export class App {
     else if (code) this.openOnline(code);
     else {
       this.showcase.setFraming('menu');
-      this.showcase.start();
+      this.showcase.start(true);
       this.menu.focus();
     }
     // Osoite, joka liitetään jo avoinna olevaan peliin, ei lataa sivua uudestaan.

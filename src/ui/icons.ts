@@ -35,6 +35,16 @@ const TOOLS: Record<'weapons' | 'armor', string> = {
 /** Piirrosten osoitteet. Jos kuvaa ei ole, nappi näkyy ilman sitä. */
 const picture = (src: string): HTMLElement | null => (src ? h('img', { class: 'kuva', src, alt: '', draggable: 'false' }) : null);
 export const unitPicture = (k: UnitKind, f: Faction): HTMLElement | null => picture(unitIcon(k, f));
+/** Yksiköiden kuvat riviin vasta, kun rivi tulee ensi kerran näkyviin: piilossa oleva valikko ei hidasta sivun avausta. */
+export function unitPictureRow(kinds: readonly UnitKind[], f: Faction): HTMLElement {
+  const row = h('span', { class: 'kuvat' });
+  new IntersectionObserver((entries, watcher) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    watcher.disconnect();
+    row.append(...kinds.map((k) => unitPicture(k, f)).filter((e) => e !== null));
+  }).observe(row);
+  return row;
+}
 export const buildingPicture = (k: BuildingKind, f: Faction): HTMLElement | null => picture(buildingIcon(k, f));
 export function productPicture(k: ProductKind, f: Faction): HTMLElement | null {
   if (isBuildingUpgrade(k)) return buildingPicture(k, f);

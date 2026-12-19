@@ -349,7 +349,12 @@ void main() {
   gl_Position = vec4((uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
 }`;
 
-const FRAGMENT = `#version 300 es
+/**
+ * Maan varjostin. Täysi versio kääntyy Windowsin Direct3D:llä jopa neljä sekuntia, kun selain näkee sen ensimmäistä kertaa.
+ * KEVYT jättää pois mustekartan, pyörteet, jään, Saariston, yön, sumun ja mudan: sitä käyttää vain sivun ensimmäinen klippi.
+ */
+const fragment = (light: boolean): string => `#version 300 es
+${light ? '#define KEVYT' : ''}
 precision highp float;
 in vec2 vP;
 out vec4 color;
@@ -357,17 +362,21 @@ uniform sampler2D uNoise, uParchment, uGrass, uWater;
 uniform sampler2D uInkShape, uInkKind, uLiveShape, uLiveKind, uInkTime, uLight, uMud, uTorch, uInkDepth, uLiveDepth;
 uniform float uPx;    // pikseleitä ruutua kohti
 uniform float uTime;
+#ifdef KEVYT
+const float uOld = 0.0, uNight = 0.0, uThaw = 0.0, uFog = 0.0, uMudFade = 0.0, uSea = 0.0;
+#else
 uniform float uOld;   // 1 = toisen piirros muokkaustilassa
-uniform float uN;     // kartan sivun pituus ruutuina
-uniform vec2 uSize;   // näkymän koko pikseleinä
 uniform vec4 uW0, uW1, uW2, uW3; // pyörteet: (x, y, r, spin), r <= 0 = käyttämätön
-uniform vec4 uSeason; // (kesä, syksy, talvi, kevät), summa = 1
 uniform float uNight; // 0 = päivä, 1 = yö
 uniform float uThaw;  // 0..1 kevään jään sulamisvaroitus
 uniform float uFog;   // 0..1 syksyn sade-/sumuhuntu
 uniform float uMudFade; // 0..1 kevään muta-alueiden näkyvyys
 uniform float uSea;   // 1 = Saaristo: avomeri, matalikot ja hiekkarannat
 uniform float uInkLeads, uLiveLeads; // 1 = kartalla on jäätä, joten jääreunuksen avovesi on laivojen rikkomaa railoa
+#endif
+uniform float uN;     // kartan sivun pituus ruutuina
+uniform vec2 uSize;   // näkymän koko pikseleinä
+uniform vec4 uSeason; // (kesä, syksy, talvi, kevät), summa = 1
 const vec3 INK = vec3(0.215, 0.145, 0.085);
 const float DEPTH_MAX = ${DEPTH_MAX.toFixed(1)};
 const float LEAD_DEPTH = ${LEAD_DEPTH.toFixed(2)};
@@ -384,6 +393,7 @@ vec2 rot2(vec2 v, float a) {
   return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
 }
 
+#ifndef KEVYT
 // Merikartan käsin piirretty pyörre: spiraaliviivat ja keskipisteen silmä.
 vec2 inkWhirl(vec2 p, vec4 wh, float d, vec4 n2, vec4 n3) {
   float R = wh.z;
@@ -459,6 +469,7 @@ void liveWhirl(vec2 p, vec4 wh, float e, vec4 n3, float t0, float t1,
   float foamMask = smoothstep(0.11, 0.28, rn) * (1.0 - smoothstep(0.55, 1.08, rn)) * shoreFade;
   vFoam = max(vFoam, (rib1 * 0.72 + rib2 * 0.52) * foamMask);
 }
+#endif
 
 void main() {
   vec2 p = vP;
@@ -482,9 +493,11 @@ void main() {
   // Pergamenttikartta pysyy selkeästi luettavana yöllä, vain hienovarainen iltahämärän sävy
   paper *= mix(vec3(1.0), vec3(0.90, 0.91, 0.96), uNight);
   vec3 col = paper;
-
-  // ---- Musteinen kartta ----
   vec2 uv = p / uN, uq = q / uN;
+  float press = 0.7 + 0.75 * n3.b;
+
+#ifndef KEVYT
+  // ---- Musteinen kartta ----
   vec2 ik = texture(uInkShape, uq).rg;
   vec4 ikind = texture(uInkKind, uq);
   float prog = texture(uInkTime, uv).r;
@@ -512,7 +525,6 @@ void main() {
   vec3 map = mix(land, sea, smoothstep(-0.03, 0.05, d));
   // Rantaviiva ja sen suuntaiset vesiviivat
   float inside = smoothstep(0.50, 0.74, kn) * drawn;
-  float press = 0.7 + 0.75 * n3.b;
   float shore = stroke(d, width(0.048, 0.85) * press);
   float far = smoothstep(9.0, 20.0, uPx);
   float lines = stroke(d - 0.34 - (n2.g - 0.5) * 0.1, width(0.022, 0.45)) * 0.62 * smoothstep(0.26, 0.42, n3.r)
@@ -537,6 +549,7 @@ void main() {
   }
   col = mix(col, map, known);
   col *= 1.0 - rim * vec3(0.10, 0.13, 0.17);
+#endif
 
   // ---- Elävä väri ----
   float light = texture(uLight, uv).r * 4.0 - 2.0 + (n2.g - 0.5) * 0.3 + (n3.r - 0.5) * 0.16;
@@ -578,6 +591,7 @@ void main() {
       g = mix(g, sandCol * (0.95 + 0.08 * n3.b), smoothstep(-1.15, -0.55, e + (n2.b - 0.5) * 0.45) * 0.85);
     }
 
+#ifndef KEVYT
     // Kevään laajat, orgaaniset muta-alueet maalla (kuraista/liejuista maata ilman vesilammikoita)
     if (uMudFade > 0.001 && e < -0.02) {
       float mudRaw = texture(uMud, uq).r;
@@ -602,25 +616,31 @@ void main() {
         g = mix(g, mudCol, mudMask * 0.90);
       }
     }
+#endif
 
     vec2 flow = vec2(sin(uTime * 0.5 + p.y * 0.7), cos(uTime * 0.4 + p.x * 0.6)) * 0.12;
     vec2 sw0 = vec2(0.0), sw1 = vec2(0.0);
     float swMask = 0.0, vDepth = 0.0, vEye = 0.0, vFoam = 0.0, lead = 0.0;
     float t0 = fract(uTime * 0.25), t1 = fract(uTime * 0.25 + 0.5);
+#ifndef KEVYT
     if (e > 0.02) {
       liveWhirl(p, uW0, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
       liveWhirl(p, uW1, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
       liveWhirl(p, uW2, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
       liveWhirl(p, uW3, e, n3, t0, t1, sw0, sw1, swMask, vDepth, vEye, vFoam);
     }
+#endif
     vec3 w = texture(uWater, (p + flow + sw0) / 13.0).rgb;
+#ifndef KEVYT
     if (swMask > 0.0) {
       float cyc = abs(2.0 * t0 - 1.0) * smoothstep(0.0, 0.08, swMask);
       vec3 w1 = texture(uWater, (p + flow + sw1) / 13.0).rgb;
       w = mix(w, w1, cyc);
     }
+#endif
     w *= mix(vec3(1.16, 1.12, 1.06), vec3(0.86, 0.91, 0.97), smoothstep(0.0, 1.7, e));
     w *= mix(vec3(1.0), vec3(0.86, 0.90, 0.94), uSeason.y) * mix(vec3(1.0), vec3(0.62, 0.74, 0.88), uSeason.z);
+#ifndef KEVYT
     if (uSea > 0.5) {
       // Saaristo: turkoosi matalikko rannan lähellä, syvä sininen avomeri ja hidas maininki.
       float depL = texture(uLiveDepth, uq).r * DEPTH_MAX + (n1.b - 0.5) * 1.8 + (n2.r - 0.5) * 0.9;
@@ -637,8 +657,12 @@ void main() {
     }
     // Railon reuna on rikottua jäätä: rosoisempi kuin luonnollinen avanto.
     float ice = smoothstep(0.54, 0.70, lk.a + (n3.r - 0.5) * 0.16 + lead * (n2.g - 0.5) * 0.36);
+#else
+    float ice = 0.0;
+#endif
     float foam = stroke(e - 0.24 - 0.05 * sin(uTime * 1.3 + p.x * 1.1 + p.y * 1.7) - (n2.g - 0.5) * 0.16, width(0.035, 0.5));
     w = mix(w, vec3(0.95, 0.98, 0.94), foam * (1.0 - ice) * 0.75 * smoothstep(0.25, 0.42, n3.r));
+#ifndef KEVYT
     if (vFoam > 0.0) {
       vec3 foamCol = mix(vec3(0.82, 0.93, 0.94), vec3(0.95, 0.98, 0.95), smoothstep(0.25, 0.75, vFoam));
       w = mix(w, foamCol, clamp(vFoam * 0.85, 0.0, 0.88));
@@ -673,9 +697,11 @@ void main() {
       w = mix(w, mix(vec3(0.78, 0.88, 0.95), vec3(0.93, 0.97, 1.0), n2.r), chunk * 0.95);
       w = mix(w, vec3(0.30, 0.44, 0.56), ice * (1.0 - ice) * 4.0 * lead * 0.55); // murtunut reuna
     }
+#endif
     g = mix(g, w, smoothstep(-0.03, 0.05, e));
     g = mix(g, vec3(0.17, 0.13, 0.10), stroke(e, width(0.046, 0.85) * press) * 0.9);
 
+#ifndef KEVYT
     // Syksyn sade-/sumuhuntu elävällä alueella
     if (uFog > 0.001) {
       float mist = texture(uNoise, (p + vec2(uTime * 0.35, uTime * 0.18)) / 24.0).r;
@@ -693,6 +719,7 @@ void main() {
       vec3 litG = g * vec3(1.05, 0.90, 0.68) + vec3(0.10, 0.055, 0.01) * warm;
       g = mix(g, mix(nightG, litG, warm * 0.80), uNight);
     }
+#endif
 
     col = mix(col, g, lit);
   }
@@ -727,6 +754,10 @@ void main() {
   }
   color = vec4(col, 1.0);
 }`;
+
+/** Sama ohjelma samasta lähteestä: PixiJS palauttaa aiemmin tehdyn. */
+export const groundProgram = (simple: boolean): GlProgram =>
+  GlProgram.from({ vertex: VERTEX, fragment: fragment(simple), name: simple ? 'peli-ground-kevyt' : 'peli-ground' });
 
 export interface TorchSource { x: number; y: number; r: number }
 
@@ -772,6 +803,9 @@ export class Ground {
   private snapped = false;
 
   private main: Shader;
+  private light: Shader | null = null; // sivun ensimmäinen klippi (KEVYT)
+  private simple = false;
+  private makeLight: () => Shader;
   private old: Shader;   // toisen piirros
 
   constructor(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField, sketch: { field: TerrainField; progress: InkProgress; light: LightField }, mapSize = ink.mapSize) {
@@ -793,13 +827,14 @@ export class Ground {
     });
     this.inkField = ink; this.liveField = live;
     this.main = this.shader(art, ink, live, progress, light);
+    this.makeLight = () => this.shader(art, ink, live, progress, light, true);
     this.old = this.shader(art, sketch.field, live, sketch.progress, sketch.light);
     this.mesh = new Mesh({ geometry, shader: this.main });
   }
 
-  private shader(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField): Shader {
+  private shader(art: Art, ink: TerrainField, live: TerrainField, progress: InkProgress, light: LightField, simple = false): Shader {
     return new Shader({
-      glProgram: GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'peli-ground' }),
+      glProgram: groundProgram(simple),
       resources: {
         ground: this.uniforms,
         uNoise: this.noise, uParchment: art.ground['ground.parchment'], uGrass: art.ground['ground.grass'], uWater: art.ground['ground.water'],
@@ -809,6 +844,9 @@ export class Ground {
       },
     });
   }
+
+  /** Kevyt varjostin sivun ensimmäiseen klippiin: vain täysi valo, klassinen kartta, kesä tai syksy ja päivä. */
+  setSimple(on: boolean): void { this.simple = on; }
 
   /** Saaristo: meren syvyys, matalikot ja hiekkarannat piirretään. */
   setSea(on: boolean): void { this.uniforms.uniforms.uSea = on ? 1 : 0; }
@@ -929,7 +967,7 @@ export class Ground {
         dst[0] = 0; dst[1] = 0; dst[2] = 0; dst[3] = 0;
       }
     }
-    const shader = sketch ? this.old : this.main;
+    const shader = sketch ? this.old : this.simple ? this.light ??= this.makeLight() : this.main;
     if (this.mesh.shader !== shader) this.mesh.shader = shader;
     this.uniforms.update();
   }
@@ -938,7 +976,7 @@ export class Ground {
     const { geometry } = this.mesh;
     this.mesh.removeFromParent();
     this.mesh.destroy();
-    geometry.destroy(); this.main.destroy(); this.old.destroy(); this.noise.destroy();
+    geometry.destroy(); this.main.destroy(); this.light?.destroy(); this.old.destroy(); this.noise.destroy();
     this.mudTex.destroy(); this.torchTex.destroy();
   }
 }

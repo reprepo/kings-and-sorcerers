@@ -1,6 +1,6 @@
 // Koodilla piirretyt väliaikaiset kuvat. Vain art.ts käyttää näitä.
 import type { Season, SnowMarkKind } from '../sim/types';
-import { Pen, rand, type Ctx, type Pt } from './pen';
+import { newCanvas, Pen, rand, type Ctx, type Pt } from './pen';
 
 export type Look = 'ink' | 'colour';
 export type UnitLook = 'own' | 'enemy' | 'ghost' | 'mark';
@@ -461,12 +461,10 @@ export function drawCarry(c: Ctx, what: 'gold' | 'wood', look: UnitLook): void {
 /** Piirtää hahmon ja sille vaalean reunan, joka erottaa sen taustasta ja naapureista. */
 export function haloed(c: Ctx, look: UnitLook, draw: (f: Ctx) => void, shrink = 1): void {
   const size = c.canvas.width, tall = c.canvas.height, t = c.getTransform();
-  const fig = document.createElement('canvas'); fig.width = size; fig.height = tall;
-  const f = fig.getContext('2d', { willReadFrequently: true })!;
+  const [fig, f] = newCanvas(size, tall);
   f.scale(t.a * shrink, t.d * shrink);
   draw(f);
-  const halo = document.createElement('canvas'); halo.width = size; halo.height = tall;
-  const h = halo.getContext('2d', { willReadFrequently: true })!;
+  const [halo, h] = newCanvas(size, tall);
   const w = t.a * 128 * (look === 'own' || look === 'enemy' ? 0.02 : 0.026);
   for (let i = 0; i < 20; i++) h.drawImage(fig, Math.cos(i * 0.3142) * w, Math.sin(i * 0.3142) * w);
   h.globalCompositeOperation = 'source-in';

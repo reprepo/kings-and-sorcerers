@@ -1,20 +1,22 @@
 // Pelin piirto. Piirtää vain sen, mitä GameView kertoo: musteisen kartan, elävän alueen ja yksiköt.
+import 'pixi.js/browser'; // suoraan mukaan: muuten PixiJS hakisi nämä verkosta vasta ennen ensimmäistä ruutua
 import { Container, WebGLRenderer } from 'pixi.js';
 import type { CameraView } from '../audio/spatial';
 import { BUILDINGS } from '../sim/data';
 import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type Chart, type Faction, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
-import { loadArt, type Art } from './art';
+import { loadArt, type Art } from './atlas';
 import { BuildingLayer } from './buildings';
 import { wetTiles } from './dock';
 import { ClimateLayer, nightTint } from './climate';
 import { FeatureLayer } from './features';
-import { Ground, InkProgress, MARGIN, TerrainField, U, type TorchSource } from './ground';
+import { Ground, groundProgram, InkProgress, MARGIN, TerrainField, U, type TorchSource } from './ground';
 import { LetterLayer, type LetterSketch } from './letter';
 import { LightField } from './light';
 import { OrderLayer, type SpellAim } from './orders';
 import { SketchLayer, type SketchHover } from './sketch';
 import { TrailLayer } from './trails';
 import { bodyHeight, bodyReach, UnitLayer } from './units';
+import { warmProgram, type WarmProgram } from './warm-program';
 
 export type { LetterSketch, SketchHover, SpellAim };
 
@@ -88,12 +90,14 @@ export class Renderer {
   private revealDirty = false;
   private fullLight = false;
   private watcher: ResizeObserver;
+  private warm: WarmProgram | null = null;
+  private warmSimple: WarmProgram | null = null;
 
   static async create(host: HTMLElement): Promise<Renderer> {
     const gl = new WebGLRenderer();
     await gl.init({
       width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight),
-      resolution: window.devicePixelRatio || 1, autoDensity: true, antialias: true, backgroundColor: 0x1d140d,
+      resolution: window.devicePixelRatio || 1, autoDensity: true, antialias: true, backgroundColor: 0x1d140d, skipExtensionImports: true,
     });
     return new Renderer(host, gl, await loadArt());
   }
@@ -251,6 +255,8 @@ export class Renderer {
 
   /** Uusi ottelu: unohdetaan kaikki edellisestä. mapSize = uuden ottelun kartan koko, jotta kameran voi heti asettaa sen mukaan. */
   reset(mapSize?: number): void {
+    this.art.settle();
+    this.ground.setSimple(false);
     this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear(); this.ground.resetClimate();
     this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.climate.reset(); this.orders.reset();
     this.units.live.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = 0xffffff;
@@ -311,8 +317,20 @@ export class Renderer {
     // Yksitavuiset tekstuurit (muste, soihdut) ovat kartan levyisiä. Suuren kartan 166 ei ole neljällä jaollinen,
     // joten WebGL:n oletusrivitys (4) hylkäisi niiden lähetyksen eikä mustekarttaa näkyisi lainkaan.
     this.gl.gl.pixelStorei(this.gl.gl.UNPACK_ALIGNMENT, 1);
+    this.art.flush();
     this.gl.render(this.stage);
+    // Ensimmäinen ruutu on näkyvissä: nyt on aikaa lopuille kuville ja maan täydelle varjostimelle.
+    void this.art.paintRest();
+    this.warm ??= warmProgram(this.gl.gl, groundProgram(false));
   }
+
+  /** Onko kaikki taustalla valmisteltu: pelin kuvat (atlas.ts) ja maan täysi varjostin. */
+  get complete(): boolean { return this.art.complete && !!this.warm?.ready(); }
+
+  /** Sivun ensimmäinen klippi on tulossa: kevyt maan varjostin kääntyy sillä välin, kun ottelua luodaan. */
+  prepareOpening(): void { this.warmSimple ??= warmProgram(this.gl.gl, groundProgram(true)); }
+  /** Sivun ensimmäinen klippi: kevyt maan varjostin, kunnes reset() palauttaa täyden. */
+  setOpening(): void { this.ground.setSimple(true); }
 
   /** Saaristo: syvyys lasketaan kartoille ja meri piirretään avomerenä. Pysyy, kunnes karttatyyppi vaihtuu. */
   private setSea(on: boolean): void {
@@ -347,8 +365,12 @@ export class Renderer {
       this.emptyMineKey = emptyKey;
       const changed = chartChanged ? this.ink.update(floodUnder(view.chart.terrain, wet.tiles)) : [];
       if (chartChanged && this.ink.fresh.length) this.progress.start(this.ink.fresh, now, view.base.x, view.base.y);
-      this.inkFeatures.update(this.ink.tiles, changed, new Set(emptyList), knownMines);
+      // Täydessä valossa musteen puut ja vuoret ovat läpinäkyviä: niitä ei tehdä eikä maalata. reset() aloittaa alusta.
+      if (!this.fullLight) this.inkFeatures.update(this.ink.tiles, changed, new Set(emptyList), knownMines);
     }
+    const season = view.climate?.season ?? 'summer';
+    const winter = season === 'winter';
+    this.liveFeatures.setSeason(season); // ennen päivitystä, jotta uudet puut saavat heti oikean kuvan
     const liveChanged = view.liveTerrainVersion !== this.liveVersion || this.revealDirty || wetChanged;
     if (liveChanged) {
       const changed = this.liveField.update(floodUnder(this.liveRaw, wet.tiles)), playing = !this.revealDirty && this.liveVersion >= 0;
@@ -359,9 +381,6 @@ export class Renderer {
       if (playing) for (const tree of felled) if (this.light.at(tree.x / U, tree.y / U) > 0.7) this.buildings.fell(tree, now);
     }
     if (liveChanged || minesKeyChanged) this.buildings.terrain(this.liveRaw, knownMines);
-    const season = view.climate?.season ?? 'summer';
-    const winter = season === 'winter';
-    this.liveFeatures.setSeason(season);
     this.ground.setMud(view.mudMask, view.mudVersion);
     const torches: TorchSource[] = [];
     const addTorch = (b: { kind: BuildingKind; x: number; y: number; size: number; progress: number }): void => {
@@ -405,6 +424,7 @@ export class Renderer {
 
   destroy(): void {
     this.watcher.disconnect();
+    this.warm?.dispose(); this.warmSimple?.dispose();
     this.gl.canvas.remove();
     this.units.reset(); this.buildings.reset();
     this.ground.destroy(); this.sketch.destroy(); this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.climate.destroy();
