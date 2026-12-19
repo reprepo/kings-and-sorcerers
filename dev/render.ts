@@ -10,7 +10,8 @@
 // magic: huijausvaiheen joukot, tilat ja mana fountain (&aimspell[=bad] loitsun tähtäys), sketch: toisen piirros (&hover=forest|mountain|water|bridge|grass|erase|mark|building, &edit ruutuja muuttuu),
 // letter: lähetin käsky (&kind=move|attack|stop, &drag)
 // Hiiri: raahaus siirtää, rulla zoomaa.
-import { artNames, loadArt, paint } from '../src/render/art';
+import { artNames, paint } from '../src/render/art';
+import { loadArt } from '../src/render/atlas';
 import { Renderer, type Overlay } from '../src/render/renderer';
 import {
   ATTACK_AREA_RADIUS, COMMAND_RADIUS, MAP_SIZE, MARK_FADE_TICKS, T, TPS,
@@ -347,8 +348,14 @@ async function main(): Promise<void> {
     document.body.style.cssText = `overflow:auto;height:auto;background:${q.has('paper') ? '#e3cf9f' : '#b9c48a'}`;
     if (!q.get('art')) { // atlakset kokonaan ja niiden tekemiseen kulunut aika
       const t = performance.now(), art = await loadArt();
+      await art.paintRest();
       win.artMs = performance.now() - t;
-      for (const a of art.atlases) document.body.append(a.resource as HTMLCanvasElement);
+      for (const a of art.atlases) {
+        const el = document.createElement('canvas');
+        el.width = a.pixelWidth; el.height = a.pixelHeight;
+        el.getContext('2d')!.drawImage(a.resource as CanvasImageSource, 0, 0);
+        document.body.append(el);
+      }
     } else for (const name of artNames().filter((n) => new RegExp(q.get('art')!).test(n))) { // ?art=worker näyttää vain nimetyt
       const el = paint(name, num('k', 1));
       el.title = name; document.body.append(el);

@@ -3,7 +3,7 @@
 // piirrolta. Jos workeria ei saada, sama moottori pyörii pääsäikeessä pienellä aikabudjetilla.
 // Ei DOMia eikä piirtoa: piirrettävä näkymä ja kameran kohde lähetetään viesteinä (EngineOut).
 import { createAi, type Ai, type Level } from '../ai/index';
-import { createShowcase } from '../sim/game';
+import { createShowcase, type Stage } from '../sim/game';
 import { ARCHIPELAGO_MIN_SIZE, MAP_SIZE, mapSizeOf, TPS, type Chart, type Faction, type Game, type GameView, type MapKind, type PlayerId, type Season, type ShowcaseMatch, type UnitKind, type Vec } from '../sim/types';
 import { isSoldier, randomSeed } from './logic';
 
@@ -22,6 +22,7 @@ export interface ShowcaseInfo {
 }
 
 const SHOWCASE_SEASONS: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
+const OPENING_SEASONS: readonly Season[] = ['summer', 'autumn'];
 
 /** Kierrättää kaikki 4 vuodenaikaa sekoitetussa järjestyksessä toistamatta samaa peräkkäin. */
 export function createSeasonBag(random: () => number = Math.random): () => Season {
@@ -373,7 +374,16 @@ function reuseSim(sim: SceneSim): SceneSim | null {
   };
 }
 
-function createSceneSim(lane: Lane, initial: boolean, season: Season, retries = 0): SceneSim {
+/** Sivun ensimmäinen klippi: lavastettu ottelu on valmis heti ilman lämmitystä. Vuodenaika on kesä tai syksy ja aika
+ *  päivä, koska kevyt maan varjostin ei piirrä lunta, jäätä, mutaa eikä yötä. */
+function createOpeningSim(): SceneSim {
+  const season = OPENING_SEASONS[Math.floor(Math.random() * OPENING_SEASONS.length)]!;
+  const sim = createSceneSim('quick', true, season, 0, Math.random() < 0.5 ? 'battle' : 'base');
+  sim.ready = true;
+  return sim;
+}
+
+function createSceneSim(lane: Lane, initial: boolean, season: Season, retries = 0, stage?: Stage): SceneSim {
   const seed = randomSeed();
   const swap = Math.random() < 0.5;
   const f0: Faction = swap ? 'noble' : 'brute';
@@ -381,7 +391,7 @@ function createSceneSim(lane: Lane, initial: boolean, season: Season, retries = 
   const perspective: PlayerId = Math.random() < 0.5 ? 0 : 1;
   const level0: Level = Math.random() < 0.5 ? 'normal' : 'hard';
   const level1: Level = Math.random() < 0.5 ? 'normal' : 'hard';
-  const startNight = Math.random() < 0.4;
+  const startNight = !stage && Math.random() < 0.4;
   const mapKind: MapKind = lane === 'isles' ? 'archipelago' : 'classic';
   const match = createShowcase({
     seed,
@@ -395,7 +405,7 @@ function createSceneSim(lane: Lane, initial: boolean, season: Season, retries = 
       { faction: f0, team: 0, control: 'seat' },
       { faction: f1, team: 1, control: 'seat' },
     ],
-  });
+  }, stage);
   const seat0 = match.seat(0);
   const seat1 = match.seat(1);
   const ai0 = createAi({ seed: `${seed}/0`, level: level0 });
@@ -552,7 +562,9 @@ export class ViewUnpacker {
 // ---- Moottori ----
 
 export type EngineIn =
-  | { t: 'init'; lanes: Lane[] }              // moottorin jonot; quick-jonon ensimmäinen klippi on nopea
+  // Moottorin jonot; quick-jonon ensimmäinen klippi on nopea. opening = sivun ensimmäinen klippi, joka lavastetaan
+  // quick-jonoon. Jonoja voi lisätä uudella init-viestillä.
+  | { t: 'init'; lanes: Lane[]; opening?: boolean }
   | { t: 'play'; lane: Lane; mode: ShowcaseMode }
   | { t: 'stop' }                             // nykyinen klippi päättyi: haettu ottelu jatkuu seuraavaan tapahtumaan
   | { t: 'pause' }                            // välilehti piilossa: ei laskentaa
@@ -577,6 +589,7 @@ const LANE_PRIORITY: readonly Lane[] = ['quick', 'isles', 'raid'];
 export class ShowcaseEngine {
   private lanes: Lane[] = [];
   private pool: Partial<Record<Lane, SceneSim>> = {};
+  private opening = false;
   private quickInitial = true;
   private nextSeason = createSeasonBag();
   private paused = false;
@@ -597,6 +610,7 @@ export class ShowcaseEngine {
     switch (msg.t) {
       case 'init':
         this.lanes = LANE_PRIORITY.filter((l) => msg.lanes.includes(l));
+        if (msg.opening) this.opening = true;
         this.kick();
         break;
       case 'play':
@@ -639,7 +653,11 @@ export class ShowcaseEngine {
       if (!lane) break;
       warming = true;
       const sim = this.pool[lane];
-      if (!sim) {
+      if (!sim && this.opening && lane === 'quick') {
+        this.opening = false;
+        this.pool[lane] = createOpeningSim();
+        this.host.post({ t: 'ready', lane });
+      } else if (!sim) {
         this.pool[lane] = createSceneSim(lane, lane === 'quick' && this.quickInitial, this.nextSeason());
         if (lane === 'quick') this.quickInitial = false;
       } else {

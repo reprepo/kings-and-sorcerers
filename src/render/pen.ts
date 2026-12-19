@@ -3,6 +3,13 @@
 export type Pt = readonly [number, number];
 export type Ctx = CanvasRenderingContext2D;
 
+/** Uusi piirtoalusta. Piirretään heti suorittimella: muuten työ kasautuu näytönohjaimelle. Säikeessä ei ole DOMia. */
+export function newCanvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
+  const el = typeof document === 'undefined' ? new OffscreenCanvas(w, h) as unknown as HTMLCanvasElement : document.createElement('canvas');
+  el.width = w; el.height = h;
+  return [el, el.getContext('2d', { willReadFrequently: true })!];
+}
+
 /** Toistettava satunnaisluku [0, 1). Vain ulkonäköön. */
 export function rand(seed: number): () => number {
   let s = (seed * 2654435761) >>> 0;

@@ -10,6 +10,7 @@ import { generateMap, type BridgeSite } from './mapgen';
 import { slotsAround } from './path';
 import { Rng } from './rng';
 import { updateRoutes } from './routes';
+import { stageOpening, type Stage } from './staging';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { ringOf } from './places';
 import { ARCHIPELAGO_MIN_SIZE, LARGE_SPAWN_MIN, MAP_SIZE, MAX_PLAYERS, T, TPS, type BuildingKind, type Faction, type MatchSetup, type UnitKind, type Vec } from './types';
@@ -38,7 +39,8 @@ export const practice = (
 /** Sillan paikka niin, että near on annetun tukikohdan puolella. */
 const seenFromBase = (base: Vec, s: BridgeSite): BridgeSite => (dist(base, s.near) <= dist(base, s.far) ? s : { ...s, near: s.far, far: s.near });
 
-export function createScenario(setup: MatchSetup): Scenario {
+/** stage = alkuvalikon ensimmäisen klipin lavastus (vain klassinen kartta). */
+export function createScenario(setup: MatchSetup, stage?: Stage): Scenario {
   const mapKind = setup.mapKind ?? 'classic';
   const mapSize = setup.mapSize ?? MAP_SIZE;
   if (mapKind === 'archipelago') {
@@ -69,6 +71,7 @@ export function createScenario(setup: MatchSetup): Scenario {
   const w = createWorld(map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, map.whirlpools, ffa, climateOf(setup));
   const seats = w.players.filter((p) => p.control === 'seat'), scripts = w.players.filter((p) => p.control === 'script');
   startSeats(w);
+  if (stage) stageOpening(w, stage);
 
   const sitesOf = (p: Player): { fake: BridgeSite; real: BridgeSite[] } => {
     const sites = map.sites.map((s) => seenFromBase(p.base, s));

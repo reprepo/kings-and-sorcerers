@@ -7,6 +7,7 @@ import { lieEntriesOf } from './envoy';
 import { release } from './magic';
 import { aimTower } from './combat';
 import { createScenario, practice, type Scenario } from './scenario';
+import type { Stage } from './staging';
 import { createTutorialDirector, TUTORIAL_SEED } from './tutorial';
 import { iceRisky, type ClimateOptions } from './climate';
 import { stepScenario } from './sim';
@@ -98,9 +99,11 @@ export function createTutorial(faction: Faction = 'brute'): TutorialGame {
   };
 }
 
-/** Taustaesittelyyn tarkoitettu ottelu, josta saa myös kaikkinäkevän live-näkymän. */
-export function createShowcase(setup: MatchSetup): ShowcaseMatch {
-  const { match, scenario, getTerrainVersion } = buildMatch(setup);
+export type { Stage };
+
+/** Taustaesittelyyn tarkoitettu ottelu, josta saa myös kaikkinäkevän live-näkymän. stage = valmis alkuasetelma. */
+export function createShowcase(setup: MatchSetup, stage?: Stage): ShowcaseMatch {
+  const { match, scenario, getTerrainVersion } = buildMatch(setup, stage);
   return {
     get over() { return match.over; },
     get tick() { return match.tick; },
@@ -111,8 +114,8 @@ export function createShowcase(setup: MatchSetup): ShowcaseMatch {
   };
 }
 
-function buildMatch(setup: MatchSetup): { match: MatchHandle; scenario: Scenario; getTerrainVersion: () => number } {
-  const s = createScenario(setup);
+function buildMatch(setup: MatchSetup, stage?: Stage): { match: MatchHandle; scenario: Scenario; getTerrainVersion: () => number } {
+  const s = createScenario(setup, stage);
   const alone = setup.players.filter((p) => p.control === 'seat').length === 1;
   const resigned = new Set<Player>();
   let version = 0;

@@ -6,7 +6,7 @@ import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
 import { LanguagePicker, SpeedPicker } from './hud';
-import { icon, unitPicture } from './icons';
+import { icon, unitPictureRow } from './icons';
 import { ensureInkFilters, inkBox, inkCrestSvg, inkPlainButtons, inkRuleSvg } from './ink';
 import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
@@ -192,10 +192,10 @@ export class FactionPicker {
     this.el = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
     const cards = factionCards();
     for (const f of ['brute', 'noble'] as const) {
-      const c = cards[f], pictures = c.kinds.map((k) => unitPicture(k, f)).filter((e) => e !== null);
+      const c = cards[f];
       const b = h('button', { type: 'button', class: 'puoli', onclick: () => onpick(f) },
         h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.army)),
-        ...(pictures.length ? [h('span', { class: 'kuvat' }, ...pictures)] : []));
+        unitPictureRow(c.kinds, f));
       this.cards.set(f, b);
       this.el.append(b);
     }
@@ -728,7 +728,7 @@ export class StartMenu {
     const picker = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
     this.tutorialChoices = [];
     for (const f of ['noble', 'brute'] as const) {
-      const c = cards[f], pictures = c.kinds.map((k) => unitPicture(k, f)).filter((e) => e !== null);
+      const c = cards[f];
       const b = h('button', {
         type: 'button', class: 'puoli',
         onclick: () => {
@@ -738,7 +738,7 @@ export class StartMenu {
         },
       },
         h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.units)),
-        ...(pictures.length ? [h('span', { class: 'kuvat' }, ...pictures)] : []));
+        unitPictureRow(c.kinds, f));
       b.disabled = this.isBusy;
       this.tutorialChoices.push(b);
       picker.append(b);
