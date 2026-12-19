@@ -16,11 +16,10 @@ function rng(seed: number): () => number {
 
 const r1 = (n: number): string => n.toFixed(1);
 
-/**
- * Käsin vedetyn suorakaiteen polku pikseleinä: neljä erillistä, hieman kaarevaa vetoa,
- * jotka jatkuvat kulmissa vähän yli kuin kynällä vedettäessä.
- */
-export function inkBoxPath(w: number, h: number, seed: number): string {
+/** Yksi laatikon sivu: alku, ohjauspiste ja loppu. */
+interface BoxSide { sx: number; sy: number; cx: number; cy: number; ex: number; ey: number }
+
+function boxSides(w: number, h: number, seed: number): [top: BoxSide, right: BoxSide, bottom: BoxSide, left: BoxSide] {
   const r = rng(seed);
   const span = (lo: number, hi: number): number => lo + (hi - lo) * r();
   const m = 1.2; // viiva pysyy napin sisällä
@@ -28,7 +27,7 @@ export function inkBoxPath(w: number, h: number, seed: number): string {
   const over = (): number => span(0.5, 3.4);
   const jit = (): number => span(-0.9, 0.9);
   const bow = (len: number): number => span(-1, 1) * Math.min(1.6, len / 40);
-  const side = (ax: number, ay: number, bx: number, by: number, horizontal: boolean): string => {
+  const side = (ax: number, ay: number, bx: number, by: number, horizontal: boolean): BoxSide => {
     const len = horizontal ? bx - ax : by - ay;
     const sx = horizontal ? ax - over() : ax + jit();
     const sy = horizontal ? ay + jit() : ay - over();
@@ -37,24 +36,47 @@ export function inkBoxPath(w: number, h: number, seed: number): string {
     const t = span(0.35, 0.65);
     const cx = sx + (ex - sx) * t + (horizontal ? 0 : bow(len));
     const cy = sy + (ey - sy) * t + (horizontal ? bow(len) : 0);
-    return `M${r1(sx)} ${r1(sy)}Q${r1(cx)} ${r1(cy)} ${r1(ex)} ${r1(ey)}`;
+    return { sx, sy, cx, cy, ex, ey };
   };
   return [
     side(x0, y0, x1, y0, true),
     side(x1, y0, x1, y1, false),
     side(x0, y1, x1, y1, true),
     side(x0, y0, x0, y1, false),
-  ].join('');
+  ];
 }
 
-/** Lisää elementtiin musteella piirretyn laatikon, joka piirtyy uudelleen koon muuttuessa. */
+/**
+ * Käsin vedetyn suorakaiteen polku pikseleinä: neljä erillistä, hieman kaarevaa vetoa,
+ * jotka jatkuvat kulmissa vähän yli kuin kynällä vedettäessä.
+ */
+export function inkBoxPath(w: number, h: number, seed: number): string {
+  return boxSides(w, h, seed)
+    .map((s) => `M${r1(s.sx)} ${r1(s.sy)}Q${r1(s.cx)} ${r1(s.cy)} ${r1(s.ex)} ${r1(s.ey)}`).join('');
+}
+
+/** Saman laatikon sisus: täyttö seuraa vedettyjä viivoja, joten sen kulmat eivät pistä laatikosta ulos. */
+export function inkBoxFillPath(w: number, h: number, seed: number): string {
+  const [top, right, bottom, left] = boxSides(w, h, seed);
+  return `M${r1(left.sx)} ${r1(top.sy)}Q${r1(top.cx)} ${r1(top.cy)} ${r1(right.sx)} ${r1(top.ey)}` +
+    `Q${r1(right.cx)} ${r1(right.cy)} ${r1(right.ex)} ${r1(bottom.ey)}` +
+    `Q${r1(bottom.cx)} ${r1(bottom.cy)} ${r1(left.ex)} ${r1(bottom.sy)}` +
+    `Q${r1(left.cx)} ${r1(left.cy)} ${r1(left.sx)} ${r1(top.sy)}Z`;
+}
+
+/**
+ * Lisää elementtiin musteella piirretyn laatikon, joka piirtyy uudelleen koon muuttuessa.
+ * Laatikon sisus (luokka tayte) on läpinäkyvä, ellei tyyli anna sille väriä (päänapit, vuodenaika).
+ */
 export function inkBox<T extends HTMLElement>(el: T, seed: number): T {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'mustelaatikko');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('preserveAspectRatio', 'none'); // mitat ovat reunan kanssa, SVG on reunan sisällä: venytetään, ettei laatikko kutistu
+  const fill = document.createElementNS(SVG_NS, 'path');
+  fill.setAttribute('class', 'tayte');
   const path = document.createElementNS(SVG_NS, 'path');
-  svg.append(path);
+  svg.append(fill, path);
   el.append(svg);
   let drawn = '';
   const draw = (): void => {
@@ -62,6 +84,7 @@ export function inkBox<T extends HTMLElement>(el: T, seed: number): T {
     if (w === 0 || h === 0 || drawn === `${w}x${h}`) return;
     drawn = `${w}x${h}`;
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    fill.setAttribute('d', inkBoxFillPath(w, h, seed));
     path.setAttribute('d', inkBoxPath(w, h, seed));
   };
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(draw).observe(el);
@@ -123,7 +146,7 @@ export function inkOval<T extends HTMLElement>(el: T, seed: number, square = 2, 
   return el;
 }
 
-type Pt = readonly [number, number];
+export type Pt = readonly [number, number];
 
 /**
  * Siveltimellä tai sulkakynällä vedetty viiva täytettynä muotona: kulkee pisteiden a → c → b kautta
@@ -149,6 +172,55 @@ export function taperedStroke(a: Pt, c: Pt, b: Pt, width: number, steps = 14): s
   }
   const all = [...left, ...right.reverse()];
   return `M${all.map((p) => `${r1(p[0])} ${r1(p[1])}`).join('L')}Z`;
+}
+
+const r2 = (n: number): string => n.toFixed(2);
+
+/** Catmull-Rom-käyrä pisteiden läpi, tasavälein ja pienellä huojunnalla. */
+function wobblyTrace(pts: readonly Pt[], closed: boolean, wob: number, r: () => number): Pt[] {
+  const n = pts.length, out: Pt[] = [];
+  const at = (i: number): Pt => closed ? pts[(i + n) % n]! : pts[Math.max(0, Math.min(n - 1, i))]!;
+  let ox = 0, oy = 0;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    const steps = Math.max(3, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 1.6));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps, t2 = t * t, t3 = t2 * t;
+      const f = (k: 0 | 1): number => (2 * t3 - 3 * t2 + 1) * p1[k] + (t3 - 2 * t2 + t) * (p2[k] - p0[k]) * 0.5 +
+        (-2 * t3 + 3 * t2) * p2[k] + (t3 - t2) * (p3[k] - p1[k]) * 0.5;
+      ox = ox * 0.82 + (r() - 0.5) * wob; oy = oy * 0.82 + (r() - 0.5) * wob;
+      out.push([f(0) + ox, f(1) + oy]);
+    }
+  }
+  if (!closed) out.push(at(n - 1));
+  return out;
+}
+
+/**
+ * Kynän veto pisteiden läpi täytettynä muotona kuten pelin piirroksissa (render/pen.ts): viiva huojuu,
+ * sen paksuus vaihtelee ja päät ohenevat. Suljettu muoto vedetään alkuaan vähän yli (toista alkupisteet lopussa).
+ */
+export function inkStroke(pts: readonly Pt[], width: number, seed: number, wob = 0.35): string {
+  const r = rng(seed);
+  const p = wobblyTrace(pts, false, wob, r);
+  const left: Pt[] = [], right: Pt[] = [];
+  let v = 0.5;
+  p.forEach((q, i) => {
+    const a = p[Math.max(0, i - 1)]!, b = p[Math.min(p.length - 1, i + 1)]!;
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    v = v * 0.75 + r() * 0.25;
+    const t = i / (p.length - 1);
+    const end = Math.min(1, 0.3 + 5 * t) * Math.min(1, 0.18 + 3.2 * (1 - t));
+    const hw = (width / 2) * (0.6 + v * 0.8) * end;
+    left.push([q[0] - (dy / len) * hw, q[1] + (dx / len) * hw]);
+    right.push([q[0] + (dy / len) * hw, q[1] - (dx / len) * hw]);
+  });
+  return `M${[...left, ...right.reverse()].map((q) => `${r2(q[0])} ${r2(q[1])}`).join('L')}Z`;
+}
+
+/** Vesivärin alue: suljettu, reunastaan epätasainen muoto pisteiden läpi. */
+export function washPath(pts: readonly Pt[], seed: number, wob = 0.5): string {
+  return `M${wobblyTrace(pts, true, wob, rng(seed)).map((q) => `${r2(q[0])} ${r2(q[1])}`).join('L')}Z`;
 }
 
 /** Epätasainen mustetäplä (kruunun helmet, pisteet). */
@@ -260,8 +332,8 @@ export function inkPlainButtons(root: HTMLElement): void {
   }).observe(root, { childList: true, subtree: true });
 }
 
-/** Ottelussa jätetään piirtämättä napit, joilla on oma ulkonäkönsä: loki, lajien nimet, piilota-UI, kyltit ja tutoriaali. */
-const MATCH_SKIP = '.valintamuste, .valikko-nappi, .tausta-nappi, .piilota-ui-nappi, .laji, .loki button, .kyltit button, .tutoriaali button';
+/** Ottelussa jätetään piirtämättä napit, joilla on oma ulkonäkönsä: loki, lajien nimet, piilota-UI ja kyltit. */
+const MATCH_SKIP = '.valintamuste, .valikko-nappi, .tausta-nappi, .piilota-ui-nappi, .laji, .loki button, .kyltit button';
 const matchSeeds = new WeakMap<HTMLElement, number>();
 
 /** Yksi ottelun nappi: mustelaatikko. Painettua nappia ei ympyröidä, vaan sen laatikko ja teksti ovat punaista mustetta. */

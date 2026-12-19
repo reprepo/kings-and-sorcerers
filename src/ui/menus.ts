@@ -659,7 +659,7 @@ export class StartMenu {
 
     // 2) Näin pelaat -modaali: Classic / Saaristo -valitsin, oletuksena ottelun asetusten karttatyyppi
     this.help = new HelpBrowser(this.help?.current ?? settings.mapKind);
-    this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'modaali-sulje' });
+    this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const helpModal = h('div', {
       class: 'pergamentti revittu kortti modaali-kortti modaali-ohje',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-ohje', hidden: true,
@@ -675,7 +675,7 @@ export class StartMenu {
     );
 
     // 3) Asetukset -modaali
-    this.settingsCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'modaali-sulje' });
+    this.settingsCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const settingsModal = h('div', {
       class: 'pergamentti revittu kortti modaali-kortti modaali-asetukset',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-asetukset', hidden: true,
@@ -717,7 +717,7 @@ export class StartMenu {
 
   /** 4) Tutoriaalin puolivalinta: Noble (vakooja + M.O.L.E) tai Brute (jätti + lentävä vaunu). */
   private buildTutorialModal(): HTMLElement {
-    this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'modaali-sulje' });
+    this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const cards = tutorialCards();
     const picker = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
     this.tutorialChoices = [];
