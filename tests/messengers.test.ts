@@ -179,7 +179,7 @@ describe('käskyjen järjestys', () => {
   it('vanhempi käsky ei kumoa uudempaa, ja asetukset seurataan erikseen', () => {
     const a = arena();
     const u = a.put(0, 'swordsman', 45.5, 45.5);
-    const make = (x: number, extra = {}) => makeOrder(a.w, 0, { unitIds: [u.id], kind: 'move', points: [{ x, y: 45.5 }], strength: 1, ...extra }, [u], a.w.ground[0]);
+    const make = (x: number, extra = {}) => makeOrder(a.w, 0, { unitIds: [u.id], kind: 'move', points: [{ x, y: 45.5 }], ...extra }, [u], a.w.ground[0]);
     const first = make(60.5, { stance: 'dontAttack' }), second = make(30.5);
     receiveOrder(a.w, u, second);
     receiveOrder(a.w, u, first);

@@ -238,7 +238,7 @@ export class Hud {
     this.stockEls = { gold: stock('gold'), wood: stock('wood'), food: stock('food') };
     this.varatBox = h('div', { class: 'varat', role: 'group' }, this.stockEls.gold, this.stockEls.wood, this.stockEls.food);
     this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home, cls: 'piilotettava koti-nappi' });
-    this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu, cls: 'piilotettava' });
+    this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu });
     this.top = h('header', { class: 'pergamentti revittu ylapalkki' },
       this.factionControl.el, this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       this.homeBtn, this.menuBtn, this.quitBtn,

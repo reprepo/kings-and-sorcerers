@@ -96,7 +96,7 @@ export function guardKing(m: Mind, d: Defence, threat: Threat, brave: boolean): 
   if (mine > theirs * 1.3 && health > 0.5) return;
   if (gap(enemy, k) > 8 && mine > theirs * 0.6) return;
   if (cornered(m, k, close) && health > 0.15) { if (k.state !== 'fighting') order(m, [k], 'attack', [enemy]); return; }
-  order(m, [k], 'move', [refuge(m, k, close, mine < theirs * 0.5)], { strength: 3 });
+  order(m, [k], 'move', [refuge(m, k, close, mine < theirs * 0.5)]);
 }
 
 /** Pakeneminen ei auta, kun nopeampia on jo iholla ja niitä on vähän. */

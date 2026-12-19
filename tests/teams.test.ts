@@ -391,7 +391,7 @@ describe('lähteneen omaisuus ja katsojatila', () => {
     expect(v0.resources.gold).toBe(v1.resources.gold);
 
     const kingBefore = { ...v1.commander };
-    g0.command({ unitIds: [v0.own[0].id], kind: 'move', points: [{ x: 50, y: 50 }], strength: 3 });
+    g0.command({ unitIds: [v0.own[0].id], kind: 'move', points: [{ x: 50, y: 50 }] });
     expect(g0.donate('gold')).toBe(false);
     m.step();
     expect(g1.view().commander).toEqual(kingBefore);

@@ -20,7 +20,7 @@ const kingOf = (v: GameView): number => v.own.find((o) => o.kind === 'commander'
 const realSite = (seed: string) => generateMap(seed).sites.find((s) => s.real)!;
 /** Päärakennuksen paikka aloituspaikan kohdalle tai siitä siirrettynä. */
 const mainSpec = (king: number, base: Vec, dx = 0, dy = 0): CommandSpec =>
-  ({ unitIds: [king], kind: 'build', building: 'main', points: [{ x: Math.floor(base.x) - 1 + dx, y: Math.floor(base.y) - 1 + dy }], strength: 1 });
+  ({ unitIds: [king], kind: 'build', building: 'main', points: [{ x: Math.floor(base.x) - 1 + dx, y: Math.floor(base.y) - 1 + dy }] });
 const steps = (g: Game, n: number): void => { for (let i = 0; i < n; i++) g.step(); };
 
 describe('asetelma', () => {
@@ -110,7 +110,7 @@ function campaign(seed: string, soldiers = 10): { s: Scenario; us: Unit[] } {
 describe('näkymä ei vuoda totuutta', () => {
   it('viholliset ja osumat näkyvät vain valoissa, omat vain yhteydessä, ja edellinen paikka pitää paikkansa', () => {
     const { s, us } = campaign('vuoto'), w = s.world, m = generateMap('vuoto'), site = realSite('vuoto');
-    commandUnits(w, w.players[0].belief!, { unitIds: us.slice(0, 8).map((u) => u.id), kind: 'attack', points: [site.near, m.enemyBase], strength: 1 });
+    commandUnits(w, w.players[0].belief!, { unitIds: us.slice(0, 8).map((u) => u.id), kind: 'attack', points: [site.near, m.enemyBase] });
     const look = (): GameView => buildView(w, w.players[0].belief!);
     let prev = look(), seen = 0;
     for (let i = 0; i < 3000 && !stepScenario(s); i++) {
@@ -152,7 +152,7 @@ describe('näkymä ei vuoda totuutta', () => {
     const { s } = campaign('versio', 0), w = s.world, b = w.players[0].belief!;
     const scout = s.envoys[0].unit!;
     const key = (): string => b.chart.terrain.join() + JSON.stringify([...b.chart.marks]);
-    commandUnits(w, b, { unitIds: [scout.id], kind: 'move', points: [realSite('versio').near], strength: 1 });
+    commandUnits(w, b, { unitIds: [scout.id], kind: 'move', points: [realSite('versio').near] });
     let [content, live, cv, lv] = [key(), b.liveTerrain.slice(), b.chartVersion, b.liveTerrainVersion];
     for (let i = 0; i < 900; i++) {
       stepScenario(s);
@@ -200,7 +200,7 @@ describe('ottelun loppu', () => {
     expect(r.units.some((u) => u.team === 1 && u.kind === 'commander')).toBe(true);
     const tick = g.view().tick;
     g.step();
-    g.command({ unitIds: [king], kind: 'stop', points: [], strength: 1 });
+    g.command({ unitIds: [king], kind: 'stop', points: [] });
     expect(g.train(g.view().buildings[0]?.id ?? 0, 'worker')).toBe('notPossible');
     expect(g.view().tick).toBe(tick);
   }, 30_000);
@@ -213,8 +213,8 @@ it('sama seed ja samat käskyt antavat saman ottelun', () => {
       const v = g.view();
       if (i === 60) g.command(mainSpec(kingOf(v), v.base));
       if (i > 700 && i % 100 === 0 && v.buildings[0]) g.train(v.buildings[0].id, 'worker');
-      if (i === 2500) g.command({ unitIds: v.own.map((o) => o.id), kind: 'gather', points: [treeNear(v)], strength: 1 });
-      if (i === 3500) g.command({ unitIds: v.own.map((o) => o.id), kind: 'move', points: [generateMap('toisto').sites[0].near], strength: 2, returnHome: true });
+      if (i === 2500) g.command({ unitIds: v.own.map((o) => o.id), kind: 'gather', points: [treeNear(v)] });
+      if (i === 3500) g.command({ unitIds: v.own.map((o) => o.id), kind: 'move', points: [generateMap('toisto').sites[0].near], returnHome: true });
       g.step();
     }
     if (i % 25 === 0) expect(a.view()).toEqual(b.view());

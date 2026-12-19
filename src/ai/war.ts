@@ -336,7 +336,7 @@ function leadMinis(m: Mind, minis: OwnView[], at: Vec, w: War): void {
   const gapMax = 6 * Math.min(1, lightMul(m));
   minis.forEach((u, i) => {
     const hurt = u.hp < u.maxHp * 0.5, spot = clampPoint(toward(at, ahead, hurt ? -6 : w.phase === 'march' ? 0.5 : -2.5 - i * 1.5), m.mapSize);
-    if (gap(u, spot) > (w.phase === 'march' && !hurt ? gapMax : 2.5)) order(m, [u], 'move', [spot], { strength: 2, stance: 'whenAttacked' });
+    if (gap(u, spot) > (w.phase === 'march' && !hurt ? gapMax : 2.5)) order(m, [u], 'move', [spot], { stance: 'whenAttacked' });
   });
 }
 
@@ -473,7 +473,7 @@ function comeBack(m: Mind, w: War, force: OwnView[], at: Vec): void {
   w.orderedAt = m.tick;
   // Paluu samaa tietä, jota tultiin: se on varmasti auki.
   const back = [...w.path.slice(0, Math.max(0, w.leg)).filter((p) => gap(p, m.home) < gap(at, m.home) - 4).reverse(), rally(m)];
-  order(m, force.filter((u) => first || (u.live && u.state !== 'moving' && gap(u, m.home) > 16)), 'move', back, { strength: first ? 2 : 1, returnHome: true });
+  order(m, force.filter((u) => first || (u.live && u.state !== 'moving' && gap(u, m.home) > 16)), 'move', back, { returnHome: true });
 }
 
 /** Kotona tarvitaan apua: armeija kääntyy, ellei se ole jo voittamassa. */
@@ -509,7 +509,7 @@ function lostTouch(m: Mind, w: War, force: OwnView[]): void {
   if (mini && m.tick - w.phaseAt < 90 * SECOND * Math.max(1, m.mapSize / MAP_SIZE)) {
     const last = middle(force), leg = w.phase === 'march' ? w.path[w.leg] : undefined;
     const at = leg && gap(last, leg) > 1 ? clampPoint(toward(last, leg, Math.min(7, gap(last, leg))), m.mapSize) : last;
-    if (gap(mini, at) > 3) { if (m.tick - w.orderedAt > 3 * SECOND) { w.orderedAt = m.tick; order(m, [mini], 'move', [at], { strength: 2 }); } return; }
+    if (gap(mini, at) > 3) { if (m.tick - w.orderedAt > 3 * SECOND) { w.orderedAt = m.tick; order(m, [mini], 'move', [at]); } return; }
   }
   const goal = foeKing(m) ?? foeBase(m), bold = (w.phase === 'siege' || (!mini && w.path.length > 0)) && powerOf(m, force) > guessFoe(m) * 0.5;
   const pts = bold ? [...(w.phase === 'march' ? w.path.slice(w.leg) : [goal]), ...sweepAround(m, goal)] : [rally(m)];

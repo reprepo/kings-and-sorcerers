@@ -140,7 +140,7 @@ describe('jonon toisto', () => {
   it('julkinen rajapinta: työmaalle voi jonottaa ja toisto näkyy rakennuksen näkymässä', () => {
     const g = createGame('toisto', 'noble');
     const v0 = g.view(), king = v0.own.find((u) => u.kind === 'commander')!;
-    g.command({ unitIds: [king.id], kind: 'build', building: 'main', points: [{ x: Math.floor(v0.base.x) - 1, y: Math.floor(v0.base.y) - 1 }], strength: 1 });
+    g.command({ unitIds: [king.id], kind: 'build', building: 'main', points: [{ x: Math.floor(v0.base.x) - 1, y: Math.floor(v0.base.y) - 1 }] });
     for (let i = 0; i < 400 && !g.view().buildings.some((b) => b.kind === 'main'); i++) g.step();
     const main = g.view().buildings.find((b) => b.kind === 'main')!;
     expect(main.progress).toBeLessThan(1);

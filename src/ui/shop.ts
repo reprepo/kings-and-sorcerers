@@ -1,10 +1,11 @@
-// Ostonapit: kuva, nimi, hinta ja syy, miksi nappi ei ole käytössä. Alla yksi selitysrivi osoitetusta napista.
+// Ostonapit: kuva, nimi, hinta ja syy, miksi nappi ei ole käytössä. Rakennusvalikossa alla on selitysrivi osoitetusta napista,
+// tuotantorakennuksessa napissa näkyy aina valmistusaika eikä osoittaminen näytä mitään.
 import { tr } from '../i18n';
 import type { Cost } from '../sim/data';
 import { h, setAttr, setText, show, SteadyText } from './dom';
 import type { QuotaBadge, Shortage } from './economy';
 import { withKey } from './hotkeys';
-import { price, setProblem } from './icons';
+import { duration, price, setProblem } from './icons';
 
 /** Pitkät suomen yhdyssanat (Ilmatorjuntalaiva) saavat tavutuskohdan, jotta nimi rivittyy kapeassa napissa eikä valu yli. */
 const JOINTS = /(?<=\p{L}{3})(?=torjunta|laiva|kuljetus|torni|rakennus|komentaja|viejä)/gu;
@@ -13,9 +14,9 @@ export const breakable = (name: string): string => name.replace(JOINTS, '\u00ad'
 export interface Ware { name: string; picture: Node | null; help?: string; key?: string }
 /** counter = laskurit kuvakkeen kulmissa: queue = jonossa olevat (oikea), quota = kiintiö "nyt/tavoite" (vasen). */
 export interface Offer {
-  cost: Cost; food?: number; problem: Shortage | null; name?: string; key?: string; seconds?: number; timeLabel?: string; pressed?: boolean;
+  cost: Cost; food?: number; problem: Shortage | null; name?: string; key?: string; pressed?: boolean;
+  seconds?: number; timeLabel?: string; // tuotannossa: valmistusaika napissa ja sen nimi ruudunlukijalle
   counter?: { queue: string; quota: QuotaBadge | null };
-  hint?: string; // lisärivi selitykseen, esim. hiiren napit
 }
 /** Klikkauksen tiedot: right = oikea nappi, shift = Shift pohjassa. */
 export interface PickInfo { right: boolean; shift: boolean }
@@ -30,25 +31,22 @@ export class Shop<K extends string> {
   private detailText = h('span');
   private steady = new SteadyText(this.detail, this.detailName, ' ', this.detailText);
 
-  /** pick saa klikkauksen tiedot; oikea klikkaus välitetään vain, jos rightClick on päällä. */
-  constructor(private wares: ReadonlyMap<K, Ware>, pick: (kind: K, how: PickInfo) => void, rightClick = false) {
+  /** pick saa klikkauksen tiedot. making = tuotantorakennus: myös oikea klikkaus välitetään, ja selitysten tilalla on aika napissa. */
+  constructor(private wares: ReadonlyMap<K, Ware>, pick: (kind: K, how: PickInfo) => void, private making = false) {
     for (const [kind, w] of wares) {
       const name = h('span', { class: 'nimi' }, withKey(breakable(w.name), w.key)), cost = h('span', { class: 'ostohinta' }), note = h('small');
       const counter = h('b', { class: 'tuotantolaskuri', 'aria-hidden': 'true' });
       const quota = h('b', { class: 'tuotantolaskuri kiintio', 'aria-hidden': 'true' });
       const point = (): void => { this.pointed = kind; this.explain(); };
-      const el = h('button', { type: 'button', class: 'osto', onclick: (e: MouseEvent) => pick(kind, { right: false, shift: e.shiftKey }), onmouseenter: point, onfocus: point },
+      const el = h('button', { type: 'button', class: 'osto', onclick: (e: MouseEvent) => pick(kind, { right: false, shift: e.shiftKey }), ...(making ? {} : { onmouseenter: point, onfocus: point }) },
         ...(w.picture ? [w.picture] : []), name, cost, note, counter, quota);
-      if (rightClick) {
+      if (making) {
         el.addEventListener('contextmenu', (e) => {
           e.preventDefault();
           pick(kind, { right: true, shift: e.shiftKey });
         });
       }
-      if (w.key) {
-        setAttr(el, 'aria-keyshortcuts', w.key.toLowerCase());
-        setAttr(el, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${w.key.length === 1 ? w.key.toUpperCase() : w.key}.`);
-      }
+      this.setKey(el, w.key);
       this.items.set(kind, { el, name, price: cost, note, counter, quota });
       this.el.append(el);
     }
@@ -64,15 +62,13 @@ export class Shop<K extends string> {
       const w = this.wares.get(kind)!;
       const shortcut = o.key ?? w.key;
       setText(i.name, withKey(breakable(o.name ?? w.name), shortcut));
-      if (shortcut) {
-        setAttr(i.el, 'aria-keyshortcuts', shortcut.toLowerCase());
-        setAttr(i.el, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${shortcut.length === 1 ? shortcut.toUpperCase() : shortcut}.`);
-      } else {
-        i.el.removeAttribute('aria-keyshortcuts');
-        i.el.removeAttribute('title');
+      this.setKey(i.el, shortcut);
+      const seconds = this.making ? Math.round(o.seconds ?? 0) : 0;
+      const key = `${o.cost.gold},${o.cost.wood},${o.food ?? 0},${seconds}`;
+      if (i.price.dataset.key !== key) {
+        i.price.dataset.key = key;
+        i.price.replaceChildren(price({ ...o.cost, food: o.food ?? 0 }), ...(seconds ? [duration(seconds, o.timeLabel ?? tr('Time', 'Kesto'))] : []));
       }
-      const key = `${o.cost.gold},${o.cost.wood},${o.food ?? 0}`;
-      if (i.price.dataset.key !== key) { i.price.dataset.key = key; i.price.replaceChildren(price({ ...o.cost, food: o.food ?? 0 })); }
       setProblem(i.el, i.note, o.problem);
       setAttr(i.el, 'aria-pressed', String(!!o.pressed));
       setText(i.counter, o.counter?.queue ?? '');
@@ -82,20 +78,23 @@ export class Shop<K extends string> {
       i.quota.classList.toggle('taynna', !!q?.active && q.full);
       if (o.pressed) this.pointed = kind;
     }
-    this.steady.reserve([...offers].flatMap(([kind, o]) => { const w = this.wares.get(kind); return w ? [[`${w.name}.`, this.text(w, o)] as const] : []; }));
+    if (this.making) return;
+    this.steady.reserve([...offers].flatMap(([kind]) => { const w = this.wares.get(kind); return w ? [[`${w.name}.`, w.help ?? ''] as const] : []; }));
     this.explain();
+  }
+
+  /** Pikanäppäin ruudunlukijalle ja rakennusvalikossa myös vihjeeseen. */
+  private setKey(el: HTMLElement, key: string | undefined): void {
+    if (key) setAttr(el, 'aria-keyshortcuts', key.toLowerCase()); else el.removeAttribute('aria-keyshortcuts');
+    if (key && !this.making) setAttr(el, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${key.length === 1 ? key.toUpperCase() : key}.`); else el.removeAttribute('title');
   }
 
   private explain(): void {
     const kind = this.pointed !== null && this.shown.has(this.pointed) ? this.pointed : this.shown.keys().next().value;
-    const w = kind !== undefined && this.wares.get(kind), o = kind !== undefined && this.shown.get(kind);
-    show(this.detail, !!w && !!o);
-    if (!w || !o) return;
+    const w = kind !== undefined && this.wares.get(kind);
+    show(this.detail, !!w);
+    if (!w) return;
     setText(this.detailName, `${w.name}.`);
-    setText(this.detailText, this.text(w, o));
-  }
-  private text(w: Ware, o: Offer): string {
-    const time = o.seconds ? `${o.timeLabel ?? tr('Time', 'Kesto')} ${Math.round(o.seconds)} s.` : '';
-    return [w.help, time, o.hint].filter(Boolean).join(' ');
+    setText(this.detailText, w.help ?? '');
   }
 }

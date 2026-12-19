@@ -3,7 +3,7 @@
 // &all (kaukaisetkin valittuina)  &nosel  &boss (komentaja kävelee)  &still (ei liikettä)
 // village: tukikohta ja työläiset (&fell puita kaatuu, &grow työmaat etenevät), stages: työmaiden vaiheet, fire: vauriot ja romahdus, big: 150 yksikköä ja 20 rakennusta
 // &place=main|barracks|farm &at=x,y &result=ok|blocked|unknown: sijoitettava rakennus  &building=n (n:s rakennus valittuna)  &art=regex &k=2: vain nimetyt kuvat
-// units: kaikki yksiköt ja muodot (&faction=brute|noble), walls: muurit joka asennossa, siege: piiritys tehosteineen, base: vihollisen tukikohta kartalla ja valossa
+// units: kaikki yksiköt ja muodot (&faction=brute|noble), burrow: M.O.L.E maan alla metsässä, vuorilla ja sillalla, walls: muurit joka asennossa, siege: piiritys tehosteineen, base: vihollisen tukikohta kartalla ja valossa
 // &drag: vedetty muuri sijoitettavana  &place=scoutTower|archerTower: näkökehä  &icons: käyttöliittymän kuvat
 // &stages: saman jonon joukot eri vaiheissa (ilman muita)
 // &queue: käskyjono lähetettynä, &shift: vielä lähettämättömät vaiheet (molemmat käyvät yhdessä)

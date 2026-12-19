@@ -63,7 +63,7 @@ describe('hyökkäykset', () => {
     const king = a.me.king;
     king.x = king.post.x = 15.5; king.y = king.post.y = 70.5;
     const foe = a.put(1, 'swordsman', 18.5, 15.5);
-    const order = makeOrder(a.w, 1, { unitIds: [], kind: 'attack', points: [{ x: 15.5, y: 15.5 }], strength: 1 }, [foe], a.w.ground[1]);
+    const order = makeOrder(a.w, 1, { unitIds: [], kind: 'attack', points: [{ x: 15.5, y: 15.5 }] }, [foe], a.w.ground[1]);
     receiveOrder(a.w, foe, order);
     a.until(() => foe.siege !== 0);
     const s = a.put(0, 'swordsman', 18.5, 19.5);
@@ -75,7 +75,7 @@ describe('hyökkäykset', () => {
   it('kaikilla kartoilla ensimmäinen hyökkäys löytää perille', () => {
     for (let i = 0; i < 12; i++) {
       const s = createScenario(practice(`aalto${i}`)), w = s.world, king = w.players[0].king;
-      commandUnits(w, w.players[0].belief!, { unitIds: [king.id], kind: 'build', building: 'main', points: [{ x: Math.floor(king.x) - 1, y: Math.floor(king.y) - 1 }], strength: 1 });
+      commandUnits(w, w.players[0].belief!, { unitIds: [king.id], kind: 'build', building: 'main', points: [{ x: Math.floor(king.x) - 1, y: Math.floor(king.y) - 1 }] });
       s.scripts[0].waves.nextAt = 40 * TPS;
       let best = Infinity;
       for (let t = 0; t < 180 * TPS && best > 6; t++) {

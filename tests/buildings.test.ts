@@ -46,7 +46,7 @@ describe('edellytykset', () => {
     a.command({ unitIds: [u.id], kind: 'build', building: 'archerTower', points: [p(20, 20)] });
     expect(u.build).toBeNull();
     expect(a.texts()).toEqual(['Tarvitset ensin rakennuksen: Parakit.']);
-    a.command({ unitIds: [u.id], kind: 'build', building: 'barracks', points: [p(20, 20)], then: [{ kind: 'build', building: 'archerTower', points: [p(25, 20)], strength: 1 }] });
+    a.command({ unitIds: [u.id], kind: 'build', building: 'barracks', points: [p(20, 20)], then: [{ kind: 'build', building: 'archerTower', points: [p(25, 20)] }] });
     a.until(() => a.w.buildings.some((b) => b.kind === 'archerTower' && b.done), 3000);
     a.run(2);
     for (const kind of ['cannonTower', 'fortress', 'castle'] as const) {
@@ -231,7 +231,7 @@ describe('muurit ja portit', () => {
     a.b.log = [];
     const u = a.put(0, 'worker', 18.5, 20.5);
     const tiles = line(21, 19, 1, 0, 8); // farmi peittää ruudut 24 ja 25
-    a.command({ unitIds: [u.id], kind: 'build', building: 'wall', points: tiles, then: [{ kind: 'move', points: [p(22.5, 24.5)], strength: 1 }] });
+    a.command({ unitIds: [u.id], kind: 'build', building: 'wall', points: tiles, then: [{ kind: 'move', points: [p(22.5, 24.5)] }] });
     expect(a.own(u)!.queue).toHaveLength(1);
     a.until(() => !u.current && !u.active, 4000);
     expect(walls(a).map((b) => b.x)).toEqual([21, 22, 23, 26, 27, 28]);
@@ -497,14 +497,14 @@ describe('monen rakennuksen jono ja plannedBuilds', () => {
       kind: 'build',
       building: 'farm',
       points: [p(22, 18), p(24, 18)],
-      then: [{ kind: 'build', building: 'barracks', points: [p(22, 21)], strength: 1 }],
+      then: [{ kind: 'build', building: 'barracks', points: [p(22, 21)] }],
     }, 0);
     a.command({
       unitIds: [far.id],
       kind: 'build',
       building: 'farm',
       points: [p(54, 15)],
-      then: [{ kind: 'build', building: 'farm', points: [p(56, 15)], strength: 1 }],
+      then: [{ kind: 'build', building: 'farm', points: [p(56, 15)] }],
     }, 0);
 
     expect(a.view(0).plannedBuilds).toEqual([

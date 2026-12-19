@@ -1,19 +1,19 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, isCarrier, isShip } from '../sim/data';
-import type { BuildingKind, Faction, MapKind, MineView, OwnView, SpellKind, Strength, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
+import type { BuildingKind, Faction, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
 import type { AreaAction } from './area';
 import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
-import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
+import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
 import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
-import { HIDDEN_TEXT } from './magic';
+import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
-import { cargoText, STANCE_UI, STRENGTH_UI } from './panel-text';
+import { cargoText, STANCE_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
 import { StatLine, unitStats } from './unit-stats';
 
@@ -27,7 +27,6 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
     gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa', follow: 'seuraa',
   },
 );
-const STRENGTHS: readonly Strength[] = [1, 2, 3];
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 
 /** Kotiinpaluun nappi: maajoukot palaavat päärakennukselle, laivat telakalle ja sukellusvene vie sinne piirroksensa. */
@@ -45,7 +44,6 @@ export type Aim = null | 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'fo
 export interface PanelActions extends BuildingActions, MagicActions {
   order(intent: Intent): void;
   aim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'unload'): void;
-  strength(s: Strength): void;
   cycleStance(step: 1 | -1): void; // tulitilanappi: vasen klikkaus eteenpäin, oikea taaksepäin
   toggleHold(): void;
   toggleFight(): void;
@@ -75,7 +73,6 @@ export interface PanelState {
   building: BuildingState | null;
   mine: MineView | null;
   requested: ReadonlyMap<number, Requested>;
-  strength: Strength;
   aim: Aim;
   areaMode?: AreaAction | null;
   queue: { labels: string[]; count: number } | null; // valittujen tiedetyt käskyt, nykyinen ensin
@@ -106,6 +103,20 @@ function setSwitch(b: HTMLElement, value: HTMLElement, s: Switch): void {
   setText(value, switchText(s));
 }
 
+/** Näkymättömyyden jäljellä oleva aika: palkki ja sekunnit kunnon vieressä. null piilottaa. */
+class CloakTime {
+  private fill = h('b');
+  readonly bar = h('i', { class: 'palkki peite' }, this.fill);
+  readonly text = h('span', { class: 'kunto peiteaika' });
+  set(c: CloakLeft | null): void {
+    show(this.bar, !!c); show(this.text, !!c);
+    if (!c) return;
+    setAttr(this.fill, 'style', `width:${Math.round(c.part * 100)}%`);
+    setText(this.text, `${c.seconds} s`);
+    setAttr(this.text, 'aria-label', tr(`Invisible for ${c.seconds} seconds`, `Näkymätön vielä ${c.seconds} sekuntia`));
+  }
+}
+
 /** Numeroitu lista käskyistä yhdellä tai kahdella rivillä. */
 class QueueList {
   private title = h('b');
@@ -130,7 +141,7 @@ export class Panel {
   private titlePicKey = '';
   private title = h('h2', {}, this.titlePic, this.titleText);
   private soloStats = new StatLine(true);
-  private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement; stats: StatLine }>();
+  private rows = new Map<UnitKind, { row: HTMLElement; name: HTMLElement; cells: HTMLElement; hp: HTMLElement; cloak: CloakTime; stats: StatLine }>();
   private live = h('span', {
     class: 'merkki yhteys',
     title: tr('Unit is near the king, a commander, or a friendly building. Obeys immediately.', 'Joukko on lähellä kuningasta, komentajaa tai omaa rakennusta. Se tottelee heti.'),
@@ -147,6 +158,8 @@ export class Panel {
   private soloHp = h('span', { class: 'kunto' });
   private soloFill = h('b');
   private soloBar = h('i', { class: 'palkki vihrea' }, this.soloFill);
+  private soloCloak = new CloakTime();
+  private solo = h('div', { class: 'kunnot' }, this.soloBar, this.soloHp, this.soloCloak.bar, this.soloCloak.text);
   private queue = new QueueList('');
   private collected = new QueueList('uusi');
   private awaiting = h('p', { class: 'matkalla', title: tr('The messenger will report back whether the order was delivered.', 'Viestinviejä kertoo palattuaan, menikö käsky perille.') });
@@ -158,8 +171,6 @@ export class Panel {
   private holdState = h('span', { class: 'arvo' });
   private fight: HTMLButtonElement;
   private fightState = h('span', { class: 'arvo' });
-  private strength = new Map<Strength, HTMLButtonElement>();
-  private strengthHelp = h('p', { class: 'selitys' });
   private aims: Record<'move' | 'attack' | 'ground' | 'fight' | 'patrol', HTMLButtonElement>;
   private unload: HTMLButtonElement;
   private cargo = h('p', { class: 'tila kyydissa' });
@@ -259,9 +270,9 @@ export class Panel {
       const name = button('', () => act.onlyKind(k), { cls: 'laji', help: tr('Click to select only these.', 'Klikkaus valitsee vain nämä.') });
       const cells = h('span', { class: 'solut', 'aria-hidden': 'true' });
       const hp = h('span', { class: 'kunto' });
-      const stats = new StatLine(false);
-      const row = h('div', { class: 'lajirivi' }, name, cells, hp, stats.el);
-      this.rows.set(k, { row, name: name.firstElementChild as HTMLElement, cells, hp, stats });
+      const cloak = new CloakTime(), stats = new StatLine(false);
+      const row = h('div', { class: 'lajirivi' }, name, cells, h('span', { class: 'lajikunto' }, hp, h('span', { class: 'lajipeite' }, cloak.text, cloak.bar)), stats.el);
+      this.rows.set(k, { row, name: name.firstElementChild as HTMLElement, cells, hp, cloak, stats });
       const pic = unitPicture(k, faction);
       if (pic) name.prepend(pic);
       this.kinds.append(row);
@@ -282,20 +293,14 @@ export class Panel {
     });
     this.fight.append(this.fightState);
 
-    const strengths = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Next order strength', 'Seuraavan käskyn voimakkuus') });
-    for (const s of STRENGTHS) {
-      const el = button(STRENGTH_UI[s].label, () => act.strength(s), { ...STRENGTH_UI[s], key: STRENGTH_KEYS[s], cls: 'valinta', toggle: true });
-      this.strength.set(s, el);
-      strengths.append(el);
-    }
     this.combat.append(
       h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Stance', 'Käytöstila')), this.fight), stances,
-      h('h3', {}, tr('Next order strength', 'Seuraavan käskyn voimakkuus')), strengths, this.strengthHelp,
     );
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      this.soloStats.el, commands, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.soloBar, this.soloHp), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat,
+      h('div', { class: 'vieritys' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat),
+      commands,
     );
 
     // Pikavalinnat pysyvät nurkassa paikallaan, vaikka paneelin korkeus vaihtuu.
@@ -338,7 +343,7 @@ export class Panel {
 
   update(state: PanelState): void {
     const fi = getLang() === 'fi';
-    const { units, requested, strength, aim } = state;
+    const { units, requested, aim } = state;
     // Ei disabled-tilaa: sellainen nappi nielisi hiiren noston, jos valintalaatikko päättyy sen päälle.
     setAttr(this.soldierBtn, 'aria-disabled', String(!state.soldiers));
     setAttr(this.scoutBtn, 'aria-disabled', String(!state.idleScouts));
@@ -382,6 +387,7 @@ export class Panel {
       setText(r.name, `${n} ${KIND_NAMES[kind][n === 1 ? 0 : 1]}`);
       const hp = k.units.reduce((a, u) => a + u.hp, 0), max = k.units.reduce((a, u) => a + u.maxHp, 0);
       setText(r.hp, `${percent(hp, max)} %`);
+      r.cloak.set(cloakLeft(k.units, state.tick));
       r.stats.set(unitStats(kind, this.faction, state.upgrades));
       while (r.cells.childElementCount > n) r.cells.lastElementChild!.remove();
       while (r.cells.childElementCount < n) r.cells.append(h('i', {}, h('b')));
@@ -394,11 +400,12 @@ export class Panel {
     }
 
     // Yhden joukon kunto mahtuu tilan viereen.
-    show(this.soloBar, s.total === 1); show(this.soloHp, s.total === 1);
+    show(this.solo, s.total === 1);
     if (s.total === 1) {
       setText(this.soloHp, `${Math.ceil(s.hp)} / ${s.maxHp}`);
       setAttr(this.soloFill, 'style', `width:${percent(s.hp, s.maxHp)}%`);
-      this.soloBar.parentElement!.classList.toggle('heikko', s.hp / s.maxHp <= 0.35);
+      this.soloCloak.set(cloakLeft(units, state.tick));
+      this.solo.classList.toggle('heikko', s.hp / s.maxHp <= 0.35);
     }
 
     const only = (n: number): string => (n === s.total ? '' : ` ${n}`);
@@ -426,7 +433,7 @@ export class Panel {
     const builders = units.every((u) => isBuilder(u.kind) && !u.thrall);
     const gather = builders && units.some((u) => u.kind === 'worker');
     const fighters = s.armed > 0 && !gather; // kuningas työläisten kanssa on rakentamassa, ei taistelemassa
-    show(this.combat, fighters && (!tut || tut.commands.stance || tut.commands.strength || tut.commands.fight));
+    show(this.combat, fighters && (!tut || tut.commands.stance || tut.commands.fight));
     show(this.queryBtn, !tut || tut.commands.query);
     show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
     if (state.upgrades) {
@@ -488,17 +495,11 @@ export class Panel {
     show(this.repeat, !tut || tut.commands.returnHome);
     setSwitch(this.repeat, this.repeatState, s.repeat);
     this.updateBuild(state);
-    if (!fighters || (tut && !tut.commands.stance && !tut.commands.strength && !tut.commands.fight)) return;
+    if (!fighters || (tut && !tut.commands.stance && !tut.commands.fight)) return;
 
     this.updateStance(s);
     setSwitch(this.holdBtn, this.holdState, s.hold);
     setSwitch(this.fight, this.fightState, s.fight);
-
-    for (const [st, el] of this.strength) {
-      setAttr(el, 'aria-pressed', String(st === strength));
-      setAttr(el, 'data-voima', String(st));
-    }
-    setText(this.strengthHelp, STRENGTH_UI[strength].help);
   }
 
   /** Tulitilanappi: nimi ja palkki näyttävät yhteisen tilan, sekavalinnassa lukumäärät. */

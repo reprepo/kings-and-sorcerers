@@ -154,7 +154,7 @@ describe('taistelu merellä', () => {
       else expect(sw.hp, kind).toBe(1e6);
       kill(sw);
       const farm = a.raise('farm', 59, 30, 1), full = farm.hp;
-      a.command({ unitIds: [ship.id], kind: 'attack', points: [p(60, 31)], targetId: farm.id, strength: 2 });
+      a.command({ unitIds: [ship.id], kind: 'attack', points: [p(60, 31)], targetId: farm.id });
       a.run(25 * TPS);
       if (shells) expect(farm.hp, kind).toBeLessThan(full);
       else expect(farm.hp, kind).toBe(full);
@@ -168,7 +168,7 @@ describe('taistelu merellä', () => {
     radio(a);
     const ship = a.put(0, 'battleship', 48.5, 60.5);
     const farm = a.raise('farm', 59, 30, 1), full = farm.hp;
-    a.command({ unitIds: [ship.id], kind: 'attack', points: [p(60, 31)], targetId: farm.id, strength: 2 });
+    a.command({ unitIds: [ship.id], kind: 'attack', points: [p(60, 31)], targetId: farm.id });
     a.until(() => farm.hp < full, 60 * TPS);
     expect(Math.hypot(ship.x - 60, ship.y - 31)).toBeLessThan(STATS.battleship.range + 2);
     expect(isSea(a.w.ground[0][tileOf(ship)])).toBe(true);
@@ -621,7 +621,7 @@ describe('verkko ja determinismi', () => {
       const m = { t: 'train', buildingId: 5, kind };
       expect(parseClientMessage(JSON.stringify(m))).toEqual(m);
     }
-    expect(PROTOCOL_VERSION).toBe(5);
+    expect(PROTOCOL_VERSION).toBe(6);
     const a = isles({ faction: 'noble', seasons: true });
     a.w.tick = a.w.climate.seasonTicks * 2 - 1;
     a.run(1);

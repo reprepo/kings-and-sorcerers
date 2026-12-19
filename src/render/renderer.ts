@@ -120,12 +120,14 @@ export class Renderer {
     this.units.onTreeHit = (at, radius, when) => this.liveFeatures.shakeTrees(at, radius, when);
     this.units.towerTop = (from, to) => this.buildings.towerTop(from, to);
     this.trails = new TrailLayer(art);
+    this.units.onBridge = this.trails.onBridge = this.onBridge;
     this.climate = new ClimateLayer(art);
     this.orders = new OrderLayer(art);
     this.normal.addChild(
+      this.trails.view, this.units.below, // maan alla: puut ja vuoret peittävät
       this.inkFeatures.view, this.liveFeatures.view,
-      this.trails.view, this.climate.under, this.units.effects.under, this.buildings.chart, this.units.marks, this.orders.below, this.units.ghosts,
-      this.units.live, this.units.air, this.units.effects.over, this.climate.over, this.buildings.plan, this.orders.above,
+      this.trails.bridge, this.climate.under, this.units.effects.under, this.buildings.chart, this.units.marks, this.orders.below, this.units.ghosts,
+      this.units.live, this.units.status, this.units.air, this.units.effects.over, this.climate.over, this.buildings.plan, this.orders.above,
     );
     this.world.addChild(this.ground.mesh, this.normal, this.sketch.view, this.letter.view);
     this.stage.addChild(this.world, this.climate.screen, this.orders.screen);
@@ -166,8 +168,9 @@ export class Renderer {
     this.ground = new Ground(this.art, this.ink, this.liveField, this.progress, this.light, this.sketch, n);
     this.inkFeatures = new FeatureLayer(this.art, 'ink', n);
     this.liveFeatures = new FeatureLayer(this.art, 'colour', n);
-    this.normal.addChildAt(this.inkFeatures.view, 0);
-    this.normal.addChildAt(this.liveFeatures.view, 1);
+    const above = this.normal.getChildIndex(this.units.below) + 1;
+    this.normal.addChildAt(this.inkFeatures.view, above);
+    this.normal.addChildAt(this.liveFeatures.view, above + 1);
     this.world.addChildAt(this.ground.mesh, 0);
     this.world.addChildAt(this.sketch.view, 2);
 
@@ -260,7 +263,7 @@ export class Renderer {
     this.ground.setSimple(false);
     this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear(); this.ground.resetClimate();
     this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.climate.reset(); this.orders.reset();
-    this.units.live.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = 0xffffff;
+    this.units.live.tint = this.units.below.tint = this.units.status.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = 0xffffff;
     this.chartVersion = this.liveVersion = -1;
     this.spectateKey = '';
     this.emptyMineKey = '';
@@ -306,7 +309,7 @@ export class Renderer {
     this.sketch.view.visible = sketch;
     if (sketch) this.sketch.frame(view.tick, view.faction, zoom, now, inView);
     else this.play(view, a, overlay, truth, now, zoom, inView);
-    this.letter.frame(zoom, now);
+    this.letter.frame(zoom, now, a);
 
     this.world.scale.set(zoom / U);
     this.world.position.set(this.size.w / 2 - this.cam.x * zoom, this.size.h / 2 - this.cam.y * zoom);
@@ -314,7 +317,7 @@ export class Renderer {
     this.ground.frame(zoom * this.size.dpr, now / 1000, sketch, this.size.w * this.size.dpr, this.size.h * this.size.dpr, whirlpools, view.climate);
     this.climate.frameScreen(view.climate, sketch, this.size.w, this.size.h, now);
     const tint = sketch ? 0xffffff : nightTint(view.climate?.nightFactor ?? 0);
-    this.units.live.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = tint;
+    this.units.live.tint = this.units.below.tint = this.units.status.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = tint;
     // Yksitavuiset tekstuurit (muste, soihdut) ovat kartan levyisiä. Suuren kartan 166 ei ole neljällä jaollinen,
     // joten WebGL:n oletusrivitys (4) hylkäisi niiden lähetyksen eikä mustekarttaa näkyisi lainkaan.
     this.gl.gl.pixelStorei(this.gl.gl.UNPACK_ALIGNMENT, 1);
@@ -421,6 +424,16 @@ export class Renderer {
   private known = (i: number): number => {
     const live = (this.liveRaw ?? this.liveField.tiles)[i];
     return live !== T.UNKNOWN && this.light.at(i % this.mapSize + 0.5, ((i / this.mapSize) | 0) + 0.5) >= 0 ? live : (this.inkRaw ?? this.ink.tiles)[i];
+  };
+
+  /** Onko kohta sillan kannella. Kansi ulottuu vähän siltaruutujen päiden yli. */
+  private onBridge = (x: number, y: number): boolean => {
+    const n = this.mapSize, reach = 0.8;
+    for (const py of [y - reach, y, y + reach]) for (const px of [x - reach, x, x + reach]) {
+      const tx = Math.floor(px), ty = Math.floor(py);
+      if (tx >= 0 && ty >= 0 && tx < n && ty < n && this.known(ty * n + tx) === T.BRIDGE) return true;
+    }
+    return false;
   };
 
   destroy(): void {

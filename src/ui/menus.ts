@@ -35,7 +35,7 @@ function allSteps(): readonly HelpRow[] {
       ['Lennä', 'Ilmakeskus kouluttaa ilmajoukot. Valitut joukot nousevat kyytiin, kun klikkaat omaa kuljetusta oikealla, ja maihin, kun painat Pura (T) ja klikkaat karttaa.'],
       ['Merille', 'Rakenna telakka rantaan. Laiva lastaa ja purkaa rannassa, ja jos se uppoaa, kaikki kyydissä kuolevat, myös kuningas.', 'archipelago'],
       ['Merisota', 'Sotalaivat osuvat vain merelle, paitsi taistelulaiva myös rannalle, lippulaiva 16 ruudun päähän maalle ja ilmatorjuntalaiva lentäviin. Lähitaistelijat ja hävittäjät eivät osu laivoihin.', 'archipelago'],
-      ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai viestinviejän hallintaan ja väärentää sen kartan tai käskyn.'],
+      ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai viestinviejän hallintaan ja väärentää sen kartan tai käskyn. Valitse käskyn saajat klikkaamalla; muutokset menevät läpi, vaikka aika loppuisi.'],
       ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
     ]
     : [
@@ -48,7 +48,7 @@ function allSteps(): readonly HelpRow[] {
       ['Take to the air', 'The air complex trains aircraft. Selected units board when you right-click your transport; press Unload (T) and click the map to land them.'],
       ['Go to sea', 'Build a shipyard on the shore. Ships load and unload at the shore, and if one sinks, everyone aboard dies, the king too.', 'archipelago'],
       ['Naval war', 'Warships hit only targets at sea, but battleships also shell the shore, flagships reach 16 tiles inland and anti-air ships hit flying units. Melee units and fighters cannot hit ships.', 'archipelago'],
-      ['Deceive', 'A sorcerer can mind-control an enemy scout or messenger and forge its map or order.'],
+      ['Deceive', 'A sorcerer can mind-control an enemy scout or messenger and forge its map or order. Click enemy units to choose who gets the order; if you are cut short, your changes still go through.'],
       ['Move the camera', 'Scroll to zoom. Drag with the middle button or move the mouse to the window edge.'],
     ];
 }
@@ -65,7 +65,6 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
       ['L, Shift + L, J, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka, taistelutila'],
       ['Klikkaus käytöstilanappiin', 'vasen: seuraava tila, oikea: edellinen'],
-      ['N, X, U', 'Normaali, Voimakas, Ehdoton'],
       ['G, W, I, R', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa'],
       ['Z, X, V', 'rakennusvälilehdet: Perus, Kehitys, Puolustus (ja rakennuksen näppäin)'],
       ['R, L, Q', 'rakennus: kokoontumispiste, nollaa lippu, jono/kiintiö-tila'],
@@ -97,7 +96,6 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
       ['L, Shift + L, J, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position, fight mode"],
       ['Click the stance button', 'left: next stance, right: previous'],
-      ['N, X, U', 'Normal, Strong, Absolute'],
       ['G, W, I, R', 'workers: gather gold, gather wood, help build, repair'],
       ['Z, X, V', 'build tabs: Basic, Tech, Defense (then building key)'],
       ['R, L, Q', 'building: set rally point, clear rally, queue/quota mode'],
@@ -661,7 +659,7 @@ export class StartMenu {
 
     // 2) Näin pelaat -modaali: Classic / Saaristo -valitsin, oletuksena ottelun asetusten karttatyyppi
     this.help = new HelpBrowser(this.help?.current ?? settings.mapKind);
-    this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'modaali-sulje' });
+    this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const helpModal = h('div', {
       class: 'pergamentti revittu kortti modaali-kortti modaali-ohje',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-ohje', hidden: true,
@@ -677,7 +675,7 @@ export class StartMenu {
     );
 
     // 3) Asetukset -modaali
-    this.settingsCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'modaali-sulje' });
+    this.settingsCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const settingsModal = h('div', {
       class: 'pergamentti revittu kortti modaali-kortti modaali-asetukset',
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-asetukset', hidden: true,
@@ -719,7 +717,7 @@ export class StartMenu {
 
   /** 4) Tutoriaalin puolivalinta: Noble (vakooja + M.O.L.E) tai Brute (jätti + lentävä vaunu). */
   private buildTutorialModal(): HTMLElement {
-    this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'modaali-sulje' });
+    this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const cards = tutorialCards();
     const picker = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
     this.tutorialChoices = [];

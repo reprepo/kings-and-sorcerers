@@ -1,28 +1,39 @@
 // Huijaaminen (docs/VAIHE3.md): loitsut, hallinta, näkymättömyys ja väärentäminen, ja ennen kaikkea se, ettei uhri saa tietää.
 // Pelaaja 0 on uhri ja pelaaja 1 huijari, ellei testi sano muuta.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
+import { pack, unpack } from '../src/net/codec';
 import { createMatch } from '../src/sim/game';
+import type { Scenario } from '../src/sim/scenario';
+import type { MatchSetup } from '../src/sim/types';
 import { editionOf, forgeLetter, forgeSketch, forgeryLies, openLetter, openSketch } from '../src/sim/deceit';
 import { refresh } from '../src/sim/belief';
 import { train } from '../src/sim/buildings';
 import { release } from '../src/sim/magic';
 import { DECOY_MAX, FIREBALL, FORGE, MANA, SPELLS } from '../src/sim/data';
 import { T, TPS, idx, type Chart, type GameView, type Letter, type MapEdit, type PlayerId, type SpellKind, type UnitKind, type Vec } from '../src/sim/types';
+import { emptyChart } from '../src/sim/chart';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { STATS } from '../src/sim/units';
 import { blast } from '../src/sim/weapons';
-import type { Unit } from '../src/sim/world';
+import { addUnit, type Unit } from '../src/sim/world';
 import { DUEL, FOUR, arena, gap, river, type Arena } from './arena';
+
+// createMatch ei anna maailmaa ulos, joten se otetaan talteen.
+const made = vi.hoisted(() => ({ last: null as unknown }));
+vi.mock('../src/sim/scenario', async (original) => {
+  const real = await original<typeof import('../src/sim/scenario')>();
+  return { ...real, createScenario: (setup: MatchSetup) => (made.last = real.createScenario(setup)) };
+});
 
 const duel = (chart: 'true' | 'blank' = 'true', shape?: (t: Uint8Array) => void): Arena => arena(chart, shape, undefined, { seats: DUEL });
 const mage = (a: Arena, x: number, y: number, mana = 100, by: PlayerId = 1): Unit => { const u = a.put(by, 'sorcerer', x, y); u.mana = mana; return u; };
 const cast = (a: Arena, u: Unit, spell: SpellKind, t: { id: number }): void => a.command({ unitIds: [u.id], kind: 'cast', spell, targetId: t.id }, u.owner);
 /** Sama loitsu suoraan sorcererille, vaikka hän on kaukana kuninkaastaan. */
 const zap = (a: Arena, u: Unit, spell: SpellKind, t: Unit): void =>
-  receiveOrder(a.w, u, makeOrder(a.w, u.owner, { unitIds: [u.id], kind: 'cast', spell, targetId: t.id, points: [{ x: t.x, y: t.y }], strength: 1 }, [u], a.w.ground[u.team].slice()));
+  receiveOrder(a.w, u, makeOrder(a.w, u.owner, { unitIds: [u.id], kind: 'cast', spell, targetId: t.id, points: [{ x: t.x, y: t.y }] }, [u], a.w.ground[u.team].slice()));
 const letGo = (a: Arena, u: Unit): void => { const by = u.master; release(a.w, u); refresh(a.w, a.w.players[by].belief!); };
 /** Ottaa yksikön hallintaan vierestä. */
 function control(a: Arena, u: Unit, at: Vec = { x: u.x + 4, y: u.y }): Unit {
@@ -38,7 +49,8 @@ const said = (a: Arena, id: PlayerId = 0): string[] => a.texts(id).filter((t) =>
 const thrallOf = (a: Arena, u: Unit) => a.view(u.master).own.find((o) => o.id === u.id);
 const mark = (kind: UnitKind, x: number, y: number): MapEdit => ({ type: 'addMark', kind, x, y });
 const sketchOf = (a: Arena, u: Unit): Chart => openSketch(a.w, u.master, u.id)!;
-const move = (x: number, y: number): Letter => ({ kind: 'move', at: { x, y }, strength: 1 });
+const move = (x: number, y: number): Letter => ({ kind: 'move', at: { x, y } });
+const GRACE = FORGE.graceSeconds * TPS;
 
 describe('mana ja mana fountain', () => {
   it('palautuu hitaasti, oman valmiin lähteen lähellä nopeasti, eikä ylitä sataa', () => {
@@ -94,7 +106,7 @@ describe('loitsu käskynä', () => {
   it('loitsut tulevat jonosta järjestyksessä, vähintään sekunnin välein', () => {
     const a = duel(), m = mage(a, 70.5, 80.5), us = [0, 1, 2].map((i) => a.put(1, 'archer', 72.5, 78.5 + i));
     for (const u of us) u.hp = 5;
-    a.command({ unitIds: [m.id], kind: 'cast', spell: 'heal', targetId: us[0].id, then: us.slice(1).map((u) => ({ kind: 'cast' as const, points: [], strength: 1 as const, spell: 'heal' as const, targetId: u.id })) }, 1);
+    a.command({ unitIds: [m.id], kind: 'cast', spell: 'heal', targetId: us[0].id, then: us.slice(1).map((u) => ({ kind: 'cast' as const, points: [], spell: 'heal' as const, targetId: u.id })) }, 1);
     expect(a.own(m)!.queue.map((q) => q.kind)).toEqual(['cast', 'cast']);
     const at: number[] = [];
     a.run(4 * TPS, () => { us.forEach((u, i) => { if (u.hp > 30) at[i] ??= a.w.tick; }); });
@@ -112,6 +124,23 @@ describe('loitsu käskynä', () => {
     expect(a.own(m)!.awaiting).toBe(true);
     a.until(() => u.cloakUntil > 0, 1200);
     expect(a.own(u)!.hidden).toBeNull(); // tieto ei ole vielä palannut
+  });
+
+  it('näkymättömyyden loppuaika kulkee omistajan näkymässä, myös verkon yli, mutta ei viholliselle', () => {
+    const a = duel(), m = mage(a, 70.5, 80.5), u = a.put(1, 'archer', 72.5, 80.5);
+    expect('hiddenUntil' in a.own(u)!).toBe(false);
+    cast(a, m, 'cloak', u);
+    a.until(() => u.cloakUntil > a.w.tick, 400);
+    const until = u.cloakUntil;
+    a.run(1);
+    expect([a.own(u)!.hidden, a.own(u)!.hiddenUntil]).toEqual(['cloak', until]);
+    const net = unpack(pack(a.view(1))) as GameView;
+    expect(net.own.find((o) => o.id === u.id)!.hiddenUntil).toBe(until);
+    expect(a.view(1).own.filter((o) => 'hiddenUntil' in o).map((o) => o.id)).toEqual([u.id]);
+    expect(JSON.stringify([a.view(0).enemies, a.view(0).own])).not.toContain('hiddenUntil');
+    a.until(() => a.w.tick >= until, 30 * TPS);
+    a.run(1);
+    expect([a.own(u)!.hidden, 'hiddenUntil' in a.own(u)!]).toEqual([null, false]);
   });
 
   it('puuttuvaa manaa odotetaan kohteen lähellä enintään 30 sekuntia', () => {
@@ -245,7 +274,7 @@ describe('tulipallo', () => {
     fireball(a, m, at);
     a.run(1);
     // Ratsumies juoksee pois heti laukaisun jälkeen ennen nopean panoksen osumaa
-    receiveOrder(a.w, runner, makeOrder(a.w, 0, { unitIds: [runner.id], kind: 'move', points: [{ x: 60.5, y: 74.5 }], strength: 3 }, [runner], a.w.ground[0].slice()));
+    receiveOrder(a.w, runner, makeOrder(a.w, 0, { unitIds: [runner.id], kind: 'move', points: [{ x: 60.5, y: 74.5 }] }, [runner], a.w.ground[0].slice()));
     a.run(2 * TPS);
     expect(runner.hp).toBe(hp0);
   });
@@ -261,7 +290,7 @@ describe('tulipallo', () => {
     control(a, captive, { x: 54.5, y: 50.5 });
     const masterUnit = a.put(1, 'swordsman', 46.5, 50.5);
     masterUnit.stance = 'dontAttack';
-    receiveOrder(a.w, captive, makeOrder(a.w, 1, { unitIds: [captive.id], kind: 'cast', spell: 'fireball', points: [{ x: 46.5, y: 50.5 }], strength: 1 }, [captive], a.w.ground[1].slice()));
+    receiveOrder(a.w, captive, makeOrder(a.w, 1, { unitIds: [captive.id], kind: 'cast', spell: 'fireball', points: [{ x: 46.5, y: 50.5 }] }, [captive], a.w.ground[1].slice()));
     a.run(2 * TPS);
     expect(masterUnit.hp).toBeLessThan(STATS.swordsman.hp);
     expect(captive.thrall!.struck).toBe(false);
@@ -418,7 +447,7 @@ describe('hallinta', () => {
     a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     const squad = a.put(0, 'swordsman', 60.5, 16.5);
     squad.stance = 'dontAttack';
-    a.command({ unitIds: [squad.id], points: [{ x: 60.5, y: 26.5 }], strength: 2 }, 0);
+    a.command({ unitIds: [squad.id], points: [{ x: 60.5, y: 26.5 }] }, 0);
     const c = a.w.units.find((x) => x.kind === 'messenger' && x.courier !== null)!;
     const m = mage(a, 34.5, 20.5);
     const ownArcher = a.put(1, 'archer', 36.5, 17.5);
@@ -451,7 +480,7 @@ describe('hallinta', () => {
     const a = duel('blank'), squad = a.put(0, 'swordsman', 45.5, 16.5), worker = a.put(0, 'worker', 50.5, 50.5);
     a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     squad.stance = 'dontAttack';
-    a.command({ unitIds: [squad.id], points: [{ x: 45.5, y: 24.5 }], strength: 2 }, 0);
+    a.command({ unitIds: [squad.id], points: [{ x: 45.5, y: 24.5 }] }, 0);
     const c = a.w.units.find((x) => x.kind === 'messenger' && x.courier !== null)!;
     a.until(() => c.courier!.home, 600);
     a.run(2 * TPS); // kauemmas miekkamiehestä, jotta jousimies tähtää lähettiin
@@ -533,9 +562,9 @@ describe('uhri ei saa tietää', () => {
       const a = duel(), u = a.put(0, 'swordsman', 20.5, 20.5), m = mage(a, 25.5, 21.5);
       u.stance = 'dontAttack'; a.me.king.stance = 'dontAttack';
       m.cloakUntil = 1e6;
-      a.command({ unitIds: [u.id], points: [{ x: 14.5, y: 22.5 }], then: [{ kind: 'move', points: [{ x: 12.5, y: 20.5 }], strength: 1 }] }, 0);
+      a.command({ unitIds: [u.id], points: [{ x: 14.5, y: 22.5 }], then: [{ kind: 'move', points: [{ x: 12.5, y: 20.5 }] }] }, 0);
       if (busy) { a.run(1); zap(a, m, 'mindControl', u); a.run(1); } else a.run(2);
-      if (busy) a.command({ unitIds: [u.id], points: [{ x: 17.5, y: 12.5 }], strength: 3, fight: true }, 1);
+      if (busy) a.command({ unitIds: [u.id], points: [{ x: 17.5, y: 12.5 }], fight: true }, 1);
       const seen = (): unknown => {
         const v = a.view(0), o = v.own.find((x) => x.id === u.id)!;
         return [o.stance, o.fight, o.returnHome, o.queue, o.job, o.awaiting, o.live, o.missing, o.thrall, o.hidden, v.pending, v.log, v.resources, v.enemies, v.hits, v.routes.map((r) => [r.kind, r.unitIds, r.stops, r.confirmed])];
@@ -543,7 +572,7 @@ describe('uhri ei saa tietää', () => {
       const out = [seen()];
       a.run(5);
       out.push(seen());
-      a.command({ unitIds: [u.id], kind: 'move', points: [{ x: 20.5, y: 12.5 }], strength: 2, stance: 'whenAttacked', returnHome: true, then: [{ kind: 'attack', points: [{ x: 22.5, y: 22.5 }], strength: 1 }] }, 0);
+      a.command({ unitIds: [u.id], kind: 'move', points: [{ x: 20.5, y: 12.5 }], stance: 'whenAttacked', returnHome: true, then: [{ kind: 'attack', points: [{ x: 22.5, y: 22.5 }] }] }, 0);
       out.push(seen());
       a.run(5);
       out.push(seen());
@@ -563,7 +592,7 @@ describe('uhri ei saa tietää', () => {
     const a = duel(), u = a.put(0, 'swordsman', 20.5, 20.5);
     u.stance = 'dontAttack';
     control(a, u);
-    a.command({ unitIds: [u.id], points: [{ x: 15.5, y: 22.5 }], then: [{ kind: 'attack', points: [{ x: 60.5, y: 60.5 }], strength: 1 }] }, 1);
+    a.command({ unitIds: [u.id], points: [{ x: 15.5, y: 22.5 }], then: [{ kind: 'attack', points: [{ x: 60.5, y: 60.5 }] }] }, 1);
     a.run(3);
     const v = a.view(0), o = v.own.find((x) => x.id === u.id)!;
     expect([o.live, o.state, o.queue, v.routes]).toEqual([true, 'moving', [], []]);
@@ -703,7 +732,7 @@ describe('näkymättömyys', () => {
       const u = a.put(1, 'swordsman', 60.5, 21.5);
       u.stance = 'dontAttack'; u.cloakUntil = 1e6;
       if (busy) { u.x = 30.5; u.post.x = 30.5; }
-      if (busy) u.active = { seq: 1, kind: 'move', points: [{ x: 12.5, y: 21.5 }], leg: 0, strength: 3, center: u, dest: { x: 12.5, y: 21.5 }, home: false, from: u, onsite: false, arrivedAt: 0, targetId: 0 };
+      if (busy) u.active = { seq: 1, kind: 'move', points: [{ x: 12.5, y: 21.5 }], leg: 0, center: u, dest: { x: 12.5, y: 21.5 }, home: false, from: u, onsite: false, arrivedAt: 0, targetId: 0 };
       a.command({ unitIds: us.map((x) => x.id), points: [{ x: 25.5, y: 21.5 }] });
       const out: Record<string, string>[] = [];
       a.run(12 * TPS, () => out.push(all(a.view(0))));
@@ -720,7 +749,7 @@ describe('piirroksen väärentäminen', () => {
     const a = duel('blank', river), s = a.put(0, 'scout', 36.5, 41.5);
     a.run(6);
     const m = control(a, s, { x: 32.5, y: 41.5 });
-    if (!near) { m.x = 20.5; m.post.x = 20.5; }
+    if (!near) { m.x = 20.5; m.post.x = 20.5; a.run(GRACE); }
     a.run(6);
     return { a, s, m };
   };
@@ -846,7 +875,7 @@ describe('käskyn väärentäminen', () => {
     const a = duel('blank'), u = a.put(0, 'swordsman', 55.5, 16.5), m = mage(a, 34.5, 20.5);
     a.put(0, 'messenger', a.me.king.x, a.me.king.y);
     u.stance = 'dontAttack';
-    a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 26.5 }], strength: 2, ...spec }, 0);
+    a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 26.5 }], ...spec }, 0);
     const c = a.w.units.find((x) => x.kind === 'messenger' && x.courier !== null)!;
     const grab = (): void => {
       a.until(() => gap(c, m) < 5.5, 400);
@@ -870,10 +899,10 @@ describe('käskyn väärentäminen', () => {
   });
 
   it('käsky avautuu yhtenä vaiheena, ja vain kantamalla oleva sorcerer osaa muuttaa sen manalla', () => {
-    const { a, c, m, grab } = post({ stance: 'whenAttacked', then: [{ kind: 'attack', points: [{ x: 60.5, y: 30.5 }], strength: 1 }] });
+    const { a, u, c, m, grab } = post({ stance: 'whenAttacked', then: [{ kind: 'attack', points: [{ x: 60.5, y: 30.5 }] }] });
     grab();
     a.run(20);
-    expect(openLetter(a.w, 1, c.id)).toEqual({ kind: 'attack', at: { x: 60.5, y: 30.5 }, strength: 1, stance: 'whenAttacked', unitKinds: ['swordsman'], from: { x: 17.5, y: 15.5 } });
+    expect(openLetter(a.w, 1, c.id)).toEqual({ kind: 'attack', at: { x: 60.5, y: 30.5 }, stance: 'whenAttacked', unitKinds: ['swordsman'], from: { x: 17.5, y: 15.5 }, recipients: [{ id: u.id, kind: 'swordsman', on: true }] });
     expect(openSketch(a.w, 1, c.id)).toBeNull();
     m.mana = FORGE.letterMana - 1;
     expect(forgeLetter(a.w, 1, c.id, move(1, 1))).toBe('mana');
@@ -899,18 +928,18 @@ describe('käskyn väärentäminen', () => {
   it('mahdottomat arvot torjutaan, ja kartan ulkopuolinen paikka siirretään reunalle', () => {
     const { a, c, grab } = post();
     grab();
-    const bad = [{ ...move(1, 1), kind: 'cast' }, { ...move(1, 1), strength: 7 }, { ...move(1, 1), stance: 'toString' }, move(NaN, 1), { ...move(1, 1), at: null }] as unknown as Letter[];
+    const bad = [{ ...move(1, 1), kind: 'cast' }, { ...move(1, 1), stance: 'toString' }, move(NaN, 1), { ...move(1, 1), at: null }] as unknown as Letter[];
     for (const l of bad) expect(forgeLetter(a.w, 1, c.id, l)).toBe('notPossible');
     expect(c.courier!.forged).toBeNull();
     expect(forgeLetter(a.w, 1, c.id, move(-50, 500))).toBe('ok');
-    expect(openLetter(a.w, 1, c.id)).toMatchObject({ kind: 'move', at: { x: 0.5, y: 95.5 }, strength: 1 });
+    expect(openLetter(a.w, 1, c.id)).toMatchObject({ kind: 'move', at: { x: 0.5, y: 95.5 } });
   });
 
   it.each([
-    ['liikkuu toisaalle', move(40.5, 60.5)], ['hyökkää', { ...move(60.5, 5.5), kind: 'attack', stance: 'fireAtWill', strength: 3 }], ['pysähtyy', { kind: 'stop', at: null, strength: 1 }],
+    ['liikkuu toisaalle', move(40.5, 60.5)], ['hyökkää', { ...move(60.5, 5.5), kind: 'attack', stance: 'fireAtWill' }], ['pysähtyy', { kind: 'stop', at: null }],
   ] as [string, Letter][])('joukko %s, mutta omistaja kuulee alkuperäisen kertomuksen', (_, letter) => {
     const run = (fake: boolean) => {
-      const { a, u, c, grab } = post({ stance: 'whenAttacked', returnHome: true, then: [{ kind: 'attack', points: [{ x: 60.5, y: 30.5 }], strength: 1 }] });
+      const { a, u, c, grab } = post({ stance: 'whenAttacked', returnHome: true, then: [{ kind: 'attack', points: [{ x: 60.5, y: 30.5 }] }] });
       grab();
       if (fake) expect(forgeLetter(a.w, 1, c.id, letter)).toBe('ok');
       letGo(a, c);
@@ -939,6 +968,134 @@ describe('käskyn väärentäminen', () => {
     expect([openLetter(a.w, 1, c.id), forgeLetter(a.w, 1, c.id, move(4, 4)), editionOf(a.w, c)]).toEqual([null, 'notPossible', null]);
   });
 
+  // ---- Saajat ----
+  /** Uhrin käsky joukoille u ja v. Hallitsijan kartalla on merkintä joukosta w, joka ei kuulu käskyyn. */
+  const crowd = (spec: Partial<Parameters<Arena['command']>[0]> = {}) => {
+    const a = duel('blank'), u = a.put(0, 'swordsman', 55.5, 16.5), v = a.put(0, 'archer', 55.5, 22.5), x = a.put(0, 'spearman', 34.5, 44.5), m = mage(a, 34.5, 20.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+    for (const s of [u, v, x]) a.b.ghosts.get(s.id)!.stance = s.stance = 'dontAttack';
+    const { marks } = a.foe.belief!.chart;
+    marks.set(x.id, { id: x.id, kind: 'spearman', x: 34.5, y: 44.5, tick: 0 });
+    a.command({ unitIds: [u.id, v.id], points: [{ x: 60.5, y: 30.5 }], ...spec }, 0);
+    const c = a.w.units.find((q) => q.kind === 'messenger' && q.courier !== null)!;
+    a.until(() => gap(c, m) < 5.5, 400);
+    zap(a, m, 'mindControl', c);
+    a.until(() => c.thrall !== null, 20);
+    a.command({ unitIds: [c.id], points: [{ x: 35.5, y: 18.5 }] }, 1);
+    a.until(() => gap(c, { x: 35.5, y: 18.5 }) < 1.5, 100);
+    const back = (): void => { letGo(a, c); a.until(() => a.view(0).pending.length === 0, 3000); };
+    return { a, u, v, x, m, c, marks, back };
+  };
+
+  it('lisätty joukko saa käskyn, poistettu ei, ja omistaja luulee alkuperäisen käskyn menneen perille', () => {
+    const { a, u, v, x, c, back } = crowd();
+    const before = { ...a.own(x)! };
+    expect(forgeLetter(a.w, 1, c.id, { ...move(20.5, 60.5), recipients: [u.id, x.id] })).toBe('ok');
+    expect(openLetter(a.w, 1, c.id)).toMatchObject({ unitKinds: ['swordsman', 'spearman'], recipients: [{ id: u.id, kind: 'swordsman', on: true }, { id: x.id, kind: 'spearman', on: true, added: true }, { id: v.id, kind: 'archer', on: false }] });
+    back();
+    a.run(60 * TPS);
+    expect(gap(u, { x: 20.5, y: 60.5 })).toBeLessThan(3);
+    expect(gap(x, { x: 20.5, y: 60.5 })).toBeLessThan(3);
+    expect(gap(v, { x: 55.5, y: 22.5 })).toBeLessThan(1);
+    // Omistaja kuulee molemmista alkuperäisistä ja näkee jousimiehen reitin alkuperäiseen paikkaan, vaikka se seisoo.
+    expect(said(a, 0)).toContain('Viestinviejä palasi: käsky meni perille 2 joukolle.');
+    expect(a.view(0).routes.some((r) => gap(r.stops.at(-1)!.at, { x: 60.5, y: 30.5 }) < 3)).toBe(true);
+    expect(a.own(v)!.awaiting).toBe(false);
+    // Lisätystä joukosta omistaja ei kuule mitään: hänen tietonsa ei muuttunut.
+    expect(a.own(x)).toMatchObject({ x: before.x, y: before.y, seenAt: before.seenAt, state: before.state, missing: false, queue: [] });
+    expect(a.w.forgeries[0].delivered).toBe(true);
+    expect(forgeryLies(a.w, 1).join()).toMatch(/lisäsi 1 saajan ja poisti 1 saajan/);
+  });
+
+  it('väite poistetusta saajasta on sama, elipä joukko missä tahansa kunnossa', () => {
+    const run = (harm: (a: Arena, v: Unit) => void) => {
+      const { a, u, v, c, back } = crowd();
+      forgeLetter(a.w, 1, c.id, { ...move(60.5, 30.5), recipients: [u.id] });
+      harm(a, v);
+      back();
+      const { routes } = a.view(0), g = a.own(v)!;
+      return { g: { ...g, hp: g.hp }, routes: routes.length, log: said(a, 0) };
+    };
+    const plain = run(() => {});
+    expect(run((_, v) => { v.hp = 3; v.x += 6; v.post.x += 6; })).toEqual(plain);
+    expect(plain.g.hp).toBe(STATS.archer.hp);
+    expect(plain.log).toContain('Viestinviejä palasi: käsky meni perille 2 joukolle.');
+  });
+
+  it.each([
+    ['liiku', {}], ['jono', { stance: 'whenAttacked', then: [{ kind: 'attack', points: [{ x: 70.5, y: 40.5 }] }] }], ['seis', { kind: 'stop', points: [] }],
+    ['asetus', { kind: 'none', points: [], stance: 'fireAtWill' }], ['kotiin', { returnHome: true }],
+  ] as [string, Partial<Parameters<Arena['command']>[0]>][])('omistajan tieto poistetusta saajasta on sama kuin oikean toimituksen jälkeen: %s', (_, spec) => {
+    const run = (fake: boolean) => {
+      const { a, u, v, c, back } = crowd(spec);
+      if (fake) expect(forgeLetter(a.w, 1, c.id, { kind: 'stop', at: null, recipients: [u.id] })).toBe('ok');
+      back();
+      const { stance, returnHome, hold, fight, awaiting, missing, hp, kind } = a.own(v)!, early = { stance, returnHome, hold, fight, awaiting, missing, hp, kind };
+      const path = a.view(0).routes.filter((q) => q.unitIds.includes(v.id)).map((q) => q.stops.at(-1)!.at);
+      a.run(90 * TPS);
+      return { early, path, end: a.own(v)!, log: said(a, 0) };
+    };
+    const real = run(false), claim = run(true);
+    expect(claim.early).toEqual(real.early);
+    expect(claim.log).toEqual(real.log);
+    expect(claim.path.length).toBe(real.path.length);
+    claim.path.forEach((q, i) => expect(gap(q, real.path[i])).toBeLessThan(1));
+    if (spec.returnHome) return; // kotona omistaja näkee itse, ettei joukko tullutkaan
+    expect(gap(claim.end, real.end)).toBeLessThan(2.5);
+    expect([claim.end.state, claim.end.queue.length]).toEqual([real.end.state, real.end.queue.length]);
+  });
+
+  it('jos kaikki alkuperäiset poistetaan, lähetti väittää silti vieneensä käskyn', () => {
+    const { a, u, v, x, c, back } = crowd(), at = { ux: u.x, uy: u.y, vx: v.x, vy: v.y };
+    expect(forgeLetter(a.w, 1, c.id, { ...move(20.5, 60.5), recipients: [x.id] })).toBe('ok');
+    back();
+    expect({ ux: u.x, uy: u.y, vx: v.x, vy: v.y }).toEqual(at);
+    expect(said(a, 0)).toContain('Viestinviejä palasi: käsky meni perille 2 joukolle.');
+    expect([a.own(u)!.missing, a.own(v)!.missing, a.own(u)!.awaiting]).toEqual([false, false, false]);
+  });
+
+  it('vanhentunut merkintä: lähetti etsii merkinnän luota eikä omistaja kuule mitään', () => {
+    const { a, u, v, x, c, marks } = crowd();
+    x.x = 10.5; x.y = 88.5; x.post = { x: 10.5, y: 88.5 }; // oikea paikka on aivan muualla
+    marks.set(x.id, { id: x.id, kind: 'spearman', x: 34.5, y: 44.5, tick: 0 });
+    expect(forgeLetter(a.w, 1, c.id, { ...move(20.5, 60.5), recipients: [u.id, v.id, x.id] })).toBe('ok');
+    expect(c.courier!.todo.at(-1)!.at).toEqual({ x: 34.5, y: 44.5 });
+    let near = Infinity;
+    letGo(a, c);
+    a.until(() => { near = Math.min(near, gap(c, { x: 34.5, y: 44.5 })); return a.view(0).pending.length === 0; }, 3000);
+    expect(near).toBeLessThan(10);
+    expect(gap(x, { x: 10.5, y: 88.5 })).toBeLessThan(1);
+    expect(said(a, 0).filter((t) => t.startsWith('Viestinviejä palasi'))).toEqual(['Viestinviejä palasi: käsky meni perille 2 joukolle.']);
+  });
+
+  it('keksitty, näkymätön ja sopimaton saaja saavat saman vastauksen, eikä mana kulu', () => {
+    const { a, u, v, m, c, marks } = crowd(), hidden = a.put(0, 'archer', 12.5, 85.5), king = a.me.king, own = a.put(1, 'archer', 80.5, 75.5), mana = m.mana;
+    marks.set(king.id, { id: king.id, kind: 'commander', x: 15, y: 15, tick: 0 });
+    marks.set(7777, { id: 7777, kind: 'messenger', x: 15, y: 15, tick: 0 });
+    for (const id of [hidden.id, 987654, own.id, king.id, 7777, c.id]) {
+      expect(forgeLetter(a.w, 1, c.id, { ...move(9, 9), recipients: [id] })).toBe('notPossible');
+    }
+    expect([m.mana, c.courier!.forged]).toEqual([mana, null]);
+    expect(forgeLetter(a.w, 1, c.id, { ...move(9, 9), recipients: [u.id, hidden.id, 987654] })).toBe('ok');
+    expect(c.courier!.todo.map((t) => t.id)).toEqual([u.id]);
+    m.mana = 100;
+    expect(forgeLetter(a.w, 1, c.id, move(9, 9))).toBe('ok'); // ilman listaa: alkuperäiset
+    expect([c.courier!.todo.map((t) => t.id).sort(), c.courier!.dropped]).toEqual([[u.id, v.id].sort(), []]);
+  });
+
+  it('lisätty joukko tottelee väärennöstä, vaikka se sai uudemman käskyn, ja sen jälkeen omistajan seuraavaa', () => {
+    const { a, u, x, c, back } = crowd();
+    const direct = (px: number, py: number): void => receiveOrder(a.w, x, makeOrder(a.w, 0, { unitIds: [x.id], kind: 'move', points: [{ x: px, y: py }] }, [x], a.w.ground[0].slice()));
+    direct(34.5, 45.5);
+    forgeLetter(a.w, 1, c.id, { ...move(20.5, 60.5), recipients: [u.id, x.id] });
+    back();
+    a.run(20 * TPS);
+    expect(gap(x, { x: 20.5, y: 60.5 })).toBeLessThan(3);
+    direct(30.5, 50.5);
+    a.run(20 * TPS);
+    expect(gap(x, { x: 30.5, y: 50.5 })).toBeLessThan(3);
+  });
+
   it('hallitulle joukolle tuotu käsky ei vaikuta, mutta lähetti kertoo sen menneen perille', () => {
     const { a, u } = post();
     control(a, u);
@@ -946,6 +1103,115 @@ describe('käskyn väärentäminen', () => {
     expect(said(a, 0)).toEqual(['Viestinviejä lähti viemään käskyä.', 'Viestinviejä palasi: käsky meni perille.']);
     expect(gap(u, { x: 55.5, y: 16.5 })).toBeLessThan(1.5);
     expect(a.view(0).routes[0].stops.at(-1)!.at).toEqual({ x: 55.5, y: 26.5 });
+  });
+});
+
+describe('keskeytynyt väärennös', () => {
+  /** Hallittu yksikkö ja sorcerer kantamalla. far = sorcerer siirtyy pois, time = aika loppuu, dead = sorcerer kuolee. */
+  const CAUSES = ['time', 'far', 'dead'] as const;
+  type Cause = (typeof CAUSES)[number];
+  const scout = () => { const a = duel(), s = a.put(0, 'scout', 50.5, 50.5), m = control(a, s); a.run(2); return { a, s, m }; };
+  const cut = (a: Arena, s: Unit, m: Unit, cause: Cause): void => {
+    if (cause === 'time') s.thrall!.until = a.w.tick + 1;
+    else if (cause === 'far') { m.x += 20; m.post.x += 20; } else { m.hp = 0; m.dead = true; }
+    a.run(2);
+    expect(editionOf(a.w, s)).toBeNull();
+    expect(s.thrall !== null).toBe(cause === 'far');
+  };
+  const EDIT = [mark('archer', 30, 30)];
+
+  it.each(CAUSES)('%s: muutokset menevät läpi kerran ja maksavat normaalisti', (cause) => {
+    const { a, s, m } = scout();
+    m.mana = 70;
+    cut(a, s, m, cause);
+    a.run(10);
+    const mana = m.mana;
+    expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe('ok');
+    expect(m.mana).toBeCloseTo(mana - FORGE.sketchMana, 5);
+    expect([...s.sketch!.marks.values()].some((k) => k.kind === 'archer' && k.x === 30)).toBe(true);
+    expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe(cause === 'far' ? 'far' : 'notPossible');
+    expect(a.w.forgeries).toMatchObject([{ by: 1, owner: 0 }]);
+    expect(forgeryLies(a.w, 1)).toHaveLength(1);
+  });
+
+  it.each(CAUSES)('%s: liian myöhään ei enää käy', (cause) => {
+    const { a, s, m } = scout();
+    cut(a, s, m, cause);
+    a.run(GRACE);
+    expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe(cause === 'far' ? 'far' : 'notPossible');
+    expect(a.w.forgeries).toEqual([]);
+  });
+
+  it.each(CAUSES)('%s: ilman manaa väärennös ei mene läpi', (cause) => {
+    const { a, s, m } = scout();
+    m.mana = FORGE.sketchMana - 2;
+    cut(a, s, m, cause);
+    expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe('mana');
+    expect(a.w.forgeries).toEqual([]);
+  });
+
+  it('toinen pelaaja, koskaan hallitsematon, itse vapautettu ja kuollut yksikkö eivät käy', () => {
+    const { a, s, m } = scout(), free = a.put(0, 'scout', 48.5, 50.5);
+    cut(a, s, m, 'time');
+    expect([forgeSketch(a.w, 0, s.id, EDIT), forgeSketch(a.w, 1, free.id, EDIT), forgeSketch(a.w, 1, 98765, EDIT), forgeLetter(a.w, 1, s.id, move(3, 3))]).toEqual(Array(4).fill('notPossible'));
+    s.dead = true;
+    expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe('notPossible');
+  });
+
+  it('kotiin luovutettu piirros ei enää muutu', () => {
+    const a = duel('blank'), s = a.put(0, 'scout', a.me.king.x + 5, a.me.king.y + 5), m = control(a, s);
+    a.run(2);
+    cut(a, s, m, 'time');
+    if (s.pen) a.until(() => s.pen === null, GRACE - 4);
+    expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe('notPossible');
+  });
+
+  it.each(CAUSES)('%s: kesken jäänyt käsky muuttuu ja menee perille', (cause) => {
+    const a = duel('blank'), u = a.put(0, 'swordsman', 55.5, 16.5), m = mage(a, 34.5, 20.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+    u.stance = 'dontAttack';
+    a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 26.5 }] }, 0);
+    const c = a.w.units.find((x) => x.courier !== null)!;
+    a.until(() => gap(c, m) < 5.5, 400);
+    zap(a, m, 'mindControl', c);
+    a.until(() => c.thrall !== null, 20);
+    a.run(1);
+    m.mana = 50;
+    cut(a, c, m, cause);
+    a.run(5);
+    expect(forgeLetter(a.w, 1, c.id, move(40.5, 60.5))).toBe('ok');
+    expect(forgeLetter(a.w, 1, c.id, move(3.5, 3.5))).toBe(cause === 'far' ? 'far' : 'notPossible');
+    if (c.thrall) letGo(a, c);
+    a.run(90 * TPS);
+    expect(gap(u, { x: 40.5, y: 60.5 })).toBeLessThan(2);
+    expect(a.w.forgeries[0].delivered).toBe(true);
+  });
+
+  it('jo toimitettua käskyä ei voi muuttaa', () => {
+    const a = duel('blank'), u = a.put(0, 'swordsman', 45.5, 16.5), m = mage(a, 42.5, 20.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+    u.stance = 'dontAttack';
+    a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 26.5 }] }, 0);
+    const c = a.w.units.find((x) => x.courier !== null)!;
+    a.until(() => gap(c, u) < 4, 600);
+    zap(a, m, 'mindControl', c);
+    a.until(() => c.thrall !== null, 20);
+    a.run(1);
+    c.thrall!.until = a.w.tick + 1;
+    a.until(() => c.courier!.home, GRACE);
+    expect(forgeLetter(a.w, 1, c.id, move(3, 3))).toBe('notPossible');
+  });
+
+  it('itse vapautettu ei ole keskeytys', () => {
+    const match = createMatch({ seed: 'vapautus', players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }] }), { world: w } = made.last as Scenario, g = match.seat(1);
+    const { king } = w.players[1], s = addUnit(w, 0, 'scout', { x: king.x + 1, y: king.y }), m = addUnit(w, 1, 'sorcerer', { x: king.x, y: king.y + 1 });
+    m.mana = 100;
+    s.sketch = emptyChart(w.mapSize);
+    receiveOrder(w, m, makeOrder(w, 1, { unitIds: [m.id], kind: 'cast', spell: 'mindControl', targetId: s.id, points: [{ x: s.x, y: s.y }] }, [m], w.ground[1].slice()));
+    for (let i = 0; i < 40 && !s.pen; i++) match.step();
+    expect(s.pen).not.toBeNull();
+    g.release(s.id);
+    expect([s.thrall, g.forgeSketch(s.id, EDIT)]).toEqual([null, 'notPossible']);
   });
 });
 

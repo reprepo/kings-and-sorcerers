@@ -257,6 +257,7 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       const u = w.byId.get(unitId);
       if (match.over || spectating() || !u?.thrall || u.master !== me || u.dead) return;
       release(w, u);
+      u.pen = null; // itse vapautettu ei ole keskeytys
       refresh(w, b);
       cached = null;
     },

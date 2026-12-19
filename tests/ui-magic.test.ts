@@ -8,7 +8,7 @@ import type { BuildingView, OwnView, ThrallView, UnitKind } from '../src/sim/typ
 import { isDamaged, isDamagedMachine, machineRepairCost, productProblem, repairCost } from '../src/ui/economy';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 import { allSoldiers, buildCommand, idleUnits, isCommandable, pickBox, recipients, summarize } from '../src/ui/logic';
-import { castGuide, castLines, closeReason, commonLooks, decoyLooks, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
+import { castGuide, castLines, cloakLeft, closeCause, closeReason, commonLooks, decoyLooks, interruptText, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
 import { judgeCast, judgeRepair, reservedMana, type RepairMachineTarget } from '../src/ui/picking';
 import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
 
@@ -96,15 +96,15 @@ describe('loitsun tekijä', () => {
 
 describe('loitsu käskynä', () => {
   const a = unit('sorcerer'), b = unit('sorcerer'), sword = unit('swordsman');
-  const cast = (casterId: number, targetId: number): Step => ({ intent: { type: 'cast', spell: 'cloak', casterId, targetId, mana: 50, at: { x: 3, y: 4 } }, strength: 3 });
+  const cast = (casterId: number, targetId: number): Step => ({ intent: { type: 'cast', spell: 'cloak', casterId, targetId, mana: 50, at: { x: 3, y: 4 } } });
   it('lähtee vain loitsun tekijälle ilman pisteitä', () => {
-    expect(buildSpecs([a, b, sword], [cast(b.id, 7)], false)).toEqual([{ unitIds: [b.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 7 }]);
+    expect(buildSpecs([a, b, sword], [cast(b.id, 7)], false)).toEqual([{ unitIds: [b.id], kind: 'cast', points: [], spell: 'cloak', targetId: 7 }]);
   });
   it('jonossa kukin sorcerer saa omat loitsunsa, ja mana varataan', () => {
     const steps = [cast(a.id, 7), cast(b.id, 8), cast(a.id, 9)];
     expect(buildSpecs([a, b, sword], steps, true)).toEqual([
-      { unitIds: [a.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 7, then: [{ kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 9 }], append: true },
-      { unitIds: [b.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 8, append: true },
+      { unitIds: [a.id], kind: 'cast', points: [], spell: 'cloak', targetId: 7, then: [{ kind: 'cast', points: [], spell: 'cloak', targetId: 9 }], append: true },
+      { unitIds: [b.id], kind: 'cast', points: [], spell: 'cloak', targetId: 8, append: true },
     ]);
     expect(reservedMana(steps)).toEqual(new Map([[a.id, 100], [b.id, 50]]));
     expect(stepLabel(steps[0]!.intent)).toBe('Näkymättömyys');
@@ -117,8 +117,8 @@ describe('loitsu käskynä', () => {
     expect(v.intent).toEqual({ type: 'cast', spell: 'fireball', casterId: ready.id, mana: 40, at: { x: 15, y: 10 } });
     expect(v.aim).toEqual({ from: { x: 10, y: 10 }, range: SPELLS.fireball.range, target: { x: 15, y: 10 }, ok: true, splash: FIREBALL.splash });
     expect(v.lines).toEqual([{ text: 'Tulipallo: 40 manaa', bad: false }]);
-    expect(buildSpecs([ready, sword], [{ intent: v.intent!, strength: 2 }], false)).toEqual([
-      { unitIds: [ready.id], kind: 'cast', points: [{ x: 15, y: 10 }], strength: 1, spell: 'fireball' },
+    expect(buildSpecs([ready, sword], [{ intent: v.intent! }], false)).toEqual([
+      { unitIds: [ready.id], kind: 'cast', points: [{ x: 15, y: 10 }], spell: 'fireball' },
     ]);
     expect(stepLabel(v.intent!)).toBe('Tulipallo');
 
@@ -131,7 +131,7 @@ describe('loitsu käskynä', () => {
 
     // Jonossa toinen tulipallo siirtyy toiselle sorcererille, kun ensimmäisen mana varataan
     const ready2 = unit('sorcerer', { x: 12, y: 10, mana: 50 });
-    const first: Step = { intent: v.intent!, strength: 1 };
+    const first: Step = { intent: v.intent! };
     const second = judgeCast('fireball', [], [ready, ready2], 0, { x: 15, y: 10 }, [first]);
     expect(second.intent).toMatchObject({ casterId: ready2.id, mana: 40 });
   });
@@ -141,7 +141,7 @@ describe('hallitut', () => {
   const scout = unit('scout', { thrall: held() }), mess = unit('messenger', { thrall: held() }), sword = unit('swordsman', { thrall: held() });
   it('voi käskeä hallittua ja vapaata viestinviejää, mutta ei matkalla olevaa omaa viestinviejää', () => {
     expect([isCommandable(mess), isCommandable(unit('messenger')), isCommandable(unit('messenger', { busy: true }))]).toEqual([true, true, false]);
-    expect(buildSpecs([mess], [{ intent: { type: 'move', at: { x: 5, y: 5 } }, strength: 1 }], false)[0]?.unitIds).toEqual([mess.id]);
+    expect(buildSpecs([mess], [{ intent: { type: 'move', at: { x: 5, y: 5 } } }], false)[0]?.unitIds).toEqual([mess.id]);
   });
   it('eivät sekoitu omien valintoihin eivätkä laskureihin', () => {
     const mine = unit('swordsman');
@@ -171,6 +171,15 @@ describe('hallitut', () => {
     expect(closeReason('scout', was, { ...scout, thrall: held(null, 100) }, 50)).toMatch(/Velho ei ole enää tarpeeksi lähellä/);
     expect([secondsLeft(100, 61), secondsLeft(100, 200)]).toEqual([2, 0]);
   });
+  it('keskeytynyt väärennös kertoo syyn ja sen, menikö se läpi', () => {
+    const was = held({ what: 'order' }, 100);
+    expect([closeCause(was, { ...scout, thrall: was }, 50), closeCause(was, undefined, 99), closeCause(was, undefined, 50), closeCause(was, { ...scout, thrall: held(null, 100) }, 50)]).toEqual([null, 'time', 'gone', 'far']);
+    expect(interruptText('time', 'messenger', 'ok')).toBe('Aika loppui. Väärennös meni läpi sellaisenaan.');
+    expect(interruptText('gone', 'scout', 'ok')).toBe('Velho kuoli. Väärennös meni läpi sellaisenaan.');
+    expect(interruptText('far', 'messenger', 'ok')).toBe('Velho jäi liian kauas. Väärennös meni läpi sellaisenaan. Paina Vapauta, niin viestinviejä vie sen perille.');
+    expect(interruptText('gone', 'scout', 'late')).toBe('Tiedustelija ei ole enää hallinnassasi. Väärennös ei mennyt läpi.');
+    expect(interruptText('time', 'scout', { bad: 'mana ei riitä' })).toBe('Aika loppui. Väärennös ei mennyt läpi: mana ei riitä.');
+  });
 });
 
 describe('valejoukot', () => {
@@ -180,7 +189,7 @@ describe('valejoukot', () => {
   });
   it('ulkoasu vaihtuu vain yhteydessä olevilta', () => {
     const near = unit('decoy', { looks: 'archer' }), far = unit('decoy', { live: false, looks: 'cavalry' });
-    expect(buildCommand([near, far, unit('archer')], { type: 'looks', looks: 'giant' })).toEqual({ unitIds: [near.id], kind: 'none', points: [], strength: 1, looks: 'giant' });
+    expect(buildCommand([near, far, unit('archer')], { type: 'looks', looks: 'giant' })).toEqual({ unitIds: [near.id], kind: 'none', points: [], looks: 'giant' });
     expect(buildCommand([far], { type: 'looks', looks: 'giant' })).toBeNull();
     expect([commonLooks([near]), commonLooks([near, far])]).toEqual(['archer', null]);
   });
@@ -208,8 +217,8 @@ describe('korjaaminen', () => {
   });
   it('korjaavat työläiset ja kuningas, mutta eivät hallitut työläiset', () => {
     const w = unit('worker'), tw = unit('worker', { thrall: held() }), k = unit('commander'), s = unit('swordsman');
-    const step: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } }, strength: 2 };
-    expect(buildSpecs([w, tw, k, s], [step], false)).toEqual([{ unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, buildingId: 4 }]);
+    const step: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } } };
+    expect(buildSpecs([w, tw, k, s], [step], false)).toEqual([{ unitIds: [w.id, k.id], kind: 'repair', points: [], buildingId: 4 }]);
     expect(recipients([tw], 'gather')).toEqual([]);
     expect(recipients([tw], 'build', 'farm')).toEqual([]);
     expect(recipients([tw], 'assist')).toEqual([]);
@@ -263,13 +272,13 @@ describe('korjaaminen', () => {
   });
   it('toQueueStep tuottaa koneen korjaukselle targetId-vaiheen ilman pisteitä', () => {
     const w = unit('worker'), tw = unit('worker', { thrall: held() }), k = unit('commander'), s = unit('swordsman');
-    const bStep: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } }, strength: 2 };
-    const mStep: Step = { intent: { type: 'repair', targetId: 77, at: { x: 12, y: 14 } }, strength: 3 };
+    const bStep: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } } };
+    const mStep: Step = { intent: { type: 'repair', targetId: 77, at: { x: 12, y: 14 } } };
     expect(buildSpecs([w, tw, k, s], [mStep], false)).toEqual([
-      { unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, targetId: 77 },
+      { unitIds: [w.id, k.id], kind: 'repair', points: [], targetId: 77 },
     ]);
     expect(buildSpecs([w, k], [bStep, mStep], false)).toEqual([
-      { unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, buildingId: 4, then: [{ kind: 'repair', points: [], strength: 1, targetId: 77 }] },
+      { unitIds: [w.id, k.id], kind: 'repair', points: [], buildingId: 4, then: [{ kind: 'repair', points: [], targetId: 77 }] },
     ]);
     expect(stepLabel(mStep.intent)).toBe('Korjaa');
   });
@@ -280,5 +289,18 @@ describe('tavoite sorcererista', () => {
     const info = { own: [unit('commander')], buildings: [] as BuildingView[], resources: rich };
     expect(goalText(info, 5)).toMatchObject({ optional: true, how: expect.stringMatching(/ensin sepän paja/) });
     expect(goalIndex({ ...info, own: [unit('sorcerer')] }, 5)).toBe(GOAL_COUNT - 1);
+  });
+});
+
+describe('näkymättömyyden jäljellä oleva aika', () => {
+  it('kertoo lyhimmän ajan sekunteina ja osuuden koko kestosta', () => {
+    const full = SPELLS.cloak.seconds * TPS;
+    expect(cloakLeft([{ hiddenUntil: 100 + full }], 100)).toEqual({ seconds: SPELLS.cloak.seconds, part: 1 });
+    expect(cloakLeft([{ hiddenUntil: 100 + full }, {}, { hiddenUntil: 100 + full / 4 }], 100)).toEqual({ seconds: SPELLS.cloak.seconds / 4, part: 0.25 });
+    expect(cloakLeft([{ hiddenUntil: 101 }], 100)!.seconds).toBe(1); // ylöspäin: nolla vasta lopussa
+  });
+  it('puuttuu, kun loppuaikaa ei ole (yö) tai se meni jo', () => {
+    expect(cloakLeft([{}], 100)).toBeNull();
+    expect(cloakLeft([{ hiddenUntil: 100 }], 100)).toBeNull();
   });
 });

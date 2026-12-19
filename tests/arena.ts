@@ -99,7 +99,7 @@ export function arena(
       return o;
     },
     command(spec, by) {
-      commandUnits(w, beliefOf(by), { kind: 'move', points: [], strength: 1, ...spec });
+      commandUnits(w, beliefOf(by), { kind: 'move', points: [], ...spec });
     },
     preview: (us, ...points) => planRoute(b, us.map((u) => u.id), points),
     run(steps, each) { for (let i = 0; i < steps; i++) { if (!a.result) { stepScenario(s); a.result = resultFor(w, 0); } each?.(); } },

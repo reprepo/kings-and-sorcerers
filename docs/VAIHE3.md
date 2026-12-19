@@ -61,11 +61,15 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 - **Sorcerer:** muuttaa mitä tahansa ilman kappalerajaa: lisää ja poistaa joukkoja ja rakennuksia ja maalaa maastoa (ruoho, metsä, vuori, vesi, silta, tyhjä). Yksi väärennös maksaa 20 manaa. *(oletus)*
 - Väärennös tehdään pelin kartalla hiirellä. Muokkaustilassa kartta näyttää scoutin piirroksen, ja paneelissa ovat työkalut. Peli ei pysähdy.
 - Hallitun scoutin piirros ei tule hallitsijan omalle kartalle itsestään, mutta muokkaustilassa sen näkee. *(oletus)*
+- Jos muokkaus keskeytyy, tehdyt muutokset menevät läpi sellaisinaan: hallinta-aika loppuu, sorcerer jää yli 6 ruudun päähän tai sorcerer kuolee. Sama koskee käskyä. Vain Peru (Esc) hylkää muutokset.
 
 ## Käskyn väärentäminen
 
 - Kun hallittu lähetti on enintään 6 ruudun päässä hallitsijan sorcererista, sen käskyn voi avata ja muuttaa sorcererin taialla. Yksi väärennös maksaa 15 manaa. *(oletus)*
-- Käsky näkyy kartalla nuolena. Määränpäätä siirretään hiirellä, ja paneelissa vaihdetaan komento (liiku, hyökkää, seis), voimakkuus ja käytöstila. Väärennetyssä käskyssä on yksi vaihe. *(oletus)*
+- Käsky näkyy kartalla nuolena. Määränpäätä siirretään hiirellä, ja paneelissa vaihdetaan komento (liiku, hyökkää, seis) ja käytöstila. Väärennetyssä käskyssä on yksi vaihe. *(oletus)*
+- Hallitsija valitsee, mitkä joukot saavat käskyn. Alkuperäiset saajat ovat valmiina. Klikkaus lisää tai poistaa lähetin omistajan joukon, jonka hallitsija näkee tai joka on piirretty hänen kartalleen. Muut alkuperäiset saajat näkyvät paneelissa lajeittain. Saajia on oltava ainakin yksi.
+- Lähetti menee lisätyn joukon luo kävellen ja etsii sitä hallitsijan kartan kohdasta. Joukkoa, joka ei ole enää siellä, se ei välttämättä löydä.
+- Poistettu saaja ei saa mitään käskyä, mutta lähetti väittää omistajalleen vieneensä sille alkuperäisen. Lisätyistä saajista lähetti ei kerro mitään.
 - Jos lähetti on jo palaamassa, käskyä ei voi muuttaa.
 - Lähetti vie väärän käskyn perille ja palaa omistajansa komentajan luo. Omistaja kuulee saman kertomuksen kuin jos alkuperäinen käsky olisi mennyt perille. Joukon paikka, kunto ja tila ovat tosia.
 
@@ -116,6 +120,14 @@ Kaikki tämän luvun kohdat ovat *(oletus)*.
 
 **Käskyn väärentäminen** *(oletus)*
 - Monivaiheinen käsky avautuu ja väärennetään yhtenä vaiheena, joka on sen viimeinen vaihe.
+- Komentajalle ja viestinviejälle käskyä ei voi ohjata. Tuntematon tunnus ohitetaan, eikä vastaus kerro, onko sellaista joukkoa olemassa.
+- Väite poistetusta saajasta perustuu vain siihen, mitä omistaja itse tiesi joukosta. Jos omistaja näkee joukon itse, hänen oma havaintonsa jää voimaan. Lähetti ei viivytä paluutaan käymättömän matkan takia.
+- Lisätty joukko tottelee väärennöstä, vaikka se olisi saanut uudempia käskyjä. Omistajan myöhemmät käskyt menevät väärennöksen edelle.
+
+**Keskeytynyt väärennös** *(oletus)*
+- Peli hyväksyy väärennöksen vielä 2 sekuntia sen jälkeen, kun se olisi viimeksi onnistunut. Yksikön pitää elää ja kantaa yhä samaa piirrosta tai käskyä. Keskeytyksen jälkeen väärennös onnistuu kerran.
+- Mana kuluu siltä sorcererilta, joka olisi viimeksi maksanut sen. Kuolleen mana katsotaan kuolinhetkeltä. Jos mana ei riitä, väärennös ei mene läpi.
+- Itse vapautettua yksikköä ei voi enää väärentää.
 
 **Valejoukot** *(oletus)*
 - Scoutin piirrokseen kerran tullut tunnistus säilyy siinä piirroksessa. Elävässä näkymässä joukko näyttää taas aidolta, kun kukaan ei ole enää 3 ruudun päässä.

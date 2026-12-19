@@ -47,7 +47,7 @@ export function stepEnvoy(w: World, e: Envoy): void {
 }
 
 function sendHome(w: World, e: Envoy, u: Unit, main: Building, chart: Uint8Array): void {
-  const order = makeOrder(w, e.owner, { unitIds: [u.id], kind: 'move', points: [centreOf(main)], strength: 1 }, [u], chart);
+  const order = makeOrder(w, e.owner, { unitIds: [u.id], kind: 'move', points: [centreOf(main)] }, [u], chart);
   receiveOrder(w, u, order);
   e.orderSeq = order.seq;
 }

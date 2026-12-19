@@ -123,7 +123,7 @@ describe('reitin esikatselu', () => {
     const units = g.view().own.filter((o) => o.live).map((o) => o.id);
     for (let i = 0; i < 1500; i++) {
       for (let k = 0; k < 3; k++) g.planRoute(units.slice(0, 1 + (i % 20)), [{ x: 5 + (i * 7) % 90, y: 5 + (i * 13 + k) % 90 }]);
-      if (i === 100) for (const x of [g, h]) x.command({ unitIds: units, kind: 'attack', points: [{ x: 48, y: 48 }], strength: 1 });
+      if (i === 100) for (const x of [g, h]) x.command({ unitIds: units, kind: 'attack', points: [{ x: 48, y: 48 }] });
       g.step(); h.step();
       if (i % 25 === 0) expect(g.view()).toEqual(h.view());
     }

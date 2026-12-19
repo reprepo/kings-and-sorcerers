@@ -32,13 +32,10 @@ const WALL_AIMED = 1.5;               // muuriin koskee vain käsky, joka osoitt
 
 type Mode = 'any' | 'retaliate' | 'none';
 
-/** Käskyn voimakkuus, tulitila ja fight yhdessä: saako taistella nyt. Partiomatkalla taistellaan tulitilan mukaan. */
+/** Käsky, tulitila ja fight yhdessä: saako taistella nyt. Partiomatkalla taistellaan tulitilan mukaan. */
 export function engageMode(u: Unit): Mode {
   const travelling = u.active !== null && !u.active.onsite;
-  const strength = travelling ? u.active!.strength : u.current?.kind === 'follow' ? u.current.strength : 1;
-  if (strength === 3) return 'none';
   if (u.fight) return 'any';
-  if (strength === 2) return 'none';
   if (travelling && u.active!.kind === 'move' && !u.active!.home && !u.active!.patrol) return 'none';
   return u.stance === 'fireAtWill' ? 'any' : u.stance === 'whenAttacked' ? 'retaliate' : 'none';
 }

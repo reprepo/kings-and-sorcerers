@@ -102,7 +102,7 @@ describe('korjaaminen', () => {
   it('kuningas korjaa nopeammin, ja sen voi laittaa jonoon', () => {
     const { a, b } = hurt('cannonTower', 0.2), c = a.raise('farm', 12, 20);
     c.hp = 100;
-    a.command({ unitIds: [a.me.king.id], kind: 'repair', buildingId: b.id, then: [{ kind: 'repair', points: [], strength: 1, buildingId: c.id }] });
+    a.command({ unitIds: [a.me.king.id], kind: 'repair', buildingId: b.id, then: [{ kind: 'repair', points: [], buildingId: c.id }] });
     expect(a.own(a.me.king)!.queue.map((q) => q.kind)).toEqual(['repair']);
     a.until(() => b.hp === b.maxHp, 400);
     a.until(() => c.hp === c.maxHp, 600);

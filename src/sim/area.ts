@@ -243,7 +243,7 @@ function assignGroundTree(w: World, u: Unit, step: Step, area: AreaState): boole
   const tree = pickAreaGroundTree(w, u, area);
   if (tree) {
     u.active = {
-      seq: step.seq, kind: 'attack', points: [vec(tree)], leg: 0, strength: step.strength,
+      seq: step.seq, kind: 'attack', points: [vec(tree)], leg: 0,
       center: vec(tree), dest: vec(tree), home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: 0,
       ground: true, groundTree: true, areaRadius: area.radius,
     };
@@ -265,7 +265,6 @@ function startCombatSweep(u: Unit, step: Step, area: AreaState, onsite: boolean)
     kind: attack ? 'attack' : 'move',
     points: [vec(targetPt)],
     leg: 0,
-    strength: step.strength,
     center: vec(area.center),
     dest: vec(targetPt),
     home: false,
@@ -285,7 +284,7 @@ function startCombatSweep(u: Unit, step: Step, area: AreaState, onsite: boolean)
 function walkToArea(u: Unit, step: Step, area: AreaState, kind: 'move' | 'attack'): boolean {
   const dest = slotsAround(u.nav, area.center, 1, u, false, slotWay(u))[0] ?? vec(area.center);
   u.active = {
-    seq: step.seq, kind, points: [vec(dest)], leg: 0, strength: step.strength,
+    seq: step.seq, kind, points: [vec(dest)], leg: 0,
     center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: 0,
     ...(kind === 'attack' || area.kind === 'fight' ? { areaRadius: area.radius } : {}),
   };
@@ -319,7 +318,7 @@ export function continueAreaWork(w: World, u: Unit): boolean {
         if (spot) {
           u.spot = spot;
           u.active = {
-            seq: step.seq, kind: 'move', points: [vec(spot)], leg: 0, strength: 1,
+            seq: step.seq, kind: 'move', points: [vec(spot)], leg: 0,
             center: vec(area.center), dest: vec(spot), home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: 0,
           };
         }
@@ -343,7 +342,7 @@ export function continueAreaWork(w: World, u: Unit): boolean {
         if (spot) {
           u.spot = spot;
           u.active = {
-            seq: step.seq, kind: 'move', points: [vec(spot)], leg: 0, strength: 1,
+            seq: step.seq, kind: 'move', points: [vec(spot)], leg: 0,
             center: vec(area.center), dest: vec(spot), home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: 0,
           };
         }
@@ -370,7 +369,7 @@ export function continueAreaWork(w: World, u: Unit): boolean {
       if (spot) {
         u.spot = spot;
         u.active = {
-          seq: step.seq, kind: 'move', points: [vec(spot)], leg: 0, strength: 1,
+          seq: step.seq, kind: 'move', points: [vec(spot)], leg: 0,
           center: vec(area.center), dest: vec(spot), home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: 0,
         };
       } else {
@@ -395,7 +394,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
     const tree = pickAreaGroundTree(w, u, area);
     if (!tree) return false;
     u.active = {
-      seq: step.seq, kind: 'attack', points: [vec(tree)], leg: 0, strength: step.strength,
+      seq: step.seq, kind: 'attack', points: [vec(tree)], leg: 0,
       center: vec(tree), dest: vec(tree), home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: 0,
       ground: true, groundTree: true, areaRadius: area.radius,
     };
@@ -429,7 +428,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
       const dest = slotsAround(u.nav, bestFoe, 1, u, false, slotWay(u))[0] ?? vec(bestFoe);
       if (!canAim(weapon, bestFoe) && outOfReach(dist(dest, bestFoe), bestFoe.id)) return continueAreaCombat(w, u);
       u.active = {
-        seq: step.seq, kind: area.kind === 'attack' ? 'attack' : 'move', points: [vec(dest)], leg: 0, strength: step.strength,
+        seq: step.seq, kind: area.kind === 'attack' ? 'attack' : 'move', points: [vec(dest)], leg: 0,
         center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: true, arrivedAt: 0, targetId: bestFoe.id,
         areaRadius: area.radius,
       };
@@ -459,7 +458,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
         const dest = slotsAround(u.nav, c, 1, u, false, slotWay(u))[0] ?? c;
         if (outOfReach(rectDist(dest, bestBld), bestBld.id)) return continueAreaCombat(w, u);
         u.active = {
-          seq: step.seq, kind: 'attack', points: [vec(dest)], leg: 0, strength: step.strength,
+          seq: step.seq, kind: 'attack', points: [vec(dest)], leg: 0,
           center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: true, arrivedAt: 0, targetId: bestBld.id,
           areaRadius: area.radius,
         };

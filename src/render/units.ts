@@ -1,5 +1,5 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
-import { Container, Graphics, Sprite } from 'pixi.js';
+import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { canRow, isMachine, isShip, SPELLS } from '../sim/data';
 import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type UnitKind, type Vec } from '../sim/types';
 import { flapFrame, flapLift, flapPhase, flaps } from './aircraft';
@@ -40,6 +40,8 @@ const topOf = (kind: UnitKind, faction: Faction, rowing = false): number => (row
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
 const DARK = 0x35175c; // hallinnan violetti
+/** Näkymättömyyden aika: palkki kunnon alla, sama sininen kuin paneelissa (--vesi-sininen), ja sekunnit palkkien päällä, jos ne ovat luettavan kokoisia. */
+const CLOAK_TIME = { fill: 0x4f80b4, step: 0.21, text: 0.46, minPx: 9 } as const;
 /** Liikkeen tahti millisekunteina, hypyn korkeus ja keinunta. Pyörillä kulkevat vain tärisevät. */
 const WALK = { ms: 88, hop: 0.09, sway: 0.065 };
 const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
@@ -82,6 +84,8 @@ type InView = (x: number, y: number) => boolean;
 
 export class Figure {
   readonly root = new Container();
+  /** Kuntopalkki ja merkki. Maan alla olevalla ne ovat omassa kerroksessaan puiden päällä (UnitLayer.status). */
+  readonly status = new Container();
   private shadow: Sprite;
   private ring: Sprite;
   private body: Sprite;
@@ -93,6 +97,7 @@ export class Figure {
   private load: Sprite | null = null;
   private sign: Sprite | null = null;   // vakoojan naamio
   private aura: Sprite | null = null;   // näkymättömän reunus
+  private veil: { back: Sprite; fill: Sprite; text: Text; seconds: number } | null = null; // näkymättömyyden jäljellä oleva aika
   private grip: { ring: Sprite; mark: Sprite; arc: Graphics; key: number } | null = null; // hallittu yksikkö
   private ripple: Sprite | null = null; // vesirengas laivan ja veneen alla
   private wake: Sprite | null = null;   // vana laivan perässä
@@ -154,14 +159,36 @@ export class Figure {
     this.hpBack = sprite(art, 'white'); this.hpFill = sprite(art, 'white');
     this.hpBack.tint = 0x2a1a0e;
     this.hpBack.anchor.set(0.5); this.hpFill.anchor.set(0, 0.5);
-    this.root.addChild(this.shadow, this.ring, this.body, this.hpBack, this.hpFill, this.badge);
+    this.status.addChild(this.hpBack, this.hpFill, this.badge);
+    this.root.addChild(this.shadow, this.ring, this.body, this.status);
   }
+  destroy(): void {
+    if (this.status.parent !== this.root) this.status.destroy({ children: true });
+    this.root.destroy({ children: true });
+  }
+  /** Siirtää palkit kerrokseen over tai takaisin hahmoon (null). */
+  raise(over: Container | null): void {
+    const to = over ?? this.root, s = this.status;
+    if (s.parent === to) return;
+    to.addChild(s);
+    if (!over) { s.position.set(0); s.scale.set(1); s.alpha = 1; s.visible = true; }
+  }
+  /** Omassa kerroksessaan palkit seuraavat hahmoa. */
+  private follow(): void {
+    const s = this.status, r = this.root;
+    if (s.parent === r) return;
+    s.position.copyFrom(r.position); s.scale.copyFrom(r.scale);
+    s.alpha = r.alpha; s.visible = r.visible; s.zIndex = r.zIndex;
+  }
+  show(on: boolean): void { this.root.visible = on; this.follow(); }
+  fade(alpha: number): void { this.root.alpha = alpha; this.follow(); }
 
   set(o: {
     kind: UnitKind; faction: Faction; burrowed?: boolean; look: 'own' | 'enemy' | 'ghost' | 'mark'; color?: number; x: number; y: number; dx: number; dy: number; alpha: number;
     selected?: boolean; hp?: number; badge?: 'question' | 'scroll' | 'stop' | ''; now: number; tilePx: number;
     work?: Job | null; job?: Job | null; carrying?: OwnView['carrying'];
     hidden?: OwnView['hidden']; grip?: number | null; // grip = hallinnan jäljellä oleva osuus 0..1
+    cloakTicks?: number | null;                        // näkymättömyyttä jäljellä askelina, null = ei tiedossa olevaa loppua
     rowing?: boolean; crew?: number;                   // soutaa veneessä; laivan kannella näkyvä kuorma 0..CREW_LEVELS
     submerged?: boolean; king?: boolean;               // oma tai liittolaisen sukellusvene sukelluksissa; kuningas kyydissä
   }): void {
@@ -196,6 +223,7 @@ export class Figure {
     this.root.scale.set(k);
     this.root.alpha = o.alpha;
     this.root.zIndex = o.y;
+    this.follow();
 
     const moving = live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004;
     if (Math.abs(o.dx) > 0.008) this.face = Math.sign(o.dx);
@@ -273,10 +301,12 @@ export class Figure {
     const hp = o.hp ?? 1, bar = hp > 0 && (dived ? !!o.selected : hp < 0.999 || !!o.selected);
     this.flag(!!o.king && ship, top, by, o.now);
     this.hpBack.visible = this.hpFill.visible = bar && o.look !== 'mark';
+    const w = Math.max(0.95, Math.min(2, this.w * 0.64)) * U, h = 0.15 * U;
+    const timed = this.cloakTime(o.cloakTicks ?? 0, top * U, w, h, bar ? CLOAK_TIME.step : 0, o.tilePx * k);
     if (bar) {
-      const w = Math.max(0.95, Math.min(2, this.w * 0.64)) * U, h = 0.15 * U;
-      this.hpBack.position.set(0, top * U); this.hpBack.scale.set((w + 3) / 8, (h + 3) / 8);
-      this.hpFill.position.set(-w / 2, top * U); this.hpFill.scale.set((w * Math.min(1, hp)) / 8, h / 8);
+      const y = (top - (timed ? CLOAK_TIME.step : 0)) * U; // aikapalkki on kunnon alla, joten kunto väistää ylös
+      this.hpBack.position.set(0, y); this.hpBack.scale.set((w + 3) / 8, (h + 3) / 8);
+      this.hpFill.position.set(-w / 2, y); this.hpFill.scale.set((w * Math.min(1, hp)) / 8, h / 8);
       this.hpFill.tint = !live ? 0xb59c6c : hp > 0.55 ? 0x6cae3e : hp > 0.28 ? 0xe2a52b : 0xd0402a;
     }
 
@@ -340,7 +370,7 @@ export class Figure {
     if (how === 2) this.body.scale.y = this.sinkSY * (1 - 0.35 * tip);
     this.body.position.y = this.sinkY + (how === 1 ? 0.65 : 0.5) * U * t * t;
     this.body.alpha = 1 - t * t;
-    for (const s of [this.hpBack, this.hpFill, this.badge, this.ring, this.wake, this.banner]) if (s) s.visible = false;
+    for (const s of [this.hpBack, this.hpFill, this.badge, this.ring, this.wake, this.banner, this.veil?.back, this.veil?.fill, this.veil?.text]) if (s) s.visible = false;
     if (this.ripple) {
       this.ripple.visible = true;
       this.ripple.alpha = 1 - t;
@@ -387,6 +417,35 @@ export class Figure {
     const R = 0.4 * U, a = -Math.PI / 2, b = a + (key / 60) * Math.PI * 2;
     g.arc.clear().circle(0, 0, R).stroke({ width: 5, color: DARK, alpha: 0.85 });
     if (key) g.arc.moveTo(Math.cos(a) * R, Math.sin(a) * R).arc(0, 0, R, a, b).stroke({ width: 2.8, color: key > 12 ? 0xe2c6ff : 0xff9ad0, cap: 'round' });
+  }
+
+  /** Näkymättömyyden palkki ja sekunnit. lift = kunnon palkille jäävä väli. Teksti piirretään uudelleen vain sekunnin vaihtuessa. Palauttaa, näkyykö palkki. */
+  private cloakTime(ticks: number, y: number, w: number, h: number, lift: number, tilePx: number): boolean {
+    if (ticks <= 0) {
+      if (this.veil) this.veil.back.visible = this.veil.fill.visible = this.veil.text.visible = false;
+      return false;
+    }
+    const v = this.veil ??= this.makeVeil();
+    v.back.visible = v.fill.visible = true;
+    v.back.position.set(0, y); v.back.scale.set((w + 3) / 8, (h + 3) / 8);
+    v.fill.position.set(-w / 2, y); v.fill.scale.set((w * Math.min(1, ticks / (TPS * SPELLS.cloak.seconds))) / 8, h / 8);
+    v.text.visible = CLOAK_TIME.text * tilePx >= CLOAK_TIME.minPx;
+    if (!v.text.visible) return true;
+    v.text.position.set(0, y - (lift + 0.1) * U);
+    const seconds = Math.ceil(ticks / TPS);
+    if (seconds !== v.seconds) { v.seconds = seconds; v.text.text = `${seconds} s`; }
+    return true;
+  }
+  private makeVeil(): NonNullable<Figure['veil']> {
+    const back = sprite(this.art, 'white'), fill = sprite(this.art, 'white');
+    back.tint = 0x2a1a0e; back.anchor.set(0.5); fill.tint = CLOAK_TIME.fill; fill.anchor.set(0, 0.5);
+    const size = 44, text = new Text({
+      text: '',
+      style: { fontFamily: 'Palatino Linotype, Palatino, Georgia, serif', fontSize: size, fontWeight: '600', fill: '#fbf1d8', stroke: { color: '#2a1a0e', width: 9, join: 'round' } },
+    });
+    text.anchor.set(0.5, 1); text.scale.set((CLOAK_TIME.text * U) / size);
+    this.status.addChild(back, fill, text); // maan alla olevan aika näkyy puiden päällä kuten kuntokin
+    return { back, fill, text, seconds: -1 };
   }
 
   /** Oman valejoukon kupla: miltä joukolta se näyttää viholliselle. null = ei kuplaa. */
@@ -486,6 +545,10 @@ function edgeLights(f: Figure, lights: GameView['lights'], light: LightField, al
 }
 
 export class UnitLayer {
+  /** Maan alla kulkevat M.O.L.E:t: puiden, vuorien ja rakennusten alla. Sillalla kuljetaan kantta pitkin (live). */
+  readonly below = new Container({ sortableChildren: true });
+  /** Maan alla kulkevien kuntopalkit ja merkit: puiden päällä, jotta oma M.O.L.E löytyy metsästäkin. */
+  readonly status = new Container({ sortableChildren: true });
   readonly marks = new Container({ sortableChildren: true });
   readonly ghosts = new Container({ sortableChildren: true });
   readonly live = new Container({ sortableChildren: true });
@@ -496,6 +559,8 @@ export class UnitLayer {
   private hitTick = -1;
   /** Tornin huippu, jos laukaus lähti tornista. Asetetaan tiedostossa renderer.ts. */
   towerTop: (from: Vec, to: Vec) => Vec | null = () => null;
+  /** Onko kohta sillalla. Asetetaan tiedostossa renderer.ts. */
+  onBridge: (x: number, y: number) => boolean = () => false;
   /** strict = osuma on rakennuksen ruuduissa. Palauttaa, osuiko rakennukseen. */
   onBuildingHit: (at: Vec, when: number, strict: boolean) => boolean = () => false;
   /** Kivi ravistaa osumakohdan ympärillä olevia puita. Asetetaan tiedostossa renderer.ts. */
@@ -504,14 +569,19 @@ export class UnitLayer {
   constructor(private art: Art) { this.effects = new Effects(art); }
 
   reset(): void {
-    for (const f of this.figures.values()) f.root.destroy({ children: true });
+    for (const f of this.figures.values()) f.destroy();
     this.figures.clear(); this.effects.reset(); this.hitTick = -1;
   }
 
+  /** Maassa olevan kerros: maan alla oleva jää puiden alle, paitsi sillalla. */
+  private ground(u: { x: number; y: number; burrowed: boolean }, open: Container): Container {
+    return u.burrowed && !this.onBridge(u.x, u.y) ? this.below : open;
+  }
   private figure(key: string, id: number, layer: Container): Figure {
     let f = this.figures.get(key);
     if (!f) { f = new Figure(this.art, id); this.figures.set(key, f); }
     if (f.root.parent !== layer) layer.addChild(f.root);
+    f.raise(layer === this.below ? this.status : null);
     f.gone = 0;
     return f;
   }
@@ -519,7 +589,7 @@ export class UnitLayer {
   /** Näkymän ulkopuolella oleva hahmo jää piirtämättä. Palauttaa, tarvitseeko se päivittää. */
   private seen(f: Figure, at: Vec, inView: InView): boolean {
     const on = inView(at.x, at.y);
-    f.root.visible = on;
+    f.show(on);
     if (!on) f.pos = { x: at.x, y: at.y };
     return on;
   }
@@ -532,7 +602,7 @@ export class UnitLayer {
       if (u.aboard) continue; // kyydissä oleva näkyy kuljetuksen kannella
       const key = `o${u.id}`;
       keep.add(key);
-      const known = this.figures.has(key), f = this.figure(key, u.id, !u.live ? this.ghosts : ALTITUDE[u.kind] ? this.air : this.live);
+      const known = this.figures.has(key), f = this.figure(key, u.id, u.live && ALTITUDE[u.kind] ? this.air : this.ground(u, u.live ? this.live : this.ghosts));
       if (known && u.live && u.burrowed !== f.burrowed) this.effects.burst({ x: u.x, y: u.y }, 1.2, now);
       if (known && u.live && u.kind === 'submarine') this.diving(f, !!u.submerged, u, now);
       if (!this.seen(f, u, inView)) { f.burrowed = u.burrowed; continue; }
@@ -546,7 +616,7 @@ export class UnitLayer {
         work: work && f.target ? work : null, job: u.job, carrying: u.carrying,
         kind: u.kind, faction: u.thrall ? (u.thrall.faction ?? view.enemyFaction) : view.faction, burrowed: u.burrowed, look: !u.live ? 'ghost' : u.thrall ? 'enemy' : 'own', now, tilePx,
         color: u.thrall?.color ?? view.playerColor,
-        hidden: u.hidden, grip: u.thrall ? gripLeft(u, view.tick) : null,
+        hidden: u.hidden, cloakTicks: u.hiddenUntil ? u.hiddenUntil - view.tick : null, grip: u.thrall ? gripLeft(u, view.tick) : null,
         x: u.live ? u.px + (u.x - u.px) * alpha : u.x, y: u.live ? u.py + (u.y - u.py) * alpha : u.y,
         dx: u.live ? u.x - u.px : 0, dy: u.live ? u.y - u.py : 0,
         alpha: u.live ? 1 : 0.97 - 0.27 * Math.min(1, age),
@@ -561,7 +631,7 @@ export class UnitLayer {
     for (const a of view.allyUnits) {
       const key = `a${a.id}`;
       keep.add(key);
-      const known = this.figures.has(key), f = this.figure(key, a.id, ALTITUDE[a.kind] ? this.air : this.live);
+      const known = this.figures.has(key), f = this.figure(key, a.id, ALTITUDE[a.kind] ? this.air : this.ground(a, this.live));
       if (known && a.kind === 'submarine') this.diving(f, !!a.submerged, a, now);
       if (this.seen(f, a, inView)) f.set({
         kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', color: a.color, now, tilePx,
@@ -606,10 +676,10 @@ export class UnitLayer {
       f.gone ||= now;
       if (f.sinks && key[0] !== 'm') {
         if (f.root.visible && f.sink(now, f.gone)) continue;
-        f.root.destroy({ children: true }); this.figures.delete(key); continue;
+        f.destroy(); this.figures.delete(key); continue;
       }
       const a = key[0] === 'm' ? 0 : 1 - (now - f.gone) / 260;
-      if (a <= 0) { f.root.destroy({ children: true }); this.figures.delete(key); } else f.root.alpha = a;
+      if (a <= 0) { f.destroy(); this.figures.delete(key); } else f.fade(a);
     }
     this.effects.fly(view.shots ?? [], alpha);
     this.effects.frame(now, inView);
@@ -624,7 +694,7 @@ export class UnitLayer {
       const f = this.figure(key, i, ALTITUDE[u.kind] ? this.air : this.live);
       if (this.seen(f, u, inView)) f.set({ kind: u.kind, faction: u.faction ?? factions[u.team === 0 ? 0 : 1], look: u.team === 0 ? 'own' : 'enemy', color: u.color, x: u.x, y: u.y, dx: 0, dy: 0, alpha: 1, now, tilePx, rowing: canRow(u.kind) && isSeaTile(tiles, u.x, u.y) });
     });
-    for (const [key, f] of this.figures) if (!keep.has(key)) { f.root.destroy({ children: true }); this.figures.delete(key); }
+    for (const [key, f] of this.figures) if (!keep.has(key)) { f.destroy(); this.figures.delete(key); }
     this.effects.fly([], 1);
     this.effects.frame(now, inView);
   }
