@@ -329,3 +329,65 @@ Laajentuminen (keskimäärin tekoälyä kohti kaikissa otteluissa, joissa taso p
 - **Ajattelu** 0,04–0,48 ms askelta kohti (tavoite < 1 ms täyttyy; kone oli mittauksen aikana muiden ajojen kuormittama, joten luvut ovat ylärajoja).
 - **Päivitetyt testit:** `tests/ai-naval.test.ts` tarkistaa uudet saarimäärät (helppo 1–2, tavallinen 3–4). `tests/ai-air.test.ts` käyttää maihinlaskuotteluna siementä `mitta5` Noble ensimmäisenä (`mitta0`:ssa maihinlaskua ei enää tule 24 minuutissa; vaikea Brute laskee maihin, ja ottelu ratkeaa 15. minuutilla). `tests/ai.test.ts`:n väärennetyn alun ottelu `valhe1` (ennen ratkesi 39. minuutilla) jää nyt tasan, joten tilalla on `valhe6` (ratkeaa ennen 34,9 ja nyt 22,0 minuutissa). Kymmenellä muulla väärennetyn alun siemenellä (tavallinen – tavallinen, raja 40 min) ratkesi ennen 7 ja nyt 6: tasaväkisessä loppupelissä kaikki kartan kulta voi olla kaivettu, ja voittajan on vaikea löytää yksin pakoilevaa kuningasta.
 - Testit: `tests/ai-expand.test.ts` (paikan valinta, laajennuksen torni ja puolustus, sekä ottelut: vaikea 4 päärakennusta 14 minuutissa Classicissa ja 5 Saaristossa 17 minuutissa, tavalliset ja helpot laajentuvat ennen 13. ja 11. minuuttia; jokainen ottelutesti epäonnistuu ennen muutosta).
+
+## Faction-tasapaino (19.12.2026)
+
+Tavoite: Bruten joukoilla on 10 % enemmän HP:ta ja 5 % enemmän vahinkoa kuin Noblen joukoilla, ne maksavat 10 % enemmän ja koulutus kestää 15 % kauemmin. Voimaeroa kavennettiin vahvistamalla Noblea, hintaa ja aikaa säätämällä Brutea. Omien erikoisjoukkojen arvot muutettiin erikseen (Erikoisjoukkojen muutokset, alla).
+
+| Kerroin | Brute ennen | Brute nyt | Noble ennen | Noble nyt | Brute / Noble nyt |
+|---|---|---|---|---|---|
+| HP | 1,13 | 1,13 | 0,99 | 1,027 | 1,10 |
+| Vahinko | 1,08 | 1,08 | 1,00 | 1,029 | 1,05 |
+| Hinta | 0,95 | 0,935 | 0,85 | 0,85 | 1,10 |
+| Koulutusaika | 0,90 | 0,8625 | 0,75 | 0,75 | 1,15 |
+
+Hinnat pyöristetään viiteen, joten keihäsmiehen kultahinta on kummallakin 45 (puu 20 ja 15).
+
+### Ottelut
+
+`tests/ai-measure.ts`, samat siemenet ennen ja jälkeen, Brute–Noble–tasan. Suluissa Bruten osuus ratkenneista.
+
+| Ottelu | Ennen | Vain kertoimet | Kertoimet ja erikoisjoukot (nyt) |
+|---|---|---|---|
+| Classic, helppo (24) | 12–8–4 (60 %) | 11–9–4 (55 %) | 13–8–3 (62 %) |
+| Classic, tavallinen (25, 25, 24) | 12–8–5 (60 %) | 10–11–4 (48 %) | 7–12–5 (37 %) |
+| Classic, vaikea (25, 24, 24) | 13–7–5 (65 %) | 10–11–3 (48 %) | 9–10–5 (47 %) |
+| Saaristo, tavallinen (12) | 3–4–5 (43 %) | 2–3–7 (40 %) | 2–4–6 (33 %) |
+| Saaristo, vaikea (12) | 7–3–2 (70 %) | 4–4–4 (50 %) | 5–4–3 (56 %) |
+
+Classic yhteensä: ennen 37–23 (62 %), kertoimilla 31–31 (50 %), nyt 29–30 (49 %). Yhden tason 24 ottelun luku heiluu noin ±15 prosenttiyksikköä. Saariston otos on pieni, ja tavallisella tasolla yli puolet otteluista jäi ratkaisematta.
+
+### Erikoisjoukkojen hintateho ennen niiden muutoksia
+
+`tests/duel-measure.ts`: avoin kenttä, kumpikin hyökkää, ei torneja eikä kehityksiä. Luku on vastustajan budjetti (kulta + puu) suhteessa omaan hintaan, kun taistelu menee tasan: 1,00 = hintansa arvoinen, 0,75 = häviää armeijalle, joka maksaa yli 75 % sen hinnasta.
+
+| Koe | Tasapeli |
+|---|---|
+| Brute perusseos – Noble perusseos | 0,99 |
+| Brute miekkamies, jousimies, ratsuväki – sama Noblella | 0,97, 0,97, 0,93 |
+| Jätti – Noble perusseos, miekkamies, jousimies, ratsuväki | 0,75, 1,07, 0,95, 0,75 |
+| 2 jättiä + perusseos – Noble perusseos | 0,82 |
+| Jätti – M.O.L.E (pinnalla) | 1,20 |
+| M.O.L.E maan alta – Brute perusseos, miekkamies, jousimies | 0,90, 0,82, 0,93 |
+| 2 M.O.L.E + perusseos – Brute perusseos | 0,84 |
+| Vaunu – Noble perusseos, jousimies | 0,54, 0,46 |
+| Vaunu + perusseos – Noble perusseos | 0,70 |
+| Pommittaja – vastustajan perusseos (Noble, Brute) | 0,68, 0,72 |
+| Brute hävittäjälaiva – Noble hävittäjälaiva | 0,99 |
+| 4 hävittäjälaivaa + 4 tulilaivaa – Noble hävittäjälaiva | 0,65 |
+
+- Koe ei mittaa jätin 2,5-kertaista vahinkoa rakennuksiin, vaunun ja pommittajan liikkumista maaston yli, M.O.L.E:n yllätystä eikä ruokarajaa. Erikoisjoukot vievät vähän ruokaa hintaansa nähden, joten ruokarajalla ne ovat parempia kuin taulukossa.
+- Tulilaivat hyökkäsivät rivissä ja räjähtivät osin toistensa vieressä, joten tulos on alaraja. Pelkät tulilaivat tuhosivat samanhintaisia hävittäjälaivoja 45 %:n edestä omasta hinnastaan.
+
+### Erikoisjoukkojen muutokset
+
+| Joukko | Ennen | Nyt | Hintateho ennen → nyt |
+|---|---|---|---|
+| Lentävä vaunu | 500 kultaa, 350 puuta | 350 kultaa, 250 puuta | perusseos 0,54 → 0,77, jousimies 0,46 → 0,65, perusjoukkojen kanssa 0,70 → 0,79 |
+| Tulilaiva | vahinko 130 | vahinko 190 (kaksi upottaa Noblen hävittäjälaivan, ennen kolme) | tuhotun arvo omasta hinnasta 0,45 → 0,63, hävittäjälaivojen kanssa ennallaan 0,65 |
+| Jätti | vahinko 28–38 | 29–40 (+5 %) | perusseos 0,75 → 0,79, perusjoukkojen kanssa 0,82 |
+| M.O.L.E | vahinko 24–32, pintaan nousu 60 | 25–34 ja 63 (+5 %) | maan alta perusseos 0,90, perusjoukkojen kanssa 0,84 |
+
+Tekoäly arvioi tulilaivan voimaksi merellä nyt 36 (ennen 30). Classicissa se teki lentävän vaunun 9 ottelussa 72:sta (ennen hinnanalennusta 5/73).
+
+Siemeniin sidotut testit: `ai-air` mitta5 → mitta11, `ai-expand` saari1 → saari6, `ai` valhe9 ja valhe4 → valhe3 ja valhe21. Maihinlaskuja tuli Classicin vaikeissa otteluissa 6/24 (ennen 5/25), ja Saaristossa päärakennuksia oli 18. minuutilla kahdeksan siemenen keskiarvona 3,3 (ennen 3,4). Väärennetyn alun otteluista (Brute – Brute, tavallinen, 40 min) ratkesi 14/24 (ennen 18/24); ero mahtuu sattumaan.

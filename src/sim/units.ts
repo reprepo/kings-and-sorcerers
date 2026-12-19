@@ -72,10 +72,10 @@ export const STATS: Record<UnitKind, Stats> = {
   cavalry: stats(170, 2, 3.9, 8, weapon(14, 19, 1.3, 1.2, { vs: { archer: 1.5, worker: 1.5, scout: 1.5, messenger: 1.5, spy: 1.5 } })),
   catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3, fells: true })),
   minicommander: stats(260, 4, 3.9, 8, weapon(14, 18, 1.4, 1.2)),
-  giant: stats(550, 2, 1.6, 7, weapon(28, 38, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
+  giant: stats(550, 2, 1.6, 7, weapon(29, 40, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
   flyingWagon: stats(450, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
   spy: stats(60, 0, 2.4, 8),
-  mole: stats(420, 3, 2.0, 7, weapon(24, 32, 1.6, 1.3)),
+  mole: stats(420, 3, 2.0, 7, weapon(25, 34, 1.6, 1.3)),
   sorcerer: stats(70, 0, 2.2, 8, weapon(4, 6, 1.5, 5, { hits: AIRBORNE, look: 'bolt' })), // energiaisku, ei kuluta manaa
   decoy: stats(15, 0, 2.2, 3),
   worker: stats(50, 0, 2.2, 6),
@@ -115,7 +115,7 @@ export const BUILDING_ARMOR = 5;
 
 export const BURROW_TICKS = TPS;           // kaivautuminen ja pintaan nousu kestävät tämän
 export const BURROW_SPEED = 1.5 / TPS;
-export const EMERGE = { damage: 60, radius: 1.5 };
+export const EMERGE = { damage: 63, radius: 1.5 };
 export const TRAIL_TICKS = 20 * TPS;       // kohouma näkyy näin kauan
 export const SPY_NOTICED = 3;              // kuningas ja tornit huomaavat vakoojan näin läheltä
 export const SPY_EXPOSED_TICKS = 8 * TPS;

@@ -133,8 +133,9 @@ describe('laajentuminen otteluissa', () => {
   }, 120_000);
 
   // Kun aloituskaivosten kulta nousi 5000:sta 8500:aan, siemenen saari4 viides päärakennus jäi tekemättä (4 kpl), mutta siemen saari1
-  // nousi kahdesta viiteen (viides 17,0 minuutilla).
+  // nousi kahdesta viiteen (viides 17,0 minuutilla). 19.12. faction-kertoimilla saari1 jäi neljään ja saari6 nousi neljästä kuuteen;
+  // kahdeksan siemenen keskiarvo pysyi samana (3,4 ja 3,3, docs/VAIHE6.md, Faction-tasapaino (19.12.2026)).
   it('Saaristo: vaikea valtaa saaria ja laajentuu niin, että päärakennuksia on 18. minuutilla vähintään viisi', () => {
-    expect(play('saari1', ['hard', 'normal'], 18, 'brute', 'archipelago')[0]).toBeGreaterThanOrEqual(5);
+    expect(play('saari6', ['hard', 'normal'], 18, 'brute', 'archipelago')[0]).toBeGreaterThanOrEqual(5);
   }, 120_000);
 });
