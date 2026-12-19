@@ -10,6 +10,7 @@ import { auraOf, explode } from './naval';
 import { isShip } from './data';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot, seaSpot } from './places';
+import { razeTarget } from './raze';
 import { digAttack } from './special';
 import { canAim, canHit, fire, fireAt, hurtSeq, isBuilding, looksArmed, noticeable } from './weapons';
 import { dist, hostile, spared, tileOf, vec, type Building, type Unit, type World } from './world';
@@ -79,8 +80,13 @@ export function fightStep(w: World, u: Unit): boolean {
     if (dx * dx + dy * dy <= r * r) a.onsite = true;
   }
 
-  // Lippulaivan maatykki ampuu ensin nimenomaan käskettyä maakohdetta.
   const shore = STATS[u.kind].shore;
+  if (a?.own) {
+    const busy = razeStep(w, u, weapon, shore);
+    if (busy !== null) return busy;
+  }
+
+  // Lippulaivan maatykki ampuu ensin nimenomaan käskettyä maakohdetta.
   if (shore && namedShoreStep(w, u, shore)) return true;
 
   // Katapultti ja jätti käyvät ensin käsketyn rakennuksen kimppuun.
@@ -389,7 +395,7 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
  * Laiva perääntyy silloin vedessä ja palaa ampumaan, kun ase on taas valmis. Paikkansa pitävä ei väistä.
  */
 function kites(u: Unit, t: Unit): boolean {
-  if (u.cool <= 0 || u.rooted || !canKite(u.kind) || holding(u)) return false;
+  if (t.team === u.team || u.cool <= 0 || u.rooted || !canKite(u.kind) || holding(u)) return false;
   const theirs = STATS[t.kind].weapon;
   if (!theirs || !canHit(theirs, u) || theirs.range >= STATS[u.kind].range) return false;
   return dist(u, t) <= theirs.range + 1;
@@ -529,6 +535,53 @@ function chooseShoreTarget(
   }
   found.sort((x, y) => x.score - y.score || x.t.id - y.t.id);
   return found.find((f) => shoreReaches(w, u, gun, f.t))?.t; // näkyvyys on kallein tarkistus, joten se tehdään vasta järjestyksessä
+}
+
+// ---- Oman puolen kohteen tuhoaminen ----
+
+/**
+ * Käsky tuhota oman puolen joukko tai rakennus. Matkalla taistellaan kuten muutenkin (null = tavalliset säännöt), perillä lyödään vain
+ * käskettyä kohdetta. Vaihe päättyy, kun kohde on tuhoutunut, kadonnut näkyvistä tai suojattu, tai kun ase ei osu siihen.
+ */
+function razeStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boolean | null {
+  const a = u.active!;
+  if (a.leg < a.points.length - 1) return null;
+  const t = razeTarget(w, u);
+  if (!t) return a.onsite ? endRaze(u) : null;
+  const hits = (gun: Weapon): boolean => (isBuilding(t) ? hitsBuildings(gun) : canHit(gun, t) && (u.kind !== 'fireShip' || isShip(t.kind)));
+  const gap = isBuilding(t) ? rectDist(u, t) : dist(u, t);
+  if (shore && hits(shore)) { // maatykki ei liikuta laivaa kohteen perään
+    if (gap > shore.range || !sideSees(w, u, t)) return a.onsite ? endRaze(u) : null;
+    if (u.target) disengage(u);
+    if (u.goal) halt(u);
+    a.onsite = true;
+    u.shoreTarget = t.id;
+    strike(w, u, t, shore);
+    return true;
+  }
+  if (!hits(weapon)) return endRaze(u);
+  if (!a.onsite && gap > Math.max(ACQUIRE_RADIUS, weapon.range)) return null;
+  if (isBuilding(t)) {
+    a.onsite = true;
+    if (u.target) disengage(u);
+    return siegeStep(w, u, t);
+  }
+  if (!canSee(w, u, t)) return a.onsite ? endRaze(u) : null;
+  a.onsite = true;
+  if (u.siege) { u.siege = 0; u.spot = null; }
+  u.shoreTarget = 0; u.engageFrom = null;
+  u.target = t.id;
+  if (gap < weapon.minRange) { backOff(w, u, t); return true; }
+  approachAndStrike(w, u, t);
+  return u.target !== 0 || endRaze(u); // kohteen luo ei pääse
+}
+
+function endRaze(u: Unit): false {
+  u.active = null; u.target = 0; u.siege = 0; u.shoreTarget = 0; u.engageFrom = null; u.spot = null;
+  u.post = vec(u);
+  halt(u);
+  u.stepDone = true;
+  return false;
 }
 
 // ---- Rakennusten kimppuun ----

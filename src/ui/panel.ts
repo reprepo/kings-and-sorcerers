@@ -201,8 +201,8 @@ export class Panel {
       move: button(tr('Move', 'Liiku'), () => act.aim('move'), { toggle: true, key: UNIT_KEYS.move, help: tr('Then click a destination on the map. Right-clicking does this directly.', 'Klikkaa sitten kartalta määränpää. Oikea klikkaus kartalle tekee saman suoraan.') }),
       attack: button(tr('Attack area', 'Hyökkää alueelle'), () => act.aim('attack'), {
         toggle: true, key: COMBAT_KEYS.attack,
-        help: tr('Then click an enemy to attack it, or the map to attack everyone in the area. Double-click or double-press A to drag a custom circle area.',
-          'Klikkaa sitten vihollista, niin joukot hyökkäävät sen kimppuun, tai karttaa, niin ne hyökkäävät kaikkien alueella olevien kimppuun. Tuplaklikkaus tai tupla-A avaa vedettävän ympyräalueen.'),
+        help: tr('Then click an enemy to attack it, or the map to attack everyone in the area. Click your own or an ally\'s unit or building to destroy it. Double-click or double-press A to drag a custom circle area.',
+          'Klikkaa sitten vihollista, niin joukot hyökkäävät sen kimppuun, tai karttaa, niin ne hyökkäävät kaikkien alueella olevien kimppuun. Oman tai liittolaisen joukon tai rakennuksen klikkaus tuhoaa sen. Tuplaklikkaus tai tupla-A avaa vedettävän ympyräalueen.'),
       }),
       ground: button(tr('Attack ground', 'Ammu kohtaan'), () => act.aim('ground'), { toggle: true, key: COMBAT_KEYS.ground }),
       fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { toggle: true, key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
