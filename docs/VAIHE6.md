@@ -355,7 +355,7 @@ Hinnat pyöristetään viiteen, joten keihäsmiehen kultahinta on kummallakin 45
 | Saaristo, tavallinen (12) | 3–4–5 (43 %) | 2–3–7 (40 %) | 2–4–6 (33 %) |
 | Saaristo, vaikea (12) | 7–3–2 (70 %) | 4–4–4 (50 %) | 5–4–3 (56 %) |
 
-Classic yhteensä: ennen 37–23 (62 %), kertoimilla 31–31 (50 %), nyt 29–30 (49 %). Yhden tason 24 ottelun luku heiluu noin ±15 prosenttiyksikköä. Saariston otos on pieni, ja tavallisella tasolla yli puolet otteluista jäi ratkaisematta.
+Classic yhteensä: ennen 37–23 (62 %), kertoimilla 31–31 (50 %), nyt 29–30 (49 %). Yhden tason 24 ottelun luku heiluu noin ±15 prosenttiyksikköä. Kun `main`in uusi Puolustaudu (auttaa lähellä olevia omia) oli yhdistetty, Classicin tavallinen ja vaikea taso olivat yhteensä 23–19–6 (55 %). Saariston otos on pieni, ja tavallisella tasolla yli puolet otteluista jäi ratkaisematta.
 
 ### Erikoisjoukkojen hintateho ennen niiden muutoksia
 
@@ -390,4 +390,4 @@ Classic yhteensä: ennen 37–23 (62 %), kertoimilla 31–31 (50 %), nyt 29–30
 
 Tekoäly arvioi tulilaivan voimaksi merellä nyt 36 (ennen 30). Classicissa se teki lentävän vaunun 9 ottelussa 72:sta (ennen hinnanalennusta 5/73).
 
-Siemeniin sidotut testit: `ai-air` mitta5 → mitta11, `ai-expand` saari1 → saari6, `ai` valhe9 ja valhe4 → valhe3 ja valhe21. Maihinlaskuja tuli Classicin vaikeissa otteluissa 6/24 (ennen 5/25), ja Saaristossa päärakennuksia oli 18. minuutilla kahdeksan siemenen keskiarvona 3,3 (ennen 3,4). Väärennetyn alun otteluista (Brute – Brute, tavallinen, 40 min) ratkesi 14/24 (ennen 18/24); ero mahtuu sattumaan.
+Siemeniin sidotut testit: `ai-air` mitta5 → mitta11, `ai-expand` saari1 → saari6 ja mitta0 → mitta6, `ai` valhe9 ja valhe4 → valhe3 ja valhe21. Maihinlaskuja tuli Classicin vaikeissa otteluissa 6/24 (ennen 5/25), ja Saaristossa päärakennuksia oli 18. minuutilla kahdeksan siemenen keskiarvona 3,3 (ennen 3,4). Väärennetyn alun otteluista (Brute – Brute, tavallinen, 40 min) ratkesi 14/24 (ennen 18/24); ero mahtuu sattumaan.

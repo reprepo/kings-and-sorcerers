@@ -43,6 +43,12 @@ export class MarkStore {
     this.version++;
     return s;
   }
+  /** Kumi: kaikki viivat pois, myös liittolaisen piirtämät. */
+  clearStrokes(): void {
+    if (!this.strokes.length) return;
+    this.strokes = [];
+    this.version++;
+  }
   prune(now: number): void {
     const n = this.pings.length + this.strokes.length;
     if (!n) return;
@@ -62,11 +68,15 @@ export function edgePoint(p: Vec, w: number, hgt: number, inset = EDGE_PX, top =
   return { x: w / 2 + dx * k, y: hgt / 2 + dy * k, angle: Math.atan2(dy, dx) };
 }
 
-function svg(box: string, path: string): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg', el = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+function svg(cls: string, box: string, ...paths: string[]): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg', el = document.createElementNS(ns, 'svg');
+  el.setAttribute('class', cls);
   el.setAttribute('viewBox', box);
-  p.setAttribute('d', path);
-  el.append(p);
+  for (const d of paths) {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', d);
+    el.append(p);
+  }
   return el;
 }
 
@@ -95,7 +105,7 @@ export class TeamMarks {
   private budgets = { teamPing: new MarkBudget(CLIENT_MARKS.teamPing), teamDraw: new MarkBudget(CLIENT_MARKS.teamDraw) };
   private outbox: Vec[][] = [];   // valmiit viivan palat, jotka odottavat lähetysvuoroa
   private live: { mark: StrokeMark; since: number; sx: number; sy: number } | null = null;
-  private asking: { el: HTMLFormElement; at: Vec } | null = null;
+  private asking: HTMLFormElement | null = null;
   private heard = -Infinity;
 
   constructor(private host: MarkHost) {
@@ -139,6 +149,12 @@ export class TeamMarks {
     this.begin(l.mark.points.at(-1)!, l.sx, l.sy);
   }
 
+  /** Tyhjentää viivat vain omalta ruudulta: liittolaiselle ne jäävät, ja jonossa odottavat palatkin lähtevät vielä. */
+  erase(): void {
+    this.drawEnd();
+    this.store.clearStrokes();
+  }
+
   // ---- Liittolaisen merkit ----
   receive(m: TeamMark): void {
     const now = performance.now();
@@ -152,16 +168,16 @@ export class TeamMarks {
     this.heard = now;
   }
 
-  // ---- Tekstipingi ----
-  askText(sx: number, sy: number): void {
+  // ---- Pingin teksti ----
+  /** Kenttä ruudun keskellä, hieman ylhäällä. Enter pingaa kohtaan at, tyhjänäkin, ja Esc tai klikkaus muualle peruu. */
+  askText(at: Vec): void {
     this.closeText();
-    const at = this.host.toTile(sx, sy);
     const input = h('input', {
-      type: 'text', maxlength: String(LIMITS.pingText), autocomplete: 'off', placeholder: tr('Ping text', 'Pingin teksti'), 'aria-label': tr('Ping text', 'Pingin teksti'),
+      type: 'text', maxlength: String(LIMITS.pingText), autocomplete: 'off', placeholder: tr('Ping text (optional), Enter sends', 'Pingin teksti (vapaaehtoinen), Enter lähettää'), 'aria-label': tr('Ping text', 'Pingin teksti'),
     });
     const el = h('form', { class: 'pingi-kentta' }, input);
-    this.asking = { el, at };
-    const close = (): void => { if (this.asking?.el === el) this.closeText(); };
+    this.asking = el;
+    const close = (): void => { if (this.asking === el) this.closeText(); };
     el.addEventListener('submit', (e) => {
       e.preventDefault();
       const words = input.value.trim();
@@ -173,14 +189,14 @@ export class TeamMarks {
       else if (isMarkKey(e)) e.preventDefault(); // § on vielä pohjassa, eikä sen toisto saa kirjoittaa kenttään
     });
     input.addEventListener('blur', close);
+    el.addEventListener('mousedown', (e) => { if (e.target !== input) e.preventDefault(); }); // kentän reuna ei vie kohdistusta
     this.over.append(el);
-    this.place(el, sx, sy);
     input.focus();
   }
   closeText(): void {
-    const a = this.asking;
+    const el = this.asking;
     this.asking = null;
-    a?.el.remove();
+    el?.remove();
   }
 
   // ---- Piirto ----
@@ -195,11 +211,6 @@ export class TeamMarks {
     this.store.prune(now);
     this.drawStrokes(now);
     this.placePings();
-    if (this.asking) { const p = this.host.toScreen(this.asking.at); this.place(this.asking.el, p.x, p.y); }
-  }
-  private place(el: HTMLElement, sx: number, sy: number): void {
-    const x = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, sx + 10)), y = Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, sy + 10));
-    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
   private drawStrokes(now: number): void {
@@ -248,9 +259,10 @@ export class TeamMarks {
   /** Nimi ja teksti ovat pelaajien kirjoittamia, joten ne menevät sivulle vain tekstinä. */
   private build(p: PingMark): { pin: HTMLElement; arrow: HTMLElement; head: SVGSVGElement } {
     const label = (): HTMLElement => h('span', { class: 'pingi-lappu' }, h('b', {}, p.name), ...(p.text ? [h('span', {}, p.text)] : []));
-    const head = svg('-12 -12 24 24', 'M11 0L-5 -9L-1 0L-5 9Z');
-    const pin = h('div', { class: 'pingi' }, h('i'), h('i'), svg('-12 -28 24 30', 'M0 0C-3 -7 -10 -10 -10 -17A10 10 0 0 1 10 -17C10 -10 3 -7 0 0ZM-1.8 -23L-1.2 -15.5H1.2L1.8 -23ZM-1.6 -13.6V-10.6H1.6V-13.6Z'), label());
-    const arrow = h('div', { class: 'pingi-nuoli', 'aria-hidden': 'true' }, head, label());
+    const square = (): SVGSVGElement => svg('pingi-nelio', '-11 -11 22 22', 'M-10 -10H10V10H-10Z', 'M-2.1 -7.2L-1.4 2.2H1.4L2.1 -7.2ZM-1.8 4V7.4H1.8V4Z');
+    const head = svg('pingi-karki', '-32 -32 64 64', 'M31 0L20 -8V8Z');
+    const pin = h('div', { class: 'pingi' }, h('i'), h('i'), square(), label());
+    const arrow = h('div', { class: 'pingi-nuoli', 'aria-hidden': 'true' }, square(), head, label());
     for (const el of [pin, arrow]) el.style.setProperty('--pingi', p.color);
     this.under.append(pin);
     this.over.prepend(arrow);

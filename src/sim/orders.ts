@@ -22,7 +22,7 @@ const redirected = (u: Unit, order: Order): Unit => (u.thrall && order.by !== u.
 /** Käskyn saaja sellaisena kuin käskijä sen tuntee. */
 export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 
-type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'patrol' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'> & { kind: CommandSpec['kind'] };
+type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'> & { kind: CommandSpec['kind'] };
 
 /** Työkäskyn kohde. null = käsky ei tarkoita mitään. Loitsun paikan täyttää belief: se on kohteen paikka pelaajan tiedon mukaan. */
 export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
@@ -97,6 +97,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
     if (one.fight !== undefined) step.fight = one.fight;
     if (one.patrol && one.kind === 'move') step.patrol = true;
     if (one.kind === 'attack' && one.ground) step.ground = true;
+    if (one.kind === 'attack' && one.own) step.own = true;
     if (work?.gather) step.gather = work.gather;
     if (work?.site) step.site = work.site;
     if (work?.tiles) step.tiles = work.tiles;
@@ -324,9 +325,9 @@ export function nextStep(w: World, u: Unit): void {
   goHome(w, u);
 }
 
-/** Toistetaanko vaihe: rakentamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
+/** Toistetaanko vaihe: rakentamista ja oman kohteen tuhoamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
 function canRepeat(w: World, s: Step): boolean {
-  if (s.kind === 'build') return false;
+  if (s.kind === 'build' || s.own) return false;
   if (s.targetId) {
     const t = w.byId.get(s.targetId);
     if (!t || t.dead) return false;
@@ -401,6 +402,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
     return beginAreaStep(w, u, step);
   }
+  if (step.own && (step.targetId === u.id || !isArmed(u.kind))) return false; // kohde ei hyökkää itseensä, eivätkä aseettomat kulje mukana
   if (step.gather && u.queue.length > 0) { u.gather = { ...step.gather }; return false; } // työ, johon palataan jonon jälkeen
   if (step.kind === 'assist' && !w.buildings.some((b) => b.id === step.site!.id && !b.done)) return false;
   if (step.kind === 'repair') {
@@ -471,6 +473,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
     points, leg: 0, strength: step.strength, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
     home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: step.targetId,
+    ...(step.own ? { own: true } : {}),
     ...(ground ? { ground: true } : {}), ...(groundTree ? { groundTree: true } : {}),
     ...(march ? { march: step.id, startRem: remainingDist(u, points, 0) } : {}),
     ...(step.patrol && step.kind === 'move' ? { patrol: true } : {}),

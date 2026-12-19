@@ -93,7 +93,7 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
       fireball: 'Fireball',
     });
     expect(STANCE_UI.fireAtWill.label).toBe('Fire at will');
-    expect(STANCE_UI.whenAttacked.label).toBe('Attack when attacked');
+    expect(STANCE_UI.whenAttacked.label).toBe('Defend');
     expect(STANCE_UI.dontAttack.label).toBe("Don't attack");
     expect(STRENGTH_UI[1].label).toBe('Normal');
     expect(STRENGTH_UI[2].label).toBe('Strong');

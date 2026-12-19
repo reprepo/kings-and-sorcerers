@@ -213,7 +213,12 @@ export class OrderLayer {
     if (o.aim && o.hover && !o.formation && !o.areaDrag && !revealed) {
       const turn = now / 5200;
       if (o.aim === 'attack') {
-        if (o.aimSplash && o.aimSplash > 0) {
+        if (o.raze) { // rengas kohteen ympärillä eikä alue: klikkaus koskee vain tätä omaa
+          const { at, r } = o.raze;
+          g.circle(at.x * U, at.y * U, r * U).fill({ color: RED, alpha: 0.28 });
+          dashedCircle(g, at, r, CREAM, Math.max(6, 5.2 * px), 0.7, turn * 3, 0.4);
+          dashedCircle(g, at, r, RED, Math.max(3.6, 3 * px), 1, turn * 3, 0.4);
+        } else if (o.aimSplash && o.aimSplash > 0) {
           const r = o.aimSplash, c = Math.max(0.28 * U, 7 * px);
           g.circle(o.hover.x * U, o.hover.y * U, r * U).fill({ color: RED, alpha: 0.14 });
           dashedCircle(g, o.hover, r, CREAM, Math.max(5, 4.4 * px), 0.6, turn);

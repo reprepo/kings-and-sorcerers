@@ -28,32 +28,26 @@ function allSteps(): readonly HelpRow[] {
     ? [
       ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille.'],
       ['Rakenna ja kouluta', 'Valitse kuningas tai työläinen ja paina rakennusta paneelista. Joukot koulutetaan klikkaamalla valmista rakennusta.'],
-      ['Suojaa tukikohta', 'Tornit ampuvat itse. Muurin vedät hiirellä, ja portista pääsevät vain omat.'],
       ['Anna käsky', 'Paina käskyä paneelista ja klikkaa karttaa. Shift pohjassa käsky menee jonoon.'],
       ['Pelaa yhdessä', 'Puolesi häviää vasta, kun sen kaikki kuninkaat ovat kuolleet. Jos omasi kaatuu, pelaat edelleen omilla joukoillasi, ja ne tottelevat heti myös liittolaisen kuninkaan lähellä.'],
       ['Oikea klikkaus', 'Nopein käsky: joukko liikkuu, hyökkää, hakee tai korjaa kohteen mukaan.'],
-      ['Joet ja sillat', 'Joen yli pääsee silloista tai talvella jäätä pitkin. Keväällä jäälle jääneet hukkuvat.', 'classic'],
       ['Saaret', 'Tiedustelijat ja viestinviejät soutavat itse, muut tarvitsevat laivan tai ilmakuljetuksen. Laajenna viemällä työläisiä vapaalle saarelle ja rakentamalla päärakennus kultakaivoksen viereen.', 'archipelago'],
       ['Lennä', 'Ilmakeskus kouluttaa ilmajoukot. Valitut joukot nousevat kyytiin, kun klikkaat omaa kuljetusta oikealla, ja maihin, kun painat Pura (T) ja klikkaat karttaa.'],
       ['Merille', 'Rakenna telakka rantaan. Laiva lastaa ja purkaa rannassa, ja jos se uppoaa, kaikki kyydissä kuolevat, myös kuningas.', 'archipelago'],
       ['Merisota', 'Sotalaivat osuvat vain merelle, paitsi taistelulaiva myös rannalle, lippulaiva 16 ruudun päähän maalle ja ilmatorjuntalaiva lentäviin. Lähitaistelijat ja hävittäjät eivät osu laivoihin.', 'archipelago'],
-      ['Talven jää', 'Talvella rannoille jäätyy jäätä, jolla voi kävellä. Laivat rikkovat sen, ja railoon tai sulavalle jäälle jääneet hukkuvat.', 'archipelago'],
       ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai viestinviejän hallintaan ja väärentää sen kartan tai käskyn.'],
       ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
     ]
     : [
       ['Select units', 'Click a unit or drag a box around units.'],
       ['Build and train', 'Select the king or a worker and pick a building from the panel. Click a finished building to train units.'],
-      ['Defend your base', 'Towers shoot automatically. Drag with the mouse to build a wall; only your units can pass through gates.'],
       ['Give orders', 'Click an order in the panel, then click the map. Hold Shift to queue orders.'],
       ['Play as a team', "Your side loses only when all its kings are dead. If yours falls, you keep playing with your own units, and they also obey immediately near an ally's king."],
       ['Right-click', 'The fastest order: units move, attack, gather or repair, depending on the target.'],
-      ['Rivers and bridges', 'Cross rivers at bridges, or over the ice in winter. Anyone still on the ice in spring drowns.', 'classic'],
       ['Islands', 'Scouts and messengers row by themselves; everyone else needs a ship or an air transport. To expand, carry workers to a free island and build a main building next to its gold mine.', 'archipelago'],
       ['Take to the air', 'The air complex trains aircraft. Selected units board when you right-click your transport; press Unload (T) and click the map to land them.'],
       ['Go to sea', 'Build a shipyard on the shore. Ships load and unload at the shore, and if one sinks, everyone aboard dies, the king too.', 'archipelago'],
       ['Naval war', 'Warships hit only targets at sea, but battleships also shell the shore, flagships reach 16 tiles inland and anti-air ships hit flying units. Melee units and fighters cannot hit ships.', 'archipelago'],
-      ['Winter ice', 'In winter, ice you can walk on forms along the shores. Ships break it, and anyone left in a lead or on melting ice drowns.', 'archipelago'],
       ['Deceive', 'A sorcerer can mind-control an enemy scout or messenger and forge its map or order.'],
       ['Move the camera', 'Scroll to zoom. Drag with the middle button or move the mouse to the window edge.'],
     ];
@@ -67,6 +61,7 @@ function keys(): readonly HelpRow[] {
   return getLang() === 'fi'
     ? [
       ['M, A, G, F, O, P', 'liiku, hyökkää (kohteeseen tai alueelle), ammu kohtaan, taistele, seuraa, partioi (Shift lisää partiopisteitä)'],
+      ['A + oma kohde', 'tuhoa oma tai liittolaisen joukko tai rakennus (ei kuningasta eikä viimeistä päärakennusta)'],
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
       ['L, Shift + L, J, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka, taistelutila'],
       ['Klikkaus käytöstilanappiin', 'vasen: seuraava tila, oikea: edellinen'],
@@ -92,14 +87,15 @@ function keys(): readonly HelpRow[] {
       ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
       ['Pause, Esc, + ja −', 'tauko, valikko, nopeus'],
       ['Enter', 'kirjoita viesti verkkopelissä'],
-      ['§', '2×: pingaa liittolaiselle (myös pikkukartalla); pohjassa + veto: piirrä, pohjassa + tuplaklikkaus: pingi tekstillä'],
+      ['§', '2×: pingaa liittolaiselle (myös pikkukartalla); kirjoita halutessasi teksti, Enter lähettää ja Esc peruu; pohjassa + veto: piirrä'],
       ['F11', 'koko näyttö'],
       ['Ctrl + Z', 'kumoa viimeisin muutos karttaa väärentäessä'],
     ]
     : [
       ['M, A, G, F, O, P', 'move, attack (target or area), attack ground, fight, follow, patrol (Shift adds patrol points)'],
+      ['A + own target', "destroy your own or an ally's unit or building (not a king or the last main building)"],
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
-      ['L, Shift + L, J, D', "next/previous stance (Don't attack → Attack when attacked → Fire at will), hold position, fight mode"],
+      ['L, Shift + L, J, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position, fight mode"],
       ['Click the stance button', 'left: next stance, right: previous'],
       ['N, X, U', 'Normal, Strong, Absolute'],
       ['G, W, I, R', 'workers: gather gold, gather wood, help build, repair'],
@@ -123,7 +119,7 @@ function keys(): readonly HelpRow[] {
       ['Arrow keys, Space', 'pan map, center on main building'],
       ['Pause, Esc, + and −', 'pause, menu, speed'],
       ['Enter', 'write a chat message online'],
-      ['§ or `', '2×: ping your ally (also on the minimap); hold + drag: draw, hold + double-click: ping with text'],
+      ['§ or `', '2×: ping your ally (also on the minimap); type a text if you like, Enter sends and Esc cancels; hold + drag: draw'],
       ['F11', 'fullscreen'],
       ['Ctrl + Z', 'undo last edit while forging a map'],
     ];

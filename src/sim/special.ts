@@ -2,9 +2,10 @@
 import { follow, halt, plan } from './movement';
 import { openTo, walkable } from './path';
 import { centreOfTile, rectDist, ringSpot } from './places';
+import { razeTarget } from './raze';
 import { ATTACK_AREA_RADIUS, T, idx, type Vec } from './types';
 import { BURROW_TICKS, EMERGE, SPY_EXPOSED_TICKS, SPY_NOTICED, STATS, TOWERS, TRAIL_TICKS, type Weapon } from './units';
-import { blast, canAim, isBuilding, looksArmed, noticeable } from './weapons';
+import { blast, canAim, canHit, isBuilding, looksArmed, noticeable } from './weapons';
 import { dist, hostile, rivalsOf, spared, tileOf, vec, type Building, type Unit, type World } from './world';
 
 const MOUND_GAP = 0.7;       // kohoumien väli ruutuina
@@ -88,6 +89,10 @@ export function digAttack(w: World, u: Unit): boolean {
 /** Käsketty kohde, muuten alueen lähin: ensin aseistetut, sitten aseettomat, viimeiseksi rakennukset. */
 function choosePrey(w: World, u: Unit): Unit | Building | null {
   const a = u.active!;
+  if (a.own) {
+    const t = razeTarget(w, u);
+    return t && (isBuilding(t) || (canHit(BURST, t) && dist(t, a.center) <= ATTACK_AREA_RADIUS)) ? t : null;
+  }
   let best: Unit | Building | null = null, score = Infinity;
   for (const t of w.units) {
     if (!hostile(u.team, t) || spared(u.team, t) || !noticeable(w, t) || !canAim(BURST, t)) continue;

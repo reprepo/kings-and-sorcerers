@@ -389,12 +389,12 @@ export function mapKindErrorText(raw: string, lang: Lang = currentLang): string 
 /** Tulitilat (BAR-tyyli). Yksi nappi ja yksi näppäin kiertää ne, joten tiloilla ei ole omia näppäimiä. */
 export const STANCE_LABELS_EN: Record<Stance, { label: string; help: string }> = {
   fireAtWill: { label: 'Fire at will', help: 'Attacks any nearby enemy and helps nearby allies.' },
-  whenAttacked: { label: 'Attack when attacked', help: 'Only fights back against attackers.' },
+  whenAttacked: { label: 'Defend', help: 'Fights back when attacked and defends nearby allies and buildings. The king only fights back when hurt.' },
   dontAttack: { label: "Don't attack", help: 'Does not fight.' },
 };
 export const STANCE_LABELS_FI: Record<Stance, { label: string; help: string }> = {
   fireAtWill: { label: 'Hyökkää vapaasti', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
-  whenAttacked: { label: 'Puolustaudu', help: 'Lyö takaisin vain sitä, joka löi.' },
+  whenAttacked: { label: 'Puolustaudu', help: 'Lyö takaisin ja puolustaa lähellä olevia omia joukkoja ja rakennuksia. Kuningas lyö takaisin vain, kun häntä itseään vahingoitetaan.' },
   dontAttack: { label: 'Älä hyökkää', help: 'Ei taistele.' },
 };
 
@@ -499,6 +499,8 @@ export type LogMsg =
   | { k: 'buildingDone'; what: BuildingKind }
   | { k: 'buildingDestroyed'; what: BuildingKind }
   | { k: 'buildingAttacked'; what: BuildingKind }
+  | { k: 'allyAttacks'; name: string; what?: BuildingKind; unit?: UnitKind } // liittolainen tuhoaa lukijan rakennusta tai joukkoa
+  | { k: 'cantRaze' }
   | { k: 'mineDepleted'; big: boolean }
   | { k: 'lackResource'; res: 'gold' | 'wood'; what: BuildingKind; gold: number; wood: number }
   | { k: 'buildingRequires'; what: BuildingKind; need: BuildingKind }
@@ -663,6 +665,14 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi
         ? `Vihollinen hyökkää rakennuksen kimppuun: ${buildingInline(m.what, 'fi')}.`
         : `Enemy attacking building: ${buildingInline(m.what, 'en')}.`;
+    case 'allyAttacks': {
+      const target = m.what ? buildingInline(m.what, lang) : unitName(m.unit!, false, lang);
+      return fi
+        ? `Liittolaisesi ${m.name} hyökkää kimppuusi: ${target}.`
+        : `Your ally ${m.name} is attacking your ${target}.`;
+    }
+    case 'cantRaze':
+      return fi ? 'Kuningasta tai viimeistä päärakennusta ei voi tuhota itse.' : 'You cannot destroy a king or the last main building of your own side.';
     case 'mineDepleted':
       return fi
         ? (m.big ? 'Iso kultakaivos on ehtynyt.' : 'Kultakaivos on ehtynyt.')

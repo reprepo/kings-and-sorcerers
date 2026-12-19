@@ -294,7 +294,8 @@ describe('ilmasota oikeissa otteluissa', () => {
 
   it('vaikea käyttää ilmajoukkoja ja tekee maihinlaskun, ottelu on toistettava ja ajattelu pysyy nopeana', () => {
     // Maihinlasku vaatii kuljetuksen, pommittajan ja kultaa, joten sitä ei nähdä joka ottelussa: tässä Brute laskee maihin
-    // (Noble aloittaa; mitta0:ssa ei enää laajentumisen jälkeen eikä mitta5:ssä 19.12. faction-kertoimien jälkeen, docs/VAIHE6.md).
+    // (Noble aloittaa; mitta5:ssä ei enää sen jälkeen, kun Puolustaudu alkoi auttaa myös lähellä olevia omia, eikä mitta0:ssa
+    // 19.12. faction-kertoimien jälkeen, docs/VAIHE6.md).
     const a = played('mitta11', 'hard', 'noble'), b = played('mitta11', 'hard', 'noble');
     expect(a.trace === b.trace).toBe(true);
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);

@@ -109,7 +109,7 @@ export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
 export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
-/** Tulitila (BAR-tyyli): fireAtWill = ampuu kaikkia, whenAttacked = vain lyöjiä, dontAttack = ei taistele.
+/** Tulitila (BAR-tyyli): fireAtWill = ampuu kaikkia, whenAttacked = puolustautuu: omia lyöjiä ja lähellä olevien omien lyöjiä (kuningas vain omiaan), dontAttack = ei taistele.
  *  Paikan pitäminen (hold) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa. */
 export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
@@ -178,6 +178,7 @@ export interface CommandSpec {
   /** true (Shift pohjassa) = käsky ja sen then-vaiheet lisätään joukon nykyisten käskyjen perään eivätkä korvaa niitä. */
   append?: boolean;
   targetId?: number;  // cast: loitsun kohde. follow: seurattava yksikkö. board: kuljetus. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
+  own?: boolean;      // attack: targetId on oman puolen joukko tai rakennus, joka tuhotaan (ei kuningas eikä viimeinen päärakennus)
   /** Vedetty muodostelmaviiva (väh. 2 pistettä) move- tai attack-käskyssä: joukot sijoittuvat riveihin tätä viivaa pitkin. */
   line?: Vec[];
   /** Aluekäskyn säde ruutuina (BAR-tyyli: keskipiste on points[0]). */
@@ -187,7 +188,7 @@ export interface CommandSpec {
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
-export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'patrol' | 'ground' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
+export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
   & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
@@ -366,6 +367,7 @@ export interface ShotView {
 }
 
 export interface GameView {
+  razed?: number[]; // omat joukot ja rakennukset, joita pelaajan omat joukot juuri nyt tuhoavat käskystä (ei hälytystä)
   tick: number;
   mapSize?: number;         // kartan sivun pituus ruutuina (oletus MAP_SIZE)
   mapKind?: MapKind;        // karttatyyppi, puuttuu = 'classic'

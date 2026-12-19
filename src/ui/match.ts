@@ -25,7 +25,7 @@ import { inkMatchButtons, inkPlainButtons } from './ink';
 import { LetterMode } from './letter-mode';
 import {
   advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextBurrow, nextFight, nextHold, nextStance,
-  nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
+  nextIdle, nextLeader, nextRepeat, nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { canForge, castGuide, SPELL_ORDER, type SpellTarget, thrallHelp } from './magic';
@@ -67,7 +67,7 @@ const ACTION_DOUBLE_MS = 380; // tuplaklikkaus / tuplapainallus aluetilaan
 const AIM_TEXT: Record<Exclude<Aim, null>, string> = localizedRecord(
   {
     move: 'Click the map: where should the unit move?',
-    attack: 'Click an enemy or the map: whom or which area should the unit attack?',
+    attack: 'Click an enemy or the map: whom or which area should the unit attack? Click your own or an ally\'s unit or building to destroy it.',
     ground: 'Click the map: where to fire?',
     fight: 'Click the map: where should the unit advance in fight mode?',
     patrol: 'Click the map: where should the units patrol to? Shift-click to add more patrol points.',
@@ -78,7 +78,7 @@ const AIM_TEXT: Record<Exclude<Aim, null>, string> = localizedRecord(
   },
   {
     move: 'Klikkaa karttaa: minne joukko liikkuu?',
-    attack: 'Klikkaa vihollista tai karttaa: kenen kimppuun tai mille alueelle joukko hyökkää?',
+    attack: 'Klikkaa vihollista tai karttaa: kenen kimppuun tai mille alueelle joukko hyökkää? Oman tai liittolaisen joukon tai rakennuksen klikkaus tuhoaa sen.',
     ground: 'Klikkaa karttaa: mihin kohtaan ammutaan?',
     fight: 'Klikkaa karttaa: minne joukko etenee taistelutila päällä?',
     patrol: 'Klikkaa karttaa: mihin asti joukot partioivat? Shift-klikkauksella lisää partiopisteitä.',
@@ -201,7 +201,7 @@ export class Match {
     this.hud = new Hud({
       faction,
       speed: (v) => act.speed(v), pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
-      cancelAim: () => this.cancelAim(), home: () => this.centerBase(), quit: () => act.quit(),
+      cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(),
       spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w) => this.donate(w),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
       onUiHidden: (hidden) => this.hudBox.classList.toggle('ui-piilotettu', hidden),
@@ -211,7 +211,7 @@ export class Match {
       rightClick: (p, shift) => this.minimapRightClick(p, shift),
     });
     this.panelActions = {
-      order: (i) => this.order(i), aim: (m) => this.setAim(m), selectSimilar: () => this.selectSimilar(), strength: (s) => this.setStrength(s),
+      order: (i) => this.order(i), aim: (m) => this.setAim(m), strength: (s) => this.setStrength(s),
       toggleFight: () => this.toggleFight(), onlyKind: (k) => this.onlyKind(k),
       cycleStance: (step) => this.cycleStance(step), toggleHold: () => this.toggleHold(),
       commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
@@ -351,6 +351,7 @@ export class Match {
     this.updateCursor(); // asettaa myös loitsun tähtäyksen ja muokkaustilan piirroksen
     this.renderer.frame(this.view, this.ended ? 1 : this.acc, this.overlay);
     this.marks.frame(!this.net || this.net.state.online);
+    this.hud.setErasable(this.marks.store.strokes.length > 0);
     this.minimap.update(
       this.view,
       this.renderer.camera(),
@@ -696,13 +697,13 @@ export class Match {
   private get canMark(): boolean {
     return !this.frozen && !this.menuOpen && !this.view.eliminated && !this.hasResigned && (!this.net || this.net.state.online);
   }
-  /** onMap = hiiri on pääkartan päällä. Pikkukartalla piste on sen osoittama ruutu, ja muiden paneelien päällä ei pingata. */
-  pingAt(sx: number, sy: number, onMap: boolean): void {
+  /** Avaa pingin tekstikentän. Pingi tulee hiiren nykyiseen kohtaan, vaikka hiiri tai kamera liikkuisi kirjoittaessa.
+   *  onMap = hiiri on pääkartan päällä. Pikkukartalla piste on sen osoittama ruutu, ja muiden paneelien päällä ei pingata. */
+  askPing(sx: number, sy: number, onMap: boolean): void {
     if (!this.canMark) return;
     const mini = onMap ? null : this.minimap.tileAt(sx, sy);
-    if (mini || onMap) this.marks.ping(clampToMap(mini ?? this.renderer.screenToTile(sx, sy), this.mapSize));
+    if (mini || onMap) this.marks.askText(clampToMap(mini ?? this.renderer.screenToTile(sx, sy), this.mapSize));
   }
-  markText(sx: number, sy: number): void { if (this.canMark) this.marks.askText(sx, sy); }
   drawStart(sx: number, sy: number): void { if (this.canMark) this.marks.drawStart(sx, sy); }
   drawMove(sx: number, sy: number): void { if (this.canMark) this.marks.drawMove(sx, sy); else this.marks.drawEnd(); }
   drawEnd(): void { this.marks.drawEnd(); }
@@ -1975,7 +1976,7 @@ export class Match {
   }
 
   /** Oma (ei oma lähetti) tai näkyvä liittolaisen yksikkö hiiren kohdalla. */
-  private pickFriendlyAt(sx: number, sy: number, excludeId = 0): Friend | null {
+  private pickFriendlyAt(sx: number, sy: number, excludeId = 0, precise = false): Friend | null {
     const a = this.acc;
     const tile = this.renderer.screenToTile(sx, sy);
     const tight = buildingAt(this.view.buildings, tile) !== null || mineAt(this.view.mines, tile) !== null;
@@ -1991,8 +1992,27 @@ export class Match {
         const p = this.renderer.tileToScreen({ x: u.px + (u.x - u.px) * a, y: u.py + (u.y - u.py) * a });
         return { id: u.id, kind: u.kind, ally: true, at: { x: u.x, y: u.y }, ...this.bodyAt(u.kind, u.faction, p) };
       });
-    const hit = pickNearest([...own, ...allies], sx, sy, this.pickRadius() * (tight ? 0.6 : 1));
+    const hit = pickNearest([...own, ...allies], sx, sy, this.pickRadius() * (tight || precise ? 0.6 : 1));
     return hit && { id: hit.id, kind: hit.kind, ally: hit.ally, at: hit.at };
+  }
+  /** Oma tai liittolaisen joukko tai rakennus, jonka A-klikkaus tässä tuhoaisi. Vihollinen hiiren kohdalla menee aina edelle (targetAt).
+   *  Suojatun kohteen (kuningas, viimeinen päärakennus) päällä klikkaus on tavallinen aluehyökkäys. Tutoriaalissa omia ei voi tuhota. */
+  private razeAt(sx: number, sy: number): Raze | null {
+    if (this.tutorialPerms()) return null;
+    const armed = recipients(this.units(), 'attack');
+    const friend = this.pickFriendlyAt(sx, sy, 0, true);
+    if (friend) {
+      const u = (friend.ally ? this.view.allyUnits : this.view.own).find((o) => o.id === friend.id);
+      return u && razeableUnit(u, this.view.own) && armed.some((a) => a.id !== u.id) ? { id: u.id, at: friend.at, r: 0.8, ally: friend.ally, unit: u.kind, ...(u.rowing ? { rowing: true } : {}) } : null;
+    }
+    if (!armed.length) return null;
+    const tile = this.renderer.screenToTile(sx, sy);
+    for (const ally of [false, true]) {
+      const all = ally ? this.view.allyBuildings : this.view.buildings;
+      const b = all.find((o) => tile.x >= o.x && tile.x < o.x + o.size && tile.y >= o.y && tile.y < o.y + o.size);
+      if (b) return razeableBuilding(b, all) ? { id: b.id, at: footprintCenter(b), r: b.size * 0.75, ally, building: b.kind } : null;
+    }
+    return null;
   }
   /** Oma (ei oma lähetti) tai näkyvä liittolaisen yksikkö hiiren kohdalla, jota valitut joukot voivat seurata. */
   private friendlyAt(sx: number, sy: number): Friend | null {
@@ -2029,11 +2049,12 @@ export class Match {
   }
 
   /** Mitä klikkaus tässä kohdassa tarkoittaisi. 'smart' on tavallinen oikea klikkaus. */
-  private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight' | 'patrol'): { type: 'move' | 'attack' | 'fight' | 'patrol'; at: Vec; foe: Foe | null } {
+  private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight' | 'patrol'): { type: 'move' | 'attack' | 'fight' | 'patrol'; at: Vec; foe: Foe | null; raze: Raze | null } {
     const seeksFoe = mode === 'smart' || mode === 'attack';
     const foe = seeksFoe && this.units().some((u) => isArmed(u.kind)) ? this.foeAt(sx, sy) : null;
     const type = mode === 'smart' ? (foe ? 'attack' : 'move') : mode;
-    return { type, at: foe?.at ?? this.renderer.screenToTile(sx, sy), foe };
+    const raze = mode === 'attack' && !foe ? this.razeAt(sx, sy) : null;
+    return { type, at: foe?.at ?? raze?.at ?? this.renderer.screenToTile(sx, sy), foe, raze };
   }
 
   /** Reitti, joka syntyisi, jos karttaa klikattaisiin nyt. Lasketaan uudestaan vain, kun jokin siihen vaikuttava muuttuu. */
@@ -2255,7 +2276,7 @@ export class Match {
       this.issue({ type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at }, shift);
       return;
     }
-    const { type: rawType, at, foe: rawFoe } = this.targetAt(sx, sy, mode);
+    const { type: rawType, at, foe: rawFoe, raze } = this.targetAt(sx, sy, mode);
     const allowAtk = !tut || tut.commands.attack;
     const foe = allowAtk ? rawFoe : null;
     const type = mode === 'smart' && !allowAtk ? 'move' : rawType;
@@ -2281,6 +2302,7 @@ export class Match {
     if (!job) {
       if (type !== 'attack') this.issue({ type, at }, shift);
       else if (foe) this.issue({ type, at, targetId: foe.id }, shift);
+      else if (raze) this.issue({ type, at, targetId: raze.id, own: raze.ally ? 'ally' : 'own' }, shift);
       else this.issue({ type, at }, shift); // A tyhjään kohtaan: hyökkäys alueelle kaikilla aseellisilla (maahan ampuminen on G)
     }
     else if ('site' in job) this.issue({ type: 'assist', buildingId: job.site.id, at: footprintCenter(job.site) }, shift, true);
@@ -2434,6 +2456,7 @@ export class Match {
     if (verdict) lines.push(...verdict.lines.map((l) => ({ text: l.text, cls: l.bad ? 'attack' : this.picking?.type === 'cast' ? 'loitsu' : 'rakennus' })));
     const units = this.units(), armed = recipients(units, 'attack').length > 0;
     this.overlay.aimSplash = undefined;
+    this.overlay.raze = null;
     if (!this.ended && !this.menuOpen && (this.input.hover || this.dragArea)) {
       const fi = getLang() === 'fi';
       if (this.dragArea) {
@@ -2468,6 +2491,8 @@ export class Match {
       }
       const aim = this.aimMode;
       const foe = armed && !this.placing && !this.picking && (!aim || aim === 'attack') ? this.foeAt(this.input.x, this.input.y) : null;
+      const raze = armed && aim === 'attack' && !foe && !this.placing && !this.picking ? this.razeAt(this.input.x, this.input.y) : null;
+      this.overlay.raze = raze;
       const tower = aim === 'towerGround' ? this.aimableTower() : null;
       const splash = aim === 'ground' ? groundAimSplash(units) : tower ? TOWERS[tower.kind]?.splash ?? null : null;
       if (splash !== null) this.overlay.aimSplash = splash;
@@ -2502,6 +2527,9 @@ export class Match {
           const warn = unloadWarning(unloadSpot(this.knownAt, this.renderer.screenToTile(this.input.x, this.input.y)));
           if (warn) lines.push({ text: warn, cls: 'attack' });
         }
+      } else if (raze) {
+        const name = raze.building ? buildingInline(raze.building) : KIND_NAMES[raze.unit!][0];
+        lines.push({ text: raze.ally ? `${tr("Attack your ally's", 'Hyökkää liittolaiseen')}${fi ? ':' : ''} ${name}` : `${tr('Destroy your own', 'Tuhoa oma')}${fi ? ':' : ''} ${name}`, cls: 'attack' });
       } else if (aim === 'move' || aim === 'attack' || aim === 'fight' || aim === 'patrol') {
         lines.push({
           text: fi
@@ -2602,7 +2630,8 @@ export class Match {
         }
       }
       if (foe?.building) lines.push({ text: `${tr('Enemy', 'Vihollisen')} ${buildingInline(foe.building)}`, cls: 'attack' });
-      const why = foe && armed ? cannotHitReason(units.map((u) => u.kind), { unit: foe.unit, rowing: foe.rowing, building: !!foe.building }) : null;
+      const target = foe ?? raze;
+      const why = target && armed ? cannotHitReason(units.filter((u) => u.id !== target.id).map((u) => u.kind), { unit: target.unit, rowing: target.rowing, building: !!target.building }) : null;
       if (why) lines.push({ text: why, cls: 'attack' });
       if (this.unreachable) lines.push({ text: tr('Cannot reach here according to your map', 'Kartan mukaan tänne ei pääse'), cls: '' });
       const n = this.collected.length;
@@ -2631,6 +2660,8 @@ const localEnd = (result: 'won' | 'lost'): EndText => (result === 'won'
 
 /** Vihollinen hiiren kohdalla: joukko tai rakennus. */
 interface Foe { id: number; at: Vec; unit?: UnitKind; rowing?: boolean; building?: BuildingKind }
+/** Oma tai liittolaisen kohde, jonka hyökkäysklikkaus tuhoaisi. r = korostusrenkaan säde. */
+interface Raze extends Foe { ally: boolean; r: number }
 /** Oma tai liittolaisen yksikkö hiiren kohdalla seurattavaksi. */
 interface Friend { id: number; kind: UnitKind; ally: boolean; at: Vec }
 

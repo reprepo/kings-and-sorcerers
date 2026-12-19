@@ -27,6 +27,7 @@ export interface Step {
   patrol?: boolean;        // partiovaihe: valmistuttuaan se palaa jonon perään, joten partioreitti kiertää loputtomasti
   ground?: boolean;        // attack: ammu maapisteeseen (aluevahinkojoukot)
   targetId: number;        // 0 = ei kohdetta
+  own?: boolean;           // attack: kohde on omalla puolella ja tuhotaan (raze.ts)
   spell?: SpellKind;       // cast
   gather?: Gather;
   site?: Site;             // build, assist ja repair
@@ -133,6 +134,7 @@ export interface ActiveOrder {
   onsite: boolean;     // hyökkäysalueelle on päästy
   arrivedAt: number;   // milloin omalle paikalle päästiin, 0 = ei vielä
   targetId: number;
+  own?: boolean;       // kohde on omalla puolella ja tuhotaan (raze.ts)
   ground?: boolean;    // ampuu suoraan maapisteeseen center
   groundTree?: boolean; // katapultti tai pommittaja ampuu puuruutuun ja lopettaa, kun se kaatuu
   patrol?: boolean;    // partiomatka: taistelee matkalla tulitilan mukaan ja palaa sitten reitille
@@ -296,8 +298,10 @@ export interface Shot {
 /** Tapahtuma, joka kuuluu omistajalle. Belief päättää, kuuleeko hän tai joku muu siitä. */
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
-    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore';
+    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed';
   owner: PlayerId;
+  by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
+  unit?: UnitKind;    // betrayed: kohteena oleva joukko
   what: BuildingKind | null;
   research?: UpgradeKind;
   at: Vec;

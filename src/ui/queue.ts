@@ -24,7 +24,7 @@ function toQueueStep(i: StepIntent, strength: Strength, mapSize = MAP_SIZE): Que
     case 'move': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, ...(line ? { line } : {}) };
     case 'fight': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, fight: true, ...(areaRadius ? { areaRadius } : line ? { line } : {}) };
     case 'patrol': return { kind: 'move', points: [clampToMap(i.at, mapSize)], strength, patrol: true };
-    case 'attack': return { kind: 'attack', points: [clampToMap(i.at, mapSize)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }), ...(i.ground ? { ground: true } : {}), ...(areaRadius ? { areaRadius } : line ? { line } : {}) };
+    case 'attack': return { kind: 'attack', points: [clampToMap(i.at, mapSize)], strength, ...(i.targetId === undefined ? {} : { targetId: i.targetId }), ...(i.own ? { own: true } : {}), ...(i.ground ? { ground: true } : {}), ...(areaRadius ? { areaRadius } : line ? { line } : {}) };
     case 'gather': return { kind: 'gather', points: [clampToMap(i.at, mapSize)], strength: 1, ...(areaRadius ? { areaRadius, resource: i.what } : {}) };
     case 'build': return { kind: 'build', points: buildTiles(i), strength: 1, building: i.building };
     case 'assist': case 'repair':
@@ -47,6 +47,7 @@ const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
   (i.type === 'cast' ? units.filter((u) => u.id === i.casterId)
     : i.type === 'follow' ? units.filter((u) => isCommandable(u) && u.id !== i.targetId)
     : i.type === 'board' ? recipients(units, 'board').filter((u) => u.id !== i.targetId)
+    : i.type === 'attack' && i.own ? recipients(units, 'attack').filter((u) => u.id !== i.targetId) // kohde ei hyökkää itseensä
     : i.type === 'attack' && i.ground ? recipients(units, 'ground') // maahan ampuminen koskee vain räjähtäviä ampujia
     : recipients(units, i.type, i.type === 'build' ? i.building : undefined));
 
@@ -171,7 +172,7 @@ export function stepLabel(i: StepIntent): string {
     case 'move': return i.line ? (fi ? 'Liiku linjaan' : 'Move in line') : (fi ? 'Liiku' : 'Move');
     case 'fight': return i.areaRadius ? (fi ? 'Aluetaistelu' : 'Area fight') : i.line ? (fi ? 'Taistelulinjaan' : 'Fight in line') : (fi ? 'Taistele' : 'Fight');
     case 'patrol': return fi ? 'Partioi' : 'Patrol';
-    case 'attack': return i.areaRadius ? (i.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : i.line ? (fi ? 'Hyökkää linjaan' : 'Attack in line') : i.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
+    case 'attack': return i.own ? (i.own === 'ally' ? (fi ? 'Hyökkää liittolaiseen' : 'Attack ally') : (fi ? 'Tuhoa oma' : 'Destroy own')) : i.areaRadius ? (i.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : i.line ? (fi ? 'Hyökkää linjaan' : 'Attack in line') : i.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return i.areaRadius ? `${gatherLabel(i.what)} (${fi ? 'alue' : 'area'})` : gatherLabel(i.what);
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
     case 'assist': return i.areaRadius ? (fi ? 'Aluerakennus' : 'Area help build') : (fi ? 'Auta rakentamaan' : 'Help build');

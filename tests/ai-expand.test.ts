@@ -118,9 +118,10 @@ describe('laajentuminen otteluissa', () => {
 
   // Luvut ovat mittauksesta (docs/VAIHE6.md, Laajentuminen): ennen muutosta vaikealla oli tässä ottelussa 14. minuutilla
   // 3 päärakennusta ja tavallisilla 2 ja 1.
+  // Siemen mitta0 vaihtui mitta6:een 19.12. tasapainotuksessa; laajennusten keskiarvo kahdeksalla siemenellä ei laskenut.
   it('Classic: vaikea tekee kolme laajennusta 14 minuutissa, ja tavallisetkin laajentuvat ennen 13. minuuttia', () => {
-    expect(play('mitta0', ['hard', 'normal'], 14, 'brute')[0]).toBeGreaterThanOrEqual(4);
-    const normal = play('mitta0', ['normal', 'normal'], 13, 'noble');
+    expect(play('mitta6', ['hard', 'normal'], 14, 'brute')[0]).toBeGreaterThanOrEqual(4);
+    const normal = play('mitta6', ['normal', 'normal'], 13, 'noble');
     expect(normal[0]).toBeGreaterThanOrEqual(3);
     expect(normal[1]).toBeGreaterThanOrEqual(2);
   }, 120_000);

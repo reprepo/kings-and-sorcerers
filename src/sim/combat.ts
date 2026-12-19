@@ -10,6 +10,7 @@ import { auraOf, explode } from './naval';
 import { isShip } from './data';
 import { follow, halt, plan, steer } from './movement';
 import { centreOf, rectDist, ringSpot, seaSpot } from './places';
+import { razeTarget } from './raze';
 import { digAttack } from './special';
 import { canAim, canHit, fire, fireAt, hurtSeq, isBuilding, looksArmed, noticeable } from './weapons';
 import { dist, hostile, spared, tileOf, vec, type Building, type Unit, type World } from './world';
@@ -19,6 +20,7 @@ const ASSIST_RADIUS = 5;              // näin lähellä olevaa omaa autetaan
 const ASSIST_REACH = 11;              // auttaja ei lähde tätä kauempana olevan perään
 const ASSIST_TICKS = 2 * TPS;
 const RETALIATE_TICKS = 4 * TPS;      // lyöjä muistetaan näin kauan
+const DEFEND_TICKS = 5 * TPS;         // puolustaja jatkaa vihollisen perässä, jos tämä on lyönyt näin äskettäin (katapultti lataa 4,5 s)
 const LEASH = 9;
 const GUARD_LEASH = 12;               // vartija ei aja vihollista tätä kauemmaksi suojeltavastaan
 const PAUSE_TICKS = 2 * TPS;          // tauko katkenneen takaa-ajon jälkeen
@@ -44,6 +46,10 @@ export function engageMode(u: Unit): Mode {
 /** Pitääkö yksikkö paikkansa (BAR Hold position): taistelee vain kantamalla olevia vastaan eikä lähde perään.
  *  Käy minkä tahansa tulitilan kanssa. Taistelutila (fight) ohittaa sen. */
 export const holding = (u: Unit): boolean => u.hold && !u.fight;
+
+/** Puolustaako yksikkö Puolustaudu-tilassa muitakin kuin itseään. Kuningas vastaa vain omaan lyöjäänsä, eikä hallittu joukko
+ *  paljasta itseään auttamalla uutta puoltaan, ennen kuin se on jo lyönyt omistajansa puolta. */
+const defendsOthers = (u: Unit): boolean => u.kind !== 'commander' && (u.thrall === null || u.thrall.struck);
 
 const areaRadiusOf = (u: Unit): number => u.active?.areaRadius ?? ATTACK_AREA_RADIUS;
 const inArea = (u: Unit, t: Unit, slack: number): boolean =>
@@ -79,8 +85,13 @@ export function fightStep(w: World, u: Unit): boolean {
     if (dx * dx + dy * dy <= r * r) a.onsite = true;
   }
 
-  // Lippulaivan maatykki ampuu ensin nimenomaan käskettyä maakohdetta.
   const shore = STATS[u.kind].shore;
+  if (a?.own) {
+    const busy = razeStep(w, u, weapon, shore);
+    if (busy !== null) return busy;
+  }
+
+  // Lippulaivan maatykki ampuu ensin nimenomaan käskettyä maakohdetta.
   if (shore && namedShoreStep(w, u, shore)) return true;
 
   // Katapultti ja jätti käyvät ensin käsketyn rakennuksen kimppuun.
@@ -251,6 +262,28 @@ function ensureAssistCache(w: World): void {
   }
 }
 
+/** Viholliset, jotka ovat juuri lyöneet lähellä olevaa oman puolen joukkoa tai rakennusta. Lyöjä voi olla myös torni. */
+function attackersNear(w: World, u: Unit): Set<number> | null {
+  let found: Set<number> | null = null;
+  ensureAssistCache(w);
+  const units = assistUnitsByTeam.get(u.team);
+  if (units) {
+    for (let i = 0; i < units.length; i++) {
+      const f = units[i];
+      const dx = f.x - u.x, dy = f.y - u.y;
+      if (dx * dx + dy * dy <= ASSIST_RADIUS * ASSIST_RADIUS) (found ??= new Set()).add(f.attacker);
+    }
+  }
+  const blds = assistBldsByTeam.get(u.team);
+  if (blds) {
+    for (let i = 0; i < blds.length; i++) {
+      const b = blds[i];
+      if (rectDist(u, b) <= ASSIST_RADIUS) (found ??= new Set()).add(b.attacker);
+    }
+  }
+  return found;
+}
+
 /** Paras kohde säännöillä, jotka ovat nyt voimassa. Nykyinen pidetään, ellei selvästi parempaa ole. */
 function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | undefined {
   const mode = engageMode(u);
@@ -268,25 +301,8 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
   // Muualla kuin hyökkäysalueella kaukaisempi ei kelpaa millään säännöllä.
   const maxReach = u.rooted || (holding(u) && !onsite) ? range : paused ? PAUSE_REACH : onsite ? Infinity : Math.max(acquire, ASSIST_REACH, leaderNear ? GUARD_LEASH : 0);
 
-  let assist: Set<number> | null = null;
-  if (mode === 'any') {
-    ensureAssistCache(w);
-    const aUnits = assistUnitsByTeam.get(u.team);
-    if (aUnits) {
-      for (let i = 0; i < aUnits.length; i++) {
-        const f = aUnits[i];
-        const dx = f.x - u.x, dy = f.y - u.y;
-        if (dx * dx + dy * dy <= ASSIST_RADIUS * ASSIST_RADIUS) (assist ??= new Set()).add(f.attacker);
-      }
-    }
-    const aBlds = assistBldsByTeam.get(u.team);
-    if (aBlds) {
-      for (let i = 0; i < aBlds.length; i++) {
-        const b = aBlds[i];
-        if (rectDist(u, b) <= ASSIST_RADIUS) (assist ??= new Set()).add(b.attacker);
-      }
-    }
-  }
+  const defends = mode === 'retaliate' && defendsOthers(u);
+  const assist = mode === 'any' || defends ? attackersNear(w, u) : null;
   const sight = unitSight(w, u.kind);
   let spreadTargets: Map<number, number> | null = null;
   if (u.active?.areaRadius !== undefined) {
@@ -315,11 +331,12 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined): Unit | unde
       && (canSee(w, u, t) || canSee(w, leader, t));
     const guardNear = leaderNear && mode === 'any' && dist(leader, t) <= acquire && (canSee(w, u, t) || canSee(w, leader, t));
     const inAcquire = d <= acquire && (d <= sight || canSee(w, u, t));
+    const helped = d <= ASSIST_REACH && assist !== null && assist.has(t.id);
     const allowed =
       (onsite && inArea(u, t, t === current ? 1.5 : 0) && (d <= sight || canSee(w, u, t))) ||
       (onsite && t.id === u.active!.targetId && inArea(u, t, 3) && (d <= sight || canSee(w, u, t))) ||
-      (mode === 'any' && (inAcquire || provoked || guardCall || guardNear || (d <= ASSIST_REACH && assist !== null && assist.has(t.id)))) ||
-      (mode === 'retaliate' && (provoked || guardCall || (t === current && d <= range)));
+      (mode === 'any' && (inAcquire || provoked || guardCall || guardNear || helped)) ||
+      (mode === 'retaliate' && (provoked || guardCall || helped || (t === current && (d <= range || (defends && d <= ASSIST_REACH && w.tick - t.foughtAt <= DEFEND_TICKS)))));
     if (!allowed) continue;
     const until = u.rejected.get(t.id);
     if (until !== undefined && d > range) { if (until > w.tick) continue; u.rejected.delete(t.id); }
@@ -389,7 +406,7 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
  * Laiva perääntyy silloin vedessä ja palaa ampumaan, kun ase on taas valmis. Paikkansa pitävä ei väistä.
  */
 function kites(u: Unit, t: Unit): boolean {
-  if (u.cool <= 0 || u.rooted || !canKite(u.kind) || holding(u)) return false;
+  if (t.team === u.team || u.cool <= 0 || u.rooted || !canKite(u.kind) || holding(u)) return false;
   const theirs = STATS[t.kind].weapon;
   if (!theirs || !canHit(theirs, u) || theirs.range >= STATS[u.kind].range) return false;
   return dist(u, t) <= theirs.range + 1;
@@ -499,11 +516,13 @@ function shoreStep(w: World, u: Unit, gun: Weapon): boolean {
   const mode = engageMode(u), a = u.active;
   const attacking = a !== null && a.leg === a.points.length - 1 && (a.kind === 'attack' || a.areaRadius !== undefined);
   const inside = (t: Unit | Building): boolean => attacking && (isBuilding(t) ? rectDist(a.center, t) : dist(a.center, t)) <= (a.areaRadius ?? ATTACK_AREA_RADIUS);
+  const think = (w.tick + u.id) % THINK_EVERY === 0;
+  const assist = think && mode === 'retaliate' && defendsOthers(u) ? attackersNear(w, u) : null;
   const allowed = (t: Unit | Building): boolean => inside(t) || mode === 'any'
-    || (mode === 'retaliate' && (t.id === u.shoreTarget || (t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS)));
+    || (mode === 'retaliate' && (t.id === u.shoreTarget || assist?.has(t.id) || (t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS)));
   let target = shoreTargetOf(w, u.shoreTarget);
   if (target && !(allowed(target) && shoreReaches(w, u, gun, target))) target = undefined;
-  if ((mode !== 'none' || attacking) && (w.tick + u.id) % THINK_EVERY === 0) target = chooseShoreTarget(w, u, gun, allowed, inside, target);
+  if ((mode !== 'none' || attacking) && think) target = chooseShoreTarget(w, u, gun, allowed, inside, target);
   u.shoreTarget = target?.id ?? 0;
   if (!target) return false;
   strike(w, u, target, gun);
@@ -529,6 +548,53 @@ function chooseShoreTarget(
   }
   found.sort((x, y) => x.score - y.score || x.t.id - y.t.id);
   return found.find((f) => shoreReaches(w, u, gun, f.t))?.t; // näkyvyys on kallein tarkistus, joten se tehdään vasta järjestyksessä
+}
+
+// ---- Oman puolen kohteen tuhoaminen ----
+
+/**
+ * Käsky tuhota oman puolen joukko tai rakennus. Matkalla taistellaan kuten muutenkin (null = tavalliset säännöt), perillä lyödään vain
+ * käskettyä kohdetta. Vaihe päättyy, kun kohde on tuhoutunut, kadonnut näkyvistä tai suojattu, tai kun ase ei osu siihen.
+ */
+function razeStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boolean | null {
+  const a = u.active!;
+  if (a.leg < a.points.length - 1) return null;
+  const t = razeTarget(w, u);
+  if (!t) return a.onsite ? endRaze(u) : null;
+  const hits = (gun: Weapon): boolean => (isBuilding(t) ? hitsBuildings(gun) : canHit(gun, t) && (u.kind !== 'fireShip' || isShip(t.kind)));
+  const gap = isBuilding(t) ? rectDist(u, t) : dist(u, t);
+  if (shore && hits(shore)) { // maatykki ei liikuta laivaa kohteen perään
+    if (gap > shore.range || !sideSees(w, u, t)) return a.onsite ? endRaze(u) : null;
+    if (u.target) disengage(u);
+    if (u.goal) halt(u);
+    a.onsite = true;
+    u.shoreTarget = t.id;
+    strike(w, u, t, shore);
+    return true;
+  }
+  if (!hits(weapon)) return endRaze(u);
+  if (!a.onsite && gap > Math.max(ACQUIRE_RADIUS, weapon.range)) return null;
+  if (isBuilding(t)) {
+    a.onsite = true;
+    if (u.target) disengage(u);
+    return siegeStep(w, u, t);
+  }
+  if (!canSee(w, u, t)) return a.onsite ? endRaze(u) : null;
+  a.onsite = true;
+  if (u.siege) { u.siege = 0; u.spot = null; }
+  u.shoreTarget = 0; u.engageFrom = null;
+  u.target = t.id;
+  if (gap < weapon.minRange) { backOff(w, u, t); return true; }
+  approachAndStrike(w, u, t);
+  return u.target !== 0 || endRaze(u); // kohteen luo ei pääse
+}
+
+function endRaze(u: Unit): false {
+  u.active = null; u.target = 0; u.siege = 0; u.shoreTarget = 0; u.engageFrom = null; u.spot = null;
+  u.post = vec(u);
+  halt(u);
+  u.stepDone = true;
+  return false;
 }
 
 // ---- Rakennusten kimppuun ----
