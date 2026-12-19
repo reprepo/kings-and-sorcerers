@@ -40,12 +40,20 @@ describe('ohjeet karttatyypin mukaan', () => {
       expect(titles()).toEqual(titles('classic'));
     });
 
-    it(`telakan ohje kertoo uuden sijoitussäännön (${lang})`, () => {
+    it(`telakan sijoitussääntö on telakan omassa ohjeessa (${lang})`, () => {
       setLang(lang);
-      const sea = helpSteps('archipelago').find(([t]) => t === (lang === 'fi' ? 'Merille' : 'Go to sea'))![1];
-      expect(sea).toMatch(lang === 'fi' ? /osin vedessä/ : /partly in the water/);
-      expect(sea).toMatch(lang === 'fi' ? /vähintään yksi/ : /at least one/);
       expect(BUILDING_HELP.shipyard).toMatch(lang === 'fi' ? /osin vedessä/ : /partly in the water/);
+      expect(BUILDING_HELP.shipyard).toMatch(lang === 'fi' ? /vähintään yksi/ : /at least one/);
+    });
+
+    it(`ohjeen kohdat ovat lyhyitä: enintään kaksi virkettä (${lang})`, () => {
+      setLang(lang);
+      for (const map of ['classic', 'archipelago'] as const) {
+        for (const [what, how] of helpSteps(map)) {
+          expect(how.match(/[.!?](?=\s|$)/g)!.length, what).toBeLessThanOrEqual(2);
+          expect(how.length, what).toBeLessThanOrEqual(190);
+        }
+      }
     });
 
     it(`pikanäppäimissä laivat vain Saaristossa (${lang})`, () => {

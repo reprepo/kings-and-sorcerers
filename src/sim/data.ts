@@ -120,6 +120,8 @@ export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: numbe
   brute: { hp: 1.13, damage: 1.08, cost: 0.95, time: 0.9 },
   noble: { hp: 0.99, damage: 1.0, cost: 0.85, time: 0.75 },
 };
+/** Näiden kestoon puolen kerroin ei vaikuta: ilmakuljetus kestää kummallakin puolella yhtä paljon. */
+export const SAME_HP: ReadonlySet<UnitKind> = new Set<UnitKind>(['airTransport']);
 const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'decoy']);
 export const hasFactionStats = (k: UnitKind): boolean => !SHARED.has(k);
 
@@ -157,8 +159,10 @@ export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range:
 };
 /** Parannusloitsun palauttama kestopistemäärä. */
 export const HEAL_AMOUNT = 90;
+/** Räjähtävien aseiden säde ruutuina ja vahingon osuus osumaruudun ulkopuolella. Ei koske tulilaivaa, ilotulitustornia, jättiä eikä M.O.L.E:a. */
+export const SPLASH = { radius: 1.25, outside: 0.5 } as const;
 /** Tulipallon vahinko, räjähdyksen säde ruutuina ja lentonopeus ruutuina sekunnissa. */
-export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: 2, speed: 20 };
+export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: SPLASH.radius, speed: 20 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15 };
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 /** Laivat: kulkevat vain vedessä ja jäässä (kulkutapa 'sail'), ovat merellä (kerros 'sea') ja lasketaan koneiksi. Uudet laivat lisätään tähän. */
@@ -202,7 +206,9 @@ export function machineRepairValue(kind: UnitKind, faction: Faction): { cost: Co
 }
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
 /** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
-export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = { catapult: 1.3, flyingWagon: 1.4, bomber: 1.4, battleship: 1.2 };
+export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = {
+  catapult: SPLASH.radius, flyingWagon: SPLASH.radius, bomber: SPLASH.radius, battleship: SPLASH.radius,
+};
 
 // ---- Kuljetukset (src/sim/transport.ts) ----
 /** Kuljetusten paikkamäärät. */

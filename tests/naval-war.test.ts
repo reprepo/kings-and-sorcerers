@@ -63,10 +63,11 @@ describe('laivat ja niiden arvot', () => {
     };
     expect(row('fighterShip')).toEqual([320, 1, 3.4, [5, 14, 18, 1.4, 0]]);
     expect(row('antiAirShip')).toEqual([420, 1, 2.6, [7, 16, 22, 1.5, 0]]);
-    expect(row('battleship')).toEqual([1100, 4, 1.5, [7, 50, 65, 3.5, 1.2]]);
+    expect(row('battleship')).toEqual([1100, 4, 1.5, [7, 50, 65, 3.5, 1.25]]);
     expect(row('flagship')).toEqual([1400, 5, 1.8, [6, 30, 40, 2.5, 0]]);
     expect(row('fireShip').slice(0, 3)).toEqual([120, 0, 3.6]);
     expect(FIRE_SHIP).toMatchObject({ damage: 130, radius: 2 });
+    expect(STATS.fireShip.weapon).toMatchObject({ splash: 2, outside: 1 }); // täysi vahinko koko säteellä
     expect(row('submarine')).toEqual([120, 0, 2.2, null]);
     expect(STATS.submarine.sight).toBeCloseTo(9 * Math.SQRT2, 1);
     for (const k of [...WAR, 'fireShip', 'submarine'] as const) expect(SHIPS.has(k)).toBe(true);

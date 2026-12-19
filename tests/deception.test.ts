@@ -210,15 +210,15 @@ describe('tulipallo', () => {
     const m = mage(a, 70.5, 80.5, 100);
     m.cloakUntil = 1e6;
     const foeSword = a.put(0, 'swordsman', 70.5, 74.5);
-    const foeArcher = a.put(0, 'archer', 71.5, 74.5);
+    const foeArcher = a.put(0, 'archer', 70.5, 73.6);
     const ownSword = a.put(1, 'swordsman', 69.5, 74.5);
-    const farFoe = a.put(0, 'archer', 70.5, 71.5); // 3 ruutua (> 2)
+    const farFoe = a.put(0, 'archer', 70.5, 71.5); // 3 ruutua (> 1,25)
     const wagon = a.put(0, 'flyingWagon', 70.5, 74.5);
     const mole = a.put(0, 'mole', 70.5, 74.5);
     mole.burrowed = true; mole.wantBurrow = true;
     for (const u of [foeSword, foeArcher, ownSword, farFoe, wagon, mole, a.foe.king]) u.stance = 'dontAttack';
     const foeHouse = a.raise('farm', 68, 73, 0);
-    const ownHouse = a.raise('farm', 72, 73, 1);
+    const ownHouse = a.raise('farm', 70, 75, 1);
     const before = { foeSword: foeSword.hp, ownSword: ownSword.hp, foeHouse: foeHouse.hp, ownHouse: ownHouse.hp, wagon: wagon.hp, mole: mole.hp, far: farFoe.hp };
 
     fireball(a, m, at);
@@ -239,7 +239,7 @@ describe('tulipallo', () => {
 
   it('nopea yksikkö voi väistää lentävän tulipallon liikkumalla pois räjähdysalueelta ennen osumaa', () => {
     const a = duel(), at = { x: 70.5, y: 74.5 }, m = mage(a, 70.5, 81.0, 100);
-    const runner = a.put(0, 'cavalry', at.x - 1.2, at.y); // räjähdyssäteen (2) sisällä
+    const runner = a.put(0, 'cavalry', at.x - 1.2, at.y); // räjähdyssäteen (1,25) sisällä
     runner.stance = 'dontAttack'; a.foe.king.stance = 'dontAttack';
     const hp0 = runner.hp;
     fireball(a, m, at);

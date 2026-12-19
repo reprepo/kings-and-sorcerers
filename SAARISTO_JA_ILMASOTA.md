@@ -111,7 +111,7 @@ Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
 | Transport ship (Kuljetuslaiva) | 120 / 140 | 2 | 25 s | 100 (ennen 450) | 0 (ennen 2) | 2,4 | – | – |
 | Fighter ship (Hävittäjälaiva) | 140 / 110 | 3 | 24 s | 320 | 1 | 3,4 | 5 | 14–18 / 1,4 s |
 | Anti-air ship (Ilmatorjuntalaiva) | 170 / 120 | 3 | 28 s | 420 | 1 | 2,6 | 7 | 16–22 / 1,5 s |
-| Battleship (Taistelulaiva) | 420 / 320 | 7 | 60 s | 1 100 | 4 | 1,5 | 7 | 50–65 / 3,5 s, alue 1,2 |
+| Battleship (Taistelulaiva) | 420 / 320 | 7 | 60 s | 1 100 | 4 | 1,5 | 7 | 50–65 / 3,5 s, alue 1,25 (ennen 1,2) |
 | Flagship (Lippulaiva) | 600 / 450 | 8 | 80 s | 1 400 | 5 | 1,8 | 6 | 30–40 / 2,5 s |
 | Fire ship (Tulilaiva), vain Brute | 60 / 80 | 1 | 14 s | 120 | 0 | 3,6 | – | 130 kerran, alue 2 |
 | Submarine (Sukellusvene), vain Noble | 180 / 120 | 2 | 35 s | 120 | 0 | 2,2 | – | – |
@@ -145,9 +145,11 @@ Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin pai
 | Joukko | Kulta / puu | Ruoka | Aika | Hp | Nopeus | Kantama | Vahinko |
 |---|---|---|---|---|---|---|---|
 | Fighter (Hävittäjä) | 150 / 80 | 3 | 24 s | 220 | 4,0 | 4,5 | 16–21 / 0,9 s |
-| Bomber (Pommittaja) | 260 / 180 | 4 | 40 s | 240 | 2,2 | 1,5 | 40–55 / 3,5 s, alue 1,4 |
-| Air transport (Ilmakuljetus) | 180 / 120 | 2 | 30 s | 67 (ennen 300) | 2,6 | – | – |
-| Flying wagon, vain Brute | 500 / 350 (ennen 700 / 500) | 6 (ennen 8) | 75 s | 450 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,4 |
+| Bomber (Pommittaja) | 260 / 180 | 4 | 40 s | 240 | 2,2 | 1,5 | 40–55 / 3,5 s, alue 1,25 (ennen 1,4) |
+| Air transport (Ilmakuljetus) | 180 / 120 | 2 | 30 s | 100 molemmilla puolilla (ennen 67) | 2,6 | – | – |
+| Flying wagon, vain Brute | 500 / 350 (ennen 700 / 500) | 6 (ennen 8) | 75 s | 450 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,25 (ennen 1,4) |
+
+Battleshipin, bomberin ja flying wagonin räjähdys tekee täyden vahingon vain osumaruudussa (tai rakennukseen, johon se osuu) ja muualla alueella 50 %. Tulilaivan räjähdys tekee täyden vahingon koko alueellaan (2 ruutua).
 
 * **Fighter** ampuu tykeillä ja osuu vain lentäviin.
 * **Bomber** pudottaa ruutipommeja maahan, rakennuksiin (× 2) ja laivoihin. Se ei osu lentäviin. **Ammu kohtaan (G)** pommittaa valittua kohtaa, ja pommit kaatavat puita kuten katapultin kivet (3 osumaa). Lentävän vaunun pommit eivät kaada puita.

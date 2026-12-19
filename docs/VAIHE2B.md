@@ -18,10 +18,10 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Kaikki luvut ovat oletuk
 | Keihäsmies | 85 | 7–10 | 1 | 1.4 | 1.6 | 2.2 | 7 | 2,5× vahinko ratsuväkeen |
 | Jousimies | 70 | 10–14 | 0 | 1.5 | 5.5 | 2.3 | 8 | Osuu lentäviin, 1,4× vahinko keihäsmiehiin |
 | Ratsuväki | 170 | 14–19 | 2 | 1.3 | 1.2 | 3.9 | 8 | 1,5× vahinko jousimiehiin ja aseettomiin, myös vakoojaan |
-| Katapultti | 130 | 40–55 | 0 | 4.5 | 8.5 | 1.3 | 8 | Räjähdys (säde 1,3), osuu myös maan alle, 3× rakennuksiin, ei osu ilmaan, ei ammu alle 2,5 ruudun päähän |
+| Katapultti | 130 | 40–55 | 0 | 4.5 | 8.5 | 1.3 | 8 | Räjähdys (säde 1,25), osuu myös maan alle, 3× rakennuksiin, ei osu ilmaan, ei ammu alle 2,5 ruudun päähän |
 | Minikomentaja | 260 | 14–18 | 4 | 1.4 | 1.2 | 2.3 | 8 | Käskyalue 8 ruutua |
 | Jätti (Brute) | 550 | 28–38 | 2 | 2.2 | 1.6 | 1.6 | 7 | Lyö kaikkia 1,6 ruudun säteellä kohteesta: muut kuin kohde saavat 35 % vahingosta. 2,5× rakennuksiin |
-| Flying wagon (Brute) | 450 | 45–60 | 0 | 2.8 | 3.5 | 1.2 | 9 | Lentää kaiken yli, pommi (säde 1,4), osuu maahan ja maan alle. Siihen osuvat vain jousimiehet ja archer towerit |
+| Flying wagon (Brute) | 450 | 45–60 | 0 | 2.8 | 3.5 | 1.2 | 9 | Lentää kaiken yli, pommi (säde 1,25), osuu maahan ja maan alle. Siihen osuvat vain jousimiehet ja archer towerit |
 | Vakooja (Noble) | 60 | – | 0 | – | – | 2.4 | 8 | Katso alta |
 | M.O.L.E (Noble) | 420 | 24–32 | 3 | 1.6 | 1.3 | 2.0 | 7 | Katso alta |
 
@@ -48,7 +48,7 @@ Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmi
 
 Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipallo ovat maailmassa omina olioinaan (`src/sim/shots.ts`). Nuolet osuvat heti.
 
-- Vahinko tulee vasta, kun ammus osuu. Räjähdys satuttaa kaikkia säteellään, myös omia.
+- Vahinko tulee vasta, kun ammus osuu. Räjähdys satuttaa kaikkia säteellään (1,25 ruutua), myös omia. Täysi vahinko tulee vain osumaruutuun tai rakennukseen, johon ammus osui. Muualla säteen sisällä vahinko on 50 %.
 - Ammus räjähtää **ensimmäiseen viholliseen** (maassa oleva joukko tai rakennus), joka on sen tiellä. Omien, liittolaisten, lentävien ja maan alla olevien ohi se lentää.
 - **Oma muuri tai portti** pysäyttää ammuksen vain, jos se on lentänyt vähintään 4 ruutua ja on enintään 0,5 ruudun korkeudella. Muurin lähellä oleva torni ampuu siis sen yli. *(luvut ovat oletuksia)*
 - Katapultin kivi lentää alle 2,5 ruudun päässä olevien yli, ja pommi osuu matkalla olevaan vasta pudottuaan 1,2 ruudun korkeudelle. *(oletus)*
@@ -69,7 +69,7 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 - **Workshop:** katapultit, flying wagon ja M.O.L.E. *(Rakennus on Clauden lisäys. oletus)*
 - **Scout tower:** näkee 14 ruudun päähän.
 - **Archer tower:** ampuu 9–13 vahinkoa 1,2 s välein, kantama 7, osuu myös ilmaan.
-- **Cannon tower:** archer towerin päivitys. 30–40 vahinkoa 2,6 s välein, kantama 7, räjähdys (säde 2), 1,75× miekkamiehiin ja piirityskoneisiin, osuu maan alle mutta ei ilmaan. Torni ei ammu päivityksen aikana.
+- **Cannon tower:** archer towerin päivitys. 30–40 vahinkoa 2,6 s välein, kantama 7, räjähdys (säde 1,25), 1,75× miekkamiehiin ja piirityskoneisiin, osuu maan alle mutta ei ilmaan. Torni ei ammu päivityksen aikana.
 - **Muuri ja portti:** muuri estää kaikkien kulun, portista pääsevät vain omat. Muuria voi vetää hiirellä monta ruutua kerralla. Portti on Clauden lisäys. *(oletus)*
 - Edellytykset ovat tiedostossa `data.ts` (`requires`).
 - Muurit ja portit eivät valaise.

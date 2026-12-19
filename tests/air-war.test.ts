@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseClientMessage, type ClientMessage } from '../src/net/protocol';
 import { syncHoldings } from '../src/sim/belief';
 import { canTrain, missingFor, train } from '../src/sim/buildings';
-import { BUILDINGS, ROCKET_UPGRADE, TRAINING, TRANSPORT_SLOTS, canBoard, cargoSize, trainInfo } from '../src/sim/data';
+import { BUILDINGS, FACTIONS, ROCKET_UPGRADE, TRAINING, TRANSPORT_SLOTS, canBoard, cargoSize, trainInfo } from '../src/sim/data';
 import { BOARD_REACH, capturable, freeSlots } from '../src/sim/transport';
 import { T, TPS, idx, type ProductKind, type UnitKind } from '../src/sim/types';
 import { STATS, TOWERS, layerOf } from '../src/sim/units';
@@ -39,9 +39,9 @@ describe('Air complex ja ilmajoukot', () => {
     expect(STATS.fighter).toMatchObject({ hp: 220, speed: 4.0 / TPS });
     expect(STATS.fighter.weapon).toMatchObject({ dmgMin: 16, dmgMax: 21, range: 4.5, hits: ['air'], building: 0 });
     expect(STATS.bomber).toMatchObject({ hp: 240, speed: 2.2 / TPS });
-    expect(STATS.bomber.weapon).toMatchObject({ dmgMin: 40, dmgMax: 55, range: 1.5, splash: 1.4, building: 2 });
+    expect(STATS.bomber.weapon).toMatchObject({ dmgMin: 40, dmgMax: 55, range: 1.5, splash: 1.25, outside: 0.5, building: 2 });
     expect(STATS.bomber.weapon!.hits).not.toContain('air');
-    expect(STATS.airTransport).toMatchObject({ hp: 67, speed: 2.6 / TPS, weapon: null });
+    expect(STATS.airTransport).toMatchObject({ hp: 100, speed: 2.6 / TPS, weapon: null });
 
     const a = arena();
     rich(a);
@@ -53,6 +53,14 @@ describe('Air complex ja ilmajoukot', () => {
     a.raise('barracks', 30, 20);
     a.raise('blacksmith', 34, 20);
     expect(missingFor(a.w, 0, 'airComplex')).toBeNull();
+  });
+
+  it('ilmakuljetuksella on tasan 100 hp kummallakin puolella, muihin lentokoneisiin puolen kerroin vaikuttaa', () => {
+    for (const faction of ['brute', 'noble'] as const) {
+      const a = arena('true', undefined, undefined, { faction });
+      expect(a.me.power.airTransport.hp, faction).toBe(100);
+      expect(a.me.power.bomber.hp, faction).toBe(Math.round(STATS.bomber.hp * FACTIONS[faction].hp));
+    }
   });
 
   it('molemmat puolet tekevät hävittäjiä, pommittajia ja kuljetuksia, lentävän vaunun vain Brute ja ilman sahavaatimusta', () => {

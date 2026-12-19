@@ -1,5 +1,5 @@
 // Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
-import { AIRCRAFT, BIG_SHIPS, FACTIONS, FIRE_SHIP, FIREBALL, GROUND_SPLASH, ROW_SPEED, hasFactionStats, isMachine, isShip, MACHINES, SPELLS, TRAINING } from './data';
+import { AIRCRAFT, BIG_SHIPS, FACTIONS, FIRE_SHIP, FIREBALL, GROUND_SPLASH, ROW_SPEED, hasFactionStats, isMachine, isShip, MACHINES, SAME_HP, SPELLS, SPLASH, TRAINING } from './data';
 import type { Way } from './path';
 import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
@@ -14,7 +14,7 @@ export interface Weapon {
   range: number; minRange: number; // ruutuja
   splash: number;            // räjähdyksen säde, 0 = osuu vain kohteeseen
   around: number;            // vahingon osuus niille, jotka ovat säteen sisällä mutta eivät itse kohde
-  edge: number;              // vahingon osuus aivan räjähdyksen reunalla (1 = tasainen, 0.75 = heikkenee 75 %:iin)
+  outside: number;           // vahingon osuus osumaruudun ulkopuolella (1 = koko säteellä täysi vahinko)
   hits: readonly Layer[];
   look: HitView['kind'];
   speed: number;             // ammuksen nopeus ruutua askeleessa, 0 = osuu heti (ellei fall > 0)
@@ -32,7 +32,7 @@ export interface Stats {
 }
 
 const weapon = (dmgMin: number, dmgMax: number, cdSec: number, range: number, extra: Partial<Weapon> = {}): Weapon => ({
-  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, edge: 1, hits: ['ground'], look: 'melee', speed: 0, fall: 0, vs: {}, building: 1, fells: false, ...extra,
+  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, outside: 1, hits: ['ground'], look: 'melee', speed: 0, fall: 0, vs: {}, building: 1, fells: false, ...extra,
 });
 const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapon | null = null): Stats =>
   ({ hp, armor, range: w?.range ?? 0, speed: speed / TPS, sight, weapon: w });
@@ -69,10 +69,10 @@ export const STATS: Record<UnitKind, Stats> = {
   spearman: stats(85, 1, 2.2, 7, weapon(7, 10, 1.4, 1.6, { vs: { cavalry: 2.5 } })),
   archer: stats(70, 0, 2.3, 8, weapon(10, 14, 1.5, 5.5, { hits: AIRBORNE, look: 'arrow', vs: { spearman: 1.4 } })),
   cavalry: stats(170, 2, 3.9, 8, weapon(14, 19, 1.3, 1.2, { vs: { archer: 1.5, worker: 1.5, scout: 1.5, messenger: 1.5, spy: 1.5 } })),
-  catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3, fells: true })),
+  catapult: stats(130, 0, 1.3, 8, weapon(40, 55, 4.5, 8.5, { minRange: 2.5, splash: GROUND_SPLASH.catapult!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'stone', speed: STONE_SPEED / TPS, building: 3, fells: true })),
   minicommander: stats(260, 4, 3.9, 8, weapon(14, 18, 1.4, 1.2)),
   giant: stats(550, 2, 1.6, 7, weapon(28, 38, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
-  flyingWagon: stats(450, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
+  flyingWagon: stats(450, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
   spy: stats(60, 0, 2.4, 8),
   mole: stats(420, 3, 2.0, 7, weapon(24, 32, 1.6, 1.3)),
   sorcerer: stats(70, 0, 2.2, 8, weapon(4, 6, 1.5, 5, { hits: AIRBORNE, look: 'bolt' })), // energiaisku, ei kuluta manaa
@@ -83,13 +83,13 @@ export const STATS: Record<UnitKind, Stats> = {
   commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
   // Ilmajoukot (SAARISTO_JA_ILMASOTA.md, luku 7). Hävittäjä osuu vain lentäviin, pommittaja maahan ja rakennuksiin.
   fighter: stats(220, 0, 4.0, 9, weapon(16, 21, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
-  bomber: stats(240, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2, fells: true })),
-  airTransport: stats(67, 0, 2.6, 8), // hauras kuten kuljetuslaiva
+  bomber: stats(240, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2, fells: true })),
+  airTransport: stats(100, 0, 2.6, 8), // hauras kuten kuljetuslaiva
   // Laivat (luku 6). Kuljetuslaiva ei ammu. Vain taistelulaiva ampuu maalle ja rakennuksiin.
   transportShip: stats(100, 0, 2.4, 8), // hauras: tarvitsee saattajan
   fighterShip: stats(320, 1, 3.4, 9, weapon(14, 18, 1.4, 5, { hits: NAVAL, look: 'cannon', building: 0, vs: { transportShip: 1.75 } })),
   antiAirShip: stats(420, 1, 2.6, 9, weapon(16, 22, 1.5, 7, { hits: FLAK, look: 'cannon', building: 0, vs: AA_VS })),
-  battleship: stats(1100, 4, 1.5, 9, weapon(50, 65, 3.5, 7, { splash: GROUND_SPLASH.battleship!, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, building: 2 })),
+  battleship: stats(1100, 4, 1.5, 9, weapon(50, 65, 3.5, 7, { splash: GROUND_SPLASH.battleship!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, building: 2 })),
   flagship: stats(1400, 5, 1.8, 10, weapon(30, 40, 2.5, 6, { hits: NAVAL, look: 'cannon', building: 0 })),
   // Tulilaiva räjähtää kerran vihollislaivojen keskellä (naval.ts). Ase kertoo vain, keihin se tähtää ja kuinka läheltä.
   fireShip: stats(120, 0, 3.6, 7, weapon(FIRE_SHIP.damage, FIRE_SHIP.damage, 1, FIRE_SHIP.reach, { splash: FIRE_SHIP.radius, hits: NAVAL, look: 'fireball', building: 0 })),
@@ -100,13 +100,13 @@ export const STATS: Record<UnitKind, Stats> = {
 /** Tornien ja castlen aseet. Kantama mitataan rakennuksen keskeltä. */
 export const TOWERS: Partial<Record<BuildingKind, Weapon>> = {
   archerTower: weapon(9, 13, 1.2, 7, { hits: AIRBORNE, look: 'arrow' }),
-  cannonTower: weapon(30, 40, 2.6, 7, { splash: 2, edge: 0.75, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, vs: { swordsman: 1.75, catapult: 1.75 }, fells: true }),
+  cannonTower: weapon(30, 40, 2.6, 7, { splash: SPLASH.radius, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, vs: { swordsman: 1.75, catapult: 1.75 }, fells: true }),
   castle: weapon(12, 16, 1.2, 8, { hits: AIRBORNE, look: 'arrow' }),
   rocketTower: weapon(34, 47, 2.2, 9, { splash: 1.8, hits: ANTI_AIR, look: 'rocket', building: 0 }), // ilotulitteet räjähtävät ilmassa
 };
 /** Sorcererin tulipallo: lentää kohti pistettä ja räjähtää perillä tai ensimmäiseen viholliseen, vahingoittaen kaikkia maajoukkoja ja rakennuksia, myös omia. */
 export const FIREBALL_WEAPON: Weapon = weapon(FIREBALL.dmgMin, FIREBALL.dmgMax, 0, SPELLS.fireball.range, {
-  splash: FIREBALL.splash, hits: ['ground', 'sea'], look: 'fireball', speed: FIREBALL.speed / TPS,
+  splash: FIREBALL.splash, outside: SPLASH.outside, hits: ['ground', 'sea'], look: 'fireball', speed: FIREBALL.speed / TPS,
 });
 export const BUILDING_ARMOR = 5;
 
@@ -171,7 +171,7 @@ export function powerTable(m: Multipliers, levels: Record<UpgradeKind, number>):
     const special = isTrainable(kind) && TRAINING[kind].faction !== undefined;
     const f = soldier && !special ? m : EVEN;
     out[kind] = {
-      hp: Math.round(s.hp * f.hp),
+      hp: SAME_HP.has(kind) ? s.hp : Math.round(s.hp * f.hp),
       armor: s.armor + (soldier ? levels.armor * ARMOR_STEP : 0),
       damage: f.damage * (soldier ? 1 + levels.weapons * WEAPON_STEP : 1),
     };
