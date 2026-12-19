@@ -189,30 +189,25 @@ describe('tornit', () => {
     a.run(30 * TPS + 1);
     expect(a.view().buildings.find((b) => b.id === tower.id)).toMatchObject({ kind: 'cannonTower', hp: 450, maxHp: 750, queue: [], progress: 1 });
     expect(a.texts()).toContain('Tykkitorni valmistui.');
-    a.until(() => a.w.hits.some((h) => h.kind === 'cannon' && h.splash === 2), 100);
+    a.until(() => a.w.hits.some((h) => h.kind === 'cannon' && h.splash === 1.25), 100);
     expect(canTrain(a.w, 0, tower.id, 'cannonTower', 0)).toBe('notPossible');
   });
 
-  it('cannon tower tekee 2 laatan splash-vahinkoa, heikkenee reunalla 75 %:iin ja osuu myös omiin muttei itseensä', () => {
+  it('cannon tower räjähtää 1,25 ruudun säteellä, puolikas vahinko osumaruudun ulkopuolella, osuu myös omiin muttei itseensä', () => {
     const a = arena();
     const tower = a.raise('cannonTower', 40, 40); // keskipiste (41, 41)
-    const center = a.put(1, 'archer', 45.0, 41.0); // etäisyys kohteesta 0 (archer: armor 0, ei vs-kerrointa)
-    const mid = a.put(1, 'archer', 46.0, 41.0);    // etäisyys 1 -> 87.5 %
-    const edge = a.put(1, 'archer', 47.0, 41.0);   // etäisyys 2 -> 75 %
-    const out = a.put(1, 'archer', 47.15, 41.0);   // etäisyys 2.15 > 2 -> 0
-    const own = a.put(0, 'archer', 45.0, 42.0);    // oma yksikkö 1 ruudun päässä -> 87.5 % (friendly fire)
+    const center = a.put(1, 'archer', 45.5, 41.5); // kohde (archer: armor 0, ei vs-kerrointa)
+    const beside = a.put(1, 'archer', 46.5, 41.5); // viereinen ruutu -> 50 %
+    const out = a.put(1, 'archer', 47.0, 41.5);    // etäisyys 1,5 > 1,25 -> 0
+    const own = a.put(0, 'archer', 45.5, 42.5);    // oma yksikkö viereisessä ruudussa -> 50 %
     const ownWall = a.raise('wall', 44, 42, 0);    // oma muuri räjähdyssäteellä
-    for (const u of [center, mid, edge, out, own]) { u.stance = 'dontAttack'; u.hp = 1000; }
-    a.until(() => a.w.hits.some((h) => h.kind === 'cannon' && h.splash === 2), 100);
-    const dmgCenter = 1000 - center.hp, dmgMid = 1000 - mid.hp, dmgEdge = 1000 - edge.hp, dmgOwn = 1000 - own.hp;
+    for (const u of [center, beside, out, own]) { u.stance = 'dontAttack'; u.hp = 1000; }
+    a.until(() => a.w.hits.some((h) => h.kind === 'cannon' && h.splash === 1.25), 100);
+    const dmgCenter = 1000 - center.hp;
     expect(dmgCenter).toBeGreaterThanOrEqual(30);
     expect(dmgCenter).toBeLessThanOrEqual(40);
-    // Kuula osuu keskimmäiseen. Muut ovat voineet työntyä hieman lennon aikana, joten osuus lasketaan osumahetken paikoista.
-    const share = (u: Unit): number => 1 - 0.25 * (Math.hypot(u.x - center.x, u.y - center.y) / 2);
-    expect(share(edge)).toBeLessThan(0.8);
-    expect(dmgMid / dmgCenter).toBeCloseTo(share(mid), 5);
-    expect(dmgEdge / dmgCenter).toBeCloseTo(share(edge), 5);
-    expect(dmgOwn / dmgCenter).toBeCloseTo(share(own), 5);
+    expect((1000 - beside.hp) / dmgCenter).toBeCloseTo(0.5, 5);
+    expect((1000 - own.hp) / dmgCenter).toBeCloseTo(0.5, 5);
     expect(out.hp).toBe(1000);
     expect(ownWall.hp).toBeLessThan(ownWall.maxHp);
     expect(tower.hp).toBe(tower.maxHp);

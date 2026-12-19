@@ -99,11 +99,11 @@ describe('katapultti ja jätti', () => {
     expect(a.w.hits).toEqual([]);
     expect(lost(still)).toBe(0);
     a.until(() => a.w.shots.length === 0);
-    expect(a.w.hits[0]).toMatchObject({ kind: 'stone', splash: 1.3 });
+    expect(a.w.hits[0]).toMatchObject({ kind: 'stone', splash: 1.25 });
     expect((a.w.tick - shot) / TPS).toBeCloseTo(0.8, 1);
     expect(lost(still)).toBeGreaterThan(20);
-    expect(lost(beside)).toBeCloseTo(lost(still), 6);
-    expect(lost(own)).toBeCloseTo(lost(still), 6);
+    expect(lost(beside)).toBeCloseTo(lost(still) / 2, 6); // osumaruudun ulkopuolella 50 %
+    expect(lost(own)).toBeCloseTo(lost(still) / 2, 6);
     expect(lost(away)).toBe(0);
     // Liikkuva ehtii alta pois.
     a.until(() => a.w.shots.length > 0);

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TPS, type UnitKind, type Vec } from '../src/sim/types';
 import { FIREBALL_WEAPON, STATS, TOWERS, heightAt, type Weapon } from '../src/sim/units';
 import { launch, leadPoint } from '../src/sim/shots';
+import { blast } from '../src/sim/weapons';
 import type { Unit } from '../src/sim/world';
 import { arena, type Arena } from './arena';
 
@@ -32,7 +33,7 @@ describe('vahinko tulee vasta osumasta', () => {
     a.until(() => a.w.shots.length > 0, 100);
     const fired = a.w.tick;
     a.until(() => { if (a.w.shots.length > 0) expect(hurt(foe)).toBe(false); return hurt(foe); }, 40);
-    expect(a.w.hits).toMatchObject([{ kind: 'cannon', splash: 2 }]);
+    expect(a.w.hits).toMatchObject([{ kind: 'cannon', splash: 1.25 }]);
     expect((a.w.tick - fired) / TPS).toBeCloseTo(6 / 19, 1);
   });
 
@@ -153,7 +154,33 @@ describe('näkyvyys', () => {
     expect(seen).toContain(true);
     // Räjähdys näkyy, eikä sekään kerro ampujan paikkaa.
     const [hit] = a.view().hits;
-    expect(hit).toMatchObject({ kind: 'stone', splash: 1.3 });
+    expect(hit).toMatchObject({ kind: 'stone', splash: 1.25 });
     expect(Math.hypot(hit!.from.x - 40.5, hit!.from.y - 52.5)).toBeGreaterThan(10);
+  });
+});
+
+describe('puolikas vahinko osumaruudun ulkopuolella', () => {
+  const lost = (u: Unit): number => 1e6 - u.hp;
+
+  it('samassa ruudussa täysi, viereisessä ruudussa puolet ja yli 1,25 ruudun päässä ei mitään', () => {
+    for (const weapon of [STONE, BOMB, CANNON, FIREBALL_WEAPON, STATS.bomber.weapon!, STATS.battleship.weapon!]) {
+      const a = arena(), hit = p(44.5, 40.5);
+      const main = dummy(a, 'archer', 44.5, 40.5), beside = dummy(a, 'archer', 45.5, 40.5), far = dummy(a, 'archer', 44.5, 41.8);
+      blast(a.w, 0, hit, weapon.splash, weapon, 40, SHOOTER.id);
+      expect([lost(main), lost(beside), lost(far)], weapon.look).toEqual([40, 20, 0]);
+    }
+  });
+
+  it('rakennukseen osunut ammus tekee sille täyden vahingon ja vieressä seisovalle puolet, tulipa se kummalta puolelta tahansa', () => {
+    for (const side of [-1, 1]) {
+      const a = arena(), wall = a.raise('wall', 45, 40, 1), next = a.raise('wall', 45, 41, 1);
+      const near = dummy(a, 'archer', 45.5 + side, 40.5);
+      const before = [wall.hp, next.hp];
+      blast(a.w, 0, p(side < 0 ? 45 : 46, 40.5), CANNON.splash, CANNON, 40, SHOOTER.id);
+      const full = before[0] - wall.hp;
+      expect(full).toBeGreaterThan(0);
+      expect((before[1] - next.hp) / full).toBeCloseTo(0.5, 6);
+      expect(lost(near)).toBeCloseTo(20, 6);
+    }
   });
 });

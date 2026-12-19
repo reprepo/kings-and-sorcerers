@@ -437,12 +437,12 @@ describe('käyttöliittymän logiikka ja käskyjono', () => {
     const worker = viewUnit('worker');
 
     expect(groundSplashOf([cat])).toBe(GROUND_SPLASH.catapult);
-    expect(groundSplashOf([cat])).toBe(1.3);
+    expect(groundSplashOf([cat])).toBe(1.25);
     expect(groundSplashOf([wagon])).toBe(GROUND_SPLASH.flyingWagon);
-    expect(groundSplashOf([wagon])).toBe(1.4);
-    expect(groundSplashOf([cat, wagon])).toBe(1.4);
+    expect(groundSplashOf([wagon])).toBe(1.25);
+    expect(groundSplashOf([cat, wagon])).toBe(1.25);
     expect(groundSplashOf([cat, sword])).toBeNull();
-    expect(groundSplashOf([cat, worker])).toBe(1.3);
+    expect(groundSplashOf([cat, worker])).toBe(1.25);
     expect(groundSplashOf([worker])).toBeNull();
     expect(groundSplashOf([])).toBeNull();
   });

@@ -3,7 +3,7 @@
 import { isNightSpy } from './climate';
 import { CATAPULT_TREE_HITS } from './data';
 import { changeTerrain } from './movement';
-import { centreOf, nearestPoint, rectDist } from './places';
+import { centreOf, inRect, nearestPoint, rectDist } from './places';
 import { fly, launch, launches, leadPoint } from './shots';
 import { T, idx, type Team, type Vec } from './types';
 import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, hitsBuildings, isArmed, layerOf, type Weapon } from './units';
@@ -30,6 +30,8 @@ function blame(w: World, attacker: number, targetTeam: Team): void {
   if (by?.thrall && targetTeam === w.players[by.owner].team) by.thrall.struck = true;
 }
 
+const TOUCH = 0.01; // näin lähellä rakennuksen reunaa räjähtänyt ammus osui siihen
+
 export let hurtSeq = 0;
 
 function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): void {
@@ -50,22 +52,23 @@ function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, att
   w.news.push({ kind: 'attacked', owner: b.owner, what: b.kind, at: centreOf(b), unitId: 0 });
 }
 
-/** Räjähdys tai laaja isku: osuu säteen sisällä oleviin yksiköihin ja rakennuksiin (myös omiin, muttei ampujaan itseensä). main = se, johon tähdättiin. */
+/** Räjähdys tai laaja isku: osuu säteen sisällä oleviin yksiköihin ja rakennuksiin (myös omiin, muttei ampujaan itseensä). Osumaruudun ulkopuolella vahinko on weapon.outside-osuus. main = se, johon tähdättiin. */
 export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Weapon, damage: number, attacker: number, main?: Unit | Building): void {
-  const share = (t: Unit | Building, d: number): number => {
-    const base = main && t !== main ? damage * weapon.around : damage;
-    const falloff = radius > 0 && weapon.edge < 1 ? 1 - (1 - weapon.edge) * Math.min(1, d / radius) : 1;
-    return base * falloff;
-  };
+  // Osumaruutu on ruutu, johon ammus osui. Rakennukseen osunut ammus on sen reunalla, joten silloin osumaruutu on koko rakennus.
+  const struck = weapon.outside < 1 ? w.buildings.filter((b) => b.hp > 0 && rectDist(at, b) <= TOUCH) : [];
+  const onTile = (t: Unit | Building): boolean =>
+    (isBuilding(t) ? struck.includes(t)
+      : struck.length > 0 ? struck.some((b) => inRect(t, b))
+      : Math.floor(t.x) === Math.floor(at.x) && Math.floor(t.y) === Math.floor(at.y));
+  const share = (t: Unit | Building): number =>
+    damage * (main && t !== main ? weapon.around : 1) * (weapon.outside < 1 && !onTile(t) ? weapon.outside : 1);
   for (const u of w.units) {
     if (u.dead || u.safe || u.id === attacker || spared(team, u) || !canHit(weapon, u)) continue;
-    const d = dist(u, at);
-    if (d <= radius) hurtUnit(w, u, weapon, share(u, d), attacker);
+    if (dist(u, at) <= radius) hurtUnit(w, u, weapon, share(u), attacker);
   }
   for (const b of w.buildings) {
     if (b.hp <= 0 || b.id === attacker || !hitsBuildings(weapon)) continue;
-    const d = rectDist(at, b);
-    if (d <= radius) hurtBuilding(w, b, weapon, share(b, d), attacker);
+    if (rectDist(at, b) <= radius) hurtBuilding(w, b, weapon, share(b), attacker);
   }
   if (weapon.fells && radius > 0) { // katapultti, pommittaja ja tykkitorni kaatavat puita
     const N = w.mapSize, r2 = radius * radius, chip = Math.ceil(TREE_WOOD / CATAPULT_TREE_HITS);
