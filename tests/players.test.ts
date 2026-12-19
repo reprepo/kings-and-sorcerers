@@ -289,7 +289,7 @@ describe('näkymä ei kerro toisesta mitään ennen näkemistä', () => {
         if (i % 200 === 0 && v.buildings[0] && g.train(v.buildings[0].id, 'worker') === 'ok') trained++;
         const worker = v.own.find((u) => u.kind === 'worker');
         if (i === 1800) g.command({ unitIds: [worker!.id], kind: 'build', building: 'barracks', points: [{ x: Math.floor(v.base.x) + 3, y: Math.floor(v.base.y) + 3 }] });
-        if (i % 500 === 0) g.command({ unitIds: v.own.map((u) => u.id), kind: 'none', points: [], fight: true });
+        if (i % 500 === 0) g.command({ unitIds: v.own.map((u) => u.id), kind: 'none', points: [], hold: true });
         if (i % 20 === 0) expect(busy.seat(me).view()).toEqual(quiet.seat(me).view());
       }
       expect(trained).toBeGreaterThan(3);

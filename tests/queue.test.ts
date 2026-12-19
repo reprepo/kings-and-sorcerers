@@ -57,16 +57,16 @@ describe('käskyjono lähellä', () => {
     expect(a.own(u)).toMatchObject({ queue: [], state: 'idle' });
   });
 
-  it('hyökkäys ja fight jatkuvat, kunnes alue on tyhjä, ja seuraava vaihe voi kytkeä fightin pois', () => {
+  it('hyökkäys ja fight jatkuvat, kunnes alue on tyhjä, eikä fight jatku seuraavaan vaiheeseen', () => {
     for (const first of [{ kind: 'attack' as const }, { kind: 'move' as const, fight: true }]) {
       const a = arena();
       const u = a.put(0, 'swordsman', 20.5, 18.5);
       u.stance = 'dontAttack';
       const foes = [a.put(1, 'worker', 24.5, 21.5), a.put(1, 'worker', 26.5, 15.5)];
-      a.command({ unitIds: [u.id], ...first, points: [p(25.5, 18.5)], then: [move(19.5, 12.5, { fight: false })] });
+      a.command({ unitIds: [u.id], ...first, points: [p(25.5, 18.5)], then: [move(19.5, 12.5)] });
       a.until(() => u.active?.points[0].y === 12.5);
       expect(foes.every((f) => f.dead)).toBe(true);
-      expect(a.own(u)!.fight).toBe(false);
+      expect(u.current?.fight).toBeUndefined();
       a.until(() => u.current === null);
       expect(gap(u, p(19.5, 12.5))).toBeLessThan(1);
     }
@@ -76,11 +76,11 @@ describe('käskyjono lähellä', () => {
     const a = arena();
     const u = a.put(0, 'swordsman', 20.5, 20.5);
     a.command({ unitIds: [u.id], points: [p(24.5, 20.5)], then: [move(24.5, 15.5, { fight: true })] });
-    expect(u.fight).toBe(false);
+    expect(u.current?.fight).toBeUndefined();
     expect(a.own(u)!.queue).toEqual([{ kind: 'move', at: p(24.5, 15.5), fight: true }]);
     expect(routeOf(a.view(), u)!.stops).toEqual([{ kind: 'move', at: p(24.5, 20.5) }, { kind: 'move', at: p(24.5, 15.5), fight: true }]);
     a.until(() => u.active?.points[0].y === 15.5);
-    expect(u.fight).toBe(true);
+    expect(u.current?.fight).toBe(true);
   });
 
   it('monen pisteen liike on yksi vaihe', () => {

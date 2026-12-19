@@ -7,7 +7,7 @@ import {
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 6; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta, väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients)
+export const PROTOCOL_VERSION = 7; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta, väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients). 7: taistelutilaa ei ole, vaan fight koskee vain liikkumisvaihetta
 export const WS_PATH = '/ws';
 
 export const LIMITS = {

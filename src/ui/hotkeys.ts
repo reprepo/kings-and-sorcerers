@@ -15,9 +15,9 @@ export const UNIT_KEYS = { move: 'm', stop: 's', follow: 'o', returnHome: 'h', s
 export const CARRIER_KEYS = { unload: 't' } as const;
 /** A = hyökkää kohteeseen tai alueelle, G = ammu maapisteeseen (räjähtävät ampujat). Väärennys on Z: G on maahan ampumisen
  *  ja V velhon näkymättömyysloitsun, ja hallitun viestinviejän voi valita yhdessä velhon kanssa. */
-export const COMBAT_KEYS = { attack: 'a', fight: 'f', fightMode: 'd', burrow: 'b', release: 'r', forge: 'z', ground: 'g' } as const;
-/** BAR-tyyli: L kiertää tulitilaa (Shift+L taaksepäin), J kytkee paikan pitämisen. */
-export const STANCE_KEYS = { cycle: 'l', hold: 'j' } as const;
+export const COMBAT_KEYS = { attack: 'a', fight: 'f', burrow: 'b', release: 'r', forge: 'z', ground: 'g' } as const;
+/** BAR-tyyli: L kiertää tulitilaa (Shift+L taaksepäin), D kytkee paikan pitämisen. */
+export const STANCE_KEYS = { cycle: 'l', hold: 'd' } as const;
 export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'i', cloak: 'v', heal: 'y', fireball: 'e' };
 export const WORKER_KEYS = { gatherGold: 'g', gatherWood: 'w', assist: 'i', repair: 'r' } as const;
 export const BUILD_TAB_KEYS = ['z', 'x', 'v'] as const;

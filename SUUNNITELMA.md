@@ -51,7 +51,7 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 
 * Taistelu toimii kuten Warcraftissa.
 * Kun joukko on valittuna, vasemmassa alakulmassa näkyy valikko. Käytöstila on Beyond All Reasonin tapaan yksi nappi, joka kiertää tulitilat **don't attack** → **defend** → **fire at will** (vasen klikkaus tai L eteenpäin, oikea klikkaus tai Shift+L taaksepäin). Napin alalaidan kolmiosainen palkki näyttää tilan (punainen, keltainen, vihreä); sekavalinnassa kaikki osat sykkivät himmeänä meripihkana.
-* **Pidä paikka** (hold position, J) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa: joukko ampuu kantamalla olevia, mutta ei lähde perään. Velho pitää paikkansa oletuksena.
+* **Pidä paikka** (hold position, D) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa: joukko ampuu kantamalla olevia, mutta ei lähde perään. Velho pitää paikkansa oletuksena.
 * **Partio** (P): joukko kulkee edestakaisin nykyisen paikkansa ja klikatun kohdan välillä. Shiftillä lisätään pisteitä, ja reitti kiertää ne kaikki ja palaa lähtöpaikkaan. Partioiva taistelee matkalla tulitilansa mukaan ja palaa sitten reitille, ja työläinen korjaa reitin varrella vaurioituneet omat rakennukset. Toimii maajoukoille, laivoille ja lentäville, ja kaukaisille käsky menee viestinviejän mukana. Seis tai uusi käsky ilman Shiftiä lopettaa partion. Tauko on siksi Pause-näppäimessä.
 * Kaikki komennot löytyvät samasta valikosta painikkeina, joten pelaaminen ei vaadi näppäimistöä. Näppäimet ovat vain vapaaehtoisia pikavalintoja. *(pikavalinnat ovat ehdotus)*
 * Pelaaja valitsee vain määränpään, ja reitti piirtyy kartalle automaattisesti. Se lasketaan pelaajan omasta kartasta, joten väärennetty kartta johtaa myös reitin harhaan.
@@ -60,7 +60,7 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 * **Ammu kohtaan (G)**: räjähtäviä ammuksia ampuvat (katapultti, pommittaja, lentävä vaunu ja taistelulaiva) tulittavat valittua maapistettä, kunnes saavat uuden käskyn. Jousiampujat, velhot, jousitorni ja linna eivät osaa tätä, ja sekavalinnassa muut jättävät käskyn väliin. Valitulle **cannon towerille** voi antaa saman käskyn kantaman sisälle; **Seis (S)** palauttaa sen ampumaan itse lähintä vihollista.
 * Katapultti, pommittaja ja cannon tower kaatavat puita räjähdyksillään (3 osumaa puuta kohti). Kun G-käsky osuu puuruutuun, ampuminen loppuu puun kaaduttua. Katapulttien ja pommittajien aluehyökkäys pelkkään metsään raivaa alueen puut.
 * Valikossa on valinta **Palaa kotiin, kun valmis**: joukko kävelee käskyn jälkeen itse kotiin. Kun se tulee näkökenttään, se muuttuu harmaasta haamusta oikeaksi joukoksi, joka näkyy reaaliajassa.
-* **Fight**-komennolla joukko pysähtyy aina taistelemaan, vaikka sillä olisi käsky mennä jonnekin.
+* **Taistele**-komennolla (F) joukko etenee määränpäähän ja pysähtyy matkalla taistelemaan käytöstilastaan ja paikan pitämisestä riippumatta. Vaikutus kestää vain käskyn ajan, kuten BAR:ssa: perillä joukko palaa omiin asetuksiinsa.
 
 ## 4\. Huijaaminen
 

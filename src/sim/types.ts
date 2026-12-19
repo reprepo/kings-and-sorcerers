@@ -160,7 +160,7 @@ export interface CommandSpec {
   points: Vec[];
   stance?: Stance;    // jos annettu, vaihtaa käytöstilan (tulitilan)
   hold?: boolean;     // jos annettu, kytkee paikan pitämisen: ampuu kantamalla olevia, mutta ei lähde perään
-  fight?: boolean;    // jos annettu, kytkee fightin päälle tai pois
+  fight?: boolean;    // move: Taistele (F), matkalla pysähdytään taistelemaan käytöstilasta riippumatta
   patrol?: boolean;   // move: partioi. Partiovaiheet kiertävät loputtomasti, ja lopuksi palataan lähtöpaikkaan
   ground?: boolean;   // attack: ammu haluttuun maapisteeseen (aluevahinkojoukot)
   returnHome?: boolean; // jos annettu, kytkee "Palaa kotiin, kun valmis" -asetuksen
@@ -203,7 +203,7 @@ export interface OwnView {
   x: number; y: number;   // paikka nyt
   px: number; py: number; // paikka edellisellä askeleella (sulavaa liikettä varten)
   hp: number; maxHp: number;
-  state: UnitState; stance: Stance; hold: boolean; fight: boolean; returnHome: boolean; repeat: boolean;
+  state: UnitState; stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean;
   pendingRepeat?: boolean;         // lähetin matkalla oleva toistoasetuksen muutos
   job: Job | null;                 // työläisen nykyinen työ
   carrying: 'gold' | 'wood' | null;
