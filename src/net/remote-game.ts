@@ -39,6 +39,7 @@ export class RemoteGame implements Game {
   private rules: Local | null = null;
   private sketches = new Map<number, Opened<Chart>>();
   private letters = new Map<number, Opened<LetterView>>();
+  private editing = new Map<number, 'sketch' | 'order'>(); // avatut, joita ei ole vielä väärennetty
   // Nopeat peräkkäiset klikkaukset laskevat uuden arvon edellisen lähetetyn päältä, eivät vanhasta näkymästä.
   private pendingProd = new Map<number, PendingProd>();
   private shown: { from: GameView; view: GameView } | null = null;
@@ -206,7 +207,7 @@ export class RemoteGame implements Game {
   aimTower(buildingId: number, at: Vec | null): void {
     if (!this.over && !this.current.spectating) this.send({ t: 'towerAim', buildingId, at });
   }
-  release(unitId: number): void { if (!this.over && !this.current.spectating) this.send({ t: 'release', unitId }); }
+  release(unitId: number): void { if (!this.over && !this.current.spectating) { this.editing.delete(unitId); this.send({ t: 'release', unitId }); } }
   donate(what: 'gold' | 'wood'): boolean {
     if (this.over || this.current.spectating || !this.current.ally?.linked || this.current.resources[what] < DONATE_AMOUNT) return false;
     this.send({ t: 'donate', what });
@@ -219,20 +220,27 @@ export class RemoteGame implements Game {
   /** Viimeisin vastaus tai null, kunnes sellainen on tullut. Avoinna olevaa päivitetään hiljaa. */
   private open<V>(cache: Map<number, Opened<V>>, unitId: number, what: 'sketch' | 'order', t: 'openSketch' | 'openLetter'): V | null {
     if (this.over || forgeable(this.current, unitId, what) !== 'ok') { cache.delete(unitId); return null; }
+    this.editing.set(unitId, what);
     const now = performance.now();
     let entry = cache.get(unitId);
     if (!entry) cache.set(unitId, (entry = { value: null, at: -Infinity, asked: -Infinity }));
     if (now - entry.asked >= REFRESH_MS) { entry.asked = now; this.send({ t, unitId }); }
     return now - entry.at < FORGET_MS ? entry.value : null;
   }
+  /** Keskeytynyt muokkaus lähtee vielä kerran, vaikka hallinta tai kantama loppui. Palvelin ratkaisee, ehtikö se (FORGE.graceSeconds). */
+  private canFinish(unitId: number, what: 'sketch' | 'order'): ForgeResult {
+    const answer = forgeable(this.current, unitId, what), open = this.editing.get(unitId) === what;
+    if (answer === 'ok' || open) { this.editing.delete(unitId); return 'ok'; }
+    return answer;
+  }
   /** Vastaus on arvio oman näkymän mukaan. Palvelimen vastaus tulee onForged-kutsuna. */
   forgeSketch(unitId: number, edits: MapEdit[]): ForgeResult {
-    const answer = this.over ? 'notPossible' : edits.length > LIMITS.edits ? 'limit' : forgeable(this.current, unitId, 'sketch');
+    const answer = this.over ? 'notPossible' : edits.length > LIMITS.edits ? 'limit' : this.canFinish(unitId, 'sketch');
     if (answer === 'ok') this.send({ t: 'forgeSketch', unitId, edits });
     return answer;
   }
   forgeLetter(unitId: number, letter: Letter): ForgeResult {
-    const answer = this.over ? 'notPossible' : forgeable(this.current, unitId, 'order');
+    const answer = this.over ? 'notPossible' : this.canFinish(unitId, 'order');
     if (answer === 'ok') this.send({ t: 'forgeLetter', unitId, letter });
     return answer;
   }

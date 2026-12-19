@@ -3,9 +3,10 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { idx, MAP_SIZE, T } from '../src/sim/types';
-import type { Chart, LetterView } from '../src/sim/types';
+import type { Chart, GameView, LetterView, UnitKind } from '../src/sim/types';
 import { applyDraft, brushTiles, eraseAction, houseSpot, manaFail, markKinds, paintable, strokeTiles, toEdits, type Action } from '../src/ui/draft';
 import { letterFor, letterOf, sameLetter } from '../src/ui/letter';
+import { contactsOf, Recipients } from '../src/ui/recipients';
 
 const chart = (): Chart => ({
   terrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.GRASS), seenAt: new Int32Array(MAP_SIZE * MAP_SIZE),
@@ -79,7 +80,7 @@ describe('sorcererin mana väärentämisessä', () => {
 });
 
 describe('käsky', () => {
-  const letter: LetterView = { kind: 'attack', at: { x: 4, y: 5 }, unitKinds: ['archer', 'swordsman', 'swordsman'], from: { x: 1, y: 1 } };
+  const letter: LetterView = { kind: 'attack', at: { x: 4, y: 5 }, unitKinds: ['archer', 'swordsman', 'swordsman'], from: { x: 1, y: 1 }, recipients: [] };
   it('kertoo saajat sanoin', () => {
     expect(letterFor(letter.unitKinds)).toBe('Käskyn saa: 2 miekkamiestä ja jousimies.');
     expect(letterFor(['scout'])).toBe('Käskyn saa: tiedustelija.');
@@ -91,5 +92,40 @@ describe('käsky', () => {
     expect(sameLetter(a, { ...a, at: { x: 9, y: 5 } })).toBe(false);
     expect(sameLetter({ ...a, kind: 'stop' }, { ...a, kind: 'stop', at: null })).toBe(true);
     expect(sameLetter(a, { ...a, stance: 'dontAttack' })).toBe(false);
+  });
+});
+
+describe('käskyn saajat', () => {
+  const at = { x: 1, y: 1, px: 1, py: 1 }, foe = (id: number, kind: UnitKind, owner?: number) => ({ id, kind, ...at, ...(owner === undefined ? {} : { owner }) });
+  const see = (enemies: object[], marks: object[] = [], own: object[] = []) => ({ enemies, own, chart: { marks: new Map(marks.map((m) => [(m as { id: number }).id, m])) } }) as unknown as GameView;
+  const letter = { recipients: [{ id: 1, kind: 'swordsman', on: true }, { id: 2, kind: 'swordsman', on: true }, { id: 3, kind: 'archer', on: true }] } as Pick<LetterView, 'recipients'>;
+
+  it('kelpaavat vain kartalla olevat lähetin omistajan joukot, ei komentajia eikä viestinviejiä', () => {
+    const v = see([foe(1, 'swordsman', 2), foe(5, 'archer', 3), foe(6, 'commander', 2), foe(7, 'messenger', 2), foe(8, 'worker', 2)], [foe(1, 'swordsman', 2), foe(9, 'archer', 2), foe(10, 'archer', 3), foe(11, 'scout'), foe(12, 'spy', 2)], [foe(12, 'spy')]);
+    expect(contactsOf(v, { owner: 2 }).map((c) => [c.id, c.live])).toEqual([[1, true], [8, true], [9, false], [11, false]]);
+    expect(contactsOf(v, {}).map((c) => c.id)).toEqual([1, 5, 8, 9, 10, 11]);
+  });
+
+  it('alkuperäiset ovat valmiina, ja klikkaus lisää ja poistaa', () => {
+    const r = new Recipients(letter);
+    r.update(contactsOf(see([foe(1, 'swordsman'), foe(9, 'cavalry')]), {}));
+    expect([r.ids, r.changed, r.hidden]).toEqual([[1, 2, 3], false, [{ kind: 'swordsman', on: 1, all: 1 }, { kind: 'archer', on: 1, all: 1 }]]);
+    r.toggle(1); r.toggle(9);
+    expect([r.ids, r.kinds, r.changed, r.removed(1), r.removed(9)]).toEqual([[2, 3, 9], ['swordsman', 'archer', 'cavalry'], true, true, false]);
+    r.toggle(1); r.toggle(9); r.toggle(555);
+    expect([r.ids.sort(), r.changed]).toEqual([[1, 2, 3], false]);
+  });
+
+  it('kartalta puuttuvan voi poistaa ja palauttaa, ja kartalta kadonnut lisäys jää pois', () => {
+    const r = new Recipients(letter);
+    r.update(contactsOf(see([], [foe(9, 'cavalry')]), {}));
+    r.shift('swordsman', false); r.shift('swordsman', false); r.shift('swordsman', false);
+    expect(r.hidden).toEqual([{ kind: 'swordsman', on: 0, all: 2 }, { kind: 'archer', on: 1, all: 1 }]);
+    r.shift('swordsman', true); r.toggle(9);
+    expect(r.ids).toHaveLength(3);
+    r.update([]);
+    expect(r.ids).toEqual(expect.not.arrayContaining([9]));
+    r.reset();
+    expect([r.ids, r.changed]).toEqual([[1, 2, 3], false]);
   });
 });

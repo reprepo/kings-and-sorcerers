@@ -112,6 +112,22 @@ describe('käskyt ja väärentäminen selaimessa', () => {
     g.push(at(2)); g.step();
     expect(g.openSketch(77)).toBeNull(); // yksikkö ei ole enää hallinnassa
   });
+  it('avattu muokkaus ehtii vielä kerran lähteä, vaikka hallinta tai kantama loppui', () => {
+    const open = (v: GameView) => { const x = game(v); x.g.openSketch(77); x.sent.length = 0; return x; };
+    const edit = { type: 'removeMark', id: 1 } as const, lost = open(thrall({ what: 'sketch' }));
+    lost.g.push(at(2)); lost.g.step();
+    expect([lost.g.forgeSketch(77, [edit]), lost.g.forgeSketch(77, [edit])]).toEqual(['ok', 'notPossible']);
+    expect(lost.sent).toEqual([{ t: 'forgeSketch', unitId: 77, edits: [edit] }]);
+    const letter = { kind: 'move', at: { x: 3, y: 4 }, recipients: [5] } as const, order = game(thrall({ what: 'order' }));
+    order.g.openLetter(77);
+    order.g.push({ ...thrall(null), tick: 2 }); order.g.step();
+    expect([order.g.forgeSketch(77, [edit]), order.g.forgeLetter(77, { ...letter, recipients: [5] }), order.g.forgeLetter(77, { ...letter, recipients: [5] })]).toEqual(['far', 'ok', 'far']);
+    expect(order.sent.at(-1)).toEqual({ t: 'forgeLetter', unitId: 77, letter });
+    const freed = open(thrall({ what: 'sketch' }));
+    freed.g.release(77);
+    freed.g.push(at(2)); freed.g.step();
+    expect(freed.g.forgeSketch(77, [edit])).toBe('notPossible');
+  });
   it('nopeat kiintiöklikkaukset ja tilan vaihdot lasketaan edellisen lähetetyn päältä, kunnes palvelin vahvistaa', () => {
     const br = { ...base.buildings[0], id: 500, kind: 'barracks' as const, queue: [] };
     const v = (tick: number, patch: Partial<typeof br> = {}): GameView => at(tick, { buildings: [{ ...br, ...patch }] });

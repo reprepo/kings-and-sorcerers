@@ -24,6 +24,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   for (const i of [71 * N + 84, 72 * N + 84]) truth.fill(T.MINE, i, i + 2);
   let next = 1;
   const goals = new Map<number, Vec>(), spells = new Map<number, { spell: CommandSpec['spell']; targetId: number }>();
+  const pens = new Map<number, number>(); // milloin hallinta loppui: kesken jäänyt väärennös menee vielä läpi
   const charts = new Map<number, Chart>(), letters = new Map<number, LetterView>();
   const view: GameView = {
     tick: 2000, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 75.5 }, faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute',
@@ -61,13 +62,23 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     charts.set(id, c);
     return c;
   };
+  const sentTo = (recipients: LetterView['recipients']): Pick<LetterView, 'recipients' | 'unitKinds'> => ({ recipients, unitKinds: recipients.filter((r) => r.on).map((r) => r.kind) });
   const enthrall = (u: OwnView, seconds: number): void => {
     u.thrall = { until: view.tick + seconds * TPS, edit: null };
-    if (u.kind === 'messenger') letters.set(u.id, { kind: 'attack', at: { x: 82, y: 66 }, unitKinds: ['swordsman', 'swordsman', 'swordsman', 'archer', 'cavalry'], from: { x: 64, y: 72 } });
+    if (u.kind === 'messenger') letters.set(u.id, { kind: 'attack', at: { x: 82, y: 66 }, from: { x: 64, y: 72 }, ...sentTo([
+      ...view.enemies.filter((e) => e.kind === 'swordsman').map((e) => ({ id: e.id, kind: e.kind, on: true })), // loput eivät ole pelaajan kartalla
+      ...(['swordsman', 'swordsman', 'archer', 'cavalry'] as const).map((kind, i) => ({ id: 8001 + i, kind, on: true })),
+    ]) });
   };
   const casterFor = (u: OwnView): OwnView | null => {
     const all = view.own.filter((o) => !o.thrall && o.kind === 'sorcerer' && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);
     return all.length ? all.reduce((a, b) => ((b.mana ?? 0) > (a.mana ?? 0) ? b : a)) : null;
+  };
+  /** Kenen manalla yksikön voi väärentää. Juuri päättynyt hallinta kelpaa vielä hetken, kuten oikeassa pelissä. */
+  const penOf = (id: number): OwnView | null => {
+    const u = view.own.find((o) => o.id === id), late = view.tick - (pens.get(id) ?? -Infinity) <= FORGE.graceSeconds * TPS;
+    pens.delete(id);
+    return (u && casterFor(u)) ?? (late ? view.own.find((o) => !o.thrall && o.kind === 'sorcerer') ?? null : null);
   };
   const editOf = (u: OwnView): ThrallView['edit'] => {
     if (!casterFor(u)) return null;
@@ -77,6 +88,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   const free = (id: number): void => {
     const u = view.own.find((o) => o.id === id);
     if (!u) return;
+    pens.set(id, view.tick);
     view.own = view.own.filter((o) => o !== u);
     view.enemies.push({ id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.x, py: u.y, hp: u.hp, maxHp: u.maxHp, state: 'idle' });
   };
@@ -89,9 +101,9 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   own('swordsman', 66, 70); own('swordsman', 67.2, 70); own('archer', 68.4, 70); own('mole', 70, 70, { burrowed: true });
   own('decoy', 66, 72.5); own('decoy', 67.2, 72.5); own('swordsman', 64, 64, { live: false, seenAt: 400 }); own('sorcerer', 61, 66, { live: false, mana: 12, seenAt: 800 });
   const seconds = Number(q.get('seconds') ?? 60);
+  foe('scout', 70, 66); foe('messenger', 72, 65); foe('swordsman', 74, 65); foe('commander', 76, 65); foe('minicommander', 78, 65); foe('decoy', 80, 65); foe('flyingWagon', 82, 65.5); foe('cavalry', 67, 65);
   enthrall(own('scout', 73.6, 70, { hp: 60 }), seconds); enthrall(own('messenger', 76.4, 70), seconds); enthrall(own('swordsman', 79, 69), Math.min(seconds, 25));
   if (q.has('many')) for (let i = 0; i < 7; i++) enthrall(own('archer', 70 + i, 67), 40 + i * 3);
-  foe('scout', 70, 66); foe('messenger', 72, 65); foe('swordsman', 74, 65); foe('commander', 76, 65); foe('minicommander', 78, 65); foe('decoy', 80, 65); foe('flyingWagon', 82, 65.5); foe('cavalry', 67, 65);
   view.chart.marks.set(900, { id: 900, kind: 'archer', x: 86, y: 66, tick: 500 });
   log('Tukikohta on valmis.', view.base);
 
@@ -154,11 +166,11 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     canTrain: (_id, kind: ProductKind) => (kind === 'decoy' && q.has('limit') ? 'limit' : kind in BUILDINGS || kind in UPGRADES ? 'ok' : trainInfo(kind as TrainableKind, faction) && 'ok'),
     cancelTrain(id, i): void { view.buildings.find((b) => b.id === id)!.queue.splice(i, 1); },
     cancelBuild(id): void { view.buildings = view.buildings.filter((b) => b.id !== id || b.progress >= 1); },
-    release(id): void { calls.push({ name: 'release', args: [id] }); free(id); },
+    release(id): void { calls.push({ name: 'release', args: [id] }); free(id); pens.delete(id); },
     openSketch(id): Chart | null { const u = view.own.find((o) => o.id === id); return u && editOf(u)?.what === 'sketch' ? sketchFor(id) : null; },
     forgeSketch(id, edits: MapEdit[]): 'ok' | 'far' | 'mana' {
       calls.push({ name: 'forgeSketch', args: [id, edits] });
-      const u = view.own.find((o) => o.id === id), s = u && casterFor(u);
+      const s = penOf(id);
       if (!s) return 'far';
       if ((s.mana ?? 0) < FORGE.sketchMana) return 'mana';
       s.mana = (s.mana ?? 0) - FORGE.sketchMana;
@@ -175,11 +187,15 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     openLetter(id): LetterView | null { const u = view.own.find((o) => o.id === id); return u && editOf(u)?.what === 'order' ? letters.get(id)! : null; },
     forgeLetter(id, l: Letter): 'ok' | 'far' | 'mana' {
       calls.push({ name: 'forgeLetter', args: [id, l] });
-      const u = view.own.find((o) => o.id === id), s = u && casterFor(u);
+      const s = penOf(id);
       if (!s) return 'far';
       if ((s.mana ?? 0) < FORGE.letterMana) return 'mana';
       s.mana = (s.mana ?? 0) - FORGE.letterMana;
-      letters.set(id, { ...letters.get(id)!, ...l });
+      const { recipients: ids, ...order } = l, old = letters.get(id)!, known = [...view.enemies, ...view.chart.marks.values()];
+      letters.set(id, { ...old, ...order, ...(ids ? sentTo([
+        ...old.recipients.map((r) => ({ ...r, on: ids.includes(r.id) })),
+        ...ids.filter((x) => !old.recipients.some((r) => r.id === x)).flatMap((x) => { const k = known.find((e) => e.id === x); return k ? [{ id: x, kind: k.kind, on: true, added: true as const }] : []; }),
+      ]) : {}) });
       return 'ok';
     },
     reveal: () => ({

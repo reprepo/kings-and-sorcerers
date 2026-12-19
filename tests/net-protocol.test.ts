@@ -25,6 +25,7 @@ const GOOD: ClientMessage[] = [
   { t: 'forgeSketch', unitId: 4, edits: [{ type: 'terrain', tile: 136 * 136 - 1, value: T.UNKNOWN }, { type: 'addMark', kind: 'giant', x: 135.9, y: 0 }, { type: 'removeMark', id: 3 },
     { type: 'addBuilding', kind: 'main', x: 4, y: 5 }, { type: 'addBuilding', kind: 'fortress', x: 10, y: 10 }, { type: 'addBuilding', kind: 'castle', x: 15, y: 15 }, { type: 'removeBuilding', id: 8 }] },
   { t: 'forgeLetter', unitId: 4, letter: { kind: 'stop', at: null, stance: 'fireAtWill' } }, { t: 'forgeLetter', unitId: 4, letter: { kind: 'move', at: point } },
+  { t: 'forgeLetter', unitId: 4, letter: { kind: 'move', at: point, recipients: [7, 900, 1_000_001] } },
 ];
 
 describe('selaimen viestit', () => {
@@ -58,6 +59,7 @@ describe('selaimen viestit', () => {
       edit({ type: 'addMark', kind: 'scout', x: MAX_MAP_SIZE, y: 1 }), edit({ type: 'addBuilding', kind: 'scout', x: 1, y: 1 }), edit({ type: 'removeMark' }), edit({ type: 'delete', id: 1 }), edit(null),
       { t: 'forgeSketch', unitId: 1, edits: many(LIMITS.edits + 1, { type: 'removeMark', id: 1 }) },
       { t: 'forgeLetter', unitId: 1, letter: { kind: 'build', at: null } }, { t: 'forgeLetter', unitId: 1, letter: { kind: 'move' } },
+      ...[[], [1, 1], [1.5], [-1], ['1'], 'kaikki', null, many(LIMITS.units + 1, 1).map((_, i) => i)].map((recipients) => ({ t: 'forgeLetter', unitId: 1, letter: { kind: 'stop', at: null, recipients } })),
     ];
     for (const m of bad) expect(parse(m), JSON.stringify(m)?.slice(0, 100)).toBeNull();
     for (const raw of ['', '{', 'undefined', '{"t":"cmd","spec":{"unitIds":[1],"kind":"move","points":[{"x":1e999,"y":1}]}}', 'x'.repeat(LIMITS.message + 1)]) expect(parseClientMessage(raw)).toBeNull();

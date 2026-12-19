@@ -8,7 +8,7 @@ import type { BuildingView, OwnView, ThrallView, UnitKind } from '../src/sim/typ
 import { isDamaged, isDamagedMachine, machineRepairCost, productProblem, repairCost } from '../src/ui/economy';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 import { allSoldiers, buildCommand, idleUnits, isCommandable, pickBox, recipients, summarize } from '../src/ui/logic';
-import { castGuide, castLines, cloakLeft, closeReason, commonLooks, decoyLooks, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
+import { castGuide, castLines, cloakLeft, closeCause, closeReason, commonLooks, decoyLooks, interruptText, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
 import { judgeCast, judgeRepair, reservedMana, type RepairMachineTarget } from '../src/ui/picking';
 import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
 
@@ -170,6 +170,15 @@ describe('hallitut', () => {
     expect(closeReason('scout', was, undefined, 50)).toMatch(/ei ole enää hallinnassasi/);
     expect(closeReason('scout', was, { ...scout, thrall: held(null, 100) }, 50)).toMatch(/Velho ei ole enää tarpeeksi lähellä/);
     expect([secondsLeft(100, 61), secondsLeft(100, 200)]).toEqual([2, 0]);
+  });
+  it('keskeytynyt väärennös kertoo syyn ja sen, menikö se läpi', () => {
+    const was = held({ what: 'order' }, 100);
+    expect([closeCause(was, { ...scout, thrall: was }, 50), closeCause(was, undefined, 99), closeCause(was, undefined, 50), closeCause(was, { ...scout, thrall: held(null, 100) }, 50)]).toEqual([null, 'time', 'gone', 'far']);
+    expect(interruptText('time', 'messenger', 'ok')).toBe('Aika loppui. Väärennös meni läpi sellaisenaan.');
+    expect(interruptText('gone', 'scout', 'ok')).toBe('Velho kuoli. Väärennös meni läpi sellaisenaan.');
+    expect(interruptText('far', 'messenger', 'ok')).toBe('Velho jäi liian kauas. Väärennös meni läpi sellaisenaan. Paina Vapauta, niin viestinviejä vie sen perille.');
+    expect(interruptText('gone', 'scout', 'late')).toBe('Tiedustelija ei ole enää hallinnassasi. Väärennös ei mennyt läpi.');
+    expect(interruptText('time', 'scout', { bad: 'mana ei riitä' })).toBe('Aika loppui. Väärennös ei mennyt läpi: mana ei riitä.');
   });
 });
 

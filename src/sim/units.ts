@@ -136,6 +136,8 @@ export const fellsTrees = (k: UnitKind): boolean => STATS[k].weapon?.fells === t
 export const canKite = (k: UnitKind): boolean => isShip(k) && k !== 'fireShip' && STATS[k].weapon !== null;
 /** Lippulaiva on kelluva komentaja: sama käskyalue kuin minikomentajalla, ja lähetit kulkevat sen kautta. */
 export const isChief = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander' || k === 'flagship';
+/** Voiko viestinviejä tuoda joukolle käskyn. Komentajat ovat aina yhteydessä, ja matkalla oleva viestinviejä ei ota käskyjä vastaan. */
+export const takesLetter = (k: UnitKind): boolean => !isChief(k) && k !== 'messenger';
 /** Aseistettu tukijoukko: tottelee hyökkäyskäskyjä ja käytöstilaa, mutta ei ole sotilas. */
 export const isSupport = (k: UnitKind): boolean => k === 'sorcerer';
 /** Kaikki taistelevat joukot paitsi komentajat ja tukijoukot. */

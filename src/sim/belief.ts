@@ -4,6 +4,7 @@ import { formatLogMsg, type LogMsg } from '../i18n';
 import { clampAreaRadius } from './area';
 import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
+import { claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
 import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, SPELLS, TRAINING, isBuildingUpgrade, isCarrier, isMachine, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
@@ -1025,6 +1026,7 @@ function collectSketches(w: World, b: Belief): void {
     }
     if (fake) u.sketch = emptyChart(w.mapSize);
     else clearChart(u.sketch);
+    u.pen = null; // piirros on luovutettu: kesken jäänyt väärennös ei enää ehdi siihen
     u.safe = false;
     u.sparedBy = null;
     b.away.delete(u.id);
@@ -1434,7 +1436,8 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
   if (gSelf) gSelf.busy = false;
   b.expected = b.expected.filter((e) => e.courierId !== courier.id);
 
-  for (const r of c.reports) {
+  const reports = c.dropped.length > 0 ? [...c.reports, ...claimsOf(w, b, courier, c)] : c.reports;
+  for (const r of reports) {
     let g = b.ghosts.get(r.unitId);
     dropPending(b, r.unitId, (o) => o.seq === seq);
     if (!g) {
@@ -1476,11 +1479,11 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     lostAt ??= g;
   }
 
-  const n = c.reports.length;
-  const where = n > 0 ? c.reports[0] : undefined;
+  const n = reports.length;
+  const where = n > 0 ? reports[0] : undefined;
   if (n > 0 && !query) say(w, b, { k: 'courierDelivered', count: n }, 'good', where);
   for (const state of ['blocked', 'fighting', 'moving', 'idle'] as const) {
-    const those = c.reports.filter((r) => r.before === state);
+    const those = reports.filter((r) => r.before === state);
     if (those.length === 0 || (!query && (state === 'moving' || state === 'idle'))) continue;
     const left = query && state === 'moving' ? Math.round(Math.max(...those.map((r) => (r.trip ? distanceLeft(r) : 0)))) : 0;
     say(w, b, { k: 'courierReport', state, count: those.length, left }, state === 'blocked' || state === 'fighting' ? 'bad' : 'info', those[0]);

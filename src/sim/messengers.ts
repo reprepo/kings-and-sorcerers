@@ -7,7 +7,7 @@ import { aheadOf } from './places';
 import { tripOf } from './routes';
 import { mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
 import { STATS, isShip } from './units';
-import { forgeryOf } from './deceit';
+import { forgeryOf, redated } from './deceit';
 import { shadowOf, stateSeen } from './magic';
 import { asOwned, dist, jobOf, lentKings, stateOf, vec, type Courier, type CourierTarget, type Dispatch, type Errand, type Order, type Player, type Report, type RouteLeg, type Unit, type World } from './world';
 import type { Belief } from './belief';
@@ -47,7 +47,7 @@ export function startCourier(w: World, u: Unit, order: Order, targets: { id: num
   u.navTile = -1;
   stampBuildings(w, u);
   u.courier = {
-    order, forged: null, checked: [], reports: [], lost: [], found: [], home: false, current: 0, sentAt: w.tick,
+    order, forged: null, dropped: [], added: new Set(), checked: [], reports: [], lost: [], found: [], home: false, current: 0, sentAt: w.tick,
     todo: targets.map((t) => ({ id: t.id, kind: t.kind, at: vec(t.at), route: t.route, leads: null })),
   };
   return u;
@@ -273,8 +273,11 @@ function deliverNearby(w: World, u: Unit, c: Courier): void {
   for (let i = c.todo.length - 1; i >= 0; i--) {
     const t = w.byId.get(c.todo[i].id);
     if (!t || t.dead || dist(u, t) > DELIVER_RADIUS) continue;
-    c.reports.push(deliver(w, t, c));
-    c.found.push({ leg: lastLeg(c.todo[i]), x: t.x, y: t.y });
+    if (c.added.has(t.id)) slip(w, t, c);
+    else {
+      c.reports.push(deliver(w, t, c));
+      c.found.push({ leg: lastLeg(c.todo[i]), x: t.x, y: t.y });
+    }
     c.todo.splice(i, 1);
     halt(u);
   }
@@ -297,6 +300,13 @@ function deliver(w: World, t: Unit, c: Courier): Report {
     mana: t.mana, cloakUntil: told.cloakUntil, looks: t.looks,
     tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(),
   };
+}
+
+/** Antaa käskyn väärentäjän lisäämälle joukolle. Omistaja ei lähettänyt sitä, joten siitä ei tule kertomusta. Hallitun varjo ei saa sitä. */
+function slip(w: World, t: Unit, c: Courier): void {
+  if (t.thrall) return;
+  receiveOrder(w, t, redated(c.forged!, t));
+  forgeryOf(w, c)!.delivered = true;
 }
 
 function visibleTarget(w: World, u: Unit, c: Courier): Unit | null {
@@ -325,11 +335,12 @@ function nextLead(u: Unit, c: Courier): Vec | null {
     }
     t.leads ??= expandLeads(t);
     const group = foundWith(c, t);
-    const skip = (p: Vec): boolean => c.checked.some((q) => dist(p, q) < CHECKED_RADIUS) ||
+    const { since = 0 } = t;
+    const skip = (p: Vec): boolean => c.checked.some((q, i) => i >= since && dist(p, q) < CHECKED_RADIUS) ||
       (group.length > 0 && group.every((f) => dist(p, f) > STRAGGLER_RADIUS));
     while (t.leads.length > 0 && skip(t.leads[0])) t.leads.shift();
     if (t.leads.length > 0) return t.leads[0];
-    c.lost.push(t.id);
+    if (!c.added.has(t.id)) c.lost.push(t.id);
     c.todo.splice(c.todo.indexOf(t), 1);
   }
   return null;

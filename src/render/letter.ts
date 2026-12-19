@@ -3,15 +3,29 @@ import { Container, Graphics } from 'pixi.js';
 import type { Vec } from '../sim/types';
 import type { Art } from './art';
 import { U } from './ground';
+import { dashedCircle } from './orders';
 import { Stamps } from './stamps';
 
-export interface LetterSketch { from: Vec; to: Vec | null; kind: 'move' | 'attack' | 'stop'; dragging: boolean }
+export interface LetterSketch { from: Vec; to: Vec | null; kind: 'move' | 'attack' | 'stop'; dragging: boolean; marks: LetterMark[] }
+/** Vihollisjoukko, joka saa käskyn (on), jolta se on otettu pois tai jonka kohdalla hiiri on (hover). */
+export interface LetterMark { id: number; x: number; y: number; px: number; py: number; on: boolean; hover: boolean }
 
 const INK = { move: 0x2d1c0f, attack: 0x96200f, stop: 0x2d1c0f } as const, CREAM = 0xfbf1d2, VIOLET = 0x7a3fc4;
+
+/** Käsin piirretty rengas: säde elää hieman, eri joukoilla eri tavalla. */
+function inkRing(g: Graphics, x: number, y: number, r: number, seed: number): void {
+  const pts: number[] = [];
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2, k = r * (1 + 0.035 * Math.sin(a * 2 + seed) + 0.025 * Math.sin(a * 5 + seed * 2.3));
+    pts.push((x + Math.cos(a) * k) * U, (y + Math.sin(a) * k) * U);
+  }
+  g.poly(pts);
+}
 
 export class LetterLayer {
   readonly view = new Container();
   private arrow = new Graphics();
+  private rings = new Graphics(); // saajat
   private handle = new Graphics();
   private ends: Stamps;
   private key = '';
@@ -20,12 +34,12 @@ export class LetterLayer {
   constructor(art: Art) {
     const marks = new Container();
     this.ends = new Stamps(art, marks);
-    this.view.addChild(this.arrow, this.handle, marks);
+    this.view.addChild(this.rings, this.arrow, this.handle, marks);
   }
 
   show(letter: LetterSketch | null): void { this.letter = letter; }
 
-  frame(tilePx: number, now: number): void {
+  frame(tilePx: number, now: number, alpha = 1): void {
     const l = this.letter, px = U / tilePx, st = this.ends, g = this.handle;
     this.view.visible = !!l;
     if (!l) return;
@@ -34,6 +48,7 @@ export class LetterLayer {
     if (key !== this.key) { this.key = key; this.draw(l, to, size, px); }
 
     st.begin(); g.clear();
+    this.drawRecipients(l.marks, tilePx, now, alpha);
     const big = Math.max(1, 26 / tilePx);
     if (l.kind === 'stop') st.put('badge.stop', l.from.x, l.from.y, 2.6 * big);
     else st.put('badge.scroll', l.from.x, l.from.y, 1.7 * big); // kirje, josta nuoli lähtee
@@ -50,6 +65,24 @@ export class LetterLayer {
       st.put(l.kind === 'attack' ? 'goal.attack' : 'goal.move', to.x, to.y, (r / U) * (l.kind === 'attack' ? 1.15 : 1.35));
     }
     st.end();
+  }
+
+  /** Musterengas joukon jalkojen ympärillä. Saajalla on kirje, poistetulla enää haalea katkoviiva. */
+  private drawRecipients(marks: readonly LetterMark[], tilePx: number, now: number, alpha: number): void {
+    const g = this.rings, px = U / tilePx;
+    g.clear();
+    for (const m of marks) {
+      const x = m.px + (m.x - m.px) * alpha, y = m.py + (m.y - m.py) * alpha, r = Math.max(0.72, 17 / tilePx) * (m.hover ? 1.14 + 0.04 * Math.sin(now / 160) : 1);
+      const color = m.hover ? VIOLET : INK.move;
+      if (m.on) {
+        inkRing(g, x, y, r, m.id); g.stroke({ width: Math.max(6, 6 * px), color: CREAM, alpha: 0.85, join: 'round' });
+        inkRing(g, x, y, r, m.id); g.stroke({ width: Math.max(3, 2.8 * px), color, alpha: 0.95, join: 'round' });
+        this.ends.put('badge.scroll', x + r * 0.95, y + r * 0.6, Math.max(1.35, 27 / tilePx));
+      } else {
+        dashedCircle(g, { x, y }, r, CREAM, Math.max(4.5, 4.5 * px), m.hover ? 0.8 : 0.5, 0, 0.5);
+        dashedCircle(g, { x, y }, r, color, Math.max(2.2, 2.2 * px), m.hover ? 0.95 : 0.55, 0, 0.5);
+      }
+    }
   }
 
   /** Siveltimenveto, joka levenee kohti kärkeä ja kaartuu hieman. */
