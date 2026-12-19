@@ -1,12 +1,14 @@
 // Sovelluksen runko: alkuvalikko, verkkopelin huone ja ottelun vaihto.
 import { setLang, tr, mapKindErrorText, type Lang } from '../i18n';
 import { createAi } from '../ai/index';
+import { LocalSession, type LocalBot } from './local';
+import type { Carry } from './local-controls';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
 import { Renderer } from '../render/renderer';
-import { createGame, createMatch, createTutorial } from '../sim/game';
-import { MAP_SIZES, type Faction, type Game, type PlayerId } from '../sim/types';
+import { createLocalMatch, createTutorial, practice as practiceSetup } from '../sim/game';
+import { MAP_SIZES, type Faction, type PlayerId } from '../sim/types';
 import { autoFullscreen, cancelAutoFullscreen } from './fullscreen';
 import { ensureInkFilters } from './ink';
 import { OnlineMenu } from './lobby';
@@ -114,34 +116,35 @@ export class App {
       const mapSize = MAP_SIZES[cfg.mapSize];
       const climate = { startSeason, startNight, climatePace };
       const botName = botNames(lineup.map((p) => p.bot));
-      const make = practice
-        ? (s: string, f: Faction): Game => createGame(s, f, mapSize, seasons, dayNight, climate)
-        : (s: string, f: Faction): Game => {
-          const m = createMatch({
-            seed: s, mapSize, ...(mapKind === 'classic' ? {} : { mapKind }), forgedStart: false, seasons, dayNight, ...climate,
-            ...(ffa ? { ffa: true } : lineup.length > 2 ? { teamSpawn } : {}),
-            players: lineup.map((p, i) => ({
-              faction: i === 0 ? f : p.faction, team: p.team, control: 'seat' as const,
-              ...(ffa ? { color: i, name: botName[i] ?? (cfg.name || tr('You', 'Sinä')) } : {}),
-            })),
-          });
-          // Ensimmäisen botin siemen on sama kuin ennen, jotta 1 vs. 1 -ottelu pysyy samana.
-          const bots = lineup.flatMap((p, i) => (p.bot && p.bot !== 'practice'
-            ? [{ ai: createAi({ seed: i === 1 ? `${s}/ai` : `${s}/ai${i}`, level: p.bot }), seat: m.seat(i as PlayerId) }]
-            : []));
-          const seat = m.seat(0);
-          return { ...seat, step() { for (const b of bots) b.ai.step(b.seat); m.step(); } };
-        };
-      this.show(new Match(seed || randomSeed(), faction, this.settings.speed, renderer, this.host, {
-        speed: (v) => this.setSpeed(v),
-        audio: this.settings,
-        setAudio: (p) => this.setAudio(p),
-        language: this.settings.language,
-        setLanguage: (l) => this.setLanguage(l),
-        restart: (s) => void this.start(s, cfg),
-        fresh: () => void this.start('', cfg),
-        quit: () => this.quit(),
-      }, this.audio, make), renderer);
+      const code = seed || randomSeed();
+      const { match, dev } = createLocalMatch(practice ? practiceSetup(code, faction, mapSize, seasons, dayNight, climate) : {
+        seed: code, mapSize, ...(mapKind === 'classic' ? {} : { mapKind }), forgedStart: false, seasons, dayNight, ...climate,
+        ...(ffa ? { ffa: true } : lineup.length > 2 ? { teamSpawn } : {}),
+        players: lineup.map((p, i) => ({
+          faction: i === 0 ? faction : p.faction, team: p.team, control: 'seat' as const,
+          ...(ffa ? { color: i, name: botName[i] ?? (cfg.name || tr('You', 'Sinä')) } : {}),
+        })),
+      });
+      // Ensimmäisen botin siemen on sama kuin ennen, jotta 1 vs. 1 -ottelu pysyy samana.
+      const bots: LocalBot[] = lineup.flatMap((p, i) => (p.bot && p.bot !== 'practice'
+        ? [{ ai: createAi({ seed: i === 1 ? `${code}/ai` : `${code}/ai${i}`, level: p.bot }), level: p.bot, seat: i as PlayerId, name: ffa ? botName[i] ?? undefined : undefined }]
+        : []));
+      const session = new LocalSession(match, dev, bots, 0, cfg.name);
+      const open = (carry: Carry | null): void => {
+        this.close();
+        this.show(new Match(code, session.player(session.seat).faction, this.settings.speed, renderer, this.host, {
+          speed: (v) => this.setSpeed(v),
+          audio: this.settings,
+          setAudio: (p) => this.setAudio(p),
+          language: this.settings.language,
+          setLanguage: (l) => this.setLanguage(l),
+          restart: (s) => void this.start(s, cfg),
+          fresh: () => void this.start('', cfg),
+          quit: () => this.quit(),
+          reopen: open,
+        }, this.audio, () => session.game(), null, session, carry), renderer);
+      };
+      open(null);
       this.menu.busy(false);
     } catch (e) {
       console.error(e);

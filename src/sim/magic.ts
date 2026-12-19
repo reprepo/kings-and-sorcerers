@@ -14,7 +14,7 @@ import { launch } from './shots';
 import { FIREBALL_WEAPON, canHealPassively, flies, isArmed, isChief } from './units';
 import { capturable } from './transport';
 import { noticeable } from './weapons';
-import { asOwned, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
+import { asOwned, devRule, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
 
 const CAST_GAP = TPS;      // loitsujen väli
 const UNMASK = 3;          // näin läheltä valejoukon tunnistaa
@@ -205,6 +205,7 @@ export function stepMagic(w: World): void {
     if (u.kind === 'sorcerer') {
       const near = w.buildings.some((b) => b.owner === u.master && b.kind === 'manaFountain' && b.done && b.hp > 0 && rectDist(u, b) <= MANA.fountainRadius);
       u.mana = Math.min(MANA.max, u.mana + (MANA.perSecond + (near ? MANA.fountain : 0)) / TPS);
+      if (devRule(w, 'mana', u.master)) u.mana = MANA.max;
     }
     if (u.looks) u.unmasked = w.units.some((o) => hostile(u.team, o) && !o.dead && !o.safe && !o.dived && dist(o, u) <= UNMASK); // sukelluksissa oleva ei paljastu tästäkään
     if (!u.thrall) continue;

@@ -212,6 +212,8 @@ export class Hud {
   private logEntries: LogEntry[] = [];
   private logTitle = h('h2');
   private logPanel: HTMLElement;
+  private devBox: HTMLElement | null = null;
+  private devToggle: (() => void) | null = null;
   private toastUntil = 0;
   private centerNoticeUntil = 0;
 
@@ -473,6 +475,29 @@ export class Hud {
     this.logTitle.replaceWith(tabs.el);
     this.logPanel.append(chat.el);
     return tabs;
+  }
+  /** Yksinpelin chat samaan laatikkoon. Nopeus ja tauko jäävät, toisin kuin verkko-ottelussa. */
+  goLocal(chat: ChatBox): LogTabs {
+    const tabs = new LogTabs(this.list, chat);
+    this.onlineTabs = tabs;
+    this.logTitle.replaceWith(tabs.el);
+    this.logPanel.append(chat.el);
+    chat.el.classList.add('yksin');
+    return tabs;
+  }
+  /** Devmoden merkki ja paneelin nappi yläpalkissa. */
+  setDev(on: boolean, open: boolean, toggle: () => void): void {
+    if (!on) { this.devBox?.remove(); this.devBox = null; this.fitTopBar(); return; }
+    if (!this.devBox) {
+      const btn = button('dev panel', () => this.devToggle?.(), { cls: 'dev-nappi' });
+      this.devBox = h('span', { class: 'dev-ylapalkki' }, h('b', { class: 'dev-merkki' }, 'DEV'), btn);
+      this.top.append(this.devBox);
+    }
+    this.devToggle = toggle;
+    const btn = this.devBox.querySelector('button')!;
+    setAttr(btn, 'aria-pressed', String(open));
+    setAttr(btn, 'title', `${tr('Shortcut', 'Pikanäppäin')} F6.`);
+    this.fitTopBar();
   }
   /** Tauko verkko-ottelussa: jäljellä olevat pyynnöt näkyvät napissa. */
   setPauseButton(label: string, enabled: boolean): void {

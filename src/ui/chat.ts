@@ -35,12 +35,18 @@ export class ChatBox {
   update(chat: readonly ChatLine[], you: number): ChatLine[] {
     if (!chat.length) { this.list.replaceChildren(); return []; }
     const fresh = chat.filter((c) => c.id > this.last);
-    for (const c of fresh) this.list.append(h('li', { class: c.seat === you ? 'oma' : '' }, h('b', {}, c.name), ` ${c.text}`));
+    // Nimetön rivi on pelin oma viesti (yksinpelin komennot).
+    for (const c of fresh) this.list.append(c.name ? h('li', { class: c.seat === you ? 'oma' : '' }, h('b', {}, c.name), ` ${c.text}`) : h('li', { class: 'peli' }, c.text));
     while (this.list.childElementCount > 100) this.list.firstElementChild!.remove();
     if (fresh.length) { this.last = fresh.at(-1)!.id; this.toEnd(); }
     return fresh.filter((c) => c.seat !== you);
   }
-  toEnd(): void { this.list.scrollTop = this.list.scrollHeight; }
+  clear(): void { this.list.replaceChildren(); }
+  /** Loppuun, mutta laatikkoa pidempi viesti alusta asti. */
+  toEnd(): void {
+    const last = this.list.lastElementChild as HTMLElement | null;
+    this.list.scrollTop = last && last.offsetHeight > this.list.clientHeight ? last.offsetTop - this.list.offsetTop : this.list.scrollHeight;
+  }
   focus(): void { this.input.focus(); }
 }
 
@@ -77,6 +83,7 @@ export class LogTabs {
     this.badge.hidden = this.unread === 0;
     if (chat) this.chat.toEnd();
   }
+  get isOpen(): boolean { return this.open; }
   write(): void { this.show(true); this.chat.focus(); }
   /** Uusia viestejä. Palauttaa, pitääkö niistä kertoa muualla, koska välilehti on kiinni. */
   arrived(n: number): boolean {

@@ -6,7 +6,7 @@ import { centreOf, inRect, tilesOf } from './places';
 import { T, TPS, inMap, mapSizeOf, type BuildingKind, type MapKind, type Faction, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
 import { isTrainable, layerOf } from './units';
 import { checkYard } from './yard';
-import { maxHpOf, refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
+import { devRule, maxHpOf, refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
 
 const START_HP = 0.1;       // työmaan kestopisteet alussa, osuus täysistä
 const HELPER_RATE = 0.6;
@@ -86,6 +86,7 @@ export function finishBuilding(w: World, b: Building): void {
 export function stepConstruction(w: World, crews: Map<number, { workers: number; kings: number }>): void {
   for (const b of w.buildings) {
     b.builders = 0;
+    if (!b.done && b.hp > 0 && devRule(w, 'fastBuild', b.owner)) { finishBuilding(w, b); continue; }
     const crew = crews.get(b.id);
     if (!crew) continue;
     b.builders = crew.workers + crew.kings;
@@ -104,7 +105,7 @@ export function cancelBuild(w: World, owner: PlayerId, buildingId: number): bool
   const at = w.buildings.findIndex((b) => b.id === buildingId && b.owner === owner && !b.done && b.hp > 0);
   if (at < 0) return false;
   const [b] = w.buildings.splice(at, 1);
-  const p = w.players[owner], cost = BUILDINGS[b.kind].cost, left = Math.max(0, Math.min(1, 1 - b.progress));
+  const p = w.players[owner], cost = BUILDINGS[b.kind].cost, left = devRule(w, 'free', owner) ? 0 : Math.max(0, Math.min(1, 1 - b.progress));
   p.gold += Math.round(cost.gold * left);
   p.wood += Math.round(cost.wood * left);
   for (const q of b.queue) refund(w, b.owner, q);
@@ -129,16 +130,18 @@ function repairInfo(kind: BuildingKind): { cost: Cost; seconds: number } {
   return { cost: { gold: cost.gold * REPAIR.cost, wood: cost.wood * REPAIR.cost }, seconds: seconds * REPAIR.time };
 }
 /** Onko varaa jatkaa. Korjaus maksetaan sitä mukaa kuin se etenee. */
-export function canRepair(p: Cost, kind: BuildingKind): boolean {
+export function canRepair(p: Cost, kind: BuildingKind, free = false): boolean {
   const { cost } = repairInfo(kind);
-  return (p.gold >= 1 || cost.gold === 0) && (p.wood >= 1 || cost.wood === 0);
+  return free || (p.gold >= 1 || cost.gold === 0) && (p.wood >= 1 || cost.wood === 0);
 }
 
 function repair(w: World, b: Building, rate: number): void {
   const p = w.players[b.owner], { cost, seconds } = repairInfo(b.kind), part = Math.min(1 - b.hp / b.maxHp, rate / (seconds * TPS));
-  if (b.hp <= 0 || !canRepair(p, b.kind)) return;
+  const free = devRule(w, 'free', b.owner);
+  if (b.hp <= 0 || !canRepair(p, b.kind, free)) return;
   b.hp = Math.min(b.maxHp, b.hp + b.maxHp * part);
   if (b.maxHp - b.hp < 1e-6) b.hp = b.maxHp;
+  if (free) return;
   for (const k of ['gold', 'wood'] as const) {
     b.owed[k] += cost[k] * part;
     const pay = Math.min(p[k], Math.floor(b.owed[k] + 1e-9));
@@ -152,9 +155,9 @@ export const isMachineDamaged = (w: World, u: Unit): boolean =>
   !u.dead && isMachine(u.kind) && !u.thrall && !u.burrowed && u.aboard === 0 && u.hp > 0 && u.hp < maxHpOf(w, u);
 
 /** Onko korjaajalla varaa jatkaa koneen korjausta. */
-export function canRepairMachine(p: Cost, kind: UnitKind, faction: Faction): boolean {
+export function canRepairMachine(p: Cost, kind: UnitKind, faction: Faction, free = false): boolean {
   const { cost } = machineRepairValue(kind, faction);
-  return (p.gold >= 1 || cost.gold === 0) && (p.wood >= 1 || cost.wood === 0);
+  return free || (p.gold >= 1 || cost.gold === 0) && (p.wood >= 1 || cost.wood === 0);
 }
 
 /** Vie koneiden korjauksia eteenpäin sen mukaan, ketkä tällä askeleella korjasivat. */
@@ -169,7 +172,7 @@ export function stepMachineRepair(w: World, crews: UnitCrews): void {
     const active: { payerId: PlayerId; weight: number }[] = [];
     for (const [payerId, c] of byPayer) {
       if (c.workers <= 0 && c.kings <= 0) continue;
-      if (!canRepairMachine(w.players[payerId], target.kind, ownerFaction)) continue;
+      if (!canRepairMachine(w.players[payerId], target.kind, ownerFaction, devRule(w, 'free', payerId))) continue;
       totalWorkers += c.workers;
       totalKings += c.kings;
       const wPayer = c.workers + c.kings * KING_RATE;
@@ -183,6 +186,7 @@ export function stepMachineRepair(w: World, crews: UnitCrews): void {
       if (part <= 0) continue;
       target.hp = Math.min(maxHp, target.hp + maxHp * part);
       if (maxHp - target.hp < 1e-6) target.hp = maxHp;
+      if (devRule(w, 'free', payerId)) continue;
       const p = w.players[payerId];
       let owed = target.repairOwed.get(payerId);
       if (!owed) {
@@ -239,7 +243,12 @@ const queued = (w: World, owner: PlayerId, kind: ProductKind, exclude?: Product)
 
 interface Offer { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[] }
 
+const NOTHING: Cost = { gold: 0, wood: 0 };
 function offerOf(w: World, b: Building, kind: ProductKind, exclude?: Product): Offer | 'notPossible' | 'limit' {
+  const offer = listedOffer(w, b, kind, exclude);
+  return typeof offer !== 'string' && devRule(w, 'free', b.owner) ? { ...offer, cost: NOTHING, food: 0 } : offer;
+}
+function listedOffer(w: World, b: Building, kind: ProductKind, exclude?: Product): Offer | 'notPossible' | 'limit' {
   if (!BUILDINGS[b.kind].makes.includes(kind)) return 'notPossible';
   const others = exclude ? b.queue.filter((q) => q !== exclude) : b.queue;
   if (others.some((q) => isBuildingUpgrade(q.kind))) return 'limit';
@@ -514,7 +523,7 @@ export function stepTraining(w: World, foodUsed?: (owner: PlayerId) => number | 
       if (paid === 'wait' && q.fromQuota) unblockQuota(w, b, q, used, out);
       if (paid !== 'paid') continue;
     }
-    if (--q.left > 0) continue;
+    if (--q.left > 0 && !devRule(w, 'fastTrain', b.owner)) continue;
     b.queue.shift();
     if (isBuildingUpgrade(q.kind)) becomeUpgrade(w, b, q.kind);
     else if (isUpgrade(q.kind)) {

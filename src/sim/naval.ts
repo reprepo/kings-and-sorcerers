@@ -15,12 +15,16 @@
 //     laskee reitin uudestaan kohdan 1 mukaan. Jos kiertotietä ei vieläkään ole, laiva jatkaa ja rikkoo jään (Unit.icePlow).
 // Joukko hukkuu siis vain, kun väistäminen on mahdotonta tai kun se astuu ruutuun samalla askeleella, jolla laiva tulee siihen.
 import { FIRE_SHIP, FLAGSHIP, SHIP_ICE_SPEED, SUB_SHORE, isShip } from './data';
+import { rescued } from './climate';
 import { changeTerrain } from './movement';
 import { isSea } from './regions';
 import { T, idx, inMap, type Team, type Vec } from './types';
 import { STATS, layerOf, offGround } from './units';
 import { blast, noticeable } from './weapons';
 import { dist, tileOf, vec, type Unit, type World } from './world';
+
+/** Unohtaa askelkohtaiset välimuistit, kun maailmaa on muutettu askelten välissä (dev.ts). */
+export function forgetNavalCaches(): void { auraWorld = iceWorld = null; }
 
 // ---- Lippulaiva ----
 
@@ -166,7 +170,7 @@ export function breakIce(w: World): void {
     const o = units[i];
     if (!sinks(o)) continue;
     const t = tileOf(o, N);
-    if (!broken.includes(t)) continue;
+    if (!broken.includes(t) || rescued(w, o)) continue;
     o.hp = 0;
     o.dead = true;
     c.drownedIds.add(o.id);

@@ -39,6 +39,8 @@ import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText 
 import type { LobbyState } from '../net/client';
 import type { EliminatedNotice } from '../net/protocol';
 import { ChatBox, type LogTabs } from './chat';
+import type { LocalSession } from './local';
+import { LocalControls, type Carry } from './local-controls';
 import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText, setHelpMap } from './names';
 import { formatTime } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
@@ -122,9 +124,12 @@ export interface MatchActions {
   restart(seed: string): void;
   fresh(): void;
   quit(): void;
+  /** Yksinpelin paikka tai tila vaihtui (devmode): sama istunto avataan uuteen näkymään. */
+  reopen?(carry: Carry): void;
 }
 /** Verkko-ottelun osat, joita paikallisessa ottelussa ei ole. */
 interface Online { link: NetLink; state: NetState; sign: NetSign; menu: NetMenu; chat: ChatBox; tabs: LogTabs; rematch: RematchBox | null }
+const STEP_BUDGET_MS = 40; // devmoden suurilla nopeuksilla askeliin käytettävä aika ruutua kohti
 const OPEN_MS = 4000; // näin kauan odotetaan, että palvelin lähettää hallitun kartan tai käskyn
 
 export class Match {
@@ -161,6 +166,7 @@ export class Match {
   private last = performance.now();
   private raf = 0;
   private paused = false;
+  private muted = false;
   private menuOpen = false;
   private ended = false;
   private hasResigned = false;
@@ -179,6 +185,7 @@ export class Match {
   private net: Online | null = null;
   private opening: { unitId: number; until: number } | null = null; // muokkaustila odottaa palvelimen vastausta
   private input: Input;
+  private local: LocalControls | null = null;   // yksinpelin chat ja devmode
   private marks: TeamMarks;                     // pingit ja piirrokset omalle puolelle
   private worldAudio: WorldAudioTracker;
   private ready = false;
@@ -192,15 +199,17 @@ export class Match {
   private tutorialPanTarget: Vec | null = null;
 
   constructor(seed: string, faction: Faction, private speed: number, private renderer: Renderer, private host: HTMLElement, private act: MatchActions,
-    private audio: AudioEngine, make: (seed: string, faction: Faction) => Game = createGame, link: NetLink | null = null) {
+    private audio: AudioEngine, make: (seed: string, faction: Faction) => Game = createGame, link: NetLink | null = null,
+    session: LocalSession | null = null, carry: Carry | null = null) {
     this.faction = faction;
+    this.muted = act.audio.muted;
     this.game = link?.game ?? make(seed, faction);
     this.view = this.game.view();
     setHelpMap(this.view.mapKind); // ohjetekstit puhuvat laivoista vain Saaristossa
     this.worldAudio = new WorldAudioTracker(this.audio);
     this.hud = new Hud({
       faction,
-      speed: (v) => act.speed(v), pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
+      speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p),
       cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(),
       spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w) => this.donate(w),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
@@ -232,7 +241,7 @@ export class Match {
     this.thralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
     if (link) this.net = this.goOnline(link);
     else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, this.view.mapKind ?? 'classic', {
-      resume: () => this.openMenu(false), speed: (v) => act.speed(v), setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
+      resume: () => this.openMenu(false), speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
     });
     this.marks = new TeamMarks({
       toScreen: (p) => this.renderer.tileToScreen(p),
@@ -250,6 +259,7 @@ export class Match {
     this.hudBox.addEventListener('click', (e) => {
       if (e.detail > 0 && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
     });
+    if (session) { this.local = this.goLocal(session); this.hudBox.after(...this.local.parts); this.view = this.look(); }
     this.setSpeed(speed);
     renderer.reset(this.mapSize);
     renderer.showReveal(null);
@@ -270,10 +280,16 @@ export class Match {
     } else {
       this.hud.showGoals(true);
     }
+    if (carry?.camera) renderer.setCamera(carry.camera.x, carry.camera.y, carry.camera.zoom);
     this.selectCommander(); // alussa on vain kuningas
     this.ready = true;
     this.refresh();
     if (link) this.setNet(link.lobby.state);
+    if (carry) {
+      if (carry.paused) this.togglePause();
+      if (carry.uiHidden) this.hud.setUiHidden(true);
+      if (carry.chat) this.local?.showChat();
+    }
     this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -282,6 +298,7 @@ export class Match {
     this.editor?.destroy();
     if (this.net) this.net.link.game.onForged = this.net.link.game.onMark = null;
     this.marks.destroy();
+    this.local?.destroy();
     this.audio.setPaused(false);
     this.hud.destroy();
     this.minimap.destroy();
@@ -299,19 +316,26 @@ export class Match {
     const slowActive = spotIntensity > 0.05 && !!this.tutorialState?.slowMoHint && !this.editor;
     if (this.net) this.netFrame(this.net, now);
     else if (!this.paused && !this.menuOpen && !this.ended) {
-      const effSpeed = slowActive ? this.speed * (1 - 0.78 * spotIntensity) : this.speed;
+      const devSpeed = this.local?.speed ?? null;
+      const effSpeed = devSpeed ?? (slowActive ? this.speed * (1 - 0.78 * spotIntensity) : this.speed);
       const a = advance(this.acc, dt, effSpeed);
       this.acc = a.acc;
       if (a.steps) {
         // Jos askelia on monta, välivaiheiden lyönnit ja jään murtumiset kootaan mukaan, jottei piirto tai ääni hukkaa niitä.
         const hits: GameView['hits'] = [];
         const iceBreaks: NonNullable<GameView['iceBreaks']> = [];
+        const from = performance.now();
+        let done = 0;
         for (let i = 0; i < a.steps && !this.view.result; i++) {
+          // Devmoden suuri nopeus ei saa pysäyttää ruutua: loput askeleet jäävät väliin.
+          if (devSpeed !== null && i > 0 && performance.now() - from > STEP_BUDGET_MS) break;
           this.game.step();
-          this.view = this.game.view();
+          done++;
+          this.view = this.look();
           hits.push(...this.view.hits);
           if (this.view.iceBreaks?.length) iceBreaks.push(...this.view.iceBreaks);
         }
+        this.local?.noteSteps(performance.now() - from, done);
         if (a.steps > 1) this.view = { ...this.view, hits, ...(iceBreaks.length ? { iceBreaks } : {}) };
         this.worldAudio.update(this.view, this.renderer.camera());
         this.refresh();
@@ -350,6 +374,7 @@ export class Match {
     this.updatePreview();
     this.updateCursor(); // asettaa myös loitsun tähtäyksen ja muokkaustilan piirroksen
     this.renderer.frame(this.view, this.ended ? 1 : this.acc, this.overlay);
+    this.local?.frame(now, dt);
     this.marks.frame(!this.net || this.net.state.online);
     this.hud.setErasable(this.marks.store.strokes.length > 0);
     this.minimap.update(
@@ -503,6 +528,7 @@ export class Match {
     this.groupsBar.update(this.groups, own, buildings, this.selected, this.building, this.frozen);
     this.thralls.update(this.frozen ? [] : own, this.view.tick);
     if (this.editor) this.hud.setGuide(this.editor.guide, `${this.net ? '' : tr('The game keeps running. ', 'Peli jatkuu koko ajan. ')}${tr('You can pan and zoom the map as usual.', 'Karttaa voi vierittää ja suurentaa kuten aina.')}`);
+    else if (this.local?.hasTool) this.local.guide();
     else if (this.opening) this.hud.setGuide(tr('Opening editor…', 'Avataan muokattavaksi…'), '');
     else if (this.placing === 'wall') {
       this.hud.setGuide(
@@ -529,7 +555,8 @@ export class Match {
         : this.aimMode && this.aimGuide(this.aimMode, units));
     }
     this.hud.update(this.view);
-    this.host.classList.toggle('tahtays', this.aimMode !== null || this.area !== null || this.placing !== null || this.picking !== null || this.editor !== null);
+    this.local?.refresh();
+    this.host.classList.toggle('tahtays', this.local?.hasTool === true || this.aimMode !== null || this.area !== null || this.placing !== null || this.picking !== null || this.editor !== null);
   }
 
   private finish(text: EndText): void {
@@ -552,6 +579,7 @@ export class Match {
     const end = new EndScreen({
       ...text,
       tick: this.view.tick, seed: this.game.seed, faction: this.view.faction,
+      note: this.local?.s.used ? tr('Devmode was used in this match.', 'Tässä ottelussa käytettiin devmodea.') : undefined,
       reveal: this.net && !this.net.link.game.canReveal ? null : () => {
         const r = this.game.reveal();
         this.revealView = r;
@@ -691,10 +719,42 @@ export class Match {
     this.keepOpening(now);
   }
   openChat(): void {
-    if (!this.net) return;
+    const tabs = this.net?.tabs ?? this.local;
+    if (!tabs) return;
     if (this.hud.isUiHidden()) this.hud.setUiHidden(false);
-    this.net.tabs.write();
+    tabs.write();
   }
+
+  // ---- Yksinpelin chat ja devmode ----
+  private goLocal(session: LocalSession): LocalControls {
+    const m = this;
+    return new LocalControls(session, {
+      renderer: this.renderer, hud: this.hud,
+      get speed() { return m.speed; }, get paused() { return m.paused; }, get ended() { return m.ended; }, get muted() { return m.muted; },
+      view: () => this.view,
+      selection: () => [...this.selected, ...(this.building !== null ? [this.building] : [])],
+      hover: () => (this.input.hover ? this.renderer.screenToTile(this.input.x, this.input.y) : null),
+      reload: () => { if (this.ready) { this.reload(); this.checkEnd(); } },
+      togglePause: () => this.togglePause(),
+      step: () => { this.game.step(); this.reload(); this.checkEnd(); },
+      setSpeed: (v) => this.act.speed(v), setMuted: (on) => { this.act.setAudio({ muted: on }); },
+      setLanguage: (l) => this.act.setLanguage(l), centerOn: (p) => this.renderer.centerOn(p), clearAim: () => this.cancelAim(),
+      leave: (how) => { if (how === 'restart') this.act.restart(this.game.seed); else if (how === 'new') this.act.fresh(); else this.act.quit(); },
+      reopen: (c) => this.act.reopen?.(c),
+    });
+  }
+  /** Näkymä pelaajan tiedoista, devmodessa halutessa koko totuus. */
+  private look(): GameView { const v = this.game.view(); return this.local?.look(v) ?? v; }
+  /** Devmodessa ottelu voi ratketa myös tauolla. */
+  private checkEnd(): void {
+    if (this.ended || !this.view.result) return;
+    if (this.paused) this.togglePause();
+    this.finish(localEnd(this.view.result));
+  }
+  get hasDevTool(): boolean { return this.local?.hasTool === true; }
+  devClick(sx: number, sy: number): void { this.local?.click(sx, sy); }
+  cancelDevTool(): void { this.local?.cancelTool(); }
+  devKey(key: string, repeat: boolean): boolean { return !this.menuOpen && this.local?.s.on === true && ((repeat && key !== 'F8') || this.local.key(key)); }
 
   // ---- Pingit ja piirtäminen liittolaiselle (§) ----
   /** Pudonnut, luovuttanut tai katsoja ei lähetä merkkejä, eikä niitä tehdä yhteyden ollessa poikki. */
@@ -739,6 +799,7 @@ export class Match {
 
   setSpeed(v: number): void { this.speed = v; this.hud.setSpeed(v); this.pauseMenu?.setSpeed(v); }
   setAudio(s: AudioSettings): void {
+    this.muted = s.muted;
     this.hud.setAudio(s);
     this.pauseMenu?.setAudio(s);
     this.net?.menu.setAudio(s);
@@ -758,6 +819,7 @@ export class Match {
     this.groupsBar.retranslate();
     this.pauseMenu?.retranslate(lang);
     this.tutorialPanel?.retranslate();
+    this.local?.retranslate();
     if (this.net) {
       this.net.menu.retranslate(lang);
       this.net.sign.retranslate();
@@ -775,6 +837,7 @@ export class Match {
     if (this.net) { this.hud.say(tr('Online match speed is set in the room.', 'Verkkopelin nopeus on sovittu huoneessa.')); return; }
     const i = SPEEDS.findIndex((s) => s.value === this.speed);
     const next = SPEEDS[i + dir];
+    this.local?.normalSpeed();
     if (next) this.act.speed(next.value);
   }
   togglePause(): void {
@@ -798,6 +861,7 @@ export class Match {
   /** Esc: ensin tähtäys ja kerätty jono, sitten valikko. */
   escape(): void {
     if (this.menuOpen) this.openMenu(false);
+    else if (this.local?.cancelTool()) return;
     else if (this.editor) { if (!this.editor.cancelStroke()) this.editor.cancel(); }
     else if (this.aimMode || this.area || this.placing || this.picking || this.collected.length || this.opening) this.cancelAim();
     else this.openMenu(true);
@@ -1684,7 +1748,7 @@ export class Match {
   }
   /** Näkymä päivittyy heti, myös tauon aikana. Saman askeleen lyöntejä ei toisteta. */
   private reload(): void {
-    this.view = { ...this.game.view(), hits: [] };
+    this.view = { ...this.look(), hits: [] };
     this.refresh();
   }
 

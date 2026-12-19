@@ -12,7 +12,7 @@ import { centreOf, centreOfTile, nearestDrop, rectDist, tileRect } from './place
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
 import { canAttackGround, fellsTrees, flies, isArmed, isShip } from './units';
 import { canCarry } from './transport';
-import { dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
+import { devRule, dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile } from './workers';
 
 /** Hallittu joukko ei tottele omistajaansa, mutta tämä luulee sen saaneen käskyn. Siksi käsky menee varjolle.
@@ -360,7 +360,7 @@ export function patrolRepair(w: World, u: Unit): boolean {
   const p = w.players[u.owner];
   let best: (typeof w.buildings)[number] | undefined, bestD = PATROL_REPAIR_REACH;
   for (const b of w.buildings) {
-    if (b.owner !== u.owner || !isDamaged(b) || !canRepair(p, b.kind) || (u.rejected.get(-b.id) ?? 0) > w.tick) continue;
+    if (b.owner !== u.owner || !isDamaged(b) || !canRepair(p, b.kind, devRule(w, 'free', u.owner)) || (u.rejected.get(-b.id) ?? 0) > w.tick) continue;
     const d = rectDist(u, b);
     if (d <= bestD) { best = b; bestD = d; }
   }

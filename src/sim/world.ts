@@ -5,7 +5,7 @@ import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
-  type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool, sideColors,
+  type DevRules, type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool, sideColors,
 } from './types';
 import { computeRegions, type Regions } from './regions';
 import type { IslandSpec } from './archipelago';
@@ -372,7 +372,12 @@ export interface World {
   fallen: Unit[];          // tällä askeleella kuolleet
   forgeries: Forgery[];    // väärennökset, jotka kerrotaan vasta lopuksi
   climate: ClimateState;   // vuodenajat, päivä–yö, jää, lumijäljet ja muta
+  dev: DevRules | null;    // yksinpelin devmoden säännöt, null = tavallinen ottelu (dev.ts)
 }
+
+/** Onko devmoden sääntö voimassa tällä pelaajalla. Tavallisessa ottelussa aina epätosi, samoin verkkopelin asiakkaan vajaassa maailmassa (net/local.ts). */
+export const devRule = (w: World, rule: 'contact' | 'free' | 'fastBuild' | 'fastTrain' | 'god' | 'mana', who: PlayerId): boolean =>
+  w.dev?.who === who && w.dev[rule];
 
 const ID_BLOCK = 1_000_000;
 
@@ -414,7 +419,7 @@ export function createWorld(
     whirlpools: whirlpools.map((wh) => ({ ...wh })),
     buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
     units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], forgeries: [],
-    climate: createClimate(N, climate, dayNight),
+    climate: createClimate(N, climate, dayNight), dev: null,
   };
 }
 
@@ -436,16 +441,17 @@ export function aliveTeams(w: World): Team[] {
 }
 /** Pelaako pelaaja yhä: oma tai liittolaisen kuningas elää, eikä hän ole lähtenyt tai pudonnut. Oman kuninkaan kuolema ei yksin lopeta peliä. */
 export const isPlaying = (w: World, p: Player): boolean =>
-  p.heir === null && !p.eliminated && w.players.some((o) => o.team === p.team && !o.king.dead);
+  p.heir === null && !p.eliminated && (w.dev?.endless === true || w.players.some((o) => o.team === p.team && !o.king.dead));
 /** Liittolaisten elävät kuninkaat, jotka välittävät pelaajan käskyjä oman kuninkaan kuoltua. Tyhjä, kun oma elää. */
 export const lentKings = (w: World, id: PlayerId): Unit[] => {
   const p = w.players[id];
   return p.king.dead && isPlaying(w, p) ? alliesOf(w, id).filter((a) => !a.king.dead).map((a) => a.king) : [];
 };
 /** Onko koko ottelu ratkennut (enintään yksi puoli elossa). */
-export const matchOver = (w: World): boolean => aliveTeams(w).length <= 1;
+export const matchOver = (w: World): boolean => !w.dev?.endless && aliveTeams(w).length <= 1;
 /** Ottelun tulos puolen kannalta. Puoli häviää, kun sen kaikki kuninkaat ovat kaatuneet. Jos viimeiset kaatuvat samalla askeleella, kumpikin voittaa. */
 export function resultFor(w: World, team: Team): GameView['result'] {
+  if (w.dev?.endless) return null;
   const alive = aliveTeams(w);
   if (alive.length === 0) return 'won';
   if (alive.length === 1) return alive[0] === team ? 'won' : 'lost';

@@ -73,6 +73,7 @@ export interface IsleInfo {
 }
 
 const surveys = new WeakMap<Mind, { version: number; tick: number; list: IsleInfo[] }>();
+export const forgetNaval = (m: Mind): void => { surveys.delete(m); };
 /** Saarten tiedot. Lasketaan uudestaan, kun saaret ovat muuttuneet, muuten enintään 4 sekunnin välein. */
 export function survey(m: Mind): IsleInfo[] {
   const is = m.isles;

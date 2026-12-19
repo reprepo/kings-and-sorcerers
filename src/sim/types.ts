@@ -335,7 +335,8 @@ export interface MineView {
   live: boolean;
   seenAt: number;
 }
-export interface Resources { gold: number; wood: number; foodUsed: number; foodCap: number }
+/** free = devmode: mikään ei maksa eikä ruokaraja estä. */
+export interface Resources { gold: number; wood: number; foodUsed: number; foodCap: number; free?: true }
 
 /** Lähetetty käsky, jonka perillemenosta ei vielä tiedetä. seq = pelaajan oma juokseva numero. */
 export interface PendingView { seq: number; kind: CommandSpec['kind']; from: Vec; points: Vec[]; unitIds: number[] }
@@ -532,6 +533,63 @@ export interface Game {
   forgeLetter(unitId: number, letter: Letter): ForgeResult;
   /** Heittää virheen, jos ottelu on kesken. */
   reveal(): RevealView;
+}
+
+// ---- Devmode (vain yksinpeli, toteutus tiedostossa dev.ts) ----
+/** Säännöt, jotka koskevat pelaajaa who. endless ja scriptOff koskevat koko ottelua. */
+export interface DevRules {
+  who: PlayerId;
+  contact: boolean;    // kaikki omat joukot ovat yhteydessä: käskyt perille heti, kuten Futuristic techillä
+  free: boolean;       // rakentaminen, koulutus ja korjaus eivät maksa, eikä ruokaraja estä
+  fastBuild: boolean;  // aloitettu työmaa valmistuu heti
+  fastTrain: boolean;  // jonon kärki valmistuu joka askeleella
+  god: boolean;        // omat joukot ja rakennukset eivät ota vahinkoa eivätkä huku
+  mana: boolean;       // velhojen mana on aina täynnä
+  endless: boolean;    // ottelu jatkuu, vaikka kuninkaita kaatuu
+  scriptOff: boolean;  // harjoitusvihollinen ei tee mitään
+}
+export interface DevPlayer { id: PlayerId; name: string; faction: Faction; team: Team; color: number; seat: boolean; playing: boolean }
+/** Joukko tai rakennus sellaisena kuin se oikeasti on. */
+export interface DevThing {
+  id: number; type: 'unit' | 'building'; kind: UnitKind | BuildingKind; owner: PlayerId;
+  x: number; y: number; hp: number; maxHp: number; state: UnitState | null; known: string; // known = omistajan nimi
+}
+/** Missä pelaajan oma kartta eroaa totuudesta. forged = väärennös, muuten vanhentunut tieto. */
+export interface DevLies {
+  tiles: { x: number; y: number; believed: number; real: number; forged: boolean }[];
+  marks: { x: number; y: number; kind: UnitKind; forged: boolean; now: Vec | null }[];   // now = missä joukko oikeasti on, null = ei missään
+  houses: { x: number; y: number; size: number; kind: BuildingKind; forged: boolean }[]; // rakennuksia, joita ei ole
+}
+export interface DevClimate { season?: Season; night?: boolean; weather?: Weather }
+/** Ottelun tallennettu tila. Sisältö on vain dev.ts:n ja snapshot.ts:n asia. */
+export interface DevSave { readonly tick: number; restore(): void }
+export interface DevHandle {
+  readonly rules: DevRules | null;
+  setRules(rules: DevRules | null): void;
+  players(): DevPlayer[];
+  /** Pelaajan näkymä, johon on lisätty koko totuus: maasto, joukot ja rakennukset. */
+  truth(view: GameView, me: PlayerId): GameView;
+  lies(me: PlayerId): DevLies;
+  /** Lähin joukko tai rakennus pisteessä, kenen tahansa. */
+  pick(at: Vec): DevThing | null;
+  thing(id: number): DevThing | null;
+  count(): { units: number; buildings: number };
+  /** Palauttaa, montako joukkoa mahtui. */
+  spawnUnits(owner: PlayerId, kind: UnitKind, count: number, at: Vec): number;
+  spawnBuilding(owner: PlayerId, kind: BuildingKind, at: Vec): PlaceResult;
+  /** Poisto ilman kuolemaa. Kuningasta ei voi poistaa. Nämä palauttavat, moneenko toiminto vaikutti. */
+  remove(ids: readonly number[]): number;
+  kill(ids: readonly number[]): number;
+  heal(ids: readonly number[]): number;
+  teleport(ids: readonly number[], at: Vec): number;
+  give(ids: readonly number[], to: PlayerId): number;
+  addResources(owner: PlayerId, gold: number, wood: number): void;
+  /** null palauttaa ottelun oman kellon. */
+  setClimate(change: DevClimate | null): void;
+  /** Kaataa vastapuolen (won) tai oman puolen kuninkaat. Ottelu ratkeaa seuraavalla askeleella. */
+  finish(me: PlayerId, won: boolean): void;
+  /** extra = oliot simulaation ulkopuolelta, joiden sisältö tallennetaan mukana (tekoälyjen muisti). */
+  save(extra: readonly object[]): DevSave;
 }
 
 // ---- Tutoriaali ----
