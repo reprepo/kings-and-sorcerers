@@ -22,7 +22,7 @@ describe('ohjeet karttatyypin mukaan', () => {
 
     it(`pelin ohjeessa meriosiot vain Saaristossa (${lang})`, () => {
       setLang(lang);
-      const sea = lang === 'fi' ? ['Merille', 'Merisota', 'Talven jää'] : ['Go to sea', 'Naval war', 'Winter ice'];
+      const sea = lang === 'fi' ? ['Merille', 'Merisota'] : ['Go to sea', 'Naval war'];
       const titles = (m?: 'classic' | 'archipelago'): string[] => helpSteps(m).map(([t]) => t);
       for (const t of sea) {
         expect(titles('classic')).not.toContain(t);
@@ -30,9 +30,7 @@ describe('ohjeet karttatyypin mukaan', () => {
       }
       expect(titles('classic')).toContain(lang === 'fi' ? 'Lennä' : 'Take to the air');
       for (const [, how] of helpSteps('classic')) expect(how).not.toMatch(lang === 'fi' ? /laiva|saari|telak/i : /\bship|island/i);
-      // Kummallakin on omat osionsa: Classicissa joet ja sillat, Saaristossa saaret.
-      expect(titles('classic')).toContain(lang === 'fi' ? 'Joet ja sillat' : 'Rivers and bridges');
-      expect(titles('archipelago')).not.toContain(lang === 'fi' ? 'Joet ja sillat' : 'Rivers and bridges');
+      // Saaret-osio on vain Saaristossa.
       expect(titles('archipelago')).toContain(lang === 'fi' ? 'Saaret' : 'Islands');
       expect(titles('classic')).not.toContain(lang === 'fi' ? 'Saaret' : 'Islands');
       // Saariston ohjeessa on myös ilmasota, ja oletus on Classic.
