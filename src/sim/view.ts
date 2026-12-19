@@ -90,6 +90,11 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.aim) bv.aim = { x: o.aim.x, y: o.aim.y };
     buildings[i] = bv;
   }
+  const razed = new Set<number>();
+  for (let i = 0; i < w.units.length; i++) {
+    const u = w.units[i], a = u.active;
+    if (a?.own && a.onsite && u.master === b.me && (b.ghosts.get(a.targetId)?.live || b.buildings.some((o) => o.id === a.targetId))) razed.add(a.targetId);
+  }
   const lights = new Array<{ x: number; y: number; px: number; py: number; r: number }>(b.lights.length);
   for (let i = 0; i < b.lights.length; i++) {
     const l = b.lights[i];
@@ -104,7 +109,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     commandAreas: b.areas.map((a) => ({ ...a })),
     chart: b.chart, chartVersion: b.chartVersion,
     lights, liveTerrain: b.liveTerrain, liveTerrainVersion: b.liveTerrainVersion,
-    own, ally,
+    own, ally, ...(razed.size > 0 ? { razed: [...razed] } : {}),
     allyUnits: b.allyUnits.map((a) => ({ ...a })),
     allyBuildings: b.allyBuildings.map((a) => ({ ...a })),
     spectating,

@@ -1,9 +1,9 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
-import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier, isShip } from '../sim/data';
+import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier, isMain, isShip } from '../sim/data';
 import { STATS, TOWERS } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
-import type { BuildingKind, BuildingView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
+import type { AllyBuildingView, AllyView, BuildingKind, BuildingView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
@@ -136,7 +136,7 @@ export function nearestLeader(own: readonly OwnView[], to: Vec): OwnView | null 
 export type StepIntent =
   | { type: 'move' | 'fight'; at: Vec; line?: Vec[]; areaRadius?: number }
   | { type: 'patrol'; at: Vec }                                           // partioi: edestakaisin, Shiftillä useamman pisteen kierros
-  | { type: 'attack'; at: Vec; targetId?: number; ground?: boolean; line?: Vec[]; areaRadius?: number }
+  | { type: 'attack'; at: Vec; targetId?: number; own?: 'own' | 'ally'; ground?: boolean; line?: Vec[]; areaRadius?: number } // own = targetId on oma tai liittolaisen
   | { type: 'gather'; at: Vec; what: Resource; areaRadius?: number }
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist' | 'repair'; buildingId?: number; targetId?: number; at: Vec; areaRadius?: number }
@@ -180,6 +180,18 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (type === 'looks') return u.kind === 'decoy' && u.live; // ulkoasun vaihto vaatii yhteyden
     return true;
   });
+}
+
+/** Voiko oman tai liittolaisen joukon tuhota A-käskyllä: ei kuningasta, kuningasta kuljettavaa eikä piilossa olevaa (maan alla, sukelluksissa, kyydissä). */
+export function razeableUnit(u: OwnView | AllyView, own: readonly Pick<OwnView, 'id' | 'kind'>[]): boolean {
+  if (u.kind === 'commander' || u.burrowed || u.submerged) return false;
+  if ('king' in u && u.king) return false;
+  return !('live' in u) || (!u.lost && !u.aboard && !(u.cargo ?? []).some((id) => own.find((o) => o.id === id)?.kind === 'commander'));
+}
+/** Voiko oman tai liittolaisen rakennuksen tuhota: ei omistajansa viimeistä valmista päärakennusta. all = saman puolen omat tai liittolaisten rakennukset. */
+export function razeableBuilding(b: BuildingView | AllyBuildingView, all: readonly (BuildingView | AllyBuildingView)[]): boolean {
+  const color = (o: BuildingView | AllyBuildingView): number | undefined => ('color' in o ? o.color : undefined); // erottaa liittolaiset toisistaan
+  return b.progress < 1 || !isMain(b.kind) || all.some((o) => o.id !== b.id && o.progress >= 1 && isMain(o.kind) && color(o) === color(b));
 }
 
 /** Rakentaa heti vaikuttavan käskyn valituille, tai null, jos käsky ei koske ketään. Muut käskyt: queue.ts. */

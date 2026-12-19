@@ -19,9 +19,10 @@ import {
   type AllyBuildingView, type AllyView, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyBuildingView, type EnemyView, type GameView, type HitView, type IceBreakView, type Job, type LogEntry, type MapKind, type MineMark, type MineView, type PlaceResult,
   type PlayerId, type QueueStep, type Resources, type ShotView, type RouteView, type SnowMark, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
+import { protectedFromOwn } from './raze';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { hitView, shotView } from './shots';
-import { STATS, TRAIL_TICKS, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
+import { STATS, TRAIL_TICKS, canHealPassively, flies, isArmed, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { canStart, mineAt, mineByTile } from './workers';
 import { alliesOf, asOwned, dist, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
@@ -109,6 +110,7 @@ export interface Belief {
   away: Set<number>;      // scoutit, jotka ovat käyneet poissa viime luovutuksen jälkeen
   toldBlocked: Set<string>; // vaiheet, joiden katkeamisesta on jo kerrottu
   alarmAt: number; fieldAlarmAt: number; chiefAlarmAt: number; siegeAlarmAt: number; wallAlarmAt: number;
+  betrayedAt: Map<PlayerId, number>; // milloin kukin liittolainen viimeksi hyökkäsi omien kimppuun
   readonly mapKind: MapKind; // karttatyyppi tiedetään aina (telakka vain Saaristossa)
 }
 
@@ -120,7 +122,7 @@ export function createBelief(me: PlayerId, chart: Chart, mapKind: MapKind = 'cla
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
     enemies: [], enemyBuildings: [], trails: [], snowMarks: [], iceBreaks: [], areas: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
-    alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9,
+    alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9, betrayedAt: new Map(),
   };
 }
 
@@ -345,12 +347,12 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   if (wanted.length > 0) {
     if (steps.length === 0) return;
     // Ne, jotka eivät osaa yhtäkään vaihetta (tai seuraisivat vain itseään), jäävät pois.
-    group = group.filter((g) => steps.some((one) => willDo(g.kind, g.thrall, one) && (one.kind !== 'follow' || g.id !== one.targetId)));
+    group = group.filter((g) => steps.some((one) => willDo(g.kind, g.thrall, one) && (one.kind !== 'follow' || g.id !== one.targetId) && (!one.own || razes(g, one))));
     if (group.length === 0) return;
   }
   const rest = given.kind === 'none' || given.kind === 'stop';
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
-    ...given, ...steps[0], fight: steps[0].fight, patrol: steps[0].patrol, ground: steps[0].ground, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
+    ...given, ...steps[0], fight: steps[0].fight, patrol: steps[0].patrol, ground: steps[0].ground, own: steps[0].own, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
   };
   const order = makeOrder(w, b.me, spec, group, planningMap(b));
   const far: Ghost[] = [];
@@ -530,6 +532,12 @@ function dressUp(w: World, b: Belief, group: Ghost[], looks: UnitKind): void {
 
 /** Vaihe siistittynä, tai null, jos siinä ei ole järkeä sen mukaan, mitä pelaaja tietää. */
 function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before: QueueStep[]): QueueStep | null {
+  if (one.own) {
+    const t = one.kind === 'attack' ? ownTarget(w, b, one.targetId) : null;
+    if (!t || !group.some((g) => razes(g, one))) return null;
+    if (t.kept) { say(w, b, { k: 'cantRaze' }, 'bad'); return null; }
+    return { kind: 'attack', points: [t.at], strength: one.strength, targetId: one.targetId, own: true };
+  }
   if (one.kind === 'move' || one.kind === 'attack') {
     const points = validPoints(one.points, w.mapSize);
     if (one.patrol && one.kind === 'move') return points.length > 0 ? { ...one, points: [points[points.length - 1]!], fight: undefined, line: undefined, areaRadius: undefined } : null;
@@ -603,6 +611,20 @@ function followTarget(b: Belief, targetId?: number): Vec | null {
   if (g && (g.kind !== 'messenger' || g.thrall || !g.busy)) return vec(g);
   const a = b.allyUnits.find((u) => u.id === targetId);
   return a ? vec(a) : null;
+}
+
+/** Osallistuuko yksikkö oman kohteen tuhoamiseen: aseistettu ja muu kuin kohde itse. */
+const razes = (g: Ghost, one: QueueStep): boolean => isArmed(g.kind) && g.id !== one.targetId;
+
+/** Tuhottavan oman puolen kohteen paikka pelaajan tiedon mukaan, tai null, jos kohdetta ei tunneta. kept = sitä ei saa tuhota. */
+function ownTarget(w: World, b: Belief, targetId?: number): { at: Vec; kept: boolean } | null {
+  if (!targetId) return null;
+  const house = w.buildings.find((o) => o.id === targetId && o.hp > 0 && (mine(b, o) || b.allyBuildings.some((a) => a.id === o.id)));
+  if (house) return { at: centreOf(house), kept: protectedFromOwn(w, house) };
+  const g = b.ghosts.get(targetId), at = g ? (g.lost || g.aboard ? undefined : g) : b.allyUnits.find((u) => u.id === targetId);
+  if (!at) return null;
+  const t = w.byId.get(targetId);
+  return { at: vec(at), kept: t !== undefined && protectedFromOwn(w, t) };
 }
 
 /** Oman kuljetuksen tunnettu paikka, tai null, jos kohde ei ole oma kuljetus. */
@@ -1226,6 +1248,12 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
     if (!mine(b, n)) {
       // Vihollisen rakennuksista kuullaan vain, kun paikka näkyy.
       if (n.kind === 'destroyed' && w.players[n.owner].team !== me.team && n.what && !isWall(n.what) && isLit(b, n.at)) say(w, b, { k: 'enemyBuildingDestroyed', what: n.what }, 'good', n.at);
+      continue;
+    }
+    if (n.kind === 'betrayed') { // yhdestä iskusta kaatunut ei ole enää tiedossa, joten silloin riittää, että paikka näkyy
+      if (n.unitId !== 0 && !b.ghosts.get(n.unitId)?.live && !isLit(b, n.at)) continue;
+      if (w.tick - (b.betrayedAt.get(n.by!) ?? -1e9) > ALARM_GAP) say(w, b, { k: 'allyAttacks', name: w.players[n.by!].name, ...(n.what ? { what: n.what } : { unit: n.unit! }) }, 'bad', n.at);
+      b.betrayedAt.set(n.by!, w.tick);
       continue;
     }
     if (n.unitId !== 0 && !b.ghosts.get(n.unitId)?.live) continue;

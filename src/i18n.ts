@@ -499,6 +499,8 @@ export type LogMsg =
   | { k: 'buildingDone'; what: BuildingKind }
   | { k: 'buildingDestroyed'; what: BuildingKind }
   | { k: 'buildingAttacked'; what: BuildingKind }
+  | { k: 'allyAttacks'; name: string; what?: BuildingKind; unit?: UnitKind } // liittolainen tuhoaa lukijan rakennusta tai joukkoa
+  | { k: 'cantRaze' }
   | { k: 'mineDepleted'; big: boolean }
   | { k: 'lackResource'; res: 'gold' | 'wood'; what: BuildingKind; gold: number; wood: number }
   | { k: 'buildingRequires'; what: BuildingKind; need: BuildingKind }
@@ -663,6 +665,14 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi
         ? `Vihollinen hyökkää rakennuksen kimppuun: ${buildingInline(m.what, 'fi')}.`
         : `Enemy attacking building: ${buildingInline(m.what, 'en')}.`;
+    case 'allyAttacks': {
+      const target = m.what ? buildingInline(m.what, lang) : unitName(m.unit!, false, lang);
+      return fi
+        ? `Liittolaisesi ${m.name} hyökkää kimppuusi: ${target}.`
+        : `Your ally ${m.name} is attacking your ${target}.`;
+    }
+    case 'cantRaze':
+      return fi ? 'Kuningasta tai viimeistä päärakennusta ei voi tuhota itse.' : 'You cannot destroy a king or the last main building of your own side.';
     case 'mineDepleted':
       return fi
         ? (m.big ? 'Iso kultakaivos on ehtynyt.' : 'Kultakaivos on ehtynyt.')

@@ -35,6 +35,7 @@ export interface Overlay {
   hover: Vec | null;                             // hiiren kohta ruutuina
   aim: null | 'move' | 'attack' | 'fight' | 'patrol'; // tähdättävä käsky
   aimSplash?: number;                            // räjähdyssäde ruutuina, kun tähdätään katapultilla maahan
+  raze?: { at: Vec; r: number } | null;          // oma tai liittolaisen kohde hiiren alla, kun tähdätään hyökkäystä
   areaAim?: AreaDragOverlay['action'] | null;    // aluetila päällä ennen hiirivetoa
   areaDrag?: AreaDragOverlay | null;             // BAR-tyylisen ympyräalueen veto käynnissä
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta

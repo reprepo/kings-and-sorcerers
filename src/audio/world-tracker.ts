@@ -29,7 +29,7 @@ const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenge
 /** Hyökkäysvaroituksen jäähdytys simulaatioaskelina (11 s @ 20 TPS). */
 export const UNDER_ATTACK_COOLDOWN_TICKS = 11 * TPS;
 const CLIMATE_LOG_KINDS: ReadonlySet<string> = new Set(['dawnBroke', 'nightFell', 'iceThawWarning']);
-const ATTACK_LOG_KINDS: ReadonlySet<string> = new Set(['kingAttacked', 'buildingAttacked']);
+const ATTACK_LOG_KINDS: ReadonlySet<string> = new Set(['kingAttacked', 'buildingAttacked', 'allyAttacks']);
 
 const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
 /** Laivan tykit, jotka osuvat heti (ei lentävää ammusta): ääni sen mukaan, kuka ampui. */
@@ -100,6 +100,7 @@ export class WorldAudioTracker {
   private prevBuildings = new Map<number, PrevBuilding>();
   private prevEnemyBuildings = new Map<number, PrevBuilding>();
   private prevShots = new Set<number>(); // jo kuullut ammukset
+  private prevRazed: readonly number[] = []; // omat kohteet, joita omat joukot tuhosivat käskystä
   private prevUpgrades = { weapons: 0, armor: 0 };
   private prevIsNight: boolean | null = null;
   private prevThawWarning = false;
@@ -119,6 +120,7 @@ export class WorldAudioTracker {
     this.prevBuildings.clear();
     this.prevEnemyBuildings.clear();
     this.prevShots.clear();
+    this.prevRazed = [];
     this.prevUpgrades = { weapons: 0, armor: 0 };
     this.prevIsNight = null;
     this.prevThawWarning = false;
@@ -321,10 +323,11 @@ export class WorldAudioTracker {
     if (view.tick - this.lastUnderAttackTick < UNDER_ATTACK_COOLDOWN_TICKS) return false;
 
     let attacked = false;
+    const razed = new Set([...this.prevRazed, ...(view.razed ?? [])]); // itse käsketty tuhoaminen ei ole hyökkäys
 
     // 1. Oma elävä yksikkö (ei hallittu vihollinen) menetti elinvoimaa.
     for (const u of view.own) {
-      if (!u.live || u.thrall) continue;
+      if (!u.live || u.thrall || razed.has(u.id)) continue;
       const prev = this.prevOwn.get(u.id);
       if (prev && prev.live && u.hp < prev.hp) {
         attacked = true;
@@ -335,7 +338,7 @@ export class WorldAudioTracker {
     // 2. Oma valmis rakennus menetti elinvoimaa.
     if (!attacked) {
       for (const b of view.buildings) {
-        if (b.progress < 1) continue;
+        if (b.progress < 1 || razed.has(b.id)) continue;
         const prev = this.prevBuildings.get(b.id);
         if (prev && b.hp < prev.hp) {
           attacked = true;
@@ -349,7 +352,7 @@ export class WorldAudioTracker {
       const ownIds = new Set(view.own.map((u) => u.id));
       for (const prev of this.prevOwn.values()) {
         if (!prev.live || prev.thrall || (prev.kind === 'messenger' && prev.busy)) continue;
-        if (ownIds.has(prev.id)) continue;
+        if (ownIds.has(prev.id) || razed.has(prev.id)) continue;
         const drowned = view.iceBreaks?.some((br) => Math.hypot(br.x - prev.x, br.y - prev.y) <= 1.2) ?? false;
         if (drowned) continue;
         const hitNear = view.hits.some((h) => h.kind !== 'heal' && Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
@@ -362,7 +365,7 @@ export class WorldAudioTracker {
 
     // 4. Loki-ilmoitus kuninkaan tai rakennuksen kimppuun hyökkäämisestä.
     if (!attacked) {
-      attacked = freshLog.some((e) => e.msg?.k === 'kingAttacked' || e.msg?.k === 'buildingAttacked');
+      attacked = freshLog.some((e) => e.msg && ATTACK_LOG_KINDS.has(e.msg.k));
     }
 
     if (!attacked) return false;
@@ -446,6 +449,7 @@ export class WorldAudioTracker {
 
   private snapshot(view: GameView): void {
     this.prevTick = view.tick;
+    this.prevRazed = view.razed ?? [];
     this.prevOwn.clear();
     for (const u of view.own) {
       this.prevOwn.set(u.id, {

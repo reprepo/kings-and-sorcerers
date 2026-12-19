@@ -67,6 +67,7 @@ function keys(): readonly HelpRow[] {
   return getLang() === 'fi'
     ? [
       ['M, A, G, F, O, P', 'liiku, hyökkää (kohteeseen tai alueelle), ammu kohtaan, taistele, seuraa, partioi (Shift lisää partiopisteitä)'],
+      ['A + oma kohde', 'tuhoa oma tai liittolaisen joukko tai rakennus (ei kuningasta eikä viimeistä päärakennusta)'],
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
       ['L, Shift + L, J, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka, taistelutila'],
       ['Klikkaus käytöstilanappiin', 'vasen: seuraava tila, oikea: edellinen'],
@@ -98,6 +99,7 @@ function keys(): readonly HelpRow[] {
     ]
     : [
       ['M, A, G, F, O, P', 'move, attack (target or area), attack ground, fight, follow, patrol (Shift adds patrol points)'],
+      ['A + own target', "destroy your own or an ally's unit or building (not a king or the last main building)"],
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
       ['L, Shift + L, J, D', "next/previous stance (Don't attack → Attack when attacked → Fire at will), hold position, fight mode"],
       ['Click the stance button', 'left: next stance, right: previous'],

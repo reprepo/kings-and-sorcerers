@@ -3,6 +3,7 @@
 import { isNightSpy } from './climate';
 import { CATAPULT_TREE_HITS } from './data';
 import { changeTerrain } from './movement';
+import { razer } from './raze';
 import { centreOf, inRect, nearestPoint, rectDist } from './places';
 import { fly, launch, launches, leadPoint } from './shots';
 import { T, idx, type Team, type Vec } from './types';
@@ -36,15 +37,25 @@ export let hurtSeq = 0;
 
 function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): void {
   t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
-  t.attacker = attacker;
-  t.attackedAt = w.tick;
-  hurtSeq++;
-  blame(w, attacker, t.team);
+  const own = razer(w, attacker, t);
+  if (own) { // käskystä tuhottava oma ei puolustaudu, pakene eikä hälytä muita avuksi
+    if (own.master !== t.master) w.news.push({ kind: 'betrayed', owner: t.master, by: own.master, what: null, unit: t.kind, at: vec(t), unitId: t.id });
+  } else {
+    t.attacker = attacker;
+    t.attackedAt = w.tick;
+    hurtSeq++;
+    blame(w, attacker, t.team);
+  }
   if (t.hp <= 0) { t.hp = 0; t.dead = true; }
 }
 
 function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, attacker: number): void {
   b.hp -= damage * weapon.building * armorFactor(BUILDING_ARMOR);
+  const own = razer(w, attacker, b);
+  if (own) {
+    if (own.master !== b.owner) w.news.push({ kind: 'betrayed', owner: b.owner, by: own.master, what: b.kind, at: centreOf(b), unitId: 0 });
+    return;
+  }
   b.attacker = attacker;
   b.attackedAt = w.tick;
   hurtSeq++;
