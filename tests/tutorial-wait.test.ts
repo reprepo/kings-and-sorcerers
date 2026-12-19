@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTutorial } from '../src/sim/game';
+import { seaStep } from '../src/sim/tutorial-sea';
+import { DRILL_POST } from '../src/sim/tutorial-sea-map';
 import type { OwnView, RouteView } from '../src/sim/types';
 import { ordersUnfinished, WAIT_MAX } from '../src/ui/tutorial-wait';
 
@@ -35,6 +37,23 @@ describe('Tutoriaali odottaa käskyjen valmistumista', () => {
     const steps = (n: number): Partial<RouteView['stops'][number]>[] => Array.from({ length: n }, () => ({}));
     expect(waits({ state: 'moving' }, steps(WAIT_MAX))).toBe(true);
     expect(waits({ state: 'moving' }, steps(WAIT_MAX + 1))).toBe(false);
+  });
+  it('yhteyden ulkopuolella, kyydissä tai laivan saattajana olevaa ei odoteta', () => {
+    expect(waits({ state: 'moving', live: false }, [{}])).toBe(false);
+    expect(waits({ state: 'moving', live: false, awaiting: true }, [{}])).toBe(false);
+    expect(waits({ aboard: 9 }, [{ kind: 'board' }])).toBe(false);
+    expect(waits({ kind: 'fighterShip', followId: 9, state: 'moving' }, [{ kind: 'follow' }])).toBe(false);
+    expect(waits({ kind: 'transportShip', state: 'moving' }, [{ kind: 'unload' }])).toBe(true);
+  });
+  it('viestinviejän toiselle saarelle soutama käsky ei jätä lavavaloa odottamaan', () => {
+    const g = createTutorial('noble', 'sea', seaStep('sea_orders'));
+    const far = g.view().own.filter((u) => !u.live && u.y < 45 && u.kind !== 'scout'); // sotilaat harjoitussaarella
+    expect(far.length).toBeGreaterThanOrEqual(4);
+    g.command({ unitIds: far.map((u) => u.id), kind: 'move', points: [{ ...DRILL_POST }] });
+    for (let n = 0; n < 2000 && g.view().own.some((u) => u.awaiting); n++) g.step();
+    const own = g.view().own.filter((u) => far.some((f) => f.id === u.id));
+    expect(own.some((u) => !u.live && u.state === 'moving')).toBe(true); // viimeisin tieto jää tähän
+    expect(ordersUnfinished({ own, routes: g.view().routes })).toBe(false);
   });
   it('oikeassa tutoriaalissa odotus päättyy, kun kuningas pääsee perille', () => {
     const g = createTutorial('brute'), king = g.view().own.find((u) => u.kind === 'commander')!;

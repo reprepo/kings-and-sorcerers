@@ -25,7 +25,11 @@ const BRIDGE_GUARDS: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'sword
 const STRENGTH: Record<Faction, number> = { brute: 0.55, noble: 0.68 };
 const PATROL: UnitKind[] = ['swordsman', 'swordsman', 'archer'];
 
-export interface Scenario { world: World; scripts: Script[]; envoys: Envoy[] }
+export interface Scenario {
+  world: World; scripts: Script[]; envoys: Envoy[];
+  /** Kutsutaan joka askeleella juuri ennen kuin uponneen kuljetuksen matkustajat kuolevat ja kaatuneet poistetaan: tutoriaali suojaa tässä kuninkaat. */
+  guard?: (w: World) => void;
+}
 
 /** Harjoitusottelu: yksi pelaaja scriptiä vastaan, ja palaavan scoutin piirros on väärennetty. */
 export const practice = (

@@ -204,7 +204,7 @@ Tavoitteet ovat samat kuin vaiheessa 6: ottelu ratkeaa 12–35 minuutissa vähin
 | Verkkopeli | `src/net/protocol.ts`, `codec.ts`, `client.ts`, `src/server/hub.ts` | Huoneen `mapKind`, kokoraja, uudet käskyt ja `PROTOCOL_VERSION` 3 |
 | Käyttöliittymä | `menus.ts`, `lobby.ts`, `online.ts`, `settings.ts`, `panel.ts`, `hotkeys.ts`, `minimap.ts`, `i18n.ts` | Karttavalinta, lastaus ja purku, uudet paneelit, tekstit suomeksi ja englanniksi |
 | Piirto ja äänet | `src/render/`, `src/audio/` | Meri, rannat, railot, laivat, ilmajoukot ja uudet rakennukset kummallekin factionille |
-| Tutoriaali | `src/sim/tutorial.ts` | Flying wagonin vaihe siirtyy Air complexiin. Saaristolle ei tule omaa tutoriaalia tässä versiossa. *(ehdotus)* |
+| Tutoriaali | `src/sim/tutorial.ts` | Flying wagonin vaihe siirtyy Air complexiin. Saariston oma tutoriaali: `SAARISTOTUTORIAALI.md`. |
 
 ### Testit
 
@@ -307,4 +307,4 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 * Helppo vastaan helppo venyy Saaristossa usein yli 45 minuutin.
 * Lastatun vihollisen kuljetuksen kaappaus näyttää kursorissa mahdolliselta, vaikka peli estää sen.
 * Pudonneen FFA-pelaajan loppuruudussa katsojapalkki jää päällimmäiseksi.
-* Saaristolla ei ole omaa tutoriaalia, ja alkuvalikon taustapeli on aina Classic.
+* Saariston oma tutoriaali on kuvattu tiedostossa `SAARISTOTUTORIAALI.md`. Alkuvalikon taustapeli on aina Classic.

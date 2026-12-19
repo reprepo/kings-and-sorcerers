@@ -1,7 +1,7 @@
 // Yhtenäinen interaktiivinen tutoriaali: opettaa kaikki pelimekaniikat sekä valitun puolen erikoisjoukot
 // (Brute: jätti + lentävä vaunu, Noble: vakooja + M.O.L.E) yhdessä jatkuvassa ottelussa käsikirjoitetulla 72×72-kartalla.
 import { createBelief, observeOwn, seeWorld, syncHoldings } from './belief';
-import { addBuilding, finishBuilding, foodCap, queuedFood } from './buildings';
+import { addBuilding, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
 import { initClimate, setTutorialClimate } from './climate';
 import { BUILDINGS, MANA, TRAINING, isMain } from './data';
@@ -13,12 +13,15 @@ import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import {
-  T, TPS, idx, inMap,
-  type BuildingKind, type CommandSpec, type Faction, type MineSpec, type ProductKind, type SpellKind,
+  T, idx, inMap,
+  type BuildingKind, type CommandSpec, type Faction, type Letter, type MineSpec, type ProductKind, type SpellKind,
   type TutorialChecklistItem, type TutorialCommandKey,
   type TutorialPermissions, type TutorialSpotlight, type TutorialState,
   type TutorialUiEvent, type UnitKind, type Vec, type Whirlpool,
 } from './types';
+import {
+  COMBAT_SOLDIERS, ensureFoodRoom, ensureFunds, findFreeBuildSpot, makePermissions, mapBrush, rescueUnitsFromIce, speedUpWork,
+} from './tutorial-kit';
 import { flies, isArmed, STATS } from './units';
 import { addUnit, createWorld, dist, maxHpOf, vec, type Building, type Unit, type World } from './world';
 
@@ -42,16 +45,6 @@ const ICE_CROSSING: Vec = { x: 35.5, y: 21.5 };
 const ICE_CROSSING_EAST: Vec = { x: 40.5, y: 21.5 };
 const ENEMY_OUTPOST: Vec = { x: 47.5, y: 49.5 };
 
-const ALL_COMMANDS: readonly TutorialCommandKey[] = [
-  'move', 'attack', 'fight', 'stop',
-  'gather', 'assist', 'repair',
-  'stance', 'queue', 'formation', 'patrol',
-  'returnHome', 'follow', 'query', 'burrow',
-  'forgeSketch', 'forgeLetter', 'release', 'looks',
-];
-
-const COMBAT_SOLDIERS: ReadonlySet<UnitKind> = new Set(['swordsman', 'spearman', 'archer', 'cavalry']);
-
 interface TutorialMapData {
   terrain: Uint8Array;
   mines: MineSpec[];
@@ -63,20 +56,7 @@ function buildTutorialMap(): TutorialMapData {
   const N = TUTORIAL_MAP_SIZE;
   const terrain = new Uint8Array(N * N);
   terrain.fill(T.GRASS);
-  const set = (x: number, y: number, tile: number): void => {
-    if (inMap(x, y, N)) terrain[idx(x, y, N)] = tile;
-  };
-  const fillRect = (x0: number, y0: number, x1: number, y1: number, tile: number): void => {
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, tile);
-  };
-  const fillDisc = (cx: number, cy: number, r: number, tile: number): void => {
-    const r2 = r * r;
-    for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
-      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
-        if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r2) set(x, y, tile);
-      }
-    }
-  };
+  const { set, rect: fillRect, disc: fillDisc } = mapBrush(terrain, N);
 
   // Reunoille luonnollinen metsä- ja vuorikehys
   fillRect(0, 0, N - 1, 2, T.MOUNTAIN);
@@ -166,18 +146,6 @@ export const TUTORIAL_STEP_COUNT = 20;
 /** Valitun puolen erikoisjoukot: jalkaväki parakeista ja kone (Brute: lentävä vaunu Air complexista, Noble: M.O.L.E työpajasta). Molemmat vaativat sahan. */
 export function factionSpecials(faction: Faction): { unit: 'giant' | 'spy'; machine: 'flyingWagon' | 'mole' } {
   return faction === 'brute' ? { unit: 'giant', machine: 'flyingWagon' } : { unit: 'spy', machine: 'mole' };
-}
-
-function makePermissions(
-  buildings: BuildingKind[],
-  products: ProductKind[],
-  spells: SpellKind[],
-  cmds: TutorialCommandKey[],
-): TutorialPermissions {
-  const commands = {} as Record<TutorialCommandKey, boolean>;
-  for (const k of ALL_COMMANDS) commands[k] = false;
-  for (const k of cmds) commands[k] = true;
-  return { buildings, products, spells, commands };
 }
 
 /** Kumulatiiviset luvat kullekin vaiheelle (0..19). Vain valitun puolen erikoisjoukot avautuvat omissa vaiheissaan. */
@@ -402,7 +370,7 @@ export class TutorialDirector {
     return true;
   }
 
-  onForgeLetter(): boolean {
+  onForgeLetter(_unitId?: number, _letter?: Letter): boolean {
     if (!this.perms().commands.forgeLetter) return false;
     this.messengerForged = true;
     return true;
@@ -438,18 +406,7 @@ export class TutorialDirector {
   /** Nopeuttaa pelaajan rakentamista ja kouluttamista tutoriaalissa (~2.5×), jotta odottelu jää lyhyeksi. */
   private acceleratePlayerProgress(): void {
     const w = this.w;
-    for (const b of w.buildings) {
-      if (b.owner !== 0 || b.hp <= 0) continue;
-      if (!b.done && b.builders > 0) {
-        const extra = (1.5 * b.builders) / (BUILDINGS[b.kind].seconds * TPS);
-        b.progress = Math.min(0.999, b.progress + extra);
-        b.hp = Math.min(b.maxHp, b.hp + b.maxHp * extra);
-      }
-      if (b.done && b.queue.length > 0) {
-        const q = b.queue[0]!;
-        if (q.left > 2) q.left -= 2;
-      }
-    }
+    speedUpWork(w);
     // Pidä pelaajan velholla mukavasti manaa loitsu- ja huijausvaiheissa
     if (this.step >= 12 && this.step <= 15) {
       for (const u of w.units) {
@@ -604,7 +561,7 @@ export class TutorialDirector {
     // Vaihe 19: Lopputaistelu — siirrä mahdolliset jäälle jääneet rannalle, palauta kesäpäivä ja avaa linnan suunta
     if (this.step === STEP_FINALE && !this.finaleStarted) {
       this.finaleStarted = true;
-      this.rescueUnitsFromIce();
+      rescueUnitsFromIce(w);
       setTutorialClimate(w, 'summer', false, { announce: false });
       // Paljasta vihollisen linnoituksen suunta kartalle, jos pelaaja ei ole vielä tutkinut sinne asti
       if (p0.belief) {
@@ -768,12 +725,7 @@ export class TutorialDirector {
 
   /** Varmistaa, ettei pelaaja joudu odottamaan resursseja kohtuuttomasti uuden vaiheen alkaessa. */
   private topUpForStep(step: number): void {
-    const p0 = this.w.players[0]!;
-    const ensure = (gold: number, wood: number): void => {
-      if (p0.gold < gold) p0.gold = gold;
-      if (p0.wood < wood) p0.wood = wood;
-      if (p0.belief) syncHoldings(this.w, p0.belief);
-    };
+    const ensure = (gold: number, wood: number): void => ensureFunds(this.w, gold, wood);
     switch (step) {
       case 1: ensure(500, 220); break;
       case 2: ensure(250, 120); break;
@@ -794,19 +746,7 @@ export class TutorialDirector {
 
   /** Tutoriaalin apu: jos ruoka ei riitä erikoisjoukolle, pystytetään valmis maatila tukikohdan niitylle. */
   private ensureFoodRoom(need: number): void {
-    const w = this.w;
-    for (let guard = 0; guard < 4; guard++) {
-      let used = queuedFood(w, 0);
-      for (const u of w.units) {
-        if (u.owner !== 0 || u.dead || u.thrall) continue;
-        used += (TRAINING as Partial<Record<UnitKind, { food: number }>>)[u.kind]?.food ?? 0;
-      }
-      if (foodCap(w, 0) - used >= need) break;
-      const spot = this.findFreeBuildSpot('farm', { x: MEADOW_SPOT.x - 4, y: MEADOW_SPOT.y + 4 });
-      finishBuilding(w, addBuilding(w, 0, 'farm', spot.x, spot.y));
-    }
-    const p0 = w.players[0]!;
-    if (p0.belief) { observeOwn(w, p0.belief); syncHoldings(w, p0.belief); }
+    ensureFoodRoom(this.w, need, { x: MEADOW_SPOT.x - 4, y: MEADOW_SPOT.y + 4 });
   }
 
   /** Ohita nykyinen vaihe turvallisesti (täyttää puuttuvat tekniset edellytykset tarvittaessa). */
@@ -928,25 +868,7 @@ export class TutorialDirector {
   }
 
   private findFreeBuildSpot(kind: BuildingKind, near: Vec): Vec {
-    const w = this.w, N = w.mapSize, size = BUILDINGS[kind].size;
-    const gx = Math.floor(near.x), gy = Math.floor(near.y);
-    for (let r = 0; r <= 12; r++) {
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          const x = gx + dx, y = gy + dy;
-          if (!inMap(x, y, N) || !inMap(x + size - 1, y + size - 1, N)) continue;
-          let ok = true;
-          for (let oy = 0; oy < size && ok; oy++) {
-            for (let ox = 0; ox < size && ok; ox++) {
-              const t = idx(x + ox, y + oy, N);
-              if (w.ground[0]![t] !== T.GRASS || w.occupied[t] !== 0) ok = false;
-            }
-          }
-          if (ok) return { x, y };
-        }
-      }
-    }
-    return { x: gx, y: gy };
+    return findFreeBuildSpot(this.w, kind, near);
   }
 
   // ---- Kyselyavut ----
@@ -1011,35 +933,6 @@ export class TutorialDirector {
   }
   private firstUnitOf(kind: UnitKind): Unit | undefined {
     return this.w.units.find((u) => u.owner === 0 && !u.dead && !u.thrall && u.kind === kind);
-  }
-  /** Siirtää jäälle jääneet maajoukot lähimmälle turvalliselle rantaruudulle ennen kesän sulatusta. */
-  private rescueUnitsFromIce(): void {
-    const w = this.w;
-    const N = w.mapSize;
-    const ground = w.ground[0]!;
-    for (const u of w.units) {
-      if (u.dead || flies(u.kind) || u.burrowed) continue;
-      const tx = Math.floor(u.x), ty = Math.floor(u.y);
-      if (!inMap(tx, ty, N) || ground[idx(tx, ty, N)] !== T.ICE) continue;
-      let best: Vec | null = null, bestD = Infinity;
-      for (let r = 1; r <= 8 && !best; r++) {
-        for (let dy = -r; dy <= r; dy++) {
-          for (let dx = -r; dx <= r; dx++) {
-            const nx = tx + dx, ny = ty + dy;
-            if (!inMap(nx, ny, N)) continue;
-            const tile = ground[idx(nx, ny, N)];
-            if (tile !== T.GRASS && tile !== T.BRIDGE) continue;
-            const d = (nx + 0.5 - u.x) ** 2 + (ny + 0.5 - u.y) ** 2;
-            if (d < bestD) { bestD = d; best = { x: nx + 0.5, y: ny + 0.5 }; }
-          }
-        }
-      }
-      if (best) {
-        u.x = u.px = best.x;
-        u.y = u.py = best.y;
-        if (!u.active) u.post = vec(u);
-      }
-    }
   }
 
   private isStepDone(step: number): boolean {
