@@ -4,10 +4,10 @@ import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
 import {
   MAP_KINDS, MAX_MAP_SIZE, T,
   type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapKind, type MapSizeKey, type ProdMode, type ProductKind, type QueueStep,
-  type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
+  type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 5; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley')
+export const PROTOCOL_VERSION = 6; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -198,7 +198,6 @@ const spell = named<SpellKind>(SPELL_NAMES);
 const trainCount = int(1, 99);
 const faction = oneOf<Faction>('brute', 'noble');
 const stance = oneOf<Stance>('fireAtWill', 'whenAttacked', 'dontAttack');
-const strength = oneOf<Strength>(1, 2, 3);
 const level = oneOf<AiLevel>('easy', 'normal', 'hard');
 const mapSizeKey = oneOf<MapSizeKey>(...MAP_SIZE_KEYS);
 const mapKindKey = oneOf<MapKind>(...MAP_KINDS);
@@ -225,7 +224,7 @@ const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
     kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
-    points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
+    points: list(point, LIMITS.points)(o.points),
     ...optional<QueueStep>(o, { fight: bool, patrol: bool, ground: bool, own: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
 };
@@ -234,7 +233,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
   return {
     unitIds: list(id, LIMITS.units)(o.unitIds),
     kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
-    points: list(point, LIMITS.points)(o.points), strength: strength(o.strength),
+    points: list(point, LIMITS.points)(o.points),
     ...optional<CommandSpec>(o, {
       stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
@@ -270,7 +269,7 @@ const rallyPoint: Read<RallyPoint> = (v) => {
 const letter: Read<Letter> = (v) => {
   const o = record(v);
   return {
-    kind: oneOf<Letter['kind']>('move', 'attack', 'stop')(o.kind), at: o.at === null ? null : point(o.at), strength: strength(o.strength),
+    kind: oneOf<Letter['kind']>('move', 'attack', 'stop')(o.kind), at: o.at === null ? null : point(o.at),
     ...optional<Letter>(o, { stance }),
   };
 };

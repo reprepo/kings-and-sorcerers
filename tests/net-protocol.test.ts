@@ -4,7 +4,7 @@ import { LIMITS, parseClientMessage, parseServerMessage, type ClientMessage } fr
 import { MAX_MAP_SIZE, T } from '../src/sim/types';
 
 const parse = (m: unknown): ClientMessage | null => parseClientMessage(JSON.stringify(m));
-const cmd = (spec: Record<string, unknown>) => ({ t: 'cmd', spec: { unitIds: [1], kind: 'move', points: [{ x: 1.5, y: 2 }], strength: 1, ...spec } });
+const cmd = (spec: Record<string, unknown>) => ({ t: 'cmd', spec: { unitIds: [1], kind: 'move', points: [{ x: 1.5, y: 2 }], ...spec } });
 const point = { x: 1, y: 2 };
 
 const GOOD: ClientMessage[] = [
@@ -15,25 +15,25 @@ const GOOD: ClientMessage[] = [
   { t: 'setSeat', seat: 1, use: 'ai', level: 'hard', faction: 'brute' }, { t: 'speed', speed: 1.5 }, { t: 'mapSize', mapSize: 'huge' }, { t: 'teamSpawn', teamSpawn: 'random' },
   { t: 'spectator', spectator: { omniscient: true, own: false, follow: true } }, { t: 'spectate', mode: 'follow', target: 4 }, { t: 'spectate', mode: 'omniscient' },
   { t: 'seed', seed: '' }, { t: 'chat', text: 'Hei!' },
-  { t: 'cmd', spec: { unitIds: [1, 1_000_002], kind: 'attack', points: [point, { x: 3.25, y: 4 }], strength: 3, stance: 'dontAttack', hold: false, fight: true, returnHome: false, append: true, targetId: 1_000_001,
-    then: [{ kind: 'build', points: [point], strength: 1, building: 'wall' }, { kind: 'cast', points: [], strength: 1, spell: 'heal', targetId: 4 }, { kind: 'cast', points: [point], strength: 1, spell: 'fireball' }, { kind: 'follow', points: [], strength: 1, targetId: 7 }] } },
-  { t: 'cmd', spec: { unitIds: [2], kind: 'follow', points: [], strength: 1, targetId: 5 } },
-  { t: 'cmd', spec: { unitIds: [1, 2], kind: 'move', points: [point], strength: 1, line: [point, { x: 8, y: 2 }],
-    then: [{ kind: 'attack', points: [{ x: 5, y: 5 }], strength: 2, line: [{ x: 2, y: 5 }, { x: 8, y: 5 }] }] } },
-  { t: 'cmd', spec: { unitIds: [], kind: 'none', points: [], strength: 1, burrow: true, looks: 'giant' } },
+  { t: 'cmd', spec: { unitIds: [1, 1_000_002], kind: 'attack', points: [point, { x: 3.25, y: 4 }], stance: 'dontAttack', hold: false, fight: true, returnHome: false, append: true, targetId: 1_000_001,
+    then: [{ kind: 'build', points: [point], building: 'wall' }, { kind: 'cast', points: [], spell: 'heal', targetId: 4 }, { kind: 'cast', points: [point], spell: 'fireball' }, { kind: 'follow', points: [], targetId: 7 }] } },
+  { t: 'cmd', spec: { unitIds: [2], kind: 'follow', points: [], targetId: 5 } },
+  { t: 'cmd', spec: { unitIds: [1, 2], kind: 'move', points: [point], line: [point, { x: 8, y: 2 }],
+    then: [{ kind: 'attack', points: [{ x: 5, y: 5 }], line: [{ x: 2, y: 5 }, { x: 8, y: 5 }] }] } },
+  { t: 'cmd', spec: { unitIds: [], kind: 'none', points: [], burrow: true, looks: 'giant' } },
   { t: 'train', buildingId: 5, kind: 'cannonTower' }, { t: 'train', buildingId: 5, kind: 'fortress' }, { t: 'train', buildingId: 5, kind: 'castle' }, { t: 'cancelTrain', buildingId: 5, index: 0 }, { t: 'cancelBuild', buildingId: 5 }, { t: 'repeat', buildingId: 5, on: true }, { t: 'repeat', buildingId: 5, on: false }, { t: 'towerAim', buildingId: 5, at: { x: 12.5, y: 7 } }, { t: 'towerAim', buildingId: 5, at: null }, { t: 'release', unitId: 4 }, { t: 'openSketch', unitId: 4 }, { t: 'openLetter', unitId: 4 },
   { t: 'forgeSketch', unitId: 4, edits: [{ type: 'terrain', tile: 136 * 136 - 1, value: T.UNKNOWN }, { type: 'addMark', kind: 'giant', x: 135.9, y: 0 }, { type: 'removeMark', id: 3 },
     { type: 'addBuilding', kind: 'main', x: 4, y: 5 }, { type: 'addBuilding', kind: 'fortress', x: 10, y: 10 }, { type: 'addBuilding', kind: 'castle', x: 15, y: 15 }, { type: 'removeBuilding', id: 8 }] },
-  { t: 'forgeLetter', unitId: 4, letter: { kind: 'stop', at: null, strength: 2, stance: 'fireAtWill' } }, { t: 'forgeLetter', unitId: 4, letter: { kind: 'move', at: point, strength: 1 } },
+  { t: 'forgeLetter', unitId: 4, letter: { kind: 'stop', at: null, stance: 'fireAtWill' } }, { t: 'forgeLetter', unitId: 4, letter: { kind: 'move', at: point } },
 ];
 
 describe('selaimen viestit', () => {
   it('oikeat viestit säilyvät muuttumattomina', () => { for (const m of GOOD) expect(parse(m)).toEqual(m); });
 
-  it('tuntemattomat kentät jäävät pois', () => {
+  it('tuntemattomat kentät, kuten vanhan version voimakkuus, jäävät pois', () => {
     expect(parse({ t: 'ready', ready: true, admin: true })).toEqual({ t: 'ready', ready: true });
     const m = parseClientMessage('{"t":"cmd","spec":{"unitIds":[1],"kind":"stop","points":[],"strength":1,"__proto__":{"x":1},"gold":999}}');
-    expect(m).toEqual({ t: 'cmd', spec: { unitIds: [1], kind: 'stop', points: [], strength: 1 } });
+    expect(m).toEqual({ t: 'cmd', spec: { unitIds: [1], kind: 'stop', points: [] } });
     expect(({} as { x?: number }).x).toBeUndefined();
   });
 
@@ -46,21 +46,21 @@ describe('selaimen viestit', () => {
       { t: 'spectator', spectator: { omniscient: 1, own: true, follow: true } }, { t: 'spectate', mode: 'free' }, { t: 'spectate', mode: 'follow', target: 6 },
       { t: 'cmd' }, cmd({ unitIds: 'kaikki' }), cmd({ unitIds: [1.5] }), cmd({ unitIds: [-1] }), cmd({ unitIds: [null] }), cmd({ unitIds: many(LIMITS.units + 1, 1) }), cmd({ kind: 'win' }), cmd({ kind: 'constructor' }),
       cmd({ points: [null] }), cmd({ points: [{ x: 1 }] }), cmd({ points: [{ x: '1', y: 1 }] }), cmd({ points: [{ x: 1e9, y: 1 }] }), cmd({ points: many(LIMITS.points + 1, point) }), cmd({ points: { length: 1 } }),
-      cmd({ strength: 4 }), cmd({ strength: true }), cmd({ stance: 'kiltti' }), cmd({ fight: 'yes' }), cmd({ fight: null }), cmd({ building: 'toString' }), cmd({ looks: 'lohikäärme' }), cmd({ spell: 'tuli' }),
-      cmd({ then: {} }), cmd({ then: [{ kind: 'stop', points: [], strength: 1 }] }), cmd({ then: [{ kind: 'move', points: [{ x: null, y: 1 }], strength: 1 }] }),
-      cmd({ then: many(LIMITS.steps + 1, { kind: 'move', points: [point], strength: 1 }) }),
+      cmd({ stance: 'kiltti' }), cmd({ fight: 'yes' }), cmd({ fight: null }), cmd({ building: 'toString' }), cmd({ looks: 'lohikäärme' }), cmd({ spell: 'tuli' }),
+      cmd({ then: {} }), cmd({ then: [{ kind: 'stop', points: [] }] }), cmd({ then: [{ kind: 'move', points: [{ x: null, y: 1 }] }] }),
+      cmd({ then: many(LIMITS.steps + 1, { kind: 'move', points: [point] }) }),
       cmd({ line: 'viiva' }), cmd({ line: [null] }), cmd({ line: [{ x: 1 }] }), cmd({ line: [{ x: 1e9, y: 1 }] }), cmd({ line: many(LIMITS.points + 1, point) }),
-      cmd({ then: [{ kind: 'move', points: [point], strength: 1, line: [{ x: 'bad', y: 1 }] }] }),
-      cmd({ then: [{ kind: 'attack', points: [point], strength: 1, line: many(LIMITS.points + 1, point) }] }),
+      cmd({ then: [{ kind: 'move', points: [point], line: [{ x: 'bad', y: 1 }] }] }),
+      cmd({ then: [{ kind: 'attack', points: [point], line: many(LIMITS.points + 1, point) }] }),
       { t: 'train', buildingId: 1, kind: 'commander' }, { t: 'train', buildingId: '1', kind: 'worker' }, { t: 'cancelTrain', buildingId: 1, index: -1 }, { t: 'cancelBuild', buildingId: -1 }, { t: 'repeat', buildingId: 1, on: 'yes' }, { t: 'repeat', buildingId: 1 }, { t: 'repeat', buildingId: -1, on: true },
       { t: 'towerAim', buildingId: 1 }, { t: 'towerAim', buildingId: 1, at: { x: 1 } }, { t: 'towerAim', buildingId: 1, at: { x: 1e9, y: 1 } }, { t: 'towerAim', buildingId: -1, at: null },
       edit({ type: 'terrain', tile: MAX_MAP_SIZE * MAX_MAP_SIZE, value: 0 }), edit({ type: 'terrain', tile: 1, value: T.MINE }), edit({ type: 'terrain', tile: 1.5, value: 0 }), edit({ type: 'addMark', kind: 'x', x: 1, y: 1 }),
       edit({ type: 'addMark', kind: 'scout', x: MAX_MAP_SIZE, y: 1 }), edit({ type: 'addBuilding', kind: 'scout', x: 1, y: 1 }), edit({ type: 'removeMark' }), edit({ type: 'delete', id: 1 }), edit(null),
       { t: 'forgeSketch', unitId: 1, edits: many(LIMITS.edits + 1, { type: 'removeMark', id: 1 }) },
-      { t: 'forgeLetter', unitId: 1, letter: { kind: 'build', at: null, strength: 1 } }, { t: 'forgeLetter', unitId: 1, letter: { kind: 'move', strength: 1 } },
+      { t: 'forgeLetter', unitId: 1, letter: { kind: 'build', at: null } }, { t: 'forgeLetter', unitId: 1, letter: { kind: 'move' } },
     ];
     for (const m of bad) expect(parse(m), JSON.stringify(m)?.slice(0, 100)).toBeNull();
-    for (const raw of ['', '{', 'undefined', '{"t":"cmd","spec":{"unitIds":[1],"kind":"move","points":[{"x":1e999,"y":1}],"strength":1}}', 'x'.repeat(LIMITS.message + 1)]) expect(parseClientMessage(raw)).toBeNull();
+    for (const raw of ['', '{', 'undefined', '{"t":"cmd","spec":{"unitIds":[1],"kind":"move","points":[{"x":1e999,"y":1}]}}', 'x'.repeat(LIMITS.message + 1)]) expect(parseClientMessage(raw)).toBeNull();
   });
 
   it('satunnaisesti rikottu viesti ei koskaan heitä virhettä', () => {
@@ -98,8 +98,8 @@ describe('tuotannon ja toiston viestit', () => {
       { t: 'cancelTrainKind', buildingId: 5, kind: 'archer' }, { t: 'cancelTrainKind', buildingId: 5, kind: 'weapons', count: 5 },
       { t: 'prodMode', buildingId: 5, mode: 'quota' }, { t: 'prodMode', buildingId: 5, mode: 'queue' },
       { t: 'quota', buildingId: 5, kind: 'swordsman', target: 0 }, { t: 'quota', buildingId: 5, kind: 'swordsman', target: 99 },
-      { t: 'cmd', spec: { unitIds: [1], kind: 'none', points: [], strength: 1, repeat: true } },
-      { t: 'cmd', spec: { unitIds: [1], kind: 'cast', points: [], strength: 1, spell: 'heal', targetId: 3 } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'none', points: [], repeat: true } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'cast', points: [], spell: 'heal', targetId: 3 } },
     ];
     for (const m of good) expect(parse(m)).toEqual(m);
   });

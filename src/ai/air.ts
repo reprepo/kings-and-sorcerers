@@ -12,7 +12,7 @@
 // - boardOrder(m, ids, carrier, then) ja unloadOrder(m, carrier, path, after): kuljetuskäskyt, jotka sopivat myös kuljetuslaivalle.
 // - runAir(m, a, war) joka taisteluajatuksella ja fleeByAir(m, a, threat) ennen puolustusta. kingAway(a): kuningas on paossa.
 import { BUILDINGS, cargoSize, isMain, TRANSPORT_SLOTS } from '../sim/data';
-import { T, type BuildingKind, type BuildingView, type OwnView, type QueueStep, type Strength, type TrainableKind, type Vec } from '../sim/types';
+import { T, type BuildingKind, type BuildingView, type OwnView, type QueueStep, type TrainableKind, type Vec } from '../sim/types';
 import type { Threat } from './defence';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, middle, openNear, pointOf, sum, tileAt, toward } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Foe, type Mind } from './mind';
@@ -156,20 +156,20 @@ export function hold(m: Mind, ids: readonly number[]): void { for (const id of i
 export function release(m: Mind, ids: readonly number[]): void { for (const id of ids) m.held.delete(id); }
 
 /** Joukot nousevat kuljetukseen. then = mitä ne tekevät, kun ne on laskettu maahan. */
-export function boardOrder(m: Mind, ids: readonly number[], carrier: number, then: QueueStep[] = [], strength: Strength = 2): void {
+export function boardOrder(m: Mind, ids: readonly number[], carrier: number, then: QueueStep[] = []): void {
   if (ids.length === 0) return;
-  m.game.command({ unitIds: [...ids], kind: 'board', targetId: carrier, points: [], strength, then, returnHome: true });
+  m.game.command({ unitIds: [...ids], kind: 'board', targetId: carrier, points: [], then, returnHome: true });
 }
 /** Kuljetus lentää reittiä pitkin, laskee kyydissä olevat maahan reitin päässä ja jatkaa sitten after-pisteeseen. */
-export function unloadOrder(m: Mind, carrier: number, path: Vec[], after: Vec | null, strength: Strength = 2): void {
+export function unloadOrder(m: Mind, carrier: number, path: Vec[], after: Vec | null): void {
   const drop = path[path.length - 1], via = path.slice(0, -1);
-  const steps: QueueStep[] = [{ kind: 'unload', points: [drop], strength }];
-  if (after) steps.push({ kind: 'move', points: [after], strength: 1 });
-  if (via.length > 0) m.game.command({ unitIds: [carrier], kind: 'move', points: via, strength, then: steps });
-  else m.game.command({ unitIds: [carrier], kind: 'unload', points: [drop], strength, then: steps.slice(1) });
+  const steps: QueueStep[] = [{ kind: 'unload', points: [drop] }];
+  if (after) steps.push({ kind: 'move', points: [after] });
+  if (via.length > 0) m.game.command({ unitIds: [carrier], kind: 'move', points: via, then: steps });
+  else m.game.command({ unitIds: [carrier], kind: 'unload', points: [drop], then: steps.slice(1) });
 }
 const follow = (m: Mind, ids: readonly number[], leader: number): void => {
-  if (ids.length > 0) m.game.command({ unitIds: [...ids], kind: 'follow', targetId: leader, points: [], strength: 2 });
+  if (ids.length > 0) m.game.command({ unitIds: [...ids], kind: 'follow', targetId: leader, points: [] });
 };
 
 const ownById = (m: Mind, id: number): OwnView | undefined => m.v.own.find((u) => u.id === id && !u.thrall && !isGone(m, u));
@@ -209,7 +209,7 @@ function runFighters(m: Mind, a: Air, war: War): void {
     return;
   }
   const spot = { x: m.home.x + m.front.x * 3, y: m.home.y + m.front.y * 3 };
-  order(m, fighters.filter((u) => u.hp <= u.maxHp * 0.3 && gap(u, m.home) > 6), 'move', [m.home], { strength: 2 });
+  order(m, fighters.filter((u) => u.hp <= u.maxHp * 0.3 && gap(u, m.home) > 6), 'move', [m.home]);
   // Saattajiksi hyökkäyksen mukana, kun vihollisen lentäviä on nähty: minikomentajan kehässä ne myös tottelevat.
   const mini = m.minis.find((u) => u.live && armyAt !== null && gap(u, armyAt) < 14);
   const a2 = foeAir(m);
@@ -341,7 +341,7 @@ function runLanding(m: Mind, a: Air, war: War): void {
   if (left < 10) return;
   const spot = landingSpot(m, powerOf(m, troops), carrier);
   if (!spot || spot.score < 6) { a.landingRest = m.tick + 4 * SECOND; return; }
-  boardOrder(m, troops.map((u) => u.id), carrier.id, [{ kind: 'attack', points: [spot.target], strength: 1 }]);
+  boardOrder(m, troops.map((u) => u.id), carrier.id, [{ kind: 'attack', points: [spot.target] }]);
   a.landing = { phase: 'board', carrier: carrier.id, troops: troops.map((u) => u.id), escorts: [], target: spot.target, drop: spot.drop, at: m.tick, due: 0 };
   hold(m, [carrier.id, ...a.landing.troops]);
 }
@@ -355,14 +355,14 @@ function stepLanding(m: Mind, a: Air): void {
     const ready = aboard.length === l.troops.length || (waited > 25 * SECOND && aboard.length >= l.troops.length * 0.6);
     if (!ready) {
       if (waited > 45 * SECOND) {
-        order(m, l.troops.map((id) => ({ id })), 'move', [rally(m)], { strength: 2 });
+        order(m, l.troops.map((id) => ({ id })), 'move', [rally(m)]);
         if (aboard.length > 0) unloadOrder(m, l.carrier, [{ x: c.x, y: c.y }], null);
         end(90);
       }
       return;
     }
     const left = l.troops.filter((id) => !aboard.includes(id));
-    order(m, left.map((id) => ({ id })), 'move', [rally(m)], { strength: 2 }); // ne eivät ehtineet: nousu perutaan
+    order(m, left.map((id) => ({ id })), 'move', [rally(m)]); // ne eivät ehtineet: nousu perutaan
     release(m, left);
     l.troops = aboard;
     const path = flightPath(m, c, l.drop);
@@ -405,8 +405,8 @@ export function fleeByAir(m: Mind, a: Air, threat: Threat | null): boolean {
   if (foeFighters(m, k, 20, 30 * SECOND).length > escorts.length * 1.5) return false; // hävittäjät ampuisivat kuljetuksen alas
   const dest = refugeByAir(m, k, threat);
   if (!dest) return false;
-  m.game.command({ unitIds: [k.id], kind: 'board', targetId: carrier.id, points: [], strength: 3 });
-  order(m, [carrier], 'move', [{ x: k.x, y: k.y }], { strength: 3 });
+  m.game.command({ unitIds: [k.id], kind: 'board', targetId: carrier.id, points: [] });
+  order(m, [carrier], 'move', [{ x: k.x, y: k.y }]);
   a.flight = { phase: 'board', carrier: carrier.id, escorts: m.skill.kingFlight === 'escorted' ? escorts.map((u) => u.id) : [], dest, at: m.tick };
   follow(m, a.flight.escorts, carrier.id);
   hold(m, [carrier.id, ...a.flight.escorts]);
@@ -420,7 +420,7 @@ function steerFlight(m: Mind, a: Air): boolean {
   if (!k || (!c && k.aboard)) return end();
   if (f.phase === 'board') {
     if (c && k.aboard === f.carrier) {
-      unloadOrder(m, f.carrier, flightPath(m, c, f.dest), null, 3);
+      unloadOrder(m, f.carrier, flightPath(m, c, f.dest), null);
       f.phase = 'fly'; f.at = m.tick;
       return true;
     }
@@ -432,7 +432,7 @@ function steerFlight(m: Mind, a: Air): boolean {
     // Purku ei onnistu (esimerkiksi veden yllä): lähin tunnettu maa.
     if (c && m.tick - f.at > 45 * SECOND && c.live && !c.awaiting) {
       f.at = m.tick;
-      unloadOrder(m, f.carrier, [pointOf(openNear(m.land, c), m.mapSize)], null, 3);
+      unloadOrder(m, f.carrier, [pointOf(openNear(m.land, c), m.mapSize)], null);
     }
     return true;
   }
@@ -470,7 +470,7 @@ function repairFliers(m: Mind, a: Air): void {
   const broken = least(m.v.own.filter((u) => flies(u.kind) && u.live && !u.thrall && !u.aboard && u.hp < u.maxHp * 0.6 && gap(u, m.home) < 14 && u.state === 'idle'), (u) => u.hp / u.maxHp);
   if (!broken) return;
   const worker = least(m.workers.filter((u) => u.live && (u.job === 'gold' || u.job === 'wood') && !u.carrying), (u) => gap(u, broken));
-  if (worker && gap(worker, broken) < 20) m.game.command({ unitIds: [worker.id], kind: 'repair', targetId: broken.id, points: [], strength: 1 });
+  if (worker && gap(worker, broken) < 20) m.game.command({ unitIds: [worker.id], kind: 'repair', targetId: broken.id, points: [] });
 }
 
 /** Ilmavoima, jota omat hävittäjät ja ilmaan ampuvat joukot tuovat paikkaan (testeille ja puolustukselle). */

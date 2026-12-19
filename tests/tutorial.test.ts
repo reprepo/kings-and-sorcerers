@@ -72,11 +72,11 @@ describe('Unified interactive tutorial', () => {
 
     const sorc = own.find((u) => u.kind === 'sorcerer')!;
     const ally = own.find((u) => u.kind === 'swordsman')!;
-    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'cloak', targetId: ally.id, points: [], strength: 1 });
-    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'fireball', points: [{ x: 40.5, y: 40.5 }], strength: 1 });
+    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'cloak', targetId: ally.id, points: [] });
+    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'fireball', points: [{ x: 40.5, y: 40.5 }] });
     g.step();
     expect(g.tutorialState().stepIndex).toBe(12); // parannus puuttuu vielä
-    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'heal', targetId: ally.id, points: [], strength: 1 });
+    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'heal', targetId: ally.id, points: [] });
     g.step();
     expect(g.tutorialState().stepIndex).toBe(13);
   });
@@ -132,12 +132,12 @@ describe('Unified interactive tutorial', () => {
     const king = g.view().own[0]!;
 
     // Vaihe 0: siirrä kuningas
-    g.command({ unitIds: [king.id], kind: 'move', points: [{ x: 13.5, y: 41.5 }], strength: 1 });
+    g.command({ unitIds: [king.id], kind: 'move', points: [{ x: 13.5, y: 41.5 }] });
     stepMany(g, 120);
     expect(g.tutorialState().stepIndex).toBe(1);
 
     // Vaihe 1: rakenna päärakennus
-    g.command({ unitIds: [king.id], kind: 'build', building: 'main', points: [{ x: 13, y: 40 }], strength: 1 });
+    g.command({ unitIds: [king.id], kind: 'build', building: 'main', points: [{ x: 13, y: 40 }] });
     stepMany(g, 1000);
     expect(g.tutorialState().stepIndex).toBe(2);
 
@@ -149,7 +149,7 @@ describe('Unified interactive tutorial', () => {
     const workers = g.view().own.filter((u) => u.kind === 'worker');
     expect(workers.length).toBeGreaterThanOrEqual(2);
     // Lähetetään työläinen hakemaan puuta pohjoisen metsästä
-    g.command({ unitIds: [workers[0]!.id], kind: 'gather', points: [{ x: 16.5, y: 26.5 }], strength: 1 });
+    g.command({ unitIds: [workers[0]!.id], kind: 'gather', points: [{ x: 16.5, y: 26.5 }] });
     stepMany(g, 400);
     expect(g.tutorialState().stepIndex).toBe(3);
   });
@@ -163,15 +163,15 @@ describe('Unified interactive tutorial', () => {
     expect(workers.length).toBeGreaterThanOrEqual(2);
 
     // 1 maatila + parakit eivät vielä riitä etenemiseen
-    g.command({ unitIds: [workers[0]!.id], kind: 'build', building: 'farm', points: [{ x: 18, y: 45 }], strength: 1 });
-    g.command({ unitIds: [workers[1]!.id], kind: 'build', building: 'barracks', points: [{ x: 21, y: 45 }], strength: 1 });
+    g.command({ unitIds: [workers[0]!.id], kind: 'build', building: 'farm', points: [{ x: 18, y: 45 }] });
+    g.command({ unitIds: [workers[1]!.id], kind: 'build', building: 'barracks', points: [{ x: 21, y: 45 }] });
     stepMany(g, 500);
     expect(g.tutorialState().stepIndex).toBe(3);
     expect(g.tutorialState().checklist.find((c) => c.id === 'farm')?.done).toBe(false);
     expect(g.tutorialState().checklist.find((c) => c.id === 'barracks')?.done).toBe(true);
 
     // Toinen maatila vie vaiheeseen 4 ja ruokakapasiteetti on 26 (10 + 2×8)
-    g.command({ unitIds: [workers[0]!.id], kind: 'build', building: 'farm', points: [{ x: 18, y: 48 }], strength: 1 });
+    g.command({ unitIds: [workers[0]!.id], kind: 'build', building: 'farm', points: [{ x: 18, y: 48 }] });
     stepMany(g, 500);
     expect(g.tutorialState().stepIndex).toBe(4);
     expect(g.view().buildings.filter((b) => b.kind === 'farm' && b.progress >= 1)).toHaveLength(2);
@@ -215,7 +215,7 @@ describe('Unified interactive tutorial', () => {
       // Siirretään sotilaat puolustuslinjalle sillan eteen
       const soldiers = g.view().own.filter((u) => u.kind === kind);
       expect(soldiers.length).toBeGreaterThanOrEqual(3);
-      g.command({ unitIds: soldiers.map((u) => u.id), kind: 'attack', points: [{ x: 32.5, y: 41.5 }], strength: 1 });
+      g.command({ unitIds: soldiers.map((u) => u.id), kind: 'attack', points: [{ x: 32.5, y: 41.5 }] });
       stepMany(g, 600);
 
       const st = g.tutorialState();
@@ -233,14 +233,14 @@ describe('Unified interactive tutorial', () => {
 
     // Siirretään velho sillan länsipäähän ja annetaan vihollisen tiedustelijan saapua näkyviin
     const sorc = g.view().own.find((u) => u.kind === 'sorcerer')!;
-    g.command({ unitIds: [sorc.id], kind: 'move', points: [{ x: 32.5, y: 41.5 }], strength: 1 });
+    g.command({ unitIds: [sorc.id], kind: 'move', points: [{ x: 32.5, y: 41.5 }] });
     stepMany(g, 240);
 
     const enemyScout = g.view().enemies.find((e) => e.kind === 'scout');
     expect(enemyScout).toBeDefined();
 
     // Loitsitaan mielenhallinta vihollisen tiedustelijaan
-    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'mindControl', targetId: enemyScout!.id, points: [], strength: 1 });
+    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'mindControl', targetId: enemyScout!.id, points: [] });
     stepMany(g, 140);
 
     const thrallScout = g.view().own.find((u) => u.thrall && u.kind === 'scout');
@@ -263,7 +263,7 @@ describe('Unified interactive tutorial', () => {
     const enemyMsg = g.view().enemies.find((e) => e.kind === 'messenger');
     expect(enemyMsg).toBeDefined();
 
-    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'mindControl', targetId: enemyMsg!.id, points: [], strength: 1 });
+    g.command({ unitIds: [sorc.id], kind: 'cast', spell: 'mindControl', targetId: enemyMsg!.id, points: [] });
     stepMany(g, 80);
 
     const thrallMsg = g.view().own.find((u) => u.thrall && u.kind === 'messenger');
@@ -272,7 +272,7 @@ describe('Unified interactive tutorial', () => {
 
     const letter = g.openLetter(thrallMsg!.id);
     expect(letter).not.toBeNull();
-    expect(g.forgeLetter(thrallMsg!.id, { kind: 'stop', at: null, strength: 1 })).toBe('ok');
+    expect(g.forgeLetter(thrallMsg!.id, { kind: 'stop', at: null })).toBe('ok');
     stepMany(g, 5);
 
     // Eteni automaattisesti vaiheeseen 15!
@@ -312,8 +312,7 @@ describe('Unified interactive tutorial', () => {
       unitIds: [mini.id],
       kind: 'move',
       points: [{ x: 31.5, y: 21.5 }],
-      then: [{ kind: 'move', points: [{ x: 40.5, y: 21.5 }], strength: 1 }],
-      strength: 1,
+      then: [{ kind: 'move', points: [{ x: 40.5, y: 21.5 }] }],
     });
 
     let sawOnIce = false;
@@ -351,8 +350,7 @@ describe('Unified interactive tutorial', () => {
       unitIds: [mini.id],
       kind: 'move',
       points: [{ x: 31.5, y: 21.5 }],
-      then: [{ kind: 'move', points: [{ x: 35.5, y: 21.5 }], strength: 1 }],
-      strength: 1,
+      then: [{ kind: 'move', points: [{ x: 35.5, y: 21.5 }] }],
     });
     let reachedIce = false;
     for (let t = 0; t < 800; t++) {
@@ -390,7 +388,7 @@ describe('Unified interactive tutorial', () => {
     expect(g.tutorialState().permissions.buildings).toContain('airComplex');
     if (!g.view().buildings.some((b) => b.kind === 'lumberMill' && b.progress >= 1)) {
       const worker = g.view().own.find((u) => u.kind === 'worker')!;
-      g.command({ unitIds: [worker.id], kind: 'build', building: 'lumberMill', points: [{ x: 18, y: 30 }], strength: 1 });
+      g.command({ unitIds: [worker.id], kind: 'build', building: 'lumberMill', points: [{ x: 18, y: 30 }] });
       stepMany(g, 900);
       expect(g.view().buildings.some((b) => b.kind === 'lumberMill' && b.progress >= 1)).toBe(true);
     }
@@ -405,7 +403,7 @@ describe('Unified interactive tutorial', () => {
     }
     const spot = near[0]!;
     expect(spot).toBeDefined();
-    g.command({ unitIds: builders, kind: 'build', building: 'airComplex', points: [spot], strength: 1 });
+    g.command({ unitIds: builders, kind: 'build', building: 'airComplex', points: [spot] });
     stepMany(g, 1500);
     const air = g.view().buildings.find((b) => b.kind === 'airComplex' && b.progress >= 1)!;
     expect(air).toBeDefined();
@@ -427,7 +425,7 @@ describe('Unified interactive tutorial', () => {
     const spy = g.view().own.find((u) => u.kind === 'spy')!;
     expect(spy).toBeDefined();
     expect(g.tutorialState().stepIndex).toBe(STEP_FACTION_UNIT);
-    g.command({ unitIds: [spy.id], kind: 'move', points: [{ x: 41.5, y: 41.5 }], strength: 1 });
+    g.command({ unitIds: [spy.id], kind: 'move', points: [{ x: 41.5, y: 41.5 }] });
     stepMany(g, 900);
     expect(g.tutorialState().stepIndex).toBe(STEP_FACTION_MACHINE);
     expect(g.tutorialState().stepId).toBe('faction_mole');
@@ -435,7 +433,7 @@ describe('Unified interactive tutorial', () => {
     // Skip luo sahan ja M.O.L.E:n tarvittaessa; tässä koulutetaan itse ja kaivaudutaan
     if (!g.view().buildings.some((b) => b.kind === 'lumberMill' && b.progress >= 1)) {
       const worker = g.view().own.find((u) => u.kind === 'worker')!;
-      g.command({ unitIds: [worker.id], kind: 'build', building: 'lumberMill', points: [{ x: 18, y: 30 }], strength: 1 });
+      g.command({ unitIds: [worker.id], kind: 'build', building: 'lumberMill', points: [{ x: 18, y: 30 }] });
       stepMany(g, 900);
     }
     const ws = g.view().buildings.find((b) => b.kind === 'workshop')!;
@@ -445,7 +443,7 @@ describe('Unified interactive tutorial', () => {
     expect(mole).toBeDefined();
     expect(g.tutorialState().stepIndex).toBe(STEP_FACTION_MACHINE);
     expect(g.tutorialState().checklist.find((c) => c.id === 'burrow')?.done).toBe(false);
-    g.command({ unitIds: [mole.id], kind: 'none', burrow: true, points: [], strength: 1 });
+    g.command({ unitIds: [mole.id], kind: 'none', burrow: true, points: [] });
     stepMany(g, 60);
     expect(g.tutorialState().stepIndex).toBe(STEP_CLIMATE);
   });

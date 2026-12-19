@@ -200,8 +200,8 @@ describe('ottelu verkon yli', () => {
     expect([va.faction, vb.faction, va.enemyFaction]).toEqual(['brute', 'noble', 'noble']);
     expect(king(va).id).not.toBe(king(vb).id);
     expect([a.state.game!.seed, b.state.game!.seed]).toEqual(['', '']);
-    a.state.game!.command({ unitIds: [king(va).id], kind: 'attack', points: [map.enemyBase], strength: 2, fight: true });
-    b.state.game!.command({ unitIds: [king(vb).id, king(va).id], kind: 'stop', points: [], strength: 1, stance: 'fireAtWill' }); // toisen kuningas ei tottele
+    a.state.game!.command({ unitIds: [king(va).id], kind: 'attack', points: [map.enemyBase], fight: true });
+    b.state.game!.command({ unitIds: [king(vb).id, king(va).id], kind: 'stop', points: [], stance: 'fireAtWill' }); // toisen kuningas ei tottele
     await until(() => drain(a).result && drain(b).result, 'loppu', 25_000);
     const results = [drain(a).result, drain(b).result];
     expect(results).toContain('won');
@@ -293,7 +293,7 @@ describe('ottelu verkon yli', () => {
       await until(() => b.state.room!.speed === 2, 'nopeus');
       await begin(a, b);
       const v = b.state.game!.view(), at = { x: Math.floor(v.base.x) - 1, y: Math.floor(v.base.y) - 1 };
-      b.state.game!.command({ unitIds: [king(v).id], kind: 'build', building: 'main', points: [at], strength: 1 });
+      b.state.game!.command({ unitIds: [king(v).id], kind: 'build', building: 'main', points: [at] });
       await until(() => drain(b).buildings.length && drain(b).tick > 1500, 'rakennus', 15_000);
       const gold = drain(b).resources.gold, mine = drain(a);
       expect(gold).not.toBe(mine.resources.gold);
@@ -348,7 +348,7 @@ describe('ottelu verkon yli', () => {
     expect(a.state.game).toBe(game);
     await until(() => drain(a).tick > halted + 5 && drain(b).tick > halted + 5, 'peli jatkuu');
     const g = a.state.game!, id = king(g.view()).id;
-    g.command({ unitIds: [id], kind: 'none', points: [], strength: 1, stance: 'dontAttack' });
+    g.command({ unitIds: [id], kind: 'none', points: [], stance: 'dontAttack' });
     await until(() => king(drain(a)).stance === 'dontAttack', 'käsky menee perille');
   }, 20_000);
 
@@ -474,7 +474,7 @@ describe('häiriköinti', () => {
     const h = await host(), [a, b] = await pair(h);
     await begin(a, b);
     const r = await raw(h);
-    for (const m of ['', 'null', '{', '[]', '{"t":"cmd"}', { t: 'cmd', spec: { unitIds: [1], kind: 'stop', points: [], strength: 1 } }, { t: 'rejoin', token: 'arvaus' }]) r.send(m);
+    for (const m of ['', 'null', '{', '[]', '{"t":"cmd"}', { t: 'cmd', spec: { unitIds: [1], kind: 'stop', points: [] } }, { t: 'rejoin', token: 'arvaus' }]) r.send(m);
     r.ws.send(Buffer.from([1, 2, 3]));
     await until(() => r.got.filter((m) => m.t === 'error').length >= 8, 'virheet');
     const closed = new Promise<number>((ok) => r.ws.on('close', ok));

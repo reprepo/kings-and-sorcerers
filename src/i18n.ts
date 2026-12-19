@@ -1,5 +1,5 @@
 // Kielituki (englanti ja suomi). Ei DOM-riippuvuuksia: toimii selaimessa, palvelimella ja testeissä.
-import { T, type BuildingKind, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type Strength, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
+import { T, type BuildingKind, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
 
 export type Lang = 'en' | 'fi';
 export const DEFAULT_LANG: Lang = 'en';
@@ -396,17 +396,6 @@ export const STANCE_LABELS_FI: Record<Stance, { label: string; help: string }> =
   fireAtWill: { label: 'Hyökkää vapaasti', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
   whenAttacked: { label: 'Puolustaudu', help: 'Lyö takaisin ja puolustaa lähellä olevia omia joukkoja ja rakennuksia. Kuningas lyö takaisin vain, kun häntä itseään vahingoitetaan.' },
   dontAttack: { label: 'Älä hyökkää', help: 'Ei taistele.' },
-};
-
-export const STRENGTH_LABELS_EN: Record<Strength, { label: string; key: string; help: string }> = {
-  1: { label: 'Normal', key: 'N', help: 'Stance and fight mode can stop the unit on the way.' },
-  2: { label: 'Strong', key: 'X', help: 'Only fight mode stops the unit on the way, not stance.' },
-  3: { label: 'Absolute', key: 'U', help: 'Never stops to fight on the way for any reason.' },
-};
-export const STRENGTH_LABELS_FI: Record<Strength, { label: string; key: string; help: string }> = {
-  1: { label: 'Normaali', key: 'N', help: 'Käytöstila ja taistelutila pysäyttävät matkalla.' },
-  2: { label: 'Voimakas', key: 'X', help: 'Vain taistelutila pysäyttää matkalla, käytöstila ei.' },
-  3: { label: 'Ehdoton', key: 'U', help: 'Ei pysähdy matkalla taistelemaan mistään syystä.' },
 };
 
 // ---- Verkkovirheet ----

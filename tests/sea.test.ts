@@ -441,9 +441,9 @@ describe('verkko ja determinismi', () => {
   it('telakan ja laivan käskyt kulkevat protokollassa, ja näkymän uudet kentät säilyvät koodekissa', () => {
     const parse = (m: unknown): ClientMessage | null => parseClientMessage(JSON.stringify(m));
     const good: ClientMessage[] = [
-      { t: 'cmd', spec: { unitIds: [1, 2], kind: 'build', building: 'shipyard', points: [{ x: 42, y: 30 }], strength: 1 } },
+      { t: 'cmd', spec: { unitIds: [1, 2], kind: 'build', building: 'shipyard', points: [{ x: 42, y: 30 }] } },
       { t: 'train', buildingId: 5, kind: 'transportShip' },
-      { t: 'cmd', spec: { unitIds: [9], kind: 'unload', points: [{ x: 60.5, y: 4 }], strength: 1 } },
+      { t: 'cmd', spec: { unitIds: [9], kind: 'unload', points: [{ x: 60.5, y: 4 }] } },
     ];
     for (const m of good) expect(parse(m)).toEqual(m);
 
@@ -464,7 +464,7 @@ describe('verkko ja determinismi', () => {
     a.run(5);
     const v2 = a.view();
     expect(d.decode(e.encode(v2))).toEqual(v2);
-    expect(PROTOCOL_VERSION).toBe(5);
+    expect(PROTOCOL_VERSION).toBe(6);
   });
 
   it('merimatkat ovat deterministisiä', () => {
@@ -513,7 +513,7 @@ describe('kokonainen merimatka', () => {
     const workers = [0, 1, 2].map((i) => near('worker', i));
     const troops = [3, 4].map((i) => near('swordsman', i));
     step(2);
-    commandUnits(w, b, { kind: 'build', building: 'shipyard', points: [{ x: hx, y: hy }], unitIds: workers.map((u) => u.id), strength: 1 });
+    commandUnits(w, b, { kind: 'build', building: 'shipyard', points: [{ x: hx, y: hy }], unitIds: workers.map((u) => u.id) });
     const yard = (): Building | undefined => w.buildings.find((o) => o.kind === 'shipyard' && o.owner === 0);
     for (let i = 0; i < 120 * TPS && !yard()?.done; i++) step(1);
     expect(yard()?.done).toBe(true);
@@ -526,12 +526,12 @@ describe('kokonainen merimatka', () => {
     expect(isSea(w.ground[0][idx(Math.floor(ship!.x), Math.floor(ship!.y), N)])).toBe(true);
     step(TPS);
     const riders = [...workers, ...troops, king];
-    commandUnits(w, b, { kind: 'board', targetId: ship!.id, points: [{ x: ship!.x, y: ship!.y }], unitIds: riders.map((u) => u.id), strength: 1 });
+    commandUnits(w, b, { kind: 'board', targetId: ship!.id, points: [{ x: ship!.x, y: ship!.y }], unitIds: riders.map((u) => u.id) });
     for (let i = 0; i < 30 * TPS && !riders.every((u) => u.aboard === ship!.id); i++) step(1);
     expect(riders.filter((u) => u.aboard !== ship!.id).map((u) => u.kind)).toEqual([]);
     // Purku vapaan saaren satamaan. Kuningas on kyydissä, joten laiva tottelee heti.
     const fx = free.harbour.x + 1.5, fy = free.harbour.y + 1.5;
-    commandUnits(w, b, { kind: 'unload', points: [{ x: fx, y: fy }], unitIds: [ship!.id], strength: 1 });
+    commandUnits(w, b, { kind: 'unload', points: [{ x: fx, y: fy }], unitIds: [ship!.id] });
     for (let i = 0; i < 180 * TPS && ship!.cargo.length > 0; i++) step(1);
     expect(ship!.cargo).toHaveLength(0);
     for (const u of riders) expect(sameIsland(w.regions, u, free.at), u.kind).toBe(true);
@@ -544,7 +544,7 @@ describe('kokonainen merimatka', () => {
       if (canPlace(b, 'main', at) === 'ok' && sameIsland(w.regions, at, free.at)) site = at;
     }
     expect(site).not.toBeNull();
-    commandUnits(w, b, { kind: 'build', building: 'main', points: [site!], unitIds: workers.map((u) => u.id), strength: 1 });
+    commandUnits(w, b, { kind: 'build', building: 'main', points: [site!], unitIds: workers.map((u) => u.id) });
     const hall = (): Building | undefined => w.buildings.find((o) => o.kind === 'main' && o.owner === 0);
     for (let i = 0; i < 150 * TPS && !hall()?.done; i++) step(1);
     expect(hall()?.done).toBe(true);

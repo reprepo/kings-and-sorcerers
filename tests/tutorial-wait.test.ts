@@ -41,7 +41,7 @@ describe('Tutoriaali odottaa käskyjen valmistumista', () => {
     expect(ordersUnfinished(g.view())).toBe(false);
     const key = g.tutorialState().spotlight!.key;
     // Vaihe valmistuu jo 2 ruudun jälkeen, joten matka on silloin vielä kesken.
-    g.command({ unitIds: [king.id], kind: 'move', points: [{ x: king.x - 7, y: king.y }], strength: 1 });
+    g.command({ unitIds: [king.id], kind: 'move', points: [{ x: king.x - 7, y: king.y }] });
     let sawWait = false, n = 0;
     for (; n < 2000; n++) {
       g.step();

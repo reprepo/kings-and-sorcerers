@@ -282,7 +282,7 @@ describe('hyökkäys-, fight- ja Shift-jonotettu muodostelma', () => {
     const preview = planFormation(a.b, ids, line, waypoint);
     a.command({
       unitIds: ids, kind: 'move', points: [waypoint],
-      then: [{ kind: 'move', points: [p(20.5, 24.5)], strength: 1, line }],
+      then: [{ kind: 'move', points: [p(20.5, 24.5)], line }],
     });
 
     const queuedStep = swords[0]!.queue[0]!;

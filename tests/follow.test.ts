@@ -41,7 +41,7 @@ describe('seuraaminen (liike ja jonotus)', () => {
       unitIds: [follower.id],
       kind: 'move',
       points: [p(18.5, 24.5)],
-      then: [{ kind: 'follow', points: [], strength: 1, targetId: leader.id }],
+      then: [{ kind: 'follow', points: [], targetId: leader.id }],
     });
     expect(follower.followId).toBe(0);
     a.until(() => follower.followId === leader.id, 400);
@@ -102,7 +102,7 @@ describe('toimintojen seurausmekaniikka (rakentaminen, korjaus ja keruu)', () =>
     a.command({ unitIds: [king.id], kind: 'follow', targetId: worker.id, points: [] });
     a.command({
       unitIds: [worker.id], kind: 'build', building: 'barracks', points: [p(22, 18)],
-      then: [{ kind: 'build', building: 'farm', points: [p(28, 18)], strength: 1 }],
+      then: [{ kind: 'build', building: 'farm', points: [p(28, 18)] }],
     });
 
     // Kuningas liittyy rakentamaan parakkeja (builders === 2).
@@ -266,7 +266,7 @@ describe('lähetit ja 2 vs. 2 -liittolaiset', () => {
     expect(v0.allyUnits.some((u) => u.id === allyWorker.id)).toBe(true);
 
     // Pelaaja 0 käskee oman työläisensä seuraamaan liittolaisen työläistä.
-    commandUnits(w, p0.belief!, { unitIds: [myWorker.id], kind: 'follow', targetId: allyWorker.id, points: [], strength: 1 });
+    commandUnits(w, p0.belief!, { unitIds: [myWorker.id], kind: 'follow', targetId: allyWorker.id, points: [] });
     expect(myWorker.followId).toBe(allyWorker.id);
 
     // Liittolainen rakentaa maatilan -> pelaajan 0 työläinen auttaa rakentamaan sen!
@@ -281,7 +281,7 @@ describe('lähetit ja 2 vs. 2 -liittolaiset', () => {
     p1.king.x = p1.king.px = allyWorker.x;
     p1.king.y = p1.king.py = allyWorker.y;
     stepScenario(s);
-    commandUnits(w, p1.belief!, { unitIds: [allyWorker.id], kind: 'build', building: 'farm', points: [{ x: bx, y: by }], strength: 1 });
+    commandUnits(w, p1.belief!, { unitIds: [allyWorker.id], kind: 'build', building: 'farm', points: [{ x: bx, y: by }] });
 
     let helped = false;
     for (let i = 0; i < 60 * TPS; i++) {

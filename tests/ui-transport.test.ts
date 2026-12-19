@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import type { OwnView, UnitKind } from '../src/sim/types';
-import { CARRIER_KEYS, COMBAT_KEYS, GLOBAL_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, UNIT_KEYS } from '../src/ui/hotkeys';
+import { CARRIER_KEYS, COMBAT_KEYS, GLOBAL_KEYS, SPELL_KEYS, STANCE_KEYS, UNIT_KEYS } from '../src/ui/hotkeys';
 import { boardingRoom, boardsOnClick, isCommandable, loadOf, recipients, selectableIds } from '../src/ui/logic';
 import { BUILDING_HELP } from '../src/ui/names';
 import { cargoText } from '../src/ui/panel-text';
@@ -35,13 +35,13 @@ describe('kyytiin nousu', () => {
   });
 
   it('nousukäskyn saavat vain nousijat, ei kohde itse, ja purkukäskyn vain kuljetukset', () => {
-    const steps: Step[] = [{ intent: { type: 'board', targetId: plane.id, targetKind: 'airTransport', at: p }, strength: 1, othersMove: false }];
+    const steps: Step[] = [{ intent: { type: 'board', targetId: plane.id, targetKind: 'airTransport', at: p }, othersMove: false }];
     expect(buildSpecs([sword, giant, fighter, plane, mess], steps, false))
-      .toEqual([{ unitIds: [sword.id, giant.id], kind: 'board', points: [], strength: 1, targetId: plane.id }]);
+      .toEqual([{ unitIds: [sword.id, giant.id], kind: 'board', points: [], targetId: plane.id }]);
     expect(recipients([sword, plane, other], 'unload').map((u) => u.id)).toEqual([plane.id, other.id]);
-    const unload: Step[] = [{ intent: { type: 'unload', at: p }, strength: 1, othersMove: true }];
+    const unload: Step[] = [{ intent: { type: 'unload', at: p }, othersMove: true }];
     const specs = buildSpecs([sword, plane], unload, false);
-    expect(specs).toContainEqual({ unitIds: [plane.id], kind: 'unload', points: [p], strength: 1 });
+    expect(specs).toContainEqual({ unitIds: [plane.id], kind: 'unload', points: [p] });
     // Saattajat (muut valitut) liikkuvat purkupaikalle.
     expect(specs.some((s) => s.kind === 'move' && s.unitIds.includes(sword.id))).toBe(true);
   });
@@ -100,7 +100,7 @@ describe('purkunäppäin', () => {
   it('ei törmää taistelu- ja sekatilan näppäimiin', () => {
     const keys = [
       GLOBAL_KEYS.pause, ...Object.values(UNIT_KEYS), ...Object.values(COMBAT_KEYS), ...Object.values(STANCE_KEYS),
-      ...Object.values(STRENGTH_KEYS), ...Object.values(SPELL_KEYS),
+      ...Object.values(SPELL_KEYS),
     ];
     expect(keys).not.toContain(CARRIER_KEYS.unload);
   });

@@ -536,7 +536,7 @@ function usableStep(w: World, b: Belief, one: QueueStep, group: Ghost[], before:
     const t = one.kind === 'attack' ? ownTarget(w, b, one.targetId) : null;
     if (!t || !group.some((g) => razes(g, one))) return null;
     if (t.kept) { say(w, b, { k: 'cantRaze' }, 'bad'); return null; }
-    return { kind: 'attack', points: [t.at], strength: one.strength, targetId: one.targetId, own: true };
+    return { kind: 'attack', points: [t.at], targetId: one.targetId, own: true };
   }
   if (one.kind === 'move' || one.kind === 'attack') {
     const points = validPoints(one.points, w.mapSize);

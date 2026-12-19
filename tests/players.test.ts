@@ -26,7 +26,7 @@ const kingOf = (v: GameView) => v.own.find((u) => u.kind === 'commander')!;
 /** Käskee kuninkaan rakentaa päärakennuksen aloituspaikalleen. */
 const settle = (m: MatchHandle, id: PlayerId): void => {
   const g = m.seat(id), v = g.view();
-  g.command({ unitIds: [kingOf(v).id], kind: 'build', building: 'main', points: [{ x: Math.floor(v.base.x) - 1, y: Math.floor(v.base.y) - 1 }], strength: 1 });
+  g.command({ unitIds: [kingOf(v).id], kind: 'build', building: 'main', points: [{ x: Math.floor(v.base.x) - 1, y: Math.floor(v.base.y) - 1 }] });
 };
 const run = (m: MatchHandle, n: number, each?: (tick: number) => void): void => { for (let i = 0; i < n; i++) { m.step(); each?.(m.tick); } };
 
@@ -96,13 +96,13 @@ describe('ottelu kahdella paikalla', () => {
       settle(m, winner);
       const g = m.seat(loser), w = m.seat(winner);
       const way = loser === 0 ? [site.near, site.far] : [site.far, site.near];
-      g.command({ unitIds: [kingOf(g.view()).id], kind: 'move', points: [...way, w.view().base], strength: 3, stance: 'dontAttack' });
+      g.command({ unitIds: [kingOf(g.view()).id], kind: 'move', points: [...way, w.view().base], stance: 'dontAttack' });
       expect(() => g.reveal()).toThrow();
       for (let i = 0; i < 12 * 60 * TPS && !m.over; i++) {
         m.step();
         const v = w.view(), foe = v.enemies[0];
         if (v.resources.gold >= 95 && v.buildings.length && m.tick % 100 === 0) w.train(v.buildings[0].id, 'worker');
-        if (foe && m.tick % 10 === 0) w.command({ unitIds: [kingOf(v).id], kind: 'attack', points: [foe], strength: 1, targetId: foe.id });
+        if (foe && m.tick % 10 === 0) w.command({ unitIds: [kingOf(v).id], kind: 'attack', points: [foe], targetId: foe.id });
       }
       expect([m.over, g.view().result, w.view().result]).toEqual([true, 'lost', 'won']);
       expect(g.view().log.at(-1)!.text).toBe('Kuningas on kaatunut. Tappio.');
@@ -207,7 +207,7 @@ describe('samat säännöt molemmille', () => {
       rival.king.stance = 'dontAttack';
       const us = Array.from({ length: 8 }, (_, i) => put(a, id, i % 4 === 3 ? 'catapult' : 'swordsman', 14.5 + i, 19.5));
       const at = rival.base, main = a.w.buildings.find((b) => b.owner === foe)!;
-      a.command({ unitIds: us.map((u) => u.id), kind: 'attack', points: [at], strength: 1, targetId: main.id }, id);
+      a.command({ unitIds: us.map((u) => u.id), kind: 'attack', points: [at], targetId: main.id }, id);
       const steps = a.until(() => !a.w.buildings.includes(main), 8000);
       a.run(1);
       expect(a.texts(foe)).toContain('Päärakennus tuhoutui.');
@@ -279,7 +279,7 @@ describe('näkymä ei kerro toisesta mitään ennen näkemistä', () => {
           m.step();
           const g = m.seat(me), v = g.view();
           if (i > 900 && i % 300 === 0 && v.buildings[0]) g.train(v.buildings[0].id, 'worker');
-          if (i === 2000) g.command({ unitIds: [kingOf(v).id], kind: 'build', building: 'main', points: [{ x: Math.floor(v.base.x) + 3, y: Math.floor(v.base.y) - 1 }], strength: 1 });
+          if (i === 2000) g.command({ unitIds: [kingOf(v).id], kind: 'build', building: 'main', points: [{ x: Math.floor(v.base.x) + 3, y: Math.floor(v.base.y) - 1 }] });
         }
         const g = busy.seat(foe), v = g.view();
         if (v.buildings[0] && !v.buildings[0].rally && v.mines.length > 0) { // uudet työläiset lähtevät kaivokselle vain kokoontumispisteen kautta
@@ -288,8 +288,8 @@ describe('näkymä ei kerro toisesta mitään ennen näkemistä', () => {
         }
         if (i % 200 === 0 && v.buildings[0] && g.train(v.buildings[0].id, 'worker') === 'ok') trained++;
         const worker = v.own.find((u) => u.kind === 'worker');
-        if (i === 1800) g.command({ unitIds: [worker!.id], kind: 'build', building: 'barracks', points: [{ x: Math.floor(v.base.x) + 3, y: Math.floor(v.base.y) + 3 }], strength: 1 });
-        if (i % 500 === 0) g.command({ unitIds: v.own.map((u) => u.id), kind: 'none', points: [], strength: 1, fight: true });
+        if (i === 1800) g.command({ unitIds: [worker!.id], kind: 'build', building: 'barracks', points: [{ x: Math.floor(v.base.x) + 3, y: Math.floor(v.base.y) + 3 }] });
+        if (i % 500 === 0) g.command({ unitIds: v.own.map((u) => u.id), kind: 'none', points: [], fight: true });
         if (i % 20 === 0) expect(busy.seat(me).view()).toEqual(quiet.seat(me).view());
       }
       expect(trained).toBeGreaterThan(3);
@@ -306,7 +306,7 @@ describe('näkymä ei kerro toisesta mitään ennen näkemistä', () => {
     for (const p of w.players) for (let i = 0; i < 4; i++) {
       const u = addUnit(w, p.id, i === 0 ? 'minicommander' : 'swordsman', { x: p.base.x - 1 + i, y: p.base.y + 2 });
       const there = p.team === 0 ? site.far : site.near;
-      u.active = { seq: 0, kind: 'move', points: [there], leg: 0, strength: 1, center: there, dest: there, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
+      u.active = { seq: 0, kind: 'move', points: [there], leg: 0, center: there, dest: there, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
     }
     for (let i = 0; i < 2500 && !stepScenario(s); i++) {
       for (const u of w.units) ids[u.owner].add(u.id);
@@ -330,7 +330,7 @@ describe('näkymä ei kerro toisesta mitään ennen näkemistä', () => {
     const us = [a.put(0, 'swordsman', 60.5, 78.5), a.put(0, 'swordsman', 60.5, 79.5)];
     a.run(1);
     const before = us.map((u) => a.own(u));
-    for (const u of us) u.active = { seq: 0, kind: 'attack', points: [{ x: 76.5, y: 80.5 }], leg: 0, strength: 1, center: { x: 80.5, y: 80.5 }, dest: { x: 80.5, y: 80.5 }, home: false, from: a.me.base, onsite: false, arrivedAt: 0, targetId: 0 };
+    for (const u of us) u.active = { seq: 0, kind: 'attack', points: [{ x: 76.5, y: 80.5 }], leg: 0, center: { x: 80.5, y: 80.5 }, dest: { x: 80.5, y: 80.5 }, home: false, from: a.me.base, onsite: false, arrivedAt: 0, targetId: 0 };
     a.until(() => a.view(1).hits.length > 0);
     a.run(40);
     const v = a.view(0);
@@ -407,7 +407,7 @@ describe('kaksi pelaajaa puolella', () => {
     for (const p of a.w.players) kinds.forEach((k, i) => a.put(p.id, k, p.base.x - 4 + (i % 5) * 2, p.base.y + 4 + Math.floor(i / 5)));
     for (const p of a.w.players) {
       const ids = a.w.units.filter((u) => u.owner === p.id && u !== p.king).map((u) => u.id);
-      a.command({ unitIds: ids, kind: 'attack', points: [{ x: 48.5, y: 48.5 }], strength: 1 }, p.id);
+      a.command({ unitIds: ids, kind: 'attack', points: [{ x: 48.5, y: 48.5 }] }, p.id);
     }
     a.run(1500, () => { for (const p of a.w.players) if (a.w.tick % 50 === 0) a.view(p.id); });
     expect(a.w.players.every((p) => !p.king.dead)).toBe(true);

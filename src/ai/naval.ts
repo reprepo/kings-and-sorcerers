@@ -312,7 +312,7 @@ const ownMap = (m: Mind): Map<number, OwnView> => {
  */
 export function embark(
   m: Mind, nav: Naval, kind: VoyageKind, riders: OwnView[], fleet: OwnView[], to: { isle: number; goal: Vec; drop: Vec[]; site?: Vec | null },
-  steps: (u: OwnView) => QueueStep[], fliers: OwnView[] = [], strength: 1 | 2 | 3 = 2,
+  steps: (u: OwnView) => QueueStep[], fliers: OwnView[] = [],
 ): Voyage | null {
   if (riders.length === 0 || fleet.length === 0 || to.drop.length === 0) return null;
   // Paikat: jokainen laiva täytetään vuorollaan.
@@ -336,13 +336,13 @@ export function embark(
   while (drop.length < loaded.length) drop.push(drop[drop.length - 1]);
   const homeYard = least(ready(m, 'shipyard'), (b) => gap(centreOf(b), m.home));
   const back = homeYard ? centreOf(homeYard) : pickup[0];
-  loaded.forEach((s, i) => order(m, [s], 'move', [pickup[i]], { strength: 2 }));
+  loaded.forEach((s, i) => order(m, [s], 'move', [pickup[i]]));
   for (const s of loaded) {
     const group = used.filter((u) => seat.get(u.id) === s.id);
     // Samat jatkokäskyt yhdellä käskyllä.
     const plans = new Map<string, OwnView[]>();
     for (const u of group) { const key = JSON.stringify(steps(u)); plan.set(u.id, key); plans.set(key, [...(plans.get(key) ?? []), u]); }
-    for (const [key, us] of plans) boardShip(m, us, s.id, key, us.some((u) => u.kind === 'commander') ? 3 : strength);
+    for (const [key, us] of plans) boardShip(m, us, s.id, key);
   }
   const length = Math.max(...loaded.map((s, i) => gap(s, pickup[i]))), walk = Math.max(...used.map((u) => gap(u, pickup[0])));
   const v: Voyage = {
@@ -358,8 +358,8 @@ export function embark(
  * Nousu laivaan. Maihin päästyään joukko tekee then-askeleet. returnHome: kun yhteys laivaan katkeaa, joukon odotetaan
  * palaavan; ellei se palaa, se todetaan kadonneeksi (muuten kaatuneet matkustajat varaisivat ruokaa ikuisesti).
  */
-function boardShip(m: Mind, us: readonly OwnView[], ship: number, then: string, strength: 1 | 2 | 3): void {
-  m.game.command({ unitIds: us.map((u) => u.id), kind: 'board', targetId: ship, points: [], strength, then: JSON.parse(then) as QueueStep[], returnHome: true });
+function boardShip(m: Mind, us: readonly OwnView[], ship: number, then: string): void {
+  m.game.command({ unitIds: us.map((u) => u.id), kind: 'board', targetId: ship, points: [], then: JSON.parse(then) as QueueStep[], returnHome: true });
 }
 
 function finishVoyage(m: Mind, nav: Naval, v: Voyage): void {
@@ -387,7 +387,7 @@ function stepBoard(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): v
     if ((m.tick - v.at) % (8 * SECOND) < m.skill.pace) {
       for (const sid of v.ships) {
         const lost = v.riders.filter((id) => v.seat.get(id) === sid && !own.get(id)?.aboard).map((id) => own.get(id)!).filter((u) => u.live && u.state === 'idle' && !u.awaiting);
-        for (const u of lost) boardShip(m, [u], sid, v.plan.get(u.id) ?? '[]', 2);
+        for (const u of lost) boardShip(m, [u], sid, v.plan.get(u.id) ?? '[]');
       }
     }
     return;
@@ -395,7 +395,7 @@ function stepBoard(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): v
   // Myöhästyneet jäävät rantaan.
   const left = v.riders.filter((id) => !aboard.includes(id));
   if (left.length > 0) {
-    m.game.command({ unitIds: left, kind: 'stop', points: [], strength: 2 });
+    m.game.command({ unitIds: left, kind: 'stop', points: [] });
     release(m, left);
     v.riders = aboard;
     for (const id of left) v.seat.delete(id);
@@ -427,9 +427,9 @@ function sail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): void {
 
 /** Laiva purkaa kyydissä olevat rantaan ja jatkaa sitten after-pisteeseen. */
 function unload(m: Mind, ship: number, drop: Vec[], after: Vec | null): void {
-  const steps: QueueStep[] = [{ kind: 'unload', points: [drop[drop.length - 1]], strength: 2 }];
-  if (after) steps.push({ kind: 'move', points: [after], strength: 1 });
-  m.game.command({ unitIds: [ship], kind: 'unload', points: [drop[drop.length - 1]], strength: 2, then: steps.slice(1) });
+  const steps: QueueStep[] = [{ kind: 'unload', points: [drop[drop.length - 1]] }];
+  if (after) steps.push({ kind: 'move', points: [after] });
+  m.game.command({ unitIds: [ship], kind: 'unload', points: [drop[drop.length - 1]], then: steps.slice(1) });
 }
 
 /**
@@ -498,7 +498,7 @@ function stepAshore(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): 
     const workers = riders.filter((u) => u.kind === 'worker');
     if (site && workers.length > 0) {
       v.tries++; v.at = m.tick; v.site = site;
-      m.game.command({ unitIds: workers.map((u) => u.id), kind: 'build', building: 'main', points: [site], strength: 1 });
+      m.game.command({ unitIds: workers.map((u) => u.id), kind: 'build', building: 'main', points: [site] });
       return;
     }
     nav.failed.set(v.isle, (nav.failed.get(v.isle) ?? 0) + 1); // ensi kerralla muualle
@@ -594,7 +594,7 @@ function planSettle(m: Mind, nav: Naval): void {
   // Vartijat jäävät rantaan: työmaalla tai sen poikki kulkeva estäisi rakentamisen.
   const site = target.site;
   const v = embark(m, nav, 'settle', [...workers, ...guards], fleet.slice(0, 1), { isle: target.isle, goal: target.mine.at, drop, site },
-    (u) => (u.kind === 'worker' ? [{ kind: 'build', building: 'main', points: [site], strength: 1 }] : []));
+    (u) => (u.kind === 'worker' ? [{ kind: 'build', building: 'main', points: [site] }] : []));
   if (!v) { nav.claimed.set(target.isle, m.tick - 3 * MINUTE); return; }
   nav.claimed.set(target.isle, m.tick);
   nav.stats.settles++;
@@ -615,7 +615,7 @@ function relocate(m: Mind, nav: Naval, home: number): boolean {
   if (fleet.length === 0) return true;
   const mine = least(target.mines, (o) => gap(o.at, m.home))!;
   const drop = landings(m, target.id, 1, mine.at, (p) => gap(p, mine.at));
-  if (embark(m, nav, 'settle', spare.slice(0, move), fleet.slice(0, 1), { isle: target.id, goal: mine.at, drop }, () => [{ kind: 'gather', points: [mine.at], strength: 1 }])) nav.stats.settles++;
+  if (embark(m, nav, 'settle', spare.slice(0, move), fleet.slice(0, 1), { isle: target.id, goal: mine.at, drop }, () => [{ kind: 'gather', points: [mine.at] }])) nav.stats.settles++;
   return true;
 }
 
@@ -665,7 +665,7 @@ function cross(m: Mind, nav: Naval, troops: OwnView[], goal: Vec): 'took' | 'wai
   const drop = landingBeaches(m, to, goal, fleetUsed.length, at);
   if (drop.length === 0) return 'wait';
   const riders = mini ? [mini, ...picked] : picked;
-  const v = embark(m, nav, 'invade', riders, fleetUsed, { isle: to, goal, drop }, (u) => (u.kind === 'minicommander' ? [] : [{ kind: 'attack', points: [goal], strength: 1 }]), fliers);
+  const v = embark(m, nav, 'invade', riders, fleetUsed, { isle: to, goal, drop }, (u) => (u.kind === 'minicommander' ? [] : [{ kind: 'attack', points: [goal] }]), fliers);
   if (!v) return 'wait';
   return 'took';
 }
@@ -807,7 +807,7 @@ function sendKing(m: Mind, nav: Naval, danger: Vec | null, urgent: boolean): boo
     : [];
   if (m.skill.kingFlight === 'escorted' && escorts.length === 0 && !urgent) return false;
   const drop = landings(m, isleOf(m, dest), 1, dest, (p) => gap(p, dest));
-  return embark(m, nav, 'flee', [k, ...escorts], [ship], { isle: isleOf(m, dest), goal: dest, drop }, (u) => (u.kind === 'commander' ? [{ kind: 'move', points: [dest], strength: 1 }] : [{ kind: 'move', points: [dest], strength: 1 }]), [], 3) !== null;
+  return embark(m, nav, 'flee', [k, ...escorts], [ship], { isle: isleOf(m, dest), goal: dest, drop }, (u) => (u.kind === 'commander' ? [{ kind: 'move', points: [dest] }] : [{ kind: 'move', points: [dest] }])) !== null;
 }
 
 // ---- Puolustus ----
@@ -849,7 +849,7 @@ function repairShips(m: Mind, nav: Naval): void {
   const broken = least(m.v.own.filter((u) => isShip(u.kind) && !u.thrall && u.live && !busy.has(u.id) && u.hp < u.maxHp * 0.6 && gap(u, centreOf(yard)) < 10 && u.state === 'idle'), (u) => u.hp / u.maxHp);
   if (!broken) return;
   const worker = least(m.workers.filter((u) => u.live && (u.job === 'gold' || u.job === 'wood') && !u.carrying && sameIsle(m, u, centreOf(yard))), (u) => gap(u, broken));
-  if (worker && gap(worker, broken) < 25) m.game.command({ unitIds: [worker.id], kind: 'repair', targetId: broken.id, points: [], strength: 1 });
+  if (worker && gap(worker, broken) < 25) m.game.command({ unitIds: [worker.id], kind: 'repair', targetId: broken.id, points: [] });
 }
 
 /** Liittolaisen saari ei ole vihollisen koti. */

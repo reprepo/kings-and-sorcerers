@@ -302,7 +302,7 @@ describe('talven lumijäljet, näkymättömien harvat jäljet ja kevään mutapa
 
     // Tavallinen sotilas liikkuu kuninkaan valossa
     const walker = a.put(0, 'swordsman', 18.5, 15.5);
-    a.command({ unitIds: [walker.id], kind: 'move', points: [{ x: 22.5, y: 15.5 }], strength: 3 });
+    a.command({ unitIds: [walker.id], kind: 'move', points: [{ x: 22.5, y: 15.5 }] });
     a.run(45);
     expect(a.view().snowMarks!.length).toBeGreaterThan(0);
 
@@ -314,7 +314,7 @@ describe('talven lumijäljet, näkymättömien harvat jäljet ja kevään mutapa
     // Liikutetaan käsin 100 askelta (pitää syntyä 2 jälkeä heti alussa + 2 jälkeä 80 askeleen päästä = 4 jälkeä)
     for (let i = 0; i < HIDDEN_TRACK_INTERVAL + 10; i++) {
       sneaky.active = {
-        seq: 99, kind: 'move', points: [{ x: 75.5, y: 60.5 }], leg: 0, strength: 3,
+        seq: 99, kind: 'move', points: [{ x: 75.5, y: 60.5 }], leg: 0,
         center: { x: 75.5, y: 60.5 }, dest: { x: 75.5, y: 60.5 }, home: false, from: { x: 60.5, y: 60.5 },
         onsite: false, arrivedAt: 0, targetId: 0,
       };
@@ -502,7 +502,7 @@ describe('ääniseuraaja, verkkoprotokolla ja koodekki', () => {
     check(a.view());
     jumpTo(a, SEASON_TICKS * 2 + 10);
     const u = a.put(0, 'cavalry', 18.5, 15.5);
-    a.command({ unitIds: [u.id], kind: 'move', points: [{ x: 24.5, y: 15.5 }], strength: 3 });
+    a.command({ unitIds: [u.id], kind: 'move', points: [{ x: 24.5, y: 15.5 }] });
     for (let i = 0; i < 20; i++) { a.run(1); check(a.view()); }
     jumpTo(a, SEASON_TICKS * 3);
     check(a.view());

@@ -297,7 +297,7 @@ describe('M.O.L.E', () => {
     const a = arena();
     near(a, 30.5, 37.5);
     const u = a.put(0, 'mole', 30.5, 40.5);
-    a.command({ unitIds: [u.id], kind: 'attack', points: [p(42.5, 40.5)], then: [{ kind: 'move', points: [p(46.5, 40.5)], strength: 1 }] });
+    a.command({ unitIds: [u.id], kind: 'attack', points: [p(42.5, 40.5)], then: [{ kind: 'move', points: [p(46.5, 40.5)] }] });
     a.until(() => u.burrowed);
     a.until(() => !u.burrowed, 600);
     a.until(() => !u.active);
@@ -358,12 +358,12 @@ describe('uudet joukot ja kartta', () => {
     }
   });
 
-  it('kotiinpaluu ja voimakkuus toimivat myös raskailla', () => {
+  it('liikekäsky ohittaa vihollisen ja kotiinpaluu toimii myös raskailla', () => {
     const a = arena();
     const u = a.put(0, 'giant', 20.5, 18.5);
     const foe: Unit = a.put(1, 'swordsman', 28.5, 19.5);
     foe.stance = 'dontAttack';
-    a.command({ unitIds: [u.id], points: [p(34.5, 18.5)], strength: 3, returnHome: true });
+    a.command({ unitIds: [u.id], points: [p(34.5, 18.5)], returnHome: true });
     a.until(() => u.active?.home === true);
     expect(foe.hp).toBe(120);
     foe.x = foe.post.x = 80;

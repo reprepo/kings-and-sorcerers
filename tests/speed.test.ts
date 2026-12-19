@@ -38,7 +38,7 @@ describe('kaksi pelaajaa', () => {
       for (const p of w.players) for (const u of armies[p.id]) {
         if (u.kind === 'worker') { u.gather = { kind: 'gold', tile: idx(m.mines[p.team].x, m.mines[p.team].y) }; continue; }
         const at = p.team === 0 ? site.far : site.near;
-        u.active = { seq: 1, kind: 'attack', points: [at], leg: 0, strength: 1, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
+        u.active = { seq: 1, kind: 'attack', points: [at], leg: 0, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
       }
       const go = (): void => { stepScenario(s); for (const p of w.players) buildView(w, p.belief!); };
       for (let i = 0; i < 100; i++) go();
@@ -78,7 +78,7 @@ describe('yksi pelaaja ja muurit', () => {
     });
     observe(w, w.players[0].belief!);
     const order = (spec: Partial<CommandSpec>, worker: boolean): void =>
-      commandUnits(w, w.players[0].belief!, { unitIds: us.filter((u) => (u.kind === 'worker') === worker).map((u) => u.id), kind: 'move', points: [], strength: 1, ...spec });
+      commandUnits(w, w.players[0].belief!, { unitIds: us.filter((u) => (u.kind === 'worker') === worker).map((u) => u.id), kind: 'move', points: [], ...spec });
     const run = (): void => { stepScenario(s); buildView(w, w.players[0].belief!); };
     for (let i = 0; i < 100; i++) run();
     const times: number[] = [];
@@ -86,17 +86,17 @@ describe('yksi pelaaja ja muurit', () => {
       const t = performance.now();
       if (i === 0) {
         const ws = us.filter((u) => u.kind === 'worker');
-        commandUnits(w, w.players[0].belief!, { unitIds: ws.slice(0, 5).map((u) => u.id), kind: 'gather', points: [{ x: m.mines[0].x + 0.5, y: m.mines[0].y + 0.5 }], strength: 1 });
+        commandUnits(w, w.players[0].belief!, { unitIds: ws.slice(0, 5).map((u) => u.id), kind: 'gather', points: [{ x: m.mines[0].x + 0.5, y: m.mines[0].y + 0.5 }] });
         let tree = { x: at.x, y: at.y }, best = Infinity;
         for (let k = 0; k < w.ground[0].length; k++) if (w.ground[0][k] === 1) {
           const p = { x: (k % 96) + 0.5, y: Math.floor(k / 96) + 0.5 }, d = Math.hypot(p.x - at.x, p.y - at.y);
           if (d < best) { best = d; tree = p; }
         }
-        commandUnits(w, w.players[0].belief!, { unitIds: ws.slice(5).map((u) => u.id), kind: 'gather', points: [tree], strength: 1 });
+        commandUnits(w, w.players[0].belief!, { unitIds: ws.slice(5).map((u) => u.id), kind: 'gather', points: [tree] });
       }
       if (i === 100) {
         const nearSites = m.sites.slice().sort((a, b) => Math.hypot(a.near.x - at.x, a.near.y - at.y) - Math.hypot(b.near.x - at.x, b.near.y - at.y));
-        order({ kind: 'attack', points: [nearSites[0].near], then: [{ kind: 'move', points: [nearSites[1].near], strength: 1 }, { kind: 'attack', points: [m.enemyBase], strength: 1 }] }, false);
+        order({ kind: 'attack', points: [nearSites[0].near], then: [{ kind: 'move', points: [nearSites[1].near] }, { kind: 'attack', points: [m.enemyBase] }] }, false);
       }
       run();
       times.push(performance.now() - t);
@@ -147,7 +147,7 @@ describe('Saaristo ja laivastot', () => {
         const foe = w.players[1 - p.id], h = harbours[foe.id];
         const at = u.kind === 'transportShip' ? { x: h.x + 1.5, y: h.y + 1.5 } : { x: foe.base.x, y: foe.base.y };
         u.stance = 'dontAttack';
-        u.active = { seq: 1, kind: 'move', points: [at], leg: 0, strength: 1, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
+        u.active = { seq: 1, kind: 'move', points: [at], leg: 0, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
       }
       const go = (): void => { stepScenario(s); for (const p of w.players) buildView(w, p.belief!); };
       for (let i = 0; i < 60; i++) go();
@@ -190,7 +190,7 @@ describe('Saaristo ja laivastot', () => {
         const ship = isShip(u.kind);
         const at = ship ? { x: h.x + 1.5, y: h.y + 1.5 } : { x: foe.base.x, y: foe.base.y };
         u.stance = ship ? 'fireAtWill' : 'dontAttack';
-        u.active = { seq: 1, kind: ship ? 'attack' : 'move', points: [at], leg: 0, strength: 1, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
+        u.active = { seq: 1, kind: ship ? 'attack' : 'move', points: [at], leg: 0, center: at, dest: at, home: false, from: p.base, onsite: false, arrivedAt: 0, targetId: 0 };
       }
       const go = (): void => { stepScenario(s); for (const p of w.players) buildView(w, p.belief!); };
       for (let i = 0; i < 60; i++) go();

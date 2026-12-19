@@ -72,15 +72,7 @@ Miekkamies ja jousimies ovat väliaikaisia, koska joukkotyypit ovat vielä pää
 
 **Fight** (pysyvä tila, joka kytketään F-käskyllä): joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.
 
-**Käskyn voimakkuus** ratkaisee, pysähtyykö joukko matkalla taistelemaan:
-
-| | Käytöstila | Fight |
-|---|---|---|
-| 1 Normaali | pysäyttää | pysäyttää |
-| 2 Voimakas | ohitetaan | pysäyttää |
-| 3 Ehdoton | ohitetaan | ohitetaan |
-
-Voimakkuus on voimassa vain käskyn ajan. Perillä käytöstila ja fight ovat taas voimassa.
+**Matkalla:** liikekäsky vie perille taistelematta, ellei fight ole päällä. Hyökkäyskäskyn matkalla käytöstila ja fight voivat pysäyttää joukon taistelemaan. Perillä käytöstila ja fight ovat taas voimassa.
 
 **Hyökkää alueelle:** joukko liikkuu alueelle (matkalla pätevät samat säännöt) ja hyökkää siellä kaikkien `ATTACK_AREA_RADIUS`in sisällä olevien kimppuun käytöstilasta riippumatta. Käsky päättyy, kun alue on tyhjä.
 

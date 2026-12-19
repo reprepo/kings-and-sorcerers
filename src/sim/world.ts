@@ -4,7 +4,7 @@ import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, FACTIONS, MANA, MINE_GO
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
-  type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Strength, type Team,
+  type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
   type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool, sideColors,
 } from './types';
 import { computeRegions, type Regions } from './regions';
@@ -22,7 +22,6 @@ export interface Step {
   points: Vec[];
   dest: Vec;               // paikka, johon ryhmän keskikohta tulee
   slots: Map<number, Vec>; // jokaisen yksikön oma paikka määränpäässä
-  strength: Strength;
   fight?: boolean;         // vaihtuu, kun vaihe alkaa
   patrol?: boolean;        // partiovaihe: valmistuttuaan se palaa jonon perään, joten partioreitti kiertää loputtomasti
   ground?: boolean;        // attack: ammu maapisteeseen (aluevahinkojoukot)
@@ -126,7 +125,6 @@ export interface ActiveOrder {
   kind: 'move' | 'attack';
   points: Vec[];       // viimeinen on oma paikka määränpäässä
   leg: number;
-  strength: Strength;
   center: Vec;         // määränpää ennen ryhmän jakamista omille paikoille
   dest: Vec;           // ryhmän keskikohta kuljettavassa ruudussa
   home: boolean;       // käskyt on täytetty, ja joukko kävelee kotiin

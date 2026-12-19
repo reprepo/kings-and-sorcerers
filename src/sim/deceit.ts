@@ -155,7 +155,7 @@ export function openLetter(w: World, me: PlayerId, unitId: number): LetterView |
   if (!c) return null;
   const order = c.forged ?? c.order, last = order.steps.at(-1);
   return {
-    kind: order.kind === 'stop' && !last ? 'stop' : last?.kind === 'attack' ? 'attack' : 'move', at: last ? vec(last.points.at(-1)!) : null, strength: last?.strength ?? 1,
+    kind: order.kind === 'stop' && !last ? 'stop' : last?.kind === 'attack' ? 'attack' : 'move', at: last ? vec(last.points.at(-1)!) : null,
     ...(order.stance ? { stance: order.stance } : {}), unitKinds: c.todo.map((t) => t.kind), from: vec(order.from),
   };
 }
@@ -167,15 +167,15 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
   if (!u || !c) return 'notPossible';
   const sorcerer = casterFor(w, u);
   if (!sorcerer) return 'far';
-  const { kind, at, strength, stance } = letter, go = kind === 'move' || kind === 'attack';
-  if ((!go && kind !== 'stop') || ![1, 2, 3].includes(strength) || (stance !== undefined && !has(STANCES, stance))) return 'notPossible';
+  const { kind, at, stance } = letter, go = kind === 'move' || kind === 'attack';
+  if ((!go && kind !== 'stop') || (stance !== undefined && !has(STANCES, stance))) return 'notPossible';
   if (go && !(at && Number.isFinite(at.x) && Number.isFinite(at.y))) return 'notPossible';
   if (sorcerer.mana < FORGE.letterMana) return 'mana';
   sorcerer.mana -= FORGE.letterMana;
   // Muut asetukset säilyvät, jotta joukko ei poikkea odotetusta enempää kuin väärentäjä halusi.
   const old = c.order, last = old.steps.at(-1), fight = go ? (kind === 'move' && last?.kind === 'move' ? last.fight : undefined) : old.fight;
   c.forged = makeOrder(w, u.owner, {
-    unitIds: [], kind, points: go ? [clampToMap(at!, w.mapSize)] : [], strength,
+    unitIds: [], kind, points: go ? [clampToMap(at!, w.mapSize)] : [],
     ...(stance ? { stance } : {}), ...(fight !== undefined ? { fight } : {}),
     ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.repeat !== undefined ? { repeat: old.repeat } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}),
   }, c.todo.map((t) => ({ id: t.id, kind: t.kind, x: t.at.x, y: t.at.y })), old.chart, old.seq);

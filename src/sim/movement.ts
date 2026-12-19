@@ -566,7 +566,7 @@ export function goHome(w: World, u: Unit): void {
   const spot = homeSpot(w, u, f.from);
   halt(u);
   u.active = {
-    seq: f.seq, kind: 'move', points: [spot], leg: 0, strength: 1, center: vec(spot), dest: vec(spot), home: true, from: f.from, onsite: false, arrivedAt: 0, targetId: 0,
+    seq: f.seq, kind: 'move', points: [spot], leg: 0, center: vec(spot), dest: vec(spot), home: true, from: f.from, onsite: false, arrivedAt: 0, targetId: 0,
   };
 }
 
@@ -585,7 +585,7 @@ function block(w: World, u: Unit): void {
     if (!isHome(w, u, from)) {
       const spot = homeSpot(w, u, from);
       u.active = {
-        seq, kind: 'move', points: [spot], leg: 0, strength: 1, center: vec(spot), dest: vec(spot),
+        seq, kind: 'move', points: [spot], leg: 0, center: vec(spot), dest: vec(spot),
         home: true, from: vec(from), onsite: false, arrivedAt: 0, targetId: 0,
       };
     } else {

@@ -97,7 +97,7 @@ describe('maalikerrokset', () => {
     const sw = dummy(a, 'swordsman', 33.5, 30.5), farm = a.raise('farm', 30, 26, 1), farmHp = farm.hp;
     a.run(5 * TPS);
     expect(sw.hp).toBe(1e6);
-    a.command({ unitIds: [f.id], kind: 'attack', points: [{ x: 31, y: 27 }], targetId: farm.id, strength: 2 });
+    a.command({ unitIds: [f.id], kind: 'attack', points: [{ x: 31, y: 27 }], targetId: farm.id });
     a.run(5 * TPS);
     expect(farm.hp).toBe(farmHp);
     const wagon = dummy(a, 'bomber', 31.5, 32.5);
@@ -129,7 +129,7 @@ describe('maalikerrokset', () => {
     // Rakennusvahinko on aseen kerroin kertaa isku.
     sw.dead = true; sw.hp = 0;
     const farm = a.raise('farm', 34, 24, 1), hp = farm.hp;
-    a.command({ unitIds: [bmb.id], kind: 'attack', points: [{ x: 35, y: 25 }], targetId: farm.id, strength: 2 });
+    a.command({ unitIds: [bmb.id], kind: 'attack', points: [{ x: 35, y: 25 }], targetId: farm.id });
     a.until(() => farm.hp < hp, 20 * TPS);
     const lost = hp - farm.hp, w = STATS.bomber.weapon!;
     expect(lost).toBeGreaterThanOrEqual(w.dmgMin * 2 * 0.5);
@@ -389,14 +389,14 @@ describe('protokolla ja determinismi', () => {
   it('board- ja unload-käskyt kulkevat verkon yli muuttumattomina, ja väärä laji hylätään', () => {
     const parse = (m: unknown): ClientMessage | null => parseClientMessage(JSON.stringify(m));
     const good: ClientMessage[] = [
-      { t: 'cmd', spec: { unitIds: [1, 2], kind: 'board', points: [{ x: 3, y: 4 }], strength: 1, targetId: 9 } },
-      { t: 'cmd', spec: { unitIds: [9], kind: 'unload', points: [{ x: 30.5, y: 4 }], strength: 1, append: true } },
-      { t: 'cmd', spec: { unitIds: [1], kind: 'move', points: [{ x: 3, y: 4 }], strength: 1, then: [{ kind: 'board', points: [], strength: 1, targetId: 9 }] } },
-      { t: 'cmd', spec: { unitIds: [9], kind: 'move', points: [{ x: 3, y: 4 }], strength: 1, then: [{ kind: 'unload', points: [{ x: 5, y: 6 }], strength: 1 }] } },
+      { t: 'cmd', spec: { unitIds: [1, 2], kind: 'board', points: [{ x: 3, y: 4 }], targetId: 9 } },
+      { t: 'cmd', spec: { unitIds: [9], kind: 'unload', points: [{ x: 30.5, y: 4 }], append: true } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'move', points: [{ x: 3, y: 4 }], then: [{ kind: 'board', points: [], targetId: 9 }] } },
+      { t: 'cmd', spec: { unitIds: [9], kind: 'move', points: [{ x: 3, y: 4 }], then: [{ kind: 'unload', points: [{ x: 5, y: 6 }] }] } },
       { t: 'train', buildingId: 5, kind: 'rocketTower' }, { t: 'train', buildingId: 5, kind: 'fighter' }, { t: 'train', buildingId: 5, kind: 'bomber' }, { t: 'train', buildingId: 5, kind: 'airTransport' },
     ];
     for (const m of good) expect(parse(m)).toEqual(m);
-    expect(parse({ t: 'cmd', spec: { unitIds: [1], kind: 'embark', points: [], strength: 1 } })).toBeNull();
+    expect(parse({ t: 'cmd', spec: { unitIds: [1], kind: 'embark', points: [] } })).toBeNull();
   });
 
   it('kuljetukset ja ilmataistelu ovat deterministisiä', () => {

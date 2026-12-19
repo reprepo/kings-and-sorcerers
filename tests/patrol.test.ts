@@ -34,7 +34,7 @@ describe('partio', () => {
   it('Shift-pisteet muodostavat kierroksen kaikkien pisteiden kautta', () => {
     const a = arena();
     const u = a.put(0, 'archer', 20.5, 18.5);
-    a.command({ unitIds: [u.id], kind: 'move', points: [p(26.5, 18.5)], patrol: true, then: [{ kind: 'move', points: [p(26.5, 24.5)], strength: 1, patrol: true }] });
+    a.command({ unitIds: [u.id], kind: 'move', points: [p(26.5, 18.5)], patrol: true, then: [{ kind: 'move', points: [p(26.5, 24.5)], patrol: true }] });
     const seen = visits(a, u, [p(20.5, 18.5), p(26.5, 18.5), p(26.5, 24.5)], 60 * TPS);
     expect(seen.slice(0, 7)).toEqual([0, 1, 2, 0, 1, 2, 0]);
     // Pelaaja näkee partion: jonossa on partiovaiheita ja reitillä partiopisteet.
@@ -137,7 +137,7 @@ describe('partio', () => {
 
   it('käyttöliittymä rakentaa partiokäskyn ja protokolla hyväksyy sen', () => {
     const own = [{ id: 1, kind: 'worker', thrall: null, live: true } as unknown as OwnView, { id: 2, kind: 'archer', thrall: null, live: true } as unknown as OwnView];
-    const specs = buildSpecs(own, [{ intent: { type: 'patrol', at: p(10.5, 10.5) }, strength: 1 }, { intent: { type: 'patrol', at: p(14.5, 10.5) }, strength: 1 }], false);
+    const specs = buildSpecs(own, [{ intent: { type: 'patrol', at: p(10.5, 10.5) } }, { intent: { type: 'patrol', at: p(14.5, 10.5) } }], false);
     expect(specs).toHaveLength(1);
     expect(specs[0]).toMatchObject({ unitIds: [1, 2], kind: 'move', patrol: true, then: [{ kind: 'move', patrol: true }] });
     expect(stepLabel({ type: 'patrol', at: p(1, 1) })).toMatch(/Patrol|Partioi/);

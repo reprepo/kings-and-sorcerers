@@ -58,7 +58,7 @@ function dodge(m: Mind, u: OwnView): boolean {
   const close = foesNear(m, u, 6.5, SECOND);
   if (close.length === 0 || powerOf(m, m.soldiers.filter((s) => s.live && gap(s, u) < 8)) > 120) return false;
   const f = least(close, (o) => gap(o, u))!, home = { x: m.home.x - m.front.x * 4, y: m.home.y - m.front.y * 4 };
-  order(m, [u], 'move', [gap(u, m.home) > 9 ? home : toward(u, f, -7)], { strength: 3 });
+  order(m, [u], 'move', [gap(u, m.home) > 9 ? home : toward(u, f, -7)]);
   return true;
 }
 
@@ -89,7 +89,7 @@ function ensnare(m: Mind, d: Deceit, u: OwnView): void {
   // Tavallinen taso huomaa tilaisuuden vain joskus.
   if (!target || (m.skill.tricks < 1 && m.dice.next() > 0.35)) { if (target) d.castAt.set(target.id, m.tick); return; }
   d.castAt.set(target.id, m.tick);
-  m.game.command({ unitIds: [u.id], kind: 'cast', spell: 'mindControl', targetId: target.id, points: [], strength: 2 });
+  m.game.command({ unitIds: [u.id], kind: 'cast', spell: 'mindControl', targetId: target.id, points: [] });
 }
 
 // ---- Hallittu yksikkö ----
@@ -116,7 +116,7 @@ function useThrall(m: Mind, d: Deceit, u: OwnView, sorcerers: OwnView[]): void {
   if (!helper || left < 3 * SECOND) return;
   if (m.tick - d.movedAt > SECOND) {
     d.movedAt = m.tick;
-    order(m, [u], 'move', [helper], { strength: 3 });
+    order(m, [u], 'move', [helper]);
     if (gap(helper, u) > FORGE.radius - 1) order(m, [helper], 'move', [{ x: u.x, y: u.y }]);
   }
 }
@@ -127,7 +127,7 @@ function rewriteOrder(m: Mind, u: OwnView): boolean {
   if (!letter) return false;
   const base = foeBase(m), corners = [{ x: m.home.x, y: base.y }, { x: base.x, y: m.home.y }];
   const at = least(corners, (c) => -gap(c, letter.at ?? letter.from))!;
-  return m.game.forgeLetter(u.id, { kind: 'move', at: pointOf(openNear(m.land, at), m.mapSize), strength: 3 }) === 'ok';
+  return m.game.forgeLetter(u.id, { kind: 'move', at: pointOf(openNear(m.land, at), m.mapSize) }) === 'ok';
 }
 
 /** Valheellinen piirros: sorcerer väärentää kartan vapaasti manalla. */
@@ -197,13 +197,13 @@ function useDecoys(m: Mind, d: Deceit, w: War, decoys: OwnView[]): void {
     d.launches = w.launches;
     d.feint = decoys.length >= 5 && m.dice.next() < 0.55;
     const path = d.feint ? otherRoute(m, w, middle(decoys)) : w.path;
-    if (path.length > 0) order(m, decoys, 'move', path, { strength: 3, returnHome: false });
+    if (path.length > 0) order(m, decoys, 'move', path, { returnHome: false });
     return;
   }
   const plain = decoys.filter((u) => u.looks === 'swordsman' || u.looks === null);
   if (plain.length > 0 && m.dice.next() < 0.2) {
     const looks = m.dice.pick<UnitKind>(m.v.faction === 'brute' ? ['giant', 'swordsman', 'cavalry', 'archer'] : ['mole', 'swordsman', 'cavalry', 'archer']);
-    if (looks !== 'swordsman') m.game.command({ unitIds: plain.slice(0, 3).map((u) => u.id), kind: 'none', points: [], strength: 1, looks });
+    if (looks !== 'swordsman') m.game.command({ unitIds: plain.slice(0, 3).map((u) => u.id), kind: 'none', points: [], looks });
   }
   const post = toward(rally(m), m.home, -2), idle = decoys.filter((u) => u.state === 'idle' && gap(u, post) > 6 && gap(u, m.home) < 30);
   if (w.phase === 'home' && idle.length > 0 && m.tick % (4 * SECOND) < m.skill.pace) order(m, idle, 'move', [post], { returnHome: false, stance: 'dontAttack' });

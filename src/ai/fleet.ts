@@ -72,7 +72,7 @@ function tell(m: Mind, f: Fleet, us: readonly OwnView[], key: string, again: num
   send(due);
 }
 const follow = (m: Mind, us: readonly OwnView[], leader: number): void => {
-  if (us.length > 0) m.game.command({ unitIds: us.map((u) => u.id), kind: 'follow', targetId: leader, points: [], strength: 1 });
+  if (us.length > 0) m.game.command({ unitIds: us.map((u) => u.id), kind: 'follow', targetId: leader, points: [] });
 };
 
 // ---- Mitä vihollisen laivastosta tiedetään ----
@@ -187,8 +187,8 @@ export function runFleet(m: Mind, nav: Naval): void {
   // Lippulaiva taistelee (pelaajan lippulaiva odottaa oletuksena, kunnes sitä ammutaan); tulilaiva ei räjähdä telakan edustalla.
   for (const u of all) {
     if (!u.live || f.stanced.has(u.id)) continue;
-    if (u.kind === 'flagship' && u.stance !== 'fireAtWill') m.game.command({ unitIds: [u.id], kind: 'none', points: [], strength: 1, stance: 'fireAtWill' });
-    if (u.kind === 'fireShip' && u.stance !== 'dontAttack') m.game.command({ unitIds: [u.id], kind: 'none', points: [], strength: 1, stance: 'dontAttack' });
+    if (u.kind === 'flagship' && u.stance !== 'fireAtWill') m.game.command({ unitIds: [u.id], kind: 'none', points: [], stance: 'fireAtWill' });
+    if (u.kind === 'fireShip' && u.stance !== 'dontAttack') m.game.command({ unitIds: [u.id], kind: 'none', points: [], stance: 'dontAttack' });
     f.stanced.add(u.id);
   }
   retreat(m, f, all, port);
@@ -205,14 +205,14 @@ function retreat(m: Mind, f: Fleet, all: readonly OwnView[], port: Vec | null): 
     if (u.kind === 'fireShip') continue;
     if (dutyOf(f, u) === 'repair') {
       if (u.hp >= u.maxHp * 0.85) f.duty.set(u.id, 'guard');
-      else if (u.live && u.state === 'idle' && gap(u, port) > 8) tell(m, f, [u], 'port', 20, (us) => order(m, us, 'move', [port], { strength: 2 }));
+      else if (u.live && u.state === 'idle' && gap(u, port) > 8) tell(m, f, [u], 'port', 20, (us) => order(m, us, 'move', [port]));
       continue;
     }
     if (u.hp >= u.maxHp * (u.kind === 'flagship' ? 0.55 : 0.4)) continue;
     leave(f, u.id);
     f.duty.set(u.id, 'repair');
     f.stats.retreats++;
-    if (gap(u, port) > 6) tell(m, f, [u], 'port', 0, (us) => order(m, us, 'move', [port], { strength: 2 }));
+    if (gap(u, port) > 6) tell(m, f, [u], 'port', 0, (us) => order(m, us, 'move', [port]));
   }
 }
 /** Laiva pois saattueesta ja rannan tyhjennyksestä. */
@@ -251,7 +251,7 @@ export function escortVoyage(m: Mind, nav: Naval, v: Voyage): void {
   // edustalle (hyökkäysliike, voima 1: ne ampuvat matkalla ja perillä uhkaa): kuljetusten perässä ne tukkivat sataman ja
   // purkupaikan, ja isoilla kartoilla maihinnousut jäivät puolitiehen (docs/VAIHE6.md, Merisota).
   const cover = flee ? null : coverPoint(m, v);
-  if (cover) order(m, picked, 'attack', [cover], { strength: 1 });
+  if (cover) order(m, picked, 'attack', [cover]);
   else follow(m, picked, v.ships[0]);
   f.convoys.push({ voyage: v, ids: picked.map((u) => u.id), lead: v.ships[0], cover: cover ?? undefined });
   f.stats.escorts++;
@@ -405,7 +405,7 @@ function stepClearing(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], po
       continue;
     }
     tell(m, f, [u], `shell${t.id}`, 30, (us) => m.game.command({
-      unitIds: us.map((o) => o.id), kind: 'move', points: [spot], strength: 2, then: [{ kind: 'attack', points: [t.at], targetId: t.id, strength: 1 }],
+      unitIds: us.map((o) => o.id), kind: 'move', points: [spot], then: [{ kind: 'attack', points: [t.at], targetId: t.id }],
     }));
   }
 }
@@ -432,7 +432,7 @@ function fireShip(m: Mind, f: Fleet, u: OwnView, all: readonly OwnView[], port: 
   if (best) {
     f.duty.set(u.id, 'fire');
     f.stats.fires++;
-    tell(m, f, [u], `fire${best.id}`, 0, (us) => order(m, us, 'attack', [{ x: best!.x, y: best!.y }], { targetId: best!.id, stance: 'fireAtWill', strength: 1 }));
+    tell(m, f, [u], `fire${best.id}`, 0, (us) => order(m, us, 'attack', [{ x: best!.x, y: best!.y }], { targetId: best!.id, stance: 'fireAtWill' }));
     return;
   }
   // Vaikea lähettää tulilaivan myös kauemmas: vihollisen laivarykelmään, joka on nähty äskettäin (esimerkiksi sen telakan
@@ -441,7 +441,7 @@ function fireShip(m: Mind, f: Fleet, u: OwnView, all: readonly OwnView[], port: 
   if (raid) {
     f.duty.set(u.id, 'fire');
     f.stats.fires++;
-    tell(m, f, [u], 'raid', 0, (us) => order(m, us, 'attack', [raid], { stance: 'fireAtWill', strength: 1 }));
+    tell(m, f, [u], 'raid', 0, (us) => order(m, us, 'attack', [raid], { stance: 'fireAtWill' }));
   } else if (u.state === 'idle' && gap(u, port) > 8) tell(m, f, [u], 'port', 20, (us) => order(m, us, 'move', [port]));
 }
 
@@ -484,7 +484,7 @@ function submarine(m: Mind, f: Fleet, u: OwnView, port: Vec | null): void {
   if (m.tick - f.scoutAt < (hard(m) ? 3 : 5) * MINUTE || (!hard(m) && newsAge(m) < 4 * MINUTE)) return;
   const route = diveRoute(m, u);
   if (route.length === 0) return;
-  m.game.command({ unitIds: [u.id], kind: 'move', points: route, strength: 2, returnHome: true });
+  m.game.command({ unitIds: [u.id], kind: 'move', points: route, returnHome: true });
   f.duty.set(u.id, 'scout'); f.scoutFrom = m.tick; f.stats.dives++;
 }
 
@@ -552,7 +552,7 @@ function control(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], port: V
   const theirs = armed(t), force = sea.filter((u) => gap(u, port) < 14 || gap(u, t) < 14);
   if (theirs > 0 && power(force) < theirs * (m.skill.fleet === 'fixed' ? 1 : 1.2)) {
     // Heikompi: laivoja ei syötetä yksitellen vahvempaan laivastoon. Kauempana olevat palaavat telakan suojaan.
-    tell(m, f, guards.filter((u) => u.live && gap(u, port) > 8), 'port', 10, (us) => order(m, us, 'move', [port], { strength: 2 }));
+    tell(m, f, guards.filter((u) => u.live && gap(u, port) > 8), 'port', 10, (us) => order(m, us, 'move', [port]));
     return;
   }
   // Aseeton kohde (kuljetus, vene, pinnalla oleva sukellusvene): hävittäjälaivat riittävät. Laivastoa vastaan lähtevät kaikki.

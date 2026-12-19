@@ -52,7 +52,7 @@ describe('yksiköiden käskyjonon toisto', () => {
   it('lähtee kaikille valituille CommandSpec.repeat-kenttänä', () => {
     const a = unit('swordsman'), w = unit('worker'), s = unit('scout');
     expect(recipients([a, w, s], 'repeat').map((u) => u.id)).toEqual([a.id, w.id, s.id]);
-    expect(buildCommand([a, w], { type: 'repeat', on: true })).toEqual({ unitIds: [a.id, w.id], points: [], strength: 1, kind: 'none', repeat: true });
+    expect(buildCommand([a, w], { type: 'repeat', on: true })).toEqual({ unitIds: [a.id, w.id], points: [], kind: 'none', repeat: true });
   });
   it('seuraava arvo: pois vain, kun kaikilla on (tai on menossa) päälle', () => {
     const on = unit('archer', { repeat: true }), off = unit('archer');

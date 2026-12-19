@@ -150,12 +150,12 @@ describe('käskyt ja väärentäminen selaimessa', () => {
   });
   it('kielletty muutos ei lähde palvelimelle', () => {
     const { g, sent } = game(thrall({ what: 'sketch' })), mark = { type: 'removeMark', id: 1 } as const;
-    expect(g.forgeLetter(77, { kind: 'stop', at: null, strength: 1 })).toBe('far');
+    expect(g.forgeLetter(77, { kind: 'stop', at: null })).toBe('far');
     expect(game(thrall(null)).g.forgeSketch(77, [mark])).toBe('far');
     expect(game(at(1)).g.forgeSketch(77, [mark])).toBe('notPossible');
     expect(g.train(12345, 'worker')).toBe('notPossible');
     expect(sent).toEqual([]);
-    g.command({ unitIds: [77], kind: 'stop', points: [], strength: 1 });
+    g.command({ unitIds: [77], kind: 'stop', points: [] });
     expect(sent).toHaveLength(1);
   });
 });

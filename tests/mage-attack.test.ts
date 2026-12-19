@@ -44,7 +44,7 @@ describe('velhon energiaisku', () => {
     expect(farm.hp).toBe(hp);
     // Toinen maatila kaukana ensimmäisestä, jottei velho jää matkalla ampumaan lähempää.
     const far = a.raise('farm', 20, 34, 1);
-    a.command({ unitIds: [m.id], kind: 'attack', points: [{ x: 21, y: 35 }], targetId: far.id, strength: 2 });
+    a.command({ unitIds: [m.id], kind: 'attack', points: [{ x: 21, y: 35 }], targetId: far.id, stance: 'dontAttack' });
     a.until(() => far.hp < hp, 600);
     expect(m.y).toBeGreaterThan(27);
   });
@@ -154,7 +154,7 @@ describe('paikan pitäminen (hold position)', () => {
 
   it('käsky välittyy verkon ja käskyn väärennyksen läpi', async () => {
     const { parseClientMessage } = await import('../src/net/protocol');
-    const spec = { unitIds: [1], kind: 'none', points: [], strength: 1, stance: 'whenAttacked', hold: true };
+    const spec = { unitIds: [1], kind: 'none', points: [], stance: 'whenAttacked', hold: true };
     expect(parseClientMessage(JSON.stringify({ t: 'cmd', spec }))).toMatchObject({ spec: { stance: 'whenAttacked', hold: true } });
     // Vanha neljäs tila ei enää kelpaa: paikan pitäminen on oma kytkimensä.
     expect(parseClientMessage(JSON.stringify({ t: 'cmd', spec: { ...spec, stance: 'standGround' } }))).toBeNull();

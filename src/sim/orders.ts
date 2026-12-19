@@ -22,7 +22,7 @@ const redirected = (u: Unit, order: Order): Unit => (u.thrall && order.by !== u.
 /** Käskyn saaja sellaisena kuin käskijä sen tuntee. */
 export interface Addressee { id: number; kind: UnitKind; x: number; y: number }
 
-type StepSpec = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'> & { kind: CommandSpec['kind'] };
+type StepSpec = Pick<CommandSpec, 'points' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'> & { kind: CommandSpec['kind'] };
 
 /** Työkäskyn kohde. null = käsky ei tarkoita mitään. Loitsun paikan täyttää belief: se on kohteen paikka pelaajan tiedon mukaan. */
 export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uint8Array): { gather?: Gather; site?: Site; tiles?: Vec[]; at: Vec } | null {
@@ -89,7 +89,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
         : orderTargets(one.points, at, chart, iceRisky(w));
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
-      strength: one.strength, targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : 0, chart, from,
+      targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : 0, chart, from,
       ...(isLine ? { line: true } : {}),
       ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
     };
@@ -126,7 +126,7 @@ function patrolHome(order: Order, start: Addressee[], chart: Uint8Array, from: V
   const dest = start.length > 0 ? { x, y } : vec(from);
   return {
     id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: 'move', points: [dest], slots, dest,
-    strength: order.steps.find((s) => s.patrol)?.strength ?? 1, targetId: 0, chart, from, patrol: true,
+    targetId: 0, chart, from, patrol: true,
   };
 }
 
@@ -368,7 +368,7 @@ export function patrolRepair(w: World, u: Unit): boolean {
   u.rejected.set(-best.id, w.tick + PATROL_REPAIR_AGAIN); // negatiivinen avain: rakennus, ei yksikkö
   const at = centreOf(best);
   const fix: Step = {
-    id: `${cur.id}r`, seq: cur.seq, kind: 'repair', points: [at], dest: at, slots: new Map([[u.id, at]]), strength: 1, targetId: 0,
+    id: `${cur.id}r`, seq: cur.seq, kind: 'repair', points: [at], dest: at, slots: new Map([[u.id, at]]), targetId: 0,
     site: { id: best.id, kind: best.kind, x: best.x, y: best.y }, chart: cur.chart, from: cur.from,
   };
   u.queue.unshift(fix, cur);
@@ -471,7 +471,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2;
   u.active = {
     seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
-    points, leg: 0, strength: step.strength, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
+    points, leg: 0, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
     home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: step.targetId,
     ...(step.own ? { own: true } : {}),
     ...(ground ? { ground: true } : {}), ...(groundTree ? { groundTree: true } : {}),

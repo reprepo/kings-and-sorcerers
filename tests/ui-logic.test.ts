@@ -130,7 +130,7 @@ describe('käskyt', () => {
   const all = [sword, scout, boss, mess, far];
 
   it('tilannetta kysytään vain kaukaisilta', () => {
-    expect(buildCommand(all, { type: 'query' })).toEqual({ unitIds: [far.id], kind: 'none', points: [], strength: 1 });
+    expect(buildCommand(all, { type: 'query' })).toEqual({ unitIds: [far.id], kind: 'none', points: [] });
     expect(buildCommand([sword], { type: 'query' })).toBeNull();
   });
   it('käytöstila, fight ja seis', () => {
@@ -140,7 +140,7 @@ describe('käskyt', () => {
   });
   it('palaa kotiin on asetus kaikille käskettäville lajeille', () => {
     const worker = unit('worker'), busyMess = unit('messenger', { busy: true });
-    expect(buildCommand([worker, scout, mess, busyMess], { type: 'returnHome', on: true })).toEqual({ unitIds: [worker.id, scout.id, mess.id], kind: 'none', points: [], strength: 1, returnHome: true });
+    expect(buildCommand([worker, scout, mess, busyMess], { type: 'returnHome', on: true })).toEqual({ unitIds: [worker.id, scout.id, mess.id], kind: 'none', points: [], returnHome: true });
   });
 });
 
@@ -215,7 +215,7 @@ describe('yhteenveto', () => {
   it('kaivautuminen koskee vain M.O.L.E:a, ja kaukaisen pyyntö muistetaan', () => {
     const up = unit('mole'), far = unit('mole', { live: false, awaiting: true }), other = unit('archer');
     const spec = buildCommand([up, far, other], { type: 'burrow', on: true })!;
-    expect(spec).toEqual({ unitIds: [up.id, far.id], kind: 'none', points: [], strength: 1, burrow: true });
+    expect(spec).toEqual({ unitIds: [up.id, far.id], kind: 'none', points: [], burrow: true });
     expect(buildCommand([other], { type: 'burrow', on: true })).toBeNull();
     const req = new Map<number, Requested>();
     expect(nextBurrow([up, far, other], req)).toBe(true);

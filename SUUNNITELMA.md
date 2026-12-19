@@ -60,8 +60,7 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, jota ette ole vielä vahvistaneet. Mu
 * **Ammu kohtaan (G)**: räjähtäviä ammuksia ampuvat (katapultti, pommittaja, lentävä vaunu ja taistelulaiva) tulittavat valittua maapistettä, kunnes saavat uuden käskyn. Jousiampujat, velhot, jousitorni ja linna eivät osaa tätä, ja sekavalinnassa muut jättävät käskyn väliin. Valitulle **cannon towerille** voi antaa saman käskyn kantaman sisälle; **Seis (S)** palauttaa sen ampumaan itse lähintä vihollista.
 * Katapultti, pommittaja ja cannon tower kaatavat puita räjähdyksillään (3 osumaa puuta kohti). Kun G-käsky osuu puuruutuun, ampuminen loppuu puun kaaduttua. Katapulttien ja pommittajien aluehyökkäys pelkkään metsään raivaa alueen puut.
 * Valikossa on valinta **Palaa kotiin, kun valmis**: joukko kävelee käskyn jälkeen itse kotiin. Kun se tulee näkökenttään, se muuttuu harmaasta haamusta oikeaksi joukoksi, joka näkyy reaaliajassa.
-* **Fight**-komennolla joukko pysähtyy aina taistelemaan, vaikka sillä olisi voimakas käsky mennä jonnekin.
-* Käskyä antaessa valitaan, miten voimakas se on. Tasot ovat normaali, voimakas (ohittaa käytöstilan) ja ehdoton (ohittaa myös fightin). *(kolme tasoa on ehdotus)*
+* **Fight**-komennolla joukko pysähtyy aina taistelemaan, vaikka sillä olisi käsky mennä jonnekin.
 
 ## 4\. Huijaaminen
 

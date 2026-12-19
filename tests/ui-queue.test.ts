@@ -13,50 +13,50 @@ const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
 });
 const sword = unit('swordsman'), far = unit('archer', { live: false }), scout = unit('scout'), boss = unit('commander'), worker = unit('worker'), mess = unit('messenger'), busyMess = unit('messenger', { busy: true });
 const p = { x: 5.5, y: 6.5 }, q = { x: 20.5, y: 21.5 };
-const step = (intent: StepIntent, strength: Step['strength'] = 1, othersMove = false): Step => ({ intent, strength, othersMove });
-const one = (units: OwnView[], intent: StepIntent, strength: Step['strength'] = 1) => buildSpecs(units, [step(intent, strength)], false);
+const step = (intent: StepIntent, othersMove = false): Step => ({ intent, othersMove });
+const one = (units: OwnView[], intent: StepIntent) => buildSpecs(units, [step(intent)], false);
 
 describe('yksi käsky', () => {
   it('liike koskee kaikkia paitsi matkalla olevaa viestinviejää eikä muuta fightia', () => {
-    expect(one([sword, scout, boss, mess, busyMess, far], { type: 'move', at: p }, 2))
-      .toEqual([{ unitIds: [sword.id, scout.id, boss.id, mess.id, far.id], kind: 'move', points: [p], strength: 2 }]);
+    expect(one([sword, scout, boss, mess, busyMess, far], { type: 'move', at: p }))
+      .toEqual([{ unitIds: [sword.id, scout.id, boss.id, mess.id, far.id], kind: 'move', points: [p] }]);
     expect(one([busyMess], { type: 'move', at: p })).toEqual([]);
   });
   it('Fight on liike, joka kytkee fightin', () => {
-    expect(one([sword, scout], { type: 'fight', at: p }, 3)).toEqual([{ unitIds: [sword.id, scout.id], kind: 'move', points: [p], strength: 3, fight: true }]);
-    expect(one([scout], { type: 'fight', at: p }, 3)).toEqual([{ unitIds: [scout.id], kind: 'move', points: [p], strength: 1 }]);
+    expect(one([sword, scout], { type: 'fight', at: p })).toEqual([{ unitIds: [sword.id, scout.id], kind: 'move', points: [p], fight: true }]);
+    expect(one([scout], { type: 'fight', at: p })).toEqual([{ unitIds: [scout.id], kind: 'move', points: [p] }]);
   });
   it('hyökkäykseen lähtevät vain aseelliset, ja kohde kulkee mukana', () => {
-    expect(one([sword, scout, boss], { type: 'attack', at: p, targetId: 77 })).toEqual([{ unitIds: [sword.id, boss.id], kind: 'attack', points: [p], strength: 1, targetId: 77 }]);
+    expect(one([sword, scout, boss], { type: 'attack', at: p, targetId: 77 })).toEqual([{ unitIds: [sword.id, boss.id], kind: 'attack', points: [p], targetId: 77 }]);
     expect(one([scout], { type: 'attack', at: p })).toEqual([]);
   });
   it('hakeminen koskee työläisiä, ja kuningas auttaa vain työläisen aloittamaa rakennusta', () => {
     const units = [worker, boss, sword];
-    expect(one(units, { type: 'gather', at: p, what: 'gold' }, 3)).toEqual([{ unitIds: [worker.id], kind: 'gather', points: [p], strength: 1 }]);
+    expect(one(units, { type: 'gather', at: p, what: 'gold' })).toEqual([{ unitIds: [worker.id], kind: 'gather', points: [p] }]);
     expect(one(units, { type: 'build', building: 'farm', at: { x: 3, y: 4 } })).toMatchObject([{ unitIds: [worker.id, boss.id], kind: 'build', points: [{ x: 3, y: 4 }], building: 'farm' }]);
     expect(one([boss], { type: 'build', building: 'farm', at: p })).toEqual([]);
     expect(one([boss], { type: 'build', building: 'main', at: p })).toHaveLength(1);
     expect(one(units, { type: 'assist', buildingId: 4, at: p })).toMatchObject([{ unitIds: [worker.id, boss.id], kind: 'assist', points: [], buildingId: 4 }]);
   });
-  it('pisteet pysyvät kartalla, ja pelkkien scoutien voimakkuus on normaali', () => {
-    expect(one([scout], { type: 'move', at: { x: -4, y: 200 } }, 3)).toMatchObject([{ strength: 1, points: [{ x: 0.5, y: 95.5 }] }]);
+  it('pisteet pysyvät kartalla', () => {
+    expect(one([scout], { type: 'move', at: { x: -4, y: 200 } })).toMatchObject([{ points: [{ x: 0.5, y: 95.5 }] }]);
   });
   it('muodostelmaviiva säilyy liikkeessä, fightissa ja hyökkäyksessä, ja stepLabel nimeää linjat', () => {
     const line = [{ x: 10, y: 20 }, { x: 20, y: 20 }];
-    expect(one([sword, scout], { type: 'move', at: p, line }, 2)).toEqual([
-      { unitIds: [sword.id, scout.id], kind: 'move', points: [p], strength: 2, line },
+    expect(one([sword, scout], { type: 'move', at: p, line })).toEqual([
+      { unitIds: [sword.id, scout.id], kind: 'move', points: [p], line },
     ]);
-    expect(one([sword, scout], { type: 'fight', at: p, line }, 3)).toEqual([
-      { unitIds: [sword.id, scout.id], kind: 'move', points: [p], strength: 3, fight: true, line },
+    expect(one([sword, scout], { type: 'fight', at: p, line })).toEqual([
+      { unitIds: [sword.id, scout.id], kind: 'move', points: [p], fight: true, line },
     ]);
-    expect(one([sword, boss], { type: 'attack', at: p, line }, 2)).toEqual([
-      { unitIds: [sword.id, boss.id], kind: 'attack', points: [p], strength: 2, line },
+    expect(one([sword, boss], { type: 'attack', at: p, line })).toEqual([
+      { unitIds: [sword.id, boss.id], kind: 'attack', points: [p], line },
     ]);
     // Linja säilyy myös käskyjonon then-vaiheissa ja pisteet rajataan kartalle.
     const rawLine = [{ x: -5, y: 10 }, { x: 150, y: 10 }];
-    expect(buildSpecs([sword], [step({ type: 'move', at: p }), step({ type: 'attack', at: q, line: rawLine }, 2)], true)).toEqual([{
-      unitIds: [sword.id], kind: 'move', points: [p], strength: 1, append: true,
-      then: [{ kind: 'attack', points: [q], strength: 2, line: [{ x: 0.5, y: 10 }, { x: 95.5, y: 10 }] }],
+    expect(buildSpecs([sword], [step({ type: 'move', at: p }), step({ type: 'attack', at: q, line: rawLine })], true)).toEqual([{
+      unitIds: [sword.id], kind: 'move', points: [p], append: true,
+      then: [{ kind: 'attack', points: [q], line: [{ x: 0.5, y: 10 }, { x: 95.5, y: 10 }] }],
     }]);
     expect([
       stepLabel({ type: 'move', at: p, line }),
@@ -67,10 +67,10 @@ describe('yksi käsky', () => {
 });
 
 describe('käskyjono', () => {
-  it('kerätyt käskyt lähtevät yhtenä, ja jokaisella on oma voimakkuutensa', () => {
-    expect(buildSpecs([sword, far], [step({ type: 'fight', at: p }, 1), step({ type: 'move', at: q }, 3), step({ type: 'attack', at: p }, 2)], true)).toEqual([{
-      unitIds: [sword.id, far.id], kind: 'move', points: [p], strength: 1, fight: true, append: true,
-      then: [{ kind: 'move', points: [q], strength: 3 }, { kind: 'attack', points: [p], strength: 2 }],
+  it('kerätyt käskyt lähtevät yhtenä', () => {
+    expect(buildSpecs([sword, far], [step({ type: 'fight', at: p }), step({ type: 'move', at: q }), step({ type: 'attack', at: p })], true)).toEqual([{
+      unitIds: [sword.id, far.id], kind: 'move', points: [p], fight: true, append: true,
+      then: [{ kind: 'move', points: [q] }, { kind: 'attack', points: [p] }],
     }]);
   });
   it('jokainen joukko saa vain sille sopivat vaiheet', () => {
@@ -79,8 +79,8 @@ describe('käskyjono', () => {
     expect(buildSpecs([scout], [step({ type: 'attack', at: q })], true)).toEqual([]);
   });
   it('oikea klikkaus kaivokseen vie muut samaan paikkaan', () => {
-    expect(buildSpecs([worker, sword], [step({ type: 'gather', at: p, what: 'gold' }, 2, true)], false)).toMatchObject([
-      { unitIds: [worker.id], kind: 'gather', strength: 1 }, { unitIds: [sword.id], kind: 'move', points: [p], strength: 2 },
+    expect(buildSpecs([worker, sword], [step({ type: 'gather', at: p, what: 'gold' }, true)], false)).toMatchObject([
+      { unitIds: [worker.id], kind: 'gather' }, { unitIds: [sword.id], kind: 'move', points: [p] },
     ]);
   });
   it('haku ja seuranta ovat aina viimeisiä, ja seuranta jättää kohteen itsensä pois', () => {
@@ -91,7 +91,7 @@ describe('käskyjono', () => {
     expect(stepLabel(followStep.intent)).toBe('Seuraa työläistä');
     expect(stepLabel({ type: 'follow', targetId: 9, targetKind: 'commander', ally: true, at: p })).toBe('Seuraa liittolaisen kuningasta');
     const specs = buildSpecs([worker, sword], [followStep], false);
-    expect(specs).toEqual([{ unitIds: [sword.id], kind: 'follow', points: [], strength: 1, targetId: worker.id }]);
+    expect(specs).toEqual([{ unitIds: [sword.id], kind: 'follow', points: [], targetId: worker.id }]);
   });
   it('kerätyt rakennukset varaavat hintansa ja paikkansa', () => {
     const farm = step({ type: 'build', building: 'farm', at: { x: 10, y: 10 } });
@@ -103,7 +103,7 @@ describe('käskyjono', () => {
   });
   it('muurilinja on yksi käsky, jossa on monta ruutua, ja sen hinta lasketaan paloista', () => {
     const tiles = [{ x: 3, y: 4 }, { x: 4, y: 4 }, { x: 5, y: 4 }], wall: StepIntent = { type: 'build', building: 'wall', at: tiles[0]!, tiles };
-    expect(buildSpecs([worker], [step(wall)], false)).toEqual([{ unitIds: [worker.id], kind: 'build', building: 'wall', points: tiles, strength: 1 }]);
+    expect(buildSpecs([worker], [step(wall)], false)).toEqual([{ unitIds: [worker.id], kind: 'build', building: 'wall', points: tiles }]);
     expect(unreserved({ gold: 100, wood: 100, foodUsed: 0, foodCap: 0 }, [step(wall)])).toMatchObject({ gold: 85, wood: 70 });
     expect(overlapsQueued([step(wall)], 'farm', { x: 5, y: 3 }, 'ok')).toBe('blocked');
     expect(overlapsQueued([step(wall)], 'farm', { x: 6, y: 3 }, 'ok')).toBe('ok');
@@ -139,9 +139,9 @@ describe('portti kesken olevaan muuriin', () => {
   it('aloitettu pala tehdään valmiiksi ennen porttia, ja loput muurista vasta portin jälkeen', () => {
     const steps = gateFirstSteps(gate, [{ id: 9, x: 1, y: 5, size: 1 }], [], [{ x: 2, y: 5 }, { x: 3, y: 5 }]);
     expect(buildSpecs([worker], steps, false)).toEqual([{
-      unitIds: [worker.id], kind: 'assist', points: [], strength: 1, buildingId: 9, then: [
-        { kind: 'build', points: [{ x: 6, y: 5 }], strength: 1, building: 'gate' },
-        { kind: 'build', points: [{ x: 2, y: 5 }, { x: 3, y: 5 }], strength: 1, building: 'wall' }],
+      unitIds: [worker.id], kind: 'assist', points: [], buildingId: 9, then: [
+        { kind: 'build', points: [{ x: 6, y: 5 }], building: 'gate' },
+        { kind: 'build', points: [{ x: 2, y: 5 }, { x: 3, y: 5 }], building: 'wall' }],
     }]);
   });
   it('aiemmin käsketty portti ei unohdu, ja valmiiseen muuriin ei jää tyhjää vaihetta', () => {

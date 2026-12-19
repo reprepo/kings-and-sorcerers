@@ -121,7 +121,7 @@ describe('maihinnousun saattajat', () => {
     const drop = beaches(m, b, 1, (p) => gap(p, goal));
     const riders = s.view.own.filter((u) => u.id >= 200 && u.id < 204);
     const transport = s.view.own.find((u) => u.id === 300)!;
-    const voyage = embark(m, nav, 'invade', riders, [transport], { isle: b, goal, drop }, () => [{ kind: 'attack', points: [goal], strength: 1 }])!;
+    const voyage = embark(m, nav, 'invade', riders, [transport], { isle: b, goal, drop }, () => [{ kind: 'attack', points: [goal] }])!;
     expect(voyage).not.toBeNull();
     for (const u of riders) { u.aboard = 300; u.x = transport.x; u.y = transport.y; }
     transport.cargo = riders.map((u) => u.id);
@@ -136,8 +136,7 @@ describe('maihinnousun saattajat', () => {
     expect(landing('easy').escorts).toEqual([]);
     const normal = landing('normal');
     expect(normal.escorts).toEqual([410, 411]);
-    // Saattajat taistelevat matkalla (voimakkuus 1), ja suojapaikka on vedessä purkupaikan edustalla.
-    expect(normal.follows.every((o) => o.strength === 1)).toBe(true);
+    // Suojapaikka on vedessä purkupaikan edustalla.
     for (const o of normal.follows) {
       const p = o.points[0];
       expect(normal.m.walk[Math.floor(p.y) * N + Math.floor(p.x)]).toBe(T.WATER);

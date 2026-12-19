@@ -111,7 +111,7 @@ describe('liikkuva kuningas', () => {
     expect(a.texts().at(-1)).toBe('Kuningas pysähtyi: reitti on poikki.');
   });
 
-  it('taistelee samoilla säännöillä: lyö takaisin, hyökkää käskystä, ohittaa voimakkaalla', () => {
+  it('taistelee samoilla säännöillä: lyö takaisin, hyökkää käskystä, ohittaa liikekäskyllä', () => {
     const a = arena();
     const chief = a.me.king;
     for (const u of a.w.units) if (u.kind === 'swordsman') u.stance = 'dontAttack';
@@ -119,7 +119,7 @@ describe('liikkuva kuningas', () => {
     calm.stance = 'dontAttack';
     a.run(60);
     expect(calm.hp).toBe(120); // attack when attacked ei aloita
-    a.command({ unitIds: [chief.id], points: [{ x: 30.5, y: 15.5 }], strength: 2, stance: 'fireAtWill' });
+    a.command({ unitIds: [chief.id], points: [{ x: 30.5, y: 15.5 }], stance: 'fireAtWill' });
     a.until(() => !chief.active);
     expect(calm.hp).toBe(120);
     a.command({ unitIds: [chief.id], kind: 'attack', points: [{ x: 19.5, y: 16.5 }] });
