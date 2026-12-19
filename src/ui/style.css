@@ -347,6 +347,9 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 /* Pysyvä valinta, jossa on rasti */
 .kaskyt .koti { flex: 3 1 auto; flex-direction: column; gap: 1px; font-size: 14px; }
 .koti .arvo { font-weight: 400; font-size: 13px; }
+/* Toisto mahtuu Partion ja Seisin viereen kahdelle riville: nimi ja sen alla näppäin sekä tila */
+.kaskyt .toisto { display: block; flex: 2 1 130px; white-space: normal; }
+.toisto .arvo::before { content: ' · '; }
 /* Rakentaminen ja koulutus: nimi, hinta ja syy, miksi nappi ei ole käytössä */
 .rakenna { display: flex; flex-direction: column; gap: 5px; background: no-repeat left top / 100% 3px var(--viiva-vaaka); padding-top: 8px; }
 .ostot { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }

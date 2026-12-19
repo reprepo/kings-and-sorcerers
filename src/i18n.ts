@@ -389,12 +389,12 @@ export function mapKindErrorText(raw: string, lang: Lang = currentLang): string 
 /** Tulitilat (BAR-tyyli). Yksi nappi ja yksi näppäin kiertää ne, joten tiloilla ei ole omia näppäimiä. */
 export const STANCE_LABELS_EN: Record<Stance, { label: string; help: string }> = {
   fireAtWill: { label: 'Fire at will', help: 'Attacks any nearby enemy and helps nearby allies.' },
-  whenAttacked: { label: 'Attack when attacked', help: 'Only fights back against attackers.' },
+  whenAttacked: { label: 'Defend', help: 'Fights back when attacked and defends nearby allies and buildings. The king only fights back when hurt.' },
   dontAttack: { label: "Don't attack", help: 'Does not fight.' },
 };
 export const STANCE_LABELS_FI: Record<Stance, { label: string; help: string }> = {
   fireAtWill: { label: 'Hyökkää vapaasti', help: 'Hyökkää jokaisen lähelle tulevan vihollisen kimppuun ja auttaa lähellä olevia omia.' },
-  whenAttacked: { label: 'Puolustaudu', help: 'Lyö takaisin vain sitä, joka löi.' },
+  whenAttacked: { label: 'Puolustaudu', help: 'Lyö takaisin ja puolustaa lähellä olevia omia joukkoja ja rakennuksia. Kuningas lyö takaisin vain, kun häntä itseään vahingoitetaan.' },
   dontAttack: { label: 'Älä hyökkää', help: 'Ei taistele.' },
 };
 
