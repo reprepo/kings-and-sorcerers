@@ -101,7 +101,7 @@ function keys(): readonly HelpRow[] {
       ['M, A, G, F, O, P', 'move, attack (target or area), attack ground, fight, follow, patrol (Shift adds patrol points)'],
       ['A + own target', "destroy your own or an ally's unit or building (not a king or the last main building)"],
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
-      ['L, Shift + L, J, D', "next/previous stance (Don't attack → Attack when attacked → Fire at will), hold position, fight mode"],
+      ['L, Shift + L, J, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position, fight mode"],
       ['Click the stance button', 'left: next stance, right: previous'],
       ['N, X, U', 'Normal, Strong, Absolute'],
       ['G, W, I, R', 'workers: gather gold, gather wood, help build, repair'],

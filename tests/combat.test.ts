@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TPS, type Stance, type Strength, type UnitKind } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
 import { maxHpOf, type Unit } from '../src/sim/world';
-import { arena, gap, type Arena } from './arena';
+import { DUEL, arena, gap, type Arena } from './arena';
 
 /** Antaa käskyn suoraan, vaikka joukko on kaukana: lähetit testataan muualla. */
 function tell(a: Arena, u: Unit, spec: Parameters<Arena['command']>[0] | object): void {
@@ -95,7 +95,7 @@ describe('käskyn voimakkuus, käytöstila ja fight', () => {
 });
 
 describe('käytöstilat paikallaan', () => {
-  it('whenAttacked lyö takaisin vain lyöjää', () => {
+  it('whenAttacked lyö takaisin lyöjää eikä koske rauhalliseen', () => {
     const a = arena();
     const u = a.put(0, 'swordsman', 40.5, 40.5);
     u.stance = 'whenAttacked';
@@ -115,6 +115,64 @@ describe('käytöstilat paikallaan', () => {
     const foe = a.put(1, 'archer', 49.2, 40.5); // kauempana kuin 6 ruutua auttajasta
     a.until(() => foe.dead, 600);
     expect(helper.hp).toBeGreaterThan(0);
+  });
+
+  /** Vihollisen jousimies ampuu uhria, joka ei taistele. Palauttaa auttajan, jonka tila on Puolustaudu. */
+  const defended = (kind: 'swordsman' | 'minicommander' | 'commander') => {
+    const a = arena();
+    let helper = a.me.king;
+    if (kind !== 'commander') helper = a.put(0, kind, 40.5, 40.5);
+    else { Object.assign(helper, { x: 40.5, y: 40.5, px: 40.5, py: 40.5 }); helper.post = { x: 40.5, y: 40.5 }; }
+    helper.stance = 'whenAttacked';
+    const victim = a.put(0, 'swordsman', 44.5, 40.5);
+    victim.stance = 'dontAttack'; victim.rooted = true; victim.hp = 1e6;
+    const foe = a.put(1, 'archer', 49.2, 40.5);
+    foe.rooted = true;
+    return { a, helper, victim, foe };
+  };
+
+  it.each(['swordsman', 'minicommander'] as const)('whenAttacked: %s puolustaa lähellä olevaa omaa, jota lyödään, ja palaa paikalleen', (kind) => {
+    const { a, helper, foe } = defended(kind);
+    const calm = passive(a, 41.5, 40.5);
+    a.until(() => foe.dead, 600);
+    expect(calm.hp).toBe(120); // se, joka ei lyö ketään, saa olla
+    a.run(200);
+    expect(gap(helper, { x: 40.5, y: 40.5 })).toBeLessThan(1.6);
+  });
+
+  it('whenAttacked: kuningas ei auta muita vaan lyö takaisin vasta, kun häntä itseään vahingoitetaan', () => {
+    const { a, helper, foe } = defended('commander');
+    a.run(300, () => expect(helper.target).toBe(0));
+    expect(foe.hp).toBe(70);
+    expect(gap(helper, { x: 40.5, y: 40.5 })).toBeLessThan(0.1);
+    const angry = a.put(1, 'swordsman', 39.5, 40.5);
+    a.until(() => angry.dead, 600);
+    expect(helper.hp).toBeLessThan(500);
+  });
+
+  it('whenAttacked puolustaa lähellä olevaa rakennusta', () => {
+    const a = arena('true', undefined, undefined, { seats: DUEL }); // vihollinenkin voi käskeä joukkojaan
+    const farm = a.raise('farm', 42, 40);
+    const u = a.put(0, 'swordsman', 40.5, 40.5);
+    u.stance = 'whenAttacked';
+    const foe = a.put(1, 'giant', 47.5, 41); // jätti käy ensin käsketyn rakennuksen kimppuun
+    a.put(1, 'minicommander', 51.5, 41).stance = 'dontAttack'; // vie käskyn heti perille
+    a.run(1);
+    a.command({ unitIds: [foe.id], kind: 'attack', points: [{ x: 43, y: 41 }], targetId: farm.id }, 1);
+    a.until(() => farm.attackedAt > 0, 600);
+    a.until(() => u.target === foe.id, 10);
+    expect(u.hp).toBe(120); // lähti ennen kuin itse sai osumaa
+  });
+
+  it('whenAttacked ei luovuta kesken katapultin latauksen', () => {
+    const { a, helper, victim, foe } = defended('swordsman');
+    foe.dead = true;
+    victim.x = victim.px = 43.5;
+    const cat = a.put(1, 'catapult', 50.5, 40.5);
+    cat.rooted = true; cat.hp = 1e6;
+    a.until(() => helper.target === cat.id, 600);
+    a.run(200, () => expect(helper.target).toBe(cat.id));
+    expect(cat.hp).toBeLessThan(1e6);
   });
 
   it('dontAttack ei taistele edes lyötynä', () => {

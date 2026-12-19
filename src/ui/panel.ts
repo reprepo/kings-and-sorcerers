@@ -44,8 +44,7 @@ export type Aim = null | 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'fo
 
 export interface PanelActions extends BuildingActions, MagicActions {
   order(intent: Intent): void;
-  aim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow' | 'unload'): void;
-  selectSimilar(): void;
+  aim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'unload'): void;
   strength(s: Strength): void;
   cycleStance(step: 1 | -1): void; // tulitilanappi: vasen klikkaus eteenpäin, oikea taaksepäin
   toggleHold(): void;
@@ -161,7 +160,7 @@ export class Panel {
   private fightState = h('span', { class: 'arvo' });
   private strength = new Map<Strength, HTMLButtonElement>();
   private strengthHelp = h('p', { class: 'selitys' });
-  private aims: Record<'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow', HTMLButtonElement>;
+  private aims: Record<'move' | 'attack' | 'ground' | 'fight' | 'patrol', HTMLButtonElement>;
   private unload: HTMLButtonElement;
   private cargo = h('p', { class: 'tila kyydissa' });
   private queryBtn: HTMLButtonElement;
@@ -211,7 +210,6 @@ export class Panel {
         help: tr('Then click the map: units patrol back and forth between here and there, fighting enemies they meet by their stance. Shift-click more points to patrol a loop. Workers repair damaged buildings along the way.',
           'Klikkaa sitten karttaa: joukot partioivat edestakaisin nykyisen paikkansa ja kohdan välillä ja taistelevat matkalla käytöstilansa mukaan. Shift-klikkauksilla lisää pisteitä kierrokseen. Työläiset korjaavat matkan varrella vaurioituneet rakennukset.'),
       }),
-      follow: button(tr('Follow', 'Seuraa'), () => act.aim('follow'), { toggle: true, key: UNIT_KEYS.follow, help: tr('Then click a friendly or allied unit to follow. Right-clicking a friendly unit does this directly.', 'Klikkaa sitten omaa tai liittolaisen joukkoa, jota seurataan. Oikea klikkaus joukkoon tekee saman suoraan.') }),
     };
     this.unload = button(tr('Unload', 'Pura'), () => act.aim('unload'), {
       toggle: true, key: CARRIER_KEYS.unload,
@@ -219,10 +217,6 @@ export class Panel {
         'Klikkaa sitten karttaa: kuljetus menee sinne ja laskee kaikki kyydissä olevat maahan. Shift lisää jonoon. Kyytiin: valitse joukot ja klikkaa omaa kuljetusta oikealla.'),
     });
     const stop = button(tr('Stop', 'Seis'), () => act.order({ type: 'stop' }), { key: UNIT_KEYS.stop, help: tr('Stops the unit.', 'Joukko pysähtyy.') });
-    const selectSimilar = button(tr('Select similar', 'Valitse samanlaiset'), () => act.selectSimilar(), {
-      key: UNIT_KEYS.selectSimilar,
-      help: tr('Selects all visible units of the same kind on screen. Double-clicking a unit does the same.', 'Valitsee kaikki ruudulla näkyvät samanlaiset joukot. Joukon tuplaklikkaus tekee saman.'),
-    });
     this.queryBtn = button(tr('Check status', 'Kysy tilanne'), () => act.order({ type: 'query' }), { key: UNIT_KEYS.query, help: tr('A messenger visits distant units and reports their position and health.', 'Viestinviejä käy kaukaisten joukkojen luona ja kertoo palattuaan niiden paikan ja kunnon.') });
     this.gathers = [
       button(tr('Gather gold', 'Hae kultaa'), () => act.gather('gold'), { toggle: true, key: WORKER_KEYS.gatherGold, help: tr('Workers head to the nearest gold mine. Double-click or double-press G to drag a circle area.', 'Työläiset menevät lähimmälle kaivokselle. Tuplaklikkaus tai tupla-G avaa vedettävän alueen.') }),
@@ -237,7 +231,7 @@ export class Panel {
     });
     this.home.append(this.homeState);
     this.repeat = button(tr('Repeat orders', 'Toista käskyt'), () => act.toggleUnitRepeat(), {
-      key: REPEAT_KEY.label, cls: 'valinta koti', toggle: true,
+      key: REPEAT_KEY.label, cls: 'valinta koti toisto', toggle: true,
       help: tr(
         'Loops the order queue: each finished order is added back to the end, so the whole queue repeats from start to finish. Build orders are not repeated.',
         'Kierrättää käskyjonoa: valmis käsky lisätään takaisin jonon perään, joten koko jono toistuu alusta loppuun. Rakennuskäskyjä ei toisteta.',
@@ -248,11 +242,11 @@ export class Panel {
     this.burrow.append(this.burrowState);
     const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
       h('div', {}, this.aims.move, this.aims.attack, this.aims.ground, this.aims.fight, ...this.gathers),
-      h('div', {}, this.aims.follow, this.aims.patrol, stop, selectSimilar),
+      h('div', {}, this.aims.patrol, stop, this.repeat),
       h('div', {}, this.unload),
-      h('div', {}, this.home, this.repeat),
       h('div', {}, this.burrow),
-      this.assistRow);
+      this.assistRow,
+      h('div', {}, this.home)); // koko leveydellä alimpana
     this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
       [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k));
     this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => this.setTab(i), { key: BUILD_TAB_KEYS[i], cls: 'valinta' }));
@@ -461,8 +455,8 @@ export class Panel {
     }
     const areaMode = state.areaMode ?? null;
     for (const [k, b] of Object.entries(this.aims)) {
-      const allowed = !tut || (k === 'move' ? tut.commands.move : k === 'follow' ? tut.commands.follow : k === 'attack' || k === 'ground' ? tut.commands.attack : k === 'patrol' ? tut.commands.patrol : tut.commands.fight);
-      show(b, allowed && (k === 'move' || k === 'follow' || k === 'patrol' || (fighters && (k !== 'ground' || hasGround))));
+      const allowed = !tut || (k === 'move' ? tut.commands.move : k === 'attack' || k === 'ground' ? tut.commands.attack : k === 'patrol' ? tut.commands.patrol : tut.commands.fight);
+      show(b, allowed && (k === 'move' || k === 'patrol' || (fighters && (k !== 'ground' || hasGround))));
       const isArea = (k === 'attack' && areaMode === 'attack') || (k === 'fight' && areaMode === 'fight');
       setAttr(b, 'aria-pressed', String(aim === k || isArea));
       b.classList.toggle('alue', isArea);

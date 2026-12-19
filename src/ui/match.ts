@@ -211,7 +211,7 @@ export class Match {
       rightClick: (p, shift) => this.minimapRightClick(p, shift),
     });
     this.panelActions = {
-      order: (i) => this.order(i), aim: (m) => this.setAim(m), selectSimilar: () => this.selectSimilar(), strength: (s) => this.setStrength(s),
+      order: (i) => this.order(i), aim: (m) => this.setAim(m), strength: (s) => this.setStrength(s),
       toggleFight: () => this.toggleFight(), onlyKind: (k) => this.onlyKind(k),
       cycleStance: (step) => this.cycleStance(step), toggleHold: () => this.toggleHold(),
       commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),

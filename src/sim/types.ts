@@ -109,7 +109,7 @@ export type TrainableKind = Exclude<UnitKind, 'commander'>;
 export type UpgradeKind = 'weapons' | 'armor';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
 export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
-/** Tulitila (BAR-tyyli): fireAtWill = ampuu kaikkia, whenAttacked = vain lyöjiä, dontAttack = ei taistele.
+/** Tulitila (BAR-tyyli): fireAtWill = ampuu kaikkia, whenAttacked = puolustautuu: omia lyöjiä ja lähellä olevien omien lyöjiä (kuningas vain omiaan), dontAttack = ei taistele.
  *  Paikan pitäminen (hold) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa. */
 export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
 /** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
