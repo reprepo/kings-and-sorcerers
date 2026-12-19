@@ -60,6 +60,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
         ...(w.colored && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
       } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting !== null && awaiting.has(g.id),
     };
+    if (tick < g.cloakUntil) item.hiddenUntil = g.cloakUntil;
     if (g.busy) item.busy = true;
     if (g.lost) item.lost = true;
     if (g.aboard) item.aboard = g.aboard;
@@ -270,6 +271,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
         hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
+        ...(w.tick < u.cloakUntil ? { hiddenUntil: u.cloakUntil } : {}),
         ...(u.courier || u.meetChiefId ? { busy: true } : {}),
         ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}),
         ...(u.rowing ? { rowing: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}),

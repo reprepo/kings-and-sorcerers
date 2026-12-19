@@ -28,5 +28,5 @@ export const unitIcon = (kind: UnitKind, faction: Faction): string => icon(unitA
 /** Muurista näytetään suora pätkä. */
 /** Telakasta näytetään eteläsuunta: laituri ja runko vajan edessä. */
 export const buildingIcon = (kind: BuildingKind, faction: Faction): string => icon(buildingArt(kind, 'done', 'colour', false, faction, 10, 's'));
-/** Manan, loitsujen, väärentämisen ja korjaamisen kuvat paneeliin. */
+/** Manan, loitsujen, väärentämisen, korjaamisen ja koulutusajan kuvat paneeliin. */
 export const magicIcon = (name: MagicIcon): string => icon(`icon.${name}`);

@@ -8,7 +8,7 @@ import type { BuildingView, OwnView, ThrallView, UnitKind } from '../src/sim/typ
 import { isDamaged, isDamagedMachine, machineRepairCost, productProblem, repairCost } from '../src/ui/economy';
 import { GOAL_COUNT, goalIndex, goalText } from '../src/ui/goals';
 import { allSoldiers, buildCommand, idleUnits, isCommandable, pickBox, recipients, summarize } from '../src/ui/logic';
-import { castGuide, castLines, closeReason, commonLooks, decoyLooks, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
+import { castGuide, castLines, cloakLeft, closeReason, commonLooks, decoyLooks, manaNow, pickCaster, secondsLeft, spellCost, spellFail, spellPrice, thrallHelp, type SpellTarget } from '../src/ui/magic';
 import { judgeCast, judgeRepair, reservedMana, type RepairMachineTarget } from '../src/ui/picking';
 import { buildSpecs, stepLabel, type Step } from '../src/ui/queue';
 
@@ -280,5 +280,18 @@ describe('tavoite sorcererista', () => {
     const info = { own: [unit('commander')], buildings: [] as BuildingView[], resources: rich };
     expect(goalText(info, 5)).toMatchObject({ optional: true, how: expect.stringMatching(/ensin sepän paja/) });
     expect(goalIndex({ ...info, own: [unit('sorcerer')] }, 5)).toBe(GOAL_COUNT - 1);
+  });
+});
+
+describe('näkymättömyyden jäljellä oleva aika', () => {
+  it('kertoo lyhimmän ajan sekunteina ja osuuden koko kestosta', () => {
+    const full = SPELLS.cloak.seconds * TPS;
+    expect(cloakLeft([{ hiddenUntil: 100 + full }], 100)).toEqual({ seconds: SPELLS.cloak.seconds, part: 1 });
+    expect(cloakLeft([{ hiddenUntil: 100 + full }, {}, { hiddenUntil: 100 + full / 4 }], 100)).toEqual({ seconds: SPELLS.cloak.seconds / 4, part: 0.25 });
+    expect(cloakLeft([{ hiddenUntil: 101 }], 100)!.seconds).toBe(1); // ylöspäin: nolla vasta lopussa
+  });
+  it('puuttuu, kun loppuaikaa ei ole (yö) tai se meni jo', () => {
+    expect(cloakLeft([{}], 100)).toBeNull();
+    expect(cloakLeft([{ hiddenUntil: 100 }], 100)).toBeNull();
   });
 });

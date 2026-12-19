@@ -142,6 +142,16 @@ export const castGuide = (spell: SpellKind): string =>
 
 // ---- Hallittu yksikkö ----
 export const secondsLeft = (until: number, tick: number): number => Math.max(0, Math.ceil((until - tick) / TPS));
+
+/** Näkymättömyyden jäljellä oleva aika: sekunnit ja osuus loitsun koko kestosta 0..1. */
+export interface CloakLeft { seconds: number; part: number }
+/** Joukkojen lyhin jäljellä oleva näkymättömyys. null, jos kukaan ei ole loitsulla näkymätön (yö piilottaa vakoojan ilman aikaa). */
+export function cloakLeft(units: readonly Pick<OwnView, 'hiddenUntil'>[], tick: number): CloakLeft | null {
+  let until = Infinity;
+  for (const u of units) if (u.hiddenUntil !== undefined && u.hiddenUntil > tick) until = Math.min(until, u.hiddenUntil);
+  if (until === Infinity) return null;
+  return { seconds: secondsLeft(until, tick), part: Math.min(1, (until - tick) / (TPS * SPELLS.cloak.seconds)) };
+}
 export const canForge = (u: Pick<OwnView, 'thrall'>): u is OwnView & { thrall: ThrallView & { edit: NonNullable<ThrallView['edit']> } } => !!u.thrall?.edit;
 export const FORGE_LABEL: { readonly sketch: string; readonly order: string } = localizedRecord(
   { sketch: 'Forge map', order: 'Forge order' },

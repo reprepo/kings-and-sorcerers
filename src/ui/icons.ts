@@ -81,6 +81,12 @@ export function price(o: Partial<Record<IconName, number>>): HTMLElement {
   return el;
 }
 
+/** Valmistusaika: sekunnit ja niiden oikealla puolella pieni kello. label kertoo ruudunlukijalle, mikä aika se on. */
+export function duration(seconds: number, label: string): HTMLElement {
+  const clock = magicPicture('clock');
+  return h('span', { class: 'kesto', 'aria-label': `${label} ${seconds} ${tr('seconds', 'sekuntia')}` }, String(seconds), ...(clock ? [clock] : [' s']));
+}
+
 /** Kirjoittaa nappiin syyn, miksi sitä ei voi käyttää: puuttuvat varat kuvina tai lyhyt teksti. */
 export function setProblem(el: HTMLElement, note: HTMLElement, problem: Shortage | null): void {
   setAttr(el, 'aria-disabled', String(!!problem));

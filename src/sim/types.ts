@@ -216,6 +216,7 @@ export interface OwnView {
   burrowed: boolean;      // M.O.L.E maan alla
   mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
   hidden: 'cloak' | null; // oma joukko on näkymätön
+  hiddenUntil?: number;   // askel, jolla loitsun näkymättömyys päättyy; puuttuu, jos vain yö piilottaa vakoojan
   looks: UnitKind | null; // miltä valejoukko näyttää viholliselle
   thrall: ThrallView | null; // ei null = vihollisen yksikkö, joka on nyt pelaajan hallinnassa
   live: boolean;          // näkyy reaaliajassa ja tottelee heti
