@@ -27,7 +27,7 @@ describe('Game.setRally julkinen rajapinta', () => {
     const v0 = g.view();
     const king = v0.own.find((u) => u.kind === 'commander')!;
     const site = { x: Math.floor(v0.base.x) - 1, y: Math.floor(v0.base.y) - 1 };
-    g.command({ unitIds: [king.id], kind: 'build', building: 'main', points: [site], strength: 1 });
+    g.command({ unitIds: [king.id], kind: 'build', building: 'main', points: [site] });
     for (let i = 0; i < 400 && !g.view().buildings.some((b) => b.kind === 'main'); i++) g.step();
     const main = g.view().buildings.find((b) => b.kind === 'main')!;
     expect(main).toBeDefined();

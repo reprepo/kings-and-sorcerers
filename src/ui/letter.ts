@@ -5,13 +5,13 @@ import { KIND_ORDER } from './logic';
 import { KIND_NAMES } from './names';
 
 /** at säilyy, vaikka komento olisi Seis, jotta paluu Liikkuun ei hukkaa paikkaa. stance null = ei muutu. */
-export interface LetterDraft { kind: Letter['kind']; at: Vec | null; strength: Letter['strength']; stance: Stance | null }
-export const letterOf = (l: LetterView): LetterDraft => ({ kind: l.kind, at: l.at && { ...l.at }, strength: l.strength, stance: l.stance ?? null });
+export interface LetterDraft { kind: Letter['kind']; at: Vec | null; stance: Stance | null }
+export const letterOf = (l: LetterView): LetterDraft => ({ kind: l.kind, at: l.at && { ...l.at }, stance: l.stance ?? null });
 
-/** Onko käskyn vaikutus sama. Seis ei välitä paikasta eikä voimakkuudesta. */
+/** Onko käskyn vaikutus sama. Seis ei välitä paikasta. */
 export function sameLetter(a: LetterDraft, b: LetterDraft): boolean {
   if (a.kind !== b.kind || a.stance !== b.stance) return false;
-  return a.kind === 'stop' || (a.strength === b.strength && a.at?.x === b.at?.x && a.at?.y === b.at?.y);
+  return a.kind === 'stop' || (a.at?.x === b.at?.x && a.at?.y === b.at?.y);
 }
 
 /** Joukot, joille käsky on menossa: "Käskyn saa: 3 miekkamiestä ja jousimies." / "Order recipients: 3 swordsmen and 1 archer." */

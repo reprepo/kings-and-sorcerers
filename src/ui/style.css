@@ -408,8 +408,6 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .jono button.kiintio { border-color: var(--sininen); } /* kiintiön lisäämä kohta: koulutetaan muun jonon edellä */
 .rakenteilla { color: var(--punainen); font-size: 16px; font-weight: 600; margin: 0; }
 .toistomerkki { color: var(--punainen); font-size: 13px; font-weight: 600; margin: 0; }
-button[data-voima='2'][aria-pressed='true'] { background: var(--sininen); }
-button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 .selitys { font-size: 13px; color: #543f29; }
 /* Käskyt ovat paneelin pääasia */
 .kaskyt { display: flex; flex-direction: column; gap: 6px; margin: 2px 0; }
@@ -470,10 +468,9 @@ button[data-voima='3'][aria-pressed='true'] { background: var(--punainen); }
 
 .osoitin { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 14px; white-space: nowrap; }
 .osoitin span { background: var(--muste); color: #fbf1d8; padding: 2px 8px; border-radius: 3px; }
-.osoitin .attack, .osoitin .voima3 { background: var(--punainen); }
+.osoitin .attack { background: var(--punainen); }
 .osoitin.nykays { animation: nykays .3s; }
 @keyframes nykays { 25% { margin-left: -7px; } 50% { margin-left: 7px; } 75% { margin-left: -4px; } }
-.osoitin .voima2 { background: var(--sininen); }
 /* Pingit ja piirrokset omalle puolelle: --pingi on lähettäjän tunnusväri */
 .merkit { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .merkit.paalla { z-index: 25; } /* yläpalkin päällä, valikon alla */
@@ -1571,7 +1568,6 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 /* Ruudukkonapeissa (osto, loitsu) piirros kattaa koko napin eikä asetu jollekin sarakkeelle */
 .pelimuste > .mustelaatikko { grid-column: auto; grid-row: auto; }
 #ui .pelimuste[aria-pressed='mixed'] { background: none; } /* tilailmaisin näyttää sekatilan */
-#ui .pelimuste[data-voima='2'] { --korostus: var(--sininen); }
 /* Pois käytöstä: haalea, kuivunut muste */
 #ui .pelimuste:disabled, #ui .pelimuste[aria-disabled='true'] { opacity: 1; background: none; color: var(--muste-haalea); font-weight: 400; }
 .pelimuste:disabled > .mustelaatikko, .pelimuste[aria-disabled='true'] > .mustelaatikko { opacity: .38; }

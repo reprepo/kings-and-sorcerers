@@ -198,7 +198,7 @@ export function razeableBuilding(b: BuildingView | AllyBuildingView, all: readon
 export function buildCommand(units: readonly OwnView[], intent: Intent): CommandSpec | null {
   const unitIds = recipients(units, intent.type).map((u) => u.id);
   if (!unitIds.length) return null;
-  const spec = { unitIds, points: [], strength: 1 as const };
+  const spec = { unitIds, points: [] };
   switch (intent.type) {
     case 'stop': return { ...spec, kind: 'stop' };
     case 'query': return { ...spec, kind: 'none' };

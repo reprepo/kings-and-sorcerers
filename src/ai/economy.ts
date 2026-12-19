@@ -41,7 +41,7 @@ function foundHome(m: Mind, e: Economy): void {
   m.reserve = BUILDINGS.main.cost;
   if (site) {
     const idle = [...(king ? [king] : []), ...m.workers].filter((u) => u.job !== 'build' && u.live && u.state !== 'fighting' && !u.aboard);
-    if (idle.length > 0 && m.tick - e.helpedAt > 4 * SECOND) { e.helpedAt = m.tick; m.game.command({ unitIds: idle.map((u) => u.id), kind: 'assist', buildingId: site.id, points: [], strength: 1 }); }
+    if (idle.length > 0 && m.tick - e.helpedAt > 4 * SECOND) { e.helpedAt = m.tick; m.game.command({ unitIds: idle.map((u) => u.id), kind: 'assist', buildingId: site.id, points: [] }); }
     return;
   }
   const { gold, wood } = m.v.resources;
@@ -50,7 +50,7 @@ function foundHome(m: Mind, e: Economy): void {
   if (lead.job === 'build' || lead.queue.some((q) => q.kind === 'build') || foesNear(m, lead, 10, 3 * SECOND).length > 0) return;
   e.helpedAt = m.tick;
   const at = mainSpot(m, lead);
-  if (at) m.game.command({ unitIds: [lead.id, ...m.workers.filter((u) => u.live && u !== lead).map((u) => u.id)], kind: 'build', building: 'main', points: [at], strength: 2 });
+  if (at) m.game.command({ unitIds: [lead.id, ...m.workers.filter((u) => u.live && u !== lead).map((u) => u.id)], kind: 'build', building: 'main', points: [at] });
 }
 
 /** Lähelle kaivosta, jotta kuormat kulkevat lyhyen matkan, ja mieluiten metsän puolelle. Ilman kaivosta kelpaa avoin paikka. */
@@ -133,7 +133,7 @@ function sendToGold(m: Mind, u: OwnView): boolean {
   // Classicissa ensin lähin kaivos, jonka luona on oma päärakennus (laajennuksen työläiset jäävät sinne).
   const target = m.isles ? nearestMine(m, u, Math.round(m.mapSize * 1.5), true, false, true) : servedMine(m, u) ?? nearestMine(m, m.home, Math.round(m.mapSize * 1.5), true);
   if (!target) return false;
-  m.game.command({ unitIds: [u.id], kind: 'gather', points: [target], strength: 1 });
+  m.game.command({ unitIds: [u.id], kind: 'gather', points: [target] });
   return true;
 }
 /** Lähin kaivos, jossa on kultaa ja tilaa ja jonka vieressä on oma valmis päärakennus, eikä vihollisia ole lähellä. */
@@ -158,7 +158,7 @@ function sendToWood(m: Mind, u: OwnView): boolean {
     best = p; cost = d;
   }
   if (!best) return false;
-  m.game.command({ unitIds: [u.id], kind: 'gather', points: [best], strength: 1 });
+  m.game.command({ unitIds: [u.id], kind: 'gather', points: [best] });
   return true;
 }
 /** Saaristossa puuta hakataan omalla saarella, ja kuorma viedään saaren päärakennukseen tai sahalle. Rikkaalla saarella puuta ei ole. */
@@ -178,7 +178,7 @@ function sendToIsleWood(m: Mind, u: OwnView): boolean {
     best = p; cost = d;
   }
   if (!best) return false;
-  m.game.command({ unitIds: [u.id], kind: 'gather', points: [best], strength: 1 });
+  m.game.command({ unitIds: [u.id], kind: 'gather', points: [best] });
   return true;
 }
 /** Pääseekö ruudun viereen kotoa. */
@@ -339,7 +339,7 @@ function build(m: Mind, e: Economy): void {
     if (kind === 'archerTower') guarded = true;
     const at = guard ? guardSpot(m, e, guard) : spotFor(m, e, kind), builder = at && builderNear(m, e, at);
     if (!at || !builder) { m.reserve = { gold: m.reserve.gold - cost.gold, wood: m.reserve.wood - cost.wood }; continue; }
-    m.game.command({ unitIds: [builder.id], kind: 'build', building: kind, points: [at], strength: 1 });
+    m.game.command({ unitIds: [builder.id], kind: 'build', building: kind, points: [at] });
     e.projects.push({ kind, at, tick: m.tick, builder: builder.id });
     open++;
   }
@@ -357,7 +357,7 @@ function settleProjects(m: Mind, e: Economy): void {
   const left = m.v.buildings.find((b) => b.progress < 1 && b.builders === 0);
   if (!left || m.tick - e.helpedAt < 8 * SECOND || m.workers.some((u) => u.job === 'build')) return;
   const builder = builderNear(m, e, centreOf(left));
-  if (builder) { e.helpedAt = m.tick; m.game.command({ unitIds: [builder.id], kind: 'assist', buildingId: left.id, points: [], strength: 1 }); }
+  if (builder) { e.helpedAt = m.tick; m.game.command({ unitIds: [builder.id], kind: 'assist', buildingId: left.id, points: [] }); }
 }
 
 function builderNear(m: Mind, e: Economy, at: Vec): OwnView | undefined {
@@ -444,7 +444,7 @@ function kingHelps(m: Mind, e: Economy): void {
   const site = least(m.v.buildings.filter((b) => b.progress < 1 && gap(centreOf(b), m.home) < 16), (b) => gap(centreOf(b), k));
   if (!site) return;
   e.helpedAt = m.tick;
-  m.game.command({ unitIds: [k.id], kind: 'assist', buildingId: site.id, points: [], strength: 1 });
+  m.game.command({ unitIds: [k.id], kind: 'assist', buildingId: site.id, points: [] });
 }
 
 /** Taistelun jälkeen korjataan tärkeimmät rakennukset. */
@@ -452,7 +452,7 @@ function repair(m: Mind, e: Economy): void {
   if (m.tick - m.alarm < 12 * SECOND || m.workers.some((u) => u.job === 'repair') || m.workers.length < 6 || m.v.resources.gold < 100) return;
   const broken = least(m.v.buildings.filter((b: BuildingView) => b.progress === 1 && b.hp < b.maxHp * 0.7 && b.kind !== 'wall' && b.kind !== 'gate'), (b) => b.hp / b.maxHp);
   const u = broken && builderNear(m, e, centreOf(broken));
-  if (u) m.game.command({ unitIds: [u.id], kind: 'repair', buildingId: broken.id, points: [], strength: 1 });
+  if (u) m.game.command({ unitIds: [u.id], kind: 'repair', buildingId: broken.id, points: [] });
 }
 
 /** Kuningas takaisin kodin suojaan. */

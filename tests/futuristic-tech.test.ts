@@ -51,7 +51,7 @@ describe('Futuristic tech (radiokeskus)', () => {
     expect(after.enemies.some((e) => e.id === foe.id)).toBe(true);
 
     const dest = { x: farPos.x - 4, y: farPos.y - 4 };
-    commandUnits(w, b0, { unitIds: [far.id], kind: 'move', points: [dest], strength: 3 });
+    commandUnits(w, b0, { unitIds: [far.id], kind: 'move', points: [dest] });
     expect(w.units.some((u) => u.kind === 'messenger' && u.owner === 0)).toBe(false);
     expect(far.active).not.toBeNull();
     expect(b0.pending).toHaveLength(0);
@@ -61,7 +61,7 @@ describe('Futuristic tech (radiokeskus)', () => {
     const msg = addUnit(w, 0, 'messenger', { x: p0.king.x + 1, y: p0.king.y });
     stepScenario(s);
     expect(buildView(w, b0).own.find((u) => u.id === far.id)?.live).toBe(false);
-    commandUnits(w, b0, { unitIds: [far.id], kind: 'move', points: [farPos], strength: 3 });
+    commandUnits(w, b0, { unitIds: [far.id], kind: 'move', points: [farPos] });
     expect(msg.courier).not.toBeNull();
   });
 });

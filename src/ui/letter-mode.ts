@@ -1,21 +1,20 @@
 // Käskyn väärentäminen: hallitun lähetin käsky nuolena kartalla ja sen sisältö paneelissa.
 import { getLang, tr } from '../i18n';
 import { FORGE } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, type GameView, type Letter, type LetterView, type OwnView, type Stance, type Strength, type Vec } from '../sim/types';
-import { button, h, setAttr, setText, show } from './dom';
+import { MAP_SIZE, mapSizeOf, type GameView, type Letter, type LetterView, type OwnView, type Stance, type Vec } from '../sim/types';
+import { button, h, setAttr, setText } from './dom';
 import { manaFail } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
 import { letterFor, letterOf, sameLetter, type LetterDraft } from './letter';
 import { clampToMap, STANCES } from './logic';
 import { forgeCasterMana } from './magic';
-import { STANCE_UI, STRENGTH_UI } from './panel-text';
+import { STANCE_UI } from './panel-text';
 
 const KINDS = (): readonly { kind: Letter['kind']; label: string }[] => [
   { kind: 'move', label: tr('Move', 'Liiku') },
   { kind: 'attack', label: tr('Attack', 'Hyökkää') },
   { kind: 'stop', label: tr('Stop', 'Seis') },
 ];
-const STRENGTHS: readonly Strength[] = [1, 2, 3];
 
 /** Nappirivi, jossa yksi on valittuna. */
 function choices<K>(label: string, all: readonly { key: K; label: string; help?: string }[], pick: (k: K) => void): { el: HTMLElement; set(k: K): void } {
@@ -31,17 +30,14 @@ export class LetterMode extends Editor {
   private now: LetterDraft;
   private drag: Vec | null = null; // hiiren ja kahvan väli vedon aikana
   private kinds = choices(tr('Command', 'Komento'), KINDS().map((k) => ({ key: k.kind, label: k.label })), (kind) => this.set({ kind }));
-  private strengths = choices(tr('Strength', 'Voimakkuus'), STRENGTHS.map((s) => ({ key: s, label: STRENGTH_UI[s].label, help: STRENGTH_UI[s].help })), (strength) => this.set({ strength }));
   private stances = choices<Stance | null>(tr('Stance', 'Käytöstila'), [{ key: null, label: tr('Unchanged', 'Ei muutu'), help: tr('The order does not change unit stance.', 'Käsky ei vaihda joukon käytöstilaa.') }, ...STANCES.map((s) => ({ key: s, label: STANCE_UI[s].label, help: STANCE_UI[s].help }))], (stance) => this.set({ stance }));
-  private strengthBox: HTMLElement;
 
   constructor(host: EditorHost, unit: OwnView, view: GameView, private letter: LetterView) {
     super(host, unit, view, tr("Messenger's order", 'Lähetin käsky'));
     this.first = this.now = letterOf(letter);
-    this.strengthBox = h('div', { class: 'palettirivi' }, h('h3', {}, tr('Strength', 'Voimakkuus')), this.strengths.el);
     const to = h('p', { class: 'tila' });
     setText(to, letterFor(letter.unitKinds));
-    this.el.append(to, h('h3', {}, tr('Command', 'Komento')), this.kinds.el, this.strengthBox, h('h3', {}, tr('Stance', 'Käytöstila')), this.stances.el);
+    this.el.append(to, h('h3', {}, tr('Command', 'Komento')), this.kinds.el, h('h3', {}, tr('Stance', 'Käytöstila')), this.stances.el);
     this.finishPanel(false);
     this.frameArrow();
     this.sync();
@@ -58,8 +54,7 @@ export class LetterMode extends Editor {
   private sync(): void {
     const fi = getLang() === 'fi';
     const l = this.now, mana = this.mana(), cost = FORGE.letterMana;
-    this.kinds.set(l.kind); this.strengths.set(l.strength); this.stances.set(l.stance);
-    show(this.strengthBox, l.kind !== 'stop');
+    this.kinds.set(l.kind); this.stances.set(l.stance);
     const status = fi
       ? (this.changed
         ? `Valmis korvaa alkuperäisen käskyn (${cost} manaa${mana === null ? '' : `, sinulla on ${Math.floor(mana)}`}).`
@@ -109,12 +104,12 @@ export class LetterMode extends Editor {
     this.drag = null;
     const bad = manaFail(FORGE.letterMana, this.mana());
     if (bad) { this.host.say(bad); return; }
-    const { kind, at, strength, stance } = this.now;
+    const { kind, at, stance } = this.now;
     if (kind !== 'stop' && !at) { this.host.say(tr('Click the map first to set where the unit goes', 'Klikkaa ensin kartalta, minne joukko menee')); return; }
     if (!this.changed) { this.host.say(tr('You have not changed anything yet. Cancel closes the editor.', 'Et ole vielä muuttanut mitään. Peru sulkee tilan.')); return; }
     if (!this.sending) {
       this.finish(
-        this.host.game.forgeLetter(this.unit.id, { kind, at: kind === 'stop' ? null : at, strength, ...(stance ? { stance } : {}) }),
+        this.host.game.forgeLetter(this.unit.id, { kind, at: kind === 'stop' ? null : at, ...(stance ? { stance } : {}) }),
         tr('Order forged. Press Release so the messenger delivers it.', 'Käsky on väärennetty. Paina Vapauta, niin viestinviejä vie sen perille.'),
       );
     }

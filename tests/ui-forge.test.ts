@@ -79,7 +79,7 @@ describe('sorcererin mana väärentämisessä', () => {
 });
 
 describe('käsky', () => {
-  const letter: LetterView = { kind: 'attack', at: { x: 4, y: 5 }, strength: 2, unitKinds: ['archer', 'swordsman', 'swordsman'], from: { x: 1, y: 1 } };
+  const letter: LetterView = { kind: 'attack', at: { x: 4, y: 5 }, unitKinds: ['archer', 'swordsman', 'swordsman'], from: { x: 1, y: 1 } };
   it('kertoo saajat sanoin', () => {
     expect(letterFor(letter.unitKinds)).toBe('Käskyn saa: 2 miekkamiestä ja jousimies.');
     expect(letterFor(['scout'])).toBe('Käskyn saa: tiedustelija.');
@@ -89,7 +89,7 @@ describe('käsky', () => {
     const a = letterOf(letter);
     expect(sameLetter(a, letterOf(letter))).toBe(true);
     expect(sameLetter(a, { ...a, at: { x: 9, y: 5 } })).toBe(false);
-    expect(sameLetter({ ...a, kind: 'stop' }, { ...a, kind: 'stop', at: null, strength: 1 })).toBe(true);
+    expect(sameLetter({ ...a, kind: 'stop' }, { ...a, kind: 'stop', at: null })).toBe(true);
     expect(sameLetter(a, { ...a, stance: 'dontAttack' })).toBe(false);
   });
 });

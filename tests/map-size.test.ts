@@ -368,7 +368,7 @@ describe('createGame harjoitustilassa eri karttakoilla', () => {
       const target = { x: size / 2, y: size / 2 };
       const planned = game.planRoute([commander!.id], [target]);
       expect(planned.length).toBeGreaterThan(0);
-      game.command({ unitIds: [commander!.id], kind: 'move', points: [target], strength: 1 });
+      game.command({ unitIds: [commander!.id], kind: 'move', points: [target] });
 
       for (let i = 0; i < 60; i++) game.step();
       const v1 = game.view();
@@ -556,7 +556,7 @@ describe('aloituspaikat karttakoon mukaan ja pyörteiden sumu', () => {
     }
 
     const king = seat0.view().own.find((u) => u.kind === 'commander')!;
-    seat0.command({ unitIds: [king.id], kind: 'move', points: [shore], strength: 3 });
+    seat0.command({ unitIds: [king.id], kind: 'move', points: [shore] });
 
     for (let t = 0; t < 1500 && (seat0.view().whirlpools?.length ?? 0) === 0; t++) {
       match.step();
@@ -592,7 +592,6 @@ describe('alun palaavan scoutin tutkimusmatka suurilla kartoilla', () => {
       kind: 'build',
       building: 'main',
       points: [{ x: Math.floor(base.x) - 1, y: Math.floor(base.y) - 1 }],
-      strength: 1,
     });
     const ownMain = () => w.buildings.find((b) => b.owner === 0 && b.kind === 'main');
     for (let i = 0; i < 60 * TPS && !ownMain()?.done; i++) stepScenario(s);

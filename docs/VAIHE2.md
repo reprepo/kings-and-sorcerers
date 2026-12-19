@@ -39,7 +39,6 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 - Shift toimii kaikkien käskyjen kanssa: oikea klikkaus, Liiku, Hyökkää alueelle, Fight, resurssien haku ja rakentaminen.
 - Shift pohjassa annetut käskyt lähtevät yhdessä, kun Shiftin päästää ylös. Kauas ne vie siis yksi lähetti. *(oletus)*
 - **Valmis** tarkoittaa: liikkuminen perillä, hyökkäys tai fight perillä ja alue tyhjä vihollisista, rakennus valmis. Kullan tai puun haku ei lopu itse, joten se voi olla vain viimeinen.
-- Jokaisella vaiheella on oma voimakkuutensa.
 - Jos vaihe ei onnistu (esimerkiksi rakennukselle ei ole varaa), siirrytään seuraavaan. Jos taistelujoukko pysähtyy väärän kartan takia esteelle, jono odottaa uutta käskyä. *(oletus)*
 - "Palaa kotiin, kun valmis" toimii vasta koko jonon jälkeen.
 - Reitti ja numeroidut pysähdyspaikat piirtyvät kartalle koko jonosta.

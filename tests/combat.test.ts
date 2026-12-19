@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TPS, type Stance, type Strength, type UnitKind } from '../src/sim/types';
+import { TPS, type Stance, type UnitKind } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
 import { maxHpOf, type Unit } from '../src/sim/world';
 import { DUEL, arena, gap, type Arena } from './arena';
@@ -14,17 +14,17 @@ function tell(a: Arena, u: Unit, spec: Parameters<Arena['command']>[0] | object)
 }
 const passive = (a: Arena, x: number, y: number): Unit => { const e = a.put(1, 'swordsman', x, y); e.stance = 'dontAttack'; return e; };
 
-describe('käskyn voimakkuus, käytöstila ja fight', () => {
+describe('käytöstila ja fight matkalla', () => {
   const stances: Stance[] = ['fireAtWill', 'whenAttacked', 'dontAttack'];
-  for (const stance of stances) for (const fight of [false, true]) for (const strength of [1, 2, 3] as Strength[]) for (const hit of [false, true]) {
-    const expected = fight && strength < 3;
-    it(`${stance}, fight ${fight}, voimakkuus ${strength}, vihollinen ${hit ? 'lyö' : 'ei lyö'}: ${expected ? 'pysähtyy' : 'jatkaa'}`, () => {
+  for (const stance of stances) for (const fight of [false, true]) for (const hit of [false, true]) {
+    const expected = fight;
+    it(`${stance}, fight ${fight}, vihollinen ${hit ? 'lyö' : 'ei lyö'}: ${expected ? 'pysähtyy' : 'jatkaa'}`, () => {
       const a = arena();
       const u = a.put(0, 'swordsman', 40.5, 40.5);
       u.stance = stance; u.fight = fight;
       const foe = a.put(1, 'archer', 48.5, 43.5);
       if (!hit) foe.stance = 'dontAttack';
-      tell(a, u, { points: [{ x: 62.5, y: 40.5 }], strength });
+      tell(a, u, { points: [{ x: 62.5, y: 40.5 }] });
       let fought = false;
       a.until(() => { fought ||= u.target !== 0; return !u.active; }, 1500);
       expect(fought).toBe(expected);
@@ -33,11 +33,11 @@ describe('käskyn voimakkuus, käytöstila ja fight', () => {
     });
   }
 
-  it('perillä käytöstila on taas voimassa ehdottoman käskyn jälkeen', () => {
+  it('perillä käytöstila on taas voimassa liikekäskyn jälkeen', () => {
     const a = arena();
     const u = a.put(0, 'swordsman', 40.5, 40.5);
     const foe = passive(a, 63.5, 43.5);
-    tell(a, u, { points: [{ x: 62.5, y: 40.5 }], strength: 3 });
+    tell(a, u, { points: [{ x: 62.5, y: 40.5 }] });
     a.until(() => { if (u.active) expect(u.target).toBe(0); return u.target === foe.id; });
     expect(u.active).toBeNull();
   });
@@ -48,7 +48,7 @@ describe('käskyn voimakkuus, käytöstila ja fight', () => {
     const first = passive(a, 41.6, 40.5);
     const destFoe = passive(a, 62.5, 42.5);
     a.until(() => u.target === first.id);
-    tell(a, u, { points: [{ x: 60.5, y: 40.5 }], strength: 1 });
+    tell(a, u, { points: [{ x: 60.5, y: 40.5 }] });
     a.until(() => {
       if (u.active) expect(u.target).toBe(0);
       return !u.active;
@@ -59,20 +59,18 @@ describe('käskyn voimakkuus, käytöstila ja fight', () => {
     expect(first.dead).toBe(false);
   });
 
-  it('hyökkäyskäsky ottaa fire at will -viholliset matkalla voimakkuudella 1, mutta 2/3 tai dontAttack marssii suoraan alueelle', () => {
-    const cases: { stance: Stance; strength: Strength; engageOnWay: boolean }[] = [
-      { stance: 'fireAtWill', strength: 1, engageOnWay: true },
-      { stance: 'fireAtWill', strength: 2, engageOnWay: false },
-      { stance: 'fireAtWill', strength: 3, engageOnWay: false },
-      { stance: 'dontAttack', strength: 1, engageOnWay: false },
+  it('hyökkäyskäsky ottaa fire at will -viholliset matkalla, mutta dontAttack marssii suoraan alueelle', () => {
+    const cases: { stance: Stance; engageOnWay: boolean }[] = [
+      { stance: 'fireAtWill', engageOnWay: true },
+      { stance: 'dontAttack', engageOnWay: false },
     ];
-    for (const { stance, strength, engageOnWay } of cases) {
+    for (const { stance, engageOnWay } of cases) {
       const a = arena();
       const u = a.put(0, 'swordsman', 40.5, 40.5);
       u.stance = stance;
       const onWay = passive(a, 48.5, 43.5);
       const atArea = passive(a, 62.5, 40.5);
-      tell(a, u, { kind: 'attack', points: [{ x: 62.5, y: 40.5 }], strength });
+      tell(a, u, { kind: 'attack', points: [{ x: 62.5, y: 40.5 }] });
       a.until(() => !u.active, 2000);
       expect(onWay.dead).toBe(engageOnWay);
       if (!engageOnWay) expect(onWay.hp).toBe(120);
@@ -80,17 +78,15 @@ describe('käskyn voimakkuus, käytöstila ja fight', () => {
     }
   });
 
-  it('fight-liikekäsky taistelee matkalla voimakkuuksilla 1 ja 2 mutta ei 3:lla', () => {
-    for (const strength of [1, 2, 3] as Strength[]) {
-      const a = arena();
-      const u = a.put(0, 'swordsman', 40.5, 40.5);
-      u.stance = 'dontAttack';
-      const foe = passive(a, 48.5, 43.5);
-      tell(a, u, { kind: 'move', fight: true, points: [{ x: 62.5, y: 40.5 }], strength });
-      a.until(() => !u.active, 1500);
-      expect(foe.dead).toBe(strength < 3);
-      expect(u.x).toBeGreaterThan(61);
-    }
+  it('fight-liikekäsky taistelee matkalla', () => {
+    const a = arena();
+    const u = a.put(0, 'swordsman', 40.5, 40.5);
+    u.stance = 'dontAttack';
+    const foe = passive(a, 48.5, 43.5);
+    tell(a, u, { kind: 'move', fight: true, points: [{ x: 62.5, y: 40.5 }] });
+    a.until(() => !u.active, 1500);
+    expect(foe.dead).toBe(true);
+    expect(u.x).toBeGreaterThan(61);
   });
 });
 

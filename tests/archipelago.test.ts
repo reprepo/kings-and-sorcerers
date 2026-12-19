@@ -134,7 +134,7 @@ describe('maakäsky toiselle saarelle', () => {
       const plan = createMatch(islands('salmi', 'massive')).seat(0);
       const t0 = performance.now();
       plan.planRoute([plan.view().own[0].id], [target]);
-      commandUnits(w, b, { unitIds: ids, kind: 'move', points: [target], strength: 2 });
+      commandUnits(w, b, { unitIds: ids, kind: 'move', points: [target] });
       for (let i = 0; i < 40 * TPS; i++) stepScenario(s);
       expect(performance.now() - t0).toBeLessThan(15_000);
       for (const u of w.units) if (u.owner === 0) expect(shoreAt(w.regions, u)).toBe(w.regions.island[tileOf(p.base, w.mapSize)]);

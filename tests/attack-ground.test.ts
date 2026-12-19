@@ -26,7 +26,7 @@ const viewUnit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++uiId, kind, x: 10, y: 10, px: 10, py: 10, hp: 100, maxHp: 100, state: 'idle', stance: 'whenAttacked', hold: false, fight: false, returnHome: false, repeat: false,
   job: null, carrying: null, followId: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
-const uiStep = (intent: StepIntent, strength: Step['strength'] = 1): Step => ({ intent, strength });
+const uiStep = (intent: StepIntent): Step => ({ intent });
 
 describe('katapultin hyökkäys maapisteeseen', () => {
   it('ampuu tyhjää maapistettä jatkuvasti, näkyy taistelevana ja lopettaa stop-käskyyn', () => {
@@ -341,8 +341,8 @@ describe('katapultin puiden raivaus', () => {
       ground: true,
       points: [p(44.5, 40.5)],
       then: [
-        { kind: 'attack', ground: true, points: [p(47.5, 40.5)], strength: 1 },
-        { kind: 'move', points: [dest], strength: 1 },
+        { kind: 'attack', ground: true, points: [p(47.5, 40.5)] },
+        { kind: 'move', points: [dest] },
       ],
     });
 
@@ -376,7 +376,7 @@ describe('katapultin puiden raivaus', () => {
       kind: 'attack',
       ground: true,
       points: [p(44.5, 40.5)],
-      then: [{ kind: 'attack', ground: true, points: [p(45.5, 40.5)], strength: 1 }],
+      then: [{ kind: 'attack', ground: true, points: [p(45.5, 40.5)] }],
     });
 
     let shots = 0;
@@ -451,23 +451,23 @@ describe('käyttöliittymän logiikka ja käskyjono', () => {
     const cat = viewUnit('catapult');
     const a = p(12.5, 13.5), b = p(18.5, 19.5);
 
-    expect(buildSpecs([cat], [uiStep({ type: 'attack', at: a, ground: true }, 2)], false)).toEqual([
-      { unitIds: [cat.id], kind: 'attack', points: [a], strength: 2, ground: true },
+    expect(buildSpecs([cat], [uiStep({ type: 'attack', at: a, ground: true })], false)).toEqual([
+      { unitIds: [cat.id], kind: 'attack', points: [a], ground: true },
     ]);
 
-    expect(buildSpecs([cat], [uiStep({ type: 'attack', at: a }, 1)], false)).toEqual([
-      { unitIds: [cat.id], kind: 'attack', points: [a], strength: 1 },
+    expect(buildSpecs([cat], [uiStep({ type: 'attack', at: a })], false)).toEqual([
+      { unitIds: [cat.id], kind: 'attack', points: [a] },
     ]);
 
     expect(buildSpecs([cat], [
-      uiStep({ type: 'attack', at: a, ground: true }, 1),
-      uiStep({ type: 'attack', at: b, ground: true }, 3),
-      uiStep({ type: 'attack', at: a }, 2),
+      uiStep({ type: 'attack', at: a, ground: true }),
+      uiStep({ type: 'attack', at: b, ground: true }),
+      uiStep({ type: 'attack', at: a }),
     ], true)).toEqual([{
-      unitIds: [cat.id], kind: 'attack', points: [a], strength: 1, ground: true, append: true,
+      unitIds: [cat.id], kind: 'attack', points: [a], ground: true, append: true,
       then: [
-        { kind: 'attack', points: [b], strength: 3, ground: true },
-        { kind: 'attack', points: [a], strength: 2 },
+        { kind: 'attack', points: [b], ground: true },
+        { kind: 'attack', points: [a] },
       ],
     }]);
   });
@@ -506,11 +506,10 @@ describe('verkkoprotokolla (ground)', () => {
         unitIds: [1, 2],
         kind: 'attack',
         points: [pt],
-        strength: 1,
         ground: true,
         then: [
-          { kind: 'attack', points: [p(8.5, 9.5)], strength: 2, ground: true },
-          { kind: 'attack', points: [p(12.5, 12.5)], strength: 1 },
+          { kind: 'attack', points: [p(8.5, 9.5)], ground: true },
+          { kind: 'attack', points: [p(12.5, 12.5)] },
         ],
       },
     };
@@ -519,11 +518,11 @@ describe('verkkoprotokolla (ground)', () => {
 
   it('parseClientMessage hylkää ei-boolean ground-arvot sekä ylimmällä tasolla että then-vaiheessa', () => {
     const bad = [
-      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], strength: 1, ground: 'yes' } },
-      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], strength: 1, ground: 1 } },
-      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], strength: 1, ground: null } },
-      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], strength: 1, then: [{ kind: 'attack', points: [pt], strength: 1, ground: 'yes' }] } },
-      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], strength: 1, then: [{ kind: 'attack', points: [pt], strength: 1, ground: 0 }] } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], ground: 'yes' } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], ground: 1 } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], ground: null } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], then: [{ kind: 'attack', points: [pt], ground: 'yes' }] } },
+      { t: 'cmd', spec: { unitIds: [1], kind: 'attack', points: [pt], then: [{ kind: 'attack', points: [pt], ground: 0 }] } },
     ];
     for (const m of bad) expect(parse(m), JSON.stringify(m)).toBeNull();
   });
@@ -535,12 +534,12 @@ describe('G-käsky: vain räjähtävät ampujat ampuvat kohtaan', () => {
     const archer = viewUnit('archer'), sorcerer = viewUnit('sorcerer'), sword = viewUnit('swordsman');
     const at = p(30.5, 30.5);
     const specs = buildSpecs([cat, bomber, ship, archer, sorcerer, sword], [uiStep({ type: 'attack', at, ground: true })], false);
-    expect(specs).toEqual([{ unitIds: [cat.id, bomber.id, ship.id], kind: 'attack', points: [at], strength: 1, ground: true }]);
+    expect(specs).toEqual([{ unitIds: [cat.id, bomber.id, ship.id], kind: 'attack', points: [at], ground: true }]);
     // Pelkät jousiampujat ja velhot eivät saa käskyä lainkaan.
     expect(buildSpecs([archer, sorcerer], [uiStep({ type: 'attack', at, ground: true })], false)).toEqual([]);
     // A tyhjään kohtaan on tavallinen aluehyökkäys kaikille aseellisille, myös katapultille.
     expect(buildSpecs([cat, archer], [uiStep({ type: 'attack', at })], false)).toEqual([
-      { unitIds: [cat.id, archer.id], kind: 'attack', points: [at], strength: 1 },
+      { unitIds: [cat.id, archer.id], kind: 'attack', points: [at] },
     ]);
   });
 

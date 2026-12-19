@@ -112,8 +112,6 @@ export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketT
 /** Tulitila (BAR-tyyli): fireAtWill = ampuu kaikkia, whenAttacked = puolustautuu: omia lyöjiä ja lähellä olevien omien lyöjiä (kuningas vain omiaan), dontAttack = ei taistele.
  *  Paikan pitäminen (hold) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa. */
 export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
-/** 1 = normaali, 2 = voimakas (ohittaa käytöstilan), 3 = ehdoton (ohittaa myös fightin) */
-export type Strength = 1 | 2 | 3;
 export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
   | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate'
   | 'airComplex' | 'rocketTower'
@@ -160,7 +158,6 @@ export interface CommandSpec {
    *  cast + fireball: yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
-  strength: Strength;
   stance?: Stance;    // jos annettu, vaihtaa käytöstilan (tulitilan)
   hold?: boolean;     // jos annettu, kytkee paikan pitämisen: ampuu kantamalla olevia, mutta ei lähde perään
   fight?: boolean;    // jos annettu, kytkee fightin päälle tai pois
@@ -188,7 +185,7 @@ export interface CommandSpec {
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
-export type QueueStep = Pick<CommandSpec, 'points' | 'strength' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
+export type QueueStep = Pick<CommandSpec, 'points' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
   & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
@@ -441,8 +438,8 @@ export type MapEdit =
   | { type: 'addBuilding'; kind: BuildingKind; x: number; y: number }
   | { type: 'removeBuilding'; id: number };
 /** Lähetin käsky sellaisena kuin sen voi lukea ja kirjoittaa uudestaan. */
-export interface LetterView { kind: 'move' | 'attack' | 'stop'; at: Vec | null; strength: Strength; stance?: Stance; unitKinds: UnitKind[]; from: Vec }
-export type Letter = Pick<LetterView, 'kind' | 'at' | 'strength' | 'stance'>;
+export interface LetterView { kind: 'move' | 'attack' | 'stop'; at: Vec | null; stance?: Stance; unitKinds: UnitKind[]; from: Vec }
+export type Letter = Pick<LetterView, 'kind' | 'at' | 'stance'>;
 /** far = sorcerer ei ole kantamalla, limit = muutoksia on liikaa, mana = mana ei riitä */
 export type ForgeResult = 'ok' | 'far' | 'limit' | 'mana' | 'notPossible';
 
@@ -538,7 +535,7 @@ export interface Game {
 export type TutorialCommandKey =
   | 'move' | 'attack' | 'fight' | 'stop'
   | 'gather' | 'assist' | 'repair'
-  | 'stance' | 'strength' | 'queue' | 'formation' | 'patrol'
+  | 'stance' | 'queue' | 'formation' | 'patrol'
   | 'returnHome' | 'follow' | 'query' | 'burrow'
   | 'forgeSketch' | 'forgeLetter' | 'release' | 'looks';
 
@@ -562,7 +559,7 @@ export interface TutorialSpotlight {
   readonly key: string;
 }
 
-export type TutorialUiEvent = 'formation' | 'queue' | 'stanceOrStrength' | 'continue' | 'skip';
+export type TutorialUiEvent = 'formation' | 'queue' | 'stance' | 'continue' | 'skip';
 
 export interface TutorialState {
   readonly stepIndex: number;

@@ -1,6 +1,6 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
 import { BUILDINGS, isMain, satisfiesBuilding, type Cost } from '../sim/data';
-import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type Strength, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
 import { islesOf, ringHomes, type Isles } from './isles';
 import type { Skill } from './levels';
@@ -129,7 +129,7 @@ export function askSilent(m: Mind, patience: number): void {
     && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' || u.kind === 'worker' ? 130 * SECOND * s : patience * s) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
   if (silent.length === 0) return;
   noteAsked(m, silent);
-  m.game.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
+  m.game.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], returnHome: true });
 }
 
 // ---- Maasto ----
@@ -343,7 +343,7 @@ export function towersNear(m: Mind, at: Vec, r: number): FoeBuilding[] {
 export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'attack', points: Vec[], more: Partial<CommandSpec> = {}): void {
   const ids = us.map((u) => u.id).filter((id) => !m.aboard.has(id));
   if (ids.length === 0 || points.length === 0) return;
-  m.game.command({ unitIds: ids, kind, points, strength: 1 as Strength, ...more });
+  m.game.command({ unitIds: ids, kind, points, ...more });
 }
 
 export const ownCount = (m: Mind, kind: BuildingKind): number => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind)).length;

@@ -1,11 +1,10 @@
-// Käytöstilojen ja voimakkuuksien nimet ja selitykset. Samat paneelissa ja käskyn väärentämisessä.
-import { getLang, localizedRecord, STANCE_LABELS_EN, STANCE_LABELS_FI, STRENGTH_LABELS_EN, STRENGTH_LABELS_FI } from '../i18n';
-import type { Stance, Strength, UnitKind } from '../sim/types';
+// Käytöstilojen nimet ja selitykset. Samat paneelissa ja käskyn väärentämisessä.
+import { getLang, localizedRecord, STANCE_LABELS_EN, STANCE_LABELS_FI } from '../i18n';
+import type { Stance, UnitKind } from '../sim/types';
 import type { Load } from './logic';
 import { KIND_NAMES } from './names';
 
 export const STANCE_UI: Record<Stance, { label: string; help: string }> = localizedRecord(STANCE_LABELS_EN, STANCE_LABELS_FI);
-export const STRENGTH_UI: Record<Strength, { label: string; key: string; help: string }> = localizedRecord(STRENGTH_LABELS_EN, STRENGTH_LABELS_FI);
 
 /** Kuljetusten kuorma tekstinä: "Kyydissä 7/10: 5 miekkamiestä, 1 jätti". Monella kuljetuksella paikat lasketaan yhteen. */
 export function cargoText(loads: readonly Load[], carriers = loads.length): string {

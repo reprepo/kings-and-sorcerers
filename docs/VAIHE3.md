@@ -65,7 +65,7 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 ## Käskyn väärentäminen
 
 - Kun hallittu lähetti on enintään 6 ruudun päässä hallitsijan sorcererista, sen käskyn voi avata ja muuttaa sorcererin taialla. Yksi väärennös maksaa 15 manaa. *(oletus)*
-- Käsky näkyy kartalla nuolena. Määränpäätä siirretään hiirellä, ja paneelissa vaihdetaan komento (liiku, hyökkää, seis), voimakkuus ja käytöstila. Väärennetyssä käskyssä on yksi vaihe. *(oletus)*
+- Käsky näkyy kartalla nuolena. Määränpäätä siirretään hiirellä, ja paneelissa vaihdetaan komento (liiku, hyökkää, seis) ja käytöstila. Väärennetyssä käskyssä on yksi vaihe. *(oletus)*
 - Jos lähetti on jo palaamassa, käskyä ei voi muuttaa.
 - Lähetti vie väärän käskyn perille ja palaa omistajansa komentajan luo. Omistaja kuulee saman kertomuksen kuin jos alkuperäinen käsky olisi mennyt perille. Joukon paikka, kunto ja tila ovat tosia.
 

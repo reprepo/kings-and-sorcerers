@@ -83,7 +83,7 @@ describe('oman kohteen tuhoaminen', () => {
   it('kun kaksi päärakennusta on käsketty tuhota, jälkimmäinen jää', () => {
     const a = arena(), first = a.w.buildings.find((b) => b.kind === 'main' && b.owner === 0)!, second = a.raise('main', 22, 14);
     const us = [a.put(0, 'giant', 20.5, 20.5), a.put(0, 'giant', 21.5, 20.5)];
-    raze(a, us, second, { then: [{ kind: 'attack', points: [p(first.x, first.y)], strength: 1, targetId: first.id, own: true }] });
+    raze(a, us, second, { then: [{ kind: 'attack', points: [p(first.x, first.y)], targetId: first.id, own: true }] });
     a.until(() => !alive(a, second), 20000);
     a.run(20 * TPS);
     expect(alive(a, first)).toBe(true);
@@ -107,7 +107,7 @@ describe('oman kohteen tuhoaminen', () => {
 
   it('omaa kohdetta tuhoava taistelee matkalla vihollista vastaan, ja jono jatkuu kohteen tuhouduttua', () => {
     const a = arena(), farm = a.raise('farm', 24, 15), sword = a.put(0, 'swordsman', 20.5, 19.5);
-    raze(a, [sword], farm, { then: [{ kind: 'move', points: [p(20.5, 30.5)], strength: 1 }] });
+    raze(a, [sword], farm, { then: [{ kind: 'move', points: [p(20.5, 30.5)] }] });
     a.until(() => !alive(a, farm));
     a.until(() => gap(sword, p(20.5, 30.5)) < 1);
   });
@@ -164,11 +164,11 @@ describe('käyttöliittymä ja verkko', () => {
   it('käsky lähtee own-merkinnällä kaikille aseistetuille paitsi kohteelle itselleen', () => {
     const us = [unit('swordsman'), unit('archer'), unit('worker')];
     const intent = { type: 'attack' as const, at: p(5, 5), targetId: us[1].id, own: 'own' as const };
-    const specs = buildSpecs(us, [{ intent, strength: 1 }], false);
+    const specs = buildSpecs(us, [{ intent }], false);
     expect(specs).toHaveLength(1);
     expect(specs[0]).toMatchObject({ unitIds: [us[0].id], kind: 'attack', targetId: us[1].id, own: true });
     expect(stepLabel(intent)).toBe('Tuhoa oma');
-    const message = { t: 'cmd', spec: { ...specs[0], then: [{ kind: 'attack', points: [], strength: 1, targetId: 7, own: true }] } } as unknown as ClientMessage;
+    const message = { t: 'cmd', spec: { ...specs[0], then: [{ kind: 'attack', points: [], targetId: 7, own: true }] } } as unknown as ClientMessage;
     expect(parseClientMessage(JSON.stringify(message))).toEqual(message);
   });
 

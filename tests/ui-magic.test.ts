@@ -96,15 +96,15 @@ describe('loitsun tekijä', () => {
 
 describe('loitsu käskynä', () => {
   const a = unit('sorcerer'), b = unit('sorcerer'), sword = unit('swordsman');
-  const cast = (casterId: number, targetId: number): Step => ({ intent: { type: 'cast', spell: 'cloak', casterId, targetId, mana: 50, at: { x: 3, y: 4 } }, strength: 3 });
+  const cast = (casterId: number, targetId: number): Step => ({ intent: { type: 'cast', spell: 'cloak', casterId, targetId, mana: 50, at: { x: 3, y: 4 } } });
   it('lähtee vain loitsun tekijälle ilman pisteitä', () => {
-    expect(buildSpecs([a, b, sword], [cast(b.id, 7)], false)).toEqual([{ unitIds: [b.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 7 }]);
+    expect(buildSpecs([a, b, sword], [cast(b.id, 7)], false)).toEqual([{ unitIds: [b.id], kind: 'cast', points: [], spell: 'cloak', targetId: 7 }]);
   });
   it('jonossa kukin sorcerer saa omat loitsunsa, ja mana varataan', () => {
     const steps = [cast(a.id, 7), cast(b.id, 8), cast(a.id, 9)];
     expect(buildSpecs([a, b, sword], steps, true)).toEqual([
-      { unitIds: [a.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 7, then: [{ kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 9 }], append: true },
-      { unitIds: [b.id], kind: 'cast', points: [], strength: 1, spell: 'cloak', targetId: 8, append: true },
+      { unitIds: [a.id], kind: 'cast', points: [], spell: 'cloak', targetId: 7, then: [{ kind: 'cast', points: [], spell: 'cloak', targetId: 9 }], append: true },
+      { unitIds: [b.id], kind: 'cast', points: [], spell: 'cloak', targetId: 8, append: true },
     ]);
     expect(reservedMana(steps)).toEqual(new Map([[a.id, 100], [b.id, 50]]));
     expect(stepLabel(steps[0]!.intent)).toBe('Näkymättömyys');
@@ -117,8 +117,8 @@ describe('loitsu käskynä', () => {
     expect(v.intent).toEqual({ type: 'cast', spell: 'fireball', casterId: ready.id, mana: 40, at: { x: 15, y: 10 } });
     expect(v.aim).toEqual({ from: { x: 10, y: 10 }, range: SPELLS.fireball.range, target: { x: 15, y: 10 }, ok: true, splash: FIREBALL.splash });
     expect(v.lines).toEqual([{ text: 'Tulipallo: 40 manaa', bad: false }]);
-    expect(buildSpecs([ready, sword], [{ intent: v.intent!, strength: 2 }], false)).toEqual([
-      { unitIds: [ready.id], kind: 'cast', points: [{ x: 15, y: 10 }], strength: 1, spell: 'fireball' },
+    expect(buildSpecs([ready, sword], [{ intent: v.intent! }], false)).toEqual([
+      { unitIds: [ready.id], kind: 'cast', points: [{ x: 15, y: 10 }], spell: 'fireball' },
     ]);
     expect(stepLabel(v.intent!)).toBe('Tulipallo');
 
@@ -131,7 +131,7 @@ describe('loitsu käskynä', () => {
 
     // Jonossa toinen tulipallo siirtyy toiselle sorcererille, kun ensimmäisen mana varataan
     const ready2 = unit('sorcerer', { x: 12, y: 10, mana: 50 });
-    const first: Step = { intent: v.intent!, strength: 1 };
+    const first: Step = { intent: v.intent! };
     const second = judgeCast('fireball', [], [ready, ready2], 0, { x: 15, y: 10 }, [first]);
     expect(second.intent).toMatchObject({ casterId: ready2.id, mana: 40 });
   });
@@ -141,7 +141,7 @@ describe('hallitut', () => {
   const scout = unit('scout', { thrall: held() }), mess = unit('messenger', { thrall: held() }), sword = unit('swordsman', { thrall: held() });
   it('voi käskeä hallittua ja vapaata viestinviejää, mutta ei matkalla olevaa omaa viestinviejää', () => {
     expect([isCommandable(mess), isCommandable(unit('messenger')), isCommandable(unit('messenger', { busy: true }))]).toEqual([true, true, false]);
-    expect(buildSpecs([mess], [{ intent: { type: 'move', at: { x: 5, y: 5 } }, strength: 1 }], false)[0]?.unitIds).toEqual([mess.id]);
+    expect(buildSpecs([mess], [{ intent: { type: 'move', at: { x: 5, y: 5 } } }], false)[0]?.unitIds).toEqual([mess.id]);
   });
   it('eivät sekoitu omien valintoihin eivätkä laskureihin', () => {
     const mine = unit('swordsman');
@@ -180,7 +180,7 @@ describe('valejoukot', () => {
   });
   it('ulkoasu vaihtuu vain yhteydessä olevilta', () => {
     const near = unit('decoy', { looks: 'archer' }), far = unit('decoy', { live: false, looks: 'cavalry' });
-    expect(buildCommand([near, far, unit('archer')], { type: 'looks', looks: 'giant' })).toEqual({ unitIds: [near.id], kind: 'none', points: [], strength: 1, looks: 'giant' });
+    expect(buildCommand([near, far, unit('archer')], { type: 'looks', looks: 'giant' })).toEqual({ unitIds: [near.id], kind: 'none', points: [], looks: 'giant' });
     expect(buildCommand([far], { type: 'looks', looks: 'giant' })).toBeNull();
     expect([commonLooks([near]), commonLooks([near, far])]).toEqual(['archer', null]);
   });
@@ -208,8 +208,8 @@ describe('korjaaminen', () => {
   });
   it('korjaavat työläiset ja kuningas, mutta eivät hallitut työläiset', () => {
     const w = unit('worker'), tw = unit('worker', { thrall: held() }), k = unit('commander'), s = unit('swordsman');
-    const step: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } }, strength: 2 };
-    expect(buildSpecs([w, tw, k, s], [step], false)).toEqual([{ unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, buildingId: 4 }]);
+    const step: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } } };
+    expect(buildSpecs([w, tw, k, s], [step], false)).toEqual([{ unitIds: [w.id, k.id], kind: 'repair', points: [], buildingId: 4 }]);
     expect(recipients([tw], 'gather')).toEqual([]);
     expect(recipients([tw], 'build', 'farm')).toEqual([]);
     expect(recipients([tw], 'assist')).toEqual([]);
@@ -263,13 +263,13 @@ describe('korjaaminen', () => {
   });
   it('toQueueStep tuottaa koneen korjaukselle targetId-vaiheen ilman pisteitä', () => {
     const w = unit('worker'), tw = unit('worker', { thrall: held() }), k = unit('commander'), s = unit('swordsman');
-    const bStep: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } }, strength: 2 };
-    const mStep: Step = { intent: { type: 'repair', targetId: 77, at: { x: 12, y: 14 } }, strength: 3 };
+    const bStep: Step = { intent: { type: 'repair', buildingId: 4, at: { x: 3, y: 3 } } };
+    const mStep: Step = { intent: { type: 'repair', targetId: 77, at: { x: 12, y: 14 } } };
     expect(buildSpecs([w, tw, k, s], [mStep], false)).toEqual([
-      { unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, targetId: 77 },
+      { unitIds: [w.id, k.id], kind: 'repair', points: [], targetId: 77 },
     ]);
     expect(buildSpecs([w, k], [bStep, mStep], false)).toEqual([
-      { unitIds: [w.id, k.id], kind: 'repair', points: [], strength: 1, buildingId: 4, then: [{ kind: 'repair', points: [], strength: 1, targetId: 77 }] },
+      { unitIds: [w.id, k.id], kind: 'repair', points: [], buildingId: 4, then: [{ kind: 'repair', points: [], targetId: 77 }] },
     ]);
     expect(stepLabel(mStep.intent)).toBe('Korjaa');
   });

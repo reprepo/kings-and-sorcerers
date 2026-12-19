@@ -31,7 +31,7 @@ function stepPatrols(w: World, me: Player, patrols: Patrol[]): void {
     if (w.tick < p.waitUntil) continue;
     p.i = (p.i + 1) % p.stops.length;
     p.waitUntil = 0;
-    const order = makeOrder(w, me.id, { unitIds: p.ids, kind: 'move', points: [vec(p.stops[p.i].at)], strength: 1 }, alive, w.ground[me.team]);
+    const order = makeOrder(w, me.id, { unitIds: p.ids, kind: 'move', points: [vec(p.stops[p.i].at)] }, alive, w.ground[me.team]);
     for (const u of alive) receiveOrder(w, u, order);
   }
 }
@@ -112,7 +112,7 @@ function stepWaves(w: World, me: Player, waves: Waves): void {
     const group = changed ? alive : idle;
     if (group.length === 0) continue;
     if (changed) { g.target = target; g.at = vec(at); }
-    const order = makeOrder(w, me.id, { unitIds: [], kind: 'attack', points: [vec(at)], strength: 1, targetId: target }, group, w.ground[me.team]);
+    const order = makeOrder(w, me.id, { unitIds: [], kind: 'attack', points: [vec(at)], targetId: target }, group, w.ground[me.team]);
     for (const u of group) receiveOrder(w, u, order);
   }
   waves.groups = waves.groups.filter((g) => g.ids.length > 0);

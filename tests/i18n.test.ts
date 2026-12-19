@@ -11,7 +11,7 @@ import { letterFor } from '../src/ui/letter';
 import { castGuide, castLines, closeReason, FORGE_LABEL, HIDDEN_TEXT, spellFail, thrallHelp } from '../src/ui/magic';
 import { BUILDING_NAMES, FACTION_HELP, FACTION_NAMES, KIND_NAMES, leaderFrom, productName, requiresText, SPELL_NAMES } from '../src/ui/names';
 import { codeProblem, eliminatedText, endText, explainError, mapSizeName, matchNotice, MODE_NAMES, pausesText, rematch, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, speedName, TEAM_SPAWN_NAMES, waitingFor } from '../src/ui/online';
-import { STANCE_UI, STRENGTH_UI } from '../src/ui/panel-text';
+import { STANCE_UI } from '../src/ui/panel-text';
 import { costText, judgeRepair } from '../src/ui/picking';
 import { stepLabel } from '../src/ui/queue';
 import { MAP_SIZE_CHOICES, OPPONENTS, parseSettings, SPEEDS } from '../src/ui/settings';
@@ -95,9 +95,6 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
     expect(STANCE_UI.fireAtWill.label).toBe('Fire at will');
     expect(STANCE_UI.whenAttacked.label).toBe('Defend');
     expect(STANCE_UI.dontAttack.label).toBe("Don't attack");
-    expect(STRENGTH_UI[1].label).toBe('Normal');
-    expect(STRENGTH_UI[2].label).toBe('Strong');
-    expect(STRENGTH_UI[3].label).toBe('Absolute');
     expect(requiresText('blacksmith')).toBe('Requires blacksmith');
     expect(requiresText('manaFountain')).toBe('Requires magical sanctum');
     expect(requiresText('futuristicTech')).toBe('Requires Technologia futuristica');
@@ -137,9 +134,6 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
     expect(STANCE_UI.fireAtWill.label).toBe('Hyökkää vapaasti');
     expect(STANCE_UI.whenAttacked.label).toBe('Puolustaudu');
     expect(STANCE_UI.dontAttack.label).toBe('Älä hyökkää');
-    expect(STRENGTH_UI[1].label).toBe('Normaali');
-    expect(STRENGTH_UI[2].label).toBe('Voimakas');
-    expect(STRENGTH_UI[3].label).toBe('Ehdoton');
     expect(requiresText('main')).toBe('Vaatii päärakennuksen');
     expect(requiresText('blacksmith')).toBe('Vaatii sepän pajan');
     expect(requiresText('manaFountain')).toBe('Vaatii taian pyhäkön');

@@ -29,7 +29,7 @@ describe('dynaaminen aluekorjaus (BAR-tyyli)', () => {
       kind: 'repair',
       points: [{ x: 25, y: 17 }],
       areaRadius: 6,
-      then: [{ kind: 'move', points: [{ x: 18.5, y: 24.5 }], strength: 1 }],
+      then: [{ kind: 'move', points: [{ x: 18.5, y: 24.5 }] }],
     });
 
     expect(a.own(w)!.area).toMatchObject({ kind: 'repair', radius: 6 });
@@ -164,7 +164,7 @@ describe('dynaaminen aluekeruu (puu ja kulta)', () => {
       resource: 'wood',
       points: [{ x: 23.5, y: 16.5 }],
       areaRadius: 4,
-      then: [{ kind: 'move', points: [{ x: 18.5, y: 24.5 }], strength: 1 }],
+      then: [{ kind: 'move', points: [{ x: 18.5, y: 24.5 }] }],
     });
 
     // Työläiset jakautuvat eri puille
@@ -195,7 +195,7 @@ describe('dynaaminen aluekeruu (puu ja kulta)', () => {
       resource: 'gold',
       points: [{ x: 26, y: 16 }],
       areaRadius: 7,
-      then: [{ kind: 'move', points: [{ x: 18.5, y: 24.5 }], strength: 1 }],
+      then: [{ kind: 'move', points: [{ x: 18.5, y: 24.5 }] }],
     });
 
     expect(w1.gather?.tile).not.toBe(w2.gather?.tile);
@@ -225,7 +225,7 @@ describe('dynaaminen aluehyökkäys ja aluetaistelu', () => {
       kind: 'attack',
       points: [{ x: 31, y: 21 }],
       areaRadius: 8,
-      then: [{ kind: 'move', points: [{ x: 22.5, y: 30.5 }], strength: 1 }],
+      then: [{ kind: 'move', points: [{ x: 22.5, y: 30.5 }] }],
     });
 
     a.until(() => e1.dead && e2.dead && eb.hp <= 0, 2000);
@@ -275,43 +275,43 @@ describe('protokolla ja UI-logiikka aluekäskyille', () => {
     const ok = parseClientMessage(JSON.stringify({
       t: 'cmd',
       spec: {
-        unitIds: [1], kind: 'repair', points: [{ x: 20, y: 20 }], strength: 1, areaRadius: 7.5,
-        then: [{ kind: 'gather', points: [{ x: 30, y: 30 }], strength: 1, areaRadius: 6, resource: 'wood' }],
+        unitIds: [1], kind: 'repair', points: [{ x: 20, y: 20 }], areaRadius: 7.5,
+        then: [{ kind: 'gather', points: [{ x: 30, y: 30 }], areaRadius: 6, resource: 'wood' }],
       },
     }));
     expect(ok).toEqual({
       t: 'cmd',
       spec: {
-        unitIds: [1], kind: 'repair', points: [{ x: 20, y: 20 }], strength: 1, areaRadius: 7.5,
-        then: [{ kind: 'gather', points: [{ x: 30, y: 30 }], strength: 1, areaRadius: 6, resource: 'wood' }],
+        unitIds: [1], kind: 'repair', points: [{ x: 20, y: 20 }], areaRadius: 7.5,
+        then: [{ kind: 'gather', points: [{ x: 30, y: 30 }], areaRadius: 6, resource: 'wood' }],
       },
     });
     expect(parseClientMessage(JSON.stringify({
-      t: 'cmd', spec: { unitIds: [1], kind: 'repair', points: [{ x: 20, y: 20 }], strength: 1, areaRadius: 0 },
+      t: 'cmd', spec: { unitIds: [1], kind: 'repair', points: [{ x: 20, y: 20 }], areaRadius: 0 },
     }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({
-      t: 'cmd', spec: { unitIds: [1], kind: 'gather', points: [{ x: 20, y: 20 }], strength: 1, areaRadius: 5, resource: 'stone' },
+      t: 'cmd', spec: { unitIds: [1], kind: 'gather', points: [{ x: 20, y: 20 }], areaRadius: 5, resource: 'stone' },
     }))).toBeNull();
   });
 
   it('buildSpecs, isEndless ja stepLabel käsittelevät aluekäskyt oikein', () => {
     const w = unit(1, 'worker'), s = unit(2, 'swordsman');
-    const woodArea: Step = { intent: areaStepIntent('gatherWood', { x: 20, y: 20 }, 6), strength: 1 };
-    const repairArea: Step = { intent: areaStepIntent('repair', { x: 25, y: 25 }, 8), strength: 1 };
-    const attackArea: Step = { intent: areaStepIntent('attack', { x: 30, y: 30 }, 9), strength: 2 };
-    const fightArea: Step = { intent: areaStepIntent('fight', { x: 35, y: 35 }, 7), strength: 1 };
+    const woodArea: Step = { intent: areaStepIntent('gatherWood', { x: 20, y: 20 }, 6) };
+    const repairArea: Step = { intent: areaStepIntent('repair', { x: 25, y: 25 }, 8) };
+    const attackArea: Step = { intent: areaStepIntent('attack', { x: 30, y: 30 }, 9) };
+    const fightArea: Step = { intent: areaStepIntent('fight', { x: 35, y: 35 }, 7) };
 
     // Aluekeruu päättyy itsestään, joten sen jälkeen voi jonottaa uusia käskyjä
     expect(isEndless([woodArea])).toBe(false);
-    expect(isEndless([{ intent: { type: 'gather', at: { x: 20, y: 20 }, what: 'wood' }, strength: 1 }])).toBe(true);
+    expect(isEndless([{ intent: { type: 'gather', at: { x: 20, y: 20 }, what: 'wood' } }])).toBe(true);
 
     expect(buildSpecs([w], [woodArea, repairArea], false)).toEqual([{
-      unitIds: [1], kind: 'gather', points: [{ x: 20, y: 20 }], strength: 1, areaRadius: 6, resource: 'wood',
-      then: [{ kind: 'repair', points: [{ x: 25, y: 25 }], strength: 1, areaRadius: 8 }],
+      unitIds: [1], kind: 'gather', points: [{ x: 20, y: 20 }], areaRadius: 6, resource: 'wood',
+      then: [{ kind: 'repair', points: [{ x: 25, y: 25 }], areaRadius: 8 }],
     }]);
     expect(buildSpecs([s], [attackArea, fightArea], true)).toEqual([{
-      unitIds: [2], kind: 'attack', points: [{ x: 30, y: 30 }], strength: 2, areaRadius: 9, append: true,
-      then: [{ kind: 'move', points: [{ x: 35, y: 35 }], strength: 1, fight: true, areaRadius: 7 }],
+      unitIds: [2], kind: 'attack', points: [{ x: 30, y: 30 }], areaRadius: 9, append: true,
+      then: [{ kind: 'move', points: [{ x: 35, y: 35 }], fight: true, areaRadius: 7 }],
     }]);
 
     expect(stepLabel(repairArea.intent)).toBe('Aluekorjaus');

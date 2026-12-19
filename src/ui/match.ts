@@ -5,7 +5,7 @@ import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
 import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, canAimTower, canRally, isCarrier, isMachine, isMain, isShip, satisfiesBuilding } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type Strength, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import { TOWERS, flies } from '../sim/units';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
@@ -16,7 +16,7 @@ import {
 } from './economy';
 import type { CursorLine, Editor, EditorHost } from './editor';
 import {
-  BUILDING_ACTION_KEYS, REPEAT_KEY, BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS, productKey,
+  BUILDING_ACTION_KEYS, REPEAT_KEY, BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, SPELL_KEYS, STANCE_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS, productKey,
 } from './hotkeys';
 import { ControlGroupsBar, mergeIntoGroup, pruneGroups, type ControlGroup } from './groups';
 import { Hud } from './hud';
@@ -46,7 +46,6 @@ import {
   AREA_MIN_DRAG_RADIUS, areaCursorText, areaDefaultRadius, areaGuideText, areaIntentType, areaStepIntent,
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
 } from './area';
-import { STRENGTH_UI } from './panel-text';
 import { costText, judgeCast, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
 import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
@@ -139,7 +138,6 @@ export class Match {
   editor: Editor | null = null;                 // väärentäminen käynnissä: hiiri kuuluu sille
   private groups = new Map<number, ControlGroup>();
   private requested = new Map<number, Requested>();
-  private strength: Strength = 1;
   private collected: Step[] = []; // Shift pohjassa annetut käskyt, lähtevät yhdessä
   private aimMode: Aim = null;
   private area: AreaAction | null = null;
@@ -211,7 +209,7 @@ export class Match {
       rightClick: (p, shift) => this.minimapRightClick(p, shift),
     });
     this.panelActions = {
-      order: (i) => this.order(i), aim: (m) => this.setAim(m), strength: (s) => this.setStrength(s),
+      order: (i) => this.order(i), aim: (m) => this.setAim(m),
       toggleFight: () => this.toggleFight(), onlyKind: (k) => this.onlyKind(k),
       cycleStance: (step) => this.cycleStance(step), toggleHold: () => this.toggleHold(),
       commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
@@ -481,7 +479,7 @@ export class Match {
         tutorial: tutPerms,
       },
       mine: this.frozen || town ? null : chosenMine, requested: this.requested,
-      strength: this.strength, aim: this.aimMode, areaMode: this.area, placing: this.placing,
+      aim: this.aimMode, areaMode: this.area, placing: this.placing,
       buildProblem: (k) => (tutPerms && !tutPerms.buildings.includes(k) ? TUTORIAL_LOCKED() : buildProblem(remaining, k, this.missingPrereq(k))), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
       hasSite: buildings.some((b) => b.progress < 1), hasDamage: buildings.some(isDamaged) || own.some((u) => !u.thrall && isDamagedMachine(u)) || allyUnits.some(isDamagedMachine),
@@ -1000,14 +998,6 @@ export class Match {
   }
 
   // ---- Käskyt ----
-  setStrength(s: Strength): void {
-    const tut = this.tutorialPerms();
-    if (tut && !tut.commands.strength) { this.denyLocked(); return; }
-    this.strength = s;
-    if (this.tutorial && s !== 1) this.tutorial.notifyTutorial('stanceOrStrength');
-    this.refresh();
-  }
-
   setAim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow' | 'unload'): void {
     if (this.frozen) return;
     const tut = this.tutorialPerms();
@@ -1432,9 +1422,6 @@ export class Match {
       if (key === COMBAT_KEYS.fightMode) { this.toggleFight(); return true; }
       if (key === STANCE_KEYS.cycle) { this.cycleStance(shift ? -1 : 1); return true; }
       if (key === STANCE_KEYS.hold) { this.toggleHold(); return true; }
-      for (const s of [1, 2, 3] as const) {
-        if (STRENGTH_KEYS[s] === key) { this.setStrength(s); return true; }
-      }
     }
 
     if (!builders) {
@@ -1475,7 +1462,7 @@ export class Match {
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.fight) { this.denyLocked(); return; }
     this.order({ type: 'fightMode', on: nextFight(this.units(), this.requested) });
-    this.tutorial?.notifyTutorial('stanceOrStrength');
+    this.tutorial?.notifyTutorial('stance');
   }
 
   toggleReturn(): void {
@@ -1712,7 +1699,7 @@ export class Match {
       if (intent.type === 'build' && !tut.buildings.includes(intent.building)) { this.denyLocked(); return; }
       if (intent.type === 'cast' && !tut.spells.includes(intent.spell)) { this.denyLocked(); return; }
     }
-    const step: Step = { intent, strength: this.strength, ...(othersMove ? { othersMove } : {}) };
+    const step: Step = { intent, ...(othersMove ? { othersMove } : {}) };
     if ((shift || this.collected.length > 0) && isEndless(this.collected)) {
       const last = this.collected.find((s) => s.intent.type === 'gather' || s.intent.type === 'follow');
       this.hud.say(last?.intent.type === 'follow'
@@ -1828,7 +1815,7 @@ export class Match {
     }
     if (intent.type === 'stop') this.collected = [];
     if (this.tutorial && (intent.type === 'stance' || intent.type === 'hold' || intent.type === 'fightMode')) {
-      this.tutorial.notifyTutorial('stanceOrStrength');
+      this.tutorial.notifyTutorial('stance');
     }
     this.send([spec]);
   }
@@ -2464,7 +2451,6 @@ export class Match {
         const catTrees = d.action === 'attack' && groundSplashOf(units) !== null && units.some((u) => fellsTrees(u.kind));
         const cls = d.action === 'attack' ? 'attack' : d.action === 'fight' ? 'fight' : d.action === 'repair' || d.action === 'assist' ? 'rakennus' : '';
         lines.push({ text: areaCursorText(d.action, d.scan, d.radius, true, catTrees), cls });
-        if (this.strength !== 1 && armed && (d.action === 'attack' || d.action === 'fight')) lines.push({ text: STRENGTH_UI[this.strength].label, cls: `voima${this.strength}` });
         const n = this.collected.length;
         if (n) lines.push({ text: fi ? `${n} ${n === 1 ? 'käsky' : 'käskyä'} jonoon. Lähtee, kun päästät Shiftin.` : `${n} ${n === 1 ? 'order' : 'orders'} queued. Sent when you release Shift.`, cls: 'reitti' });
         this.placeCursor(lines);
@@ -2473,7 +2459,6 @@ export class Match {
       if (this.area) {
         const cls = this.area === 'attack' ? 'attack' : this.area === 'fight' ? 'fight' : this.area === 'repair' || this.area === 'assist' ? 'rakennus' : '';
         lines.push({ text: areaCursorText(this.area, null, 0, false), cls });
-        if (this.strength !== 1 && armed && (this.area === 'attack' || this.area === 'fight')) lines.push({ text: STRENGTH_UI[this.strength].label, cls: `voima${this.strength}` });
         const n = this.collected.length;
         if (n) lines.push({ text: fi ? `${n} ${n === 1 ? 'käsky' : 'käskyä'} jonoon. Lähtee, kun päästät Shiftin.` : `${n} ${n === 1 ? 'order' : 'orders'} queued. Sent when you release Shift.`, cls: 'reitti' });
         this.placeCursor(lines);
@@ -2485,7 +2470,6 @@ export class Match {
           ? { move: 'Liiku linjaan', attack: 'Hyökkää linjaan', fight: 'Taistelulinjaan' }[this.dragLine.mode]
           : { move: 'Move in line', attack: 'Attack in line', fight: 'Fight in line' }[this.dragLine.mode];
         lines.push({ text: fi ? `${label}: ${n} joukkoa` : `${label}: ${n} units`, cls: this.dragLine.mode });
-        if (this.strength !== 1 && armed) lines.push({ text: STRENGTH_UI[this.strength].label, cls: `voima${this.strength}` });
         this.placeCursor(lines);
         return;
       }
@@ -2643,7 +2627,6 @@ export class Match {
           cls: 'reitti',
         });
       }
-      if (this.strength !== 1 && armed) lines.push({ text: STRENGTH_UI[this.strength].label, cls: `voima${this.strength}` });
     }
     this.placeCursor(lines);
   }

@@ -1,12 +1,12 @@
 // Pikanäppäinkartan muotoilu, ristiriidattomuus kaikissa konteksteissa ja yhdenmukaisuus i18n-tekstien kanssa.
 import { describe, expect, it } from 'vitest';
-import { STANCE_LABELS_EN, STANCE_LABELS_FI, STRENGTH_LABELS_EN, STRENGTH_LABELS_FI } from '../src/i18n';
+import { STANCE_LABELS_EN, STANCE_LABELS_FI } from '../src/i18n';
 import { BUILDINGS, canAimTower, canRally } from '../src/sim/data';
-import type { BuildingKind, Faction, Stance, Strength } from '../src/sim/types';
+import type { BuildingKind, Faction, Stance } from '../src/sim/types';
 import { STANCES } from '../src/ui/logic';
 import { BUILD_GROUPS, productsOf } from '../src/ui/economy';
 import {
-  BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, GLOBAL_KEYS, QUICK_KEYS, SPELL_KEYS, STANCE_KEYS, STRENGTH_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS,
+  BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, GLOBAL_KEYS, QUICK_KEYS, SPELL_KEYS, STANCE_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS,
   productKey, withKey,
 } from '../src/ui/hotkeys';
 
@@ -126,7 +126,6 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
       ['combat.fight', COMBAT_KEYS.fight],
       ['combat.fightMode', COMBAT_KEYS.fightMode],
       ...Object.entries(STANCE_KEYS).map(([k, v]): [string, string] => [`stance.${k}`, v]),
-      ...Object.entries(STRENGTH_KEYS).map(([k, v]): [string, string] => [`strength.${k}`, v]),
       ['worker.assist', WORKER_KEYS.assist],
       ['worker.repair', WORKER_KEYS.repair],
       ['build.main', BUILD_KEYS.main],
@@ -140,7 +139,6 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
       ...Object.entries(UNIT_KEYS).map(([k, v]): [string, string] => [`unit.${k}`, v]),
       ...Object.entries(COMBAT_KEYS).map(([k, v]): [string, string] => [`combat.${k}`, v]),
       ...Object.entries(STANCE_KEYS).map(([k, v]): [string, string] => [`stance.${k}`, v]),
-      ...Object.entries(STRENGTH_KEYS).map(([k, v]): [string, string] => [`strength.${k}`, v]),
       ...Object.entries(SPELL_KEYS).map(([k, v]): [string, string] => [`spell.${k}`, v]),
     ];
     assertUniqueKeys('combat-mixed', entries);
@@ -154,12 +152,5 @@ describe('i18n-pikanäppäinmerkinnät vastaavat hotkeys.ts-karttaa', () => {
       expect(STANCE_LABELS_FI[s].label && STANCE_LABELS_FI[s].help).toBeTruthy();
     }
     expect(Object.keys(STANCE_LABELS_EN).sort()).toEqual([...STANCES].sort());
-  });
-
-  it('STRENGTH_LABELS_EN ja STRENGTH_LABELS_FI vastaavat STRENGTH_KEYS-arvoja', () => {
-    for (const s of [1, 2, 3] as Strength[]) {
-      expect(STRENGTH_LABELS_EN[s].key.toLowerCase()).toBe(STRENGTH_KEYS[s]);
-      expect(STRENGTH_LABELS_FI[s].key.toLowerCase()).toBe(STRENGTH_KEYS[s]);
-    }
   });
 });

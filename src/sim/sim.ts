@@ -271,42 +271,42 @@ function resolveGatherPoint(w: World, u: Unit, at: Vec, resource: 'gold' | 'wood
 
 function rallySpec(w: World, u: Unit, from: Building, rally: RallyPoint, chart: Uint8Array): CommandSpec {
   const at = clampToMap(rally.at, w.mapSize);
-  const move = (): CommandSpec => ({ unitIds: [u.id], kind: 'move', points: [at], strength: 1 });
+  const move = (): CommandSpec => ({ unitIds: [u.id], kind: 'move', points: [at] });
   switch (rally.kind) {
     case 'move':
       return move();
     case 'fight':
       return isArmed(u.kind)
-        ? { unitIds: [u.id], kind: 'move', points: [at], strength: 1, fight: true }
+        ? { unitIds: [u.id], kind: 'move', points: [at], fight: true }
         : move();
     case 'attack': {
       if (!isArmed(u.kind)) return move();
       const targetId = rally.targetId ?? rally.buildingId;
       return {
-        unitIds: [u.id], kind: 'attack', points: [at], strength: 1,
+        unitIds: [u.id], kind: 'attack', points: [at],
         ...(targetId !== undefined ? { targetId } : {}),
       };
     }
     case 'gather': {
       if (u.kind !== 'worker') return move();
       const target = resolveGatherPoint(w, u, at, rally.resource, chart);
-      return target ? { unitIds: [u.id], kind: 'gather', points: [target], strength: 1 } : move();
+      return target ? { unitIds: [u.id], kind: 'gather', points: [target] } : move();
     }
     case 'assist': {
       if ((u.kind !== 'worker' && u.kind !== 'commander') || rally.buildingId === undefined) return move();
       const site = w.buildings.find((o) => o.id === rally.buildingId && o.owner === from.owner && !o.done && o.hp > 0);
-      return site ? { unitIds: [u.id], kind: 'assist', points: [at], strength: 1, buildingId: site.id } : move();
+      return site ? { unitIds: [u.id], kind: 'assist', points: [at], buildingId: site.id } : move();
     }
     case 'repair': {
       if (u.kind !== 'worker' && u.kind !== 'commander') return move();
       if (rally.buildingId !== undefined) {
         const site = w.buildings.find((o) => o.id === rally.buildingId && o.owner === from.owner && isDamaged(o));
-        return site ? { unitIds: [u.id], kind: 'repair', points: [at], strength: 1, buildingId: site.id } : move();
+        return site ? { unitIds: [u.id], kind: 'repair', points: [at], buildingId: site.id } : move();
       }
       if (rally.targetId !== undefined) {
         const target = w.byId.get(rally.targetId);
         if (target && target.team === u.team && isMachineDamaged(w, target)) {
-          return { unitIds: [u.id], kind: 'repair', points: [vec(target)], strength: 1, targetId: target.id };
+          return { unitIds: [u.id], kind: 'repair', points: [vec(target)], targetId: target.id };
         }
       }
       return move();
@@ -315,7 +315,7 @@ function rallySpec(w: World, u: Unit, from: Building, rally: RallyPoint, chart: 
       if (rally.targetId === undefined || rally.targetId === u.id) return move();
       const target = w.byId.get(rally.targetId);
       if (!target || target.dead || target.team !== u.team) return move();
-      return { unitIds: [u.id], kind: 'follow', points: [vec(target)], strength: 1, targetId: target.id };
+      return { unitIds: [u.id], kind: 'follow', points: [vec(target)], targetId: target.id };
     }
   }
 }
@@ -339,7 +339,7 @@ function applyRally(w: World, u: Unit, from: Building, rally: RallyPoint, chart:
   const order = makeOrder(w, from.owner, spec, [u], chart);
   if (order.steps.length > 0) receiveOrder(w, u, order);
   if (spec.kind !== 'move' && !u.active && !u.followId && !u.build && !u.gather) {
-    const fallback = makeOrder(w, from.owner, { unitIds: [u.id], kind: 'move', points: [clampToMap(rally.at, w.mapSize)], strength: 1 }, [u], chart);
+    const fallback = makeOrder(w, from.owner, { unitIds: [u.id], kind: 'move', points: [clampToMap(rally.at, w.mapSize)] }, [u], chart);
     if (fallback.steps.length > 0) receiveOrder(w, u, fallback);
   }
 }

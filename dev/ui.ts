@@ -63,7 +63,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   };
   const enthrall = (u: OwnView, seconds: number): void => {
     u.thrall = { until: view.tick + seconds * TPS, edit: null };
-    if (u.kind === 'messenger') letters.set(u.id, { kind: 'attack', at: { x: 82, y: 66 }, strength: 2, unitKinds: ['swordsman', 'swordsman', 'swordsman', 'archer', 'cavalry'], from: { x: 64, y: 72 } });
+    if (u.kind === 'messenger') letters.set(u.id, { kind: 'attack', at: { x: 82, y: 66 }, unitKinds: ['swordsman', 'swordsman', 'swordsman', 'archer', 'cavalry'], from: { x: 64, y: 72 } });
   };
   const casterFor = (u: OwnView): OwnView | null => {
     const all = view.own.filter((o) => !o.thrall && o.kind === 'sorcerer' && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);

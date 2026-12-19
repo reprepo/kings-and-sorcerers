@@ -18,7 +18,7 @@ const count = (a: Arena, kind: UnitKind): number => a.w.units.filter((u) => u.ow
 const buy = (a: Arena, b: Building, kind: ProductKind, n?: number) => { const r = train(a.w, 0, b.id, kind, a.b.resources.foodUsed, n); syncHoldings(a.w, a.b); return r; };
 /** Loitsu suoraan sorcererille ilman pelaajan tiedon tarkistusta. */
 const zap = (a: Arena, u: Unit, t: Unit): void =>
-  receiveOrder(a.w, u, makeOrder(a.w, u.owner, { unitIds: [u.id], kind: 'cast', spell: 'heal', targetId: t.id, points: [{ x: t.x, y: t.y }], strength: 1 }, [u], a.w.ground[u.team].slice()));
+  receiveOrder(a.w, u, makeOrder(a.w, u.owner, { unitIds: [u.id], kind: 'cast', spell: 'heal', targetId: t.id, points: [{ x: t.x, y: t.y }] }, [u], a.w.ground[u.team].slice()));
 
 describe('rakentamisen alkumaksu', () => {
   it('koko hinta veloitetaan aloitettaessa, eikä rakentaminen kuluta lisää vaikka varat loppuvat', () => {
@@ -123,7 +123,7 @@ describe('yksikön käskyjonon toisto', () => {
     const u = a.put(0, 'swordsman', 20.5, 20.5);
     u.stance = 'dontAttack';
     const A = p(26.5, 20.5), B = p(26.5, 26.5);
-    a.command({ unitIds: [u.id], kind: 'move', points: [A], returnHome: true, repeat: true, then: [{ kind: 'move', points: [B], strength: 1 }] });
+    a.command({ unitIds: [u.id], kind: 'move', points: [A], returnHome: true, repeat: true, then: [{ kind: 'move', points: [B] }] });
     expect(u.repeat).toBe(true);
     expect(a.own(u)!.repeat).toBe(true);
     const visits: string[] = [];
@@ -146,7 +146,7 @@ describe('yksikön käskyjonon toisto', () => {
     const a = arena();
     const u = a.put(0, 'swordsman', 20.5, 20.5), v = a.put(0, 'archer', 24.5, 20.5);
     v.stance = 'dontAttack';
-    a.command({ unitIds: [u.id], kind: 'follow', targetId: v.id, points: [], repeat: true, then: [{ kind: 'move', points: [p(20.5, 24.5)], strength: 1 }] });
+    a.command({ unitIds: [u.id], kind: 'follow', targetId: v.id, points: [], repeat: true, then: [{ kind: 'move', points: [p(20.5, 24.5)] }] });
     const first = u.current!;
     const points = JSON.stringify(first.points);
     v.hp = 0; v.dead = true;

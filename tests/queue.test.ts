@@ -8,13 +8,13 @@ import type { Unit } from '../src/sim/world';
 import { arena, FAKE, gap, river, type Arena } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
-const move = (x: number, y: number, extra: Partial<QueueStep> = {}): QueueStep => ({ kind: 'move', points: [p(x, y)], strength: 1, ...extra });
+const move = (x: number, y: number, extra: Partial<QueueStep> = {}): QueueStep => ({ kind: 'move', points: [p(x, y)], ...extra });
 const couriers = (a: Arena): Unit[] => a.w.units.filter((u) => u.kind === 'messenger' && u.courier !== null);
 const kill = (u: Unit): void => { u.hp = 0; u.dead = true; };
 const routeOf = (v: GameView, u: { id: number }) => v.routes.find((r) => r.unitIds.includes(u.id));
 /** Antaa käskyn suoraan yksikölle ohi lähettien. */
 const give = (a: Arena, u: Unit, spec: Partial<CommandSpec>) =>
-  makeOrder(a.w, 0, { unitIds: [u.id], kind: 'move', points: [], strength: 1, ...spec }, [u], a.w.ground[0]);
+  makeOrder(a.w, 0, { unitIds: [u.id], kind: 'move', points: [], ...spec }, [u], a.w.ground[0]);
 
 describe('käskyjono lähellä', () => {
   it('vaiheet tehdään järjestyksessä, ja näkymän jono ja pysähdykset lyhenevät', () => {
@@ -57,16 +57,15 @@ describe('käskyjono lähellä', () => {
     expect(a.own(u)).toMatchObject({ queue: [], state: 'idle' });
   });
 
-  it('hyökkäys ja fight jatkuvat, kunnes alue on tyhjä, ja jokaisella vaiheella on oma voimakkuutensa', () => {
+  it('hyökkäys ja fight jatkuvat, kunnes alue on tyhjä, ja seuraava vaihe voi kytkeä fightin pois', () => {
     for (const first of [{ kind: 'attack' as const }, { kind: 'move' as const, fight: true }]) {
       const a = arena();
       const u = a.put(0, 'swordsman', 20.5, 18.5);
       u.stance = 'dontAttack';
       const foes = [a.put(1, 'worker', 24.5, 21.5), a.put(1, 'worker', 26.5, 15.5)];
-      a.command({ unitIds: [u.id], ...first, points: [p(25.5, 18.5)], then: [move(19.5, 12.5, { strength: 3, fight: false })] });
+      a.command({ unitIds: [u.id], ...first, points: [p(25.5, 18.5)], then: [move(19.5, 12.5, { fight: false })] });
       a.until(() => u.active?.points[0].y === 12.5);
       expect(foes.every((f) => f.dead)).toBe(true);
-      expect(u.active!.strength).toBe(3);
       expect(a.own(u)!.fight).toBe(false);
       a.until(() => u.current === null);
       expect(gap(u, p(19.5, 12.5))).toBeLessThan(1);
@@ -145,7 +144,7 @@ describe('käskyjono lähellä', () => {
 });
 
 describe('rakentaminen ja keruu jonossa', () => {
-  const site = (x: number, y: number): QueueStep => ({ kind: 'build', building: 'farm', points: [p(x, y)], strength: 1 });
+  const site = (x: number, y: number): QueueStep => ({ kind: 'build', building: 'farm', points: [p(x, y)] });
 
   it('hinta veloitetaan työmaan alkaessa, varojen loppuessa rakennus perutaan ja jono jatkuu sekä lopuksi palataan työhön', () => {
     const a = arena('true', undefined, undefined, { mines: [{ x: 19, y: 15 }] });
@@ -175,7 +174,7 @@ describe('rakentaminen ja keruu jonossa', () => {
 
   it('keruu viimeisenä jatkuu, ja keruu välissä on työ, johon jonon jälkeen palataan', () => {
     const a = arena('true', (t) => { for (let y = 10; y < 22; y++) t[idx(24, y)] = T.FOREST; });
-    const gather: QueueStep = { kind: 'gather', points: [p(24.5, 15.5)], strength: 1 };
+    const gather: QueueStep = { kind: 'gather', points: [p(24.5, 15.5)] };
     const [u, v] = [a.put(0, 'worker', 18.5, 18.5), a.put(0, 'worker', 18.5, 12.5)];
     a.command({ unitIds: [u.id], ...move(20.5, 20.5), then: [gather] });
     a.command({ unitIds: [v.id], ...gather, then: [move(20.5, 10.5)] });

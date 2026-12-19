@@ -45,7 +45,7 @@ const ENEMY_OUTPOST: Vec = { x: 47.5, y: 49.5 };
 const ALL_COMMANDS: readonly TutorialCommandKey[] = [
   'move', 'attack', 'fight', 'stop',
   'gather', 'assist', 'repair',
-  'stance', 'strength', 'queue', 'formation', 'patrol',
+  'stance', 'queue', 'formation', 'patrol',
   'returnHome', 'follow', 'query', 'burrow',
   'forgeSketch', 'forgeLetter', 'release', 'looks',
 ];
@@ -195,7 +195,7 @@ export function permissionsForStep(step: number, faction: Faction = 'brute'): Tu
   if (step >= 5) { b.push('blacksmith'); p.push('fortress', 'weapons', 'armor', 'cavalry'); }
   if (step >= 6) { b.push('scoutTower', 'archerTower', 'wall', 'gate'); }
   if (step >= 7) { c.push('attack', 'fight', 'repair'); }
-  if (step >= 8) { c.push('stance', 'strength', 'formation', 'queue', 'patrol', 'returnHome', 'follow'); }
+  if (step >= 8) { c.push('stance', 'formation', 'queue', 'patrol', 'returnHome', 'follow'); }
   if (step >= 9) { p.push('scout'); }
   if (step >= 10) { p.push('messenger', 'minicommander'); c.push('query'); }
   if (step >= 11) { b.push('manaFountain'); p.push('sorcerer'); }
@@ -308,7 +308,7 @@ export class TutorialDirector {
   private raidIds: number[] = [];
   private repairChipped = false;
   private didFormation = false;
-  private didStanceOrStrength = false;
+  private didStance = false;
   private didQueue = false;
   private scoutTrained = false;
   private messengerDispatched = false;
@@ -378,7 +378,7 @@ export class TutorialDirector {
     // Kirjataan pelaajan tekemät erikoistoiminnot
     if (spec.line && spec.line.length >= 2) this.didFormation = true;
     if (spec.append || (spec.then && spec.then.length > 0)) this.didQueue = true;
-    if (spec.stance !== undefined || spec.hold !== undefined || spec.fight !== undefined || spec.strength !== 1) this.didStanceOrStrength = true;
+    if (spec.stance !== undefined || spec.hold !== undefined || spec.fight !== undefined) this.didStance = true;
     if (spec.looks !== undefined) this.decoyChangedLooks = true;
     if (spec.burrow === true) this.didBurrow = true;
     if (spec.kind === 'cast') {
@@ -418,7 +418,7 @@ export class TutorialDirector {
   notify(event: TutorialUiEvent): void {
     if (event === 'formation') this.didFormation = true;
     else if (event === 'queue') this.didQueue = true;
-    else if (event === 'stanceOrStrength') this.didStanceOrStrength = true;
+    else if (event === 'stance') this.didStance = true;
     else if (event === 'continue') {
       if (this.step === STEP_CLIMATE) this.manualContinue = true;
     } else if (event === 'skip') {
@@ -508,7 +508,7 @@ export class TutorialDirector {
       }
       const order = makeOrder(
         w, 1,
-        { unitIds: raiders.map((u) => u.id), kind: 'attack', points: [target], strength: 2 },
+        { unitIds: raiders.map((u) => u.id), kind: 'attack', points: [target] },
         raiders.map((u) => ({ id: u.id, kind: u.kind, x: u.x, y: u.y })),
         w.ground[1]!,
       );
@@ -558,7 +558,7 @@ export class TutorialDirector {
         if (!existing.active) {
           const ord = makeOrder(
             w, 1,
-            { unitIds: [existing.id], kind: 'move', points: [BRIDGE_WEST], strength: 2 },
+            { unitIds: [existing.id], kind: 'move', points: [BRIDGE_WEST] },
             [{ id: existing.id, kind: existing.kind, x: existing.x, y: existing.y }],
             w.ground[1]!,
           );
@@ -656,7 +656,7 @@ export class TutorialDirector {
     }
     const ord = makeOrder(
       w, 1,
-      { unitIds: [u.id], kind: 'move', points: [BRIDGE_WEST], strength: 2 },
+      { unitIds: [u.id], kind: 'move', points: [BRIDGE_WEST] },
       [{ id: u.id, kind: u.kind, x: u.x, y: u.y }],
       w.ground[1]!,
     );
@@ -691,7 +691,7 @@ export class TutorialDirector {
     m.stance = 'dontAttack';
     const order = makeOrder(
       w, 1,
-      { unitIds: targets.map((t) => t.id), kind: 'attack', points: [DEFENSE_SPOT], strength: 2, stance: 'fireAtWill' },
+      { unitIds: targets.map((t) => t.id), kind: 'attack', points: [DEFENSE_SPOT], stance: 'fireAtWill' },
       targets.map((t) => ({ id: t.id, kind: t.kind, x: t.x, y: t.y })),
       w.ground[1]!,
     );
@@ -1054,7 +1054,7 @@ export class TutorialDirector {
       case 5: return this.hasMainTier(2) && this.hasDone('blacksmith') && (p0.upgrades.weapons >= 1 || p0.upgrades.armor >= 1);
       case 6: return (this.hasDone('archerTower') || this.hasDone('cannonTower')) && (this.hasDone('wall') || this.hasDone('gate'));
       case 7: return this.raidSpawned && this.raidersRemaining() === 0 && this.repairChipped && !this.damagedBuilding();
-      case 8: return this.didFormation && this.didStanceOrStrength && this.didQueue;
+      case 8: return this.didFormation && this.didStance && this.didQueue;
       case 9: return this.scoutTrained && this.countEasternKnownTiles() >= 25;
       case 10: return this.countOwn('messenger') >= 1 && this.countOwn('minicommander') >= 1 && this.messengerDispatched;
       case 11: return this.hasDone('manaFountain') && this.countOwn('sorcerer') >= 1;
@@ -1264,13 +1264,13 @@ export class TutorialDirector {
       case 8:
         return make(
           2, 'combat_controls',
-          'Formations, stances, order strength & queuing',
-          'Muodostelmat, käytöstilat, voimakkuus ja käskyjono',
-          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, J holds position), Fight mode (D), or Order strength (N/X/U). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
-          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L kiertää, J pitää paikan), taistelutilaa (D) tai käskyn voimakkuutta (N/X/U). Partio (P) kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
+          'Formations, stances & queuing',
+          'Muodostelmat, käytöstilat ja käskyjono',
+          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, J holds position) or Fight mode (D). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
+          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L kiertää, J pitää paikan) tai taistelutilaa (D). Partio (P) kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
           [
             { id: 'formation', done: this.didFormation, labelEn: 'Drag a formation line with right-click', labelFi: 'Vedä muodostelmaviiva oikealla napilla' },
-            { id: 'stance', done: this.didStanceOrStrength, labelEn: 'Change Stance, Fight mode, or Order strength', labelFi: 'Vaihda käytöstilaa, taistelutilaa tai voimakkuutta' },
+            { id: 'stance', done: this.didStance, labelEn: 'Change Stance or Fight mode', labelFi: 'Vaihda käytöstilaa tai taistelutilaa' },
             { id: 'queue', done: this.didQueue, labelEn: 'Queue orders by holding Shift', labelFi: 'Luo käskyjono pitämällä Shift pohjassa' },
           ],
           { at: STAGING_SPOT, radius: 6.0, key: 'step8-tactics' },

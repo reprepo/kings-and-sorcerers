@@ -71,7 +71,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
   const home = spot('main', base, (c) => 3 * Math.abs(gap(c, mine) - 5.5))!;
   const mid = { x: home.x + 1.5, y: home.y + 1.5 };
   const towards = (k: number): Vec => ({ x: mid.x + (foeBase.x - mid.x) * k, y: mid.y + (foeBase.y - mid.y) * k });
-  g.command({ unitIds: [king], kind: 'build', building: 'main', points: [home], strength: 1 });
+  g.command({ unitIds: [king], kind: 'build', building: 'main', points: [home] });
   const asked = new Set<string>();
   const stats: Stats = { firstSoldier: 0, attacks: 0 };
   let ordered: { kind: BuildingKind; at: number; spot: Vec } | null = null;
@@ -108,7 +108,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       const sc = scouts.find((u) => u.live && u.state === 'idle');
       if (sc) {
         scouted = true;
-        g.command({ unitIds: [sc.id], kind: 'move', points: [unscouted], strength: 1, returnHome: true });
+        g.command({ unitIds: [sc.id], kind: 'move', points: [unscouted], returnHome: true });
       }
     }
 
@@ -137,7 +137,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
     if (idleWorkers.length > 0 && freeMine) {
       const send = idleWorkers.slice(0, freeMine.maxWorkers - freeMine.workers);
       for (const u of send) usedIdle.add(u.id);
-      g.command({ unitIds: send.map((u) => u.id), kind: 'gather', points: [{ x: freeMine.x + 0.5, y: freeMine.y + 0.5 }], strength: 1 });
+      g.command({ unitIds: send.map((u) => u.id), kind: 'gather', points: [{ x: freeMine.x + 0.5, y: freeMine.y + 0.5 }] });
     }
     const stillIdle = idleWorkers.filter((u) => !usedIdle.has(u.id));
     const liveGold = gold.filter((u) => u.live), liveWood = wood.filter((u) => u.live);
@@ -148,7 +148,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
         const p = { x: (i % MAP_SIZE) + 0.5, y: Math.floor(i / MAP_SIZE) + 0.5 };
         if (t === T.FOREST && gap(p, mid) < best) { tree = p; best = gap(p, mid); }
       });
-      g.command({ unitIds: [woodPick.id], kind: 'gather', points: [tree], strength: 1 });
+      g.command({ unitIds: [woodPick.id], kind: 'gather', points: [tree] });
     }
     const barracks = v.buildings.filter((b) => b.kind === 'barracks'), site = v.buildings.find((b) => b.progress < 1);
     if (needScout && scouts.length === 0 && barracks.length > 0 && barracks[0].progress === 1 && barracks[0].queue.length === 0 && minute > 2.5 && g.canTrain(barracks[0].id, 'scout') === 'ok') {
@@ -183,7 +183,7 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
       if (at) {
         const builder = liveBuilders.reduce((a, b) => (gap(b, at) < gap(a, at) ? b : a));
         ordered = { kind: want, at: v.tick, spot: at };
-        g.command({ unitIds: [builder.id], kind: 'build', building: want, points: [at], strength: 1 });
+        g.command({ unitIds: [builder.id], kind: 'build', building: want, points: [at] });
       }
     }
 
@@ -204,22 +204,22 @@ function createBot(g: Game, seed: string, side: 0 | 1, plan: Plan): Bot {
 
     const foe = v.enemies.find((e) => gap(e, mid) < 18 || mains.some((b) => gap(e, b) < 10)), k = v.own.find((u) => u.id === king)!;
     if (foe) {
-      g.command({ unitIds: here.filter((u) => u.state !== 'fighting').map((u) => u.id), kind: 'attack', points: [foe], strength: 1, returnHome: true });
-      if (minute < 9 && k.hp > 250 && here.length < 5 && gap(foe, k) < 14) g.command({ unitIds: [king], kind: 'attack', points: [foe], strength: 1 });
-      else if (gap(foe, k) < 9) g.command({ unitIds: [king], kind: 'move', points: [{ x: k.x + (k.x - foe.x), y: k.y + (k.y - foe.y) }], strength: 2 });
+      g.command({ unitIds: here.filter((u) => u.state !== 'fighting').map((u) => u.id), kind: 'attack', points: [foe], returnHome: true });
+      if (minute < 9 && k.hp > 250 && here.length < 5 && gap(foe, k) < 14) g.command({ unitIds: [king], kind: 'attack', points: [foe] });
+      else if (gap(foe, k) < 9) g.command({ unitIds: [king], kind: 'move', points: [{ x: k.x + (k.x - foe.x), y: k.y + (k.y - foe.y) }] });
       return;
     }
-    if (k.state === 'idle' && gap(k, mid) > 6) g.command({ unitIds: [king], kind: 'move', points: [mid], strength: 1 });
+    if (k.state === 'idle' && gap(k, mid) > 6) g.command({ unitIds: [king], kind: 'move', points: [mid] });
     const ready = here.filter((u) => u.state === 'idle');
     if (plan.attack && foodOf(ready) >= plan.army) {
       stats.attacks++;
-      g.command({ unitIds: ready.map((u) => u.id), kind: 'attack', points: attackPoints, strength: 1, returnHome: false });
+      g.command({ unitIds: ready.map((u) => u.id), kind: 'attack', points: attackPoints, returnHome: false });
     }
     // Kauan kuulumattomista kysytään kerran, jos vapaa viestinviejä on saatavilla.
     if (v.own.some((u) => u.kind === 'messenger' && !u.thrall && !u.busy)) {
       const silent = troops.filter((u) => !u.live && !u.awaiting && v.tick - u.seenAt > 90 * TPS && !asked.has(`${u.id}/${u.seenAt}`));
       for (const u of silent) asked.add(`${u.id}/${u.seenAt}`);
-      if (silent.length > 0) g.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], strength: 1, returnHome: true });
+      if (silent.length > 0) g.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], returnHome: true });
     }
   };
   return { stats, think };
