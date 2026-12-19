@@ -9,7 +9,7 @@ import { findPath, lineClear, walkable } from './path';
 import { T, TPS, idx, type PlayerId, type Team, type UnitKind, type Vec } from './types';
 import { TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
-import { dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
+import { devRule, dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
 
 export const LOAD = 10;                  // kuorman koko
 export const TREE_WOOD = 200;
@@ -375,7 +375,7 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
       return;
     }
     if (u.goal) halt(u);
-    if (!canRepairMachine(w.players[u.owner], target.kind, w.players[target.owner].faction)) {
+    if (!canRepairMachine(w.players[u.owner], target.kind, w.players[target.owner].faction, devRule(w, 'free', u.owner))) {
       failMachine(w, u, target, 'repair');
       return;
     }
@@ -397,7 +397,7 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     return;
   }
   if (site) {
-    if (s.repair && !canRepair(w.players[site.owner], site.kind)) { fail(w, u, 'repair', r); return; }
+    if (s.repair && !canRepair(w.players[site.owner], site.kind, devRule(w, 'free', site.owner))) { fail(w, u, 'repair', r); return; }
     s.id = site.id;
     let crew = crews.get(site.id);
     if (!crew) crews.set(site.id, (crew = { workers: 0, kings: 0 }));
@@ -425,7 +425,7 @@ function moveOn(w: World, u: Unit): void {
 }
 
 function begin(w: World, u: Unit, r: Rect): void {
-  const s = u.build!, cost = BUILDINGS[s.kind].cost, p = w.players[u.owner];
+  const s = u.build!, p = w.players[u.owner], cost = devRule(w, 'free', u.owner) ? { gold: 0, wood: 0 } : BUILDINGS[s.kind].cost;
   if (canPlaceOn(w.ground[u.team], s.kind, r, w.mapKind) !== 'ok') { fail(w, u, 'occupied', r); return; }
   if (missingFor(w, u.owner, s.kind)) { fail(w, u, 'requires', r); return; }
   if (p.gold < cost.gold) { fail(w, u, 'gold', r); return; }

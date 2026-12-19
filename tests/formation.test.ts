@@ -249,7 +249,7 @@ describe('hyökkäys-, fight- ja Shift-jonotettu muodostelma', () => {
     expect(reachedOnsite.has(us[us.length - 1]!.id)).toBe(true);
   });
 
-  it('fight-linja kytkee fightin päälle, taistelee matkalla ja asettuu linjaan', () => {
+  it('fight-linja taistelee matkalla ja asettuu linjaan', () => {
     const a = arena();
     const us = [0, 1, 2].map((i) => a.put(0, 'swordsman', 18.5 + i * 2, 16.5));
     for (const u of us) u.stance = 'dontAttack';
@@ -257,7 +257,7 @@ describe('hyökkäys-, fight- ja Shift-jonotettu muodostelma', () => {
     const line = [p(16.5, 25.5), p(24.5, 25.5)];
 
     a.command({ unitIds: us.map((u) => u.id), kind: 'move', fight: true, line });
-    for (const u of us) expect(u.fight).toBe(true);
+    for (const u of us) expect(u.current?.fight).toBe(true);
 
     const slots = us.map((u) => u.active!.points[u.active!.points.length - 1]!);
     a.until(() => foe.dead && us.every((u) => u.active === null));

@@ -32,17 +32,20 @@ const WALL_AIMED = 1.5;               // muuriin koskee vain käsky, joka osoitt
 
 type Mode = 'any' | 'retaliate' | 'none';
 
-/** Käsky, tulitila ja fight yhdessä: saako taistella nyt. Partiomatkalla taistellaan tulitilan mukaan. */
+/** Onko yksiköllä kesken Taistele-käsky (F). Se ohittaa tulitilan ja paikan pitämisen, mutta vain käskyn ajan (BAR Fight). */
+const sweeping = (u: Unit): boolean => u.current?.kind === 'move' && u.current.fight === true;
+
+/** Käsky ja tulitila yhdessä: saako taistella nyt. Partiomatkalla taistellaan tulitilan mukaan. */
 export function engageMode(u: Unit): Mode {
   const travelling = u.active !== null && !u.active.onsite;
-  if (u.fight) return 'any';
+  if (sweeping(u)) return 'any';
   if (travelling && u.active!.kind === 'move' && !u.active!.home && !u.active!.patrol) return 'none';
   return u.stance === 'fireAtWill' ? 'any' : u.stance === 'whenAttacked' ? 'retaliate' : 'none';
 }
 
 /** Pitääkö yksikkö paikkansa (BAR Hold position): taistelee vain kantamalla olevia vastaan eikä lähde perään.
- *  Käy minkä tahansa tulitilan kanssa. Taistelutila (fight) ohittaa sen. */
-export const holding = (u: Unit): boolean => u.hold && !u.fight;
+ *  Käy minkä tahansa tulitilan kanssa. Taistele-käsky ohittaa sen. */
+export const holding = (u: Unit): boolean => u.hold && !sweeping(u);
 
 /** Puolustaako yksikkö Puolustaudu-tilassa muitakin kuin itseään. Kuningas vastaa vain omaan lyöjäänsä, eikä hallittu joukko
  *  paljasta itseään auttamalla uutta puoltaan, ennen kuin se on jo lyönyt omistajansa puolta. */
@@ -188,6 +191,8 @@ const assistUnitsByTeam = new Map<Team, Unit[]>();
 const assistBldsByTeam = new Map<Team, Building[]>();
 
 export function invalidateCombatTeams(): void { teamVersion++; }
+/** Unohtaa askelkohtaiset välimuistit, kun maailmaa on muutettu askelten välissä (dev.ts). */
+export function forgetCombatCaches(): void { teamCacheWorld = bldCacheWorld = assistCacheWorld = null; }
 
 export function hostilesOf(w: World, team: Team): Unit[] {
   if (teamCacheWorld !== w || teamCacheTick !== w.tick || teamCacheLen !== w.units.length || teamCacheVer !== teamVersion) {

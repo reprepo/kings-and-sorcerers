@@ -63,7 +63,7 @@ function keys(): readonly HelpRow[] {
       ['M, A, G, F, O, P', 'liiku, hyökkää (kohteeseen tai alueelle), ammu kohtaan, taistele, seuraa, partioi (Shift lisää partiopisteitä)'],
       ['A + oma kohde', 'tuhoa oma tai liittolaisen joukko tai rakennus (ei kuningasta eikä viimeistä päärakennusta)'],
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
-      ['L, Shift + L, J, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka, taistelutila'],
+      ['L, Shift + L, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka'],
       ['Klikkaus käytöstilanappiin', 'vasen: seuraava tila, oikea: edellinen'],
       ['G, W, I, R', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa'],
       ['Z, X, V', 'rakennusvälilehdet: Perus, Kehitys, Puolustus (ja rakennuksen näppäin)'],
@@ -85,7 +85,7 @@ function keys(): readonly HelpRow[] {
       ['Shift + käsky', 'lisää jonoon, jono lähtee, kun nostat Shiftin'],
       ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
       ['Pause, Esc, + ja −', 'tauko, valikko, nopeus'],
-      ['Enter', 'kirjoita viesti verkkopelissä'],
+      ['Enter', 'kirjoita viesti tai komento (/help näyttää komennot)'],
       ['§', '2×: pingaa liittolaiselle (myös pikkukartalla); kirjoita halutessasi teksti, Enter lähettää ja Esc peruu; pohjassa + veto: piirrä'],
       ['F11', 'koko näyttö'],
       ['Ctrl + Z', 'kumoa viimeisin muutos karttaa väärentäessä'],
@@ -94,7 +94,7 @@ function keys(): readonly HelpRow[] {
       ['M, A, G, F, O, P', 'move, attack (target or area), attack ground, fight, follow, patrol (Shift adds patrol points)'],
       ['A + own target', "destroy your own or an ally's unit or building (not a king or the last main building)"],
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
-      ['L, Shift + L, J, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position, fight mode"],
+      ['L, Shift + L, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position"],
       ['Click the stance button', 'left: next stance, right: previous'],
       ['G, W, I, R', 'workers: gather gold, gather wood, help build, repair'],
       ['Z, X, V', 'build tabs: Basic, Tech, Defense (then building key)'],
@@ -116,7 +116,7 @@ function keys(): readonly HelpRow[] {
       ['Shift + order', 'add to queue; sent when you release Shift'],
       ['Arrow keys, Space', 'pan map, center on main building'],
       ['Pause, Esc, + and −', 'pause, menu, speed'],
-      ['Enter', 'write a chat message online'],
+      ['Enter', 'write a chat message or a command (/help lists the commands)'],
       ['§ or `', '2×: ping your ally (also on the minimap); type a text if you like, Enter sends and Esc cancels; hold + drag: draw'],
       ['F11', 'fullscreen'],
       ['Ctrl + Z', 'undo last edit while forging a map'],
@@ -998,7 +998,7 @@ export class EndScreen {
   private truth: HTMLButtonElement;
   private primary: HTMLButtonElement;
   private lies = h('div', { class: 'valheet', hidden: true });
-  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => string[]) | null; actions: readonly HTMLElement[]; first?: HTMLButtonElement | null }) {
+  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => string[]) | null; actions: readonly HTMLElement[]; first?: HTMLButtonElement | null; note?: string | undefined }) {
     const fi = getLang() === 'fi';
     this.truth = button(tr('Show true map', 'Näytä oikea kartta'), () => {
       const lies = o.reveal!();
@@ -1023,6 +1023,7 @@ export class EndScreen {
         fi
           ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(o.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[o.faction]), ', karttakoodi ', h('code', {}, o.seed))
           : h('p', {}, 'Duration ', h('strong', {}, formatTime(o.tick)), ', faction ', h('strong', {}, FACTION_NAMES[o.faction]), ', seed ', h('code', {}, o.seed)),
+        ...(o.note ? [h('p', { class: 'dev-huomautus' }, o.note)] : []),
         this.lies,
         h('div', { class: 'pino' }, ...(o.first ? [o.first] : []), this.truth, ...o.actions),
       ));

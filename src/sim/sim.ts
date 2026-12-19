@@ -46,7 +46,7 @@ export function stepScenario(s: Scenario): boolean {
     u.px = u.x; u.py = u.y; u.vx = 0; u.vy = 0;
     if ((tick + u.id) % LOOK_EVERY === 0) lookAround(w, u);
   }
-  for (let i = 0; i < s.scripts.length; i++) stepScript(w, s.scripts[i]);
+  if (!w.dev?.scriptOff) for (let i = 0; i < s.scripts.length; i++) stepScript(w, s.scripts[i]);
 
   const returned: { unit: Unit; courier: Courier }[] = [];
   const crews: Crews = new Map();
@@ -145,7 +145,7 @@ export function stepScenario(s: Scenario): boolean {
   // FFA:ssa putoajan joukot ja rakennukset tuhoutuvat.
   const over = matchOver(w);
   for (const p of w.players) {
-    if (!p.king.dead || p.heir !== null || p.eliminated) continue;
+    if (!p.king.dead || p.heir !== null || p.eliminated || w.dev?.endless) continue;
     const heir = alliesOf(w, p.id).find((a) => !a.king.dead);
     if (heir) {
       if (p.left) transferEstate(w, p, heir);

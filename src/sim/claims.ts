@@ -19,7 +19,7 @@ function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget,
   const at = busy ? vec(g) : restingPlace(b, t, g);
   const r: Report = {
     unitId: g.id, kind: g.kind, x: at.x, y: at.y, hp: g.hp, before: busy ? 'moving' : 'idle', state: busy ? g.state : 'idle',
-    stance: order.stance ?? g.stance, hold: order.hold ?? g.hold, fight: order.fight ?? g.fight, returnHome: order.returnHome ?? g.returnHome, repeat: order.repeat ?? g.repeat,
+    stance: order.stance ?? g.stance, hold: order.hold ?? g.hold, returnHome: order.returnHome ?? g.returnHome, repeat: order.repeat ?? g.repeat,
     burrowed: g.burrowed, aboard: g.aboard, cargo: g.cargo.slice(), job: g.job, carrying: g.carrying, followId: g.followId, mana: g.mana, cloakUntil: g.cloakUntil, looks: g.looks,
     tick: visitTick(w, courier, c, at, g), ahead: [], trip: null, queue: [],
   };
@@ -40,7 +40,7 @@ function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget,
   if (last.gather) ahead.push({ seq: last.seq, chart: last.chart, points: workRound(w, b.me, last.gather, last.dest) });
   else if (home) ahead.push({ seq: last.seq, chart: last.chart, points: [home] });
   return {
-    ...r, state: 'moving', fight: first.fight ?? r.fight, trip, queue: [...steps.slice(1), ...later], ahead,
+    ...r, state: 'moving', trip, queue: [...steps.slice(1), ...later], ahead,
     job: first.gather?.kind ?? (first.kind === 'repair' ? 'repair' : first.site ? 'build' : null), followId: first.kind === 'follow' ? first.targetId : 0,
   };
 }

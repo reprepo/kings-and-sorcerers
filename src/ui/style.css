@@ -340,8 +340,6 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .otsikkorivi { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .taistelu .ryhma > button { flex: 1 1 0; flex-direction: column; gap: 1px; padding: 4px 4px 6px; font-size: 14px; line-height: 1.15; }
 .taistelu .ryhma > button.tulitila { flex-grow: 1.6; } /* BAR-tulitilanappi: nimi vaihtuu, joten se saa enemmän tilaa */
-.taistelu .fight { font-size: 14px; min-height: 28px; padding: 2px 9px 4px; }
-.taistelu .fight .arvo::before { content: '· '; }
 /* Pysyvä valinta, jossa on rasti */
 .kaskyt .koti { flex: 3 1 auto; flex-direction: column; gap: 1px; font-size: 14px; }
 .koti .arvo { font-weight: 400; font-size: 13px; }
@@ -1604,3 +1602,45 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 /* Ryhmän vaihtoehdot omissa laatikoissaan pienellä raolla */
 .mustepeli .ryhma:has(> .pelimuste) { gap: 3px; }
 #ui .ryhma > .pelimuste { margin-left: 0; border-radius: 3px; }
+
+/* ---- Yksinpelin chat ja devmode ---- */
+.viestit li.peli { white-space: pre-line; color: #543f29; }
+.loki .viestit.yksin ol { height: 120px; }
+.dev-huomautus { font-weight: 600; color: var(--punainen); }
+.dev-ylapalkki { display: inline-flex; align-items: center; gap: 6px; }
+.dev-merkki { background: var(--punainen); color: #fff3da; border-radius: 3px; padding: 1px 7px; font-size: 13px; letter-spacing: .04em; }
+.dev-piirros { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dev-tiedot { position: absolute; left: 396px; bottom: 66px; max-width: calc(100vw - 396px - 372px); padding: 8px 13px; font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; }
+.dev-paikka { position: absolute; inset: 0; pointer-events: none; z-index: 26; } /* yläpalkin ja loppuruudun päällä, valikon alla */
+.dev-paneeli { position: absolute; right: 12px; top: 76px; width: 348px; max-height: calc(100vh - 92px); display: flex; flex-direction: column; gap: 8px; padding: 10px 13px 13px; pointer-events: auto; --revitty-suodin: url(#pergamentti-revitty-3); }
+.dev-paneeli button { font-size: 14px; min-height: 28px; padding: 3px 8px; }
+.dev-otsikko { display: flex; align-items: center; gap: 6px; cursor: move; touch-action: none; user-select: none; }
+.dev-otsikko strong { margin-right: auto; font: 400 21px/1.1 var(--otsikko); }
+.dev-paneeli .dev-pieni { min-width: 28px; padding: 1px 7px; }
+.dev-valilehdet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding-bottom: 10px; background: no-repeat left bottom / 100% 3px var(--viiva-vaaka); }
+.dev-sisus { display: flex; flex-direction: column; gap: 9px; margin: -4px; padding: 4px; /* musteviivat jatkuvat nappien yli */ overflow: hidden auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; }
+.dev-pino { display: flex; flex-direction: column; gap: 5px; }
+.dev-paneeli .dev-kytkin { text-align: left; justify-content: flex-start; min-height: 33px; padding-bottom: 9px; } /* tilaviiva jää tekstin alle */
+#ui .dev-paneeli .dev-pieni[aria-expanded='true']:not(:hover) { background: none; }
+#ui .dev-lista .pelimuste[aria-pressed='true']:disabled { color: var(--korostus); font-weight: 600; } /* ohjattava pelaaja */
+.dev-lista .pelimuste[aria-pressed='true']:disabled > * { opacity: 1; }
+.dev-ryhma { display: flex; flex-direction: column; gap: 3px; }
+.dev-rivi { display: flex; flex-wrap: wrap; align-items: end; gap: 5px; }
+.dev-kentta { display: flex; flex-direction: column; gap: 1px; flex: 1 1 60px; min-width: 0; font-size: 13px; color: var(--muste-haalea); }
+.dev-kentta select, .dev-kentta input { pointer-events: auto; font: inherit; font-size: 14px; color: var(--muste); border: 0; border-radius: 0; padding: 3px 8px; min-height: 30px; width: 100%; min-width: 0; }
+.dev-kentta input { padding-inline: 4px; background: transparent no-repeat left bottom / 100% 4px var(--viiva-alle); }
+.dev-kentta input:focus { background-color: rgba(255, 248, 228, 0.45); }
+/* Pudotusvalikko: käsin vedetty kehys ja nuoli */
+.dev-kentta select {
+  appearance: none; -webkit-appearance: none; padding-right: 22px; cursor: pointer;
+  background: no-repeat center / 100% 100% var(--kehys), no-repeat right 8px center / 10px 7px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 7'%3E%3Cpath d='M1.2 1.4C2.6 2.9 3.9 4.2 5.1 5.6 6.1 4.1 7.4 2.8 8.9 1.2' fill='none' stroke='%233b2a1a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.dev-kentta select:hover { background-color: rgba(59, 38, 18, 0.08); }
+.dev-kentta option { background: var(--pergamentti-vaalea); }
+.dev-sisus > * { flex: none; }
+.ylapalkki .dev-nappi { padding-inline: 7px; }
+.ylapalkki.tiivis-4 .dev-merkki { display: none; } /* kapealla näytöllä punainen nappi on merkki */
+.dev-ohje { margin: 0; font-size: 13px; color: var(--muste-haalea); }
+.dev-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.dev-lista li { display: flex; align-items: center; gap: 5px; font-size: 14px; }
+.dev-lista li > span { margin-right: auto; }

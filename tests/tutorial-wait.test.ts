@@ -7,7 +7,7 @@ import { ordersUnfinished, WAIT_MAX } from '../src/ui/tutorial-wait';
 
 const at = { x: 5, y: 5 };
 const unit = (o: Partial<OwnView> = {}): OwnView => ({
-  id: 1, kind: 'swordsman', x: 1, y: 1, px: 1, py: 1, hp: 10, maxHp: 10, state: 'idle', stance: 'whenAttacked', hold: false, fight: false, returnHome: false, repeat: false,
+  id: 1, kind: 'swordsman', x: 1, y: 1, px: 1, py: 1, hp: 10, maxHp: 10, state: 'idle', stance: 'whenAttacked', hold: false, returnHome: false, repeat: false,
   job: null, carrying: null, followId: null, queue: [], burrowed: false, mana: null, hidden: null, looks: null, thrall: null, live: true, seenAt: 0, missing: false, awaiting: false, ...o,
 });
 const route = (stops: Partial<RouteView['stops'][number]>[]): RouteView => ({ kind: 'move', path: [at, at], unitIds: [1], confirmed: true, stops: stops.map((s) => ({ at, kind: 'move', ...s })) });

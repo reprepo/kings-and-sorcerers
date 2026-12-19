@@ -14,7 +14,7 @@ import { launch } from './shots';
 import { FIREBALL_WEAPON, canHealPassively, flies, isArmed, isChief } from './units';
 import { capturable } from './transport';
 import { noticeable } from './weapons';
-import { asOwned, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
+import { asOwned, devRule, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
 
 const CAST_GAP = TPS;      // loitsujen väli
 const UNMASK = 3;          // näin läheltä valejoukon tunnistaa
@@ -157,7 +157,7 @@ function capture(w: World, by: Unit, u: Unit, until: number): void {
   if (u.sketch !== null || (u.courier !== null && !u.courier.home && u.courier.todo.length > 0)) u.sparedBy = by.team;
   turnTo(w, u, { master: by.master, team: by.team, nav, claimed: nav });
   u.cloakUntil = 0;
-  u.fight = false; u.returnHome = false; u.repeat = false;
+  u.returnHome = false; u.repeat = false;
   if (isArmed(u.kind)) u.stance = 'whenAttacked'; // ei paljasta itseään lyömällä ennen käskyä
 }
 
@@ -166,7 +166,7 @@ export function release(w: World, u: Unit): void {
   const s = u.thrall!.shadow;
   u.thrall = null;
   turnTo(w, u, s);
-  for (const k of ['stance', 'hold', 'fight', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'holdSeq', 'fightSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
+  for (const k of ['stance', 'hold', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'holdSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
   if (!u.sketch) return;
   // Scout vie piirroksensa kotiin, vaikka "Palaa kotiin" olisi pois päältä.
   const { returnHome } = u;
@@ -205,6 +205,7 @@ export function stepMagic(w: World): void {
     if (u.kind === 'sorcerer') {
       const near = w.buildings.some((b) => b.owner === u.master && b.kind === 'manaFountain' && b.done && b.hp > 0 && rectDist(u, b) <= MANA.fountainRadius);
       u.mana = Math.min(MANA.max, u.mana + (MANA.perSecond + (near ? MANA.fountain : 0)) / TPS);
+      if (devRule(w, 'mana', u.master)) u.mana = MANA.max;
     }
     if (u.looks) u.unmasked = w.units.some((o) => hostile(u.team, o) && !o.dead && !o.safe && !o.dived && dist(o, u) <= UNMASK); // sukelluksissa oleva ei paljastu tästäkään
     if (!u.thrall) continue;

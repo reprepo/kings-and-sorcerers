@@ -49,15 +49,14 @@ describe('velhon energiaisku', () => {
     expect(m.y).toBeGreaterThan(27);
   });
 
-  it('loitsu menee iskun edelle myös taistelutilassa, ja sen jälkeen ampuminen jatkuu', () => {
+  it('loitsu menee iskun edelle, ja sen jälkeen ampuminen jatkuu', () => {
     const a = arena();
     const m = a.put(0, 'sorcerer', 20.5, 20.5), foe = target(a, 'swordsman', 23.5, 20.5), own = a.put(0, 'worker', 18.5, 30.5);
     own.rooted = true;
     a.until(() => m.target === foe.id, 50);
-    m.mana = 100; m.fight = true;
+    m.mana = 100;
     a.command({ unitIds: [m.id], kind: 'cast', spell: 'cloak', targetId: own.id });
     a.until(() => { expect(m.target).toBe(0); return own.cloakUntil > a.w.tick; }, 400);
-    m.fight = false;
     const near = target(a, 'swordsman', m.x + 3, m.y);
     a.until(() => near.hp < 1e6, 100);
   });

@@ -46,7 +46,6 @@ export interface PanelActions extends BuildingActions, MagicActions {
   aim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'unload'): void;
   cycleStance(step: 1 | -1): void; // tulitilanappi: vasen klikkaus eteenpäin, oikea taaksepäin
   toggleHold(): void;
-  toggleFight(): void;
   toggleReturn(): void;
   toggleUnitRepeat(): void;
   toggleBurrow(): void;
@@ -169,8 +168,6 @@ export class Panel {
   private stanceNote = h('small');
   private holdBtn: HTMLButtonElement;
   private holdState = h('span', { class: 'arvo' });
-  private fight: HTMLButtonElement;
-  private fightState = h('span', { class: 'arvo' });
   private aims: Record<'move' | 'attack' | 'ground' | 'fight' | 'patrol', HTMLButtonElement>;
   private unload: HTMLButtonElement;
   private cargo = h('p', { class: 'tila kyydissa' });
@@ -215,7 +212,7 @@ export class Panel {
           'Klikkaa sitten vihollista, niin joukot hyökkäävät sen kimppuun, tai karttaa, niin ne hyökkäävät kaikkien alueella olevien kimppuun. Oman tai liittolaisen joukon tai rakennuksen klikkaus tuhoaa sen. Tuplaklikkaus tai tupla-A avaa vedettävän ympyräalueen.'),
       }),
       ground: button(tr('Attack ground', 'Ammu kohtaan'), () => act.aim('ground'), { toggle: true, key: COMBAT_KEYS.ground }),
-      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { toggle: true, key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
+      fight: button(tr('Fight', 'Taistele'), () => act.aim('fight'), { toggle: true, key: COMBAT_KEYS.fight, help: tr('Then click a destination on the map: units stop to fight every enemy they meet on the way, whatever their stance. On arrival they return to their stance. Double-click or double-press F to sweep a dragged circle area.', 'Klikkaa sitten kartalta määränpää: joukko pysähtyy matkalla taistelemaan jokaista vihollista vastaan käytöstilasta riippumatta. Perillä se palaa käytöstilaansa. Tuplaklikkaus tai tupla-F avaa vedettävän alueen.') }),
       patrol: button(tr('Patrol', 'Partioi'), () => act.aim('patrol'), {
         toggle: true, key: UNIT_KEYS.patrol,
         help: tr('Then click the map: units patrol back and forth between here and there, fighting enemies they meet by their stance. Shift-click more points to patrol a loop. Workers repair damaged buildings along the way.',
@@ -288,13 +285,9 @@ export class Panel {
     });
     this.holdBtn.append(this.holdState);
     const stances = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Stance', 'Käytöstila') }, this.stanceBtn, this.holdBtn);
-    this.fight = button(tr('Fight mode', 'Taistelutila'), () => act.toggleFight(), {
-      key: COMBAT_KEYS.fightMode, cls: 'valinta fight', toggle: true, help: tr('When fight mode is on, the unit always stops to fight regardless of stance.', 'Kun taistelutila on päällä, joukko pysähtyy taistelemaan aina, käytöstilasta riippumatta.'),
-    });
-    this.fight.append(this.fightState);
 
     this.combat.append(
-      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Stance', 'Käytöstila')), this.fight), stances,
+      h('h3', {}, tr('Stance', 'Käytöstila')), stances,
     );
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
@@ -433,7 +426,7 @@ export class Panel {
     const builders = units.every((u) => isBuilder(u.kind) && !u.thrall);
     const gather = builders && units.some((u) => u.kind === 'worker');
     const fighters = s.armed > 0 && !gather; // kuningas työläisten kanssa on rakentamassa, ei taistelemassa
-    show(this.combat, fighters && (!tut || tut.commands.stance || tut.commands.fight));
+    show(this.combat, fighters && (!tut || tut.commands.stance));
     show(this.queryBtn, !tut || tut.commands.query);
     show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
     if (state.upgrades) {
@@ -495,11 +488,10 @@ export class Panel {
     show(this.repeat, !tut || tut.commands.returnHome);
     setSwitch(this.repeat, this.repeatState, s.repeat);
     this.updateBuild(state);
-    if (!fighters || (tut && !tut.commands.stance && !tut.commands.fight)) return;
+    if (!fighters || (tut && !tut.commands.stance)) return;
 
     this.updateStance(s);
     setSwitch(this.holdBtn, this.holdState, s.hold);
-    setSwitch(this.fight, this.fightState, s.fight);
   }
 
   /** Tulitilanappi: nimi ja palkki näyttävät yhteisen tilan, sekavalinnassa lukumäärät. */

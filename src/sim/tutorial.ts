@@ -329,14 +329,13 @@ export class TutorialDirector {
     const isQuery = spec.kind === 'none'
       && spec.stance === undefined
       && spec.hold === undefined
-      && spec.fight === undefined
       && spec.returnHome === undefined
       && spec.looks === undefined
       && spec.burrow === undefined;
     if (isQuery && !cmds.query) return false;
     if ((spec.stance !== undefined || spec.hold !== undefined) && !cmds.stance) return false;
     if ((spec.patrol || spec.then?.some((s) => s.patrol)) && !cmds.patrol) return false;
-    if (spec.fight !== undefined && !cmds.fight) return false;
+    if ((spec.fight || spec.then?.some((s) => s.fight)) && !cmds.fight) return false;
     if (spec.returnHome !== undefined && !cmds.returnHome) return false;
     if (spec.looks !== undefined && !cmds.looks) return false;
     if (spec.burrow !== undefined && !cmds.burrow) return false;
@@ -346,7 +345,7 @@ export class TutorialDirector {
     // Kirjataan pelaajan tekemät erikoistoiminnot
     if (spec.line && spec.line.length >= 2) this.didFormation = true;
     if (spec.append || (spec.then && spec.then.length > 0)) this.didQueue = true;
-    if (spec.stance !== undefined || spec.hold !== undefined || spec.fight !== undefined) this.didStance = true;
+    if (spec.stance !== undefined || spec.hold !== undefined) this.didStance = true;
     if (spec.looks !== undefined) this.decoyChangedLooks = true;
     if (spec.burrow === true) this.didBurrow = true;
     if (spec.kind === 'cast') {
@@ -1159,11 +1158,11 @@ export class TutorialDirector {
           2, 'combat_controls',
           'Formations, stances & queuing',
           'Muodostelmat, käytöstilat ja käskyjono',
-          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, J holds position) or Fight mode (D). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
-          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L kiertää, J pitää paikan) tai taistelutilaa (D). Partio (P) kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
+          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, D holds position). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
+          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L kiertää, D pitää paikan). Partio (P) kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
           [
             { id: 'formation', done: this.didFormation, labelEn: 'Drag a formation line with right-click', labelFi: 'Vedä muodostelmaviiva oikealla napilla' },
-            { id: 'stance', done: this.didStance, labelEn: 'Change Stance or Fight mode', labelFi: 'Vaihda käytöstilaa tai taistelutilaa' },
+            { id: 'stance', done: this.didStance, labelEn: 'Change Stance or Hold position', labelFi: 'Vaihda käytöstilaa tai pidä paikka' },
             { id: 'queue', done: this.didQueue, labelEn: 'Queue orders by holding Shift', labelFi: 'Luo käskyjono pitämällä Shift pohjassa' },
           ],
           { at: STAGING_SPOT, radius: 6.0, key: 'step8-tactics' },

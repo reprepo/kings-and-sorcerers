@@ -395,6 +395,7 @@ function seaward(m: Mind, w: War, near: OwnView[], at: Vec, goal: Vec): boolean 
 }
 
 const aim = new WeakMap<War, { at: Vec; tick: number }>();
+export const forgetWar = (w: War): void => { aim.delete(w); };
 /** Kuninkaan jahtikäskyä ei toisteta turhaan: käsky keskeyttää lyönnin. */
 function aimedAt(w: War, u: OwnView, king: Vec, m: Mind): boolean {
   const a = aim.get(w);

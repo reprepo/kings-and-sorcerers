@@ -23,7 +23,7 @@ function near(a: Arena, x: number, y: number): void {
 
 let uiId = 0;
 const viewUnit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
-  id: ++uiId, kind, x: 10, y: 10, px: 10, py: 10, hp: 100, maxHp: 100, state: 'idle', stance: 'whenAttacked', hold: false, fight: false, returnHome: false, repeat: false,
+  id: ++uiId, kind, x: 10, y: 10, px: 10, py: 10, hp: 100, maxHp: 100, state: 'idle', stance: 'whenAttacked', hold: false, returnHome: false, repeat: false,
   job: null, carrying: null, followId: null, queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: null, hidden: null, looks: null, thrall: null, ...o,
 });
 const uiStep = (intent: StepIntent): Step => ({ intent });

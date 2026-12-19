@@ -149,6 +149,7 @@ export function warshipProduct(m: Mind): WarKind | null {
 
 const SIDES: Record<string, Vec> = { n: { x: 0, y: -1 }, e: { x: 1, y: 0 }, s: { x: 0, y: 1 }, w: { x: -1, y: 0 } };
 const ports = new WeakMap<Mind, { id: number; version: number; at: Vec | null }>();
+export const forgetFleet = (m: Mind): void => { ports.delete(m); };
 /** Laivaston paikka kotitelakan edustalla: vettä noin 5,5 ruudun päässä telakan keskeltä merisivulla, telakan valossa
  *  (siellä laivat tottelevat heti). Talvella mieluiten avovettä kuin jäätä. null = valmista telakkaa ei ole. */
 export function anchorage(m: Mind): Vec | null {

@@ -77,7 +77,7 @@ function fight(t: Trial, b: Army, n: number): { won: number; trade: number } {
       if (us.length === 0 || foes.length === 0) continue;
       const at = { x: foes.reduce((s, u) => s + u.x, 0) / foes.length, y: foes.reduce((s, u) => s + u.y, 0) / foes.length };
       const idle = us.filter((id) => !all.get(id)!.active);
-      if (idle.length > 0) a.command({ unitIds: idle, kind: 'attack', points: [at], fight: true }, owner);
+      if (idle.length > 0) a.command({ unitIds: idle, kind: 'attack', points: [at] }, owner);
     }
   };
   for (let i = 0; i < 180 && alive(A) > 0 && alive(B) > 0; i++) { if (i % 3 === 0) charge(); a.run(20); }
