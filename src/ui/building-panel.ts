@@ -1,12 +1,13 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade } from '../sim/data';
+import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
-import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName } from './names';
+import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, UNIT_HELP } from './names';
 import { Shop, type Offer, type Ware } from './shop';
 
 export interface BuildingActions {
@@ -105,7 +106,7 @@ export class BuildingPanel {
   constructor(faction: Faction, act: BuildingActions) {
     const wares = new Map<ProductKind, Ware>();
     for (const b of Object.keys(BUILDINGS) as BuildingKind[]) for (const k of productsOf(b, faction)) {
-      wares.set(k, { name: productName(k), picture: productPicture(k, faction) });
+      wares.set(k, { name: productName(k), picture: productPicture(k, faction), ...(isTrainable(k) ? { help: UNIT_HELP[k] } : {}) });
       this.pictures.set(k, productPicture(k, faction));
     }
     this.shop = new Shop(wares, (k, how) => act.adjustProduct(this.id, k, how.right, how.shift), true);
@@ -171,7 +172,7 @@ export class BuildingPanel {
         'Peruu keskeneräisen työmaan ja vapauttaa paikan. Rakentamaton osuus hinnasta palautetaan, samoin jonon jo maksetut kohdat.',
       ),
     });
-    this.making.append(this.verb, this.unfinished, this.shop.el, this.repeatMark, this.queueTitle, queue);
+    this.making.append(this.verb, this.unfinished, this.shop.el, this.shop.detail, this.repeatMark, this.queueTitle, queue);
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp, this.cancelBuildBtn);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),

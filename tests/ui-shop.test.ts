@@ -1,4 +1,4 @@
-// Ostonapit: tuotantorakennuksessa napissa on aina valmistusaika eikä osoittaminen näytä tekstiä; rakennusvalikossa selitys säilyy.
+// Ostonapit: tuotantorakennuksessa napissa on aina valmistusaika ja selitys näkyy vain osoittaessa; rakennusvalikossa selitys säilyy.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { IMAGES } from '../src/render/art';
@@ -22,6 +22,8 @@ class FakeEl {
   addEventListener(name: string, fn: (e: unknown) => void): void { this.on.set(name, fn); }
   append(...c: (FakeEl | string)[]): void { this.children.push(...c); }
   replaceChildren(...c: (FakeEl | string)[]): void { this.children = c; }
+  remove(): void { this.removed = true; }
+  removed = false;
   get textContent(): string { return this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join(''); }
   set textContent(v: string) { this.children = [v]; }
   get firstElementChild(): FakeEl { return this.children.find((c) => typeof c !== 'string') as FakeEl; }
@@ -57,11 +59,27 @@ describe('tuotantorakennuksen napit', () => {
     shop.update(offer({ seconds: 8 }));
     expect(button.find('kesto')!.children[0]).toBe('8');
   });
-  it('osoittaminen ei näytä mitään, mutta nimi ja pikanäppäin säilyvät', () => {
-    const { button, shop } = make(true);
+  it('selitys näkyy vain, kun nappia osoitetaan, ja rivin tila on varattu', () => {
+    const { button, shop } = make(true), detail = shop.detail as unknown as FakeEl;
+    const text = (): string => detail.firstElementChild.textContent.trim();
+    expect([detail.hidden, text(), detail.find('varaus')!.textContent]).toEqual([false, '', 'Jousimies. Ampuu kaukaa.']);
+    for (const [on, off] of [['mouseenter', 'mouseleave'], ['focus', 'blur']] as const) {
+      button.on.get(on)!({});
+      expect(text()).toBe('Jousimies. Ampuu kaukaa.');
+      shop.update(offer());
+      expect(text()).toBe('Jousimies. Ampuu kaukaa.');
+      button.on.get(off)!({});
+      expect(text()).toBe('');
+    }
+    button.on.get('mouseenter')!({});
+    shop.update(new Map());
+    expect([detail.hidden, text()]).toEqual([true, '']);
+    shop.update(offer());
+    expect(text()).toBe('');
+  });
+  it('nimi ja pikanäppäin säilyvät', () => {
+    const { button } = make(true);
     expect(button.attrs.has('title')).toBe(false);
-    expect([button.on.has('mouseenter'), button.on.has('focus')]).toEqual([false, false]);
-    expect((shop.detail as unknown as FakeEl).textContent.trim()).toBe('');
     expect(button.attrs.get('aria-keyshortcuts')).toBe('a');
     expect(button.find('nimi')!.textContent).toContain('Jousimies');
   });

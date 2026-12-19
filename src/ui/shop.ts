@@ -1,5 +1,5 @@
 // Ostonapit: kuva, nimi, hinta ja syy, miksi nappi ei ole käytössä. Rakennusvalikossa alla on selitysrivi osoitetusta napista,
-// tuotantorakennuksessa napissa näkyy aina valmistusaika eikä osoittaminen näytä mitään.
+// tuotantorakennuksessa napissa näkyy aina valmistusaika, ja selitys näkyy vain osoittamisen ajan.
 import { tr } from '../i18n';
 import type { Cost } from '../sim/data';
 import { h, setAttr, setText, show, SteadyText } from './dom';
@@ -31,14 +31,15 @@ export class Shop<K extends string> {
   private detailText = h('span');
   private steady = new SteadyText(this.detail, this.detailName, ' ', this.detailText);
 
-  /** pick saa klikkauksen tiedot. making = tuotantorakennus: myös oikea klikkaus välitetään, ja selitysten tilalla on aika napissa. */
+  /** pick saa klikkauksen tiedot. making = tuotantorakennus: myös oikea klikkaus välitetään, aika on napissa ja selitys näkyy vain, kun nappia osoitetaan. */
   constructor(private wares: ReadonlyMap<K, Ware>, pick: (kind: K, how: PickInfo) => void, private making = false) {
     for (const [kind, w] of wares) {
       const name = h('span', { class: 'nimi' }, withKey(breakable(w.name), w.key)), cost = h('span', { class: 'ostohinta' }), note = h('small');
       const counter = h('b', { class: 'tuotantolaskuri', 'aria-hidden': 'true' });
       const quota = h('b', { class: 'tuotantolaskuri kiintio', 'aria-hidden': 'true' });
       const point = (): void => { this.pointed = kind; this.explain(); };
-      const el = h('button', { type: 'button', class: 'osto', onclick: (e: MouseEvent) => pick(kind, { right: false, shift: e.shiftKey }), ...(making ? {} : { onmouseenter: point, onfocus: point }) },
+      const leave = (): void => { if (this.pointed === kind) { this.pointed = null; this.explain(); } };
+      const el = h('button', { type: 'button', class: 'osto', onclick: (e: MouseEvent) => pick(kind, { right: false, shift: e.shiftKey }), onmouseenter: point, onfocus: point, ...(making ? { onmouseleave: leave, onblur: leave } : {}) },
         ...(w.picture ? [w.picture] : []), name, cost, note, counter, quota);
       if (making) {
         el.addEventListener('contextmenu', (e) => {
@@ -78,8 +79,8 @@ export class Shop<K extends string> {
       i.quota.classList.toggle('taynna', !!q?.active && q.full);
       if (o.pressed) this.pointed = kind;
     }
-    if (this.making) return;
-    this.steady.reserve([...offers].flatMap(([kind]) => { const w = this.wares.get(kind); return w ? [[`${w.name}.`, w.help ?? ''] as const] : []; }));
+    if (this.pointed !== null && !offers.has(this.pointed)) this.pointed = null; // piiloon jäänyt nappi ei kerro hiiren poistumisesta
+    this.steady.reserve([...offers].flatMap(([kind]) => { const w = this.wares.get(kind); return w && (w.help || !this.making) ? [[`${w.name}.`, w.help ?? ''] as const] : []; }));
     this.explain();
   }
 
@@ -90,6 +91,13 @@ export class Shop<K extends string> {
   }
 
   private explain(): void {
+    if (this.making) { // rivin tila on varattu aina, jotta jono ei hypi osoittaessa
+      const help = this.pointed !== null ? this.wares.get(this.pointed)?.help : undefined;
+      show(this.detail, [...this.shown.keys()].some((k) => !!this.wares.get(k)?.help));
+      setText(this.detailName, help ? `${this.wares.get(this.pointed!)!.name}.` : '');
+      setText(this.detailText, help ?? '');
+      return;
+    }
     const kind = this.pointed !== null && this.shown.has(this.pointed) ? this.pointed : this.shown.keys().next().value;
     const w = kind !== undefined && this.wares.get(kind);
     show(this.detail, !!w);

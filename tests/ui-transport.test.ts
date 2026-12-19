@@ -91,7 +91,6 @@ describe('tekstit', () => {
     for (const lang of ['fi', 'en'] as const) {
       setLang(lang);
       expect(BUILDING_HELP.rocketTower).toMatch(lang === 'fi' ? /vain lentäviin/ : /only flying/);
-      expect(BUILDING_HELP.airComplex).toMatch(lang === 'fi' ? /sahan ja sepän/ : /lumber mill and blacksmith/);
     }
   });
 });

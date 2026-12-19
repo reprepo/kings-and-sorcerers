@@ -2,9 +2,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { helpKeys, helpMapChoice, helpSteps, rememberHelpMap } from '../src/ui/menus';
+import { TRAINING } from '../src/sim/data';
+import type { TrainableKind } from '../src/sim/types';
 import { isChief } from '../src/sim/units';
 import { SPELL_HELP, spellFail } from '../src/ui/magic';
-import { BUILDING_HELP, FACTION_HELP, setHelpMap } from '../src/ui/names';
+import { BUILDING_HELP, FACTION_HELP, setHelpMap, UNIT_HELP } from '../src/ui/names';
 import { cannotHitReason } from '../src/ui/sea';
 import { breakable } from '../src/ui/shop';
 
@@ -38,10 +40,17 @@ describe('ohjeet karttatyypin mukaan', () => {
       expect(titles()).toEqual(titles('classic'));
     });
 
-    it(`telakan sijoitussääntö on telakan omassa ohjeessa (${lang})`, () => {
+    it(`telakan ohje on lyhyt (${lang})`, () => {
       setLang(lang);
-      expect(BUILDING_HELP.shipyard).toMatch(lang === 'fi' ? /osin vedessä/ : /partly in the water/);
-      expect(BUILDING_HELP.shipyard).toMatch(lang === 'fi' ? /vähintään yksi/ : /at least one/);
+      expect(BUILDING_HELP.shipyard).toBe(lang === 'fi' ? 'Rakentaa laivoja.' : 'Builds ships.');
+    });
+
+    it(`jokaisella koulutettavalla joukolla on lyhyt kuvaus (${lang})`, () => {
+      setLang(lang);
+      for (const k of Object.keys(TRAINING) as TrainableKind[]) {
+        expect(UNIT_HELP[k], k).toMatch(/\.$/);
+        expect(UNIT_HELP[k].length, k).toBeLessThanOrEqual(70);
+      }
     });
 
     it(`ohjeen kohdat ovat lyhyitä: enintään kaksi virkettä (${lang})`, () => {
@@ -105,9 +114,9 @@ describe('tekstit vastaavat simulaatiota', () => {
       expect(SPELL_HELP.fireball).toMatch(ship);
       expect(cannotHitReason(['swordsman'], { unit: 'fighter' })).toMatch(ship);
     });
-    it(`tykkitorni vaatii linnan ja sepän pajan (${lang})`, () => {
+    it(`jousitornin ohje kertoo molemmat päivitykset (${lang})`, () => {
       setLang(lang);
-      expect(BUILDING_HELP.archerTower).toMatch(lang === 'fi' ? /linna ja sepän paja/ : /castle and blacksmith/);
+      expect(BUILDING_HELP.archerTower).toMatch(lang === 'fi' ? /tykki- tai ilotulitustorniksi/ : /cannon tower or rocket tower/);
     });
   }
   it('lippulaivaa ei tarjota hallintaan, kuten simulaatio (isChief)', () => {
