@@ -68,7 +68,9 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
 
   it('osumasäännöt vastaavat simulaatiota', () => {
     expect(canHit('fighterShip', 'transportShip')).toBe(true);
-    expect(canHit('fighterShip', 'swordsman')).toBe(false);
+    expect(canHit('fighterShip', 'swordsman')).toBe(true); // lyhyt maatykki
+    expect(canHit('transportShip', 'swordsman')).toBe(true);
+    expect(canHit('transportShip', 'fighterShip')).toBe(false);
     expect(canHit('fighterShip', 'messenger', true)).toBe(true); // soutava vene on merellä
     expect(canHit('antiAirShip', 'fighter')).toBe(true);
     expect(canHit('battleship', 'swordsman')).toBe(true);
@@ -82,13 +84,16 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     expect(canHit('flagship', 'fighter')).toBe(false);
     expect(canAttackGround('flagship')).toBe(true);
     expect(canAttackGround('fighterShip')).toBe(false);
-    expect(canHitBuildings('fireShip')).toBe(false);
+    expect(canHitBuildings('fireShip')).toBe(true);
+    expect(canHitBuildings('submarine')).toBe(false);
   });
 
   it('kursori kertoo, miksi valitut eivät osu', () => {
-    expect(cannotHitReason(['fighterShip'], { unit: 'swordsman' })).toMatch(/battleship/i);
-    expect(cannotHitReason(['fireShip'], { unit: 'swordsman' })).toMatch(/Fire ships/);
-    expect(cannotHitReason(['fighterShip'], { building: true })).toMatch(/flagship/i);
+    for (const k of ['fighterShip', 'antiAirShip', 'fireShip', 'transportShip'] as const) {
+      expect(cannotHitReason([k], { unit: 'swordsman' }), k).toBeNull();
+      expect(cannotHitReason([k], { building: true }), k).toBeNull();
+    }
+    expect(cannotHitReason(['transportShip'], { unit: 'fighterShip' })).toMatch(/only at land/);
     expect(cannotHitReason(['flagship'], { building: true })).toBeNull();
     expect(cannotHitReason(['flagship'], { unit: 'swordsman' })).toBeNull();
     expect(cannotHitReason(['fighterShip'], { unit: 'fighter' })).toMatch(/anti-air/i);
@@ -100,7 +105,7 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     // Aseettomat eivät saa selitystä.
     expect(cannotHitReason(['submarine'], { unit: 'swordsman' })).toBeNull();
     setLang('fi');
-    expect(cannotHitReason(['fighterShip'], { unit: 'swordsman' })).toMatch(/taistelulaiva/i);
+    expect(cannotHitReason(['transportShip'], { unit: 'fighterShip' })).toMatch(/vain maalle/);
   });
 
   it('lippulaivan hyökkäysreitti kelpaa, kun maatykki yltää merestä kohteeseen', () => {

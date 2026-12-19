@@ -19,7 +19,7 @@ import { rescued } from './climate';
 import { changeTerrain } from './movement';
 import { isSea } from './regions';
 import { T, idx, inMap, type Team, type Vec } from './types';
-import { STATS, layerOf, offGround } from './units';
+import { STATS, layerOf, offGround, type Weapon } from './units';
 import { blast, noticeable } from './weapons';
 import { dist, tileOf, vec, type Unit, type World } from './world';
 
@@ -48,13 +48,17 @@ export function auraOf(w: World, u: Unit): number {
 
 // ---- Tulilaiva ----
 
-/** Tulilaiva räjähtää paikallaan: vahinko kaikille merellä oleville säteen sisällä, myös omille. Tulilaiva tuhoutuu. */
-export function explode(w: World, u: Unit): void {
+/** Räjähdys rannassa osuu maahan, mereen ja rakennuksiin. */
+const ASHORE: Weapon = { ...STATS.fireShip.shore!, hits: ['ground', 'sea'] };
+
+/** Tulilaiva räjähtää paikallaan: vahinko kaikille merellä oleville säteen sisällä, myös omille. Maakohteeseen käsketty (ashore)
+ *  vahingoittaa myös rannan joukkoja ja rakennuksia. Tulilaiva tuhoutuu. */
+export function explode(w: World, u: Unit, ashore = false): void {
   const at = vec(u);
   u.cloakUntil = 0;
   u.foughtAt = w.tick;
   w.hits.push({ kind: 'fireball', from: at, to: at, splash: FIRE_SHIP.radius });
-  blast(w, u.team, at, FIRE_SHIP.radius, STATS.fireShip.weapon!, FIRE_SHIP.damage, u.id);
+  blast(w, u.team, at, FIRE_SHIP.radius, ashore ? ASHORE : STATS.fireShip.weapon!, FIRE_SHIP.damage, u.id);
   u.hp = 0;
   u.dead = true;
 }

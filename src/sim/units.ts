@@ -43,7 +43,7 @@ const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapo
 const AIRBORNE: readonly Layer[] = ['ground', 'air', 'sea'];
 const EXPLOSIVE: readonly Layer[] = ['ground', 'below', 'sea'];
 const ANTI_AIR: readonly Layer[] = ['air'];
-/** Laivojen tykit osuvat vain merellä oleviin (laivat ja soutuveneet). Maalle ampuvat taistelulaiva ja lippulaivan maatykki (Stats.shore). */
+/** Laivojen tykit osuvat vain merellä oleviin (laivat ja soutuveneet). Maalle ampuvat taistelulaiva ja muiden laivojen maatykki (Stats.shore). */
 const NAVAL: readonly Layer[] = ['sea'];
 const FLAK: readonly Layer[] = ['air', 'sea'];
 /** Ilmatorjuntalaivan kertoimet: lentäviin × 2,6, isoihin laivoihin × 0,4, muihin normaali. */
@@ -51,6 +51,9 @@ const AA_VS: Partial<Record<UnitKind, number>> = Object.fromEntries([
   ...[...AIRCRAFT].map((k) => [k, 2.6] as const),
   ...[...BIG_SHIPS].map((k) => [k, 0.4] as const),
 ]);
+/** Tavallisen laivan maatykki: lyhyt kantama ja rakennuksiin puoli tehoa. Rannan tyhjennys jää taistelulaivalle ja lippulaivalle. */
+export const SHORE_GUN = { range: 3, seconds: 1.5, building: 0.5 } as const;
+const shoreGun = (dmgMin: number, dmgMax: number): Weapon => weapon(dmgMin, dmgMax, SHORE_GUN.seconds, SHORE_GUN.range, { look: 'cannon', building: SHORE_GUN.building });
 /** Katapultin kiven ja tykinkuulan nopeus ruutua sekunnissa sekä pommin putoamisaika sekunteina. */
 export const STONE_SPEED = 10, CANNON_SPEED = 19, BOMB_FALL = 0.5;
 
@@ -86,16 +89,17 @@ export const STATS: Record<UnitKind, Stats> = {
   fighter: stats(220, 0, 4.0, 9, weapon(16, 21, 0.9, 4.5, { hits: ANTI_AIR, look: 'gun', building: 0 })),
   bomber: stats(240, 0, 2.2, 8, weapon(40, 55, 3.5, 1.5, { splash: GROUND_SPLASH.bomber!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS), building: 2, fells: true })),
   airTransport: stats(100, 0, 2.6, 8), // hauras kuten kuljetuslaiva
-  // Laivat (luku 6). Kuljetuslaiva ei ammu. Maalle ja rakennuksiin ampuvat taistelulaiva ja lippulaiva.
-  transportShip: stats(100, 0, 2.4, 8), // hauras: tarvitsee saattajan
-  fighterShip: stats(320, 1, 3.4, 9, weapon(14, 18, 1.4, 5, { hits: NAVAL, look: 'cannon', building: 0, vs: { transportShip: 1.75 } })),
-  antiAirShip: stats(420, 1, 2.6, 9, weapon(16, 22, 1.5, 7, { hits: FLAK, look: 'cannon', building: 0, vs: AA_VS })),
+  // Laivat (luku 6). Kaikki paitsi sukellusvene osuvat maalle: taistelulaiva 7 ja lippulaiva 16 ruudun päästä, muut vain 3 ruudun päästä.
+  transportShip: stats(100, 0, 2.4, 8, null, shoreGun(4, 5)), // hauras: tarvitsee saattajan, sillä ainoa ase on heikko maatykki
+  fighterShip: stats(320, 1, 3.4, 9, weapon(14, 18, 1.4, 5, { hits: NAVAL, look: 'cannon', building: 0, vs: { transportShip: 1.75 } }), shoreGun(8, 10)),
+  antiAirShip: stats(420, 1, 2.6, 9, weapon(16, 22, 1.5, 7, { hits: FLAK, look: 'cannon', building: 0, vs: AA_VS }), shoreGun(8, 10)),
   battleship: stats(1100, 4, 1.5, 9, weapon(50, 65, 3.5, 7, { splash: GROUND_SPLASH.battleship!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'cannon', speed: CANNON_SPEED / TPS, building: 2 })),
   // Lippulaivalla on kaksi asetta: tykit laivoihin (6 ruutua) ja pikatykki maalle (16 ruutua, 4 laukausta sekunnissa).
   flagship: stats(1400, 5, 1.8, 10, weapon(30, 40, 2.5, 6, { hits: NAVAL, look: 'cannon', building: 0 }),
     weapon(6, 9, 0.25, 16, { look: 'volley', building: 1.3 })),
-  // Tulilaiva räjähtää kerran vihollislaivojen keskellä (naval.ts). Ase kertoo vain, keihin se tähtää ja kuinka läheltä.
-  fireShip: stats(120, 0, 3.6, 7, weapon(FIRE_SHIP.damage, FIRE_SHIP.damage, 1, FIRE_SHIP.reach, { splash: FIRE_SHIP.radius, hits: NAVAL, look: 'fireball', building: 0 })),
+  // Tulilaiva räjähtää kerran (naval.ts). Ase kertoo vain, keihin se tähtää ja kuinka läheltä: itsestään laivoihin, käskystä myös rantaan.
+  fireShip: stats(120, 0, 3.6, 7, weapon(FIRE_SHIP.damage, FIRE_SHIP.damage, 1, FIRE_SHIP.reach, { splash: FIRE_SHIP.radius, hits: NAVAL, look: 'fireball', building: 0 }),
+    weapon(FIRE_SHIP.damage, FIRE_SHIP.damage, 1, FIRE_SHIP.reach, { splash: FIRE_SHIP.radius, look: 'fireball' })),
   // Sukellusvene ei hyökkää. Se piirtää karttaa kuten scout, ja sen näkemä pinta-ala on kaksinkertainen (9 × √2 ≈ 12,7).
   submarine: stats(120, 0, 2.2, 12.7),
 };
@@ -125,7 +129,10 @@ const ARMOR_STEP = 1.5, WEAPON_STEP = 0.1; // kehitystason vaikutus
 export { isMachine, MACHINES };
 export const canHealPassively = (k: UnitKind): boolean => !isMachine(k) && k !== 'decoy';
 export const isTrainable = (k: string): k is TrainableKind => k in TRAINING;
-export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
+/** Aseistettu tottelee hyökkäyskäskyjä ja tulitilaa. Myös kuljetuslaiva, jolla on pelkkä maatykki. */
+export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null || STATS[k].shore !== null;
+/** Varsinainen ase. Kuljetuslaivan heikko maatykki ei tee siitä sotalaivaa: se ei houkuttele tulta eikä lähde muiden mukana hyökkäämään. */
+export const hasMainGun = (k: UnitKind): boolean => STATS[k].weapon !== null;
 /** Ase, jolla joukko ampuu maapisteeseen (G). */
 export const groundGun = (k: UnitKind): Weapon | null => STATS[k].shore ?? STATS[k].weapon;
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
@@ -141,7 +148,7 @@ export const takesLetter = (k: UnitKind): boolean => !isChief(k) && k !== 'messe
 /** Aseistettu tukijoukko: tottelee hyökkäyskäskyjä ja käytöstilaa, mutta ei ole sotilas. */
 export const isSupport = (k: UnitKind): boolean => k === 'sorcerer';
 /** Kaikki taistelevat joukot paitsi komentajat ja tukijoukot. */
-export const isSoldier = (k: UnitKind): boolean => isArmed(k) && !isChief(k) && !isSupport(k);
+export const isSoldier = (k: UnitKind): boolean => hasMainGun(k) && !isChief(k) && !isSupport(k);
 /** Piirtää karttaa ja tuo piirroksen kotiin. */
 export const sketches = (k: UnitKind): boolean => k === 'scout' || k === 'spy' || k === 'submarine';
 export const flies = (k: UnitKind): boolean => AIRCRAFT.has(k);

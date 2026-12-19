@@ -7,7 +7,7 @@ import { razer } from './raze';
 import { centreOf, inRect, nearestPoint, rectDist } from './places';
 import { fly, launch, launches, leadPoint } from './shots';
 import { T, idx, type Team, type Vec } from './types';
-import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, hitsBuildings, isArmed, layerOf, type Weapon } from './units';
+import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, hasMainGun, hitsBuildings, layerOf, type Weapon } from './units';
 import { TREE_WOOD } from './workers';
 import { cloaked, devRule, dist, spared, vec, type Building, type Unit, type World } from './world';
 
@@ -22,7 +22,7 @@ export function noticeable(w: World, u: Unit): boolean {
 }
 
 // Valejoukko on kohteena sama kuin joukko, jolta se näyttää, kunnes vihollinen on tunnistanut sen.
-export const looksArmed = (u: Unit): boolean => isArmed(u.looks && !u.unmasked ? u.looks : u.kind);
+export const looksArmed = (u: Unit): boolean => hasMainGun(u.looks && !u.unmasked ? u.looks : u.kind);
 export const canAim = (weapon: Weapon, u: Unit): boolean => (u.looks && !u.unmasked && flies(u.looks) ? weapon.hits.includes('air') : canHit(weapon, u));
 
 /** Hallittu joukko, joka osuu omistajansa puoleen, on sille tästä lähtien vihollinen. */

@@ -186,8 +186,8 @@ function landingStep(): SeaStep {
         titleEn: 'Enemy landing', titleFi: 'Vihollisen maihinnousu',
         bodyEn: 'An enemy transport ship is bringing soldiers to your eastern shore! Send your fighter ships to sink it at sea, and everyone aboard drowns. Place your soldiers near the shore too, and beat those who make it to land. Your new Scout Tower on the shore shows them coming.',
         bodyFi: 'Vihollisen kuljetuslaiva tuo sotilaita itärannallesi! Lähetä hävittäjälaivat upottamaan se merellä, niin kaikki kyydissä olevat hukkuvat. Vie myös sotilaat rannan lähelle ja lyö ne, jotka pääsevät maihin. Rannalla on nyt tähystystorni, joka näyttää tulijat ajoissa.',
-        tipEn: 'Fighter ships only hit targets at sea: they cannot shoot soldiers on land.',
-        tipFi: 'Hävittäjälaivat osuvat vain merellä oleviin: maalla olevia sotilaita ne eivät voi ampua.',
+        tipEn: 'Fighter ships reach only 3 tiles inland, so sink the transport before it lands.',
+        tipFi: 'Hävittäjälaivat yltävät maalle vain 3 ruutua, joten upota kuljetuslaiva ennen maihinnousua.',
         checklist: [chk('raiders', left === 0, `Defeat the attackers (${beaten}/${RAIDERS.length})`, `Voita hyökkääjät (${beaten}/${RAIDERS.length})`)],
         spotlight,
       };

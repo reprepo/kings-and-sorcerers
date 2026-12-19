@@ -231,8 +231,8 @@ export function chapterFour(faction: Faction): SeaStep[] {
       const ship = gunships(k).length > 0, yard = k.building('shipyard'), tower = coastTowers(k).find((b) => targets?.has(b.id));
       return {
         titleEn: 'Shell the enemy shore', titleFi: 'Tulita vihollisen rantaa',
-        bodyEn: 'Summer is back and the ice has melted. Your Fortress is now a Castle, which unlocks the Flagship. Click the Shipyard and build a Battleship [B] or a Flagship [F]. Sail it to the enemy island, press Attack ground [G] and click the tower on the shore. Of all ships, only these two can fire at land.',
-        bodyFi: 'Kesä palasi ja jää suli. Linnoituksesi on nyt Linna, joten voit tehdä myös lippulaivan. Klikkaa telakkaa ja tee Taistelulaiva [B] tai Lippulaiva [F]. Aja se vihollisen saaren edustalle, paina Ammu kohtaan [G] ja klikkaa rannan tornia. Laivoista vain nämä kaksi ampuvat maalle.',
+        bodyEn: 'Summer is back and the ice has melted. Your Fortress is now a Castle, which unlocks the Flagship. Click the Shipyard and build a Battleship [B] or a Flagship [F]. Sail it to the enemy island, press Attack ground [G] and click the tower on the shore. Other ships reach only 3 tiles inland.',
+        bodyFi: 'Kesä palasi ja jää suli. Linnoituksesi on nyt Linna, joten voit tehdä myös lippulaivan. Klikkaa telakkaa ja tee Taistelulaiva [B] tai Lippulaiva [F]. Aja se vihollisen saaren edustalle, paina Ammu kohtaan [G] ja klikkaa rannan tornia. Muut laivat yltävät maalle vain 3 ruutua.',
         tipEn: 'The Battleship reaches 7 tiles and is strong against buildings. The Flagship reaches 16 tiles on land and carries its own command radius.',
         tipFi: 'Taistelulaiva yltää 7 ruutua ja on vahva rakennuksia vastaan. Lippulaiva yltää maalle 16 ruutua ja tuo käskyalueen mukanaan.',
         checklist: [

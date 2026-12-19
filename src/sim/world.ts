@@ -246,7 +246,7 @@ export interface Unit {
   rejected: Map<number, number>; // kohde -> askel, johon asti sitä ei yritetä
 
   siege: number;       // rakennus, jota lyödään, 0 = ei mitään
-  shoreTarget: number; // joukko tai rakennus, jota lippulaivan maatykki ampuu (Stats.shore), 0 = ei mitään
+  shoreTarget: number; // joukko tai rakennus, jota laivan maatykki ampuu (Stats.shore), 0 = ei mitään
   repairOwed: Map<PlayerId, Cost>; // koneen korjauksen hinnasta maksamatta oleva osuus maksajittain
 
   // Työ

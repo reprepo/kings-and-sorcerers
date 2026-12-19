@@ -17,6 +17,7 @@ const FLIGHT = {
 /** Laivat, joiden tykit osuvat heti (ei lentävää ammusta simulaatiossa). Lippulaiva ampuu kaksi kuulaa kerralla. */
 const SHIP_GUNS: Partial<Record<UnitKind, { balls: number; size: number }>> = {
   fighterShip: { balls: 1, size: 0.75 }, antiAirShip: { balls: 1, size: 0.7 }, flagship: { balls: 2, size: 0.9 },
+  transportShip: { balls: 1, size: 0.55 },
 };
 const SPLASH_MS = 900, WRECK_MS = 5200, FLAK_MS = 700, DIVE_MS = 900;
 const LAST_LEG_MS = 50; // osuva ammus lentää viimeisen askeleensa loppuun tässä ajassa

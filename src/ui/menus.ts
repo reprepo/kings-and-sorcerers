@@ -34,7 +34,7 @@ function allSteps(): readonly HelpRow[] {
       ['Saaret', 'Tiedustelijat ja viestinviejät soutavat itse, muut tarvitsevat laivan tai ilmakuljetuksen. Laajenna viemällä työläisiä vapaalle saarelle ja rakentamalla päärakennus kultakaivoksen viereen.', 'archipelago'],
       ['Lennä', 'Ilmakeskus kouluttaa ilmajoukot. Valitut joukot nousevat kyytiin, kun klikkaat omaa kuljetusta oikealla, ja maihin, kun painat Pura (T) ja klikkaat karttaa.'],
       ['Merille', 'Rakenna telakka rantaan. Laiva lastaa ja purkaa rannassa, ja jos se uppoaa, kaikki kyydissä kuolevat, myös kuningas.', 'archipelago'],
-      ['Merisota', 'Sotalaivat osuvat vain merelle, paitsi taistelulaiva myös rannalle, lippulaiva 16 ruudun päähän maalle ja ilmatorjuntalaiva lentäviin. Lähitaistelijat ja hävittäjät eivät osu laivoihin.', 'archipelago'],
+      ['Merisota', 'Laivat ampuvat maalle 3 ruudun päähän, taistelulaiva 7 ja lippulaiva 16, ja lentäviin osuu vain ilmatorjuntalaiva. Lähitaistelijat ja hävittäjät eivät osu laivoihin.', 'archipelago'],
       ['Huijaa', 'Velho ottaa vihollisen tiedustelijan tai viestinviejän hallintaan ja väärentää sen kartan tai käskyn. Valitse käskyn saajat klikkaamalla; muutokset menevät läpi, vaikka aika loppuisi.'],
       ['Liiku kartalla', 'Rulla suurentaa. Vedä karttaa rulla pohjassa tai vie hiiri ikkunan reunaan.'],
     ]
@@ -47,7 +47,7 @@ function allSteps(): readonly HelpRow[] {
       ['Islands', 'Scouts and messengers row by themselves; everyone else needs a ship or an air transport. To expand, carry workers to a free island and build a main building next to its gold mine.', 'archipelago'],
       ['Take to the air', 'The air complex trains aircraft. Selected units board when you right-click your transport; press Unload (T) and click the map to land them.'],
       ['Go to sea', 'Build a shipyard on the shore. Ships load and unload at the shore, and if one sinks, everyone aboard dies, the king too.', 'archipelago'],
-      ['Naval war', 'Warships hit only targets at sea, but battleships also shell the shore, flagships reach 16 tiles inland and anti-air ships hit flying units. Melee units and fighters cannot hit ships.', 'archipelago'],
+      ['Naval war', 'Ships reach 3 tiles inland, battleships 7 and flagships 16, and only anti-air ships hit flying units. Melee units and fighters cannot hit ships.', 'archipelago'],
       ['Deceive', 'A sorcerer can mind-control an enemy scout or messenger and forge its map or order. Click enemy units to choose who gets the order; if you are cut short, your changes still go through.'],
       ['Move the camera', 'Scroll to zoom. Drag with the middle button or move the mouse to the window edge.'],
     ];

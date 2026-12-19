@@ -33,7 +33,7 @@ const ATTACK_LOG_KINDS: ReadonlySet<string> = new Set(['kingAttacked', 'building
 
 const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
 /** Laivan tykit, jotka osuvat heti (ei lentävää ammusta): ääni sen mukaan, kuka ampui. */
-const SHIP_GUN_SFX: Partial<Record<UnitKind, SfxName>> = { fighterShip: 'shipGun', antiAirShip: 'shipGun', flagship: 'broadside' };
+const SHIP_GUN_SFX: Partial<Record<UnitKind, SfxName>> = { fighterShip: 'shipGun', antiAirShip: 'shipGun', transportShip: 'shipGun', flagship: 'broadside' };
 /** Railon rikkoutumisen ääni enintään näin usein (askelina): laiva rikkoo jäätä joka askeleella. */
 const ICE_CRACK_TICKS = 8;
 

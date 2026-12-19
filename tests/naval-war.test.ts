@@ -66,7 +66,7 @@ describe('laivat ja niiden arvot', () => {
     expect(row('battleship')).toEqual([1100, 4, 1.5, [7, 50, 65, 3.5, 1.25]]);
     expect(row('flagship')).toEqual([1400, 5, 1.8, [6, 30, 40, 2.5, 0]]);
     expect(STATS.flagship.shore).toMatchObject({ range: 16, dmgMin: 6, dmgMax: 9, cooldown: TPS / 4, splash: 0, building: 1.3, hits: ['ground'] });
-    for (const k of SHIPS) if (k !== 'flagship') expect(STATS[k].shore, k).toBeNull();
+    for (const k of ['battleship', 'submarine'] as const) expect(STATS[k].shore, k).toBeNull(); // muiden maatykki: shore-guns.test.ts
     expect(row('fireShip').slice(0, 3)).toEqual([120, 0, 3.6]);
     expect(FIRE_SHIP).toMatchObject({ damage: 190, radius: 2 });
     expect(STATS.fireShip.weapon).toMatchObject({ splash: 2, outside: 1 }); // täysi vahinko koko säteellä
@@ -141,7 +141,7 @@ describe('laivat ja niiden arvot', () => {
 });
 
 describe('taistelu merellä', () => {
-  it('taistelulaiva (× 2) ja lippulaiva ampuvat rantaan joukkoja ja rakennuksia; muut laivat eivät satuta kumpaakaan', () => {
+  it('taistelulaiva (× 2) ja lippulaiva ampuvat rantaan 6 ruudun päästä, muut vain käskystä aivan rannasta', () => {
     for (const kind of ['battleship', 'fighterShip', 'antiAirShip', 'flagship'] as const) {
       const a = isles();
       kingAt(a, 20.5, 20.5);
@@ -156,8 +156,7 @@ describe('taistelu merellä', () => {
       const farm = a.raise('farm', 59, 30, 1), full = farm.hp;
       a.command({ unitIds: [ship.id], kind: 'attack', points: [p(60, 31)], targetId: farm.id });
       a.run(25 * TPS);
-      if (shells) expect(farm.hp, kind).toBeLessThan(full);
-      else expect(farm.hp, kind).toBe(full);
+      expect(farm.hp, kind).toBeLessThan(full);
       expect(isSea(a.w.ground[0][tileOf(ship)])).toBe(true);
     }
   });

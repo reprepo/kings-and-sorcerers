@@ -1,7 +1,7 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
 import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier, isMain, isShip } from '../sim/data';
-import { STATS, TOWERS } from '../sim/units';
+import { STATS, TOWERS, hasMainGun, isArmed } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
 import type { AllyBuildingView, AllyView, BuildingKind, BuildingView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
@@ -11,17 +11,17 @@ const SOLDIERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['swordsman', 'spearma
 export const isSoldier = (k: UnitKind): boolean => SOLDIERS.has(k);
 /** Kuningas, minikomentajat ja lippulaiva: joukot niiden lähellä tottelevat heti, ja lähetit lähtevät niiden luota. */
 export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander' || k === 'flagship';
-/** Aseistetut: sotilaat, komentajat, velho ja sotalaivat. Velho ja sotalaivat eivät ole sotilaita: "kaikki sotilaat" ja asepäivitykset eivät koske niitä. */
-export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null;
+/** Aseistetut: sotilaat, komentajat, velho ja laivat (kuljetuslaivalla on vain maatykki). Velho ja laivat eivät ole sotilaita: "kaikki sotilaat" ja asepäivitykset eivät koske niitä. */
+export { isArmed };
 /** Missä kohde on aseiden kannalta: lentävä, merellä (laiva tai soutaja) vai maassa. */
 export const targetLayer = (target: UnitKind, rowing = false): 'air' | 'sea' | 'ground' => (AIRCRAFT.has(target) ? 'air' : isShip(target) || rowing ? 'sea' : 'ground');
 /** Osuuko joukko kohteeseen: sama sääntö kuin simulaatiossa (ase osuu vain omiin kerroksiinsa). Lentävään osuvat jousimiehet,
- *  velhot, hävittäjät ja ilmatorjuntalaiva; laivoihin eivät lähitaistelijat eivätkä hävittäjät; maalle laivoista taistelulaiva ja lippulaiva. */
+ *  velhot, hävittäjät ja ilmatorjuntalaiva; laivoihin eivät lähitaistelijat, hävittäjät eikä kuljetuslaiva; maalle osuvat kaikki aseistetut laivat. */
 export const canHit = (k: UnitKind, target: UnitKind, rowing = false): boolean => {
   const { weapon, shore } = STATS[k], layer = targetLayer(target, rowing);
-  return weapon !== null && (weapon.hits.includes(layer) || (shore?.hits.includes(layer) ?? false));
+  return (weapon?.hits.includes(layer) ?? false) || (shore?.hits.includes(layer) ?? false);
 };
-/** Osuuko joukko rakennuksiin. Hävittäjä, ilmatorjunta ja muut laivat kuin taistelulaiva ja lippulaiva eivät osu. */
+/** Osuuko joukko rakennuksiin. Hävittäjä ja sukellusvene eivät osu. */
 export const canHitBuildings = (k: UnitKind): boolean => ((STATS[k].shore ?? STATS[k].weapon)?.building ?? 0) > 0;
 /** Räjähtäviä ammuksia ampuvat yksiköt ja lippulaiva voivat ampua suoraan maapisteeseen (G-käsky). Jousiampujat ja velhot eivät. */
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;
@@ -39,7 +39,7 @@ export function groundAimSplash(units: readonly Pick<OwnView, 'kind' | 'thrall'>
 }
 /** Maahan ampuvien valittujen suurin räjähdyssäde, tai null, jos mukana on tavallisia taistelujoukkoja tai ei ketään aseellista. */
 export function groundSplashOf(units: readonly Pick<OwnView, 'kind'>[]): number | null {
-  const armed = units.filter((u) => isArmed(u.kind));
+  const armed = units.filter((u) => hasMainGun(u.kind));
   if (!armed.length || !armed.every((u) => canAttackGround(u.kind))) return null;
   return Math.max(...armed.map((u) => GROUND_SPLASH[u.kind]!));
 }
@@ -164,11 +164,13 @@ export function clampToMap(p: Vec, mapSize = MAP_SIZE): Vec {
 /** type 'ground' = maapisteeseen ampuvat (G). */
 export function recipients(units: readonly OwnView[], type: Intent['type'] | StepIntent['type'] | 'ground', building: BuildingKind = 'main'): OwnView[] {
   if (type === 'build' && !units.some((u) => canStart(u.kind, building) && !u.thrall)) return [];
+  const main = type === 'attack' && units.some((u) => hasMainGun(u.kind) && isCommandable(u));
   return units.filter((u) => {
     if (!isCommandable(u)) return false;
     if (type === 'gather') return u.kind === 'worker' && !u.thrall;
     if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind) && !u.thrall; // kuningas auttaa työläisen aloittamaa
-    if (type === 'attack' || type === 'stance' || type === 'hold') return isArmed(u.kind);
+    if (type === 'attack') return hasMainGun(u.kind) || (isArmed(u.kind) && !main); // hauras kuljetuslaiva hyökkää vain ilman muita aseistettuja
+    if (type === 'stance' || type === 'hold') return isArmed(u.kind);
     if (type === 'ground') return canAttackGround(u.kind);
     if (type === 'fight') return true; // scoutit ja työläiset kulkevat mukana
     if (type === 'query') return !u.live;
@@ -253,7 +255,7 @@ export function selectableIds(own: readonly Pick<OwnView, 'id' | 'aboard'>[], id
 }
 
 // ---- Reitin esikatselu ----
-/** Lippulaivan maatykin kantama, jos valituissa on lippulaiva, muuten 0. */
+/** Valittujen laivojen pisin maatykin kantama, 0 = kenelläkään ei ole maatykkiä. */
 export const shoreReach = (units: readonly Pick<OwnView, 'kind'>[]): number => Math.max(0, ...units.map((u) => STATS[u.kind].shore?.range ?? 0));
 /** Päättyykö kartasta laskettu reitti selvästi muualle kuin pyydettiin. Hyökkäykselle riittää, että alueelle pääsee. reach = valittujen kauimmas maalle ampuva ase (shoreReach). */
 export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['type'], reach = 0): boolean {
