@@ -7,7 +7,7 @@ import {
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Strength, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 5; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley')
+export const PROTOCOL_VERSION = 6; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients)
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -267,11 +267,16 @@ const rallyPoint: Read<RallyPoint> = (v) => {
     }),
   };
 };
+/** Saajat: ainakin yksi, eikä ketään kahdesti. */
+const recipients: Read<number[]> = (v) => {
+  const ids = list(id, LIMITS.units)(v);
+  return ids.length > 0 && new Set(ids).size === ids.length ? ids : bad();
+};
 const letter: Read<Letter> = (v) => {
   const o = record(v);
   return {
     kind: oneOf<Letter['kind']>('move', 'attack', 'stop')(o.kind), at: o.at === null ? null : point(o.at), strength: strength(o.strength),
-    ...optional<Letter>(o, { stance }),
+    ...optional<Letter>(o, { stance, recipients }),
   };
 };
 

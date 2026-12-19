@@ -306,7 +306,7 @@ export class Renderer {
     this.sketch.view.visible = sketch;
     if (sketch) this.sketch.frame(view.tick, view.faction, zoom, now, inView);
     else this.play(view, a, overlay, truth, now, zoom, inView);
-    this.letter.frame(zoom, now);
+    this.letter.frame(zoom, now, a);
 
     this.world.scale.set(zoom / U);
     this.world.position.set(this.size.w / 2 - this.cam.x * zoom, this.size.h / 2 - this.cam.y * zoom);

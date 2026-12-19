@@ -441,8 +441,10 @@ export type MapEdit =
   | { type: 'addBuilding'; kind: BuildingKind; x: number; y: number }
   | { type: 'removeBuilding'; id: number };
 /** Lähetin käsky sellaisena kuin sen voi lukea ja kirjoittaa uudestaan. */
-export interface LetterView { kind: 'move' | 'attack' | 'stop'; at: Vec | null; strength: Strength; stance?: Stance; unitKinds: UnitKind[]; from: Vec }
-export type Letter = Pick<LetterView, 'kind' | 'at' | 'strength' | 'stance'>;
+export interface LetterView { kind: 'move' | 'attack' | 'stop'; at: Vec | null; strength: Strength; stance?: Stance; unitKinds: UnitKind[]; from: Vec; recipients: LetterRecipient[]; owner?: PlayerId }
+export type Letter = Pick<LetterView, 'kind' | 'at' | 'strength' | 'stance'> & { recipients?: number[] }; // recipients = saajien tunnukset, puuttuu = alkuperäiset
+/** Käskyn saaja ilman paikkaa: sen hallitsija tietää vain omalta kartaltaan. on = saa käskyn, added = ei kuulunut alkuperäiseen käskyyn. */
+export interface LetterRecipient { id: number; kind: UnitKind; on: boolean; added?: true }
 /** far = sorcerer ei ole kantamalla, limit = muutoksia on liikaa, mana = mana ei riitä */
 export type ForgeResult = 'ok' | 'far' | 'limit' | 'mana' | 'notPossible';
 

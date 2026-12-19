@@ -773,6 +773,8 @@ export type LieMsg =
     action: 'stop' | 'attack' | 'move';
     sameSpot: boolean;
     delivered: boolean;
+    added?: number;   // saajat, joille käskyä ei ollut tarkoitettu
+    dropped?: number; // alkuperäiset saajat, jotka jäivät ilman käskyä
   }
   | {
     k: 'forgerySketch';
@@ -832,7 +834,11 @@ export function formatLieMsg(m: LieMsg, lang: Lang = currentLang): string {
         const what = m.action === 'stop'
           ? 'joukko käskettiin pysähtymään'
           : `joukko käskettiin ${m.action === 'attack' ? 'hyökkäämään' : 'liikkumaan'} ${m.sameSpot ? 'samaan' : 'toiseen'} paikkaan`;
-        return `${m.time} ${who} ${whose} käskyn: ${what}${m.delivered ? '' : ', mutta käsky ei ehtinyt perille'}.`;
+        const to = [
+          ...(m.added ? [`lisäsi ${m.added} ${m.added === 1 ? 'saajan' : 'saajaa'}`] : []),
+          ...(m.dropped ? [`poisti ${m.dropped} ${m.dropped === 1 ? 'saajan' : 'saajaa'}`] : []),
+        ].join(' ja ');
+        return `${m.time} ${who} ${whose} käskyn: ${what}${m.delivered ? '' : ', mutta käsky ei ehtinyt perille'}.${to ? ` Väärentäjä ${to}.` : ''}`;
       }
       const who = m.by === 'me' ? 'You forged' : m.by === 'ally' ? 'Your ally forged' : 'The enemy forged';
       const unitWord = unitName(m.kind, false, 'en');
@@ -840,7 +846,11 @@ export function formatLieMsg(m: LieMsg, lang: Lang = currentLang): string {
       const what = m.action === 'stop'
         ? 'ordered the unit to stop'
         : `ordered the unit to ${m.action === 'attack' ? 'attack' : 'move'} to ${m.sameSpot ? 'the same' : 'a different'} place`;
-      return `${m.time} ${who} ${whose} order: ${what}${m.delivered ? '' : ', but the order was not delivered'}.`;
+      const to = [
+        ...(m.added ? [`added ${m.added} ${m.added === 1 ? 'recipient' : 'recipients'}`] : []),
+        ...(m.dropped ? [`removed ${m.dropped} ${m.dropped === 1 ? 'recipient' : 'recipients'}`] : []),
+      ].join(' and ');
+      return `${m.time} ${who} ${whose} order: ${what}${m.delivered ? '' : ', but the order was not delivered'}.${to ? ` The forger ${to}.` : ''}`;
     }
     case 'forgerySketch': {
       const unitWords = fi ? UNIT_NAMES_FI : UNIT_NAMES_EN;

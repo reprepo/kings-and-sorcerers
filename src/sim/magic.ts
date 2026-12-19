@@ -4,6 +4,7 @@ import { planningMap } from './belief';
 import { buildingLight } from './climate';
 import { canSee, invalidateCombatTeams } from './combat';
 import { HEAL_AMOUNT, MANA, SPELLS } from './data';
+import { notePen } from './deceit';
 import { commandPost } from './messengers';
 import { followOrder, goHome, halt, lookAround, stampBuildings } from './movement';
 import { drop } from './orders';
@@ -213,5 +214,6 @@ export function stepMagic(w: World): void {
     s.px = u.px; s.py = u.py; s.x = u.x; s.y = u.y;
     s.hp = u.hp; s.burrowed = u.burrowed; s.carrying = u.carrying; s.mana = u.mana;
     lookAround(w, s);
+    notePen(w, u);
   }
 }

@@ -145,7 +145,8 @@ export interface ActiveOrder {
 
 /** Osa matkaa, jolle joukko on käsketty: käskyn kartta ja pisteet. */
 export interface RouteLeg { seq: number; chart: Uint8Array; points: Vec[] }
-export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: RouteLeg[]; leads: Vec[] | null }
+/** since = montako tarkistettua paikkaa lähetillä oli, kun saaja lisättiin: niistä ei vielä etsitty sitä. */
+export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: RouteLeg[]; leads: Vec[] | null; since?: number }
 /** Mitä lähetti näki joukosta käskyn antaessaan. */
 export interface Report {
   unitId: number; kind: UnitKind; x: number; y: number; hp: number;
@@ -164,6 +165,8 @@ export interface Courier {
   order: Order;          // se, minkä omistaja lähetti: hänen kertomuksensa syntyy aina tästä
   forged: Order | null;  // se, minkä joukot saavat, jos käsky on väärennetty
   todo: CourierTarget[];
+  dropped: CourierTarget[]; // alkuperäiset saajat, joilta väärentäjä jätti käskyn pois: lähetti väittää silti vieneensä sen (claims.ts)
+  added: Set<number>;       // väärentäjän lisäämät saajat: näistä lähetti ei kerro omistajalle mitään
   current: number; // joukko, jota etsitään juuri nyt
   checked: Vec[];
   reports: Report[];
@@ -190,10 +193,15 @@ export interface Errand extends Dispatch { chief: Unit }
  *  Omistajan käskyt menevät sille. Paikka ja kunto päivittyvät oikeasta. */
 export interface Thrall { until: number; by: number; struck: boolean; readonly shadow: Unit } // by = loitsinut sorcerer, struck = on lyönyt omistajan puolta
 
+/** Viimeisin hetki, jolloin hallitsija olisi voinut väärentää yksikön piirroksen tai käskyn, ja sorcerer, jonka mana siihen kuluu.
+ *  Kesken jäänyt muokkaus ehtii tämän avulla perille (deceit.ts). */
+export interface Pen { tick: number; by: PlayerId; thing: Chart | Courier; caster: Unit }
+
 export interface Unit {
   readonly id: number; owner: PlayerId; readonly kind: UnitKind;
   master: PlayerId; team: Team; // kenen käskyjä tottelee ja kenen puolella taistelee. Muu kuin omistaja vain hallinnan aikana
   thrall: Thrall | null;
+  pen: Pen | null;
   x: number; y: number; px: number; py: number;
   hp: number; dead: boolean;
   rooted: boolean; // ei liiku koskaan (vihollisen kuningas)
@@ -458,7 +466,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
   const p = w.players[owner], seat = p.control === 'seat', ground = w.ground[p.team];
   const nav = seat ? given ?? ground.slice() : ground;
   const u: Unit = {
-    id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
+    id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, pen: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
     hp: p.power[kind].hp, dead: false, rooted: false,
     stance: isChief(kind) && kind !== 'flagship' && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), fight: false, returnHome: sketches(kind) && seat, repeat: false,
     orderSeq: 0, stanceSeq: 0, holdSeq: 0, fightSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, received: new Set(),

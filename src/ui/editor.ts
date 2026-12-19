@@ -1,12 +1,14 @@
 // Yhteinen sopimus väärentämisen muokkaustiloille (kartta ja käsky). Ottelu ohjaa hiiren tilalle, kunnes se sulkeutuu.
 import { getLang, tr } from '../i18n';
 import type { Renderer } from '../render/renderer';
-import type { ForgeResult, Game, GameView, OwnView, ThrallView } from '../sim/types';
+import type { ForgeResult, Game, GameView, OwnView, ThrallView, UnitKind } from '../sim/types';
 import { button, h, setText } from './dom';
 import { FORGE_FAIL } from './draft';
-import { closeReason, secondsLeft } from './magic';
+import { closeCause, closeReason, interruptText, secondsLeft, type CloseCause } from './magic';
 
 export interface CursorLine { text: string; cls: string }
+/** Vihollinen tai vihollismerkintä ruudulla. */
+export interface FoeSpot { id: number; kind: UnitKind; sx: number; sy: number; tall: number }
 export interface EditorHost {
   game: Game;
   renderer: Renderer;
@@ -14,10 +16,14 @@ export interface EditorHost {
   say(text: string): void;
   nudge(): void;                    // klikkaus ei kelvannut, syy lukee hiiren vieressä
   sound?(name: 'forgeStroke' | 'forgeCommit' | 'uiError'): void;
+  foes(): FoeSpot[];
   remote: boolean;                  // vastaukset tulevat palvelimelta viiveellä
 }
 
 const PATIENCE_MS = 3000; // näin kauan verkkopelissä odotetaan pohjaa, ennen kuin tila sulkeutuu
+
+/** Muut syyt kuin mana tarkoittavat, että yksikkö kuoli tai ehti jo perille. */
+const lateFail = (r: Exclude<ForgeResult, 'ok'>): 'late' | { bad: string } => (r === 'mana' || r === 'limit' ? { bad: FORGE_FAIL[r].replace(/^./, (c) => c.toLowerCase()) } : 'late');
 
 export abstract class Editor {
   readonly el: HTMLElement;
@@ -30,6 +36,7 @@ export abstract class Editor {
   private doneBtn = button(tr('Done', 'Valmis'), () => this.done(), { cls: 'paanappi', help: tr('Sends all changes at once.', 'Lähettää muutokset kerralla.') });
   private undoBtn: HTMLButtonElement | null = null;
   private missingSince: number | null = null;
+  private late: { cause: CloseCause; since: number } | null = null; // muokkaus keskeytyi, ja luonnos on matkalla palvelimelle
   private sent: string | null = null; // viesti, joka näytetään, kun palvelin hyväksyy muutoksen
 
   constructor(protected host: EditorHost, protected unit: OwnView, view: GameView, title: string) {
@@ -59,13 +66,26 @@ export abstract class Editor {
   /** Uusi näkymä joka askeleella. Palauttaa syyn, jos tilan pitää sulkeutua. */
   update(view: GameView): string | null {
     this.view = view;
-    const now = view.own.find((u) => u.id === this.unit.id), reason = closeReason(this.unit.kind, this.thrall, now, view.tick);
-    if (reason) return reason;
+    if (this.late) return performance.now() - this.late.since < PATIENCE_MS ? null : interruptText(this.late.cause, this.unit.kind, 'late');
+    const now = view.own.find((u) => u.id === this.unit.id), cause = closeCause(this.thrall, now, view.tick);
+    if (cause) return this.interrupt(cause, closeReason(this.unit.kind, this.thrall, now, view.tick)!);
     this.unit = now!; this.thrall = now!.thrall!; this.edit = this.thrall.edit!;
     const s = secondsLeft(this.thrall.until, view.tick);
     setText(this.timer, getLang() === 'fi' ? `Aikaa ${s} s` : `${s} s left`);
     this.timer.classList.toggle('kateissa', s <= 10);
     return this.refresh();
+  }
+  /** Hallinta tai kantama loppui kesken muokkauksen: luonnos lähtee sellaisenaan. Palauttaa viestin, jos tila sulkeutuu heti. */
+  private interrupt(cause: CloseCause, unchanged: string): string | null {
+    const { kind } = this.unit, result = this.sending ? 'ok' : this.commit(); // Valmis-painalluksen vastaus on jo tulossa
+    if (result === null) return unchanged;
+    if (typeof result === 'object') { this.host.sound?.('uiError'); return interruptText(cause, kind, result); }
+    if (result !== 'ok') { this.host.sound?.('uiError'); return interruptText(cause, kind, lateFail(result)); }
+    if (!this.host.remote) { this.host.sound?.('forgeCommit'); return interruptText(cause, kind, 'ok'); }
+    this.late = { cause, since: performance.now() };
+    this.sent = interruptText(cause, kind, 'ok');
+    this.refresh();
+    return null;
   }
   get unitId(): number { return this.unit.id; }
   /** Muutokset ovat matkalla palvelimelle. Luonnosta ei silloin muuteta. */
@@ -89,12 +109,14 @@ export abstract class Editor {
     this.sent = null;
     if (result === 'ok') { this.host.sound?.('forgeCommit'); this.host.close(text); return; }
     this.host.sound?.('uiError');
+    if (this.late) { this.host.close(interruptText(this.late.cause, this.unit.kind, lateFail(result))); return; }
     this.host.say(FORGE_FAIL[result]);
     this.refresh();
   }
   /** Yhteys katkesi, joten vastausta ei enää tule. */
   unanswered(): void {
     if (!this.sending) return;
+    if (this.late) { this.host.close(tr('Connection lost. It is unclear whether the forgery went through.', 'Yhteys katkesi. Ei ole varmaa, menikö väärennös läpi.')); return; }
     this.sent = null;
     this.host.say(tr(
       'Connection lost while sending. Check your changes and press Done again.',
@@ -111,6 +133,8 @@ export abstract class Editor {
   }
 
   protected abstract get changed(): boolean;
+  /** Luonnos pelille sellaisenaan, kesken oleva veto mukaan luettuna. null = ei muutoksia, bad = luonnoksesta ei saa väärennöstä. */
+  protected abstract commit(): ForgeResult | { bad: string } | null;
   /** Lukee pohjan uudestaan ja päivittää paneelin. Palauttaa syyn, jos se ei enää onnistu. */
   protected abstract refresh(): string | null;
   /** Piirtää tilan kartalle ja palauttaa hiiren vieressä olevat tekstit. hover = hiiri kartan päällä. */

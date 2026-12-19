@@ -188,6 +188,10 @@ export class SketchMode extends Editor {
   }
   undo(): void { if (this.sending) return; this.stroke = null; this.actions = this.actions.slice(0, -1); this.sync(); }
 
+  protected commit(): ReturnType<Editor['commit']> {
+    this.up();
+    return this.edits.length ? this.host.game.forgeSketch(this.unit.id, this.edits) : null;
+  }
   done(): void {
     this.up();
     const bad = manaFail(FORGE.sketchMana, this.mana());

@@ -192,6 +192,25 @@ export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
   return fi ? `${who} tottelee sinua, kunnes hallinta päättyy.` : `${who} obeys you until mind control ends.`;
 }
 
+/** Mikä keskeyttää muokkaamisen: aika loppui, yksikkö ei ole enää hallinnassa (loitsija tai yksikkö kuoli) tai velho jäi kauas. was = hallinta viimeksi nähtynä. */
+export type CloseCause = 'time' | 'gone' | 'far';
+export function closeCause(was: ThrallView, now: Pick<OwnView, 'thrall'> | undefined, tick: number): CloseCause | null {
+  if (!now?.thrall) return was.until <= tick + 1 ? 'time' : 'gone';
+  return now.thrall.edit ? null : 'far';
+}
+/** Mitä pelaajalle kerrotaan, kun muokkaus keskeytyi kesken muutosten. Väärennös meni läpi vain, jos yksikkö elää, joten 'gone' on silloin loitsijan kuolema. */
+export function interruptText(cause: CloseCause, kind: UnitKind, fate: 'ok' | 'late' | { bad: string }): string {
+  const why = cause === 'time' ? tr('Time ran out.', 'Aika loppui.') : cause === 'far' ? tr('The sorcerer fell too far behind.', 'Velho jäi liian kauas.') : tr('The sorcerer died.', 'Velho kuoli.');
+  if (fate === 'ok') {
+    const release = kind === 'messenger' ? tr('Press Release so the messenger delivers it.', 'Paina Vapauta, niin viestinviejä vie sen perille.') : tr('Press Release so the map gets carried home.', 'Paina Vapauta, niin kartta lähtee kotiin.');
+    return `${why} ${tr('The forgery went through as it was.', 'Väärennös meni läpi sellaisenaan.')}${cause === 'far' ? ` ${release}` : ''}`;
+  }
+  const lost = tr('The forgery did not go through', 'Väärennös ei mennyt läpi');
+  if (fate !== 'late') return `${why} ${lost}: ${fate.bad}.`;
+  const name = cap(KIND_NAMES[kind][0]);
+  return cause === 'gone' ? `${tr(`${name} is no longer under your control.`, `${name} ei ole enää hallinnassasi.`)} ${lost}.` : `${why} ${lost}.`;
+}
+
 /** Miksi muokkaustila sulkeutuu, tai null, jos se saa jatkua. was = hallinta viimeksi nähtynä. */
 export function closeReason(kind: UnitKind, was: ThrallView, now: OwnView | undefined, tick: number): string | null {
   const fi = getLang() === 'fi';

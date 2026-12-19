@@ -1932,7 +1932,7 @@ export class Match {
     this.cancelAim();
     const host: EditorHost = {
       game: this.game, renderer: this.renderer, close: (t) => this.closeEditor(t), say: (t) => this.hud.say(t),
-      nudge: () => { this.audio.play('uiError'); this.hud.nudge(); }, sound: (n) => this.audio.play(n), remote: this.net !== null,
+      nudge: () => { this.audio.play('uiError'); this.hud.nudge(); }, sound: (n) => this.audio.play(n), foes: () => this.foes(), remote: this.net !== null,
     };
     const sketch = u.thrall.edit.what === 'sketch' ? this.game.openSketch(u.id) : null, letter = u.thrall.edit.what === 'order' ? this.game.openLetter(u.id) : null;
     this.editor = sketch ? new SketchMode(host, u, this.view, sketch) : letter ? new LetterMode(host, u, this.view, letter) : null;
