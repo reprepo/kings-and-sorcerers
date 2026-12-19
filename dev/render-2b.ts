@@ -5,7 +5,7 @@ import { navyScene } from './render-navy';
 import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZE;
-export const NEW_SCENES = ['units', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
+export const NEW_SCENES = ['units', 'burrow', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
 export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
@@ -62,6 +62,19 @@ export function newScene(scene: string, k: Kit): Extra {
       k.mark(kind, x, 82, (i % 4) * 0.3);
     });
     own('mole', 60, 70.5, { burrowed: true, state: 'moving' }); own('mole', 60, 85, { burrowed: true, live: false });
+    return { after: null, hits: null };
+  }
+  if (scene === 'burrow') { // M.O.L.E ja kohouma metsän, vuorten ja rakennuksen alla, mutta sillan kannella (&faction=noble)
+    grass(60, 64, 92, 88);
+    const paint = (t: number, x0: number, y0: number, x1: number, y1: number): void => { for (let y = y0; y < y1; y++) truth.fill(t, y * N + x0, y * N + x1); };
+    paint(T.FOREST, 66, 68, 74, 73); paint(T.MOUNTAIN, 77, 66, 84, 69); paint(T.WATER, 72, 76, 75, 88); paint(T.BRIDGE, 72, 80, 75, 82);
+    known(60, 64, 92, 88);
+    place(boss, 70, 76); own('swordsman', 78, 78); own('swordsman', 66, 78); build('barracks', 78, 83);
+    const dig = (x0: number, x1: number, y: number): void => { for (let x = x0, i = 0; x <= x1; x += 0.5, i++) view.trails.push({ x, y: y + Math.sin(x) * 0.15, tick: view.tick - Math.round((x1 - x) * 12), team: 0 }); };
+    dig(63, 70, 70.5); own('mole', 70, 70.5, { burrowed: true, state: 'moving', hp: 60 });
+    dig(76, 82, 69.2); own('mole', 82, 69.2, { burrowed: true, state: 'moving' });
+    dig(67, 73.5, 81); own('mole', 73.5, 81, { burrowed: true, state: 'moving' });
+    dig(76, 79, 84); own('mole', 79.2, 84, { burrowed: true, state: 'moving', hp: 60 });
     return { after: null, hits: null };
   }
   if (scene === 'walls') { // oma valossa, vihollinen valossa, vihollinen kartalla, oma musteella

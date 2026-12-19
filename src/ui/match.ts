@@ -51,6 +51,7 @@ import { costText, judgeCast, judgeRepair, type PickMode, type RepairMachineTarg
 import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
+import { ordersUnfinished } from './tutorial-wait';
 import { ownMarkColor, TeamMarks } from './team-marks';
 import { TutorialPanel } from './tutorial-ui';
 import { affordable, buildShapeTiles, fromNearest, gateInWall, isWallPart, planBuild, SPACING_MAX, type BuildShape, type LinePlan } from './walls';
@@ -189,6 +190,7 @@ export class Match {
   private tutorialSpotKey = '';
   private tutorialIntroStart = 0;
   private tutorialIntroUntil = 0;
+  private tutorialSpotWaits = false; // uuden tehtävän paikka näytetään vasta, kun joukkojen käskyt ovat valmiit
   private tutorialPanTarget: Vec | null = null;
 
   constructor(seed: string, faction: Faction, private speed: number, private renderer: Renderer, private host: HTMLElement, private act: MatchActions,
@@ -340,7 +342,7 @@ export class Match {
       this.tutorialPanel.update(this.tutorialState, slowActive);
     }
     const spot = this.tutorialState?.spotlight ?? null;
-    this.overlay.spotlight = spot && !this.ended ? { at: spot.at, radius: spot.radius, intensity: spotIntensity } : null;
+    this.overlay.spotlight = spot && !this.tutorialSpotWaits && !this.ended ? { at: spot.at, radius: spot.radius, intensity: spotIntensity } : null;
     const t = performance.now();
     this.overlay.flashes = this.overlay.flashes.filter((f) => t - f.born < FLASH_MS);
     this.overlay.hover = this.input.hover ? this.renderer.screenToTile(this.input.x, this.input.y) : null;
@@ -373,6 +375,7 @@ export class Match {
     const spot = this.tutorialState?.spotlight;
     if (!spot) return;
     const now = performance.now();
+    this.tutorialSpotWaits = false;
     this.tutorialIntroStart = now;
     this.tutorialIntroUntil = now + durationMs;
     this.tutorialPanTarget = { x: spot.at.x, y: spot.at.y };
@@ -402,8 +405,11 @@ export class Match {
       const key = this.tutorialState.spotlight?.key ?? '';
       if (key && key !== this.tutorialSpotKey) {
         this.tutorialSpotKey = key;
-        this.triggerTutorialSpotlight(4600);
+        this.tutorialSpotWaits = true;
+        this.tutorialIntroUntil = 0; // edellisen tehtävän valo ei siirry uuteen paikkaan
+        this.tutorialPanTarget = null;
       }
+      if (this.tutorialSpotWaits && !ordersUnfinished(this.view)) this.triggerTutorialSpotlight(4600);
     }
     const tutPerms = this.tutorialPerms();
     const spectating = this.view.spectating && !this.ended;
