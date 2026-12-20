@@ -7,6 +7,7 @@ import { POWDER_CART } from '../src/sim/data';
 import { castNow } from '../src/sim/magic';
 import type { BuildingKind, UnitKind, Vec } from '../src/sim/types';
 import { STATS, armorFactor } from '../src/sim/units';
+import { buildSpectatorView } from '../src/sim/view';
 import { blast, noticeable } from '../src/sim/weapons';
 import type { Unit } from '../src/sim/world';
 import { DUEL, arena, gap, type Arena } from './arena';
@@ -32,7 +33,7 @@ const trapped = (a: Arena, x: number, y: number, owner: 0 | 1 = 0): Unit => {
   const u = cart(a, x, y, owner);
   u.trap = true; u.trapSeq = a.w.nextSeq++;
   a.run(2);
-  expect(u.hay).toBeGreaterThan(0);
+  expect(u.fakeTree).toBeGreaterThan(0);
   return u;
 };
 const lost = (u: Unit): number => 1e6 - u.hp;
@@ -159,7 +160,7 @@ describe('ansa', () => {
     expect(c.dead).toBe(false);
   });
 
-  it('vihollisen joukot ja tornit eivät valitse heinäkuormaa kohteeksi', () => {
+  it('vihollisen joukot ja tornit eivät valitse valepuuta kohteeksi', () => {
     const a = field();
     const c = trapped(a, 40.5, 40.5);
     const archer = a.put(1, 'archer', 44.5, 40.5), cat = a.put(1, 'catapult', 40.5, 46.5);
@@ -170,51 +171,51 @@ describe('ansa', () => {
     expect(noticeable(a.w, c)).toBe(false);
   });
 
-  it('pelaaja voi käskeä ampumaan heinäkuormaa, ja se hajoaa räjähtämättä', () => {
+  it('pelaaja voi käskeä ampumaan valepuuta, ja se hajoaa räjähtämättä', () => {
     const a = field(); radio(a);
     const c = trapped(a, 40.5, 40.5), by = dummy(a, 'worker', 40.5, 41, 0), archer = a.put(1, 'archer', 47.5, 40.5);
     a.run(2);
-    const [hay] = a.view(1).hay!;
-    a.command({ unitIds: [archer.id], kind: 'attack', points: [{ x: hay!.x, y: hay!.y }], targetId: hay!.id }, 1);
+    const [fakeTree] = a.view(1).fakeTrees!;
+    a.command({ unitIds: [archer.id], kind: 'attack', points: [{ x: fakeTree!.x, y: fakeTree!.y }], targetId: fakeTree!.id }, 1);
     a.until(() => c.dead, 1200);
     expect(lost(by)).toBe(0);
     expect(archer.dead).toBe(false);
   });
 
-  it('kaukainen joukko saa heinäkuorman tunnuksen viestinviejän mukana, eikä kadonnut kuorma kerro mitään', () => {
+  it('kaukainen joukko saa valepuun tunnuksen viestinviejän mukana, eikä kadonnut puu kerro mitään', () => {
     const a = field(); radio(a);
     const c = trapped(a, 40.5, 40.5), archer = a.put(1, 'archer', 47.5, 40.5);
     a.run(2);
-    const id = a.view(1).hay![0]!.id;
+    const id = a.view(1).fakeTrees![0]!.id;
     a.command({ unitIds: [c.id], kind: 'move', points: [{ x: 20.5, y: 40.5 }] });
     a.run(40);
     a.command({ unitIds: [archer.id], kind: 'attack', points: [{ x: 40.5, y: 40.5 }], targetId: id }, 1);
     expect(archer.active?.targetId).toBe(0);
-    expect(archer.active?.hay).toBe(true);
+    expect(archer.active?.fakeTree).toBe(true);
   });
 
-  it('vihollisen näkymä ja verkkoviesti eivät kerro, että heinäkuorma on kärry', () => {
+  it('vihollisen näkymä ja verkkoviesti eivät kerro, että valepuu on kärry', () => {
     const a = field(); radio(a);
     const c = trapped(a, 40.5, 40.5);
     dummy(a, 'swordsman', 43.5, 40.5);
     const scout = a.put(1, 'scout', 44.5, 40.5);
     a.run(12);
     const v = a.view(1);
-    expect(v.hay).toEqual([{ id: c.hay, x: c.x, y: c.y }]);
-    expect(Object.keys(v.hay![0]!).sort()).toEqual(['id', 'x', 'y']);
+    expect(v.fakeTrees).toEqual([{ id: c.fakeTree, x: c.x, y: c.y }]);
+    expect(Object.keys(v.fakeTrees![0]!).sort()).toEqual(['id', 'x', 'y']);
     expect(v.enemies.some((e) => e.id === c.id || e.kind === 'powderCart')).toBe(false);
     expect(scout.sketch!.marks.has(c.id)).toBe(false);
-    const { hay: _hay, ...rest } = v;
+    const { fakeTrees: _trees, ...rest } = v;
     const text = JSON.stringify(rest, (_k, o) => (o instanceof Map ? [...o] : o));
     expect(text).not.toContain('powderCart');
     const got = new ViewDecoder().decode(new ViewEncoder().encode(v));
-    expect(got.hay).toEqual(v.hay);
+    expect(got.fakeTrees).toEqual(v.fakeTrees);
     expect(got.enemies.some((e) => e.kind === 'powderCart')).toBe(false);
     // Omistaja näkee oman ansansa.
-    expect(a.own(c)).toMatchObject({ kind: 'powderCart', trap: true, hay: true });
-    expect(a.view(0).hay).toBeUndefined();
-    // Kuorman tunnus ei kerro omistajaa: se ei ole yksikön numero.
-    expect(c.hay).toBeGreaterThan(1e9 - 1);
+    expect(a.own(c)).toMatchObject({ kind: 'powderCart', trap: true, fakeTree: true });
+    expect(a.view(0).fakeTrees).toBeUndefined();
+    // Puun tunnus ei kerro omistajaa: se ei ole yksikön numero.
+    expect(c.fakeTree).toBeGreaterThan(1e9 - 1);
   });
 
   it('uusi liikekäsky poistaa naamion, mutta saman käskyn mukana annettu ansa tulee voimaan perillä', () => {
@@ -222,15 +223,44 @@ describe('ansa', () => {
     const c = trapped(a, 30.5, 40.5);
     a.command({ unitIds: [c.id], kind: 'move', points: [{ x: 34.5, y: 40.5 }] });
     a.run(2);
-    expect([c.trap, c.hay]).toEqual([false, 0]);
+    expect([c.trap, c.fakeTree]).toEqual([false, 0]);
     a.until(() => !c.active, 400);
     a.run(5);
-    expect(c.hay).toBe(0);
+    expect(c.fakeTree).toBe(0);
     a.command({ unitIds: [c.id], kind: 'move', points: [{ x: 38.5, y: 40.5 }], trap: true });
     a.run(2);
-    expect([c.trap, c.hay]).toEqual([true, 0]);
-    a.until(() => c.hay !== 0, 400);
+    expect([c.trap, c.fakeTree]).toEqual([true, 0]);
+    a.until(() => c.fakeTree !== 0, 400);
     expect(gap(c, { x: 38.5, y: 40.5 })).toBeLessThan(1);
+  });
+
+  it('ansan kytkeminen pysäyttää seuraavan ja partioivan kärryn, ja naamio tulee heti', () => {
+    for (const how of ['follow', 'patrol'] as const) {
+      const a = field(); radio(a);
+      const c = cart(a, 40.5, 40.5), lead = dummy(a, 'swordsman', 43.5, 40.5, 0);
+      dummy(a, 'archer', 46.5, 40.5);
+      a.command(how === 'follow' ? { unitIds: [c.id], kind: 'follow', points: [{ x: 43.5, y: 40.5 }], targetId: lead.id } : { unitIds: [c.id], kind: 'move', patrol: true, points: [{ x: 42.5, y: 40.5 }] });
+      a.run(10);
+      expect(a.view(1).enemies.some((e) => e.kind === 'powderCart')).toBe(true);
+      a.command({ unitIds: [c.id], kind: 'none', trap: true });
+      a.run(3);
+      expect([c.trap, c.fakeTree !== 0, c.followId, c.queue.length]).toEqual([true, true, 0, 0]);
+      expect(a.view(1).enemies.some((e) => e.kind === 'powderCart')).toBe(false);
+      expect(a.view(1).fakeTrees).toHaveLength(1);
+      const at = { x: c.x, y: c.y };
+      a.run(100);
+      expect(gap(c, at)).toBeLessThan(0.01);
+    }
+  });
+
+  it('katsojan koko kartta kertoo naamiosta, vihollisen oma näkymä ei', () => {
+    const a = field();
+    const c = trapped(a, 40.5, 40.5);
+    dummy(a, 'swordsman', 43.5, 40.5);
+    a.run(2);
+    const seen = buildSpectatorView(a.w, 1, 'omniscient', undefined, 1);
+    expect(seen.enemies.find((e) => e.id === c.id)).toMatchObject({ kind: 'powderCart', fakeTree: true });
+    expect(a.view(1).enemies.some((e) => e.fakeTree)).toBe(false);
   });
 
   it('kaukainen kärry saa ansa-asetuksen vasta viestinviejältä', () => {
@@ -247,22 +277,22 @@ describe('ansa', () => {
     a.until(() => c.trap, 1500);
     expect(a.own(c)!.trap).toBeUndefined(); // kuittaus on vielä matkalla
     a.until(() => a.own(c)!.trap === true, 1500);
-    expect(a.own(c)).toMatchObject({ awaiting: false, hay: true });
+    expect(a.own(c)).toMatchObject({ awaiting: false, fakeTree: true });
   });
 
-  it('omistaja ei huomaa ansansa kaappausta heinäkuormasta, eikä kaappaajan kytkemää ansaa', () => {
+  it('omistaja ei huomaa ansansa kaappausta valepuusta, eikä kaappaajan kytkemää ansaa', () => {
     const a = field(); radio(a);
     const c = trapped(a, 45.5, 45.5), other = cart(a, 55.5, 45.5), wizard = a.put(1, 'sorcerer', 50.5, 48.5);
     wizard.stance = 'dontAttack';
     a.run(5);
     for (const u of [c, other]) castNow(a.w, wizard, u, 'mindControl');
     a.run(2);
-    expect([c.thrall !== null, c.hay, other.thrall !== null]).toEqual([true, 0, true]);
-    expect(a.own(c)).toMatchObject({ trap: true, hay: true });
+    expect([c.thrall !== null, c.fakeTree, other.thrall !== null]).toEqual([true, 0, true]);
+    expect(a.own(c)).toMatchObject({ trap: true, fakeTree: true });
     a.command({ unitIds: [other.id], kind: 'none', trap: true }, 1);
     a.run(5);
-    expect(other.hay).not.toBe(0);
-    expect([a.own(other)!.trap, a.own(other)!.hay]).toEqual([undefined, undefined]);
+    expect(other.fakeTree).not.toBe(0);
+    expect([a.own(other)!.trap, a.own(other)!.fakeTree]).toEqual([undefined, undefined]);
   });
 
   it('asetukset kulkevat protokollassa, väärä arvo hylätään ja väärennetty käsky on niitä uudempi', () => {

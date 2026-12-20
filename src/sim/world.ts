@@ -139,7 +139,7 @@ export interface ActiveOrder {
   from: Vec;           // missä kuningas oli, kun käsky lähti
   onsite: boolean;     // hyökkäysalueelle on päästy
   arrivedAt: number;   // milloin omalle paikalle päästiin, 0 = ei vielä
-  hay?: true;          // kohteeksi käskettiin heinäkuorma, joka on naamioitunut ruutikärry
+  fakeTree?: true; // kohteeksi käskettiin valepuu, joka on naamioitunut ruutikärry
   targetId: number;
   own?: boolean;       // kohde on omalla puolella ja tuhotaan (raze.ts)
   ground?: boolean;    // ampuu suoraan maapisteeseen center
@@ -158,7 +158,7 @@ export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: Rou
 export interface Report {
   unitId: number; kind: UnitKind; x: number; y: number; hp: number;
   before: UnitState; state: UnitState; stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean; autocast: AutoCast; burrowed: boolean; shieldWall: boolean; landed: boolean;
-  trap: boolean; trapAll: boolean; hay: boolean;
+  trap: boolean; trapAll: boolean; fakeTree: boolean;
   aboard: number; cargo: number[];
   job: Job | null; carrying: Gather['kind'] | null;
   followId: number;
@@ -300,9 +300,9 @@ export interface Unit {
   roost: number;       // viestikyyhkyn kotirakennus (pigeons.ts), 0 = ei kotia. Kotona ollessa myös aboard on tämä
 
   // Ruutikärry (powder.ts)
-  trap: boolean;       // ansa: paikallaan seisova kärry naamioituu heinäkuormaksi
+  trap: boolean;       // ansa: paikallaan seisova kärry naamioituu puuksi
   trapAll: boolean;    // myös viestinviejät ja tiedustelijat laukaisevat ansan
-  hay: number;         // heinäkuorman tunnus, jonka vihollinen näkee, 0 = ei naamiossa
+  fakeTree: number; // valepuun tunnus, jonka vihollinen näkee, 0 = ei naamiossa
   mined: Uint8Array | null; // laivan kiertämät miinaruudut viimeisimmästä käskystä
   minesGone: Set<number>;   // piirtäjä: kadonneiksi nähdyt miinat, jotka poistuvat pelaajan kartalta piirroksen mukana
 
@@ -542,7 +542,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     vx: 0, vy: 0, mx: 0, my: 0, checkX: at.x, checkY: at.y, stuck: 0, stunUntil: 0, ghostUntil: 0,
     target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, foughtAt: -1e9, rejected: new Map(), repairAt: 0,
     siege: 0, shoreTarget: 0, repairOwed: new Map(), shieldWall: false, parryAt: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
-    burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, hay: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
+    burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, fakeTree: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
     mana: CASTERS[kind]?.start ?? 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false, letGo: null,
     safe: false, sparedBy: null, sketch: null, raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [],
     oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceStuck: 0, iceDodge: 0, icePlow: -1,

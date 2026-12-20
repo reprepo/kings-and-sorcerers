@@ -414,6 +414,7 @@ export class Renderer {
     this.ground.setTorches(torches);
 
     const inkMoved = this.progress.frame(now).length > 0;
+    this.liveFeatures.disguise(truth ? [] : view.fakeTrees ?? []);
     const lightMoved = this.light.update(view.lights, a, !!truth || this.fullLight || !!view.omniscient);
     this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved);
     this.liveFeatures.frame(this.light, lightMoved, null, false, now);

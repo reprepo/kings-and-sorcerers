@@ -760,6 +760,6 @@ export function updateRowing(w: World): void {
   }
 }
 
-/** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. Heinäkuormaa ei tönitä. Kyydissä olevat eivät ole maassa lainkaan. */
+/** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. Valepuuta ei tönitä. Kyydissä olevat eivät ole maassa lainkaan. */
 const solid = (w: World, u: Unit): boolean =>
-  u.aboard === 0 && u.kind !== 'messenger' && u.kind !== 'pigeon' && !u.burrowed && u.hay === 0 && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;
+  u.aboard === 0 && u.kind !== 'messenger' && u.kind !== 'pigeon' && !u.burrowed && u.fakeTree === 0 && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;

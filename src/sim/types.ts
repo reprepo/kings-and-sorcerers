@@ -193,7 +193,7 @@ export interface CommandSpec {
   shieldWall?: boolean; // jos annettu, kilpimies nostaa kilpimuurin (true) tai laskee sen (false)
   land?: boolean;       // jos annettu, griippiratsastaja laskeutuu maahan (true) tai nousee ilmaan (false)
   pigeon?: boolean;     // true = kaukaisille käsky lähtee viestikyyhkyllä, jos sellainen on vapaana, muuten viestinviejällä. Yöllä viestinviejä on ensisijainen (ei koske tilannekyselyä)
-  trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään heinäkuormaksi ja räjähtää, kun vihollinen tulee viereen
+  trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään puuksi ja räjähtää, kun vihollinen tulee viereen
   trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
   building?: BuildingKind; // build
   buildingId?: number;     // assist, repair ja promote
@@ -242,7 +242,7 @@ export interface OwnView {
   burrowed: boolean;      // M.O.L.E maan alla
   trap?: true;            // ruutikärry on kytketty ansaksi
   trapAll?: true;         // ansan laukaisevat myös viestinviejät ja tiedustelijat
-  hay?: true;             // ruutikärry näyttää viholliselle nyt heinäkuormalta
+  fakeTree?: true;        // ruutikärry näyttää viholliselle nyt puulta
   dawnFor?: number[];     // viestikyyhky odottaa kotona aamua: joukot, joille se vie käskyn
   mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
   hidden: 'cloak' | null; // oma joukko on näkymätön
@@ -285,9 +285,10 @@ export interface EnemyView {
   shieldWall?: true;      // kilpimies on kilpimuurissa
   stunned?: true;         // tainnutettu juuri nyt
   landed?: true;          // griippiratsastaja on maassa: lähitaistelijat osuvat siihen
+  fakeTree?: true;        // vain koko kartan näkymissä (devmode ja katsoja): puuksi naamioitunut ruutikärry. Pelaajalle siitä kertoo vain FakeTreeView
 }
-/** Heinäkuorma maisemassa. id kelpaa hyökkäyskäskyn kohteeksi, mutta se ei kerro, onko kuorma kärry eikä kenen se on. */
-export interface HayView { id: number; x: number; y: number }
+/** Valepuu maisemassa. id kelpaa hyökkäyskäskyn kohteeksi, mutta se ei kerro, että puu on kärry, eikä kenen se on. */
+export interface FakeTreeView { id: number; x: number; y: number }
 /** Vihollisen rakennus, joka näkyy juuri nyt. */
 export interface EnemyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number;
@@ -305,7 +306,7 @@ export interface AllyView {
   shieldWall?: true;      // kilpimies on kilpimuurissa
   stunned?: true;         // tainnutettu juuri nyt
   landed?: true;          // liittolaisen griippiratsastaja on maassa
-  hay?: true;             // liittolaisen ruutikärry on heinäkuormana
+  fakeTree?: true;        // liittolaisen ruutikärry on puuna
   color?: number;         // omistajan tunnusväri
   king?: true;            // liittolaisen kuningas on tämän kuljetuksen kyydissä (näytetään viirinä)
 }
@@ -457,7 +458,7 @@ export interface GameView {
   spectating: boolean;      // true, kun pelaaja on lähtenyt tai pudonnut ja vain katsoo
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
-  hay?: HayView[];          // valossa näkyvät heinäkuormat
+  fakeTrees?: FakeTreeView[]; // valossa näkyvät valepuut
   seaMines?: SeaMineView[]; // omat ja liittolaisten merimiinat. Vihollisen miinat ovat kartalla (chart.seaMines)
   trails: TrailView[];
   pending: PendingView[];

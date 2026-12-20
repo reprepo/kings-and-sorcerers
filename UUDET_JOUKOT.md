@@ -67,8 +67,8 @@ Lisävaatimukset: viestikyyhkyn voi tehdä vasta **fortressista** alkaen, joten 
 
 * Ajaa kohteen luo, räjähtää ja tuhoutuu itse. Räjähdys satuttaa myös omia. Jos kärry tuhotaan ennen perille pääsyä, se ei räjähdä.
 * **Muurinmurtaja:** kolminkertainen vahinko muureihin, portteihin ja torneihin. Yksi kärry avaa aukon tavalliseen muuriin (500 hp): 220 × 3 panssarin jälkeen on noin 508.
-* **Ansa:** kärryn voi pysäyttää ja naamioida heinäkuormaksi. Se räjähtää, kun vihollinen tulee viereen.
-  * Vihollinen näkee heinäkuorman, mutta se näyttää maiseman osalta eikä joukko ala ampua sitä itse. Pelaaja voi käskeä ampumaan sitä. *(ehdotus)*
+* **Ansa:** kärryn voi pysäyttää ja naamioida puuksi. *(päätetty 20.12.2026, aiemmin heinäkuorma)* Se räjähtää, kun vihollinen tulee viereen.
+  * Vihollinen näkee samanlaisen puun kuin metsässä, eikä joukko ala ampua sitä itse. Omistaja ja liittolainen näkevät kärryn puun läpi, samoin devmoden ja katsojan koko kartta. Pelaaja voi käskeä ampumaan sitä. *(ehdotus)*
   * Viestinviejä ja tiedustelija laukaisevat ansan vain, jos pelaaja niin valitsee. *(ehdotus)*
 * **Ketjuräjähdys:** tulipallo tai toinen räjähdys sytyttää 1,75 ruudun säteellä olevat kärryt. Tämä on ainoa tapaus, jossa tuhottu kärry räjähtää. *(säde on ehdotus)*
 * Säävelhon sumun sisällä kärry ei räjähdä (luku 5).
@@ -306,7 +306,7 @@ Suunnitelma ei ottanut näihin kantaa.
 * **Jääsilta:** keskittyy osoitettuun kohtaan. Joukot eivät kierrä loitsittua mutaa eivätkä halkeilevaa jäätä.
 * **Sumu:** puolittaa sisällä olevien näön, ja sisällä olevan näkee vain 3 ruudun päästä. Salama osuu vain joukkoihin.
 * **Miinalaiva:** raivaa vihollisen miinat itsestään, myös laskiessaan omiaan. Räjähtänyt tai raivattu oma miina poistuu omistajan kartalta vasta, kun hän näkee sen paikan *(päätetty 20.12.2026)*. Siihen asti se lasketaan mukaan 12 miinan rajaan, jottei raja paljasta räjähdystä.
-* **Ruutikärry:** karttaan ei kuulu oikeita heinäkuormia, joten tarkkaavainen vihollinen voi arvata ansan. Siihen osuu vain Hyökkää-käskyllä.
+* **Ruutikärry:** valepuu näkyy vain valossa eikä piirry mustekartalle, joten tarkkaavainen vihollinen voi arvata ansan *(päätetty 20.12.2026)*. Osoitin ei erota sitä oikeasta puusta, ja siihen osuu vain Hyökkää-käskyllä. Ansan kytkeminen pysäyttää seuraavan tai partioivan kärryn, koska naamio tulee vain paikallaan olevalle.
 * **Kilpimies:** kilpi ei suojaa kantajaansa.
 * **Oppilas:** aloitettua ylennystä ei voi perua.
 * **Automaattiparannus:** näkymätön velho ei paranna automaattisesti, jottei se paljastuisi.

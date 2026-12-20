@@ -84,14 +84,14 @@ describe('totuusnäkymä', () => {
     dead.hp = 0; dead.dead = true;
     a.until(() => g.landed, 100);
 
-    const plain = a.view(0), before = JSON.stringify([plain.enemies, plain.hay, [...plain.chart.seaMines.keys()], plain.seaMines, plain.corpses, plain.spellAreas]);
+    const plain = a.view(0), before = JSON.stringify([plain.enemies, plain.fakeTrees, [...plain.chart.seaMines.keys()], plain.seaMines, plain.corpses, plain.spellAreas]);
     expect(before).toBe(JSON.stringify([[], undefined, [77], [{ id: 901, x: 52.5, y: 60.5, own: true }], [], []]));
 
     const dev = createDevHandle(a.s, { dirty: () => {}, over: () => false, setOver: () => {} }), v = dev.truth(a.view(0), 0);
     expect([...v.chart.seaMines.keys()]).toEqual([900]);
     expect(v.seaMines).toHaveLength(1);
     expect(v.enemies.find((e) => e.id === cart.id)).toMatchObject({ kind: 'powderCart', x: cart.x });
-    expect(v.hay ?? []).toEqual([]);
+    expect(v.fakeTrees ?? []).toEqual([]);
     const perched = v.enemies.filter((e) => e.kind === 'pigeon');
     expect(perched.map((e) => e.id)).toEqual(birds.map((p) => p.id));
     expect(perched[0].x).not.toBe(perched[1].x); // eivät ole päällekkäin
@@ -105,7 +105,7 @@ describe('totuusnäkymä', () => {
     expect([r.corpses!.length, r.spellAreas!.length]).toEqual([1, 1]);
 
     const after = a.view(0); // totuuden katsominen ei muuta pelaajan omaa tietoa
-    expect(JSON.stringify([after.enemies, after.hay, [...after.chart.seaMines.keys()], after.seaMines, after.corpses, after.spellAreas])).toBe(before);
+    expect(JSON.stringify([after.enemies, after.fakeTrees, [...after.chart.seaMines.keys()], after.seaMines, after.corpses, after.spellAreas])).toBe(before);
   });
 
   it('kuljetuksen kyydissä olevat eivät tule näkyviin kyyhkyjen mukana', () => {
@@ -120,10 +120,10 @@ describe('hallinta ja asetukset', () => {
     const a = field(), mage = quiet(a, 0, 'sorcerer', 22.5, 18.5), cart = quiet(a, 1, 'powderCart', 26.5, 18.5);
     tell(a, cart, { trap: true, trapAll: true });
     a.run(2);
-    expect(cart.hay).not.toBe(0);
+    expect(cart.fakeTree).not.toBe(0);
     mage.mana = 100;
     castNow(a.w, mage, cart, 'mindControl');
-    expect(cart).toMatchObject({ master: 0, trap: false, hay: 0 });
+    expect(cart).toMatchObject({ master: 0, trap: false, fakeTree: 0 });
     tell(a, cart, { trap: true, trapAll: false });
     a.run(2);
     expect(cart).toMatchObject({ trap: true, trapAll: false });
@@ -131,8 +131,8 @@ describe('hallinta ja asetukset', () => {
     release(a.w, cart);
     expect(cart).toMatchObject({ master: 1, team: 1, trap: true, trapAll: true, stance: 'dontAttack' });
     a.run(2);
-    expect(cart.hay).not.toBe(0);
-    expect(a.view(0).hay).toHaveLength(1); // ja näyttää entiselle isännälle taas pelkältä kuormalta
+    expect(cart.fakeTree).not.toBe(0);
+    expect(a.view(0).fakeTrees).toHaveLength(1); // ja näyttää entiselle isännälle taas pelkältä puulta
     expect(a.view(0).enemies.some((e) => e.id === cart.id)).toBe(false);
   });
 

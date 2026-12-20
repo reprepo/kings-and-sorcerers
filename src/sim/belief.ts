@@ -20,7 +20,7 @@ import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, rectDist, s
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
-  type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type HayView, type HitView, type IceBreakView, type Job, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
+  type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type FakeTreeView, type HitView, type IceBreakView, type Job, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
   type PlayerId, type QueueStep, type ReadLetterView, type Resources, type ShotView, type RouteView, type SnowMark, type SpellAreaView, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { protectedFromOwn } from './raze';
@@ -53,7 +53,7 @@ export interface Ghost {
   id: number; kind: UnitKind;
   x: number; y: number; px: number; py: number;
   hp: number; state: UnitState; stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean; autocast: AutoCast; burrowed: boolean; shieldWall: boolean; landed: boolean;
-  trap: boolean; trapAll: boolean; hay: boolean; // ruutikärryn ansa ja sen asetus, hay = näyttää nyt heinäkuormalta
+  trap: boolean; trapAll: boolean; fakeTree: boolean; // ruutikärryn ansa ja sen asetus, fakeTree = näyttää nyt puulta
   job: Job | null; carrying: 'gold' | 'wood' | null;
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
@@ -112,7 +112,7 @@ export interface Belief {
   allyBuildings: AllyBuildingView[];
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
-  hay: HayView[];         // valossa olevat heinäkuormat: vihollisen naamioituneet ruutikärryt
+  fakeTrees: FakeTreeView[]; // valossa olevat valepuut: vihollisen naamioituneet ruutikärryt
   trails: Trail[];        // pelaajan näkemät kohoumat
   corpses: CorpseView[];  // pelaajan valossa näkemät kaatuneet
   snowMarks: SnowMark[];  // pelaajan valossa näkemät lumijäljet ja taistelumerkit
@@ -139,7 +139,7 @@ export function createBelief(me: PlayerId, chart: Chart, mapKind: MapKind = 'cla
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), minesGone: new Set(), ownMines: new Map(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
-    enemies: [], enemyBuildings: [], hay: [], trails: [], corpses: [], snowMarks: [], spellAreas: [], iceBreaks: [], areas: [], letters: [], readLetters: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
+    enemies: [], enemyBuildings: [], fakeTrees: [], trails: [], corpses: [], snowMarks: [], spellAreas: [], iceBreaks: [], areas: [], letters: [], readLetters: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9, betrayedAt: new Map(),
   };
 }
@@ -164,15 +164,15 @@ export function addGhost(b: Belief, u: Unit, live: boolean, tick: number): Ghost
 export const knownAs = (b: Belief, u: Unit): Unit => (mine(b, u) ? asOwned(u) : u);
 export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { const u = w.byId.get(id); return u && knownAs(b, u); };
 
-/** Näyttääkö kärry heinäkuormalta tämän pelaajan tiedon mukaan. Omistajalle hallittu ansa näyttää yhä ansalta: kaappaajan ansa tai sen purku ei saa näkyä. */
-const hayKnown = (u: Unit, o: Unit): boolean => (o === u ? u.hay !== 0 : hides(o));
+/** Näyttääkö kärry puulta tämän pelaajan tiedon mukaan. Omistajalle hallittu ansa näyttää yhä ansalta: kaappaajan ansa tai sen purku ei saa näkyä. */
+const fakeTreeKnown = (u: Unit, o: Unit): boolean => (o === u ? u.fakeTree !== 0 : hides(o));
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'raised' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'trap' | 'trapAll' | 'hay' | 'landed' | 'shieldWall' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'hold' | 'returnHome' | 'repeat' | 'autocast' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'oars' | 'rowing'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'raised' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'trap' | 'trapAll' | 'fakeTree' | 'landed' | 'shieldWall' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'hold' | 'returnHome' | 'repeat' | 'autocast' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'oars' | 'rowing'> {
   const o = knownAs(b, u);
   const held = holds(b, u);
   return {
     x: u.x, y: u.y, px: u.px, py: u.py, hp: u.hp, state: stateSeen(u), burrowed: u.burrowed, shieldWall: o.shieldWall, landed: u.landed, carrying: u.carrying, followId: o.followId, mana: u.mana, looks: u.looks,
-    stance: o.stance, hold: o.hold, returnHome: o.returnHome, repeat: o.repeat, autocast: o.autocast, trap: o.trap, trapAll: o.trapAll, hay: hayKnown(u, o), job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
+    stance: o.stance, hold: o.hold, returnHome: o.returnHome, repeat: o.repeat, autocast: o.autocast, trap: o.trap, trapAll: o.trapAll, fakeTree: fakeTreeKnown(u, o), job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
     busy: (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0),
     aboard: u.aboard, cargo: u.cargo.slice(), oars: u.oars, rowing: u.rowing,
     ...(u.raised ? { raised: { until: u.raised.until, by: u.raised.by, hp: u.raised.hp } } : {}),
@@ -984,7 +984,7 @@ export function freezeBelief(w: World, fallen: Player): void {
   b.buildings = [];
   b.enemies = [];
   b.enemyBuildings = [];
-  b.hay = [];
+  b.fakeTrees = [];
   b.allyUnits = [];
   b.allyBuildings = [];
   b.letters = [];
@@ -1110,7 +1110,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.followId = o.followId; g.mana = u.mana; g.looks = u.looks;
     g.kind = u.kind; // oppilaasta on voinut tulla velho
     g.stance = o.stance; g.hold = o.hold; g.returnHome = o.returnHome; g.repeat = o.repeat; g.autocast = o.autocast; g.shieldWall = o.shieldWall;
-    g.trap = o.trap; g.trapAll = o.trapAll; g.hay = hayKnown(u, o);
+    g.trap = o.trap; g.trapAll = o.trapAll; g.fakeTree = fakeTreeKnown(u, o);
     g.job = jobOf(o); g.cloakUntil = o.cloakUntil;
     g.thrall = held;
     g.busy = (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0);
@@ -1244,9 +1244,10 @@ function seeEnemies(w: World, b: Belief): void {
   for (const l of b.lights) { left = Math.min(left, l.x - l.r); right = Math.max(right, l.x + l.r); top = Math.min(top, l.y - l.r); bottom = Math.max(bottom, l.y + l.r); }
   const outside = (x: number, y: number, size: number): boolean => x > right || x + size < left || y > bottom || y + size < top;
   b.enemies = [];
-  b.hay = [];
+  b.fakeTrees = [];
   for (const u of w.units) {
-    if (u.hay !== 0 && u.team !== team && w.players[u.owner].team !== team && !outside(u.x, u.y, 0) && lit(u)) b.hay.push({ id: u.hay, x: u.x, y: u.y });
+    // Valepuu näkyy valon reunalla yhtä kaukaa kuin oikea puu (reveal).
+    if (u.fakeTree !== 0 && u.team !== team && w.players[u.owner].team !== team && !outside(u.x - EDGE, u.y - EDGE, 2 * EDGE) && isLit(b, u, EDGE)) b.fakeTrees.push({ id: u.fakeTree, x: u.x, y: u.y });
     if (u.team === team || u.burrowed || outside(u.x, u.y, 0) || !noticeable(w, u) || !shown(u)) continue; // maan alla olevasta näkyy vain kohouma
     if (u.thrall && w.players[u.owner].team === team) continue; // hallittu oma on omannäköinen
     const { kind, hp, maxHp } = guiseOf(w, u);
@@ -1325,7 +1326,7 @@ function seeAllies(w: World, b: Belief): void {
     b.allyUnits.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction, ...(w.colored ? { color: w.players[u.owner].color } : {}),
-      ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u), ...(u.hay ? { hay: true as const } : {}),
+      ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u), ...(u.fakeTree ? { fakeTree: true as const } : {}),
       ...(u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),
     });
   }
@@ -1633,7 +1634,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     if (!g) {
       g = {
         id: r.unitId, kind: r.kind, x: r.x, y: r.y, px: r.x, py: r.y,
-        hp: r.hp, state: r.state, stance: r.stance, hold: r.hold, returnHome: r.returnHome, repeat: r.repeat, autocast: r.autocast, burrowed: r.burrowed, shieldWall: r.shieldWall, landed: r.landed, trap: r.trap, trapAll: r.trapAll, hay: r.hay, aboard: r.aboard, cargo: r.cargo,
+        hp: r.hp, state: r.state, stance: r.stance, hold: r.hold, returnHome: r.returnHome, repeat: r.repeat, autocast: r.autocast, burrowed: r.burrowed, shieldWall: r.shieldWall, landed: r.landed, trap: r.trap, trapAll: r.trapAll, fakeTree: r.fakeTree, aboard: r.aboard, cargo: r.cargo,
         oars: rowsOn(b.mapKind, r.kind), rowing: false,
         job: r.job, carrying: r.carrying, followId: r.followId,
         mana: r.mana, cloakUntil: r.cloakUntil, looks: r.looks,
@@ -1644,7 +1645,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     } else {
       if (g.live || r.tick < g.seenAt) continue;
       g.x = g.px = r.x; g.y = g.py = r.y;
-      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.hold = r.hold; g.returnHome = r.returnHome; g.repeat = r.repeat; g.autocast = r.autocast; g.kind = r.kind; g.burrowed = r.burrowed; g.shieldWall = r.shieldWall; g.landed = r.landed; g.trap = r.trap; g.trapAll = r.trapAll; g.hay = r.hay; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying; g.rowing = false;
+      g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.hold = r.hold; g.returnHome = r.returnHome; g.repeat = r.repeat; g.autocast = r.autocast; g.kind = r.kind; g.burrowed = r.burrowed; g.shieldWall = r.shieldWall; g.landed = r.landed; g.trap = r.trap; g.trapAll = r.trapAll; g.fakeTree = r.fakeTree; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying; g.rowing = false;
       g.followId = r.followId;
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
@@ -1698,7 +1699,7 @@ function hearPigeon(w: World, b: Belief, pigeon: Unit, c: Courier): void {
     const r = claimOf(w, b, pigeon, c, g);
     if (!r) continue;
     g.stance = r.stance; g.hold = r.hold; g.returnHome = r.returnHome; g.repeat = r.repeat;
-    g.autocast = r.autocast; g.shieldWall = r.shieldWall; g.trap = r.trap; g.trapAll = r.trapAll; g.hay = r.hay;
+    g.autocast = r.autocast; g.shieldWall = r.shieldWall; g.trap = r.trap; g.trapAll = r.trapAll; g.fakeTree = r.fakeTree;
     if (c.order.kind === 'stop' || c.order.steps.length > 0) {
       g.job = r.job; g.followId = r.followId; g.trip = r.trip; g.queue = r.queue;
       g.route = [...r.ahead, ...g.route.filter((leg) => leg.seq > seq)];

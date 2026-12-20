@@ -112,7 +112,7 @@ export function fightStep(w: World, u: Unit): boolean {
   const leader = u.followId !== 0 ? followLeader(w, u) : undefined;
   let target = u.target !== 0 ? w.byId.get(u.target) : undefined;
   if (target) {
-    const bad = !hostile(u.team, target) || spared(u.team, target) || !(noticeable(w, target) || namedHay(u, target)) || !aimsAt(u, weapon, target) || dist(u, target) < weapon.minRange;
+    const bad = !hostile(u.team, target) || spared(u.team, target) || !(noticeable(w, target) || namedTree(u, target)) || !aimsAt(u, weapon, target) || dist(u, target) < weapon.minRange;
     if (bad) {
       target = undefined;
     } else if (!(canSee(w, u, target) || (leader !== undefined && dist(u, leader) <= leashOf(u) && canSee(w, leader, target)))) {
@@ -176,8 +176,8 @@ export function fightStep(w: World, u: Unit): boolean {
 /** Voiko yksikkö tähdätä kohteeseen. Tulilaiva tähtää vain laivoihin, ei soutuveneisiin. Lentävä griippi yltää myös soutajaan ja viestikyyhkyyn. */
 const aimsAt = (u: Unit, weapon: Weapon, t: Unit): boolean => (canAim(weapon, t) && (u.kind !== 'fireShip' || isShip(t.kind))) || (u.kind === 'griffinRider' && snatches(u, t));
 
-/** Heinäkuorma, jota pelaaja nimenomaan käski ampua. Kukaan ei valitse sitä kohteeksi itse. */
-const namedHay = (u: Unit, t: Unit): boolean => t.hay !== 0 && u.active?.hay === true && u.active.targetId === t.id;
+/** Valepuu, jota pelaaja nimenomaan käski ampua. Kukaan ei valitse sitä kohteeksi itse. */
+const namedTree = (u: Unit, t: Unit): boolean => t.fakeTree !== 0 && u.active?.fakeTree === true && u.active.targetId === t.id;
 
 function disengage(u: Unit): void {
   u.target = 0; u.engageFrom = null;
@@ -339,7 +339,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined, mode = engag
     const d2 = dx * dx + dy * dy;
     if (d2 > maxReach2) continue;
     const d = Math.sqrt(d2);
-    if (d < weapon.minRange || !(noticeable(w, t) || namedHay(u, t)) || !aimsAt(u, weapon, t)) continue;
+    if (d < weapon.minRange || !(noticeable(w, t) || namedTree(u, t)) || !aimsAt(u, weapon, t)) continue;
     if (u.raised && leader && dist(leader, t) > RAISED.leash + range) continue; // liian kaukana manaajasta
     const sight = throughFog(w, fullSight, t);
     const provoked = t.id === u.attacker && w.tick - u.attackedAt <= RETALIATE_TICKS && d <= ASSIST_REACH;
