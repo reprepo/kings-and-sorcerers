@@ -1,4 +1,4 @@
-// Oppiaineiden torni: mitä kehityksiä tekoäly haluaa ja missä järjestyksessä. Kehitys tehdään vasta, kun jokin sen avaamista
+// Viisaiden torni: mitä kehityksiä tekoäly haluaa ja missä järjestyksessä. Kehitys tehdään vasta, kun jokin sen avaamista
 // joukoista olisi juuri nyt ostoslistalla, joten helppo taso ei osta kehityksiä, joita se ei käytä.
 import type { ResearchKind, UnitKind } from '../sim/types';
 import { bomberDue } from './air';

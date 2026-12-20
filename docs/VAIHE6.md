@@ -447,9 +447,9 @@ Päärakennuksia keskimäärin enimmillään (ensimmäinen ja toinen pelaaja):
 
 Siemeniin sidotut testit: `ai-air` mitta3 → mitta11, `ai-naval` saarivoitto → saarivoitto7, `ai-expand` mitta3 → mitta0 (tavalliset) ja saari6 → saari5, `ai` valhe1 → valhe21. Väärennetyn alun otteluista (valhe0–23) ratkesi 40 minuutissa 16 (edellisessä mittauksessa 20, aiemmin 14 ja 18). Factionien voitto-osuuksia ei mitattu uudestaan.
 
-### Oppiaineiden torni (20.12.2026)
+### Viisaiden torni (20.12.2026)
 
-Osa joukoista vaatii kehityksen oppiaineiden tornissa (lista: `docs/VAIHE2B.md`). Tekoäly rakentaa yhden tornin aikaisintaan 6 minuutin kohdalla, kun sepän paja on valmis, armeijan ruoka on vähintään 14, kultaa on 250 ja puuta 200 eikä uutta päärakennusta olla tekemässä (`economy.ts`, `research.ts`). Se kehittää vain sitä, mitä taso ja tilanne käyttävät, järjestyksessä pedot, räjähteet, sukellus, raskaat laivat, kielletyt taiat.
+Osa joukoista vaatii kehityksen viisaiden tornissa (lista: `docs/VAIHE2B.md`). Tekoäly rakentaa yhden tornin aikaisintaan 6 minuutin kohdalla, kun sepän paja on valmis, armeijan ruoka on vähintään 14, kultaa on 250 ja puuta 200 eikä uutta päärakennusta olla tekemässä (`economy.ts`, `research.ts`). Se kehittää vain sitä, mitä taso ja tilanne käyttävät, järjestyksessä pedot, räjähteet, sukellus, raskaat laivat, kielletyt taiat.
 
 Brute–Noble–tasan samoilla siemenillä, ja päärakennuksia keskimäärin enimmillään (ensimmäinen ja toinen pelaaja):
 

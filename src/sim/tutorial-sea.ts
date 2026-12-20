@@ -92,7 +92,7 @@ export function createSeaDirector(faction: Faction = 'brute', startStep = 0): { 
     { mapKind: 'archipelago', islands: map.islands },
   );
   const p0 = w.players[0]!, p1 = w.players[1]!;
-  p0.research = researchesOf(faction, 'archipelago'); // tutoriaalissa ei ole oppiaineiden tornia: vaiheet avaavat joukot luvillaan
+  p0.research = researchesOf(faction, 'archipelago'); // tutoriaalissa ei ole viisaiden tornia: vaiheet avaavat joukot luvillaan
   p0.gold = 1200;
   p0.wood = 800;
   const raise = (kind: BuildingKind, x: number, y: number): void => {

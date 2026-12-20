@@ -180,7 +180,7 @@ export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
   airComplex: 'Ilmakeskus',
   rocketTower: 'Ilotulitustorni',
   shipyard: 'Telakka',
-  knowledgeTower: 'Oppiaineiden torni',
+  knowledgeTower: 'Viisaiden torni',
 };
 
 export const buildingName = (k: BuildingKind, lang: Lang = currentLang): string =>
@@ -212,7 +212,7 @@ const NEEDED_FI: Record<BuildingKind, string> = {
   airComplex: 'ilmakeskuksen',
   rocketTower: 'ilotulitustornin',
   shipyard: 'telakan',
-  knowledgeTower: 'oppiaineiden tornin',
+  knowledgeTower: 'viisaiden tornin',
 };
 
 export const requiresBuildingText = (b: BuildingKind, lang: Lang = currentLang): string =>
@@ -238,7 +238,7 @@ const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
   airComplex: ['ilmakeskus', 'ilmakeskusta'],
   rocketTower: ['ilotulitustorni', 'ilotulitustornia'],
   shipyard: ['telakka', 'telakkaa'],
-  knowledgeTower: ['oppiaineiden torni', 'oppiaineiden tornia'],
+  knowledgeTower: ['viisaiden torni', 'viisaiden tornia'],
 };
 
 const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {

@@ -10,7 +10,7 @@ export interface BuildingInfo {
 }
 export interface TrainInfo {
   cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; faction?: Faction;
-  research?: ResearchKind; // oppiaineiden tornin kehitys, joka pitää olla valmiina
+  research?: ResearchKind; // viisaiden tornin kehitys, joka pitää olla valmiina
 }
 
 export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
@@ -100,7 +100,7 @@ export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requir
     { cost: { gold: 350, wood: 200 }, seconds: 70, requires: ['castle'] },
   ],
 };
-/** Oppiaineiden tornin kehitykset. Kukin tehdään kerran ja on pysyvä, vaikka torni tuhoutuisi. Mitä kukin avaa, lukee joukkojen kohdalla (TrainInfo.research). */
+/** Viisaiden tornin kehitykset. Kukin tehdään kerran ja on pysyvä, vaikka torni tuhoutuisi. Mitä kukin avaa, lukee joukkojen kohdalla (TrainInfo.research). */
 export const RESEARCH: Record<ResearchKind, { cost: Cost; seconds: number; faction?: Faction; maps?: readonly MapKind[] }> = {
   explosives: { cost: { gold: 200, wood: 120 }, seconds: 45 },
   beasts: { cost: { gold: 180, wood: 100 }, seconds: 45 },

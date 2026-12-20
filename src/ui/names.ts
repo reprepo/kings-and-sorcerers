@@ -59,7 +59,7 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
 
 const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Voidaan päivittää linnoitukseksi.',
-  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin, ilotulitustornin ja portin, sepän kanssa tallin ja oppiaineiden tornin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
+  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin, ilotulitustornin ja portin, sepän kanssa tallin ja viisaiden tornin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
   castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa työpajan, tykkitornin ja 3. tason kehitykset.',
   barracks: 'Kouluttaa joukkoja.',
   farm: 'Tuo 8 ruokaa.',

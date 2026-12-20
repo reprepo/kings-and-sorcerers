@@ -114,7 +114,7 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
 export type SkeletonKind = 'skeleton' | 'skeletonArcher' | 'skeletonRider';
 export type TrainableKind = Exclude<UnitKind, 'commander' | SkeletonKind>;
 export type UpgradeKind = 'weapons' | 'armor';
-/** Oppiaineiden tornin kehitykset: kukin avaa joukkoja (RESEARCH ja TrainInfo.research, data.ts). */
+/** Viisaiden tornin kehitykset: kukin avaa joukkoja (RESEARCH ja TrainInfo.research, data.ts). */
 export type ResearchKind = 'explosives' | 'beasts' | 'forbiddenMagic' | 'heavyShips' | 'diving';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
 export type ProductKind = TrainableKind | UpgradeKind | ResearchKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
@@ -441,7 +441,7 @@ export interface GameView {
   enemyFaction: Faction;
   resources: Resources;
   upgrades: Record<UpgradeKind, number>; // valmiit tasot 0..3
-  research?: ResearchKind[];             // valmiit oppiaineiden tornin kehitykset, puuttuu = ei yhtään
+  research?: ResearchKind[];             // valmiit viisaiden tornin kehitykset, puuttuu = ei yhtään
   buildings: BuildingView[];
   mines: MineView[];        // pelaajan tuntemat kultakaivokset
   commander: Vec;

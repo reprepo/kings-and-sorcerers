@@ -1,4 +1,4 @@
-// Oppiaineiden torni: kehitykset avaavat joukkoja, ovat pysyviä ja näkyvät vain sille, joka voi niitä käyttää.
+// Viisaiden torni: kehitykset avaavat joukkoja, ovat pysyviä ja näkyvät vain sille, joka voi niitä käyttää.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { createMind, look, type Mind } from '../src/ai/mind';

@@ -27,7 +27,7 @@ export function stage(change: (v: GameView) => void, mapKind: 'archipelago' | 'c
   const view = structuredClone(seat.view()), orders: CommandSpec[] = [], trained: { id: number; kind: ProductKind }[] = [];
   if (mapKind === 'archipelago') { view.mapKind = 'archipelago'; islands(view.chart.terrain); } else view.chart.terrain.fill(T.GRASS);
   view.chart.seenAt.fill(1); view.chartVersion++; view.mines = [];
-  view.research = researchesOf(view.faction, mapKind); // oppiaineiden torni on näissä tilanteissa jo käytetty (tests/research.test.ts)
+  view.research = researchesOf(view.faction, mapKind); // viisaiden torni on näissä tilanteissa jo käytetty (tests/research.test.ts)
   change(view);
   const game: Game = {
     ...seat, seed: 'saarinäyttämö', view: () => view, command: (o) => { orders.push(o); }, train: (id, kind) => { trained.push({ id, kind }); return 'ok'; },

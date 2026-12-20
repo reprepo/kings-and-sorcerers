@@ -372,7 +372,7 @@ export interface Player {
   readonly name: string;
   gold: number; wood: number;
   upgrades: Record<UpgradeKind, number>; // valmiit kehitystasot
-  research: ResearchKind[];              // valmiit oppiaineiden tornin kehitykset
+  research: ResearchKind[];              // valmiit viisaiden tornin kehitykset
   multipliers: Multipliers; power: PowerTable;
   readonly base: Vec;      // aloituspaikka
   king: Unit;              // sama yksikkö myös kuoltuaan

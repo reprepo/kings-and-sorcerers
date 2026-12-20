@@ -67,7 +67,7 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 - **Lumber mill:** puun voi tuoda myös sinne.
 - **Blacksmith:** kehittää aseita ja haarniskoja kolme tasoa. Aseet: +10 % vahinkoa tasolta, haarniskat: +1,5 panssaria tasolta. Koskee kaikkia omia taistelujoukkoja, myös kaukaisia. *(oletus)*
 - **Stable (talli):** ratsuväki ja kentaurit. Vaatii fortressin ja blacksmithin. 200 kultaa, 150 puuta, 50 s.
-- **The tower of knowledge (oppiaineiden torni):** kehitykset, jotka avaavat joukkoja. Vaatii fortressin ja blacksmithin. 150 kultaa, 150 puuta, 45 s, 2×2, 700 hp. Kukin kehitys tehdään kerran ja säilyy, vaikka torni tuhoutuisi. *(päätetty 20.12.2026)*
+- **The tower of knowledge (viisaiden torni):** kehitykset, jotka avaavat joukkoja. Vaatii fortressin ja blacksmithin. 150 kultaa, 150 puuta, 45 s, 2×2, 700 hp. Kukin kehitys tehdään kerran ja säilyy, vaikka torni tuhoutuisi. *(päätetty 20.12.2026)*
 
   | Kehitys | Kulta / puu | Aika | Avaa |
   |---|---|---|---|

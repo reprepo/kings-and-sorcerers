@@ -205,7 +205,7 @@ export function createTutorialDirector(faction: Faction = 'brute'): {
 
   // Pelaaja 0: kuningas ja alkuresurssit
   const p0 = w.players[0]!;
-  p0.research = researchesOf(faction); // tutoriaalissa ei ole oppiaineiden tornia: vaiheet avaavat joukot luvillaan
+  p0.research = researchesOf(faction); // tutoriaalissa ei ole viisaiden tornia: vaiheet avaavat joukot luvillaan
   p0.gold = 650;
   p0.wood = 260;
   const chart = emptyChart(w.mapSize);

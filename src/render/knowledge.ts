@@ -1,4 +1,4 @@
-// Oppiaineiden torni: Noblella kivinen tähtitorni, jonka kuvusta työntyy kaukoputki, Brutella lohkaretorni, jonka huipulla on
+// Viisaiden torni: Noblella kivinen tähtitorni, jonka kuvusta työntyy kaukoputki, Brutella lohkaretorni, jonka huipulla on
 // hirsinen kammio, nahkakatto ja hampaista tehty tähtikehä. Vain art.ts käyttää tätä. (laatikko 256 x 336, keskikohta 128, 230)
 import { boulderPile, boulders, bruteScaffold, bruteSite, bruteStone, HIDE, HIDE_DARK, IRON, LOG, LOG_DARK, logPile, logWall, raggedBanner } from './brute-structures';
 import { INK, PAPER, shade, type Look } from './drawings';

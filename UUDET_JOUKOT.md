@@ -42,7 +42,7 @@ Nopeus on ruutuja sekunnissa. Vertailuksi: jousimiehen hp on 70, kantama 5,5 ja 
 
 Lisävaatimukset: viestikyyhkyn voi tehdä vasta **fortressista** alkaen, joten alkupelissä käskyt kulkevat yhä viestinviejillä. Kentauri ja ratsumies koulutetaan **stablesta** (talli: 200 kultaa, 150 puuta, 50 s, 3×3, 800 hp), joka vaatii fortressin ja blacksmithin. *(päätetty 20.12.2026)*
 
-Kentauri, griippiratsastaja, ruutikärry, miinalaiva, säävelho ja manaaja vaativat lisäksi kehityksen **oppiaineiden tornissa** (hinnat ja lista: `docs/VAIHE2B.md`, Rakennukset). *(päätetty 20.12.2026)*
+Kentauri, griippiratsastaja, ruutikärry, miinalaiva, säävelho ja manaaja vaativat lisäksi kehityksen **viisaiden tornissa** (hinnat ja lista: `docs/VAIHE2B.md`, Rakennukset). *(päätetty 20.12.2026)*
 
 ## 2. Maajoukot
 
