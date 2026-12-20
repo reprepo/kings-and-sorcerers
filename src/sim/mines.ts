@@ -24,6 +24,12 @@ export const spotting = (kind: UnitKind): number => (kind === 'submarine' || kin
 
 export const minesOf = (w: World, owner: PlayerId): SeaMine[] => w.seaMines.filter((m) => !m.gone && m.owner === owner);
 
+/** Omistajan miinat hänen oman tietonsa mukaan: myös ne, joiden katoamista hän ei ole nähnyt. Näin raja tai rivin laskeminen ei paljasta räjähdystä. */
+const knownMines = (w: World, owner: PlayerId): SeaMine[] => {
+  const known = w.players[owner].belief?.ownMines;
+  return w.seaMines.filter((m) => m.owner === owner && (!m.gone || known?.has(m.id)));
+};
+
 /** Ruudut, jotka laiva kiertää: ne, joissa se voisi laukaista kartalla olevan miinan. null = kartalla ei ole miinoja. */
 export function minedTiles(chart: Pick<Chart, 'terrain' | 'seaMines'>): Uint8Array | null {
   if (chart.seaMines.size === 0) return null;
@@ -48,12 +54,12 @@ export function minedFor(w: World, owner: PlayerId): Uint8Array | null {
 
 /** Seuraava vapaa paikka rivillä. Samaa riviä laskevat laivat ottavat eri paikat. */
 function nextSpot(w: World, u: Unit, step: Step): Vec | null {
-  const spots = step.tiles ?? [];
+  const spots = step.tiles ?? [], known = knownMines(w, u.owner);
   const mates = w.units.filter((o) => o !== u && !o.dead && o.current?.kind === 'mine' && o.current.id === step.id && !o.stepDone);
   for (; u.misses < spots.length; u.misses++) {
     const p = spots[u.misses];
     if (w.ground[0][tileOf(p, w.mapSize)] !== T.WATER) continue;
-    if (w.seaMines.some((m) => !m.gone && m.owner === u.owner && dist(m, p) < SEA_MINE.gap / 2)) continue;
+    if (known.some((m) => dist(m, p) < SEA_MINE.gap / 2)) continue;
     if (mates.some((o) => o.misses < spots.length && dist(o.current!.tiles![o.misses], p) < SEA_MINE.gap / 2)) continue;
     return p;
   }
@@ -92,7 +98,7 @@ export function layStep(w: World, u: Unit): void {
 /** Laskee miinan ja maksaa sen. false = raja tai kulta tuli vastaan. */
 function lay(w: World, u: Unit, at: Vec): boolean {
   const p = w.players[u.owner], free = devRule(w, 'free', u.owner);
-  const lack = minesOf(w, u.owner).length >= SEA_MINE.max ? 'seaMineMax' : !free && p.gold < SEA_MINE.gold ? 'seaMineGold' : null;
+  const lack = knownMines(w, u.owner).length >= SEA_MINE.max ? 'seaMineMax' : !free && p.gold < SEA_MINE.gold ? 'seaMineGold' : null;
   if (lack) { w.news.push({ kind: lack, owner: u.owner, what: null, at: vec(u), unitId: u.id }); return false; }
   if (w.ground[0][tileOf(at, w.mapSize)] !== T.WATER) return true; // paikka ehti jäätyä
   if (!free) p.gold -= SEA_MINE.gold;
@@ -131,9 +137,29 @@ function sweep(w: World, u: Unit): void {
   if (best) best.gone = true;
 }
 
-/** Pelaaja putosi ottelusta: hänen miinansa katoavat. */
+/** Pelaaja putosi ottelusta: hänen miinansa katoavat, ja liittolaiset tietävät sen heti. */
 export function clearMinesOf(w: World, owner: PlayerId): void {
-  for (const m of w.seaMines) if (m.owner === owner) m.gone = true;
+  for (const m of w.seaMines) {
+    if (m.owner !== owner) continue;
+    m.gone = true;
+    for (const p of w.players) p.belief?.ownMines.delete(m.id);
+  }
+}
+
+// ---- Oman puolen miinat pelaajan muistissa ----
+
+/** Lasketut miinat tulevat muistiin heti. Räjähtänyt tai raivattu poistuu vasta, kun pelaaja näkee sen paikan. */
+export function recallMines(w: World, known: Map<number, SeaMine>, team: number, sees: (at: Vec) => boolean): void {
+  for (const m of w.seaMines) {
+    if (m.team !== team) continue;
+    if (!m.gone) known.set(m.id, m);
+    else if (known.has(m.id) && sees(m)) known.delete(m.id);
+  }
+}
+
+/** Yhteydessä olevat liittolaiset kertovat toisilleen, mitkä miinat ovat kadonneet. */
+export function shareMines(a: Map<number, SeaMine>, b: Map<number, SeaMine>): void {
+  for (const [x, y] of [[a, b], [b, a]]) for (const [id, m] of x) if (m.gone && !y.has(id)) x.delete(id);
 }
 
 // ---- Miinat kartalla ----

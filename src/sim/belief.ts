@@ -12,7 +12,7 @@ import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
-import { chartMines, dropGone, minedTiles } from './mines';
+import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, type Way } from './path';
 import { RING_TRIP, dawnComes, roosting } from './pigeons';
@@ -32,7 +32,7 @@ import { STATS, TRAIL_TICKS, canHealPassively, flies, isArmed, isChief, isSoldie
 import { noticeable } from './weapons';
 import { seenAreas, soaked, throughFog } from './weather';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, devRule, dist, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, devRule, dist, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type SeaMine, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -106,6 +106,7 @@ export interface Belief {
   seenMines: Map<number, MineMark>; // viimeksi valossa nähty kaivoksen tila
   toldEmptyMines: Set<number>;      // kaivokset, joiden ehtymisestä on jo kerrottu
   minesGone: Set<number>;           // merimiinat, joiden on nähty kadonneen
+  ownMines: Map<number, SeaMine>;   // oman puolen miinat, joiden pelaaja luulee olevan paikallaan: kadonnut poistuu vasta, kun paikka nähdään
   resources: Resources;
   allyUnits: AllyView[];
   allyBuildings: AllyBuildingView[];
@@ -136,7 +137,7 @@ export function createBelief(me: PlayerId, chart: Chart, mapKind: MapKind = 'cla
     me, chart, mapKind, chartVersion: 1, planning: null, ghosts: new Map(), pending: [], expected: [], ownLights: [], lights: [], contact: new Map(), contactRest: [], allyLinked: false, allyChartVer: new Map(),
     routes: [], routeCache: createRouteCache(),
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
-    litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), minesGone: new Set(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
+    litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), minesGone: new Set(), ownMines: new Map(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
     enemies: [], enemyBuildings: [], hay: [], trails: [], corpses: [], snowMarks: [], spellAreas: [], iceBreaks: [], areas: [], letters: [], readLetters: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9, betrayedAt: new Map(),
@@ -843,6 +844,7 @@ export function linkAllies(w: World): void {
       if (!areAlliesLinked(w, a, b)) { ba.allyChartVer.delete(b.id); bb.allyChartVer.delete(a.id); continue; }
       ba.allyLinked = true;
       bb.allyLinked = true;
+      shareMines(ba.ownMines, bb.ownMines);
       // Kartat yhdistyvät kumpaankin suuntaan heti alusta alkaen ja aina, kun jommankumman kartta muuttuu.
       if (ba.allyChartVer.get(b.id) !== bb.chartVersion || bb.allyChartVer.get(a.id) !== ba.chartVersion) {
         const ground = w.ground[a.team];
@@ -954,6 +956,7 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
     mergeChart(hb.chart, fb.chart);
     for (const id of fb.minesGone) hb.minesGone.add(id);
     dropGone(hb.chart, hb.minesGone);
+    shareMines(hb.ownMines, fb.ownMines);
     for (const t of heir.ours) hb.chart.terrain[t] = ground[t];
     hb.chartVersion++;
     hb.liveTerrainVersion++;
@@ -989,7 +992,7 @@ export function freezeBelief(w: World, fallen: Player): void {
   b.corpses = [];
   b.readLetters = [];
   b.snowMarks = [];
-  b.iceBreaks = []; b.spellAreas = [];
+  b.iceBreaks = []; b.spellAreas = []; b.ownMines.clear();
   b.pending = [];
   b.expected = [];
   b.routes = [];
@@ -1255,6 +1258,7 @@ function seeEnemies(w: World, b: Belief): void {
     const m = allMarks[i]!;
     if (!outside(m.x, m.y, 0) && lit(m)) b.snowMarks.push(m);
   }
+  recallMines(w, b.ownMines, team, shown);
   b.letters = w.letters.filter((l) => l.holder === 0 && lit(l)).map((l) => ({ id: l.id, x: l.x, y: l.y, left: l.until - w.tick }));
   b.spellAreas = seenAreas(w, b.lights);
   b.iceBreaks = [];

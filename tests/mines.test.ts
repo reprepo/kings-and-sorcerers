@@ -196,6 +196,7 @@ describe('näkyvyys ja kartta', () => {
     expect(view.seaMines).toBeUndefined();
     const coder = new ViewEncoder(), back = new ViewDecoder().decode(coder.encode(view));
     expect(back.chart.seaMines.size).toBe(0);
+    a.run(1);
     expect(a.view(2).seaMines).toEqual([expect.objectContaining({ x: 50.5, y: 30.5, own: false })]);
     expect(a.view(0).seaMines).toEqual([expect.objectContaining({ own: true })]);
     expect(Object.keys(a.view(0).seaMines![0]).sort()).toEqual(['id', 'own', 'x', 'y']);
@@ -233,6 +234,59 @@ describe('näkyvyys ja kartta', () => {
 });
 /** Näkymän osat, joista miinan voisi päätellä. */
 const stable = (a: Arena, of: 0 | 1): unknown => { const v = a.view(of); return { ...v, chart: { ...v.chart, terrain: 0, seenAt: 0, marks: [...v.chart.marks], buildings: [...v.chart.buildings], seaMines: [...v.chart.seaMines] }, liveTerrain: 0 }; };
+
+describe('oma miina omistajan kartalla', () => {
+  const ids = (a: Arena, of: PlayerId = 0): number[] => (a.view(of).seaMines ?? []).map((m) => m.id);
+
+  it('pimeässä räjähtänyt jää kartalle ja rajaan, kunnes omistaja näkee paikan', () => {
+    const a = isles(), m = lay(a, 50.5, 60.5), foe = calm(a, 'transportShip', 50.5, 63.5, 1);
+    a.run(2);
+    expect(ids(a)).toEqual([m.id]);
+    const before = a.texts().length;
+    a.command({ unitIds: [foe.id], points: [p(50.5, 55.5)] }, 1);
+    a.until(() => !!m.gone, 300);
+    a.run(5 * TPS);
+    expect([ids(a), a.texts().length]).toEqual([[m.id], before]);
+    // Raja lasketaan omistajan tiedosta: muuten kahdestoista laskettu kertoisi räjähdyksestä.
+    for (let i = 0; i < SEA_MINE.max - 1; i++) lay(a, 46.5, 70.5 + i);
+    const ship = calm(a, 'minelayer', 50.5, 24.5);
+    a.command({ unitIds: [ship.id], kind: 'mine', points: [p(50.5, 22.5)] });
+    a.run(10 * TPS);
+    expect(minesOf(a.w, 0)).toHaveLength(SEA_MINE.max - 1);
+    calm(a, 'fighterShip', 50.5, 56.5);
+    a.run(2);
+    expect(ids(a)).not.toContain(m.id);
+    expect(ids(a)).toHaveLength(SEA_MINE.max - 1);
+  });
+
+  it('nähty räjähdys poistaa miinan heti, ja vihollisen pimeässä raivaama jää kartalle', () => {
+    const a = isles(), seen = lay(a, 50.5, 30.5), far = lay(a, 50.5, 70.5);
+    calm(a, 'fighterShip', 50.5, 26.5);
+    const foe = calm(a, 'transportShip', 50.5, 33.5, 1);
+    calm(a, 'minelayer', 50.5, 72.5, 1);
+    a.command({ unitIds: [foe.id], points: [p(50.5, 28.5)] }, 1);
+    a.until(() => !!seen.gone, 300);
+    a.run(1);
+    expect(ids(a)).not.toContain(seen.id);
+    a.run(2 * TPS);
+    expect([far.gone, ids(a)]).toEqual([true, [far.id]]);
+  });
+
+  it('liittolainen kertoo näkemästään yhteydessä, ja pudonneen liittolaisen miinat poistuvat heti', () => {
+    const a = isles({ seats: FOUR }), m = lay(a, 50.5, 60.5), theirs = lay(a, 50.5, 80.5, 2);
+    a.run(2);
+    expect([a.w.players[2].team, ids(a, 0), ids(a, 2)]).toEqual([a.w.players[0].team, [m.id, theirs.id], [m.id, theirs.id]]);
+    m.gone = true;
+    a.run(2);
+    expect([ids(a, 0), ids(a, 2)]).toEqual([[m.id, theirs.id], [m.id, theirs.id]]);
+    calm(a, 'fighterShip', 50.5, 57.5, 2);
+    a.run(3);
+    expect([ids(a, 0), ids(a, 2)]).toEqual([[theirs.id], [theirs.id]]);
+    clearMinesOf(a.w, 2);
+    a.run(1);
+    expect(ids(a, 0)).toEqual([]);
+  });
+});
 
 describe('raivaus', () => {
   it('jouten oleva miinalaiva kerää 4 ruudun päässä olevat miinat turvallisesti, yhden kerrallaan', () => {

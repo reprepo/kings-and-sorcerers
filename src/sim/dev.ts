@@ -25,7 +25,7 @@ import {
   type EnemyBuildingView, type EnemyView, type GameView, type PlaceResult, type PlayerId, type TrainableKind, type UnitKind, type Vec,
 } from './types';
 import { flies, isTrainable, sketches } from './units';
-import { mineMarks, sideOf } from './view';
+import { friendlyMines, mineMarks, sideOf } from './view';
 import { areaView } from './weather';
 import { addUnit, dist, isPlaying, maxHpOf, rowsOn, stateOf, tileOf, vec, type Building, type Player, type Unit, type World } from './world';
 
@@ -311,7 +311,7 @@ function truthOf(w: World, view: GameView, me: PlayerId): GameView {
   const workers = new Map(view.mines.map((m) => [m.tile, m.workers]));
   return {
     ...view, own, enemies, enemyBuildings, allyUnits, allyBuildings,
-    chart: { ...view.chart, terrain: ground, marks: new Map(), buildings: new Map(), seaMines: mineMarks(w, team) }, liveTerrain: ground, hay: [],
+    chart: { ...view.chart, terrain: ground, marks: new Map(), buildings: new Map(), seaMines: mineMarks(w, team) }, seaMines: friendlyMines(w, w.players[me]!, true).seaMines ?? [], liveTerrain: ground, hay: [],
     chartVersion: view.chartVersion + truthEpoch(w), liveTerrainVersion: view.liveTerrainVersion + truthEpoch(w),
     lights: [...view.lights, { x: N / 2, y: N / 2, px: N / 2, py: N / 2, r: N }],
     mines: w.mines.map((m) => ({ tile: m.tile, x: m.x, y: m.y, size: m.size, gold: m.gold, maxGold: m.maxGold, workers: workers.get(m.tile) ?? 0, maxWorkers: m.maxWorkers, big: m.big, live: true, seenAt: w.tick })),

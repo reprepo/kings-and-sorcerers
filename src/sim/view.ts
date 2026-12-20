@@ -232,9 +232,10 @@ function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
   return out;
 }
 
-/** Omat ja liittolaisten merimiinat. Kentät puuttuvat, kun miinoja ei ole. */
-function friendlyMines(w: World, me: Player): Pick<GameView, 'seaMines'> {
-  const list = w.seaMines.filter((m) => !m.gone && m.team === me.team).map((m) => ({ id: m.id, x: m.x, y: m.y, own: m.owner === me.id }));
+/** Omat ja liittolaisten merimiinat, jotka pelaaja luulee olevan paikallaan. truth = todelliset. Kenttä puuttuu, kun miinoja ei ole. */
+export function friendlyMines(w: World, me: Player, truth = false): Pick<GameView, 'seaMines'> {
+  const known = truth ? undefined : me.belief?.ownMines;
+  const list = (known ? [...known.values()] : w.seaMines.filter((m) => !m.gone && m.team === me.team)).map((m) => ({ id: m.id, x: m.x, y: m.y, own: m.owner === me.id }));
   return list.length > 0 ? { seaMines: list } : {};
 }
 /** Kaikki muiden kuin oman puolen miinat (kaikkitietävä näkymä). team null = kaikki. */
@@ -338,7 +339,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     })),
     commander: { x: commander.x, y: commander.y },
     commandAreas: [],
-    chart: { terrain, seenAt: allSeenFor(w.mapSize), marks: new Map(), buildings: new Map(), mines: [], seaMines: mineMarks(w, me.team) }, ...friendlyMines(w, me),
+    chart: { terrain, seenAt: allSeenFor(w.mapSize), marks: new Map(), buildings: new Map(), mines: [], seaMines: mineMarks(w, me.team) }, ...friendlyMines(w, me, true),
     chartVersion: terrainVersion,
     lights: [],
     liveTerrain: terrain,
