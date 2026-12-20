@@ -1455,7 +1455,7 @@ export class Match {
         if (key === BUILDING_ACTION_KEYS.clearRally && b.rally != null) { this.clearRally(); return true; }
       }
       if (key === PROMOTE_KEY && b.kind === 'manaFountain' && b.progress >= 1) { this.promote(b.id); return true; }
-      for (const k of productsOf(b.kind, this.view.faction)) {
+      for (const k of productsOf(b.kind, this.view.faction, this.view.mapKind ?? 'classic')) {
         if (b.progress >= 1 || k in TRAINING) { // työmaan jonoon saa lisätä joukkoja
           if (productKey(b.kind, k) === key) {
             // Pikanäppäin toimii kuten vasen klikkaus: +1, Shiftin kanssa +5 (kiintiötilassa tavoitteeseen).

@@ -51,6 +51,7 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   airComplex: 'e',
   manaFountain: 'a',
   futuristicTech: 't',
+  knowledgeTower: 'n',
   // Defense (v)
   scoutTower: 't',
   archerTower: 'a',
@@ -83,6 +84,7 @@ export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKi
   airComplex: { fighter: 'h', bomber: 'b', airTransport: 't', flyingWagon: 'f', griffinRider: 'g' },
   manaFountain: { sorcerer: 'o', weatherMage: 'w', necromancer: 'n' },
   blacksmith: { weapons: 'w', armor: 'a' },
+  knowledgeTower: { explosives: 'e', beasts: 'b', forbiddenMagic: 'm', heavyShips: 'h', diving: 'd' },
   archerTower: { cannonTower: 'c', rocketTower: 'k' },
   shipyard: { transportShip: 't', fighterShip: 'h', antiAirShip: 'a', battleship: 'b', flagship: 'f', fireShip: 'i', submarine: 's', minelayer: 'm' },
 };

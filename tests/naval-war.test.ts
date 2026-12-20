@@ -53,11 +53,11 @@ describe('laivat ja niiden arvot', () => {
   it('kuusi uutta laivaa tehdään telakalla luvun 6 arvoilla', () => {
     expect(TRAINING.fighterShip).toEqual({ cost: { gold: 140, wood: 110 }, food: 3, seconds: 24 });
     expect(TRAINING.antiAirShip).toEqual({ cost: { gold: 170, wood: 120 }, food: 3, seconds: 28 });
-    expect(TRAINING.battleship).toEqual({ cost: { gold: 420, wood: 320 }, food: 7, seconds: 60 });
-    expect(TRAINING.flagship).toEqual({ cost: { gold: 600, wood: 450 }, food: 8, seconds: 120, requires: ['castle'] });
+    expect(TRAINING.battleship).toEqual({ cost: { gold: 420, wood: 320 }, food: 7, seconds: 60, research: 'heavyShips' });
+    expect(TRAINING.flagship).toEqual({ cost: { gold: 600, wood: 450 }, food: 8, seconds: 120, requires: ['castle'], research: 'heavyShips' });
     for (const f of ['brute', 'noble'] as const) expect(trainInfo('flagship', f).seconds, f).toBe(120); // puolen aikakerroin ei vaikuta
-    expect(TRAINING.fireShip).toEqual({ cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute' });
-    expect(TRAINING.submarine).toEqual({ cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble' });
+    expect(TRAINING.fireShip).toEqual({ cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute', research: 'explosives' });
+    expect(TRAINING.submarine).toEqual({ cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble', research: 'diving' });
     const row = (k: UnitKind) => {
       const s = STATS[k], w = s.weapon;
       return [s.hp, s.armor, +(s.speed * TPS).toFixed(3), w ? [w.range, w.dmgMin, w.dmgMax, w.cooldown / TPS, w.splash] : null];
@@ -80,6 +80,7 @@ describe('laivat ja niiden arvot', () => {
     for (const faction of ['brute', 'noble'] as Faction[]) {
       const a = isles({ faction });
       rich(a);
+      a.me.research.push('explosives', 'heavyShips', 'diving');
       a.raise('farm', 30, 30); a.raise('farm', 33, 30); a.raise('farm', 36, 30); a.raise('farm', 30, 33);
       a.raise('castle', 26, 14);
       const yard = a.raise('shipyard', 42, 30);
@@ -248,6 +249,7 @@ describe('lippulaiva', () => {
     a.raise('farm', 30, 30); a.raise('farm', 33, 30); a.raise('farm', 36, 30);
     const keep = a.raise('fortress', 26, 14);
     const yard = a.raise('shipyard', 42, 30);
+    a.me.research.push('heavyShips');
     expect(canTrain(a.w, 0, yard.id, 'flagship', 0)).toBe('requires');
     expect(canTrain(a.w, 0, yard.id, 'battleship', 0)).toBe('ok');
     keep.kind = 'castle';
@@ -259,6 +261,7 @@ describe('lippulaiva', () => {
     rich(a);
     a.raise('farm', 30, 30); a.raise('farm', 33, 30); a.raise('farm', 36, 30); a.raise('castle', 26, 14);
     const yard = a.raise('shipyard', 42, 30);
+    a.me.research.push('heavyShips');
     expect(UNIT_LIMITS.flagship).toBe(1);
     expect(buy(a, yard, 'flagship')).toBe('ok');
     expect(buy(a, yard, 'flagship')).toBe('limit');
@@ -621,7 +624,7 @@ describe('verkko ja determinismi', () => {
       const m = { t: 'train', buildingId: 5, kind };
       expect(parseClientMessage(JSON.stringify(m))).toEqual(m);
     }
-    expect(PROTOCOL_VERSION).toBe(12);
+    expect(PROTOCOL_VERSION).toBe(13);
     const a = isles({ faction: 'noble', seasons: true });
     a.w.tick = a.w.climate.seasonTicks * 2 - 1;
     a.run(1);

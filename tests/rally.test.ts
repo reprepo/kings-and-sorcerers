@@ -11,7 +11,7 @@ const parse = (m: unknown): ClientMessage | null => parseClientMessage(JSON.stri
 
 describe('canRally', () => {
   const rallyable: BuildingKind[] = ['main', 'fortress', 'castle', 'barracks', 'stable', 'workshop', 'manaFountain', 'airComplex', 'shipyard'];
-  const nonRallyable: BuildingKind[] = ['farm', 'lumberMill', 'blacksmith', 'futuristicTech', 'scoutTower', 'archerTower', 'cannonTower', 'rocketTower', 'wall', 'gate'];
+  const nonRallyable: BuildingKind[] = ['farm', 'lumberMill', 'blacksmith', 'futuristicTech', 'knowledgeTower', 'scoutTower', 'archerTower', 'cannonTower', 'rocketTower', 'wall', 'gate'];
 
   it('sallii kokoontumispisteen vain joukkoja kouluttaville rakennuksille', () => {
     for (const k of rallyable) expect(canRally(k), k).toBe(true);

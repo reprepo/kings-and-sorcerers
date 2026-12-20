@@ -1,5 +1,5 @@
 // Hinnat ja muut luvut, joita sekä säännöt että käyttöliittymä tarvitsevat. Selitykset: docs/VAIHE2.md ja docs/VAIHE2B.md.
-import type { AutoKind, BuildingKind, Faction, MapKind, ProductKind, SpellKind, TrainableKind, TutorialPermissions, UnitKind, UpgradeKind } from './types';
+import type { AutoKind, BuildingKind, Faction, MapKind, ProductKind, ResearchKind, SpellKind, TrainableKind, TutorialPermissions, UnitKind, UpgradeKind } from './types';
 
 export interface Cost { gold: number; wood: number }
 export interface BuildingInfo {
@@ -8,7 +8,10 @@ export interface BuildingInfo {
   requires?: readonly BuildingKind[]; // nämä rakennukset pitää olla valmiina
   maps?: readonly MapKind[];          // vain näillä karttatyypeillä, puuttuu = kaikilla
 }
-export interface TrainInfo { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; faction?: Faction }
+export interface TrainInfo {
+  cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; faction?: Faction;
+  research?: ResearchKind; // oppiaineiden tornin kehitys, joka pitää olla valmiina
+}
 
 export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   main: { size: 3, cost: { gold: 400, wood: 200 }, seconds: 90, hp: 1500, food: 10, light: 11, makes: ['worker', 'messenger', 'minicommander', 'fortress'] },
@@ -22,6 +25,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'mole', 'decoy', 'powderCart'], requires: ['castle', 'blacksmith'] },
   airComplex: { size: 3, cost: { gold: 300, wood: 250 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['fighter', 'bomber', 'airTransport', 'flyingWagon', 'griffinRider'], requires: ['fortress', 'lumberMill', 'blacksmith'] },
   manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer', 'weatherMage', 'necromancer'], requires: ['fortress', 'blacksmith'] },
+  knowledgeTower: { size: 2, cost: { gold: 150, wood: 150 }, seconds: 45, hp: 700, food: 0, light: 8, makes: ['explosives', 'beasts', 'forbiddenMagic', 'heavyShips', 'diving'], requires: ['fortress', 'blacksmith'] },
   futuristicTech: { size: 3, cost: { gold: 8_000, wood: 3_500 }, seconds: 90, hp: 1200, food: 0, light: 9, makes: [], requires: ['workshop'] },
   scoutTower: { size: 1, cost: { gold: 40, wood: 60 }, seconds: 20, hp: 300, food: 0, light: 14, makes: [] },
   archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower', 'rocketTower'], requires: ['fortress', 'barracks'] },
@@ -47,30 +51,30 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   minicommander: { cost: { gold: 250, wood: 50 }, food: 4, seconds: 40, requires: ['barracks'] },
   sorcerer: { cost: { gold: 180, wood: 60 }, food: 2, seconds: 30 },
   decoy: { cost: { gold: 10, wood: 20 }, food: 0, seconds: 6 },
-  giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: ['blacksmith'], faction: 'brute' },
-  flyingWagon: { cost: { gold: 350, wood: 250 }, food: 6, seconds: 75, faction: 'brute' }, // Air complexissa, joka itse vaatii lumber millin
+  giant: { cost: { gold: 380, wood: 100 }, food: 6, seconds: 35, requires: ['blacksmith'], faction: 'brute', research: 'beasts' },
+  flyingWagon: { cost: { gold: 350, wood: 250 }, food: 6, seconds: 75, faction: 'brute', research: 'explosives' }, // Air complexissa, joka itse vaatii lumber millin
   fighter: { cost: { gold: 150, wood: 80 }, food: 3, seconds: 24 },
-  bomber: { cost: { gold: 260, wood: 180 }, food: 4, seconds: 40 },
+  bomber: { cost: { gold: 260, wood: 180 }, food: 4, seconds: 40, research: 'explosives' },
   airTransport: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 30 },
   // Laivat (SAARISTO_JA_ILMASOTA.md, luku 6). Tulilaiva ja sukellusvene ovat factionin omia, joten niiden arvot ovat valmiita.
   transportShip: { cost: { gold: 120, wood: 140 }, food: 2, seconds: 25 },
   fighterShip: { cost: { gold: 140, wood: 110 }, food: 3, seconds: 24 },
   antiAirShip: { cost: { gold: 170, wood: 120 }, food: 3, seconds: 28 },
-  battleship: { cost: { gold: 420, wood: 320 }, food: 7, seconds: 60 },
-  flagship: { cost: { gold: 600, wood: 450 }, food: 8, seconds: 120, requires: ['castle'] },
-  fireShip: { cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute' },
-  submarine: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble' },
+  battleship: { cost: { gold: 420, wood: 320 }, food: 7, seconds: 60, research: 'heavyShips' },
+  flagship: { cost: { gold: 600, wood: 450 }, food: 8, seconds: 120, requires: ['castle'], research: 'heavyShips' },
+  fireShip: { cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute', research: 'explosives' },
+  submarine: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble', research: 'diving' },
   spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: ['blacksmith'], faction: 'noble' },
   mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: ['lumberMill'], faction: 'noble' },
   // Uudet joukot (UUDET_JOUKOT.md, luku 1)
   shieldBearer: { cost: { gold: 80, wood: 30 }, food: 2, seconds: 18 },
-  centaur: { cost: { gold: 110, wood: 40 }, food: 3, seconds: 18 },
-  powderCart: { cost: { gold: 50, wood: 35 }, food: 1, seconds: 16, faction: 'brute' },
-  minelayer: { cost: { gold: 150, wood: 130 }, food: 3, seconds: 30 },
+  centaur: { cost: { gold: 110, wood: 40 }, food: 3, seconds: 18, research: 'beasts' },
+  powderCart: { cost: { gold: 50, wood: 35 }, food: 1, seconds: 16, faction: 'brute', research: 'explosives' },
+  minelayer: { cost: { gold: 150, wood: 130 }, food: 3, seconds: 30, research: 'explosives' },
   pigeon: { cost: { gold: 40, wood: 0 }, food: 0, seconds: 8 },
-  griffinRider: { cost: { gold: 200, wood: 80 }, food: 4, seconds: 30, faction: 'noble' },
-  weatherMage: { cost: { gold: 180, wood: 80 }, food: 2, seconds: 32, faction: 'noble' },
-  necromancer: { cost: { gold: 180, wood: 80 }, food: 2, seconds: 32, faction: 'brute' },
+  griffinRider: { cost: { gold: 200, wood: 80 }, food: 4, seconds: 30, faction: 'noble', research: 'beasts' },
+  weatherMage: { cost: { gold: 180, wood: 80 }, food: 2, seconds: 32, faction: 'noble', research: 'forbiddenMagic' },
+  necromancer: { cost: { gold: 180, wood: 80 }, food: 2, seconds: 32, faction: 'brute', research: 'forbiddenMagic' },
   apprentice: { cost: { gold: 100, wood: 20 }, food: 1, seconds: 20 }, // ei kouluteta missään: yksi tulee alussa scoutin mukana (envoy.ts). Hinnasta lasketaan ylennys.
 };
 
@@ -96,6 +100,29 @@ export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requir
     { cost: { gold: 350, wood: 200 }, seconds: 70, requires: ['castle'] },
   ],
 };
+/** Oppiaineiden tornin kehitykset. Kukin tehdään kerran ja on pysyvä, vaikka torni tuhoutuisi. Mitä kukin avaa, lukee joukkojen kohdalla (TrainInfo.research). */
+export const RESEARCH: Record<ResearchKind, { cost: Cost; seconds: number; faction?: Faction; maps?: readonly MapKind[] }> = {
+  explosives: { cost: { gold: 200, wood: 120 }, seconds: 45 },
+  beasts: { cost: { gold: 180, wood: 100 }, seconds: 45 },
+  forbiddenMagic: { cost: { gold: 200, wood: 100 }, seconds: 45 },
+  heavyShips: { cost: { gold: 250, wood: 150 }, seconds: 55, maps: ['archipelago'] },
+  diving: { cost: { gold: 150, wood: 80 }, seconds: 35, faction: 'noble', maps: ['archipelago'] }, // avaa vain noblen sukellusveneen
+};
+export const isResearch = (k: ProductKind): k is ResearchKind => k in RESEARCH;
+/** Voiko tällä puolella ja karttatyypillä tehdä kehityksen. map puuttuu = karttaa ei rajata. */
+export const researchAllowed = (k: ResearchKind, faction: Faction, map?: MapKind): boolean =>
+  (RESEARCH[k].faction ?? faction) === faction && (!map || (RESEARCH[k].maps?.includes(map) ?? true));
+export const researchesOf = (faction: Faction, map?: MapKind): ResearchKind[] =>
+  (Object.keys(RESEARCH) as ResearchKind[]).filter((k) => researchAllowed(k, faction, map));
+/** Kehitys, joka tuotteelta vielä puuttuu, tai null. known = valmiit kehitykset. */
+export const missingResearch = (known: readonly ResearchKind[] | undefined, kind: ProductKind): ResearchKind | null => {
+  const need = kind in TRAINING ? TRAINING[kind as TrainableKind].research : undefined;
+  return need && !known?.includes(need) ? need : null;
+};
+/** Joukot, jotka kehitys avaa tällä puolella ja kartalla. */
+export const unlockedBy = (k: ResearchKind, faction: Faction, map?: MapKind): TrainableKind[] =>
+  (Object.keys(TRAINING) as TrainableKind[]).filter((u) => TRAINING[u].research === k && (TRAINING[u].faction ?? faction) === faction
+    && (!map || (Object.keys(BUILDINGS) as BuildingKind[]).some((b) => BUILDINGS[b].makes.includes(u) && buildingAllowed(b, map))));
 export const CANNON_UPGRADE: { cost: Cost; seconds: number; requires: readonly BuildingKind[] } = {
   cost: { gold: 150, wood: 80 }, seconds: 30, requires: ['castle', 'blacksmith'],
 };

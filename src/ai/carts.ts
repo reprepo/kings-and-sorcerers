@@ -1,7 +1,7 @@
 // Ruutikärryt (Brute; UUDET_JOUKOT.md, luku 10): tavallinen räjäyttää niillä muureja, portteja ja torneja, vaikea jättää niitä myös
 // ansoiksi vihollisen reitille ja ajaa niitä kotona hyökkääjien tihentymään. Kärry kulkee armeijan mukana käytöstilassa
 // "älä hyökkää", jottei se räjähdä ensimmäiseen vastaantulijaan.
-import { FORTS, POWDER_CART } from '../sim/data';
+import { FORTS, POWDER_CART, missingResearch } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, openNear, pointOf, toward, trace } from './geo';
 import { foeBase, foesNear, isGone, minute, order, unitCount, type FoeBuilding, type Mind } from './mind';
@@ -15,8 +15,10 @@ const isFort = (b: FoeBuilding): boolean => b.ready && FORTS.has(b.kind) && b.ki
 const trapGoal = (m: Mind): number => (m.skill.carts !== 'traps' || minute(m) < 10 ? 0 : minute(m) < 18 ? 1 : 2);
 const trapped = (m: Mind): number => m.v.own.filter((u) => u.kind === 'powderCart' && u.trap && !isGone(m, u)).length;
 
-/** Kouluttaako työpaja nyt ruutikärryn: kaksi tai kolme tunnettuja linnoitteita vastaan ja vaikealla ansat päälle. */
-export function cartWanted(m: Mind): boolean {
+/** Kouluttaako työpaja nyt ruutikärryn (vaatii räjähteet). */
+export const cartWanted = (m: Mind): boolean => missingResearch(m.v.research, 'powderCart') === null && cartDue(m);
+/** Tarvitaanko ruutikärryjä: kaksi tai kolme tunnettuja linnoitteita vastaan ja vaikealla ansat päälle. */
+export function cartDue(m: Mind): boolean {
   if (m.v.faction !== 'brute' || m.skill.carts === 'never') return false;
   if (m.isles) return m.skill.carts === 'traps' && minute(m) > 12 && unitCount(m, 'powderCart') < 1; // meren yli kärry ei pääse: vain kodin puolustukseen
   const forts = [...m.foeBuildings.values()].filter(isFort), walls = forts.filter((b) => b.kind === 'wall' || b.kind === 'gate').length;

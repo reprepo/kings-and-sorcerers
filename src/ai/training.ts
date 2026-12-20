@@ -1,5 +1,5 @@
 // Koulutus: mitä joukkoja tehdään, milloin kehitetään aseita ja mihin raha riittää.
-import { BUILDINGS, MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
+import { BUILDINGS, MAIN_UPGRADES, RESEARCH, TRAINING, missingResearch, trainInfo } from '../sim/data';
 import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
 import { airProduct, towerToRocket } from './air';
 import { cartWanted } from './carts';
@@ -10,6 +10,7 @@ import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
 import { warshipProduct } from './fleet';
 import { shipProduct } from './naval';
 import { pigeonLoft } from './post';
+import { researchWish } from './research';
 import { foodOf, isSoldier, valueOf } from './stats';
 
 type Mix = Partial<Record<TrainableKind, number>>;
@@ -94,6 +95,12 @@ export function runTraining(m: Mind, t: Training): void {
     const kind = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor';
     if (v.upgrades[kind] < skill.upgrades && can(smith, kind, 120, 60)) game.train(smith.id, kind);
   }
+  // Oppiaineiden torni: yksi kehitys kerrallaan sen mukaan, mitä joukkoja juuri nyt tarvittaisiin.
+  const tower = ready(m, 'knowledgeTower')[0], study = tower && tower.queue.length === 0 && !danger ? researchWish(m, army) : null;
+  if (tower && study) {
+    const { cost } = RESEARCH[study];
+    if (can(tower, study, cost.gold, cost.wood) && game.train(tower.id, study) === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; }
+  }
   // Rocket tower, kun vihollisen lentäviä on nähty (kaikki tasot). Hädässä päivitetään varoista välittämättä.
   const rocket = towerToRocket(m);
   if (rocket && can(rocket, 'rocketTower', 130, 80)) {
@@ -125,7 +132,7 @@ export function runTraining(m: Mind, t: Training): void {
   // Flying wagon tehdään Air complexissa, joten ilman sitä työpaja jatkaa katapulteilla. Air complexissa hävittäjät
   // nähtyjä lentäviä vastaan menevät kaiken edelle, sitten vaunut, kuljetukset ja pommittajat (air.ts).
   let savedHeavy = false;
-  const air = ready(m, 'airComplex').length > 0;
+  const air = ready(m, 'airComplex').length > 0 && missingResearch(v.research, 'flyingWagon') === null;
   for (const b of [...ready(m, 'workshop'), ...ready(m, 'airComplex')]) {
     if (b.queue.length > 0) continue;
     let kind = machineFor(m, air), urgent = false;
@@ -174,7 +181,7 @@ export function runTraining(m: Mind, t: Training): void {
   const lack = (k: TrainableKind): number => (unitCount(m, k) * TRAINING[k].food) / wish[k]!;
   // Talli tekee ratsuväkeä ja kentaureja vain, kun ne ovat kahden eniten puuttuvan joukossa, kuten parakit varojen ollessa
   // vähissä: muuten talli olisi ylimääräinen jono, joka vie laajennusten varat.
-  const kinds = Object.keys(wish) as TrainableKind[], lacking = [...kinds].sort((x, y) => lack(x) - lack(y)).slice(0, 2);
+  const kinds = Object.keys(wish) as TrainableKind[], lacking = kinds.filter((k) => missingResearch(v.research, k) === null).sort((x, y) => lack(x) - lack(y)).slice(0, 2);
   for (const b of [...ready(m, 'stable'), ...ready(m, 'barracks')]) {
     if (b.queue.length >= depth || (fleetKeep > 0 && v.resources.foodUsed + fleetKeep > v.resources.foodCap)) continue;
     const order = kinds.filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)) && (k !== 'shieldBearer' || shooters >= 3) && (b.kind !== 'stable' || danger || lacking.includes(k)))

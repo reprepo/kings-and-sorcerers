@@ -120,7 +120,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
   }
   return {
     tick, mapSize: w.mapSize, ...mapKindOf(w), result: resultFor(w, me.team), base: { x: base.x, y: base.y }, faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
-    resources: { ...b.resources }, upgrades: { ...me.upgrades },
+    resources: { ...b.resources }, upgrades: { ...me.upgrades }, ...(me.research.length > 0 ? { research: [...me.research] } : {}),
     buildings,
     mines: b.mines.map((m) => ({ ...m })),
     commander: { x: commander.x, y: commander.y },
@@ -334,7 +334,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     tick: w.tick, mapSize: w.mapSize, ...mapKindOf(w), result: resultFor(w, me.team), base: { x: base.x, y: base.y },
     faction: me.faction, enemyFaction: rival.faction,
     resources: { gold: me.gold, wood: me.wood, foodUsed: 0, foodCap: 0 },
-    upgrades: { ...me.upgrades },
+    upgrades: { ...me.upgrades }, ...(me.research.length > 0 ? { research: [...me.research] } : {}),
     buildings,
     mines: w.mines.map((m) => ({
       tile: m.tile, x: m.x, y: m.y, size: m.size, gold: m.gold, maxGold: m.maxGold, workers: 0, maxWorkers: m.maxWorkers, big: m.big, live: true, seenAt: w.tick,

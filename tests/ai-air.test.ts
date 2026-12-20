@@ -8,7 +8,7 @@ import { createMind, look, type Mind } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
 import { createTraining, runTraining } from '../src/ai/training';
 import { createWar, homeTroops } from '../src/ai/war';
-import { BUILDINGS } from '../src/sim/data';
+import { BUILDINGS, researchesOf } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
 import { T, TPS, type BuildingKind, type BuildingView, type CommandSpec, type EnemyView, type Game, type GameView, type OwnView, type ProductKind, type UnitKind } from '../src/sim/types';
 import { playAis } from './ai-match';
@@ -20,6 +20,7 @@ function stage(change: (v: GameView) => void): { game: Game; view: GameView; ord
   const seat = createMatch({ seed: 'ilmanäyttämö', players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }] }).seat(0);
   const view = structuredClone(seat.view()), orders: CommandSpec[] = [], trained: { id: number; kind: ProductKind }[] = [];
   view.chart.terrain.fill(T.GRASS); view.chart.seenAt.fill(1); view.chartVersion++;
+  view.research = researchesOf(view.faction);
   change(view);
   return {
     view, orders, trained,
@@ -297,7 +298,8 @@ describe('ilmasota oikeissa otteluissa', () => {
     // (Noble aloittaa; mitta5:ssä ei enää sen jälkeen, kun Puolustaudu alkoi auttaa myös lähellä olevia omia, eikä mitta0:ssa
     // 19.12. faction-kertoimien jälkeen, docs/VAIHE6.md). 20.12. mitta11 → mitta3: sama tapahtuu, mutta ottelu on 17 eikä 24 minuuttia.
     // Tallin jälkeen mitta3 ratkeaa 11 minuutissa ennen ilmajoukkoja, joten takaisin mitta11:een (docs/VAIHE6.md, Talli).
-    const a = played('mitta11', 'hard', 'noble'), b = played('mitta11', 'hard', 'noble');
+    // Oppiaineiden tornin jälkeen mitta11:ssä ei nähdä maihinlaskua, mitta0:ssa Noble laskee taas maihin (21 min).
+    const a = played('mitta0', 'hard', 'noble'), b = played('mitta0', 'hard', 'noble');
     expect(a.trace === b.trace).toBe(true);
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);
     expect(a.landed[0] + a.landed[1]).toBeGreaterThan(0);

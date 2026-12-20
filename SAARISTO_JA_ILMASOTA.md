@@ -97,6 +97,8 @@ Eteneminen ottelussa:
 
 **Shipyard (Telakka):** 3×3, 200 kultaa ja 250 puuta, 55 s, 900 hp. Vaatii fortressin. Se rakennetaan rantaan niin, että yksi sivu on kokonaan merta vasten, ja laivat lähtevät siltä sivulta.
 
+Taistelulaiva, lippulaiva, sukellusvene, tulilaiva ja miinalaiva vaativat lisäksi kehityksen oppiaineiden tornissa (`docs/VAIHE2B.md`, Rakennukset). *(päätetty 20.12.2026)*
+
 Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
 
 * Jokainen ruutu on ruohoa tai merta (vettä tai jäätä), ja **vähintään yksi ruutu on maata**, esimerkiksi rantaan osuva kulma.

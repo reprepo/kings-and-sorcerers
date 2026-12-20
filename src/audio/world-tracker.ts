@@ -125,7 +125,7 @@ export class WorldAudioTracker {
   private prevLights: GameView['lights'] = [];
   private prevShots = new Set<number>(); // jo kuullut ammukset
   private prevRazed: readonly number[] = []; // omat kohteet, joita omat joukot tuhosivat käskystä
-  private prevUpgrades = { weapons: 0, armor: 0 };
+  private prevUpgrades = { weapons: 0, armor: 0, research: 0 };
   private prevIsNight: boolean | null = null;
   private prevThawWarning = false;
   private lastLogId = -1;
@@ -149,7 +149,7 @@ export class WorldAudioTracker {
     this.prevLights = [];
     this.prevShots.clear();
     this.prevRazed = [];
-    this.prevUpgrades = { weapons: 0, armor: 0 };
+    this.prevUpgrades = { weapons: 0, armor: 0, research: 0 };
     this.prevIsNight = null;
     this.prevThawWarning = false;
     this.lastLogId = -1;
@@ -411,7 +411,7 @@ export class WorldAudioTracker {
   }
 
   private checkUpgrades(view: GameView): void {
-    if (view.upgrades.weapons > this.prevUpgrades.weapons || view.upgrades.armor > this.prevUpgrades.armor) {
+    if (view.upgrades.weapons > this.prevUpgrades.weapons || view.upgrades.armor > this.prevUpgrades.armor || (view.research?.length ?? 0) > this.prevUpgrades.research) {
       this.sink.play('upgradeComplete');
     }
   }
@@ -571,7 +571,7 @@ export class WorldAudioTracker {
     for (const b of view.enemyBuildings) {
       this.prevEnemyBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, hp: b.hp, progress: b.progress });
     }
-    this.prevUpgrades = { weapons: view.upgrades.weapons, armor: view.upgrades.armor };
+    this.prevUpgrades = { weapons: view.upgrades.weapons, armor: view.upgrades.armor, research: view.research?.length ?? 0 };
     this.prevIsNight = view.climate ? view.climate.isNight : null;
     this.prevThawWarning = Boolean(view.climate?.thawWarning);
     const last = view.log[view.log.length - 1];

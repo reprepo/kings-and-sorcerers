@@ -2,7 +2,7 @@
 // muta ja kaatuneen nosto. Vaikea osaa kaikki: lisäksi sumu, vastatuuli, jääsilta, ruumiin räjäytys ja kuolleen muisti.
 // Loitsija kulkee armeijan takana minikomentajan kehässä, jossa se tottelee heti. Luurankoja ei käsketä: ne seuraavat manaajaa ja
 // menevät sinne, minne se on käsketty hyökkäämään.
-import { CORPSE_BLAST, RAISED, SPELLS, SPLASH, WEATHER, isShip } from '../sim/data';
+import { CORPSE_BLAST, RAISED, SPELLS, SPLASH, WEATHER, isShip, missingResearch } from '../sim/data';
 import { T, type CorpseView, type EnemyView, type OwnView, type SpellKind, type UnitKind, type Vec } from '../sim/types';
 import { SECOND, centreOf, distanceTo, gap, least, middle, sum, toward } from './geo';
 import { fieldFrom, foeBase, foeKing, foesNear, minute, order, ready, towersNear, unitCount, type Mind } from './mind';
@@ -16,8 +16,10 @@ export const createMages = (): Mages => ({ castAt: new Map(), read: new Set(), m
 
 export const mageKind = (m: Mind): 'weatherMage' | 'necromancer' => (m.v.faction === 'noble' ? 'weatherMage' : 'necromancer');
 
-/** Kouluttaako sanctum nyt säävelhon tai manaajan: tavallinen yhden, vaikea kaksi. */
-export function mageWanted(m: Mind, army: number): boolean {
+/** Kouluttaako sanctum nyt säävelhon tai manaajan (vaatii kielletyt taiat). */
+export const mageWanted = (m: Mind, army: number): boolean => missingResearch(m.v.research, mageKind(m)) === null && mageDue(m, army);
+/** Tarvitaanko säävelhoa tai manaajaa: tavallinen yhden, vaikea kaksi. */
+export function mageDue(m: Mind, army: number): boolean {
   if (m.skill.mages === 'never') return false;
   const goal = m.skill.mages === 'basic' ? (army >= 22 && minute(m) > 11 ? 1 : 0) : (army >= 20 && minute(m) > 9 ? 1 : 0) + (army >= 36 && minute(m) > 15 ? 1 : 0);
   return unitCount(m, mageKind(m)) < goal;

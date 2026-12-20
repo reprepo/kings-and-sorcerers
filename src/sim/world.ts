@@ -5,7 +5,7 @@ import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type AutoCast, type AutoKind, type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type LetterView, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
-  type DevRules, type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool, sideColors,
+  type DevRules, type MapKind, type SeaSide, type UnitKind, type UnitState, type ResearchKind, type UpgradeKind, type Vec, type Whirlpool, sideColors,
 } from './types';
 import { computeRegions, type Regions } from './regions';
 import type { IslandSpec } from './archipelago';
@@ -359,7 +359,7 @@ export interface News {
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
   unit?: UnitKind;    // betrayed: kohteena oleva joukko, caught: automaattihallinnan saalis
   what: BuildingKind | null;
-  research?: UpgradeKind;
+  research?: UpgradeKind | ResearchKind;
   at: Vec;
   unitId: number; // 0 = koskee rakennusta, josta tiedetään aina
 }
@@ -372,6 +372,7 @@ export interface Player {
   readonly name: string;
   gold: number; wood: number;
   upgrades: Record<UpgradeKind, number>; // valmiit kehitystasot
+  research: ResearchKind[];              // valmiit oppiaineiden tornin kehitykset
   multipliers: Multipliers; power: PowerTable;
   readonly base: Vec;      // aloituspaikka
   king: Unit;              // sama yksikkö myös kuoltuaan
@@ -453,7 +454,7 @@ export function createWorld(
   const sides = sideColors(setups.map((p) => p.team)), isFfa = ffa || new Set(setups.map((p) => p.team)).size > 2;
   const players = setups.map(({ team, faction, control, base, color, name }, i): Player => ({
     id: i as PlayerId, team, faction, control, color: color ?? (isFfa ? i : sides[i]!), name: name ?? `Pelaaja ${i + 1}`, base,
-    gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, multipliers: FACTIONS[faction], power: null!,
+    gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, research: [], multipliers: FACTIONS[faction], power: null!,
     king: null!, left: false, heir: null, errands: [], eliminated: false, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
   }));
   players.forEach(refreshPower);

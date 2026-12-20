@@ -1,13 +1,13 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade, isResearch } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
-import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, UNIT_HELP } from './names';
+import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, researchHelp, UNIT_HELP } from './names';
 import { PigeonBox } from './pigeon-box';
 import { PromoteBox } from './promote';
 import { Shop, type Offer, type Ware } from './shop';
@@ -34,7 +34,7 @@ export interface BuildingActions {
 /** Kaikki, mistä rakennuksen paneeli piirretään. */
 export interface BuildingState {
   building: BuildingView;
-  town: Pick<GameView, 'buildings' | 'upgrades' | 'faction' | 'resources'> & Partial<Pick<GameView, 'own' | 'routes'>>;
+  town: Pick<GameView, 'buildings' | 'upgrades' | 'faction' | 'resources'> & Partial<Pick<GameView, 'own' | 'routes' | 'research' | 'mapKind'>>;
   problem(kind: ProductKind): Shortage | null;
   rallying: boolean;
   rallyLabel: string;
@@ -52,11 +52,11 @@ const SLOT_MIN = 5;
 const isUnit = (k: ProductKind): boolean => k in TRAINING;
 /** Aikarivin nimi tuotteen lajin mukaan. */
 const timeLabel = (k: ProductKind): string =>
-  isUpgrade(k) ? tr('Research time', 'Kehitysaika') : isBuildingUpgrade(k) ? tr('Upgrade time', 'Päivitysaika') : tr('Training time', 'Koulutusaika');
+  isUpgrade(k) || isResearch(k) ? tr('Research time', 'Kehitysaika') : isBuildingUpgrade(k) ? tr('Upgrade time', 'Päivitysaika') : tr('Training time', 'Koulutusaika');
 
 const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
-  { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
-  { main: 'Kouluta tai päivitä', fortress: 'Kouluta tai päivitä', blacksmith: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' },
+  { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', knowledgeTower: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
+  { main: 'Kouluta tai päivitä', fortress: 'Kouluta tai päivitä', blacksmith: 'Kehitä', knowledgeTower: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' },
 );
 /** Valmiin rakennuksen selitys, jos se on lyhyempi kuin rakennusvalikossa. Tyhjä = ei selitystä. */
 const NOTES: Partial<Record<BuildingKind, string>> = localizedRecord(
@@ -114,7 +114,7 @@ export class BuildingPanel {
   constructor(faction: Faction, act: BuildingActions) {
     const wares = new Map<ProductKind, Ware>();
     for (const b of Object.keys(BUILDINGS) as BuildingKind[]) for (const k of productsOf(b, faction)) {
-      wares.set(k, { name: productName(k), picture: productPicture(k, faction), ...(isTrainable(k) ? { help: UNIT_HELP[k] } : {}) });
+      wares.set(k, { name: productName(k), picture: productPicture(k, faction), ...(isTrainable(k) ? { help: UNIT_HELP[k] } : isResearch(k) ? { help: researchHelp(k, faction) } : {}) });
       this.pictures.set(k, productPicture(k, faction));
     }
     this.shop = new Shop(wares, (k, how) => act.adjustProduct(this.id, k, how.right, how.shift), true);
@@ -243,7 +243,7 @@ export class BuildingPanel {
     }
 
     // Työmaan jonoon saa lisätä joukkoja, mutta kehitykset ja päivitykset odottavat valmista rakennusta.
-    const kinds = productsOf(b.kind, s.town.faction).filter((k) => ready || isUnit(k));
+    const kinds = productsOf(b.kind, s.town.faction, s.town.mapKind ?? 'classic').filter((k) => ready || isUnit(k));
     show(this.making, kinds.length > 0);
     show(this.unfinished, !ready);
     const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];

@@ -1,5 +1,5 @@
 // Kielituki (englanti ja suomi). Ei DOM-riippuvuuksia: toimii selaimessa, palvelimella ja testeissä.
-import { T, type BuildingKind, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type ProductKind, type Season, type SpectatorMode, type SpellKind, type Stance, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
+import { T, type BuildingKind, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type ProductKind, type ResearchKind, type Season, type SpectatorMode, type SpellKind, type Stance, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
 
 export type Lang = 'en' | 'fi';
 export const DEFAULT_LANG: Lang = 'en';
@@ -157,6 +157,7 @@ export const BUILDING_NAMES_EN: Record<BuildingKind, string> = {
   airComplex: 'Air complex',
   rocketTower: 'Rocket tower',
   shipyard: 'Shipyard',
+  knowledgeTower: 'The tower of knowledge',
 };
 
 export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
@@ -179,15 +180,16 @@ export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
   airComplex: 'Ilmakeskus',
   rocketTower: 'Ilotulitustorni',
   shipyard: 'Telakka',
+  knowledgeTower: 'Oppiaineiden torni',
 };
 
 export const buildingName = (k: BuildingKind, lang: Lang = currentLang): string =>
   (lang === 'fi' ? BUILDING_NAMES_FI : BUILDING_NAMES_EN)[k];
 
-/** Rakennuksen nimi lauseen keskellä: erisnimi Technologia futuristica säilyttää ison alkukirjaimen. */
+/** Rakennuksen nimi lauseen keskellä: erisnimi Technologia futuristica säilyttää ison alkukirjaimen, ja englannin The jää pois. */
 export const buildingInline = (k: BuildingKind, lang: Lang = currentLang): string => {
   const n = buildingName(k, lang);
-  return k === 'futuristicTech' ? n : n.toLowerCase();
+  return k === 'futuristicTech' ? n : n.toLowerCase().replace(/^the /, '');
 };
 
 const NEEDED_FI: Record<BuildingKind, string> = {
@@ -210,6 +212,7 @@ const NEEDED_FI: Record<BuildingKind, string> = {
   airComplex: 'ilmakeskuksen',
   rocketTower: 'ilotulitustornin',
   shipyard: 'telakan',
+  knowledgeTower: 'oppiaineiden tornin',
 };
 
 export const requiresBuildingText = (b: BuildingKind, lang: Lang = currentLang): string =>
@@ -235,6 +238,7 @@ const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
   airComplex: ['ilmakeskus', 'ilmakeskusta'],
   rocketTower: ['ilotulitustorni', 'ilotulitustornia'],
   shipyard: ['telakka', 'telakkaa'],
+  knowledgeTower: ['oppiaineiden torni', 'oppiaineiden tornia'],
 };
 
 const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
@@ -257,6 +261,7 @@ const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
   airComplex: ['air complex', 'air complexes'],
   rocketTower: ['rocket tower', 'rocket towers'],
   shipyard: ['shipyard', 'shipyards'],
+  knowledgeTower: ['tower of knowledge', 'towers of knowledge'],
 };
 
 export const SPELL_NAMES_EN: Record<SpellKind, string> = {
@@ -293,6 +298,15 @@ export const FACTION_NAMES_COMMON: Record<Faction, string> = { brute: 'Brute', n
 
 export const UPGRADE_NAMES_EN: Record<UpgradeKind, string> = { weapons: 'Weapons', armor: 'Armor' };
 export const UPGRADE_NAMES_FI: Record<UpgradeKind, string> = { weapons: 'Aseet', armor: 'Haarniskat' };
+export const RESEARCH_NAMES_EN: Record<ResearchKind, string> = {
+  explosives: 'Explosives', beasts: 'Beast taming', forbiddenMagic: 'Forbidden magic', heavyShips: 'Heavy ships', diving: 'Diving',
+};
+export const RESEARCH_NAMES_FI: Record<ResearchKind, string> = {
+  explosives: 'Räjähteet', beasts: 'Petojen kesytys', forbiddenMagic: 'Kielletyt taiat', heavyShips: 'Raskaat laivat', diving: 'Sukellustekniikka',
+};
+export const researchName = (k: ResearchKind, lang: Lang = currentLang): string => (lang === 'fi' ? RESEARCH_NAMES_FI : RESEARCH_NAMES_EN)[k];
+export const requiresResearchText = (k: ResearchKind, lang: Lang = currentLang): string =>
+  lang === 'fi' ? `Vaatii kehityksen: ${researchName(k, 'fi')}` : `Requires research: ${researchName(k, 'en')}`;
 
 export const TERRAIN_NAMES_EN: Record<number, string> = {
   [T.GRASS]: 'Grass', [T.FOREST]: 'Forest', [T.MOUNTAIN]: 'Mountain',
@@ -532,6 +546,7 @@ export type LogMsg =
   | { k: 'enemyBuildingDestroyed'; what: BuildingKind }
   | { k: 'wallBreached'; what: BuildingKind }
   | { k: 'researched'; research: UpgradeKind; level: number }
+  | { k: 'learned'; research: ResearchKind }
   | { k: 'spyExposed' }
   | { k: 'buildingDone'; what: BuildingKind }
   | { k: 'buildingDestroyed'; what: BuildingKind }
@@ -712,6 +727,8 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi
         ? `${m.research === 'weapons' ? 'Aseiden' : 'Haarniskojen'} taso ${m.level} valmistui.`
         : `${UPGRADE_NAMES_EN[m.research]} level ${m.level} complete.`;
+    case 'learned':
+      return fi ? `Kehitys valmistui: ${researchName(m.research, 'fi')}.` : `Research complete: ${researchName(m.research, 'en')}.`;
     case 'spyExposed':
       return fi ? 'Vakooja paljastui!' : 'Spy was exposed!';
     case 'buildingDone':
@@ -1015,6 +1032,8 @@ export const aiLevelLabel = (level: 'easy' | 'normal' | 'hard', lang: Lang = cur
 export const productNameOf = (k: ProductKind, isBuildingUpg: boolean, lang: Lang = currentLang): string =>
   k === 'weapons' || k === 'armor'
     ? (lang === 'fi' ? UPGRADE_NAMES_FI : UPGRADE_NAMES_EN)[k]
+    : k in RESEARCH_NAMES_EN
+    ? researchName(k as ResearchKind, lang)
     : isBuildingUpg
       ? buildingName(k as BuildingKind, lang)
       : cap(unitName(k as UnitKind, false, lang));

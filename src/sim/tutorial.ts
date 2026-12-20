@@ -4,7 +4,7 @@ import { createBelief, observeOwn, seeWorld, syncHoldings } from './belief';
 import { addBuilding, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
 import { initClimate, setTutorialClimate } from './climate';
-import { BUILDINGS, MANA, TRAINING, autoUnlocked, canPromoteIn, isMain } from './data';
+import { BUILDINGS, MANA, TRAINING, autoUnlocked, canPromoteIn, isMain, researchesOf } from './data';
 import { startCourier } from './messengers';
 import { halt } from './movement';
 import { makeOrder, receiveOrder } from './orders';
@@ -205,6 +205,7 @@ export function createTutorialDirector(faction: Faction = 'brute'): {
 
   // Pelaaja 0: kuningas ja alkuresurssit
   const p0 = w.players[0]!;
+  p0.research = researchesOf(faction); // tutoriaalissa ei ole oppiaineiden tornia: vaiheet avaavat joukot luvillaan
   p0.gold = 650;
   p0.wood = 260;
   const chart = emptyChart(w.mapSize);

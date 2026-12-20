@@ -67,6 +67,17 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 - **Lumber mill:** puun voi tuoda myös sinne.
 - **Blacksmith:** kehittää aseita ja haarniskoja kolme tasoa. Aseet: +10 % vahinkoa tasolta, haarniskat: +1,5 panssaria tasolta. Koskee kaikkia omia taistelujoukkoja, myös kaukaisia. *(oletus)*
 - **Stable (talli):** ratsuväki ja kentaurit. Vaatii fortressin ja blacksmithin. 200 kultaa, 150 puuta, 50 s.
+- **The tower of knowledge (oppiaineiden torni):** kehitykset, jotka avaavat joukkoja. Vaatii fortressin ja blacksmithin. 150 kultaa, 150 puuta, 45 s, 2×2, 700 hp. Kukin kehitys tehdään kerran ja säilyy, vaikka torni tuhoutuisi. *(päätetty 20.12.2026)*
+
+  | Kehitys | Kulta / puu | Aika | Avaa |
+  |---|---|---|---|
+  | Räjähteet (Explosives) | 200 / 120 | 45 s | Pommittaja, lentävä vaunu (Brute), ruutikärry (Brute), tulilaiva (Brute, Saaristo), miinalaiva (Saaristo) |
+  | Petojen kesytys (Beast taming) | 180 / 100 | 45 s | Kentauri, griippiratsastaja (Noble), jätti (Brute) |
+  | Kielletyt taiat (Forbidden magic) | 200 / 100 | 45 s | Säävelho (Noble), manaaja (Brute) |
+  | Raskaat laivat (Heavy ships) | 250 / 150 | 55 s | Taistelulaiva, lippulaiva. Vain Saaristossa |
+  | Sukellustekniikka (Diving) | 150 / 80 | 35 s | Sukellusvene. Vain Noblella Saaristossa |
+
+  Joukot tehdään samoissa rakennuksissa kuin ennenkin. Tutoriaaleissa tornia ei ole, ja joukot avautuvat vaiheiden mukaan.
 - **Workshop:** katapultit, flying wagon ja M.O.L.E. *(Rakennus on Clauden lisäys. oletus)*
 - **Scout tower:** näkee 14 ruudun päähän.
 - **Archer tower:** ampuu 9–13 vahinkoa 1,2 s välein, kantama 7, osuu myös ilmaan.
