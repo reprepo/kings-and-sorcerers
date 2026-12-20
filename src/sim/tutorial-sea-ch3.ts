@@ -140,14 +140,15 @@ function airComplex(faction: Faction): SeaStep {
   const brute = faction === 'brute';
   return {
     id: 'air_complex',
-    needs: () => [
+    needs: (k) => [
       { kind: 'lumberMill', n: 1 }, { kind: 'blacksmith', n: 1 }, { kind: 'airComplex', n: 1 }, { kind: 'worker', n: 1 },
-      { kind: 'fighter', n: FIGHTERS }, { kind: 'bomber', n: BOMBERS },
+      ...k.researchNeeds('explosives'), { kind: 'fighter', n: FIGHTERS }, { kind: 'bomber', n: BOMBERS },
       ...(brute ? [{ kind: 'flyingWagon', n: 1 } as const] : []), // vapaaehtoiseenkin on varaa, mutta vaihe valmistuu ilman sitä
     ],
     done: (k) => k.hasDone('airComplex') && k.count('fighter') >= FIGHTERS && k.count('bomber') >= BOMBERS,
     skip(k) {
       const air = k.ensureBuilding('airComplex', AIR_SPOT), near = { x: air.x + 1.5, y: air.y + 5 };
+      k.learn('explosives');
       k.ensureUnits('fighter', FIGHTERS, near);
       k.ensureUnits('bomber', BOMBERS, near);
     },
@@ -155,17 +156,18 @@ function airComplex(faction: Faction): SeaStep {
       const air = k.building('airComplex'), f = Math.min(FIGHTERS, k.count('fighter')), b = Math.min(BOMBERS, k.count('bomber'));
       return {
         titleEn: 'Build an air force', titleFi: 'Rakenna ilmavoimat',
-        bodyEn: `Select a worker, open the Tech tab [X] and build an Air complex [E]. It requires a Fortress, a Lumber mill and a Blacksmith, which you already have. Then train ${FIGHTERS} Fighters [H] and ${BOMBERS} Bombers [B]. Fighters hit only flying units. Bombers hit only ground units, buildings and ships.${brute ? ' As the Brute you can also build a Flying wagon [F]: a slow but very tough bomber.' : ''}`,
-        bodyFi: `Valitse työläinen, avaa Kehitys-välilehti [X] ja rakenna ilmakeskus [E]. Se vaatii linnoituksen, sahan ja sepän pajan, jotka sinulla jo on. Kouluta sitten ${FIGHTERS} hävittäjää [H] ja ${BOMBERS} pommittajaa [B]. Hävittäjä osuu vain lentäviin. Pommittaja osuu vain maajoukkoihin, rakennuksiin ja laivoihin.${brute ? ' Brutena voit tehdä myös lentävän vaunun [F]: se on hidas mutta erittäin kestävä pommittaja.' : ''}`,
+        bodyEn: `Select a worker, open the Tech tab [X] and build an Air complex [E]. It requires a Fortress, a Lumber mill and a Blacksmith, which you already have. Then train ${FIGHTERS} Fighters [H] and ${BOMBERS} Bombers [B]. Fighters hit only flying units. Bombers hit only ground units, buildings and ships.${brute ? ' As the Brute you can also build a Flying wagon [F]: a slow but very tough bomber.' : ' They require Explosives [E], researched at the Tower of knowledge.'}`,
+        bodyFi: `Valitse työläinen, avaa Kehitys-välilehti [X] ja rakenna ilmakeskus [E]. Se vaatii linnoituksen, sahan ja sepän pajan, jotka sinulla jo on. Kouluta sitten ${FIGHTERS} hävittäjää [H] ja ${BOMBERS} pommittajaa [B]. Hävittäjä osuu vain lentäviin. Pommittaja osuu vain maajoukkoihin, rakennuksiin ja laivoihin.${brute ? ' Brutena voit tehdä myös lentävän vaunun [F]: se on hidas mutta erittäin kestävä pommittaja.' : ' Se vaatii viisaiden tornista kehityksen Räjähteet [E].'}`,
         tipEn: 'Aircraft are machines: they do not heal by themselves. A worker repairs them (Repair [R]).',
         tipFi: 'Ilmajoukot ovat koneita, joten ne eivät parane itsestään. Työläinen korjaa ne (Korjaa [R]).',
         checklist: [
           chk('complex', k.hasDone('airComplex'), 'Build an Air complex (Tech tab)', 'Rakenna ilmakeskus (Kehitys-välilehti)'),
           chk('fighters', f >= FIGHTERS, `Train Fighters (${f}/${FIGHTERS})`, `Kouluta hävittäjiä (${f}/${FIGHTERS})`),
+          ...(brute ? [] : k.researchChecks('explosives', 'Explosives', 'Räjähteet')), // Brute kehitti ne tulilaivaa varten
           chk('bombers', b >= BOMBERS, `Train Bombers (${b}/${BOMBERS})`, `Kouluta pommittajia (${b}/${BOMBERS})`),
           ...(brute ? [chk('wagon', k.count('flyingWagon') > 0, 'Train a Flying wagon', 'Kouluta lentävä vaunu', true)] : []),
         ],
-        spotlight: { at: air ? centreOf(air) : AIR_SPOT, radius: 5, key: air?.done ? 'air-train' : 'air-build' },
+        spotlight: (air?.done && !brute ? k.researchSpot('explosives') : null) ?? { at: air ? centreOf(air) : AIR_SPOT, radius: 5, key: air?.done ? 'air-train' : 'air-build' },
       };
     },
   };

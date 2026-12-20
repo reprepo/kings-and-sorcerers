@@ -88,23 +88,23 @@ describe('tutoriaalin valitsin: Erikoisjoukot', () => {
 });
 
 describe('hävityn vaiheen uusinta', () => {
-  const at = (stepIndex: number, canRetry?: boolean): Pick<TutorialState, 'stepIndex' | 'stepCount' | 'canRetry'> => ({ stepIndex, stepCount: 11, ...(canRetry === undefined ? {} : { canRetry }) });
+  const at = (stepIndex: number, canRetry?: boolean): Pick<TutorialState, 'stepIndex' | 'stepCount' | 'canRetry'> => ({ stepIndex, stepCount: 12, ...(canRetry === undefined ? {} : { canRetry }) });
   const none = (): void => { /* ei käytössä */ };
   it('nappi aloittaa hävitystä vaiheesta, ja teksti kertoo, onko se hyökkäys vai lopputaistelu', () => {
     for (const [lang, attack, finale] of [['fi', 'Yritä hyökkäystä uudestaan', 'Yritä lopputaistelua uudestaan'], ['en', 'Retry the attack', 'Retry the final battle']] as const) {
       setLang(lang);
       const started: number[] = [];
-      const buttons = [7, 10].map((step) => fake(retryButton(at(step, true), 'tappio', (s) => started.push(s))!));
+      const buttons = [8, 11].map((step) => fake(retryButton(at(step, true), 'tappio', (s) => started.push(s))!));
       expect(buttons.map((b) => b.textContent)).toEqual([attack, finale]);
       for (const b of buttons) b.click();
-      expect(started).toEqual([7, 10]);
+      expect(started).toEqual([8, 11]);
     }
   });
   it('nappia ei ole voiton jälkeen, muissa vaiheissa eikä tavallisessa ottelussa', () => {
-    expect(retryButton(at(7, true), 'voitto', none)).toBeNull();
-    expect(retryButton(at(7, true), 'kesken', none)).toBeNull();
-    expect(retryButton(at(7, false), 'tappio', none)).toBeNull();
-    expect(retryButton(at(10), 'tappio', none)).toBeNull();
+    expect(retryButton(at(8, true), 'voitto', none)).toBeNull();
+    expect(retryButton(at(8, true), 'kesken', none)).toBeNull();
+    expect(retryButton(at(8, false), 'tappio', none)).toBeNull();
+    expect(retryButton(at(11), 'tappio', none)).toBeNull();
     expect(retryButton(null, 'tappio', none)).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import { drawBuildings } from './scouts';
 import { ensureFunds, rescueUnitsFromIce } from './tutorial-kit';
 import { FOE_WORKS, FORT, raise, SeaFoe } from './tutorial-sea-foe';
 import { chk, type SeaKit, type SeaStep } from './tutorial-sea-kit';
-import { COAST_TOWER, ENEMY_BASE, HARBOUR, HOME_SEA, ISLANDS, PLAYER_BASE } from './tutorial-sea-map';
+import { COAST_TOWER, ENEMY_BASE, HARBOUR, HOME_SEA, ISLANDS, KNOWLEDGE_SPOT, PLAYER_BASE } from './tutorial-sea-map';
 import { T, TPS, type BuildingKind, type Faction, type Vec } from './types';
 import { dist, tileOf, vec, type Building, type Unit } from './world';
 
@@ -65,6 +65,7 @@ function standardArmy(k: SeaKit): void {
   k.ensureBuilding('lumberMill', { x: 18, y: 68 });
   k.ensureBuilding('blacksmith', { x: 29, y: 75 });
   k.ensureBuilding('manaFountain', { x: 22, y: 66 });
+  k.ensureBuilding('knowledgeTower', KNOWLEDGE_SPOT);
   k.ensureShipyard();
   const air = k.ensureBuilding('airComplex', { x: 33, y: 72 });
   k.ensureUnits('worker', 8, { x: 19.5, y: 74.5 });
@@ -154,10 +155,11 @@ export function chapterFour(faction: Faction): SeaStep[] {
     needs(k) {
       const ordered = k.w.buildings.some((b) => b.owner === 0 && b.queue.some((q) => (q.kind === 'battleship' || q.kind === 'flagship') && !q.unpaid));
       // Lippulaivan varat ja ruokatila riittävät myös taistelulaivaan, joten pelaaja saa valita.
-      return [{ kind: 'shipyard', n: 1 }, ...(gunships(k).length > 0 || ordered ? [] : [{ kind: 'flagship' as const, n: 1 }])];
+      return [{ kind: 'shipyard', n: 1 }, ...(gunships(k).length > 0 || ordered ? [] : [...k.researchNeeds('heavyShips'), { kind: 'flagship' as const, n: 1 }])];
     },
     done: shelled,
     skip(k) {
+      k.learn('heavyShips');
       if (gunships(k).length === 0) k.ensureUnits('battleship', 1, HOME_SEA);
       for (const b of coastTowers(k)) k.raze(b);
     },
@@ -165,15 +167,16 @@ export function chapterFour(faction: Faction): SeaStep[] {
       const ship = gunships(k).length > 0, yard = k.building('shipyard'), tower = coastTowers(k).find((b) => targets?.has(b.id));
       return {
         titleEn: 'Shell the enemy shore', titleFi: 'Tulita vihollisen rantaa',
-        bodyEn: 'Summer is back and the ice has melted. Your Fortress is now a Castle, which unlocks the Flagship. Click the Shipyard and build a Battleship [B] or a Flagship [F]. Sail it to the enemy island, press Attack ground [G] and click the tower on the shore. Other ships reach only 3 tiles inland.',
-        bodyFi: 'Kesä palasi ja jää suli. Linnoituksesi on nyt Linna, joten voit tehdä myös lippulaivan. Klikkaa telakkaa ja tee Taistelulaiva [B] tai Lippulaiva [F]. Aja se vihollisen saaren edustalle, paina Ammu kohtaan [G] ja klikkaa rannan tornia. Muut laivat yltävät maalle vain 3 ruutua.',
+        bodyEn: 'Summer is back and the ice has melted. Your Fortress is now a Castle, which the Flagship requires. Research Heavy ships [H] at the Tower of knowledge. Then click the Shipyard and build a Battleship [B] or a Flagship [F]. Sail it to the enemy island, press Attack ground [G] and click the tower on the shore. Other ships reach only 3 tiles inland.',
+        bodyFi: 'Kesä palasi ja jää suli. Linnoituksesi on nyt Linna, jonka lippulaiva vaatii. Kehitä viisaiden tornissa Raskaat laivat [H]. Klikkaa sitten telakkaa ja tee Taistelulaiva [B] tai Lippulaiva [F]. Aja se vihollisen saaren edustalle, paina Ammu kohtaan [G] ja klikkaa rannan tornia. Muut laivat yltävät maalle vain 3 ruutua.',
         tipEn: 'The Battleship reaches 7 tiles and is strong against buildings. The Flagship reaches 16 tiles on land and carries its own command radius, but it is very slow.',
         tipFi: 'Taistelulaiva yltää 7 ruutua ja on vahva rakennuksia vastaan. Lippulaiva yltää maalle 16 ruutua ja tuo käskyalueen mukanaan, mutta on hyvin hidas.',
         checklist: [
+          ...k.researchChecks('heavyShips', 'Heavy ships', 'Raskaat laivat'),
           chk('gunship', ship, 'Build a Battleship or a Flagship', 'Tee taistelulaiva tai lippulaiva'),
           chk('tower', shelled(k), 'Destroy a tower on the enemy shore', 'Tuhoa torni vihollisen rannalta'),
         ],
-        spotlight: !ship && yard ? { at: centreOf(yard), radius: 5, key: 'shell-yard' }
+        spotlight: !ship && yard ? k.researchSpot('heavyShips', true) ?? { at: centreOf(yard), radius: 5, key: 'shell-yard' }
           : { at: tower ? centreOf(tower) : { x: COAST_TOWER.x + 1, y: COAST_TOWER.y + 1 }, radius: 5, key: 'shell-tower' },
       };
     },

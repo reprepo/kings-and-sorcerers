@@ -362,26 +362,28 @@ function fireShipStep(dismiss: Dismiss): SeaStep {
       }
       if (hits > 0) { k.remove(pair); k.tellGone(bombs); }
     },
-    needs: () => [{ kind: 'shipyard', n: 1 }, { kind: 'fireShip', n: 1 }],
+    needs: (k) => [{ kind: 'shipyard', n: 1 }, ...k.researchNeeds('explosives'), { kind: 'fireShip', n: 1 }],
     done: () => hits > 0,
     skip(k) {
       dismiss(k, true);
       k.remove(pair);
+      k.learn('explosives');
       k.ensureUnits('fireShip', 1, HOME_SEA);
     },
     card(k) {
       const ready = k.count('fireShip') > 0 || hits > 0;
       return {
         titleEn: 'The Fire Ship', titleFi: 'Tulilaiva',
-        bodyEn: 'A fire ship explodes once and hits every ship within 2 tiles, also your own. Two enemy ships lie at anchor close together. Train a fire ship at the shipyard and send it between them: it explodes by itself when it reaches an enemy ship.',
-        bodyFi: 'Tulilaiva räjähtää kerran ja osuu kaikkiin laivoihin 2 ruudun säteellä, myös omiin. Kaksi vihollislaivaa on ankkurissa lähekkäin. Tee telakalla tulilaiva ja aja se niiden väliin: se räjähtää itse, kun se pääsee vihollislaivan viereen.',
+        bodyEn: 'A fire ship explodes once and hits every ship within 2 tiles, also your own. Two enemy ships lie at anchor close together. Build a Tower of knowledge and research Explosives [E]. Then train a fire ship at the shipyard and send it between them: it explodes by itself when it reaches an enemy ship.',
+        bodyFi: 'Tulilaiva räjähtää kerran ja osuu kaikkiin laivoihin 2 ruudun säteellä, myös omiin. Kaksi vihollislaivaa on ankkurissa lähekkäin. Rakenna viisaiden torni ja kehitä siellä Räjähteet [E]. Tee sitten telakalla tulilaiva ja aja se niiden väliin: se räjähtää itse, kun se pääsee vihollislaivan viereen.',
         tipEn: 'Keep your other ships well away. A fire ship that is sunk does not explode.',
         tipFi: 'Pidä muut laivasi kaukana. Upotettu tulilaiva ei räjähdä.',
         checklist: [
+          ...k.researchChecks('explosives', 'Explosives', 'Räjähteet', true),
           chk('train', ready, 'Train a fire ship at the shipyard', 'Tee tulilaiva telakalla'),
           chk('explode', hits > 0, 'Blow it up next to the enemy ships', 'Räjäytä se vihollislaivojen vieressä'),
         ],
-        spotlight: ready ? { at, radius: 5, key: `sea9-pair-${at.x}` } : yardSpot(k, 'sea9-yard'),
+        spotlight: ready ? { at, radius: 5, key: `sea9-pair-${at.x}` } : k.researchSpot('explosives', true) ?? yardSpot(k, 'sea9-yard'),
       };
     },
   };
@@ -417,10 +419,11 @@ function submarineStep(dismiss: Dismiss): SeaStep {
       drawn = all.size;
       dismiss(k, brought.size >= COAST_GOAL);
     },
-    needs: () => [{ kind: 'shipyard', n: 1 }, { kind: 'submarine', n: 1 }],
+    needs: (k) => [{ kind: 'shipyard', n: 1 }, ...k.researchNeeds('diving'), { kind: 'submarine', n: 1 }],
     done: () => brought.size >= COAST_GOAL,
     skip(k) {
       dismiss(k, true);
+      k.learn('diving');
       k.ensureUnits('submarine', 1, HOME_SEA);
       k.reveal(STRONG_SEA, 13);
     },
@@ -428,16 +431,17 @@ function submarineStep(dismiss: Dismiss): SeaStep {
       const ready = drawn > 0 || k.count('submarine') > 0, n = Math.min(COAST_GOAL, drawn), enough = n >= COAST_GOAL;
       return {
         titleEn: 'The Submarine', titleFi: 'Sukellusvene',
-        bodyEn: 'A submarine sketches the map like a Scout, but sees much farther. The enemy notices it only within 2 tiles of land. Train one at the shipyard and sail it along the shore of the enemy main island in the northeast, then return it to your shipyard: only there is the sketch added to your map.',
-        bodyFi: 'Sukellusvene piirtää karttaa kuten tiedustelija, mutta näkee paljon kauemmas. Vihollinen huomaa sen vain enintään 2 ruudun päässä rannasta. Tee sellainen telakalla, aja se koillisessa olevan vihollisen pääsaaren rannan vieritse ja tuo se takaisin telakalle: vasta siellä piirros siirtyy kartallesi.',
+        bodyEn: 'A submarine sketches the map like a Scout, but sees much farther. The enemy notices it only within 2 tiles of land. Build a Tower of knowledge and research Diving [D]. Then train a submarine at the shipyard and sail it along the shore of the enemy main island in the northeast, then return it to your shipyard: only there is the sketch added to your map.',
+        bodyFi: 'Sukellusvene piirtää karttaa kuten tiedustelija, mutta näkee paljon kauemmas. Vihollinen huomaa sen vain enintään 2 ruudun päässä rannasta. Rakenna viisaiden torni ja kehitä siellä Sukellustekniikka [D]. Tee sitten telakalla sukellusvene, aja se koillisessa olevan vihollisen pääsaaren rannan vieritse ja tuo se takaisin telakalle: vasta siellä piirros siirtyy kartallesi.',
         tipEn: 'Hold Shift and click several spots along the shore. With Return to shipyard [H] on, the submarine comes back by itself.',
         tipFi: 'Pidä Shift pohjassa ja klikkaa useita kohtia rannan vierestä. Kun Palaa telakalle [H] on päällä, sukellusvene palaa itse.',
         checklist: [
+          ...k.researchChecks('diving', 'Diving', 'Sukellustekniikka', true),
           chk('train', ready, 'Train a submarine at the shipyard', 'Tee sukellusvene telakalla'),
           chk('scout', enough, `Explore the enemy shore (${n}/${COAST_GOAL})`, `Tutki vihollisen rantaa (${n}/${COAST_GOAL})`),
           chk('return', brought.size >= COAST_GOAL, 'Bring the sketch to your shipyard', 'Tuo piirros telakallesi'),
         ],
-        spotlight: !ready ? yardSpot(k, 'sea9-yard') : enough ? yardSpot(k, 'sea9-return') : { at: STRONG_SEA, radius: 7, key: 'sea9-coast' },
+        spotlight: !ready ? k.researchSpot('diving', true) ?? yardSpot(k, 'sea9-yard') : enough ? yardSpot(k, 'sea9-return') : { at: STRONG_SEA, radius: 7, key: 'sea9-coast' },
       };
     },
   };

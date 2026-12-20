@@ -84,10 +84,11 @@ class Wave {
   clear(k: SpecialKit): void { k.remove(this.ids); this.ids = []; }
 }
 
-/** Pyhäkkö ja taikajoukko: vaiheiden 6 ja 7 yhteinen alku. */
-const mageNeeds = (k: SpecialKit): StepNeed[] => [{ kind: 'blacksmith', n: 1 }, { kind: 'manaFountain', n: 1 }, { kind: k.kinds.mage, n: 1 }];
+/** Kielletyt taiat, pyhäkkö ja taikajoukko: vaiheiden 7 ja 8 yhteinen alku. */
+const mageNeeds = (k: SpecialKit): StepNeed[] => [{ kind: 'blacksmith', n: 1 }, ...k.researchNeeds('forbiddenMagic'), { kind: 'manaFountain', n: 1 }, { kind: k.kinds.mage, n: 1 }];
 function giveMage(k: SpecialKit): void {
   k.ensureBuilding('blacksmith', TECH_SPOT);
+  k.learn('forbiddenMagic');
   k.ensureBuilding('manaFountain', SANCTUM_SPOT);
   k.ensureUnits(k.kinds.mage, 1, SANCTUM_SPOT);
 }
@@ -101,9 +102,9 @@ function mageChecks(k: SpecialKit, en: string, fi: string): TutorialChecklistIte
   ];
 }
 const mageSpot = (k: SpecialKit): { at: Vec; radius: number; key: string } =>
-  ({ at: spotOf(k, 'manaFountain', SANCTUM_SPOT), radius: 5, key: k.hasDone('manaFountain') ? 'special-mage-train' : 'special-mage-sanctum' });
+  k.researchSpot('forbiddenMagic') ?? ({ at: spotOf(k, 'manaFountain', SANCTUM_SPOT), radius: 5, key: k.hasDone('manaFountain') ? 'special-mage-train' : 'special-mage-sanctum' });
 
-// ---- 5. Yöisku ----
+// ---- 6. Yöisku ----
 
 /** Brute: jätti murskaa vartioleirin. */
 function giantStep(): SpecialStep {
@@ -198,7 +199,7 @@ function spyStep(): SpecialStep {
   };
 }
 
-// ---- 6. Taikajoukko, osa 1 ----
+// ---- 7. Taikajoukko, osa 1 ----
 
 /** Brute: manaaja nostaa kaatuneen, ja automaattinosto kytketään päälle. */
 function necromancerStep(): SpecialStep {
@@ -227,11 +228,12 @@ function necromancerStep(): SpecialStep {
       const ready = k.count('necromancer') > 0;
       return {
         titleEn: 'Necromancer: raise the fallen', titleFi: 'Manaaja: nosta kaatuneet',
-        bodyEn: 'Build a Magical Sanctum and train a Necromancer. A small enemy patrol then attacks your base: defeat it. Select the Necromancer, press Raise dead [J] and click a fallen unit. Then turn on automatic raising: right-click the Raise dead button, or press Shift+C.',
-        bodyFi: 'Rakenna taian pyhäkkö ja kouluta manaaja. Silloin pieni vihollispartio hyökkää tukikohtaasi: lyö se. Valitse manaaja, paina Nosta kaatunut [J] ja klikkaa kaatunutta. Kytke sitten automaattinosto: klikkaa Nosta kaatunut -nappia oikealla tai paina Shift+C.',
+        bodyEn: 'Research Forbidden magic [M] at the Tower of knowledge, build a Magical Sanctum and train a Necromancer. A small enemy patrol then attacks your base: defeat it. Select the Necromancer, press Raise dead [J] and click a fallen unit. Then turn on automatic raising: right-click the Raise dead button, or press Shift+C.',
+        bodyFi: 'Kehitä viisaiden tornissa Kielletyt taiat [M], rakenna taian pyhäkkö ja kouluta manaaja. Silloin pieni vihollispartio hyökkää tukikohtaasi: lyö se. Valitse manaaja, paina Nosta kaatunut [J] ja klikkaa kaatunutta. Kytke sitten automaattinosto: klikkaa Nosta kaatunut -nappia oikealla tai paina Shift+C.',
         tipEn: 'Skeletons follow the Necromancer for 60 seconds, at most five at a time. The fallen stay on the ground for 60 seconds. Your own fallen can be raised too.',
         tipFi: 'Luurangot seuraavat manaajaa 60 sekuntia, ja niitä voi olla viisi manaajaa kohti. Kaatuneet pysyvät maassa 60 sekuntia. Myös omat kaatuneet voi nostaa.',
         checklist: [
+          ...k.researchChecks('forbiddenMagic', 'Forbidden magic', 'Kielletyt taiat'),
           ...mageChecks(k, 'Necromancer', 'manaaja'),
           chk('raise', raised, 'Raise a fallen unit as a skeleton', 'Nosta kaatunut luurangoksi'),
           chk('auto', auto, 'Turn on automatic raising', 'Kytke automaattinosto'),
@@ -281,8 +283,8 @@ function iceStep(): SpecialStep {
       const ready = k.count('weatherMage') > 0, n = Math.min(CROSSERS, across.size), over = crossed();
       const near = mageNear(k, BRIDGE_WEST, NEAR_BRIDGE), alive = carts.units(k).length;
       const ice = {
-        bodyEn: 'Build a Magical Sanctum and train a Weather Mage. Take the mage, your King or a Commander and at least 3 soldiers to the narrow spot of the river in the north. Press Ice bridge [J], click the middle of the river, and send the soldiers across at once: the bridge melts in 20 seconds.',
-        bodyFi: 'Rakenna taian pyhäkkö ja kouluta säävelho. Vie säävelho, kuningas tai komentaja ja ainakin 3 sotilasta joen kapeaan kohtaan pohjoiseen. Paina Jääsilta [J], klikkaa keskelle jokea ja lähetä sotilaat heti yli: silta sulaa 20 sekunnissa.',
+        bodyEn: 'Research Forbidden magic [M] at the Tower of knowledge, build a Magical Sanctum and train a Weather Mage. Take the mage, your King or a Commander and at least 3 soldiers to the narrow spot of the river in the north. Press Ice bridge [J], click the middle of the river, and send the soldiers across at once: the bridge melts in 20 seconds.',
+        bodyFi: 'Kehitä viisaiden tornissa Kielletyt taiat [M], rakenna taian pyhäkkö ja kouluta säävelho. Vie säävelho, kuningas tai komentaja ja ainakin 3 sotilasta joen kapeaan kohtaan pohjoiseen. Paina Jääsilta [J], klikkaa keskelle jokea ja lähetä sotilaat heti yli: silta sulaa 20 sekunnissa.',
         tipEn: 'In a match, everyone still on the ice drowns when it melts. Here they are pulled ashore. The mage must stand on land when casting.',
         tipFi: 'Ottelussa kaikki jäällä olevat hukkuvat, kun se sulaa. Täällä heidät vedetään rantaan. Säävelhon pitää loitsiessaan seistä maalla.',
       };
@@ -300,6 +302,7 @@ function iceStep(): SpecialStep {
         titleEn: 'Weather Mage: ice and fog', titleFi: 'Säävelho: jää ja sumu',
         ...(over ? fog : ice),
         checklist: [
+          ...k.researchChecks('forbiddenMagic', 'Forbidden magic', 'Kielletyt taiat'),
           ...mageChecks(k, 'Weather Mage', 'säävelho'),
           chk('ice', frozen, 'Cast an Ice bridge at the narrow spot', 'Tee jääsilta kapeaan kohtaan'),
           chk('cross', over, `Send soldiers across the ice (${n}/${CROSSERS})`, `Vie sotilaita jään yli (${n}/${CROSSERS})`),
@@ -324,7 +327,7 @@ function endSpells(k: SpecialKit): void {
   for (const a of k.w.spellAreas) a.until = k.w.tick;
 }
 
-// ---- 7. Taikajoukko, osa 2 ----
+// ---- 8. Taikajoukko, osa 2 ----
 
 /** Brute: ruumiin räjäytys ja kuolleen muisti. */
 function corpseStep(): SpecialStep {

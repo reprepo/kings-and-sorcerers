@@ -1,7 +1,7 @@
-// Erikoisjoukkotutoriaalin pelaaja, luku 1: pelaa vaiheet 1–4 kuten järkevä ihminen. Käyttää vain pelin julkista rajapintaa (näkymä, käskyt,
+// Erikoisjoukkotutoriaalin pelaaja, luku 1: pelaa vaiheet 1–5 kuten järkevä ihminen. Käyttää vain pelin julkista rajapintaa (näkymä, käskyt,
 // koulutus), joten sama ajuri käy testiin ja selaimeen. yield = yksi simulaatioaskel, yield 'teksti' = merkki katsojalle.
 import { AMBUSH } from '../src/sim/tutorial-special-ch1';
-import { BRIDGE_EAST, BRIDGE_WEST, OUTPOST, TECH_SPOT, VANGUARD_SAFE, YARD } from '../src/sim/tutorial-special-map';
+import { BRIDGE_EAST, BRIDGE_WEST, KNOWLEDGE_SPOT, OUTPOST, TECH_SPOT, VANGUARD_SAFE, YARD } from '../src/sim/tutorial-special-map';
 import { TPS, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type OwnView, type ProductKind, type TutorialGame, type UnitKind, type Vec } from '../src/sim/types';
 
 type Play = Generator<string | undefined, void, undefined>;
@@ -58,10 +58,17 @@ export function* chapterOnePlay(g: TutorialGame, _faction: Faction): Play {
   g.notifyTutorial('continue');
   yield* until('kirje luettu', () => step() !== 'letter');
 
-  // 3. Talli ja kentauri
-  yield 'talli';
+  // 3. Viisaiden torni
+  yield 'torni';
   order(home('archer', 'spearman'), { kind: 'move', points: [YARD] });
   yield* build('blacksmith', TECH_SPOT);
+  yield* build('knowledgeTower', KNOWLEDGE_SPOT);
+  train('knowledgeTower', 'beasts');
+  yield 'kehitys';
+  yield* until('pedot kesytetty', () => step() !== 'knowledge');
+
+  // 4. Talli ja kentauri
+  yield 'talli';
   yield* build('stable', TECH_SPOT);
   train('stable', 'centaur', 3);
   yield* until('kentaurit koulutettu', () => done('centaur'));
@@ -72,7 +79,7 @@ export function* chapterOnePlay(g: TutorialGame, _faction: Faction): Play {
   }
   yield* until('etuvartio tuhottu', () => step() !== 'centaur', TPS);
 
-  // 4. Kilpimies
+  // 5. Kilpimies
   yield 'silta';
   train('barracks', 'shieldBearer', 2);
   yield* until('kilpimiehet koulutettu', () => done('bearers'));

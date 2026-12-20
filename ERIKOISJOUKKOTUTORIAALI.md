@@ -27,7 +27,8 @@ Kaikki kohdat on vahvistettu 20.12.2026, paitsi luvussa 11 luetellut pienet yksi
 |---|---|
 | Rakenne | Yksi yhtenäinen piiritys: jokainen joukko ratkaisee yhden esteen |
 | Puolen omat joukot | Brute: jätti, ruutikärry, manaaja, lentävä vaunu. Noble: vakooja, M.O.L.E, säävelho, griippiratsastaja |
-| Yhteiset | Viestikyyhky, talli ja kentauri, kilpimies |
+| Yhteiset | Viestikyyhky, viisaiden torni, talli ja kentauri, kilpimies |
+| Viisaiden torni | Oma vaihe ennen kentauria. Pelaaja tekee kaikki tarvitsemansa kehitykset itse *(päätetty 20.12.2026)* |
 | Alkutilanne | Valmis linnoitus ja saha metsän vieressä, ei linnaa. Pelaaja rakentaa muut vaaditut rakennukset itse |
 | Loitsut | Kaikki pakollisia, jaettuna kahteen vaiheeseen |
 | Vuorokausi | Päivä, paitsi yksi yövaihe (jätti / vakooja) |
@@ -109,21 +110,21 @@ Käsin tehty 88 × 88 ruudun kartta, sama molemmille puolille.
 | Alue | Sijainti | Sisältö |
 |---|---|---|
 | Oma tukikohta | Länsi | Linnoitus, kaksi kaivosta, metsää ja saha sen vieressä |
-| Vihollisen etuvartio | Joen länsipuolella | Miekkamiehiä ja aitaus (vaihe 3) |
-| Joki ja silta | Keskellä | Sillan itäpäätä vartioivat jousimiehet (vaihe 4) |
+| Vihollisen etuvartio | Joen länsipuolella | Miekkamiehiä ja aitaus (vaihe 4) |
+| Joki ja silta | Keskellä | Sillan itäpäätä vartioivat jousimiehet (vaihe 5) |
 | Kapea kohta joessa | Pohjoinen | Enintään 4 ruutua vettä jääsiltaa varten, ei siltaa |
 | Oma etujoukko | Joen itäpuolella, etelässä | 4 sotilasta saarroksissa, käskyalueen ulkopuolella |
-| Vartioleiri | Joen itäpuolella | Torni ja varastoja (vaihe 5) |
+| Vartioleiri | Joen itäpuolella | Torni ja varastoja (vaihe 6) |
 | Kokoontumisleiri | Muurin edessä | Vihollisen kasvava armeija, tornit, aitaus ja vartijat (luku 6) |
 | Linnoitus | Itä | Muuri, tykkitorneja, sisäpiha ja kuningas |
 
-* **Rakennukset alussa:** linnoitus, parakit, jousitorni, maatiloja ja saha lähellä puita. Pelaaja rakentaa sepän pajan, tallin, taian pyhäkön, linnan, työpajan ja ilmakeskuksen.
+* **Rakennukset alussa:** linnoitus, parakit, jousitorni, maatiloja ja saha lähellä puita. Pelaaja rakentaa sepän pajan, viisaiden tornin, tallin, taian pyhäkön, linnan, työpajan ja ilmakeskuksen.
 * **Joukot alussa:** kuningas, 6 työläistä, 8 sotilasta, velho, komentaja ja viestinviejä sekä etujoukko. Velhon oppilasta ei ole.
 * Rakentaminen ja koulutus ovat noin 2,5 kertaa nopeampia kuin ottelussa, kuten muissakin tutoriaaleissa.
 
 ## 5. Erikoisjoukkojen vaiheet
 
-Vaiheita on 11 neljässä luvussa.
+Vaiheita on 12 neljässä luvussa.
 
 ### Luku 1: Joelle
 
@@ -136,53 +137,58 @@ Vaiheita on 11 neljässä luvussa.
 * Tehtävä: ammu se alas ja vie joukko kirjeen luo 20 sekunnissa.
 * Opetus: kirje paljastaa vihollisen käskyn. Se kertoo, mihin armeija kokoontuu, ja leiri ilmestyy kartalle. Jos kirjettä ei ehdi lukea, uusi kyyhky tulee.
 
-**3. Talli ja kentauri**
-* Tehtävä: rakenna sepän paja ja talli, kouluta 3 kentauria ja tuhoa etuvartio.
+**3. Viisaiden torni** *(lisätty 20.12.2026)*
+* Tehtävä: rakenna sepän paja ja viisaiden torni ja kehitä **Petojen kesytys (B)**.
+* Opetus: monet erikoisjoukot vaativat kehityksen tornissa. Kehitys tehdään kerran ja säilyy, vaikka torni tuhoutuisi. Petojen kesytys avaa kentaurin sekä jätin (Brute) tai griippiratsastajan (Noble).
+* Muut kehitykset pelaaja tekee vaiheissa, joissa niitä tarvitaan: Kielletyt taiat vaiheessa 7 ja Brute Räjähteet vaiheessa 9. Noble voi kehittää Räjähteet lopputaistelussa pommittajaa varten.
+
+**4. Talli ja kentauri**
+* Tehtävä: rakenna talli, kouluta 3 kentauria ja tuhoa etuvartio.
 * Opetus: kentauri ampuu juostessaan ja väistää itse. **Pidä paikka (D)** estää väistämisen. Ratsumies saa kentaurin kiinni.
 
-**4. Kilpimies**
+**5. Kilpimies**
 * Tehtävä: kouluta 2 kilpimiestä, kytke **kilpimuuri (X)** ja valtaa silta.
 * Opetus: muurin takana olevat ottavat nuolista 60 % vähemmän vahinkoa. Kilpimies torjuu lähitaisteluiskun 8 sekunnin välein ja tainnuttaa lyöjän. Räjähdyksiin kilpi ei auta.
 
 ### Luku 2: Yö ja taika
 
-**5. Yöisku**
+**6. Yöisku**
 * Yö laskeutuu vaiheen alussa, ja päivä palaa sen jälkeen.
 * **Brute, jätti:** kouluta jätti ja murskaa vartioleirin rakennukset. Jätin iskut osuvat myös omiin.
 * **Noble, vakooja:** kouluta vakooja, hiivi linnoituksen luo ja tuo piirros kotiin. Vakooja ei paljastu yöllä, mutta päivällä kuningas ja tornit huomaavat sen.
 * Opetus molemmille: kyyhky ei lähde yöllä, vaan käskyn vie viestinviejä.
 
-**6. Taikajoukko, osa 1**
-* Pelaaja rakentaa taian pyhäkön ja kouluttaa taikajoukkonsa.
+**7. Taikajoukko, osa 1**
+* Pelaaja kehittää viisaiden tornissa **Kielletyt taiat (M)**, rakentaa taian pyhäkön ja kouluttaa taikajoukkonsa.
 * **Brute, manaaja:** pieni partio hyökkää ja jättää kaatuneita. Nosta kaatunut ja kytke automaattinosto. Luurankoja saa olla viisi manaajaa kohti.
 * **Noble, säävelho:** tee **jääsilta** joen kapeaan kohtaan ja vie joukko yli ennen sulamista. Pysäytä sitten ruutikärryjen hyökkäys **sumulla**, jossa ruuti ei räjähdä.
 
-**7. Taikajoukko, osa 2**
+**8. Taikajoukko, osa 2**
 * **Brute, manaaja:** räjäytä kaatunut vihollisten keskellä. Lue sitten kaatuneesta viestinviejästä **kuolleen muistilla**, milloin armeija hyökkää.
 * **Noble, säävelho:** hidasta hyökkääjät **mudalla**. Hidasta vihollisen lentävää vaunua **vastatuulella** ja iske siihen **salamalla**.
 * Loitsut maksavat yhteensä enemmän kuin yhden täyden manan, joten tutoriaali nopeuttaa manan palautumista. Kohteita tulee lisää, kunnes loitsu onnistuu.
 
 ### Luku 3: Murto
 
-**8. Linna ja vihollisen hyökkäys**
+**9. Linna ja vihollisen hyökkäys**
 * Tehtävä: päivitä linnoitus linnaksi, rakenna työpaja ja tee 2 ruutikärryä tai M.O.L.E.
 * Tapahtuma: kun nämä ovat valmiina, vihollisen keräämä armeija lähtee liikkeelle. Varoitus tulee 20 sekuntia ennen.
-* **Brute:** aseta kärryt **ansaksi (K)** tielle. Vihollinen näkee ne puina.
+* **Brute:** kehitä viisaiden tornissa **Räjähteet (E)**, jotka ruutikärry vaatii. Aseta kärryt **ansaksi (K)** tielle. Vihollinen näkee ne puina.
 * **Noble:** **kaivaudu (B)** M.O.L.E:lla armeijan alle ja nouse pintaan sen keskellä.
 * Pelaajan kuningas voi kuolla. Häviön jälkeen loppuruudussa on nappi **Yritä hyökkäystä uudestaan**.
 
-**9. Muuri**
+**10. Muuri**
 * **Brute:** räjäytä muuriin aukko ruutikärryllä. Yksi kärry riittää tavalliseen muuriin.
 * **Noble:** kulje M.O.L.E:lla muurin ali ja tuhoa portin vartijat sisäpuolelta.
 
-**10. Ilmaisku**
+**11. Ilmaisku**
 * Tehtävä: rakenna ilmakeskus ja tee puolen oma lentäjä. Ilmakeskuksen vaatimat saha ja sepän paja ovat jo valmiina.
 * **Brute, lentävä vaunu:** pommita tykkitornit käskyllä **Ammu kohtaan (G)**. Pommit osuvat myös omiin.
 * **Noble, griippiratsastaja:** tee syöksyisku katapulttiin, sieppaa vihollisen kyyhky ja **laskeudu (B)** paranemaan.
 
 ### Luku 4: Loppu
 
-**11. Lopputaistelu**
+**12. Lopputaistelu**
 * Tehtävä: surmaa vihollisen kuningas. Kaikki opetetut joukot ovat käytössä.
 * Vihollinen on kerännyt leiriin uuden armeijan, joka tekee ensimmäisen aallon. Kaikki maa-aallot lähtevät leiristä. Seuraavat aallot kovenevat kaksi kertaa ja pysyvät sitten samankokoisina. Jokaisesta varoitetaan 20 sekuntia ennen.
 * Rakennusten tuhoaminen lopettaa täydennykset kuten Saaristossa: parakit, talli, työpaja ja ilmakeskus kukin omat joukkonsa, linnoitus kaikki.
@@ -207,7 +213,7 @@ Vaiheita on 11 neljässä luvussa.
 ### Leiri
 
 * Leiriä suojaavat tornit, aitaus ja vartijat, jotka eivät lähde hyökkäykseen mukaan.
-* **Rynnäkkö ei riitä.** Leirin tuhoamiseen tarvitaan katapultteja ja manaaja tai säävelho. Katapultti vaatii työpajan, joten käytännössä leirin voi tuhota vasta vaiheessa 8.
+* **Rynnäkkö ei riitä.** Leirin tuhoamiseen tarvitaan katapultteja ja manaaja tai säävelho. Katapultti vaatii työpajan, joten käytännössä leirin voi tuhota vasta vaiheessa 9.
 * **Vihollinen rakentaa leiriä koko ajan uudestaan:** kaatuneiden tilalle tulee uusia joukkoja, ja tuhotut tornit ja aidat nousevat ajan myötä takaisin.
 * **Palkinto:** ennakkoisku pienentää välihyökkäystä, mutta vähintään 6 joukkoa hyökkää aina.
 * **Lopputaistelussa** leirin tuhoaminen viivyttää maa-aaltoja, kunnes leiri on rakennettu uudestaan. Pysyvästi ne loppuvat vasta, kun parakit, talli ja työpaja tai koko linnoitus on tuhottu.
@@ -215,7 +221,7 @@ Vaiheita on 11 neljässä luvussa.
 ## 7. Yhteiset säännöt
 
 * **Menetykset:** vaiheen vaatiman joukon voi aina tehdä uudestaan, koska kulta, puu ja ruokatila täydentyvät. Lopputaistelussa varat tulevat kaivoksista.
-* **Kuninkaan suoja:** kuningas ei voi kuolla muissa vaiheissa kuin 8 ja 11.
+* **Kuninkaan suoja:** kuningas ei voi kuolla muissa vaiheissa kuin 9 ja 12.
 * **Uusintayritys** aloittaa vaiheen valmiilla tukikohdalla ja vakiojoukoilla, ei pelaajan omasta tilanteesta. Näin toimii myös Saaristo.
 * **Ohita vaihe** täydentää puuttuvat rakennukset ja joukot.
 * Kaikki tekstit suomeksi ja englanniksi.
@@ -230,7 +236,7 @@ Vaiheita on 11 neljässä luvussa.
 | Erikoisjoukot | Uudet `src/sim/tutorial-special.ts`, `-map.ts`, `-foe.ts` ja `-ch1.ts`–`-ch4.ts` | Ohjaaja, kartta, vihollisen armeija ja vaiheet |
 | Luvat | `src/sim/tutorial-kit.ts` | Kilpimuuri pois pysyvästi lukituista |
 | Rajapinta | `src/sim/types.ts`, `game.ts` | `TutorialPart` saa arvon `'special'`. Tutoriaalin tila kertoo, voiko vaiheen yrittää uudestaan |
-| Valikko ja loppuruutu | `src/ui/menus.ts`, `app.ts`, `match.ts`, `tutorial-ui.ts` | Kolmas valinta, kortit ja uusintanappi myös vaiheelle 8 |
+| Valikko ja loppuruutu | `src/ui/menus.ts`, `app.ts`, `match.ts`, `tutorial-ui.ts` | Kolmas valinta, kortit ja uusintanappi myös vaiheelle 9 |
 
 ### Riskit
 

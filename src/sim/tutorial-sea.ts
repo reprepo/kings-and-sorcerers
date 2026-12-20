@@ -18,7 +18,7 @@ import { SEA_FINALE, SEA_STEPS, SeaKit, seaStep, type SeaStepId } from './tutori
 import { ENEMY_BASE, ISLANDS, PLAYER_BASE, buildSeaMap } from './tutorial-sea-map';
 import { StepDirector } from './tutorial-steps';
 import {
-  TPS, type BuildingKind, type Faction, type ProductKind, type SpellKind, type TutorialPermissions, type UnitKind, type Vec,
+  TPS, type BuildingKind, type Faction, type ProductKind, type ResearchKind, type SpellKind, type TutorialPermissions, type UnitKind, type Vec,
 } from './types';
 import { addUnit, createWorld, type World } from './world';
 
@@ -50,18 +50,25 @@ export function seaPermissions(step: number, faction: Faction): TutorialPermissi
   if (from('shipyard')) b.push('shipyard');
   if (from('transport')) p.push('transportShip');
   if (from('convoy')) p.push('fighterShip');
-  if (from('special_ship')) p.push(faction === 'brute' ? 'fireShip' : 'submarine');
+  if (from('special_ship')) {
+    b.push('knowledgeTower');
+    if (faction === 'brute') p.push('explosives', 'fireShip'); else p.push('diving', 'submarine');
+  }
   if (from('air_defense')) p.push('rocketTower', 'antiAirShip');
   if (from('air_complex')) {
     b.push('airComplex');
     p.push('fighter', 'bomber');
+    if (faction === 'noble') p.push('explosives'); // Brute on kehittänyt ne jo tulilaivaa varten
     p.push(faction === 'brute' ? 'flyingWagon' : 'griffinRider');
   }
   if (from('island_capture')) p.push('airTransport');
-  if (from('bombardment')) p.push('battleship', 'flagship', 'minelayer', 'castle');
+  if (from('bombardment')) p.push('heavyShips', 'battleship', 'flagship', 'minelayer', 'castle');
   if (from('final_battle')) b.push('futuristicTech');
   return makePermissions(b, p, s, ALL_COMMANDS);
 }
+
+/** Nämä pelaaja kehittää itse viisaiden tornissa, jonka Erikoisjoukot jo opetti. Muut ovat valmiina alusta asti. */
+const TAUGHT: ReadonlySet<ResearchKind> = new Set<ResearchKind>(['explosives', 'diving', 'heavyShips']);
 
 /** Alkutilanteen rakennukset: vasen yläruutu. */
 const START_BUILDINGS: readonly [BuildingKind, number, number][] = [
@@ -92,7 +99,7 @@ export function createSeaDirector(faction: Faction = 'brute', startStep = 0): { 
     { mapKind: 'archipelago', islands: map.islands },
   );
   const p0 = w.players[0]!, p1 = w.players[1]!;
-  p0.research = researchesOf(faction, 'archipelago'); // tutoriaalissa ei ole viisaiden tornia: vaiheet avaavat joukot luvillaan
+  p0.research = researchesOf(faction, 'archipelago').filter((k) => !TAUGHT.has(k));
   p0.gold = 1200;
   p0.wood = 800;
   const raise = (kind: BuildingKind, x: number, y: number): void => {

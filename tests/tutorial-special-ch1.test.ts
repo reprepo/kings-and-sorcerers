@@ -6,13 +6,13 @@ import { createTutorial } from '../src/sim/game';
 import { stepScenario } from '../src/sim/sim';
 import { createSpecialDirector, specialStep } from '../src/sim/tutorial-special';
 import { AMBUSH } from '../src/sim/tutorial-special-ch1';
-import { BRIDGE_EAST, CAMP, OUTPOST, VANGUARD, VANGUARD_SAFE } from '../src/sim/tutorial-special-map';
+import { BRIDGE_EAST, CAMP, KNOWLEDGE_SPOT, OUTPOST, TECH_SPOT, VANGUARD, VANGUARD_SAFE } from '../src/sim/tutorial-special-map';
 import { T, TPS, idx, type BuildingKind, type CommandSpec, type Faction, type ProductKind, type UnitKind, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { chapterOnePlay } from './special-player-ch1';
 
 const FACTIONS: readonly Faction[] = ['noble', 'brute'];
-const IDS = ['pigeon', 'letter', 'centaur', 'shield'] as const;
+const IDS = ['pigeon', 'letter', 'knowledge', 'centaur', 'shield'] as const;
 const d = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Sama ohjaaja suoralla pääsyllä maailmaan: menetykset voi järjestää. Käskyt kulkevat silti pelaajan käskyjen reittiä. */
@@ -49,7 +49,7 @@ function rig(f: Faction, id: (typeof IDS)[number]) {
   };
 }
 
-describe('Erikoisjoukkotutoriaali, luku 1: pelaaminen', () => {
+describe('Erikoisjoukkotutoriaali, luku 1: pelaaminen', { timeout: 60_000 }, () => {
   for (const f of FACTIONS) {
     it(`${f}: koko luku pelataan käskyillä`, () => {
       const g = createTutorial(f, 'special'), seen: string[] = [];
@@ -80,14 +80,15 @@ describe('Erikoisjoukkotutoriaali, luku 1: pelaaminen', () => {
       const end = createSpecialDirector(f, specialStep('night_raid')).director.kit;
       expect(end.count('centaur')).toBe(3);
       expect(end.count('shieldBearer')).toBe(2);
-      for (const b of ['blacksmith', 'stable'] as const) expect(end.hasDone(b)).toBe(true);
+      expect(end.knows('beasts')).toBe(true);
+      for (const b of ['blacksmith', 'knowledgeTower', 'stable'] as const) expect(end.hasDone(b)).toBe(true);
       expect(end.own('swordsman', 'spearman', 'archer').every((u) => u.x < 42)).toBe(true);
       for (const at of [OUTPOST, BRIDGE_EAST, VANGUARD]) expect(end.w.units.filter((u) => u.owner === 1 && !u.dead && d(u, at) < 9)).toEqual([]);
       expect(end.w.buildings.filter((b) => b.owner === 1 && b.x < 41)).toEqual([]);
     });
 
     it(`${f}: vaiheen voi ohittaa kesken kaiken`, () => {
-      for (const [i, mark] of ['lento', 'kirje', 'kentaurit', 'muuri'].entries()) {
+      for (const [i, mark] of ['lento', 'kirje', 'kehitys', 'kentaurit', 'muuri'].entries()) {
         const until = IDS[i]!;
         const h = createTutorial(f, 'special');
         for (const m of chapterOnePlay(h, f)) { if (m === mark) break; if (m === undefined) h.step(); }
@@ -171,7 +172,7 @@ describe('Erikoisjoukkotutoriaali, luku 1: erikoistilanteet', () => {
     expect(r.step).toBe('letter'); // pelaaja ehtii lukea kirjeen, ja jatkaa itse
     r.director.notify('continue');
     r.run(2);
-    expect(r.step).toBe('centaur');
+    expect(r.step).toBe('knowledge');
   });
 
   it('kirjeen lukeminen tai ohitus tuo leirin kartalle ja aloittaa armeijan keräämisen', () => {
@@ -191,6 +192,36 @@ describe('Erikoisjoukkotutoriaali, luku 1: erikoistilanteet', () => {
     expect(archers.every((u) => !u.dead && u.attacker === 0)).toBe(true);
   });
 
+  it.each(FACTIONS)('%s: kentauri vaatii kehityksen, johon varat riittävät aina, ja kehitys säilyy tornin tuhouduttua', (f) => {
+    const r = rig(f, 'knowledge'), p = r.w.players[0]!;
+    r.run(2);
+    expect(p.research).toEqual([]);
+    expect([r.done('blacksmith'), r.done('tower'), r.done('research')]).toEqual([false, false, false]);
+    expect(r.director.state().bodyFi).toContain(f === 'brute' ? 'jätin' : 'griippiratsastajan');
+    r.k.ensureBuilding('blacksmith', TECH_SPOT);
+    r.run(1);
+    expect(r.director.state().spotlight!.key).toBe('tower-build');
+    const tower = r.k.ensureBuilding('knowledgeTower', KNOWLEDGE_SPOT), used = (): number => p.belief!.resources.foodUsed;
+    p.gold = p.wood = 0;
+    r.run(1);
+    expect(r.director.state().spotlight!.key).toBe('tower-beasts');
+    expect(r.director.onTrain('forbiddenMagic')).toBe(false); // muut kehitykset avautuvat omissa vaiheissaan
+    expect(train(r.w, 0, tower.id, 'beasts', used())).toBe('ok');
+    // Torni tuhoutuu kesken kehityksen: uuteen torniin ja kehitykseen on taas varaa.
+    r.run(TPS);
+    r.k.raze(tower);
+    p.gold = p.wood = 0;
+    r.run(1);
+    expect([r.done('tower'), r.done('research')]).toEqual([false, false]);
+    expect([p.gold, p.wood]).toEqual([330, 250]);
+    expect(train(r.w, 0, r.k.ensureBuilding('knowledgeTower', KNOWLEDGE_SPOT).id, 'beasts', used())).toBe('ok');
+    r.until('vaihe valmis', () => r.step === 'centaur', 30 * TPS);
+    r.k.raze(r.k.building('knowledgeTower')!);
+    r.k.ensureBuilding('stable', TECH_SPOT);
+    r.run(1);
+    expect(r.trains('stable', 'centaur', 1)).toBe(true);
+  });
+
   it('muilla joukoilla tuhottuun etuvartioon tulee uusi vartio, jotta kentaureja pääsee kokeilemaan', () => {
     const r = rig('brute', 'centaur');
     r.run(5);
@@ -199,7 +230,6 @@ describe('Erikoisjoukkotutoriaali, luku 1: erikoistilanteet', () => {
     r.run(5);
     expect(r.done('outpost')).toBe(true);
     expect(r.step).toBe('centaur');
-    r.k.ensureBuilding('blacksmith', { x: 20.5, y: 41.5 });
     r.k.ensureBuilding('stable', { x: 20.5, y: 41.5 });
     expect(r.trains('stable', 'centaur', 3)).toBe(true);
     r.run(2);

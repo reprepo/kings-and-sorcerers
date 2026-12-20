@@ -2,14 +2,14 @@
 // loitsujen manan täydennys. Luvut ovat tiedostoissa tutorial-special-ch1..4.ts ja ohjaaja tiedostossa tutorial-special.ts.
 import { CASTERS } from './data';
 import type { FoeArmy } from './tutorial-special-foe';
-import { MEADOW, PLAYER_BASE } from './tutorial-special-map';
+import { KNOWLEDGE_SPOT, MEADOW, PLAYER_BASE } from './tutorial-special-map';
 import { StepKit, chk, type FoeOptions, type StepCard, type StepNeed, type TutorialStep } from './tutorial-steps';
 import { TPS, type Faction, type TutorialPermissions, type UnitKind } from './types';
 import type { World } from './world';
 
 /** Vaiheiden järjestys ja tunnisteet. Indeksi on TutorialState.stepIndex. */
 export const SPECIAL_STEPS = [
-  'pigeon', 'letter', 'centaur', 'shield',
+  'pigeon', 'letter', 'knowledge', 'centaur', 'shield',
   'night_raid', 'magic_one', 'magic_two',
   'castle_attack', 'wall', 'air_strike',
   'final_battle',
@@ -34,7 +34,7 @@ export class SpecialKit extends StepKit {
   army!: FoeArmy;
 
   constructor(w: World, faction: Faction, perms: () => TutorialPermissions) {
-    super(w, faction, perms, { name: 'Erikoisjoukkotutoriaali', mapKind: 'classic', base: PLAYER_BASE, meadow: MEADOW });
+    super(w, faction, perms, { name: 'Erikoisjoukkotutoriaali', mapKind: 'classic', base: PLAYER_BASE, meadow: MEADOW, knowledge: KNOWLEDGE_SPOT });
   }
   get kinds(): OwnKinds { return ownKinds(this.faction); }
 

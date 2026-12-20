@@ -5,7 +5,7 @@ import { ensureFunds } from './tutorial-kit';
 import { raiseCastle } from './tutorial-special-ch3';
 import { FOE_WORKS, type FoeWork } from './tutorial-special-foe';
 import { BREAKERS, chk, type SpecialKit, type SpecialStep } from './tutorial-special-kit';
-import { AIR_SPOT, ENEMY_BASE, SANCTUM_SPOT, TECH_SPOT, WALL_X, WORKSHOP_SPOT, YARD } from './tutorial-special-map';
+import { AIR_SPOT, ENEMY_BASE, KNOWLEDGE_SPOT, SANCTUM_SPOT, TECH_SPOT, WALL_X, WORKSHOP_SPOT, YARD } from './tutorial-special-map';
 import type { BuildingKind, Faction, UnitKind, Vec } from './types';
 
 /** Kertatäydennys vaiheen alussa: tämän jälkeen varat tulevat kaivoksista. */
@@ -13,7 +13,7 @@ const SUPPLY = { gold: 3000, wood: 2200, food: 40 };
 
 /** Vakiotukikohta: kaikki, mitä aiemmissa vaiheissa on rakennettu. Vain puuttuvat lisätään. */
 const BASE: readonly [BuildingKind, Vec][] = [
-  ['barracks', { x: 21, y: 49 }], ['lumberMill', { x: 16, y: 37 }], ['archerTower', { x: 30, y: 44 }], ['blacksmith', TECH_SPOT], ['stable', TECH_SPOT],
+  ['barracks', { x: 21, y: 49 }], ['lumberMill', { x: 16, y: 37 }], ['archerTower', { x: 30, y: 44 }], ['blacksmith', TECH_SPOT], ['stable', TECH_SPOT], ['knowledgeTower', KNOWLEDGE_SPOT],
   ['manaFountain', SANCTUM_SPOT], ['workshop', WORKSHOP_SPOT], ['airComplex', AIR_SPOT],
 ];
 /** Vakiojoukot: myös suoraan lopputaisteluun aloittava saa reilun alun, jossa on mukana jokainen opetettu joukko. */

@@ -73,6 +73,11 @@ describe('Saaristotutoriaali, luku 3: ilmasota', () => {
       // 11. Ilmakeskus
       g.command({ unitIds: ids(own(g, 'worker').slice(0, 3)), kind: 'build', building: 'airComplex', points: [{ x: 33, y: 71 }] });
       until(g, 'ilmakeskus', () => item(g, 'complex'), MINUTE);
+      if (f === 'noble') { // Brute kehitti räjähteet jo tulilaivaa varten
+        expect(g.train(house(g, 'airComplex').id, 'bomber')).toBe('requires');
+        expect(g.train(house(g, 'knowledgeTower').id, 'explosives')).toBe('ok');
+        until(g, 'räjähteet', () => item(g, 'research'), MINUTE);
+      }
       trainAir(g);
       until(g, 'ilmajoukot', reached(g, 'air_battle'), 2 * MINUTE);
 

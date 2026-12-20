@@ -1,10 +1,9 @@
-// Erikoisjoukkotutoriaalin ohjaaja: 11 vaihetta neljässä luvussa (ERIKOISJOUKKOTUTORIAALI.md). Yksi yhtenäinen piiritys käsin tehdyllä
+// Erikoisjoukkotutoriaalin ohjaaja: 12 vaihetta neljässä luvussa (ERIKOISJOUKKOTUTORIAALI.md). Yksi yhtenäinen piiritys käsin tehdyllä
 // kartalla (tutorial-special-map.ts): jokainen joukko ratkaisee yhden esteen. Täällä ovat alkutilanne ja luvat.
 import { createBelief } from './belief';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
 import { initClimate, setTutorialClimate } from './climate';
-import { researchesOf } from './data';
 import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
@@ -43,18 +42,20 @@ export function specialPermissions(step: number, faction: Faction): TutorialPerm
   const from = (id: SpecialStepId): boolean => step >= specialStep(id);
   const own = ownKinds(faction), brute = faction === 'brute';
 
-  if (from('centaur')) { b.push('blacksmith', 'stable'); p.push('weapons', 'armor', 'cavalry', 'centaur'); }
+  if (from('knowledge')) { b.push('blacksmith', 'knowledgeTower'); p.push('weapons', 'armor', 'beasts'); }
+  if (from('centaur')) { b.push('stable'); p.push('cavalry', 'centaur'); }
   if (from('shield')) { p.push('shieldBearer'); c.push('shieldWall'); }
   if (from('night_raid')) p.push(own.raider);
   if (from('magic_one')) {
     b.push('manaFountain');
-    p.push('sorcerer', own.mage);
+    p.push('forbiddenMagic', 'sorcerer', own.mage);
     if (brute) s.push('raiseDead'); else s.push('iceBridge', 'fog');
   }
   if (from('magic_two')) { if (brute) s.push('corpseBlast', 'deadMemory'); else s.push('mud', 'headwind', 'lightning'); }
   if (from('castle_attack')) {
     b.push('workshop');
     p.push('castle', 'cannonTower', 'catapult', 'decoy', own.breaker);
+    if (brute) p.push('explosives');
     c.push(brute ? 'trap' : 'burrow');
   }
   if (from('air_strike')) {
@@ -62,7 +63,7 @@ export function specialPermissions(step: number, faction: Faction): TutorialPerm
     p.push(own.flyer);
     if (!brute) c.push('land');
   }
-  if (from('final_battle')) { b.push('futuristicTech'); p.push('fighter', 'bomber', 'airTransport', 'rocketTower'); }
+  if (from('final_battle')) { b.push('futuristicTech'); p.push('fighter', 'bomber', 'airTransport', 'rocketTower'); if (!brute) p.push('explosives'); } // pommittaja vaatii räjähteet
   return makePermissions(b, p, s, c);
 }
 
@@ -97,7 +98,6 @@ export function createSpecialDirector(faction: Faction = 'brute', startStep = 0)
   const p0 = w.players[0]!, p1 = w.players[1]!;
   p0.gold = 900;
   p0.wood = 600;
-  p0.research = researchesOf(faction); // tutoriaalissa ei ole viisaiden tornia: vaiheet avaavat joukot luvillaan
   for (const [kind, x, y] of START_BUILDINGS) {
     if (canPlaceOn(w.ground[0]!, kind, { x, y }, 'classic') !== 'ok') throw new Error(`Erikoisjoukkotutoriaali: ${kind} ei mahdu kohtaan ${x}, ${y}`);
     finishBuilding(w, addBuilding(w, 0, kind, x, y));

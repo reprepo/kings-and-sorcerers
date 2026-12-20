@@ -1,4 +1,4 @@
-// Erikoisjoukkotutoriaali, luku 1: Joelle. Viestikyyhky, pudonnut kirje, talli ja kentauri sekä kilpimies.
+// Erikoisjoukkotutoriaali, luku 1: Joelle. Viestikyyhky, pudonnut kirje, viisaiden torni, talli ja kentauri sekä kilpimies.
 import { startCourier } from './messengers';
 import { centreOf } from './places';
 import { makeOrder } from './orders';
@@ -47,9 +47,9 @@ function fillBridge(k: SpecialKit, cast: Cast, n: number): void {
 }
 const fence = (k: SpecialKit): void => { for (const b of k.w.buildings.filter((o) => o.owner === 1 && o.kind === 'wall' && o.y === FENCE_Y && FENCE_X.includes(o.x))) k.raze(b); };
 
-export function chapterOne(_faction: Faction): SpecialStep[] {
+export function chapterOne(faction: Faction): SpecialStep[] {
   const cast: Cast = { vanguard: [], siege: [], garrison: [], guards: [] };
-  return [pigeonStep(cast), letterStep(cast), centaurStep(cast), shieldStep(cast)];
+  return [pigeonStep(cast), letterStep(cast), knowledgeStep(faction), centaurStep(cast), shieldStep(cast)];
 }
 
 // ---- 1. Viestikyyhky ----
@@ -220,7 +220,38 @@ function letterStep(cast: Cast): SpecialStep {
   };
 }
 
-// ---- 3. Talli ja kentauri ----
+// ---- 3. Viisaiden torni ----
+
+function knowledgeStep(faction: Faction): SpecialStep {
+  const brute = faction === 'brute';
+  return {
+    id: 'knowledge',
+    needs: (k) => k.researchNeeds('beasts'),
+    done: (k) => k.knows('beasts'),
+    skip(k) {
+      k.ensureBuilding('blacksmith', TECH_SPOT);
+      k.learn('beasts');
+    },
+    card(k) {
+      const smith = k.hasDone('blacksmith');
+      return {
+        titleEn: 'The Tower of knowledge',
+        titleFi: 'Viisaiden torni',
+        bodyEn: `Many special units must first be researched at the Tower of knowledge. Open the Tech tab [X] and build a Blacksmith and then a Tower of knowledge [N]. Click the finished tower and research Beast taming [B]: it unlocks the Centaur and the ${brute ? 'Giant' : 'Griffin rider'}.`,
+        bodyFi: `Monet erikoisjoukot pitää ensin kehittää viisaiden tornissa. Avaa Kehitys-välilehti [X] ja rakenna sepän paja ja sitten viisaiden torni [N]. Klikkaa valmista tornia ja kehitä Petojen kesytys [B]: se avaa kentaurin ja ${brute ? 'jätin' : 'griippiratsastajan'}.`,
+        tipEn: 'Each research is done only once, and you keep it even if the tower falls. The button of a locked unit tells which research it needs.',
+        tipFi: 'Kukin kehitys tehdään vain kerran, ja se säilyy, vaikka torni tuhoutuisi. Lukitun joukon napista näet, minkä kehityksen se vaatii.',
+        checklist: [
+          chk('blacksmith', smith, 'Build a Blacksmith', 'Rakenna sepän paja'),
+          ...k.researchChecks('beasts', 'Beast taming', 'Petojen kesytys', true),
+        ],
+        spotlight: smith ? k.researchSpot('beasts', true) : { at: spotOf(k, 'blacksmith', TECH_SPOT), radius: 5, key: 'special-knowledge-smith' },
+      };
+    },
+  };
+}
+
+// ---- 4. Talli ja kentauri ----
 
 function centaurStep(cast: Cast): SpecialStep {
   let trained = false, fought = false;
@@ -251,31 +282,28 @@ function centaurStep(cast: Cast): SpecialStep {
       fence(k);
     },
     card(k) {
-      const smith = k.hasDone('blacksmith'), stable = k.hasDone('stable'), n = trained ? CENTAURS : Math.min(CENTAURS, k.count('centaur'));
+      const stable = k.hasDone('stable'), n = trained ? CENTAURS : Math.min(CENTAURS, k.count('centaur'));
       return {
         titleEn: 'Stable and Centaurs',
         titleFi: 'Talli ja kentauri',
-        bodyEn: 'An enemy outpost stands on your side of the river. Build a Blacksmith and then a Stable from the Tech tab, train 3 Centaurs [N] and destroy the outpost. A Centaur shoots while running and backs away from melee fighters on its own.',
-        bodyFi: 'Vihollisella on etuvartio sinun puolellasi jokea. Rakenna Kehitys-välilehdeltä sepän paja ja sitten talli, kouluta 3 kentauria [N] ja tuhoa etuvartio. Kentauri ampuu juostessaan ja väistää lähitaistelijoita itse.',
+        bodyEn: 'An enemy outpost stands on your side of the river. Build a Stable from the Tech tab, train 3 Centaurs [N] and destroy the outpost. A Centaur shoots while running and backs away from melee fighters on its own.',
+        bodyFi: 'Vihollisella on etuvartio sinun puolellasi jokea. Rakenna Kehitys-välilehdeltä talli, kouluta 3 kentauria [N] ja tuhoa etuvartio. Kentauri ampuu juostessaan ja väistää lähitaistelijoita itse.',
         tipEn: 'Keep Hold position [D] off: a Centaur that holds its position does not back away. Beware of Cavalry, which is faster than a Centaur.',
         tipFi: 'Älä kytke päälle Pidä paikka -tilaa [D]: paikkansa pitävä kentauri ei väistä. Varo ratsumiestä, joka on kentauria nopeampi.',
         checklist: [
-          chk('blacksmith', smith, 'Build a Blacksmith', 'Rakenna sepän paja'),
           chk('stable', stable, 'Build a Stable', 'Rakenna talli'),
           chk('centaur', trained, `Train 3 Centaurs (${n}/${CENTAURS})`, `Kouluta 3 kentauria (${n}/${CENTAURS})`),
           chk('outpost', cleared(k), 'Defeat the guards of the outpost', 'Kukista etuvartion vartijat'),
         ],
-        spotlight: !smith
-          ? { at: spotOf(k, 'blacksmith', TECH_SPOT), radius: 5, key: 'special-centaur-smith' }
-          : !stable || !trained
-            ? { at: spotOf(k, 'stable', TECH_SPOT), radius: 5, key: 'special-centaur-stable' }
-            : { at: OUTPOST, radius: 6, key: 'special-centaur-outpost' },
+        spotlight: !stable || !trained
+          ? { at: spotOf(k, 'stable', TECH_SPOT), radius: 5, key: 'special-centaur-stable' }
+          : { at: OUTPOST, radius: 6, key: 'special-centaur-outpost' },
       };
     },
   };
 }
 
-// ---- 4. Kilpimies ----
+// ---- 5. Kilpimies ----
 
 function shieldStep(cast: Cast): SpecialStep {
   let trained = false, walled = false;

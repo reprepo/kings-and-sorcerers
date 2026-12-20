@@ -54,9 +54,12 @@ describe('Saaristotutoriaali: luku 4 pelattuna', { timeout: 60_000 }, () => {
       expect([...g.view().chart.buildings.values()].map((b) => b.kind)).toEqual(['archerTower']); // vain rantatorni on kartalla
 
       const yard = g.view().buildings.find((b) => b.kind === 'shipyard')!;
+      expect(g.train(yard.id, 'battleship')).toBe('requires');
+      expect(g.train(g.view().buildings.find((b) => b.kind === 'knowledgeTower')!.id, 'heavyShips')).toBe('ok');
+      until(() => g.view().research!.includes('heavyShips'), () => g.step(), MINUTE, 'raskaat laivat');
       expect(g.train(yard.id, 'battleship')).toBe('ok');
       until(() => g.view().own.some((u) => u.kind === 'battleship'), () => g.step(), 3 * MINUTE, 'taistelulaiva');
-      expect(g.tutorialState().checklist.map((c) => c.done)).toEqual([true, false]);
+      expect(g.tutorialState().checklist.map((c) => c.done)).toEqual([true, true, false]);
       const gun = g.view().own.find((u) => u.kind === 'battleship')!;
       g.command({ unitIds: [gun.id], kind: 'attack', ground: true, points: [{ x: COAST_TOWER.x + 1, y: COAST_TOWER.y + 1 }] });
       reach(g, 'final_battle', 5 * MINUTE);
@@ -171,6 +174,11 @@ describe('Saaristotutoriaali: rannan tulitus', { timeout: 60_000 }, () => {
       k.ensureUnits('battleship', 1, { x: 25.5, y: 50.5 });
       step(sea);
       k.remove(k.own('battleship').map((u) => u.id));
+      k.me.gold = 0; k.me.wood = 0;
+      step(sea); step(sea);
+      expect(sea.director.state().spotlight!.key).toBe('tower-heavyShips');
+      expect(k.me.gold).toBeGreaterThanOrEqual(500 + 250); // kehitykseen ja laivaan yhtä aikaa
+      k.learn('heavyShips');
       k.me.gold = 0; k.me.wood = 0;
       step(sea); step(sea);
       expect(sea.director.state().spotlight!.key).toBe('shell-yard');

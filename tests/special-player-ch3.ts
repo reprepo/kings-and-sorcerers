@@ -65,6 +65,7 @@ class Player {
     if (!this.house('castle')) this.train('fortress', 'castle');
     this.gather();
     for (const kind of ['archer', 'swordsman', 'archer', 'spearman', 'archer', 'swordsman'] as const) this.train('barracks', kind);
+    if (this.faction === 'brute') this.train('knowledgeTower', 'explosives');
     yield* this.until('linna', () => this.done('castle'));
     this.build('workshop', WORKSHOP_SPOT);
     yield* this.until('työpaja', () => this.done('workshop'));
