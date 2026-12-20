@@ -77,7 +77,7 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
   | Raskaat laivat (Heavy ships) | 250 / 150 | 55 s | Taistelulaiva, lippulaiva. Vain Saaristossa |
   | Sukellustekniikka (Diving) | 150 / 80 | 35 s | Sukellusvene. Vain Noblella Saaristossa |
 
-  Joukot tehdään samoissa rakennuksissa kuin ennenkin. Tutoriaaleissa tornia ei ole, ja joukot avautuvat vaiheiden mukaan.
+  Joukot tehdään samoissa rakennuksissa kuin ennenkin. Perusteissa tornia ei ole. Erikoisjoukot-tutoriaali opettaa tornin omassa vaiheessaan, ja Saaristossa pelaaja rakentaa sen erikoislaivaa varten.
 - **Workshop:** katapultit, flying wagon ja M.O.L.E. *(Rakennus on Clauden lisäys. oletus)*
 - **Scout tower:** näkee 14 ruudun päähän.
 - **Archer tower:** ampuu 9–13 vahinkoa 1,2 s välein, kantama 7, osuu myös ilmaan.

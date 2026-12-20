@@ -1,10 +1,11 @@
 // Erikoisjoukkotutoriaalin runko: kartta, alkutilanne, ohittaminen ja luvat. Vaiheet: tutorial-special-ch1..4.test.ts.
 import { describe, expect, it } from 'vitest';
+import { missingResearch } from '../src/sim/data';
 import { createTutorial } from '../src/sim/game';
 import { findPath } from '../src/sim/path';
 import { createSpecialDirector, SPECIAL_FINALE, SPECIAL_STEP_COUNT, SPECIAL_STEPS, specialPermissions, specialStep } from '../src/sim/tutorial-special';
 import {
-  AIR_SPOT, BRIDGE_EAST, BRIDGE_WEST, CAMP, COURTYARD, DEPOT, NARROWS, NARROWS_EAST, NARROWS_WEST, OUTPOST, PLAYER_BASE, SANCTUM_SPOT, SPECIAL_MAP_SIZE, TECH_SPOT,
+  AIR_SPOT, BRIDGE_EAST, BRIDGE_WEST, CAMP, COURTYARD, DEPOT, KNOWLEDGE_SPOT, NARROWS, NARROWS_EAST, NARROWS_WEST, OUTPOST, PLAYER_BASE, SANCTUM_SPOT, SPECIAL_MAP_SIZE, TECH_SPOT,
   TRAP_SPOT, VANGUARD, VANGUARD_SAFE, WORKSHOP_SPOT, YARD, buildSpecialMap,
 } from '../src/sim/tutorial-special-map';
 import { T, idx, type Faction, type Vec } from '../src/sim/types';
@@ -19,7 +20,7 @@ describe('Erikoisjoukkotutoriaali: kartta', () => {
   const reach = (g: Uint8Array, a: Vec, b: Vec): boolean => findPath(g, a, b).at(-1) === tileOf(b, N);
 
   it('kaikki vaiheiden paikat ovat avoimella maalla ja yhteydessä toisiinsa sillan kautta', () => {
-    for (const p of [YARD, TECH_SPOT, SANCTUM_SPOT, WORKSHOP_SPOT, AIR_SPOT, OUTPOST, BRIDGE_WEST, BRIDGE_EAST, TRAP_SPOT, NARROWS_WEST, NARROWS_EAST, VANGUARD, VANGUARD_SAFE, DEPOT, CAMP]) {
+    for (const p of [YARD, TECH_SPOT, KNOWLEDGE_SPOT, SANCTUM_SPOT, WORKSHOP_SPOT, AIR_SPOT, OUTPOST, BRIDGE_WEST, BRIDGE_EAST, TRAP_SPOT, NARROWS_WEST, NARROWS_EAST, VANGUARD, VANGUARD_SAFE, DEPOT, CAMP]) {
       expect(at(p), JSON.stringify(p)).toBe(T.GRASS);
       expect(reach(terrain, PLAYER_BASE, p), JSON.stringify(p)).toBe(true);
     }
@@ -51,8 +52,8 @@ describe('Erikoisjoukkotutoriaali: runko', () => {
       expect(van.every((u) => !u.live)).toBe(true); // käskyalueen ulkopuolella
       const kinds = v.buildings.map((b) => b.kind);
       for (const k of ['fortress', 'barracks', 'lumberMill', 'archerTower', 'farm']) expect(kinds).toContain(k);
-      for (const k of ['blacksmith', 'stable', 'manaFountain', 'castle', 'workshop', 'airComplex']) expect(kinds).not.toContain(k);
-      expect(g.tutorialState()).toMatchObject({ stepCount: 11, chapterCount: 4, stepIndex: 0 });
+      for (const k of ['blacksmith', 'knowledgeTower', 'stable', 'manaFountain', 'castle', 'workshop', 'airComplex']) expect(kinds).not.toContain(k);
+      expect(g.tutorialState()).toMatchObject({ stepCount: 12, chapterCount: 4, stepIndex: 0 });
     });
 
     it(`${f}: jokaisen vaiheen voi ohittaa, ja tekstit ja lavavalot ovat kunnossa`, () => {
@@ -81,7 +82,7 @@ describe('Erikoisjoukkotutoriaali: runko', () => {
 
   it('erikoisjoukot, rakennukset ja toiminnot avautuvat vasta omissa vaiheissaan ja vain omalle puolelle', () => {
     const opens: [string, Parameters<typeof specialStep>[0], Faction | null][] = [
-      ['pigeon', 'pigeon', null], ['centaur', 'centaur', null], ['stable', 'centaur', null], ['shieldBearer', 'shield', null], ['shieldWall', 'shield', null],
+      ['pigeon', 'pigeon', null], ['blacksmith', 'knowledge', null], ['knowledgeTower', 'knowledge', null], ['beasts', 'knowledge', null], ['forbiddenMagic', 'magic_one', null], ['centaur', 'centaur', null], ['stable', 'centaur', null], ['shieldBearer', 'shield', null], ['shieldWall', 'shield', null],
       ['giant', 'night_raid', 'brute'], ['spy', 'night_raid', 'noble'], ['manaFountain', 'magic_one', null],
       ['necromancer', 'magic_one', 'brute'], ['weatherMage', 'magic_one', 'noble'], ['raiseDead', 'magic_one', 'brute'], ['iceBridge', 'magic_one', 'noble'], ['fog', 'magic_one', 'noble'],
       ['corpseBlast', 'magic_two', 'brute'], ['deadMemory', 'magic_two', 'brute'], ['mud', 'magic_two', 'noble'], ['headwind', 'magic_two', 'noble'], ['lightning', 'magic_two', 'noble'],
@@ -93,6 +94,19 @@ describe('Erikoisjoukkotutoriaali: runko', () => {
       const { buildings, products, spells, commands } = specialPermissions(s, f);
       const on = [...buildings, ...products, ...spells].includes(what as never) || (commands as Record<string, boolean>)[what] === true;
       expect(on, `${f} ${what} ${s}`).toBe(s >= specialStep(id) && (only === null || only === f));
+    }
+  });
+
+  it('Brute kehittää räjähteet ruutikärryjä varten, Noble vasta lopussa pommittajaa varten', () => {
+    for (const f of FACTIONS) for (let s = 0; s < SPECIAL_STEP_COUNT; s++) {
+      expect(specialPermissions(s, f).products.includes('explosives'), `${f} ${s}`).toBe(s >= specialStep(f === 'brute' ? 'castle_attack' : 'final_battle'));
+    }
+  });
+
+  it('jokaisen vaiheen joukoilla on kehitys, jonka pelaaja voi tehdä viimeistään samassa vaiheessa', () => {
+    for (const f of FACTIONS) for (let s = 0; s < SPECIAL_STEP_COUNT; s++) {
+      const { products } = specialPermissions(s, f);
+      for (const p of products) { const need = missingResearch([], p); if (need) expect(products, `${f} ${p} ${s}`).toContain(need); }
     }
   });
 

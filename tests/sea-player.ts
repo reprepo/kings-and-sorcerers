@@ -1,6 +1,6 @@
 // Saaristotutoriaalin pelaaja: pelaa vaiheet 1–16 kuten järkevä ihminen. Käyttää vain pelin julkista rajapintaa (näkymä, käskyt, koulutus),
 // joten sama ajuri käy testiin ja selaimeen. Jokainen vaihe on generaattori: yield = yksi simulaatioaskel, yield 'teksti' = merkki katsojalle.
-import { COAST_TOWER, DRILL_LANDING, DRILL_POST, EAST_SEA, GOLD_LANDING, GOLD_MAIN, GOLD_MINE, HOME_LANDING, HOME_SEA, ISLANDS, LOOKOUT, PLAYER_BASE, WEAK_BEACH, WEAK_SEA } from '../src/sim/tutorial-sea-map';
+import { COAST_TOWER, DRILL_LANDING, DRILL_POST, EAST_SEA, KNOWLEDGE_SPOT, GOLD_LANDING, GOLD_MAIN, GOLD_MINE, HOME_LANDING, HOME_SEA, ISLANDS, LOOKOUT, PLAYER_BASE, WEAK_BEACH, WEAK_SEA } from '../src/sim/tutorial-sea-map';
 import { SEA_STEPS, type SeaStepId } from '../src/sim/tutorial-sea-kit';
 import { isShip } from '../src/sim/data';
 import { T, TPS, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type GameView, type OwnView, type ProductKind, type TutorialGame, type UnitKind, type Vec } from '../src/sim/types';
@@ -82,6 +82,10 @@ export class SeaPlayer {
     const want = this.own(kind).length + n;
     this.train(at, kind, n);
     yield* this.until(`${kind} valmis`, () => this.own(kind).length >= want);
+  }
+  *research(kind: ProductKind): Play {
+    this.train('knowledgeTower', kind);
+    yield* this.until(`${kind} kehitetty`, () => this.done('research'));
   }
   build(kind: BuildingKind, at: Vec, crew: readonly OwnView[], then?: CommandSpec['then']): void {
     const ok = this.g.canPlace(kind, at);
@@ -201,6 +205,10 @@ export class SeaPlayer {
   }
   *specialShip(): Play {
     const kind = this.faction === 'brute' ? 'fireShip' : 'submarine';
+    this.build('knowledgeTower', { x: Math.floor(KNOWLEDGE_SPOT.x), y: Math.floor(KNOWLEDGE_SPOT.y) }, this.own('worker').slice(0, 3), [{ kind: 'gather', points: [{ x: 13, y: 75 }] }]);
+    yield* this.until('viisaiden torni', () => this.done('tower'));
+    yield 'torni';
+    yield* this.research(this.faction === 'brute' ? 'explosives' : 'diving');
     yield* this.trainAnd('shipyard', kind);
     yield 'laiva';
     if (kind === 'fireShip') this.move(this.own(kind), this.g.tutorialState().spotlight!.at);
@@ -224,6 +232,7 @@ export class SeaPlayer {
     this.build('airComplex', { x: 33, y: 71 }, this.own('worker').slice(0, 4), [{ kind: 'gather', points: [{ x: 34, y: 80 }] }]);
     yield* this.until('ilmakeskus', () => this.done('complex'));
     yield 'keskus';
+    if (this.faction === 'noble') yield* this.research('explosives');
     for (const [kind, n] of [['fighter', 3], ['bomber', 2]] as const) if (this.own(kind).length < n) this.train('airComplex', kind, n - this.own(kind).length);
     yield* this.leave('air_complex', 3 * MINUTE);
   }
@@ -276,6 +285,7 @@ export class SeaPlayer {
     const kind = this.faction === 'noble' ? 'battleship' : 'flagship';
     yield 'linna';
     this.kingAshore();
+    yield* this.research('heavyShips');
     if (this.own(kind).length === 0) yield* this.trainAnd('shipyard', kind);
     yield 'laiva';
     this.order(this.own(kind), { kind: 'attack', ground: true, points: [{ x: COAST_TOWER.x + 1, y: COAST_TOWER.y + 1 }] });

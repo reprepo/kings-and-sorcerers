@@ -116,10 +116,11 @@ describe('säännöt', () => {
     expect(canTrain(a.w, 0, tower.id, 'explosives', 0)).toBe('limit');
   });
 
-  it('tutoriaaleissa joukot ovat auki ilman tornia', () => {
+  it('Perusteissa joukot ovat auki ilman tornia, Erikoisjoukoissa kaikki ja Saaristossa laivojen kehitykset tehdään itse', () => {
     for (const f of ['brute', 'noble'] as const) {
       expect(createTutorial(f).view().research).toEqual(researchesOf(f));
-      expect(createTutorial(f, 'sea').view().research).toEqual(researchesOf(f, 'archipelago'));
+      expect(createTutorial(f, 'special').view().research).toBeUndefined();
+      expect(createTutorial(f, 'sea').view().research).toEqual(['beasts', 'forbiddenMagic']);
     }
   });
 });

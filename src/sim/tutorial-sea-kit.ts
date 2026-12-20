@@ -6,7 +6,7 @@ import { isMain, isShip } from './data';
 import { makeOrder, receiveOrder } from './orders';
 import { slotsAround } from './path';
 import { islandAt, isSea } from './regions';
-import { HARBOUR, HOME_SEA, ISLANDS, MEADOW, PLAYER_BASE, type SeaIsland } from './tutorial-sea-map';
+import { HARBOUR, HOME_SEA, ISLANDS, KNOWLEDGE_SPOT, MEADOW, PLAYER_BASE, type SeaIsland } from './tutorial-sea-map';
 import { StepKit, chk, type FoeOptions, type StepCard, type StepNeed, type TutorialStep } from './tutorial-steps';
 import { idx, inMap, type BuildingKind, type Faction, type TutorialPermissions, type Vec } from './types';
 import { flies } from './units';
@@ -35,11 +35,14 @@ export class SeaKit extends StepKit {
   private strays = new Map<number, number>();
 
   constructor(w: World, faction: Faction, perms: () => TutorialPermissions) {
-    super(w, faction, perms, { name: 'Saaristotutoriaali', mapKind: 'archipelago', base: PLAYER_BASE, meadow: MEADOW });
+    super(w, faction, perms, { name: 'Saaristotutoriaali', mapKind: 'archipelago', base: PLAYER_BASE, meadow: MEADOW, knowledge: KNOWLEDGE_SPOT });
   }
 
   /** Noblella sukellusvene, Brutella tulilaiva. */
   get specialShip(): 'fireShip' | 'submarine' { return this.faction === 'brute' ? 'fireShip' : 'submarine'; }
+
+  /** Kehitys, jonka se vaatii viisaiden tornissa. */
+  get specialResearch(): 'explosives' | 'diving' { return this.faction === 'brute' ? 'explosives' : 'diving'; }
 
   /** Pelaajan valmis päärakennus, joka on annetulla saarella. */
   mainOn(island: SeaIsland): Building | undefined {

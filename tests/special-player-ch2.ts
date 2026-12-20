@@ -105,7 +105,9 @@ class Chapter2Player {
 
   // ---- 6. ----
   *sanctum(): Play {
+    if (!this.done('research')) this.g.train(this.house('knowledgeTower')!.id, 'forbiddenMagic');
     yield* this.raise('manaFountain', SANCTUM_SPOT);
+    yield* this.until('kielletyt taiat', () => this.done('research'));
     yield* this.recruit('manaFountain', this.faction === 'brute' ? 'necromancer' : 'weatherMage');
     yield 'taikajoukko valmis';
   }

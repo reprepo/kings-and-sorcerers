@@ -41,13 +41,14 @@ export function raiseCastle(k: SpecialKit): void {
   main.hp = main.maxHp;
   main.queue = main.queue.filter((q) => q.kind !== 'fortress' && q.kind !== 'castle');
 }
-/** Linnan vaiheen rakennukset: linna, työpaja ja sen vaatima sepän paja. */
+/** Linnan vaiheen rakennukset: linna, työpaja ja sen vaatima sepän paja. Brutella myös ruutikärryn vaatima kehitys. */
 function ensureWorks(k: SpecialKit): void {
   raiseCastle(k);
   k.ensureBuilding('lumberMill', { x: 16, y: 37 });
   k.ensureBuilding('barracks', { x: 21, y: 49 });
   k.ensureBuilding('blacksmith', TECH_SPOT);
   k.ensureBuilding('workshop', WORKSHOP_SPOT);
+  if (k.faction === 'brute') k.learn('explosives');
 }
 /** Vakiojoukot, joilla hävitty hyökkäys aloitetaan uudestaan. Vain puuttuvat lisätään. */
 const ARMY: readonly [UnitKind, number][] = [
@@ -81,7 +82,7 @@ function show(k: SpecialKit, at: Vec, r: number, kinds: readonly BuildingKind[])
   }
 }
 
-// ---- 8. Linna ja vihollisen hyökkäys ----
+// ---- 9. Linna ja vihollisen hyökkäys ----
 
 function castleAttack(faction: Faction): SpecialStep {
   const brute = faction === 'brute', n = BREAKERS[faction];
@@ -121,7 +122,7 @@ function castleAttack(faction: Faction): SpecialStep {
     },
     needs(k) {
       const need: StepNeed[] = [{ kind: 'castle', n: 1 }, { kind: 'workshop', n: 1 }, { kind: 'blacksmith', n: 1 }, { kind: 'worker', n: 1 }];
-      return set ? need : [...need, { kind: k.kinds.breaker, n }];
+      return set ? need : [...need, ...(brute ? k.researchNeeds('explosives') : []), { kind: k.kinds.breaker, n }];
     },
     done: (k) => beaten(k) && set,
     skip(k) {
@@ -134,21 +135,22 @@ function castleAttack(faction: Faction): SpecialStep {
       const left = k.army.raiders(), main = k.buildings('main')[0], front = left[0];
       const down = launched ? Math.max(0, size - left.length) : 0;
       const spotlight = !castle && main ? { at: centreOf(main), radius: 5, key: 'attack-castle' }
-        : !ready ? { at: shop ? centreOf(shop) : WORKSHOP_SPOT, radius: 4.5, key: shop?.done ? 'attack-train' : 'attack-shop' }
+        : !ready ? (brute ? k.researchSpot('explosives') : null) ?? { at: shop ? centreOf(shop) : WORKSHOP_SPOT, radius: 4.5, key: shop?.done ? 'attack-train' : 'attack-shop' }
           : !set || !front ? { at: TRAP_SPOT, radius: 4, key: 'attack-trap' } : { at: vec(front), radius: 6, key: 'attack-army' };
       return {
         titleEn: 'The Castle and the enemy attack', titleFi: 'Linna ja vihollisen hyökkäys',
         bodyEn: brute
-          ? `Click the Fortress and upgrade it to a Castle [A]. Then build a Workshop (Tech tab [X], then [K]) and train ${n} Powder carts [P]. As soon as they are ready, the army gathered in the enemy camp sets out. Send the carts to the road by the bridge and press Trap [K]: a cart that stands still looks like a tree to the enemy and blows up when they come next to it. Keep your own troops further back.`
+          ? `Click the Fortress and upgrade it to a Castle [A]. Then build a Workshop (Tech tab [X], then [K]), research Explosives [E] at the Tower of knowledge and train ${n} Powder carts [P]. As soon as they are ready, the army gathered in the enemy camp sets out. Send the carts to the road by the bridge and press Trap [K]: a cart that stands still looks like a tree to the enemy and blows up when they come next to it. Keep your own troops further back.`
           : 'Click the Fortress and upgrade it to a Castle [A]. Then build a Workshop (Tech tab [X], then [K]) and train a M.O.L.E [M]. As soon as it is ready, the army gathered in the enemy camp sets out. Send the M.O.L.E to the road by the bridge and press Burrow [B]. When the enemies are above it, press [B] again: it bursts up and hurts everyone around it. Then strike with the rest of your troops.',
         bodyFi: brute
-          ? `Klikkaa linnoitusta ja päivitä se linnaksi [A]. Rakenna sitten työpaja (Kehitys-välilehti [X], sitten [K]) ja kouluta ${n} ruutikärryä [P]. Heti kun ne ovat valmiina, vihollisen leiriin kerääntynyt armeija lähtee liikkeelle. Vie kärryt sillan viereen tielle ja paina Ansa [K]: paikallaan seisova kärry näyttää viholliselta puulta ja räjähtää, kun vihollinen tulee viereen. Pidä omat joukkosi kauempana.`
+          ? `Klikkaa linnoitusta ja päivitä se linnaksi [A]. Rakenna sitten työpaja (Kehitys-välilehti [X], sitten [K]), kehitä viisaiden tornissa Räjähteet [E] ja kouluta ${n} ruutikärryä [P]. Heti kun ne ovat valmiina, vihollisen leiriin kerääntynyt armeija lähtee liikkeelle. Vie kärryt sillan viereen tielle ja paina Ansa [K]: paikallaan seisova kärry näyttää viholliselta puulta ja räjähtää, kun vihollinen tulee viereen. Pidä omat joukkosi kauempana.`
           : 'Klikkaa linnoitusta ja päivitä se linnaksi [A]. Rakenna sitten työpaja (Kehitys-välilehti [X], sitten [K]) ja kouluta M.O.L.E [M]. Heti kun se on valmis, vihollisen leiriin kerääntynyt armeija lähtee liikkeelle. Vie M.O.L.E sillan viereen tielle ja paina Kaivaudu [B]. Kun viholliset ovat sen yläpuolella, paina [B] uudestaan: se nousee pintaan ja vahingoittaa kaikkia ympärillään. Iske sitten muilla joukoilla.',
         tipEn: 'Your King can die in this battle. Gather your army behind the road before the last machine is ready: the longer you have taken, the bigger the enemy army is. Lead the fight yourself: a large army breaks defenders who only wait.',
         tipFi: 'Kuninkaasi voi kuolla tässä taistelussa. Kokoa armeija tien taakse ennen kuin viimeinen kone on valmis: mitä kauemmin olet viipynyt, sitä suurempi vihollisen armeija on. Johda taistelua itse: suuri armeija murtaa puolustajat, jotka vain odottavat.',
         checklist: [
           chk('castle', castle, 'Upgrade the Fortress to a Castle', 'Päivitä linnoitus linnaksi'),
           chk('workshop', k.hasDone('workshop'), 'Build a Workshop (Tech tab)', 'Rakenna työpaja (Kehitys-välilehti)'),
+          ...(brute ? k.researchChecks('explosives', 'Explosives', 'Räjähteet') : []),
           brute ? chk('breakers', ready, `Train Powder carts (${ready ? n : have}/${n})`, `Kouluta ruutikärryjä (${ready ? n : have}/${n})`)
             : chk('breakers', ready, 'Train a M.O.L.E', 'Kouluta M.O.L.E'),
           brute ? chk('set', set, 'Set a cart as a trap [K]', 'Aseta kärry ansaksi [K]') : chk('set', set, 'Burrow the M.O.L.E [B]', 'Kaivaudu M.O.L.E:lla [B]'),
@@ -162,7 +164,7 @@ function castleAttack(faction: Faction): SpecialStep {
   };
 }
 
-// ---- 9. Muuri ----
+// ---- 10. Muuri ----
 
 /** Välihyökkäyksen jälkeen vihollinen alkaa kerätä lopputaistelun armeijaa. */
 function approachWall(k: SpecialKit): void {
@@ -238,7 +240,7 @@ function moleWall(): SpecialStep {
   };
 }
 
-// ---- 10. Ilmaisku ----
+// ---- 11. Ilmaisku ----
 
 const AIR_NEEDS: readonly StepNeed[] = [{ kind: 'fortress', n: 1 }, { kind: 'lumberMill', n: 1 }, { kind: 'blacksmith', n: 1 }, { kind: 'airComplex', n: 1 }, { kind: 'worker', n: 1 }];
 const airLight = (k: SpecialKit): { at: Vec; radius: number; key: string } => {

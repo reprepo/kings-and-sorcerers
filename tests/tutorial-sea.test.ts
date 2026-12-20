@@ -1,6 +1,6 @@
 // Saaristotutoriaalin runko: kartta, alkutilanne, ohittaminen, luvat ja kuninkaiden suoja. Vaiheet: tutorial-sea-ch1..4.test.ts.
 import { describe, expect, it } from 'vitest';
-import { STRAIT_MIN } from '../src/sim/data';
+import { STRAIT_MIN, missingResearch } from '../src/sim/data';
 import { createTutorial } from '../src/sim/game';
 import { computeRegions, islandAt } from '../src/sim/regions';
 import { stepScenario } from '../src/sim/sim';
@@ -147,7 +147,7 @@ describe('Saaristotutoriaali: runko', () => {
   it('Saariston asiat avautuvat vasta omissa vaiheissaan', () => {
     const opens: [string, Parameters<typeof seaStep>[0], 'b' | 'p'][] = [
       ['shipyard', 'shipyard', 'b'], ['transportShip', 'transport', 'p'], ['fighterShip', 'convoy', 'p'], ['rocketTower', 'air_defense', 'p'],
-      ['antiAirShip', 'air_defense', 'p'], ['airComplex', 'air_complex', 'b'], ['fighter', 'air_complex', 'p'], ['bomber', 'air_complex', 'p'],
+      ['antiAirShip', 'air_defense', 'p'], ['airComplex', 'air_complex', 'b'], ['knowledgeTower', 'special_ship', 'b'], ['heavyShips', 'bombardment', 'p'], ['fighter', 'air_complex', 'p'], ['bomber', 'air_complex', 'p'],
       ['airTransport', 'island_capture', 'p'], ['battleship', 'bombardment', 'p'], ['flagship', 'bombardment', 'p'],
     ];
     for (const f of FACTIONS) for (const [kind, id, where] of opens) for (let s = 0; s < SEA_STEP_COUNT; s++) {
@@ -163,6 +163,17 @@ describe('Saaristotutoriaali: runko', () => {
     g.command({ unitIds: [worker.id], kind: 'build', building: 'shipyard', points: [{ x: 24, y: 58 }] });
     g.step();
     expect(g.view().own.find((u) => u.id === worker.id)!.job).not.toBe('build');
+  });
+
+  it('kehitystä vaativa joukko on joko valmiiksi kehitetty tai sen kehitys on auki samassa vaiheessa', () => {
+    for (const f of FACTIONS) {
+      const known = createSeaDirector(f).scenario.world.players[0]!.research;
+      expect([...known].sort()).toEqual(['beasts', 'forbiddenMagic']);
+      for (let s = 0; s < SEA_STEP_COUNT; s++) {
+        const { products } = seaPermissions(s, f);
+        for (const p of products) { const need = missingResearch(known, p); if (need) expect(products, `${f} ${p} ${s}`).toContain(need); }
+      }
+    }
   });
 
   it('menetetyn laivan voi aina tehdä uudestaan: varat ja ruokatila täydentyvät', () => {

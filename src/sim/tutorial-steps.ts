@@ -4,18 +4,18 @@
 import { addGhost, observeOwn, seeWorld, syncHoldings } from './belief';
 import { addBuilding, canPlaceOn, finishBuilding, removeDestroyed } from './buildings';
 import { drawDisc, emptyChart } from './chart';
-import { BUILDINGS, MAIN_UPGRADES, TOWER_UPGRADES, isMainUpgrade, isShip, isTowerUpgrade, satisfiesBuilding, trainInfo } from './data';
+import { BUILDINGS, MAIN_UPGRADES, RESEARCH, TOWER_UPGRADES, isMainUpgrade, isResearch, isShip, isTowerUpgrade, satisfiesBuilding, trainInfo } from './data';
 import { halt } from './movement';
 import { drop, makeOrder, receiveOrder } from './orders';
 import { findPath, slotsAround } from './path';
-import { ringSpot, tilesOf } from './places';
+import { centreOf, ringSpot, tilesOf } from './places';
 import { isSea } from './regions';
 import { updateRoutes } from './routes';
 import { ensureFoodRoom, ensureFunds, findFreeBuildSpot, foodUsed, orderAllowed, speedUpWork } from './tutorial-kit';
 import { keptBuildings, razesUnit, withPrerequisites, type StepNeed } from './tutorial-needs';
 import {
   T,
-  type BuildingKind, type CommandSpec, type Faction, type Letter, type MapKind, type ProductKind, type Stance, type TrainableKind, type TutorialChecklistItem,
+  type BuildingKind, type CommandSpec, type Faction, type Letter, type MapKind, type ProductKind, type ResearchKind, type Stance, type TrainableKind, type TutorialChecklistItem,
   type TutorialPermissions, type TutorialSpotlight, type TutorialState, type TutorialUiEvent, type UnitKind, type Vec,
 } from './types';
 import { isTrainable, sketches } from './units';
@@ -69,7 +69,7 @@ export const chk = (id: string, done: boolean, labelEn: string, labelFi: string,
   ({ id, done, labelEn, labelFi, ...(optional ? { optional: true } : {}) });
 
 /** Kartan tiedot, joita yhteiset apurit tarvitsevat. name näkyy vain virheilmoituksissa. */
-export interface StepGround { name: string; mapKind: MapKind; base: Vec; meadow: Vec } // meadow = lisämaatilojen paikka
+export interface StepGround { name: string; mapKind: MapKind; base: Vec; meadow: Vec; knowledge: Vec } // meadow = lisämaatilojen ja knowledge = viisaiden tornin paikka
 
 export class StepKit {
   /** Askelia nykyisen vaiheen alusta. */
@@ -98,6 +98,36 @@ export class StepKit {
   }
   hasDone(kind: BuildingKind): boolean { return this.buildings(kind).length > 0; }
   building(kind: BuildingKind): Building | undefined { return this.buildings(kind)[0] ?? this.buildings(kind, false)[0]; }
+
+  // ---- Viisaiden torni ----
+
+  knows(kind: ResearchKind): boolean { return this.me.research.includes(kind); }
+  /** Torni pystyyn ja kehitys valmiiksi heti (Ohita vaihe). */
+  learn(kind: ResearchKind): void {
+    this.ensureBuilding('knowledgeTower', this.ground.knowledge);
+    if (this.knows(kind)) return;
+    for (const b of this.buildings('knowledgeTower')) b.queue = b.queue.filter((q) => q.kind !== kind);
+    this.me.research.push(kind);
+  }
+  /** Mitä kehitys vielä vaatii. Valmis kehitys ei vaadi mitään, vaikka torni olisi tuhoutunut. */
+  researchNeeds(kind: ResearchKind): StepNeed[] {
+    return this.knows(kind) ? [] : [{ kind: 'blacksmith', n: 1 }, { kind: 'knowledgeTower', n: 1 }, { kind, n: 1 }];
+  }
+  /** Kortin kohdat: kehitys ja sen edellä torni, jos se opetetaan tässä vaiheessa (teach) tai on tuhoutunut. */
+  researchChecks(kind: ResearchKind, en: string, fi: string, teach = false): TutorialChecklistItem[] {
+    const known = this.knows(kind), tower = known || this.hasDone('knowledgeTower');
+    return [
+      ...(teach || !tower ? [chk('tower', tower, 'Build a Tower of knowledge (Tech tab)', 'Rakenna viisaiden torni (Kehitys-välilehti)')] : []),
+      chk('research', known, `Research ${en} at the Tower of knowledge`, `Kehitä viisaiden tornissa ${fi}`),
+    ];
+  }
+  /** Lavavalo torniin, kunnes kehitys on valmis tai ainakin aloitettu (waiting = valo pysyy myös kehityksen ajan). */
+  researchSpot(kind: ResearchKind, waiting = false): TutorialSpotlight | null {
+    const b = this.building('knowledgeTower');
+    if (this.knows(kind) || (!waiting && b?.queue.some((q) => q.kind === kind))) return null;
+    return { at: b ? centreOf(b) : this.ground.knowledge, radius: 4.5, key: `tower-${b?.done ? kind : 'build'}` };
+  }
+
   // ---- Paikat ----
 
   /** Lähin kuljettava maaruutu. */
@@ -226,6 +256,7 @@ export class StepKit {
     const w = this.w;
     const queued = w.buildings.reduce((sum, b) => (b.owner === 0 && b.hp > 0 ? sum + b.queue.filter((q) => q.kind === kind && !q.unpaid).length : sum), 0);
     if (isTrainable(kind)) return n - this.count(kind) - queued;
+    if (kind in RESEARCH) return this.knows(kind as ResearchKind) ? 0 : n - queued;
     return n - w.buildings.filter((b) => b.owner === 0 && b.hp > 0 && (b.kind === kind || (kind in BUILDINGS && satisfiesBuilding(b.kind, kind as BuildingKind)))).length - queued;
   }
   /** Täydentää varat ja ruokatilan niin, että kaiken vaaditun voi tehdä heti, myös itse tuhotun rakennuksen. */
@@ -238,6 +269,7 @@ export class StepKit {
       const cost = isTrainable(kind) ? trainInfo(kind as TrainableKind, this.faction).cost
         : isMainUpgrade(kind as ProductKind) ? MAIN_UPGRADES[kind as 'fortress' | 'castle'].cost
         : isTowerUpgrade(kind as ProductKind) ? TOWER_UPGRADES[kind as 'cannonTower' | 'rocketTower'].cost
+        : isResearch(kind as ProductKind) ? RESEARCH[kind as ResearchKind].cost
           : kind in BUILDINGS ? BUILDINGS[kind as BuildingKind].cost : { gold: 0, wood: 0 };
       gold += cost.gold * n;
       wood += cost.wood * n;

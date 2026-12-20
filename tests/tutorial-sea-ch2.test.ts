@@ -6,7 +6,7 @@ import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { stepScenario } from '../src/sim/sim';
 import { createSeaDirector, seaStep } from '../src/sim/tutorial-sea';
 import type { SeaStepId } from '../src/sim/tutorial-sea-kit';
-import { ANCHORAGES, DRILL_LANDING, EAST_SEA, EAST_SHORE, HOME_LANDING, HOME_SEA, LOOKOUT } from '../src/sim/tutorial-sea-map';
+import { ANCHORAGES, DRILL_LANDING, EAST_SEA, EAST_SHORE, HOME_LANDING, HOME_SEA, KNOWLEDGE_SPOT, LOOKOUT } from '../src/sim/tutorial-sea-map';
 import type { Faction, OwnView, ProductKind, TutorialGame, UnitKind, Vec } from '../src/sim/types';
 
 const FACTIONS: readonly Faction[] = ['noble', 'brute'];
@@ -230,11 +230,21 @@ for (const f of FACTIONS) {
       expect(k.own('fighterShip').length).toBe(2);
     });
 
-    it('erikoislaiva: tehdään telakalla ja käytetään', () => {
+    it('erikoislaiva: vaatii viisaiden tornin kehityksen, tehdään telakalla ja käytetään', () => {
       const g = start(f, 'special_ship');
       steps(g, 5);
+      expect(g.tutorialState().spotlight!.key).toBe('tower-build');
+      const kind = f === 'brute' ? 'fireShip' : 'submarine', study = f === 'brute' ? 'explosives' : 'diving';
+      const yard = g.view().buildings.find((b) => b.kind === 'shipyard')!;
+      expect(g.train(yard.id, kind)).toBe('requires');
+      const site = { x: Math.floor(KNOWLEDGE_SPOT.x), y: Math.floor(KNOWLEDGE_SPOT.y) };
+      expect(g.canPlace('knowledgeTower', site)).toBe('ok');
+      g.command({ unitIds: ids(own(g, 'worker').slice(0, 3)), kind: 'build', building: 'knowledgeTower', points: [site] });
+      until(g, 'viisaiden torni', () => ticked(g, 'tower'));
+      expect([ticked(g, 'research'), g.tutorialState().spotlight!.key]).toEqual([false, `tower-${study}`]);
+      trainAt(g, 'knowledgeTower', study, 1);
+      until(g, 'kehitys', () => ticked(g, 'research'), 600);
       expect(g.tutorialState().spotlight!.key).toBe('sea9-yard');
-      const kind = f === 'brute' ? 'fireShip' : 'submarine';
       trainAt(g, 'shipyard', kind, 1);
       until(g, kind, () => own(g, kind).length > 0);
       steps(g, 2);

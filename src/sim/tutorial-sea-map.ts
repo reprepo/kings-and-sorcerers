@@ -26,6 +26,7 @@ export const HOME_LANDING: Vec = { x: 29.5, y: 59.5 };  // ranta, johon kotiin p
 export const EAST_SHORE: Vec = { x: 39.5, y: 72.5 };    // itäranta: vihollisen maihinnousu ja viestinviejän kaappaus
 export const EAST_SEA: Vec = { x: 45.5, y: 72.5 };
 export const AIR_SPOT: Vec = { x: 33.5, y: 72.5 };      // ilmakeskukselle varattu aukea
+export const KNOWLEDGE_SPOT: Vec = { x: 24.5, y: 69.5 }; // viisaiden torni
 export const MEADOW: Vec = { x: 22.5, y: 85.5 };        // lisämaatilat
 export const TOWER_SPOT: Vec = { x: 31.5, y: 66.5 };    // valmis jousitorni
 // Harjoitussaari

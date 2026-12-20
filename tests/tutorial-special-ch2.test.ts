@@ -97,7 +97,7 @@ describe('Erikoisjoukkotutoriaali: luku 2 ohittamalla', () => {
 });
 
 describe('Erikoisjoukkotutoriaali: luku 2, mikään ei jumita', () => {
-  it('yö alkaa vaiheesta 5 eikä vaihdu itsestään, ja kyyhkylle luvataan aamu', () => {
+  it('yö alkaa yöiskusta eikä vaihdu itsestään, ja kyyhkylle luvataan aamu', () => {
     const g = createTutorial('brute', 'special', specialStep('night_raid'));
     for (let i = 0; i < 60; i++) g.step();
     expect(g.view().climate).toMatchObject({ isNight: true, dayNight: true });

@@ -1,6 +1,6 @@
 # Saaristotutoriaali: suunnitelma
 
-Päivitetty 19.12.2026
+Päivitetty 20.12.2026
 
 Toinen tutoriaali nykyisen rinnalle. Se opettaa Saariston asiat: meren, laivat, maihinnousun, ilmasodan ja talven jään.
 
@@ -14,6 +14,7 @@ Kaikki kohdat on vahvistettu 19.12.2026, myös aiemmat ehdotukset.
 |---|---|
 | Kohderyhmä | Jatko-osa: perusteet, taikuus ja väärentäminen oletetaan tutuiksi nykyisestä tutoriaalista |
 | Alkutilanne | Valmis linnoitus ja toimiva tukikohta |
+| Viisaiden torni | Opetetaan Erikoisjoukoissa. Täällä pelaaja rakentaa sen erikoislaivaa varten, ja ohjeessa on siitä vain lyhyt maininta *(päätetty 20.12.2026)* |
 | Puoli | Pelaaja valitsee Noblen tai Bruten, ja erikoislaiva vaihtuu sen mukaan |
 | Ilmasota | Neljä vaihetta: torjunta, ilmakeskus, ilmataistelu ja saaren valtaus |
 | Uuden saaren valtaus | Opetetaan kerran, ilmasodan neljännessä osassa |
@@ -110,6 +111,7 @@ Jokaisessa vaiheessa on otsikko, lyhyt ohje, tarkistuslista, lavavalo kohteeseen
 * Valmis, kun käsky on väärennetty ja viestinviejä jatkaa matkaansa.
 
 **9. Erikoislaiva**
+* Tehtävän alku: rakenna viisaiden torni ja tee laivan vaatima kehitys. Brute kehittää **Räjähteet (E)** ja Noble **Sukellustekniikan (D)**.
 * **Brute, tulilaiva:** räjäytä tulilaiva kahden lähekkäin olevan vihollislaivan keskellä. Räjähdys osuu myös omiin.
 * **Noble, sukellusvene:** tutki vihollisen pääsaaren ranta ja palaa telakalle, jolloin piirros siirtyy kartalle. Vihollinen näkee sukellusveneen vain enintään 2 ruudun päässä rannasta.
 * Valmis, kun räjähdys on osunut viholliseen (Brute) tai piirros on tuotu telakalle (Noble).
@@ -126,6 +128,7 @@ Jokaisessa vaiheessa on otsikko, lyhyt ohje, tarkistuslista, lavavalo kohteeseen
 * Tehtävä: rakenna ilmakeskus ja tee **3 hävittäjää** ja **2 pommittajaa**.
 * Vapaaehtoinen: **1 lentävä vaunu**. Se näkyy tarkistuslistassa merkinnällä "vapaaehtoinen" vain Brutella, koska Noble ei voi tehdä sitä.
 * Opetus: ilmakeskus vaatii linnoituksen, sahan ja sepän pajan. Hävittäjä osuu vain lentäviin, pommittaja vain maahan, rakennuksiin ja laivoihin.
+* Noble kehittää tornissa ensin **Räjähteet (E)**, jotka pommittaja vaatii. Brute teki sen jo tulilaivaa varten.
 * Valmis, kun pakolliset joukot on tehty.
 
 **12. Ilmataistelu**
@@ -150,7 +153,7 @@ Jokaisessa vaiheessa on otsikko, lyhyt ohje, tarkistuslista, lavavalo kohteeseen
 
 **15. Rannan tulitus**
 * Linnoitus muuttuu ilmaiseksi linnaksi, ja kesä palaa. Jäällä olevat omat joukot siirretään turvaan ennen sulamista.
-* Tehtävä: tee taistelulaiva tai lippulaiva ja tulita vihollisen rantaa käskyllä **Ammu kohtaan (G)**.
+* Tehtävä: kehitä viisaiden tornissa **Raskaat laivat (H)**, tee taistelulaiva tai lippulaiva ja tulita vihollisen rantaa käskyllä **Ammu kohtaan (G)**.
 * Opetus: taistelulaiva (kantama 7) on tehokas rakennuksia vastaan, lippulaiva yltää 16 ruutua maalle ja toimii kelluvana komentajana, mutta on hyvin hidas.
 * Valmis, kun yksi vihollisen rantatorneista on tuhottu.
 

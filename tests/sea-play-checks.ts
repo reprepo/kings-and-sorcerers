@@ -31,6 +31,6 @@ export function testWholeGame(faction: Faction): void {
       if (step === 'final_battle' && mark === 'armeija') expect(p.own('flagship')).toHaveLength(1);
     });
     expect(p.view.result).toBe('won');
-    for (const [step, s] of seconds) if (step !== 'final_battle') expect(s, step).toBeLessThan(120);
+    for (const [step, s] of seconds) if (step !== 'final_battle') expect(s, step).toBeLessThan(step === 'bombardment' ? 150 : 120); // kehitys ja lippulaiva peräkkäin
   }, 120_000);
 }
