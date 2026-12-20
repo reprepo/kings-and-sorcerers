@@ -119,7 +119,7 @@ export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketT
 /** Tulitila (BAR-tyyli): fireAtWill = ampuu kaikkia, whenAttacked = puolustautuu: omia lyöjiä ja lähellä olevien omien lyöjiä (kuningas vain omiaan), dontAttack = ei taistele.
  *  Paikan pitäminen (hold) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa. */
 export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
-export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'workshop'
+export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'stable' | 'workshop'
   | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate'
   | 'airComplex' | 'rocketTower'
   | 'shipyard'; // vain Saaristossa

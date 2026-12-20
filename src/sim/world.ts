@@ -312,7 +312,7 @@ export interface Unit {
   letGo: { team: Team; at: number } | null; // minkä puolen hallinnasta yksikkö viimeksi vapautui: automaattihallinta ei kaappaa sitä heti uudestaan
   unmasked: boolean;                      // vihollinen on nyt niin lähellä, että tunnistaa valejoukon
 
-  safe: boolean;           // palaava scout, jota vihollinen ei huomaa ennen kuin piirros on perillä
+  safe: boolean;           // alussa saapuva scout tai oppilas, jota vihollinen ei huomaa ennen kuin se on perillä
   sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai viestinviejää ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
 

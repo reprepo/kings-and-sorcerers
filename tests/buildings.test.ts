@@ -30,9 +30,12 @@ describe('edellytykset', () => {
     const br = a.raise('barracks', 20, 20);
     expect(missingFor(a.w, 0, 'blacksmith')).toBeNull();
     a.raise('blacksmith', 70, 70, 1); // vihollisen rakennus ei kelpaa
-    expect([canTrain(a.w, 0, br.id, 'cavalry', 0), buy(a, br, 'giant')]).toEqual(['requires', 'requires']);
+    expect([missingFor(a.w, 0, 'stable'), buy(a, br, 'giant')]).toEqual(['blacksmith', 'requires']);
     a.raise('blacksmith', 24, 20);
-    expect([canTrain(a.w, 0, br.id, 'cavalry', 0), buy(a, br, 'giant')]).toEqual(['ok', 'ok']);
+    expect([missingFor(a.w, 0, 'stable'), buy(a, br, 'giant')]).toEqual([null, 'ok']);
+    const st = a.raise('stable', 30, 20);
+    for (const k of ['cavalry', 'centaur'] as const) expect([canTrain(a.w, 0, br.id, k, 0), canTrain(a.w, 0, st.id, k, 0)], k).toEqual(['notPossible', 'ok']);
+    expect(canTrain(a.w, 0, br.id, 'apprentice', 0)).toBe('notPossible'); // oppilas tulee vain scoutin mukana
     expect(canTrain(a.w, 0, br.id, 'spy', 0)).toBe('notPossible'); // vain Noble
     expect(canTrain(a.w, 0, br.id, 'catapult', 0)).toBe('notPossible');
   });

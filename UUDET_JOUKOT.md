@@ -13,14 +13,14 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus, joka hyväksyttiin toteutettavaksi se
 | Joukko | Koodinimi *(ehdotus)* | Kenelle | Missä tehdään | Tehtävä |
 |---|---|---|---|---|
 | **Kilpimies** | `shieldBearer` | Molemmat | Barracks | Suojaa muita nuolilta ja tainnuttaa lyöjiä |
-| **Kentauri** | `centaur` | Molemmat | Barracks | Ampuu juostessaan |
+| **Kentauri** | `centaur` | Molemmat | Stable | Ampuu juostessaan |
 | **Ruutikärry** | `powderCart` | Brute | Workshop | Räjäyttää muureja ja väijyy ansana |
 | **Miinalaiva** | `minelayer` | Molemmat, vain Saaristo | Shipyard | Laskee ja raivaa miinoja |
 | **Viestikyyhky** | `pigeon` | Molemmat | Fortress ja castle | Vie käskyn nopeasti ilmateitse |
 | **Griippiratsastaja** | `griffinRider` | Noble | Air complex | Iskee nopeasti ja metsästää kyyhkyjä |
 | **Säävelho** | `weatherMage` | Noble | Magical sanctum | Muuttaa säätä ja maastoa |
 | **Manaaja** | `necromancer` | Brute | Magical sanctum | Nostaa kaatuneista luurankoja |
-| **Velhon oppilas** (Sorcerer's apprentice) | `apprentice` | Molemmat | Barracks | Kaappaa viestintuojia jo alkupelissä |
+| **Velhon oppilas** (Sorcerer's apprentice) | `apprentice` | Molemmat | Ei missään: yksi tulee alussa scoutin mukana | Kaappaa viestintuojia jo alkupelissä |
 
 Kumpikin faction saa kaksi uutta omaa joukkoa: Brute ruutikärryn ja manaajan, Noble griippiratsastajan ja säävelhon. Tavallinen velho säilyy molemmilla.
 
@@ -29,18 +29,18 @@ Kumpikin faction saa kaksi uutta omaa joukkoa: Brute ruutikärryn ja manaajan, N
 | Joukko | Kulta / puu | Ruoka | Aika | Hp | Panssari | Nopeus | Näkö | Kantama | Vahinko |
 |---|---|---|---|---|---|---|---|---|---|
 | Kilpimies | 80 / 30 | 2 | 18 s | 160 | 3 | 2,0 | 7 | 1,1 | 6–9 / 1,5 s |
-| Kentauri | 110 / 40 | 3 | 22 s | 80 | 0 | **3,3** (päätetty) | 8 | **5,5** (päätetty) | **11–15** (päätetty) / 1,5 s |
+| Kentauri | 110 / 40 | 3 | **18 s** (päätetty) | 80 | 0 | **3,3** (päätetty) | 8 | **5,5** (päätetty) | **11–15** (päätetty) / 1,5 s |
 | Ruutikärry | 50 / 35 | 1 | 16 s | 90 | 0 | 2,6 | 6 | – | 220 kerran, alue 1,75 |
 | Miinalaiva | 150 / 130 | 3 | 30 s | 260 | 1 | 1,8 | 9 | – | miina 160, alue 1,5 |
 | Viestikyyhky | 40 / 0 | 0 | 8 s | 15 | 0 | 7,0 | 5 | – | – |
 | Griippiratsastaja | 200 / 80 | 4 | 30 s | 340 | 0 | 3,6 | 9 | 1,2 | 20–27 / 1,3 s |
 | Säävelho | 180 / 80 | 2 | 32 s | 70 | 0 | 2,2 | 8 | 5 | 4–6 / 1,5 s |
 | Manaaja | 180 / 80 | 2 | 32 s | 70 | 0 | 2,2 | 8 | 5 | 4–6 / 1,5 s |
-| Velhon oppilas | **100 / 20** (päätetty) | **1** (päätetty) | **20 s** (päätetty) | **50** (päätetty) | 0 | 2,2 | 8 | – | – |
+| Velhon oppilas | – (tulee ilmaiseksi) | **1** (päätetty) | – | **50** (päätetty) | 0 | 2,2 | 8 | – | – |
 
 Nopeus on ruutuja sekunnissa. Vertailuksi: jousimiehen hp on 70, kantama 5,5 ja vahinko 10–14 / 1,5 s. Ratsumiehen nopeus on 3,9 ja vahinko 14–19 / 1,3 s. Factionin omien joukkojen arvot ovat valmiita eikä niihin käytetä factionien kertoimia, kuten nytkään.
 
-Lisävaatimukset: viestikyyhkyn voi tehdä vasta **fortressista** alkaen, joten alkupelissä käskyt kulkevat yhä viestinviejillä. Kentauri vaatii blacksmithin. *(kentaurin vaatimus on ehdotus)*
+Lisävaatimukset: viestikyyhkyn voi tehdä vasta **fortressista** alkaen, joten alkupelissä käskyt kulkevat yhä viestinviejillä. Kentauri ja ratsumies koulutetaan **stablesta** (talli: 200 kultaa, 150 puuta, 50 s, 3×3, 800 hp), joka vaatii fortressin ja blacksmithin. *(päätetty 20.12.2026)*
 
 ## 2. Maajoukot
 
@@ -113,11 +113,11 @@ Säävelholla ja manaajalla on mana kuten velholla: enintään 100, ja magical s
 
 ### Velhon oppilas
 
-Englanniksi **Sorcerer's apprentice**. Halpa huijari, joka on saatavilla heti parakin valmistuttua. Velho vaatii fortressin, blacksmithin ja magical sanctumin, joten oppilas tuo huijaamisen jo alkupeliin.
+Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhden koko ottelussa** *(päätetty 20.12.2026)*. Se saapuu alun scoutin rinnalla, kun town hall valmistuu, kulkee scoutin vauhtia ja on perille asti yhtä turvassa kuin scout. Jos pelaaja käskee sitä matkalla itse, turva ja vauhti päättyvät. Tutoriaaleissa oppilasta ei ole. Velho vaatii fortressin, blacksmithin ja magical sanctumin, joten oppilas tuo huijaamisen jo alkupeliin.
 
 | | Velhon oppilas | Velho |
 |---|---|---|
-| Hinta | 100 kultaa, 20 puuta, 1 ruoka | 180 kultaa, 60 puuta, 2 ruokaa |
+| Hinta | Ilmainen, 1 ruoka | 180 kultaa, 60 puuta, 2 ruokaa |
 | Loitsut | Vain hallinta | Hallinta, näkymättömyys, parannus, tulipallo |
 | Kenet voi hallita | Viestinviejä, kyyhky ja tiedustelija | Myös taistelujoukot |
 | Manaa enintään | 50 | 100 |
@@ -128,13 +128,13 @@ Englanniksi **Sorcerer's apprentice**. Halpa huijari, joka on saatavilla heti pa
 | Hallinnan kesto | 40 s | 60 s, taistelujoukko 25 s |
 | Automaattihallinta | Ei | Kyllä (luku 6) |
 | Ase | Ei, ei taistele lainkaan | Energiaisku 4–6 |
-| Enimmäismäärä | 3 kerralla | Ei rajaa |
+| Enimmäismäärä | 1 koko ottelussa | Ei rajaa |
 
-* **Väärentäminen:** oppilas väärentää kaapatun käskyn (15 manaa) tai kartan (20 manaa) kuten velho. Kaappaus ja väärennös maksavat yhteensä 40–45 manaa, joten täysi mana riittää yhteen huijaukseen kerrallaan. Uuden oppilaan 40 manaa riittää heti kaappaukseen ja käskyn väärentämiseen. Kartan väärentämiseen pitää odottaa 10 sekuntia.
-* **Ylennys:** kun magical sanctum on valmis, oppilaan voi ylentää siellä velhoksi hinnan erotuksella: **80 kultaa, 40 puuta ja 1 ruoka lisää**.
+* **Väärentäminen:** oppilas väärentää kaapatun käskyn (15 manaa) tai kartan (20 manaa) kuten velho. Kaappaus ja väärennös maksavat yhteensä 40–45 manaa, joten täysi mana riittää yhteen huijaukseen kerrallaan. Saapuvan oppilaan 40 manaa riittää heti kaappaukseen ja käskyn väärentämiseen. Kartan väärentämiseen pitää odottaa 10 sekuntia.
+* **Ylennys:** kun magical sanctum on valmis, oppilaan voi ylentää siellä velhoksi: **80 kultaa, 40 puuta ja 1 ruoka lisää**.
   * Ylennys kestää **15 sekuntia**, ja oppilas on sen ajan turvassa sanctumin sisällä.
-  * Oppilas kävelee itse sanctumille. Mana säilyy, ja paikka vapautuu uudelle oppilaalle. *(ehdotus)*
-* **Kolmen raja** koskee elossa ja koulutuksessa olevia oppilaita yhteensä. *(ehdotus)*
+  * Oppilas kävelee itse sanctumille. Mana säilyy.
+* Kuolleen tai ylennetyn oppilaan tilalle ei saa uutta.
 * Factionin kertoimet eivät vaikuta oppilaaseen, kuten eivät velhoonkaan. *(ehdotus)*
 * **Heikkous:** hidas, aseeton ja hauras. Viestinviejän reitin varrella sen voi yllättää kuka tahansa, ja huijauksen voi huomata, jos oppilaan näkee teossa.
 
@@ -202,7 +202,8 @@ Englanniksi **Sorcerer's apprentice**. Halpa huijari, joka on saatavilla heti pa
 
 | Rakennus | Joukko ja näppäin |
 |---|---|
-| Barracks | Kilpimies H, kentauri N, velhon oppilas P |
+| Barracks | Kilpimies H |
+| Stable | Ratsumies C, kentauri N (rakennus: L Kehitys-välilehdellä) |
 | Workshop | Ruutikärry P |
 | Fortress ja castle | Viestikyyhky P |
 | Air complex | Griippiratsastaja G |
@@ -235,8 +236,9 @@ Nämä näppäimet ovat vapaita omissa rakennuksissaan. Kykyjen näppäimet: kil
 * Vihollisen näkymässä ei ole miinaa eikä tietoa ansasta, ennen kuin säännöt sallivat sen.
 * Kyyhkyä ei voi tehdä town hallissa. Kyyhky ei lähde yöllä. Pudonneen kirjeen voi lukea 20 sekunnin ajan.
 * Automaattihallinta kaappaa viestinviejän, kyyhkyn ja tiedustelijan, mutta ei muita joukkoja. Se ei toimi alle 55 manalla, ja manaa jää aina vähintään 30.
-* Velhon oppilas voi hallita vain viestinviejää, kyyhkyä ja tiedustelijaa. Sen mana ei ylitä 50:tä, eikä neljättä oppilasta voi kouluttaa.
-* Oppilaan ylennys maksaa hinnan erotuksen, ja tuloksena on tavallinen velho.
+* Velhon oppilas voi hallita vain viestinviejää, kyyhkyä ja tiedustelijaa. Sen mana ei ylitä 50:tä, eikä oppilasta voi kouluttaa missään rakennuksessa.
+* Oppilas saapuu scoutin rinnalla, ja sen turva päättyy perillä tai pelaajan omaan käskyyn.
+* Oppilaan ylennys maksaa 80 kultaa ja 40 puuta, ja tuloksena on tavallinen velho.
 * Jääsillalla ei pääse saarelta toiselle.
 * Sama asetelma ja samat käskyt tuottavat saman ottelun, ja nopeus pysyy `tests/speed.test.ts`:n rajoissa.
 
@@ -251,7 +253,7 @@ Nämä näppäimet ovat vapaita omissa rakennuksissaan. Kykyjen näppäimet: kil
 | Griippiratsastaja | Ei | Työläisten kimppuun | Myös viestinviejien ja kyyhkyjen kimppuun |
 | Säävelho ja manaaja | Ei | Peruskyvyt | Kaikki kyvyt |
 | Velhon automaattitila | Ei | Parannus | Parannus ja hallinta |
-| Velhon oppilas (päätetty määrä) | Ei | 1 | 1–3 |
+| Velhon oppilas (kaikki saavat yhden) | Ei käytä | Käyttää | Käyttää |
 
 Tasapainon tavoite on sama kuin ennen: kumpikin faction voittaa 40–60 % tekoälyotteluista.
 
@@ -278,6 +280,8 @@ Mitattu 20.12.2026 (Brute–Noble–tasan, suluissa Bruten osuus ratkenneista). 
 * **Velhon oppilas** lisättiin: parakista heti, vain hallinta viestintuojiin, 50 manaa, 6 ruudun kantama, 40 sekunnin hallinta, enintään 3, aseeton, ei automaattitilaa, ylennys velhoksi sanctumissa.
 
 **20.12.2026:** oppilas aloittaa 40 manalla, sillä on 50 hp, koulutus kestää 20 s ja ylennys 15 s sanctumin sisällä turvassa. Helppo tekoäly ei käytä oppilaita, tavallinen käyttää yhtä ja vaikea 1–3:a.
+
+**20.12.2026, myöhemmin:** oppilaan koulutus poistettiin. Jokainen saa yhden oppilaan, joka tulee alun scoutin mukana. Ratsumies ja kentauri siirtyivät barracksista uuteen **stableen**, ja niiden koulutusaika lyheni 22 sekunnista 18 sekuntiin. Nämä korvaavat yllä olevat oppilaan hinnan, koulutusajan ja enimmäismäärän.
 
 ## 13. Toteutuksessa tehdyt valinnat
 

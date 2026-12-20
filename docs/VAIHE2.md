@@ -7,7 +7,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 
 - Pelaajalla on vain **kuningas** (aiemmin pääkomentaja) ja resurssit päärakennukseen. Mukana on kulta kolmeen ensimmäiseen työläiseen, koska muuten peli jäisi jumiin. *(oletus)*
 - Pelaajan aloituspaikan vieressä on aina kultakaivos. Muita kaivoksia syntyy kartalle satunnaisesti, yksi myös vihollisen viereen.
-- Yksi scout on palaamassa. Se saapuu vasta, kun päärakennus on valmis, ja tuo valmiiksi väärennetyn kartan kuten vaiheessa 1. Peli ei kerro väärennöksestä.
+- Yksi scout on palaamassa, ja velhon oppilas tulee sen mukana (20.12.2026). Scout saapuu vasta, kun päärakennus on valmis, ja tuo valmiiksi väärennetyn kartan kuten vaiheessa 1. Peli ei kerro väärennöksestä.
 - Sotilaita ei ole. Ne koulutetaan parakeista.
 - **Tappio** tulee vain kuninkaan kuolemasta. Jos päärakennukset tuhoutuvat, peli jatkuu.
 

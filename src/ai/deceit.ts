@@ -18,9 +18,6 @@ export const createDeceit = (): Deceit => ({ castAt: new Map(), forged: new Set(
 
 /** Velhot ja oppilaat: ne kaappaavat ja väärentävät. Ylennettävä oppilas on sanctumissa. */
 const isTrickster = (u: OwnView): boolean => u.kind === 'sorcerer' || (u.kind === 'apprentice' && u.promoting === undefined);
-/** Montako oppilasta halutaan: tavallinen yhden, vaikea yhdestä kolmeen armeijan kasvaessa. */
-export const apprenticeGoal = (m: Mind, army: number): number =>
-  Math.min(m.skill.apprentices, (army >= 12 && minute(m) > 6 ? 1 : 0) + (army >= 24 && minute(m) > 11 ? 1 : 0) + (army >= 36 && minute(m) > 15 ? 1 : 0));
 
 // ---- Koulutus ----
 
@@ -28,11 +25,6 @@ export function trainTricksters(m: Mind): void {
   const { skill, game, v } = m;
   const army = sum(m.soldiers, (u) => foodOf(u.kind));
   if (skill.tricks === 0 || m.tick - m.alarm < 15 * SECOND) return;
-  const camp = ready(m, 'barracks').find((b) => b.queue.length === 0);
-  if (camp && unitCount(m, 'apprentice') < apprenticeGoal(m, army) && v.resources.gold - 100 >= m.reserve.gold && v.resources.wood - 20 >= m.reserve.wood && game.canTrain(camp.id, 'apprentice') === 'ok') {
-    game.train(camp.id, 'apprentice');
-    v.resources.gold -= 100; v.resources.wood -= 20;
-  }
   if (army < 20) return;
   const rising = v.own.filter((u) => u.kind === 'apprentice' && u.promoting !== undefined).length;
   const fountain = ready(m, 'manaFountain')[0], sorcerers = unitCount(m, 'sorcerer') + rising;

@@ -226,7 +226,7 @@ function runFighters(m: Mind, a: Air, war: War): void {
 // ---- Pommittajien iskut ----
 
 const RAID_WORTH: Partial<Record<BuildingKind, number>> = {
-  farm: 5, lumberMill: 6, blacksmith: 4, airComplex: 7, manaFountain: 5, workshop: 4, barracks: 4, main: 3, fortress: 2, futuristicTech: 6, scoutTower: 1,
+  farm: 5, lumberMill: 6, blacksmith: 4, stable: 4, airComplex: 7, manaFountain: 5, workshop: 4, barracks: 4, main: 3, fortress: 2, futuristicTech: 6, scoutTower: 1,
   shipyard: 6, // Saaristo: telakka meren takana (Classicissa telakoita ei ole)
 };
 

@@ -44,6 +44,7 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   lumberMill: 'l',
   // Tech (x)
   blacksmith: 'b',
+  stable: 'l',
   workshop: 'k',
   airComplex: 'e',
   manaFountain: 'a',
@@ -74,7 +75,8 @@ export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKi
   main: { worker: 'w', messenger: 'm', minicommander: 'c', fortress: 'f' },
   fortress: { worker: 'w', messenger: 'm', minicommander: 'c', pigeon: 'p', castle: 'a' },
   castle: { worker: 'w', messenger: 'm', minicommander: 'c', pigeon: 'p' },
-  barracks: { swordsman: 's', spearman: 'e', archer: 'a', cavalry: 'c', scout: 'o', giant: 'g', spy: 'y', shieldBearer: 'h', centaur: 'n', apprentice: 'p' },
+  barracks: { swordsman: 's', spearman: 'e', archer: 'a', scout: 'o', giant: 'g', spy: 'y', shieldBearer: 'h' },
+  stable: { cavalry: 'c', centaur: 'n' },
   workshop: { catapult: 'c', mole: 'm', decoy: 'd', powderCart: 'p' },
   airComplex: { fighter: 'h', bomber: 'b', airTransport: 't', flyingWagon: 'f', griffinRider: 'g' },
   manaFountain: { sorcerer: 'o', weatherMage: 'w', necromancer: 'n' },

@@ -4,9 +4,7 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { parseClientMessage } from '../src/net/protocol';
-import { syncHoldings } from '../src/sim/belief';
-import { train } from '../src/sim/buildings';
-import { APPRENTICE_CONTROL, FORGE, MANA, PROMOTION, SPELLS, TRAINING } from '../src/sim/data';
+import { APPRENTICE_CONTROL, BUILDINGS, FORGE, MANA, PROMOTION, SPELLS, TRAINING } from '../src/sim/data';
 import { forgeLetter, openLetter } from '../src/sim/deceit';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { rectDist } from '../src/sim/places';
@@ -111,14 +109,8 @@ describe('oppilaan loitsut', () => {
     expect(most).toBe(50);
   });
 
-  it('neljättä oppilasta ei voi kouluttaa', () => {
-    const a = duel(), b = a.raise('barracks', 20, 20, 0);
-    for (const x of [8, 12]) a.raise('farm', x, 8, 0);
-    a.me.gold = 5000; a.me.wood = 5000;
-    const order = () => { const r = train(a.w, 0, b.id, 'apprentice', a.b.resources.foodUsed); syncHoldings(a.w, a.b); return r; };
-    a.put(0, 'apprentice', 18.5, 18.5);
-    expect([order(), order()]).toEqual(['ok', 'ok']);
-    expect(order()).not.toBe('ok');
+  it('oppilasta ei voi kouluttaa missään rakennuksessa', () => {
+    expect(Object.values(BUILDINGS).some((b) => b.makes.includes('apprentice'))).toBe(false);
   });
 });
 
@@ -159,7 +151,7 @@ describe('ylennys velhoksi', () => {
     expect(texts(a)).toContain('Velhon oppilas ylennettiin velhoksi.');
   });
 
-  it('ylennetty velho loitsii kuin muutkin, ja oppilaan paikka vapautuu', () => {
+  it('ylennetty velho loitsii kuin muutkin', () => {
     const { a, b, p } = school();
     promote(a, p, b);
     a.until(() => p.kind === 'sorcerer', 40 * TPS);
@@ -168,10 +160,6 @@ describe('ylennys velhoksi', () => {
     hurt.hp = 10; p.mana = 100;
     a.command({ unitIds: [p.id], kind: 'cast', spell: 'heal', targetId: hurt.id });
     a.until(() => hurt.hp > 60, 5 * TPS);
-    const bar = a.raise('barracks', 26, 26, 0);
-    a.raise('farm', 12, 8, 0);
-    a.me.gold = a.me.wood = 5000;
-    for (let i = 0; i < 3; i++) { expect(train(a.w, 0, bar.id, 'apprentice', a.b.resources.foodUsed)).toBe('ok'); syncHoldings(a.w, a.b); }
   });
 
   it('varojen puuttuessa oppilas jää oven eteen ja syy kerrotaan', () => {

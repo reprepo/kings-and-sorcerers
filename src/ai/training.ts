@@ -171,10 +171,14 @@ export function runTraining(m: Mind, t: Training): void {
   // Rauhan aikana yksi kerrallaan, jotta erien väliin jää oikea tauko; hädässä rikas pitää jonossa kaksi.
   const depth = danger && v.resources.gold > 600 ? 2 : 1;
   const shooters = unitCount(m, 'archer') + unitCount(m, 'centaur'); // kilpimies suojaa ampujia: ensin on oltava ketä suojata
-  for (const b of ready(m, 'barracks')) {
+  const lack = (k: TrainableKind): number => (unitCount(m, k) * TRAINING[k].food) / wish[k]!;
+  // Talli tekee ratsuväkeä ja kentaureja vain, kun ne ovat kahden eniten puuttuvan joukossa, kuten parakit varojen ollessa
+  // vähissä: muuten talli olisi ylimääräinen jono, joka vie laajennusten varat.
+  const kinds = Object.keys(wish) as TrainableKind[], lacking = [...kinds].sort((x, y) => lack(x) - lack(y)).slice(0, 2);
+  for (const b of [...ready(m, 'stable'), ...ready(m, 'barracks')]) {
     if (b.queue.length >= depth || (fleetKeep > 0 && v.resources.foodUsed + fleetKeep > v.resources.foodCap)) continue;
-    const order = (Object.keys(wish) as TrainableKind[]).filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)) && (k !== 'shieldBearer' || shooters >= 3))
-      .sort((x, y) => (unitCount(m, x) * TRAINING[x].food) / wish[x]! - (unitCount(m, y) * TRAINING[y].food) / wish[y]!);
+    const order = kinds.filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)) && (k !== 'shieldBearer' || shooters >= 3) && (b.kind !== 'stable' || danger || lacking.includes(k)))
+      .sort((x, y) => lack(x) - lack(y));
     if (order[0] === 'giant' && !danger && !savedHeavy && skill.heavy && minute(m) >= 15 && army >= 24) {
       const why = game.canTrain(b.id, 'giant');
       if (canSave(why)) {

@@ -296,7 +296,8 @@ describe('ilmasota oikeissa otteluissa', () => {
     // Maihinlasku vaatii kuljetuksen, pommittajan ja kultaa, joten sitä ei nähdä joka ottelussa: tässä Brute laskee maihin
     // (Noble aloittaa; mitta5:ssä ei enää sen jälkeen, kun Puolustaudu alkoi auttaa myös lähellä olevia omia, eikä mitta0:ssa
     // 19.12. faction-kertoimien jälkeen, docs/VAIHE6.md). 20.12. mitta11 → mitta3: sama tapahtuu, mutta ottelu on 17 eikä 24 minuuttia.
-    const a = played('mitta3', 'hard', 'noble'), b = played('mitta3', 'hard', 'noble');
+    // Tallin jälkeen mitta3 ratkeaa 11 minuutissa ennen ilmajoukkoja, joten takaisin mitta11:een (docs/VAIHE6.md, Talli).
+    const a = played('mitta11', 'hard', 'noble'), b = played('mitta11', 'hard', 'noble');
     expect(a.trace === b.trace).toBe(true);
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);
     expect(a.landed[0] + a.landed[1]).toBeGreaterThan(0);

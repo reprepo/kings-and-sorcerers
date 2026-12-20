@@ -12,7 +12,7 @@ export const canStart = (k: UnitKind, b: BuildingKind): boolean => k === 'worker
 
 export const BUILD_GROUPS: readonly { readonly name: string; kinds: readonly BuildingKind[] }[] = [
   { get name() { return tr('Basic', 'Perus'); }, kinds: ['main', 'farm', 'barracks', 'lumberMill'] },
-  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'workshop', 'airComplex', 'shipyard', 'manaFountain', 'futuristicTech'] },
+  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'stable', 'workshop', 'airComplex', 'shipyard', 'manaFountain', 'futuristicTech'] },
   { get name() { return tr('Defense', 'Puolustus'); }, kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);
@@ -78,12 +78,12 @@ const LIMITS: Partial<Record<ProductKind, string>> = localizedRecord(
   {
     minicommander: 'One per main building', cannonTower: 'Upgrade already in progress', rocketTower: 'Upgrade already in progress', fortress: 'Upgrade already in progress', castle: 'Upgrade already in progress',
     decoy: `At most ${DECOY_MAX} decoys allowed`, flagship: 'One per player',
-    apprentice: `At most ${UNIT_LIMITS.apprentice} apprentices at a time`, pigeon: `At most ${UNIT_LIMITS.pigeon} pigeons`,
+    pigeon: `At most ${UNIT_LIMITS.pigeon} pigeons`,
   },
   {
     minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', rocketTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
     decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`, flagship: 'Yksi pelaajaa kohti',
-    apprentice: `Oppilaita voi olla enintään ${UNIT_LIMITS.apprentice} kerralla`, pigeon: `Kyyhkyjä voi olla enintään ${UNIT_LIMITS.pigeon}`,
+    pigeon: `Kyyhkyjä voi olla enintään ${UNIT_LIMITS.pigeon}`,
   },
 );
 

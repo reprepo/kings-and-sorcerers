@@ -26,6 +26,7 @@ import { CARGO_SHIPS, CREW_LEVELS, DIVED_BOX, drawRipple, drawRowboat, drawShip,
 import * as s from './structures';
 import * as t from './towers';
 import { drawSwing, drawTroop, SWINGS, type Troop } from './troops';
+import { drawStable } from './stable';
 import * as w from './workshops';
 
 export type { Art, Piece } from './atlas';
@@ -126,7 +127,7 @@ interface House { w: number; h: number; ay: number; tiles: number; px: number; d
 const BIG = { w: 320, h: 320, ay: 200, tiles: 4.1, px: 1.1 }, SMALL = { w: 256, h: 256, ay: 150, tiles: 2.9, px: 1 }, TALL = { w: 256, h: 336, ay: 230, tiles: 2.9, px: 1 };
 const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate' | 'shipyard'>, House> = {
   main: { ...BIG, draw: s.drawTownHall }, fortress: { ...BIG, draw: s.drawFortress }, castle: { ...BIG, draw: s.drawCastle },
-  barracks: { ...BIG, draw: s.drawBarracks }, workshop: { ...BIG, draw: w.drawWorkshop },
+  barracks: { ...BIG, draw: s.drawBarracks }, workshop: { ...BIG, draw: w.drawWorkshop }, stable: { ...BIG, draw: drawStable },
   farm: { ...SMALL, draw: s.drawFarm }, lumberMill: { ...SMALL, draw: w.drawLumberMill }, blacksmith: { ...SMALL, draw: w.drawBlacksmith },
   manaFountain: { ...SMALL, draw: drawManaFountain },
   futuristicTech: { ...BIG, draw: drawFuturisticTech },

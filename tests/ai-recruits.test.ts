@@ -1,7 +1,7 @@
 // Tekoäly ja uudet joukot (UUDET_JOUKOT.md, luku 10): taulukon jokainen rivi ja taso lyhyinä näyttämöinä, jotka vain kirjaavat käskyt.
 import { describe, expect, it } from 'vitest';
 import { createCarts, cartWanted, runCarts } from '../src/ai/carts';
-import { apprenticeGoal, createDeceit, runDeceit, trainTricksters } from '../src/ai/deceit';
+import { createDeceit, runDeceit, trainTricksters } from '../src/ai/deceit';
 import { findThreat } from '../src/ai/defence';
 import { createFleet, shoreGate } from '../src/ai/fleet';
 import { createGriffins, griffinWanted, runGriffins } from '../src/ai/griffins';
@@ -70,7 +70,7 @@ describe('joukkojen luokittelu', () => {
 
   it('jokaisen uuden joukon voi kouluttaa jossakin rakennuksessa', () => {
     const made = new Set<ProductKind>(Object.values(BUILDINGS).flatMap((b) => b.makes));
-    for (const k of Object.keys(TRAINING) as TrainableKind[]) expect(made.has(k), k).toBe(true);
+    for (const k of Object.keys(TRAINING) as TrainableKind[]) expect(made.has(k), k).toBe(k !== 'apprentice'); // oppilas tulee alussa scoutin mukana
     expect(buildingAllowed('workshop', 'classic')).toBe(true);
   });
 });
@@ -374,15 +374,6 @@ describe('velhon automaattitila ja oppilaat', () => {
       return o.s.orders.flatMap((c) => (c.autocast?.on ? [c.autocast.spell] : [])).sort();
     };
     expect(LEVELS.map(on)).toEqual([[], ['heal'], ['heal', 'mindControl']]);
-  });
-  it('oppilaita: helppo 0, tavallinen 1 ja vaikea 1–3 armeijan ja ajan mukaan', () => {
-    const goals = (level: Level): number[] => [[8, 14], [13, 18], [20, 40]].map(([t, army]) => apprenticeGoal(camp(level, 0, () => {}, t).m, army));
-    expect(LEVELS.map(goals)).toEqual([[0, 0, 0], [1, 1, 1], [1, 1, 3]]);
-    for (const level of LEVELS) {
-      const o = camp(level, 0);
-      trainTricksters(o.m);
-      expect(o.s.trained.some((q) => q.kind === 'apprentice'), level).toBe(level !== 'easy');
-    }
   });
   it('oppilas hallitsee viestinviejän, tiedustelijan ja viestikyyhkyn 25 manalla, muttei sotilasta', () => {
     const casts = (kind: UnitKind, away: number): boolean => {

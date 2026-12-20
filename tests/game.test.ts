@@ -13,6 +13,8 @@ import { BASE_RADIUS, COMMAND_RADIUS, T, TPS, idx, type CommandSpec, type Game, 
 import { addUnit, type Unit } from '../src/sim/world';
 import { buildView } from '../src/sim/view';
 import { centreOf } from '../src/sim/places';
+import { makeOrder, receiveOrder } from '../src/sim/orders';
+import { STATS, speedOf } from '../src/sim/units';
 import { arena, gap } from './arena';
 
 const SEEDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -33,7 +35,7 @@ describe('asetelma', () => {
       expect(v.enemies).toEqual([]);
       expect(v.chart.marks.size).toBe(0);
       expect(v.base).toEqual(m.playerBase);
-      expect(v.log.map((l) => l.text)).toEqual(['Yksi tiedustelija on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.']);
+      expect(v.log.map((l) => l.text)).toEqual(['Yksi tiedustelija on palaamassa piirroksen kanssa, ja velhon oppilas tulee sen mukana. Ne tulevat perille, kun päärakennus on valmis.']);
       expect(v.chart.terrain[idx(m.mines[0].x, m.mines[0].y)]).toBe(T.MINE); // oma kaivos on alkukartalla
       expect(v.chart.terrain.filter((t) => t === T.MINE)).toHaveLength(4);
     }
@@ -60,6 +62,12 @@ describe('asetelma', () => {
       for (let guard = 0; s.envoys[0].unit!.safe && guard < 30 * TPS; guard++) run(1);
       expect(s.envoys[0].unit!.safe).toBe(false);
       expect(w.tick - done).toBeLessThan(20 * TPS);
+      // Velhon oppilas kulkee scoutin rinnalla samaa vauhtia ja jää sitten tavalliseksi oppilaaksi.
+      const { unit, pupil } = s.envoys[0];
+      expect(gap(unit!, pupil!)).toBeLessThan(3);
+      expect(w.units.filter((u) => u.owner === 0 && u.kind === 'apprentice')).toEqual([pupil]);
+      for (let guard = 0; pupil!.safe && guard < 3 * TPS; guard++) run(1);
+      expect([pupil!.safe, pupil!.dead, speedOf(pupil!)]).toEqual([false, false, STATS.apprentice.speed]);
       const chart = w.players[0].belief!.chart, { deception } = s.envoys[0];
       for (const t of fake.tiles) expect(chart.terrain[t]).toBe(T.BRIDGE);
       expect(chart.terrain[idx(Math.floor(fake.far.x), Math.floor(fake.far.y))]).toBe(T.GRASS);
@@ -90,10 +98,25 @@ describe('asetelma', () => {
     w.buildings.find((b) => b.team === 0)!.hp = 0;
     for (let i = 0; i < 30 * TPS; i++) stepScenario(s);
     expect(s.envoys[0].unit!.safe).toBe(true); // piirros on yhä mukana
+    expect(s.envoys[0].pupil!.safe).toBe(true);
     raise();
     for (let i = 0; i < 20 * TPS && s.envoys[0].unit!.safe; i++) stepScenario(s);
     expect(s.envoys[0].unit!.safe).toBe(false);
     expect(gap(s.envoys[0].unit!, centreOf(w.buildings.find((b) => b.team === 0)!))).toBeLessThanOrEqual(BASE_RADIUS + 1.5);
+    for (let i = 0; i < 3 * TPS && s.envoys[0].pupil!.safe; i++) stepScenario(s);
+    expect(s.envoys[0].pupil!.safe).toBe(false);
+  });
+
+  it('matkalla olevan oppilaan turva ja vauhti päättyvät, kun pelaaja käskee sitä itse', () => {
+    const s = createScenario(practice('oma-käsky')), w = s.world, { king, base } = w.players[0];
+    commandUnits(w, w.players[0].belief!, mainSpec(king.id, base, 0, 0));
+    for (let i = 0; i < 90 * TPS && !s.envoys[0].pupil; i++) stepScenario(s);
+    const pupil = s.envoys[0].pupil!;
+    stepScenario(s);
+    expect([pupil.safe, speedOf(pupil)]).toEqual([true, STATS.scout.speed]);
+    receiveOrder(w, pupil, makeOrder(w, 0, { unitIds: [pupil.id], kind: 'stop', points: [] }, [pupil], pupil.nav.slice()));
+    stepScenario(s);
+    expect([pupil.safe, speedOf(pupil)]).toEqual([false, STATS.apprentice.speed]);
   });
 });
 

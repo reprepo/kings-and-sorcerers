@@ -1,11 +1,12 @@
-// Alussa palaava scout. Odottaa poissa näkyvistä, kunnes päärakennus on valmis. Harjoitusottelussa sen piirros on väärennetty.
+// Alussa palaava scout ja sen mukana velhon oppilas. Ne odottavat poissa näkyvistä, kunnes päärakennus on valmis.
+// Harjoitusottelussa scoutin piirros on väärennetty.
 import { formatLieMsg, type LieMsg } from '../i18n';
 import { drawDisc, emptyChart } from './chart';
 import { forge, type Edit } from './forge';
 import type { BridgeSite } from './mapgen';
 import { makeOrder, receiveOrder } from './orders';
 import { findPath, slotsAround } from './path';
-import { centreOf, centreOfTile, nearestMain } from './places';
+import { atMain, centreOf, centreOfTile, nearestMain } from './places';
 import { MAP_SIZES, T, idx, passable, type Chart, type PlayerId, type UnitKind, type Vec } from './types';
 import { drawBuildings } from './scouts';
 import { STATS, isSoldier } from './units';
@@ -23,7 +24,9 @@ const ENEMY_GAP = 12;
 export interface Deception { fakeBridgeTiles: number[]; fakeMarks: Vec[]; removedMarks: number }
 
 export interface Envoy {
-  owner: PlayerId; unit: Unit | null; orderSeq: number;
+  owner: PlayerId; unit: Unit | null;
+  pupil: Unit | null;                 // velhon oppilas, joka kulkee scoutin rinnalla samaa vauhtia
+  orders: number[];                   // kotiinpaluukäskyt: muu käsky on pelaajan oma
   fake: BridgeSite; real: BridgeSite; // paikka, jossa siltaa ei ole, ja silta, jolla scout kävi. near on omistajan puolella.
   // Saaristossa siltoja ei ole: fake ja real ovat oman saaren rantoja kahden lähimmän vapaan saaren suunnalla (tiles on tyhjä).
   fakeIds: number[] | null;           // väärennetyn armeijan merkinnät, null = piirros on tosi
@@ -31,25 +34,31 @@ export interface Envoy {
 }
 
 export const createEnvoy = (w: World, owner: PlayerId, fake: BridgeSite, real: BridgeSite, forged: boolean): Envoy => ({
-  owner, unit: null, orderSeq: 0, fake, real, fakeIds: forged ? FAKE_ARMY.map(() => w.players[owner].ids.next++) : null,
+  owner, unit: null, pupil: null, orders: [], fake, real, fakeIds: forged ? FAKE_ARMY.map(() => w.players[owner].ids.next++) : null,
   deception: { fakeBridgeTiles: [], fakeMarks: [], removedMarks: 0 },
 });
 
-/** Lähettää scoutin kotiin, kun päärakennus valmistuu, ja uudestaan, jos se ehti tuhoutua ennen perille pääsyä. */
+/** Lähettää scoutin ja oppilaan kotiin, kun päärakennus valmistuu, ja uudestaan, jos se ehti tuhoutua ennen perille pääsyä. */
 export function stepEnvoy(w: World, e: Envoy): void {
+  const { unit, pupil } = e;
+  // Scoutin turva päättyy, kun piirros on perillä (belief.ts), oppilaan kotona tai pelaajan omaan käskyyn.
+  if (pupil?.safe && (!e.orders.includes(pupil.orderSeq) || atMain(w, pupil))) pupil.safe = false;
   if (w.players[e.owner].heir !== null) return;
-  const u = e.unit;
-  if (u && (!u.safe || u.dead || u.active || u.orderSeq !== e.orderSeq || w.tick % 10 !== 0)) return;
-  const main = nearestMain(w, e.owner, u ?? w.players[e.owner].king);
-  if (!main) return;
-  if (!u) { arrive(w, e, main); return; }
-  sendHome(w, e, u, main, u.nav.slice());
+  if (!unit) {
+    const main = nearestMain(w, e.owner, w.players[e.owner].king);
+    if (main) arrive(w, e, main);
+    return;
+  }
+  if (w.tick % 10 !== 0) return;
+  const lost = [unit, pupil].filter((u): u is Unit => u !== null && u.safe && !u.dead && !u.active && e.orders.includes(u.orderSeq));
+  const main = lost.length > 0 ? nearestMain(w, e.owner, lost[0]) : null;
+  if (main) sendHome(w, e, lost, main, lost[0].nav.slice());
 }
 
-function sendHome(w: World, e: Envoy, u: Unit, main: Building, chart: Uint8Array): void {
-  const order = makeOrder(w, e.owner, { unitIds: [u.id], kind: 'move', points: [centreOf(main)] }, [u], chart);
-  receiveOrder(w, u, order);
-  e.orderSeq = order.seq;
+function sendHome(w: World, e: Envoy, units: Unit[], main: Building, chart: Uint8Array): void {
+  const order = makeOrder(w, e.owner, { unitIds: units.map((u) => u.id), kind: 'move', points: [centreOf(main)] }, units, chart);
+  for (const u of units) receiveOrder(w, u, order);
+  e.orders.push(order.seq);
 }
 
 /** Pimeä ja rauhallinen paikka sopivan kävelymatkan päässä, mieluiten tutkitun sillan suunnalla. */
@@ -126,7 +135,11 @@ function arrive(w: World, e: Envoy, main: Building): void {
   scout.safe = true;
   scout.sketch = sketch;
   e.unit = scout;
-  sendHome(w, e, scout, main, nav.terrain.slice());
+  const beside = slotsAround(ground, start, 2).find((p) => dist(p, start) > 0.5) ?? start;
+  const pupil = addUnit(w, e.owner, 'apprentice', beside, nav.terrain.slice());
+  pupil.safe = true;
+  e.pupil = pupil;
+  sendHome(w, e, [scout, pupil], main, nav.terrain.slice());
 
   if (e.fakeIds) falsify(w, e, e.fakeIds, sketch, reachedFake, reachedReal);
 }

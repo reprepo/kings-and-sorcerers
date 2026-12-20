@@ -160,7 +160,7 @@ export function permissionsForStep(step: number, faction: Faction = 'brute'): Tu
   if (step >= 2) { b.push('lumberMill'); p.push('worker'); c.push('gather'); }
   if (step >= 3) { b.push('farm', 'barracks'); }
   if (step >= 4) { p.push('swordsman', 'spearman', 'archer'); }
-  if (step >= 5) { b.push('blacksmith'); p.push('fortress', 'weapons', 'armor', 'cavalry'); }
+  if (step >= 5) { b.push('blacksmith', 'stable'); p.push('fortress', 'weapons', 'armor', 'cavalry'); }
   if (step >= 6) { b.push('scoutTower', 'archerTower', 'wall', 'gate'); }
   if (step >= 7) { c.push('attack', 'fight', 'repair'); }
   if (step >= 8) { c.push('stance', 'formation', 'queue', 'patrol', 'returnHome', 'follow'); }
@@ -1118,7 +1118,7 @@ export class TutorialDirector {
             { id: 'upgrade', done: upgDone, labelEn: 'Research Weapons or Armor', labelFi: 'Tutki ase- tai haarniskapäivitys' },
           ],
           spot,
-          { tipEn: 'Blacksmith also unlocks Cavalry at the Barracks!', tipFi: 'Sepän paja avaa myös ratsuväen parakeissa!' },
+          { tipEn: 'Blacksmith also unlocks the Stable, which trains Cavalry!', tipFi: 'Sepän paja avaa myös tallin, jossa koulutetaan ratsuväkeä!' },
         );
       }
 

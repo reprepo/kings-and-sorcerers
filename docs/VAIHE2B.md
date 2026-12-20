@@ -66,6 +66,7 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 
 - **Lumber mill:** puun voi tuoda myös sinne.
 - **Blacksmith:** kehittää aseita ja haarniskoja kolme tasoa. Aseet: +10 % vahinkoa tasolta, haarniskat: +1,5 panssaria tasolta. Koskee kaikkia omia taistelujoukkoja, myös kaukaisia. *(oletus)*
+- **Stable (talli):** ratsuväki ja kentaurit. Vaatii fortressin ja blacksmithin. 200 kultaa, 150 puuta, 50 s.
 - **Workshop:** katapultit, flying wagon ja M.O.L.E. *(Rakennus on Clauden lisäys. oletus)*
 - **Scout tower:** näkee 14 ruudun päähän.
 - **Archer tower:** ampuu 9–13 vahinkoa 1,2 s välein, kantama 7, osuu myös ilmaan.

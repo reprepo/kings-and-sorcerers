@@ -36,7 +36,7 @@ const CHAPTERS: readonly { en: string; fi: string }[] = [
 /** Kumulatiiviset luvat. Perusteissa opetetut asiat ovat auki alusta asti, Saariston omat avautuvat omissa vaiheissaan. */
 export function seaPermissions(step: number, faction: Faction): TutorialPermissions {
   const b: BuildingKind[] = [
-    'main', 'farm', 'lumberMill', 'barracks', 'blacksmith', 'manaFountain', 'workshop',
+    'main', 'farm', 'lumberMill', 'barracks', 'blacksmith', 'stable', 'manaFountain', 'workshop',
     'scoutTower', 'archerTower', 'wall', 'gate',
   ];
   const p: ProductKind[] = [

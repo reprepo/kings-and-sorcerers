@@ -36,12 +36,13 @@ export const requiresText = (b: BuildingKind): string => requiresBuildingText(b)
 
 const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   main: 'Provides 10 food and trains workers.',
-  fortress: 'Stronger main building with wider sight. Unlocks the blacksmith, magical sanctum, archer tower, rocket tower upgrade and gate, and with a lumber mill and blacksmith the air complex. Can be upgraded to a castle.',
+  fortress: 'Stronger main building with wider sight. Unlocks the blacksmith, magical sanctum, archer tower, rocket tower upgrade and gate, with a blacksmith the stable, and with a lumber mill and blacksmith the air complex. Can be upgraded to a castle.',
   castle: 'Strongest main building with the widest sight, firing arrows up to 8 tiles away. Unlocks the workshop, cannon tower, and level 3 upgrades.',
   barracks: 'Trains troops.',
   farm: 'Provides 8 food.',
   lumberMill: 'Wood can also be delivered here. Build it next to a forest.',
   blacksmith: 'Improves weapons and armor.',
+  stable: 'Trains cavalry and centaurs.',
   workshop: 'Builds war machines and decoys.',
   airComplex: 'Builds aircraft.',
   manaFountain: 'Trains sorcerers, their mana regenerates rapidly nearby.',
@@ -57,12 +58,13 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
 
 const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Voidaan päivittää linnoitukseksi.',
-  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin, ilotulitustornin ja portin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
+  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin, ilotulitustornin ja portin, sepän kanssa tallin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
   castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa työpajan, tykkitornin ja 3. tason kehitykset.',
   barracks: 'Kouluttaa joukkoja.',
   farm: 'Tuo 8 ruokaa.',
   lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen.',
   blacksmith: 'Parantaa aseita ja haarniskoja.',
+  stable: 'Kouluttaa ratsuväkeä ja kentaureja.',
   workshop: 'Rakentaa sotakoneita ja valejoukkoja.',
   airComplex: 'Rakentaa ilmajoukkoja.',
   manaFountain: 'Kouluttaa velhoja ja palauttaa niiden manaa.',

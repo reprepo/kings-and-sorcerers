@@ -223,6 +223,9 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   if (e.guard && army >= 6) out.push('archerTower');
   const towers = homeTowers(m, e);
   if (towers < skill.towers && t > 5 + towers * 4 && army >= 8) out.push('archerTower');
+  // Talli ratsuväelle ja kentaureille: yksi riittää, koska niiden osuus armeijasta on pieni (training.ts). Se tehdään vasta
+  // ylimääräisillä varoilla, jottei se viivytä laajennuksia.
+  if (n('stable') === 0 && ready(m, 'blacksmith').length > 0 && army >= 12 && !out.includes('main') && r.gold >= 300 && r.wood >= 200) out.push('stable');
   const busy = readyBarracks.length === barracks && (readyBarracks.every((b) => b.queue.length > 0) || (r.gold >= 250 && r.wood >= 150));
   if (barracks > 0 && barracks < barracksCap(m) && busy && workers >= 5 + barracks * 4) out.push('barracks');
   const workshops = n('workshop');

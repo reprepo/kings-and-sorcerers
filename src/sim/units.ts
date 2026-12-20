@@ -186,7 +186,7 @@ export const trustsMap = (k: UnitKind): boolean => (isArmed(k) && !flies(k) && !
 export { isShip };
 
 /** Yksikön paikkaan liittyvät tiedot. oars = osaa soutaa (Saariston lähetti ja scout), rowing = soutaa juuri nyt vedessä. landed = griippiratsastaja maassa. */
-interface Placed { kind: UnitKind; burrowed: boolean; aboard?: number; oars?: boolean; rowing?: boolean; dived?: boolean; shieldWall?: boolean; landed?: boolean }
+interface Placed { kind: UnitKind; burrowed: boolean; aboard?: number; oars?: boolean; rowing?: boolean; dived?: boolean; shieldWall?: boolean; landed?: boolean; safe?: boolean }
 export const layerOf = (u: Placed): Layer =>
   (u.aboard ? 'carried' : flies(u.kind) && !u.landed ? 'air' : u.dived ? 'deep' : isShip(u.kind) || u.rowing ? 'sea' : u.burrowed ? 'below' : 'ground');
 /** Osuuko ase rakennuksiin. */
@@ -195,7 +195,8 @@ export const hitsBuildings = (weapon: Weapon): boolean => weapon.building > 0;
 export const offGround = (u: Placed): boolean => flies(u.kind) || Boolean(u.aboard) || isShip(u.kind) || Boolean(u.rowing);
 /** Kulkutapa: lentävä lentää, laiva purjehtii, kaivautunut kaivaa, Saariston lähetti ja scout soutavat tarvittaessa, muut kävelevät. */
 export const wayOf = (u: Placed): Way => (flies(u.kind) ? 'fly' : isShip(u.kind) ? 'sail' : u.burrowed ? 'dig' : u.oars ? 'row' : 'walk');
-export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : u.rowing ? ROW_SPEED / TPS : STATS[u.kind].speed * (u.shieldWall ? SHIELD_WALL.speed : 1));
+/** Alussa saapuva oppilas (safe) pysyy scoutin vauhdissa perille asti. */
+export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : u.rowing ? ROW_SPEED / TPS : STATS[u.safe ? 'scout' : u.kind].speed * (u.shieldWall ? SHIELD_WALL.speed : 1));
 
 /** Panssarin läpi pääsevä osuus vahingosta. */
 export const armorFactor = (armor: number): number => 1 - (0.06 * armor) / (1 + 0.06 * armor);

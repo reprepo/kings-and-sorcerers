@@ -14,10 +14,11 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   main: { size: 3, cost: { gold: 400, wood: 200 }, seconds: 90, hp: 1500, food: 10, light: 11, makes: ['worker', 'messenger', 'minicommander', 'fortress'] },
   fortress: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 2250, food: 10, light: 13, makes: ['worker', 'messenger', 'minicommander', 'pigeon', 'castle'] }, // vain town hallin päivityksenä
   castle: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 3000, food: 10, light: 15, makes: ['worker', 'messenger', 'minicommander', 'pigeon'] }, // vain fortressin päivityksenä; ampuu nuolia
-  barracks: { size: 3, cost: { gold: 150, wood: 100 }, seconds: 45, hp: 800, food: 0, light: 7, makes: ['swordsman', 'spearman', 'archer', 'cavalry', 'shieldBearer', 'centaur', 'scout', 'apprentice', 'giant', 'spy'] },
+  barracks: { size: 3, cost: { gold: 150, wood: 100 }, seconds: 45, hp: 800, food: 0, light: 7, makes: ['swordsman', 'spearman', 'archer', 'shieldBearer', 'scout', 'giant', 'spy'] },
   farm: { size: 2, cost: { gold: 60, wood: 60 }, seconds: 25, hp: 400, food: 8, light: 7, makes: [] },
   lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
   blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: ['fortress', 'barracks'] },
+  stable: { size: 3, cost: { gold: 200, wood: 150 }, seconds: 50, hp: 800, food: 0, light: 7, makes: ['cavalry', 'centaur'], requires: ['fortress', 'blacksmith'] },
   workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'mole', 'decoy', 'powderCart'], requires: ['castle', 'blacksmith'] },
   airComplex: { size: 3, cost: { gold: 300, wood: 250 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['fighter', 'bomber', 'airTransport', 'flyingWagon', 'griffinRider'], requires: ['fortress', 'lumberMill', 'blacksmith'] },
   manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer', 'weatherMage', 'necromancer'], requires: ['fortress', 'blacksmith'] },
@@ -41,7 +42,7 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   swordsman: { cost: { gold: 95, wood: 0 }, food: 2, seconds: 16 },
   spearman: { cost: { gold: 50, wood: 20 }, food: 1, seconds: 13 },
   archer: { cost: { gold: 60, wood: 30 }, food: 2, seconds: 16 },
-  cavalry: { cost: { gold: 115, wood: 20 }, food: 3, seconds: 22, requires: ['blacksmith'] },
+  cavalry: { cost: { gold: 115, wood: 20 }, food: 3, seconds: 18 }, // tallissa, joka itse vaatii blacksmithin
   catapult: { cost: { gold: 160, wood: 140 }, food: 4, seconds: 32 },
   minicommander: { cost: { gold: 250, wood: 50 }, food: 4, seconds: 40, requires: ['barracks'] },
   sorcerer: { cost: { gold: 180, wood: 60 }, food: 2, seconds: 30 },
@@ -63,14 +64,14 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: ['lumberMill'], faction: 'noble' },
   // Uudet joukot (UUDET_JOUKOT.md, luku 1)
   shieldBearer: { cost: { gold: 80, wood: 30 }, food: 2, seconds: 18 },
-  centaur: { cost: { gold: 110, wood: 40 }, food: 3, seconds: 22, requires: ['blacksmith'] },
+  centaur: { cost: { gold: 110, wood: 40 }, food: 3, seconds: 18 },
   powderCart: { cost: { gold: 50, wood: 35 }, food: 1, seconds: 16, faction: 'brute' },
   minelayer: { cost: { gold: 150, wood: 130 }, food: 3, seconds: 30 },
   pigeon: { cost: { gold: 40, wood: 0 }, food: 0, seconds: 8 },
   griffinRider: { cost: { gold: 200, wood: 80 }, food: 4, seconds: 30, faction: 'noble' },
   weatherMage: { cost: { gold: 180, wood: 80 }, food: 2, seconds: 32, faction: 'noble' },
   necromancer: { cost: { gold: 180, wood: 80 }, food: 2, seconds: 32, faction: 'brute' },
-  apprentice: { cost: { gold: 100, wood: 20 }, food: 1, seconds: 20 },
+  apprentice: { cost: { gold: 100, wood: 20 }, food: 1, seconds: 20 }, // ei kouluteta missään: yksi tulee alussa scoutin mukana (envoy.ts). Hinnasta lasketaan ylennys.
 };
 
 /** Velhon oppilaan ylennys velhoksi magical sanctumissa maksaa hintojen erotuksen. */
@@ -79,7 +80,7 @@ export const PROMOTION: { cost: Cost; food: number; seconds: number } = {
   food: TRAINING.sorcerer.food - TRAINING.apprentice.food, seconds: 15,
 };
 
-/** Tutoriaalissa ylennys on auki vasta, kun sekä oppilaan että velhon saa kouluttaa. */
+/** Tutoriaalissa ylennys on auki vasta, kun sekä oppilas että velho on sallittu. */
 export const canPromoteIn = (t: { products: readonly ProductKind[] }): boolean => t.products.includes('apprentice') && t.products.includes('sorcerer');
 
 /** Blacksmithin kehitystasot: hinta, aika ja vaadittu päärakennuksen taso (1 = town hall, 2 = fortress, 3 = castle). */
@@ -172,7 +173,7 @@ export const ICE_RIM_REACH2 = ICE_RIM * ICE_RIM + 1;
 export const QUEUE_MAX = 99;
 export const FOOD_MAX = 250;
 /** Joukkojen enimmäismäärät pelaajaa kohti. Minikomentajien määrä riippuu päärakennuksista (buildings.ts). */
-export const UNIT_LIMITS: Partial<Record<UnitKind, number>> = { decoy: 12, flagship: 1, apprentice: 3, pigeon: 5 };
+export const UNIT_LIMITS: Partial<Record<UnitKind, number>> = { decoy: 12, flagship: 1, pigeon: 5 };
 export const DECOY_MAX = UNIT_LIMITS.decoy!;
 export const MANA = { max: 100, start: 50, perSecond: 0.5, fountain: 2.5, fountainRadius: 6 };
 /** Loitsijat: mitä ne osaavat, montako manaa niihin mahtuu ja millä määrällä ne aloittavat. Mana palautuu kaikilla samaa tahtia (MANA). */

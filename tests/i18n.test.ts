@@ -229,9 +229,9 @@ describe('simulaation lokit ja väärennösten paljastus molemmilla kielillä', 
     setLang('en');
     const g = createGame('i18n-test', 'brute');
     const first = g.view().log[0]!;
-    expect(first.text).toBe('A scout is returning with a sketch. It will arrive once the town hall is built.');
+    expect(first.text).toBe("A scout is returning with a sketch, and a sorcerer's apprentice is coming along. They will arrive once the town hall is built.");
     expect(first.msg).toEqual({ k: 'openingScout' });
-    expect(formatLogMsg(first.msg!, 'fi')).toBe('Yksi tiedustelija on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.');
+    expect(formatLogMsg(first.msg!, 'fi')).toBe('Yksi tiedustelija on palaamassa piirroksen kanssa, ja velhon oppilas tulee sen mukana. Ne tulevat perille, kun päärakennus on valmis.');
   });
 
   it('lokiviestit ja väärennöskuvaukset kääntyvät oikein molemmille kielille', () => {

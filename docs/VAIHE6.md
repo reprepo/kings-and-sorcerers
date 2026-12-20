@@ -432,3 +432,17 @@ Brute–Noble–tasan, suluissa Bruten osuus ratkenneista:
 | Saaristo, vaikea (72) | 21–27–24 (44 %) | 23–24–25 (49 %) |
 
 Saariston vaikealla tasolla vahvempi griippi antoi ensin 14–32–26 (30 %), joten siellä tekoäly pitää nyt yhden griipin vähemmän (1, ja 18 minuutin jälkeen 2; `griffins.ts`). Helppo taso ei käytä kumpaakaan joukkoa.
+
+### Talli ja alun oppilas (20.12.2026)
+
+Ratsuväki ja kentaurit tehdään tallista, ja jokainen saa yhden velhon oppilaan alun scoutin mukana. Tekoäly rakentaa yhden tallin, kun sepän paja on valmis, armeijan ruoka on vähintään 12, kultaa on 300 ja puuta 200 eikä uutta päärakennusta olla juuri tekemässä (`economy.ts`). Talli tekee ratsuväkeä ja kentaureja vain, kun ne ovat kahden eniten puuttuvan joukossa (`training.ts`): suhteellisella osuudella rajattu talli teki niitä liikaa, ja Saariston vaikea laajentui hitaammin (kahdeksan siementä: 3,9 → 3,3).
+
+Päärakennuksia keskimäärin enimmillään (ensimmäinen ja toinen pelaaja):
+
+| Ottelu | Ennen | Nyt |
+|---|---|---|
+| Classic, vaikea – tavallinen, 14 min (8) | 3,0 ja 2,3 | 3,1 ja 2,4 |
+| Classic, tavallinen – tavallinen, 13 min (8) | 2,4 ja 2,3 | 2,3 ja 2,3 |
+| Saaristo, vaikea – tavallinen, 18 min (16) | 3,3 ja 2,4 | 3,3 ja 2,4 |
+
+Siemeniin sidotut testit: `ai-air` mitta3 → mitta11, `ai-naval` saarivoitto → saarivoitto7, `ai-expand` mitta3 → mitta0 (tavalliset) ja saari6 → saari5, `ai` valhe1 → valhe21. Väärennetyn alun otteluista (valhe0–23) ratkesi 40 minuutissa 16 (edellisessä mittauksessa 20, aiemmin 14 ja 18). Factionien voitto-osuuksia ei mitattu uudestaan.

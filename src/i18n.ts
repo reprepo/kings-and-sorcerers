@@ -145,6 +145,7 @@ export const BUILDING_NAMES_EN: Record<BuildingKind, string> = {
   farm: 'Farm',
   lumberMill: 'Lumber mill',
   blacksmith: 'Blacksmith',
+  stable: 'Stable',
   workshop: 'Workshop',
   manaFountain: 'Magical sanctum',
   futuristicTech: 'Technologia futuristica',
@@ -166,6 +167,7 @@ export const BUILDING_NAMES_FI: Record<BuildingKind, string> = {
   farm: 'Maatila',
   lumberMill: 'Saha',
   blacksmith: 'Sepän paja',
+  stable: 'Talli',
   workshop: 'Työpaja',
   manaFountain: 'Taian pyhäkkö',
   futuristicTech: 'Technologia futuristica',
@@ -196,6 +198,7 @@ const NEEDED_FI: Record<BuildingKind, string> = {
   farm: 'maatilan',
   lumberMill: 'sahan',
   blacksmith: 'sepän pajan',
+  stable: 'tallin',
   workshop: 'työpajan',
   manaFountain: 'taian pyhäkön',
   futuristicTech: 'Technologia futuristican',
@@ -220,6 +223,7 @@ const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
   farm: ['maatila', 'maatilaa'],
   lumberMill: ['saha', 'sahaa'],
   blacksmith: ['sepän paja', 'sepän pajaa'],
+  stable: ['talli', 'tallia'],
   workshop: ['työpaja', 'työpajaa'],
   manaFountain: ['taian pyhäkkö', 'taian pyhäkköä'],
   futuristicTech: ['Technologia futuristica', 'Technologia futuristicaa'],
@@ -241,6 +245,7 @@ const HOUSE_WORDS_EN: Record<BuildingKind, [string, string]> = {
   farm: ['farm', 'farms'],
   lumberMill: ['lumber mill', 'lumber mills'],
   blacksmith: ['blacksmith', 'blacksmiths'],
+  stable: ['stable', 'stables'],
   workshop: ['workshop', 'workshops'],
   manaFountain: ['magical sanctum', 'magical sanctums'],
   futuristicTech: ['Technologia futuristica', 'Technologia futuristica'],
@@ -594,8 +599,8 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
   switch (m.k) {
     case 'openingScout':
       return fi
-        ? 'Yksi tiedustelija on palaamassa piirroksen kanssa. Se tulee perille, kun päärakennus on valmis.'
-        : 'A scout is returning with a sketch. It will arrive once the town hall is built.';
+        ? 'Yksi tiedustelija on palaamassa piirroksen kanssa, ja velhon oppilas tulee sen mukana. Ne tulevat perille, kun päärakennus on valmis.'
+        : "A scout is returning with a sketch, and a sorcerer's apprentice is coming along. They will arrive once the town hall is built.";
     case 'playerEliminated':
       return fi ? `${m.name} on pudonnut ottelusta.` : `${m.name} has been eliminated.`;
     case 'victory':

@@ -207,7 +207,7 @@ export function mudForWay(w: World, way: Way): Uint8Array | null {
 }
 
 /** Yksikön tehokas etenemisnopeus ruutuina askeleessa (huomioi mudan, jään ja säävelhon vastatuulen). */
-export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean; iceSlow?: number; shieldWall?: boolean; iceStuck?: number; dived?: boolean }): number {
+export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean; iceSlow?: number; shieldWall?: boolean; iceStuck?: number; dived?: boolean; safe?: boolean }): number {
   if ((u.iceStuck ?? 0) > w.tick) return 0; // jääsilta jäätyi laivan ympärille
   const base = speedOf(u) * ((isShip(u.kind) && !u.dived) || flies(u.kind) ? spellWind(w, u) : 1);
   if (isShip(u.kind)) {
