@@ -1,14 +1,17 @@
-// Yhtenäinen interaktiivinen tutoriaali: opettaa kaikki pelimekaniikat sekä valitun puolen erikoisjoukot
-// (Brute: jätti + lentävä vaunu, Noble: vakooja + M.O.L.E) yhdessä jatkuvassa ottelussa käsikirjoitetulla 72×72-kartalla.
-import { createBelief, observeOwn, seeWorld, syncHoldings } from './belief';
+// Perusteiden tutoriaali: opettaa pelin perusmekaniikat yhdessä jatkuvassa ottelussa käsikirjoitetulla 72×72-kartalla.
+// Huijaaminen alkaa heti päärakennuksen jälkeen velhon oppilaalla, joka tulee alun scoutin mukana kuten ottelussa (envoy.ts).
+// Vaiheisiin viitataan tunnuksella (BASIC_STEPS), ei numerolla. Puolten erikoisjoukot: tutorial-special.ts.
+import { createBelief, knownFoodUsed, observeOwn, seeWorld, syncHoldings } from './belief';
 import { addBuilding, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
 import { initClimate, setTutorialClimate } from './climate';
-import { BUILDINGS, MANA, TRAINING, autoUnlocked, canPromoteIn, isMain } from './data';
+import { BUILDINGS, FORGE, PROMOTION, SPELLS, TRAINING, autoUnlocked, canPromoteIn, isCarrierOfNews, isForger, isMain, manaMaxOf } from './data';
+import { createEnvoy, stepEnvoy, type Envoy } from './envoy';
 import { startCourier } from './messengers';
 import { halt } from './movement';
-import { makeOrder, receiveOrder } from './orders';
-import { centreOf, ringSpot } from './places';
+import type { BridgeSite } from './mapgen';
+import { drop, makeOrder, receiveOrder } from './orders';
+import { atMain, centreOf, ringSpot } from './places';
 import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
@@ -20,7 +23,7 @@ import {
   type TutorialUiEvent, type UnitKind, type Vec, type Whirlpool,
 } from './types';
 import {
-  COMBAT_SOLDIERS, ensureFoodRoom, ensureFunds, findFreeBuildSpot, makePermissions, mapBrush, rescueUnitsFromIce, speedUpWork,
+  COMBAT_SOLDIERS, ensureFoodRoom, ensureFunds, findFreeBuildSpot, foodUsed, makePermissions, mapBrush, rescueUnitsFromIce, speedUpWork,
 } from './tutorial-kit';
 import { flies, isArmed, STATS } from './units';
 import { addUnit, createWorld, dist, maxHpOf, vec, type Building, type Unit, type World } from './world';
@@ -38,12 +41,19 @@ const STAGING_SPOT: Vec = { x: 30.5, y: 41.5 };
 const BRIDGE_MID: Vec = { x: 35.5, y: 41.5 };
 const BRIDGE_WEST: Vec = { x: 32.5, y: 41.5 };
 const BRIDGE_EAST: Vec = { x: 42.5, y: 41.5 };
+const FAR_POST: Vec = { x: 43.5, y: 41.5 };      // käskyalueen ulkopuolella, mutta kaukana vihollisista
 const SANCTUM_SPOT: Vec = { x: 22.5, y: 36.5 };
-const AIR_SPOT: Vec = { x: SANCTUM_SPOT.x + 4, y: SANCTUM_SPOT.y - 4 }; // Air complexin suunta
 const CATAPULT_TREES: Vec = { x: 29.5, y: 31.5 };
 const ICE_CROSSING: Vec = { x: 35.5, y: 21.5 };
 const ICE_CROSSING_EAST: Vec = { x: 40.5, y: 21.5 };
 const ENEMY_OUTPOST: Vec = { x: 47.5, y: 49.5 };
+const HIDEOUT: Vec = { x: 8.5, y: 31.5 };       // tukikohdan takana: tänne vihollisen viestinviejä on matkalla, ja täältä tiedustelija lähtee kotiin
+const ENEMY_GATE: Vec = { x: 47.5, y: 36.5 };   // vihollisen tiedustelijan kotimatkan suunta
+const EAST_BANK = 40.5;                         // tästä itään tiedustelija on käynyt sillan toisella puolella
+const PASS_NEAR = 12;                           // näin lähellä päärakennusta vihollisen viestintuoja hidastaa
+const LETTER_MANA = SPELLS.mindControl.cheapMana + FORGE.letterMana;
+const SKETCH_MANA = SPELLS.mindControl.cheapMana + FORGE.sketchMana;
+const AUTO_MANA = SPELLS.mindControl.cheapMana + 30; // automaattihallinta jättää aina 30 (autocast.ts)
 
 interface TutorialMapData {
   terrain: Uint8Array;
@@ -127,60 +137,93 @@ interface ChapterMeta {
 }
 
 const CHAPTERS: readonly ChapterMeta[] = [
-  { index: 0, titleEn: 'Basics & Base', titleFi: 'Perusteet ja tukikohta' },
-  { index: 1, titleEn: 'Training & Defense', titleFi: 'Koulutus ja puolustus' },
-  { index: 2, titleEn: 'Combat Controls', titleFi: 'Taistelun hallinta' },
-  { index: 3, titleEn: 'Scouting & Messengers', titleFi: 'Tutkiminen ja viestinviejät' },
-  { index: 4, titleEn: 'Magic & Deception', titleFi: 'Taikuus ja huijaaminen' },
-  { index: 5, titleEn: 'Faction Specials', titleFi: 'Puolen erikoisjoukot' },
-  { index: 6, titleEn: 'Seasons & Finale', titleFi: 'Vuodenajat ja lopputaistelu' },
+  { index: 0, titleEn: 'First Steps', titleFi: 'Ensimmäiset askeleet' },
+  { index: 1, titleEn: 'Scouting & Deception', titleFi: 'Tiedustelu ja huijaaminen' },
+  { index: 2, titleEn: 'Economy & Army', titleFi: 'Talous ja armeija' },
+  { index: 3, titleEn: 'Fortress & Defense', titleFi: 'Linnoitus ja puolustus' },
+  { index: 4, titleEn: 'Leading Your Army', titleFi: 'Joukkojen johtaminen' },
+  { index: 5, titleEn: 'Magic', titleFi: 'Taikuus' },
+  { index: 6, titleEn: 'Castle, Seasons & Finale', titleFi: 'Linna, vuodenajat ja lopputaistelu' },
 ];
 
-/** Vaiheiden indeksit, joihin viitataan useassa kohdassa. */
-export const STEP_FACTION_UNIT = 16;
-export const STEP_FACTION_MACHINE = 17;
-export const STEP_CLIMATE = 18;
-export const STEP_FINALE = 19;
-export const TUTORIAL_STEP_COUNT = 20;
+/** Perusteiden vaiheet järjestyksessä. Koodi ja testit viittaavat vaiheisiin näillä tunnuksilla. */
+export const BASIC_STEPS = [
+  'move_king', 'build_main',
+  'scout_explore', 'deceive_messenger', 'deceive_scout',
+  'workers_economy', 'farm_barracks', 'train_soldiers',
+  'upgrade_fortress_blacksmith', 'build_defense', 'defend_and_repair',
+  'combat_controls', 'messengers_minicommander',
+  'build_sorcerer', 'practice_spells', 'sorcerer_control',
+  'castle_workshop_catapult_decoy', 'climate_lesson', 'final_battle',
+] as const;
+export type BasicStepId = typeof BASIC_STEPS[number];
 
-/** Valitun puolen erikoisjoukot: jalkaväki parakeista ja kone (Brute: lentävä vaunu Air complexista, Noble: M.O.L.E työpajasta). Molemmat vaativat sahan. */
-export function factionSpecials(faction: Faction): { unit: 'giant' | 'spy'; machine: 'flyingWagon' | 'mole' } {
-  return faction === 'brute' ? { unit: 'giant', machine: 'flyingWagon' } : { unit: 'spy', machine: 'mole' };
-}
+/** Vaiheen järjestysnumero (0 = ensimmäinen). */
+export const basicStep = (id: BasicStepId): number => BASIC_STEPS.indexOf(id);
 
-/** Kumulatiiviset luvat kullekin vaiheelle (0..19). Vain valitun puolen erikoisjoukot avautuvat omissa vaiheissaan. */
-export function permissionsForStep(step: number, faction: Faction = 'brute'): TutorialPermissions {
+export const STEP_CLIMATE = basicStep('climate_lesson');
+export const STEP_FINALE = basicStep('final_battle');
+export const TUTORIAL_STEP_COUNT = BASIC_STEPS.length;
+
+/** Kumulatiiviset luvat kullekin vaiheelle. Ne ovat samat molemmille puolille, koska erikoisjoukot opetetaan omassa tutoriaalissaan. */
+export function permissionsForStep(step: number, _faction?: Faction): TutorialPermissions {
   const b: BuildingKind[] = [];
   const p: ProductKind[] = [];
   const s: SpellKind[] = [];
   const c: TutorialCommandKey[] = ['move', 'stop'];
-  const specials = factionSpecials(faction);
+  const from = (id: BasicStepId): boolean => step >= basicStep(id);
 
-  if (step >= 1) { b.push('main'); c.push('assist'); }
-  if (step >= 2) { b.push('lumberMill'); p.push('worker'); c.push('gather'); }
-  if (step >= 3) { b.push('farm', 'barracks'); }
-  if (step >= 4) { p.push('swordsman', 'spearman', 'archer'); }
-  if (step >= 5) { b.push('blacksmith', 'stable'); p.push('fortress', 'weapons', 'armor', 'cavalry'); }
-  if (step >= 6) { b.push('scoutTower', 'archerTower', 'wall', 'gate'); }
-  if (step >= 7) { c.push('attack', 'fight', 'repair'); }
-  if (step >= 8) { c.push('stance', 'formation', 'queue', 'patrol', 'returnHome', 'follow'); }
-  if (step >= 9) { p.push('scout'); }
-  if (step >= 10) { p.push('messenger', 'minicommander'); c.push('query'); }
-  if (step >= 11) { b.push('manaFountain'); p.push('sorcerer'); }
-  if (step >= 12) { s.push('cloak', 'heal', 'fireball'); }
-  if (step >= 13) { s.push('mindControl'); c.push('forgeSketch', 'release'); }
-  if (step >= 14) { c.push('forgeLetter'); }
-  if (step >= 15) { b.push('workshop'); p.push('castle', 'cannonTower', 'catapult', 'decoy'); c.push('looks'); }
-  if (step >= STEP_FACTION_UNIT) { p.push(specials.unit); }
-  if (step >= STEP_FACTION_MACHINE) {
-    p.push(specials.machine);
-    if (specials.machine === 'mole') c.push('burrow');
-    else b.push('airComplex'); // lentävä vaunu tehdään Air complexissa
-  }
-  if (step >= STEP_FINALE) { b.push('futuristicTech'); }
+  if (from('build_main')) { b.push('main'); c.push('assist'); }
+  // Viestinviejiä ei vielä ole, joten käskyalueelta poistunut tiedustelija tulee takaisin vain Palaa kotiin -asetuksella.
+  if (from('scout_explore')) { c.push('returnHome'); }
+  if (from('deceive_messenger')) { s.push('mindControl'); c.push('forgeLetter', 'release'); }
+  if (from('deceive_scout')) { c.push('forgeSketch'); }
+  if (from('workers_economy')) { b.push('lumberMill'); p.push('worker'); c.push('gather'); }
+  if (from('farm_barracks')) { b.push('farm', 'barracks'); }
+  if (from('train_soldiers')) { p.push('swordsman', 'spearman', 'archer', 'scout'); }
+  if (from('upgrade_fortress_blacksmith')) { b.push('blacksmith', 'stable'); p.push('fortress', 'weapons', 'armor', 'cavalry'); }
+  if (from('build_defense')) { b.push('scoutTower', 'archerTower', 'wall', 'gate'); }
+  if (from('defend_and_repair')) { c.push('attack', 'fight', 'repair'); }
+  if (from('combat_controls')) { c.push('stance', 'formation', 'queue', 'patrol', 'follow'); }
+  if (from('messengers_minicommander')) { p.push('messenger', 'minicommander'); c.push('query'); }
+  if (from('build_sorcerer')) { b.push('manaFountain'); p.push('apprentice', 'sorcerer'); } // molemmat = ylennys (canPromoteIn)
+  if (from('practice_spells')) { s.push('cloak', 'heal', 'fireball'); }
+  if (from('castle_workshop_catapult_decoy')) { b.push('workshop'); p.push('castle', 'cannonTower', 'catapult', 'decoy'); c.push('looks'); }
+  if (from('final_battle')) { b.push('futuristicTech'); }
 
   return makePermissions(b, p, s, c);
 }
+
+/** Varat, jotka pelaajalla on vähintään vaiheen alkaessa: kulta ja puu. */
+const STEP_FUNDS: Partial<Record<BasicStepId, readonly [number, number]>> = {
+  build_main: [500, 220],
+  workers_economy: [250, 120],
+  farm_barracks: [380, 280],
+  train_soldiers: [450, 150],
+  upgrade_fortress_blacksmith: [1000, 520],
+  build_defense: [350, 320],
+  defend_and_repair: [220, 180],
+  messengers_minicommander: [420, 140],
+  build_sorcerer: [420, 240],
+  castle_workshop_catapult_decoy: [1650, 1050],
+  final_battle: [800, 500],
+};
+
+/** Joukot, joita vaihe tarvitsee. Jos ne kuolevat, pelaajalla on aina varaa ja ruokaa uusiin, joten vaihe ei jää jumiin. */
+type TrainedUnit = Extract<ProductKind, UnitKind>;
+const STEP_UNITS: Partial<Record<BasicStepId, readonly TrainedUnit[]>> = {
+  messengers_minicommander: ['messenger', 'minicommander'],
+  practice_spells: ['sorcerer'],
+  sorcerer_control: ['sorcerer'],
+  castle_workshop_catapult_decoy: ['catapult', 'decoy'],
+};
+
+/**
+ * Alun scoutin kierros: ensin sillan länsipäähän ja sieltä joen vartta pohjoiseen, mistä se palaa oppilaan kanssa kotiin.
+ * Piirros on tosi. Itärannasta siinä näkyy vain sillan pää: loput pelaaja tutkii itse.
+ */
+const ENVOY_BRIDGE: BridgeSite = { t: 41, tiles: [], near: BRIDGE_WEST, far: { x: 39.5, y: 41.5 }, real: true };
+const ENVOY_NORTH: BridgeSite = { t: 21, tiles: [], near: { x: 31.5, y: 21.5 }, far: { x: 39.5, y: 21.5 }, real: false };
 
 /** Luo tutoriaaliottelun pelimoottorin tilan ja ohjaajan. */
 export function createTutorialDirector(faction: Faction = 'brute'): {
@@ -237,8 +280,10 @@ export function createTutorialDirector(faction: Faction = 'brute'): {
   seeWorld(w, p0.belief);
   updateRoutes(w, p0.belief);
 
-  const scenario: Scenario = { world: w, scripts: [], envoys: [] };
-  const director = new TutorialDirector(w, faction);
+  // Aito piirros (forged = false): scout ja oppilas lähtevät kotiin, kun päärakennus valmistuu, kuten ottelussa.
+  const envoy = createEnvoy(w, 0, ENVOY_BRIDGE, ENVOY_NORTH, false);
+  const scenario: Scenario = { world: w, scripts: [], envoys: [envoy] };
+  const director = new TutorialDirector(w, envoy);
   return { scenario, director };
 }
 
@@ -262,6 +307,8 @@ function placeTutorialEnemyFort(w: World): void {
   w.news = [];
 }
 
+const MANA_STEPS: ReadonlySet<BasicStepId> = new Set(['deceive_messenger', 'deceive_scout', 'practice_spells', 'sorcerer_control', 'castle_workshop_catapult_decoy']);
+
 /** Ohjaa tutoriaalin vaiheita, skriptattuja tapahtumia, resursseja ja tavoitteiden täyttymistä. */
 export class TutorialDirector {
   private step = 0;
@@ -278,20 +325,28 @@ export class TutorialDirector {
   private didFormation = false;
   private didStance = false;
   private didQueue = false;
-  private scoutTrained = false;
+  private crossed = new Set<number>(); // tiedustelijat, jotka ovat käyneet sillan itäpuolella eivätkä vielä palanneet
+  private explored = false;            // sillan takaa on tuotu uusi piirros kotiin
   private messengerDispatched = false;
   private castStealth = false;
   private castHeal = false;
   private castFireball = false;
   private healTargetId = 0;
   private dummyIds: number[] = [];
-  private decoyScoutId = 0;
+  private enemyScoutId = 0;
   private scoutForged = false;
-  private heldFire = new Set<number>(); // velhot, jotka eivät saa ampua kaapattavaa vihollista
-  private scoutReleasedAfterForge = false;
+  private scoutReleased = false;
   private enemyMessengerId = 0;
+  private messengerBlocked = false; // viestinviejä kääntyi takaisin ennen kuin velho ylsi siihen (esimerkiksi pelaajan muuri on tiellä)
   private messengerTargetIds: number[] = [];
   private messengerForged = false;
+  private messengerReleased = false;
+  private heldFire = new Set<number>(); // velhot, jotka eivät saa ampua kaapattavaa vihollista
+  private walkers = new Set<number>();  // viholliset, jotka saavat kulkea länsirannalla: viestintuojat ja velhon hallitsemat
+  private sanctumReady = false;
+  private controlledSoldier = false;
+  private thrallOrdered = false;
+  private autoCaught = false;
   private decoyChangedLooks = false;
   private catapultTreesBefore = 0;
   private catapultClearedTree = false;
@@ -302,15 +357,14 @@ export class TutorialDirector {
   private iceCrossers = new Map<number, 'west' | 'east'>();
   private manualContinue = false;
   private finaleStarted = false;
-  private spyCrossed = false;
-  private didBurrow = false;
 
-  constructor(private w: World, private faction: Faction = 'brute') {
+  constructor(private w: World, private envoy: Envoy) {
     this.kingStart = vec(w.players[0]!.king);
     this.startWood = w.players[0]!.wood;
   }
 
   get currentStep(): number { return this.step; }
+  private get id(): BasicStepId { return BASIC_STEPS[this.step]!; }
 
   /** Valvoo pelaajan käskyä ennen sen lähettämistä pelimoottoriin ja tallentaa tutoriaalitapahtumat. */
   onCommand(spec: CommandSpec): boolean {
@@ -358,17 +412,17 @@ export class TutorialDirector {
     if (spec.append || (spec.then && spec.then.length > 0)) this.didQueue = true;
     if (spec.stance !== undefined || spec.hold !== undefined) this.didStance = true;
     if (spec.looks !== undefined) this.decoyChangedLooks = true;
-    if (spec.burrow === true) this.didBurrow = true;
     if (spec.kind === 'cast') {
       if (spec.spell === 'cloak') this.castStealth = true;
       if (spec.spell === 'heal') this.castHeal = true;
       if (spec.spell === 'fireball') this.castFireball = true;
     }
+    if (this.id === 'sorcerer_control' && spec.kind !== 'none' && spec.unitIds.some((id) => this.heldSoldier(id))) this.thrallOrdered = true;
     return true;
   }
 
   private perms(): TutorialPermissions {
-    return permissionsForStep(this.step, this.faction);
+    return permissionsForStep(this.step);
   }
 
   onTrain(kind: ProductKind): boolean {
@@ -377,19 +431,20 @@ export class TutorialDirector {
 
   onForgeSketch(): boolean {
     if (!this.perms().commands.forgeSketch) return false;
-    this.scoutForged = true;
+    if (this.id === 'deceive_scout') this.scoutForged = true;
     return true;
   }
 
   onForgeLetter(_unitId?: number, _letter?: Letter): boolean {
     if (!this.perms().commands.forgeLetter) return false;
-    this.messengerForged = true;
+    if (this.id === 'deceive_messenger') this.messengerForged = true;
     return true;
   }
 
   onRelease(unitId: number): boolean {
     if (!this.perms().commands.release) return false;
-    if (unitId === this.decoyScoutId && this.scoutForged) this.scoutReleasedAfterForge = true;
+    if (unitId === this.enemyScoutId && this.scoutForged) this.scoutReleased = true;
+    if (unitId === this.enemyMessengerId && this.messengerForged) this.messengerReleased = true;
     return true;
   }
 
@@ -398,7 +453,7 @@ export class TutorialDirector {
     else if (event === 'queue') this.didQueue = true;
     else if (event === 'stance') this.didStance = true;
     else if (event === 'continue') {
-      if (this.step === STEP_CLIMATE) this.manualContinue = true;
+      if (this.id === 'climate_lesson') this.manualContinue = true;
     } else if (event === 'skip') {
       this.skipCurrentStep();
     }
@@ -418,12 +473,10 @@ export class TutorialDirector {
   private acceleratePlayerProgress(): void {
     const w = this.w;
     speedUpWork(w);
-    // Pidä pelaajan velholla mukavasti manaa loitsu- ja huijausvaiheissa
-    if (this.step >= 12 && this.step <= 15) {
+    // Pidä oppilaalla ja velholla mukavasti manaa loitsu- ja huijausvaiheissa (3 lisää sekunnissa)
+    if (MANA_STEPS.has(this.id)) {
       for (const u of w.units) {
-        if (u.owner === 0 && !u.dead && u.kind === 'sorcerer' && u.mana < MANA.max) {
-          u.mana = Math.min(MANA.max, u.mana + 0.15);
-        }
+        if (u.owner === 0 && !u.dead && isForger(u.kind)) u.mana = Math.min(manaMaxOf(u.kind), u.mana + 0.15);
       }
     }
   }
@@ -431,12 +484,12 @@ export class TutorialDirector {
   /** Varmistaa, ettei vihollinen hyökkää omin päin ennen lupaa. */
   private keepEnemySafe(): void {
     const w = this.w;
-    if (this.step >= STEP_FINALE) return;
-    // Estä vihollisen karkailu länsirannalle (lukuun ottamatta vaiheen 7 käsikirjoitettua hyökkäystä & huijaustiedustelijaa/lähettiä)
-    const allowedWest = new Set<number>([...this.raidIds, this.decoyScoutId, this.enemyMessengerId]);
+    if (this.id === 'final_battle') return;
+    // Estä vihollisen karkailu länsirannalle (lukuun ottamatta käsikirjoitettua hyökkäystä, viestintuojia ja velhon hallitsemia)
     for (const u of w.units) {
-      if (u.owner !== 1 || u.dead || u.thrall) continue;
-      if (!allowedWest.has(u.id) && u.x < 39) {
+      if (u.owner !== 1 || u.dead) continue;
+      if (u.thrall) { this.walkers.add(u.id); continue; } // vapauduttuaan se saa jäädä sinne, minne pelaaja sen vei
+      if (!this.walkers.has(u.id) && !this.raidIds.includes(u.id) && u.x < 39) {
         halt(u);
         u.x = Math.max(u.x, 40);
         u.post = vec(u);
@@ -454,8 +507,20 @@ export class TutorialDirector {
     const w = this.w;
     const p0 = w.players[0]!;
 
-    // Vaihe 7 (index 7): Käsikirjoitettu hyökkäys & korjausharjoitus
-    if (this.step === 7 && !this.raidSpawned && this.stepTick >= 15) {
+    this.keepNeedsAffordable();
+    if (this.id === 'scout_explore') this.keepScout();
+    if (this.id === 'deceive_messenger') { this.keepPupil(); this.scriptMessenger(); }
+    if (this.id === 'deceive_scout') { this.keepPupil(); this.scriptEnemyScout(); }
+    if (this.id === 'build_sorcerer' && !this.sanctumReady && this.hasDone('manaFountain')) {
+      this.sanctumReady = true;
+      this.affordPromotion();
+    }
+    // Koulutusjono on voinut viedä varat tai ruoan matkan aikana, joten ne varmistetaan vielä sanctumin ovella.
+    if (this.id === 'build_sorcerer' && w.units.some((u) => u.owner === 0 && !u.dead && u.current?.kind === 'promote' && this.nearSanctum(u))) this.affordPromotion();
+    if (this.id === 'sorcerer_control') this.scriptSorcererControl();
+
+    // Käsikirjoitettu hyökkäys & korjausharjoitus
+    if (this.id === 'defend_and_repair' && !this.raidSpawned && this.stepTick >= 15) {
       this.raidSpawned = true;
       // Tasapainotettu pieni hyökkäys: 2 miekkamiestä + 1 jousimies (70% HP),
       // jotta jousitorni + mitkä tahansa 3 pelaajan sotilasta torjuvat sen aina varmasti!
@@ -481,7 +546,7 @@ export class TutorialDirector {
       );
       for (const u of raiders) receiveOrder(w, u, order);
     }
-    if (this.step === 7 && this.raidSpawned && !this.repairChipped && this.raidersRemaining() === 0) {
+    if (this.id === 'defend_and_repair' && this.raidSpawned && !this.repairChipped && this.raidersRemaining() === 0) {
       // Jos puolustus tuhosi hyökkääjät niin nopeasti ettei mikään rakennus naarmuuntunut,
       // annetaan etummaiselle tornille/muurille pieni kolhu korjausharjoitusta varten.
       const damaged = w.buildings.some((b) => b.owner === 0 && b.done && b.hp < b.maxHp - 5);
@@ -492,8 +557,8 @@ export class TutorialDirector {
       this.repairChipped = true;
     }
 
-    // Vaihe 12 (index 12): Loitsuharjoitus — passiivinen kohdepartio sillan itäpäässä
-    if (this.step === 12 && this.dummyIds.length === 0) {
+    // Loitsuharjoitus — passiivinen kohdepartio sillan itäpäässä
+    if (this.id === 'practice_spells' && this.dummyIds.length === 0) {
       const spots: [UnitKind, Vec][] = [
         ['swordsman', { x: 40.5, y: 40.5 }],
         ['spearman', { x: 41.2, y: 42.0 }],
@@ -515,51 +580,14 @@ export class TutorialDirector {
 
     this.holdSorcererFire();
 
-    // Vaihe 13 (index 13): Vihollisen tiedustelija sillalla -> kaappaa, väärennä kartta ja vapauta
-    if (this.step === 13 && !this.scoutForged) {
-      const existing = w.byId.get(this.decoyScoutId);
-      if (!existing || existing.dead) {
-        this.spawnTutorialEnemyScout();
-      } else if (!existing.thrall && dist(existing, BRIDGE_WEST) > 2.2) {
-        // Ohjaa tiedustelija sillan länsipäähän näkyviin
-        if (!existing.active) {
-          const ord = makeOrder(
-            w, 1,
-            { unitIds: [existing.id], kind: 'move', points: [BRIDGE_WEST] },
-            [{ id: existing.id, kind: existing.kind, x: existing.x, y: existing.y }],
-            w.ground[1]!,
-          );
-          receiveOrder(w, existing, ord);
-        }
-      }
-    }
-
-    // Vaihe 14 (index 14): Vihollisen viestinviejä sillalla -> kaappaa ja väärennä käsky
-    if (this.step === 14 && !this.messengerForged) {
-      this.ensureMessengerTargets();
-      const existing = w.byId.get(this.enemyMessengerId);
-      const valid = existing && !existing.dead && existing.courier && !existing.courier.home && existing.courier.todo.length > 0;
-      if (!valid) {
-        // Estä perille menneen väärentämättömän hyökkäyskäskyn käynnistyminen
-        for (const tid of this.messengerTargetIds) {
-          const tu = w.byId.get(tid);
-          if (tu && !tu.dead) { halt(tu); tu.active = null; tu.queue = []; tu.stance = 'dontAttack'; }
-        }
-        this.spawnTutorialEnemyMessenger();
-      } else if (existing && !existing.thrall && existing.x < 35.5 && w.tick % 3 !== 0) {
-        // Hidastetaan lähetin ravia sillan länsipäässä, jotta pelaajan velho ehtii loitsia ja väärentää mukavasti
-        existing.x = existing.px;
-        existing.y = existing.py;
-      }
-    }
-
-    // Vaihe 15 (index 15): Lasketaan katapultin kohdemetsän puut vaiheen alussa
-    if (this.step === 15 && this.catapultTreesBefore === 0) {
+    // Lasketaan katapultin kohdemetsän puut vaiheen alussa
+    if (this.id === 'castle_workshop_catapult_decoy' && this.catapultTreesBefore === 0) {
       this.catapultTreesBefore = this.countCatapultTrees();
+      if (this.catapultTreesBefore === 0) this.catapultClearedTree = true; // työläiset ovat jo hakanneet kohdemetsän
     }
 
-    // Vaihe 18: Vuodenajat ja yö — talven jäätyminen + yö
-    if (this.step === STEP_CLIMATE && !this.climateEntered) {
+    // Vuodenajat ja yö — talven jäätyminen + yö
+    if (this.id === 'climate_lesson' && !this.climateEntered) {
       this.climateEntered = true;
       setTutorialClimate(w, 'winter', true, { announce: true });
       // Paljastetaan pohjoisen jääylitys kartalle, jotta pelaaja näkee jäätyneen joen heti
@@ -569,8 +597,8 @@ export class TutorialDirector {
       }
     }
 
-    // Vaihe 19: Lopputaistelu — siirrä mahdolliset jäälle jääneet rannalle, palauta kesäpäivä ja avaa linnan suunta
-    if (this.step === STEP_FINALE && !this.finaleStarted) {
+    // Lopputaistelu — siirrä mahdolliset jäälle jääneet rannalle, palauta kesäpäivä ja avaa linnan suunta
+    if (this.id === 'final_battle' && !this.finaleStarted) {
       this.finaleStarted = true;
       rescueUnitsFromIce(w);
       setTutorialClimate(w, 'summer', false, { announce: false });
@@ -582,14 +610,163 @@ export class TutorialDirector {
       // Siivoa mahdolliset harjoitusnuket
       for (const id of [...this.dummyIds, ...this.messengerTargetIds]) {
         const u = w.byId.get(id);
-        if (u && !u.dead) { u.hp = 0; u.dead = true; }
+        if (u && !u.thrall) this.remove(u);
       }
     }
   }
 
-  /** Vaiheissa 13–14 kaapataan vihollisia: velho ei saa ampua niitä ennen loitsua. Pelaajan oma käytöstilan vaihto pysyy voimassa. */
+  /** Poistaa käsikirjoitetun vihollisen. */
+  private remove(u: Unit | undefined): void {
+    if (u && !u.dead) { u.hp = 0; u.dead = true; }
+  }
+
+  // ---- Alun scout ja oppilas ----
+
+  /** Uusi oma joukko päärakennuksen viereen kuolleen tilalle. */
+  private replace(kind: UnitKind): Unit {
+    const w = this.w, main = this.ownBuilding('main');
+    return addUnit(w, 0, kind, (main && ringSpot(w, w.players[0]!.king, main)) ?? { x: PLAYER_BASE.x + 2, y: PLAYER_BASE.y });
+  }
+
+  /** Parakkeja ei vielä ole, joten kuolleen tiedustelijan tilalle annetaan uusi. */
+  private keepScout(): void {
+    if (this.envoy.unit && this.countOwn('scout') === 0) this.replace('scout');
+  }
+
+  /** Oppilaan vaiheissa kuolleen tilalle tulee uusi: muuten huijaaminen jäisi kesken. Myöhemmin uutta ei saa. */
+  private keepPupil(): void {
+    if (this.envoy.unit && this.countOwn('apprentice') === 0) this.replace('apprentice');
+  }
+
+  /** Tuo scoutin ja oppilaan paikalle heti, jos vaihe ohitettiin ennen kuin ne ehtivät lähteä. */
+  private ensureEnvoy(): void {
+    if (!this.envoy.unit) stepEnvoy(this.w, this.envoy);
+    this.keepScout();
+    this.keepPupil();
+  }
+
+  // ---- Huijattavat viestintuojat ----
+
+  /** Oppilas on ehtinyt kotiin ja sen mana riittää koko huijaukseen, joten vihollinen voi lähteä matkaan. */
+  private pupilReady(mana: number): boolean {
+    const pupil = this.firstUnitOf('apprentice');
+    return !!pupil && pupil.mana >= mana && (atMain(this.w, pupil) || this.stepTick > 300);
+  }
+
+  /** Hidastaa vihollisen viestintuojaa tukikohdan kohdalla kolmasosaan, jotta hidas oppilas ehtii sen luo. */
+  private slowPast(u: Unit): void {
+    const main = this.ownBuilding('main');
+    if (u.thrall || !main || dist(u, centreOf(main)) > PASS_NEAR || this.w.tick % 3 === 0) return;
+    u.x = u.px;
+    u.y = u.py;
+  }
+
+  /** Onko viestinviejä yhä viemässä käskyään. */
+  private carrying(u: Unit | undefined): u is Unit {
+    return !!u && !u.dead && u.courier !== null && !u.courier.home && u.courier.todo.length > 0;
+  }
+
+  /** Edellinen viestintuoja poistuu vasta pelaajan silmistä: joen takana tai tukikohdan takana. Tosi, kun uusi saa tulla. */
+  private dismiss(u: Unit | undefined): boolean {
+    if (!u || u.dead || u.thrall) return true;
+    if (u.x < BRIDGE_MID.x + 2 && dist(u, HIDEOUT) > 5) return false;
+    this.remove(u);
+    return true;
+  }
+
+  /** Viestinviejä vie hyökkäyskäskyä tukikohdan ohi. Jos se pääsee perille, uusi tulee. */
+  private scriptMessenger(): void {
+    if (this.messengerForged) return;
+    const m = this.w.byId.get(this.enemyMessengerId);
+    if (this.carrying(m)) this.slowPast(m);
+    else if (this.pupilReady(LETTER_MANA) && this.dismiss(m)) this.spawnEnemyMessenger();
+  }
+
+  /** Tiedustelija on piirtänyt tukikohdan ja lähtee kotiin sen ohi. Jos se pääsee sillalle, uusi tulee. */
+  private scriptEnemyScout(): void {
+    if (this.scoutForged) return;
+    const u = this.w.byId.get(this.enemyScoutId);
+    if (u && !u.dead && (u.thrall || u.x < BRIDGE_WEST.x)) this.slowPast(u);
+    else if (this.pupilReady(SKETCH_MANA) && this.dismiss(u)) this.spawnEnemyScout();
+  }
+
+  // ---- Velhon hallinta ----
+
+  /** Pelaajan hallitsema vihollisen taistelujoukko. */
+  private heldSoldier(id: number): boolean {
+    const u = this.w.byId.get(id);
+    return !!u && !u.dead && u.thrall !== null && u.owner === 1 && u.master === 0 && !isCarrierOfNews(u.kind);
+  }
+
+  private autoSorcerer(): Unit | undefined {
+    return this.w.units.find((u) => u.owner === 0 && !u.dead && !u.thrall && u.kind === 'sorcerer' && u.autocast.mindControl);
+  }
+
+  /** Ensin kaapattava taistelujoukko sillan itäpäässä, sitten viestinviejä, jonka automaattihallinta pysäyttää. */
+  private scriptSorcererControl(): void {
+    const w = this.w;
+    if (!this.thrallOrdered) {
+      // Loitsuharjoituksen vartijat kelpaavat kohteiksi. Juurtunut ei tottelisi käskyä.
+      let foes = this.dummyIds.map((id) => w.byId.get(id)).filter((u): u is Unit => !!u && !u.dead);
+      if (foes.length === 0) {
+        const u = addUnit(w, 1, 'swordsman', { x: 40.5, y: 40.5 });
+        this.dummyIds = [u.id];
+        foes = [u];
+      }
+      for (const u of foes) {
+        if (u.thrall) continue;
+        u.rooted = false;
+        u.stance = 'dontAttack';
+        u.hp = maxHpOf(w, u); // pelaajan muut joukot eivät saa tappaa kaapattavaa
+      }
+    }
+    if (w.units.some((u) => this.heldSoldier(u.id))) this.controlledSoldier = true;
+    if (this.autoCaught) return;
+    const m = w.byId.get(this.enemyMessengerId), auto = this.autoSorcerer();
+    if (this.carrying(m) && m.thrall) {
+      if (m.master === 0 && m.thrall.wait !== undefined) this.autoCaught = true;
+    } else if (this.carrying(m) && !m.letGo) {
+      m.hp = maxHpOf(w, m);
+      this.slowPast(m);
+    } else {
+      if (m?.courier?.home) this.messengerBlocked = true;
+      if (auto && auto.mana >= AUTO_MANA && this.dismiss(m)) this.spawnEnemyMessenger();
+    }
+  }
+
+  // ---- Varat ja ruoka ----
+
+  private nearSanctum(u: Unit): boolean {
+    const b = this.ownBuilding('manaFountain');
+    return !!b && dist(u, centreOf(b)) <= 5;
+  }
+
+  private affordPromotion(): void {
+    const { cost, food } = PROMOTION, pupil = this.countOwn('apprentice') > 0;
+    ensureFunds(this.w, pupil ? cost.gold : TRAINING.sorcerer.cost.gold, pupil ? cost.wood : TRAINING.sorcerer.cost.wood);
+    this.ensureFoodRoom(pupil ? food : TRAINING.sorcerer.food);
+  }
+
+  /** Jos vaiheen tarvitsemat joukot ovat kuolleet, pelaajalla on aina varaa kouluttaa uudet. */
+  private keepNeedsAffordable(): void {
+    if (this.stepTick % 40 !== 1 || this.step < basicStep('workers_economy')) return;
+    const w = this.w, started = (kind: ProductKind): boolean => w.buildings.some((b) => b.owner === 0 && b.hp > 0 && b.queue.some((q) => q.kind === kind && !q.unpaid));
+    const afford = (kind: TrainedUnit): void => {
+      if (this.countOwn(kind) > 0 || started(kind)) return;
+      const { cost, food } = TRAINING[kind];
+      ensureFunds(w, cost.gold, cost.wood);
+      this.ensureFoodRoom(food);
+    };
+    afford('worker');
+    for (const kind of STEP_UNITS[this.id] ?? []) afford(kind);
+    const soldiers = this.id === 'train_soldiers' ? 3 : this.id === 'defend_and_repair' ? 1 : this.id === 'combat_controls' ? 2 : 0;
+    if (this.countSoldiers() < soldiers) afford('swordsman');
+    if (this.id === 'build_sorcerer' && this.sanctumReady && this.countOwn('apprentice') === 0) afford('sorcerer');
+  }
+
+  /** Kun velhon pitää kaapata vihollisia, se ei saa ampua niitä ennen loitsua. Pelaajan oma käytöstilan vaihto pysyy voimassa. */
   private holdSorcererFire(): void {
-    const hold = this.step === 13 || this.step === 14;
+    const hold = this.id === 'sorcerer_control';
     if (!hold && this.heldFire.size === 0) return;
     for (const u of this.w.units) {
       if (u.owner !== 0 || u.dead || u.thrall || u.kind !== 'sorcerer') continue;
@@ -601,16 +778,14 @@ export class TutorialDirector {
     if (!hold) this.heldFire.clear();
   }
 
-  private spawnTutorialEnemyScout(): void {
+  private spawnEnemyScout(): void {
     const w = this.w;
-    const u = addUnit(w, 1, 'scout', { x: 37.5, y: 41.2 });
+    const u = addUnit(w, 1, 'scout', HIDEOUT);
     u.stance = 'dontAttack';
-    u.returnHome = true;
     u.sketch = emptyChart(w.mapSize);
     // Esipiirretään tiedustelijan karttaan pelaajan tukikohdan ympäristö, jotta väärennettävää riittää!
     drawDisc(u.sketch, w.ground[1]!, PLAYER_BASE.x + 4, PLAYER_BASE.y, 16, Math.max(0, w.tick - 10));
     drawDisc(u.sketch, w.ground[1]!, BRIDGE_MID.x, BRIDGE_MID.y, 10, w.tick);
-    let markId = 9000;
     for (const b of w.buildings) {
       if (b.owner === 0 && b.done) {
         u.sketch.buildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick });
@@ -618,17 +793,18 @@ export class TutorialDirector {
     }
     for (const pu of w.units) {
       if (pu.owner === 0 && !pu.dead && isArmed(pu.kind)) {
-        u.sketch.marks.set(markId++, { id: pu.id, kind: pu.kind, x: pu.x, y: pu.y, tick: w.tick });
+        u.sketch.marks.set(pu.id, { id: pu.id, kind: pu.kind, x: pu.x, y: pu.y, tick: w.tick });
       }
     }
     const ord = makeOrder(
       w, 1,
-      { unitIds: [u.id], kind: 'move', points: [BRIDGE_WEST] },
+      { unitIds: [u.id], kind: 'move', points: [ENEMY_GATE] },
       [{ id: u.id, kind: u.kind, x: u.x, y: u.y }],
       w.ground[1]!,
     );
     receiveOrder(w, u, ord);
-    this.decoyScoutId = u.id;
+    this.enemyScoutId = u.id;
+    this.walkers.add(u.id);
   }
 
   private ensureMessengerTargets(): void {
@@ -648,51 +824,45 @@ export class TutorialDirector {
     }
   }
 
-  private spawnTutorialEnemyMessenger(): void {
+  /** Vihollisen viestinviejä sillan itäpäähän. Se luulee saajien olevan pelaajan tukikohdan takana, joten reitti kulkee tukikohdan ohi. */
+  private spawnEnemyMessenger(): void {
     const w = this.w;
-    const targets = this.messengerTargetIds
-      .map((id) => w.byId.get(id))
-      .filter((u): u is Unit => !!u && !u.dead);
-    if (!targets.length) return;
-    const m = addUnit(w, 1, 'messenger', { x: 32.5, y: 41.0 });
+    this.ensureMessengerTargets();
+    const targets = this.messengerTargetIds.map((id) => w.byId.get(id)!);
+    const m = addUnit(w, 1, 'messenger', { x: 39.5, y: 41.5 });
     m.stance = 'dontAttack';
     const order = makeOrder(
       w, 1,
-      { unitIds: targets.map((t) => t.id), kind: 'attack', points: [DEFENSE_SPOT], stance: 'fireAtWill' },
-      targets.map((t) => ({ id: t.id, kind: t.kind, x: t.x, y: t.y })),
+      { unitIds: targets.map((t) => t.id), kind: 'attack', points: [PLAYER_BASE], stance: 'fireAtWill' },
+      targets.map((t) => ({ id: t.id, kind: t.kind, x: HIDEOUT.x, y: HIDEOUT.y })),
       w.ground[1]!,
     );
-    startCourier(w, m, order, targets.map((t) => ({ id: t.id, kind: t.kind, at: vec(t), route: [] })));
+    startCourier(w, m, order, targets.map((t) => ({ id: t.id, kind: t.kind, at: vec(HIDEOUT), route: [] })));
     this.enemyMessengerId = m.id;
+    this.walkers.add(m.id);
   }
 
   private trackProgress(): void {
     const w = this.w;
     const p0 = w.players[0]!;
-    if (!this.kingMoved && dist(p0.king, this.kingStart) >= 2.2) this.kingMoved = true;
+    if (!this.kingMoved && dist(p0.king, this.kingStart) >= 1.5) this.kingMoved = true;
     if (!this.gatheredWood) {
       const chopping = w.units.some((u) => u.owner === 0 && !u.dead && u.kind === 'worker' && (u.gather?.kind === 'wood' || u.carrying === 'wood'));
       if (chopping || p0.wood > this.startWood) this.gatheredWood = true;
     }
-    if (!this.scoutTrained && this.countOwn('scout') >= 1) this.scoutTrained = true;
+    if (this.id === 'scout_explore') this.trackExploration();
     if (!this.messengerDispatched) {
       const dispatched = w.units.some((u) => u.owner === 0 && !u.dead && u.kind === 'messenger' && (u.courier !== null || u.meetChiefId !== 0));
       if (dispatched) this.messengerDispatched = true;
     }
-    if (!this.scoutReleasedAfterForge && this.scoutForged) {
-      const sc = w.byId.get(this.decoyScoutId);
-      if (!sc || sc.dead || !sc.thrall) this.scoutReleasedAfterForge = true;
-    }
+    // Hallinta voi päättyä myös itsestään: silloinkin väärennös lähtee matkaan.
+    const free = (id: number): boolean => { const u = w.byId.get(id); return !u || u.dead || !u.thrall; };
+    if (this.scoutForged && free(this.enemyScoutId)) this.scoutReleased = true;
+    if (this.messengerForged && free(this.enemyMessengerId)) this.messengerReleased = true;
     if (!this.catapultClearedTree && this.catapultTreesBefore > 0 && this.countCatapultTrees() < this.catapultTreesBefore) {
       this.catapultClearedTree = true;
     }
-    if (!this.spyCrossed && w.units.some((u) => u.owner === 0 && !u.dead && !u.thrall && u.kind === 'spy' && u.x >= 38.5)) {
-      this.spyCrossed = true;
-    }
-    if (!this.didBurrow && w.units.some((u) => u.owner === 0 && !u.dead && !u.thrall && u.kind === 'mole' && u.burrowed)) {
-      this.didBurrow = true;
-    }
-    if (this.step === STEP_CLIMATE && !this.crossedIce) {
+    if (this.id === 'climate_lesson' && !this.crossedIce) {
       const N = w.mapSize;
       const ground = w.ground[0]!;
       let onIce = false;
@@ -721,9 +891,20 @@ export class TutorialDirector {
     }
   }
 
+  /** Saapuvan scoutin piirros ei riitä: tiedustelijan pitää itse käydä sillan takana ja tuoda sieltä uusi piirros kotiin. */
+  private trackExploration(): void {
+    const w = this.w, away = w.players[0]!.belief?.away;
+    for (const id of this.crossed) if (w.byId.get(id)?.dead ?? true) this.crossed.delete(id); // kaatuneen tilalle tulleen pitää käydä siellä itse
+    for (const u of w.units) {
+      if (u.owner !== 0 || u.dead || u.thrall || u.safe || u.kind !== 'scout') continue; // safe = alun scout vielä tulossa kotiin
+      if (u.x >= EAST_BANK) this.crossed.add(u.id);
+      else if (this.crossed.has(u.id) && atMain(w, u) && !away?.has(u.id)) { this.crossed.delete(u.id); this.explored = true; }
+    }
+  }
+
   private checkAdvance(): void {
     if (this.step >= TUTORIAL_STEP_COUNT - 1) return;
-    if (this.isStepDone(this.step)) {
+    if (this.isStepDone()) {
       this.advanceTo(this.step + 1);
     }
   }
@@ -736,28 +917,15 @@ export class TutorialDirector {
 
   /** Varmistaa, ettei pelaaja joudu odottamaan resursseja kohtuuttomasti uuden vaiheen alkaessa. */
   private topUpForStep(step: number): void {
-    const ensure = (gold: number, wood: number): void => ensureFunds(this.w, gold, wood);
-    switch (step) {
-      case 1: ensure(500, 220); break;
-      case 2: ensure(250, 120); break;
-      case 3: ensure(380, 280); break;
-      case 4: ensure(450, 150); break;
-      case 5: ensure(1000, 520); break;
-      case 6: ensure(350, 320); break;
-      case 7: ensure(220, 180); break;
-      case 9: ensure(200, 100); break;
-      case 10: ensure(420, 140); break;
-      case 11: ensure(420, 240); break;
-      case 15: ensure(1650, 1050); break;
-      case STEP_FACTION_UNIT: ensure(600, 250); this.ensureFoodRoom(TRAINING[factionSpecials(this.faction).unit].food); break;
-      case STEP_FACTION_MACHINE: ensure(1000, 750); this.ensureFoodRoom(TRAINING[factionSpecials(this.faction).machine].food); break;
-      case STEP_FINALE: ensure(800, 500); break;
-    }
+    const funds = STEP_FUNDS[BASIC_STEPS[step]!];
+    if (funds) ensureFunds(this.w, funds[0], funds[1]);
   }
 
-  /** Tutoriaalin apu: jos ruoka ei riitä erikoisjoukolle, pystytetään valmis maatila tukikohdan niitylle. */
+  /** Tutoriaalin apu: jos ruoka ei riitä vaiheen joukoille, pystytetään valmis maatila tukikohdan niitylle. */
   private ensureFoodRoom(need: number): void {
-    ensureFoodRoom(this.w, need, { x: MEADOW_SPOT.x - 4, y: MEADOW_SPOT.y + 4 });
+    // Kaukana kuollut joukko vie pelaajan tiedossa yhä ruokaa, kunnes kuolemasta kuullaan.
+    const { belief } = this.w.players[0]!, unheard = belief ? Math.max(0, knownFoodUsed(this.w, belief) - foodUsed(this.w)) : 0;
+    ensureFoodRoom(this.w, need + unheard, { x: MEADOW_SPOT.x - 4, y: MEADOW_SPOT.y + 4 });
   }
 
   /** Ohita nykyinen vaihe turvallisesti (täyttää puuttuvat tekniset edellytykset tarvittaessa). */
@@ -777,13 +945,28 @@ export class TutorialDirector {
       return b;
     };
 
-    switch (this.step) {
-      case 1: ensureBuilding('main', MAIN_SPOT); break;
-      case 2:
+    switch (this.id) {
+      case 'build_main': ensureBuilding('main', MAIN_SPOT); break;
+      case 'scout_explore':
+        ensureBuilding('main', MAIN_SPOT);
+        this.ensureEnvoy();
+        this.explored = true;
+        break;
+      case 'deceive_messenger':
+        this.ensureEnvoy();
+        this.remove(w.byId.get(this.enemyMessengerId));
+        this.messengerForged = this.messengerReleased = true;
+        break;
+      case 'deceive_scout':
+        this.ensureEnvoy();
+        this.remove(w.byId.get(this.enemyScoutId));
+        this.scoutForged = this.scoutReleased = true;
+        break;
+      case 'workers_economy':
         ensureBuilding('main', MAIN_SPOT);
         while (this.countOwn('worker') < 2) addUnit(w, 0, 'worker', { x: PLAYER_BASE.x + 2, y: PLAYER_BASE.y });
         break;
-      case 3: {
+      case 'farm_barracks': {
         for (const b of w.buildings) if (b.owner === 0 && b.hp > 0 && b.kind === 'farm' && !b.done) finishBuilding(w, b);
         const farmSpots: Vec[] = [MEADOW_SPOT, { x: MEADOW_SPOT.x, y: MEADOW_SPOT.y + 3 }];
         while (this.countDone('farm') < 2) {
@@ -793,55 +976,42 @@ export class TutorialDirector {
         ensureBuilding('barracks', { x: MEADOW_SPOT.x + 3, y: MEADOW_SPOT.y });
         break;
       }
-      case 4: {
+      case 'train_soldiers': {
         const bar = ensureBuilding('barracks', MEADOW_SPOT);
         while (this.countSoldiers() < 3) addUnit(w, 0, 'swordsman', ringSpot(w, p0.king, bar) ?? MEADOW_SPOT);
         break;
       }
-      case 5: {
+      case 'upgrade_fortress_blacksmith': {
         const m = ensureBuilding('main', MAIN_SPOT);
         if (m.kind === 'main') { m.kind = 'fortress'; m.maxHp = BUILDINGS.fortress.hp; m.hp = m.maxHp; }
         ensureBuilding('blacksmith', { x: MEADOW_SPOT.x - 3, y: MEADOW_SPOT.y + 2 });
         if (p0.upgrades.weapons === 0) p0.upgrades.weapons = 1;
         break;
       }
-      case 6:
+      case 'build_defense':
         ensureBuilding('archerTower', DEFENSE_SPOT);
         ensureBuilding('wall', { x: Math.floor(DEFENSE_SPOT.x) + 2, y: Math.floor(DEFENSE_SPOT.y) });
         break;
-      case 7:
-        for (const id of this.raidIds) { const u = w.byId.get(id); if (u && !u.dead) { u.hp = 0; u.dead = true; } }
+      case 'defend_and_repair':
+        for (const id of this.raidIds) this.remove(w.byId.get(id));
         for (const b of w.buildings) if (b.owner === 0 && b.done) b.hp = b.maxHp;
         break;
-      case 9:
-        if (this.countOwn('scout') < 1) addUnit(w, 0, 'scout', BRIDGE_WEST);
-        if (p0.belief) { drawDisc(p0.belief.chart, w.ground[0]!, BRIDGE_EAST.x, BRIDGE_EAST.y, 10, w.tick); p0.belief.chartVersion++; }
-        break;
-      case 10:
+      case 'messengers_minicommander':
         if (this.countOwn('messenger') < 1) addUnit(w, 0, 'messenger', PLAYER_BASE);
         if (this.countOwn('minicommander') < 1) addUnit(w, 0, 'minicommander', STAGING_SPOT);
         break;
-      case 11:
-        ensureBuilding('manaFountain', SANCTUM_SPOT);
-        if (this.countOwn('sorcerer') < 1) addUnit(w, 0, 'sorcerer', { x: SANCTUM_SPOT.x + 2, y: SANCTUM_SPOT.y });
+      case 'build_sorcerer':
+        this.skipPromotion(ensureBuilding('manaFountain', SANCTUM_SPOT));
         break;
-      case 12:
-        for (const id of this.dummyIds) { const u = w.byId.get(id); if (u && !u.dead) { u.hp = 0; u.dead = true; } }
+      case 'practice_spells':
+        for (const id of this.dummyIds) this.remove(w.byId.get(id));
         break;
-      case 13: {
-        const sc = w.byId.get(this.decoyScoutId);
-        if (sc && !sc.dead) { sc.hp = 0; sc.dead = true; }
-        this.scoutForged = true;
-        this.scoutReleasedAfterForge = true;
+      case 'sorcerer_control':
+        for (const id of this.dummyIds) { const u = w.byId.get(id); if (u && !u.thrall) this.remove(u); }
+        this.remove(w.byId.get(this.enemyMessengerId));
+        this.controlledSoldier = this.thrallOrdered = this.autoCaught = true;
         break;
-      }
-      case 14: {
-        const ms = w.byId.get(this.enemyMessengerId);
-        if (ms && !ms.dead) { ms.hp = 0; ms.dead = true; }
-        this.messengerForged = true;
-        break;
-      }
-      case 15: {
+      case 'castle_workshop_catapult_decoy': {
         const m = ensureBuilding('main', MAIN_SPOT);
         m.kind = 'castle'; m.maxHp = BUILDINGS.castle.hp; m.hp = m.maxHp;
         ensureBuilding('workshop', { x: SANCTUM_SPOT.x, y: SANCTUM_SPOT.y - 4 });
@@ -849,23 +1019,7 @@ export class TutorialDirector {
         if (this.countOwn('decoy') < 1) addUnit(w, 0, 'decoy', STAGING_SPOT);
         break;
       }
-      case STEP_FACTION_UNIT: {
-        const { unit } = factionSpecials(this.faction);
-        const bar = ensureBuilding('barracks', { x: MEADOW_SPOT.x + 3, y: MEADOW_SPOT.y });
-        ensureBuilding('blacksmith', { x: MEADOW_SPOT.x - 3, y: MEADOW_SPOT.y + 2 });
-        if (this.countOwn(unit) < 1) addUnit(w, 0, unit, ringSpot(w, p0.king, bar) ?? MEADOW_SPOT);
-        this.spyCrossed = true;
-        break;
-      }
-      case STEP_FACTION_MACHINE: {
-        const { machine } = factionSpecials(this.faction);
-        ensureBuilding('lumberMill', FOREST_SPOT);
-        if (machine === 'flyingWagon') ensureBuilding('airComplex', AIR_SPOT);
-        if (this.countOwn(machine) < 1) addUnit(w, 0, machine, STAGING_SPOT);
-        this.didBurrow = true;
-        break;
-      }
-      case STEP_CLIMATE:
+      case 'climate_lesson':
         this.completedCrossing = true;
         this.crossedIce = true;
         break;
@@ -876,6 +1030,23 @@ export class TutorialDirector {
       syncHoldings(w, p0.belief);
     }
     this.advanceTo(this.step + 1);
+  }
+
+  /** Ohitus: oppilas ylennetään heti sanctumissa. Jos se on kuollut, velho tulee koulutettuna. */
+  private skipPromotion(sanctum: Building): void {
+    const w = this.w;
+    if (this.countOwn('sorcerer') > 0) return;
+    const pupil = this.firstUnitOf('apprentice');
+    if (!pupil) { addUnit(w, 0, 'sorcerer', { x: SANCTUM_SPOT.x + 2, y: SANCTUM_SPOT.y }); return; }
+    drop(pupil);
+    halt(pupil);
+    pupil.queue = [];
+    pupil.safe = false;
+    pupil.promotion = { left: 1, total: 1, cost: { gold: 0, wood: 0 } }; // valmistuu seuraavalla askeleella (promote.ts)
+    pupil.aboard = sanctum.id;
+    const at = centreOf(sanctum);
+    pupil.x = pupil.px = at.x;
+    pupil.y = pupil.py = at.y;
   }
 
   private findFreeBuildSpot(kind: BuildingKind, near: Vec): Vec {
@@ -909,18 +1080,6 @@ export class TutorialDirector {
   private raidersRemaining(): number {
     return this.raidIds.filter((id) => { const u = this.w.byId.get(id); return u && !u.dead; }).length;
   }
-  private countEasternKnownTiles(): number {
-    const b = this.w.players[0]!.belief;
-    if (!b) return 0;
-    const N = this.w.mapSize;
-    let n = 0;
-    for (let y = 30; y <= 54; y++) {
-      for (let x = 40; x <= 55; x++) {
-        if (b.chart.terrain[idx(x, y, N)] !== T.UNKNOWN) n++;
-      }
-    }
-    return n;
-  }
   private countCatapultTrees(): number {
     const N = this.w.mapSize;
     let n = 0;
@@ -946,35 +1105,29 @@ export class TutorialDirector {
     return this.w.units.find((u) => u.owner === 0 && !u.dead && !u.thrall && u.kind === kind);
   }
 
-  private isStepDone(step: number): boolean {
+  private isStepDone(): boolean {
     const p0 = this.w.players[0]!;
-    switch (step) {
-      case 0: return this.kingMoved;
-      case 1: return this.hasMainTier(1);
-      case 2: return this.countOwn('worker') >= 2 && this.gatheredWood;
-      case 3: return this.countDone('farm') >= 2 && this.hasDone('barracks');
-      case 4: return this.countSoldiers() >= 3;
-      case 5: return this.hasMainTier(2) && this.hasDone('blacksmith') && (p0.upgrades.weapons >= 1 || p0.upgrades.armor >= 1);
-      case 6: return (this.hasDone('archerTower') || this.hasDone('cannonTower')) && (this.hasDone('wall') || this.hasDone('gate'));
-      case 7: return this.raidSpawned && this.raidersRemaining() === 0 && this.repairChipped && !this.damagedBuilding();
-      case 8: return this.didFormation && this.didStance && this.didQueue;
-      case 9: return this.scoutTrained && this.countEasternKnownTiles() >= 25;
-      case 10: return this.countOwn('messenger') >= 1 && this.countOwn('minicommander') >= 1 && this.messengerDispatched;
-      case 11: return this.hasDone('manaFountain') && this.countOwn('sorcerer') >= 1;
-      case 12: return this.castStealth && this.castHeal && this.castFireball;
-      case 13: return this.scoutForged && this.scoutReleasedAfterForge;
-      case 14: return this.messengerForged;
-      case 15: return this.hasMainTier(3) && this.hasDone('workshop') && this.decoyChangedLooks && this.catapultClearedTree;
-      case STEP_FACTION_UNIT: {
-        const { unit } = factionSpecials(this.faction);
-        return this.countOwn(unit) >= 1 && (unit !== 'spy' || this.spyCrossed);
-      }
-      case STEP_FACTION_MACHINE: {
-        const { machine } = factionSpecials(this.faction);
-        return this.hasDone('lumberMill') && (machine !== 'flyingWagon' || this.hasDone('airComplex')) && this.countOwn(machine) >= 1 && (machine !== 'mole' || this.didBurrow);
-      }
-      case STEP_CLIMATE: return this.crossedIce || this.manualContinue;
-      default: return false;
+    switch (this.id) {
+      case 'move_king': return this.kingMoved;
+      case 'build_main': return this.hasMainTier(1);
+      case 'scout_explore': return this.explored;
+      case 'deceive_messenger': return this.messengerForged && this.messengerReleased;
+      case 'deceive_scout': return this.scoutForged && this.scoutReleased;
+      case 'workers_economy': return this.countOwn('worker') >= 2 && this.gatheredWood;
+      case 'farm_barracks': return this.countDone('farm') >= 2 && this.hasDone('barracks');
+      case 'train_soldiers': return this.countSoldiers() >= 3;
+      case 'upgrade_fortress_blacksmith': return this.hasMainTier(2) && this.hasDone('blacksmith') && (p0.upgrades.weapons >= 1 || p0.upgrades.armor >= 1);
+      case 'build_defense': return (this.hasDone('archerTower') || this.hasDone('cannonTower')) && (this.hasDone('wall') || this.hasDone('gate'));
+      case 'defend_and_repair': return this.raidSpawned && this.raidersRemaining() === 0 && this.repairChipped && !this.damagedBuilding();
+      case 'combat_controls': return this.didFormation && this.didStance && this.didQueue;
+      case 'messengers_minicommander': return this.countOwn('messenger') >= 1 && this.countOwn('minicommander') >= 1 && this.messengerDispatched;
+      // Elossa oleva oppilas pitää ylentää. Vasta sen kuoltua koulutettu velho riittää.
+      case 'build_sorcerer': return this.hasDone('manaFountain') && this.countOwn('sorcerer') >= 1 && this.countOwn('apprentice') === 0;
+      case 'practice_spells': return this.castStealth && this.castHeal && this.castFireball;
+      case 'sorcerer_control': return this.thrallOrdered && this.autoCaught;
+      case 'castle_workshop_catapult_decoy': return this.hasMainTier(3) && this.hasDone('workshop') && this.decoyChangedLooks && this.catapultClearedTree;
+      case 'climate_lesson': return this.crossedIce || this.manualContinue;
+      case 'final_battle': return false;
     }
   }
 
@@ -982,11 +1135,10 @@ export class TutorialDirector {
   state(): TutorialState {
     const w = this.w;
     const p0 = w.players[0]!;
-    const step = this.step;
+    const step = this.step, id = this.id;
     const perms = this.perms();
     const make = (
       chapter: number,
-      stepId: string,
       titleEn: string,
       titleFi: string,
       bodyEn: string,
@@ -999,7 +1151,7 @@ export class TutorialDirector {
       return {
         stepIndex: step,
         stepCount: TUTORIAL_STEP_COUNT,
-        stepId,
+        stepId: id,
         chapterIndex: ch.index,
         chapterCount: CHAPTERS.length,
         chapterTitleEn: ch.titleEn,
@@ -1018,39 +1170,114 @@ export class TutorialDirector {
       };
     };
 
-    switch (step) {
-      case 0:
+    switch (id) {
+      case 'move_king':
         return make(
-          0, 'move_king',
+          0,
           'Move your king & explore the camera',
           'Liikuta kuningasta ja tutki kameraa',
           'You begin with your King. Right-click the illuminated spot near the gold mine (or press Move [M] and click) to move your King there. You can zoom with the scroll wheel and pan with arrow keys or the middle mouse button.',
           'Aloitat pelin kuninkaallasi. Klikkaa hiiren oikealla valaistua kohtaa kultakaivoksen vieressä (tai paina Liiku [M] ja klikkaa) siirtääksesi kuninkaan. Voit zoomata rullalla ja siirtää karttaa nuolilla tai rulla pohjassa.',
           [{ id: 'move', done: this.kingMoved, labelEn: 'Move the King toward the gold mine', labelFi: 'Siirrä kuningas kohti kultakaivosta' }],
-          { at: MAIN_SPOT, radius: 4.5, key: 'step0-move' },
+          { at: MAIN_SPOT, radius: 4.5, key: 'move' },
           { tipEn: 'If your King dies, you lose the match!', tipFi: 'Jos kuninkaasi kuolee, häviät ottelun!' },
         );
 
-      case 1:
+      case 'build_main':
         return make(
-          0, 'build_main',
+          0,
           'Build your Town Hall',
           'Rakenna päärakennus',
           'Select your King, click Town Hall in the Build panel at the bottom left, and place it near the gold mine. The King must stay at the site until it finishes (if interrupted, click Help build).',
           'Valitse kuningas, paina Päärakennus vasemman alakulman Rakenna-paneelista ja sijoita se kultakaivoksen viereen. Kuninkaan pitää pysyä paikalla, kunnes rakennus valmistuu.',
           [{ id: 'main', done: this.hasMainTier(1), labelEn: 'Finish building a Town Hall', labelFi: 'Rakenna päärakennus valmiiksi' }],
-          { at: MAIN_SPOT, radius: 5.0, key: 'step1-main' },
+          { at: MAIN_SPOT, radius: 5.0, key: 'main' },
           { tipEn: 'Building close to a gold mine shortens workers’ gold trips.', tipFi: 'Kaivoksen viereen rakennettu päärakennus lyhentää työläisten kultamatkoja.' },
         );
 
-      case 2: {
+      case 'scout_explore': {
+        const { unit } = this.envoy;
+        const arrived = unit !== null && !unit.safe;
+        const crossed = this.crossed.size > 0;
+        const main = this.ownBuilding('main'), home = main ? centreOf(main) : MAIN_SPOT;
+        const spot = !arrived
+          ? { at: home, radius: 5.5, key: 'scout-arrival' }
+          : !crossed
+            ? { at: BRIDGE_EAST, radius: 6.5, key: 'scout-explore' }
+            : { at: home, radius: 5.5, key: 'scout-return' };
+        return make(
+          1,
+          'The Ink Map & Scouting',
+          'Mustekartta ja tiedustelija',
+          'A Scout is coming home with a sketch of the land, and a Sorcerer’s apprentice walks beside them. Outside your light you only see an ink chart, and it never updates on its own: it shows what your scouts last brought home. When the sketch arrives, select the Scout and send them across the eastern bridge. They sketch what they see, but the new marks reach your map only when the Scout is back at your Town Hall.',
+          'Tiedustelija on tulossa kotiin piirroksen kanssa, ja velhon oppilas kulkee sen rinnalla. Valoalueesi ulkopuolella näet vain mustekartan, eikä se päivity itsestään: siinä on se, minkä tiedustelijat ovat viimeksi tuoneet kotiin. Kun piirros on perillä, valitse tiedustelija ja lähetä se itäisen sillan yli. Se piirtää näkemänsä, mutta uudet merkinnät tulevat kartallesi vasta, kun tiedustelija on palannut päärakennuksen luo.',
+          [
+            { id: 'sketch', done: arrived, labelEn: 'Wait for the Scout to bring the first sketch', labelFi: 'Odota, että tiedustelija tuo ensimmäisen piirroksen' },
+            { id: 'cross', done: crossed || this.explored, labelEn: 'Send the Scout across the eastern bridge', labelFi: 'Lähetä tiedustelija itäisen sillan yli' },
+            { id: 'chart', done: this.explored, labelEn: 'Bring the new sketch home', labelFi: 'Tuo uusi piirros kotiin' },
+          ],
+          spot,
+          {
+            tipEn: 'Return home [H] brings the Scout back by itself after its orders. Keep it on: outside your command radius you cannot call anyone back yet. F5 selects an idle scout.',
+            tipFi: 'Palaa kotiin [H] tuo tiedustelijan takaisin itsestään, kun käsky on täytetty. Pidä se päällä: käskyalueen ulkopuolelta et saa vielä ketään kutsuttua takaisin. F5 valitsee vapaan tiedustelijan.',
+          },
+        );
+      }
+
+      case 'deceive_messenger': {
+        const m = w.byId.get(this.enemyMessengerId), pupil = this.firstUnitOf('apprentice');
+        const here = !!m && !m.dead;
+        const controlled = here && !!m.thrall && m.master === 0;
+        return make(
+          1,
+          'Deception I: forge an enemy Messenger’s order!',
+          'Huijaaminen I: väärennä vihollisen viestinviejän käsky!',
+          'An enemy Messenger is carrying an attack order right past your base! Your Sorcerer’s apprentice cannot fight, but it can take over those who carry information. Select the apprentice, press Mind Control [I] and click the Messenger. The spell reaches only 6 tiles, so the apprentice walks closer first. Then select the Messenger, click Forge order, turn the arrow elsewhere or change the order to Stop, save it and click Release.',
+          'Vihollisen viestinviejä vie hyökkäyskäskyä aivan tukikohtasi ohi! Velhon oppilas ei osaa taistella, mutta se voi ottaa hallintaan ne, jotka kuljettavat tietoa. Valitse oppilas, paina Mielenhallinta [I] ja klikkaa viestinviejää. Loitsu kantaa vain 6 ruutua, joten oppilas kävelee ensin lähemmäs. Valitse sitten viestinviejä, paina Väärennä käsky, käännä nuoli muualle tai vaihda käsky Seis-tilaan, tallenna ja paina Vapauta.',
+          [
+            { id: 'capture', done: controlled || this.messengerForged, labelEn: 'Mind Control [I] the enemy Messenger with the apprentice', labelFi: 'Ota vihollisen viestinviejä oppilaan mielenhallintaan [I]' },
+            { id: 'forge', done: this.messengerForged, labelEn: 'Open Forge order and save a forged order', labelFi: 'Avaa Väärennä käsky ja tallenna väärennös' },
+            { id: 'release', done: this.messengerReleased, labelEn: 'Release the Messenger to deliver the lie', labelFi: 'Vapauta viestinviejä viemään valhe perille' },
+          ],
+          { at: here ? vec(m) : pupil ? vec(pupil) : MAIN_SPOT, radius: 5.0, key: here ? 'enemy-messenger' : 'pupil-letter' },
+          {
+            tipEn: 'Control costs 25 mana and a forged order 15, so the apprentice’s 40 mana is enough for one trick. If the Messenger gets past, another one comes.',
+            tipFi: 'Hallinta maksaa 25 manaa ja käskyn väärennös 15, joten oppilaan 40 manaa riittää yhteen huijaukseen. Jos viestinviejä pääsee ohi, uusi tulee.',
+          },
+        );
+      }
+
+      case 'deceive_scout': {
+        const sc = w.byId.get(this.enemyScoutId), pupil = this.firstUnitOf('apprentice');
+        const here = !!sc && !sc.dead;
+        const controlled = here && !!sc.thrall && sc.master === 0;
+        return make(
+          1,
+          'Deception II: forge an enemy Scout’s map!',
+          'Huijaaminen II: väärennä vihollisen tiedustelijan kartta!',
+          'An enemy Scout has sketched your whole base and is leaving for home! Catch it with the apprentice’s Mind Control [I], select the Scout and click Forge map. A controlled Scout no longer sees your own units and buildings, so the base around it vanishes from the sketch by itself. Make the lie better: paint terrain or add fake units and buildings. Save it and click Release, and the Scout carries your lie home. The enemy has no idea!',
+          'Vihollisen tiedustelija on piirtänyt koko tukikohtasi ja lähtee kotiin! Nappaa se oppilaan Mielenhallinnalla [I], valitse tiedustelija ja paina Väärennä kartta. Hallittu tiedustelija ei enää näe omia joukkojasi eikä rakennuksiasi, joten tukikohta sen ympäriltä katoaa piirroksesta itsestään. Paranna valhetta: maalaa maastoa tai lisää valejoukkoja ja -rakennuksia. Tallenna ja paina Vapauta, niin tiedustelija vie valheesi kotiin. Vihollinen ei aavista mitään!',
+          [
+            { id: 'capture', done: controlled || this.scoutForged, labelEn: 'Mind Control [I] the enemy Scout with the apprentice', labelFi: 'Ota vihollisen tiedustelija oppilaan mielenhallintaan [I]' },
+            { id: 'forge', done: this.scoutForged, labelEn: 'Open Forge map and save a forgery', labelFi: 'Avaa Väärennä kartta ja tallenna väärennös' },
+            { id: 'release', done: this.scoutReleased, labelEn: 'Release the Scout to deliver the fake map', labelFi: 'Vapauta tiedustelija viemään valekartta kotiin' },
+          ],
+          { at: here ? vec(sc) : pupil ? vec(pupil) : MAIN_SPOT, radius: 5.0, key: here ? 'enemy-scout' : 'pupil-sketch' },
+          {
+            tipEn: 'This takes 45 mana: 25 for control and 20 for the map. Here mana returns faster than in a real match, and the Scout sets off when the apprentice is ready. Controlled units appear in the top-right "Under your control" list.',
+            tipFi: 'Tähän kuluu 45 manaa: 25 hallintaan ja 20 karttaan. Tässä mana palautuu nopeammin kuin oikeassa ottelussa, ja tiedustelija lähtee, kun oppilas on valmis. Hallitut yksiköt näkyvät oikeassa yläkulmassa.',
+          },
+        );
+      }
+
+      case 'workers_economy': {
         const mainB = this.ownBuilding('main');
         const workers = this.countOwn('worker');
         const spot = workers < 2
-          ? { at: mainB ? centreOf(mainB) : MAIN_SPOT, radius: 4.5, key: 'step2-train' }
-          : { at: FOREST_SPOT, radius: 5.5, key: 'step2-wood' };
+          ? { at: mainB ? centreOf(mainB) : MAIN_SPOT, radius: 4.5, key: 'train' }
+          : { at: FOREST_SPOT, radius: 5.5, key: 'wood' };
         return make(
-          0, 'workers_economy',
+          2,
           'Train workers & gather gold and wood',
           'Kouluta työläisiä ja kerää kultaa sekä puuta',
           'Click your finished Town Hall, then right-click the gold mine to set its rally point there, and train 2 Workers. New workers go to the rally point; without one they just wait next to the Town Hall. Then select a worker and right-click the forest (or press Gather wood). You can also build a Lumber Mill near trees.',
@@ -1064,10 +1291,10 @@ export class TutorialDirector {
         );
       }
 
-      case 3: {
+      case 'farm_barracks': {
         const farms = this.countDone('farm');
         return make(
-          0, 'farm_barracks',
+          2,
           'Build 2 Farms and Barracks',
           'Rakenna 2 maatilaa ja parakit',
           'Every unit needs Food (shown in the top bar). Select a worker and build 2 Farms (+8 food each, so you have enough food for your whole army) and Barracks to train soldiers. Assigning multiple workers speeds up construction!',
@@ -1076,38 +1303,38 @@ export class TutorialDirector {
             { id: 'farm', done: farms >= 2, labelEn: `Build 2 Farms (${Math.min(farms, 2)}/2)`, labelFi: `Rakenna 2 maatilaa (${Math.min(farms, 2)}/2)` },
             { id: 'barracks', done: this.hasDone('barracks'), labelEn: 'Build Barracks', labelFi: 'Rakenna parakit' },
           ],
-          { at: MEADOW_SPOT, radius: 6.0, key: 'step3-farm-barracks' },
+          { at: MEADOW_SPOT, radius: 6.0, key: 'farm-barracks' },
         );
       }
 
-      case 4: {
+      case 'train_soldiers': {
         const bar = this.ownBuilding('barracks');
         const n = this.countSoldiers();
         return make(
-          1, 'train_soldiers',
+          2,
           'Train your first soldiers',
           'Kouluta ensimmäiset sotilaasi',
           'Click your Barracks and train any 3 soldiers of your choice — Swordsmen, Spearmen, or Archers! Left-click a unit button to add 1 (Shift: +5) and right-click to remove 1 (Shift: −5). Queue / Quota [Q] switches between a plain queue and a standing army target.',
           'Klikkaa parakkeja ja kouluta haluamasi 3 sotilasta — miekkamiehiä, keihäsmiehiä tai jousimiehiä! Vasen klikkaus yksikkönappiin lisää yhden (Shift: +5) ja oikea poistaa yhden (Shift: −5). Jono / Kiintiö [Q] vaihtaa tavallisen jonon ja pysyvän armeijatavoitteen välillä.',
           [{ id: 'soldiers', done: n >= 3, labelEn: `Train any 3 soldiers (${Math.min(n, 3)}/3)`, labelFi: `Kouluta mitkä tahansa 3 sotilasta (${Math.min(n, 3)}/3)` }],
-          { at: bar ? centreOf(bar) : MEADOW_SPOT, radius: 5.0, key: 'step4-train' },
+          { at: bar ? centreOf(bar) : MEADOW_SPOT, radius: 5.0, key: 'train' },
           { tipEn: 'Spearmen counter cavalry, Archers strike from afar, Swordsmen hold the front line.', tipFi: 'Keihäsmiehet ovat vahvoja ratsuväkeä vastaan, jousimiehet ampuvat kaukaa ja miekkamiehet pitävät etulinjan.' },
         );
       }
 
-      case 5: {
+      case 'upgrade_fortress_blacksmith': {
         const mainB = this.ownBuilding('main');
         const smith = this.ownBuilding('blacksmith');
         const fortDone = this.hasMainTier(2);
         const smithDone = this.hasDone('blacksmith');
         const upgDone = p0.upgrades.weapons >= 1 || p0.upgrades.armor >= 1;
         const spot = !fortDone
-          ? { at: mainB ? centreOf(mainB) : MAIN_SPOT, radius: 5.0, key: 'step5-fortress' }
+          ? { at: mainB ? centreOf(mainB) : MAIN_SPOT, radius: 5.0, key: 'fortress' }
           : !smithDone
-            ? { at: MEADOW_SPOT, radius: 5.5, key: 'step5-smith-build' }
-            : { at: smith ? centreOf(smith) : MEADOW_SPOT, radius: 4.5, key: 'step5-smith-upg' };
+            ? { at: MEADOW_SPOT, radius: 5.5, key: 'smith-build' }
+            : { at: smith ? centreOf(smith) : MEADOW_SPOT, radius: 4.5, key: 'smith-upg' };
         return make(
-          1, 'upgrade_fortress_blacksmith',
+          3,
           'Upgrade to Fortress & research at Blacksmith',
           'Päivitä Linnoitukseksi ja kehitä sepän pajassa',
           'Click your Town Hall and upgrade it to a Fortress (unlocks advanced buildings!). Then select a worker, open the Tech tab, build a Blacksmith, and research either Weapons or Armor.',
@@ -1122,11 +1349,11 @@ export class TutorialDirector {
         );
       }
 
-      case 6: {
+      case 'build_defense': {
         const towerDone = this.hasDone('archerTower') || this.hasDone('cannonTower');
         const wallDone = this.hasDone('wall') || this.hasDone('gate');
         return make(
-          1, 'build_defense',
+          3,
           'Defend your base: Walls, Gates & Towers',
           'Suojaa tukikohta: muurit, portit ja tornit',
           'Select a worker and open the Defense tab. Build an Archer Tower facing the eastern bridge (towers fire automatically!), and drag with the mouse to build a Wall or place a Gate (only your units can pass through gates).',
@@ -1135,22 +1362,22 @@ export class TutorialDirector {
             { id: 'tower', done: towerDone, labelEn: 'Build an Archer Tower facing east', labelFi: 'Rakenna jousitorni itään päin' },
             { id: 'wall', done: wallDone, labelEn: 'Build a Wall or Gate', labelFi: 'Rakenna muuri tai portti' },
           ],
-          { at: DEFENSE_SPOT, radius: 6.5, key: 'step6-defense' },
+          { at: DEFENSE_SPOT, radius: 6.5, key: 'defense' },
           { tipEn: 'Scout Towers don’t shoot, but illuminate a huge 14-tile radius!', tipFi: 'Tähystystorni ei ammu, mutta valaisee valtavan 14 ruudun alueen!' },
         );
       }
 
-      case 7: {
+      case 'defend_and_repair': {
         const aliveRaider = this.raidIds.map((id) => w.byId.get(id)).find((u) => u && !u.dead);
         const damaged = this.damagedBuilding();
         const raidersDefeated = this.raidSpawned && this.raidersRemaining() === 0;
         const spot = aliveRaider
-          ? { at: vec(aliveRaider), radius: 5.5, key: 'step7-raiders' }
+          ? { at: vec(aliveRaider), radius: 5.5, key: 'raiders' }
           : damaged
-            ? { at: centreOf(damaged), radius: 4.5, key: 'step7-repair' }
-            : { at: BRIDGE_MID, radius: 5.5, key: 'step7-bridge' };
+            ? { at: centreOf(damaged), radius: 4.5, key: 'repair' }
+            : { at: BRIDGE_MID, radius: 5.5, key: 'bridge' };
         return make(
-          1, 'defend_and_repair',
+          3,
           'Repel the raid & repair damaged buildings',
           'Torju hyökkäys ja korjaa vauriot',
           'Enemy raiders are crossing the bridge! Select your soldiers and right-click the raiders (or use Attack area [A] / Fight [F]). Your Archer Tower helps too! Afterward, select a worker or the King and click Repair [R] (or right-click) on the damaged building.',
@@ -1164,9 +1391,9 @@ export class TutorialDirector {
         );
       }
 
-      case 8:
+      case 'combat_controls':
         return make(
-          2, 'combat_controls',
+          4,
           'Formations, stances & queuing',
           'Muodostelmat, käytöstilat ja käskyjono',
           'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, D holds position). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
@@ -1176,83 +1403,76 @@ export class TutorialDirector {
             { id: 'stance', done: this.didStance, labelEn: 'Change Stance or Hold position', labelFi: 'Vaihda käytöstilaa tai pidä paikka' },
             { id: 'queue', done: this.didQueue, labelEn: 'Queue orders by holding Shift', labelFi: 'Luo käskyjono pitämällä Shift pohjassa' },
           ],
-          { at: STAGING_SPOT, radius: 6.0, key: 'step8-tactics' },
+          { at: STAGING_SPOT, radius: 6.0, key: 'tactics' },
           { tipEn: 'Return home (H) walks units back after orders; right-clicking an ally makes units Follow and guard them.', tipFi: 'Palaa kotiin (H) palauttaa joukot käskyn jälkeen; oman joukon oikea klikkaus käskee seuraamaan ja vartioimaan sitä.' },
         );
 
-      case 9: {
-        const eastDone = this.countEasternKnownTiles() >= 25;
-        const bar = this.ownBuilding('barracks');
-        const spot = !this.scoutTrained
-          ? { at: bar ? centreOf(bar) : MEADOW_SPOT, radius: 5.0, key: 'step9-train-scout' }
-          : { at: BRIDGE_EAST, radius: 6.5, key: 'step9-explore' };
-        return make(
-          3, 'scout_explore',
-          'The Ink Map & Scouting',
-          'Mustekartta ja tiedustelija',
-          'Outside your light, you only see an ink chart — it never updates on its own! Train a Scout at the Barracks, send them across the eastern bridge to sketch unknown lands, then bring them back near your Fortress (tip: enable Return home [H]) to add the sketch to your map.',
-          'Valoalueesi ulkopuolella näet vain mustekartan — se ei päivity itsestään! Kouluta Tiedustelija parakeissa, lähetä se sillan yli itärannalle piirtämään tuntematonta maastoa ja tuo se takaisin tukikohdan luo (vinkki: Palaa kotiin [H]), niin piirros siirtyy kartallesi.',
-          [
-            { id: 'scout', done: this.scoutTrained, labelEn: 'Train a Scout at the Barracks', labelFi: 'Kouluta tiedustelija parakeissa' },
-            { id: 'chart', done: eastDone, labelEn: 'Explore across the bridge and return the sketch', labelFi: 'Tutki sillan itäpuoli ja tuo piirros tukikohtaan' },
-          ],
-          spot,
-          { tipEn: 'Press F5 to select an idle scout.', tipFi: 'Näppäin F5 valitsee vapaan tiedustelijan.' },
-        );
-      }
-
-      case 10: {
+      case 'messengers_minicommander': {
         const mainB = this.ownBuilding('main');
         const hasMsg = this.countOwn('messenger') >= 1;
         const hasMini = this.countOwn('minicommander') >= 1;
-        const farUnit = w.units.find((u) => u.owner === 0 && !u.dead && !u.thrall && dist(u, p0.king) > 13);
+        // Pelaajan oman tiedon mukaan: joukko, jolle käsky ei enää mene suoraan perille.
+        const farUnit = [...(p0.belief?.ghosts.values() ?? [])].find((u) => !u.live && !u.lost && !u.thrall && u.kind !== 'messenger');
         const spot = !(hasMsg && hasMini)
-          ? { at: mainB ? centreOf(mainB) : MAIN_SPOT, radius: 5.0, key: 'step10-train' }
-          : { at: farUnit ? vec(farUnit) : BRIDGE_EAST, radius: 6.0, key: 'step10-courier' };
+          ? { at: mainB ? centreOf(mainB) : MAIN_SPOT, radius: 5.0, key: 'train' }
+          : { at: farUnit ? vec(farUnit) : FAR_POST, radius: 5.0, key: farUnit ? 'courier' : 'far' };
         return make(
-          3, 'messengers_minicommander',
+          4,
           'Command radius, Messengers & Commander',
           'Käskyalue, viestinviejät ja komentaja',
-          'Inside the dashed circle around your King or buildings, units obey immediately. Distant orders are carried by a Messenger! Train both a Messenger and a Commander (who carries their own command radius) at your Fortress, then give an order or Check status [C] to a distant unit.',
-          'Katkoviivakehän sisällä kuninkaan tai rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie Viestinviejä! Kouluta Linnoituksessa sekä Viestinviejä että Komentaja (jolla on oma liikkuva käskyalue), ja anna sitten käsky tai Kysy tilanne [C] kaukaiselle joukolle (esim. tiedustelijalle sillan toisella puolella).',
+          'Inside the dashed circle around your King or buildings, units obey immediately. Distant orders are carried by a Messenger! Train both a Messenger and a Commander (who carries their own command radius) at your Fortress. Then march a soldier across the bridge until it leaves your light, and give it a new order or Check status [C]: watch the Messenger set off!',
+          'Katkoviivakehän sisällä kuninkaan tai rakennusten lähellä joukot tottelevat heti. Kauas käskyn vie Viestinviejä! Kouluta Linnoituksessa sekä Viestinviejä että Komentaja (jolla on oma liikkuva käskyalue). Marssita sitten sotilas sillan yli, kunnes se on poissa valostasi, ja anna sille uusi käsky tai Kysy tilanne [C]: viestinviejä lähtee matkaan!',
           [
             { id: 'msg', done: hasMsg, labelEn: 'Train a Messenger at the Fortress', labelFi: 'Kouluta viestinviejä Linnoituksessa' },
             { id: 'mini', done: hasMini, labelEn: 'Train a Commander at the Fortress', labelFi: 'Kouluta komentaja Linnoituksessa' },
+            { id: 'far', done: this.messengerDispatched || farUnit !== undefined, labelEn: 'Send a soldier across the bridge, out of your light', labelFi: 'Lähetä sotilas sillan yli pois valostasi' },
             { id: 'dispatch', done: this.messengerDispatched, labelEn: 'Send an order or Check status [C] to a distant unit', labelFi: 'Lähetä käsky tai Kysy tilanne [C] kaukaiselle joukolle' },
           ],
           spot,
         );
       }
 
-      case 11: {
+      case 'build_sorcerer': {
         const sanctum = this.ownBuilding('manaFountain');
         const hasSanctum = this.hasDone('manaFountain');
-        const hasSorc = this.countOwn('sorcerer') >= 1;
+        const pupilAlive = this.countOwn('apprentice') >= 1;
+        const hasSorc = this.countOwn('sorcerer') >= 1 && !pupilAlive;
+        const trains = !pupilAlive; // oppilas on kuollut, joten koulutettu velho riittää
         return make(
-          4, 'build_sorcerer',
-          'Magical Sanctum & Sorcerer',
-          'Taian pyhäkkö ja velho',
-          'Select a worker, open the Tech tab, and build a Magical Sanctum. Then click the Sanctum to train a Sorcerer. Sorcerers regenerate mana quickly within 6 tiles of a Sanctum.',
-          'Valitse työläinen, avaa Kehitys-välilehti ja rakenna Taian pyhäkkö. Klikkaa sitten pyhäkköä ja kouluta Velho. Velhon mana palautuu nopeasti 6 ruudun säteellä pyhäköstä.',
+          5,
+          'Magical Sanctum & the apprentice’s promotion',
+          'Taian pyhäkkö ja oppilaan ylennys',
+          trains
+            ? 'Select a worker, open the Tech tab, and build a Magical Sanctum. Each player gets only one Sorcerer’s apprentice in the whole match, and yours is gone. Click the finished Sanctum and train a Sorcerer instead. Mana returns quickly within 6 tiles of a Sanctum.'
+            : 'Select a worker, open the Tech tab, and build a Magical Sanctum. Then click the Sanctum and press Promote [P]: your apprentice walks inside and comes out as a full Sorcerer. Promotion costs less than training a new Sorcerer. You get only one apprentice in the whole match, so keep it alive! Mana returns quickly within 6 tiles of a Sanctum.',
+          trains
+            ? 'Valitse työläinen, avaa Kehitys-välilehti ja rakenna Taian pyhäkkö. Velhon oppilaita saa vain yhden koko ottelussa, ja sinun oppilaasi on poissa. Klikkaa valmista pyhäkköä ja kouluta sen sijaan Velho. Mana palautuu nopeasti 6 ruudun säteellä pyhäköstä.'
+            : 'Valitse työläinen, avaa Kehitys-välilehti ja rakenna Taian pyhäkkö. Klikkaa sitten pyhäkköä ja paina Ylennä [P]: oppilas kävelee sisään ja tulee ulos täytenä velhona. Ylennys on halvempi kuin uuden velhon koulutus. Oppilaita saa vain yhden koko ottelussa, joten pidä se elossa! Mana palautuu nopeasti 6 ruudun säteellä pyhäköstä.',
           [
             { id: 'sanctum', done: hasSanctum, labelEn: 'Build a Magical Sanctum (Tech tab)', labelFi: 'Rakenna taian pyhäkkö (Kehitys-välilehti)' },
-            { id: 'sorcerer', done: hasSorc, labelEn: 'Train a Sorcerer', labelFi: 'Kouluta velho' },
+            trains
+              ? { id: 'sorcerer', done: hasSorc, labelEn: 'Train a Sorcerer', labelFi: 'Kouluta velho' }
+              : { id: 'promote', done: hasSorc, labelEn: 'Promote the apprentice to a Sorcerer [P]', labelFi: 'Ylennä oppilas velhoksi [P]' },
           ],
-          { at: sanctum ? centreOf(sanctum) : SANCTUM_SPOT, radius: 5.0, key: hasSanctum ? 'step11-sorc' : 'step11-sanctum' },
+          { at: sanctum ? centreOf(sanctum) : SANCTUM_SPOT, radius: 5.0, key: hasSanctum ? 'sorc' : 'sanctum' },
+          {
+            tipEn: 'More Sorcerers can be trained at the Sanctum, but never more apprentices.',
+            tipFi: 'Lisää velhoja voi kouluttaa pyhäkössä, mutta uusia oppilaita ei saa.',
+          },
         );
       }
 
-      case 12: {
+      case 'practice_spells': {
         const dummy = this.dummyIds.map((id) => w.byId.get(id)).find((u) => u && !u.dead);
         const sorc = this.firstUnitOf('sorcerer');
         const hurt = w.byId.get(this.healTargetId);
         const spot = !this.castStealth
-          ? { at: sorc ? vec(sorc) : SANCTUM_SPOT, radius: 5.0, key: 'step12-stealth' }
+          ? { at: sorc ? vec(sorc) : SANCTUM_SPOT, radius: 5.0, key: 'stealth' }
           : !this.castHeal
-            ? { at: hurt && !hurt.dead ? vec(hurt) : sorc ? vec(sorc) : SANCTUM_SPOT, radius: 5.0, key: 'step12-heal' }
-            : { at: dummy ? vec(dummy) : BRIDGE_EAST, radius: 5.5, key: 'step12-fireball' };
+            ? { at: hurt && !hurt.dead ? vec(hurt) : sorc ? vec(sorc) : SANCTUM_SPOT, radius: 5.0, key: 'heal' }
+            : { at: dummy ? vec(dummy) : BRIDGE_EAST, radius: 5.5, key: 'fireball' };
         return make(
-          4, 'practice_spells',
+          5,
           'Magic: Invisibility, Heal & Fireball',
           'Taikuus: näkymättömyys, parannus ja tulipallo',
           'Select your Sorcerer. First cast Invisibility [V] on a friendly unit (hides it from everyone until it attacks). Then cast Heal [Y] on the wounded soldier (+90 HP, works on living units only, also allies). Finally march near the bridge and cast Fireball [E] at the enemy guards on the eastern bank!',
@@ -1263,60 +1483,57 @@ export class TutorialDirector {
             { id: 'fireball', done: this.castFireball, labelEn: 'Cast Fireball [E] at the enemy guards', labelFi: 'Heitä Tulipallo [E] vihollisvartijoihin' },
           ],
           spot,
-          { tipEn: 'Machines (Catapults, Flying wagons, M.O.L.E) and Decoys cannot be healed — repair machines with workers.', tipFi: 'Koneita (katapultti, lentävä vaunu, M.O.L.E) ja valejoukkoja ei voi parantaa — korjaa koneet työläisillä.' },
+          { tipEn: 'Machines (such as Catapults) and Decoys cannot be healed — repair machines with workers.', tipFi: 'Koneita (kuten katapulttia) ja valejoukkoja ei voi parantaa — korjaa koneet työläisillä.' },
         );
       }
 
-      case 13: {
-        const sc = w.byId.get(this.decoyScoutId);
-        const controlled = !!sc && !sc.dead && !!sc.thrall && sc.master === 0;
+      case 'sorcerer_control': {
+        const foe = this.dummyIds.map((fid) => w.byId.get(fid)).find((u) => u && !u.dead);
+        const ms = w.byId.get(this.enemyMessengerId), coming = this.carrying(ms);
+        const sorc = this.firstUnitOf('sorcerer');
+        const autoOn = this.autoCaught || this.autoSorcerer() !== undefined;
+        const spot = !this.thrallOrdered
+          ? { at: foe ? vec(foe) : BRIDGE_EAST, radius: 5.0, key: 'control-soldier' }
+          : coming
+            ? { at: vec(ms), radius: 5.0, key: 'control-messenger' }
+            : { at: sorc ? vec(sorc) : SANCTUM_SPOT, radius: 5.0, key: 'control-auto' };
         return make(
-          4, 'deceive_scout',
-          'Deception I: Forge an enemy Scout’s map!',
-          'Huijaaminen I: väärennä vihollisen tiedustelijan kartta!',
-          'An enemy Scout is snooping at the bridge! Bring your Sorcerer within range and cast Mind Control [I] on the enemy Scout (costs only 25 mana on scouts!). Select the controlled scout, click Forge map, alter their sketch (paint terrain or add/remove marks), Save, and click Release so they carry the lie home!',
-          'Vihollisen tiedustelija hiippailee sillalla! Vie velhosi lähelle ja loitsi Mielenhallinta [I] vihollisen tiedustelijaan (maksaa vain 25 manaa!). Valitse hallittu tiedustelija, paina Väärennä kartta, muokkaa sen piirrosta (maalaa maastoa tai muuta merkintöjä), tallenna ja paina Vapauta — niin se vie valheen viholliselle!',
+          5,
+          'The Sorcerer’s Mind Control',
+          'Velhon mielenhallinta',
+          'An apprentice controls only those who carry information. A Sorcerer can also take over combat units!\n1) Cast Mind Control [I] on an enemy guard at the eastern end of the bridge (75 mana, lasts 25 seconds). Select the guard and give it an order, for example move it to your side.\n2) Right-click the Mind Control button to turn on automatic control. The next enemy Messenger that comes close is then caught by itself and waits for you.',
+          'Oppilas hallitsee vain niitä, jotka kuljettavat tietoa. Velho voi ottaa hallintaan myös taistelujoukkoja!\n1) Loitsi Mielenhallinta [I] vihollisvartijaan sillan itäpäässä (75 manaa, kestää 25 sekuntia). Valitse vartija ja anna sille käsky, esimerkiksi siirrä se omalle puolellesi.\n2) Klikkaa Mielenhallinnan painiketta hiiren oikealla napilla, niin automaattihallinta menee päälle. Seuraava lähelle tuleva vihollisen viestinviejä jää silloin kiinni itsestään ja odottaa sinua.',
           [
-            { id: 'capture', done: controlled || this.scoutForged, labelEn: 'Mind Control [I] the enemy Scout', labelFi: 'Ota vihollisen tiedustelija mielenhallintaan [I]' },
-            { id: 'forge', done: this.scoutForged, labelEn: 'Open Forge map and save a forgery', labelFi: 'Avaa Väärennä kartta ja tallenna väärennös' },
-            { id: 'release', done: this.scoutReleasedAfterForge, labelEn: 'Release the Scout to deliver the fake map', labelFi: 'Vapauta tiedustelija viemään valekartta kotiin' },
+            { id: 'soldier', done: this.controlledSoldier || this.thrallOrdered, labelEn: 'Mind Control [I] an enemy combat unit', labelFi: 'Ota vihollisen taistelujoukko mielenhallintaan [I]' },
+            { id: 'order', done: this.thrallOrdered, labelEn: 'Give the controlled unit an order', labelFi: 'Käske hallittua joukkoa' },
+            { id: 'auto', done: autoOn, labelEn: 'Turn on automatic control (right-click Mind Control)', labelFi: 'Kytke automaattihallinta (oikea nappi Mielenhallinnan painikkeeseen)' },
+            { id: 'caught', done: this.autoCaught, labelEn: 'Let the Sorcerer catch the next enemy Messenger', labelFi: 'Anna velhon napata seuraava vihollisen viestinviejä' },
           ],
-          { at: sc && !sc.dead ? vec(sc) : BRIDGE_WEST, radius: 5.0, key: 'step13-enemy-scout' },
-          { tipEn: 'Controlled units appear in the top-right "Under your control" list. The enemy has no idea!', tipFi: 'Hallitut yksiköt näkyvät oikeassa yläkulmassa. Vihollinen ei aavista mitään!' },
+          spot,
+          this.messengerBlocked && !this.autoCaught ? {
+            tipEn: 'The Messenger turned back before the Sorcerer could reach it. Move the Sorcerer next to the bridge: a wall or gate on the road stops the Messenger there.',
+            tipFi: 'Viestinviejä kääntyi takaisin, ennen kuin velho ylsi siihen. Siirrä velho aivan sillan viereen: tiellä oleva muuri tai portti pysäyttää viestinviejän sinne.',
+          } : {
+            tipEn: 'Automatic control needs 55 mana and always leaves 30, enough to forge what the prey carries. It catches only those who carry information, never combat units.',
+            tipFi: 'Automaattihallinta vaatii 55 manaa ja jättää aina 30, joten mana riittää saaliin viestin väärentämiseen. Se nappaa vain tiedon kuljettajia, ei taistelujoukkoja.',
+          },
         );
       }
 
-      case 14: {
-        const ms = w.byId.get(this.enemyMessengerId);
-        const controlled = !!ms && !ms.dead && !!ms.thrall && ms.master === 0;
-        return make(
-          4, 'deceive_messenger',
-          'Deception II: Forge an enemy Messenger’s order!',
-          'Huijaaminen II: väärennä vihollisen viestinviejän käsky!',
-          'An enemy Messenger is crossing the bridge with an attack order! Cast Mind Control [I] on the enemy Messenger (25 mana), select them, click Forge order, redirect their arrow elsewhere or change it to Stop, and save! Release them to send enemy troops astray.',
-          'Vihollisen viestinviejä ylittää sillan hyökkäyskäskyn kanssa! Loitsi Mielenhallinta [I] viestinviejään (25 manaa), valitse se, paina Väärennä käsky, käännä nuoli harhaan tai vaihda käsky Seis-tilaan ja tallenna! Vapauta se viemään väärä käsky vihollisille.',
-          [
-            { id: 'capture', done: controlled || this.messengerForged, labelEn: 'Mind Control [I] the enemy Messenger', labelFi: 'Ota vihollisen viestinviejä mielenhallintaan [I]' },
-            { id: 'forge', done: this.messengerForged, labelEn: 'Open Forge order and save a forged order', labelFi: 'Avaa Väärennä käsky ja tallenna väärennös' },
-          ],
-          { at: ms && !ms.dead ? vec(ms) : BRIDGE_MID, radius: 5.0, key: 'step14-enemy-messenger' },
-        );
-      }
-
-      case 15: {
+      case 'castle_workshop_catapult_decoy': {
         const mainB = this.ownBuilding('main');
         const ws = this.ownBuilding('workshop');
         const castleDone = this.hasMainTier(3);
         const wsDone = this.hasDone('workshop');
         const spot = !castleDone
-          ? { at: mainB ? centreOf(mainB) : MAIN_SPOT, radius: 5.0, key: 'step15-castle' }
+          ? { at: mainB ? centreOf(mainB) : MAIN_SPOT, radius: 5.0, key: 'castle' }
           : !wsDone
-            ? { at: SANCTUM_SPOT, radius: 5.5, key: 'step15-workshop' }
+            ? { at: SANCTUM_SPOT, radius: 5.5, key: 'workshop' }
             : !this.decoyChangedLooks
-              ? { at: ws ? centreOf(ws) : SANCTUM_SPOT, radius: 5.0, key: 'step15-decoy' }
-              : { at: CATAPULT_TREES, radius: 5.0, key: 'step15-trees' };
+              ? { at: ws ? centreOf(ws) : SANCTUM_SPOT, radius: 5.0, key: 'decoy' }
+              : { at: CATAPULT_TREES, radius: 5.0, key: 'trees' };
         return make(
-          4, 'castle_workshop_catapult_decoy',
+          6,
           'Castle, Workshop, Decoys & Catapults',
           'Linna, työpaja, valejoukot ja katapultit',
           'Upgrade your Fortress to a Castle (it shoots arrows and unlocks Cannon Towers & Workshop!). Build a Workshop (Tech tab), train a Decoy and a Catapult:\n• Select the Decoy and change its disguise so enemies see a fake threat.\n• Select the Catapult, press Attack ground [G], and bombard the spotlighted trees (3 hits clear a tree!).',
@@ -1332,12 +1549,9 @@ export class TutorialDirector {
         );
       }
 
-      case STEP_FACTION_UNIT: return this.factionUnitState(make);
-      case STEP_FACTION_MACHINE: return this.factionMachineState(make);
-
-      case STEP_CLIMATE:
+      case 'climate_lesson':
         return make(
-          6, 'climate_lesson',
+          6,
           'Night, Seasons & Frozen Rivers',
           'Yö, vuodenajat ja jäätyvät joet',
           'Winter night has fallen! Watch the top bar: Night shrinks sight (−25%) and command radius (−10%). Autumn fog also lowers sight. In Winter, rivers freeze into crossable ice (except whirlpools!) and units leave footprints in the snow — even invisible ones! In Spring, a thaw warning flashes before ice melts (units left on ice drown!) and mud slows marching. March a unit across the frozen northern crossing to dry land to test it!',
@@ -1347,114 +1561,21 @@ export class TutorialDirector {
             { id: 'shore', done: this.crossedIce, labelEn: 'Cross to the other bank so no units remain on ice', labelFi: 'Ylitä joki vastarannalle, jotta kukaan ei jää jäälle' },
           ],
           this.touchedIce
-            ? { at: ICE_CROSSING_EAST, radius: 5.5, key: 'step18-winter-shore' }
-            : { at: ICE_CROSSING, radius: 6.5, key: 'step18-winter-ice' },
+            ? { at: ICE_CROSSING_EAST, radius: 5.5, key: 'winter-shore' }
+            : { at: ICE_CROSSING, radius: 6.5, key: 'winter-ice' },
           { canContinue: true, tipEn: 'The ice holds any number of units, but it melts in Spring — get off it in time!', tipFi: 'Jää kestää kuinka monta joukkoa tahansa, mutta se sulaa keväällä — poistu siitä ajoissa!' },
         );
 
-      default: {
-        const sp = this.faction === 'brute'
-          ? { en: 'Giant, Flying wagon', fi: 'jätti, lentävä vaunu' }
-          : { en: 'Spy, M.O.L.E', fi: 'vakooja, M.O.L.E' };
+      case 'final_battle':
         return make(
-          6, 'final_battle',
+          6,
           'Final Battle: Slay the Enemy King!',
           'Lopputaistelu: surmaa vihollisen kuningas!',
-          `You have mastered every mechanic! Gather your army, Catapult, Commander, Sorcerer and your faction specials (${sp.en}), cross the river, storm the enemy fortress in the northeast, and defeat the Enemy King to win! Afterward, click "Show true map" to inspect your match forgeries.`,
-          `Osaat nyt kaikki pelimekaniikat! Kokoa armeijasi, katapultti, komentaja, velho ja puolesi erikoisjoukot (${sp.fi}), ylitä joki, valtaa koillinen vihollislinnoitus ja surmaa vihollisen kuningas voittaaksesi! Lopuksi voit katsoa "Näytä oikea kartta" -napista kaikki väärennöksesi.`,
+          'You have mastered the basics! Gather your army, Catapult, Commander and Sorcerer, cross the river, storm the enemy fortress in the northeast, and defeat the Enemy King to win! Afterward, click "Show true map" to inspect your match forgeries.',
+          'Osaat nyt pelin perusteet! Kokoa armeijasi, katapultti, komentaja ja velho, ylitä joki, valtaa koillinen vihollislinnoitus ja surmaa vihollisen kuningas voittaaksesi! Lopuksi voit katsoa "Näytä oikea kartta" -napista kaikki väärennöksesi.',
           [{ id: 'king', done: w.players[1]!.king.dead, labelEn: 'Defeat the Enemy King in the northeast fortress', labelFi: 'Surmaa vihollisen kuningas koillisessa linnoituksessa' }],
-          { at: ENEMY_BASE, radius: 8.0, key: 'step19-finale' },
+          { at: ENEMY_BASE, radius: 8.0, key: 'finale' },
         );
-      }
     }
-  }
-
-  /** Vaihe 16: puolen erikoisjalkaväki (Brute: jätti, Noble: vakooja). */
-  private factionUnitState(make: StateMaker): TutorialState {
-    const bar = this.ownBuilding('barracks');
-    const barSpot = { at: bar ? centreOf(bar) : MEADOW_SPOT, radius: 5.0, key: 'step16-train' };
-    if (this.faction === 'brute') {
-      const has = this.countOwn('giant') >= 1;
-      return make(
-        5, 'faction_giant',
-        'Brute special: the Giant',
-        'Brutejen erikoisjoukko: jätti',
-        'Your faction has its own special units! Click your Barracks and train a Giant [G]. Giants are slow but very tough, smash several enemies at once and are especially strong against buildings — but their swings hit your own units too, so keep them away from your soldiers.',
-        'Puolellasi on omat erikoisjoukkonsa! Klikkaa parakkeja ja kouluta Jätti [G]. Jätti on hidas mutta erittäin kestävä, osuu moneen vihollisen kerralla ja on erittäin vahva rakennuksia vastaan — mutta sen iskut osuvat myös omiin, joten pidä se erillään omista sotilaista.',
-        [{ id: 'giant', done: has, labelEn: 'Train a Giant at the Barracks', labelFi: 'Kouluta jätti parakeissa' }],
-        barSpot,
-        { tipEn: 'A Giant needs a Blacksmith and 6 food.', tipFi: 'Jätti vaatii sepän pajan ja 6 ruokaa.' },
-      );
-    }
-    const has = this.countOwn('spy') >= 1;
-    return make(
-      5, 'faction_spy',
-      'Noble special: the Spy',
-      'Noblejen erikoisjoukko: vakooja',
-      'Your faction has its own special units! Click your Barracks and train a Spy [Y]. A Spy sketches the map like a Scout, but enemies do not recognise it — only an enemy King or tower nearby exposes it, and at night it is never exposed. Send the Spy across the eastern bridge.',
-      'Puolellasi on omat erikoisjoukkonsa! Klikkaa parakkeja ja kouluta Vakooja [Y]. Vakooja piirtää karttaa kuten tiedustelija, mutta vihollinen ei tunnista sitä — vain lähellä oleva vihollisen kuningas tai torni paljastaa sen, eikä yöllä koskaan. Lähetä vakooja itäisen sillan yli.',
-      [
-        { id: 'spy', done: has, labelEn: 'Train a Spy at the Barracks', labelFi: 'Kouluta vakooja parakeissa' },
-        { id: 'cross', done: this.spyCrossed, labelEn: 'Send the Spy across the eastern bridge', labelFi: 'Lähetä vakooja itäisen sillan yli' },
-      ],
-      !has ? barSpot : { at: BRIDGE_EAST, radius: 5.5, key: 'step16-spy-cross' },
-      { tipEn: 'Spies do not fight. Bring them home to add their sketch to your map.', tipFi: 'Vakooja ei taistele. Tuo se kotiin, niin sen piirros siirtyy kartallesi.' },
-    );
-  }
-
-  /** Vaihe 17: saha ja puolen erikoiskone (Brute: lentävä vaunu, Noble: M.O.L.E + kaivautuminen). */
-  private factionMachineState(make: StateMaker): TutorialState {
-    const millDone = this.hasDone('lumberMill');
-    const ws = this.ownBuilding('workshop');
-    const wsSpot = { at: ws ? centreOf(ws) : SANCTUM_SPOT, radius: 5.0, key: 'step17-workshop' };
-    const millSpot = { at: FOREST_SPOT, radius: 5.5, key: 'step17-mill' };
-    const millItem: TutorialChecklistItem = { id: 'mill', done: millDone, labelEn: 'Build a Lumber mill (Basic tab)', labelFi: 'Rakenna saha (Perus-välilehti)' };
-    if (this.faction === 'brute') {
-      const has = this.countOwn('flyingWagon') >= 1;
-      const air = this.ownBuilding('airComplex'), airDone = this.hasDone('airComplex');
-      const airSpot = { at: air ? centreOf(air) : AIR_SPOT, radius: 5.0, key: 'step17-air' };
-      return make(
-        5, 'faction_flying_wagon',
-        'Air complex & Flying wagon',
-        'Ilmakeskus ja lentävä vaunu',
-        'The Flying wagon is built at the Air complex, which needs a Lumber mill and a Blacksmith. Select a worker and build a Lumber mill next to a forest (if you do not have one yet), then build an Air complex (Tech tab). Click it and train a Flying wagon [F]. It flies over walls and rivers and bombs from the air — only archers, sorcerers, fighters, archer and rocket towers and the castle can hit it. Its bombs hit your own units too, and Attack ground [G] bombs a chosen spot.',
-        'Lentävä vaunu tehdään ilmakeskuksessa, joka vaatii sahan ja sepän pajan. Valitse työläinen ja rakenna saha metsän viereen (jos sinulla ei vielä ole), rakenna sitten ilmakeskus (Kehitys-välilehti). Klikkaa sitä ja kouluta Lentävä vaunu [F]. Se lentää muurien ja jokien yli ja pommittaa ilmasta — siihen osuvat vain jousimiehet, velhot, hävittäjät, jousi- ja ilotulitustornit sekä linna. Pommit osuvat myös omiin, ja Ammu kohtaan [G] pommittaa valittua kohtaa.',
-        [
-          millItem,
-          { id: 'air', done: airDone, labelEn: 'Build an Air complex (Tech tab)', labelFi: 'Rakenna ilmakeskus (Kehitys-välilehti)' },
-          { id: 'wagon', done: has, labelEn: 'Train a Flying wagon at the Air complex', labelFi: 'Kouluta lentävä vaunu ilmakeskuksessa' },
-        ],
-        !millDone ? millSpot : airSpot,
-        { tipEn: 'If food runs short, build another Farm.', tipFi: 'Jos ruoka loppuu, rakenna lisää maatiloja.' },
-      );
-    }
-    const has = this.countOwn('mole') >= 1;
-    const mole = this.firstUnitOf('mole');
-    return make(
-      5, 'faction_mole',
-      'Lumber mill & M.O.L.E',
-      'Saha ja M.O.L.E',
-      'The M.O.L.E needs a Lumber mill. Select a worker and build a Lumber mill next to a forest (if you do not have one yet), then click your Workshop and train a M.O.L.E [M]. Select it and press Burrow [B]: underground it travels beneath units, buildings and walls, leaving only mounds. Press [B] again to surface — surfacing hits nearby units, allies too!',
-      'M.O.L.E vaatii sahan. Valitse työläinen ja rakenna saha metsän viereen (jos sinulla ei vielä ole), klikkaa sitten työpajaa ja kouluta M.O.L.E [M]. Valitse se ja paina Kaivaudu [B]: maan alla se kulkee joukkojen, rakennusten ja muurien ali jättäen vain kohoumia. Paina [B] uudelleen noustaksesi pintaan — pintaan nousu osuu lähellä oleviin, myös omiin!',
-      [
-        millItem,
-        { id: 'mole', done: has, labelEn: 'Train a M.O.L.E at the Workshop', labelFi: 'Kouluta M.O.L.E työpajassa' },
-        { id: 'burrow', done: this.didBurrow, labelEn: 'Burrow underground with [B]', labelFi: 'Kaivaudu maan alle [B]' },
-      ],
-      !millDone ? millSpot : !has ? wsSpot : { at: mole ? vec(mole) : STAGING_SPOT, radius: 4.5, key: 'step17-burrow' },
-      { tipEn: 'If food runs short, build another Farm.', tipFi: 'Jos ruoka loppuu, rakenna lisää maatiloja.' },
-    );
   }
 }
-
-type StateMaker = (
-  chapter: number,
-  stepId: string,
-  titleEn: string,
-  titleFi: string,
-  bodyEn: string,
-  bodyFi: string,
-  checklist: TutorialChecklistItem[],
-  spotlight: TutorialSpotlight | null,
-  opts?: { tipEn?: string; tipFi?: string; canContinue?: boolean; slowMoHint?: boolean },
-) => TutorialState;

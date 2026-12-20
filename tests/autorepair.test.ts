@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseClientMessage } from '../src/net/protocol';
 import { AUTO_REPAIR, autoUnlocked } from '../src/sim/data';
 import { seaPermissions } from '../src/sim/tutorial-sea';
-import { permissionsForStep } from '../src/sim/tutorial';
+import { basicStep, permissionsForStep } from '../src/sim/tutorial';
 import { T, TPS, idx, type PlayerId } from '../src/sim/types';
 import { jobOf, type Building, type Unit } from '../src/sim/world';
 import { mineWorkers } from '../src/sim/workers';
@@ -171,7 +171,7 @@ it('tila kytkeytyy työläisille ja kuninkaalle, muille ei, ja se on aluksi pois
   expect(autocastOf(now, new Map(), 'repair')).toMatchObject({ tally: 'all', of: 2 });
   expect(nextAutocast(now, new Map(), 'repair')).toBe(false);
   expect(parseClientMessage(JSON.stringify({ t: 'cmd', spec: { unitIds: [1], kind: 'none', points: [], autocast: { spell: 'repair', on: true } } }))).not.toBeNull();
-  expect([autoUnlocked(permissionsForStep(0, 'noble'), 'repair'), autoUnlocked(permissionsForStep(7, 'noble'), 'repair')]).toEqual([false, true]);
+  expect([autoUnlocked(permissionsForStep(0, 'noble'), 'repair'), autoUnlocked(permissionsForStep(basicStep('defend_and_repair'), 'noble'), 'repair')]).toEqual([false, true]);
   expect(autoUnlocked(seaPermissions(0, 'noble'), 'repair')).toBe(seaPermissions(0, 'noble').commands.repair);
 });
 

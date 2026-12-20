@@ -113,7 +113,7 @@ Säävelholla ja manaajalla on mana kuten velholla: enintään 100, ja magical s
 
 ### Velhon oppilas
 
-Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhden koko ottelussa** *(päätetty 20.12.2026)*. Se saapuu alun scoutin rinnalla, kun town hall valmistuu, kulkee scoutin vauhtia ja on perille asti yhtä turvassa kuin scout. Jos pelaaja käskee sitä matkalla itse, turva ja vauhti päättyvät. Tutoriaaleissa oppilasta ei ole. Velho vaatii fortressin, blacksmithin ja magical sanctumin, joten oppilas tuo huijaamisen jo alkupeliin.
+Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhden koko ottelussa** *(päätetty 20.12.2026)*. Se saapuu alun scoutin rinnalla, kun town hall valmistuu, kulkee scoutin vauhtia ja on perille asti yhtä turvassa kuin scout. Jos pelaaja käskee sitä matkalla itse, turva ja vauhti päättyvät. Perusteiden tutoriaali opettaa oppilaan: se tulee alun scoutin mukana, väärentää käskyn ja kartan, ja se ylennetään velhoksi magical sanctumissa. Muissa tutoriaaleissa oppilasta ei ole. Velho vaatii fortressin, blacksmithin ja magical sanctumin, joten oppilas tuo huijaamisen jo alkupeliin.
 
 | | Velhon oppilas | Velho |
 |---|---|---|

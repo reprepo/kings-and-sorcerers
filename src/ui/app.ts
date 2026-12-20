@@ -8,7 +8,6 @@ import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
 import { Renderer } from '../render/renderer';
 import { createLocalMatch, createTutorial, practice as practiceSetup } from '../sim/game';
-import { SEA_FINALE } from '../sim/tutorial-sea';
 import { MAP_SIZES, type Faction, type PlayerId, type TutorialPart } from '../sim/types';
 import { autoFullscreen, cancelAutoFullscreen } from './fullscreen';
 import { ensureInkFilters } from './ink';
@@ -171,7 +170,7 @@ export class App {
         setLanguage: (l) => this.setLanguage(l),
         restart: () => void this.startTutorial(faction, part),
         fresh: () => void this.startTutorial(faction, part),
-        ...(part === 'sea' ? { retryFinale: () => void this.startTutorial(faction, part, SEA_FINALE) } : {}),
+        retryStep: (step) => void this.startTutorial(faction, part, step),
         quit: () => this.quit(),
       }, this.audio, () => createTutorial(faction, part, startStep)), renderer);
       this.menu.busy(false);

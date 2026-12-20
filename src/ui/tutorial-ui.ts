@@ -15,9 +15,16 @@ function checkMark(done: boolean, i: number): HTMLElement {
   return el;
 }
 
-/** Hävisikö pelaaja viimeisessä vaiheessa: silloin loppuruutu voi tarjota lopputaistelua uudestaan. */
+/** Hävisikö pelaaja viimeisessä vaiheessa eli lopputaistelussa. */
 export const lostFinale = (state: Pick<TutorialState, 'stepIndex' | 'stepCount'> | null, tone: 'voitto' | 'tappio' | 'kesken'): boolean =>
   state !== null && tone === 'tappio' && state.stepIndex === state.stepCount - 1;
+
+/** Loppuruudun nappi, joka aloittaa hävityn vaiheen uudestaan. Null, jos peliä ei hävitty tai vaihetta ei voi yrittää uudestaan. */
+export function retryButton(state: Pick<TutorialState, 'stepIndex' | 'stepCount' | 'canRetry'> | null, tone: 'voitto' | 'tappio' | 'kesken', onretry: (stepIndex: number) => void): HTMLButtonElement | null {
+  if (!state?.canRetry || tone !== 'tappio') return null;
+  const label = lostFinale(state, tone) ? tr('Retry the final battle', 'Yritä lopputaistelua uudestaan') : tr('Retry the attack', 'Yritä hyökkäystä uudestaan');
+  return button(label, () => onretry(state.stepIndex), { cls: 'paanappi' });
+}
 
 export interface TutorialUiActions {
   focusSpot(): void;
@@ -100,6 +107,9 @@ export class TutorialPanel {
       state.spotlight?.key ?? '',
       state.canContinue ? 1 : 0,
       slowMoActive ? 1 : 0,
+      fi ? state.titleFi : state.titleEn,
+      fi ? state.bodyFi : state.bodyEn, // ohje voi vaihtua kesken vaiheen, vaikka tehtävälista ei muutu
+      (fi ? state.tipFi : state.tipEn) ?? '',
       state.checklist.map((c) => `${c.id}:${c.done ? 1 : 0}:${fi ? c.labelFi : c.labelEn}`).join('|'),
     ].join('#');
     if (key === this.lastKey) return;

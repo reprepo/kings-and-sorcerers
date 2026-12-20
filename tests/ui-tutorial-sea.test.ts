@@ -1,4 +1,4 @@
-// Saaristotutoriaalin käyttöliittymä: valikon valitsin Perusteet / Saaristo, opastuskortin vapaaehtoinen kohta,
+// Saaristotutoriaalin käyttöliittymä: valikon valitsin Perusteet / Erikoisjoukot / Saaristo, opastuskortin vapaaehtoinen kohta,
 // loppuruudun "Yritä lopputaistelua uudestaan" ja lukitut laiva- ja ilmatuotteet paneeleissa.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
@@ -70,11 +70,11 @@ describe('tutoriaalin valitsin', () => {
     setLang('fi');
     const { chooser, el, parts, cards } = make();
     expect(chooser.current).toBe('basics');
-    expect(parts.map((b) => b.textContent)).toEqual(['Perusteet', 'Saaristo']);
-    expect(pressed(parts)).toEqual(['true', 'false']);
+    expect(parts.map((b) => b.textContent)).toEqual(['Perusteet', 'Erikoisjoukot', 'Saaristo']);
+    expect(pressed(parts)).toEqual(['true', 'false', 'false']);
     const groups = el.all((e) => e.getAttribute('role') === 'group');
     expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Valitse tutoriaali', 'Valitse puolesi']);
-    expect(cards.map((c) => c.textContent)).toEqual(['NobleVakooja + M.O.L.E', 'BruteJätti + Lentävä vaunu']);
+    expect(cards.map((c) => c.textContent)).toEqual(['NobleTiedustelija + Velhon oppilas', 'BruteTiedustelija + Velhon oppilas']);
   });
   it('Saaristo vaihtaa kuvauksen ja korttien erikoisjoukot, ja paluu palauttaa ne', () => {
     for (const [lang, sea] of [['fi', ['NobleSukellusvene', 'BruteTulilaiva + Lentävä vaunu']], ['en', ['NobleSubmarine', 'BruteFire ship + Flying wagon']]] as const) {
@@ -82,9 +82,9 @@ describe('tutoriaalin valitsin', () => {
       const { chooser, el, parts, cards } = make();
       const help = (): string => el.all((e) => e.getAttribute('role') === 'status')[0]!.textContent;
       const basics = { help: help(), cards: cards.map((c) => c.textContent) };
-      parts[1]!.click();
+      parts[2]!.click();
       expect(chooser.current).toBe('sea');
-      expect(pressed(parts)).toEqual(['false', 'true']);
+      expect(pressed(parts)).toEqual(['false', 'false', 'true']);
       expect(cards.map((c) => c.textContent)).toEqual(sea);
       expect(help()).not.toBe(basics.help);
       parts[0]!.click();
@@ -94,7 +94,7 @@ describe('tutoriaalin valitsin', () => {
   it('puolen klikkaus aloittaa valitun tutoriaalin', () => {
     const { started, parts, cards } = make();
     cards[0]!.click();
-    parts[1]!.click();
+    parts[2]!.click();
     cards[0]!.click();
     cards[1]!.click();
     expect(started).toEqual([['noble', 'basics'], ['noble', 'sea'], ['brute', 'sea']]);
@@ -103,9 +103,9 @@ describe('tutoriaalin valitsin', () => {
     const { chooser, parts, cards } = make();
     chooser.set('sea');
     chooser.focus();
-    expect(focused).toBe(parts[1]);
+    expect(focused).toBe(parts[2]);
     chooser.disable(true);
-    expect([...parts, ...cards].map((b) => b.disabled)).toEqual([false, false, true, true]);
+    expect([...parts, ...cards].map((b) => b.disabled)).toEqual([false, false, false, true, true]);
   });
 });
 
@@ -163,6 +163,15 @@ describe('opastuskortin vapaaehtoinen kohta', () => {
     setLang('en');
     panel.retranslate();
     expect(rows()[1]!.textContent).toBe('Flying wagon (1/1) optional');
+  });
+  it('kortti päivittyy, kun vain ohje tai vinkki vaihtuu kesken vaiheen', () => {
+    const { panel, state } = card(), text = (): string => fake(panel.el).textContent ?? '';
+    setLang('fi');
+    panel.update(state, false);
+    panel.update({ ...state, bodyFi: 'Paina Muta [N].' }, false);
+    expect(text()).toContain('Paina Muta [N].');
+    panel.update({ ...state, bodyFi: 'Paina Muta [N].', tipFi: 'Uusi vinkki.' }, false);
+    expect(text()).toContain('Uusi vinkki.');
   });
 });
 

@@ -58,7 +58,7 @@ import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
 import { ordersUnfinished } from './tutorial-wait';
 import { ownMarkColor, TeamMarks } from './team-marks';
-import { TutorialPanel, lostFinale } from './tutorial-ui';
+import { TutorialPanel, retryButton } from './tutorial-ui';
 import { affordable, buildShapeTiles, fromNearest, gateInWall, isWallPart, planBuild, SPACING_MAX, type BuildShape, type LinePlan } from './walls';
 
 const isTutorialGame = (g: Game): g is TutorialGame =>
@@ -137,7 +137,7 @@ export interface MatchActions {
   setLanguage(lang: Lang): void;
   restart(seed: string): void;
   fresh(): void;
-  retryFinale?(): void; // aloittaa tutoriaalin suoraan lopputaistelusta
+  retryStep?(stepIndex: number): void; // aloittaa tutoriaalin suoraan hävitystä vaiheesta
   quit(): void;
   /** Yksinpelin paikka tai tila vaihtui (devmode): sama istunto avataan uuteen näkymään. */
   reopen?(carry: Carry): void;
@@ -601,7 +601,6 @@ export class Match {
     this.overlay.dragBox = null;
     this.refresh();
     if (this.net) this.net.rematch = new RematchBox(this.net.link, () => this.act.quit());
-    const { retryFinale } = this.act;
     const end = new EndScreen({
       ...text,
       tick: this.view.tick, seed: this.game.seed, faction: this.view.faction,
@@ -613,8 +612,7 @@ export class Match {
         this.renderer.zoomAt(innerWidth / 2, innerHeight / 2, 0.01); // koko kartta näkyviin
         return r.lieEntries ? r.lieEntries.map((m) => formatLieMsg(m)) : r.lies;
       },
-      first: retryFinale && lostFinale(this.tutorialState, text.tone)
-        ? button(tr('Retry the final battle', 'Yritä lopputaistelua uudestaan'), () => retryFinale(), { cls: 'paanappi' }) : null,
+      first: retryButton(this.tutorialState, text.tone, (step) => this.act.retryStep?.(step)),
       actions: this.net?.rematch?.parts ?? (this.tutorial
         ? [
           button(tr('Play tutorial again', 'Pelaa tutoriaali uudestaan'), () => this.act.restart(this.game.seed)),

@@ -296,18 +296,29 @@ class ClimatePacePicker {
 
 type MenuModal = 'play' | 'help' | 'settings' | 'tutorial';
 
-/** Tutoriaalien valitsin: nimi, kuvaus ja kummankin puolen erikoisjoukot, jotka siinä opetetaan. */
+/** Tutoriaalien valitsin: nimi, kuvaus ja kummankin puolen joukot, jotka siinä opetetaan. */
 interface TutorialInfo { name: string; help: string; cards: Record<Faction, { units: string; kinds: readonly UnitKind[] }> }
 const tutorialInfo = (): Record<TutorialPart, TutorialInfo> => ({
   basics: {
     name: tr('Basics', 'Perusteet'),
     help: tr(
-      'Teaches the basic mechanics plus the special units of the faction you choose.',
-      'Opettaa perusmekaniikat sekä valitsemasi puolen erikoisjoukot.',
+      'Teaches building, orders, scouting, forged messages and the sorcerer. Start here if the game is new to you.',
+      'Opettaa rakentamisen, käskyt, tiedustelun, väärennetyt viestit ja velhon. Aloita tästä, jos peli on sinulle uusi.',
     ),
     cards: {
-      noble: { units: tr('Spy + M.O.L.E', 'Vakooja + M.O.L.E'), kinds: ['spy', 'mole'] },
-      brute: { units: tr('Giant + Flying wagon', 'Jätti + Lentävä vaunu'), kinds: ['giant', 'flyingWagon'] },
+      noble: { units: tr('Scout + Apprentice', 'Tiedustelija + Velhon oppilas'), kinds: ['scout', 'apprentice'] },
+      brute: { units: tr('Scout + Apprentice', 'Tiedustelija + Velhon oppilas'), kinds: ['scout', 'apprentice'] },
+    },
+  },
+  special: {
+    name: tr('Special units', 'Erikoisjoukot'),
+    help: tr(
+      'Teaches the special units of the faction you choose, plus the carrier pigeon, centaur and shield bearer that both factions share. Play the basics first if the game is new to you.',
+      'Opettaa valitsemasi puolen erikoisjoukot sekä molempien puolten yhteiset viestikyyhkyn, kentaurin ja kilpimiehen. Pelaa ensin perusteet, jos peli on sinulle uusi.',
+    ),
+    cards: {
+      noble: { units: tr('Spy + M.O.L.E + Weather mage + Griffin rider', 'Vakooja + M.O.L.E + Säävelho + Griippiratsastaja'), kinds: ['spy', 'mole', 'weatherMage', 'griffinRider'] },
+      brute: { units: tr('Giant + Powder cart + Necromancer + Flying wagon', 'Jätti + Ruutikärry + Manaaja + Lentävä vaunu'), kinds: ['giant', 'powderCart', 'necromancer', 'flyingWagon'] },
     },
   },
   sea: {
@@ -323,7 +334,7 @@ const tutorialInfo = (): Record<TutorialPart, TutorialInfo> => ({
   },
 });
 
-/** Tutoriaalin valinta: ylhäällä Perusteet / Saaristo, alla puolet. Puolen klikkaus aloittaa valitun tutoriaalin. */
+/** Tutoriaalin valinta: ylhäällä Perusteet / Erikoisjoukot / Saaristo, alla puolet. Puolen klikkaus aloittaa valitun tutoriaalin. */
 export class TutorialChooser {
   readonly el: HTMLElement;
   private part: TutorialPart | null = null;
@@ -333,7 +344,7 @@ export class TutorialChooser {
   private cards = new Map<Faction, { btn: HTMLButtonElement; units: HTMLElement; pictures: HTMLElement }>();
   constructor(onstart: (faction: Faction, part: TutorialPart) => void) {
     const picker = h('div', { class: 'ryhma tutoriaalivalinta', role: 'group', 'aria-label': tr('Choose a tutorial', 'Valitse tutoriaali') });
-    for (const p of ['basics', 'sea'] as const) {
+    for (const p of ['basics', 'special', 'sea'] as const) {
       const b = button(this.info[p].name, () => this.set(p), { cls: 'valinta' });
       this.parts.set(p, b);
       picker.append(b);
@@ -795,7 +806,7 @@ export class StartMenu {
     }
   }
 
-  /** 4) Tutoriaalin valinta: Perusteet tai Saaristo ja puoli. */
+  /** 4) Tutoriaalin valinta: Perusteet, Erikoisjoukot tai Saaristo ja puoli. */
   private buildTutorialModal(): HTMLElement {
     this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const part = this.tutorial?.current ?? 'basics'; // kielen vaihto ei muuta valintaa

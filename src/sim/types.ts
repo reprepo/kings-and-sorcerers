@@ -668,8 +668,8 @@ export interface DevHandle {
 }
 
 // ---- Tutoriaali ----
-/** basics = perusteet (tutorial.ts), sea = Saaristo (tutorial-sea.ts). */
-export type TutorialPart = 'basics' | 'sea';
+/** basics = perusteet (tutorial.ts), special = Erikoisjoukot (tutorial-special.ts), sea = Saaristo (tutorial-sea.ts). */
+export type TutorialPart = 'basics' | 'special' | 'sea';
 export type TutorialCommandKey =
   | 'move' | 'attack' | 'fight' | 'stop'
   | 'gather' | 'assist' | 'repair'
@@ -720,6 +720,8 @@ export interface TutorialState {
   readonly spotlight: TutorialSpotlight | null;
   readonly canContinue: boolean;
   readonly slowMoHint: boolean;
+  /** Kuningas voi kuolla tässä vaiheessa, ja hävityn vaiheen voi aloittaa uudestaan: createTutorial(puoli, osa, stepIndex). */
+  readonly canRetry?: boolean;
 }
 
 export interface TutorialGame extends Game {

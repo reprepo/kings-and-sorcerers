@@ -578,6 +578,7 @@ export type LogMsg =
   | { k: 'unitDrowned'; kind: UnitKind }
   | { k: 'dawnBroke' }
   | { k: 'nightFell' }
+  | { k: 'campRaid'; raid: 'land' | 'air' } // erikoisjoukkotutoriaalin hyökkäykset leiristä ja ilmasta
   | { k: 'seaRaid'; raid: 'ships' | 'air' | 'landing'; gold: boolean }; // saaristotutoriaalin lopputaistelu; gold = maihinnousu kultasaarelle
 
 const COURIER_STATE_FI: Record<UnitState, [string, string]> = {
@@ -853,6 +854,9 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi ? 'Aamu koitti. Näkyvyys palautuu.' : 'Dawn has broken. Visibility is restored.';
     case 'nightFell':
       return fi ? 'Yö laskeutui. Näkyvyys ja käskyalue pienenevät.' : 'Night has fallen. Visibility and command range are reduced.';
+    case 'campRaid':
+      if (m.raid === 'air') return fi ? 'Varoitus: vihollisen lentäjät lähtevät matkaan 20 sekunnin päästä!' : 'Warning: enemy flyers set out in 20 seconds!';
+      return fi ? 'Varoitus: vihollisen armeija lähtee leiristä 20 sekunnin päästä!' : 'Warning: the enemy army leaves its camp in 20 seconds!';
     case 'seaRaid':
       if (m.raid === 'ships') return fi ? 'Varoitus: vihollisen sotalaivat lähtevät kohti satamaasi!' : 'Warning: enemy warships are setting out for your harbour!';
       if (m.raid === 'air') return fi ? 'Varoitus: vihollisen pommittajat nousevat ilmaan!' : 'Warning: enemy bombers are taking off!';

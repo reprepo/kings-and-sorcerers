@@ -14,6 +14,7 @@ import { createScenario, practice, type Scenario } from './scenario';
 import type { Stage } from './staging';
 import { createTutorialDirector, TUTORIAL_SEED } from './tutorial';
 import { createSeaDirector, SEA_SEED } from './tutorial-sea';
+import { createSpecialDirector, SPECIAL_SEED } from './tutorial-special';
 import { iceRisky, type ClimateOptions } from './climate';
 import { stepScenario } from './sim';
 import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type DevHandle, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialPart, type TutorialUiEvent, type UnitKind, type Vec } from './types';
@@ -44,12 +45,12 @@ export function createMatch(setup: MatchSetup): MatchHandle {
 }
 
 /**
- * Interaktiivinen tutoriaaliottelu: part 'basics' = perusteet, 'sea' = Saaristo.
- * startStep = Saariston vaihe, josta aloitetaan: aiemmat vaiheet ohitetaan valmiiksi tehtyinä (lopputaistelun uusinta).
+ * Interaktiivinen tutoriaaliottelu: part 'basics' = perusteet, 'special' = Erikoisjoukot, 'sea' = Saaristo.
+ * startStep = Erikoisjoukkojen tai Saariston vaihe, josta aloitetaan: aiemmat vaiheet ohitetaan valmiiksi tehtyinä (hävityn vaiheen uusinta).
  */
 export function createTutorial(faction: Faction = 'brute', part: TutorialPart = 'basics', startStep = 0): TutorialGame {
-  const sea = part === 'sea';
-  const { scenario: s, director } = sea ? createSeaDirector(faction, startStep) : createTutorialDirector(faction);
+  const { scenario: s, director } = part === 'sea' ? createSeaDirector(faction, startStep)
+    : part === 'special' ? createSpecialDirector(faction, startStep) : createTutorialDirector(faction);
   let version = 0;
   const dirty = (): number => ++version;
   const match: MatchHandle & { over: boolean } = {
@@ -72,7 +73,7 @@ export function createTutorial(faction: Faction = 'brute', part: TutorialPart = 
     },
     seat(): Game { return base; },
   };
-  const base = createSeat(sea ? SEA_SEED : TUTORIAL_SEED, s, match, 0, true, () => version, dirty);
+  const base = createSeat({ basics: TUTORIAL_SEED, special: SPECIAL_SEED, sea: SEA_SEED }[part], s, match, 0, true, () => version, dirty);
   return {
     ...base,
     command(spec: CommandSpec): void {

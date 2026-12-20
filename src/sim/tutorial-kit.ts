@@ -1,11 +1,12 @@
 // Tutoriaalien yhteiset apurit: luvat, kartan piirto, rakentamisen ja koulutuksen nopeutus, varojen ja ruoan täydennys,
-// vapaan rakennuspaikan haku ja jäältä pelastaminen. Perusteet: tutorial.ts, Saaristo: tutorial-sea.ts.
+// vapaan rakennuspaikan haku ja jäältä pelastaminen. Perusteet: tutorial.ts, Erikoisjoukot: tutorial-special.ts,
+// Saaristo: tutorial-sea.ts.
 import { observeOwn, syncHoldings } from './belief';
 import { addBuilding, finishBuilding, foodCap, queuedFood } from './buildings';
-import { BUILDINGS, TRAINING } from './data';
+import { BUILDINGS, TRAINING, autoUnlocked, canPromoteIn } from './data';
 import {
   T, TPS, idx, inMap,
-  type BuildingKind, type ProductKind, type SpellKind, type TutorialCommandKey, type TutorialPermissions, type UnitKind, type Vec,
+  type BuildingKind, type CommandSpec, type ProductKind, type SpellKind, type TutorialCommandKey, type TutorialPermissions, type UnitKind, type Vec,
 } from './types';
 import { offGround } from './units';
 import { vec, type World } from './world';
@@ -18,8 +19,8 @@ export const ALL_COMMANDS: readonly TutorialCommandKey[] = [
   'forgeSketch', 'forgeLetter', 'release', 'looks',
   'trap', 'mine',
 ];
-/** Toiminnot, joita mikään vaihe ei opeta: pysyvät aina lukossa. */
-const LOCKED_COMMANDS: readonly TutorialCommandKey[] = ['shieldWall'];
+/** Toiminnot, jotka avautuvat vain Erikoisjoukoissa (tutorial-special.ts). */
+const SPECIAL_COMMANDS: readonly TutorialCommandKey[] = ['shieldWall'];
 
 /** Tavalliset sotilaat, jotka koulutetaan parakeissa. */
 export const COMBAT_SOLDIERS: ReadonlySet<UnitKind> = new Set(['swordsman', 'spearman', 'archer', 'cavalry']);
@@ -31,9 +32,22 @@ export function makePermissions(
   cmds: readonly TutorialCommandKey[],
 ): TutorialPermissions {
   const commands = {} as Record<TutorialCommandKey, boolean>;
-  for (const k of [...ALL_COMMANDS, ...LOCKED_COMMANDS]) commands[k] = false;
+  for (const k of [...ALL_COMMANDS, ...SPECIAL_COMMANDS]) commands[k] = false;
   for (const k of cmds) commands[k] = true;
   return { buildings, products, spells, commands };
+}
+
+/** Kuuluuko käsky vaiheen lupiin: rakennukset, loitsut, automaattitilat, ylennys ja joukkojen omat toiminnot. Koskee myös jonon vaiheita. */
+export function orderAllowed(perms: TutorialPermissions, spec: CommandSpec): boolean {
+  const { commands: c } = perms;
+  const locked = (s: Pick<CommandSpec, 'kind' | 'building' | 'spell'>): boolean =>
+    (s.kind === 'promote' && !canPromoteIn(perms))
+    || (s.kind === 'mine' && !c.mine)
+    || (s.kind === 'build' && s.building !== undefined && !perms.buildings.includes(s.building))
+    || (s.kind === 'cast' && s.spell !== undefined && !perms.spells.includes(s.spell));
+  if (locked(spec) || spec.then?.some(locked) || (spec.autocast && !autoUnlocked(perms, spec.autocast.spell))) return false;
+  return !((spec.shieldWall !== undefined && !c.shieldWall) || (spec.burrow !== undefined && !c.burrow) || (spec.land !== undefined && !c.land)
+    || (spec.pigeon && !c.pigeon) || ((spec.trap !== undefined || spec.trapAll !== undefined) && !c.trap));
 }
 
 /** Käsin tehdyn kartan piirtotyökalut. */

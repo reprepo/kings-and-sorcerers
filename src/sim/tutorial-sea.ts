@@ -1,7 +1,6 @@
 // Saaristotutoriaalin ohjaaja: 16 vaihetta neljässä luvussa (SAARISTOTUTORIAALI.md). Opettaa meren, laivat, maihinnousun,
 // ilmasodan ja talven jään käsin tehdyllä kartalla (tutorial-sea-map.ts). Vaiheet ovat tiedostoissa tutorial-sea-ch1..4.ts;
 // täällä on alkutilanne, luvat, varojen täydennys, kuninkaiden suoja ja vaiheesta toiseen siirtyminen.
-import { autoUnlocked, canPromoteIn } from './data';
 import { createBelief, observeOwn, seeWorld } from './belief';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
@@ -9,16 +8,16 @@ import { initClimate, setTutorialClimate } from './climate';
 import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
-import { ALL_COMMANDS, makePermissions, speedUpWork } from './tutorial-kit';
+import { ALL_COMMANDS, makePermissions } from './tutorial-kit';
 import { chapterOne } from './tutorial-sea-ch1';
 import { chapterTwo } from './tutorial-sea-ch2';
 import { chapterThree, placeOutpost } from './tutorial-sea-ch3';
 import { chapterFour, placeFoeFort } from './tutorial-sea-ch4';
-import { SEA_FINALE, SEA_STEPS, SeaKit, seaStep, type SeaStep } from './tutorial-sea-kit';
+import { SEA_FINALE, SEA_STEPS, SeaKit, seaStep, type SeaStepId } from './tutorial-sea-kit';
 import { ENEMY_BASE, ISLANDS, PLAYER_BASE, buildSeaMap } from './tutorial-sea-map';
+import { StepDirector } from './tutorial-steps';
 import {
-  TPS, type BuildingKind, type CommandSpec, type Faction, type Letter, type ProductKind, type SpellKind, type TutorialPermissions, type TutorialState,
-  type TutorialUiEvent, type UnitKind, type Vec,
+  TPS, type BuildingKind, type Faction, type ProductKind, type SpellKind, type TutorialPermissions, type UnitKind, type Vec,
 } from './types';
 import { addUnit, createWorld, type World } from './world';
 
@@ -118,106 +117,13 @@ export function createSeaDirector(faction: Faction = 'brute', startStep = 0): { 
   return { scenario: { world: w, scripts: [], envoys: [], guard: () => director.guard() }, director };
 }
 
-/** Varat, jotka pelaajalla on aina vähintään ennen lopputaistelua: vahingossa tyhjentynyt kassa ei jumita peliä. */
-const FLOOR = { gold: 150, wood: 150 };
-
-export class SeaDirector {
-  readonly kit: SeaKit;
-  private step = 0;
-  private readonly steps: readonly { chapter: number; step: SeaStep }[];
-
-  constructor(private readonly w: World, private readonly faction: Faction) {
-    this.kit = new SeaKit(w, faction, () => this.perms());
-    this.steps = [chapterOne, chapterTwo, chapterThree, chapterFour].flatMap((make, chapter) => make(faction).map((step) => ({ chapter, step })));
-    if (this.steps.length !== SEA_STEPS.length || this.steps.some(({ step }, i) => step.id !== SEA_STEPS[i])) throw new Error('Saaristotutoriaalin vaiheet ovat väärässä järjestyksessä.');
+export class SeaDirector extends StepDirector<SeaKit, SeaStepId> {
+  constructor(w: World, faction: Faction) {
+    super(w, faction, (perms) => new SeaKit(w, faction, perms), {
+      ids: SEA_STEPS, permissions: seaPermissions,
+      chapters: [chapterOne, chapterTwo, chapterThree, chapterFour].map((make, i) => ({ ...CHAPTERS[i]!, steps: make(faction) })),
+    });
   }
-
-  get currentStep(): number { return this.step; }
-  private get now(): SeaStep { return this.steps[this.step]!.step; }
-  private perms(): TutorialPermissions { return seaPermissions(this.step, this.faction); }
-
-  /** Aloittaa ensimmäisen vaiheen ja ohittaa vaiheet startStepiin asti. */
-  start(startStep: number): void {
-    this.now.enter?.(this.kit);
-    while (this.step < Math.min(startStep, SEA_FINALE)) this.skip();
-    this.provide();
-    // Ohitettujen vaiheiden tapahtumat eivät kuulu ottelun lokiin.
-    this.w.news = [];
-    this.w.players[0]!.belief!.log = [];
-  }
-
-  /** Valvoo pelaajan käskyä ennen sen lähettämistä. */
-  onCommand(spec: CommandSpec): boolean {
-    const perms = this.perms();
-    const locked = (s: Pick<CommandSpec, 'kind' | 'building' | 'spell'>): boolean =>
-      (s.kind === 'promote' && !canPromoteIn(perms))
-      || (s.kind === 'build' && s.building !== undefined && !perms.buildings.includes(s.building))
-      || (s.kind === 'cast' && s.spell !== undefined && !perms.spells.includes(s.spell));
-    if (spec.shieldWall !== undefined && !perms.commands.shieldWall) return false;
-    if (locked(spec) || spec.then?.some((s) => locked(s)) || (spec.autocast && !autoUnlocked(perms, spec.autocast.spell))) return false;
-    this.now.onCommand?.(this.kit, spec);
-    return true;
-  }
-  onTrain(kind: ProductKind): boolean { return this.perms().products.includes(kind); }
-  onRelease(_unitId: number): boolean { return true; }
-  onForgeSketch(): boolean { return true; }
-  onForgeLetter(unitId: number, letter: Letter): boolean {
-    this.now.onForgeLetter?.(this.kit, unitId, letter);
-    return true;
-  }
-  notify(event: TutorialUiEvent): void {
-    if (event === 'continue' && this.now.card(this.kit).canContinue) this.now.onContinue?.(this.kit);
-    else if (event === 'skip') this.skip();
-  }
-
-  /** Juuri ennen kaatuneiden poistoa (Scenario.guard): kuninkaat eivät kuole ennen lopputaistelua. */
-  guard(): void { if (this.step < SEA_FINALE) this.kit.guardKings(); }
-
-  /** Jokaisen sim-askeleen jälkeen. */
-  afterStep(): void {
-    this.kit.stepTick++;
-    speedUpWork(this.w);
-    this.kit.noteLandings(); // maihin lasketut voi valita heti myös yhteyden ulkopuolella
-    this.now.tick?.(this.kit);
-    if (this.w.tick % 10 === 0) this.kit.keepFoesHome();
-    if (this.w.tick % TPS === 0) this.kit.recallMessengers();
-    this.provide();
-    if (this.step < SEA_FINALE && this.now.done(this.kit)) this.advance();
-  }
-
-  private provide(): void {
-    if (this.step >= SEA_FINALE) return; // lopputaistelussa varat tulevat kaivoksista
-    const needs = this.now.needs?.(this.kit);
-    if (needs) this.kit.provide(needs);
-    const p = this.w.players[0]!;
-    if (p.gold < FLOOR.gold) p.gold = FLOOR.gold;
-    if (p.wood < FLOOR.wood) p.wood = FLOOR.wood;
-  }
-
-  private skip(): void {
-    if (this.step >= SEA_FINALE) return;
-    this.now.skip(this.kit);
-    this.kit.syncBelief();
-    this.advance();
-  }
-
-  private advance(): void {
-    this.step++;
-    this.kit.stepTick = 0;
-    this.now.enter?.(this.kit);
-    this.provide();
-    this.kit.syncBelief();
-  }
-
-  state(): TutorialState {
-    const { chapter, step } = this.steps[this.step]!, names = CHAPTERS[chapter]!;
-    const card = step.card(this.kit);
-    return {
-      ...card,
-      stepIndex: this.step, stepCount: SEA_STEP_COUNT, stepId: step.id,
-      chapterIndex: chapter, chapterCount: CHAPTERS.length, chapterTitleEn: names.en, chapterTitleFi: names.fi,
-      permissions: this.perms(),
-      canContinue: card.canContinue ?? false, slowMoHint: card.slowMoHint ?? true,
-    };
-  }
+  protected override before(): void { this.kit.noteLandings(); } // maihin lasketut voi valita heti myös yhteyden ulkopuolella
+  protected override after(): void { if (this.w.tick % TPS === 0) this.kit.recallMessengers(); }
 }

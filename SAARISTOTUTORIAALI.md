@@ -32,7 +32,7 @@ Alkuvalikon **Tutoriaali**-nappi avaa saman ikkunan kuin nyt. Ikkunassa on kaksi
 2. Sen alla puolen valinta: Noble tai Brute. Puolen klikkaus aloittaa tutoriaalin, kuten nyt.
 
 * Molemmat tutoriaalit ovat aina auki, eikä edistymistä tallenneta.
-* Puolten kortit näyttävät valitun tutoriaalin erikoisjoukot. Perusteissa ne ovat samat kuin nyt. Saaristossa Noblella on sukellusvene ja Brutella tulilaiva ja lentävä vaunu.
+* Puolten kortit näyttävät valitun tutoriaalin erikoisjoukot. Perusteissa niiden tilalla ovat tiedustelija ja velhon oppilas. Erikoisjoukoilla on oma tutoriaalinsa (`ERIKOISJOUKKOTUTORIAALI.md`). Saaristossa Noblella on sukellusvene ja Brutella tulilaiva ja lentävä vaunu.
 * Loppuruudun "Pelaa tutoriaali uudestaan" aloittaa saman tutoriaalin samalla puolella.
 * Jos Saariston lopputaistelu päättyy häviöön, loppuruudussa on lisäksi nappi "Yritä lopputaistelua uudestaan".
 
