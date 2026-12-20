@@ -1,8 +1,9 @@
 // Saaristotutoriaalin pelaaja: pelaa vaiheet 1–16 kuten järkevä ihminen. Käyttää vain pelin julkista rajapintaa (näkymä, käskyt, koulutus),
 // joten sama ajuri käy testiin ja selaimeen. Jokainen vaihe on generaattori: yield = yksi simulaatioaskel, yield 'teksti' = merkki katsojalle.
-import { COAST_TOWER, DRILL_LANDING, DRILL_POST, EAST_SEA, GOLD_LANDING, GOLD_MAIN, GOLD_MINE, HOME_LANDING, ISLANDS, LOOKOUT, PLAYER_BASE, WEAK_BEACH, WEAK_SEA } from '../src/sim/tutorial-sea-map';
+import { COAST_TOWER, DRILL_LANDING, DRILL_POST, EAST_SEA, GOLD_LANDING, GOLD_MAIN, GOLD_MINE, HOME_LANDING, HOME_SEA, ISLANDS, LOOKOUT, PLAYER_BASE, WEAK_BEACH, WEAK_SEA } from '../src/sim/tutorial-sea-map';
 import { SEA_STEPS, type SeaStepId } from '../src/sim/tutorial-sea-kit';
-import { TPS, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type GameView, type OwnView, type ProductKind, type TutorialGame, type UnitKind, type Vec } from '../src/sim/types';
+import { isShip } from '../src/sim/data';
+import { T, TPS, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type GameView, type OwnView, type ProductKind, type TutorialGame, type UnitKind, type Vec } from '../src/sim/types';
 
 export type Play = Generator<string | undefined, void, undefined>;
 
@@ -12,6 +13,10 @@ const THINK = 5; // ihminenkään ei reagoi joka askeleella: ehdot katsotaan nel
 const SOLDIERS: readonly UnitKind[] = ['swordsman', 'spearman', 'archer', 'cavalry', 'giant'];
 const LANDERS: readonly UnitKind[] = [...SOLDIERS, 'catapult', 'minicommander', 'sorcerer'];
 const WARSHIPS: readonly UnitKind[] = ['battleship', 'flagship', 'fighterShip', 'antiAirShip'];
+const FLYERS: readonly UnitKind[] = ['fighter', 'bomber', 'flyingWagon'];
+const HOME_POST: Vec = { x: 33.5, y: 69.5 };   // tässä kotijoukot odottavat maihinnousua
+const BEACHHEAD: Vec = { x: 68.5, y: 14.5 };   // sillanpää heikon rannan takana, laivojen tykkien suojassa
+const COAST_GUN: Vec = { x: 69, y: 14 };       // näin sisämaahan taistelulaivat yltävät (säde 5)
 const MINE: Vec = { x: GOLD_MINE.x + 1.5, y: GOLD_MINE.y + 1.5 };
 const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
 const ids = (us: readonly { id: number }[]): number[] => us.map((u) => u.id);
@@ -42,6 +47,10 @@ export class SeaPlayer {
   *until(what: string, ok: () => boolean, limit = 2 * MINUTE): Play {
     for (let i = 0; i < limit; i += THINK) { if (ok()) return; yield* this.wait(THINK); }
     throw new Error(`Ei tapahtunut ajoissa: ${what} [${this.state}]`);
+  }
+  /** Odottaa enintään limit askelta ja jatkaa sitten joka tapauksessa; taistelussa suunnitelma voi mennä toisin. */
+  private *upTo(limit: number, ok: () => boolean): Play {
+    for (let i = 0; i < limit && !ok() && this.view.result === null; i += TPS) yield* this.manage();
   }
   /** Antaa käskyn uudestaan 10 sekunnin välein niille, jotka eivät ole vielä perillä: ahtaassa satamassa laiva voi luovuttaa. */
   *insist(what: string, late: () => OwnView[], order: (us: OwnView[]) => void, limit = 3 * MINUTE): Play {
@@ -276,34 +285,58 @@ export class SeaPlayer {
   }
 
   // ---- 16. Lopputaistelu ----
+  // Pelitapa: ensin laivasto ja armeija (kotijoukot torjuvat samalla vihollisen aallot), sitten rannan puolustus palasiksi mereltä ja
+  // maihinnousu. Maissa ei rynnätä heti, vaan varajoukkojen annetaan tulla laivojen tykkien eteen, haetaan lisää väkeä ja vasta sitten edetään.
+  /** Joukot, joista on tuoretta tietoa. Yhteyden katkettua taisteluun jääneet oletetaan kaatuneiksi: tilalle tehdään uudet. */
+  private sure(...kinds: UnitKind[]): OwnView[] { return this.own(...kinds).filter((u) => u.live || this.view.tick - u.seenAt < 40 * TPS); }
   /** Pitää jonossa sen, mihin on varaa. */
   private recruit(at: BuildingKind, kind: Recruit, n: number): void {
     const b = at === 'fortress' ? this.keep : this.house(at);
     if (!b) return;
     const queued = b.queue.filter((q) => q.kind === kind).length;
-    if (this.own(kind).length + queued < n && b.queue.length < 3 && this.g.canTrain(b.id, kind) === 'ok') this.g.train(b.id, kind);
+    if (this.sure(kind).length + queued < n && b.queue.length < 3 && this.g.canTrain(b.id, kind) === 'ok') this.g.train(b.id, kind);
   }
-  *finalBattle(): Play {
-    this.kingAshore();
-    const army: readonly [BuildingKind, Recruit, number][] = [
-      ['fortress', 'worker', 14], ['shipyard', 'flagship', 1], ['shipyard', 'battleship', 3], ['shipyard', 'fighterShip', 5], ['shipyard', 'transportShip', 4],
-      ['fortress', 'minicommander', 1], ['barracks', 'swordsman', 14], ['barracks', 'archer', 14], ['barracks', 'spearman', 5], ['airComplex', 'fighter', 5], ['airComplex', 'bomber', 4],
-    ];
-    yield* this.wait(THINK);
-    yield 'alku';
-    for (const kind of ['weapons', 'armor'] as const) if (this.g.canTrain(this.house('blacksmith')!.id, kind) === 'ok') this.train('blacksmith', kind);
-    const ready = (): boolean => army.every(([, kind, n]) => this.own(kind).length >= n);
-    for (let t = 0; t < 20 * MINUTE && !ready(); t += TPS) {
+  private boarding = false;
+  private begun = 0;       // lopputaistelun alku
+  private sailed = false; // laivasto on lähtenyt: tämän jälkeen armeija saa kasvaa yli suunnitelman
+  private army: readonly [BuildingKind, Recruit, number][] = [
+    ['fortress', 'worker', 16], ['shipyard', 'flagship', 1], ['shipyard', 'battleship', 3], ['shipyard', 'fighterShip', 4], ['shipyard', 'antiAirShip', 2], ['shipyard', 'transportShip', 4],
+    ['fortress', 'minicommander', 1], ['barracks', 'swordsman', 14], ['barracks', 'archer', 14], ['barracks', 'spearman', 5], ['airComplex', 'fighter', 5], ['airComplex', 'bomber', 4],
+  ];
+  /** Kerran sekunnissa tehtävät: työläiset, maatilat, koulutus ja kotisaaren puolustus. */
+  private *manage(seconds = 1): Play {
+    for (let i = 0; i < seconds && this.view.result === null; i++) {
       this.sendIdle();
-      const { foodCap, foodUsed } = this.view.resources, site = this.view.buildings.some((b) => b.kind === 'farm' && b.progress < 1);
-      if (foodCap - foodUsed < 8 && !site) this.farm();
-      for (const [at, kind, n] of army) this.recruit(at, kind, n);
+      const { foodCap, foodUsed } = this.view.resources, site = this.view.buildings.find((b) => b.progress < 1);
+      if (site) { if (!this.own('worker').some((u) => u.job === 'build')) this.order(this.on('home', 'worker').slice(0, 2), { kind: 'assist', points: [], targetId: site.id }); } // työmaa jäi kesken
+      else if (foodCap - foodUsed < 12) this.farm();
+      for (const kind of ['weapons', 'armor'] as const) if (this.house('blacksmith') && this.g.canTrain(this.house('blacksmith')!.id, kind) === 'ok' && this.house('blacksmith')!.queue.length === 0) this.g.train(this.house('blacksmith')!.id, kind);
+      for (const [at, kind, n] of this.army) this.recruit(at, kind, n);
+      if (this.sailed && this.view.resources.gold > 1200) for (const [kind, n] of [['swordsman', 26], ['archer', 20], ['cavalry', 6]] as const) this.recruit('barracks', kind, n); // rikas kasvattaa armeijaa
+      this.fortify();
+      this.defendHome();
+      this.guardFleet();
       yield* this.wait(TPS);
     }
-    if (!ready()) throw new Error(`Armeija ei valmistunut: ${army.map(([, k, n]) => `${k} ${this.own(k).length}/${n}`).join(', ')}; ${JSON.stringify(this.view.resources)}`);
+  }
+  /** Kotona olevat sotilaat ja hävittäjät hyökkääjien kimppuun, muuten itärannan tuntumaan. */
+  private defendHome(): void {
+    const near = (e: Vec): boolean => gap(e, ISLANDS.home.at) < ISLANDS.home.r + 5;
+    const foes = this.view.enemies.filter(near), land = foes.find((e) => !WARSHIPS.includes(e.kind) && !FLYERS.includes(e.kind) && e.kind !== 'transportShip'), air = foes.find((e) => FLYERS.includes(e.kind));
+    const free = this.on('home', ...SOLDIERS).filter((u) => u.state === 'idle');
+    if (this.boarding) return;
+    if (land) this.attack(free, land);
+    else this.move(free.filter((u) => gap(u, HOME_POST) > 6), HOME_POST);
+    if (air) this.attack(this.own('fighter').filter((u) => u.state === 'idle' && near(u)), air);
+  }
+  *finalBattle(): Play {
+    this.begun = this.view.tick;
+    this.kingAshore();
+    yield* this.wait(THINK);
+    yield 'alku';
+    const ready = (): boolean => this.army.every(([, kind, n]) => this.sure(kind).length >= n);
+    for (let t = 0; t < 8 * 60 && !ready() && this.view.result === null; t++) yield* this.manage();
     yield 'armeija';
-    yield* this.embarkAll();
-    yield 'lastattu';
     yield* this.assault();
   }
   /** Joutilaat työläiset kaivokseen, jossa on tilaa, ja joka toinen kotisaaren metsään. */
@@ -311,8 +344,30 @@ export class SeaPlayer {
     for (const u of this.on('gold', 'worker').filter((o) => !o.job)) this.order([u], { kind: 'gather', points: [MINE] });
     const idle = this.on('home', 'worker').filter((u) => !u.job);
     const room = this.view.mines.filter((m) => !m.big && m.gold > 0 && m.workers < m.maxWorkers && gap(m, ISLANDS.home.at) < ISLANDS.home.r)[0];
-    const u = idle[0];
-    if (u) this.order([u], { kind: 'gather', points: [room && this.view.resources.wood > this.view.resources.gold ? { x: room.x + 1, y: room.y + 1 } : { x: 14.5, y: 69.5 }] });
+    // Yhtä varaa kertyy yli tarpeen: yksi työläinen vaihtaa työtä.
+    const { gold, wood } = this.view.resources, forest = this.trees();
+    const moveFrom = (job: 'wood' | 'gold'): OwnView | undefined => { // kumpaankin jää aina muutama, ettei koko väki heilahda edestakaisin
+      const busy = this.on('home', 'worker').filter((o) => o.job === job);
+      return busy.length > 5 ? busy.find((o) => o.carrying === null) : undefined;
+    };
+    const toMine = room !== undefined && wood > gold, u = idle[0] ?? (room && wood > gold + 250 && wood > 400 ? moveFrom('wood') : gold > wood + 800 ? moveFrom('gold') : undefined);
+    if (u) this.order([u], { kind: 'gather', points: [toMine ? { x: room.x + 1, y: room.y + 1 } : forest] });
+  }
+  /** Jokin kotisaaren metsäruutu. Ruutu vaihtuu joka kerta, koska osa kartan puista on jo kaadettu. */
+  private trees(): Vec {
+    const { terrain } = this.view.chart, N = Math.sqrt(terrain.length), found: Vec[] = [];
+    for (let t = 0; t < terrain.length; t++) {
+      const p = { x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 };
+      if (terrain[t] === T.FOREST && gap(p, ISLANDS.home.at) < ISLANDS.home.r + 2) found.push(p);
+    }
+    return found[(this.view.tick * 7) % Math.max(1, found.length)] ?? { x: 14.5, y: 69.5 };
+  }
+  /** Pari tornia itärannalle: ne pitävät maihinnousut kurissa, kun armeija on poissa. */
+  private fortify(): void {
+    const { gold, wood } = this.view.resources, towers = this.view.buildings.filter((b) => b.kind === 'archerTower' && gap(b, HOME_POST) < 8);
+    if (gold < 250 || wood < 300 || towers.length >= 3 || towers.some((b) => b.progress < 1)) return;
+    const at = [{ x: 35, y: 69 }, { x: 35, y: 73 }, { x: 36, y: 66 }, { x: 33, y: 67 }].find((p) => this.g.canPlace('archerTower', p) === 'ok');
+    if (at) this.build('archerTower', at, this.on('home', 'worker').slice(0, 3));
   }
   private farm(): void {
     if (this.view.resources.wood < 60 || this.view.resources.gold < 60) return;
@@ -322,55 +377,115 @@ export class SeaPlayer {
       return;
     }
   }
+  /** Kotona olevat kuljetuslaivat rantaan ja sotilaat kyytiin. */
   private *embarkAll(): Play {
-    const ships = this.own('transportShip').filter((u) => u.live);
+    const ships = this.own('transportShip').filter((u) => u.live && gap(u, HOME_LANDING) < 20);
     const berths = [{ x: 22.5, y: 56.5 }, { x: 29.5, y: 56.5 }, { x: 32.5, y: 57.5 }, { x: 19.5, y: 57.5 }];
     ships.forEach((s, i) => this.move([s], berths[i % berths.length]!));
-    const troops = this.on('home', ...LANDERS);
-    this.move(troops, { x: 27.5, y: 61.5 });
+    this.move(this.on('home', ...LANDERS), { x: 27.5, y: 61.5 });
     yield* this.wait(15 * TPS);
     const queue = [...this.on('home', 'minicommander'), ...this.on('home', ...LANDERS).filter((u) => u.kind !== 'minicommander')];
-    for (const s of ships) yield* this.load(s.id, queue.splice(0, 10 - (s.cargo?.length ?? 0)), HOME_LANDING);
+    this.boarding = true; // kyytiin käsketyt eivät lähde kesken kaiken puolustamaan rantaa
+    const plan = ships.map((s) => ({ id: s.id, riders: new Set(ids(queue.splice(0, 10 - (s.cargo?.length ?? 0)))) }));
+    for (let i = 0; i < 6; i++) {
+      const late = plan.map(({ id, riders }) => ({ ship: this.ship(id), out: this.view.own.filter((u) => riders.has(u.id) && u.aboard !== id) })).filter((p) => p.ship && p.out.length > 0);
+      if (late.length === 0) break;
+      for (const { ship, out } of late) { this.board(out, ship!); if (i > 1) this.move([ship!], HOME_LANDING); }
+      yield* this.manage(5);
+    }
+    this.boarding = false;
+  }
+  private sail(us: readonly OwnView[], path: readonly Vec[]): void {
+    this.order(us, { kind: 'move', points: [path[0]!], then: path.slice(1).map((p) => ({ kind: 'move' as const, points: [p] })) });
+  }
+  private loaded(): OwnView[] { return this.sure('transportShip').filter((u) => (u.cargo?.length ?? 0) > 0); }
+  private landed(): OwnView[] { return this.on('foe', ...LANDERS).filter((u) => u.kind !== 'minicommander' && (u.live || this.view.tick - u.seenAt < 40 * TPS)); }
+  /** Lastatut laivat heikon rannan edustalta maihin: käsky uusitaan, kunnes kaikki ovat maissa. */
+  private *disembark(): Play {
+    for (let i = 0; i < 10 && this.loaded().length > 0 && this.view.result === null; i++) {
+      this.loaded().filter((s) => gap(s, WEAK_BEACH) < 25).forEach((s, j) => this.unload(s, { x: WEAK_BEACH.x, y: WEAK_BEACH.y - 2 + ((i + j) % 4) * 1.5 }));
+      yield* this.manage(8);
+    }
+  }
+  /** Laivojen tykit lähimpään torniin tai rannalle tulevaan viholliseen. Taistelulaiva yltää vain rantaan, lippulaiva myös sisämaahan. */
+  private shell(): void {
+    const towers = this.view.enemyBuildings.filter((b) => gap(b, WEAK_SEA) < 16).sort((a, b) => gap(a, WEAK_SEA) - gap(b, WEAK_SEA)), foe = this.view.enemies.filter((e) => gap(e, BEACHHEAD) < 13 && !WARSHIPS.includes(e.kind) && !FLYERS.includes(e.kind))[0];
+    for (const gun of this.own('battleship', 'flagship')) {
+      if (gap(gun, WEAK_SEA) > 14) continue;
+      const tower = towers.find((b) => gun.kind === 'flagship' || gap(b, COAST_GUN) < 5);
+      if (tower) this.order([gun], { kind: 'attack', points: [{ x: tower.x + 1, y: tower.y + 1 }], targetId: tower.id });
+      else if (foe && gun.state === 'idle') this.attack([gun], foe);
+    }
+  }
+  /** Hävittäjät ilmatorjuntaan laivaston päälle. */
+  private airCover(): void {
+    const flag = this.own('flagship')[0];
+    if (flag) this.order(this.own('fighter').filter((u) => u.followId !== flag.id && u.state !== 'fighting'), { kind: 'follow', points: [{ x: flag.x, y: flag.y }], targetId: flag.id });
+  }
+  /** Maihin nousseet pysyvät sillanpäässä, ja laivojen tykit ampuvat sinne tulevia. */
+  private *holdBeach(seconds: number): Play {
+    for (let i = 0; i < seconds && this.view.result === null; i += 5) {
+      this.attack(this.landed().filter((u) => u.state === 'idle' && gap(u, BEACHHEAD) > 4), BEACHHEAD);
+      this.shell();
+      yield* this.manage(5);
+    }
+  }
+  /** Saattajat lippulaivaa lähestyvien laivojen ja lentävien kimppuun, muuten sen vierelle. */
+  private guardFleet(): void {
+    const flag = this.own('flagship')[0];
+    if (!flag) return;
+    const foe = this.view.enemies.filter((e) => (isShip(e.kind) || FLYERS.includes(e.kind)) && gap(e, flag) < 13).sort((a, b) => gap(a, flag) - gap(b, flag))[0];
+    const escorts = this.own('fighterShip', 'antiAirShip', 'battleship').filter((u) => u.state === 'idle' && gap(u, flag) < 14);
+    if (foe) for (const u of escorts) if (u.kind === 'antiAirShip' || isShip(foe.kind)) this.order([u], { kind: 'attack', points: [{ x: foe.x, y: foe.y }], targetId: foe.id });
   }
   private *assault(): Play {
+    this.sailed = true;
     const flag = (): OwnView | undefined => this.own('flagship')[0];
     const over = (): boolean => this.view.result !== null;
-    const loaded = (): OwnView[] => this.own('transportShip').filter((u) => (u.cargo?.length ?? 0) > 0);
-    // Laivasto kokoontuu lippulaivan ympärille vihollisen näkymättömiin, ja kuljetukset jäävät siihen odottamaan.
-    const fleet = [{ x: 40.5, y: 45.5 }, { x: 42.5, y: 25.5 }, { x: 50.5, y: 14.5 }];
-    const sail = (us: readonly OwnView[], path: readonly Vec[]): void => this.order(us, { kind: 'move', points: [path[0]!], then: path.slice(1).map((p) => ({ kind: 'move' as const, points: [p] })) });
-    sail(this.own(...WARSHIPS), fleet);
-    sail(this.own('transportShip'), fleet.slice(0, 2));
-    yield* this.insist('laivasto koolla', () => this.own(...WARSHIPS).filter((u) => gap(u, fleet[2]!) > 7), (us) => sail(us, fleet), 4 * MINUTE);
+    // Laivasto kokoontuu lippulaivan ympärille vihollisen näkymättömiin. Kuljetukset lähtevät kotoa vasta, kun ranta on pommitettu.
+    const fleet = [{ x: 40.5, y: 45.5 }, { x: 42.5, y: 25.5 }, { x: 50.5, y: 14.5 }], gunLine = { x: 61.5, y: 12.5 }, off = { x: 58.5, y: 12.5 };
+    this.sail(this.own(...WARSHIPS), fleet);
+    this.airCover();
+    yield* this.upTo(2 * MINUTE, () => this.own('battleship', 'flagship').every((u) => gap(u, fleet[2]!) < 8));
     yield 'laivasto';
     this.attack(this.own(...WARSHIPS), WEAK_SEA, 8);
-    yield* this.until('meri puhdas', () => over() || (flag() !== undefined && gap(flag()!, WEAK_SEA) < 9 && !this.view.enemies.some((e) => WARSHIPS.includes(e.kind) && gap(e, WEAK_SEA) < 14)), 3 * MINUTE);
+    yield* this.upTo(MINUTE, () => over() || (flag() !== undefined && gap(flag()!, WEAK_SEA) < 9 && !this.view.enemies.some((e) => WARSHIPS.includes(e.kind) && gap(e, WEAK_SEA) < 14)));
     yield 'meritaistelu';
-    this.order(this.own('battleship', 'flagship'), { kind: 'attack', ground: true, points: [{ x: 70, y: 15 }] });
-    this.move(this.own('transportShip'), { x: 58.5, y: 12.5 });
-    yield* this.wait(40 * TPS);
-    for (let i = 0; i < 8 && loaded().length > 0 && !over(); i++) {
-      loaded().forEach((s, j) => this.unload(s, { x: WEAK_BEACH.x, y: WEAK_BEACH.y - 2 + ((i + j) % 4) * 1.5 }));
-      yield* this.wait(8 * TPS);
+    // Rannan tornit ensin: jousitorni kaikilla tykeillä, sitten tykkitorni sen takana lippulaivalla.
+    this.move(this.own('flagship'), gunLine);
+    this.order(this.own('battleship'), { kind: 'attack', ground: true, points: [{ x: 70, y: 15 }] });
+    yield* this.manage(12);
+    this.order(this.own('flagship'), { kind: 'attack', ground: true, points: [{ x: 70, y: 15 }] });
+    yield* this.manage(15);
+    this.order(this.own('flagship'), { kind: 'attack', ground: true, points: [{ x: 72, y: 18 }] });
+    // Maihinnousuja niin monta kuin tarvitaan: jokaisella matkalla tulevat mukaan myös kotona valmistuneet uudet laivat.
+    while (!over()) {
+      if (this.view.tick - this.begun > 30 * MINUTE) throw new Error(`Lopputaistelu ei ratkennut 30 minuutissa (${this.state})`);
+      if (this.landed().length >= 24) yield* this.advance(); // väkeä on jo tarpeeksi: ei jäädä odottamaan seuraavia laivoja
+      yield* this.embarkAll();
+      yield 'lastattu';
+      this.sail(this.loaded(), [fleet[0]!, fleet[1]!, off]);
+      this.sail(this.own(...WARSHIPS).filter((u) => u.live && gap(u, HOME_SEA) < 14), [fleet[0]!, fleet[1]!, gunLine]);
+      this.airCover();
+      yield* this.holdBeach(45);
+      yield* this.disembark();
+      yield 'maissa';
+      this.sail(this.own('transportShip').filter((u) => gap(u, WEAK_BEACH) < 25), [fleet[1]!, fleet[0]!, HOME_SEA]);
+      yield* this.holdBeach(40);
+      if (this.landed().length >= 18) yield* this.advance();
     }
-    yield 'maissa';
-    const troops = (): OwnView[] => this.on('foe', ...LANDERS).filter((u) => u.kind !== 'minicommander');
+  }
+  /** Rynnäkkö kuninkaan luo, kunnes hän kaatuu tai joukko on liian pieni jatkamaan. */
+  private *advance(): Play {
     const king = { x: 76.5, y: 25.5 };
-    // Ilmajoukot odottavat kotona, josta ne saavat käskyn heti. Maajoukot lähtevät rannalta vasta, kun ne ovat melkein perillä.
-    this.attack(this.own('fighter', 'bomber'), king);
-    this.order(this.own('battleship', 'flagship'), { kind: 'attack', points: [{ x: 74, y: 17 }] });
-    yield* this.wait(18 * TPS);
-    this.attack(troops(), { x: 71.5, y: 17.5 });
-    yield* this.wait(6 * TPS);
-    let seen = false;
-    for (let i = 0; i < 40 && !over() && troops().length > 0; i++) {
-      const foe = this.view.enemies.find((e) => e.kind === 'commander'), lead = troops()[0]!;
-      this.order(troops(), { kind: 'attack', points: [foe ? { x: foe.x, y: foe.y } : king], ...(foe ? { targetId: foe.id } : {}) });
+    this.attack(this.own('bomber'), king);
+    yield 'rynnakko';
+    for (let i = 0; i < 30 && this.view.result === null && this.landed().length >= 6; i++) {
+      const troops = this.landed(), foe = this.view.enemies.find((e) => e.kind === 'commander'), lead = troops[0]!;
+      this.order(troops, { kind: 'attack', points: [foe ? { x: foe.x, y: foe.y } : king], ...(foe ? { targetId: foe.id } : {}) });
       this.move(this.on('foe', 'minicommander'), { x: (lead.x * 2 + WEAK_BEACH.x) / 3, y: (lead.y * 2 + WEAK_BEACH.y) / 3 });
-      if (foe && !seen) { seen = true; yield 'kuningas'; }
-      yield* this.wait(5 * TPS);
+      yield* this.manage(5);
     }
-    if (!over()) throw new Error(`Maihinnousu ei riittänyt: ${troops().length} sotilasta elossa`);
   }
 }
 

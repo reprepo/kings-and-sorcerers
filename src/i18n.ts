@@ -79,6 +79,18 @@ export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
   flagship: ['flagship', 'flagships'],
   fireShip: ['fire ship', 'fire ships'],
   submarine: ['submarine', 'submarines'],
+  shieldBearer: ['shield bearer', 'shield bearers'],
+  centaur: ['centaur', 'centaurs'],
+  powderCart: ['powder cart', 'powder carts'],
+  minelayer: ['minelayer', 'minelayers'],
+  pigeon: ['carrier pigeon', 'carrier pigeons'],
+  griffinRider: ['griffin rider', 'griffin riders'],
+  weatherMage: ['weather mage', 'weather mages'],
+  necromancer: ['necromancer', 'necromancers'],
+  apprentice: ["sorcerer's apprentice", "sorcerer's apprentices"],
+  skeleton: ['skeleton', 'skeletons'],
+  skeletonArcher: ['skeleton archer', 'skeleton archers'],
+  skeletonRider: ['skeleton rider', 'skeleton riders'],
 };
 
 export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
@@ -108,6 +120,18 @@ export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
   flagship: ['lippulaiva', 'lippulaivaa'],
   fireShip: ['tulilaiva', 'tulilaivaa'],
   submarine: ['sukellusvene', 'sukellusvenettä'],
+  shieldBearer: ['kilpimies', 'kilpimiestä'],
+  centaur: ['kentauri', 'kentauria'],
+  powderCart: ['ruutikärry', 'ruutikärryä'],
+  minelayer: ['miinalaiva', 'miinalaivaa'],
+  pigeon: ['viestikyyhky', 'viestikyyhkyä'],
+  griffinRider: ['griippiratsastaja', 'griippiratsastajaa'],
+  weatherMage: ['säävelho', 'säävelhoa'],
+  necromancer: ['manaaja', 'manaajaa'],
+  apprentice: ['velhon oppilas', 'velhon oppilasta'],
+  skeleton: ['luuranko', 'luurankoa'],
+  skeletonArcher: ['luurankojousimies', 'luurankojousimiestä'],
+  skeletonRider: ['luurankoratsastaja', 'luurankoratsastajaa'],
 };
 
 export const unitName = (k: UnitKind, many = false, lang: Lang = currentLang): string =>
@@ -235,6 +259,14 @@ export const SPELL_NAMES_EN: Record<SpellKind, string> = {
   cloak: 'Invisibility',
   heal: 'Heal',
   fireball: 'Fireball',
+  iceBridge: 'Ice bridge',
+  fog: 'Fog',
+  mud: 'Mud',
+  headwind: 'Headwind',
+  lightning: 'Lightning',
+  raiseDead: 'Raise dead',
+  corpseBlast: 'Corpse blast',
+  deadMemory: 'Memory of the dead',
 };
 
 export const SPELL_NAMES_FI: Record<SpellKind, string> = {
@@ -242,6 +274,14 @@ export const SPELL_NAMES_FI: Record<SpellKind, string> = {
   cloak: 'Näkymättömyys',
   heal: 'Parannus',
   fireball: 'Tulipallo',
+  iceBridge: 'Jääsilta',
+  fog: 'Sumu',
+  mud: 'Muta',
+  headwind: 'Vastatuuli',
+  lightning: 'Salama',
+  raiseDead: 'Nosta kaatunut',
+  corpseBlast: 'Ruumiin räjäytys',
+  deadMemory: 'Kuolleen muisti',
 };
 
 export const FACTION_NAMES_COMMON: Record<Faction, string> = { brute: 'Brute', noble: 'Noble' };
@@ -476,6 +516,9 @@ export type LogMsg =
   | { k: 'unitPresumedDead'; kind: UnitKind; machine: boolean }
   | { k: 'pathBlocked'; who: 'commander' | 'minicommander' | 'unit' }
   | { k: 'controlEnded' }
+  | { k: 'preyCaught'; kind: UnitKind } // velhon automaattihallinta otti tiedon kantajan
+  | { k: 'promoted' }
+  | { k: 'promoteLack'; gold: number; wood: number; food: number }
   | { k: 'sketchReturned'; kind: UnitKind; newMarks: number }
   | { k: 'kingAttacked' }
   | { k: 'enemiesNearBase' }
@@ -499,10 +542,27 @@ export type LogMsg =
   | { k: 'repairLack' }
   | { k: 'manaLack' }
   | { k: 'mindControlDecoy' }
+  | { k: 'noCorpse' }
+  | { k: 'skeletonLimit'; max: number }
+  | { k: 'noMemory' }
+  | { k: 'emptyMemory' }
+  | { k: 'letterRead'; id: number; kind: UnitKind }
+  | { k: 'sketchRead'; kind: UnitKind }
+  | { k: 'noIceBridge' }
   | { k: 'mineFull'; big: boolean; cap: number }
   | { k: 'mineEmpty'; big: boolean }
+  | { k: 'seaMineMax'; max: number }
+  | { k: 'seaMineGold'; gold: number }
+  | { k: 'seaMineWater' }
   | { k: 'noTrees' }
   | { k: 'courierLate' }
+  | { k: 'pigeonSent' }
+  | { k: 'pigeonWaits' }
+  | { k: 'pigeonsGrounded' }
+  | { k: 'noFreePigeons'; waits?: true } // waits = kyyhky odottaa aamua käskyn kanssa, jota tämä ei korvannut
+  | { k: 'pigeonLate' }
+  | { k: 'pigeonBack'; done: UnitKind[]; missed: UnitKind[] } // vain, menikö käsky perille
+  | { k: 'letterFound'; id: number; kinds: UnitKind[]; action: 'move' | 'attack' | 'stop' } // vihollisen kyyhkyn pudottama kirje luettiin
   | { k: 'courierDelivered'; count: number }
   | { k: 'courierReport'; state: UnitState; count: number; left: number }
   | { k: 'courierLostUnits'; count: number }
@@ -514,7 +574,8 @@ export type LogMsg =
   | { k: 'iceThawed' }
   | { k: 'unitDrowned'; kind: UnitKind }
   | { k: 'dawnBroke' }
-  | { k: 'nightFell' };
+  | { k: 'nightFell' }
+  | { k: 'seaRaid'; raid: 'ships' | 'air' | 'landing'; gold: boolean }; // saaristotutoriaalin lopputaistelu; gold = maihinnousu kultasaarelle
 
 const COURIER_STATE_FI: Record<UnitState, [string, string]> = {
   blocked: ['joukko oli pysähtynyt, reitti oli poikki', 'joukkoa oli pysähtynyt, reitti oli poikki'],
@@ -613,6 +674,14 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
           : 'Unit stopped: path is blocked.';
     case 'controlEnded':
       return fi ? 'Yksikön hallinta päättyi.' : 'Mind control ended.';
+    case 'preyCaught':
+      return fi ? `Velho kaappasi vihollisen joukon (${unitName(m.kind, false, lang)}). Väärennä klikkaamalla.`
+        : `Your sorcerer captured an enemy ${unitName(m.kind, false, lang)}. Click to forge.`;
+    case 'promoted':
+      return fi ? 'Velhon oppilas ylennettiin velhoksi.' : "The sorcerer's apprentice is now a sorcerer.";
+    case 'promoteLack':
+      return fi ? `Varat eivät riitä ylennykseen: ${m.gold} kultaa, ${m.wood} puuta ja ${m.food} ruoka.`
+        : `Not enough resources to promote: ${m.gold} gold, ${m.wood} wood and ${m.food} food.`;
     case 'sketchReturned': {
       const who = cap(unitName(m.kind, false, lang));
       if (fi) {
@@ -688,8 +757,30 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi ? 'Varat eivät riitä korjaukseen.' : 'Not enough resources to repair.';
     case 'manaLack':
       return fi ? 'Mana ei riitä loitsuun.' : 'Not enough mana to cast.';
+    case 'noIceBridge':
+      return fi
+        ? 'Jääsilta ei onnistunut. Loitsijan pitää seistä maalla, ja silta vaatii avovettä. Se ei saa koskea toiseen jääsiltaan eikä toisen saaren rantaan.'
+        : 'The ice bridge failed. The caster must stand on land, and the bridge needs open water. It cannot touch another ice bridge or the shore of another island.';
     case 'mindControlDecoy':
       return fi ? 'Mielenhallinta ei tehonnut: kohde on valejoukko.' : 'Mind control failed: target is a decoy.';
+    case 'seaMineMax':
+      return fi ? `Miinoja saa olla enintään ${m.max}.` : `You can have at most ${m.max} mines.`;
+    case 'seaMineGold':
+      return fi ? `Miinaan tarvitaan ${m.gold} kultaa.` : `A mine costs ${m.gold} gold.`;
+    case 'seaMineWater':
+      return fi ? 'Miinan voi laskea vain veteen.' : 'Mines can only be laid in water.';
+    case 'noCorpse':
+      return fi ? 'Tässä ei ole kaatunutta.' : 'There is no fallen unit here.';
+    case 'skeletonLimit':
+      return fi ? `Manaajalla on jo ${m.max} luurankoa.` : `The necromancer already has ${m.max} skeletons.`;
+    case 'noMemory':
+      return fi ? 'Tässä ei ole kaatunutta viestinviejää tai tiedustelijaa, jolta voisi lukea.' : 'There is no fallen enemy messenger or scout here to read.';
+    case 'emptyMemory':
+      return fi ? 'Kaatuneella ei ollut käskyä eikä karttaa.' : 'The fallen unit carried no order or map.';
+    case 'letterRead':
+      return fi ? `Kuolleen muisti: ${unitName(m.kind, false, lang)} kantoi käskyä.` : `Memory of the dead: the ${unitName(m.kind, false, lang)} was carrying an order.`;
+    case 'sketchRead':
+      return fi ? `Kuolleen muisti: ${unitName(m.kind, false, lang)} oli piirtänyt karttaa. Se on nyt kartallasi.` : `Memory of the dead: the ${unitName(m.kind, false, lang)} had drawn a map. It is now on yours.`;
     case 'mineFull':
       return fi
         ? (m.big ? `Isossa kultakaivoksessa on jo ${m.cap} työläistä.` : `Kultakaivoksessa on jo ${m.cap} työläistä.`)
@@ -702,6 +793,27 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi ? 'Työläinen ei löydä lisää puita.' : 'Worker cannot find more trees.';
     case 'courierLate':
       return fi ? 'Viestinviejää ei ole kuulunut takaisin.' : 'A messenger has not returned.';
+    case 'pigeonSent':
+      return fi ? 'Viestikyyhky lähti viemään käskyä.' : 'A carrier pigeon flew off with your order.';
+    case 'pigeonWaits':
+      return fi ? 'Viestikyyhky ei lennä yöllä. Se lähtee aamulla.' : 'Pigeons do not fly at night. It will leave at dawn.';
+    case 'pigeonsGrounded':
+      return fi ? 'Viestikyyhkyt eivät lennä ikuisessa yössä' : 'Pigeons cannot fly in endless night';
+    case 'noFreePigeons':
+      if (m.waits) return fi ? 'Kyyhky odottaa aamua toisen käskyn kanssa' : 'The pigeon is waiting for dawn with another order';
+      return fi ? 'Ei vapaita viestikyyhkyjä' : 'No free carrier pigeons';
+    case 'pigeonLate':
+      return fi ? 'Viestikyyhkyä ei ole kuulunut takaisin.' : 'A carrier pigeon has not returned.';
+    case 'pigeonBack': {
+      const words = fi ? UNIT_NAMES_FI : UNIT_NAMES_EN, done = formatCounted(tallied(m.done), words, lang), missed = formatCounted(tallied(m.missed), words, lang);
+      if (fi) return `Viestikyyhky palasi. ${m.done.length ? `Perille meni: ${done}.` : ''}${m.done.length && m.missed.length ? ' ' : ''}${m.missed.length ? `Ei löytynyt: ${missed}.` : ''}`;
+      return `The pigeon is back. ${m.done.length ? `Delivered: ${done}.` : ''}${m.done.length && m.missed.length ? ' ' : ''}${m.missed.length ? `Not found: ${missed}.` : ''}`;
+    }
+    case 'letterFound': {
+      const who = formatCounted(tallied(m.kinds), fi ? UNIT_NAMES_FI : UNIT_NAMES_EN, lang);
+      const what = m.action === 'attack' ? (fi ? 'hyökkää' : 'attack') : m.action === 'stop' ? (fi ? 'seis' : 'stop') : (fi ? 'liiku' : 'move');
+      return fi ? `Luit vihollisen kyyhkyn kirjeen: ${what}${who ? ` (${who})` : ''}.` : `You read an enemy pigeon's letter: ${what}${who ? ` (${who})` : ''}.`;
+    }
     case 'courierDelivered':
       return fi
         ? (m.count === 1 ? 'Viestinviejä palasi: käsky meni perille.' : `Viestinviejä palasi: käsky meni perille ${m.count} joukolle.`)
@@ -743,6 +855,11 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi ? 'Aamu koitti. Näkyvyys palautuu.' : 'Dawn has broken. Visibility is restored.';
     case 'nightFell':
       return fi ? 'Yö laskeutui. Näkyvyys ja käskyalue pienenevät.' : 'Night has fallen. Visibility and command range are reduced.';
+    case 'seaRaid':
+      if (m.raid === 'ships') return fi ? 'Varoitus: vihollisen sotalaivat lähtevät kohti satamaasi!' : 'Warning: enemy warships are setting out for your harbour!';
+      if (m.raid === 'air') return fi ? 'Varoitus: vihollisen pommittajat nousevat ilmaan!' : 'Warning: enemy bombers are taking off!';
+      if (m.gold) return fi ? 'Varoitus: vihollinen lastaa joukkoja laivoihin. Maihinnousu tulee kultasaarelle!' : 'Warning: the enemy is loading troops onto ships to land on the gold island!';
+      return fi ? 'Varoitus: vihollinen lastaa joukkoja laivoihin. Maihinnousu tulee kotisaaresi itärannalle!' : 'Warning: the enemy is loading troops onto ships to land on your eastern shore!';
   }
 }
 
@@ -776,6 +893,8 @@ export type LieMsg =
     goneUnits: [UnitKind, number][];
     goneHouses: [BuildingKind, number][];
     painted: [number, number][];
+    addedMines?: number;
+    goneMines?: number;
     delivered: boolean;
   };
 
@@ -783,14 +902,24 @@ const GENITIVE_FI: Partial<Record<UnitKind, [string, string]>> = {
   scout: ['tiedustelijan', 'tiedustelijasi'],
   spy: ['vakoojan', 'vakoojasi'],
   messenger: ['viestinviejän', 'viestinviejäsi'],
+  pigeon: ['viestikyyhkyn', 'viestikyyhkysi'],
 };
 
 const listJoin = (parts: string[], lang: Lang): string =>
   parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ${lang === 'fi' ? 'ja' : 'and'} ${parts.at(-1)}` : (parts[0] ?? '');
 
+/** Lajien lukumäärät ensiesiintymisen järjestyksessä. */
+function tallied(kinds: readonly UnitKind[]): [UnitKind, number][] {
+  const counts = new Map<UnitKind, number>();
+  for (const k of kinds) counts.set(k, (counts.get(k) ?? 0) + 1);
+  return [...counts];
+}
+
 function formatCounted<K extends string>(counts: readonly [K, number][], words: Record<K, [string, string]>, lang: Lang): string {
   return listJoin(counts.map(([k, c]) => (c === 1 ? `1 ${words[k][0]}` : `${c} ${words[k][1]}`)), lang);
 }
+
+const mineCount = (n: number, fi: boolean): string => (fi ? `${n} ${n === 1 ? 'miina' : 'miinaa'}` : `${n} ${n === 1 ? 'mine' : 'mines'}`);
 
 export function formatLieMsg(m: LieMsg, lang: Lang = currentLang): string {
   const fi = lang === 'fi';
@@ -848,10 +977,12 @@ export function formatLieMsg(m: LieMsg, lang: Lang = currentLang): string {
       const added = [
         ...(m.addedUnits.length ? [formatCounted(m.addedUnits, unitWords, lang)] : []),
         ...(m.addedHouses.length ? [formatCounted(m.addedHouses, houseWords, lang)] : []),
+        ...(m.addedMines ? [mineCount(m.addedMines, fi)] : []),
       ];
       const gone = [
         ...(m.goneUnits.length ? [formatCounted(m.goneUnits, unitWords, lang)] : []),
         ...(m.goneHouses.length ? [formatCounted(m.goneHouses, houseWords, lang)] : []),
+        ...(m.goneMines ? [mineCount(m.goneMines, fi)] : []),
       ];
       if (fi) {
         if (added.length) out.push(`siihen lisättiin ${listJoin(added, 'fi')}`);

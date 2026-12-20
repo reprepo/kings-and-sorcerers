@@ -47,7 +47,7 @@ const makeView = (o: Partial<GameView> = {}): GameView => ({
   resources: { gold: 400, wood: 200, foodUsed: 0, foodCap: 10 },
   upgrades: { weapons: 0, armor: 0 },
   buildings: [], mines: [], commander: { x: 20, y: 20 }, commandAreas: [],
-  chart: { terrain: EMPTY_TERRAIN, seenAt: EMPTY_SEEN, marks: new Map(), buildings: new Map(), mines: [] },
+  chart: { terrain: EMPTY_TERRAIN, seenAt: EMPTY_SEEN, marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
   chartVersion: 1, lights: [], liveTerrain: EMPTY_TERRAIN, liveTerrainVersion: 1,
   own: [], ally: null, allyUnits: [], allyBuildings: [], spectating: false,
   enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],

@@ -2,13 +2,16 @@
 import { beginAreaStep, clampAreaRadius } from './area';
 import { canRepair, isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
-import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canBoard, isCarrier } from './data';
+import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canBoard, canCast, isCarrier, isCaster } from './data';
 import { breakFollowCycle } from './follow';
+import { landingOrder } from './griffins';
 import { formationRowOf, formationTargets } from './formation';
+import { minedFor, sailToSpot } from './mines';
+import { hayUnit } from './powder';
 import { cancelAllDispatches, commandPost } from './messengers';
 import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movement';
 import { slotsAround } from './path';
-import { centreOf, centreOfTile, nearestDrop, rectDist, tileRect } from './places';
+import { centreOf, centreOfTile, nearestDrop, rectDist, sanctumOf, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
 import { canAttackGround, fellsTrees, flies, isArmed, isShip } from './units';
 import { canCarry } from './transport';
@@ -59,6 +62,8 @@ export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uin
     }
   }
   if (spec.kind === 'cast' && p && spec.spell) return { at: p };
+  if (spec.kind === 'promote') { const b = sanctumOf(w, owner, spec.buildingId); return b ? { at: centreOf(b) } : null; }
+  if (spec.kind === 'mine' && p) return { at: p, tiles: spec.points.map(vec) };
   if ((spec.kind === 'follow' || spec.kind === 'board') && p && spec.targetId) return { at: p };
   return null;
 }
@@ -70,6 +75,7 @@ export const stepSpecs = (spec: CommandSpec): StepSpec[] =>
 /** seq annetaan vain, kun käsky korvaa toisen: väärennetyllä on alkuperäisen numero. */
 export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: Addressee[], chart: Uint8Array, seq = w.nextSeq++): Order {
   const from = commandPost(w, owner);
+  const mined = group.some((g) => isShip(g.kind)) ? minedFor(w, owner) : null;
   const order: Order = { seq, by: owner, kind: spec.kind, append: spec.append === true, steps: [], chart, from };
   let at = group; // missä joukko on, kun vaihe alkaa
   let patrolFrom: Addressee[] | null = null; // missä joukko on, kun partio alkaa: sinne palataan kierroksen lopuksi
@@ -89,7 +95,8 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
         : orderTargets(one.points, at, chart, iceRisky(w));
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
-      targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : 0, chart, from,
+      targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : one.kind === 'promote' ? one.buildingId ?? 0 : 0, chart, from,
+      ...(mined ? { mined } : {}),
       ...(isLine ? { line: true } : {}),
       ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
     };
@@ -111,6 +118,11 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
   if (spec.returnHome !== undefined) order.returnHome = spec.returnHome;
   if (spec.repeat !== undefined) order.repeat = spec.repeat;
   if (spec.burrow !== undefined) order.burrow = spec.burrow;
+  if (spec.autocast) order.autocast = { spell: spec.autocast.spell, on: spec.autocast.on };
+  if (spec.shieldWall !== undefined) order.shieldWall = spec.shieldWall;
+  if (spec.land !== undefined) order.land = spec.land;
+  if (spec.trap !== undefined) order.trap = spec.trap;
+  if (spec.trapAll !== undefined) order.trapAll = spec.trapAll;
   return order;
 }
 
@@ -124,7 +136,7 @@ function patrolHome(order: Order, start: Addressee[], chart: Uint8Array, from: V
   const dest = start.length > 0 ? { x, y } : vec(from);
   return {
     id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: 'move', points: [dest], slots, dest,
-    targetId: 0, chart, from, patrol: true,
+    targetId: 0, chart, from, patrol: true, ...(order.steps[0]?.mined ? { mined: order.steps[0].mined } : {}),
   };
 }
 
@@ -231,13 +243,15 @@ function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<numbe
 /** Työ: hallittu ei tee sitä isännälleen. Kyytiin nousu ja purku ovat työtä. */
 const isWork = (s: Pick<Step, 'kind'>): boolean => s.kind !== 'move' && s.kind !== 'attack' && s.kind !== 'cast' && s.kind !== 'follow';
 /** Tekeekö yksikkö vaiheen. held = vihollisen yksikkö, joka on hallinnassa. */
-export const willDo = (kind: UnitKind, held: boolean, step: Pick<Step, 'kind'>): boolean => canDo(kind, step) && !(held && isWork(step));
+export const willDo = (kind: UnitKind, held: boolean, step: Pick<Step, 'kind' | 'spell'>): boolean => canDo(kind, step) && !(held && isWork(step));
 /** Osaako yksikkö tehdä vaiheen. Muut ohittavat sen. */
-export const canDo = (kind: UnitKind, step: Pick<Step, 'kind'>): boolean =>
+export const canDo = (kind: UnitKind, step: Pick<Step, 'kind' | 'spell'>): boolean =>
   step.kind === 'move' || step.kind === 'attack' || step.kind === 'follow' || (
     step.kind === 'board' ? canBoard(kind)
+      : step.kind === 'promote' ? kind === 'apprentice'
       : step.kind === 'unload' ? isCarrier(kind)
-        : step.kind === 'cast' ? kind === 'sorcerer'
+      : step.kind === 'mine' ? kind === 'minelayer'
+        : step.kind === 'cast' ? (step.spell ? canCast(kind, step.spell) : isCaster(kind))
           : kind === 'worker' || (kind === 'commander' && step.kind !== 'gather'));
 
 /**
@@ -247,6 +261,7 @@ export const canDo = (kind: UnitKind, step: Pick<Step, 'kind'>): boolean =>
  * - Jos uudempi vaihe on jo alkanut, korvaavan käskyn omat vaiheet jäävät tekemättä.
  */
 export function receiveOrder(w: World, given: Unit, order: Order): void {
+  if (given.raised) return; // luuranko tottelee vain manaajaansa
   const u = redirected(given, order);
   if (u.received.has(order.seq)) return;
   u.received.add(order.seq);
@@ -256,6 +271,15 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   if (homeNews) { u.returnHome = order.returnHome!; u.homeSeq = order.seq; }
   if (order.repeat !== undefined && order.seq > u.repeatSeq) { u.repeat = order.repeat; u.repeatSeq = order.seq; }
   if (order.burrow !== undefined && u.kind === 'mole' && order.seq > u.burrowSeq) { u.wantBurrow = order.burrow; u.autoDig = false; u.burrowSeq = order.seq; }
+  if (order.autocast && u.kind === 'sorcerer' && !u.thrall && order.seq > u.autocastSeq[order.autocast.spell]) {
+    const { spell, on } = order.autocast;
+    u.autocast = { ...u.autocast, [spell]: on };
+    u.autocastSeq = { ...u.autocastSeq, [spell]: order.seq };
+  }
+  if (order.shieldWall !== undefined && u.kind === 'shieldBearer' && order.seq > u.shieldSeq) { u.shieldWall = order.shieldWall; u.shieldSeq = order.seq; }
+  if (u.kind === 'griffinRider') landingOrder(u, order);
+  if (order.trap !== undefined && u.kind === 'powderCart' && order.seq > u.trapSeq) { u.trap = order.trap; u.trapSeq = order.seq; }
+  if (order.trapAll !== undefined && u.kind === 'powderCart' && order.seq > u.trapAllSeq) { u.trapAll = order.trapAll; u.trapAllSeq = order.seq; }
   if (u.rooted) return;
   let steps = order.steps.filter((s) => willDo(u.kind, u.thrall !== null, s));
   // Jo partioiva saa jonon perään vain uudet partiopisteet: paluu lähtöpaikkaan on jo kierroksessa.
@@ -324,7 +348,7 @@ export function nextStep(w: World, u: Unit): void {
 
 /** Toistetaanko vaihe: rakentamista ja oman kohteen tuhoamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
 function canRepeat(w: World, s: Step): boolean {
-  if (s.kind === 'build' || s.own) return false;
+  if (s.kind === 'build' || s.kind === 'mine' || s.own) return false;
   if (s.targetId) {
     const t = w.byId.get(s.targetId);
     if (!t || t.dead) return false;
@@ -394,6 +418,7 @@ function adoptChart(w: World, u: Unit, chart: Uint8Array): void {
 
 /** false = vaihetta ei voi tehdä tai se ei vaadi mitään, joten jatketaan heti seuraavaan. */
 function beginStep(w: World, u: Unit, step: Step): boolean {
+  u.mined = step.mined ?? null;
   if (step.area) {
     if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
     return beginAreaStep(w, u, step);
@@ -443,8 +468,22 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     u.active = null;
     return true;
   }
+  if (step.kind === 'promote') {
+    if (u.kind !== 'apprentice' || u.promotion || !sanctumOf(w, u.owner, step.targetId)) return false; // toinen käsky ei veloita jo ylennettyä
+    if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
+    halt(u);
+    u.current = step;
+    u.active = null;
+    return true;
+  }
   if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
   u.current = step;
+  if (step.kind === 'mine') {
+    u.misses = 0;
+    if (sailToSpot(w, u, step)) return true;
+    u.current = null;
+    return false;
+  }
 
   const center = step.points[step.points.length - 1];
   const points = step.points.slice(0, -1).map(vec);
@@ -464,11 +503,13 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   const ground = step.kind === 'attack' && step.ground === true && canAttackGround(u.kind);
   const tile = tileOf(areaCenter, w.mapSize);
   const groundTree = ground && fellsTrees(u.kind) && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
-  const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2;
+  const targetId = hayUnit(w, step.targetId);
+  // Lippulaiva on niin hidas, ettei muu laivasto sovita vauhtiaan siihen: se tulee perässä omaa tahtiaan.
+  const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2 && u.kind !== 'flagship';
   u.active = {
     seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
     points, leg: 0, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
-    home: false, from: step.from, onsite: false, arrivedAt: 0, targetId: step.targetId,
+    home: false, from: step.from, onsite: false, arrivedAt: 0, targetId, ...(targetId !== step.targetId ? { hay: true as const } : {}),
     ...(step.own ? { own: true } : {}),
     ...(ground ? { ground: true } : {}), ...(groundTree ? { groundTree: true } : {}),
     ...(march ? { march: step.id, startRem: remainingDist(u, points, 0) } : {}),

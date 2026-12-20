@@ -151,7 +151,7 @@ export function unloadAll(w: World, c: Unit): Unit[] {
   return riders;
 }
 
-function disembark(w: World, p: Unit, at: Vec): void {
+export function disembark(w: World, p: Unit, at: Vec): void {
   p.aboard = 0;
   p.x = p.px = at.x; p.y = p.py = at.y;
   halt(p);

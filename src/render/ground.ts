@@ -5,7 +5,7 @@ import { MAP_SIZE, T, type ClimateView, type Whirlpool } from '../sim/types';
 import type { Art } from './art';
 import type { LightField } from './light';
 import { rand } from './pen';
-import { DEPTH_MAX, LEAD_DEPTH, seaDepth } from './sea';
+import { DEPTH_MAX, LEAD_DEPTH, seaDepth, winterIce } from './sea';
 
 /** Maailman yksiköitä ruutua kohti. */
 export const U = 32;
@@ -954,8 +954,9 @@ export class Ground {
     }
 
     u.uNight = sketch ? 0 : (climate?.nightFactor ?? 0);
-    u.uInkLeads = this.inkField.iceTiles > 0 ? 1 : 0;
-    u.uLiveLeads = this.liveField.iceTiles > 0 ? 1 : 0;
+    const ice = winterIce(climate);
+    u.uInkLeads = ice && this.inkField.iceTiles > 0 ? 1 : 0;
+    u.uLiveLeads = ice && this.liveField.iceTiles > 0 ? 1 : 0;
     u.uPx = px; u.uTime = seconds % 1000; u.uOld = sketch ? 1 : 0;
     u.uSize[0] = w; u.uSize[1] = h;
     for (let i = 0; i < 4; i++) {

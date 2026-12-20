@@ -38,6 +38,20 @@ const TRIALS: Trial[] = [
   { name: 'Tulilaiva – Noble taistelulaiva', a: 'brute', army: { fireShip: 12 }, mix: one('battleship'), sea: true },
   { name: 'Hävittäjälaiva + 4 tulilaivaa – Noble hävittäjälaiva', a: 'brute', army: { fighterShip: 4, fireShip: 4 }, mix: one('fighterShip'), sea: true },
   { name: 'Brute hävittäjälaiva – Noble hävittäjälaiva', a: 'brute', army: { fighterShip: 6 }, mix: one('fighterShip'), sea: true },
+  // Uudet joukot (UUDET_JOUKOT.md). Kilpimies ilman kilpimuuria, griippi ilmasta.
+  { name: 'Brute kentauri – Noble perusseos', a: 'brute', army: { centaur: 12 }, mix: BASIC },
+  { name: 'Brute kentauri – Noble ratsuväki', a: 'brute', army: { centaur: 12 }, mix: one('cavalry') },
+  { name: 'Brute kentauri – Noble miekkamies', a: 'brute', army: { centaur: 12 }, mix: one('swordsman') },
+  { name: 'Brute kentauri – Noble jousimies', a: 'brute', army: { centaur: 12 }, mix: one('archer') },
+  { name: 'Brute kilpimies – Noble miekkamies', a: 'brute', army: { shieldBearer: 16 }, mix: one('swordsman') },
+  { name: 'Brute kilpimies ja jousimies – Noble perusseos', a: 'brute', army: { shieldBearer: 8, archer: 8 }, mix: BASIC },
+  { name: 'Jätti – Noble kilpimies', a: 'brute', army: { giant: 4 }, mix: one('shieldBearer') },
+  { name: 'Griippi – Brute perusseos', a: 'noble', army: { griffinRider: 6 }, mix: BASIC },
+  { name: 'Griippi – Brute miekkamies', a: 'noble', army: { griffinRider: 6 }, mix: one('swordsman') },
+  { name: 'Griippi – Brute jousimies', a: 'noble', army: { griffinRider: 6 }, mix: one('archer') },
+  { name: '2 griippiä + perusseos – Brute perusseos', a: 'noble', army: { griffinRider: 2, swordsman: 6, spearman: 4, archer: 6 }, mix: BASIC },
+  { name: 'Ruutikärry – Noble perusseos', a: 'brute', army: { powderCart: 10 }, mix: BASIC },
+  { name: '4 ruutikärryä + perusseos – Noble perusseos', a: 'brute', army: { powderCart: 4, swordsman: 6, spearman: 4, archer: 6 }, mix: BASIC },
 ];
 const price = (k: TrainableKind, f: Faction): number => { const { cost } = trainInfo(k, f); return cost.gold + cost.wood; };
 const total = (army: Army, f: Faction): number => Object.entries(army).reduce((s, [k, n]) => s + n * price(k as TrainableKind, f), 0);

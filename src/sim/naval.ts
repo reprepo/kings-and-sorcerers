@@ -15,12 +15,13 @@
 //     laskee reitin uudestaan kohdan 1 mukaan. Jos kiertotietä ei vieläkään ole, laiva jatkaa ja rikkoo jään (Unit.icePlow).
 // Joukko hukkuu siis vain, kun väistäminen on mahdotonta tai kun se astuu ruutuun samalla askeleella, jolla laiva tulee siihen.
 import { FIRE_SHIP, FLAGSHIP, SHIP_ICE_SPEED, SUB_SHORE, isShip } from './data';
-import { rescued } from './climate';
+import { rescued, unitSight } from './climate';
 import { changeTerrain } from './movement';
 import { isSea } from './regions';
 import { T, idx, inMap, type Team, type Vec } from './types';
-import { STATS, layerOf, offGround } from './units';
+import { STATS, layerOf, offGround, type Weapon } from './units';
 import { blast, noticeable } from './weapons';
+import { anyIce, iceBroken } from './weather';
 import { dist, tileOf, vec, type Unit, type World } from './world';
 
 /** Unohtaa askelkohtaiset välimuistit, kun maailmaa on muutettu askelten välissä (dev.ts). */
@@ -48,13 +49,17 @@ export function auraOf(w: World, u: Unit): number {
 
 // ---- Tulilaiva ----
 
-/** Tulilaiva räjähtää paikallaan: vahinko kaikille merellä oleville säteen sisällä, myös omille. Tulilaiva tuhoutuu. */
-export function explode(w: World, u: Unit): void {
+/** Räjähdys rannassa osuu maahan, mereen ja rakennuksiin. */
+const ASHORE: Weapon = { ...STATS.fireShip.shore!, hits: ['ground', 'sea'] };
+
+/** Tulilaiva räjähtää paikallaan: vahinko kaikille merellä oleville säteen sisällä, myös omille. Maakohteeseen käsketty (ashore)
+ *  vahingoittaa myös rannan joukkoja ja rakennuksia. Tulilaiva tuhoutuu. */
+export function explode(w: World, u: Unit, ashore = false): void {
   const at = vec(u);
   u.cloakUntil = 0;
   u.foughtAt = w.tick;
   w.hits.push({ kind: 'fireball', from: at, to: at, splash: FIRE_SHIP.radius });
-  blast(w, u.team, at, FIRE_SHIP.radius, STATS.fireShip.weapon!, FIRE_SHIP.damage, u.id);
+  blast(w, u.team, at, FIRE_SHIP.radius, ashore ? ASHORE : STATS.fireShip.weapon!, FIRE_SHIP.damage, u.id);
   u.hp = 0;
   u.dead = true;
 }
@@ -105,7 +110,7 @@ function standsOnIce(w: World): Map<number, Unit[]> {
   if (iceWorld === w && iceTick === w.tick) return iceStands;
   iceWorld = w; iceTick = w.tick;
   iceStands.clear();
-  if (!w.climate.iceActive) return iceStands;
+  if (!anyIce(w)) return iceStands;
   const N = w.mapSize, g = w.ground[0];
   for (const o of w.units) {
     if (!sinks(o)) continue;
@@ -123,7 +128,7 @@ const seenOn = (w: World, ship: { team: Team }, list: readonly Unit[]): boolean 
 
 /** Onko ruutu jäätä, jolla laiva näkee joukon seisovan. Telakka kysyy samaa laivan lähtöpaikasta (places.ts). */
 export function occupiedIce(w: World, ship: { team: Team }, tile: number): boolean {
-  if (!w.climate.iceActive || w.ground[0][tile] !== T.ICE) return false;
+  if (!anyIce(w) || w.ground[0][tile] !== T.ICE) return false;
   const list = standsOnIce(w).get(tile);
   return list !== undefined && seenOn(w, ship, list);
 }
@@ -133,11 +138,11 @@ export function occupiedIce(w: World, ship: { team: Team }, tile: number): boole
  * Tyhjä, jos laiva ei riko jäätä tai jäätä ei ole.
  */
 export function iceToAvoid(w: World, ship: Unit): number[] {
-  if (!breaksIce(ship) || !w.climate.iceActive) return [];
+  if (!breaksIce(ship) || !anyIce(w)) return [];
   const stands = standsOnIce(w);
   if (stands.size === 0) return [];
   const out: number[] = [];
-  const N = w.mapSize, sight = STATS[ship.kind].sight * w.climate.sightMul;
+  const N = w.mapSize, sight = unitSight(w, ship.kind, ship);
   for (const [t, list] of stands) {
     const c = { x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 };
     if (dist(c, ship) <= sight && seenOn(w, ship, list)) out.push(t);
@@ -148,13 +153,13 @@ export function iceToAvoid(w: World, ship: Unit): number[] {
 /** Pinnalla kulkevat laivat rikkovat jään allaan. Kutsutaan liikkeen jälkeen. Alle jääneet maajoukot hukkuvat. */
 export function breakIce(w: World): void {
   const c = w.climate;
-  if (!c.iceActive) return;
+  if (!anyIce(w)) return;
   const N = w.mapSize, g = w.ground[0];
   const broken: number[] = [];
   const units = w.units;
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (u.dead || !breaksIce(u)) continue;
+    if (u.dead || !breaksIce(u) || u.iceStuck > w.tick) continue; // jääsiltaan jäätynyt laiva on ensin jumissa
     const t = tileOf(u, N);
     if (u.icePlow === t) u.icePlow = -1;
     if (g[t] !== T.ICE) continue;
@@ -163,6 +168,7 @@ export function breakIce(w: World): void {
   }
   if (broken.length === 0) return;
   changeTerrain(w, broken, T.WATER, null);
+  iceBroken(w, broken);
   // Hukkuvat lasketaan liikkeen jälkeisistä paikoista. Väistötieto (standsOnIce) on voitu laskea tällä askeleella ennen
   // liikettä, joten siitä puuttuisi joukko, joka astui ruutuun samalla askeleella kuin laiva.
   const drowned = new Map<number, number>();

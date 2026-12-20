@@ -4,6 +4,9 @@ import { buildingView, canPlace, commandUnits, donateResources, planFormation, p
 import { canTrain, cancelBuild, cancelTrain, cancelTrainKind, missingFor, setProdMode, setQuota, setRally, setRepeat, train } from './buildings';
 import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } from './deceit';
 import { lieEntriesOf } from './envoy';
+import { corpseView } from './corpses';
+import { perchOf, roosting } from './pigeons';
+import { areaView } from './weather';
 import { release } from './magic';
 import { aimTower } from './combat';
 import { createDevHandle } from './dev';
@@ -303,33 +306,42 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
     },
     reveal(): RevealView {
       if (!match.over) throw new Error('Totuuden saa nähdä vasta ottelun päätyttyä.');
-      const { team } = w.players[me], told = s.envoys.map((e) => e.deception), fakes = w.forgeries;
-      const lieEntries = [...s.envoys.flatMap(lieEntriesOf), ...forgeryLieEntries(w, me)];
-      return {
-        mapSize: w.mapSize,
-        ...(w.mapKind === 'classic' ? {} : { mapKind: w.mapKind }),
-        terrain: w.ground[team].slice(),
-        whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
-        units: w.units.filter((u) => u.aboard === 0).map((u) => {
-          const owner = w.players[u.owner];
-          return {
-            team: sideOf(team, owner), kind: u.kind, x: u.x, y: u.y,
-            ...(w.colored ? { faction: owner.faction, color: owner.color } : {}),
-          };
-        }),
-        buildings: w.buildings.map((o) => {
-          const owner = w.players[o.owner];
-          return {
-            ...buildingView(o), team: sideOf(team, o),
-            ...(w.colored ? { faction: owner.faction, color: owner.color } : {}),
-          };
-        }),
-        mines: w.mines.map((m) => ({ x: m.x, y: m.y, gold: m.gold, size: m.size })),
-        fakeBridgeTiles: [...told.flatMap((d) => d.fakeBridgeTiles), ...fakes.flatMap((f) => [...f.tiles].filter(([, t]) => t.now === T.BRIDGE).map(([i]) => i))],
-        fakeMarks: [...told.flatMap((d) => d.fakeMarks), ...fakes.flatMap((f) => [...f.marks.values()])].map(({ x, y }) => ({ x, y })),
-        lies: lieEntries.map((m) => formatLieMsg(m)),
-        lieEntries,
-      };
+      return revealOf(s, me);
     },
+  };
+}
+
+/** Koko totuus ottelun päätyttyä, myös se mitä piiloteltiin: miinat, ansat, kotona olevat kyyhkyt, ruumiit ja säävelhon loitsut. */
+export function revealOf(s: Scenario, me: PlayerId): RevealView {
+  const w = s.world;
+  const { team } = w.players[me], told = s.envoys.map((e) => e.deception), fakes = w.forgeries;
+  const lieEntries = [...s.envoys.flatMap(lieEntriesOf), ...forgeryLieEntries(w, me)];
+  return {
+    mapSize: w.mapSize,
+    ...(w.mapKind === 'classic' ? {} : { mapKind: w.mapKind }),
+    terrain: w.ground[team].slice(),
+    whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
+    units: w.units.filter((u) => u.aboard === 0 || roosting(u)).map((u) => {
+      const owner = w.players[u.owner], at = roosting(u) ? perchOf(w, u) : u;
+      return {
+        team: sideOf(team, owner), kind: u.kind, x: at.x, y: at.y, ...(u.landed ? { landed: true as const } : {}),
+        ...(w.colored ? { faction: owner.faction, color: owner.color } : {}),
+      };
+    }),
+    buildings: w.buildings.map((o) => {
+      const owner = w.players[o.owner];
+      return {
+        ...buildingView(o), team: sideOf(team, o),
+        ...(w.colored ? { faction: owner.faction, color: owner.color } : {}),
+      };
+    }),
+    mines: w.mines.map((m) => ({ x: m.x, y: m.y, gold: m.gold, size: m.size })),
+    seaMines: w.seaMines.filter((m) => !m.gone).map((m) => ({ id: m.id, team: sideOf(team, m), x: m.x, y: m.y })),
+    corpses: w.corpses.map((c) => corpseView(w, team, c)),
+    spellAreas: w.spellAreas.map((a) => areaView(w, a)),
+    fakeBridgeTiles: [...told.flatMap((d) => d.fakeBridgeTiles), ...fakes.flatMap((f) => [...f.tiles].filter(([, t]) => t.now === T.BRIDGE).map(([i]) => i))],
+    fakeMarks: [...told.flatMap((d) => d.fakeMarks), ...fakes.flatMap((f) => [...f.marks.values()])].map(({ x, y }) => ({ x, y })),
+    lies: lieEntries.map((m) => formatLieMsg(m)),
+    lieEntries,
   };
 }

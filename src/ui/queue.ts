@@ -1,6 +1,6 @@
 // Käskyjono: Shift pohjassa annetut käskyt kerätään ja lähetetään yhdessä. Puhdas logiikka, ei DOMia.
 import { getLang, tr } from '../i18n';
-import { BUILDINGS } from '../sim/data';
+import { BUILDINGS, isPointSpell } from '../sim/data';
 import { MAP_SIZE, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type PlannedBuildView, type QueueStep, type Resources, type RouteView, type Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
@@ -32,12 +32,13 @@ function toQueueStep(i: StepIntent, mapSize = MAP_SIZE): QueueStep {
         : i.type === 'repair' && i.targetId !== undefined
           ? { kind: 'repair', points: [], targetId: i.targetId }
           : { kind: i.type, points: [], buildingId: i.buildingId };
-    case 'cast': return i.spell === 'fireball'
+    case 'cast': return isPointSpell(i.spell)
       ? { kind: 'cast', points: [clampToMap(i.at, mapSize)], spell: i.spell }
       : { kind: 'cast', points: [], spell: i.spell, targetId: i.targetId };
     case 'follow': return { kind: 'follow', points: [], targetId: i.targetId };
     case 'board': return { kind: 'board', points: [], targetId: i.targetId };
     case 'unload': return { kind: 'unload', points: [clampToMap(i.at, mapSize)] };
+    case 'mine': return { kind: 'mine', points: i.tiles.map((p) => ({ ...p })) };
   }
 }
 
@@ -181,6 +182,7 @@ export function stepLabel(i: StepIntent): string {
       : `Follow ${i.ally ? "ally's " : ''}${KIND_NAMES[i.targetKind][0]}`;
     case 'board': return fi ? `Nouse kyytiin (${KIND_NAMES[i.targetKind][0]})` : `Board ${KIND_NAMES[i.targetKind][0]}`;
     case 'unload': return fi ? 'Pura kuljetus' : 'Unload';
+    case 'mine': return `${fi ? 'Laske miinoja' : 'Lay mines'} × ${i.tiles.length}`;
   }
 }
 
@@ -203,6 +205,8 @@ function knownLabel(q: Known, places: Places): string {
     case 'follow': return fi ? 'Seuraa' : 'Follow';
     case 'board': return fi ? 'Nouse kyytiin' : 'Board';
     case 'unload': return fi ? 'Pura kuljetus' : 'Unload';
+    case 'promote': return fi ? 'Ylennä velhoksi' : 'Promote to sorcerer';
+    case 'mine': return fi ? 'Laske miinoja' : 'Lay mines';
   }
 }
 

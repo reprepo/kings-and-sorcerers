@@ -27,7 +27,7 @@ import { createFleet, escortVoyage, runFleet, shoreGate, type Fleet } from './fl
 import { MINUTE, SECOND, centreOf, gap, least, middle, pointOf, reaches, sum, tileAt } from './geo';
 import { isleAt } from './isles';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Mind } from './mind';
-import { flies, foodOf, isSoldier, valueOf } from './stats';
+import { SPEED, flies, foodOf, isSoldier, valueOf } from './stats';
 import { homeTroops, landed, waveCap, type SeaHooks, type War } from './war';
 
 // ---- Saaret ----
@@ -210,7 +210,7 @@ function freeShips(m: Mind, nav: Naval, near: Vec): OwnView[] {
 }
 const slotsOf = (us: readonly { kind: OwnView['kind'] }[]): number => sum(us as OwnView[], (u) => cargoSize(u.kind));
 const CAPACITY = TRANSPORT_SLOTS[SHIP] ?? 10;
-const SAIL_SPEED = 2.4;
+const SAIL_SPEED = SPEED.transportShip!;
 
 /** Kotisaari: päärakennuksen saari. */
 const homeIsle = (m: Mind): number => isleOf(m, m.home);
@@ -449,7 +449,7 @@ function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): vo
     if (!s.live && seated.length > 0 && seated.every((u) => u && u.live && !u.aboard)) return;
     busy++;
     // Laiva on pysähtynyt lasti kyydissä: purku ei onnistunut (ei rantaa, väärä kartta) tai reitti katkesi.
-    const still = s.live && s.state === 'idle' && !s.awaiting;
+    const still = s.live && s.state !== 'moving' && !s.awaiting; // maatykillään ampuva kuljetus on tilassa 'fighting', mutta se on perillä
     if (!still) { v.idle.delete(sid); if (m.tick <= v.due) return; }
     const since = v.idle.get(sid) ?? m.tick;
     v.idle.set(sid, since);
@@ -459,7 +459,7 @@ function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): vo
     v.failed.push(v.drop[i]);
     doubtAt(m, v.drop[i]);
     v.tries++;
-    if (m.tick > v.due) v.due = m.tick + 90 * SECOND;
+    if (m.tick > v.due) v.due = m.tick + 120 * SECOND;
     const next = v.tries <= 3 && v.kind !== 'evacuate' && v.kind !== 'rescue'
       ? landings(m, v.isle, 1, v.site ? { x: v.site.x + 1.5, y: v.site.y + 1.5 } : v.goal, (p) => gap(p, v.goal) + gap(p, s) * 0.5, (p) => v.failed.every((f) => gap(f, p) > 6))[0]
       : undefined;
@@ -600,7 +600,7 @@ function planSettle(m: Mind, nav: Naval): void {
   nav.claimed.set(target.isle, m.tick);
   nav.stats.settles++;
 }
-const GUARD_RANK: Partial<Record<string, number>> = { archer: 0, spearman: 1, swordsman: 2, cavalry: 3 };
+const GUARD_RANK: Partial<Record<string, number>> = { archer: 0, shieldBearer: 1, spearman: 1, swordsman: 2, centaur: 2, cavalry: 3 };
 const guardRank = (u: OwnView): number => GUARD_RANK[u.kind] ?? 5;
 
 /** Kotisaaren kaivokset ovat tyhjiä: ylimääräiset työläiset viedään saarelle, jonka kaivoksessa on tilaa. */

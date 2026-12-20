@@ -65,7 +65,7 @@ type Stop = RouteView['stops'][number];
 /** Jono sellaisena kuin viimeisenä tulevat joukot sen näkevät, ja siitä jo piirretyt viivat. */
 interface Queue { stops: Stop[]; lines: Vec[][]; chosen: boolean }
 
-const iconOf = (s: Stop): StopIcon => (s.kind === 'assist' || s.kind === 'repair' ? 'build' : s.fight && s.kind === 'move' ? 'attack' : s.kind);
+const iconOf = (s: Stop): StopIcon => (s.kind === 'assist' || s.kind === 'repair' ? 'build' : s.kind === 'promote' ? 'cast' : s.fight && s.kind === 'move' ? 'attack' : s.kind);
 const SAME = 1.3;        // tätä lähempänä olevat pysähdykset ovat sama paikka
 const alike = (a: Stop, b: Stop): boolean => iconOf(a) === iconOf(b) && gap(a.at, b.at) < SAME;
 

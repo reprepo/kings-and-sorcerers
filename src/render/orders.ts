@@ -1,7 +1,7 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
 import { getLang } from '../i18n';
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { canAimTower, canRally, FLAGSHIP, isShip } from '../sim/data';
+import { canAimTower, canRally, FLAGSHIP, isShip, WEATHER } from '../sim/data';
 import { STATS, TOWERS } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type OwnView, type RallyPoint, type RevealView, type Vec } from '../sim/types';
 import { unitArt, type Art } from './art';
@@ -62,8 +62,9 @@ export function auraTargets(own: readonly Pick<OwnView, 'id' | 'kind' | 'x' | 'y
   return out;
 }
 
-/** Loitsun tähtäys: loitsijan paikka ja kantama, osoitettu kohde ja kelpaako se. splash = alueloitsun räjähdyssäde. */
-export interface SpellAim { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number }
+/** Loitsun tähtäys: loitsijan paikka ja kantama, osoitettu kohde ja kelpaako se. splash = alueloitsun räjähdyssäde,
+ *  area = säävelhon alueen säde, tiles = jääsillan ala (ice = ruutu jäätyy). */
+export interface SpellAim { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number; spots?: Vec[]; area?: number; tiles?: { x: number; y: number; ice: boolean }[] } // spots = kaikki kohteet, joihin loitsu kelpaa
 
 export function dashedCircle(g: Graphics, c: Vec, r: number, color: number, width: number, alpha: number, turn = 0, gap = 0.45): void {
   const n = Math.max(12, Math.round(r * 5)), step = (Math.PI * 2) / n;
@@ -641,10 +642,30 @@ export class OrderLayer {
     g.circle(s.from.x * U, s.from.y * U, s.range * U).fill({ color: TONES.cast, alpha: 0.08 });
     dashedCircle(g, s.from, s.range, CREAM, Math.max(5, 4.4 * px), 0.6, turn);
     dashedCircle(g, s.from, s.range, TONES.cast, Math.max(3, 2.4 * px), 0.95, turn);
+    for (const c of s.spots ?? []) {
+      const r = Math.max(0.55, 11 / tilePx), k = 1 + 0.06 * Math.sin(now / 260);
+      g.ellipse(c.x * U, c.y * U, r * k * U, r * k * 0.62 * U).fill({ color: TONES.cast, alpha: 0.16 }).stroke({ width: Math.max(4.5, 4 * px), color: CREAM, alpha: 0.7 });
+      g.ellipse(c.x * U, c.y * U, r * k * U, r * k * 0.62 * U).stroke({ width: Math.max(2.4, 2 * px), color: TONES.cast, alpha: 0.95 });
+    }
     if (!s.target) return;
     const t = s.target, dx = t.x - s.from.x, dy = t.y - s.from.y, len = Math.hypot(dx, dy);
-    if (s.splash) {
-      const fire = s.ok ? 0xd4471a : 0x8a7f74, r = s.splash;
+    if (s.tiles) {
+      const ice = s.ok ? 0x4aa8d8 : RED, width = Math.max(1.6, 1.5 * px), back = WEATHER.bridgeLength / 2, dirX = len > 0 ? dx / len : 1, dirY = len > 0 ? dy / len : 0;
+      for (const q of s.tiles) {
+        g.rect(q.x * U, q.y * U, U, U).fill({ color: q.ice ? 0xdff4ff : 0x8a7f74, alpha: q.ice ? 0.55 : 0.12 });
+        if (q.ice) g.rect(q.x * U, q.y * U, U, U).stroke({ width, color: ice, alpha: 0.95 });
+      }
+      // Pituusakselin nuoli: silta osoittaa loitsijasta poispäin.
+      const tip = { x: (t.x + dirX * back) * U, y: (t.y + dirY * back) * U }, w = 0.42 * U;
+      for (const [k, c] of [[Math.max(7, 6 * px), CREAM], [Math.max(3.5, 3 * px), ice]]) {
+        g.moveTo((t.x - dirX * back) * U, (t.y - dirY * back) * U).lineTo(tip.x, tip.y)
+          .moveTo(tip.x - (dirX + dirY) * w, tip.y - (dirY - dirX) * w).lineTo(tip.x, tip.y).lineTo(tip.x - (dirX - dirY) * w, tip.y - (dirY + dirX) * w)
+          .stroke({ width: k, color: c, alpha: 0.9, cap: 'round', join: 'round' });
+      }
+      return;
+    }
+    if (s.splash || s.area) {
+      const fire = !s.ok ? 0x8a7f74 : s.area ? TONES.cast : 0xd4471a, r = (s.splash ?? s.area)!;
       if (s.ok) for (let d = 0.9 + (now / 900) % 0.55; d < len - r; d += 0.55) g.circle((s.from.x + (dx / len) * d) * U, (s.from.y + (dy / len) * d) * U, Math.max(2.2, 2.2 * px)).fill({ color: fire, alpha: 0.85 }).stroke({ width: Math.max(1.2, 1.2 * px), color: CREAM, alpha: 0.8 });
       g.circle(t.x * U, t.y * U, r * U).fill({ color: fire, alpha: s.ok ? 0.16 : 0.1 });
       dashedCircle(g, t, r, CREAM, Math.max(5, 4.4 * px), 0.65, -turn * 1.6);

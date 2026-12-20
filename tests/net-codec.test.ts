@@ -46,12 +46,13 @@ function mutate(v: GameView, rnd: (n: number) => number): GameView {
     const move = rnd(3), dx = u.x - u.px;
     const next = { ...u, px: u.x, py: u.y, x: move === 0 ? u.x + dx : move === 1 ? u.x : pos(), seenAt: rnd(10) ? tick : u.seenAt, live: rnd(10) > 0 };
     if (rnd(8) === 0) next.queue = Array.from({ length: rnd(4) }, () => ({ kind: 'move', at: { x: pos(), y: pos() }, ...(rnd(2) ? { fight: true } : {}) }));
-    if (rnd(20) === 0) { next.mana = pos(); next.thrall = { until: tick + 5, edit: rnd(2) ? null : { what: 'sketch' } }; }
+    if (rnd(20) === 0) { next.mana = pos(); next.thrall = { until: tick + 5, total: 500, edit: rnd(2) ? null : { what: 'sketch' } }; }
     return next;
   });
   if (rnd(3) === 0) own.push(unit(1_000_000 + rnd(1e6)));
   if (rnd(30) === 0) own = own.reverse();
-  const chart = { terrain: v.chart.terrain.slice(), seenAt: v.chart.seenAt.slice(), marks: new Map(v.chart.marks), buildings: new Map(v.chart.buildings), mines: v.chart.mines.map((m) => ({ ...m })) };
+  const chart = { terrain: v.chart.terrain.slice(), seenAt: v.chart.seenAt.slice(), marks: new Map(v.chart.marks), buildings: new Map(v.chart.buildings), mines: v.chart.mines.map((m) => ({ ...m })), seaMines: new Map(v.chart.seaMines) };
+  if (rnd(4) === 0) { const id = rnd(12); if (!chart.seaMines.delete(id)) chart.seaMines.set(id, { id, x: pos(), y: pos() }); }
   if (rnd(4) === 0) for (let n = rnd(300), at = rnd(9000); n > 0; n--) { chart.terrain[(at + n * (1 + rnd(2))) % 9216] = rnd(10); chart.seenAt[(at + n) % 9216] = tick - rnd(3); }
   if (rnd(4) === 0) { const id = rnd(30); if (!chart.marks.delete(id)) chart.marks.set(id, { id, kind: 'scout', x: pos(), y: pos(), tick }); }
   const path = (): Vec[] => Array.from({ length: 2 + rnd(6) }, () => ({ x: pos(), y: pos() }));

@@ -268,8 +268,10 @@ function listedOffer(w: World, b: Building, kind: ProductKind, exclude?: Product
 const countOf = (w: World, owner: PlayerId, kind: UnitKind, paidOnly = false): number => {
   const b = w.players[owner].belief;
   const alive = (b ? [...b.ghosts.values()].filter((g) => !g.lost && !g.thrall && g.kind === kind) : w.units.filter((u) => u.owner === owner && u.kind === kind)).length;
+  // Yhteyden ulkopuolella lentävä viestikyyhky lasketaan, kunnes sitä ei enää odoteta: kadonneen kuolema ei saa näkyä rajasta.
+  const flying = b && kind === 'pigeon' ? b.expected.filter((e) => e.pigeon && !b.ghosts.has(e.courierId)).length : 0;
   const inQueue = queueOf(w, owner).filter((q) => q.kind === kind && (!paidOnly || !q.unpaid)).length;
-  return alive + inQueue;
+  return alive + flying + inQueue;
 };
 
 /** Rakenteellinen tarkistus jonoon lisäämiselle (ei tarkista varoja eikä ruokaa). */
@@ -361,7 +363,7 @@ export function cancelTrain(w: World, owner: PlayerId, buildingId: number, index
 }
 
 /** Palauttaa maksetun kohdan jäljellä olevan osuuden. Maksamattomasta ei palauteta mitään. */
-function refund(w: World, owner: PlayerId, q: Product): void {
+export function refund(w: World, owner: PlayerId, q: Pick<Product, 'left' | 'total' | 'cost' | 'unpaid'>): void {
   if (q.unpaid) return;
   const p = w.players[owner];
   const share = q.total > 0 ? Math.max(0, Math.min(1, q.left / q.total)) : 1;

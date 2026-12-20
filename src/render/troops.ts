@@ -39,7 +39,7 @@ export function horn(p: Pen, k: Kit, x: number, y: number, dir: 1 | -1, s = 1): 
   p.shape([[x, y + 5 * s], [x + dir * 10 * s, y + 2 * s], [x + dir * 18 * s, y - 8 * s], [x + dir * 17 * s, y - 21 * s], [x + dir * 10 * s, y - 11 * s], [x, y - 6 * s]], k.horn, 2.8, k.ink, 0.6);
 }
 /** Kaareva höyhentöyhtö, joka hulmuaa taakse (vasemmalle). */
-function plume(p: Pen, k: Kit, x: number, y: number, s: number, color: string): void {
+export function plume(p: Pen, k: Kit, x: number, y: number, s: number, color: string): void {
   p.shape([[x, y], [x + 4 * s, y - 16 * s], [x - 8 * s, y - 25 * s], [x - 24 * s, y - 20 * s], [x - 33 * s, y - 4 * s], [x - 23 * s, y - 9 * s], [x - 14 * s, y - 6 * s]], color, 2.8, k.ink, 0.7);
   p.line([[x - 2 * s, y - 8 * s], [x - 11 * s, y - 16 * s], [x - 23 * s, y - 13 * s]], 1.8, k.ink);
 }
@@ -49,14 +49,14 @@ export function beard(p: Pen, k: Kit, x: number, y: number, s: number): void {
   p.line([[x + 1 * s, y + 6 * s], [x + 3 * s, y + 17 * s]], 1.8, k.ink);
 }
 /** Kiillotettu rintahaarniska tunikan päällä. */
-function plate(p: Pen, k: Kit, x: number, y: number, s: number): void {
+export function plate(p: Pen, k: Kit, x: number, y: number, s: number): void {
   p.within([[x - 13 * s, y - 45 * s], [x - 15 * s, y - 27 * s], [x, y - 20 * s], [x + 15 * s, y - 27 * s], [x + 13 * s, y - 45 * s]], k.steel, 2.8, () => {
     p.line([[x - 8 * s, y - 43 * s], [x - 9 * s, y - 28 * s]], 4 * s, k.shine);
   }, 0.35, k.ink);
   p.line([[x - 14 * s, y - 27 * s], [x, y - 20.5 * s], [x + 14 * s, y - 27 * s]], 3, k.gold);
 }
 /** Brutella leveä turkishartiainen vartalo, Noblella hoikka haarniska. */
-function torso(p: Pen, k: Kit, x: number, y: number, s = 1): void {
+export function torso(p: Pen, k: Kit, x: number, y: number, s = 1): void {
   if (k.brute) {
     body(p, k, x, y, s * 1.08);
     p.line([[x - 12 * s, y - 42 * s], [x + 12 * s, y - 18 * s]], 6 * s, k.ink); p.line([[x - 12 * s, y - 42 * s], [x + 12 * s, y - 18 * s]], 3 * s, k.leather);

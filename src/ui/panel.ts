@@ -1,16 +1,17 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CATAPULT_TREE_HITS, isCarrier, isShip } from '../sim/data';
-import type { BuildingKind, Faction, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
+import { BUILDINGS, CATAPULT_TREE_HITS, SHIELD_WALL, isCarrier, isShip, SEA_MINE } from '../sim/data';
+import type { BuildingKind, Faction, GameView, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
 import type { AreaAction } from './area';
 import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
-import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
+import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, SPECIAL_KEYS, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
-import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, summarize, type Activity, type Intent, type Requested, type Switch } from './logic';
+import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type PigeonSwitch, type Requested, type Switch } from './logic';
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
+import { PromoteBox } from './promote';
 import { MagicPanel, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { cargoText, STANCE_UI } from './panel-text';
@@ -39,16 +40,20 @@ const HOME_TEXT: Record<'land' | 'ships' | 'submarine', { label: string; help: s
 };
 
 /** ground = joukkojen maahan ampuminen (G), towerGround = valitun tykkitornin maapiste (G), patrol = partio (P). */
-export type Aim = null | 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow' | 'unload' | 'rally' | 'towerGround';
+export type Aim = null | 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'follow' | 'unload' | 'mine' | 'rally' | 'towerGround';
 
 export interface PanelActions extends BuildingActions, MagicActions {
   order(intent: Intent): void;
-  aim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'unload'): void;
+  aim(mode: 'move' | 'attack' | 'ground' | 'fight' | 'patrol' | 'unload' | 'mine'): void;
   cycleStance(step: 1 | -1): void; // tulitilanappi: vasen klikkaus eteenpäin, oikea taaksepäin
   toggleHold(): void;
   toggleReturn(): void;
   toggleUnitRepeat(): void;
   toggleBurrow(): void;
+  toggleShieldWall(): void;
+  toggleLand(): void;
+  togglePigeon(): void;
+  toggleTrap(key: 'trap' | 'trapAll'): void;
   gather(what: Resource): void;
   assist(): void;
   repair(): void;
@@ -72,6 +77,8 @@ export interface PanelState {
   building: BuildingState | null;
   mine: MineView | null;
   requested: ReadonlyMap<number, Requested>;
+  /** Oppilaan ylennysnappia varten. */
+  scene?: Pick<GameView, 'own' | 'buildings' | 'routes' | 'resources'>;
   aim: Aim;
   areaMode?: AreaAction | null;
   queue: { labels: string[]; count: number } | null; // valittujen tiedetyt käskyt, nykyinen ensin
@@ -82,6 +89,8 @@ export interface PanelState {
   upgrades: Record<UpgradeKind, number> | null; // null = kehityksestä ei vielä kerrota
   messengerFrom: string; // kenen luota lähetti lähtee (suomessa genetiivi)
   burrowNext: boolean;   // kaivautuuko vai nouseeko M.O.L.E seuraavasta painalluksesta
+  landNext: boolean;     // laskeutuuko vai nouseeko griippiratsastaja seuraavasta painalluksesta
+  pigeon: (PigeonSwitch & { on: boolean; night: boolean }) | null; // voiko seuraavan käskyn lähettää viestikyyhkyllä ja onko se valittu
   leaders: number;       // kuningas ja minikomentajat
   soldiers: number;
   idleScouts: number;
@@ -90,6 +99,7 @@ export interface PanelState {
   mapKind?: MapKind; // puuttuu = 'classic'
 }
 
+const WALL_CUT = Math.round((1 - SHIELD_WALL.arrows) * 100);
 const switchText = (s: Switch): string => {
   const fi = getLang() === 'fi';
   return (s.tally === 'all' ? (fi ? 'päällä' : 'on') : s.tally === 'some' ? `${fi ? 'päällä' : 'on'} ${s.count} / ${s.of}` : (fi ? 'pois' : 'off'))
@@ -131,6 +141,8 @@ class QueueList {
     this.list.replaceChildren(...labels.map((t, n) => h('li', {}, `${first + n}. ${t}`)));
   }
 }
+
+const PIGEON_HELP = (): string => tr('Your next order to distant units goes by carrier pigeon: faster than a messenger, but it only tells you whether the order arrived.', 'Seuraava käsky kaukaisille joukoille lähtee viestikyyhkyllä. Se on viestinviejää nopeampi, mutta kertoo vain, menikö käsky perille.');
 
 export class Panel {
   readonly el: HTMLElement;
@@ -178,12 +190,23 @@ export class Panel {
   private repairBtn: HTMLButtonElement;
   private hidden = h('p', { class: 'tila nakymaton' });
   private magic: MagicPanel;
+  private promote: PromoteBox;
   private home: HTMLButtonElement;
   private homeState = h('span', { class: 'arvo' });
   private repeat: HTMLButtonElement;
   private repeatState = h('span', { class: 'arvo' });
   private burrow: HTMLButtonElement;
   private burrowState = h('span', { class: 'arvo' });
+  private shieldWall: HTMLButtonElement;
+  private shieldWallState = h('span', { class: 'arvo' });
+  private land: HTMLButtonElement;
+  private landState = h('span', { class: 'arvo' });
+  private pigeonBtn: HTMLButtonElement;
+  private trap: HTMLButtonElement;
+  private trapState = h('span', { class: 'arvo' });
+  private trapAll: HTMLButtonElement;
+  private trapAllState = h('span', { class: 'arvo' });
+  private mineBtn: HTMLButtonElement;
   private kinds = h('div', { class: 'lajit' });
   private gear = h('p', { class: 'tila' });
   private buildBox: HTMLElement;
@@ -234,6 +257,7 @@ export class Panel {
     this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { toggle: true, key: WORKER_KEYS.repair, help: tr('Click a damaged building or machine, or hold and drag a circle for area repair (double-click or double-press R for area mode).', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle (tuplaklikkaus tai tupla-R avaa aluetilan).') });
     this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
     this.magic = new MagicPanel(faction, act);
+    this.promote = new PromoteBox(() => act.promote(null), false);
     this.home = button(HOME_TEXT.land.label, () => act.toggleReturn(), {
       key: UNIT_KEYS.returnHome, cls: 'valinta koti', toggle: true, help: HOME_TEXT.land.help,
     });
@@ -248,11 +272,27 @@ export class Panel {
     this.repeat.append(this.repeatState);
     this.burrow = button('', () => act.toggleBurrow(), { key: COMBAT_KEYS.burrow, toggle: true, help: tr('Underground, M.O.L.E travels beneath units, buildings, and walls. Switching takes 1 second.', 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.') });
     this.burrow.append(this.burrowState);
+    this.shieldWall = button(tr('Shield wall', 'Kilpimuuri'), () => act.toggleShieldWall(), {
+      key: COMBAT_KEYS.shieldWall, toggle: true,
+      help: tr(`Arrows do ${WALL_CUT}% less damage to friendly units right behind the shield bearer (within ${SHIELD_WALL.reach} tiles), but the bearer moves at half speed.`, `Nuolet tekevät ${WALL_CUT} % vähemmän vahinkoa omiin, jotka ovat aivan kilpimiehen takana (enintään ${SHIELD_WALL.reach} ruutua), mutta kilpimies kulkee puolella nopeudella.`),
+    });
+    this.shieldWall.append(this.shieldWallState);
+    this.land = button('', () => act.toggleLand(), { key: COMBAT_KEYS.burrow, toggle: true, help: tr('On the ground the griffin heals quickly, but melee units can hit it. It takes off by itself when ordered to move.', 'Maassa griippi paranee nopeasti, mutta lähitaistelijat osuvat siihen. Liikekäskystä se nousee itse.') });
+    this.land.append(this.landState);
+    this.pigeonBtn = button(tr('Send by pigeon', 'Lähetä kyyhkyllä'), () => act.togglePigeon(), { toggle: true, help: PIGEON_HELP() });
+    this.trap = button(tr('Trap', 'Ansa'), () => act.toggleTrap('trap'), { key: SPECIAL_KEYS.trap, toggle: true, help: tr('While standing still, the powder cart looks like a haystack to enemies and explodes when one comes next to it. Moving removes the disguise.', 'Paikallaan oleva ruutikärry näyttää viholliselle heinäkuormalta ja räjähtää, kun vihollinen tulee viereen. Liikkeelle lähtö poistaa naamion.') });
+    this.trap.append(this.trapState);
+    this.trapAll = button(tr('Messengers trigger too', 'Myös viestinviejät laukaisevat'), () => act.toggleTrap('trapAll'), { key: `Shift+${SPECIAL_KEYS.trap.toUpperCase()}`, toggle: true, cls: 'rivittyva', help: tr('Off: enemy messengers and scouts pass the trap without setting it off.', 'Pois: vihollisen viestinviejät ja tiedustelijat kulkevat ansan ohi laukaisematta sitä.') });
+    this.trapAll.append(this.trapAllState);
+    this.mineBtn = button(tr('Lay mines', 'Laske miinoja'), () => act.aim('mine'), { key: SPECIAL_KEYS.mine, toggle: true, help: tr(`Then click water or drag a row. A mine costs ${SEA_MINE.gold} gold when it is laid, and you can have ${SEA_MINE.max}. An idle or moving minelayer clears enemy mines within ${SEA_MINE.spotted} tiles.`, `Klikkaa sitten vettä tai vedä rivi. Miina maksaa laskettaessa ${SEA_MINE.gold} kultaa, ja niitä voi olla ${SEA_MINE.max}. Jouten oleva tai liikkuva miinalaiva raivaa vihollisen miinat ${SEA_MINE.spotted} ruudun päästä.`) });
     const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
       h('div', {}, this.aims.move, this.aims.attack, this.aims.ground, this.aims.fight, ...this.gathers),
       h('div', {}, this.aims.patrol, stop, this.repeat),
       h('div', {}, this.unload),
-      h('div', {}, this.burrow),
+      h('div', {}, this.burrow, this.land),
+      h('div', {}, this.shieldWall),
+      h('div', {}, this.trap, this.trapAll),
+      h('div', {}, this.mineBtn),
       this.assistRow,
       h('div', {}, this.home)); // koko leveydellä alimpana
     this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
@@ -262,7 +302,7 @@ export class Panel {
     this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': tr('Build', 'Rakenna') },
       h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow), this.shop.el, this.shop.detail);
 
-    this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, this.queryBtn);
+    this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, h('span', { class: 'kaukonapit' }, this.pigeonBtn, this.queryBtn));
     for (const k of KIND_ORDER) {
       const name = button('', () => act.onlyKind(k), { cls: 'laji', help: tr('Click to select only these.', 'Klikkaus valitsee vain nämä.') });
       const cells = h('span', { class: 'solut', 'aria-hidden': 'true' });
@@ -292,7 +332,7 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      h('div', { class: 'vieritys' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.cargo, this.hidden, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat),
+      h('div', { class: 'vieritys' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.cargo, this.hidden, this.promote.el, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat),
       commands,
     );
 
@@ -363,7 +403,8 @@ export class Panel {
     this.setTitlePicture(oneKind ? `${first.kind}|${faction}` : '');
     show(this.soloStats.el, s.total === 1);
     if (s.total === 1) this.soloStats.set(unitStats(first.kind, faction, first.thrall ? null : state.upgrades));
-    this.magic.update({ units, own: state.own, tick: state.tick, casting: state.casting, tutorial: state.tutorial });
+    this.magic.update({ units, own: state.own, tick: state.tick, casting: state.casting, requested, tutorial: state.tutorial });
+    this.promote.update(state.scene ?? null, units, null, state.tutorial ?? null);
     const cloaked = units.filter((u) => u.hidden);
     show(this.hidden, cloaked.length > 0);
     if (cloaked.length) {
@@ -407,7 +448,8 @@ export class Panel {
     show(this.missing, s.missing > 0); setText(this.missing, `${tr('Missing', 'Kateissa')}${only(s.missing)}`);
     setText(this.state, tr('Status: ', 'Tila: ')
       + s.states.map((x) => (x.count === s.total ? '' : `${x.count} `) + STATE_NAMES[x.state]).join(', ')
-      + (s.burrow.tally === 'all' && s.burrow.of === s.total ? (fi ? ' maan alla' : ' underground') : ''));
+      + (s.burrow.tally === 'all' && s.burrow.of === s.total ? (fi ? ' maan alla' : ' underground') : '')
+      + (s.land.tally === 'all' && s.land.of === s.total ? (fi ? ' maassa' : ' on the ground') : ''));
     // Numerot ovat samat kuin kartalla. Yksittäinen käsky näkyy jo reittinä, joten siitä ei tehdä listaa.
     const q = state.queue, known = q && (q.labels.length > 1 || state.collected.length) ? q.labels : [];
     this.queue.set(q && q.count < s.total
@@ -416,8 +458,14 @@ export class Panel {
     this.collected.set(tr('Added on Shift release:', 'Lisätään, kun päästät Shiftin:'), state.collected, known.length + 1);
     show(this.farRow, s.live < s.total || s.awaiting > 0);
     this.awaiting.classList.toggle('kylla', s.awaiting > 0);
-    setText(this.awaiting, !s.awaiting
-      ? (fi ? `Viestinviejä lähtee ${state.messengerFrom} luota` : `Messenger departs from the ${state.messengerFrom}`)
+    const bird = state.pigeon;
+    setText(this.awaiting, bird?.on ? (bird.waits === 'mine'
+      ? tr("Next order replaces the pigeon's waiting order", 'Seuraava käsky korvaa kyyhkyn odottavan käskyn')
+      : bird.night
+        ? tr('Pigeon takes the next order at dawn', 'Kyyhky vie seuraavan käskyn aamulla')
+        : tr('Pigeon takes the next order', 'Kyyhky vie seuraavan käskyn'))
+      : bird?.waits === 'mine' ? tr('Pigeon delivers the order at dawn', 'Kyyhky vie käskyn aamulla')
+      : !s.awaiting ? (fi ? `Viestinviejä lähtee ${state.messengerFrom} luota` : `Messenger departs from the ${state.messengerFrom}`)
       : s.awaiting === s.total
         ? tr('Order on the way', 'Käsky matkalla')
         : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));
@@ -434,7 +482,23 @@ export class Panel {
         ? `Aseiden taso ${state.upgrades.weapons}, haarniskojen taso ${state.upgrades.armor}`
         : `Weapons level ${state.upgrades.weapons}, armor level ${state.upgrades.armor}`);
     }
-    show(this.burrow.parentElement!, s.burrow.of > 0 && (!tut || tut.commands.burrow));
+    show(this.pigeonBtn, !!bird);
+    if (bird) {
+      setAttr(this.pigeonBtn, 'aria-pressed', String(bird.on)); setAttr(this.pigeonBtn, 'aria-disabled', String(!bird.usable));
+      setButtonLabel(this.pigeonBtn, bird.free ? tr('Send by pigeon', 'Lähetä kyyhkyllä') : tr('Pigeon waits for dawn', 'Kyyhky odottaa aamua'));
+      setAttr(this.pigeonBtn, 'title', bird.free ? PIGEON_HELP()
+        : bird.usable ? tr('Its order has not left yet. Press this, and your next order to the selected units replaces it.', 'Sen käsky ei ole vielä lähtenyt. Paina tätä, niin seuraava käskysi valituille korvaa sen.')
+        : tr('It is at home with an order for other units and leaves at dawn. Select those units to replace the order.', 'Se on kotona muiden joukkojen käskyn kanssa ja lähtee aamulla. Valitse ne joukot, jos haluat korvata käskyn.'));
+    }
+    const digs = s.burrow.of > 0 && (!tut || tut.commands.burrow), lands = s.land.of > 0 && (!tut || tut.commands.land);
+    show(this.burrow, digs); show(this.land, lands);
+    show(this.burrow.parentElement!, digs || lands);
+    setButtonLabel(this.land, state.landNext ? tr('Land', 'Laskeudu') : tr('Take off', 'Nouse ilmaan'), COMBAT_KEYS.burrow);
+    setAttr(this.land, 'aria-pressed', s.land.tally === 'all' ? 'true' : s.land.tally === 'some' ? 'mixed' : 'false');
+    this.land.classList.toggle('tulossa', s.land.onWayOn + s.land.onWayOff > 0);
+    setText(this.landState, s.land.onWayOn + s.land.onWayOff
+      ? tr('order on the way', 'käsky matkalla')
+      : s.land.tally === 'some' ? `${tr('on the ground', 'maassa')} ${s.land.count} / ${s.land.of}` : '');
     setButtonLabel(this.burrow, state.burrowNext ? tr('Burrow underground', 'Kaivaudu maan alle') : tr('Surface', 'Nouse pintaan'), COMBAT_KEYS.burrow);
     const down = s.burrow.onWayOn + s.burrow.onWayOff;
     setAttr(this.burrow, 'aria-pressed', s.burrow.tally === 'all' ? 'true' : s.burrow.tally === 'some' ? 'mixed' : 'false');
@@ -442,6 +506,13 @@ export class Panel {
     setText(this.burrowState, down
       ? tr('order on the way', 'käsky matkalla')
       : s.burrow.tally === 'some' ? `${tr('underground', 'maan alla')} ${s.burrow.count} / ${s.burrow.of}` : '');
+    show(this.shieldWall.parentElement!, s.shieldWall.of > 0 && (!tut || tut.commands.shieldWall));
+    setSwitch(this.shieldWall, this.shieldWallState, s.shieldWall);
+    show(this.trap.parentElement!, s.trap.of > 0 && (!tut || tut.commands.trap));
+    setSwitch(this.trap, this.trapState, s.trap);
+    setSwitch(this.trapAll, this.trapAllState, s.trapAll);
+    show(this.mineBtn.parentElement!, recipients(units, 'mine').length > 0 && (!tut || tut.commands.mine));
+    setAttr(this.mineBtn, 'aria-pressed', String(aim === 'mine'));
     const hasGround = units.some((u) => canAttackGround(u.kind));
     if (hasGround) {
       const others = units.some((u) => isArmed(u.kind) && !canAttackGround(u.kind));

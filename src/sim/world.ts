@@ -1,16 +1,18 @@
 // Totuus: mitä pelissä oikeasti on ja tapahtuu. Pelaaja näkee siitä vain sen, minkä belief.ts päästää läpi.
 import { Rng } from './rng';
-import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, FACTIONS, MANA, MINE_GOLD, MINE_SIZE, MINE_WORKERS, canRow, type Cost } from './data';
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, CASTERS, FACTIONS, MINE_GOLD, MINE_SIZE, MINE_WORKERS, canRow, type Cost } from './data';
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
-  type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
+  type AutoCast, type AutoSpell, type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type LetterView, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
   type DevRules, type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool, sideColors,
 } from './types';
 import { computeRegions, type Regions } from './regions';
 import type { IslandSpec } from './archipelago';
 import type { Belief } from './belief';
+import type { SpellArea } from './weather';
 import { createClimate, type ClimateOptions, type ClimateState } from './climate';
+import type { Corpse, Memory } from './corpses';
 import type { Trip } from './routes';
 import { isArmed, isChief, isSupport, powerTable, sketches, type Multipliers, type PowerTable, type Weapon } from './units';
 
@@ -34,6 +36,7 @@ export interface Step {
   line?: boolean;          // true = joukot sijoitettiin vedetylle linjalle (jokaisella oma hyökkäyskeskipiste)
   area?: AreaSpec;         // BAR-tyylinen dynaaminen ympyräalue (repair, assist, gather, attack, fight)
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
+  mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
 }
@@ -47,10 +50,15 @@ export interface Order {
   steps: Step[];
   stance?: Stance;
   hold?: boolean;
+  autocast?: { spell: AutoSpell; on: boolean };
   fight?: boolean;
   returnHome?: boolean;
   repeat?: boolean;
   burrow?: boolean;
+  shieldWall?: boolean;
+  land?: boolean;          // griippiratsastaja laskeutuu tai nousee
+  trap?: boolean;
+  trapAll?: boolean;
   chart: Uint8Array;
   from: Vec;
 }
@@ -131,6 +139,7 @@ export interface ActiveOrder {
   from: Vec;           // missä kuningas oli, kun käsky lähti
   onsite: boolean;     // hyökkäysalueelle on päästy
   arrivedAt: number;   // milloin omalle paikalle päästiin, 0 = ei vielä
+  hay?: true;          // kohteeksi käskettiin heinäkuorma, joka on naamioitunut ruutikärry
   targetId: number;
   own?: boolean;       // kohde on omalla puolella ja tuhotaan (raze.ts)
   ground?: boolean;    // ampuu suoraan maapisteeseen center
@@ -148,7 +157,8 @@ export interface CourierTarget { id: number; kind: UnitKind; at: Vec; route: Rou
 /** Mitä lähetti näki joukosta käskyn antaessaan. */
 export interface Report {
   unitId: number; kind: UnitKind; x: number; y: number; hp: number;
-  before: UnitState; state: UnitState; stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean; burrowed: boolean;
+  before: UnitState; state: UnitState; stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean; autocast: AutoCast; burrowed: boolean; shieldWall: boolean; landed: boolean;
+  trap: boolean; trapAll: boolean; hay: boolean;
   aboard: number; cargo: number[];
   job: Job | null; carrying: Gather['kind'] | null;
   followId: number;
@@ -189,14 +199,21 @@ export interface Errand extends Dispatch { chief: Unit }
 
 /** Vihollisen hallinta. shadow = yksikkö sellaisena kuin omistaja sen yhä luulee olevan: sen asetukset, vaiheet ja tieto maastosta.
  *  Omistajan käskyt menevät sille. Paikka ja kunto päivittyvät oikeasta. */
-export interface Thrall { until: number; by: number; struck: boolean; readonly shadow: Unit } // by = loitsinut sorcerer, struck = on lyönyt omistajan puolta
+export interface Thrall {
+  until: number; total: number; by: number; struck: boolean; readonly shadow: Unit; // total = koko kesto askelina, by = loitsinut sorcerer, struck = on lyönyt omistajan puolta
+  wait?: number; // automaattihallinnan saalis odottaa velhon luona, kunnes isäntä käskee sitä. Arvo on orderSeq kaappaushetkellä
+}
+
+/** Oppilaan ylennys. left ja total askelina, cost on maksettu hinta, josta jäljellä oleva osuus palautetaan, jos sanctum tuhoutuu. */
+export interface Promotion { left: number; total: number; cost: Cost }
 
 /** Viimeisin hetki, jolloin hallitsija olisi voinut väärentää yksikön piirroksen tai käskyn, ja sorcerer, jonka mana siihen kuluu.
  *  Kesken jäänyt muokkaus ehtii tämän avulla perille (deceit.ts). */
 export interface Pen { tick: number; by: PlayerId; thing: Chart | Courier; caster: Unit }
 
 export interface Unit {
-  readonly id: number; owner: PlayerId; readonly kind: UnitKind;
+  readonly id: number; owner: PlayerId;
+  kind: UnitKind; // vaihtuu vain, kun velhon oppilas ylennetään (promote.ts)
   master: PlayerId; team: Team; // kenen käskyjä tottelee ja kenen puolella taistelee. Muu kuin omistaja vain hallinnan aikana
   thrall: Thrall | null;
   pen: Pen | null;
@@ -204,10 +221,12 @@ export interface Unit {
   hp: number; dead: boolean;
   rooted: boolean; // ei liiku koskaan (vihollisen kuningas)
   stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean; // hold = pitää paikkansa (BAR Hold position)
+  autocast: AutoCast; // velhon automaattiloitsut. Olio vaihdetaan aina uuteen, joten varjo voi jakaa sen
 
   // Käskyt
   orderSeq: number;           // viimeisin käsky, joka korvasi aiemmat. Sitä vanhemmat eivät enää vaikuta
   stanceSeq: number; holdSeq: number; homeSeq: number; repeatSeq: number; burrowSeq: number;
+  autocastSeq: Readonly<Record<AutoSpell, number>>; shieldSeq: number; landSeq: number; trapSeq: number; trapAllSeq: number;
   received: Set<number>;
   active: ActiveOrder | null; // matka, jolla yksikkö on juuri nyt
   current: Step | null;       // vaihe, jota tehdään. null = jouten, kotimatkalla, esteellä tai jatkuvassa keruussa
@@ -235,6 +254,7 @@ export interface Unit {
   vx: number; vy: number;
   mx: number; my: number;  // edellisen askeleen toteutunut siirtymä: tästä ampuja ennakoi liikkeen
   checkX: number; checkY: number; stuck: number;
+  stunUntil: number;   // tainnutettu tähän askeleeseen asti: ei liiku, lyö eikä loitsi (kilpimiehen torjunta)
   ghostUntil: number;  // ei väistele muita tähän asti (ruuhkan purku)
 
   // Taistelu
@@ -246,8 +266,12 @@ export interface Unit {
   rejected: Map<number, number>; // kohde -> askel, johon asti sitä ei yritetä
 
   siege: number;       // rakennus, jota lyödään, 0 = ei mitään
-  shoreTarget: number; // joukko tai rakennus, jota lippulaivan maatykki ampuu (Stats.shore), 0 = ei mitään
+  shoreTarget: number; // joukko tai rakennus, jota laivan maatykki ampuu (Stats.shore), 0 = ei mitään
   repairOwed: Map<PlayerId, Cost>; // koneen korjauksen hinnasta maksamatta oleva osuus maksajittain
+
+  // Kilpimies (shield.ts)
+  shieldWall: boolean; // kilpimuuri: puolet nopeudesta, suojaa takana olevia nuolilta
+  parryAt: number;     // askel, josta alkaen seuraavan lähitaisteluiskun voi torjua
 
   // Työ
   gather: Gather | null;                 // jatkuu, kunnes toisin käsketään
@@ -267,15 +291,34 @@ export interface Unit {
   mound: { x: number; y: number; tick: number } | null; // tuorein kohouma
   exposedUntil: number; // vakooja on paljastunut tähän asti
 
+  // Griippiratsastaja (griffins.ts). turnUntil on laskeutumisen ja nousun kello samoin kuin M.O.L.E:lla
+  landed: boolean;     // maassa: kerros 'ground', ei liiku ennen nousua
+  wantLand: boolean;   // mihin pyritään: ero landed-tietoon aloittaa laskeutumisen tai nousun
+  diveAt: number;      // seuraava syöksyisku on valmis tällä askeleella
+
+  roost: number;       // viestikyyhkyn kotirakennus (pigeons.ts), 0 = ei kotia. Kotona ollessa myös aboard on tämä
+
+  // Ruutikärry (powder.ts)
+  trap: boolean;       // ansa: paikallaan seisova kärry naamioituu heinäkuormaksi
+  trapAll: boolean;    // myös viestinviejät ja tiedustelijat laukaisevat ansan
+  hay: number;         // heinäkuorman tunnus, jonka vihollinen näkee, 0 = ei naamiossa
+  mined: Uint8Array | null; // laivan kiertämät miinaruudut viimeisimmästä käskystä
+  minesGone: Set<number>;   // piirtäjä: kadonneiksi nähdyt miinat, jotka poistuvat pelaajan kartalta piirroksen mukana
+
   // Huijaaminen
   mana: number; castAt: number; castWait: number; // sorcerer. castAt = viimeisin loitsu, castWait = mistä lähtien manaa on odotettu, 0 = ei odota
   cloakUntil: number;                     // näkymättömyyden loppu
   looks: UnitKind | null;                 // miltä valejoukko näyttää
+  letGo: { team: Team; at: number } | null; // minkä puolen hallinnasta yksikkö viimeksi vapautui: automaattihallinta ei kaappaa sitä heti uudestaan
   unmasked: boolean;                      // vihollinen on nyt niin lähellä, että tunnistaa valejoukon
 
   safe: boolean;           // palaava scout, jota vihollinen ei huomaa ennen kuin piirros on perillä
   sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai viestinviejää ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
+
+  // Manaaja ja luurangot (corpses.ts)
+  raised: { from: UnitKind; by: number; until: number; hp: number; damage: number } | null; // luuranko: kenestä ja kenen nostama, milloin hajoaa, oma kesto ja vahinkokerroin
+  learned: Memory[];       // manaajan kuolleilta lukemat tiedot, joita pelaaja ei ole vielä saanut
 
   // Merellä
   readonly oars: boolean;  // Saariston lähetti tai scout: soutaa vedessä omalla veneellään (kulkutapa 'row')
@@ -283,10 +326,12 @@ export interface Unit {
   dived: boolean;          // sukellusvene yli SUB_SHORE ruudun päässä maasta (kerros 'deep'); päivittyy liikkeen jälkeen (naval.ts)
   iceSlow: number;         // laiva rikkoo jäätä: kulkee puolella nopeudella tähän askeleeseen asti (naval.ts)
   iceDodge: number;        // laiva kiertää jäällä seisovaa joukkoa tähän askeleeseen asti: ei oikaise reitillä (movement.ts)
+  iceStuck: number;        // jääsilta jäätyi laivan ympärille: ei liiku eikä riko jäätä ennen tätä askelta (weather.ts)
   icePlow: number;         // jääruutu, jolla seisovan joukon läpi laiva on päättänyt mennä, koska kiertotietä ei ole. -1 = ei mikään
 
   // Kuljetus (transport.ts)
-  aboard: number;          // kuljetus, jonka kyydissä yksikkö on, 0 = ei kyydissä
+  aboard: number;          // kuljetus, jonka kyydissä yksikkö on, tai sanctum, jossa oppilas ylennetään, tai viestikyyhkyn kotirakennus. 0 = ei missään näistä
+  promotion: Promotion | null; // oppilaan ylennys on käynnissä sanctumin (aboard) sisällä
   cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
@@ -302,12 +347,16 @@ export interface Shot {
 }
 
 /** Tapahtuma, joka kuuluu omistajalle. Belief päättää, kuuleeko hän tai joku muu siitä. */
+/** Merimiina vedessä. gone = räjähtänyt, raivattu tai alusta asti väärennetty: vain kartan päivitystä varten (mines.ts). */
+export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y: number; gone?: boolean }
+
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
-    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed';
+    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
+    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
-  unit?: UnitKind;    // betrayed: kohteena oleva joukko
+  unit?: UnitKind;    // betrayed: kohteena oleva joukko, caught: automaattihallinnan saalis
   what: BuildingKind | null;
   research?: UpgradeKind;
   at: Vec;
@@ -340,7 +389,11 @@ export interface Trail { x: number; y: number; tick: number; owner: PlayerId; ma
 
 /** seenBy = puolet, jotka näkivät loitsussa kummankin pään. Ilman sitä ratkaisee pelkkä valo. */
 /** by = puoli, joka ampui maapisteeseen: se näkee laukauksensa, vaikka piste olisi pimeässä. */
-export type Hit = HitView & { seenBy?: boolean[]; by?: Team };
+export type Hit = HitView & { seenBy?: boolean[] };
+
+/** Ammutun viestikyyhkyn kirje. team = lähettäjän puoli, letter = käsky sellaisena kuin joukot olisivat sen saaneet.
+ *  holder = kirjeen poiminut joukko, 0 = kirje on vielä maassa. */
+export interface FallenLetter { holder: number; id: number; x: number; y: number; until: number; team: Team; letter: LetterView }
 
 export interface World {
   readonly mapSize: number;
@@ -365,12 +418,16 @@ export interface World {
   plans: number;           // tällä askeleella reittihakuihin käytetty työ
   units: Unit[];           // elossa olevat, syntymäjärjestyksessä
   byId: Map<number, Unit>;
+  seaMines: SeaMine[];
   nextSeq: number;         // kaikkien käskyillä on yhteinen numerointi, joten kahden käskyn järjestys on aina selvä
   hits: Hit[];
   shots: Shot[];
   trails: Trail[];         // kohoumat, vanhin ensin
   fallen: Unit[];          // tällä askeleella kuolleet
+  letters: FallenLetter[]; // ammuttujen viestikyyhkyjen kirjeet maassa (pigeons.ts)
+  corpses: Corpse[];       // maassa olevat kaatuneet, vanhin ensin
   forgeries: Forgery[];    // väärennökset, jotka kerrotaan vasta lopuksi
+  spellAreas: SpellArea[]; // säävelhon loitsujen alueet, vanhin ensin (weather.ts)
   climate: ClimateState;   // vuodenajat, päivä–yö, jää, lumijäljet ja muta
   dev: DevRules | null;    // yksinpelin devmoden säännöt, null = tavallinen ottelu (dev.ts)
 }
@@ -418,8 +475,8 @@ export function createWorld(
     }),
     whirlpools: whirlpools.map((wh) => ({ ...wh })),
     buildings: [], chopped: new Map(), changed: [], news: [], plans: 0,
-    units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], forgeries: [],
-    climate: createClimate(N, climate, dayNight), dev: null,
+    units: [], byId: new Map(), nextSeq: 1, hits: [], shots: [], trails: [], fallen: [], letters: [], corpses: [], forgeries: [], seaMines: [],
+    spellAreas: [], climate: createClimate(N, climate, dayNight), dev: null,
   };
 }
 
@@ -459,11 +516,15 @@ export function resultFor(w: World, team: Team): GameView['result'] {
 }
 /** Scriptin yksikkö suunnistaa suoraan totuudella, muilla on oma käsityksensä. */
 export const knowsGround = (w: World, u: Unit): boolean => u.nav === w.ground[u.team];
-export const maxHpOf = (w: World, u: { owner: PlayerId; kind: UnitKind }): number => w.players[u.owner].power[u.kind].hp;
+export const maxHpOf = (w: World, u: { owner: PlayerId; kind: UnitKind; raised?: Unit['raised'] }): number => u.raised?.hp ?? w.players[u.owner].power[u.kind].hp;
+/** Joukon vahinkokerroin: luurangolla omansa, muilla lajin ja kehitystason mukaan. */
+export const damageOf = (w: World, u: Unit): number => u.raised?.damage ?? w.players[u.owner].power[u.kind].damage;
 
 export const dist = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
 export const tileOf = (v: Vec, size = MAP_SIZE): number => idx(Math.floor(v.x), Math.floor(v.y), size);
 export const vec = (v: Vec): Vec => ({ x: v.x, y: v.y });
+
+export const NO_AUTOCAST: AutoCast = { mindControl: false, heal: false };
 
 /** given = mitä yksikkö uskoo maastosta. Ilman sitä se tuntee oikean maaston. */
 export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, given?: Uint8Array): Unit {
@@ -472,18 +533,18 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
   const u: Unit = {
     id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, pen: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
     hp: p.power[kind].hp, dead: false, rooted: false,
-    stance: isChief(kind) && kind !== 'flagship' && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), returnHome: sketches(kind) && seat, repeat: false,
-    orderSeq: 0, stanceSeq: 0, holdSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, received: new Set(),
+    stance: isChief(kind) && kind !== 'flagship' && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), returnHome: sketches(kind) && seat, repeat: false, autocast: NO_AUTOCAST,
+    orderSeq: 0, stanceSeq: 0, holdSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, autocastSeq: { mindControl: 0, heal: 0 }, shieldSeq: 0, landSeq: 0, trapSeq: 0, trapAllSeq: 0, received: new Set(),
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
     finished: null, followId: 0, followWork: false, followLast: null, area: null,
     nav, claimed: nav, navTile: -1, goal: null, path: [], pathI: 0, partial: false, cut: false, aim: null,
-    vx: 0, vy: 0, mx: 0, my: 0, checkX: at.x, checkY: at.y, stuck: 0, ghostUntil: 0,
+    vx: 0, vy: 0, mx: 0, my: 0, checkX: at.x, checkY: at.y, stuck: 0, stunUntil: 0, ghostUntil: 0,
     target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, foughtAt: -1e9, rejected: new Map(),
-    siege: 0, shoreTarget: 0, repairOwed: new Map(), gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
-    burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0,
-    mana: kind === 'sorcerer' ? MANA.start : 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false,
-    safe: false, sparedBy: null, sketch: null, courier: null, dispatches: [], meetChiefId: 0, aboard: 0, cargo: [],
-    oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceDodge: 0, icePlow: -1,
+    siege: 0, shoreTarget: 0, repairOwed: new Map(), shieldWall: false, parryAt: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
+    burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, hay: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
+    mana: CASTERS[kind]?.start ?? 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false, letGo: null,
+    safe: false, sparedBy: null, sketch: null, raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [],
+    oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceStuck: 0, iceDodge: 0, icePlow: -1,
   };
   w.units.push(u);
   w.byId.set(u.id, u);

@@ -20,7 +20,8 @@ const SETUPS: Record<string, [Side, Side]> = {
 };
 const AIR: UnitKind[] = ['fighter', 'bomber', 'airTransport', 'flyingWagon'];
 // Factionien omat joukot: montako kukin puoli koulutti ottelun aikana.
-const OWN: UnitKind[] = ['giant', 'flyingWagon', 'fireShip', 'mole', 'spy', 'submarine'];
+const OWN: UnitKind[] = ['giant', 'flyingWagon', 'fireShip', 'mole', 'spy', 'submarine',
+  'shieldBearer', 'centaur', 'powderCart', 'griffinRider', 'weatherMage', 'necromancer', 'apprentice', 'sorcerer', 'pigeon', 'minelayer'];
 const NAVY: UnitKind[] = ['fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'];
 const FOUR: Record<string, Side[]> = {
   '2v2-normal': [{ faction: 'brute', level: 'normal', team: 0 }, { faction: 'noble', level: 'normal', team: 1 }, { faction: 'noble', level: 'normal', team: 0 }, { faction: 'brute', level: 'normal', team: 1 }],
@@ -52,7 +53,7 @@ for (let i = Number(first); i <= Number(last) && sides; i++) {
   // Laajentuminen: exp[k] = minuutti, jolloin valmiita päärakennuksia oli ensimmäisen kerran k + 2; at15/at25 = valmiita
   // päärakennuksia 15. ja 25. minuutilla; lost = menetetyt valmiit päärakennukset; towers = tornit (suurin määrä).
   const most = [0, 1].map(() => ({ air: {} as Record<string, number>, fleet: {} as Record<string, number>, rocket: 0, airComplex: 0, landings: 0, mains: 0, idle: 0, ships: 0, yard: -1, gold0: -1, naval: null as unknown,
-    exp: [] as number[], at15: 0, at25: 0, lost: 0, towers: 0, army20: 0 }));
+    recruits: null as unknown, exp: [] as number[], at15: 0, at25: 0, lost: 0, towers: 0, army20: 0 }));
   const trained = [0, 1].map(() => Object.fromEntries(OWN.map((k) => [k, new Set<number>()])) as Record<string, Set<number>>);
   const readyMains = [new Set<number>(), new Set<number>()];
   const aboard = [new Set<number>(), new Set<number>()];
@@ -88,6 +89,7 @@ for (let i = Number(first); i <= Number(last) && sides; i++) {
   const a = swap ? 1 : 0;
   // Saariston tekoälyn omat tilastot (valtaukset, maihinnousut, evakuoinnit).
   if (isle) [0, 1].forEach((p) => { const n = ais[p]?.inspect()?.naval; if (n) { const { voyages: _v, ...rest } = n; most[p].naval = rest; } });
+  [0, 1].forEach((p) => { most[p].recruits = ais[p]?.inspect()?.recruits ?? null; });
   const winner = r.winner === null ? null : r.winner === a ? 'A' : 'B';
   const own = (p: number): Record<string, number> => Object.fromEntries(OWN.flatMap((k) => (trained[p][k].size > 0 ? [[k, trained[p][k].size]] : [])));
   console.log(JSON.stringify({ setup: name, seed: i, winner, minutes: +r.minutes.toFixed(2), ms: +r.msPerStep.toFixed(4), A: { ...most[a], own: own(a) }, B: { ...most[1 - a], own: own(1 - a) } }));

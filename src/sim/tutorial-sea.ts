@@ -1,6 +1,7 @@
 // Saaristotutoriaalin ohjaaja: 16 vaihetta neljässä luvussa (SAARISTOTUTORIAALI.md). Opettaa meren, laivat, maihinnousun,
 // ilmasodan ja talven jään käsin tehdyllä kartalla (tutorial-sea-map.ts). Vaiheet ovat tiedostoissa tutorial-sea-ch1..4.ts;
 // täällä on alkutilanne, luvat, varojen täydennys, kuninkaiden suoja ja vaiheesta toiseen siirtyminen.
+import { canPromoteIn } from './data';
 import { createBelief, observeOwn, seeWorld } from './belief';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
@@ -54,10 +55,10 @@ export function seaPermissions(step: number, faction: Faction): TutorialPermissi
   if (from('air_complex')) {
     b.push('airComplex');
     p.push('fighter', 'bomber');
-    if (faction === 'brute') p.push('flyingWagon');
+    p.push(faction === 'brute' ? 'flyingWagon' : 'griffinRider');
   }
   if (from('island_capture')) p.push('airTransport');
-  if (from('bombardment')) p.push('battleship', 'flagship', 'castle');
+  if (from('bombardment')) p.push('battleship', 'flagship', 'minelayer', 'castle');
   if (from('final_battle')) b.push('futuristicTech');
   return makePermissions(b, p, s, ALL_COMMANDS);
 }
@@ -149,9 +150,11 @@ export class SeaDirector {
   onCommand(spec: CommandSpec): boolean {
     const perms = this.perms();
     const locked = (s: Pick<CommandSpec, 'kind' | 'building' | 'spell'>): boolean =>
-      (s.kind === 'build' && s.building !== undefined && !perms.buildings.includes(s.building))
+      (s.kind === 'promote' && !canPromoteIn(perms))
+      || (s.kind === 'build' && s.building !== undefined && !perms.buildings.includes(s.building))
       || (s.kind === 'cast' && s.spell !== undefined && !perms.spells.includes(s.spell));
-    if (locked(spec) || spec.then?.some((s) => locked(s))) return false;
+    if (spec.shieldWall !== undefined && !perms.commands.shieldWall) return false;
+    if (locked(spec) || spec.then?.some((s) => locked(s)) || (spec.autocast && !perms.spells.includes(spec.autocast.spell))) return false;
     this.now.onCommand?.(this.kit, spec);
     return true;
   }

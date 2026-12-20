@@ -17,11 +17,11 @@ Kaikki kohdat on vahvistettu 19.12.2026, myös aiemmat ehdotukset.
 | Puoli | Pelaaja valitsee Noblen tai Bruten, ja erikoislaiva vaihtuu sen mukaan |
 | Ilmasota | Neljä vaihetta: torjunta, ilmakeskus, ilmataistelu ja saaren valtaus |
 | Uuden saaren valtaus | Opetetaan kerran, ilmasodan neljännessä osassa |
-| Vihollinen | Hyökkää vain käsikirjoitetuissa kohdissa |
+| Vihollinen | Vaiheissa 1–15 hyökkää vain käsikirjoitetuissa kohdissa, lopputaistelussa ajoittain aaltoina |
 | Menetykset | Kulta, puu ja ruokatila täydentyvät, ja pelaaja tekee uuden laivan tai joukon itse |
 | Linna | Pelaaja saa sen valmiina rannan tulituksen alussa (lippulaiva vaatii linnan) |
 | Talvi | Kesä palaa ennen lopputaistelua |
-| Lopputaistelu | Haastava, vapaavalintainen maihinnousu. Vihollinen puolustaa mutta ei hyökkää |
+| Lopputaistelu | Haastava, vapaavalintainen maihinnousu. Vihollinen puolustaa, täydentää joukkojaan ja hyökkää aaltoina |
 | Häviö lopputaistelussa | Loppuruudussa on myös nappi "Yritä lopputaistelua uudestaan", joka aloittaa vaiheesta 16 valmiilla tukikohdalla ja vakiojoukoilla |
 
 ## 2. Valikko
@@ -151,22 +151,34 @@ Jokaisessa vaiheessa on otsikko, lyhyt ohje, tarkistuslista, lavavalo kohteeseen
 **15. Rannan tulitus**
 * Linnoitus muuttuu ilmaiseksi linnaksi, ja kesä palaa. Jäällä olevat omat joukot siirretään turvaan ennen sulamista.
 * Tehtävä: tee taistelulaiva tai lippulaiva ja tulita vihollisen rantaa käskyllä **Ammu kohtaan (G)**.
-* Opetus: taistelulaiva (kantama 7) on tehokas rakennuksia vastaan, lippulaiva yltää 16 ruutua maalle ja toimii kelluvana komentajana.
+* Opetus: taistelulaiva (kantama 7) on tehokas rakennuksia vastaan, lippulaiva yltää 16 ruutua maalle ja toimii kelluvana komentajana, mutta on hyvin hidas.
 * Valmis, kun yksi vihollisen rantatorneista on tuhottu.
 
 **16. Lopputaistelu**
 * Tehtävä: surmaa vihollisen kuningas.
 * Kaikki tutoriaalissa avatut keinot ovat käytössä, ja pelaaja valitsee ne itse.
 
-| Vihollisen puolustus (säädetään kokeilemalla) | Määrä |
+| Vihollisen puolustus (säädetty kokeilemalla) | Määrä |
 |---|---|
-| Jousi- ja tykkitornit | 6 |
+| Jousi- ja tykkitornit | 7 |
 | Ilotulitustornit | 2 |
-| Sotilaat ja katapultit | noin 24 |
+| Maajoukot | 36: lounaisranta 12, luoteisranta 6, varajoukot 11, kuninkaan henkivartijat 7 |
 | Laivat | 5, joista yksi on taistelulaiva |
 | Hävittäjät | 3 |
 
-* Vihollinen ei hyökkää pelaajan saarille eikä rakenna uusia joukkoja, joten pelaaja saa valmistautua rauhassa ja tehdä useita maihinnousuja.
+* Brutella on varajoukoissa ja henkivartijoissa jätti, Noblella M.O.L.E.
+* **Varajoukot** lähtevät vastaan, kun saarella on vähintään kolme aseistettua pelaajan joukkoa, ja palaavat, kun saari on tyhjä.
+* **Aallot:** ensimmäinen lähtee 2 min 50 s kohdalla, seuraavat 90 sekunnin välein. Vuorossa ovat laivat, pommittajat ja maihinnousu. Joka toinen maihinnousu kohdistuu kultasaarelle, jos pelaajalla on siellä päärakennus. Aallot kovenevat kaksi kertaa, minkä jälkeen ne pysyvät samankokoisina.
+* **Varoitus** tulee 20 sekuntia ennen jokaista aaltoa lokiin, äänellä ja keskelle ruutua.
+* **Täydennys:** kaatuneiden tilalle tulee uusia, kunnes pelaaja tuhoaa rakennuksen. Nämä ovat kortin valinnaisia kohtia, ja rakennukset näkyvät kartalla alusta asti.
+
+| Tuhottu rakennus | Mikä loppuu |
+|---|---|
+| Parakit | Uudet sotilaat ja maihinnousut |
+| Telakka | Uudet laivat, laivahyökkäykset ja maihinnousut |
+| Ilmakeskus | Uudet lentokoneet ja pommitukset |
+| Linnoitus | Kaikki täydennykset ja aallot |
+
 * Pelaajan kuningas voi nyt kuolla, jolloin ottelu on hävitty.
 
 ## 5. Yhteiset säännöt
@@ -182,6 +194,7 @@ Jokaisessa vaiheessa on otsikko, lyhyt ohje, tarkistuslista, lavavalo kohteeseen
 |---|---|---|
 | Ohjaaja | Uusi `src/sim/tutorial-sea.ts` | Alkutilanne, luvat, varojen täydennys ja vaiheesta toiseen siirtyminen |
 | Vaiheet | Uudet `src/sim/tutorial-sea-ch1.ts`–`ch4.ts` | Jokaisen luvun tapahtumat, ehdot ja tekstit |
+| Lopputaistelun vihollinen | Uusi `src/sim/tutorial-sea-foe.ts` | Puolustus, varajoukot, täydennys ja hyökkäysaallot |
 | Vaiheiden pohja | Uusi `src/sim/tutorial-sea-kit.ts` | Vaiheen rajapinta ja apurit, kuninkaiden suoja |
 | Kartta | Uusi `src/sim/tutorial-sea-map.ts` | Saaret, kaivokset ja vaiheiden paikat |
 | Kuninkaan suoja uppoavassa laivassa | `src/sim/sim.ts`, `scenario.ts` | `Scenario.guard`, jota kutsutaan ennen kaatuneiden poistoa |
@@ -209,7 +222,9 @@ Jokaisessa vaiheessa on otsikko, lyhyt ohje, tarkistuslista, lavavalo kohteeseen
 * Jokaisen vaiheen vaatiman laivan tai joukon menettäminen ei jumita peliä.
 * Kuningas ei kuole ennen vaihetta 16.
 * Kesän paluu ei hukuta omia joukkoja.
-* Vihollinen ei hyökkää käsikirjoitettujen kohtien ulkopuolella.
+* Vihollinen ei hyökkää käsikirjoitettujen kohtien ulkopuolella ennen lopputaistelua.
+* Lopputaistelussa aallot alkavat rauhan jälkeen, niistä varoitetaan ja ne kovenevat kattoon asti. Rakennuksen tuhoaminen lopettaa sen täydennykset.
+* Alun armeijan suora rynnäkkö ei riitä kummallakaan rannalla, mutta taitavasti pelaava testipelaaja voittaa kummallakin puolella.
 * Nykyisen tutoriaalin testit menevät läpi muuttumattomina.
 * Selaimessa pelataan koko tutoriaali kerran kummallakin puolella.
 

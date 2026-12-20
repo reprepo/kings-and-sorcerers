@@ -90,7 +90,8 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
       mindControl: 'Mind control',
       cloak: 'Invisibility',
       heal: 'Heal',
-      fireball: 'Fireball',
+      fireball: 'Fireball', iceBridge: 'Ice bridge', fog: 'Fog', mud: 'Mud', headwind: 'Headwind', lightning: 'Lightning',
+      raiseDead: 'Raise dead', corpseBlast: 'Corpse blast', deadMemory: 'Memory of the dead',
     });
     expect(STANCE_UI.fireAtWill.label).toBe('Fire at will');
     expect(STANCE_UI.whenAttacked.label).toBe('Defend');
@@ -129,7 +130,8 @@ describe('pelitermit ja erisnimet molemmilla kielillä', () => {
       mindControl: 'Mielenhallinta',
       cloak: 'Näkymättömyys',
       heal: 'Parannus',
-      fireball: 'Tulipallo',
+      fireball: 'Tulipallo', iceBridge: 'Jääsilta', fog: 'Sumu', mud: 'Muta', headwind: 'Vastatuuli', lightning: 'Salama',
+      raiseDead: 'Nosta kaatunut', corpseBlast: 'Ruumiin räjäytys', deadMemory: 'Kuolleen muisti',
     });
     expect(STANCE_UI.fireAtWill.label).toBe('Hyökkää vapaasti');
     expect(STANCE_UI.whenAttacked.label).toBe('Puolustaudu');
@@ -174,8 +176,8 @@ describe('käyttöliittymän funktiot englanniksi (oletus) ja suomeksi', () => {
     expect(spellFail('mindControl', { id: 1, kind: 'commander', at: { x: 0, y: 0 }, side: 'foe' })).toBe('Cannot mind-control the king');
     expect(castGuide('fireball')).toContain('Fireball');
     expect(castLines('fireball', null, null)[0]!.text).toBe('Fireball: 40 mana');
-    expect(thrallHelp(unit('scout', { thrall: { until: 200, edit: null } }), [])).toContain('sorcerer');
-    expect(closeReason('scout', { until: 100, edit: { what: 'sketch' } }, undefined, 100)).toContain('Mind control ended');
+    expect(thrallHelp(unit('scout', { thrall: { until: 200, total: 1200, edit: null } }), [])).toContain('sorcerer');
+    expect(closeReason('scout', { until: 100, total: 1200, edit: { what: 'sketch' } }, undefined, 100)).toContain('Mind control ended');
     expect(FORGE_LABEL.sketch).toBe('Forge map');
     expect(HIDDEN_TEXT.cloak).toBe('Invisible to all enemies');
     expect(spellFail('heal', { id: 2, kind: 'catapult', at: { x: 0, y: 0 }, side: 'own' })).toBe('Only living units can be healed');

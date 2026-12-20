@@ -1,6 +1,7 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
 import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, TRAINING } from '../sim/data';
+import { isTrainable } from '../sim/units';
 import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
 import { buildingAt, placementTile } from './economy';
@@ -12,7 +13,8 @@ export type Action =
   | { type: 'paint'; value: number; tiles: number[] }
   | { type: 'addMark'; id: number; kind: UnitKind; x: number; y: number }
   | { type: 'addBuilding'; id: number; kind: BuildingKind; x: number; y: number }
-  | { type: 'removeMark' | 'removeBuilding'; id: number };
+  | { type: 'addMine'; id: number; x: number; y: number }
+  | { type: 'removeMark' | 'removeBuilding' | 'removeMine'; id: number };
 
 const TERRAIN_VALUES = [T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRIDGE, T.UNKNOWN] as const;
 export const TERRAINS: readonly { value: number; readonly name: string }[] = TERRAIN_VALUES.map((value) => ({
@@ -21,7 +23,7 @@ export const TERRAINS: readonly { value: number; readonly name: string }[] = TER
 }));
 /** Joukot, joita karttaan voi piirtää: oman factionin omat, koska ne ovat pelaajan joukkoja. */
 export const markKinds = (faction: Faction): UnitKind[] =>
-  KIND_ORDER.filter((k) => k === 'commander' || [undefined, faction].includes(TRAINING[k as keyof typeof TRAINING].faction));
+  KIND_ORDER.filter((k) => k === 'commander' || (isTrainable(k) && [undefined, faction].includes(TRAINING[k].faction)));
 export const HOUSE_KINDS = Object.keys(BUILDINGS) as BuildingKind[];
 
 // ---- Sivellin ----
@@ -53,7 +55,7 @@ export function paintable(chart: Chart, tiles: readonly number[], value: number)
 /** Piirros, jossa luonnoksen vaiheet näkyvät. Alkuperäinen ei muutu. */
 export function applyDraft(base: Chart, actions: readonly Action[], tick: number): Chart {
   const size = mapSizeOf(base.terrain) || MAP_SIZE;
-  const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings), mines: base.mines.map((m) => ({ ...m })) };
+  const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings), mines: base.mines.map((m) => ({ ...m })), seaMines: new Map(base.seaMines) };
   const ground = (b: { x: number; y: number; size: number }): void => { for (const i of footprint(b, size)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = T.GRASS; };
   for (const a of actions) switch (a.type) {
     case 'paint': for (const i of a.tiles) out.terrain[i] = a.value; break;
@@ -63,29 +65,33 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
     case 'removeBuilding': {
       const b = out.buildings.get(a.id);
       if (b && out.buildings.delete(a.id)) ground(b);
+      break;
     }
+    case 'addMine': out.seaMines.set(a.id, { id: a.id, x: a.x, y: a.y }); break;
+    case 'removeMine': out.seaMines.delete(a.id);
   }
   return out;
 }
 
 /** Muutokset lähetettäviksi: maastosta vain lopputulos, ja luonnoksessa lisätty ja taas pyyhitty jää kokonaan pois. */
 export function toEdits(base: Chart, actions: readonly Action[]): MapEdit[] {
-  const gone = new Set(actions.flatMap((a) => (a.type === 'removeMark' || a.type === 'removeBuilding' ? [`${a.type}${a.id}`] : [])));
+  const gone = new Set(actions.flatMap((a) => (a.type === 'removeMark' || a.type === 'removeBuilding' || a.type === 'removeMine' ? [`${a.type}${a.id}`] : [])));
   const tiles = new Map<number, number>(), things: MapEdit[] = [];
   for (const a of actions) switch (a.type) {
     case 'paint': for (const i of a.tiles) tiles.set(i, a.value); break;
     case 'addMark': if (!gone.has(`removeMark${a.id}`)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
     case 'addBuilding': if (!gone.has(`removeBuilding${a.id}`)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
+    case 'addMine': if (!gone.has(`removeMine${a.id}`)) things.push({ type: a.type, x: a.x, y: a.y }); break;
     default: if (a.id >= 0) things.push({ type: a.type, id: a.id });
   }
   // Poistot ennen lisäyksiä, jotta uuden rakennuksen paikka on vapaa.
-  const order = (e: MapEdit): number => (e.type === 'removeMark' || e.type === 'removeBuilding' ? 0 : e.type === 'terrain' ? 1 : 2);
+  const order = (e: MapEdit): number => (e.type === 'removeMark' || e.type === 'removeBuilding' || e.type === 'removeMine' ? 0 : e.type === 'terrain' ? 1 : 2);
   const terrain = [...tiles].filter(([i, v]) => base.terrain[i] !== v).map(([tile, value]): MapEdit => ({ type: 'terrain', tile, value }));
   return [...things, ...terrain].sort((a, b) => order(a) - order(b));
 }
 
 // ---- Mitä saa tehdä ----
-export type Tool = 'mark' | 'building' | 'terrain' | 'erase';
+export type Tool = 'mark' | 'building' | 'terrain' | 'mine' | 'erase';
 /** Miksi väärennöstä ei voi lähettää manan puolesta, tai null. mana = kantamalla olevan sorcererin mana, null = ei tiedossa. */
 export const manaFail = (cost: number, mana: number | null): string | null =>
   (mana !== null && mana < cost
@@ -98,9 +104,17 @@ export function houseSpot(chart: Chart, kind: BuildingKind, mouse: Vec): { at: V
   const hit = [...chart.buildings.values()].some((b) => at.x < b.x + b.size && b.x < at.x + size && at.y < b.y + b.size && b.y < at.y + size);
   return { at, fail: hit ? tr('There is already a building here', 'Tässä on jo rakennus') : null };
 }
-/** Mitä pyyhekumi poistaisi: merkintä ensin, sitten rakennus. Merkinnän etsii kutsuja, koska sen koko riippuu zoomista. */
-export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & { type: 'removeMark' | 'removeBuilding' }) | null {
+/** Käykö miina tähän: vain piirroksen veteen. */
+export function mineFail(chart: Chart, p: Vec): string | null {
+  const n = mapSizeOf(chart.terrain) || MAP_SIZE, t = chart.terrain[idx(Math.floor(p.x), Math.floor(p.y), n)];
+  return t === T.WATER || t === T.ICE ? null : tr('A mine fits only in water', 'Miina käy vain veteen');
+}
+/** Mitä pyyhekumi poistaisi: merkintä ensin, sitten miina ja rakennus. Merkinnän etsii kutsuja, koska sen koko riippuu zoomista. */
+export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & { type: 'removeMark' | 'removeBuilding' | 'removeMine' }) | null {
   if (mark) return { type: 'removeMark', id: mark.id };
+  let mine: number | null = null, best = 0.8;
+  for (const m of chart.seaMines.values()) { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < best) { best = d; mine = m.id; } }
+  if (mine !== null) return { type: 'removeMine', id: mine };
   const b = buildingAt([...chart.buildings.values()], p);
   return b && { type: 'removeBuilding', id: b.id };
 }

@@ -20,7 +20,7 @@ const MAX_CURVE_POINTS = 48;
 /** Missä rivissä maajoukko kulkee: lähitaistelijat eteen, jousimiehet niiden taakse, muut perälle.
  *  Laivoilla ja lentävillä ei ole rivejä lajin mukaan: ne muodostavat oman yhden linjansa (formationTargets). */
 export const FORMATION_ROWS: Partial<Record<UnitKind, number>> = {
-  swordsman: 0, giant: 0, mole: 0, spearman: 1, cavalry: 1, archer: 2, catapult: 3,
+  shieldBearer: 0, swordsman: 0, skeleton: 0, giant: 0, mole: 0, spearman: 1, cavalry: 1, skeletonRider: 1, archer: 2, centaur: 2, skeletonArcher: 2, catapult: 3,
 };
 export const formationRowOf = (k: UnitKind): number => FORMATION_ROWS[k] ?? 4;
 

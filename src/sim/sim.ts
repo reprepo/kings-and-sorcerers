@@ -1,27 +1,37 @@
 // Yksi askel totuutta ja sen jälkeen jokaisen pelaajan tiedon päivitys.
 import { continueAreaCombat, continueAreaWork } from './area';
-import { freezeBelief, hearCourier, knownFoodUsed, linkAllies, noteCourierDeparted, observeOwn, planningMap, say, seeWorld, syncHoldings, transferEstate } from './belief';
+import { freezeBelief, hearCourier, knownFoodUsed, linkAllies, noteCourierDeparted, observeOwn, pigeonLeaves, planningMap, readLetter, say, seeWorld, syncHoldings, transferEstate } from './belief';
+import { stepAutocast } from './autocast';
 import { isDamaged, isMachineDamaged, removeDestroyed, stepConstruction, stepMachineRepair, stepTraining } from './buildings';
 import { emptyChart } from './chart';
 import { recordFallenSnowMarks, stepClimate, stepSnowMarks } from './climate';
 import { fightStep, stepTowers } from './combat';
+import { recordCorpses, skeletonStep, stepCorpses } from './corpses';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
+import { GRIFFIN } from './data';
 import { followUnitStep } from './follow';
+import { griffinStep, stepGriffins } from './griffins';
 import { castStep, release, stepMagic } from './magic';
 import { cancelAllDispatches, chiefDispatchStep, courierStep, messengerMeetStep, stepErrands } from './messengers';
+import { clearMinesOf, layStep, minedFor, stepMines } from './mines';
 import { followOrder, halt, holdPost, lookAround, moveAll, stampBuildings, updateRowing } from './movement';
+import { dropLetters, pigeonStep, settleIn, stepLetters } from './pigeons';
 import { exitSpot } from './places';
+import { promoteStep, stepPromotions } from './promote';
+import { stepTraps, trapStep } from './powder';
 import { clampToMap, makeOrder, nextStep, patrolRepair, receiveOrder, shipSlots, type Berth } from './orders';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
 import { drawSketch } from './scouts';
+import { stunned } from './shield';
 import { moleStep, stepSpies, stepTrails } from './special';
 import { breakIce, updateDiving } from './naval';
 import { boardStep, carryCargo, sinkCargo, unloadAll } from './transport';
 import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
 import { canHealPassively, isArmed, isShip, sketches } from './units';
 import { stepShots } from './weapons';
+import { stepWeather } from './weather';
 import { canAssignMine, fleeStep, mineAt, workStep, type Crews, type UnitCrews } from './workers';
 import { addUnit, alliesOf, dist, matchOver, maxHpOf, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
 
@@ -38,6 +48,7 @@ export function stepScenario(s: Scenario): boolean {
   w.hits = []; w.fallen = []; w.changed = []; w.news = [];
   w.plans = 0;
   stepClimate(w);
+  stepWeather(w);
   const units = w.units;
   const tick = w.tick;
   for (let i = 0; i < units.length; i++) {
@@ -49,11 +60,17 @@ export function stepScenario(s: Scenario): boolean {
   if (!w.dev?.scriptOff) for (let i = 0; i < s.scripts.length; i++) stepScript(w, s.scripts[i]);
 
   const returned: { unit: Unit; courier: Courier }[] = [];
+  stepGriffins(w);
   const crews: Crews = new Map();
   const unitCrews: UnitCrews = new Map();
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (u.dead) continue;
+    if (u.kind === 'pigeon' && !u.thrall) {
+      const courier = pigeonStep(w, u, (bird, c) => { const b = w.players[bird.owner].belief; return b !== null && pigeonLeaves(w, b, bird, c); });
+      if (courier) returned.push({ unit: u, courier });
+      continue;
+    }
     if (u.aboard !== 0) {
       // Kyydissä ei liikuta eikä taistella. Komentaja ojentaa silti odottavat käskyt luokseen tulevalle lähetille.
       if (u.dispatches.length > 0 && !u.thrall) {
@@ -64,6 +81,7 @@ export function stepScenario(s: Scenario): boolean {
       }
       continue;
     }
+    if (stunned(w, u)) continue; // kaikki jää odottamaan tainnutuksen loppua
     if (u.courier !== null && !u.thrall) {
       if (courierStep(w, u)) {
         returned.push({ unit: u, courier: u.courier });
@@ -76,6 +94,8 @@ export function stepScenario(s: Scenario): boolean {
     }
     if (u.meetChiefId !== 0 && !u.thrall && messengerMeetStep(w, u)) continue;
     if (u.kind === 'mole' && moleStep(w, u)) continue;
+    if (u.kind === 'griffinRider' && griffinStep(w, u)) continue;
+    if (u.kind === 'powderCart' && trapStep(w, u)) continue;
     if (u.kind === 'worker' && !u.thrall && fleeStep(w, u)) continue;
     if (u.dispatches.length > 0 && !u.thrall) {
       if (chiefDispatchStep(w, u, (courier, d) => {
@@ -84,9 +104,12 @@ export function stepScenario(s: Scenario): boolean {
       })) continue;
     }
     if (fightStep(w, u) || u.rooted) continue;
+    if (u.raised) { skeletonStep(w, u, crews, unitCrews); continue; }
     if (u.current?.patrol) patrolRepair(w, u); // partioiva työläinen korjaa reitin varrelta
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.current?.kind === 'board') boardStep(w, u);
+    else if (u.current?.kind === 'promote') promoteStep(w, u);
+    else if (u.current?.kind === 'mine') layStep(w, u);
     else if (u.active !== null) followOrder(w, u);
     else if (u.followId !== 0) followUnitStep(w, u, crews, unitCrews);
     else if (u.build !== null || u.gather !== null) { if (!workStep(w, u, crews, unitCrews)) holdPost(w, u); }
@@ -109,6 +132,8 @@ export function stepScenario(s: Scenario): boolean {
   updateDiving(w);
   breakIce(w);
   carryCargo(w);
+  stepMines(w);
+  stepTraps(w);
   stepShots(w);
   stepSnowMarks(w);
   stepTrails(w);
@@ -117,8 +142,11 @@ export function stepScenario(s: Scenario): boolean {
   stepMachineRepair(w, unitCrews);
   trainUnits(w);
   removeDestroyed(w);
+  stepPromotions(w);
   for (let i = 0; i < s.envoys.length; i++) stepEnvoy(w, s.envoys[i]);
   stepMagic(w);
+  stepAutocast(w);
+  stepCorpses(w);
   s.guard?.(w);
   sinkCargo(w);
   const allUnits = w.units;
@@ -135,6 +163,8 @@ export function stepScenario(s: Scenario): boolean {
     w.fallen = fallen;
   }
   recordFallenSnowMarks(w);
+  dropLetters(w);
+  recordCorpses(w);
   const home = returned.length > 0 ? returned.filter((r) => !r.unit.dead) : returned;
   if (w.fallen.length > 0) {
     for (const u of w.fallen) cancelAllDispatches(w, u);
@@ -160,12 +190,17 @@ export function stepScenario(s: Scenario): boolean {
     const maxHp = maxHpOf(w, u);
     if (u.hp >= maxHp || u.target !== 0 || u.siege !== 0) continue;
     if (w.tick - Math.max(u.attackedAt, u.foughtAt) > HEAL_REST) {
-      const heal = u.kind === 'commander' ? KING_HEAL : maxHp * PASSIVE_HEAL_RATE;
+      const heal = u.kind === 'commander' ? KING_HEAL : maxHp * (u.landed ? GRIFFIN.healPerSecond / TPS : PASSIVE_HEAL_RATE);
       u.hp = Math.min(maxHp, u.hp + heal);
     }
   }
   for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) observeOwn(w, p.belief);
   linkAllies(w);
+  stepLetters(w, (reader, at, letter) => {
+    const b = w.players[reader.master].belief;
+    if (b?.contact.has(reader.id)) readLetter(w, b, at, letter);
+    return !b || b.contact.has(reader.id);
+  });
   for (const p of w.players) if (p.belief && p.heir === null && !p.eliminated) inform(w, p, home.length > 0 ? home.filter((r) => r.unit.owner === p.id) : home, over);
   return over;
 }
@@ -204,6 +239,7 @@ function eliminatePlayer(w: World, fallen: Player): void {
   }
   if (razed) removeDestroyed(w);
   fallen.ours.clear();
+  clearMinesOf(w, fallen.id);
   freezeBelief(w, fallen);
   for (const other of w.players) {
     if (other.id !== fallen.id && !other.eliminated && other.belief) {
@@ -240,6 +276,8 @@ function trainUnits(w: World): void {
     const u = addUnit(w, from.owner, kind, exitSpot(w, from, kind), b ? chart.slice() : undefined);
     stampBuildings(w, u);
     if (sketches(kind)) u.sketch = emptyChart(w.mapSize);
+    if (kind === 'pigeon') { settleIn(u, from); continue; } // asuu rakennuksessa eikä lähde kokoontumispisteeseen
+    if (isShip(kind)) u.mined = minedFor(w, from.owner);
     // Ilman kokoontumispistettä joukko (myös työläinen) jää odottamaan rakennuksen viereen.
     if (from.rally) applyRally(w, u, from, from.rally, chart);
   }

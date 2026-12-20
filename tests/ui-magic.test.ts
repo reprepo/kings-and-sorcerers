@@ -17,7 +17,7 @@ const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
   id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'whenAttacked', hold: false, returnHome: false, repeat: false, job: null, carrying: null, followId: null,
   queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: kind === 'sorcerer' ? 50 : null, hidden: null, looks: null, thrall: null, ...o,
 });
-const held = (edit: ThrallView['edit'] = null, until = 200): ThrallView => ({ until, edit });
+const held = (edit: ThrallView['edit'] = null, until = 200): ThrallView => ({ until, total: 1200, edit });
 const foe = (kind: UnitKind, o: Partial<SpellTarget> = {}): SpellTarget => ({ id: 900, kind, at: { x: 12, y: 10 }, side: 'foe', ...o });
 const rich = { gold: 999, wood: 999, foodUsed: 0, foodCap: 99 };
 
@@ -184,8 +184,8 @@ describe('hallitut', () => {
 
 describe('valejoukot', () => {
   it('näyttävät vain oman factionin taistelujoukoilta', () => {
-    expect(decoyLooks('brute')).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber']);
-    expect(decoyLooks('noble')).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'fighter', 'bomber', 'mole']);
+    expect(decoyLooks('brute')).toEqual(['swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber']);
+    expect(decoyLooks('noble')).toEqual(['swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'griffinRider', 'fighter', 'bomber', 'mole']);
   });
   it('ulkoasu vaihtuu vain yhteydessä olevilta', () => {
     const near = unit('decoy', { looks: 'archer' }), far = unit('decoy', { live: false, looks: 'cavalry' });

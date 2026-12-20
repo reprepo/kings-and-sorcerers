@@ -1,9 +1,10 @@
 // Huijaaminen: vihollisen scoutien ja lähettien sieppaus, kartan ja käskyjen väärentäminen sekä valejoukot (docs/VAIHE3.md).
-import { DECOY_MAX, FORGE, SPELLS } from '../sim/data';
-import { T, idx, inMap, passable, type Chart, type MapEdit, type OwnView, type UnitKind, type Vec } from '../sim/types';
+import { DECOY_MAX, FORGE, MANA, PROMOTION, isCarrierOfNews, spellInfo } from '../sim/data';
+import { T, TPS, idx, inMap, passable, type AutoSpell, type Chart, type MapEdit, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, middle, openNear, pointOf, sum, toward, trace } from './geo';
+import { mageKind, mageWanted } from './mages';
 import { foeBase, foesNear, minute, order, ownCount, powerOf, ready, unitCount, type Mind } from './mind';
-import { foodOf, isSoldier, valueOf } from './stats';
+import { SPEED, foodOf, isSoldier, valueOf } from './stats';
 import { guessFoe, otherRoute, rally, type War } from './war';
 
 export interface Deceit {
@@ -15,17 +16,33 @@ export interface Deceit {
 }
 export const createDeceit = (): Deceit => ({ castAt: new Map(), forged: new Set(), launches: 0, movedAt: 0, postAt: -1e9, feint: false });
 
-const isCheap = (k: UnitKind): boolean => k === 'scout' || k === 'messenger';
+/** Velhot ja oppilaat: ne kaappaavat ja väärentävät. Ylennettävä oppilas on sanctumissa. */
+const isTrickster = (u: OwnView): boolean => u.kind === 'sorcerer' || (u.kind === 'apprentice' && u.promoting === undefined);
+/** Montako oppilasta halutaan: tavallinen yhden, vaikea yhdestä kolmeen armeijan kasvaessa. */
+export const apprenticeGoal = (m: Mind, army: number): number =>
+  Math.min(m.skill.apprentices, (army >= 12 && minute(m) > 6 ? 1 : 0) + (army >= 24 && minute(m) > 11 ? 1 : 0) + (army >= 36 && minute(m) > 15 ? 1 : 0));
 
 // ---- Koulutus ----
 
 export function trainTricksters(m: Mind): void {
   const { skill, game, v } = m;
-  if (skill.tricks === 0 || m.tick - m.alarm < 15 * SECOND || sum(m.soldiers, (u) => foodOf(u.kind)) < 20) return;
-  const fountain = ready(m, 'manaFountain')[0], sorcerers = unitCount(m, 'sorcerer');
+  const army = sum(m.soldiers, (u) => foodOf(u.kind));
+  if (skill.tricks === 0 || m.tick - m.alarm < 15 * SECOND) return;
+  const camp = ready(m, 'barracks').find((b) => b.queue.length === 0);
+  if (camp && unitCount(m, 'apprentice') < apprenticeGoal(m, army) && v.resources.gold - 100 >= m.reserve.gold && v.resources.wood - 20 >= m.reserve.wood && game.canTrain(camp.id, 'apprentice') === 'ok') {
+    game.train(camp.id, 'apprentice');
+    v.resources.gold -= 100; v.resources.wood -= 20;
+  }
+  if (army < 20) return;
+  const rising = v.own.filter((u) => u.kind === 'apprentice' && u.promoting !== undefined).length;
+  const fountain = ready(m, 'manaFountain')[0], sorcerers = unitCount(m, 'sorcerer') + rising;
   if (fountain && fountain.queue.length === 0) {
-    const want = skill.tricks === 1 ? 2 : 1;
-    if (sorcerers < want && v.resources.gold - 180 >= m.reserve.gold && game.canTrain(fountain.id, 'sorcerer') === 'ok') game.train(fountain.id, 'sorcerer');
+    const want = skill.tricks === 1 ? 2 : 1, { cost } = PROMOTION;
+    // Oppilaan ylennys on halvempi ja nopeampi kuin uusi velho.
+    const pupil = sorcerers < want ? v.own.find((u) => u.kind === 'apprentice' && u.live && !u.thrall && u.promoting === undefined && u.state === 'idle' && gap(u, centreOf(fountain)) < 25) : undefined;
+    if (pupil && v.resources.gold - cost.gold >= m.reserve.gold && v.resources.wood - cost.wood >= m.reserve.wood) game.command({ unitIds: [pupil.id], kind: 'promote', buildingId: fountain.id, points: [] });
+    else if (!pupil && sorcerers < want && v.resources.gold - 180 >= m.reserve.gold && game.canTrain(fountain.id, 'sorcerer') === 'ok') game.train(fountain.id, 'sorcerer');
+    else if (sorcerers >= want && mageWanted(m, army) && v.resources.gold - 180 >= m.reserve.gold && v.resources.wood - 80 >= m.reserve.wood && game.canTrain(fountain.id, mageKind(m)) === 'ok') game.train(fountain.id, mageKind(m));
   }
   const workshop = ready(m, 'workshop')[0], room = Math.round(DECOY_MAX * (skill.tricks === 1 ? 1 : 0.5)) - unitCount(m, 'decoy');
   if (workshop && room > 0 && workshop.queue.length < 2 && v.resources.gold - 30 >= m.reserve.gold && v.resources.wood - 60 >= m.reserve.wood && v.resources.gold > 250 && v.resources.wood > 150) for (let i = 0; i < Math.min(room, 3); i++) if (game.canTrain(workshop.id, 'decoy') === 'ok') game.train(workshop.id, 'decoy');
@@ -46,11 +63,22 @@ function ambushSpot(m: Mind): Vec | null {
 
 export function runDeceit(m: Mind, d: Deceit, w: War): void {
   if (m.skill.tricks === 0) return;
-  const live = m.v.own.filter((u) => u.live && !u.thrall), sorcerers = live.filter((u) => u.kind === 'sorcerer');
+  const live = m.v.own.filter((u) => u.live && !u.thrall), sorcerers = live.filter((u) => isTrickster(u) && !u.aboard);
+  setAutocast(m, sorcerers);
   for (const u of m.v.own) if (u.thrall) useThrall(m, d, u, sorcerers);
   for (const u of sorcerers) if (!dodge(m, u)) ensnare(m, d, u);
   if (m.tick - d.postAt > 3 * SECOND) { d.postAt = m.tick; takePosts(m, sorcerers); }
   useDecoys(m, d, w, live.filter((u) => u.kind === 'decoy'));
+}
+
+/** Velhon automaattiloitsut tason mukaan. Parannus odottaa, kun väärennettävä saalis on velhon luona: mana tarvitaan siihen. */
+function setAutocast(m: Mind, casters: readonly OwnView[]): void {
+  const prey = m.v.own.some((u) => u.thrall?.edit);
+  for (const spell of ['heal', 'mindControl'] as AutoSpell[]) {
+    const on = m.skill.autocast.includes(spell) && !(spell === 'heal' && prey);
+    const wrong = casters.filter((u) => u.kind === 'sorcerer' && (u.autocast?.[spell] === true) !== on);
+    if (wrong.length > 0) m.game.command({ unitIds: wrong.map((u) => u.id), kind: 'none', points: [], autocast: { spell, on } });
+  }
 }
 
 /** Aseettomat väistävät vihollisia kotiin päin. */
@@ -63,7 +91,13 @@ function dodge(m: Mind, u: OwnView): boolean {
 }
 
 /** Väijytys sillan luona, kun siellä on torni ja manaa riittää. Muuten kodin etureunassa, jossa mana palautuu. */
-function takePosts(m: Mind, sorcerers: OwnView[]): void {
+function takePosts(m: Mind, casters: OwnView[]): void {
+  const sorcerers = casters.filter((u) => u.kind === 'sorcerer');
+  // Oppilaan kantama on lyhyt: se väijyy oman valon reunassa siellä, mistä tiedustelijat ja lähetit tulevat.
+  casters.filter((u) => u.kind === 'apprentice').forEach((u, i) => {
+    const side = [0, 7, -7][i % 3], post = { x: m.home.x + m.front.x * 9 - m.front.y * side, y: m.home.y + m.front.y * 9 + m.front.x * side };
+    if (u.state === 'idle' && gap(u, post) > 3 && (m.walk[idx(Math.floor(post.x), Math.floor(post.y), m.mapSize)] ?? T.WATER) === T.GRASS) order(m, [u], 'move', [post]);
+  });
   const tower = ready(m, 'scoutTower')[0], calm = m.tick - m.alarm > 20 * SECOND;
   const ambush = tower && calm && foesNear(m, centreOf(tower), 14, 20 * SECOND).length === 0 ? centreOf(tower) : null;
   const fountain = ready(m, 'manaFountain')[0], near = fountain ? centreOf(fountain) : m.home;
@@ -77,12 +111,13 @@ function takePosts(m: Mind, sorcerers: OwnView[]): void {
 
 /** Kaappaa lähelle tulevan scoutin, lähetin tai taistelussa vahvimman joukon. */
 function ensnare(m: Mind, d: Deceit, u: OwnView): void {
-  const mana = u.mana ?? 0;
-  const worth = (kind: UnitKind): number => (kind === 'scout' ? 6 : kind === 'messenger' ? 8 : kind === 'spy' ? 4 : mana >= 85 && isSoldier(kind) && kind !== 'flyingWagon' ? valueOf(kind, m.v.enemyFaction) / 25 : -1);
+  const mana = u.mana ?? 0, info = spellInfo(u.kind, 'mindControl'), pupil = u.kind === 'apprentice';
+  if (u.state === 'fighting') return;
+  const worth = (kind: UnitKind): number => (kind === 'scout' ? 6 : kind === 'messenger' || kind === 'pigeon' ? 8 : pupil ? -1 : kind === 'spy' ? 4 : mana >= 85 && isSoldier(kind) && kind !== 'flyingWagon' ? valueOf(kind, m.v.enemyFaction) / 25 : -1);
   let best = 0, target = null;
   for (const e of m.v.enemies) {
     const value = worth(e.kind), away = gap(e, u);
-    if (value < 0 || mana < (isCheap(e.kind) ? SPELLS.mindControl.cheapMana : SPELLS.mindControl.mana) || away > 13 || m.tick - (d.castAt.get(e.id) ?? -1e9) < 5 * SECOND) continue;
+    if (value < 0 || mana < (isCarrierOfNews(e.kind) ? info.cheapMana : info.mana) || away > (e.kind === 'pigeon' ? info.range : info.range + 4.3) || m.tick - (d.castAt.get(e.id) ?? -1e9) < 5 * SECOND) continue;
     const score = value - away * 0.35;
     if (score > best || target === null) { best = score; target = e; }
   }
@@ -102,9 +137,11 @@ function useThrall(m: Mind, d: Deceit, u: OwnView, sorcerers: OwnView[]): void {
     return;
   }
   if (d.forged.has(u.id)) { m.game.release(u.id); return; }
-  const helper = least(sorcerers.filter((o) => gap(o, u) < 45), (o) => gap(o, u));
+  // Auttajan on ehdittävä väärentämisen etäisyydelle ennen hallinnan loppua, ja manan on riitettävä perillä.
+  const need = t.edit?.what === 'sketch' ? FORGE.sketchMana : FORGE.letterMana;
+  const trip = (o: OwnView): number => Math.max(0, gap(o, u) - FORGE.radius) / ((SPEED[u.kind] ?? 2.2) + 2.2) * SECOND;
+  const helper = least(sorcerers.filter((o) => gap(o, u) < 45 && trip(o) < left && (o.mana ?? 0) + (trip(o) / TPS) * MANA.perSecond >= need), trip);
   if (t.edit) {
-    const need = t.edit.what === 'order' ? FORGE.letterMana : FORGE.sketchMana;
     const readyCaster = sorcerers.some((o) => gap(o, u) <= FORGE.radius && (o.mana ?? 0) >= need);
     if (readyCaster) {
       const done = t.edit.what === 'order' ? rewriteOrder(m, u) : redraw(m, u);

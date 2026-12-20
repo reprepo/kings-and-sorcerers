@@ -54,23 +54,24 @@ describe('laivat ja niiden arvot', () => {
     expect(TRAINING.fighterShip).toEqual({ cost: { gold: 140, wood: 110 }, food: 3, seconds: 24 });
     expect(TRAINING.antiAirShip).toEqual({ cost: { gold: 170, wood: 120 }, food: 3, seconds: 28 });
     expect(TRAINING.battleship).toEqual({ cost: { gold: 420, wood: 320 }, food: 7, seconds: 60 });
-    expect(TRAINING.flagship).toEqual({ cost: { gold: 600, wood: 450 }, food: 8, seconds: 80, requires: ['castle'] });
+    expect(TRAINING.flagship).toEqual({ cost: { gold: 600, wood: 450 }, food: 8, seconds: 120, requires: ['castle'] });
+    for (const f of ['brute', 'noble'] as const) expect(trainInfo('flagship', f).seconds, f).toBe(120); // puolen aikakerroin ei vaikuta
     expect(TRAINING.fireShip).toEqual({ cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute' });
     expect(TRAINING.submarine).toEqual({ cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble' });
     const row = (k: UnitKind) => {
       const s = STATS[k], w = s.weapon;
       return [s.hp, s.armor, +(s.speed * TPS).toFixed(3), w ? [w.range, w.dmgMin, w.dmgMax, w.cooldown / TPS, w.splash] : null];
     };
-    expect(row('fighterShip')).toEqual([320, 1, 3.4, [5, 14, 18, 1.4, 0]]);
-    expect(row('antiAirShip')).toEqual([420, 1, 2.6, [7, 16, 22, 1.5, 0]]);
-    expect(row('battleship')).toEqual([1100, 4, 1.5, [7, 50, 65, 3.5, 1.25]]);
-    expect(row('flagship')).toEqual([1400, 5, 1.8, [6, 30, 40, 2.5, 0]]);
-    expect(STATS.flagship.shore).toMatchObject({ range: 16, dmgMin: 6, dmgMax: 9, cooldown: TPS / 4, splash: 0, building: 1.3, hits: ['ground'] });
-    for (const k of SHIPS) if (k !== 'flagship') expect(STATS[k].shore, k).toBeNull();
-    expect(row('fireShip').slice(0, 3)).toEqual([120, 0, 3.6]);
+    expect(row('fighterShip')).toEqual([320, 1, 2.55, [5, 14, 18, 1.4, 0]]);
+    expect(row('antiAirShip')).toEqual([420, 1, 1.95, [7, 16, 22, 1.5, 0]]);
+    expect(row('battleship')).toEqual([1100, 4, 1.125, [7, 50, 65, 3.5, 1.25]]);
+    expect(row('flagship')).toEqual([1400, 5, 0.675, [6, 30, 40, 2.5, 0]]);
+    expect(STATS.flagship.shore).toMatchObject({ range: 16, dmgMin: 12, dmgMax: 18, cooldown: TPS / 2, splash: 0.75, outside: 0.5, look: 'cannon', fells: false, building: 1.3, hits: ['ground'] });
+    for (const k of ['battleship', 'submarine'] as const) expect(STATS[k].shore, k).toBeNull(); // muiden maatykki: shore-guns.test.ts
+    expect(row('fireShip').slice(0, 3)).toEqual([120, 0, 2.7]);
     expect(FIRE_SHIP).toMatchObject({ damage: 190, radius: 2 });
     expect(STATS.fireShip.weapon).toMatchObject({ splash: 2, outside: 1 }); // täysi vahinko koko säteellä
-    expect(row('submarine')).toEqual([120, 0, 2.2, null]);
+    expect(row('submarine')).toEqual([120, 0, 1.65, null]);
     expect(STATS.submarine.sight).toBeCloseTo(9 * Math.SQRT2, 1);
     for (const k of [...WAR, 'fireShip', 'submarine'] as const) expect(SHIPS.has(k)).toBe(true);
   });
@@ -141,7 +142,7 @@ describe('laivat ja niiden arvot', () => {
 });
 
 describe('taistelu merellä', () => {
-  it('taistelulaiva (× 2) ja lippulaiva ampuvat rantaan joukkoja ja rakennuksia; muut laivat eivät satuta kumpaakaan', () => {
+  it('taistelulaiva (× 2) ja lippulaiva ampuvat rantaan 6 ruudun päästä, muut vain käskystä aivan rannasta', () => {
     for (const kind of ['battleship', 'fighterShip', 'antiAirShip', 'flagship'] as const) {
       const a = isles();
       kingAt(a, 20.5, 20.5);
@@ -156,8 +157,7 @@ describe('taistelu merellä', () => {
       const farm = a.raise('farm', 59, 30, 1), full = farm.hp;
       a.command({ unitIds: [ship.id], kind: 'attack', points: [p(60, 31)], targetId: farm.id });
       a.run(25 * TPS);
-      if (shells) expect(farm.hp, kind).toBeLessThan(full);
-      else expect(farm.hp, kind).toBe(full);
+      expect(farm.hp, kind).toBeLessThan(full);
       expect(isSea(a.w.ground[0][tileOf(ship)])).toBe(true);
     }
   });
@@ -262,7 +262,7 @@ describe('lippulaiva', () => {
     expect(UNIT_LIMITS.flagship).toBe(1);
     expect(buy(a, yard, 'flagship')).toBe('ok');
     expect(buy(a, yard, 'flagship')).toBe('limit');
-    a.until(() => a.w.units.some((u) => u.kind === 'flagship'), 90 * TPS);
+    a.until(() => a.w.units.some((u) => u.kind === 'flagship'), 125 * TPS);
     syncHoldings(a.w, a.b);
     expect(canTrain(a.w, 0, yard.id, 'flagship', 0)).toBe('limit');
     kill(a.w.units.find((u) => u.kind === 'flagship')!);
@@ -526,7 +526,7 @@ describe('talvi: jäänmurto ja railot', () => {
     a.command({ unitIds: [sub.id], points: [p(46.5, 30.5)] });
     a.command({ unitIds: [m.id], points: [p(46.5, 60.5)] });
     a.run(2 * TPS);
-    expect(40.5 - sub.y).toBeGreaterThan(2.2 * 2 * 0.85);
+    expect(40.5 - sub.y).toBeGreaterThan(STATS.submarine.speed * TPS * 2 * 0.85);
     for (let y = 30; y <= 60; y++) expect(a.w.ground[0][idx(46, y)], `y ${y}`).toBe(T.ICE);
   });
 
@@ -621,7 +621,7 @@ describe('verkko ja determinismi', () => {
       const m = { t: 'train', buildingId: 5, kind };
       expect(parseClientMessage(JSON.stringify(m))).toEqual(m);
     }
-    expect(PROTOCOL_VERSION).toBe(7);
+    expect(PROTOCOL_VERSION).toBe(8);
     const a = isles({ faction: 'noble', seasons: true });
     a.w.tick = a.w.climate.seasonTicks * 2 - 1;
     a.run(1);

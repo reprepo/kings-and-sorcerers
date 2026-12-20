@@ -8,6 +8,7 @@ import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_S
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
 import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, UNIT_HELP } from './names';
+import { PromoteBox } from './promote';
 import { Shop, type Offer, type Ware } from './shop';
 
 export interface BuildingActions {
@@ -24,11 +25,13 @@ export interface BuildingActions {
   towerGround(): void;
   /** Tykkitorni lopettaa maapisteen ampumisen ja palaa automaattiseen tulitukseen. */
   towerStop(): void;
+  /** Ylentää velhon oppilaan: building = valittu sanctum (lähin oppilas), null = valitut oppilaat lähimmässä sanctumissa. */
+  promote(buildingId: number | null): void;
 }
 /** Kaikki, mistä rakennuksen paneeli piirretään. */
 export interface BuildingState {
   building: BuildingView;
-  town: Pick<GameView, 'buildings' | 'upgrades' | 'faction' | 'resources'>;
+  town: Pick<GameView, 'buildings' | 'upgrades' | 'faction' | 'resources'> & Partial<Pick<GameView, 'own' | 'routes'>>;
   problem(kind: ProductKind): Shortage | null;
   rallying: boolean;
   rallyLabel: string;
@@ -90,6 +93,7 @@ export class BuildingPanel {
   private queueMore = h('span', { class: 'lisaa' });
   private rallyStatus = h('p', { class: 'tila' });
   private making = h('div', { class: 'koulutus' });
+  private promote: PromoteBox;
   private verb = h('h3');
   private unfinished = h('p', { class: 'rakenteilla' }, tr('Under construction.', 'Rakenteilla.'));
   private shop: Shop<ProductKind>;
@@ -172,11 +176,12 @@ export class BuildingPanel {
         'Peruu keskeneräisen työmaan ja vapauttaa paikan. Rakentamaton osuus hinnasta palautetaan, samoin jonon jo maksetut kohdat.',
       ),
     });
+    this.promote = new PromoteBox(() => act.promote(this.id), true);
     this.making.append(this.verb, this.unfinished, this.shop.el, this.shop.detail, this.repeatMark, this.queueTitle, queue);
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp, this.cancelBuildBtn);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),
-      h('div', { class: 'vieritys' }, this.site, this.note, this.towerStatus, this.making), this.rallyBox, this.towerBox);
+      h('div', { class: 'vieritys' }, this.site, this.note, this.towerStatus, this.making, this.promote.el), this.rallyBox, this.towerBox);
   }
 
   update(s: BuildingState | null): void {
@@ -203,6 +208,9 @@ export class BuildingPanel {
       'Select a worker or the king and press Help build. You can also right-click the site.',
       'Valitse työläinen tai kuningas ja paina Auta rakentamaan. Voit myös klikata työmaata hiiren oikealla.',
     ));
+
+    const { own, routes } = s.town;
+    this.promote.update(own && routes ? { ...s.town, own, routes } : null, [], b, s.tutorial ?? null);
 
     const rallyable = canRally(b.kind);
     show(this.rallyBox, rallyable);

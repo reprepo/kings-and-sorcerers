@@ -1,6 +1,6 @@
 // Keskitetty pikanäppäinkartta ja yhdenmukainen "Nimi (x)" -muotoilu.
 // Kaikki näppäimet johdetaan englanninkielisistä nimistä ilman ristiriitoja saman kontekstin sisällä.
-import type { BuildingKind, ProductKind, SpellKind } from '../sim/types';
+import type { AutoSpell, BuildingKind, ProductKind, SpellKind } from '../sim/types';
 
 /** Palauttaa nimen pikanäppäimellä muodossa "Nimi (x)". */
 export function withKey(label: string, key?: string | null): string {
@@ -15,10 +15,24 @@ export const UNIT_KEYS = { move: 'm', stop: 's', follow: 'o', returnHome: 'h', s
 export const CARRIER_KEYS = { unload: 't' } as const;
 /** A = hyökkää kohteeseen tai alueelle, G = ammu maapisteeseen (räjähtävät ampujat). Väärennys on Z: G on maahan ampumisen
  *  ja V velhon näkymättömyysloitsun, ja hallitun viestinviejän voi valita yhdessä velhon kanssa. */
-export const COMBAT_KEYS = { attack: 'a', fight: 'f', burrow: 'b', release: 'r', forge: 'z', ground: 'g' } as const;
+export const COMBAT_KEYS = { attack: 'a', fight: 'f', burrow: 'b', shieldWall: 'x', release: 'r', forge: 'z', ground: 'g' } as const;
+/** Ruutikärryn ansa (vain Brute; Noblen säävelholla K on salama) ja miinarivi. Loitsut menevät näiden edelle sekavalinnassa.
+ *  Shift+K: laukaisevatko ansan myös viestinviejät ja tiedustelijat. */
+export const SPECIAL_KEYS = { trap: 'k', mine: 'n' } as const;
 /** BAR-tyyli: L kiertää tulitilaa (Shift+L taaksepäin), D kytkee paikan pitämisen. */
 export const STANCE_KEYS = { cycle: 'l', hold: 'd' } as const;
-export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'i', cloak: 'v', heal: 'y', fireball: 'e' };
+export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'i', cloak: 'v', heal: 'y', fireball: 'e',
+  // Säävelho (Noble) ja manaaja (Brute) ovat eri puolilla, joten ne saavat käyttää samoja näppäimiä.
+  iceBridge: 'j', fog: 'u', mud: 'n', headwind: 'w', lightning: 'k',
+  raiseDead: 'j', corpseBlast: 'u', deadMemory: 'n',
+};
+/** Velhon automaattiloitsut näppäimellä (hiirellä loitsun oikea nappi): Shift+X = hallinta, Shift+Z = parannus. Shift + loitsun näppäin
+ *  on jonoon lisättävä loitsu, joten se ei käy. Pelkkä X on kilpimuuri ja Z väärennys. */
+export const AUTOCAST_KEYS: Record<AutoSpell, { key: string; shift: boolean; label: string }> = {
+  mindControl: { key: 'x', shift: true, label: 'Shift+X' }, heal: { key: 'z', shift: true, label: 'Shift+Z' },
+};
+/** Ylennä velhon oppilas valitussa magical sanctumissa. */
+export const PROMOTE_KEY = 'p';
 export const WORKER_KEYS = { gatherGold: 'g', gatherWood: 'w', assist: 'i', repair: 'r' } as const;
 export const BUILD_TAB_KEYS = ['z', 'x', 'v'] as const;
 
@@ -58,15 +72,15 @@ export const REPEAT_KEY = { key: 'r', shift: true, label: 'Shift+R' } as const;
 
 export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKind, string>>>> = {
   main: { worker: 'w', messenger: 'm', minicommander: 'c', fortress: 'f' },
-  fortress: { worker: 'w', messenger: 'm', minicommander: 'c', castle: 'a' },
-  castle: { worker: 'w', messenger: 'm', minicommander: 'c' },
-  barracks: { swordsman: 's', spearman: 'e', archer: 'a', cavalry: 'c', scout: 'o', giant: 'g', spy: 'y' },
-  workshop: { catapult: 'c', mole: 'm', decoy: 'd' },
-  airComplex: { fighter: 'h', bomber: 'b', airTransport: 't', flyingWagon: 'f' },
-  manaFountain: { sorcerer: 'o' },
+  fortress: { worker: 'w', messenger: 'm', minicommander: 'c', pigeon: 'p', castle: 'a' },
+  castle: { worker: 'w', messenger: 'm', minicommander: 'c', pigeon: 'p' },
+  barracks: { swordsman: 's', spearman: 'e', archer: 'a', cavalry: 'c', scout: 'o', giant: 'g', spy: 'y', shieldBearer: 'h', centaur: 'n', apprentice: 'p' },
+  workshop: { catapult: 'c', mole: 'm', decoy: 'd', powderCart: 'p' },
+  airComplex: { fighter: 'h', bomber: 'b', airTransport: 't', flyingWagon: 'f', griffinRider: 'g' },
+  manaFountain: { sorcerer: 'o', weatherMage: 'w', necromancer: 'n' },
   blacksmith: { weapons: 'w', armor: 'a' },
   archerTower: { cannonTower: 'c', rocketTower: 'k' },
-  shipyard: { transportShip: 't', fighterShip: 'h', antiAirShip: 'a', battleship: 'b', flagship: 'f', fireShip: 'i', submarine: 's' },
+  shipyard: { transportShip: 't', fighterShip: 'h', antiAirShip: 'a', battleship: 'b', flagship: 'f', fireShip: 'i', submarine: 's', minelayer: 'm' },
 };
 
 export function productKey(building: BuildingKind, product: ProductKind): string | undefined {

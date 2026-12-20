@@ -5,7 +5,7 @@ import { navyScene } from './render-navy';
 import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZE;
-export const NEW_SCENES = ['units', 'burrow', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
+export const NEW_SCENES = ['units', 'recruits', 'burrow', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
 export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
@@ -62,6 +62,18 @@ export function newScene(scene: string, k: Kit): Extra {
       k.mark(kind, x, 82, (i % 4) * 0.3);
     });
     own('mole', 60, 70.5, { burrowed: true, state: 'moving' }); own('mole', 60, 85, { burrowed: true, live: false });
+    return { after: null, hits: null };
+  }
+  if (scene === 'recruits') { // uudet joukot samoilla riveillä kuin units, lentävät ja miinalaiva alimpana
+    grass(50, 60, N, 92); known(50, 60, N, 92);
+    place(boss, 56, 63);
+    const faction = (kind: UnitKind): boolean => !(view.faction === 'brute' ? ['griffinRider', 'weatherMage'] : ['powderCart', 'necromancer']).includes(kind);
+    (['swordsman', 'shieldBearer', 'cavalry', 'centaur', 'powderCart', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'skeleton', 'skeletonArcher', 'skeletonRider'] as UnitKind[]).forEach((kind, i) => {
+      const x = 59 + i * 2.7;
+      if (faction(kind)) own(kind, x, 63, { hp: i % 3 ? 120 : 80 });
+      foe(kind, x, 67.2, i % 3 ? 1 : 0.5); own(kind, x, 71.5, { live: false, seenAt: view.tick }); k.mark(kind, x, 75.5, 0);
+    });
+    (['pigeon', 'griffinRider', 'fighter', 'minelayer', 'fighterShip'] as UnitKind[]).forEach((kind, i) => { own(kind, 60 + i * 3.4, 82); foe(kind, 78 + i * 3.4, 82); });
     return { after: null, hits: null };
   }
   if (scene === 'burrow') { // M.O.L.E ja kohouma metsän, vuorten ja rakennuksen alla, mutta sillan kannella (&faction=noble)

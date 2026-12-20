@@ -94,6 +94,7 @@ describe('pitkät nimet napeissa', () => {
     expect(breakable('Ilmatorjuntalaiva')).toBe('Ilma\u00adtorjunta\u00adlaiva');
     expect(breakable('Kuljetuslaiva')).toBe('Kuljetus\u00adlaiva');
     expect(breakable('Ilmakuljetus')).toBe('Ilma\u00adkuljetus');
+    expect(breakable('Griippiratsastaja')).toBe('Griippi\u00adratsastaja');
     expect(breakable('Ilotulitustorni')).toBe('Ilotulitus\u00adtorni');
     expect(breakable('Laiva')).toBe('Laiva');
     expect(breakable('Anti-air ship')).toBe('Anti-air ship');

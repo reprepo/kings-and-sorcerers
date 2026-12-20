@@ -11,12 +11,12 @@
 // - hold(m, ids) / release(m, ids): erikoistehtävän joukot pois sodan ja puolustuksen käskyistä (m.held) ja takaisin.
 // - boardOrder(m, ids, carrier, then) ja unloadOrder(m, carrier, path, after): kuljetuskäskyt, jotka sopivat myös kuljetuslaivalle.
 // - runAir(m, a, war) joka taisteluajatuksella ja fleeByAir(m, a, threat) ennen puolustusta. kingAway(a): kuningas on paossa.
-import { BUILDINGS, cargoSize, isMain, TRANSPORT_SLOTS } from '../sim/data';
+import { BUILDINGS, cargoSize, isMachine, isMain, TRANSPORT_SLOTS } from '../sim/data';
 import { T, type BuildingKind, type BuildingView, type OwnView, type QueueStep, type TrainableKind, type Vec } from '../sim/types';
 import type { Threat } from './defence';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, middle, openNear, pointOf, sum, tileAt, toward } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Foe, type Mind } from './mind';
-import { AA_TOWER, airValueOf, flies, foodOf, towerValue, valueOf } from './stats';
+import { AA_TOWER, airValueOf, flies, foodOf, isRaider, towerValue, valueOf } from './stats';
 import { forceOf, homeTroops, rally, type War } from './war';
 
 interface Raid { ids: number[]; escorts: number[]; at: number; target: Vec }
@@ -89,7 +89,8 @@ export function aaRisk(m: Mind, p: Vec): number {
     const d = gap(f, p);
     if (f.kind === 'fighter' && d < 16) r += 1;
     else if (f.kind === 'archer' && d < 8) r += 0.25;
-    else if (f.kind === 'sorcerer' && d < 7) r += 0.1;
+    else if (f.kind === 'centaur' && d < 8) r += 0.25;
+    else if ((f.kind === 'sorcerer' || f.kind === 'weatherMage' || f.kind === 'necromancer' || f.kind === 'skeletonArcher') && d < 7) r += 0.1;
   }
   return r;
 }
@@ -200,8 +201,8 @@ function runFighters(m: Mind, a: Air, war: War): void {
   if (fighters.length === 0) return;
   a.fightersAt = m.tick;
   const army = forceOf(m, war).filter((u) => u.live), armyAt = army.length > 0 ? middle(army) : null;
-  const worth = (f: Foe): number => (f.kind === 'airTransport' ? 12 : f.kind === 'bomber' || f.kind === 'flyingWagon' ? 8 : 0);
-  const targets = [...m.foes.values()].filter((f) => flies(f.kind) && m.tick - f.tick <= 3 * SECOND
+  const worth = (f: Foe): number => (f.kind === 'airTransport' ? 12 : f.kind === 'bomber' || f.kind === 'flyingWagon' || f.kind === 'griffinRider' ? 8 : 0);
+  const targets = [...m.foes.values()].filter((f) => isRaider(f.kind) && m.tick - f.tick <= 3 * SECOND
     && (gap(f, m.home) < 26 || (armyAt !== null && gap(f, armyAt) < 16) || fighters.some((u) => gap(u, f) < 10)));
   const fit = fighters.filter((u) => u.hp > u.maxHp * 0.3);
   const target = least(targets, (f) => gap(f, middle(fit.length > 0 ? fit : fighters)) - worth(f));
@@ -276,7 +277,7 @@ function runRaid(m: Mind, a: Air, war: War): void {
 
 // ---- Maihinlasku (vaikea) ----
 
-const BOARDERS: readonly string[] = ['cavalry', 'swordsman', 'giant', 'archer', 'spearman', 'mole'];
+const BOARDERS: readonly string[] = ['cavalry', 'swordsman', 'giant', 'centaur', 'archer', 'shieldBearer', 'spearman', 'mole'];
 
 /** Maihinlaskun paikka: kohde (kuningas, päärakennus työläisineen tai muu rakennus) ja sen takana oleva laskeutumispaikka. */
 export function landingSpot(m: Mind, power: number, from: Vec): { target: Vec; drop: Vec; score: number } | null {
@@ -468,7 +469,7 @@ function refugeByAir(m: Mind, k: Vec, threat: Threat): Vec | null {
 function repairFliers(m: Mind, a: Air): void {
   if (m.tick - a.repairAt < 6 * SECOND || m.tick - m.alarm < 10 * SECOND || m.v.resources.gold < 80 || m.workers.some((u) => u.job === 'repair')) return;
   a.repairAt = m.tick;
-  const broken = least(m.v.own.filter((u) => flies(u.kind) && u.live && !u.thrall && !u.aboard && u.hp < u.maxHp * 0.6 && gap(u, m.home) < 14 && u.state === 'idle'), (u) => u.hp / u.maxHp);
+  const broken = least(m.v.own.filter((u) => flies(u.kind) && isMachine(u.kind) && u.live && !u.thrall && !u.aboard && u.hp < u.maxHp * 0.6 && gap(u, m.home) < 14 && u.state === 'idle'), (u) => u.hp / u.maxHp);
   if (!broken) return;
   const worker = least(m.workers.filter((u) => u.live && (u.job === 'gold' || u.job === 'wood') && !u.carrying), (u) => gap(u, broken));
   if (worker && gap(worker, broken) < 20) m.game.command({ unitIds: [worker.id], kind: 'repair', targetId: broken.id, points: [] });

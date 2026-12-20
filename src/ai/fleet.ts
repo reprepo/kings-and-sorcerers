@@ -26,7 +26,7 @@ import { MINUTE, SECOND, centreOf, gap, least, sum } from './geo';
 import { foeBase, isGone, minute, order, ready, unitCount, type Foe, type Mind } from './mind';
 import { isleNear, isleOf, navalOf, survey, type Naval, type Voyage } from './naval';
 import { newsAge } from './scouting';
-import { SEA_TOWER, flies, foodOf, hitsGround, seaValueOf } from './stats';
+import { SEA_TOWER, SPEED, flies, foodOf, hitsGround, isRaider, seaValueOf } from './stats';
 
 export type WarKind = 'fighterShip' | 'antiAirShip' | 'battleship' | 'flagship' | 'fireShip' | 'submarine';
 const WAR_KINDS: readonly WarKind[] = ['fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'];
@@ -36,9 +36,9 @@ export const isWarship = (k: UnitKind): boolean => WAR_SET.has(k);
 
 export type Duty = 'guard' | 'repair' | 'escort' | 'clear' | 'fire' | 'scout';
 /** Vaikean rannan tyhjennys: taistelulaivat (ja lippulaiva) ampuvat purkupaikan tornit ja puolustajat ennen maihinnousua. */
-export interface Clearing { isle: number; drop: Vec; ships: number[]; at: number; due: number; done: number; looked: boolean }
+export interface Clearing { isle: number; drop: Vec; ships: number[]; at: number; due: number; done: number; looked: boolean; sail: number } // sail = matka-aika askelina
 /** Saattue: saattajat seuraavat matkan ensimmäistä laivaa. */
-interface Convoy { voyage: Voyage; ids: number[]; lead: number; cover?: Vec } // cover = suojapaikka purkupaikan edustalla (ei seurata)
+interface Convoy { voyage: Voyage; ids: number[]; lead: number; cover?: Vec; late: number } // cover = suojapaikka purkupaikan edustalla (ei seurata)
 export interface FleetStats {
   built: Record<string, number>; // sota-aluksia valmistunut lajeittain
   escorts: number; kingEscorts: number; clearings: number; cleared: number; hunts: number; battles: number; fires: number; dives: number; retreats: number;
@@ -94,7 +94,7 @@ export function seenShips(f: Fleet): Record<string, number> {
 /** Vihollisen lentäviä on nähty viime aikoina (ilmatorjuntalaivat). */
 const airSeen = (m: Mind): boolean => { const a = foeAir(m); return a.lastAt >= 0 && m.tick - a.lastAt < 6 * MINUTE && a.strikers + a.carriers + a.fighters > 0; };
 /** Vihollisen aseistettuja laivoja on nähty viime aikoina. */
-const foeNavy = (f: Fleet): boolean => [...f.seen.values()].some((s) => s.kind !== 'transportShip' && s.kind !== 'submarine');
+const foeNavy = (f: Fleet): boolean => [...f.seen.values()].some((s) => s.kind !== 'transportShip' && s.kind !== 'submarine' && s.kind !== 'minelayer');
 
 // ---- Laivaston koostumus (telakka kysyy) ----
 
@@ -254,7 +254,8 @@ export function escortVoyage(m: Mind, nav: Naval, v: Voyage): void {
   const cover = flee ? null : coverPoint(m, v);
   if (cover) order(m, picked, 'attack', [cover]);
   else follow(m, picked, v.ships[0]);
-  f.convoys.push({ voyage: v, ids: picked.map((u) => u.id), lead: v.ships[0], cover: cover ?? undefined });
+  f.convoys.push({ voyage: v, ids: picked.map((u) => u.id), lead: v.ships[0], cover: cover ?? undefined,
+    late: cover ? m.tick + Math.round((gap(at, cover) / SPEED.flagship! * 1.3 + 60) * SECOND) : 0 });
   f.stats.escorts++;
   if (flee) f.stats.kingEscorts++;
 }
@@ -289,8 +290,10 @@ function stepConvoys(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], por
       if (lead !== undefined && !c.cover && lead !== c.lead) { c.lead = lead; follow(m, ships, lead); }
       if (lead !== undefined) continue;
     }
-    // Perillä (tai matka päättyi): saattajat palaavat vartioon.
-    sendHome(m, f, ships, port);
+    // Perillä (tai matka päättyi): saattajat palaavat vartioon. Kuljetuksia hitaampi lippulaiva ajaa silti perille ja tukee maihin nousseita.
+    const flag = ships.filter((u) => u.kind === 'flagship' && c.cover !== undefined && m.tick < c.late);
+    sendHome(m, f, ships.filter((u) => !flag.includes(u)), port);
+    if (flag.length > 0) { c.ids = flag.map((u) => u.id); continue; }
     f.convoys = f.convoys.filter((o) => o !== c);
   }
 }
@@ -299,6 +302,7 @@ function stepConvoys(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], por
 
 /** Kuinka kaukaa laiva tulittaa rantaa. Lippulaivan maatykki yltää 16 ruutua, mutta sen oma näkö on 10: se ampuu tornien ja katapulttien ulottumattomista. */
 const shellReach = (k: UnitKind): number => (k === 'flagship' ? 9.5 : 6.2);
+const FLAG_WAIT = 45;    // sekunteja: näin kauan maihinnousu voi odottaa lippulaivaa, kun taistelulaivoja ei ole
 /** Rantaa tulittavat laivat: taistelulaivat, tai lippulaiva yksin, jos taistelulaivoja ei ole. */
 const shellers = (us: readonly OwnView[]): OwnView[] => {
   const bigs = us.filter((u) => u.kind === 'battleship');
@@ -368,9 +372,10 @@ export function shoreGate(m: Mind, nav: Naval, isle: number, drop: Vec, fresh: b
   if (c) { sendHome(m, f, c.ships.map((id) => m.v.own.find((u) => u.id === id)).filter((u): u is OwnView => u !== undefined), anchorage(m)); f.clearing = null; }
   const flag = fleet.find((u) => u.kind === 'flagship');
   const group = flag && !bigs.includes(flag) ? [...bigs, flag] : bigs;
-  const far = Math.max(...bigs.map((u) => gap(u, drop)));
-  const needed = shoreTargets(m, drop).length > 0;
-  f.clearing = { isle, drop: { x: drop.x, y: drop.y }, ships: group.map((u) => u.id), at: m.tick, due: m.tick + Math.round((far / 1.5 * 1.4 + 100) * SECOND), done: needed ? -1 : m.tick, looked: false };
+  const sail = Math.max(...bigs.map((u) => gap(u, drop) / SPEED[u.kind]!)); // sekunteja: lippulaiva on paljon taistelulaivaa hitaampi
+  // Lippulaiva yksin on niin hidas, ettei maihinnousu odota sitä kaukaa: se lähtee ja ampuu rantaa, kun ehtii.
+  const needed = shoreTargets(m, drop).length > 0 && (bigs[0].kind !== 'flagship' || sail <= FLAG_WAIT);
+  f.clearing = { isle, drop: { x: drop.x, y: drop.y }, ships: group.map((u) => u.id), at: m.tick, due: m.tick + Math.round((sail * 1.4 + 100) * SECOND), done: needed ? -1 : m.tick, looked: false, sail: Math.round(sail * SECOND) };
   for (const u of group) { f.duty.set(u.id, 'clear'); f.told.delete(u.id); }
   f.stats.clearings++;
   return needed ? 'wait' : 'go';
@@ -393,7 +398,8 @@ function stepClearing(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], po
   // Peite jatkuu, kunnes maihinnousu on tehty ja maihin nousseet ovat edenneet (tai saarella ei ole enää mitään ammuttavaa).
   const landing = nav.voyages.some((v) => v.kind === 'invade' && v.isle === c.isle);
   const list = targets.length > 0 ? targets : coastTargets(m, c.isle, c.drop);
-  if (c.done >= 0 && !landing && ((m.tick - c.done > 90 * SECOND && list.length === 0) || m.tick - c.done > 5 * MINUTE)) { end(); return; }
+  const spent = m.tick - c.done - (c.looked ? 0 : c.sail); // matkalla oleva lippulaiva ehtii perille ennen kuin se kutsutaan kotiin
+  if (c.done >= 0 && !landing && ((spent > 90 * SECOND && list.length === 0) || spent > 5 * MINUTE)) { end(); return; }
   const flag = group.find((u) => u.kind === 'flagship');
   if (flag && !bigs.includes(flag)) tell(m, f, [flag], `follow${bigs[0].id}`, 40, (us) => follow(m, us, bigs[0].id));
   for (const u of bigs) {
@@ -539,7 +545,7 @@ function control(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], port: V
   const fit = guards.filter((u) => u.live && u.hp > u.maxHp * 0.45);
   // Ilmatorjuntalaivat: kotiin tulevat lentävät ensin.
   const aa = fit.filter((u) => u.kind === 'antiAirShip');
-  const flier = least([...m.foes.values()].filter((o) => flies(o.kind) && m.tick - o.tick <= 4 * SECOND && (gap(o, port) < 16 || aa.some((u) => gap(u, o) < 9))), (o) => gap(o, port));
+  const flier = least([...m.foes.values()].filter((o) => isRaider(o.kind) && m.tick - o.tick <= 4 * SECOND && (gap(o, port) < 16 || aa.some((u) => gap(u, o) < 9))), (o) => gap(o, port));
   if (flier) tell(m, f, aa, `air${flier.id}`, 6, (us) => order(m, us, 'attack', [{ x: flier.x, y: flier.y }], { targetId: flier.id }));
   const sea = flier ? fit.filter((u) => u.kind !== 'antiAirShip') : fit;
   const targets = fresh.filter((o) => homeWater(o) && !guarded(m, o));
@@ -547,7 +553,7 @@ function control(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], port: V
     tell(m, f, guards.filter((u) => u.live && u.state === 'idle' && gap(u, port) > 10), 'port', 15, (us) => order(m, us, 'move', [port]));
     return;
   }
-  const t = least(targets, (o) => gap(o, port) - (o.kind === 'transportShip' ? 12 : 0) - (mine.some((c) => gap(c, o) < 14) ? 10 : 0))!;
+  const t = least(targets, (o) => gap(o, port) - (o.kind === 'transportShip' ? 12 : o.kind === 'minelayer' ? 6 : 0) - (mine.some((c) => gap(c, o) < 14) ? 10 : 0))!;
   const armed = (p: Vec): number => sum([...m.foes.values()].filter((o) => m.tick - o.tick <= 30 * SECOND && gap(o, p) < 9), (o) => seaValueOf(o.kind, F) * (0.35 + 0.65 * o.health));
   const power = (us: readonly OwnView[]): number => sum(us as OwnView[], (u) => seaValueOf(u.kind, m.v.faction) * (0.35 + 0.65 * u.hp / u.maxHp)) * (us.some((u) => u.kind === 'flagship') ? 1.1 : 1);
   const theirs = armed(t), force = sea.filter((u) => gap(u, port) < 14 || gap(u, t) < 14);

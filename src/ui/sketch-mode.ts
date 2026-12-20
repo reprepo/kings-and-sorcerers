@@ -6,7 +6,7 @@ import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import {
-  applyDraft, brushTiles, eraseAction, HOUSE_KINDS, houseSpot, manaFail, markKinds, paintable, strokeTiles, TERRAINS, toEdits,
+  applyDraft, brushTiles, eraseAction, HOUSE_KINDS, houseSpot, manaFail, markKinds, mineFail, paintable, strokeTiles, TERRAINS, toEdits,
   type Action, type Tool,
 } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
@@ -16,12 +16,13 @@ import { forgeCasterMana } from './magic';
 import { buildingInline, BUILDING_NAMES, cap, KIND_NAMES } from './names';
 import { Palette } from './palette';
 
-function tools(): readonly { tool: Tool; label: string; help: string }[] {
+function tools(sea: boolean): readonly { tool: Tool; label: string; help: string }[] {
   return [
     { tool: 'mark', label: tr('Unit', 'Joukko'), help: tr('Click the map to place a fake unit there.', 'Klikkaa karttaa, niin joukko ilmestyy siihen.') },
     { tool: 'building', label: tr('Building', 'Rakennus'), help: tr('Click the map to place a fake building there.', 'Klikkaa karttaa, niin rakennus ilmestyy siihen.') },
     { tool: 'terrain', label: tr('Terrain', 'Maasto'), help: tr('Hold and drag to paint terrain. Blank erases explored map.', 'Paina hiiri pohjaan ja maalaa vetämällä. Tyhjä pyyhkii kartan paljaaksi.') },
-    { tool: 'erase', label: tr('Eraser', 'Pyyhekumi'), help: tr('Click a unit or building to erase it from the map.', 'Klikkaa joukkoa tai rakennusta, niin se katoaa kartasta.') },
+    ...(sea ? [{ tool: 'mine' as const, label: tr('Mine', 'Miina'), help: tr('Click water to place a fake sea mine. Ships steer around the mines on their map.', 'Klikkaa vettä, niin siihen ilmestyy olematon merimiina. Laivat kiertävät karttansa miinat.') }] : []),
+    { tool: 'erase', label: tr('Eraser', 'Pyyhekumi'), help: sea ? tr('Click a unit, building or mine to erase it from the map.', 'Klikkaa joukkoa, rakennusta tai miinaa, niin se katoaa kartasta.') : tr('Click a unit or building to erase it from the map.', 'Klikkaa joukkoa tai rakennusta, niin se katoaa kartasta.') },
   ];
 }
 
@@ -53,7 +54,7 @@ export class SketchMode extends Editor {
     super(host, unit, view, unit.kind === 'spy' ? tr("Spy's map", 'Vakoojan kartta') : tr("Scout's map", 'Tiedustelijan kartta'));
     this.base = this.chart = sketch;
     const f = view.faction, row = h('div', { class: 'ryhma tyokalut', role: 'group', 'aria-label': tr('Tool', 'Työkalu') });
-    for (const t of tools()) {
+    for (const t of tools(this.sea)) {
       const b = button(t.label, () => this.setTool(t.tool), { cls: 'valinta', help: t.help });
       this.tabs.set(t.tool, b);
       row.append(b);
@@ -92,7 +93,7 @@ export class SketchMode extends Editor {
     this.chart = applyDraft(this.base, live, this.view.tick);
     this.edits = toEdits(this.base, live);
     for (const [t, b] of this.tabs) setAttr(b, 'aria-pressed', String(t === this.tool));
-    setText(this.help, tools().find((t) => t.tool === this.tool)!.help);
+    setText(this.help, tools(this.sea).find((t) => t.tool === this.tool)!.help);
     show(this.marks.el, this.tool === 'mark'); show(this.houses.el, this.tool === 'building'); show(this.groundBox, this.tool === 'terrain');
     this.marks.set(this.kind); this.houses.set(this.house); this.grounds.set(this.ground);
     for (const [n, b] of this.sizes) setAttr(b, 'aria-pressed', String(n === this.size));
@@ -116,6 +117,7 @@ export class SketchMode extends Editor {
       return { ...m, sx: p.x, sy: p.y - r.bodyOffset(m.kind, f, true), tall: r.bodyReach(m.kind, f) };
     }), sx, sy, Math.max(14, (b.x - a.x) * 0.75));
   }
+  private get sea(): boolean { return this.view.mapKind === 'archipelago'; }
   private mapSize(): number { return mapSizeOf(this.chart.terrain) || MAP_SIZE; }
   /** Mitä klikkaus tässä tekisi ja miksi ei. */
   private plan(sx: number, sy: number): { hover: SketchHover | null; action: Action | null; fail: string | null; text: string } {
@@ -133,9 +135,14 @@ export class SketchMode extends Editor {
       }
       case 'terrain':
         return { hover: { tile: idx(Math.floor(p.x), Math.floor(p.y), n), value: this.ground, size: this.size }, action: null, fail: null, text: TERRAINS.find((t) => t.value === this.ground)!.name };
+      case 'mine': {
+        const at = clampToMap(p, n), fail = mineFail(this.chart, at), text = tr('Add a mine', 'Lisää miina');
+        return fail ? no(text, fail) : { hover: { mine: true, ...at }, action: { type: 'addMine', id: this.nextId, ...at }, fail: null, text };
+      }
       case 'erase': {
         const m = this.markAt(sx, sy), action = eraseAction(this.chart, m, p);
         if (!action) return no(tr('Eraser', 'Pyyhekumi'), null);
+        if (action.type === 'removeMine') return { hover: null, action, fail: null, text: tr('Erase the mine', 'Pyyhi miina') };
         if (action.type === 'removeBuilding') return { hover: null, action, fail: null, text: `${tr('Erase', 'Pyyhi')} ${buildingInline(this.chart.buildings.get(action.id)!.kind)}` };
         return { hover: null, action, fail: null, text: `${tr('Erase', 'Pyyhi')} ${KIND_NAMES[m!.kind][0]}` };
       }

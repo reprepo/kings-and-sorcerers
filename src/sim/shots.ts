@@ -101,4 +101,4 @@ export const shotView = (s: Shot, from: boolean): ShotView => ({
   id: s.id, kind: s.weapon.look as ShotView['kind'], x: s.x, y: s.y, px: s.px, py: s.py, z: s.z, pz: s.pz,
   angle: Math.atan2(s.to.y - s.from.y, s.to.x - s.from.x), from: from ? vec(s.from) : null,
 });
-export const hitView = ({ kind, from, to, splash, z }: HitView): HitView => ({ kind, from: vec(from), to: vec(to), splash, ...(z !== undefined ? { z } : {}) });
+export const hitView = ({ kind, from, to, splash, z, blocked, dive }: HitView): HitView => ({ kind, from: vec(from), to: vec(to), splash, ...(z !== undefined ? { z } : {}), ...(blocked ? { blocked } : {}), ...(dive ? { dive } : {}) });

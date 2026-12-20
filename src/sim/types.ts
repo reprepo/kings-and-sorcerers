@@ -104,8 +104,15 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'fighter' | 'bomber' | 'airTransport' // Air complexin ilmajoukot
   | 'transportShip' | 'fighterShip' | 'antiAirShip' | 'battleship' | 'flagship' // Shipyardin laivat (vain Saaristossa)
   | 'fireShip'               // vain Brute
-  | 'submarine';             // vain Noble
-export type TrainableKind = Exclude<UnitKind, 'commander'>;
+  | 'submarine'              // vain Noble
+  // Uudet joukot (UUDET_JOUKOT.md)
+  | 'shieldBearer' | 'centaur' | 'apprentice' | 'pigeon' | 'minelayer' // minelayer vain Saaristossa
+  | 'powderCart' | 'necromancer'      // vain Brute
+  | 'griffinRider' | 'weatherMage'    // vain Noble
+  | SkeletonKind;
+/** Manaajan nostamat luurangot. Niitä ei voi kouluttaa, valita eikä käskeä erikseen. */
+export type SkeletonKind = 'skeleton' | 'skeletonArcher' | 'skeletonRider';
+export type TrainableKind = Exclude<UnitKind, 'commander' | SkeletonKind>;
 export type UpgradeKind = 'weapons' | 'armor';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
 export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
@@ -125,8 +132,14 @@ export interface RallyPoint {
   targetId?: number;
 }
 export type Job = 'gold' | 'wood' | 'build' | 'repair';
-/** cloak = näkymättömyys (kaikilta), heal = parannus elävälle yksikölle, fireball = tulipallo pisteeseen */
-export type SpellKind = 'mindControl' | 'cloak' | 'heal' | 'fireball';
+/** cloak = näkymättömyys (kaikilta), heal = parannus elävälle yksikölle, fireball = tulipallo pisteeseen.
+ *  Säävelho: iceBridge, fog, mud ja headwind pisteeseen, lightning yhteen kohteeseen. Manaaja: kaikki kolme kaatuneeseen, joka on lähinnä pistettä. */
+export type SpellKind = 'mindControl' | 'cloak' | 'heal' | 'fireball'
+  | 'iceBridge' | 'fog' | 'mud' | 'headwind' | 'lightning'
+  | 'raiseDead' | 'corpseBlast' | 'deadMemory';
+/** Loitsut, jotka velho voi loitsia itse (autocast.ts). */
+export type AutoSpell = Extract<SpellKind, 'mindControl' | 'heal'>;
+export type AutoCast = Readonly<Record<AutoSpell, boolean>>;
 export type ProdMode = 'queue' | 'quota';
 export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 
@@ -136,12 +149,18 @@ export interface Mark { id: number; kind: UnitKind; x: number; y: number; tick: 
 export interface BuildingMark { id: number; kind: BuildingKind; x: number; y: number; size: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number; wet?: number }
 /** Kultakaivoksen tila sellaisena kuin se piirrettiin kartalle. tile = vasemman yläruudun indeksi. */
 export interface MineMark { tile: number; x: number; y: number; gold: number; workers: number; tick: number }
+/** Kartalle piirretty vihollisen merimiina. */
+export interface SeaMineMark { id: number; x: number; y: number }
+/** Oma tai liittolaisen merimiina. */
+export interface SeaMineView extends SeaMineMark { own: boolean }
+
 export interface Chart {
   terrain: Uint8Array;      // T-koodit, UNKNOWN = piirtämätön
   seenAt: Int32Array;       // askel, jolloin ruutu nähtiin, -1 = ei koskaan
   marks: Map<number, Mark>; // vihollismerkinnät yksikön id:n mukaan
   buildings: Map<number, BuildingMark>; // vihollisen rakennukset, eivät haalistu
   mines: MineMark[];                    // kultakaivosten viimeksi piirretty tila
+  seaMines: Map<number, SeaMineMark>;   // vihollisen merimiinat, eivät haalistu
 }
 
 // ---- Käsky, jonka pelaaja antaa ----
@@ -150,12 +169,14 @@ export interface CommandSpec {
   /** move = mene, attack = hyökkää alueelle, stop = seis, none = pelkkä asetusten muutos tai tilannekysely,
    *  gather = hae kultaa tai puuta, build = aloita uusi rakennus, assist = auta keskeneräisen rakentamisessa,
    *  repair = korjaa oma rakennus (buildingId), cast = loitsi spell kohteeseen targetId (vain sorcerer),
+   *  promote = ylennä velhon oppilas velhoksi valmiissa magical sanctumissa (buildingId),
    *  follow = seuraa omaa tai liittolaisen yksikköä (targetId), vartioi sitä ja auta sen toimissa.
    *  board = nouse oman kuljetuksen (targetId) kyytiin, unload = kuljetus lentää tai ajaa pisteeseen ja purkaa kaikki kyydissä olevat.
+   *  mine = miinalaiva laskee merimiinat pisteisiin järjestyksessä.
    *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta, unload vain kuljetuksia. Muut yksiköt jätetään pois. */
-  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload';
+  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine';
   /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, follow, board tai yksikköloitsu.
-   *  cast + fireball: yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
+   *  cast + pisteloitsu (POINT_SPELLS): yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
   stance?: Stance;    // jos annettu, vaihtaa käytöstilan (tulitilan)
@@ -166,8 +187,14 @@ export interface CommandSpec {
   returnHome?: boolean; // jos annettu, kytkee "Palaa kotiin, kun valmis" -asetuksen
   repeat?: boolean;     // jos annettu, kytkee käskyjonon toiston päälle tai pois
   burrow?: boolean;     // jos annettu, M.O.L.E kaivautuu maan alle (true) tai nousee pintaan (false)
+  autocast?: { spell: AutoSpell; on: boolean }; // jos annettu, kytkee velhon automaattiloitsun (vain sorcerer)
+  shieldWall?: boolean; // jos annettu, kilpimies nostaa kilpimuurin (true) tai laskee sen (false)
+  land?: boolean;       // jos annettu, griippiratsastaja laskeutuu maahan (true) tai nousee ilmaan (false)
+  pigeon?: boolean;     // true = kaukaisille käsky lähtee viestikyyhkyllä eikä viestinviejällä (ei koske tilannekyselyä)
+  trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään heinäkuormaksi ja räjähtää, kun vihollinen tulee viereen
+  trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
   building?: BuildingKind; // build
-  buildingId?: number;     // assist ja repair
+  buildingId?: number;     // assist, repair ja promote
   spell?: SpellKind;       // cast
   looks?: UnitKind;        // jos annettu, valejoukot alkavat näyttää tältä taistelujoukolta
   /** Vaiheet, jotka tehdään tämän käskyn jälkeen järjestyksessä. Koko lista kulkee saman lähetin mukana. */
@@ -186,7 +213,7 @@ export interface CommandSpec {
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
 export type QueueStep = Pick<CommandSpec, 'points' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
-  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' };
+  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
 export interface AreaOrderView {
@@ -211,9 +238,16 @@ export interface OwnView {
   area?: AreaOrderView | null;     // aktiivinen dynaaminen aluekäsky (BAR-tyyli)
   queue: { kind: QueueStep['kind']; at: Vec; fight?: boolean; patrol?: boolean; ground?: boolean; building?: BuildingKind; targetId?: number; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // pelaajan tietämät vaiheet nykyisen käskyn jälkeen
   burrowed: boolean;      // M.O.L.E maan alla
+  trap?: true;            // ruutikärry on kytketty ansaksi
+  trapAll?: true;         // ansan laukaisevat myös viestinviejät ja tiedustelijat
+  hay?: true;             // ruutikärry näyttää viholliselle nyt heinäkuormalta
+  dawnFor?: number[];     // viestikyyhky odottaa kotona aamua: joukot, joille se vie käskyn
   mana: number | null;    // sorcererin mana viimeksi tiedettynä, muilla null
   hidden: 'cloak' | null; // oma joukko on näkymätön
+  raised?: { until: number; by: number }; // luuranko: milloin se hajoaa ja kuka sen nosti. Sitä ei voi valita eikä käskeä
   hiddenUntil?: number;   // askel, jolla loitsun näkymättömyys päättyy; puuttuu, jos vain yö piilottaa vakoojan
+  autocast?: AutoCast;    // velhon automaattiloitsut viimeksi tiedettynä, muilta puuttuu
+  promoting?: number;     // 0..1 = oppilaan ylennys magical sanctumissa: 0 = matkalla sinne, sisällä aboard on sanctumin id
   looks: UnitKind | null; // miltä valejoukko näyttää viholliselle
   thrall: ThrallView | null; // ei null = vihollisen yksikkö, joka on nyt pelaajan hallinnassa
   live: boolean;          // näkyy reaaliajassa ja tottelee heti
@@ -222,25 +256,36 @@ export interface OwnView {
   lost?: boolean;         // true = joukko on pelaajan tiedon mukaan menetetty: ei varaa ruokaa eikä täytä kiintiötä
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
-  aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka)
+  aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka), tai sanctum, jossa oppilas ylennetään. Viestikyyhkyllä kotirakennus, jossa se odottaa
   cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
   rowing?: true;          // lähetti tai scout soutaa vedessä (kerros 'sea')
   submerged?: true;       // sukellusvene on yli SUB_SHORE ruudun päässä rannasta: vihollinen ei näe eikä osu siihen
+  shieldWall?: true;      // kilpimies on kilpimuurissa
+  stunned?: true;         // tainnutettu juuri nyt
+  landed?: true;          // griippiratsastaja on laskeutunut maahan
 }
 /** Pelaajan hallitsema vihollisen yksikkö. edit = mitä siltä voi juuri nyt väärentää sorcererin taialla. */
 export interface ThrallView {
   until: number; // askel, jolla hallinta päättyy
+  total: number; // hallinnan koko kesto askelina: riippuu loitsijasta ja kohteesta
   edit: null | { what: 'sketch' | 'order' };
   faction?: Faction;
   color?: number;
 }
+/** Kaatunut maassa, näkyy vain elävässä valossa. team: 0 = katsojan puoli, 1 = vastapuoli. Siitä, mitä se kantoi, ei kerrota. */
+export interface CorpseView { id: number; kind: UnitKind; x: number; y: number; tick: number; until: number; team: Team }
 /** Vihollinen, joka näkyy juuri nyt. Valejoukko näyttää jäljittelemältään joukolta, kunnes se tunnistetaan. */
 export interface EnemyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState;
   owner?: PlayerId; faction?: Faction; color?: number;
   rowing?: true;          // lähetti tai scout soutaa vedessä
+  shieldWall?: true;      // kilpimies on kilpimuurissa
+  stunned?: true;         // tainnutettu juuri nyt
+  landed?: true;          // griippiratsastaja on maassa: lähitaistelijat osuvat siihen
 }
+/** Heinäkuorma maisemassa. id kelpaa hyökkäyskäskyn kohteeksi, mutta se ei kerro, onko kuorma kärry eikä kenen se on. */
+export interface HayView { id: number; x: number; y: number }
 /** Vihollisen rakennus, joka näkyy juuri nyt. */
 export interface EnemyBuildingView {
   id: number; kind: BuildingKind; x: number; y: number; size: number; hp: number; maxHp: number; progress: number;
@@ -255,6 +300,10 @@ export interface AllyView {
   hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
   rowing?: true;          // lähetti tai scout soutaa vedessä
   submerged?: true;       // liittolaisen sukellusvene on sukelluksissa (vihollinen ei näe sitä)
+  shieldWall?: true;      // kilpimies on kilpimuurissa
+  stunned?: true;         // tainnutettu juuri nyt
+  landed?: true;          // liittolaisen griippiratsastaja on maassa
+  hay?: true;             // liittolaisen ruutikärry on heinäkuormana
   color?: number;         // omistajan tunnusväri
   king?: true;            // liittolaisen kuningas on tämän kuljetuksen kyydissä (näytetään viirinä)
 }
@@ -350,13 +399,13 @@ export interface RouteView {
   stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; patrol?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
   confirmed: boolean; // false = käsky on vielä lähetin matkassa
 }
-export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; tone: 'info' | 'good' | 'bad' }
+export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; unitId?: number; tone: 'info' | 'good' | 'bad' } // unitId = hallittu, jonka käskyn tai kartan voi väärentää
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
 /** splash = räjähdyksen säde ruutuina, 0 = osuu vain kohteeseen */
 /** z = lentäneen ammuksen korkeus pisteessä from. Silloin tämä on osuma, ja from on ammuksen paikka askelta aiemmin eikä ampuja. */
-/** volley = lippulaivan maatykin luoti (osuu heti). Jos ampuja on pimeässä, näkyy vain osuma: from = to. */
+/** blocked = kilpimies torjui iskun: se ei tehnyt vahinkoa. dive = griipin syöksyisku ilmasta. */
 /** gun = hävittäjän tykit, rocket = ilotulitustornin raketti (molemmat osuvat heti, lento näkyy vain kuvassa). */
-export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt' | 'gun' | 'rocket' | 'volley'; from: Vec; to: Vec; splash: number; z?: number }
+export interface HitView { kind: 'melee' | 'arrow' | 'cannon' | 'stone' | 'bomb' | 'magic' | 'fireball' | 'heal' | 'bolt' | 'gun' | 'rocket' | 'lightning'; from: Vec; to: Vec; splash: number; z?: number; blocked?: true; dive?: true }
 /** Ilmassa oleva räjähtävä ammus. px, py, pz = paikka askelta aiemmin, z = korkeus maasta, angle = lentosuunta.
  *  from = lähtöpaikka, null jos se ei ole valossa: ammus näkyy, mutta ampujaa ei kerrota. */
 export interface ShotView {
@@ -364,6 +413,14 @@ export interface ShotView {
   x: number; y: number; px: number; py: number; z: number; pz: number;
   angle: number; from: Vec | null;
 }
+
+/** Ammutun viestikyyhkyn kirje maassa. left = askelia, ennen kuin se katoaa. Sisältöä ei kerrota ennen kuin se on luettu. */
+export interface FallenLetterView { id: number; x: number; y: number; left: number }
+/** Poimittu kirje. letter = käsky sellaisena kuin se luki kirjeessä: voi olla väärennetty. at = mistä kirje löytyi. */
+export interface ReadLetterView { id: number; tick: number; kind: UnitKind; at: Vec; letter: LetterView }
+
+/** Säävelhon loitsun alue. tiles = jääsillan näkyvät ruudut (muilla alueilla tyhjä), cracking = jää halkeilee ja sulaa 5 sekunnin sisällä. */
+export interface SpellAreaView { id: number; kind: 'iceBridge' | 'fog' | 'mud' | 'headwind'; x: number; y: number; r: number; tiles: number[]; cracking: boolean }
 
 export interface GameView {
   razed?: number[]; // omat joukot ja rakennukset, joita pelaajan omat joukot juuri nyt tuhoavat käskystä (ei hälytystä)
@@ -395,8 +452,11 @@ export interface GameView {
   spectating: boolean;      // true, kun pelaaja on lähtenyt tai pudonnut ja vain katsoo
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
+  hay?: HayView[];          // valossa näkyvät heinäkuormat
+  seaMines?: SeaMineView[]; // omat ja liittolaisten merimiinat. Vihollisen miinat ovat kartalla (chart.seaMines)
   trails: TrailView[];
   pending: PendingView[];
+  plannedMines?: Vec[];     // paikat, joihin omat miinalaivat laskevat vielä miinan
   plannedBuilds?: PlannedBuildView[]; // omien työläisten jonossa olevat, vielä aloittamattomat rakennukset (vain omistajalle)
   routes: RouteView[];      // voimassa olevat käskyt, sekä vahvistetut että vahvistamattomat
   log: LogEntry[];          // vanhin ensin, enintään 50
@@ -405,9 +465,13 @@ export interface GameView {
   whirlpools?: Whirlpool[]; // pelaajan havaitsemat pyörteet vesistöissä
   climate?: ClimateView;    // globaali vuodenaika-, sää- ja vuorokaudenaikatila
   snowMarks?: SnowMark[];   // elävässä valossa näkyvät lumijäljet ja taistelumerkit talvella
+  corpses?: CorpseView[];   // elävässä valossa näkyvät kaatuneet
   mudMask?: Uint8Array;     // kevään muta-alueiden ruutumaski (N×N, 0 = kuiva, 1 = muta; näkyy elävässä valossa)
   mudVersion?: number;      // kasvaa aina, kun muta-alueet luodaan tai kuivuvat
+  spellAreas?: SpellAreaView[]; // säävelhon loitsut, joista edes osa on valossa
   iceBreaks?: IceBreakView[]; // tällä askeleella valossa rikkoutuneet jäälaatat
+  letters?: FallenLetterView[]; // valossa maassa olevat kirjeet, jotka ammuttu viestikyyhky pudotti
+  readLetters?: ReadLetterView[]; // vihollisen käskyt, jotka oma joukko poimi kyyhkyltä tai manaaja luki kuolleelta, vanhin ensin
   ffa?: boolean;            // true = kaikki kaikkia vastaan -ottelu
   playerColor?: number;     // katsojan oma tunnusväri (0..5), kun pelaajia on enemmän kuin kaksi tai ottelu on FFA
   eliminated?: boolean;     // true = pelaajan kuningas on kaatunut, mutta FFA-ottelu jatkuu muille
@@ -423,9 +487,12 @@ export interface RevealView {
   mapKind?: MapKind;         // puuttuu = 'classic'
   terrain: Uint8Array;
   whirlpools?: Whirlpool[];
-  units: { team: Team; kind: UnitKind; x: number; y: number; faction?: Faction; color?: number }[];
+  units: { team: Team; kind: UnitKind; x: number; y: number; faction?: Faction; color?: number; landed?: true }[];
   buildings: (BuildingView & { team: Team; faction?: Faction; color?: number })[];
   mines: { x: number; y: number; gold: number; size?: number }[];
+  seaMines?: { id: number; team: Team; x: number; y: number }[]; // kaikkien merimiinat
+  corpses?: CorpseView[];
+  spellAreas?: SpellAreaView[];
   fakeBridgeTiles: number[]; // idx-ruudut, joissa väärennetty silta oli
   fakeMarks: Vec[];          // väärennetyt joukot
   lies: string[];            // väärennökset lauseina pelaajalle
@@ -438,7 +505,9 @@ export type MapEdit =
   | { type: 'addMark'; kind: UnitKind; x: number; y: number }
   | { type: 'removeMark'; id: number }
   | { type: 'addBuilding'; kind: BuildingKind; x: number; y: number }
-  | { type: 'removeBuilding'; id: number };
+  | { type: 'removeBuilding'; id: number }
+  | { type: 'addMine'; x: number; y: number }
+  | { type: 'removeMine'; id: number };
 /** Lähetin käsky sellaisena kuin sen voi lukea ja kirjoittaa uudestaan. */
 export interface LetterView { kind: 'move' | 'attack' | 'stop'; at: Vec | null; stance?: Stance; unitKinds: UnitKind[]; from: Vec; recipients: LetterRecipient[]; owner?: PlayerId }
 export type Letter = Pick<LetterView, 'kind' | 'at' | 'stance'> & { recipients?: number[] }; // recipients = saajien tunnukset, puuttuu = alkuperäiset
@@ -599,8 +668,9 @@ export type TutorialCommandKey =
   | 'move' | 'attack' | 'fight' | 'stop'
   | 'gather' | 'assist' | 'repair'
   | 'stance' | 'queue' | 'formation' | 'patrol'
-  | 'returnHome' | 'follow' | 'query' | 'burrow'
-  | 'forgeSketch' | 'forgeLetter' | 'release' | 'looks';
+  | 'returnHome' | 'follow' | 'query' | 'burrow' | 'shieldWall' | 'land' | 'pigeon'
+  | 'forgeSketch' | 'forgeLetter' | 'release' | 'looks'
+  | 'trap' | 'mine'; // ruutikärryn ansa ja miinojen laskeminen
 
 export interface TutorialPermissions {
   readonly buildings: readonly BuildingKind[];

@@ -1,9 +1,9 @@
 // Pelaajalle piirrettävät reitit. Kaukaisen joukon reitti lasketaan vain siitä, mitä pelaaja tietää;
 // yhteydessä olevan joukon reitti on sen oikea jäljellä oleva reitti.
 import { unitOf, type Belief, type Ghost } from './belief';
-import { iceCostOf, mudForWay } from './climate';
+import { iceCostOf } from './climate';
 import { ICE_PATH_COST } from './data';
-import { believedMap } from './movement';
+import { believedMap, roughFor } from './movement';
 import { canDo, orderTargets } from './orders';
 import { findPath, lineClear, type Way } from './path';
 import { mapSizeOf, type BuildingKind, type RouteView, type Vec } from './types';
@@ -22,12 +22,13 @@ export interface Trip {
   id: string; kind: 'move' | 'attack'; way: Way;
   map: Uint8Array; from: Vec;
   points: Vec[]; dest: Vec; // points on tyhjä, kun työ on jo alkanut paikalla
+  mined: Uint8Array | null; // laivan kiertämät miinaruudut
   stop: Stop;
   build?: { kind: BuildingKind; tiles: Vec[] }; // kaukaisen rakentajan vielä aloittamattomat paikat tästä vaiheesta
 }
 
 /** Yksi vaihe reitillä sen joukon kannalta, jota viiva edustaa. */
-interface Part { id: string; kind: 'move' | 'attack'; way: Way; map: Uint8Array; points: Vec[]; dest: Vec; stop: Stop }
+interface Part { id: string; kind: 'move' | 'attack'; way: Way; map: Uint8Array; points: Vec[]; dest: Vec; stop: Stop; mined: Uint8Array | null }
 
 interface Turn { p: Vec; i: number } // i = solmun järjestysnumero polulla
 interface LivePlan { path: number[] | null; length: number; key: string; leg: number; turns: Turn[]; tail: Vec[]; at: number }
@@ -77,11 +78,11 @@ const pathEnd = (tiles: number[], from: Vec, goal: Vec, N: number): Vec => {
 };
 
 /** Reitti pisteiden kautta. Ryhmän viiva viedään lopuksi ryhmän määränpäähän eikä edustajan omaan paikkaan. */
-function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec, mudMask: Uint8Array | null = null, iceCost = 1): Vec[] {
+function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec, mudMask: Uint8Array | null = null, iceCost = 1, mined: Uint8Array | null = null): Vec[] {
   const N = mapSizeOf(map);
   const out: Vec[] = [];
   if (points.length === 0) return out;
-  const mud = mudMask && way !== 'fly' && way !== 'dig' ? mudMask : null;
+  const mud = way === 'sail' ? mined : mudMask && way !== 'fly' && way !== 'dig' ? mudMask : null;
   let at = from;
   for (const goal of points) {
     const tiles = findPath(map, at, goal, way, mud, iceCost);
@@ -98,7 +99,7 @@ function chain(from: Vec, parts: Part[], mudMask: Uint8Array | null = null, iceC
   const out: Vec[] = [];
   let at = from;
   for (const p of parts) {
-    for (const q of legs(p.map, p.way, at, p.points, p.dest, mudMask, iceCost)) out.push(q);
+    for (const q of legs(p.map, p.way, at, p.points, p.dest, mudMask, iceCost, p.mined)) out.push(q);
     at = out.at(-1) ?? at;
   }
   return out;
@@ -115,16 +116,16 @@ function finish(map: Uint8Array, way: Way, from: Vec, out: Vec[], slot: Vec, des
 const withStart = (from: Vec, rest: Vec[]): Vec[] => (rest.length > 0 ? [vec(from), ...rest] : []);
 
 /** Esikatselu: sama reitti, jonka joukko saisi oikeasta käskystä. Ei muuta mitään. thaw = jää on sulamassa, joten sitä kierretään. */
-export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false): Vec[] {
+export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false, mined: Uint8Array | null = null): Vec[] {
   const group: Ghost[] = [];
   for (const id of new Set(unitIds)) {
     const g = b.ghosts.get(id);
-    if (g && (g.kind !== 'messenger' || g.thrall)) group.push(g);
+    if (g && ((g.kind !== 'messenger' && g.kind !== 'pigeon') || g.thrall)) group.push(g);
   }
   if (group.length === 0 || points.length === 0) return [];
   const t = orderTargets(points, group, map, thaw);
   const rep = cluster(group, [])[0].rep;
-  return withStart(rep, legs(map, wayOf(rep), rep, [...t.points.slice(0, -1), t.slots.get(rep.id)!], t.dest, mudMask, thaw ? ICE_PATH_COST : 1));
+  return withStart(rep, legs(map, wayOf(rep), rep, [...t.points.slice(0, -1), t.slots.get(rep.id)!], t.dest, mudMask, thaw ? ICE_PATH_COST : 1, rep.kind === 'minelayer' ? null : mined));
 }
 
 // ---- Ryhmät ----
@@ -160,7 +161,7 @@ export const stopOf = (s: Step): Stop => ({
 const lineKind = (s: Step): 'move' | 'attack' => (s.kind === 'attack' ? 'attack' : 'move');
 
 const partOf = (s: Step, g: Ghost): Part => ({
-  id: s.id, kind: lineKind(s), way: wayOf(g), map: s.chart, points: [...s.points.slice(0, -1), s.slots.get(g.id) ?? s.points[s.points.length - 1]], dest: s.dest, stop: stopOf(s),
+  id: s.id, kind: lineKind(s), way: wayOf(g), map: s.chart, points: [...s.points.slice(0, -1), s.slots.get(g.id) ?? s.points[s.points.length - 1]], dest: s.dest, stop: stopOf(s), mined: g.kind === 'minelayer' ? null : s.mined ?? null,
 });
 
 function buildOf(u: Unit): Trip['build'] {
@@ -182,11 +183,11 @@ export function tripOf(w: World, u: Unit, from: Vec): Trip | null {
   if (a) {
     return {
       id: s?.id ?? `h${a.seq}`, kind: a.kind, way: wayOf(u), map: believedMap(w, u).slice(), from: vec(from), points: a.points.slice(a.leg).map(vec), dest: vec(a.dest),
-      stop: s ? stopOf(s) : { at: vec(a.dest), kind: 'move' },
+      stop: s ? stopOf(s) : { at: vec(a.dest), kind: 'move' }, mined: u.kind === 'minelayer' ? null : u.mined,
       ...(build ? { build } : {}),
     };
   }
-  return s ? { id: s.id, kind: 'move', way: wayOf(u), map: s.chart, from: vec(from), points: [], dest: vec(from), stop: stopOf(s), ...(build ? { build } : {}) } : null;
+  return s ? { id: s.id, kind: 'move', way: wayOf(u), map: s.chart, from: vec(from), points: [], dest: vec(from), stop: stopOf(s), mined: null, ...(build ? { build } : {}) } : null;
 }
 
 /** Onko käsky muutakin kuin asetuksia tai tilannekysely. */
@@ -240,7 +241,7 @@ function lineOf(w: World, b: Belief, g: Ghost): Line | null {
     const a = u.active, s = u.current;
     const now: Part = {
       id: s?.id ?? `h${a!.seq}`, kind: a?.kind ?? 'move', way: wayOf(u), map: u.active?.home ? u.nav : u.claimed, points: a ? a.points.slice(a.leg) : [], dest: a?.dest ?? u,
-      stop: s ? stopOf(s) : { at: vec(a!.dest), kind: 'move' },
+      stop: s ? stopOf(s) : { at: vec(a!.dest), kind: 'move' }, mined: u.kind === 'minelayer' ? null : u.mined,
     };
     return { parts: [now, ...u.queue.map((q) => partOf(q, g))], from: g, confirmed: true };
   }
@@ -343,7 +344,7 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
     (!onWay || (plan.path === u.path && plan.length === u.path.length));
   if (!plan || !fresh) {
     const map = believedMap(w, u), points = line.parts[0].points, dest = a.dest;
-    const way = wayOf(u), mud = mudForWay(w, way);
+    const way = wayOf(u), mud = roughFor(w, u, way), mined = line.parts[0].mined;
     const mudMask = w.climate.mudActive ? w.climate.mudMask : null;
     const tiles = onWay ? u.path : findPath(map, u, points[0], way, mud, c.iceCost);
     const end = pathEnd(tiles, u, points[0], w.mapSize);
@@ -353,7 +354,7 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
     let tail: Vec[] = [];
     if (u.cut && onWay) tail = [];
     else {
-      if (points.length > 1) tail = legs(map, way, end, points.slice(1), dest, mudMask, c.iceCost);
+      if (points.length > 1) tail = legs(map, way, end, points.slice(1), dest, mudMask, c.iceCost, mined);
       else if (turns.length > 0) {
         const out = turns.map((t) => t.p);
         finish(map, way, u, out, points[0], dest);

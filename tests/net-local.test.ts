@@ -97,7 +97,7 @@ describe('näkymäpuskuri', () => {
 });
 
 describe('käskyt ja väärentäminen selaimessa', () => {
-  const thrall = (edit: NonNullable<OwnView['thrall']>['edit']): GameView => at(1, { own: [{ ...base.own[0], id: 77, kind: 'scout', thrall: { until: 99, edit } }] });
+  const thrall = (edit: NonNullable<OwnView['thrall']>['edit']): GameView => at(1, { own: [{ ...base.own[0], id: 77, kind: 'scout', thrall: { until: 99, total: 1200, edit } }] });
   const game = (v: GameView): { g: RemoteGame; sent: GameMessage[] } => { const sent: GameMessage[] = []; return { g: new RemoteGame(v, 0, 1, (m) => sent.push(m)), sent }; };
 
   it('piirros on null, kunnes vastaus tulee, eikä sitä pyydetä turhaan', () => {

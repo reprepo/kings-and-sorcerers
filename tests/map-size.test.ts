@@ -407,7 +407,7 @@ describe('UI-apufunktiot mukautetuilla karttakoilla (72, 192 ja 288)', () => {
     bigTerrain[idx(268, 268, big)] = T.MINE;
     const bigKnown = {
       mapSize: big,
-      chart: { terrain: bigTerrain, seenAt: new Int32Array(big * big), marks: new Map(), buildings: new Map(), mines: [] },
+      chart: { terrain: bigTerrain, seenAt: new Int32Array(big * big), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
       lights: [],
       liveTerrain: new Uint8Array(big * big).fill(T.UNKNOWN),
     };
@@ -420,7 +420,7 @@ describe('UI-apufunktiot mukautetuilla karttakoilla (72, 192 ja 288)', () => {
     smallTerrain[idx(66, 65, small)] = T.FOREST;
     smallTerrain[idx(68, 68, small)] = T.MINE;
     const smallKnown = {
-      chart: { terrain: smallTerrain, seenAt: new Int32Array(small * small), marks: new Map(), buildings: new Map(), mines: [] },
+      chart: { terrain: smallTerrain, seenAt: new Int32Array(small * small), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
       lights: [],
       liveTerrain: new Uint8Array(small * small).fill(T.UNKNOWN),
     };
@@ -446,7 +446,7 @@ describe('UI-apufunktiot mukautetuilla karttakoilla (72, 192 ja 288)', () => {
         resources: { gold: 400, wood: 200, foodUsed: 0, foodCap: 10 },
         upgrades: { weapons: 0, armor: 0 },
         buildings: [], mines: [], commander: { x: 20, y: 20 }, commandAreas: [],
-        chart: { terrain, seenAt: new Int32Array(size * size), marks: new Map(), buildings: new Map(), mines: [] },
+        chart: { terrain, seenAt: new Int32Array(size * size), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
         chartVersion: 1, lights: [], liveTerrain: terrain, liveTerrainVersion: 1,
         own: [], ally: null, allyUnits: [], allyBuildings: [], spectating: false,
         enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],

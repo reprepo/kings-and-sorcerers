@@ -2,9 +2,9 @@
 import { dayPhaseLabel, getLang, seasonName, tr, weatherLabel, type Lang } from '../i18n';
 import { BUILDINGS, TRAINING } from '../sim/data';
 import type { BuildingKind, GameView, UnitKind } from '../sim/types';
-import { STATS } from '../sim/units';
+import { STATS, isTrainable, hasMainGun } from '../sim/units';
 import { costText } from './picking';
-import { formatTime, isArmed } from './logic';
+import { formatTime } from './logic';
 import { BUILDING_HELP, BUILDING_NAMES, KIND_NAMES, requiresText } from './names';
 import { SPEEDS } from './settings';
 
@@ -85,18 +85,19 @@ function info(text: string): string {
     const b = BUILDINGS[found.building];
     return `${cap(BUILDING_NAMES[found.building])}: ${costText(b.cost)}, ${tr('hit points', 'kestoa')} ${b.hp}. ${BUILDING_HELP[found.building]}${b.requires?.length ? ` ${b.requires.map(requiresText).join(". ")}.` : ''}`;
   }
-  const k = found.unit, s = STATS[k], t = k === 'commander' ? null : TRAINING[k], w = s.weapon;
+  const k = found.unit, s = STATS[k], t = isTrainable(k) ? TRAINING[k] : null, w = s.weapon, g = k === 'fireShip' ? null : s.shore;
   const parts = [
     ...(t ? [`${costText(t.cost)}${t.food ? `, ${t.food} ${tr('food', 'ruokaa')}` : ''}, ${Math.round(t.seconds)} s`] : []),
     `${tr('hit points', 'kestoa')} ${s.hp}`, `${tr('armor', 'panssari')} ${s.armor}`,
     ...(w ? [`${tr('damage', 'vahinko')} ${w.dmgMin}–${w.dmgMax}`, `${tr('range', 'kantama')} ${w.range}`] : []),
+    ...(g ? [`${tr('damage at land', 'vahinko maalle')} ${g.dmgMin}–${g.dmgMax}`, `${tr('range at land', 'kantama maalle')} ${g.range}`] : []),
     `${tr('sight', 'näkö')} ${s.sight}`,
   ];
   return `${cap(KIND_NAMES[k][0])}: ${parts.join(', ')}.`;
 }
 function stats(v: GameView): string {
   const own = v.own.filter((u) => !u.thrall && !u.lost), r = v.resources;
-  const workers = own.filter((u) => u.kind === 'worker').length, soldiers = own.filter((u) => isArmed(u.kind) && u.kind !== 'commander').length;
+  const workers = own.filter((u) => u.kind === 'worker').length, soldiers = own.filter((u) => hasMainGun(u.kind) && u.kind !== 'commander').length;
   return tr(
     `Units ${own.length} (workers ${workers}, soldiers ${soldiers}), buildings ${v.buildings.length}. Gold ${Math.floor(r.gold)}, wood ${Math.floor(r.wood)}, food ${r.foodUsed} / ${r.foodCap}.`,
     `Joukkoja ${own.length} (työläisiä ${workers}, sotilaita ${soldiers}), rakennuksia ${v.buildings.length}. Kultaa ${Math.floor(r.gold)}, puuta ${Math.floor(r.wood)}, ruokaa ${r.foodUsed} / ${r.foodCap}.`,

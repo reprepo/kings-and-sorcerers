@@ -4,7 +4,7 @@ import { createBelief, observeOwn, seeWorld, syncHoldings } from './belief';
 import { addBuilding, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
 import { initClimate, setTutorialClimate } from './climate';
-import { BUILDINGS, MANA, TRAINING, isMain } from './data';
+import { BUILDINGS, MANA, TRAINING, canPromoteIn, isMain } from './data';
 import { startCourier } from './messengers';
 import { halt } from './movement';
 import { makeOrder, receiveOrder } from './orders';
@@ -324,14 +324,22 @@ export class TutorialDirector {
     if (spec.kind === 'assist' && !cmds.assist) return false;
     if (spec.kind === 'repair' && !cmds.repair) return false;
     if (spec.kind === 'follow' && !cmds.follow) return false;
+    if ((spec.kind === 'mine' || spec.then?.some((s) => s.kind === 'mine')) && !cmds.mine) return false;
     if (spec.kind === 'build' && spec.building && !perms.buildings.includes(spec.building)) return false;
     if (spec.kind === 'cast' && spec.spell && !perms.spells.includes(spec.spell)) return false;
+    if (spec.autocast && !perms.spells.includes(spec.autocast.spell)) return false;
+    if ((spec.kind === 'promote' || spec.then?.some((s) => s.kind === 'promote')) && !canPromoteIn(perms)) return false;
     const isQuery = spec.kind === 'none'
       && spec.stance === undefined
       && spec.hold === undefined
       && spec.returnHome === undefined
       && spec.looks === undefined
-      && spec.burrow === undefined;
+      && spec.autocast === undefined
+      && spec.burrow === undefined
+      && spec.shieldWall === undefined
+      && spec.land === undefined
+      && spec.trap === undefined
+      && spec.trapAll === undefined;
     if (isQuery && !cmds.query) return false;
     if ((spec.stance !== undefined || spec.hold !== undefined) && !cmds.stance) return false;
     if ((spec.patrol || spec.then?.some((s) => s.patrol)) && !cmds.patrol) return false;
@@ -339,6 +347,9 @@ export class TutorialDirector {
     if (spec.returnHome !== undefined && !cmds.returnHome) return false;
     if (spec.looks !== undefined && !cmds.looks) return false;
     if (spec.burrow !== undefined && !cmds.burrow) return false;
+    if (spec.shieldWall !== undefined && !cmds.shieldWall) return false;
+    if ((spec.land !== undefined && !cmds.land) || (spec.pigeon && !cmds.pigeon)) return false;
+    if ((spec.trap !== undefined || spec.trapAll !== undefined) && !cmds.trap) return false;
     if (spec.line && spec.line.length >= 2 && !cmds.formation) return false;
     if ((spec.append || (spec.then && spec.then.length > 0)) && !cmds.queue) return false;
 

@@ -14,9 +14,12 @@ export const ALL_COMMANDS: readonly TutorialCommandKey[] = [
   'move', 'attack', 'fight', 'stop',
   'gather', 'assist', 'repair',
   'stance', 'queue', 'formation', 'patrol',
-  'returnHome', 'follow', 'query', 'burrow',
+  'returnHome', 'follow', 'query', 'burrow', 'land', 'pigeon',
   'forgeSketch', 'forgeLetter', 'release', 'looks',
+  'trap', 'mine',
 ];
+/** Toiminnot, joita mikään vaihe ei opeta: pysyvät aina lukossa. */
+const LOCKED_COMMANDS: readonly TutorialCommandKey[] = ['shieldWall'];
 
 /** Tavalliset sotilaat, jotka koulutetaan parakeissa. */
 export const COMBAT_SOLDIERS: ReadonlySet<UnitKind> = new Set(['swordsman', 'spearman', 'archer', 'cavalry']);
@@ -28,7 +31,7 @@ export function makePermissions(
   cmds: readonly TutorialCommandKey[],
 ): TutorialPermissions {
   const commands = {} as Record<TutorialCommandKey, boolean>;
-  for (const k of ALL_COMMANDS) commands[k] = false;
+  for (const k of [...ALL_COMMANDS, ...LOCKED_COMMANDS]) commands[k] = false;
   for (const k of cmds) commands[k] = true;
   return { buildings, products, spells, commands };
 }

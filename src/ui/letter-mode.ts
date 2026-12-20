@@ -41,7 +41,7 @@ export class LetterMode extends Editor {
   private toKey = '';
 
   constructor(host: EditorHost, unit: OwnView, view: GameView, private letter: LetterView) {
-    super(host, unit, view, tr("Messenger's order", 'Lähetin käsky'));
+    super(host, unit, view, unit.kind === 'pigeon' ? tr("Pigeon's order", 'Kyyhkyn käsky') : tr("Messenger's order", 'Lähetin käsky'));
     this.first = this.now = letterOf(letter);
     this.to = new Recipients(letter);
     this.el.append(this.toText, this.toRows, h('h3', {}, tr('Command', 'Komento')), this.kinds.el, h('h3', {}, tr('Stance', 'Käytöstila')), this.stances.el);
@@ -157,7 +157,7 @@ export class LetterMode extends Editor {
     if (!this.sending) {
       this.finish(
         this.send(),
-        tr('Order forged. Press Release so the messenger delivers it.', 'Käsky on väärennetty. Paina Vapauta, niin viestinviejä vie sen perille.'),
+        tr(`Order forged. Press Release so the ${KIND_NAMES[this.unit.kind][0]} delivers it.`, `Käsky on väärennetty. Paina Vapauta, niin ${KIND_NAMES[this.unit.kind][0]} vie sen perille.`),
       );
     }
   }

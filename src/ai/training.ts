@@ -2,10 +2,14 @@
 import { BUILDINGS, MAIN_UPGRADES, TRAINING, trainInfo } from '../sim/data';
 import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
 import { airProduct, towerToRocket } from './air';
+import { cartWanted } from './carts';
 import { SECOND, sum } from './geo';
+import { griffinWanted } from './griffins';
+import { layerWanted } from './minelayer';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
 import { warshipProduct } from './fleet';
 import { shipProduct } from './naval';
+import { pigeonLoft } from './post';
 import { foodOf, isSoldier, valueOf } from './stats';
 
 type Mix = Partial<Record<TrainableKind, number>>;
@@ -19,6 +23,10 @@ export function createTraining(m: Mind): Training {
   const base: Mix = brute ? { swordsman: 3, spearman: 2, archer: 2, cavalry: 1, giant: 0.7 } : { swordsman: 2.5, spearman: 3, archer: 3, cavalry: 1 };
   const style: Mix = {};
   for (const k of Object.keys(base) as TrainableKind[]) style[k] = base[k]! * d.range(0.75, 1.3);
+  // Kilpimies ja kentauri: helppo suosii jompaakumpaa joskus, tavallinen käyttää molempia ja vaikea vastaa niillä nähtyihin (counter).
+  const { footmen } = m.skill, taste = d.next();
+  if (footmen === 'rare') { if (taste < 0.2) style.shieldBearer = 0.5; else if (taste < 0.4) style.centaur = 0.6; }
+  else { const by = footmen === 'plain' ? 1 : 0.7; style.shieldBearer = 0.8 * by * d.range(0.75, 1.3); style.centaur = 0.9 * by * d.range(0.75, 1.3); }
   return { style, messengerAt: -1e9, burst: 0, restUntil: 0 };
 }
 
@@ -79,6 +87,8 @@ export function runTraining(m: Mind, t: Training): void {
   if (freeMain && !upgrading && m.tick - t.messengerAt > 45 * SECOND && unitCount(m, 'messenger') < wantMessengers) {
     if (buy(freeMain, 'messenger')) t.messengerAt = m.tick;
   }
+  const loft = upgrading || danger ? null : pigeonLoft(m, army), nest = loft === null ? undefined : v.buildings.find((b) => b.id === loft);
+  if (nest) buy(nest, 'pigeon');
   const smith = ready(m, 'blacksmith')[0];
   if (smith && smith.queue.length === 0 && army >= 10 + 5 * (v.upgrades.weapons + v.upgrades.armor)) {
     const kind = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor';
@@ -96,7 +106,7 @@ export function runTraining(m: Mind, t: Training): void {
   if (m.isles) for (const b of ready(m, 'shipyard')) {
     if (b.queue.length > 0) continue;
     if (!shipProduct(m)) {
-      const war = danger ? null : warshipProduct(m);
+      const war = danger ? null : layerWanted(m, army) ? 'minelayer' as const : warshipProduct(m);
       if (!war) continue;
       const { cost } = trainInfo(war, v.faction);
       // Ei säästetä sota-aluksiin: kokeiltu vaikealle (ydinlaivasto varauksella), ja vaikean ja tavallisen ottelut jäivät
@@ -123,7 +133,8 @@ export function runTraining(m: Mind, t: Training): void {
     if (b.kind === 'airComplex') {
       const want = airProduct(m);
       if (want && (want.kind === 'fighter' || !kind)) { kind = want.kind; urgent = want.urgent; }
-    }
+      if (want?.kind !== 'fighter' && griffinWanted(m)) { kind = 'griffinRider'; urgent = false; }
+    } else if (cartWanted(m) && (kind === null || unitCount(m, 'catapult') > 0)) kind = 'powderCart'; // halpa ja nopea: katapultti ehtii perään
     if (!kind) continue;
     if (!buy(b, kind) && (urgent || (!danger && !savedHeavy && army >= 24 && (kind === 'flyingWagon' || b.kind === 'workshop')))) {
       const why = game.canTrain(b.id, kind);
@@ -159,9 +170,10 @@ export function runTraining(m: Mind, t: Training): void {
   }
   // Rauhan aikana yksi kerrallaan, jotta erien väliin jää oikea tauko; hädässä rikas pitää jonossa kaksi.
   const depth = danger && v.resources.gold > 600 ? 2 : 1;
+  const shooters = unitCount(m, 'archer') + unitCount(m, 'centaur'); // kilpimies suojaa ampujia: ensin on oltava ketä suojata
   for (const b of ready(m, 'barracks')) {
     if (b.queue.length >= depth || (fleetKeep > 0 && v.resources.foodUsed + fleetKeep > v.resources.foodCap)) continue;
-    const order = (Object.keys(wish) as TrainableKind[]).filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)))
+    const order = (Object.keys(wish) as TrainableKind[]).filter((k) => !['notPossible', 'requires'].includes(game.canTrain(b.id, k)) && (k !== 'shieldBearer' || shooters >= 3))
       .sort((x, y) => (unitCount(m, x) * TRAINING[x].food) / wish[x]! - (unitCount(m, y) * TRAINING[y].food) / wish[y]!);
     if (order[0] === 'giant' && !danger && !savedHeavy && skill.heavy && minute(m) >= 15 && army >= 24) {
       const why = game.canTrain(b.id, 'giant');
@@ -209,10 +221,13 @@ function counter(m: Mind, style: Mix): Mix {
   for (const f of m.foes.values()) if (isSoldier(f.kind)) { const p = valueOf(f.kind, m.v.enemyFaction); power[f.kind] = (power[f.kind] ?? 0) + p; all += p; }
   if (all < 150) return style;
   const part = (k: UnitKind): number => (power[k] ?? 0) / all, out: Mix = { ...style };
-  const scale = (k: TrainableKind, by: number): void => { if (out[k]) out[k] *= by; };
-  scale('spearman', 1 + 3 * part('cavalry') - 0.6 * part('archer'));
-  scale('archer', 1 + 1.2 * part('spearman') + 6 * (part('flyingWagon') + part('bomber') + part('fighter')) - 0.5 * part('cavalry'));
-  scale('cavalry', 1 + 2 * part('archer') + part('catapult') - 0.8 * part('spearman'));
+  const scale = (k: TrainableKind, by: number): void => { if (out[k]) out[k] *= Math.max(0.1, by); };
+  const fliers = [...m.foeFliers.values()].filter((f) => f.kind === 'griffinRider').length;
+  scale('spearman', 1 + 3 * (part('cavalry') + part('centaur')) - 0.6 * part('archer'));
+  scale('archer', 1 + 1.2 * part('spearman') + 6 * (part('flyingWagon') + part('bomber') + part('fighter')) + 0.15 * Math.min(4, fliers) - 0.5 * part('cavalry') - 0.8 * part('shieldBearer'));
+  scale('cavalry', 1 + 2 * (part('archer') + part('centaur')) + part('catapult') - 0.8 * part('spearman'));
+  scale('shieldBearer', 1 + 3 * (part('archer') + part('centaur')) + 1.2 * part('swordsman') + 1.2 * (part('giant') + part('mole')) - 2 * part('catapult') - 0.5 * part('cavalry'));
+  scale('centaur', 1 + 1.5 * (part('swordsman') + part('shieldBearer')) + 2 * (part('giant') + part('mole')) + 3 * part('flyingWagon') - 1.5 * part('cavalry') - part('archer') - 0.5 * part('spearman'));
   scale('swordsman', 1 + 0.6 * part('archer') + 0.5 * part('swordsman'));
   return out;
 }

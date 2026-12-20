@@ -14,8 +14,8 @@ const isles = (opts: Parameters<typeof arena>[3] = {}): Arena => {
   return a;
 };
 const p = (x: number, y: number): Vec => ({ x, y });
-const dummy = (a: Arena, kind: UnitKind, x: number, y: number, hp = 1e6): Unit => {
-  const u = a.put(1, kind, x, y); u.stance = 'dontAttack'; u.rooted = true; u.hp = hp; return u;
+const dummy = (a: Arena, kind: UnitKind, x: number, y: number, hp = 1e6, owner: PlayerId = 1): Unit => {
+  const u = a.put(owner, kind, x, y); u.stance = 'dontAttack'; u.rooted = true; u.hp = hp; return u;
 };
 /** Oma tähystäjä kohteen vieressä: puoli näkee kohteen, mutta kukaan ei ammu tähystäjää. */
 const spotter = (a: Arena, x: number, y: number, owner: PlayerId = 0): Unit => { const u = a.put(owner, 'commander', x, y); u.stance = 'dontAttack'; u.rooted = true; return u; };
@@ -79,31 +79,38 @@ describe('näkyvyys', () => {
     expect(foe.hp).toBeLessThan(1e6);
   });
 
-  it('vihollinen näkee pimeästä ammutusta vain osuman, ampujan puoli koko laukauksen', () => {
+  it('vihollinen näkee pimeästä ammutun kuulan vasta valossaan eikä saa tietää, mistä se ammuttiin; ampujan puoli näkee koko laukauksen', () => {
     const a = isles({ seats: FOUR }), foe = dummy(a, 'minicommander', SHIP.x + 15, SHIP.y); // komentaja on aina yhteydessä, joten vihollinen näkee sen ympäristön
     const ship = flagship(a);
     spotter(a, 61.5, 44.5);
-    let mine = 0, theirs = 0;
-    a.run(3 * TPS, () => {
-      for (const h of a.view(0).hits) if (h.kind === 'volley') { mine++; expect(gap(h.from, ship)).toBeLessThan(0.1); }
-      for (const h of a.view(1).hits) if (h.kind === 'volley') { theirs++; expect(h.from).toEqual(h.to); }
+    let mine = 0, theirs = 0, balls = 0;
+    a.run(4 * TPS, () => {
+      const [own, enemy] = [a.view(0), a.view(1)];
+      for (const s of own.shots!) expect(gap(s.from!, ship)).toBeLessThan(0.1);
+      for (const s of enemy.shots!) { balls++; expect(s.from).toBeNull(); expect(gap(s, ship)).toBeGreaterThan(5); }
+      mine += own.hits.length; theirs += enemy.hits.length;
+      for (const h of enemy.hits) expect(gap(h.from, h.to)).toBeLessThan(1.5); // kuulan paikka askelta aiemmin, ei ampuja
+      expect(enemy.enemies.some((e) => e.kind === 'flagship')).toBe(false);
     });
     expect(foe.hp).toBeLessThan(1e6);
-    expect(mine).toBeGreaterThan(5);
+    expect(mine).toBeGreaterThanOrEqual(5);
     expect(theirs).toBe(mine);
+    expect(balls).toBeGreaterThan(0);
   });
 });
 
 describe('käskyt', () => {
-  it('maapisteeseen (G) ampuu 16 ruudun päästä pimeään, ja vahinko osuu 0,75 ruudun säteellä', () => {
+  it('maapisteeseen (G) ampuu 16 ruudun päästä pimeään, ja räjähdys osuu 0,75 ruudun säteellä, myös omiin', () => {
     const a = isles(), at = p(SHIP.x + 15, SHIP.y);
     const foe = dummy(a, 'swordsman', at.x + 0.5, at.y), far = dummy(a, 'swordsman', at.x + 2, at.y), ship = flagship(a);
+    const own = dummy(a, 'swordsman', at.x, at.y + 0.6, 1e6, 0);
     a.command({ unitIds: [ship.id], kind: 'attack', ground: true, points: [at] });
-    let seen = 0;
-    a.run(4 * TPS, () => { seen += a.view().hits.filter((h) => h.kind === 'volley').length; });
+    const seen = new Set<number>();
+    a.run(4 * TPS, () => { for (const s of a.view().shots!) seen.add(s.id); });
     expect(foe.hp).toBeLessThan(1e6);
+    expect(own.hp).toBeLessThan(1e6);
     expect(far.hp).toBe(1e6);
-    expect(seen).toBeGreaterThan(10); // oma tuli näkyy, vaikka piste on pimeässä
+    expect(seen.size).toBeGreaterThanOrEqual(7); // oma tuli näkyy valossa, vaikka piste on pimeässä
     expect(gap(ship, SHIP)).toBeLessThan(0.2);
     expect(stateOf(ship)).toBe('fighting');
   });
@@ -111,7 +118,7 @@ describe('käskyt', () => {
   it('maapisteen luo purjehditaan vain 16 ruudun päähän', () => {
     const a = isles(), ship = flagship(a, p(46.5, 70.5)), at = p(62.5, 40.5);
     a.command({ unitIds: [ship.id], kind: 'attack', ground: true, points: [at] });
-    a.until(() => a.w.hits.some((h) => h.kind === 'volley'), 60 * TPS);
+    a.until(() => a.w.shots.length > 0, 60 * TPS);
     expect(gap(ship, at)).toBeGreaterThan(15.5);
     a.run(5 * TPS);
     expect(gap(ship, at)).toBeGreaterThan(15.5);
@@ -158,7 +165,7 @@ describe('käskyt', () => {
     for (const fight of [true, false]) {
       const a = isles(), ship = flagship(a, p(50.5, 20.5)), foe = dummy(a, 'swordsman', 58.5, 30.5);
       a.command({ unitIds: [ship.id], points: [p(50.5, 60.5)], fight });
-      a.until(() => ship.active === null, 40 * TPS); // 40 ruutua, 1,8 ruutua sekunnissa: pysähtymättä noin 22 s
+      a.until(() => ship.active === null, 70 * TPS); // 40 ruutua, 0,675 ruutua sekunnissa: pysähtymättä noin 59 s
       expect(foe.hp < 1e6, String(fight)).toBe(fight);
       expect(gap(ship, p(50.5, 60.5))).toBeLessThan(3);
     }
@@ -187,7 +194,7 @@ describe('tulitilat ja laivojen etusija', () => {
     expect(land.hp).toBeLessThan(1e6);
     const enemy = a.put(1, 'fighterShip', 50.5, 45.5);
     enemy.rooted = true; enemy.hp = 1e6;
-    a.run(6);
+    a.run(20); // viimeinenkin maahan ammuttu kuula ehtii perille
     const before = land.hp;
     let shells = 0;
     a.run(8 * TPS, () => { shells += a.w.hits.filter((h) => h.kind === 'cannon' && gap(h.from, ship) < 0.5).length; });
@@ -200,14 +207,49 @@ describe('tulitilat ja laivojen etusija', () => {
 
   it('aseistetut ja tornit ensin, muuri vain käskystä', () => {
     const a = isles(), ship = flagship(a, p(50.5, 40.5));
-    const wall = a.raise('wall', 57, 40, 1), wallHp = wall.hp, worker = dummy(a, 'worker', 58.5, 41.5), tower = a.raise('rocketTower', 60, 40, 1), full = tower.hp;
+    const wall = a.raise('wall', 57, 43, 1), wallHp = wall.hp, worker = dummy(a, 'worker', 58.5, 41.5), tower = a.raise('rocketTower', 60, 40, 1), full = tower.hp;
     spotter(a, 60.5, 45.5);
     a.run(3 * TPS);
     expect(tower.hp).toBeLessThan(full);
     expect([worker.hp, wall.hp]).toEqual([1e6, wallHp]);
-    a.command({ unitIds: [ship.id], kind: 'attack', points: [p(57.5, 40.5)], targetId: wall.id });
+    a.command({ unitIds: [ship.id], kind: 'attack', points: [p(57.5, 43.5)], targetId: wall.id });
     a.run(2 * TPS);
     expect(wall.hp).toBeLessThan(wallHp);
+  });
+});
+
+describe('kanuunankuulat', () => {
+  it('kuula lentää ja räjähtää ensimmäiseen viholliseen, puolet vahingosta osumaruudun ulkopuolella; kohteena oleva laiva ei saa räjähdysaluetta', () => {
+    const a = isles(), ship = flagship(a, p(50.5, 40.5)), foe = dummy(a, 'archer', 58.5, 40.5), next = dummy(a, 'archer', 59.1, 40.5);
+    ship.hold = true;
+    a.until(() => a.w.shots.length > 0, TPS);
+    expect(foe.hp).toBe(1e6); // vahinko tulee vasta osumasta
+    a.run(20 * TPS);
+    expect((1e6 - next.hp) / (1e6 - foe.hp)).toBeCloseTo(0.5, 6);
+    expect(a.w.hits.concat().every((h) => h.kind === 'cannon')).toBe(true);
+    expect(STATS.flagship.weapon).toMatchObject({ splash: 0, speed: 0 });
+  });
+
+  it('ei kaada puita', () => {
+    const at = p(58.5, 40.5), a = arena('true', (t) => { sea(t); t[idx(58, 40)] = T.FOREST; }, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false });
+    const ship = flagship(a, p(50.5, 40.5));
+    a.command({ unitIds: [ship.id], kind: 'attack', ground: true, points: [at] });
+    a.run(15 * TPS);
+    expect(a.w.ground[0][idx(58, 40)]).toBe(T.FOREST);
+    expect(stateOf(ship)).toBe('fighting');
+  });
+});
+
+describe('hidas lippulaiva laivastossa', () => {
+  it('muu laivasto ei hidastu sen vauhtiin yhteisellä käskyllä, ja lippulaiva tulee perässä samaan paikkaan', () => {
+    const a = isles(), ship = flagship(a, p(50.5, 15.5)), scout = [a.put(0, 'fighterShip', 47.5, 15.5), a.put(0, 'fighterShip', 53.5, 15.5)];
+    a.raise('futuristicTech', 4, 4); // käskyt menevät perille heti
+    a.command({ unitIds: [ship.id, ...scout.map((u) => u.id)], points: [p(50.5, 55.5)] });
+    a.run(22 * TPS); // 40 ruutua, 2,55 ruutua sekunnissa
+    for (const u of scout) expect(gap(u, p(50.5, 55.5))).toBeLessThan(6);
+    expect(gap(ship, p(50.5, 15.5))).toBeCloseTo(22 * 0.675, 0);
+    a.until(() => ship.active === null, 50 * TPS);
+    expect(gap(ship, p(50.5, 55.5))).toBeLessThan(6);
   });
 });
 

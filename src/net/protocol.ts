@@ -3,11 +3,11 @@
 import { BUILDINGS, TRAINING, UPGRADES } from '../sim/data';
 import {
   MAP_KINDS, MAX_MAP_SIZE, T,
-  type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapKind, type MapSizeKey, type ProdMode, type ProductKind, type QueueStep,
+  type AutoSpell, type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapKind, type MapSizeKey, type ProdMode, type ProductKind, type QueueStep,
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 7; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta, väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients). 7: taistelutilaa ei ole, vaan fight koskee vain liikkumisvaihetta
+export const PROTOCOL_VERSION = 8; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta, väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients). 7: taistelutilaa ei ole, vaan fight koskee vain liikkumisvaihetta. 8: uudet joukot ja loitsut asetuksineen, lippulaivan nopean kanuunan kuulat
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -189,8 +189,10 @@ const UNITS: Record<UnitKind, true> = {
   commander: true, minicommander: true, worker: true, scout: true, messenger: true, sorcerer: true, decoy: true, swordsman: true, spearman: true,
   archer: true, cavalry: true, catapult: true, giant: true, flyingWagon: true, spy: true, mole: true, fighter: true, bomber: true, airTransport: true,
   transportShip: true, fighterShip: true, antiAirShip: true, battleship: true, flagship: true, fireShip: true, submarine: true,
+  shieldBearer: true, centaur: true, powderCart: true, minelayer: true, pigeon: true, griffinRider: true, weatherMage: true, necromancer: true, apprentice: true,
+  skeleton: true, skeletonArcher: true, skeletonRider: true,
 };
-const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, cloak: true, heal: true, fireball: true };
+const SPELL_NAMES: Record<SpellKind, true> = { mindControl: true, cloak: true, heal: true, fireball: true, iceBridge: true, fog: true, mud: true, headwind: true, lightning: true, raiseDead: true, corpseBlast: true, deadMemory: true };
 const unitKind = named<UnitKind>(UNITS);
 const building = named<BuildingKind>(BUILDINGS);
 const product = named<ProductKind>({ ...TRAINING, ...UPGRADES, cannonTower: true, rocketTower: true, fortress: true, castle: true });
@@ -220,10 +222,14 @@ function optional<V extends object>(o: Raw, reads: { [K in keyof V]?: Read<V[K]>
 
 const areaRadius: Read<number> = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= MAX_MAP_SIZE ? v : bad());
 const resourceKind = oneOf<'gold' | 'wood'>('gold', 'wood');
+const autocast: Read<NonNullable<CommandSpec['autocast']>> = (v) => {
+  const o = record(v);
+  return { spell: oneOf<AutoSpell>('mindControl', 'heal')(o.spell), on: bool(o.on) };
+};
 const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
-    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
+    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
     points: list(point, LIMITS.points)(o.points),
     ...optional<QueueStep>(o, { fight: bool, patrol: bool, ground: bool, own: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
@@ -232,10 +238,10 @@ const commandSpec: Read<CommandSpec> = (v) => {
   const o = record(v);
   return {
     unitIds: list(id, LIMITS.units)(o.unitIds),
-    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload')(o.kind),
+    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
     points: list(point, LIMITS.points)(o.points),
     ...optional<CommandSpec>(o, {
-      stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, building, buildingId: id, spell, looks: unitKind,
+      stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, autocast, shieldWall: bool, land: bool, pigeon: bool, trap: bool, trapAll: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
     }),
   };
@@ -250,6 +256,8 @@ const mapEdit: Read<MapEdit> = (v) => {
     case 'addBuilding': return { type: 'addBuilding', kind: building(o.kind), x: inside(o.x), y: inside(o.y) };
     case 'removeMark': return { type: 'removeMark', id: id(o.id) };
     case 'removeBuilding': return { type: 'removeBuilding', id: id(o.id) };
+    case 'addMine': return { type: 'addMine', x: inside(o.x), y: inside(o.y) };
+    case 'removeMine': return { type: 'removeMine', id: id(o.id) };
   }
   return bad();
 };

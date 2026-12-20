@@ -2,12 +2,12 @@
 // Taistelun vartiointi ja hyökkäyksen seuraaminen hoidetaan tiedostossa combat.ts.
 import { isDamaged, isMachineDamaged } from './buildings';
 import { BUILDINGS } from './data';
-import { follow, halt, plan, steer } from './movement';
+import { follow, halt, plan, roughFor, steer } from './movement';
 import { clampToMap } from './orders';
 import { lineClear, openTo } from './path';
 import { centreOfTile, inRect, type Rect } from './places';
 import { TPS, idx, inMap, type Vec } from './types';
-import { flies, wayOf } from './units';
+import { flies, isShip, wayOf } from './units';
 import { canAssignMine, chooseTree, workStep, type Crews, type UnitCrews } from './workers';
 import { dist, vec, type Unit, type World } from './world';
 
@@ -25,7 +25,7 @@ const ANGLES = [0, Math.PI / 3, -Math.PI / 3, (2 * Math.PI) / 3, (-2 * Math.PI) 
 export function followLeader(w: World, u: Unit): Unit | undefined {
   if (!u.followId) return undefined;
   const leader = w.byId.get(u.followId);
-  return leader && !leader.dead && leader.team === u.team ? leader : undefined;
+  return leader && !leader.dead && leader.team === u.team && !(u.raised && leader.aboard !== 0) ? leader : undefined;
 }
 
 /** Estää kehäseurannan (A -> B -> A). Palauttaa false, jos kehää ei voi katkaista (eri omistajat). */
@@ -164,7 +164,7 @@ export function followUnitStep(w: World, u: Unit, crews: Crews, unitCrews?: Unit
     }
   }
 
-  if (dLeader <= DIRECT_MAX && lineClear(u.nav, u, spot, wayOf(u))) {
+  if (dLeader <= DIRECT_MAX && lineClear(u.nav, u, spot, wayOf(u), false, isShip(u.kind) ? roughFor(w, u) : null)) {
     if (u.goal) halt(u);
     steer(w, u, spot);
     u.post = vec(u);

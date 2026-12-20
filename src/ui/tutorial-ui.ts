@@ -59,9 +59,7 @@ export class TutorialPanel {
       ),
       h('i', { class: 'palkki tutoriaali-palkki' }, this.barFill),
       this.title,
-      this.body,
-      this.checklist,
-      this.tip,
+      h('div', { class: 'tutoriaali-sisus' }, this.body, this.checklist, this.tip),
       h('footer', { class: 'tutoriaali-ala' },
         this.focusBtn,
         this.resumeBtn,
@@ -118,7 +116,8 @@ export class TutorialPanel {
     show(this.slowBadge, slowMoActive);
     this.el.classList.toggle('lavavalo', slowMoActive);
     setText(this.title, fi ? state.titleFi : state.titleEn);
-    setText(this.body, fi ? state.bodyFi : state.bodyEn);
+    const body = fi ? state.bodyFi : state.bodyEn;
+    if (this.body.textContent !== body) { setText(this.body, body); this.body.parentElement!.scrollTop = 0; } // uusi vaihe alkaa tekstin alusta
 
     this.checklist.replaceChildren(...state.checklist.map((item, i) => h(
       'li',

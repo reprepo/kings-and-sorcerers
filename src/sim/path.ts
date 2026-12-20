@@ -21,6 +21,8 @@ export const OPEN: Record<Way, Uint8Array> = {
   row: table((t) => walkOk(t) || t === T.WATER),
 };
 /** Reittihaun kustannuskerroin laivan jäälle (puolet hitaampi) ja soutajan vedelle (soutaminen on kävelyä hitaampaa). */
+/** Näin monta ruutua laiva kiertää mieluummin kuin ajaa yhden miinaruudun läpi. */
+const MINE_COST = 100;
 export const SAIL_ICE_COST = 1 / SHIP_ICE_SPEED;
 export const ROW_WATER_COST = 4 / ROW_SPEED; // lähetti ja scout kävelevät noin 4 ruutua sekunnissa
 export const openTo = (way: Way, t: number): boolean => OPEN[way][t] === 1;
@@ -136,13 +138,15 @@ function sameRegionGoal(nav: Uint8Array, r: Regions, way: Way, start: number, go
 /**
  * Reitti sen kartan mukaan, jonka joukko uskoo todeksi. Palauttaa ruudut ilman lähtöruutua.
  * Jos maaliin ei pääse, reitti vie saavutettavaan ruutuun, joka on lähinnä maalia.
+ * mud = hitaat ruudut: kävelijälle muta, laivalle kartan miinat, jotka kierretään aina, kun muu reitti on olemassa.
  * iceCost = jään kustannuskerroin (talvella 1, sulamisvaroituksen aikana suurempi, jotta sulava jää kierretään).
  * regions = Saariston saaret ja merialueet: mahdoton matka toiselle saarelle tai merelle hylätään heti (sameRegionGoal).
  */
 export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null, iceCost = 1, regions: Regions | null = null): number[] {
   const N = mapSizeOf(nav), N2 = N * N;
   const open = OPEN[way];
-  const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig' && way !== 'sail';
+  const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig';
+  const mudCost = way === 'sail' ? MINE_COST : MUD_PATH_COST, dry = way === 'sail' ? -1 : T.UNKNOWN; // tuntematon ruutu ei ole mutaa, mutta miina voi olla siinä
   searched = 0;
   const sx = clampTile(from.x, N), sy = clampTile(from.y, N);
   const wantX = clampTile(to.x, N), wantY = clampTile(to.y, N);
@@ -188,7 +192,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
       const baseMult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST
         : kind === T.ICE ? (way === 'sail' ? SAIL_ICE_COST : iceCost) : kind === T.WATER && way === 'row' ? ROW_WATER_COST : 1;
-      const mult = hasMud && kind !== T.UNKNOWN && mud[next] !== 0 ? baseMult * MUD_PATH_COST : baseMult;
+      const mult = hasMud && kind !== dry && mud[next] !== 0 ? baseMult * mudCost : baseMult;
       const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * mult;
       const known = mark[next] === round;
       if (known && (heapPos[next] < 0 || cost >= g[next])) continue;
@@ -206,11 +210,11 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
   return path.reverse();
 }
 
-/** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. avoidIce/avoidMud = ei oikaise jään/mudan yli. */
+/** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. avoidIce/avoidMud = ei oikaise jään tai mudan (laiva: miinojen) yli. */
 export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', avoidIce = false, avoidMud?: Uint8Array | null): boolean {
   if (way === 'fly') return true;
   const N = mapSizeOf(nav), open = OPEN[way];
-  const checkMud = avoidMud != null && avoidMud.length === N * N && way !== 'dig';
+  const checkMud = avoidMud != null && avoidMud.length === N * N && way !== 'dig', dry = way === 'sail' ? -1 : T.UNKNOWN;
   const r = BODY - 1e-9; // reunan hipaisu ei ole osuma
   const ax = a.x, ay = a.y, bx = b.x, by = b.y;
   const dx = bx - ax, dy = by - ay;
@@ -226,16 +230,16 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', av
   const d2 = dx * dx + dy * dy;
   if (d2 > 4) {
     const mi = Math.floor(ay + dy * 0.5) * N + Math.floor(ax + dx * 0.5), mc = nav[mi];
-    if (open[mc] !== 1 || (avoidIce && mc === T.ICE) || (checkMud && mc !== T.UNKNOWN && avoidMud[mi] !== 0)) return false;
+    if (open[mc] !== 1 || (avoidIce && mc === T.ICE) || (checkMud && mc !== dry && avoidMud[mi] !== 0)) return false;
     const q1i = Math.floor(ay + dy * 0.25) * N + Math.floor(ax + dx * 0.25), q1c = nav[q1i];
-    if (open[q1c] !== 1 || (avoidIce && q1c === T.ICE) || (checkMud && q1c !== T.UNKNOWN && avoidMud[q1i] !== 0)) return false;
+    if (open[q1c] !== 1 || (avoidIce && q1c === T.ICE) || (checkMud && q1c !== dry && avoidMud[q1i] !== 0)) return false;
     const q3i = Math.floor(ay + dy * 0.75) * N + Math.floor(ax + dx * 0.75), q3c = nav[q3i];
-    if (open[q3c] !== 1 || (avoidIce && q3c === T.ICE) || (checkMud && q3c !== T.UNKNOWN && avoidMud[q3i] !== 0)) return false;
+    if (open[q3c] !== 1 || (avoidIce && q3c === T.ICE) || (checkMud && q3c !== dry && avoidMud[q3i] !== 0)) return false;
     if (d2 > 36) {
       const e1i = Math.floor(ay + dy * 0.125) * N + Math.floor(ax + dx * 0.125), e1c = nav[e1i];
-      if (open[e1c] !== 1 || (avoidIce && e1c === T.ICE) || (checkMud && e1c !== T.UNKNOWN && avoidMud[e1i] !== 0)) return false;
+      if (open[e1c] !== 1 || (avoidIce && e1c === T.ICE) || (checkMud && e1c !== dry && avoidMud[e1i] !== 0)) return false;
       const e7i = Math.floor(ay + dy * 0.875) * N + Math.floor(ax + dx * 0.875), e7c = nav[e7i];
-      if (open[e7c] !== 1 || (avoidIce && e7c === T.ICE) || (checkMud && e7c !== T.UNKNOWN && avoidMud[e7i] !== 0)) return false;
+      if (open[e7c] !== 1 || (avoidIce && e7c === T.ICE) || (checkMud && e7c !== dry && avoidMud[e7i] !== 0)) return false;
     }
   }
 
@@ -285,7 +289,7 @@ export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', av
     for (let tx = x0; tx <= x1; tx++) {
       const ti = row + tx;
       const cell = nav[ti];
-      if (open[cell] !== 1 || (avoidIce && cell === T.ICE) || (checkMud && cell !== T.UNKNOWN && avoidMud[ti] !== 0)) return false;
+      if (open[cell] !== 1 || (avoidIce && cell === T.ICE) || (checkMud && cell !== dry && avoidMud[ti] !== 0)) return false;
     }
   }
   return true;

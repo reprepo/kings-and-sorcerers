@@ -23,12 +23,12 @@ const RAIDERS: readonly UnitKind[] = ['swordsman', 'swordsman', 'spearman', 'arc
 const RAIDER_HP = 0.6;
 /** Maihinnousun varapaikat, jos itäranta on tukossa. */
 const LANDINGS: readonly Vec[] = [EAST_SHORE, LOOKOUT, { x: 38.5, y: 80.5 }];
-const LANDING_PATIENCE = 30 * TPS;     // näin kauan laiva yrittää yhteen paikkaan
+const LANDING_PATIENCE = 40 * TPS;     // näin kauan laiva yrittää yhteen paikkaan
 const DENT = 0.6;                      // kolhitun laivan kesto
 const REPAIR_SHORE = 2.2;              // laiva on korjattavissa, kun maa on näin lähellä
 const MANA_ENOUGH = 60;                // hallinta 25 + väärennös 15 ja vähän varaa
 const COURIER_SLOW = 4;                // viestinviejä soutaa rannan ohi vain joka neljännellä askeleella
-const FLEET_STAY = 90 * TPS;           // harhautetut laivat poistuvat viimeistään näin pian
+const FLEET_STAY = 120 * TPS;          // harhautetut laivat poistuvat viimeistään näin pian
 const PAIR_GAP = 1.8;
 const COAST_GOAL = 30;                 // näin monta rantaruutua (noin kolmannes) sukellusveneen pitää piirtää
 
@@ -186,8 +186,8 @@ function landingStep(): SeaStep {
         titleEn: 'Enemy landing', titleFi: 'Vihollisen maihinnousu',
         bodyEn: 'An enemy transport ship is bringing soldiers to your eastern shore! Send your fighter ships to sink it at sea, and everyone aboard drowns. Place your soldiers near the shore too, and beat those who make it to land. Your new Scout Tower on the shore shows them coming.',
         bodyFi: 'Vihollisen kuljetuslaiva tuo sotilaita itärannallesi! Lähetä hävittäjälaivat upottamaan se merellä, niin kaikki kyydissä olevat hukkuvat. Vie myös sotilaat rannan lähelle ja lyö ne, jotka pääsevät maihin. Rannalla on nyt tähystystorni, joka näyttää tulijat ajoissa.',
-        tipEn: 'Fighter ships only hit targets at sea: they cannot shoot soldiers on land.',
-        tipFi: 'Hävittäjälaivat osuvat vain merellä oleviin: maalla olevia sotilaita ne eivät voi ampua.',
+        tipEn: 'Fighter ships reach only 3 tiles inland, so sink the transport before it lands.',
+        tipFi: 'Hävittäjälaivat yltävät maalle vain 3 ruutua, joten upota kuljetuslaiva ennen maihinnousua.',
         checklist: [chk('raiders', left === 0, `Defeat the attackers (${beaten}/${RAIDERS.length})`, `Voita hyökkääjät (${beaten}/${RAIDERS.length})`)],
         spotlight,
       };

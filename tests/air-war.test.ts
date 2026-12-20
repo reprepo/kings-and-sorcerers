@@ -30,7 +30,7 @@ const unload = (a: Arena, carrier: Unit, x: number, y: number, append = false): 
 describe('Air complex ja ilmajoukot', () => {
   it('Air complex vaatii fortressin, sahan ja sepän, ja sen tuotteet ovat suunnitelman mukaiset', () => {
     expect(BUILDINGS.airComplex).toMatchObject({ size: 3, cost: { gold: 300, wood: 250 }, seconds: 60, hp: 900, requires: ['fortress', 'lumberMill', 'blacksmith'] });
-    expect(BUILDINGS.airComplex.makes).toEqual(['fighter', 'bomber', 'airTransport', 'flyingWagon']);
+    expect(BUILDINGS.airComplex.makes).toEqual(['fighter', 'bomber', 'airTransport', 'flyingWagon', 'griffinRider']);
     expect(BUILDINGS.workshop.makes).not.toContain('flyingWagon');
     expect(TRAINING.fighter).toMatchObject({ cost: { gold: 150, wood: 80 }, food: 3, seconds: 24 });
     expect(TRAINING.bomber).toMatchObject({ cost: { gold: 260, wood: 180 }, food: 4, seconds: 40 });

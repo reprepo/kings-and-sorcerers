@@ -1,6 +1,6 @@
 // Ilmajoukkojen piirrokset: hävittäjä, pommittaja ja ilmakuljetus kummallekin factionille. Vain art.ts käyttää näitä.
 // Noblella kullatut siipikoneet ja sininen ilmalaiva, Brutella nahkasiivet, hirsirungot ja paikattu nahkapallo.
-import type { Faction } from '../sim/types';
+import type { Faction, UnitKind } from '../sim/types';
 import { haloed, head, type UnitLook } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
 import { arm, beard, fur, hand, helmet, kit, rod, type Kit } from './troops';
@@ -9,19 +9,21 @@ export type Aircraft = 'fighter' | 'bomber' | 'airTransport';
 
 /** Siiven iskun asennot, iskun kesto ja alaspäin iskun osuus kierroksesta. Isku alas on nopea, nousu verkkainen. */
 export const FLAPS = 12;
-const FLAP_MS: Partial<Record<Aircraft, number>> = { fighter: 1000, bomber: 1500 };
+const FLAP_MS: Partial<Record<UnitKind, number>> = { fighter: 1000, bomber: 1500, pigeon: 460, griffinRider: 1250 };
 const DOWN = 0.4;
 /** Siipi kääntyy rungon pituusakselin ympäri: 0 = ylhäällä kuten piirroksessa, WING_DOWN = alhaalla rungon alla. */
 const WING_DOWN = 2.5, SPAN = 82, TIP_LAG = 0.12;
-/** Räpyttääkö kone siivillään: sulkasiipinen hävittäjä sekä nahkasiipiset hävittäjä ja pommittaja. */
-export const flaps = (kind: Aircraft, faction: Faction): boolean => kind === 'fighter' || (kind === 'bomber' && faction === 'brute');
+/** Siivillään räpyttävät lajit. */
+export type Flapper = 'fighter' | 'bomber' | 'pigeon' | 'griffinRider';
+/** Räpyttääkö lentävä siivillään: sulkasiipinen hävittäjä, nahkasiipiset hävittäjä ja pommittaja, kyyhky ja griippi. */
+export const flaps = (kind: UnitKind, faction: Faction): kind is Flapper => kind === 'fighter' || kind === 'pigeon' || kind === 'griffinRider' || (kind === 'bomber' && faction === 'brute');
 /** Siiven asento 0 (ylhäällä) .. 1 (alhaalla) kierroksen kohdassa t. */
 function stroke(t: number): number {
   const u = ((t % 1) + 1) % 1, ease = (v: number): number => (1 - Math.cos(Math.PI * v)) / 2;
   return u < DOWN ? ease(u / DOWN) : 1 - ease((u - DOWN) / (1 - DOWN));
 }
 /** Kierroksen kohta 0..1 hetkellä ms. Jokaisella koneella oma vaihe, ettei parvi räpyttele tahdissa. */
-export const flapPhase = (kind: Aircraft, ms: number, offset: number): number => (ms / (FLAP_MS[kind] ?? 1000) + offset) % 1;
+export const flapPhase = (kind: UnitKind, ms: number, offset: number): number => (ms / (FLAP_MS[kind] ?? 1000) + offset) % 1;
 /** Piirrettävä asento kierroksen kohdasta. */
 export const flapFrame = (phase: number): number => Math.floor(phase * FLAPS) % FLAPS;
 /** Rungon nousu 0..1: alaspäin isku kantaa, joten runko on ylimmillään iskun lopussa. */
@@ -39,7 +41,7 @@ function wingAt(x: number, y: number, s: number, phase: number | null): (a: numb
 const wingPen = (p: Pen, seed: number): Pen => new Pen(p.c, seed, p.ink, p.wobble);
 
 /** Sulkasiipi, joka nousee juuresta (x, y) taakse ylös. phase = iskun kohta, null = paikallaan. */
-function featherWing(p0: Pen, k: Kit, x: number, y: number, s: number, fill: string, phase: number | null, seed: number): void {
+export function featherWing(p0: Pen, k: Kit, x: number, y: number, s: number, fill: string, phase: number | null, seed: number): void {
   const p = wingPen(p0, seed), at = wingAt(x, y, s, phase);
   const edge = [at(0, 0), at(-4, -34), at(-22, -62), at(-52, -80), at(-70, -82)];
   const notch = [[-64, -70], [-60, -54], [-54, -38], [-42, -22], [-26, -8]] as const;

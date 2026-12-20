@@ -28,6 +28,10 @@ export function tilesOf(r: Rect, mapSize = MAP_SIZE): number[] {
   return out;
 }
 
+/** Pelaajan valmis magical sanctum, jossa oppilaan voi ylentää. Omista rakennuksista tiedetään aina. */
+export const sanctumOf = (w: World, owner: PlayerId, id: number | undefined): Building | undefined =>
+  w.buildings.find((b) => b.id === id && b.owner === owner && b.kind === 'manaFountain' && b.done && b.hp > 0);
+
 /** Ruudut, joiden etäisyys neliöstä on täsmälleen gap ruutua. */
 export function ringOf(r: Rect, gap = 1, mapSize = MAP_SIZE): number[] {
   const out: number[] = [];

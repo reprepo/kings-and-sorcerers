@@ -39,7 +39,7 @@ describe('Shift + 1–9 lisää valitut ryhmään', () => {
 
 describe('pikanäppäimet', () => {
   it('loitsut: näkymättömyys V, parannus Y, heikkoa näkymättömyyttä ei ole', () => {
-    expect(SPELL_KEYS).toEqual({ mindControl: 'i', cloak: 'v', heal: 'y', fireball: 'e' });
+    expect(SPELL_KEYS).toMatchObject({ mindControl: 'i', cloak: 'v', heal: 'y', fireball: 'e' });
     expect('veil' in SPELL_KEYS).toBe(false);
   });
   it('Jono/Kiintiö on Q ja toisto Shift+R', () => {

@@ -1,10 +1,10 @@
 // BAR-tyyliset dynaamiset ympyräaluekäskyt: korjaus, rakennusapu, keruu, hyökkäys ja taistelu.
 import { isDamaged, isMachineDamaged } from './buildings';
 import { unitSight } from './climate';
-import { canSee, hostilesOf, sideSees } from './combat';
+import { canSee, closesIn, hostilesOf, onLand, sideSees } from './combat';
 import { halt } from './movement';
 import { slotsAround, walkable } from './path';
-import { centreOf, nearestDrop, rectDist, tileRect } from './places';
+import { centreOf, nearestDrop, rectDist, seaSpot, tileRect, type Rect } from './places';
 import { ATTACK_AREA_RADIUS, T, idx, inMap, type Vec } from './types';
 import { STATS, canAttackGround, fellsTrees, hitsBuildings, isArmed } from './units';
 import { isShip } from './data';
@@ -88,7 +88,7 @@ export function pickAreaRepairTarget(w: World, u: Unit, area: AreaState): AreaRe
     if (score < bestScore) { bestScore = score; best = { kind: 'building', b }; }
   }
   const belief = w.players[u.owner].belief;
-  const sight = unitSight(w, u.kind);
+  const sight = unitSight(w, u.kind, u);
   for (const t of w.units) {
     if (t.team !== u.team || !isMachineDamaged(w, t) || area.skip.has(-t.id)) continue;
     if (dist(area.center, t) > area.radius) continue;
@@ -402,19 +402,23 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
   }
 
   // 1. Jos alueella näkyy vielä vihollisyksiköitä, edetään niitä kohti (jakaen kohteita).
-  const weapon = STATS[u.kind].weapon, shore = STATS[u.kind].shore;
-  // Lippulaiva ei pääse maakohteen luo: kohde kelpaa vain, jos maatykki yltää siihen lähimmästä vedestä.
+  const weapon = STATS[u.kind].weapon;
+  // Tulilaiva räjähtää rannassa vain, kun hyökkäysalueen keskikohta on maalla.
+  const shore = u.kind === 'fireShip' && !(area.kind === 'attack' && onLand(w, area.center)) ? null : STATS[u.kind].shore;
+  // Laiva ei pääse maakohteen luo: kohde kelpaa vain, jos maatykki yltää siihen lähimmästä vedestä.
+  // Lyhyen kantaman laiva hakee tarkan ampumapaikan vedestä, lippulaivalle riittää lähin vesi.
+  const shot = (at: Rect): Vec | null => (shore && closesIn(shore) ? seaSpot(w, u, at, shore.range) : null);
   const outOfReach = (gap: number, id: number): boolean => {
     if (!shore || gap <= shore.range) return false;
     area.skip.add(id);
     return true;
   };
-  if (weapon) {
+  if (weapon || shore) {
     const foes = hostilesOf(w, u.team);
     let bestFoe: Unit | null = null, bestScore = Infinity;
     for (let i = 0; i < foes.length; i++) {
       const t = foes[i]!;
-      if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !noticeable(w, t) || !(canAim(weapon, t) || (shore && canAim(shore, t) && !area.skip.has(t.id)))) continue;
+      if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !noticeable(w, t) || !((weapon && canAim(weapon, t)) || (shore && canAim(shore, t) && !area.skip.has(t.id)))) continue;
       if (dist(t, area.center) > area.radius) continue;
       if (!(shore ? sideSees(w, u, t) : canSee(w, u, t))) continue;
       const until = u.rejected.get(t.id);
@@ -425,8 +429,9 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
       if (score < bestScore) { bestScore = score; bestFoe = t; }
     }
     if (bestFoe) {
-      const dest = slotsAround(u.nav, bestFoe, 1, u, false, slotWay(u))[0] ?? vec(bestFoe);
-      if (!canAim(weapon, bestFoe) && outOfReach(dist(dest, bestFoe), bestFoe.id)) return continueAreaCombat(w, u);
+      const ashore = !(weapon && canAim(weapon, bestFoe));
+      const dest = (ashore ? shot({ x: bestFoe.x, y: bestFoe.y, size: 0 }) : null) ?? slotsAround(u.nav, bestFoe, 1, u, false, slotWay(u))[0] ?? vec(bestFoe);
+      if (ashore && outOfReach(dist(dest, bestFoe), bestFoe.id)) return continueAreaCombat(w, u);
       u.active = {
         seq: step.seq, kind: area.kind === 'attack' ? 'attack' : 'move', points: [vec(dest)], leg: 0,
         center: vec(area.center), dest: vec(dest), home: false, from: step.from, onsite: true, arrivedAt: 0, targetId: bestFoe.id,
@@ -436,16 +441,15 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
     }
 
     // 2. Hyökkäysalueella tarkistetaan myös näkyvät tai kartalta tunnetut vihollisen rakennukset ympyrän sisältä.
-    // Laivoista vain taistelulaiva ja lippulaiva lyövät rakennuksia.
-    if (area.kind === 'attack' && (!isShip(u.kind) || hitsBuildings(shore ?? weapon))) {
+    if (area.kind === 'attack' && (!isShip(u.kind) || hitsBuildings((shore ?? weapon)!))) {
       let bestBld: Building | null = null, bestBScore = Infinity;
-      const sight = unitSight(w, u.kind);
+      const sight = unitSight(w, u.kind, u);
       for (const b of w.buildings) {
         if (b.team === u.team || b.hp <= 0) continue;
         if (rectDist(area.center, b) > area.radius || (shore && area.skip.has(b.id))) continue;
         const spotted = shore ? sideSees(w, u, b) : rectDist(u, b) <= sight
           || u.nav[idx(b.x, b.y, w.mapSize)] === T.BUILDING
-          || w.units.some((f) => f.team === u.team && !f.dead && rectDist(f, b) <= unitSight(w, f.kind));
+          || w.units.some((f) => f.team === u.team && !f.dead && rectDist(f, b) <= unitSight(w, f.kind, f));
         if (!spotted) continue;
         let taken = 0;
         for (const o of w.units) if (o.id !== u.id && !o.dead && o.team === u.team && o.siege === b.id) taken++;
@@ -455,7 +459,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
       }
       if (bestBld) {
         const c = centreOf(bestBld);
-        const dest = slotsAround(u.nav, c, 1, u, false, slotWay(u))[0] ?? c;
+        const dest = shot(bestBld) ?? slotsAround(u.nav, c, 1, u, false, slotWay(u))[0] ?? c;
         if (outOfReach(rectDist(dest, bestBld), bestBld.id)) return continueAreaCombat(w, u);
         u.active = {
           seq: step.seq, kind: 'attack', points: [vec(dest)], leg: 0,

@@ -8,7 +8,7 @@ import { withKey } from './hotkeys';
 import { duration, price, setProblem } from './icons';
 
 /** Pitkät suomen yhdyssanat (Ilmatorjuntalaiva) saavat tavutuskohdan, jotta nimi rivittyy kapeassa napissa eikä valu yli. */
-const JOINTS = /(?<=\p{L}{3})(?=torjunta|laiva|kuljetus|torni|rakennus|komentaja|viejä)/gu;
+const JOINTS = /(?<=\p{L}{3})(?=torjunta|laiva|kuljetus|torni|rakennus|komentaja|viejä|ratsastaja)/gu;
 export const breakable = (name: string): string => name.replace(JOINTS, '\u00ad');
 
 export interface Ware { name: string; picture: Node | null; help?: string; key?: string }

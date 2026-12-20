@@ -1,7 +1,7 @@
 // Pelimaailman ääniseuraaja: vertailee peräkkäisiä GameView-näkymiä ja laukaisee
 // taistelu-, liike-, rakennus-, koulutus-, loitsu- ja ilmoitusäänet.
-import { AIRCRAFT, isShip } from '../sim/data';
-import { T, TPS, type BuildingKind, type GameView, type HitView, type OwnView, type UnitKind, type Vec } from '../sim/types';
+import { AIRCRAFT, FIRE_SHIP, isShip } from '../sim/data';
+import { T, TPS, type AllyView, type BuildingKind, type EnemyView, type GameView, type HitView, type OwnView, type SpellAreaView, type UnitKind, type Vec } from '../sim/types';
 import type { PlayOptions, SfxName } from './sfx';
 import { spatialize, type CameraView } from './spatial';
 
@@ -21,11 +21,12 @@ const HIT_SFX: Record<HitView['kind'], SfxName> = {
   fireball: 'fireball',
   bolt: 'energyBolt',
   gun: 'gun',
-  volley: 'rapidGun',
   rocket: 'rocket',
+  lightning: 'thunder',
 };
 
-const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'minicommander']);
+const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'minicommander', 'centaur', 'skeletonRider']);
+const SKELETONS: ReadonlySet<UnitKind> = new Set(['skeleton', 'skeletonArcher', 'skeletonRider']);
 /** Hyökkäysvaroituksen jäähdytys simulaatioaskelina (11 s @ 20 TPS). */
 export const UNDER_ATTACK_COOLDOWN_TICKS = 11 * TPS;
 const CLIMATE_LOG_KINDS: ReadonlySet<string> = new Set(['dawnBroke', 'nightFell', 'iceThawWarning']);
@@ -33,9 +34,11 @@ const ATTACK_LOG_KINDS: ReadonlySet<string> = new Set(['kingAttacked', 'building
 
 const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
 /** Laivan tykit, jotka osuvat heti (ei lentävää ammusta): ääni sen mukaan, kuka ampui. */
-const SHIP_GUN_SFX: Partial<Record<UnitKind, SfxName>> = { fighterShip: 'shipGun', antiAirShip: 'shipGun', flagship: 'broadside' };
+const SHIP_GUN_SFX: Partial<Record<UnitKind, SfxName>> = { fighterShip: 'shipGun', antiAirShip: 'shipGun', transportShip: 'shipGun', flagship: 'broadside' };
 /** Railon rikkoutumisen ääni enintään näin usein (askelina): laiva rikkoo jäätä joka askeleella. */
 const ICE_CRACK_TICKS = 8;
+/** Säävelhon alueen ääni sen alkaessa. Jääsilta ritisee jäätyessään korkeammalta kuin haljetessaan. */
+const AREA_SFX: Record<SpellAreaView['kind'], [SfxName, PlayOptions?]> = { iceBridge: ['iceCrack', { pitch: 1.5, gain: 0.8 }], fog: ['fogHiss'], mud: ['mudSplash'], headwind: ['windGust'] };
 
 /** Näkyvä laiva iskun lähtöpisteessä (oma, liittolaisen tai vihollisen), jos sellainen on. */
 export function shooterShip(view: Pick<GameView, 'own' | 'allyUnits' | 'enemies'>, from: Vec): UnitKind | null {
@@ -47,13 +50,24 @@ export function shooterShip(view: Pick<GameView, 'own' | 'allyUnits' | 'enemies'
   return best;
 }
 
-/** Iskun ääni: laivojen tykit ja tulilaivan räjähdys erotetaan muista. air = kohde on lentävä. */
+/** Räjähdys ilman ampujaa: tulilaiva, merimiina tai ruutikärry. Räjähtänyt on jo poissa näkymästä, joten laji päätellään säteestä ja paikasta. */
+const blastsInPlace = (h: HitView): boolean => h.kind === 'fireball' && h.z === undefined && h.from.x === h.to.x && h.from.y === h.to.y;
+/** Manaajan räjäyttämä ruumis: kuin maassa räjähtänyt ammus, joka ei lentänyt. */
+const corpseBursts = (h: HitView): boolean => h.kind === 'fireball' && h.z === 0 && h.from.x === h.to.x && h.from.y === h.to.y;
+/** Räjähtää itse: katoaminen kuuluu räjähdyksenä eikä lisäksi kaatumisena tai uppoamisena. */
+const SELF_BLASTING: ReadonlySet<UnitKind> = new Set(['powderCart', 'fireShip']);
+
+/** Iskun ääni: laivojen tykit, räjähdykset paikallaan, torjunta ja syöksy erotetaan muista. air = kohde on lentävä. */
 export function hitSound(h: HitView, shooter: UnitKind | null, air: boolean, wet: boolean): SfxName {
-  if (h.kind === 'fireball' && h.from.x === h.to.x && h.from.y === h.to.y && shooter === 'fireShip') return 'fireShipBlast';
+  if (h.blocked) return 'shieldParry';
+  if (h.dive) return 'griffinDive';
+  if (blastsInPlace(h)) return h.splash === FIRE_SHIP.radius ? 'fireShipBlast' : wet ? 'mineBlast' : 'powderBlast';
+  if (corpseBursts(h)) return 'corpseBlast';
   if (h.kind === 'cannon' && h.z === undefined && shooter && SHIP_GUN_SFX[shooter]) return air ? 'flak' : SHIP_GUN_SFX[shooter]!;
   if (h.kind === 'cannon' && h.splash > 0 && wet) return 'waterSplash';
   return HIT_SFX[h.kind];
 }
+const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
 const inLights = (p: Vec, lights: GameView['lights']): boolean =>
   lights.some((l) => Math.hypot(p.x - l.x, p.y - l.y) <= l.r + 0.5);
 
@@ -72,6 +86,9 @@ interface PrevOwn {
   rowing: boolean; // lähetti tai scout soutaa
   submerged: boolean; // oma sukellusvene sukelluksissa
 }
+
+/** Näkyvissä ollut joukko, kenen tahansa: mitä siinä muuttui, kuullaan vain jos sen näki myös edellisellä askeleella. */
+interface PrevPose { stunned: boolean; landed: boolean }
 
 interface PrevEnemy {
   id: number;
@@ -92,6 +109,9 @@ interface PrevBuilding {
   progress: number;
 }
 
+/** Joukot, jotka pelaaja näkee juuri nyt. Kaukana olevasta omasta tulee tietoa vasta viestinviejältä, joten siitä ei kuulu mitään. */
+const seenUnits = (view: GameView): (OwnView | AllyView | EnemyView)[] => [...view.own.filter((u) => u.live && !u.aboard), ...view.allyUnits, ...view.enemies];
+
 export class WorldAudioTracker {
   private initialized = false;
   private prevTick = -1;
@@ -99,6 +119,10 @@ export class WorldAudioTracker {
   private prevEnemies = new Map<number, PrevEnemy>();
   private prevBuildings = new Map<number, PrevBuilding>();
   private prevEnemyBuildings = new Map<number, PrevBuilding>();
+  private prevPoses = new Map<number, PrevPose>();
+  private prevSeaMines = new Set<number>();
+  private prevAreas = new Map<number, boolean>(); // säävelhon alueet: halkeileeko jää jo
+  private prevLights: GameView['lights'] = [];
   private prevShots = new Set<number>(); // jo kuullut ammukset
   private prevRazed: readonly number[] = []; // omat kohteet, joita omat joukot tuhosivat käskystä
   private prevUpgrades = { weapons: 0, armor: 0 };
@@ -119,6 +143,10 @@ export class WorldAudioTracker {
     this.prevEnemies.clear();
     this.prevBuildings.clear();
     this.prevEnemyBuildings.clear();
+    this.prevPoses.clear();
+    this.prevSeaMines.clear();
+    this.prevAreas.clear();
+    this.prevLights = [];
     this.prevShots.clear();
     this.prevRazed = [];
     this.prevUpgrades = { weapons: 0, armor: 0 };
@@ -140,31 +168,37 @@ export class WorldAudioTracker {
     }
 
     const freshLog = view.log.filter((e) => e.id > this.lastLogId);
+    const caught = view.result === null ? freshLog.filter((e) => e.msg?.k === 'preyCaught') : []; // automaattihallinnan saaliit: yksi oma ääni
     let underAttackPlayed = false;
     const stepped = view.tick > this.prevTick;
     if (stepped) {
-      this.checkHits(view, cam);
+      this.checkHits(view, cam, caught);
       this.checkShots(view, cam);
       this.checkIceBreaks(view, cam);
       this.checkClimate(view);
-      this.checkUnits(view, cam);
+      this.checkUnits(view, cam, caught);
+      this.checkPoses(view, cam);
+      this.checkSeaMines(view, cam);
+      this.checkAreas(view, cam);
       this.checkBuildings(view, cam);
       this.checkUpgrades(view);
       this.checkAmbientMovement(view, cam);
       this.checkAmbientWork(view, cam);
       underAttackPlayed = this.checkUnderAttack(view, freshLog);
     }
-    this.checkLog(view, freshLog, underAttackPlayed);
+    this.checkCatch(caught, cam);
+    this.checkLog(view, caught.length ? freshLog.filter((e) => !caught.includes(e)) : freshLog, underAttackPlayed);
     this.snapshot(view);
   }
 
-  private checkHits(view: GameView, cam: CameraView): void {
+  private checkHits(view: GameView, cam: CameraView, caught: GameView['log']): void {
     if (!view.hits.length) return;
+    // Loitsun oma ääni korvaa yleisen taian äänen: automaattihallinnan kaappaus, ruumiin räjäytys ja itse nostettu luuranko.
+    const spoken = [...caught.flatMap((e) => e.at ?? []), ...view.hits.filter(corpseBursts).map((h) => h.to), ...view.own.filter((u) => u.raised && !this.prevOwn.has(u.id))];
+    const all = spoken.length ? view.hits.filter((h) => h.kind !== 'magic' || !spoken.some((p) => gap(p, h.to) < 0.9)) : view.hits;
     // Priorisoidaan näyttävimmät ja kameraa lähimmät iskut, jos samalla askeleella on paljon osumia.
-    const hits = view.hits.length <= 6
-      ? view.hits
-      : [...view.hits].sort((a, b) =>
-          Math.hypot(a.to.x - cam.x, a.to.y - cam.y) - Math.hypot(b.to.x - cam.x, b.to.y - cam.y)).slice(0, 6);
+    const rank = (h: HitView): number => (h.blocked || h.dive || h.kind === 'lightning' || blastsInPlace(h) || corpseBursts(h) ? 0 : 1);
+    const hits = all.length <= 6 ? all : [...all].sort((a, b) => rank(a) - rank(b) || gap(a.to, cam) - gap(b.to, cam)).slice(0, 6);
     const N = Math.round(Math.sqrt(view.chart.terrain.length));
     const wet = (p: Vec): boolean => view.chart.terrain[Math.floor(p.y) * N + Math.floor(p.x)] === T.WATER;
     for (const h of hits) {
@@ -172,8 +206,10 @@ export class WorldAudioTracker {
       const ship = h.kind === 'cannon' || h.kind === 'fireball' ? shooterShip(view, h.from) : null;
       const air = ship !== null && [...view.enemies, ...view.own].some((u) => AIRCRAFT.has(u.kind) && Math.hypot(u.x - h.to.x, u.y - h.to.y) < 0.6);
       const sfx = hitSound(h, ship, air, wet(h.to));
-      // Lippulaivan pikatykki ja laivan tykki kuuluvat ampujan kohdalta, osuma vain hiljaa perillä.
-      if (sfx === 'shipGun' || sfx === 'broadside' || sfx === 'rapidGun') { this.sink.playWorld(sfx, h.from, cam); continue; }
+      // Laivan tykki kuuluu ampujan kohdalta.
+      if (sfx === 'shipGun' || sfx === 'broadside') { this.sink.playWorld(sfx, h.from, cam); continue; }
+      // Nopean kanuunan pieni räjähdys on hiljaisempi, jottei tiheä tuli peitä muuta taistelua.
+      if (h.kind === 'cannon' && h.z !== undefined && h.splash < 1) { this.sink.playWorld(sfx, pos, cam, { gain: 0.4 }); continue; }
       this.sink.playWorld(sfx, pos, cam);
     }
   }
@@ -183,8 +219,10 @@ export class WorldAudioTracker {
     const shots = view.shots ?? [];
     for (const s of shots) {
       if (s.kind === 'cannon' && s.from && !this.prevShots.has(s.id) && Math.hypot(s.x - s.from.x, s.y - s.from.y) <= 3) {
-        // Taistelulaivan raskas tykki jyrähtää laivatykin tapaan.
-        if (shooterShip(view, s.from) === 'battleship') this.sink.playWorld('broadside', s.from, cam, { gain: 0.8 });
+        // Taistelulaivan raskas tykki jyrähtää laivatykin tapaan, lippulaivan nopea kanuuna lyhyesti.
+        const ship = shooterShip(view, s.from);
+        if (ship === 'flagship') this.sink.playWorld('quickCannon', s.from, cam);
+        else if (ship === 'battleship') this.sink.playWorld('broadside', s.from, cam, { gain: 0.8 });
         else this.sink.playWorld('cannon', s.from, cam, { gain: 0.6 });
       }
     }
@@ -194,8 +232,8 @@ export class WorldAudioTracker {
   private checkIceBreaks(view: GameView, cam: CameraView): void {
     const breaks = view.iceBreaks;
     if (!breaks || !breaks.length) return;
-    // Laivan rikkoma railo rouskuu hillitysti ja harvakseltaan. Jos joku hukkuu, kuuluu täysi murtuminen.
-    const leads = breaks.filter((b) => b.lead && b.drowned === 0), rest = breaks.filter((b) => !b.lead || b.drowned > 0);
+    // Laivan rikkoma railo ja tyhjän jääsillan sulaminen rouskuvat hillitysti ja harvakseltaan. Jos joku hukkuu, kuuluu täysi murtuminen.
+    const leads = breaks.filter((b) => b.drowned === 0), rest = breaks.filter((b) => b.drowned > 0);
     if (leads.length && view.tick - this.lastCrackTick >= ICE_CRACK_TICKS) {
       this.lastCrackTick = view.tick;
       const near = leads.reduce((a, b) => (Math.hypot(a.x - cam.x, a.y - cam.y) <= Math.hypot(b.x - cam.x, b.y - cam.y) ? a : b));
@@ -221,7 +259,47 @@ export class WorldAudioTracker {
     }
   }
 
-  private checkUnits(view: GameView, cam: CameraView): void {
+  /** Näkyvän joukon tainnutus alkaa tai griippi laskeutuu. Kumpikin kuuluu askeleella enintään kerran, kameraa lähimmästä. */
+  private checkPoses(view: GameView, cam: CameraView): void {
+    let dazed: Vec | null = null, down: Vec | null = null;
+    const nearer = (u: Vec, than: Vec | null): boolean => !than || gap(u, cam) < gap(than, cam);
+    for (const u of seenUnits(view)) {
+      const prev = this.prevPoses.get(u.id);
+      if (!prev) continue;
+      if (u.stunned && !prev.stunned && nearer(u, dazed)) dazed = u;
+      if (u.landed && !prev.landed && nearer(u, down)) down = u;
+    }
+    if (dazed) this.sink.playWorld('stun', dazed, cam, { gain: 0.8 });
+    if (down) this.sink.playWorld('griffinLand', down, cam);
+  }
+
+  /** Oma tai liittolaisen miinalaiva laski miinan. Vihollisen miina tulee kartalle vasta huomattuna, eikä siitä kuulu mitään. */
+  private checkSeaMines(view: GameView, cam: CameraView): void {
+    let best: Vec | null = null;
+    for (const m of view.seaMines ?? []) if (!this.prevSeaMines.has(m.id) && (!best || gap(m, cam) < gap(best, cam))) best = m;
+    if (best) this.sink.playWorld('mineDrop', best, cam);
+  }
+
+  /** Säävelhon loitsut: alkaminen ja jääsillan halkeilu, lajista askeleella yksi ääni. Alue, jonka luo vasta tultiin, on jo vanha eikä kuulu. */
+  private checkAreas(view: GameView, cam: CameraView): void {
+    const told = new Set<SfxName>();
+    for (const a of view.spellAreas ?? []) {
+      const was = this.prevAreas.get(a.id), cracks = was === false && a.cracking;
+      if (!cracks && (was !== undefined || a.cracking || !(view.omniscient || this.prevLights.some((l) => gap(l, a) <= l.r + a.r - 1)))) continue;
+      const [name, opts] = cracks ? ['iceCrack' as const] : AREA_SFX[a.kind];
+      if (told.has(name)) continue;
+      told.add(name);
+      this.sink.playWorld(name, a, cam, opts);
+    }
+  }
+
+  /** Oma velho kaappasi viestintuojan itse. Ilmoitus kuuluu, vaikka kamera olisi muualla. */
+  private checkCatch(caught: GameView['log'], cam: CameraView): void {
+    const at = caught[0]?.at;
+    if (caught.length) this.sink.play('autocastCatch', at ? { pan: spatialize(at, cam).pan } : undefined);
+  }
+
+  private checkUnits(view: GameView, cam: CameraView, caught: GameView['log']): void {
     const ownIds = new Set<number>();
     const enemyIds = new Set<number>();
     for (const u of view.own) ownIds.add(u.id);
@@ -232,7 +310,11 @@ export class WorldAudioTracker {
       const prev = this.prevOwn.get(u.id);
       if (!prev) {
         if (u.thrall) {
-          this.sink.playWorld('spellMindControl', u, cam);
+          if (!caught.some((e) => e.unitId === u.id)) this.sink.playWorld('spellMindControl', u, cam);
+        } else if (SKELETONS.has(u.kind)) { // luurankoja ei kouluteta, ne nostetaan kaatuneista
+          this.sink.playWorld('raiseDead', u, cam);
+        } else if (u.kind === 'pigeon') {
+          this.sink.playWorld('pigeonWings', u, cam);
         } else if (u.kind !== 'messenger' || !u.busy) {
           const mix = spatialize(u, cam), sfx: SfxName = u.kind === 'flagship' ? 'flagshipHorn' : isShip(u.kind) ? 'shipLaunch' : 'trainComplete';
           if (mix.gain > 0.3) this.sink.playWorld(sfx, u, cam);
@@ -262,19 +344,35 @@ export class WorldAudioTracker {
     for (const prev of this.prevOwn.values()) {
       if (ownIds.has(prev.id)) continue;
       if ((prev.kind === 'messenger' && prev.busy) || prev.thrall) continue;
+      if (prev.kind === 'pigeon') { // perille tai kotiin päässytkin katoaa: putoaminen kuuluu vain, jos pelaaja näki osuman
+        if (this.hitNear(view, prev)) this.sink.playWorld('pigeonFall', prev, cam);
+        continue;
+      }
+      if (this.blewUp(view, prev)) continue;
       this.sink.playWorld(isShip(prev.kind) ? 'shipSink' : 'unitDeath', prev, cam);
     }
 
     // Näkyvissä kaatuneet viholliset
     for (const prev of this.prevEnemies.values()) {
       if (enemyIds.has(prev.id) || ownIds.has(prev.id)) continue;
-      if (!inLights(prev, view.lights)) continue;
-      const hitNear = view.hits.some((h) => h.kind !== 'heal' && Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
+      if (!inLights(prev, view.lights) || this.blewUp(view, prev)) continue;
+      const hitNear = this.hitNear(view, prev);
       // Vihollisen sukellusvene katoaa näkyvistä myös sukeltaessaan: uppoaminen kuuluu vain, jos siihen osui juuri nyt.
-      if (prev.kind === 'submarine' ? hitNear : prev.hp < prev.maxHp || hitNear) {
-        this.sink.playWorld(isShip(prev.kind) ? 'shipSink' : 'unitDeath', prev, cam);
+      // Samoin kyyhky voi vain kadota linnoitukseensa.
+      if (prev.kind === 'submarine' || prev.kind === 'pigeon' ? hitNear : prev.hp < prev.maxHp || hitNear) {
+        this.sink.playWorld(prev.kind === 'pigeon' ? 'pigeonFall' : isShip(prev.kind) ? 'shipSink' : 'unitDeath', prev, cam);
       }
     }
+  }
+
+  /** Räjähtikö ruutikärry tai tulilaiva itse, jolloin sen katoaminen on jo kuultu (checkHits). */
+  private blewUp(view: GameView, prev: { kind: UnitKind; x: number; y: number }): boolean {
+    return SELF_BLASTING.has(prev.kind) && view.hits.some((h) => blastsInPlace(h) && gap(h.to, prev) < 0.9);
+  }
+
+  /** Osuiko jokin näkyvä isku juuri nyt tähän kohtaan. */
+  private hitNear(view: GameView, at: Vec): boolean {
+    return view.hits.some((h) => h.kind !== 'heal' && Math.hypot(h.to.x - at.x, h.to.y - at.y) <= Math.max(1.5, h.splash + 1));
   }
 
   private checkBuildings(view: GameView, cam: CameraView): void {
@@ -351,12 +449,11 @@ export class WorldAudioTracker {
     if (!attacked && view.hits.length > 0) {
       const ownIds = new Set(view.own.map((u) => u.id));
       for (const prev of this.prevOwn.values()) {
-        if (!prev.live || prev.thrall || (prev.kind === 'messenger' && prev.busy)) continue;
-        if (ownIds.has(prev.id) || razed.has(prev.id)) continue;
+        if (!prev.live || prev.thrall || prev.kind === 'pigeon' || (prev.kind === 'messenger' && prev.busy)) continue;
+        if (ownIds.has(prev.id) || razed.has(prev.id) || this.blewUp(view, prev)) continue; // oma räjähdys ei ole hyökkäys
         const drowned = view.iceBreaks?.some((br) => Math.hypot(br.x - prev.x, br.y - prev.y) <= 1.2) ?? false;
         if (drowned) continue;
-        const hitNear = view.hits.some((h) => h.kind !== 'heal' && Math.hypot(h.to.x - prev.x, h.to.y - prev.y) <= Math.max(1.5, h.splash + 1));
-        if (hitNear) {
+        if (this.hitNear(view, prev)) {
           attacked = true;
           break;
         }
@@ -421,10 +518,10 @@ export class WorldAudioTracker {
     if (!best) return;
     this.lastStepTick = view.tick;
     const picked = best as { kind: UnitKind; pos: Vec; gain: number; rowing: boolean };
-    const sfx: SfxName = picked.rowing ? 'rowing' : isShip(picked.kind) ? 'shipSail' : AIRCRAFT.has(picked.kind) ? 'airHum' : picked.kind === 'giant' ? 'giantStep' : HOOF_KINDS.has(picked.kind) ? 'hoofStep' : 'marchStep';
+    const sfx: SfxName = picked.rowing ? 'rowing' : isShip(picked.kind) ? 'shipSail' : picked.kind === 'pigeon' || picked.kind === 'griffinRider' ? 'pigeonWings' : AIRCRAFT.has(picked.kind) ? 'airHum' : picked.kind === 'giant' ? 'giantStep' : HOOF_KINDS.has(picked.kind) ? 'hoofStep' : 'marchStep';
     // Useampi joukko marssii hieman täyteläisemmin, mutta ääni pysyy aina hillittynä.
     const groupScale = Math.min(1.15, 0.72 + Math.min(movers, 6) * 0.07);
-    this.sink.playWorld(sfx, picked.pos, cam, { gain: groupScale });
+    this.sink.playWorld(sfx, picked.pos, cam, { gain: groupScale, ...(picked.kind === 'griffinRider' ? { pitch: 0.5 } : null) }); // griipin siivet ovat isot ja matalat
   }
 
   /** Työläisten hakkuu-, louhinta- ja vasarointiäänet ruudulla. */
@@ -457,6 +554,11 @@ export class WorldAudioTracker {
         burrowed: u.burrowed, hidden: u.hidden, thrall: u.thrall !== null, busy: Boolean(u.busy), cargo: u.cargo?.length ?? 0, rowing: !!u.rowing, submerged: !!u.submerged,
       });
     }
+    this.prevPoses.clear();
+    for (const u of seenUnits(view)) this.prevPoses.set(u.id, { stunned: !!u.stunned, landed: !!u.landed });
+    this.prevSeaMines = new Set(view.seaMines?.map((m) => m.id));
+    this.prevAreas = new Map(view.spellAreas?.map((a) => [a.id, a.cracking]));
+    this.prevLights = view.lights;
     this.prevEnemies.clear();
     for (const e of view.enemies) {
       this.prevEnemies.set(e.id, { id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp });

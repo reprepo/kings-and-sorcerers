@@ -10,7 +10,7 @@ import { contactsOf, Recipients } from '../src/ui/recipients';
 
 const chart = (): Chart => ({
   terrain: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(T.GRASS), seenAt: new Int32Array(MAP_SIZE * MAP_SIZE),
-  marks: new Map([[5, { id: 5, kind: 'archer', x: 8.5, y: 8.5, tick: 1 }]]), buildings: new Map([[7, { id: 7, kind: 'farm', x: 20, y: 20, size: 2, tick: 1 }]]), mines: [],
+  marks: new Map([[5, { id: 5, kind: 'archer', x: 8.5, y: 8.5, tick: 1 }]]), buildings: new Map([[7, { id: 7, kind: 'farm', x: 20, y: 20, size: 2, tick: 1 }]]), mines: [], seaMines: new Map(),
 });
 const mark = (id: number, x = 3): Action => ({ type: 'addMark', id, kind: 'giant', x, y: 4 });
 

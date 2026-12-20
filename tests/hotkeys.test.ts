@@ -1,12 +1,12 @@
 // Pikanäppäinkartan muotoilu, ristiriidattomuus kaikissa konteksteissa ja yhdenmukaisuus i18n-tekstien kanssa.
 import { describe, expect, it } from 'vitest';
 import { STANCE_LABELS_EN, STANCE_LABELS_FI } from '../src/i18n';
-import { BUILDINGS, canAimTower, canRally } from '../src/sim/data';
+import { BUILDINGS, canAimTower, canRally, spellsOf } from '../src/sim/data';
 import type { BuildingKind, Faction, Stance } from '../src/sim/types';
 import { STANCES } from '../src/ui/logic';
 import { BUILD_GROUPS, productsOf } from '../src/ui/economy';
 import {
-  BUILDING_ACTION_KEYS, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, GLOBAL_KEYS, QUICK_KEYS, SPELL_KEYS, STANCE_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS,
+  AUTOCAST_KEYS, BUILDING_ACTION_KEYS, PROMOTE_KEY, BUILD_KEYS, BUILD_TAB_KEYS, COMBAT_KEYS, CARRIER_KEYS, GLOBAL_KEYS, QUICK_KEYS, SPECIAL_KEYS, SPELL_KEYS, STANCE_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS,
   productKey, withKey,
 } from '../src/ui/hotkeys';
 
@@ -94,6 +94,7 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
           entries.push(['building.clearRally', BUILDING_ACTION_KEYS.clearRally]);
           entries.push(['building.prodMode', BUILDING_ACTION_KEYS.prodMode]);
         }
+        if (b === 'manaFountain') entries.push(['building.promote', PROMOTE_KEY]);
         for (const p of productsOf(b, faction)) {
           entries.push([`product.${p}`, productKey(b, p)]);
         }
@@ -133,14 +134,29 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
   });
 
   it('taistelu- ja sekatila (sotilaat, velho, M.O.L.E, hallitut): kaikki näppäimet ovat keskenään yksilöllisiä', () => {
-    const entries: [string, string | undefined][] = [
+    // Säävelho on vain Noblella ja manaaja vain Brutella, joten niiden loitsut eivät ole koskaan samassa valinnassa.
+    for (const own of ['weatherMage', 'necromancer'] as const) {
+      const spells = [...spellsOf('sorcerer'), ...spellsOf(own)];
+      const entries: [string, string | undefined][] = [
       ['global.pause', GLOBAL_KEYS.pause],
       ...Object.entries(UNIT_KEYS).map(([k, v]): [string, string] => [`unit.${k}`, v]),
       ...Object.entries(COMBAT_KEYS).map(([k, v]): [string, string] => [`combat.${k}`, v]),
       ...Object.entries(STANCE_KEYS).map(([k, v]): [string, string] => [`stance.${k}`, v]),
-      ...Object.entries(SPELL_KEYS).map(([k, v]): [string, string] => [`spell.${k}`, v]),
-    ];
-    assertUniqueKeys('combat-mixed', entries);
+      ...spells.map((k): [string, string] => [`spell.${k}`, SPELL_KEYS[k]]),
+      ...Object.entries(AUTOCAST_KEYS).map(([k, v]): [string, string] => [`auto.${k}`, v.label.toLowerCase()]),
+      ...(own === 'necromancer' ? [['special.trap', SPECIAL_KEYS.trap] as [string, string]] : []), // ruutikärry on Brutella
+      ];
+      assertUniqueKeys(`combat-mixed(${own})`, entries);
+    }
+  });
+
+  it('B kaivaa M.O.L.E:n ja laskee griippiratsastajan: yhteinen näppäin on tarkoituksellinen, ja sekavalinnassa se kytkee molemmat', () => {
+    expect(COMBAT_KEYS.burrow).toBe('b');
+    expect(COMBAT_KEYS).not.toHaveProperty('land'); // oma näppäin olisi törmäys, joten laskeutumiselle ei ole sellaista
+  });
+
+  it('laivasto: miinarivi ja kuljetuksen purku eivät törmää laivojen muihin käskyihin', () => {
+    assertUniqueKeys('fleet', [UNIT_KEYS, COMBAT_KEYS, STANCE_KEYS, CARRIER_KEYS, { mine: SPECIAL_KEYS.mine }, GLOBAL_KEYS].flatMap((m, i) => Object.entries(m).map(([k, v]): [string, string] => [`${i}.${k}`, v])));
   });
 });
 

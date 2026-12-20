@@ -1,13 +1,14 @@
 // Väärentäminen: hallitun scoutin piirros ja hallitun lähetin käsky (docs/VAIHE3.md), ja niiden paljastaminen ottelun lopuksi.
 // Syötteet tulevat suoraan verkosta, joten mikä tahansa arvo pitää kestää.
 import { formatLieMsg, type LieMsg } from '../i18n';
-import { BUILDINGS, FORGE } from './data';
+import { BUILDINGS, FORGE, SEA_MINE, isForger } from './data';
 import { forge, newest, type Edit } from './forge';
 import { clampToMap, makeOrder } from './orders';
 import { tilesOf } from './places';
+import { isSea } from './regions';
 import {
   T, TPS, idx, inMap, mapSizeOf,
-  type BuildingMark, type Chart, type ForgeResult, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind,
+  type BuildingMark, type Chart, type ForgeResult, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind, type Vec,
 } from './types';
 import { STATS, sketches, takesLetter } from './units';
 import { dist, vec, type Courier, type CourierTarget, type Order, type Unit, type World } from './world';
@@ -21,6 +22,7 @@ export interface Forgery {
   tiles: Map<number, { was: number; now: number }>;
   marks: Map<number, Mark>; goneMarks: UnitKind[];
   houses: Map<number, BuildingMark>; goneHouses: BuildingMark[];
+  mines: Set<number>; goneMines: number; // olemattomat miinat ja poistettujen oikeiden määrä
 }
 
 export const forgeryOf = (w: World, thing: Chart | Courier | null): Forgery | undefined => w.forgeries.find((f) => f.thing === thing);
@@ -29,7 +31,7 @@ function record(w: World, u: Unit, by: PlayerId, thing: Chart | Courier): Forger
   if (!f) {
     f = {
       tick: w.tick, by, owner: u.owner, kind: u.kind, thing, delivered: false,
-      tiles: new Map(), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [],
+      tiles: new Map(), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [], mines: new Set(), goneMines: 0,
     };
     w.forgeries.push(f);
   }
@@ -42,7 +44,7 @@ type Edition = NonNullable<ThrallView['edit']>;
 
 /** Hallitsijan oma sorcerer kantamalla, jolla on eniten manaa. Itse hallinnassa oleva ei osaa auttaa. */
 function casterFor(w: World, u: Unit): Unit | null {
-  const all = w.units.filter((o) => o.owner === u.master && !o.thrall && !o.dead && o.kind === 'sorcerer' && dist(o, u) <= FORGE.radius);
+  const all = w.units.filter((o) => o.owner === u.master && !o.thrall && !o.dead && isForger(o.kind) && dist(o, u) <= FORGE.radius);
   return all.length ? all.reduce((a, b) => (b.mana > a.mana ? b : a)) : null;
 }
 
@@ -86,10 +88,10 @@ function penOf<C extends Chart | Courier>(w: World, me: PlayerId, id: number, lo
 
 // ---- Piirros ----
 
-const copyOf = (c: Chart): Chart => ({
+export const copyOf = (c: Chart): Chart => ({
   terrain: c.terrain.slice(), seenAt: c.seenAt.slice(), marks: new Map([...c.marks].map(([id, m]) => [id, { ...m }])),
   buildings: new Map([...c.buildings].map(([id, b]) => [id, { ...b }])),
-  mines: c.mines.map((m) => ({ ...m })),
+  mines: c.mines.map((m) => ({ ...m })), seaMines: new Map([...c.seaMines].map(([id, m]) => [id, { ...m }])),
 });
 
 export function openSketch(w: World, me: PlayerId, unitId: number): Chart | null {
@@ -126,10 +128,14 @@ function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number)
     }
     case 'removeMark': return sketch.marks.has(e.id) ? { type: 'removeMark', id: e.id } : 'none'; // merkintä ehti kadota luonnostelun aikana
     case 'removeBuilding': return sketch.buildings.has(e.id) ? { type: 'removeBuilding', id: e.id } : 'none';
+    // Miina käy vain veteen: muualle merkitty ei menisi kenellekään läpi.
+    case 'addMine': return inside(e, N) && isSea(sketch.terrain[idx(Math.floor(e.x), Math.floor(e.y), N)]) ? { type: 'addMine', mark: { id: nextId(), x: e.x, y: e.y } } : null;
+    case 'removeMine': return sketch.seaMines.has(e.id) ? { type: 'removeMine', id: e.id } : 'none';
     default: return null;
   }
 }
 
+const MAX_FAKE_MINES = 5 * SEA_MINE.max; // enempää ei mahdu uskottavaan karttaan, ja jokainen jää maailmaan haamuna
 /** Kaikki muutokset tai ei yhtäkään. */
 export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEdit[]): ForgeResult {
   const pen = penOf(w, me, unitId, sketchOf);
@@ -151,6 +157,7 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
     forge(draft, [edit], latest);
   }
   if (steps.length === 0) return 'ok';
+  if (steps.filter((s) => s.edit.type === 'addMine').length > MAX_FAKE_MINES) return 'notPossible';
   if (sorcerer.mana < FORGE.sketchMana) return 'mana';
   sorcerer.mana -= FORGE.sketchMana;
 
@@ -163,7 +170,11 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
     if (edit.type === 'addMark') f.marks.set(edit.mark.id, edit.mark);
     else if (edit.type === 'removeMark') { if (!f.marks.delete(edit.id)) f.goneMarks.push(mark!.kind); }
     else if (edit.type === 'addBuilding') f.houses.set(edit.mark.id, edit.mark);
-    else if (edit.type === 'removeBuilding' && !f.houses.delete(edit.id)) f.goneHouses.push(house!);
+    else if (edit.type === 'removeBuilding') { if (!f.houses.delete(edit.id)) f.goneHouses.push(house!); }
+    else if (edit.type === 'addMine') {
+      f.mines.add(edit.mark.id);
+      w.seaMines.push({ ...edit.mark, owner: me, team: w.players[me].team, gone: true }); // merkintä poistuu, kun paikka nähdään tyhjäksi
+    } else if (edit.type === 'removeMine' && !f.mines.delete(edit.id)) f.goneMines++;
   }
   for (const [t, value] of was) {
     const first = f.tiles.get(t)?.was ?? value, now = sketch.terrain[t];
@@ -190,6 +201,16 @@ export function openLetter(w: World, me: PlayerId, unitId: number): LetterView |
   };
 }
 
+/** Kuolleelta luettu käsky: sellaisena kuin joukot olisivat sen saaneet. Se ei kerro, onko se väärennetty eikä missä lähettäjän kuningas on: from = ruumiin paikka. */
+export function readOrder(w: World, c: Courier, owner: PlayerId, from: Vec): LetterView {
+  const order = c.forged ?? c.order, last = order.steps.at(-1);
+  return {
+    kind: order.kind === 'stop' && !last ? 'stop' : last?.kind === 'attack' ? 'attack' : 'move', at: last ? vec(last.points.at(-1)!) : null,
+    ...(order.stance ? { stance: order.stance } : {}), unitKinds: c.todo.map((t) => t.kind), from: vec(from),
+    recipients: c.todo.map((t) => ({ id: t.id, kind: t.kind, on: true })), ...(w.colored ? { owner } : {}),
+  };
+}
+
 /** Vihollinen, jolle käskyn voi ohjata: hallitsija näkee sen nyt tai se on piirretty hänen kartalleen. Paikka ja laji ovat hänen tietonsa,
  *  joten vanhan, väärennetyn tai kuolleen merkintä kelpaa samoin kuin elävän: lähetti vain ei löydä sieltä ketään. */
 function knownFoe(w: World, me: PlayerId, u: Unit, c: Courier, id: number): CourierTarget | null {
@@ -212,7 +233,7 @@ function chosen(w: World, me: PlayerId, u: Unit, c: Courier, ids: number[] | und
 /** Sama käsky niin, että lisätty joukko tottelee sitä: uudempi kuin kaikki, mitä joukko on jo saanut, mutta vanhempi kuin mikään, mikä on
  *  vielä matkalla sille. Siksi omistajan myöhemmät käskyt toimivat ja näyttävät samalta kuin aina. */
 export function redated(order: Order, t: Unit): Order {
-  const last = Math.max(t.orderSeq, t.stanceSeq, t.holdSeq, t.homeSeq, t.repeatSeq, t.burrowSeq, t.current?.seq ?? 0, ...t.queue.map((s) => s.seq));
+  const last = Math.max(t.orderSeq, t.stanceSeq, t.holdSeq, t.homeSeq, t.repeatSeq, t.burrowSeq, t.autocastSeq.mindControl, t.autocastSeq.heal, t.shieldSeq, t.landSeq, t.trapSeq, t.trapAllSeq, t.current?.seq ?? 0, ...t.queue.map((s) => s.seq));
   const seq = (last + Math.floor(last) + 1) / 2;
   return { ...order, seq, steps: order.steps.map((s, i) => ({ ...s, seq, id: `${seq}.${i}` })) };
 }
@@ -241,7 +262,8 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
   c.forged = makeOrder(w, u.owner, {
     unitIds: [], kind, points: go ? [clampToMap(at!, w.mapSize)] : [],
     ...(stance ? { stance } : {}), ...(fight ? { fight } : {}),
-    ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.repeat !== undefined ? { repeat: old.repeat } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}),
+    ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.repeat !== undefined ? { repeat: old.repeat } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}), ...(old.autocast ? { autocast: old.autocast } : {}), ...(old.shieldWall !== undefined ? { shieldWall: old.shieldWall } : {}), ...(old.land !== undefined ? { land: old.land } : {}),
+    ...(old.trap !== undefined ? { trap: old.trap } : {}), ...(old.trapAll !== undefined ? { trapAll: old.trapAll } : {}),
   }, c.todo.map((t) => ({ id: t.id, kind: t.kind, x: t.at.x, y: t.at.y })), old.chart, old.seq);
   c.forged.from = old.from;
   for (const s of c.forged.steps) s.from = old.from;
@@ -282,10 +304,11 @@ export function forgeryLieEntries(w: World, me: PlayerId): LieMsg[] {
     const paintedMap = new Map<number, number>();
     for (const [t, { now }] of f.tiles) if (!under.has(t)) paintedMap.set(now, (paintedMap.get(now) ?? 0) + 1);
     const painted = [...paintedMap];
-    if (!addedUnits.length && !addedHouses.length && !goneUnits.length && !goneHouses.length && !painted.length) return [];
+    const mines = { ...(f.mines.size > 0 ? { addedMines: f.mines.size } : {}), ...(f.goneMines > 0 ? { goneMines: f.goneMines } : {}) };
+    if (!addedUnits.length && !addedHouses.length && !goneUnits.length && !goneHouses.length && !painted.length && !f.mines.size && !f.goneMines) return [];
     return [{
       k: 'forgerySketch', time, by: role(f.by), owner: role(f.owner), kind: f.kind,
-      addedUnits, addedHouses, goneUnits, goneHouses, painted, delivered: f.delivered,
+      addedUnits, addedHouses, goneUnits, goneHouses, painted, ...mines, delivered: f.delivered,
     }];
   });
 }

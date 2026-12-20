@@ -302,7 +302,7 @@ describe('hallinta', () => {
     const a = duel('blank'), u = a.put(0, 'swordsman', 50.5, 50.5);
     const m = control(a, u);
     const v = thrallOf(a, u)!;
-    expect([v.live, v.thrall, v.stance, v.maxHp]).toEqual([true, { until: u.thrall!.until, edit: null }, 'whenAttacked', 120]);
+    expect([v.live, v.thrall, v.stance, v.maxHp]).toEqual([true, { until: u.thrall!.until, total: u.thrall!.total, edit: null }, 'whenAttacked', 120]);
     expect(a.view(1).lights.some((l) => l.x === u.x && l.y === u.y && l.r === STATS.swordsman.sight)).toBe(true);
     expect(a.view(1).enemies).toEqual([]);
     a.command({ unitIds: [u.id], points: [{ x: 50.5, y: 60.5 }] }, 1);

@@ -3,6 +3,7 @@
 // piirrolta. Jos workeria ei saada, sama moottori pyörii pääsäikeessä pienellä aikabudjetilla.
 // Ei DOMia eikä piirtoa: piirrettävä näkymä ja kameran kohde lähetetään viesteinä (EngineOut).
 import { createAi, type Ai, type Level } from '../ai/index';
+import { isCaster } from '../sim/data';
 import { createShowcase, type Stage } from '../sim/game';
 import { ARCHIPELAGO_MIN_SIZE, MAP_SIZE, mapSizeOf, TPS, type Chart, type Faction, type Game, type GameView, type MapKind, type PlayerId, type Season, type ShowcaseMatch, type UnitKind, type Vec } from '../sim/types';
 import { isSoldier, randomSeed } from './logic';
@@ -190,7 +191,7 @@ export function pickFocus(view: GameView, mode: ShowcaseMode): Vec {
   const considerUnit = (u: { kind: GameView['own'][number]['kind']; x: number; y: number; px: number; py: number }): void => {
     if (u.kind === 'worker' || u.kind === 'messenger') return;
     const moving = isMoving(u);
-    const combat = isSoldier(u.kind) || u.kind === 'sorcerer';
+    const combat = isSoldier(u.kind) || isCaster(u.kind);
     if (combat) soldierCount++;
     if (moving) hasMovingMilitary = true;
     if (combat) {
@@ -235,7 +236,7 @@ export function pickFocus(view: GameView, mode: ShowcaseMode): Vec {
 
 // ---- Haettavien klippien tunnistus ----
 
-const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine']);
+const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer']);
 const NOT_RAIDERS: ReadonlySet<UnitKind> = new Set<UnitKind>([...SHIPS, 'fighter', 'bomber', 'airTransport', 'worker', 'messenger']);
 
 /** Tunnistettu tapahtuma. own = tapahtuma näkyy parhaiten näkymän omalle pelaajalle (puolustaja, laivaston tai rakennuksen omistaja). */

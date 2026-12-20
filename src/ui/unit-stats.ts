@@ -9,7 +9,8 @@ export interface UnitStatsInfo {
   armor: number;
   damage: readonly [min: number, max: number] | null; // null = aseeton
   range: RangeClass | null;
-  shore?: { damage: readonly [min: number, max: number]; range: number; perSecond: number; seaRange: number }; // lippulaivan maatykki
+  shore?: { damage: readonly [min: number, max: number]; range: number; perSecond: number; seaRange: number }; // laivan maatykki, kun laivalla on myös laivatykki
+  landOnly?: number; // kuljetuslaivan ainoa ase osuu vain maalle: sen kantama ruutuina
   sight: number;
 }
 
@@ -30,12 +31,13 @@ function tableFor(faction: Faction, levels: Record<UpgradeKind, number>): PowerT
 
 /** Arvot sellaisina kuin taistelu ne käyttää: factionin kertoimet ja blacksmithin kehitys mukana. */
 export function unitStats(kind: UnitKind, faction: Faction, levels: Record<UpgradeKind, number> | null): UnitStatsInfo {
-  const s = STATS[kind], p = tableFor(faction, levels ?? NO_LEVELS)[kind], w = s.weapon, g = s.shore;
+  const s = STATS[kind], p = tableFor(faction, levels ?? NO_LEVELS)[kind], g = kind === 'fireShip' ? null : s.shore, w = s.weapon ?? g; // tulilaivalla on vain yksi räjähdys, kuljetuslaivalla vain maatykki
   return {
     armor: p.armor,
     damage: w ? [Math.round(w.dmgMin * p.damage), Math.round(w.dmgMax * p.damage)] : null,
     range: w ? rangeClass(w.range) : null,
-    ...(w && g ? { shore: { damage: [Math.round(g.dmgMin * p.damage), Math.round(g.dmgMax * p.damage)], range: g.range, perSecond: TPS / g.cooldown, seaRange: w.range } } : {}),
+    ...(w && g && w !== g ? { shore: { damage: [Math.round(g.dmgMin * p.damage), Math.round(g.dmgMax * p.damage)], range: g.range, perSecond: TPS / g.cooldown, seaRange: w.range } } : {}),
+    ...(g && w === g ? { landOnly: g.range } : {}),
     sight: Math.round(s.sight),
   };
 }
@@ -106,14 +108,14 @@ export class StatLine {
     const text: Record<StatKey, string> = {
       armor: decimal(s.armor),
       damage: s.damage ? span(s.damage) + (g ? ` / ${span(g.damage)}` : '') : '–',
-      range: g ? `${g.seaRange} / ${g.range}` : s.range ? RANGE_NAMES[s.range] : '–',
+      range: g ? `${g.seaRange} / ${g.range}` : s.landOnly ? String(s.landOnly) : s.range ? RANGE_NAMES[s.range] : '–',
       sight: String(s.sight),
     };
     for (const k of KEYS) {
       setText(this.names[k], LABELS[k]);
       setText(this.values[k], text[k]);
-      // Lippulaivalla on kaksi asetta: ensin luku laivoja, sitten maata vastaan.
-      const two = !g ? '' : k === 'damage'
+      // Laivalla voi olla kaksi asetta: ensin luku laivoja, sitten maata vastaan.
+      const two = s.landOnly && (k === 'damage' || k === 'range') ? tr(' (only at land)', ' (vain maalle)') : !g ? '' : k === 'damage'
         ? tr(` (ships / land, ${decimal(g.perSecond)} shots per second at land)`, ` (laivoihin / maalle, maalle ${decimal(g.perSecond)} laukausta sekunnissa)`)
         : k === 'range' ? tr(' tiles (ships / land)', ' ruutua (laivoihin / maalle)') : '';
       setAttr(this.chips[k], 'title', `${HELP[k]} ${LABELS[k]}: ${text[k]}${two}`);

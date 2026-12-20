@@ -219,7 +219,7 @@ for (const f of FACTIONS) {
       expect(fleet).toHaveLength(2);
       const decoy = { x: 85.5, y: 88.5 };
       m.courier!.forged = { ...m.courier!.order, kind: 'move', steps: m.courier!.order.steps.map((s) => ({ ...s, kind: 'move' as const, points: [decoy], dest: decoy, slots: new Map() })) };
-      w.forgeries.push({ tick: 0, by: 0, owner: 1, kind: 'messenger', thing: m.courier!, delivered: false, tiles: new Map(), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [] });
+      w.forgeries.push({ tick: 0, by: 0, owner: 1, kind: 'messenger', thing: m.courier!, delivered: false, tiles: new Map(), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [], mines: new Set(), goneMines: 0 });
       director.onForgeLetter(m.id, { kind: 'move', at: decoy });
       run(2);
       expect(director.currentStep).toBe(seaStep('special_ship'));

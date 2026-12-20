@@ -2,13 +2,16 @@
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
 import { buildingView, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
-import { isMain } from './data';
+import { corpseView } from './corpses';
+import { isCaster, isMain } from './data';
 import { editionOf } from './deceit';
 import { idx, T, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
+import { poseOf, stunned } from './shield';
 import { hitView, shotView } from './shots';
-import { alliesOf, dist, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Step, type Trail, type World } from './world';
+import { areaView } from './weather';
+import { alliesOf, dist, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Player, type Step, type Trail, type World } from './world';
 
 const allSeenCache = new Map<number, Int32Array>();
 function allSeenFor(size: number): Int32Array {
@@ -48,24 +51,36 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
   for (const g of b.ghosts.values()) {
     const held = g.thrall ? w.byId.get(g.id) : undefined; // hallitusta isäntä tietää aina kaiken
     const heldOwner = held ? w.players[held.owner] : undefined;
-    const maxHp = heldOwner ? heldOwner.power[g.kind].hp : mePower[g.kind].hp;
+    const maxHp = g.raised ? g.raised.hp : heldOwner ? heldOwner.power[g.kind].hp : mePower[g.kind].hp;
     const item: OwnView = {
       id: g.id, kind: g.kind, x: g.x, y: g.y, px: g.px, py: g.py,
       hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, hold: g.hold, returnHome: g.returnHome, repeat: g.repeat,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
       queue: g.live && g.queue.length === 0 ? [] : queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...((s.kind === 'follow' || s.kind === 'repair') && s.targetId ? { targetId: s.targetId } : {}) })),
-      burrowed: g.burrowed, mana: g.kind === 'sorcerer' ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : null, looks: g.looks,
+      burrowed: g.burrowed, mana: isCaster(g.kind) ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : null, looks: g.looks,
       thrall: held?.thrall ? {
-        until: held.thrall.until, edit: editionOf(w, held),
+        until: held.thrall.until, total: held.thrall.total, edit: editionOf(w, held),
         ...(w.colored && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
       } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting !== null && awaiting.has(g.id),
     };
     if (tick < g.cloakUntil) item.hiddenUntil = g.cloakUntil;
+    if (g.raised) item.raised = { until: g.raised.until, by: g.raised.by };
     if (g.busy) item.busy = true;
     if (g.lost) item.lost = true;
+    if (g.kind === 'sorcerer' && !g.thrall) item.autocast = g.autocast;
     if (g.aboard) item.aboard = g.aboard;
+    const pupil = g.live && g.kind === 'apprentice' && !g.thrall ? unitOf(w, b, g.id) : null, rise = pupil?.promotion;
+    if (rise) item.promoting = 1 - rise.left / rise.total;
+    else if (pupil?.current?.kind === 'promote') item.promoting = 0;
     if (g.rowing) item.rowing = true;
+    if (g.trap) item.trap = true;
+    if (g.trapAll) item.trapAll = true;
+    if (g.hay) item.hay = true;
+    if (g.kind === 'pigeon' && g.busy && g.aboard && g.live) { const c = w.byId.get(g.id)?.courier; if (c && c.sentAt < 0) item.dawnFor = c.todo.map((t) => t.id); }
     if (g.kind === 'submarine' && g.live && w.byId.get(g.id)?.dived) item.submerged = true;
+    if (g.shieldWall) item.shieldWall = true;
+    if (g.live) { const u = w.byId.get(g.id); if (u && stunned(w, u)) item.stunned = true; }
+    if (g.landed) item.landed = true;
     if (g.cargo.length > 0) item.cargo = g.cargo.slice();
     const wantRepeat = repeatAsked?.get(g.id);
     if (wantRepeat !== undefined && wantRepeat !== g.repeat) item.pendingRepeat = wantRepeat;
@@ -115,19 +130,23 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     allyBuildings: b.allyBuildings.map((a) => ({ ...a })),
     spectating,
     enemies: b.enemies.map((e) => ({ ...e })),
-    enemyBuildings: b.enemyBuildings.map((e) => ({ ...e })), trails: b.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: trailSide(w, me.team, t) })),
+    enemyBuildings: b.enemyBuildings.map((e) => ({ ...e })), ...(b.hay.length > 0 ? { hay: b.hay.map((h) => ({ ...h })) } : {}), trails: b.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: trailSide(w, me.team, t) })),
     pending: b.pending.map((p) => ({
       seq: p.seq, kind: p.order.kind, from: { ...p.from }, points: pendingPoints(p.order), unitIds: p.unitIds.slice(),
     })),
     plannedBuilds: collectPlannedBuilds(w, b),
+    ...friendlyMines(w, me), ...plannedMines(w, b),
     routes: b.routes.slice(),
     log: b.log.slice(), hits: b.hits.slice(), shots: b.shots.slice(),
     whirlpools: seenWhirlpools(w, b),
     climate: climateViewOf(w),
     snowMarks: b.snowMarks.slice(),
+    corpses: b.corpses.slice(), readLetters: b.readLetters.slice(), // aina mukana: kentän ilmestyminen lähettäisi koko näkymän uudestaan
     mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
     mudVersion: w.climate.mudVersion,
+    spellAreas: b.spellAreas,
     iceBreaks: b.iceBreaks.slice(),
+    ...(b.letters.length > 0 ? { letters: b.letters.map((l) => ({ ...l })) } : {}),
     ...(w.colored ? { playerColor: me.color } : {}),
     ...(w.ffa ? { ffa: true, eliminated: me.eliminated, players: playerSummaries(w) } : {}),
   };
@@ -213,12 +232,35 @@ function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
   return out;
 }
 
+/** Omat ja liittolaisten merimiinat. Kentät puuttuvat, kun miinoja ei ole. */
+function friendlyMines(w: World, me: Player): Pick<GameView, 'seaMines'> {
+  const list = w.seaMines.filter((m) => !m.gone && m.team === me.team).map((m) => ({ id: m.id, x: m.x, y: m.y, own: m.owner === me.id }));
+  return list.length > 0 ? { seaMines: list } : {};
+}
+/** Kaikki muiden kuin oman puolen miinat (kaikkitietävä näkymä). team null = kaikki. */
+export const mineMarks = (w: World, team: Team | null): GameView['chart']['seaMines'] =>
+  new Map(w.seaMines.filter((m) => !m.gone && m.team !== team).map((m) => [m.id, { id: m.id, x: m.x, y: m.y }]));
+
+/** Paikat, joihin omat miinalaivat ovat menossa laskemaan miinan. */
+function plannedMines(w: World, b: Belief): Pick<GameView, 'plannedMines'> {
+  const out: Vec[] = [];
+  const push = (steps: Step[]): void => { for (const s of steps) if (s.kind === 'mine') for (const p of s.tiles ?? []) if (!out.some((o) => o.x === p.x && o.y === p.y)) out.push({ ...p }); };
+  for (const g of b.ghosts.values()) {
+    if (g.kind !== 'minelayer' || g.thrall) continue;
+    const u = g.live ? unitOf(w, b, g.id) : undefined;
+    if (u?.current?.kind === 'mine') push([{ ...u.current, tiles: u.current.tiles!.slice(u.misses) }]);
+    push(u ? u.queue : believedSteps(b, g).steps);
+  }
+  return out.length > 0 ? { plannedMines: out } : {};
+}
+
 /** Samat pisteet kuin käskyssä: rakennuksesta vasen yläruutu. */
 function pendingPoints(o: Order): Vec[] {
   const s = o.kind === 'none' || o.kind === 'stop' ? undefined : o.steps[0];
   if (!s || s.kind === 'cast' || s.kind === 'follow') return [];
   if (s.area) return [{ ...s.area.center }];
   if (s.kind === 'assist' || s.kind === 'repair') return [];
+  if (s.kind === 'mine') return s.tiles!.map((p) => ({ ...p }));
   return s.kind === 'build' && s.site ? (s.tiles ?? [s.site]).map((p) => ({ x: p.x, y: p.y })) : s.points.map((p) => ({ ...p }));
 }
 
@@ -268,18 +310,19 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
         hp: Math.ceil(u.hp), maxHp, state: stateOf(u), stance: u.stance, hold: u.hold, returnHome: u.returnHome, repeat: u.repeat,
         job: jobOf(u), carrying: u.carrying, followId: u.followId || null, queue: [],
-        burrowed: u.burrowed, mana: u.kind === 'sorcerer' ? u.mana : null,
+        burrowed: u.burrowed, mana: isCaster(u.kind) ? u.mana : null,
         hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
         ...(w.tick < u.cloakUntil ? { hiddenUntil: u.cloakUntil } : {}),
-        ...(u.courier || u.meetChiefId ? { busy: true } : {}),
+        ...(u.kind === 'sorcerer' ? { autocast: u.autocast } : {}),
+        ...(u.courier || u.meetChiefId ? { busy: true } : {}), ...(u.raised ? { raised: { until: u.raised.until, by: u.raised.by } } : {}),
         ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}),
-        ...(u.rowing ? { rowing: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}),
+        ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u),
       });
     } else if (!u.burrowed && !u.aboard) {
       enemies.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), maxHp, state: stateOf(u),
-        ...(u.rowing ? { rowing: true as const } : {}),
+        ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}),
       });
     }
   }
@@ -295,7 +338,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     })),
     commander: { x: commander.x, y: commander.y },
     commandAreas: [],
-    chart: { terrain, seenAt: allSeenFor(w.mapSize), marks: new Map(), buildings: new Map(), mines: [] },
+    chart: { terrain, seenAt: allSeenFor(w.mapSize), marks: new Map(), buildings: new Map(), mines: [], seaMines: mineMarks(w, me.team) }, ...friendlyMines(w, me),
     chartVersion: terrainVersion,
     lights: [],
     liveTerrain: terrain,
@@ -308,8 +351,10 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
     climate: climateViewOf(w),
     snowMarks: w.climate.snowMarks.slice(),
+    corpses: w.corpses.map((c) => corpseView(w, me.team, c)),
     mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
     mudVersion: w.climate.mudVersion,
+    spellAreas: w.spellAreas.map((a) => areaView(w, a)),
     iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
   };
 }
@@ -346,7 +391,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     enemies.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u),
-      owner: u.owner, faction: owner.faction, color: owner.color, ...(u.rowing ? { rowing: true as const } : {}),
+      owner: u.owner, faction: owner.faction, color: owner.color, ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}),
     });
   }
   const terrain = w.ground[0]!;
@@ -361,7 +406,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     })),
     commander: { x: me.base.x, y: me.base.y },
     commandAreas: [],
-    chart: { terrain, seenAt: allSeenFor(w.mapSize), marks: new Map(), buildings: new Map(), mines: [] },
+    chart: { terrain, seenAt: allSeenFor(w.mapSize), marks: new Map(), buildings: new Map(), mines: [], seaMines: mineMarks(w, null) },
     chartVersion: terrainVersion,
     lights: [],
     liveTerrain: terrain,
@@ -374,8 +419,10 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     whirlpools: w.whirlpools.map((wh) => ({ ...wh })),
     climate: climateViewOf(w),
     snowMarks: w.climate.snowMarks.slice(),
+    corpses: w.corpses.map((c) => corpseView(w, me.team, c)),
     mudMask: w.climate.mudActive ? w.climate.mudMask : undefined,
     mudVersion: w.climate.mudVersion,
+    spellAreas: w.spellAreas.map((a) => areaView(w, a)),
     iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
     ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,
     spectateMode: 'omniscient', spectateTarget: null, players,

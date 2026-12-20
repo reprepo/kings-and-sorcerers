@@ -1,4 +1,5 @@
 // Loitsujen kipinät, hallinnan ja näkymättömyyden merkit sekä paneelin loitsukuvakkeet. Vain art.ts käyttää näitä.
+import type { SpellKind } from '../sim/types';
 import { haloed, INK, PALS } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
 
@@ -82,10 +83,85 @@ export function drawLooksBadge(c: Ctx): void { // 96 x 96, kuplan keskikohta 48,
 
 // ---- Paneelin kuvakkeet ---- (laatikko 128 x 128)
 
-export type MagicIcon = 'mana' | 'mindControl' | 'cloak' | 'heal' | 'fireball' | 'quill' | 'hammer' | 'clock';
-export const MAGIC_ICONS: readonly MagicIcon[] = ['mana', 'mindControl', 'cloak', 'heal', 'fireball', 'quill', 'hammer', 'clock'];
+export type MagicIcon = SpellKind | 'mana' | 'quill' | 'hammer' | 'clock';
+export const MAGIC_ICONS: readonly MagicIcon[] = ['mana', 'mindControl', 'cloak', 'heal', 'fireball', 'iceBridge', 'fog', 'mud', 'headwind', 'lightning', 'raiseDead', 'corpseBlast', 'deadMemory', 'quill', 'hammer', 'clock'];
 const hood: Pt[] = [[64, 20], [84, 32], [90, 54], [84, 68], [104, 84], [112, 110], [64, 116], [16, 110], [24, 84], [44, 68], [38, 54], [44, 32]];
 const seal = (p: Pen, fill: string, edge: string): void => { p.oval(64, 64, 56, 56, fill, 7, INK); p.oval(64, 64, 48, 48, null, 3, edge); };
+
+/** Säävelhon ja manaajan loitsut: säällä siniset, vihreät ja ruskeat sinetit, kuolleilla mustat. */
+function stormIcon(c: Ctx, p: Pen, what: Exclude<SpellKind, 'mindControl' | 'cloak' | 'heal' | 'fireball'>): void {
+  const inside = (draw: () => void): void => { c.save(); c.beginPath(); c.arc(64, 64, 46, 0, 7); c.clip(); draw(); c.restore(); };
+  const flow = (pts: Pt[], w: number, color: string): void => { p.line(pts, w + 6, INK); p.line(pts, w, color); };
+  const skull = (x: number, y: number, s: number, eye: string): void => {
+    const at = (pts: Pt[]): Pt[] => pts.map(([a, b]) => [x + a * s, y + b * s]);
+    p.shape(at([[-13, 10], [13, 10], [12, 28], [-12, 28]]), '#f4ecd6', 5, INK, 0.25);
+    p.shape(at([[-25, 2], [-21, -17], [0, -26], [21, -17], [25, 2], [17, 15], [-17, 15]]), '#f4ecd6', 5, INK, 0.7);
+    for (const d of [-10, 10]) { p.oval(x + d * s, y + 1 * s, 7.6 * s, 8.4 * s, INK); p.oval(x + d * s, y + 2 * s, 3.8 * s, 4.2 * s, eye); }
+    for (const d of [-5, 5]) p.line([[x + d * s, y + 18 * s], [x + d * s, y + 27 * s]], 3.4, INK);
+  };
+  if (what === 'iceBridge') { // kaareva jääsilta tumman veden yllä
+    seal(p, '#1f5f8f', '#c8f1ff');
+    inside(() => {
+      glow(c, 64, 44, 44, '190,240,255', 0.7);
+      p.shape([[10, 84], [118, 84], [118, 120], [10, 120]], '#123f66', 0, INK, 0);
+      for (const y of [94, 104]) p.line([[22, y], [36, y - 5], [50, y], [64, y - 5], [78, y], [92, y - 5], [106, y]], 3.6, '#7fc4e8');
+      p.shape([[10, 82], [24, 60], [44, 47], [64, 43], [84, 47], [104, 60], [118, 82], [98, 86], [88, 73], [64, 64], [40, 73], [30, 86]], '#dff7ff', 5.5, INK, 0.5);
+      for (const [x, y, u, v] of [[44, 50, 48, 66], [64, 45, 64, 62], [84, 50, 80, 66], [25, 62, 34, 78], [103, 62, 94, 78]]) p.line([[x, y], [u, v]], 3.4, '#6fb9dd');
+      for (const [x, h] of [[50, 13], [64, 17], [78, 13]]) p.shape([[x - 4, 67], [x + 4, 67], [x, 67 + h]], '#dff7ff', 2.6, INK, 0);
+    });
+    p.shape(star(64, 28, 6, 14, 4.5), '#ffffff', 3, INK, 0);
+  } else if (what === 'fog') { // pilvi ja sen alla vaeltavat sumuraidat
+    seal(p, '#5c6f80', '#dfe8ee');
+    inside(() => {
+      p.shape([[24, 60], [22, 46], [34, 38], [42, 26], [60, 22], [74, 30], [90, 30], [102, 42], [104, 56], [94, 64], [34, 66]], '#f7fafc', 5.5, INK, 0.95);
+      p.line([[42, 46], [52, 38], [62, 42]], 3.6, '#8fa2b1');
+      for (const [x0, x1, y] of [[20, 86, 77], [40, 110, 90], [30, 84, 103]]) flow([[x0, y], [(x0 * 2 + x1) / 3, y - 2], [(x0 + x1 * 2) / 3, y + 2], [x1, y]], 5.4, '#dfe8ee');
+    });
+  } else if (what === 'mud') { // saapas vajoaa mutaan
+    seal(p, '#3f5a3a', '#cfe0a4');
+    inside(() => {
+      p.shape([[48, 18], [78, 18], [76, 54], [98, 64], [102, 80], [46, 80]], '#c98a4a', 5.5, INK, 0.3); p.line([[46, 28], [79, 28]], 6, '#f0d29a');
+      p.shape([[6, 82], [26, 76], [44, 82], [60, 74], [82, 80], [102, 73], [122, 82], [122, 124], [6, 124]], '#7a4d28', 5.5, INK, 0.7);
+      for (const [x, y, r] of [[40, 95, 6], [70, 98, 8], [92, 92, 5]]) p.oval(x, y, r, r * 0.7, '#a8713f', 3);
+      for (const [x, y, r] of [[30, 62, 5.5], [108, 56, 5], [22, 48, 4]]) p.oval(x, y, r, r * 1.15, '#7a4d28', 3.4);
+    });
+  } else if (what === 'headwind') { // kolme puhurin kiemuraa vasemmalle
+    seal(p, '#2a7f86', '#c9f6ef');
+    inside(() => {
+      flow([[106, 52], [70, 53], [38, 50], [26, 40], [32, 28], [44, 29], [44, 39]], 7.5, '#ffffff');
+      flow([[114, 68], [80, 69], [42, 67], [18, 69]], 7.5, '#c9f6ef');
+      flow([[104, 84], [80, 84], [54, 84], [44, 93], [50, 104], [62, 102], [61, 93]], 7.5, '#ffffff');
+    });
+  } else if (what === 'lightning') {
+    seal(p, '#2b3566', '#ffe48a');
+    inside(() => {
+      glow(c, 64, 64, 46, '255,226,110', 0.75);
+      p.shape([[60, 22], [86, 22], [74, 50], [93, 50], [51, 108], [60, 71], [39, 71]], '#ffe04a', 6, INK, 0.03);
+      p.line([[69, 30], [55, 63]], 4.5, '#fffbe0');
+    });
+  } else if (what === 'raiseDead') { // luinen käsi nousee haudasta
+    seal(p, '#23352c', '#8ff08e');
+    inside(() => {
+      glow(c, 64, 70, 50, '90,230,100', 0.85);
+      const bones: Pt[][] = [[[64, 106], [63, 70]], [[54, 68], [40, 54], [36, 40]], [[60, 64], [54, 40], [53, 24]], [[67, 64], [70, 38], [70, 22]], [[73, 66], [84, 46], [86, 32]], [[74, 74], [90, 70], [98, 60]]];
+      for (const b of bones) p.line(b, 14, INK); p.oval(64, 70, 16, 13, INK);
+      for (const b of bones) p.line(b, 7.4, '#f4ecd6'); p.oval(64, 70, 11, 8.5, '#f4ecd6');
+      p.shape([[6, 96], [28, 90], [46, 97], [64, 90], [84, 97], [102, 90], [122, 98], [122, 124], [6, 124]], '#5d4128', 5.5, INK, 0.5);
+    });
+  } else if (what === 'corpseBlast') { // kallo räjähdyksen keskellä
+    seal(p, '#3a1f2e', '#ff9d6a');
+    inside(() => { p.shape(star(64, 63, 10, 48, 29, 0.1), '#f4772a', 5, INK, 0); p.shape(star(64, 63, 10, 36, 25, 0.35), '#ffd35a', 0, INK, 0); skull(64, 60, 0.92, '#ff6a2a'); });
+  } else { // deadMemory: kallo ja sen lukema kirjekäärö
+    seal(p, '#2c2f4d', '#b7c4ff');
+    inside(() => {
+      glow(c, 64, 46, 40, '150,180,255', 0.7);
+      skull(64, 46, 0.92, '#8fb0ff');
+      p.shape([[26, 78], [102, 76], [104, 104], [24, 106]], '#fbf3d9', 5, INK, 0.08);
+      for (const [y, x] of [[86, 88], [95, 76]]) p.line([[38, y], [x, y - 1]], 4, '#7d5a3a');
+      for (const x of [25, 103]) p.oval(x, 91, 7, 16, '#e3cf9d', 4.4);
+    });
+  }
+}
 
 export function drawIcon(c: Ctx, what: MagicIcon): void {
   const p = new Pen(c, 870, INK, 0.7);
@@ -158,6 +234,8 @@ export function drawIcon(c: Ctx, what: MagicIcon): void {
     p.within([[34, 92], [36, 62], [52, 36], [78, 16], [112, 6], [110, 36], [94, 66], [68, 86], [46, 96]], '#fbf5e2', 6, () => p.shape([[88, 0], [128, 0], [128, 50], [104, 44]], '#3f74bd', 0, INK, 0.3), 0.65);
     p.line([[12, 120], [34, 96], [62, 64], [98, 22]], 6.5); for (const [x, y, u, v] of [[48, 80, 70, 78], [62, 64, 86, 58], [76, 47, 98, 38]]) p.line([[x, y], [u, v]], 3.4);
     p.oval(17, 115, 5, 5, INK); p.line([[24, 119], [52, 114], [74, 120], [104, 113]], 5);
+  } else if (what !== 'hammer') {
+    stormIcon(c, p, what);
   } else {
     haloed(c, 'own', (f) => {
       const q = new Pen(f, 871, INK, 0.5), k = PALS.own;

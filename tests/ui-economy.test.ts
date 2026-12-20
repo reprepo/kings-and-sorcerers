@@ -32,7 +32,7 @@ describe('kuka rakentaa mitä', () => {
     expect(buildOptions([unit('worker'), unit('archer')])).toEqual([]);
     expect(buildOptions([])).toEqual([]);
     expect(buildOptions([unit('minicommander')])).toEqual([]);
-    const thrallWorker: OwnView = { ...unit('worker'), thrall: { until: 100, edit: null } };
+    const thrallWorker: OwnView = { ...unit('worker'), thrall: { until: 100, total: 500, edit: null } };
     expect(buildOptions([thrallWorker])).toEqual([]);
     expect(buildOptions([unit('worker'), thrallWorker])).toEqual([]);
   });

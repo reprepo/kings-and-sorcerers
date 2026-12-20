@@ -1,25 +1,27 @@
 // Sorcererin loitsut, vihollisen yksikön hallinta, näkymättömyys ja valejoukot (docs/VAIHE3.md).
 // Uhrille näytettävä tieto tulee aina varjosta (Thrall.shadow), joten hallinta ei näy hänelle missään.
 import { planningMap } from './belief';
-import { buildingLight } from './climate';
+import { buildingLight, lightTo } from './climate';
 import { canSee, invalidateCombatTeams } from './combat';
-import { HEAL_AMOUNT, MANA, SPELLS } from './data';
+import { corpseCastStep } from './corpses';
+import { HEAL_AMOUNT, MANA, isCarrierOfNews, isCaster, isPointSpell, manaMaxOf, spellInfo } from './data';
 import { notePen } from './deceit';
 import { commandPost } from './messengers';
 import { followOrder, goHome, halt, lookAround, stampBuildings } from './movement';
 import { drop } from './orders';
 import { centreOf, rectDist } from './places';
-import { TPS, type EnemyView, type SpellKind, type Team, type UnitState } from './types';
+import { TPS, type EnemyView, type SpellKind, type Team, type UnitState, type Vec } from './types';
 import { launch } from './shots';
 import { FIREBALL_WEAPON, canHealPassively, flies, isArmed, isChief } from './units';
 import { capturable } from './transport';
 import { noticeable } from './weapons';
-import { asOwned, devRule, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
+import { castLightning, castWeather, isAreaSpell, lightningHits, weatherWorks } from './weather';
+import { NO_AUTOCAST, asOwned, devRule, dist, hostile, knowsGround, maxHpOf, stateOf, vec, type News, type Unit, type World } from './world';
 
-const CAST_GAP = TPS;      // loitsujen väli
+export const CAST_GAP = TPS;      // loitsujen väli
 const UNMASK = 3;          // näin läheltä valejoukon tunnistaa
 const CHASE = 1;           // loitsija kääntyy, kun kohde on siirtynyt näin kauas
-const MANA_WAIT = 30 * TPS; // näin kauan puuttuvaa manaa odotetaan kohteen lähellä
+export const MANA_WAIT = 30 * TPS; // näin kauan puuttuvaa manaa odotetaan kohteen lähellä
 
 // ---- Loitsiminen ----
 
@@ -28,28 +30,32 @@ const friendly = (u: Unit, t: Unit): boolean => t.owner === u.master || t.master
 export const healable = (u: Pick<Unit, 'team'>, t: Pick<Unit, 'team' | 'kind' | 'burrowed' | 'dead'>): boolean =>
   !t.dead && !t.burrowed && t.team === u.team && canHealPassively(t.kind);
 /** Näkeekö puoli yksikön, jos se on valossa. Omistaja näkee omansa myös hallinnan aikana. */
-const shows = (w: World, team: Team, u: Unit): boolean => u.team === team || asOwned(u).team === team || noticeable(w, u);
+export const shows = (w: World, team: Team, u: Unit): boolean => u.team === team || asOwned(u).team === team || noticeable(w, u);
 
 /** Näkeekö loitsija kohteen itse, läheisen oman joukon tai oman valaisevan rakennuksen kautta. */
-const seesTarget = (w: World, u: Unit, t: Unit): boolean =>
+export const seesTarget = (w: World, u: Unit, t: Unit): boolean =>
   canSee(w, u, t) || w.buildings.some((b) => {
-    const light = buildingLight(w, b.kind);
-    return b.team === u.team && b.done && light > 0 && dist(centreOf(b), t) <= light && dist(centreOf(b), u) <= Math.max(10, light);
+    const light = buildingLight(w, b.kind, centreOf(b));
+    return b.team === u.team && b.done && light > 0 && dist(centreOf(b), t) <= lightTo(w, b.kind, centreOf(b), t) && dist(centreOf(b), u) <= Math.max(10, light);
   });
 
 /** Tehoaako loitsu siihen, miltä kohde loitsijasta näyttää. Tunnistamaton valejoukko kelpaa, mutta loitsu menee hukkaan. */
-function suits(u: Unit, t: Unit, spell: SpellKind): boolean {
+export function suits(u: Unit, t: Unit, spell: SpellKind): boolean {
   if (t.burrowed || t.aboard !== 0) return false; // kyydissä olevaan ei voi loitsia erikseen
   if (spell === 'heal') return healable(u, t);
+  if (spell === 'lightning') return lightningHits(u.team, t);
   if (spell !== 'mindControl') return friendly(u, t);
-  return t.team !== u.team && !t.thrall && !isChief(t.kind) && !flies(t.kind) && capturable(t) && !(t.looks && (dist(u, t) <= UNMASK || flies(t.looks)));
+  if (isCarrierOfNews(t.kind)) return t.team !== u.team && !t.thrall; // myös kyyhky, ainoana lentävänä
+  if (u.kind === 'apprentice') return false;
+  return t.team !== u.team && !t.thrall && !t.raised && !isChief(t.kind) && !flies(t.kind) && capturable(t) && !(t.looks && (dist(u, t) <= UNMASK || flies(t.looks)));
 }
 
 /** Loitsuvaihe: lähemmäs kohdetta ja loitsu, kun mana riittää ja edellisestä on kulunut sekunti.
  *  Jos kohdetta ei löydy, vaihe päättyy ilman selitystä: pelaajan merkintä on voinut olla vanha tai väärennetty. */
 export function castStep(w: World, u: Unit): void {
-  const step = u.current!, { spell, targetId } = step, info = SPELLS[spell!];
-  if (spell === 'fireball') {
+  const step = u.current!, { spell, targetId } = step, info = spellInfo(u.kind, spell!);
+  if (u.kind === 'necromancer') { corpseCastStep(w, u); return; } // kohteena on ruumis pisteen lähellä
+  if (isPointSpell(spell!)) {
     const at = step.dest;
     if (dist(u, at) <= info.range) {
       if (u.goal) halt(u);
@@ -59,12 +65,11 @@ export function castStep(w: World, u: Unit): void {
         if (w.tick - u.castWait >= MANA_WAIT) endCast(w, u, 'mana');
         return;
       }
+      if (isAreaSpell(spell!) && !weatherWorks(w, u, spell, at)) { endCast(w, u, 'noBridge'); return; } // manaa ei kulu
       u.mana -= info.mana;
       u.castAt = w.tick;
-      u.foughtAt = w.tick;
-      u.cloakUntil = 0; // tulipallo paljastaa loitsijan
-      const damage = w.rng.int(FIREBALL_WEAPON.dmgMin, FIREBALL_WEAPON.dmgMax);
-      launch(w, u, u, FIREBALL_WEAPON, damage, at);
+      u.cloakUntil = 0; // loitsu paljastaa loitsijan
+      castPoint(w, u, spell!, at);
       endCast(w, u, null);
       return;
     }
@@ -74,20 +79,19 @@ export function castStep(w: World, u: Unit): void {
   }
   const t = w.byId.get(targetId);
   if (t && !t.dead && (friendly(u, t) || (spell === 'heal' && t.team === u.team) || noticeable(w, t)) && seesTarget(w, u, t)) {
-    if (!suits(u, t, spell!)) { endCast(w, u, spell === 'mindControl' && t.looks ? 'wasted' : null); return; }
+    // Oppilaan loitsu ei tehoaisi oikeaankaan joukkoon, joten siitä ei saa päätellä valejoukkoa.
+    if (!suits(u, t, spell!)) { endCast(w, u, spell === 'mindControl' && t.looks && u.kind !== 'apprentice' ? 'wasted' : null); return; }
     if (dist(u, t) <= info.range) {
       if (u.goal) halt(u);
       if (w.tick < u.castAt + CAST_GAP) return;
       if (spell === 'heal' && t.hp >= maxHpOf(w, t)) { endCast(w, u, null); return; } // jo täysissä voimissa: manaa ei kulu
-      const cheap = t.kind === 'scout' || t.kind === 'messenger', cost = cheap ? info.cheapMana : info.mana;
+      const cost = costOf(u, t, spell!);
       if (u.mana < cost) {
         if (u.castWait === 0) u.castWait = w.tick;
         if (w.tick - u.castWait >= MANA_WAIT) endCast(w, u, 'mana');
         return;
       }
-      u.mana -= cost;
-      u.castAt = w.tick;
-      cast(w, u, t, spell!, w.tick + (cheap ? info.cheapSeconds : info.seconds) * TPS);
+      castNow(w, u, t, spell!);
       endCast(w, u, spell === 'mindControl' && t.looks ? 'wasted' : null);
       return;
     }
@@ -98,7 +102,14 @@ export function castStep(w: World, u: Unit): void {
   if (!u.active) endCast(w, u, null);
 }
 
-function endCast(w: World, u: Unit, fail: News['kind'] | null): void {
+/** Pisteeseen osuva loitsu, kun mana on jo maksettu. */
+function castPoint(w: World, u: Unit, spell: SpellKind, at: Vec): void {
+  if (isAreaSpell(spell)) { castWeather(w, u, spell, at); return; }
+  u.foughtAt = w.tick;
+  launch(w, u, u, FIREBALL_WEAPON, w.rng.int(FIREBALL_WEAPON.dmgMin, FIREBALL_WEAPON.dmgMax), at);
+}
+
+export function endCast(w: World, u: Unit, fail: News['kind'] | null): void {
   if (fail) w.news.push({ kind: fail, owner: u.master, what: null, at: vec(u), unitId: u.id });
   u.active = null; u.castWait = 0;
   u.post = vec(u);
@@ -106,7 +117,17 @@ function endCast(w: World, u: Unit, fail: News['kind'] | null): void {
   u.stepDone = true;
 }
 
+const costOf = (u: Unit, t: Unit, spell: SpellKind): number => spellInfo(u.kind, spell)[isCarrierOfNews(t.kind) ? 'cheapMana' : 'mana'];
+
+/** Loitsu vaikuttaa heti. Kutsuja on tarkistanut kohteen, kantaman, manan ja loitsuvälin. */
+export function castNow(w: World, u: Unit, t: Unit, spell: SpellKind): void {
+  u.mana -= costOf(u, t, spell);
+  u.castAt = w.tick;
+  cast(w, u, t, spell, w.tick + spellInfo(u.kind, spell)[isCarrierOfNews(t.kind) ? 'cheapSeconds' : 'seconds'] * TPS);
+}
+
 function cast(w: World, u: Unit, t: Unit, spell: SpellKind, until: number): void {
+  if (spell === 'lightning') { u.cloakUntil = 0; castLightning(w, u, t); return; }
   // Välähdyksen näkevät ne, jotka näkivät kummankin ennen loitsun vaikutusta.
   const sees = (team: Team): boolean => shows(w, team, u) && shows(w, team, t);
   if (spell === 'heal') {
@@ -142,7 +163,8 @@ function turnTo(w: World, u: Unit, to: Pick<Unit, 'master' | 'team' | 'nav' | 'c
   drop(u);
   halt(u);
   u.queue = []; u.gather = null;
-  u.wantBurrow = u.burrowed; u.autoDig = false; u.turnUntil = 0;
+  u.wantBurrow = u.burrowed; u.wantLand = u.landed; u.autoDig = false; u.turnUntil = 0;
+  u.trap = false; u.hay = 0;
   u.master = to.master; u.team = to.team; u.nav = to.nav; u.claimed = to.claimed;
   invalidateCombatTeams();
   if (!knowsGround(w, u)) stampBuildings(w, u);
@@ -153,20 +175,21 @@ function turnTo(w: World, u: Unit, to: Pick<Unit, 'master' | 'team' | 'nav' | 'c
 function capture(w: World, by: Unit, u: Unit, until: number): void {
   const shadow = shadowOf(w, u), { belief } = w.players[by.master];
   const nav = belief ? planningMap(belief).slice() : w.ground[by.team];
-  u.thrall = { until, by: by.id, struck: false, shadow };
+  u.thrall = { until, total: until - w.tick, by: by.id, struck: false, shadow };
   if (u.sketch !== null || (u.courier !== null && !u.courier.home && u.courier.todo.length > 0)) u.sparedBy = by.team;
   turnTo(w, u, { master: by.master, team: by.team, nav, claimed: nav });
   u.cloakUntil = 0;
-  u.returnHome = false; u.repeat = false;
+  u.returnHome = false; u.repeat = false; u.autocast = NO_AUTOCAST;
   if (isArmed(u.kind)) u.stance = 'whenAttacked'; // ei paljasta itseään lyömällä ennen käskyä
 }
 
 /** Hallinta päättyy. Omistajan asetukset ja hänen käskyjensä järjestys palaavat sellaisina kuin hän ne tuntee. */
 export function release(w: World, u: Unit): void {
   const s = u.thrall!.shadow;
+  u.letGo = { team: u.team, at: w.tick };
   u.thrall = null;
   turnTo(w, u, s);
-  for (const k of ['stance', 'hold', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'holdSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
+  for (const k of ['stance', 'hold', 'returnHome', 'repeat', 'orderSeq', 'stanceSeq', 'holdSeq', 'homeSeq', 'repeatSeq', 'burrowSeq', 'autocast', 'autocastSeq', 'shieldWall', 'shieldSeq', 'landSeq', 'wantLand', 'trap', 'trapAll', 'trapSeq', 'trapAllSeq', 'received', 'cloakUntil'] as const) copy(u, s, k);
   if (!u.sketch) return;
   // Scout vie piirroksensa kotiin, vaikka "Palaa kotiin" olisi pois päältä.
   const { returnHome } = u;
@@ -202,10 +225,10 @@ export const drawnAs = (by: Unit, u: Unit, before: Unit['kind'] | undefined): Un
 export function stepMagic(w: World): void {
   for (const u of w.units) {
     if (u.dead) continue;
-    if (u.kind === 'sorcerer') {
+    if (isCaster(u.kind)) {
       const near = w.buildings.some((b) => b.owner === u.master && b.kind === 'manaFountain' && b.done && b.hp > 0 && rectDist(u, b) <= MANA.fountainRadius);
-      u.mana = Math.min(MANA.max, u.mana + (MANA.perSecond + (near ? MANA.fountain : 0)) / TPS);
-      if (devRule(w, 'mana', u.master)) u.mana = MANA.max;
+      u.mana = Math.min(manaMaxOf(u.kind), u.mana + (MANA.perSecond + (near ? MANA.fountain : 0)) / TPS);
+      if (devRule(w, 'mana', u.master)) u.mana = manaMaxOf(u.kind);
     }
     if (u.looks) u.unmasked = w.units.some((o) => hostile(u.team, o) && !o.dead && !o.safe && !o.dived && dist(o, u) <= UNMASK); // sukelluksissa oleva ei paljastu tästäkään
     if (!u.thrall) continue;

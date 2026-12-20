@@ -1,7 +1,8 @@
 // Loitsun ja korjaamisen kohteen valinta: mitä klikkaus tekisi ja mitä hiiren vieressä lukee. Puhdas logiikka, ei DOMia.
 import { getLang, tr } from '../i18n';
-import { FIREBALL, SPELLS } from '../sim/data';
-import { MAP_SIZE, type BuildingView, type Faction, type OwnView, type Resources, type SpellKind, type UnitKind, type Vec } from '../sim/types';
+import { FIREBALL, SPELLS, WEATHER, isPointSpell, spellInfo } from '../sim/data';
+import { MAP_SIZE, T, type BuildingView, type Faction, type OwnView, type Resources, type SpellKind, type UnitKind, type Vec } from '../sim/types';
+import { bridgeShape, isAreaSpell } from '../sim/weather';
 import { footprintCenter, isDamaged, machineRepairCost, repairCost, shortage } from './economy';
 import { clampToMap, type StepIntent } from './logic';
 import { castLines, pickCaster, spellCost, spellFail, type SpellTarget } from './magic';
@@ -12,7 +13,7 @@ export type PickMode = { type: 'cast'; spell: SpellKind } | { type: 'repair' };
 export interface Verdict {
   lines: { text: string; bad: boolean }[];
   intent: StepIntent | null; // null = klikkaus ei kelpaa
-  aim: { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number } | null;
+  aim: { from: Vec; range: number; target: Vec | null; ok: boolean; splash?: number; spots?: Vec[]; area?: number; tiles?: { x: number; y: number; ice: boolean }[] } | null;
 }
 
 /** Jonoon kerättyjen loitsujen mana sorcererin mukaan. */
@@ -23,25 +24,35 @@ export function reservedMana(steps: readonly Step[]): Map<number, number> {
 }
 
 /** under = joukot hiiren kohdalla lähin ensin. Tungoksessa loitsu osuu lähimpään, johon se tehoaa. */
-export function judgeCast(spell: SpellKind, under: readonly SpellTarget[], units: readonly OwnView[], tick: number, mouse: Vec, steps: readonly Step[] = [], mapSize = MAP_SIZE): Verdict {
-  if (spell === 'fireball') {
-    const at = clampToMap(mouse, mapSize), mana = SPELLS.fireball.mana;
-    const caster = pickCaster(units, at, mana, tick, reservedMana(steps));
-    const ok = !!caster?.enough;
+export function judgeCast(spell: SpellKind, under: readonly SpellTarget[], units: readonly OwnView[], tick: number, mouse: Vec, steps: readonly Step[] = [], mapSize = MAP_SIZE, known?: (x: number, y: number) => number): Verdict {
+  if (isPointSpell(spell)) {
+    const at = clampToMap(mouse, mapSize), mana = SPELLS[spell].mana;
+    const caster = pickCaster(units, at, mana, tick, reservedMana(steps), spell);
+    const from = caster && { x: caster.unit.x, y: caster.unit.y };
+    // Jääsillan ruudut ja suunta pelaajan tunteman kartan mukaan. Tuntematon ruutu voi olla vettä, joten se ei estä.
+    const tiles = spell === 'iceBridge' && from ? bridgeShape(mapSize, from, at).map((t) => {
+      const x = t % mapSize, y = Math.floor(t / mapSize), c = known?.(x, y) ?? T.WATER;
+      return { x, y, ice: c === T.WATER || c === T.UNKNOWN };
+    }) : undefined;
+    const dry = tiles !== undefined && !tiles.some((t) => t.ice);
+    const ok = !!caster?.enough && !dry;
     return {
-      lines: castLines(spell, null, caster, at),
+      lines: dry ? [{ text: tr('An ice bridge needs open water', 'Jääsilta tarvitsee avovettä'), bad: true }] : castLines(spell, null, caster, at),
       intent: ok ? { type: 'cast', spell, casterId: caster.unit.id, mana, at } : null,
-      aim: caster && { from: { x: caster.unit.x, y: caster.unit.y }, range: SPELLS.fireball.range, target: at, ok, splash: FIREBALL.splash },
+      aim: from && {
+        from, range: SPELLS[spell].range, target: at, ok, ...(spell === 'fireball' ? { splash: FIREBALL.splash } : {}),
+        ...(tiles ? { tiles } : isAreaSpell(spell) && spell !== 'iceBridge' ? { area: WEATHER.radius[spell] } : {}),
+      },
     };
   }
-  const t = under.find((x) => !spellFail(spell, x)) ?? under[0] ?? null;
-  const { mana } = spellCost(spell, t?.kind ?? 'swordsman'), fail = t && spellFail(spell, t);
-  const caster = pickCaster(units, t?.at ?? mouse, t && !fail ? mana : 0, tick, reservedMana(steps));
+  const t = under.find((x) => !spellFail(spell, x, units)) ?? under[0] ?? null;
+  const { mana } = spellCost(spell, t?.kind ?? 'swordsman'), fail = t && spellFail(spell, t, units);
+  const caster = pickCaster(units, t?.at ?? mouse, t && !fail ? mana : 0, tick, reservedMana(steps), spell, t && !fail ? t.kind : undefined);
   const ok = !!t && !fail && !!caster?.enough;
   return {
-    lines: castLines(spell, t, caster),
+    lines: castLines(spell, t, caster, undefined, units),
     intent: ok ? { type: 'cast', spell, targetId: t.id, casterId: caster.unit.id, mana, at: { ...t.at } } : null,
-    aim: caster && { from: { x: caster.unit.x, y: caster.unit.y }, range: SPELLS[spell].range, target: t && { ...t.at }, ok },
+    aim: caster && { from: { x: caster.unit.x, y: caster.unit.y }, range: spellInfo(caster.unit.kind, spell).range, target: t && { ...t.at }, ok },
   };
 }
 

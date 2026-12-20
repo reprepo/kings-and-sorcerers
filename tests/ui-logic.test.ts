@@ -150,7 +150,7 @@ describe('pikavalinnat ja esikatselu', () => {
     expect(allSoldiers([a, unit('commander'), unit('worker'), unit('scout'), unit('messenger'), b])).toEqual([a.id, b.id]);
   });
   it('kaikki taistelevat lajit ovat sotilaita, vakooja ja komentajat eivät', () => {
-    expect(KIND_ORDER.filter(isSoldier)).toEqual(['swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'giant', 'flyingWagon', 'fighter', 'bomber', 'mole']);
+    expect(KIND_ORDER.filter(isSoldier)).toEqual(['swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'giant', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'mole']);
   });
   it('paneeli tuntee kaikki lajit', () => {
     expect([...KIND_ORDER].sort()).toEqual(Object.keys(KIND_NAMES).sort());
@@ -258,6 +258,11 @@ describe('aika ja asetukset', () => {
     expect(formatTime(0)).toBe('0:00');
     expect(formatTime(20 * 754)).toBe('12:34');
     expect(randomSeed()).toMatch(/^[a-z2-9]{7}$/);
+  });
+  it('vanhan version asetukset latautuvat: puuttuvat kentät saavat oletuksen ja tuntemattomat jäävät pois', () => {
+    const old = parseSettings('{"seed":"vanha","speed":2,"faction":"noble","language":"fi","poistettu":{"a":1}}');
+    expect(old).toEqual({ ...parseSettings('{}'), seed: 'vanha', speed: 2, faction: 'noble', language: 'fi', enemies: old.enemies, rivals: old.rivals });
+    expect(old.enemies.length).toBeGreaterThan(0);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
     const def = { seed: '', speed: 1, faction: 'brute', playMode: 'teams', allies: [], enemies: [{ faction: 'noble', level: 'normal' }], rivals: [{ faction: 'noble', level: 'normal' }], teamSpawn: 'sides', mapKind: 'classic', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true, startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true };

@@ -9,8 +9,9 @@ import type { BuildingKind, Faction, SeaSide, SnowMarkKind, UnitKind } from '../
 import { BUILDINGS } from '../sim/data';
 import { drawFolk, type Folk } from './casters';
 import { drawCivic, type Civic } from './civic';
-import { AIR_BOX, drawAircraft, FLAPS, flaps } from './aircraft';
+import { AIR_BOX, drawAircraft, FLAPS, flaps, type Flapper } from './aircraft';
 import { drawAirComplex, drawRocketTower } from './airfield';
+import { BEAST_BOX, drawBeast, type Beast } from './beasts';
 import * as d from './drawings';
 import * as e from './effects-art';
 import { drawManaFountain } from './fountain';
@@ -18,7 +19,9 @@ import { drawShipyard, HARBOUR_BOX, type DockArt } from './harbour';
 import * as m from './magic-art';
 import * as n from './naval-art';
 import { newCanvas, type Ctx } from './pen';
+import { drawHay, drawSeaMine } from './mines-art';
 import { drawFuturisticTech } from './radio';
+import { drawRecruit, RECRUIT_BOX, type Recruit } from './recruits';
 import { CARGO_SHIPS, CREW_LEVELS, DIVED_BOX, drawRipple, drawRowboat, drawShip, drawSubmarineDived, drawWake, ROWBOAT, SHIP_BOX, SHIP_KINDS, WAKES, type CargoShip, type Rower } from './ships';
 import * as s from './structures';
 import * as t from './towers';
@@ -35,7 +38,7 @@ export type UnitLook = d.UnitLook;
 export type Stage = s.Stage;
 type Side = 'own' | 'enemy';
 /** Vain yhdelle factionille kuuluvat erikoisyksiköt. Kaikilla muilla on oma Brute- ja Noble-mallinsa. */
-type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole' | 'fireShip' | 'submarine';
+type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole' | 'fireShip' | 'submarine' | 'powderCart' | 'necromancer' | 'griffinRider' | 'weatherMage';
 type Common = Exclude<UnitKind, Special>;
 export type ArtName =
   | `${'tree' | 'mountain' | 'house' | 'tuft' | 'wave'}.${number}.${Look}`
@@ -54,12 +57,15 @@ export type ArtName =
   | `unit.${Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}`
   | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}`
   | `unit.mole.under.${'own' | 'ghost'}` | `unit.catapult.brute.swing.${number}.${'own' | 'enemy'}`
-  // Siipien räpytys: hävittäjät ja Bruten pommittaja, vain näkyvissä olevat
-  | `unit.${'fighter' | 'bomber'}.${Faction}.flap${number}.${'own' | 'enemy'}`
+  // Siipien räpytys: hävittäjät, Bruten pommittaja, kyyhky ja griippi, vain näkyvissä olevat. Maassa lepäävä griippi siivet supussa.
+  | `unit.${'fighter' | 'bomber' | 'pigeon'}.${Faction}.flap${number}.${'own' | 'enemy'}` | `unit.griffinRider.flap${number}.${'own' | 'enemy'}`
+  | `unit.griffinRider.landed.${UnitLook}`
   // Laivat: kyydissä olevat näkyvät omassa laivassa, soutava lähetti tai scout veneessä (kaksi airojen asentoa), vana ja vesirengas.
   | `unit.${CargoShip}.${Faction}.own.crew${number}` | `unit.${Rower}.${Faction}.row${0 | 1}.${UnitLook}` | `wake.${number}` | 'ripple'
   // Sukelluksissa oleva sukellusvene omistajalle ja liittolaiselle
   | 'unit.submarine.dived'
+  // Merimiina: oma, nähty vihollisen ja musteella muokkaustilassa. Heinäkuorma on naamioitu ruutikärry.
+  | `seamine.${'own' | 'foe' | 'ink'}` | 'hay'
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
   // Loitsut: kipinä, välähdys, parannus, hallinnan kehä ja merkki, valejoukon kupla ja valkoinen hohto. icon.* vain paneeliin.
@@ -174,6 +180,10 @@ export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy:
 
 // ---- Yksiköt ---- Ankkuri on jalkojen kohdalla.
 const SIZE: Record<Extract<Civic, 'commander' | 'worker' | 'scout' | 'messenger'>, number> = { commander: 2.2, worker: 1.65, scout: 1.95, messenger: 1.7 };
+/** Räpyttävän lentäjän kuva siiven iskun asennossa frame. */
+export function flapArt(kind: Flapper, faction: Faction, frame: number, side: Side): ArtName {
+  return kind === 'griffinRider' ? `unit.griffinRider.flap${frame}.${side}` : `unit.${kind}.${faction}.flap${frame}.${side}`;
+}
 /** Laatikko w x h, jalat (ax, ay), leveys ruutuina ja piirroksen siirto alas. */
 const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number; tiles: number; dy?: number }> = {
   swordsman: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 }, archer: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
@@ -187,11 +197,17 @@ const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number
 const SLING = { w: 208, h: 212, ax: 102, ay: 190, tiles: 2.82, dy: 0 }, SLING_UP = 84;
 const isFolk = (k: Troop | Folk): k is Folk => k === 'sorcerer' || k === 'decoy';
 const troop = (name: ArtName, kind: Troop | Folk, faction: Faction, look: UnitLook): void => { const f = kind === 'catapult' && faction === 'brute' ? SLING : TROOP[kind]; def(name, f.w, f.h, 1.4, f.ax, f.ay, f.tiles, (c) => (isFolk(kind) ? drawFolk(c, kind, faction, look, f.dy) : drawTroop(c, kind, faction, look, f.dy))); };
+const recruit = (name: ArtName, kind: Recruit, faction: Faction, look: UnitLook): void => { const b = RECRUIT_BOX[kind]; def(name, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawRecruit(c, kind, faction, look)); };
+const beast = (name: ArtName, kind: Beast, faction: Faction, look: UnitLook, flap: number | null = null): void => { const b = BEAST_BOX[kind]; def(name, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawBeast(c, kind, faction, look, flap)); };
 for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   for (const kind of ['commander', 'worker', 'scout', 'messenger'] as const) for (const f of FACTIONS) def(`unit.${kind}.${f}.${look}`, 128, 128, 1.5, 62, 114, SIZE[kind], (c) => drawCivic(c, kind, f, look));
   for (const kind of ['swordsman', 'spearman', 'archer', 'cavalry', 'minicommander', 'catapult', 'sorcerer', 'decoy'] as const) for (const f of FACTIONS) troop(`unit.${kind}.${f}.${look}`, kind, f, look);
   troop(`unit.giant.${look}`, 'giant', 'brute', look); troop(`unit.flyingWagon.${look}`, 'flyingWagon', 'brute', look);
   troop(`unit.spy.${look}`, 'spy', 'noble', look); troop(`unit.mole.${look}`, 'mole', 'noble', look);
+  for (const kind of ['shieldBearer', 'apprentice', 'skeleton', 'skeletonArcher', 'skeletonRider'] as const) for (const f of FACTIONS) recruit(`unit.${kind}.${f}.${look}`, kind, f, look);
+  recruit(`unit.powderCart.${look}`, 'powderCart', 'brute', look); recruit(`unit.necromancer.${look}`, 'necromancer', 'brute', look); recruit(`unit.weatherMage.${look}`, 'weatherMage', 'noble', look);
+  for (const kind of ['centaur', 'pigeon'] as const) for (const f of FACTIONS) beast(`unit.${kind}.${f}.${look}`, kind, f, look);
+  beast(`unit.griffinRider.${look}`, 'griffinRider', 'noble', look); beast(`unit.griffinRider.landed.${look}`, 'griffinLanded', 'noble', look);
   // Ilmajoukot: ankkuri koneen pohjassa, lentokorkeus lisätään piirrettäessä.
   for (const kind of ['fighter', 'bomber', 'airTransport'] as const) for (const f of FACTIONS) { const b = AIR_BOX[kind]; def(`unit.${kind}.${f}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawAircraft(c, kind, f, look)); }
   // Laivat: ankkuri vesirajassa. Soutuvene korvaa lähetin ja scoutin vedessä.
@@ -216,10 +232,15 @@ for (const look of SIDES) for (const kind of ['fighter', 'bomber'] as const) for
   const b = AIR_BOX[kind];
   def(`unit.${kind}.${f}.flap${i}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawAircraft(c, kind, f, look, i));
 }
+for (const look of SIDES) for (let i = 0; i < FLAPS; i++) {
+  for (const f of FACTIONS) beast(flapArt('pigeon', f, i, look), 'pigeon', f, look, i);
+  beast(flapArt('griffinRider', 'noble', i, look), 'griffinRider', 'noble', look, i);
+}
 for (const look of SIDES) for (let i = 0; i < SWINGS; i++) def(`unit.catapult.brute.swing.${i}.${look}`, SLING.w, SLING.h + SLING_UP, 1.4, SLING.ax, SLING.ay + SLING_UP * 0.94, SLING.tiles, (c) => drawSwing(c, i, look, SLING_UP));
-const SPECIAL: ReadonlySet<UnitKind> = new Set<UnitKind>(['giant', 'flyingWagon', 'spy', 'mole', 'fireShip', 'submarine']);
+const SPECIAL: ReadonlySet<UnitKind> = new Set<UnitKind>(['giant', 'flyingWagon', 'spy', 'mole', 'fireShip', 'submarine', 'powderCart', 'necromancer', 'griffinRider', 'weatherMage']);
 /** Yksikön kuva. Kaikilla yhteisillä yksiköillä on oma Brute- ja Noble-mallinsa. */
-export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtName => (SPECIAL.has(kind) ? `unit.${kind as Special}.${look}` : `unit.${kind as Common}.${faction}.${look}`);
+export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtName =>
+  SPECIAL.has(kind) ? `unit.${kind as Special}.${look}` : `unit.${kind as Common}.${faction}.${look}`;
 // Työnteko: hahmo ilman työkalua, erikseen heilahtava työkalu (ankkuri otteessa) ja lastut. Kantamus kiinnittyy olalle.
 for (const f of FACTIONS) {
   def(`unit.worker.${f}.busy`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBusy', f, 'own'));
@@ -263,6 +284,8 @@ def('foam', 128, 64, 1, 64, 32, 1.6, n.drawFoam);
 times(WRECKS, (i) => def(`wreck.${i}`, 96, 64, 1, 48, 44, 1.1, (c) => n.drawWreck(c, i)));
 def('badge.king', 80, 96, 1.2, 20, 92, 0.78, n.drawKingBanner);
 def('aura.mark', 64, 48, 1, 32, 24, 0.62, n.drawAuraMark);
+for (const l of ['own', 'foe', 'ink'] as const) def(`seamine.${l}`, 96, 88, 1.2, 48, 46, 0.95, (c) => drawSeaMine(c, l));
+def('hay', 128, 116, 1.3, 64, 100, 1.75, drawHay);
 def('scorch', 192, 128, 0.7, 96, 64, 2, e.drawScorch);
 def('muzzle', 112, 80, 1, 8, 40, 1.1, e.drawMuzzle);
 for (const b of ['cannon', 'stone', 'bomb'] as const) def(`shot.${b}`, 64, 64, 1, 32, 36, b === 'stone' ? 0.72 : 0.6, (c) => e.drawBall(c, b));

@@ -391,3 +391,22 @@ Classic yhteensä: ennen 37–23 (62 %), kertoimilla 31–31 (50 %), nyt 29–30
 Tekoäly arvioi tulilaivan voimaksi merellä nyt 36 (ennen 30). Classicissa se teki lentävän vaunun 9 ottelussa 72:sta (ennen hinnanalennusta 5/73).
 
 Siemeniin sidotut testit: `ai-air` mitta5 → mitta11, `ai-expand` saari1 → saari6 ja mitta0 → mitta6, `ai` valhe9 ja valhe4 → valhe3 ja valhe21. Maihinlaskuja tuli Classicin vaikeissa otteluissa 6/24 (ennen 5/25), ja Saaristossa päärakennuksia oli 18. minuutilla kahdeksan siemenen keskiarvona 3,3 (ennen 3,4). Väärennetyn alun otteluista (Brute – Brute, tavallinen, 40 min) ratkesi 14/24 (ennen 18/24); ero mahtuu sattumaan.
+
+## Uudet joukot (20.12.2026)
+
+Tekoäly käyttää uusia joukkoja tasojen mukaan (`UUDET_JOUKOT.md`, luku 10). Ottelut: `tests/ai-measure.ts`, Brute–Noble–tasan, suluissa Bruten osuus ratkenneista. "Ennen" on sama mittaus ilman uusia joukkoja.
+
+| Ottelu | Ennen | Nyt |
+|---|---|---|
+| Classic, helppo (24) | 13–8–3 (62 %) | 13–11–0 (54 %) |
+| Classic, tavallinen (24) | 7–14–3 (33 %) | 11–9–4 (55 %) |
+| Classic, vaikea (23, 24) | 12–7–4 (63 %) | 10–11–3 (48 %) |
+| Saaristo, helppo (24) | ei mitattu | 5–5–14 (50 %) |
+| Saaristo, tavallinen (24, 48) | 6–5–13 (55 %) | 9–13–26 (41 %) |
+| Saaristo, vaikea (24, 96) | 7–8–9 (47 %) | 27–32–37 (46 %) |
+
+Yhden 24 ottelun luku heiluu noin ±15 prosenttiyksikköä: Saariston vaikean tason ensimmäiset 24 ottelua antoivat 6–12–6 (33 %) ja seuraavat 72 antoivat 21–20–31 (51 %). Joukkojen lukuja ei muutettu. Tasapelejä on Saaristossa yhtä paljon kuin ennen: tavallisella 54 % (ennen 54 %) ja vaikealla 39 % (ennen 38 %).
+
+Tasojen järjestys pysyi (Classic, voitot–häviöt–tasan, 12 ottelua): vaikea – tavallinen 9–1–2 (Brute) ja 7–3–2 (Noble), tavallinen – helppo 11–0–1 ja 12–0–0.
+
+Siemeniin sidotut testit: `ai-air` mitta11 → mitta3, `ai` valhe6 → valhe1, `ai-expand` (tavallisten ottelu) mitta6 → mitta3. Tavallisen tason päärakennuksia oli Classicissa 15. minuutilla keskimäärin yhtä monta kuin ennen (Brute 2,5 ja 2,5, Noble 2,6 ja 2,6).

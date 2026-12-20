@@ -6,7 +6,7 @@ import { U } from './ground';
 import { dashedCircle } from './orders';
 import { Stamps } from './stamps';
 
-export interface LetterSketch { from: Vec; to: Vec | null; kind: 'move' | 'attack' | 'stop'; dragging: boolean; marks: LetterMark[] }
+export interface LetterSketch { from: Vec; to: Vec | null; kind: 'move' | 'attack' | 'stop'; dragging: boolean; marks: LetterMark[]; fixed?: true } // fixed = luettu kirje, jota ei voi muuttaa: ei kahvaa
 /** Vihollisjoukko, joka saa käskyn (on), jolta se on otettu pois tai jonka kohdalla hiiri on (hover). */
 export interface LetterMark { id: number; x: number; y: number; px: number; py: number; on: boolean; hover: boolean }
 
@@ -52,13 +52,14 @@ export class LetterLayer {
     const big = Math.max(1, 26 / tilePx);
     if (l.kind === 'stop') st.put('badge.stop', l.from.x, l.from.y, 2.6 * big);
     else st.put('badge.scroll', l.from.x, l.from.y, 1.7 * big); // kirje, josta nuoli lähtee
-    if (to) { // kahva: rengas, jossa on neljä siirtonuolta
+    if (to && l.fixed) st.put(l.kind === 'attack' ? 'goal.attack' : 'goal.move', to.x, to.y, 1.35 * Math.max(0.5, 15 / tilePx));
+    else if (to) { // kahva: rengas, jossa on neljä siirtonuolta
       const r = Math.max(0.5 * U, 15 * px) * (l.dragging ? 1.16 : 1 + 0.05 * Math.sin(now / 230)), x = to.x * U, y = to.y * U, w = Math.max(2.4, 2.4 * px);
       if (l.dragging) g.ellipse(x, y + r * 0.35, r * 1.2, r * 0.85).fill({ color: 0x1e160a, alpha: 0.25 });
       g.circle(x, y, r).fill({ color: CREAM, alpha: 0.95 }).stroke({ width: w * 2.4, color: INK[l.kind] });
       g.circle(x, y, r * 0.8).stroke({ width: w * 0.7, color: VIOLET, alpha: 0.9 });
       const d = r * (l.dragging ? 1.85 : 1.5), s = r * 0.5;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < (l.fixed ? 0 : 4); i++) {
         const c = Math.cos(i * Math.PI / 2), q = Math.sin(i * Math.PI / 2);
         g.poly([x + c * (d + s), y + q * (d + s), x + c * d - q * s, y + q * d + c * s, x + c * d + q * s, y + q * d - c * s]).fill({ color: VIOLET }).stroke({ width: w * 0.6, color: CREAM });
       }

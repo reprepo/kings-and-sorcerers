@@ -10,7 +10,7 @@ import { dist, hostile, rivalsOf, spared, tileOf, vec, type Building, type Unit,
 
 const MOUND_GAP = 0.7;       // kohoumien väli ruutuina
 const UNDER_TARGET = 0.9;    // näin lähellä kohdetta noustaan
-const BURST: Weapon = { ...STATS.mole.weapon!, splash: EMERGE.radius, vs: {} };
+const BURST: Weapon = { ...STATS.mole.weapon!, splash: EMERGE.radius, look: 'bomb', vs: {} }; // räjähdys, jota kilpimies ei torju
 
 const surfaceFree = (w: World, u: Unit): boolean => openTo('walk', w.ground[u.team][tileOf(u, w.mapSize)]);
 

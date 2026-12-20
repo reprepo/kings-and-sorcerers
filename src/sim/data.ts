@@ -12,15 +12,15 @@ export interface TrainInfo { cost: Cost; food: number; seconds: number; requires
 
 export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   main: { size: 3, cost: { gold: 400, wood: 200 }, seconds: 90, hp: 1500, food: 10, light: 11, makes: ['worker', 'messenger', 'minicommander', 'fortress'] },
-  fortress: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 2250, food: 10, light: 13, makes: ['worker', 'messenger', 'minicommander', 'castle'] }, // vain town hallin päivityksenä
-  castle: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 3000, food: 10, light: 15, makes: ['worker', 'messenger', 'minicommander'] }, // vain fortressin päivityksenä; ampuu nuolia
-  barracks: { size: 3, cost: { gold: 150, wood: 100 }, seconds: 45, hp: 800, food: 0, light: 7, makes: ['swordsman', 'spearman', 'archer', 'cavalry', 'scout', 'giant', 'spy'] },
+  fortress: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 2250, food: 10, light: 13, makes: ['worker', 'messenger', 'minicommander', 'pigeon', 'castle'] }, // vain town hallin päivityksenä
+  castle: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 3000, food: 10, light: 15, makes: ['worker', 'messenger', 'minicommander', 'pigeon'] }, // vain fortressin päivityksenä; ampuu nuolia
+  barracks: { size: 3, cost: { gold: 150, wood: 100 }, seconds: 45, hp: 800, food: 0, light: 7, makes: ['swordsman', 'spearman', 'archer', 'cavalry', 'shieldBearer', 'centaur', 'scout', 'apprentice', 'giant', 'spy'] },
   farm: { size: 2, cost: { gold: 60, wood: 60 }, seconds: 25, hp: 400, food: 8, light: 7, makes: [] },
   lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
   blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: ['fortress', 'barracks'] },
-  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'mole', 'decoy'], requires: ['castle', 'blacksmith'] },
-  airComplex: { size: 3, cost: { gold: 300, wood: 250 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['fighter', 'bomber', 'airTransport', 'flyingWagon'], requires: ['fortress', 'lumberMill', 'blacksmith'] },
-  manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer'], requires: ['fortress', 'blacksmith'] },
+  workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'mole', 'decoy', 'powderCart'], requires: ['castle', 'blacksmith'] },
+  airComplex: { size: 3, cost: { gold: 300, wood: 250 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['fighter', 'bomber', 'airTransport', 'flyingWagon', 'griffinRider'], requires: ['fortress', 'lumberMill', 'blacksmith'] },
+  manaFountain: { size: 2, cost: { gold: 120, wood: 120 }, seconds: 35, hp: 500, food: 0, light: 7, makes: ['sorcerer', 'weatherMage', 'necromancer'], requires: ['fortress', 'blacksmith'] },
   futuristicTech: { size: 3, cost: { gold: 8_000, wood: 3_500 }, seconds: 90, hp: 1200, food: 0, light: 9, makes: [], requires: ['workshop'] },
   scoutTower: { size: 1, cost: { gold: 40, wood: 60 }, seconds: 20, hp: 300, food: 0, light: 14, makes: [] },
   archerTower: { size: 2, cost: { gold: 100, wood: 120 }, seconds: 35, hp: 600, food: 0, light: 9, makes: ['cannonTower', 'rocketTower'], requires: ['fortress', 'barracks'] },
@@ -29,7 +29,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   wall: { size: 1, cost: { gold: 5, wood: 10 }, seconds: 6, hp: 500, food: 0, light: 0, makes: [] },
   gate: { size: 1, cost: { gold: 20, wood: 30 }, seconds: 10, hp: 450, food: 0, light: 0, makes: [], requires: ['fortress'] },
   // Telakka rakennetaan rantaan niin, että yksi sivu on kokonaan merta vasten; se saa ulottua veteen, kunhan vähintään yksi ruutu on maalla (yard.ts).
-  shipyard: { size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, food: 0, light: 7, makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'], requires: ['fortress'], maps: ['archipelago'] },
+  shipyard: { size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, food: 0, light: 7, makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer'], requires: ['fortress'], maps: ['archipelago'] },
 };
 /** Voiko rakennusta rakentaa tällä karttatyypillä (telakka vain Saaristossa). */
 export const buildingAllowed = (kind: BuildingKind, map: MapKind): boolean => BUILDINGS[kind].maps?.includes(map) ?? true;
@@ -56,12 +56,31 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   fighterShip: { cost: { gold: 140, wood: 110 }, food: 3, seconds: 24 },
   antiAirShip: { cost: { gold: 170, wood: 120 }, food: 3, seconds: 28 },
   battleship: { cost: { gold: 420, wood: 320 }, food: 7, seconds: 60 },
-  flagship: { cost: { gold: 600, wood: 450 }, food: 8, seconds: 80, requires: ['castle'] },
+  flagship: { cost: { gold: 600, wood: 450 }, food: 8, seconds: 120, requires: ['castle'] },
   fireShip: { cost: { gold: 60, wood: 80 }, food: 1, seconds: 14, faction: 'brute' },
   submarine: { cost: { gold: 180, wood: 120 }, food: 2, seconds: 35, faction: 'noble' },
   spy: { cost: { gold: 100, wood: 0 }, food: 1, seconds: 20, requires: ['blacksmith'], faction: 'noble' },
   mole: { cost: { gold: 260, wood: 160 }, food: 5, seconds: 45, requires: ['lumberMill'], faction: 'noble' },
+  // Uudet joukot (UUDET_JOUKOT.md, luku 1)
+  shieldBearer: { cost: { gold: 80, wood: 30 }, food: 2, seconds: 18 },
+  centaur: { cost: { gold: 110, wood: 40 }, food: 3, seconds: 22, requires: ['blacksmith'] },
+  powderCart: { cost: { gold: 70, wood: 60 }, food: 1, seconds: 16, faction: 'brute' },
+  minelayer: { cost: { gold: 150, wood: 130 }, food: 3, seconds: 30 },
+  pigeon: { cost: { gold: 40, wood: 0 }, food: 0, seconds: 8 },
+  griffinRider: { cost: { gold: 200, wood: 80 }, food: 4, seconds: 30, faction: 'noble' },
+  weatherMage: { cost: { gold: 180, wood: 80 }, food: 2, seconds: 32, faction: 'noble' },
+  necromancer: { cost: { gold: 180, wood: 80 }, food: 2, seconds: 32, faction: 'brute' },
+  apprentice: { cost: { gold: 100, wood: 20 }, food: 1, seconds: 20 },
 };
+
+/** Velhon oppilaan ylennys velhoksi magical sanctumissa maksaa hintojen erotuksen. */
+export const PROMOTION: { cost: Cost; food: number; seconds: number } = {
+  cost: { gold: TRAINING.sorcerer.cost.gold - TRAINING.apprentice.cost.gold, wood: TRAINING.sorcerer.cost.wood - TRAINING.apprentice.cost.wood },
+  food: TRAINING.sorcerer.food - TRAINING.apprentice.food, seconds: 15,
+};
+
+/** Tutoriaalissa ylennys on auki vasta, kun sekä oppilaan että velhon saa kouluttaa. */
+export const canPromoteIn = (t: { products: readonly ProductKind[] }): boolean => t.products.includes('apprentice') && t.products.includes('sorcerer');
 
 /** Blacksmithin kehitystasot: hinta, aika ja vaadittu päärakennuksen taso (1 = town hall, 2 = fortress, 3 = castle). */
 export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requires: readonly BuildingKind[] }[]> = {
@@ -125,14 +144,16 @@ export const FACTIONS: Record<Faction, { hp: number; damage: number; cost: numbe
 };
 /** Näiden kestoon puolen kerroin ei vaikuta: ilmakuljetus kestää kummallakin puolella yhtä paljon. */
 export const SAME_HP: ReadonlySet<UnitKind> = new Set<UnitKind>(['airTransport']);
-const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'decoy']);
+/** Näiden koulutusaikaan puolen kerroin ei vaikuta: lippulaivan rakentaminen kestää kummallakin puolella yhtä kauan. */
+export const SAME_TIME: ReadonlySet<UnitKind> = new Set<UnitKind>(['flagship']);
+const SHARED: ReadonlySet<UnitKind> = new Set<UnitKind>(['worker', 'scout', 'messenger', 'commander', 'sorcerer', 'decoy', 'apprentice', 'pigeon']);
 export const hasFactionStats = (k: UnitKind): boolean => !SHARED.has(k);
 
 const round5 = (n: number): number => Math.round(n / 5) * 5;
 export function trainInfo(kind: TrainableKind, faction: Faction): TrainInfo {
   const t = TRAINING[kind], f = FACTIONS[faction];
   if (!hasFactionStats(kind) || t.faction) return t; // omat erikoisyksiköt on hinnoiteltu valmiiksi
-  return { ...t, cost: { gold: round5(t.cost.gold * f.cost), wood: round5(t.cost.wood * f.cost) }, seconds: t.seconds * f.time };
+  return { ...t, cost: { gold: round5(t.cost.gold * f.cost), wood: round5(t.cost.wood * f.cost) }, seconds: SAME_TIME.has(kind) ? t.seconds : t.seconds * f.time };
 }
 
 export const START: Cost = { gold: 550, wood: 200 };
@@ -151,26 +172,65 @@ export const ICE_RIM_REACH2 = ICE_RIM * ICE_RIM + 1;
 export const QUEUE_MAX = 99;
 export const FOOD_MAX = 250;
 /** Joukkojen enimmäismäärät pelaajaa kohti. Minikomentajien määrä riippuu päärakennuksista (buildings.ts). */
-export const UNIT_LIMITS: Partial<Record<UnitKind, number>> = { decoy: 12, flagship: 1 };
+export const UNIT_LIMITS: Partial<Record<UnitKind, number>> = { decoy: 12, flagship: 1, apprentice: 3, pigeon: 5 };
 export const DECOY_MAX = UNIT_LIMITS.decoy!;
 export const MANA = { max: 100, start: 50, perSecond: 0.5, fountain: 2.5, fountainRadius: 6 };
+/** Loitsijat: mitä ne osaavat, montako manaa niihin mahtuu ja millä määrällä ne aloittavat. Mana palautuu kaikilla samaa tahtia (MANA). */
+export const CASTERS: Partial<Record<UnitKind, { spells: readonly SpellKind[]; mana: number; start: number }>> = {
+  sorcerer: { spells: ['mindControl', 'cloak', 'heal', 'fireball'], mana: MANA.max, start: MANA.start },
+  apprentice: { spells: ['mindControl'], mana: 50, start: 40 },
+  weatherMage: { spells: ['iceBridge', 'fog', 'mud', 'headwind', 'lightning'], mana: MANA.max, start: MANA.start },
+  necromancer: { spells: ['raiseDead', 'corpseBlast', 'deadMemory'], mana: MANA.max, start: MANA.start },
+};
+export const isCaster = (k: UnitKind): boolean => k in CASTERS;
+export const spellsOf = (k: UnitKind): readonly SpellKind[] => CASTERS[k]?.spells ?? [];
+export const canCast = (k: UnitKind, spell: SpellKind): boolean => spellsOf(k).includes(spell);
+export const manaMaxOf = (k: UnitKind): number => CASTERS[k]?.mana ?? 0;
+/** Velho ja oppilas väärentävät käskyjä ja karttoja. */
+export const isForger = (k: UnitKind): boolean => k === 'sorcerer' || k === 'apprentice';
+/** Nämä loitsitaan pisteeseen, muut yksikköön (targetId). */
+export const POINT_SPELLS: ReadonlySet<SpellKind> = new Set<SpellKind>(['fireball', 'iceBridge', 'fog', 'mud', 'headwind', 'raiseDead', 'corpseBlast', 'deadMemory']);
+export const isPointSpell = (s: SpellKind): boolean => POINT_SPELLS.has(s);
+/** Tiedon kantajat: hallinta on niihin halvempi ja kestää pidempään (cheapMana, cheapSeconds), ja vain ne velhon oppilas voi hallita. */
+export const isCarrierOfNews = (k: UnitKind): boolean => k === 'scout' || k === 'messenger' || k === 'pigeon';
 /** Loitsujen hinnat, kantama ruutuina ja kesto sekunteina. cheap = scoutti tai lähetti. */
 export const SPELLS: Record<SpellKind, { mana: number; cheapMana: number; range: number; seconds: number; cheapSeconds: number }> = {
   mindControl: { mana: 75, cheapMana: 25, range: 8.7, seconds: 25, cheapSeconds: 60 },
   cloak: { mana: 50, cheapMana: 50, range: 6, seconds: 20, cheapSeconds: 20 },
   heal: { mana: 30, cheapMana: 30, range: 6, seconds: 0, cheapSeconds: 0 },
   fireball: { mana: 40, cheapMana: 40, range: 7, seconds: 0, cheapSeconds: 0 },
+  iceBridge: { mana: 45, cheapMana: 45, range: 8, seconds: 20, cheapSeconds: 20 },
+  fog: { mana: 35, cheapMana: 35, range: 8, seconds: 25, cheapSeconds: 25 },
+  mud: { mana: 30, cheapMana: 30, range: 8, seconds: 25, cheapSeconds: 25 },
+  headwind: { mana: 35, cheapMana: 35, range: 8, seconds: 20, cheapSeconds: 20 },
+  lightning: { mana: 60, cheapMana: 60, range: 7, seconds: 0, cheapSeconds: 0 },
+  raiseDead: { mana: 15, cheapMana: 15, range: 6, seconds: 60, cheapSeconds: 60 },
+  corpseBlast: { mana: 25, cheapMana: 25, range: 7, seconds: 0, cheapSeconds: 0 },
+  deadMemory: { mana: 20, cheapMana: 20, range: 6, seconds: 0, cheapSeconds: 0 },
 };
+/** Velhon oppilaan hallinta yltää lyhyemmälle ja kestää vähemmän kuin velhon. */
+export const APPRENTICE_CONTROL = { range: 6, seconds: 40 } as const;
+export function spellInfo(caster: UnitKind, spell: SpellKind): (typeof SPELLS)[SpellKind] {
+  const s = SPELLS[spell];
+  return caster === 'apprentice' && spell === 'mindControl' ? { ...s, range: APPRENTICE_CONTROL.range, cheapSeconds: APPRENTICE_CONTROL.seconds } : s;
+}
 /** Parannusloitsun palauttama kestopistemäärä. */
 export const HEAL_AMOUNT = 90;
 /** Räjähtävien aseiden säde ruutuina ja vahingon osuus osumaruudun ulkopuolella. Ei koske tulilaivaa, ilotulitustornia, jättiä eikä M.O.L.E:a. */
 export const SPLASH = { radius: 1.25, outside: 0.5 } as const;
 /** Tulipallon vahinko, räjähdyksen säde ruutuina ja lentonopeus ruutuina sekunnissa. */
 export const FIREBALL = { dmgMin: 55, dmgMax: 75, splash: SPLASH.radius, speed: 20 };
+/** Säävelhon loitsut: alueiden säteet ruutuina ja vaikutukset. seeIn = näin läheltä sumun sisään näkee. stuckSeconds = laiva jumissa jääsillassa. */
+export const WEATHER = {
+  radius: { fog: 4, mud: 3.5, headwind: 5 },
+  fogSight: 0.5, seeIn: 3, soakedBlast: 0.5, headwindSpeed: 0.6,
+  bridgeLength: 5, bridgeWidth: 2, crackSeconds: 5, stuckSeconds: 5,
+} as const;
+export const LIGHTNING = { dmgMin: 70, dmgMax: 90 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15, graceSeconds: 2 }; // graceSeconds = näin kauan kesken jäänyt väärennös ehtii vielä perille hallinnan tai kantaman loputtua
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 /** Laivat: kulkevat vain vedessä ja jäässä (kulkutapa 'sail'), ovat merellä (kerros 'sea') ja lasketaan koneiksi. Uudet laivat lisätään tähän. */
-export const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine']);
+export const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer']);
 export const isShip = (k: UnitKind): boolean => SHIPS.has(k);
 /** Laivojen vähimmäisväli ruutuina. */
 export const SHIP_GAP = 1.8;
@@ -179,20 +239,45 @@ export const SHIP_GAP = 1.8;
  * Paikoilleen asettuvat laivat jättävät toisilleen tilaa tämän mukaan, jotteivät ne peitä toisiaan.
  */
 export const SHIP_LENGTH: Partial<Record<UnitKind, number>> = {
-  transportShip: 3.3, fighterShip: 2.45, antiAirShip: 2.85, battleship: 4.2, flagship: 4.4, fireShip: 2.2, submarine: 2.6,
+  transportShip: 3.3, fighterShip: 2.45, antiAirShip: 2.85, battleship: 4.2, flagship: 4.4, fireShip: 2.2, submarine: 2.6, minelayer: 2.8,
 };
 /** Isot laivat: ilmatorjuntalaivan vahinko niihin on heikko (× 0,4). Muut laivat ja soutuveneet ovat pieniä. */
 export const BIG_SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'battleship', 'flagship']);
+/** Kilpimuuri: nopeuskerroin, suojan enimmäismatka kohteesta ja puolileveys ruutuina sekä nuolen vahingosta läpi pääsevä osuus. */
+export const SHIELD_WALL = { speed: 0.5, reach: 2, width: 0.8, arrows: 0.4 } as const;
+/** Kilpimiehen torjunta sekunteina: väli, lyöjän tainnutus, ja tainnutus, kun lyöjä on kuningas, komentaja tai jätti. */
+export const PARRY = { every: 8, stun: 2.5, toughStun: 1 } as const;
+
 /** Lippulaiva: oma käskyalue (sama kuin minikomentajalla, MINI_RADIUS) ja vahinkobonus omille laivoille auran sisällä. */
 export const FLAGSHIP = { aura: 6, damage: 1.1 } as const;
 /** Tulilaiva räjähtää kerran: vahinko ja säde ruutuina. Räjähdys satuttaa myös omia. Upotettu tulilaiva ei räjähdä. */
 export const FIRE_SHIP = { damage: 190, radius: 2, reach: 1.8 } as const;
+/** Ruutikärry (Brute): räjähdyksen vahinko ja säde, etäisyys jolta se räjähtää, ja kerroin muureihin, portteihin ja torneihin. */
+/** Griippiratsastaja (griffins.ts): syöksyn kerroin ja väli, laskeutumisen ja nousun kesto, osuus kestosta, jonka maassa lepäävä paranee
+ *  sekunnissa, ja kuinka kaukaa laskeutumispaikkaa haetaan. */
+export const GRIFFIN = { dive: 2, diveSeconds: 10, turnSeconds: 1, healPerSecond: 0.04, landingReach: 16 } as const;
+/** Viestikyyhky (pigeons.ts): etsintäsäde viimeisen paikan ympärillä, nopeuskerroin syyssumussa, pudonneen kirjeen aika ja poimimisen etäisyys. */
+export const PIGEON = { searchRadius: 15, fogSpeed: 0.7, letterSeconds: 20, letterReach: 1.5 } as const;
+/** Merimiina: hinta, montako pelaajalla saa olla, räjähdys, laukeamisetäisyys, mistä vihollinen ja raivaaja huomaavat sen, ja väli rivillä. */
+export const SEA_MINE = { gold: 15, max: 12, damage: 160, radius: 1.5, trigger: 0.8, seen: 2, spotted: 4, gap: 1.5 } as const;
+
+export const POWDER_CART = { damage: 220, radius: 1.5, reach: 1.1, walls: 3 } as const;
+/** Linnoitteet, joihin ruutikärryn kerroin vaikuttaa. */
+export const FORTS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 'scoutTower', 'archerTower', 'cannonTower', 'rocketTower']);
 /** Sukellusvene näkyy viholliselle ja siihen voi osua vain, kun se on enintään näin monen ruudun päässä maasta. */
 export const SUB_SHORE = 2;
 /** Koneet eivät parane itsestään: työläiset korjaavat ne (laivat rannasta käsin). */
-export const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole', 'fighter', 'bomber', 'airTransport', ...SHIPS]);
+export const MACHINES: ReadonlySet<UnitKind> = new Set<UnitKind>(['catapult', 'flyingWagon', 'mole', 'fighter', 'bomber', 'airTransport', 'powderCart', ...SHIPS]);
 /** Lentävät joukot: leijuvat rajatta, kulkevat kaiken yli ja niihin osuvat vain ilmaan ampuvat aseet. */
-export const AIRCRAFT: ReadonlySet<UnitKind> = new Set<UnitKind>(['flyingWagon', 'fighter', 'bomber', 'airTransport']);
+export const AIRCRAFT: ReadonlySet<UnitKind> = new Set<UnitKind>(['flyingWagon', 'fighter', 'bomber', 'airTransport', 'pigeon', 'griffinRider']);
+/** Luurangot (necromancer). */
+export const SKELETONS: ReadonlySet<UnitKind> = new Set<UnitKind>(['skeleton', 'skeletonArcher', 'skeletonRider']);
+export const isSkeleton = (k: UnitKind): boolean => SKELETONS.has(k);
+/** Kaatuneet: kuinka kauan ruumis säilyy, montako niitä pidetään muistissa ja kuinka läheltä pistettä loitsu löytää ruumiin (ruutuina). */
+export const CORPSES = { seconds: 60, winterSeconds: 120, max: 200, reach: 1 } as const;
+/** Luurangot: määrä manaajaa kohti, osuudet alkuperäisen kestosta ja vahingosta, heikoimman isku, etäisyys manaajasta ja kuinka kauas edelle ne menevät hyökätessä. */
+export const RAISED = { max: 8, hp: 0.4, damage: 0.6, minHit: 3, leash: 8, lead: 6 } as const;
+export const CORPSE_BLAST = { dmgMin: 50, dmgMax: 65 } as const;
 export const isMachine = (k: UnitKind): boolean => MACHINES.has(k);
 /** Saaristossa nämä vaihtavat rannassa itse soutuveneeseen (kulkutapa 'row') ja nousevat perillä maihin. Kaikki muut tarvitsevat kuljetuksen. */
 export const ROWERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['messenger', 'scout']);
@@ -212,7 +297,7 @@ export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
 /** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
 export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = {
   catapult: SPLASH.radius, flyingWagon: SPLASH.radius, bomber: SPLASH.radius, battleship: SPLASH.radius,
-  flagship: 0.75, // maatykki: säde koskee vain maapisteeseen ampumista, kohteeseen tähdätty luoti osuu vain siihen
+  flagship: 0.75, // nopea maakanuuna
 };
 
 // ---- Kuljetukset (src/sim/transport.ts) ----

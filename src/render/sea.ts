@@ -1,7 +1,7 @@
 // Meren syvyys Saariston piirtoon ja pikkukarttaan: kunkin ruudun etäisyys lähimpään tunnettuun maahan ruutuina.
 // Lasketaan pelaajan omasta kartasta, joten syvä meri näkyy vain siellä, minne tieto ulottuu. Ei riipu Pixistä.
 import { ICE_RIM } from '../sim/data';
-import { T } from '../sim/types';
+import { T, type ClimateView } from '../sim/types';
 
 /** Syvyys rajataan tähän (ruutua). Tätä kauempana meri on yhtä syvää. */
 export const DEPTH_MAX = 16;
@@ -61,6 +61,8 @@ export const seaBand = (depth: number): SeaBand => (depth <= SHELF_DEPTH ? 'coas
  *  (vastaa simulaation reunusta, d² ≤ ICE_RIM² + 1). */
 export const LEAD_DEPTH = ICE_RIM + 0.5;
 export const hasIce = (tiles: Uint8Array): boolean => tiles.includes(T.ICE);
+/** Onko rannoilla talven jäätä. Säävelhon jääsilta tekee jääruutuja myös kesällä, mutta sen ympärillä on tavallista vettä eikä railoja. */
+export const winterIce = (climate: Pick<ClimateView, 'season' | 'thawWarning'> | null | undefined): boolean => climate?.season === 'winter' || climate?.thawWarning === true;
 
 /** Railot ruuduittain (1 = railo). depth = valmiiksi laskettu seaDepth, jos sellainen on. Ilman jäätä kaikki nollia. */
 export function leadMask(tiles: Uint8Array, N: number, depth?: Float32Array, H = N): Uint8Array {

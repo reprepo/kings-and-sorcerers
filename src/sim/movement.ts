@@ -7,8 +7,10 @@ import { breaksIce, iceToAvoid, occupiedIce } from './naval';
 import { homeSpot, isHome } from './places';
 import { OPEN, findPath, lineClear, openTo, searchCost, type Way } from './path';
 import type { Regions } from './regions';
+import { stunned } from './shield';
 import { MAP_SIZE, T, TPS, idx, passable, type PlayerId, type Vec } from './types';
 import { groundGun, isChief, isShip, layerOf, trustsMap, wayOf } from './units';
+import { anyIce } from './weather';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
 const SETTLE_TICKS = 6;    // hyökkäyksen tai fightin lopuksi katsotaan vielä ympärille
@@ -111,7 +113,7 @@ function getMarchInfo(w: World): Map<string, MarchCohort> {
     const o = units[i]!;
     const a = o.active;
     if (o.dead || !a || a.march === undefined || a.onsite || a.home || a.arrivedAt > 0) continue;
-    if (o.target !== 0 || o.siege !== 0 || o.rooted || o.stuck >= 2) continue;
+    if (o.target !== 0 || o.siege !== 0 || o.rooted || o.stuck >= 2 || o.iceStuck > w.tick) continue;
     const speed = effectiveSpeed(w, o);
     const rem = remainingDist(o, a.points, a.leg);
     const prog = (a.startRem ?? rem) - rem;
@@ -210,6 +212,8 @@ function ensurePlanMap(n2: number): Uint8Array {
 }
 
 const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
+/** Ruudut, joita yksikkö välttää: laiva kartan miinoja, muut mutaa. Miinalaiva raivaa miinat, joten se ei kierrä niitä. */
+export const roughFor = (w: World, u: Unit, way: Way = wayOf(u)): Uint8Array | null => (way === 'sail' ? (u.kind === 'minelayer' ? null : u.mined) : mudForWay(w, way));
 const knownBlocked = (u: Unit, t: number): boolean => !openTo(wayOf(u), u.nav[t]);
 /**
  * Saariston saaret ja merialueet reitinhakuun: mahdoton matka toiselle saarelle tai merelle hylätään heti (path.ts, sameRegionGoal).
@@ -234,7 +238,7 @@ export function lookAround(w: World, u: Unit): void {
   const tile = tileOf(u, N);
   if (tile === u.navTile) return;
   u.navTile = tile;
-  const r = unitSight(w, u.kind), ground = w.ground[u.team];
+  const r = unitSight(w, u.kind, u), ground = w.ground[u.team];
   let news = false;
   for (let y = Math.max(0, Math.floor(u.y - r)); y <= Math.min(N - 1, Math.floor(u.y + r)); y++) {
     for (let x = Math.max(0, Math.floor(u.x - r)); x <= Math.min(N - 1, Math.floor(u.x + r)); x++) {
@@ -313,7 +317,7 @@ export function changeTerrain(w: World, tiles: number[], to: number, owner: Play
     if (!knowsGround(w, u)) {
       const ground = w.ground[u.team];
       let news = false;
-      const sight = unitSight(w, u.kind);
+      const sight = unitSight(w, u.kind, u);
       for (const t of tiles) if (u.nav[t] !== ground[t] && (u.master === owner || dist(u, centre(t, w.mapSize)) <= sight)) { u.nav[t] = ground[t]; news = true; }
       if (!news) continue;
     }
@@ -332,9 +336,9 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   u.goal = goal;
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
-  const trust = trusting(w, u), map = believedMap(w, u), way = wayOf(u), mud = mudForWay(w, way);
+  const trust = trusting(w, u), map = believedMap(w, u), way = wayOf(u), mud = roughFor(w, u, way);
   const avoid = way === 'sail' ? iceToAvoid(w, u) : NO_TILES;
-  u.path = avoid.length > 0 ? sailAround(w, u, goal, map, avoid) : findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u));
+  u.path = avoid.length > 0 ? sailAround(w, u, goal, map, avoid, mud) : findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u));
   if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map, mud);
   const N = w.mapSize;
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u, N);
@@ -353,14 +357,14 @@ const AROUND_SLACK = 1.5; // kiertotie kelpaa, jos se päättyy enintään näin
  * Jäätä rikkovan laivan reitti: jääruudut, joilla laiva näkee joukon seisovan, kierretään (naval.ts). Jos kiertotietä ei ole,
  * laiva menee suoraan ja rikkoo ensimmäisen tällaisen ruudun (Unit.icePlow).
  */
-function sailAround(w: World, u: Unit, goal: Vec, map: Uint8Array, avoid: readonly number[]): number[] {
+function sailAround(w: World, u: Unit, goal: Vec, map: Uint8Array, avoid: readonly number[], mined: Uint8Array | null): number[] {
   const n2 = map.length, cost = iceCostOf(w), regions = regionsOf(w, u);
   if (aroundMap.length < n2) aroundMap = new Uint8Array(n2);
   const blocked = aroundMap.length === n2 ? aroundMap : aroundMap.subarray(0, n2);
   blocked.set(map);
   for (const t of avoid) blocked[t] = T.BUILDING;
-  const around = findPath(blocked, u, goal, 'sail', null, cost, regions);
-  const straight = findPath(map, u, goal, 'sail', null, cost, regions);
+  const around = findPath(blocked, u, goal, 'sail', mined, cost, regions);
+  const straight = findPath(map, u, goal, 'sail', mined, cost, regions);
   const N = w.mapSize;
   const end = (p: number[]): Vec => (p.length > 0 ? centre(p[p.length - 1], N) : vec(u));
   if (straight.length === 0 || dist(end(around), end(straight)) <= AROUND_SLACK) return around;
@@ -430,7 +434,7 @@ function updateAim(w: World, u: Unit): void {
   if (u.iceDodge > w.tick) { u.aim = centre(path[u.pathI], N); return; }
   const myTile = tileOf(u, N);
   const iceFine = !iceRisky(w) || u.nav[myTile] === T.ICE; // talvella jää on tavallista maata, sulavaa ei oikaista
-  const mud = mudForWay(w, way);
+  const mud = roughFor(w, u, way);
   const onMud = mud !== null && mud[myTile] !== 0;
   const goalTile = tileOf(u.goal!, N);
   if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way, !iceFine && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
@@ -655,11 +659,12 @@ const pushUnits: Unit[] = [];
 export function moveAll(w: World): void {
   const all = w.units;
   pushUnits.length = 0;
-  const breaking = w.climate.iceActive;
+  const breaking = anyIce(w);
   for (let i = 0; i < all.length; i++) {
     const u = all[i];
+    if (u.iceStuck > w.tick) u.vx = u.vy = 0;
     if (breaking && (u.vx !== 0 || u.vy !== 0) && breaksIce(u)) mayBreak(w, u);
-    if (u.vx !== 0 || u.vy !== 0) shift(w, u, u.vx, u.vy);
+    if ((u.vx !== 0 || u.vy !== 0) && !u.landed) shift(w, u, u.vx, u.vy); // maassa oleva griippi nousee ennen kuin liikkuu
     if (solid(w, u)) pushUnits.push(u);
   }
   const count = pushUnits.length;
@@ -736,8 +741,9 @@ export function moveAll(w: World): void {
       if (d >= body || (a.team !== b.team && (cloaked(w, a) || cloaked(w, b) || a.dived || b.dived || (night && (a.kind === 'spy' || b.kind === 'spy'))))) continue; // näkymätön ei saa paljastua tönimisestä
       if (d < 0.01) { dx = (a.id % 2 ? 0.01 : -0.01); dy = ((b.id % 3) - 1) * 0.01; d = Math.sqrt(dx * dx + dy * dy); }
       const push = Math.min(0.05, (body - d) * 0.25) / d;
-      const wa = a.rooted ? 0 : b.rooted ? 2 : 1;
-      const wb = b.rooted ? 0 : a.rooted ? 2 : 1;
+      const fixedA = a.rooted || a.landed || a.iceStuck > w.tick || stunned(w, a), fixedB = b.rooted || b.landed || b.iceStuck > w.tick || stunned(w, b);
+      const wa = fixedA ? 0 : fixedB ? 2 : 1;
+      const wb = fixedB ? 0 : fixedA ? 2 : 1;
       if (wa) shift(w, a, -dx * push * wa, -dy * push * wa, avoidA);
       if (wb) shift(w, b, dx * push * wb, dy * push * wb, iceOn && w.ground[b.team][tileOf(b, N)] !== T.ICE);
     }
@@ -754,6 +760,6 @@ export function updateRowing(w: World): void {
   }
 }
 
-/** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. Kyydissä olevat eivät ole maassa lainkaan. */
+/** Lähetit, työssä olevat työläiset, matkalla olevat scoutit ja maan alla kulkevat pujahtavat muiden ohi. Heinäkuormaa ei tönitä. Kyydissä olevat eivät ole maassa lainkaan. */
 const solid = (w: World, u: Unit): boolean =>
-  u.aboard === 0 && u.kind !== 'messenger' && !u.burrowed && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;
+  u.aboard === 0 && u.kind !== 'messenger' && u.kind !== 'pigeon' && !u.burrowed && u.hay === 0 && !(u.kind === 'worker' && (u.gather !== null || u.build !== null)) && !(u.kind === 'scout' && (u.vx !== 0 || u.vy !== 0)) && u.ghostUntil <= w.tick;

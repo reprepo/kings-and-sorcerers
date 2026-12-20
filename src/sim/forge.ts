@@ -1,4 +1,4 @@
-import { T, mapSizeOf, type BuildingMark, type Chart, type Mark } from './types';
+import { T, mapSizeOf, type BuildingMark, type Chart, type Mark, type SeaMineMark } from './types';
 import { tilesOf } from './places';
 
 export type Edit =
@@ -6,7 +6,9 @@ export type Edit =
   | { type: 'addMark'; mark: Mark }
   | { type: 'removeMark'; id: number }
   | { type: 'addBuilding'; mark: BuildingMark }
-  | { type: 'removeBuilding'; id: number };
+  | { type: 'removeBuilding'; id: number }
+  | { type: 'addMine'; mark: SeaMineMark }
+  | { type: 'removeMine'; id: number };
 
 /** Piirroksen tuorein aika. */
 export const newest = (chart: Chart): number => chart.seenAt.reduce((a, b) => Math.max(a, b), 0);
@@ -26,6 +28,8 @@ export function forge(chart: Chart, edits: Edit[], latest = newest(chart)): void
     if (e.type === 'terrain') paint(e.tile, e.value);
     else if (e.type === 'addMark') chart.marks.set(e.mark.id, { ...e.mark });
     else if (e.type === 'removeMark') chart.marks.delete(e.id);
+    else if (e.type === 'addMine') chart.seaMines.set(e.mark.id, { ...e.mark });
+    else if (e.type === 'removeMine') chart.seaMines.delete(e.id);
     else if (e.type === 'addBuilding') {
       chart.buildings.set(e.mark.id, { ...e.mark });
       // Oikea rakennus nähdään aina kerralla kokonaan, joten kaikilla sen ruuduilla on sama aika.

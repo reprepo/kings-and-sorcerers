@@ -3,6 +3,7 @@ import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, tileAt, toward, trace } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
 
@@ -29,10 +30,12 @@ export interface War {
   sent: number;            // nykyiseen hyökkäyserään sidottu ruoka
   opening: number;         // minuutti, jolloin ensimmäinen hyökkäys voi aikaisintaan lähteä
   sea?: SeaHooks;          // vain Saaristossa
+  breachAt: number; breachUntil: number; // milloin muurin murtaminen alkoi ja mihin asti joukko on siinä kiinni
+  waitUntil: number;       // säävelho tekee joukolle jääsiltaa: matka odottaa tähän askeleeseen asti (mages.ts)
 }
 export const createWar = (m: Mind): War => ({
   phase: 'home', force: new Set(), path: [], leg: 0, legAt: 0, phaseAt: 0, orderedAt: -1e9, target: null, searched: [], moved: 0,
-  restUntil: 0, flank: m.dice.next(), launches: 0, stuck: 0, sent: 0, opening: m.skill.firstAttack + m.dice.range(0, 2.5),
+  restUntil: 0, flank: m.dice.next(), launches: 0, stuck: 0, sent: 0, breachAt: -1, breachUntil: -1, waitUntil: -1, opening: m.skill.firstAttack + m.dice.range(0, 2.5),
 });
 
 const SPREAD = 9;
@@ -58,6 +61,20 @@ export function runWar(m: Mind, w: War, threatened: number): void {
   if (w.phase === 'march') march(m, w, near, at); else siege(m, w, near, at);
 }
 
+/** Yhteydessä oleva hyökkäysjoukko: missä se on ja minne se on menossa. null = armeija on kotona tai poissa valosta. */
+export function vanguard(m: Mind, w: War): { at: Vec; ahead: Vec; near: OwnView[] } | null {
+  if (w.phase === 'home') return null;
+  const near = forceOf(m, w).filter((u) => u.live);
+  if (near.length === 0) return null;
+  return { at: crowd(near), ahead: w.phase === 'back' ? m.home : w.target ?? w.path[Math.min(w.leg, w.path.length - 1)] ?? foeBase(m), near };
+}
+/** Uusi reitti siitä, missä joukko nyt on (jääsillan ylitettyään). */
+export function reroute(m: Mind, w: War, from: Vec): void {
+  const path = routeTo(m, w, from, foeKing(m) ?? foeBase(m));
+  if (path.length > 0) { w.path = path; w.leg = 0; }
+  w.legAt = m.tick; w.orderedAt = -1e9;
+}
+
 /** Joukon tihein kohta: keskipiste ilman kauas jääneitä. */
 function crowd(us: readonly OwnView[]): Vec {
   const c = middle(us), close = us.filter((u) => gap(u, c) < 12);
@@ -80,7 +97,7 @@ export const rally = (m: Mind): Vec => ({ x: m.home.x + m.front.x * 8, y: m.home
 function gatherAtHome(m: Mind, w: War): void {
   if (!m.main || m.tick - w.orderedAt < 4 * SECOND || m.tick - m.alarm < 4 * SECOND) return;
   w.orderedAt = m.tick;
-  const spot = rally(m);
+  const warned = warnedOf(m), spot = warned && onHome(m, w, warned) && reaches(fieldFrom(m, 'home', m.home), warned) ? toward(warned, m.home, 3) : rally(m);
   order(m, m.soldiers.filter((u) => u.live && u.state === 'idle' && gap(u, spot) > 6 && onHome(m, w, u)), 'move', [spot], { returnHome: false });
   const far = m.minis.filter((u) => u.state === 'idle' && gap(u, m.home) > 7 && onHome(m, w, u));
   order(m, far, 'move', [{ x: m.home.x + m.front.x * 4, y: m.home.y + m.front.y * 4 }]);
@@ -248,6 +265,12 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
       for (let i = 0; i < risk.length; i++) if (old[i] === T.ICE) risk[i] = 200;
     }
     tiles = trace(explore(old, from, risk), openNear(old, to));
+    // Muuri sulkee tien: reitti kulkee siitä läpi, ja joukko murtaa sen (breach).
+    if (m.skill.carts !== 'never' && (tiles.length === 0 || gap(pointOf(tiles[tiles.length - 1], N), to) > 6)) {
+      const open = walls(m);
+      for (const b of open) { old[b.y * N + b.x] = T.GATE; risk[b.y * N + b.x] = 60; }
+      if (open.length > 0) tiles = trace(explore(old, from, risk), openNear(old, to));
+    }
   }
   const out: Vec[] = [], end = tiles.length - 6, wet = (i: number): boolean => m.land[tiles[i]] === T.BRIDGE || m.land[tiles[i]] === T.ICE || m.bridges.has(tiles[i]);
   // Välipiste noin 11 ruudun välein sekä aina juuri ennen siltaa ja sen jälkeen. Sillalle ei pysähdytä.
@@ -289,8 +312,10 @@ export const otherRoute = (m: Mind, w: War, from: Vec): Vec[] => routeTo(m, { ..
 function march(m: Mind, w: War, near: OwnView[], at: Vec): void {
   const point = w.path[w.leg];
   if (!point) { w.phase = 'siege'; w.phaseAt = m.tick; w.orderedAt = -1e9; return; }
+  if (m.tick < w.waitUntil) return;
   const last = w.leg >= w.path.length - 1;
   const blocked = near.filter((u) => u.state === 'blocked');
+  if (breach(m, w, near, at, blocked.length > near.length * 0.25)) return;
   if (blocked.length > near.length * 0.25 && m.tick - w.legAt > 2 * SECOND) { detour(m, w, near, blocked[0]); return; }
   // Silta, jota ei olekaan, huomataan jo rannalta.
   if (w.leg > 0 && m.tick % SECOND < m.skill.pace && gap(at, point) < 14 && !lineOpen(m, w.path[w.leg - 1], point)) { detour(m, w, near, at); return; }
@@ -313,6 +338,27 @@ function march(m: Mind, w: War, near: OwnView[], at: Vec): void {
   const foes = foesNear(m, at, 9, 2 * SECOND);
   if (foes.length > 0 && fighting > 0) order(m, near.filter((u) => u.state !== 'fighting'), 'attack', [least(foes, (f) => gap(f, at))!], { returnHome: false });
   else order(m, free, 'move', [point], { returnHome: false });
+}
+
+const walls = (m: Mind): FoeBuilding[] => [...m.foeBuildings.values()].filter((b) => b.kind === 'wall' || b.kind === 'gate');
+/**
+ * Muuri tai portti tukkii tien: joukko murtaa sen eikä kierrä (tavallinen ja vaikea). Ruutikärryt räjäyttävät sen (carts.ts) ja
+ * katapultit ampuvat. Muut odottavat hetken räjähdystä ja hakkaavat sitten itse.
+ */
+function breach(m: Mind, w: War, near: OwnView[], at: Vec, blocked: boolean): boolean {
+  if (m.skill.carts === 'never') return false;
+  if (!blocked && m.tick % SECOND >= m.skill.pace) return m.tick < w.breachUntil; // reittihaku enintään kerran sekunnissa
+  const point = w.path[w.leg] ?? foeBase(m), fort = least(walls(m).filter((b) => gap(centreOf(b), at) < 11), (b) => gap(centreOf(b), at) + gap(centreOf(b), point) * 0.5);
+  if (!fort || (!blocked && lineOpen(m, at, point))) return false;
+  if (w.breachAt < 0 || m.tick - w.breachAt > 90 * SECOND) w.breachAt = m.tick;
+  w.legAt = m.tick; w.breachUntil = m.tick + 1.5 * SECOND;
+  if (m.tick - w.orderedAt < 3 * SECOND) return true;
+  w.orderedAt = m.tick;
+  const carts = m.v.own.some((u) => u.kind === 'powderCart' && u.live && !u.trap && gap(u, at) < 20), c = centreOf(fort), foes = foesNear(m, at, 9, 2 * SECOND);
+  const free = near.filter((u) => u.state !== 'fighting'), wait = carts && m.tick - w.breachAt < 15 * SECOND;
+  if (foes.length > 0) order(m, free, 'attack', [least(foes, (f) => gap(f, at))!], { returnHome: false });
+  else order(m, wait ? free.filter((u) => u.kind === 'catapult') : free, 'attack', [c], { targetId: fort.id, returnHome: false });
+  return true;
 }
 
 /** Pääseekö pisteestä toiseen järkevää reittiä sen mukaan, mitä nyt tiedetään. */
@@ -345,6 +391,7 @@ function leadMinis(m: Mind, minis: OwnView[], at: Vec, w: War): void {
 /** Vihollisen tukikohdassa: kuningas ensin, sitten joukot ja tornit, lopuksi rakennukset. Kadonnutta kuningasta etsitään. */
 function siege(m: Mind, w: War, near: OwnView[], at: Vec): void {
   const blocked = near.filter((u) => u.state === 'blocked');
+  if (blocked.length > near.length * 0.5 && breach(m, w, near, at, true)) return;
   if (blocked.length > near.length * 0.5) { w.phase = 'march'; detour(m, w, near, blocked[0]); return; }
   if (m.tick - w.orderedAt < (m.skill.focus ? 1.5 : 3) * SECOND) return;
   w.orderedAt = m.tick;
@@ -474,7 +521,7 @@ function comeBack(m: Mind, w: War, force: OwnView[], at: Vec): void {
   w.orderedAt = m.tick;
   // Paluu samaa tietä, jota tultiin: se on varmasti auki.
   const back = [...w.path.slice(0, Math.max(0, w.leg)).filter((p) => gap(p, m.home) < gap(at, m.home) - 4).reverse(), rally(m)];
-  order(m, force.filter((u) => first || (u.live && u.state !== 'moving' && gap(u, m.home) > 16)), 'move', back, { returnHome: true });
+  order(m, force.filter((u) => first || (u.live && u.state !== 'moving' && gap(u, m.home) > 16)), 'move', back, { returnHome: true }, true);
 }
 
 /** Kotona tarvitaan apua: armeija kääntyy, ellei se ole jo voittamassa. */
@@ -514,9 +561,9 @@ function lostTouch(m: Mind, w: War, force: OwnView[]): void {
   }
   const goal = foeKing(m) ?? foeBase(m), bold = (w.phase === 'siege' || (!mini && w.path.length > 0)) && powerOf(m, force) > guessFoe(m) * 0.5;
   const pts = bold ? [...(w.phase === 'march' ? w.path.slice(w.leg) : [goal]), ...sweepAround(m, goal)] : [rally(m)];
-  if (hasFreeMessenger(m)) {
-    order(m, force, bold ? 'attack' : 'move', pts.length > 0 ? pts : [goal], { returnHome: true });
-    noteAsked(m, force);
+  if (hasFreeMessenger(m) || canFly(m, force, true)) {
+    // Kyyhky ei kerro joukkojen tilannetta: vastausta ei jäädä odottamaan, vaan viestinviejä kysyy myöhemmin (askSilent).
+    if (!order(m, force, bold ? 'attack' : 'move', pts.length > 0 ? pts : [goal], { returnHome: true }, true)) noteAsked(m, force);
   }
   w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 40 : m.skill.attackRest) * SECOND);
   finish(m, w, 'home');

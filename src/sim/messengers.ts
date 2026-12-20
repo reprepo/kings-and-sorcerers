@@ -4,6 +4,8 @@ import { findPath, type Way } from './path';
 import { follow, halt, plan, stampBuildings } from './movement';
 import { drop, receiveOrder } from './orders';
 import { aheadOf } from './places';
+import { ringLeads } from './pigeons';
+import { hides } from './powder';
 import { tripOf } from './routes';
 import { mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
 import { STATS, isShip } from './units';
@@ -101,7 +103,7 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
     const usable = !!m && !m.dead && m.owner === u.owner && !m.courier;
     if (!usable) {
       const ghost = b?.ghosts.get(d.messengerId);
-      if (d.mLive || !ghost || ghost.missing || dist(u, d.lastAt) <= unitSight(w, u.kind)) {
+      if (d.mLive || !ghost || ghost.missing || dist(u, d.lastAt) <= unitSight(w, u.kind, u)) {
         u.dispatches.shift();
         cancelDispatch(w, b, u, d);
         halt(u);
@@ -122,7 +124,7 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
     }
 
     // Jos pimeässä ollut viestinviejä tuli näkyviin, sekin lähtee nyt vastaan.
-    if (!d.mLive && (b?.ghosts.get(m.id)?.live || dist(u, m) <= unitSight(w, u.kind))) {
+    if (!d.mLive && (b?.ghosts.get(m.id)?.live || dist(u, m) <= unitSight(w, u.kind, u))) {
       d.mLive = true;
       if (!m.thrall) { drop(m); halt(m); }
     }
@@ -239,29 +241,34 @@ function expandLeads(t: CourierTarget): Vec[] {
   return leads;
 }
 
-/** Viestinviejän askel käskymatkalla. Palauttaa true, kun se on palannut komentajan luo. */
-export function courierStep(w: World, u: Unit): boolean {
-  const c = u.courier!;
+/** Saajien etsiminen ja käskyn antaminen. Palauttaa false, kun jäljellä on enää paluumatka. Viestikyyhky käyttää samaa (pigeons.ts). */
+export function searchStep(w: World, u: Unit, c: Courier): boolean {
   if (c.todo.length > 0) {
     deliverNearby(w, u, c);
     const prey = visibleTarget(w, u, c);
     if (prey) {
       if (!u.goal || dist(u.goal, prey) > 1.5) plan(w, u, vec(prey));
       if (follow(w, u)) { halt(u); if (dist(u, prey) > DELIVER_RADIUS) u.rejected.set(prey.id, w.tick + REJECT_TICKS); }
-      return false;
+      return true;
     }
     if ((w.tick + u.id) % TRAIL_EVERY === 0) c.checked.push(vec(u));
-    const lead = nextLead(u, c);
+    const lead = nextLead(w, u, c);
     if (lead) {
       if (u.goal !== lead) plan(w, u, lead);
       // Puuttuvan perään ei lähdetä pitkälle kiertotielle (esimerkiksi joen yli), kun muut on jo löydetty.
       const detour = foundWith(c, c.todo.find((t) => t.id === c.current)!).length > 0 &&
         u.path.length - u.pathI > 2 * STRAGGLER_RADIUS;
       if (detour || dist(u, lead) < LEAD_REACHED || follow(w, u)) { c.checked.push(lead); halt(u); }
-      return false;
+      return true;
     }
   }
   if (!c.home) { c.home = true; halt(u); }
+  return false;
+}
+
+/** Viestinviejän askel käskymatkalla. Palauttaa true, kun se on palannut komentajan luo. */
+export function courierStep(w: World, u: Unit): boolean {
+  if (searchStep(w, u, u.courier!)) return false;
   const chief = nearestChief(w, u.owner, u);
   if (dist(u, chief) <= HOME_RADIUS) return true;
   if (!u.goal || dist(u.goal, chief) > 1.5) plan(w, u, vec(chief)); // tietää aina, missä komentajat ovat
@@ -295,7 +302,7 @@ function deliver(w: World, t: Unit, c: Courier): Report {
   } else receiveOrder(w, t, c.order);
   return {
     unitId: t.id, kind: t.kind, x: t.x, y: t.y, hp: t.hp, before, state: stateOf(told),
-    stance: told.stance, hold: told.hold, returnHome: told.returnHome, repeat: told.repeat, burrowed: t.burrowed, aboard: t.aboard, cargo: t.cargo.slice(), job: jobOf(told), carrying: t.carrying,
+    stance: told.stance, hold: told.hold, returnHome: told.returnHome, repeat: told.repeat, autocast: told.autocast, burrowed: t.burrowed, shieldWall: told.shieldWall, landed: t.landed, trap: told.trap, trapAll: told.trapAll, hay: hides(told), aboard: t.aboard, cargo: t.cargo.slice(), job: jobOf(told), carrying: t.carrying,
     followId: told.followId,
     mana: t.mana, cloakUntil: told.cloakUntil, looks: t.looks,
     tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(),
@@ -310,7 +317,7 @@ function slip(w: World, t: Unit, c: Courier): void {
 }
 
 function visibleTarget(w: World, u: Unit, c: Courier): Unit | null {
-  let best: Unit | null = null, bestD = STATS.messenger.sight;
+  let best: Unit | null = null, bestD = STATS[u.kind].sight;
   for (const t of c.todo) {
     const o = w.byId.get(t.id);
     if (!o || o.dead || (u.rejected.get(o.id) ?? 0) > w.tick) continue;
@@ -326,14 +333,17 @@ const lastLeg = (t: CourierTarget): number => t.route.at(-1)?.seq ?? 0;
 const foundWith = (c: Courier, t: CourierTarget): Courier['found'] => c.found.filter((f) => f.leg !== 0 && f.leg === lastLeg(t));
 
 /** Seuraava etsintäpaikka. Joukko, jonka kaikki paikat on katsottu, jää löytymättä. */
-function nextLead(u: Unit, c: Courier): Vec | null {
+function nextLead(w: World, u: Unit, c: Courier): Vec | null {
   while (c.todo.length > 0) {
     let t = c.todo.find((x) => x.id === c.current);
     if (!t) {
       t = c.todo.reduce((a, b) => (dist(u, b.leads?.[0] ?? b.at) < dist(u, a.leads?.[0] ?? a.at) ? b : a));
       c.current = t.id;
     }
-    t.leads ??= expandLeads(t);
+    if (!t.leads) {
+      t.leads = expandLeads(t);
+      if (u.kind === 'pigeon') t.leads.push(...ringLeads(t, t.leads[t.leads.length - 1], w.mapSize));
+    }
     const group = foundWith(c, t);
     const { since = 0 } = t;
     const skip = (p: Vec): boolean => c.checked.some((q, i) => i >= since && dist(p, q) < CHECKED_RADIUS) ||

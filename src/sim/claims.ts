@@ -14,13 +14,21 @@ const AT_HOME = 8; // näin lähellä päärakennusta joukko on jo kotona
 export const claimsOf = (w: World, b: Belief, courier: Unit, c: Courier): Report[] =>
   c.dropped.flatMap((t) => { const g = b.ghosts.get(t.id); return g ? [claim(w, b, courier, c, t, g)] : []; });
 
+/** Mitä omistaja voi päätellä joukosta, kun hän tietää vain käskyn menneen perille (viestikyyhky). null = hänen oma tietonsa on uudempaa. */
+export function claimOf(w: World, b: Belief, courier: Unit, c: Courier, g: Ghost): Report | null {
+  const r = claim(w, b, courier, c, { id: g.id, kind: g.kind, at: vec(g), route: g.route.filter((leg) => leg.seq < c.order.seq), leads: null }, g);
+  return r.tick < 0 ? null : r;
+}
+
 function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget, g: Ghost): Report {
   const { order } = c, busy = g.job !== null || g.followId !== 0 || g.aboard !== 0 || g.trip?.stop.patrol === true;
   const at = busy ? vec(g) : restingPlace(b, t, g);
+  const trap = order.trap ?? (g.trap && order.steps.length === 0);
   const r: Report = {
     unitId: g.id, kind: g.kind, x: at.x, y: at.y, hp: g.hp, before: busy ? 'moving' : 'idle', state: busy ? g.state : 'idle',
     stance: order.stance ?? g.stance, hold: order.hold ?? g.hold, returnHome: order.returnHome ?? g.returnHome, repeat: order.repeat ?? g.repeat,
-    burrowed: g.burrowed, aboard: g.aboard, cargo: g.cargo.slice(), job: g.job, carrying: g.carrying, followId: g.followId, mana: g.mana, cloakUntil: g.cloakUntil, looks: g.looks,
+    autocast: order.autocast && g.kind === 'sorcerer' ? { ...g.autocast, [order.autocast.spell]: order.autocast.on } : g.autocast,
+    burrowed: g.burrowed, shieldWall: order.shieldWall !== undefined && g.kind === 'shieldBearer' ? order.shieldWall : g.shieldWall, landed: g.landed, trap, trapAll: order.trapAll ?? g.trapAll, hay: trap && !busy && order.steps.length === 0, aboard: g.aboard, cargo: g.cargo.slice(), job: g.job, carrying: g.carrying, followId: g.followId, mana: g.mana, cloakUntil: g.cloakUntil, looks: g.looks,
     tick: visitTick(w, courier, c, at, g), ahead: [], trip: null, queue: [],
   };
   // Omistaja on jo itse nähnyt joukon käskyn lähdettyä tai korvannut käskyn uudella: hänen oma tietonsa jää voimaan.
@@ -50,14 +58,14 @@ function settle(w: World, b: Belief, r: Report, g: Ghost, order: Order, busy: bo
   if (busy) return { ...r, trip: g.trip, queue: g.queue, ahead: before };
   const home = homePoint(w, b.me, r, order.from);
   if (!order.returnHome || dist(home, r) <= AT_HOME) return r;
-  const trip: Trip = { id: `h${order.seq}`, kind: 'move', way: wayOf(g), map: order.chart, from: vec(r), points: [home], dest: home, stop: { at: home, kind: 'move' } };
+  const trip: Trip = { id: `h${order.seq}`, kind: 'move', way: wayOf(g), map: order.chart, from: vec(r), points: [home], dest: home, stop: { at: home, kind: 'move' }, mined: null };
   return { ...r, state: 'moving', trip, ahead: [{ seq: order.seq, chart: order.chart, points: [home] }] };
 }
 
 /** Ensimmäinen vaihe sellaisena kuin joukko olisi sen juuri aloittanut. */
 const tripFor = (g: Ghost, s: Step, from: Vec): Trip => ({
   id: s.id, kind: s.kind === 'attack' ? 'attack' : 'move', way: wayOf(g), map: s.chart, from: vec(from),
-  points: [...s.points.slice(0, -1).map(vec), vec(s.slots.get(g.id) ?? s.points[s.points.length - 1]!)], dest: vec(s.dest), stop: stopOf(s),
+  points: [...s.points.slice(0, -1).map(vec), vec(s.slots.get(g.id) ?? s.points[s.points.length - 1]!)], dest: vec(s.dest), stop: stopOf(s), mined: g.kind === 'minelayer' ? null : s.mined ?? null,
   ...(s.kind === 'build' && s.site ? { build: { kind: s.site.kind, tiles: (s.tiles ?? [s.site]).map(vec) } } : {}),
 });
 

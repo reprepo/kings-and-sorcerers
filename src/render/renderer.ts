@@ -12,10 +12,14 @@ import { FeatureLayer } from './features';
 import { Ground, groundProgram, InkProgress, MARGIN, TerrainField, U, type TorchSource } from './ground';
 import { LetterLayer, type LetterSketch } from './letter';
 import { LightField } from './light';
+import { MineLayer } from './mines';
+import { CorpseLayer } from './corpses';
 import { OrderLayer, type SpellAim } from './orders';
 import { SketchLayer, type SketchHover } from './sketch';
 import { TrailLayer } from './trails';
+import { LetterDrops } from './letter-drops';
 import { bodyHeight, bodyReach, UnitLayer } from './units';
+import { WeatherLayer } from './weather';
 import { warmProgram, type WarmProgram } from './warm-program';
 
 export type { LetterSketch, SketchHover, SpellAim };
@@ -45,6 +49,8 @@ export interface Overlay {
   selectedMine?: number | null;                  // valitun kultakaivoksen id (vasemman yläruudun indeksi)
   /** Sijoitettava rakennus, at = vasen yläruutu. Vedolla monta kohtaa järjestyksessä, muuten yksi. */
   placing: { kind: BuildingKind; tiles: { at: Vec; result: PlaceResult; affordable?: boolean }[] } | null;
+  /** Miinarivin esikatselu: ok = miina tulee tähän, paid = kulta riittää siihen nyt. */
+  mines?: { at: Vec; ok: boolean; paid: boolean }[] | null;
   /** Jonossa olevat, vielä aloittamattomat rakennukset (haamukuvat kartalla). */
   queuedBuilds?: { kind: BuildingKind; x: number; y: number; affordable: boolean }[];
   /** Sijoitettavan tornin näkö- ja ampumakehä. Puuttuva = näytetään, false = piilossa. */
@@ -74,6 +80,9 @@ export class Renderer {
   private buildings: BuildingLayer;
   private trails: TrailLayer;
   private climate: ClimateLayer;
+  private mines: MineLayer;
+  private corpses = new CorpseLayer();
+  private weather: WeatherLayer;
   private orders: OrderLayer;
   private mapSize = MAP_SIZE;
   private sea = false;           // Saaristo (view.mapKind)
@@ -92,6 +101,7 @@ export class Renderer {
   private fullLight = false;
   private watcher: ResizeObserver;
   private warm: WarmProgram | null = null;
+  private drops: LetterDrops;
   private warmSimple: WarmProgram | null = null;
 
   static async create(host: HTMLElement): Promise<Renderer> {
@@ -122,12 +132,15 @@ export class Renderer {
     this.trails = new TrailLayer(art);
     this.units.onBridge = this.trails.onBridge = this.onBridge;
     this.climate = new ClimateLayer(art);
+    this.drops = new LetterDrops(art);
+    this.mines = new MineLayer(art, this.units.live);
+    this.weather = new WeatherLayer(art);
     this.orders = new OrderLayer(art);
     this.normal.addChild(
       this.trails.view, this.units.below, // maan alla: puut ja vuoret peittävät
       this.inkFeatures.view, this.liveFeatures.view,
-      this.trails.bridge, this.climate.under, this.units.effects.under, this.buildings.chart, this.units.marks, this.orders.below, this.units.ghosts,
-      this.units.live, this.units.status, this.units.air, this.units.effects.over, this.climate.over, this.buildings.plan, this.orders.above,
+      this.trails.bridge, this.weather.under, this.climate.under, this.corpses.view, this.units.effects.under, this.mines.view, this.buildings.chart, this.units.marks, this.orders.below, this.drops.view, this.units.ghosts,
+      this.units.live, this.units.status, this.units.air, this.units.effects.over, this.weather.over, this.climate.over, this.buildings.plan, this.orders.above,
     );
     this.world.addChild(this.ground.mesh, this.normal, this.sketch.view, this.letter.view);
     this.stage.addChild(this.world, this.climate.screen, this.orders.screen);
@@ -181,7 +194,7 @@ export class Renderer {
     this.spectateKey = '';
     this.emptyMineKey = '';
     this.revealDirty = !!this.revealView;
-    this.units.reset(); this.buildings.reset(); this.trails.reset(); this.climate.reset(); this.orders.reset();
+    this.units.reset(); this.buildings.reset(); this.trails.reset(); this.corpses.reset(); this.climate.reset(); this.weather.reset(); this.orders.reset(); this.mines.reset();
     this.clamp();
   }
 
@@ -212,7 +225,7 @@ export class Renderer {
     return { x: this.size.w / 2 + (p.x - c.x) * c.zoom, y: this.size.h / 2 + (p.y - c.y) * c.zoom };
   }
   /** Montako pikseliä yksikön kuvan keskikohta on sen paikan yläpuolella. Lentävä vaunu on selvästi korkeammalla. */
-  bodyOffset(kind: UnitKind, faction: Faction, mark = false): number { return bodyHeight(kind, faction, mark) * this.unitZoom; }
+  bodyOffset(kind: UnitKind, faction: Faction, low = false): number { return bodyHeight(kind, faction, low) * this.unitZoom; }
   /** Montako pikseliä osuma-alue jatkuu ylös ja alas, jotta myös jätin jalat ja vaunun pallo kelpaavat. */
   bodyReach(kind: UnitKind, faction: Faction): number { return bodyReach(kind, faction) * this.unitZoom; }
   private get unitZoom(): number { return Math.max(this.cam.zoom, 25 / 1.7); }
@@ -262,7 +275,7 @@ export class Renderer {
     this.art.settle();
     this.ground.setSimple(false);
     this.ink.reset(); this.liveField.reset(); this.progress.reset(); this.light.clear(); this.ground.resetClimate();
-    this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.climate.reset(); this.orders.reset();
+    this.inkFeatures.reset(); this.liveFeatures.reset(); this.units.reset(); this.buildings.reset(); this.trails.reset(); this.corpses.reset(); this.climate.reset(); this.weather.reset(); this.orders.reset(); this.mines.reset();
     this.units.live.tint = this.units.below.tint = this.units.status.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = 0xffffff;
     this.chartVersion = this.liveVersion = -1;
     this.spectateKey = '';
@@ -279,7 +292,7 @@ export class Renderer {
     if (reveal === this.revealView) return;
     this.revealView = reveal;
     this.revealDirty = true;
-    this.units.reset(); this.buildings.reset();
+    this.units.reset(); this.buildings.reset(); this.mines.reset();
   }
 
   // ---- Väärentäminen ja loitsut ---- Jokainen tila pysyy, kunnes se annetaan uudelleen tai suljetaan arvolla null.
@@ -317,7 +330,7 @@ export class Renderer {
     this.ground.frame(zoom * this.size.dpr, now / 1000, sketch, this.size.w * this.size.dpr, this.size.h * this.size.dpr, whirlpools, view.climate);
     this.climate.frameScreen(view.climate, sketch, this.size.w, this.size.h, now);
     const tint = sketch ? 0xffffff : nightTint(view.climate?.nightFactor ?? 0);
-    this.units.live.tint = this.units.below.tint = this.units.status.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = tint;
+    this.units.live.tint = this.units.below.tint = this.units.status.tint = this.units.air.tint = this.liveFeatures.view.tint = this.climate.under.tint = this.corpses.view.tint = tint;
     // Yksitavuiset tekstuurit (muste, soihdut) ovat kartan levyisiä. Suuren kartan 166 ei ole neljällä jaollinen,
     // joten WebGL:n oletusrivitys (4) hylkäisi niiden lähetyksen eikä mustekarttaa näkyisi lainkaan.
     this.gl.gl.pixelStorei(this.gl.gl.UNPACK_ALIGNMENT, 1);
@@ -409,8 +422,17 @@ export class Renderer {
     this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView, winter);
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
     this.climate.frameWorld(truth ? undefined : view.snowMarks, truth ? undefined : view.iceBreaks, view.tick, this.light, now, inView);
-    if (truth) this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView, truth.terrain);
-    else this.units.frame(view, a, overlay.selected, this.light, this.liveRaw, zoom, now, inView);
+    this.drops.frame(truth ? [] : view.letters ?? [], zoom, now, inView);
+    this.corpses.frame((truth ?? view).corpses ?? [], view.tick, winter, this.light, inView);
+    this.weather.frame((truth ?? view).spellAreas ?? [], this.mapSize, now, inView);
+    if (truth) {
+      this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView, truth.terrain);
+      this.mines.reveal(truth.seaMines ?? [], zoom, now, inView);
+    }
+    else {
+      this.units.frame(view, a, overlay.selected, this.light, this.liveRaw, zoom, now, inView);
+      this.mines.frame(view, overlay, a, zoom, now, inView);
+    }
     this.buildings.place(truth ? null : overlay, view.buildings, this.known, zoom, now);
     const sp = !truth && overlay.spotlight ? overlay.spotlight : null;
     const spotScreen = sp
@@ -441,7 +463,7 @@ export class Renderer {
     this.warm?.dispose(); this.warmSimple?.dispose();
     this.gl.canvas.remove();
     this.units.reset(); this.buildings.reset();
-    this.ground.destroy(); this.sketch.destroy(); this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.climate.destroy();
+    this.ground.destroy(); this.sketch.destroy(); this.inkFeatures.destroy(); this.liveFeatures.destroy(); this.climate.destroy(); this.weather.destroy();
     this.stage.destroy({ children: true });
     this.ink.destroy(); this.liveField.destroy(); this.progress.destroy(); this.light.destroy();
     this.gl.destroy();

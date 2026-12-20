@@ -1,6 +1,6 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { localizedRecord, tr } from '../i18n';
-import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
+import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UNIT_LIMITS, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
 import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MapKind, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { checkYard, dockSides } from '../render/dock';
@@ -78,10 +78,12 @@ const LIMITS: Partial<Record<ProductKind, string>> = localizedRecord(
   {
     minicommander: 'One per main building', cannonTower: 'Upgrade already in progress', rocketTower: 'Upgrade already in progress', fortress: 'Upgrade already in progress', castle: 'Upgrade already in progress',
     decoy: `At most ${DECOY_MAX} decoys allowed`, flagship: 'One per player',
+    apprentice: `At most ${UNIT_LIMITS.apprentice} apprentices at a time`, pigeon: `At most ${UNIT_LIMITS.pigeon} pigeons`,
   },
   {
     minicommander: 'Yksi jokaista päärakennusta kohti', cannonTower: 'Päivitys on jo käynnissä', rocketTower: 'Päivitys on jo käynnissä', fortress: 'Päivitys on jo käynnissä', castle: 'Päivitys on jo käynnissä',
     decoy: `Valejoukkoja voi olla enintään ${DECOY_MAX}`, flagship: 'Yksi pelaajaa kohti',
+    apprentice: `Oppilaita voi olla enintään ${UNIT_LIMITS.apprentice} kerralla`, pigeon: `Kyyhkyjä voi olla enintään ${UNIT_LIMITS.pigeon}`,
   },
 );
 

@@ -4,8 +4,9 @@ import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type BuildingM
 import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
 import { islesOf, ringHomes, type Isles } from './isles';
 import type { Skill } from './levels';
+import { byWing } from './post';
 import { Dice } from './rng';
-import { flies, hitsGround, isSoldier, isTower, valueOf } from './stats';
+import { hitsGround, isRaider, isSoldier, isTower, valueOf } from './stats';
 
 /** Vihollinen, jonka tekoäly muistaa nähneensä. seen = näkyy juuri nyt. sketch = tieto on scoutin piirroksesta. */
 export interface Foe { id: number; kind: UnitKind; x: number; y: number; tick: number; health: number; seen: boolean; sketch: boolean }
@@ -46,6 +47,7 @@ export interface Mind {
   // Nähdyt vihollisen lentävät (myös piirroksista, joten väärennös voi pelotella) ja milloin Air complex on viimeksi nähty.
   foeFliers: Map<number, { kind: UnitKind; x: number; y: number; tick: number }>;
   foeAirComplexAt: number;      // -1 = ei koskaan
+  wings: { tick: number; used: number; sent: number[]; total: number }; // viestikyyhkyt: tällä ajatuksella käytetyt ja lähdöt (post.ts)
   // Saaristo (naval.ts). Classicissa isles on null, walk on sama taulukko kuin land, pledge on nolla ja shore null.
   isles: Isles | null;          // saaret omasta kartasta (isles.ts)
   walk: Uint8Array;             // maasto kävelijän reittihakuun: Saaristossa kaukainen tuntematon on vettä
@@ -69,7 +71,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     foeHomes, front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
-    held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1,
+    held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
     isles: null, walk: new Uint8Array(0), pledge: { gold: 0, wood: 0 }, shore: null,
   };
   m.walk = m.land;
@@ -119,14 +121,16 @@ export function noteAsked(m: Mind, us: readonly OwnView[]): void {
 export const hasFreeMessenger = (m: Mind): boolean =>
   m.v.own.some((u) => u.kind === 'messenger' && !u.thrall && !u.busy && !u.missing);
 
-/** Kauan kuulumattomista kysytään viestinviejällä. Samalla kaatuneiden ruoka vapautuu. */
+/** Kauan kuulumattomista kysytään viestinviejällä. Samalla kaatuneiden ruoka vapautuu. Väijyvä ruutikärry on tarkoituksella yksin:
+ *  siitä kysytään harvoin. Lennossa olevasta kyyhkystä ei kysytä, eikä luurangoista, joilla ei ole omia käskyjä. */
 export function askSilent(m: Mind, patience: number): void {
   if (!hasFreeMessenger(m)) return;
   const s = mapScale(m);
   const tightFood = m.v.resources.foodCap - m.v.resources.foodUsed < 12;
-  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && u.kind !== 'messenger' && !isGone(m, u)
-    && (tightFood || (u.kind !== 'scout' && u.kind !== 'spy' && u.kind !== 'worker'))
-    && m.tick - u.seenAt > (u.kind === 'scout' || u.kind === 'spy' || u.kind === 'worker' ? 130 * SECOND * s : patience * s) && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
+  const loner = (u: OwnView): boolean => u.kind === 'scout' || u.kind === 'spy' || u.kind === 'worker' || u.kind === 'griffinRider';
+  const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && !u.raised && u.kind !== 'messenger' && u.kind !== 'pigeon' && !isGone(m, u)
+    && (tightFood || !(loner(u) || u.trap))
+    && m.tick - u.seenAt > (u.trap ? 300 : loner(u) ? 130 : patience / SECOND) * SECOND * s && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
   if (silent.length === 0) return;
   noteAsked(m, silent);
   m.game.command({ unitIds: silent.map((u) => u.id), kind: 'none', points: [], returnHome: true });
@@ -173,7 +177,7 @@ function seeLand(m: Mind): void {
     m.chartVersion = v.chartVersion;
     for (let i = 0; i < m.land.length; i++) {
       if (chart.seenAt[i] <= landAt[i] || chart.terrain[i] === T.UNKNOWN) continue;
-      const was = land[i], now = chart.terrain[i];
+      const was = land[i], now = nowFrozen || chart.terrain[i] !== T.ICE ? chart.terrain[i] : T.WATER; // säävelhon jääsilta sulaa pian: se on vettä
       landAt[i] = chart.seenAt[i];
       if (was === now) continue;
       // Vesi, jää, silta ja vuori eivät muutu: omat silmät voittavat piirroksen, ja kahden piirroksen ristiriita on epäilyttävä.
@@ -196,7 +200,7 @@ function seeLand(m: Mind): void {
         const dx = x + 0.5 - l.x, dy = y + 0.5 - l.y;
         if (dx * dx + dy * dy > r * r || liveTerrain[i] === T.UNKNOWN) continue;
         landAt[i] = m.tick; eyes[i] = 1;
-        const was = land[i], now = liveTerrain[i];
+        const was = land[i], now = nowFrozen || liveTerrain[i] !== T.ICE ? liveTerrain[i] : T.WATER;
         if (was === now) continue;
         if (!waterIceShift(was, now) && was !== T.UNKNOWN && CROSSING(was) && CROSSING(now)) doubt(m, i);
         land[i] = now; news = true;
@@ -268,7 +272,7 @@ function seeFoes(m: Mind): void {
   }
   // Lentävät muistetaan pidempään kuin muut: niihin varaudutaan torneilla ja hävittäjillä.
   for (const f of foes.values()) {
-    if (!flies(f.kind)) continue;
+    if (!isRaider(f.kind)) continue;
     const old = m.foeFliers.get(f.id);
     if (!old || f.tick > old.tick) m.foeFliers.set(f.id, { kind: f.kind, x: f.x, y: f.y, tick: f.tick });
   }
@@ -339,11 +343,14 @@ export function towersNear(m: Mind, at: Vec, r: number): FoeBuilding[] {
 
 // ---- Käskyt ----
 
-/** Liike- tai hyökkäyskäsky. Kyydissä olevia ei käsketä: käsky jäisi odottamaan purkua ja veisi ne väärään paikkaan. */
-export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'attack', points: Vec[], more: Partial<CommandSpec> = {}): void {
+/** Liike- tai hyökkäyskäsky. Kyydissä olevia ei käsketä: käsky jäisi odottamaan purkua ja veisi ne väärään paikkaan.
+ *  Kaukaisille se lähtee kyyhkyllä, kun taso sitä käyttää (urgent = kiireinen käsky). Palauttaa, lähtikö se kyyhkyllä. */
+export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'attack', points: Vec[], more: Partial<CommandSpec> = {}, urgent = false): boolean {
   const ids = us.map((u) => u.id).filter((id) => !m.aboard.has(id));
-  if (ids.length === 0 || points.length === 0) return;
-  m.game.command({ unitIds: ids, kind, points, ...more });
+  if (ids.length === 0 || points.length === 0) return false;
+  const spec: CommandSpec = { unitIds: ids, kind, points, ...more }, winged = byWing(m, spec, urgent);
+  m.game.command(spec);
+  return winged;
 }
 
 export const ownCount = (m: Mind, kind: BuildingKind): number => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind)).length;

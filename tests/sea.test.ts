@@ -48,7 +48,7 @@ const kill = (u: Unit): void => { u.hp = 0; u.dead = true; };
 
 describe('telakka', () => {
   it('3×3, 200 kultaa ja 250 puuta, 55 s, 900 hp, vaatii fortressin ja on vain Saaristossa', () => {
-    expect(BUILDINGS.shipyard).toMatchObject({ size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, requires: ['fortress'], makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'] });
+    expect(BUILDINGS.shipyard).toMatchObject({ size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, requires: ['fortress'], makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer'] });
     expect(buildingAllowed('shipyard', 'archipelago')).toBe(true);
     expect(buildingAllowed('shipyard', 'classic')).toBe(false);
     expect(buildingAllowed('barracks', 'classic')).toBe(true);
@@ -169,7 +169,7 @@ describe('telakka veteen', () => {
 describe('kuljetuslaiva', () => {
   it('arvot suunnitelman mukaan, faction-kertoimet ja kone: ei parane itsestään', () => {
     expect(TRAINING.transportShip).toMatchObject({ cost: { gold: 120, wood: 140 }, food: 2, seconds: 25 });
-    expect(STATS.transportShip).toMatchObject({ hp: 100, armor: 0, speed: 2.4 / TPS, weapon: null });
+    expect(STATS.transportShip).toMatchObject({ hp: 100, armor: 0, speed: 1.8 / TPS, weapon: null });
     expect(TRANSPORT_SLOTS.transportShip).toBe(10);
     expect(isShip('transportShip') && isMachine('transportShip')).toBe(true);
     expect(canBoard('transportShip')).toBe(false);
@@ -398,7 +398,7 @@ describe('kartta ja talvi', () => {
     for (let y = 80; y <= 82; y++) for (let x = 57; x < 88; x++) forged.push(idx(x, y));
     const a = arena('true', east, (c) => { for (const t of forged) c[t] = T.WATER; }, { mapKind: 'archipelago', seasons: false, dayNight: false });
     // Piirros on väärennetty (deceit.ts kirjaa väärennöksen); kartta saa johtaa harhaan.
-    a.w.forgeries.push({ tick: 0, by: 1, owner: 0, kind: 'scout', thing: a.b.chart, delivered: true, tiles: new Map(forged.map((t) => [t, { was: T.GRASS, now: T.WATER }])), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [] } as Forgery);
+    a.w.forgeries.push({ tick: 0, by: 1, owner: 0, kind: 'scout', thing: a.b.chart, delivered: true, tiles: new Map(forged.map((t) => [t, { was: T.GRASS, now: T.WATER }])), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [], mines: new Set(), goneMines: 0 } as Forgery);
     kingAt(a, 42.5, 31.5);
     const ship = a.put(0, 'transportShip', 48.5, 31.5);
     a.command({ unitIds: [ship.id], points: [{ x: 91.5, y: 20.5 }] });
@@ -426,8 +426,8 @@ describe('kartta ja talvi', () => {
     const y0 = ship.y;
     a.run(2 * TPS);
     const iced = y0 - ship.y;
-    expect(iced).toBeLessThan(2.4 * 2 * 0.6);
-    expect(iced).toBeGreaterThan(2.4 * 2 * 0.4);
+    expect(iced).toBeLessThan(STATS.transportShip.speed * TPS * 2 * 0.6);
+    expect(iced).toBeGreaterThan(STATS.transportShip.speed * TPS * 2 * 0.4);
     jump(season * 3 + 1);
     a.run(a.w.climate.thawLeft + 2);
     expect(a.w.ground[0][idx(46, 31)]).toBe(T.WATER);
@@ -464,7 +464,7 @@ describe('verkko ja determinismi', () => {
     a.run(5);
     const v2 = a.view();
     expect(d.decode(e.encode(v2))).toEqual(v2);
-    expect(PROTOCOL_VERSION).toBe(7);
+    expect(PROTOCOL_VERSION).toBe(8);
   });
 
   it('merimatkat ovat deterministisiä', () => {

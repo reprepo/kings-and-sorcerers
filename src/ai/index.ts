@@ -1,16 +1,21 @@
 // Tekoälyvastustaja (docs/VAIHE6.md). Pelaa samalla Game-rajapinnalla kuin ihminen ja näkee vain oman näkymänsä.
 import type { BuildingKind, Game, UnitKind, Vec } from '../sim/types';
 import { createAir, fleeByAir, forgetAir, kingAway, runAir, type Air } from './air';
+import { createCarts, runCarts, type Carts } from './carts';
 import { createDeceit, runDeceit, trainTricksters, type Deceit } from './deceit';
 import { createDefence, defend, findThreat, lastStand, outpostDefenders, type Defence } from './defence';
 import { createEconomy, kingHome, runEconomy, type Economy } from './economy';
 import { MINUTE, SECOND, gap } from './geo';
+import { createGriffins, runGriffins, type Griffins } from './griffins';
 import { SKILLS, type Level } from './levels';
+import { createMages, runMages, type Mages } from './mages';
 import { askSilent, createMind, foeBase, look, type Mind } from './mind';
 import { forgetFleet, type FleetStats } from './fleet';
+import { createMinelayer, runMinelayer, type Minelayer } from './minelayer';
 import { createNaval, fleeBySea, forgetNaval, kingAbroad, runNaval, type Naval } from './naval';
 import { Dice } from './rng';
 import { createScouting, runScouting, type Scouting } from './scouting';
+import { createShields, runShields, type Shields } from './shields';
 import { createTraining, runTraining, type Training } from './training';
 import { createWar, forgetWar, homeTroops, runWar, type War } from './war';
 
@@ -43,10 +48,14 @@ export interface AiThought {
 export interface AiState {
   war: { phase: string; launches: number; force: number };
   air: { raids: number; landings: number; flights: number };
+  recruits: { blown: number; traps: number; griffinRaids: number; caught: number; casts: Mages['casts']; mineRows: number; sweeps: number; pigeons: number }; // uusien joukkojen käyttö
   naval: (Naval['stats'] & { plan: number; voyages: string[]; fleet: FleetStats }) | null;
 }
 
-interface Brain { m: Mind; economy: Economy; training: Training; scouting: Scouting; defence: Defence; war: War; deceit: Deceit; air: Air; naval: Naval | null }
+/** Uudet joukot (UUDET_JOUKOT.md, luku 10), kukin omassa tiedostossaan. */
+interface Recruits { shields: Shields; carts: Carts; griffins: Griffins; mages: Mages; minelayer: Minelayer }
+const createRecruits = (): Recruits => ({ shields: createShields(), carts: createCarts(), griffins: createGriffins(), mages: createMages(), minelayer: createMinelayer() });
+interface Brain { m: Mind; economy: Economy; training: Training; scouting: Scouting; defence: Defence; war: War; deceit: Deceit; air: Air; naval: Naval | null; recruits: Recruits }
 
 export function createAi(opts: { seed: string; level: Level }): Ai {
   const skill = SKILLS[opts.level], dice = new Dice(`${opts.seed}/${opts.level}`);
@@ -59,7 +68,7 @@ export function createAi(opts: { seed: string; level: Level }): Ai {
       if (!brain) {
         const m = createMind(game, skill, dice);
         // Järjestys on sama kuin ennen Saaristoa: osat arpovat alkuarvonsa samasta nopasta.
-        brain = memory.brain = { m, economy: createEconomy(), training: createTraining(m), scouting: createScouting(m), defence: createDefence(), war: createWar(m), deceit: createDeceit(), air: createAir(), naval: null };
+        brain = memory.brain = { m, economy: createEconomy(), training: createTraining(m), scouting: createScouting(m), defence: createDefence(), war: createWar(m), deceit: createDeceit(), air: createAir(), naval: null, recruits: createRecruits() };
         if (m.isles) brain.naval = createNaval(m, brain.war);
         runEconomy(m, brain.economy);
         return;
@@ -96,17 +105,18 @@ export function createAi(opts: { seed: string; level: Level }): Ai {
     inspect(): AiState | null {
       const { brain } = memory;
       if (!brain) return null;
-      const { war, air, naval } = brain;
+      const { m, war, air, naval, recruits: r } = brain;
       return {
         war: { phase: war.phase, launches: war.launches, force: war.force.size },
         air: { raids: air.raids, landings: air.landings, flights: air.flights },
+        recruits: { blown: r.carts.blown, traps: r.carts.traps.size, griffinRaids: r.griffins.raids, caught: r.griffins.caught, casts: { ...r.mages.casts }, mineRows: r.minelayer.rows, sweeps: r.minelayer.sweeps, pigeons: m.wings.total },
         naval: naval ? { ...naval.stats, plan: naval.plan, fleet: naval.fleet.stats, voyages: naval.voyages.map((v) => `${v.kind}:${v.phase}:${v.riders.length}${v.site ? `@${v.site.x},${v.site.y}` : ''}`) } : null,
       };
     },
   };
 }
 
-function fight({ m, defence, war, air, naval }: Brain): void {
+function fight({ m, defence, war, air, naval, recruits }: Brain): void {
   if (m.tick > MINUTE && lastStand(m, defence)) return;
   let home = homeTroops(m, war), threat = findThreat(m, home);
   // Laajennukseen hyökätään: sen lähellä olevat joukot puolustavat, ja kotijoukot tulevat apuun.
@@ -118,4 +128,9 @@ function fight({ m, defence, war, air, naval }: Brain): void {
   runWar(m, war, threat ? threat.power - threat.ours : 0);
   runAir(m, air, war);
   if (naval) runNaval(m, naval, threat); // sodan jälkeen: maihin nousseet siirtyvät sodalle seuraavalla ajatuksella
+  runShields(m, recruits.shields);
+  runCarts(m, recruits.carts, war);
+  runGriffins(m, recruits.griffins);
+  runMages(m, recruits.mages, war);
+  runMinelayer(m, recruits.minelayer);
 }

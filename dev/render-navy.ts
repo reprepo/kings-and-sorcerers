@@ -74,6 +74,7 @@ export function navyScene(k: Kit, selected: Set<number>): Extra {
       const every = (n: number, at: number): boolean => tick % Math.ceil(n / f) === at % Math.ceil(n / f);
       if (every(28, 2)) out.push({ kind: 'cannon', from: at(fighter), to: at(foeShip), splash: 0, instant: true });
       if (every(36, 10)) out.push({ kind: 'cannon', from: at(flag), to: at(foeFlag), splash: 0, instant: true });
+      if (every(10, 4)) out.push({ kind: 'cannon', from: at(flag), to: { x: 66, y: 57 }, splash: 0.75 }); // nopea maakanuuna
       if (every(22, 6)) out.push({ kind: 'cannon', from: at(aa), to: at(bomber), splash: 0, instant: true });
       if (every(31, 15)) out.push({ kind: 'cannon', from: at(foeFlag), to: { x: flag.x - 1.4, y: flag.y + 1.1 }, splash: 0, instant: true }); // ohi: vesipatsas
       if (every(70, 20)) out.push({ kind: 'cannon', from: at(battle), to: (tick / 70) % 2 < 1 ? shore : { x: 74, y: 80 }, splash: 1.2 });

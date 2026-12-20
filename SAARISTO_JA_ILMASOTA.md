@@ -108,31 +108,35 @@ Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
 
 | Laiva | Kulta / puu | Ruoka | Aika | Hp | Panssari | Nopeus | Kantama | Vahinko |
 |---|---|---|---|---|---|---|---|---|
-| Transport ship (Kuljetuslaiva) | 120 / 140 | 2 | 25 s | 100 (ennen 450) | 0 (ennen 2) | 2,4 | – | – |
-| Fighter ship (Hävittäjälaiva) | 140 / 110 | 3 | 24 s | 320 | 1 | 3,4 | 5 | 14–18 / 1,4 s |
-| Anti-air ship (Ilmatorjuntalaiva) | 170 / 120 | 3 | 28 s | 420 | 1 | 2,6 | 7 | 16–22 / 1,5 s |
-| Battleship (Taistelulaiva) | 420 / 320 | 7 | 60 s | 1 100 | 4 | 1,5 | 7 | 50–65 / 3,5 s, alue 1,25 (ennen 1,2) |
-| Flagship (Lippulaiva) | 600 / 450 | 8 | 80 s | 1 400 | 5 | 1,8 | laivoihin 6, maalle 16 | laivoihin 30–40 / 2,5 s, maalle 6–9 / 0,25 s |
-| Fire ship (Tulilaiva), vain Brute | 60 / 80 | 1 | 14 s | 120 | 0 | 3,6 | – | 190 kerran, alue 2 |
-| Submarine (Sukellusvene), vain Noble | 180 / 120 | 2 | 35 s | 120 | 0 | 2,2 | – | – |
+| Transport ship (Kuljetuslaiva) | 120 / 140 | 2 | 25 s | 100 (ennen 450) | 0 (ennen 2) | 1,8 | maalle 3 | maalle 4–5 / 1,5 s |
+| Fighter ship (Hävittäjälaiva) | 140 / 110 | 3 | 24 s | 320 | 1 | 2,55 | laivoihin 5, maalle 3 | laivoihin 14–18 / 1,4 s, maalle 8–10 / 1,5 s |
+| Anti-air ship (Ilmatorjuntalaiva) | 170 / 120 | 3 | 28 s | 420 | 1 | 1,95 | laivoihin ja lentäviin 7, maalle 3 | 16–22 / 1,5 s, maalle 8–10 / 1,5 s |
+| Battleship (Taistelulaiva) | 420 / 320 | 7 | 60 s | 1 100 | 4 | 1,125 | 7 | 50–65 / 3,5 s, alue 1,25 (ennen 1,2) |
+| Flagship (Lippulaiva) | 600 / 450 | 8 | 120 s (kummallakin puolella) | 1 400 | 5 | 0,675 | laivoihin 6, maalle 16 | laivoihin 30–40 / 2,5 s, maalle 12–18 / 0,5 s, alue 0,75 |
+| Fire ship (Tulilaiva), vain Brute | 60 / 80 | 1 | 14 s | 120 | 0 | 2,7 | – | 190 kerran, alue 2 |
+| Submarine (Sukellusvene), vain Noble | 180 / 120 | 2 | 35 s | 120 | 0 | 1,65 | – | – |
 
-Nopeus on ruutuja sekunnissa. Factionien kertoimet pätevät kaikkiin muihin paitsi tulilaivaan ja sukellusveneeseen, joiden arvot ovat valmiita.
+Nopeus on ruutuja sekunnissa. Kaikki laivat hidastettiin 20.12.2026 kolmeen neljäsosaan entisestä, ja lippulaiva siitä vielä puoleen. Samalla käskyllä lähtevät joukot sovittavat vauhtinsa hitaimpaan, mutta lippulaivaa muut eivät odota: se tulee perässä omaa tahtiaan. Factionien kertoimet pätevät kaikkiin muihin paitsi tulilaivaan ja sukellusveneeseen, joiden arvot ovat valmiita.
 
 ### Roolit
 
-* **Transport ship** kuljettaa joukkoja eikä ammu.
+* **Kaikki laivat paitsi sukellusvene osuvat maalle** (päivitys 20.12.2026). Hävittäjä-, ilmatorjunta- ja kuljetuslaivan maatykki yltää vain **3 ruutua**, siis jousimiesten ja tornien kantaman sisältä. Taistelulaiva (7) ja lippulaiva (16) pysyivät ennallaan.
+  * Vahinko on 6 sekunnissa, kuljetuslaivalla 3, ja rakennuksiin puolet siitä.
+  * Laiva ampuu kantamalla olevia itse tulitilansa mukaan, mutta ei lähde maakohteen perään. Laivat ja lentävät menevät maakohteiden edelle. Vain hyökkäyskäsky ajaa laivan rantaan ampumapaikalle.
+  * Rannan tyhjennys jää silti taistelulaivan ja lippulaivan tehtäväksi. Tekoäly ei käytä lyhyttä maatykkiä tietoisesti, vaan sen laivat ampuvat vain ohimennen.
+* **Transport ship** kuljettaa joukkoja. Sen heikko tykki osuu vain maalle, joten merellä se on puolustuskyvytön. Se hyökkää käskystä vain, kun valittuna ei ole muita aseistettuja, eikä vihollinen pidä sitä sotalaivana kohdetta valitessaan.
 * **Fighter ship** on nopea ja halpa. Se jahtaa kuljetuslaivoja ja veneitä (vahinko kuljetuslaivaan × 1,75).
 * **Kuljetuslaiva ja air transport ovat hauraita** ja kuolevat helposti: kuljetus tarvitsee saattajan, ja sen menettäminen vie kyydissä olevat mukanaan.
 * **Anti-air ship** tekee ison vahingon lentäviin (× 2,6) ja normaalin vahingon fighter shipeihin, tulilaivoihin ja soutuveneisiin. Isoihin laivoihin vahinko on heikko (× 0,4).
 * **Battleship** voittaa muut laivat yksi vastaan yksi ja ampuu myös maalle. Se yltää vain rannan lähelle, joten saaren valtaamiseen tarvitaan aina maihinnousu. Vahinko rakennuksiin on × 2. Katapultti yltää kauemmas (8,5), joten sillä voi puolustaa rantaa. **Ammu kohtaan (G)** tulittaa valittua rantakohtaa; ammukset eivät kaada puita.
 * **Flagship** on kelluva komentaja. Sillä on oma käskytyskehä (8 ruutua, sama kuin minikomentajalla) ilman kyydissä olevaa komentajaa. Enintään 6 ruudun päässä olevat omat laivat tekevät 10 % enemmän vahinkoa. Niitä saa olla yksi pelaajaa kohti.
-  * **Pikatykki maalle** yltää 16 ruutua eli useimpien isojen saarten keskelle. Se ampuu neljä 6–9 vahingon laukausta sekunnissa (noin 30 vahinkoa sekunnissa), rakennuksiin × 1,3. Luoti osuu vain kohteeseensa.
-  * Se ampuu itse maajoukkoja ja rakennuksia, jotka oma tai liittolaisen valo näyttää: ensin aseistetut joukot ja tornit, sitten aseettomat, viimeiseksi muut rakennukset. Muureja se ampuu vain käskystä. Lippulaiva on uutena **Hyökkää vapaasti** -tilassa, ja tulitila rajoittaa myös pikatykkiä.
+  * **Nopea kanuuna maalle** yltää 16 ruutua eli useimpien isojen saarten keskelle. Se ampuu kaksi 12–18 vahingon kuulaa sekunnissa (noin 30 vahinkoa sekunnissa), rakennuksiin × 1,3. Kuula lentää ja räjähtää ensimmäiseen viholliseen 0,75 ruudun säteellä, osumaruudun ulkopuolella puolella vahingolla. Räjähdys satuttaa myös omia ja liittolaisia, muttei kaada puita eikä osu laivoihin.
+  * Se ampuu itse maajoukkoja ja rakennuksia, jotka oma tai liittolaisen valo näyttää: ensin aseistetut joukot ja tornit, sitten aseettomat, viimeiseksi muut rakennukset. Muureja se ampuu vain käskystä. Lippulaiva on uutena **Hyökkää vapaasti** -tilassa, ja tulitila rajoittaa myös maakanuunaa. Tiellä oleva muuri tai joukko pysäyttää kuulan.
   * Maakohde ei liikuta laivaa: se ei lähde kohteen perään, ja matkalla se ampuu ohi ajaessaan. Hyökkäyskäsky pysäyttää sen 16 ruudun päähän kohteesta, jos kohde näkyy; muuten laiva ajaa lähemmäs.
-  * Laivat menevät edelle: kun lippulaiva taistelee laivaa vastaan (kantama 6), pikatykki vaikenee. Vain nimetty maakohde tai maapiste ohittaa laivat.
-  * **Ammu kohtaan (G)** tulittaa maapistettä 16 ruudun päästä myös pimeään. Silloin jokainen laukaus osuu kaikkiin 0,75 ruudun säteellä, myös omiin.
-  * Vihollinen näkee pimeästä ammutusta tulesta vain osumat.
-* **Fire ship** räjähtää vihollislaivojen keskellä ja tuhoutuu itse. Räjähdys satuttaa myös omia. Jos se upotetaan ennen perille pääsyä, se ei räjähdä. *(viimeinen kohta on ehdotus)*
+  * Laivat menevät edelle: kun lippulaiva taistelee laivaa vastaan (kantama 6), maakanuuna vaikenee. Vain nimetty maakohde tai maapiste ohittaa laivat.
+  * **Ammu kohtaan (G)** tulittaa maapistettä 16 ruudun päästä myös pimeään. Oma kuula näkyy, kunnes se lentää pois valosta.
+  * Vihollinen näkee pimeästä ammutun kuulan vasta omassa valossaan eikä saa tietää, mistä se ammuttiin.
+* **Fire ship** räjähtää vihollislaivojen keskellä ja tuhoutuu itse. Maakohteeseen käsketty tulilaiva räjähtää rannassa, ja silloin räjähdys osuu myös joukkoihin ja rakennuksiin. Itsestään se hakeutuu vain laivoihin. Räjähdys satuttaa myös omia. Jos se upotetaan ennen perille pääsyä, se ei räjähdä. *(viimeinen kohta on ehdotus)*
 * **Submarine** ei hyökkää, vaan piirtää karttaa kuten scout ja näkee kaksi kertaa niin suuren alueen.
   * Vihollinen voi nähdä sen ja osua siihen vain, kun se on enintään **2 ruudun** päässä rannasta.
   * Kaksinkertainen pinta-ala tarkoittaa 12,7 ruudun näköetäisyyttä (scoutilla 9).
@@ -292,7 +296,7 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 * Uusilla ilmajoukoilla panssari on 0, koska taulukossa ei ollut panssaria.
 * Lippulaivan voi rakentaa vasta, kun pelaajalla on castle (telakka itse vaatii fortressin).
 * Ilmatorjuntalaivan "isot laivat" ovat kuljetuslaiva, taistelulaiva ja lippulaiva.
-* Tulilaiva räjähtää 1,8 ruudun päässä kohteesta ja hakeutuu vain laivoihin, ei soutuveneisiin.
+* Tulilaiva räjähtää 1,8 ruudun päässä kohteesta ja hakeutuu itsestään vain laivoihin, ei soutuveneisiin.
 * Sukellusvene kulkee jään alta täydellä nopeudella eikä riko jäätä.
 * Laiva kiertää jäällä seisovat joukot. Joukko hukkuu vain, jos kiertotietä ei ole tai se astuu laivan eteen.
 * Kuuden pelaajan suurella kartalla aloitussaaren säde on 12 ja viiden pelaajan 15, koska 17 ei mahdu.

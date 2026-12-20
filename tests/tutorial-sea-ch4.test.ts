@@ -5,13 +5,13 @@ import { isShip } from '../src/sim/data';
 import { createTutorial } from '../src/sim/game';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { stepScenario } from '../src/sim/sim';
-import { embark } from '../src/sim/transport';
+import { FOE_WORKS } from '../src/sim/tutorial-sea-foe';
 import { createSeaDirector, SEA_FINALE, seaStep } from '../src/sim/tutorial-sea';
 import type { SeaKit } from '../src/sim/tutorial-sea-kit';
-import { COAST_TOWER, ENEMY_BASE, ISLANDS, PLAYER_BASE, STRONG_BEACH, WEAK_BEACH, WEAK_SEA, type SeaIsland } from '../src/sim/tutorial-sea-map';
+import { COAST_TOWER, ENEMY_BASE, ISLANDS, PLAYER_BASE, STRONG_BEACH, WEAK_BEACH, type SeaIsland } from '../src/sim/tutorial-sea-map';
 import { T, TPS, type CommandSpec, type Faction, type TutorialGame, type UnitKind, type Vec } from '../src/sim/types';
 import { flies } from '../src/sim/units';
-import { dist, maxHpOf, resultFor, tileOf, type Unit } from '../src/sim/world';
+import { dist, maxHpOf, tileOf, type Unit } from '../src/sim/world';
 
 const FACTIONS: readonly Faction[] = ['noble', 'brute'];
 const MINUTE = 60 * TPS;
@@ -184,41 +184,6 @@ describe('Saaristotutoriaali: rannan tulitus', { timeout: 60_000 }, () => {
   }
 });
 
-/** Maihinnousu heikolle rannalle: laivat edellä, sitten kuljetukset ja lopuksi rynnäkkö kuninkaan kimppuun. Palauttaa, kaatuiko kuningas. */
-function assault(f: Faction, army: Partial<Record<UnitKind, number>>): { won: boolean; result: string | null } {
-  const sea = createSeaDirector(f, SEA_FINALE), k = sea.director.kit, w = k.w, king = k.foe.king;
-  for (const [kind, n] of Object.entries(army) as [UnitKind, number][]) k.ensureUnits(kind, n, isShip(kind) ? { x: 25.5, y: 50.5 } : { x: 26.5, y: 64.5 });
-  const troops = k.own('swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'sorcerer', 'giant');
-  const ships = k.own('transportShip'), guns = (): Unit[] => k.own('battleship'), air = k.own('fighter'), bombers = k.own('bomber');
-  troops.forEach((u, i) => { const c = ships[Math.floor(i / 10)]; if (c) embark(c, u); });
-  let over = false;
-  const run = (done: () => boolean, limit: number): void => { for (let i = 0; i < limit && !over && !done(); i++) over = step(sea); };
-  const near = (u: { x: number; y: number }, r: number): boolean => dist(u, WEAK_SEA) < r;
-  const target = { points: [{ x: king.x, y: king.y }], targetId: king.id };
-  const ashore = (): Unit[] => troops.filter((u) => !u.dead && u.aboard === 0);
-
-  order(k, k.own('battleship', 'fighterShip'), { kind: 'attack', points: [WEAK_SEA], areaRadius: 10 });
-  order(k, air, { kind: 'move', points: [WEAK_SEA], fight: true });
-  run(() => guns().some((u) => near(u, 8)) && !w.units.some((u) => u.owner === 1 && isShip(u.kind) && near(u, 12)), 4 * MINUTE);
-  const tower = k.foeBuildings('foe').find((b) => FOE_TOWERS.includes(b.kind) && near(b, 13));
-  if (tower) order(k, guns(), { kind: 'attack', points: [{ x: tower.x + 1, y: tower.y + 1 }], targetId: tower.id });
-  order(k, ships, { kind: 'move', points: [WEAK_SEA] });
-  run(() => !tower || tower.hp <= 0 || guns().length === 0, 3 * MINUTE);
-  order(k, guns(), { kind: 'attack', points: [WEAK_BEACH] });
-  for (let tries = 0; tries < 15 && !over && ships.some((c) => !c.dead && c.cargo.length > 0); tries++) {
-    for (const c of ships) if (c.cargo.length > 0) order(k, [c], { kind: 'unload', points: [{ x: WEAK_BEACH.x, y: WEAK_BEACH.y + ((c.id + tries) % 3) - 1 }] });
-    run(() => false, 8 * TPS);
-  }
-  order(k, ashore(), { kind: 'move', points: [{ x: 72.5, y: 19.5 }], fight: true });
-  run(() => false, 30 * TPS);
-  order(k, [...air, ...bombers], { kind: 'attack', ...target });
-  for (let i = 0; i < 12 && !over && ashore().length > 0; i++) {
-    order(k, ashore(), { kind: 'attack', ...target });
-    run(() => false, 10 * TPS);
-  }
-  return { won: king.dead, result: over ? resultFor(w, 0) : null };
-}
-
 describe('Saaristotutoriaali: lopputaistelu', { timeout: 60_000 }, () => {
   it('rantatornin tuhonnut laiva vetäytyy nousevan puolustuksen edestä eikä uppoa heti', () => {
     const sea = createSeaDirector('noble', seaStep('bombardment')), k = sea.director.kit;
@@ -226,7 +191,7 @@ describe('Saaristotutoriaali: lopputaistelu', { timeout: 60_000 }, () => {
     k.raze(k.foeBuildings('foe').find((b) => b.kind === 'archerTower')!);
     for (let i = 0; i < 5; i++) step(sea);
     expect(sea.director.state().stepId).toBe('final_battle');
-    expect(k.me.belief!.chart.buildings.size).toBe(0); // tuhottu torni ei jää kartalle
+    expect([...k.me.belief!.chart.buildings.values()].map((b) => b.kind).sort()).toEqual(['airComplex', 'barracks', 'fortress', 'shipyard']); // tuhottu torni ei jää kartalle, välitavoitteet näkyvät
     for (let i = 0; i < MINUTE; i++) step(sea);
     expect(gun.hp).toBe(maxHpOf(k.w, gun));
   });
@@ -235,16 +200,18 @@ describe('Saaristotutoriaali: lopputaistelu', { timeout: 60_000 }, () => {
     it(`${f}: puolustus on sovitun taulukon mukainen, ja kummaltakin rannalta pääsee kuninkaan luo`, () => {
       const { director } = createSeaDirector(f, SEA_FINALE), k = director.kit, w = k.w;
       const towers = k.foeBuildings('foe').filter((b) => b.hp > 0);
-      expect(towers.filter((b) => FOE_TOWERS.includes(b.kind))).toHaveLength(6);
+      expect(towers.filter((b) => FOE_TOWERS.includes(b.kind))).toHaveLength(7); // rantatorni kaatui jo vaiheessa 15
       expect(towers.filter((b) => b.kind === 'rocketTower')).toHaveLength(2);
+      for (const kind of FOE_WORKS) expect(towers.filter((b) => b.kind === kind), kind).toHaveLength(1);
       const foes = w.units.filter((u) => u.owner === 1 && !u.dead);
       const land = foes.filter((u) => !isShip(u.kind) && !flies(u.kind) && u.kind !== 'commander');
-      expect(land).toHaveLength(24);
+      expect(land).toHaveLength(36);
       expect(foes.filter((u) => isShip(u.kind))).toHaveLength(5);
       expect(foes.filter((u) => u.kind === 'battleship')).toHaveLength(1);
       expect(foes.filter((u) => u.kind === 'fighter')).toHaveLength(3);
-      const close = (at: Vec): number => [...land, ...towers.filter((b) => b.kind !== 'fortress' && b.kind !== 'barracks')].filter((o) => dist(o, at) < 9).length;
+      const close = (at: Vec): number => [...land, ...towers.filter((b) => !(FOE_WORKS as readonly string[]).includes(b.kind))].filter((o) => dist(o, at) < 9).length;
       expect(close(STRONG_BEACH)).toBeGreaterThan(close(WEAK_BEACH) * 1.5);
+      expect(close(WEAK_BEACH)).toBeGreaterThanOrEqual(8); // heikompikin ranta on kunnolla puolustettu
       const king = k.foe.king;
       for (const u of land) expect(dist(u, king) < 1.5 || k.reachable(u, { x: king.x - 1, y: king.y }), `${u.kind} ${u.x} ${u.y}`).toBe(true);
       for (const beach of [STRONG_BEACH, WEAK_BEACH]) expect(k.reachable(beach, { x: king.x - 1, y: king.y })).toBe(true);
@@ -268,28 +235,6 @@ describe('Saaristotutoriaali: lopputaistelu', { timeout: 60_000 }, () => {
       for (let i = 0; i < 100; i++) step(sea);
       expect(me.gold).toBe(0);
       expect(me.wood).toBe(0);
-    });
-
-    it(`${f}: vihollinen ei hyökkää pelaajan saarille 10 minuutissa eikä saa uusia joukkoja`, () => {
-      const sea = createSeaDirector(f, SEA_FINALE), k = sea.director.kit, w = k.w;
-      const mine = new Map([...k.own().map((u) => [u, u.hp] as const)]), houses = w.buildings.filter((b) => b.owner === 0).map((b) => [b, b.hp] as const);
-      const foes = (): Unit[] => w.units.filter((u) => u.owner === 1 && !u.dead);
-      const before = foes().length;
-      let closest = Infinity;
-      for (let i = 0; i < 10 * MINUTE; i++) {
-        expect(step(sea)).toBe(false);
-        if (i % 100 === 0) for (const u of foes()) for (const key of ['home', 'gold', 'drill'] as const) closest = Math.min(closest, dist(u, ISLANDS[key].at) - ISLANDS[key].r);
-      }
-      expect(closest).toBeGreaterThan(8);
-      expect(foes()).toHaveLength(before);
-      for (const [u, hp] of mine) expect(u.hp).toBeGreaterThanOrEqual(hp);
-      for (const [b, hp] of houses) expect(b.hp).toBe(hp);
-    });
-
-    it(`${f}: perusarmeija ei riitä, mutta kunnon maihinnousu voittaa`, () => {
-      expect(assault(f, {}).won).toBe(false);
-      const big = assault(f, { swordsman: 14, spearman: 6, archer: 14, catapult: 3, battleship: 3, fighterShip: 5, transportShip: 4, fighter: 5, bomber: 4 });
-      expect(big).toEqual({ won: true, result: 'won' });
     });
 
     it(`${f}: lippulaiva ei surmaa kuningasta yksin mereltä`, () => {

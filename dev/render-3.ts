@@ -59,7 +59,7 @@ export function magicScene(scene: string, k: Kit): MagicExtra {
 
   /** Vihollisen scoutin piirros pelaajan tukikohdasta. */
   function sketch(): MagicExtra {
-    const chart: Chart = { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map(), buildings: new Map() };
+    const chart: Chart = { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() };
     for (let i = 0; i < N * N; i++) { const x = i % N, y = (i / N) | 0; if (Math.hypot(x - 76, y - 74) < 15 || Math.hypot(x - 64, y - 62) < 9) chart.terrain[i] = truth[i]; }
     const add = (kind: UnitKind, x: number, y: number, age = 0): void => { const id = k.nextId(); chart.marks.set(id, { id, kind, x, y, tick: view.tick - age * MARK_FADE_TICKS }); };
     const house = (kind: BuildingKind, x: number, y: number): void => { const id = k.nextId(); chart.buildings.set(id, { id, kind, x, y, size: BUILDINGS[kind].size, tick: view.tick }); };

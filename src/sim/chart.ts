@@ -8,6 +8,7 @@ export function emptyChart(size = MAP_SIZE): Chart {
     marks: new Map(),
     buildings: new Map(),
     mines: [],
+    seaMines: new Map(),
   };
 }
 
@@ -28,6 +29,7 @@ export function clearChart(c: Chart): void {
   c.marks.clear();
   c.buildings.clear();
   c.mines.length = 0;
+  c.seaMines.clear();
 }
 
 /** Merkitsee kartan kokonaan käsiteltäväksi (kun siihen kirjoitetaan drawDiscin ohi). */
@@ -108,6 +110,13 @@ export function mergeChart(into: Chart, sketch: Chart): { newTiles: number; newM
       newMarks++;
     }
     into.marks.set(id, { ...mark });
+    changed = true;
+  }
+
+  for (const [id, m] of sketch.seaMines) {
+    if (into.seaMines.has(id)) continue;
+    into.seaMines.set(id, { ...m });
+    newMarks++;
     changed = true;
   }
 

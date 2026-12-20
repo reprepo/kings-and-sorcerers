@@ -7,9 +7,9 @@ import type { CameraView } from '../src/audio/spatial';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { artNames, type ArtName } from '../src/render/art';
 import { auraTargets } from '../src/render/orders';
-import { LEAD_DEPTH, leadMask, seaDepth } from '../src/render/sea';
+import { LEAD_DEPTH, leadMask, seaDepth, winterIce } from '../src/render/sea';
 import { BUILDINGS, FLAGSHIP, isShip } from '../src/sim/data';
-import { T, type BuildingView, type EnemyView, type GameView, type HitView, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
+import { T, type BuildingView, type EnemyView, type GameView, type HitView, type OwnView, type Season, type UnitKind, type Vec } from '../src/sim/types';
 import { productProblem, productsOf } from '../src/ui/economy';
 import { BUILDING_ACTION_KEYS, PRODUCT_KEYS } from '../src/ui/hotkeys';
 import { canAttackGround, canHit, canHitBuildings, isArmed, isLeader, recipients, routeMisses, shoreReach } from '../src/ui/logic';
@@ -68,7 +68,9 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
 
   it('osumasäännöt vastaavat simulaatiota', () => {
     expect(canHit('fighterShip', 'transportShip')).toBe(true);
-    expect(canHit('fighterShip', 'swordsman')).toBe(false);
+    expect(canHit('fighterShip', 'swordsman')).toBe(true); // lyhyt maatykki
+    expect(canHit('transportShip', 'swordsman')).toBe(true);
+    expect(canHit('transportShip', 'fighterShip')).toBe(false);
     expect(canHit('fighterShip', 'messenger', true)).toBe(true); // soutava vene on merellä
     expect(canHit('antiAirShip', 'fighter')).toBe(true);
     expect(canHit('battleship', 'swordsman')).toBe(true);
@@ -82,13 +84,16 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     expect(canHit('flagship', 'fighter')).toBe(false);
     expect(canAttackGround('flagship')).toBe(true);
     expect(canAttackGround('fighterShip')).toBe(false);
-    expect(canHitBuildings('fireShip')).toBe(false);
+    expect(canHitBuildings('fireShip')).toBe(true);
+    expect(canHitBuildings('submarine')).toBe(false);
   });
 
   it('kursori kertoo, miksi valitut eivät osu', () => {
-    expect(cannotHitReason(['fighterShip'], { unit: 'swordsman' })).toMatch(/battleship/i);
-    expect(cannotHitReason(['fireShip'], { unit: 'swordsman' })).toMatch(/Fire ships/);
-    expect(cannotHitReason(['fighterShip'], { building: true })).toMatch(/flagship/i);
+    for (const k of ['fighterShip', 'antiAirShip', 'fireShip', 'transportShip'] as const) {
+      expect(cannotHitReason([k], { unit: 'swordsman' }), k).toBeNull();
+      expect(cannotHitReason([k], { building: true }), k).toBeNull();
+    }
+    expect(cannotHitReason(['transportShip'], { unit: 'fighterShip' })).toMatch(/only at land/);
     expect(cannotHitReason(['flagship'], { building: true })).toBeNull();
     expect(cannotHitReason(['flagship'], { unit: 'swordsman' })).toBeNull();
     expect(cannotHitReason(['fighterShip'], { unit: 'fighter' })).toMatch(/anti-air/i);
@@ -100,7 +105,7 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     // Aseettomat eivät saa selitystä.
     expect(cannotHitReason(['submarine'], { unit: 'swordsman' })).toBeNull();
     setLang('fi');
-    expect(cannotHitReason(['fighterShip'], { unit: 'swordsman' })).toMatch(/taistelulaiva/i);
+    expect(cannotHitReason(['transportShip'], { unit: 'fighterShip' })).toMatch(/vain maalle/);
   });
 
   it('lippulaivan hyökkäysreitti kelpaa, kun maatykki yltää merestä kohteeseen', () => {
@@ -158,6 +163,12 @@ describe('railot', () => {
     expect(leadMask(thawed, N).every((x) => x === 0)).toBe(true);
   });
 
+  it('säävelhon jääsilta kesällä ei tee rannoista railoja', () => {
+    const has = (season: Season, thawWarning = false): boolean => winterIce({ season, thawWarning });
+    expect([has('summer'), has('autumn'), has('spring'), winterIce(null)]).toEqual([false, false, false, false]);
+    expect([has('winter'), has('spring', true)]).toEqual([true, true]); // keväällä jää on vielä hetken rannoilla
+  });
+
   it('pikkukartalla railo on tumma ja erottuu jäästä ja tavallisesta vedestä', () => {
     for (const mode of ['ink', 'live'] as const) {
       const lead = seaTerrainColor(T.WATER, mode, 'winter', 1, false, false, true);
@@ -184,7 +195,7 @@ const view = (o: Partial<GameView> = {}): GameView => ({
   tick: 0, result: null, base: { x: 40, y: 40 }, faction: 'noble', enemyFaction: 'brute',
   resources: { gold: 200, wood: 200, foodUsed: 2, foodCap: 10 }, upgrades: { weapons: 0, armor: 0 }, buildings: [], mines: [],
   commander: { x: 40, y: 40 }, commandAreas: [],
-  chart: { terrain: new Uint8Array(80 * 80).fill(T.WATER), seenAt: new Int32Array(1), marks: new Map(), buildings: new Map(), mines: [] },
+  chart: { terrain: new Uint8Array(80 * 80).fill(T.WATER), seenAt: new Int32Array(1), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
   chartVersion: 0, lights: [{ x: 40, y: 40, px: 40, py: 40, r: 16 }], liveTerrain: new Uint8Array(1), liveTerrainVersion: 0,
   own: [], ally: null, allyUnits: [], allyBuildings: [], spectating: false, enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],
   ...o,
@@ -203,11 +214,16 @@ describe('merisodan äänet', () => {
     expect(hitSound(hit({}), null, false, false)).toBe('cannon'); // tykkitorni
   });
 
-  it('lippulaivan pikatykki kuuluu ampujan kohdalta kerran laukausta kohti', () => {
+  it('lippulaivan nopea kanuuna kuuluu ampujan kohdalta kerran laukausta kohti, ja pieni räjähdys hiljempaa perillä', () => {
     const sink = new SpySink(), tr = new WorldAudioTracker(sink);
-    tr.update(view({ tick: 1 }), CAM);
-    tr.update(view({ tick: 2, hits: [hit({ kind: 'volley', to: { x: 52, y: 40 } })] }), CAM);
-    expect(sink.events.filter((e) => e.name === 'rapidGun').map((e) => e.pos)).toEqual([{ x: 40, y: 40 }]);
+    const own = [unit('flagship', { x: 40, y: 40 })], to = { x: 52, y: 40 };
+    const ball = { id: 7, kind: 'cannon' as const, x: 40, y: 40, px: 40, py: 40, z: 1.6, pz: 1.6, angle: 0, from: { x: 40, y: 40 } };
+    tr.update(view({ tick: 1, own }), CAM);
+    tr.update(view({ tick: 2, own, shots: [ball] }), CAM);
+    tr.update(view({ tick: 3, own, shots: [{ ...ball, x: 41, px: 40 }] }), CAM);
+    tr.update(view({ tick: 4, own, hits: [hit({ from: { x: 51, y: 40 }, to, z: 0.3, splash: 0.75 })] }), CAM);
+    const guns = sink.events.filter((e) => e.name === 'quickCannon' || e.name === 'cannon' || e.name === 'waterSplash');
+    expect(guns.map((e) => [e.name, e.pos])).toEqual([['quickCannon', { x: 40, y: 40 }], ['waterSplash', to]]); // kartta on kokonaan vettä
   });
 
   it('ampuja tunnistetaan laivaksi vain, jos laiva on lähtöpisteessä', () => {

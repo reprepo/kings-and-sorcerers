@@ -1,28 +1,32 @@
 // Osumat: yksi malli kaikille aseille, myös torneille. Ase osuu vain oikeisiin kerroksiin (maa, ilma, maan alla),
 // ja kaikki räjähdykset / laajat iskut (splash) satuttavat myös omia yksiköitä ja rakennuksia (mutta eivät ampujaa itseään).
 import { isNightSpy } from './climate';
-import { CATAPULT_TREE_HITS } from './data';
+import { CATAPULT_TREE_HITS, FORTS, WEATHER } from './data';
 import { changeTerrain } from './movement';
+import { cartsNear, ignite, sparks } from './powder';
 import { razer } from './raze';
 import { centreOf, inRect, nearestPoint, rectDist } from './places';
+import { arrowShare, parry } from './shield';
 import { fly, launch, launches, leadPoint } from './shots';
 import { T, idx, type Team, type Vec } from './types';
-import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, hitsBuildings, isArmed, layerOf, type Weapon } from './units';
+import { BUILDING_ARMOR, TRAIL_TICKS, armorFactor, flies, hasMainGun, hitsBuildings, layerOf, type Weapon } from './units';
+import { soaked } from './weather';
 import { TREE_WOOD } from './workers';
 import { cloaked, devRule, dist, spared, vec, type Building, type Unit, type World } from './world';
 
 export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
 
 /** Voiko vastapuoli huomata yksikön: paljastumaton vakooja näyttää omalta, öinen vakooja on täysin näkymätön, ja maan alla olevasta kertoo vain tuore kohouma.
+ *  Heinäkuormaksi naamioitunut ruutikärry on osa maisemaa (powder.ts).
  *  Kuljetuksen kyydissä olevaa ei näe kukaan: näkyvissä on vain kuljetus. Sukelluksissa olevaa sukellusvenettä ei huomaa kukaan. */
 export function noticeable(w: World, u: Unit): boolean {
-  if (u.dead || u.safe || u.aboard !== 0 || u.dived || cloaked(w, u) || isNightSpy(w, u)) return false;
+  if (u.dead || u.safe || u.aboard !== 0 || u.dived || u.hay !== 0 || cloaked(w, u) || isNightSpy(w, u)) return false;
   if (u.kind === 'spy') return w.tick < u.exposedUntil;
   return !u.burrowed || (u.mound !== null && w.tick - u.mound.tick <= TRAIL_TICKS);
 }
 
 // Valejoukko on kohteena sama kuin joukko, jolta se näyttää, kunnes vihollinen on tunnistanut sen.
-export const looksArmed = (u: Unit): boolean => isArmed(u.looks && !u.unmasked ? u.looks : u.kind);
+export const looksArmed = (u: Unit): boolean => hasMainGun(u.looks && !u.unmasked ? u.looks : u.kind);
 export const canAim = (weapon: Weapon, u: Unit): boolean => (u.looks && !u.unmasked && flies(u.looks) ? weapon.hits.includes('air') : canHit(weapon, u));
 
 /** Hallittu joukko, joka osuu omistajansa puoleen, on sille tästä lähtien vihollinen. */
@@ -35,8 +39,10 @@ const TOUCH = 0.01; // näin lähellä rakennuksen reunaa räjähtänyt ammus os
 
 export let hurtSeq = 0;
 
-function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): void {
-  if (!devRule(w, 'god', t.owner)) t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
+/** Palauttaa true, jos kilpimies torjui iskun. */
+export function strikeUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): boolean {
+  const blocked = parry(w, t, weapon, attacker);
+  if (!blocked && !devRule(w, 'god', t.owner)) t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
   const own = razer(w, attacker, t);
   if (own) { // käskystä tuhottava oma ei puolustaudu, pakene eikä hälytä muita avuksi
     if (own.master !== t.master) w.news.push({ kind: 'betrayed', owner: t.master, by: own.master, what: null, unit: t.kind, at: vec(t), unitId: t.id });
@@ -47,10 +53,11 @@ function hurtUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: n
     blame(w, attacker, t.team);
   }
   if (t.hp <= 0) { t.hp = 0; t.dead = true; }
+  return blocked;
 }
 
 function hurtBuilding(w: World, b: Building, weapon: Weapon, damage: number, attacker: number): void {
-  if (!devRule(w, 'god', b.owner)) b.hp -= damage * weapon.building * armorFactor(BUILDING_ARMOR);
+  if (!devRule(w, 'god', b.owner)) b.hp -= damage * weapon.building * (FORTS.has(b.kind) ? weapon.forts ?? 1 : 1) * armorFactor(BUILDING_ARMOR);
   const own = razer(w, attacker, b);
   if (own) {
     if (own.master !== b.owner) w.news.push({ kind: 'betrayed', owner: b.owner, by: own.master, what: b.kind, at: centreOf(b), unitId: 0 });
@@ -73,9 +80,10 @@ export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Wea
       : Math.floor(t.x) === Math.floor(at.x) && Math.floor(t.y) === Math.floor(at.y));
   const share = (t: Unit | Building): number =>
     damage * (main && t !== main ? weapon.around : 1) * (weapon.outside < 1 && !onTile(t) ? weapon.outside : 1);
+  const carts = sparks(weapon) ? cartsNear(w, at) : [];
   for (const u of w.units) {
-    if (u.dead || u.safe || u.id === attacker || spared(team, u) || !canHit(weapon, u)) continue;
-    if (dist(u, at) <= radius) hurtUnit(w, u, weapon, share(u), attacker);
+    if (u.dead || u.safe || u.id === attacker || carts.includes(u) || spared(team, u) || !canHit(weapon, u)) continue;
+    if (dist(u, at) <= radius) strikeUnit(w, u, weapon, share(u), attacker);
   }
   for (const b of w.buildings) {
     if (b.hp <= 0 || b.id === attacker || !hitsBuildings(weapon)) continue;
@@ -97,27 +105,26 @@ export function blast(w: World, team: Team, at: Vec, radius: number, weapon: Wea
     }
     if (felled.length > 0) changeTerrain(w, felled, T.GRASS, null);
   }
+  ignite(w, carts);
 }
 
 export const isBuilding = (t: Unit | Building): t is Building => 'builders' in t;
 
-/** Yksi lyönti tai laukaus. power = ampujan vahinkokerroin. Lentävä ammus tekee vahingon vasta osuessaan (stepShots). */
-export function fire(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, target: Unit | Building): void {
+/** Yksi lyönti tai laukaus. power = ampujan vahinkokerroin, dive = griipin syöksy. Lentävä ammus tekee vahingon vasta osuessaan (stepShots). */
+export function fire(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, target: Unit | Building, dive = false): void {
   const damage = w.rng.int(weapon.dmgMin, weapon.dmgMax) * power;
   if (launches(weapon)) { launch(w, shooter, from, weapon, damage, isBuilding(target) ? nearestPoint(from, target) : leadPoint(w, from, weapon, target)); return; }
   const at = isBuilding(target) ? nearestPoint(from, target) : vec(target);
-  w.hits.push({ kind: weapon.look, from: vec(from), to: at, splash: weapon.splash });
+  const hit: World['hits'][number] = { kind: weapon.look, from: vec(from), to: at, splash: weapon.splash, ...(dive ? { dive: true as const } : {}) };
+  w.hits.push(hit);
   if (weapon.splash > 0) blast(w, shooter.team, at, weapon.splash, weapon, damage, shooter.id, target);
   else if (isBuilding(target)) { if (hitsBuildings(weapon)) hurtBuilding(w, target, weapon, damage, shooter.id); }
-  else if (!spared(shooter.team, target)) hurtUnit(w, target, weapon, damage, shooter.id);
+  else if (!spared(shooter.team, target) && strikeUnit(w, target, weapon, weapon.look === 'arrow' ? damage * arrowShare(w, from, target) : damage, shooter.id)) hit.blocked = true;
 }
 
-/** Laukaus suoraan maapisteeseen (aluevahinkojoukkojen hyökkäys maahan). Heti osuva ase (lippulaivan maatykki) tekee vahingon radius-säteellä. */
-export function fireAt(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, to: Vec, radius = weapon.splash): void {
-  const damage = w.rng.int(weapon.dmgMin, weapon.dmgMax) * power;
-  if (launches(weapon)) { launch(w, shooter, from, weapon, damage, to); return; }
-  w.hits.push({ kind: weapon.look, from: vec(from), to: vec(to), splash: radius, by: shooter.team });
-  blast(w, shooter.team, to, radius, weapon, damage, shooter.id);
+/** Laukaus suoraan maapisteeseen (aluevahinkojoukkojen hyökkäys maahan). Kaikkien niiden ammus lentää. */
+export function fireAt(w: World, shooter: { id: number; team: Team }, from: Vec, weapon: Weapon, power: number, to: Vec): void {
+  launch(w, shooter, from, weapon, w.rng.int(weapon.dmgMin, weapon.dmgMax) * power, to);
 }
 
 /** Ammukset lentävät askeleen. Joukot ovat jo liikkuneet, joten osuma ratkeaa samoista paikoista, jotka näkymä näyttää. */
@@ -129,7 +136,8 @@ export function stepShots(w: World): void {
     if (!at) return true;
     const { weapon } = s;
     w.hits.push({ kind: weapon.look, from: { x: s.px, y: s.py }, to: at, splash: weapon.splash, z: s.pz });
-    blast(w, s.team, at, weapon.splash, weapon, s.damage, s.attacker);
+    const wet = weapon.look === 'fireball' && soaked(w, at); // säävelhon sumu sammuttaa tulipallosta puolet
+    blast(w, s.team, at, weapon.splash, weapon, wet ? s.damage * WEATHER.soakedBlast : s.damage, s.attacker);
     return false;
   });
 }

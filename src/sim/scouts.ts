@@ -3,20 +3,22 @@ import { drawDisc, unbindChartBounds } from './chart';
 import { unitSight } from './climate';
 import { forgeryOf } from './deceit';
 import { drawnAs } from './magic';
+import { chartMines } from './mines';
 import { rectDist, tileRect, tilesOf } from './places';
 import { T, idx, type Chart, type Team, type Vec } from './types';
 import { noticeable } from './weapons';
+import { throughFog } from './weather';
 import { mineWorkers } from './workers';
 import { asOwned, dist, type Unit, type World } from './world';
 
 export function drawSketch(w: World, u: Unit): void {
   if (u.thrall) { drawHeld(w, u); return; }
   const s = u.sketch!;
-  const sight = unitSight(w, u.kind);
+  const sight = unitSight(w, u.kind, u);
   drawDisc(s, w.ground[u.team], u.x, u.y, sight, w.tick);
   for (const e of w.units) {
     // Hallittu oma ei näytä viholliselta.
-    if (e.team === u.team || (e.thrall && w.players[e.owner].team === u.team) || e.burrowed || !noticeable(w, e) || dist(e, u) > sight) continue;
+    if (e.team === u.team || (e.thrall && w.players[e.owner].team === u.team) || e.burrowed || !noticeable(w, e) || dist(e, u) > throughFog(w, sight, e)) continue;
     const owner = w.players[e.owner];
     s.marks.set(e.id, {
       id: e.id, kind: drawnAs(u, e, s.marks.get(e.id)?.kind), x: e.x, y: e.y, tick: w.tick,
@@ -25,6 +27,7 @@ export function drawSketch(w: World, u: Unit): void {
   }
   drawBuildings(w, s, u.team, u, sight);
   drawMines(w, s, u, sight);
+  chartMines(w, s, u.minesGone, [u], u.team);
   // Paikka nähtiin juuri tyhjänä: vanha merkintä pois. Palaava lähettiscout ei pyyhi valmista piirrostaan matkalla.
   if (!u.safe) for (const [id, m] of s.marks) if (m.tick < w.tick && seenNow(w, s, m)) s.marks.delete(id);
   for (const [id, b] of s.buildings) if (b.tick < w.tick && seenNow(w, s, { x: b.x + b.size / 2, y: b.y + b.size / 2 })) s.buildings.delete(id);
@@ -36,7 +39,7 @@ export function drawSketch(w: World, u: Unit): void {
  */
 function drawHeld(w: World, u: Unit): void {
   const N = w.mapSize;
-  const s = u.sketch!, { team } = asOwned(u), f = forgeryOf(w, s), sight = unitSight(w, u.kind);
+  const s = u.sketch!, { team } = asOwned(u), f = forgeryOf(w, s), sight = unitSight(w, u.kind, u);
   unbindChartBounds(s);
   const hidden = new Set(w.buildings.filter((b) => b.team !== team && rectDist(u, b) <= sight).flatMap((b) => tilesOf(b, N))), truth = w.ground[team];
   for (let y = Math.max(0, Math.floor(u.y - sight)); y <= Math.min(N - 1, Math.floor(u.y + sight)); y++) {

@@ -1,16 +1,16 @@
 // Saaristotutoriaali, luku 4: Talvi ja loppu. Jää, rannan tulitus ja lopputaistelu. Täällä on myös vihollisen linnoitus.
-import { canPlaceOn } from './buildings';
 import { setTutorialClimate } from './climate';
 import { BUILDINGS, isShip } from './data';
 import { halt } from './movement';
 import { breaksIce } from './naval';
 import { centreOf } from './places';
 import { drawBuildings } from './scouts';
-import { ensureFunds, findFreeBuildSpot, rescueUnitsFromIce } from './tutorial-kit';
-import { chk, type FoeOptions, type SeaKit, type SeaStep } from './tutorial-sea-kit';
+import { ensureFunds, rescueUnitsFromIce } from './tutorial-kit';
+import { FOE_WORKS, FORT, raise, SeaFoe } from './tutorial-sea-foe';
+import { chk, type SeaKit, type SeaStep } from './tutorial-sea-kit';
 import { COAST_TOWER, ENEMY_BASE, HARBOUR, HOME_SEA, ISLANDS, PLAYER_BASE } from './tutorial-sea-map';
-import { T, TPS, type BuildingKind, type Faction, type UnitKind, type Vec } from './types';
-import { dist, maxHpOf, tileOf, vec, type Building, type Unit } from './world';
+import { T, TPS, type BuildingKind, type Faction, type Vec } from './types';
+import { dist, tileOf, vec, type Building, type Unit } from './world';
 
 // ---- Vihollisen pääsaari ----
 
@@ -18,42 +18,6 @@ import { dist, maxHpOf, tileOf, vec, type Building, type Unit } from './world';
 const KING_SPOT: Vec = { x: 76.5, y: 25.5 };
 /** Näihin kuningas väistää lippulaivan tulta: jokaisesta meren paikasta katsoen ainakin yksi on kantaman ulkopuolella. */
 const COVER: readonly Vec[] = [{ x: 74.5, y: 24.5 }, { x: 82.5, y: 24.5 }, { x: 79.5, y: 19.5 }];
-/** Linnoitus ja parakit näkyvät alusta asti: vasen yläruutu. */
-const FORT: readonly [BuildingKind, number, number][] = [['fortress', 78, 22], ['barracks', 81, 26]];
-
-/** Lopputaistelun tornit: lounaisranta vahva, luoteisranta heikko, loput kuninkaan ympärillä. Rantatorni (COAST_TOWER) on näiden lisäksi. */
-const TOWER_PLACES: readonly [BuildingKind, number, number][] = [
-  ['cannonTower', 68, 31], ['archerTower', 70, 35], ['cannonTower', 72, 30],
-  ['archerTower', 69, 14],
-  ['archerTower', 76, 18], ['cannonTower', 73, 26],
-  ['rocketTower', 75, 21], ['rocketTower', 75, 28],
-];
-interface Post { at: Vec; o: FoeOptions; units: readonly UnitKind[] }
-/** Vartiojoukot. Maajoukot ja hävittäjät saavat ajaa takaa liekansa verran; taistelulaiva pitää paikkansa. Mikään lieka ei yllä kultasaarelle. */
-const POSTS: readonly Post[] = [
-  // Lounaisranta
-  { at: { x: 68.5, y: 34.5 }, o: { hold: false, leash: 10 }, units: ['swordsman', 'swordsman', 'spearman', 'spearman', 'archer', 'archer'] },
-  { at: { x: 71.5, y: 33.5 }, o: { leash: 6 }, units: ['catapult', 'archer'] },
-  // Luoteisranta
-  { at: { x: 69.5, y: 16.5 }, o: { hold: false, leash: 10 }, units: ['swordsman', 'spearman', 'spearman', 'archer'] },
-  // Linnoitus
-  { at: { x: 75.5, y: 24.5 }, o: { hold: false, leash: 10 }, units: ['swordsman', 'swordsman', 'spearman', 'spearman', 'spearman', 'cavalry'] },
-  { at: { x: 77.5, y: 26.5 }, o: { hold: false, leash: 8 }, units: ['archer', 'archer', 'archer', 'archer', 'catapult', 'spearman'] },
-  // Laivat rantojen edustalla
-  { at: { x: 61.5, y: 34.5 }, o: { leash: 5 }, units: ['battleship'] },
-  { at: { x: 63.5, y: 37.5 }, o: { hold: false, leash: 5 }, units: ['fighterShip', 'fighterShip'] },
-  { at: { x: 62.5, y: 11.5 }, o: { hold: false, leash: 6 }, units: ['fighterShip', 'antiAirShip'] },
-  // Ilmajoukot
-  { at: { x: 77.5, y: 20.5 }, o: { hold: false, leash: 12 }, units: ['fighter', 'fighter', 'fighter'] },
-];
-
-/** Pystyttää vihollisen rakennuksen annettuun kohtaan tai sen viereen, jos pelaaja on rakentanut tielle. */
-function raise(k: SeaKit, kind: BuildingKind, x: number, y: number): void {
-  const free = (p: Vec): boolean => canPlaceOn(k.w.ground[1]!, kind, p, 'archipelago') === 'ok';
-  const at = free({ x, y }) ? { x, y } : findFreeBuildSpot(k.w, kind, { x, y });
-  if (free(at)) k.raiseFoe(kind, at.x, at.y);
-}
-const standing = (k: SeaKit, kind: BuildingKind): boolean => k.foeBuildings('foe').some((b) => b.kind === kind);
 
 /** Vihollisen linnoitus pääsaarella heti ottelun alussa. Palauttaa kuninkaan. Lopputaistelun puolustus täydennetään vasta vaiheessa 16. */
 export function placeFoeFort(k: SeaKit): Unit {
@@ -64,22 +28,6 @@ export function placeFoeFort(k: SeaKit): Unit {
 
 /** Vihollisen rantatornit, joihin laiva yltää. */
 const coastTowers = (k: SeaKit): Building[] => k.foeBuildings('foe').filter((b) => b.kind === 'archerTower' || b.kind === 'cannonTower');
-
-/** Saarta vartioiva laiva ja sen oma paikka. */
-interface Picket { ship: Unit; at: Vec; r: number }
-
-/** Lopputaistelun puolustus: tornit, joukot, laivat ja hävittäjät. Pelaajan jo tuhoama linnoitus rakentuu uudestaan. Palauttaa liikkuvat laivat. */
-function raiseGarrison(k: SeaKit): Picket[] {
-  const pickets: Picket[] = [];
-  for (const [kind, x, y] of FORT) if (!standing(k, kind)) raise(k, kind, x, y);
-  for (const [kind, x, y] of TOWER_PLACES) raise(k, kind, x, y);
-  for (const { at, o, units } of POSTS) for (const kind of units) {
-    const u = k.spawnFoe(kind, at, o);
-    if (isShip(kind) && o.hold === false && o.leash) pickets.push({ ship: u, at: vec(u), r: o.leash });
-  }
-  k.foe.king.hp = maxHpOf(k.w, k.foe.king);
-  return pickets;
-}
 
 /** Kuningas väistää lippulaivaa, joka ampuu häntä kaukaa mereltä: muuten yksi laiva ratkaisisi lopputaistelun. Muuten hän pysyy paikallaan. */
 function kingTakesCover(k: SeaKit): void {
@@ -93,29 +41,15 @@ function kingTakesCover(k: SeaKit): void {
   k.orderFoe([king], { kind: 'move', points: [to] });
 }
 
-const COAST_WATCH = 33;          // näin kaukana saaren keskeltä rantaa tulittavan laivan kimppuun käydään
-const HUNT_TICKS = 5 * TPS;
-
-/** Vihollisen laivat käyvät saarta tulittavan taistelulaivan tai lippulaivan kimppuun ja palaavat sitten paikoilleen. */
-function defendCoast(k: SeaKit, pickets: readonly Picket[]): void {
-  const raider = k.own('battleship', 'flagship')
-    .filter((u) => k.w.tick - u.foughtAt <= HUNT_TICKS && dist(u, ISLANDS.foe.at) <= COAST_WATCH)
-    .sort((a, b) => dist(a, ISLANDS.foe.at) - dist(b, ISLANDS.foe.at))[0];
-  for (const { ship, at, r } of pickets) {
-    k.setLeash(ship, raider ? { at: ISLANDS.foe.at, r: COAST_WATCH + 1 } : { at, r });
-    if (raider && ship.target === 0) k.orderFoe([ship], { kind: 'attack', points: [vec(raider)], targetId: raider.id });
-  }
-}
-
 // ---- Pelaajan lähtötilanne lopputaistelussa ----
 
 const BARRACKS_YARD: Vec = { x: 26.5, y: 63.5 };
 const SUPPLY = { gold: 3000, wood: 2200, food: 40 };
 
 /** Vaiheen 15 laiva jäi juuri nousevan puolustuksen eteen: se vetäytyy kantamien ulkopuolelle, jottei se uppoa ennen kuin pelaaja ehtii reagoida. */
-const RETREAT: Vec = { x: 46.5, y: 41.5 };
+const RETREAT: Vec = { x: 46.5, y: 41.5 }, GUNS_REACH = 33;
 function pullBack(k: SeaKit): void {
-  for (const u of k.own()) if (isShip(u.kind) && u.aboard === 0 && dist(u, ISLANDS.foe.at) < COAST_WATCH) k.place(u, k.freeSpot(u.kind, RETREAT));
+  for (const u of k.own()) if (isShip(u.kind) && u.aboard === 0 && dist(u, ISLANDS.foe.at) < GUNS_REACH) k.place(u, k.freeSpot(u.kind, RETREAT));
   k.syncBelief();
 }
 
@@ -231,10 +165,10 @@ export function chapterFour(faction: Faction): SeaStep[] {
       const ship = gunships(k).length > 0, yard = k.building('shipyard'), tower = coastTowers(k).find((b) => targets?.has(b.id));
       return {
         titleEn: 'Shell the enemy shore', titleFi: 'Tulita vihollisen rantaa',
-        bodyEn: 'Summer is back and the ice has melted. Your Fortress is now a Castle, which unlocks the Flagship. Click the Shipyard and build a Battleship [B] or a Flagship [F]. Sail it to the enemy island, press Attack ground [G] and click the tower on the shore. Of all ships, only these two can fire at land.',
-        bodyFi: 'Kesä palasi ja jää suli. Linnoituksesi on nyt Linna, joten voit tehdä myös lippulaivan. Klikkaa telakkaa ja tee Taistelulaiva [B] tai Lippulaiva [F]. Aja se vihollisen saaren edustalle, paina Ammu kohtaan [G] ja klikkaa rannan tornia. Laivoista vain nämä kaksi ampuvat maalle.',
-        tipEn: 'The Battleship reaches 7 tiles and is strong against buildings. The Flagship reaches 16 tiles on land and carries its own command radius.',
-        tipFi: 'Taistelulaiva yltää 7 ruutua ja on vahva rakennuksia vastaan. Lippulaiva yltää maalle 16 ruutua ja tuo käskyalueen mukanaan.',
+        bodyEn: 'Summer is back and the ice has melted. Your Fortress is now a Castle, which unlocks the Flagship. Click the Shipyard and build a Battleship [B] or a Flagship [F]. Sail it to the enemy island, press Attack ground [G] and click the tower on the shore. Other ships reach only 3 tiles inland.',
+        bodyFi: 'Kesä palasi ja jää suli. Linnoituksesi on nyt Linna, joten voit tehdä myös lippulaivan. Klikkaa telakkaa ja tee Taistelulaiva [B] tai Lippulaiva [F]. Aja se vihollisen saaren edustalle, paina Ammu kohtaan [G] ja klikkaa rannan tornia. Muut laivat yltävät maalle vain 3 ruutua.',
+        tipEn: 'The Battleship reaches 7 tiles and is strong against buildings. The Flagship reaches 16 tiles on land and carries its own command radius, but it is very slow.',
+        tipFi: 'Taistelulaiva yltää 7 ruutua ja on vahva rakennuksia vastaan. Lippulaiva yltää maalle 16 ruutua ja tuo käskyalueen mukanaan, mutta on hyvin hidas.',
         checklist: [
           chk('gunship', ship, 'Build a Battleship or a Flagship', 'Tee taistelulaiva tai lippulaiva'),
           chk('tower', shelled(k), 'Destroy a tower on the enemy shore', 'Tuhoa torni vihollisen rannalta'),
@@ -246,13 +180,15 @@ export function chapterFour(faction: Faction): SeaStep[] {
   };
 
   // ---- 16. Lopputaistelu ----
-  let pickets: Picket[] = [];
+  let foe: SeaFoe | null = null;
   const finale: SeaStep = {
     id: 'final_battle',
     enter(k) {
       pullBack(k);
       wipeRuins(k);
-      pickets = raiseGarrison(k);
+      foe = new SeaFoe(k);
+      foe.raiseGarrison();
+      for (const b of k.foeBuildings('foe')) if ((FOE_WORKS as readonly BuildingKind[]).includes(b.kind)) drawBuildings(k.w, k.me.belief!.chart, k.me.team, centreOf(b), 1); // välitavoitteet näkyvät kartalla, tornit eivät
       standardArmy(k);
       // Kertatäydennys: tämän jälkeen varat tulevat kaivoksista.
       k.foodRoom(SUPPLY.food);
@@ -260,17 +196,23 @@ export function chapterFour(faction: Faction): SeaStep[] {
     },
     tick(k) {
       kingTakesCover(k);
-      if (k.w.tick % HUNT_TICKS === 0) defendCoast(k, pickets);
+      foe!.tick();
     },
     done: () => false, // ottelu päättyy kuninkaan kuolemaan
     skip() { /* viimeistä vaihetta ei voi ohittaa */ },
     card: (k) => ({
       titleEn: 'Final battle: slay the enemy King!', titleFi: 'Lopputaistelu: surmaa vihollisen kuningas!',
-      bodyEn: 'The enemy King stands beside his fortress in the middle of his island. Use any means you like: ships, landings, aircraft, magic or forgeries. The southwest beach is heavily defended, the northwest beach less so. The enemy guards its island but never attacks yours, so take your time to build an army and land as often as you need. Gold and wood now come only from your workers, and your own King can now die.',
-      bodyFi: 'Vihollisen kuningas seisoo linnoituksensa vieressä saarensa keskellä. Valitse keinot itse: laivat, maihinnousut, ilmajoukot, taikuus tai väärennökset. Lounaisranta on vahvasti puolustettu, luoteisranta heikommin. Vihollinen vartioi saartaan mutta ei hyökkää sinun saarillesi, joten kokoa armeija rauhassa ja nouse maihin niin monta kertaa kuin tarvitset. Kultaa ja puuta saat nyt vain työläisiltä, ja oma kuninkaasi voi nyt kuolla.',
-      tipEn: 'Sink the enemy ships first, shell the beach towers with Battleships, and only then bring in the transports.',
-      tipFi: 'Upota ensin vihollisen laivat, tulita rannan tornit taistelulaivoilla ja tuo kuljetuslaivat vasta sitten.',
-      checklist: [chk('king', k.foe.king.dead, 'Defeat the enemy King', 'Surmaa vihollisen kuningas')],
+      bodyEn: 'The enemy King stands beside his fortress in the middle of his island. The enemy also attacks you: the first wave sets out in about three minutes, and the waves of warships, bombers and landings grow stronger. You are warned before each one, so leave some troops at home. Fallen enemies are replaced until you destroy the buildings listed below. The southwest beach is heavily defended, the northwest beach less so. Gold and wood now come only from your workers, and your own King can now die.',
+      bodyFi: 'Vihollisen kuningas seisoo linnoituksensa vieressä saarensa keskellä. Vihollinen myös hyökkää: ensimmäinen aalto lähtee noin kolmen minuutin päästä, ja sotalaivojen, pommittajien ja maihinnousujen aallot kovenevat. Saat varoituksen ennen jokaista, joten jätä osa joukoista kotiin. Kaatuneiden tilalle tulee uusia, kunnes tuhoat alla luetellut rakennukset. Lounaisranta on vahvasti puolustettu, luoteisranta heikommin. Kultaa ja puuta saat nyt vain työläisiltä, ja oma kuninkaasi voi nyt kuolla.',
+      tipEn: 'Build up your army and fleet first. Shell the northwest beach towers with Battleships and the Flagship, keep fighters and Anti-Air Ships beside them, and land with several full transports at once.',
+      tipFi: 'Kasvata ensin armeija ja laivasto. Tulita luoteisrannan tornit taistelulaivoilla ja lippulaivalla, pidä niiden vierellä hävittäjiä ja ilmatorjuntalaivoja ja nouse maihin usealla täydellä kuljetuslaivalla yhtä aikaa.',
+      checklist: [
+        chk('king', k.foe.king.dead, 'Defeat the enemy King', 'Surmaa vihollisen kuningas'),
+        chk('foe-barracks', !foe!.stands('barracks'), 'Destroy the barracks: no new soldiers', 'Tuhoa parakit: ei uusia sotilaita', true),
+        chk('foe-shipyard', !foe!.stands('shipyard'), 'Destroy the shipyard: no new ships or landings', 'Tuhoa telakka: ei uusia laivoja eikä maihinnousuja', true),
+        chk('foe-air', !foe!.stands('airComplex'), 'Destroy the air complex: no new aircraft', 'Tuhoa ilmakeskus: ei uusia lentokoneita', true),
+        chk('foe-fortress', !foe!.stands('fortress'), 'Destroy the fortress: all reinforcements and waves stop', 'Tuhoa linnoitus: kaikki täydennykset ja aallot loppuvat', true),
+      ],
       spotlight: { at: ENEMY_BASE, radius: 8, key: 'finale' },
     }),
   };

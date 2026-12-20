@@ -146,6 +146,10 @@ export interface HudActions {
   /** Kumi: tyhjentää §-piirrokset omalta ruudulta. */
   erase(): void;
   centerOn(p: Vec): void;
+  /** Ilmoitus hallitusta: valitaan se ja avataan väärentäminen. */
+  openPrey(unitId: number, at: Vec): void;
+  /** Avaa vihollisen kyyhkyltä poimitun kirjeen. */
+  openLetter?(id: number): void;
   home(): void;
   quit(): void;
   spectate?: (mode: SpectatorMode, target?: number) => void;
@@ -375,7 +379,9 @@ export class Hud {
       this.list.append(this.entry(e));
       this.lastLog = e.id;
       if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
-      if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg, undefined, this.sea)); // pelaajan oma käsky ei onnistunut
+      if (e.msg?.k === 'seaRaid') this.sayCenter(formatLogMsg(e.msg), 5000); // hyökkäykseen pitää ehtiä varautua
+      if (e.msg && e.unitId !== undefined && e.at) this.offer(formatLogMsg(e.msg), e.unitId, e.at);
+      if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noFreePigeons' || e.msg?.k === 'pigeonsGrounded' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg, undefined, this.sea)); // pelaajan oma käsky ei onnistunut
     }
     while (this.logEntries.length > 50) this.logEntries.shift();
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();
@@ -459,9 +465,10 @@ export class Hud {
   private entry(e: LogEntry): HTMLElement {
     const text = e.msg ? formatLogMsg(e.msg, undefined, this.sea) : e.text;
     const inner = [h('time', {}, formatTime(e.tick)), h('span', {}, text)];
-    const at = e.at;
+    const at = e.at, prey = e.unitId;
+    if (at && prey !== undefined) return h('li', { class: e.tone }, h('button', { type: 'button', title: tr('Select and forge', 'Valitse ja väärennä'), onclick: () => this.act.openPrey(prey, at) }, ...inner));
     return h('li', { class: e.tone }, at
-      ? h('button', { type: 'button', title: tr('Show location on map', 'Näytä paikka kartalla'), onclick: () => this.act.centerOn(at) }, ...inner)
+      ? h('button', { type: 'button', title: tr('Show location on map', 'Näytä paikka kartalla'), onclick: () => { this.act.centerOn(at); if (e.msg?.k === 'letterFound' || e.msg?.k === 'letterRead') this.act.openLetter?.(e.msg.id); } }, ...inner)
       : h('div', {}, ...inner));
   }
 
@@ -551,6 +558,12 @@ export class Hud {
   say(text: string): void {
     setText(this.toast, text); show(this.toast, true);
     this.toastUntil = performance.now() + Math.max(2600, text.length * 65);
+  }
+  /** Klikattava ilmoitus automaattihallinnan saaliista. */
+  private offer(text: string, unitId: number, at: Vec): void {
+    this.toast.replaceChildren(h('button', { type: 'button', onclick: () => { show(this.toast, false); this.toastUntil = 0; this.act.openPrey(unitId, at); } }, text));
+    show(this.toast, true);
+    this.toastUntil = performance.now() + 9000;
   }
   sayCenter(text: string, ms = 2600): void {
     setText(this.centerNotice, text); show(this.centerNotice, true);

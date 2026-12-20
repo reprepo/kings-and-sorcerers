@@ -542,11 +542,11 @@ export function drawPreviewGoal(c: Ctx, color: string): void { // 64 x 64
 
 // ---- Käskyjonon numeroidut pysähdykset ----
 
-/** board = nousu kuljetuksen kyytiin, unload = purku kyydistä. */
-export type StopIcon = 'move' | 'attack' | 'gather' | 'build' | 'cast' | 'follow' | 'board' | 'unload';
-export const STOP_ICONS: readonly StopIcon[] = ['move', 'attack', 'gather', 'build', 'cast', 'follow', 'board', 'unload'];
-const STOP_INK: Record<StopIcon, string> = { move: '#33200f', attack: '#a3200f', gather: '#9a6a12', build: '#7b4a22', cast: '#6a35ad', follow: '#1e667e', board: '#2f7a46', unload: '#a8542a' };
-const STOP_PALE: Record<StopIcon, string> = { move: '#fffbe6', attack: '#ffb7a3', gather: '#ffe08a', build: '#efc894', cast: '#dcbcff', follow: '#b8e8f5', board: '#bfeccb', unload: '#ffc9a6' };
+/** board = nousu kuljetuksen kyytiin, unload = purku kyydistä, mine = merimiinojen lasku. */
+export type StopIcon = 'move' | 'attack' | 'gather' | 'build' | 'cast' | 'follow' | 'board' | 'unload' | 'mine';
+export const STOP_ICONS: readonly StopIcon[] = ['move', 'attack', 'gather', 'build', 'cast', 'follow', 'board', 'unload', 'mine'];
+const STOP_INK: Record<StopIcon, string> = { move: '#33200f', attack: '#a3200f', gather: '#9a6a12', build: '#7b4a22', cast: '#6a35ad', follow: '#1e667e', board: '#2f7a46', unload: '#a8542a', mine: '#34495a' };
+const STOP_PALE: Record<StopIcon, string> = { move: '#fffbe6', attack: '#ffb7a3', gather: '#ffe08a', build: '#efc894', cast: '#dcbcff', follow: '#b8e8f5', board: '#bfeccb', unload: '#ffc9a6', mine: '#c3d3de' };
 
 /** Pyöreä merkki numerolle, kohta 46, 56. Lajin kuva kulmassa. preview = vielä lähettämätön. */
 export function drawStop(c: Ctx, kind: StopIcon, preview: boolean): void { // 112 x 100
@@ -570,6 +570,10 @@ export function drawStop(c: Ctx, kind: StopIcon, preview: boolean): void { // 11
     const up = kind === 'board', [y0, y1] = up ? [45, 27] : [25, 45], d = up ? 1 : -1, col = STOP_INK[kind];
     p.line([[86, y0], [86, y1 + d * 6]], 8.5, '#33200f'); p.line([[86, y0], [86, y1 + d * 6]], 4.4, col);
     p.shape([[75, y1 + d * 10], [86, y1 - d * 1], [97, y1 + d * 10]], col, 2.2, '#33200f', 0);
+  }
+  else if (kind === 'mine') {
+    for (const a of [0, 0.785, 1.571, 2.356]) { const x = Math.cos(a) * 15, y = Math.sin(a) * 15; p.line([[86 - x, 28 - y], [86 + x, 28 + y]], 4, '#1d2329'); }
+    p.oval(86, 28, 10, 10, '#4a5864', 2.4, '#1d2329');
   }
   else small(kind === 'gather' ? 'pick' : 'hammer', 0.5);
 }

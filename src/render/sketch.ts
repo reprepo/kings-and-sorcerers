@@ -12,7 +12,7 @@ import { Stamps } from './stamps';
 import { Figure } from './units';
 
 /** Siveltimen kohta: keskimmäinen maastoruutu, sen uusi arvo ja siveltimen sivu ruutuina (oletus 1), lisättävä joukkomerkintä tai lisättävä rakennus (vasen yläruutu). */
-export type SketchHover = { tile: number; value: number; size?: 1 | 3 } | { mark: UnitKind; x: number; y: number } | { building: BuildingKind; x: number; y: number };
+export type SketchHover = { tile: number; value: number; size?: 1 | 3 } | { mark: UnitKind; x: number; y: number } | { building: BuildingKind; x: number; y: number } | { mine: true; x: number; y: number };
 type InView = (x: number, y: number) => boolean;
 
 const VIOLET = 0x7a3fc4, PALE = 0xf0e0ff;
@@ -27,6 +27,7 @@ export class SketchLayer {
   private marks = new Container({ sortableChildren: true });
   private brush = new Graphics();
   private ghost: Stamps;
+  private mines: Stamps;
   private houses = new Map<number, House>();
   private figures = new Map<number, Figure>();
   private fresh = true;                      // piirros avattiin juuri: näytetään heti valmiina
@@ -41,7 +42,9 @@ export class SketchLayer {
     this.light.update([{ x: -99, y: -99, px: -99, py: -99, r: 0 }], 1, false);
     const ghost = new Container();
     this.ghost = new Stamps(art, ghost);
-    this.view.addChild(this.features.view, this.buildings, this.marks, this.brush, ghost);
+    const mines = new Container();
+    this.mines = new Stamps(art, mines);
+    this.view.addChild(this.features.view, mines, this.buildings, this.marks, this.brush, ghost);
   }
 
   get open(): boolean { return !!this.chart; }
@@ -91,6 +94,10 @@ export class SketchLayer {
     }
     for (const [id, h] of this.houses) if (!chart.buildings.has(id)) { h.root.destroy({ children: true }); this.houses.delete(id); }
 
+    this.mines.begin();
+    for (const m of chart.seaMines.values()) if (inView(m.x, m.y)) this.mines.put('seamine.ink', m.x, m.y, Math.max(1, 15 / tilePx));
+    this.mines.end();
+
     this.paint(faction, tilePx, now);
   }
 
@@ -117,6 +124,8 @@ export class SketchLayer {
       const k = Math.max(1, 25 / (tilePx * 1.7));
       g.ellipse(o.x * U, (o.y + 0.3) * U, 0.62 * k * U, 0.34 * k * U).fill({ color: VIOLET, alpha: 0.2 }).stroke({ width: Math.max(2, 1.8 * px), color: VIOLET, alpha: 0.9 });
       st.put(unitArt(o.mark, faction, 'mark'), o.x, o.y + 0.3, k, a + 0.1);
+    } else if (o && 'mine' in o) {
+      st.put('seamine.ink', o.x, o.y, Math.max(1, 15 / tilePx), a + 0.2, 0, 0xc9a8ff);
     } else if (o) {
       const size = BUILDINGS[o.building].size;
       square(o.x, o.y, size, VIOLET, 0.16);

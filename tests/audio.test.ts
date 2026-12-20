@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MUSIC_TRACKS, nextShuffleQueue } from '../src/audio/music';
-import type { PlayOptions, SfxName } from '../src/audio/sfx';
+import { SfxSynth, type PlayOptions, type SfxName } from '../src/audio/sfx';
 import { SoundLimiter, spatialize, type CameraView } from '../src/audio/spatial';
 import { WorldAudioTracker, type WorldSoundSink } from '../src/audio/world-tracker';
-import type { BuildingView, EnemyView, GameView, OwnView, Vec } from '../src/sim/types';
+import { T, type BuildingView, type EnemyView, type GameView, type OwnView, type SpellAreaView, type Vec } from '../src/sim/types';
 
 const CAM: CameraView = { x: 40, y: 40, halfW: 16, halfH: 10, zoom: 32 };
 
@@ -20,7 +20,7 @@ function makeView(overrides: Partial<GameView> = {}): GameView {
     mines: [],
     commander: { x: 40, y: 40 },
     commandAreas: [],
-    chart: { terrain: new Uint8Array(1), seenAt: new Int32Array(1), marks: new Map(), buildings: new Map(), mines: [] },
+    chart: { terrain: new Uint8Array(1), seenAt: new Int32Array(1), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
     chartVersion: 0,
     lights: [{ x: 40, y: 40, px: 40, py: 40, r: 16 }],
     liveTerrain: new Uint8Array(1),
@@ -235,7 +235,7 @@ describe('maailman ääniseuraaja', () => {
         ownUnit(1, { kind: 'mole', burrowed: true }),
         ownUnit(2, { hidden: 'cloak' }),
         ownUnit(3, { kind: 'archer' }),
-        ownUnit(99, { kind: 'scout', thrall: { until: 500, edit: null } }),
+        ownUnit(99, { kind: 'scout', thrall: { until: 500, total: 1200, edit: null } }),
       ],
       buildings: [
         building(10, { progress: 1 }),
@@ -291,5 +291,167 @@ describe('maailman ääniseuraaja', () => {
       ],
     }), CAM);
     expect(sink.names()).not.toContain('noticeGood');
+  });
+
+  it('kentauri ja luurankoratsastaja kavioivat, kyyhky ja griippi räpyttävät', () => {
+    const step = (kind: OwnView['kind']): SpySink => {
+      const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+      tracker.update(makeView({ own: [ownUnit(1, { kind })] }), CAM);
+      tracker.update(makeView({ tick: 20, own: [ownUnit(1, { kind, x: 40.3, state: 'moving' })] }), CAM);
+      return sink;
+    };
+    for (const kind of ['centaur', 'skeletonRider'] as const) expect(step(kind).names(), kind).toEqual(['hoofStep']);
+    expect(step('pigeon').names()).toEqual(['pigeonWings']);
+    const griffin = step('griffinRider');
+    expect(griffin.names()).toEqual(['pigeonWings']);
+    expect(griffin.events[0]!.opts!.pitch).toBeLessThan(1);
+  });
+
+  it('nostettu luuranko nousee omalla äänellään eikä koulutuksen fanfaarilla', () => {
+    const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+    tracker.update(makeView(), CAM);
+    tracker.update(makeView({ tick: 1, own: [ownUnit(5, { kind: 'skeletonArcher' })] }), CAM);
+    expect(sink.names()).toEqual(['raiseDead']);
+  });
+
+  it('kyyhkyn putoaminen kuuluu vain näkyvästä osumasta, ei perille pääsystä eikä kaukaa', () => {
+    const gone = (own: boolean, hits: GameView['hits']): SfxName[] => {
+      const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+      tracker.update(makeView(own ? { own: [ownUnit(1, { kind: 'pigeon' })] } : { enemies: [enemyUnit(9, { kind: 'pigeon', hp: 5, maxHp: 15 })] }), CAM);
+      tracker.update(makeView({ tick: 1, hits }), CAM);
+      return sink.names();
+    };
+    const arrow: GameView['hits'] = [{ kind: 'arrow', from: { x: 45, y: 40 }, to: { x: 41, y: 40 }, splash: 0 }];
+    for (const own of [true, false]) {
+      expect(gone(own, [])).toEqual([]);
+      expect(gone(own, arrow)).toEqual(['arrow', 'pigeonFall']);
+    }
+  });
+
+  /** Äänet, jotka kuuluvat siirtymästä näkymästä toiseen. */
+  const between = (before: Partial<GameView>, after: Partial<GameView>): SpySink => {
+    const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+    tracker.update(makeView({ tick: 1, ...before }), CAM);
+    tracker.update(makeView({ tick: 2, ...after }), CAM);
+    return sink;
+  };
+  const at: Vec = { x: 41, y: 40 };
+  const here = (o: Partial<GameView['hits'][number]>): GameView['hits'][number] => ({ kind: 'fireball', from: at, to: at, splash: 1.5, ...o });
+
+  it('torjunta ja syöksy soivat omina ääninään tavallisen iskun sijasta, ja torjuttu syöksy on torjunta', () => {
+    const blow = here({ kind: 'melee', from: { x: 40, y: 40 }, splash: 0 });
+    expect(between({}, { hits: [blow] }).names()).toEqual(['melee']);
+    expect(between({}, { hits: [{ ...blow, blocked: true }] }).names()).toEqual(['shieldParry']);
+    expect(between({}, { hits: [{ ...blow, dive: true }] }).names()).toEqual(['griffinDive']);
+    expect(between({}, { hits: [{ ...blow, dive: true, blocked: true }] }).names()).toEqual(['shieldParry']);
+  });
+
+  it('tainnutus ja laskeutuminen kuuluvat alkaessaan, kerran askeleella ja vain jos joukon näki jo ennestään', () => {
+    const foes = (o: Partial<EnemyView>, n = 5): EnemyView[] => Array.from({ length: n }, (_, i) => enemyUnit(50 + i, { kind: 'griffinRider', ...o }));
+    expect(between({ enemies: foes({}) }, { enemies: foes({ stunned: true }) }).names()).toEqual(['stun']);
+    expect(between({ enemies: foes({}) }, { enemies: foes({ landed: true }) }).names()).toEqual(['griffinLand']);
+    expect(between({ enemies: foes({ stunned: true, landed: true }) }, { enemies: foes({ stunned: true, landed: true }) }).names()).toEqual([]);
+    expect(between({ enemies: foes({ landed: true }) }, { enemies: foes({}) }).names()).toEqual([]); // nousu on hiljainen
+    expect(between({}, { enemies: foes({ stunned: true, landed: true }) }).names()).toEqual([]); // tuli näkyviin valmiiksi maassa
+  });
+
+  it('viestinviejän kertoma laskeutuminen ei kuulu: kaukana olevaa ei näe', () => {
+    const far = (o: Partial<OwnView>): OwnView[] => [ownUnit(1, { kind: 'griffinRider', live: false, ...o })];
+    expect(between({ own: far({}) }, { own: far({ landed: true }) }).names()).toEqual([]);
+    expect(between({ own: far({}) }, { own: far({ landed: true, live: true }) }).names()).toEqual([]);
+    expect(between({ own: far({ live: true }) }, { own: far({ landed: true, live: true }) }).names()).toEqual(['griffinLand']);
+  });
+
+  it('ruutikärry, merimiina ja tulilaiva räjähtävät kukin omalla äänellään ilman toista kuolinääntä', () => {
+    const sea = { terrain: new Uint8Array(64 * 64).fill(T.WATER), seenAt: new Int32Array(64 * 64), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() };
+    const cart = (o: Partial<EnemyView> = {}): EnemyView => enemyUnit(7, { kind: 'powderCart', ...at, hp: 50, ...o });
+    const ship = ownUnit(8, { kind: 'fireShip', ...at });
+    expect(between({ enemies: [cart()] }, { hits: [here({})] }).names()).toEqual(['powderBlast']);
+    expect(between({ own: [ownUnit(7, { kind: 'powderCart', ...at })] }, { hits: [here({})] }).names()).toEqual(['powderBlast']); // oma räjähdys ei ole hyökkäys
+    expect(between({ chart: sea }, { chart: sea, hits: [here({})] }).names()).toEqual(['mineBlast']);
+    expect(between({ chart: sea, own: [ship] }, { chart: sea, hits: [here({ splash: 2 })] }).names()).toEqual(['fireShipBlast']);
+    // Ammuttu kärry vain hajoaa, ja velhon lentänyt tulipallo on yhä tulipallo.
+    expect(between({ enemies: [cart()] }, { hits: [here({ kind: 'arrow', from: { x: 45, y: 40 }, splash: 0 })] }).names()).toEqual(['arrow', 'unitDeath']);
+    expect(between({}, { hits: [here({ z: 0.4 })] }).names()).toEqual(['fireball']);
+  });
+
+  it('räjähdys ja torjunta kuuluvat suurenkin taistelun läpi', () => {
+    const crowd = Array.from({ length: 30 }, () => here({ kind: 'melee', from: { x: 40, y: 40 }, to: { x: 40, y: 40.5 }, splash: 0 }));
+    const far: Vec = { x: 50, y: 44 };
+    const names = between({}, { hits: [...crowd, here({ from: far, to: far }), here({ kind: 'melee', to: far, splash: 0, blocked: true })] }).names();
+    expect(names).toHaveLength(6);
+    expect(names).toEqual(expect.arrayContaining(['powderBlast', 'shieldParry', 'melee']));
+  });
+
+  it('miinan laskeminen kuuluu omalta puolelta, vihollisen miinan huomaaminen ei', () => {
+    const mine = (id: number, own = true) => ({ id, x: 41, y: 40 + id, own });
+    expect(between({ seaMines: [mine(1)] }, { seaMines: [mine(1), mine(2), mine(3, false)] }).names()).toEqual(['mineDrop']);
+    expect(between({ seaMines: [mine(1)] }, { seaMines: [mine(1)] }).names()).toEqual([]);
+    const chart = makeView().chart;
+    expect(between({}, { chart: { ...chart, seaMines: new Map([[9, { id: 9, x: 41, y: 40 }]]) } }).names()).toEqual([]);
+  });
+
+  it('salama jyrähtää, ja ruumiin räjäytys erottuu tulipallosta ilman taian yleistä ääntä', () => {
+    const magic = here({ kind: 'magic', from: { x: 40, y: 40 }, splash: 0 });
+    expect(between({}, { hits: [here({ kind: 'lightning', splash: 0 })] }).names()).toEqual(['thunder']);
+    expect(between({}, { hits: [magic, here({ z: 0, splash: 1.25 })] }).names()).toEqual(['corpseBlast']);
+    expect(between({}, { hits: [here({ z: 0, splash: 1.25, from: { x: 40.2, y: 40 } })] }).names()).toEqual(['fireball']);
+    const bones = ownUnit(5, { kind: 'skeleton', ...at, raised: { until: 900, by: 1 } });
+    expect(between({}, { own: [bones], hits: [magic] }).names().filter((n) => n !== 'marchStep')).toEqual(['raiseDead']);
+  });
+
+  it('säävelhon alue kuuluu alkaessaan lajinsa äänellä, kerran ja vain jos paikka oli jo näkyvissä', () => {
+    const area = (kind: SpellAreaView['kind'], o: Partial<SpellAreaView> = {}): SpellAreaView => ({ id: 3, kind, ...at, r: 3, tiles: [], cracking: false, ...o });
+    for (const [kind, name] of [['fog', 'fogHiss'], ['mud', 'mudSplash'], ['headwind', 'windGust'], ['iceBridge', 'iceCrack']] as const) {
+      expect(between({}, { spellAreas: [area(kind)] }).names(), kind).toEqual([name]);
+      expect(between({ spellAreas: [area(kind)] }, { spellAreas: [area(kind)] }).names(), kind).toEqual([]);
+      expect(between({ lights: [{ x: 10, y: 10, px: 10, py: 10, r: 5 }] }, { spellAreas: [area(kind)] }).names(), kind).toEqual([]);
+    }
+    expect(between({}, { spellAreas: [area('fog'), area('fog', { id: 4 })] }).names()).toEqual(['fogHiss']);
+  });
+
+  it('jääsilta halkeaa ja sulaa yhdellä rouskahduksella, hukkuminen kuuluu täytenä murtumisena', () => {
+    const bridge = (cracking: boolean): SpellAreaView[] => [{ id: 3, kind: 'iceBridge', ...at, r: 2.5, tiles: [1, 2, 3], cracking }];
+    const sink = new SpySink(), tracker = new WorldAudioTracker(sink);
+    tracker.update(makeView({ tick: 1, spellAreas: bridge(false) }), CAM);
+    for (let tick = 2; tick < 102; tick++) tracker.update(makeView({ tick, spellAreas: bridge(true) }), CAM);
+    expect(sink.names()).toEqual(['iceCrack']);
+    const tiles = (drowned: number) => Array.from({ length: 10 }, (_, i) => ({ x: 38 + i, y: 40, drowned }));
+    tracker.update(makeView({ tick: 102, iceBreaks: tiles(0) }), CAM);
+    expect(sink.names()).toEqual(['iceCrack', 'iceCrack']);
+    expect(between({}, { iceBreaks: [...tiles(0), { x: 41, y: 41, drowned: 1 }] }).names()).toEqual(['iceCrack', 'iceBreak']);
+  });
+
+  it('automaattikaappaus soi kerran: ei loitsun, hallinnan eikä ilmoituksen ääntä päälle', () => {
+    const log: GameView['log'] = [{ id: 1, tick: 2, text: 'Velho kaappasi', msg: { k: 'preyCaught', kind: 'scout' }, at, unitId: 9, tone: 'good' }];
+    const prey = ownUnit(9, { kind: 'scout', ...at, px: at.x, thrall: { until: 500, total: 1200, edit: null } });
+    const magic = here({ kind: 'magic', from: { x: 40, y: 40 }, splash: 0 });
+    expect(between({}, { own: [prey], hits: [magic], log }).names()).toEqual(['autocastCatch']);
+    // Itse loitsittu hallinta soi ennallaan, ja muu samaan aikaan tullut ilmoitus kuuluu.
+    expect(between({}, { own: [prey], hits: [magic] }).names()).toEqual(['magic', 'spellMindControl']);
+    expect(between({}, { own: [prey], log: [...log, { id: 2, tick: 2, text: 'Joukko menetetty', tone: 'bad' }] }).names()).toEqual(['autocastCatch', 'noticeBad']);
+  });
+});
+
+describe('äänisyntetisaattori', () => {
+  it('jokaisella uusien joukkojen äänellä on oma syntetisoitu äänensä', () => {
+    let sources = 0;
+    const param = (): object => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime(v: number) { expect(v).toBeGreaterThan(0); }, setTargetAtTime() {} });
+    const node = (): object => ({
+      gain: param(), frequency: param(), Q: param(), pan: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
+      connect() {}, start() { sources++; }, stop() {},
+    });
+    class FakeAudio {
+      currentTime = 0; sampleRate = 100; state = 'running'; destination = {};
+      createGain = node; createOscillator = node; createBiquadFilter = node; createBufferSource = node; createDynamicsCompressor = node; createStereoPanner = node;
+      createBuffer(_c: number, n: number): object { const data = new Float32Array(n); return { duration: 1.5, getChannelData: () => data }; }
+    }
+    vi.stubGlobal('window', { AudioContext: FakeAudio });
+    try {
+      const synth = new SfxSynth();
+      const names: SfxName[] = ['shieldParry', 'stun', 'powderBlast', 'pigeonWings', 'pigeonFall', 'griffinDive', 'griffinLand', 'mineDrop', 'mineBlast',
+        'iceCrack', 'thunder', 'windGust', 'mudSplash', 'fogHiss', 'raiseDead', 'corpseBlast', 'autocastCatch'];
+      for (const name of names) { sources = 0; synth.play(name); expect(sources, name).toBeGreaterThan(2); }
+    } finally { vi.unstubAllGlobals(); }
   });
 });

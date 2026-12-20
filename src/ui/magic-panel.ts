@@ -1,57 +1,82 @@
 // Paneelin huijausosat: mana ja loitsut, hallitut yksiköt ja valejoukkojen ulkoasu.
 import { getLang, tr } from '../i18n';
-import { FORGE, MANA, SPELLS } from '../sim/data';
-import type { Faction, OwnView, SpellKind, TutorialPermissions, UnitKind, Vec } from '../sim/types';
+import { FORGE, MANA, SPELLS, isCaster, manaMaxOf } from '../sim/data';
+import type { AutoSpell, Faction, OwnView, SpellKind, TutorialPermissions, UnitKind, Vec } from '../sim/types';
 import { addBarIndicator, button, h, setAttr, setButtonLabel, setText, show, SteadyText } from './dom';
-import { COMBAT_KEYS, withKey } from './hotkeys';
+import { AUTOCAST_KEYS, COMBAT_KEYS, withKey } from './hotkeys';
 import { magicPicture, unitPicture } from './icons';
-import { canForge, commonLooks, decoyLooks, FORGE_LABEL, secondsLeft, SPELL_HELP, SPELL_KEYS, SPELL_ORDER, spellPrice, thrallHelp } from './magic';
+import { autocastOf, type Requested } from './logic';
+import { APPRENTICE_HELP, canForge, commonLooks, decoyLooks, FORGE_LABEL, onlyPupils, secondsLeft, SPELL_HELP, SPELL_KEYS, SPELL_ORDER, spellPrice, spellsFor, thrallHelp } from './magic';
+import { skeletonText } from './corpse-cast';
 import { cap, KIND_NAMES, SPELL_NAMES } from './names';
 import { Palette } from './palette';
 
 export interface MagicActions {
   cast(spell: SpellKind): void;
+  /** Velhojen automaattiloitsu päälle tai pois (oikea nappi). */
+  toggleAutocast(spell: AutoSpell): void;
   release(): void;
   forge(): void;
   looks(kind: UnitKind): void;
 }
-export interface MagicState { units: readonly OwnView[]; own: readonly OwnView[]; tick: number; casting: SpellKind | null; tutorial?: TutorialPermissions | null }
+export interface MagicState { units: readonly OwnView[]; own: readonly OwnView[]; tick: number; casting: SpellKind | null; requested?: ReadonlyMap<number, Requested>; tutorial?: TutorialPermissions | null }
 
+const isAuto = (s: SpellKind): s is AutoSpell => s in AUTOCAST_KEYS;
 const MANA_BARS = 4; // enintään näin monen sorcererin mana mahtuu riville
 
 class SpellBox {
   readonly el: HTMLElement;
   private bars = h('div', { class: 'manat' });
-  private buttons = new Map<SpellKind, { el: HTMLButtonElement; note: HTMLElement }>();
+  private bones = h('p', { class: 'tila' }); // manaajan luurangot
+  private buttons = new Map<SpellKind, { el: HTMLButtonElement; note: HTMLElement; price: HTMLElement }>();
   private help = new SteadyText(h('p', { class: 'selitys valittu' }));
   private pointed: SpellKind = 'mindControl';
+  private pupils = false; // valituista loitsijoista kaikki ovat oppilaita
 
   constructor(act: MagicActions) {
     const fi = getLang() === 'fi';
     const row = h('div', { class: 'loitsut', role: 'group', 'aria-label': tr('Spells', 'Loitsut') });
     for (const s of SPELL_ORDER) {
-      const point = (): void => { this.pointed = s; this.help.set(SPELL_HELP[s]); };
-      const note = h('small'), pic = magicPicture(s), drop = magicPicture('mana');
+      const point = (): void => { this.pointed = s; this.help.set(this.helpOf(s)); };
+      const note = h('small'), price = h('span', {}, spellPrice(s)), pic = magicPicture(s), drop = magicPicture('mana');
       const el = h('button', {
         type: 'button', class: 'loitsu', 'aria-keyshortcuts': SPELL_KEYS[s],
         title: `${tr('Shortcut', 'Pikanäppäin')} ${SPELL_KEYS[s].toUpperCase()}.`,
         onclick: () => act.cast(s), onmouseenter: point, onfocus: point,
       },
       ...(pic ? [pic] : []), h('span', { class: 'nimi' }, withKey(SPELL_NAMES[s], SPELL_KEYS[s])),
-      h('span', { class: 'manahinta', 'aria-label': fi ? `${spellPrice(s).replace('/', ' tai ')} manaa` : `${spellPrice(s).replace('/', ' or ')} mana` }, ...(drop ? [drop] : []), spellPrice(s)),
+      h('span', { class: 'manahinta', 'aria-label': fi ? `${spellPrice(s).replace('/', ' tai ')} manaa` : `${spellPrice(s).replace('/', ' or ')} mana` }, ...(drop ? [drop] : []), price),
       note);
       addBarIndicator(el);
-      this.buttons.set(s, { el, note });
+      // Pitkä painallus kosketusnäytöllä ja näppäimistön valikkonäppäin ovat selaimelle sama asia kuin oikea nappi.
+      if (isAuto(s)) el.addEventListener('contextmenu', (e) => { e.preventDefault(); act.toggleAutocast(s); });
+      this.buttons.set(s, { el, note, price });
       row.append(el);
     }
     const drop = magicPicture('mana');
-    this.el = h('div', { class: 'taika' }, h('div', { class: 'manarivi' }, ...(drop ? [drop] : []), h('h3', {}, 'Mana'), this.bars), row, this.help.el);
-    this.help.reserve(SPELL_ORDER.map((s) => ['', SPELL_HELP[s]] as const));
+    this.el = h('div', { class: 'taika' }, h('div', { class: 'manarivi' }, ...(drop ? [drop] : []), h('h3', {}, 'Mana'), this.bars), this.bones, row, this.help.el);
+    this.help.reserve([...SPELL_ORDER.map((s) => SPELL_HELP[s]), APPRENTICE_HELP.control].map((t) => ['', t] as const));
+  }
+  private helpOf(s: SpellKind): string { return s === 'mindControl' && this.pupils ? APPRENTICE_HELP.control : SPELL_HELP[s]; }
+
+  /** Automaattitila: kultainen kimallus, kun tila on päällä, ja himmeämpi, kun vain osalla velhoista on. */
+  private updateAuto(spell: AutoSpell, el: HTMLElement, s: MagicState, locked: boolean): void {
+    const auto = locked ? null : autocastOf(s.units, s.requested ?? new Map(), spell), way = auto ? auto.onWayOn + auto.onWayOff : 0;
+    el.classList.toggle('automaatti', !!auto && auto.tally !== 'none');
+    el.classList.toggle('osa', auto?.tally === 'some');
+    el.classList.toggle('tulossa', way > 0);
+    const shortcut = `${tr('Shortcut', 'Pikanäppäin')} ${SPELL_KEYS[spell].toUpperCase()}.`;
+    if (!auto) { setAttr(el, 'title', shortcut); return; }
+    const now = auto.tally === 'all' ? tr('on', 'päällä') : auto.tally === 'none' ? tr('off', 'pois') : `${tr('on', 'päällä')} ${auto.count} / ${auto.of}`;
+    const what = spell === 'mindControl'
+      ? tr('captures messengers, pigeons and scouts in range, always leaving 30 mana', 'kaappaa kantamalle tulevat viestinviejät, kyyhkyt ja tiedustelijat ja jättää aina 30 manaa')
+      : tr('heals the worst wounded unit in range', 'parantaa pahimmin haavoittuneen kantamalla');
+    setAttr(el, 'title', `${shortcut} ${tr('Right-click or', 'Oikea nappi tai')} ${AUTOCAST_KEYS[spell].label}: ${tr('automatic casting', 'automaattinen loitsu')} (${what}). ${tr('Now', 'Nyt')}: ${now}${way ? `, ${tr('order on the way', 'käsky matkalla')}` : ''}.`);
   }
 
   update(s: MagicState): void {
     const fi = getLang() === 'fi';
-    const casters = s.units.filter((u) => u.kind === 'sorcerer');
+    const casters = s.units.filter((u) => isCaster(u.kind));
     show(this.el, casters.length > 0);
     if (!casters.length) return;
     const shown = casters.slice(0, MANA_BARS);
@@ -59,8 +84,8 @@ class SpellBox {
     while (this.bars.childElementCount < shown.length) this.bars.append(h('span', {}, h('i', { class: 'palkki mana' }, h('b')), h('span')));
     shown.forEach((u, i) => {
       const el = this.bars.children[i] as HTMLElement, mana = Math.floor(u.mana ?? 0), rest = casters.length - shown.length;
-      setAttr(el.querySelector('b')!, 'style', `width:${(100 * mana) / MANA.max}%`);
-      setText(el.lastElementChild!, (casters.length === 1 ? `${mana} / ${MANA.max}` : String(mana)) + (rest && i === shown.length - 1 ? ` (+${rest})` : ''));
+      setAttr(el.querySelector('b')!, 'style', `width:${(100 * mana) / manaMaxOf(u.kind)}%`);
+      setText(el.lastElementChild!, (casters.length === 1 ? `${mana} / ${manaMaxOf(u.kind)}` : String(mana)) + (rest && i === shown.length - 1 ? ` (+${rest})` : ''));
       setAttr(el, 'class', u.live ? '' : 'vanha');
       setAttr(el, 'title', u.live
         ? (fi
@@ -68,16 +93,25 @@ class SpellBox {
           : `Regenerates quickly within ${MANA.fountainRadius} tiles of a magical sanctum.`)
         : tr('Last known mana. It keeps regenerating.', 'Viimeksi tiedetty mana. Se palautuu koko ajan.'));
     });
-    const best = Math.max(...casters.map((u) => (u.live ? u.mana ?? 0 : MANA.max))); // kaukaisen mana on voinut palautua
+    const bones = skeletonText(casters, s.own, s.tick);
+    show(this.bones, bones !== null);
+    setText(this.bones, bones ?? '');
+    const best = Math.max(...casters.map((u) => (u.live ? u.mana ?? 0 : manaMaxOf(u.kind)))); // kaukaisen mana on voinut palautua
+    const known = spellsFor(casters);
+    if (!known.includes(this.pointed)) this.pointed = known[0] ?? 'mindControl';
+    this.pupils = onlyPupils(casters, 'mindControl');
+    setText(this.buttons.get('mindControl')!.price, this.pupils ? String(SPELLS.mindControl.cheapMana) : spellPrice('mindControl'));
     for (const [spell, b] of this.buttons) {
+      show(b.el, known.includes(spell));
       const locked = !!s.tutorial && !s.tutorial.spells.includes(spell);
       const poor = best < Math.min(SPELLS[spell].mana, SPELLS[spell].cheapMana);
       setAttr(b.el, 'aria-pressed', String(s.casting === spell));
       setAttr(b.el, 'aria-disabled', String(locked || poor));
+      if (isAuto(spell)) this.updateAuto(spell, b.el, s, locked);
       setText(b.note, locked ? tr('Unlocks later', 'Avautuu myöhemmin') : poor ? tr('Not enough mana', 'Mana ei riitä') : '');
     }
     if (s.casting) this.pointed = s.casting;
-    this.help.set(SPELL_HELP[this.pointed]);
+    this.help.set(this.helpOf(this.pointed));
     this.el.classList.toggle('lyhyt', s.units.length > casters.length); // sekalaisessa valinnassa tila loppuisi kesken
   }
 }

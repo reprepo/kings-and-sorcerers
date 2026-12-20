@@ -5,24 +5,28 @@ import { addBuilding, canPlaceOn, clearSite, finishBuilding } from './buildings'
 import { emptyChart } from './chart';
 import { setDevClimate } from './climate';
 import { forgetCombatCaches } from './combat';
-import { BUILDINGS, MANA, TRAINING, isShip } from './data';
+import { corpseView } from './corpses';
+import { BUILDINGS, TRAINING, isCaster, isShip, isSkeleton, manaMaxOf } from './data';
 import { cancelAllDispatches } from './messengers';
 import { changeTerrain, forgetMarchCache, halt, lookAround, stampBuildings } from './movement';
 import { forgetNavalCaches } from './naval';
 import { drop } from './orders';
 import { OPEN, slotsAround, type Way } from './path';
+import { perchOf, roosting } from './pigeons';
 import { inRect, tilesOf } from './places';
 import { updateRoutes } from './routes';
+import { poseOf } from './shield';
 import type { Scenario } from './scenario';
 import { hitView, shotView } from './shots';
 import { capture } from './snapshot';
 import {
   T,
   type AllyBuildingView, type AllyView, type BuildingKind, type DevHandle, type DevLies, type DevPlayer, type DevRules, type DevSave, type DevThing,
-  type EnemyBuildingView, type EnemyView, type GameView, type PlaceResult, type PlayerId, type UnitKind, type Vec,
+  type EnemyBuildingView, type EnemyView, type GameView, type PlaceResult, type PlayerId, type TrainableKind, type UnitKind, type Vec,
 } from './types';
-import { flies, sketches } from './units';
-import { sideOf } from './view';
+import { flies, isTrainable, sketches } from './units';
+import { mineMarks, sideOf } from './view';
+import { areaView } from './weather';
 import { addUnit, dist, isPlaying, maxHpOf, rowsOn, stateOf, tileOf, vec, type Building, type Player, type Unit, type World } from './world';
 
 const SPAWN_MAX = 200;   // kerralla luotavien joukkojen yläraja
@@ -135,7 +139,7 @@ export function createDevHandle(s: Scenario, hooks: DevHooks): DevHandle {
       const b = rules ? w.players[rules.who]?.belief : null;
       // Yhteys kaikkiin alkaa: kaatuneiden joukkojen vanhat tiedot poistuvat samalla.
       if (b && linked) for (const g of [...b.ghosts.values()]) if (!w.byId.has(g.id)) b.ghosts.delete(g.id);
-      if (rules?.mana) for (const u of w.units) if (u.kind === 'sorcerer' && u.master === rules.who) u.mana = MANA.max;
+      if (rules?.mana) for (const u of w.units) if (isCaster(u.kind) && u.master === rules.who) u.mana = manaMaxOf(u.kind);
       if (!hooks.over()) edit(() => undefined);
       hooks.dirty();
     },
@@ -159,7 +163,7 @@ export function createDevHandle(s: Scenario, hooks: DevHooks): DevHandle {
 
     spawnUnits(owner, kind, count, at): number {
       const p = w.players[owner];
-      if (!p || p.eliminated || p.heir !== null || kind === 'commander' || !Number.isFinite(count)) return 0;
+      if (!p || p.eliminated || p.heir !== null || !isTrainable(kind) || !Number.isFinite(count)) return 0;
       if ((TRAINING[kind].faction ?? p.faction) !== p.faction || (isShip(kind) && w.mapKind !== 'archipelago')) return 0;
       const n = Math.max(0, Math.min(SPAWN_MAX, Math.floor(count)));
       let made: Unit[] = [];
@@ -222,7 +226,8 @@ export function createDevHandle(s: Scenario, hooks: DevHooks): DevHandle {
       const made: Unit[] = [];
       for (const u of units(ids)) {
         if (u.owner === to || isKing(u) || u.aboard || u.cargo.length > 0) continue;
-        if (u.kind !== 'commander' && (TRAINING[u.kind].faction ?? p.faction) !== p.faction) continue; // toisen puolen erikoisjoukko
+        if (isSkeleton(u.kind)) continue; // luuranko kuuluu nostajalleen
+        if (isTrainable(u.kind) && (TRAINING[u.kind].faction ?? p.faction) !== p.faction) continue; // toisen puolen erikoisjoukko
         const share = u.hp / maxHpOf(w, u);
         erase(w, u);
         const next = place(w, p, u.kind, vec(u));
@@ -284,12 +289,15 @@ function truthOf(w: World, view: GameView, me: PlayerId): GameView {
   const own = view.own.flatMap((o) => {
     const u = w.byId.get(o.id);
     if (!u) return []; // kaatunut, josta pelaaja ei vielä tiedä
-    return o.live ? [o] : [{ ...o, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), state: stateOf(u), live: true }];
+    if (o.live) return [o];
+    const { landed: _l, hay: _h, shieldWall: _w, stunned: _s, ...known } = o;
+    return [{ ...known, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), state: stateOf(u), burrowed: u.burrowed, ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.hay ? { hay: true as const } : {}), live: true }];
   });
   for (const u of w.units) {
-    if (u.dead || u.aboard || known.has(u.id) || u.owner === me) continue;
+    if (u.dead || (u.aboard && !roosting(u)) || known.has(u.id) || u.owner === me) continue;
+    const home = roosting(u) ? perchOf(w, u) : null; // kotona oleva viestikyyhky näytetään rakennuksensa päällä
     const owner = w.players[u.owner]!;
-    const base = { id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u), ...(w.colored ? tag(owner) : {}), ...(u.rowing ? { rowing: true as const } : {}) };
+    const base = { id: u.id, kind: u.kind, x: home?.x ?? u.x, y: home?.y ?? u.y, px: home?.x ?? u.px, py: home?.y ?? u.py, hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u), ...(w.colored ? tag(owner) : {}), ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}) };
     if (owner.team === team) allyUnits.push({ ...base, faction: owner.faction, burrowed: u.burrowed, ...(u.dived ? { submerged: true as const } : {}) });
     else enemies.push(base);
   }
@@ -303,14 +311,15 @@ function truthOf(w: World, view: GameView, me: PlayerId): GameView {
   const workers = new Map(view.mines.map((m) => [m.tile, m.workers]));
   return {
     ...view, own, enemies, enemyBuildings, allyUnits, allyBuildings,
-    chart: { ...view.chart, terrain: ground, marks: new Map(), buildings: new Map() }, liveTerrain: ground,
+    chart: { ...view.chart, terrain: ground, marks: new Map(), buildings: new Map(), seaMines: mineMarks(w, team) }, liveTerrain: ground, hay: [],
     chartVersion: view.chartVersion + truthEpoch(w), liveTerrainVersion: view.liveTerrainVersion + truthEpoch(w),
     lights: [...view.lights, { x: N / 2, y: N / 2, px: N / 2, py: N / 2, r: N }],
     mines: w.mines.map((m) => ({ tile: m.tile, x: m.x, y: m.y, size: m.size, gold: m.gold, maxGold: m.maxGold, workers: workers.get(m.tile) ?? 0, maxWorkers: m.maxWorkers, big: m.big, live: true, seenAt: w.tick })),
     trails: w.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: sideOf(team, t) })),
     hits: w.hits.map(hitView), shots: w.shots.map((shot) => shotView(shot, true)),
     whirlpools: w.whirlpools.map((p) => ({ ...p })),
-    snowMarks: w.climate.snowMarks.slice(),
+    snowMarks: w.climate.snowMarks.slice(), corpses: w.corpses.map((c) => corpseView(w, team, c)),
+    spellAreas: w.spellAreas.map((a) => areaView(w, a)),
     iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
     omniscient: true,
   };
@@ -356,6 +365,6 @@ function liesOf(s: Scenario, me: PlayerId): DevLies {
 
 /** Saako lajin luoda pelaajalle tällä kartalla. */
 export const devUnits = (faction: Player['faction'], archipelago: boolean): UnitKind[] =>
-  (Object.keys(TRAINING) as UnitKind[]).filter((k) => k !== 'commander' && (TRAINING[k].faction ?? faction) === faction && (archipelago || !isShip(k)));
+  (Object.keys(TRAINING) as TrainableKind[]).filter((k) => (TRAINING[k].faction ?? faction) === faction && (archipelago || !isShip(k)));
 export const devBuildings = (archipelago: boolean): BuildingKind[] =>
   (Object.keys(BUILDINGS) as BuildingKind[]).filter((k) => BUILDINGS[k].maps?.includes(archipelago ? 'archipelago' : 'classic') ?? true);

@@ -16,7 +16,7 @@ import {
   type UnitKind,
   type Vec,
 } from '../sim/types';
-import { leadMask, seaBand, seaDepth, type SeaBand } from '../render/sea';
+import { leadMask, seaBand, seaDepth, winterIce, type SeaBand } from '../render/sea';
 import { h, setAttr } from './dom';
 
 export type MinimapPingTone = 'move' | 'attack' | 'build' | 'gather' | 'follow';
@@ -308,6 +308,8 @@ export class Minimap {
   private inkSpecKey = '';
   private inkEditorChart: Chart | null = null;
   private inkSea = false;
+  private inkIcy = false; // talven jää rannoilla: sen aukot ovat railoja
+  private liveIcy = false;
   private liveSea = false;
 
   private liveCache: TerrainCache | null = null;
@@ -484,8 +486,9 @@ export class Minimap {
     this.hadPings = hasPings;
 
     const sea = (rev?.mapKind ?? view.mapKind) === 'archipelago';
-    this.syncInkCache(ed ?? view.chart, mapSize, view.chartVersion, specKey, ed, sea);
-    this.syncLiveCache(view, rev, mapSize, season, mudVersion, specKey, sea);
+    const icy = sea && winterIce(view.climate);
+    this.syncInkCache(ed ?? view.chart, mapSize, view.chartVersion, specKey, ed, sea, icy);
+    this.syncLiveCache(view, rev, mapSize, season, mudVersion, specKey, sea, icy);
 
     const sx = cssW / mapSize;
     const sy = cssH / mapSize;
@@ -575,6 +578,13 @@ export class Minimap {
       for (const m of view.mines) drawMine(m.x, m.y, m.size ?? 2, m.gold, m.live);
     }
 
+    /** Merimiina: pieni risti. */
+    const drawSeaMine = (x: number, y: number, color: string): void => {
+      const r = 1.6, cx = x * sx, cy = y * sy;
+      ctx.strokeStyle = color; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(cx - r, cy - r); ctx.lineTo(cx + r, cy + r); ctx.moveTo(cx + r, cy - r); ctx.lineTo(cx - r, cy + r); ctx.stroke();
+    };
+
     // 6. Kartalle piirretyt musterakennukset ja vihollismerkinnät
     if (!rev && !view.omniscient) {
       const chart = ed ?? view.chart;
@@ -599,6 +609,7 @@ export class Minimap {
         ctx.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
       }
 
+      ctx.globalAlpha = 1;
       for (const m of chart.marks.values()) {
         if (!isLeader(m.kind)) continue;
         if (!ed && isLitAt(m.x, m.y, view.lights)) continue;
@@ -612,6 +623,14 @@ export class Minimap {
       }
       ctx.globalAlpha = 1;
     }
+
+    ctx.globalAlpha = 0.9;
+    if (rev) for (const m of rev.seaMines ?? []) drawSeaMine(m.x, m.y, m.team === 0 ? '#1c3550' : '#8c2f22');
+    else {
+      for (const m of (ed ?? view.chart).seaMines.values()) drawSeaMine(m.x, m.y, ed ? '#4d3a28' : '#8c2f22');
+      if (!ed) for (const m of view.seaMines ?? []) drawSeaMine(m.x, m.y, m.own ? '#1c3550' : '#1f5a3a');
+    }
+    ctx.globalAlpha = 1;
 
     // 7. Elävät rakennukset ja yksiköt
     const drawBuilding = (bx: number, by: number, size: number, fill: string, kind: BuildingKind): void => {
@@ -807,9 +826,10 @@ export class Minimap {
     }
   }
 
-  private syncInkCache(chart: Chart, mapSize: number, chartVersion: number, specKey: string, ed: Chart | null, sea: boolean): void {
+  private syncInkCache(chart: Chart, mapSize: number, chartVersion: number, specKey: string, ed: Chart | null, sea: boolean, icy: boolean): void {
     if (
       this.inkCache
+      && this.inkIcy === icy
       && this.inkSea === sea
       && this.inkMapSize === mapSize
       && this.inkChartVersion === chartVersion
@@ -824,6 +844,7 @@ export class Minimap {
 
     this.inkMapSize = mapSize;
     this.inkSea = sea;
+    this.inkIcy = icy;
     this.inkChartVersion = chartVersion;
     this.inkSpecKey = specKey;
     this.inkEditorChart = ed;
@@ -832,10 +853,10 @@ export class Minimap {
     const data = cache.img.data;
     const total = mapSize * mapSize;
     const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
-    const leads = depth ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
+    const leads = depth && icy ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
-      const c = depth && (tile === T.WATER || (tile === T.ICE && leads![i] === 1)) ? seaTerrainColor(tile, 'ink', 'summer', depth[i]!, false, false, leads![i] === 1) : terrainColorRef(tile, 'ink');
+      const c = depth && (tile === T.WATER || (tile === T.ICE && leads?.[i] === 1)) ? seaTerrainColor(tile, 'ink', 'summer', depth[i]!, false, false, leads?.[i] === 1) : terrainColorRef(tile, 'ink');
       const o = i * 4;
       data[o] = c[0];
       data[o + 1] = c[1];
@@ -853,9 +874,11 @@ export class Minimap {
     mudVersion: number,
     specKey: string,
     sea: boolean,
+    icy: boolean,
   ): void {
     if (
       this.liveCache
+      && this.liveIcy === icy
       && this.liveSea === sea
       && this.liveMapSize === mapSize
       && this.liveTerrainVersion === view.liveTerrainVersion
@@ -872,6 +895,7 @@ export class Minimap {
 
     this.liveMapSize = mapSize;
     this.liveSea = sea;
+    this.liveIcy = icy;
     this.liveTerrainVersion = view.liveTerrainVersion;
     this.liveSeason = season;
     this.liveMudVersion = mudVersion;
@@ -883,13 +907,13 @@ export class Minimap {
     const data = cache.img.data;
     const total = mapSize * mapSize;
     const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
-    const leads = depth ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
+    const leads = depth && icy ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
       const o = i * 4;
       if (depth && (tile === T.WATER || tile === T.GRASS || tile === T.ICE)) {
         const mud = mudMask !== null && mudMask[i] !== 0;
-        const c = seaTerrainColor(tile, 'live', season, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud, leads![i] === 1);
+        const c = seaTerrainColor(tile, 'live', season, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud, leads?.[i] === 1);
         data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
         continue;
       }
