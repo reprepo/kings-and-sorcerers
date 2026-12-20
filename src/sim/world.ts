@@ -431,6 +431,8 @@ export interface World {
   forgeries: Forgery[];    // väärennökset, jotka kerrotaan vasta lopuksi
   spellAreas: SpellArea[]; // säävelhon loitsujen alueet, vanhin ensin (weather.ts)
   climate: ClimateState;   // vuodenajat, päivä–yö, jää, lumijäljet ja muta
+  /** Tutoriaalin vaiheen tarvitsemat pelaajan rakennukset, joita hän ei voi tuhota itse (tutorial-needs.ts). Tavallisessa ottelussa puuttuu. */
+  kept?: ReadonlySet<number>;
   dev: DevRules | null;    // yksinpelin devmoden säännöt, null = tavallinen ottelu (dev.ts)
 }
 

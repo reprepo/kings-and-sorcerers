@@ -63,6 +63,8 @@ import { affordable, buildShapeTiles, fromNearest, gateInWall, isWallPart, planB
 
 const isTutorialGame = (g: Game): g is TutorialGame =>
   'tutorialState' in g && typeof (g as TutorialGame).tutorialState === 'function';
+/** Tutoriaalin vaiheen tarvitsemaa omaa rakennusta ei voi tuhota. */
+const TUTORIAL_KEPT = (): string => tr('You need this building in this step of the tutorial, so you cannot destroy it now', 'Tarvitset tätä rakennusta tutoriaalin tässä vaiheessa, joten sitä ei voi nyt tuhota');
 const TUTORIAL_LOCKED = (): Shortage => ({ lacks: [], missing: {}, text: tr('Unlocks later in the tutorial', 'Avautuu myöhemmin tutoriaalissa') });
 
 const FLASH_MS = 1500;
@@ -2187,11 +2189,11 @@ export class Match {
     return hit && { id: hit.id, kind: hit.kind, ally: hit.ally, at: hit.at };
   }
   /** Oma tai liittolaisen joukko tai rakennus, jonka A-klikkaus tässä tuhoaisi. Vihollinen hiiren kohdalla menee aina edelle (targetAt).
-   *  Suojatun kohteen (kuningas, viimeinen päärakennus) päällä klikkaus on tavallinen aluehyökkäys. Tutoriaalissa omia ei voi tuhota. */
+   *  Suojatun kohteen (kuningas, viimeinen päärakennus) päällä klikkaus on tavallinen aluehyökkäys.
+   *  Tutoriaalissa voi tuhota vain rakennuksia, eikä niitä, joita vaihe tarvitsee (kept). */
   private razeAt(sx: number, sy: number): Raze | null {
-    if (this.tutorialPerms()) return null;
-    const armed = recipients(this.units(), 'attack');
-    const friend = this.pickFriendlyAt(sx, sy, 0, true);
+    const armed = recipients(this.units(), 'attack'), kept = this.tutorialState?.kept;
+    const friend = kept ? null : this.pickFriendlyAt(sx, sy, 0, true);
     if (friend) {
       const u = (friend.ally ? this.view.allyUnits : this.view.own).find((o) => o.id === friend.id);
       return u && razeableUnit(u, this.view.own) && armed.some((a) => a.id !== u.id) ? { id: u.id, at: friend.at, r: 0.8, ally: friend.ally, unit: u.kind, ...(u.rowing ? { rowing: true } : {}), ...(u.landed ? { landed: true } : {}) } : null;
@@ -2201,7 +2203,7 @@ export class Match {
     for (const ally of [false, true]) {
       const all = ally ? this.view.allyBuildings : this.view.buildings;
       const b = all.find((o) => tile.x >= o.x && tile.x < o.x + o.size && tile.y >= o.y && tile.y < o.y + o.size);
-      if (b) return razeableBuilding(b, all) ? { id: b.id, at: footprintCenter(b), r: b.size * 0.75, ally, building: b.kind } : null;
+      if (b) return razeableBuilding(b, all) ? { id: b.id, at: footprintCenter(b), r: b.size * 0.75, ally, building: b.kind, ...(kept?.includes(b.id) ? { kept: true } : {}) } : null;
     }
     return null;
   }
@@ -2476,6 +2478,7 @@ export class Match {
       return;
     }
     const { type: rawType, at, foe: rawFoe, raze } = this.targetAt(sx, sy, mode, true);
+    if (raze?.kept) { this.audio.play('uiError'); this.hud.say(TUTORIAL_KEPT()); return; }
     const allowAtk = !tut || tut.commands.attack;
     const foe = allowAtk ? rawFoe : null;
     const type = mode === 'smart' && !allowAtk ? 'move' : rawType;
@@ -2626,6 +2629,9 @@ export class Match {
       return tr(`Click the map: where to fire? (Catapults and bombers fell a tree in ${CATAPULT_TREE_HITS} hits)`, `Klikkaa karttaa: mihin kohtaan ammutaan? (Katapultti ja pommittaja kaatavat puun ${CATAPULT_TREE_HITS} osumalla)`);
     }
     if (aim === 'towerGround') return `${AIM_TEXT.towerGround} ${tr(`A tree falls in ${CATAPULT_TREE_HITS} hits.`, `Puu kaatuu ${CATAPULT_TREE_HITS} osumalla.`)}`;
+    if (aim === 'attack' && this.tutorialState) {
+      return tr('Click an enemy or the map: whom or which area should the unit attack? Clicking your own building destroys it.', 'Klikkaa vihollista tai karttaa: kenen kimppuun tai mille alueelle joukko hyökkää? Oman rakennuksen klikkaus tuhoaa sen.');
+    }
     return AIM_TEXT[aim];
   }
 
@@ -2688,7 +2694,7 @@ export class Match {
       const aim = this.aimMode;
       const foe = armed && !this.placing && !this.picking && (!aim || aim === 'attack') ? this.foeAt(this.input.x, this.input.y) : null;
       const raze = armed && aim === 'attack' && !foe && !this.placing && !this.picking ? this.razeAt(this.input.x, this.input.y) : null;
-      this.overlay.raze = raze;
+      this.overlay.raze = raze?.kept ? null : raze;
       const tower = aim === 'towerGround' ? this.aimableTower() : null;
       const splash = aim === 'ground' ? groundAimSplash(units) : tower ? TOWERS[tower.kind]?.splash ?? null : null;
       if (splash !== null) this.overlay.aimSplash = splash;
@@ -2727,6 +2733,8 @@ export class Match {
           const warn = unloadWarning(unloadSpot(this.knownAt, this.renderer.screenToTile(this.input.x, this.input.y)));
           if (warn) lines.push({ text: warn, cls: 'attack' });
         }
+      } else if (raze?.kept) {
+        lines.push({ text: TUTORIAL_KEPT(), cls: 'attack' });
       } else if (raze) {
         const name = raze.building ? buildingInline(raze.building) : KIND_NAMES[raze.unit!][0];
         lines.push({ text: raze.ally ? `${tr("Attack your ally's", 'Hyökkää liittolaiseen')}${fi ? ':' : ''} ${name}` : `${tr('Destroy your own', 'Tuhoa oma')}${fi ? ':' : ''} ${name}`, cls: 'attack' });
@@ -2830,7 +2838,7 @@ export class Match {
         }
       }
       if (foe?.building) lines.push({ text: `${tr('Enemy', 'Vihollisen')} ${buildingInline(foe.building)}`, cls: 'attack' });
-      const target = foe ?? raze;
+      const target = foe ?? (raze?.kept ? null : raze);
       const why = target && armed ? cannotHitReason(units.filter((u) => u.id !== target.id).map((u) => u.kind), { unit: target.unit, rowing: target.rowing, landed: target.landed, building: !!target.building }) : null;
       if (why) lines.push({ text: why, cls: 'attack' });
       if (this.unreachable) lines.push({ text: tr('Cannot reach here according to your map', 'Kartan mukaan tänne ei pääse'), cls: '' });
@@ -2860,7 +2868,7 @@ const localEnd = (result: 'won' | 'lost'): EndText => (result === 'won'
 /** Vihollinen hiiren kohdalla: joukko tai rakennus. */
 interface Foe { id: number; at: Vec; unit?: UnitKind; rowing?: boolean; landed?: boolean; building?: BuildingKind }
 /** Oma tai liittolaisen kohde, jonka hyökkäysklikkaus tuhoaisi. r = korostusrenkaan säde. */
-interface Raze extends Foe { ally: boolean; r: number }
+interface Raze extends Foe { ally: boolean; r: number; kept?: true }
 /** Oma tai liittolaisen yksikkö hiiren kohdalla seurattavaksi. */
 interface Friend { id: number; kind: UnitKind; ally: boolean; at: Vec }
 

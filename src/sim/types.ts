@@ -725,6 +725,8 @@ export interface TutorialState {
   readonly slowMoHint: boolean;
   /** Kuningas voi kuolla tässä vaiheessa, ja hävityn vaiheen voi aloittaa uudestaan: createTutorial(puoli, osa, stepIndex). */
   readonly canRetry?: boolean;
+  /** Omat rakennukset, joita vaihe tarvitsee: niitä ei voi tuhota itse. */
+  readonly kept: readonly number[];
 }
 
 export interface TutorialGame extends Game {

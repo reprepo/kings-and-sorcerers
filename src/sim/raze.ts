@@ -5,9 +5,13 @@ import type { Building, Unit, World } from './world';
 
 const isBuilding = (t: Unit | Building): t is Building => 'builders' in t;
 
-/** Suojattu omalta puolelta: kuningas, kuljetus, jonka kyydissä kuningas on, ja pelaajan viimeinen valmis päärakennus. */
+/** Suojattu omalta puolelta: kuningas, kuljetus, jonka kyydissä kuningas on, pelaajan viimeinen valmis päärakennus ja tutoriaalissa
+ *  vaiheen tarvitsemat rakennukset. */
 export function protectedFromOwn(w: World, t: Unit | Building): boolean {
-  if (isBuilding(t)) return t.done && isMain(t.kind) && !w.buildings.some((o) => o !== t && o.owner === t.owner && o.done && o.hp > 0 && isMain(o.kind));
+  if (isBuilding(t)) {
+    return (w.kept?.has(t.id) ?? false)
+      || (t.done && isMain(t.kind) && !w.buildings.some((o) => o !== t && o.owner === t.owner && o.done && o.hp > 0 && isMain(o.kind)));
+  }
   return t.kind === 'commander' || t.cargo.some((id) => w.byId.get(id)?.kind === 'commander');
 }
 
