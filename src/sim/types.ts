@@ -275,7 +275,7 @@ export interface ThrallView {
   color?: number;
 }
 /** Kaatunut maassa, näkyy vain elävässä valossa. team: 0 = katsojan puoli, 1 = vastapuoli. Siitä, mitä se kantoi, ei kerrota. */
-export interface CorpseView { id: number; kind: UnitKind; x: number; y: number; tick: number; until: number; team: Team }
+export interface CorpseView { id: number; kind: UnitKind; x: number; y: number; tick: number; until: number; team: Team; faction?: Faction } // faction: kun pelaajia on yli kaksi
 /** Vihollinen, joka näkyy juuri nyt. Valejoukko näyttää jäljittelemältään joukolta, kunnes se tunnistetaan. */
 export interface EnemyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;

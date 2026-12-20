@@ -28,7 +28,7 @@ const TOP: Record<UnitKind, number> = {
   fighter: 1.95, bomber: 2.6, airTransport: 3.75,
   transportShip: 2.35,
   fighterShip: 1.62, antiAirShip: 1.8, battleship: 2.6, flagship: 3.0, fireShip: 1.4, submarine: 1.08,
-  shieldBearer: 1.55, centaur: 2.35, powderCart: 1.85, minelayer: 1.78, pigeon: 0.95, griffinRider: 2.25, weatherMage: 2.1, necromancer: 2.15, apprentice: 1.27,
+  shieldBearer: 1.55, centaur: 2.2, powderCart: 1.85, minelayer: 1.78, pigeon: 0.95, griffinRider: 2.25, weatherMage: 2.1, necromancer: 2.15, apprentice: 1.27,
   skeleton: 1.45, skeletonArcher: 1.5, skeletonRider: 2.2,
 };
 /** Soutuveneessä istuvan pään yläreuna. */

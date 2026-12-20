@@ -81,7 +81,7 @@ export class Renderer {
   private trails: TrailLayer;
   private climate: ClimateLayer;
   private mines: MineLayer;
-  private corpses = new CorpseLayer();
+  private corpses: CorpseLayer;
   private weather: WeatherLayer;
   private orders: OrderLayer;
   private mapSize = MAP_SIZE;
@@ -132,6 +132,7 @@ export class Renderer {
     this.trails = new TrailLayer(art);
     this.units.onBridge = this.trails.onBridge = this.onBridge;
     this.climate = new ClimateLayer(art);
+    this.corpses = new CorpseLayer(art);
     this.drops = new LetterDrops(art);
     this.mines = new MineLayer(art, this.units.live);
     this.weather = new WeatherLayer(art);
@@ -423,7 +424,7 @@ export class Renderer {
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
     this.climate.frameWorld(truth ? undefined : view.snowMarks, truth ? undefined : view.iceBreaks, view.tick, this.light, now, inView);
     this.drops.frame(truth ? [] : view.letters ?? [], zoom, now, inView);
-    this.corpses.frame((truth ?? view).corpses ?? [], view.tick, winter, this.light, inView);
+    this.corpses.frame((truth ?? view).corpses ?? [], [view.faction, view.enemyFaction], view.tick, winter, this.light, inView);
     this.weather.frame((truth ?? view).spellAreas ?? [], this.mapSize, now, inView);
     if (truth) {
       this.units.reveal(truth.units, [view.faction, view.enemyFaction], zoom, now, inView, truth.terrain);

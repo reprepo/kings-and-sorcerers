@@ -14,6 +14,7 @@ import { drawAirComplex, drawRocketTower } from './airfield';
 import { BEAST_BOX, drawBeast, type Beast } from './beasts';
 import * as d from './drawings';
 import * as e from './effects-art';
+import { drawFallen, FALLEN_UNIT, fallenOf } from './fallen';
 import { drawManaFountain } from './fountain';
 import { drawShipyard, HARBOUR_BOX, type DockArt } from './harbour';
 import * as m from './magic-art';
@@ -57,6 +58,7 @@ export type ArtName =
   | `wall.${number}.${Faction}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${Faction}.${'low' | Side}.${Look}`
   | `unit.${Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}`
   | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}`
+  | `fallen.${UnitKind}.${Faction}.${Side | 'snow'}`
   | `unit.mole.under.${'own' | 'ghost'}` | `unit.catapult.brute.swing.${number}.${'own' | 'enemy'}`
   // Siipien räpytys: hävittäjät, Bruten pommittaja, kyyhky ja griippi, vain näkyvissä olevat. Maassa lepäävä griippi siivet supussa.
   | `unit.${'fighter' | 'bomber' | 'pigeon'}.${Faction}.flap${number}.${'own' | 'enemy'}` | `unit.griffinRider.flap${number}.${'own' | 'enemy'}`
@@ -185,6 +187,9 @@ const SIZE: Record<Extract<Civic, 'commander' | 'worker' | 'scout' | 'messenger'
 export function flapArt(kind: Flapper, faction: Faction, frame: number, side: Side): ArtName {
   return kind === 'griffinRider' ? `unit.griffinRider.flap${frame}.${side}` : `unit.${kind}.${faction}.flap${frame}.${side}`;
 }
+/** Joukot, joista jää maahan ruumis (leavesCorpse). */
+export const FALLEN_KINDS = ['worker', 'swordsman', 'archer', 'spearman', 'shieldBearer', 'cavalry', 'centaur', 'scout', 'messenger', 'minicommander', 'sorcerer', 'apprentice', 'giant', 'spy', 'necromancer', 'weatherMage', 'griffinRider'] as const satisfies readonly UnitKind[];
+export const fallenArt = (kind: UnitKind, faction: Faction, side: Side | 'snow'): ArtName => `fallen.${kind}.${faction}.${side}`;
 /** Laatikko w x h, jalat (ax, ay), leveys ruutuina ja piirroksen siirto alas. */
 const TROOP: Record<Troop | Folk, { w: number; h: number; ax: number; ay: number; tiles: number; dy?: number }> = {
   swordsman: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 }, archer: { w: 128, h: 128, ax: 62, ay: 114, tiles: 1.75 },
@@ -224,6 +229,11 @@ for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
 for (const kind of CARGO_SHIPS) for (const f of FACTIONS) for (let n = 1; n <= CREW_LEVELS; n++) {
   const b = SHIP_BOX[kind];
   def(`unit.${kind}.${f}.own.crew${n}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawShip(c, kind, f, 'own', n));
+}
+// Kaatuneet maassa: ankkuri kohdassa, jossa joukko kuoli.
+for (const kind of FALLEN_KINDS) for (const f of FACTIONS) {
+  const b = fallenOf(kind, f);
+  if (b) for (const look of [...SIDES, 'snow'] as const) def(fallenArt(kind, f, look), b.w, b.h, 1.4, b.ax, b.ay, b.w / FALLEN_UNIT, (c) => drawFallen(c, kind, f, look));
 }
 times(WAKES, (i) => def(`wake.${i}`, 224, 80, 1, 212, 40, 2.6, (c) => drawWake(c, i)));
 def('ripple', 192, 64, 1, 96, 32, 2.4, drawRipple);

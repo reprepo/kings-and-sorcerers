@@ -1,11 +1,12 @@
 // Testisivun näkymät vaiheen 2 osalle 2: yksikköruudukko, muurit, piiritys, vihollisen tukikohta ja kuormitus.
 import { BUILDINGS } from '../src/sim/data';
+import { FALLEN_KINDS } from '../src/render/art';
 import { fleetScene } from './render-fleet';
 import { navyScene } from './render-navy';
-import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
+import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type ClimateView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZE;
-export const NEW_SCENES = ['units', 'recruits', 'burrow', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
+export const NEW_SCENES = ['units', 'recruits', 'fallen', 'burrow', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
 export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
@@ -74,6 +75,25 @@ export function newScene(scene: string, k: Kit): Extra {
       foe(kind, x, 67.2, i % 3 ? 1 : 0.5); own(kind, x, 71.5, { live: false, seenAt: view.tick }); k.mark(kind, x, 75.5, 0);
     });
     (['pigeon', 'griffinRider', 'fighter', 'minelayer', 'fighterShip'] as UnitKind[]).forEach((kind, i) => { own(kind, 60 + i * 3.4, 82); foe(kind, 78 + i * 3.4, 82); });
+    return { after: null, hits: null };
+  }
+  if (scene === 'fallen') { // kaatuneet: omat ja viholliset riveittäin, ylimpänä elävät vertailuksi, alimpana kasa taistelun jälkeen
+    grass(50, 56, N, 92); known(50, 56, N, 92);
+    place(boss, 56, 63);
+    const mine = view.faction === 'brute' ? 'brute' : 'noble', other = mine === 'brute' ? 'noble' : 'brute', only = { brute: ['giant', 'necromancer'], noble: ['spy', 'weatherMage', 'griffinRider'] };
+    const fall = (kind: UnitKind, x: number, y: number, team: 0 | 1, until = 9999): void => { view.corpses!.push({ id: k.nextId(), kind, x, y, tick: view.tick - 900, until: view.tick + until, team }); };
+    view.corpses = [];
+    FALLEN_KINDS.forEach((kind, i) => {
+      const x = 60 + (i % 9) * 3.2, y = 62 + Math.floor(i / 9) * 7;
+      if (!only[other].includes(kind)) { own(kind, x, y, { hp: 120 }); fall(kind, x, y + 1.9, 0); }
+      if (!only[mine].includes(kind)) fall(kind, x, y + 4, 1);
+    });
+    own('scout', 59, 82); own('scout', 88, 82); // valo kasalle
+    for (let i = 0; i < 22; i++) { const kind = FALLEN_KINDS[[1, 1, 2, 3, 4, 5, 6][i % 7]!]!; fall(kind, 62 + (i * 7.3) % 24, 79 + (i * 2.9) % 7, i % 2 ? 1 : 0); }
+    if (k.q.has('winter')) view.climate = {
+      seasons: true, dayNight: false, season: 'winter', seasonTick: 100, seasonLeft: 9999, weather: 'clear', isNight: false, dayTick: 0, dayPhase: 0.2,
+      nightFactor: 0, thawWarning: false, thawLeft: 0, sightMul: 1, lightMul: 1, commandMul: 1,
+    } as ClimateView;
     return { after: null, hits: null };
   }
   if (scene === 'burrow') { // M.O.L.E ja kohouma metsän, vuorten ja rakennuksen alla, mutta sillan kannella (&faction=noble)

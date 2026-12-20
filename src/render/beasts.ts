@@ -9,7 +9,18 @@ const live = (k: Kit): boolean => k.look === 'live';
 const own = (k: Kit): boolean => k.unitLook === 'own';
 const tone = (k: Kit, color: string, map: string): string => (live(k) ? color : map);
 
-// ---- Kentauri ---- (laatikko 184 x 204, jalat kohdassa 86, 148) Juoksee ja ampuu eteenpäin.
+/** Kentaurin vakava ilme, piirretään kypärän ja parran päälle. (x, y) = pään keskikohta. Noble keskittynyt (suorat kulmat ja suu), Brute vihainen (jyrkät kulmat, ryppy ja alaspäin kaartuva suu). */
+function scowl(p: Pen, k: Kit, x: number, y: number, s: number): void {
+  const at = (pts: Pt[]): Pt[] => pts.map(([a, b]) => [x + a * s, y + b * s]), B = k.brute;
+  for (const a of [4, 12.5]) p.oval(x + a * s, y + 2.6 * s, 1.9 * s, (B ? 2.2 : 2) * s, k.ink);
+  if (B) {
+    p.line(at([[-1, -5], [6.5, 0]]), 3.4 * s, k.ink); p.line(at([[16, -4.5], [10.5, 0]]), 3.4 * s, k.ink);
+    p.line(at([[8.5, -5], [8.5, -2]]), 1.5 * s, k.ink);
+    p.line(at([[3, 10.5], [8.5, 7.4], [13.5, 10]]), 2.7 * s, k.ink);
+  } else { p.line(at([[0.5, -1.4], [7, -0.6]]), 3 * s, k.ink); p.line(at([[10.5, -0.6], [15.5, -1.4]]), 3 * s, k.ink); p.line(at([[5.5, 9], [12, 8.8]]), 2.2 * s, k.ink); }
+}
+
+// ---- Kentauri ---- (laatikko 200 x 188, jalat kohdassa 86, 148) Juoksee ja ampuu eteenpäin.
 function centaur(p: Pen, k: Kit): void {
   const B = k.brute;
   const coat = B ? tone(k, own(k) ? '#6b4a33' : '#4e3a30', k.furDark) : tone(k, own(k) ? '#e9dfcb' : '#c9b9a4', k.horse);
@@ -36,34 +47,34 @@ function centaur(p: Pen, k: Kit): void {
     p.line([[34, 98], [44, 106], [55, 98], [66, 107], [76, 97], [86, 106], [98, 98]], 3.8, k.gold);
   }, 0.25, k.ink);
   // Viini selässä
-  p.shape([[88, 66], [72, 28], [85, 23], [100, 60]], k.leather, 3, k.ink, 0.1);
-  for (const q of [72, 78, 84]) { p.line([[q + 1, 28], [q - 4, 10]], B ? 3 : 2.2, k.ink); p.oval(q - 4, 11, B ? 4 : 3.2, 6.5, B ? k.horn : k.plume, 1.8); }
-  // Ihmisen ylävartalo
+  p.shape([[88, 78], [69, 48], [81, 41], [101, 70]], k.leather, 3, k.ink, 0.1);
+  for (const q of [68, 74, 80]) { p.line([[q + 2, 48], [q - 6, 31]], B ? 3 : 2.2, k.ink); p.oval(q - 6, 32, B ? 4 : 3.2, 6.5, B ? k.horn : k.plume, 1.8); }
+  // Ihmisen ylävartalo: yhtä pitkä kuin jousimiehellä, hartiat vyötäröä leveämmät
   if (B) {
-    p.shape([[92, 36], [94, 72], [112, 80], [130, 70], [132, 36], [112, 28]], k.skin, 3.4, k.ink, 0.4);
-    p.line([[100, 60], [106, 62]], 1.8, k.ink); p.line([[114, 62], [122, 59]], 1.8, k.ink); p.line([[96, 34], [130, 66]], 7.5, k.ink); p.line([[96, 34], [130, 66]], 4, k.main);
-    p.line([[92, 74], [112, 80], [132, 71]], 9, k.ink); p.line([[93, 74], [112, 79], [131, 71]], 5, k.leather); p.oval(114, 79, 5, 4.6, k.steel, 2.2);
-    fur(p, k, 112, 36, 24, 12);
+    p.shape([[88, 54], [93, 76], [112, 86], [131, 74], [136, 54], [112, 46]], k.skin, 3.4, k.ink, 0.4);
+    p.line([[96, 52], [130, 74]], 7.5, k.ink); p.line([[96, 52], [130, 74]], 4, k.main);
+    p.line([[91, 77], [112, 85], [133, 75]], 9, k.ink); p.line([[92, 77], [112, 84], [132, 75]], 5, k.leather); p.oval(114, 84, 5, 4.6, k.steel, 2.2);
+    fur(p, k, 112, 53, 26, 11);
   } else {
-    p.shape([[94, 34], [92, 74], [112, 82], [132, 72], [130, 34]], k.main, 3.2, k.ink, 0.35); plate(p, k, 112, 80, 1.04);
-    p.line([[92, 74], [112, 81], [132, 71]], 7, k.ink); p.line([[93, 74], [112, 80], [131, 71]], 3.4, k.gold);
+    p.shape([[89, 57], [92, 78], [112, 87], [132, 76], [135, 57], [126, 49], [98, 49]], k.main, 3.2, k.ink, 0.35); plate(p, k, 112, 92, 0.94);
+    p.line([[91, 78], [112, 86], [133, 76]], 7, k.ink); p.line([[92, 78], [112, 85], [132, 76]], 3.4, k.gold);
   }
   // Pää
   if (B) { // hurja harjatukka, sarvet ja parta
-    p.shape([[96, 22], [84, 30], [86, 14], [76, 8], [90, 0], [92, -14], [104, -10], [114, -20], [120, -8], [132, -8], [132, 6], [116, 2], [104, 10]], k.mane, 3, k.ink, 0.25);
-    head(p, k, 115, 11, 1.06); beard(p, k, 121, 20, 1);
-    p.shape([[97, 16], [96, 0], [106, -8], [124, -8], [132, 2], [120, 0], [108, 4]], k.mane, 2.8, k.ink, 0.4);
-    horn(p, k, 100, -5, -1, 0.8); horn(p, k, 129, -6, 1, 0.8);
-    p.line([[98, 5], [114, -1], [132, 3]], 6, k.ink); p.line([[99, 5], [114, -1], [131, 3]], 3, k.main);
-  } else { head(p, k, 114, 12, 1.02); helmet(p, k, 114, 12, 0.98, true); }
+    p.shape([[96, 39], [84, 47], [86, 31], [76, 25], [90, 17], [92, 3], [104, 7], [114, -3], [120, 9], [132, 9], [132, 23], [116, 19], [104, 27]], k.mane, 3, k.ink, 0.25);
+    p.oval(115, 29, 18.7, 17.6, k.skin, 3.2); beard(p, k, 118.5, 40.5, 1.08); scowl(p, k, 115, 29, 1.1);
+    p.shape([[97, 32], [96, 16], [106, 8], [124, 8], [132, 18], [120, 15], [108, 19]], k.mane, 2.8, k.ink, 0.4);
+    horn(p, k, 100, 11, -1, 0.8); horn(p, k, 129, 10, 1, 0.8);
+    p.line([[98, 20], [114, 13.5], [132, 17.5]], 6, k.ink); p.line([[99, 20], [114, 13.5], [131, 17.5]], 3, k.main);
+  } else { p.oval(114, 32, 17.7, 16.6, k.skin, 3.2); helmet(p, k, 114, 29.5, 0.98, true); scowl(p, k, 114, 32, 1.04); }
   // Jousi ammunta-asennossa: Brutella paksu sarvijousi, Noblella hoikka pitkäjousi
-  const bow: Pt[] = B ? [[142, 14], [159, 18], [164, 32], [158, 46], [164, 60], [158, 74], [141, 78]] : [[140, 2], [157, 14], [167, 30], [170, 46], [166, 63], [157, 77], [139, 88]];
+  const bow: Pt[] = B ? [[143, 30], [159, 33], [164, 46], [158, 60], [164, 74], [158, 86], [142, 90]] : [[142, 20], [157, 31], [166, 45], [169, 60], [165, 75], [157, 87], [141, 96]];
   p.line(bow, B ? 11 : 7.5, k.ink); p.line(bow, B ? 6 : 3.4, B ? k.horn : k.wood);
   if (!B) for (const q of [bow[0], bow[6]]) p.oval(q[0], q[1], 3, 3, k.gold, 2);
-  p.line([bow[0], [128, 46], bow[6]], 1.8, k.ink);
-  p.line([[122, 46], [176, 45]], B ? 4 : 3.2, k.ink); p.shape([[172, B ? 37 : 39], [186, 45], [172, B ? 53 : 51]], k.steel, 2.2, k.ink, 0);
-  arm(p, k, [[122, 46], [138, 50], [158, 46]], B ? 11 : 9, B ? k.skin : k.main); hand(p, k, B ? 160 : 165, 46, 5.6);
-  arm(p, k, [[102, 44], [106, 56], [120, 48]], B ? 11 : 9, B ? k.skin : k.main); hand(p, k, 123, 47, 5.4);
+  p.line([bow[0], [128, 60], bow[6]], 1.8, k.ink);
+  p.line([[122, 60], [176, 59]], B ? 4 : 3.2, k.ink); p.shape([[172, B ? 51 : 53], [186, 59], [172, B ? 67 : 65]], k.steel, 2.2, k.ink, 0);
+  arm(p, k, [[124, 60], [140, 63], [158, 60]], B ? 11 : 9, B ? k.skin : k.main); hand(p, k, B ? 160 : 165, 60, 5.6);
+  arm(p, k, [[97, 58], [103, 70], [120, 62]], B ? 11 : 9, B ? k.skin : k.main); hand(p, k, 123, 61, 5.4);
 }
 
 // ---- Viestikyyhky ---- (laatikko 128 x 136, alin kohta 60, 108)
@@ -176,7 +187,7 @@ const BEASTS: Record<Beast, (p: Pen, k: Kit, flap: number | null) => void> = { c
 const SKY = { w: 222, h: 274, ax: 118, ay: 197, tiles: 2.6, dx: 6, dy: 30 };
 /** Laatikko w x h, alin kohta (ax, ay), leveys ruutuina ja piirroksen siirto oikealle ja alas. Siiville on tilaa alas lyödessä. */
 export const BEAST_BOX: Record<Beast, { w: number; h: number; ax: number; ay: number; tiles: number; dx?: number; dy: number }> = {
-  centaur: { w: 200, h: 204, ax: 92, ay: 186, tiles: 2.7, dx: 9, dy: 46 }, pigeon: { w: 128, h: 140, ax: 60, ay: 112, tiles: 1.3, dy: 4 },
+  centaur: { w: 200, h: 188, ax: 92, ay: 170, tiles: 2.7, dx: 9, dy: 29 }, pigeon: { w: 128, h: 140, ax: 60, ay: 112, tiles: 1.3, dy: 4 },
   griffinRider: SKY, griffinLanded: { ...SKY, ay: 206 },
 };
 /** flap = siiven iskun asento 0..FLAPS-1, null = siivet ylhäällä paikallaan. */
