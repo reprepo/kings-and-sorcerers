@@ -10,7 +10,7 @@ import {
   BRIDGE_WEST, CAMP, COURTYARD, FOE_FORT_SPOT, FOE_KING, GATES, PLAYER_BASE, WALL_X, WALL_Y, YARD,
 } from './tutorial-special-map';
 import type { SpecialKit } from './tutorial-special-kit';
-import { TPS, type BuildingKind, type UnitKind, type Vec } from './types';
+import { TPS, type BuildingKind, type Faction, type UnitKind, type Vec } from './types';
 import { flies, isArmed } from './units';
 import { dist, maxHpOf, vec, type Building, type Unit } from './world';
 
@@ -33,8 +33,25 @@ const ROSTER: readonly Recruit[] = [
   'swordsman', 'archer', 'spearman', 'swordsman', 'archer', 'spearman', 'cavalry', 'swordsman',
   'archer', 'shieldBearer', 'centaur', 'spearman', 'catapult', 'archer', 'cavalry', 'heavy',
 ];
-/** Joukkojen paikat leirin aukiolla tornien välissä. */
-const CAMP_SPOTS: readonly Vec[] = ROSTER.map((_, i) => ({ x: 61.7 + (i % 4) * 1.4, y: 45.9 + Math.floor(i / 4) * 1.25 }));
+/**
+ * Välihyökkäyksen armeija vihollisen puolen mukaan. Kahdeksan ensimmäistä ovat samat kuin muuten, joten nopeasti edennyt kohtaa helpon
+ * hyökkäyksen. Täysi armeija voittaa pelaajan, joka ei puolustaudu. Noblen joukot ovat Brutea heikompia, joten niitä on enemmän:
+ * loppupäässä tulee kaksi kerrallaan, ja armeija on täynnä samassa ajassa kuin Brutella.
+ */
+const RAID_ROSTERS: Record<Faction, readonly Recruit[]> = {
+  brute: [...ROSTER.slice(0, 8), 'shieldBearer', 'cavalry', 'centaur', 'heavy', 'catapult', 'centaur', 'heavy', 'heavy'],
+  noble: [
+    ...ROSTER.slice(0, 8), 'shieldBearer', 'cavalry', 'centaur', 'catapult', 'cavalry', 'centaur', 'catapult', 'heavy',
+    'cavalry', 'centaur', 'swordsman', 'catapult', 'cavalry', 'spearman', 'centaur', 'archer',
+  ],
+};
+/** Välihyökkäyksen täysi koko, kun vihollinen on tämä puoli. */
+export const raidCap = (foe: Faction): number => RAID_ROSTERS[foe].length;
+/** Joukkojen paikat leirin aukiolla tornien välissä; suurimman armeijan loppupää odottaa aukion itäpuolella. */
+const CAMP_SPOTS: readonly Vec[] = [
+  ...ROSTER.map((_, i) => ({ x: 61.7 + (i % 4) * 1.4, y: 45.9 + Math.floor(i / 4) * 1.25 })),
+  ...Array.from({ length: 8 }, (_, i) => ({ x: 67.3 + (i % 2) * 1.4, y: 45.9 + Math.floor(i / 2) * 1.25 })),
+];
 
 // ---- Leiri ----
 
@@ -107,10 +124,12 @@ const sourceOf = (kind: UnitKind): FoeWork => (flies(kind) ? 'airComplex' : kind
 /** Hyökkääjät etenevät yhdessä: kokoontuvat joka pisteessä ja jatkavat, kun useimmat ovat perillä. */
 export const MARCH: readonly Vec[] = [{ x: 53.5, y: 47.5 }, BRIDGE_WEST, { x: YARD.x + 2, y: YARD.y }];
 const STAGE_NEAR = 4.5, STAGE_PATIENCE = 25 * TPS;
+/** Näin suuri osa odotetaan koolle ennen jatkamista. Välihyökkäys etenee tiiviimpänä kuin lopputaistelun aallot. */
+const GATHERED = 0.75, RAID_GATHERED = 0.95;
 /** Näin pieni joukko luovuttaa: viimeiset pakenevat leiriin, eikä hyökkäys jää kesken yhden eksyneen takia. */
 const GIVE_UP = 2;
 const BOMB_TARGETS: readonly BuildingKind[] = ['workshop', 'stable', 'barracks', 'airComplex', 'blacksmith', 'farm'];
-interface Raid { ids: number[]; size: number; stage: number; since: number }
+interface Raid { ids: number[]; size: number; stage: number; since: number; gathered: number }
 
 export class FoeArmy {
   private slots: Slot[] = [];
@@ -180,12 +199,15 @@ export class FoeArmy {
   /** Keräys alkaa. full = armeija on heti täydessä koossaan (uusintayritys). Saman vaiheen toinen kutsu ei aloita alusta. */
   muster(phase: MusterPhase, full = false): void {
     if (this.phase !== phase) { this.phase = phase; this.grewAt = this.now; }
-    const want = full ? ARMY_CAP : ARMY_START;
+    const want = full ? this.cap : ARMY_START;
     while (this.units().length < want) this.recruit(null);
   }
   /** Leiriin kerääntyneet joukot, jotka lähtevät hyökkäykseen (ei leirin vartijoita). */
   units(): Unit[] { return this.k.alive(this.army.map((a) => a.id)).filter((u) => !u.thrall); }
 
+  private get roster(): readonly Recruit[] { return this.phase === 'raid' ? RAID_ROSTERS[this.k.foe.faction] : ROSTER; }
+  /** Kerättävän armeijan täysi koko. */
+  private get cap(): number { return this.roster.length; }
   /** Vapaa paikka leirissä. */
   private spot(): number {
     const live = new Set(this.units().map((u) => u.id));
@@ -198,17 +220,19 @@ export class FoeArmy {
     this.settle(u, CAMP_SPOTS[spot]!);
   }
   /** Uusi joukko armeijaan: ilmestyy pisteen from luo ja kävelee paikalleen leirissä. null = suoraan paikalleen. */
-  private recruit(from: Vec | null, name: Recruit = ROSTER[this.recruited++ % ROSTER.length]!): void {
+  private recruit(from: Vec | null, name: Recruit = this.roster[this.recruited++ % this.roster.length]!): void {
     const spot = this.spot();
     this.enlist(this.k.spawnFoe(this.own(name), from ?? CAMP_SPOTS[spot]!, { leash: null }), spot);
   }
   private grow(): void {
     if (!this.phase) return;
     const { every } = MUSTER[this.phase];
-    if (this.units().length >= ARMY_CAP || !this.stands('fortress')) { this.grewAt = this.now; return; } // täysi armeija ei kerää kasvua varastoon
+    const { cap } = this, size = this.units().length;
+    if (size >= cap || !this.stands('fortress')) { this.grewAt = this.now; return; } // täysi armeija ei kerää kasvua varastoon
     if (this.now - this.grewAt < every) return;
     this.grewAt += every;
-    this.recruit(COURTYARD);
+    const n = size >= ARMY_CAP / 2 ? (cap - ARMY_CAP / 2) / (ARMY_CAP / 2) : 1; // suurempi armeija kasvaa loppupäässä nopeammin
+    for (let i = 0; i < Math.min(n, cap - size); i++) this.recruit(COURTYARD);
   }
 
   /** Varoittaa pelaajaa lähtevästä hyökkäyksestä (WAVE_WARNING ennen lähtöä). */
@@ -218,15 +242,15 @@ export class FoeArmy {
     const min = MUSTER[this.phase ?? 'raid'].min;
     while (this.units().length < min) this.recruit(COURTYARD);
     this.phase = null;
-    return this.send();
+    return this.send(RAID_GATHERED);
   }
-  private send(): Unit[] {
+  private send(gathered = GATHERED): Unit[] {
     const { k } = this, units = this.units();
     this.army = [];
     this.recruited = 0;
     for (const u of units) { k.setLeash(u, null); u.hold = false; }
     k.orderFoe(units, { kind: 'attack', points: [MARCH[0]!], stance: 'fireAtWill' });
-    this.raids.push({ ids: units.map((u) => u.id), size: units.length, stage: 0, since: this.now });
+    this.raids.push({ ids: units.map((u) => u.id), size: units.length, stage: 0, since: this.now, gathered });
     return units;
   }
   /** Viimeksi lähteneen maahyökkäyksen elossa olevat joukot. Tyhjä, kun hyökkäys on torjuttu: viimeiset pakenevat leiriin. */
@@ -341,7 +365,7 @@ export class FoeArmy {
     const to = MARCH[r.stage], free = units.filter((u) => !u.thrall);
     if (to) {
       const near = free.filter((u) => dist(u, to) <= STAGE_NEAR || u.x < to.x).length;
-      if (near >= free.length * 0.75 || this.now - r.since > STAGE_PATIENCE) {
+      if (near >= free.length * r.gathered || this.now - r.since > STAGE_PATIENCE) {
         r.stage++;
         r.since = this.now;
         const next = MARCH[r.stage];

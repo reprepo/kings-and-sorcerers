@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createTutorial } from '../src/sim/game';
 import { stepScenario } from '../src/sim/sim';
 import { createSpecialDirector, specialStep } from '../src/sim/tutorial-special';
-import { ARMY_CAP, MUSTER, WAVE_WARNING } from '../src/sim/tutorial-special-foe';
+import { MUSTER, WAVE_WARNING, raidCap } from '../src/sim/tutorial-special-foe';
 import { BREAKERS, type SpecialKit, type SpecialStepId } from '../src/sim/tutorial-special-kit';
 import { BREACH, TRAP_SPOT, WALL_X, YARD } from '../src/sim/tutorial-special-map';
 import { TPS, type Faction, type TutorialGame } from '../src/sim/types';
@@ -57,7 +57,7 @@ for (const f of FACTIONS) describe(`Erikoisjoukkotutoriaali, luku 3 (${f})`, () 
   it('uusintayritys alkaa valmiilla tukikohdalla ja täydellä vihollisarmeijalla', () => {
     const { k, step, done } = rig(f, 'castle_attack');
     expect(step()).toBe(specialStep('castle_attack'));
-    expect(k.army.units()).toHaveLength(ARMY_CAP);
+    expect(k.army.units()).toHaveLength(raidCap(k.foe.faction));
     expect(done('castle') && done('workshop')).toBe(true);
     expect(done('breakers')).toBe(false); // hyökkäys lähtee vasta, kun pelaaja on tehnyt koneet
     expect(k.own('swordsman', 'spearman', 'archer').length).toBeGreaterThanOrEqual(12);
@@ -74,7 +74,7 @@ for (const f of FACTIONS) describe(`Erikoisjoukkotutoriaali, luku 3 (${f})`, () 
     run(WAVE_WARNING - 2 * TPS);
     expect(k.army.raiders()).toHaveLength(0);
     run(3 * TPS);
-    expect(k.army.raiders()).toHaveLength(ARMY_CAP);
+    expect(k.army.raiders()).toHaveLength(raidCap(k.foe.faction));
     expect(warned()).toBe(1);
   });
 
@@ -87,7 +87,21 @@ for (const f of FACTIONS) describe(`Erikoisjoukkotutoriaali, luku 3 (${f})`, () 
     expect(k.army.raiders()).toHaveLength(MUSTER.raid.min);
   });
 
-  it('hyökkäys voi voittaa pelaajan, joka ei puolustaudu', () => {
+  it('täysi armeija voittaa yleensä pelaajan, joka vain odottaa, mutta kahdeksan joukon hyökkäyksen tukikohta kestää', () => {
+    const wait = (late: number, size = Infinity): boolean => { // tosi, kun kuningas kuoli
+      const { k, run, over } = rig(f, 'castle_attack');
+      run(late);
+      k.remove(k.army.units().slice(size).map((u) => u.id));
+      k.ensureUnits(k.kinds.breaker, BREAKERS[f], YARD);
+      run(WAVE_WARNING + 2 * TPS);
+      for (let t = 0; t < 400 && !over() && k.army.raiders().length > 0; t++) run(TPS);
+      return over();
+    };
+    expect([0, 61, 210].filter((late) => wait(late)).length).toBeGreaterThanOrEqual(2);
+    expect(wait(0, 8)).toBe(false);
+  }, 60_000);
+
+  it('hyökkäys voi voittaa pelaajan, jolla ei ole sotilaita', () => {
     const { k, run, over } = rig(f, 'castle_attack');
     k.ensureUnits(k.kinds.breaker, BREAKERS[f], YARD);
     k.remove(k.own().filter((u) => !['commander', 'worker', 'messenger'].includes(u.kind) && u.kind !== k.kinds.breaker).map((u) => u.id));

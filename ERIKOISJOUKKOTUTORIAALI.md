@@ -32,7 +32,7 @@ Kaikki kohdat on vahvistettu 20.12.2026, paitsi luvussa 11 luetellut pienet yksi
 | Loitsut | Kaikki pakollisia, jaettuna kahteen vaiheeseen |
 | Vuorokausi | Päivä, paitsi yksi yövaihe (jätti / vakooja) |
 | Vihollinen | Käsikirjoitettuja iskuja. Lisäksi se kerää armeijaa, joka hyökkää kerran välissä ja uudestaan lopussa |
-| Armeijan koko | Kasvaa ajan mukaan. Välihyökkäyksessä 6–16 joukkoa, lopputaistelun ensimmäisessä aallossa 8–16 |
+| Armeijan koko | Kasvaa ajan mukaan. Välihyökkäyksessä 6–16 joukkoa (Noble-vihollisella enintään 24), lopputaistelun ensimmäisessä aallossa 8–16 |
 | Vihollisen leiri | Vahvasti suojattu. Sen voi tuhota etukäteen, mutta se on haastavaa, ja vihollinen rakentaa leiriä koko ajan uudestaan |
 | Välihyökkäys | Lähtee, kun linna on valmis ja pelaajalla on 2 ruutikärryä tai M.O.L.E |
 | Häviö | Kuningas voi kuolla välihyökkäyksessä ja lopputaistelussa. Molemmat voi yrittää uudestaan |
@@ -197,7 +197,7 @@ Vaiheita on 11 neljässä luvussa.
 | Keräys alkaa | Vaiheesta 2, kun kirje on luettu | Välihyökkäyksen jälkeen |
 | Alussa | 4 joukkoa | 4 joukkoa |
 | Kasvu | 1 joukko / 60 s | 1 joukko / 45 s |
-| Katto | 16 joukkoa | 16 joukkoa |
+| Katto | Brute-vihollinen 16, Noble-vihollinen 24 joukkoa. Molemmat täyttyvät samassa ajassa | 16 joukkoa |
 | Vähintään hyökkäyksessä | 6 joukkoa | 8 joukkoa |
 
 * Hidas pelaaja kohtaa selvästi kovemman hyökkäyksen, jolloin ansan tai M.O.L.E:n nousun pitää onnistua.
@@ -239,7 +239,7 @@ Vaiheita on 11 neljässä luvussa.
 * **Oppilas ja viestinviejä:** kohtaaminen pitää kokeilla, koska oppilaan kantama on lyhyt.
 * **Saapuva piirros** ei saa täyttää vaiheen 3 tutkimustehtävää valmiiksi.
 * **Lopputaistelu** pitää säätää erikseen kummallakin puolella.
-* **Välihyökkäys 16 joukolla** on kova pelaajalle, joka ei saa ansaa toimimaan. Voitettavuus pitää kokeilla molemmilla puolilla.
+* **Täysi välihyökkäys** voittaa pelaajan, joka vain odottaa. Voitettavuus pitää kokeilla molemmilla puolilla.
 
 ## 9. Testit
 

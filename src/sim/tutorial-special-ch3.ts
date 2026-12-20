@@ -144,8 +144,8 @@ function castleAttack(faction: Faction): SpecialStep {
         bodyFi: brute
           ? `Klikkaa linnoitusta ja päivitä se linnaksi [A]. Rakenna sitten työpaja (Kehitys-välilehti [X], sitten [K]) ja kouluta ${n} ruutikärryä [P]. Heti kun ne ovat valmiina, vihollisen leiriin kerääntynyt armeija lähtee liikkeelle. Vie kärryt sillan viereen tielle ja paina Ansa [K]: paikallaan seisova kärry näyttää viholliselta puulta ja räjähtää, kun vihollinen tulee viereen. Pidä omat joukkosi kauempana.`
           : 'Klikkaa linnoitusta ja päivitä se linnaksi [A]. Rakenna sitten työpaja (Kehitys-välilehti [X], sitten [K]) ja kouluta M.O.L.E [M]. Heti kun se on valmis, vihollisen leiriin kerääntynyt armeija lähtee liikkeelle. Vie M.O.L.E sillan viereen tielle ja paina Kaivaudu [B]. Kun viholliset ovat sen yläpuolella, paina [B] uudestaan: se nousee pintaan ja vahingoittaa kaikkia ympärillään. Iske sitten muilla joukoilla.',
-        tipEn: 'Your King can die in this battle. Gather your army behind the road before the last machine is ready: the longer you have taken, the bigger the enemy army is.',
-        tipFi: 'Kuninkaasi voi kuolla tässä taistelussa. Kokoa armeija tien taakse ennen kuin viimeinen kone on valmis: mitä kauemmin olet viipynyt, sitä suurempi vihollisen armeija on.',
+        tipEn: 'Your King can die in this battle. Gather your army behind the road before the last machine is ready: the longer you have taken, the bigger the enemy army is. Lead the fight yourself: a large army breaks defenders who only wait.',
+        tipFi: 'Kuninkaasi voi kuolla tässä taistelussa. Kokoa armeija tien taakse ennen kuin viimeinen kone on valmis: mitä kauemmin olet viipynyt, sitä suurempi vihollisen armeija on. Johda taistelua itse: suuri armeija murtaa puolustajat, jotka vain odottavat.',
         checklist: [
           chk('castle', castle, 'Upgrade the Fortress to a Castle', 'Päivitä linnoitus linnaksi'),
           chk('workshop', k.hasDone('workshop'), 'Build a Workshop (Tech tab)', 'Rakenna työpaja (Kehitys-välilehti)'),

@@ -4,7 +4,7 @@ import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { centreOf } from '../src/sim/places';
 import { stepScenario } from '../src/sim/sim';
 import { createSpecialDirector } from '../src/sim/tutorial-special';
-import { ARMY_CAP, ARMY_START, MUSTER, type FoeArmy } from '../src/sim/tutorial-special-foe';
+import { ARMY_CAP, ARMY_START, MUSTER, raidCap, type FoeArmy } from '../src/sim/tutorial-special-foe';
 import type { SpecialKit } from '../src/sim/tutorial-special-kit';
 import { BRIDGE_EAST, CAMP, VANGUARD, YARD } from '../src/sim/tutorial-special-map';
 import { TPS, type CommandSpec, type Faction, type UnitKind, type Vec } from '../src/sim/types';
@@ -27,7 +27,7 @@ const squad = (k: SpecialKit, at: Vec, list: readonly [UnitKind, number][]): Uni
 describe('Erikoisjoukkotutoriaali: vihollisen armeija', () => {
   for (const f of FACTIONS) {
     it(`${f}: armeija alkaa neljästä, kasvaa ajan mukaan ja pysähtyy kattoon leirin sisällä`, () => {
-      const { army, run } = rig(f);
+      const { k, army, run } = rig(f);
       run(MUSTER.raid.every * 2);
       expect(army.units()).toHaveLength(0); // keräys ei ole alkanut
       army.muster('raid');
@@ -36,8 +36,10 @@ describe('Erikoisjoukkotutoriaali: vihollisen armeija', () => {
       expect(army.units()).toHaveLength(ARMY_START + 3);
       army.muster('raid'); // toinen kutsu ei aloita alusta
       expect(army.units()).toHaveLength(ARMY_START + 3);
-      run(MUSTER.raid.every * (ARMY_CAP - ARMY_START));
-      expect(army.units()).toHaveLength(ARMY_CAP);
+      run(MUSTER.raid.every * (ARMY_CAP - ARMY_START - 4)); // suurempikin armeija on täynnä samassa ajassa
+      expect(army.units().length).toBeLessThan(raidCap(k.foe.faction));
+      run(MUSTER.raid.every * 4);
+      expect(army.units()).toHaveLength(raidCap(k.foe.faction));
       run(20 * TPS);
       expect(still(army)).toBe(true);
     }, 60_000);
