@@ -1,5 +1,5 @@
 // Cloudflare-välittäjän testit: sama huonekoodi kuin palvelimella (relay/src/room.ts), yhteydet muistissa.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { enterAsGuest, enterAsHost, fromGuest, fromHost, guestLeft, hostLost, type Line, type Owner, type RoomContext } from '../relay/src/room';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { LobbyClient, type SocketLike, type TokenStore } from '../src/net/client';
@@ -234,4 +234,40 @@ describe('varapalvelin', () => {
     expect(host.state.room?.code).toBe(code);
     host.leave();
   });
+});
+
+describe('hiljainen yhteys', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+  const quiet = () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    let closed = 0;
+    const s: SocketLike = { readyState: 1, binaryType: '', onmessage: null, onclose: null, send() {}, close() { closed++; } };
+    const c = new LobbyClient({ store: memoryStore(), connect: () => s });
+    c.create('Aino', 'brute');
+    return { s, c, closed: () => closed };
+  };
+  it('hiljaiseksi jäänyt yhteys on poikki 16 sekunnin päästä', () => {
+    const q = quiet();
+    vi.advanceTimersByTime(15_900);
+    expect(q.closed()).toBe(0);
+    vi.advanceTimersByTime(200);
+    expect(q.closed()).toBe(1);
+  });
+  it('nukkunut laite ei sulje yhteyttä, ennen kuin palvelin on saanut vastata', () => {
+    const q = quiet(), now = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + 20_000); // kello kulki, ajastimet eivät
+    vi.advanceTimersByTime(16_000);
+    expect(q.closed()).toBe(0);
+    vi.advanceTimersByTime(16_000); // palvelin ei vastannut herättyäkään
+    expect(q.closed()).toBe(1);
+  });
+});
+
+it('sivun ladannut luoja saa heti tiedon, että oma huone loppui', async () => {
+  const relay = fakeRelay(), store = memoryStore();
+  store.setItem('peli.verkkopaikka', 'vanha');
+  const c = new LobbyClient({ store, connect: createRelayTransport({ url: 'https://relay.test', dial: relay.dial, store }) });
+  expect(c.resume()).toBe(true);
+  await waitFor(() => c.state.error !== null, 500);
+  expect(c.state).toMatchObject({ connection: 'off', error: 'Huonetta ei enää ole.' });
 });

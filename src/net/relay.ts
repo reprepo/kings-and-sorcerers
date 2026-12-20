@@ -141,6 +141,13 @@ export function createRelayHost(o: RelayOptions): HostSocket {
   return createHostSocket(hub, backend, pingMs);
 }
 
+/** Yhteys huoneeseen, jota ei enää ole. */
+function goneSocket(): SocketLike {
+  const s: SocketLike = { readyState: 0, binaryType: 'arraybuffer', onmessage: null, onclose: null, send() {}, close() {} };
+  queueMicrotask(() => s.onmessage?.({ data: JSON.stringify({ t: 'error', code: 'gone', text: 'Huonetta ei enää ole.' }) }));
+  return s;
+}
+
 /** Yhteydet LobbyClientille: luoja ajaa huoneen itse, vieras saa suoran WebSocketin välittäjään. */
 export function createRelayTransport(o: RelayOptions & { store?: TokenStore | null; host?: () => SocketLike }): SocketFactory {
   const store = o.store === undefined ? defaultStore() : o.store, dial = o.dial ?? dialWebSocket;
@@ -151,6 +158,7 @@ export function createRelayTransport(o: RelayOptions & { store?: TokenStore | nu
     }
     const code = first.t === 'join' ? first.code.toUpperCase() : store?.getItem(ROOM_KEY) ?? '';
     if (first.t === 'join') try { store?.setItem(ROOM_KEY, code); } catch { /* yksityinen ikkuna */ }
+    if (!code) return goneSocket(); // oma huone loppui sivun latautuessa
     return dial(roomUrl(o.url, encodeURIComponent(code), first.t === 'rejoin' ? '?again=1' : '')) as unknown as SocketLike;
   };
 }
