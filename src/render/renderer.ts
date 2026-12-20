@@ -3,7 +3,7 @@ import 'pixi.js/browser'; // suoraan mukaan: muuten PixiJS hakisi nämä verkost
 import { Container, WebGLRenderer } from 'pixi.js';
 import type { CameraView } from '../audio/spatial';
 import { BUILDINGS } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, T, type BuildingKind, type Chart, type Faction, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, T, TPS, type BuildingKind, type Chart, type Faction, type GameView, type PlaceResult, type QueueStep, type RevealView, type UnitKind, type Vec } from '../sim/types';
 import { loadArt, type Art } from './atlas';
 import { BuildingLayer } from './buildings';
 import { wetTiles } from './dock';
@@ -11,7 +11,7 @@ import { ClimateLayer, nightTint } from './climate';
 import { FeatureLayer } from './features';
 import { Ground, groundProgram, InkProgress, MARGIN, TerrainField, U, type TorchSource } from './ground';
 import { LetterLayer, type LetterSketch } from './letter';
-import { LightField } from './light';
+import { LightField, type Area } from './light';
 import { MineLayer } from './mines';
 import { CorpseLayer } from './corpses';
 import { OrderLayer, type SpellAim } from './orders';
@@ -61,6 +61,8 @@ export interface Overlay {
 
 const MAX_ZOOM = 60;      // pikseleitä ruutua kohti
 const START_ZOOM = 32;
+const WINTER_NOTICE = 30 * TPS; // askelia ennen talvea, jolloin rakennusten lumisia kuvia aletaan tehdä
+const AREA_MARGIN = 8;    // ruutuja näkymän ympärillä: suurinkin kuva ulottuu korkeintaan näin kauas paikastaan
 const SLACK = 200;        // pikseleitä, jotka kartan reunan yli voi siirtyä, jotta paneelit eivät peitä kulmia
 
 export class Renderer {
@@ -205,6 +207,16 @@ export class Renderer {
     return Math.min(MAX_ZOOM, Math.min(this.size.w, this.size.h) / (this.mapSize + 2 * MARGIN));
   }
 
+  /** Alue, jolle valot sekä puut ja vuoret lasketaan: näkymä ja sen ympäriltä sen verran, ettei kameran liike uusi sitä joka kuvassa. */
+  private area: Area = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  private watchArea(): void {
+    const c = this.cam, n = this.mapSize, hw = this.size.w / 2 / c.zoom, hh = this.size.h / 2 / c.zoom, a = this.area;
+    const grown = (m: number): Area => ({ x0: Math.max(0, c.x - hw - m), y0: Math.max(0, c.y - hh - m), x1: Math.min(n, c.x + hw + m), y1: Math.min(n, c.y + hh + m) });
+    const need = grown(AREA_MARGIN), max = grown(AREA_MARGIN * 3);
+    if (need.x0 >= a.x0 && need.y0 >= a.y0 && need.x1 <= a.x1 && need.y1 <= a.y1 && a.x0 >= max.x0 && a.y0 >= max.y0 && a.x1 <= max.x1 && a.y1 <= max.y1) return;
+    this.area = grown(AREA_MARGIN * 1.75);
+  }
+
   private clamp(): void {
     const c = this.cam;
     c.zoom = Math.max(this.minZoom(), Math.min(MAX_ZOOM, c.zoom));
@@ -322,7 +334,7 @@ export class Renderer {
     this.normal.visible = this.orders.screen.visible = !sketch;
     this.sketch.view.visible = sketch;
     if (sketch) this.sketch.frame(view.tick, view.faction, zoom, now, inView);
-    else this.play(view, a, overlay, truth, now, zoom, inView);
+    else { this.watchArea(); this.play(view, a, overlay, truth, now, zoom, inView); }
     this.letter.frame(zoom, now, a);
 
     this.world.scale.set(zoom / U);
@@ -339,6 +351,8 @@ export class Renderer {
     this.gl.render(this.stage);
     // Ensimmäinen ruutu on näkyvissä: nyt on aikaa lopuille kuville ja maan täydelle varjostimelle.
     void this.art.paintRest();
+    const page = this.art.nextPage();
+    if (page) this.gl.texture.initSource(page);
     this.warm ??= warmProgram(this.gl.gl, groundProgram(false));
   }
 
@@ -416,11 +430,12 @@ export class Renderer {
 
     const inkMoved = this.progress.frame(now).length > 0;
     this.liveFeatures.disguise(truth ? [] : view.fakeTrees ?? []);
-    const lightMoved = this.light.update(view.lights, a, !!truth || this.fullLight || !!view.omniscient);
-    this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved);
-    this.liveFeatures.frame(this.light, lightMoved, null, false, now);
+    const lightMoved = this.light.update(view.lights, a, !!truth || this.fullLight || !!view.omniscient, this.area);
+    this.inkFeatures.frame(this.light, lightMoved, this.progress.v, inkMoved, now, this.area);
+    this.liveFeatures.frame(this.light, lightMoved, null, false, now, this.area);
 
     this.buildings.faction = view.faction;
+    if (season === 'autumn' && view.climate!.seasons && view.climate!.seasonLeft < WINTER_NOTICE) this.buildings.prepareWinter(now);
     this.buildings.frame(view, truth, this.light, truth ? [] : overlay.selectedBuildings, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView, winter);
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
     this.climate.frameWorld(truth ? undefined : view.snowMarks, truth ? undefined : view.iceBreaks, view.tick, this.light, now, inView);

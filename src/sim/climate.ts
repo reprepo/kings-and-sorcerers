@@ -844,7 +844,7 @@ export function stepClimate(w: World): void {
 }
 
 function addSnowMark(c: ClimateState, x: number, y: number, angle: number, kind: SnowMarkKind, tick: number): void {
-  c.snowMarks.push({ id: c.nextMarkId++, x, y, angle, kind, tick });
+  c.snowMarks.push(Object.freeze({ id: c.nextMarkId++, x, y, angle, kind, tick })); // ei muutu enää: pakkaus tunnistaa saman jäljen heti (codec.ts)
   if (c.snowMarks.length > MAX_SNOW_MARKS) {
     c.snowMarks.splice(0, c.snowMarks.length - MAX_SNOW_MARKS);
   }

@@ -107,6 +107,7 @@ export class House {
   // Nämä luodaan vasta tarvittaessa: muureja voi olla satoja.
   private ring: Sprite | null = null;
   private bars: Sprite[] | null = null;
+  private lit = 0;                      // tässä kuvassa näkyvät palkit: kunto 1, työ 2
   private icon: Sprite | null = null;
   private fx: Stamps | null = null;
   private stage: Stage | null = null;
@@ -144,7 +145,7 @@ export class House {
       return s;
     });
     const k = Math.max(1, 15 / tilePx), w = this.e.b.size * 0.8 * U, h = (this.e.b.size > 1 ? 0.19 : 0.14) * U * k, [back, fill] = [bars[i], bars[i + 1]];
-    back.visible = fill.visible = true;
+    this.lit |= i ? 2 : 1;
     back.position.set(0, y * U); back.scale.set((w + 4 * k) / 8, (h + 4 * k) / 8);
     fill.position.set(-w / 2, y * U); fill.scale.set((w * clamp(part)) / 8, h / 8);
     fill.tint = tint;
@@ -163,7 +164,7 @@ export class House {
   set(e: Entry, share: number, selected: boolean, tilePx: number, now: number, winter = false): void {
     const prevKind = this.e.b.kind;
     this.e = e;
-    const b = e.b, stage = stageOf(b.progress), small = isBlock(b.kind), snowy = winter && stage === 'done';
+    const b = e.b, stage = stageOf(b.progress), small = isBlock(b.kind), snowy = winter && stage === 'done' && e.mode !== 'chart'; // kartan merkintä näkyy vain musteella
     const pictures = `${b.kind}${stage}${e.mask}${e.faction}${snowy ? 'W' : ''}${e.dock ?? ''}`;
     if (pictures !== this.pictures) {
       if (this.stage && (this.stage !== stage || prevKind !== b.kind)) this.stageBorn = now; // ensimmäisellä kerralla ei tupruta
@@ -199,29 +200,39 @@ export class House {
       this.ring.tint = selected ? 0xfff07a : PLAYER_COLORS[e.color! % PLAYER_COLORS.length];
       this.ring.alpha = selected ? 1 : 0.78;
     }
-    if (this.bars) for (const s of this.bars) s.visible = false;
-    if (this.icon) this.icon.visible = false;
-    if (e.mode === 'chart') return; // kartan merkinnästä ei tiedetä kuntoa
+    // Näkyvyys vaihdetaan vasta lopuksi: turha piilotus ja palautus saisi PixiJS:n kokoamaan koko näkymän piirtokäskyt joka kuvassa uudelleen.
+    this.lit = 0;
+    const icon = e.mode !== 'chart' && this.marks(b, small, selected, tilePx, now); // kartan merkinnästä ei tiedetä kuntoa
+    if (this.bars) for (const [i, s] of this.bars.entries()) s.visible = (this.lit & (i < 2 ? 1 : 2)) !== 0;
+    if (this.icon) this.icon.visible = icon;
+    if (e.mode === 'chart') return;
+    const health = this.health;
+    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.kind === 'manaFountain' || b.kind === 'futuristicTech' || b.queue.length));
+    if (quiet || share <= 0) { this.fx?.begin(); this.fx?.end(); } else this.effects(stage, health, now);
+  }
+
+  private health = 1;                   // kunto siihen nähden, mitä rakennusvaiheessa voi olla
+  /** Kunto- ja työpalkit sekä vasara. Palauttaa, näkyykö vasara. */
+  private marks(b: BuildingView, small: boolean, selected: boolean, tilePx: number, now: number): boolean {
+    let hammer = false;
     // Keskeneräisen kestopisteet kasvavat työn mukana, joten vaurio on vajaus siihen nähden.
-    const hp = b.maxHp > 0 ? b.hp / b.maxHp : 1, health = b.progress < 1 ? Math.min(1, hp / (0.1 + 0.9 * b.progress)) : hp;
+    const hp = b.maxHp > 0 ? b.hp / b.maxHp : 1, health = this.health = b.progress < 1 ? Math.min(1, hp / (0.1 + 0.9 * b.progress)) : hp;
     const upgrade = b.queue[0] && isBuildingUpgrade(b.queue[0].kind) ? b.queue[0].progress : null, work = b.progress < 1 ? b.progress : upgrade;
     let y = this.top - 0.18;
-    if (work !== null && e.mode !== 'truth' && (!small || b.builders > 0)) {
+    if (work !== null && this.e.mode !== 'truth' && (!small || b.builders > 0)) {
       this.bar(2, y, work, 0xf0bb3f, tilePx);
       const icon = this.icon ??= this.hammer();
-      icon.visible = !small;
+      hammer = !small;
       icon.position.set((-b.size * 0.4 - 0.22) * U, (y + 0.02) * U);
       icon.rotation = b.builders > 0 || upgrade !== null ? 0.35 + 0.45 * Math.sin(now / 130) : 0.6;
       y -= 0.36 * Math.max(1, 15 / tilePx);
     }
     if (b.progress >= 1 && b.builders > 0 && health < 1 && !small) { // korjataan
       const icon = this.icon ??= this.hammer();
-      icon.visible = true; icon.position.set((-b.size * 0.4 - 0.22) * U, (y + 0.02) * U); icon.rotation = 0.35 + 0.45 * Math.sin(now / 130);
+      hammer = true; icon.position.set((-b.size * 0.4 - 0.22) * U, (y + 0.02) * U); icon.rotation = 0.35 + 0.45 * Math.sin(now / 130);
     }
     if (health < 0.985 || (selected && b.progress >= 1)) this.bar(0, y, hp, health > 0.55 ? 0x6cae3e : health > 0.28 ? 0xe2a52b : 0xd0402a, tilePx);
-
-    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.kind === 'manaFountain' || b.kind === 'futuristicTech' || b.queue.length));
-    if (quiet || share <= 0) { this.fx?.begin(); this.fx?.end(); } else this.effects(stage, health, now);
+    return hammer;
   }
 
   /** Torni on ruutujaan kapeampi, joten viereinen muuri jatkuu sen taakse. */
@@ -386,7 +397,7 @@ export class BuildingLayer {
     for (const m of this.mines) m.root.destroy({ children: true });
     if (this.mineRing) { this.mineRing.destroy(); this.mineRing = null; }
     for (const f of this.falling) f.s.destroy();
-    this.houses.clear(); this.mines = []; this.falling = []; this.linked = null; this.rangeKey = ''; this.winter = false;
+    this.houses.clear(); this.mines = []; this.falling = []; this.linked = null; this.rangeKey = ''; this.winter = false; this.snowAt = 0;
     this.range.clear(); this.tiles.clear(); this.ghosts.begin(); this.ghosts.end();
   }
 
@@ -435,6 +446,21 @@ export class BuildingLayer {
     this.falling.push({ s, born: now, side: hash(Math.round(tree.x), Math.round(tree.y), 5) < 0.5 ? -1 : 1, at: { x: tree.x / U, y: tree.y / U } });
   }
 
+  private snowAt = 0;
+  /** Talvi lähestyy: lumiset kuvat tehdään yksi kerrallaan etukäteen. Kaikki kerralla kauden vaihtuessa pysäyttäisi pelin jopa 0,2 sekunniksi. */
+  prepareWinter(now: number): void {
+    if (now < this.snowAt) return;
+    this.snowAt = now + 200;
+    const todo = (name: ArtName): boolean => this.art.prepareWinter(name);
+    for (const { e } of this.houses.values()) {
+      const { b, enemy, faction, mask, dock } = e;
+      if (e.mode === 'chart') continue;
+      if (b.progress >= 1 && todo(buildingArt(b.kind, 'done', 'colour', enemy, faction, mask, dock))) return;
+      if (b.progress >= 1 && mask && !isBlock(b.kind) && b.kind !== 'shipyard' && todo(buildingArt('wall', 'done', 'colour', enemy, faction, b.size === 1 ? mask : 10))) return;
+    }
+    for (const m of this.mines) if (todo(m.empty ? 'mineEmpty.colour' : 'mine.colour')) return;
+  }
+
   /** Osuma rakennukseen. strict = kohta on rakennuksen ruuduissa. */
   hit(at: Vec, when: number, strict: boolean): boolean {
     for (const h of this.houses.values()) if (!h.gone && h.e.mode !== 'chart' && h.contains(at, strict ? 0.02 : 0.7)) { h.hurt = when; return true; }
@@ -456,33 +482,36 @@ export class BuildingLayer {
         : { own: addLinks(addLinks(new Set(), view.buildings, n), view.allyBuildings, n), enemy: addLinks(addLinks(new Set(), view.enemyBuildings, n), view.chart.buildings.values(), n) };
     }
     const keep = new Set<string>();
-    const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, share: number, faction?: Faction, color?: number): void => {
+    const middle = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
+    const show = (key: string, b: BuildingView, mode: Mode, enemy: boolean, shareOf: () => number, faction?: Faction, color?: number): void => {
       keep.add(key);
       const links = enemy ? this.links.enemy : this.links.own;
       const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y, n) : sides(links, b, n), color, dock: b.kind === 'shipyard' ? this.dockOf(b) : undefined };
       let h = this.houses.get(key);
       if (!h) { h = new House(this.art, e); this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
-      h.root.visible = inView(h.c.x, h.c.y) && !(mode === 'chart' && share >= 1);
+      const near = inView(h.c.x, h.c.y), share = near ? shareOf() : 0; // näkymän ulkopuolella valoa ei tarvitse laskea
+      h.root.visible = near && !(mode === 'chart' && share >= 1);
       if (h.root.visible) h.set(e, share, mode === 'own' && selected.includes(b.id), tilePx, now, winter); else h.e = e;
     };
-    if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, 1, b.faction, b.color);
+    if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, () => 1, b.faction, b.color);
     else {
       const ownColor = view.playerColor;
-      for (const b of view.buildings) show(`o${b.id}`, b, 'own', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }), view.faction, ownColor);
-      for (const b of view.allyBuildings) show(`a${b.id}`, { ...b, builders: 0, queue: [] }, 'ally', false, lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 }), b.faction, b.color);
+      for (const b of view.buildings) show(`o${b.id}`, b, 'own', false, () => lit(light, middle(b)), view.faction, ownColor);
+      for (const b of view.allyBuildings) show(`a${b.id}`, { ...b, builders: 0, queue: [] }, 'ally', false, () => lit(light, middle(b)), b.faction, b.color);
       const seen = new Map<number, number>();
       for (const b of view.enemyBuildings) {
-        // Riittää, että jokin kulma on valossa.
-        const lo = 0.2, hi = b.size - 0.2;
-        let share = 0;
-        for (const [dx, dy] of [[b.size / 2, b.size / 2], [lo, lo], [hi, lo], [lo, hi], [hi, hi]]) share = Math.max(share, lit(light, { x: b.x + dx, y: b.y + dy }));
-        if (!view.chart.buildings.has(b.id)) share = 1; // kartalla ei ole vielä mustekuvaa
-        seen.set(b.id, share);
-        show(`e${b.id}`, { ...b, builders: 0, queue: [] }, 'enemy', true, share, b.faction, b.color);
+        show(`e${b.id}`, { ...b, builders: 0, queue: [] }, 'enemy', true, () => {
+          // Riittää, että jokin kulma on valossa.
+          const lo = 0.2, hi = b.size - 0.2;
+          let share = 0;
+          for (const [dx, dy] of [[b.size / 2, b.size / 2], [lo, lo], [hi, lo], [lo, hi], [hi, hi]]) share = Math.max(share, lit(light, { x: b.x + dx, y: b.y + dy }));
+          if (!view.chart.buildings.has(b.id)) share = 1; // kartalla ei ole vielä mustekuvaa
+          seen.set(b.id, share);
+          return share;
+        }, b.faction, b.color);
       }
       for (const b of view.chart.buildings.values()) {
-        const share = seen.get(b.id) ?? lit(light, { x: b.x + b.size / 2, y: b.y + b.size / 2 });
-        show(`c${b.id}`, { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] }, 'chart', true, share, b.faction, b.color);
+        show(`c${b.id}`, { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] }, 'chart', true, () => seen.get(b.id) ?? lit(light, middle(b)), b.faction, b.color);
       }
     }
     for (const [key, h] of this.houses) {

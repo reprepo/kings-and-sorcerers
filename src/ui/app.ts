@@ -5,7 +5,7 @@ import { LocalSession, type LocalBot } from './local';
 import type { Carry } from './local-controls';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
-import { createSupabaseChannels, createSupabaseTransport } from '../net/supabase';
+import { createOnline } from '../net/transport';
 import { Renderer } from '../render/renderer';
 import { createLocalMatch, createTutorial, practice as practiceSetup } from '../sim/game';
 import { MAP_SIZES, type Faction, type PlayerId, type TutorialPart } from '../sim/types';
@@ -27,13 +27,6 @@ const noWebGl = (): string => tr(
   'Ottelua ei voitu aloittaa. Peli tarvitsee selaimen, jossa WebGL on käytössä.',
 );
 
-function createLobby(): LobbyClient {
-  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-  const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
-  if (url && key) return new LobbyClient({ connect: createSupabaseTransport({ channels: createSupabaseChannels(url, key) }) });
-  return new LobbyClient();
-}
-
 export class App {
   private settings = loadSettings();
   private audio = new AudioEngine(this.settings);
@@ -41,7 +34,12 @@ export class App {
   private showcase: MenuShowcase;
   private match: Match | null = null;
   private menu: StartMenu;
-  private lobby = createLobby();
+  private servers = createOnline({
+    relayUrl: import.meta.env.VITE_RELAY_URL as string | undefined,
+    supabaseUrl: import.meta.env.VITE_SUPABASE_URL as string | undefined,
+    supabaseKey: import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined,
+  }, () => this.settings.onlineServer);
+  private lobby = new LobbyClient(this.servers.connect ? { connect: this.servers.connect } : {});
   private online: OnlineMenu;
   private shown: RemoteGame | null = null; // verkko-ottelu, joka on avattu tai avautumassa
 
@@ -78,7 +76,7 @@ export class App {
     this.showcase = new MenuShowcase(host, this.renderer, {
       onScene: (info) => this.menu.setShowcase(info),
     });
-    this.online = new OnlineMenu(this.lobby, this.settings, save, () => { this.lobby.clearError(); this.quit(); });
+    this.online = new OnlineMenu(this.lobby, this.servers.servers, this.settings, save, () => { this.lobby.clearError(); this.quit(); });
     ui.append(this.menu.el, this.online.el);
     // Kevyt napsahdus käyttöliittymän napeista (poislukien estetyt napit).
     ui.addEventListener('click', (e) => {
@@ -127,7 +125,7 @@ export class App {
       });
       // Ensimmäisen botin siemen on sama kuin ennen, jotta 1 vs. 1 -ottelu pysyy samana.
       const bots: LocalBot[] = lineup.flatMap((p, i) => (p.bot && p.bot !== 'practice'
-        ? [{ ai: createAi({ seed: i === 1 ? `${code}/ai` : `${code}/ai${i}`, level: p.bot }), level: p.bot, seat: i as PlayerId, name: ffa ? botName[i] ?? undefined : undefined }]
+        ? [{ ai: createAi({ seed: i === 1 ? `${code}/ai` : `${code}/ai${i}`, level: p.bot, shift: i - 1 }), level: p.bot, seat: i as PlayerId, name: ffa ? botName[i] ?? undefined : undefined }]
         : []));
       const session = new LocalSession(match, dev, bots, 0, cfg.name);
       const open = (carry: Carry | null): void => {

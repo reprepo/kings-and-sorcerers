@@ -6,7 +6,7 @@ import { buildingArt, unitArt, type Art } from './art';
 import { addLinks, House, maskAt, sides, type Entry, type Links } from './buildings';
 import { FeatureLayer } from './features';
 import { InkProgress, TerrainField, U } from './ground';
-import { LightField } from './light';
+import { LightField, type Area } from './light';
 import { hash } from './pen';
 import { Stamps } from './stamps';
 import { Figure } from './units';
@@ -30,12 +30,14 @@ export class SketchLayer {
   private mines: Stamps;
   private houses = new Map<number, House>();
   private figures = new Map<number, Figure>();
+  private readonly whole: Area;              // piirros näytetään aina koko kartalta
   private fresh = true;                      // piirros avattiin juuri: näytetään heti valmiina
   private chart: Chart | null = null;
   private hover: SketchHover | null = null;
 
   constructor(private art: Art, readonly mapSize = MAP_SIZE) {
     this.field = new TerrainField(mapSize);
+    this.whole = { x0: 0, y0: 0, x1: mapSize, y1: mapSize };
     this.progress = new InkProgress(mapSize, 230);
     this.light = new LightField(mapSize);
     this.features = new FeatureLayer(art, 'ink', mapSize);
@@ -72,7 +74,7 @@ export class SketchLayer {
     this.features.update(this.field.tiles, changed, emptyMines);
     if (this.fresh) { this.progress.finish(); this.fresh = false; }
     else if (this.field.fresh.length) { const i = this.field.fresh[0]; this.progress.start(this.field.fresh, now, i % this.mapSize + 0.5, ((i / this.mapSize) | 0) + 0.5); }
-    this.features.frame(this.light, false, this.progress.v, this.progress.frame(now).length > 0);
+    this.features.frame(this.light, false, this.progress.v, this.progress.frame(now).length > 0, now, this.whole);
 
     for (const m of chart.marks.values()) {
       let f = this.figures.get(m.id);

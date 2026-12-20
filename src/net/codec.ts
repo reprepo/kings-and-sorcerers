@@ -22,14 +22,35 @@ interface Shape { id: number; keys: string[]; masks: Map<number, number>; list: 
 const isBytes = (v: unknown): v is Bytes => v instanceof Uint8Array || v instanceof Int32Array;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Map) && !isBytes(v);
 
+/** Ensimmäinen eroava kohta alkaen kohdasta i, tai pituus. Kartan taulukot ovat isoja ja lähes aina samat, joten ne
+ *  verrataan omissa silmukoissaan: yhteinen silmukka molemmille lajeille ja muille arvoille on monta kertaa hitaampi. */
+function differs8(a: Uint8Array, b: Uint8Array, i: number): number {
+  const n = a.length;
+  if (n - i >= 64 && (a.byteOffset & 3) === 0 && (b.byteOffset & 3) === 0) {
+    while ((i & 3) !== 0) { if (a[i] !== b[i]) return i; i++; }
+    const words = n >> 2, p = new Int32Array(a.buffer, a.byteOffset, words), q = new Int32Array(b.buffer, b.byteOffset, words);
+    let w = i >> 2;
+    while (w < words && p[w] === q[w]) w++;
+    i = w << 2;
+  }
+  while (i < n && a[i] === b[i]) i++;
+  return i;
+}
+function differs32(a: Int32Array, b: Int32Array, i: number): number {
+  const n = a.length;
+  while (i < n && a[i] === b[i]) i++;
+  return i;
+}
+/** Kumpikin samaa lajia ja yhtä pitkä. */
+const differsAt = (a: Bytes, b: Bytes, i: number): number => (a instanceof Uint8Array ? differs8(a, b as Uint8Array, i) : differs32(a, b as Int32Array, i));
+
 /** Ovatko arvot täsmälleen samat. */
 export function same(a: unknown, b: unknown): boolean {
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return Object.is(a, b);
   if (a === b) return true;
   if (isBytes(a)) {
     if (!isBytes(b) || a.constructor !== b.constructor || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-    return true;
+    return differsAt(a, b, 0) === a.length;
   }
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false;
@@ -172,8 +193,18 @@ class Encoder extends Memory {
     }
     const copy: Obj = {};
     for (const k of shape.keys) copy[k] = this.put(v[k], undefined);
-    this.byObject.set(copy, shape);
-    return copy;
+    return this.keep(v, copy, shape);
+  }
+  /** Jäädytetty olio, jossa on vain yksinkertaisia arvoja, ei voi muuttua: kopion sijaan muistetaan se itse, ja
+   *  seuraavalla kerralla se on samaa oliota vertaamalla heti ennallaan (esimerkiksi lumijäljet, joita on satoja). */
+  private keep(v: Obj, copy: Obj, s: Shape): Obj {
+    let kept = copy;
+    if (Object.isFrozen(v)) {
+      kept = v;
+      for (const k of s.keys) if (typeof v[k] === 'object' && v[k] !== null) { kept = copy; break; }
+    }
+    this.byObject.set(kept, s);
+    return kept;
   }
 
   /** Muoto, jos uudessa on samat kentät kuin vanhassa. */
@@ -196,8 +227,7 @@ class Encoder extends Memory {
       copy[k] = mask % 2 === 1 ? this.put(v[k], this.guess(prev, k)) : this.expected(prev, k);
       mask = Math.floor(mask / 2);
     }
-    this.byObject.set(copy, s);
-    return copy;
+    return this.keep(v, copy, s);
   }
 
   private array(next: unknown[], prev: unknown[]): unknown[] {
@@ -208,6 +238,7 @@ class Encoder extends Memory {
     const count = (op: number): void => { if (runOp !== op) flush(); runOp = op; run++; };
     this.out.varint(next.length);
     for (const v of next) {
+      if (at < prev.length && prev[at] === v && typeof v === 'object') { count(COPY); copy.push(v); at++; continue; }
       const key = keyOf(v);
       let j = at < prev.length ? at : -1, equal = j >= 0 && same(prev[j], v);
       if (!equal && key !== undefined && (j < 0 || keyOf(prev[j]) !== key)) {
@@ -250,7 +281,7 @@ class Encoder extends Memory {
     const differs = (i: number): boolean => v[i] !== (base ? base[i] : 0);
     let done = 0, last = 0;
     for (let i = 0; i < v.length;) {
-      if (!differs(i)) { i++; continue; }
+      if (!differs(i)) { i = base ? differsAt(v, base, i + 1) : i + 1; continue; }
       let end = i + 1, flat = true;
       while (end < v.length && v[end] === v[i]) end++;
       if (end - i < 4) { // ei kannata kirjoittaa toistona: otetaan mukaan seuraavat muuttuneet
@@ -268,6 +299,9 @@ class Encoder extends Memory {
 }
 
 class Decoder extends Memory {
+  // Taulukon alkioiden muodot sen rinnalla: yksi muistettava taulukkoa kohti eikä jokaista yksikköä kohti erikseen.
+  // Muodoton (undefined) löytyy tavalliseen tapaan (shapeOf), koska samat kentät ovat aina samaa muotoa.
+  private arrayShapes = new WeakMap<unknown[], (Shape | undefined)[]>();
   private texts: string[] = [];
   private floats: number[] = [];
   private in = new ByteReader(new Uint8Array());
@@ -319,27 +353,32 @@ class Decoder extends Memory {
     return o;
   }
   private newMask(s: Shape): number { const m = this.in.varint(); this.addMask(s, m); return m; }
-  private fields(prev: Obj, s: Shape, mask: number): Obj {
-    const o: Obj = {};
+  /** Kopio edellisestä, johon kirjoitetaan vain muuttuneet ja ennustetut kentät. Kopio syntyy samassa järjestyksessä ja
+   *  samalla muodolla kuin edellinen, mikä on selvästi nopeampaa kuin olion kokoaminen kenttä kerrallaan. */
+  private fields(prev: Obj, s: Shape, mask: number, remember = true): Obj { // remember = false: taulukko muistaa muodon
+    const o: Obj = { ...prev };
     for (const k of s.keys) {
-      o[k] = mask % 2 === 1 ? this.get(this.guess(prev, k)) : this.expected(prev, k);
+      if (mask % 2 === 1) o[k] = this.get(this.guess(prev, k));
+      else if (k === 'px' || k === 'py' || k === 'seenAt') o[k] = this.expected(prev, k);
       mask = Math.floor(mask / 2);
     }
-    this.byObject.set(o, s);
+    if (remember) this.byObject.set(o, s);
     return o;
   }
 
   private array(prev: unknown[]): unknown[] {
-    const n = this.in.varint(), out: unknown[] = [];
+    const n = this.in.varint(), out: unknown[] = [], shapes: (Shape | undefined)[] = [], before = this.arrayShapes.get(prev);
+    const shapeAt = (i: number): Shape => before?.[i] ?? this.shapeOf(prev[i] as Obj)!;
     let at = 0;
     while (out.length < n) {
       const t = this.in.varint(), body = Math.floor(t / 4), op = t % 4;
       if (op === SEEK) at = body;
-      else if (op === COPY) for (let i = 0; i < body; i++) out.push(prev[at++]);
-      else if (op === DRIFT) for (let i = 0; i < body; i++) { const p = prev[at++] as Obj; out.push(this.fields(p, this.shapeOf(p)!, 0)); }
-      else if (body === 0) out.push(this.get(out.at(-1)));
-      else { const p = prev[at++] as Obj, s = this.shapeOf(p)!; out.push(this.fields(p, s, body === 1 ? this.newMask(s) : s.list[body - 2])); }
+      else if (op === COPY) for (let i = 0; i < body; i++) { shapes.push(before?.[at]); out.push(prev[at++]); }
+      else if (op === DRIFT) for (let i = 0; i < body; i++) { const s = shapeAt(at); shapes.push(s); out.push(this.fields(prev[at++] as Obj, s, 0, false)); }
+      else if (body === 0) { shapes.push(undefined); out.push(this.get(out.at(-1))); }
+      else { const s = shapeAt(at); shapes.push(s); out.push(this.fields(prev[at++] as Obj, s, body === 1 ? this.newMask(s) : s.list[body - 2], false)); }
     }
+    this.arrayShapes.set(out, shapes);
     return out;
   }
 

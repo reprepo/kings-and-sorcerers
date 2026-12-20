@@ -1,13 +1,14 @@
 // Verkkopeli samalla Game-rajapinnalla kuin paikallinen ottelu. Näkymät tulevat palvelimelta ja odottavat hetken puskurissa,
 // jotta liike on sulavaa. Käskyt lähtevät viesteinä, ja niiden vaikutus näkyy seuraavissa näkymissä.
 import { LIMITS, type GameMessage, type MatchEnd, type TeamMark } from './protocol';
+import { JitterBuffer } from './jitter';
 import { forgeable, localRules, type Local } from './local';
 import {
   DONATE_AMOUNT, TPS, type BuildingKind, type Chart, type CommandSpec, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit,
   type PlaceResult, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type TrainResult, type UnitKind, type Vec,
 } from '../sim/types';
 
-const BUFFER_MS = 100;
+const WAIT_MS = 200;        // puskurin loputtua odotetaan enintään näin kauan, että se täyttyy
 const QUEUE_MAX = 60;       // taustalla oleva välilehti ei piirrä: vanhat näkymät jäävät pois
 const JUMP = 20;            // näin monta askelta jälkeen jäänyt hyppää kiinni eikä kiri
 const REFRESH_MS = 250;     // avoin piirros tai käsky haetaan uudestaan näin usein
@@ -36,6 +37,7 @@ export class RemoteGame implements Game {
   private alpha = 1;
   private lastFrame: number | null = null;
   private dryAt: number | null = null; // puskuri loppui: odotetaan, että se täyttyy
+  private jitter: JitterBuffer;
   private rules: Local | null = null;
   private sketches = new Map<number, Opened<Chart>>();
   private letters = new Map<number, Opened<LetterView>>();
@@ -44,7 +46,10 @@ export class RemoteGame implements Game {
   private pendingProd = new Map<number, PendingProd>();
   private shown: { from: GameView; view: GameView } | null = null;
 
-  constructor(first: GameView, readonly seat: number, readonly speed: number, private send: (m: GameMessage) => void) { this.current = first; }
+  constructor(first: GameView, readonly seat: number, readonly speed: number, private send: (m: GameMessage) => void) {
+    this.current = first;
+    this.jitter = new JitterBuffer(1000 / (TPS * speed));
+  }
 
   // ---- LobbyClient kutsuu näitä ----
   push(v: GameView): void {
@@ -56,6 +61,7 @@ export class RemoteGame implements Game {
     this.queue = [v];
     this.alpha = 1;
     this.dryAt = null;
+    this.jitter.reset();
   }
   finish(end: MatchEnd): void { this.end = end; }
   setReveal(r: RevealView): void { this.truth = r; }
@@ -67,10 +73,10 @@ export class RemoteGame implements Game {
   frame(now: number): FrameStep {
     const dt = this.lastFrame === null ? 0 : Math.max(0, now - this.lastFrame), perMs = (TPS * this.speed) / 1000;
     this.lastFrame = now;
-    const waiting = this.queue.length + 1 - this.alpha, target = BUFFER_MS * perMs;
+    const waiting = this.queue.length + 1 - this.alpha, target = this.jitter.target(this.queue, now);
     if (this.dryAt !== null) {
       if (this.queue.length === 0) this.dryAt = now;
-      if (!this.end && waiting < target && now - this.dryAt < 2 * BUFFER_MS) return { steps: 0, alpha: this.alpha };
+      if (!this.end && waiting < target && now - this.dryAt < WAIT_MS) return { steps: 0, alpha: this.alpha };
       this.dryAt = null;
     }
     const hits: GameView['hits'] = [];

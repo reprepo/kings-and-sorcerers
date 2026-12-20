@@ -30,10 +30,12 @@ export interface Conn {
 export interface HubOptions {
   createMatch: (setup: MatchSetup) => MatchLike;
   /** Tekoäly paikalle. Ilman tätä tyhjää paikkaa ei voi antaa tekoälylle. */
-  createAi?: (game: Game, level: AiLevel, seed: string) => { think(): void };
+  createAi?: (game: Game, level: AiLevel, seed: string, shift: number) => { think(): void };
   modes?: Mode[];
   timing?: Partial<Timing>;
   maxRooms?: number;
+  /** Kirjaimet, joilla huoneen koodi voi alkaa. Oletus: kaikki. */
+  codeFirst?: string;
   emptyRoomMs?: number;   // tyhjä huone poistuu
   seatHoldMs?: number;    // odotushuoneen paikka säilyy katkoksen yli
 }
@@ -146,6 +148,14 @@ class Room {
     if (!this.sizeFits(this.mapSize)) this.mapSize = 'large';
   }
 
+  /** Uuden huoneen paikat valitulle pelaajamäärälle: kaksi on kaksintaistelu, useampi kahden puolen ottelu. */
+  prepare(players: number): void {
+    if (players <= 2 || !this.hub.modes.includes('teams')) return;
+    this.mode = 'teams';
+    this.teams = teamLayout(players);
+    this.seats = this.teams.map((_, i) => (i < players ? null : CLOSED));
+    this.enforceMapSize();
+  }
   add(p: Human): void {
     this.seats[this.seats.indexOf(null)] = p;
     this.host ??= p;
@@ -344,8 +354,9 @@ class Room {
         })),
       });
       this.playing = active.map((a) => (a.occ.kind === 'human' ? a.occ : null));
+      let thinkers = 0; // jokainen tekoäly ajattelee eri askelilla, jottei yksittäinen askel veny
       const players = active.map((a, i) => {
-        const ai = a.occ.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), a.occ.level, randomHex(6)) : null; // oma siemen, ei kartan
+        const ai = a.occ.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), a.occ.level, randomHex(6), thinkers++) : null; // oma siemen, ei kartan
         const name = a.occ.kind === 'human' ? a.occ.name : AI_NAMES[a.occ.level];
         return { team: a.team, human: !ai, name, faction: a.occ.faction, color: a.lobbySeat, ...(ai ? { think: () => ai.think() } : {}) };
       });
@@ -423,6 +434,7 @@ export class Hub {
         if (!room || problem) { fail(conn, problem ?? 'noRoom'); return; }
         me = { kind: 'human', token: randomToken(18), name: m.name, faction: m.faction, ready: false, conn, room, hold: null, last: [] };
         this.players.set(me.token, me);
+        if (m.t === 'create' && m.players !== undefined) room.prepare(m.players);
         room.add(me);
       } else if (p) p.room.receive(p, m);
       else fail(conn, m.t === 'leave' ? 'gone' : 'notAllowed');
@@ -448,7 +460,8 @@ export class Hub {
   ): Room | null {
     if (this.rooms.size >= (this.options.maxRooms ?? 50)) return null;
     let code: string;
-    do code = Array.from({ length: CODE_LENGTH }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
+    const first = this.options.codeFirst ?? LETTERS;
+    do code = first[randomInt(first.length)] + Array.from({ length: CODE_LENGTH - 1 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
     const room = new Room(code, this, mapSize, seasons, dayNight, startSeason, startNight, climatePace, mapKind);
     this.rooms.set(code, room);
     return room;

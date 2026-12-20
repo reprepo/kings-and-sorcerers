@@ -1,5 +1,6 @@
 // Asetukset, jotka säilyvät selaimessa pelikerrasta toiseen.
 import { CLIMATE_PACE_NAMES_EN, CLIMATE_PACE_NAMES_FI, DEFAULT_LANG, MAP_KIND_NAMES_EN, MAP_KIND_NAMES_FI, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SEASON_NAMES_EN, SEASON_NAMES_FI, SPEED_LABELS_EN, SPEED_LABELS_FI, getLang, tr, type Lang } from '../i18n';
+import { ONLINE_SERVERS, type OnlineServer } from '../net/servers';
 import { LARGE_SPAWN_MIN, MAP_KINDS, MAP_SIZES, MAX_PLAYERS, mapKindFits, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season, type Team, type TeamSpawnMode } from '../sim/types';
 
 export const SPEED_LIST = [0.5, 1, 1.5, 2] as const;
@@ -149,8 +150,19 @@ export interface Settings {
   climatePace: ClimatePace;
   /** Siirrytäänkö koko näyttöön, kun ottelu alkaa. */
   autoFullscreen: boolean;
+  /** Verkkopelin huoneen luonti: pelaajamäärä ja palvelin. */
+  onlinePlayers: number;
+  onlineServer: OnlineServer;
 }
 const KEY = 'peli.asetukset';
+
+// ---- Verkkopelin huoneen luonti ----
+export const ONLINE_PLAYERS: readonly number[] = Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => i + 2);
+/** Näin monella pelaajalla Supabasen viestiraja (100 viestiä sekunnissa) on lähellä, joten suositellaan Cloudflarea. */
+export const cloudflareRecommended = (players: number): boolean => players > 4;
+/** Pelaajamäärän valinta vaihtaa isolle huoneelle palvelimeksi Cloudflaren. Luoja voi silti valita toisin. */
+export const withOnlinePlayers = (s: Settings, onlinePlayers: number): Settings =>
+  ({ ...s, onlinePlayers, ...(cloudflareRecommended(onlinePlayers) ? { onlineServer: 'cloudflare' as const } : {}) });
 
 const unitRange = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback;
@@ -162,7 +174,7 @@ export function parseSettings(raw: string | null): Settings {
     rivals: [{ faction: 'noble', level: 'normal' }], teamSpawn: 'sides', mapKind: 'classic', mapSize: 'medium', name: '',
     musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
     language: DEFAULT_LANG, seasons: true, dayNight: true,
-    startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true,
+    startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true, onlinePlayers: 2, onlineServer: 'cloudflare',
   };
   if (!raw) return out;
   try {
@@ -190,6 +202,8 @@ export function parseSettings(raw: string | null): Settings {
     if (typeof o?.startNight === 'boolean') out.startNight = o.startNight;
     if (CLIMATE_PACE_LIST.includes(o?.climatePace as ClimatePace)) out.climatePace = o!.climatePace!;
     if (typeof o?.autoFullscreen === 'boolean') out.autoFullscreen = o.autoFullscreen;
+    if (ONLINE_PLAYERS.includes(o?.onlinePlayers as number)) out.onlinePlayers = o!.onlinePlayers!;
+    if (ONLINE_SERVERS.includes(o?.onlineServer as OnlineServer)) out.onlineServer = o!.onlineServer!;
     if (MAP_KINDS.includes(o?.mapKind as MapKind)) out.mapKind = o!.mapKind!;
   } catch { /* oletukset */ }
   return fixLineup(out).settings;

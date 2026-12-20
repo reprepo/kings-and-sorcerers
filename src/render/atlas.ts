@@ -15,10 +15,14 @@ export interface Art {
   aura(name: ArtName): Piece;
   /** Talviversio rakennuksen/muurin/kaivoksen kuvasta: lisää lunta katoille ja yläreunoille. Tehdään vasta tarvittaessa. */
   winter(name: ArtName): Piece;
+  /** Tekee talviversion etukäteen. Palauttaa false, jos se oli jo olemassa. */
+  prepareWinter(name: ArtName): boolean;
   ground: Record<GroundName, CanvasSource>;
   readonly atlases: readonly TextureSource[];
   /** Lähettää näytönohjaimelle kuvat, jotka on maalattu yhteiselle sivulle edellisen ruudun jälkeen. Kutsutaan ennen piirtoa. */
   flush(): void;
+  /** Seuraava valmis atlaksen sivu (tai etukäteen tehty talvikuva), jota näytönohjain ei vielä tunne. Lähetetään heti valmistuttuaan eikä vasta, kun jokin sen kuva tarvitaan kesken taistelun. */
+  nextPage(): TextureSource | null;
   /** Maalaa loput kuvat taustalla. Saa kutsua joka ruudussa. Lupaus täyttyy, kun kaikki on valmista. */
   paintRest(): Promise<void>;
   /** Ovatko kaikki kuvat valmiina. */
@@ -352,6 +356,7 @@ export async function loadArt(): Promise<Art> {
   const loose = new Map<ArtName, Piece>();  // yksittäin maalatut
   const later = new Map<ArtName, Piece>();  // samat kuvat atlaksessa: vaihdetaan settle()-kutsussa
   const retired: Piece[] = [];
+  const waiting: TextureSource[] = [];      // sivut ja talvikuvat, joita ei ole vielä lähetetty näytönohjaimelle
   const unsent = new Set<ArtName>();        // pohjasivulle maalatut, joita näytönohjain ei vielä tunne
   let stale = false, complete = false, destroyed = false;
   let job: Promise<void> | null = null, worker: Worker | null = null;
@@ -404,7 +409,10 @@ export async function loadArt(): Promise<Art> {
     worker.onmessage = (e: MessageEvent<PaintedPage>) => {
       if (destroyed) { e.data.image.close(); return; }
       // Säikeestä tullut kuva on jo kerrottu läpinäkyvyydellä.
-      addPage(e.data.page, new ImageSource({ resource: e.data.image, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiplied-alpha' }));
+      const source = new ImageSource({ resource: e.data.image, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiplied-alpha' });
+      source.autoGarbageCollect = false; // PixiJS vapauttaisi minuutin käyttämättä olleen sivun, ja kymmenien megatavujen uusi lähetys nykäisisi peliä
+      addPage(e.data.page, source);
+      waiting.push(source);
       if (arrived.size === rest.length) ok();
     };
     worker.onerror = (e) => fail(new Error(e.message));
@@ -461,6 +469,14 @@ export async function loadArt(): Promise<Art> {
       if (!p) { p = snowRoofOf(get(name), name); winters.set(name, p); }
       return p;
     },
+    prepareWinter: (name) => {
+      if (winters.has(name)) return false;
+      const p = snowRoofOf(get(name), name);
+      winters.set(name, p);
+      waiting.push(p.texture.source);
+      return true;
+    },
+    nextPage: () => waiting.shift() ?? null,
     flush: () => {
       if (!stale) return;
       stale = false;

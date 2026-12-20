@@ -1,0 +1,70 @@
+// Valitsee verkkopelin palvelimen. Luoja päättää sen valikossa, ja huoneen koodin ensimmäinen kirjain kertoo sen muille.
+import type { SocketFactory, SocketLike, TokenStore } from './client';
+import { createHostLink } from './host-link';
+import { createRelayTransport } from './relay';
+import { isRelayCode } from './relay-codes';
+import { ONLINE_SERVERS, type OnlineServer } from './servers';
+import { ROOM_KEY, createSupabaseChannels, createSupabaseTransport, defaultStore } from './supabase';
+
+/** Reitittää jokaisen yhteyden sille palvelimelle, jolla huone on. */
+export function routeByCode(to: Record<OnlineServer, SocketFactory>, chosen: () => OnlineServer, store: TokenStore | null = defaultStore()): SocketFactory {
+  return (first) => {
+    if (first.t === 'create') return to[chosen()](first);
+    const code = first.t === 'join' ? first.code.toUpperCase() : store?.getItem(ROOM_KEY) ?? '';
+    return to[isRelayCode(code) ? 'cloudflare' : 'supabase'](first);
+  };
+}
+
+/**
+ * Luo huoneen ensisijaiselle palvelimelle. Jos se ei saa huonetta auki (palvelin alhaalla tai ilmaiskiintiö täynnä),
+ * sama pyyntö menee varapalvelimelle. Auki olevan huoneen katkos ei vaihda palvelinta.
+ */
+export function withSpare(main: SocketFactory, spare: SocketFactory): SocketFactory {
+  return (first) => {
+    let inner: SocketLike, opened = false, moved = false, over = false;
+    const sent: string[] = [];
+    const socket: SocketLike = {
+      get readyState() { return over ? 3 : inner.readyState; },
+      binaryType: 'arraybuffer',
+      onmessage: null,
+      onclose: null,
+      send(raw) { if (!opened) sent.push(raw); inner.send(raw); },
+      close() { over = true; inner.close(); },
+    };
+    const use = (make: SocketFactory): void => {
+      const s = make(first);
+      inner = s;
+      s.binaryType = 'arraybuffer';
+      s.onmessage = (e) => {
+        if (over || inner !== s) return;
+        const t = opened || typeof e.data !== 'string' ? '' : (JSON.parse(e.data) as { t?: string }).t;
+        if (t === 'hello' && moved) for (const raw of sent.splice(0)) s.send(raw); // pelaaja on jo pyytänyt huonetta
+        else if (t !== 'hello' && t !== 'error') { opened = true; sent.length = 0; }
+        socket.onmessage?.(e);
+      };
+      s.onclose = (e) => {
+        if (over || inner !== s) return;
+        if (opened || moved) { over = true; socket.onclose?.(e); return; }
+        moved = true;
+        use(spare);
+      };
+    };
+    use(main);
+    return socket;
+  };
+}
+
+export interface OnlineConfig { relayUrl?: string; supabaseUrl?: string; supabaseKey?: string }
+/** servers = palvelimet, jotka tähän versioon on asetettu. connect puuttuu, kun niitä ei ole (npm run host). */
+export function createOnline(c: OnlineConfig, chosen: () => OnlineServer): { servers: OnlineServer[]; connect?: SocketFactory } {
+  const relay = c.relayUrl?.trim(), url = c.supabaseUrl?.trim(), key = c.supabaseKey?.trim();
+  const cloudflare = relay ? createRelayTransport({ url: relay, host: () => createHostLink({ kind: 'relay', url: relay }) }) : null;
+  const supabase = url && key ? createSupabaseTransport({ channels: createSupabaseChannels(url, key), host: () => createHostLink({ kind: 'supabase', url, key }) }) : null;
+  const servers = ONLINE_SERVERS.filter((s) => (s === 'cloudflare' ? cloudflare : supabase) !== null);
+  if (cloudflare && supabase) {
+    const create = withSpare(cloudflare, supabase);
+    return { servers, connect: routeByCode({ cloudflare: (first) => (first.t === 'create' ? create : cloudflare)(first), supabase }, chosen) };
+  }
+  const only = cloudflare ?? supabase;
+  return only ? { servers, connect: only } : { servers };
+}

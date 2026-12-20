@@ -14,6 +14,7 @@ const TOKEN_KEY = 'peli.verkkopaikka';
 const RETRY_MS = [300, 700, 1500, 3000];
 const GIVE_UP_MS = 75_000;   // palvelin odottaa 60 s
 const SILENCE_MS = 16_000;   // palvelin lähettää jotain vähintään 5 s välein
+const LATE_MS = 1_000;       // näin paljon myöhässä lauennut ajastin kertoo nukkuneesta laitteesta
 const CHAT_KEPT = 100;
 
 export interface ChatLine { id: number; seat: number; name: string; text: string }
@@ -87,10 +88,11 @@ export class LobbyClient {
   // ---- Huone ----
   create(
     name: string, faction: Faction, mapSize?: MapSizeKey, seasons?: boolean, dayNight?: boolean,
-    startSeason?: Season, startNight?: boolean, climatePace?: ClimatePace, mapKind?: MapKind,
+    startSeason?: Season, startNight?: boolean, climatePace?: ClimatePace, mapKind?: MapKind, players?: number,
   ): void {
     this.enter({
       t: 'create', name, faction,
+      ...(players !== undefined ? { players } : {}),
       ...(mapKind ? { mapKind } : {}),
       ...(mapSize ? { mapSize } : {}),
       ...(seasons !== undefined ? { seasons } : {}),
@@ -194,7 +196,12 @@ export class LobbyClient {
   /** Hiljaiseksi jäänyt yhteys on poikki, vaikka selain ei sitä huomaisi. */
   private guard(ws: SocketLike): void {
     if (this.watchdog) clearTimeout(this.watchdog);
-    this.watchdog = setTimeout(() => { if (this.ws === ws) this.lost(ws); }, SILENCE_MS);
+    const due = performance.now() + SILENCE_MS;
+    this.watchdog = setTimeout(() => {
+      if (this.ws !== ws) return;
+      // Ajastin itse myöhästyi: laite tai välilehti nukkui. Yhteys voi olla kunnossa, ja luojalla sulkeminen lopettaisi huoneen kaikilta.
+      if (performance.now() - due > LATE_MS) this.guard(ws); else this.lost(ws);
+    }, SILENCE_MS);
   }
   private lost(ws: SocketLike): void {
     this.detach();
