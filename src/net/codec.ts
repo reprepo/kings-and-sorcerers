@@ -299,6 +299,9 @@ class Encoder extends Memory {
 }
 
 class Decoder extends Memory {
+  // Taulukon alkioiden muodot sen rinnalla: yksi muistettava taulukkoa kohti eikä jokaista yksikköä kohti erikseen.
+  // Muodoton (undefined) löytyy tavalliseen tapaan (shapeOf), koska samat kentät ovat aina samaa muotoa.
+  private arrayShapes = new WeakMap<unknown[], (Shape | undefined)[]>();
   private texts: string[] = [];
   private floats: number[] = [];
   private in = new ByteReader(new Uint8Array());
@@ -350,27 +353,32 @@ class Decoder extends Memory {
     return o;
   }
   private newMask(s: Shape): number { const m = this.in.varint(); this.addMask(s, m); return m; }
-  private fields(prev: Obj, s: Shape, mask: number): Obj {
-    const o: Obj = {};
+  /** Kopio edellisestä, johon kirjoitetaan vain muuttuneet ja ennustetut kentät. Kopio syntyy samassa järjestyksessä ja
+   *  samalla muodolla kuin edellinen, mikä on selvästi nopeampaa kuin olion kokoaminen kenttä kerrallaan. */
+  private fields(prev: Obj, s: Shape, mask: number, remember = true): Obj { // remember = false: taulukko muistaa muodon
+    const o: Obj = { ...prev };
     for (const k of s.keys) {
-      o[k] = mask % 2 === 1 ? this.get(this.guess(prev, k)) : this.expected(prev, k);
+      if (mask % 2 === 1) o[k] = this.get(this.guess(prev, k));
+      else if (k === 'px' || k === 'py' || k === 'seenAt') o[k] = this.expected(prev, k);
       mask = Math.floor(mask / 2);
     }
-    this.byObject.set(o, s);
+    if (remember) this.byObject.set(o, s);
     return o;
   }
 
   private array(prev: unknown[]): unknown[] {
-    const n = this.in.varint(), out: unknown[] = [];
+    const n = this.in.varint(), out: unknown[] = [], shapes: (Shape | undefined)[] = [], before = this.arrayShapes.get(prev);
+    const shapeAt = (i: number): Shape => before?.[i] ?? this.shapeOf(prev[i] as Obj)!;
     let at = 0;
     while (out.length < n) {
       const t = this.in.varint(), body = Math.floor(t / 4), op = t % 4;
       if (op === SEEK) at = body;
-      else if (op === COPY) for (let i = 0; i < body; i++) out.push(prev[at++]);
-      else if (op === DRIFT) for (let i = 0; i < body; i++) { const p = prev[at++] as Obj; out.push(this.fields(p, this.shapeOf(p)!, 0)); }
-      else if (body === 0) out.push(this.get(out.at(-1)));
-      else { const p = prev[at++] as Obj, s = this.shapeOf(p)!; out.push(this.fields(p, s, body === 1 ? this.newMask(s) : s.list[body - 2])); }
+      else if (op === COPY) for (let i = 0; i < body; i++) { shapes.push(before?.[at]); out.push(prev[at++]); }
+      else if (op === DRIFT) for (let i = 0; i < body; i++) { const s = shapeAt(at); shapes.push(s); out.push(this.fields(prev[at++] as Obj, s, 0, false)); }
+      else if (body === 0) { shapes.push(undefined); out.push(this.get(out.at(-1))); }
+      else { const s = shapeAt(at); shapes.push(s); out.push(this.fields(prev[at++] as Obj, s, body === 1 ? this.newMask(s) : s.list[body - 2], false)); }
     }
+    this.arrayShapes.set(out, shapes);
     return out;
   }
 
