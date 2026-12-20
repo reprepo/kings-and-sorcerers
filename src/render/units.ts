@@ -87,6 +87,50 @@ function sprite(art: Art, name: ArtName, scale = 1): Sprite {
 }
 
 type InView = (x: number, y: number) => boolean;
+interface Disc { x: number; y: number; r: number }
+interface Box { x0: number; y0: number; x1: number; y1: number }
+
+const SAG = 0.02; // ympyrä piirretään monikulmiona, joten reuna on aavistuksen kaarta sisempänä
+const ends = new Float64Array(24); // discsFor: x, y -pareja
+/** Ympyrät, joiden yhteinen ala laatikon sisällä on sama kuin kaikkien. null = laatikko on kokonaan jonkin ympyrän sisällä. */
+export function discsFor(b: Box, lights: readonly Disc[]): Disc[] | null {
+  const near: { l: Disc; depth: number }[] = [], cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  for (const l of lights) {
+    const dx = Math.max(l.x - b.x0, b.x1 - l.x), dy = Math.max(l.y - b.y0, b.y1 - l.y), r = l.r - SAG;
+    if (r > 0 && dx * dx + dy * dy <= r * r) return null;
+    const nx = l.x - Math.max(b.x0, Math.min(b.x1, l.x)), ny = l.y - Math.max(b.y0, Math.min(b.y1, l.y));
+    if (nx * nx + ny * ny <= l.r * l.r) near.push({ l, depth: l.r - Math.hypot(l.x - cx, l.y - cy) });
+  }
+  // Pisimmälle laatikkoon ulottuva ensin: ympyrä, jonka osuus laatikosta jää toisen sisään, ei lisää mitään.
+  near.sort((p, q) => q.depth - p.depth);
+  const out: Disc[] = [];
+  for (const { l } of near) {
+    // Osuuden kulmat: laatikon kulmat ympyrän sisällä ja kaaren leikkaukset laatikon sivuihin. Kaukaisin kohta toisesta ympyrästä on
+    // jokin niistä tai kaaren vastakkainen puoli.
+    let n = 0;
+    for (let i = 0; i < 4; i++) {
+      const x = i & 1 ? b.x1 : b.x0, y = i & 2 ? b.y1 : b.y0;
+      if ((x - l.x) ** 2 + (y - l.y) ** 2 <= l.r * l.r) { ends[n++] = x; ends[n++] = y; }
+    }
+    for (let i = 0; i < 4; i++) {
+      const x = i & 1 ? b.x1 : b.x0, y = i & 1 ? b.y1 : b.y0, side = i & 2 ? 1 : -1;
+      const h = l.y + side * Math.sqrt(l.r * l.r - (x - l.x) ** 2), w = l.x + side * Math.sqrt(l.r * l.r - (y - l.y) ** 2); // NaN = ei leikkausta
+      if (h >= b.y0 && h <= b.y1) { ends[n++] = x; ends[n++] = h; }
+      if (w >= b.x0 && w <= b.x1) { ends[n++] = w; ends[n++] = y; }
+    }
+    let covered = false;
+    for (let k = 0; k < out.length && !covered; k++) {
+      const o = out[k], r2 = (o.r - SAG) ** 2;
+      let i = 0;
+      while (i < n && (ends[i] - o.x) ** 2 + (ends[i + 1] - o.y) ** 2 <= r2) i += 2;
+      if (i < n) continue;
+      const dx = l.x - o.x, dy = l.y - o.y, d = Math.hypot(dx, dy), q = d > 0 ? l.r / d : 0, fx = l.x + dx * q, fy = l.y + dy * q;
+      covered = d + l.r <= o.r - SAG || (d > 0 && (fx < b.x0 || fx > b.x1 || fy < b.y0 || fy > b.y1));
+    }
+    if (!covered) out.push(l);
+  }
+  return out;
+}
 
 export class Figure {
   readonly root = new Container();
@@ -145,9 +189,11 @@ export class Figure {
   /**
    * Leveä vihollinen (laiva, ilmakuljetus) näkyvyyden reunalla: kuva rajataan valojen ympyröihin, jottei se
    * leviä tutkimattoman pergamentin päälle. lights = näkyvän alueen ympyrät ruutuina, null = ei rajausta.
+   * Suuressa taistelussa valoja on satoja, joten ympyröistä piirretään vain ne, jotka vaikuttavat tähän kuvaan.
    */
-  clip(lights: readonly { x: number; y: number; r: number }[] | null): void {
-    if (!lights || lights.length === 0) {
+  clip(lights: readonly Disc[] | null): void {
+    const discs = lights?.length ? discsFor(this.extent(), lights) : null;
+    if (!discs) {
       if (this.clipMask) { this.root.mask = null; this.clipMask.destroy(); this.clipMask = null; }
       return;
     }
@@ -155,9 +201,24 @@ export class Figure {
     g.clear();
     // Maskin piirros on hahmon omissa koordinaateissa: hahmo on siirretty ja kauempaa katsottuna suurennettu.
     const k = this.root.scale.x || 1, ox = this.root.position.x, oy = this.root.position.y;
-    for (const l of lights) g.circle((l.x * U - ox) / k, (l.y * U - oy) / k, (l.r * U) / k);
+    for (const l of discs) g.circle((l.x * U - ox) / k, (l.y * U - oy) / k, (l.r * U) / k);
     g.fill(0xffffff);
     this.root.mask = g;
+  }
+  /** Laatikko (ruutuina), jonka sisään hahmon jokainen näkyvä osa mahtuu missä tahansa asennossa. */
+  private extent(): Box {
+    const at = this.root.position, k = this.root.scale.x, b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const add = (list: readonly Container[]): void => {
+      for (const c of list) {
+        if (c === this.status) { add(c.children); continue; }
+        if (!c.visible || c === this.clipMask) continue;
+        const q = (c as Sprite | Graphics).bounds;
+        const r = Math.hypot(Math.max(-q.minX, q.maxX) * c.scale.x, Math.max(-q.minY, q.maxY) * c.scale.y) + 1;
+        b.x0 = Math.min(b.x0, c.x - r); b.x1 = Math.max(b.x1, c.x + r); b.y0 = Math.min(b.y0, c.y - r); b.y1 = Math.max(b.y1, c.y + r);
+      }
+    };
+    add(this.root.children);
+    return { x0: (at.x + b.x0 * k) / U, y0: (at.y + b.y0 * k) / U, x1: (at.x + b.x1 * k) / U, y1: (at.y + b.y1 * k) / U };
   }
 
   constructor(private art: Art, readonly id: number) {
@@ -575,15 +636,10 @@ const LIGHT_SOFT = 0.3;
  * Valot, joihin leveä hahmo rajataan, kun se on näkyvän alueen reunalla. null = hahmo mahtuu valoon kokonaan
  * (tai on kapea, jolloin se näkyy kokonaan kuten muutkin joukot).
  */
-function edgeLights(f: Figure, lights: GameView['lights'], light: LightField, alpha: number): { x: number; y: number; r: number }[] | null {
-  const half = f.width / 2;
-  if (half < 0.8 || light.at(f.pos.x, f.pos.y) >= half + 0.6) return null;
-  const out: { x: number; y: number; r: number }[] = [];
-  for (const l of lights) {
-    const x = l.px + (l.x - l.px) * alpha, y = l.py + (l.y - l.py) * alpha, r = l.r + LIGHT_SOFT;
-    if (Math.hypot(x - f.pos.x, y - f.pos.y) < r + half + 3) out.push({ x, y, r });
-  }
-  return out;
+function edgeLights(f: Figure, discs: () => readonly Disc[], light: LightField): Disc[] | null {
+  const half = f.width / 2, { x, y } = f.pos;
+  if (half < 0.8 || light.at(x, y) >= half + 0.6) return null;
+  return discs().filter((l) => (l.x - x) ** 2 + (l.y - y) ** 2 < (l.r + half + 3) ** 2);
 }
 
 export class UnitLayer {
@@ -639,6 +695,8 @@ export class UnitLayer {
   frame(view: GameView, alpha: number, selected: ReadonlySet<number>, light: LightField, tiles: Uint8Array, tilePx: number, now: number, inView: InView): void {
     const keep = new Set<string>();
     this.effects.wet = (x, y) => isSeaTile(tiles, x, y);
+    let shone: Disc[] | null = null; // valot tässä kuvassa, lasketaan vasta tarvittaessa
+    const discs = (): Disc[] => shone ??= view.lights.map((l) => ({ x: l.px + (l.x - l.px) * alpha, y: l.py + (l.y - l.py) * alpha, r: l.r + LIGHT_SOFT }));
     const kingShip = view.own.find((u) => u.kind === 'commander' && !u.thrall)?.aboard ?? 0;
     for (const u of view.own) {
       if (u.aboard) continue; // kyydissä oleva näkyy kuljetuksen kannella
@@ -692,7 +750,7 @@ export class UnitLayer {
           kind: e.kind, faction: e.faction ?? view.enemyFaction, look: 'enemy', color: e.color, now, tilePx, x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha,
           dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1, rowing: !!e.rowing, wall: !!e.shieldWall, stunned: !!e.stunned, landed: !!e.landed,
         });
-        f.clip(edgeLights(f, view.lights, light, alpha));
+        f.clip(edgeLights(f, discs, light));
       }
       f.hp = e.maxHp > 0 ? e.hp / e.maxHp : 1; f.sinks = f.ship && f.hp < 0.5; // pahasti vaurioitunut vihollislaiva upposi eikä purjehtinut pois
     }

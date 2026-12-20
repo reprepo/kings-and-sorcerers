@@ -4,7 +4,7 @@ import { Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
 import { MAP_SIZE, mapSizeOf, T, type FakeTreeView, type Season, type Vec } from '../sim/types';
 import { HOUSES, MOUNTAINS, type Art, type ArtName, type Piece } from './art';
 import { U } from './ground';
-import type { LightField } from './light';
+import type { Area, LightField } from './light';
 import { hash } from './pen';
 
 type Look = 'ink' | 'colour';
@@ -22,6 +22,7 @@ interface Item {
   kind?: SeasonalKind;
   variant?: number;
   hidden?: boolean;
+  on: boolean;     // mukana piirrettävissä
 }
 
 /** Silta tai sen osa: keskikohta, kulkusuunta, pituus ja leveys ruutuina. */
@@ -190,6 +191,8 @@ export class FeatureLayer {
   private stumps = new Set<number>(); // ruudut, joista puu on hakattu
   private slices: Texture[][] = [];
   private all: Item[] = [];
+  private near: Item[] = [];     // niistä ne, jotka ovat laskettavalla alueella
+  private area: Area | null = null;
   private emptyMines = new Set<number>();
   private knownMines: readonly { x: number; y: number; size?: number }[] = [];
   private knownMineKey = '';
@@ -210,7 +213,7 @@ export class FeatureLayer {
   }
 
   reset(): void {
-    this.byTile.clear(); this.special = []; this.fakes = []; this.fakeKey = ''; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
+    this.byTile.clear(); this.special = []; this.fakes = []; this.fakeKey = ''; this.all = []; this.near = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
     this.season = 'summer';
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
   }
@@ -231,7 +234,6 @@ export class FeatureLayer {
         it.p.texture = this.art.get(this.artFor(it.kind, it.variant)).texture;
       }
     }
-    this.view.update();
     this.dirty = true;
   }
 
@@ -330,15 +332,13 @@ export class FeatureLayer {
     }
     while (k < fresh.length) all.push(fresh[k++]);
     this.all = all;
-    this.view.particleChildren = all.map((i) => i.p);
-    this.view.update();
     this.dirty = true;
   }
 
   private make(piece: Piece, x: number, y: number, scale: number, tile: number, foot: Vec = { x, y }): Item {
     const k = (piece.w * U * scale) / piece.texture.width;
     const p = new Particle({ texture: piece.texture, x: x * U, y: y * U, anchorX: piece.ax, anchorY: piece.ay, scaleX: k, scaleY: k, alpha: 0 });
-    return { p, tile, fx: foot.x, fy: foot.y, spot: -1, sx: k, sy: k, order: y, alpha: 0 };
+    return { p, tile, fx: foot.x, fy: foot.y, spot: -1, sx: k, sy: k, order: y, alpha: 0, on: false };
   }
 
   private plain(tiles: Uint8Array, i: number): Item | null {
@@ -412,7 +412,7 @@ export class FeatureLayer {
         let tile = b.tiles[0], best = Infinity;
         for (const j of b.tiles) { const d = Math.hypot(j % N + 0.5 - x, ((j / N) | 0) + 0.5 - y); if (d < best) { best = d; tile = j; } }
         const p = new Particle({ texture: cut[i], x: x * U, y: y * U, anchorX: 0.5, anchorY: 0.5, scaleX: sx, scaleY: sy, rotation: b.angle, alpha: 0 });
-        out.push({ p, tile, fx: x, fy: y, spot: -1, sx, sy, order: -1000 + i, alpha: 0 });
+        out.push({ p, tile, fx: x, fy: y, spot: -1, sx, sy, order: -1000 + i, alpha: 0, on: false });
       }
     }
     return out;
@@ -439,12 +439,19 @@ export class FeatureLayer {
     });
   }
 
-  /** Päivittää läpinäkyvyyden: muste näkyy valojen ulkopuolella, väri niiden sisällä. */
-  frame(light: LightField, lightChanged: boolean, ink: Float32Array | null, inkMoving: boolean, now = performance.now()): void {
-    if (lightChanged || inkMoving || this.dirty) {
-      this.dirty = false;
+  /**
+   * Päivittää läpinäkyvyyden: muste näkyy valojen ulkopuolella, väri niiden sisällä. Kartalla voi olla kymmeniä tuhansia kuvia,
+   * joten vain alueella area olevat lasketaan, ja piirrettäväksi annetaan niistä vain näkyvät ja kohta näkyviin tulevat.
+   */
+  frame(light: LightField, lightChanged: boolean, ink: Float32Array | null, inkMoving: boolean, now: number, area: Area): void {
+    let renew = this.dirty || area !== this.area;
+    if (lightChanged || inkMoving || renew) {
       const colour = this.look === 'colour';
-      for (const it of this.all) {
+      if (renew) {
+        this.dirty = false; this.area = area;
+        this.near = this.all.filter((it) => it.fx >= area.x0 && it.fx <= area.x1 && it.fy >= area.y0 && it.fy <= area.y1);
+      }
+      for (const it of this.near) {
         if (it.spot < 0) it.spot = light.index(it.fx, it.fy);
         const l = Math.max(0, Math.min(1, light.v[it.spot] / 0.45 + 0.35));
         let a = it.hidden ? 0 : colour ? l : 1 - l;
@@ -457,6 +464,17 @@ export class FeatureLayer {
           a *= Math.min(1, t * 1.6);
         }
         if (a !== it.alpha) { it.alpha = a; it.p.alpha = a; }
+        if (a > 0 && !it.on) renew = true;
+      }
+      if (renew) {
+        // Vajaan ruudun päässä valon reunasta olevat otetaan mukaan jo nyt, jottei listaa tarvitse uusia joka kuvassa.
+        const list: Particle[] = [];
+        for (const it of this.near) {
+          it.on = it.alpha > 0 || (!it.hidden && (colour ? light.v[it.spot] > -0.9 : light.v[it.spot] < 1.1));
+          if (it.on) list.push(it.p);
+        }
+        this.view.particleChildren = list;
+        this.view.update();
       }
     }
     if (this.shakes.size > 0) {
