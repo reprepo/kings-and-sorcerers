@@ -4,7 +4,7 @@ import { createBelief, observeOwn, seeWorld, syncHoldings } from './belief';
 import { addBuilding, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
 import { initClimate, setTutorialClimate } from './climate';
-import { BUILDINGS, MANA, TRAINING, canPromoteIn, isMain } from './data';
+import { BUILDINGS, MANA, TRAINING, autoUnlocked, canPromoteIn, isMain } from './data';
 import { startCourier } from './messengers';
 import { halt } from './movement';
 import { makeOrder, receiveOrder } from './orders';
@@ -327,7 +327,7 @@ export class TutorialDirector {
     if ((spec.kind === 'mine' || spec.then?.some((s) => s.kind === 'mine')) && !cmds.mine) return false;
     if (spec.kind === 'build' && spec.building && !perms.buildings.includes(spec.building)) return false;
     if (spec.kind === 'cast' && spec.spell && !perms.spells.includes(spec.spell)) return false;
-    if (spec.autocast && !perms.spells.includes(spec.autocast.spell)) return false;
+    if (spec.autocast && !autoUnlocked(perms, spec.autocast.spell)) return false;
     if ((spec.kind === 'promote' || spec.then?.some((s) => s.kind === 'promote')) && !canPromoteIn(perms)) return false;
     const isQuery = spec.kind === 'none'
       && spec.stance === undefined

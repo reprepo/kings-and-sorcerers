@@ -1,7 +1,7 @@
 // Saaristotutoriaalin ohjaaja: 16 vaihetta neljässä luvussa (SAARISTOTUTORIAALI.md). Opettaa meren, laivat, maihinnousun,
 // ilmasodan ja talven jään käsin tehdyllä kartalla (tutorial-sea-map.ts). Vaiheet ovat tiedostoissa tutorial-sea-ch1..4.ts;
 // täällä on alkutilanne, luvat, varojen täydennys, kuninkaiden suoja ja vaiheesta toiseen siirtyminen.
-import { canPromoteIn } from './data';
+import { autoUnlocked, canPromoteIn } from './data';
 import { createBelief, observeOwn, seeWorld } from './belief';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
@@ -154,7 +154,7 @@ export class SeaDirector {
       || (s.kind === 'build' && s.building !== undefined && !perms.buildings.includes(s.building))
       || (s.kind === 'cast' && s.spell !== undefined && !perms.spells.includes(s.spell));
     if (spec.shieldWall !== undefined && !perms.commands.shieldWall) return false;
-    if (locked(spec) || spec.then?.some((s) => locked(s)) || (spec.autocast && !perms.spells.includes(spec.autocast.spell))) return false;
+    if (locked(spec) || spec.then?.some((s) => locked(s)) || (spec.autocast && !autoUnlocked(perms, spec.autocast.spell))) return false;
     this.now.onCommand?.(this.kit, spec);
     return true;
   }

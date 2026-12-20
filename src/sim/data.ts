@@ -1,5 +1,5 @@
 // Hinnat ja muut luvut, joita sekä säännöt että käyttöliittymä tarvitsevat. Selitykset: docs/VAIHE2.md ja docs/VAIHE2B.md.
-import type { BuildingKind, Faction, MapKind, ProductKind, SpellKind, TrainableKind, UnitKind, UpgradeKind } from './types';
+import type { AutoKind, BuildingKind, Faction, MapKind, ProductKind, SpellKind, TrainableKind, TutorialPermissions, UnitKind, UpgradeKind } from './types';
 
 export interface Cost { gold: number; wood: number }
 export interface BuildingInfo {
@@ -185,6 +185,12 @@ export const CASTERS: Partial<Record<UnitKind, { spells: readonly SpellKind[]; m
 export const isCaster = (k: UnitKind): boolean => k in CASTERS;
 export const spellsOf = (k: UnitKind): readonly SpellKind[] => CASTERS[k]?.spells ?? [];
 export const canCast = (k: UnitKind, spell: SpellKind): boolean => spellsOf(k).includes(spell);
+/** Automaattitilat (autocast.ts, autorepair.ts). Oppilaalla ja säävelholla ei ole yhtään. */
+const AUTO_KINDS: Partial<Record<UnitKind, readonly AutoKind[]>> = { sorcerer: ['mindControl', 'heal'], necromancer: ['raiseDead'], worker: ['repair'], commander: ['repair'] };
+export const hasAutocast = (k: UnitKind): boolean => k in AUTO_KINDS;
+export const canAutocast = (k: UnitKind, spell: AutoKind): boolean => AUTO_KINDS[k]?.includes(spell) ?? false;
+/** Onko automaattitila avattu tutoriaalissa: loitsu loitsun mukana, korjaus korjauskäskyn mukana. */
+export const autoUnlocked = (t: Pick<TutorialPermissions, 'spells' | 'commands'>, spell: AutoKind): boolean => (spell === 'repair' ? t.commands.repair : t.spells.includes(spell));
 export const manaMaxOf = (k: UnitKind): number => CASTERS[k]?.mana ?? 0;
 /** Velho ja oppilas väärentävät käskyjä ja karttoja. */
 export const isForger = (k: UnitKind): boolean => k === 'sorcerer' || k === 'apprentice';
@@ -229,6 +235,15 @@ export const WEATHER = {
 export const LIGHTNING = { dmgMin: 70, dmgMax: 90 };
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15, graceSeconds: 2 }; // graceSeconds = näin kauan kesken jäänyt väärennös ehtii vielä perille hallinnan tai kantaman loputtua
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
+/** Työläisen ja kuninkaan automaattikorjaus (autorepair.ts). */
+export const AUTO_REPAIR = {
+  reach: 10, kingReach: 6,  // näin kaukaa lähdetään: keruusta työläisen luota, joutilaana omalta paikalta
+  reserve: 100,             // uutta korjausta ei aloiteta, jos kultaa tai puuta on vähemmän
+  crew: 3,                  // enempää korjaajia ei kerry itsestään samaan kohteeseen
+  danger: 8,                // aseistettu vihollinen näin lähellä kohdetta pysäyttää korjauksen
+  kingDanger: 10,           // kuninkaalle sama, ja lisäksi sen tukikohdan jokaisen rakennuksen ympärillä
+  kingBase: 20,             // näin lähellä kuningasta olevat omat rakennukset ovat sen tukikohta
+} as const;
 /** Laivat: kulkevat vain vedessä ja jäässä (kulkutapa 'sail'), ovat merellä (kerros 'sea') ja lasketaan koneiksi. Uudet laivat lisätään tähän. */
 export const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer']);
 export const isShip = (k: UnitKind): boolean => SHIPS.has(k);
@@ -276,7 +291,7 @@ export const isSkeleton = (k: UnitKind): boolean => SKELETONS.has(k);
 /** Kaatuneet: kuinka kauan ruumis säilyy, montako niitä pidetään muistissa ja kuinka läheltä pistettä loitsu löytää ruumiin (ruutuina). */
 export const CORPSES = { seconds: 60, winterSeconds: 120, max: 200, reach: 1 } as const;
 /** Luurangot: määrä manaajaa kohti, osuudet alkuperäisen kestosta ja vahingosta, heikoimman isku, etäisyys manaajasta ja kuinka kauas edelle ne menevät hyökätessä. */
-export const RAISED = { max: 8, hp: 0.4, damage: 0.6, minHit: 3, leash: 8, lead: 6 } as const;
+export const RAISED = { max: 5, hp: 0.4, damage: 0.6, minHit: 3, leash: 8, lead: 6 } as const;
 export const CORPSE_BLAST = { dmgMin: 50, dmgMax: 65 } as const;
 export const isMachine = (k: UnitKind): boolean => MACHINES.has(k);
 /** Saaristossa nämä vaihtavat rannassa itse soutuveneeseen (kulkutapa 'row') ja nousevat perillä maihin. Kaikki muut tarvitsevat kuljetuksen. */

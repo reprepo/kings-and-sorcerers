@@ -1,6 +1,7 @@
 // Lähetti väittää vieneensä käskyn joukolle, jonka väärentäjä poisti saajista (docs/VAIHE3.md).
 // Kertomus syntyy vain siitä, mitä omistaja itse luuli joukosta, joten se ei paljasta, ettei lähetti käynyt siellä.
 import type { Belief, Ghost } from './belief';
+import { canAutocast } from './data';
 import { canDo } from './orders';
 import { homePoint, stepLeg, workRound } from './places';
 import { stopOf, type Trip } from './routes';
@@ -27,7 +28,7 @@ function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget,
   const r: Report = {
     unitId: g.id, kind: g.kind, x: at.x, y: at.y, hp: g.hp, before: busy ? 'moving' : 'idle', state: busy ? g.state : 'idle',
     stance: order.stance ?? g.stance, hold: order.hold ?? g.hold, returnHome: order.returnHome ?? g.returnHome, repeat: order.repeat ?? g.repeat,
-    autocast: order.autocast && g.kind === 'sorcerer' ? { ...g.autocast, [order.autocast.spell]: order.autocast.on } : g.autocast,
+    autocast: order.autocast && canAutocast(g.kind, order.autocast.spell) ? { ...g.autocast, [order.autocast.spell]: order.autocast.on } : g.autocast,
     burrowed: g.burrowed, shieldWall: order.shieldWall !== undefined && g.kind === 'shieldBearer' ? order.shieldWall : g.shieldWall, landed: g.landed, trap, trapAll: order.trapAll ?? g.trapAll, hay: trap && !busy && order.steps.length === 0, aboard: g.aboard, cargo: g.cargo.slice(), job: g.job, carrying: g.carrying, followId: g.followId, mana: g.mana, cloakUntil: g.cloakUntil, looks: g.looks,
     tick: visitTick(w, courier, c, at, g), ahead: [], trip: null, queue: [],
   };

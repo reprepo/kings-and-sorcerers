@@ -1,5 +1,6 @@
-// Velhon automaattiloitsut (UUDET_JOUKOT.md, luku 6): hallinta tiedon kantajiin ja parannus pahimmin haavoittuneelle.
-// Velho loitsii vain siitä, missä se on, eikä koske pelaajan käskyihin. Sama näkyvyys ja samat kohdesäännöt kuin itse loitsitulla.
+// Automaattiloitsut (UUDET_JOUKOT.md, luku 6): velhon hallinta tiedon kantajiin ja parannus pahimmin haavoittuneelle, manaajan nosto (corpses.ts).
+// Loitsija loitsii vain siitä, missä se on, eikä koske pelaajan käskyihin. Sama näkyvyys ja samat kohdesäännöt kuin itse loitsitulla.
+import { raiseNearby } from './corpses';
 import { HEAL_AMOUNT, FORGE, isCarrierOfNews, spellInfo } from './data';
 import { CAST_GAP, castNow, seesTarget, suits } from './magic';
 import { slotsAround } from './path';
@@ -18,7 +19,8 @@ export function stepAutocast(w: World): void {
   for (const u of w.units) {
     if (u.dead) continue;
     if (u.thrall) { if (u.thrall.wait !== undefined) waitNear(w, u); continue; }
-    if (!(u.autocast.mindControl || u.autocast.heal) || !mayCast(w, u)) continue;
+    if (!(u.autocast.mindControl || u.autocast.heal || u.autocast.raiseDead) || !mayCast(w, u)) continue;
+    if (u.autocast.raiseDead) { raiseNearby(w, u); continue; }
     const prey = u.autocast.mindControl ? preyFor(w, u) : null;
     if (prey) {
       castNow(w, u, prey, 'mindControl');

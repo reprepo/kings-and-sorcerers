@@ -1089,9 +1089,9 @@ summary:hover { color: var(--muste); }
 .manahinta .kuva { width: 12px; height: 14px; }
 .loitsu small { order: 4; grid-column: 1 / -1; color: var(--punainen); font-weight: 600; }
 .loitsu[aria-pressed='true'] { background: #54308c; border-color: #2f1758; color: #fff3da; }
-/* Automaattiloitsu: pieni kultainen kimallus kiertää painiketta. Himmeämpi, kun tila on päällä vain osalla velhoista. */
+/* Automaattiloitsu ja -korjaus: pieni kultainen kimallus kiertää painiketta. Himmeämpi, kun tila on päällä vain osalla valituista. */
 @property --kimallus { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-.loitsu.automaatti::after {
+:is(.loitsu, .korjaus).automaatti::after {
   content: ''; position: absolute; inset: -4px; padding: 3px; border-radius: 5px; pointer-events: none;
   background: conic-gradient(from var(--kimallus), #ffd24a00 0deg, #ffd24a00 230deg, #ffc531 310deg, #fffbe0 345deg, #ffd24a00 360deg), #c98a12b3;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
@@ -1099,9 +1099,9 @@ summary:hover { color: var(--muste); }
   filter: drop-shadow(0 0 3px #ffc531);
   animation: kimallus 2.4s linear infinite;
 }
-.loitsu.automaatti.osa::after { opacity: .5; }
+:is(.loitsu, .korjaus).automaatti.osa::after { opacity: .5; }
 @keyframes kimallus { to { --kimallus: 360deg; } }
-@media (prefers-reduced-motion: reduce) { .loitsu.automaatti::after { animation: none; filter: none; background: #e0a92c; } }
+@media (prefers-reduced-motion: reduce) { :is(.loitsu, .korjaus).automaatti::after { animation: none; filter: none; background: #e0a92c; } }
 #ui .loitsu[aria-disabled='true'] { opacity: 1; background: none; border-color: #3b2a1a80; }
 .loitsu[aria-disabled='true'] > :not(small) { opacity: .55; }
 .lyhyt .selitys { display: none; }

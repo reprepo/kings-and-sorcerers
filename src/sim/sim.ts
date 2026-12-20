@@ -2,6 +2,7 @@
 import { continueAreaCombat, continueAreaWork } from './area';
 import { freezeBelief, hearCourier, knownFoodUsed, linkAllies, noteCourierDeparted, observeOwn, pigeonLeaves, planningMap, readLetter, say, seeWorld, syncHoldings, transferEstate } from './belief';
 import { stepAutocast } from './autocast';
+import { autoRepair } from './autorepair';
 import { isDamaged, isMachineDamaged, removeDestroyed, stepConstruction, stepMachineRepair, stepTraining } from './buildings';
 import { emptyChart } from './chart';
 import { recordFallenSnowMarks, stepClimate, stepSnowMarks } from './climate';
@@ -105,6 +106,7 @@ export function stepScenario(s: Scenario): boolean {
     }
     if (fightStep(w, u) || u.rooted) continue;
     if (u.raised) { skeletonStep(w, u, crews, unitCrews); continue; }
+    if ((u.autocast.repair || u.build?.auto) && !u.thrall) autoRepair(w, u);
     if (u.current?.patrol) patrolRepair(w, u); // partioiva työläinen korjaa reitin varrelta
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.current?.kind === 'board') boardStep(w, u);

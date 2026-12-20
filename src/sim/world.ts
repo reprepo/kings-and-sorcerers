@@ -4,7 +4,7 @@ import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, CASTERS, FACTIONS, MINE
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
-  type AutoCast, type AutoSpell, type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type LetterView, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
+  type AutoCast, type AutoKind, type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type LetterView, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
   type DevRules, type MapKind, type SeaSide, type UnitKind, type UnitState, type UpgradeKind, type Vec, type Whirlpool, sideColors,
 } from './types';
 import { computeRegions, type Regions } from './regions';
@@ -50,7 +50,7 @@ export interface Order {
   steps: Step[];
   stance?: Stance;
   hold?: boolean;
-  autocast?: { spell: AutoSpell; on: boolean };
+  autocast?: { spell: AutoKind; on: boolean };
   fight?: boolean;
   returnHome?: boolean;
   repeat?: boolean;
@@ -100,7 +100,7 @@ export interface Site { id: number; kind: BuildingKind; x: number; y: number }
 
 /** Rakentajan työ. since = milloin paikalla alettiin odottaa. tiles = muurin ruudut, joita on vielä jäljellä.
  *  dodged = on jo siirtynyt muurin toiselle puolelle, jotta ei jää itse umpikujaan. */
-export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean; unitId?: number } // repair = valmista rakennusta tai konetta (unitId) korjataan
+export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean; auto?: true; unitId?: number } // repair = valmista rakennusta tai konetta (unitId) korjataan, auto = aloitti itse (autorepair.ts)
 
 /** Rakennus tai työmaa. Työmaa peittää ruutunsa heti alusta. team on aina omistajan puoli. */
 export interface Building {
@@ -221,12 +221,12 @@ export interface Unit {
   hp: number; dead: boolean;
   rooted: boolean; // ei liiku koskaan (vihollisen kuningas)
   stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean; // hold = pitää paikkansa (BAR Hold position)
-  autocast: AutoCast; // velhon automaattiloitsut. Olio vaihdetaan aina uuteen, joten varjo voi jakaa sen
+  autocast: AutoCast; // velhon ja manaajan automaattiloitsut sekä automaattikorjaus. Olio vaihdetaan aina uuteen, joten varjo voi jakaa sen
 
   // Käskyt
   orderSeq: number;           // viimeisin käsky, joka korvasi aiemmat. Sitä vanhemmat eivät enää vaikuta
   stanceSeq: number; holdSeq: number; homeSeq: number; repeatSeq: number; burrowSeq: number;
-  autocastSeq: Readonly<Record<AutoSpell, number>>; shieldSeq: number; landSeq: number; trapSeq: number; trapAllSeq: number;
+  autocastSeq: Readonly<Record<AutoKind, number>>; shieldSeq: number; landSeq: number; trapSeq: number; trapAllSeq: number;
   received: Set<number>;
   active: ActiveOrder | null; // matka, jolla yksikkö on juuri nyt
   current: Step | null;       // vaihe, jota tehdään. null = jouten, kotimatkalla, esteellä tai jatkuvassa keruussa
@@ -264,6 +264,7 @@ export interface Unit {
   cool: number;
   attacker: number; attackedAt: number; foughtAt: number;
   rejected: Map<number, number>; // kohde -> askel, johon asti sitä ei yritetä
+  repairAt: number;              // automaattikorjaus odottaa vaaran jälkeen tähän askeleeseen
 
   siege: number;       // rakennus, jota lyödään, 0 = ei mitään
   shoreTarget: number; // joukko tai rakennus, jota laivan maatykki ampuu (Stats.shore), 0 = ei mitään
@@ -524,7 +525,7 @@ export const dist = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b
 export const tileOf = (v: Vec, size = MAP_SIZE): number => idx(Math.floor(v.x), Math.floor(v.y), size);
 export const vec = (v: Vec): Vec => ({ x: v.x, y: v.y });
 
-export const NO_AUTOCAST: AutoCast = { mindControl: false, heal: false };
+export const NO_AUTOCAST: AutoCast = { mindControl: false, heal: false, raiseDead: false, repair: false };
 
 /** given = mitä yksikkö uskoo maastosta. Ilman sitä se tuntee oikean maaston. */
 export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, given?: Uint8Array): Unit {
@@ -534,12 +535,12 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, pen: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
     hp: p.power[kind].hp, dead: false, rooted: false,
     stance: isChief(kind) && kind !== 'flagship' && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), returnHome: sketches(kind) && seat, repeat: false, autocast: NO_AUTOCAST,
-    orderSeq: 0, stanceSeq: 0, holdSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, autocastSeq: { mindControl: 0, heal: 0 }, shieldSeq: 0, landSeq: 0, trapSeq: 0, trapAllSeq: 0, received: new Set(),
+    orderSeq: 0, stanceSeq: 0, holdSeq: 0, homeSeq: 0, repeatSeq: 0, burrowSeq: 0, autocastSeq: { mindControl: 0, heal: 0, raiseDead: 0, repair: 0 }, shieldSeq: 0, landSeq: 0, trapSeq: 0, trapAllSeq: 0, received: new Set(),
     active: null, current: null, queue: [], stepDone: false, blocked: false, blockedAhead: null, blockedAt: '', post: vec(at),
     finished: null, followId: 0, followWork: false, followLast: null, area: null,
     nav, claimed: nav, navTile: -1, goal: null, path: [], pathI: 0, partial: false, cut: false, aim: null,
     vx: 0, vy: 0, mx: 0, my: 0, checkX: at.x, checkY: at.y, stuck: 0, stunUntil: 0, ghostUntil: 0,
-    target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, foughtAt: -1e9, rejected: new Map(),
+    target: 0, engageFrom: null, pauseUntil: 0, cool: 0, attacker: 0, attackedAt: -1e9, foughtAt: -1e9, rejected: new Map(), repairAt: 0,
     siege: 0, shoreTarget: 0, repairOwed: new Map(), shieldWall: false, parryAt: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, hay: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
     mana: CASTERS[kind]?.start ?? 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false, letGo: null,

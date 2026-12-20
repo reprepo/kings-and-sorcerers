@@ -162,15 +162,15 @@ Englanniksi **Sorcerer's apprentice**. Halpa huijari, joka on saatavilla heti pa
 | **Ruumiin räjäytys** | Räjäyttää maassa olevan kaatuneen: 50–65 vahinkoa, alue 1,25 | 25 |
 | **Kuolleen muisti** | Lukee kaatuneen vihollisen viestinviejän käskyn tai tiedustelijan piirtämän kartan | 20 |
 
-* **Luurankoja** saa olla enintään **8 manaajaa kohti**. Ne seuraavat manaajaa eivätkä tarvitse viestinviejiä tai ruokaa. *(määrä ja seuraaminen ovat ehdotuksia)*
+* **Luurankoja** saa olla enintään **5 manaajaa kohti**, sekä itse että automaattisesti nostettuja. Ne seuraavat manaajaa eivätkä tarvitse viestinviejiä tai ruokaa. *(raja oli ensin 8; seuraaminen on ehdotus)*
 * **Luuranko muistaa aseensa:** kaatuneesta jousimiehestä ja kentaurista nousee ampuva luuranko, ratsumiehestä nopea ja muista lähitaistelija. Luurangolla on 40 % alkuperäisen kestosta ja 60 % vahingosta. *(osuudet ovat ehdotuksia)*
 * **Ruumiin räjäytys** vahingoittaa myös omia. Räjäytettyä kaatunutta ei voi enää nostaa.
 * **Kaatunut säilyy maassa 60 sekuntia, talvella 2 minuuttia.** Koneista ja laivoista ei jää ruumista, eikä luurangoista tai hukkuneista. *(luurangot ja hukkuneet ovat ehdotus)*
 * Sekä omat että vihollisen kaatuneet kelpaavat. *(ehdotus)*
 
-## 6. Velhon automaattiloitsut
+## 6. Automaattiloitsut
 
-* **Hiiren oikea nappi** loitsun painikkeella kytkee automaattitilan päälle ja pois. Tila on kahdella loitsulla: **hallinta (mind control)** ja **parannus (heal)**. Vasen nappi toimii kuten ennen.
+* **Hiiren oikea nappi** loitsun painikkeella kytkee automaattitilan päälle ja pois. Tila on velhon loitsuilla **hallinta (mind control)** ja **parannus (heal)** sekä manaajan loitsulla **nosta kaatunut**. Vasen nappi toimii kuten ennen.
 * **Merkki painikkeessa:** kun tila on päällä, loitsun painikkeen ympärillä kiertää **pieni, liikkuva kultainen kimallus**.
   * Jos pelaaja on valinnut laitteestaan vähemmän liikettä, kimalluksen tilalla on paikallaan pysyvä kultainen reunus. *(ehdotus)*
   * Jos valittuna on useita velhoja, joilla on eri tila, kimallus on himmeämpi, ja klikkaus kytkee tilan kaikille päälle. *(ehdotus)*
@@ -180,7 +180,21 @@ Englanniksi **Sorcerer's apprentice**. Halpa huijari, joka on saatavilla heti pa
   * Jos pelaaja ei ehdi **60 sekunnissa**, hallinta loppuu ja saalis jatkaa matkaansa.
   * **Automaattihallinta jättää aina 30 manaa.** Kaappaus maksaa 25, joten velho kaappaa vain, kun manaa on vähintään 55. Itse loitsittua hallintaa raja ei koske.
 * **Automaattinen parannus** parantaa itse kantamalla (6 ruutua) olevan haavoittuneen oman tai liittolaisen joukon. Se valitsee pahimmin haavoittuneen eikä tuhlaa loitsua alle 90 hp:n vaurioon, paitsi jos joukolla on alle puolet kestosta jäljellä. *(valintasääntö on ehdotus)*
-* Velho ei lähde automaattitilassa kohteen perään, vaan loitsii vain kantamalle. *(ehdotus)*
+* **Automaattinen nosto** nostaa itse kantamalla (6 ruutua) olevan kaatuneen, myös ilman vihollisia lähellä.
+  * Se valitsee kaatuneen, josta tulee **vahvin luuranko**, ja lopettaa, kun manaajalla on **5 luurankoa**. Monta manaajaa nostaa siis monta kaatunutta.
+  * **Se jättää aina 25 manaa** ruumiin räjäytykseen tai kuolleen muistiin, joten manaa pitää olla vähintään 40. Itse loitsittua nostoa raja ei koske.
+  * Vihollisen **viestinviejät, tiedustelijat ja vakoojat jäävät maahan**, jotta ne voi lukea kuolleen muistilla.
+  * Näkymätön manaaja odottaa, koska nosto paljastaisi sen. *(ehdotus)*
+  * Botit eivät käytä automaattinostoa, vaan nostavat kaatuneita vain vihollisen lähellä kuten ennenkin.
+* **Automaattikorjaus työläiselle ja kuninkaalle** kytketään **Korjaa**-painikkeen oikealla napilla tai Shift+C:llä. Se on aluksi pois päältä.
+  * Korjaaja lähtee itse **omien vaurioituneiden rakennusten ja koneiden** luo: työläinen 10 ja kuningas 6 ruudun päästä. Liittolaisen koneet korjataan vain käskystä.
+  * Se keskeyttää myös **kullan tai puun keruun** ja palaa sitten samaan työhön. Paikka kaivoksella säilyy. Joutilas palaa omalle paikalleen. Käskyt ja rakentaminen menevät aina edelle.
+  * Uutta korjausta ei aloiteta, jos **kultaa tai puuta on alle 100**.
+  * **Vaara:** korjaaja odottaa, jos 8 ruudun päässä kohteesta näkyy aseistettuja vihollisia, ja lopettaa, jos niitä tulee kesken työn. Se yrittää uudestaan 5 sekunnin välein. *(etäisyys on ehdotus)*
+  * **Kuninkaan turva:** kuningas odottaa myös silloin, kun vihollisia näkyy 10 ruudun päässä siitä itsestään tai mistään sen tukikohdan rakennuksesta (omat rakennukset enintään 20 ruudun päässä kuninkaasta). *(etäisyydet ovat ehdotus)*
+  * Samaan kohteeseen lähtee itsestään enintään **3 korjaajaa**, eikä kohteeseen lähdetä pitkää kiertotietä. *(ehdotus)*
+  * Botit eivät käytä automaattikorjausta.
+* Velho ja manaaja eivät lähde automaattitilassa kohteen perään, vaan loitsivat vain kantamalle. *(ehdotus)*
 * **Velhon oppilaalla ei ole automaattitilaa.** Sen kaappaukset loitsitaan aina itse. Jos valittuna on velhoja ja oppilaita, oikea nappi vaikuttaa vain velhoihin. *(sekavalinta on ehdotus)*
 * Kaukana olevan velhon tila vaihtuu vasta, kun viestinviejä tuo käskyn, kuten muutkin asetukset. *(ehdotus)*
 
@@ -209,7 +223,7 @@ Englanniksi **Sorcerer's apprentice**. Halpa huijari, joka on saatavilla heti pa
 | Magical sanctum | Säävelho W, manaaja N, oppilaan ylennys P |
 | Shipyard | Miinalaiva M |
 
-Nämä näppäimet ovat vapaita omissa rakennuksissaan. Kykyjen näppäimet: kilpimuuri X, ansa K ja ansan laajempi laukaisu Shift+K, griipin laskeutuminen B, miinarivi N, automaattihallinta Shift+X ja automaattiparannus Shift+Z. Säävelhon ja manaajan loitsut ovat J, U, N, W ja K.
+Nämä näppäimet ovat vapaita omissa rakennuksissaan. Kykyjen näppäimet: kilpimuuri X, ansa K ja ansan laajempi laukaisu Shift+K, griipin laskeutuminen B, miinarivi N, automaattihallinta Shift+X, automaattiparannus Shift+Z ja automaattinosto sekä työläisen ja kuninkaan automaattikorjaus Shift+C. Säävelhon ja manaajan loitsut ovat J, U, N, W ja K.
 
 ## 9. Tekninen toteutus
 

@@ -1,6 +1,6 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CATAPULT_TREE_HITS, SHIELD_WALL, isCarrier, isShip, SEA_MINE } from '../sim/data';
+import { AUTO_REPAIR, BUILDINGS, CATAPULT_TREE_HITS, SHIELD_WALL, isCarrier, isShip, SEA_MINE } from '../sim/data';
 import type { BuildingKind, Faction, GameView, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
@@ -9,10 +9,10 @@ import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, SPECIAL_KEYS, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
-import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
+import { autocastOf, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
-import { MagicPanel, type MagicActions } from './magic-panel';
+import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { cargoText, STANCE_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
@@ -72,7 +72,6 @@ export interface PanelState {
   tick: number;
   casting: SpellKind | null; // loitsu, jolle etsitään kohdetta
   repairing: boolean;        // korjattavaa rakennusta etsitään
-  hasDamage: boolean;        // onko jokin oma valmis rakennus vaurioitunut
   building: BuildingState | null;
   mine: MineView | null;
   requested: ReadonlyMap<number, Requested>;
@@ -185,6 +184,7 @@ export class Panel {
   private assistRow: HTMLElement;
   private assistBtn: HTMLButtonElement;
   private repairBtn: HTMLButtonElement;
+  private repairHelp = '';
   private hidden = h('p', { class: 'tila nakymaton' });
   private magic: MagicPanel;
   private promote: PromoteBox;
@@ -251,6 +251,10 @@ export class Panel {
     ];
     this.assistBtn = button(tr('Help build', 'Auta rakentamaan'), () => act.assist(), { toggle: true, key: WORKER_KEYS.assist, help: tr('Goes to the nearest construction site. Double-click or double-press I to drag a circle area.', 'Menee lähimmälle työmaalle. Tuplaklikkaus tai tupla-I avaa vedettävän alueen.') });
     this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { toggle: true, key: WORKER_KEYS.repair, help: tr('Click a damaged building or machine, or hold and drag a circle for area repair (double-click or double-press R for area mode).', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle (tuplaklikkaus tai tupla-R avaa aluetilan).') });
+    this.repairBtn.classList.add('korjaus');
+    this.repairHelp = this.repairBtn.title;
+    // Pitkä painallus kosketusnäytöllä ja näppäimistön valikkonäppäin ovat selaimelle sama asia kuin oikea nappi.
+    this.repairBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); act.toggleAutocast('repair'); });
     this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
     this.magic = new MagicPanel(faction, act);
     this.promote = new PromoteBox(() => act.promote(null), false);
@@ -526,7 +530,10 @@ export class Panel {
     show(this.assistBtn, (state.hasSite || areaMode === 'assist') && (!tut || tut.commands.assist));
     setAttr(this.assistBtn, 'aria-pressed', String(areaMode === 'assist'));
     this.assistBtn.classList.toggle('alue', areaMode === 'assist');
-    show(this.repairBtn, (state.hasDamage || state.repairing || areaMode === 'repair') && (!tut || tut.commands.repair));
+    show(this.repairBtn, !tut || tut.commands.repair); // näkyy ilman vaurioitakin, jotta automaattikorjauksen voi kytkeä etukäteen
+    if (builders) setAttr(this.repairBtn, 'title', this.repairHelp + showAuto(this.repairBtn, autocastOf(units, requested, 'repair'), 'repair', tr('automatic repair', 'automaattikorjaus'),
+      fi ? `työläinen korjaa omat rakennukset ja koneet ${AUTO_REPAIR.reach} ja kuningas ${AUTO_REPAIR.kingReach} ruudun päästä, kun lähellä ei ole vihollisia ja kultaa ja puuta on vähintään ${AUTO_REPAIR.reserve}`
+        : `workers repair your buildings and machines within ${AUTO_REPAIR.reach} tiles and the king within ${AUTO_REPAIR.kingReach}, when no enemies are near and you have at least ${AUTO_REPAIR.reserve} gold and wood`));
     setAttr(this.repairBtn, 'aria-pressed', String(state.repairing || areaMode === 'repair'));
     this.repairBtn.classList.toggle('alue', areaMode === 'repair');
     show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden));

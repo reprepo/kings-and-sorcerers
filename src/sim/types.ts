@@ -137,9 +137,11 @@ export type Job = 'gold' | 'wood' | 'build' | 'repair';
 export type SpellKind = 'mindControl' | 'cloak' | 'heal' | 'fireball'
   | 'iceBridge' | 'fog' | 'mud' | 'headwind' | 'lightning'
   | 'raiseDead' | 'corpseBlast' | 'deadMemory';
-/** Loitsut, jotka velho voi loitsia itse (autocast.ts). */
-export type AutoSpell = Extract<SpellKind, 'mindControl' | 'heal'>;
-export type AutoCast = Readonly<Record<AutoSpell, boolean>>;
+/** Loitsut, jotka velho tai manaaja voi loitsia itse (autocast.ts). */
+export type AutoSpell = Extract<SpellKind, 'mindControl' | 'heal' | 'raiseDead'>;
+/** Kaikki automaattitilat: loitsut sekä työläisen ja kuninkaan korjaus (autorepair.ts). */
+export type AutoKind = AutoSpell | 'repair';
+export type AutoCast = Readonly<Record<AutoKind, boolean>>;
 export type ProdMode = 'queue' | 'quota';
 export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 
@@ -187,7 +189,7 @@ export interface CommandSpec {
   returnHome?: boolean; // jos annettu, kytkee "Palaa kotiin, kun valmis" -asetuksen
   repeat?: boolean;     // jos annettu, kytkee käskyjonon toiston päälle tai pois
   burrow?: boolean;     // jos annettu, M.O.L.E kaivautuu maan alle (true) tai nousee pintaan (false)
-  autocast?: { spell: AutoSpell; on: boolean }; // jos annettu, kytkee velhon automaattiloitsun (vain sorcerer)
+  autocast?: { spell: AutoKind; on: boolean }; // jos annettu, kytkee automaattitilan: velhon tai manaajan loitsun tai työläisen ja kuninkaan korjauksen
   shieldWall?: boolean; // jos annettu, kilpimies nostaa kilpimuurin (true) tai laskee sen (false)
   land?: boolean;       // jos annettu, griippiratsastaja laskeutuu maahan (true) tai nousee ilmaan (false)
   pigeon?: boolean;     // true = kaukaisille käsky lähtee viestikyyhkyllä, jos sellainen on vapaana, muuten viestinviejällä. Yöllä viestinviejä on ensisijainen (ei koske tilannekyselyä)
@@ -246,7 +248,7 @@ export interface OwnView {
   hidden: 'cloak' | null; // oma joukko on näkymätön
   raised?: { until: number; by: number }; // luuranko: milloin se hajoaa ja kuka sen nosti. Sitä ei voi valita eikä käskeä
   hiddenUntil?: number;   // askel, jolla loitsun näkymättömyys päättyy; puuttuu, jos vain yö piilottaa vakoojan
-  autocast?: AutoCast;    // velhon automaattiloitsut viimeksi tiedettynä, muilta puuttuu
+  autocast?: AutoCast;    // velhon, manaajan, työläisen ja kuninkaan automaattitilat viimeksi tiedettynä, muilta puuttuu
   promoting?: number;     // 0..1 = oppilaan ylennys magical sanctumissa: 0 = matkalla sinne, sisällä aboard on sanctumin id
   looks: UnitKind | null; // miltä valejoukko näyttää viholliselle
   thrall: ThrallView | null; // ei null = vihollisen yksikkö, joka on nyt pelaajan hallinnassa

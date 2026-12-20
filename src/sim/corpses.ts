@@ -9,11 +9,11 @@ import { followUnitStep } from './follow';
 import { CAST_GAP, MANA_WAIT, endCast, shows } from './magic';
 import { follow, followOrder, halt, holdPost, plan } from './movement';
 import { slotsAround } from './path';
-import { T, TPS, idx, inMap, type Chart, type CorpseView, type LetterView, type PlayerId, type SkeletonKind, type Team, type UnitKind, type Vec } from './types';
+import { T, TPS, idx, inMap, type Chart, type CorpseView, type LetterView, type PlayerId, type SkeletonKind, type SpellKind, type Team, type UnitKind, type Vec } from './types';
 import { CORPSE_WEAPON, STATS } from './units';
 import { blast } from './weapons';
 import type { Crews, UnitCrews } from './workers';
-import { addUnit, dist, vec, type Courier, type News, type Unit, type World } from './world';
+import { addUnit, cloaked, dist, vec, type Courier, type News, type Unit, type World } from './world';
 
 /** Kaatunut maassa. id on kuolleen joukon. courier ja sketch = mitä se kantoi kuollessaan: niitä ei kerrota näkymässä. */
 export interface Corpse {
@@ -81,6 +81,12 @@ function strengthOf(w: World, c: Corpse, kind: SkeletonKind): { hp: number; dama
   };
 }
 
+/** Luurangon arvo taistelussa: kesto kertaa vahinko sekunnissa. */
+function worthOf(w: World, c: Corpse): number {
+  const kind = skeletonOf(c.kind), s = strengthOf(w, c, kind), own = STATS[kind].weapon!;
+  return (s.hp * s.damage * (own.dmgMin + own.dmgMax)) / 2 / own.cooldown;
+}
+
 function raise(w: World, by: Unit, c: Corpse): void {
   const kind = skeletonOf(c.kind), ground = w.ground[by.team]!;
   const tile = ground[idx(Math.floor(c.x), Math.floor(c.y), w.mapSize)];
@@ -114,12 +120,14 @@ export function skeletonStep(w: World, u: Unit, crews: Crews, unitCrews: UnitCre
 const READABLE: ReadonlySet<UnitKind> = new Set<UnitKind>(['messenger', 'scout', 'spy']);
 export const isReadable = (k: UnitKind): boolean => READABLE.has(k);
 
+const sees = (w: World, u: Unit, c: Corpse): boolean => dist(u, c) <= unitSight(w, u.kind) || canSee(w, u, c);
+
 /** Lähin sopiva kaatunut osoitetun pisteen vierestä, jos loitsija näkee paikan. */
 function corpseAt(w: World, u: Unit, at: Vec, ok: (c: Corpse) => boolean): Corpse | null {
   let best: Corpse | null = null, near: number = CORPSES.reach;
   for (const c of w.corpses) {
     const d = dist(c, at);
-    if (d > near || (best && d === near) || !ok(c) || !(dist(u, c) <= unitSight(w, u.kind) || canSee(w, u, c))) continue;
+    if (d > near || (best && d === near) || !ok(c) || !sees(w, u, c)) continue;
     best = c; near = d;
   }
   return best;
@@ -147,7 +155,13 @@ export function corpseCastStep(w: World, u: Unit): void {
     if (w.tick - u.castWait >= MANA_WAIT) endCast(w, u, 'mana');
     return;
   }
-  u.mana -= info.mana;
+  castOnCorpse(w, u, c, spell, memory);
+  endCast(w, u, null);
+}
+
+/** Loitsu kaatuneeseen, kun ehdot on jo tarkistettu. */
+function castOnCorpse(w: World, u: Unit, c: Corpse, spell: SpellKind, memory: Memory | null): void {
+  u.mana -= spellInfo(u.kind, spell).mana;
   u.castAt = w.tick;
   u.cloakUntil = 0; // loitsu paljastaa loitsijan
   w.hits.push({ kind: 'magic', from: vec(u), to: vec(c), splash: 0, seenBy: w.ground.map((_, team) => shows(w, team as Team, u)) });
@@ -160,7 +174,24 @@ export function corpseCastStep(w: World, u: Unit): void {
     w.hits.push({ kind: 'fireball', from: vec(c), to: vec(c), splash: CORPSE_WEAPON.splash, z: 0 });
     blast(w, u.team, vec(c), CORPSE_WEAPON.splash, CORPSE_WEAPON, w.rng.int(CORPSE_WEAPON.dmgMin, CORPSE_WEAPON.dmgMax), u.id);
   }
-  endCast(w, u, null);
+}
+
+const RAISE_RESERVE = 25; // automaattinosto jättää aina näin paljon manaa: yksi ruumiin räjäytys tai kuolleen muisti
+
+/** Automaattinosto: kantamalla näkyvistä kaatuneista se, josta tulee vahvin luuranko. Vihollisen viestinviejät, tiedustelijat ja
+ *  vakoojat jätetään kuolleen muistille. Nosto paljastaisi näkymättömän manaajan, joten silloin odotetaan. */
+export function raiseNearby(w: World, u: Unit): void {
+  const { mana, range } = spellInfo(u.kind, 'raiseDead');
+  if (w.corpses.length === 0 || u.mana < mana + RAISE_RESERVE || cloaked(w, u)) return;
+  let best: Corpse | null = null, bestWorth = -1, bestD = 0;
+  for (const c of w.corpses) {
+    const d = dist(u, c);
+    if (d > range || (isReadable(c.kind) && w.players[c.owner]!.team !== u.team)) continue;
+    const worth = worthOf(w, c);
+    if (worth < bestWorth || (worth === bestWorth && d >= bestD) || !sees(w, u, c)) continue;
+    best = c; bestWorth = worth; bestD = d;
+  }
+  if (best && skeletonsOf(w, u) < RAISED.max) castOnCorpse(w, u, best, 'raiseDead', null);
 }
 
 /** Mitä kaatunut kantoi: käsky sellaisena kuin sen sai lukea (myös väärennetty) tai piirros. null = ei mitään. */

@@ -4,14 +4,14 @@ import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
-import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, canAimTower, canPromoteIn, canRally, isCarrier, isCaster, isMachine, isMain, isShip, satisfiesBuilding } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, type AutoSpell, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
+import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, autoUnlocked, canAimTower, canPromoteIn, canRally, isCarrier, isCaster, isMachine, isMain, isShip, satisfiesBuilding } from '../sim/data';
+import { MAP_SIZE, mapSizeOf, type AutoKind, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import { TOWERS, flies } from '../sim/units';
 import type { Overlay, Renderer } from '../render/renderer';
 import { button, h } from './dom';
 import {
   BUILD_GROUPS, buildingAt, buildOptions, buildProblem, dockHint, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile, shipyardFail,
-  isDamaged, isDamagedMachine, isQuotaMode, knownTile, machineRepairCost, productClick, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage,
+  isDamaged, isQuotaMode, knownTile, machineRepairCost, productClick, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage,
   type Resource, type Shortage,
 } from './economy';
 import type { CursorLine, Editor, EditorHost } from './editor';
@@ -26,7 +26,7 @@ import { LetterMode } from './letter-mode';
 import { ReadLetters } from './read-letter';
 import { isCorpseSpell, judgeCorpse } from './corpse-cast';
 import {
-  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
+  advance, allSoldiers, applySelection, autoCasters, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
   nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickBox, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -104,7 +104,7 @@ const CANNOT: Partial<Record<Intent['type'] | StepIntent['type'], string>> = loc
     assist: 'Only workers and the king can build',
     repair: 'Only workers and the king can repair',
     cast: 'Only a sorcerer can cast spells',
-    autocast: 'Only a sorcerer can cast automatically',
+    autocast: 'Only sorcerers, necromancers, workers and the king have an automatic mode',
     looks: 'Disguise can only be changed while the decoy is in contact',
     board: 'These units cannot board a transport',
     unload: 'Only transports can unload',
@@ -119,7 +119,7 @@ const CANNOT: Partial<Record<Intent['type'] | StepIntent['type'], string>> = loc
     assist: 'Vain työläiset ja kuningas rakentavat',
     repair: 'Vain työläiset ja kuningas korjaavat',
     cast: 'Vain velho osaa loitsia',
-    autocast: 'Vain velho osaa loitsia automaattisesti',
+    autocast: 'Automaattitila on vain velholla, manaajalla, työläisellä ja kuninkaalla',
     looks: 'Ulkoasun voi vaihtaa vain, kun valejoukko on yhteydessä',
     board: 'Nämä joukot eivät voi nousta kuljetukseen',
     unload: 'Vain kuljetuksen voi purkaa',
@@ -516,7 +516,7 @@ export class Match {
         };
     });
     this.overlay.queued = queued;
-    const { own, allyUnits, buildings, resources, upgrades } = this.view;
+    const { own, buildings, resources, upgrades } = this.view;
     const { ghosts, remaining } = queuedBuildGhosts(resources, this.view.plannedBuilds, this.collected);
     this.overlay.queuedBuilds = ghosts;
     const town = this.selectedBuilding(), chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
@@ -536,7 +536,7 @@ export class Match {
       aim: this.aimMode, areaMode: this.area, placing: this.placing,
       buildProblem: (k) => (tutPerms && !tutPerms.buildings.includes(k) ? TUTORIAL_LOCKED() : buildProblem(remaining, k, this.missingPrereq(k))), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
-      hasSite: buildings.some((b) => b.progress < 1), hasDamage: buildings.some(isDamaged) || own.some((u) => !u.thrall && isDamagedMachine(u)) || allyUnits.some(isDamagedMachine),
+      hasSite: buildings.some((b) => b.progress < 1),
       own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair',
       upgrades: upgrades.weapons + upgrades.armor > 0 || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
       messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested), landNext: nextLand(units, this.requested),
@@ -1472,6 +1472,9 @@ export class Match {
     if (!units.length) return false;
 
     if (key === REPEAT_KEY.key && shift === REPEAT_KEY.shift) { this.toggleUnitRepeat(); return true; }
+    // Ennen tilannekyselyä, kilpimuuria ja väärennystä: niissä on sama näppäin ilman Shiftiä.
+    const autos = (Object.keys(AUTOCAST_KEYS) as AutoKind[]).filter((k) => AUTOCAST_KEYS[k].key === key && AUTOCAST_KEYS[k].shift === shift && autoCasters(units, k).length > 0);
+    if (autos.length) { this.toggleAutocast(...autos); return true; }
     if (key === UNIT_KEYS.move) { this.setAim('move'); return true; }
     if (key === UNIT_KEYS.stop) { this.order({ type: 'stop' }); return true; }
     if (key === UNIT_KEYS.follow) { this.setAim('follow'); return true; }
@@ -1496,8 +1499,7 @@ export class Match {
         this.assistNearest();
         return true;
       }
-      const hasDamage = this.view.buildings.some(isDamaged) || this.view.own.some((u) => !u.thrall && isDamagedMachine(u)) || this.view.allyUnits.some(isDamagedMachine);
-      if (key === WORKER_KEYS.repair && (hasDamage || this.picking?.type === 'repair' || this.area === 'repair')) {
+      if (key === WORKER_KEYS.repair) {
         this.repairAim();
         return true;
       }
@@ -1533,10 +1535,6 @@ export class Match {
       if (key === COMBAT_KEYS.burrow && units.some((u) => u.kind === 'mole' || u.kind === 'griffinRider')) {
         this.toggleDown();
         return true;
-      }
-      // Ennen kilpimuuria ja väärennystä: niissä on sama näppäin ilman Shiftiä.
-      if (recipients(units, 'autocast').length) for (const sp of ['mindControl', 'heal'] as const) {
-        if (AUTOCAST_KEYS[sp].key === key && AUTOCAST_KEYS[sp].shift === shift) { this.toggleAutocast(sp); return true; }
       }
       if (key === COMBAT_KEYS.shieldWall && units.some((u) => u.kind === 'shieldBearer')) {
         this.toggleShieldWall();
@@ -1597,9 +1595,10 @@ export class Match {
     this.order({ type: 'shieldWall', on: nextShieldWall(this.units(), this.requested) });
   }
 
-  /** Velhojen automaattiloitsu (loitsun oikea nappi, Shift+X ja Shift+Z). Muut valitut jatkavat kuten ennen. */
-  toggleAutocast(spell: AutoSpell): void {
-    this.order({ type: 'autocast', spell, on: nextAutocast(this.units(), this.requested, spell) });
+  /** Velhojen ja manaajien automaattiloitsut sekä työläisten ja kuninkaan automaattikorjaus (oikea nappi, Shift+X, Shift+Z ja Shift+C). Muut valitut jatkavat kuten ennen. */
+  toggleAutocast(...kinds: AutoKind[]): void {
+    const on = kinds.some((k) => nextAutocast(this.units(), this.requested, k)); // saman näppäimen tilat kytkeytyvät samaan asentoon
+    for (const spell of kinds) this.order({ type: 'autocast', spell, on });
   }
   /** Ylentää oppilaan: sanctumin paneelista lähimmän, oppilaan paneelista valitut lähimmässä sanctumissa. Varat veloitetaan vasta perillä. */
   promote(buildingId: number | null): void {
@@ -1981,7 +1980,7 @@ export class Match {
       if (intent.type === 'returnHome' && !tut.commands.returnHome) { this.denyLocked(); return; }
       if (intent.type === 'repeat' && !tut.commands.returnHome) { this.denyLocked(); return; }
       if (intent.type === 'burrow' && !tut.commands.burrow) { this.denyLocked(); return; }
-      if (intent.type === 'autocast' && !tut.spells.includes(intent.spell)) { this.denyLocked(); return; }
+      if (intent.type === 'autocast' && !autoUnlocked(tut, intent.spell)) { this.denyLocked(); return; }
       if (intent.type === 'shieldWall' && !tut.commands.shieldWall) { this.denyLocked(); return; }
       if (intent.type === 'land' && !tut.commands.land) { this.denyLocked(); return; }
       if ((intent.type === 'trap' || intent.type === 'trapAll') && !tut.commands.trap) { this.denyLocked(); return; }

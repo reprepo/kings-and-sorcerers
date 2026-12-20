@@ -1,11 +1,11 @@
 // Paneelin huijausosat: mana ja loitsut, hallitut yksiköt ja valejoukkojen ulkoasu.
 import { getLang, tr } from '../i18n';
 import { FORGE, MANA, SPELLS, isCaster, manaMaxOf } from '../sim/data';
-import type { AutoSpell, Faction, OwnView, SpellKind, TutorialPermissions, UnitKind, Vec } from '../sim/types';
+import type { AutoKind, AutoSpell, Faction, OwnView, SpellKind, TutorialPermissions, UnitKind, Vec } from '../sim/types';
 import { addBarIndicator, button, h, setAttr, setButtonLabel, setText, show, SteadyText } from './dom';
 import { AUTOCAST_KEYS, COMBAT_KEYS, withKey } from './hotkeys';
 import { magicPicture, unitPicture } from './icons';
-import { autocastOf, type Requested } from './logic';
+import { autocastOf, type Requested, type Switch } from './logic';
 import { APPRENTICE_HELP, canForge, commonLooks, decoyLooks, FORGE_LABEL, onlyPupils, secondsLeft, SPELL_HELP, SPELL_KEYS, SPELL_ORDER, spellPrice, spellsFor, thrallHelp } from './magic';
 import { skeletonText } from './corpse-cast';
 import { cap, KIND_NAMES, SPELL_NAMES } from './names';
@@ -13,13 +13,24 @@ import { Palette } from './palette';
 
 export interface MagicActions {
   cast(spell: SpellKind): void;
-  /** Velhojen automaattiloitsu päälle tai pois (oikea nappi). */
-  toggleAutocast(spell: AutoSpell): void;
+  /** Velhojen tai manaajien automaattiloitsu päälle tai pois (oikea nappi). */
+  toggleAutocast(kind: AutoKind): void;
   release(): void;
   forge(): void;
   looks(kind: UnitKind): void;
 }
 export interface MagicState { units: readonly OwnView[]; own: readonly OwnView[]; tick: number; casting: SpellKind | null; requested?: ReadonlyMap<number, Requested>; tutorial?: TutorialPermissions | null }
+
+/** Automaattitila painikkeessa: kultainen kimallus, kun tila on päällä, ja himmeämpi, kun vain osalla valituista on. Palauttaa vihjeen. */
+export function showAuto(el: HTMLElement, auto: Switch | null, kind: AutoKind, name: string, what: string): string {
+  const way = auto ? auto.onWayOn + auto.onWayOff : 0;
+  el.classList.toggle('automaatti', !!auto && auto.tally !== 'none');
+  el.classList.toggle('osa', auto?.tally === 'some');
+  el.classList.toggle('tulossa', way > 0);
+  if (!auto) return '';
+  const now = auto.tally === 'all' ? tr('on', 'päällä') : auto.tally === 'none' ? tr('off', 'pois') : `${tr('on', 'päällä')} ${auto.count} / ${auto.of}`;
+  return ` ${tr('Right-click or', 'Oikea nappi tai')} ${AUTOCAST_KEYS[kind].label}: ${name} (${what}). ${tr('Now', 'Nyt')}: ${now}${way ? `, ${tr('order on the way', 'käsky matkalla')}` : ''}.`;
+}
 
 const isAuto = (s: SpellKind): s is AutoSpell => s in AUTOCAST_KEYS;
 const MANA_BARS = 4; // enintään näin monen sorcererin mana mahtuu riville
@@ -59,19 +70,15 @@ class SpellBox {
   }
   private helpOf(s: SpellKind): string { return s === 'mindControl' && this.pupils ? APPRENTICE_HELP.control : SPELL_HELP[s]; }
 
-  /** Automaattitila: kultainen kimallus, kun tila on päällä, ja himmeämpi, kun vain osalla velhoista on. */
   private updateAuto(spell: AutoSpell, el: HTMLElement, s: MagicState, locked: boolean): void {
-    const auto = locked ? null : autocastOf(s.units, s.requested ?? new Map(), spell), way = auto ? auto.onWayOn + auto.onWayOff : 0;
-    el.classList.toggle('automaatti', !!auto && auto.tally !== 'none');
-    el.classList.toggle('osa', auto?.tally === 'some');
-    el.classList.toggle('tulossa', way > 0);
-    const shortcut = `${tr('Shortcut', 'Pikanäppäin')} ${SPELL_KEYS[spell].toUpperCase()}.`;
-    if (!auto) { setAttr(el, 'title', shortcut); return; }
-    const now = auto.tally === 'all' ? tr('on', 'päällä') : auto.tally === 'none' ? tr('off', 'pois') : `${tr('on', 'päällä')} ${auto.count} / ${auto.of}`;
     const what = spell === 'mindControl'
       ? tr('captures messengers, pigeons and scouts in range, always leaving 30 mana', 'kaappaa kantamalle tulevat viestinviejät, kyyhkyt ja tiedustelijat ja jättää aina 30 manaa')
-      : tr('heals the worst wounded unit in range', 'parantaa pahimmin haavoittuneen kantamalla');
-    setAttr(el, 'title', `${shortcut} ${tr('Right-click or', 'Oikea nappi tai')} ${AUTOCAST_KEYS[spell].label}: ${tr('automatic casting', 'automaattinen loitsu')} (${what}). ${tr('Now', 'Nyt')}: ${now}${way ? `, ${tr('order on the way', 'käsky matkalla')}` : ''}.`);
+      : spell === 'heal'
+        ? tr('heals the worst wounded unit in range', 'parantaa pahimmin haavoittuneen kantamalla')
+        : tr('raises the strongest fallen unit in range, always leaving 25 mana and the enemy messengers, scouts and spies', 'nostaa vahvimman kaatuneen kantamalla ja jättää aina 25 manaa sekä vihollisen viestinviejät, tiedustelijat ja vakoojat');
+    const auto = locked ? null : autocastOf(s.units, s.requested ?? new Map(), spell);
+    const hint = showAuto(el, auto, spell, tr('automatic casting', 'automaattinen loitsu'), what);
+    setAttr(el, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${SPELL_KEYS[spell].toUpperCase()}.${hint}`);
   }
 
   update(s: MagicState): void {

@@ -369,7 +369,7 @@ describe('manaaja (Brute) ja säävelho (Noble)', () => {
 describe('velhon automaattitila ja oppilaat', () => {
   it('automaattitila: helppo ei mitään, tavallinen parannus, vaikea parannus ja hallinta', () => {
     const on = (level: Level): string[] => {
-      const o = camp(level, 0, (v, h) => { v.own.push(unit(v, 300, 'sorcerer', { x: h.x, y: h.y - 3, mana: 80, autocast: { mindControl: false, heal: false } })); });
+      const o = camp(level, 0, (v, h) => { v.own.push(unit(v, 300, 'sorcerer', { x: h.x, y: h.y - 3, mana: 80, autocast: { mindControl: false, heal: false, raiseDead: false, repair: false } })); });
       runDeceit(o.m, createDeceit(), o.w);
       return o.s.orders.flatMap((c) => (c.autocast?.on ? [c.autocast.spell] : [])).sort();
     };
