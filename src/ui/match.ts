@@ -1194,7 +1194,7 @@ export class Match {
     const b = this.aimableTower();
     if (!b) return;
     const raw = clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize);
-    const at = resourceAt(this.view, raw) === 'wood' ? { x: Math.floor(raw.x) + 0.5, y: Math.floor(raw.y) + 0.5 } : raw;
+    const at = this.treeAt(raw) ? { x: Math.floor(raw.x) + 0.5, y: Math.floor(raw.y) + 0.5 } : raw;
     if (!towerReaches(b, at)) {
       this.audio.play('uiError');
       this.hud.say(tr('Out of the tower\'s range', 'Tornin kantaman ulkopuolella'));
@@ -2161,11 +2161,11 @@ export class Match {
     const b = enemyBuildingAt(this.view, this.renderer.screenToTile(sx, sy));
     return b && { id: b.id, at: b.at, building: b.kind };
   }
-  /** Heinäkuorma hiiren kohdalla. Vain hyökkäystähtäys (A) osuu siihen: tavallinen klikkaus ei erota sitä maisemasta. */
-  private hayAt(sx: number, sy: number): Foe | null {
+  /** Valepuu klikkauksen kohdalla. Vain hyökkäysklikkaus (A) osuu siihen. Osoittimen alla se ei näytä miltään, jottei sitä erota oikeasta puusta. */
+  private fakeTreeAt(sx: number, sy: number): Foe | null {
     const p = this.renderer.screenToTile(sx, sy), far = (h: Vec): number => Math.hypot(h.x - p.x, h.y - 0.35 - p.y);
-    const h = (this.view.hay ?? []).filter((o) => far(o) < 0.9).sort((a, b) => far(a) - far(b))[0];
-    return h ? { id: h.id, at: { x: h.x, y: h.y }, hay: true } : null;
+    const h = (this.view.fakeTrees ?? []).filter((o) => far(o) < 0.9).sort((a, b) => far(a) - far(b))[0];
+    return h ? { id: h.id, at: { x: h.x, y: h.y } } : null;
   }
 
   /** Oma (ei oma lähetti) tai näkyvä liittolaisen yksikkö hiiren kohdalla. */
@@ -2242,9 +2242,9 @@ export class Match {
   }
 
   /** Mitä klikkaus tässä kohdassa tarkoittaisi. 'smart' on tavallinen oikea klikkaus. */
-  private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight' | 'patrol'): { type: 'move' | 'attack' | 'fight' | 'patrol'; at: Vec; foe: Foe | null; raze: Raze | null } {
+  private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight' | 'patrol', click = false): { type: 'move' | 'attack' | 'fight' | 'patrol'; at: Vec; foe: Foe | null; raze: Raze | null } {
     const seeksFoe = mode === 'smart' || mode === 'attack';
-    const foe = seeksFoe && this.units().some((u) => isArmed(u.kind)) ? this.foeAt(sx, sy) ?? (mode === 'attack' ? this.hayAt(sx, sy) : null) : null;
+    const foe = seeksFoe && this.units().some((u) => isArmed(u.kind)) ? this.foeAt(sx, sy) ?? (click && mode === 'attack' ? this.fakeTreeAt(sx, sy) : null) : null;
     const type = mode === 'smart' ? (foe ? 'attack' : 'move') : mode;
     const raze = mode === 'attack' && !foe ? this.razeAt(sx, sy) : null;
     return { type, at: foe?.at ?? raze?.at ?? this.renderer.screenToTile(sx, sy), foe, raze };
@@ -2435,9 +2435,14 @@ export class Match {
     this.overlay.formation = { kind: drag.mode, curve: drag.raw, slots };
   }
 
+  /** Onko ruudussa puu. Puuksi naamioitu ruutikärry käyttäytyy tähtäyksessä kuin oikea puu. */
+  private treeAt(p: Vec): boolean {
+    return resourceAt(this.view, p) === 'wood' || (this.view.fakeTrees ?? []).some((t) => Math.floor(t.x) === Math.floor(p.x) && Math.floor(t.y) === Math.floor(p.y));
+  }
+
   /** G-käsky pisteeseen. Puita kaatavilla tähdätään metsässä puuruudun keskelle, jotta kohdepuu kaatuu. */
   private groundIntent(p: Vec): StepIntent {
-    const snap = resourceAt(this.view, p) === 'wood' && this.units().some((u) => fellsTrees(u.kind));
+    const snap = this.treeAt(p) && this.units().some((u) => fellsTrees(u.kind));
     return { type: 'attack', at: snap ? { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 } : p, ground: true };
   }
 
@@ -2472,7 +2477,7 @@ export class Match {
       this.issue({ type: 'follow', targetId: friend.id, targetKind: friend.kind, ally: friend.ally, at: friend.at }, shift);
       return;
     }
-    const { type: rawType, at, foe: rawFoe, raze } = this.targetAt(sx, sy, mode);
+    const { type: rawType, at, foe: rawFoe, raze } = this.targetAt(sx, sy, mode, true);
     const allowAtk = !tut || tut.commands.attack;
     const foe = allowAtk ? rawFoe : null;
     const type = mode === 'smart' && !allowAtk ? 'move' : rawType;
@@ -2683,7 +2688,7 @@ export class Match {
         return;
       }
       const aim = this.aimMode;
-      const foe = armed && !this.placing && !this.picking && (!aim || aim === 'attack') ? this.foeAt(this.input.x, this.input.y) ?? (aim ? this.hayAt(this.input.x, this.input.y) : null) : null;
+      const foe = armed && !this.placing && !this.picking && (!aim || aim === 'attack') ? this.foeAt(this.input.x, this.input.y) : null;
       const raze = armed && aim === 'attack' && !foe && !this.placing && !this.picking ? this.razeAt(this.input.x, this.input.y) : null;
       this.overlay.raze = raze;
       const tower = aim === 'towerGround' ? this.aimableTower() : null;
@@ -2693,7 +2698,7 @@ export class Match {
         const at = this.renderer.screenToTile(this.input.x, this.input.y);
         lines.push({ text: tr('Attack ground', 'Ammu kohtaan'), cls: 'attack' });
         if (tower && !towerReaches(tower, at)) lines.push({ text: tr('Out of the tower\'s range', 'Tornin kantaman ulkopuolella'), cls: 'attack' });
-        else if (resourceAt(this.view, at) === 'wood' && (tower || units.some((u) => fellsTrees(u.kind)))) {
+        else if (this.treeAt(at) && (tower || units.some((u) => fellsTrees(u.kind)))) {
           lines.push({ text: tr(`Fells the tree in ${CATAPULT_TREE_HITS} hits`, `Kaataa puun ${CATAPULT_TREE_HITS} osumalla`), cls: 'rakennus' });
         }
       } else if (aim === 'rally') {
@@ -2826,7 +2831,6 @@ export class Match {
           }
         }
       }
-      if (foe?.hay) lines.push({ text: tr('Haystack', 'Heinäkuorma'), cls: 'attack' });
       if (foe?.building) lines.push({ text: `${tr('Enemy', 'Vihollisen')} ${buildingInline(foe.building)}`, cls: 'attack' });
       const target = foe ?? raze;
       const why = target && armed ? cannotHitReason(units.filter((u) => u.id !== target.id).map((u) => u.kind), { unit: target.unit, rowing: target.rowing, landed: target.landed, building: !!target.building }) : null;
@@ -2856,7 +2860,7 @@ const localEnd = (result: 'won' | 'lost'): EndText => (result === 'won'
   : { title: tr('Defeat', 'Tappio'), tone: 'tappio', reason: tr('Your king is dead.', 'Kuninkaasi on kuollut.') });
 
 /** Vihollinen hiiren kohdalla: joukko tai rakennus. */
-interface Foe { id: number; at: Vec; unit?: UnitKind; rowing?: boolean; landed?: boolean; building?: BuildingKind; hay?: true }
+interface Foe { id: number; at: Vec; unit?: UnitKind; rowing?: boolean; landed?: boolean; building?: BuildingKind }
 /** Oma tai liittolaisen kohde, jonka hyökkäysklikkaus tuhoaisi. r = korostusrenkaan säde. */
 interface Raze extends Foe { ally: boolean; r: number }
 /** Oma tai liittolaisen yksikkö hiiren kohdalla seurattavaksi. */

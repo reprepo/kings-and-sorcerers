@@ -1,7 +1,7 @@
 // Puut, vuoret, talot, kaivokset ja sillat. Yksi kerros musteelle ja toinen väreille.
 // Värillinen kaivos piirretään tiedostossa buildings.ts, koska työläiset kulkevat sen edestä ja takaa.
 import { Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
-import { MAP_SIZE, mapSizeOf, T, type Season, type Vec } from '../sim/types';
+import { MAP_SIZE, mapSizeOf, T, type FakeTreeView, type Season, type Vec } from '../sim/types';
 import { HOUSES, MOUNTAINS, type Art, type ArtName, type Piece } from './art';
 import { U } from './ground';
 import type { LightField } from './light';
@@ -171,10 +171,21 @@ function grove(x: number, y: number): number {
   return a * (1 - v) + b * v;
 }
 
+/** Ruutuun kasvavan puun laji ja koko. Valepuu on samaa lajia kuin oikea puu samassa ruudussa olisi. */
+export function treeAt(x: number, y: number): { variant: number; scale: number } {
+  const h = hash(x, y, 1), s = hash(x, y, 4), g = grove(x, y) + (h - 0.5) * 0.3;
+  return { variant: g < 0.42 ? [0, 1, 5][Math.floor(s * 3)]! : g < 0.56 ? 4 : 2 + Math.floor(s * 2), scale: 0.86 + h * 0.26 };
+}
+/** Värillisen puun kuva vuodenajan mukaan. */
+export const treeArt = (v: number, season: Season): ArtName => (season === 'summer' ? `tree.${v}.colour` : `tree.${v}.${season}`);
+export const TREE_FOOT = 0.32; // puun juuri on näin paljon ruudun keskikohdan alapuolella
+
 export class FeatureLayer {
   readonly view: ParticleContainer;
   private byTile = new Map<number, Item>();
   private special: Item[] = [];  // sillat ja kaivokset
+  private fakes: Item[] = [];    // puuksi naamioidut ruutikärryt
+  private fakeKey = '';
   private was: Uint8Array;
   private stumps = new Set<number>(); // ruudut, joista puu on hakattu
   private slices: Texture[][] = [];
@@ -199,7 +210,7 @@ export class FeatureLayer {
   }
 
   reset(): void {
-    this.byTile.clear(); this.special = []; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
+    this.byTile.clear(); this.special = []; this.fakes = []; this.fakeKey = ''; this.all = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
     this.season = 'summer';
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
   }
@@ -226,7 +237,7 @@ export class FeatureLayer {
 
   private artFor(kind: SeasonalKind, v: number): ArtName {
     if (this.look === 'ink') return `${kind}.${v}.ink` as ArtName;
-    if (kind === 'tree') return (this.season === 'summer' ? `tree.${v}.colour` : `tree.${v}.${this.season}`) as ArtName;
+    if (kind === 'tree') return treeArt(v, this.season);
     if (kind === 'mountain') return (this.season === 'winter' ? `mountain.${v}.winter` : `mountain.${v}.colour`) as ArtName;
     if (kind === 'house') return (this.season === 'winter' ? `house.${v}.winter` : `house.${v}.colour`) as ArtName;
     return (this.season === 'autumn' || this.season === 'spring' ? `tuft.${v}.${this.season}` : `tuft.${v}.colour`) as ArtName;
@@ -287,6 +298,27 @@ export class FeatureLayer {
       this.special = [...this.bridges(tiles), ...this.mines(tiles)];
       fresh.push(...this.special);
     }
+    this.swap(gone, fresh);
+    return felled;
+  }
+
+  /** Vihollisen puuksi naamioidut ruutikärryt. Ne ovat samassa kerroksessa ja järjestyksessä kuin oikeat puut, joten niitä ei erota: valo, vuodenaika ja peittyminen ovat samat. */
+  disguise(trees: readonly FakeTreeView[]): void {
+    const key = trees.map((t) => `${t.id}:${t.x},${t.y}`).join(';');
+    if (key === this.fakeKey) return;
+    this.fakeKey = key;
+    const gone = new Set(this.fakes), N = this.mapSize;
+    this.fakes = trees.map((t) => {
+      const x = Math.floor(t.x), y = Math.floor(t.y), { variant, scale } = treeAt(x, y);
+      const it = this.make(this.art.get(this.artFor('tree', variant)), t.x, t.y + TREE_FOOT, scale, y * N + x, t);
+      it.kind = 'tree'; it.variant = variant;
+      return it;
+    });
+    this.swap(gone, this.fakes.slice());
+  }
+
+  /** Poistaa ja lisää kuvia. */
+  private swap(gone: ReadonlySet<Item>, fresh: Item[]): void {
     // Vanha lista on jo järjestyksessä: uudet lomitetaan siihen.
     fresh.sort((a, b) => a.order - b.order);
     const all: Item[] = [];
@@ -301,7 +333,6 @@ export class FeatureLayer {
     this.view.particleChildren = all.map((i) => i.p);
     this.view.update();
     this.dirty = true;
-    return felled;
   }
 
   private make(piece: Piece, x: number, y: number, scale: number, tile: number, foot: Vec = { x, y }): Item {
@@ -316,10 +347,9 @@ export class FeatureLayer {
     const name = (n: string, v: number): ArtName => `${n}.${v}.${this.look}` as ArtName;
     const centre = { x: x + 0.5, y: y + 0.5 };
     if (t === T.FOREST) {
-      const g = grove(x, y) + (h - 0.5) * 0.3;
-      const v = g < 0.42 ? [0, 1, 5][Math.floor(s * 3)] : g < 0.56 ? 4 : 2 + Math.floor(s * 2);
-      const it = this.make(this.art.get(this.artFor('tree', v)), centre.x + jx * 0.42, centre.y + 0.32 + jy * 0.3, 0.86 + h * 0.26, i, centre);
-      it.kind = 'tree'; it.variant = v;
+      const { variant, scale } = treeAt(x, y);
+      const it = this.make(this.art.get(this.artFor('tree', variant)), centre.x + jx * 0.42, centre.y + TREE_FOOT + jy * 0.3, scale, i, centre);
+      it.kind = 'tree'; it.variant = variant;
       return it;
     }
     if (t === T.MOUNTAIN) {

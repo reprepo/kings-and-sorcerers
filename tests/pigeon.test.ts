@@ -219,7 +219,7 @@ describe('mitä omistaja saa tietää', () => {
   });
   it('kyyhkyn viemä asetus näkyy omistajalle, kun kyyhky palaa', () => {
     const cases: [UnitKind, Partial<CommandSpec>, object][] = [
-      ['shieldBearer', { shieldWall: true }, { shieldWall: true }], ['powderCart', { trap: true, trapAll: true }, { trap: true, trapAll: true, hay: true }],
+      ['shieldBearer', { shieldWall: true }, { shieldWall: true }], ['powderCart', { trap: true, trapAll: true }, { trap: true, trapAll: true, fakeTree: true }],
       ['sorcerer', { autocast: { spell: 'heal', on: true } }, { autocast: { heal: true } }],
     ];
     for (const [kind, spec, shown] of cases) {

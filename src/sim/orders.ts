@@ -7,7 +7,7 @@ import { breakFollowCycle } from './follow';
 import { landingOrder } from './griffins';
 import { formationRowOf, formationTargets } from './formation';
 import { minedFor, sailToSpot } from './mines';
-import { hayUnit } from './powder';
+import { fakeTreeUnit } from './powder';
 import { cancelAllDispatches, commandPost } from './messengers';
 import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movement';
 import { slotsAround } from './path';
@@ -286,6 +286,8 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   if (order.append && steps.some((s) => s.patrol) && isPatrolling(u)) steps = steps.filter((s) => s !== order.steps.at(-1) || !s.patrol);
 
   if (order.kind !== 'stop' && order.steps.length === 0) {
+    // Seuraava tai partioiva kärry ei pysähtyisi koskaan, eikä ansa naamioituisi: ansan kytkeminen lopettaa liikkeen.
+    if (order.trap && u.trap && order.seq > u.orderSeq && (u.followId !== 0 || isPatrolling(u))) { u.queue = []; drop(u); halt(u); u.post = vec(u); }
     // Käskynsä jo täyttänyt joukko noudattaa muuttunutta asetusta heti.
     if (homeNews && u.returnHome) goHome(w, u);
     else if (homeNews && u.active?.home) { u.active = null; u.post = vec(u); halt(u); }
@@ -503,13 +505,13 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   const ground = step.kind === 'attack' && step.ground === true && canAttackGround(u.kind);
   const tile = tileOf(areaCenter, w.mapSize);
   const groundTree = ground && fellsTrees(u.kind) && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
-  const targetId = hayUnit(w, step.targetId);
+  const targetId = fakeTreeUnit(w, step.targetId);
   // Lippulaiva on niin hidas, ettei muu laivasto sovita vauhtiaan siihen: se tulee perässä omaa tahtiaan.
   const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2 && u.kind !== 'flagship';
   u.active = {
     seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
     points, leg: 0, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
-    home: false, from: step.from, onsite: false, arrivedAt: 0, targetId, ...(targetId !== step.targetId ? { hay: true as const } : {}),
+    home: false, from: step.from, onsite: false, arrivedAt: 0, targetId, ...(targetId !== step.targetId ? { fakeTree: true as const } : {}),
     ...(step.own ? { own: true } : {}),
     ...(ground ? { ground: true } : {}), ...(groundTree ? { groundTree: true } : {}),
     ...(march ? { march: step.id, startRem: remainingDist(u, points, 0) } : {}),

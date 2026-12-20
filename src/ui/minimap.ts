@@ -488,7 +488,8 @@ export class Minimap {
     const sea = (rev?.mapKind ?? view.mapKind) === 'archipelago';
     const icy = sea && winterIce(view.climate);
     this.syncInkCache(ed ?? view.chart, mapSize, view.chartVersion, specKey, ed, sea, icy);
-    this.syncLiveCache(view, rev, mapSize, season, mudVersion, specKey, sea, icy);
+    const fakeTrees = new Set(rev ? [] : (view.fakeTrees ?? []).map((t) => Math.floor(t.y) * mapSize + Math.floor(t.x))); // naamioitu ruutikärry on kuin oikea puu
+    this.syncLiveCache(view, rev, mapSize, season, mudVersion, `${specKey}:${[...fakeTrees].join()}`, sea, icy, fakeTrees);
 
     const sx = cssW / mapSize;
     const sy = cssH / mapSize;
@@ -875,6 +876,7 @@ export class Minimap {
     specKey: string,
     sea: boolean,
     icy: boolean,
+    fakeTrees: ReadonlySet<number>,
   ): void {
     if (
       this.liveCache
@@ -909,7 +911,8 @@ export class Minimap {
     const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
     const leads = depth && icy ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
     for (let i = 0; i < total; i++) {
-      const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
+      const ground = i < terrain.length ? terrain[i]! : T.UNKNOWN;
+      const tile = ground === T.GRASS && fakeTrees.has(i) ? T.FOREST : ground;
       const o = i * 4;
       if (depth && (tile === T.WATER || tile === T.GRASS || tile === T.ICE)) {
         const mud = mudMask !== null && mudMask[i] !== 0;

@@ -20,7 +20,7 @@ import { drawShipyard, HARBOUR_BOX, type DockArt } from './harbour';
 import * as m from './magic-art';
 import * as n from './naval-art';
 import { newCanvas, type Ctx } from './pen';
-import { drawHay, drawSeaMine } from './mines-art';
+import { drawSeaMine } from './mines-art';
 import { drawFuturisticTech } from './radio';
 import { drawRecruit, RECRUIT_BOX, type Recruit } from './recruits';
 import { CARGO_SHIPS, CREW_LEVELS, DIVED_BOX, drawRipple, drawRowboat, drawShip, drawSubmarineDived, drawWake, ROWBOAT, SHIP_BOX, SHIP_KINDS, WAKES, type CargoShip, type Rower } from './ships';
@@ -67,8 +67,8 @@ export type ArtName =
   | `unit.${CargoShip}.${Faction}.own.crew${number}` | `unit.${Rower}.${Faction}.row${0 | 1}.${UnitLook}` | `wake.${number}` | 'ripple'
   // Sukelluksissa oleva sukellusvene omistajalle ja liittolaiselle
   | 'unit.submarine.dived'
-  // Merimiina: oma, nähty vihollisen ja musteella muokkaustilassa. Heinäkuorma on naamioitu ruutikärry.
-  | `seamine.${'own' | 'foe' | 'ink'}` | 'hay'
+  // Merimiina: oma, nähty vihollisen ja musteella muokkaustilassa.
+  | `seamine.${'own' | 'foe' | 'ink'}`
   | `stop.${'sent' | 'preview'}.${d.StopIcon}` | `digit.${number}` | 'glow'
   | `tool.${d.Tool}` | `carry.${'gold' | 'wood'}.${'own' | 'ghost'}` | `chips.${'gold' | 'wood' | 'stone'}`
   // Loitsut: kipinä, välähdys, parannus, hallinnan kehä ja merkki, valejoukon kupla ja valkoinen hohto. icon.* vain paneeliin.
@@ -296,7 +296,6 @@ times(WRECKS, (i) => def(`wreck.${i}`, 96, 64, 1, 48, 44, 1.1, (c) => n.drawWrec
 def('badge.king', 80, 96, 1.2, 20, 92, 0.78, n.drawKingBanner);
 def('aura.mark', 64, 48, 1, 32, 24, 0.62, n.drawAuraMark);
 for (const l of ['own', 'foe', 'ink'] as const) def(`seamine.${l}`, 96, 88, 1.2, 48, 46, 0.95, (c) => drawSeaMine(c, l));
-def('hay', 128, 116, 1.3, 64, 100, 1.75, drawHay);
 def('scorch', 192, 128, 0.7, 96, 64, 2, e.drawScorch);
 def('muzzle', 112, 80, 1, 8, 40, 1.1, e.drawMuzzle);
 for (const b of ['cannon', 'stone', 'bomb'] as const) def(`shot.${b}`, 64, 64, 1, 32, 36, b === 'stone' ? 0.72 : 0.6, (c) => e.drawBall(c, b));

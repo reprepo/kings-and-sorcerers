@@ -3,9 +3,9 @@
 // Kärry räjähtää kerran ja tuhoutuu, kuten tulilaiva. Ammuttu tai lyöty kärry vain hajoaa, mutta mikä tahansa räjähdys sen
 // vieressä sytyttää sen. Märkä ruuti (weather.ts) ei räjähdä: kärry odottaa, kunnes se kuivuu.
 //
-// Ansa on kytkettävä tila (Unit.trap). Paikallaan seisova kärry näyttää silloin heinäkuormalta (Unit.hay ≠ 0), eikä vihollinen
+// Ansa on kytkettävä tila (Unit.trap). Paikallaan seisova kärry näyttää silloin puulta (Unit.fakeTree ≠ 0), eikä vihollinen
 // huomaa sitä joukoksi (noticeable). Uusi liikekäsky poistaa naamion, mutta saman käskyn mukana annettu ansa jää voimaan ja
-// naamio tulee perillä. Vihollinen saa heinäkuormasta vain paikan ja satunnaisen tunnuksen, josta ei näe omistajaa: yksikön
+// naamio tulee perillä. Vihollinen saa valepuusta vain paikan ja satunnaisen tunnuksen, josta ei näe omistajaa: yksikön
 // tunnus kertoisi sen.
 import { POWDER_CART, isCarrierOfNews } from './data';
 import { halt } from './movement';
@@ -40,17 +40,17 @@ export function ignite(w: World, carts: readonly Unit[]): void {
 
 // ---- Ansa ----
 
-const HAY_IDS = 1_000_000_000; // heinäkuormien tunnukset ovat kaukana yksiköiden numeroista
+const TREE_IDS = 1_000_000_000; // valepuiden tunnukset ovat kaukana yksiköiden numeroista
 
-/** Seisooko ansaksi kytketty kärry paikallaan, jolloin se näyttää heinäkuormalta. */
+/** Seisooko ansaksi kytketty kärry paikallaan, jolloin se näyttää puulta. */
 export const hides = (u: Unit): boolean => u.trap && !u.active && !u.current && u.queue.length === 0 && u.followId === 0 && !u.area;
 
 /** Naamioitunut kärry pysyy paikallaan eikä taistele: palauttaa silloin true. */
 export function trapStep(w: World, u: Unit): boolean {
   if (u.trap && u.current && u.current.seq > u.trapSeq) u.trap = false;
-  if (!hides(u)) { u.hay = 0; return false; }
-  if (u.hay === 0) {
-    do u.hay = HAY_IDS + w.rng.int(0, HAY_IDS); while (w.units.some((o) => o !== u && o.hay === u.hay));
+  if (!hides(u)) { u.fakeTree = 0; return false; }
+  if (u.fakeTree === 0) {
+    do u.fakeTree = TREE_IDS + w.rng.int(0, TREE_IDS); while (w.units.some((o) => o !== u && o.fakeTree === u.fakeTree));
     u.target = 0; u.siege = 0; u.engageFrom = null;
     halt(u);
     u.post = vec(u);
@@ -62,12 +62,12 @@ export function trapStep(w: World, u: Unit): boolean {
 export function stepTraps(w: World): void {
   const weapon = STATS.powderCart.weapon!;
   for (const u of w.units) {
-    if (u.hay === 0 || u.dead) continue;
+    if (u.fakeTree === 0 || u.dead) continue;
     const sprung = w.units.some((o) => !o.dead && dist(o, u) <= POWDER_CART.reach && hostile(u.team, o) && canHit(weapon, o) && !o.burrowed
       && (u.trapAll || !isCarrierOfNews(o.kind)) && noticeable(w, o));
     if (sprung) detonate(w, u);
   }
 }
 
-/** Heinäkuorman tunnus käskyssä yksikön numeroksi. 0 = kuormaa ei enää ole, muut tunnukset menevät läpi sellaisinaan. */
-export const hayUnit = (w: World, id: number): number => (id < HAY_IDS ? id : w.units.find((u) => u.hay === id && !u.dead)?.id ?? 0);
+/** Valepuun tunnus käskyssä yksikön numeroksi. 0 = puuta ei enää ole, muut tunnukset menevät läpi sellaisinaan. */
+export const fakeTreeUnit = (w: World, id: number): number => (id < TREE_IDS ? id : w.units.find((u) => u.fakeTree === id && !u.dead)?.id ?? 0);

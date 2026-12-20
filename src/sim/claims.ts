@@ -22,14 +22,16 @@ export function claimOf(w: World, b: Belief, courier: Unit, c: Courier, g: Ghost
 }
 
 function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget, g: Ghost): Report {
-  const { order } = c, busy = g.job !== null || g.followId !== 0 || g.aboard !== 0 || g.trip?.stop.patrol === true;
-  const at = busy ? vec(g) : restingPlace(b, t, g);
+  const { order } = c, roams = g.followId !== 0 || g.trip?.stop.patrol === true;
+  const halts = roams && g.kind === 'powderCart' && order.trap === true && order.steps.length === 0 && g.aboard === 0; // ansa pysäyttää seuraavan ja partioivan kärryn
+  const busy = !halts && (g.job !== null || roams || g.aboard !== 0);
+  const at = busy || halts ? vec(g) : restingPlace(b, t, g);
   const trap = order.trap ?? (g.trap && order.steps.length === 0);
   const r: Report = {
     unitId: g.id, kind: g.kind, x: at.x, y: at.y, hp: g.hp, before: busy ? 'moving' : 'idle', state: busy ? g.state : 'idle',
     stance: order.stance ?? g.stance, hold: order.hold ?? g.hold, returnHome: order.returnHome ?? g.returnHome, repeat: order.repeat ?? g.repeat,
     autocast: order.autocast && canAutocast(g.kind, order.autocast.spell) ? { ...g.autocast, [order.autocast.spell]: order.autocast.on } : g.autocast,
-    burrowed: g.burrowed, shieldWall: order.shieldWall !== undefined && g.kind === 'shieldBearer' ? order.shieldWall : g.shieldWall, landed: g.landed, trap, trapAll: order.trapAll ?? g.trapAll, hay: trap && !busy && order.steps.length === 0, aboard: g.aboard, cargo: g.cargo.slice(), job: g.job, carrying: g.carrying, followId: g.followId, mana: g.mana, cloakUntil: g.cloakUntil, looks: g.looks,
+    burrowed: g.burrowed, shieldWall: order.shieldWall !== undefined && g.kind === 'shieldBearer' ? order.shieldWall : g.shieldWall, landed: g.landed, trap, trapAll: order.trapAll ?? g.trapAll, fakeTree: trap && !busy && order.steps.length === 0, aboard: g.aboard, cargo: g.cargo.slice(), job: g.job, carrying: g.carrying, followId: halts ? 0 : g.followId, mana: g.mana, cloakUntil: g.cloakUntil, looks: g.looks,
     tick: visitTick(w, courier, c, at, g), ahead: [], trip: null, queue: [],
   };
   // Omistaja on jo itse nähnyt joukon käskyn lähdettyä tai korvannut käskyn uudella: hänen oma tietonsa jää voimaan.

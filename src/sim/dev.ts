@@ -290,14 +290,14 @@ function truthOf(w: World, view: GameView, me: PlayerId): GameView {
     const u = w.byId.get(o.id);
     if (!u) return []; // kaatunut, josta pelaaja ei vielä tiedä
     if (o.live) return [o];
-    const { landed: _l, hay: _h, shieldWall: _w, stunned: _s, ...known } = o;
-    return [{ ...known, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), state: stateOf(u), burrowed: u.burrowed, ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.hay ? { hay: true as const } : {}), live: true }];
+    const { landed: _l, fakeTree: _h, shieldWall: _w, stunned: _s, ...known } = o;
+    return [{ ...known, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), state: stateOf(u), burrowed: u.burrowed, ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.fakeTree ? { fakeTree: true as const } : {}), live: true }];
   });
   for (const u of w.units) {
     if (u.dead || (u.aboard && !roosting(u)) || known.has(u.id) || u.owner === me) continue;
     const home = roosting(u) ? perchOf(w, u) : null; // kotona oleva viestikyyhky näytetään rakennuksensa päällä
     const owner = w.players[u.owner]!;
-    const base = { id: u.id, kind: u.kind, x: home?.x ?? u.x, y: home?.y ?? u.y, px: home?.x ?? u.px, py: home?.y ?? u.py, hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u), ...(w.colored ? tag(owner) : {}), ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}) };
+    const base = { id: u.id, kind: u.kind, x: home?.x ?? u.x, y: home?.y ?? u.y, px: home?.x ?? u.px, py: home?.y ?? u.py, hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u), ...(w.colored ? tag(owner) : {}), ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.fakeTree ? { fakeTree: true as const } : {}) };
     if (owner.team === team) allyUnits.push({ ...base, faction: owner.faction, burrowed: u.burrowed, ...(u.dived ? { submerged: true as const } : {}) });
     else enemies.push(base);
   }
@@ -311,7 +311,7 @@ function truthOf(w: World, view: GameView, me: PlayerId): GameView {
   const workers = new Map(view.mines.map((m) => [m.tile, m.workers]));
   return {
     ...view, own, enemies, enemyBuildings, allyUnits, allyBuildings,
-    chart: { ...view.chart, terrain: ground, marks: new Map(), buildings: new Map(), seaMines: mineMarks(w, team) }, seaMines: friendlyMines(w, w.players[me]!, true).seaMines ?? [], liveTerrain: ground, hay: [],
+    chart: { ...view.chart, terrain: ground, marks: new Map(), buildings: new Map(), seaMines: mineMarks(w, team) }, seaMines: friendlyMines(w, w.players[me]!, true).seaMines ?? [], liveTerrain: ground, fakeTrees: [],
     chartVersion: view.chartVersion + truthEpoch(w), liveTerrainVersion: view.liveTerrainVersion + truthEpoch(w),
     lights: [...view.lights, { x: N / 2, y: N / 2, px: N / 2, py: N / 2, r: N }],
     mines: w.mines.map((m) => ({ tile: m.tile, x: m.x, y: m.y, size: m.size, gold: m.gold, maxGold: m.maxGold, workers: workers.get(m.tile) ?? 0, maxWorkers: m.maxWorkers, big: m.big, live: true, seenAt: w.tick })),

@@ -75,7 +75,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (g.rowing) item.rowing = true;
     if (g.trap) item.trap = true;
     if (g.trapAll) item.trapAll = true;
-    if (g.hay) item.hay = true;
+    if (g.fakeTree) item.fakeTree = true;
     if (g.kind === 'pigeon' && g.busy && g.aboard && g.live) { const c = w.byId.get(g.id)?.courier; if (c && c.sentAt < 0) item.dawnFor = c.todo.map((t) => t.id); }
     if (g.kind === 'submarine' && g.live && w.byId.get(g.id)?.dived) item.submerged = true;
     if (g.shieldWall) item.shieldWall = true;
@@ -132,7 +132,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     allyBuildings: b.allyBuildings.map((a) => ({ ...a })),
     spectating,
     enemies: b.enemies.map((e) => ({ ...e })),
-    enemyBuildings: b.enemyBuildings.map((e) => ({ ...e })), ...(b.hay.length > 0 ? { hay: b.hay.map((h) => ({ ...h })) } : {}), trails: b.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: trailSide(w, me.team, t) })),
+    enemyBuildings: b.enemyBuildings.map((e) => ({ ...e })), ...(b.fakeTrees.length > 0 ? { fakeTrees: b.fakeTrees.map((h) => ({ ...h })) } : {}), trails: b.trails.map((t) => ({ x: t.x, y: t.y, tick: t.tick, team: trailSide(w, me.team, t) })),
     pending: b.pending.map((p) => ({
       seq: p.seq, kind: p.order.kind, from: { ...p.from }, points: pendingPoints(p.order), unitIds: p.unitIds.slice(),
     })),
@@ -394,7 +394,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     enemies.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u),
-      owner: u.owner, faction: owner.faction, color: owner.color, ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}),
+      owner: u.owner, faction: owner.faction, color: owner.color, ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.fakeTree ? { fakeTree: true as const } : {}),
     });
   }
   const terrain = w.ground[0]!;

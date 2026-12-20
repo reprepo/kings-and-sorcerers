@@ -164,7 +164,7 @@ function turnTo(w: World, u: Unit, to: Pick<Unit, 'master' | 'team' | 'nav' | 'c
   halt(u);
   u.queue = []; u.gather = null;
   u.wantBurrow = u.burrowed; u.wantLand = u.landed; u.autoDig = false; u.turnUntil = 0;
-  u.trap = false; u.hay = 0;
+  u.trap = false; u.fakeTree = 0;
   u.master = to.master; u.team = to.team; u.nav = to.nav; u.claimed = to.claimed;
   invalidateCombatTeams();
   if (!knowsGround(w, u)) stampBuildings(w, u);

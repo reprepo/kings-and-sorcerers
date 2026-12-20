@@ -17,10 +17,10 @@ import { cloaked, devRule, dist, spared, vec, type Building, type Unit, type Wor
 export const canHit = (weapon: Weapon, u: Unit): boolean => weapon.hits.includes(layerOf(u));
 
 /** Voiko vastapuoli huomata yksikön: paljastumaton vakooja näyttää omalta, öinen vakooja on täysin näkymätön, ja maan alla olevasta kertoo vain tuore kohouma.
- *  Heinäkuormaksi naamioitunut ruutikärry on osa maisemaa (powder.ts).
+ *  Puuksi naamioitunut ruutikärry on osa maisemaa (powder.ts).
  *  Kuljetuksen kyydissä olevaa ei näe kukaan: näkyvissä on vain kuljetus. Sukelluksissa olevaa sukellusvenettä ei huomaa kukaan. */
 export function noticeable(w: World, u: Unit): boolean {
-  if (u.dead || u.safe || u.aboard !== 0 || u.dived || u.hay !== 0 || cloaked(w, u) || isNightSpy(w, u)) return false;
+  if (u.dead || u.safe || u.aboard !== 0 || u.dived || u.fakeTree !== 0 || cloaked(w, u) || isNightSpy(w, u)) return false;
   if (u.kind === 'spy') return w.tick < u.exposedUntil;
   return !u.burrowed || (u.mound !== null && w.tick - u.mound.tick <= TRAIL_TICKS);
 }
