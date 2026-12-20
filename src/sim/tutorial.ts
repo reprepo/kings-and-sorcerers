@@ -15,6 +15,7 @@ import { atMain, centreOf, ringSpot } from './places';
 import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
+import { keptBuildings, missingCost, razesUnit, type StepNeed } from './tutorial-needs';
 import {
   T, idx, inMap,
   type BuildingKind, type CommandSpec, type Faction, type Letter, type MineSpec, type ProductKind, type SpellKind,
@@ -182,8 +183,9 @@ export function permissionsForStep(step: number, _faction?: Faction): TutorialPe
   if (from('farm_barracks')) { b.push('farm', 'barracks'); }
   if (from('train_soldiers')) { p.push('swordsman', 'spearman', 'archer', 'scout'); }
   if (from('upgrade_fortress_blacksmith')) { b.push('blacksmith', 'stable'); p.push('fortress', 'weapons', 'armor', 'cavalry'); }
-  if (from('build_defense')) { b.push('scoutTower', 'archerTower', 'wall', 'gate'); }
-  if (from('defend_and_repair')) { c.push('attack', 'fight', 'repair'); }
+  // Hyökkäys avautuu muurien kanssa: muurin taakse jäänyt joukko pääsee pois tuhoamalla oman muurin.
+  if (from('build_defense')) { b.push('scoutTower', 'archerTower', 'wall', 'gate'); c.push('attack'); }
+  if (from('defend_and_repair')) { c.push('fight', 'repair'); }
   if (from('combat_controls')) { c.push('stance', 'formation', 'queue', 'patrol', 'follow'); }
   if (from('messengers_minicommander')) { p.push('messenger', 'minicommander'); c.push('query'); }
   if (from('build_sorcerer')) { b.push('manaFountain'); p.push('apprentice', 'sorcerer'); } // molemmat = ylennys (canPromoteIn)
@@ -216,6 +218,15 @@ const STEP_UNITS: Partial<Record<BasicStepId, readonly TrainedUnit[]>> = {
   practice_spells: ['sorcerer'],
   sorcerer_control: ['sorcerer'],
   castle_workshop_catapult_decoy: ['catapult', 'decoy'],
+};
+/** Rakennukset, jotka vaiheen tehtävät vaativat. Pelaaja ei voi tuhota niitä itse vaiheen aikana. */
+const STEP_BUILDINGS: Partial<Record<BasicStepId, readonly StepNeed[]>> = {
+  farm_barracks: [{ kind: 'farm', n: 2 }, { kind: 'barracks', n: 1 }],
+  train_soldiers: [{ kind: 'barracks', n: 1 }],
+  upgrade_fortress_blacksmith: [{ kind: 'fortress', n: 1 }, { kind: 'blacksmith', n: 1 }],
+  build_defense: [{ kind: 'archerTower', n: 1 }],
+  build_sorcerer: [{ kind: 'manaFountain', n: 1 }],
+  castle_workshop_catapult_decoy: [{ kind: 'castle', n: 1 }, { kind: 'workshop', n: 1 }],
 };
 
 /**
@@ -371,6 +382,7 @@ export class TutorialDirector {
   onCommand(spec: CommandSpec): boolean {
     const perms = this.perms();
     const cmds = perms.commands;
+    if (razesUnit(this.w, spec)) return false;
 
     if (spec.kind === 'move' && !cmds.move) return false;
     if (spec.kind === 'stop' && !cmds.stop) return false;
@@ -468,7 +480,21 @@ export class TutorialDirector {
     this.updateStepScripts();
     this.trackProgress();
     this.checkAdvance();
+    this.w.kept = keptBuildings(this.w, this.needs());
   }
+
+  /** Mitä nykyinen vaihe tarvitsee: rakennukset ja joukot, joista puuttuvat koulutetaan uudestaan. Lopputaistelussa ei mitään. */
+  private needs(): StepNeed[] {
+    if (this.step < basicStep('workers_economy') || this.id === 'final_battle') return [];
+    const lacking = this.soldiersWanted() - this.countSoldiers();
+    return [
+      { kind: 'worker', n: 1 },
+      ...(STEP_BUILDINGS[this.id] ?? []),
+      ...(STEP_UNITS[this.id] ?? []).map((kind) => ({ kind, n: 1 })),
+      ...(lacking > 0 ? [{ kind: 'swordsman' as const, n: this.countOwn('swordsman') + lacking }] : []),
+    ];
+  }
+  private soldiersWanted(): number { return this.id === 'train_soldiers' ? 3 : this.id === 'defend_and_repair' ? 1 : this.id === 'combat_controls' ? 2 : 0; }
 
   /** Nopeuttaa pelaajan rakentamista ja kouluttamista tutoriaalissa (~2.5×), jotta odottelu jää lyhyeksi. */
   private acceleratePlayerProgress(): void {
@@ -760,8 +786,10 @@ export class TutorialDirector {
     };
     afford('worker');
     for (const kind of STEP_UNITS[this.id] ?? []) afford(kind);
-    const soldiers = this.id === 'train_soldiers' ? 3 : this.id === 'defend_and_repair' ? 1 : this.id === 'combat_controls' ? 2 : 0;
-    if (this.countSoldiers() < soldiers) afford('swordsman');
+    if (this.countSoldiers() < this.soldiersWanted()) afford('swordsman');
+    // Aiemmassa vaiheessa opetetun rakennuksen voi menettää tai tuhota itse: uusi on aina varaa rakentaa.
+    const taught = permissionsForStep(this.step - 1).buildings, rebuild = missingCost(w, this.needs(), (kind) => taught.includes(kind));
+    if (rebuild.gold > 0 || rebuild.wood > 0) ensureFunds(w, rebuild.gold, rebuild.wood);
     if (this.id === 'build_sorcerer' && this.sanctumReady && this.countOwn('apprentice') === 0) afford('sorcerer');
   }
 
@@ -1164,6 +1192,7 @@ export class TutorialDirector {
         tipEn: opts.tipEn,
         tipFi: opts.tipFi,
         checklist,
+        kept: [...(w.kept ?? [])],
         permissions: perms,
         spotlight,
         canContinue: opts.canContinue ?? false,
@@ -1364,7 +1393,7 @@ export class TutorialDirector {
             { id: 'wall', done: wallDone, labelEn: 'Build a Wall or Gate', labelFi: 'Rakenna muuri tai portti' },
           ],
           { at: DEFENSE_SPOT, radius: 6.5, key: 'defense' },
-          { tipEn: 'Scout Towers don’t shoot, but illuminate a huge 14-tile radius!', tipFi: 'Tähystystorni ei ammu, mutta valaisee valtavan 14 ruudun alueen!' },
+          { tipEn: 'Is a unit stuck behind your own wall? Select a soldier, press Attack area [A] and click the wall to destroy it. Scout Towers don’t shoot, but illuminate a huge 14-tile radius!', tipFi: 'Jäikö joukko oman muurin taakse? Valitse sotilas, paina Hyökkää alueelle [A] ja klikkaa muuria, niin se tuhoutuu. Tähystystorni ei ammu, mutta valaisee valtavan 14 ruudun alueen!' },
         );
       }
 

@@ -8,7 +8,7 @@ import { centreOf } from './places';
 import { drawBuildings } from './scouts';
 import { WAVE_WARNING } from './tutorial-special-foe';
 import {
-  AIR_SPOT, BREACH, CAMP, ENEMY_BASE, GATES, PLAYER_BASE, SANCTUM_SPOT, TECH_SPOT, TRAP_SPOT, WALL_X, WALL_Y, WORKSHOP_SPOT, YARD,
+  AIR_SPOT, BREACH, CAMP, COURTYARD, ENEMY_BASE, GATES, PLAYER_BASE, SANCTUM_SPOT, TECH_SPOT, TRAP_SPOT, WALL_X, WALL_Y, WORKSHOP_SPOT, YARD,
 } from './tutorial-special-map';
 import { BREAKERS, chk, type SpecialKit, type SpecialStep, type StepNeed } from './tutorial-special-kit';
 import { TPS, type BuildingKind, type Faction, type UnitKind, type Vec } from './types';
@@ -310,16 +310,27 @@ const GRIFFINS = 2;
 const BATTERY: Vec = { x: 53.5, y: 37.5 };
 const CREW: readonly UnitKind[] = ['spearman', 'spearman', 'archer'];
 const REST = 5 * TPS;          // näin kauan maassa levännyt griippi on laskeutunut kunnolla
+const NEXT_CATAPULT = 20 * TPS; // uusi katapultti lähtee leiristä näin pian, jos edelliset kaatuivat ilman syöksyä
 const PIGEON_EVERY = 8 * TPS;  // uusi kyyhky lähtee näin pian edellisen jälkeen
 const PIGEON_NEAR = 14;        // näin lähellä katapultteja kyyhky lentää hitaammin kuin griippi
 /** Kyyhky kiertää näitä etsiessään saajaansa, ettei griippi joudu leirin tornien eteen sitä jahdatessaan. */
 const PIGEON_ROUND: readonly Vec[] = [{ x: 51.5, y: 35.5 }, { x: 51.5, y: 39.5 }, { x: 55.5, y: 39.5 }, { x: 55.5, y: 35.5 }];
 
 function griffinStrike(): SpecialStep {
-  let catapults: number[] = [], crew: number[] = [], pigeon = 0, nextPigeon = 0, trained = false, dived = false, caught = false, rested = false, round = 0;
+  let catapults: number[] = [], crew: number[] = [], pigeon = 0, nextPigeon = 0, trained = false, dived = false, caught = false, rested = false, round = 0, goneAt = 0;
   const tell = lossTeller();
   const landedAt = new Map<number, number>();
   const spawnCatapult = (k: SpecialKit, dy = 0): void => { catapults.push(k.spawnFoe('catapult', { x: BATTERY.x, y: BATTERY.y + dy }, { leash: 4 }).id); };
+  /** Kaatuneiden tilalle tulee uusi vain, jos syöksy on tekemättä ja pelaajalla on griippi. Se kävelee leiristä, joten se ei ilmesty pelaajan joukkojen keskelle. */
+  const replaceCatapult = (k: SpecialKit): void => {
+    if (dived || k.alive(catapults).length > 0 || k.count('griffinRider') === 0) { goneAt = 0; return; }
+    goneAt ||= k.w.tick;
+    if (k.w.tick - goneAt < NEXT_CATAPULT) return;
+    const u = k.spawnFoe('catapult', k.army.campDown() ? COURTYARD : CAMP, { leash: null });
+    k.setLeash(u, { at: vec(BATTERY), r: 4 }); // lieka vie sen paikalleen (keepFoesHome)
+    catapults = [u.id];
+    goneAt = 0;
+  };
   /** Kyyhky vie käskyä katapulteille, mutta saaja ei ole enää siellä: se kiertää paikkaa, kunnes joku saa sen kiinni. */
   const sendPigeon = (k: SpecialKit): void => {
     const u = k.spawnFoe('pigeon', ENEMY_BASE, { leash: null, stance: 'dontAttack' }), lost = { id: -1, kind: 'catapult' as const, ...BATTERY };
@@ -350,7 +361,7 @@ function griffinStrike(): SpecialStep {
     },
     tick(k) {
       noteGriffins(k);
-      if (!dived && k.alive(catapults).length === 0) { catapults = []; spawnCatapult(k); }
+      replaceCatapult(k);
       tell(k);
       const bird = k.w.byId.get(pigeon);
       if (bird && !bird.dead) {
@@ -379,13 +390,15 @@ function griffinStrike(): SpecialStep {
       skipAir(k, GRIFFINS);
     },
     card(k) {
-      const have = trained ? GRIFFINS : Math.min(GRIFFINS, k.count('griffinRider')), gun = k.alive(catapults)[0], bird = k.alive([pigeon])[0];
+      const have = trained ? GRIFFINS : Math.min(GRIFFINS, k.count('griffinRider')), gun = k.alive(catapults)[0], bird = k.alive([pigeon])[0], wasted = !dived && !gun;
       return {
         titleEn: 'Air strike: the Griffin riders', titleFi: 'Ilmaisku: griippiratsastajat',
         bodyEn: `Build an Air complex (Tech tab [X], then [E]) and train ${GRIFFINS} Griffin riders [G]. Press Attack [A] and click the catapults across the river: the first strike from the air is a dive with double damage, and a new dive is ready every 10 seconds. Then catch the enemy messenger pigeon that circles there. Finally, Land [B] in a safe place: on the ground a griffin heals quickly.`,
         bodyFi: `Rakenna ilmakeskus (Kehitys-välilehti [X], sitten [E]) ja kouluta ${GRIFFINS} griippiratsastajaa [G]. Paina Hyökkää [A] ja klikkaa katapultteja joen takana: ensimmäinen isku ilmasta on syöksy, joka tekee kaksinkertaisen vahingon, ja uusi syöksy on valmis 10 sekunnin välein. Sieppaa sitten siellä kiertelevä vihollisen viestikyyhky. Laskeudu [B] lopuksi turvalliseen paikkaan: maassa griippi paranee nopeasti.`,
-        tipEn: 'Move the Commander to the east end of the bridge: near one you see the fight and the griffins obey at once. Swordsmen and spearmen cannot reach a griffin in the air, but arrows can.',
-        tipFi: 'Siirrä komentaja sillan itäpäähän: sen lähellä näet taistelun, ja griipit tottelevat heti. Miekkamiehet ja keihäsmiehet eivät yllä ilmassa olevaan griippiin, mutta nuolet osuvat siihen.',
+        tipEn: wasted ? `The catapults fell without a dive, and only a griffin's strike from the air counts. ${k.count('griffinRider') > 0 ? 'A new catapult is on its way from the enemy camp.' : 'A new one leaves the enemy camp once you have a Griffin rider.'}`
+          : 'Move the Commander to the east end of the bridge: near one you see the fight and the griffins obey at once. Swordsmen and spearmen cannot reach a griffin in the air, but arrows can.',
+        tipFi: wasted ? `Katapultit kaatuivat ilman syöksyä, ja vain griipin isku ilmasta kelpaa. ${k.count('griffinRider') > 0 ? 'Uusi katapultti on tulossa vihollisen leiristä.' : 'Uusi lähtee vihollisen leiristä, kun sinulla on griippiratsastaja.'}`
+          : 'Siirrä komentaja sillan itäpäähän: sen lähellä näet taistelun, ja griipit tottelevat heti. Miekkamiehet ja keihäsmiehet eivät yllä ilmassa olevaan griippiin, mutta nuolet osuvat siihen.',
         checklist: [
           chk('complex', k.hasDone('airComplex'), 'Build an Air complex (Tech tab)', 'Rakenna ilmakeskus (Kehitys-välilehti)'),
           chk('flyer', trained, `Train Griffin riders (${have}/${GRIFFINS})`, `Kouluta griippiratsastajia (${have}/${GRIFFINS})`),

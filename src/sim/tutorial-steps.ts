@@ -12,6 +12,7 @@ import { ringSpot, tilesOf } from './places';
 import { isSea } from './regions';
 import { updateRoutes } from './routes';
 import { ensureFoodRoom, ensureFunds, findFreeBuildSpot, foodUsed, orderAllowed, speedUpWork } from './tutorial-kit';
+import { keptBuildings, razesUnit, withPrerequisites, type StepNeed } from './tutorial-needs';
 import {
   T,
   type BuildingKind, type CommandSpec, type Faction, type Letter, type MapKind, type ProductKind, type Stance, type TrainableKind, type TutorialChecklistItem,
@@ -20,8 +21,7 @@ import {
 import { isTrainable, sketches } from './units';
 import { addUnit, dist, maxHpOf, tileOf, vec, type Building, type Player, type Unit, type World } from './world';
 
-/** Mitä vaihe vaatii pelaajalta juuri nyt: näin monta tätä joukkoa tai rakennusta. Varat ja ruokatila täydennetään puuttuviin. */
-export interface StepNeed { kind: BuildingKind | ProductKind; n: number }
+export type { StepNeed };
 
 /** Vaiheen kortin sisältö. Muut TutorialState-kentät täyttää ohjaaja. */
 export interface StepCard {
@@ -228,10 +228,10 @@ export class StepKit {
     if (isTrainable(kind)) return n - this.count(kind) - queued;
     return n - w.buildings.filter((b) => b.owner === 0 && b.hp > 0 && (b.kind === kind || (kind in BUILDINGS && satisfiesBuilding(b.kind, kind as BuildingKind)))).length - queued;
   }
-  /** Täydentää varat ja ruokatilan niin, että kaiken vaaditun voi tehdä heti. */
+  /** Täydentää varat ja ruokatilan niin, että kaiken vaaditun voi tehdä heti, myös itse tuhotun rakennuksen. */
   provide(needs: readonly StepNeed[]): void {
     let gold = 0, wood = 0, food = 0;
-    for (const need of needs) {
+    for (const need of withPrerequisites(this.w, needs)) {
       const n = this.lacking(need);
       if (n <= 0) continue;
       const { kind } = need;
@@ -376,7 +376,7 @@ export abstract class StepDirector<K extends StepKit, Id extends string> {
 
   /** Valvoo pelaajan käskyä ennen sen lähettämistä. */
   onCommand(spec: CommandSpec): boolean {
-    if (!orderAllowed(this.perms(), spec)) return false;
+    if (!orderAllowed(this.perms(), spec) || razesUnit(this.w, spec)) return false;
     this.now.onCommand?.(this.kit, spec);
     return true;
   }
@@ -411,9 +411,10 @@ export abstract class StepDirector<K extends StepKit, Id extends string> {
   protected after(): void { /* oletus: ei mitään */ }
 
   private provide(): void {
-    if (this.step >= this.last) return; // lopputaistelussa varat tulevat kaivoksista
-    const needs = this.now.needs?.(this.kit);
-    if (needs) this.kit.provide(needs);
+    if (this.step >= this.last) { this.w.kept = new Set(); return; } // lopputaistelussa varat tulevat kaivoksista
+    const needs = this.now.needs?.(this.kit) ?? [];
+    this.w.kept = keptBuildings(this.w, needs);
+    this.kit.provide(needs);
     const p = this.w.players[0]!;
     if (p.gold < FLOOR.gold) p.gold = FLOOR.gold;
     if (p.wood < FLOOR.wood) p.wood = FLOOR.wood;
@@ -444,6 +445,7 @@ export abstract class StepDirector<K extends StepKit, Id extends string> {
       chapterIndex: chapter, chapterCount: this.plan.chapters.length, chapterTitleEn: names.en, chapterTitleFi: names.fi,
       permissions: this.perms(),
       canContinue: card.canContinue ?? false, slowMoHint: card.slowMoHint ?? true, canRetry: this.deadly,
+      kept: [...(this.w.kept ?? [])],
     };
   }
 }

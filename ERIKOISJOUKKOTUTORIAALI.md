@@ -178,7 +178,7 @@ Vaiheita on 11 neljässä luvussa.
 **10. Ilmaisku**
 * Tehtävä: rakenna ilmakeskus ja tee puolen oma lentäjä. Ilmakeskuksen vaatimat saha ja sepän paja ovat jo valmiina.
 * **Brute, lentävä vaunu:** pommita tykkitornit käskyllä **Ammu kohtaan (G)**. Pommit osuvat myös omiin.
-* **Noble, griippiratsastaja:** tee syöksyisku katapulttiin, sieppaa vihollisen kyyhky ja **laskeudu (B)** paranemaan.
+* **Noble, griippiratsastaja:** tee syöksyisku katapulttiin, sieppaa vihollisen kyyhky ja **laskeudu (B)** paranemaan. Ilman syöksyä tapetut katapultit pysyvät poissa. Uusi kävelee leiristä 20 sekunnin päästä, kun pelaajalla on griippi.
 
 ### Luku 4: Loppu
 
