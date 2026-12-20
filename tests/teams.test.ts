@@ -125,8 +125,9 @@ describe('liittolaisten jatkuva näkyvyys, karttojen yhdistyminen ja lahjoitukse
     expect(dist(p0.king, p1.king)).toBeGreaterThan(25);
     const v0Start = buildView(w, p0.belief!);
     const v1Start = buildView(w, p1.belief!);
-    expect(v0Start.ally).toEqual({ id: 1, faction: 'noble', kingAlive: true, linked: true, color: 2 });
-    expect(v1Start.ally).toEqual({ id: 0, faction: 'brute', kingAlive: true, linked: true, color: 0 });
+    expect(v0Start.ally).toEqual({ id: 1, faction: 'noble', kingAlive: true, linked: true, color: 2, name: 'Pelaaja 2' });
+    expect(v1Start.ally).toEqual({ id: 0, faction: 'brute', kingAlive: true, linked: true, color: 0, name: 'Pelaaja 1' });
+    expect(v0Start.allies).toEqual([v0Start.ally]);
     expect(v0Start.allyUnits.some((u) => u.id === p1.king.id)).toBe(true);
     expect(v1Start.allyUnits.some((u) => u.id === p0.king.id)).toBe(true);
     // P0 näkee myös P1:n aloituspaikan maaston omassa kartassaan ja liveTerrainissa.
@@ -176,6 +177,42 @@ describe('liittolaisten jatkuva näkyvyys, karttojen yhdistyminen ja lahjoitukse
     expect(g0.donate('wood')).toBe(true);
     expect(g0.donate('wood')).toBe(true);
     expect(g0.donate('wood')).toBe(false); // puu loppui (alku 200)
+  });
+
+  it('3 vs. 3: lahjoituksen vastaanottajan voi valita, eikä vihollinen tai oma itse kelpaa', () => {
+    const m = createMatch({
+      seed: 'lahjoitus-3v3', mapSize: MAP_SIZES.large,
+      players: ([0, 0, 0, 1, 1, 1] as const).map((team, i) => ({ faction: i % 2 ? 'noble' as const : 'brute' as const, team, control: 'seat' as const, name: `P${i}` })),
+    });
+    const g = ([0, 1, 2, 3] as PlayerId[]).map((id) => m.seat(id));
+    const gold = (i: number): number => g[i].view().resources.gold;
+    const v0 = g[0].view();
+    expect(v0.allies?.map((a) => [a.id, a.name, a.linked])).toEqual([[1, 'P1', true], [2, 'P2', true]]);
+    expect(v0.allies?.every((a) => a.color !== undefined)).toBe(true);
+    expect(v0.ally?.id).toBe(1);
+    expect(g[3].view().allies?.map((a) => a.id)).toEqual([4, 5]);
+
+    const [s0, s1, s2, s3] = [0, 1, 2, 3].map(gold);
+    expect(g[0].donate('gold', 2)).toBe(true);
+    expect([gold(0), gold(1), gold(2)]).toEqual([s0 - DONATE_AMOUNT, s1, s2 + DONATE_AMOUNT]);
+    expect(g[0].view().log.at(-1)?.msg).toEqual({ k: 'donated', what: 'gold', amount: DONATE_AMOUNT, name: 'P2' });
+    expect(g[2].view().log.at(-1)?.msg).toEqual({ k: 'receivedDonation', what: 'gold', amount: DONATE_AMOUNT, name: 'P0' });
+
+    expect(g[0].donate('gold', 3)).toBe(false); // vihollinen
+    expect(g[0].donate('gold', 0)).toBe(false); // oma itse
+    expect(g[0].donate('gold', 7 as PlayerId)).toBe(false); // ei pelaajaa
+    expect([gold(0), gold(3)]).toEqual([s0 - DONATE_AMOUNT, s3]);
+
+    // Ilman vastaanottajaa lahja menee ensimmäiselle liittolaiselle kuten ennen.
+    expect(g[0].donate('gold')).toBe(true);
+    expect([gold(1), gold(2)]).toEqual([s1 + DONATE_AMOUNT, s2 + DONATE_AMOUNT]);
+
+    // Pelistä lähtenyt liittolainen ei voi enää ottaa vastaan, mutta toiselle voi yhä lahjoittaa.
+    m.resign(2);
+    m.step();
+    expect(g[0].view().allies?.find((a) => a.id === 2)?.linked).toBe(false);
+    expect(g[0].donate('gold', 2)).toBe(false);
+    expect(g[0].donate('gold', 1)).toBe(true);
   });
 });
 
@@ -428,6 +465,9 @@ describe('tekoäly 2 vs. 2 ja protokolla', () => {
     expect(parseClientMessage('{"t":"donate","what":"gold"}')).toEqual({ t: 'donate', what: 'gold' });
     expect(parseClientMessage('{"t":"donate","what":"wood"}')).toEqual({ t: 'donate', what: 'wood' });
     expect(parseClientMessage('{"t":"donate","what":"food"}')).toBeNull();
+    expect(parseClientMessage('{"t":"donate","what":"gold","to":2}')).toEqual({ t: 'donate', what: 'gold', to: 2 });
+    expect(parseClientMessage('{"t":"donate","what":"wood","to":5}')).toEqual({ t: 'donate', what: 'wood', to: 5 });
+    for (const to of ['6', '-1', '1.5', '"1"', 'true', '{}']) expect(parseClientMessage(`{"t":"donate","what":"gold","to":${to}}`)).toBeNull();
   });
 });
 
@@ -482,6 +522,15 @@ describe('2 vs. 2 verkon yli (yhteispeli)', () => {
     expect(b.state.game!.view().mapSize).toBe(MAP_SIZES.large);
     expect(a.state.game!.view().ally?.id).toBe(1);
     expect(b.state.game!.view().ally?.id).toBe(0);
+    expect(a.state.game!.view().allies?.map((x) => x.name)).toEqual(['Eero']); // nimet kulkevat myös joukkueottelussa
+
+    // Lahjoitus valitulle liittolaiselle kulkee verkon yli, ja vastaanottaja näkee lahjoittajan nimen.
+    const goldB = b.state.game!.view().resources.gold;
+    expect(a.state.game!.donate('gold', 2)).toBe(false); // vihollinen: ei lähetetä lainkaan
+    expect(a.state.game!.donate('gold', 1)).toBe(true);
+    const got = (): boolean => b.state.game!.view().log.some((l) => l.msg?.k === 'receivedDonation' && l.msg.name === 'Aino');
+    await until(() => { b.state.game!.step(); return got(); }, 'lahjoitus perillä');
+    expect(b.state.game!.view().resources.gold).toBeGreaterThanOrEqual(goldB + DONATE_AMOUNT);
 
     // Aino luovuttaa -> jää katsojaksi, ottelu jatkuu, ja chatti toimii yhä.
     a.resign();

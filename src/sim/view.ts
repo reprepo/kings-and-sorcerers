@@ -5,7 +5,7 @@ import { climateViewOf, isNightSpy } from './climate';
 import { corpseView } from './corpses';
 import { hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
-import { idx, T, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
+import { idx, T, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
 import { poseOf, stunned } from './shield';
@@ -88,8 +88,12 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (activeArea) item.area = activeArea;
     own[ownI++] = item;
   }
-  const mates = alliesOf(w, b.me), mate = mates.find((p) => isPlaying(w, p)) ?? mates[0]; // sama, jolle lahjoitukset menevät
-  const ally = mate ? { id: mate.id, faction: mate.faction, kingAlive: !mate.king.dead, linked: b.allyLinked && isPlaying(w, mate), ...(w.colored ? { color: mate.color } : {}) } : null;
+  // Jokainen liittolainen omana rivinään. ally on sama, jolle lahjoitukset menevät, kun vastaanottajaa ei valita.
+  const mates = alliesOf(w, b.me), mate = mates.find((p) => isPlaying(w, p)) ?? mates[0];
+  const allies: AllyInfo[] = mates.map((p) => ({
+    id: p.id, faction: p.faction, kingAlive: !p.king.dead, linked: b.allyLinked && isPlaying(w, p), ...(w.colored ? { color: p.color } : {}), name: p.name,
+  }));
+  const ally = mate ? allies[mates.indexOf(mate)]! : null;
   const buildings = new Array<BuildingView>(b.buildings.length), lofts = loftsOf(w, b);
   for (let i = 0; i < b.buildings.length; i++) {
     const o = b.buildings[i];
@@ -127,7 +131,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     commandAreas: b.areas.map((a) => ({ ...a })),
     chart: b.chart, chartVersion: b.chartVersion,
     lights, liveTerrain: b.liveTerrain, liveTerrainVersion: b.liveTerrainVersion,
-    own, ally, ...(razed.size > 0 ? { razed: [...razed] } : {}),
+    own, ally, ...(allies.length > 0 ? { allies } : {}), ...(razed.size > 0 ? { razed: [...razed] } : {}),
     allyUnits: b.allyUnits.map((a) => ({ ...a })),
     allyBuildings: b.allyBuildings.map((a) => ({ ...a })),
     spectating,

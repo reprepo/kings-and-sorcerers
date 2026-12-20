@@ -320,7 +320,7 @@ export interface AllyBuildingView {
   wet?: number;           // telakan vedessä olevat ruudut bitteinä (dy * size + dx)
 }
 /** Liittolaisen perustiedot: kuninkaan elossaolosta tiedetään aina. */
-export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean; color?: number } // linked = pelaa yhä (myös ilman kuningasta): jaettu näkyvyys ja lahjoitukset
+export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean; color?: number; name?: string } // linked = pelaa yhä (myös ilman kuningasta): jaettu näkyvyys ja lahjoitukset
 /** Maan alla kulkevan M.O.L.E:n jättämä kohouma. Oma näkyy aina, vihollisen vain näkökentässä. team: 0 = katsojan puoli, 1 = vastapuoli. */
 export interface TrailView { x: number; y: number; tick: number; team: Team }
 
@@ -455,7 +455,8 @@ export interface GameView {
   liveTerrain: Uint8Array;
   liveTerrainVersion: number;
   own: OwnView[];           // sisältää myös näkyvissä olevat lähetit
-  ally: AllyInfo | null;    // null 1 vs. 1 -ottelussa
+  ally: AllyInfo | null;    // null 1 vs. 1 -ottelussa. Sama kuin lahjoituksen oletusvastaanottaja
+  allies?: AllyInfo[];      // kaikki liittolaiset pelaajanumeron mukaan, puuttuu = ei liittolaisia
   allyUnits: AllyView[];
   allyBuildings: AllyBuildingView[];
   spectating: boolean;      // true, kun pelaaja on lähtenyt tai pudonnut ja vain katsoo
@@ -601,8 +602,9 @@ export interface Game {
   setQuota(buildingId: number, kind: UnitKind, target: number): boolean;
   /** Vapauttaa hallitun yksikön heti. */
   release(unitId: number): void;
-  /** Lahjoittaa 100 kultaa tai puuta liittolaiselle, kun yhteys on auki. Palauttaa true, jos onnistui. */
-  donate(what: 'gold' | 'wood'): boolean;
+  /** Lahjoittaa 100 kultaa tai puuta liittolaiselle, kun yhteys on auki. to = vastaanottaja, puuttuu = ensimmäinen
+   *  yhä pelaava liittolainen. Palauttaa true, jos onnistui. */
+  donate(what: 'gold' | 'wood', to?: PlayerId): boolean;
   /** Hallitun scoutin piirros luettavaksi, tai null, jos sorcerer ei ole kantamalla. */
   openSketch(unitId: number): Chart | null;
   /** Muuttaa piirrosta. Joko kaikki muutokset tehdään tai ei yhtäkään. */

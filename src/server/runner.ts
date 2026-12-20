@@ -200,7 +200,7 @@ export class Runner {
         case 'repeat': g.setRepeat(m.buildingId, m.on); break;
         case 'towerAim': g.aimTower(m.buildingId, m.at); break;
         case 'release': g.release(m.unitId); break;
-        case 'donate': g.donate(m.what); break;
+        case 'donate': g.donate(m.what, m.to); break;
         case 'forgeSketch':
           this.say(s, { t: 'forged', unitId: m.unitId, what: 'sketch', result: g.forgeSketch(m.unitId, m.edits) });
           this.sendSketch(s, m.unitId);

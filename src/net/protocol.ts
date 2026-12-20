@@ -3,7 +3,7 @@
 import { BUILDINGS, RESEARCH, TRAINING, UPGRADES } from '../sim/data';
 import {
   MAP_KINDS, MAX_MAP_SIZE, T,
-  type AutoKind, type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapKind, type MapSizeKey, type ProdMode, type ProductKind, type QueueStep,
+  type AutoKind, type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapKind, type MapSizeKey, type PlayerId, type ProdMode, type ProductKind, type QueueStep,
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
@@ -98,7 +98,7 @@ export type GameMessage =
   | { t: 'repeat'; buildingId: number; on: boolean }
   | { t: 'towerAim'; buildingId: number; at: Vec | null }
   | { t: 'release'; unitId: number }
-  | { t: 'donate'; what: 'gold' | 'wood' }
+  | { t: 'donate'; what: 'gold' | 'wood'; to?: PlayerId } // to = vastaanottaja, puuttuu = ensimmäinen liittolainen
   | { t: 'openSketch'; unitId: number }
   | { t: 'forgeSketch'; unitId: number; edits: MapEdit[] }
   | { t: 'openLetter'; unitId: number }
@@ -345,7 +345,7 @@ function read(o: Raw): ClientMessage {
     case 'repeat': return { t: 'repeat', buildingId: id(o.buildingId), on: bool(o.on) };
     case 'towerAim': return { t: 'towerAim', buildingId: id(o.buildingId), at: o.at === null ? null : point(o.at) };
     case 'release': case 'openSketch': case 'openLetter': return { t: o.t, unitId: id(o.unitId) };
-    case 'donate': return { t: 'donate', what: oneOf<'gold' | 'wood'>('gold', 'wood')(o.what) };
+    case 'donate': return { t: 'donate', what: oneOf<'gold' | 'wood'>('gold', 'wood')(o.what), ...optional<{ to?: PlayerId }>(o, { to: seat as Read<PlayerId> }) };
     case 'forgeSketch': return { t: 'forgeSketch', unitId: id(o.unitId), edits: list(mapEdit, LIMITS.edits)(o.edits) };
     case 'forgeLetter': return { t: 'forgeLetter', unitId: id(o.unitId), letter: letter(o.letter) };
   }

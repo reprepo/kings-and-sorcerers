@@ -524,8 +524,8 @@ export type LogMsg =
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
   | { k: 'cantBuildThere' }
-  | { k: 'donated'; what: 'gold' | 'wood'; amount: number }
-  | { k: 'receivedDonation'; what: 'gold' | 'wood'; amount: number }
+  | { k: 'donated'; what: 'gold' | 'wood'; amount: number; name?: string } // name = vastaanottaja
+  | { k: 'receivedDonation'; what: 'gold' | 'wood'; amount: number; name?: string } // name = lahjoittaja
   | { k: 'allyKingFell'; last: boolean } // last = lukijan kuningas on puolensa viimeinen
   | { k: 'kingFellPlayOn' }
   | { k: 'allyLeft' }
@@ -638,10 +638,20 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
     case 'cantBuildThere':
       return fi ? 'Siihen ei voi rakentaa.' : 'Cannot build there.';
     case 'donated':
+      if (m.name) {
+        return fi
+          ? `Liittolaisesi ${m.name} sai sinulta ${m.amount} ${m.what === 'gold' ? 'kultaa' : 'puuta'}.`
+          : `You sent ${m.amount} ${m.what} to your ally ${m.name}.`;
+      }
       return fi
         ? `Lahjoitit liittolaiselle ${m.amount} ${m.what === 'gold' ? 'kultaa' : 'puuta'}.`
         : `You sent ${m.amount} ${m.what} to your ally.`;
     case 'receivedDonation':
+      if (m.name) {
+        return fi
+          ? `Liittolaisesi ${m.name} lahjoitti sinulle ${m.amount} ${m.what === 'gold' ? 'kultaa' : 'puuta'}.`
+          : `Your ally ${m.name} sent you ${m.amount} ${m.what}.`;
+      }
       return fi
         ? `Liittolainen lahjoitti sinulle ${m.amount} ${m.what === 'gold' ? 'kultaa' : 'puuta'}.`
         : `Your ally sent you ${m.amount} ${m.what}.`;

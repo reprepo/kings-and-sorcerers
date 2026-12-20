@@ -894,16 +894,17 @@ export function seeWorld(w: World, b: Belief): void {
   syncHoldings(w, b);
 }
 
-/** Lahjoittaa 100 kultaa tai puuta yhä pelaavalle liittolaiselle. Kumpikaan ei tarvitse elävää kuningasta. */
-export function donateResources(w: World, from: PlayerId, what: 'gold' | 'wood'): boolean {
+/** Lahjoittaa 100 kultaa tai puuta yhä pelaavalle liittolaiselle. Kumpikaan ei tarvitse elävää kuningasta.
+ *  to = vastaanottaja, jonka pitää olla yhteydessä oleva liittolainen. Puuttuu = ensimmäinen yhä pelaava liittolainen. */
+export function donateResources(w: World, from: PlayerId, what: 'gold' | 'wood', to?: PlayerId): boolean {
   const me = w.players[from], b = me.belief;
   if (!b || !isPlaying(w, me) || !b.allyLinked) return false;
-  const ally = alliesOf(w, from).find((p) => isPlaying(w, p) && p.belief);
-  if (!ally || !ally.belief || me[what] < DONATE_AMOUNT) return false;
+  const ally = to === undefined ? alliesOf(w, from).find((p) => isPlaying(w, p) && p.belief) : w.players[to];
+  if (!ally || !ally.belief || !areAlliesLinked(w, me, ally) || me[what] < DONATE_AMOUNT) return false;
   me[what] -= DONATE_AMOUNT;
   ally[what] += DONATE_AMOUNT;
-  say(w, b, { k: 'donated', what, amount: DONATE_AMOUNT }, 'info');
-  say(w, ally.belief, { k: 'receivedDonation', what, amount: DONATE_AMOUNT }, 'good');
+  say(w, b, { k: 'donated', what, amount: DONATE_AMOUNT, name: ally.name }, 'info');
+  say(w, ally.belief, { k: 'receivedDonation', what, amount: DONATE_AMOUNT, name: me.name }, 'good');
   syncHoldings(w, b);
   syncHoldings(w, ally.belief);
   return true;

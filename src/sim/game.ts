@@ -285,9 +285,9 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
       refresh(w, b);
       cached = null;
     },
-    donate(what: 'gold' | 'wood'): boolean {
+    donate(what: 'gold' | 'wood', to?: PlayerId): boolean {
       if (match.over || spectating()) return false;
-      const ok = donateResources(w, me, what);
+      const ok = donateResources(w, me, what, to);
       if (ok) { cached = null; dirty(); }
       return ok;
     },

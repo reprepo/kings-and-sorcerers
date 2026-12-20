@@ -119,8 +119,8 @@ export class App {
         seed: code, mapSize, ...(mapKind === 'classic' ? {} : { mapKind }), forgedStart: false, seasons, dayNight, ...climate,
         ...(ffa ? { ffa: true } : lineup.length > 2 ? { teamSpawn } : {}),
         players: lineup.map((p, i) => ({
-          faction: i === 0 ? faction : p.faction, team: p.team, control: 'seat' as const,
-          ...(ffa ? { color: i, name: botName[i] ?? (cfg.name || tr('You', 'Sinä')) } : {}),
+          faction: i === 0 ? faction : p.faction, team: p.team, control: 'seat' as const, name: botName[i] ?? (cfg.name || tr('You', 'Sinä')), // nimi näkyy myös liittolaisille
+          ...(ffa ? { color: i } : {}),
         })),
       });
       // Ensimmäisen botin siemen on sama kuin ennen, jotta 1 vs. 1 -ottelu pysyy samana.

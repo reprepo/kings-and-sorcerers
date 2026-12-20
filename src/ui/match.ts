@@ -235,7 +235,7 @@ export class Match {
       faction,
       speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p), openPrey: (id, at) => this.openPrey(id, at), openLetter: (id) => this.mail.show(id),
       cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(),
-      spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w) => this.donate(w),
+      spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w, to) => this.donate(w, to),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
       onUiHidden: (hidden) => this.hudBox.classList.toggle('ui-piilotettu', hidden),
     });
@@ -810,10 +810,12 @@ export class Match {
   get isMinimapDragging(): boolean { return this.minimap.dragging; }
   private get mapSize(): number { return this.view.mapSize ?? (mapSizeOf(this.view.chart.terrain) || MAP_SIZE); }
   private get frozen(): boolean { return this.ended || this.view.spectating; }
-  private donate(what: 'gold' | 'wood'): void {
+  private donate(what: 'gold' | 'wood', to?: Parameters<Game['donate']>[1]): void {
     if (this.frozen) return;
-    if (this.game.donate(what)) { this.audio.play('uiClick'); this.reload(); }
-    else { this.audio.play('uiError'); this.hud.say(this.view.ally?.linked ? tr('Not enough resources to send', 'Varat eivät riitä lahjoitukseen') : tr('Your ally is out of the match', 'Liittolainen ei ole enää pelissä')); }
+    if (this.game.donate(what, to)) { this.audio.play('uiClick'); this.reload(); return; }
+    const mate = to === undefined ? this.view.ally : this.view.allies?.find((a) => a.id === to);
+    this.audio.play('uiError');
+    this.hud.say(mate?.linked ? tr('Not enough resources to send', 'Varat eivät riitä lahjoitukseen') : tr('Your ally is out of the match', 'Liittolainen ei ole enää pelissä'));
   }
   get isOnline(): boolean { return this.net !== null; }
   get isMenuOpen(): boolean { return this.menuOpen; }
