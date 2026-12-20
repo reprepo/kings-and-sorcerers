@@ -45,7 +45,7 @@ export interface Overlay {
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
   formation?: { kind: 'move' | 'attack' | 'fight'; curve: Vec[]; slots: Vec[] } | null; // vedetyn muodostelman viiva ja yksikköpaikat
   flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'patrol' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
-  selectedBuilding: number | null;               // oman rakennuksen id
+  selectedBuildings: readonly number[];          // omien valittujen rakennusten id:t, ensimmäisenä valittu ensin
   selectedMine?: number | null;                  // valitun kultakaivoksen id (vasemman yläruudun indeksi)
   /** Sijoitettava rakennus, at = vasen yläruutu. Vedolla monta kohtaa järjestyksessä, muuten yksi. */
   placing: { kind: BuildingKind; tiles: { at: Vec; result: PlaceResult; affordable?: boolean }[] } | null;
@@ -421,7 +421,7 @@ export class Renderer {
     this.liveFeatures.frame(this.light, lightMoved, null, false, now);
 
     this.buildings.faction = view.faction;
-    this.buildings.frame(view, truth, this.light, truth ? null : overlay.selectedBuilding, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView, winter);
+    this.buildings.frame(view, truth, this.light, truth ? [] : overlay.selectedBuildings, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView, winter);
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);
     this.climate.frameWorld(truth ? undefined : view.snowMarks, truth ? undefined : view.iceBreaks, view.tick, this.light, now, inView);
     this.drops.frame(truth ? [] : view.letters ?? [], zoom, now, inView);

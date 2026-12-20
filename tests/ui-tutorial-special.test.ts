@@ -122,7 +122,7 @@ describe('erikoisjoukkojen näppäimet noudattavat vaiheen lupia', () => {
     const sent: CommandSpec[] = [], said: string[] = [];
     const none = (): void => { /* ei käytössä */ };
     const m = Object.assign(Object.create(Match.prototype) as object, {
-      view: { own: units, buildings: [], spectating: false, climate: undefined, mapKind: 'classic' }, selected: new Set(units.map((u) => u.id)), building: null, collected: [], requested: new Map(), wallCrew: new Set(),
+      view: { own: units, buildings: [], spectating: false, climate: undefined, mapKind: 'classic' }, selected: new Set(units.map((u) => u.id)), chosen: [], collected: [], requested: new Map(), wallCrew: new Set(),
       ended: false, menuOpen: false, editor: null, aimMode: null, area: null, placing: null, picking: null, lastAction: null, input: { shift: false }, overlay: {},
       tutorialState: { permissions }, tutorial: null,
       game: { command: (s: CommandSpec) => sent.push(s) }, audio: { play: none }, hud: { say: (t: string) => said.push(t) }, refresh: none, reload: none,

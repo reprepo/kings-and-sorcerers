@@ -409,6 +409,13 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .jono button:hover:not(.tyhja) .nimi { text-decoration: line-through; }
 .jono button.maksamaton { border-style: dashed; opacity: .7; } /* toiston kohta, jota ei ole vielä maksettu */
 .jono button.kiintio { border-color: var(--sininen); } /* kiintiön lisäämä kohta: koulutetaan muun jonon edellä */
+/* Monta rakennusta valittuna: rivi rakennusta kohti */
+.rakennusrivit { display: flex; flex-direction: column; gap: 4px; }
+.rakennusrivit button { display: grid; grid-template-columns: 24px 1fr auto 60px; align-items: center; gap: 8px; min-height: 30px; padding: 2px 8px; font-size: 13px; text-align: left; }
+.rakennusrivit .nimi { display: flex; justify-content: center; height: 24px; }
+.rakennusrivit .kuva { width: 24px; height: 24px; }
+.rakennusrivit .lisaa { font-weight: 700; }
+.rakennusrivit .teksti { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Viestikyyhkyjen paikat heti kunnon alla: matkalla oleva haaleana, aamua odottavalla kuu */
 .kyyhkyt { display: flex; align-items: center; gap: 8px; } /* yhdellä rivillä, jotta koulutusjono mahtuu ilman vieritystä */
 .kyyhkyt h3 { margin: 0; white-space: nowrap; }

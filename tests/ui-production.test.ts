@@ -33,7 +33,7 @@ describe('Shift + 1–9 lisää valitut ryhmään', () => {
     expect(prev).toEqual({ kind: 'units', ids: [5, 2] }); // alkuperäinen ei muutu
   });
   it('rakennusryhmä korvautuu joukoilla', () => {
-    expect(mergeIntoGroup({ kind: 'building', id: 9 }, [1])).toEqual({ kind: 'units', ids: [1] });
+    expect(mergeIntoGroup({ kind: 'building', ids: [9] }, [1])).toEqual({ kind: 'units', ids: [1] });
   });
 });
 

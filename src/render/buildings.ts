@@ -446,7 +446,7 @@ export class BuildingLayer {
     return null;
   }
 
-  frame(view: GameView, truth: RevealView | null, light: LightField, selected: number | null, selectedMine: number | null, tilePx: number, now: number, inView: InView, winter = false): void {
+  frame(view: GameView, truth: RevealView | null, light: LightField, selected: readonly number[], selectedMine: number | null, tilePx: number, now: number, inView: InView, winter = false): void {
     this.winter = winter;
     const source = truth ?? view, n = this.mapSize;
     if (this.linked !== source) { // muurien liitokset lasketaan kerran askeleessa
@@ -463,7 +463,7 @@ export class BuildingLayer {
       let h = this.houses.get(key);
       if (!h) { h = new House(this.art, e); this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
       h.root.visible = inView(h.c.x, h.c.y) && !(mode === 'chart' && share >= 1);
-      if (h.root.visible) h.set(e, share, mode === 'own' && b.id === selected, tilePx, now, winter); else h.e = e;
+      if (h.root.visible) h.set(e, share, mode === 'own' && selected.includes(b.id), tilePx, now, winter); else h.e = e;
     };
     if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, 1, b.faction, b.color);
     else {
@@ -663,15 +663,15 @@ export class BuildingLayer {
     return undefined;
   }
 
-  /** Näkö- ja ampumakehä sijoitettavalle ja valitulle tornille. */
+  /** Näkö- ja ampumakehä sijoitettavalle ja valituille torneille. */
   private circles(o: Overlay | null, buildings: readonly BuildingView[], tilePx: number): void {
-    const p = o?.lightPreview === false ? null : o?.placing, own = buildings.find((b) => b.id === o?.selectedBuilding);
+    const p = o?.lightPreview === false ? null : o?.placing, own = buildings.filter((b) => o?.selectedBuildings.includes(b.id));
     const spots: { c: Vec; r: number; light: boolean }[] = [];
     const add = (kind: BuildingKind, at: Vec, sight: boolean): void => {
       const c = { x: at.x + BUILDINGS[kind].size / 2, y: at.y + BUILDINGS[kind].size / 2 }, shoots = SHOOTS[kind];
       if (shoots) spots.push({ c, r: shoots, light: false }); else if (kind === 'scoutTower' && sight) spots.push({ c, r: BUILDINGS[kind].light, light: true });
     };
-    if (p) for (const t of p.tiles) add(p.kind, t.at, true); else if (own) add(own.kind, own, false);
+    if (p) for (const t of p.tiles) add(p.kind, t.at, true); else for (const b of own) add(b.kind, b, false);
     const key = spots.map((s) => `${s.c.x},${s.c.y},${s.r}`).join() + Math.round(Math.log2(tilePx) * 4);
     if (key === this.rangeKey) return;
     this.rangeKey = key;

@@ -516,18 +516,25 @@ export class OrderLayer {
     g.moveTo(x - c, y).lineTo(x + c, y).moveTo(x, y - c).lineTo(x, y + c).stroke({ width: Math.max(2.2, 2 * px), color: RED, alpha: 0.95, cap: 'round' });
   }
 
-  /** Valitun kouluttavan rakennuksen kokoontumispiste: katkoviiva ja faction-kohtainen lippu. */
+  /** Valittujen kouluttavien rakennusten kokoontumispisteet: katkoviiva jokaisesta ja faction-kohtainen lippu ensimmäisenä valitun pisteessä. */
   private drawRally(view: GameView, alpha: number, o: Overlay, tilePx: number, now: number, revealed: boolean): void {
     const g = this.rallyLine;
     g.clear();
-    const b = !revealed && o.selectedBuilding !== null
-      ? view.buildings.find((x) => x.id === o.selectedBuilding)
-      : undefined;
-    if (b && canAimTower(b.kind)) this.drawTowerAim(g, b, o, tilePx, now);
-    if (!b || !canRally(b.kind)) {
+    const chosen = revealed ? [] : o.selectedBuildings.flatMap((id) => view.buildings.find((x) => x.id === id) ?? []);
+    for (const b of chosen) if (canAimTower(b.kind)) this.drawTowerAim(g, b, o, tilePx, now);
+    const rallying = chosen.filter((b) => canRally(b.kind));
+    if (!rallying.length) {
       this.rallyCloth.visible = this.rallyPole.visible = false;
       return;
     }
+    // Ensimmäisenä valittu piirretään viimeisenä, jotta sen viiva on päällimmäisenä ja lippu tulee sen pisteeseen.
+    let flag: Vec = { x: 0, y: 0 };
+    for (const b of rallying.reverse()) flag = this.drawRallyLine(g, view, alpha, b, tilePx, now);
+    this.drawRallyFlag(view, flag, tilePx, now);
+  }
+
+  /** Yhden rakennuksen viiva ja kehä. Palauttaa lipun paikan. */
+  private drawRallyLine(g: Graphics, view: GameView, alpha: number, b: GameView['buildings'][number], tilePx: number, now: number): Vec {
 
     const ownColor = view.playerColor !== undefined
       ? PLAYER_COLORS[view.playerColor % PLAYER_COLORS.length]
@@ -581,7 +588,10 @@ export class OrderLayer {
       g.ellipse(fx * U, fy * U, ringR * U, ringR * 0.56 * U).stroke({ width: haloW, color: CREAM, alpha: 0.75 });
       g.ellipse(fx * U, fy * U, ringR * U, ringR * 0.56 * U).stroke({ width: lineW, color, alpha: 0.95 });
     }
+    return { x: fx, y: fy };
+  }
 
+  private drawRallyFlag(view: GameView, at: Vec, tilePx: number, now: number): void {
     if (this.rallyFaction !== view.faction) {
       this.rallyFaction = view.faction;
       const pPole = this.art.get(`flag.rally.${view.faction}.pole`);
@@ -598,15 +608,15 @@ export class OrderLayer {
     const wave = Math.sin(now * 0.005);
     const wave2 = Math.sin(now * 0.005 * 1.37 - 0.8);
 
-    this.rallyPole.position.set(fx * U, fy * U);
+    this.rallyPole.position.set(at.x * U, at.y * U);
     this.rallyPole.scale.set(baseScale);
     this.rallyPole.visible = true;
 
-    this.rallyCloth.position.set(fx * U, fy * U);
+    this.rallyCloth.position.set(at.x * U, at.y * U);
     this.rallyCloth.scale.set(baseScale * (1 + 0.055 * wave), baseScale);
     this.rallyCloth.skew.set(0, 0.048 * wave2);
     this.rallyCloth.rotation = 0;
-    this.rallyCloth.tint = ownColor;
+    this.rallyCloth.tint = view.playerColor !== undefined ? PLAYER_COLORS[view.playerColor % PLAYER_COLORS.length]! : DEFAULT_OWN_COLOR;
     this.rallyCloth.visible = true;
   }
 
