@@ -7,7 +7,7 @@ import { REC, RELAY_CLOSE, RELAY_PATH, packRecords, type WireRecord } from './re
 import { ROOM_KEY, defaultStore } from './supabase';
 
 const PING_MS = 5_000;
-const OPEN_TIMEOUT_MS = 10_000;
+const OPEN_TIMEOUT_MS = 6_000;
 const SILENCE_MS = 16_000;
 const RETRY_MS = [250, 500, 1_000, 2_000, 4_000];
 const GIVE_UP_MS = 55_000; // välittäjä pitää huoneen minuutin

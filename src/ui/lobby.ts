@@ -15,6 +15,7 @@ import { FACTION_NAMES } from './names';
 import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, ONLINE_PLAYERS, cloudflareRecommended, withMapKind, withOnlinePlayers, type Settings } from './settings';
 
+const supabaseCrowded = (): string => tr('With more than 4 players, Supabase may lag or disconnect players.', 'Yli neljän pelaajan ottelussa Supabase voi pätkiä tai katkaista yhteyksiä.');
 const FACTIONS: readonly Faction[] = ['brute', 'noble'];
 const LEVELS: readonly AiLevel[] = ['easy', 'normal', 'hard'];
 
@@ -54,7 +55,7 @@ export class OnlineMenu {
     this.entry = new EntryCard(this.lobby, this.servers, this.settings, (s) => { this.settings = s; this.onchange(s); }, this.back, codeVal);
     this.room = new RoomCard(
       this.lobby,
-      this.servers.includes('cloudflare'),
+      () => (this.servers.includes('cloudflare') ? this.settings.onlineServer : null),
       (faction) => { this.entry.setFaction(faction); },
       (mapKind) => { this.entry.setMapKind(mapKind); },
       (mapSize) => { this.entry.setMapSize(mapSize); },
@@ -165,7 +166,7 @@ class EntryCard {
       ...(this.servers.length > 1 ? [
         h('span', { class: 'otsake' }, server),
         group(server, this.servers, names, onlineServer, (s) => { this.change({ onlineServer: s }); this.drawOptions(); }, 'palvelin'),
-        ...(big && onlineServer === 'supabase' ? [h('p', { class: 'selitys' }, tr('With more than 4 players, Supabase may lag or disconnect players.', 'Yli neljän pelaajan ottelussa Supabase voi pätkiä tai katkaista yhteyksiä.'))] : []),
+        ...(big && onlineServer === 'supabase' ? [h('p', { class: 'selitys' }, supabaseCrowded())] : []),
       ] : []));
   }
   get codeValue(): string { return this.code.value; }
@@ -215,7 +216,7 @@ class RoomCard {
 
   constructor(
     private lobby: LobbyClient,
-    private cloudflare: boolean, // huoneen olisi voinut luoda Cloudflareen
+    private wanted: () => OnlineServer | null, // luojan valitsema palvelin, null = Cloudflarea ei ole asetettu
     private onfaction: (f: Faction) => void,
     private onmapkind: (k: MapKind) => void,
     private onmapsize: (k: MapSizeKey) => void,
@@ -273,10 +274,14 @@ class RoomCard {
       ...g.rows.map((row) => this.row(row)),
       ...(g.canAdd && g.team !== null ? [button(tr('+ Add seat', '+ Lisää paikka'), () => this.lobby.addSeat(g.team!), { cls: 'lisaa-paikka' })] : []),
     ]));
-    // Huone ei voi vaihtaa palvelinta kesken, koska koodi kertoo sen. Luoja saa tiedon, jos paikkoja tuli yli neljä.
-    const crowded = host && this.cloudflare && !isRelayCode(r.code) && cloudflareRecommended(r.seats.filter((x) => x.kind !== 'closed').length) && r.mode !== 'ffa';
-    show(this.serverNote, crowded);
-    if (crowded) setText(this.serverNote, tr('This room is on Supabase. With more than 4 players, Cloudflare is recommended: create a new room to switch.', 'Tämä huone on Supabasessa. Yli neljälle pelaajalle suositellaan Cloudflarea: vaihda luomalla uusi huone.'));
+    // Huone ei voi vaihtaa palvelinta kesken, koska koodi kertoo sen. Luoja saa tiedon, jos Cloudflare ei vastannut tai paikkoja tuli yli neljä.
+    const wanted = host && !isRelayCode(r.code) ? this.wanted() : null;
+    const crowded = wanted !== null && r.mode !== 'ffa' && cloudflareRecommended(r.seats.filter((x) => x.kind !== 'closed').length);
+    const serverNote = wanted === 'cloudflare'
+      ? [tr('Cloudflare did not respond, so the room was created on Supabase. Friends join with the code as usual.', 'Cloudflare ei vastannut, joten huone luotiin Supabaseen. Kaverit liittyvät koodilla kuten muutenkin.'), ...(crowded ? [supabaseCrowded()] : [])].join(' ')
+      : crowded ? tr('This room is on Supabase. With more than 4 players, Cloudflare is recommended: create a new room to switch.', 'Tämä huone on Supabasessa. Yli neljälle pelaajalle suositellaan Cloudflarea: vaihda luomalla uusi huone.') : '';
+    show(this.serverNote, serverNote !== '');
+    setText(this.serverNote, serverNote);
     this.speed.set(r.speed);
     this.speed.lock(!host);
     // Karttatyyppi: luoja valitsee, muut näkevät saman valinnan lukittuna.

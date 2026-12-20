@@ -1,6 +1,6 @@
 # Vaihe 4: verkkopeli 1 vs. 1
 
-Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Käyttäjän päätös: palvelin toimii pelaajan omalla koneella, kaverit liittyvät samasta verkosta huonekoodilla, eikä tunnuksia tai nettipalvelua tarvita.
+Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Käyttäjän päätös: palvelin toimii pelaajan omalla koneella, kaverit liittyvät samasta verkosta huonekoodilla, eikä tunnuksia tai nettipalvelua tarvita. Myöhemmin tuli myös peli netin yli: `VERKKOPALVELIMET.md`.
 
 ## Pelaajalle
 
@@ -25,4 +25,4 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Käyttäjän päätös: 
 ## Selain
 
 - `RemoteGame` toteuttaa saman `Game`-rajapinnan kuin paikallinen ottelu, joten käyttöliittymä toimii molemmissa samalla koodilla. Kyselyt, joihin vastaus tarvitaan heti (`canPlace`, `planRoute`, `canTrain`, `missingFor`), lasketaan selaimessa pelaajan omista tiedoista.
-- Liike on sulavaa, vaikka viestit tulisivat epätasaisesti: näkymiä puskuroidaan noin 100 ms.
+- Liike on sulavaa, vaikka viestit tulisivat epätasaisesti: näkymiä puskuroidaan sen mukaan, kuinka epätasaisesti ne tulevat (`jitter.ts`).

@@ -7,7 +7,7 @@ import { createHostLink, type HostIn, type HostOut, type WorkerLike } from '../s
 import { createRelayHost, createRelayTransport, type RelaySocket } from '../src/net/relay';
 import { isRelayCode } from '../src/net/relay-codes';
 import { HOST_GRACE_MS, REC, RELAY_CLOSE, packRecords, readRecords } from '../src/net/relay-wire';
-import { routeByCode } from '../src/net/transport';
+import { routeByCode, withSpare } from '../src/net/transport';
 
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
@@ -202,4 +202,36 @@ it('yhteys menee sille palvelimelle, jonka luoja valitsi tai koodi kertoo', () =
   store.setItem('peli.sb.huone', 'BXXXX');
   connect({ t: 'rejoin', token: 't' });
   expect(went).toEqual(['sb', 'cf', 'cf', 'sb', 'cf']);
+});
+
+describe('varapalvelin', () => {
+  const both = (main: ReturnType<typeof fakeRelay>, spare: ReturnType<typeof fakeRelay>): LobbyClient => {
+    const store = memoryStore(), to = (r: ReturnType<typeof fakeRelay>) => createRelayTransport({ url: 'https://relay.test', dial: r.dial, store });
+    return new LobbyClient({ store, connect: withSpare(to(main), to(spare)) });
+  };
+  it('huone syntyy varapalvelimelle, jos ensisijainen ei vastaa', async () => {
+    const main = fakeRelay(), spare = fakeRelay(), host = both(main, spare), guest = client(spare.dial);
+    main.block(true);
+    host.create('Aino', 'brute');
+    await waitFor(() => host.state.room !== null);
+    expect(host.state.error).toBeNull();
+    guest.join(host.state.room!.code, 'Eero', 'noble');
+    await waitFor(() => guest.state.room !== null);
+    host.leave(); guest.leave();
+  });
+  it('jos kumpikaan ei vastaa, virhe kerrotaan. Auki oleva huone ei vaihda palvelinta', async () => {
+    const main = fakeRelay(), spare = fakeRelay(), host = both(main, spare);
+    main.block(true); spare.block(true);
+    host.create('Aino', 'brute');
+    await waitFor(() => host.state.error !== null);
+    expect(host.state).toMatchObject({ connection: 'off', error: 'Palvelimeen ei saada yhteyttä.' });
+    main.block(false);
+    host.create('Aino', 'brute');
+    await waitFor(() => host.state.room !== null);
+    const { code } = host.state.room!;
+    main.cut(code);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(host.state.room?.code).toBe(code);
+    host.leave();
+  });
 });
