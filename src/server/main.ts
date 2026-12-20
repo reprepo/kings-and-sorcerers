@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   if (!existsSync(join(dist, 'index.html'))) throw new Error('Peliä ei ole rakennettu. Käynnistä komennolla: npm run host');
   await startHost({
     port, dist, createMatch, modes: ['duel', 'teams', 'ffa'],
-    createAi: (game, level, seed) => { const ai = createAi({ seed, level }); return { think: () => ai.step(game) }; },
+    createAi: (game, level, seed, shift) => { const ai = createAi({ seed, level, shift }); return { think: () => ai.step(game) }; },
   });
   const ips = addresses();
   console.log(`\nKings and Sorcerers on käynnissä.\n\n  Tällä koneella:  http://localhost:${port}`);

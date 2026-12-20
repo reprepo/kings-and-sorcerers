@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "kings-and-sorcerers-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  // Sivut, joilta peliä pelataan. Muut eivät pääse käyttämään ilmaiskiintiötä.
+  "vars": { "ORIGINS": "https://reino.moi,https://www.reino.moi" },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}

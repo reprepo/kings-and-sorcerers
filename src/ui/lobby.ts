@@ -1,6 +1,8 @@
 // Verkkopelin valikot: huoneen luominen, liittyminen ja odotushuone.
 import { CLIMATE_LABELS, CLIMATE_PACE_NAMES, DAY_PHASE_LABELS, MAP_KIND_NAMES, MAP_KIND_TEXTS, SEASON_NAMES, getLang, onOffLabel, tr } from '../i18n';
 import type { LobbyClient, LobbyState } from '../net/client';
+import { isRelayCode } from '../net/relay-codes';
+import type { OnlineServer } from '../net/servers';
 import { CLIMATE_PACES, LIMITS, MAP_SIZE_KEYS, SEASON_KEYS, SPECTATOR_MODES, TEAM_SPAWN_MODES, type AiLevel, type RoomView } from '../net/protocol';
 import { MAP_KINDS, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season } from '../sim/types';
 import { ChatBox } from './chat';
@@ -11,7 +13,7 @@ import { inkPlainButtons } from './ink';
 import { FactionPicker } from './menus';
 import { FACTION_NAMES } from './names';
 import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
-import { NAME_MAX, withMapKind, type Settings } from './settings';
+import { NAME_MAX, ONLINE_PLAYERS, cloudflareRecommended, withMapKind, withOnlinePlayers, type Settings } from './settings';
 
 const FACTIONS: readonly Faction[] = ['brute', 'noble'];
 const LEVELS: readonly AiLevel[] = ['easy', 'normal', 'hard'];
@@ -41,7 +43,7 @@ export class OnlineMenu {
   private waitHelp!: HTMLElement;
   private settings: Settings;
 
-  constructor(private lobby: LobbyClient, settings: Settings, private onchange: (s: Settings) => void, private back: () => void) {
+  constructor(private lobby: LobbyClient, private servers: readonly OnlineServer[], settings: Settings, private onchange: (s: Settings) => void, private back: () => void) {
     this.settings = settings;
     inkPlainButtons(this.el);
     this.build();
@@ -49,9 +51,10 @@ export class OnlineMenu {
 
   private build(): void {
     const codeVal = this.entry?.codeValue ?? '';
-    this.entry = new EntryCard(this.lobby, this.settings, (s) => { this.settings = s; this.onchange(s); }, this.back, codeVal);
+    this.entry = new EntryCard(this.lobby, this.servers, this.settings, (s) => { this.settings = s; this.onchange(s); }, this.back, codeVal);
     this.room = new RoomCard(
       this.lobby,
+      this.servers.includes('cloudflare'),
       (faction) => { this.entry.setFaction(faction); },
       (mapKind) => { this.entry.setMapKind(mapKind); },
       (mapSize) => { this.entry.setMapSize(mapSize); },
@@ -97,9 +100,10 @@ class EntryCard {
   private code: HTMLInputElement;
   private faction: FactionPicker;
   private create: HTMLButtonElement;
+  private options = h('div', { class: 'pino' });
   private error = h('p', { class: 'virhe', role: 'alert' });
 
-  constructor(lobby: LobbyClient, private settings: Settings, private onchange: (s: Settings) => void, back: () => void, initialCode = '') {
+  constructor(lobby: LobbyClient, private servers: readonly OnlineServer[], private settings: Settings, private onchange: (s: Settings) => void, back: () => void, initialCode = '') {
     this.name = h('input', { id: 'nimi', type: 'text', maxlength: String(NAME_MAX), autocomplete: 'off', spellcheck: 'false', placeholder: tr('Player', 'Pelaaja'), value: settings.name });
     this.code = h('input', { id: 'koodi', class: 'koodi', type: 'text', maxlength: '12', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'ABCDE', value: initialCode });
     this.faction = new FactionPicker((f) => this.setFaction(f));
@@ -116,6 +120,7 @@ class EntryCard {
       this.settings.startNight,
       this.settings.climatePace,
       this.settings.mapKind,
+      this.settings.onlinePlayers,
     ), { cls: 'paanappi' });
     const join = h('form', { class: 'pino' },
       h('h2', {}, tr('Join room', 'Liity huoneeseen')),
@@ -138,10 +143,30 @@ class EntryCard {
         h('div', { class: 'pino' },
           h('h2', {}, tr('Create room', 'Luo huone')),
           h('p', {}, tr('You get a code to share with friends. You choose the speed and map.', 'Saat koodin, jonka voit antaa kaverille. Sinä valitset nopeuden ja kartan.')),
+          this.options,
           this.create),
         join),
       this.error,
       button(tr('Back', 'Takaisin'), back, { cls: 'takaisin' }));
+    this.drawOptions();
+  }
+  /** Pelaajamäärä ja palvelin. Palvelimen valinta näkyy vain, kun valittavaa on. */
+  private drawOptions(): void {
+    const { onlinePlayers, onlineServer } = this.settings, big = cloudflareRecommended(onlinePlayers);
+    const players = tr('Players', 'Pelaajia'), server = tr('Server', 'Palvelin');
+    const names: Record<OnlineServer, string> = { cloudflare: big ? tr('Cloudflare (recommended)', 'Cloudflare (suositeltu)') : 'Cloudflare', supabase: 'Supabase' };
+    this.options.replaceChildren(
+      h('span', { class: 'otsake' }, players),
+      group(players, ONLINE_PLAYERS.map(String), Object.fromEntries(ONLINE_PLAYERS.map((n) => [n, String(n)])), String(onlinePlayers), (n) => {
+        this.settings = withOnlinePlayers(this.settings, Number(n));
+        this.onchange(this.settings);
+        this.drawOptions();
+      }, 'pelaajamaara'),
+      ...(this.servers.length > 1 ? [
+        h('span', { class: 'otsake' }, server),
+        group(server, this.servers, names, onlineServer, (s) => { this.change({ onlineServer: s }); this.drawOptions(); }, 'palvelin'),
+        ...(big && onlineServer === 'supabase' ? [h('p', { class: 'selitys' }, tr('With more than 4 players, Supabase may lag or disconnect players.', 'Yli neljän pelaajan ottelussa Supabase voi pätkiä tai katkaista yhteyksiä.'))] : []),
+      ] : []));
   }
   get codeValue(): string { return this.code.value; }
   private change(o: Partial<Settings>): void { this.settings = { ...this.settings, ...o }; this.onchange(this.settings); }
@@ -156,6 +181,7 @@ class EntryCard {
   setClimatePace(climatePace: ClimatePace): void { this.change({ climatePace }); }
   open(s: Settings, code: string): void {
     this.settings = s;
+    this.drawOptions();
     this.name.value = s.name;
     this.faction.set(s.faction);
     if (code) this.code.value = code;
@@ -173,6 +199,7 @@ class RoomCard {
   private speed: SpeedPicker;
   private mapKind = h('div', { class: 'pino' });
   private mapSize = h('div');
+  private serverNote = h('p', { class: 'selitys' });
   private mapSizeNote = h('p', { class: 'selitys' });
   private teamSpawn = h('div', { class: 'pino' });
   private spectator = h('div', { class: 'pino' });
@@ -188,6 +215,7 @@ class RoomCard {
 
   constructor(
     private lobby: LobbyClient,
+    private cloudflare: boolean, // huoneen olisi voinut luoda Cloudflareen
     private onfaction: (f: Faction) => void,
     private onmapkind: (k: MapKind) => void,
     private onmapsize: (k: MapSizeKey) => void,
@@ -211,7 +239,7 @@ class RoomCard {
         this.address),
       this.last,
       h('div', { class: 'palstat puolikkaat' },
-        h('div', { class: 'pino' }, h('h2', {}, tr('Players', 'Pelaajat')), this.modes, this.seats),
+        h('div', { class: 'pino' }, h('h2', {}, tr('Players', 'Pelaajat')), this.modes, this.seats, this.serverNote),
         h('div', { class: 'pino' }, h('h2', {}, tr('Match settings', 'Ottelun asetukset')), this.mapKind,
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')), this.mapSize, this.mapSizeNote,
           this.teamSpawn,
@@ -245,6 +273,10 @@ class RoomCard {
       ...g.rows.map((row) => this.row(row)),
       ...(g.canAdd && g.team !== null ? [button(tr('+ Add seat', '+ Lisää paikka'), () => this.lobby.addSeat(g.team!), { cls: 'lisaa-paikka' })] : []),
     ]));
+    // Huone ei voi vaihtaa palvelinta kesken, koska koodi kertoo sen. Luoja saa tiedon, jos paikkoja tuli yli neljä.
+    const crowded = host && this.cloudflare && !isRelayCode(r.code) && cloudflareRecommended(r.seats.filter((x) => x.kind !== 'closed').length) && r.mode !== 'ffa';
+    show(this.serverNote, crowded);
+    if (crowded) setText(this.serverNote, tr('This room is on Supabase. With more than 4 players, Cloudflare is recommended: create a new room to switch.', 'Tämä huone on Supabasessa. Yli neljälle pelaajalle suositellaan Cloudflarea: vaihda luomalla uusi huone.'));
     this.speed.set(r.speed);
     this.speed.lock(!host);
     // Karttatyyppi: luoja valitsee, muut näkevät saman valinnan lukittuna.

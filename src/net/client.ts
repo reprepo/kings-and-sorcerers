@@ -87,10 +87,11 @@ export class LobbyClient {
   // ---- Huone ----
   create(
     name: string, faction: Faction, mapSize?: MapSizeKey, seasons?: boolean, dayNight?: boolean,
-    startSeason?: Season, startNight?: boolean, climatePace?: ClimatePace, mapKind?: MapKind,
+    startSeason?: Season, startNight?: boolean, climatePace?: ClimatePace, mapKind?: MapKind, players?: number,
   ): void {
     this.enter({
       t: 'create', name, faction,
+      ...(players !== undefined ? { players } : {}),
       ...(mapKind ? { mapKind } : {}),
       ...(mapSize ? { mapSize } : {}),
       ...(seasons !== undefined ? { seasons } : {}),

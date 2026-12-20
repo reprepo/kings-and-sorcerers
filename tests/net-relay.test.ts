@@ -1,0 +1,205 @@
+// Cloudflare-välittäjän testit: sama huonekoodi kuin palvelimella (relay/src/room.ts), yhteydet muistissa.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { enterAsGuest, enterAsHost, fromGuest, fromHost, guestLeft, hostLost, type Line, type Owner, type RoomContext } from '../relay/src/room';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+import { LobbyClient, type SocketLike, type TokenStore } from '../src/net/client';
+import { createHostLink, type HostIn, type HostOut, type WorkerLike } from '../src/net/host-link';
+import { createRelayHost, createRelayTransport, type RelaySocket } from '../src/net/relay';
+import { isRelayCode } from '../src/net/relay-codes';
+import { HOST_GRACE_MS, REC, RELAY_CLOSE, packRecords, readRecords } from '../src/net/relay-wire';
+import { routeByCode } from '../src/net/transport';
+
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
+
+const memoryStore = (): TokenStore => { const m = new Map<string, string>(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) }; };
+async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
+  const end = performance.now() + ms;
+  while (!cond()) { if (performance.now() > end) throw new Error('Aikakatkaisu odottaessa tilaa'); await new Promise((r) => setTimeout(r, 10)); }
+}
+
+/** Välittäjä muistissa. cut() katkaisee luojan yhteyden kuten verkkokatko. */
+function fakeRelay() {
+  interface End { line: Line; drop(code: number): void }
+  interface Place { host: End | null; guests: Map<number, End>; owner?: Owner; ctx: RoomContext }
+  const rooms = new Map<string, Place>(), log = { hostMessages: 0 };
+  let skew = 0, next = 1, blocked = false;
+  const place = (code: string): Place => {
+    let p = rooms.get(code);
+    if (!p) {
+      const q: Place = { host: null, guests: new Map(), ctx: {
+        host: () => q.host?.line ?? null, guest: (id) => q.guests.get(id)?.line ?? null, guests: () => [...q.guests.values()].map((g) => g.line),
+        owner: async () => q.owner, setOwner: async (o) => { if (o) q.owner = o; else delete q.owner; }, now: () => Date.now() + skew,
+      } };
+      rooms.set(code, (p = q));
+    }
+    return p;
+  };
+  const dial = (url: string): RelaySocket => {
+    const u = new URL(url), p = place(u.pathname.split('/').pop()!), key = u.searchParams.get('host');
+    let open = true, inbox: (string | ArrayBuffer)[] = [], onServer: ((d: string | ArrayBuffer) => void) | null = null, onGone = (): void => {};
+    let state = 0;
+    const s: RelaySocket & { readyState: number } = {
+      binaryType: '', bufferedAmount: 0, onmessage: null, onclose: null, get readyState() { return state; },
+      send(d) { const copy = typeof d === 'string' ? d : d.slice().buffer; if (key !== null) log.hostMessages++; setTimeout(() => { if (onServer) onServer(copy); else inbox.push(copy); }, 0); }, // ennen sulkemista lähetetty menee perille
+      close() { if (open) { open = false; state = 3; setTimeout(() => onGone(), 0); } },
+    };
+    const end: End = {
+      line: {
+        send: (d) => { const copy = typeof d === 'string' ? d : new Uint8Array(d instanceof Uint8Array ? d : new Uint8Array(d)).slice().buffer; setTimeout(() => s.onmessage?.({ data: copy }), 0); },
+        close: (code) => setTimeout(() => end.drop(code), 0),
+      },
+      drop: (code) => { if (!open) return; open = false; state = 3; onGone(); s.onclose?.({ code }); },
+    };
+    const listen = (fn: (d: string | ArrayBuffer) => void): void => { onServer = fn; for (const d of inbox) fn(d); inbox = []; };
+    setTimeout(() => void (async () => {
+      if (blocked) { end.drop(1006); return; }
+      state = 1;
+      if (key !== null) {
+        if (await enterAsHost(p.ctx, key) !== 'ok') { end.drop(RELAY_CLOSE.taken); return; }
+        p.host = end;
+        onGone = () => { if (p.host === end) { p.host = null; void hostLost(p.ctx); } };
+        listen((d) => void fromHost(p.ctx, d));
+        end.line.send('ready');
+      } else {
+        const entry = await enterAsGuest(p.ctx, u.searchParams.has('again'));
+        if (!entry.ok) { if (entry.say) end.line.send(entry.say); end.line.close(entry.close, ''); return; }
+        const id = next++;
+        p.guests.set(id, end);
+        onGone = () => { p.guests.delete(id); guestLeft(p.ctx, id); };
+        listen((d) => fromGuest(p.ctx, id, d));
+        p.ctx.host()?.send(`+${id}`);
+      }
+    })(), 0);
+    return s;
+  };
+  return { dial, log, cut: (code: string) => rooms.get(code)!.host!.drop(1006), later: (ms: number) => { skew += ms; }, block: (on: boolean) => { blocked = on; } };
+}
+const client = (dial: (u: string) => RelaySocket): LobbyClient => { const store = memoryStore(); return new LobbyClient({ store, connect: createRelayTransport({ url: 'https://relay.test', dial, store }) }); };
+
+async function startMatch(dial: (u: string) => RelaySocket): Promise<{ host: LobbyClient; guest: LobbyClient; code: string }> {
+  const host = client(dial), guest = client(dial);
+  host.create('Aino', 'brute');
+  await waitFor(() => host.state.room !== null);
+  const code = host.state.room!.code;
+  guest.join(code, 'Eero', 'noble');
+  await waitFor(() => guest.state.room !== null);
+  guest.setReady(true);
+  await waitFor(() => host.state.room?.seats[1]?.ready === true);
+  host.begin();
+  await waitFor(() => host.state.game !== null && guest.state.game !== null);
+  return { host, guest, code };
+}
+
+describe('Cloudflare-välittäjä', () => {
+  it('tietueet säilyvät ja katkennut loppu jää pois', () => {
+    const list = [{ to: 4_000_000_000, kind: REC.bytes, body: Uint8Array.of(1, 2, 3) }, { to: 7, kind: REC.text, body: new Uint8Array() }, { to: 8, kind: REC.close, body: Uint8Array.of(3, 232) }];
+    const data = packRecords(list);
+    expect([...readRecords(data.buffer)]).toEqual(list);
+    expect([...readRecords(data.slice(0, -1).buffer)]).toEqual(list.slice(0, 2));
+  });
+
+  it('ottelu kulkee läpi, ja luoja lähettää enintään yhden viestin askelta kohti', async () => {
+    const relay = fakeRelay(), { host, guest, code } = await startMatch(relay.dial);
+    expect(isRelayCode(code)).toBe(true);
+    const from = relay.log.hostMessages, tick = guest.state.game!.view().tick;
+    await waitFor(() => { while (guest.state.game!.buffered > 0) guest.state.game!.step(); return guest.state.game!.view().tick >= tick + 20; });
+    expect(relay.log.hostMessages - from).toBeLessThanOrEqual(24);
+    guest.resign();
+    await waitFor(() => host.state.end !== null && guest.state.end !== null);
+    expect([host.state.end!.result, guest.state.end!.result]).toEqual(['won', 'lost']);
+    host.leave();
+    await waitFor(() => guest.state.room === null);
+    expect(guest.state.error).toBe('Huoneen luoja sulki huoneen.');
+  });
+
+  it('luojan verkkokatko ei kaada ottelua: kaveri palaa itsestään', async () => {
+    const relay = fakeRelay(), { host, guest, code } = await startMatch(relay.dial);
+    relay.cut(code);
+    await waitFor(() => guest.state.connection === 'retrying');
+    await waitFor(() => guest.state.connection === 'online');
+    const game = guest.state.game!, tick = game.view().tick;
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > tick + 3; });
+    expect(host.state.room?.seats.every((s) => s.connected)).toBe(true);
+    host.leave(); guest.leave();
+  });
+
+  it('väärä koodi, vanhentunut huone ja tavoittamaton palvelin kerrotaan', async () => {
+    const relay = fakeRelay(), lone = client(relay.dial);
+    lone.join('ABCDE', 'Eero', 'noble');
+    await waitFor(() => lone.state.error !== null);
+    expect(lone.state.error).toBe('Tällä koodilla ei löydy huonetta. Tarkista koodi.');
+    relay.block(true);
+    lone.create('Aino', 'brute');
+    await waitFor(() => lone.state.connection === 'off' && lone.state.error !== null);
+    expect(lone.state.error).toBe('Palvelimeen ei saada yhteyttä.');
+  });
+
+  it('koodia ei voi kaapata: toinen luoja pääsee vasta, kun edellinen on ollut poissa minuutin', async () => {
+    let owner: Owner | undefined, now = 0;
+    const ctx: RoomContext = { host: () => null, guest: () => null, guests: () => [], owner: async () => owner, setOwner: async (o) => { owner = o ?? undefined; }, now: () => now };
+    const a = 'a'.repeat(32), b = 'b'.repeat(32);
+    expect(await enterAsHost(ctx, 'lyhyt')).toBe('bad');
+    expect(await enterAsHost(ctx, a)).toBe('ok');
+    expect(await enterAsHost(ctx, b)).toBe('taken');
+    await hostLost(ctx);
+    expect(await enterAsHost(ctx, b)).toBe('taken');
+    expect(await enterAsGuest(ctx, true)).toEqual({ ok: false, say: null, close: RELAY_CLOSE.absent });
+    expect(await enterAsHost(ctx, a)).toBe('ok');
+    await hostLost(ctx);
+    now = HOST_GRACE_MS + 1;
+    expect(await enterAsHost(ctx, b)).toBe('ok');
+  });
+});
+
+describe('luojan palvelin taustasäikeessä', () => {
+  const run = (make: () => WorkerLike, dial: (u: string) => RelaySocket): LobbyClient => {
+    const store = memoryStore();
+    const host = (): SocketLike => createHostLink({ kind: 'relay', url: 'https://relay.test' }, make, (c) => createRelayHost({ url: c.url, dial }));
+    return new LobbyClient({ store, connect: createRelayTransport({ url: 'https://relay.test', dial, store, host }) });
+  };
+  /** Sama viestien vaihto kuin host-worker.ts, ilman säiettä. */
+  const fakeWorker = (dial: (u: string) => RelaySocket): WorkerLike => {
+    let s: ReturnType<typeof createRelayHost> | null = null;
+    const w: WorkerLike = { onmessage: null, onerror: null, terminate() {}, postMessage(m: HostIn) {
+      const say = (data: HostOut): void => void setTimeout(() => w.onmessage?.({ data }), 0);
+      setTimeout(() => {
+        if (m.t === 'start') { s = createRelayHost({ url: m.config.url, dial }); s.onmessage = (e) => say({ t: 'data', data: e.data }); s.onclose = (e) => say({ t: 'close', code: e.code }); }
+        else if (m.t === 'send') s?.send(m.raw); else if (m.t === 'close') { s?.close(); say({ t: 'done' }); } else s?.unload();
+      }, 0);
+    } };
+    return w;
+  };
+  it('huone toimii workerin kautta', async () => {
+    const relay = fakeRelay(), host = run(() => fakeWorker(relay.dial), relay.dial);
+    host.create('Aino', 'brute', 'large', true, true, 'summer', false, 'normal', 'classic', 6);
+    await waitFor(() => host.state.room !== null);
+    expect(host.state.room).toMatchObject({ mode: 'teams', mapSize: 'large' });
+    expect(host.state.room!.seats.map((s) => s.team)).toEqual([0, 0, 1, 1, 0, 1]);
+    host.leave();
+  });
+  it('jos worker ei käynnisty, huone ajetaan pääsäikeessä', async () => {
+    const relay = fakeRelay(), host = run(() => { throw new Error('ei workeria'); }, relay.dial), old = console.error;
+    console.error = () => {};
+    host.create('Aino', 'brute', undefined, undefined, undefined, undefined, undefined, undefined, undefined, 3);
+    await waitFor(() => host.state.room !== null);
+    console.error = old;
+    expect(host.state.room!.seats.map((s) => s.kind)).toEqual(['human', 'open', 'open', 'closed']);
+    host.leave();
+  });
+});
+
+it('yhteys menee sille palvelimelle, jonka luoja valitsi tai koodi kertoo', () => {
+  const went: string[] = [], to = (name: string) => () => { went.push(name); return {} as SocketLike; };
+  const store = memoryStore();
+  let chosen: 'cloudflare' | 'supabase' = 'supabase';
+  const connect = routeByCode({ cloudflare: to('cf'), supabase: to('sb') }, () => chosen, store);
+  connect({ t: 'create', name: 'a', faction: 'brute' });
+  chosen = 'cloudflare';
+  connect({ t: 'create', name: 'a', faction: 'brute' });
+  connect({ t: 'join', code: 'AXXXX', name: 'a', faction: 'brute' });
+  connect({ t: 'join', code: 'XAAAA', name: 'a', faction: 'brute' });
+  store.setItem('peli.sb.huone', 'BXXXX');
+  connect({ t: 'rejoin', token: 't' });
+  expect(went).toEqual(['sb', 'cf', 'cf', 'sb', 'cf']);
+});

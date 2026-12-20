@@ -105,7 +105,7 @@ export type GameMessage =
   | { t: 'forgeLetter'; unitId: number; letter: Letter };
 
 export type LobbyMessage =
-  | { t: 'create'; name: string; faction: Faction; mapKind?: MapKind; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }
+  | { t: 'create'; name: string; faction: Faction; players?: number; mapKind?: MapKind; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }
   | { t: 'join'; code: string; name: string; faction: Faction }
   | { t: 'rejoin'; token: string }
   | { t: 'leave' }
@@ -306,8 +306,8 @@ function read(o: Raw): ClientMessage {
   switch (o.t) {
     case 'create': return {
       t: 'create', name: name(o.name), faction: faction(o.faction),
-      ...optional<{ mapKind?: MapKind; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }>(
-        o, { mapKind: mapKindKey, mapSize: mapSizeKey, seasons: bool, dayNight: bool, startSeason: seasonKey, startNight: bool, climatePace: climatePaceKey },
+      ...optional<{ players?: number; mapKind?: MapKind; mapSize?: MapSizeKey; seasons?: boolean; dayNight?: boolean; startSeason?: Season; startNight?: boolean; climatePace?: ClimatePace }>(
+        o, { players: int(2, MAX_SEATS), mapKind: mapKindKey, mapSize: mapSizeKey, seasons: bool, dayNight: bool, startSeason: seasonKey, startNight: bool, climatePace: climatePaceKey },
       ),
     };
     case 'join': return { t: 'join', code: cleanCode(text(20)(o.code)), name: name(o.name), faction: faction(o.faction) };
