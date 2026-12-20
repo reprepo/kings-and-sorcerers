@@ -19,7 +19,7 @@
 // Laivojen tehtävät (Fleet.duty): guard = telakan edustalla (port) ja kotivesien puolustus, escort = saattaa kuljetusta,
 // clear = rannan tyhjennys ja peite, fire = tulilaiva matkalla kohteeseen, scout = sukellusvene kierroksella, repair = korjattavana.
 // Sota-alukset eivät ole m.soldiers-listassa, joten sota ja puolustus eivät käske niitä.
-import { isShip } from '../sim/data';
+import { isShip, missingResearch } from '../sim/data';
 import { T, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { foeAir } from './air';
 import { MINUTE, SECOND, centreOf, gap, least, sum } from './geo';
@@ -139,7 +139,7 @@ export function warshipProduct(m: Mind): WarKind | null {
   // Sota-alusten ruoka enintään 45 % (vaikea 60 %, jotta lippulaivakin mahtuu) maajoukkojen ruoasta: maihinnousut ensin.
   const cap = Math.min(m.skill.fleetFood, Math.max(6, sum(m.soldiers, (u) => foodOf(u.kind)) * (hard(m) ? 0.6 : 0.45)));
   for (const [kind, n] of fleetGoal(m, nav)) {
-    if (unitCount(m, kind) >= n || (kind === 'flagship' && ready(m, 'castle').length === 0)) continue;
+    if (unitCount(m, kind) >= n || missingResearch(m.v.research, kind) || (kind === 'flagship' && ready(m, 'castle').length === 0)) continue;
     return used + foodOf(kind) <= cap ? kind : null;
   }
   return null;

@@ -11,7 +11,7 @@
 // - hold(m, ids) / release(m, ids): erikoistehtävän joukot pois sodan ja puolustuksen käskyistä (m.held) ja takaisin.
 // - boardOrder(m, ids, carrier, then) ja unloadOrder(m, carrier, path, after): kuljetuskäskyt, jotka sopivat myös kuljetuslaivalle.
 // - runAir(m, a, war) joka taisteluajatuksella ja fleeByAir(m, a, threat) ennen puolustusta. kingAway(a): kuningas on paossa.
-import { BUILDINGS, cargoSize, isMachine, isMain, TRANSPORT_SLOTS } from '../sim/data';
+import { BUILDINGS, cargoSize, isMachine, isMain, missingResearch, TRANSPORT_SLOTS } from '../sim/data';
 import { T, type BuildingKind, type BuildingView, type OwnView, type QueueStep, type TrainableKind, type Vec } from '../sim/types';
 import type { Threat } from './defence';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, middle, openNear, pointOf, sum, tileAt, toward } from './geo';
@@ -147,9 +147,13 @@ export function airProduct(m: Mind): { kind: TrainableKind; urgent: boolean } | 
   // Kuljetus vasta ensimmäisen pommittajan jälkeen ja kun kultaa riittää: maihinlasku ei saa näännyttää taloutta.
   const carrierGoal = skill.landings ? (t >= 14 ? 1 : 0) + (t >= 24 ? 1 : 0) : skill.kingFlight !== 'never' && t >= 18 ? 1 : 0;
   if (carriers < carrierGoal && bombers >= (skill.landings ? 1 : 2) && m.v.resources.gold >= 250) return { kind: 'airTransport', urgent: false };
-  const late = Math.max(0, Math.min(1, (t - 14) / 14));
-  if (bombers < Math.round(1 + late * (skill.bombers - 1))) return { kind: 'bomber', urgent: false };
+  if (bomberDue(m) && missingResearch(m.v.research, 'bomber') === null) return { kind: 'bomber', urgent: false };
   return null;
+}
+/** Tarvitaanko pommittajia lisää: yksi heti, loput loppupelissä. */
+export function bomberDue(m: Mind): boolean {
+  const late = Math.max(0, Math.min(1, (minute(m) - 14) / 14));
+  return m.skill.airForce && unitCount(m, 'bomber') < Math.round(1 + late * (m.skill.bombers - 1));
 }
 
 // ---- Erikoistehtävät ----
@@ -226,7 +230,7 @@ function runFighters(m: Mind, a: Air, war: War): void {
 // ---- Pommittajien iskut ----
 
 const RAID_WORTH: Partial<Record<BuildingKind, number>> = {
-  farm: 5, lumberMill: 6, blacksmith: 4, stable: 4, airComplex: 7, manaFountain: 5, workshop: 4, barracks: 4, main: 3, fortress: 2, futuristicTech: 6, scoutTower: 1,
+  farm: 5, lumberMill: 6, blacksmith: 4, stable: 4, knowledgeTower: 5, airComplex: 7, manaFountain: 5, workshop: 4, barracks: 4, main: 3, fortress: 2, futuristicTech: 6, scoutTower: 1,
   shipyard: 6, // Saaristo: telakka meren takana (Classicissa telakoita ei ole)
 };
 

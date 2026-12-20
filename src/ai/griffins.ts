@@ -1,6 +1,6 @@
 // Griippiratsastajat (Noble; UUDET_JOUKOT.md, luku 10): tavallinen iskee työläisten kimppuun, vaikea ajaa myös viestinviejiä,
 // tiedustelijoita ja viestikyyhkyjä. Hyökkäyksen aikana kotona ne puolustavat, katapultit ensin. Haavoittunut laskeutuu kotona lepäämään.
-import { isCarrierOfNews } from '../sim/data';
+import { isCarrierOfNews, missingResearch } from '../sim/data';
 import type { OwnView, Vec } from '../sim/types';
 import { aaRisk, flightPath } from './air';
 import { MINUTE, SECOND, centreOf, gap, least, middle } from './geo';
@@ -10,8 +10,10 @@ import { flies, hitsAir } from './stats';
 export interface Griffins { at: number; raid: { ids: number[]; at: number } | null; restUntil: number; raids: number; caught: number }
 export const createGriffins = (): Griffins => ({ at: -1e9, raid: null, restUntil: 0, raids: 0, caught: 0 });
 
-/** Kouluttaako Air complex nyt griippiratsastajan. */
-export function griffinWanted(m: Mind): boolean {
+/** Kouluttaako Air complex nyt griippiratsastajan (vaatii petojen kesytyksen). */
+export const griffinWanted = (m: Mind): boolean => missingResearch(m.v.research, 'griffinRider') === null && griffinDue(m);
+/** Tarvitaanko griippejä. */
+export function griffinDue(m: Mind): boolean {
   if (m.v.faction !== 'noble' || m.skill.griffins === 'never') return false;
   // Saarilla vaikea pitää yhden vähemmän: siellä Brute ei saa omaa ruutikärryään meren yli, ja griipit ratkaisisivat ottelut (docs/VAIHE6.md).
   const most = m.skill.griffins === 'couriers' ? (minute(m) < 18 ? 2 : 3) - (m.isles ? 1 : 0) : 2;

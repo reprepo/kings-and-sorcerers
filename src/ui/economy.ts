@@ -1,10 +1,10 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { localizedRecord, tr } from '../i18n';
-import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UNIT_LIMITS, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
+import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UNIT_LIMITS, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, isResearch, missingResearch, RESEARCH, researchAllowed, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
 import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MapKind, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { checkYard, dockSides } from '../render/dock';
-import { isUpgrade, requiresText } from './names';
+import { isUpgrade, requiresResearchText, requiresText } from './names';
 
 export const isBuilder = (k: UnitKind): boolean => k === 'worker' || k === 'commander';
 /** Kuka saa aloittaa rakennuksen: kuningas vain päärakennuksen, työläinen kaikki. */
@@ -12,7 +12,7 @@ export const canStart = (k: UnitKind, b: BuildingKind): boolean => k === 'worker
 
 export const BUILD_GROUPS: readonly { readonly name: string; kinds: readonly BuildingKind[] }[] = [
   { get name() { return tr('Basic', 'Perus'); }, kinds: ['main', 'farm', 'barracks', 'lumberMill'] },
-  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'stable', 'workshop', 'airComplex', 'shipyard', 'manaFountain', 'futuristicTech'] },
+  { get name() { return tr('Tech', 'Kehitys'); }, kinds: ['blacksmith', 'stable', 'workshop', 'airComplex', 'shipyard', 'manaFountain', 'knowledgeTower', 'futuristicTech'] },
   { get name() { return tr('Defense', 'Puolustus'); }, kinds: ['scoutTower', 'archerTower', 'wall', 'gate'] },
 ];
 const BUILD_ORDER: readonly BuildingKind[] = BUILD_GROUPS.flatMap((g) => g.kinds);
@@ -48,16 +48,17 @@ export const buildProblem = (r: Resources, b: BuildingKind, missing: BuildingKin
   (missing ? reason(requiresText(missing)) : shortage(r, BUILDINGS[b].cost));
 
 // ---- Koulutus, kehitys ja päivitys ----
-/** Mitä rakennuksessa voi tehdä tällä factionilla. */
-export const productsOf = (b: BuildingKind, faction: Faction): ProductKind[] =>
-  BUILDINGS[b].makes.filter((k) => !(k in TRAINING) || [undefined, faction].includes(TRAINING[k as keyof typeof TRAINING].faction));
+/** Mitä rakennuksessa voi tehdä tällä factionilla. map = ottelun karttatyyppi: merikehitykset näkyvät vain Saaristossa (puuttuu = kaikki). */
+export const productsOf = (b: BuildingKind, faction: Faction, map?: MapKind): ProductKind[] =>
+  BUILDINGS[b].makes.filter((k) => (isResearch(k) ? researchAllowed(k, faction, map) : !(k in TRAINING) || [undefined, faction].includes(TRAINING[k as keyof typeof TRAINING].faction)));
 
 export interface ProductInfo { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; level?: number }
-type Town = Pick<GameView, 'resources' | 'buildings' | 'upgrades' | 'faction'>;
+type Town = Pick<GameView, 'resources' | 'buildings' | 'upgrades' | 'research' | 'faction'>;
 /** Hinta ja aika. Kehityksellä seuraavan tason tiedot jonossa olevien jälkeen, tai null, kun kaikki tasot on tehty. */
 export function productInfo(v: Pick<Town, 'buildings' | 'upgrades' | 'faction'>, kind: ProductKind): ProductInfo | null {
   if (isTowerUpgrade(kind)) return { ...TOWER_UPGRADES[kind], food: 0 };
   if (isMainUpgrade(kind)) return { ...MAIN_UPGRADES[kind], food: 0 };
+  if (isResearch(kind)) return { ...RESEARCH[kind], food: 0 };
   if (!isUpgrade(kind)) return trainInfo(kind, v.faction);
   const queued = v.buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === kind).length, 0);
   const level = v.upgrades[kind] + queued + 1, info = UPGRADES[kind][level - 1];
@@ -92,14 +93,17 @@ export function productProblem(v: Town, b: BuildingView, kind: ProductKind, resu
   if (b.progress < 1 && !(kind in TRAINING)) return reason(tr('Building under construction', 'Rakennus on kesken')); // joukkoja saa jonoon jo työmaalle
   const info = productInfo(v, kind);
   if (!info) return reason(v.upgrades[kind as 'weapons'] >= UPGRADES[kind as 'weapons'].length ? tr('All levels complete', 'Kaikki tasot valmiina') : tr('Final level in progress', 'Viimeinen taso on tekeillä'));
+  if (isResearch(kind) && v.research?.includes(kind)) return reason(tr('Researched', 'Kehitetty'));
   const upgrading = b.queue.some((q) => isBuildingUpgrade(q.kind));
   if (result === 'limit') {
     if (upgrading) return reason(isBuildingUpgrade(kind) ? tr('Upgrade already in progress', 'Päivitys on jo käynnissä') : tr('Upgrade in progress', 'Päivitys on käynnissä'));
     if (isBuildingUpgrade(kind) && b.queue.length > 0) return reason(tr('Wait for the queue to clear', 'Odota, että jono tyhjenee'));
-    return reason(LIMITS[kind] ?? (isUpgrade(kind) ? tr('Previous level in progress', 'Edellinen taso on tekeillä') : TRAIN_FAIL.limit));
+    return reason(LIMITS[kind] ?? (isUpgrade(kind) ? tr('Previous level in progress', 'Edellinen taso on tekeillä') : isResearch(kind) ? tr('Research in progress', 'Kehitys on tekeillä') : TRAIN_FAIL.limit));
   }
   const missing = info.requires?.find((need) => !v.buildings.some((x) => satisfiesBuilding(x.kind, need) && x.progress >= 1));
   if (missing) return reason(requiresText(missing));
+  const unknown = missingResearch(v.research, kind);
+  if (unknown) return reason(requiresResearchText(unknown));
   if (result === 'requires') return reason(info.requires?.[0] ? requiresText(info.requires[0]) : TRAIN_FAIL.requires);
   if (result === 'queueFull' || b.queue.length >= QUEUE_MAX) return reason(TRAIN_FAIL.queueFull);
   return shortage(v.resources, { ...info.cost, food: info.food }) ?? (result === 'ok' ? null : reason(TRAIN_FAIL[result]));

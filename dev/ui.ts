@@ -6,7 +6,7 @@ import '../src/ui/style.css';
 import type { AudioEngine } from '../src/audio/engine';
 import { getLang } from '../src/i18n';
 import { Renderer } from '../src/render/renderer';
-import { BUILDINGS, DECOY_MAX, FORGE, MANA, SPELLS, trainInfo, UPGRADES } from '../src/sim/data';
+import { BUILDINGS, DECOY_MAX, FORGE, MANA, SPELLS, trainInfo, RESEARCH, UPGRADES } from '../src/sim/data';
 import {
   COMMAND_RADIUS, MAP_SIZE, T, TPS,
   type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyView, type Faction, type Game, type GameView, type Letter, type LetterView,
@@ -162,7 +162,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     planRoute: (ids, points) => { const u = view.own.find((o) => ids.includes(o.id)); return u ? [{ x: u.x, y: u.y }, ...points] : []; },
     canPlace: () => 'ok', missingFor: () => null,
     train(id, kind): 'ok' { calls.push({ name: 'train', args: [id, kind] }); view.buildings.find((b) => b.id === id)!.queue.push({ kind, progress: 0 }); return 'ok'; },
-    canTrain: (_id, kind: ProductKind) => (kind === 'decoy' && q.has('limit') ? 'limit' : kind in BUILDINGS || kind in UPGRADES ? 'ok' : trainInfo(kind as TrainableKind, faction) && 'ok'),
+    canTrain: (_id, kind: ProductKind) => (kind === 'decoy' && q.has('limit') ? 'limit' : kind in BUILDINGS || kind in UPGRADES || kind in RESEARCH ? 'ok' : trainInfo(kind as TrainableKind, faction) && 'ok'),
     cancelTrain(id, i): void { view.buildings.find((b) => b.id === id)!.queue.splice(i, 1); },
     cancelBuild(id): void { view.buildings = view.buildings.filter((b) => b.id !== id || b.progress >= 1); },
     release(id): void { calls.push({ name: 'release', args: [id] }); free(id); pens.delete(id); },

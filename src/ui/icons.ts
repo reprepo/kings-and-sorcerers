@@ -3,9 +3,9 @@ import { localizedRecord, tr } from '../i18n';
 import { h, setAttr } from './dom';
 import type { Shortage } from './economy';
 import { buildingIcon, magicIcon, unitIcon, type MagicIcon } from '../render/icons';
-import { isBuildingUpgrade } from '../sim/data';
+import { isBuildingUpgrade, isResearch } from '../sim/data';
 import { T } from '../sim/types';
-import type { BuildingKind, Faction, ProductKind, UnitKind } from '../sim/types';
+import type { BuildingKind, Faction, ProductKind, ResearchKind, UnitKind, UpgradeKind } from '../sim/types';
 
 export type IconName = 'gold' | 'wood' | 'food' | 'soundOn' | 'soundOff' | 'crown' | 'eraser';
 const INK = 'stroke="#3b2a1a" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"';
@@ -29,9 +29,19 @@ export function icon(name: IconName): HTMLElement {
   return el;
 }
 
-const TOOLS: Record<'weapons' | 'armor', string> = {
+const TOOLS: Record<UpgradeKind | ResearchKind, string> = {
   weapons: `<path d="M12.8 1.6l1.6 1.6-7 8-2.6-2.6z" fill="#dfe4e6" ${INK}/><path d="M3.4 8.2l4.4 4.4M5 11l-2.9 2.9" fill="none" stroke="#3b2a1a" stroke-width="2" stroke-linecap="round"/>`,
   armor: `<path d="M8 1.6c1.9 1.3 3.8 1.8 5.6 1.8 0 5.4-1.5 9-5.6 11-4.1-2-5.6-5.6-5.6-11 1.8 0 3.7-.5 5.6-1.8z" fill="#b9c3c9" ${INK}/><path d="M8 3.6v8.6M4.4 6.8h7.2" stroke="#3b2a1a" stroke-width="1.1"/>`,
+  // Pommi ja palava sytytyslanka
+  explosives: `<circle cx="6.8" cy="9.8" r="4.7" fill="#4a4f55" ${INK}/><path d="M4.4 8.6q.6-1.6 2-2" fill="none" stroke="#c9d0d4" stroke-width="1.1" stroke-linecap="round"/><path d="M9.2 4.6l1.9 1.9-1.3 1.2-1.8-1.8z" fill="#8e959c" ${INK}/><path d="M10.4 5.3q.7-2.3 2.5-1.8" fill="none" stroke="#3b2a1a" stroke-width="1.2" stroke-linecap="round"/><path d="M13.2 1l.5 1.4 1.5.2-1.1 1 .4 1.5-1.3-.8-1.4.7.4-1.5-1-1.1 1.5-.1z" fill="#f2a32c" stroke="#9c3d16" stroke-width=".7" stroke-linejoin="round"/>`,
+  // Tassunjälki
+  beasts: `<path d="M8 8c2.2 0 4.2 2.2 4.2 4.1 0 1.5-1.2 2-2.2 1.8-.8-.1-1.3-.4-2-.4s-1.2.3-2 .4c-1 .2-2.2-.3-2.2-1.8C3.8 10.2 5.8 8 8 8z" fill="#a8693a" ${INK}/><ellipse cx="3.1" cy="7.6" rx="1.3" ry="1.8" fill="#a8693a" ${INK}/><ellipse cx="6.1" cy="4" rx="1.4" ry="2" fill="#a8693a" ${INK}/><ellipse cx="9.9" cy="4" rx="1.4" ry="2" fill="#a8693a" ${INK}/><ellipse cx="12.9" cy="7.6" rx="1.3" ry="1.8" fill="#a8693a" ${INK}/>`,
+  // Loitsukirja, jonka kannessa on silmä
+  forbiddenMagic: `<path d="M3 2.2h9.4v11.6H4.2C3.4 13.8 3 13.2 3 12.6z" fill="#6b3f8f" ${INK}/><path d="M3.2 12.4c0-.8.5-1.2 1.2-1.2h8" fill="none" stroke="#f1e3bd" stroke-width="1.5"/><path d="M4.9 6.6q2.9-3 5.8 0-2.9 3-5.8 0z" fill="#f1e3bd" stroke="#3b2a1a" stroke-width=".9" stroke-linejoin="round"/><circle cx="7.8" cy="6.6" r="1.1" fill="#b8432f" stroke="#3b2a1a" stroke-width=".6"/>`,
+  // Purjelaiva, jossa on tykkiluukut
+  heavyShips: `<path d="M1.4 9.4h13.2l-2 4.3H3.6z" fill="#9a6437" ${INK}/><path d="M7.8 9.2V1.6" stroke="#3b2a1a" stroke-width="1.4"/><path d="M8.6 2.2c3 .6 4.2 2.7 4 5.4H8.6z" fill="#f1e3bd" ${INK}/><path d="M7 3.2C4.8 4 3.7 5.5 3.5 7.6H7z" fill="#f1e3bd" ${INK}/><path d="M5 11.4h1M7.8 11.4h1M10.6 11.4h1" stroke="#2a1c10" stroke-width="1.5"/>`,
+  // Sukelluskypärä
+  diving: `<path d="M3.2 12.4c0-1.2.5-1.6 1-2.2C3.4 5 5 2 8 2s4.6 3 3.8 8.2c.5.6 1 1 1 2.2 0 1-2 1.6-4.8 1.6s-4.8-.6-4.8-1.6z" fill="#c98b3a" ${INK}/><circle cx="8" cy="6.9" r="2.7" fill="#7cc3e0" ${INK}/><path d="M8 4.3v5.2M5.4 6.9h5.2" stroke="#3b2a1a" stroke-width=".7"/><path d="M4.4 10.9q3.6 1.4 7.2 0" fill="none" stroke="#3b2a1a" stroke-width="1"/>`,
 };
 /** Piirrosten osoitteet. Jos kuvaa ei ole, nappi näkyy ilman sitä. */
 const picture = (src: string): HTMLElement | null => (src ? h('img', { class: 'kuva', src, alt: '', draggable: 'false' }) : null);
@@ -49,7 +59,7 @@ export function unitPictureRow(kinds: readonly UnitKind[], f: Faction): HTMLElem
 export const buildingPicture = (k: BuildingKind, f: Faction): HTMLElement | null => picture(buildingIcon(k, f));
 export function productPicture(k: ProductKind, f: Faction): HTMLElement | null {
   if (isBuildingUpgrade(k)) return buildingPicture(k, f);
-  if (k !== 'weapons' && k !== 'armor') return unitPicture(k, f);
+  if (k !== 'weapons' && k !== 'armor' && !isResearch(k)) return unitPicture(k, f);
   const el = h('span', { class: 'kuva', 'aria-hidden': 'true' });
   el.innerHTML = `<svg viewBox="0 0 16 16">${TOOLS[k]}</svg>`;
   return el;

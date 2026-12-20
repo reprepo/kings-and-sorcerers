@@ -1,6 +1,6 @@
 // Saariston näyttämö tekoälytesteille (tests/ai-naval.test.ts, tests/ai-fleet.test.ts): kolmen saaren kartta, linnoitettu
 // kotisaari ja paikka, joka vain kirjaa tekoälyn käskyt ja koulutukset.
-import { BUILDINGS } from '../src/sim/data';
+import { BUILDINGS, researchesOf } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
 import { T, TPS, type BuildingKind, type BuildingView, type CommandSpec, type EnemyView, type Game, type GameView, type OwnView, type PlayerId, type ProductKind, type UnitKind } from '../src/sim/types';
 
@@ -27,6 +27,7 @@ export function stage(change: (v: GameView) => void, mapKind: 'archipelago' | 'c
   const view = structuredClone(seat.view()), orders: CommandSpec[] = [], trained: { id: number; kind: ProductKind }[] = [];
   if (mapKind === 'archipelago') { view.mapKind = 'archipelago'; islands(view.chart.terrain); } else view.chart.terrain.fill(T.GRASS);
   view.chart.seenAt.fill(1); view.chartVersion++; view.mines = [];
+  view.research = researchesOf(view.faction, mapKind); // viisaiden torni on näissä tilanteissa jo käytetty (tests/research.test.ts)
   change(view);
   const game: Game = {
     ...seat, seed: 'saarinäyttämö', view: () => view, command: (o) => { orders.push(o); }, train: (id, kind) => { trained.push({ id, kind }); return 'ok'; },

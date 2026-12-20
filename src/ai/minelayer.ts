@@ -1,6 +1,6 @@
 // Miinalaiva (Saaristo; UUDET_JOUKOT.md, luku 10): tavallinen miinoittaa oman telakan edustan, vaikea myös salmen vihollisen
 // meritiellä ja raivaa kartalle merkityt vihollisen miinat. Miinalaiva on aseeton, joten se pakenee telakalle vihollisen sotalaivoja.
-import { SEA_MINE, isShip } from '../sim/data';
+import { SEA_MINE, isShip, missingResearch } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
 import { anchorage } from './fleet';
 import { MINUTE, SECOND, explore, gap, least, openNear, pointOf, tileAt, toward, trace } from './geo';
@@ -12,8 +12,10 @@ export const createMinelayer = (): Minelayer => ({ at: -1e9, planAt: -1e9, spots
 
 const HARBOUR = 5; // miinoja telakan edustalla, loput (enintään 12) vaikean salmeen
 
-/** Tekeekö telakka nyt miinalaivan: yksi, kun laivastolla on jo saattaja ja armeija on kasassa. */
-export const layerWanted = (m: Mind, army: number): boolean =>
+/** Tekeekö telakka nyt miinalaivan (vaatii räjähteet). */
+export const layerWanted = (m: Mind, army: number): boolean => missingResearch(m.v.research, 'minelayer') === null && layerDue(m, army);
+/** Tarvitaanko miinalaiva: yksi, kun laivastolla on jo saattaja ja armeija on kasassa. */
+export const layerDue = (m: Mind, army: number): boolean =>
   m.isles !== null && m.skill.mines !== 'never' && minute(m) > 11 && army >= 14 && unitCount(m, 'minelayer') === 0 && unitCount(m, 'fighterShip') > 0;
 
 export function runMinelayer(m: Mind, l: Minelayer): void {

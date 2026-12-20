@@ -4,6 +4,7 @@ import { createBelief } from './belief';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
 import { initClimate, setTutorialClimate } from './climate';
+import { researchesOf } from './data';
 import { Rng } from './rng';
 import { updateRoutes } from './routes';
 import type { Scenario } from './scenario';
@@ -96,6 +97,7 @@ export function createSpecialDirector(faction: Faction = 'brute', startStep = 0)
   const p0 = w.players[0]!, p1 = w.players[1]!;
   p0.gold = 900;
   p0.wood = 600;
+  p0.research = researchesOf(faction); // tutoriaalissa ei ole viisaiden tornia: vaiheet avaavat joukot luvillaan
   for (const [kind, x, y] of START_BUILDINGS) {
     if (canPlaceOn(w.ground[0]!, kind, { x, y }, 'classic') !== 'ok') throw new Error(`Erikoisjoukkotutoriaali: ${kind} ei mahdu kohtaan ${x}, ${y}`);
     finishBuilding(w, addBuilding(w, 0, kind, x, y));

@@ -67,6 +67,7 @@ describe('Air complex ja ilmajoukot', () => {
     for (const faction of ['brute', 'noble'] as const) {
       const a = arena('true', undefined, undefined, { faction });
       rich(a);
+      a.me.research.push('explosives');
       a.raise('farm', 30, 30); a.raise('farm', 33, 30); a.raise('farm', 36, 30);
       const air = a.raise('airComplex', 24, 24), ws = a.raise('workshop', 30, 24);
       for (const k of ['fighter', 'bomber', 'airTransport'] as const) expect(canTrain(a.w, 0, air.id, k, 0), `${faction} ${k}`).toBe('ok');

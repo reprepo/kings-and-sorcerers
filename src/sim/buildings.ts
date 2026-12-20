@@ -1,5 +1,5 @@
 // Rakennukset: työmaan aloitus, valmistuminen, tuhoutuminen ja joukkojen kouluttaminen.
-import { BUILDINGS, buildingAllowed, UNIT_LIMITS, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from './data';
+import { BUILDINGS, buildingAllowed, UNIT_LIMITS, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, isResearch, machineRepairValue, missingResearch, RESEARCH, researchAllowed, satisfiesBuilding, trainInfo, type Cost } from './data';
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
@@ -259,6 +259,10 @@ function listedOffer(w: World, b: Building, kind: ProductKind, exclude?: Product
     const level = p.upgrades[kind];
     return level >= MAX_LEVEL || queued(w, p.id, kind, exclude) > 0 ? 'limit' : { ...UPGRADES[kind][level], food: 0 }; // yksi taso kerrallaan
   }
+  if (isResearch(kind)) {
+    if (!researchAllowed(kind, p.faction, w.mapKind)) return 'notPossible';
+    return p.research.includes(kind) || queued(w, p.id, kind, exclude) > 0 ? 'limit' : { ...RESEARCH[kind], food: 0 };
+  }
   const info = trainInfo(kind, p.faction);
   return info.faction && info.faction !== p.faction ? 'notPossible' : info;
 }
@@ -280,7 +284,7 @@ export function canQueue(w: World, owner: PlayerId, buildingId: number, kind: Pr
   if (!b || (!b.done && !isTrainable(kind))) return 'notPossible';
   const offer = offerOf(w, b, kind);
   if (offer === 'notPossible') return offer;
-  if (offer !== 'limit' && firstMissing(w, owner, offer.requires)) return 'requires';
+  if (offer !== 'limit' && (firstMissing(w, owner, offer.requires) || missingResearch(w.players[owner].research, kind))) return 'requires';
   if (offer === 'limit') return offer;
   const most = UNIT_LIMITS[kind as UnitKind];
   if (most !== undefined && countOf(w, owner, kind as UnitKind) >= most) return 'limit';
@@ -488,7 +492,7 @@ const worldFoodUsed = (w: World, owner: PlayerId): number =>
 function payQueued(w: World, b: Building, q: Product, used: number): 'paid' | 'wait' | 'drop' {
   const p = w.players[b.owner];
   const offer = offerOf(w, b, q.kind, q);
-  if (typeof offer === 'string' || firstMissing(w, b.owner, offer.requires)) return 'drop';
+  if (typeof offer === 'string' || firstMissing(w, b.owner, offer.requires) || missingResearch(p.research, q.kind)) return 'drop';
   const most = UNIT_LIMITS[q.kind as UnitKind];
   if (most !== undefined && countOf(w, b.owner, q.kind as UnitKind, true) >= most) return 'drop';
   if (q.kind === 'minicommander' && countOf(w, b.owner, q.kind, true) >= w.buildings.filter((o) => o.owner === b.owner && o.done && isMain(o.kind)).length) return 'drop';
@@ -532,6 +536,9 @@ export function stepTraining(w: World, foodUsed?: (owner: PlayerId) => number | 
       const p = w.players[b.owner];
       p.upgrades[q.kind]++;
       refreshPower(p);
+      w.news.push({ kind: 'researched', owner: b.owner, what: b.kind, research: q.kind, at: centreOf(b), unitId: 0 });
+    } else if (isResearch(q.kind)) {
+      w.players[b.owner].research.push(q.kind);
       w.news.push({ kind: 'researched', owner: b.owner, what: b.kind, research: q.kind, at: centreOf(b), unitId: 0 });
     } else {
       out.push({ kind: q.kind, from: b });

@@ -2,12 +2,12 @@
 import {
   BUILDING_NAMES_EN, BUILDING_NAMES_FI, FACTION_NAMES_COMMON, SPELL_NAMES_EN, SPELL_NAMES_FI,
   UNIT_NAMES_EN, UNIT_NAMES_FI, UPGRADE_NAMES_EN, UPGRADE_NAMES_FI,
-  buildingInline, cap, getLang, localizedRecord, requiresBuildingText, tr,
+  buildingInline, cap, getLang, localizedRecord, requiresBuildingText, requiresResearchText, researchName, tr,
 } from '../i18n';
-import { isBuildingUpgrade } from '../sim/data';
-import type { BuildingKind, Faction, MapKind, ProductKind, SpellKind, TrainableKind, UnitKind, UpgradeKind } from '../sim/types';
+import { isBuildingUpgrade, isResearch, unlockedBy } from '../sim/data';
+import type { BuildingKind, Faction, MapKind, ProductKind, ResearchKind, SpellKind, TrainableKind, UnitKind, UpgradeKind } from '../sim/types';
 
-export { buildingInline, cap };
+export { buildingInline, cap, requiresResearchText };
 
 export const KIND_NAMES: Record<UnitKind, [one: string, many: string]> = localizedRecord(UNIT_NAMES_EN, UNIT_NAMES_FI);
 
@@ -36,7 +36,7 @@ export const requiresText = (b: BuildingKind): string => requiresBuildingText(b)
 
 const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   main: 'Provides 10 food and trains workers.',
-  fortress: 'Stronger main building with wider sight. Unlocks the blacksmith, magical sanctum, archer tower, rocket tower upgrade and gate, with a blacksmith the stable, and with a lumber mill and blacksmith the air complex. Can be upgraded to a castle.',
+  fortress: 'Stronger main building with wider sight. Unlocks the blacksmith, magical sanctum, archer tower, rocket tower upgrade and gate, with a blacksmith the stable and the tower of knowledge, and with a lumber mill and blacksmith the air complex. Can be upgraded to a castle.',
   castle: 'Strongest main building with the widest sight, firing arrows up to 8 tiles away. Unlocks the workshop, cannon tower, and level 3 upgrades.',
   barracks: 'Trains troops.',
   farm: 'Provides 8 food.',
@@ -52,13 +52,14 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   cannonTower: 'Fires 7 tiles away, including underground targets. Explodes in a 1.25-tile radius (hits allies too) at half damage outside the tile it hits, but cannot hit flying units. The ball explodes on the first enemy in its way, and a distant wall of yours can stop it. Can be ordered to fire at a chosen spot (G) and fells trees in 3 hits.',
   rocketTower: 'Fireworks tower: fires rockets 9 tiles away that burst in a 1.8-tile radius. Hits only flying units (aircraft, griffins and pigeons), never ground units or buildings.',
   shipyard: 'Builds ships.',
+  knowledgeTower: 'Research here unlocks stronger troops. Finished research is kept even if the tower falls.',
   wall: 'Blocks the way. Drag with the mouse for a long wall.',
   gate: 'Only your own units can pass through. Leave a 1-tile gap in the wall for it.',
 };
 
 const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Voidaan päivittää linnoitukseksi.',
-  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin, ilotulitustornin ja portin, sepän kanssa tallin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
+  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin, ilotulitustornin ja portin, sepän kanssa tallin ja viisaiden tornin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
   castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa työpajan, tykkitornin ja 3. tason kehitykset.',
   barracks: 'Kouluttaa joukkoja.',
   farm: 'Tuo 8 ruokaa.',
@@ -74,6 +75,7 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   cannonTower: 'Ampuu 7 ruudun päähän, myös maan alle. Räjähtää 1,25 ruudun säteellä (osuu myös omiin, osumaruudun ulkopuolella puolella vahingolla), mutta ei osu lentäviin. Kuula räjähtää ensimmäiseen viholliseen, ja kaukana oleva oma muuri voi pysäyttää sen. Sen voi käskeä ampumaan haluttuun kohtaan (G), ja se kaataa puita 3 osumalla.',
   rocketTower: 'Ampuu ilotulitteita 9 ruudun päähän, ja ne räjähtävät 1,8 ruudun säteellä. Osuu vain lentäviin (ilmajoukkoihin, griippeihin ja kyyhkyihin), ei koskaan maajoukkoihin eikä rakennuksiin.',
   shipyard: 'Rakentaa laivoja.',
+  knowledgeTower: 'Täällä kehitetään taitoja, jotka avaavat uusia joukkoja. Valmis kehitys säilyy, vaikka torni tuhoutuisi.',
   wall: 'Estää kulun. Vedä hiirellä pitkä muuri.',
   gate: 'Vain omat joukkosi pääsevät läpi. Jätä sille muuriin yhden ruudun aukko.',
 };
@@ -158,7 +160,7 @@ export const UNIT_HELP: Record<TrainableKind, string> = localizedRecord(UNIT_HEL
 const UPGRADE_NAMES: Record<UpgradeKind, string> = localizedRecord(UPGRADE_NAMES_EN, UPGRADE_NAMES_FI);
 export const isUpgrade = (k: ProductKind): k is UpgradeKind => k === 'weapons' || k === 'armor';
 export const productName = (k: ProductKind): string =>
-  (isUpgrade(k) ? UPGRADE_NAMES[k] : isBuildingUpgrade(k) ? BUILDING_NAMES[k] : cap(KIND_NAMES[k][0]));
+  (isUpgrade(k) ? UPGRADE_NAMES[k] : isResearch(k) ? researchName(k) : isBuildingUpgrade(k) ? BUILDING_NAMES[k] : cap(KIND_NAMES[k][0]));
 export const SPELL_NAMES: Record<SpellKind, string> = localizedRecord(SPELL_NAMES_EN, SPELL_NAMES_FI);
 
 export const FACTION_NAMES: Record<Faction, string> = FACTION_NAMES_COMMON;
@@ -176,3 +178,6 @@ export const FACTION_HELP: Record<Faction, string> = localizedRecord(FACTION_HEL
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 
 export const percent = (a: number, b: number): number => (b > 0 ? Math.max(a > 0 ? 1 : 0, Math.round((100 * a) / b)) : 0);
+/** Mitä kehitys avaa tällä puolella ja ottelun kartalla, esimerkiksi "Avaa: pommittaja, lentävä vaunu." */
+export const researchHelp = (k: ResearchKind, faction: Faction): string =>
+  `${tr('Unlocks', 'Avaa')}: ${unlockedBy(k, faction, helpMap).map((u) => KIND_NAMES[u][0]).join(', ')}.`;

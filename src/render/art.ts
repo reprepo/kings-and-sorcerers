@@ -27,6 +27,7 @@ import { CARGO_SHIPS, CREW_LEVELS, DIVED_BOX, drawRipple, drawRowboat, drawShip,
 import * as s from './structures';
 import * as t from './towers';
 import { drawSwing, drawTroop, SWINGS, type Troop } from './troops';
+import { drawKnowledgeTower } from './knowledge';
 import { drawStable } from './stable';
 import * as w from './workshops';
 
@@ -135,6 +136,7 @@ const HOUSE: Record<Exclude<BuildingKind, 'wall' | 'gate' | 'shipyard'>, House> 
   futuristicTech: { ...BIG, draw: drawFuturisticTech },
   scoutTower: { w: 128, h: 288, ay: 222, tiles: 1.45, px: 1.1, draw: t.drawScoutTower },
   archerTower: { ...TALL, draw: t.drawArcherTower }, cannonTower: { ...TALL, draw: t.drawCannonTower },
+  knowledgeTower: { ...TALL, draw: drawKnowledgeTower },
   airComplex: { ...BIG, draw: drawAirComplex }, rocketTower: { ...TALL, draw: drawRocketTower },
 };
 const DOCKS: readonly DockArt[] = ['e', 's', 'n'];

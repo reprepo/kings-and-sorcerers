@@ -1,6 +1,7 @@
 // Saaristotutoriaalin ohjaaja: 16 vaihetta neljässä luvussa (SAARISTOTUTORIAALI.md). Opettaa meren, laivat, maihinnousun,
 // ilmasodan ja talven jään käsin tehdyllä kartalla (tutorial-sea-map.ts). Vaiheet ovat tiedostoissa tutorial-sea-ch1..4.ts;
 // täällä on alkutilanne, luvat, varojen täydennys, kuninkaiden suoja ja vaiheesta toiseen siirtyminen.
+import { researchesOf } from './data';
 import { createBelief, observeOwn, seeWorld } from './belief';
 import { addBuilding, canPlaceOn, finishBuilding } from './buildings';
 import { drawDisc, emptyChart } from './chart';
@@ -91,6 +92,7 @@ export function createSeaDirector(faction: Faction = 'brute', startStep = 0): { 
     { mapKind: 'archipelago', islands: map.islands },
   );
   const p0 = w.players[0]!, p1 = w.players[1]!;
+  p0.research = researchesOf(faction, 'archipelago'); // tutoriaalissa ei ole viisaiden tornia: vaiheet avaavat joukot luvillaan
   p0.gold = 1200;
   p0.wood = 800;
   const raise = (kind: BuildingKind, x: number, y: number): void => {

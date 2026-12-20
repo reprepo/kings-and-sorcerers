@@ -27,8 +27,8 @@ export function localRules(v: GameView): Local {
     return belief;
   };
   const w = (): World => (world ??= {
-    tick: v.tick,
-    players: [{ id: 0, team: 0, faction: v.faction, gold: v.resources.gold, wood: v.resources.wood, upgrades: v.upgrades }],
+    tick: v.tick, mapKind: v.mapKind ?? 'classic',
+    players: [{ id: 0, team: 0, faction: v.faction, gold: v.resources.gold, wood: v.resources.wood, upgrades: v.upgrades, research: v.research ?? [] }],
     units: v.own.map((u) => ({ ...u, owner: 0, team: 0 })),
     buildings: v.buildings.map((o) => ({ ...o, owner: 0, team: 0, done: o.progress >= 1 })),
   } as unknown as World);

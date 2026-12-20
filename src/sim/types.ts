@@ -114,14 +114,16 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
 export type SkeletonKind = 'skeleton' | 'skeletonArcher' | 'skeletonRider';
 export type TrainableKind = Exclude<UnitKind, 'commander' | SkeletonKind>;
 export type UpgradeKind = 'weapons' | 'armor';
+/** Viisaiden tornin kehitykset: kukin avaa joukkoja (RESEARCH ja TrainInfo.research, data.ts). */
+export type ResearchKind = 'explosives' | 'beasts' | 'forbiddenMagic' | 'heavyShips' | 'diving';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
-export type ProductKind = TrainableKind | UpgradeKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
+export type ProductKind = TrainableKind | UpgradeKind | ResearchKind | 'cannonTower' | 'rocketTower' | 'fortress' | 'castle';
 /** Tulitila (BAR-tyyli): fireAtWill = ampuu kaikkia, whenAttacked = puolustautuu: omia lyöjiä ja lähellä olevien omien lyöjiä (kuningas vain omiaan), dontAttack = ei taistele.
  *  Paikan pitäminen (hold) on erillinen kytkin, joka käy minkä tahansa tulitilan kanssa. */
 export type Stance = 'fireAtWill' | 'whenAttacked' | 'dontAttack';
 export type BuildingKind = 'main' | 'fortress' | 'castle' | 'barracks' | 'farm' | 'lumberMill' | 'blacksmith' | 'stable' | 'workshop'
   | 'manaFountain' | 'futuristicTech' | 'scoutTower' | 'archerTower' | 'cannonTower' | 'wall' | 'gate'
-  | 'airComplex' | 'rocketTower'
+  | 'airComplex' | 'rocketTower' | 'knowledgeTower'
   | 'shipyard'; // vain Saaristossa
 export type RallyKind = 'move' | 'attack' | 'fight' | 'gather' | 'assist' | 'repair' | 'follow';
 export interface RallyPoint {
@@ -439,6 +441,7 @@ export interface GameView {
   enemyFaction: Faction;
   resources: Resources;
   upgrades: Record<UpgradeKind, number>; // valmiit tasot 0..3
+  research?: ResearchKind[];             // valmiit viisaiden tornin kehitykset, puuttuu = ei yhtään
   buildings: BuildingView[];
   mines: MineView[];        // pelaajan tuntemat kultakaivokset
   commander: Vec;

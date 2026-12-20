@@ -446,3 +446,20 @@ Päärakennuksia keskimäärin enimmillään (ensimmäinen ja toinen pelaaja):
 | Saaristo, vaikea – tavallinen, 18 min (16) | 3,3 ja 2,4 | 3,3 ja 2,4 |
 
 Siemeniin sidotut testit: `ai-air` mitta3 → mitta11, `ai-naval` saarivoitto → saarivoitto7, `ai-expand` mitta3 → mitta0 (tavalliset) ja saari6 → saari5, `ai` valhe1 → valhe21. Väärennetyn alun otteluista (valhe0–23) ratkesi 40 minuutissa 16 (edellisessä mittauksessa 20, aiemmin 14 ja 18). Factionien voitto-osuuksia ei mitattu uudestaan.
+
+### Viisaiden torni (20.12.2026)
+
+Osa joukoista vaatii kehityksen viisaiden tornissa (lista: `docs/VAIHE2B.md`). Tekoäly rakentaa yhden tornin aikaisintaan 6 minuutin kohdalla, kun sepän paja on valmis, armeijan ruoka on vähintään 14, kultaa on 250 ja puuta 200 eikä uutta päärakennusta olla tekemässä (`economy.ts`, `research.ts`). Se kehittää vain sitä, mitä taso ja tilanne käyttävät, järjestyksessä pedot, räjähteet, sukellus, raskaat laivat, kielletyt taiat.
+
+Brute–Noble–tasan samoilla siemenillä, ja päärakennuksia keskimäärin enimmillään (ensimmäinen ja toinen pelaaja):
+
+| Ottelu | Ennen | Nyt | Päärakennukset ennen | Nyt |
+|---|---|---|---|---|
+| Classic, tavallinen, 30 min (12) | 2–6–4 | 2–5–5 | 3,1 ja 2,8 | 3,6 ja 2,6 |
+| Classic, vaikea, 30 min (12) | 4–4–4 | 5–4–3 | 3,0 ja 2,9 | 2,9 ja 2,8 |
+| Classic, Brute vaikea – Noble tavallinen, 25 min (8) | 4–1–3 | 4–1–3 | 2,8 ja 3,3 | 2,8 ja 3,1 |
+| Saaristo, vaikea, 25 min (6) | 2–1–3 | 0–1–5 | 3,0 ja 2,3 | 3,3 ja 4,5 |
+
+Torni valmistui Classicissa keskimäärin 11–12 minuutin kohdalla ja Saaristossa 8 minuutin kohdalla. Saariston otteluita on vain kuusi, joten niistä ei voi päätellä, ratkeavatko ottelut hitaammin. Classicissa griippejä, velhoja ja manaajia tehdään vähemmän kuin ennen, koska ne avautuvat myöhemmin.
+
+Siemeniin sidotut testit: `ai-air` mitta11 → mitta0, `ai` valhe21 → valhe13. Väärennetyn alun otteluista (valhe0–23) ratkesi 40 minuutissa 19 (edellisessä mittauksessa 16).

@@ -6,7 +6,7 @@ import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isPointSpell, isSkeleton, satisfiesBuilding } from './data';
+import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isSkeleton, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
@@ -1426,7 +1426,7 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
     const cost = n.what ? BUILDINGS[n.what].cost : { gold: 0, wood: 0 };
     if (isWall(n.what) && (n.kind === 'done' || n.kind === 'destroyed')) {
       if (n.kind === 'destroyed' && w.tick - b.wallAlarmAt > ALARM_GAP) { say(w, b, { k: 'wallBreached', what: n.what! }, 'bad', n.at); b.wallAlarmAt = w.tick; }
-    } else if (n.kind === 'researched') say(w, b, { k: 'researched', research: n.research!, level: me.upgrades[n.research!] }, 'good', n.at);
+    } else if (n.kind === 'researched') say(w, b, isResearch(n.research!) ? { k: 'learned', research: n.research } : { k: 'researched', research: n.research!, level: me.upgrades[n.research!] }, 'good', n.at);
     else if (n.kind === 'caught') say(w, b, { k: 'preyCaught', kind: n.unit! }, 'good', n.at, n.unitId);
     else if (n.kind === 'promoted') say(w, b, { k: 'promoted' }, 'good', n.at);
     else if (n.kind === 'exposed') say(w, b, { k: 'spyExposed' }, 'bad', n.at);

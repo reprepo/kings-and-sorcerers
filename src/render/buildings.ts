@@ -36,6 +36,7 @@ const SHAPE: Record<BuildingKind, Shape> = {
   scoutTower: { top: [-0.75, -0.9, -1.9, -2.6], fires: [[0, -1.6, 0.7], [0.1, -0.6, 0.7], [-0.15, 0.1, 0.7], [0.2, -1.1, 0.6], [-0.2, -1.8, 0.6]] },
   archerTower: { top: [-1.35, -1, -1.9, -2.7], fires: TOWER_FIRES }, cannonTower: { top: [-1.35, -1, -1.9, -2.15], fires: TOWER_FIRES },
   rocketTower: { top: [-1.35, -1, -1.9, -2.3], fires: TOWER_FIRES },
+  knowledgeTower: { top: [-1.35, -1, -1.9, -2.6], fires: TOWER_FIRES },
   airComplex: { top: [-1.75, -1.3, -1.45, -2.25], fires: [[-0.85, -0.55, 1.2], [0.4, -0.75, 1], [1.1, -0.2, 0.9], [-0.3, 0.35, 1], [0.55, 0.5, 0.9]] },
   shipyard: { top: [-1.75, -1.7, -2.2, -2.25], fires: [[-0.9, -0.5, 1.1], [0.6, -0.4, 1], [1.2, 0.3, 0.9], [-0.3, 0.4, 1], [0.1, -1.1, 0.9]] },
   wall: BLOCK, gate: BLOCK,
@@ -49,6 +50,7 @@ const BUSY: Partial<Record<BuildingKind, { door: Vec; smoke: Vec }>> = {
   castle: { door: { x: 0, y: 0.62 }, smoke: { x: 0.2, y: -1.85 } },
   barracks: { door: { x: -0.94, y: 0.32 }, smoke: { x: 0.56, y: -1.83 } },
   stable: { door: { x: -0.88, y: 0.4 }, smoke: { x: 0.3, y: -1.35 } },
+  knowledgeTower: { door: { x: 0, y: 0.5 }, smoke: { x: -0.1, y: -2.45 } },
   workshop: { door: { x: -0.88, y: 0.4 }, smoke: { x: 0.3, y: -1.45 } }, airComplex: { door: { x: -0.9, y: 0.45 }, smoke: { x: -0.85, y: -1.15 } }, blacksmith: { door: { x: 0.55, y: 0.25 }, smoke: { x: 0.64, y: -1.6 } },
 };
 /** Kohta, josta torni tai linna ampuu oikealle: jousi aukossa, tykin suu tai linnan kulmatorni. */

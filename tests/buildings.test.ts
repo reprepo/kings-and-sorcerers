@@ -30,6 +30,7 @@ describe('edellytykset', () => {
     const br = a.raise('barracks', 20, 20);
     expect(missingFor(a.w, 0, 'blacksmith')).toBeNull();
     a.raise('blacksmith', 70, 70, 1); // vihollisen rakennus ei kelpaa
+    a.me.research.push('beasts'); // jätin ja kentaurin kehitys: research.test.ts
     expect([missingFor(a.w, 0, 'stable'), buy(a, br, 'giant')]).toEqual(['blacksmith', 'requires']);
     a.raise('blacksmith', 24, 20);
     expect([missingFor(a.w, 0, 'stable'), buy(a, br, 'giant')]).toEqual([null, 'ok']);
