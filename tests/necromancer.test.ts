@@ -6,6 +6,7 @@ import { drawDisc, emptyChart } from '../src/sim/chart';
 import { setDevClimate } from '../src/sim/climate';
 import { leavesCorpse, skeletonOf } from '../src/sim/corpses';
 import { CORPSE_BLAST, CORPSES, RAISED, SPELLS } from '../src/sim/data';
+import { parseClientMessage } from '../src/net/protocol';
 import { forgeLetter } from '../src/sim/deceit';
 import { release } from '../src/sim/magic';
 import { startCourier } from '../src/sim/messengers';
@@ -15,7 +16,7 @@ import { STATS } from '../src/sim/units';
 import { buildOmniscientView } from '../src/sim/view';
 import { damageOf, maxHpOf, type Unit } from '../src/sim/world';
 import { judgeCorpse, skeletonText } from '../src/ui/corpse-cast';
-import { isCommandable, pickBox, recipients } from '../src/ui/logic';
+import { autocastOf, buildCommand, isCommandable, nextAutocast, pickBox, recipients } from '../src/ui/logic';
 import { spellFail } from '../src/ui/magic';
 import { letterOrder } from '../src/ui/read-letter';
 import { DUEL, FOUR, arena, gap, type Arena } from './arena';
@@ -160,16 +161,16 @@ describe('nosta kaatunut', () => {
     expect(a.b.log.length).toBe(logs);
   });
 
-  it('enintään kahdeksan manaajaa kohti, eikä epäonnistunut loitsu kuluta manaa tai ruumista', () => {
+  it('enintään viisi manaajaa kohti, eikä epäonnistunut loitsu kuluta manaa tai ruumista', () => {
     const a = duel(), m = necro(a, 20.5, 15.5), other = necro(a, 20.5, 20.5);
     for (let i = 0; i < RAISED.max; i++) rise(a, m, 'worker', 0);
-    expect(bones(a, m).length).toBe(8);
+    expect(bones(a, m).length).toBe(5);
     const c = body(a, 'worker', 21.5, 17.5, 0);
     m.mana = 50;
     cast(a, m, 'raiseDead', c);
-    expect([bones(a, m).length, a.w.corpses.length]).toEqual([8, 1]);
+    expect([bones(a, m).length, a.w.corpses.length]).toEqual([5, 1]);
     expect(m.mana).toBeGreaterThanOrEqual(50);
-    expect(a.texts().at(-1)).toBe('Manaajalla on jo 8 luurankoa.');
+    expect(a.texts().at(-1)).toBe('Manaajalla on jo 5 luurankoa.');
     cast(a, other, 'raiseDead', c); // toisella on omat paikkansa
     expect(bones(a, other).length).toBe(1);
   });
@@ -403,7 +404,7 @@ describe('manaajan käyttöliittymä', () => {
     expect(recipients([bone, caster], 'move').map((u) => u.id)).toEqual([m.id]);
     const screen = (u: typeof bone) => ({ id: u.id, kind: u.kind, sx: 5, sy: 5, raised: !!u.raised });
     expect(pickBox([screen(bone), screen(caster)], { x0: 0, y0: 0, x1: 9, y1: 9 })).toEqual([m.id]);
-    expect(skeletonText([caster], view.own, view.tick)).toMatch(/^Luurankoja 1\/8, seuraava hajoaa \d+ s kuluttua$/);
+    expect(skeletonText([caster], view.own, view.tick)).toMatch(/^Luurankoja 1\/5, seuraava hajoaa \d+ s kuluttua$/);
     expect(skeletonText([bone], view.own, view.tick)).toBeNull();
   });
 
@@ -422,9 +423,102 @@ describe('manaajan käyttöliittymä', () => {
     expect([own.intent, own.aim!.spots]).toEqual([null, []]); // oma viestinviejä ei kelpaa
     const poor = judgeCorpse('corpseBlast', view, units.map((u) => ({ ...u, mana: 3 })), at);
     expect([poor.intent, poor.lines.at(-1)!.text]).toEqual([null, 'Mana ei riitä: tarvitaan 25, nyt 3']);
-    const eight = Array.from({ length: 8 }, (_, i) => ({ ...units[0]!, id: 900 + i, kind: 'skeleton' as const, raised: { by: m.id, until: 999 } }));
-    const full = judgeCorpse('raiseDead', { ...view, own: [...view.own, ...eight] }, units, at);
-    expect([full.intent, full.lines[0]!.text]).toEqual([null, 'Manaajalla on jo 8 luurankoa']);
+    const five = Array.from({ length: RAISED.max }, (_, i) => ({ ...units[0]!, id: 900 + i, kind: 'skeleton' as const, raised: { by: m.id, until: 999 } }));
+    const full = judgeCorpse('raiseDead', { ...view, own: [...view.own, ...five] }, units, at);
+    expect([full.intent, full.lines[0]!.text]).toEqual([null, 'Manaajalla on jo 5 luurankoa']);
+  });
+});
+
+describe('automaattinosto', () => {
+  const auto = (a: Arena, x: number, y: number, mana = 100, by: PlayerId = 0): Unit => { const u = necro(a, x, y, by); u.mana = mana; u.autocast = { ...u.autocast, raiseDead: true, repair: false }; return u; };
+  const drop = (a: Arena, ...all: [UnitKind, number, number, PlayerId?][]): Unit[] => { const us = all.map(([k, x, y, o = 1]) => a.put(o, k, x, y)); kill(...us); return us; };
+  const from = (a: Arena, m: Unit): UnitKind[] => bones(a, m).map((u) => u.raised!.from);
+
+  it('nostaa kantamalla olevan ilman käskyä ja ilman vihollisia, mutta ei kauempaa eikä lähde perään', () => {
+    const a = duel(), m = auto(a, 30.5, 30.5);
+    drop(a, ['swordsman', 30.5 + SPELLS.raiseDead.range - 0.5, 30.5], ['swordsman', 30.5 - SPELLS.raiseDead.range - 0.5, 30.5]);
+    a.run(5 * TPS);
+    expect([bones(a, m).length, a.w.corpses.length, m.x, m.y]).toEqual([1, 1, 30.5, 30.5]);
+  });
+
+  it('pois päältä ei nosta mitään', () => {
+    const a = duel(), m = necro(a, 30.5, 30.5);
+    drop(a, ['swordsman', 32.5, 30.5]);
+    a.run(5 * TPS);
+    expect(bones(a, m)).toEqual([]);
+  });
+
+  it('nostaa vahvimman ensin', () => {
+    const a = duel(), m = auto(a, 30.5, 30.5, 41);
+    drop(a, ['worker', 31.5, 30.5], ['giant', 34.5, 30.5], ['swordsman', 32.5, 30.5]);
+    a.run(5 * TPS);
+    expect(from(a, m)).toEqual(['giant']);
+  });
+
+  it('jättää aina 25 manaa, mutta itse loitsittua raja ei koske', () => {
+    const a = duel(), m = auto(a, 30.5, 30.5, 38);
+    const [c] = drop(a, ['swordsman', 32.5, 30.5], ['swordsman', 33.5, 30.5]);
+    a.run(2);
+    expect(bones(a, m)).toEqual([]);
+    let least = 100;
+    a.run(10 * TPS, () => { least = Math.min(least, m.mana); });
+    expect(bones(a, m).length).toBe(1);
+    expect(least).toBeGreaterThanOrEqual(25);
+    cast(a, m, 'raiseDead', a.w.corpses[0] ?? c!);
+    expect(bones(a, m).length).toBe(2);
+    expect(m.mana).toBeLessThan(25);
+  });
+
+  it('säästää vihollisen luettavat kuolleen muistille, mutta nostaa omat', () => {
+    const a = duel(), m = auto(a, 30.5, 30.5);
+    drop(a, ['messenger', 32.5, 30.5], ['scout', 32.5, 31.5], ['spy', 32.5, 29.5], ['messenger', 33.5, 30.5, 0]);
+    a.run(10 * TPS);
+    expect(from(a, m)).toEqual(['messenger']);
+    expect(a.w.corpses.map((c) => [c.kind, c.owner])).toEqual([['messenger', 1], ['scout', 1], ['spy', 1]]);
+  });
+
+  it('pysähtyy viiteen luurankoon, ja toinen manaaja nostaa omansa', () => {
+    const a = duel(), m = auto(a, 30.5, 30.5), all = Array.from({ length: 12 }, (_, i): [UnitKind, number, number] => ['swordsman', 28.5 + (i % 4), 32.5 + Math.floor(i / 4)]);
+    drop(a, ...all);
+    a.run(20 * TPS, () => { m.mana = 100; });
+    expect([bones(a, m).length, a.w.corpses.length]).toEqual([5, 7]);
+    expect(a.texts().some((t) => t.includes('luurankoa'))).toBe(false); // rajasta ei valiteta itsestään
+    const other = auto(a, 31.5, 30.5);
+    a.run(20 * TPS, () => { m.mana = other.mana = 100; });
+    expect([bones(a, m).length, bones(a, other).length, a.w.corpses.length]).toEqual([5, 5, 2]);
+  });
+
+  it('ei paljasta näkymätöntä manaajaa eikä sotke pelaajan omaa loitsua', () => {
+    const a = duel(), m = auto(a, 30.5, 30.5);
+    drop(a, ['swordsman', 32.5, 30.5]);
+    m.cloakUntil = a.w.tick + 2 * TPS;
+    a.run(2 * TPS - 2);
+    expect(bones(a, m)).toEqual([]);
+    a.run(4);
+    expect(bones(a, m).length).toBe(1);
+
+    const b = duel(), n = auto(b, 30.5, 30.5);
+    n.autocast = { ...n.autocast, raiseDead: false, repair: false };
+    const [, far] = drop(b, ['giant', 31.5, 30.5], ['archer', 44.5, 30.5]);
+    b.run(1);
+    zap(b, n, 'raiseDead', far!);
+    n.autocast = { ...n.autocast, raiseDead: true, repair: false };
+    b.until(() => bones(b, n).length > 0, 400);
+    expect(from(b, n)).toEqual(['archer']);
+  });
+
+  it('tila kulkee käskynä vain loitsun osaavalle', () => {
+    const a = duel(), k = a.me.king, m = necro(a, k.x + 2, k.y), s = a.put(0, 'sorcerer', k.x - 2, k.y);
+    a.run(1);
+    expect(a.own(m)!.autocast).toEqual({ mindControl: false, heal: false, raiseDead: false, repair: false });
+    a.command({ unitIds: [m.id, s.id], kind: 'none', autocast: { spell: 'raiseDead', on: true } });
+    a.command({ unitIds: [m.id, s.id], kind: 'none', autocast: { spell: 'heal', on: true } });
+    expect([a.own(m)!.autocast, a.own(s)!.autocast]).toEqual([{ mindControl: false, heal: false, raiseDead: true, repair: false }, { mindControl: false, heal: true, raiseDead: false, repair: false }]);
+    const units = [a.own(m)!, a.own(s)!];
+    expect(autocastOf(units, new Map(), 'raiseDead')).toMatchObject({ tally: 'all', of: 1 });
+    expect(nextAutocast(units, new Map(), 'raiseDead')).toBe(false);
+    expect(buildCommand(units, { type: 'autocast', spell: 'raiseDead', on: false })!.unitIds).toEqual([m.id]);
+    expect(parseClientMessage(JSON.stringify({ t: 'cmd', spec: { unitIds: [1], kind: 'none', points: [], autocast: { spell: 'raiseDead', on: true } } }))).not.toBeNull();
   });
 });
 

@@ -20,7 +20,7 @@ const duel = (chart: 'true' | 'blank' = 'true'): Arena => arena(chart, undefined
 function autoMage(a: Arena, x: number, y: number, mana = 100, spells: AutoSpell[] = ['mindControl']): Unit {
   const u = a.put(1, 'sorcerer', x, y);
   u.mana = mana; u.stance = 'dontAttack';
-  u.autocast = { mindControl: spells.includes('mindControl'), heal: spells.includes('heal') };
+  u.autocast = { mindControl: spells.includes('mindControl'), heal: spells.includes('heal'), raiseDead: false, repair: false };
   return u;
 }
 const set = (a: Arena, u: Unit, spell: AutoSpell, on: boolean): void => a.command({ unitIds: [u.id], kind: 'none', autocast: { spell, on } }, u.owner);
@@ -172,13 +172,13 @@ describe('automaattinen parannus', () => {
 describe('asetuksen kulku', () => {
   it('lähellä oleva velho vaihtaa tilaa heti, muut kuin velhot eivät koskaan', () => {
     const a = duel(), m = a.put(1, 'sorcerer', 78.5, 76.5), p = a.put(1, 'apprentice', 76.5, 76.5), s = a.put(1, 'swordsman', 75.5, 76.5);
-    expect(a.own(m)!.autocast).toEqual({ mindControl: false, heal: false });
+    expect(a.own(m)!.autocast).toEqual({ mindControl: false, heal: false, raiseDead: false, repair: false });
     a.command({ unitIds: [m.id, p.id, s.id], kind: 'none', autocast: { spell: 'heal', on: true } }, 1);
     a.command({ unitIds: [m.id], kind: 'none', autocast: { spell: 'mindControl', on: true } }, 1);
-    expect(a.own(m)!.autocast).toEqual({ mindControl: true, heal: true });
+    expect(a.own(m)!.autocast).toEqual({ mindControl: true, heal: true, raiseDead: false, repair: false });
     expect([p.autocast.heal, s.autocast.heal, 'autocast' in a.own(p)!]).toEqual([false, false, false]);
     a.command({ unitIds: [m.id], kind: 'none', autocast: { spell: 'mindControl', on: false } }, 1);
-    expect(m.autocast).toEqual({ mindControl: false, heal: true });
+    expect(m.autocast).toEqual({ mindControl: false, heal: true, raiseDead: false, repair: false });
   });
 
   it('kaukaisen velhon tila vaihtuu vasta viestinviejän tuodessa käskyn, ja omistaja kuulee siitä tämän palattua', () => {
@@ -214,7 +214,7 @@ describe('asetuksen kulku', () => {
     for (const bad of [{ spell: 'fireball', on: true }, { spell: 'heal', on: 1 }, { spell: 'heal' }, true, null]) expect(parseClientMessage(cmd(bad))).toBeNull();
     const a = duel(), m = autoMage(a, 78.5, 76.5);
     a.run(1);
-    expect((unpack(pack(a.view(1))) as GameView).own.find((u) => u.id === m.id)!.autocast).toEqual({ mindControl: true, heal: false });
+    expect((unpack(pack(a.view(1))) as GameView).own.find((u) => u.id === m.id)!.autocast).toEqual({ mindControl: true, heal: false, raiseDead: false, repair: false });
   });
 
   it('tutoriaalissa tila on lukossa, kunnes loitsu avautuu', () => {
@@ -239,12 +239,12 @@ describe('tieto ei vuoda', () => {
   it('kaapatun velhon automaattitila ei toimi kaappaajalle, näyttää omistajalle entiseltä ja palaa hallinnan loputtua', () => {
     const a = duel(), mine = a.put(0, 'sorcerer', 22.5, 15.5), thief = a.put(1, 'sorcerer', 27.5, 15.5);
     for (const u of [mine, thief, a.me.king]) u.stance = 'dontAttack';
-    mine.autocast = { mindControl: true, heal: true }; mine.mana = 100; thief.mana = 100;
+    mine.autocast = { mindControl: true, heal: true, raiseDead: false, repair: false }; mine.mana = 100; thief.mana = 100;
     a.run(1);
     // Suoraan velholle, vaikka se on kaukana kuninkaastaan.
     receiveOrder(a.w, thief, makeOrder(a.w, 1, { unitIds: [thief.id], kind: 'cast', spell: 'mindControl', targetId: mine.id, points: [{ x: 22.5, y: 15.5 }] }, [thief], a.w.ground[1].slice()));
     a.until(() => mine.thrall !== null, 5 * TPS);
-    expect(a.own(mine)!.autocast).toEqual({ mindControl: true, heal: true }); // omistaja luulee entistä
+    expect(a.own(mine)!.autocast).toEqual({ mindControl: true, heal: true, raiseDead: false, repair: false }); // omistaja luulee entistä
     expect(a.own(mine)!.thrall).toBeNull();
     const seen = a.view(1).own.find((u) => u.id === mine.id)!;
     expect([seen.thrall !== null, seen.autocast]).toEqual([true, undefined]); // kaappaaja ei saa tietää tilaa
@@ -252,7 +252,7 @@ describe('tieto ei vuoda', () => {
     a.run(3 * TPS);
     expect([own.thrall, prey.thrall]).toEqual([null, null]);
     a.until(() => mine.thrall === null, 61 * TPS);
-    expect(mine.autocast).toEqual({ mindControl: true, heal: true });
+    expect(mine.autocast).toEqual({ mindControl: true, heal: true, raiseDead: false, repair: false });
   });
 
   it('sama alku ja samat käskyt tuottavat saman ottelun', () => {
@@ -272,10 +272,10 @@ describe('käyttöliittymän tila', () => {
   const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
     id: ++id, kind, x: 10, y: 10, px: 10, py: 10, hp: 50, maxHp: 100, state: 'idle', stance: 'fireAtWill', hold: true, returnHome: false, repeat: false, job: null, carrying: null, followId: null,
     queue: [], live: true, seenAt: 0, missing: false, awaiting: false, burrowed: false, mana: 50, hidden: null, looks: null, thrall: null,
-    ...(kind === 'sorcerer' ? { autocast: { mindControl: false, heal: false } } : {}), ...o,
+    ...(kind === 'sorcerer' ? { autocast: { mindControl: false, heal: false, raiseDead: false, repair: false } } : {}), ...o,
   });
   it('sekavalinnassa klikkaus kytkee kaikille päälle, ja oppilaat jäävät ulkopuolelle', () => {
-    const on = unit('sorcerer', { autocast: { mindControl: true, heal: false } }), off = unit('sorcerer'), p = unit('apprentice'), none = new Map<number, Requested>();
+    const on = unit('sorcerer', { autocast: { mindControl: true, heal: false, raiseDead: false, repair: false } }), off = unit('sorcerer'), p = unit('apprentice'), none = new Map<number, Requested>();
     expect(autocastOf([on, off, p], none, 'mindControl')).toMatchObject({ tally: 'some', count: 1, of: 2 });
     expect(nextAutocast([on, off, p], none, 'mindControl')).toBe(true);
     expect(nextAutocast([on, p], none, 'mindControl')).toBe(false);
@@ -290,7 +290,7 @@ describe('käyttöliittymän tila', () => {
     expect(nextAutocast([far], req, 'heal')).toBe(false);
     pruneRequests(req, [far]);
     expect(req.size).toBe(1);
-    pruneRequests(req, [{ ...far, autocast: { mindControl: false, heal: true } }]);
+    pruneRequests(req, [{ ...far, autocast: { mindControl: false, heal: true, raiseDead: false, repair: false } }]);
     expect(req.size).toBe(0);
   });
 });

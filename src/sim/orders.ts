@@ -2,7 +2,7 @@
 import { beginAreaStep, clampAreaRadius } from './area';
 import { canRepair, isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
-import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canBoard, canCast, isCarrier, isCaster } from './data';
+import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canAutocast, canBoard, canCast, isCarrier, isCaster } from './data';
 import { breakFollowCycle } from './follow';
 import { landingOrder } from './griffins';
 import { formationRowOf, formationTargets } from './formation';
@@ -271,7 +271,7 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   if (homeNews) { u.returnHome = order.returnHome!; u.homeSeq = order.seq; }
   if (order.repeat !== undefined && order.seq > u.repeatSeq) { u.repeat = order.repeat; u.repeatSeq = order.seq; }
   if (order.burrow !== undefined && u.kind === 'mole' && order.seq > u.burrowSeq) { u.wantBurrow = order.burrow; u.autoDig = false; u.burrowSeq = order.seq; }
-  if (order.autocast && u.kind === 'sorcerer' && !u.thrall && order.seq > u.autocastSeq[order.autocast.spell]) {
+  if (order.autocast && canAutocast(u.kind, order.autocast.spell) && !u.thrall && order.seq > u.autocastSeq[order.autocast.spell]) {
     const { spell, on } = order.autocast;
     u.autocast = { ...u.autocast, [spell]: on };
     u.autocastSeq = { ...u.autocastSeq, [spell]: order.seq };

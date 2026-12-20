@@ -1,9 +1,9 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
-import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier, isCaster, isMain, isShip } from '../sim/data';
+import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canAutocast, canBoard, cargoSize, hasAutocast, isCarrier, isCaster, isMain, isShip } from '../sim/data';
 import { STATS, TOWERS, hasMainGun, isArmed } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
-import type { AllyBuildingView, AllyView, AutoCast, AutoSpell, BuildingKind, BuildingView, ClimateView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
+import type { AllyBuildingView, AllyView, AutoCast, AutoKind, BuildingKind, BuildingView, ClimateView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
@@ -174,7 +174,7 @@ export type Intent =
   | { type: 'land'; on: boolean }
   | { type: 'trap' | 'trapAll'; on: boolean } // ruutikärryn ansa, ja laukaisevatko sen myös viestinviejät ja tiedustelijat
   | { type: 'looks'; looks: UnitKind }
-  | { type: 'autocast'; spell: AutoSpell; on: boolean };
+  | { type: 'autocast'; spell: AutoKind; on: boolean };
 
 export function clampToMap(p: Vec, mapSize = MAP_SIZE): Vec {
   const c = (v: number): number => Math.min(mapSize - 0.5, Math.max(0.5, v));
@@ -201,7 +201,7 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (type === 'trap' || type === 'trapAll') return u.kind === 'powderCart';
     if (type === 'mine') return u.kind === 'minelayer' && !u.thrall;
     if (type === 'cast') return isCaster(u.kind);
-    if (type === 'autocast') return u.kind === 'sorcerer' && !u.thrall; // oppilaalla ei ole automaattitilaa
+    if (type === 'autocast') return hasAutocast(u.kind) && !u.thrall; // oppilaalla ei ole automaattitilaa
     if (type === 'board') return canBoard(u.kind) && !u.thrall;
     if (type === 'unload') return isCarrier(u.kind) && !u.thrall;
     if (type === 'looks') return u.kind === 'decoy' && u.live; // ulkoasun vaihto vaatii yhteyden
@@ -221,9 +221,12 @@ export function razeableBuilding(b: BuildingView | AllyBuildingView, all: readon
   return b.progress < 1 || !isMain(b.kind) || all.some((o) => o.id !== b.id && o.progress >= 1 && isMain(o.kind) && color(o) === color(b));
 }
 
+/** Valitut, joilla on tämä automaattitila: velhot, manaajat tai työläiset ja kuningas. */
+export const autoCasters = (units: readonly OwnView[], spell: AutoKind): OwnView[] => recipients(units, 'autocast').filter((u) => canAutocast(u.kind, spell));
+
 /** Rakentaa heti vaikuttavan käskyn valituille, tai null, jos käsky ei koske ketään. Muut käskyt: queue.ts. */
 export function buildCommand(units: readonly OwnView[], intent: Intent): CommandSpec | null {
-  const unitIds = recipients(units, intent.type).map((u) => u.id);
+  const unitIds = (intent.type === 'autocast' ? autoCasters(units, intent.spell) : recipients(units, intent.type)).map((u) => u.id);
   if (!unitIds.length) return null;
   const spec = { unitIds, points: [] };
   switch (intent.type) {
@@ -399,15 +402,15 @@ export function nextRepeat(units: readonly OwnView[], requested: ReadonlyMap<num
   return !units.every((u) => requested.get(u.id)?.repeat ?? u.pendingRepeat ?? u.repeat);
 }
 /** Valittujen velhojen automaattiloitsu: tila ja matkalla olevat muutokset. null = valituissa ei ole omaa velhoa. */
-export function autocastOf(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>, spell: AutoSpell): Switch | null {
-  const all = recipients(units, 'autocast');
+export function autocastOf(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>, spell: AutoKind): Switch | null {
+  const all = autoCasters(units, spell);
   if (!all.length) return null;
   const count = all.filter((u) => u.autocast?.[spell]).length, asked = all.map((u) => requested.get(u.id)?.autocast?.[spell]);
   return { count, of: all.length, tally: tally(count, all.length), onWayOn: asked.filter((v) => v === true).length, onWayOff: asked.filter((v) => v === false).length };
 }
-/** Pois vain, jos tila on (tai on menossa) päälle kaikilla velhoilla: sekavalinnassa se kytkeytyy kaikille päälle. */
-export function nextAutocast(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>, spell: AutoSpell): boolean {
-  return !recipients(units, 'autocast').every((u) => requested.get(u.id)?.autocast?.[spell] ?? u.autocast?.[spell] ?? false);
+/** Pois vain, jos tila on (tai on menossa) päälle kaikilla sen osaavilla: sekavalinnassa se kytkeytyy kaikille päälle. */
+export function nextAutocast(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>, spell: AutoKind): boolean {
+  return !autoCasters(units, spell).every((u) => requested.get(u.id)?.autocast?.[spell] ?? u.autocast?.[spell] ?? false);
 }
 /** Kaivautuminen: kaikki nousevat vasta, kun kaikki ovat maan alla. */
 export function nextBurrow(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
@@ -460,7 +463,7 @@ export function pruneRequests(requested: Map<number, Requested>, own: readonly O
     if (r.repeat === u.repeat) delete r.repeat;
     if (r.burrow === u.burrowed) delete r.burrow;
     if (r.autocast) {
-      const left = Object.entries(r.autocast).filter(([s, on]) => u.autocast?.[s as AutoSpell] !== on);
+      const left = Object.entries(r.autocast).filter(([s, on]) => u.autocast?.[s as AutoKind] !== on);
       if (left.length) r.autocast = Object.fromEntries(left); else delete r.autocast;
     }
     if (r.shieldWall === !!u.shieldWall) delete r.shieldWall;

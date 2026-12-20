@@ -146,7 +146,7 @@ describe('ylennys velhoksi', () => {
     expect(rectDist(p, b)).toBeGreaterThan(0);
     expect(a.view().resources.foodUsed).toBe(before + 1);
     a.run(1);
-    expect(a.own(p)).toMatchObject({ id: p.id, kind: 'sorcerer', maxHp: STATS.sorcerer.hp, autocast: { mindControl: false, heal: false } });
+    expect(a.own(p)).toMatchObject({ id: p.id, kind: 'sorcerer', maxHp: STATS.sorcerer.hp, autocast: { mindControl: false, heal: false, raiseDead: false, repair: false } });
     expect(a.own(p)!.promoting).toBeUndefined();
     expect(texts(a)).toContain('Velhon oppilas ylennettiin velhoksi.');
   });

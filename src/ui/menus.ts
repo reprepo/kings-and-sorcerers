@@ -3,7 +3,7 @@ import type { AudioSettings } from '../audio/engine';
 import { CLIMATE_LABELS, DAY_PHASE_LABELS, MAP_KIND_TEXTS, getLang, onOffLabel, tr, type Lang } from '../i18n';
 import type { ClimatePace, Faction, MapKind, MapSizeKey, Season, TutorialPart, UnitKind } from '../sim/types';
 import { AudioControls } from './audio-controls';
-import { button, copyButton, h, setAttr, setText, show } from './dom';
+import { button, copyButton, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
 import { LanguagePicker, SpeedPicker } from './hud';
 import { icon, unitPictureRow } from './icons';
@@ -72,6 +72,7 @@ function keys(): readonly HelpRow[] {
       ['Shift + R', 'toista: käskyjono tai koulutusjono kiertää loputtomasti'],
       ['I, V, Y, E', 'Mielenhallinta, näkymättömyys, parannus ja tulipallo'],
       ['Shift + X, Shift + Z', 'velho: automaattinen hallinta, automaattinen parannus (tai loitsun painikkeen oikea nappi)'],
+      ['Shift + C', 'manaaja: automaattinen nosto, työläinen ja kuningas: automaattinen korjaus (tai painikkeen oikea nappi)'],
       ['P', 'taian pyhäkkö: ylennä lähin oppilas velhoksi'],
       ['B, Z, R', 'M.O.L.E kaivaudu, griippiratsastaja laskeudu; hallittu yksikkö: väärennä, vapauta'],
       ['X', 'kilpimies: kilpimuuri ylös tai alas'],
@@ -108,6 +109,7 @@ function keys(): readonly HelpRow[] {
       ['Shift + R', 'repeat: order queue or training queue loops forever'],
       ['I, V, Y, E', 'Mind control, invisibility, heal, and fireball'],
       ['Shift + X, Shift + Z', 'sorcerer: automatic mind control, automatic heal (or right-click the spell button)'],
+      ['Shift + C', 'necromancer: automatic raise dead, workers and king: automatic repair (or right-click the button)'],
       ['P', 'magical sanctum: promote the nearest apprentice to sorcerer'],
       ['B, Z, R', 'M.O.L.E burrow, griffin rider land; controlled unit: forge, release'],
       ['X', 'shield bearer: shield wall up or down'],
@@ -667,7 +669,7 @@ export class StartMenu {
     );
 
     // 1) Uusi ottelu -modaali
-    this.start = h('button', { type: 'submit', class: 'paanappi' }, this.isBusy ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu'));
+    this.start = h('button', { type: 'submit', class: 'paanappi' }, h('span', { class: 'nimi' }, this.isBusy ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu')));
     this.start.disabled = this.isBusy;
     const playForm = h('form', { class: 'ottelu-lomake' },
       h('div', { class: 'ottelu-puolet' },
@@ -914,7 +916,8 @@ export class StartMenu {
     this.start.disabled = on;
     this.tutorialBtn.disabled = on;
     this.tutorial.disable(on);
-    setText(this.start, on ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu'));
+    // Vain napin teksti: koko napin sisällön vaihto poistaisi myös musteella piirretyn punaisen taustan.
+    setButtonLabel(this.start, on ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu'));
   }
 
   fail(text: string): void {

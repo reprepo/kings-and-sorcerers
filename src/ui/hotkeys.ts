@@ -1,6 +1,6 @@
 // Keskitetty pikanäppäinkartta ja yhdenmukainen "Nimi (x)" -muotoilu.
 // Kaikki näppäimet johdetaan englanninkielisistä nimistä ilman ristiriitoja saman kontekstin sisällä.
-import type { AutoSpell, BuildingKind, ProductKind, SpellKind } from '../sim/types';
+import type { AutoKind, BuildingKind, ProductKind, SpellKind } from '../sim/types';
 
 /** Palauttaa nimen pikanäppäimellä muodossa "Nimi (x)". */
 export function withKey(label: string, key?: string | null): string {
@@ -26,10 +26,12 @@ export const SPELL_KEYS: Record<SpellKind, string> = { mindControl: 'i', cloak: 
   iceBridge: 'j', fog: 'u', mud: 'n', headwind: 'w', lightning: 'k',
   raiseDead: 'j', corpseBlast: 'u', deadMemory: 'n',
 };
-/** Velhon automaattiloitsut näppäimellä (hiirellä loitsun oikea nappi): Shift+X = hallinta, Shift+Z = parannus. Shift + loitsun näppäin
- *  on jonoon lisättävä loitsu, joten se ei käy. Pelkkä X on kilpimuuri ja Z väärennys. */
-export const AUTOCAST_KEYS: Record<AutoSpell, { key: string; shift: boolean; label: string }> = {
+/** Automaattiloitsut näppäimellä (hiirellä loitsun oikea nappi): velhon Shift+X = hallinta ja Shift+Z = parannus, manaajan Shift+C = nosto
+ *  sekä työläisen ja kuninkaan Shift+C = korjaus (jos molemmat on valittu, molemmat kytkeytyvät). Shift + loitsun näppäin
+ *  on jonoon lisättävä loitsu, joten se ei käy. Pelkkä X on kilpimuuri, Z väärennys ja C tilannekysely. */
+export const AUTOCAST_KEYS: Record<AutoKind, { key: string; shift: boolean; label: string }> = {
   mindControl: { key: 'x', shift: true, label: 'Shift+X' }, heal: { key: 'z', shift: true, label: 'Shift+Z' },
+  raiseDead: { key: 'c', shift: true, label: 'Shift+C' }, repair: { key: 'c', shift: true, label: 'Shift+C' },
 };
 /** Ylennä velhon oppilas valitussa magical sanctumissa. */
 export const PROMOTE_KEY = 'p';

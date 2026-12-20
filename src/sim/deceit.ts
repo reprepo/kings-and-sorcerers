@@ -233,7 +233,7 @@ function chosen(w: World, me: PlayerId, u: Unit, c: Courier, ids: number[] | und
 /** Sama käsky niin, että lisätty joukko tottelee sitä: uudempi kuin kaikki, mitä joukko on jo saanut, mutta vanhempi kuin mikään, mikä on
  *  vielä matkalla sille. Siksi omistajan myöhemmät käskyt toimivat ja näyttävät samalta kuin aina. */
 export function redated(order: Order, t: Unit): Order {
-  const last = Math.max(t.orderSeq, t.stanceSeq, t.holdSeq, t.homeSeq, t.repeatSeq, t.burrowSeq, t.autocastSeq.mindControl, t.autocastSeq.heal, t.shieldSeq, t.landSeq, t.trapSeq, t.trapAllSeq, t.current?.seq ?? 0, ...t.queue.map((s) => s.seq));
+  const last = Math.max(t.orderSeq, t.stanceSeq, t.holdSeq, t.homeSeq, t.repeatSeq, t.burrowSeq, ...Object.values(t.autocastSeq), t.shieldSeq, t.landSeq, t.trapSeq, t.trapAllSeq, t.current?.seq ?? 0, ...t.queue.map((s) => s.seq));
   const seq = (last + Math.floor(last) + 1) / 2;
   return { ...order, seq, steps: order.steps.map((s, i) => ({ ...s, seq, id: `${seq}.${i}` })) };
 }

@@ -3,7 +3,7 @@
 import { buildingView, loftsOf, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { corpseView } from './corpses';
-import { isCaster, isMain } from './data';
+import { hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
 import { idx, T, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
@@ -67,7 +67,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (g.raised) item.raised = { until: g.raised.until, by: g.raised.by };
     if (g.busy) item.busy = true;
     if (g.lost) item.lost = true;
-    if (g.kind === 'sorcerer' && !g.thrall) item.autocast = g.autocast;
+    if (hasAutocast(g.kind) && !g.thrall) item.autocast = g.autocast;
     if (g.aboard) item.aboard = g.aboard;
     const pupil = g.live && g.kind === 'apprentice' && !g.thrall ? unitOf(w, b, g.id) : null, rise = pupil?.promotion;
     if (rise) item.promoting = 1 - rise.left / rise.total;
@@ -317,7 +317,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         hidden: w.tick < u.cloakUntil || isNightSpy(w, u) ? 'cloak' : null,
         looks: u.looks, thrall: null, live: true, seenAt: w.tick, missing: false, awaiting: false,
         ...(w.tick < u.cloakUntil ? { hiddenUntil: u.cloakUntil } : {}),
-        ...(u.kind === 'sorcerer' ? { autocast: u.autocast } : {}),
+        ...(hasAutocast(u.kind) ? { autocast: u.autocast } : {}),
         ...(u.courier || u.meetChiefId ? { busy: true } : {}), ...(u.raised ? { raised: { until: u.raised.until, by: u.raised.by } } : {}),
         ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}),
         ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u),

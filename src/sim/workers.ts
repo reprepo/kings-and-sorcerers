@@ -15,7 +15,7 @@ export const LOAD = 10;                  // kuorman koko
 export const TREE_WOOD = 200;
 export const UNIT_REPAIR_REACH = 1.8;    // koneen korjausetäisyys ruutuina
 export const SHIP_REPAIR_REACH = 2.8;    // laiva korjataan rannasta käsin, joten se on kauempana
-const repairReach = (k: UnitKind): number => (isShip(k) ? SHIP_REPAIR_REACH : UNIT_REPAIR_REACH);
+export const repairReach = (k: UnitKind): number => (isShip(k) ? SHIP_REPAIR_REACH : UNIT_REPAIR_REACH);
 const WORK_TICKS = { gold: 4 * TPS, wood: 4 * TPS };
 const REST_TICKS = 2 * TPS;              // tauko, kun mihinkään ei pääse
 const MAX_MISSES = 6;
@@ -23,8 +23,9 @@ const TREE_CROWD = 3;                    // toisen työläisen puu tuntuu näin 
 const TREE_SEARCH = 1400;                // näin monta ruutua katsotaan enintään puuta etsittäessä
 const SITE_WAIT = 3 * TPS;               // näin kauan odotetaan, että muut väistyvät paikalta
 const HELPER_WAIT = 20 * TPS;            // näin kauan kuningas odottaa, että työläinen aloittaa
+const AUTO_SKIP = 20 * TPS;              // epäonnistuneeseen automaattikorjaukseen palataan aikaisintaan näin pian
 const DANGER = 4;                        // näin lähellä oleva aseistettu vihollinen pelottaa työläistä
-const CALM_TICKS = 5 * TPS;              // töihin palataan, kun vihollisia ei ole näkynyt näin pitkään aikaan
+export const CALM_TICKS = 5 * TPS;              // töihin palataan, kun vihollisia ei ole näkynyt näin pitkään aikaan
 
 const resourceRect = (w: World, g: Gather): Rect =>
   tileRect(g.tile, g.kind === 'gold' ? (mineByTile(w, g.tile)?.size ?? 2) : 1, w.mapSize);
@@ -45,7 +46,7 @@ export function mineAt(w: World, tile: number): number | null {
 export function mineWorkers(w: World, tile: number, excludeId = 0, onlyTeam?: Team): number {
   let n = 0;
   for (const o of w.units) {
-    if (o.dead || o.id === excludeId || o.kind !== 'worker' || o.thrall || o.build) continue;
+    if (o.dead || o.id === excludeId || o.kind !== 'worker' || o.thrall || (o.build && !o.build.auto)) continue; // itse korjaamaan lähtenyt palaa kaivokselleen
     if (onlyTeam !== undefined && o.team !== onlyTeam) continue;
     if (o.gather?.kind === 'gold' && o.gather.tile === tile) n++;
   }
@@ -265,7 +266,7 @@ function chop(w: World, tile: number): void {
 // ---- Pako ----
 
 /** Onko lähellä aseistettu vihollinen, jonka oma puoli näkee. */
-function threat(w: World, u: Unit, at: Vec, r: number): boolean {
+export function threat(w: World, u: Unit, at: Vec, r: number): boolean {
   const all = w.units, team = u.team, r2 = r * r, ax = at.x, ay = at.y;
   for (let i = 0; i < all.length; i++) {
     const o = all[i];
@@ -412,6 +413,7 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
 /** Muurin seuraava ruutu tai aluekäskyn seuraava kohde tai työn loppu. */
 function moveOn(w: World, u: Unit): void {
   const s = u.build!;
+  if (s.auto) { endAutoRepair(u); return; }
   if (u.area && (u.area.kind === 'repair' || u.area.kind === 'assist')) {
     if (continueAreaWork(w, u)) return;
     u.area = null;
@@ -497,6 +499,7 @@ function stepAside(o: Unit, r: Rect, N: number): void {
 }
 
 function failMachine(w: World, u: Unit, target: Unit, kind: News['kind']): void {
+  if (u.build?.auto) { u.rejected.set(target.id, w.tick + AUTO_SKIP); endAutoRepair(u); return; }
   if (u.area?.kind === 'repair') {
     if (kind === 'unreachable') {
       u.area.skip.add(-target.id);
@@ -510,6 +513,7 @@ function failMachine(w: World, u: Unit, target: Unit, kind: News['kind']): void 
 
 function fail(w: World, u: Unit, kind: News['kind'], r: Rect): void {
   const s = u.build!;
+  if (s.auto) { u.rejected.set(-s.id, w.tick + AUTO_SKIP); endAutoRepair(u); return; }
   if (u.area && (u.area.kind === 'repair' || u.area.kind === 'assist')) {
     if (kind === 'unreachable' && s.id) {
       u.area.skip.add(s.id);
@@ -521,6 +525,13 @@ function fail(w: World, u: Unit, kind: News['kind'], r: Rect): void {
   if (s.tiles && (kind === 'occupied' || kind === 'unreachable')) { moveOn(w, u); return; }
   w.news.push({ kind, owner: u.owner, what: s.kind, at: centreOf(r), unitId: u.id });
   endBuild(w, u);
+}
+
+/** Itse aloitettu korjaus loppui: keruu jatkuu siitä, mihin se jäi, ja joutilas palaa paikalleen. Pelaajalle ei kerrota mitään. */
+export function endAutoRepair(u: Unit): void {
+  u.build = null;
+  u.spot = null; u.worked = 0; u.misses = 0; u.restUntil = 0;
+  halt(u);
 }
 
 /** Rakentaminen päättyi tai ei onnistunut: seuraava vaihe, aiempi työ tai koti. */

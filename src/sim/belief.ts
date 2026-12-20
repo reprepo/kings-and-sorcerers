@@ -6,7 +6,7 @@ import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isPointSpell, isSkeleton, satisfiesBuilding } from './data';
+import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isPointSpell, isSkeleton, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
@@ -361,8 +361,9 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     if (given.kind === 'none' && !given.then?.length && given.autocast === undefined && SETTINGS.every((k) => given[k] === undefined)) { refresh(w, b); return; }
   }
 
-  if (given.autocast && given.kind === 'none' && !given.then?.length) { // automaattitila on vain velholla: muille ei lähde viestinviejää
-    group = group.filter((g) => g.kind === 'sorcerer' && !g.thrall);
+  if (given.autocast && given.kind === 'none' && !given.then?.length) { // automaattitila on vain loitsun osaavilla: muille ei lähde viestinviejää
+    const { spell } = given.autocast;
+    group = group.filter((g) => canAutocast(g.kind, spell) && !g.thrall);
     if (group.length === 0) return;
   }
   const wanted = stepSpecs(given);
@@ -1366,7 +1367,7 @@ function seeMines(w: World, b: Belief): void {
       counts = new Map();
       for (let i = 0; i < w.units.length; i++) {
         const o = w.units[i];
-        if (!o.dead && o.kind === 'worker' && !o.thrall && !o.build && o.gather?.kind === 'gold') {
+        if (!o.dead && o.kind === 'worker' && !o.thrall && (!o.build || o.build.auto) && o.gather?.kind === 'gold') {
           counts.set(o.gather.tile, (counts.get(o.gather.tile) ?? 0) + 1);
         }
       }

@@ -109,6 +109,7 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
       ...Object.entries(UNIT_KEYS).map(([k, v]): [string, string] => [`unit.${k}`, v]),
       ...Object.entries(WORKER_KEYS).map(([k, v]): [string, string] => [`worker.${k}`, v]),
       ...BUILD_TAB_KEYS.map((v, i): [string, string] => [`tab.${i}`, v]),
+      ['auto.repair', AUTOCAST_KEYS.repair.label.toLowerCase()],
     ];
     BUILD_GROUPS.forEach((group, i) => {
       const entries: [string, string | undefined][] = [
@@ -128,6 +129,7 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
       ...Object.entries(STANCE_KEYS).map(([k, v]): [string, string] => [`stance.${k}`, v]),
       ['worker.assist', WORKER_KEYS.assist],
       ['worker.repair', WORKER_KEYS.repair],
+      ['auto.repair', AUTOCAST_KEYS.repair.label.toLowerCase()],
       ['build.main', BUILD_KEYS.main],
     ];
     assertUniqueKeys('king-only', entries);
@@ -143,11 +145,15 @@ describe('ristiriidattomuus kaikissa konteksteissa', () => {
       ...Object.entries(COMBAT_KEYS).map(([k, v]): [string, string] => [`combat.${k}`, v]),
       ...Object.entries(STANCE_KEYS).map(([k, v]): [string, string] => [`stance.${k}`, v]),
       ...spells.map((k): [string, string] => [`spell.${k}`, SPELL_KEYS[k]]),
-      ...Object.entries(AUTOCAST_KEYS).map(([k, v]): [string, string] => [`auto.${k}`, v.label.toLowerCase()]),
+      ...Object.entries(AUTOCAST_KEYS).filter(([k]) => k !== 'repair').map(([k, v]): [string, string] => [`auto.${k}`, v.label.toLowerCase()]),
       ...(own === 'necromancer' ? [['special.trap', SPECIAL_KEYS.trap] as [string, string]] : []), // ruutikärry on Brutella
       ];
       assertUniqueKeys(`combat-mixed(${own})`, entries);
     }
+  });
+
+  it('Shift+C on tarkoituksella yhteinen: manaajan automaattinosto ja työläisen automaattikorjaus kytkeytyvät sekavalinnassa molemmat', () => {
+    expect(AUTOCAST_KEYS.repair).toEqual(AUTOCAST_KEYS.raiseDead);
   });
 
   it('B kaivaa M.O.L.E:n ja laskee griippiratsastajan: yhteinen näppäin on tarkoituksellinen, ja sekavalinnassa se kytkee molemmat', () => {
