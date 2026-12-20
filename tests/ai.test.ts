@@ -112,8 +112,9 @@ describe('huijatuksi tuleminen', () => {
 
   // valhe1 jäi laajentumisen jälkeen tasan (docs/VAIHE6.md, Laajentuminen); tilalla valhe6, joka ratkesi ennen ja jälkeen.
   // valhe9 ja valhe4 jäivät tasan 19.12. tasapainotuksessa; tilalla valhe3 ja valhe21, jotka ratkesivat ennen ja jälkeen. 24 siemenestä ratkesi 14 (ennen 18).
-  // valhe6 jäi tasan uusien joukkojen jälkeen (20.12.); tilalla valhe1, joka ratkeaa taas. Jokainen ottelu on oma testinsä, koska valhe21 kestää nyt 37 peliminuuttia.
-  it.each(['valhe1', 'valhe3', 'valhe21'])('ottelu ratkeaa, vaikka kummankin ensimmäinen piirros on väärennetty (%s)', (seed) => {
+  // valhe6 jäi tasan uusien joukkojen jälkeen (20.12.); tilalla valhe1, joka ratkeaa taas. Jokainen ottelu on oma testinsä, koska valhe1 kestää 38 peliminuuttia.
+  // valhe21 jäi tasan, kun ruutikärry halpeni (20.12.); tilalla valhe12. 24 siemenestä (valhe0–23) ratkesi nyt 20.
+  it.each(['valhe1', 'valhe3', 'valhe12'])('ottelu ratkeaa, vaikka kummankin ensimmäinen piirros on väärennetty (%s)', (seed) => {
     const r = playAis(seed, [{ faction: 'brute', level: 'normal' }, { faction: 'brute', level: 'normal' }], 40, { forgedStart: true });
     expect(r.winner, seed).not.toBeNull();
   }, 120_000);

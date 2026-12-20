@@ -84,7 +84,8 @@ describe('räjähdys', () => {
 
   it('räjähdys sytyttää vieressä olevat kärryt ketjuna, jokaisen kerran', () => {
     const a = field();
-    const row = [0, 1.4, 2.8, 4.2].map((x) => cart(a, 40.5 + x, 40.5)), off = cart(a, 40.5 + 4.2 + 1.6, 40.5), foe = dummy(a, 'swordsman', 45.5, 40.5);
+    const gap = POWDER_CART.radius - 0.1, end = 40.5 + 3 * gap; // ketju ylettyy juuri seuraavaan, mutta ei viimeisen ohi
+    const row = [0, 1, 2, 3].map((i) => cart(a, 40.5 + i * gap, 40.5)), off = cart(a, end + gap + 0.2, 40.5), foe = dummy(a, 'swordsman', end + 0.8, 40.5);
     const stone = STATS.catapult.weapon!;
     blast(a.w, 1, { x: 39.5, y: 40.5 }, stone.splash, stone, 1, 0);
     expect(row.every((c) => c.dead)).toBe(true);

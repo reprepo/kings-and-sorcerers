@@ -127,7 +127,7 @@ describe('osumat', () => {
     const blows: { tick: number; hurt: number }[] = [];
     let hp = foe.hp;
     a.run(14 * TPS, () => { if (foe.hp < hp) blows.push({ tick: a.w.tick, hurt: hp - foe.hp }); hp = foe.hp; });
-    // Vahinko arvotaan välillä 14–18, joten syöksy on aina yli puolitoistakertainen heikoimpaan iskuun verrattuna.
+    // Vahinko arvotaan välillä 20–27, joten syöksy on aina yli puolitoistakertainen heikoimpaan iskuun verrattuna.
     const plain = Math.min(...blows.map((b) => b.hurt)), dives = blows.filter((b) => b.hurt > plain * 1.5);
     expect(dives[0]).toBe(blows[0]);
     expect(dives).toHaveLength(2);

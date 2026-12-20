@@ -8,7 +8,9 @@ import { STATS } from '../src/sim/units';
 import { DUEL, arena } from './arena';
 
 type Army = Partial<Record<TrainableKind, number>>;
-interface Trial { name: string; a: Faction; army: Army; mix: Army; sea?: boolean; dig?: boolean }
+/** apart = ruutikärryt ajavat erillään, kukin omaa kohdettaan päin: tiiviinä joukkona ne räjäyttävät toisensa. */
+interface Trial { name: string; a: Faction; army: Army; mix: Army; sea?: boolean; dig?: boolean; apart?: boolean }
+const CART_GAP = 2.8;
 const BASIC: Army = { swordsman: 3, spearman: 2, archer: 3 };
 const one = (k: TrainableKind): Army => ({ [k]: 1 });
 const TRIALS: Trial[] = [
@@ -52,6 +54,8 @@ const TRIALS: Trial[] = [
   { name: '2 griippiä + perusseos – Brute perusseos', a: 'noble', army: { griffinRider: 2, swordsman: 6, spearman: 4, archer: 6 }, mix: BASIC },
   { name: 'Ruutikärry – Noble perusseos', a: 'brute', army: { powderCart: 10 }, mix: BASIC },
   { name: '4 ruutikärryä + perusseos – Noble perusseos', a: 'brute', army: { powderCart: 4, swordsman: 6, spearman: 4, archer: 6 }, mix: BASIC },
+  // Vaihtosuhde vaihtelee kärryjen määrän mukaan, joten voimakkuus on näiden keskiarvo.
+  ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n): Trial => ({ name: `${n} ruutikärryä erillään – Noble perusseos`, a: 'brute', army: { powderCart: n }, mix: BASIC, apart: true })),
 ];
 const price = (k: TrainableKind, f: Faction): number => { const { cost } = trainInfo(k, f); return cost.gold + cost.wood; };
 const total = (army: Army, f: Faction): number => Object.entries(army).reduce((s, [k, n]) => s + n * price(k as TrainableKind, f), 0);
@@ -77,6 +81,10 @@ function fight(t: Trial, b: Army, n: number): { won: number; trade: number } {
   const put = (army: Army, owner: 0 | 1): number[] => {
     const list = (Object.entries(army) as [UnitKind, number][]).flatMap(([k, c]) => Array.from({ length: c }, () => k)).sort((p, q) => STATS[p].range - STATS[q].range);
     return list.map((k, i) => {
+      if (t.apart && k === 'powderCart') {
+        const line = Math.floor(i / 5), wide = Math.min(5, list.length - line * 5);
+        return a.put(owner, k, 48.5 + (owner === 0 ? -1 : 1) * (6 + line * CART_GAP), 48.5 + (i % 5 - (wide - 1) / 2) * CART_GAP + ((n * 37) % 10) / 40).id;
+      }
       const row = Math.floor(i / deep), inRow = Math.min(deep, list.length - row * deep), side = owner === 0 ? -1 : 1;
       const u = a.put(owner, k, 48.5 + side * (6 + row * gap), 48.5 + (i % deep - (inRow - 1) / 2) * gap + ((n * 37) % 10) / 40);
       if (k === 'mole' && t.dig) { u.burrowed = true; u.wantBurrow = true; }
@@ -91,7 +99,10 @@ function fight(t: Trial, b: Army, n: number): { won: number; trade: number } {
       if (us.length === 0 || foes.length === 0) continue;
       const at = { x: foes.reduce((s, u) => s + u.x, 0) / foes.length, y: foes.reduce((s, u) => s + u.y, 0) / foes.length };
       const idle = us.filter((id) => !all.get(id)!.active);
-      if (idle.length > 0) a.command({ unitIds: idle, kind: 'attack', points: [at] }, owner);
+      if (t.apart && ids === A) for (const id of idle) { // suoraan edessä oleva vihollinen on tärkeämpi kuin lähin
+        const me = all.get(id)!, off = (u: typeof me): number => Math.hypot(u.x - me.x, (u.y - me.y) * 2), near = foes.reduce((p, q) => (off(q) < off(p) ? q : p));
+        a.command({ unitIds: [id], kind: 'attack', points: [{ x: near.x, y: near.y }] }, owner);
+      } else if (idle.length > 0) a.command({ unitIds: idle, kind: 'attack', points: [at] }, owner);
     }
   };
   for (let i = 0; i < 180 && alive(A) > 0 && alive(B) > 0; i++) { if (i % 3 === 0) charge(); a.run(20); }

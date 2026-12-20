@@ -64,7 +64,7 @@ export const TRAINING: Record<TrainableKind, TrainInfo> = {
   // Uudet joukot (UUDET_JOUKOT.md, luku 1)
   shieldBearer: { cost: { gold: 80, wood: 30 }, food: 2, seconds: 18 },
   centaur: { cost: { gold: 110, wood: 40 }, food: 3, seconds: 22, requires: ['blacksmith'] },
-  powderCart: { cost: { gold: 70, wood: 60 }, food: 1, seconds: 16, faction: 'brute' },
+  powderCart: { cost: { gold: 50, wood: 35 }, food: 1, seconds: 16, faction: 'brute' },
   minelayer: { cost: { gold: 150, wood: 130 }, food: 3, seconds: 30 },
   pigeon: { cost: { gold: 40, wood: 0 }, food: 0, seconds: 8 },
   griffinRider: { cost: { gold: 200, wood: 80 }, food: 4, seconds: 30, faction: 'noble' },
@@ -261,7 +261,7 @@ export const PIGEON = { searchRadius: 15, fogSpeed: 0.7, letterSeconds: 20, lett
 /** Merimiina: hinta, montako pelaajalla saa olla, räjähdys, laukeamisetäisyys, mistä vihollinen ja raivaaja huomaavat sen, ja väli rivillä. */
 export const SEA_MINE = { gold: 15, max: 12, damage: 160, radius: 1.5, trigger: 0.8, seen: 2, spotted: 4, gap: 1.5 } as const;
 
-export const POWDER_CART = { damage: 220, radius: 1.5, reach: 1.1, walls: 3 } as const;
+export const POWDER_CART = { damage: 220, radius: 1.75, reach: 1.1, walls: 3 } as const;
 /** Linnoitteet, joihin ruutikärryn kerroin vaikuttaa. */
 export const FORTS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'gate', 'scoutTower', 'archerTower', 'cannonTower', 'rocketTower']);
 /** Sukellusvene näkyy viholliselle ja siihen voi osua vain, kun se on enintään näin monen ruudun päässä maasta. */

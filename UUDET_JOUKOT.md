@@ -30,10 +30,10 @@ Kumpikin faction saa kaksi uutta omaa joukkoa: Brute ruutikärryn ja manaajan, N
 |---|---|---|---|---|---|---|---|---|---|
 | Kilpimies | 80 / 30 | 2 | 18 s | 160 | 3 | 2,0 | 7 | 1,1 | 6–9 / 1,5 s |
 | Kentauri | 110 / 40 | 3 | 22 s | 80 | 0 | **3,3** (päätetty) | 8 | **5,5** (päätetty) | **11–15** (päätetty) / 1,5 s |
-| Ruutikärry | 70 / 60 | 1 | 16 s | 90 | 0 | 2,6 | 6 | – | 220 kerran, alue 1,5 |
+| Ruutikärry | 50 / 35 | 1 | 16 s | 90 | 0 | 2,6 | 6 | – | 220 kerran, alue 1,75 |
 | Miinalaiva | 150 / 130 | 3 | 30 s | 260 | 1 | 1,8 | 9 | – | miina 160, alue 1,5 |
 | Viestikyyhky | 40 / 0 | 0 | 8 s | 15 | 0 | 7,0 | 5 | – | – |
-| Griippiratsastaja | 200 / 80 | 4 | 30 s | 200 | 0 | 3,6 | 9 | 1,2 | 14–18 / 1,3 s |
+| Griippiratsastaja | 200 / 80 | 4 | 30 s | 340 | 0 | 3,6 | 9 | 1,2 | 20–27 / 1,3 s |
 | Säävelho | 180 / 80 | 2 | 32 s | 70 | 0 | 2,2 | 8 | 5 | 4–6 / 1,5 s |
 | Manaaja | 180 / 80 | 2 | 32 s | 70 | 0 | 2,2 | 8 | 5 | 4–6 / 1,5 s |
 | Velhon oppilas | **100 / 20** (päätetty) | **1** (päätetty) | **20 s** (päätetty) | **50** (päätetty) | 0 | 2,2 | 8 | – | – |
@@ -70,7 +70,7 @@ Lisävaatimukset: viestikyyhkyn voi tehdä vasta **fortressista** alkaen, joten 
 * **Ansa:** kärryn voi pysäyttää ja naamioida heinäkuormaksi. Se räjähtää, kun vihollinen tulee viereen.
   * Vihollinen näkee heinäkuorman, mutta se näyttää maiseman osalta eikä joukko ala ampua sitä itse. Pelaaja voi käskeä ampumaan sitä. *(ehdotus)*
   * Viestinviejä ja tiedustelija laukaisevat ansan vain, jos pelaaja niin valitsee. *(ehdotus)*
-* **Ketjuräjähdys:** tulipallo tai toinen räjähdys sytyttää 1,5 ruudun säteellä olevat kärryt. Tämä on ainoa tapaus, jossa tuhottu kärry räjähtää. *(säde on ehdotus)*
+* **Ketjuräjähdys:** tulipallo tai toinen räjähdys sytyttää 1,75 ruudun säteellä olevat kärryt. Tämä on ainoa tapaus, jossa tuhottu kärry räjähtää. *(säde on ehdotus)*
 * Säävelhon sumun sisällä kärry ei räjähdä (luku 5).
 
 ## 3. Miinalaiva
@@ -286,7 +286,7 @@ Suunnitelma ei ottanut näihin kantaa.
 * **Luurangot:** seuraavat manaajaa, eikä niitä voi käskeä erikseen. Ne hajoavat, jos manaaja kuolee tai joutuu hallintaan. Kuninkaasta ja kyyhkystä ei jää ruumista, ja griipistä nousee tavallinen luuranko. Ruumiin räjäytys ei vahingoita manaajaa itseään.
 * **Jääsilta:** keskittyy osoitettuun kohtaan. Joukot eivät kierrä loitsittua mutaa eivätkä halkeilevaa jäätä.
 * **Sumu:** puolittaa sisällä olevien näön, ja sisällä olevan näkee vain 3 ruudun päästä. Salama osuu vain joukkoihin.
-* **Miinalaiva:** raivaa vihollisen miinat itsestään, myös laskiessaan omiaan. Omistaja näkee oman miinansa katoamisen heti, myös pimeässä.
+* **Miinalaiva:** raivaa vihollisen miinat itsestään, myös laskiessaan omiaan. Räjähtänyt tai raivattu oma miina poistuu omistajan kartalta vasta, kun hän näkee sen paikan *(päätetty 20.12.2026)*. Siihen asti se lasketaan mukaan 12 miinan rajaan, jottei raja paljasta räjähdystä.
 * **Ruutikärry:** karttaan ei kuulu oikeita heinäkuormia, joten tarkkaavainen vihollinen voi arvata ansan. Siihen osuu vain Hyökkää-käskyllä.
 * **Kilpimies:** kilpi ei suojaa kantajaansa.
 * **Oppilas:** aloitettua ylennystä ei voi perua.

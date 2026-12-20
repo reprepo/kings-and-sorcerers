@@ -6,7 +6,7 @@ import type { BuildingKind, Faction, UnitKind } from '../sim/types';
 const VALUE: Partial<Record<UnitKind, number>> = {
   swordsman: 36, spearman: 24, archer: 30, cavalry: 50, catapult: 55, giant: 115, flyingWagon: 190, fighter: 0, bomber: 110, mole: 105, minicommander: 60, commander: 100, sorcerer: 14,
   // Uudet joukot (UUDET_JOUKOT.md): kilpimies kestää ja torjuu mutta lyö heikosti, griippi iskee ensin kaksinkertaisesti, ruutikärry räjähtää kerran.
-  shieldBearer: 33, centaur: 36, griffinRider: 62, powderCart: 40, weatherMage: 14, necromancer: 14, skeleton: 15, skeletonArcher: 13, skeletonRider: 24,
+  shieldBearer: 33, centaur: 36, griffinRider: 98, powderCart: 40, weatherMage: 14, necromancer: 14, skeleton: 15, skeletonArcher: 13, skeletonRider: 24,
 };
 const TOWER: Partial<Record<BuildingKind, number>> = { archerTower: 80, cannonTower: 120 };
 export const SPEED: Partial<Record<UnitKind, number>> = {
@@ -48,7 +48,7 @@ export const shootsArrows = (kind: UnitKind): boolean => kind === 'archer' || ki
 export const hitsGround = (kind: UnitKind): boolean => isArmed(kind) && kind !== 'fighter';
 /** Voima ilmataistelussa: kuinka paljon joukko satuttaa lentäviä tai kuinka paljon lentävää on kaadettavana. */
 const AIR_VALUE: Partial<Record<UnitKind, number>> = {
-  fighter: 60, archer: 22, centaur: 25, skeletonArcher: 9, sorcerer: 6, weatherMage: 6, necromancer: 6, bomber: 30, flyingWagon: 45, airTransport: 25, griffinRider: 28,
+  fighter: 60, archer: 22, centaur: 25, skeletonArcher: 9, sorcerer: 6, weatherMage: 6, necromancer: 6, bomber: 30, flyingWagon: 45, airTransport: 25, griffinRider: 44,
 };
 export const airValueOf = (kind: UnitKind): number => AIR_VALUE[kind] ?? 0;
 /** Ilmatorjunnan vaarallisuus lentäville (rocket tower = 3) ja kantama ruutuina rakennuksen keskeltä. */

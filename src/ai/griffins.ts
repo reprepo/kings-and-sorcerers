@@ -13,7 +13,9 @@ export const createGriffins = (): Griffins => ({ at: -1e9, raid: null, restUntil
 /** Kouluttaako Air complex nyt griippiratsastajan. */
 export function griffinWanted(m: Mind): boolean {
   if (m.v.faction !== 'noble' || m.skill.griffins === 'never') return false;
-  return unitCount(m, 'griffinRider') < (m.skill.griffins === 'couriers' ? (minute(m) < 18 ? 2 : 3) : 2);
+  // Saarilla vaikea pitää yhden vähemmän: siellä Brute ei saa omaa ruutikärryään meren yli, ja griipit ratkaisisivat ottelut (docs/VAIHE6.md).
+  const most = m.skill.griffins === 'couriers' ? (minute(m) < 18 ? 2 : 3) - (m.isles ? 1 : 0) : 2;
+  return unitCount(m, 'griffinRider') < most;
 }
 
 export function runGriffins(m: Mind, g: Griffins): void {

@@ -410,3 +410,25 @@ Yhden 24 ottelun luku heiluu noin ±15 prosenttiyksikköä: Saariston vaikean ta
 Tasojen järjestys pysyi (Classic, voitot–häviöt–tasan, 12 ottelua): vaikea – tavallinen 9–1–2 (Brute) ja 7–3–2 (Noble), tavallinen – helppo 11–0–1 ja 12–0–0.
 
 Siemeniin sidotut testit: `ai-air` mitta11 → mitta3, `ai` valhe6 → valhe1, `ai-expand` (tavallisten ottelu) mitta6 → mitta3. Tavallisen tason päärakennuksia oli Classicissa 15. minuutilla keskimäärin yhtä monta kuin ennen (Brute 2,5 ja 2,5, Noble 2,6 ja 2,6).
+
+### Vahvempi griippi ja ruutikärry (20.12.2026)
+
+Tavoite on 1,05 × samanhintainen perusseos. Mittaus: `tests/duel-measure.ts`.
+
+| Joukko | Ennen | Nyt | Muutos |
+|---|---|---|---|
+| Griippiratsastaja | 0,65 | 1,04 | Kestävyys 200 → 340, vahinko 14–18 → 20–27 |
+| Ruutikärry | noin 0,8 | 1,07 | Hinta 70 / 60 → 50 / 35, säde 1,5 → 1,75 |
+
+Griipin luku on budjetti, jolla perusseos voittaa puolet taisteluista. Ruutikärry tuhoutuu aina itse, joten sen luku on vaihtosuhde: tuhottujen vihollisten hinta jaettuna kärryjen hinnalla, kun kärryt ajavat 2,8 ruudun välein (keskiarvo 2–12 kärryn ryhmistä). Tiiviinä joukkona kärryt räjäyttävät toisensa, ja vaihtosuhde on vain 0,68 (ennen 0,52). Isompi säde ei yksin auta tiivistä joukkoa, koska se sytyttää myös omat kärryt.
+
+Brute–Noble–tasan, suluissa Bruten osuus ratkenneista:
+
+| Ottelu | Ennen | Nyt |
+|---|---|---|
+| Classic, tavallinen (24) | 11–9–4 (55 %) | 9–10–5 (47 %) |
+| Classic, vaikea (24) | 10–11–3 (48 %) | 8–10–6 (44 %) |
+| Saaristo, tavallinen (48) | 9–13–26 (41 %) | 9–11–28 (45 %) |
+| Saaristo, vaikea (72) | 21–27–24 (44 %) | 23–24–25 (49 %) |
+
+Saariston vaikealla tasolla vahvempi griippi antoi ensin 14–32–26 (30 %), joten siellä tekoäly pitää nyt yhden griipin vähemmän (1, ja 18 minuutin jälkeen 2; `griffins.ts`). Helppo taso ei käytä kumpaakaan joukkoa.

@@ -110,7 +110,7 @@ export const STATS: Record<UnitKind, Stats> = {
   powderCart: stats(90, 0, 2.6, 6, weapon(POWDER_CART.damage, POWDER_CART.damage, 1, POWDER_CART.reach, { splash: POWDER_CART.radius, hits: EXPLOSIVE, look: 'fireball', forts: POWDER_CART.walls })),
   minelayer: stats(260, 1, 1.8, 9),
   pigeon: stats(15, 0, 7.0, 5),
-  griffinRider: stats(200, 0, 3.6, 9, weapon(14, 18, 1.3, 1.2)),
+  griffinRider: stats(340, 0, 3.6, 9, weapon(20, 27, 1.3, 1.2)),
   weatherMage: stats(70, 0, 2.2, 8, weapon(4, 6, 1.5, 5, { hits: AIRBORNE, look: 'bolt' })),
   necromancer: stats(70, 0, 2.2, 8, weapon(4, 6, 1.5, 5, { hits: AIRBORNE, look: 'bolt' })),
   apprentice: stats(50, 0, 2.2, 8),
