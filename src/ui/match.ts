@@ -14,6 +14,9 @@ import {
   isDamaged, isQuotaMode, knownTile, machineRepairCost, productClick, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage,
   type Resource, type Shortage,
 } from './economy';
+import {
+  addBuildings, cancelTargets, isAlike, keepAlike, makersOf, mergeProduction, sameRally, sharedProblem, toggleBuilding, trainTargets,
+} from './building-selection';
 import type { CursorLine, Editor, EditorHost } from './editor';
 import {
   AUTOCAST_KEYS, BUILDING_ACTION_KEYS, PROMOTE_KEY, REPEAT_KEY, BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, SPECIAL_KEYS, SPELL_KEYS, STANCE_KEYS, TOWER_KEYS, UNIT_KEYS, WORKER_KEYS, productKey,
@@ -155,7 +158,7 @@ export class Match {
   readonly el = h('div', { class: 'ottelu' });
   private view: GameView;
   private selected = new Set<number>();
-  private building: number | null = null;       // valittu rakennus, poissulkee joukot
+  private chosen: number[] = [];                // valitut samanlaiset rakennukset, poissulkevat joukot
   private mine: number | null = null;           // valittu kultakaivos, poissulkee joukot ja rakennukset
   private placing: BuildingKind | null = null;  // rakennus, jolle etsitään paikkaa
   private picking: PickMode | null = null;      // loitsu tai korjaus, jolle etsitään kohdetta
@@ -169,7 +172,7 @@ export class Match {
   private dragArea: { action: AreaAction; center: Vec; cursor: Vec; radius: number; scan: AreaScan | null; key: string } | null = null;
   private lastAction: { id: AreaAction; t: number; pushedShift?: boolean } | null = null;
   private dragLine: { mode: 'move' | 'attack' | 'fight'; raw: Vec[]; key: string } | null = null;
-  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, areaAim: null, areaDrag: null, preview: null, formation: null, flashes: [], selectedBuilding: null, selectedMine: null, placing: null, queuedBuilds: [] };
+  private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, areaAim: null, areaDrag: null, preview: null, formation: null, flashes: [], selectedBuildings: [], selectedMine: null, placing: null, queuedBuilds: [] };
   private previewKey = '';
   private placedKey = '';
   private dragFrom: Vec | null = null;          // ruutu, josta rakennuksia vedetään
@@ -247,9 +250,10 @@ export class Match {
       commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), toggleShieldWall: () => this.toggleShieldWall(), toggleLand: () => this.toggleLand(), toggleTrap: (k) => this.toggleTrap(k), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
       idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(), toggleUnitRepeat: () => this.toggleUnitRepeat(),
       gather: (what) => this.gatherNearest(what), assist: () => this.assistNearest(), build: (k) => this.startPlacing(k),
-      train: (id, k) => this.train(id, k), cancelTrain: (id, i) => this.cancelTrain(id, i), cancelBuild: (id) => this.cancelBuild(id),
-      trainPigeon: (id) => this.train(id, 'pigeon'),
-      adjustProduct: (id, k, right, shift) => this.adjustProduct(id, k, right, shift),
+      cancelTrain: (id, i) => this.cancelTrain(id, i), cancelBuild: (id) => this.cancelBuild(id),
+      trainPigeon: (id) => this.train(this.view.buildings.filter((b) => b.id === id), 'pigeon'),
+      adjustProduct: (k, right, shift) => this.adjustProduct(k, right, shift),
+      pickBuilding: (id) => { const b = this.view.buildings.find((x) => x.id === id); if (b) this.selectBuildings([b]); },
       rally: () => this.setRallyAim(), clearRally: () => this.clearRally(), toggleRepeat: () => this.toggleRepeat(),
       toggleProdMode: () => this.toggleProdMode(), towerGround: () => this.setTowerAim(), towerStop: () => this.stopTower(),
       repair: () => this.repairAim(), cast: (s) => this.castAim(s), toggleAutocast: (s) => this.toggleAutocast(s), promote: (id) => this.promote(id), release: () => this.release(), forge: () => this.startForging(),
@@ -462,7 +466,7 @@ export class Match {
     if (spectating) {
       if (this.editor) this.closeEditor(null);
       this.selected.clear();
-      this.building = null;
+      this.chosen = [];
       this.collected = [];
       this.setAimMode(null);
       this.setAreaMode(null);
@@ -484,13 +488,13 @@ export class Match {
     // Tähtäys raukeaa, jos kukaan valituista ei enää voi totella sitä.
     const units = this.units();
     if (!units.length) this.collected = [];
-    if (!this.view.buildings.some((b) => b.id === this.building)) this.building = null;
+    this.chosen = keepAlike(this.chosen, this.view.buildings);
     if (!this.view.mines.some((m) => m.tile === this.mine)) this.mine = null;
     if (this.aimMode === 'rally') {
       const b = this.selectedBuilding();
       if (!b || !canRally(b.kind)) this.setAimMode(null);
     } else if (this.aimMode === 'towerGround') {
-      if (!this.aimableTower()) this.setAimMode(null);
+      if (!this.aimableTowers().length) this.setAimMode(null);
     } else if (this.aimMode === 'ground' && !units.some((u) => canAttackGround(u.kind))) {
       this.setAimMode(null);
     } else if (this.aimMode === 'mine') {
@@ -503,7 +507,7 @@ export class Match {
     const { picking } = this;
     if (picking && !recipients(units, picking.type).length) this.picking = null;
     this.overlay.selected = this.selected;
-    this.overlay.selectedBuilding = this.building;
+    this.overlay.selectedBuildings = this.chosen;
     this.overlay.selectedMine = this.mine;
     const queued: RouteView['stops'] = this.collected.map(({ intent: i }) => {
       const areaRadius = 'areaRadius' in i ? i.areaRadius : undefined;
@@ -521,16 +525,17 @@ export class Match {
     const { own, buildings, resources, upgrades } = this.view;
     const { ghosts, remaining } = queuedBuildGhosts(resources, this.view.plannedBuilds, this.collected);
     this.overlay.queuedBuilds = ghosts;
-    const town = this.selectedBuilding(), chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
+    const towns = this.selectedBuildings(), town = towns[0], chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
     this.panel.update({
       units: this.frozen ? [] : units,
       building: this.frozen || !town ? null : {
         building: town,
+        all: towns,
         town: this.view,
-        problem: (k) => this.productProblem(town, k),
+        problem: (k) => sharedProblem(makersOf(towns, k).map((b) => this.productProblem(b, k))),
         rallying: this.aimMode === 'rally',
         towerAiming: this.aimMode === 'towerGround',
-        rallyLabel: this.rallyLabel(town),
+        rallyLabel: sameRally(towns) ? this.rallyLabel(town) : tr('Rally: different places', 'Kokoontuminen: eri paikat'),
         armyCount: (k) => own.filter((u) => u.kind === k && !u.thrall && !u.lost).length, // sama sääntö kuin simulaation kiintiölaskennassa
         tutorial: tutPerms,
       },
@@ -551,7 +556,7 @@ export class Match {
       const slow = this.tutorialSpotlightIntensity(performance.now()) > 0.05 && this.tutorialState.slowMoHint && !this.editor;
       this.tutorialPanel.update(this.tutorialState, slow);
     }
-    this.groupsBar.update(this.groups, own, buildings, this.selected, this.building, this.frozen);
+    this.groupsBar.update(this.groups, own, buildings, this.selected, this.chosen, this.frozen);
     this.thralls.update(this.frozen ? [] : own, this.view.tick);
     this.mail.update(this.frozen || this.editor ? [] : this.view.readLetters ?? []);
     if (this.editor) this.hud.setGuide(this.editor.guide, `${this.net ? '' : tr('The game keeps running. ', 'Peli jatkuu koko ajan. ')}${tr('You can pan and zoom the map as usual.', 'Karttaa voi vierittää ja suurentaa kuten aina.')}`);
@@ -593,7 +598,7 @@ export class Match {
     this.eliminatedOverlay = null;
     this.closeEditor(null);
     this.selected.clear();
-    this.building = null;
+    this.chosen = [];
     this.mine = null;
     this.hud.showGoals(false);
     this.hud.setUiHidden(false);
@@ -639,7 +644,7 @@ export class Match {
     this.openMenu(false);
     this.closeEditor(null);
     this.selected.clear();
-    this.building = null;
+    this.chosen = [];
     this.mine = null;
     this.hud.showGoals(false);
     this.hud.setUiHidden(false);
@@ -761,7 +766,7 @@ export class Match {
       renderer: this.renderer, hud: this.hud,
       get speed() { return m.speed; }, get paused() { return m.paused; }, get ended() { return m.ended; }, get muted() { return m.muted; },
       view: () => this.view,
-      selection: () => [...this.selected, ...(this.building !== null ? [this.building] : [])],
+      selection: () => [...this.selected, ...this.chosen],
       hover: () => (this.input.hover ? this.renderer.screenToTile(this.input.x, this.input.y) : null),
       reload: () => { if (this.ready) { this.reload(); this.checkEnd(); } },
       togglePause: () => this.togglePause(),
@@ -902,7 +907,9 @@ export class Match {
 
   // ---- Valinta ----
   private units(): OwnView[] { return this.view.own.filter((u) => this.selected.has(u.id)); }
-  private selectedBuilding(): BuildingView | null { return this.view.buildings.find((b) => b.id === this.building) ?? null; }
+  /** Valitut rakennukset valintajärjestyksessä. Kaikki ovat samaa perhettä (keepAlike). */
+  private selectedBuildings(): BuildingView[] { return this.chosen.flatMap((id) => this.view.buildings.find((b) => b.id === id) ?? []); }
+  private selectedBuilding(): BuildingView | null { return this.selectedBuildings()[0] ?? null; }
   private selectedMine(): MineView | null { return this.view.mines.find((m) => m.tile === this.mine) ?? null; }
 
   /** Kartalla näkyvät omat joukot. Kuljetuksen kyydissä olevat eivät ole kartalla, joten niihin ei voi osua. */
@@ -929,7 +936,7 @@ export class Match {
   private select(ids: Set<number>): void {
     if (this.frozen) return;
     const changed = !sameSet(ids, this.selected);
-    if (changed || this.building !== null) {
+    if (changed || this.chosen.length) {
       this.sendQueue();
       this.setAimMode(null);
       this.setAreaMode(null);
@@ -939,7 +946,7 @@ export class Match {
     this.selected = ids;
     this.cancelLineDrag();
     this.cancelAreaDrag();
-    this.building = null;
+    this.chosen = [];
     this.mine = null;
     if (this.ready && changed && ids.size > 0) {
       this.audio.play('selectUnit');
@@ -948,11 +955,13 @@ export class Match {
     }
     this.refresh();
   }
-  private selectBuilding(b: BuildingView): void {
-    const changed = this.building !== b.id;
+  private selectBuilding(b: BuildingView): void { this.selectBuildings([b]); }
+  private selectBuildings(list: readonly Pick<BuildingView, 'id'>[]): void {
+    if (this.frozen) return;
+    const ids = list.map((b) => b.id), changed = !sameSet(new Set(ids), new Set(this.chosen));
     this.select(new Set());
     if (changed) this.setAimMode(null);
-    this.building = b.id;
+    this.chosen = ids;
     if (this.ready && changed) this.audio.play('selectBuilding');
     this.refresh();
   }
@@ -972,7 +981,14 @@ export class Match {
     const b = buildingAt(this.view.buildings, tile);
     const m = b ? null : mineAt(this.view.mines, tile);
     const hit = pickNearest(units, sx, sy, this.pickRadius() * (b || m ? 0.6 : 1));
-    if (!hit && b) { if (!shift) this.selectBuilding(b); return; }
+    if (!hit && b) {
+      if (shift && this.selected.size) return; // joukkojen valinta ei katoa vahingossa
+      const same = double ? this.view.buildings.filter((o) => o.id !== b.id && isAlike(o.kind, b.kind) && this.onScreen(this.renderer.tileToScreen(footprintCenter(o)))) : [];
+      const ids = double ? [b.id, ...same.map((o) => o.id)] : [b.id];
+      const next = !shift ? ids : double ? addBuildings(this.chosen, ids, this.view.buildings) : toggleBuilding(this.chosen, b, this.view.buildings);
+      this.selectBuildings(next.map((id) => ({ id })));
+      return;
+    }
     if (!hit && m) { if (!shift) this.selectMine(m); return; }
     if (!hit) { if (!shift) this.select(new Set()); return; }
     if (double) {
@@ -980,6 +996,7 @@ export class Match {
       this.select(shift ? new Set([...this.selected, ...same]) : new Set(same));
     } else this.select(applySelection(this.selected, [hit.id], shift));
   }
+  private onScreen(p: Vec): boolean { return p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight; }
   setDragBox(box: Box | null): void { this.overlay.dragBox = box; }
   boxSelect(box: Box, shift: boolean): void {
     const ids = pickBox(this.screenUnits(), box);
@@ -1013,9 +1030,8 @@ export class Match {
     if (units.length > 0) {
       this.groups.set(n, { kind: 'units', ids: units.map((u) => u.id) });
     } else {
-      const b = this.selectedBuilding();
-      if (!b) return;
-      this.groups.set(n, { kind: 'building', id: b.id });
+      if (!this.chosen.length) return;
+      this.groups.set(n, { kind: 'building', ids: [...this.chosen] });
     }
     this.hud.say(tr(`Group ${n} saved`, `Ryhmä ${n} tallennettu`));
     this.refresh();
@@ -1025,8 +1041,15 @@ export class Match {
     if (this.frozen || this.editor) return;
     const units = this.units();
     if (!units.length) {
-      // Rakennus voi olla ryhmässä vain yksin, joten Shift toimii sille kuten tallennus.
-      if (this.selectedBuilding()) this.saveGroup(n);
+      if (!this.chosen.length) return;
+      // Samanlaiset rakennukset lisätään ryhmään. Joukkojen tai erilaisten rakennusten ryhmä korvautuu.
+      const prev = this.groups.get(n), old = prev?.kind === 'building' ? prev.ids : [];
+      const ids = addBuildings(old, this.chosen, this.view.buildings), fresh = ids.filter((id) => !old.includes(id)).length;
+      this.groups.set(n, { kind: 'building', ids });
+      this.hud.say(getLang() === 'fi'
+        ? `Ryhmään ${n} lisätty ${fresh} ${fresh === 1 ? 'rakennus' : 'rakennusta'}`
+        : `Added ${fresh} ${fresh === 1 ? 'building' : 'buildings'} to group ${n}`);
+      this.refresh();
       return;
     }
     const prev = this.groups.get(n);
@@ -1043,10 +1066,10 @@ export class Match {
     const g = this.groups.get(n);
     if (!g) return;
     if (g.kind === 'building') {
-      const b = this.view.buildings.find((x) => x.id === g.id);
-      if (!b) { this.groups.delete(n); this.refresh(); return; }
-      this.selectBuilding(b);
-      if (center) this.renderer.centerOn(footprintCenter(b));
+      const ids = keepAlike(g.ids, this.view.buildings);
+      if (!ids.length) { this.groups.delete(n); this.refresh(); return; }
+      this.selectBuildings((add ? addBuildings(this.chosen, ids, this.view.buildings) : ids).map((id) => ({ id })));
+      if (center) this.renderer.centerOn(middle(this.view.buildings.filter((b) => ids.includes(b.id)).map(footprintCenter)));
       return;
     }
     const alive = new Set(this.view.own.map((u) => u.id));
@@ -1174,33 +1197,33 @@ export class Match {
     this.setAimMode(this.aimMode === 'rally' ? null : 'rally');
     this.refresh();
   }
-  /** Valittu oma valmis tykkitorni, jolle voi käskeä maapisteen, tai null. */
-  private aimableTower(): BuildingView | null {
-    if (this.frozen || this.selected.size > 0) return null;
-    const b = this.selectedBuilding();
-    return b && canAimTower(b.kind) && b.progress >= 1 ? b : null;
+  /** Valitut omat valmiit tykkitornit, joille voi käskeä maapisteen. */
+  private aimableTowers(): BuildingView[] {
+    if (this.frozen || this.selected.size > 0) return [];
+    return this.selectedBuildings().filter((b) => canAimTower(b.kind) && b.progress >= 1);
   }
   /** Tykkitornin G-tähtäys päälle tai pois. */
   setTowerAim(): void {
-    if (!this.aimableTower()) return;
+    if (!this.aimableTowers().length) return;
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.attack) { this.denyLocked(); return; }
     this.stopPlacing();
     this.setAimMode(this.aimMode === 'towerGround' ? null : 'towerGround');
     this.refresh();
   }
-  /** Klikkaus kartalla G-tähtäyksessä: torni ampuu kohtaa, jos se on kantamalla. Metsässä tähdätään puuruudun keskelle. */
+  /** Klikkaus kartalla G-tähtäyksessä: kohtaa ampuvat ne valitut tornit, joiden kantamalla se on. Metsässä tähdätään puuruudun keskelle. */
   towerAimAt(sx: number, sy: number, shift: boolean): void {
-    const b = this.aimableTower();
-    if (!b) return;
+    const towers = this.aimableTowers();
+    if (!towers.length) return;
     const raw = clampToMap(this.renderer.screenToTile(sx, sy), this.mapSize);
     const at = this.treeAt(raw) ? { x: Math.floor(raw.x) + 0.5, y: Math.floor(raw.y) + 0.5 } : raw;
-    if (!towerReaches(b, at)) {
+    const able = towers.filter((b) => towerReaches(b, at));
+    if (!able.length) {
       this.audio.play('uiError');
       this.hud.say(tr('Out of the tower\'s range', 'Tornin kantaman ulkopuolella'));
       return;
     }
-    this.game.aimTower(b.id, at);
+    for (const b of able) this.game.aimTower(b.id, at);
     this.flash(at, 'attack');
     this.audio.play('orderAttack');
     if (!shift) this.setAimMode(null);
@@ -1208,59 +1231,68 @@ export class Match {
   }
   /** Tykkitorni lopettaa maapisteen ampumisen ja palaa ampumaan lähintä vihollista. */
   stopTower(): void {
-    const b = this.aimableTower();
-    if (!b) return;
+    const towers = this.aimableTowers();
+    if (!towers.length) return;
     if (this.aimMode === 'towerGround') this.setAimMode(null);
-    if (!b.aim) { this.refresh(); return; }
-    this.game.aimTower(b.id, null);
+    const firing = towers.filter((b) => b.aim);
+    if (!firing.length) { this.refresh(); return; }
+    for (const b of firing) this.game.aimTower(b.id, null);
     this.audio.play('orderStop');
     this.reload();
   }
+  /** Sama kokoontumispiste kaikille valituille rakennuksille. */
+  private setRallyAll(rally: RallyPoint | null): void { for (const id of this.chosen) this.game.setRally(id, rally); }
   clearRally(): void {
     if (this.frozen) return;
     const b = this.selectedBuilding();
     if (!b || !canRally(b.kind)) return;
-    this.game.setRally(b.id, null);
+    this.setRallyAll(null);
     if (this.aimMode === 'rally') this.setAimMode(null);
     this.audio.play('uiClick');
     this.reload();
   }
-  /** Vaihtaa valitun tuotantorakennuksen jono- ja kiintiötilan välillä. */
+  /** Vaihtaa valitut tuotantorakennukset jono- ja kiintiötilan välillä. Eri tiloissa olevat menevät ensin kaikki kiintiötilaan. */
   toggleProdMode(): void {
     if (this.frozen || this.ended) return;
-    const b = this.selectedBuilding();
-    if (!b || !canRally(b.kind)) return;
-    this.game.setProdMode(b.id, isQuotaMode(b) ? 'queue' : 'quota');
+    const list = this.selectedBuildings().filter((b) => canRally(b.kind));
+    if (!list.length) return;
+    const mode = list.every(isQuotaMode) ? 'queue' : 'quota';
+    for (const b of list) this.game.setProdMode(b.id, mode);
     this.audio.play('uiClick');
     this.reload();
   }
-  /** Tuotenapin klikkaus (BAR): vasen +1, oikea -1, Shift ±5. Jonotilassa jono, kiintiötilassa tavoite. */
-  adjustProduct(buildingId: number, kind: ProductKind, right: boolean, shift: boolean): void {
-    const b = this.view.buildings.find((x) => x.id === buildingId);
-    if (this.ended || !b) return;
-    const click = productClick(b, kind, right, shift);
+  /** Tuotenapin klikkaus (BAR): vasen +1, oikea -1, Shift ±5. Jonotilassa jono, kiintiötilassa tavoite.
+   *  Käsky menee jokaiselle valitulle rakennukselle. Kiintiön tavoite on kaikilla sama, koska se laskee koko armeijan joukot. */
+  adjustProduct(kind: ProductKind, right: boolean, shift: boolean): void {
+    const makers = makersOf(this.selectedBuildings(), kind);
+    if (this.ended || !makers.length) return;
+    const click = productClick(mergeProduction(makers), kind, right, shift);
     if (!click) { if (right) this.audio.play('uiError'); return; }
-    if (click.type === 'train') { this.train(buildingId, kind, click.count); return; }
+    if (click.type === 'train') { this.train(makers, kind, click.count); return; }
     if (click.type === 'cancel') {
-      if (this.game.cancelTrainKind(buildingId, kind, click.count)) this.audio.play('uiClick');
+      const removed = cancelTargets(makers, kind).map((b) => this.game.cancelTrainKind(b.id, kind, click.count));
+      if (removed.includes(true)) this.audio.play('uiClick');
       this.reload();
       return;
     }
-    const problem = this.productProblem(b, kind);
+    const problem = sharedProblem(makers.map((b) => this.productProblem(b, kind)));
     // Kiintiön voi nostaa, vaikka varat puuttuvat juuri nyt; muut esteet (lukko, vaatimus) kerrotaan.
     if (!right && problem && problem.lacks.length === 0) { this.tellShortage(problem); return; }
-    if (this.game.setQuota(buildingId, click.kind, click.target)) this.audio.play(right ? 'uiClick' : 'trainStart');
+    const set = makers.map((b) => this.game.setQuota(b.id, click.kind, click.target));
+    if (set.includes(true)) this.audio.play(right ? 'uiClick' : 'trainStart');
     this.reload();
   }
-  /** Kytkee valitun rakennuksen jonon toiston. */
+  /** Kytkee valittujen rakennusten jonon toiston. Jos se on vain osalla, se menee ensin kaikille päälle. */
   toggleRepeat(): void {
     if (this.frozen) return;
-    const b = this.selectedBuilding();
-    if (!b || !canRally(b.kind)) return;
-    this.game.setRepeat(b.id, !b.repeat);
+    const list = this.selectedBuildings().filter((b) => canRally(b.kind));
+    if (!list.length) return;
+    const on = !list.every((b) => b.repeat);
+    for (const b of list) this.game.setRepeat(b.id, on);
     this.audio.play('uiClick');
     this.reload();
   }
+  /** b = ensimmäinen valittu rakennus. Klikkaus mihin tahansa valittuun nollaa pisteen. */
   private rallyTargetAt(sx: number, sy: number, b: BuildingView): {
     clear?: true;
     rally?: RallyPoint;
@@ -1272,11 +1304,12 @@ export class Match {
   } {
     const fi = getLang() === 'fi';
     const p = this.renderer.screenToTile(sx, sy);
-    if (buildingAt([b], p)) {
+    const all = this.selectedBuildings();
+    if (buildingAt(all, p)) {
       return {
         clear: true, sfx: 'orderMove',
         hint: tr('Reset rally point', 'Nollaa kokoontumispiste'),
-        cls: '', special: b.rally != null,
+        cls: '', special: all.some((x) => x.rally != null),
       };
     }
     const foe = pickNearest(this.foes(), sx, sy, this.pickRadius());
@@ -1369,14 +1402,14 @@ export class Match {
     if (!b || !canRally(b.kind)) return;
     const target = this.rallyTargetAt(sx, sy, b);
     if (target.clear) {
-      this.game.setRally(b.id, null);
+      this.setRallyAll(null);
       this.audio.play(target.sfx);
       if (this.aimMode === 'rally') this.setAimMode(null);
       this.reload();
       return;
     }
     if (target.rally) {
-      this.game.setRally(b.id, target.rally);
+      this.setRallyAll(target.rally);
       const wet = b.kind === 'shipyard' && target.rally.kind === 'move' ? nearestSea(this.knownAt, target.rally.at) : null;
       if (target.flash) this.flash(wet ?? target.rally.at, target.flash);
       this.audio.play(target.sfx);
@@ -1440,11 +1473,12 @@ export class Match {
   handleKey(key: string, shift: boolean): boolean {
     if (this.frozen || this.ended || this.menuOpen || this.editor) return false;
 
-    if (this.building !== null && !this.selected.size) {
-      const b = this.selectedBuilding();
+    if (this.chosen.length && !this.selected.size) {
+      const all = this.selectedBuildings(), b = all[0];
       if (!b) return false;
-      if (b.progress < 1 && key === BUILDING_ACTION_KEYS.cancelBuild) { this.cancelBuild(b.id); return true; }
-      if (this.aimableTower()) {
+      // Työmaan voi perua vain, kun se on valittuna yksin, jottei vahingossa peruunnu montaa.
+      if (all.length === 1 && b.progress < 1 && key === BUILDING_ACTION_KEYS.cancelBuild) { this.cancelBuild(b.id); return true; }
+      if (this.aimableTowers().length) {
         if (key === TOWER_KEYS.ground) { this.setTowerAim(); return true; }
         if (key === TOWER_KEYS.stop) { this.stopTower(); return true; }
       }
@@ -1452,17 +1486,16 @@ export class Match {
         if (key === REPEAT_KEY.key && shift === REPEAT_KEY.shift) { this.toggleRepeat(); return true; }
         if (key === BUILDING_ACTION_KEYS.prodMode) { this.toggleProdMode(); return true; }
         if (key === BUILDING_ACTION_KEYS.rally) { this.setRallyAim(); return true; }
-        if (key === BUILDING_ACTION_KEYS.clearRally && b.rally != null) { this.clearRally(); return true; }
+        if (key === BUILDING_ACTION_KEYS.clearRally && all.some((x) => x.rally != null)) { this.clearRally(); return true; }
       }
-      if (key === PROMOTE_KEY && b.kind === 'manaFountain' && b.progress >= 1) { this.promote(b.id); return true; }
-      for (const k of productsOf(b.kind, this.view.faction, this.view.mapKind ?? 'classic')) {
-        if (b.progress >= 1 || k in TRAINING) { // työmaan jonoon saa lisätä joukkoja
-          if (productKey(b.kind, k) === key) {
-            // Pikanäppäin toimii kuten vasen klikkaus: +1, Shiftin kanssa +5 (kiintiötilassa tavoitteeseen).
-            this.adjustProduct(b.id, k, false, shift);
-            return true;
-          }
-        }
+      const sanctum = all.find((x) => x.kind === 'manaFountain' && x.progress >= 1);
+      if (key === PROMOTE_KEY && sanctum) { this.promote(sanctum.id); return true; }
+      for (const x of all) for (const k of productsOf(x.kind, this.view.faction, this.view.mapKind ?? 'classic')) {
+        if (x.progress < 1 && !(k in TRAINING)) continue; // työmaan jonoon saa lisätä joukkoja
+        if (productKey(x.kind, k) !== key) continue;
+        // Pikanäppäin toimii kuten vasen klikkaus: +1, Shiftin kanssa +5 (kiintiötilassa tavoitteeseen).
+        this.adjustProduct(k, false, shift);
+        return true;
       }
       return false;
     }
@@ -1826,13 +1859,16 @@ export class Match {
     if (tut && !tut.products.includes(kind)) return TUTORIAL_LOCKED();
     return productProblem(this.view, b, kind, this.game.canTrain(b.id, kind));
   }
-  train(buildingId: number, kind: ProductKind, count = 1): void {
-    const b = this.view.buildings.find((x) => x.id === buildingId);
-    if (this.ended || !b) return;
-    const problem = this.productProblem(b, kind);
-    if (problem && problem.lacks.length === 0) { this.tellShortage(problem); return; }
-    const res = this.game.train(buildingId, kind, count);
-    if (res !== 'ok') { if (problem) this.tellShortage(problem); return; }
+  /** Lisää count kpl jokaisen rakennuksen jonoon. Rakennus, joka ei voi ottaa tuotetta, jää väliin. */
+  private train(makers: readonly BuildingView[], kind: ProductKind, count = 1): void {
+    if (this.ended || !makers.length) return;
+    const problems = new Map(makers.map((b) => [b.id, this.productProblem(b, kind)]));
+    const results = trainTargets(makers, kind, (b) => problems.get(b.id) ?? null).map((b) => this.game.train(b.id, kind, count));
+    if (!results.includes('ok')) {
+      const problem = sharedProblem([...problems.values()]);
+      if (problem) this.tellShortage(problem);
+      return;
+    }
     this.audio.play('trainStart');
     this.reload();
   }
@@ -1846,7 +1882,7 @@ export class Match {
     const b = this.view.buildings.find((x) => x.id === buildingId && x.progress < 1);
     if (this.ended || !b) return;
     this.game.cancelBuild(buildingId);
-    if (this.building === buildingId) this.building = null;
+    this.chosen = this.chosen.filter((id) => id !== buildingId);
     this.reload();
   }
   /** Näkymä päivittyy heti, myös tauon aikana. Saman askeleen lyöntejä ei toisteta. */
@@ -2525,38 +2561,38 @@ export class Match {
     if (this.canSetRally()) {
       const b = this.selectedBuilding();
       if (!b || !canRally(b.kind)) return;
-      if (buildingAt([b], p)) {
-        this.game.setRally(b.id, null);
+      if (buildingAt(this.selectedBuildings(), p)) {
+        this.setRallyAll(null);
         this.audio.play('orderMove');
       } else {
         const eb = enemyBuildingAt(this.view, p);
         const tb = eb ? null : buildingAt(this.view.buildings, p);
         const res = !eb && !tb ? resourceAt(this.view, p) : null;
         if (eb) {
-          this.game.setRally(b.id, { kind: 'attack', at: eb.at, buildingId: eb.id });
+          this.setRallyAll({ kind: 'attack', at: eb.at, buildingId: eb.id });
           this.flash(eb.at, 'attack');
           this.minimap.ping(eb.at, 'attack');
           this.audio.play('orderAttack');
         } else if (tb && tb.progress < 1) {
           const at = footprintCenter(tb);
-          this.game.setRally(b.id, { kind: 'assist', at, buildingId: tb.id });
+          this.setRallyAll({ kind: 'assist', at, buildingId: tb.id });
           this.flash(at, 'build');
           this.minimap.ping(at, 'build');
           this.audio.play('orderBuild');
         } else if (tb && isDamaged(tb)) {
           const at = footprintCenter(tb);
-          this.game.setRally(b.id, { kind: 'repair', at, buildingId: tb.id });
+          this.setRallyAll({ kind: 'repair', at, buildingId: tb.id });
           this.flash(at, 'build');
           this.minimap.ping(at, 'build');
           this.audio.play('orderBuild');
         } else if (res) {
           const at = resourceCenter(this.view, p);
-          this.game.setRally(b.id, { kind: 'gather', at, resource: res });
+          this.setRallyAll({ kind: 'gather', at, resource: res });
           this.flash(at, 'gather');
           this.minimap.ping(at, 'gather');
           this.audio.play('orderGather');
         } else {
-          this.game.setRally(b.id, { kind: 'move', at: p });
+          this.setRallyAll({ kind: 'move', at: p });
           this.flash(p, 'move');
           this.minimap.ping(p, 'move');
           this.audio.play('orderMove');
@@ -2695,13 +2731,15 @@ export class Match {
       const foe = armed && !this.placing && !this.picking && (!aim || aim === 'attack') ? this.foeAt(this.input.x, this.input.y) : null;
       const raze = armed && aim === 'attack' && !foe && !this.placing && !this.picking ? this.razeAt(this.input.x, this.input.y) : null;
       this.overlay.raze = raze?.kept ? null : raze;
-      const tower = aim === 'towerGround' ? this.aimableTower() : null;
+      const towers = aim === 'towerGround' ? this.aimableTowers() : [], tower = towers[0];
       const splash = aim === 'ground' ? groundAimSplash(units) : tower ? TOWERS[tower.kind]?.splash ?? null : null;
       if (splash !== null) this.overlay.aimSplash = splash;
       if (aim === 'ground' || tower) {
         const at = this.renderer.screenToTile(this.input.x, this.input.y);
         lines.push({ text: tr('Attack ground', 'Ammu kohtaan'), cls: 'attack' });
-        if (tower && !towerReaches(tower, at)) lines.push({ text: tr('Out of the tower\'s range', 'Tornin kantaman ulkopuolella'), cls: 'attack' });
+        const able = towers.filter((b) => towerReaches(b, at)).length;
+        if (able > 0 && able < towers.length) lines.push({ text: tr(`In range of ${able}/${towers.length} towers`, `Kantamalla ${able}/${towers.length} tornilla`), cls: 'rakennus' });
+        if (tower && !able) lines.push({ text: tr('Out of the tower\'s range', 'Tornin kantaman ulkopuolella'), cls: 'attack' });
         else if (this.treeAt(at) && (tower || units.some((u) => fellsTrees(u.kind)))) {
           lines.push({ text: tr(`Fells the tree in ${CATAPULT_TREE_HITS} hits`, `Kaataa puun ${CATAPULT_TREE_HITS} osumalla`), cls: 'rakennus' });
         }
@@ -2872,7 +2910,7 @@ interface Raze extends Foe { ally: boolean; r: number; kept?: true }
 /** Oma tai liittolaisen yksikkö hiiren kohdalla seurattavaksi. */
 interface Friend { id: number; kind: UnitKind; ally: boolean; at: Vec }
 
-function middle(units: readonly OwnView[]): Vec {
+function middle(units: readonly Vec[]): Vec {
   const n = Math.max(1, units.length);
   return { x: units.reduce((a, u) => a + u.x, 0) / n, y: units.reduce((a, u) => a + u.y, 0) / n };
 }

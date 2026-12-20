@@ -2,6 +2,7 @@
 import { getLang, tr } from '../i18n';
 import type { BuildingKind, BuildingView, Faction, OwnView, UnitKind } from '../sim/types';
 import { h, setAttr, setText, show } from './dom';
+import { keepAlike } from './building-selection';
 import { buildingPicture, unitPicture } from './icons';
 import { KIND_ORDER } from './logic';
 import { BUILDING_NAMES, cap, KIND_NAMES } from './names';
@@ -11,7 +12,7 @@ const KIND_RANK = new Map<UnitKind, number>(KIND_ORDER.map((k, i) => [k, i]));
 
 export type ControlGroup =
   | { kind: 'units'; ids: number[] }
-  | { kind: 'building'; id: number };
+  | { kind: 'building'; ids: number[] }; // samanlaisia rakennuksia valintajärjestyksessä
 
 export type ResolvedGroup =
   | {
@@ -26,9 +27,11 @@ export type ResolvedGroup =
   | {
       key: number;
       kind: 'building';
-      id: number;
+      ids: number[];
+      /** Ensimmäisen laji: se näkyy kuvakkeessa. */
       buildingKind: BuildingKind;
       progress: number;
+      /** Kaikkien jonot yhteensä. */
       queueLength: number;
       queueProgress: number;
       selected: boolean;
@@ -77,41 +80,29 @@ export function pruneGroups(
   const aliveBuildings = new Set(buildings.map((b) => b.id));
   let changed = false;
   for (const [key, g] of [...groups]) {
-    if (g.kind === 'building') {
-      if (!aliveBuildings.has(g.id)) {
-        groups.delete(key);
-        changed = true;
-      }
-    } else {
-      const seen = new Set<number>();
-      const next: number[] = [];
-      for (const id of g.ids) {
-        if (aliveUnits.has(id) && !seen.has(id)) {
-          seen.add(id);
-          next.push(id);
-        }
-      }
-      if (!next.length) {
-        groups.delete(key);
-        changed = true;
-      } else if (next.length !== g.ids.length) {
-        g.ids = next;
-        changed = true;
-      }
+    const alive = g.kind === 'building' ? aliveBuildings : aliveUnits;
+    const next = [...new Set(g.ids)].filter((id) => alive.has(id));
+    if (!next.length) {
+      groups.delete(key);
+      changed = true;
+    } else if (next.length !== g.ids.length) {
+      g.ids = next;
+      changed = true;
     }
   }
   return changed;
 }
 
-/** Onko ryhmä juuri nyt valittuna. */
+/** Onko ryhmä juuri nyt valittuna. liveIds = ryhmän elossa olevat joukot tai pystyssä olevat rakennukset. */
 export function isGroupSelected(
   group: ControlGroup,
-  liveUnitIds: readonly number[],
+  liveIds: readonly number[],
   selectedUnits: ReadonlySet<number>,
-  selectedBuildingId: number | null,
+  selectedBuildings: readonly number[],
 ): boolean {
-  if (group.kind === 'building') return selectedBuildingId !== null && group.id === selectedBuildingId;
-  return selectedBuildingId === null && liveUnitIds.length > 0 && liveUnitIds.every((id) => selectedUnits.has(id));
+  if (!liveIds.length) return false;
+  if (group.kind === 'building') return liveIds.every((id) => selectedBuildings.includes(id));
+  return !selectedBuildings.length && liveIds.every((id) => selectedUnits.has(id));
 }
 
 /** Ratkaisee aktiiviset ryhmät numerojärjestyksessä 1–9 näyttöä varten. */
@@ -120,7 +111,7 @@ export function resolveGroups(
   own: readonly OwnView[],
   buildings: readonly BuildingView[],
   selectedUnits: ReadonlySet<number>,
-  selectedBuildingId: number | null,
+  selectedBuildings: readonly number[],
 ): ResolvedGroup[] {
   if (!groups.size) return [];
   const ownById = new Map<number, OwnView>(own.map((u) => [u.id, u]));
@@ -130,17 +121,18 @@ export function resolveGroups(
     const g = groups.get(key);
     if (!g) continue;
     if (g.kind === 'building') {
-      const b = buildingById.get(g.id);
+      const ids = keepAlike(g.ids, buildings), all = ids.map((id) => buildingById.get(id)!), b = all[0];
       if (!b) continue;
+      const busy = all.find((x) => x.queue.length > 0);
       out.push({
         key,
         kind: 'building',
-        id: b.id,
+        ids,
         buildingKind: b.kind,
         progress: b.progress,
-        queueLength: b.queue.length,
-        queueProgress: b.queue[0]?.progress ?? 0,
-        selected: isGroupSelected(g, [], selectedUnits, selectedBuildingId),
+        queueLength: all.reduce((n, x) => n + x.queue.length, 0),
+        queueProgress: busy?.queue[0]?.progress ?? 0,
+        selected: isGroupSelected(g, ids, selectedUnits, selectedBuildings),
       });
     } else {
       const seen = new Set<number>();
@@ -164,7 +156,7 @@ export function resolveGroups(
         count: live.length,
         leadKind,
         mixed,
-        selected: isGroupSelected(g, ids, selectedUnits, selectedBuildingId),
+        selected: isGroupSelected(g, ids, selectedUnits, selectedBuildings),
       });
     }
   }
@@ -174,7 +166,7 @@ export function resolveGroups(
 function groupSummary(g: ResolvedGroup): string {
   const fi = getLang() === 'fi';
   if (g.kind === 'building') {
-    const name = BUILDING_NAMES[g.buildingKind];
+    const name = BUILDING_NAMES[g.buildingKind] + (g.ids.length > 1 ? ` ×${g.ids.length}` : '');
     if (g.progress < 1) {
       const pct = Math.max(0, Math.min(100, Math.round(g.progress * 100)));
       return fi ? `${name} (rakenteilla ${pct}\u00a0%)` : `${name} (building ${pct}%)`;
@@ -222,7 +214,7 @@ function signatureOf(resolved: readonly ResolvedGroup[], hidden: boolean): strin
     if (g.kind === 'units') {
       s += `|${g.key}:u:${g.leadKind}:${g.count}:${g.mixed ? 1 : 0}:${g.selected ? 1 : 0}`;
     } else {
-      s += `|${g.key}:b:${g.buildingKind}:${pctOf(g.progress)}:${g.queueLength}:${pctOf(g.queueProgress)}:${g.selected ? 1 : 0}`;
+      s += `|${g.key}:b:${g.buildingKind}:${g.ids.length}:${pctOf(g.progress)}:${g.queueLength}:${pctOf(g.queueProgress)}:${g.selected ? 1 : 0}`;
     }
   }
   return s;
@@ -252,10 +244,10 @@ export class ControlGroupsBar {
     own: readonly OwnView[],
     buildings: readonly BuildingView[],
     selectedUnits: ReadonlySet<number>,
-    selectedBuildingId: number | null,
+    selectedBuildings: readonly number[],
     hidden = false,
   ): void {
-    const resolved = hidden ? [] : resolveGroups(groups, own, buildings, selectedUnits, selectedBuildingId);
+    const resolved = hidden ? [] : resolveGroups(groups, own, buildings, selectedUnits, selectedBuildings);
     const sig = signatureOf(resolved, hidden);
     if (sig === this.lastSig) return;
     this.lastSig = sig;

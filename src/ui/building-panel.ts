@@ -3,6 +3,7 @@ import { getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade, isResearch } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
+import { makersOf, mergeProduction } from './building-selection';
 import { button, h, setAttr, setText, show } from './dom';
 import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
@@ -13,9 +14,10 @@ import { PromoteBox } from './promote';
 import { Shop, type Offer, type Ware } from './shop';
 
 export interface BuildingActions {
-  train(buildingId: number, kind: ProductKind): void;
-  /** Tuotenapin klikkaus: vasen +1, oikea -1, Shift ±5. Jonotilassa jono, kiintiötilassa tavoite. */
-  adjustProduct(buildingId: number, kind: ProductKind, right: boolean, shift: boolean): void;
+  /** Tuotenapin klikkaus: vasen +1, oikea -1, Shift ±5. Jonotilassa jono, kiintiötilassa tavoite. Koskee kaikkia valittuja rakennuksia. */
+  adjustProduct(kind: ProductKind, right: boolean, shift: boolean): void;
+  /** Valitsee monesta valitusta vain tämän rakennuksen. */
+  pickBuilding(buildingId: number): void;
   /** Viestikyyhkyn tyhjän paikan klikkaus: yksi kyyhky koulutusjonoon. */
   trainPigeon(buildingId: number): void;
   cancelTrain(buildingId: number, index: number): void;
@@ -33,7 +35,10 @@ export interface BuildingActions {
 }
 /** Kaikki, mistä rakennuksen paneeli piirretään. */
 export interface BuildingState {
+  /** Ensimmäisenä valittu. */
   building: BuildingView;
+  /** Kaikki valitut samanlaiset rakennukset, building mukaan lukien. */
+  all: readonly BuildingView[];
   town: Pick<GameView, 'buildings' | 'upgrades' | 'faction' | 'resources'> & Partial<Pick<GameView, 'own' | 'routes' | 'research' | 'mapKind'>>;
   problem(kind: ProductKind): Shortage | null;
   rallying: boolean;
@@ -106,19 +111,22 @@ export class BuildingPanel {
   private queueTitle = h('h3');
   private slots: { el: HTMLButtonElement; name: HTMLElement; bar: HTMLElement }[] = [];
   private note = h('p', { class: 'selitys' });
+  private queue: HTMLElement;
+  private rows = h('div', { class: 'rakennusrivit', role: 'group', 'aria-label': tr('Selected buildings', 'Valitut rakennukset') });
+  private rowDoms: Row[] = [];
   private towerBox: HTMLElement;
   private towerGroundBtn: HTMLButtonElement;
   private towerStopBtn: HTMLButtonElement;
   private towerStatus = h('p', { class: 'tila' });
 
-  constructor(faction: Faction, act: BuildingActions) {
+  constructor(faction: Faction, private act: BuildingActions) {
     const wares = new Map<ProductKind, Ware>();
     for (const b of Object.keys(BUILDINGS) as BuildingKind[]) for (const k of productsOf(b, faction)) {
       wares.set(k, { name: productName(k), picture: productPicture(k, faction), ...(isTrainable(k) ? { help: UNIT_HELP[k] } : isResearch(k) ? { help: researchHelp(k, faction) } : {}) });
       this.pictures.set(k, productPicture(k, faction));
     }
-    this.shop = new Shop(wares, (k, how) => act.adjustProduct(this.id, k, how.right, how.shift), true);
-    const queue = h('div', { class: 'jono', role: 'group', 'aria-label': tr('Queue', 'Jono') });
+    this.shop = new Shop(wares, (k, how) => act.adjustProduct(k, how.right, how.shift), true);
+    const queue = this.queue = h('div', { class: 'jono', role: 'group', 'aria-label': tr('Queue', 'Jono') });
     for (let i = 0; i < SLOT_SHOW; i++) {
       const bar = h('b'), name = h('span', { class: 'nimi' });
       const el = h('button', { type: 'button', onclick: () => act.cancelTrain(this.id, i) }, name, h('i', {}, bar));
@@ -182,7 +190,7 @@ export class BuildingPanel {
     });
     this.promote = new PromoteBox(() => act.promote(this.id), true);
     this.pigeons = new PigeonBox(faction, () => act.trainPigeon(this.id));
-    this.making.append(this.verb, this.unfinished, this.shop.el, this.shop.detail, this.repeatMark, this.queueTitle, queue);
+    this.making.append(this.verb, this.unfinished, this.shop.el, this.shop.detail, this.repeatMark, this.queueTitle, queue, this.rows);
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp, this.cancelBuildBtn);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
       h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp), this.pigeons.el,
@@ -193,15 +201,16 @@ export class BuildingPanel {
     show(this.el, s !== null);
     if (!s) return;
     const fi = getLang() === 'fi';
-    const b = s.building;
+    const b = s.building, all = s.all, many = all.length > 1;
     this.id = b.id;
-    setText(this.title, BUILDING_NAMES[b.kind]);
-    setText(this.hp, `${Math.min(b.maxHp, Math.ceil(b.hp))} / ${b.maxHp}`);
-    setAttr(this.hpBar, 'style', `width:${percent(b.hp, b.maxHp)}%`);
-    this.el.classList.toggle('heikko', b.hp / b.maxHp <= 0.35);
+    setText(this.title, BUILDING_NAMES[b.kind] + (many ? ` ×${all.length}` : ''));
+    const hp = all.reduce((n, x) => n + Math.min(x.maxHp, Math.ceil(x.hp)), 0), maxHp = all.reduce((n, x) => n + x.maxHp, 0);
+    setText(this.hp, `${hp} / ${maxHp}`);
+    setAttr(this.hpBar, 'style', `width:${percent(hp, maxHp)}%`);
+    this.el.classList.toggle('heikko', hp / maxHp <= 0.35);
 
-    const ready = b.progress >= 1;
-    show(this.site, !ready);
+    const ready = all.some((x) => x.progress >= 1);
+    show(this.site, !many && !ready); // monen työmaan eteneminen näkyy riveillä
     const part = Math.floor(b.progress * 100);
     // Työmaa maksetaan kokonaan, kun rakentaja aloittaa sen, joten se ei jää odottamaan varoja.
     setText(this.siteText, fi
@@ -214,20 +223,21 @@ export class BuildingPanel {
       'Valitse työläinen tai kuningas ja paina Auta rakentamaan. Voit myös klikata työmaata hiiren oikealla.',
     ));
 
-    this.pigeons.update(b.pigeons ?? null, b.pigeons ? s.problem('pigeon') : null);
+    const birds = many ? null : b.pigeons ?? null; // lakka on yhden rakennuksen oma, monelle kyyhkyt tilataan tuotenapista
+    this.pigeons.update(birds, birds ? s.problem('pigeon') : null);
 
     const { own, routes } = s.town;
-    this.promote.update(own && routes ? { ...s.town, own, routes } : null, [], b, s.tutorial ?? null);
+    this.promote.update(own && routes ? { ...s.town, own, routes } : null, [], all.find((x) => x.progress >= 1) ?? b, s.tutorial ?? null);
 
     const rallyable = canRally(b.kind);
     show(this.rallyBox, rallyable);
     if (rallyable) {
       setAttr(this.rallyBtn, 'aria-pressed', String(s.rallying));
-      show(this.clearRallyBtn, b.rally != null);
-      setAttr(this.repeatBtn, 'aria-pressed', String(!!b.repeat));
-      const quota = isQuotaMode(b);
-      setAttr(this.prodModeBtn, 'aria-pressed', String(quota));
-      setText(this.prodModeState, quota ? tr('quota', 'kiintiö') : tr('queue', 'jono'));
+      show(this.clearRallyBtn, all.some((x) => x.rally != null));
+      setAttr(this.repeatBtn, 'aria-pressed', pressedOf(all.map((x) => !!x.repeat)));
+      const modes = all.map(isQuotaMode), quota = modes.every(Boolean);
+      setAttr(this.prodModeBtn, 'aria-pressed', pressedOf(modes));
+      setText(this.prodModeState, quota ? tr('quota', 'kiintiö') : modes.includes(true) ? tr('mixed', 'eri tiloja') : tr('queue', 'jono'));
       setText(this.rallyStatus, s.rallyLabel);
     }
 
@@ -236,14 +246,17 @@ export class BuildingPanel {
     show(this.towerStatus, aimable);
     if (aimable) {
       setAttr(this.towerGroundBtn, 'aria-pressed', String(!!s.towerAiming));
-      show(this.towerStopBtn, !!b.aim);
-      setText(this.towerStatus, b.aim
+      const firing = all.filter((x) => x.aim).length;
+      show(this.towerStopBtn, firing > 0);
+      setText(this.towerStatus, firing > 0 && firing < all.length
+        ? tr(`${firing}/${all.length} towers are firing at a chosen spot.`, `${firing}/${all.length} tornia ampuu valittua kohtaa.`)
+        : firing
         ? tr('Firing at the chosen spot.', 'Ampuu valittua kohtaa.')
         : tr('Fires at the nearest enemy on its own.', 'Ampuu itse lähintä vihollista.'));
     }
 
     // Työmaan jonoon saa lisätä joukkoja, mutta kehitykset ja päivitykset odottavat valmista rakennusta.
-    const kinds = productsOf(b.kind, s.town.faction, s.town.mapKind ?? 'classic').filter((k) => ready || isUnit(k));
+    const kinds = [...new Set(all.flatMap((x) => productsOf(x.kind, s.town.faction, s.town.mapKind ?? 'classic').filter((k) => x.progress >= 1 || isUnit(k))))];
     show(this.making, kinds.length > 0);
     show(this.unfinished, !ready);
     const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
@@ -259,17 +272,21 @@ export class BuildingPanel {
     setText(this.verb, (VERBS[b.kind] ?? tr('Train', 'Kouluta')) + upgradesNote);
     this.shop.update(new Map(kinds.map((k): [ProductKind, Offer] => {
       const info = productInfo(s.town, k);
-      const quota = usesQuota(b, k);
+      const makers = makersOf(all, k), joint = mergeProduction(makers), quota = usesQuota(joint, k);
       const have = isUnit(k) ? s.armyCount?.(k as UnitKind) ?? 0 : 0;
       return [k, {
         cost: info?.cost ?? { gold: 0, wood: 0 }, food: info?.food ?? 0, seconds: info?.seconds ?? 0, timeLabel: timeLabel(k),
         // Kiintiön tavoitetta saa muuttaa, vaikka varat eivät juuri nyt riittäisi: tuotanto odottaa varoja.
         problem: quota ? (s.problem(k)?.lacks.length ? null : s.problem(k)) : s.problem(k),
-        key: productKey(b.kind, k),
-        counter: productCounter(b, k, have),
+        key: makers[0] && productKey(makers[0].kind, k),
+        counter: productCounter(joint, k, have),
         ...(isUpgrade(k) && info ? { name: `${productName(k)}, ${tr('lvl', 'taso')}\u00a0${info.level}` } : {}),
       }];
     })));
+    show(this.queue, !many);
+    show(this.rows, many);
+    if (many) { this.updateRows(all); return; }
+
     const waitingQueue = ready && !!b.queue[0]?.unpaid;
     show(this.repeatMark, !!b.repeat || waitingQueue);
     if (waitingQueue) {
@@ -312,5 +329,58 @@ export class BuildingPanel {
       show(slot.bar.parentElement!, !!q && i === 0);
       setAttr(slot.bar, 'style', `width:${q ? Math.round(q.progress * 100) : 0}%`);
     });
+  }
+
+  /** Monta valittua: rivi rakennusta kohti kertoo, mitä on tekeillä ja montako odottaa. Klikkaus valitsee vain sen rakennuksen. */
+  private updateRows(all: readonly BuildingView[]): void {
+    const total = all.reduce((n, b) => n + b.queue.length, 0);
+    show(this.repeatMark, all.some((b) => b.repeat));
+    setText(this.repeatMark, all.every((b) => b.repeat) ? tr('\u21bb Repeat on', '\u21bb Toisto päällä') : tr('\u21bb Repeat on in some', '\u21bb Toisto päällä osassa'));
+    show(this.queueTitle, true);
+    setText(this.queueTitle, tr(`In queues: ${total}. Each building gets the order.`, `Jonoissa ${total}. Käsky menee jokaiselle.`));
+    while (this.rowDoms.length < all.length) {
+      const row = new Row((id) => this.act.pickBuilding(id), this.pictures);
+      this.rowDoms.push(row);
+      this.rows.append(row.el);
+    }
+    this.rowDoms.forEach((row, i) => row.update(all[i] ?? null, i + 1));
+  }
+}
+
+/** Kytkimen tila monelle rakennukselle: kaikilla, ei millään tai vain osalla. */
+const pressedOf = (on: readonly boolean[]): string => (on.every(Boolean) ? 'true' : on.includes(true) ? 'mixed' : 'false');
+
+/** Yksi rakennus monen valinnassa. */
+class Row {
+  readonly el: HTMLButtonElement;
+  private id = -1;
+  private picture = h('span', { class: 'nimi' });
+  private text = h('span', { class: 'teksti' });
+  private more = h('span', { class: 'lisaa' });
+  private bar = h('b');
+  constructor(pick: (id: number) => void, private pictures: ReadonlyMap<ProductKind, HTMLElement | null>) {
+    this.el = h('button', { type: 'button', onclick: () => pick(this.id) }, this.picture, this.text, this.more, h('i', { class: 'palkki' }, this.bar));
+  }
+  update(b: BuildingView | null, nth: number): void {
+    show(this.el, b !== null);
+    if (!b) return;
+    this.id = b.id;
+    const q = b.queue[0], site = b.progress < 1, part = Math.floor((site ? b.progress : q?.progress ?? 0) * 100);
+    if (this.picture.dataset.kind !== (q?.kind ?? '')) {
+      this.picture.dataset.kind = q?.kind ?? '';
+      const pic = q && this.pictures.get(q.kind)?.cloneNode(true);
+      this.picture.replaceChildren(...(pic ? [pic] : []));
+    }
+    const waiting = site ? b.queue.length : Math.max(0, b.queue.length - 1);
+    const now = site ? tr(`under construction ${part}%`, `rakenteilla ${part} %`)
+      : !q ? tr('idle', 'ei tekemistä')
+      : q.unpaid ? tr(`${productName(q.kind)}, waiting for resources`, `${productName(q.kind)}, odottaa varoja`)
+      : `${productName(q.kind)} ${part}${tr('%', '\u00a0%')}`;
+    setText(this.text, `${nth}. ${now}`);
+    setText(this.more, waiting ? `+${waiting}` : '');
+    setAttr(this.bar, 'style', `width:${part}%`);
+    const queued = waiting ? tr(` ${waiting} more in queue.`, ` Lisäksi ${waiting} jonossa.`) : '';
+    const help = `${BUILDING_NAMES[b.kind]} ${nth}: ${now}.${queued} ${tr('Click to select only this building.', 'Klikkaus valitsee vain tämän rakennuksen.')}`;
+    setAttr(this.el, 'title', help); setAttr(this.el, 'aria-label', help);
   }
 }

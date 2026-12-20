@@ -66,7 +66,7 @@ const EMPTY_OVERLAY: Overlay = {
   aim: null,
   preview: null,
   flashes: [],
-  selectedBuilding: null,
+  selectedBuildings: [],
   selectedMine: null,
   placing: null,
 };
