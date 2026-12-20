@@ -9,7 +9,7 @@ import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, SPECIAL_KEYS, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
-import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type PigeonSwitch, type Requested, type Switch } from './logic';
+import { canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
 import { MagicPanel, type MagicActions } from './magic-panel';
@@ -52,7 +52,6 @@ export interface PanelActions extends BuildingActions, MagicActions {
   toggleBurrow(): void;
   toggleShieldWall(): void;
   toggleLand(): void;
-  togglePigeon(): void;
   toggleTrap(key: 'trap' | 'trapAll'): void;
   gather(what: Resource): void;
   assist(): void;
@@ -90,7 +89,7 @@ export interface PanelState {
   messengerFrom: string; // kenen luota lähetti lähtee (suomessa genetiivi)
   burrowNext: boolean;   // kaivautuuko vai nouseeko M.O.L.E seuraavasta painalluksesta
   landNext: boolean;     // laskeutuuko vai nouseeko griippiratsastaja seuraavasta painalluksesta
-  pigeon: (PigeonSwitch & { on: boolean; night: boolean }) | null; // voiko seuraavan käskyn lähettää viestikyyhkyllä ja onko se valittu
+  carrier: Carrier | null; // kuka vie seuraavan käskyn kaukaisille
   leaders: number;       // kuningas ja minikomentajat
   soldiers: number;
   idleScouts: number;
@@ -141,8 +140,6 @@ class QueueList {
     this.list.replaceChildren(...labels.map((t, n) => h('li', {}, `${first + n}. ${t}`)));
   }
 }
-
-const PIGEON_HELP = (): string => tr('Your next order to distant units goes by carrier pigeon: faster than a messenger, but it only tells you whether the order arrived.', 'Seuraava käsky kaukaisille joukoille lähtee viestikyyhkyllä. Se on viestinviejää nopeampi, mutta kertoo vain, menikö käsky perille.');
 
 export class Panel {
   readonly el: HTMLElement;
@@ -201,7 +198,6 @@ export class Panel {
   private shieldWallState = h('span', { class: 'arvo' });
   private land: HTMLButtonElement;
   private landState = h('span', { class: 'arvo' });
-  private pigeonBtn: HTMLButtonElement;
   private trap: HTMLButtonElement;
   private trapState = h('span', { class: 'arvo' });
   private trapAll: HTMLButtonElement;
@@ -279,7 +275,6 @@ export class Panel {
     this.shieldWall.append(this.shieldWallState);
     this.land = button('', () => act.toggleLand(), { key: COMBAT_KEYS.burrow, toggle: true, help: tr('On the ground the griffin heals quickly, but melee units can hit it. It takes off by itself when ordered to move.', 'Maassa griippi paranee nopeasti, mutta lähitaistelijat osuvat siihen. Liikekäskystä se nousee itse.') });
     this.land.append(this.landState);
-    this.pigeonBtn = button(tr('Send by pigeon', 'Lähetä kyyhkyllä'), () => act.togglePigeon(), { toggle: true, help: PIGEON_HELP() });
     this.trap = button(tr('Trap', 'Ansa'), () => act.toggleTrap('trap'), { key: SPECIAL_KEYS.trap, toggle: true, help: tr('While standing still, the powder cart looks like a haystack to enemies and explodes when one comes next to it. Moving removes the disguise.', 'Paikallaan oleva ruutikärry näyttää viholliselle heinäkuormalta ja räjähtää, kun vihollinen tulee viereen. Liikkeelle lähtö poistaa naamion.') });
     this.trap.append(this.trapState);
     this.trapAll = button(tr('Messengers trigger too', 'Myös viestinviejät laukaisevat'), () => act.toggleTrap('trapAll'), { key: `Shift+${SPECIAL_KEYS.trap.toUpperCase()}`, toggle: true, cls: 'rivittyva', help: tr('Off: enemy messengers and scouts pass the trap without setting it off.', 'Pois: vihollisen viestinviejät ja tiedustelijat kulkevat ansan ohi laukaisematta sitä.') });
@@ -302,7 +297,7 @@ export class Panel {
     this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': tr('Build', 'Rakenna') },
       h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow), this.shop.el, this.shop.detail);
 
-    this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, h('span', { class: 'kaukonapit' }, this.pigeonBtn, this.queryBtn));
+    this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, this.queryBtn);
     for (const k of KIND_ORDER) {
       const name = button('', () => act.onlyKind(k), { cls: 'laji', help: tr('Click to select only these.', 'Klikkaus valitsee vain nämä.') });
       const cells = h('span', { class: 'solut', 'aria-hidden': 'true' });
@@ -458,14 +453,12 @@ export class Panel {
     this.collected.set(tr('Added on Shift release:', 'Lisätään, kun päästät Shiftin:'), state.collected, known.length + 1);
     show(this.farRow, s.live < s.total || s.awaiting > 0);
     this.awaiting.classList.toggle('kylla', s.awaiting > 0);
-    const bird = state.pigeon;
-    setText(this.awaiting, bird?.on ? (bird.waits === 'mine'
-      ? tr("Next order replaces the pigeon's waiting order", 'Seuraava käsky korvaa kyyhkyn odottavan käskyn')
-      : bird.night
-        ? tr('Pigeon takes the next order at dawn', 'Kyyhky vie seuraavan käskyn aamulla')
-        : tr('Pigeon takes the next order', 'Kyyhky vie seuraavan käskyn'))
-      : bird?.waits === 'mine' ? tr('Pigeon delivers the order at dawn', 'Kyyhky vie käskyn aamulla')
-      : !s.awaiting ? (fi ? `Viestinviejä lähtee ${state.messengerFrom} luota` : `Messenger departs from the ${state.messengerFrom}`)
+    const atDawn = state.own.some((u) => u.kind === 'pigeon' && !u.thrall && u.dawnFor?.some((id) => units.some((x) => x.id === id)));
+    setText(this.awaiting, atDawn ? tr('Pigeon delivers the order at dawn', 'Kyyhky vie käskyn aamulla')
+      : !s.awaiting ? (state.carrier === 'pigeon' ? tr('Pigeon carries the order', 'Kyyhky vie käskyn')
+        : state.carrier === 'dawn' ? tr('No free messengers: a pigeon leaves at dawn', 'Ei vapaita viestinviejiä: kyyhky lähtee aamulla')
+        : state.carrier === null ? tr('No free messengers', 'Ei vapaita viestinviejiä')
+        : fi ? `Viestinviejä lähtee ${state.messengerFrom} luota` : `Messenger departs from the ${state.messengerFrom}`)
       : s.awaiting === s.total
         ? tr('Order on the way', 'Käsky matkalla')
         : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));
@@ -481,14 +474,6 @@ export class Panel {
       setText(this.gear, fi
         ? `Aseiden taso ${state.upgrades.weapons}, haarniskojen taso ${state.upgrades.armor}`
         : `Weapons level ${state.upgrades.weapons}, armor level ${state.upgrades.armor}`);
-    }
-    show(this.pigeonBtn, !!bird);
-    if (bird) {
-      setAttr(this.pigeonBtn, 'aria-pressed', String(bird.on)); setAttr(this.pigeonBtn, 'aria-disabled', String(!bird.usable));
-      setButtonLabel(this.pigeonBtn, bird.free ? tr('Send by pigeon', 'Lähetä kyyhkyllä') : tr('Pigeon waits for dawn', 'Kyyhky odottaa aamua'));
-      setAttr(this.pigeonBtn, 'title', bird.free ? PIGEON_HELP()
-        : bird.usable ? tr('Its order has not left yet. Press this, and your next order to the selected units replaces it.', 'Sen käsky ei ole vielä lähtenyt. Paina tätä, niin seuraava käskysi valituille korvaa sen.')
-        : tr('It is at home with an order for other units and leaves at dawn. Select those units to replace the order.', 'Se on kotona muiden joukkojen käskyn kanssa ja lähtee aamulla. Valitse ne joukot, jos haluat korvata käskyn.'));
     }
     const digs = s.burrow.of > 0 && (!tut || tut.commands.burrow), lands = s.land.of > 0 && (!tut || tut.commands.land);
     show(this.burrow, digs); show(this.land, lands);

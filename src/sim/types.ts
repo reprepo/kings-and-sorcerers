@@ -190,7 +190,7 @@ export interface CommandSpec {
   autocast?: { spell: AutoSpell; on: boolean }; // jos annettu, kytkee velhon automaattiloitsun (vain sorcerer)
   shieldWall?: boolean; // jos annettu, kilpimies nostaa kilpimuurin (true) tai laskee sen (false)
   land?: boolean;       // jos annettu, griippiratsastaja laskeutuu maahan (true) tai nousee ilmaan (false)
-  pigeon?: boolean;     // true = kaukaisille käsky lähtee viestikyyhkyllä eikä viestinviejällä (ei koske tilannekyselyä)
+  pigeon?: boolean;     // true = kaukaisille käsky lähtee viestikyyhkyllä, jos sellainen on vapaana, muuten viestinviejällä. Yöllä viestinviejä on ensisijainen (ei koske tilannekyselyä)
   trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään heinäkuormaksi ja räjähtää, kun vihollinen tulee viereen
   trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
   building?: BuildingKind; // build
@@ -370,7 +370,10 @@ export interface BuildingView {
   dock?: SeaSide;                     // telakan merta vasten oleva sivu: laivat lähtevät siltä
   wet?: number;                       // telakan vedessä olevat ruudut bitteinä (dy * size + dx), puuttuu = kokonaan maalla
   aim?: Vec;                          // tykkitornin käsketty maapiste (G), puuttuu = ampuu itse lähintä vihollista
+  pigeons?: PigeonView[];             // fortressissa tai castlessa asuvat viestikyyhkyt, myös matkalla olevat
 }
+/** Viestikyyhky kodissaan: home = vapaana, dawn = odottaa aamua käskyn kanssa, away = matkalla. */
+export interface PigeonView { id: number; state: 'home' | 'dawn' | 'away' }
 /** Kultakaivos sellaisena kuin pelaaja sen tietää. live = näkyy juuri nyt reaaliajassa. */
 export interface MineView {
   tile: number;        // vasemman yläruudun indeksi idx(x, y)

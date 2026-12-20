@@ -1,6 +1,6 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, unitOf, type Belief } from './belief';
+import { buildingView, loftsOf, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { corpseView } from './corpses';
 import { isCaster, isMain } from './data';
@@ -90,7 +90,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
   }
   const mates = alliesOf(w, b.me), mate = mates.find((p) => isPlaying(w, p)) ?? mates[0]; // sama, jolle lahjoitukset menevät
   const ally = mate ? { id: mate.id, faction: mate.faction, kingAlive: !mate.king.dead, linked: b.allyLinked && isPlaying(w, mate), ...(w.colored ? { color: mate.color } : {}) } : null;
-  const buildings = new Array<BuildingView>(b.buildings.length);
+  const buildings = new Array<BuildingView>(b.buildings.length), lofts = loftsOf(w, b);
   for (let i = 0; i < b.buildings.length; i++) {
     const o = b.buildings[i];
     const bv: BuildingView = {
@@ -104,6 +104,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.dock) bv.dock = o.dock;
     if (o.wet) bv.wet = o.wet;
     if (o.aim) bv.aim = { x: o.aim.x, y: o.aim.y };
+    const birds = lofts.get(o.id);
+    if (birds) bv.pigeons = birds;
     buildings[i] = bv;
   }
   const razed = new Set<number>();

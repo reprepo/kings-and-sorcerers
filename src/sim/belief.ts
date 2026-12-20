@@ -15,12 +15,12 @@ import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, star
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, type Way } from './path';
-import { RING_TRIP, dawnComes, roosting } from './pigeons';
+import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, rectDist, sanctumOf, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
-  type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type HayView, type HitView, type IceBreakView, type Job, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PlaceResult,
+  type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type HayView, type HitView, type IceBreakView, type Job, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
   type PlayerId, type QueueStep, type ReadLetterView, type Resources, type ShotView, type RouteView, type SnowMark, type SpellAreaView, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { protectedFromOwn } from './raze';
@@ -79,7 +79,7 @@ export interface Ghost {
 export interface Light { x: number; y: number; px: number; py: number; r: number; scout?: boolean } // scout = scoutin tai vakoojan valo, jossa heikosti näkymätön ei näy
 
 /** Matkalla oleva lähetti ja askel, jolloin sen pitäisi viimeistään olla takaisin. */
-export interface Expected { courierId: number; sentAt: number; dueAt: number; unitIds: number[]; at: Vec; pigeon?: true }
+export interface Expected { courierId: number; sentAt: number; dueAt: number; unitIds: number[]; at: Vec; pigeon?: true; roost?: number } // roost = viestikyyhkyn koti lähtiessä
 
 /** seq = pelaajan oma numero: käskyjen yhteisestä numeroinnista näkyisi, milloin toinen käskee. */
 export interface Pending { seq: number; order: Order; from: Vec; unitIds: number[] }
@@ -390,8 +390,10 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     } else far.push(g);
   }
   if (far.length > 0) {
-    if (given.pigeon && !isQuery(order)) dispatchPigeon(w, b, order, far);
-    else dispatchFarOrder(w, b, order, far);
+    // Kyyhky on nopeampi, joten se vie käskyn aina kun voi. Yöllä se lähtisi vasta aamulla, joten silloin viestinviejä menee edelle.
+    const byPigeon = (): boolean => !!given.pigeon && !isQuery(order) && dispatchPigeon(w, b, order, far);
+    if (w.climate.isNight) dispatchFarOrder(w, b, order, far, byPigeon);
+    else if (!byPigeon()) dispatchFarOrder(w, b, order, far);
   }
   refresh(w, b);
 }
@@ -399,27 +401,25 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
 /** Voiko joukolle antaa käskyjä: matkalla olevaa viestinviejää ei ohjata, ja viestikyyhkyä ei ohjata käsin koskaan. Hallittu tottelee isäntäänsä. */
 export const obeys = (g: Pick<Ghost, 'kind' | 'thrall' | 'busy'>): boolean => g.thrall || (g.kind !== 'pigeon' && (g.kind !== 'messenger' || !g.busy));
 
-/** Lähettää lähimmän vapaan viestikyyhkyn suoraan sen kodista: kuninkaan luona ei käydä. Yöllä se odottaa kotona aamua. */
-function dispatchPigeon(w: World, b: Belief, order: Order, far: Ghost[]): void {
+/** Lähettää lähimmän vapaan viestikyyhkyn suoraan sen kodista: kuninkaan luona ei käydä. Yöllä se odottaa kotona aamua.
+ *  Palauttaa false, jos vapaata kyyhkyä ei ole tai aamu ei koskaan tule. */
+function dispatchPigeon(w: World, b: Belief, order: Order, far: Ghost[]): boolean {
+  if (!dawnComes(w)) return false;
   const farIds = new Set(far.map((g) => g.id));
   // Kotona aamua odottava vapautuu, jos tämä käsky korvaa sen käskyn kokonaan.
   const freed = (c: Courier): boolean => c.sentAt < 0 && supersedes(order, c.order) && c.todo.every((t) => farIds.has(t.id));
   const free = w.units.filter((u) => u.owner === b.me && !u.dead && !u.thrall && roosting(u) && (!u.courier || freed(u.courier)));
   const gap = (u: Unit): number => Math.min(...far.map((g) => dist(u, g)));
   const pigeon = free.sort((p, q) => gap(p) - gap(q) || p.id - q.id)[0];
-  if (!pigeon) {
-    const waits = w.units.some((u) => u.owner === b.me && !u.dead && !u.thrall && roosting(u) && u.courier !== null && u.courier.sentAt < 0);
-    say(w, b, { k: 'noFreePigeons', ...(waits ? { waits } : {}) }, 'bad');
-    return;
-  }
-  if (!dawnComes(w)) { say(w, b, { k: 'pigeonsGrounded' }, 'bad'); return; }
+  if (!pigeon) return false;
   recallWaiting(w, b, order, farIds);
   for (const g of far) dropPending(b, g.id, (old) => supersedes(order, old));
   const { targets } = recordFar(w, b, order, far, pigeon);
   startCourier(w, pigeon, order, targets);
-  if (!w.climate.isNight) { noteCourierDeparted(w, b, pigeon, order, targets); return; }
+  if (!w.climate.isNight) { noteCourierDeparted(w, b, pigeon, order, targets); return true; }
   pigeon.courier!.sentAt = -1; // odottaa aamua (pigeons.ts)
   say(w, b, { k: 'pigeonWaits' }, 'info', pigeon);
+  return true;
 }
 
 /** Uusi käsky korvaa kotona aamua odottavan kyyhkyn käskyn samoille joukoille. */
@@ -445,8 +445,9 @@ export function pigeonLeaves(w: World, b: Belief, u: Unit, c: Courier): boolean 
 }
 
 /** Etsii vapaan viestinviejän ja lähimmän kuninkaan/komentajan; ojentaa käskyn heti tai lähettää heidät toisiaan vastaan.
- *  Oman kuninkaan kuoltua käskyn voi hakea myös liittolaisen kuninkaalta, joka ei itse lähde vastaan: siksi sinne kelpaa vain yhteydessä oleva. */
-function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void {
+ *  Oman kuninkaan kuoltua käskyn voi hakea myös liittolaisen kuninkaalta, joka ei itse lähde vastaan: siksi sinne kelpaa vain yhteydessä oleva.
+ *  instead = kokeillaan, kun viestinviejää ei ole: palauttaa, lähtikö käsky muuten. */
+function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], instead: () => boolean = () => false): void {
   const chiefs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind));
   const me = w.players[b.me], lent = lentKings(w, b.me);
   const farIds = new Set(far.map((g) => g.id));
@@ -471,7 +472,7 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void
     hasFree = chiefs.some((c) => c.dispatches.some(freed)) || me.errands.some(freed);
   }
   if (chiefs.length + lent.length === 0 || !hasFree) {
-    say(w, b, { k: 'noFreeMessengers' }, 'bad');
+    if (!instead()) say(w, b, { k: 'noFreeMessengers' }, 'bad');
     return;
   }
 
@@ -504,7 +505,7 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[]): void
 
   const free = [...b.ghosts.values()].filter((g) => isFreeGhost(g));
   if (free.length === 0) {
-    say(w, b, { k: 'noFreeMessengers' }, 'bad');
+    if (!instead()) say(w, b, { k: 'noFreeMessengers' }, 'bad');
     return;
   }
 
@@ -579,7 +580,7 @@ export function noteCourierDeparted(w: World, b: Belief, courier: Unit, order: O
   b.expected.push({
     courierId: courier.id, sentAt: w.tick,
     dueAt: w.tick + (courier.kind === 'pigeon' ? flightLimit(courier, tripTargets) : tripLimit(b, courier, tripTargets)),
-    unitIds: targets.map((t) => t.id), at: vec(targets[0]!.at), ...(courier.kind === 'pigeon' ? { pigeon: true as const } : {}),
+    unitIds: targets.map((t) => t.id), at: vec(targets[0]!.at), ...(courier.kind === 'pigeon' ? { pigeon: true as const, roost: courier.roost } : {}),
   });
   if (courier.kind === 'pigeon') { say(w, b, { k: 'pigeonSent' }, 'info'); return; }
   say(w, b, { k: 'courierSent', query: isQuery(order) }, 'info');
@@ -1038,6 +1039,24 @@ export function buildingView(o: Building): BuildingView {
   if (o.wet) v.wet = o.wet;
   if (o.aim) v.aim = { x: o.aim.at.x, y: o.aim.at.y };
   return v;
+}
+
+/** Omistajan tuntemat viestikyyhkyt kodeittain. Kuten rajassa (buildings.ts, countOf), matkalla oleva lasketaan, kunnes sitä ei enää odoteta:
+ *  kuolema ei saa näkyä tästä. Kotinsa menettäneen kyyhkyn koti on ensimmäinen jäljellä oleva, jotta se ei paljasta kyyhkyn paikkaa. */
+export function loftsOf(w: World, b: Belief): Map<number, PigeonView[]> {
+  const lofts = new Map<number, PigeonView[]>();
+  for (const o of b.buildings) if (isLoft(o.kind) && o.progress >= 1) lofts.set(o.id, []);
+  const first = lofts.values().next().value;
+  if (!first) return lofts;
+  const add = (id: number, roost: number, state: PigeonView['state']): void => { (lofts.get(roost) ?? first).push({ id, state }); };
+  for (const g of b.ghosts.values()) {
+    if (g.kind !== 'pigeon' || g.thrall || g.lost) continue;
+    const u = w.byId.get(g.id);
+    add(g.id, g.aboard || (u?.roost ?? 0), !g.aboard ? 'away' : u?.courier && u.courier.sentAt < 0 ? 'dawn' : 'home');
+  }
+  for (const e of b.expected) if (e.pigeon && !b.ghosts.has(e.courierId)) add(e.courierId, e.roost ?? 0, 'away');
+  for (const birds of lofts.values()) birds.sort((p, q) => p.id - q.id); // paikka ei vaihdu lähtiessä
+  return lofts;
 }
 
 /** Rakennukset ja varat. Ruoka lasketaan pelaajan tuntemista joukoista, jotta se ei paljasta kaukaista kuolemaa. */

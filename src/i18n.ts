@@ -558,8 +558,6 @@ export type LogMsg =
   | { k: 'courierLate' }
   | { k: 'pigeonSent' }
   | { k: 'pigeonWaits' }
-  | { k: 'pigeonsGrounded' }
-  | { k: 'noFreePigeons'; waits?: true } // waits = kyyhky odottaa aamua käskyn kanssa, jota tämä ei korvannut
   | { k: 'pigeonLate' }
   | { k: 'pigeonBack'; done: UnitKind[]; missed: UnitKind[] } // vain, menikö käsky perille
   | { k: 'letterFound'; id: number; kinds: UnitKind[]; action: 'move' | 'attack' | 'stop' } // vihollisen kyyhkyn pudottama kirje luettiin
@@ -797,11 +795,6 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi ? 'Viestikyyhky lähti viemään käskyä.' : 'A carrier pigeon flew off with your order.';
     case 'pigeonWaits':
       return fi ? 'Viestikyyhky ei lennä yöllä. Se lähtee aamulla.' : 'Pigeons do not fly at night. It will leave at dawn.';
-    case 'pigeonsGrounded':
-      return fi ? 'Viestikyyhkyt eivät lennä ikuisessa yössä' : 'Pigeons cannot fly in endless night';
-    case 'noFreePigeons':
-      if (m.waits) return fi ? 'Kyyhky odottaa aamua toisen käskyn kanssa' : 'The pigeon is waiting for dawn with another order';
-      return fi ? 'Ei vapaita viestikyyhkyjä' : 'No free carrier pigeons';
     case 'pigeonLate':
       return fi ? 'Viestikyyhkyä ei ole kuulunut takaisin.' : 'A carrier pigeon has not returned.';
     case 'pigeonBack': {

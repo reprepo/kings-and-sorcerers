@@ -8,6 +8,7 @@ import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_S
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
 import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, UNIT_HELP } from './names';
+import { PigeonBox } from './pigeon-box';
 import { PromoteBox } from './promote';
 import { Shop, type Offer, type Ware } from './shop';
 
@@ -15,6 +16,8 @@ export interface BuildingActions {
   train(buildingId: number, kind: ProductKind): void;
   /** Tuotenapin klikkaus: vasen +1, oikea -1, Shift ±5. Jonotilassa jono, kiintiötilassa tavoite. */
   adjustProduct(buildingId: number, kind: ProductKind, right: boolean, shift: boolean): void;
+  /** Viestikyyhkyn tyhjän paikan klikkaus: yksi kyyhky koulutusjonoon. */
+  trainPigeon(buildingId: number): void;
   cancelTrain(buildingId: number, index: number): void;
   cancelBuild(buildingId: number): void;
   rally(): void;
@@ -94,6 +97,7 @@ export class BuildingPanel {
   private rallyStatus = h('p', { class: 'tila' });
   private making = h('div', { class: 'koulutus' });
   private promote: PromoteBox;
+  private pigeons: PigeonBox;
   private verb = h('h3');
   private unfinished = h('p', { class: 'rakenteilla' }, tr('Under construction.', 'Rakenteilla.'));
   private shop: Shop<ProductKind>;
@@ -177,10 +181,11 @@ export class BuildingPanel {
       ),
     });
     this.promote = new PromoteBox(() => act.promote(this.id), true);
+    this.pigeons = new PigeonBox(faction, () => act.trainPigeon(this.id));
     this.making.append(this.verb, this.unfinished, this.shop.el, this.shop.detail, this.repeatMark, this.queueTitle, queue);
     this.site.append(this.siteText, h('i', { class: 'palkki' }, this.siteBar), this.siteHelp, this.cancelBuildBtn);
     this.el = h('section', { class: 'pergamentti paneeli rakennus', 'aria-label': tr('Selected building', 'Valittu rakennus'), hidden: true },
-      h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp),
+      h('header', {}, this.title, h('i', { class: 'palkki vihrea' }, this.hpBar), this.hp), this.pigeons.el,
       h('div', { class: 'vieritys' }, this.site, this.note, this.towerStatus, this.making, this.promote.el), this.rallyBox, this.towerBox);
   }
 
@@ -208,6 +213,8 @@ export class BuildingPanel {
       'Select a worker or the king and press Help build. You can also right-click the site.',
       'Valitse työläinen tai kuningas ja paina Auta rakentamaan. Voit myös klikata työmaata hiiren oikealla.',
     ));
+
+    this.pigeons.update(b.pigeons ?? null, b.pigeons ? s.problem('pigeon') : null);
 
     const { own, routes } = s.town;
     this.promote.update(own && routes ? { ...s.town, own, routes } : null, [], b, s.tutorial ?? null);

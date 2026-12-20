@@ -409,6 +409,18 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .jono button:hover:not(.tyhja) .nimi { text-decoration: line-through; }
 .jono button.maksamaton { border-style: dashed; opacity: .7; } /* toiston kohta, jota ei ole vielä maksettu */
 .jono button.kiintio { border-color: var(--sininen); } /* kiintiön lisäämä kohta: koulutetaan muun jonon edellä */
+/* Viestikyyhkyjen paikat heti kunnon alla: matkalla oleva haaleana, aamua odottavalla kuu */
+.kyyhkyt { display: flex; align-items: center; gap: 8px; } /* yhdellä rivillä, jotta koulutusjono mahtuu ilman vieritystä */
+.kyyhkyt h3 { margin: 0; white-space: nowrap; }
+.kyyhkyt .lakka { flex: 1; min-width: 0; }
+.lakka button { position: relative; height: 30px; cursor: default; }
+.lakka button.tyhja { cursor: pointer; }
+.lakka button.tyhja .kuva { visibility: hidden; }
+.lakka button:hover:not(.tyhja) .nimi { text-decoration: none; }
+.lakka button[data-state='away'] .nimi { opacity: .35; }
+.lakka button[data-state='dawn'] .nimi { margin-right: 13px; }
+.lakka .kuu { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); font-size: 18px; font-weight: 700; color: var(--sininen); }
+.lakka button:not([data-state='dawn']) .kuu { display: none; }
 .rakenteilla { color: var(--punainen); font-size: 16px; font-weight: 600; margin: 0; }
 .toistomerkki { color: var(--punainen); font-size: 13px; font-weight: 600; margin: 0; }
 .selitys { font-size: 13px; color: #543f29; }
@@ -1145,8 +1157,6 @@ summary:hover { color: var(--muste); }
 @media (max-width: 1170px) { .siepatut:has(> div:not([hidden])) { left: 392px; right: 360px; transform: none; max-width: none; } }
 .siepatut h3 time { font-weight: 400; margin-left: 6px; }
 .kirjenapit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.kaukonapit { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
-.kaukonapit button { margin-left: 0; }
 
 
 /* Leveällä ruudulla lista mahtuu yläpalkin viereen; pikkukartta siirtyy ylös vasta kun yläpalkki ei varmasti ylety päälle */

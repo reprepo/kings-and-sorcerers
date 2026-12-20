@@ -16,7 +16,7 @@ import { roosting, settleIn } from '../src/sim/pigeons';
 import { TPS, type CommandSpec, type PlayerId, type UnitKind } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
 import type { Building, Unit } from '../src/sim/world';
-import { byPigeon, freePigeon, isCommandable, pigeonSwitch } from '../src/ui/logic';
+import { isCommandable, isStatusQuery, nextCarrier } from '../src/ui/logic';
 import { letterOrder } from '../src/ui/read-letter';
 import { DUEL, arena, gap, type Arena } from './arena';
 
@@ -31,6 +31,8 @@ function loft(n = 1, opts: Parameters<typeof arena>[3] = { dayNight: false, seas
 const fly = (a: Arena, us: Unit[], spec: Partial<CommandSpec> = {}, by: PlayerId = 0): void =>
   a.command({ unitIds: us.map((u) => u.id), points: [{ x: 50.5, y: 45.5 }], pigeon: true, ...spec }, by);
 const back = (a: Arena, p: Unit): number => a.until(() => roosting(p) && !p.courier);
+/** Rakennuksen kyyhkypaikat omistajan näkymässä. */
+const birds = (a: Arena, home: Building) => a.view().buildings.find((b) => b.id === home.id)?.pigeons;
 const night = (a: Arena, on: boolean): void => setTutorialClimate(a.w, 'summer', on);
 
 describe('koti ja koulutus', () => {
@@ -62,7 +64,7 @@ describe('koti ja koulutus', () => {
     expect(p.hp).toBe(STATS.pigeon.hp);
     expect(a.own(p)).toMatchObject({ live: true, aboard: home.id });
     expect(isCommandable(a.own(p)!)).toBe(false);
-    expect(freePigeon(a.view().own)?.id).toBe(p.id);
+    expect(birds(a, home)).toEqual([{ id: p.id, state: 'home' }]);
   });
   it('kodin tuhouduttua muuttaa toiseen linnoitukseen, ja ilman sellaista katoaa', () => {
     const { a, home, birds: [p] } = loft();
@@ -92,7 +94,7 @@ describe('käsky kyyhkyn mukana', () => {
     expect(steps).toBeLessThan((40 / 7) * TPS + 40);
     back(a, p);
     expect(a.own(u)!.awaiting).toBe(false);
-    expect(freePigeon(a.view().own)?.id).toBe(p.id);
+    expect(a.view().buildings.flatMap((b) => b.pigeons ?? [])).toEqual([{ id: p.id, state: 'home' }]);
     a.command({ unitIds: [u.id], kind: 'stop' });
     expect(m.courier !== null || a.me.king.dispatches.length > 0).toBe(true);
     expect(p.courier).toBeNull();
@@ -104,16 +106,24 @@ describe('käsky kyyhkyn mukana', () => {
     expect(u.active).not.toBeNull();
     expect(p.courier).toBeNull();
   });
-  it('kysely ei lähde kyyhkyllä, ja ilman vapaata kyyhkyä käsky ei lähde', () => {
+  it('kysely ei lähde kyyhkyllä, ja ilman vapaata kyyhkyä käskyn vie viestinviejä', () => {
     const { a, birds: [p] } = loft();
     const u = a.put(0, 'swordsman', 60.5, 20.5), v = a.put(0, 'swordsman', 60.5, 60.5);
-    a.put(0, 'messenger', 18.5, 15.5);
+    const m = a.put(0, 'messenger', 18.5, 15.5), n = a.put(0, 'messenger', 18.5, 16.5);
+    a.run(1);
     a.command({ unitIds: [u.id], kind: 'none', pigeon: true });
     expect(p.courier).toBeNull();
+    expect(a.own(m)!.busy || a.own(n)!.busy).toBe(true);
     fly(a, [u]);
+    expect(p.courier).not.toBeNull();
+    expect(a.own(m)!.busy && a.own(n)!.busy).toBeFalsy();
     fly(a, [v]);
-    expect(a.texts().at(-1)).toBe('Ei vapaita viestikyyhkyjä');
-    expect(a.own(v)!.awaiting).toBe(false);
+    expect(a.own(m)!.busy && a.own(n)!.busy).toBe(true);
+    expect(a.own(v)!.awaiting).toBe(true);
+    const w = a.put(0, 'swordsman', 40.5, 60.5);
+    fly(a, [w]);
+    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä');
+    expect(a.own(w)!.awaiting).toBe(false);
   });
   it('etsii siirtyneen joukon noin 15 ruudun säteeltä', () => {
     for (const [away, found] of [[11, true], [30, false]] as const) {
@@ -165,7 +175,27 @@ describe('yö', () => {
     a.w.climate.isNight = true;
     fly(a, [u]);
     expect(p.courier).toBeNull();
-    expect(a.texts().at(-1)).toContain('ikuisessa yössä');
+    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä');
+    expect(nextCarrier(a.view().own, a.view().own.filter((o) => o.id === u.id), a.view().climate)).toBeNull();
+    const m = a.put(0, 'messenger', 18.5, 15.5);
+    a.run(1);
+    a.w.climate.isNight = true; // askel laskee vuorokauden uudelleen
+    fly(a, [u]);
+    expect(p.courier).toBeNull();
+    expect(a.own(m)!.busy).toBe(true);
+  });
+  it('yöllä käskyn vie viestinviejä, jos sellainen on, ja se korvaa kyyhkyn odottavan käskyn', () => {
+    const { a, birds: [p] } = loft();
+    const u = a.put(0, 'swordsman', 60.5, 20.5);
+    night(a, true);
+    a.run(60);
+    fly(a, [u]);
+    expect(p.courier).not.toBeNull();
+    const m = a.put(0, 'messenger', 18.5, 15.5);
+    a.run(1);
+    fly(a, [u], { points: [{ x: 50.5, y: 25.5 }] });
+    expect(a.own(m)!.busy).toBe(true);
+    expect(p.courier).toBeNull();
   });
 });
 
@@ -217,11 +247,14 @@ describe('mitä omistaja saa tietää', () => {
     a.run(5);
     expect(a.w.letters).toHaveLength(1);
     expect(room()).toBe('limit'); // raja ei paljasta kuolemaa
+    expect(birds(a, home)).toHaveLength(5); // eivätkä paikat
+    expect(birds(a, home)!.find((b) => b.id === p.id)?.state).toBe('away');
     expect(a.texts()).toHaveLength(before);
     expect(a.view().letters).toBeUndefined();
     a.until(() => a.texts().some((t) => t.includes('ei ole kuulunut takaisin')));
     expect(a.own(u)).toMatchObject({ missing: false });
     expect(room()).toBe('ok');
+    expect(birds(a, home)!.map((b) => b.state)).toEqual(['home', 'home', 'home', 'home']);
   });
 });
 
@@ -336,44 +369,48 @@ describe('vihollinen', () => {
 });
 
 describe('käyttöliittymä ja protokolla', () => {
-  it('kyyhkyvalinta merkitsee vain kaukaisten käskyt ja vain niin monta kuin kyyhkyjä on', () => {
-    const { a } = loft(1);
-    const near = a.put(0, 'swordsman', 22.5, 20.5), u = a.put(0, 'swordsman', 60.5, 20.5), v = a.put(0, 'archer', 60.5, 25.5);
-    const spec = (id: number): CommandSpec => ({ unitIds: [id], kind: 'move', points: [{ x: 50, y: 50 }] });
-    const out = byPigeon([spec(near.id), spec(u.id), spec(v.id)], a.view().own);
-    expect(out.map((s) => !!s.pigeon)).toEqual([false, true, false]);
-    expect(byPigeon([{ unitIds: [u.id], kind: 'none', points: [] }], a.view().own)[0].pigeon).toBeUndefined();
-  });
-  it('kytkin näkyy myös, kun ainoa kyyhky odottaa aamua, ja uusi käsky samoille joukoille korvaa odottavan', () => {
+  it('viejän ennuste: päivällä kyyhky, sitten viestinviejä, yöllä toisin päin', () => {
     const { a, birds: [p] } = loft();
-    const u = a.put(0, 'swordsman', 60.5, 20.5), v = a.put(0, 'archer', 60.5, 25.5), near = a.put(0, 'swordsman', 22.5, 20.5);
-    const own = () => a.view().own, pick = (...us: Unit[]) => own().filter((o) => us.some((x) => x.id === o.id));
+    const u = a.put(0, 'swordsman', 60.5, 20.5), v = a.put(0, 'archer', 60.5, 25.5), m = a.put(0, 'messenger', 18.5, 15.5);
+    a.run(1);
+    const who = (us: Unit[], pigeons = true) => { const { own, climate } = a.view(); return nextCarrier(own, own.filter((o) => us.some((x) => x.id === o.id)), climate, pigeons); };
+    expect(who([u])).toBe('pigeon');
+    expect(who([u], false)).toBe('messenger'); // tilannekysely ja tutoriaalin lukko
     night(a, true);
     a.run(60);
-    expect(pigeonSwitch(own(), pick(u))).toEqual({ usable: true, free: true, waits: null });
-    expect(pigeonSwitch(own(), pick(near))).toBeNull();
+    expect(who([u])).toBe('messenger');
+    kill(m);
+    a.run(2);
+    expect(who([u])).toBe('dawn');
     fly(a, [u, v]);
-    expect(a.own(p)!.dawnFor).toEqual([u.id, v.id]);
-    expect(pigeonSwitch(own(), pick(u, v, near))).toEqual({ usable: true, free: false, waits: 'mine' });
-    expect(pigeonSwitch(own(), pick(u))).toEqual({ usable: false, free: false, waits: 'other' }); // v jäisi ilman käskyään
-    const spec = (ids: number[], x: number): CommandSpec => ({ unitIds: ids, kind: 'move', points: [{ x, y: 60.5 }] });
-    expect(byPigeon([spec([u.id], 40.5)], own())[0].pigeon).toBeUndefined();
-    const [next] = byPigeon([spec([u.id, v.id], 40.5)], own());
-    expect(next.pigeon).toBe(true);
-    a.command(next);
-    expect(p.courier!.order.steps[0].points[0].y).toBe(60.5);
-    // Jonoon lisätty käsky ei korvaa odottavaa: pelaaja kuulee syyn.
-    a.command({ ...spec([u.id, v.id], 30.5), append: true, pigeon: true });
-    expect(a.texts().at(-1)).toContain('odottaa aamua');
-    night(a, false);
-    a.until(() => p.aboard === 0, 200);
-    expect(own().some((o) => o.dawnFor)).toBe(false);
-    expect(pigeonSwitch(own(), pick(u, v))).toBeNull();
+    expect(p.courier).not.toBeNull();
+    expect(who([u, v])).toBe('dawn'); // korvaa odottavan
+    expect(who([u])).toBeNull(); // v jäisi ilman käskyään
   });
-  it('myös ansan, kilpimuurin ja automaattiloitsun asetus lähtee kyyhkyllä', () => {
-    const { a } = loft(1), u = a.put(0, 'shieldBearer', 60.5, 20.5);
+  it('paikat: kotona, aamua odottamassa ja matkalla, kukin kyyhky omassa rakennuksessaan', () => {
+    const { a, home, birds: [p, q] } = loft(2), other = a.raise('castle', 20, 30), third = a.put(0, 'pigeon', 21.5, 31.5);
+    settleIn(third, other);
+    const main = a.raise('main', 30, 30), u = a.put(0, 'swordsman', 60.5, 14.5);
+    night(a, true);
+    a.run(60);
+    expect(birds(a, main)).toBeUndefined();
+    expect(birds(a, home)).toEqual([{ id: p.id, state: 'home' }, { id: q.id, state: 'home' }]);
+    expect(birds(a, other)).toEqual([{ id: third.id, state: 'home' }]);
+    fly(a, [u]);
+    const sent = [p, q].find((b) => b.courier)!, state = () => birds(a, home)!.find((b) => b.id === sent.id)!.state;
+    expect(state()).toBe('dawn');
+    night(a, false);
+    a.until(() => sent.x > 45, 400);
+    expect(state()).toBe('away');
+    expect(birds(a, home)!.map((b) => b.id)).toEqual([p.id, q.id]); // järjestys säilyy
+    back(a, sent);
+    a.run(1);
+    expect(state()).toBe('home');
+  });
+  it('vain pelkkä kysely on kysely: ansan, kilpimuurin ja automaattiloitsun asetus lähtee kyyhkyllä', () => {
+    expect(isStatusQuery({ unitIds: [1], kind: 'none', points: [] })).toBe(true);
     for (const set of [{ trap: true }, { trapAll: false }, { shieldWall: true }, { autocast: { spell: 'heal', on: true } }] as const) {
-      expect(byPigeon([{ unitIds: [u.id], kind: 'none', points: [], ...set }], a.view().own)[0].pigeon, JSON.stringify(set)).toBe(true);
+      expect(isStatusQuery({ unitIds: [1], kind: 'none', points: [], ...set }), JSON.stringify(set)).toBe(false);
     }
   });
   it('palvelin hyväksyy vain totuusarvot', () => {

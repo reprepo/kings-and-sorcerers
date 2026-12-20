@@ -89,11 +89,12 @@ Lisävaatimukset: viestikyyhkyn voi tehdä vasta **fortressista** alkaen, joten 
 
 ### Viestikyyhky
 
-* **Pelaaja valitsee:** viestinviejä on oletus. Kyyhky lähtee vain erillisestä painikkeesta, jos niitä on valmiina.
+* **Oletusviejä:** kaukainen käsky lähtee aina kyyhkyllä, jos sellainen on vapaana, muuten viestinviejällä. Erillistä painiketta ei ole. Tilannekyselyn vie aina viestinviejä.
+* **Paikat:** fortressin ja castlen paneelissa on kunnon alla viisi paikkaa, jotka täyttyvät rakennuksen omilla kyyhkyillä. Matkalla oleva näkyy haaleana ja aamua odottavalla on kuu. Tyhjän paikan klikkaus kouluttaa kyyhkyn. Viiden raja on silti pelaajan kaikille kyyhkyille yhteinen.
 * Kyyhky lentää suoraan vesien, metsien ja muurien yli.
 * **Ei tuo tietoa takaisin.** Viestinviejä kertoo palattuaan joukkojen tilanteen, kyyhky ei. *(ehdotus)*
 * Kyyhky tehdään fortressissa tai castlessa, asuu siellä ja lähtee sieltä. Perille päästyään se lentää takaisin, ja sitä voi käyttää uudelleen. Kyyhkyjä saa olla enintään 5. *(ehdotus)*
-* **Ei lennä pimeässä:** yöllä annettu kyyhkykäsky odottaa aamuun. Sumu hidastaa kyyhkyä.
+* **Ei lennä pimeässä:** yöllä käskyn vie viestinviejä. Jos sellaista ei ole vapaana, kyyhky lähtee aamulla. Sumu hidastaa kyyhkyä.
 * **Vihollinen lukee kirjeen:** alas ammutun kyyhkyn käsky näkyy viholliselle, jos hänen joukkonsa ehtii putoamispaikalle **20 sekunnissa**.
 * **Velho voi siepata** kyyhkyn ja väärentää käskyn kuten viestinviejällä. Hinta on sama, 25 manaa. *(hinta on ehdotus)*
 * Kyyhkyyn osuvat kaikki ilmaan ampuvat aseet. Lähettäjälle kerrotaan vasta, kun kyyhkyä ei ole kuulunut takaisin. *(ehdotus)*
@@ -282,7 +283,7 @@ Mitattu 20.12.2026 (Brute–Noble–tasan, suluissa Bruten osuus ratkenneista). 
 
 Suunnitelma ei ottanut näihin kantaa.
 
-* **Viestikyyhky:** etsii siirtynyttä joukkoa noin 15 ruudun säteeltä. Paluu kertoo vain, menikö käsky perille. Kyyhky, jolla ei ole enää kotia, katoaa vietyään viimeisen käskynsä. Kyyhkyn valinnalla ei ole pikanäppäintä.
+* **Viestikyyhky:** etsii siirtynyttä joukkoa noin 15 ruudun säteeltä. Paluu kertoo vain, menikö käsky perille. Kyyhky, jolla ei ole enää kotia, katoaa vietyään viimeisen käskynsä.
 * **Luurangot:** seuraavat manaajaa, eikä niitä voi käskeä erikseen. Ne hajoavat, jos manaaja kuolee tai joutuu hallintaan. Kuninkaasta ja kyyhkystä ei jää ruumista, ja griipistä nousee tavallinen luuranko. Ruumiin räjäytys ei vahingoita manaajaa itseään.
 * **Jääsilta:** keskittyy osoitettuun kohtaan. Joukot eivät kierrä loitsittua mutaa eivätkä halkeilevaa jäätä.
 * **Sumu:** puolittaa sisällä olevien näön, ja sisällä olevan näkee vain 3 ruudun päästä. Salama osuu vain joukkoihin.

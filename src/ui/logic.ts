@@ -3,7 +3,7 @@
 import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier, isCaster, isMain, isShip } from '../sim/data';
 import { STATS, TOWERS, hasMainGun, isArmed } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
-import type { AllyBuildingView, AllyView, AutoCast, AutoSpell, BuildingKind, BuildingView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
+import type { AllyBuildingView, AllyView, AutoCast, AutoSpell, BuildingKind, BuildingView, ClimateView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
@@ -49,33 +49,20 @@ export function groundSplashOf(units: readonly Pick<OwnView, 'kind'>[]): number 
  *  Kuljetuksen kyydissä olevaa ei voi valita: se on kuljetuksen sisällä, ja käskyt annetaan kuljetukselle. Luuranko tottelee vain manaajaansa. */
 export const isCommandable = (u: { kind: UnitKind; thrall?: unknown; busy?: boolean; aboard?: number; raised?: unknown }): boolean =>
   !u.aboard && !u.raised && (u.kind !== 'messenger' || !!u.thrall || !u.busy) && (u.kind !== 'pigeon' || !!u.thrall);
-/** Kotona vapaana oleva viestikyyhky, jonka voi lähettää viemään käskyä. Yöllä se odottaa kotona aamua. */
-export const freePigeon = (own: readonly OwnView[]): OwnView | null => own.find((u) => u.kind === 'pigeon' && u.live && !!u.aboard && !u.busy && !u.thrall) ?? null;
-/** Aamua kotona odottava viestikyyhky: mine = sen käskyn saavat vain valitut kaukaiset joukot, joten uusi käsky voi korvata sen. */
-export function waitingPigeon(own: readonly OwnView[], far: ReadonlySet<number>): { mine: boolean } | null {
-  const waits = own.filter((u) => u.kind === 'pigeon' && !u.thrall && u.dawnFor);
-  return waits.length ? { mine: waits.some((u) => u.dawnFor!.every((id) => far.has(id))) } : null;
+/** Kuka vie seuraavan käskyn valituille kaukaisille joukoille. Sama järjestys kuin simulaatiossa (belief.ts): päivällä kyyhky, jos sellainen on
+ *  vapaana, ja yöllä viestinviejä, jos sellainen on. dawn = kyyhky lähtee vasta aamulla. null = kukaan ei ole vapaana. */
+export type Carrier = 'pigeon' | 'dawn' | 'messenger';
+export function nextCarrier(own: readonly OwnView[], units: readonly OwnView[], climate?: Pick<ClimateView, 'isNight' | 'dayNight'>, pigeons = true): Carrier | null {
+  const far = new Set(units.filter((u) => !u.live).map((u) => u.id)), night = !!climate?.isNight;
+  // Aamua odottavan käskyn voi korvata, kun sen saajat ovat kaikki valittuina.
+  const bird = pigeons && (!night || climate!.dayNight) && own.some((u) => u.kind === 'pigeon' && u.live && !!u.aboard && !u.thrall && (!u.busy || !!u.dawnFor?.every((id) => far.has(id))));
+  if (bird && !night) return 'pigeon';
+  if (own.some((u) => u.kind === 'messenger' && !u.thrall && !u.busy && !u.missing && !u.lost && !far.has(u.id))) return 'messenger';
+  return bird ? 'dawn' : null;
 }
-/** Kyyhkyn kytkin valituille: näkyy, kun jokin on kaukana ja kyyhky on vapaana tai odottaa aamua. usable = seuraavan käskyn voi lähettää sillä,
- *  waits = kotona odottava käsky on juuri valituille (mine) tai muille (other). null = kytkintä ei näytetä. */
-export interface PigeonSwitch { usable: boolean; free: boolean; waits: 'mine' | 'other' | null }
-export function pigeonSwitch(own: readonly OwnView[], units: readonly OwnView[]): PigeonSwitch | null {
-  const far = new Set(units.filter((u) => !u.live).map((u) => u.id)), free = freePigeon(own) !== null, waiting = waitingPigeon(own, far);
-  if (far.size === 0 || (!free && !waiting)) return null;
-  return { usable: free || waiting!.mine, free, waits: waiting ? (waiting.mine ? 'mine' : 'other') : null };
-}
-/** Viestikyyhkylle valitut käskyt: aamua odottavan käskyn saajille lähtee sama kyyhky uudella käskyllä, ja kaukaisia joukkoja koskeva käsky lähtee vapaalla kyyhkyllä niin kauan kuin niitä riittää, muut tavalliseen tapaan.
- *  Tilannekysely ei lähde kyyhkyllä, koska se ei tuo tietoja takaisin. */
-export function byPigeon(specs: readonly CommandSpec[], own: readonly OwnView[]): CommandSpec[] {
-  const far = new Set(own.filter((u) => !u.live).map((u) => u.id));
-  let free = own.filter((u) => freePigeon([u])).length;
-  return specs.map((s) => {
-    const query = s.kind === 'none' && !s.then?.length && [s.stance, s.hold, s.returnHome, s.repeat, s.burrow, s.shieldWall, s.land, s.trap, s.trapAll, s.autocast, s.looks].every((v) => v === undefined);
-    const to = new Set(s.unitIds.filter((id) => far.has(id)));
-    if (query || to.size === 0) return s;
-    return waitingPigeon(own, to)?.mine || free-- > 0 ? { ...s, pigeon: true } : s;
-  });
-}
+/** Pelkkä tilannekysely: sen vie aina viestinviejä, koska kyyhky ei tuo tietoja takaisin. */
+export const isStatusQuery = (s: CommandSpec): boolean => s.kind === 'none' && !s.then?.length
+  && [s.stance, s.hold, s.returnHome, s.repeat, s.burrow, s.shieldWall, s.land, s.trap, s.trapAll, s.autocast, s.looks].every((v) => v === undefined);
 /** Omat joukot ilman hallittuja. */
 export const ownOnly = (own: readonly OwnView[]): OwnView[] => own.filter((u) => !u.thrall);
 

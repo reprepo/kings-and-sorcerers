@@ -1,5 +1,5 @@
 // Yksi ottelu: pelisilmukka, valinta ja käskyjen antaminen.
-import { formatLieMsg, formatLogMsg, getLang, localizedRecord, tr, type Lang } from '../i18n';
+import { formatLieMsg, getLang, localizedRecord, tr, type Lang } from '../i18n';
 import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
@@ -26,7 +26,7 @@ import { LetterMode } from './letter-mode';
 import { ReadLetters } from './read-letter';
 import { isCorpseSpell, judgeCorpse } from './corpse-cast';
 import {
-  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, byPigeon, pigeonSwitch, nextTrap,
+  advance, allSoldiers, applySelection, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
   nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickBox, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -216,7 +216,6 @@ export class Match {
   private tutorialIntroUntil = 0;
   private tutorialSpotWaits = false; // uuden tehtävän paikka näytetään vasta, kun joukkojen käskyt ovat valmiit
   private tutorialPanTarget: Vec | null = null;
-  private pigeonNext = false;                   // seuraava käsky kaukaisille lähtee viestikyyhkyllä
 
   constructor(seed: string, faction: Faction, private speed: number, private renderer: Renderer, private host: HTMLElement, private act: MatchActions,
     private audio: AudioEngine, make: (seed: string, faction: Faction) => Game = createGame, link: NetLink | null = null,
@@ -243,10 +242,11 @@ export class Match {
       order: (i) => this.order(i), aim: (m) => this.setAim(m),
       onlyKind: (k) => this.onlyKind(k),
       cycleStance: (step) => this.cycleStance(step), toggleHold: () => this.toggleHold(),
-      commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), toggleShieldWall: () => this.toggleShieldWall(), toggleLand: () => this.toggleLand(), togglePigeon: () => this.togglePigeon(), toggleTrap: (k) => this.toggleTrap(k), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
+      commander: () => this.selectCommander(), leaders: () => this.selectLeader(), toggleBurrow: () => this.toggleBurrow(), toggleShieldWall: () => this.toggleShieldWall(), toggleLand: () => this.toggleLand(), toggleTrap: (k) => this.toggleTrap(k), soldiers: () => this.selectSoldiers(), idleScout: () => this.idleScout(),
       idleWorker: () => this.idleWorker(), toggleReturn: () => this.toggleReturn(), toggleUnitRepeat: () => this.toggleUnitRepeat(),
       gather: (what) => this.gatherNearest(what), assist: () => this.assistNearest(), build: (k) => this.startPlacing(k),
       train: (id, k) => this.train(id, k), cancelTrain: (id, i) => this.cancelTrain(id, i), cancelBuild: (id) => this.cancelBuild(id),
+      trainPigeon: (id) => this.train(id, 'pigeon'),
       adjustProduct: (id, k, right, shift) => this.adjustProduct(id, k, right, shift),
       rally: () => this.setRallyAim(), clearRally: () => this.clearRally(), toggleRepeat: () => this.toggleRepeat(),
       toggleProdMode: () => this.toggleProdMode(), towerGround: () => this.setTowerAim(), towerStop: () => this.stopTower(),
@@ -520,8 +520,6 @@ export class Match {
     const { ghosts, remaining } = queuedBuildGhosts(resources, this.view.plannedBuilds, this.collected);
     this.overlay.queuedBuilds = ghosts;
     const town = this.selectedBuilding(), chosenMine = this.selectedMine(), far = units.find((u) => !u.live);
-    const pigeon = !tutPerms || tutPerms.commands.pigeon ? pigeonSwitch(own, units) : null;
-    if (!pigeon?.usable) this.pigeonNext = false;
     this.panel.update({
       units: this.frozen ? [] : units,
       building: this.frozen || !town ? null : {
@@ -542,7 +540,7 @@ export class Match {
       own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair',
       upgrades: upgrades.weapons + upgrades.armor > 0 || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
       messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested), landNext: nextLand(units, this.requested),
-      pigeon: pigeon && { ...pigeon, on: this.pigeonNext, night: !!this.view.climate?.isNight },
+      carrier: nextCarrier(own, units, this.view.climate, this.pigeonsAllowed()),
       leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,
       idleScouts: idleUnits(own, 'scout').length, idleWorkers: idleUnits(own, 'worker').length,
       tutorial: tutPerms, mapKind: this.view.mapKind,
@@ -933,7 +931,6 @@ export class Match {
     const changed = !sameSet(ids, this.selected);
     if (changed || this.building !== null) {
       this.sendQueue();
-      this.pigeonNext = false;
       this.setAimMode(null);
       this.setAreaMode(null);
       this.lastAction = null;
@@ -1628,12 +1625,8 @@ export class Match {
     if (tut && !(tut.commands.burrow && tut.commands.land)) { this.denyLocked(); return; }
     this.send([{ ...dig, unitIds: [...dig.unitIds, ...land.unitIds], land: land.land! }]);
   }
-  /** Seuraava käsky kaukaisille joukoille lähtee viestikyyhkyllä. */
-  togglePigeon(): void {
-    if (!pigeonSwitch(this.view.own, this.units())?.usable) { this.audio.play('uiError'); this.hud.say(formatLogMsg({ k: 'noFreePigeons', waits: true })); return; }
-    this.pigeonNext = !this.pigeonNext;
-    this.refresh();
-  }
+  /** Tutoriaali avaa viestikyyhkyn vasta omassa vaiheessaan. */
+  private pigeonsAllowed(): boolean { return this.tutorialPerms()?.commands.pigeon ?? true; }
   /** Ruutikärryn ansa, tai laukaisevatko sen myös viestinviejät ja tiedustelijat. */
   toggleTrap(key: 'trap' | 'trapAll'): void {
     this.order({ type: key, on: nextTrap(this.units(), this.requested, key) });
@@ -1923,8 +1916,9 @@ export class Match {
     return rest && gateFirstSteps(gate, sites, gates, rest);
   }
   private send(given: readonly CommandSpec[]): void {
-    const specs = this.pigeonNext ? byPigeon(given, this.view.own) : given;
-    if (specs.some((s) => s.pigeon)) this.pigeonNext = false;
+    // Kaukaisille käsky lähtee kyyhkyllä aina, kun se on mahdollista: lopullisen valinnan tekee simulaatio (belief.ts).
+    const far = new Set(this.view.own.filter((u) => !u.live).map((u) => u.id)), birds = this.pigeonsAllowed();
+    const specs = given.map((s) => (birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s));
     if (specs.length) this.soundCommand(specs);
     for (const spec of specs) {
       this.game.command(spec);
@@ -1948,11 +1942,10 @@ export class Match {
       : primary.burrow !== undefined || primary.land !== undefined ? 'burrow'
       : 'uiClick';
     if (sfx) this.audio.play(sfx, sfx === 'magic' ? { gain: 0.55 } : undefined);
-    // Jos yksikin kohdejoukko on yhteyden ulkopuolella, tarkistetaan onko vapaata viestinviejää.
-    const ids = new Set(specs.flatMap((s) => s.unitIds));
-    if (this.view.own.some((u) => ids.has(u.id) && !u.live)) {
-      const hasMessenger = specs.some((s) => s.pigeon) || this.view.own.some((u) => u.kind === 'messenger' && !u.thrall && !u.busy && !u.missing && !ids.has(u.id));
-      this.audio.play(hasMessenger ? 'courierSend' : 'uiError');
+    // Jos yksikin kohdejoukko on yhteyden ulkopuolella, tarkistetaan onko vapaata viejää.
+    const ids = new Set(specs.flatMap((s) => s.unitIds)), to = this.view.own.filter((u) => ids.has(u.id));
+    if (to.some((u) => !u.live)) {
+      this.audio.play(nextCarrier(this.view.own, to, this.view.climate, specs.some((s) => s.pigeon)) ? 'courierSend' : 'uiError');
     }
   }
   /** Shift päästettiin: kerätyt käskyt lähtevät yhdessä joukon nykyisten käskyjen perään. */
