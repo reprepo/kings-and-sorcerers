@@ -57,9 +57,10 @@ interface Recruits { shields: Shields; carts: Carts; griffins: Griffins; mages: 
 const createRecruits = (): Recruits => ({ shields: createShields(), carts: createCarts(), griffins: createGriffins(), mages: createMages(), minelayer: createMinelayer() });
 interface Brain { m: Mind; economy: Economy; training: Training; scouting: Scouting; defence: Defence; war: War; deceit: Deceit; air: Air; naval: Naval | null; recruits: Recruits }
 
-export function createAi(opts: { seed: string; level: Level }): Ai {
+/** shift = montako askelta ajatteluvuorot ovat edellä. Saman ottelun tekoälyt ajattelevat eri askelilla, jottei yksikään askel veny. */
+export function createAi(opts: { seed: string; level: Level; shift?: number }): Ai {
   const skill = SKILLS[opts.level], dice = new Dice(`${opts.seed}/${opts.level}`);
-  const memory: { brain: Brain | null; clock: number; dice: Dice } = { brain: null, clock: 0, dice };
+  const memory: { brain: Brain | null; clock: number; dice: Dice } = { brain: null, clock: opts.shift ?? 0, dice };
   return {
     memory,
     step(game): void {

@@ -37,59 +37,63 @@ const STRAIGHT = 10, SLANT = 14, DARK = 4; // tuntematon ruutu on hieman kalliim
 const FAR = 0x3fffffff;
 export const fieldLimit = FAR;
 
-// Keko varataan kerran ja käytetään uudestaan: roskienkeruu ei aiheuta piikkejä.
-let heapT = new Int32Array(MAP_SIZE * MAP_SIZE * 2), heapC = new Int32Array(MAP_SIZE * MAP_SIZE * 2);
+// Hinnat ovat pieniä kokonaislukuja, joten jonona on rengas ämpäreitä: yksi ämpäri hintaa kohti. Ämpärin ruudut käydään
+// numerojärjestyksessä, joten yhtä hyvistä reiteistä valitaan aina sama. Muisti varataan kerran ja käytetään uudestaan.
+const RING = 512, MAX_STEP = SLANT + DARK + 255; // kalleinkin askel mahtuu renkaaseen
+if (MAX_STEP >= RING) throw new Error('Etäisyyskentän rengas on liian pieni.');
+const heads = new Int32Array(RING);
+let entryTile = new Int32Array(MAP_SIZE * MAP_SIZE * 2), entryNext = new Int32Array(MAP_SIZE * MAP_SIZE * 2), batch = new Int32Array(1024);
+let open = new Uint8Array(0);
 
 /** extra = ruutujen lisähinnat (vaara ja epäluotettavat alueet), tai null. */
 export function explore(land: Uint8Array, at: Vec, extra: Uint8Array | null): Field {
   const N = mapSizeOf(land), N2 = N * N;
   const cost = new Int32Array(N2).fill(FAR), from = new Int32Array(N2).fill(-1), start = openNear(land, at);
+  if (open.length < N2) open = new Uint8Array(N2);
+  const free = open;
+  for (let i = 0; i < N2; i++) free[i] = walkable(land[i]!) ? 1 : 0;
+  heads.fill(-1);
   cost[start] = 0;
-  let size = 1;
-  heapT[0] = start; heapC[0] = 0;
-  const push = (t: number, c: number): void => {
-    if (size >= heapT.length) {
-      const nt = new Int32Array(heapT.length * 2), nc = new Int32Array(heapC.length * 2);
-      nt.set(heapT); nc.set(heapC); heapT = nt; heapC = nc;
+  entryTile[0] = start; entryNext[0] = -1; heads[0] = 0;
+  let used = 1, waiting = 1;
+  for (let c = 0; waiting > 0; c++) {
+    const slot = c & (RING - 1);
+    let e = heads[slot]!;
+    if (e < 0) continue;
+    heads[slot] = -1;
+    let count = 0;
+    for (; e >= 0; e = entryNext[e]!) {
+      waiting--;
+      const t = entryTile[e]!;
+      if (cost[t] !== c) continue; // ruutuun löytyi jo halvempi reitti
+      if (count >= batch.length) { const more = new Int32Array(batch.length * 2); more.set(batch); batch = more; }
+      let i = count++;
+      if (count <= 24) { for (; i > 0 && batch[i - 1]! > t; i--) batch[i] = batch[i - 1]!; }
+      batch[i] = t;
     }
-    let i = size++;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (heapC[p] < c || (heapC[p] === c && heapT[p] <= t)) break;
-      heapT[i] = heapT[p]; heapC[i] = heapC[p];
-      i = p;
-    }
-    heapT[i] = t; heapC[i] = c;
-  };
-  while (size > 0) {
-    const t = heapT[0], c = heapC[0];
-    size--;
-    if (size > 0) {
-      const lt = heapT[size], lc = heapC[size];
-      let i = 0;
-      for (;;) {
-        let l = (i << 1) + 1;
-        if (l >= size) break;
-        const r = l + 1;
-        if (r < size && (heapC[r] < heapC[l] || (heapC[r] === heapC[l] && heapT[r] < heapT[l]))) l = r;
-        if (lc < heapC[l] || (lc === heapC[l] && lt <= heapT[l])) break;
-        heapT[i] = heapT[l]; heapC[i] = heapC[l];
-        i = l;
+    if (count > 24) batch.subarray(0, count).sort();
+    for (let k = 0; k < count; k++) {
+      const t = batch[k]!, x = t % N, y = (t - x) / N;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= N) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, n = ny * N + nx;
+          if (nx < 0 || nx >= N || free[n] === 0 || n === t) continue;
+          const slant = dx !== 0 && dy !== 0;
+          if (slant && (free[y * N + nx] === 0 || free[ny * N + x] === 0)) continue;
+          const next = c + (slant ? SLANT : STRAIGHT) + (land[n] === T.UNKNOWN ? DARK : 0) + (extra ? extra[n]! : 0);
+          if (next >= cost[n]!) continue;
+          cost[n] = next; from[n] = t;
+          if (used >= entryTile.length) {
+            const nt = new Int32Array(used * 2), nn = new Int32Array(used * 2);
+            nt.set(entryTile); nn.set(entryNext); entryTile = nt; entryNext = nn;
+          }
+          const s = next & (RING - 1);
+          entryTile[used] = n; entryNext[used] = heads[s]!; heads[s] = used++;
+          waiting++;
+        }
       }
-      heapT[i] = lt; heapC[i] = lc;
-    }
-    if (cost[t] !== c) continue;
-    const x = t % N, y = (t - x) / N;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const nx = x + dx, ny = y + dy;
-      if ((dx === 0 && dy === 0) || nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-      const n = ny * N + nx;
-      if (!walkable(land[n]) || (dx !== 0 && dy !== 0 && (!walkable(land[y * N + nx]) || !walkable(land[ny * N + x])))) continue;
-      const step = dx !== 0 && dy !== 0 ? SLANT : STRAIGHT;
-      const next = c + step + (land[n] === T.UNKNOWN ? DARK : 0) + (extra ? extra[n] : 0);
-      if (next >= cost[n]) continue;
-      cost[n] = next; from[n] = t;
-      push(n, next);
     }
   }
   return { cost, from, start, size: N };

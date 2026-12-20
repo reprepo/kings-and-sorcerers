@@ -11,12 +11,13 @@ import { forgeryOf } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
+import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
-import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, rectDist, sanctumOf, stepLeg, tilesOf, workRound } from './places';
+import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
@@ -599,7 +600,7 @@ export function refresh(w: World, b: Belief): void {
   }
   applySecondaryContact(b);
   syncGhosts(w, b, b.contact);
-  seeMines(w, b);
+  seeMines(w, b, GRID.reset(b.lights, w.mapSize));
   if (w.news.length > 0) {
     const mineNews = w.news.filter((n) => n.owner === b.me && (n.kind === 'mineFull' || n.kind === 'mineDepleted'));
     if (mineNews.length > 0) {
@@ -876,14 +877,17 @@ export function linkAllies(w: World): void {
   }
 }
 
+const GRID = new LitGrid();
+
 /** Toinen vaihe: yhteyden viimeistely, viholliset, liittolaiset, uutiset ja varat yhdistetyillä valoilla. */
 export function seeWorld(w: World, b: Belief): void {
   finishContact(w, b);
   hearMemories(w, b);
-  seeEnemies(w, b);
-  seeAllies(w, b);
+  const lit = GRID.reset(b.lights, w.mapSize); // valot eivät muutu ennen seuraavaa askelta
+  seeEnemies(w, b, lit);
+  seeAllies(w, b, lit);
   hearNews(w, b);
-  seeMines(w, b);
+  seeMines(w, b, lit);
   if (w.seaMines.length > 0 && chartMines(w, b.chart, b.minesGone, w.units.filter((u) => b.contact.has(u.id) && !u.dead && u.aboard === 0), w.players[b.me].team)) b.chartVersion++;
   noticeLate(w, b);
   checkMissing(w, b);
@@ -1236,8 +1240,8 @@ function reveal(w: World, b: Belief, at: Vec, sight: number): boolean {
   return news;
 }
 
-function seeEnemies(w: World, b: Belief): void {
-  const { team, king } = w.players[b.me], lit = (p: Vec): boolean => isLit(b, p);
+function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
+  const { team, king } = w.players[b.me], lit = (p: Vec): boolean => grid.point(p);
   // Loitsitun sumun sisällä olevan joukon näkee vain läheltä, vaikka paikka olisi valossa.
   const shown = (p: Vec): boolean => lit(p) && (!soaked(w, p) || b.lights.some((l) => dist(l, p) <= throughFog(w, l.r, p)));
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity; // valojen yhteinen kehys karsii kaukaiset halvalla
@@ -1260,7 +1264,7 @@ function seeEnemies(w: World, b: Belief): void {
   }
   b.enemyBuildings = [];
   for (const o of w.buildings) {
-    if (o.team === team || outside(o.x, o.y, o.size) || !b.lights.some((l) => rectDist(l, o) <= l.r)) continue;
+    if (o.team === team || outside(o.x, o.y, o.size) || !grid.rect(o)) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
     const owner = w.players[o.owner];
     b.enemyBuildings.push({
@@ -1269,7 +1273,7 @@ function seeEnemies(w: World, b: Belief): void {
       ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
     });
   }
-  seeTrails(w, b);
+  seeTrails(w, b, lit);
   b.corpses = [];
   for (const c of w.corpses) if (!outside(c.x, c.y, 0) && lit(c)) b.corpses.push(corpseView(w, team, c));
   // Lumijäljet ja rikkoutuneet jäälaatat näkyvät elävässä valossa.
@@ -1311,8 +1315,8 @@ function seeEnemies(w: World, b: Belief): void {
 }
 
 /** Liittolaisen joukot ja kaikki liittolaisen rakennukset (liittolaiset näkevät aina toisensa ja alueensa). */
-function seeAllies(w: World, b: Belief): void {
-  const { team } = w.players[b.me], lit = (p: Vec): boolean => isLit(b, p);
+function seeAllies(w: World, b: Belief, grid: LitGrid): void {
+  const { team } = w.players[b.me], lit = (p: Vec): boolean => grid.point(p);
   b.allyUnits = [];
   b.allyBuildings = [];
   if (alliesOf(w, b.me).length === 0) return;
@@ -1332,35 +1336,24 @@ function seeAllies(w: World, b: Belief): void {
   }
   for (const o of w.buildings) {
     if (o.owner === b.me || o.team !== team) continue;
-    if (!b.allyLinked && (outside(o.x, o.y, o.size) || !b.lights.some((l) => rectDist(l, o) <= l.r))) continue;
+    if (!b.allyLinked && (outside(o.x, o.y, o.size) || !grid.rect(o))) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
     b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(w.colored ? { color: w.players[o.owner].color } : {}), ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}) });
   }
 }
 
 /** Kohoumat, jotka ovat valossa, ja omat, jotka tehtiin yhteyden aikana. Kaukaisen oman kohouma paljastaisi sen paikan. */
-function seeTrails(w: World, b: Belief): void {
-  b.trails = b.trails.filter((t) => (mine(b, t) || t.master === b.me) && w.tick - t.tick <= TRAIL_TICKS && !isLit(b, t));
-  for (const t of w.trails) if (isLit(b, t)) b.trails.push(t);
+function seeTrails(w: World, b: Belief, lit: (p: Vec) => boolean): void {
+  b.trails = b.trails.filter((t) => (mine(b, t) || t.master === b.me) && w.tick - t.tick <= TRAIL_TICKS && !lit(t));
+  for (const t of w.trails) if (lit(t)) b.trails.push(t);
 }
 
 // ---- Rakentaminen ----
 
 const isWall = (k: BuildingKind | null): boolean => k === 'wall' || k === 'gate';
 
-/** Onko kaivos valossa. */
-function isMineLit(b: Belief, x: number, y: number, size: number): boolean {
-  const lights = b.lights;
-  for (let i = 0; i < lights.length; i++) {
-    const l = lights[i];
-    const dx = Math.max(x - l.x, 0, l.x - (x + size)), dy = Math.max(y - l.y, 0, l.y - (y + size));
-    if (dx * dx + dy * dy <= l.r * l.r) return true;
-  }
-  return false;
-}
-
 /** Pelaajan tuntemat kultakaivokset: valossa reaaliajassa, pimeässä viimeksi nähty tai scoutin piirtämä tila. */
-function seeMines(w: World, b: Belief): void {
+function seeMines(w: World, b: Belief, lit: LitGrid): void {
   const out: MineView[] = [];
   let counts: Map<number, number> | null = null;
   const countOf = (tile: number): number => {
@@ -1376,7 +1369,7 @@ function seeMines(w: World, b: Belief): void {
     return counts.get(tile) ?? 0;
   };
   for (const m of w.mines) {
-    if (isMineLit(b, m.x, m.y, m.size)) {
+    if (lit.rect(m)) {
       const workers = m.gold > 0 ? countOf(m.tile) : 0;
       b.seenMines.set(m.tile, { tile: m.tile, x: m.x, y: m.y, gold: m.gold, workers, tick: w.tick });
       out.push({ tile: m.tile, x: m.x, y: m.y, size: m.size, gold: m.gold, maxGold: m.maxGold, workers, maxWorkers: m.maxWorkers, big: m.big, live: true, seenAt: w.tick });
