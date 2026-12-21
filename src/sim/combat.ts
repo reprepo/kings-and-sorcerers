@@ -337,7 +337,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined, mode = engag
   const maxReach2 = maxReach * maxReach;
   for (let i = 0; i < foes.length; i++) {
     const t = foes[i];
-    if (t.dead || t.safe || (t.thrall !== null && !t.thrall.struck) || spared(u.team, t)) continue;
+    if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t)) continue;
     const dx = ux - t.x, dy = uy - t.y;
     if (dx > maxReach || dx < -maxReach || dy > maxReach || dy < -maxReach) continue;
     const d2 = dx * dx + dy * dy;
@@ -913,7 +913,7 @@ export function stepTowers(w: World): void {
     }
     const ax = at.x, ay = at.y, range = weapon.range, range2 = range * range;
     const ok = (t: Unit): boolean => {
-      if (t.dead || t.safe || t.team === b.team || (t.thrall !== null && !t.thrall.struck) || spared(b.team, t)) return false;
+      if (t.dead || t.safe || !hostile(b.team, t) || spared(b.team, t)) return false;
       const dx = t.x - ax, dy = t.y - ay;
       return dx * dx + dy * dy <= range2 && noticeable(w, t) && canAim(weapon, t) && !fogBlinds(w, b, at, t);
     };
@@ -924,7 +924,7 @@ export function stepTowers(w: World): void {
       const foes = hostilesOf(w, b.team);
       for (let i = 0; i < foes.length; i++) {
         const t = foes[i];
-        if (t.dead || t.safe || (t.thrall !== null && !t.thrall.struck) || spared(b.team, t)) continue;
+        if (t.dead || t.safe || !hostile(b.team, t) || spared(b.team, t)) continue;
         const dx = t.x - ax, dy = t.y - ay;
         const d2 = dx * dx + dy * dy;
         if (d2 > range2 || !noticeable(w, t) || !canAim(weapon, t) || fogBlinds(w, b, at, t)) continue;

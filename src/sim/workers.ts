@@ -292,7 +292,7 @@ export function threat(w: World, u: Unit, at: Vec, r: number): boolean {
   const all = w.units, team = u.team, r2 = r * r, ax = at.x, ay = at.y;
   for (let i = 0; i < all.length; i++) {
     const o = all[i];
-    if (o.team === team || o.dead || o.safe || o.burrowed || (o.thrall !== null && !o.thrall.struck)) continue;
+    if (o.dead || o.safe || o.burrowed || !hostile(team, o)) continue;
     const dx = o.x - ax;
     if (dx > r || dx < -r) continue;
     const dy = o.y - ay;
