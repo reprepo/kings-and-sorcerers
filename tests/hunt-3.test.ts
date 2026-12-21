@@ -1,6 +1,8 @@
 // Bugijahdin 22.12.2026 korjausten testit.
 import { expect, it } from 'vitest';
 import { castNow, release } from '../src/sim/magic';
+import { defOf, FALLEN_KINDS, fallenArt } from '../src/render/art';
+import { fallenFaction } from '../src/render/fallen';
 import { arena, DUEL, FOUR } from './arena';
 
 it('hallittu joukko näkyy uhrin liittolaiselle yhä liittolaisena', () => {
@@ -51,4 +53,10 @@ it('FFA: hallittu scout piilottaa piirroksesta vain hallitsijan, ei kolmatta pel
   expect(u.thrall).not.toBeNull();
   expect(owners()).toEqual([2]);
   expect([...u.sketch!.marks.values()].some((m) => m.owner === 1)).toBe(false);
+});
+
+it('perityllä erikoisjoukolla on kaatuneen kuva kummankin puolen omistajalla', () => {
+  for (const kind of FALLEN_KINDS) for (const f of ['brute', 'noble'] as const) for (const look of ['own', 'enemy', 'snow'] as const) {
+    expect(defOf(fallenArt(kind, fallenFaction(kind, f), look)), `${kind} ${f} ${look}`).toBeTruthy();
+  }
 });

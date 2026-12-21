@@ -2,6 +2,7 @@
 import { Container } from 'pixi.js';
 import { TPS, type CorpseView, type Faction } from '../sim/types';
 import { fallenArt, teamArt, type Art } from './art';
+import { fallenFaction } from './fallen';
 import type { LightField } from './light';
 import { hash } from './pen';
 import { Stamps } from './stamps';
@@ -27,7 +28,7 @@ export class CorpseLayer {
     this.drawn = true;
     this.stamps.begin();
     for (const c of seen.sort((a, b) => a.y - b.y || a.id - b.id)) { // alempana makaava peittää ylemmän
-      const age = tick - c.tick, name = [c.kind, c.faction ?? factions[c.team === 0 ? 0 : 1]] as const;
+      const age = tick - c.tick, name = [c.kind, fallenFaction(c.kind, c.faction ?? factions[c.team === 0 ? 0 : 1])] as const;
       const a = Math.min(1, (age - APPEAR) / 5) * Math.min(1, Math.max(0, (c.until - tick) / FADE)) * Math.min(1, Math.max(0, light.at(c.x, c.y)) / 0.45 + 0.2);
       if (a <= 0.02) continue;
       const mirror = hash(c.id, 7) < 0.5, tilt = (hash(c.id, 11) - 0.5) * 0.5;
