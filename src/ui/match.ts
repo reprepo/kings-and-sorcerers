@@ -4,10 +4,12 @@ import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
-import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, autoUnlocked, canAimTower, canPromoteIn, canRally, isCarrier, isCaster, isMachine, isMain, isShip, satisfiesBuilding } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, type AutoKind, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type TutorialGame, type TutorialPermissions, type TutorialState, type UnitKind, type Vec } from '../sim/types';
+import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, autoUnlocked, buildingAllowed, canAimTower, canPromoteIn, canRally, isCarrier, isCaster, isMachine, isMain, isShip, satisfiesBuilding } from '../sim/data';
+import { MAP_SIZE, mapSizeOf, type AutoKind, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type TutorialGame, type TutorialPermissions, type TrainableKind, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import { TOWERS, flies } from '../sim/units';
 import type { Overlay, Renderer } from '../render/renderer';
+import { buildingIcon, magicIcon, unitIcon } from '../render/icons';
+import { MAGIC_ICONS } from '../render/magic-art';
 import { button, h } from './dom';
 import {
   BUILD_GROUPS, buildingAt, buildOptions, buildProblem, dockHint, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile, shipyardFail,
@@ -44,6 +46,7 @@ import { NetMenu, NetSign, NetState, RematchBox, type NetLink } from './net-hud'
 import { FORGE_FAIL } from './draft';
 import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
 import type { LobbyState } from '../net/client';
+import { localRules } from '../net/local';
 import type { EliminatedNotice } from '../net/protocol';
 import { ChatBox, type LogTabs } from './chat';
 import type { LocalSession } from './local';
@@ -199,6 +202,7 @@ export class Match {
   private minimap: Minimap;
   private revealView: RevealView | null = null;
   private hudBox: HTMLElement;
+  private warmTimers: ReturnType<typeof setTimeout>[] = [];
   private panelActions: PanelActions;
   private panel: Panel;
   private groupsBar: ControlGroupsBar;
@@ -318,10 +322,39 @@ export class Match {
       if (carry.chat) this.local?.showChat();
     }
     this.raf = requestAnimationFrame(this.frame);
+    this.warmTimers = [1500, 3000].map((ms, i) => setTimeout(() => this.warmRoutes(i === 0 ? 1 : 12), ms));
+    this.warmTimers.push(setTimeout(() => this.warmIcons(), 4500));
+  }
+
+  /** Paneelien kuvakkeet piirretään ensimmäisellä käytöllä ja muistetaan. Piirretään ne valmiiksi yksi kerrallaan omissa
+   *  pienissä tehtävissään, jottei ensimmäinen rakennuksen valinta nyi. Kuvat ovat samat, ne vain valmistuvat aiemmin. */
+  private warmIcons(): void {
+    const f = this.view.faction, map = this.view.mapKind ?? 'classic';
+    const jobs: (() => void)[] = [
+      ...MAGIC_ICONS.map((k) => () => magicIcon(k)),
+      ...(Object.keys(TRAINING) as TrainableKind[]).filter((k) => (TRAINING[k].faction ?? f) === f && (map === 'archipelago' || !isShip(k))).map((k) => () => unitIcon(k, f)),
+      ...(Object.keys(BUILDINGS) as BuildingKind[]).filter((k) => buildingAllowed(k, map)).map((k) => () => buildingIcon(k, f)),
+    ];
+    const next = (): void => {
+      const job = jobs.shift();
+      if (!job || this.ended) return;
+      try { job(); } catch { return; } // ilman piirtoalustaa (testit) jätetään väliin: kuva piirtyy sitten käytettäessä
+      this.warmTimers.push(setTimeout(next, 40));
+    };
+    next();
+  }
+
+  /** Reitin esikatselun koodi ajetaan kahdesti valmiiksi pienellä joukolla, jottei ensimmäinen tähtäys nyi (selain kääntää
+   *  koodin ensimmäisellä kerralla). Lasketaan omalla tyngällä näkymästä, joten peliin tai sen muistiin tämä ei koske. */
+  private warmRoutes(n: number): void {
+    const units = this.view.own.filter(isCommandable).slice(0, n), u = units[0];
+    if (!u || this.ended) return;
+    localRules(this.view).planRoute(units.map((o) => o.id), [{ x: u.x + 6.5, y: u.y + 4.5 }]);
   }
 
   destroy(): void {
     cancelAnimationFrame(this.raf);
+    for (const t of this.warmTimers) clearTimeout(t);
     this.editor?.destroy();
     if (this.net) this.net.link.game.onForged = this.net.link.game.onMark = null;
     this.marks.destroy();

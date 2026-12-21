@@ -5,7 +5,7 @@ import { generateArchipelago } from '../src/sim/archipelago';
 import { ICE_RIM } from '../src/sim/data';
 import { createScenario } from '../src/sim/scenario';
 import { MAP_SIZES, T, type MapSizeKey } from '../src/sim/types';
-import { LEAD_RGB, seaTerrainColor, terrainColor, widenLeads } from '../src/ui/minimap';
+import { LEAD_RGB, seaTerrainColor, terrainColor, wetTile, widenLeads } from '../src/ui/minimap';
 
 const G = T.GRASS, W = T.WATER, U = T.UNKNOWN;
 const lum = (c: readonly number[]): number => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
@@ -109,5 +109,9 @@ describe('railot pikkukartalla', () => {
     expect(wide[2 * N + 1]).toBe(0);
     for (let x = 0; x < N; x++) expect(wide[6 * N + x]).toBe(0);
     expect(seaTerrainColor(T.ICE, 'live', 'winter', 1, false, false, true)).toEqual([...LEAD_RGB.live]);
+  });
+
+  it('pikkukartan märkä ruutu on sama kuin syvyyslaskennan, joten syvyyden voi käyttää uudelleen', () => {
+    for (let t = 0; t < 256; t++) expect(wetTile(t)).toBe(seaDepth(Uint8Array.of(t), 1)[0]! > 0);
   });
 });

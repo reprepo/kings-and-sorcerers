@@ -218,10 +218,41 @@ export function seaTerrainColor(tile: number, mode: 'ink' | 'live', season: Seas
   return terrainColor(tile, mode, season, mud);
 }
 
+/** seaTerrainColor muistettuna: värejä on vain kymmeniä, joten jokaiselle ruudulle ei tehdä omaa taulukkoa.
+ *  Syvyys vaikuttaa vain vesiruudun väriin ja silloinkin vain vyöhykkeen (seaBand) kautta. */
+function seaColors(mode: 'ink' | 'live', season: Season): (tile: number, depth: number, shore: boolean, mud: boolean, lead: boolean) => Rgb {
+  const memo = new Map<number, Rgb>();
+  return (tile, depth, shore, mud, lead) => {
+    const band = tile === T.WATER ? seaBand(depth) : 'coast';
+    const key = tile * 32 + (band === 'coast' ? 0 : band === 'shelf' ? 8 : 16) + (shore ? 4 : 0) + (mud ? 2 : 0) + (lead ? 1 : 0);
+    let c = memo.get(key);
+    if (!c) memo.set(key, (c = seaTerrainColor(tile, mode, season, depth, shore, mud, lead)));
+    return c;
+  };
+}
+
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/** Märkä ruutu kuten seaDepthissa (render/sea.ts): vesi, jää, silta ja tuntematon. */
+export const wetTile = (t: number): boolean => t === T.WATER || t === T.ICE || t === T.BRIDGE || t === T.UNKNOWN;
+/** Kirjoittaa märät ruudut taulukkoon. Palauttaa true, jos mikään ei muuttunut. */
+function markWet(terrain: ArrayLike<number>, wet: Uint8Array): boolean {
+  let same = true;
+  for (let i = 0; i < wet.length; i++) {
+    const w = wetTile(terrain[i]!) ? 1 : 0;
+    if (wet[i] !== w) { wet[i] = w; same = false; }
+  }
+  return same;
+}
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
 /** Onko maaruutu veden (tai jään) vieressä. */
 function nextToWater(terrain: Uint8Array, N: number, i: number): boolean {
   const x = i % N, y = (i - x) / N;
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+  for (const [dx, dy] of SIDES) {
     const X = x + dx, Y = y + dy;
     if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
     const t = terrain[Y * N + X];
@@ -309,6 +340,7 @@ export class Minimap {
   private inkEditorChart: Chart | null = null;
   private inkSea = false;
   private inkIcy = false; // talven jää rannoilla: sen aukot ovat railoja
+  private inkTerrain = new Uint8Array(0); // kopio, josta kuva on piirretty
   private liveIcy = false;
   private liveSea = false;
 
@@ -319,6 +351,9 @@ export class Minimap {
   private liveMudVersion = -2;
   private liveSpecKey = '';
   private liveReveal: RevealView | null = null;
+  private liveDepth = new Float32Array(0);
+  private liveWet = new Uint8Array(0); // märät ruudut, joista liveDepth on laskettu
+  private liveWetValid = false;
 
   /** Oman puolen merkit, joita tämä vain lukee. */
   marks: MinimapMarks | null = null;
@@ -833,10 +868,12 @@ export class Minimap {
       && this.inkIcy === icy
       && this.inkSea === sea
       && this.inkMapSize === mapSize
-      && this.inkChartVersion === chartVersion
       && this.inkSpecKey === specKey
       && this.inkEditorChart === ed
+      // Versio vaihtuu myös merkintöjen mukana, mutta kuva riippuu vain maastosta: sama maasto, sama kuva.
+      && (this.inkChartVersion === chartVersion || sameBytes(this.inkTerrain, chart.terrain))
     ) {
+      this.inkChartVersion = chartVersion;
       return;
     }
     const cache = ensureTerrainCache(this.inkCache, mapSize);
@@ -851,13 +888,15 @@ export class Minimap {
     this.inkEditorChart = ed;
 
     const terrain = chart.terrain;
+    this.inkTerrain = terrain.slice();
     const data = cache.img.data;
     const total = mapSize * mapSize;
     const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
     const leads = depth && icy ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
+    const seaColor = seaColors('ink', 'summer');
     for (let i = 0; i < total; i++) {
       const tile = i < terrain.length ? terrain[i]! : T.UNKNOWN;
-      const c = depth && (tile === T.WATER || (tile === T.ICE && leads?.[i] === 1)) ? seaTerrainColor(tile, 'ink', 'summer', depth[i]!, false, false, leads?.[i] === 1) : terrainColorRef(tile, 'ink');
+      const c = depth && (tile === T.WATER || (tile === T.ICE && leads?.[i] === 1)) ? seaColor(tile, depth[i]!, false, false, leads?.[i] === 1) : terrainColorRef(tile, 'ink');
       const o = i * 4;
       data[o] = c[0];
       data[o + 1] = c[1];
@@ -908,15 +947,24 @@ export class Minimap {
     const mudMask = !rev && view.mudMask && view.mudMask.length === mapSize * mapSize ? view.mudMask : null;
     const data = cache.img.data;
     const total = mapSize * mapSize;
-    const depth = sea && terrain.length === total ? seaDepth(terrain, mapSize) : null;
+    // Syvyys riippuu vain siitä, mitkä ruudut ovat märkiä. Maasto muuttuu usein (paljastuminen, puut), märät ruudut harvoin,
+    // joten edellinen syvyys kelpaa, kun märkien joukko on sama.
+    let depth: Float32Array | null = null;
+    if (sea && terrain.length === total) {
+      if (this.liveDepth.length !== total) { this.liveDepth = new Float32Array(total); this.liveWet = new Uint8Array(total); this.liveWetValid = false; }
+      if (!markWet(terrain, this.liveWet) || !this.liveWetValid) seaDepth(terrain, mapSize, mapSize, this.liveDepth);
+      this.liveWetValid = true;
+      depth = this.liveDepth;
+    }
     const leads = depth && icy ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
+    const seaColor = seaColors('live', season);
     for (let i = 0; i < total; i++) {
       const ground = i < terrain.length ? terrain[i]! : T.UNKNOWN;
       const tile = ground === T.GRASS && fakeTrees.has(i) ? T.FOREST : ground;
       const o = i * 4;
       if (depth && (tile === T.WATER || tile === T.GRASS || tile === T.ICE)) {
         const mud = mudMask !== null && mudMask[i] !== 0;
-        const c = seaTerrainColor(tile, 'live', season, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud, leads?.[i] === 1);
+        const c = seaColor(tile, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud, leads?.[i] === 1);
         data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
         continue;
       }
