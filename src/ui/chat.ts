@@ -2,7 +2,7 @@
 import { tr } from '../i18n';
 import type { ChatLine } from '../net/client';
 import { LIMITS } from '../net/protocol';
-import { button, h, setAttr, setText } from './dom';
+import { button, followEnd, h, setAttr, setText } from './dom';
 
 export class ChatBox {
   readonly el: HTMLElement;
@@ -23,6 +23,7 @@ export class ChatBox {
       if (leave) this.input.blur();
     });
     this.input.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.input.blur(); });
+    followEnd(this.list, () => this.toEnd());
     this.el = h('div', { class: 'viestit' }, this.list, form);
   }
   retranslate(): void {

@@ -6,7 +6,7 @@ import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type AllyInfo, type Faction, type Game
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { ClimateWidget } from './climate-hud';
-import { button, h, setAttr, setText, show } from './dom';
+import { button, followEnd, h, setAttr, setText, show } from './dom';
 import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
 import { GLOBAL_KEYS, withKey } from './hotkeys';
@@ -259,6 +259,7 @@ export class Hud {
     this.goalBox = h('section', { class: 'pergamentti revittu tavoite', hidden: true },
       h('header', {}, this.goalNo, this.skip, this.hideGoalsBtn),
       this.goalTitle, this.goalHow);
+    this.followLog = followEnd(this.list);
     this.logPanel = h('section', { class: 'pergamentti revittu loki' }, this.logTitle, this.list);
     this.logBox = h('div', { class: 'oikea' }, h('div', { class: 'oikea-napit' }, this.eraseBtn, this.hideUiBtn), this.goalBox, this.logPanel);
     this.applyStaticTexts();
@@ -334,9 +335,8 @@ export class Hud {
     this.factionControl.retranslate();
     this.climate.retranslate();
     this.spectatorKey = '';
-    const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
     this.list.replaceChildren(...this.logEntries.map((e) => this.entry(e)));
-    if (atEnd) this.list.scrollTop = this.list.scrollHeight;
+    this.followLog();
     if (this.lastView) this.update(this.lastView);
   }
 
@@ -359,7 +359,6 @@ export class Hud {
     const fresh = view.log.filter((e) => e.id > this.lastLog);
     if (!fresh.length) return;
     // Seurataan uusinta, ellei pelaaja ole itse vierittänyt ylöspäin.
-    const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
     for (const e of fresh) {
       this.logEntries.push(e);
       this.list.append(this.entry(e));
@@ -371,7 +370,7 @@ export class Hud {
     }
     while (this.logEntries.length > 50) this.logEntries.shift();
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();
-    if (atEnd) this.list.scrollTop = this.list.scrollHeight;
+    this.followLog();
   }
 
   private updateGoal(view: GameView): void {
@@ -570,6 +569,7 @@ export class Hud {
     const game = row.parentElement?.parentElement;
     game?.style.setProperty('--ylapalkin-ala', `${Math.ceil(this.top.getBoundingClientRect().bottom - game.getBoundingClientRect().top)}px`);
   }
+  private followLog: () => void;
   private fitKey = '';
   private off = new AbortController();
   setAudio(s: AudioSettings): void { this.lastAudio = { ...s }; this.audioControl.sync(s); }

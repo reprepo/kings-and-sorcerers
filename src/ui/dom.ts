@@ -92,3 +92,17 @@ export function copyButton(text: () => string, label = tr('Copy', 'Kopioi')): HT
   }));
   return b;
 }
+
+/**
+ * Lista seuraa uusinta riviä, kunnes pelaaja itse vierittää ylöspäin. Laatikon kutistuminen tai piilottaminen ei lopeta seuraamista:
+ * silloin palataan loppuun, kun koko muuttuu. Palauttaa funktion, jota kutsutaan rivien lisäämisen jälkeen.
+ */
+export function followEnd(list: HTMLElement, toEnd = (): void => { list.scrollTop = list.scrollHeight; }): () => void {
+  let follow = true, height = 0;
+  const settle = (): void => { if (follow) toEnd(); };
+  list.addEventListener('scroll', () => {
+    if (list.clientHeight > 0 && list.clientHeight === height) follow = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+  });
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { height = list.clientHeight; if (height > 0) settle(); }).observe(list);
+  return settle;
+}
