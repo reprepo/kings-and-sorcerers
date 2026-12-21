@@ -776,7 +776,10 @@ export class TutorialDirector {
 
   /** Jos vaiheen tarvitsemat joukot ovat kuolleet, pelaajalla on aina varaa kouluttaa uudet. */
   private keepNeedsAffordable(): void {
-    if (this.stepTick % 40 !== 1 || this.step < basicStep('workers_economy')) return;
+    if (this.stepTick % 40 !== 1) return;
+    // Perutusta työmaasta saa takaisin vain osan, eikä alussa voi vielä kerätä: ensimmäiseen päärakennukseen on aina varaa.
+    if (this.id === 'build_main' && !this.w.buildings.some((b) => b.owner === 0 && b.hp > 0 && b.kind === 'main')) this.topUpForStep(this.step);
+    if (this.step < basicStep('workers_economy')) return;
     const w = this.w, started = (kind: ProductKind): boolean => w.buildings.some((b) => b.owner === 0 && b.hp > 0 && b.queue.some((q) => q.kind === kind && !q.unpaid));
     const afford = (kind: TrainedUnit): void => {
       if (this.countOwn(kind) > 0 || started(kind)) return;

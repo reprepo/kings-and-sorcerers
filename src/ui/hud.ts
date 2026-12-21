@@ -12,7 +12,7 @@ import { GOAL_COUNT, goalIndex, goalText } from './goals';
 import { GLOBAL_KEYS, withKey } from './hotkeys';
 import { icon, unitPicture } from './icons';
 import { formatTime } from './logic';
-import { FACTION_HELP, FACTION_NAMES } from './names';
+import { FACTION_HELP, FACTION_NAMES, FACTION_TRAITS } from './names';
 import { SPECTATOR_MODE_NAMES } from './online';
 import { SPEEDS } from './settings';
 
@@ -129,7 +129,7 @@ export class HudFactionControl {
     const name = FACTION_NAMES[this.faction];
     setAttr(this.btn, 'aria-label', getLang() === 'fi' ? `Puolesi: ${name}` : `Your faction: ${name}`);
     setText(this.heading, tr('Your faction', 'Puolesi'));
-    setText(this.desc, FACTION_HELP[this.faction]);
+    setText(this.desc, `${FACTION_HELP[this.faction]} ${FACTION_TRAITS[this.faction]}`);
   }
 
   destroy(): void {
@@ -150,6 +150,8 @@ export interface HudActions {
   openPrey(unitId: number, at: Vec): void;
   /** Avaa vihollisen kyyhkyltä poimitun kirjeen. */
   openLetter?(id: number): void;
+  /** Hyökkäys omaa kuningasta tai rakennusta vastaan: paikka näytetään pikkukartalla. */
+  alarm?(at: Vec): void;
   home(): void;
   quit(): void;
   spectate?: (mode: SpectatorMode, target?: number) => void;
@@ -364,6 +366,9 @@ export class Hud {
       this.list.append(this.entry(e));
       this.lastLog = e.id;
       if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
+      if (e.msg?.k === 'kingAttacked') this.sayCenter(formatLogMsg(e.msg), 4000); // kuninkaan kuolema ratkaisee ottelun
+      if ((e.msg?.k === 'kingAttacked' || e.msg?.k === 'buildingAttacked') && e.at) this.act.alarm?.(e.at);
+      if (e.tone === 'bad') this.onlineTabs?.warned();
       if (e.msg?.k === 'seaRaid' || e.msg?.k === 'campRaid') this.sayCenter(formatLogMsg(e.msg), 5000); // hyökkäykseen pitää ehtiä varautua
       if (e.msg && e.unitId !== undefined && e.at) this.offer(formatLogMsg(e.msg), e.unitId, e.at);
       if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg, undefined, this.sea)); // pelaajan oma käsky ei onnistunut

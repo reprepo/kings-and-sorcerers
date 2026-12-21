@@ -1,5 +1,9 @@
 // Bugijahdin 22.12.2026 korjausten testit.
 import { expect, it } from 'vitest';
+import { requiresBuildingText } from '../src/i18n';
+import { BUILDINGS } from '../src/sim/data';
+import { createTutorial } from '../src/sim/game';
+import { missingBuildings } from '../src/ui/economy';
 import { castNow, release } from '../src/sim/magic';
 import { defOf, FALLEN_KINDS, fallenArt } from '../src/render/art';
 import { fallenFaction } from '../src/render/fallen';
@@ -59,4 +63,30 @@ it('perityllä erikoisjoukolla on kaatuneen kuva kummankin puolen omistajalla', 
   for (const kind of FALLEN_KINDS) for (const f of ['brute', 'noble'] as const) for (const look of ['own', 'enemy', 'snow'] as const) {
     expect(defOf(fallenArt(kind, fallenFaction(kind, f), look)), `${kind} ${f} ${look}`).toBeTruthy();
   }
+});
+
+it('tutoriaali: peruttuun ensimmäiseen päärakennukseen saa taas varat', () => {
+  const g = createTutorial('brute');
+  const run = (n: number): void => { for (let i = 0; i < n; i++) g.step(); };
+  g.notifyTutorial('skip');
+  run(5);
+  const king = g.view().own.find((u) => u.kind === 'commander')!;
+  let ok = '';
+  for (let y = 35; y < 46 && ok !== 'ok'; y++) for (let x = 8; x < 19 && ok !== 'ok'; x++) {
+    ok = g.canPlace('main', { x, y });
+    if (ok === 'ok') g.command({ unitIds: [king.id], kind: 'build', building: 'main', points: [{ x, y }] });
+  }
+  for (let i = 0; i < 1200 && !((g.view().buildings[0]?.progress ?? 0) > 0.4); i++) run(1);
+  g.cancelBuild(g.view().buildings[0]!.id);
+  run(60);
+  expect(g.tutorialState().stepId).toBe('build_main');
+  expect(g.view().buildings).toEqual([]);
+  expect(g.view().resources.gold).toBeGreaterThanOrEqual(400);
+  expect(g.view().resources.wood).toBeGreaterThanOrEqual(200);
+});
+
+it('lukittu rakennus kertoo kaikki puuttuvat rakennukset', () => {
+  const none = missingBuildings([], BUILDINGS.airComplex.requires);
+  expect(requiresBuildingText(none, 'fi')).toBe('Vaatii linnoituksen, sahan ja sepän pajan');
+  expect(missingBuildings([{ kind: 'castle', progress: 1 }, { kind: 'blacksmith', progress: 0.5 }], BUILDINGS.airComplex.requires)).toEqual(['lumberMill', 'blacksmith']);
 });

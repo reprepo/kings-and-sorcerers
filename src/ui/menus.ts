@@ -10,7 +10,7 @@ import { KING_NAMES_KEY } from './hotkeys';
 import { icon, unitPictureRow } from './icons';
 import { ensureInkFilters, inkBox, inkCrestSvg, inkPlainButtons, inkRuleSvg } from './ink';
 import { formatTime, randomSeed } from './logic';
-import { FACTION_NAMES } from './names';
+import { FACTION_NAMES, FACTION_TRAITS } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, SEASON_CHOICES, fixLineup, playerCount, sizeAllowed, withMapKind, type Settings } from './settings';
 import { LineupEditor, lineupNote } from './lineup';
 import type { ShowcaseInfo } from './showcase';
@@ -66,7 +66,8 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
       ['L, Shift + L, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka'],
       ['Klikkaus käytöstilanappiin', 'vasen: seuraava tila, oikea: edellinen'],
-      ['G, W, I, R', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa'],
+      ['G, W, I, R, D', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa, pura rakennus'],
+      ['X', 'työmaa: peru rakentaminen'],
       ['Z, X, V', 'rakennusvälilehdet: Perus, Kehitys, Puolustus (ja rakennuksen näppäin)'],
       ['R, L, Q', 'rakennus: kokoontumispiste, nollaa lippu, jono/kiintiö-tila'],
       ['Klikkaus yksikkönappiin', 'vasen +1 (Shift +5), oikea −1 (Shift −5)'],
@@ -105,7 +106,8 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
       ['L, Shift + L, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position"],
       ['Click the stance button', 'left: next stance, right: previous'],
-      ['G, W, I, R', 'workers: gather gold, gather wood, help build, repair'],
+      ['G, W, I, R, D', 'workers: gather gold, gather wood, help build, repair, dismantle'],
+      ['X', 'construction site: cancel'],
       ['Z, X, V', 'build tabs: Basic, Tech, Defense (then building key)'],
       ['R, L, Q', 'building: set rally point, clear rally, queue/quota mode'],
       ['Click a unit button', 'left +1 (Shift +5), right −1 (Shift −5)'],
@@ -204,7 +206,7 @@ export class FactionPicker {
     const cards = factionCards();
     for (const f of ['brute', 'noble'] as const) {
       const c = cards[f];
-      const b = h('button', { type: 'button', class: 'puoli', onclick: () => onpick(f) },
+      const b = h('button', { type: 'button', class: 'puoli', title: FACTION_TRAITS[f], onclick: () => onpick(f) },
         h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.army)),
         unitPictureRow(c.kinds, f));
       this.cards.set(f, b);
@@ -960,6 +962,16 @@ export class StartMenu {
   }
 }
 
+/** Nappi, joka lopettaa ottelun: ensimmäinen klikkaus kysyy, toinen tekee. Kysymys peruuntuu, kun nappi menettää valinnan tai hiiri lähtee. */
+function sureButton(label: string, question: string, act: () => void): HTMLButtonElement {
+  let armed = false;
+  const set = (on: boolean): void => { armed = on; setText(b.firstElementChild!, on ? question : label); b.classList.toggle('varma', on); };
+  const b = button(label, () => { if (armed) { set(false); act(); } else set(true); });
+  b.addEventListener('blur', () => set(false));
+  b.addEventListener('pointerleave', () => set(false));
+  return b;
+}
+
 export class PauseMenu {
   readonly el: HTMLElement = h('div', { class: 'ruutu himmennys', role: 'dialog', 'aria-modal': 'true', hidden: true });
   private first!: HTMLButtonElement;
@@ -1015,8 +1027,8 @@ export class PauseMenu {
           h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
           h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
           h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
-          button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
-          button(tr('Quit match', 'Lopeta ottelu'), this.act.quit)),
+          sureButton(tr('Restart same map', 'Aloita sama kartta alusta'), tr('End this match and restart?', 'Lopetetaanko ja aloitetaan alusta?'), this.act.restart),
+          sureButton(tr('Quit match', 'Lopeta ottelu'), tr('Quit for good? Click again.', 'Lopetetaanko varmasti? Klikkaa uudestaan.'), this.act.quit)),
         helpSection(this.map)),
     );
     this.el.replaceChildren(card);

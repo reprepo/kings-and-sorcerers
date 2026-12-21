@@ -10,6 +10,7 @@ export interface UnitStatsInfo {
   damage: readonly [min: number, max: number] | null; // null = aseeton
   range: RangeClass | null;
   shore?: { damage: readonly [min: number, max: number]; range: number; perSecond: number; seaRange: number }; // laivan maatykki, kun laivalla on myös laivatykki
+  reach?: number; // kantama ruutuina vihjetekstiin
   landOnly?: number; // kuljetuslaivan ainoa ase osuu vain maalle: sen kantama ruutuina
   sight: number;
 }
@@ -36,6 +37,7 @@ export function unitStats(kind: UnitKind, faction: Faction, levels: Record<Upgra
     armor: p.armor,
     damage: w ? [Math.round(w.dmgMin * p.damage), Math.round(w.dmgMax * p.damage)] : null,
     range: w ? rangeClass(w.range) : null,
+    ...(w ? { reach: w.range } : {}),
     ...(w && g && w !== g ? { shore: { damage: [Math.round(g.dmgMin * p.damage), Math.round(g.dmgMax * p.damage)], range: g.range, perSecond: TPS / g.cooldown, seaRange: w.range } } : {}),
     ...(g && w === g ? { landOnly: g.range } : {}),
     sight: Math.round(s.sight),
@@ -101,7 +103,7 @@ export class StatLine {
   }
 
   set(s: UnitStatsInfo): void {
-    const key = `${tr('en', 'fi')}|${s.armor}|${s.damage?.join('-') ?? ''}|${s.shore?.damage.join('-') ?? ''}|${s.range ?? ''}|${s.sight}`;
+    const key = `${tr('en', 'fi')}|${s.armor}|${s.damage?.join('-') ?? ''}|${s.shore?.damage.join('-') ?? ''}|${s.range ?? ''}|${s.reach ?? ''}|${s.sight}`;
     if (key === this.key) return;
     this.key = key;
     const span = (d: readonly [number, number]): string => (d[0] === d[1] ? String(d[0]) : `${d[0]}–${d[1]}`), g = s.shore;
@@ -118,7 +120,8 @@ export class StatLine {
       const two = s.landOnly && (k === 'damage' || k === 'range') ? tr(' (only at land)', ' (vain maalle)') : !g ? '' : k === 'damage'
         ? tr(` (ships / land, ${decimal(g.perSecond)} shots per second at land)`, ` (laivoihin / maalle, maalle ${decimal(g.perSecond)} laukausta sekunnissa)`)
         : k === 'range' ? tr(' tiles (ships / land)', ' ruutua (laivoihin / maalle)') : '';
-      setAttr(this.chips[k], 'title', `${HELP[k]} ${LABELS[k]}: ${text[k]}${two}`);
+      const tiles = k === 'range' && !g && !s.landOnly && s.reach ? tr(` (${decimal(s.reach)} tiles)`, ` (${decimal(s.reach)} ruutua)`) : '';
+      setAttr(this.chips[k], 'title', `${HELP[k]} ${LABELS[k]}: ${text[k]}${two}${tiles}`);
     }
   }
 }

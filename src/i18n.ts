@@ -215,8 +215,11 @@ const NEEDED_FI: Record<BuildingKind, string> = {
   knowledgeTower: 'viisaiden tornin',
 };
 
-export const requiresBuildingText = (b: BuildingKind, lang: Lang = currentLang): string =>
-  lang === 'fi' ? `Vaatii ${NEEDED_FI[b]}` : `Requires ${buildingInline(b, 'en')}`;
+export const requiresBuildingText = (b: BuildingKind | readonly BuildingKind[], lang: Lang = currentLang): string => {
+  const names = (typeof b === 'string' ? [b] : b).map((k) => (lang === 'fi' ? NEEDED_FI[k] : buildingInline(k, 'en')));
+  const list = names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${lang === 'fi' ? 'ja' : 'and'} ${names.at(-1)}`;
+  return `${lang === 'fi' ? 'Vaatii' : 'Requires'} ${list}`;
+};
 
 const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
   main: ['päärakennus', 'päärakennusta'],
@@ -862,7 +865,7 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
     case 'seasonSummer':
       return fi ? 'Kesä alkoi. Muta-alueet ovat kuivuneet.' : 'Summer has begun. The mud has dried.';
     case 'seasonAutumn':
-      return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. Fog and rain spells may reduce visibility.';
+      return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. The leaves turn, and rain showers reduce visibility.';
     case 'seasonWinter':
       if (sea) {
         return fi

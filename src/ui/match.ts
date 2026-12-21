@@ -12,7 +12,7 @@ import { buildingIcon, magicIcon, unitIcon } from '../render/icons';
 import { MAGIC_ICONS } from '../render/magic-art';
 import { button, h } from './dom';
 import {
-  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, dockHint, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile, shipyardFail,
+  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, dockHint, enemyBuildingAt, footprintCenter, isBuilder, mineAt, missingBuildings, nearestResource, nearestSite, PLACE_FAIL, placementTile, shipyardFail,
   isDamaged, isQuotaMode, knownTile, machineRepairCost, productClick, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage,
   type Resource, type Shortage,
 } from './economy';
@@ -246,7 +246,7 @@ export class Match {
     this.hud = new Hud({
       faction,
       speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p), openPrey: (id, at) => this.openPrey(id, at), openLetter: (id) => this.mail.show(id),
-      cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(),
+      cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(), alarm: (at) => this.minimap.ping(at, 'alarm'),
       spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w, to) => this.donate(w, to),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
       onUiHidden: (hidden) => this.hudBox.classList.toggle('ui-piilotettu', hidden),
@@ -1796,7 +1796,7 @@ export class Match {
     if (pressed(this.placing, kind, this.input.shift) === null) { this.cancelAim(); return; }
     if (this.placing === kind) return; // jono jatkuu samalla rakennuksella
     const need = this.missingPrereq(kind);
-    if (need) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(need) }); return; }
+    if (need.length > 0) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(...need) }); return; }
     this.setAimMode(null);
     this.setAreaMode(null);
     this.lastAction = null;
@@ -1809,13 +1809,12 @@ export class Match {
     this.spacing = Math.max(0, Math.min(SPACING_MAX, this.spacing + delta));
     this.placedKey = '';
   }
-  /** Puuttuva edellytys, ellei sitä ole jo jonossa tai Shift-kerätyissä rakennuksissa. */
-  private missingPrereq(kind: BuildingKind): BuildingKind | null {
-    const need = this.game.missingFor(kind);
-    if (!need) return null;
-    if (this.view.plannedBuilds?.some((b) => satisfiesBuilding(b.kind, need))) return null;
-    if (this.collected.some((s) => s.intent.type === 'build' && satisfiesBuilding(s.intent.building, need))) return null;
-    return need;
+  /** Puuttuvat edellytykset, paitsi ne, jotka ovat jo jonossa tai Shift-kerätyissä rakennuksissa. */
+  private missingPrereq(kind: BuildingKind): BuildingKind[] {
+    if (!this.game.missingFor(kind)) return [];
+    return missingBuildings(this.view.buildings, BUILDINGS[kind].requires).filter((need) =>
+      !this.view.plannedBuilds?.some((b) => satisfiesBuilding(b.kind, need))
+      && !this.collected.some((s) => s.intent.type === 'build' && satisfiesBuilding(s.intent.building, need)));
   }
   private dragShape(): BuildShape {
     if (!this.dragFrom) return 'single';
@@ -1908,7 +1907,7 @@ export class Match {
     const kind = this.placing;
     if (!kind || this.ended) return;
     const need = this.missingPrereq(kind);
-    if (need) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(need) }); return; }
+    if (need.length > 0) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(...need) }); return; }
     const shape = this.dragShape();
     const { build } = this.planAt(kind, this.renderer.screenToTile(sx, sy));
     if (!build.length) { this.audio.play('uiError'); this.hud.nudge(); return; } // syy lukee jo hiiren vieressä

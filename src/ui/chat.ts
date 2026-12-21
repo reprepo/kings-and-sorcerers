@@ -57,6 +57,7 @@ export class LogTabs {
   private logTab: HTMLButtonElement;
   private chatTab: HTMLButtonElement;
   private badge = h('span', { class: 'maara', hidden: true });
+  private warning = h('span', { class: 'maara', hidden: true }, '!');
   private unread = 0;
   private open = false;
 
@@ -64,6 +65,7 @@ export class LogTabs {
     this.logTab = button(tr('Events', 'Tapahtumat'), () => this.show(false), { cls: 'valinta' });
     this.chatTab = button(tr('Messages', 'Viestit'), () => this.show(true), { cls: 'valinta', key: 'Enter' });
     this.chatTab.append(this.badge);
+    this.logTab.append(this.warning);
     this.el = h('div', { class: 'ryhma lokivalinta', role: 'group', 'aria-label': tr('Events and messages', 'Tapahtumat ja viestit') }, this.logTab, this.chatTab);
     this.show(false);
   }
@@ -76,7 +78,7 @@ export class LogTabs {
   }
   show(chat: boolean): void {
     this.open = chat;
-    if (chat) this.unread = 0;
+    if (chat) this.unread = 0; else this.warning.hidden = true;
     this.log.hidden = chat;
     this.chat.el.hidden = !chat;
     this.logTab.setAttribute('aria-pressed', String(!chat));
@@ -86,6 +88,8 @@ export class LogTabs {
   }
   get isOpen(): boolean { return this.open; }
   write(): void { this.show(true); this.chat.focus(); }
+  /** Varoitus tapahtumissa, kun viestit ovat niiden päällä. */
+  warned(): void { if (this.open) this.warning.hidden = false; }
   /** Uusia viestejä. Palauttaa, pitääkö niistä kertoa muualla, koska välilehti on kiinni. */
   arrived(n: number): boolean {
     if (this.open || !n) return false;

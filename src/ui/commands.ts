@@ -83,7 +83,7 @@ function info(text: string): string {
   const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
   if ('building' in found) {
     const b = BUILDINGS[found.building];
-    return `${cap(BUILDING_NAMES[found.building])}: ${costText(b.cost)}, ${tr('hit points', 'kestoa')} ${b.hp}. ${BUILDING_HELP[found.building]}${b.requires?.length ? ` ${b.requires.map(requiresText).join(". ")}.` : ''}`;
+    return `${cap(BUILDING_NAMES[found.building])}: ${costText(b.cost)}, ${tr('hit points', 'kestoa')} ${b.hp}. ${BUILDING_HELP[found.building]}${b.requires?.length ? ` ${requiresText(...b.requires)}.` : ''}`;
   }
   const k = found.unit, s = STATS[k], t = isTrainable(k) ? TRAINING[k] : null, w = s.weapon, g = k === 'fireShip' ? null : s.shore;
   const parts = [

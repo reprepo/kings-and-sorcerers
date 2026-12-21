@@ -13,9 +13,9 @@ describe('joukon arvot paneelissa', () => {
   });
 
   it('factionin kertoimet ja blacksmithin kehitys näkyvät', () => {
-    expect(unitStats('swordsman', 'noble', null)).toEqual({ armor: 3, damage: [10, 14], range: 'short', sight: 7 });
+    expect(unitStats('swordsman', 'noble', null)).toEqual({ armor: 3, damage: [10, 14], range: 'short', reach: STATS.swordsman.weapon!.range, sight: 7 });
     // brute × 1,08 ja aseiden taso 1 × 1,1; haarniskan taso 1 lisää 1,5
-    expect(unitStats('swordsman', 'brute', { weapons: 1, armor: 1 })).toEqual({ armor: 4.5, damage: [12, 17], range: 'short', sight: 7 });
+    expect(unitStats('swordsman', 'brute', { weapons: 1, armor: 1 })).toEqual({ armor: 4.5, damage: [12, 17], range: 'short', reach: STATS.swordsman.weapon!.range, sight: 7 });
   });
 
   it('aseettomalla ei ole vahinkoa eikä kantamaa, ja kuningas ei saa factionin kertoimia', () => {

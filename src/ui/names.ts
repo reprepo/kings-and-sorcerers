@@ -32,11 +32,11 @@ function mapAware<K extends string>(base: Record<K, string>, adjust: (text: stri
 
 export const BUILDING_NAMES: Record<BuildingKind, string> = localizedRecord(BUILDING_NAMES_EN, BUILDING_NAMES_FI);
 
-export const requiresText = (b: BuildingKind): string => requiresBuildingText(b);
+export const requiresText = (...b: BuildingKind[]): string => requiresBuildingText(b);
 
 const BUILDING_HELP_EN: Record<BuildingKind, string> = {
-  main: 'Provides 10 food and trains workers.',
-  fortress: 'Stronger main building with wider sight. Unlocks the blacksmith, magical sanctum, archer tower, rocket tower upgrade and gate, with a blacksmith the stable and the tower of knowledge, and with a lumber mill and blacksmith the air complex. Can be upgraded to a castle.',
+  main: 'Provides 10 food and trains workers. Gold and wood are delivered here. Can be upgraded to a fortress.',
+  fortress: 'Stronger main building with wider sight. Unlocks the blacksmith, archer tower, rocket tower upgrade and gate, with a blacksmith the stable, magical sanctum and tower of knowledge, and with a lumber mill and blacksmith the air complex. Can be upgraded to a castle.',
   castle: 'Strongest main building with the widest sight, firing arrows up to 8 tiles away. Unlocks the workshop, cannon tower, and level 3 upgrades.',
   barracks: 'Trains troops.',
   farm: 'Provides 8 food.',
@@ -59,7 +59,7 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
 
 const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Voidaan päivittää linnoitukseksi.',
-  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, taian pyhäkön, jousitornin, ilotulitustornin ja portin, sepän kanssa tallin ja viisaiden tornin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
+  fortress: 'Vahvempi päärakennus ja laajempi näkökenttä. Avaa sepän pajan, jousitornin, ilotulitustornin ja portin, sepän kanssa tallin, taian pyhäkön ja viisaiden tornin sekä sahan ja sepän kanssa ilmakeskuksen. Voidaan päivittää linnaksi.',
   castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa työpajan, tykkitornin ja 3. tason kehitykset.',
   barracks: 'Kouluttaa joukkoja.',
   farm: 'Tuo 8 ruokaa.',
@@ -174,6 +174,33 @@ const FACTION_HELP_FI: Record<Faction, string> = {
   noble: 'Päihitä vastustaja älyllä.',
 };
 export const FACTION_HELP: Record<Faction, string> = localizedRecord(FACTION_HELP_EN, FACTION_HELP_FI);
+
+/** Puolten todelliset erot (data.ts FACTIONS). */
+export const FACTION_TRAITS: Record<Faction, string> = localizedRecord(
+  { brute: 'Tougher, stronger units that cost more and train more slowly.', noble: 'Cheaper units that train faster.' },
+  { brute: 'Kestävämmät ja vahvemmat joukot, jotka maksavat enemmän ja valmistuvat hitaammin.', noble: 'Halvemmat ja nopeammin valmistuvat joukot.' },
+);
+
+type UpgradeWare = 'fortress' | 'castle' | 'cannonTower' | 'rocketTower' | UpgradeKind;
+/** Päivitysten ja kehitysten lyhyet kuvaukset rakennuspaneeliin. */
+export const UPGRADE_HELP: Record<UpgradeWare, string> = mapAware(localizedRecord<UpgradeWare, string>(
+  {
+    fortress: 'Sees farther. Unlocks the blacksmith, archer tower and gate, and with a blacksmith the stable, magical sanctum and tower of knowledge.',
+    castle: 'Shoots arrows 8 tiles away. Unlocks the workshop, cannon tower and level 3 upgrades.',
+    cannonTower: 'Explosive shots against ground units. Cannot hit flying units.',
+    rocketTower: 'Hits only flying units, 9 tiles away.',
+    weapons: 'Soldiers deal 10% more damage per level.',
+    armor: 'Soldiers gain 1.5 armor per level.',
+  },
+  {
+    fortress: 'Näkee kauemmas. Avaa sepän pajan, jousitornin ja portin, ja sepän pajan kanssa tallin, taian pyhäkön ja viisaiden tornin.',
+    castle: 'Ampuu nuolia 8 ruudun päähän. Avaa työpajan, tykkitornin ja 3. tason kehitykset.',
+    cannonTower: 'Räjähtävä ammus maajoukkoja vastaan. Ei osu lentäviin.',
+    rocketTower: 'Osuu vain lentäviin, 9 ruudun päähän.',
+    weapons: 'Sotilaiden vahinko kasvaa 10 % tasoa kohti.',
+    armor: 'Sotilaiden panssari kasvaa 1,5 tasoa kohti.',
+  },
+), (text, k) => text + seaExtra(k as BuildingKind));
 
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 

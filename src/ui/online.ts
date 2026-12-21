@@ -28,6 +28,9 @@ export const explainError = (error: string | null): string => {
   if (!error) return '';
   const localized = translateNetError(error);
   if (/saada yhteyttä|Could not connect/i.test(localized)) {
+    // Neuvo palvelimen käynnistämisestä kuuluu vain omalta koneelta pelaavalle.
+    const own = typeof location === 'undefined' || /^(localhost|127\.|192\.168\.|10\.|\[::1\])/.test(location.hostname);
+    if (!own) return tr('The server is not responding. Check your internet connection and try again in a moment.', 'Palvelin ei vastaa. Tarkista verkkoyhteytesi ja yritä hetken päästä uudestaan.');
     return tr(
       'The server is not responding. Open the game from the server address, or start the server with npm run host.',
       'Palvelin ei vastaa. Avaa peli palvelimen osoitteesta, tai käynnistä palvelin komennolla npm run host.',
@@ -179,7 +182,7 @@ export function waitingFor(r: RoomView): string {
       ? (fi ? 'Huoneessa on vapaita paikkoja. Ottelu alkaa, kun kaikki paikat on täytetty tai suljettu.' : 'There are open seats. The match starts when all seats are filled or closed.')
       : (fi ? 'Odotetaan toista pelaajaa. Anna hänelle huoneen koodi.' : 'Waiting for another player. Share the room code.');
   }
-  const waiting = fi ? `Odotetaan, että ${listed(others)} on valmis.` : `Waiting for ${listed(others)} to get ready.`;
+  const waiting = fi ? `Odotetaan, että ${listed(others)} ${others.length > 1 ? 'ovat valmiita' : 'on valmis'}.` : `Waiting for ${listed(others)} to get ready.`;
   // Luoja aloittaa ottelun itse. Uusintaottelu alkaa myös, kun kaikki luoja mukaan lukien ovat pyytäneet sitä.
   if (me?.host && (r.phase === 'lobby' || !me.ready)) {
     return others.length ? waiting : (fi ? 'Kaikki ovat valmiita. Aloita peli, kun haluat.' : 'Everyone is ready. Start the game when you like.');
@@ -311,7 +314,7 @@ export function rematch(s: Pick<LobbyState, 'connection' | 'room' | 'error'>): {
     text: ready
       ? waitingFor(r)
       : keen.length
-        ? (fi ? `${listed(keen)} haluaa pelata uudestaan.` : `${listed(keen)} wants a rematch.`)
+        ? (fi ? `${listed(keen)} ${keen.length > 1 ? 'haluavat' : 'haluaa'} pelata uudestaan.` : `${listed(keen)} ${keen.length > 1 ? 'want' : 'wants'} a rematch.`)
         : (fi ? 'Uusi ottelu samassa huoneessa ja uudella kartalla.' : 'A new match in the same room on a new map.'),
   };
 }
