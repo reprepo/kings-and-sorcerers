@@ -410,9 +410,12 @@ export class BuildingLayer {
       c: { x: m.x + m.size / 2, y: m.y + m.size / 2 },
     }));
     if (found.length === this.mines.length && found.every((f, i) => f.id === this.mines[i].id && f.size === this.mines[i].size)) return;
-    for (const m of this.mines) m.root.destroy({ children: true });
+    // Ennestään tunnetut kaivokset pidetään: tekstin luonti on hidas, ja laaja paljastuminen toisi niitä kerralla monta.
+    const old = new Map(this.mines.map((m) => [`${m.id}:${m.size}`, m]));
     const baseW = this.art.get('mine.colour').w;
     this.mines = found.map(({ id, size, c }) => {
+      const had = old.get(`${id}:${size}`);
+      if (had) { old.delete(`${id}:${size}`); this.layer.addChild(had.root); return had; } // siirtyy loppuun kuten uusi
       const root = new Container();
       root.position.set(c.x * U, c.y * U); root.zIndex = c.y + 0.6;
       const body = new Sprite();
@@ -434,6 +437,8 @@ export class BuildingLayer {
       this.layer.addChild(root);
       return { id, size, c, root, body, empty: false, winter: this.winter, hud, barBack, barFill, pill, label, labelKey: '' };
     });
+    for (const m of old.values()) m.root.destroy({ children: true });
+    this.layer.sortDirty = true; // siirretyt järjestetään kuten uudet
   }
 
   /** Kaataa puun, jonka kuva oli tässä kohdassa. */

@@ -163,6 +163,8 @@ export function blocks(tiles: Uint8Array, code: number, size: number, mapSize = 
 const SIMPLE = new Set<number>([T.GRASS, T.FOREST, T.BUILDING, T.GATE]);
 const iceFlip = (a: number, b: number): boolean => (a === T.WATER && b === T.ICE) || (a === T.ICE && b === T.WATER);
 const SHAKE_MS = 520;
+const CHUNK = 800;       // ruutuja, joiden kuvat tehdään yhdessä ruudussa vähintään
+const SPLIT = 4;         // iso muutos jaetaan näin monelle ruudulle
 
 /** Pehmeä vaihtelu, jolla havu- ja lehtimetsät jakautuvat alueiksi. */
 function grove(x: number, y: number): number {
@@ -199,6 +201,12 @@ export class FeatureLayer {
   private shakes = new Map<number, { born: number; dir: number }>();
   private season: Season = 'summer';
   private dirty = true;
+  /** Ruudut, joiden kuvat on vielä tehtävä. Iso paljastuminen piirtyy muutamassa ruudussa, jottei peli nyi. */
+  private todo = new Set<number>();
+  private todoTiles: Uint8Array | null = null;
+  private todoPer = 0;
+  private wait = false;
+  private respecial = false;            // sillat ja kaivokset on laskettava uudelleen
   /** Saaristo: avomerellä aaltoja on harvemmassa, koska meren pinta piirtyy varjostimessa. */
   private sea = false;
 
@@ -213,7 +221,7 @@ export class FeatureLayer {
   }
 
   reset(): void {
-    this.byTile.clear(); this.special = []; this.fakes = []; this.fakeKey = ''; this.all = []; this.near = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
+    this.byTile.clear(); this.todo.clear(); this.respecial = false; this.special = []; this.fakes = []; this.fakeKey = ''; this.all = []; this.near = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
     this.season = 'summer';
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
   }
@@ -289,19 +297,32 @@ export class FeatureLayer {
       if (tiles[i] !== T.FOREST) this.shakes.delete(i);
       this.was[i] = tiles[i];
     }
-    const gone = new Set<Item>(), fresh: Item[] = [];
-    for (const i of redo) {
+    for (const i of redo) this.todo.add(i);
+    this.todoTiles = tiles;
+    if (!simple) this.respecial = true;
+    if (this.todo.size <= CHUNK) this.build(CHUNK);
+    else if (redo.size > CHUNK) { this.todoPer = Math.max(CHUNK, Math.ceil(this.todo.size / SPLIT)); this.wait = true; } // iso aloitetaan vasta seuraavassa ruudussa
+    return felled;
+  }
+
+  /** Tekee enintään n jonossa olevan ruudun kuvat. */
+  private build(n: number): void {
+    const tiles = this.todoTiles!, gone = new Set<Item>(), fresh: Item[] = [];
+    for (const i of this.todo) {
+      if (n-- <= 0) break;
+      this.todo.delete(i);
       const old = this.byTile.get(i), item = this.plain(tiles, i);
       if (old) gone.add(old);
       if (item) { this.byTile.set(i, item); fresh.push(item); } else this.byTile.delete(i);
     }
-    if (!simple) {
+    // Sillat ja kaivokset lasketaan koko kartalta, joten ne tehdään vasta, kun jono on tyhjä.
+    if (!this.todo.size && this.respecial) {
+      this.respecial = false;
       for (const it of this.special) gone.add(it);
       this.special = [...this.bridges(tiles), ...this.mines(tiles)];
       fresh.push(...this.special);
     }
     this.swap(gone, fresh);
-    return felled;
   }
 
   /** Vihollisen puuksi naamioidut ruutikärryt. Ne ovat samassa kerroksessa ja järjestyksessä kuin oikeat puut, joten niitä ei erota: valo, vuodenaika ja peittyminen ovat samat. */
@@ -444,6 +465,7 @@ export class FeatureLayer {
    * joten vain alueella area olevat lasketaan, ja piirrettäväksi annetaan niistä vain näkyvät ja kohta näkyviin tulevat.
    */
   frame(light: LightField, lightChanged: boolean, ink: Float32Array | null, inkMoving: boolean, now: number, area: Area): void {
+    if (this.wait) this.wait = false; else if (this.todo.size) this.build(this.todoPer);
     let renew = this.dirty || area !== this.area;
     if (lightChanged || inkMoving || renew) {
       const colour = this.look === 'colour';
