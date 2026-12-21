@@ -13,6 +13,7 @@ import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, SEASON_CHOICES, fixLineup, playerCount, sizeAllowed, withMapKind, type Settings } from './settings';
 import { LineupEditor, lineupNote } from './lineup';
+import { moveFocusByArrow, Pages } from './pages';
 import type { ShowcaseInfo } from './showcase';
 
 /** Ohjeen rivi: otsikko, teksti ja karttatyyppi, jolla rivi näkyy (puuttuu = molemmilla). */
@@ -140,21 +141,39 @@ function keys(): readonly HelpRow[] {
     ];
 }
 
+/** Pikanäppäimet sivuittain. Sivu alkaa annetusta näppäinrivistä, ja järjestys on sama kuin luettelossa. */
+const KEY_PAGES: readonly { from: string; name(map: MapKind): string }[] = [
+  { from: 'M, A, G, F, O, P', name: () => tr('Orders and building', 'Käskyt ja rakentaminen') },
+  { from: 'I, V, Y, E', name: (map) => (map === 'archipelago' ? tr('Special units and ships', 'Erikoisjoukot ja laivat') : tr('Special units', 'Erikoisjoukot')) },
+  { from: 'F1–F5', name: () => tr('Selection and map', 'Valinnat ja kartta') },
+];
+export function helpKeyPages(map: MapKind = 'classic'): { name: string; rows: readonly [keys: string, what: string][] }[] {
+  const rows = helpKeys(map), at = KEY_PAGES.map((p) => rows.findIndex(([k]) => k === p.from));
+  return KEY_PAGES.map((p, i) => ({ name: p.name(map), rows: rows.slice(at[i], at[i + 1]) }));
+}
+
 const list = (cls: string, rows: readonly (readonly [string, string])[]): HTMLElement =>
-  h('dl', { class: cls }, ...rows.flatMap(([k, w]) => [h('dt', {}, k), h('dd', {}, w)]));
+  h('dl', { class: cls }, ...rows.map(([k, w]) => h('div', {}, h('dt', {}, k), h('dd', {}, w))));
 
 const mapKindName = (map: MapKind): string => MAP_KIND_CHOICES.find((c) => c.value === map)?.label ?? map;
 
-/** Ottelun aikainen ohje: vain sen karttatyypin ohjeet, jolla pelataan. */
-export function helpSection(map: MapKind = 'classic'): HTMLElement {
-  return h('section', { class: 'ohje', 'data-map': map },
-    h('h2', {}, tr('How to play', 'Näin pelaat')),
-    h('p', { class: 'selitys ohje-kartta' }, `${MAP_KIND_TEXTS.map}: ${mapKindName(map)}`),
-    list('vaiheet', helpSteps(map)),
-    shortcuts(map));
+/** Ohjeen sivut: ensin pelin kulku, sitten pikanäppäimet aiheittain. intro = tekstit ennen pelin kulkua. */
+function helpPages(map: MapKind, ...intro: HTMLElement[]): { name: string; el: HTMLElement }[] {
+  return [
+    { name: tr('Basics', 'Pelin kulku'), el: h('div', { class: 'ohje', 'data-map': map }, ...intro, list('vaiheet', helpSteps(map))) },
+    ...helpKeyPages(map).map((p) => ({ name: p.name, el: h('div', { class: 'ohje', 'data-map': map }, h('span', { class: 'otsake' }, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', p.rows)) })),
+  ];
 }
-export function shortcuts(map: MapKind = 'classic'): HTMLElement {
-  return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', helpKeys(map)));
+
+/** Ottelun aikainen valikko: otsikko, välilehdet ja aina näkyvä paluunappi. Ensimmäisellä sivulla ovat valikon omat osat,
+ *  muilla sen karttatyypin ohjeet, jolla pelataan. */
+export function matchMenuCard(title: string, name: string, first: HTMLButtonElement, menu: HTMLElement, map: MapKind, open: number): { el: HTMLElement; pages: Pages } {
+  const pages = new Pages(title, 'ohjesivut');
+  pages.fill([{ name, el: menu }, ...helpPages(map, h('p', { class: 'selitys' }, `${MAP_KIND_TEXTS.map}: ${mapKindName(map)}`))]);
+  pages.show(open);
+  const el = h('div', { class: 'pergamentti revittu kortti otteluvalikko' },
+    h('div', { class: 'modaali-yla' }, h('h1', {}, title), first), pages.tabs, pages.body);
+  return { el, pages };
 }
 
 /** Alkuvalikon ohjeen karttatyyppi tämän istunnon ajan: viimeksi ohjeesta tai ottelun asetuksista valittu. */
@@ -165,10 +184,11 @@ export const rememberHelpMap = (map: MapKind | null): void => { helpChoice = map
 /** Alkuvalikon ohje: Classic / Saaristo -valitsin ja valitun karttatyypin ohjeet. */
 export class HelpBrowser {
   readonly el: HTMLElement;
-  private body = h('div', { class: 'ohje-runko' });
+  private pages = new Pages(tr('Instructions', 'Ohjeet'), 'ohjesivut');
   private picker = new Map<MapKind, HTMLButtonElement>();
   private map: MapKind;
-  constructor(fallback: MapKind) {
+  /** intro = peliä esittelevä teksti pelin kulun alussa. */
+  constructor(fallback: MapKind, private intro: string) {
     this.map = helpMapChoice(fallback);
     const group = h('div', { class: 'ryhma karttatyyppi ohje-valinta', role: 'group', 'aria-label': tr('Instructions for map', 'Ohjeet kartalle') });
     for (const m of MAP_KIND_CHOICES) {
@@ -176,7 +196,7 @@ export class HelpBrowser {
       this.picker.set(m.value, b);
       group.append(b);
     }
-    this.el = h('div', { class: 'ohje-selain' }, group, this.body);
+    this.el = h('div', { class: 'ohje-selain' }, h('div', { class: 'ohje-yla' }, this.pages.tabs, group), this.pages.body);
     this.set(this.map, false);
   }
   get current(): MapKind { return this.map; }
@@ -185,8 +205,7 @@ export class HelpBrowser {
     this.map = map;
     if (remember) rememberHelpMap(map);
     for (const [k, b] of this.picker) setAttr(b, 'aria-pressed', String(k === map));
-    this.body.replaceChildren(list('vaiheet', helpSteps(map)), shortcuts(map));
-    this.body.setAttribute('data-map', map);
+    this.pages.fill(helpPages(map, h('p', { class: 'johdanto' }, this.intro)));
   }
 }
 
@@ -412,25 +431,6 @@ function menuRule(): HTMLElement {
   return el;
 }
 
-const ARROW_STEP: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
-const usable = (b: HTMLButtonElement): boolean => !b.disabled && b.getClientRects().length > 0;
-
-/** Nuolinäppäimet siirtävät fokusta napista toiseen ja kiertävät ympäri: päävalikossa, valitsinryhmässä
- *  (role=group) tai muuten saman ikkunan napeissa. Tekstikentät ja liukusäätimet pitävät nuolensa. */
-function moveFocusByArrow(e: KeyboardEvent): void {
-  const step = ARROW_STEP[e.key];
-  if (!step || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const from = e.target;
-  if (!(from instanceof HTMLButtonElement)) return;
-  const scope = from.closest('nav, [role="group"], [role="dialog"]');
-  if (!scope) return;
-  const buttons = [...scope.querySelectorAll('button')].filter(usable);
-  const at = buttons.indexOf(from);
-  if (at < 0 || buttons.length < 2) return;
-  e.preventDefault();
-  buttons[(at + step + buttons.length) % buttons.length].focus();
-}
-
 export interface StartMenuCallbacks {
   onchange: (s: Settings) => void;
   onstart: (seed: string) => void;
@@ -462,6 +462,7 @@ export class StartMenu {
   private climatePaceBox!: HTMLElement;
   private faction!: FactionPicker;
   private audioControls!: AudioControls;
+  private playPages!: Pages;
   private playBtn!: HTMLButtonElement;
   private tutorialBtn!: HTMLButtonElement;
   private start!: HTMLButtonElement;
@@ -695,13 +696,26 @@ export class StartMenu {
     // 1) Uusi ottelu -modaali
     this.start = h('button', { type: 'submit', class: 'paanappi' }, h('span', { class: 'nimi' }, this.isBusy ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu')));
     this.start.disabled = this.isBusy;
-    const playForm = h('form', { class: 'ottelu-lomake' },
-      h('div', { class: 'ottelu-puolet' },
-        h('span', { class: 'otsake' }, tr('Choose your faction', 'Valitse puolesi')),
-        this.faction.el,
-      ),
-      this.lineup.el,
-      h('div', { class: 'ottelu-ruudukko' },
+    this.playPages = new Pages(tr('Match settings', 'Ottelun asetukset'), 'ottelusivut', { beside: true });
+    this.playPages.fill([
+      { name: tr('Players', 'Pelaajat'), el: h('div', { class: 'ottelu-sivu' },
+        h('div', { class: 'ottelu-puolet' },
+          h('span', { class: 'otsake' }, tr('Choose your faction', 'Valitse puolesi')),
+          this.faction.el,
+          this.lineup.options,
+        ),
+        this.lineup.el) },
+      { name: tr('Map and conditions', 'Kartta ja olosuhteet'), el: h('div', { class: 'ottelu-ruudukko' },
+        h('div', { class: 'ottelu-sarake' },
+          h('span', { class: 'otsake' }, MAP_KIND_TEXTS.map),
+          this.mapKind.el,
+          this.mapKindHelp,
+          h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
+          this.mapSize.el,
+          h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
+          h('label', { for: 'seed' }, tr('Seed', 'Karttakoodi')),
+          h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
+        ),
         h('div', { class: 'ottelu-sarake' },
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')),
           this.playSpeed.el,
@@ -725,20 +739,14 @@ export class StartMenu {
             this.climatePaceBox,
           ),
         ),
-        h('div', { class: 'ottelu-sarake' },
-          h('span', { class: 'otsake' }, MAP_KIND_TEXTS.map),
-          this.mapKind.el,
-          this.mapKindHelp,
-          this.mapKindNote,
-          h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
-          this.mapSize.el,
-          h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
-          h('label', { for: 'seed' }, tr('Seed', 'Karttakoodi')),
-          h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
-        ),
-      ),
+      ) },
+    ]);
+    const playForm = h('form', { class: 'ottelu-lomake' },
+      this.playPages.tabs,
+      this.playPages.body,
       this.error,
       h('div', { class: 'modaali-ala' },
+        this.mapKindNote, // kokoonpanokin voi vaihtaa kartan koon, joten huomautus näkyy molemmilla sivuilla
         button(tr('Back', 'Takaisin'), () => this.closeModal()),
         this.start,
       ),
@@ -762,7 +770,7 @@ export class StartMenu {
     );
 
     // 2) Näin pelaat -modaali: Classic / Saaristo -valitsin, oletuksena ottelun asetusten karttatyyppi
-    this.help = new HelpBrowser(this.help?.current ?? settings.mapKind);
+    this.help = new HelpBrowser(this.help?.current ?? settings.mapKind, introText());
     this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const helpModal = h('div', {
       class: 'pergamentti revittu kortti modaali-kortti modaali-ohje',
@@ -772,10 +780,7 @@ export class StartMenu {
         h('h2', { id: 'modaali-otsikko-ohje' }, tr('How to play', 'Näin pelaat')),
         this.helpCloseBtn,
       ),
-      h('div', { class: 'modaali-sisalto' },
-        h('p', { class: 'johdanto' }, introText()),
-        this.help.el,
-      ),
+      this.help.el,
     );
 
     // 3) Asetukset -modaali
@@ -867,7 +872,7 @@ export class StartMenu {
     show(this.modalOverlay, true);
     this.el.classList.add('modaali-auki');
     if (!wasOpen) this.cb.onViewChange?.(true);
-    if (kind === 'play') this.start.focus();
+    if (kind === 'play') { this.playPages.show(0); this.start.focus(); }
     else if (kind === 'help') this.helpCloseBtn.focus();
     else if (kind === 'tutorial') { this.tutorial.set('basics'); this.tutorial.focus(); }
     else this.settingsCloseBtn.focus();
@@ -968,6 +973,7 @@ export class PauseMenu {
   private audioControls!: AudioControls;
   private currentSpeed = 1;
   private kingNamesToggle!: TogglePicker;
+  private pages: Pages | null = null;
   private currentAudio: AudioSettings;
   private currentLang: Lang;
 
@@ -1006,20 +1012,19 @@ export class PauseMenu {
     this.audioControls = new AudioControls(this.currentAudio, (p) => this.act.setAudio(p));
     const names = kingNamesToggle(this.kingNames, (on) => this.act.setKingNames(on));
     this.kingNamesToggle = names.toggle;
-    const card = h('div', { class: 'pergamentti revittu kortti' },
-      h('h1', {}, tr('Paused', 'Tauko')),
-      h('div', { class: 'palstat' },
-        h('div', { class: 'pino' }, this.first,
-          h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.picker.el,
-          h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
-          h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
-          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
-          h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
-          button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
-          button(tr('Quit match', 'Lopeta ottelu'), this.act.quit)),
-        helpSection(this.map)),
-    );
-    this.el.replaceChildren(card);
+    const menu = h('div', { class: 'palstat' },
+      h('div', { class: 'pino' },
+        h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.picker.el,
+        h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
+        h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el),
+      h('div', { class: 'pino' },
+        h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
+        h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
+        button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
+        button(tr('Quit match', 'Lopeta ottelu'), this.act.quit)));
+    const card = matchMenuCard(tr('Paused', 'Tauko'), tr('Menu', 'Valikko'), this.first, menu, this.map, this.pages?.current ?? 0);
+    this.pages = card.pages;
+    this.el.replaceChildren(card.el);
   }
 
   retranslate(lang: Lang): void {
@@ -1032,7 +1037,7 @@ export class PauseMenu {
   setSpeed(v: number): void { this.currentSpeed = v; this.picker.set(v); }
   setAudio(s: AudioSettings): void { this.currentAudio = { ...s }; this.audioControls.sync(s); }
   setKingNames(on: boolean): void { this.kingNames = on; this.kingNamesToggle.set(on); }
-  open(on: boolean): void { this.el.hidden = !on; if (on) this.first.focus(); }
+  open(on: boolean): void { this.el.hidden = !on; if (on) { this.pages?.show(0); this.first.focus(); } }
 }
 
 /** first = tärkein nappi ylimpänä (esim. lopputaistelun uusinta). */
