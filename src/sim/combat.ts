@@ -6,7 +6,7 @@ import { followLeader } from './follow';
 import { diveOf, snatches } from './griffins';
 import { findPath, lineClear, walkable } from './path';
 import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type PlayerId, type Team, type Vec } from './types';
-import { STATS, TOWERS, canKite, groundGun, hitsBuildings, shootsRunning, wayOf, type Weapon } from './units';
+import { STATS, TOWERS, canKite, groundGun, hitsBuildings, shootsRunning, strikesOnOrder, wayOf, type Weapon } from './units';
 import { auraOf, explode } from './naval';
 import { isShip } from './data';
 import { follow, halt, plan, roughFor, steer } from './movement';
@@ -14,7 +14,7 @@ import { isSea } from './regions';
 import { centreOf, rectDist, ringSpot, seaSpot, type Rect } from './places';
 import { detonate } from './powder';
 import { razeTarget } from './raze';
-import { digAttack } from './special';
+import { digAttack, exposeSpy } from './special';
 import { canAim, canHit, fire, fireAt, hurtSeq, isBuilding, looksArmed, noticeable } from './weapons';
 import { soaked, throughFog } from './weather';
 import { cloaked, damageOf, dist, hostile, spared, tileOf, vec, type ActiveOrder, type Building, type Unit, type World } from './world';
@@ -81,6 +81,11 @@ export function fightStep(w: World, u: Unit): boolean {
   if (u.cool > 0) u.cool--;
   const { weapon, shore } = STATS[u.kind];
   if (!weapon && !shore) return false;
+  if (strikesOnOrder(u.kind) && u.active?.kind !== 'attack') { // työläinen ja vakooja lyövät vain hyökkäyskäskystä
+    if (u.target) disengage(u);
+    u.siege = 0;
+    return false;
+  }
   if (u.current?.kind === 'cast') { // loitsu menee energiaiskun edelle
     if (u.target) disengage(u);
     return false;
@@ -453,7 +458,7 @@ function chaserOf(w: World, u: Unit, alarm = STATS[u.kind].range - RIDE_ALARM): 
     if (Math.abs(t.x - u.x) > alarm || Math.abs(t.y - u.y) > alarm || t.dead || !hostile(u.team, t) || spared(u.team, t)) continue;
     const gun = STATS[t.looks && !t.unmasked ? t.looks : t.kind].weapon, d = dist(u, t);
     if (gun?.look !== 'melee' || d >= bestD || !canHit(gun, u) || !noticeable(w, t)) continue;
-    if (d > gun.range + RIDE_GAP && t.target !== u.id) continue;
+    if ((d > gun.range + RIDE_GAP || strikesOnOrder(t.kind)) && t.target !== u.id) continue; // rauhallista työläistä ei väistetä
     best = t; bestD = d;
   }
   return best;
@@ -478,6 +483,7 @@ function strike(w: World, u: Unit, t: Unit | Building, weapon: Weapon = STATS[u.
   if (u.cool > 0) return;
   u.cool = weapon.cooldown;
   u.cloakUntil = 0; // lyönti paljastaa
+  if (u.kind === 'spy') exposeSpy(w, u);
   u.foughtAt = w.tick;
   const dive = diveOf(w, u, t);
   fire(w, u, u, weapon, damageOf(w, u) * auraOf(w, u) * dive, t, dive > 1);

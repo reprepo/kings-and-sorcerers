@@ -2,6 +2,7 @@
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
 import { buildingView, loftsOf, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
+import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
 import { hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
@@ -57,7 +58,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
       hp: Math.ceil(g.hp), maxHp, state: g.state, stance: g.stance, hold: g.hold, returnHome: g.returnHome, repeat: g.repeat,
       job: g.job, carrying: g.carrying, followId: g.followId || null,
       queue: g.live && g.queue.length === 0 ? [] : queueOf(b, g).map((s) => ({ ...stopOf(s), ...(s.site ? { building: s.site.kind } : {}), ...((s.kind === 'follow' || s.kind === 'repair') && s.targetId ? { targetId: s.targetId } : {}) })),
-      burrowed: g.burrowed, mana: isCaster(g.kind) ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy') ? 'cloak' : null, looks: g.looks,
+      burrowed: g.burrowed, mana: isCaster(g.kind) ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy' && !(g.live && tick - (w.byId.get(g.id)?.foughtAt ?? -1e9) < SPY_EXPOSED_TICKS)) ? 'cloak' : null, looks: g.looks,
       thrall: held?.thrall ? {
         until: held.thrall.until, total: held.thrall.total, edit: editionOf(w, held),
         ...(w.colored && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),

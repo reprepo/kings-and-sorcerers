@@ -129,7 +129,11 @@ export function stepSpies(w: World): void {
     const noticed = rivalsOf(w, u.team).some(({ king }) => !king.dead && dist(king, u) <= SPY_NOTICED)
       || w.buildings.some((b) => b.team !== u.team && b.done && (TOWERS[b.kind] !== undefined || b.kind === 'scoutTower') && rectDist(u, b) <= SPY_NOTICED);
     if (!noticed) continue;
-    if (w.tick >= u.exposedUntil) w.news.push({ kind: 'exposed', owner: u.owner, what: null, at: vec(u), unitId: u.id });
-    u.exposedUntil = w.tick + SPY_EXPOSED_TICKS;
+    exposeSpy(w, u);
   }
+}
+/** Vakooja paljastuu: kuningas tai torni huomasi sen, tai se löi. */
+export function exposeSpy(w: World, u: Unit): void {
+  if (w.tick >= u.exposedUntil) w.news.push({ kind: 'exposed', owner: u.owner, what: null, at: vec(u), unitId: u.id });
+  u.exposedUntil = w.tick + SPY_EXPOSED_TICKS;
 }

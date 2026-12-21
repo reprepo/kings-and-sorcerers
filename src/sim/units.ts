@@ -78,11 +78,11 @@ export const STATS: Record<UnitKind, Stats> = {
   minicommander: stats(260, 4, 3.9, 8, weapon(14, 18, 1.4, 1.2)),
   giant: stats(550, 2, 1.6, 7, weapon(29, 40, 2.2, 1.6, { splash: 1.6, around: 0.35, building: 2.5 })),
   flyingWagon: stats(450, 0, 1.2, 9, weapon(45, 60, 2.8, 3.5, { splash: GROUND_SPLASH.flyingWagon!, outside: SPLASH.outside, hits: EXPLOSIVE, look: 'bomb', fall: Math.round(BOMB_FALL * TPS) })),
-  spy: stats(60, 0, 2.4, 8),
+  spy: stats(60, 0, 2.4, 8, weapon(3, 5, 1.5, 1.1)), // tikari, vain hyökkäyskäskystä (strikesOnOrder)
   mole: stats(420, 3, 2.0, 7, weapon(25, 34, 1.6, 1.3)),
   sorcerer: stats(70, 0, 2.2, 8, weapon(4, 6, 1.5, 5, { hits: AIRBORNE, look: 'bolt' })), // energiaisku, ei kuluta manaa
   decoy: stats(15, 0, 2.2, 3),
-  worker: stats(50, 0, 2.2, 6),
+  worker: stats(50, 0, 2.2, 6, weapon(3, 5, 1.5, 1.1)), // kirves, vain hyökkäyskäskystä (strikesOnOrder)
   scout: stats(60, 0, 3.8, 9),
   messenger: stats(40, 0, 4.2, 7),
   commander: stats(500, 5, 2.0, 9, weapon(18, 24, 1.4, 1.2)),
@@ -152,10 +152,14 @@ const ARMOR_STEP = 1.5, WEAPON_STEP = 0.1; // kehitystason vaikutus
 export { isMachine, MACHINES };
 export const canHealPassively = (k: UnitKind): boolean => !isMachine(k) && k !== 'decoy' && !isSkeleton(k);
 export const isTrainable = (k: string): k is TrainableKind => k in TRAINING;
+/** Työläinen ja vakooja lyövät vain hyökkäyskäskystä. Muuten ne ovat aseettomia: ei tulitilaa, ei vastaiskua, eikä niitä lasketa sotilaiksi. */
+export const strikesOnOrder = (k: UnitKind): boolean => k === 'worker' || k === 'spy';
 /** Aseistettu tottelee hyökkäyskäskyjä ja tulitilaa. Myös kuljetuslaiva, jolla on pelkkä maatykki. */
-export const isArmed = (k: UnitKind): boolean => STATS[k].weapon !== null || STATS[k].shore !== null;
+export const isArmed = (k: UnitKind): boolean => hasMainGun(k) || STATS[k].shore !== null;
+/** Tottelee hyökkäyskäskyä: aseistetut sekä työläinen ja vakooja. */
+export const canAttack = (k: UnitKind): boolean => isArmed(k) || strikesOnOrder(k);
 /** Varsinainen ase. Kuljetuslaivan heikko maatykki ei tee siitä sotalaivaa: se ei houkuttele tulta eikä lähde muiden mukana hyökkäämään. */
-export const hasMainGun = (k: UnitKind): boolean => STATS[k].weapon !== null;
+export const hasMainGun = (k: UnitKind): boolean => STATS[k].weapon !== null && !strikesOnOrder(k);
 /** Ase, jolla joukko ampuu maapisteeseen (G). */
 export const groundGun = (k: UnitKind): Weapon | null => STATS[k].shore ?? STATS[k].weapon;
 export const canAttackGround = (k: UnitKind): boolean => GROUND_SPLASH[k] !== undefined;

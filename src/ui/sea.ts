@@ -4,7 +4,7 @@ import { tr } from '../i18n';
 import { isShip } from '../sim/data';
 import { SHIP_REACH, SHORE_INSET } from '../sim/transport';
 import { T, type UnitKind, type Vec } from '../sim/types';
-import { canHit, canHitBuildings, isArmed, targetLayer } from './logic';
+import { canHit, canAttack, canHitBuildings, targetLayer } from './logic';
 import { helpOnArchipelago } from './names';
 
 /** Ruudun maasto pelaajan tietojen mukaan (T.UNKNOWN = ei tiedetä). */
@@ -84,7 +84,7 @@ export interface HitTarget { unit?: UnitKind; rowing?: boolean; landed?: boolean
  * aseistetut laivat (kuljetuslaiva vain sinne), ja lentäviin osuvat vain jousimiehet, velhot, hävittäjät ja ilmatorjuntalaiva.
  */
 export function cannotHitReason(kinds: readonly UnitKind[], target: HitTarget): string | null {
-  const armed = kinds.filter(isArmed);
+  const armed = kinds.filter(canAttack);
   if (!armed.length) return null;
   const ships = armed.every(isShip), fighters = armed.every((k) => k === 'fighter');
   if (target.building) {

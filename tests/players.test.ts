@@ -11,7 +11,7 @@ import { generateMap } from '../src/sim/mapgen';
 import { createScenario, practice } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { COMMAND_RADIUS, T, TPS, idx, type Faction, type GameView, type MatchHandle, type MatchSetup, type PlayerId, type Team, type UnitKind, type Vec } from '../src/sim/types';
-import { STATS } from '../src/sim/units';
+import { STATS, hasMainGun } from '../src/sim/units';
 import { buildView } from '../src/sim/view';
 import { blast } from '../src/sim/weapons';
 import { addUnit, type Unit } from '../src/sim/world';
@@ -440,8 +440,8 @@ describe('botti bottia vastaan', () => {
     const seed = `kaksintaistelu-${faction}`, m = createMatch(duel(seed, faction));
     const met = [0, 0], most = [0, 0];
     const r = playMatch(m, seed, [{ ...SENSIBLE, faction }, { ...SENSIBLE, faction: other(faction) }], 30, (views) => views.forEach((v, i) => {
-      most[i] = Math.max(most[i], v.own.filter((u) => STATS[u.kind].weapon && u.kind !== 'commander').length);
-      if (!met[i] && v.enemies.filter((e) => STATS[e.kind].weapon && e.kind !== 'commander').length >= 5) met[i] = m.tick / TPS / 60;
+      most[i] = Math.max(most[i], v.own.filter((u) => hasMainGun(u.kind) && u.kind !== 'commander').length);
+      if (!met[i] && v.enemies.filter((e) => hasMainGun(e.kind) && e.kind !== 'commander').length >= 5) met[i] = m.tick / TPS / 60;
     }));
     for (const o of r) expect(o.firstSoldier).toBeLessThan(290);
     for (const n of most) expect(n).toBeGreaterThan(15);

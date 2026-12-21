@@ -159,7 +159,9 @@ describe('pikavalinnat ja esikatselu', () => {
     expect(canHit('archer', 'flyingWagon')).toBe(true);
     expect(canHit('giant', 'flyingWagon')).toBe(false);
     expect(canHit('giant', 'mole')).toBe(true);
-    expect(canHit('spy', 'archer')).toBe(false);
+    expect(canHit('scout', 'archer')).toBe(false);
+    expect(canHit('spy', 'archer')).toBe(true);
+    expect(canHit('worker', 'flyingWagon')).toBe(false);
   });
   it('kertoo, jos reitti päättyy selvästi muualle kuin pyydettiin', () => {
     const to = { x: 10, y: 10 }, path = (x: number) => [{ x: 0, y: 10 }, { x, y: 10 }];

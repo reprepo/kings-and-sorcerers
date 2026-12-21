@@ -10,7 +10,7 @@ import { CAST_GAP, MANA_WAIT, endCast, shows } from './magic';
 import { follow, followOrder, halt, holdPost, plan } from './movement';
 import { slotsAround } from './path';
 import { T, TPS, idx, inMap, type Chart, type CorpseView, type LetterView, type PlayerId, type SkeletonKind, type SpellKind, type Team, type UnitKind, type Vec } from './types';
-import { CORPSE_WEAPON, STATS } from './units';
+import { CORPSE_WEAPON, STATS, hasMainGun } from './units';
 import { blast } from './weapons';
 import type { Crews, UnitCrews } from './workers';
 import { addUnit, cloaked, dist, vec, type Courier, type News, type Unit, type World } from './world';
@@ -75,7 +75,7 @@ export const skeletonsOf = (w: World, by: Unit): number => w.units.reduce((n, u)
 
 /** Kesto ja vahinkokerroin alkuperäisen joukon arvoista sen omistajan kertoimilla. Vahinko lasketaan sekuntia kohti, koska luurangon ase on omanlaisensa. */
 function strengthOf(w: World, c: Corpse, kind: SkeletonKind): { hp: number; damage: number } {
-  const power = w.players[c.owner]!.power[c.kind], old = STATS[c.kind].weapon, own = STATS[kind].weapon!, hit = (own.dmgMin + own.dmgMax) / 2;
+  const power = w.players[c.owner]!.power[c.kind], old = hasMainGun(c.kind) ? STATS[c.kind].weapon : null, own = STATS[kind].weapon!, hit = (own.dmgMin + own.dmgMax) / 2;
   const perSecond = old ? ((old.dmgMin + old.dmgMax) / 2 / old.cooldown) * power.damage : 0;
   return {
     hp: Math.max(1, Math.round(power.hp * RAISED.hp)),

@@ -59,7 +59,7 @@ type BaseArt =
   // Muurin numero: naapurit pohjoisessa 1, idässä 2, etelässä 4, lännessä 8
   | `wall.${number}.${Faction}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${Faction}.${'low' | Side}.${Look}`
   | `unit.${Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}`
-  | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}`
+  | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}` | `unit.worker.${Faction}.wood.enemy`
   | `fallen.${UnitKind}.${Faction}.${Side | 'snow'}`
   | `unit.mole.under.${'own' | 'ghost'}` | `unit.catapult.brute.swing.${number}.${'own' | 'enemy'}`
   // Siipien räpytys: hävittäjät, Bruten pommittaja, kyyhky ja griippi, vain näkyvissä olevat. Maassa lepäävä griippi siivet supussa.
@@ -298,6 +298,7 @@ export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtNa
 for (const f of FACTIONS) {
   def(`unit.worker.${f}.busy`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBusy', f, 'own'));
   def(`unit.worker.${f}.busy.enemy`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBusy', f, 'enemy')); // hallittu työläinen
+  def(`unit.worker.${f}.wood.enemy`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerWood', f, 'enemy')); // lyö kirveellä
   for (const l of ['own', 'ghost'] as const) {
     def(`unit.worker.${f}.wood.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerWood', f, l));
     def(`unit.worker.${f}.build.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBuild', f, l));

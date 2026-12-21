@@ -55,11 +55,11 @@ describe('oman kohteen tuhoaminen', () => {
   });
 
   it('kohde ei hyökkää itseensä, ja aseeton ei lähde mukaan', () => {
-    const a = arena(), us = [a.put(0, 'swordsman', 20.5, 25.5), a.put(0, 'swordsman', 23.5, 25.5)], worker = a.put(0, 'worker', 18.5, 25.5);
-    raze(a, [...us, worker], us[1]);
+    const a = arena(), us = [a.put(0, 'swordsman', 20.5, 25.5), a.put(0, 'swordsman', 23.5, 25.5)], scout = a.put(0, 'scout', 18.5, 25.5);
+    raze(a, [...us, scout], us[1]);
     expect(us[0].active?.own).toBe(true);
     expect(us[1].active).toBeNull();
-    expect(worker.active).toBeNull();
+    expect(scout.active).toBeNull();
     const alone = us[0];
     a.until(() => us[1].dead);
     a.run(2);
@@ -162,7 +162,7 @@ describe('käyttöliittymä ja verkko', () => {
   const house = (kind: BuildingView['kind'], o: Partial<AllyBuildingView> = {}): AllyBuildingView => ({ id: ++id, kind, x: 1, y: 1, size: 3, hp: 1, maxHp: 1, progress: 1, faction: 'brute', ...o });
 
   it('käsky lähtee own-merkinnällä kaikille aseistetuille paitsi kohteelle itselleen', () => {
-    const us = [unit('swordsman'), unit('archer'), unit('worker')];
+    const us = [unit('swordsman'), unit('archer'), unit('scout')];
     const intent = { type: 'attack' as const, at: p(5, 5), targetId: us[1].id, own: 'own' as const };
     const specs = buildSpecs(us, [{ intent }], false);
     expect(specs).toHaveLength(1);
