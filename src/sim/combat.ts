@@ -4,7 +4,7 @@ import { buildingLight, lightTo, sightTo, unitSight } from './climate';
 import { BUILDINGS, RAISED, canAimTower, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { diveOf, snatches } from './griffins';
-import { findPath, lineClear } from './path';
+import { findPath, lineClear, walkable } from './path';
 import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type PlayerId, type Team, type Vec } from './types';
 import { STATS, TOWERS, canKite, groundGun, hitsBuildings, shootsRunning, wayOf, type Weapon } from './units';
 import { auraOf, explode } from './naval';
@@ -17,7 +17,7 @@ import { razeTarget } from './raze';
 import { digAttack } from './special';
 import { canAim, canHit, fire, fireAt, hurtSeq, isBuilding, looksArmed, noticeable } from './weapons';
 import { soaked, throughFog } from './weather';
-import { cloaked, damageOf, dist, hostile, spared, tileOf, vec, type Building, type Unit, type World } from './world';
+import { cloaked, damageOf, dist, hostile, spared, tileOf, vec, type ActiveOrder, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat, pitkän kantaman ase kantamansa päästä
 const ASSIST_RADIUS = 5;              // näin lähellä olevaa omaa autetaan
@@ -103,7 +103,11 @@ export function fightStep(w: World, u: Unit): boolean {
   if (shore && namedShoreStep(w, u, shore)) return true;
   if (!weapon) return shoreStep(w, u, shore!); // kuljetuslaivalla on vain maatykki
 
-  // Katapultti ja jätti käyvät ensin käsketyn rakennuksen kimppuun.
+  // Klikattu vihollinen menee kaiken muun edelle.
+  const named = namedStep(w, u, weapon, shore);
+  if (named !== null) return named;
+
+  // Aluehyökkäyksessä katapultti ja jätti käyvät ensin sen valitseman rakennuksen kimppuun.
   const prime = weapon.building > 1 ? orderedBuilding(w, u) : undefined;
   if (prime) {
     if (u.target) disengage(u);
@@ -689,6 +693,87 @@ function endRaze(u: Unit): false {
   halt(u);
   u.stepDone = true;
   return false;
+}
+
+// ---- Klikattu kohde ----
+// Pelaaja käski hyökätä tiettyyn vihollisjoukkoon tai -rakennukseen. Matkalla muihin ei tartuta, rakennusta lyödään ennen sen
+// ympärillä olevia joukkoja, ja joukon perässä pysytään niin kauan kuin oma puoli näkee sen, takaa-ajon rajasta välittämättä.
+// Näkyvistä kadonneen viimeiselle tunnetulle paikalle mennään, ja siellä taistellaan tavallisin säännöin, kuten kohteen kaaduttuakin.
+
+const CHASE_SHIFT = 2; // näin paljon liikkunut kohde siirtää määränpäätä, ja näin lähempää kantamaa kohteen kimppuun käydään suoraan
+
+/** Hyökkäyskäskyssä nimetty vihollinen, johon yksikön ase pystyy. Aluekäskyn itse valitsemat kohteet ja maatykin kohteet eivät kuulu tähän. */
+function namedFoe(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): Unit | Building | undefined {
+  const a = u.active;
+  if (!a || a.kind !== 'attack' || a.targetId === 0 || a.areaRadius !== undefined || a.own || a.ground) return undefined;
+  const t = w.byId.get(a.targetId);
+  if (t) {
+    if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !aimsAt(u, weapon, t) || (shore && canAim(shore, t))) return undefined;
+    return t;
+  }
+  const b = w.buildings.find((o) => o.id === a.targetId && o.team !== u.team && o.hp > 0);
+  return b && hitsBuildings(weapon) && !(shore && hitsBuildings(shore)) ? b : undefined;
+}
+
+/** Klikatun kohteen kimppuun. null = tavalliset säännöt (kohde kaatui, katosi näkyvistä tai sen luo ei päässyt). */
+function namedStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boolean | null {
+  const t = namedFoe(w, u, weapon, shore);
+  if (!t || (u.rejected.get(t.id) ?? 0) > w.tick) return null;
+  const a = u.active!, last = a.leg === a.points.length - 1;
+  const near = Math.max(ACQUIRE_RADIUS, weapon.range) + CHASE_SHIFT;
+  if (isBuilding(t)) {
+    if (!last || (!a.onsite && rectDist(u, t) > near)) return passBy(w, u);
+    if (u.target) disengage(u);
+    u.shoreTarget = 0;
+    a.onsite = true;
+    return siegeStep(w, u, t) || null;
+  }
+  if (!seesNamed(w, u, a, t)) return a.onsite ? null : passBy(w, u); // viimeiselle tunnetulle paikalle muista välittämättä
+  if (!last) return passBy(w, u);
+  if (a.seenAt === w.tick) chaseTo(w, u, a, t);
+  const gap = dist(u, t);
+  if (gap > near) return passBy(w, u);
+  a.onsite = true;
+  if (u.siege) { u.siege = 0; u.spot = null; }
+  u.shoreTarget = 0; u.engageFrom = null;
+  u.target = t.id;
+  if (gap < weapon.minRange) { if (!u.rooted) backOff(w, u, t); return true; }
+  approachAndStrike(w, u, t);
+  return true;
+}
+
+/** Matkalla klikatun kohteen luo: ei pysähdytä muiden takia, mutta kentauri ampuu ohi juostessaan. */
+function passBy(w: World, u: Unit): false {
+  if (u.target) disengage(u);
+  if (u.siege) { u.siege = 0; u.spot = null; }
+  u.shoreTarget = 0;
+  if (shootsRunning(u.kind)) passingShot(w, u);
+  return false;
+}
+
+/** Näkeekö yksikkö, lähellä oleva oma tai pelaajan näkymä klikatun joukon. Tarkistetaan harvakseltaan, joten tulos pidetään käskyssä. */
+function seesNamed(w: World, u: Unit, a: ActiveOrder, t: Unit): boolean {
+  if (a.seenAt === undefined || (w.tick + u.id) % THINK_EVERY === 0) {
+    if ((noticeable(w, t) || namedTree(u, t)) && (canSee(w, u, t) || sideSees(w, u, t))) a.seenAt = w.tick;
+    else a.seenAt ??= -THINK_EVERY;
+  }
+  return w.tick - a.seenAt < THINK_EVERY;
+}
+
+/** Liikkunut kohde siirtää määränpään: oma paikka siirtyy muodostelmassa samalla tavalla, tai kohteen kohdalle, jos sinne ei pääse. */
+function chaseTo(w: World, u: Unit, a: ActiveOrder, t: Unit): void {
+  const dx = t.x - a.center.x, dy = t.y - a.center.y;
+  if (dx * dx + dy * dy <= CHASE_SHIFT * CHASE_SHIFT) return;
+  a.center = vec(t);
+  const N = w.mapSize, way = wayOf(u), i = a.points.length - 1;
+  const open = (p: Vec): boolean => walkable(u.nav, Math.floor(p.x), Math.floor(p.y), way);
+  const moved = { x: Math.max(0.5, Math.min(N - 0.5, a.points[i].x + dx)), y: Math.max(0.5, Math.min(N - 0.5, a.points[i].y + dy)) };
+  const spot = open(moved) ? moved : open(t) ? vec(t) : null;
+  if (!spot) return;
+  a.points[i] = spot;
+  a.dest = vec(spot);
+  a.arrivedAt = 0;
+  delete a.march; // takaa-ajossa kukin juoksee omaa vauhtiaan
 }
 
 // ---- Rakennusten kimppuun ----
