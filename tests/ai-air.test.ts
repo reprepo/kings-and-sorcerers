@@ -299,7 +299,8 @@ describe('ilmasota oikeissa otteluissa', () => {
     // 19.12. faction-kertoimien jälkeen, docs/VAIHE6.md). 20.12. mitta11 → mitta3: sama tapahtuu, mutta ottelu on 17 eikä 24 minuuttia.
     // Tallin jälkeen mitta3 ratkeaa 11 minuutissa ennen ilmajoukkoja, joten takaisin mitta11:een (docs/VAIHE6.md, Talli).
     // Viisaiden tornin jälkeen mitta11:ssä ei nähdä maihinlaskua, mitta0:ssa Noble laskee taas maihin (21 min).
-    const a = played('mitta0', 'hard', 'noble'), b = played('mitta0', 'hard', 'noble');
+    // Kun hajallaan olevia kaivoksia tuli kaksi lisää, mitta0:ssa Noble aloittaen ei nähdä maihinlaskua, Brute aloittaen Brute laskee maihin.
+    const a = played('mitta0', 'hard', 'brute'), b = played('mitta0', 'hard', 'brute');
     expect(a.trace === b.trace).toBe(true);
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);
     expect(a.landed[0] + a.landed[1]).toBeGreaterThan(0);

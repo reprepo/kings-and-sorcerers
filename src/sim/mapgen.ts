@@ -1679,6 +1679,9 @@ function addHomeWoods(
   }
 }
 
+/** Näin monta hajallaan olevaa kaivosta vähintään lisää kuin ennen (kaikki classic-koot). */
+const EXTRA_MINES = 2;
+
 /** Hajallaan olevat kaivokset. Jokaisen ympärille raivataan aukea, joka yltää valmiiksi saavutettavaan maahan. */
 function addMines(
   rng: Rng, terrain: Uint8Array, riverDist: Float32Array,
@@ -1694,9 +1697,11 @@ function addMines(
   ];
   const anyReach = floodMany(terrain, allSeeds, (k) => k === T.GRASS, N);
 
+  // Kapeassa haarukassa (pieni ja keskikokoinen kartta) koko haarukka nousee, isoilla vain alaraja.
+  const lo = Math.max(2, Math.round(3 * areaScale)), hi = Math.max(3, Math.round(5 * areaScale));
   const want = N >= 240
-    ? Math.max(1, rng.int(25, 40) - mines.length)
-    : rng.int(Math.max(2, Math.round(3 * areaScale)), Math.max(3, Math.round(5 * areaScale)));
+    ? Math.max(1, rng.int(25 + EXTRA_MINES, 40) - mines.length)
+    : rng.int(lo + EXTRA_MINES, hi < lo + 2 * EXTRA_MINES ? hi + EXTRA_MINES : hi);
   const maxTries = Math.max(1000, Math.round(1000 * areaScale));
   const baseAvoid = bases.length === 2 ? Math.min(18, Math.round(18 * scale)) : Math.min(14, Math.round(14 * scale));
   const ends = sites.flatMap((s) => [s.near, s.far]);

@@ -15,6 +15,8 @@ import { release } from '../src/sim/magic';
 import { DECOY_MAX, FIREBALL, FORGE, MANA, SPELLS } from '../src/sim/data';
 import { T, TPS, idx, type Chart, type GameView, type Letter, type MapEdit, type PlayerId, type SpellKind, type UnitKind, type Vec } from '../src/sim/types';
 import { emptyChart } from '../src/sim/chart';
+import { tilesOf } from '../src/sim/places';
+import { drawSketch } from '../src/sim/scouts';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { STATS } from '../src/sim/units';
 import { blast } from '../src/sim/weapons';
@@ -635,6 +637,47 @@ describe('uhri ei saa tietää', () => {
     expect(a.view(0).chart.terrain[idx(46, 44)]).toBe(T.GRASS);
   });
 
+  it('vapautettu scout ei piirrä kaappauspaikan lähellä hallitsijan eikä tämän liittolaisen tukikohtaa, mutta paikka näkyy käytynä', () => {
+    const MINE = { x: 83, y: 73 };
+    const a = arena('blank', undefined, undefined, { seats: FOUR, mines: [MINE] });
+    const s = a.put(0, 'scout', 75.5, 72.5), m = mage(a, 79.5, 72.5);
+    const main = (id: PlayerId) => a.w.buildings.find((b) => b.owner === id && b.kind === 'main')!;
+    const hut = a.raise('farm', 70, 76, 1), far = a.raise('farm', 20, 38, 3); // far on yli BLIND_RADIUS päässä kaappauspaikasta
+    const digger = a.put(1, 'worker', 84.5, 75.5), helper = a.put(3, 'worker', 82.5, 49.5), guard = a.put(1, 'archer', 22.5, 41.5);
+    digger.gather = { kind: 'gold', tile: idx(MINE.x, MINE.y), held: true };
+    for (const u of [digger, helper, guard]) u.stance = 'dontAttack';
+    zap(a, m, 'mindControl', s);
+    a.run(2);
+    expect(s.blind).toEqual([{ x: expect.closeTo(75.5, 0), y: expect.closeTo(72.5, 0), team: 1 }]);
+    letGo(a, s);
+    const at = (x: number, y: number): void => { s.x = s.px = x; s.y = s.py = y; drawSketch(a.w, s); };
+    at(77.5, 77.5); // hallitsijan päärakennus, maatila, kaivos ja kuningas
+    at(80.5, 49.5); // liittolaisen päärakennus ja työläinen
+    const sk = s.sketch!, hidden = [main(1), main(3), hut];
+    expect(hidden.filter((b) => sk.buildings.has(b.id))).toEqual([]);
+    for (const b of hidden) for (const t of tilesOf(b, a.w.mapSize)) { expect(sk.terrain[t]).toBe(T.GRASS); expect(sk.seenAt[t]).toBe(a.w.tick); }
+    expect(sk.terrain.includes(T.BUILDING)).toBe(false);
+    expect([...sk.marks.keys()].filter((id) => [digger.id, helper.id, a.w.players[1].king.id, a.w.players[3].king.id].includes(id))).toEqual([]);
+    expect(sk.mines.find((o) => o.tile === idx(MINE.x, MINE.y))).toMatchObject({ workers: 0 });
+    // Kauempana piirretään kaikki tavalliseen tapaan.
+    at(22.5, 39.5);
+    expect(sk.buildings.has(far.id)).toBe(true);
+    expect(sk.terrain[idx(20, 38)]).toBe(T.BUILDING);
+    expect(sk.marks.has(guard.id)).toBe(true);
+    // Piirros perille: käynti näkyy kartalla, tukikohta ei.
+    s.x = s.px = 15.5; s.y = s.py = 18.5;
+    a.until(() => s.blind.length === 0, 50);
+    const chart = a.view(0).chart;
+    expect(chart.seenAt[idx(80, 80)]).toBeGreaterThanOrEqual(0);
+    expect(chart.terrain[idx(80, 80)]).toBe(T.GRASS);
+    expect(hidden.filter((b) => chart.buildings.has(b.id))).toEqual([]);
+    expect(chart.buildings.has(far.id)).toBe(true);
+    // Seuraava retki piirtää taas kaiken.
+    at(77.5, 77.5);
+    expect(s.sketch!.buildings.has(main(1).id)).toBe(true);
+    expect(s.sketch!.mines.find((o) => o.tile === idx(MINE.x, MINE.y))).toMatchObject({ workers: 1 });
+  });
+
   it('oma scout ei merkitse omaa hallittua joukkoa viholliseksi, eikä se näy vihollisena kummallekaan', () => {
     const a = duel(), u = a.put(0, 'swordsman', 20.5, 20.5), s = a.put(0, 'scout', 19.5, 22.5);
     control(a, u, { x: 26, y: 20.5 });
@@ -862,8 +905,9 @@ describe('piirroksen väärentäminen', () => {
       return a.view(0);
     };
     const [plain, fake] = [run(false), run(true)];
-    expect(fake.log.at(-1)!.text).toBe('Tiedustelija palasi ja toi piirroksen. Siinä on 3 uutta vihollista.'); // vapautettu näki vielä sorcererin
-    expect(plain.log.at(-1)!.text).toBe('Tiedustelija palasi ja toi piirroksen. Siinä on yksi uusi vihollinen.');
+    // Vapautettu ei piirrä kaappauspaikan lähellä hallitsijan sorcereria, joten uusia ovat vain väärennetyt.
+    expect(fake.log.at(-1)!.text).toBe('Tiedustelija palasi ja toi piirroksen. Siinä on 2 uutta vihollista.');
+    expect(plain.log.at(-1)!.text).toBe('Tiedustelija palasi ja toi piirroksen.');
     expect(fake.chart.terrain[idx(24, 30)]).toBe(T.BUILDING);
     expect(fake.tick).toBe(plain.tick);
   });

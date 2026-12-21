@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createEconomy, expansionSite, runEconomy } from '../src/ai/economy';
 import { createAi, type Level } from '../src/ai/index';
 import { SKILLS } from '../src/ai/levels';
+import { MINE_GOLD } from '../src/sim/data';
 import { createMind, type Mind } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
 import { MAP_SIZES, T, TPS, type GameView, type MapKind } from '../src/sim/types';
@@ -13,7 +14,7 @@ import { MIN, N, building, enemy, stage, unit, type Stage } from './ai-stage';
 const mind = (s: Stage, level: Level): Mind => createMind(s.game, SKILLS[level], new Dice(`laajennus/${level}`));
 
 /** Kaivos kartalle ja näkymään. Palauttaa keskipisteen. */
-function mine(v: GameView, x: number, y: number, gold = 5000, size = 2): { x: number; y: number } {
+function mine(v: GameView, x: number, y: number, gold = MINE_GOLD, size = 2): { x: number; y: number } {
   for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) v.chart.terrain[(y + dy) * N + x + dx] = T.MINE;
   v.mines.push({ tile: y * N + x, x, y, size, gold, maxGold: gold, workers: 0, maxWorkers: size === 3 ? 8 : 5, big: size === 3, live: true, seenAt: 0 });
   return { x: x + size / 2, y: y + size / 2 };

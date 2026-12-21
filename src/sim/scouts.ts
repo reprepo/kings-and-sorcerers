@@ -1,36 +1,51 @@
 // Scout ja vakooja piirtävät näkemänsä omaan piirrokseensa ja luovuttavat sen vasta tukikohdassa (belief.ts).
 import { drawDisc, unbindChartBounds } from './chart';
 import { unitSight } from './climate';
+import { BLIND_RADIUS } from './data';
 import { forgeryOf } from './deceit';
 import { drawnAs } from './magic';
 import { chartMines } from './mines';
-import { rectDist, tileRect, tilesOf } from './places';
+import { rectDist, tileRect, tilesOf, type Rect } from './places';
 import { T, idx, type Chart, type Team, type Vec } from './types';
 import { noticeable } from './weapons';
 import { throughFog } from './weather';
-import { mineWorkers } from './workers';
-import { asOwned, dist, type Unit, type World } from './world';
+import { mineWorkers, type MineCount } from './workers';
+import { asOwned, dist, type Blind, type Building, type Unit, type World } from './world';
 
 export function drawSketch(w: World, u: Unit): void {
   if (u.thrall) { drawHeld(w, u); return; }
   const s = u.sketch!;
   const sight = unitSight(w, u.kind, u);
+  const blind = u.blind.filter((z) => dist(u, z) <= BLIND_RADIUS + sight);
   drawDisc(s, w.ground[u.team], u.x, u.y, sight, w.tick);
+  if (blind.length > 0) hideFootprints(w, s, u, sight, blind);
   for (const e of w.units) {
     // Hallittu oma ei näytä viholliselta.
     if (e.team === u.team || (e.thrall && w.players[e.owner].team === u.team) || e.burrowed || !noticeable(w, e) || dist(e, u) > throughFog(w, sight, e)) continue;
+    if (blind.length > 0 && (hides(blind, e.team, (z) => dist(z, e)) || hides(blind, w.players[e.owner].team, (z) => dist(z, e)))) continue;
     const owner = w.players[e.owner];
     s.marks.set(e.id, {
       id: e.id, kind: drawnAs(u, e, s.marks.get(e.id)?.kind), x: e.x, y: e.y, tick: w.tick,
       ...(w.colored ? { owner: e.owner, faction: owner.faction, color: owner.color } : {}),
     });
   }
-  drawBuildings(w, s, u.team, u, sight);
-  drawMines(w, s, u, sight);
+  drawBuildings(w, s, u.team, u, sight, blind.length > 0 ? (b) => hides(blind, b.team, (z) => rectDist(z, b)) : undefined);
+  drawMines(w, s, u, sight, (r) => ({ own: u.team, ...(blind.length > 0 ? { hide: new Set(blind.filter((z) => rectDist(z, r) <= BLIND_RADIUS).map((z) => z.team)) } : {}) }));
   chartMines(w, s, u.minesGone, [u], u.team);
   // Paikka nähtiin juuri tyhjänä: vanha merkintä pois. Palaava lähettiscout ei pyyhi valmista piirrostaan matkalla.
   if (!u.safe) for (const [id, m] of s.marks) if (m.tick < w.tick && seenNow(w, s, m)) s.marks.delete(id);
   for (const [id, b] of s.buildings) if (b.tick < w.tick && seenNow(w, s, { x: b.x + b.size / 2, y: b.y + b.size / 2 })) s.buildings.delete(id);
+}
+
+/** Onko paikka jollakin puolen team sokealla alueella. far = paikan etäisyys alueen keskeltä. */
+const hides = (blind: readonly Blind[], team: Team, far: (z: Blind) => number): boolean => blind.some((z) => z.team === team && far(z) <= BLIND_RADIUS);
+
+/** Sokealla alueella olevan rakennuksen ruudut näyttävät tyhjältä maalta, kuten hallitun scoutin piirroksessa. */
+function hideFootprints(w: World, s: Chart, u: Unit, sight: number, blind: readonly Blind[]): void {
+  for (const b of w.buildings) {
+    if (rectDist(u, b) > sight || !hides(blind, b.team, (z) => rectDist(z, b))) continue;
+    for (const t of tilesOf(b, w.mapSize)) if (s.seenAt[t] === w.tick) s.terrain[t] = w.regions.sea[t] ? T.WATER : T.GRASS; // telakan alla on vettä
+  }
 }
 
 /**
@@ -60,14 +75,15 @@ function drawHeld(w: World, u: Unit): void {
     s.buildings.delete(id);
     for (const t of tiles) { if (s.terrain[t] === T.BUILDING) s.terrain[t] = w.regions.sea[t] ? T.WATER : T.GRASS; s.seenAt[t] = w.tick; }
   }
-  drawMines(w, s, u, sight, team);
+  drawMines(w, s, u, sight, () => ({ only: team }));
 }
 
-/** Kultakaivoksen viimeksi nähty kultamäärä ja työläiset. onlyTeam = hallittu scout piilottaa isännän työläiset. */
-function drawMines(w: World, s: Chart, at: Vec, sight: number, onlyTeam?: Team): void {
+/** Kultakaivoksen viimeksi nähty kultamäärä ja työläiset. count = kenen työläiset näkyvät (hallittu scout piilottaa isännän työläiset). */
+function drawMines(w: World, s: Chart, at: Vec, sight: number, count: (r: Rect) => MineCount): void {
   for (const m of w.mines) {
-    if (rectDist(at, tileRect(m.tile, m.size, w.mapSize)) > sight) continue;
-    const workers = m.gold > 0 ? mineWorkers(w, m.tile, 0, onlyTeam) : 0;
+    const r = tileRect(m.tile, m.size, w.mapSize);
+    if (rectDist(at, r) > sight) continue;
+    const workers = m.gold > 0 ? mineWorkers(w, m.tile, count(r)) : 0;
     const entry = { tile: m.tile, x: m.x, y: m.y, gold: m.gold, workers, tick: w.tick };
     const i = s.mines.findIndex((o) => o.tile === m.tile);
     if (i >= 0) s.mines[i] = entry; else s.mines.push(entry);
@@ -76,10 +92,10 @@ function drawMines(w: World, s: Chart, at: Vec, sight: number, onlyTeam?: Team):
 
 const seenNow = (w: World, s: Chart, p: Vec): boolean => s.seenAt[idx(Math.floor(p.x), Math.floor(p.y), w.mapSize)] === w.tick;
 
-/** Vastapuolen rakennus piirretään kokonaan, vaikka siitä näkyisi vain reuna. team = piirtäjän puoli. */
-export function drawBuildings(w: World, s: Chart, team: Team, at: Vec, sight: number): void {
+/** Vastapuolen rakennus piirretään kokonaan, vaikka siitä näkyisi vain reuna. team = piirtäjän puoli. skip = rakennukset, joita ei piirretä. */
+export function drawBuildings(w: World, s: Chart, team: Team, at: Vec, sight: number, skip?: (b: Building) => boolean): void {
   for (const b of w.buildings) {
-    if (b.team === team || b.hp <= 0 || rectDist(at, b) > sight) continue;
+    if (b.team === team || b.hp <= 0 || rectDist(at, b) > sight || skip?.(b)) continue;
     const owner = w.players[b.owner];
     s.buildings.set(b.id, {
       id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick, ...(b.wet ? { wet: b.wet } : {}),

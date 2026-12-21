@@ -5,11 +5,12 @@ afterAll(() => setLang(DEFAULT_LANG));
 import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, BUILDINGS, MINE_GOLD, MINE_WORKERS, QUEUE_MAX, TRAINING } from '../src/sim/data';
 import { syncHoldings } from '../src/sim/belief';
 import { cancelBuild, cancelTrain, canTrain, setRally, train } from '../src/sim/buildings';
+import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { TREE_WOOD } from '../src/sim/workers';
 import { createGame } from '../src/sim/game';
 import { T, TPS, idx, passable, type CommandSpec, type ProductKind, type Vec } from '../src/sim/types';
 import type { Building, Unit } from '../src/sim/world';
-import { arena, gap, river, type Arena } from './arena';
+import { DUEL, arena, gap, river, type Arena } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
 const MINE = { x: 20, y: 15 };
@@ -17,6 +18,11 @@ const withMine = (): Arena => arena('true', undefined, undefined, { mines: [MINE
 const build = (building: 'main' | 'barracks' | 'farm', x: number, y: number): Partial<CommandSpec> => ({ kind: 'build', building, points: [p(x, y)] });
 const rich = (a: Arena): void => { a.me.gold = 5000; a.me.wood = 5000; };
 const order = (a: Arena, b: Building, kind: ProductKind) => { const r = train(a.w, 0, b.id, kind, a.b.resources.foodUsed); syncHoldings(a.w, a.b); return r; };
+/** Vihollisen työläiset kaivokselle suoraan ilman lähettiä. */
+const toMine = (a: Arena, us: Unit[]): void => {
+  const o = makeOrder(a.w, us[0].owner, { unitIds: us.map((u) => u.id), kind: 'gather', points: [p(20.5, 15.5)] }, us, a.w.ground[us[0].team].slice());
+  for (const u of us) receiveOrder(a.w, u, o);
+};
 const standsOk = (a: Arena): void => { for (const u of a.w.units) if (!passable(a.w.ground[0][idx(Math.floor(u.x), Math.floor(u.y))])) throw new Error(`${u.kind} esteessä`); };
 
 describe('kulta ja puu', () => {
@@ -58,6 +64,40 @@ describe('kulta ja puu', () => {
     expect(a.view().mines[0].workers).toBe(MINE_WORKERS);
   });
 
+  it('kaivokselle matkalla olevat viholliset eivät vie paikkoja, vaan kaivamaan ehtineet', () => {
+    const a = arena('true', undefined, undefined, { mines: [MINE], seats: DUEL }), tile = idx(MINE.x, MINE.y);
+    const foes = Array.from({ length: MINE_WORKERS }, (_, i) => a.put(1, 'worker', 60.5, 11.5 + i));
+    toMine(a, foes);
+    expect(foes.every((u) => u.gather?.tile === tile && !u.gather.held)).toBe(true);
+    const us = Array.from({ length: MINE_WORKERS }, (_, i) => a.put(0, 'worker', 18.5, 11.5 + i));
+    a.command({ unitIds: us.map((u) => u.id), kind: 'gather', points: [p(20.5, 15.5)] });
+    expect(us.every((u) => u.gather?.tile === tile)).toBe(true);
+    expect(a.view(0).mines[0].workers).toBe(MINE_WORKERS);
+    a.until(() => us.every((u) => u.gather?.held));
+    // Perillä paikat ovat täynnä: viholliset jäävät jouten, omat kaivavat.
+    a.until(() => foes.every((u) => u.gather === null), 2000);
+    expect(foes.every((u) => gap(u, p(21, 16)) < 12)).toBe(true); // kävelivät perille asti
+    a.run(30 * TPS);
+    expect(us.every((u) => u.gather?.held)).toBe(true);
+    expect(a.me.gold).toBeGreaterThan(0);
+  });
+
+  it('kaivamassa olevat viholliset vievät paikat', () => {
+    const a = arena('true', undefined, undefined, { mines: [MINE], seats: DUEL }), tile = idx(MINE.x, MINE.y);
+    const foes = Array.from({ length: MINE_WORKERS }, (_, i) => a.put(1, 'worker', 23.5, 11.5 + i));
+    toMine(a, foes);
+    a.until(() => foes.every((u) => u.gather?.held));
+    expect(a.view(0).mines[0].workers).toBe(MINE_WORKERS);
+    const u = a.put(0, 'worker', 18.5, 14.5);
+    a.command({ unitIds: [u.id], kind: 'gather', points: [p(20.5, 15.5)] });
+    expect(u.gather).toBeNull();
+    expect(a.texts()).toContain(`Kultakaivoksessa on jo ${MINE_WORKERS} työläistä.`);
+    // Yksi lopettaa: paikka vapautuu.
+    foes[0].gather = null;
+    a.command({ unitIds: [u.id], kind: 'gather', points: [p(20.5, 15.5)] });
+    expect(u.gather?.tile).toBe(tile);
+  });
+
   it('uusi työläinen ei lähde itse kaivokselle vaan odottaa päärakennuksen vieressä, kunnes kokoontumispiste lähettää sen', () => {
     const a = arena('true', undefined, undefined, { mines: [MINE, { x: 28, y: 15 }] });
     rich(a);
@@ -77,7 +117,7 @@ describe('kulta ja puu', () => {
     expect(idle.gather).toBeNull();
   });
 
-  it('kultakaivoksesta saa enintään 5000 kultaa, kaivos jää tyhjänä kartalle ja työläiset jäävät jouten', () => {
+  it('kultakaivoksesta saa enintään 6500 kultaa, kaivos jää tyhjänä kartalle ja työläiset jäävät jouten', () => {
     const a = withMine();
     const mine = a.w.mines[0];
     expect(mine.gold).toBe(MINE_GOLD);
