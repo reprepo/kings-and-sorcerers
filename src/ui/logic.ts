@@ -104,6 +104,26 @@ export function pickBox(units: readonly ScreenUnit[], box: Box): number[] {
   return (troops.length ? troops : inside).map((u) => u.id);
 }
 
+/** Laatikkoa pienempi veto on käytännössä klikkaus: kosketuslevyn painallus liikuttaa kursoria usein muutaman pikselin. */
+export const SMALL_BOX_PX = 16;
+export const isSmallBox = (box: Box): boolean => Math.hypot(box.x1 - box.x0, box.y1 - box.y0) <= SMALL_BOX_PX;
+
+/**
+ * Mitä laatikkovalinta valitsee. Joukot menevät aina rakennusten edelle, vaikka laatikossa olisi myös rakennus.
+ * Pieni veto, joka ei osu joukkoihin, valitsee kuten klikkaus painalluskohdassa. Muuten valitaan laatikon keskikohtaa
+ * lähin rakennus, jonka keskikohta on laatikossa.
+ */
+export function resolveBox<B extends { sx: number; sy: number }>(units: readonly ScreenUnit[], buildings: readonly B[], box: Box):
+  { units: number[] } | { click: { x: number; y: number } } | { building: B } {
+  const ids = pickBox(units, box);
+  if (ids.length) return { units: ids };
+  if (isSmallBox(box)) return { click: { x: box.x0, y: box.y0 } };
+  const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
+  const y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
+  const b = pickNearest(buildings.filter((c) => c.sx >= x0 && c.sx <= x1 && c.sy >= y0 && c.sy <= y1), (x0 + x1) / 2, (y0 + y1) / 2, Infinity);
+  return b ? { building: b } : { units: [] };
+}
+
 /**
  * Uusi valinta, kun osuttiin joukkoihin `hit`.
  * Ilman Shiftiä korvaa. Shiftin kanssa lisää, tai poistaa, jos kaikki osutut olivat jo valittuina.

@@ -57,9 +57,9 @@ const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
 };
 /** Hahmon keskikohta ruutuina paikan yläpuolella: tähän hiirellä osutaan. Laivaan osuu myös rungosta. */
 export const bodyHeight = (kind: UnitKind, faction: Faction, low = false): number =>
-  isShip(kind) ? topOf(kind, faction) * 0.3 : topOf(kind, faction) * 0.45 + (low ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // low = merkintä tai laskeutunut on maassa
-/** Paljonko korkean hahmon osuma-alue jatkuu keskikohdasta ylös ja alas ruutuina. */
-export const bodyReach = (kind: UnitKind, faction: Faction): number => (isShip(kind) ? topOf(kind, faction) * 0.32 : Math.max(0, topOf(kind, faction) * 0.5 - 0.95));
+  isShip(kind) ? topOf(kind, faction) * 0.3 : topOf(kind, faction) * 0.5 + (low ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // low = merkintä tai laskeutunut on maassa
+/** Paljonko hahmon osuma-alue jatkuu keskikohdasta ylös ja alas ruutuina. Rakennuksen vieressä osumasäde on 0,45 ruutua, ja silläkin osuu päätä myöten. */
+export const bodyReach = (kind: UnitKind, faction: Faction): number => (isShip(kind) ? topOf(kind, faction) * 0.32 : Math.max(0, topOf(kind, faction) * 0.5 - 0.45));
 /** Kyydissä olevien määrästä laivan kannella näkyvä taso 0..CREW_LEVELS. */
 export const crewLevel = (aboard: number): number => (aboard <= 0 ? 0 : Math.min(CREW_LEVELS, 1 + Math.floor((aboard - 1) / 3.4)));
 
