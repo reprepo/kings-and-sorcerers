@@ -3,7 +3,7 @@ import { advanceAreaGold, advanceAreaWood, continueAreaWork } from './area';
 import { addBuilding, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
 import { lightTo, sightTo, unitSight } from './climate';
 import { BUILDINGS, isMain, isShip } from './data';
-import { canDismantle } from './dismantle';
+import { beingDismantled, canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, lineClear, walkable } from './path';
@@ -412,7 +412,7 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     return;
   }
   const site = w.buildings.find((b) => (s.id ? b.id === s.id : b.owner === u.owner && b.kind === s.kind && b.x === s.x && b.y === s.y));
-  if (site ? (s.repair ? !isDamaged(site) : s.dismantle ? !canDismantle(w, u.owner, site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
+  if (site ? (s.repair ? !isDamaged(site) || (s.auto && beingDismantled(w, site)) : s.dismantle ? !canDismantle(w, u.owner, site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
   const r = siteRect(s);
   if (w.tick < u.restUntil) return;
   if (!walkTo(w, u, r, true, u.spot ? undefined : offPlan(s, w.mapSize))) {
