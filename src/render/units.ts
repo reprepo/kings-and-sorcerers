@@ -42,6 +42,7 @@ const isSling = (kind: UnitKind, faction: Faction): boolean => kind === 'catapul
 const topOf = (kind: UnitKind, faction: Faction, rowing = false): number => (rowing ? ROW_TOP : isSling(kind, faction) ? 2.55 : TOP[kind]);
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
+const ALLY = { alpha: 0.7 } as const; // liittolaisen kummitteleva vartalo; kuva vaalennetaan atlaksessa (Art.pale)
 const DARK = 0x35175c; // hallinnan violetti
 /** Näkymättömyyden aika: palkki kunnon alla, sama sininen kuin paneelissa (--vesi-sininen), ja sekunnit palkkien päällä, jos ne ovat luettavan kokoisia. */
 const CLOAK_TIME = { fill: 0x4f80b4, step: 0.21, text: 0.46, minPx: 9 } as const;
@@ -170,6 +171,7 @@ export class Figure {
   sling = false;                        // Bruten linko, jonka varsi heilahtaa laukaisussa
   private badgeName = '';
   private bodyName = '';
+  private pale = false;               // kuva on liittolaisen vaalennettu
   private face = 1;
   private w = 1;
   private lastSeen = { x: NaN, y: NaN };
@@ -255,6 +257,7 @@ export class Figure {
 
   set(o: {
     kind: UnitKind; faction: Faction; burrowed?: boolean; look: 'own' | 'enemy' | 'ghost' | 'mark'; color?: number; x: number; y: number; dx: number; dy: number; alpha: number;
+    ally?: boolean;                                    // liittolaisen joukko: vaalea ja läpikuultava (kummitteleva)
     selected?: boolean; hp?: number; badge?: 'question' | 'scroll' | 'stop' | ''; now: number; tilePx: number;
     work?: Job | null; job?: Job | null; carrying?: OwnView['carrying'];
     hidden?: OwnView['hidden']; grip?: number | null; // grip = hallinnan jäljellä oleva osuus 0..1
@@ -286,9 +289,10 @@ export class Figure {
       : dived ? 'unit.submarine.dived'
       : ship && live && o.crew ? `unit.${o.kind as 'transportShip'}.${o.faction}.${o.look === 'enemy' ? 'enemy' : 'own'}.crew${o.crew}` : unitArt(o.kind, o.faction, o.look);
     const name = teamArt(plain, o.color); // omistajan aulaväri; ilman sitä oma sininen ja vihollinen punainen
-    if (name !== this.bodyName) {
-      this.bodyName = name;
-      const p = this.art.get(name);
+    const pale = !!o.ally;
+    if (name !== this.bodyName || pale !== this.pale) {
+      this.bodyName = name; this.pale = pale;
+      const p = pale ? this.art.pale(name) : this.art.get(name);
       this.body.texture = p.texture; this.body.anchor.set(p.ax, p.ay); this.w = p.w;
     }
     // Kaukaa katsottuna pienet suurennetaan luettaviksi, isot vähemmän.
@@ -353,7 +357,11 @@ export class Figure {
     const hit = (o.now - this.hurt) / 160;
     this.body.tint = hit >= 0 && hit < 1 ? 0xff8f78 : 0xffffff;
 
-    this.body.alpha = o.hidden ? CLOAK.body : 1;
+    const ghost = o.ally ? ALLY.alpha : 1; // kummitteleva liittolainen: vartalo, varjo ja työkalut läpikuultavina, palkit ja kehät ennallaan
+    this.body.alpha = (o.hidden ? CLOAK.body : 1) * ghost;
+    if (this.tool) this.tool.alpha = ghost;
+    if (this.load) this.load.alpha = ghost;
+    if (this.chips?.visible) this.chips.alpha *= ghost;
     if (o.hidden) this.edge(name, bx, by, rot, 1 + squash, o.now);
     if (this.aura) this.aura.visible = !!o.hidden;
     if (o.grip != null) this.hold(o.grip, topOf(o.kind, o.faction), o.now);
@@ -362,7 +370,7 @@ export class Figure {
     this.water(o.now, live, wet, ship, moving ? Math.hypot(o.dx, o.dy) : 0, dived);
     this.shadow.visible = (live || this.lift > 0) && !under && !wet;
     this.shadow.scale.set((this.w * 0.72 * U) / 64);
-    this.shadow.alpha = (this.lift ? 0.85 : 1) * (o.hidden ? 0.5 : 1);
+    this.shadow.alpha = (this.lift ? 0.85 : 1) * (o.hidden ? 0.5 : 1) * ghost;
     const teamTint = o.color !== undefined ? PLAYER_COLORS[o.color % PLAYER_COLORS.length] : undefined;
     this.ring.visible = !!o.selected || teamTint !== undefined;
     if (this.ring.visible) {
@@ -756,7 +764,7 @@ export class UnitLayer {
       if (known && a.kind === 'submarine') this.diving(f, !!a.submerged, a, now);
       if (this.seen(f, a, inView)) f.set({
         work: labour(f, a, true, now, (job) => workTarget(a, job, tiles, friendly(), view.own, view.allyUnits)), job: a.job ?? null, carrying: a.carrying ?? null,
-        kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', color: a.color, now, tilePx,
+        kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', ally: true, color: a.color, now, tilePx,
         x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha,
         dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1, rowing: !!a.rowing, crew: crewLevel(a.crew ?? 0), landed: !!a.landed, submerged: !!a.submerged, king: !!a.king, wall: !!a.shieldWall, stunned: !!a.stunned,
       });
