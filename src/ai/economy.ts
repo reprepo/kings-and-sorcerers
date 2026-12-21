@@ -102,11 +102,17 @@ function trainWorkers(m: Mind): void {
   const cap = m.skill.workers + m.skill.perMain * Math.max(0, goldMains(m) - 1);
   let missing = Math.min(cap, 5 + minute(m) * 2) - now;
   if (m.tick - m.alarm < 10 * SECOND && m.soldiers.length < 6 && now > 5) return; // ensin sotilaita
-  for (const b of ready(m, 'main')) if (missing > 0 && b.queue.length === 0 && m.game.canTrain(b.id, 'worker') === 'ok' && m.game.train(b.id, 'worker') === 'ok') missing--;
+  // Saaristossa työläinen ei kävele toiselle saarelle: saari, jolla edellinen ei saanut töitä, ei tee lisää (ruoka jää joukoille,
+  // ja laivasto vie jouten olevat saarelle, jolla on tilaa, naval.ts).
+  for (const b of ready(m, 'main')) {
+    if (missing <= 0 || b.queue.length > 0 || m.idleIsles.includes(isleOf(m, centreOf(b)))) continue;
+    if (m.game.canTrain(b.id, 'worker') === 'ok' && m.game.train(b.id, 'worker') === 'ok') missing--;
+  }
 }
 
+// Jumiin jäänyt (blocked: kotimatka katkesi, Saaristossa usein meri välissä) odottaa uutta käskyä kuten jouten oleva.
 const isFree = (m: Mind, u: OwnView): boolean =>
-  u.live && u.job === null && u.state === 'idle' && !u.awaiting && (gap(u, m.home) < 40 || ready(m, 'main').some((b) => gap(u, centreOf(b)) < 40));
+  u.live && u.job === null && (u.state === 'idle' || u.state === 'blocked') && !u.awaiting && (gap(u, m.home) < 40 || ready(m, 'main').some((b) => gap(u, centreOf(b)) < 40));
 
 /** Puuta ja kultaa sen mukaan, kumpaa tarvitaan. Yksi työläinen kerrallaan vaihtaa työtä. */
 function shareWork(m: Mind, e: Economy): void {
@@ -118,11 +124,16 @@ function shareWork(m: Mind, e: Economy): void {
   if (wood > 700 && gold < wood) share -= 0.12;
   if (wood > 1400 && gold < 600) share = 0.06;
   const want = Math.round(m.workers.length * share);
+  // Saaristossa kaivos on saaren oma ja täyttyy: kun kultaa ei saa, hakataan puuta, eikä jäädä seisomaan.
+  const idle = new Set<number>();
   for (const u of free) {
     const toWood = cutters.length < want || !m.mine;
-    if (!(toWood ? sendToWood(m, u) : sendToGold(m, u)) && !sendToGold(m, u)) continue;
-    (toWood ? cutters : diggers).push(u);
+    const job = toWood ? (sendToWood(m, u) || sendToGold(m, u) ? 'wood' : null)
+      : sendToGold(m, u) ? 'gold' : m.isles && sendToWood(m, u) ? 'wood' : null;
+    if (!job) { if (m.isles) idle.add(isleOf(m, u)); continue; }
+    (job === 'wood' ? cutters : diggers).push(u);
   }
+  m.idleIsles = [...idle];
   if (free.length > 0 || m.tick - e.movedAt < 5 * SECOND) return;
   if (cutters.length < want && diggers.length > 1) { const u = diggers.find((o) => o.live && !o.carrying); if (u && sendToWood(m, u)) e.movedAt = m.tick; }
   else if (cutters.length > want + 1) { const u = cutters.find((o) => o.live && !o.carrying); if (u && sendToGold(m, u)) e.movedAt = m.tick; }
@@ -238,6 +249,11 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   if (n('airComplex') === 0 && (airComplexWanted(m, army) || (v.faction === 'brute' && skill.heavy && workshops > 0 && t > (skill.upgrades >= 3 ? 13 : 16) && army >= 20))) out.push('airComplex');
   if (skill.tricks > 0 && ready(m, 'blacksmith').length > 0 && n('manaFountain') === 0 && t > 8 && army >= 14) out.push('manaFountain');
   if (m.outpost && n('scoutTower') === 0) out.push('scoutTower');
+  // Futuristic tech -radiokeskus: omat joukot näkyvät aina ja käskyt menevät perille heti ilman lähettejä (SUUNNITELMA.md).
+  // Vasta, kun kultaa on kertynyt kauas yli hinnan: tavallisesti varat menevät joukkoihin, mutta täyden ruoan kanssa kulta
+  // jäi muuten käyttämättä (Saaristossa voittaja keräsi 10 000 – 40 000), ja laivat ja saarille jääneet olivat pimeässä.
+  const radio = BUILDINGS.futuristicTech.cost;
+  if (skill.heavy && n('futuristicTech') === 0 && n('workshop') > 0 && r.gold >= radio.gold + 1500 && r.wood >= radio.wood + 300) out.push('futuristicTech');
   return out;
 }
 
