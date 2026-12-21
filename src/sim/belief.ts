@@ -938,6 +938,7 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
       u.meetChiefId = 0;
       u.owner = heir.id;
       if (!u.thrall) u.master = heir.id;
+      else u.thrall.shadow.owner = u.thrall.shadow.master = heir.id; // vapautuessaan yksikkö palaa perijälle
       u.hp = Math.min(u.hp, maxHpOf(w, u));
       for (const m of u.learned) if (m.by === fallen.id) m.by = heir.id;
       if (u.courier) {
