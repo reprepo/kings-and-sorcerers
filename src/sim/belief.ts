@@ -15,7 +15,8 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { ROW_WATER_COST, SAIL_ICE_COST, findPath, type Way } from './path';
+import { planFerry, type FerryPlan, type Trip as FerryTrip } from './ferry';
+import { ROW_WATER_COST, SAIL_ICE_COST, findPath, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
@@ -383,7 +384,24 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
     ...given, ...steps[0], fight: steps[0].fight, patrol: steps[0].patrol, ground: steps[0].ground, own: steps[0].own, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
   };
-  const order = makeOrder(w, b.me, spec, group, planningMap(b));
+  // Toisen saaren kohteeseen lähtevät maajoukot hakee vapaa kuljetus (ferry.ts). Muut saavat käskyn sellaisenaan.
+  const plan = given.ferry && !given.append && !rest ? ferryPlan(w, b, steps[0], group) : null;
+  if (plan) { // valittu kuljetus voi itse olla lautta: silloin se saa lautan käskyn
+    const riding = new Set(plan.trips.flatMap((t) => [t.carrier.id, ...t.riders.map((g) => g.id)]));
+    group = group.filter((g) => !riding.has(g.id));
+    if (plan.stranded.length > 0) say(w, b, { k: 'noFreeCarrier' }, 'bad', plan.stranded[0], plan.stranded[0].id);
+  }
+  if (group.length > 0) deliver(w, b, makeOrder(w, b.me, spec, group, planningMap(b)), group, !!given.pigeon);
+  // Lautta, jolle käsky ei lähtenyt (ei viestinviejää), ei tule: sen matkustajat saavat käskyn sellaisenaan.
+  if (plan) for (const t of plan.trips) if (!sendFerry(w, b, given, steps, t)) {
+    const riders = t.riders.map((r) => b.ghosts.get(r.id)!);
+    deliver(w, b, makeOrder(w, b.me, spec, riders, planningMap(b)), riders, !!given.pigeon);
+  }
+  refresh(w, b);
+}
+
+/** Käsky perille: yhteydessä olevat tottelevat heti, kaukaisille lähtee viestinviejä tai kyyhky. false = kaukaisille ei lähtenyt kukaan. */
+function deliver(w: World, b: Belief, order: Order, group: Ghost[], pigeon: boolean): boolean {
   const far: Ghost[] = [];
   for (const g of group) {
     if (g.live) {
@@ -393,11 +411,53 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   }
   if (far.length > 0) {
     // Kyyhky on nopeampi, joten se vie käskyn aina kun voi. Yöllä se lähtisi vasta aamulla, joten silloin viestinviejä menee edelle.
-    const byPigeon = (): boolean => !!given.pigeon && !isQuery(order) && dispatchPigeon(w, b, order, far);
-    if (w.climate.isNight) dispatchFarOrder(w, b, order, far, byPigeon);
-    else if (!byPigeon()) dispatchFarOrder(w, b, order, far);
+    const byPigeon = (): boolean => pigeon && !isQuery(order) && dispatchPigeon(w, b, order, far);
+    if (w.climate.isNight) return dispatchFarOrder(w, b, order, far, byPigeon);
+    return byPigeon() || dispatchFarOrder(w, b, order, far);
   }
-  refresh(w, b);
+  return true;
+}
+
+// ---- Autolautta (ferry.ts) ----
+
+const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', 'gather', 'build', 'assist', 'repair', 'dismantle']);
+
+/** Vapaa kuljetus pelaajan tiedon mukaan: oma, ei käskyä matkalla eikä tekemässä mitään, ei lastia. */
+function freeCarrier(w: World, b: Belief, g: Ghost): boolean {
+  if (!isCarrier(g.kind) || g.thrall || g.missing || g.lost || g.aboard !== 0 || g.cargo.length > 0 || g.state !== 'idle') return false;
+  if (b.pending.some((p) => p.unitIds.includes(g.id) && moves(p.order))) return false;
+  if (!g.live) return g.route.length === 0 && !g.trip;
+  const u = w.byId.get(g.id);
+  return !!u && !u.dead && u.cargo.length === 0 && !u.active && !u.current && u.queue.length === 0 && u.followId === 0;
+}
+
+/** Lautat käskylle, jonka ensimmäinen vaihe on first. null = käsky ei vie ketään toiselle saarelle. */
+function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Ghost[]): FerryPlan | null {
+  if (w.mapKind !== 'archipelago' || !first || first.patrol || !FERRY_KINDS.has(first.kind)) return null;
+  const map = planningMap(b);
+  const target = first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, map)?.at;
+  if (!target) return null;
+  const carriers = [...b.ghosts.values()].filter((g) => freeCarrier(w, b, g));
+  return planFerry(map, target, group.filter((g) => !g.thrall && g.aboard === 0), carriers);
+}
+
+/** Lautan ja sen matkustajien käskyt. Matkustajat nousevat lautan kyytiin ja tekevät maihin päästyään alkuperäiset vaiheet. */
+function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], t: FerryTrip): boolean {
+  const map = planningMap(b), riders = t.riders.map((r) => b.ghosts.get(r.id)!), carrier = b.ghosts.get(t.carrier.id)!;
+  const lift = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [t.pickup], then: [{ kind: 'unload', points: [t.drop] }] }, [carrier], map);
+  const ride = makeOrder(w, b.me, {
+    ...given, fight: undefined, patrol: undefined, ground: undefined, own: undefined, building: undefined, buildingId: undefined, spell: undefined, line: undefined, areaRadius: undefined, resource: undefined,
+    unitIds: riders.map((g) => g.id), kind: 'board', targetId: carrier.id, points: [t.board], then: steps,
+  }, riders, map);
+  const unload = lift.steps.find((s) => s.kind === 'unload'), board = ride.steps[0];
+  if (!unload || board?.kind !== 'board') return false;
+  unload.riders = { seq: ride.seq, ids: riders.map((g) => g.id) };
+  board.ferry = lift.seq;
+  const spots = t.air ? [] : slotsAround(map, t.board, riders.length);
+  board.slots = new Map(riders.map((g, i) => [g.id, t.air ? vec(g) : spots[i] ?? vec(t.board)]));
+  if (!deliver(w, b, lift, [carrier], !!given.pigeon)) return false;
+  deliver(w, b, ride, riders, !!given.pigeon);
+  return true;
 }
 
 /** Voiko joukolle antaa käskyjä: matkalla olevaa viestinviejää ei ohjata, ja viestikyyhkyä ei ohjata käsin koskaan. Hallittu tottelee isäntäänsä. */
@@ -449,7 +509,7 @@ export function pigeonLeaves(w: World, b: Belief, u: Unit, c: Courier): boolean 
 /** Etsii vapaan viestinviejän ja lähimmän kuninkaan/komentajan; ojentaa käskyn heti tai lähettää heidät toisiaan vastaan.
  *  Oman kuninkaan kuoltua käskyn voi hakea myös liittolaisen kuninkaalta, joka ei itse lähde vastaan: siksi sinne kelpaa vain yhteydessä oleva.
  *  instead = kokeillaan, kun viestinviejää ei ole: palauttaa, lähtikö käsky muuten. */
-function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], instead: () => boolean = () => false): void {
+function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], instead: () => boolean = () => false): boolean {
   const chiefs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind));
   const me = w.players[b.me], lent = lentKings(w, b.me);
   const farIds = new Set(far.map((g) => g.id));
@@ -474,8 +534,9 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], inste
     hasFree = chiefs.some((c) => c.dispatches.some(freed)) || me.errands.some(freed);
   }
   if (chiefs.length + lent.length === 0 || !hasFree) {
-    if (!instead()) say(w, b, { k: 'noFreeMessengers' }, 'bad');
-    return;
+    if (instead()) return true;
+    say(w, b, { k: 'noFreeMessengers' }, 'bad');
+    return false;
   }
 
   for (const g of far) dropPending(b, g.id, (old) => supersedes(order, old));
@@ -507,8 +568,9 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], inste
 
   const free = [...b.ghosts.values()].filter((g) => isFreeGhost(g));
   if (free.length === 0) {
-    if (!instead()) say(w, b, { k: 'noFreeMessengers' }, 'bad');
-    return;
+    if (instead()) return true;
+    say(w, b, { k: 'noFreeMessengers' }, 'bad');
+    return false;
   }
 
   // Valitaan kuningas/komentaja + sen lähin vapaa viestinviejä parhaan kokonaismatkan mukaan.
@@ -536,7 +598,7 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], inste
   if ((!ownChief || bestChief.dispatches.length === 0) && mUnit && !mUnit.dead && !mUnit.courier && dist(bestChief, mUnit) <= HANDOFF_RADIUS) {
     startCourier(w, mUnit, order, targets);
     noteCourierDeparted(w, b, mUnit, order, targets);
-    return;
+    return true;
   }
 
   const d: Dispatch = {
@@ -549,6 +611,7 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], inste
     mUnit.meetChiefId = bestChief.id;
     if (bestMessenger.live && !mUnit.thrall) { drop(mUnit); halt(mUnit); }
   }
+  return true;
 }
 
 /** Kirjaa kaukaisille lähtevän käskyn: pelaaja uskoo niiden kulkevan sen vaiheet, kun käsky on viety. from = mistä käsky lähtee. */

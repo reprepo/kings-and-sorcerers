@@ -367,7 +367,7 @@ export class Hud {
       if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
       if (e.msg?.k === 'seaRaid' || e.msg?.k === 'campRaid') this.sayCenter(formatLogMsg(e.msg), 5000); // hyökkäykseen pitää ehtiä varautua
       if (e.msg && e.unitId !== undefined && e.at) this.offer(formatLogMsg(e.msg), e.unitId, e.at);
-      if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg, undefined, this.sea)); // pelaajan oma käsky ei onnistunut
+      if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noFreeCarrier' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg, undefined, this.sea)); // pelaajan oma käsky ei onnistunut
     }
     while (this.logEntries.length > 50) this.logEntries.shift();
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();

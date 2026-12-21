@@ -194,6 +194,7 @@ export interface CommandSpec {
   autocast?: { spell: AutoKind; on: boolean }; // jos annettu, kytkee automaattitilan: velhon tai manaajan loitsun tai työläisen ja kuninkaan korjauksen
   shieldWall?: boolean; // jos annettu, kilpimies nostaa kilpimuurin (true) tai laskee sen (false)
   land?: boolean;       // jos annettu, griippiratsastaja laskeutuu maahan (true) tai nousee ilmaan (false)
+  ferry?: boolean;      // true = pelaajan käsky: toisen saaren kohteeseen lähtevät maajoukot hakee vapaa kuljetus (ferry.ts)
   pigeon?: boolean;     // true = kaukaisille käsky lähtee viestikyyhkyllä, jos sellainen on vapaana, muuten viestinviejällä. Yöllä viestinviejä on ensisijainen (ei koske tilannekyselyä)
   trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään puuksi ja räjähtää, kun vihollinen tulee viereen
   trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
