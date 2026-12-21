@@ -707,7 +707,7 @@ const CHASE_SHIFT = 2; // näin paljon liikkunut kohde siirtää määränpäät
 function namedFoe(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): Unit | Building | undefined {
   const a = u.active;
   if (!a || a.kind !== 'attack' || a.targetId === 0 || a.areaRadius !== undefined || a.own || a.ground) return undefined;
-  if (w.players[u.owner].control === 'script') return undefined;
+  if (w.players[u.master].control === 'script') return undefined;
   const t = w.byId.get(a.targetId);
   if (t) {
     if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !aimsAt(u, weapon, t) || (shore && canAim(shore, t))) return undefined;
