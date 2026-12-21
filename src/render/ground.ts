@@ -6,38 +6,26 @@ import type { Art } from './art';
 import type { LightField } from './light';
 import { rand } from './pen';
 import { DEPTH_MAX, LEAD_DEPTH, seaDepth, winterIce } from './sea';
+import { FAR, S, isWater, shoreAsync, shoreCost, shoreField, startShoreWorker, toHalf, type Box, type ShorePart } from './shore';
 
 /** Maailman yksiköitä ruutua kohti. */
 export const U = 32;
 /** Paperin reunus kartan ulkopuolella ruutuina. */
 export const MARGIN = 2.6;
 
-const S = 4;             // etäisyyskentän näytteitä ruutua kohti
-const FAR = 4;           // etäisyys rajataan tähän (ruutua)
-const SHORE = 0.46;
-
-const fbuf = new Float32Array(1), ibuf = new Uint32Array(fbuf.buffer);
-function toHalf(v: number): number {
-  fbuf[0] = v;
-  const i = ibuf[0], s = (i >>> 16) & 0x8000, e = ((i >>> 23) & 0xff) - 112;
-  if (e <= 0) return s;
-  return s | (e << 10) | ((i >>> 13) & 0x3ff);
-}
-
-/** Painot ruudun ja sen naapurien yhdistämiseen kussakin alinäytteessä (neliöllinen B-splini). */
-const W = Array.from({ length: S }, (_, s) => {
-  const t = (s + 0.5) / S - 0.5;
-  return [0.5 * (0.5 - t) ** 2, 0.75 - t * t, 0.5 * (0.5 + t) ** 2];
-});
+const SLICE = 300_000;   // pienempi rantalaskenta (noin 3 ms) tehdään heti, isompi taustasäikeessä
 
 /** Rantaviivan kannalta: tuntematon, vesi vai maa. */
 const wet = (t: number): number => (t === T.UNKNOWN ? -1 : isWater(t) ? 1 : 0);
 /** Näiden vaihtuminen toisikseen ei piirrä karttaa uudelleen: puu katoaa tai rakennus ilmestyy. */
 const soft = (t: number): boolean => t === T.GRASS || t === T.FOREST || t === T.BUILDING || t === T.GATE;
-const isWater = (t: number): boolean => t === T.WATER || t === T.BRIDGE || t === T.ICE;
 const iceFlip = (a: number, b: number): boolean => (a === T.WATER && b === T.ICE) || (a === T.ICE && b === T.WATER);
 
-interface Box { x0: number; y0: number; x1: number; y1: number }
+/** mix(): ruututyypin osuus sävyihin. 1 metsä, 2 vuori, 4 piha, 8 vesi tai jää, 16 jää. */
+const MIX = new Uint8Array(256);
+MIX[T.FOREST] = 1; MIX[T.MOUNTAIN] = 2; MIX[T.WATER] = 8; MIX[T.ICE] = 8 | 16;
+for (const k of [T.VILLAGE, T.MINE, T.BUILDING, T.GATE]) MIX[k] = 4;
+
 function grow(b: Box, x: number, y: number): Box {
   if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y;
   return b;
@@ -56,13 +44,18 @@ export class TerrainField {
   private depthTiles: Float32Array;
   private depthBytes: Uint8Array;
   private sea = false;
+  /** Taustasäikeessä kesken olevat rantalaskennat. Niiden aikana uudetkin lähetetään sinne, jotta tulokset tulevat järjestyksessä. */
+  private pending = 0;
+  private gen = 0;        // reset() vaihtaa: vanhat tulokset hylätään
 
   constructor(readonly mapSize = MAP_SIZE) {
     const N = mapSize, NS = mapSize * S;
     this.ns = NS;
+    startShoreWorker();
     this.tiles = new Uint8Array(N * N).fill(T.UNKNOWN);
     this.half = new Uint16Array(NS * NS * 2);
     this.kinds = new Uint8Array(N * N * 4);
+    this.marked = new Int32Array(N * N);
     this.depthTiles = new Float32Array(N * N);
     this.depthBytes = new Uint8Array(N * N);
     this.depth = new BufferImageSource({
@@ -84,6 +77,7 @@ export class TerrainField {
     const NS = this.ns;
     this.tiles.fill(T.UNKNOWN);
     this.iceTiles = 0;
+    this.gen++; this.pending = 0;
     for (let i = 0; i < NS * NS; i++) { this.half[i * 2] = toHalf(-FAR); this.half[i * 2 + 1] = 0; }
     this.kinds.fill(0);
     this.shape.update(); this.kind.update();
@@ -124,9 +118,12 @@ export class TerrainField {
   /** Palauttaa muuttuneet ruudut. */
   update(next: Uint8Array): number[] {
     const N = this.mapSize, cur = this.tiles, changed: number[] = [], shore: Box[] = [];
-    let box: Box | null = null;
     this.fresh = [];
+    // Verrataan neljä ruutua kerrallaan: yleensä lähes kaikki ovat ennallaan.
+    const words = next.byteOffset % 4 ? 0 : cur.length >> 2;
+    const was4 = new Uint32Array(cur.buffer, cur.byteOffset, words), next4 = new Uint32Array(next.buffer, next.byteOffset, words);
     for (let i = 0; i < cur.length; i++) {
+      if ((i & 3) === 0 && i >> 2 < words && was4[i >> 2] === next4[i >> 2]) { i += 3; continue; }
       const old = cur[i], t = next[i];
       if (old === t) continue;
       cur[i] = t;
@@ -134,129 +131,67 @@ export class TerrainField {
       this.iceTiles += (t === T.ICE ? 1 : 0) - (old === T.ICE ? 1 : 0);
       if ((!soft(old) || !soft(t)) && !iceFlip(old, t)) this.fresh.push(i);
       const x = i % N, y = (i / N) | 0;
-      box = box ? grow(box, x, y) : { x0: x, y0: y, x1: x, y1: y };
       if (wet(old) === wet(t)) continue; // ranta ei muutu
       const near = shore.find((b) => x >= b.x0 - 8 && x <= b.x1 + 8 && y >= b.y0 - 8 && y <= b.y1 + 8);
       if (near) grow(near, x, y); else shore.push({ x0: x, y0: y, x1: x, y1: y });
     }
-    for (const b of shore) this.compute(b.x0, b.y0, b.x1, b.y1); // kaukana toisistaan olevat alueet erikseen
-    if (shore.length) this.shape.update();
     if (this.sea) for (const b of shore) this.measureDepth(b.x0, b.y0, b.x1, b.y1);
-    if (box) { this.mix(box); this.kind.update(); }
+    if (!changed.length) return changed;
+    // Iso alue (laaja paljastuminen) lasketaan taustasäikeessä, ja ranta piirtyy muutaman ruudun kuluttua. Tulos on sama.
+    let copy: Uint8Array | null = null;
+    for (const b of shore) { // kaukana toisistaan olevat alueet erikseen
+      if (!this.pending && shoreCost(N, b) <= SLICE) { this.put(shoreField(cur, N, b)); continue; }
+      const gen = this.gen;
+      this.pending++;
+      shoreAsync(copy ??= cur.slice(), N, b, (part) => { if (gen === this.gen) { this.pending--; this.put(part); } });
+    }
+    this.mix(changed);
+    this.kind.update();
     return changed;
   }
 
-  /** Pinnan sävyt: metsä, vuori, piha sekä jään peitto alfa-kanavassa. Sumennetaan, jotta raja on pehmeä. */
-  private mix(b: Box): void {
-    const N = this.mapSize, t = this.tiles, out = this.kinds;
-    const code = (x: number, y: number): number => t[Math.max(0, Math.min(N - 1, y)) * N + Math.max(0, Math.min(N - 1, x))];
-    for (let y = Math.max(0, b.y0 - 1); y <= Math.min(N - 1, b.y1 + 1); y++) for (let x = Math.max(0, b.x0 - 1); x <= Math.min(N - 1, b.x1 + 1); x++) {
-      let f = 0, m = 0, v = 0, iceW = 0, watW = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const w = (2 - Math.abs(dx)) * (2 - Math.abs(dy)), k = code(x + dx, y + dy);
-        if (k === T.FOREST) f += w; else if (k === T.MOUNTAIN) m += w; else if (k === T.VILLAGE || k === T.MINE || k === T.BUILDING || k === T.GATE) v += w;
-        if (k === T.ICE || k === T.WATER) {
-          const iw = dx === 0 && dy === 0 ? 20 : dx && dy ? 1 : 2;
-          watW += iw;
-          if (k === T.ICE) iceW += iw;
-        }
-      }
-      const o = (y * N + x) * 4;
-      out[o] = f * 15.9; out[o + 1] = m * 15.9; out[o + 2] = Math.min(255, v * 24);
-      out[o + 3] = watW > 0 ? Math.round((iceW / watW) * 255) : 0;
-    }
+  /** Kirjoittaa lasketun rantakentän osan. */
+  private put(p: ShorePart): void {
+    for (let y = 0; y < p.h; y++) this.half.set(p.half.subarray(y * p.w * 2, (y + 1) * p.w * 2), ((p.y0 + y) * this.ns + p.x0) * 2);
+    this.shape.update();
   }
 
-  private compute(bx0: number, by0: number, bx1: number, by1: number): void {
-    const N = this.mapSize, NS = this.ns;
-    // Kirjoitetaan alueelle W, lasketaan vähän isommalla alueella C.
-    const wx0 = Math.max(0, bx0 - 6), wy0 = Math.max(0, by0 - 6), wx1 = Math.min(N - 1, bx1 + 6), wy1 = Math.min(N - 1, by1 + 6);
-    const cx0 = Math.max(0, wx0 - 5), cy0 = Math.max(0, wy0 - 5), cx1 = Math.min(N - 1, wx1 + 5), cy1 = Math.min(N - 1, wy1 + 5);
-    const w = cx1 - cx0 + 1, h = cy1 - cy0 + 1;
-    // Tuntematon ruutu saa lähimpien tunnettujen veden tai maan, jolloin rajalle ei synny keksittyä rantaa.
-    const water = new Float32Array(w * h), known = new Float32Array(w * h), state = new Int8Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const t = this.tiles[(y + cy0) * N + x + cx0], i = y * w + x;
-      state[i] = t === T.UNKNOWN ? -1 : isWater(t) ? 1 : 0;
-      known[i] = t === T.UNKNOWN ? 0 : 1;
-    }
-    for (let pass = 0; pass < 3; pass++) {
-      const prev = state.slice();
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        if (prev[y * w + x] >= 0) continue;
-        let a = 0, n = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const X = x + dx, Y = y + dy;
-          if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
-          const s = prev[Y * w + X];
-          if (s < 0) continue;
-          const k = dx && dy ? 1 : 2;
-          n += k; a += s * k;
+  /**
+   * Pinnan sävyt: metsä, vuori, piha sekä jään peitto alfa-kanavassa. Sumennetaan, jotta raja on pehmeä.
+   * Lasketaan vain muuttuneille ruuduille ja niiden naapureille: talven tullessa jäätyvät joet ulottuvat koko kartalle.
+   */
+  private mix(changed: readonly number[]): void {
+    const N = this.mapSize, t = this.tiles, out = this.kinds, mark = this.marked, stamp = ++this.stamp;
+    for (const c of changed) {
+      const cx = c % N, cy = (c / N) | 0;
+      for (let y = Math.max(0, cy - 1); y <= Math.min(N - 1, cy + 1); y++) for (let x = Math.max(0, cx - 1); x <= Math.min(N - 1, cx + 1); x++) {
+        if (mark[y * N + x] === stamp) continue;
+        mark[y * N + x] = stamp;
+        let f = 0, m = 0, v = 0, iceW = 0, watW = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const row = Math.max(0, Math.min(N - 1, y + dy)) * N;
+          for (let dx = -1; dx <= 1; dx++) {
+            const k = MIX[t[row + Math.max(0, Math.min(N - 1, x + dx))]];
+            if (!k) continue;
+            const w = (dx ? 1 : 2) * (dy ? 1 : 2);
+            if (k & 1) f += w; else if (k & 2) m += w; else if (k & 4) v += w;
+            if (k & 8) {
+              const iw = dx === 0 && dy === 0 ? 20 : dx && dy ? 1 : 2;
+              watW += iw;
+              if (k & 16) iceW += iw;
+            }
+          }
         }
-        if (n) state[y * w + x] = a * 2 > n ? 1 : 0;
+        const o = (y * N + x) * 4;
+        out[o] = f * 15.9; out[o + 1] = m * 15.9; out[o + 2] = Math.min(255, v * 24);
+        out[o + 3] = watW > 0 ? Math.round((iceW / watW) * 255) : 0;
       }
-    }
-    for (let i = 0; i < water.length; i++) water[i] = state[i] > 0 ? 1 : 0;
-
-    const sw = w * S, sh = h * S;
-    const smooth = (src: Float32Array): Float32Array => {
-      const tmp = new Float32Array(sw * h), out = new Float32Array(sw * sh);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const a = src[y * w + Math.max(0, x - 1)], b = src[y * w + x], c = src[y * w + Math.min(w - 1, x + 1)];
-        for (let s = 0; s < S; s++) tmp[y * sw + x * S + s] = a * W[s][0] + b * W[s][1] + c * W[s][2];
-      }
-      for (let y = 0; y < h; y++) {
-        const ya = Math.max(0, y - 1) * sw, yb = y * sw, yc = Math.min(h - 1, y + 1) * sw;
-        for (let s = 0; s < S; s++) {
-          const o = (y * S + s) * sw, k = W[s];
-          for (let x = 0; x < sw; x++) out[o + x] = tmp[ya + x] * k[0] + tmp[yb + x] * k[1] + tmp[yc + x] * k[2];
-        }
-      }
-      return out;
-    };
-    const f = smooth(water), kn = smooth(known);
-
-    // Jokainen näyte tietää lähimmän rantapisteen. Tieto levitetään kahdella pyyhkäisyllä.
-    const px = new Float32Array(sw * sh).fill(1e6), py = new Float32Array(sw * sh).fill(1e6), d2 = new Float32Array(sw * sh).fill(1e12);
-    const offer = (i: number, x: number, y: number, qx: number, qy: number): void => {
-      const d = (x - qx) * (x - qx) + (y - qy) * (y - qy);
-      if (d < d2[i]) { d2[i] = d; px[i] = qx; py[i] = qy; }
-    };
-    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
-      const i = y * sw + x, a = f[i] - SHORE;
-      if (x + 1 < sw) {
-        const b = f[i + 1] - SHORE;
-        if (a > 0 !== b > 0) { const q = x + a / (a - b); offer(i, x, y, q, y); offer(i + 1, x + 1, y, q, y); }
-      }
-      if (y + 1 < sh) {
-        const b = f[i + sw] - SHORE;
-        if (a > 0 !== b > 0) { const q = y + a / (a - b); offer(i, x, y, x, q); offer(i + sw, x, y + 1, x, q); }
-      }
-    }
-    const pull = (i: number, x: number, y: number, dx: number, dy: number): void => {
-      const X = x + dx, Y = y + dy;
-      if (X < 0 || Y < 0 || X >= sw || Y >= sh) return;
-      const j = Y * sw + X;
-      if (px[j] < 1e6) offer(i, x, y, px[j], py[j]);
-    };
-    for (let y = 0; y < sh; y++) {
-      for (let x = 0; x < sw; x++) { const i = y * sw + x; pull(i, x, y, -1, 0); pull(i, x, y, 0, -1); pull(i, x, y, -1, -1); pull(i, x, y, 1, -1); }
-      for (let x = sw - 2; x >= 0; x--) pull(y * sw + x, x, y, 1, 0);
-    }
-    for (let y = sh - 1; y >= 0; y--) {
-      for (let x = sw - 1; x >= 0; x--) { const i = y * sw + x; pull(i, x, y, 1, 0); pull(i, x, y, 0, 1); pull(i, x, y, 1, 1); pull(i, x, y, -1, 1); }
-      for (let x = 1; x < sw; x++) pull(y * sw + x, x, y, -1, 0);
-    }
-
-    for (let y = (wy0 - cy0) * S; y < (wy1 - cy0 + 1) * S; y++) for (let x = (wx0 - cx0) * S; x < (wx1 - cx0 + 1) * S; x++) {
-      const i = y * sw + x, o = ((y + cy0 * S) * NS + x + cx0 * S) * 2;
-      const d = Math.min(FAR, Math.sqrt(d2[i]) / S);
-      this.half[o] = toHalf(f[i] > SHORE ? d : -d);
-      this.half[o + 1] = toHalf(kn[i]);
     }
   }
+  private marked: Int32Array;
+  private stamp = 0;
 
-  destroy(): void { this.shape.destroy(); this.kind.destroy(); this.depth.destroy(); }
+  destroy(): void { this.gen++; this.shape.destroy(); this.kind.destroy(); this.depth.destroy(); }
 }
 
 /** Musteen piirtyminen: 0 = ei vielä, 1 = valmis. */

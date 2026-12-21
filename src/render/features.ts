@@ -163,6 +163,8 @@ export function blocks(tiles: Uint8Array, code: number, size: number, mapSize = 
 const SIMPLE = new Set<number>([T.GRASS, T.FOREST, T.BUILDING, T.GATE]);
 const iceFlip = (a: number, b: number): boolean => (a === T.WATER && b === T.ICE) || (a === T.ICE && b === T.WATER);
 const SHAKE_MS = 520;
+const CHUNK = 800;       // ruutuja, joiden kuvat tehdään yhdessä ruudussa vähintään
+const SPLIT = 4;         // iso muutos jaetaan näin monelle ruudulle
 
 /** Pehmeä vaihtelu, jolla havu- ja lehtimetsät jakautuvat alueiksi. */
 function grove(x: number, y: number): number {
@@ -199,6 +201,15 @@ export class FeatureLayer {
   private shakes = new Map<number, { born: number; dir: number }>();
   private season: Season = 'summer';
   private dirty = true;
+  /** Ruudut, joiden kuvat on vielä tehtävä. Iso paljastuminen piirtyy muutamassa ruudussa, jottei peli nyi. */
+  private todo = new Set<number>();
+  private todoTiles: Uint8Array | null = null;
+  private todoPer = 0;
+  private wait = false;
+  private respecial = false;            // sillat ja kaivokset on laskettava uudelleen
+  private restyle: Item[] = [];         // kuvat, joiden vuodenaika on vielä vaihtamatta
+  private restylePer = 0;
+  private restyleWait = false;
   /** Saaristo: avomerellä aaltoja on harvemmassa, koska meren pinta piirtyy varjostimessa. */
   private sea = false;
 
@@ -213,7 +224,7 @@ export class FeatureLayer {
   }
 
   reset(): void {
-    this.byTile.clear(); this.special = []; this.fakes = []; this.fakeKey = ''; this.all = []; this.near = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
+    this.byTile.clear(); this.todo.clear(); this.respecial = false; this.restyle = []; this.restyleWait = false; this.special = []; this.fakes = []; this.fakeKey = ''; this.all = []; this.near = []; this.was.fill(T.UNKNOWN); this.stumps.clear(); this.emptyMines.clear(); this.knownMines = []; this.knownMineKey = ''; this.shakes.clear();
     this.season = 'summer';
     this.view.particleChildren.length = 0; this.view.update(); this.dirty = true;
   }
@@ -225,10 +236,20 @@ export class FeatureLayer {
   setSeason(season: Season): void {
     if (this.look !== 'colour' || season === this.season) return;
     this.season = season;
-    for (const it of this.all) {
+    // Kaikki kerralla nykäisisi: kuvat vaihdetaan SPLIT seuraavassa ruudussa, koska vuodenajan ruudussa maastokin muuttuu.
+    // Uudet kuvat saavat heti oikean vuodenajan.
+    this.restyle = this.all.slice();
+    this.restylePer = Math.ceil(this.restyle.length / SPLIT);
+    this.restyleWait = true;
+  }
+
+  /** Vaihtaa osan kuvista nykyiseen vuodenaikaan. */
+  private restyleSome(): void {
+    const winter = this.season === 'winter';
+    for (const it of this.restyle.splice(-this.restylePer)) {
       if (!it.kind || it.variant === undefined) continue;
       if (it.kind === 'tuft') {
-        it.hidden = season === 'winter';
+        it.hidden = winter;
         if (!it.hidden) it.p.texture = this.art.get(this.artFor('tuft', it.variant)).texture;
       } else {
         it.p.texture = this.art.get(this.artFor(it.kind, it.variant)).texture;
@@ -283,25 +304,39 @@ export class FeatureLayer {
       if ((!SIMPLE.has(this.was[i]) || !SIMPLE.has(tiles[i])) && !iceFlip(this.was[i], tiles[i])) simple = false;
       if (this.was[i] === T.FOREST && tiles[i] === T.GRASS && this.look === 'colour') {
         this.stumps.add(i);
-        const tree = this.byTile.get(i);
+        // Jonossa olevan ruudun puuta ei ehkä ole vielä tehty: kaatuva puu tehdään silloin tässä.
+        const tree = this.todo.has(i) ? this.tree(i) : this.byTile.get(i);
         if (tree) felled.push(tree.p);
       } else if (tiles[i] !== T.GRASS) this.stumps.delete(i);
       if (tiles[i] !== T.FOREST) this.shakes.delete(i);
       this.was[i] = tiles[i];
     }
-    const gone = new Set<Item>(), fresh: Item[] = [];
-    for (const i of redo) {
+    for (const i of redo) this.todo.add(i);
+    this.todoTiles = tiles;
+    if (!simple) this.respecial = true;
+    if (this.todo.size <= CHUNK) this.build(CHUNK);
+    else if (redo.size > CHUNK) { this.todoPer = Math.max(CHUNK, Math.ceil(this.todo.size / SPLIT)); this.wait = true; } // iso aloitetaan vasta seuraavassa ruudussa
+    return felled;
+  }
+
+  /** Tekee enintään n jonossa olevan ruudun kuvat. */
+  private build(n: number): void {
+    const tiles = this.todoTiles!, gone = new Set<Item>(), fresh: Item[] = [];
+    for (const i of this.todo) {
+      if (n-- <= 0) break;
+      this.todo.delete(i);
       const old = this.byTile.get(i), item = this.plain(tiles, i);
       if (old) gone.add(old);
       if (item) { this.byTile.set(i, item); fresh.push(item); } else this.byTile.delete(i);
     }
-    if (!simple) {
+    // Sillat ja kaivokset lasketaan koko kartalta, joten ne tehdään vasta, kun jono on tyhjä.
+    if (!this.todo.size && this.respecial) {
+      this.respecial = false;
       for (const it of this.special) gone.add(it);
       this.special = [...this.bridges(tiles), ...this.mines(tiles)];
       fresh.push(...this.special);
     }
     this.swap(gone, fresh);
-    return felled;
   }
 
   /** Vihollisen puuksi naamioidut ruutikärryt. Ne ovat samassa kerroksessa ja järjestyksessä kuin oikeat puut, joten niitä ei erota: valo, vuodenaika ja peittyminen ovat samat. */
@@ -341,17 +376,21 @@ export class FeatureLayer {
     return { p, tile, fx: foot.x, fy: foot.y, spot: -1, sx: k, sy: k, order: y, alpha: 0, on: false };
   }
 
+  /** Metsäruudun puu. Se riippuu vain ruudusta. */
+  private tree(i: number): Item {
+    const N = this.mapSize, x = i % N, y = (i / N) | 0, jx = (hash(x, y, 2) - 0.5), jy = (hash(x, y, 3) - 0.5);
+    const { variant, scale } = treeAt(x, y), centre = { x: x + 0.5, y: y + 0.5 };
+    const it = this.make(this.art.get(this.artFor('tree', variant)), centre.x + jx * 0.42, centre.y + TREE_FOOT + jy * 0.3, scale, i, centre);
+    it.kind = 'tree'; it.variant = variant;
+    return it;
+  }
+
   private plain(tiles: Uint8Array, i: number): Item | null {
     const N = this.mapSize, t = tiles[i], x = i % N, y = (i / N) | 0;
     const h = hash(x, y, 1), jx = (hash(x, y, 2) - 0.5), jy = (hash(x, y, 3) - 0.5), s = hash(x, y, 4);
     const name = (n: string, v: number): ArtName => `${n}.${v}.${this.look}` as ArtName;
     const centre = { x: x + 0.5, y: y + 0.5 };
-    if (t === T.FOREST) {
-      const { variant, scale } = treeAt(x, y);
-      const it = this.make(this.art.get(this.artFor('tree', variant)), centre.x + jx * 0.42, centre.y + TREE_FOOT + jy * 0.3, scale, i, centre);
-      it.kind = 'tree'; it.variant = variant;
-      return it;
-    }
+    if (t === T.FOREST) return this.tree(i);
     if (t === T.MOUNTAIN) {
       let same = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -444,6 +483,8 @@ export class FeatureLayer {
    * joten vain alueella area olevat lasketaan, ja piirrettäväksi annetaan niistä vain näkyvät ja kohta näkyviin tulevat.
    */
   frame(light: LightField, lightChanged: boolean, ink: Float32Array | null, inkMoving: boolean, now: number, area: Area): void {
+    if (this.wait) this.wait = false; else if (this.todo.size) this.build(this.todoPer);
+    if (this.restyleWait) this.restyleWait = false; else if (this.restyle.length) this.restyleSome();
     let renew = this.dirty || area !== this.area;
     if (lightChanged || inkMoving || renew) {
       const colour = this.look === 'colour';
