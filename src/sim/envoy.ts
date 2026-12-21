@@ -67,14 +67,15 @@ function hidingPlace(w: World, main: Building, towards: Vec): Vec {
   const lights: { p: Vec; r: number }[] = w.buildings.filter((b) => b.owner === owner && b.done).map((b) => ({ p: centreOf(b), r: BUILDINGS[b.kind].light }));
   for (const u of w.units) if (u.owner === owner) lights.push({ p: u, r: STATS[u.kind].sight });
   const foes = w.units.filter((u) => u.team !== team && !u.dived);
+  const litNear = binned(lights, (l) => l.p, (l) => l.r + DARK_MARGIN, N), foesNear = binned(foes, (f) => f, () => ENEMY_GAP, N);
   const start = tileOf(slotsAround(ground, centreOf(main), 1)[0], N);
   const steps = new Map<number, number>([[start, 0]]);
   let best = centreOfTile(start, N), bestScore = Infinity;
   for (const [t, d] of steps) {
     const p = centreOfTile(t, N);
     if (d > WALK.max) break;
-    if (!lights.some((l) => dist(l.p, p) <= l.r + DARK_MARGIN)) {
-      const score = Math.abs(d - WALK.ideal) + dist(p, towards) * 0.3 + (d < WALK.min ? 50 : 0) + (foes.some((f) => dist(f, p) < ENEMY_GAP) ? 200 : 0);
+    if (!litNear(p).some((l) => dist(l.p, p) <= l.r + DARK_MARGIN)) {
+      const score = Math.abs(d - WALK.ideal) + dist(p, towards) * 0.3 + (d < WALK.min ? 50 : 0) + (foesNear(p).some((f) => dist(f, p) < ENEMY_GAP) ? 200 : 0);
       if (score < bestScore) { best = p; bestScore = score; }
     }
     const x = t % N, y = Math.floor(t / N);
@@ -85,6 +86,18 @@ function hidingPlace(w: World, main: Building, towards: Vec): Vec {
     }
   }
   return best;
+}
+
+/** Kohteet soluihin, joihin niiden ulottuma (ja ruudun vara) yltää: kysely palauttaa pisteen solun kohteet, joiden joukossa
+ *  ovat varmasti kaikki ulottuman sisällä olevat. Säästää satojen valojen ja vihollisten läpikäynnin jokaiselle ruudulle. */
+function binned<X>(items: readonly X[], at: (x: X) => Vec, reach: (x: X) => number, N: number): (p: Vec) => X[] {
+  const CELL = 8, side = Math.ceil(N / CELL), cells: X[][] = Array.from({ length: side * side }, () => []);
+  const cell = (v: number): number => Math.max(0, Math.min(side - 1, Math.floor(v / CELL)));
+  for (const x of items) {
+    const p = at(x), r = reach(x) + 1;
+    for (let cy = cell(p.y - r); cy <= cell(p.y + r); cy++) for (let cx = cell(p.x - r); cx <= cell(p.x + r); cx++) cells[cy * side + cx].push(x);
+  }
+  return (p) => cells[cell(p.y) * side + cell(p.x)];
 }
 
 function arrive(w: World, e: Envoy, main: Building): void {

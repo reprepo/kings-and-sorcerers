@@ -45,6 +45,8 @@ const heads = new Int32Array(RING);
 let entryTile = new Int32Array(MAP_SIZE * MAP_SIZE * 2), entryNext = new Int32Array(MAP_SIZE * MAP_SIZE * 2), batch = new Int32Array(1024);
 let open = new Uint8Array(0);
 
+let used = 0, waiting = 0; // jonon käytetyt paikat ja jonossa olevat haun aikana
+
 /** extra = ruutujen lisähinnat (vaara ja epäluotettavat alueet), tai null. */
 export function explore(land: Uint8Array, at: Vec, extra: Uint8Array | null): Field {
   const N = mapSizeOf(land), N2 = N * N;
@@ -55,48 +57,59 @@ export function explore(land: Uint8Array, at: Vec, extra: Uint8Array | null): Fi
   heads.fill(-1);
   cost[start] = 0;
   entryTile[0] = start; entryNext[0] = -1; heads[0] = 0;
-  let used = 1, waiting = 1;
+  used = 1; waiting = 1;
+  // Silmukoiden rungot ovat omissa funktioissaan: explore kutsutaan harvoin, joten V8 optimoi sen vain kesken silmukan (OSR),
+  // ja sisäsilmukasta poistuminen purki optimoinnin joka kerta. Pienet funktiot optimoituvat kokonaan, ja haku on moninkertaisesti nopeampi.
   for (let c = 0; waiting > 0; c++) {
-    const slot = c & (RING - 1);
-    let e = heads[slot]!;
-    if (e < 0) continue;
-    heads[slot] = -1;
-    let count = 0;
-    for (; e >= 0; e = entryNext[e]!) {
-      waiting--;
-      const t = entryTile[e]!;
-      if (cost[t] !== c) continue; // ruutuun löytyi jo halvempi reitti
-      if (count >= batch.length) { const more = new Int32Array(batch.length * 2); more.set(batch); batch = more; }
-      let i = count++;
-      if (count <= 24) { for (; i > 0 && batch[i - 1]! > t; i--) batch[i] = batch[i - 1]!; }
-      batch[i] = t;
-    }
-    if (count > 24) batch.subarray(0, count).sort();
-    for (let k = 0; k < count; k++) {
-      const t = batch[k]!, x = t % N, y = (t - x) / N;
-      for (let dy = -1; dy <= 1; dy++) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= N) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx, n = ny * N + nx;
-          if (nx < 0 || nx >= N || free[n] === 0 || n === t) continue;
-          const slant = dx !== 0 && dy !== 0;
-          if (slant && (free[y * N + nx] === 0 || free[ny * N + x] === 0)) continue;
-          const next = c + (slant ? SLANT : STRAIGHT) + (land[n] === T.UNKNOWN ? DARK : 0) + (extra ? extra[n]! : 0);
-          if (next >= cost[n]!) continue;
-          cost[n] = next; from[n] = t;
-          if (used >= entryTile.length) {
-            const nt = new Int32Array(used * 2), nn = new Int32Array(used * 2);
-            nt.set(entryTile); nn.set(entryNext); entryTile = nt; entryNext = nn;
-          }
-          const s = next & (RING - 1);
-          entryTile[used] = n; entryNext[used] = heads[s]!; heads[s] = used++;
-          waiting++;
-        }
-      }
-    }
+    const count = takeBucket(c, cost);
+    for (let k = 0; k < count; k++) relax(land, extra, free, cost, from, N, batch[k]!, c);
   }
   return { cost, from, start, size: N };
+}
+
+/** Hinnan c ämpärin ajantasaiset ruudut batchiin numerojärjestyksessä. Palauttaa määrän. */
+function takeBucket(c: number, cost: Int32Array): number {
+  const slot = c & (RING - 1);
+  let e = heads[slot]!;
+  if (e < 0) return 0;
+  heads[slot] = -1;
+  let count = 0;
+  for (; e >= 0; e = entryNext[e]!) {
+    waiting--;
+    const t = entryTile[e]!;
+    if (cost[t] !== c) continue; // ruutuun löytyi jo halvempi reitti
+    if (count >= batch.length) { const more = new Int32Array(batch.length * 2); more.set(batch); batch = more; }
+    let i = count++;
+    if (count <= 24) { for (; i > 0 && batch[i - 1]! > t; i--) batch[i] = batch[i - 1]!; }
+    batch[i] = t;
+  }
+  if (count > 24) batch.subarray(0, count).sort();
+  return count;
+}
+
+/** Ruudun t naapurit halvemmalla jonoon. */
+function relax(land: Uint8Array, extra: Uint8Array | null, free: Uint8Array, cost: Int32Array, from: Int32Array, N: number, t: number, c: number): void {
+  const x = t % N, y = (t - x) / N;
+  for (let dy = -1; dy <= 1; dy++) {
+    const ny = y + dy;
+    if (ny < 0 || ny >= N) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, n = ny * N + nx;
+      if (nx < 0 || nx >= N || free[n] === 0 || n === t) continue;
+      const slant = dx !== 0 && dy !== 0;
+      if (slant && (free[y * N + nx] === 0 || free[ny * N + x] === 0)) continue;
+      const next = c + (slant ? SLANT : STRAIGHT) + (land[n] === T.UNKNOWN ? DARK : 0) + (extra ? extra[n]! : 0);
+      if (next >= cost[n]!) continue;
+      cost[n] = next; from[n] = t;
+      if (used >= entryTile.length) {
+        const nt = new Int32Array(used * 2), nn = new Int32Array(used * 2);
+        nt.set(entryTile); nn.set(entryNext); entryTile = nt; entryNext = nn;
+      }
+      const s = next & (RING - 1);
+      entryTile[used] = n; entryNext[used] = heads[s]!; heads[s] = used++;
+      waiting++;
+    }
+  }
 }
 
 /** Lähin ruutu, jossa voi seistä. */

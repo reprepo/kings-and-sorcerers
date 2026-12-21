@@ -111,6 +111,10 @@ class Memory {
   }
 }
 
+/** Lähettäjän kopion muoto kopiossa itsessään: WeakMap-kirjaus jokaiselle kopiolle joka askeleella oli pakkauksen
+ *  raskaimpia osia. Symboli ei näy for-in-silmukoissa eikä Object.keysissä, joten vertailu ja muoto pysyvät samoina. */
+const SHAPE = Symbol('muoto');
+
 class Encoder extends Memory {
   private out = new ByteWriter();
   private texts = new Map<string, number>();
@@ -203,8 +207,12 @@ class Encoder extends Memory {
       kept = v;
       for (const k of s.keys) if (typeof v[k] === 'object' && v[k] !== null) { kept = copy; break; }
     }
-    this.byObject.set(kept, s);
+    if (kept === copy) (copy as Record<symbol, unknown>)[SHAPE] = s;
+    else this.byObject.set(kept, s);
     return kept;
+  }
+  protected override shapeOf(o: Obj): Shape | undefined {
+    return ((o as Record<symbol, unknown>)[SHAPE] as Shape | undefined) ?? super.shapeOf(o);
   }
 
   /** Muoto, jos uudessa on samat kentät kuin vanhassa. */
@@ -221,10 +229,12 @@ class Encoder extends Memory {
     return mask;
   }
   private newMask(s: Shape, mask: number): void { this.out.varint(mask); this.addMask(s, mask); }
+  /** Kopio edellisestä kuten purussa: sama muoto ja järjestys syntyvät kerralla, ja vain muuttuneet ja ennustetut kentät kirjoitetaan. */
   private fields(v: Obj, prev: Obj, s: Shape, mask: number): Obj {
-    const copy: Obj = {};
+    const copy: Obj = { ...prev };
     for (const k of s.keys) {
-      copy[k] = mask % 2 === 1 ? this.put(v[k], this.guess(prev, k)) : this.expected(prev, k);
+      if (mask % 2 === 1) copy[k] = this.put(v[k], this.guess(prev, k));
+      else if (k === 'px' || k === 'py' || k === 'seenAt') copy[k] = this.expected(prev, k);
       mask = Math.floor(mask / 2);
     }
     return this.keep(v, copy, s);
