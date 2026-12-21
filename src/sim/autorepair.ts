@@ -59,7 +59,7 @@ function pick(w: World, u: Unit): Target | null {
   const consider = (x: Target): void => {
     if (rangeTo(from, x) <= reach && (u.rejected.get(keyOf(x)) ?? 0) <= w.tick) found.push({ x, d: rangeTo(u, x) });
   };
-  for (const b of w.buildings) if (b.owner === u.owner && isDamaged(b) && canRepair(p, b.kind, dev)) consider({ b });
+  for (const b of w.buildings) if (b.owner === u.owner && isDamaged(b) && b.dismantle === undefined && canRepair(p, b.kind, dev)) consider({ b }); // purettavaa ei korjata itsestään
   for (const t of w.units) if (t.owner === u.owner && isMachineDamaged(w, t) && !t.active && !t.goal && canRepairMachine(p, t.kind, p.faction, dev)) consider({ t });
   if (found.length === 0) return null;
   found.sort((a, b) => a.d - b.d || keyOf(a.x) - keyOf(b.x));

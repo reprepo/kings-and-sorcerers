@@ -35,7 +35,8 @@ export const AUTOCAST_KEYS: Record<AutoKind, { key: string; shift: boolean; labe
 };
 /** Ylennä velhon oppilas valitussa magical sanctumissa. */
 export const PROMOTE_KEY = 'p';
-export const WORKER_KEYS = { gatherGold: 'g', gatherWood: 'w', assist: 'i', repair: 'r' } as const;
+/** D = pura oma rakennus. Paikan pitämisen D (STANCE_KEYS) koskee vain taistelijoita, eikä työläisiä sisältävä valinta ole taistelijoiden. */
+export const WORKER_KEYS = { gatherGold: 'g', gatherWood: 'w', assist: 'i', repair: 'r', dismantle: 'd' } as const;
 export const BUILD_TAB_KEYS = ['z', 'x', 'v'] as const;
 
 export const BUILD_KEYS: Record<BuildingKind, string> = {

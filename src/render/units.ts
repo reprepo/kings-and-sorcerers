@@ -13,9 +13,9 @@ import { SWINGS } from './troops';
 
 const MIN_PX = 25;          // yksikön pienin leveys ruudulla, kun kartta on kaukana
 const LUNGE_MS = 230;
-const TOOLS = { gold: 'pick', wood: 'axe', build: 'hammer', repair: 'hammer' } as const;
-const SWING_MS = { gold: 980, wood: 1060, build: 640, repair: 640 } as const;
-const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone' } as const;
+const TOOLS = { gold: 'pick', wood: 'axe', build: 'hammer', repair: 'hammer', dismantle: 'hammer' } as const;
+const SWING_MS = { gold: 980, wood: 1060, build: 640, repair: 640, dismantle: 640 } as const;
+const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone', dismantle: 'wood' } as const;
 /** Lentokorkeus ja hahmon yläreuna ruutuina maasta. */
 /** Siipien isku nostaa runkoa näin monta ruutua. */
 const FLAP_RISE = 0.05;
@@ -592,6 +592,14 @@ function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly Bui
     }
     return best;
   }
+  if (job === 'dismantle') { // purettava on valmis rakennus
+    for (const b of buildings) {
+      if (b.progress < 1) continue;
+      const q = Math.hypot(u.x - Math.max(b.x, Math.min(b.x + b.size, u.x)), u.y - Math.max(b.y, Math.min(b.y + b.size, u.y)));
+      if (q < d) { d = q; best = { x: b.x + b.size / 2, y: b.y + b.size / 2 }; }
+    }
+    return best;
+  }
   if (job === 'repair') {
     for (const b of buildings) {
       if (b.progress < 1 || b.hp >= b.maxHp) continue;
@@ -710,7 +718,7 @@ export class UnitLayer {
       const still = u.live && Math.abs(u.x - u.px) + Math.abs(u.y - u.py) < 0.004;
       if (!still) { f.stillSince = 0; f.target = null; f.targetAt = -1e9; } else f.stillSince ||= now;
       const work = still && now - f.stillSince > 90 && u.job && u.state !== 'fighting' && u.state !== 'blocked'
-        && (u.kind === 'worker' || u.kind === 'commander') && (!u.carrying || u.job === 'build' || u.job === 'repair') ? u.job : null;
+        && (u.kind === 'worker' || u.kind === 'commander') && (!u.carrying || u.job === 'build' || u.job === 'repair' || u.job === 'dismantle') ? u.job : null;
       if (work && now - f.targetAt > 1200) { f.targetAt = now; f.target = workTarget(u, work, tiles, view.buildings, view.own, view.allyUnits); }
       f.set({
         work: work && f.target ? work : null, job: u.job, carrying: u.carrying,

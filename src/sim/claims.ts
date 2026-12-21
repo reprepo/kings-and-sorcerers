@@ -41,7 +41,7 @@ function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget,
   if (order.kind !== 'stop' && order.steps.length === 0) return settle(w, b, r, g, order, busy, before);
 
   const later = g.queue.filter((s) => s.seq > order.seq), home = r.returnHome ? homePoint(w, b.me, steps.at(-1)?.dest ?? at, order.from) : null;
-  if (g.aboard !== 0 || (order.append && (g.job === 'build' || g.job === 'repair' || g.trip?.stop.patrol))) {
+  if (g.aboard !== 0 || (order.append && (g.job === 'build' || g.job === 'repair' || g.job === 'dismantle' || g.trip?.stop.patrol))) {
     return { ...r, trip: g.trip, queue: order.append ? [...g.queue, ...steps] : [...steps, ...later], ahead: [...before, ...steps.map(stepLeg)] };
   }
   const first = steps[0];
@@ -52,7 +52,7 @@ function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget,
   else if (home) ahead.push({ seq: last.seq, chart: last.chart, points: [home] });
   return {
     ...r, state: 'moving', trip, queue: [...steps.slice(1), ...later], ahead,
-    job: first.gather?.kind ?? (first.kind === 'repair' ? 'repair' : first.site ? 'build' : null), followId: first.kind === 'follow' ? first.targetId : 0,
+    job: first.gather?.kind ?? (first.kind === 'repair' ? 'repair' : first.kind === 'dismantle' ? 'dismantle' : first.site ? 'build' : null), followId: first.kind === 'follow' ? first.targetId : 0,
   };
 }
 

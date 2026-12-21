@@ -104,6 +104,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.dock) bv.dock = o.dock;
     if (o.wet) bv.wet = o.wet;
     if (o.aim) bv.aim = { x: o.aim.x, y: o.aim.y };
+    if (o.dismantle !== undefined) bv.dismantle = o.dismantle;
     const birds = lofts.get(o.id);
     if (birds) bv.pigeons = birds;
     buildings[i] = bv;
@@ -262,7 +263,7 @@ function pendingPoints(o: Order): Vec[] {
   const s = o.kind === 'none' || o.kind === 'stop' ? undefined : o.steps[0];
   if (!s || s.kind === 'cast' || s.kind === 'follow') return [];
   if (s.area) return [{ ...s.area.center }];
-  if (s.kind === 'assist' || s.kind === 'repair') return [];
+  if (s.kind === 'assist' || s.kind === 'repair' || s.kind === 'dismantle') return [];
   if (s.kind === 'mine') return s.tiles!.map((p) => ({ ...p }));
   return s.kind === 'build' && s.site ? (s.tiles ?? [s.site]).map((p) => ({ x: p.x, y: p.y })) : s.points.map((p) => ({ ...p }));
 }

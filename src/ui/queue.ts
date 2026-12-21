@@ -32,6 +32,7 @@ function toQueueStep(i: StepIntent, mapSize = MAP_SIZE): QueueStep {
         : i.type === 'repair' && i.targetId !== undefined
           ? { kind: 'repair', points: [], targetId: i.targetId }
           : { kind: i.type, points: [], buildingId: i.buildingId };
+    case 'dismantle': return { kind: 'dismantle', points: [], buildingId: i.buildingId };
     case 'cast': return isPointSpell(i.spell)
       ? { kind: 'cast', points: [clampToMap(i.at, mapSize)], spell: i.spell }
       : { kind: 'cast', points: [], spell: i.spell, targetId: i.targetId };
@@ -176,6 +177,7 @@ export function stepLabel(i: StepIntent): string {
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
     case 'assist': return i.areaRadius ? (fi ? 'Aluerakennus' : 'Area help build') : (fi ? 'Auta rakentamaan' : 'Help build');
     case 'repair': return i.areaRadius ? (fi ? 'Aluekorjaus' : 'Area repair') : (fi ? 'Korjaa' : 'Repair');
+    case 'dismantle': return fi ? 'Pura rakennus' : 'Dismantle';
     case 'cast': return SPELL_NAMES[i.spell];
     case 'follow': return fi
       ? `Seuraa ${i.ally ? 'liittolaisen ' : ''}${KIND_NAMES[i.targetKind][1]}`
@@ -201,6 +203,7 @@ function knownLabel(q: Known, places: Places): string {
     }
     case 'assist': return q.areaRadius ? (fi ? 'Aluerakennus' : 'Area help build') : (fi ? 'Auta rakentamaan' : 'Help build');
     case 'repair': return q.areaRadius ? (fi ? 'Aluekorjaus' : 'Area repair') : (fi ? 'Korjaa' : 'Repair');
+    case 'dismantle': return fi ? 'Pura rakennus' : 'Dismantle';
     case 'cast': return fi ? 'Loitsi' : 'Cast';
     case 'follow': return fi ? 'Seuraa' : 'Follow';
     case 'board': return fi ? 'Nouse kyytiin' : 'Board';

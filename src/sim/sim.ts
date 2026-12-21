@@ -4,6 +4,7 @@ import { freezeBelief, hearCourier, knownFoodUsed, linkAllies, noteCourierDepart
 import { stepAutocast } from './autocast';
 import { autoRepair } from './autorepair';
 import { isDamaged, isMachineDamaged, removeDestroyed, stepConstruction, stepMachineRepair, stepTraining } from './buildings';
+import { stepDismantle } from './dismantle';
 import { emptyChart } from './chart';
 import { recordFallenSnowMarks, stepClimate, stepSnowMarks } from './climate';
 import { fightStep, stepTowers } from './combat';
@@ -141,6 +142,7 @@ export function stepScenario(s: Scenario): boolean {
   stepTrails(w);
   stepSpies(w);
   stepConstruction(w, crews);
+  stepDismantle(w, crews);
   stepMachineRepair(w, unitCrews);
   trainUnits(w);
   removeDestroyed(w);

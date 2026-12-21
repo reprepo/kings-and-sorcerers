@@ -550,6 +550,7 @@ export type LogMsg =
   | { k: 'spyExposed' }
   | { k: 'buildingDone'; what: BuildingKind }
   | { k: 'buildingDestroyed'; what: BuildingKind }
+  | { k: 'buildingDismantled'; what: BuildingKind; wood: number }
   | { k: 'buildingAttacked'; what: BuildingKind }
   | { k: 'allyAttacks'; name: string; what?: BuildingKind; unit?: UnitKind } // liittolainen tuhoaa lukijan rakennusta tai joukkoa
   | { k: 'cantRaze' }
@@ -740,6 +741,10 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
       return fi
         ? `${buildingName(m.what, 'fi')} ${m.what === 'barracks' ? 'tuhoutuivat' : 'tuhoutui'}.`
         : `${buildingName(m.what, 'en')} destroyed.`;
+    case 'buildingDismantled':
+      return fi
+        ? `${buildingName(m.what, 'fi')} purettiin${m.wood > 0 ? `: +${m.wood} puuta` : ''}.`
+        : `${buildingName(m.what, 'en')} dismantled${m.wood > 0 ? `: +${m.wood} wood` : ''}.`;
     case 'buildingAttacked':
       return fi
         ? `Vihollinen hyökkää rakennuksen kimppuun: ${buildingInline(m.what, 'fi')}.`
