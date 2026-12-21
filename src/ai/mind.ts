@@ -123,13 +123,16 @@ export const hasFreeMessenger = (m: Mind): boolean =>
 
 /** Kauan kuulumattomista kysytään viestinviejällä. Samalla kaatuneiden ruoka vapautuu. Väijyvä ruutikärry on tarkoituksella yksin:
  *  siitä kysytään harvoin. Lennossa olevasta kyyhkystä ei kysytä, eikä luurangoista, joilla ei ole omia käskyjä. */
+const STRANDED = 3 * MINUTE;
 export function askSilent(m: Mind, patience: number): void {
   if (!hasFreeMessenger(m)) return;
   const s = mapScale(m);
   const tightFood = m.v.resources.foodCap - m.v.resources.foodUsed < 12;
   const loner = (u: OwnView): boolean => u.kind === 'scout' || u.kind === 'spy' || u.kind === 'worker' || u.kind === 'griffinRider';
+  // Kaivava tai hakkaava työläinen käy kuorman kanssa kotona ja näkyy taas. Näin kauan kuulumaton on jäänyt jouten (esim. täysi kaivos).
+  const lost = (u: OwnView): boolean => u.kind === 'worker' && m.tick - u.seenAt > STRANDED * s;
   const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && !u.raised && u.kind !== 'messenger' && u.kind !== 'pigeon' && !isGone(m, u)
-    && (tightFood || !(loner(u) || u.trap))
+    && (tightFood || lost(u) || !(loner(u) || u.trap))
     && m.tick - u.seenAt > (u.trap ? 300 : loner(u) ? 130 : patience / SECOND) * SECOND * s && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
   if (silent.length === 0) return;
   noteAsked(m, silent);
