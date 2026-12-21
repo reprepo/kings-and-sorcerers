@@ -1374,6 +1374,21 @@ function seeMines(w: World, b: Belief, lit: LitGrid): void {
     }
     return counts.get(tile) ?? 0;
   };
+  // Pimeässä omat kaivokselle määrätyt tiedetään aina: säännöt (workers.ts canAssignMine) laskevat ne, vaikka kaivosta ei näe.
+  let ours: Map<number, number> | null = null;
+  const ownOf = (tile: number): number => {
+    if (!ours) {
+      const team = w.players[b.me].team;
+      ours = new Map();
+      for (let i = 0; i < w.units.length; i++) {
+        const o = w.units[i];
+        if (!o.dead && o.team === team && o.kind === 'worker' && !o.thrall && (!o.build || o.build.auto) && o.gather?.kind === 'gold') {
+          ours.set(o.gather.tile, (ours.get(o.gather.tile) ?? 0) + 1);
+        }
+      }
+    }
+    return ours.get(tile) ?? 0;
+  };
   for (const m of w.mines) {
     if (lit.rect(m)) {
       const workers = m.gold > 0 ? countOf(m.tile) : 0;
@@ -1395,7 +1410,7 @@ function seeMines(w: World, b: Belief, lit: LitGrid): void {
     out.push({
       tile: m.tile, x: m.x, y: m.y, size: m.size,
       gold: rec ? rec.gold : m.maxGold, maxGold: m.maxGold,
-      workers: rec ? rec.workers : 0, maxWorkers: m.maxWorkers, big: m.big,
+      workers: Math.max(rec ? rec.workers : 0, ownOf(m.tile)), maxWorkers: m.maxWorkers, big: m.big,
       live: false, seenAt: rec ? rec.tick : Math.max(0, b.chart.seenAt[m.tile]),
     });
   }
