@@ -476,9 +476,17 @@ function generateMudAreas(w: World): void {
   const baseSafe = 8.5;
   let totalGrass = 0;
   let eligibleCount = 0;
-  // Kaivosten keskipisteet ja rajat kerran, ei jokaiselle ruudulle (sama laskutapa, sama tulos). Ruudun piste käytetään uudestaan.
-  const mineRims = w.mines.map((m) => ({ at: { x: m.x + m.size / 2, y: m.y + m.size / 2 }, r: m.size / 2 + 2.5 }));
-  const here = { x: 0, y: 0 };
+  // Kaivosten lähiruudut merkitään kerran kaivoksen ympäriltä samalla etäisyysehdolla, eikä jokaiselle ruudulle käydä kaikkia kaivoksia.
+  const here = { x: 0, y: 0 }, nearMine = new Uint8Array(n2);
+  for (const m of w.mines) {
+    const at = { x: m.x + m.size / 2, y: m.y + m.size / 2 }, r = m.size / 2 + 2.5;
+    for (let y = Math.max(1, Math.floor(at.y - r - 1)); y <= Math.min(N - 2, Math.ceil(at.y + r + 1)); y++) {
+      for (let x = Math.max(1, Math.floor(at.x - r - 1)); x <= Math.min(N - 2, Math.ceil(at.x + r + 1)); x++) {
+        here.x = x + 0.5; here.y = y + 0.5;
+        if (dist(at, here) < r) nearMine[idx(x, y, N)] = 1;
+      }
+    }
+  }
 
   for (let y = 1; y < N - 1; y++) {
     for (let x = 1; x < N - 1; x++) {
@@ -496,7 +504,7 @@ function generateMudAreas(w: World): void {
       if (nearBld) continue;
       here.x = x + 0.5; here.y = y + 0.5;
       if (w.players.some((p) => dist(p.base, here) < baseSafe)) continue;
-      if (mineRims.some((m) => dist(m.at, here) < m.r)) continue;
+      if (nearMine[ti]) continue;
       eligible[ti] = 1;
       eligibleCount++;
     }
