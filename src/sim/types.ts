@@ -133,7 +133,7 @@ export interface RallyPoint {
   buildingId?: number;
   targetId?: number;
 }
-export type Job = 'gold' | 'wood' | 'build' | 'repair';
+export type Job = 'gold' | 'wood' | 'build' | 'repair' | 'dismantle';
 /** cloak = näkymättömyys (kaikilta), heal = parannus elävälle yksikölle, fireball = tulipallo pisteeseen.
  *  Säävelho: iceBridge, fog, mud ja headwind pisteeseen, lightning yhteen kohteeseen. Manaaja: kaikki kolme kaatuneeseen, joka on lähinnä pistettä. */
 export type SpellKind = 'mindControl' | 'cloak' | 'heal' | 'fireball'
@@ -172,14 +172,14 @@ export interface CommandSpec {
   unitIds: number[];
   /** move = mene, attack = hyökkää alueelle, stop = seis, none = pelkkä asetusten muutos tai tilannekysely,
    *  gather = hae kultaa tai puuta, build = aloita uusi rakennus, assist = auta keskeneräisen rakentamisessa,
-   *  repair = korjaa oma rakennus (buildingId), cast = loitsi spell kohteeseen targetId (vain sorcerer),
+   *  repair = korjaa oma rakennus (buildingId), dismantle = työläinen purkaa oman valmiin rakennuksen (buildingId), puut palautetaan, cast = loitsi spell kohteeseen targetId (vain sorcerer),
    *  promote = ylennä velhon oppilas velhoksi valmiissa magical sanctumissa (buildingId),
    *  follow = seuraa omaa tai liittolaisen yksikköä (targetId), vartioi sitä ja auta sen toimissa.
    *  board = nouse oman kuljetuksen (targetId) kyytiin, unload = kuljetus lentää tai ajaa pisteeseen ja purkaa kaikki kyydissä olevat.
    *  mine = miinalaiva laskee merimiinat pisteisiin järjestyksessä.
    *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta, unload vain kuljetuksia. Muut yksiköt jätetään pois. */
-  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine';
-  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, follow, board tai yksikköloitsu.
+  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine';
+  /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, dismantle, follow, board tai yksikköloitsu.
    *  cast + pisteloitsu (POINT_SPELLS): yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
   points: Vec[];
@@ -198,7 +198,7 @@ export interface CommandSpec {
   trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään puuksi ja räjähtää, kun vihollinen tulee viereen
   trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
   building?: BuildingKind; // build
-  buildingId?: number;     // assist, repair ja promote
+  buildingId?: number;     // assist, repair, dismantle ja promote
   spell?: SpellKind;       // cast
   looks?: UnitKind;        // jos annettu, valejoukot alkavat näyttää tältä taistelujoukolta
   /** Vaiheet, jotka tehdään tämän käskyn jälkeen järjestyksessä. Koko lista kulkee saman lähetin mukana. */
@@ -217,7 +217,7 @@ export interface CommandSpec {
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
 export type QueueStep = Pick<CommandSpec, 'points' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
-  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine' };
+  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
 export interface AreaOrderView {
@@ -367,6 +367,7 @@ export interface BuildingView {
   hp: number; maxHp: number;
   progress: number;                   // 0..1, 1 = valmis
   builders: number;                   // montako rakentaa juuri nyt
+  dismantle?: number;                 // purkamisen edistyminen 0..1, puuttuu = purkamista ei ole aloitettu
   queue: { kind: ProductKind; progress: number; unpaid?: true; quota?: true }[]; // ensimmäinen on työn alla; unpaid = maksetaan vasta kärjessä alkaessa; quota = kiintiön lisäämä
   repeat?: true;                      // jono toistuu: valmistunut joukko palaa jonon perään
   prodMode?: ProdMode;                // mitä joukkonappi tekee: 'queue' (oletus) = lisää jonoon, 'quota' = muuttaa kiintiötä. Kiintiö on voimassa kummassakin.

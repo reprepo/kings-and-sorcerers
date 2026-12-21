@@ -9,7 +9,7 @@ import { checkYard } from './yard';
 import { devRule, maxHpOf, refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
 
 const START_HP = 0.1;       // työmaan kestopisteet alussa, osuus täysistä
-const HELPER_RATE = 0.6;
+export const HELPER_RATE = 0.6; // jokainen lisätyöläinen nopeuttaa rakentamista, korjaamista ja purkamista tämän verran
 const KING_RATE = 3;
 const QUOTA_MAX = 99;      // kiintiötavoitteen yläraja yksikkölajia kohden
 
@@ -83,7 +83,7 @@ export function finishBuilding(w: World, b: Building): void {
 }
 
 /** Vie työmaita eteenpäin sen mukaan, ketkä tällä askeleella rakensivat. Hinta on maksettu jo työmaata aloitettaessa. */
-export function stepConstruction(w: World, crews: Map<number, { workers: number; kings: number }>): void {
+export function stepConstruction(w: World, crews: Map<number, { workers: number; kings: number; dismantlers?: number }>): void {
   for (const b of w.buildings) {
     b.builders = 0;
     if (!b.done && b.hp > 0 && devRule(w, 'fastBuild', b.owner)) { finishBuilding(w, b); continue; }
@@ -91,7 +91,7 @@ export function stepConstruction(w: World, crews: Map<number, { workers: number;
     if (!crew) continue;
     b.builders = crew.workers + crew.kings;
     const rate = (crew.workers > 0 ? 1 + (crew.workers - 1) * HELPER_RATE : 0) + crew.kings * KING_RATE;
-    if (b.done) { repair(w, b, rate); continue; }
+    if (b.done) { if (rate > 0) repair(w, b, rate); continue; } // pelkät purkajat: dismantle.ts
     const part = Math.min(1 - b.progress, rate / (BUILDINGS[b.kind].seconds * TPS));
     b.progress += part;
     b.hp = Math.min(b.maxHp, b.hp + b.maxHp * (1 - START_HP) * part);

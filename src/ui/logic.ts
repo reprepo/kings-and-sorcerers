@@ -156,6 +156,7 @@ export type StepIntent =
   | { type: 'gather'; at: Vec; what: Resource; areaRadius?: number }
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist' | 'repair'; buildingId?: number; targetId?: number; at: Vec; areaRadius?: number }
+  | { type: 'dismantle'; buildingId: number; at: Vec }                     // työläiset purkavat oman valmiin rakennuksen, puut palautetaan
   | { type: 'cast'; spell: SpellKind; targetId?: number; casterId: number; mana: number; at: Vec } // at = kohteen paikka nyt
   | { type: 'follow'; targetId: number; targetKind: UnitKind; ally?: boolean; at: Vec }
   | { type: 'board'; targetId: number; targetKind: UnitKind; at: Vec } // nouse oman kuljetuksen kyytiin, at = kuljetuksen paikka nyt
@@ -190,6 +191,7 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (!isCommandable(u)) return false;
     if (type === 'gather') return u.kind === 'worker' && !u.thrall;
     if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind) && !u.thrall; // kuningas auttaa työläisen aloittamaa
+    if (type === 'dismantle') return u.kind === 'worker' && !u.thrall;
     if (type === 'attack') return hasMainGun(u.kind) || (isArmed(u.kind) && !main); // hauras kuljetuslaiva hyökkää vain ilman muita aseistettuja
     if (type === 'stance' || type === 'hold') return isArmed(u.kind);
     if (type === 'ground') return canAttackGround(u.kind);
@@ -303,7 +305,7 @@ export interface Requested { stance?: Stance; hold?: boolean; returnHome?: boole
 export type Tally = 'all' | 'some' | 'none';
 export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
 /** Mitä joukko tekee pelaajalle näytettynä: työ ja seuranta kertovat enemmän kuin liikkuminen. */
-export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair' | 'follow';
+export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair' | 'dismantle' | 'follow';
 export const activity = (u: Pick<OwnView, 'state' | 'job'> & { followId?: number | null }): Activity =>
   u.state === 'fighting' || u.state === 'blocked' ? u.state : u.job ?? (u.followId ? 'follow' : u.state);
 export interface Summary {
@@ -330,7 +332,7 @@ export interface Summary {
 export const STANCES: readonly Stance[] = ['dontAttack', 'whenAttacked', 'fireAtWill'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'powderCart',
   'giant', 'skeleton', 'skeletonArcher', 'skeletonRider', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'flagship', 'battleship', 'antiAirShip', 'fighterShip', 'fireShip', 'submarine', 'minelayer', 'transportShip', 'mole', 'spy', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'decoy', 'scout', 'messenger', 'pigeon', 'worker'];
-const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'follow', 'moving', 'idle'];
+const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'dismantle', 'gold', 'wood', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 
 export function summarize(units: readonly OwnView[], requested: ReadonlyMap<number, Requested> = new Map()): Summary {

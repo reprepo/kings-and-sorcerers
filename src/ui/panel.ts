@@ -21,11 +21,11 @@ import { StatLine, unitStats } from './unit-stats';
 const STATE_NAMES: Record<Activity, string> = localizedRecord(
   {
     idle: 'idle', moving: 'moving', fighting: 'fighting', blocked: 'blocked, awaiting orders',
-    gold: 'gathering gold', wood: 'gathering wood', build: 'building', repair: 'repairing', follow: 'following',
+    gold: 'gathering gold', wood: 'gathering wood', build: 'building', repair: 'repairing', dismantle: 'dismantling', follow: 'following',
   },
   {
     idle: 'paikallaan', moving: 'liikkuu', fighting: 'taistelee', blocked: 'este edessä, odottaa käskyä',
-    gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa', follow: 'seuraa',
+    gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa', dismantle: 'purkaa', follow: 'seuraa',
   },
 );
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
@@ -56,6 +56,7 @@ export interface PanelActions extends BuildingActions, MagicActions {
   gather(what: Resource): void;
   assist(): void;
   repair(): void;
+  dismantle(): void;
   build(kind: BuildingKind): void;
   onlyKind(kind: UnitKind): void;
   commander(): void;
@@ -72,6 +73,7 @@ export interface PanelState {
   tick: number;
   casting: SpellKind | null; // loitsu, jolle etsitään kohdetta
   repairing: boolean;        // korjattavaa rakennusta etsitään
+  dismantling?: boolean;     // purettavaa rakennusta etsitään
   building: BuildingState | null;
   mine: MineView | null;
   requested: ReadonlyMap<number, Requested>;
@@ -185,6 +187,7 @@ export class Panel {
   private assistBtn: HTMLButtonElement;
   private repairBtn: HTMLButtonElement;
   private repairHelp = '';
+  private dismantleBtn: HTMLButtonElement;
   private hidden = h('p', { class: 'tila nakymaton' });
   private magic: MagicPanel;
   private promote: PromoteBox;
@@ -255,7 +258,12 @@ export class Panel {
     this.repairHelp = this.repairBtn.title;
     // Pitkä painallus kosketusnäytöllä ja näppäimistön valikkonäppäin ovat selaimelle sama asia kuin oikea nappi.
     this.repairBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); act.toggleAutocast('repair'); });
-    this.assistRow = h('div', {}, this.assistBtn, this.repairBtn);
+    this.dismantleBtn = button(tr('Dismantle', 'Pura rakennus'), () => act.dismantle(), {
+      toggle: true, key: WORKER_KEYS.dismantle,
+      help: tr('Then click your own finished building: workers take it down and all the wood spent on it, upgrades included, is returned. Gold is not returned: it was the workers\' wages. More workers dismantle faster.',
+        'Klikkaa sitten omaa valmista rakennusta: työläiset purkavat sen, ja kaikki siihen päivityksineen käytetty puu palautetaan. Kultaa ei palauteta, koska se oli työläisten palkka. Useampi työläinen purkaa nopeammin.'),
+    });
+    this.assistRow = h('div', {}, this.assistBtn, this.repairBtn, this.dismantleBtn);
     this.magic = new MagicPanel(faction, act);
     this.promote = new PromoteBox(() => act.promote(null), false);
     this.home = button(HOME_TEXT.land.label, () => act.toggleReturn(), {
@@ -536,7 +544,9 @@ export class Panel {
         : `workers repair your buildings and machines within ${AUTO_REPAIR.reach} tiles and the king within ${AUTO_REPAIR.kingReach}, when no enemies are near and you have at least ${AUTO_REPAIR.reserve} gold and wood`));
     setAttr(this.repairBtn, 'aria-pressed', String(state.repairing || areaMode === 'repair'));
     this.repairBtn.classList.toggle('alue', areaMode === 'repair');
-    show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden));
+    show(this.dismantleBtn, gather && !tut); // tutoriaaleissa purkamista ei tarvita
+    setAttr(this.dismantleBtn, 'aria-pressed', String(state.dismantling === true));
+    show(this.assistRow, builders && !(this.assistBtn.hidden && this.repairBtn.hidden && this.dismantleBtn.hidden));
     const carriers = units.filter((u) => isCarrier(u.kind) && !u.thrall);
     show(this.unload.parentElement!, carriers.length > 0 && (!tut || tut.commands.move));
     setAttr(this.unload, 'aria-pressed', String(aim === 'unload'));

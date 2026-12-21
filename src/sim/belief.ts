@@ -1044,6 +1044,7 @@ export function buildingView(o: Building): BuildingView {
   if (o.dock) v.dock = o.dock;
   if (o.wet) v.wet = o.wet;
   if (o.aim) v.aim = { x: o.aim.at.x, y: o.aim.at.y };
+  if (o.dismantle !== undefined) v.dismantle = o.dismantle;
   return v;
 }
 
@@ -1426,6 +1427,7 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
     else if (n.kind === 'exposed') say(w, b, { k: 'spyExposed' }, 'bad', n.at);
     else if (n.kind === 'done') say(w, b, { k: 'buildingDone', what: n.what! }, 'good', n.at);
     else if (n.kind === 'destroyed') say(w, b, { k: 'buildingDestroyed', what: n.what! }, 'bad', n.at);
+    else if (n.kind === 'dismantled') { if (!isWall(n.what)) say(w, b, { k: 'buildingDismantled', what: n.what!, wood: n.wood ?? 0 }, 'good', n.at); }
     else if (n.kind === 'attacked') {
       if (w.tick - b.siegeAlarmAt > ALARM_GAP) say(w, b, { k: 'buildingAttacked', what: n.what! }, 'bad', n.at);
       b.siegeAlarmAt = w.tick;

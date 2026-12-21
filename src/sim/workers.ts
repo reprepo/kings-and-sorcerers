@@ -3,6 +3,7 @@ import { advanceAreaGold, advanceAreaWood, continueAreaWork } from './area';
 import { addBuilding, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
 import { lightTo, sightTo, unitSight } from './climate';
 import { BUILDINGS, isMain, isShip } from './data';
+import { canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, lineClear, walkable } from './path';
@@ -130,7 +131,7 @@ export function gatherSpot(w: World, u: Unit): Vec | null {
 
 // ---- Joka askel ----
 
-export interface Crews extends Map<number, { workers: number; kings: number }> {}
+export interface Crews extends Map<number, { workers: number; kings: number; dismantlers?: number }> {} // dismantlers = purkajat (dismantle.ts)
 export interface UnitCrews extends Map<number, Map<PlayerId, { workers: number; kings: number }>> {}
 
 /** Työn askel. Palauttaa true, jos yksiköllä on työtä. */
@@ -390,7 +391,7 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     return;
   }
   const site = w.buildings.find((b) => (s.id ? b.id === s.id : b.owner === u.owner && b.kind === s.kind && b.x === s.x && b.y === s.y));
-  if (site ? (s.repair ? !isDamaged(site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
+  if (site ? (s.repair ? !isDamaged(site) : s.dismantle ? !canDismantle(w, u.owner, site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
   const r = siteRect(s);
   if (w.tick < u.restUntil) return;
   if (!walkTo(w, u, r, true, u.spot ? undefined : offPlan(s, w.mapSize))) {
@@ -402,7 +403,8 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     s.id = site.id;
     let crew = crews.get(site.id);
     if (!crew) crews.set(site.id, (crew = { workers: 0, kings: 0 }));
-    if (u.kind === 'commander') crew.kings++; else crew.workers++;
+    if (s.dismantle) crew.dismantlers = (crew.dismantlers ?? 0) + 1;
+    else if (u.kind === 'commander') crew.kings++; else crew.workers++;
     return;
   }
   if (s.since === 0) s.since = w.tick;

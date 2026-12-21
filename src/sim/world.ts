@@ -31,7 +31,7 @@ export interface Step {
   own?: boolean;           // attack: kohde on omalla puolella ja tuhotaan (raze.ts)
   spell?: SpellKind;       // cast
   gather?: Gather;
-  site?: Site;             // build, assist ja repair
+  site?: Site;             // build, assist, repair ja dismantle
   tiles?: Vec[];           // muurin tai portin ruudut järjestyksessä, kun niitä on monta
   line?: boolean;          // true = joukot sijoitettiin vedetylle linjalle (jokaisella oma hyökkäyskeskipiste)
   area?: AreaSpec;         // BAR-tyylinen dynaaminen ympyräalue (repair, assist, gather, attack, fight)
@@ -100,7 +100,7 @@ export interface Site { id: number; kind: BuildingKind; x: number; y: number }
 
 /** Rakentajan työ. since = milloin paikalla alettiin odottaa. tiles = muurin ruudut, joita on vielä jäljellä.
  *  dodged = on jo siirtynyt muurin toiselle puolelle, jotta ei jää itse umpikujaan. */
-export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean; auto?: true; unitId?: number } // repair = valmista rakennusta tai konetta (unitId) korjataan, auto = aloitti itse (autorepair.ts)
+export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean; dismantle?: true; auto?: true; unitId?: number } // repair = valmista rakennusta tai konetta (unitId) korjataan, dismantle = valmis oma rakennus puretaan (dismantle.ts), auto = aloitti itse (autorepair.ts)
 
 /** Rakennus tai työmaa. Työmaa peittää ruutunsa heti alusta. team on aina omistajan puoli. */
 export interface Building {
@@ -110,7 +110,8 @@ export interface Building {
   hp: number; maxHp: number;
   progress: number;  // 0..1
   done: boolean;
-  builders: number;  // montako rakensi tai korjasi tällä askeleella
+  builders: number;  // montako rakensi, korjasi tai purki tällä askeleella
+  dismantle?: number; // purkamisen edistyminen 0..1, puuttuu = purkamista ei ole aloitettu (dismantle.ts)
   owed: Cost;        // korjauksen hinnasta vielä maksamatta oleva osuus, alle yksi kumpaakin
   queue: Product[];   // työmaankin jonoon saa lisätä joukkoja; koulutus alkaa, kun rakennus valmistuu
   repeat?: boolean;   // valmistunut joukko palaa jonon perään maksamattomana
@@ -354,12 +355,13 @@ export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
     | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
-    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge';
+    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
   unit?: UnitKind;    // betrayed: kohteena oleva joukko, caught: automaattihallinnan saalis
   what: BuildingKind | null;
   research?: UpgradeKind | ResearchKind;
+  wood?: number;      // dismantled: palautettu puu
   at: Vec;
   unitId: number; // 0 = koskee rakennusta, josta tiedetään aina
 }
@@ -569,4 +571,4 @@ export const cloaked = (w: World, u: Unit): boolean => w.tick < u.cloakUntil;
 export const stateOf = (u: Unit): UnitState =>
   u.target || u.siege || (u.shoreTarget && (!u.active || u.active.onsite)) || (u.active?.ground && u.active.onsite) ? 'fighting' : u.blocked ? 'blocked' : u.active || u.goal ? 'moving' : 'idle';
 
-export const jobOf = (u: Unit): Job | null => (u.build ? (u.build.repair ? 'repair' : 'build') : u.gather ? u.gather.kind : null);
+export const jobOf = (u: Unit): Job | null => (u.build ? (u.build.repair ? 'repair' : u.build.dismantle ? 'dismantle' : 'build') : u.gather ? u.gather.kind : null);
