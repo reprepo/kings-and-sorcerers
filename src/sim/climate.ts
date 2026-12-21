@@ -302,13 +302,21 @@ function freezeRivers(w: World): void {
     if (liveHit) b.liveTerrainVersion++;
     b.planning = null;
   }
+  // Jääruudut lasketaan kerran puolta kohti: joukkoja on satoja, eikä jokaisen tarvitse käydä koko karttaa läpi.
+  const iceOf = new Map<Uint8Array, number[]>();
   for (const u of w.units) {
     if (u.dead || u.nav === w.ground[u.team]) continue;
     const ground = w.ground[u.team]!;
-    for (let i = 0; i < n2; i++) {
-      if (spellIce.left.has(i)) continue;
-      if (ground[i] === T.ICE && u.nav[i] === T.WATER) u.nav[i] = T.ICE;
-      if (ground[i] === T.ICE && u.claimed !== u.nav && u.claimed[i] === T.WATER) u.claimed[i] = T.ICE;
+    let ice = iceOf.get(ground);
+    if (!ice) {
+      ice = [];
+      for (let i = 0; i < n2; i++) if (ground[i] === T.ICE && !spellIce.left.has(i)) ice.push(i);
+      iceOf.set(ground, ice);
+    }
+    const { nav, claimed } = u, both = claimed !== nav;
+    for (const i of ice) {
+      if (nav[i] === T.WATER) nav[i] = T.ICE;
+      if (both && claimed[i] === T.WATER) claimed[i] = T.ICE;
     }
   }
 }
@@ -381,13 +389,19 @@ export function forgetIce(w: World, tiles: readonly number[], melted: ReadonlySe
     if (liveHit) b.liveTerrainVersion++;
     b.planning = null;
   }
+  // Kevään sulaessa ruutuja on koko kartta: silloin joukon kartasta etsitään vain jääruudut (indexOf), ja ne
+  // tarkistetaan maskista. Tulos on sama kuin ruutu kerrallaan, koska kukin ruutu muuttuu vain jäästä vedeksi.
+  const mask = tiles.length > 4096 ? new Uint8Array(w.mapSize * w.mapSize) : null;
+  if (mask) for (const i of tiles) mask[i] = 1;
+  const thaw = (map: Uint8Array): void => {
+    if (mask) { for (let i = map.indexOf(T.ICE); i >= 0; i = map.indexOf(T.ICE, i + 1)) if (mask[i]) map[i] = T.WATER; }
+    else for (const i of tiles) if (map[i] === T.ICE) map[i] = T.WATER;
+  };
   for (const u of w.units) {
     if (u.dead) continue;
     if (u.nav !== w.ground[u.team]) {
-      for (const i of tiles) {
-        if (u.nav[i] === T.ICE) u.nav[i] = T.WATER;
-        if (u.claimed !== u.nav && u.claimed[i] === T.ICE) u.claimed[i] = T.WATER;
-      }
+      thaw(u.nav);
+      if (u.claimed !== u.nav) thaw(u.claimed);
     }
     if (u.goal && !flies(u.kind) && !isShip(u.kind) && !u.oars && u.path.some((t) => melted.has(t))) {
       u.goal = null;
