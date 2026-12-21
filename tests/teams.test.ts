@@ -539,6 +539,11 @@ describe('2 vs. 2 verkon yli (yhteispeli)', () => {
       return a.state.game!.view().spectating && b.state.game!.view().ally?.kingAlive === false;
     }, 'katsojatila');
     expect(a.state.end).toBeNull();
+    // Katsoja näkee vain liittolaisensa näkymän, eikä voi pyytää koko karttaa.
+    a.setSpectate('omniscient');
+    for (let i = 0, t = b.state.game!.view().tick; i < 500 && a.state.game!.view().tick < t + 5; i++) { await new Promise((r) => setTimeout(r, 10)); a.state.game!.step(); }
+    expect(a.state.game!.view().omniscient ?? false).toBe(false);
+    expect(a.state.game!.view().enemies).toEqual([]);
     a.say('Onnea taisteluun!');
     await until(() => b.state.chat.some((m) => m.text === 'Onnea taisteluun!'), 'katsojan chat-viesti');
   });

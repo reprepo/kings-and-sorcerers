@@ -1329,14 +1329,16 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
   for (const l of b.lights) { left = Math.min(left, l.x - l.r); right = Math.max(right, l.x + l.r); top = Math.min(top, l.y - l.r); bottom = Math.max(bottom, l.y + l.r); }
   const outside = (x: number, y: number, size: number): boolean => x > right || x + size < left || y > bottom || y + size < top;
   for (const u of w.units) {
-    if (u.dead || u.owner === b.me || u.team !== team || u.aboard !== 0 || outside(u.x, u.y, 0)) continue; // kyydissä olevista näkyy vain kuljetus
+    // Vihollisen hallitsema liittolaisen joukko näyttää yhä liittolaiselta: katoaminen paljastaisi hallinnan.
+    const held = u.team !== team;
+    if (u.dead || u.owner === b.me || (held && w.players[u.owner].team !== team) || u.aboard !== 0 || outside(u.x, u.y, 0)) continue; // kyydissä olevista näkyy vain kuljetus
     if (u.burrowed && !b.allyLinked) continue;
     if (!lit(u)) continue;
     b.allyUnits.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, owner: u.owner,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction, ...(w.colored ? { color: w.players[u.owner].color } : {}),
-      ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u), ...(u.fakeTree ? { fakeTree: true as const } : {}),
-      ...(u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),
+      ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u), ...(fakeTreeKnown(u, asOwned(u)) ? { fakeTree: true as const } : {}),
+      ...(!held && u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),
     });
   }
   for (const o of w.buildings) {

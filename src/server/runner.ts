@@ -64,7 +64,8 @@ export class Runner {
   constructor(private match: MatchLike, seats: RunnerSeat[], readonly speed: number, private seed: string, readonly number: number,
     private port: RunnerPort, private timing: Timing = TIMING, meta: RunnerMeta = {}) {
     this.ffa = meta.ffa === true;
-    this.spectatorAllowed = meta.spectator ? { ...meta.spectator } : { ...DEFAULT_SPECTATOR };
+    // Katsojan tilat kuuluvat vain FFA:han. Joukkuepelissä pudonnut näkee sen, mitä elossa oleva liittolainen näkee.
+    this.spectatorAllowed = !this.ffa ? { omniscient: false, own: true, follow: false } : meta.spectator ? { ...meta.spectator } : { ...DEFAULT_SPECTATOR };
     this.stepMs = 1000 / (TPS * speed);
     this.next = performance.now() + this.stepMs;
     this.seats = seats.map((s, i) => ({
@@ -217,7 +218,7 @@ export class Runner {
   private say(s: Seat, m: ServerMessage): void { if (s.encoder) this.port.send(s.id, json(m)); }
 
   private viewFor(s: Seat): GameView {
-    if (s.eliminated && !this.match.over && this.match.spectatorView) {
+    if (this.ffa && s.eliminated && !this.match.over && this.match.spectatorView) {
       const mode: SpectatorMode = s.spectateMode ?? 'own';
       return this.match.spectatorView(s.id, mode, s.spectateTarget);
     }
