@@ -288,6 +288,9 @@ export interface EnemyView {
   stunned?: true;         // tainnutettu juuri nyt
   landed?: true;          // griippiratsastaja on maassa: lähitaistelijat osuvat siihen
   fakeTree?: true;        // vain koko kartan näkymissä (devmode ja katsoja): puuksi naamioitunut ruutikärry. Pelaajalle siitä kertoo vain FakeTreeView
+  job?: Job;              // työläisen tai kuninkaan työ (työn animaatio)
+  carrying?: 'gold' | 'wood'; // kantamus olalla
+  crew?: number;          // kuljetuksen kyydissä olevien määrä (kannella näkyvä miehistö)
 }
 /** Valepuu maisemassa. id kelpaa hyökkäyskäskyn kohteeksi, mutta se ei kerro, että puu on kärry, eikä kenen se on. */
 export interface FakeTreeView { id: number; x: number; y: number }
@@ -312,6 +315,9 @@ export interface AllyView {
   fakeTree?: true;        // liittolaisen ruutikärry on puuna
   color?: number;         // omistajan tunnusväri
   king?: true;            // liittolaisen kuningas on tämän kuljetuksen kyydissä (näytetään viirinä)
+  job?: Job;              // työläisen tai kuninkaan työ (työn animaatio)
+  carrying?: 'gold' | 'wood'; // kantamus olalla
+  crew?: number;          // kuljetuksen kyydissä olevien määrä (kannella näkyvä miehistö)
 }
 /** Liittolaisen rakennus (näkyy aina liittolaiselle). */
 export interface AllyBuildingView {

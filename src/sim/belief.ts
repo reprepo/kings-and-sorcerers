@@ -1244,6 +1244,12 @@ function reveal(w: World, b: Belief, at: Vec, sight: number): boolean {
   return news;
 }
 
+/** Muiden joukon näkyvä työ, kantamus ja kannella oleva miehistö. */
+export function labourOf(u: Unit): { job?: Job; carrying?: 'gold' | 'wood'; crew?: number } {
+  const job = jobOf(u);
+  return { ...(job ? { job } : {}), ...(u.carrying ? { carrying: u.carrying } : {}), ...(u.cargo.length > 0 ? { crew: u.cargo.length } : {}) };
+}
+
 function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
   const { team, king } = w.players[b.me], lit = (p: Vec): boolean => grid.point(p);
   // Loitsitun sumun sisällä olevan joukon näkee vain läheltä, vaikka paikka olisi valossa.
@@ -1265,6 +1271,7 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
       // Kuninkaan omistaja kerrotaan aina, jotta sen päälle voi kirjoittaa pelaajan nimen. Valejoukko näyttää omistajansa kuninkaalta.
       ...(w.colored ? { owner: u.owner, faction: owner.faction, color: owner.color } : kind === 'commander' ? { owner: u.owner } : {}),
       ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}),
+      ...(kind === u.kind ? labourOf(u) : {}), // valejoukko ei tee töitä
     });
   }
   b.enemyBuildings = [];
@@ -1337,6 +1344,7 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction, ...(w.colored ? { color: w.players[u.owner].color } : {}),
       ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u), ...(u.fakeTree ? { fakeTree: true as const } : {}),
       ...(u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),
+      ...labourOf(u),
     });
   }
   for (const o of w.buildings) {

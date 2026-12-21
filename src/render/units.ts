@@ -1,7 +1,7 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { canRow, isMachine, isShip, SPELLS } from '../sim/data';
-import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type ThrallView, type UnitKind, type Vec } from '../sim/types';
+import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type ThrallView, type UnitKind, type UnitState, type Vec } from '../sim/types';
 import { flapFrame, flapLift, flapPhase, flaps } from './aircraft';
 import { flapArt, teamArt, unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
@@ -281,10 +281,10 @@ export class Figure {
     const wing = live && !o.landed && flaps(o.kind, o.faction) ? flapPhase(o.kind, o.now, hash(this.id, 8)) : null;
     const plain: ArtName = swing !== null ? `unit.catapult.brute.swing.${swing}.${o.look === 'enemy' ? 'enemy' : 'own'}`
       : wing !== null && flaps(o.kind, o.faction) ? flapArt(o.kind, o.faction, flapFrame(wing), o.look === 'enemy' ? 'enemy' : 'own') : o.landed && o.kind === 'griffinRider' ? `unit.griffinRider.landed.${o.look}` : under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
-      : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}`
+      : o.kind === 'worker' && o.job && o.job !== 'gold' && o.look !== 'mark' ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}`
       : rowing ? `unit.${o.kind as 'scout' | 'messenger'}.${o.faction}.row${live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004 && Math.floor(o.now / 380 + hash(this.id, 7) * 2) % 2 ? 1 : 0}.${o.look}`
       : dived ? 'unit.submarine.dived'
-      : ship && o.look === 'own' && o.crew ? `unit.${o.kind as 'transportShip'}.${o.faction}.own.crew${o.crew}` : unitArt(o.kind, o.faction, o.look);
+      : ship && live && o.crew ? `unit.${o.kind as 'transportShip'}.${o.faction}.${o.look === 'enemy' ? 'enemy' : 'own'}.crew${o.crew}` : unitArt(o.kind, o.faction, o.look);
     const name = teamArt(plain, o.color); // omistajan aulaväri; ilman sitä oma sininen ja vihollinen punainen
     if (name !== this.bodyName) {
       this.bodyName = name;
@@ -583,7 +583,20 @@ export class Figure {
 }
 
 /** Lähin kaivos, puu, työmaa tai korjattava kone työläisen vierellä. */
-function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly BuildingView[], own: readonly OwnView[], allyUnits: readonly AllyView[]): Vec | null {
+/** Rakennus työn kohteena: oma, liittolaisen tai vihollisen. */
+type Site = Pick<BuildingView, 'x' | 'y' | 'size' | 'progress' | 'hp' | 'maxHp'>;
+/** Korjattava kone työn kohteena. */
+type Machine = Pick<AllyView, 'kind' | 'x' | 'y' | 'hp' | 'maxHp'> & { burrowed?: boolean };
+/** Paikallaan työmaalla seisova työläinen tai kuningas tekee työtään. Palauttaa näytettävän työn, kun kohde löytyy läheltä. */
+function labour(f: Figure, u: { kind: UnitKind; x: number; y: number; px: number; py: number; state: UnitState; job?: Job | null; carrying?: OwnView['carrying'] }, live: boolean, now: number, find: (job: Job) => Vec | null): Job | null {
+  const still = live && Math.abs(u.x - u.px) + Math.abs(u.y - u.py) < 0.004;
+  if (!still) { f.stillSince = 0; f.target = null; f.targetAt = -1e9; } else f.stillSince ||= now;
+  const job = u.job ?? null, work = still && now - f.stillSince > 90 && job && u.state !== 'fighting' && u.state !== 'blocked'
+    && (u.kind === 'worker' || u.kind === 'commander') && (!u.carrying || job === 'build' || job === 'repair' || job === 'dismantle') ? job : null;
+  if (work && now - f.targetAt > 1200) { f.targetAt = now; f.target = find(work); }
+  return work && f.target ? work : null;
+}
+function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly Site[], own: readonly OwnView[], allyUnits: readonly Machine[]): Vec | null {
   let best: Vec | null = null, d = 2.4;
   if (job === 'build') {
     for (const b of buildings) {
@@ -707,6 +720,8 @@ export class UnitLayer {
     let shone: Disc[] | null = null; // valot tässä kuvassa, lasketaan vasta tarvittaessa
     const discs = (): Disc[] => shone ??= view.lights.map((l) => ({ x: l.px + (l.x - l.px) * alpha, y: l.py + (l.y - l.py) * alpha, r: l.r + LIGHT_SOFT }));
     const kingShip = view.own.find((u) => u.kind === 'commander' && !u.thrall)?.aboard ?? 0;
+    let ours: readonly Site[] | null = null; // omat ja liittolaisen rakennukset työn kohteiksi, kootaan vasta tarvittaessa
+    const friendly = (): readonly Site[] => ours ??= view.allyBuildings.length ? [...view.buildings, ...view.allyBuildings] : view.buildings;
     for (const u of view.own) {
       if (u.aboard) continue; // kyydissä oleva näkyy kuljetuksen kannella
       const key = `o${u.id}`;
@@ -716,13 +731,9 @@ export class UnitLayer {
       if (known && u.live && u.kind === 'submarine') this.diving(f, !!u.submerged, u, now);
       if (!this.seen(f, u, inView)) { f.burrowed = u.burrowed; continue; }
       const age = Math.max(0, view.tick - u.seenAt) / MARK_FADE_TICKS;
-      const still = u.live && Math.abs(u.x - u.px) + Math.abs(u.y - u.py) < 0.004;
-      if (!still) { f.stillSince = 0; f.target = null; f.targetAt = -1e9; } else f.stillSince ||= now;
-      const work = still && now - f.stillSince > 90 && u.job && u.state !== 'fighting' && u.state !== 'blocked'
-        && (u.kind === 'worker' || u.kind === 'commander') && (!u.carrying || u.job === 'build' || u.job === 'repair' || u.job === 'dismantle') ? u.job : null;
-      if (work && now - f.targetAt > 1200) { f.targetAt = now; f.target = workTarget(u, work, tiles, view.buildings, view.own, view.allyUnits); }
+      const work = labour(f, u, u.live, now, (job) => workTarget(u, job, tiles, friendly(), view.own, view.allyUnits));
       f.set({
-        work: work && f.target ? work : null, job: u.job, carrying: u.carrying,
+        work, job: u.job, carrying: u.carrying,
         kind: u.kind, faction: u.thrall ? (u.thrall.faction ?? view.enemyFaction) : view.faction, burrowed: u.burrowed, look: !u.live ? 'ghost' : u.thrall ? 'enemy' : 'own', now, tilePx,
         color: u.thrall?.color ?? view.playerColor,
         hidden: u.hidden, cloakTicks: u.hiddenUntil ? u.hiddenUntil - view.tick : null, grip: u.thrall ? gripLeft(u.thrall, view.tick) : null,
@@ -744,9 +755,10 @@ export class UnitLayer {
       const known = this.figures.has(key), f = this.figure(key, a.id, ALTITUDE[a.kind] && !a.landed ? this.air : this.ground(a, this.live));
       if (known && a.kind === 'submarine') this.diving(f, !!a.submerged, a, now);
       if (this.seen(f, a, inView)) f.set({
+        work: labour(f, a, true, now, (job) => workTarget(a, job, tiles, friendly(), view.own, view.allyUnits)), job: a.job ?? null, carrying: a.carrying ?? null,
         kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', color: a.color, now, tilePx,
         x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha,
-        dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1, rowing: !!a.rowing, landed: !!a.landed, submerged: !!a.submerged, king: !!a.king, wall: !!a.shieldWall, stunned: !!a.stunned,
+        dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1, rowing: !!a.rowing, crew: crewLevel(a.crew ?? 0), landed: !!a.landed, submerged: !!a.submerged, king: !!a.king, wall: !!a.shieldWall, stunned: !!a.stunned,
       });
       f.hp = a.maxHp > 0 ? a.hp / a.maxHp : 1; f.sinks = f.ship && f.hp < 0.5;
     }
@@ -756,8 +768,9 @@ export class UnitLayer {
       const f = this.figure(key, e.id, ALTITUDE[e.kind] && !e.landed ? this.air : this.live);
       if (this.seen(f, e, inView)) {
         f.set({
+          work: labour(f, e, true, now, (job) => workTarget(e, job, tiles, view.enemyBuildings, [], view.enemies)), job: e.job ?? null, carrying: e.carrying ?? null,
           kind: e.kind, faction: e.faction ?? view.enemyFaction, look: 'enemy', color: e.color, now, tilePx, x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha,
-          dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1, rowing: !!e.rowing, wall: !!e.shieldWall, stunned: !!e.stunned, landed: !!e.landed,
+          dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1, rowing: !!e.rowing, crew: crewLevel(e.crew ?? 0), wall: !!e.shieldWall, stunned: !!e.stunned, landed: !!e.landed,
         });
         f.clip(edgeLights(f, discs, light));
       }

@@ -1,6 +1,6 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, loftsOf, unitOf, type Belief } from './belief';
+import { buildingView, labourOf, loftsOf, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { corpseView } from './corpses';
 import { hasAutocast, isCaster, isMain } from './data';
@@ -331,7 +331,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
     } else if (!u.burrowed && !u.aboard) {
       enemies.push({
         id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), maxHp, state: stateOf(u),
-        ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}),
+        ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...labourOf(u),
       });
     }
   }
@@ -400,7 +400,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     enemies.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateOf(u),
-      owner: u.owner, faction: owner.faction, color: owner.color, ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.fakeTree ? { fakeTree: true as const } : {}),
+      owner: u.owner, faction: owner.faction, color: owner.color, ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.fakeTree ? { fakeTree: true as const } : {}), ...labourOf(u),
     });
   }
   const terrain = w.ground[0]!;
