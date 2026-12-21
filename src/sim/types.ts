@@ -564,6 +564,10 @@ export interface MatchHandle {
   spectatorView?(viewer: PlayerId, mode: SpectatorMode, target?: PlayerId): GameView;
   readonly tick: number;
   readonly over: boolean;
+  /** Putosiko pelaaja kesken FFA-ottelun. Sama kuin seat(id).view().eliminated, mutta näkymää ei tarvitse laskea. */
+  eliminated?(id: PlayerId): boolean;
+  /** Tarkistussumma koko simulaation tilasta: sama syöte samasta alusta antaa saman summan. */
+  checksum?(): string;
 }
 
 /** Alkuvalikon taustapeli: normaali ottelu sekä kaikkinäkevä näkymä esittelyä varten. */

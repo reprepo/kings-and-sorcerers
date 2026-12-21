@@ -8,6 +8,8 @@ import { createRelayHost, createRelayTransport, type RelaySocket } from '../src/
 import { isRelayCode } from '../src/net/relay-codes';
 import { HOST_GRACE_MS, REC, RELAY_CLOSE, packRecords, readRecords } from '../src/net/relay-wire';
 import { routeByCode, withSpare } from '../src/net/transport';
+import { createSaveJournal, findResumable, memorySaveDb, type SaveDb } from '../src/net/host-save';
+import type { MatchRecord } from '../src/server/journal';
 
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
@@ -270,4 +272,102 @@ it('sivun ladannut luoja saa heti tiedon, että oma huone loppui', async () => {
   expect(c.resume()).toBe(true);
   await waitFor(() => c.state.error !== null, 500);
   expect(c.state).toMatchObject({ connection: 'off', error: 'Huonetta ei enää ole.' });
+});
+
+describe('luojan paluu', () => {
+  /** Tallennus, johon kuollut sivu ei enää kirjoita. */
+  const frozen = (db: SaveDb, dead: () => boolean): SaveDb => ({
+    write: (m, c) => (dead() ? Promise.resolve() : db.write(m, c)), load: (id) => db.load(id), list: () => db.list(), remove: (id) => (dead() ? Promise.resolve() : db.remove(id)),
+  });
+
+  it('luojan sivu sulkeutuu kesken ottelun: hän palaa samaan otteluun, ja vieras jatkaa odotettuaan', async () => {
+    const relay = fakeRelay(), db = memorySaveDb(), url = 'https://relay.test';
+    let dead = false;
+    const deadDial = (u: string): RelaySocket => { if (dead) throw new Error('sivu on suljettu'); return relay.dial(u); };
+    const first = createRelayHost({ url, dial: deadDial, save: { id: 'tallennus', restore: false, db: frozen(db, () => dead) } });
+    const hostStore = memoryStore();
+    const host = new LobbyClient({ store: hostStore, connect: createRelayTransport({ url, dial: relay.dial, store: hostStore, host: () => first }) });
+    const guest = client(relay.dial);
+    host.create('Aino', 'brute', 'small');
+    await waitFor(() => host.state.room !== null);
+    const code = host.state.room!.code;
+    guest.join(code, 'Eero', 'noble');
+    await waitFor(() => guest.state.room !== null);
+    guest.setReady(true);
+    await waitFor(() => host.state.room?.seats[1]?.ready === true);
+    host.begin();
+    await waitFor(() => host.state.game !== null && guest.state.game !== null);
+    const game = guest.state.game!;
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > 30; });
+    const king = game.view().own.find((u) => u.kind === 'commander')!;
+    game.command({ unitIds: [king.id], kind: 'move', points: [{ x: king.x + 3, y: king.y + 2 }] });
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > 50; });
+
+    // Sivu sulkeutuu: ottelu on tallessa, joten huonetta ei suljeta.
+    first.unload();
+    await new Promise((r) => setTimeout(r, 20));
+    const tick = (await db.load('tallennus'))!.meta.tick;
+    dead = true;
+    relay.cut(code);
+    host.close();
+    await waitFor(() => guest.state.hostAway && guest.state.connection === 'retrying');
+    expect(guest.state.error).toBeNull();
+    expect(guest.state.game).toBe(game);
+
+    // Sivu avataan uudestaan: sama ottelu palaa samalla koodilla.
+    const saved = (await findResumable(db, Date.now(), new Set()))!;
+    expect(saved).toMatchObject({ id: 'tallennus', server: 'cloudflare' });
+    expect(saved.record.room.code).toBe(code);
+    const store2 = memoryStore();
+    const host2 = new LobbyClient({ store: store2, connect: createRelayTransport({ url, dial: relay.dial, store: store2 }) });
+    host2.restoreHost(saved.token, () => createRelayHost({ url, dial: relay.dial, save: { id: saved.id, restore: true, db } }));
+    await waitFor(() => host2.state.game !== null, 10_000);
+    expect(host2.state.room).toMatchObject({ code, phase: 'match' });
+    expect(host2.state.game!.view().tick).toBeGreaterThanOrEqual(tick);
+    expect(host2.state.game!.view().own.find((u) => u.kind === 'commander')).toBeTruthy();
+    await waitFor(() => guest.state.connection === 'online' && !guest.state.hostAway, 10_000);
+    expect(guest.state.game).toBe(game); // sama ottelu jatkuu vieraalla
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > tick + 5; }, 10_000);
+
+    // Tarkoituksella poistuva luoja sulkee huoneen, ja tallennus poistuu.
+    host2.leave();
+    await waitFor(() => guest.state.room === null);
+    expect(guest.state.error).toBe('Huoneen luoja sulki huoneen.');
+    await waitFor(() => db.metas.size === 0);
+  }, 30_000);
+
+  it('vieras odottaa poissa olevaa luojaa kolme minuuttia ja kertoo sitten, ettei hän palannut', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const store = memoryStore();
+      store.setItem('peli.verkkopaikka', 'paikka');
+      const c = new LobbyClient({ store, connect: () => {
+        const s: SocketLike = { readyState: 0, binaryType: '', onmessage: null, onclose: null, send() {}, close() {} };
+        setTimeout(() => s.onclose?.({ code: RELAY_CLOSE.absent }), 10);
+        return s;
+      } });
+      c.resume();
+      vi.advanceTimersByTime(100);
+      expect(c.state).toMatchObject({ connection: 'retrying', hostAway: true });
+      vi.advanceTimersByTime(170_000);
+      expect(c.state.connection).toBe('retrying');
+      vi.advanceTimersByTime(15_000);
+      expect(c.state).toMatchObject({ connection: 'off', error: 'Huoneen luoja ei palannut, joten ottelu päättyi.' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('toisen välilehden pyörittämää tai vanhentunutta ottelua ei palauteta', async () => {
+    const db = memorySaveDb(), journal = createSaveJournal(db, 'a', { server: 'cloudflare', key: () => 'k' });
+    const record = { room: { seats: [{ kind: 'human', token: 't', name: 'A', faction: 'brute' }], host: 0 } } as unknown as MatchRecord;
+    journal.begin(record, () => ({ tick: 5, check: '' }));
+    journal.end();
+    await waitFor(() => db.metas.size === 0);
+    journal.begin(record, () => ({ tick: 5, check: '' }));
+    await waitFor(() => db.metas.size === 1);
+    expect(await findResumable(db, Date.now(), new Set(['peli-isanta-a']))).toBeNull();
+    expect((await findResumable(db, Date.now(), new Set()))?.token).toBe('t');
+    expect(await findResumable(db, Date.now() + 10 * 60_000, new Set())).toBeNull();
+    await waitFor(() => db.metas.size === 0); // vanhentunut poistettiin
+    journal.end();
+  });
 });
