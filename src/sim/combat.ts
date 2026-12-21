@@ -702,10 +702,12 @@ function endRaze(u: Unit): false {
 
 const CHASE_SHIFT = 2; // näin paljon liikkunut kohde siirtää määränpäätä, ja näin lähempää kantamaa kohteen kimppuun käydään suoraan
 
-/** Hyökkäyskäskyssä nimetty vihollinen, johon yksikön ase pystyy. Aluekäskyn itse valitsemat kohteet ja maatykin kohteet eivät kuulu tähän. */
+/** Hyökkäyskäskyssä nimetty vihollinen, johon yksikön ase pystyy. Aluekäskyn itse valitsemat kohteet ja maatykin kohteet eivät kuulu tähän,
+ *  eikä harjoitusvihollisen (enemy.ts) aalto: se nimeää päärakennuksen vain suunnaksi ja taistelee puolustajia vastaan matkalla. */
 function namedFoe(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): Unit | Building | undefined {
   const a = u.active;
   if (!a || a.kind !== 'attack' || a.targetId === 0 || a.areaRadius !== undefined || a.own || a.ground) return undefined;
+  if (w.players[u.owner].control === 'script') return undefined;
   const t = w.byId.get(a.targetId);
   if (t) {
     if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !aimsAt(u, weapon, t) || (shore && canAim(shore, t))) return undefined;
