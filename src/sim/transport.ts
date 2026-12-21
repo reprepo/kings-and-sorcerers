@@ -17,6 +17,7 @@
 // - lähetti ja lentävät eivät nouse kyytiin, eikä hallittu (mind control) joukko nouse tai pura isännälleen.
 import { TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from './data';
 import { iceRisky } from './climate';
+import { ferryCall, waitAshore } from './ferry';
 import { follow, halt, lookAround, plan, regionsOf } from './movement';
 import { drop, nextStep } from './orders';
 import { slotsAround, walkable } from './path';
@@ -101,6 +102,13 @@ export function boardStep(w: World, u: Unit): void {
   const c = w.byId.get(u.current!.targetId);
   if (!c || !canCarry(c, u)) { endBoard(u); return; }
   if (u.burrowed) { u.wantBurrow = false; return; } // M.O.L.E nousee ensin pintaan
+  const lift = u.current!.ferry;
+  if (lift !== undefined) { // autolautta: odotetaan rannassa, kunnes lautta on noutopaikalla, ja jatketaan käskyä ilman sitä, jos se lähti
+    const call = ferryCall(c, lift);
+    if (call === 'gone') { endBoard(u); return; }
+    if (call === 'wait') { waitAshore(w, u); return; }
+    if (u.restUntil < 0) { u.restUntil = 0; halt(u); }
+  }
   const d = dist(u, c);
   if (d <= boardReach(c) && policyOf(c)!.canLoad(w, c, u)) {
     if (freeSlots(w, c) < cargoSize(u.kind)) { endBoard(u); return; } // täynnä: jäädään odottamaan uutta käskyä

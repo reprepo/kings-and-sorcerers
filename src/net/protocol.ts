@@ -241,7 +241,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
     kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
     points: list(point, LIMITS.points)(o.points),
     ...optional<CommandSpec>(o, {
-      stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, autocast, shieldWall: bool, land: bool, pigeon: bool, trap: bool, trapAll: bool, building, buildingId: id, spell, looks: unitKind,
+      stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, autocast, shieldWall: bool, land: bool, pigeon: bool, ferry: bool, trap: bool, trapAll: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
     }),
   };

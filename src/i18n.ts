@@ -521,6 +521,7 @@ export type LogMsg =
   | { k: 'defeat' }
   | { k: 'courierSent'; query: boolean }
   | { k: 'noFreeMessengers' }
+  | { k: 'noFreeCarrier' } // autolautta: toiselle saarelle lähteville ei ole vapaata kuljetusta
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
   | { k: 'cantBuildThere' }
@@ -630,6 +631,8 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
         : (fi ? 'Viestinviejä lähti viemään käskyä.' : 'A messenger set off with your order.');
     case 'noFreeMessengers':
       return fi ? 'Ei vapaita viestinviejiä' : 'No free messengers';
+    case 'noFreeCarrier':
+      return fi ? 'Ei vapaata kuljetusalusta: joukot kävelevät rantaan' : 'No free transport: the units walk to the shore';
     case 'kingOnlyMain':
       return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
     case 'needBuilding':
