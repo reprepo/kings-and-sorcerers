@@ -8,7 +8,9 @@
 //   ja alkaa vasta purun jälkeen. Kyytiin noustessa nykyinen työ ja käsky päättyvät; Shiftillä jonoon lisätyt vaiheet jäävät.
 // - kyydissä oleva kuningas tai komentaja tuo kuljetuksen ympärille saman käskyalueen kuin maalla, koska hän on sen kohdalla.
 // - se paranee itsestään kuten muutkin, mutta sitä ei voi korjata, parantaa loitsulla eikä ottaa hallintaan.
-// - jos kuljetus tuhoutuu, kaikki kyydissä kuolevat. Kuninkaan kuolema ratkaisee ottelun kuten aina.
+// - jos kuljetus tuhoutuu, kaikki kyydissä kuolevat. Kuninkaan kuolema ratkaisee ottelun kuten aina. Poikkeus: maan yllä
+//   putoavan ilmakuljetuksen kyydissä olevat menettävät CRASH.damage enimmäiskunnostaan. Henkiin jääneet sirotellaan
+//   hylyn ympärille ja ovat tainnutettuina CRASH.stunSeconds.
 // - kuljetusta, jossa on joukkoja, ei voi ottaa hallintaan.
 // - kyydissä oleva näkee kuljetuksen kohdalta kuten maassa (scoutin piirros jatkuu), ja omistaja näkee sen omissa joukoissaan
 //   (OwnView.aboard; kuljetuksella OwnView.cargo). Liittolaiset ja katsojat näkevät vain kuljetuksen.
@@ -22,7 +24,8 @@ import { drop, nextStep } from './orders';
 import { slotsAround, walkable } from './path';
 import { sameIsland } from './regions';
 import { T, TPS, inMap, idx, type UnitKind, type Vec } from './types';
-import { dist, vec, type Unit, type World } from './world';
+import { stunAtLeast } from './shield';
+import { dist, maxHpOf, vec, type Unit, type World } from './world';
 
 /** Näin läheltä joukko nousee kuljetukseen. */
 export const BOARD_REACH = 2;
@@ -182,6 +185,21 @@ export function disembark(w: World, p: Unit, at: Vec): void {
   if (!p.active && !p.current && p.queue.length > 0) nextStep(w, p);
 }
 
+/** Ilmakuljetus putosi maan päälle: jokainen menettää CRASH.damage enimmäiskunnostaan. Henkiin jääneet sirotellaan hylyn
+ *  ympärille vapaisiin ruutuihin ja tainnutetaan (pidempi aiempi tainnutus jää voimaan). Jos maata ei ole lähellä, kaikki kuolevat. */
+function crash(w: World, c: Unit, riders: Unit[]): void {
+  for (const p of riders) {
+    p.hp -= CRASH.damage * maxHpOf(w, p);
+    if (p.hp <= 0) { p.hp = 0; p.dead = true; }
+  }
+  const alive = riders.filter((p) => !p.dead), spots = alive.length > 0 ? AIR_POLICY.dropSpots(w, c, alive.length) : [];
+  alive.forEach((p, i) => {
+    if (spots.length === 0) { p.hp = 0; p.dead = true; return; }
+    disembark(w, p, spots[Math.min(i, spots.length - 1)]); // jonossa ollut käsky alkaa, mutta tainnutettu ei tee mitään ennen kuin se loppuu
+    stunAtLeast(w, p, CRASH.stunSeconds);
+  });
+}
+
 /** Kyydissä olevat kulkevat kuljetuksen mukana. Kutsutaan liikkeen jälkeen. */
 export function carryCargo(w: World): void {
   const units = w.units;
@@ -195,18 +213,21 @@ export function carryCargo(w: World): void {
   }
 }
 
-/** Tuhoutuneen kuljetuksen kyydissä olevat kuolevat. Kuolleet poistetaan kyydistä. Kutsutaan ennen kaatuneiden keräämistä. */
+/** Maan yllä putoava ilmakuljetus: kyydissä olevat menettävät damage-osuuden enimmäiskunnostaan, ja henkiin jääneet ovat tainnutettuina. */
+export const CRASH = { damage: 0.6, stunSeconds: 10 } as const;
+
+/** Tuhoutuneen kuljetuksen kyydissä olevat kuolevat, paitsi maan yllä putoavasta ilmakuljetuksesta voi selvitä (crash).
+ *  Kuolleet poistetaan kyydistä. Kutsutaan ennen kaatuneiden keräämistä. */
 export function sinkCargo(w: World): void {
   const units = w.units;
   for (let i = 0; i < units.length; i++) {
     const c = units[i];
     if (c.cargo.length === 0) continue;
     if (c.dead) {
-      for (const id of c.cargo) {
-        const p = w.byId.get(id);
-        if (p && !p.dead) { p.hp = 0; p.dead = true; }
-      }
+      const riders = c.cargo.map((id) => w.byId.get(id)).filter((p): p is Unit => p !== undefined && !p.dead && p.aboard === c.id);
       c.cargo = [];
+      if (policyOf(c) === AIR_POLICY && onLand(w, c)) crash(w, c, riders);
+      else for (const p of riders) { p.hp = 0; p.dead = true; }
       continue;
     }
     if (c.cargo.some((id) => { const p = w.byId.get(id); return !p || p.dead || p.aboard !== c.id; })) {

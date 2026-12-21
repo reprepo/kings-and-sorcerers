@@ -803,7 +803,7 @@ const SHIP_DRAW: Record<ShipArt, [(p: Pen, k: Kit, load: number) => void, (p: Pe
 export const DIVED_BOX = { w: 252, h: 110, ax: 130, ay: 76, tiles: 2.6 };
 export function drawSubmarineDived(c: Ctx, look: UnitLook = 'own'): void { c.save(); c.translate(0, 4); submarineDived(c, look); c.restore(); }
 
-/** Laiva. load = kyydissä olevien taso 0..CREW_LEVELS (näkyy vain omana). */
+/** Laiva. load = kyydissä olevien taso 0..CREW_LEVELS. */
 export function drawShip(c: Ctx, kind: ShipArt, faction: Faction, look: UnitLook, load = 0): void {
   const k = kit(look, faction), draw = SHIP_DRAW[kind][k.brute ? 1 : 0];
   haloed(c, look, (f) => { f.translate(4, 5); draw(new Pen(f, 360, k.ink, 0.7), k, load); }, 0.94);
