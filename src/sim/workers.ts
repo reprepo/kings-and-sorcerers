@@ -309,7 +309,7 @@ const workplace = (w: World, u: Unit): Vec => (u.build ? (u.build.unitId !== und
 export function fleeStep(w: World, u: Unit): boolean {
   const before = w.tick < u.fleeUntil, hit = u.attackedAt >= w.tick - 1;
   if (before || hit || (w.tick + u.id) % 5 === 0) {
-    const ordered = u.active !== null && (u.active.home || u.current?.kind === 'move' || u.current?.kind === 'attack');
+    const ordered = u.current?.kind === 'attack' || u.active !== null && (u.active.home || u.current?.kind === 'move');
     if (!before && (ordered || (u.build && !hit))) return false;
     const ws = unitSight(w, 'worker', u);
     if (hit || threat(w, u, u, before ? ws : DANGER) || (before && threat(w, u, workplace(w, u), ws))) u.fleeUntil = w.tick + CALM_TICKS;

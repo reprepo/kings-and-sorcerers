@@ -6,6 +6,8 @@ import { forge, type Edit } from './forge';
 import type { BridgeSite } from './mapgen';
 import { makeOrder, receiveOrder } from './orders';
 import { findPath, slotsAround } from './path';
+import { sameIsland } from './regions';
+import { disembark, embark } from './transport';
 import { atMain, centreOf, centreOfTile, nearestMain } from './places';
 import { MAP_SIZES, T, idx, passable, type Chart, type PlayerId, type UnitKind, type Vec } from './types';
 import { drawBuildings } from './scouts';
@@ -17,6 +19,7 @@ import { BUILDINGS } from './data';
 const FAKE_ARMY: UnitKind[] = ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman', 'archer', 'archer', 'archer', 'archer'];
 const WALK = { min: 22, max: 62, ideal: 34 }; // matka kotiin askelruutuina. Scout kulkee pisimmänkin noin 16 sekunnissa.
 const LARGE_EXPLORE = { steps: 60, radius: 45 }; // suurilla kartoilla (suuri, hyvin suuri, massiivinen) rajattu tutkimusmatka
+const BOAT = { min: 5, max: 11 };     // Saaristossa vene lähtee näin monen vesiruudun päästä rannasta
 const DARK_MARGIN = 2.5;
 const ENEMY_GAP = 12;
 
@@ -28,7 +31,7 @@ export interface Envoy {
   pupil: Unit | null;                 // velhon oppilas, joka kulkee scoutin rinnalla samaa vauhtia
   orders: number[];                   // kotiinpaluukäskyt: muu käsky on pelaajan oma
   fake: BridgeSite; real: BridgeSite; // paikka, jossa siltaa ei ole, ja silta, jolla scout kävi. near on omistajan puolella.
-  // Saaristossa siltoja ei ole: fake ja real ovat oman saaren rantoja kahden lähimmän vapaan saaren suunnalla (tiles on tyhjä).
+  // Saaristossa scout soutaa ja oppilas istuu hänen veneessään rantaan asti (stepAshore). Siltoja ei ole: fake ja real ovat oman saaren rantoja kahden lähimmän vapaan saaren suunnalla (tiles on tyhjä).
   fakeIds: number[] | null;           // väärennetyn armeijan merkinnät, null = piirros on tosi
   deception: Deception;
 }
@@ -42,6 +45,7 @@ export const createEnvoy = (w: World, owner: PlayerId, fake: BridgeSite, real: B
 export function stepEnvoy(w: World, e: Envoy): void {
   const { unit, pupil } = e;
   // Scoutin turva päättyy, kun piirros on perillä (belief.ts), oppilaan kotona tai pelaajan omaan käskyyn.
+  if (unit && pupil && pupil.aboard === unit.id) { stepAshore(w, e, unit, pupil); return; }
   if (pupil?.safe && (!e.orders.includes(pupil.orderSeq) || atMain(w, pupil))) pupil.safe = false;
   if (w.players[e.owner].heir !== null) return;
   if (!unit) {
@@ -53,6 +57,17 @@ export function stepEnvoy(w: World, e: Envoy): void {
   const lost = [unit, pupil].filter((u): u is Unit => u !== null && u.safe && !u.dead && !u.active && e.orders.includes(u.orderSeq));
   const main = lost.length > 0 ? nearestMain(w, e.owner, lost[0]) : null;
   if (main) sendHome(w, e, lost, main, lost[0].nav.slice());
+}
+
+/** Saaristossa oppilas istuu scoutin veneessä ja nousee maihin, kun scout on päässyt rantaan. Loppumatka kävellään omia reittejä. */
+function stepAshore(w: World, e: Envoy, scout: Unit, pupil: Unit): void {
+  if (scout.dead || scout.rowing) return;
+  const main = nearestMain(w, e.owner, scout);
+  // Mieluiten kuiva maa scoutin vierestä: rannan viereinen paikka voi olla vettä tai toinen saari.
+  const at = slotsAround(w.ground[scout.team], scout, 6).find((p) => dist(p, scout) > 0.5 && sameIsland(w.regions, scout, p)) ?? vec(scout);
+  scout.cargo = scout.cargo.filter((id) => id !== pupil.id);
+  disembark(w, pupil, at);
+  if (main && !pupil.active && !pupil.current) sendHome(w, e, [pupil], main, pupil.nav.slice());
 }
 
 function sendHome(w: World, e: Envoy, units: Unit[], main: Building, chart: Uint8Array): void {
@@ -83,6 +98,45 @@ function hidingPlace(w: World, main: Building, towards: Vec): Vec {
       if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
       const n = idx(nx, ny, N);
       if (passable(ground[n]) && !steps.has(n)) steps.set(n, d + 1);
+    }
+  }
+  return best;
+}
+
+/** Veneen lähtöpaikka: pimeä vesiruutu lyhyen soutumatkan päässä rannasta, joka on sopivan kävelymatkan päässä kotoa.
+ *  null = sopivaa vettä ei ole, jolloin tullaan maitse. */
+function boatPlace(w: World, main: Building, towards: Vec): Vec | null {
+  const N = w.mapSize, { owner, team } = main, ground = w.ground[team], N2 = N * N;
+  const lights: { p: Vec; r: number }[] = w.buildings.filter((b) => b.owner === owner && b.done).map((b) => ({ p: centreOf(b), r: BUILDINGS[b.kind].light }));
+  for (const u of w.units) if (u.owner === owner) lights.push({ p: u, r: STATS[u.kind].sight });
+  const foes = w.units.filter((u) => u.team !== team && !u.dived);
+  const spread = (from: Map<number, number>, open: (t: number) => boolean, max: number): Map<number, number> => {
+    for (const [t, d] of from) {
+      if (d >= max) continue;
+      const x = t % N;
+      for (const n of [x + 1 < N ? t + 1 : -1, x > 0 ? t - 1 : -1, t + N < N2 ? t + N : -1, t - N]) if (n >= 0 && !from.has(n) && open(n)) from.set(n, d + 1);
+    }
+    return from;
+  };
+  const walked = spread(new Map([[tileOf(slotsAround(ground, centreOf(main), 1)[0], N), 0]]), (t) => passable(ground[t]), WALK.max);
+  // Leveyshaku rannasta merelle: kävelymatka tasoittaa rannat, joten vesiruudun arvo on sen rannan kävelymatka.
+  const beach = new Map<number, number>(), row = new Map<number, number>();
+  for (const [t, d] of walked) for (const n of [t + 1, t - 1, t + N, t - N]) {
+    if (n < 0 || n >= N2 || Math.abs((n % N) - (t % N)) > 1 || ground[n] !== T.WATER || beach.has(n)) continue;
+    beach.set(n, d); row.set(n, 1);
+  }
+  const from = new Map([...beach.keys()].map((t) => [t, t] as const));
+  let best: Vec | null = null, bestScore = Infinity;
+  for (const [t, r] of row) {
+    const p = centreOfTile(t, N), walk = beach.get(from.get(t)!)!;
+    if (r >= BOAT.min && !lights.some((l) => dist(l.p, p) <= l.r + DARK_MARGIN)) {
+      const score = Math.abs(walk + r * 2 - WALK.ideal) + dist(p, towards) * 0.3 + (foes.some((f) => dist(f, p) < ENEMY_GAP) ? 200 : 0);
+      if (score < bestScore) { best = p; bestScore = score; }
+    }
+    if (r >= BOAT.max) continue;
+    const x = t % N;
+    for (const n of [x + 1 < N ? t + 1 : -1, x > 0 ? t - 1 : -1, t + N < N2 ? t + N : -1, t - N]) {
+      if (n >= 0 && !row.has(n) && ground[n] === T.WATER) { row.set(n, r + 1); from.set(n, from.get(t)!); }
     }
   }
   return best;
@@ -137,10 +191,11 @@ function arrive(w: World, e: Envoy, main: Building): void {
 
   // Scout itse tietää totuuden ja koko kotimatkan.
   const towards = capped ? (walk[walk.length - 1] ?? fake.near) : real.near;
-  const start = hidingPlace(w, main, towards);
+  const afloat = w.mapKind === 'archipelago' ? boatPlace(w, main, towards) : null;
+  const start = afloat ?? hidingPlace(w, main, towards);
   const nav = emptyChart(N);
   nav.terrain.set(sketch.terrain);
-  for (const t of [tileOf(start, N), ...findPath(ground, start, home)]) {
+  for (const t of [tileOf(start, N), ...findPath(ground, start, home, afloat ? 'row' : 'walk')]) {
     const p = centreOfTile(t, N);
     drawDisc(nav, ground, p.x, p.y, 3, w.tick);
   }
@@ -148,11 +203,15 @@ function arrive(w: World, e: Envoy, main: Building): void {
   scout.safe = true;
   scout.sketch = sketch;
   e.unit = scout;
-  const beside = slotsAround(ground, start, 2).find((p) => dist(p, start) > 0.5) ?? start;
+  const beside = afloat ? start : slotsAround(ground, start, 2).find((p) => dist(p, start) > 0.5) ?? start;
   const pupil = addUnit(w, e.owner, 'apprentice', beside, nav.terrain.slice());
   pupil.safe = true;
   e.pupil = pupil;
-  sendHome(w, e, [scout, pupil], main, nav.terrain.slice());
+  if (afloat) {
+    scout.rowing = true;
+    embark(scout, pupil);
+    sendHome(w, e, [scout], main, nav.terrain.slice());
+  } else sendHome(w, e, [scout, pupil], main, nav.terrain.slice());
 
   if (e.fakeIds) falsify(w, e, e.fakeIds, sketch, reachedFake, reachedReal);
 }
