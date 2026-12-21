@@ -2,15 +2,16 @@
 import { Hub, type Conn, type HubOptions } from '../server/hub';
 import type { SocketFactory, SocketLike, TokenStore } from './client';
 import { createHostSocket, defaultHubOptions, type HostBackend, type HostSocket } from './host-socket';
+import { createSaveJournal, type HostSave } from './host-save';
 import { RELAY_FIRST } from './relay-codes';
-import { REC, RELAY_CLOSE, RELAY_PATH, packRecords, type WireRecord } from './relay-wire';
+import { HOST_GRACE_MS, REC, RELAY_CLOSE, RELAY_PATH, packRecords, type WireRecord } from './relay-wire';
 import { ROOM_KEY, defaultStore } from './supabase';
 
 const PING_MS = 5_000;
 const OPEN_TIMEOUT_MS = 6_000;
 const SILENCE_MS = 16_000;
 const RETRY_MS = [250, 500, 1_000, 2_000, 4_000];
-const GIVE_UP_MS = 55_000; // välittäjä pitää huoneen minuutin
+const GIVE_UP_MS = HOST_GRACE_MS - 10_000; // välittäjä pitää huonetta tämän verran
 
 /** Se osa WebSocketista, jota käytetään. */
 export interface RelaySocket {
@@ -24,7 +25,8 @@ export interface RelaySocket {
 type Dial = (url: string) => RelaySocket;
 const dialWebSocket: Dial = (url) => new WebSocket(url) as unknown as RelaySocket;
 
-export interface RelayOptions { url: string; hub?: Partial<HubOptions>; dial?: Dial; pingMs?: number }
+/** save = ottelu tallennetaan, jotta luoja voi palata (host-save.ts). */
+export interface RelayOptions { url: string; hub?: Partial<HubOptions>; dial?: Dial; pingMs?: number; save?: HostSave }
 
 const roomUrl = (base: string, code: string, query = ''): string => `${base.replace(/\/+$/, '').replace(/^http/, 'ws')}${RELAY_PATH}${code}${query}`;
 const randomKey = (): string => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -34,8 +36,17 @@ interface Peer { link: { message(raw: string): void; closed(): void }; beat: Ret
 
 /** Huoneen luojan yhteys: ajaa huoneen ja välittää sen muille. */
 export function createRelayHost(o: RelayOptions): HostSocket {
-  const pingMs = o.pingMs ?? PING_MS, dial = o.dial ?? dialWebSocket, key = randomKey();
-  const hub = new Hub(defaultHubOptions({ codeFirst: RELAY_FIRST, ...o.hub }));
+  const pingMs = o.pingMs ?? PING_MS, dial = o.dial ?? dialWebSocket, save = o.save;
+  let key = randomKey();
+  const journal = save ? createSaveJournal(save.db, save.id, { server: 'cloudflare', key: () => key }) : null;
+  const hub = new Hub(defaultHubOptions({ codeFirst: RELAY_FIRST, ...(journal ? { journal } : {}), ...o.hub }));
+  // Palaava luoja saa saman koodin samalla avaimella. Vieraat odottavat sillä välin, ja ottelu toistetaan kirjauksesta.
+  const prepare = save?.restore && journal ? journal.load().then((saved) => {
+    if (!saved || saved.meta.server !== 'cloudflare') throw new Error('Tallennettua ottelua ei löytynyt.');
+    key = saved.meta.key;
+    void hub.restore(saved);
+    if (hub.roomCount === 0) throw new Error('Tallennettua ottelua ei voitu rakentaa.');
+  }).catch((e: unknown) => { void save.db.remove(save.id).catch(() => {}); throw e; }) : undefined;
   const peers = new Map<number, Peer>();
   let code = '', ws: RelaySocket | null = null, up = false, closed = false;
   let out: WireRecord[] = [];
@@ -136,9 +147,9 @@ export function createRelayHost(o: RelayOptions): HostSocket {
       for (const id of [...peers.keys()]) forget(id);
       hangUp();
     },
-    unload() { if (up) { flush(); ws?.send('bye'); } },
+    unload(keep) { if (up) { flush(); if (!keep) ws?.send('bye'); } },
   };
-  return createHostSocket(hub, backend, pingMs);
+  return createHostSocket(hub, backend, pingMs, prepare);
 }
 
 /** Yhteys huoneeseen, jota ei enää ole. */

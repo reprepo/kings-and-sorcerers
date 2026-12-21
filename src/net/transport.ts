@@ -1,6 +1,7 @@
 // Valitsee verkkopelin palvelimen. Luoja päättää sen valikossa, ja huoneen koodin ensimmäinen kirjain kertoo sen muille.
 import type { SocketFactory, SocketLike, TokenStore } from './client';
-import { createHostLink } from './host-link';
+import { createHostLink, type HostConfig } from './host-link';
+import { newSaveId, type SaveMeta } from './host-save';
 import { createRelayTransport } from './relay';
 import { isRelayCode } from './relay-codes';
 import { ONLINE_SERVERS, type OnlineServer } from './servers';
@@ -55,16 +56,30 @@ export function withSpare(main: SocketFactory, spare: SocketFactory): SocketFact
 }
 
 export interface OnlineConfig { relayUrl?: string; supabaseUrl?: string; supabaseKey?: string }
-/** servers = palvelimet, jotka tähän versioon on asetettu. connect puuttuu, kun niitä ei ole (npm run host). */
-export function createOnline(c: OnlineConfig, chosen: () => OnlineServer): { servers: OnlineServer[]; connect?: SocketFactory } {
+/**
+ * servers = palvelimet, jotka tähän versioon on asetettu. connect puuttuu, kun niitä ei ole (npm run host).
+ * restore = luojan yhteys tallennettuun otteluun, johon palataan (host-save.ts). null = sen palvelinta ei ole tässä versiossa.
+ */
+export interface Online { servers: OnlineServer[]; connect?: SocketFactory; restore?: (saved: SaveMeta) => SocketLike | null }
+export function createOnline(c: OnlineConfig, chosen: () => OnlineServer): Online {
   const relay = c.relayUrl?.trim(), url = c.supabaseUrl?.trim(), key = c.supabaseKey?.trim();
-  const cloudflare = relay ? createRelayTransport({ url: relay, host: () => createHostLink({ kind: 'relay', url: relay }) }) : null;
-  const supabase = url && key ? createSupabaseTransport({ channels: createSupabaseChannels(url, key), host: () => createHostLink({ kind: 'supabase', url, key }) }) : null;
+  const configs: Partial<Record<OnlineServer, HostConfig>> = {
+    ...(relay ? { cloudflare: { kind: 'relay', url: relay } } : {}),
+    ...(url && key ? { supabase: { kind: 'supabase', url, key } } : {}),
+  };
+  // Jokainen uusi huone saa oman tallennuksen, jotta luoja voi palata otteluun, jos sivu sulkeutuu.
+  const host = (to: OnlineServer) => (): SocketLike => createHostLink({ ...configs[to]!, save: { id: newSaveId(), restore: false } });
+  const cloudflare = relay ? createRelayTransport({ url: relay, host: host('cloudflare') }) : null;
+  const supabase = url && key ? createSupabaseTransport({ channels: createSupabaseChannels(url, key), host: host('supabase') }) : null;
   const servers = ONLINE_SERVERS.filter((s) => (s === 'cloudflare' ? cloudflare : supabase) !== null);
+  const restore = (saved: SaveMeta): SocketLike | null => {
+    const config = configs[saved.server];
+    return config ? createHostLink({ ...config, save: { id: saved.id, restore: true } }) : null;
+  };
   if (cloudflare && supabase) {
     const create = withSpare(cloudflare, supabase);
-    return { servers, connect: routeByCode({ cloudflare: (first) => (first.t === 'create' ? create : cloudflare)(first), supabase }, chosen) };
+    return { servers, restore, connect: routeByCode({ cloudflare: (first) => (first.t === 'create' ? create : cloudflare)(first), supabase }, chosen) };
   }
   const only = cloudflare ?? supabase;
-  return only ? { servers, connect: only } : { servers };
+  return only ? { servers, restore, connect: only } : { servers };
 }
