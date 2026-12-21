@@ -15,7 +15,7 @@ import { devRule, dist, hostile, tileOf, vec, type BuildJob, type Building, type
 export const LOAD = 10;                  // kuorman koko
 export const TREE_WOOD = 200;
 export const UNIT_REPAIR_REACH = 1.8;    // koneen korjausetäisyys ruutuina
-export const SHIP_REPAIR_REACH = 2.8;    // laiva korjataan rannasta käsin, joten se on kauempana
+export const SHIP_REPAIR_REACH = 3.1;    // laiva korjataan rannasta käsin: työläinen seisoo noin 0,3 ruutua rannan sisäpuolella, joten rannasta ylletään noin 2,8
 export const repairReach = (k: UnitKind): number => (isShip(k) ? SHIP_REPAIR_REACH : UNIT_REPAIR_REACH);
 const WORK_TICKS = { gold: 4 * TPS, wood: 4 * TPS };
 const REST_TICKS = 2 * TPS;              // tauko, kun mihinkään ei pääse
@@ -374,6 +374,11 @@ function offPlan(s: BuildJob, N: number): ((p: Vec) => number) | undefined {
   for (const t of s.tiles) for (const i of tilesOf({ x: t.x, y: t.y, size }, N)) planned.add(i);
   return (p) => (planned.has(tileOf(p, N)) ? 3 : 0);
 }
+/** Yksikön oman ruudun piste, joka on lähimpänä kohdetta: ruudun reuna, josta ylletään vielä vähän pidemmälle. */
+function tileEdgeToward(u: Unit, to: Vec): Vec {
+  const tx = Math.floor(u.x), ty = Math.floor(u.y), clamp = (v: number, lo: number): number => Math.max(lo + 0.1, Math.min(lo + 0.9, v));
+  return { x: clamp(to.x, tx), y: clamp(to.y, ty) };
+}
 const siteRect = (s: Site): Rect => ({ x: s.x, y: s.y, size: BUILDINGS[s.kind].size });
 
 function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void {
@@ -389,10 +394,15 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
         if (u.goal) halt(u);
         steer(w, u, target);
       } else {
-        if (!u.goal || dist(u.goal, target) > 1.5) plan(w, u, vec(target));
+        // Laivaan polku päättyy lähimmän maaruudun keskelle. Sieltä astutaan vielä ruudun reunalle veden puolelle (u.spot).
+        if (u.spot && dist(u.spot, target) > reach) u.spot = null;
+        const want = u.spot ?? vec(target);
+        if (!u.goal || dist(u.goal, want) > 1.5) plan(w, u, want);
         if (follow(w, u)) {
           halt(u);
-          if (dist(u, target) > reach) failMachine(w, u, target, 'unreachable');
+          const edge = u.spot ? null : tileEdgeToward(u, target);
+          if (dist(u, target) <= reach) { /* perillä */ } else if (edge && dist(edge, target) <= reach) u.spot = edge;
+          else failMachine(w, u, target, 'unreachable');
         }
       }
       return;
