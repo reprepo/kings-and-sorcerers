@@ -303,22 +303,23 @@ function freezeRivers(w: World): void {
     b.planning = null;
   }
   // Jääruudut lasketaan kerran puolta kohti: joukkoja on satoja, eikä jokaisen tarvitse käydä koko karttaa läpi.
-  const iceOf = new Map<Uint8Array, number[]>();
+  const iceOf = new Map<Uint8Array, Int32Array>();
   for (const u of w.units) {
     if (u.dead || u.nav === w.ground[u.team]) continue;
     const ground = w.ground[u.team]!;
     let ice = iceOf.get(ground);
     if (!ice) {
-      ice = [];
-      for (let i = 0; i < n2; i++) if (ground[i] === T.ICE && !spellIce.left.has(i)) ice.push(i);
-      iceOf.set(ground, ice);
+      const tiles: number[] = [];
+      for (let i = 0; i < n2; i++) if (ground[i] === T.ICE && !spellIce.left.has(i)) tiles.push(i);
+      iceOf.set(ground, (ice = Int32Array.from(tiles)));
     }
-    const { nav, claimed } = u, both = claimed !== nav;
-    for (const i of ice) {
-      if (nav[i] === T.WATER) nav[i] = T.ICE;
-      if (both && claimed[i] === T.WATER) claimed[i] = T.ICE;
-    }
+    freezeOn(u.nav, ice);
+    if (u.claimed !== u.nav) freezeOn(u.claimed, ice);
   }
+}
+/** Erillinen pieni funktio: sitä kutsutaan joukkoa kohti, joten se optimoituu heti, vaikka talvi tulee vain kerran. */
+function freezeOn(map: Uint8Array, ice: Int32Array): void {
+  for (let k = 0; k < ice.length; k++) { const i = ice[k]; if (map[i] === T.WATER) map[i] = T.ICE; }
 }
 
 /** Devmoden kuolemattomuus: hukkuva siirtyy lähimmälle maalle. false = sääntö ei koske tätä joukkoa. */
