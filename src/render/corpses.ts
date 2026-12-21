@@ -1,7 +1,7 @@
 // Kaatuneet maassa: joukon oma kaatunut hahmo (fallen.ts), joka haalistuu lopussa ja peittyy talvella lumeen.
 import { Container } from 'pixi.js';
 import { TPS, type CorpseView, type Faction } from '../sim/types';
-import { fallenArt, type Art } from './art';
+import { fallenArt, teamArt, type Art } from './art';
 import type { LightField } from './light';
 import { hash } from './pen';
 import { Stamps } from './stamps';
@@ -31,7 +31,7 @@ export class CorpseLayer {
       const a = Math.min(1, (age - APPEAR) / 5) * Math.min(1, Math.max(0, (c.until - tick) / FADE)) * Math.min(1, Math.max(0, light.at(c.x, c.y)) / 0.45 + 0.2);
       if (a <= 0.02) continue;
       const mirror = hash(c.id, 7) < 0.5, tilt = (hash(c.id, 11) - 0.5) * 0.5;
-      this.stamps.put(fallenArt(...name, c.team === 0 ? 'own' : 'enemy'), c.x, c.y, 1, a, tilt, 0xffffff, 'normal', mirror);
+      this.stamps.put(teamArt(fallenArt(...name, c.team === 0 ? 'own' : 'enemy'), c.color), c.x, c.y, 1, a, tilt, 0xffffff, 'normal', mirror);
       if (winter) this.stamps.put(fallenArt(...name, 'snow'), c.x, c.y, 1, a * Math.min(1, 0.35 + age / (40 * TPS)), tilt, 0xffffff, 'normal', mirror);
     }
     this.stamps.end();

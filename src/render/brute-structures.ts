@@ -2,6 +2,7 @@
 // Vain structures.ts, workshops.ts, towers.ts, fountain.ts ja radio.ts käyttävät näitä.
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, rand, type Ctx, type Pt } from './pen';
+import { teamColor } from './tint';
 import { bar, earth, skull, stake, teamTone, tone, tusk, type Stage, type Style } from './structures';
 
 export const LOG = '#8b5c34', LOG_DARK = '#664022', LOG_END = '#d8b278';
@@ -124,7 +125,7 @@ export function bruteSite(p: Pen, look: Look, x0: number, y0: number, x1: number
   }
   for (const [i, [x, y]] of pegs.entries()) {
     stake(p, look, x, y, x + (i % 2 ? 3 : -3), y - 32);
-    p.shape([[x + 2, y - 24], [x + 19, y - 22], [x + 14, y - 16], [x + 19, y - 11], [x + 2, y - 14]], look === 'ink' ? '#c5c5b4' : '#3465a8', 2.2, INK, 0.1);
+    p.shape([[x + 2, y - 24], [x + 19, y - 22], [x + 14, y - 16], [x + 19, y - 11], [x + 2, y - 14]], look === 'ink' ? '#c5c5b4' : teamColor('#3465a8'), 2.2, INK, 0.1);
   }
   skull(p, look, cx + w * 0.18, cy - h * 0.14, big ? 0.85 : 0.65);
 }

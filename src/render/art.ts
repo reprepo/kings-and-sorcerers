@@ -20,6 +20,7 @@ import { drawShipyard, HARBOUR_BOX, type DockArt } from './harbour';
 import * as m from './magic-art';
 import * as n from './naval-art';
 import { newCanvas, type Ctx } from './pen';
+import { colorIndex, DEFAULT_COLOR, withTeam, type TeamSide } from './tint';
 import { drawSeaMine } from './mines-art';
 import { drawFuturisticTech } from './radio';
 import { drawRecruit, RECRUIT_BOX, type Recruit } from './recruits';
@@ -43,7 +44,7 @@ type Side = 'own' | 'enemy';
 /** Vain yhdelle factionille kuuluvat erikoisyksiköt. Kaikilla muilla on oma Brute- ja Noble-mallinsa. */
 type Special = 'giant' | 'flyingWagon' | 'spy' | 'mole' | 'fireShip' | 'submarine' | 'powderCart' | 'necromancer' | 'griffinRider' | 'weatherMage';
 type Common = Exclude<UnitKind, Special>;
-export type ArtName =
+type BaseArt =
   | `${'tree' | 'mountain' | 'house' | 'tuft' | 'wave'}.${number}.${Look}`
   | `tree.${number}.${'autumn' | 'winter' | 'spring'}`
   | `mountain.${number}.winter` | `house.${number}.winter`
@@ -81,6 +82,11 @@ export type ArtName =
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
   | `flag.rally.${Faction}.${'pole' | 'cloth'}`
   | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'stamp.lie.en' | 'white' | 'shadow';
+declare const TEAM_ART: unique symbol;
+/** Sama kuva pelaajan värissä n: perusnimi ja pääte @n (PLAYER_COLORS). Vain teamArt tekee näitä. */
+export type TeamArtName = `${string}@${number}` & { readonly [TEAM_ART]: true };
+/** Kuvan nimi. Ilman @-päätettä oletusväri: oma sininen, vihollinen ja kartan leima punainen. */
+export type ArtName = BaseArt | TeamArtName;
 export type GroundName = 'ground.parchment' | 'ground.grass' | 'ground.water';
 
 /** Kuvatiedostot, jotka korvaavat koodilla piirretyn kuvan. Puuttuva tai rikkinäinen kuva korvataan piirroksella. */
@@ -166,8 +172,13 @@ for (const look of LOOKS) {
   }
 }
 
-/** Rakennuksen kuva. links = muurin naapurit, dock = telakan merenpuoleinen sivu. Vihollisen keskeneräisellä ei ole joukkueen väriä. */
-export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy: boolean, faction: Faction, links = 0, dock?: SeaSide): ArtName {
+/** Rakennuksen kuva. links = muurin naapurit, dock = telakan merenpuoleinen sivu. Vihollisen keskeneräisellä ei ole joukkueen väriä.
+ *  color = omistajan aulaväri: valmis rakennus ja oman tai liittolaisen keskeneräinen piirretään sillä. Ilman väriä oma on sininen ja vihollinen punainen. */
+export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy: boolean, faction: Faction, links = 0, dock?: SeaSide, color?: number): ArtName {
+  const name = plainBuildingArt(kind, stage, look, enemy, faction, links, dock);
+  return stage !== 'done' && enemy ? name : teamArt(name, color);
+}
+function plainBuildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy: boolean, faction: Faction, links: number, dock?: SeaSide): BaseArt {
   const side: Side = enemy ? 'enemy' : 'own';
   if (stage === 'site') return `site.${BUILDINGS[kind].size}.${faction}.${look}`;
   if (kind === 'shipyard') return `building.shipyard.${faction}.${stage === 'done' ? side : enemy ? 'frame' : stage}.${look}.${dockArt(dock)}`;
@@ -176,12 +187,41 @@ export function buildingArt(kind: BuildingKind, stage: Stage, look: Look, enemy:
     return kind === 'wall' ? `wall.${links}.${faction}.${stage === 'done' ? side : 'low'}.${look}` : `gate.${upright ? 'v' : 'h'}.${faction}.${stage === 'done' ? side : 'low'}.${look}`;
   }
   if (stage !== 'done') {
-    if (kind === 'cannonTower' || kind === 'rocketTower') return buildingArt('archerTower', stage, look, enemy, faction);
-    if (kind === 'fortress' || kind === 'castle') return buildingArt('main', stage, look, enemy, faction);
+    if (kind === 'cannonTower' || kind === 'rocketTower') return plainBuildingArt('archerTower', stage, look, enemy, faction, 0);
+    if (kind === 'fortress' || kind === 'castle') return plainBuildingArt('main', stage, look, enemy, faction, 0);
     return `building.${kind}.${faction}.${enemy ? 'frame' : stage}.${look}`;
   }
   return `building.${kind}.${faction}.${side}.${look}`;
 }
+
+// ---- Pelaajan väri ----
+
+/** Kenen sävyillä kuva on piirretty: oma (sininen), vihollinen (punainen) tai kartan leima (punainen). null = ei joukkueen väriä.
+ *  Keskeneräiset ja työmaat piirretään oman puolen tyylillä. */
+export function teamOf(name: ArtName): TeamSide | null {
+  if (name.includes('@')) return null;
+  const parts = name.split('.'), head = parts[0];
+  if (head === 'site') return 'own';
+  if (head !== 'building' && head !== 'wall' && head !== 'gate' && head !== 'unit' && head !== 'fallen') return null;
+  if (parts.includes('enemy')) return 'enemy';
+  if (parts.includes('mark')) return 'mark';
+  if (parts.includes('own') || parts.includes('frame') || parts.includes('almost') || parts.includes('low')) return 'own';
+  return name.startsWith('unit.worker.') && parts[3] === 'busy' ? 'own' : null; // työtä tekevä oma työläinen
+}
+/** Kuva omistajan aulavärissä. Oletusväri (oma sininen, vihollinen ja leima punainen) ja tuntematon väri pitävät nimen ennallaan. */
+export function teamArt(name: ArtName, color: number | undefined): ArtName {
+  const side = color === undefined ? null : teamOf(name);
+  if (side === null || color === undefined) return name;
+  const c = colorIndex(color);
+  return c === DEFAULT_COLOR[side] ? name : (`${name}@${c}` as TeamArtName);
+}
+/** Kuvan perusnimi ja väri: building.main.noble.own.colour@4 = violetti oma kaupungintalo. */
+export function splitArt(name: ArtName): { base: BaseArt; color: number | null } {
+  const at = name.lastIndexOf('@');
+  return at < 0 ? { base: name as BaseArt, color: null } : { base: name.slice(0, at) as BaseArt, color: Number(name.slice(at + 1)) };
+}
+/** Kuvan määritys: värillinen kuva käyttää perusnimensä määritystä. */
+export const defOf = (name: ArtName): Def | undefined => DEFS.get(splitArt(name).base);
 
 // ---- Yksiköt ---- Ankkuri on jalkojen kohdalla.
 const SIZE: Record<Extract<Civic, 'commander' | 'worker' | 'scout' | 'messenger'>, number> = { commander: 2.2, worker: 1.65, scout: 1.95, messenger: 1.7 };
@@ -352,13 +392,17 @@ export function missing(name: ArtName): ArtName {
 }
 
 /** Piirtää yhden kuvan omalle kankaalleen. */
-export function paint(name: ArtName, scale = 1): HTMLCanvasElement {
-  const f = DEFS.get(name) ?? DEFS.get(missing(name));
+export function paint(name: ArtName, scale = 1): HTMLCanvasElement { return paintTeam(name, scale).el; }
+
+/** Piirtää kuvan ja kertoo, käyttikö värillinen kuva joukkueen väriä lainkaan (team). Jos ei, se on sama kuin perusnimen kuva. */
+export function paintTeam(name: ArtName, scale = 1): { el: HTMLCanvasElement; team: boolean } {
+  const { base, color } = splitArt(name), side = color === null ? null : teamOf(base);
+  const f = DEFS.get(base) ?? DEFS.get(missing(name));
   if (!f) throw new Error(`Kuvaa ei ole: ${name}`);
   const [el, c] = newCanvas(Math.round(f.w * f.px * scale), Math.round(f.h * f.px * scale));
   c.scale(f.px * scale, f.px * scale);
-  f.draw(c);
-  return el;
+  if (side === null || color === null) { f.draw(c); return { el, team: false }; }
+  return { el, team: withTeam(side, color, () => f.draw(c)).used };
 }
 
 /** ParticleContainer vaatii, että nämä ovat samassa atlaksessa. */

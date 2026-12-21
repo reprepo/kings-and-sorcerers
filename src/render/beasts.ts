@@ -3,7 +3,7 @@ import type { Faction } from '../sim/types';
 import { featherWing, FLAPS } from './aircraft';
 import { haloed, head, type UnitLook } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
-import { arm, beard, fur, hand, helmet, horn, kit, plate, rod, type Kit } from './troops';
+import { arm, beard, fur, hand, helmet, horn, kit, markTone, plate, rod, type Kit } from './troops';
 
 const live = (k: Kit): boolean => k.look === 'live';
 const own = (k: Kit): boolean => k.unitLook === 'own';
@@ -150,7 +150,7 @@ function hide(p: Pen, k: Kit, g: Hide, seam: Pt[], belly: Pt): void {
 function cloth(p: Pen, k: Kit, pts: Pt[], trim: Pt[]): void { p.within(pts, k.main, 3.2, () => p.line(trim, 4.4, k.gold), 0.25, k.ink); }
 
 function griffinFlying(p: Pen, k: Kit, flap: number | null): void {
-  const g = GRIFFIN[k.unitLook], wing = (x: number, y: number, s: number, fill: string, seed: number): void => featherWing(p, k, x, y, s, fill, flap, seed);
+  const g = markTone(GRIFFIN[k.unitLook], k), wing = (x: number, y: number, s: number, fill: string, seed: number): void => featherWing(p, k, x, y, s, fill, flap, seed);
   wing(142, 116, 1.12, tone(k, own(k) ? '#cfae74' : '#b39566', g.shade), 53);
   tail(p, k, g, [[50, 140], [28, 138], [14, 126], [14, 108]]);
   // Takajalat ojentuvat taakse, kynnet eteen
@@ -164,7 +164,7 @@ function griffinFlying(p: Pen, k: Kit, flap: number | null): void {
 }
 /** Maassa makaava griippi siivet supussa kyljillä. */
 function griffinLanded(p: Pen, k: Kit): void {
-  const g = GRIFFIN[k.unitLook];
+  const g = markTone(GRIFFIN[k.unitLook], k);
   tail(p, k, g, [[50, 166], [26, 172], [12, 160], [16, 142]]);
   talon(p, k, g, [[158, 160], [182, 174], [200, 176]]);
   p.within([[38, 170], [42, 144], [62, 130], [96, 128], [130, 122], [150, 98], [160, 80], [186, 78], [192, 98], [190, 126], [180, 152], [168, 176], [130, 182], [80, 184], [46, 182]], g.coat, 4, () => hide(p, k, g, [[132, 86], [140, 110], [132, 118], [146, 132], [136, 142], [152, 154], [144, 166], [154, 192]], [86, 188]), 0.7, k.ink);

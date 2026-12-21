@@ -50,8 +50,8 @@ function lies(w: World, at: Vec): boolean {
 }
 
 export const corpseView = (w: World, viewer: Team, c: Corpse): CorpseView => {
-  const { team, faction } = w.players[c.owner]!;
-  return { id: c.id, kind: c.kind, x: c.x, y: c.y, tick: c.tick, until: c.until, team: team === viewer ? 0 : 1, ...(w.colored ? { faction } : {}) };
+  const { team, faction, color } = w.players[c.owner]!;
+  return { id: c.id, kind: c.kind, x: c.x, y: c.y, tick: c.tick, until: c.until, team: team === viewer ? 0 : 1, ...(w.colored ? { faction, color } : {}) };
 };
 
 /** Vanhat kaatuneet pois ja luurangot hajoavat. Ajetaan hallinnan päivityksen jälkeen, joten manaajan puolen vaihto näkyy heti. */

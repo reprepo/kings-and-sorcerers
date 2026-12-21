@@ -441,6 +441,7 @@ export class Renderer {
     this.liveFeatures.frame(this.light, lightMoved, null, false, now, this.area);
 
     this.buildings.faction = view.faction;
+    this.buildings.color = view.playerColor;
     if (season === 'autumn' && view.climate!.seasons && view.climate!.seasonLeft < WINTER_NOTICE) this.buildings.prepareWinter(now);
     this.buildings.frame(view, truth, this.light, truth ? [] : overlay.selectedBuildings, truth ? null : (overlay.selectedMine ?? null), zoom, now, inView, winter);
     this.trails.frame(truth ? [] : view.trails, view.tick, inView);

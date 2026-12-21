@@ -2,7 +2,8 @@
 // kaikkia noin tuhatta kuvaa. Loput maalataan ensimmäisen ruudun jälkeen atlaksiin omassa säikeessään (paint-worker.ts).
 import '@fontsource/im-fell-english/latin-400.css';
 import { CanvasSource, ImageSource, Rectangle, Texture, type TextureSource } from 'pixi.js';
-import { artNames, DEFS, FLAT, GROUND, IMAGES, missing, paint, paintSlot, type ArtName, type GroundName, type Slot } from './art';
+import { artNames, defOf, DEFS, FLAT, GROUND, IMAGES, missing, paintSlot, paintTeam, splitArt, teamOf, type ArtName, type GroundName, type Slot } from './art';
+import { shiftShade } from './tint';
 import type { PaintedPage, PageJob } from './paint-worker';
 import { newCanvas } from './pen';
 
@@ -215,9 +216,17 @@ function snowRoofOf(p: Piece, name: ArtName): Piece {
   }
 
   // Vaihe B: alemmat katonlappeet (joukkueen katon väri + mahdolliset sivusiivet tyhjän välin alla)
+  const tinted = teamRoofHue(name);
   const isTeamRoof = (idx4: number): boolean => {
     const r = data[idx4], g = data[idx4 + 1], b = data[idx4 + 2], a = data[idx4 + 3];
     if (a < 180) return false;
+    if (tinted !== null) { // pelaajan värinen katto: sävy lähellä katon väriä ja selvästi kylläinen
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = (mx - mn) / (255 - Math.abs(mx + mn - 255));
+      if (mx - mn < 40 || mx < 90 || sat < 0.5) return false; // puu ja kulta ovat himmeämpiä
+      let h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+      h = (h * 60 + 360) % 360;
+      return Math.min(Math.abs(h - tinted), 360 - Math.abs(h - tinted)) < 16;
+    }
     // Sininen oma katto tai punainen viholliskatto (jättää räystään alareunan näkyviin joukkuevärin tunnistamiseksi)
     const blueRoof = b > 110 && b > r + 26 && b > g + 6 && r < 115;
     const redRoof = r > 125 && r > g + 34 && r > b + 34 && g < 110;
@@ -308,6 +317,17 @@ function snowRoofOf(p: Piece, name: ArtName): Piece {
   return { texture, w: w * unit, h: h * unit, ax: p.ax, ay: (padTop + p.ay * f.height) / h };
 }
 
+/** Pelaajan värisen rakennuksen katon sävy (0..360) tai null, jos kuva on oletusvärinen. */
+function teamRoofHue(name: ArtName): number | null {
+  const { base, color } = splitArt(name), side = color === null ? null : teamOf(base);
+  if (side === null || color === null) return null;
+  const n = parseInt(shiftShade(side === 'enemy' ? '#b23a2c' : '#3465a8', side, color).slice(1), 16);
+  const r = n >> 16, g = (n >> 8) & 255, b = n & 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  if (mx === mn) return null;
+  const h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+  return (h * 60 + 360) % 360;
+}
+
 const PAD = 8, SIZE = 4096;
 const FLAT_GAP_MS = 16;   // pohjasivun loput kuvat maalataan pääsäikeessä yksi kerrallaan, jottei ruutu nyi
 const REST_DELAY_MS = 4_000; // ellei mitään piirretä (esim. verkkoaula), loput kuvat aloitetaan viimeistään tällöin
@@ -354,6 +374,7 @@ export async function loadArt(): Promise<Art> {
   const arrived = new Set<number>(); // valmiit atlaksen sivut
   const pieces = new Map<ArtName, Piece>();
   const loose = new Map<ArtName, Piece>();  // yksittäin maalatut
+  const same = new Map<ArtName, ArtName>();  // värillinen nimi, jonka kuva on sama kuin perusnimen
   const later = new Map<ArtName, Piece>();  // samat kuvat atlaksessa: vaihdetaan settle()-kutsussa
   const retired: Piece[] = [];
   const waiting: TextureSource[] = [];      // sivut ja talvikuvat, joita ei ole vielä lähetetty näytönohjaimelle
@@ -362,7 +383,7 @@ export async function loadArt(): Promise<Art> {
   let job: Promise<void> | null = null, worker: Worker | null = null;
 
   const pieceOf = (name: ArtName, source: TextureSource, frame?: Rectangle): Piece => {
-    const f = DEFS.get(name)!;
+    const f = defOf(name)!;
     return { texture: new Texture({ source, ...(frame ? { frame } : {}) }), w: f.tiles, h: f.tiles * f.h / f.w, ax: f.ax, ay: f.ay };
   };
   const frameOf = (s: Slot): Rectangle => new Rectangle(s.x, s.y, s.w, s.h);
@@ -381,16 +402,23 @@ export async function loadArt(): Promise<Art> {
       const f = DEFS.get(name)!, [c, ctx] = newCanvas(Math.round(f.w * f.px), Math.round(f.h * f.px));
       ctx.drawImage(img, 0, 0, c.width, c.height);
       el = c;
-    } else el = paint(name);
+    } else {
+      const painted = paintTeam(name);
+      el = painted.el;
+      // Pelaajan värissä pyydetty kuva, jossa ei ole joukkueen väriä (esim. muurin työmaa): käytetään perusnimen kuvaa.
+      if (!painted.team && name.includes('@')) { const base = splitArt(name).base; same.set(name, base); return get(base); }
+    }
     const p = pieceOf(name, sheetSource(el));
     pieces.set(name, p);
     loose.set(name, p);
     return p;
   };
   const get = (name: ArtName): Piece => {
+    const alias = same.get(name);
+    if (alias) return get(alias);
     let p = pieces.get(name);
     if (!p) {
-      if (!DEFS.has(name) || name.startsWith('icon.')) return get(missing(name));
+      if (!defOf(name) || name.startsWith('icon.')) return get(missing(name));
       const slot = flatSlots.get(name);
       p = slot ? paintFlat(slot) : paintLoose(name);
     }
