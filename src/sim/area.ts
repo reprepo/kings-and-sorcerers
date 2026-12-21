@@ -441,7 +441,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
     }
 
     // 2. Hyökkäysalueella tarkistetaan myös näkyvät tai kartalta tunnetut vihollisen rakennukset ympyrän sisältä.
-    if (area.kind === 'attack' && (!isShip(u.kind) || hitsBuildings((shore ?? weapon)!))) {
+    if (area.kind === 'attack' && hitsBuildings((isShip(u.kind) ? shore ?? weapon : weapon ?? shore)!)) { // rakennuksiin pystymätön (esim. hävittäjä) ohittaa ne
       let bestBld: Building | null = null, bestBScore = Infinity;
       const sight = unitSight(w, u.kind, u);
       for (const b of w.buildings) {
