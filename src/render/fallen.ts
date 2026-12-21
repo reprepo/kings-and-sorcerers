@@ -30,6 +30,9 @@ export const dull = (color: string): string => fade(color, 0.42);
 
 export const fallenOf = (kind: UnitKind, faction: Faction): Fallen | undefined => (FALLEN_MOUNTED[kind] ?? FALLEN_ROBED[kind] ?? FALLEN_FOOT[kind])?.[faction];
 const SNOW = '#f3f8fc', SNOW_SHADE = '#cfdde8';
+/** Erikoisjoukolla on vain oman puolensa hahmo, vaikka toisen puolen liittolainen olisi perinyt sen. */
+export const fallenFaction = (kind: UnitKind, faction: Faction): Faction => (fallenOf(kind, faction) ? faction : faction === 'brute' ? 'noble' : 'brute');
+
 export function drawFallen(c: Ctx, kind: UnitKind, faction: Faction, look: 'own' | 'enemy' | 'snow'): void {
   const f = fallenOf(kind, faction);
   if (!f) return;

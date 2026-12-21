@@ -6,13 +6,13 @@ import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type AllyInfo, type Faction, type Game
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { ClimateWidget } from './climate-hud';
-import { button, h, setAttr, setText, show } from './dom';
+import { button, followEnd, h, setAttr, setText, show } from './dom';
 import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
 import { GLOBAL_KEYS, withKey } from './hotkeys';
 import { icon, unitPicture } from './icons';
 import { formatTime } from './logic';
-import { FACTION_HELP, FACTION_NAMES } from './names';
+import { FACTION_HELP, FACTION_NAMES, FACTION_TRAITS } from './names';
 import { SPECTATOR_MODE_NAMES } from './online';
 import { SPEEDS } from './settings';
 
@@ -129,7 +129,7 @@ export class HudFactionControl {
     const name = FACTION_NAMES[this.faction];
     setAttr(this.btn, 'aria-label', getLang() === 'fi' ? `Puolesi: ${name}` : `Your faction: ${name}`);
     setText(this.heading, tr('Your faction', 'Puolesi'));
-    setText(this.desc, FACTION_HELP[this.faction]);
+    setText(this.desc, `${FACTION_HELP[this.faction]} ${FACTION_TRAITS[this.faction]}`);
   }
 
   destroy(): void {
@@ -150,6 +150,8 @@ export interface HudActions {
   openPrey(unitId: number, at: Vec): void;
   /** Avaa vihollisen kyyhkyltä poimitun kirjeen. */
   openLetter?(id: number): void;
+  /** Hyökkäys omaa kuningasta tai rakennusta vastaan: paikka näytetään pikkukartalla. */
+  alarm?(at: Vec): void;
   home(): void;
   quit(): void;
   spectate?: (mode: SpectatorMode, target?: number) => void;
@@ -259,6 +261,7 @@ export class Hud {
     this.goalBox = h('section', { class: 'pergamentti revittu tavoite', hidden: true },
       h('header', {}, this.goalNo, this.skip, this.hideGoalsBtn),
       this.goalTitle, this.goalHow);
+    this.followLog = followEnd(this.list);
     this.logPanel = h('section', { class: 'pergamentti revittu loki' }, this.logTitle, this.list);
     this.logBox = h('div', { class: 'oikea' }, h('div', { class: 'oikea-napit' }, this.eraseBtn, this.hideUiBtn), this.goalBox, this.logPanel);
     this.applyStaticTexts();
@@ -334,9 +337,8 @@ export class Hud {
     this.factionControl.retranslate();
     this.climate.retranslate();
     this.spectatorKey = '';
-    const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
     this.list.replaceChildren(...this.logEntries.map((e) => this.entry(e)));
-    if (atEnd) this.list.scrollTop = this.list.scrollHeight;
+    this.followLog();
     if (this.lastView) this.update(this.lastView);
   }
 
@@ -359,19 +361,21 @@ export class Hud {
     const fresh = view.log.filter((e) => e.id > this.lastLog);
     if (!fresh.length) return;
     // Seurataan uusinta, ellei pelaaja ole itse vierittänyt ylöspäin.
-    const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 24;
     for (const e of fresh) {
       this.logEntries.push(e);
       this.list.append(this.entry(e));
       this.lastLog = e.id;
       if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
+      if (e.msg?.k === 'kingAttacked') this.sayCenter(formatLogMsg(e.msg), 4000); // kuninkaan kuolema ratkaisee ottelun
+      if ((e.msg?.k === 'kingAttacked' || e.msg?.k === 'buildingAttacked') && e.at) this.act.alarm?.(e.at);
+      if (e.tone === 'bad') this.onlineTabs?.warned();
       if (e.msg?.k === 'seaRaid' || e.msg?.k === 'campRaid') this.sayCenter(formatLogMsg(e.msg), 5000); // hyökkäykseen pitää ehtiä varautua
       if (e.msg && e.unitId !== undefined && e.at) this.offer(formatLogMsg(e.msg), e.unitId, e.at);
       if (e.msg?.k === 'noFreeMessengers' || e.msg?.k === 'noShore') this.sayCenter(formatLogMsg(e.msg, undefined, this.sea)); // pelaajan oma käsky ei onnistunut
     }
     while (this.logEntries.length > 50) this.logEntries.shift();
     while (this.list.childElementCount > 50) this.list.firstElementChild!.remove();
-    if (atEnd) this.list.scrollTop = this.list.scrollHeight;
+    this.followLog();
   }
 
   private updateGoal(view: GameView): void {
@@ -570,6 +574,7 @@ export class Hud {
     const game = row.parentElement?.parentElement;
     game?.style.setProperty('--ylapalkin-ala', `${Math.ceil(this.top.getBoundingClientRect().bottom - game.getBoundingClientRect().top)}px`);
   }
+  private followLog: () => void;
   private fitKey = '';
   private off = new AbortController();
   setAudio(s: AudioSettings): void { this.lastAudio = { ...s }; this.audioControl.sync(s); }

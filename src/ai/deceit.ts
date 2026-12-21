@@ -9,12 +9,14 @@ import { guessFoe, otherRoute, rally, type War } from './war';
 
 export interface Deceit {
   castAt: Map<number, number>; // kohde -> milloin siihen on viimeksi yritetty loitsia
-  forged: Set<number>;         // yksiköt, joiden piirros tai käsky on jo väärennetty
+  forged: Set<number>;         // hallitut, joiden piirros tai käsky on tämän hallinnan aikana jo väärennetty
   launches: number;            // monennenko hyökkäyksen valejoukot on jo lähetetty
   movedAt: number; postAt: number;
   feint: boolean;              // valejoukot toista reittiä (true) vai armeijan edellä
 }
 export const createDeceit = (): Deceit => ({ castAt: new Map(), forged: new Set(), launches: 0, movedAt: 0, postAt: -1e9, feint: false });
+
+const REST = 40 * SECOND; // juuri väärennettyä ei kaapata heti uudestaan: se vie vielä samaa valetta kotiin
 
 /** Velhot ja oppilaat: ne kaappaavat ja väärentävät. Ylennettävä oppilas on sanctumissa. */
 const isTrickster = (u: OwnView): boolean => u.kind === 'sorcerer' || (u.kind === 'apprentice' && u.promoting === undefined);
@@ -57,6 +59,8 @@ export function runDeceit(m: Mind, d: Deceit, w: War): void {
   if (m.skill.tricks === 0) return;
   const live = m.v.own.filter((u) => u.live && !u.thrall), sorcerers = live.filter((u) => isTrickster(u) && !u.aboard);
   setAutocast(m, sorcerers);
+  // Vapautunut voi tulla myöhemmin uudestaan uuden piirroksen tai käskyn kanssa.
+  for (const id of d.forged) if (!m.v.own.some((u) => u.id === id && u.thrall)) d.forged.delete(id);
   for (const u of m.v.own) if (u.thrall) useThrall(m, d, u, sorcerers);
   for (const u of sorcerers) if (!dodge(m, u)) ensnare(m, d, u);
   if (m.tick - d.postAt > 3 * SECOND) { d.postAt = m.tick; takePosts(m, sorcerers); }
@@ -137,7 +141,7 @@ function useThrall(m: Mind, d: Deceit, u: OwnView, sorcerers: OwnView[]): void {
     const readyCaster = sorcerers.some((o) => gap(o, u) <= FORGE.radius && (o.mana ?? 0) >= need);
     if (readyCaster) {
       const done = t.edit.what === 'order' ? rewriteOrder(m, u) : redraw(m, u);
-      if (done) { d.forged.add(u.id); m.game.release(u.id); }
+      if (done) { d.forged.add(u.id); d.castAt.set(u.id, m.tick + REST); m.game.release(u.id); }
       return;
     }
     if (left < 3 * SECOND) return;

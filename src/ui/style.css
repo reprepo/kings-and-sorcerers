@@ -266,7 +266,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 /* Viisi nappia, kun minikomentajia on */
 .pikavalinnat.viisi { gap: 4px; }
 .viisi button { flex: 1 1 auto; padding: 3px 2px; font-size: 12px; }
-.viisi .maara { position: absolute; top: -8px; right: -3px; }
+.viisi .maara { position: absolute; top: -12px; right: -3px; }
 .maara { background: var(--punainen); color: #fff3da; border-radius: 9px; min-width: 18px; padding: 1px 5px; font-size: 13px; }
 .paneeli:not([hidden]) ~ .pikavalinnat { border-radius: 0 0 3px 3px; }
 /* Paneeli ja pikavalinnat ovat yksi pergamentinpala (kulma), niiden välissä musteviiva. */
@@ -283,8 +283,10 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .lajirivi { min-height: 24px; display: grid; grid-template-columns: minmax(138px, max-content) 1fr auto; align-items: center; gap: 8px; }
 .laji { justify-content: flex-start; padding: 1px 4px; min-height: 24px; border-color: transparent; background: none; text-decoration: underline dotted 1px; text-underline-offset: 3px; white-space: nowrap; }
 /* Monta lajia: kaksi palstaa ilman pylväitä, jotta kaikki mahtuu näkyviin */
-.lajit.tiivis { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
-.tiivis .lajirivi { grid-template-columns: 1fr auto; gap: 2px; }
+.lajit.tiivis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; }
+.tiivis .lajirivi { grid-template-columns: minmax(0, 1fr) auto; gap: 2px; }
+.tiivis .laji { min-width: 0; }
+.tiivis .laji > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tiivis .solut { display: none; }
 .tiivis .laji { font-size: 14px; padding: 1px 0; }
 .tiivis .kunto { min-width: 0; }
@@ -1732,3 +1734,6 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 .dev-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .dev-lista li { display: flex; align-items: center; gap: 5px; font-size: 14px; }
 .dev-lista li > span { margin-right: auto; }
+
+/* Ottelun lopettava nappi kysyy vielä kerran */
+button.varma { color: var(--punainen); font-weight: 600; }
