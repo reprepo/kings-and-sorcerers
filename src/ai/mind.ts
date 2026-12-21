@@ -53,6 +53,7 @@ export interface Mind {
   walk: Uint8Array;             // maasto kävelijän reittihakuun: Saaristossa kaukainen tuntematon on vettä
   pledge: Cost;                 // laivaston matkoihin sidotut varat (uuden saaren päärakennus): talous säästää ne
   shore: Vec | null;            // oma ranta, jolle vihollisen maihinnousua odotetaan
+  idleIsles: number[];          // saaret, joilla vapaalle työläiselle ei viimeksi löytynyt kultaa eikä puuta (economy.ts)
 }
 
 export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
@@ -72,7 +73,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
-    isles: null, walk: new Uint8Array(0), pledge: { gold: 0, wood: 0 }, shore: null,
+    isles: null, walk: new Uint8Array(0), pledge: { gold: 0, wood: 0 }, shore: null, idleIsles: [],
   };
   m.walk = m.land;
   if (islands) m.isles = islesOf(m.land, mapSize, -1, m.tick, null);
@@ -123,13 +124,16 @@ export const hasFreeMessenger = (m: Mind): boolean =>
 
 /** Kauan kuulumattomista kysytään viestinviejällä. Samalla kaatuneiden ruoka vapautuu. Väijyvä ruutikärry on tarkoituksella yksin:
  *  siitä kysytään harvoin. Lennossa olevasta kyyhkystä ei kysytä, eikä luurangoista, joilla ei ole omia käskyjä. */
+const STRANDED = 3 * MINUTE;
 export function askSilent(m: Mind, patience: number): void {
   if (!hasFreeMessenger(m)) return;
   const s = mapScale(m);
   const tightFood = m.v.resources.foodCap - m.v.resources.foodUsed < 12;
   const loner = (u: OwnView): boolean => u.kind === 'scout' || u.kind === 'spy' || u.kind === 'worker' || u.kind === 'griffinRider';
+  // Kaivava tai hakkaava työläinen käy kuorman kanssa kotona ja näkyy taas. Näin kauan kuulumaton on jäänyt jouten (esim. täysi kaivos).
+  const lost = (u: OwnView): boolean => u.kind === 'worker' && m.tick - u.seenAt > STRANDED * s;
   const silent = m.v.own.filter((u) => !u.live && !u.awaiting && !u.thrall && !u.raised && u.kind !== 'messenger' && u.kind !== 'pigeon' && !isGone(m, u)
-    && (tightFood || !(loner(u) || u.trap))
+    && (tightFood || lost(u) || !(loner(u) || u.trap))
     && m.tick - u.seenAt > (u.trap ? 300 : loner(u) ? 130 : patience / SECOND) * SECOND * s && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > ASK_AGAIN * s);
   if (silent.length === 0) return;
   noteAsked(m, silent);

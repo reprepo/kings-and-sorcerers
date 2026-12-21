@@ -473,17 +473,23 @@ function nextTarget(m: Mind, w: War, at: Vec): { at: Vec; id?: number } | null {
   return { at: next };
 }
 
+const SWEPT = 5 * MINUTE;
+/** Onko kohta nähty viime minuuteilla. */
+const swept = (m: Mind, p: Vec): boolean => { const t = m.v.chart.seenAt[tileAt(p, m.mapSize)]; return t >= 0 && m.tick - t < SWEPT; };
+
 /** Tukikohta on hävitetty, mutta kuningas on karussa: pienet ryhmät haravoivat kartan ja hyökkäävät näkemänsä kimppuun. */
 function hunt(m: Mind, w: War, troops: OwnView[]): void {
   m.beaten = true;
   if (w.sea && w.sea.hunt(m, w, troops)) return;
-  const field = explore(m.walk, crowd(troops), null), base = foeBase(m), cells: Vec[] = [];
+  const field = explore(m.walk, crowd(troops), null), base = foeBase(m), cells: Vec[] = [], old: Vec[] = [];
   const step = Math.max(8, Math.round(Math.max(11, m.mapSize / 8.7) * Math.max(0.7, sightMul(m))));
   for (let y = 6; y < m.mapSize; y += step) for (let x = 6; x < m.mapSize; x += step) {
     const p = { x: x + 0.5, y: y + 0.5 }, near = pointOf(openNear(m.walk, p), m.mapSize);
     if (m.land[tileAt(near, m.mapSize)] === T.ICE) continue;
-    if (gap(near, p) < 5 && reaches(field, near) && gap(near, m.home) > 15 && !lit(m, near, 1)) cells.push(near);
+    if (gap(near, p) < 5 && reaches(field, near) && gap(near, m.home) > 15 && !lit(m, near, 1)) (swept(m, near) ? old : cells).push(near);
   }
+  // Haku alkaa uudelleen joka lähdöllä. Äskettäin nähdyt kohdat ohitetaan, jotta isolla kartalla päästään myös kauimmaisiin kulmiin.
+  if (cells.length === 0) cells.push(...old);
   const nonCat = troops.filter((u) => u.kind !== 'catapult'), walkers = nonCat.length > 0 ? nonCat : troops, n = Math.max(1, Math.min(6, Math.floor(walkers.length / 4)));
   const squads = Array.from({ length: n }, (_, i) => ({ us: walkers.filter((_u, k) => k % n === i), at: crowd(walkers), points: [] as Vec[], length: 0 }));
   while (cells.length > 0) {

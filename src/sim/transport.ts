@@ -17,9 +17,10 @@
 // - lähetti ja lentävät eivät nouse kyytiin, eikä hallittu (mind control) joukko nouse tai pura isännälleen.
 import { TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from './data';
 import { iceRisky } from './climate';
-import { follow, halt, lookAround, plan } from './movement';
+import { follow, halt, lookAround, plan, regionsOf } from './movement';
 import { drop, nextStep } from './orders';
-import { slotsAround } from './path';
+import { slotsAround, walkable } from './path';
+import { sameIsland } from './regions';
 import { T, TPS, inMap, idx, type UnitKind, type Vec } from './types';
 import { dist, vec, type Unit, type World } from './world';
 
@@ -107,7 +108,8 @@ export function boardStep(w: World, u: Unit): void {
     return;
   }
   const moving = c.x !== c.px || c.y !== c.py || c.active !== null || c.goal !== null;
-  if (!u.goal || (dist(u.goal, c) > REPLAN_DIST && (w.tick + u.id) % REPLAN_EVERY === 0)) plan(w, u, vec(c));
+  const want = policyOf(c) === SHIP_POLICY ? shoreSpot(w, u, c) ?? vec(c) : vec(c);
+  if (!u.goal || (dist(u.goal, want) > REPLAN_DIST && (w.tick + u.id) % REPLAN_EVERY === 0)) plan(w, u, want);
   if (follow(w, u)) {
     halt(u);
     u.post = vec(u);
@@ -116,6 +118,24 @@ export function boardStep(w: World, u: Unit): void {
     if (u.restUntil === 0) u.restUntil = w.tick + GIVE_UP;
     else if (w.tick >= u.restUntil) { u.restUntil = 0; endBoard(u); }
   }
+}
+
+/** Rannan kohta, josta laivaan yltää: oman saaren kuljettava ruutu, jonka sisäosa on lähimpänä laivaa. Pelkkä laivan paikka
+ *  veisi lähimmän maaruudun keskelle, josta ei välttämättä yllä, vaikka ruudun reunalta yltäisi. null = rantaa ei ole lähellä. */
+export const SHORE_INSET = 0.3; // näin lähelle ruudun reunaa joukko pääsee seisomaan
+function shoreSpot(w: World, u: Unit, c: Unit): Vec | null {
+  const N = w.mapSize, r = Math.ceil(SHIP_REACH) + 1, cx = Math.floor(c.x), cy = Math.floor(c.y), regions = regionsOf(w, u);
+  const clamp = (v: number, lo: number): number => Math.max(lo + SHORE_INSET, Math.min(lo + 1 - SHORE_INSET, v));
+  let best: Vec | null = null, bestCost = Infinity;
+  for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+    if (!inMap(x, y, N) || !walkable(u.nav, x, y)) continue;
+    const q = { x: clamp(c.x, x), y: clamp(c.y, y) }, d = dist(q, c);
+    if (d > SHIP_REACH - 0.05) continue;
+    if (regions && w.mapKind === 'archipelago' && !sameIsland(regions, u, q)) continue;
+    const cost = d + dist(q, u) * 0.05; // lähin laivaa, jotta perillä yltää varmasti; tasoissa lähin kävellä
+    if (cost < bestCost) { best = q; bestCost = cost; }
+  }
+  return best;
 }
 
 function endBoard(u: Unit): void {
