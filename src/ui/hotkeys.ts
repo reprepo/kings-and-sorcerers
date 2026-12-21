@@ -74,6 +74,8 @@ export const TOWER_KEYS = { ground: 'g', stop: 's' } as const;
 /** Toisto: Shift+R, jottei törmää kokoontumispisteen tai vapautuksen R-näppäimeen.
  *  Sama näppäin kytkee rakennuksen jonon toiston ja yksiköiden käskyjonon toiston. */
 export const REPEAT_KEY = { key: 'r', shift: true, label: 'Shift+R' } as const;
+/** Pelaajien nimet kuninkaiden päällä päälle tai pois. */
+export const KING_NAMES_KEY = { code: 'KeyN', label: 'Alt+N' } as const; // code: Macilla Alt+N kirjoittaa kuolleen merkin
 
 export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKind, string>>>> = {
   main: { worker: 'w', messenger: 'm', minicommander: 'c', fortress: 'f' },

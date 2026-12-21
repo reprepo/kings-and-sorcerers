@@ -155,7 +155,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     iceBreaks: b.iceBreaks.slice(),
     ...(b.letters.length > 0 ? { letters: b.letters.map((l) => ({ ...l })) } : {}),
     ...(w.colored ? { playerColor: me.color } : {}),
-    ...(w.ffa ? { ffa: true, eliminated: me.eliminated, players: playerSummaries(w) } : {}),
+    players: playerSummaries(w), // aina mukana: nimet kuninkaiden päälle
+    ...(w.ffa ? { ffa: true, eliminated: me.eliminated } : {}),
   };
 }
 

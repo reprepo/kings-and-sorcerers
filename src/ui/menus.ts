@@ -6,6 +6,7 @@ import { AudioControls } from './audio-controls';
 import { button, copyButton, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { fullscreenButton } from './fullscreen';
 import { LanguagePicker, SpeedPicker } from './hud';
+import { KING_NAMES_KEY } from './hotkeys';
 import { icon, unitPictureRow } from './icons';
 import { ensureInkFilters, inkBox, inkCrestSvg, inkPlainButtons, inkRuleSvg } from './ink';
 import { formatTime, randomSeed } from './logic';
@@ -95,6 +96,7 @@ function keys(): readonly HelpRow[] {
       ['Enter', 'kirjoita viesti tai komento (/help näyttää komennot)'],
       ['§', '2×: pingaa liittolaiselle (myös pikkukartalla); kirjoita halutessasi teksti, Enter lähettää ja Esc peruu; pohjassa + veto: piirrä'],
       ['F11', 'koko näyttö'],
+      ['Alt + N', 'pelaajien nimet kuninkaiden päällä päälle tai pois'],
       ['Ctrl + Z', 'kumoa viimeisin muutos karttaa väärentäessä'],
     ]
     : [
@@ -133,6 +135,7 @@ function keys(): readonly HelpRow[] {
       ['Enter', 'write a chat message or a command (/help lists the commands)'],
       ['§ or `', '2×: ping your ally (also on the minimap); type a text if you like, Enter sends and Esc cancels; hold + drag: draw'],
       ['F11', 'fullscreen'],
+      ['Alt + N', 'show or hide player names above kings'],
       ['Ctrl + Z', 'undo last edit while forging a map'],
     ];
 }
@@ -250,7 +253,7 @@ class MapSizePicker {
 }
 
 /** Kaksiasentoinen valinta (Päällä / Pois). */
-class TogglePicker {
+export class TogglePicker {
   readonly el: HTMLElement;
   private onBtn: HTMLButtonElement;
   private offBtn: HTMLButtonElement;
@@ -264,6 +267,14 @@ class TogglePicker {
     setAttr(this.onBtn, 'aria-pressed', String(v));
     setAttr(this.offBtn, 'aria-pressed', String(!v));
   }
+}
+
+export const kingNamesLabel = (): string => tr('Player names above kings', 'Pelaajien nimet kuninkaiden päällä');
+/** Ottelun valikon kytkin kuninkaiden nimille otsikkoineen. */
+export function kingNamesToggle(on: boolean, set: (on: boolean) => void): { parts: HTMLElement[]; toggle: TogglePicker } {
+  const toggle = new TogglePicker(kingNamesLabel(), set);
+  toggle.set(on);
+  return { parts: [h('span', { class: 'otsake' }, `${kingNamesLabel()} (${KING_NAMES_KEY.label})`), toggle.el], toggle };
 }
 
 /** Vuodenajan valinta (Kesä / Syksy / Talvi / Kevät). */
@@ -956,6 +967,7 @@ export class PauseMenu {
   private languagePicker!: LanguagePicker;
   private audioControls!: AudioControls;
   private currentSpeed = 1;
+  private kingNamesToggle!: TogglePicker;
   private currentAudio: AudioSettings;
   private currentLang: Lang;
 
@@ -969,9 +981,11 @@ export class PauseMenu {
       speed(v: number): void;
       setAudio(p: Partial<AudioSettings>): void;
       setLanguage(lang: Lang): void;
+      setKingNames(on: boolean): void;
       restart(): void;
       quit(): void;
     },
+    private kingNames = true,
   ) {
     this.currentAudio = { ...audio };
     this.currentLang = language;
@@ -990,6 +1004,8 @@ export class PauseMenu {
     });
     this.languagePicker.set(this.currentLang);
     this.audioControls = new AudioControls(this.currentAudio, (p) => this.act.setAudio(p));
+    const names = kingNamesToggle(this.kingNames, (on) => this.act.setKingNames(on));
+    this.kingNamesToggle = names.toggle;
     const card = h('div', { class: 'pergamentti revittu kortti' },
       h('h1', {}, tr('Paused', 'Tauko')),
       h('div', { class: 'palstat' },
@@ -997,7 +1013,7 @@ export class PauseMenu {
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.picker.el,
           h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
           h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
-          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(),
+          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
           h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
           button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
           button(tr('Quit match', 'Lopeta ottelu'), this.act.quit)),
@@ -1015,6 +1031,7 @@ export class PauseMenu {
 
   setSpeed(v: number): void { this.currentSpeed = v; this.picker.set(v); }
   setAudio(s: AudioSettings): void { this.currentAudio = { ...s }; this.audioControls.sync(s); }
+  setKingNames(on: boolean): void { this.kingNames = on; this.kingNamesToggle.set(on); }
   open(on: boolean): void { this.el.hidden = !on; if (on) this.first.focus(); }
 }
 

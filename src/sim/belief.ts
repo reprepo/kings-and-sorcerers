@@ -1262,7 +1262,8 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
     const owner = w.players[u.owner];
     b.enemies.push({
       id: u.id, kind, x: u.x, y: u.y, px: u.px, py: u.py, hp, maxHp, state: stateSeen(u),
-      ...(w.colored ? { owner: u.owner, faction: owner.faction, color: owner.color } : {}),
+      // Kuninkaan omistaja kerrotaan aina, jotta sen päälle voi kirjoittaa pelaajan nimen. Valejoukko näyttää omistajansa kuninkaalta.
+      ...(w.colored ? { owner: u.owner, faction: owner.faction, color: owner.color } : kind === 'commander' ? { owner: u.owner } : {}),
       ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}),
     });
   }
@@ -1332,7 +1333,7 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
     if (u.burrowed && !b.allyLinked) continue;
     if (!lit(u)) continue;
     b.allyUnits.push({
-      id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py,
+      id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, owner: u.owner,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction, ...(w.colored ? { color: w.players[u.owner].color } : {}),
       ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u), ...(u.fakeTree ? { fakeTree: true as const } : {}),
       ...(u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),

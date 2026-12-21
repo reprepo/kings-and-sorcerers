@@ -6,7 +6,7 @@ import type { LobbyClient, LobbyState, RemoteGame } from '../net/client';
 import { AudioControls } from './audio-controls';
 import { button, h, setAttr, setText, show } from './dom';
 import { LanguagePicker } from './hud';
-import { helpSection } from './menus';
+import { helpSection, kingNamesToggle, type TogglePicker } from './menus';
 import { fullscreenButton } from './fullscreen';
 import { inkPlainButtons } from './ink';
 import { matchNotice, pausesText, rematch, speedName, type NetNow, type Notice } from './online';
@@ -77,14 +77,15 @@ export class NetMenu {
   private sure!: HTMLElement;
   private audioControls!: AudioControls;
   private languagePicker!: LanguagePicker;
+  private kingNamesToggle!: TogglePicker;
   private currentAudio: AudioSettings;
   private currentLang: Lang;
   private spectating = false;
   private lastNet: NetState | null = null;
 
   constructor(
-    private opts: { speed: number; ffa?: boolean; team?: boolean; audio: AudioSettings; language: Lang; map?: MapKind },
-    private act: { close(): void; pause(): void; resign(): void; quit(): void; setAudio(p: Partial<AudioSettings>): void; setLanguage(lang: Lang): void },
+    private opts: { speed: number; ffa?: boolean; team?: boolean; audio: AudioSettings; language: Lang; map?: MapKind; kingNames?: boolean },
+    private act: { close(): void; pause(): void; resign(): void; quit(): void; setAudio(p: Partial<AudioSettings>): void; setLanguage(lang: Lang): void; setKingNames(on: boolean): void },
   ) {
     this.currentAudio = { ...opts.audio };
     this.currentLang = opts.language;
@@ -105,6 +106,8 @@ export class NetMenu {
       this.act.setLanguage(lang);
     });
     this.languagePicker.set(this.currentLang);
+    const names = kingNamesToggle(o.kingNames ?? true, (on) => this.act.setKingNames(on));
+    this.kingNamesToggle = names.toggle;
     this.resign = button(tr('Resign match', 'Luovuta ottelu'), () => this.ask(true));
     this.quitBtn = button(tr('Quit to main menu', 'Lopeta ja palaa alkuvalikkoon'), this.act.quit, { cls: 'paanappi' });
     show(this.quitBtn, this.spectating);
@@ -125,7 +128,7 @@ export class NetMenu {
           this.first, this.pause, this.pauses,
           h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
           h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
-          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(),
+          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
           speedLine,
           this.resign, this.sure, this.quitBtn),
         helpSection(o.map)));
@@ -143,6 +146,7 @@ export class NetMenu {
 
   private ask(on: boolean): void { show(this.sure, on); show(this.resign, !on); }
   setAudio(s: AudioSettings): void { this.currentAudio = { ...s }; this.audioControls.sync(s); }
+  setKingNames(on: boolean): void { this.opts.kingNames = on; this.kingNamesToggle.set(on); }
   setSpectating(on: boolean): void {
     this.spectating = on;
     show(this.pause, !on);

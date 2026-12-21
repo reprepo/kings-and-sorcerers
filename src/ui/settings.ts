@@ -92,19 +92,6 @@ export function lineupOf(s: Pick<Settings, 'faction' | 'playMode' | 'allies' | '
   return [me, ...s.allies.map((b) => ({ faction: b.faction, team: 0 as Team, bot: b.level })), ...s.enemies.map((b) => ({ faction: b.faction, team: 1 as Team, bot: b.level }))];
 }
 
-/** Bottien nimet kokoonpanon järjestyksessä (null = ihminen). Saman tason botit numeroidaan: Vaikea tekoäly 1, Vaikea tekoäly 2. */
-export function botNames(levels: readonly (Opponent | null)[]): (string | null)[] {
-  const label = (l: Opponent): string => tr(OPPONENT_LABELS_EN[l], OPPONENT_LABELS_FI[l]);
-  const total = new Map<Opponent, number>(), seen = new Map<Opponent, number>();
-  for (const l of levels) if (l) total.set(l, (total.get(l) ?? 0) + 1);
-  return levels.map((l) => {
-    if (!l) return null;
-    const n = (seen.get(l) ?? 0) + 1;
-    seen.set(l, n);
-    return total.get(l)! > 1 ? `${label(l)} ${n}` : label(l);
-  });
-}
-
 export const SEASON_LIST: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
 export const SEASON_CHOICES: readonly { value: Season; readonly label: string }[] = SEASON_LIST.map((value) => ({
   value,
@@ -150,6 +137,8 @@ export interface Settings {
   climatePace: ClimatePace;
   /** Siirrytäänkö koko näyttöön, kun ottelu alkaa. */
   autoFullscreen: boolean;
+  /** Näkyvätkö pelaajien nimet kuninkaiden päällä (Alt+N). */
+  kingNames: boolean;
   /** Verkkopelin huoneen luonti: pelaajamäärä ja palvelin. */
   onlinePlayers: number;
   onlineServer: OnlineServer;
@@ -174,7 +163,7 @@ export function parseSettings(raw: string | null): Settings {
     rivals: [{ faction: 'noble', level: 'normal' }], teamSpawn: 'sides', mapKind: 'classic', mapSize: 'medium', name: '',
     musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false,
     language: DEFAULT_LANG, seasons: true, dayNight: true,
-    startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true, onlinePlayers: 2, onlineServer: 'cloudflare',
+    startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true, kingNames: true, onlinePlayers: 2, onlineServer: 'cloudflare',
   };
   if (!raw) return out;
   try {
@@ -198,6 +187,7 @@ export function parseSettings(raw: string | null): Settings {
     if (o?.language === 'fi' || o?.language === 'en') out.language = o.language;
     if (typeof o?.seasons === 'boolean') out.seasons = o.seasons;
     if (typeof o?.dayNight === 'boolean') out.dayNight = o.dayNight;
+    if (typeof o?.kingNames === 'boolean') out.kingNames = o.kingNames;
     if (SEASON_LIST.includes(o?.startSeason as Season)) out.startSeason = o!.startSeason!;
     if (typeof o?.startNight === 'boolean') out.startNight = o.startNight;
     if (CLIMATE_PACE_LIST.includes(o?.climatePace as ClimatePace)) out.climatePace = o!.climatePace!;

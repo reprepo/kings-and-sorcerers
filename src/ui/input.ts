@@ -1,5 +1,5 @@
 // Hiiri ja näppäimistö: muuttaa tapahtumat ottelun toiminnoiksi.
-import { GLOBAL_KEYS } from './hotkeys';
+import { GLOBAL_KEYS, KING_NAMES_KEY } from './hotkeys';
 import type { Box } from './logic';
 import { isMarkKey, MarkGesture } from './mark-gesture';
 import type { Match } from './match';
@@ -313,6 +313,12 @@ export class Input {
         m.stepSpacing(k === 'z' ? 1 : -1);
         return;
       }
+    }
+    // Alt+N: pelaajien nimet kuninkaiden päällä. Muut Alt-yhdistelmät ohitetaan alempana. AltGr (Ctrl+Alt) ei käy.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === KING_NAMES_KEY.code) {
+      e.preventDefault();
+      if (!e.repeat) m.toggleKingNames();
+      return;
     }
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
     // Macilla Cmd käy Ctrl:n paikalle ryhmän tallennuksessa ja piirroksen kumoamisessa. Muut Cmd-yhdistelmät kuuluvat selaimelle.

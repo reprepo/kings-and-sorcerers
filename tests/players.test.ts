@@ -261,7 +261,7 @@ function idsIn(x: unknown, key = '', out = new Set<number>()): Set<number> {
   if (typeof x === 'number') { if (/^(id|unitIds|targetId|key)$/.test(key)) out.add(x); }
   else if (x instanceof Map) for (const [k, v] of x) { idsIn(k, 'key', out); idsIn(v, '', out); }
   else if (Array.isArray(x)) for (const v of x) idsIn(v, key, out);
-  else if (x && typeof x === 'object' && !ArrayBuffer.isView(x)) for (const [k, v] of Object.entries(x)) if (k !== 'log') idsIn(v, k, out); // lokin rivit numeroidaan pelaajittain
+  else if (x && typeof x === 'object' && !ArrayBuffer.isView(x)) for (const [k, v] of Object.entries(x)) if (k !== 'log' && k !== 'players') idsIn(v, k, out); // lokin rivit numeroidaan pelaajittain, ja players-listan id on pelaajan numero
   return out;
 }
 /** Kaikki luvut JSON-muodossa, kuten ne verkossa kulkisivat. */
