@@ -285,7 +285,7 @@ export class Figure {
       : wing !== null && flaps(o.kind, o.faction) ? flapArt(o.kind, o.faction, flapFrame(wing), o.look === 'enemy' ? 'enemy' : 'own') : o.landed && o.kind === 'griffinRider' ? `unit.griffinRider.landed.${o.look}` : under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
       : o.kind === 'worker' && (o.look === 'own' || o.look === 'enemy') && o.now - this.lunge.born < AXE_MS ? `unit.worker.${o.faction}.wood.${o.look}` // taistelee kirveellä
       : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}`
-      : rowing ? `unit.${o.kind as 'scout' | 'messenger'}.${o.faction}.row${live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004 && Math.floor(o.now / 380 + hash(this.id, 7) * 2) % 2 ? 1 : 0}.${o.look}`
+      : rowing ? `unit.${o.kind as 'scout' | 'messenger'}.${o.faction}.row${live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004 && Math.floor(o.now / 380 + hash(this.id, 7) * 2) % 2 ? 1 : 0}${o.crew && o.kind === 'scout' ? '.pupil' : ''}.${o.look}` as ArtName
       : dived ? 'unit.submarine.dived'
       : ship && o.look === 'own' && o.crew ? `unit.${o.kind as 'transportShip'}.${o.faction}.own.crew${o.crew}` : unitArt(o.kind, o.faction, o.look);
     const name = teamArt(plain, o.color); // omistajan aulaväri; ilman sitä oma sininen ja vihollinen punainen
