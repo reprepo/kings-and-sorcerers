@@ -300,7 +300,9 @@ describe('ilmasota oikeissa otteluissa', () => {
     // Tallin jälkeen mitta3 ratkeaa 11 minuutissa ennen ilmajoukkoja, joten takaisin mitta11:een (docs/VAIHE6.md, Talli).
     // Viisaiden tornin jälkeen mitta11:ssä ei nähdä maihinlaskua, mitta0:ssa Noble laskee taas maihin (21 min).
     // Kun hajallaan olevia kaivoksia tuli kaksi lisää, mitta0:ssa Noble aloittaen ei nähdä maihinlaskua, Brute aloittaen Brute laskee maihin.
-    const a = played('mitta0', 'hard', 'brute'), b = played('mitta0', 'hard', 'brute');
+    // Kun klikattu hyökkäyskohde meni kaiken edelle, Brute aloittaen ei enää, Noble aloittaen taas (10 maihinlaskua). Koeajossa
+    // mitta0–11 kummallakin aloittajalla maihinlasku nähtiin 9 ottelussa 24:stä, molemmilta ryhmittymiltä.
+    const a = played('mitta0', 'hard', 'noble'), b = played('mitta0', 'hard', 'noble');
     expect(a.trace === b.trace).toBe(true);
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);
     expect(a.landed[0] + a.landed[1]).toBeGreaterThan(0);
