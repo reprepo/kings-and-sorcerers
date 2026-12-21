@@ -725,6 +725,7 @@ function namedStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boo
   const near = Math.max(ACQUIRE_RADIUS, weapon.range) + CHASE_SHIFT;
   if (isBuilding(t)) {
     if (!last || (!a.onsite && rectDist(u, t) > near)) return passBy(w, u);
+    if (fightsBack(w, u, weapon, near)) return null; // lyöjä ensin tavallisin säännöin, sitten takaisin rakennukseen
     if (u.target) disengage(u);
     u.shoreTarget = 0;
     a.onsite = true;
@@ -742,6 +743,13 @@ function namedStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boo
   if (gap < weapon.minRange) { if (!u.rooted) backOff(w, u, t); return true; }
   approachAndStrike(w, u, t);
   return true;
+}
+
+/** Lyökö yksikköä juuri nyt vihollinen, johon se pystyy ja joka on lähellä. Klikatun rakennuksen piirittäjä vastaa sille. */
+function fightsBack(w: World, u: Unit, weapon: Weapon, near: number): boolean {
+  if (u.attacker === 0 || w.tick - u.attackedAt > RETALIATE_TICKS) return false;
+  const by = w.byId.get(u.attacker);
+  return by !== undefined && !by.dead && hostile(u.team, by) && !spared(u.team, by) && noticeable(w, by) && aimsAt(u, weapon, by) && dist(u, by) <= near;
 }
 
 /** Matkalla klikatun kohteen luo: ei pysähdytä muiden takia, mutta kentauri ampuu ohi juostessaan. */
