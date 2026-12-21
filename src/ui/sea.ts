@@ -2,7 +2,7 @@
 // Säännöt seuraavat simulaatiota (sim/transport.ts): laivaan noustaan ja siitä lasketaan maihin SHIP_REACH-etäisyydeltä.
 import { tr } from '../i18n';
 import { isShip } from '../sim/data';
-import { SHIP_REACH } from '../sim/transport';
+import { SHIP_REACH, SHORE_INSET } from '../sim/transport';
 import { T, type UnitKind, type Vec } from '../sim/types';
 import { canHit, canHitBuildings, isArmed, targetLayer } from './logic';
 import { helpOnArchipelago } from './names';
@@ -24,8 +24,16 @@ function near(known: KnownAt, p: Vec, reach: number, test: (t: number) => boolea
   return false;
 }
 
-/** Onko laiva tarpeeksi lähellä rantaa, että siihen voi nousta tai siitä voi laskea maihin. */
-export const shipAtShore = (known: KnownAt, ship: Vec): boolean => near(known, ship, SHIP_REACH, isShore);
+/** Onko laiva tarpeeksi lähellä rantaa, että siihen voi nousta. Kuten simulaatio (transport.ts shoreSpot): rantaruudun kohta,
+ *  jolla joukko voi seistä, on laivan ulottuvilla. Pieni vara, jottei rajalla luvata liikoja. */
+export function shipAtShore(known: KnownAt, ship: Vec): boolean {
+  const r = Math.ceil(SHIP_REACH) + 1, reach = SHIP_REACH - 0.1;
+  const clamp = (v: number, lo: number): number => Math.max(lo + SHORE_INSET, Math.min(lo + 1 - SHORE_INSET, v));
+  for (let y = Math.floor(ship.y) - r; y <= Math.floor(ship.y) + r; y++) for (let x = Math.floor(ship.x) - r; x <= Math.floor(ship.x) + r; x++) {
+    if (isShore(known(x, y)) && Math.hypot(clamp(ship.x, x) - ship.x, clamp(ship.y, y) - ship.y) <= reach) return true;
+  }
+  return false;
+}
 
 /** Purkukohdan arvio laivalle: 'ok', 'noShore' (keskellä merta) tai 'inland' (laiva pysähtyy lähimpään veteen, joka on kaukana). */
 export type UnloadSpot = 'ok' | 'noShore' | 'inland';
