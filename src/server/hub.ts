@@ -4,6 +4,7 @@ import {
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
+import { pickBotNames } from '../sim/bot-names';
 import { Runner, TIMING, type MatchLike, type Timing } from './runner';
 
 const randomBytes = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
@@ -336,6 +337,9 @@ class Room {
     });
     const seed = this.seed || randomHex(6);
     for (const p of this.humans) { p.ready = false; p.last = []; }
+    // Botit saavat joka ottelussa uudet hauskat nimet. Huoneessa ne ovat Botti 1, Botti 2 jne.
+    const botNames = pickBotNames(seed, active.filter((a) => a.occ.kind === 'ai').length, active.flatMap((a) => (a.occ.kind === 'human' ? [a.occ.name] : [])));
+    const names = active.map((a) => (a.occ.kind === 'human' ? a.occ.name : botNames.shift()!));
     try {
       const match = this.hub.options.createMatch({
         seed, mapSize: MAP_SIZES[this.mapSize],
@@ -348,8 +352,8 @@ class Room {
         startSeason: this.startSeason,
         startNight: this.startNight,
         climatePace: this.climatePace,
-        players: active.map((a) => ({
-          faction: a.occ.faction, team: a.team, control: 'seat', name: a.occ.kind === 'human' ? a.occ.name : AI_NAMES[a.occ.level], // nimi näkyy myös liittolaisille
+        players: active.map((a, i) => ({
+          faction: a.occ.faction, team: a.team, control: 'seat', name: names[i]!, // nimi näkyy myös liittolaisille
           ...(ffa ? { color: a.lobbySeat } : {}),
         })),
       });
@@ -357,7 +361,7 @@ class Room {
       let thinkers = 0; // jokainen tekoäly ajattelee eri askelilla, jottei yksittäinen askel veny
       const players = active.map((a, i) => {
         const ai = a.occ.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), a.occ.level, randomHex(6), thinkers++) : null; // oma siemen, ei kartan
-        const name = a.occ.kind === 'human' ? a.occ.name : AI_NAMES[a.occ.level];
+        const name = names[i]!;
         return { team: a.team, human: !ai, name, faction: a.occ.faction, color: a.lobbySeat, ...(ai ? { think: () => ai.think() } : {}) };
       });
       this.phase = 'match';

@@ -10,7 +10,8 @@ import { button, copyButton, h, setAttr, setText, show } from './dom';
 import { SpeedPicker } from './hud';
 import { icon } from './icons';
 import { inkPlainButtons } from './ink';
-import { FactionPicker } from './menus';
+import { KING_NAMES_KEY } from './hotkeys';
+import { FactionPicker, kingNamesLabel, TogglePicker } from './menus';
 import { FACTION_NAMES } from './names';
 import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, ONLINE_PLAYERS, cloudflareRecommended, withMapKind, withOnlinePlayers, type Settings } from './settings';
@@ -100,6 +101,7 @@ class EntryCard {
   private name: HTMLInputElement;
   private code: HTMLInputElement;
   private faction: FactionPicker;
+  private kingNames: TogglePicker;
   private create: HTMLButtonElement;
   private options = h('div', { class: 'pino' });
   private error = h('p', { class: 'virhe', role: 'alert' });
@@ -109,6 +111,8 @@ class EntryCard {
     this.code = h('input', { id: 'koodi', class: 'koodi', type: 'text', maxlength: '12', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'ABCDE', value: initialCode });
     this.faction = new FactionPicker((f) => this.setFaction(f));
     this.faction.set(settings.faction);
+    this.kingNames = new TogglePicker(kingNamesLabel(), (kingNames) => { this.kingNames.set(kingNames); this.change({ kingNames }); });
+    this.kingNames.set(settings.kingNames);
     this.name.addEventListener('input', () => this.change({ name: this.name.value }));
     this.code.addEventListener('input', () => { const c = tidyCode(this.code.value); if (c !== this.code.value) this.code.value = c; this.fail(''); });
     this.create = button(tr('Create room', 'Luo huone'), () => lobby.create(
@@ -139,6 +143,7 @@ class EntryCard {
       h('h1', {}, tr('Online', 'Verkkopeli')),
       h('p', { class: 'johdanto' }, tr('Play against a friend online. One creates a room and the other joins with the code.', 'Pelaa kaveria vastaan verkossa. Toinen luo huoneen, ja toinen liittyy siihen koodilla.')),
       h('div', { class: 'nimirivi' }, h('label', { for: 'nimi' }, tr('Your name', 'Nimesi')), this.name),
+      h('div', { class: 'nimirivi' }, h('span', { class: 'otsake' }, `${kingNamesLabel()} (${KING_NAMES_KEY.label})`), this.kingNames.el),
       h('h2', {}, tr('Choose your faction', 'Valitse puolesi')), this.faction.el,
       h('div', { class: 'palstat puolikkaat' },
         h('div', { class: 'pino' },
@@ -185,6 +190,7 @@ class EntryCard {
     this.drawOptions();
     this.name.value = s.name;
     this.faction.set(s.faction);
+    this.kingNames.set(s.kingNames);
     if (code) this.code.value = code;
     (s.name ? code ? this.code : this.create : this.name).focus();
   }

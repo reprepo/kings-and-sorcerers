@@ -10,7 +10,7 @@ import { createScenario } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
 import { MAP_SIZES, type MatchSetup } from '../src/sim/types';
 import { canAddSeat, canBegin, canCloseSeat, isLargeMapRequired, seatGroups, waitingFor } from '../src/ui/online';
-import { botNames, canAddBot, fixLineup, lineupOf, parseSettings, playerCount, practiceAllowed, sizeAllowed, type Settings } from '../src/ui/settings';
+import { canAddBot, fixLineup, lineupOf, parseSettings, playerCount, practiceAllowed, sizeAllowed, type Settings } from '../src/ui/settings';
 
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
@@ -174,10 +174,9 @@ describe('yksinpelin kokoonpano', () => {
     expect(fixLineup(base({ enemies: [], rivals: [] })).settings).toMatchObject({ enemies: [bot()], rivals: [bot()] });
   });
 
-  it('kokoonpano säilyy tallennuksen yli, ja bottien nimet numeroidaan saman tason sisällä', () => {
+  it('kokoonpano säilyy tallennuksen yli', () => {
     const s = fixLineup(base({ playMode: 'ffa', allies: [bot('easy')], enemies: [bot('hard')], rivals: [bot(), bot('hard'), bot()], teamSpawn: 'random' })).settings;
     expect(parseSettings(JSON.stringify(s))).toEqual(s);
-    expect(botNames([null, 'normal', 'hard', 'normal'])).toEqual([null, 'Tavallinen tekoäly 1', 'Vaikea tekoäly', 'Tavallinen tekoäly 2']);
   });
 });
 

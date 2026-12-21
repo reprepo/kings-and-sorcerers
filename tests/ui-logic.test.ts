@@ -265,7 +265,7 @@ describe('aika ja asetukset', () => {
     expect(old.enemies.length).toBeGreaterThan(0);
   });
   it('rikkinäiset asetukset palautuvat oletukseen', () => {
-    const def = { seed: '', speed: 1, faction: 'brute', playMode: 'teams', allies: [], enemies: [{ faction: 'noble', level: 'normal' }], rivals: [{ faction: 'noble', level: 'normal' }], teamSpawn: 'sides', mapKind: 'classic', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true, startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true, onlinePlayers: 2, onlineServer: 'cloudflare' };
+    const def = { seed: '', speed: 1, faction: 'brute', playMode: 'teams', allies: [], enemies: [{ faction: 'noble', level: 'normal' }], rivals: [{ faction: 'noble', level: 'normal' }], teamSpawn: 'sides', mapKind: 'classic', mapSize: 'medium', name: '', musicVolume: DEFAULT_MUSIC_VOLUME, sfxVolume: DEFAULT_SFX_VOLUME, muted: false, language: 'en', seasons: true, dayNight: true, startSeason: 'summer', startNight: false, climatePace: 'normal', autoFullscreen: true, kingNames: true, onlinePlayers: 2, onlineServer: 'cloudflare' };
     expect(parseSettings('{oops')).toEqual(def);
     expect(parseSettings('null')).toEqual(def);
     expect(parseSettings('{"seed":"äö","speed":7}')).toEqual({ ...def, seed: 'äö' });

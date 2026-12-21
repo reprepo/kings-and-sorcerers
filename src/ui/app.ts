@@ -16,7 +16,8 @@ import { randomSeed } from './logic';
 import { Match } from './match';
 import { StartMenu } from './menus';
 import { codeFromHash } from './online';
-import { botNames, fixLineup, lineupOf, loadSettings, saveSettings, type Settings } from './settings';
+import { pickBotNames } from '../sim/bot-names';
+import { fixLineup, lineupOf, loadSettings, saveSettings, type Settings } from './settings';
 import { MenuShowcase } from './showcase';
 
 declare global {
@@ -113,8 +114,10 @@ export class App {
       this.close();
       const mapSize = MAP_SIZES[cfg.mapSize];
       const climate = { startSeason, startNight, climatePace };
-      const botName = botNames(lineup.map((p) => p.bot));
       const code = seed || randomSeed();
+      // Botit saavat joka ottelussa uudet hauskat nimet ottelun siemenestä.
+      const funNames = pickBotNames(code, lineup.length - 1, cfg.name ? [cfg.name] : []);
+      const botName = lineup.map((p, i) => (p.bot ? funNames[i - 1]! : null));
       const { match, dev } = createLocalMatch(practice ? practiceSetup(code, faction, mapSize, seasons, dayNight, climate) : {
         seed: code, mapSize, ...(mapKind === 'classic' ? {} : { mapKind }), forgedStart: false, seasons, dayNight, ...climate,
         ...(ffa ? { ffa: true } : lineup.length > 2 ? { teamSpawn } : {}),
@@ -136,6 +139,7 @@ export class App {
           setAudio: (p) => this.setAudio(p),
           language: this.settings.language,
           setLanguage: (l) => this.setLanguage(l),
+          kingNames: this.settings.kingNames, setKingNames: (on) => this.setKingNames(on),
           restart: (s) => void this.start(s, cfg),
           fresh: () => void this.start('', cfg),
           quit: () => this.quit(),
@@ -166,6 +170,7 @@ export class App {
         setAudio: (p) => this.setAudio(p),
         language: this.settings.language,
         setLanguage: (l) => this.setLanguage(l),
+        kingNames: this.settings.kingNames, setKingNames: (on) => this.setKingNames(on),
         restart: () => void this.startTutorial(faction, part),
         fresh: () => void this.startTutorial(faction, part),
         retryStep: (step) => void this.startTutorial(faction, part, step),
@@ -226,6 +231,7 @@ export class App {
         setAudio: (p) => this.setAudio(p),
         language: this.settings.language,
         setLanguage: (l) => this.setLanguage(l),
+        kingNames: this.settings.kingNames, setKingNames: (on) => this.setKingNames(on),
         quit: () => { this.lobby.leave(); this.quit(); },
       }, this.audio, undefined, { lobby: this.lobby, game, toRoom: () => this.openOnline('') }), renderer);
     } catch (e) {
@@ -249,6 +255,13 @@ export class App {
     this.audio.applySettings(this.settings);
     this.menu.sync(this.settings);
     this.match?.setAudio(this.settings);
+  }
+
+  private setKingNames(kingNames: boolean): void {
+    this.settings = { ...this.settings, kingNames };
+    saveSettings(this.settings);
+    this.menu.sync(this.settings);
+    this.match?.setKingNames(kingNames);
   }
 
   private setLanguage(language: Lang): void {

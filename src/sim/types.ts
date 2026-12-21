@@ -282,7 +282,7 @@ export interface CorpseView { id: number; kind: UnitKind; x: number; y: number; 
 export interface EnemyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState;
-  owner?: PlayerId; faction?: Faction; color?: number;
+  owner?: PlayerId; faction?: Faction; color?: number; // owner: kun pelaajia on yli kaksi, ja kuninkaalla aina
   rowing?: true;          // lähetti tai scout soutaa vedessä
   shieldWall?: true;      // kilpimies on kilpimuurissa
   stunned?: true;         // tainnutettu juuri nyt
@@ -303,6 +303,7 @@ export interface PlayerSummary { id: PlayerId; faction: Faction; color: number; 
 export interface AllyView {
   id: number; kind: UnitKind; x: number; y: number; px: number; py: number;
   hp: number; maxHp: number; state: UnitState; burrowed: boolean; faction: Faction;
+  owner?: PlayerId;       // liittolainen, jonka joukko on (kuninkaan ja kuljetuksen viirin nimeä varten)
   rowing?: true;          // lähetti tai scout soutaa vedessä
   submerged?: true;       // liittolaisen sukellusvene on sukelluksissa (vihollinen ei näe sitä)
   shieldWall?: true;      // kilpimies on kilpimuurissa
@@ -489,7 +490,7 @@ export interface GameView {
   omniscient?: boolean;     // true = kaikkinäkevä katsojatila
   spectateMode?: SpectatorMode;
   spectateTarget?: PlayerId | null;
-  players?: PlayerSummary[];
+  players?: PlayerSummary[]; // ottelun pelaajat nimineen (kuninkaiden nimet)
 }
 
 /** Totuus, jonka saa pyytää vasta ottelun päätyttyä. team: 0 = katsojan puoli, 1 = vastapuoli. Maasto on katsojan puolen kannalta. */

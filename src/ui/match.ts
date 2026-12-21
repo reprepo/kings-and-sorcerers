@@ -51,6 +51,7 @@ import type { EliminatedNotice } from '../net/protocol';
 import { ChatBox, type LogTabs } from './chat';
 import type { LocalSession } from './local';
 import { LocalControls, type Carry } from './local-controls';
+import { KingNames } from './king-names';
 import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText, setHelpMap } from './names';
 import { formatTime, resolveBox } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
@@ -145,6 +146,9 @@ export interface MatchActions {
   setAudio(patch: Partial<AudioSettings>): void;
   language: Lang;
   setLanguage(lang: Lang): void;
+  /** Pelaajien nimet kuninkaiden päällä. */
+  kingNames: boolean;
+  setKingNames(on: boolean): void;
   restart(seed: string): void;
   fresh(): void;
   retryStep?(stepIndex: number): void; // aloittaa tutoriaalin suoraan hävitystä vaiheesta
@@ -217,6 +221,8 @@ export class Match {
   private input: Input;
   private local: LocalControls | null = null;   // yksinpelin chat ja devmode
   private marks: TeamMarks;                     // pingit ja piirrokset omalle puolelle
+  private kingNames: KingNames;                 // pelaajien nimet kuninkaiden päällä
+  private kingNamesOn: boolean;
   private worldAudio: WorldAudioTracker;
   private ready = false;
   private tutorial: TutorialGame | null = null;
@@ -273,8 +279,9 @@ export class Match {
     this.thralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
     if (link) this.net = this.goOnline(link);
     else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, this.view.mapKind ?? 'classic', {
-      resume: () => this.openMenu(false), speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
-    });
+      resume: () => this.openMenu(false), speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l),
+      setKingNames: (on) => act.setKingNames(on), restart: () => act.restart(this.game.seed), quit: () => act.quit(),
+    }, act.kingNames);
     this.mail = this.makeMail();
     this.marks = new TeamMarks({
       toScreen: (p) => this.renderer.tileToScreen(p),
@@ -284,10 +291,15 @@ export class Match {
       play: (name) => this.audio.play(name), say: (t) => this.hud.say(t),
     });
     this.minimap.marks = this.marks.store;
+    this.kingNamesOn = act.kingNames;
+    this.kingNames = new KingNames({
+      toScreen: (p) => this.renderer.tileToScreen(p),
+      headAt: (kind, f, p, low) => { const b = this.bodyAt(kind, f, p, low); return { x: b.sx, y: b.sy - b.tall - 2 }; },
+    });
     if (link) link.game.onMark = (m) => this.marks.receive(m);
     this.hudBox = h('div', { class: 'hud' }, h('div', { class: 'ylarivi' }, this.hud.top), this.minimap.el, this.panel.el, this.groupsBar.el, this.thralls.el, this.mail.el, this.hud.logBox, this.hud.toast, this.hud.centerNotice, this.hud.signs, this.hud.cursor);
     inkMatchButtons(this.hudBox); // napit musteella kuten valikoissa
-    this.el.append(this.marks.under, this.hudBox, this.marks.over, (this.net?.menu ?? this.pauseMenu!).el);
+    this.el.append(this.kingNames.el, this.marks.under, this.hudBox, this.marks.over, (this.net?.menu ?? this.pauseMenu!).el);
     // Hiirellä painettu nappi ei jää kohdistetuksi, jottei välilyönti paina sitä uudestaan.
     this.hudBox.addEventListener('click', (e) => {
       if (e.detail > 0 && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
@@ -360,6 +372,7 @@ export class Match {
     this.editor?.destroy();
     if (this.net) this.net.link.game.onForged = this.net.link.game.onMark = null;
     this.marks.destroy();
+    this.kingNames.destroy();
     this.local?.destroy();
     this.audio.setPaused(false);
     this.hud.destroy();
@@ -436,6 +449,7 @@ export class Match {
     this.updatePreview();
     this.updateCursor(); // asettaa myös loitsun tähtäyksen ja muokkaustilan piirroksen
     this.renderer.frame(this.view, this.ended ? 1 : this.acc, this.overlay);
+    this.kingNames.frame(this.view, this.ended ? 1 : this.acc, this.kingNamesOn && !this.tutorial);
     this.local?.frame(now, dt);
     this.marks.frame(!this.net || this.net.state.online);
     this.hud.setErasable(this.marks.store.strokes.length > 0);
@@ -724,7 +738,7 @@ export class Match {
   private goOnline(link: NetLink): Online {
     const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
     const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
-    const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, team: this.view.ally !== null, audio: this.act.audio, language: this.act.language, map: this.view.mapKind ?? 'classic' }, {
+    const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, team: this.view.ally !== null, audio: this.act.audio, language: this.act.language, map: this.view.mapKind ?? 'classic', kingNames: this.act.kingNames }, {
       close: () => this.openMenu(false),
       pause: () => this.togglePause(),
       resign: () => {
@@ -736,6 +750,7 @@ export class Match {
       quit: () => this.act.quit(),
       setAudio: (p) => this.act.setAudio(p),
       setLanguage: (l) => this.act.setLanguage(l),
+      setKingNames: (on) => this.act.setKingNames(on),
     });
     game.onForged = (unitId, _, result) => {
       if (this.editor?.unitId === unitId) this.editor.answer(result);
@@ -872,6 +887,18 @@ export class Match {
   }
 
   setSpeed(v: number): void { this.speed = v; this.hud.setSpeed(v); this.pauseMenu?.setSpeed(v); }
+  /** Asetus muuttui (valikosta, Alt+N:llä tai toisesta näkymästä). */
+  setKingNames(on: boolean): void {
+    this.kingNamesOn = on;
+    this.pauseMenu?.setKingNames(on);
+    this.net?.menu.setKingNames(on);
+  }
+  /** Alt+N: nimet päälle tai pois. */
+  toggleKingNames(): void {
+    const on = !this.kingNamesOn;
+    this.act.setKingNames(on);
+    this.hud.say(on ? tr('Player names above kings: on', 'Pelaajien nimet kuninkaiden päällä: päällä') : tr('Player names above kings: off', 'Pelaajien nimet kuninkaiden päällä: pois'));
+  }
   setAudio(s: AudioSettings): void {
     this.muted = s.muted;
     this.hud.setAudio(s);

@@ -132,7 +132,9 @@ export function seatGroups(r: RoomView): SeatGroup[] {
 }
 function seatRow(r: RoomView, s: SeatView, seat: number, host: boolean, movable: boolean, color: number | null): SeatRow {
   const own = seat === r.you, open = s.kind === 'open', closed = s.kind === 'closed';
-  const title = closed ? tr('Closed seat', 'Suljettu paikka') : open ? tr('Open seat', 'Vapaa paikka') : s.kind === 'ai' && s.level ? aiLevelLabel(s.level) : s.name;
+  // Botti on huoneessa numerolla: ottelussa se saa arvotun nimen. Taso näkyy lisätietona.
+  const bot = s.kind === 'ai' ? r.seats.slice(0, seat + 1).filter((x) => x.kind === 'ai').length : 0;
+  const title = closed ? tr('Closed seat', 'Suljettu paikka') : open ? tr('Open seat', 'Vapaa paikka') : bot ? tr(`Bot ${bot}`, `Botti ${bot}`) : s.name;
   return {
     seat, own, host: s.host, faction: s.faction, color: color !== null && !closed ? (PLAYER_COLOR_HEX[color] ?? null) : null,
     title,
@@ -140,7 +142,7 @@ function seatRow(r: RoomView, s: SeatView, seat: number, host: boolean, movable:
       ? tr('Left out of the match', 'Jää pois ottelusta')
       : open
         ? (r.mode === 'ffa' ? tr('Left out if empty', 'Jää pois, jos tyhjä') : tr('Waiting for player', 'Odottaa pelaajaa'))
-        : [own ? tr('you', 'sinä') : '', s.host ? tr('host', 'huoneen luoja') : ''].filter(Boolean).join(', '),
+        : [own ? tr('you', 'sinä') : '', s.host ? tr('host', 'huoneen luoja') : '', bot && s.level ? aiLevelLabel(s.level) : ''].filter(Boolean).join(', '),
     state: closed ? 'closed' : open ? 'open' : !s.connected ? 'lost' : s.ready ? 'ready' : 'notReady',
     canTake: open && movable, canClose: open && host && canCloseSeat(r, seat), canOpen: closed && host,
     canAddAi: open && host && r.ai, ai: host && s.kind === 'ai' ? s.level : null,
