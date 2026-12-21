@@ -31,7 +31,7 @@ export interface Step {
   own?: boolean;           // attack: kohde on omalla puolella ja tuhotaan (raze.ts)
   spell?: SpellKind;       // cast
   gather?: Gather;
-  site?: Site;             // build, assist ja repair
+  site?: Site;             // build, assist, repair ja dismantle
   tiles?: Vec[];           // muurin tai portin ruudut järjestyksessä, kun niitä on monta
   line?: boolean;          // true = joukot sijoitettiin vedetylle linjalle (jokaisella oma hyökkäyskeskipiste)
   area?: AreaSpec;         // BAR-tyylinen dynaaminen ympyräalue (repair, assist, gather, attack, fight)
@@ -82,7 +82,10 @@ export interface AreaState {
   groundTree?: boolean;   // katapultin tai pommittajan aluepuiden raivaus
 }
 
-export interface Gather { kind: 'gold' | 'wood'; tile: number } // kaivoksen vasen yläruutu tai metsäruutu
+// tile = kaivoksen vasen yläruutu tai metsäruutu. held = työläinen pääsi kaivamaan ja pitää kaivospaikkansa kuljetusmatkoillakin (workers.ts)
+export interface Gather { kind: 'gold' | 'wood'; tile: number; held?: boolean }
+/** Hallitun scoutin kaappauspaikka: säteellä BLIND_RADIUS puolen team rakennukset ja joukot jäävät piirtämättä vapautuksen jälkeenkin. */
+export interface Blind { x: number; y: number; team: Team }
 /** Kultakaivos. tile = vasemman yläruudun indeksi idx(x, y). gold = jäljellä oleva kulta. */
 export interface Mine {
   readonly x: number;
@@ -100,7 +103,7 @@ export interface Site { id: number; kind: BuildingKind; x: number; y: number }
 
 /** Rakentajan työ. since = milloin paikalla alettiin odottaa. tiles = muurin ruudut, joita on vielä jäljellä.
  *  dodged = on jo siirtynyt muurin toiselle puolelle, jotta ei jää itse umpikujaan. */
-export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean; auto?: true; unitId?: number } // repair = valmista rakennusta tai konetta (unitId) korjataan, auto = aloitti itse (autorepair.ts)
+export interface BuildJob extends Site { since: number; tiles: Vec[] | null; dodged: boolean; repair?: boolean; dismantle?: true; auto?: true; unitId?: number } // repair = valmista rakennusta tai konetta (unitId) korjataan, dismantle = valmis oma rakennus puretaan (dismantle.ts), auto = aloitti itse (autorepair.ts)
 
 /** Rakennus tai työmaa. Työmaa peittää ruutunsa heti alusta. team on aina omistajan puoli. */
 export interface Building {
@@ -110,7 +113,8 @@ export interface Building {
   hp: number; maxHp: number;
   progress: number;  // 0..1
   done: boolean;
-  builders: number;  // montako rakensi tai korjasi tällä askeleella
+  builders: number;  // montako rakensi, korjasi tai purki tällä askeleella
+  dismantle?: number; // purkamisen edistyminen 0..1, puuttuu = purkamista ei ole aloitettu (dismantle.ts)
   owed: Cost;        // korjauksen hinnasta vielä maksamatta oleva osuus, alle yksi kumpaakin
   queue: Product[];   // työmaankin jonoon saa lisätä joukkoja; koulutus alkaa, kun rakennus valmistuu
   repeat?: boolean;   // valmistunut joukko palaa jonon perään maksamattomana
@@ -141,6 +145,7 @@ export interface ActiveOrder {
   arrivedAt: number;   // milloin omalle paikalle päästiin, 0 = ei vielä
   fakeTree?: true; // kohteeksi käskettiin valepuu, joka on naamioitunut ruutikärry
   targetId: number;
+  seenAt?: number;     // milloin puoli näki käsketyn kohteen viimeksi (combat.ts): sen perässä pysytään vain näkyvissä
   own?: boolean;       // kohde on omalla puolella ja tuhotaan (raze.ts)
   ground?: boolean;    // ampuu suoraan maapisteeseen center
   groundTree?: boolean; // katapultti tai pommittaja ampuu puuruutuun ja lopettaa, kun se kaatuu
@@ -316,6 +321,7 @@ export interface Unit {
   safe: boolean;           // alussa saapuva scout tai oppilas, jota vihollinen ei huomaa ennen kuin se on perillä
   sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai viestinviejää ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
+  blind: Blind[];          // hallinnan jälkeen piirros ei näytä näillä alueilla hallinneen puolen rakennuksia eikä joukkoja (scouts.ts)
 
   // Manaaja ja luurangot (corpses.ts)
   raised: { from: UnitKind; by: number; until: number; hp: number; damage: number } | null; // luuranko: kenestä ja kenen nostama, milloin hajoaa, oma kesto ja vahinkokerroin
@@ -354,12 +360,13 @@ export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
     | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
-    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge';
+    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
   unit?: UnitKind;    // betrayed: kohteena oleva joukko, caught: automaattihallinnan saalis
   what: BuildingKind | null;
   research?: UpgradeKind | ResearchKind;
+  wood?: number;      // dismantled: palautettu puu
   at: Vec;
   unitId: number; // 0 = koskee rakennusta, josta tiedetään aina
 }
@@ -547,7 +554,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     siege: 0, shoreTarget: 0, repairOwed: new Map(), shieldWall: false, parryAt: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, fakeTree: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
     mana: CASTERS[kind]?.start ?? 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false, letGo: null,
-    safe: false, sparedBy: null, sketch: null, raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [],
+    safe: false, sparedBy: null, sketch: null, blind: [], raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [],
     oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceStuck: 0, iceDodge: 0, icePlow: -1,
   };
   w.units.push(u);
@@ -569,4 +576,4 @@ export const cloaked = (w: World, u: Unit): boolean => w.tick < u.cloakUntil;
 export const stateOf = (u: Unit): UnitState =>
   u.target || u.siege || (u.shoreTarget && (!u.active || u.active.onsite)) || (u.active?.ground && u.active.onsite) ? 'fighting' : u.blocked ? 'blocked' : u.active || u.goal ? 'moving' : 'idle';
 
-export const jobOf = (u: Unit): Job | null => (u.build ? (u.build.repair ? 'repair' : 'build') : u.gather ? u.gather.kind : null);
+export const jobOf = (u: Unit): Job | null => (u.build ? (u.build.repair ? 'repair' : u.build.dismantle ? 'dismantle' : 'build') : u.gather ? u.gather.kind : null);

@@ -167,12 +167,12 @@ export class House {
     const prevKind = this.e.b.kind;
     this.e = e; this.winter = winter;
     const b = e.b, stage = stageOf(b.progress), small = isBlock(b.kind), snowy = winter && stage === 'done' && e.mode !== 'chart'; // kartan merkintä näkyy vain musteella
-    const pictures = `${b.kind}${stage}${e.mask}${e.faction}${snowy ? 'W' : ''}${e.dock ?? ''}`;
+    const pictures = `${b.kind}${stage}${e.mask}${e.faction}${snowy ? 'W' : ''}${e.dock ?? ''}c${e.color ?? ''}`;
     if (pictures !== this.pictures) {
       if (this.stage && (this.stage !== stage || prevKind !== b.kind)) this.stageBorn = now; // ensimmäisellä kerralla ei tupruta
       this.stage = stage; this.pictures = pictures;
-      dress(this.body, this.art, buildingArt(b.kind, stage, 'colour', e.enemy, e.faction, e.mask, e.dock), undefined, snowy);
-      dress(this.ink, this.art, buildingArt(b.kind, stage, 'ink', e.enemy, e.faction, e.mask, e.dock));
+      dress(this.body, this.art, buildingArt(b.kind, stage, 'colour', e.enemy, e.faction, e.mask, e.dock, e.color), undefined, snowy);
+      dress(this.ink, this.art, buildingArt(b.kind, stage, 'ink', e.enemy, e.faction, e.mask, e.dock, e.color));
       if (b.kind === 'shipyard') this.face = e.dock === 'w' ? -1 : 1; // länsi on itä peilattuna
       this.base = this.ink.scale.y;
       this.join(snowy);
@@ -241,13 +241,13 @@ export class House {
   private join(snowy = false): void {
     for (const s of this.stubs) s.destroy();
     this.stubs = [];
-    const { b, enemy, faction, mask, mode } = this.e;
+    const { b, enemy, faction, mask, mode, color } = this.e;
     if (isBlock(b.kind) || b.kind === 'shipyard') return;
     const single = b.size === 1; // vartiotorni seisoo muurin päällä
     for (let i = 0; i < (single ? 1 : 4); i++) if (single ? mask : mask & (1 << i)) for (const look of ['ink', 'colour'] as const) {
       if (look === (mode === 'enemy' || mode === 'truth' ? 'ink' : mode === 'chart' ? 'colour' : '')) continue;
       const s = new Sprite();
-      dress(s, this.art, buildingArt('wall', 'done', look, enemy, faction, single ? mask : 10), undefined, snowy && look === 'colour');
+      dress(s, this.art, buildingArt('wall', 'done', look, enemy, faction, single ? mask : 10, undefined, color), undefined, snowy && look === 'colour');
       if (!single) s.position.set(((i % 2) - 0.5) * U, ((i >> 1) - 0.5) * U);
       s.label = look;
       this.root.addChildAt(s, i >> 1 ? this.stubs.length : 0); this.stubs.push(s);
@@ -382,6 +382,7 @@ export class BuildingLayer {
   private links = { own: new Set<number>(), enemy: new Set<number>() };
   private linked: unknown = null;
   faction: Faction = 'noble';
+  color: number | undefined = undefined; // oma aulaväri sijoitettavan rakennuksen esikatseluun
   mapSize = MAP_SIZE;
   private mines: Mine[] = [];
   private mineRing: Sprite | null = null;
@@ -461,10 +462,10 @@ export class BuildingLayer {
     this.snowAt = now + 200;
     const todo = (name: ArtName): boolean => this.art.prepareWinter(name);
     for (const { e } of this.houses.values()) {
-      const { b, enemy, faction, mask, dock } = e;
+      const { b, enemy, faction, mask, dock, color } = e;
       if (e.mode === 'chart') continue;
-      if (b.progress >= 1 && todo(buildingArt(b.kind, 'done', 'colour', enemy, faction, mask, dock))) return;
-      if (b.progress >= 1 && mask && !isBlock(b.kind) && b.kind !== 'shipyard' && todo(buildingArt('wall', 'done', 'colour', enemy, faction, b.size === 1 ? mask : 10))) return;
+      if (b.progress >= 1 && todo(buildingArt(b.kind, 'done', 'colour', enemy, faction, mask, dock, color))) return;
+      if (b.progress >= 1 && mask && !isBlock(b.kind) && b.kind !== 'shipyard' && todo(buildingArt('wall', 'done', 'colour', enemy, faction, b.size === 1 ? mask : 10, undefined, color))) return;
     }
     for (const m of this.mines) if (todo(m.empty ? 'mineEmpty.colour' : 'mine.colour')) return;
   }
@@ -644,7 +645,7 @@ export class BuildingLayer {
           .stroke({ width: Math.max(1.5, 1.4 * px), color: q.affordable ? 0x3f9a35 : 0xc8321f, alpha: q.affordable ? 0.55 : 0.75 });
         const c = { x: q.x + size / 2, y: q.y + size / 2 };
         const dock = q.kind === 'shipyard' ? this.dockOf({ x: q.x, y: q.y, size }) : undefined;
-        const name = buildingArt(q.kind, 'done', 'colour', false, this.faction, isBlock(q.kind) && joined ? maskAt(joined, q.x, q.y, n) : 0, dock);
+        const name = buildingArt(q.kind, 'done', 'colour', false, this.faction, isBlock(q.kind) && joined ? maskAt(joined, q.x, q.y, n) : 0, dock, this.color);
         st.put(name, c.x, c.y, 1, q.affordable ? 0.56 : 0.6, 0, q.affordable ? 0xffffff : 0xff6b5b, 'normal', dock === 'w');
       }
     }
@@ -668,7 +669,7 @@ export class BuildingLayer {
         }
         const c = { x: at.x + size / 2, y: at.y + size / 2 };
         const dock = p.kind === 'shipyard' && !bad.includes(true) ? this.dockPreview(at, size, known, ok, px) : undefined;
-        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, isBlock(p.kind) && joined ? maskAt(joined, at.x, at.y, n) : 0, dock);
+        const name = buildingArt(p.kind, 'done', unknown ? 'ink' : 'colour', false, this.faction, isBlock(p.kind) && joined ? maskAt(joined, at.x, at.y, n) : 0, dock, this.color);
         const tint = ok ? (affordable === false ? 0xff6b5b : 0xe4ffd8) : unknown ? 0xffc9ae : 0xff9f8c;
         st.put(name, c.x, c.y, 1, (unknown ? 0.6 : 0.68) + 0.06 * Math.sin(now / 260), 0, tint, 'normal', dock === 'w');
         if (unknown) st.put('badge.question', c.x, c.y, Math.max(size > 1 ? 0.9 : 0.6, 26 * px / U) / 0.55);

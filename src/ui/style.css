@@ -643,10 +643,16 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .katsoja-pelaajat button[aria-pressed='true'] { background: #f2cf70; color: #24160b; font-weight: 700; }
 .ylapalkki .lopeta-nappi { background: var(--punainen); color: #fbf1d8; border-color: #5b1812; font-weight: 600; }
 .ylapalkki .lopeta-nappi:hover { filter: brightness(1.08); }
-.liittolainen { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 9px; background: no-repeat left center / 3px 100% var(--viiva-pysty); font-size: 13px; }
-.liittolainen-tila { color: var(--muste-haalea); font-weight: 600; white-space: nowrap; }
-.liittolainen.yhteys .liittolainen-tila { color: var(--liittolaisvari, var(--vihrea)); }
+.liittolainen { display: inline-grid; grid-template-columns: auto auto auto; align-items: center; gap: 2px 6px; padding: 0 8px 0 9px; background: no-repeat left center / 3px 100% var(--viiva-pysty); font-size: 13px; }
+.liittolainen-rivi { display: contents; } /* rivin osat asettuvat sarakkeisiin: napit allekkain samaan kohtaan */
+.liittolainen-tila { grid-column: 1; color: var(--muste-haalea); font-weight: 600; white-space: nowrap; }
+.liittolainen-rivi > button:nth-of-type(1) { grid-column: 2; }
+.liittolainen-rivi > button:nth-of-type(2) { grid-column: 3; }
+.liittolainen-rivi.yhteys .liittolainen-tila { color: var(--liittolaisvari, var(--vihrea)); }
 .liittolainen button { min-height: 26px; padding: 2px 7px; font-size: 12.5px; }
+/* Useampi liittolainen: rivi kullekin, joten napit ovat matalampia ja pitkä nimi lyhenee */
+.liittolainen.monta .liittolainen-tila { max-width: 10em; overflow: hidden; text-overflow: ellipsis; }
+.liittolainen.monta button { min-height: 21px; padding: 0 6px; font-size: 12px; }
 
 /* Kartta näkyy ohjeen läpi */
 .kyltit.vaisty { opacity: .22; }

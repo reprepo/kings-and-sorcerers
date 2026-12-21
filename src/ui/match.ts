@@ -32,7 +32,7 @@ import { ReadLetters } from './read-letter';
 import { isCorpseSpell, judgeCorpse } from './corpse-cast';
 import {
   advance, allSoldiers, applySelection, autoCasters, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
-  nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickBox, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
+  nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { nearestSanctum, nextPupil, promoteShortage, pupilsOf } from './promote';
@@ -52,13 +52,13 @@ import { ChatBox, type LogTabs } from './chat';
 import type { LocalSession } from './local';
 import { LocalControls, type Carry } from './local-controls';
 import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText, setHelpMap } from './names';
-import { formatTime } from './logic';
+import { formatTime, resolveBox } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
 import {
   AREA_MIN_DRAG_RADIUS, areaCursorText, areaDefaultRadius, areaGuideText, areaIntentType, areaStepIntent,
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
 } from './area';
-import { costText, judgeCast, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
+import { costText, judgeCast, judgeDismantle, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
 import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
@@ -111,6 +111,7 @@ const CANNOT: Partial<Record<Intent['type'] | StepIntent['type'], string>> = loc
     build: 'Only workers can build this',
     assist: 'Only workers and the king can build',
     repair: 'Only workers and the king can repair',
+    dismantle: 'Only workers can dismantle buildings',
     cast: 'Only a sorcerer can cast spells',
     autocast: 'Only sorcerers, necromancers, workers and the king have an automatic mode',
     looks: 'Disguise can only be changed while the decoy is in contact',
@@ -126,6 +127,7 @@ const CANNOT: Partial<Record<Intent['type'] | StepIntent['type'], string>> = loc
     build: 'Tätä rakentavat vain työläiset',
     assist: 'Vain työläiset ja kuningas rakentavat',
     repair: 'Vain työläiset ja kuningas korjaavat',
+    dismantle: 'Vain työläiset purkavat rakennuksia',
     cast: 'Vain velho osaa loitsia',
     autocast: 'Automaattitila on vain velholla, manaajalla, työläisellä ja kuninkaalla',
     looks: 'Ulkoasun voi vaihtaa vain, kun valejoukko on yhteydessä',
@@ -239,7 +241,7 @@ export class Match {
       faction,
       speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p), openPrey: (id, at) => this.openPrey(id, at), openLetter: (id) => this.mail.show(id),
       cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(),
-      spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w) => this.donate(w),
+      spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w, to) => this.donate(w, to),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
       onUiHidden: (hidden) => this.hudBox.classList.toggle('ui-piilotettu', hidden),
     });
@@ -260,7 +262,7 @@ export class Match {
       pickBuilding: (id) => { const b = this.view.buildings.find((x) => x.id === id); if (b) this.selectBuildings([b]); },
       rally: () => this.setRallyAim(), clearRally: () => this.clearRally(), toggleRepeat: () => this.toggleRepeat(),
       toggleProdMode: () => this.toggleProdMode(), towerGround: () => this.setTowerAim(), towerStop: () => this.stopTower(),
-      repair: () => this.repairAim(), cast: (s) => this.castAim(s), toggleAutocast: (s) => this.toggleAutocast(s), promote: (id) => this.promote(id), release: () => this.release(), forge: () => this.startForging(),
+      repair: () => this.repairAim(), dismantle: () => this.dismantleAim(), cast: (s) => this.castAim(s), toggleAutocast: (s) => this.toggleAutocast(s), promote: (id) => this.promote(id), release: () => this.release(), forge: () => this.startForging(),
       looks: (looks) => this.order({ type: 'looks', looks }),
     };
     this.panel = new Panel(faction, this.panelActions);
@@ -577,7 +579,7 @@ export class Match {
       buildProblem: (k) => (tutPerms && !tutPerms.buildings.includes(k) ? TUTORIAL_LOCKED() : buildProblem(remaining, k, this.missingPrereq(k))), collected: this.collected.map((c) => stepLabel(c.intent)),
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
       hasSite: buildings.some((b) => b.progress < 1),
-      own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair',
+      own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair', dismantling: picking?.type === 'dismantle',
       upgrades: upgrades.weapons + upgrades.armor > 0 || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
       messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested), landNext: nextLand(units, this.requested),
       carrier: nextCarrier(own, units, this.view.climate, this.pigeonsAllowed()),
@@ -616,7 +618,9 @@ export class Match {
       const g = areaGuideText(this.area);
       this.hud.setGuide(g.title, g.detail);
     } else {
-      this.hud.setGuide(this.picking ? (this.picking.type === 'cast' ? castGuide(this.picking.spell) : tr('Click a damaged building or machine, or drag a circle for area repair.', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle.'))
+      this.hud.setGuide(this.picking ? (this.picking.type === 'cast' ? castGuide(this.picking.spell)
+        : this.picking.type === 'dismantle' ? tr('Click your own finished building to dismantle it. Only the wood is returned.', 'Klikkaa omaa valmista rakennusta, niin työläiset purkavat sen. Vain puut palautetaan.')
+        : tr('Click a damaged building or machine, or drag a circle for area repair.', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle.'))
         : this.aimMode && this.aimGuide(this.aimMode, units));
     }
     this.hud.update(this.view);
@@ -843,10 +847,12 @@ export class Match {
   get isMinimapDragging(): boolean { return this.minimap.dragging; }
   private get mapSize(): number { return this.view.mapSize ?? (mapSizeOf(this.view.chart.terrain) || MAP_SIZE); }
   private get frozen(): boolean { return this.ended || this.view.spectating; }
-  private donate(what: 'gold' | 'wood'): void {
+  private donate(what: 'gold' | 'wood', to?: Parameters<Game['donate']>[1]): void {
     if (this.frozen) return;
-    if (this.game.donate(what)) { this.audio.play('uiClick'); this.reload(); }
-    else { this.audio.play('uiError'); this.hud.say(this.view.ally?.linked ? tr('Not enough resources to send', 'Varat eivät riitä lahjoitukseen') : tr('Your ally is out of the match', 'Liittolainen ei ole enää pelissä')); }
+    if (this.game.donate(what, to)) { this.audio.play('uiClick'); this.reload(); return; }
+    const mate = to === undefined ? this.view.ally : this.view.allies?.find((a) => a.id === to);
+    this.audio.play('uiError');
+    this.hud.say(mate?.linked ? tr('Not enough resources to send', 'Varat eivät riitä lahjoitukseen') : tr('Your ally is out of the match', 'Liittolainen ei ole enää pelissä'));
   }
   get isOnline(): boolean { return this.net !== null; }
   get isMenuOpen(): boolean { return this.menuOpen; }
@@ -1010,6 +1016,7 @@ export class Match {
   clickSelect(sx: number, sy: number, shift: boolean, double: boolean): void {
     const units = this.screenUnits().filter(isCommandable);
     // Rakennuksen tai kaivoksen päällä joukkoon pitää osua tarkemmin, koska työläiset parveilevat sen ympärillä.
+    // Pienempikin säde kattaa hahmon päätä myöten (bodyReach), kunhan kerroin pitää säteen noin 0,45 ruudussa.
     const tile = this.renderer.screenToTile(sx, sy);
     const b = buildingAt(this.view.buildings, tile);
     const m = b ? null : mineAt(this.view.mines, tile);
@@ -1032,16 +1039,14 @@ export class Match {
   private onScreen(p: Vec): boolean { return p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight; }
   setDragBox(box: Box | null): void { this.overlay.dragBox = box; }
   boxSelect(box: Box, shift: boolean): void {
-    const ids = pickBox(this.screenUnits(), box);
-    if (!ids.length && !shift) {
-      const b = pickNearest(this.view.buildings.map((b) => {
-        const p = this.renderer.tileToScreen(footprintCenter(b));
-        return { b, sx: p.x, sy: p.y };
-      }).filter((c) => c.sx >= Math.min(box.x0, box.x1) && c.sx <= Math.max(box.x0, box.x1) && c.sy >= Math.min(box.y0, box.y1) && c.sy <= Math.max(box.y0, box.y1)),
-      (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, Infinity);
-      if (b) { this.selectBuilding(b.b); return; }
-    }
-    if (ids.length || !shift) this.select(applySelection(this.selected, ids, shift));
+    const buildings = shift ? [] : this.view.buildings.map((b) => {
+      const p = this.renderer.tileToScreen(footprintCenter(b));
+      return { b, sx: p.x, sy: p.y };
+    });
+    const r = resolveBox(this.screenUnits(), buildings, box);
+    if ('click' in r) { this.clickSelect(r.click.x, r.click.y, shift, false); return; } // kosketuslevyn painallus liikahti
+    if ('building' in r) { this.selectBuilding(r.building.b); return; }
+    if (r.units.length || !shift) this.select(applySelection(this.selected, r.units, shift));
   }
   onlyKind(kind: UnitKind): void { this.select(new Set(this.units().filter((u) => u.kind === kind && !u.thrall).map((u) => u.id))); }
 
@@ -1569,6 +1574,7 @@ export class Match {
         this.repairAim();
         return true;
       }
+      if (gather && key === WORKER_KEYS.dismantle) { this.dismantleAim(); return true; }
       const options = buildOptions(units, this.view.mapKind);
       if (options.length > 1) {
         const tabIdx = (BUILD_TAB_KEYS as readonly string[]).indexOf(key);
@@ -1936,6 +1942,7 @@ export class Match {
       if (intent.type === 'gather' && !tut.commands.gather) { this.denyLocked(); return; }
       if (intent.type === 'assist' && !tut.commands.assist) { this.denyLocked(); return; }
       if (intent.type === 'repair' && !tut.commands.repair) { this.denyLocked(); return; }
+      if (intent.type === 'dismantle') { this.denyLocked(); return; }
       if ((intent.type === 'follow' || intent.type === 'board') && !tut.commands.follow) { this.denyLocked(); return; }
       if (intent.type === 'unload' && !tut.commands.move) { this.denyLocked(); return; }
       if (intent.type === 'mine' && !tut.commands.mine) { this.denyLocked(); return; }
@@ -1962,7 +1969,7 @@ export class Match {
       const c = footprintCenter({ ...at, size: BUILDINGS[intent.building].size });
       this.planned.set(`${c.x},${c.y}`, intent.building);
     }
-    const tone = intent.type === 'assist' || intent.type === 'repair' || intent.type === 'mine' ? 'build' : intent.type === 'board' ? 'follow' : intent.type === 'unload' ? 'move' : intent.type;
+    const tone = intent.type === 'assist' || intent.type === 'repair' || intent.type === 'dismantle' || intent.type === 'mine' ? 'build' : intent.type === 'board' ? 'follow' : intent.type === 'unload' ? 'move' : intent.type;
     const place = intent.type === 'gather' ? resourceCenter(this.view, intent.at) : stepPlace(intent);
     // Pelkät laivat: merkki sinne veteen, johon ne pysähtyvät.
     const wet = (intent.type === 'move' || intent.type === 'unload') && allShips(this.units()) ? nearestSea(this.knownAt, place) : null;
@@ -2084,9 +2091,10 @@ export class Match {
     const tut = this.tutorialPerms();
     if (tut) {
       if (mode.type === 'repair' && !tut.commands.repair) { this.denyLocked(); return; }
+      if (mode.type === 'dismantle') { this.denyLocked(); return; }
       if (mode.type === 'cast' && !tut.spells.includes(mode.spell)) { this.denyLocked(); return; }
     }
-    const same = mode.type === 'cast' ? this.picking?.type === 'cast' && this.picking.spell === mode.spell : this.picking?.type === 'repair';
+    const same = mode.type === 'cast' ? this.picking?.type === 'cast' && this.picking.spell === mode.spell : this.picking?.type === mode.type;
     if (same && !this.input.shift) { this.cancelAim(); return; }
     if (!recipients(this.units(), mode.type).length) { this.hud.say(this.selected.size ? CANNOT[mode.type]! : tr('Select units first', 'Valitse ensin joukkoja')); return; }
     this.setAimMode(null);
@@ -2112,6 +2120,12 @@ export class Match {
     else this.lastAction = null;
   }
 
+  /** Purettavan oman rakennuksen valinta (D). Tutoriaaleissa purkaminen ei ole käytössä. */
+  dismantleAim(): void {
+    this.lastAction = null;
+    this.startPicking({ type: 'dismantle' });
+  }
+
   /** Joukot hiiren kohdalla, lähin ensin. */
   private unitsAt(sx: number, sy: number): SpellTarget[] {
     const shown = new Map(this.screenUnits().map((u) => [u.id, u])), r = this.pickRadius();
@@ -2131,6 +2145,7 @@ export class Match {
     const mode = this.picking, p = this.renderer.screenToTile(sx, sy);
     if (!mode) return null;
     if (mode.type === 'cast' && isCorpseSpell(mode.spell)) return judgeCorpse(mode.spell, this.view, this.units(), p, this.collected);
+    if (mode.type === 'dismantle') return judgeDismantle(buildingAt(this.view.buildings, p), this.view.buildings, recipients(this.units(), 'dismantle').length);
     if (mode.type === 'cast') return judgeCast(mode.spell, this.unitsAt(sx, sy), this.units(), this.view.tick, p, this.collected, this.mapSize, this.knownAt);
     const m = this.repairMachineAt(sx, sy);
     const b = buildingAt(this.view.buildings, p);

@@ -3,13 +3,15 @@ import { getLang, tr } from '../i18n';
 import { FIREBALL, SPELLS, WEATHER, isPointSpell, spellInfo } from '../sim/data';
 import { MAP_SIZE, T, type BuildingView, type Faction, type OwnView, type Resources, type SpellKind, type UnitKind, type Vec } from '../sim/types';
 import { bridgeShape, isAreaSpell } from '../sim/weather';
+import { HELPER_RATE } from '../sim/buildings';
+import { dismantleSeconds, dismantleWood } from '../sim/dismantle';
 import { footprintCenter, isDamaged, machineRepairCost, repairCost, shortage } from './economy';
-import { clampToMap, type StepIntent } from './logic';
+import { clampToMap, razeableBuilding, type StepIntent } from './logic';
 import { castLines, pickCaster, spellCost, spellFail, type SpellTarget } from './magic';
 import { buildingInline, KIND_NAMES } from './names';
 import type { Step } from './queue';
 
-export type PickMode = { type: 'cast'; spell: SpellKind } | { type: 'repair' };
+export type PickMode = { type: 'cast'; spell: SpellKind } | { type: 'repair' } | { type: 'dismantle' };
 export interface Verdict {
   lines: { text: string; bad: boolean }[];
   intent: StepIntent | null; // null = klikkaus ei kelpaa
@@ -103,4 +105,17 @@ export function judgeRepair(target: BuildingView | RepairMachineTarget | null, r
     lines: [{ text: line, bad: false }, ...(lack ? [{ text: lack.text, bad: true }] : [])],
     intent: { type: 'repair', targetId: target.id, at: { x: target.x, y: target.y } }, aim: null,
   };
+}
+
+/** Purettavan oman rakennuksen valinta. workers = valittujen työläisten määrä, josta arvioidaan kesto. all = omat rakennukset. */
+export function judgeDismantle(target: BuildingView | null, all: readonly BuildingView[], workers: number): Verdict {
+  const say = (text: string, bad: boolean): Verdict => ({ lines: [{ text, bad }], intent: null, aim: null });
+  if (!target) return say(tr('Click your own finished building to dismantle it. Only the wood is returned.', 'Klikkaa omaa valmista rakennusta, niin se puretaan. Vain puut palautetaan.'), false);
+  if (target.progress < 1) return say(tr('Building is under construction. Select it and cancel the construction instead.', 'Rakennus on kesken. Valitse se ja peru rakentaminen.'), true);
+  if (!razeableBuilding(target, all)) return say(tr('You cannot dismantle your last main building', 'Viimeistä päärakennusta ei voi purkaa'), true);
+  const wood = dismantleWood(target.kind), seconds = Math.ceil(dismantleSeconds(target.kind) / (1 + (Math.max(1, workers) - 1) * HELPER_RATE));
+  const line = getLang() === 'fi'
+    ? `Pura ${buildingInline(target.kind)}: +${wood} puuta, noin ${seconds} s`
+    : `Dismantle ${buildingInline(target.kind)}: +${wood} wood, about ${seconds} s`;
+  return { lines: [{ text: line, bad: false }], intent: { type: 'dismantle', buildingId: target.id, at: footprintCenter(target) }, aim: null };
 }

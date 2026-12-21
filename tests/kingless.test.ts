@@ -113,6 +113,21 @@ describe('oma kuningas kuollut, liittolaisen elossa', () => {
     expect([0, 1, 2, 3].map((id) => a.view(id as PlayerId).result)).toEqual(['lost', 'lost', 'lost', 'won']);
   });
 
+  it('kuninkaaton voi lahjoittaa valitsemalleen liittolaiselle, ja kuninkaaton liittolainen voi ottaa vastaan', () => {
+    const a = four([{ team: 0, base: { x: 15.5, y: 15.5 } }, { team: 0, base: { x: 15.5, y: 50.5 } }, { team: 0, base: { x: 15.5, y: 80.5 } }, { team: 1, base: { x: 80.5, y: 45.5 } }]);
+    const [p0, p1, p2, p3] = a.w.players;
+    for (const p of a.w.players) { p.gold = 500; syncHoldings(a.w, p.belief!); }
+    kill(a.w, 0); kill(a.w, 2); a.run(2);
+    expect(a.view(0).allies).toMatchObject([{ id: 1, kingAlive: true, linked: true }, { id: 2, kingAlive: false, linked: true }]);
+    expect(donateResources(a.w, 0, 'gold', 2)).toBe(true);
+    expect([p0.gold, p1.gold, p2.gold]).toEqual([500 - DONATE_AMOUNT, 500, 500 + DONATE_AMOUNT]);
+    expect(donateResources(a.w, 0, 'gold', 1)).toBe(true);
+    expect([p0.gold, p1.gold]).toEqual([500 - 2 * DONATE_AMOUNT, 500 + DONATE_AMOUNT]);
+    expect(donateResources(a.w, 0, 'gold', 3)).toBe(false); // vihollinen
+    expect(donateResources(a.w, 2, 'gold', 2)).toBe(false); // oma itse
+    expect(p3.gold).toBe(500);
+  });
+
   it('joukko tottelee heti liittolaisen kuninkaan käskyalueella, joka näkyy omana vasta oman kuninkaan kuoltua', () => {
     const a = four(), king = a.w.players[2].king;
     place(king, 50.5, 50.5);

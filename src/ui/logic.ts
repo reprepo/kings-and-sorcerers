@@ -104,6 +104,26 @@ export function pickBox(units: readonly ScreenUnit[], box: Box): number[] {
   return (troops.length ? troops : inside).map((u) => u.id);
 }
 
+/** Laatikkoa pienempi veto on käytännössä klikkaus: kosketuslevyn painallus liikuttaa kursoria usein muutaman pikselin. */
+export const SMALL_BOX_PX = 16;
+export const isSmallBox = (box: Box): boolean => Math.hypot(box.x1 - box.x0, box.y1 - box.y0) <= SMALL_BOX_PX;
+
+/**
+ * Mitä laatikkovalinta valitsee. Joukot menevät aina rakennusten edelle, vaikka laatikossa olisi myös rakennus.
+ * Pieni veto, joka ei osu joukkoihin, valitsee kuten klikkaus painalluskohdassa. Muuten valitaan laatikon keskikohtaa
+ * lähin rakennus, jonka keskikohta on laatikossa.
+ */
+export function resolveBox<B extends { sx: number; sy: number }>(units: readonly ScreenUnit[], buildings: readonly B[], box: Box):
+  { units: number[] } | { click: { x: number; y: number } } | { building: B } {
+  const ids = pickBox(units, box);
+  if (ids.length) return { units: ids };
+  if (isSmallBox(box)) return { click: { x: box.x0, y: box.y0 } };
+  const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
+  const y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
+  const b = pickNearest(buildings.filter((c) => c.sx >= x0 && c.sx <= x1 && c.sy >= y0 && c.sy <= y1), (x0 + x1) / 2, (y0 + y1) / 2, Infinity);
+  return b ? { building: b } : { units: [] };
+}
+
 /**
  * Uusi valinta, kun osuttiin joukkoihin `hit`.
  * Ilman Shiftiä korvaa. Shiftin kanssa lisää, tai poistaa, jos kaikki osutut olivat jo valittuina.
@@ -156,6 +176,7 @@ export type StepIntent =
   | { type: 'gather'; at: Vec; what: Resource; areaRadius?: number }
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist' | 'repair'; buildingId?: number; targetId?: number; at: Vec; areaRadius?: number }
+  | { type: 'dismantle'; buildingId: number; at: Vec }                     // työläiset purkavat oman valmiin rakennuksen, puut palautetaan
   | { type: 'cast'; spell: SpellKind; targetId?: number; casterId: number; mana: number; at: Vec } // at = kohteen paikka nyt
   | { type: 'follow'; targetId: number; targetKind: UnitKind; ally?: boolean; at: Vec }
   | { type: 'board'; targetId: number; targetKind: UnitKind; at: Vec } // nouse oman kuljetuksen kyytiin, at = kuljetuksen paikka nyt
@@ -190,6 +211,7 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (!isCommandable(u)) return false;
     if (type === 'gather') return u.kind === 'worker' && !u.thrall;
     if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind) && !u.thrall; // kuningas auttaa työläisen aloittamaa
+    if (type === 'dismantle') return u.kind === 'worker' && !u.thrall;
     if (type === 'attack') return hasMainGun(u.kind) || (isArmed(u.kind) && !main); // hauras kuljetuslaiva hyökkää vain ilman muita aseistettuja
     if (type === 'stance' || type === 'hold') return isArmed(u.kind);
     if (type === 'ground') return canAttackGround(u.kind);
@@ -303,7 +325,7 @@ export interface Requested { stance?: Stance; hold?: boolean; returnHome?: boole
 export type Tally = 'all' | 'some' | 'none';
 export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
 /** Mitä joukko tekee pelaajalle näytettynä: työ ja seuranta kertovat enemmän kuin liikkuminen. */
-export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair' | 'follow';
+export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair' | 'dismantle' | 'follow';
 export const activity = (u: Pick<OwnView, 'state' | 'job'> & { followId?: number | null }): Activity =>
   u.state === 'fighting' || u.state === 'blocked' ? u.state : u.job ?? (u.followId ? 'follow' : u.state);
 export interface Summary {
@@ -330,7 +352,7 @@ export interface Summary {
 export const STANCES: readonly Stance[] = ['dontAttack', 'whenAttacked', 'fireAtWill'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'powderCart',
   'giant', 'skeleton', 'skeletonArcher', 'skeletonRider', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'flagship', 'battleship', 'antiAirShip', 'fighterShip', 'fireShip', 'submarine', 'minelayer', 'transportShip', 'mole', 'spy', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'decoy', 'scout', 'messenger', 'pigeon', 'worker'];
-const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'gold', 'wood', 'follow', 'moving', 'idle'];
+const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'dismantle', 'gold', 'wood', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 
 export function summarize(units: readonly OwnView[], requested: ReadonlyMap<number, Requested> = new Map()): Summary {

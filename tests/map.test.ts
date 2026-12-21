@@ -171,13 +171,13 @@ describe('generateMap', () => {
     });
   });
 
-  it('sijoittaa kaivokset: yksi kummankin alkupaikan viereen ja 3-5 muualle, kaikki saavutettavissa', () => {
+  it('sijoittaa kaivokset: yksi kummankin alkupaikan viereen ja 5-7 muualle, kaikki saavutettavissa', () => {
     const counts = new Set<number>();
     each((map) => {
       const { terrain, mines, playerBase: p, enemyBase: e } = map;
       counts.add(mines.length);
-      expect(mines.length).toBeGreaterThanOrEqual(5);
-      expect(mines.length).toBeLessThanOrEqual(7);
+      expect(mines.length).toBeGreaterThanOrEqual(7);
+      expect(mines.length).toBeLessThanOrEqual(9);
       expect(terrain.filter((t) => t === T.MINE).length).toBe(4 * mines.length);
       const centre = (m: Vec): Vec => ({ x: m.x + 1, y: m.y + 1 });
       const d = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -196,7 +196,7 @@ describe('generateMap', () => {
       });
       expect(mines.slice(2).some((m) => mine.has(idx(m.x - 1, m.y)))).toBe(true); // ainakin yksi ilman siltaa
     });
-    expect(counts).toEqual(new Set([5, 6, 7]));
+    expect(counts).toEqual(new Set([7, 8, 9]));
   });
 
   it('antaa pelaajalle tilaa päärakennukselle kaivoksen vieressä ja metsää kävelymatkan päässä', () => {

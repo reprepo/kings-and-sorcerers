@@ -186,7 +186,8 @@ export function trainInfo(kind: TrainableKind, faction: Faction): TrainInfo {
 
 export const START: Cost = { gold: 550, wood: 200 };
 export const HOME_MINE_GOLD = 8500;  // kultaa aloituspaikan omassa kultakaivoksessa
-export const MINE_GOLD = 5000;       // kultaa yhdessä muussa tavallisessa kultakaivoksessa
+export const MINE_GOLD = 6500;       // kultaa yhdessä muussa tavallisessa kultakaivoksessa
+export const TUTORIAL_MINE_GOLD = 5000; // tutoriaalien kaivoksissa on kultaa entiseen tapaan
 export const MINE_WORKERS = 5;       // enintään näin monta työläistä tavallisessa kultakaivoksessa kerrallaan
 export const MINE_SIZE = 2;          // tavallisen kultakaivoksen sivun pituus ruutuina (2×2)
 export const BIG_MINE_GOLD = 20000;  // kultaa isossa keskustan kultakaivoksessa
@@ -261,6 +262,8 @@ export const WEATHER = {
   bridgeLength: 5, bridgeWidth: 2, crackSeconds: 5, stuckSeconds: 5,
 } as const;
 export const LIGHTNING = { dmgMin: 70, dmgMax: 90 };
+/** Hallitun scoutin kaappauspaikan ympäriltä (ruutuina) piirros ei näytä hallinneen puolen rakennuksia eikä joukkoja ennen kotiinpaluuta. */
+export const BLIND_RADIUS = 50;
 export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15, graceSeconds: 2 }; // graceSeconds = näin kauan kesken jäänyt väärennös ehtii vielä perille hallinnan tai kantaman loputtua
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 /** Työläisen ja kuninkaan automaattikorjaus (autorepair.ts). */

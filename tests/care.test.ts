@@ -34,7 +34,7 @@ describe('työläisten pako', () => {
     a.run(TPS);
     expect(u.fleeUntil).toBeGreaterThan(a.w.tick);
     a.until(() => a.me.gold > gold, 40 * TPS);
-    expect(u.gather).toEqual({ kind: 'gold', tile: idx(24, 15) });
+    expect(u.gather).toMatchObject({ kind: 'gold', tile: idx(24, 15) });
   });
 
   it('pakenee lähimpään torniin, mutta ei aseetonta, näkymätöntä eikä kaukaista', () => {
@@ -153,7 +153,7 @@ describe('koneiden korjaaminen', () => {
     const goldAfter = a.me.gold;
     a.run(2);
     expect([u.build, u.current]).toEqual([null, null]);
-    expect(u.gather).toEqual({ kind: 'gold', tile: idx(24, 15) });
+    expect(u.gather).toMatchObject({ kind: 'gold', tile: idx(24, 15) });
     a.until(() => a.me.gold > goldAfter, 40 * TPS);
   });
 

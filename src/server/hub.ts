@@ -349,8 +349,8 @@ class Room {
         startNight: this.startNight,
         climatePace: this.climatePace,
         players: active.map((a) => ({
-          faction: a.occ.faction, team: a.team, control: 'seat',
-          ...(ffa ? { color: a.lobbySeat, name: a.occ.kind === 'human' ? a.occ.name : AI_NAMES[a.occ.level] } : {}),
+          faction: a.occ.faction, team: a.team, control: 'seat', name: a.occ.kind === 'human' ? a.occ.name : AI_NAMES[a.occ.level], // nimi näkyy myös liittolaisille
+          ...(ffa ? { color: a.lobbySeat } : {}),
         })),
       });
       this.playing = active.map((a) => (a.occ.kind === 'human' ? a.occ : null));

@@ -2,6 +2,7 @@
 import { beginAreaStep, clampAreaRadius } from './area';
 import { canRepair, isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
+import { canDismantle } from './dismantle';
 import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canAutocast, canBoard, canCast, isCarrier, isCaster } from './data';
 import { breakFollowCycle } from './follow';
 import { landingOrder } from './griffins';
@@ -60,6 +61,10 @@ export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uin
       const t = w.byId.get(spec.targetId);
       if (t && t.team === w.players[owner].team && isMachineDamaged(w, t)) return { at: vec(t) };
     }
+  }
+  if (spec.kind === 'dismantle' && spec.buildingId) {
+    const b = w.buildings.find((o) => o.id === spec.buildingId && canDismantle(w, owner, o));
+    if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
   }
   if (spec.kind === 'cast' && p && spec.spell) return { at: p };
   if (spec.kind === 'promote') { const b = sanctumOf(w, owner, spec.buildingId); return b ? { at: centreOf(b) } : null; }
@@ -249,6 +254,7 @@ export const canDo = (kind: UnitKind, step: Pick<Step, 'kind' | 'spell'>): boole
   step.kind === 'move' || step.kind === 'attack' || step.kind === 'follow' || (
     step.kind === 'board' ? canBoard(kind)
       : step.kind === 'promote' ? kind === 'apprentice'
+      : step.kind === 'dismantle' ? kind === 'worker'
       : step.kind === 'unload' ? isCarrier(kind)
       : step.kind === 'mine' ? kind === 'minelayer'
         : step.kind === 'cast' ? (step.spell ? canCast(kind, step.spell) : isCaster(kind))
@@ -348,9 +354,9 @@ export function nextStep(w: World, u: Unit): void {
   goHome(w, u);
 }
 
-/** Toistetaanko vaihe: rakentamista ja oman kohteen tuhoamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
+/** Toistetaanko vaihe: rakentamista, purkamista ja oman kohteen tuhoamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
 function canRepeat(w: World, s: Step): boolean {
-  if (s.kind === 'build' || s.kind === 'mine' || s.own) return false;
+  if (s.kind === 'build' || s.kind === 'dismantle' || s.kind === 'mine' || s.own) return false;
   if (s.targetId) {
     const t = w.byId.get(s.targetId);
     if (!t || t.dead) return false;
@@ -383,7 +389,7 @@ export function patrolRepair(w: World, u: Unit): boolean {
   const p = w.players[u.owner];
   let best: (typeof w.buildings)[number] | undefined, bestD = PATROL_REPAIR_REACH;
   for (const b of w.buildings) {
-    if (b.owner !== u.owner || !isDamaged(b) || !canRepair(p, b.kind, devRule(w, 'free', u.owner)) || (u.rejected.get(-b.id) ?? 0) > w.tick) continue;
+    if (b.owner !== u.owner || !isDamaged(b) || b.dismantle !== undefined || !canRepair(p, b.kind, devRule(w, 'free', u.owner)) || (u.rejected.get(-b.id) ?? 0) > w.tick) continue;
     const d = rectDist(u, b);
     if (d <= bestD) { best = b; bestD = d; }
   }
@@ -428,6 +434,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   if (step.own && (step.targetId === u.id || !isArmed(u.kind))) return false; // kohde ei hyökkää itseensä, eivätkä aseettomat kulje mukana
   if (step.gather && u.queue.length > 0) { u.gather = { ...step.gather }; return false; } // työ, johon palataan jonon jälkeen
   if (step.kind === 'assist' && !w.buildings.some((b) => b.id === step.site!.id && !b.done)) return false;
+  if (step.kind === 'dismantle' && !w.buildings.some((b) => b.id === step.site!.id && canDismantle(w, u.owner, b))) return false;
   if (step.kind === 'repair') {
     if (step.site) {
       if (!w.buildings.some((b) => b.id === step.site!.id && isDamaged(b))) return false;
@@ -529,6 +536,7 @@ function startWork(w: World, u: Unit, step: Step): Vec | null | 'skip' {
   if (step.site) {
     u.build ??= beginBuild(w, u, step.site, undefined);
     if (step.kind === 'repair') u.build!.repair = true;
+    if (step.kind === 'dismantle') u.build!.dismantle = true;
     return (u.spot = buildSpot(w, u));
   }
   const g = step.gather!;

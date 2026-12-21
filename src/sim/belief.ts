@@ -894,16 +894,17 @@ export function seeWorld(w: World, b: Belief): void {
   syncHoldings(w, b);
 }
 
-/** Lahjoittaa 100 kultaa tai puuta yhä pelaavalle liittolaiselle. Kumpikaan ei tarvitse elävää kuningasta. */
-export function donateResources(w: World, from: PlayerId, what: 'gold' | 'wood'): boolean {
+/** Lahjoittaa 100 kultaa tai puuta yhä pelaavalle liittolaiselle. Kumpikaan ei tarvitse elävää kuningasta.
+ *  to = vastaanottaja, jonka pitää olla yhteydessä oleva liittolainen. Puuttuu = ensimmäinen yhä pelaava liittolainen. */
+export function donateResources(w: World, from: PlayerId, what: 'gold' | 'wood', to?: PlayerId): boolean {
   const me = w.players[from], b = me.belief;
   if (!b || !isPlaying(w, me) || !b.allyLinked) return false;
-  const ally = alliesOf(w, from).find((p) => isPlaying(w, p) && p.belief);
-  if (!ally || !ally.belief || me[what] < DONATE_AMOUNT) return false;
+  const ally = to === undefined ? alliesOf(w, from).find((p) => isPlaying(w, p) && p.belief) : w.players[to];
+  if (!ally || !ally.belief || !areAlliesLinked(w, me, ally) || me[what] < DONATE_AMOUNT) return false;
   me[what] -= DONATE_AMOUNT;
   ally[what] += DONATE_AMOUNT;
-  say(w, b, { k: 'donated', what, amount: DONATE_AMOUNT }, 'info');
-  say(w, ally.belief, { k: 'receivedDonation', what, amount: DONATE_AMOUNT }, 'good');
+  say(w, b, { k: 'donated', what, amount: DONATE_AMOUNT, name: ally.name }, 'info');
+  say(w, ally.belief, { k: 'receivedDonation', what, amount: DONATE_AMOUNT, name: me.name }, 'good');
   syncHoldings(w, b);
   syncHoldings(w, ally.belief);
   return true;
@@ -1043,6 +1044,7 @@ export function buildingView(o: Building): BuildingView {
   if (o.dock) v.dock = o.dock;
   if (o.wet) v.wet = o.wet;
   if (o.aim) v.aim = { x: o.aim.at.x, y: o.aim.at.y };
+  if (o.dismantle !== undefined) v.dismantle = o.dismantle;
   return v;
 }
 
@@ -1173,6 +1175,7 @@ function collectSketches(w: World, b: Belief): void {
     u.pen = null; // piirros on luovutettu: kesken jäänyt väärennös ei enää ehdi siihen
     u.safe = false;
     u.sparedBy = null;
+    u.blind = []; // piirros on perillä: seuraava piirros näyttää taas kaiken
     b.away.delete(u.id);
     if (got.changed) b.chartVersion++;
     if (!back || (got.newTiles < WORTHWHILE_TILES && got.newMarks === 0)) continue;
@@ -1358,10 +1361,12 @@ function seeMines(w: World, b: Belief, lit: LitGrid): void {
   let counts: Map<number, number> | null = null;
   const countOf = (tile: number): number => {
     if (!counts) {
+      // Kuten workers.ts mineWorkers: kaivamassa olevat kaikilta puolilta ja omalta puolelta myös matkalla olevat.
+      const team = w.players[b.me].team;
       counts = new Map();
       for (let i = 0; i < w.units.length; i++) {
         const o = w.units[i];
-        if (!o.dead && o.kind === 'worker' && !o.thrall && (!o.build || o.build.auto) && o.gather?.kind === 'gold') {
+        if (!o.dead && o.kind === 'worker' && !o.thrall && (!o.build || o.build.auto) && o.gather?.kind === 'gold' && (o.gather.held || o.team === team)) {
           counts.set(o.gather.tile, (counts.get(o.gather.tile) ?? 0) + 1);
         }
       }
@@ -1425,6 +1430,7 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
     else if (n.kind === 'exposed') say(w, b, { k: 'spyExposed' }, 'bad', n.at);
     else if (n.kind === 'done') say(w, b, { k: 'buildingDone', what: n.what! }, 'good', n.at);
     else if (n.kind === 'destroyed') say(w, b, { k: 'buildingDestroyed', what: n.what! }, 'bad', n.at);
+    else if (n.kind === 'dismantled') { if (!isWall(n.what)) say(w, b, { k: 'buildingDismantled', what: n.what!, wood: n.wood ?? 0 }, 'good', n.at); }
     else if (n.kind === 'attacked') {
       if (w.tick - b.siegeAlarmAt > ALARM_GAP) say(w, b, { k: 'buildingAttacked', what: n.what! }, 'bad', n.at);
       b.siegeAlarmAt = w.tick;

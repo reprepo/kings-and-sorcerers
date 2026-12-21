@@ -3,11 +3,11 @@
 import { BUILDINGS, RESEARCH, TRAINING, UPGRADES } from '../sim/data';
 import {
   MAP_KINDS, MAX_MAP_SIZE, T,
-  type AutoKind, type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapKind, type MapSizeKey, type ProdMode, type ProductKind, type QueueStep,
+  type AutoKind, type BuildingKind, type ClimatePace, type CommandSpec, type Faction, type ForgeResult, type Letter, type LetterView, type MapEdit, type MapKind, type MapSizeKey, type PlayerId, type ProdMode, type ProductKind, type QueueStep,
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 13; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta, väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients). 7: taistelutilaa ei ole, vaan fight koskee vain liikkumisvaihetta. 8: uudet joukot ja loitsut asetuksineen, lippulaivan nopean kanuunan kuulat. 9: kyyhky on käskyjen oletusviejä, kyyhkyt rakennuksen tiedoissa (BuildingView.pigeons). 10: manaajan automaattinosto ja työläisen automaattikorjaus (AutoKind raiseDead, repair), luurankoja enintään 5. 11: talli, ja velhon oppilas tulee alun scoutin mukana. 12: ruutikärryn ansa on puu (GameView.fakeTrees). 13: viisaiden torni ja sen kehitykset (GameView.research).
+export const PROTOCOL_VERSION = 14; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta, väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients). 7: taistelutilaa ei ole, vaan fight koskee vain liikkumisvaihetta. 8: uudet joukot ja loitsut asetuksineen, lippulaivan nopean kanuunan kuulat. 9: kyyhky on käskyjen oletusviejä, kyyhkyt rakennuksen tiedoissa (BuildingView.pigeons). 10: manaajan automaattinosto ja työläisen automaattikorjaus (AutoKind raiseDead, repair), luurankoja enintään 5. 11: talli, ja velhon oppilas tulee alun scoutin mukana. 12: ruutikärryn ansa on puu (GameView.fakeTrees). 13: viisaiden torni ja sen kehitykset (GameView.research). 14: oman rakennuksen purku (CommandSpec dismantle).
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -98,7 +98,7 @@ export type GameMessage =
   | { t: 'repeat'; buildingId: number; on: boolean }
   | { t: 'towerAim'; buildingId: number; at: Vec | null }
   | { t: 'release'; unitId: number }
-  | { t: 'donate'; what: 'gold' | 'wood' }
+  | { t: 'donate'; what: 'gold' | 'wood'; to?: PlayerId } // to = vastaanottaja, puuttuu = ensimmäinen liittolainen
   | { t: 'openSketch'; unitId: number }
   | { t: 'forgeSketch'; unitId: number; edits: MapEdit[] }
   | { t: 'openLetter'; unitId: number }
@@ -229,7 +229,7 @@ const autocast: Read<NonNullable<CommandSpec['autocast']>> = (v) => {
 const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
-    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
+    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
     points: list(point, LIMITS.points)(o.points),
     ...optional<QueueStep>(o, { fight: bool, patrol: bool, ground: bool, own: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
@@ -238,7 +238,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
   const o = record(v);
   return {
     unitIds: list(id, LIMITS.units)(o.unitIds),
-    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
+    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
     points: list(point, LIMITS.points)(o.points),
     ...optional<CommandSpec>(o, {
       stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, autocast, shieldWall: bool, land: bool, pigeon: bool, trap: bool, trapAll: bool, building, buildingId: id, spell, looks: unitKind,
@@ -345,7 +345,7 @@ function read(o: Raw): ClientMessage {
     case 'repeat': return { t: 'repeat', buildingId: id(o.buildingId), on: bool(o.on) };
     case 'towerAim': return { t: 'towerAim', buildingId: id(o.buildingId), at: o.at === null ? null : point(o.at) };
     case 'release': case 'openSketch': case 'openLetter': return { t: o.t, unitId: id(o.unitId) };
-    case 'donate': return { t: 'donate', what: oneOf<'gold' | 'wood'>('gold', 'wood')(o.what) };
+    case 'donate': return { t: 'donate', what: oneOf<'gold' | 'wood'>('gold', 'wood')(o.what), ...optional<{ to?: PlayerId }>(o, { to: seat as Read<PlayerId> }) };
     case 'forgeSketch': return { t: 'forgeSketch', unitId: id(o.unitId), edits: list(mapEdit, LIMITS.edits)(o.edits) };
     case 'forgeLetter': return { t: 'forgeLetter', unitId: id(o.unitId), letter: letter(o.letter) };
   }

@@ -4,6 +4,7 @@ import type { Faction } from '../sim/types';
 import { drawBruteBarracks, drawBruteCastle, drawBruteFarm, drawBruteFortress, drawBruteRallyFlag, drawBruteTownHall } from './brute-structures';
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, rand, type Ctx, type Pt } from './pen';
+import { teamColor } from './tint';
 
 /** Rakentamisen vaiheet: paaluin merkitty tontti, runko ja telineet, katto vielä kesken, valmis. */
 export const STAGES = ['site', 'frame', 'almost', 'done'] as const;
@@ -16,8 +17,10 @@ const EARTH = '#b7935f', TEAM = '#3465a8';
 export interface Style { look: Look; enemy: boolean; faction: Faction }
 /** Joukkueen väri, katon väri ja katon varjostusviivat. Kartalla vihollinen on punertavaa mustetta. */
 export function teamTone({ look, enemy }: Style): { team: string; roof: string; lines: string } {
-  if (look === 'ink') return enemy ? { team: '#b0473a', roof: '#dfae93', lines: INK } : { team: '#5a7396', roof: '#c5c5b4', lines: INK };
-  return enemy ? { team: '#b23a2c', roof: '#b23a2c', lines: 'rgba(64,14,10,.55)' } : { team: TEAM, roof: TEAM, lines: 'rgba(18,30,60,.55)' };
+  const t = look === 'ink' ? (enemy ? { team: '#b0473a', roof: '#dfae93', lines: INK } : { team: '#5a7396', roof: '#c5c5b4', lines: INK })
+    : enemy ? { team: '#b23a2c', roof: '#b23a2c', lines: 'rgba(64,14,10,.55)' } : { team: TEAM, roof: TEAM, lines: 'rgba(18,30,60,.55)' };
+  // Muu kuin oletusväri (oma sininen, vihollinen punainen) tulee kuvan nimestä (tint.ts).
+  return { team: teamColor(t.team), roof: teamColor(t.roof), lines: t.lines === INK ? INK : teamColor(t.lines) };
 }
 
 /** Musteella paperin väri, muuten annettu väri. */
@@ -102,7 +105,7 @@ export function site(p: Pen, look: Look, x0: number, y0: number, x1: number, y1:
   }
   for (const [x, y] of pegs) {
     bar(p, look, [x, y], [x, y - 26], 4.4, TIMBER);
-    p.shape([[x + 2, y - 27], [x + 19, y - 23], [x + 2, y - 16]], look === 'ink' ? '#c5c5b4' : TEAM, 2.2, INK, 0.1);
+    p.shape([[x + 2, y - 27], [x + 19, y - 23], [x + 2, y - 16]], look === 'ink' ? '#c5c5b4' : teamColor(TEAM), 2.2, INK, 0.1);
   }
 }
 
@@ -436,7 +439,7 @@ export function drawBarracks(c: Ctx, st: Style, stage: Stage): void {
         p.line([a, b], 1.9, lines);
         for (let i = 0; i < 12; i++) { const u = (i + (j % 2) * 0.5) / 12, x = a[0] + (b[0] - a[0]) * u, y = a[1] + (b[1] - a[1]) * u; p.line([[x, y], [x + 5, y + 10]], 1.5, lines); }
       }
-      if (!ink) { p.line([[86, 89], [246, 81]], 6, st.enemy ? 'rgba(255,200,180,.45)' : 'rgba(190,215,250,.5)'); p.shape([[210, 70], [300, 70], [300, 170], [262, 166]], 'rgba(20,15,30,.2)', 0, INK, 0); }
+      if (!ink) { p.line([[86, 89], [246, 81]], 6, teamColor(st.enemy ? 'rgba(255,200,180,.45)' : 'rgba(190,215,250,.5)')); p.shape([[210, 70], [300, 70], [300, 170], [262, 166]], 'rgba(20,15,30,.2)', 0, INK, 0); }
     }, 0.02);
   } else {
     for (let i = 0; i < 6; i++) { const t = i / 5; bar(p, look, [ridge[0][0] + (ridge[1][0] - ridge[0][0]) * t, ridge[0][1] - 8 * t], [eaves[0][0] + (eaves[1][0] - eaves[0][0]) * t, eaves[0][1] - 10 * t], 4, TIMBER); }

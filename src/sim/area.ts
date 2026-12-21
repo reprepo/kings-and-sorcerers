@@ -171,7 +171,7 @@ export function pickAreaMine(w: World, u: Unit, area: AreaState): number | null 
     if (rectDist(area.center, rect) > area.radius) continue;
     if (u.nav[m.tile] !== T.MINE) continue;
     if (canAssignMine(w, u, m.tile) !== 'ok') continue;
-    const assigned = mineWorkers(w, m.tile, u.id, u.team);
+    const assigned = mineWorkers(w, m.tile, { except: u.id, only: u.team });
     const score = dist(u, centreOf(rect)) + assigned * SPREAD_WEIGHT;
     if (score < bestScore) { bestScore = score; best = m.tile; }
   }

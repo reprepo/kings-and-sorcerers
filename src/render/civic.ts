@@ -52,7 +52,7 @@ function commander(p: Pen, k: Kit): void {
   p.shape([[47, 48], [56, 53], [68, 51], [82, 49], [80, 62], [68, 72], [54, 66]], k.mane, 2.8, k.ink, 0.7);
   p.oval(70, 45, 2.2, 3, k.ink); p.oval(79, 45, 2, 2.8, k.ink);
   p.shape([[42, 34], [38, 10], [52, 20], [63, 3], [75, 19], [88, 9], [85, 34], [63, 37]], k.gold, 3.4, k.ink, 0.05);
-  for (const [gx, gy] of [[38, 9], [63, 3], [88, 8]] as Pt[]) p.oval(gx, gy + 1, 4, 4, k.look === 'live' && k.main === '#3f74bd' ? '#d24a38' : k.main, 2.2);
+  for (const [gx, gy] of [[38, 9], [63, 3], [88, 8]] as Pt[]) p.oval(gx, gy + 1, 4, 4, k.look === 'live' && k.unitLook === 'own' ? '#d24a38' : k.main, 2.2);
   p.line([[45, 29], [63, 32], [83, 29]], 2.2);
 }
 
@@ -60,8 +60,8 @@ function commander(p: Pen, k: Kit): void {
 
 /** Hirviösusi juoksussa (Brute-scoutin ratsu). Harmahtava turkki erottaa sen heti Noblen hevosesta. */
 function wolf(p: Pen, k: Kit): void {
-  const wf = k.look === 'live' ? (k.main === '#3f74bd' ? '#7a756e' : '#5e5854') : k.fur;
-  const wd = k.look === 'live' ? (k.main === '#3f74bd' ? '#524e4a' : '#3d3936') : k.furDark;
+  const wf = k.look === 'live' ? (k.unitLook === 'own' ? '#7a756e' : '#5e5854') : k.fur;
+  const wd = k.look === 'live' ? (k.unitLook === 'own' ? '#524e4a' : '#3d3936') : k.furDark;
   const leg = (a: Pt, b: Pt, d: Pt): void => {
     p.line([a, b, d], 11, k.ink); p.line([a, b, d], 6, wf);
     p.oval(d[0] + 2, d[1] + 1, 5, 3.5, wd, 2.2);
@@ -167,7 +167,7 @@ function messenger(p: Pen, k: Kit): void {
     for (let i = 0; i < 3; i++) p.line([[88, 50 + i * 6.5], [110, 46 + i * 6.5]], 1.8);
   }, 0.1);
   p.oval(96, 37, 18.5, 5, '#f2e2b5', 3, k.ink, -0.18); p.oval(102, 70, 18.5, 5, '#f2e2b5', 3, k.ink, -0.2);
-  p.oval(112, 60, 5, 5, k.look === 'live' && k.main === '#3f74bd' ? '#c33b2c' : k.main, 2.2);
+  p.oval(112, 60, 5, 5, k.look === 'live' && k.unitLook === 'own' ? '#c33b2c' : k.main, 2.2);
   p.oval(88, 60, 5, 5, k.skin, 2.4);
 }
 

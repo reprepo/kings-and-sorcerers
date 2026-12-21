@@ -2,7 +2,7 @@
 import type { AudioSettings } from '../audio/engine';
 import { formatLogMsg, getLang, LANGUAGES, tr, type Lang } from '../i18n';
 import { SPECTATOR_MODES } from '../net/protocol';
-import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type Faction, type GameView, type LogEntry, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
+import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type AllyInfo, type Faction, type GameView, type LogEntry, type PlayerId, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
 import { HudAudioControl } from './audio-controls';
 import { LogTabs, type ChatBox } from './chat';
 import { ClimateWidget } from './climate-hud';
@@ -153,11 +153,14 @@ export interface HudActions {
   home(): void;
   quit(): void;
   spectate?: (mode: SpectatorMode, target?: number) => void;
-  donate?: (what: 'gold' | 'wood') => void;
+  /** to = vastaanottaja. Puuttuu = ensimmäinen liittolainen. */
+  donate?: (what: 'gold' | 'wood', to?: PlayerId) => void;
   audio: AudioSettings;
   setAudio(patch: Partial<AudioSettings>): void;
   onUiHidden?: (hidden: boolean) => void;
 }
+
+interface AllyRow { id: PlayerId; name: string; el: HTMLElement; text: HTMLElement; gold: HTMLButtonElement; wood: HTMLButtonElement }
 
 export class Hud {
   readonly top: HTMLElement;
@@ -179,9 +182,9 @@ export class Hud {
   private aimSign: HTMLElement;
   private aimCancelBtn: HTMLButtonElement;
   private allyBox: HTMLElement;
-  private allyText = h('span', { class: 'liittolainen-tila' });
-  private donateGold: HTMLButtonElement;
-  private donateWood: HTMLButtonElement;
+  /** Rivi kullekin liittolaiselle: nimi ja lahjoitusnapit. Rivit tehdään uudelleen vain, kun liittolaiset vaihtuvat. */
+  private allyRows: AllyRow[] = [];
+  private allyKey = '';
   private aimText = h('span');
   private aimNote = h('small');
   private time = h('span', { class: 'kello' }, '0:00');
@@ -234,9 +237,7 @@ export class Hud {
     this.aimSign = h('div', { class: 'kyltti ohje', role: 'status', hidden: true },
       h('div', {}, this.aimText, this.aimNote), this.aimCancelBtn);
     this.signs = h('div', { class: 'kyltit' }, this.pausedSign, this.spectatorSign, this.aimSign);
-    this.donateGold = button('', () => act.donate?.('gold'));
-    this.donateWood = button('', () => act.donate?.('wood'));
-    this.allyBox = h('div', { class: 'liittolainen', hidden: true }, this.allyText, this.donateGold, this.donateWood);
+    this.allyBox = h('div', { class: 'liittolainen', hidden: true });
     this.speed = new SpeedPicker((v) => act.speed(v));
     this.factionControl = new HudFactionControl(act.faction);
     this.audioControl = new HudAudioControl(this.lastAudio, (p) => act.setAudio(p));
@@ -265,7 +266,6 @@ export class Hud {
   }
 
   private applyStaticTexts(): void {
-    const fi = getLang() === 'fi';
     setTopLabel(this.pauseBtn, this.isPaused ? tr('Resume', 'Jatka') : tr('Pause', 'Tauko'), GLOBAL_KEYS.pause);
     setAttr(this.pauseBtn, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${GLOBAL_KEYS.pause.toUpperCase()}.`);
     setText(this.quitBtn.firstElementChild!, tr('Quit', 'Lopeta'));
@@ -274,10 +274,7 @@ export class Hud {
     setText(this.pausedResumeBtn.firstElementChild!, tr('Resume', 'Jatka'));
     setText(this.spectatorTitle, tr('Spectator mode', 'Katsojatila'));
     setText(this.aimCancelBtn.firstElementChild!, tr('Cancel', 'Peru'));
-    setText(this.donateGold.firstElementChild!, fi ? `+${DONATE_AMOUNT} kultaa` : `+${DONATE_AMOUNT} gold`);
-    setAttr(this.donateGold, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle.` : `Send ${DONATE_AMOUNT} gold to your ally.`);
-    setText(this.donateWood.firstElementChild!, fi ? `+${DONATE_AMOUNT} puuta` : `+${DONATE_AMOUNT} wood`);
-    setAttr(this.donateWood, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle.` : `Send ${DONATE_AMOUNT} wood to your ally.`);
+    for (const row of this.allyRows) this.labelAllyRow(row);
     setAttr(this.time, 'title', tr('Match duration', 'Ottelun kesto'));
     setAttr(this.varatBox, 'aria-label', tr('Resources', 'Varat'));
     setAttr(this.stockEls.gold, 'title', tr('Gold', 'Kulta'));
@@ -356,18 +353,7 @@ export class Hud {
     show(this.spectatorSign, specLive);
     if (specLive) this.updateSpectatorBar(view);
     show(this.allyBox, view.ally !== null && !view.spectating);
-    if (view.ally && !view.spectating) {
-      const a = view.ally;
-      setText(this.allyText, a.kingAlive ? tr('Ally', 'Liittolainen')
-        : a.linked ? tr('Ally (king dead)', 'Liittolainen (kuningas kuollut)')
-          : tr('Ally is out', 'Liittolainen on poissa'));
-      if (a.color !== undefined) this.allyText.style.setProperty('--liittolaisvari', PLAYER_COLOR_HEX[a.color % PLAYER_COLOR_HEX.length]!);
-      this.allyBox.classList.toggle('yhteys', a.linked);
-      show(this.donateGold, a.linked);
-      show(this.donateWood, a.linked);
-      setAttr(this.donateGold, 'aria-disabled', String(r.gold < DONATE_AMOUNT));
-      setAttr(this.donateWood, 'aria-disabled', String(r.wood < DONATE_AMOUNT));
-    }
+    if (view.ally && !view.spectating) this.updateAllies(view.allies?.length ? view.allies : [view.ally], r);
     this.updateGoal(view);
     this.fitTopBar();
     const fresh = view.log.filter((e) => e.id > this.lastLog);
@@ -513,6 +499,44 @@ export class Hud {
     this.fitTopBar();
   }
   setSpeed(v: number): void { this.speed.set(v); }
+
+  /** Liittolaisrivit: yhdellä liittolaisella rivi näyttää tilan kuten ennen, useammalla kunkin nimen omalla värillään. */
+  private updateAllies(allies: readonly AllyInfo[], r: GameView['resources']): void {
+    const key = allies.map((a) => a.id).join(',');
+    if (key !== this.allyKey) {
+      this.allyKey = key;
+      this.allyRows = allies.map((a) => {
+        const text = h('span', { class: 'liittolainen-tila' });
+        const gold = button('', () => this.act.donate?.('gold', a.id)), wood = button('', () => this.act.donate?.('wood', a.id));
+        return { id: a.id, name: '', el: h('div', { class: 'liittolainen-rivi' }, text, gold, wood), text, gold, wood };
+      });
+      this.allyBox.replaceChildren(...this.allyRows.map((row) => row.el));
+      this.allyBox.classList.toggle('monta', allies.length > 1);
+    }
+    const many = allies.length > 1;
+    allies.forEach((a, i) => {
+      const row = this.allyRows[i]!;
+      const state = a.kingAlive ? tr('Ally', 'Liittolainen')
+        : a.linked ? tr('Ally (king dead)', 'Liittolainen (kuningas kuollut)')
+          : tr('Ally is out', 'Liittolainen on poissa');
+      if (row.name !== (a.name ?? '')) { row.name = a.name ?? ''; this.labelAllyRow(row); }
+      setText(row.text, many && a.name ? a.name : state);
+      setAttr(row.text, 'title', a.name ? `${state}: ${a.name}` : state);
+      if (a.color !== undefined) row.text.style.setProperty('--liittolaisvari', PLAYER_COLOR_HEX[a.color % PLAYER_COLOR_HEX.length]!);
+      row.el.classList.toggle('yhteys', a.linked);
+      show(row.gold, a.linked);
+      show(row.wood, a.linked);
+      setAttr(row.gold, 'aria-disabled', String(r.gold < DONATE_AMOUNT));
+      setAttr(row.wood, 'aria-disabled', String(r.wood < DONATE_AMOUNT));
+    });
+  }
+  private labelAllyRow(row: AllyRow): void {
+    const fi = getLang() === 'fi', to = row.name;
+    setText(row.gold.firstElementChild!, fi ? `+${DONATE_AMOUNT} kultaa` : `+${DONATE_AMOUNT} gold`);
+    setAttr(row.gold, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} gold to your ally${to ? ` ${to}` : ''}.`);
+    setText(row.wood.firstElementChild!, fi ? `+${DONATE_AMOUNT} puuta` : `+${DONATE_AMOUNT} wood`);
+    setAttr(row.wood, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} wood to your ally${to ? ` ${to}` : ''}.`);
+  }
 
   /**
    * Yläpalkki mahtuu pikkukartan ja oikean reunan väliin: tiivistetään askel kerrallaan

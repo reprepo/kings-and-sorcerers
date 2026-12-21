@@ -3,7 +3,7 @@ import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { canRow, isMachine, isShip, SPELLS } from '../sim/data';
 import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type ThrallView, type UnitKind, type Vec } from '../sim/types';
 import { flapFrame, flapLift, flapPhase, flaps } from './aircraft';
-import { flapArt, unitArt, type Art, type ArtName } from './art';
+import { flapArt, teamArt, unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
 import type { LightField } from './light';
@@ -13,9 +13,9 @@ import { SWINGS } from './troops';
 
 const MIN_PX = 25;          // yksikön pienin leveys ruudulla, kun kartta on kaukana
 const LUNGE_MS = 230;
-const TOOLS = { gold: 'pick', wood: 'axe', build: 'hammer', repair: 'hammer' } as const;
-const SWING_MS = { gold: 980, wood: 1060, build: 640, repair: 640 } as const;
-const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone' } as const;
+const TOOLS = { gold: 'pick', wood: 'axe', build: 'hammer', repair: 'hammer', dismantle: 'hammer' } as const;
+const SWING_MS = { gold: 980, wood: 1060, build: 640, repair: 640, dismantle: 640 } as const;
+const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone', dismantle: 'wood' } as const;
 /** Lentokorkeus ja hahmon yläreuna ruutuina maasta. */
 /** Siipien isku nostaa runkoa näin monta ruutua. */
 const FLAP_RISE = 0.05;
@@ -57,9 +57,9 @@ const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
 };
 /** Hahmon keskikohta ruutuina paikan yläpuolella: tähän hiirellä osutaan. Laivaan osuu myös rungosta. */
 export const bodyHeight = (kind: UnitKind, faction: Faction, low = false): number =>
-  isShip(kind) ? topOf(kind, faction) * 0.3 : topOf(kind, faction) * 0.45 + (low ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // low = merkintä tai laskeutunut on maassa
-/** Paljonko korkean hahmon osuma-alue jatkuu keskikohdasta ylös ja alas ruutuina. */
-export const bodyReach = (kind: UnitKind, faction: Faction): number => (isShip(kind) ? topOf(kind, faction) * 0.32 : Math.max(0, topOf(kind, faction) * 0.5 - 0.95));
+  isShip(kind) ? topOf(kind, faction) * 0.3 : topOf(kind, faction) * 0.5 + (low ? 0 : ALTITUDE[kind] ?? 0) - 0.3; // low = merkintä tai laskeutunut on maassa
+/** Paljonko hahmon osuma-alue jatkuu keskikohdasta ylös ja alas ruutuina. Rakennuksen vieressä osumasäde on 0,45 ruutua, ja silläkin osuu päätä myöten. */
+export const bodyReach = (kind: UnitKind, faction: Faction): number => (isShip(kind) ? topOf(kind, faction) * 0.32 : Math.max(0, topOf(kind, faction) * 0.5 - 0.45));
 /** Kyydissä olevien määrästä laivan kannella näkyvä taso 0..CREW_LEVELS. */
 export const crewLevel = (aboard: number): number => (aboard <= 0 ? 0 : Math.min(CREW_LEVELS, 1 + Math.floor((aboard - 1) / 3.4)));
 
@@ -279,12 +279,13 @@ export class Figure {
     this.sling = isSling(o.kind, o.faction);
     const swing = this.sling && live ? swingPose(o.now - this.lunge.born) : null;
     const wing = live && !o.landed && flaps(o.kind, o.faction) ? flapPhase(o.kind, o.now, hash(this.id, 8)) : null;
-    const name: ArtName = swing !== null ? `unit.catapult.brute.swing.${swing}.${o.look === 'enemy' ? 'enemy' : 'own'}`
+    const plain: ArtName = swing !== null ? `unit.catapult.brute.swing.${swing}.${o.look === 'enemy' ? 'enemy' : 'own'}`
       : wing !== null && flaps(o.kind, o.faction) ? flapArt(o.kind, o.faction, flapFrame(wing), o.look === 'enemy' ? 'enemy' : 'own') : o.landed && o.kind === 'griffinRider' ? `unit.griffinRider.landed.${o.look}` : under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
       : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}`
       : rowing ? `unit.${o.kind as 'scout' | 'messenger'}.${o.faction}.row${live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004 && Math.floor(o.now / 380 + hash(this.id, 7) * 2) % 2 ? 1 : 0}.${o.look}`
       : dived ? 'unit.submarine.dived'
       : ship && o.look === 'own' && o.crew ? `unit.${o.kind as 'transportShip'}.${o.faction}.own.crew${o.crew}` : unitArt(o.kind, o.faction, o.look);
+    const name = teamArt(plain, o.color); // omistajan aulaväri; ilman sitä oma sininen ja vihollinen punainen
     if (name !== this.bodyName) {
       this.bodyName = name;
       const p = this.art.get(name);
@@ -592,6 +593,14 @@ function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly Bui
     }
     return best;
   }
+  if (job === 'dismantle') { // purettava on valmis rakennus
+    for (const b of buildings) {
+      if (b.progress < 1) continue;
+      const q = Math.hypot(u.x - Math.max(b.x, Math.min(b.x + b.size, u.x)), u.y - Math.max(b.y, Math.min(b.y + b.size, u.y)));
+      if (q < d) { d = q; best = { x: b.x + b.size / 2, y: b.y + b.size / 2 }; }
+    }
+    return best;
+  }
   if (job === 'repair') {
     for (const b of buildings) {
       if (b.progress < 1 || b.hp >= b.maxHp) continue;
@@ -710,7 +719,7 @@ export class UnitLayer {
       const still = u.live && Math.abs(u.x - u.px) + Math.abs(u.y - u.py) < 0.004;
       if (!still) { f.stillSince = 0; f.target = null; f.targetAt = -1e9; } else f.stillSince ||= now;
       const work = still && now - f.stillSince > 90 && u.job && u.state !== 'fighting' && u.state !== 'blocked'
-        && (u.kind === 'worker' || u.kind === 'commander') && (!u.carrying || u.job === 'build' || u.job === 'repair') ? u.job : null;
+        && (u.kind === 'worker' || u.kind === 'commander') && (!u.carrying || u.job === 'build' || u.job === 'repair' || u.job === 'dismantle') ? u.job : null;
       if (work && now - f.targetAt > 1200) { f.targetAt = now; f.target = workTarget(u, work, tiles, view.buildings, view.own, view.allyUnits); }
       f.set({
         work: work && f.target ? work : null, job: u.job, carrying: u.carrying,

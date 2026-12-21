@@ -1,6 +1,7 @@
 // Koodilla piirretyt väliaikaiset kuvat. Vain art.ts käyttää näitä.
 import type { Season, SnowMarkKind } from '../sim/types';
 import { newCanvas, Pen, rand, type Ctx, type Pt } from './pen';
+import { activeColor, shiftShade, type TeamSide } from './tint';
 
 export type Look = 'ink' | 'colour';
 export type UnitLook = 'own' | 'enemy' | 'ghost' | 'mark';
@@ -392,6 +393,21 @@ export const PALS: Record<UnitLook, Pal> = {
   ghost: { main: '#94a3ad', dark: '#6f8090', skin: '#eadab2', steel: '#e8dab4', wood: '#cbb48a', gold: '#dcc58c', horse: '#d9c493', mane: '#94794f', ink: '#38240f', paper: '#eddfb8', plume: '#eddfb8' },
   mark: { main: '#c2503f', dark: '#a03325', skin: '#f0d9b4', steel: '#f0d9b4', wood: '#d99a7f', gold: '#e4a58a', horse: '#ebc6a3', mane: '#b5503f', ink: '#962a1e', paper: '#f2dfba', plume: '#b5503f' },
 };
+/** Joukkueen värin osat: elävällä joukolla tunika ja sen varjo, kartan leimalla kaikki punertavat sävyt. */
+const TEAM_PARTS: Record<TeamSide, readonly (keyof Pal)[]> = {
+  own: ['main', 'dark'], enemy: ['main', 'dark'],
+  mark: ['main', 'dark', 'wood', 'gold', 'horse', 'mane', 'ink', 'plume'],
+};
+/** Paletti pelaajan värissä: oletusväri (oma sininen, vihollinen punainen) on PALS sellaisenaan. */
+export function teamPal(look: UnitLook, color: number | null): Pal {
+  const k = PALS[look];
+  if (color === null || look === 'ghost') return k;
+  const out = { ...k };
+  for (const q of TEAM_PARTS[look]) out[q] = shiftShade(k[q], look, color);
+  return out;
+}
+/** Maalattavan kuvan paletti: kuvan nimen väri (tint.ts) vaihtaa joukkueen sävyt. */
+export const pal = (look: UnitLook): Pal => (look === 'ghost' ? PALS.ghost : teamPal(look, activeColor(look)));
 
 export function body(p: Pen, k: Pal, x: number, y: number, s: number): void {
   // Saappaat ja tunika

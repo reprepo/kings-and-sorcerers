@@ -5,7 +5,7 @@ import { JitterBuffer } from './jitter';
 import { forgeable, localRules, type Local } from './local';
 import {
   DONATE_AMOUNT, TPS, type BuildingKind, type Chart, type CommandSpec, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit,
-  type PlaceResult, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type TrainResult, type UnitKind, type Vec,
+  type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type TrainResult, type UnitKind, type Vec,
 } from '../sim/types';
 
 const WAIT_MS = 200;        // puskurin loputtua odotetaan enintään näin kauan, että se täyttyy
@@ -214,9 +214,10 @@ export class RemoteGame implements Game {
     if (!this.over && !this.current.spectating) this.send({ t: 'towerAim', buildingId, at });
   }
   release(unitId: number): void { if (!this.over && !this.current.spectating) { this.editing.delete(unitId); this.send({ t: 'release', unitId }); } }
-  donate(what: 'gold' | 'wood'): boolean {
-    if (this.over || this.current.spectating || !this.current.ally?.linked || this.current.resources[what] < DONATE_AMOUNT) return false;
-    this.send({ t: 'donate', what });
+  donate(what: 'gold' | 'wood', to?: PlayerId): boolean {
+    const v = this.current, mate = to === undefined ? v.ally : v.allies?.find((a) => a.id === to);
+    if (this.over || v.spectating || !mate?.linked || v.resources[what] < DONATE_AMOUNT) return false;
+    this.send({ t: 'donate', what, ...(to !== undefined ? { to } : {}) });
     return true;
   }
 

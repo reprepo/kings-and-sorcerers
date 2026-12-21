@@ -1,6 +1,7 @@
 // Taistelujoukkojen piirrokset. Brute ja Noble käyttävät samoja osia eri varusteilla. Vain art.ts käyttää näitä.
 import type { Faction } from '../sim/types';
-import { body, haloed, head, horse, PALS, type Pal, type UnitLook } from './drawings';
+import { body, haloed, head, horse, pal, type Pal, type UnitLook } from './drawings';
+import { activeColor, shiftShade, teamColor } from './tint';
 import { Pen, type Ctx, type Pt } from './pen';
 
 /** Joukon värit ja varusteet. steel on factionin oma metalli. */
@@ -13,9 +14,12 @@ const FUR: Record<UnitLook, Pick<Kit, 'fur' | 'furDark' | 'horn' | 'leather'>> =
   mark: { fur: '#e3b699', furDark: '#cf8f7a', horn: '#f5e6c8', leather: '#dba489' },
 };
 export function kit(look: UnitLook, faction: Faction): Kit {
-  const k = PALS[look], brute = faction === 'brute', live = look === 'own' || look === 'enemy';
+  const k = pal(look), brute = faction === 'brute', live = look === 'own' || look === 'enemy';
+  // Kartan leima on kokonaan omistajan värinen, myös turkki ja nahka.
+  const markColor = look === 'mark' ? activeColor('mark') : null, fur = FUR[look];
+  const furs = markColor === null ? fur : { ...fur, fur: shiftShade(fur.fur, 'mark', markColor), furDark: shiftShade(fur.furDark, 'mark', markColor), leather: shiftShade(fur.leather, 'mark', markColor) };
   return {
-    ...k, ...FUR[look], brute, look: live ? 'live' : 'map', unitLook: look, trim: brute ? FUR[look].leather : k.gold, shine: live ? '#ffffff' : k.paper,
+    ...k, ...furs, brute, look: live ? 'live' : 'map', unitLook: look, trim: brute ? furs.leather : k.gold, shine: live ? '#ffffff' : k.paper,
     steel: !live ? k.steel : brute ? '#8d9396' : look === 'own' ? '#e2e9ed' : '#cfcbc8',
   };
 }
@@ -227,6 +231,14 @@ const NOBLE_STEED: Record<UnitLook, { coat: string; shade: string; mane: string;
   ghost: { coat: '#f3ebd0', shade: '#d4c59c', mane: '#b8a57a', wing: '#f5eed8', gem: '#94a3ad' },
   mark: { coat: '#f5e6cb', shade: '#e0bc9d', mane: '#c97c66', wing: '#f7ead1', gem: '#c2503f' },
 };
+/** Kartan leimassa ratsunkin punertavat sävyt ovat omistajan värisiä. */
+export function markTone<T extends Record<string, string>>(t: T, k: Kit): T {
+  const color = k.unitLook === 'mark' ? activeColor('mark') : null;
+  if (color === null) return t;
+  const out = { ...t };
+  for (const q of Object.keys(out) as (keyof T)[]) out[q] = shiftShade(out[q], 'mark', color) as T[keyof T];
+  return out;
+}
 const BRUTE_BEAR: Record<UnitLook, { coat: string; shade: string; muzzle: string; gem: string }> = {
   own: { coat: '#ece6d8', shade: '#beb4a0', muzzle: '#d9ceb9', gem: '#d24a38' },
   enemy: { coat: '#ddd5c9', shade: '#a1978a', muzzle: '#c7bdb0', gem: '#c4402f' },
@@ -239,7 +251,7 @@ const BRUTE_BEAR: Record<UnitLook, { coat: string; shade: string; muzzle: string
 // Brute: suuri vaalea sotakarhu kullatussa haarniskassa, karvaviitta, pääkallokruunu ja kaksoiskirves.
 function minicommander(p: Pen, k: Kit): void {
   if (k.brute) {
-    const b = BRUTE_BEAR[k.unitLook];
+    const b = markTone(BRUTE_BEAR[k.unitLook], k);
     const paw = (x: number, y: number, r = 10): void => {
       p.oval(x, y, r, r * 0.62, b.shade, 2.8);
       for (const ox of [-4.5, 0.5, 5.5]) p.line([[x + ox, y + 3], [x + ox + 3, y + 6.5]], 2.4, k.ink);
@@ -365,7 +377,7 @@ function minicommander(p: Pen, k: Kit): void {
   }
 
   // Noble: pystyyn nouseva valkoinen sotahevonen, kultapanssari, leveä kuninkaallinen viitta ja siipikruunukypärä
-  const s = NOBLE_STEED[k.unitLook];
+  const s = markTone(NOBLE_STEED[k.unitLook], k);
   const leg = (pts: Pt[], hoof: Pt, color: string): void => {
     p.line(pts, 12.5, k.ink); p.line(pts, 7, color);
     p.oval(hoof[0], hoof[1], 5.5, 4.2, k.ink);
@@ -697,7 +709,7 @@ function mole(p: Pen, k: Kit): void {
 function outline(c: Ctx, k: Kit): void {
   const live = k.look === 'live', path = new Path2D('M22 62 Q20 12 62 10 L96 12 L104 24 L150 48 L112 66 Z');
   c.save(); c.lineJoin = 'round';
-  c.fillStyle = live ? 'rgba(63,116,189,.34)' : 'rgba(111,128,144,.2)'; c.fill(path);
+  c.fillStyle = live ? teamColor('rgba(63,116,189,.34)') : 'rgba(111,128,144,.2)'; c.fill(path);
   c.setLineDash([9, 6]);
   for (const [w, color] of [[6.5, 'rgba(251,245,224,.75)'], [3.4, live ? k.dark : k.ink]] as const) { c.lineWidth = w; c.strokeStyle = color; c.stroke(path); }
   c.restore();

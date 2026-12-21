@@ -48,8 +48,8 @@ describe('rakennusten kimppuun', () => {
     expect(a.texts()).toContain('Vihollisen rakennus tuhoutui: maatila.');
   });
 
-  it('nimetty kohde: katapultti ja jätti käyvät ensin rakennuksen kimppuun, miekkamies joukon', () => {
-    for (const [kind, first] of [['catapult', 'building'], ['giant', 'building'], ['swordsman', 'unit']] as const) {
+  it('nimetty kohde: katapultti, jätti ja miekkamies käyvät ensin rakennuksen kimppuun eivätkä sen vieressä olevan joukon', () => {
+    for (const [kind, first] of [['catapult', 'building'], ['giant', 'building'], ['swordsman', 'building']] as const) {
       const a = arena();
       near(a, 34.5, 36.5);
       const tower = a.raise('farm', 44, 40, 1);

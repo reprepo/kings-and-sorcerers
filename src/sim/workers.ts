@@ -3,6 +3,7 @@ import { advanceAreaGold, advanceAreaWood, continueAreaWork } from './area';
 import { addBuilding, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
 import { lightTo, sightTo, unitSight } from './climate';
 import { BUILDINGS, isMain, isShip } from './data';
+import { canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, lineClear, walkable } from './path';
@@ -42,13 +43,24 @@ export function mineAt(w: World, tile: number): number | null {
   return m ? m.tile : null;
 }
 
-/** Montako työläistä on tällä hetkellä määrätty tähän kaivokseen (myös kultaa kuljettavat). */
-export function mineWorkers(w: World, tile: number, excludeId = 0, onlyTeam?: Team): number {
+/**
+ * Kenen työläiset kaivoksella lasketaan. except = laskija itse. own = puoli, jonka matkalla olevatkin lasketaan.
+ * only = vain tämän puolen työläiset (kaivamassa ja matkalla). hide = näiden puolten työläisiä ei lasketa.
+ */
+export interface MineCount { except?: number; own?: Team; only?: Team; hide?: ReadonlySet<Team> }
+
+/**
+ * Montako paikkaa kaivoksesta on varattu. Paikan varaa vasta kaivamaan päässyt työläinen (gather.held), ja se pitää paikkansa
+ * kuljetusmatkoillakin. Matkalla olevat lasketaan vain puolelta own, jotta oma joukko jakautuu kaivoksille järkevästi
+ * eikä vihollinen voi viedä paikkoja pelkästään lähettämällä työläisiä kaivokselle.
+ */
+export function mineWorkers(w: World, tile: number, c: MineCount = {}): number {
+  const own = c.only ?? c.own;
   let n = 0;
   for (const o of w.units) {
-    if (o.dead || o.id === excludeId || o.kind !== 'worker' || o.thrall || (o.build && !o.build.auto)) continue; // itse korjaamaan lähtenyt palaa kaivokselleen
-    if (onlyTeam !== undefined && o.team !== onlyTeam) continue;
-    if (o.gather?.kind === 'gold' && o.gather.tile === tile) n++;
+    if (o.dead || o.id === c.except || o.kind !== 'worker' || o.thrall || (o.build && !o.build.auto)) continue; // itse korjaamaan lähtenyt palaa kaivokselleen
+    if ((c.only !== undefined && o.team !== c.only) || c.hide?.has(o.team)) continue;
+    if (o.gather?.kind === 'gold' && o.gather.tile === tile && (o.gather.held || o.team === own)) n++;
   }
   return n;
 }
@@ -75,13 +87,13 @@ export function canAssignMine(w: World, u: Unit, tile: number): 'ok' | 'full' | 
   const visible = seesMine(w, u, m);
   if (visible) {
     if (m.gold <= 0) return 'empty';
-    if (mineWorkers(w, tile, u.id) >= m.maxWorkers) return 'full';
+    if (mineWorkers(w, tile, { except: u.id, own: u.team }) >= m.maxWorkers) return 'full';
     return 'ok';
   }
   const b = w.players[u.owner].belief;
   const known = b?.mines.find((o) => o.tile === tile);
   if (known && known.gold <= 0) return 'empty';
-  if (mineWorkers(w, tile, u.id, u.team) >= m.maxWorkers) return 'full';
+  if (mineWorkers(w, tile, { except: u.id, only: u.team }) >= m.maxWorkers) return 'full';
   return 'ok';
 }
 
@@ -130,12 +142,16 @@ export function gatherSpot(w: World, u: Unit): Vec | null {
 
 // ---- Joka askel ----
 
-export interface Crews extends Map<number, { workers: number; kings: number }> {}
+export interface Crews extends Map<number, { workers: number; kings: number; dismantlers?: number }> {} // dismantlers = purkajat (dismantle.ts)
 export interface UnitCrews extends Map<number, Map<PlayerId, { workers: number; kings: number }>> {}
 
 /** Työn askel. Palauttaa true, jos yksiköllä on työtä. */
 export function workStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): boolean {
-  if (u.build) { buildStep(w, u, crews, unitCrews); return true; }
+  if (u.build) {
+    if (!u.build.auto && u.gather?.held) u.gather.held = false; // rakentaessa kaivospaikka vapautuu muille: se varataan uudelleen perillä
+    buildStep(w, u, crews, unitCrews);
+    return true;
+  }
   if (!u.gather) return false;
   if (w.tick < u.restUntil) return true;
   if (u.carrying) deliver(w, u); else collect(w, u);
@@ -188,7 +204,7 @@ function deliver(w: World, u: Unit): void {
   if (u.gather?.kind === 'gold') {
     const m = mineByTile(w, u.gather.tile);
     if (!m || (m.gold <= 0 && (seesMine(w, u, m) || m.emptiedBy === u.id))) stopMine(w, u, u.gather.tile, 'mineEmpty');
-    else if (seesMine(w, u, m) && mineWorkers(w, m.tile, u.id) >= m.maxWorkers) stopMine(w, u, m.tile, 'mineFull');
+    else if (!u.gather.held && seesMine(w, u, m) && mineWorkers(w, m.tile, { except: u.id, own: u.team }) >= m.maxWorkers) stopMine(w, u, m.tile, 'mineFull'); // kaivava pitää paikkansa
   }
 }
 
@@ -199,7 +215,7 @@ function collect(w: World, u: Unit): void {
     if (!m) { stopMine(w, u, g.tile, 'mineEmpty'); return; }
     if (m.gold <= 0) {
       if (seesMine(w, u, m)) { stopMine(w, u, g.tile, 'mineEmpty'); return; }
-    } else if (u.worked === 0 && (w.tick + u.id) % 5 === 0 && seesMine(w, u, m) && mineWorkers(w, g.tile, u.id) >= m.maxWorkers) {
+    } else if (!g.held && u.worked === 0 && (w.tick + u.id) % 5 === 0 && seesMine(w, u, m) && mineWorkers(w, g.tile, { except: u.id, own: u.team }) >= m.maxWorkers) {
       stopMine(w, u, g.tile, 'mineFull');
       return;
     }
@@ -234,6 +250,12 @@ function collect(w: World, u: Unit): void {
       }
     }
     return;
+  }
+  if (g.kind === 'gold' && !g.held) {
+    // Kaivamaan pääsee, jos kaivamassa olevia on vähemmän kuin paikkoja. Paikka on tästä lähtien tämän työläisen.
+    const m = mineByTile(w, g.tile);
+    if (m && mineWorkers(w, g.tile, { except: u.id }) >= m.maxWorkers) { stopMine(w, u, g.tile, 'mineFull'); return; }
+    g.held = true;
   }
   if (++u.worked < WORK_TICKS[g.kind]) return;
   u.worked = 0; u.spot = null;
@@ -390,7 +412,7 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     return;
   }
   const site = w.buildings.find((b) => (s.id ? b.id === s.id : b.owner === u.owner && b.kind === s.kind && b.x === s.x && b.y === s.y));
-  if (site ? (s.repair ? !isDamaged(site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
+  if (site ? (s.repair ? !isDamaged(site) : s.dismantle ? !canDismantle(w, u.owner, site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
   const r = siteRect(s);
   if (w.tick < u.restUntil) return;
   if (!walkTo(w, u, r, true, u.spot ? undefined : offPlan(s, w.mapSize))) {
@@ -402,7 +424,8 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     s.id = site.id;
     let crew = crews.get(site.id);
     if (!crew) crews.set(site.id, (crew = { workers: 0, kings: 0 }));
-    if (u.kind === 'commander') crew.kings++; else crew.workers++;
+    if (s.dismantle) crew.dismantlers = (crew.dismantlers ?? 0) + 1;
+    else if (u.kind === 'commander') crew.kings++; else crew.workers++;
     return;
   }
   if (s.since === 0) s.since = w.tick;
