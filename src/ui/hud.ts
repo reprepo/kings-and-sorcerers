@@ -566,6 +566,9 @@ export class Hud {
     if (level === TOP_BAR_LEVELS || fits(level)) { while (level > 0 && fits(level - 1)) level--; }
     else { do level++; while (level < TOP_BAR_LEVELS && !fits(level)); }
     set(level);
+    // Kahdelle riville taittunut palkki työntää kyltit ja dev-paneelin alemmas.
+    const game = row.parentElement?.parentElement;
+    game?.style.setProperty('--ylapalkin-ala', `${Math.ceil(this.top.getBoundingClientRect().bottom - game.getBoundingClientRect().top)}px`);
   }
   private fitKey = '';
   private off = new AbortController();

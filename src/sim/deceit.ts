@@ -20,7 +20,7 @@ export interface Forgery {
   delivered: boolean;
   // Piirros. was = maasto ennen väärennöstä
   tiles: Map<number, { was: number; now: number }>;
-  marks: Map<number, Mark>; goneMarks: UnitKind[];
+  marks: Map<number, Mark>; goneMarks: UnitKind[]; goneIds?: Set<number>; // goneIds = poistettujen oikeiden joukkojen ja rakennusten tunnukset
   houses: Map<number, BuildingMark>; goneHouses: BuildingMark[];
   mines: Set<number>; goneMines: number; // olemattomat miinat ja poistettujen oikeiden määrä
 }
@@ -168,9 +168,9 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
   for (const { edit, mark, house } of steps) {
     // Oman väärennöksen poistaminen vain kumoaa sen.
     if (edit.type === 'addMark') f.marks.set(edit.mark.id, edit.mark);
-    else if (edit.type === 'removeMark') { if (!f.marks.delete(edit.id)) f.goneMarks.push(mark!.kind); }
+    else if (edit.type === 'removeMark') { if (!f.marks.delete(edit.id)) { f.goneMarks.push(mark!.kind); (f.goneIds ??= new Set()).add(edit.id); } }
     else if (edit.type === 'addBuilding') f.houses.set(edit.mark.id, edit.mark);
-    else if (edit.type === 'removeBuilding') { if (!f.houses.delete(edit.id)) f.goneHouses.push(house!); }
+    else if (edit.type === 'removeBuilding') { if (!f.houses.delete(edit.id)) { f.goneHouses.push(house!); (f.goneIds ??= new Set()).add(edit.id); } }
     else if (edit.type === 'addMine') {
       f.mines.add(edit.mark.id);
       w.seaMines.push({ ...edit.mark, owner: me, team: w.players[me].team, gone: true }); // merkintä poistuu, kun paikka nähdään tyhjäksi

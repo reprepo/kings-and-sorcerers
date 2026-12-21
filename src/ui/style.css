@@ -631,7 +631,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
   --vari: var(--vesi-vihrea);
 }
 .keski-ilmoitus { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); background: rgba(116, 37, 26, 0.94); color: #fbf1d8; border: 2px solid #f2cf70; padding: 10px 20px; border-radius: 4px; font: 600 18px/1.3 var(--otsikko); letter-spacing: 0.02em; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); pointer-events: none; width: max-content; max-width: min(92vw, 680px); text-align: center; }
-.kyltit { position: absolute; left: 50%; top: 76px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.kyltit { position: absolute; left: 50%; top: max(76px, calc(var(--ylapalkin-ala, 62px) + 14px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .kyltti { background: var(--muste); color: #fbf1d8; padding: 6px 8px 6px 16px; border-radius: 3px; display: flex; gap: 14px; align-items: center; white-space: nowrap; } /* karttaa voi klikata tekstin läpi */
 .kyltti strong { font: 400 22px/1 var(--otsikko); }
 .kyltti.ohje { font-size: 17px; line-height: 1.25; }
@@ -1678,7 +1678,7 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 .dev-piirros { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .dev-tiedot { position: absolute; left: 396px; bottom: 66px; max-width: calc(100vw - 396px - 372px); padding: 8px 13px; font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; }
 .dev-paikka { position: absolute; inset: 0; pointer-events: none; z-index: 26; } /* yläpalkin ja loppuruudun päällä, valikon alla */
-.dev-paneeli { position: absolute; right: 12px; top: 76px; width: 348px; max-height: calc(100vh - 92px); display: flex; flex-direction: column; gap: 8px; padding: 10px 13px 13px; pointer-events: auto; --revitty-suodin: url(#pergamentti-revitty-3); }
+.dev-paneeli { position: absolute; right: 12px; top: max(76px, calc(var(--ylapalkin-ala, 62px) + 14px)); width: 348px; max-height: calc(100vh - 16px - max(76px, calc(var(--ylapalkin-ala, 62px) + 14px))); display: flex; flex-direction: column; gap: 8px; padding: 10px 13px 13px; pointer-events: auto; --revitty-suodin: url(#pergamentti-revitty-3); }
 .dev-paneeli button { font-size: 14px; min-height: 28px; padding: 3px 8px; }
 .dev-otsikko { display: flex; align-items: center; gap: 6px; cursor: move; touch-action: none; user-select: none; }
 .dev-otsikko strong { margin-right: auto; font: 400 21px/1.1 var(--otsikko); }

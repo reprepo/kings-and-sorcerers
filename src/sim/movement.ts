@@ -626,6 +626,8 @@ function shift(w: World, u: Unit, dx: number, dy: number, avoidIce = false): voi
   const tx0 = Math.floor(ux), ty0 = Math.floor(uy);
   const tx1 = Math.floor(nx), ty1 = Math.floor(ny);
   const ICE = T.ICE;
+  // Hallinnasta vapautunut voi seistä portissa, joka on sen omalle puolelle kiinni: ruudun sisällä saa liikkua, jotta se pääsee ulos.
+  if (tx1 === tx0 && ty1 === ty0 && ground[ty0 * N + tx0] === T.BUILDING) { u.x = nx; u.y = ny; return; }
   let xOk = false;
   if (tx1 >= 0 && tx1 < N && ty0 >= 0 && ty0 < N) {
     const c = ground[ty0 * N + tx1];

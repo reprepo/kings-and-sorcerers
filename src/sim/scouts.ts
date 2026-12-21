@@ -50,13 +50,15 @@ function hideFootprints(w: World, s: Chart, u: Unit, sight: number, blind: reado
 
 /**
  * Hallittu scout ei näe isäntänsä puolen joukkoja eikä rakennuksia: niiden paikat näyttävät tyhjiltä.
+ * Kolmannen osapuolen (FFA) joukot ja rakennukset se piirtää kuten vapaanakin, ellei niitä ole väärennetty pois.
  * Väärennetty pysyy väärennettynä, ja sen aika päivittyy kuin scout näkisi sen, jotta sitä ei erota ympäristöstään.
  */
 function drawHeld(w: World, u: Unit): void {
   const N = w.mapSize;
   const s = u.sketch!, { team } = asOwned(u), f = forgeryOf(w, s), sight = unitSight(w, u.kind, u);
   unbindChartBounds(s);
-  const hidden = new Set(w.buildings.filter((b) => b.team !== team && rectDist(u, b) <= sight).flatMap((b) => tilesOf(b, N))), truth = w.ground[team];
+  const drawn = new Set<number>(); // kolmannen osapuolen joukot tällä askeleella
+  const hidden = new Set(w.buildings.filter((b) => b.team === u.team && rectDist(u, b) <= sight).flatMap((b) => tilesOf(b, N))), truth = w.ground[team];
   for (let y = Math.max(0, Math.floor(u.y - sight)); y <= Math.min(N - 1, Math.floor(u.y + sight)); y++) {
     for (let x = Math.max(0, Math.floor(u.x - sight)); x <= Math.min(N - 1, Math.floor(u.x + sight)); x++) {
       const i = idx(x, y, N), dx = x + 0.5 - u.x, dy = y + 0.5 - u.y;
@@ -67,7 +69,14 @@ function drawHeld(w: World, u: Unit): void {
       s.seenAt[i] = w.tick;
     }
   }
-  for (const [id, m] of s.marks) if (seenNow(w, s, m)) { if (f?.marks.has(id)) m.tick = w.tick; else s.marks.delete(id); }
+  for (const e of w.units) {
+    const owner = w.players[e.owner];
+    if (e.dead || e.team === team || e.team === u.team || owner.team === team || owner.team === u.team || f?.goneIds?.has(e.id)
+      || f?.tiles.has(idx(Math.floor(e.x), Math.floor(e.y), N)) || e.burrowed || !noticeable(w, e) || dist(e, u) > throughFog(w, sight, e)) continue;
+    s.marks.set(e.id, { id: e.id, kind: drawnAs(u, e, s.marks.get(e.id)?.kind), x: e.x, y: e.y, tick: w.tick, ...(w.colored ? { owner: e.owner, faction: owner.faction, color: owner.color } : {}) });
+    drawn.add(e.id);
+  }
+  for (const [id, m] of s.marks) if (!drawn.has(id) && seenNow(w, s, m)) { if (f?.marks.has(id)) m.tick = w.tick; else s.marks.delete(id); }
   for (const [id, b] of s.buildings) {
     const tiles = tilesOf(b, N);
     if (!tiles.some((t) => s.seenAt[t] === w.tick)) continue;
@@ -75,7 +84,8 @@ function drawHeld(w: World, u: Unit): void {
     s.buildings.delete(id);
     for (const t of tiles) { if (s.terrain[t] === T.BUILDING) s.terrain[t] = w.regions.sea[t] ? T.WATER : T.GRASS; s.seenAt[t] = w.tick; }
   }
-  drawMines(w, s, u, sight, () => ({ only: team }));
+  drawBuildings(w, s, team, u, sight, (b) => b.team === u.team || !!f?.goneIds?.has(b.id) || tilesOf(b, N).some((t) => f?.tiles.has(t)));
+  drawMines(w, s, u, sight, () => ({ own: team, hide: new Set([u.team]) }));
 }
 
 /** Kultakaivoksen viimeksi nähty kultamäärä ja työläiset. count = kenen työläiset näkyvät (hallittu scout piilottaa isännän työläiset). */
