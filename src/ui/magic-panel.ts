@@ -214,7 +214,7 @@ export class ThrallList {
     }
     all.slice(0, LIST_MAX).forEach((u, i) => {
       const b = this.list.children[i]!, s = secondsLeft(u.thrall!.until, tick);
-      setText(b.lastElementChild!, `${s} s`);
+      setText(b.querySelector(':scope > b')!, `${s} s`);
       b.classList.toggle('loppuu', s <= 10);
     });
   }

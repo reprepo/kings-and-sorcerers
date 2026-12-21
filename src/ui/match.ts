@@ -649,7 +649,8 @@ export class Match {
       ...text,
       tick: this.view.tick, seed: this.game.seed, faction: this.view.faction,
       note: this.local?.s.used ? tr('Devmode was used in this match.', 'Tässä ottelussa käytettiin devmodea.') : undefined,
-      reveal: this.net && !this.net.link.game.canReveal ? null : () => {
+      // Paikallisessa FFA:ssa pudonnut näkee lopun ruudun, vaikka muut jatkavat: totuus vasta ottelun päätyttyä.
+      reveal: (this.net ? !this.net.link.game.canReveal : this.view.eliminated === true) ? null : () => {
         const r = this.game.reveal();
         this.revealView = r;
         this.renderer.showReveal(r);

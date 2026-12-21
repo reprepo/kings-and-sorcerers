@@ -1143,7 +1143,7 @@ summary:hover { color: var(--muste); }
 .palettirivi > .selitys { min-height: 1.35em; font-weight: 600; }
 
 /* Muokkaustila on paneelin ja pikavalintojen paikalla, ja tavoite väistyy kartan tieltä */
-.muokkaa .tavoite { display: none; }
+.muokkaa .tavoite, .muokkaa .hallitut { display: none; } /* hallittujen luettelo ei toimi muokatessa, ja muokkauksen kyltti peittäisi sen */
 .muokataan > .paneeli:not(.muokkaus), .muokataan > .pikavalinnat { display: none; }
 .paneeli.muokkaus { border: 2px solid #54308c; border-radius: 3px; }
 .tyokalut > button { flex: 1 1 auto; padding: 4px 5px; font-size: 14px; line-height: 1.1; }
@@ -1152,7 +1152,7 @@ summary:hover { color: var(--muste); }
 .muokkaus .selitys { min-height: 2.7em; }
 .muokkaus .palettirivi > .selitys { min-height: 1.35em; }
 .muokkaus .tila { min-height: 2.7em; }
-.loppunapit { display: flex; gap: 6px; }
+.loppunapit { display: flex; flex-wrap: wrap; gap: 6px; } /* kapeassa paneelissa Valmis siirtyy omalle rivilleen eikä jää piiloon */
 .loppunapit button { flex: 1 1 auto; white-space: nowrap; }
 .loppunapit .paanappi { font-size: 16px; padding: 5px 12px; }
 /* Väärennetyn käskyn saajat, joita ei ole omalla kartalla */

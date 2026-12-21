@@ -22,6 +22,11 @@ export function canDismantle(w: World, owner: PlayerId, b: Building): boolean {
   return b.owner === owner && b.done && b.hp > 0 && !protectedFromOwn(w, b);
 }
 
+/** Onko joku omistajan työläisistä purkamassa rakennusta juuri nyt. Kesken jäänyt purku (b.dismantle) ei estä korjaamista. */
+export function beingDismantled(w: World, b: Building): boolean {
+  return w.units.some((u) => !u.dead && u.owner === b.owner && u.build?.dismantle === true && u.build.id === b.id);
+}
+
 /** Vie purkamista eteenpäin sen mukaan, montako työläistä purki tällä askeleella. Valmis purku poistaa rakennuksen. */
 export function stepDismantle(w: World, crews: Crews): void {
   let gone: Building[] | null = null;

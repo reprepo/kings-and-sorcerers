@@ -565,8 +565,8 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
 /** Soutaako tämä joukko vedessä tällä karttatyypillä: Saariston lähetti ja scout. Classicissa joet ylitetään silloilla. */
 export const rowsOn = (map: MapKind, kind: UnitKind): boolean => map === 'archipelago' && canRow(kind);
 
-/** Onko yksikkö puolen vihollinen. Hallinnassa olevaa omaa ei epäillä, ennen kuin se on lyönyt. */
-export const hostile = (team: Team, u: Unit): boolean => u.team !== team && (u.thrall === null || u.thrall.struck);
+/** Onko yksikkö puolen vihollinen. Hallinnassa olevaa omaa ei epäillä, ennen kuin se on lyönyt. Kolmannelle puolelle se on vihollinen koko ajan. */
+export const hostile = (team: Team, u: Unit): boolean => u.team !== team && (u.thrall === null || u.thrall.struck || u.thrall.shadow.team !== team);
 /** Säästääkö puoli yksikön vahingolta (hallinnan jälkeen piirrosta tai käskyä perille vievä scout tai lähetti). */
 export const spared = (team: Team, u: Unit): boolean => u.sparedBy === team;
 /** Yksikkö sellaisena kuin sen omistaja sen luulee olevan. */

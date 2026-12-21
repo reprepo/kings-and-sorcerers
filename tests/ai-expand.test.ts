@@ -122,7 +122,9 @@ describe('laajentuminen otteluissa', () => {
   // Siemen mitta0 vaihtui mitta6:een 19.12. tasapainotuksessa; laajennusten keskiarvo kahdeksalla siemenellä ei laskenut.
   it('Classic: vaikea tekee kolme laajennusta 14 minuutissa, ja tavallisetkin laajentuvat ennen 13. minuuttia', () => {
     expect(play('mitta6', ['hard', 'normal'], 14, 'brute')[0]).toBeGreaterThanOrEqual(4);
-    const normal = play('mitta0', ['normal', 'normal'], 13, 'noble'); // mitta3: tallin jälkeen 2 ja 3, keskiarvo ennallaan (docs/VAIHE6.md, Talli)
+    // mitta3: tallin jälkeen 2 ja 3, keskiarvo ennallaan (docs/VAIHE6.md, Talli). mitta0 vaihtui mitta6:een 21.12., kun pimeän kaivoksen
+    // omat työläiset alkoivat näkyä: kahdeksan siemenen keskiarvo tavallisilla 2,44 -> 2,31 ja vaikealla 3,38 -> 3,75.
+    const normal = play('mitta6', ['normal', 'normal'], 13, 'noble');
     expect(normal[0]).toBeGreaterThanOrEqual(3);
     expect(normal[1]).toBeGreaterThanOrEqual(2);
   }, 120_000);

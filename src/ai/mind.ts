@@ -321,6 +321,9 @@ function seeFoes(m: Mind): void {
   m.foeSeenAt = at > 0 ? at : -1;
 }
 
+/** Onko aloituspaikkaehdokkaan ympäristö nähty: keskusta ja lähes koko ±SEEN_REACH-alue. Oikea päärakennus voi olla
+ *  ehdokkaasta noin 8 ruudun päässä (aloituspaikan hajonta ja kaivoksen luo siirretty päärakennus), joten pelkkä lähiympäristö ei riitä. */
+const SEEN_REACH = 9;
 function areaSeen(seenAt: Int32Array, p: Vec, size: number): boolean {
   const cx = Math.floor(p.x), cy = Math.floor(p.y);
   const at = (dx: number, dy: number): number => {
@@ -328,9 +331,9 @@ function areaSeen(seenAt: Int32Array, p: Vec, size: number): boolean {
     return seenAt[y * size + x];
   };
   if (at(0, 0) < 0) return false;
-  let corners = 0;
-  for (const [dx, dy] of [[4, 4], [-4, 4], [4, -4], [-4, -4]] as const) if (at(dx, dy) >= 0) corners++;
-  return corners >= 3;
+  let seen = 0, all = 0;
+  for (let dy = -SEEN_REACH; dy <= SEEN_REACH; dy += 3) for (let dx = -SEEN_REACH; dx <= SEEN_REACH; dx += 3) { all++; if (at(dx, dy) >= 0) seen++; }
+  return seen >= all * 0.9;
 }
 
 /** Missä vihollisen tukikohdan uskotaan olevan: tunnettu päärakennus, muuten muu vihollisen rakennus tai lähin tutkimaton arvaus. */

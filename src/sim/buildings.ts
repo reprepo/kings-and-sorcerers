@@ -517,12 +517,15 @@ function requeue(w: World, b: Building, kind: TrainableKind): void {
  *  Työmaan jono odottaa, kunnes rakennus valmistuu. foodUsed = pelaajan tietämä käytössä oleva ruoka. */
 export function stepTraining(w: World, foodUsed?: (owner: PlayerId) => number | undefined): { kind: TrainableKind; from: Building }[] {
   const out: { kind: TrainableKind; from: Building }[] = [];
+  // Tällä askeleella valmistuneet eivät ole enää jonossa eivätkä vielä joukkoina, joten niiden ruoka lasketaan erikseen.
+  const usedNow = (owner: PlayerId): number =>
+    (foodUsed?.(owner) ?? worldFoodUsed(w, owner)) + out.reduce((n, f) => n + (f.from.owner === owner ? TRAINING[f.kind].food : 0), 0);
   for (const b of w.buildings) {
-    if (b.quota) fillQuota(w, b, foodUsed?.(b.owner) ?? worldFoodUsed(w, b.owner), out);
+    if (b.quota) fillQuota(w, b, usedNow(b.owner), out);
     const q = b.queue[0];
     if (!q || !b.done || b.hp <= 0) continue;
     if (q.unpaid) {
-      const used = foodUsed?.(b.owner) ?? worldFoodUsed(w, b.owner);
+      const used = usedNow(b.owner);
       const paid = payQueued(w, b, q, used);
       if (paid === 'drop') b.queue.shift();
       // Kiintiön odottava kohta ei pidä rakennusta seisomassa varojen takia.

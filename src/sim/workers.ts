@@ -3,11 +3,11 @@ import { advanceAreaGold, advanceAreaWood, continueAreaWork } from './area';
 import { addBuilding, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
 import { lightTo, sightTo, unitSight } from './climate';
 import { BUILDINGS, isMain, isShip } from './data';
-import { canDismantle } from './dismantle';
+import { beingDismantled, canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, lineClear, walkable } from './path';
-import { T, TPS, idx, type PlayerId, type Team, type UnitKind, type Vec } from './types';
+import { T, TPS, idx, inMap, type PlayerId, type Team, type UnitKind, type Vec } from './types';
 import { TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
 import { devRule, dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
@@ -15,7 +15,7 @@ import { devRule, dist, hostile, tileOf, vec, type BuildJob, type Building, type
 export const LOAD = 10;                  // kuorman koko
 export const TREE_WOOD = 200;
 export const UNIT_REPAIR_REACH = 1.8;    // koneen korjausetäisyys ruutuina
-export const SHIP_REPAIR_REACH = 2.8;    // laiva korjataan rannasta käsin, joten se on kauempana
+export const SHIP_REPAIR_REACH = 3.1;    // laiva korjataan rannasta käsin: työläinen seisoo noin 0,3 ruutua rannan sisäpuolella, joten rannasta ylletään noin 2,8
 export const repairReach = (k: UnitKind): number => (isShip(k) ? SHIP_REPAIR_REACH : UNIT_REPAIR_REACH);
 const WORK_TICKS = { gold: 4 * TPS, wood: 4 * TPS };
 const REST_TICKS = 2 * TPS;              // tauko, kun mihinkään ei pääse
@@ -292,7 +292,7 @@ export function threat(w: World, u: Unit, at: Vec, r: number): boolean {
   const all = w.units, team = u.team, r2 = r * r, ax = at.x, ay = at.y;
   for (let i = 0; i < all.length; i++) {
     const o = all[i];
-    if (o.team === team || o.dead || o.safe || o.burrowed || (o.thrall !== null && !o.thrall.struck)) continue;
+    if (o.dead || o.safe || o.burrowed || !hostile(team, o)) continue;
     const dx = o.x - ax;
     if (dx > r || dx < -r) continue;
     const dy = o.y - ay;
@@ -344,17 +344,58 @@ function nextTile(w: World, u: Unit, kind: Building['kind'], tiles: Vec[]): Site
     for (const o of w.units) if (o.id !== u.id && o.owner === u.owner && o.build?.unitId === undefined && o.build?.kind === kind) taken.add(idx(o.build.x, o.build.y, N));
   }
   let shared: Site | null = null;
+  const open: Site[] = [];
   for (const { x, y } of tiles) {
     const site = w.buildings.find((b) => b.owner === u.owner && b.kind === kind && b.x === x && b.y === y);
     if (site) {
       if (site.done) continue;
     } else if (canPlaceOn(u.nav, kind, { x, y }, w.mapKind) !== 'ok') continue; // valmis tai varattu paikka ohitetaan
     const next: Site = { id: site?.id ?? 0, kind, x, y };
-    if (!taken) return next;
+    if (!taken) { open.push(next); continue; }
     if (!taken.has(idx(x, y, N))) return next;
     shared ??= next;
   }
-  return shared;
+  return taken ? shared : open.length > 1 ? keepsWayOpen(w, u, open) : open[0] ?? null;
+}
+
+/**
+ * Monen rakennuksen käskyssä seuraava paikka, joka ei sulje kotiin johtavaa tietä muilta vielä rakentamattomilta paikoilta.
+ * Metsän tai veden rajaama umpikuja täytetään näin perältä alkaen. Jos jokainen paikka sulkisi jonkin, käytetään järjestystä.
+ */
+function keepsWayOpen(w: World, u: Unit, open: Site[]): Site {
+  const N = w.mapSize, size = BUILDINGS[open[0].kind].size;
+  const before = homeReach(w, u, null);
+  if (!before) return open[0];
+  const touches = (reach: Uint8Array, s: Site): boolean => ringOf({ x: s.x, y: s.y, size }, 1, N).some((t) => reach[t] === 1);
+  const want = open.filter((s) => touches(before, s));
+  for (const s of want) {
+    const after = homeReach(w, u, { x: s.x, y: s.y, size })!;
+    if (want.every((o) => touches(after, o))) return s;
+  }
+  return open[0];
+}
+
+/** Ruudut, joista pääsee kävellen kotiin (lähimmän oman päärakennuksen viereen), kun closed-alue on rakennettu. null = kotia ei ole. */
+function homeReach(w: World, u: Unit, closed: Rect | null): Uint8Array | null {
+  const main = nearestMain(w, u.owner, u);
+  if (!main) return null;
+  const N = w.mapSize, nav = u.nav, reach = new Uint8Array(N * N), queue = new Int32Array(N * N);
+  const shut = (x: number, y: number): boolean => closed !== null && x >= closed.x && y >= closed.y && x < closed.x + closed.size && y < closed.y + closed.size;
+  let head = 0, tail = 0;
+  for (const t of ringOf(main, 1, N)) {
+    const x = t % N, y = Math.floor(t / N);
+    if (walkable(nav, x, y) && !shut(x, y)) { reach[t] = 1; queue[tail++] = t; }
+  }
+  while (head < tail) {
+    const t = queue[head++], x = t % N, y = Math.floor(t / N);
+    for (let k = 0; k < 8; k += 2) {
+      const nx = x + ROUND[k][0], ny = y + ROUND[k][1];
+      if (!inMap(nx, ny, N)) continue;
+      const i = idx(nx, ny, N);
+      if (reach[i] === 0 && walkable(nav, nx, ny) && !shut(nx, ny)) { reach[i] = 1; queue[tail++] = i; }
+    }
+  }
+  return reach;
 }
 
 /** Aloittaa rakennustyön. null = mitään ei ole tehtävänä. */
@@ -365,7 +406,19 @@ export function beginBuild(w: World, u: Unit, site: Site, tiles: Vec[] | undefin
 
 /** Rakentajan paikka työmaan vieressä. Tulevan muurin kohdalle ei jäädä seisomaan. */
 export function buildSpot(w: World, u: Unit): Vec | null {
-  return ringSpot(w, u, siteRect(u.build!), offPlan(u.build!, w.mapSize));
+  return ringSpot(w, u, siteRect(u.build!), spotCost(w, u, u.build!));
+}
+
+const CUT_OFF = 1000; // paikka, josta ei rakennuksen valmistuttua pääse kotiin, kelpaa vain, jos muuta ei ole
+/** Rakentajan paikan lisähinta: tuleva muuri tai rakennus sen kohdalla ja paikka, jonka työmaa sulkisi kotoa erilleen. */
+function spotCost(w: World, u: Unit, s: BuildJob): ((p: Vec) => number) | undefined {
+  const plan = offPlan(s, w.mapSize);
+  if (s.repair || s.dismantle || s.kind === 'wall') return plan; // muurin rakentajan sivu valitaan erikseen (openSide)
+  let reach: Uint8Array | null | undefined;
+  return (p) => {
+    if (reach === undefined) reach = homeReach(w, u, siteRect(s));
+    return (plan ? plan(p) : 0) + (reach && reach[tileOf(p, w.mapSize)] !== 1 ? CUT_OFF : 0);
+  };
 }
 function offPlan(s: BuildJob, N: number): ((p: Vec) => number) | undefined {
   if (!s.tiles) return undefined;
@@ -373,6 +426,11 @@ function offPlan(s: BuildJob, N: number): ((p: Vec) => number) | undefined {
   const planned = new Set<number>();
   for (const t of s.tiles) for (const i of tilesOf({ x: t.x, y: t.y, size }, N)) planned.add(i);
   return (p) => (planned.has(tileOf(p, N)) ? 3 : 0);
+}
+/** Yksikön oman ruudun piste, joka on lähimpänä kohdetta: ruudun reuna, josta ylletään vielä vähän pidemmälle. */
+function tileEdgeToward(u: Unit, to: Vec): Vec {
+  const tx = Math.floor(u.x), ty = Math.floor(u.y), clamp = (v: number, lo: number): number => Math.max(lo + 0.1, Math.min(lo + 0.9, v));
+  return { x: clamp(to.x, tx), y: clamp(to.y, ty) };
 }
 const siteRect = (s: Site): Rect => ({ x: s.x, y: s.y, size: BUILDINGS[s.kind].size });
 
@@ -389,10 +447,15 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
         if (u.goal) halt(u);
         steer(w, u, target);
       } else {
-        if (!u.goal || dist(u.goal, target) > 1.5) plan(w, u, vec(target));
+        // Laivaan polku päättyy lähimmän maaruudun keskelle. Sieltä astutaan vielä ruudun reunalle veden puolelle (u.spot).
+        if (u.spot && dist(u.spot, target) > reach) u.spot = null;
+        const want = u.spot ?? vec(target);
+        if (!u.goal || dist(u.goal, want) > 1.5) plan(w, u, want);
         if (follow(w, u)) {
           halt(u);
-          if (dist(u, target) > reach) failMachine(w, u, target, 'unreachable');
+          const edge = u.spot ? null : tileEdgeToward(u, target);
+          if (dist(u, target) <= reach) { /* perillä */ } else if (edge && dist(edge, target) <= reach) u.spot = edge;
+          else failMachine(w, u, target, 'unreachable');
         }
       }
       return;
@@ -412,10 +475,10 @@ function buildStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void
     return;
   }
   const site = w.buildings.find((b) => (s.id ? b.id === s.id : b.owner === u.owner && b.kind === s.kind && b.x === s.x && b.y === s.y));
-  if (site ? (s.repair ? !isDamaged(site) : s.dismantle ? !canDismantle(w, u.owner, site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
+  if (site ? (s.repair ? !isDamaged(site) || (s.auto && beingDismantled(w, site)) : s.dismantle ? !canDismantle(w, u.owner, site) : site.done) : s.id !== 0) { moveOn(w, u); return; }
   const r = siteRect(s);
   if (w.tick < u.restUntil) return;
-  if (!walkTo(w, u, r, true, u.spot ? undefined : offPlan(s, w.mapSize))) {
+  if (!walkTo(w, u, r, true, u.spot ? undefined : spotCost(w, u, s))) {
     if (u.restUntil > w.tick) { u.restUntil = 0; fail(w, u, 'unreachable', r); }
     return;
   }

@@ -2,7 +2,7 @@
 import { beginAreaStep, clampAreaRadius } from './area';
 import { canRepair, isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
-import { canDismantle } from './dismantle';
+import { beingDismantled, canDismantle } from './dismantle';
 import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canAutocast, canBoard, canCast, isCarrier, isCaster } from './data';
 import { breakFollowCycle } from './follow';
 import { landingOrder } from './griffins';
@@ -389,7 +389,7 @@ export function patrolRepair(w: World, u: Unit): boolean {
   const p = w.players[u.owner];
   let best: (typeof w.buildings)[number] | undefined, bestD = PATROL_REPAIR_REACH;
   for (const b of w.buildings) {
-    if (b.owner !== u.owner || !isDamaged(b) || b.dismantle !== undefined || !canRepair(p, b.kind, devRule(w, 'free', u.owner)) || (u.rejected.get(-b.id) ?? 0) > w.tick) continue;
+    if (b.owner !== u.owner || !isDamaged(b) || !canRepair(p, b.kind, devRule(w, 'free', u.owner)) || (u.rejected.get(-b.id) ?? 0) > w.tick || beingDismantled(w, b)) continue;
     const d = rectDist(u, b);
     if (d <= bestD) { best = b; bestD = d; }
   }

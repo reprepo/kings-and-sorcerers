@@ -337,7 +337,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined, mode = engag
   const maxReach2 = maxReach * maxReach;
   for (let i = 0; i < foes.length; i++) {
     const t = foes[i];
-    if (t.dead || t.safe || (t.thrall !== null && !t.thrall.struck) || spared(u.team, t)) continue;
+    if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t)) continue;
     const dx = ux - t.x, dy = uy - t.y;
     if (dx > maxReach || dx < -maxReach || dy > maxReach || dy < -maxReach) continue;
     const d2 = dx * dx + dy * dy;
@@ -707,7 +707,7 @@ const CHASE_SHIFT = 2; // näin paljon liikkunut kohde siirtää määränpäät
 function namedFoe(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): Unit | Building | undefined {
   const a = u.active;
   if (!a || a.kind !== 'attack' || a.targetId === 0 || a.areaRadius !== undefined || a.own || a.ground) return undefined;
-  if (w.players[u.owner].control === 'script') return undefined;
+  if (w.players[u.master].control === 'script') return undefined;
   const t = w.byId.get(a.targetId);
   if (t) {
     if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !aimsAt(u, weapon, t) || (shore && canAim(shore, t))) return undefined;
@@ -725,6 +725,7 @@ function namedStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boo
   const near = Math.max(ACQUIRE_RADIUS, weapon.range) + CHASE_SHIFT;
   if (isBuilding(t)) {
     if (!last || (!a.onsite && rectDist(u, t) > near)) return passBy(w, u);
+    if (fightsBack(w, u, weapon, near)) return null; // lyöjä ensin tavallisin säännöin, sitten takaisin rakennukseen
     if (u.target) disengage(u);
     u.shoreTarget = 0;
     a.onsite = true;
@@ -742,6 +743,13 @@ function namedStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boo
   if (gap < weapon.minRange) { if (!u.rooted) backOff(w, u, t); return true; }
   approachAndStrike(w, u, t);
   return true;
+}
+
+/** Lyökö yksikköä juuri nyt vihollinen, johon se pystyy ja joka on lähellä. Klikatun rakennuksen piirittäjä vastaa sille. */
+function fightsBack(w: World, u: Unit, weapon: Weapon, near: number): boolean {
+  if (u.attacker === 0 || w.tick - u.attackedAt > RETALIATE_TICKS) return false;
+  const by = w.byId.get(u.attacker);
+  return by !== undefined && !by.dead && hostile(u.team, by) && !spared(u.team, by) && noticeable(w, by) && aimsAt(u, weapon, by) && dist(u, by) <= near;
 }
 
 /** Matkalla klikatun kohteen luo: ei pysähdytä muiden takia, mutta kentauri ampuu ohi juostessaan. */
@@ -913,7 +921,7 @@ export function stepTowers(w: World): void {
     }
     const ax = at.x, ay = at.y, range = weapon.range, range2 = range * range;
     const ok = (t: Unit): boolean => {
-      if (t.dead || t.safe || t.team === b.team || (t.thrall !== null && !t.thrall.struck) || spared(b.team, t)) return false;
+      if (t.dead || t.safe || !hostile(b.team, t) || spared(b.team, t)) return false;
       const dx = t.x - ax, dy = t.y - ay;
       return dx * dx + dy * dy <= range2 && noticeable(w, t) && canAim(weapon, t) && !fogBlinds(w, b, at, t);
     };
@@ -924,7 +932,7 @@ export function stepTowers(w: World): void {
       const foes = hostilesOf(w, b.team);
       for (let i = 0; i < foes.length; i++) {
         const t = foes[i];
-        if (t.dead || t.safe || (t.thrall !== null && !t.thrall.struck) || spared(b.team, t)) continue;
+        if (t.dead || t.safe || !hostile(b.team, t) || spared(b.team, t)) continue;
         const dx = t.x - ax, dy = t.y - ay;
         const d2 = dx * dx + dy * dy;
         if (d2 > range2 || !noticeable(w, t) || !canAim(weapon, t) || fogBlinds(w, b, at, t)) continue;
