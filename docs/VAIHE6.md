@@ -463,3 +463,24 @@ Brute–Noble–tasan samoilla siemenillä, ja päärakennuksia keskimäärin en
 Torni valmistui Classicissa keskimäärin 11–12 minuutin kohdalla ja Saaristossa 8 minuutin kohdalla. Saariston otteluita on vain kuusi, joten niistä ei voi päätellä, ratkeavatko ottelut hitaammin. Classicissa griippejä, velhoja ja manaajia tehdään vähemmän kuin ennen, koska ne avautuvat myöhemmin.
 
 Siemeniin sidotut testit: `ai-air` mitta11 → mitta0, `ai` valhe21 → valhe13. Väärennetyn alun otteluista (valhe0–23) ratkesi 40 minuutissa 19 (edellisessä mittauksessa 16).
+
+## Saariston talous (22.12.2026)
+
+Bugijahdin otteluissa Saariston tekoäly jätti työläisiä jouten 20–34 minuutiksi ja keräsi kultaa (voittaja 10 000 – 31 000) ja puuta (häviäjä 12 000 – 22 000), ja osa vaikea – tavallinen -otteluista jäi ratkaisematta. Syyt ja korjaukset (`economy.ts`, `naval.ts`, `mind.ts`):
+
+- **Täysi kaivos jätti työläisen seisomaan** (`shareWork`): kun kultaa haluttiin mutta kaivoksessa ei ollut tilaa, varalla yritettiin uudestaan kultaa eikä puuta. Saaristossa kaivos on saaren oma ja täyttyy, joten työläinen jäi seisomaan. Nyt Saaristossa varalla hakataan puuta. Saaret, joilla vapaalle työläiselle ei löydy kultaa eikä puuta (`Mind.idleIsles`, esimerkiksi rikas saari ilman metsää), eivät kouluta lisää työläisiä, ja laivasto vie jouten olevat omalle saarelle, jonka kaivoksessa on tilaa (`rehome`).
+- **Jumiin jäänyt työläinen** (`isFree`): kotimatkan katkettua (Saaristossa meri välissä) työläisen tila on `blocked`, eikä talous käskenyt sitä enää. Nyt se on vapaa kuten jouten oleva. Classicin ottelut pysyivät bitilleen samoina (kolme ottelua tarkistettu).
+- **Maihinnousu lähti yhdellä laivalla** (`cross`): kolmen minuutin odotus laskettiin sodan vaiheen alusta, joten kotona yli kolme minuuttia ollut armeija lähti aina heti sillä laivalla, joka oli vapaana, ja hukkui pieninä erinä. Nyt odotus alkaa, kun valmis aalto jää ensimmäisen kerran odottamaan laivoja.
+- **Upotettu laiva pidätti seuraavia** (`unheard`): kun laiva upotettiin matkalla, tekoäly ei kuullut siitä mitään, ja maihinnousu tai valtausmatka pidätti seuraavia, kunnes purkuyritykset oli käyty läpi (jopa kymmenen minuuttia). Täyden ruoan kanssa armeija odotti kotona ja kulta kertyi. Nyt matka, jonka aikaraja on mennyt eikä yhteenkään sen laivaan ole yhteyttä, ei pidätä uutta maihinnousua eikä valtausta.
+- **Ylimääräinen kulta** (`wants`): tavallinen ja vaikea rakentavat Futuristic tech -radiokeskuksen, kun kultaa on yli 9 500 ja puuta yli 3 800 (työpaja vaaditaan). Täyden ruoan (250) kanssa kulta ei muuten mennyt mihinkään, ja radiokeskus pitää laivat ja saarille jääneet näkyvissä.
+
+Mittaus: iso Saaristo (166), siemenet `saari0..5`, raja 45 min, paikat vaihdeltu, kuusi ottelua asetelmaa kohti. Jouten = vähintään kolme työtöntä (ei kyydissä) työläistä minuutin tarkistuksessa; rikkain = ottelun rikkaamman puolen suurin kultavarasto.
+
+| Asetelma | Voitot A–B–tasan ennen | Nyt | Jouten min/puoli ennen | Nyt | Rikkain kulta ennen | Nyt |
+|---|---|---|---|---|---|---|
+| Brute – Noble, vaikea | 4–0–2 | 2–2–2 | 18,1 | 4,6 | 11 200 | 11 400 |
+| vaikea – tavallinen, Brute | 4–0–2 | 3–0–3 | 14,2 | 6,2 | 16 600 | 12 700 |
+| vaikea – tavallinen, Noble | 3–0–3 | 4–1–1 | 18,4 | 4,9 | 14 500 | 8 300 |
+| Brute – Noble, tavallinen | 0–0–6 | 1–0–5 | 17,1 | 3,7 | 13 500 | 12 800 |
+
+Ratkenneita 11/24 → 13/24. Häviäjän puuvarasto kasvoi (keskimäärin 4 300 → 8 400): ennen jouten olleet hakkaavat nyt puuta, mutta ilman kultaa puulle ei ole käyttöä. Kulta kertyy yhä, kun ruoka on täynnä ja maihinnousut upotetaan matkalla; se on merisodan asia, ei talouden.

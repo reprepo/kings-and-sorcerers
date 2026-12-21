@@ -176,6 +176,7 @@ export interface Naval {
   nextSettle: number; nextRescue: number; watchAt: number; repairAt: number; askedAt: number;
   shipGoal: number;
   saving: boolean;               // uuden saaren päärakennukseen säästetään (vain varat puuttuvat)
+  waitFrom: number; waitSeen: number; // milloin valmis hyökkäysaalto alkoi odottaa laivoja ja milloin se viimeksi odotti
   expand: boolean;               // kannattava vapaa saari on tiedossa, eikä yhtään ole vielä vallattu: maihinnousu odottaa
   fleet: Fleet;                  // sota-alukset (fleet.ts)
   // Tilastoja testeille ja mittauksille.
@@ -187,7 +188,7 @@ export function createNaval(m: Mind, war: War): Naval {
   const [lo, hi] = m.skill.isles;
   const nav: Naval = {
     war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(),
-    nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, expand: false, fleet: createFleet(),
+    nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, expand: false, fleet: createFleet(),
     stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0 },
   };
   fleets.set(m, nav);
@@ -564,7 +565,8 @@ function settleTarget(m: Mind, nav: Naval): { isle: number; mine: MineSpot; site
 function planSettle(m: Mind, nav: Naval): void {
   nav.nextSettle = m.tick + 5 * SECOND;
   nav.saving = false;
-  if (nav.voyages.some((v) => v.kind === 'settle' || v.kind === 'flee') || !m.main) return;
+  // Valtausmatka, josta ei kuulu mitään (laiva upotettu), ei pysäytä uusia valtauksia eikä työläisten siirtoja.
+  if (nav.voyages.some((v) => (v.kind === 'settle' && !unheard(m, v)) || v.kind === 'flee') || !m.main) return;
   const list = survey(m), home = homeIsle(m), settled = settledIsles(m), homeGold = (list[home]?.mines.length ?? 0) > 0;
   // Kultaa, jota voi vielä kaivaa (saaret, joilla on valmis päärakennus). Kun se on vähissä, uuteen päärakennukseen
   // säästetään aina: ilman kultaa peli on menetetty.
@@ -572,6 +574,7 @@ function planSettle(m: Mind, nav: Naval): void {
   if (income < 2500) nav.saving = true;
   // Kotisaaren kulta on lopussa: työläiset ensin saarelle, jolla kultaa jo kaivetaan.
   if (!homeGold && relocate(m, nav, home)) return;
+  if (m.idleIsles.length > 0 && rehome(m, nav)) return;
   if (settled >= nav.plan && income >= 2500) { nav.expand = false; nav.saving = false; return; }
   if (m.tick - m.alarm < 20 * SECOND || nav.voyages.some((v) => v.kind === 'invade' && v.phase === 'board')) return;
   // Toinen ja myöhemmät saaret vasta, kun edellinen on pystyssä ja talous kestää.
@@ -620,12 +623,57 @@ function relocate(m: Mind, nav: Naval, home: number): boolean {
   return true;
 }
 
+/**
+ * Saarelta, jolla vapaille työläisille ei ole kultaa eikä puuta (kaivos täynnä, rikkaalla saarella ei metsää; economy.ts),
+ * jouten olevat viedään omalle saarelle, jonka kaivoksessa on tilaa. Muuten ne seisoivat siellä ottelun loppuun ja veivät
+ * ruokaa joukoilta.
+ */
+function rehome(m: Mind, nav: Naval): boolean {
+  const list = survey(m), own = ownIsles(m), busy = busyIds(nav);
+  const room = (isle: number): { at: Vec; free: number } | null => {
+    let best: { at: Vec; free: number } | null = null;
+    for (const o of m.v.mines) {
+      const at = { x: o.x + (o.size ?? 2) / 2, y: o.y + (o.size ?? 2) / 2 }, free = o.maxWorkers - o.workers;
+      if (o.gold > 0 && free > 0 && isleOf(m, at) === isle && (!best || free > best.free)) best = { at, free };
+    }
+    return best;
+  };
+  for (const from of m.idleIsles) {
+    const idle = m.workers.filter((u) => u.live && u.job === null && (u.state === 'idle' || u.state === 'blocked') && !u.aboard && !u.carrying && !busy.has(u.id) && isleOf(m, u) === from);
+    if (idle.length < 2) continue;
+    const at = middle(idle);
+    let target: { isle: number; mine: { at: Vec; free: number } } | null = null, cost = Infinity;
+    for (const i of list) {
+      if (!i || i.id === from || !own.has(i.id) || i.readyMains === 0 || i.foe > 0 || m.idleIsles.includes(i.id)) continue;
+      const mine = room(i.id), c = mine ? gap(i.centre, at) : Infinity;
+      if (mine && c < cost) { target = { isle: i.id, mine }; cost = c; }
+    }
+    if (!target) continue;
+    const fleet = freeShips(m, nav, at);
+    if (fleet.length === 0) return false;
+    const mine = target.mine.at, drop = landings(m, target.isle, 1, mine, (p) => gap(p, mine));
+    return embark(m, nav, 'settle', idle.slice(0, Math.min(CAPACITY, target.mine.free + 2)), fleet.slice(0, 1), { isle: target.isle, goal: mine, drop }, () => [{ kind: 'gather', points: [mine] }]) !== null;
+  }
+  return false;
+}
+
 // ---- Maihinnousu ja paluu ----
 
 /** Maihinnousun paikat: kohteen saaren ranta noin 12 ruudun päässä kohteesta, tornien kantaman ulkopuolella. */
 function landingBeaches(m: Mind, isle: number, goal: Vec, count: number, from: Vec): Vec[] {
   const risk = (p: Vec): number => towersNear(m, p, 10).length * 30 + foePower(m, foesNear(m, p, 9, 2 * MINUTE)) / 15;
   return landings(m, isle, count, goal, (p) => Math.abs(gap(p, goal) - 12) + risk(p) + gap(p, from) * 0.08);
+}
+
+/**
+ * Matka, josta ei kuulu mitään: perillä olon aikaraja on mennyt, eikä yhteyttä ole yhteenkään sen laivaan (yleensä
+ * upotettu matkalla). Se ei pidätä seuraavaa maihinnousua eikä valtausta: muuten armeija odotti kotona täyden ruoan kanssa
+ * jopa kymmenen minuuttia, kunnes purkuyritykset oli käyty läpi, ja kulta kertyi käyttämättä. Laivat ja matkustajat pysyvät
+ * matkalla (eivät mene uuteen).
+ */
+function unheard(m: Mind, v: Voyage): boolean {
+  if (v.phase !== 'sail' || (m.tick <= v.due && v.tries === 0)) return false;
+  return v.ships.every((id) => !m.v.own.some((u) => u.id === id && u.live));
 }
 
 /** Sodan koukku: joukot (ja minikomentaja) laivoihin ja kohteen saaren rannalle. */
@@ -635,7 +683,7 @@ function cross(m: Mind, nav: Naval, troops: OwnView[], goal: Vec): 'took' | 'wai
   if (from === 0) return 'no';
   if (to === 0) return 'wait'; // kohteen saari ei ole tiedossa: odotetaan tiedustelua
   if (to === from) return 'no';
-  if (nav.voyages.some((v) => v.kind === 'invade')) return 'wait'; // edellinen maihinnousu on vielä matkalla
+  if (nav.voyages.some((v) => v.kind === 'invade' && !unheard(m, v))) return 'wait'; // edellinen maihinnousu on vielä matkalla
   // Ensin uusi saari: kotisaaren kulta loppuu nopeasti.
   if (nav.expand && minute(m) < 16 && w.phase === 'home') return 'wait';
   const fleet = freeShips(m, nav, at);
@@ -659,15 +707,22 @@ function cross(m: Mind, nav: Naval, troops: OwnView[], goal: Vec): 'took' | 'wai
   }
   // Uusi hyökkäys lähtee vasta, kun laivoja on ainakin kaksi (helpolla yksi) ja ne ovat lähes täynnä: pieni maihinnousu
   // hukkuu tornien ja kotijoukkojen alle, eikä apua tule nopeasti. Apujoukot käynnissä olevaan hyökkäykseen lähtevät heti.
-  const all = slotsOf(walkers), minShips = Math.max(1, Math.min(nav.shipGoal, Math.ceil(all * 0.8 / CAPACITY))), waited = m.tick - w.phaseAt > 3 * MINUTE;
+  // Odotus lasketaan siitä, kun valmis aalto alkoi odottaa laivoja, eikä sodan vaiheen alusta: kotona oltiin yleensä jo yli
+  // 3 minuuttia, joten jokainen maihinnousu lähti yhdellä vapaalla laivalla ja hukkui, ja armeija jäi kotiin täyden ruoan kanssa.
+  const all = slotsOf(walkers), minShips = Math.max(1, Math.min(nav.shipGoal, Math.ceil(all * 0.8 / CAPACITY)));
   const broke = m.v.resources.gold < 100; // kultaa ei ole: odottaminen ei kasvata armeijaa
-  if (w.phase === 'home' && !m.beaten && !waited && !broke && (fleet.length < minShips || slots < Math.min(all, minShips * CAPACITY) * 0.75)) return 'wait';
+  if (w.phase === 'home' && !m.beaten && !broke && (fleet.length < minShips || slots < Math.min(all, minShips * CAPACITY) * 0.75)) {
+    if (m.tick - nav.waitSeen > 30 * SECOND) nav.waitFrom = m.tick;
+    nav.waitSeen = m.tick;
+    if (m.tick - nav.waitFrom <= 3 * MINUTE) return 'wait';
+  }
   const need = Math.ceil((slots + (mini ? 1 : 0)) / CAPACITY), fleetUsed = fleet.slice(0, need);
   const drop = landingBeaches(m, to, goal, fleetUsed.length, at);
   if (drop.length === 0) return 'wait';
   const riders = mini ? [mini, ...picked] : picked;
   const v = embark(m, nav, 'invade', riders, fleetUsed, { isle: to, goal, drop }, (u) => (u.kind === 'minicommander' ? [] : [{ kind: 'attack', points: [goal] }]), fliers);
   if (!v) return 'wait';
+  nav.waitSeen = -1e9; // seuraava aalto odottaa omat laivansa alusta
   return 'took';
 }
 
