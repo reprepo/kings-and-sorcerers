@@ -1,5 +1,7 @@
 // Klassisen kartan kultainen testi: Saariston lisäys ei saa muuttaa Classicin karttoja tai ottelun alkua yhtään.
 // Tiivisteet laskettiin koodista ennen Saariston lisäämistä. Jos jokin näistä muuttuu, Classicin kartat ovat muuttuneet.
+// Päivitetty, kun hajallaan olevien kaivosten vähimmäismäärä nousi kahdella (mapgen.ts EXTRA_MINES): kaikissa kartoissa vanhat
+// kaivokset ovat samat ja samassa järjestyksessä, ja uudet tulevat niiden perään. Ilman nousua tiivisteet olivat ennallaan.
 import { describe, expect, it } from 'vitest';
 import { HOME_MINE_GOLD, MINE_GOLD } from '../src/sim/data';
 import { generateMap, type GameMap } from '../src/sim/mapgen';
@@ -12,9 +14,11 @@ function fnv(s: string): string {
   return h.toString(16).padStart(8, '0');
 }
 
-/** Aloituskaivosten kulta nousi myöhemmin 5000:sta 8500:aan. Tiivisteeseen se luetaan vanhana, joten kaiken muun pitää yhä
- *  olla ennallaan. Kartassa tavallisen kaivoksen kulta puuttui (old = undefined), ja ottelussa se oli MINE_GOLD. */
-const oldGold = (mines: unknown, old?: number): unknown => JSON.parse(JSON.stringify(mines, (_, v: unknown) => (v === HOME_MINE_GOLD ? old : v)));
+/** Aloituskaivosten kulta nousi myöhemmin 5000:sta 8500:aan ja muiden tavallisten 6500:aan. Tiivisteeseen ne luetaan vanhoina,
+ *  joten kaiken muun pitää yhä olla ennallaan. Kartassa tavallisen kaivoksen kulta puuttui (old = undefined), ja ottelussa se oli 5000. */
+const OLD_MINE_GOLD = 5000;
+const oldGold = (mines: unknown, old?: number): unknown =>
+  JSON.parse(JSON.stringify(mines, (k, v: unknown) => ((k === 'gold' || k === 'maxGold') && (v === HOME_MINE_GOLD || v === MINE_GOLD) ? old : v)));
 
 /** Vain ne kentät, jotka kartalla oli ennen Saaristoa, samassa järjestyksessä. */
 const mapHash = (m: GameMap): string => fnv(Array.from(m.terrain).join(',') + JSON.stringify({
@@ -29,59 +33,59 @@ const MODES: Record<string, [boolean, TeamSpawnMode, number | undefined]> = {
 };
 
 const GOLDEN: [MapSizeKey, string, string, string][] = [
-  ['small', 'duel', 'kulta', '0d23461e'],
-  ['small', 'duel', 'saari-7', 'f9681f43'],
-  ['small', 'sides', 'kulta', '7dbc8884'],
-  ['small', 'sides', 'saari-7', '0f58f902'],
-  ['small', 'random', 'kulta', 'bfeda44f'],
-  ['small', 'random', 'saari-7', 'ef6739fd'],
-  ['small', 'ffa3', 'kulta', '1428d61c'],
-  ['small', 'ffa3', 'saari-7', '7960293d'],
-  ['medium', 'duel', 'kulta', '8af8c2ba'],
-  ['medium', 'duel', 'saari-7', 'b19ee2d1'],
-  ['medium', 'sides', 'kulta', '69022fa0'],
-  ['medium', 'sides', 'saari-7', '3c4abbca'],
-  ['medium', 'random', 'kulta', 'e2b44716'],
-  ['medium', 'random', 'saari-7', '43a1d898'],
-  ['medium', 'ffa3', 'kulta', '366c30f9'],
-  ['medium', 'ffa3', 'saari-7', 'bdade449'],
-  ['large', 'duel', 'kulta', '24512084'],
+  ['small', 'duel', 'kulta', 'c8bb700e'],
+  ['small', 'duel', 'saari-7', '795004d6'],
+  ['small', 'sides', 'kulta', 'a7222ede'],
+  ['small', 'sides', 'saari-7', '26fc8d81'],
+  ['small', 'random', 'kulta', 'b56ffd06'],
+  ['small', 'random', 'saari-7', '786fa04d'],
+  ['small', 'ffa3', 'kulta', '525eb1fc'],
+  ['small', 'ffa3', 'saari-7', '56b9cfd2'],
+  ['medium', 'duel', 'kulta', '12618bb3'],
+  ['medium', 'duel', 'saari-7', '1d055e42'],
+  ['medium', 'sides', 'kulta', '3c43ead1'],
+  ['medium', 'sides', 'saari-7', '88e1f43d'],
+  ['medium', 'random', 'kulta', '9a8d319c'],
+  ['medium', 'random', 'saari-7', 'c99f90dd'],
+  ['medium', 'ffa3', 'kulta', '000fdb63'],
+  ['medium', 'ffa3', 'saari-7', 'f75e007b'],
+  ['large', 'duel', 'kulta', 'da526fbe'],
   ['large', 'duel', 'saari-7', 'd9773cf9'],
   ['large', 'sides', 'kulta', '05c556e9'],
   ['large', 'sides', 'saari-7', '6791ef26'],
-  ['large', 'random', 'kulta', '689f02a9'],
-  ['large', 'random', 'saari-7', '0396f5a6'],
-  ['large', 'ffa3', 'kulta', '2d86340c'],
-  ['large', 'ffa3', 'saari-7', '8adf7dc8'],
-  ['large', 'ffa6', 'kulta', '282cca86'],
-  ['large', 'ffa6', 'saari-7', 'b3649da9'],
-  ['huge', 'duel', 'kulta', '5edf32a7'],
+  ['large', 'random', 'kulta', 'c610999c'],
+  ['large', 'random', 'saari-7', '4641192e'],
+  ['large', 'ffa3', 'kulta', 'd959c8c0'],
+  ['large', 'ffa3', 'saari-7', 'fce30fa4'],
+  ['large', 'ffa6', 'kulta', '29bae452'],
+  ['large', 'ffa6', 'saari-7', '00f03a59'],
+  ['huge', 'duel', 'kulta', '590bab86'],
   ['huge', 'duel', 'saari-7', 'b1cc6def'],
-  ['huge', 'sides', 'kulta', '26ddf198'],
+  ['huge', 'sides', 'kulta', 'e54e3c40'],
   ['huge', 'sides', 'saari-7', '69d51278'],
-  ['huge', 'random', 'kulta', 'fe5ddf85'],
-  ['huge', 'random', 'saari-7', '859a89c3'],
-  ['huge', 'ffa3', 'kulta', '9c4634fd'],
-  ['huge', 'ffa3', 'saari-7', '25b09df6'],
+  ['huge', 'random', 'kulta', '518fba91'],
+  ['huge', 'random', 'saari-7', '830e7f1d'],
+  ['huge', 'ffa3', 'kulta', 'fa95e70c'],
+  ['huge', 'ffa3', 'saari-7', '01fb1c5f'],
   ['huge', 'ffa6', 'kulta', '0ac710b0'],
   ['huge', 'ffa6', 'saari-7', '952f5c96'],
-  ['massive', 'duel', 'kulta', 'ce1ca951'],
-  ['massive', 'duel', 'saari-7', '9ebb7fd6'],
+  ['massive', 'duel', 'kulta', '2d249d6d'],
+  ['massive', 'duel', 'saari-7', 'a27825f3'],
   ['massive', 'sides', 'kulta', '721433c5'],
-  ['massive', 'sides', 'saari-7', 'cd7cb2fe'],
-  ['massive', 'random', 'kulta', '7ef2a6fc'],
-  ['massive', 'random', 'saari-7', '3d70b000'],
+  ['massive', 'sides', 'saari-7', '86642e1e'],
+  ['massive', 'random', 'kulta', '2f5b20d8'],
+  ['massive', 'random', 'saari-7', 'd20116b6'],
   ['massive', 'ffa3', 'kulta', '125527ac'],
-  ['massive', 'ffa3', 'saari-7', 'd5b7b6a8'],
-  ['massive', 'ffa6', 'kulta', 'f656ca82'],
-  ['massive', 'ffa6', 'saari-7', 'd55d8cd7'],
+  ['massive', 'ffa3', 'saari-7', 'b460a260'],
+  ['massive', 'ffa6', 'kulta', '3b3b175a'],
+  ['massive', 'ffa6', 'saari-7', '2f5f3489'],
 ];
 
 const SCENARIOS: Record<string, string> = {
-  'practice-medium': 'd19124f4',
+  'practice-medium': '896cf4e2',
   'duel-large': 'c112cbef',
-  'teams-huge': '40c97677',
-  'ffa4-massive': 'f8857237',
+  'teams-huge': 'd6be9124',
+  'ffa4-massive': 'f226aba6',
 };
 
 const seats = (teams: number[], faction: 'brute' | 'noble'): MatchSetup['players'] =>
@@ -107,7 +111,7 @@ describe('Classic-kartta ennallaan', () => {
       for (const s of [setup, { ...setup, mapKind: 'classic' as const }]) {
         const w = createScenario(s).world;
         const h = fnv(Array.from(w.ground[0]).join(',') + JSON.stringify(w.units.map((u) => [u.id, u.owner, u.kind, u.x, u.y]))
-          + JSON.stringify(w.buildings.map((b) => [b.id, b.kind, b.x, b.y])) + JSON.stringify(oldGold(w.mines, MINE_GOLD))
+          + JSON.stringify(w.buildings.map((b) => [b.id, b.kind, b.x, b.y])) + JSON.stringify(oldGold(w.mines, OLD_MINE_GOLD))
           + JSON.stringify(w.players.map((p) => [p.base, p.gold, p.wood])));
         expect(`${name} ${h}`).toBe(`${name} ${SCENARIOS[name]}`);
       }

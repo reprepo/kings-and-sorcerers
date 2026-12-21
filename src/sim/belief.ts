@@ -1173,6 +1173,7 @@ function collectSketches(w: World, b: Belief): void {
     u.pen = null; // piirros on luovutettu: kesken jäänyt väärennös ei enää ehdi siihen
     u.safe = false;
     u.sparedBy = null;
+    u.blind = []; // piirros on perillä: seuraava piirros näyttää taas kaiken
     b.away.delete(u.id);
     if (got.changed) b.chartVersion++;
     if (!back || (got.newTiles < WORTHWHILE_TILES && got.newMarks === 0)) continue;
@@ -1358,10 +1359,12 @@ function seeMines(w: World, b: Belief, lit: LitGrid): void {
   let counts: Map<number, number> | null = null;
   const countOf = (tile: number): number => {
     if (!counts) {
+      // Kuten workers.ts mineWorkers: kaivamassa olevat kaikilta puolilta ja omalta puolelta myös matkalla olevat.
+      const team = w.players[b.me].team;
       counts = new Map();
       for (let i = 0; i < w.units.length; i++) {
         const o = w.units[i];
-        if (!o.dead && o.kind === 'worker' && !o.thrall && (!o.build || o.build.auto) && o.gather?.kind === 'gold') {
+        if (!o.dead && o.kind === 'worker' && !o.thrall && (!o.build || o.build.auto) && o.gather?.kind === 'gold' && (o.gather.held || o.team === team)) {
           counts.set(o.gather.tile, (counts.get(o.gather.tile) ?? 0) + 1);
         }
       }

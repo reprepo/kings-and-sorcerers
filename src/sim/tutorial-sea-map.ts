@@ -1,7 +1,7 @@
 // Saaristotutoriaalin käsin tehty 100×100-kartta: neljä saarta, joiden välissä on vähintään STRAIT_MIN ruutua vettä.
 // Kaikki vaiheiden paikat ovat täällä, jotta luvut (tutorial-sea-ch1..4.ts) käyttävät samoja pisteitä.
 import type { IslandSpec } from './archipelago';
-import { BIG_MINE_GOLD, HOME_MINE_GOLD, MINE_GOLD } from './data';
+import { BIG_MINE_GOLD, HOME_MINE_GOLD, TUTORIAL_MINE_GOLD } from './data';
 import { mapBrush } from './tutorial-kit';
 import { T, idx, type MineSpec, type Vec } from './types';
 
@@ -89,8 +89,8 @@ export function buildSeaMap(): SeaMapData {
     { x: 12, y: 74, gold: HOME_MINE_GOLD },
     { x: 33, y: 79, gold: HOME_MINE_GOLD },
     { x: GOLD_MINE.x, y: GOLD_MINE.y, gold: BIG_MINE_GOLD, big: true },
-    { x: 87, y: 20, gold: MINE_GOLD },
-    { x: 78, y: 33, gold: MINE_GOLD },
+    { x: 87, y: 20, gold: TUTORIAL_MINE_GOLD },
+    { x: 78, y: 33, gold: TUTORIAL_MINE_GOLD },
   ];
   for (const m of mines) {
     const size = m.big ? 3 : 2;

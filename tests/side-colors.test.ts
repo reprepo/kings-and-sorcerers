@@ -35,8 +35,8 @@ describe('tunnusvärit', () => {
 });
 
 describe('aloituskaivokset', () => {
-  it('aloituspaikan kaivoksissa on 8500 kultaa, muissa tavallisissa 5000', () => {
-    expect([HOME_MINE_GOLD, MINE_GOLD]).toEqual([8500, 5000]);
+  it('aloituspaikan kaivoksissa on 8500 kultaa, muissa tavallisissa 6500', () => {
+    expect([HOME_MINE_GOLD, MINE_GOLD]).toEqual([8500, 6500]);
     for (const extra of [{}, { mapKind: 'archipelago' as const, mapSize: MAP_SIZES.large }]) {
       const m = match([0, 1], extra);
       m.step();

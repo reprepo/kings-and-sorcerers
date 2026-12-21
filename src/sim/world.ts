@@ -82,7 +82,10 @@ export interface AreaState {
   groundTree?: boolean;   // katapultin tai pommittajan aluepuiden raivaus
 }
 
-export interface Gather { kind: 'gold' | 'wood'; tile: number } // kaivoksen vasen yläruutu tai metsäruutu
+// tile = kaivoksen vasen yläruutu tai metsäruutu. held = työläinen pääsi kaivamaan ja pitää kaivospaikkansa kuljetusmatkoillakin (workers.ts)
+export interface Gather { kind: 'gold' | 'wood'; tile: number; held?: boolean }
+/** Hallitun scoutin kaappauspaikka: säteellä BLIND_RADIUS puolen team rakennukset ja joukot jäävät piirtämättä vapautuksen jälkeenkin. */
+export interface Blind { x: number; y: number; team: Team }
 /** Kultakaivos. tile = vasemman yläruudun indeksi idx(x, y). gold = jäljellä oleva kulta. */
 export interface Mine {
   readonly x: number;
@@ -316,6 +319,7 @@ export interface Unit {
   safe: boolean;           // alussa saapuva scout tai oppilas, jota vihollinen ei huomaa ennen kuin se on perillä
   sparedBy: Team | null;   // tämän puolen joukot, tornit ja räjähdykset eivät vahingoita hallittua scoutia tai viestinviejää ennen perille pääsyä
   sketch: Chart | null;    // scoutin piirros
+  blind: Blind[];          // hallinnan jälkeen piirros ei näytä näillä alueilla hallinneen puolen rakennuksia eikä joukkoja (scouts.ts)
 
   // Manaaja ja luurangot (corpses.ts)
   raised: { from: UnitKind; by: number; until: number; hp: number; damage: number } | null; // luuranko: kenestä ja kenen nostama, milloin hajoaa, oma kesto ja vahinkokerroin
@@ -547,7 +551,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     siege: 0, shoreTarget: 0, repairOwed: new Map(), shieldWall: false, parryAt: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, fakeTree: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
     mana: CASTERS[kind]?.start ?? 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false, letGo: null,
-    safe: false, sparedBy: null, sketch: null, raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [],
+    safe: false, sparedBy: null, sketch: null, blind: [], raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [],
     oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceStuck: 0, iceDodge: 0, icePlow: -1,
   };
   w.units.push(u);

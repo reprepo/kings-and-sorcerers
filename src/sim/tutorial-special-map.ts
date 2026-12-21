@@ -1,6 +1,6 @@
 // Erikoisjoukkotutoriaalin käsin tehty 88×88-kartta: oma tukikohta lännessä, joki ja yksi silta keskellä, vihollisen linnoitus muurin
 // takana idässä. Kaikki vaiheiden paikat ovat täällä, jotta luvut (tutorial-special-ch1..4.ts) ja vihollinen (-foe.ts) käyttävät samoja pisteitä.
-import { HOME_MINE_GOLD, MINE_GOLD } from './data';
+import { HOME_MINE_GOLD, TUTORIAL_MINE_GOLD } from './data';
 import { mapBrush } from './tutorial-kit';
 import { T, type MineSpec, type Vec } from './types';
 
@@ -90,7 +90,7 @@ export function buildSpecialMap(): SpecialMapData {
   const mines: MineSpec[] = [
     { x: 7, y: 43, gold: HOME_GOLD },
     { x: 7, y: 52, gold: HOME_GOLD },
-    { x: 81, y: 36, gold: MINE_GOLD },
+    { x: 81, y: 36, gold: TUTORIAL_MINE_GOLD },
   ];
   for (const m of mines) rect(m.x, m.y, m.x + 1, m.y + 1, T.MINE);
   return { terrain, mines };

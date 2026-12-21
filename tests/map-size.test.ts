@@ -66,9 +66,9 @@ describe('generateMap eri karttakoilla', () => {
             expect(b.y).toBeLessThanOrEqual(size - minEdge);
           }
 
-          expect(map.mines.length).toBeGreaterThanOrEqual(teams ? 6 : 4);
+          expect(map.mines.length).toBeGreaterThanOrEqual(teams ? 8 : 6);
           if (size === MAP_SIZES.massive) {
-            expect(map.mines.length).toBeGreaterThanOrEqual(25);
+            expect(map.mines.length).toBeGreaterThanOrEqual(27);
             expect(map.mines.length).toBeLessThanOrEqual(40);
           }
           expect(map.sites.length).toBeGreaterThanOrEqual(3);
@@ -92,7 +92,7 @@ describe('generateMap eri karttakoilla', () => {
       }
     }, 20_000);
 
-    it(`${mode}: kaivosten keskimääräinen määrä kasvaa koon mukana ja massiivisella on 25–40 kaivosta`, () => {
+    it(`${mode}: kaivosten keskimääräinen määrä kasvaa koon mukana ja massiivisella on 27–40 kaivosta`, () => {
       const counts = (size: number): number[] => seeds.map((seed) => getMap(seed, teams, size).mines.length);
       const avg = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
       const smallC = counts(MAP_SIZES.small);
