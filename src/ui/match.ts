@@ -30,7 +30,7 @@ import { ReadLetters } from './read-letter';
 import { isCorpseSpell, judgeCorpse } from './corpse-cast';
 import {
   advance, allSoldiers, applySelection, autoCasters, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
-  nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickBox, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
+  nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
 import { nearestSanctum, nextPupil, promoteShortage, pupilsOf } from './promote';
@@ -49,7 +49,7 @@ import { ChatBox, type LogTabs } from './chat';
 import type { LocalSession } from './local';
 import { LocalControls, type Carry } from './local-controls';
 import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText, setHelpMap } from './names';
-import { formatTime } from './logic';
+import { formatTime, resolveBox } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
 import {
   AREA_MIN_DRAG_RADIUS, areaCursorText, areaDefaultRadius, areaGuideText, areaIntentType, areaStepIntent,
@@ -983,6 +983,7 @@ export class Match {
   clickSelect(sx: number, sy: number, shift: boolean, double: boolean): void {
     const units = this.screenUnits().filter(isCommandable);
     // Rakennuksen tai kaivoksen päällä joukkoon pitää osua tarkemmin, koska työläiset parveilevat sen ympärillä.
+    // Pienempikin säde kattaa hahmon päätä myöten (bodyReach), kunhan kerroin pitää säteen noin 0,45 ruudussa.
     const tile = this.renderer.screenToTile(sx, sy);
     const b = buildingAt(this.view.buildings, tile);
     const m = b ? null : mineAt(this.view.mines, tile);
@@ -1005,16 +1006,14 @@ export class Match {
   private onScreen(p: Vec): boolean { return p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight; }
   setDragBox(box: Box | null): void { this.overlay.dragBox = box; }
   boxSelect(box: Box, shift: boolean): void {
-    const ids = pickBox(this.screenUnits(), box);
-    if (!ids.length && !shift) {
-      const b = pickNearest(this.view.buildings.map((b) => {
-        const p = this.renderer.tileToScreen(footprintCenter(b));
-        return { b, sx: p.x, sy: p.y };
-      }).filter((c) => c.sx >= Math.min(box.x0, box.x1) && c.sx <= Math.max(box.x0, box.x1) && c.sy >= Math.min(box.y0, box.y1) && c.sy <= Math.max(box.y0, box.y1)),
-      (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, Infinity);
-      if (b) { this.selectBuilding(b.b); return; }
-    }
-    if (ids.length || !shift) this.select(applySelection(this.selected, ids, shift));
+    const buildings = shift ? [] : this.view.buildings.map((b) => {
+      const p = this.renderer.tileToScreen(footprintCenter(b));
+      return { b, sx: p.x, sy: p.y };
+    });
+    const r = resolveBox(this.screenUnits(), buildings, box);
+    if ('click' in r) { this.clickSelect(r.click.x, r.click.y, shift, false); return; } // kosketuslevyn painallus liikahti
+    if ('building' in r) { this.selectBuilding(r.building.b); return; }
+    if (r.units.length || !shift) this.select(applySelection(this.selected, r.units, shift));
   }
   onlyKind(kind: UnitKind): void { this.select(new Set(this.units().filter((u) => u.kind === kind && !u.thrall).map((u) => u.id))); }
 
