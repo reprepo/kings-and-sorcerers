@@ -119,7 +119,11 @@ export class TerrainField {
   update(next: Uint8Array): number[] {
     const N = this.mapSize, cur = this.tiles, changed: number[] = [], shore: Box[] = [];
     this.fresh = [];
+    // Verrataan neljä ruutua kerrallaan: yleensä lähes kaikki ovat ennallaan.
+    const words = next.byteOffset % 4 ? 0 : cur.length >> 2;
+    const was4 = new Uint32Array(cur.buffer, cur.byteOffset, words), next4 = new Uint32Array(next.buffer, next.byteOffset, words);
     for (let i = 0; i < cur.length; i++) {
+      if ((i & 3) === 0 && i >> 2 < words && was4[i >> 2] === next4[i >> 2]) { i += 3; continue; }
       const old = cur[i], t = next[i];
       if (old === t) continue;
       cur[i] = t;

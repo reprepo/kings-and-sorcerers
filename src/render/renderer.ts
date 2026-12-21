@@ -93,6 +93,8 @@ export class Renderer {
   private placed = false;        // onko kamera asetettu tälle ottelulle
   private chartVersion = -1;
   private liveVersion = -1;
+  private season = '';
+  private chartWait = 0;                // ruutuja, jotka kartan päivitys vielä odottaa
   private spectateKey = '';
   private emptyMineKey = '';
   private wetKey = '';           // veteen ulottuvien telakoiden vesiruudut viimeksi
@@ -391,7 +393,13 @@ export class Renderer {
     this.wetKey = wet.key;
     this.inkRaw = view.chart.terrain;
     this.liveRaw = truth ? truth.terrain : view.liveTerrain;
-    if (view.chartVersion !== this.chartVersion || minesKeyChanged || wetChanged) {
+    const season = view.climate?.season ?? 'summer';
+    const winter = season === 'winter';
+    // Vuodenajan vaihtuessa kartan joet jäätyvät vasta kahden ruudun päästä: kaikki samassa ruudussa nykäisisi.
+    if (season !== this.season) { if (this.season) this.chartWait = 2; this.season = season; }
+    const chartLater = this.chartWait > 0 && !wetChanged;
+    if (this.chartWait > 0) this.chartWait--;
+    if (!chartLater && (view.chartVersion !== this.chartVersion || minesKeyChanged || wetChanged)) {
       const chartChanged = view.chartVersion !== this.chartVersion || wetChanged;
       this.chartVersion = view.chartVersion;
       this.emptyMineKey = emptyKey;
@@ -400,8 +408,6 @@ export class Renderer {
       // Täydessä valossa musteen puut ja vuoret ovat läpinäkyviä: niitä ei tehdä eikä maalata. reset() aloittaa alusta.
       if (!this.fullLight) this.inkFeatures.update(this.ink.tiles, changed, new Set(emptyList), knownMines);
     }
-    const season = view.climate?.season ?? 'summer';
-    const winter = season === 'winter';
     this.liveFeatures.setSeason(season); // ennen päivitystä, jotta uudet puut saavat heti oikean kuvan
     const liveChanged = view.liveTerrainVersion !== this.liveVersion || this.revealDirty || wetChanged;
     if (liveChanged) {
