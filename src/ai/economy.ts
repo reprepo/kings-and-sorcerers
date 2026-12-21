@@ -67,19 +67,19 @@ function mainSpot(m: Mind, from: Vec): Vec | null {
  * Saaristossa vain kävellen saavutettavat: saman saaren kaivokset tai (ellei strict) saaret, joilla on oma päärakennus.
  */
 function nearestMine(m: Mind, at: Vec, r: number, needSpace = false, skipMains = false, strict = false): Vec | null {
-  const N = m.mapSize, here = m.isles ? isleOf(m, at) : 0, owned = m.isles && !strict ? ownIsles(m) : null;
-  let best: Vec | null = null, bestD = r;
-  for (let i = 0; i < m.land.length; i++) {
-    if (m.land[i] !== T.MINE) continue;
+  const N = m.mapSize, land = m.land, here = m.isles ? isleOf(m, at) : 0, owned = m.isles && !strict ? ownIsles(m) : null;
+  let best: Vec | null = null, bestD = r, base: Vec | null = null;
+  // indexOf löytää kaivosruudut samassa järjestyksessä kuin ruutu kerrallaan, mutta moninkertaisesti nopeammin.
+  for (let i = land.indexOf(T.MINE); i >= 0; i = land.indexOf(T.MINE, i + 1)) {
     const x = i % N, y = Math.floor(i / N);
-    if ((inMap(x - 1, y, N) && m.land[i - 1] === T.MINE) || (inMap(x, y - 1, N) && m.land[i - N] === T.MINE)) continue; // vain vasen yläkulma
+    if ((inMap(x - 1, y, N) && land[i - 1] === T.MINE) || (inMap(x, y - 1, N) && land[i - N] === T.MINE)) continue; // vain vasen yläkulma
     const info = m.v.mines.find((o) => o.tile === i);
     if (info && (info.gold <= 0 || (needSpace && info.workers >= info.maxWorkers))) continue;
-    const sz = info?.size ?? (inMap(x + 2, y, N) && m.land[i + 2] === T.MINE ? 3 : 2);
+    const sz = info?.size ?? (inMap(x + 2, y, N) && land[i + 2] === T.MINE ? 3 : 2);
     const c = { x: x + sz / 2, y: y + sz / 2 }, d = gap(c, at);
     if (m.isles && d < bestD) { const isle = isleOf(m, c); if (isle !== here && !owned?.has(isle)) continue; }
     if (skipMains && m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), c) < 12)) continue;
-    if (d < bestD && foesNear(m, c, 16, 3 * MINUTE).length < 3 && gap(c, foeBase(m)) > 22) { best = c; bestD = d; }
+    if (d < bestD && foesNear(m, c, 16, 3 * MINUTE).length < 3 && gap(c, (base ??= foeBase(m))) > 22) { best = c; bestD = d; }
   }
   return best;
 }
@@ -87,8 +87,7 @@ function nearestMine(m: Mind, at: Vec, r: number, needSpace = false, skipMains =
 function nearestForest(m: Mind, at: Vec): Vec | null {
   const N = m.mapSize;
   let best = -1, bestD = 24 * 24;
-  for (let i = 0; i < m.land.length; i++) {
-    if (m.land[i] !== T.FOREST) continue;
+  for (let i = m.land.indexOf(T.FOREST); i >= 0; i = m.land.indexOf(T.FOREST, i + 1)) {
     const dx = (i % N) + 0.5 - at.x, dy = Math.floor(i / N) + 0.5 - at.y, d = dx * dx + dy * dy;
     if (d < bestD) { best = i; bestD = d; }
   }
@@ -149,8 +148,9 @@ function sendToWood(m: Mind, u: OwnView): boolean {
   if (m.isles) return sendToIsleWood(m, u);
   const drops = [m.home, ...ready(m, 'lumberMill').map(centreOf)], f = fieldFrom(m, 'home', m.home);
   let best: Vec | null = null, cost = Infinity;
-  for (let i = 0; i < m.land.length; i++) {
-    if (m.land[i] !== T.FOREST || m.v.chart.terrain[i] !== T.FOREST) continue;
+  const land = m.land, chart = m.v.chart.terrain;
+  for (let i = land.indexOf(T.FOREST); i >= 0; i = land.indexOf(T.FOREST, i + 1)) {
+    if (chart[i] !== T.FOREST) continue;
     const p = pointOf(i, m.mapSize);
     let d = Infinity;
     for (const o of drops) d = Math.min(d, gap(p, o));
@@ -169,8 +169,9 @@ function sendToIsleWood(m: Mind, u: OwnView): boolean {
   if (!hall) return false;
   const f = fieldFrom(m, `puu${isle}`, hall);
   let best: Vec | null = null, cost = Infinity;
-  for (let i = 0; i < m.land.length; i++) {
-    if (m.land[i] !== T.FOREST || m.v.chart.terrain[i] !== T.FOREST) continue;
+  const land = m.land, chart = m.v.chart.terrain;
+  for (let i = land.indexOf(T.FOREST); i >= 0; i = land.indexOf(T.FOREST, i + 1)) {
+    if (chart[i] !== T.FOREST) continue;
     const p = pointOf(i, m.mapSize);
     let d = Infinity;
     for (const o of drops) d = Math.min(d, gap(p, o));
@@ -255,8 +256,7 @@ export const goldMains = (m: Mind): number =>
 export function expansionSite(m: Mind): Vec | null {
   const N = m.mapSize, f = fieldFrom(m, 'home', m.home), base = foeBase(m), home = m.isles ? isleOf(m, m.home) : 0, owned = m.isles ? ownIsles(m) : null;
   let best: Vec | null = null, score = -Infinity;
-  for (let i = 0; i < m.land.length; i++) {
-    if (m.land[i] !== T.MINE) continue;
+  for (let i = m.land.indexOf(T.MINE); i >= 0; i = m.land.indexOf(T.MINE, i + 1)) {
     const x = i % N, y = Math.floor(i / N);
     if ((inMap(x - 1, y, N) && m.land[i - 1] === T.MINE) || (inMap(x, y - 1, N) && m.land[i - N] === T.MINE)) continue; // vain vasen yläkulma
     const info = m.v.mines.find((o) => o.tile === i);
@@ -410,11 +410,13 @@ function forestAround(m: Mind, c: Vec): number {
 function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: Vec) => number, failed: Map<string, number>, far = kind === 'main'): Vec | null {
   const size = BUILDINGS[kind].size, half = size / 2, f = fieldFrom(m, 'home', m.home), maxDist = far ? m.mapSize * 1.5 : m.mapSize * 0.5, found: { x: number; y: number; c: number }[] = [];
   const reach = !m.isles || sameIsle(m, near, m.home); // toisen saaren paikkaa ei voi mitata kotoa kävellen
+  const lanes = m.mine && kind !== 'main' && m.main ? workLanes(m, m.mine) : null;
+  // Ehdot ovat sivuvaikutuksettomia, joten halvin ja useimmin hylkäävä (roomy) tarkistetaan ensin.
   for (let y = Math.max(1, Math.floor(near.y - r)); y <= near.y + r; y++) for (let x = Math.max(1, Math.floor(near.x - r)); x <= near.x + r; x++) {
+    if (!inMap(x + size, y + size, m.mapSize) || !roomy(m, x, y, size) || (failed.size > 0 && failed.has(`${x}/${y}`))) continue;
     const c = { x: x + half, y: y + half };
-    if (failed.has(`${x}/${y}`) || !inMap(x + size, y + size, m.mapSize)) continue;
-    if (m.mine && kind !== 'main' && m.main && blocksWork(m, c, half)) continue;
-    if (!roomy(m, x, y, size) || (m.main && reach && distanceTo(f, c) > maxDist)) continue;
+    if (lanes && blocksWork(lanes, c, half)) continue;
+    if (m.main && reach && distanceTo(f, c) > maxDist) continue;
     const k = cost(c);
     if (Number.isFinite(k)) found.push({ x, y, c: k });
   }
@@ -423,14 +425,21 @@ function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: V
   return null;
 }
 
-/** Kaivoksen ja päärakennuksen väli sekä kaivoksen ympäristö pidetään auki. */
-function blocksWork(m: Mind, c: Vec, half: number): boolean {
-  if (gap(c, m.mine!) < 2.6 + half) return true;
+/** Kaivos ja pisteet sen ja jokaisen päärakennuksen välillä. Lasketaan kerran paikkahakua kohti, ei jokaiselle ruudulle. */
+interface Lanes { mine: Vec; points: Vec[] }
+function workLanes(m: Mind, mine: Vec): Lanes {
+  const points: Vec[] = [];
   for (const b of m.v.buildings) {
     if (!isMain(b.kind)) continue;
     const o = centreOf(b);
-    for (let k = 0.2; k < 1; k += 0.2) if (gap(c, { x: o.x + (m.mine!.x - o.x) * k, y: o.y + (m.mine!.y - o.y) * k }) < 1 + half) return true;
+    for (let k = 0.2; k < 1; k += 0.2) points.push({ x: o.x + (mine.x - o.x) * k, y: o.y + (mine.y - o.y) * k });
   }
+  return { mine, points };
+}
+/** Kaivoksen ja päärakennuksen väli sekä kaivoksen ympäristö pidetään auki. */
+function blocksWork(l: Lanes, c: Vec, half: number): boolean {
+  if (gap(c, l.mine) < 2.6 + half) return true;
+  for (const p of l.points) if (gap(c, p) < 1 + half) return true;
   return false;
 }
 

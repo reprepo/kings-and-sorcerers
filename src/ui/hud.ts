@@ -557,10 +557,15 @@ export class Hud {
     row.style.setProperty('--oikea-vara', `${right}px`);
     const pk = parseFloat(getComputedStyle(row).getPropertyValue('--pk')) || 192;
     const room = row.clientWidth - (pk + 40) - right;
-    for (let level = 0; level <= TOP_BAR_LEVELS; level++) {
-      for (let i = 1; i <= TOP_BAR_LEVELS; i++) this.top.classList.toggle(`tiivis-${i}`, i <= level);
-      if (level === TOP_BAR_LEVELS || this.top.scrollWidth <= room) break;
-    }
+    // Haetaan väljin taso, jolla palkki mahtuu. Jokainen taso vain kaventaa palkkia, joten haku alkaa nykyisestä tasosta:
+    // yleensä riittää yksi tai kaksi mittausta. Jokainen mittaus laskee asettelun uudestaan.
+    const set = (level: number): void => { for (let i = 1; i <= TOP_BAR_LEVELS; i++) this.top.classList.toggle(`tiivis-${i}`, i <= level); };
+    const fits = (level: number): boolean => { set(level); return this.top.scrollWidth <= room; };
+    let level = 0;
+    while (level < TOP_BAR_LEVELS && this.top.classList.contains(`tiivis-${level + 1}`)) level++;
+    if (level === TOP_BAR_LEVELS || fits(level)) { while (level > 0 && fits(level - 1)) level--; }
+    else { do level++; while (level < TOP_BAR_LEVELS && !fits(level)); }
+    set(level);
   }
   private fitKey = '';
   private off = new AbortController();

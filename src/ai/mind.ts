@@ -219,7 +219,33 @@ function doubt(m: Mind, tile: number): void {
 }
 
 /** Onko paikka juuri nyt valossa. */
-export const lit = (m: Mind, p: Vec, slack = 0): boolean => m.v.lights.some((l) => gap(l, p) <= l.r - slack);
+export function lit(m: Mind, p: Vec, slack = 0): boolean {
+  if (slack < 0) return m.v.lights.some((l) => gap(l, p) <= l.r - slack);
+  const g = lightGrid(m.v.lights), cell = g.cells[cellOf(p.y, g.side) * g.side + cellOf(p.x, g.side)];
+  return cell !== undefined && cell.some((l) => gap(l, p) <= l.r - slack);
+}
+
+// Valot soluihin: lit() käy läpi vain pisteen solun valot eikä kaikkia (vihollisia ja rakennuksia on satoja, valoja myös).
+// Valo on jokaisessa solussa, johon sen säde (ja ruudun vara) ulottuu, joten tulos on sama kuin kaikkien valojen läpikäynnillä.
+// Näkymän valot eivät muutu sen jälkeen, kun näkymä on tehty, joten ruudukko tehdään kerran näkymää kohti.
+type Light = GameView['lights'][number];
+interface LightGrid { side: number; cells: (Light[] | undefined)[] }
+const LIGHT_CELL = 8, lightGrids = new WeakMap<readonly Light[], LightGrid>();
+const cellOf = (v: number, side: number): number => Math.max(0, Math.min(side - 1, Math.floor(v / LIGHT_CELL)));
+function lightGrid(lights: readonly Light[]): LightGrid {
+  let g = lightGrids.get(lights);
+  if (g) return g;
+  let far = 0;
+  for (const l of lights) far = Math.max(far, l.x + l.r + 1, l.y + l.r + 1);
+  const side = Math.max(1, Math.ceil(far / LIGHT_CELL) + 1), cells: (Light[] | undefined)[] = new Array(side * side);
+  for (const l of lights) {
+    const r = l.r + 1; // ruudun vara: pyöristys ei voi pudottaa rajalla olevaa pistettä väärään soluun
+    const x0 = cellOf(l.x - r, side), x1 = cellOf(l.x + r, side), y0 = cellOf(l.y - r, side), y1 = cellOf(l.y + r, side);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) (cells[y * side + x] ??= []).push(l);
+  }
+  lightGrids.set(lights, (g = { side, cells }));
+  return g;
+}
 
 /** Etäisyydet paikasta. Lasketaan uudestaan, kun maasto on muuttunut, mutta enintään muutaman sekunnin välein. */
 export function fieldFrom(m: Mind, name: string, at: Vec, extra: Uint8Array | null = null): Field {

@@ -90,6 +90,7 @@ export interface Entry { key: string; b: BuildingView; mode: Mode; enemy: boolea
 type InView = (x: number, y: number) => boolean;
 
 const DUST_MS = 800, FALL_MS = 1500;
+const SNOW_SPLIT = 4; // talven tullessa lumiset kuvat vaihdetaan näin monessa ruudussa
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 /** Sama raja kuin kartan kuvilla: 0 = muste, 1 = väri. */
 const lit = (light: LightField, p: Vec): number => clamp(light.at(p.x, p.y) / 0.45 + 0.35);
@@ -112,6 +113,7 @@ export class House {
   private fx: Stamps | null = null;
   private stage: Stage | null = null;
   private pictures = '';
+  winter = false;                       // talvi viimeisimmässä set-kutsussa
   private stageBorn = -1e9;
   private top = -2;
   private base = 1;                     // kuvan mittakaava
@@ -163,7 +165,7 @@ export class House {
   /** share = kuinka suuri osa väreissä (0..1), loput musteella. */
   set(e: Entry, share: number, selected: boolean, tilePx: number, now: number, winter = false): void {
     const prevKind = this.e.b.kind;
-    this.e = e;
+    this.e = e; this.winter = winter;
     const b = e.b, stage = stageOf(b.progress), small = isBlock(b.kind), snowy = winter && stage === 'done' && e.mode !== 'chart'; // kartan merkintä näkyy vain musteella
     const pictures = `${b.kind}${stage}${e.mask}${e.faction}${snowy ? 'W' : ''}${e.dock ?? ''}`;
     if (pictures !== this.pictures) {
@@ -385,6 +387,7 @@ export class BuildingLayer {
   private mineRing: Sprite | null = null;
   private falling: Falling[] = [];
   private winter = false;
+  private snowLeft = 0;                 // tässä ruudussa vielä vaihdettavat lumiset kuvat
 
   constructor(private art: Art, private layer: Container) {
     const ghosts = new Container();
@@ -410,9 +413,12 @@ export class BuildingLayer {
       c: { x: m.x + m.size / 2, y: m.y + m.size / 2 },
     }));
     if (found.length === this.mines.length && found.every((f, i) => f.id === this.mines[i].id && f.size === this.mines[i].size)) return;
-    for (const m of this.mines) m.root.destroy({ children: true });
+    // Ennestään tunnetut kaivokset pidetään: tekstin luonti on hidas, ja laaja paljastuminen toisi niitä kerralla monta.
+    const old = new Map(this.mines.map((m) => [`${m.id}:${m.size}`, m]));
     const baseW = this.art.get('mine.colour').w;
     this.mines = found.map(({ id, size, c }) => {
+      const had = old.get(`${id}:${size}`);
+      if (had) { old.delete(`${id}:${size}`); this.layer.addChild(had.root); return had; } // siirtyy loppuun kuten uusi
       const root = new Container();
       root.position.set(c.x * U, c.y * U); root.zIndex = c.y + 0.6;
       const body = new Sprite();
@@ -434,6 +440,8 @@ export class BuildingLayer {
       this.layer.addChild(root);
       return { id, size, c, root, body, empty: false, winter: this.winter, hud, barBack, barFill, pill, label, labelKey: '' };
     });
+    for (const m of old.values()) m.root.destroy({ children: true });
+    this.layer.sortDirty = true; // siirretyt järjestetään kuten uudet
   }
 
   /** Kaataa puun, jonka kuva oli tässä kohdassa. */
@@ -473,7 +481,10 @@ export class BuildingLayer {
   }
 
   frame(view: GameView, truth: RevealView | null, light: LightField, selected: readonly number[], selectedMine: number | null, tilePx: number, now: number, inView: InView, winter = false): void {
+    // Kaikki lumiset kuvat samassa ruudussa nykäisisi: vaihdetaan osa kerrallaan alkaen vuodenajan vaihtumista seuraavasta ruudusta.
+    this.snowLeft = winter !== this.winter ? 0 : Math.ceil((this.houses.size + this.mines.length) / SNOW_SPLIT);
     this.winter = winter;
+    const snow = (was: boolean): boolean => (was === winter || this.snowLeft-- > 0 ? winter : was);
     const source = truth ?? view, n = this.mapSize;
     if (this.linked !== source) { // muurien liitokset lasketaan kerran askeleessa
       this.linked = source;
@@ -488,10 +499,10 @@ export class BuildingLayer {
       const links = enemy ? this.links.enemy : this.links.own;
       const e: Entry = { key, b, mode, enemy, faction: faction ?? (enemy ? view.enemyFaction : view.faction), mask: b.size === 1 ? maskAt(links, b.x, b.y, n) : sides(links, b, n), color, dock: b.kind === 'shipyard' ? this.dockOf(b) : undefined };
       let h = this.houses.get(key);
-      if (!h) { h = new House(this.art, e); this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
+      if (!h) { h = new House(this.art, e); h.winter = winter; this.houses.set(key, h); (mode === 'chart' ? this.chart : this.layer).addChild(h.root); }
       const near = inView(h.c.x, h.c.y), share = near ? shareOf() : 0; // näkymän ulkopuolella valoa ei tarvitse laskea
       h.root.visible = near && !(mode === 'chart' && share >= 1);
-      if (h.root.visible) h.set(e, share, mode === 'own' && selected.includes(b.id), tilePx, now, winter); else h.e = e;
+      if (h.root.visible) h.set(e, share, mode === 'own' && selected.includes(b.id), tilePx, now, snow(h.winter)); else h.e = e;
     };
     if (truth) for (const b of truth.buildings) show(`t${b.team}.${b.id}`, b, 'truth', b.team === 1, () => 1, b.faction, b.color);
     else {
@@ -527,7 +538,8 @@ export class BuildingLayer {
       const info = mineMap.get(m.id);
       const gold = truthMines ? (truthMines.get(m.id) ?? 1) : (info?.gold ?? 1);
       const empty = gold <= 0;
-      if (empty !== m.empty || winter !== m.winter) { m.empty = empty; m.winter = winter; dress(m.body, this.art, empty ? 'mineEmpty.colour' : 'mine.colour', baseMineW * (m.size / 2), winter); }
+      const w = snow(m.winter);
+      if (empty !== m.empty || w !== m.winter) { m.empty = empty; m.winter = w; dress(m.body, this.art, empty ? 'mineEmpty.colour' : 'mine.colour', baseMineW * (m.size / 2), w); }
       const l = lit(light, m.c);
       m.body.alpha = l; m.body.visible = l > 0;
       const showHud = !truth && !!info && info.live && l > 0.35 && inView(m.c.x, m.c.y);

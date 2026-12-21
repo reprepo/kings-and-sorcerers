@@ -521,10 +521,11 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 @media (prefers-reduced-motion: reduce) { .pingi > i, .pingi-nelio { animation: none; } .pingi > i + i { display: none; } }
 #ui .ilmoitus button { background: none; border: 0; border-image: none; box-shadow: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ilmoitus { position: absolute; left: 50%; bottom: calc(24px + var(--ryhmat, 0px) + var(--kirjeet, 0px)); transform: translateX(-50%); background: var(--muste); color: #fbf1d8; padding: 7px 14px; border-radius: 3px; max-width: 480px; }
-/* Alareunassa päällekkäin: ryhmäpalkki, siepatut kirjeet ja ilmoitus */
-.hud:has(.ryhmapalkki:not([hidden])) { --ryhmat: 60px; }
-.hud:has(.siepatut:not([hidden])) { --kirjeet: 46px; }
-.hud:has(.siepatut > div:not([hidden])) { --kirjeet: 215px; }
+/* Alareunassa päällekkäin: ryhmäpalkki, siepatut kirjeet ja ilmoitus.
+   :has() katsoo vain tunnetun polun (> tai > * >): koko HUDin läpikäynti joka tyylilaskennassa vei ottelussa millisekunteja. */
+.hud:has(> .ryhmapalkki:not([hidden])) { --ryhmat: 60px; }
+.hud:has(> .siepatut:not([hidden])) { --kirjeet: 46px; }
+.hud:has(> .siepatut > div:not([hidden])) { --kirjeet: 215px; }
 
 /* ---- Ryhmäpalkki (aktiiviset pikanäppäinryhmät 1–9) ---- */
 .ryhmapalkki {
@@ -1181,9 +1182,9 @@ summary:hover { color: var(--muste); }
 
 /* Leveällä ruudulla lista mahtuu yläpalkin viereen; pikkukartta siirtyy ylös vasta kun yläpalkki ei varmasti ylety päälle */
 @media (min-width: 1500px) { .hallitut { top: 10px; } }
-.hud:has(.ylapalkki.tiivis-5):not(:has(.tutoriaali)) .hallitut { top: 106px; } /* kahdelle riville taittunut yläpalkki ei peitä otsikkoa */
+.hud:has(> * > .ylapalkki.tiivis-5):not(:has(> * > .tutoriaali)) .hallitut { top: 106px; } /* kahdelle riville taittunut yläpalkki ei peitä otsikkoa */
 /* Tutoriaalin korkea kortti nostaa Piilota UI -napin listan paikalle: lista siirtyy kortin vasemmalle puolelle ohjepalkin alle */
-@media (max-width: 1499.98px) { .hud:has(.tutoriaali) .hallitut { top: 134px; right: 362px; } }
+@media (max-width: 1499.98px) { .hud:has(> * > .tutoriaali) .hallitut { top: 134px; right: 362px; } }
 @media (min-width: 2100px) { .minimap { top: 10px; } }
 @media (min-width: 1540px) { .ui-piilotettu .minimap { top: 10px; } }
 
@@ -1401,11 +1402,11 @@ input.koodi::placeholder { opacity: .45; }
 .tutoriaali-lista .vapaaehtoinen { position: relative; display: inline-block; margin-left: 3px; padding: 1px 6px; font-size: 11.5px; line-height: 1.2; color: var(--muste-haalea); white-space: nowrap; }
 /* Pitkä kortti ei mene matalassa ikkunassa yläpalkin alle: ensin kutistuu tapahtumaloki (pari riviä jää aina näkyviin), sitten kortin sisältö alkaa vieriä.
    Otsikko ja napit pysyvät paikoillaan. */
-.oikea:has(.tutoriaali) { max-height: calc(100vh - 78px); }
-.oikea:has(.tutoriaali) > .oikea-napit { flex: none; }
-.oikea:has(.tutoriaali) > .loki { display: flex; flex-direction: column; flex: 0 1000 auto; min-height: 118px; }
-.oikea:has(.tutoriaali) > .loki > h2 { flex: none; }
-.oikea:has(.tutoriaali) > .loki > ol { flex: 0 1 auto; min-height: 0; }
+.oikea:has(> .tutoriaali) { max-height: calc(100vh - 78px); }
+.oikea:has(> .tutoriaali) > .oikea-napit { flex: none; }
+.oikea:has(> .tutoriaali) > .loki { display: flex; flex-direction: column; flex: 0 1000 auto; min-height: 118px; }
+.oikea:has(> .tutoriaali) > .loki > h2 { flex: none; }
+.oikea:has(> .tutoriaali) > .loki > ol { flex: 0 1 auto; min-height: 0; }
 .oikea > .tutoriaali { min-height: 0; }
 .tutoriaali > * { flex: none; }
 .tutoriaali > .tutoriaali-sisus { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; min-height: 56px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; }
