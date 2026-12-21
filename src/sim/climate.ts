@@ -317,6 +317,13 @@ function freezeRivers(w: World): void {
     if (u.claimed !== u.nav) freezeOn(u.claimed, ice);
   }
 }
+/** Jää vedeksi maskin ruuduissa. indexOf hyppää jäättömien ohi, ja jääjono käydään suoraan. */
+function thawMasked(map: Uint8Array, mask: Uint8Array): void {
+  const n = map.length;
+  for (let i = map.indexOf(T.ICE); i >= 0; i = map.indexOf(T.ICE, i)) {
+    for (; i < n && map[i] === T.ICE; i++) if (mask[i]) map[i] = T.WATER;
+  }
+}
 /** Erillinen pieni funktio: sitä kutsutaan joukkoa kohti, joten se optimoituu heti, vaikka talvi tulee vain kerran. */
 function freezeOn(map: Uint8Array, ice: Int32Array): void {
   for (let k = 0; k < ice.length; k++) { const i = ice[k]; if (map[i] === T.WATER) map[i] = T.ICE; }
@@ -395,7 +402,7 @@ export function forgetIce(w: World, tiles: readonly number[], melted: ReadonlySe
   const mask = tiles.length > 4096 ? new Uint8Array(w.mapSize * w.mapSize) : null;
   if (mask) for (const i of tiles) mask[i] = 1;
   const thaw = (map: Uint8Array): void => {
-    if (mask) { for (let i = map.indexOf(T.ICE); i >= 0; i = map.indexOf(T.ICE, i + 1)) if (mask[i]) map[i] = T.WATER; }
+    if (mask) thawMasked(map, mask);
     else for (const i of tiles) if (map[i] === T.ICE) map[i] = T.WATER;
   };
   for (const u of w.units) {
@@ -469,6 +476,9 @@ function generateMudAreas(w: World): void {
   const baseSafe = 8.5;
   let totalGrass = 0;
   let eligibleCount = 0;
+  // Kaivosten keskipisteet ja rajat kerran, ei jokaiselle ruudulle (sama laskutapa, sama tulos). Ruudun piste käytetään uudestaan.
+  const mineRims = w.mines.map((m) => ({ at: { x: m.x + m.size / 2, y: m.y + m.size / 2 }, r: m.size / 2 + 2.5 }));
+  const here = { x: 0, y: 0 };
 
   for (let y = 1; y < N - 1; y++) {
     for (let x = 1; x < N - 1; x++) {
@@ -484,9 +494,9 @@ function generateMudAreas(w: World): void {
         }
       }
       if (nearBld) continue;
-      const cx = x + 0.5, cy = y + 0.5;
-      if (w.players.some((p) => dist(p.base, { x: cx, y: cy }) < baseSafe)) continue;
-      if (w.mines.some((m) => dist({ x: m.x + m.size / 2, y: m.y + m.size / 2 }, { x: cx, y: cy }) < m.size / 2 + 2.5)) continue;
+      here.x = x + 0.5; here.y = y + 0.5;
+      if (w.players.some((p) => dist(p.base, here) < baseSafe)) continue;
+      if (mineRims.some((m) => dist(m.at, here) < m.r)) continue;
       eligible[ti] = 1;
       eligibleCount++;
     }
