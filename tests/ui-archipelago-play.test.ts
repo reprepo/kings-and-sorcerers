@@ -14,7 +14,7 @@ describe('Saariston talvi ei puhu joesta', () => {
       for (const m of [{ k: 'seasonWinter' }, { k: 'iceThawed' }, { k: 'unitDrowned', kind: 'swordsman' }] as const) {
         const sea = formatLogMsg(m, lang, true);
         expect(sea).not.toMatch(/river|joki|joen|jokeen/i);
-        expect(formatLogMsg(m, lang)).toMatch(/river|joki|joen|jokeen/i); // Classic ennallaan
+        expect(formatLogMsg(m, lang)).toMatch(/river|joki|joen|jokeen/i); // Manner ennallaan
       }
     }
     expect(formatLogMsg({ k: 'seasonWinter' }, 'fi', true)).toContain('Saarten');

@@ -1,6 +1,6 @@
 // Saariston piirron testisivu: oikea saaristo seedistä, koko kartta tunnettuna joko musteena tai väreinä.
 // Osoitteen valinnat: ?size=large|huge|massive &seed= &season=summer|autumn|winter|spring &night (yö) &ink (vain mustekartta)
-// &x=&y=&zoom= (pikseleitä ruutua kohti; oletus koko kartta) &classic (Klassinen kartta vertailuun) &half (vain puolet kartasta tunnettuna)
+// &x=&y=&zoom= (pikseleitä ruutua kohti; oletus koko kartta) &classic (Manner vertailuun) &half (vain puolet kartasta tunnettuna)
 // &minimap: pikkukartta oikeassa yläkulmassa (värinäkymässä koko kartta elävänä)
 // Hiiri: raahaus siirtää, rulla zoomaa. window.stats() kertoo piirron keston ja kuvien välit.
 import { Renderer, type Overlay } from '../src/render/renderer';

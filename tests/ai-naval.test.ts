@@ -1,5 +1,5 @@
 // Tekoäly Saaristossa (SAARISTO_JA_ILMASOTA.md, luku 8): saaret omasta kartasta, telakka ja kuljetuslaivat, uusien saarten
-// valtaus, maihinnousu, kuninkaan kuljetus vaikeustasoittain, väärennetty kartta merellä, toistettavuus ja Classicin koskemattomuus.
+// valtaus, maihinnousu, kuninkaan kuljetus vaikeustasoittain, väärennetty kartta merellä, toistettavuus ja Mantereen koskemattomuus.
 import { describe, expect, it } from 'vitest';
 import { findThreat } from '../src/ai/defence';
 import { createAi, type Level } from '../src/ai/index';
@@ -42,7 +42,7 @@ describe('saaret omasta kartasta', () => {
     expect(ringHomes({ x: 78.5, y: 79.5 }, N, 2)[0]).toEqual({ x: 17.5, y: 16.5 });
   });
 
-  it('Classicissa saaria ei ole: kävelykartta on maakartta, eikä mikään ole eri saarella', () => {
+  it('Mantereella saaria ei ole: kävelykartta on maakartta, eikä mikään ole eri saarella', () => {
     const s = stage(() => {}, 'classic'), m = mind(s, 'hard');
     expect(m.isles).toBeNull();
     expect(m.walk).toBe(m.land);

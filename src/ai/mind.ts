@@ -36,7 +36,7 @@ export interface Mind {
   clearedFoes: Map<number, number>; clearedBuildings: Map<number, number>; // tyhjäksi todettu piirrosmerkintä ei palaa kummittelemaan
   doubts: Doubt[];
   foeSeenAt: number;            // milloin vihollisen tukikohdasta on viimeksi saatu tietoa, -1 = ei koskaan
-  readonly homeSpots: readonly Vec[]; // muiden pelaajien mahdolliset aloituspaikat (Classicissa spawnAnchors, Saaristossa ringHomes), järjestys ei muutu
+  readonly homeSpots: readonly Vec[]; // muiden pelaajien mahdolliset aloituspaikat (Mantereella spawnAnchors, Saaristossa ringHomes), järjestys ei muutu
   homeOwners: Map<number, PlayerId>; // aloituspaikan (homeSpots-indeksi) omistaja: paikka, jolla on sen vanhin nähty päärakennus, on sen kotipesä
   homeIds: Map<number, number>;  // aloituspaikka → päärakennus, jonka perusteella omistaja kirjattiin (pienin id = vanhin)
   ruins: Map<PlayerId, Vec>;    // kunkin vihollisen tuhotuksi todettu kotipesä tai sen jälkeen muualla tuhottu päärakennus (fledFrom)
@@ -54,7 +54,7 @@ export interface Mind {
   foeFliers: Map<number, { kind: UnitKind; x: number; y: number; tick: number }>;
   foeAirComplexAt: number;      // -1 = ei koskaan
   wings: { tick: number; used: number; sent: number[]; total: number }; // viestikyyhkyt: tällä ajatuksella käytetyt ja lähdöt (post.ts)
-  // Saaristo (naval.ts). Classicissa isles on null, walk on sama taulukko kuin land, pledge on nolla ja shore null.
+  // Saaristo (naval.ts). Mantereella isles on null, walk on sama taulukko kuin land, pledge on nolla ja shore null.
   isles: Isles | null;          // saaret omasta kartasta (isles.ts)
   walk: Uint8Array;             // maasto kävelijän reittihakuun: Saaristossa kaukainen tuntematon on vettä
   pledge: Cost;                 // laivaston matkoihin sidotut varat (uuden saaren päärakennus): talous säästää ne

@@ -76,7 +76,7 @@ describe('saaristo pikkukartalla kaikilla kolmella koolla', () => {
     expect(seaTerrainColor(G, 'ink', 'summer', 0, true)).toEqual(terrainColor(G, 'ink'));
     expect(seaTerrainColor(G, 'live', 'spring', 0, true, true)).toEqual(terrainColor(G, 'live', 'spring', true)); // muta voittaa
     expect(seaTerrainColor(T.FOREST, 'live', 'summer', 0, true)).toEqual(terrainColor(T.FOREST, 'live', 'summer'));
-    // Klassisen kartan värit eivät muutu.
+    // Mantereen värit eivät muutu.
     expect(terrainColor(W, 'live', 'summer')).toEqual([68, 132, 172]);
   });
   it('talvella jääreunus näkyy saarten ympärillä ja erottuu lumisesta maasta', () => {

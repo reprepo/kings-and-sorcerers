@@ -1,5 +1,5 @@
 // Saaristo (SAARISTO_JA_ILMASOTA.md, luku 8): telakka, kuljetuslaivat, uusien saarten valtaus, maihinnousu, paluu vieraalta
-// saarelta, kuninkaan pako meritse ja rantojen vartiointi. Toimii vain Saaristossa (m.isles !== null); Classicissa mikään
+// saarelta, kuninkaan pako meritse ja rantojen vartiointi. Toimii vain Saaristossa (m.isles !== null); Mantereella mikään
 // täällä ei käske eikä rakenna mitään.
 //
 // Kaikki perustuu tekoälyn omaan karttaan (m.land → m.isles), joten väärennetty saari tai salmi johtaa sen harhaan: se voi
@@ -33,7 +33,7 @@ import { homeTroops, landed, waveCap, type SeaHooks, type War } from './war';
 
 // ---- Saaret ----
 
-/** Saari, jolla piste on (vedessä lähin enintään 4 ruudun päässä). 0 = avomerta tai Classic. */
+/** Saari, jolla piste on (vedessä lähin enintään 4 ruudun päässä). 0 = avomerta tai Manner. */
 export const isleOf = (m: Mind, p: Vec): number => (m.isles ? isleAt(m.isles, p) : 0);
 
 /** Saari pisteen kohdalla tai lähin tunnettu saari enintään r ruudun päässä (kohde, jonka paikka on arvaus). */
@@ -51,9 +51,9 @@ export function isleNear(m: Mind, p: Vec, r = 12): number {
   }
   return best;
 }
-/** Ovatko pisteet samalla saarella. Classicissa aina. */
+/** Ovatko pisteet samalla saarella. Mantereella aina. */
 export const sameIsle = (m: Mind, a: Vec, b: Vec): boolean => { if (!m.isles) return true; const ia = isleOf(m, a); return ia !== 0 && ia === isleOf(m, b); };
-/** Onko b eri saarella kuin a, tai b:n saari ei ole tiedossa. false, jos a on avomerellä tai ollaan Classicissa. */
+/** Onko b eri saarella kuin a, tai b:n saari ei ole tiedossa. false, jos a on avomerellä tai ollaan Mantereella. */
 export function parted(m: Mind, a: Vec, b: Vec): boolean {
   if (!m.isles) return false;
   const ia = isleOf(m, a);

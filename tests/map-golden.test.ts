@@ -1,5 +1,5 @@
-// Klassisen kartan kultainen testi: Saariston lisäys ei saa muuttaa Classicin karttoja tai ottelun alkua yhtään.
-// Tiivisteet laskettiin koodista ennen Saariston lisäämistä. Jos jokin näistä muuttuu, Classicin kartat ovat muuttuneet.
+// Mantereen kultainen testi: Saariston lisäys ei saa muuttaa Mantereen karttoja tai ottelun alkua yhtään.
+// Tiivisteet laskettiin koodista ennen Saariston lisäämistä. Jos jokin näistä muuttuu, Mantereen kartat ovat muuttuneet.
 // Päivitetty, kun hajallaan olevien kaivosten vähimmäismäärä nousi kahdella (mapgen.ts EXTRA_MINES): kaikissa kartoissa vanhat
 // kaivokset ovat samat ja samassa järjestyksessä, ja uudet tulevat niiden perään. Ilman nousua tiivisteet olivat ennallaan.
 import { describe, expect, it } from 'vitest';
@@ -97,7 +97,7 @@ const SETUPS: Record<string, MatchSetup> = {
   'ffa4-massive': { seed: 'kulta', mapSize: MAP_SIZES.massive, ffa: true, players: seats([0, 1, 2, 3], 'noble') },
 };
 
-describe('Classic-kartta ennallaan', () => {
+describe('Manner-kartta ennallaan', () => {
   it('generateMap tuottaa täsmälleen saman kartan kuin ennen Saaristoa', () => {
     for (const [size, mode, seed, hash] of GOLDEN) {
       const [teams, spawn, count] = MODES[mode];
@@ -106,7 +106,7 @@ describe('Classic-kartta ennallaan', () => {
     }
   }, 60_000);
 
-  it('Classic-ottelun alku on ennallaan, myös kun mapKind on annettu', () => {
+  it('Manner-ottelun alku on ennallaan, myös kun mapKind on annettu', () => {
     for (const [name, setup] of Object.entries(SETUPS)) {
       for (const s of [setup, { ...setup, mapKind: 'classic' as const }]) {
         const w = createScenario(s).world;

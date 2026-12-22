@@ -607,7 +607,7 @@ describe('talvi: jäänmurto ja railot', () => {
     expect(sw.dead).toBe(false);
   });
 
-  it('Classicin joet eivät muutu: siellä ei ole laivoja eikä railoja', () => {
+  it('Mantereen joet eivät muutu: siellä ei ole laivoja eikä railoja', () => {
     expect([...SHIPS].every((k) => (TRAINING as Record<string, { faction?: Faction }>)[k] !== undefined)).toBe(true);
     const a = arena('true', undefined, undefined, { seasons: true, dayNight: false });
     a.w.tick = a.w.climate.seasonTicks * 2 - 1;

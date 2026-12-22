@@ -26,7 +26,7 @@ const playerSummaries = (w: World): PlayerSummary[] =>
   w.players.map((p) => ({ id: p.id, faction: p.faction, color: p.color, alive: isPlaying(w, p), name: p.name }));
 
 
-/** Karttatyyppi näkymään. Classicissa kenttä jää pois (puuttuva = 'classic'). */
+/** Karttatyyppi näkymään. Mantereella kenttä jää pois (puuttuva = 'classic'). */
 const mapKindOf = (w: World): Pick<GameView, 'mapKind'> => (w.mapKind === 'classic' ? {} : { mapKind: w.mapKind });
 export function buildView(w: World, b: Belief, spectating = false): GameView {
   const me = w.players[b.me], commander = me.king;

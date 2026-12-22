@@ -1,4 +1,4 @@
-// Karttatyypin valinta (Klassinen / Saaristo): asetukset, koon ja vastustajan säännöt, huoneen näkymä ja tekstit.
+// Karttatyypin valinta (Manner / Saaristo): asetukset, koon ja vastustajan säännöt, huoneen näkymä ja tekstit.
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_LANG, MAP_KIND_NAMES, MAP_KIND_NAMES_EN, MAP_KIND_NAMES_FI, MAP_KIND_TEXTS, MAP_KIND_TEXTS_EN, MAP_KIND_TEXTS_FI,
@@ -18,7 +18,7 @@ afterEach(() => setLang(DEFAULT_LANG));
 const base = (o: Partial<Settings> = {}): Settings => ({ ...parseSettings(null), ...o });
 
 describe('asetukset: karttatyyppi säilyy ja pysyy sallittuna', () => {
-  it('oletus on Klassinen, ja vieras arvo palautuu oletukseen', () => {
+  it('oletus on Manner, ja vieras arvo palautuu oletukseen', () => {
     expect(parseSettings(null).mapKind).toBe('classic');
     expect(parseSettings('{"mapKind":"archipelago","mapSize":"huge"}').mapKind).toBe('archipelago');
     expect(parseSettings('{"mapKind":"moon"}').mapKind).toBe('classic');
@@ -60,7 +60,7 @@ describe('Saariston säännöt valikossa', () => {
     expect(fix.settings.enemies[0]!.level).toBe('normal');
     for (const o of ['easy', 'normal', 'hard'] as const) expect(withMapKind(base({ enemies: [{ faction: 'noble', level: o }] }), 'archipelago').settings.enemies[0]!.level).toBe(o);
   });
-  it('paluu Klassiseen ei muuta kokoa eikä vastustajaa, eikä muihin asetuksiin kosketa', () => {
+  it('paluu Mantereeseen ei muuta kokoa eikä vastustajaa, eikä muihin asetuksiin kosketa', () => {
     const arch = withMapKind(base({ mapSize: 'small', enemies: [{ faction: 'noble', level: 'practice' }], seed: 'abc', faction: 'noble', seasons: false }), 'archipelago').settings;
     const back = withMapKind(arch, 'classic');
     expect(back).toMatchObject({ sizeChanged: false, opponentChanged: false });
@@ -85,7 +85,7 @@ function room(seats: Partial<SeatView>[], o: Partial<RoomView> = {}): RoomView {
 }
 
 describe('verkkopelin huone: karttatyyppi', () => {
-  it('puuttuva karttatyyppi on Klassinen (vanha palvelin)', () => {
+  it('puuttuva karttatyyppi on Manner (vanha palvelin)', () => {
     expect(mapKindOf(room([human('Aino')]))).toBe('classic');
     expect(mapKindOf(room([human('Aino')], { mapKind: 'archipelago' }))).toBe('archipelago');
   });
@@ -125,12 +125,12 @@ describe('verkkopelin huone: karttatyyppi', () => {
 describe('tekstit molemmilla kielillä', () => {
   it('nimet ja valinnat vaihtuvat kielen mukana', () => {
     setLang('en');
-    expect(MAP_KIND_CHOICES.map((c) => c.label)).toEqual(['Classic', 'Archipelago']);
+    expect(MAP_KIND_CHOICES.map((c) => c.label)).toEqual(['Continent', 'Archipelago']);
     expect(MAP_KIND_NAMES.archipelago).toBe('Archipelago');
     expect(MAP_KIND_TEXTS.map).toBe('Map');
     setLang('fi');
-    expect(MAP_KIND_CHOICES.map((c) => c.label)).toEqual(['Klassinen', 'Saaristo']);
-    expect(MAP_KIND_NAMES.classic).toBe('Klassinen');
+    expect(MAP_KIND_CHOICES.map((c) => c.label)).toEqual(['Manner', 'Saaristo']);
+    expect(MAP_KIND_NAMES.classic).toBe('Manner');
     expect(MAP_KIND_TEXTS.map).toBe('Kartta');
     expect(mapKindName('archipelago', 'en')).toBe('Archipelago');
   });

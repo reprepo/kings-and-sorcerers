@@ -413,13 +413,13 @@ describe('haettavat klipit: findClip ja drawLane', () => {
     expect(findClip({ ...capture, tick: 10 }, ['capture'])).toBeNull(); // aloituksen rakennus ei ole valtaus
   });
 
-  it('drawLane: noin puolet Saaristoa, loput klassisia pikaklippejä ja hyökkäyksiä', () => {
+  it('drawLane: noin puolet Saaristoa, loput Mantereen pikaklippejä ja hyökkäyksiä', () => {
     const counts = { isles: 0, raid: 0, quick: 0 };
     for (let i = 0; i < 1000; i++) counts[drawLane((i + 0.5) / 1000)]++;
     expect(counts).toEqual({ isles: 500, raid: 250, quick: 250 });
   });
 
-  it('oikeassa klassisessa tekoälyottelussa löytyy hyökkäys vastustajan tukikohtaan', () => {
+  it('oikeassa Mantereen tekoälyottelussa löytyy hyökkäys vastustajan tukikohtaan', () => {
     const { match, step } = makeShowcaseMatch('raid01');
     let found = null;
     while (!found && !match.over && match.tick < 14 * 60 * TPS) {

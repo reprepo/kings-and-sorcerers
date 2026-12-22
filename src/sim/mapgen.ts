@@ -1679,7 +1679,7 @@ function addHomeWoods(
   }
 }
 
-/** Näin monta hajallaan olevaa kaivosta vähintään lisää kuin ennen (kaikki classic-koot). */
+/** Näin monta hajallaan olevaa kaivosta vähintään lisää kuin ennen (kaikki Mantereen koot). */
 const EXTRA_MINES = 2;
 
 /** Hajallaan olevat kaivokset. Jokaisen ympärille raivataan aukea, joka yltää valmiiksi saavutettavaan maahan. */

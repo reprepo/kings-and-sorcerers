@@ -24,7 +24,7 @@ export const BIG_MINE_MAP_MIN = MAP_SIZES.huge;
 export type TeamSpawnMode = 'sides' | 'random';
 /** Rakennuksen sivu: n = ylä, e = oikea, s = ala, w = vasen. Telakan laivat lähtevät merta vasten olevalta sivulta. */
 export type SeaSide = 'n' | 'e' | 's' | 'w';
-/** Karttatyyppi: classic = joet ja sillat, archipelago = meri ja erilliset saaret (SAARISTO_JA_ILMASOTA.md). */
+/** Karttatyyppi: classic = Manner (joet ja sillat), archipelago = Saaristo: meri ja erilliset saaret (SAARISTO_JA_ILMASOTA.md). */
 export type MapKind = 'classic' | 'archipelago';
 export const MAP_KINDS: readonly MapKind[] = ['classic', 'archipelago'];
 /** Pienin karttakoko, jolla Saaristoa voi pelata (suuri). */

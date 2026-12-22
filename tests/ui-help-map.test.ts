@@ -1,4 +1,4 @@
-// Ohjetekstit karttatyypin mukaan: Classicissa ei puhuta laivoista, ja pitkät suomenkieliset nimet rivittyvät napeissa.
+// Ohjetekstit karttatyypin mukaan: Mantereella ei puhuta laivoista, ja pitkät suomenkieliset nimet rivittyvät napeissa.
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { helpKeyPages, helpKeys, helpMapChoice, helpSteps, rememberHelpMap } from '../src/ui/menus';
@@ -35,7 +35,7 @@ describe('ohjeet karttatyypin mukaan', () => {
       // Saaret-osio on vain Saaristossa.
       expect(titles('archipelago')).toContain(lang === 'fi' ? 'Saaret' : 'Islands');
       expect(titles('classic')).not.toContain(lang === 'fi' ? 'Saaret' : 'Islands');
-      // Saariston ohjeessa on myös ilmasota, ja oletus on Classic.
+      // Saariston ohjeessa on myös ilmasota, ja oletus on Manner.
       expect(titles('archipelago')).toContain(lang === 'fi' ? 'Lennä' : 'Take to the air');
       expect(titles()).toEqual(titles('classic'));
     });

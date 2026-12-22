@@ -1,5 +1,5 @@
 // Alkuvalikon elävä taustapeli: tekoälyjen välisiä otteluita satunnaisilla siemenillä
-// ja pehmeästi vaihtuvilla kohtauksilla. Klassisen kartan pikaklippien lisäksi taustalla haetaan
+// ja pehmeästi vaihtuvilla kohtauksilla. Mantereen pikaklippien lisäksi taustalla haetaan
 // hetkiä, joissa armeija hyökkää vastustajan tukikohtaan, sekä Saariston maihinnousuja,
 // meritaisteluja ja saarten valtauksia. Ottelut pyörivät Web Workereissa (showcase-engine.ts);
 // tämä tiedosto hoitaa verhon, kameran ja piirron.

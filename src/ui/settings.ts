@@ -43,14 +43,14 @@ export const DEFAULT_AI_OPPONENT: Opponent = 'normal';
 /** teams = kaksi puolta (oma puoli ja vastustajat), ffa = kaikki kaikkia vastaan. */
 export const PLAY_MODES = ['teams', 'ffa'] as const;
 export type PlayMode = (typeof PLAY_MODES)[number];
-/** Botti: puoli (faction) ja taso. Harjoitusvihollinen ('practice') käy vain 1 vs. 1 -otteluun klassisella kartalla. */
+/** Botti: puoli (faction) ja taso. Harjoitusvihollinen ('practice') käy vain 1 vs. 1 -otteluun Mantereella. */
 export interface Bot { faction: Faction; level: Opponent }
 export const MAX_BOTS = MAX_PLAYERS - 1;
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 /** Pelaajia ottelussa sinä mukaan lukien. */
 export const playerCount = (s: Pick<Settings, 'playMode' | 'allies' | 'enemies' | 'rivals'>): number =>
   1 + (s.playMode === 'ffa' ? s.rivals.length : s.allies.length + s.enemies.length);
-/** Harjoitusvihollinen käy vain, kun vastassa on yksi vastustaja ilman liittolaisia klassisella kartalla. */
+/** Harjoitusvihollinen käy vain, kun vastassa on yksi vastustaja ilman liittolaisia Mantereella. */
 export const practiceAllowed = (s: Pick<Settings, 'playMode' | 'allies' | 'enemies' | 'mapKind'>): boolean =>
   s.mapKind === 'classic' && s.playMode === 'teams' && s.allies.length === 0 && s.enemies.length === 1;
 /** Voiko botin lisätä: yhteensä enintään 6 pelaajaa. */
