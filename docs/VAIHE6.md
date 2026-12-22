@@ -625,3 +625,27 @@ Molemmat haarat muuttivat maihinnousua (`stepSail`, `planRescue`), joten samat s
 | Saaristo vaikea, `saari0..5`, 45 min | 5/6 | 5/6 |
 
 Siemeniin sidotut testit: `ai-ffa-end` h4-f0 → h4-f1 ja `ai-naval` tavallinen–tavallinen saari7 → saari11.
+
+## FFA:n loppupeli: tyhjät aloituspaikka-arvaukset ja jumiin jääneet sotilaat (22.12.2026)
+
+Seuranta (`war.ts`:n päätösten syyt minuutin välein, pohja 370b9df) näytti kolme tapaa, joilla FFA-ottelu pysähtyi:
+
+- **Tyhjä aloituspaikka-arvaus** (h4-f3): isolla kartalla aloituspaikkaehdokkaita on kahdeksan ja vihollisia kaksi. Ehdokas karsittiin vasta, kun 90 % sen ympäristöstä oli nähty, eikä metsän tai vuorten keskellä niin käynyt koskaan. p2 (100 sotilasta, 8 000 kultaa) piiritti tyhjää ehdokasta 136,136 yli 20 minuuttia.
+- **Kotimatkalla jumiin jääneet** (h4-f1): 37 sotilasta seisoi tilassa `blocked` kodin lähellä 15 minuuttia, eivätkä `homeTroops` tai `gatherAtHome` käskeneet niitä.
+- **Reitti suljettuun taskuun** (h4-f2): `routeTo` hakee kohteen lähimmän avoimen ruudun. Kun se oli metsän ja rakennuksen välissä suljettu tasku, reittiä ei löytynyt, ja hyökkäys jäi lähtemättä joka kerta (p0 oli 40 minuuttia kotona 100 sotilaan kanssa). Korjaus (reitti lähimpään saavutettavaan ruutuun) muutti h4-f0:n alkupeliä niin, että ottelu jäi ratkaisematta, joten se hylättiin.
+
+Haarassa (3055360) korjattiin kaksi ensimmäistä: piiritys poisti arvauksen, jos se ei löytänyt 5 minuutissa mitään, ja `gatherAtHome` kutsui jumiin jääneet. Tuloksena 60 minuutissa ratkesi 7/7 (ennen 4/7), ja h4-f0 ratkesi 46,1 minuutin sijaan 40,4:ssä. Bugijahdissa (8cb9d19) mainiin tuli samoihin vikoihin omat korjaukset: `foeHomesChecked` siirtää 60–90-prosenttisesti nähdyt ehdokkaat viimeisiksi, ja `unstuckAt` kutsuu jumiin jääneet. Yhdistämisessä valittiin mainin versio. Haaran piirityskarsinta mainin päällä ei muuttanut yhdenkään siemenen tulosta, joten sitä ei otettu mukaan.
+
+Vaikea Noble/Brute/Noble, FFA, 166, raja 60 min:
+
+| Siemen | 370b9df | Haara 3055360 | Main 8cb9d19 (= main + piirityskarsinta) |
+|---|---|---|---|
+| h4-f0 | p0, 46,1 | p0, 40,4 | ratkaisematta |
+| h4-f1 | ratkaisematta | p0, 51,3 | p0, 22,0 |
+| h4-af | p2, 52,7 | p2, 29,2 | p2, 37,8 |
+| h4-f2 | ratkaisematta | p1, 39,4 | p1, 43,3 |
+| h4-f3 | ratkaisematta | p2, 34,6 | p2, 31,7 |
+| h4-f4 | p0, 46,7 | p1, 28,4 | p0, 44,1 |
+| h4-f5 | p1, 36,0 | p1, 45,4 | p1, 47,8 |
+
+**Avoin: h4-f0 mainissa.** p0 hävisi noin 35. minuutilla. p2:lla oli 95 sotilasta ja 3 000–6 000 kultaa, mutta se ei tuntenut yhtään p1:n rakennusta. Se marssi arvaukseen 29,83 ja etsi p0:n entisen kodin seudulta (20,105) 60. minuuttiin asti, eikä mennyt p1:n aloituspaikalle 30,20. Sotilaat kävivät 40. minuutilla 15–25 ruudun päässä siitä. p1 ei pystynyt enää mihinkään: kultaa 7, kaivosta ei ollut, sotilaita ei ollut, ja puuta kertyi 36 000. Seuraava korjaus voisi olla, että `foeBase` tai `hunt` valitsee ehdokkaista lähimmän armeijan nykyiseen sijaintiin nähden eikä kodin, tai että viimeisen vihollisen etsintä käy läpi kaikki karsimattomat ehdokkaat.
