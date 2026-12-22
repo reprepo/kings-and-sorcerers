@@ -91,7 +91,7 @@ describe('generateMap eri karttakoilla', () => {
         const b = generateMap(seeds[0]!, teams, size);
         expect(a).toEqual(b);
       }
-    }, 20_000);
+    }, 60_000); // yksinään noin 5 s, mutta koko sarjan rinnalla moninkertaisesti
 
     it(`${mode}: kaivosten keskimääräinen määrä kasvaa koon mukana ja massiivisella on 27–40 kaivosta`, () => {
       const counts = (size: number): number[] => seeds.map((seed) => getMap(seed, teams, size).mines.length);
@@ -214,7 +214,7 @@ describe('generateMap eri karttakoilla', () => {
       // Sekä jokisaaren että kuivan maan tapaus syntyvät luonnollisesti eri siemenillä.
       expect(islandCount).toBeGreaterThan(0);
       expect(dryCount).toBeGreaterThan(0);
-    }, 20_000);
+    }, 60_000); // yksinään noin 5 s, mutta koko sarjan rinnalla moninkertaisesti
   }
 });
 
