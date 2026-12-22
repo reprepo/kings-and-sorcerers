@@ -1,16 +1,24 @@
 // Pääsäikeen pää huoneen luojan palvelimelle, joka pyörii Web Workerissa (host-worker.ts).
 import type { SocketLike } from './client';
 import type { HostSocket } from './host-socket';
+import { holdHostLock, idbSaveDb } from './host-save';
 import { createRelayHost } from './relay';
 import { createSupabaseChannels, createSupabaseHost } from './supabase';
 
-/** Mitä kautta muut pelaajat tulevat huoneeseen. Kulkee workerille viestinä, joten vain pelkkää dataa. */
-export type HostConfig = { kind: 'supabase'; url: string; key: string } | { kind: 'relay'; url: string };
+/**
+ * Mitä kautta muut pelaajat tulevat huoneeseen. Kulkee workerille viestinä, joten vain pelkkää dataa.
+ * save = ottelu tallennetaan selaimeen tällä tunnuksella, jotta luoja voi palata; restore = palataan siihen nyt.
+ */
+export type HostConfig = ({ kind: 'supabase'; url: string; key: string } | { kind: 'relay'; url: string }) & { save?: { id: string; restore: boolean } };
 export type HostIn = { t: 'start'; config: HostConfig } | { t: 'send'; raw: string } | { t: 'unload' } | { t: 'close' };
 export type HostOut = { t: 'data'; data: string | ArrayBuffer } | { t: 'close'; code: number } | { t: 'done' };
 
-export const createHost = (c: HostConfig): HostSocket =>
-  (c.kind === 'relay' ? createRelayHost({ url: c.url }) : createSupabaseHost({ channels: createSupabaseChannels(c.url, c.key) }));
+export const createHost = (c: HostConfig): HostSocket => {
+  const save = c.save ? { ...c.save, db: idbSaveDb() } : undefined;
+  return c.kind === 'relay'
+    ? createRelayHost({ url: c.url, ...(save ? { save } : {}) })
+    : createSupabaseHost({ channels: createSupabaseChannels(c.url, c.key), ...(save ? { save } : {}) });
+};
 
 const CLOSING_MS = 2_000; // näin kauan suljettu worker saa lähettää viimeisiä viestejään
 
@@ -26,10 +34,13 @@ const spawn = (): WorkerLike => new Worker(new URL('./host-worker.ts', import.me
 export function createHostLink(config: HostConfig, make: () => WorkerLike = spawn, local: (c: HostConfig) => HostSocket = createHost): SocketLike {
   let worker: WorkerLike | null = null, inner: HostSocket | null = null, alive = false, over = false;
   let readyState = 0;
+  // Välilehti pitää lukkoa auki ollessaan, jotta toinen välilehti ei ota tätä ottelua itselleen (host-save.ts).
+  const release = config.save ? holdHostLock(config.save.id) : () => {};
   const unload = (): void => { if (inner) inner.unload(); else worker?.postMessage({ t: 'unload' }); };
   const stop = (): void => {
     over = true;
     readyState = 3;
+    release();
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', unload);
   };
   const closed = (code: number): void => { if (over) return; stop(); worker?.terminate(); worker = null; socket.onclose?.({ code }); };

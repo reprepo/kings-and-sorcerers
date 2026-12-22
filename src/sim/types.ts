@@ -194,6 +194,7 @@ export interface CommandSpec {
   autocast?: { spell: AutoKind; on: boolean }; // jos annettu, kytkee automaattitilan: velhon tai manaajan loitsun tai työläisen ja kuninkaan korjauksen
   shieldWall?: boolean; // jos annettu, kilpimies nostaa kilpimuurin (true) tai laskee sen (false)
   land?: boolean;       // jos annettu, griippiratsastaja laskeutuu maahan (true) tai nousee ilmaan (false)
+  ferry?: boolean;      // true = pelaajan käsky: toisen saaren kohteeseen lähtevät maajoukot hakee vapaa kuljetus (ferry.ts)
   pigeon?: boolean;     // true = kaukaisille käsky lähtee viestikyyhkyllä, jos sellainen on vapaana, muuten viestinviejällä. Yöllä viestinviejä on ensisijainen (ei koske tilannekyselyä)
   trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään puuksi ja räjähtää, kun vihollinen tulee viereen
   trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
@@ -288,6 +289,9 @@ export interface EnemyView {
   stunned?: true;         // tainnutettu juuri nyt
   landed?: true;          // griippiratsastaja on maassa: lähitaistelijat osuvat siihen
   fakeTree?: true;        // vain koko kartan näkymissä (devmode ja katsoja): puuksi naamioitunut ruutikärry. Pelaajalle siitä kertoo vain FakeTreeView
+  job?: Job;              // työläisen tai kuninkaan työ (työn animaatio)
+  carrying?: 'gold' | 'wood'; // kantamus olalla
+  crew?: number;          // kuljetuksen kyydissä olevien määrä (kannella näkyvä miehistö)
 }
 /** Valepuu maisemassa. id kelpaa hyökkäyskäskyn kohteeksi, mutta se ei kerro, että puu on kärry, eikä kenen se on. */
 export interface FakeTreeView { id: number; x: number; y: number }
@@ -312,6 +316,9 @@ export interface AllyView {
   fakeTree?: true;        // liittolaisen ruutikärry on puuna
   color?: number;         // omistajan tunnusväri
   king?: true;            // liittolaisen kuningas on tämän kuljetuksen kyydissä (näytetään viirinä)
+  job?: Job;              // työläisen tai kuninkaan työ (työn animaatio)
+  carrying?: 'gold' | 'wood'; // kantamus olalla
+  crew?: number;          // kuljetuksen kyydissä olevien määrä (kannella näkyvä miehistö)
 }
 /** Liittolaisen rakennus (näkyy aina liittolaiselle). */
 export interface AllyBuildingView {
@@ -558,6 +565,10 @@ export interface MatchHandle {
   spectatorView?(viewer: PlayerId, mode: SpectatorMode, target?: PlayerId): GameView;
   readonly tick: number;
   readonly over: boolean;
+  /** Putosiko pelaaja kesken FFA-ottelun. Sama kuin seat(id).view().eliminated, mutta näkymää ei tarvitse laskea. */
+  eliminated?(id: PlayerId): boolean;
+  /** Tarkistussumma koko simulaation tilasta: sama syöte samasta alusta antaa saman summan. */
+  checksum?(): string;
 }
 
 /** Alkuvalikon taustapeli: normaali ottelu sekä kaikkinäkevä näkymä esittelyä varten. */
