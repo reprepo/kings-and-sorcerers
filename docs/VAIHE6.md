@@ -814,3 +814,16 @@ Kokeiltu ja hylätty: kun kultaa on yli 3 000 ja `glutted` pätee, viisi lisäto
 | Koko selain käynnistetty uudelleen | 0,3–0,4 s | 15–22 s | 22–24 s (3/4) |
 
 Kahdessa viimeisessä on mukana 3–4 sekunnin tarkoituksellinen odotus ja sivun avaaminen. Yksi selaimen uudelleenkäynnistys jäi alkuvalikkoon, luultavasti tallennuksen haun 3 sekunnin rajan takia; raja korjattiin commiteissa 4de6f77 ja 977c045. Kuvan otto vei 10–65 ms (mediaani 28) luojan workerissa. Näkyvää nykimistä ei voitu arvioida, koska ohjelmistopiirto oli liian hidas. Paluussa välähtänyt "Aikaa palata 0 s" on korjattu (`runner.ts`).
+
+## Katselmoinnin kaksi Saaristo-kohtaa: purkuranta ja hiljaiset laivat (22.12.2026)
+
+Molemmat mitattiin samalta pohjalta (19dcfd0) samoilla sarjoilla kuin yllä: kartta 166, raja 45 min, parittomissa siemenissä Noble aloittaa. Sarja 1 = `saari12..23` tavallinen ja `saari0..5` vaikea, sarja 2 = `saari24..35` tavallinen ja `saari6..11` vaikea.
+
+| Versio | Sarja 1: ratkesi | min | Sarja 2: ratkesi | min | Päätös |
+|---|---|---|---|---|---|
+| Pohja 19dcfd0 | 18/18 | 32,3 | 16/18 | 29,4 | – |
+| Kohteen lähelle tyytyvä ranta vain hyökkäykselle (`landings`, `siege`) | 18/18 | 32,0 | 16/18 | 29,4 | **tehty** |
+| Lisäksi palaavaa laivaa ei lasketa kadonneeksi (`silentShips`) | 16/18 | 30,5 | 14/18 | 30,8 | **hylätty** |
+
+- **Purkuranta:** `approach`-varareitti (ranta, jolta pääsee vain kohteen lähelle) koski kaikkia `landings`-kutsuja, joten pakeneva kuningas, uuden saaren työläiset ja kotiin haettavat joukot saattoivat saada rannan, jolta ei pääse perille. Nyt se on vain hyökkäyksen käytössä. 36 ottelusta muuttui yksi (`saari5` vaikea, 35,4 → 29,7 min).
+- **Hiljaiset laivat:** matkansa päättäneet laivat palaavat kotiin pimeässä, ja `silentShips` laskee ne sen ajan kadonneiksi, joten telakka tekee korvaajia ja laivoja kertyy tason rajan (`Skill.ships`) yli. Kokeiltu korjaus (paluuaika = menomatkan kesto × 1,3 + 30 s, ennen sitä laivaa ei lasketa kadonneeksi) muutti 18 ottelua 36:sta ja vähensi ratkenneita 34 → 30. Ylimääräiset laivat ovat siis osa säännön hyötyä. Korjaus jätettiin pois; laivarajan nostaminen avoimesti on käyttäjän päätettävä asia.

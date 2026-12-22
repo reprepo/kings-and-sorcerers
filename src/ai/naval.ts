@@ -139,10 +139,14 @@ export function beaches(m: Mind, isle: number, count: number, cost: (p: Vec) => 
   return out;
 }
 
-/** Purkupaikat, joilta pääsee kävellen kohteeseen (saarella voi olla vuoria ja metsää välissä). */
-export function landings(m: Mind, isle: number, count: number, goal: Vec, cost: (p: Vec) => number, also: ((p: Vec) => boolean) | null = null): Vec[] {
+/**
+ * Purkupaikat, joilta pääsee kävellen kohteeseen (saarella voi olla vuoria ja metsää välissä). siege = hyökkäys: jos kohteeseen
+ * ei pääse yhdeltäkään rannalta, kelpaa ranta, jolta pääsee sen lähelle (approach). Muille matkoille ei: pakeneva kuningas, uuden
+ * saaren työläiset ja kotiin tuotavat joukot jäisivät rannalle, jolta ei pääse perille.
+ */
+export function landings(m: Mind, isle: number, count: number, goal: Vec, cost: (p: Vec) => number, also: ((p: Vec) => boolean) | null = null, siege = false): Vec[] {
   const field = fieldFrom(m, 'maihin', goal), found = beaches(m, isle, count, cost, (p) => reaches(field, p) && (!also || also(p)));
-  if (found.length > 0) return found;
+  if (found.length > 0 || !siege) return found;
   const near = approach(m, isle, goal);
   return near ? beaches(m, isle, count, cost, (p) => reaches(near, p) && (!also || also(p))) : found;
 }
@@ -300,6 +304,9 @@ export function shipsWanted(m: Mind): number {
  * uppoamisesta tulee vasta viestinviejän mukana (isGone), ja siihen asti haamut täyttivät laivojen tavoitteen: uusia ei tehty, ja
  * täyden ruoan maihinnousu lähti kahdella laivalla, vaikka kotona oli yli 80 sotilasta (docs/VAIHE6.md, Saariston maihinnousut 2).
  */
+// Huom. matkansa päättäneet laivat ovat paluumatkalla pimeässä ja lasketaan sen ajan kadonneiksi, joten telakka tekee niille
+// korvaajia ja laivoja kertyy tason rajan (Skill.ships) yli. Korjaus kokeiltiin 22.12.2026 (paluuaika ennen kuin laiva lasketaan
+// kadonneeksi), ja ratkenneet ottelut vähenivät 34/36 → 30/36 (docs/VAIHE6.md): ylimääräiset laivat ovat osa säännön hyötyä.
 function silentShips(m: Mind, nav: Naval): number {
   const due = new Map<number, number>();
   for (const v of nav.voyages) for (const id of v.ships) due.set(id, v.tries === 0 ? v.due : 0);
@@ -590,7 +597,7 @@ function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): vo
     v.tries++;
     if (m.tick > v.due) v.due = m.tick + 120 * SECOND;
     const next = v.tries <= 3 && v.kind !== 'evacuate' && v.kind !== 'rescue'
-      ? landings(m, v.isle, 1, v.site ? { x: v.site.x + 1.5, y: v.site.y + 1.5 } : v.goal, (p) => gap(p, v.goal) + gap(p, s) * 0.5, (p) => v.failed.every((f) => gap(f, p) > 6))[0]
+      ? landings(m, v.isle, 1, v.site ? { x: v.site.x + 1.5, y: v.site.y + 1.5 } : v.goal, (p) => gap(p, v.goal) + gap(p, s) * 0.5, (p) => v.failed.every((f) => gap(f, p) > 6), v.kind === 'invade')[0]
       : undefined;
     if (next) { v.drop[i] = next; unload(m, sid, [next], v.back); return; }
     // Kohteeseen ei päästä: joukot tuodaan takaisin lastauspaikalle.
@@ -797,10 +804,10 @@ const GROUP = 14; // näin lähellä ensimmäistä laivaa muut purkavat
 export function landingBeaches(m: Mind, isle: number, goal: Vec, count: number, from: Vec): Vec[] {
   const yards = [...m.foeBuildings.values()].filter((b) => b.kind === 'shipyard').map(centreOf);
   const risk = (p: Vec): number => towersNear(m, p, 10).length * 30 + foePower(m, foesNear(m, p, 9, 2 * MINUTE)) / 15 + (yards.some((c) => gap(c, p) < 12) ? 25 : 0);
-  const first = landings(m, isle, 1, goal, (p) => Math.abs(gap(p, goal) - 12) + risk(p) + gap(p, from) * 0.08)[0];
+  const first = landings(m, isle, 1, goal, (p) => Math.abs(gap(p, goal) - 12) + risk(p) + gap(p, from) * 0.08, null, true)[0];
   if (!first || count <= 1) return first ? [first] : [];
   const field = fieldFrom(m, 'purku', first);
-  return landings(m, isle, count, goal, (p) => (gap(p, first) > GROUP ? Infinity : gap(p, first) + risk(p) * 0.3), (p) => distanceTo(field, p) < GROUP * 1.6);
+  return landings(m, isle, count, goal, (p) => (gap(p, first) > GROUP ? Infinity : gap(p, first) + risk(p) * 0.3), (p) => distanceTo(field, p) < GROUP * 1.6, true);
 }
 
 /**

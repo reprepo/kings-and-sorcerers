@@ -31,8 +31,11 @@ describe('maihinnousun paikat', () => {
       // Vihollisen tukikohta on vuorten ympäröimä: kohteeseen ei pääse yhdeltäkään rannalta.
       for (let y = 54; y <= 66; y++) for (let x = 14; x <= 26; x++) if (x === 14 || x === 26 || y === 54 || y === 66) v.chart.terrain[y * N + x] = T.MOUNTAIN;
     });
-    const m = mind(s), drops = landings(m, isleAt(m.isles!, { x: 30.5, y: 70.5 }), 2, FOE, (p) => gap(p, FOE));
-    expect(drops.length).toBeGreaterThan(0);
+    const m = mind(s), isle = isleAt(m.isles!, { x: 30.5, y: 70.5 });
+    expect(landings(m, isle, 2, FOE, (p) => gap(p, FOE), null, true).length).toBeGreaterThan(0);
+    expect(landingBeaches(m, isle, FOE, 2, { x: 54.5, y: 78.5 }).length).toBeGreaterThan(0);
+    // Vain hyökkäys tyytyy rantaan, jolta pääsee kohteen lähelle: pakeneva kuningas tai uuden saaren työläiset jäisivät muurin taakse.
+    expect(landings(m, isle, 2, FOE, (p) => gap(p, FOE))).toEqual([]);
   });
 });
 
