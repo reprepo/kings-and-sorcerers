@@ -174,7 +174,6 @@ export class Hud {
   readonly signs: HTMLElement;
   private pausedSign: HTMLElement;
   private pausedTitle = h('strong');
-  private pausedResumeBtn: HTMLButtonElement;
   private spectatorSign: HTMLElement;
   private spectatorTitle = h('strong');
   private spectatorText = h('small');
@@ -232,8 +231,7 @@ export class Hud {
     this.pauseBtn = button('', () => act.pause(), { key: GLOBAL_KEYS.pause });
     this.quitBtn = button('', () => act.quit(), { cls: 'lopeta-nappi' });
     show(this.quitBtn, false);
-    this.pausedResumeBtn = button('', () => act.pause());
-    this.pausedSign = h('div', { class: 'kyltti', hidden: true }, this.pausedTitle, this.pausedResumeBtn);
+    this.pausedSign = h('div', { class: 'kyltti tauko', role: 'status', hidden: true }, this.pausedTitle); // peliä jatketaan yläpalkin napista
     this.spectatorSign = h('div', { class: 'kyltti katsoja', role: 'status', hidden: true },
       h('div', {}, this.spectatorTitle, this.spectatorText), this.spectatorControls);
     this.aimCancelBtn = button('', () => act.cancelAim());
@@ -275,7 +273,6 @@ export class Hud {
     setText(this.quitBtn.firstElementChild!, tr('Quit', 'Lopeta'));
     setAttr(this.quitBtn, 'title', tr('Return to the main menu.', 'Palaa alkuvalikkoon.'));
     setText(this.pausedTitle, tr('Paused', 'Tauko'));
-    setText(this.pausedResumeBtn.firstElementChild!, tr('Resume', 'Jatka'));
     setText(this.spectatorTitle, tr('Spectator mode', 'Katsojatila'));
     setText(this.aimCancelBtn.firstElementChild!, tr('Cancel', 'Peru'));
     for (const row of this.allyRows) this.labelAllyRow(row);
@@ -501,10 +498,11 @@ export class Hud {
     this.fitTopBar();
   }
   /** Tauko verkko-ottelussa: jäljellä olevat pyynnöt näkyvät napissa. */
-  setPauseButton(label: string, enabled: boolean): void {
+  setPauseButton(label: string, enabled: boolean, paused: boolean): void {
     this.netPause = true;
     setTopLabel(this.pauseBtn, label, GLOBAL_KEYS.pause);
     setAttr(this.pauseBtn, 'aria-disabled', String(!enabled));
+    setAttr(this.pauseBtn, 'aria-pressed', String(paused)); // korostus kuten yksinpelissä
     this.fitTopBar();
   }
   setSpeed(v: number): void { this.speed.set(v); }

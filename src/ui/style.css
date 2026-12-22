@@ -706,6 +706,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kyltit { position: absolute; left: 50%; top: max(76px, calc(var(--ylapalkin-ala, 62px) + 14px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .kyltti { background: var(--muste); color: #fbf1d8; padding: 6px 8px 6px 16px; border-radius: 3px; display: flex; gap: 14px; align-items: center; white-space: nowrap; } /* karttaa voi klikata tekstin läpi */
 .kyltti strong { font: 400 22px/1 var(--otsikko); }
+.kyltti.tauko { padding: 10px 18px; }
+.hud[inert] .kyltti.tauko { display: none; } /* avoimen valikon otsikko kertoo jo tauosta */
 .kyltti.ohje { font-size: 17px; line-height: 1.25; white-space: normal; max-width: calc(100vw - 2 * var(--loki, 340px) - 52px); } /* pikkukartan ja oikean laidan väliin */
 .kyltti.ohje button { flex: none; }
 .hud:has(.tutoriaali.levea) .kyltit { left: calc((100vw + var(--pk) - 564px) / 2); }

@@ -59,11 +59,12 @@ export class NetSign {
     setText(this.leave.firstElementChild!, tr('Leave match', 'Poistu pelistä'));
     setAttr(this.leave, 'title', tr('Stops trying to reconnect. You forfeit the match.', 'Lopettaa yrittämisen. Häviät ottelun.'));
   }
-  update(n: Notice | null): void {
+  /** Pelaaja jatkaa peliä yläpalkin napista. Katsojalla sitä ei ole, joten hänelle nappi on kyltissä. */
+  update(n: Notice | null, spectating = false): void {
     show(this.el, n !== null);
     if (!n) return;
     setText(this.title, n.title); setText(this.text, n.text);
-    show(this.resume, n.button === 'resume' && n.enabled); show(this.leave, n.button === 'leave');
+    show(this.resume, spectating && n.button === 'resume' && n.enabled); show(this.leave, n.button === 'leave');
   }
 }
 

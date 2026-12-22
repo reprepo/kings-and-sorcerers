@@ -774,8 +774,7 @@ export class StartMenu {
       role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'modaali-otsikko-pelaa', hidden: true,
     },
       h('div', { class: 'modaali-yla' },
-        h('h2', { id: 'modaali-otsikko-pelaa' }, tr('New match', 'Uusi ottelu')),
-        button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'modaali-sulje' }),
+        h('h2', { id: 'modaali-otsikko-pelaa' }, tr('New match', 'Uusi ottelu')), // paluunappi on alhaalla Aloita ottelu -napin vieressä
       ),
       playForm,
     );
