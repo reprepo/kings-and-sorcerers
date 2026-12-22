@@ -167,5 +167,29 @@ describe('kesken jäänyt oma ottelu sivun avautuessa', () => {
     vi.advanceTimersByTime(600);
     expect(await hanging).toBeNull();
     expect(await pickResumable(() => Promise.reject(new Error('ei tietokantaa')), '')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('hitaasti käynnistyvä sivu: tukossa ollut pääsäie ei kuluta aikarajaa, ja myöhässä vastaava tallennuspaikka kelpaa', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let clock = 0, answer: (m: SaveMeta | null) => void = () => {}, done: SaveMeta | null | undefined;
+    const slow = pickResumable(() => new Promise<SaveMeta | null>((ok) => { answer = ok; }), '', 3000, () => clock);
+    void slow.then((m) => { done = m; });
+    // Sivu käynnistyy 40 s, ja sen jälkeenkin pääsäie on tukossa sekunnin kerrallaan: ajastin laukeaa aina myöhässä.
+    clock += 40_000; await vi.advanceTimersByTimeAsync(250);
+    for (let i = 0; i < 15; i++) { clock += 1000; await vi.advanceTimersByTimeAsync(250); }
+    expect(done).toBeUndefined();
+    answer(saved);
+    expect(await slow).toBe(saved);
+
+    // Roikkuva tallennuspaikka tukkoisella sivulla: ehdoton yläraja (minuutti) päästää alkuvalikkoon.
+    clock = 0; done = undefined;
+    const stuck = pickResumable(() => new Promise<SaveMeta | null>(() => {}), '', 3000, () => clock);
+    void stuck.then((m) => { done = m; });
+    for (let i = 0; i < 59; i++) { clock += 1000; await vi.advanceTimersByTimeAsync(250); }
+    expect(done).toBeUndefined();
+    clock += 1000; await vi.advanceTimersByTimeAsync(250);
+    expect(await stuck).toBeNull();
+    vi.useRealTimers();
   });
 });
