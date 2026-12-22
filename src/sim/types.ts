@@ -280,6 +280,7 @@ export interface ThrallView {
   until: number; // askel, jolla hallinta päättyy
   total: number; // hallinnan koko kesto askelina: riippuu loitsijasta ja kohteesta
   edit: null | { what: 'sketch' | 'order' };
+  limit?: Vec; // oppilaan hallinta: piirros näkyy ja muuttuu vain tämän paikan ympäriltä (data.ts PUPIL_FORGE)
   faction?: Faction;
   color?: number;
 }

@@ -319,10 +319,11 @@ export class Renderer {
   // ---- Väärentäminen ja loitsut ---- Jokainen tila pysyy, kunnes se annetaan uudelleen tai suljetaan arvolla null.
 
   /** Muokkaustila: näyttää oman näkymän sijaan vain tämän piirroksen. Saa kutsua joka kuvassa tai napsautuksella, myös
-   *  samalla muutetulla Chartilla: vain muuttunut piirretään. hover = esikatselu siitä, mitä napsautus lisäisi tai maalaisi. */
-  showSketch(chart: Chart | null, hover: SketchHover | null = null): void {
+   *  samalla muutetulla Chartilla: vain muuttunut piirretään. hover = esikatselu siitä, mitä napsautus lisäisi tai maalaisi.
+   *  limit = oppilaan kaappauspaikka: sen ympärille piirretään näkemisen ja muuttamisen rajat. */
+  showSketch(chart: Chart | null, hover: SketchHover | null = null, limit?: Vec): void {
     if (!chart && this.sketch.open) this.liveVersion = -1; // piilossa kaadetut puut eivät kaadu uudelleen
-    this.sketch.show(chart, hover);
+    this.sketch.show(chart, hover, limit);
   }
   /** Lähetin käsky isona nuolena. Kahva piirtyy kohtaan to, dragging = pelaaja vetää sitä. stop näyttää pysäytysmerkin. */
   showLetter(letter: LetterSketch | null): void { this.letter.show(letter); }

@@ -1,7 +1,7 @@
 // Toisen scoutin piirros muokkaustilassa: pelkkä kartta musteella, ei valoa eikä joukkoja. Näyttää vain annetun Chartin.
 import { Container, Graphics } from 'pixi.js';
 import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type Chart, type Faction, type UnitKind, type Vec } from '../sim/types';
-import { BUILDINGS } from '../sim/data';
+import { BUILDINGS, PUPIL_FORGE } from '../sim/data';
 import { buildingArt, unitArt, type Art } from './art';
 import { addLinks, House, maskAt, sides, type Entry, type Links } from './buildings';
 import { FeatureLayer } from './features';
@@ -15,7 +15,7 @@ import { Figure } from './units';
 export type SketchHover = { tile: number; value: number; size?: 1 | 3 } | { mark: UnitKind; x: number; y: number } | { building: BuildingKind; x: number; y: number } | { mine: true; x: number; y: number };
 type InView = (x: number, y: number) => boolean;
 
-const VIOLET = 0x7a3fc4, PALE = 0xf0e0ff;
+const VIOLET = 0x7a3fc4, PALE = 0xf0e0ff, GREEN = 0x2f9e44; // vihreä = oppilaan muokattavan alueen raja
 
 export class SketchLayer {
   readonly view = new Container();
@@ -34,6 +34,7 @@ export class SketchLayer {
   private fresh = true;                      // piirros avattiin juuri: näytetään heti valmiina
   private chart: Chart | null = null;
   private hover: SketchHover | null = null;
+  private limit: Vec | undefined;             // oppilaan kaappauspaikka: vain sen ympäriltä näkee ja voi muuttaa
 
   constructor(private art: Art, readonly mapSize = MAP_SIZE) {
     this.field = new TerrainField(mapSize);
@@ -53,10 +54,10 @@ export class SketchLayer {
   /** Saaristo: syvyys ja harvemmat aallot kuten omalla kartalla. */
   setSea(on: boolean): void { this.field.setSea(on); this.features.setSea(on); }
 
-  show(chart: Chart | null, hover: SketchHover | null): void {
+  show(chart: Chart | null, hover: SketchHover | null, limit?: Vec): void {
     if (!chart || !this.chart) this.fresh = true;
     if (!chart) this.clear();
-    this.chart = chart; this.hover = chart ? hover : null;
+    this.chart = chart; this.hover = chart ? hover : null; this.limit = limit;
   }
 
   private clear(): void {
@@ -112,6 +113,11 @@ export class SketchLayer {
       g.roundRect(x * U, y * U, size * U, size * U, 5).fill({ color: fill, alpha }).stroke({ width: w * 2, color: PALE, alpha: 0.9 });
       g.roundRect(x * U, y * U, size * U, size * U, 5).stroke({ width: w, color: VIOLET, alpha: 1 });
     };
+    if (this.limit) {
+      const { x, y } = this.limit, w = Math.max(2.2, 2 * px);
+      g.circle(x * U, y * U, PUPIL_FORGE.see * U).stroke({ width: w, color: VIOLET, alpha: 0.35 });
+      g.circle(x * U, y * U, PUPIL_FORGE.edit * U).stroke({ width: w * 2.4, color: PALE, alpha: 0.8 }).circle(x * U, y * U, PUPIL_FORGE.edit * U).stroke({ width: w * 1.3, color: GREEN, alpha: 1 });
+    }
     if (o && 'tile' in o) {
       const x = o.tile % this.mapSize, y = (o.tile / this.mapSize) | 0, c: Vec = { x: x + 0.5, y: y + 0.5 };
       const n = o.size ?? 1;

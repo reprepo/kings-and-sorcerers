@@ -1,6 +1,6 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
 import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, isShip, TRAINING } from '../sim/data';
+import { BUILDINGS, forgeReaches, isShip, PUPIL_FORGE, TRAINING } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
@@ -110,6 +110,9 @@ export function mineFail(chart: Chart, p: Vec): string | null {
   const n = mapSizeOf(chart.terrain) || MAP_SIZE, t = chart.terrain[idx(Math.floor(p.x), Math.floor(p.y), n)];
   return t === T.WATER || t === T.ICE ? null : tr('A mine fits only in water', 'Miina käy vain veteen');
 }
+/** Miksi kohtaa ei voi muuttaa, kun oppilas hallitsee piirtäjää, tai null. */
+export const reachFail = (limit: Vec | undefined, e: MapEdit, mapSize: number): string | null =>
+  (forgeReaches(limit, e, mapSize) ? null : tr(`Too far from the place of capture (max ${PUPIL_FORGE.edit} tiles)`, `Liian kaukana kaappauspaikasta (enintään ${PUPIL_FORGE.edit} ruutua)`));
 /** Mitä pyyhekumi poistaisi: merkintä ensin, sitten miina ja rakennus. Merkinnän etsii kutsuja, koska sen koko riippuu zoomista. */
 export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & { type: 'removeMark' | 'removeBuilding' | 'removeMine' }) | null {
   if (mark) return { type: 'removeMark', id: mark.id };

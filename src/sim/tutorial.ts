@@ -53,7 +53,7 @@ const ENEMY_GATE: Vec = { x: 47.5, y: 36.5 };   // vihollisen tiedustelijan koti
 const EAST_BANK = 40.5;                         // tästä itään tiedustelija on käynyt sillan toisella puolella
 const PASS_NEAR = 12;                           // näin lähellä päärakennusta vihollisen viestintuoja hidastaa
 const LETTER_MANA = SPELLS.mindControl.cheapMana + FORGE.letterMana;
-const SKETCH_MANA = SPELLS.mindControl.cheapMana + FORGE.sketchMana;
+const SKETCH_MANA = SPELLS.mindControl.cheapMana; // kartan väärennys ei maksa hallinnan päälle mitään
 const AUTO_MANA = SPELLS.mindControl.cheapMana + 30; // automaattihallinta jättää aina 30 (autocast.ts)
 
 interface TutorialMapData {
@@ -1297,8 +1297,8 @@ export class TutorialDirector {
           ],
           { at: here ? vec(sc) : pupil ? vec(pupil) : MAIN_SPOT, radius: 5.0, key: here ? 'enemy-scout' : 'pupil-sketch' },
           {
-            tipEn: 'This takes 45 mana: 25 for control and 20 for the map. Here mana returns faster than in a real match, and the Scout sets off when the apprentice is ready. Controlled units appear in the top-right "Under your control" list.',
-            tipFi: 'Tähän kuluu 45 manaa: 25 hallintaan ja 20 karttaan. Tässä mana palautuu nopeammin kuin oikeassa ottelussa, ja tiedustelija lähtee, kun oppilas on valmis. Hallitut yksiköt näkyvät oikeassa yläkulmassa.',
+            tipEn: 'Control costs 25 mana, and forging the map costs nothing more. Here mana returns faster than in a real match, and the Scout sets off when the apprentice is ready. Controlled units appear in the top-right "Under your control" list.',
+            tipFi: 'Hallinta maksaa 25 manaa, eikä kartan väärennys maksa sen päälle mitään. Tässä mana palautuu nopeammin kuin oikeassa ottelussa, ja tiedustelija lähtee, kun oppilas on valmis. Hallitut yksiköt näkyvät oikeassa yläkulmassa.',
           },
         );
       }

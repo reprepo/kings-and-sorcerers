@@ -7,7 +7,7 @@ import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
 import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isSkeleton, satisfiesBuilding } from './data';
-import { forgeryOf } from './deceit';
+import { forgeryOf, type Forgery } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
@@ -1310,6 +1310,24 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
 
 const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/**
+ * Piirroksesta pyyhitty joukko tai rakennus katoaa vastaanottajan kartalta kokonaan, myös vanha merkintä muualla. Samoin käy sille, mitä
+ * kartalla on tyhjäksi pyyhittyjen ruutujen kohdalla. Mitä tiedustelija näki vielä vapauduttuaan, jää voimaan.
+ */
+function forgetErased(chart: Chart, sketch: Chart, f: Forgery): boolean {
+  const N = mapSizeOf(chart.terrain), blank = (x: number, y: number): boolean => {
+    const t = idx(Math.floor(x), Math.floor(y), N);
+    return f.tiles.get(t)?.now === T.UNKNOWN && sketch.terrain[t] === T.UNKNOWN;
+  };
+  let changed = false;
+  for (const [id, m] of chart.marks) if (!sketch.marks.has(id) && (f.goneIds?.has(id) || blank(m.x, m.y))) { chart.marks.delete(id); changed = true; }
+  for (const [id, o] of chart.buildings) if (!sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x + o.size / 2, o.y + o.size / 2))) {
+    chart.buildings.delete(id); changed = true;
+    for (const t of tilesOf(o, N)) if (chart.terrain[t] === T.BUILDING) chart.terrain[t] = T.GRASS; // muuten pohja jäisi näkyviin
+  }
+  return changed;
+}
+
 /** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona, sukellusvene vain oman telakan luona. */
 function collectSketches(w: World, b: Belief): void {
   for (const u of w.units) {
@@ -1328,6 +1346,10 @@ function collectSketches(w: World, b: Belief): void {
       const team = w.players[b.me].team;
       const ground = groundOf(w, b);
       for (const p of w.players) if (p.team === team) for (const t of p.ours) b.chart.terrain[t] = ground[t];
+      // Liittolaisten kartat ovat yhteiset: liittolaiselle jäänyt merkintä palaisi heti takaisin.
+      for (const p of w.players) if (p.team === team && p.belief && forgetErased(p.belief.chart, u.sketch, fake)) {
+        if (p.belief === b) got.changed = true; else p.belief.chartVersion++;
+      }
     }
     if (fake) u.sketch = emptyChart(w.mapSize);
     else clearChart(u.sketch);

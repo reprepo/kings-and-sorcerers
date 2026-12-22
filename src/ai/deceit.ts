@@ -1,5 +1,5 @@
 // Huijaaminen: vihollisen scoutien ja lähettien sieppaus, kartan ja käskyjen väärentäminen sekä valejoukot (docs/VAIHE3.md).
-import { DECOY_MAX, FORGE, MANA, PROMOTION, isCarrierOfNews, spellInfo } from '../sim/data';
+import { DECOY_MAX, FORGE, MANA, PROMOTION, forgeReaches, isCarrierOfNews, spellInfo } from '../sim/data';
 import { T, TPS, idx, inMap, passable, type AutoSpell, type Chart, type MapEdit, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, middle, openNear, pointOf, sum, toward, trace } from './geo';
 import { mageKind, mageWanted } from './mages';
@@ -67,9 +67,9 @@ export function runDeceit(m: Mind, d: Deceit, w: War): void {
   useDecoys(m, d, w, live.filter((u) => u.kind === 'decoy'));
 }
 
-/** Velhon automaattiloitsut tason mukaan. Parannus odottaa, kun väärennettävä saalis on velhon luona: mana tarvitaan siihen. */
+/** Velhon automaattiloitsut tason mukaan. Parannus odottaa, kun väärennettävä käsky on velhon luona: mana tarvitaan siihen. */
 function setAutocast(m: Mind, casters: readonly OwnView[]): void {
-  const prey = m.v.own.some((u) => u.thrall?.edit);
+  const prey = m.v.own.some((u) => u.thrall?.edit?.what === 'order');
   for (const spell of ['heal', 'mindControl'] as AutoSpell[]) {
     const on = m.skill.autocast.includes(spell) && !(spell === 'heal' && prey);
     const wrong = casters.filter((u) => u.kind === 'sorcerer' && (u.autocast?.[spell] === true) !== on);
@@ -134,7 +134,7 @@ function useThrall(m: Mind, d: Deceit, u: OwnView, sorcerers: OwnView[]): void {
   }
   if (d.forged.has(u.id)) { m.game.release(u.id); return; }
   // Auttajan on ehdittävä väärentämisen etäisyydelle ennen hallinnan loppua, ja manan on riitettävä perillä.
-  const need = t.edit?.what === 'sketch' ? FORGE.sketchMana : FORGE.letterMana;
+  const letter = t.edit ? t.edit.what === 'order' : u.kind === 'messenger' || u.kind === 'pigeon', need = letter ? FORGE.letterMana : 0; // kartan väärennys ei maksa manaa
   const trip = (o: OwnView): number => Math.max(0, gap(o, u) - FORGE.radius) / ((SPEED[u.kind] ?? 2.2) + 2.2) * SECOND;
   const helper = least(sorcerers.filter((o) => gap(o, u) < 45 && trip(o) < left && (o.mana ?? 0) + (trip(o) / TPS) * MANA.perSecond >= need), trip);
   if (t.edit) {
@@ -163,7 +163,7 @@ function rewriteOrder(m: Mind, u: OwnView): boolean {
   return m.game.forgeLetter(u.id, { kind: 'move', at: pointOf(openNear(m.land, at), m.mapSize) }) === 'ok';
 }
 
-/** Valheellinen piirros: sorcerer väärentää kartan vapaasti manalla. */
+/** Valheellinen piirros: hallitsija väärentää kartan vapaasti. Oppilas yltää vain kaappauspaikan ympärille. */
 function redraw(m: Mind, u: OwnView): boolean {
   const sketch = m.game.openSketch(u.id);
   if (!sketch) return false;
@@ -175,8 +175,9 @@ function redraw(m: Mind, u: OwnView): boolean {
     for (const k of marks) edits.push({ type: 'removeMark', id: k.id });
     for (const b of sketch.buildings.values()) if (b.kind === 'archerTower' || b.kind === 'cannonTower') edits.push({ type: 'removeBuilding', id: b.id });
   }
-  edits.push(...moveBridge(m, sketch));
-  return m.game.forgeSketch(u.id, edits) === 'ok';
+  const can = (e: MapEdit): boolean => forgeReaches(u.thrall!.limit, e, m.mapSize), bridge = moveBridge(m, sketch);
+  if (bridge.every(can)) edits.push(...bridge); // puolikas silta ei huijaa ketään
+  return m.game.forgeSketch(u.id, edits.filter(can)) === 'ok';
 }
 
 /** Olematon armeija ruohikolle paikan ympärille. */
