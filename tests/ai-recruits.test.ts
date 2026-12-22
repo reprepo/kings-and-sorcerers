@@ -411,3 +411,31 @@ describe('hidas lippulaiva', () => {
     expect(gate({ x: 39, y: 72 })).toBe('wait');
   });
 });
+
+describe('jousien, nuolien ja katapulttien kehitykset', () => {
+  const UP = { weapons: 1, armor: 1, siege: 0, bows: 0, arrows: 0 };
+  /** Kehitykset, jotka tekoäly aloittaa: rakennus 55 on seppä ja 56 saha. */
+  const started = (level: Level, change: (v: GameView, home: Vec) => void): { id: number; kind: ProductKind }[] => {
+    const o = camp(level, 0, (v, h) => { v.upgrades = { ...UP }; change(v, h); });
+    runTraining(o.m, createTraining(o.m));
+    return o.s.trained.filter((t) => t.id === 55 || t.id === 56);
+  };
+  const all = (v: GameView, kind: UnitKind): void => { for (const u of v.own) if (u.id >= 200) u.kind = kind; };
+
+  it('jousimiehiä käyttävä tekoäly ostaa sahalta vuorotellen nuolia ja jousia', () => {
+    for (const level of LEVELS) expect(started(level, (v) => all(v, 'archer'))).toContainEqual({ id: 56, kind: 'arrows' });
+    expect(started('hard', (v) => { all(v, 'archer'); v.upgrades.arrows = 1; })).toContainEqual({ id: 56, kind: 'bows' });
+    expect(started('hard', (v) => all(v, 'centaur'))).toContainEqual({ id: 56, kind: 'arrows' });
+  });
+  it('ilman jousimiehiä ja katapultteja niiden kehityksiä ei osteta', () => {
+    expect(started('hard', (v) => all(v, 'swordsman')).filter((t) => t.kind !== 'weapons' && t.kind !== 'armor')).toEqual([]);
+  });
+  it('kehitykset loppuvat tason ylärajaan', () => {
+    expect(started('easy', (v) => { all(v, 'archer'); v.upgrades = { ...UP, bows: 1, arrows: 1 }; }).filter((t) => t.id === 56)).toEqual([]);
+  });
+  it('katapulttien vahinkoa kehitetään vasta, kun katapultteja on ja aseet ovat edellä', () => {
+    const siege = (weapons: number) => started('hard', (v) => { all(v, 'catapult'); v.upgrades = { ...UP, weapons, armor: 3 }; }).some((t) => t.kind === 'siege');
+    expect(siege(3)).toBe(true);
+    expect(siege(0)).toBe(false);
+  });
+});

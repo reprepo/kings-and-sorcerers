@@ -1,6 +1,6 @@
 // Koulutus: mitä joukkoja tehdään, milloin kehitetään aseita ja mihin raha riittää.
-import { BUILDINGS, MAIN_UPGRADES, RESEARCH, TRAINING, missingResearch, trainInfo } from '../sim/data';
-import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
+import { BUILDINGS, MAIN_UPGRADES, RESEARCH, TRAINING, UPGRADES, missingResearch, trainInfo } from '../sim/data';
+import type { BuildingKind, BuildingView, ProductKind, TrainableKind, UnitKind, UpgradeKind } from '../sim/types';
 import { airProduct, towerToRocket } from './air';
 import { cartWanted } from './carts';
 import { SECOND, sum } from './geo';
@@ -29,6 +29,25 @@ export function createTraining(m: Mind): Training {
   if (footmen === 'rare') { if (taste < 0.2) style.shieldBearer = 0.5; else if (taste < 0.4) style.centaur = 0.6; }
   else { const by = footmen === 'plain' ? 1 : 0.7; style.shieldBearer = 0.8 * by * d.range(0.75, 1.3); style.centaur = 0.9 * by * d.range(0.75, 1.3); }
   return { style, messengerAt: -1e9, burst: 0, restUntil: 0 };
+}
+
+/** Kuinka paljon joukkoja (ruokana) pitää olla ennen seuraavaa kehitystä, joka koskee vain niitä: ensimmäinen taso ja lisä tasoa kohti. */
+const SHOOTERS_FOR = { first: 8, step: 5 }, SIEGE_FOR = { first: 6, step: 6 };
+
+/** Vain osaa armeijasta koskevat kehitykset sen mukaan, mitä omassa armeijassa on: sahalta nuolet ja jouset jousimiehille ja
+ *  kentaureille, sepältä katapulttien vahinko. Sepän yleiset kehitykset menevät edelle (ne on yritetty jo ennen tätä). */
+function trainSpecial(m: Mind, can: (b: BuildingView, kind: ProductKind, gold: number, wood: number) => boolean): void {
+  const { v, game, skill } = m, { upgrades: have } = v;
+  const food = (...kinds: UnitKind[]): number => sum(m.soldiers.filter((u) => kinds.includes(u.kind)), (u) => foodOf(u.kind));
+  const buy = (b: BuildingView | undefined, kind: UpgradeKind): void => {
+    const next = UPGRADES[kind][have[kind]];
+    if (!b || !next || have[kind] >= skill.upgrades || !can(b, kind, next.cost.gold, next.cost.wood) || game.train(b.id, kind) !== 'ok') return;
+    v.resources.gold -= next.cost.gold; v.resources.wood -= next.cost.wood;
+  };
+  const idle = (kind: BuildingKind): BuildingView | undefined => ready(m, kind).find((b) => b.queue.length === 0);
+  const bows = have.arrows + have.bows;
+  if (food('archer', 'centaur') >= SHOOTERS_FOR.first + SHOOTERS_FOR.step * bows) buy(idle('lumberMill'), have.arrows <= have.bows ? 'arrows' : 'bows');
+  if (have.weapons > have.siege && food('catapult') >= SIEGE_FOR.first + SIEGE_FOR.step * have.siege) buy(idle('blacksmith'), 'siege');
 }
 
 export function runTraining(m: Mind, t: Training): void {
@@ -95,6 +114,7 @@ export function runTraining(m: Mind, t: Training): void {
     const kind = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor';
     if (v.upgrades[kind] < skill.upgrades && can(smith, kind, 120, 60)) game.train(smith.id, kind);
   }
+  trainSpecial(m, can);
   // Viisaiden torni: yksi kehitys kerrallaan sen mukaan, mitä joukkoja juuri nyt tarvittaisiin.
   const tower = ready(m, 'knowledgeTower')[0], study = tower && tower.queue.length === 0 && !danger ? researchWish(m, army) : null;
   if (tower && study) {
