@@ -266,12 +266,13 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
     openPeer(peerId);
   };
 
-  const closeAllPeers = (): void => {
+  /** keep = ottelu on tallessa: vieraat odottavat luojan paluuta (kuten unload). */
+  const closeAllPeers = (keep = false): void => {
     for (const [peerId, peer] of [...peers]) {
       clearInterval(peer.beat);
       if (peer.subTimer) clearTimeout(peer.subTimer);
       flushPeer(peer);
-      if (peer.ready) peer.channel.send('s2c', { kind: 'close', code: 1000, gone: true });
+      if (peer.ready) peer.channel.send('s2c', keep ? { kind: 'close', code: CLOSE.hostAway } : { kind: 'close', code: 1000, gone: true });
       peer.closed = true;
       peer.batch = [];
       peer.channel.close();
@@ -295,8 +296,8 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') fail();
       });
     },
-    close() {
-      closeAllPeers();
+    close(keep) {
+      closeAllPeers(keep);
       closed = true;
       if (subTimer) { clearTimeout(subTimer); subTimer = null; }
       if (channel) { const ch = channel; channel = null; ch.close(); }

@@ -139,10 +139,10 @@ export function createRelayHost(o: RelayOptions): HostSocket {
 
   const backend: HostBackend = {
     open(c, onReady, onFail) { code = c; ready = onReady; fail = onFail; connect(); },
-    close() {
+    close(keep) {
       if (closed) return;
       flush();
-      if (up) ws?.send('bye');
+      if (up && !keep) ws?.send('bye'); // ilman sitä välittäjä pitää huonetta, ja vieraat odottavat luojaa
       closed = true;
       for (const id of [...peers.keys()]) forget(id);
       hangUp();
