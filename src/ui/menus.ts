@@ -977,7 +977,7 @@ export class StartMenu {
 }
 
 /** Nappi, joka lopettaa ottelun: ensimmäinen klikkaus kysyy, toinen tekee. Kysymys peruuntuu, kun nappi menettää valinnan tai hiiri lähtee. */
-function sureButton(label: string, question: string, act: () => void): HTMLButtonElement {
+export function sureButton(label: string, question: string, act: () => void): HTMLButtonElement {
   let armed = false;
   const set = (on: boolean): void => { armed = on; setText(b.firstElementChild!, on ? question : label); b.classList.toggle('varma', on); };
   const b = button(label, () => { if (armed) { set(false); act(); } else set(true); });

@@ -11,7 +11,7 @@ import { SpeedPicker } from './hud';
 import { icon } from './icons';
 import { inkPlainButtons } from './ink';
 import { KING_NAMES_KEY } from './hotkeys';
-import { FactionPicker, kingNamesLabel, TogglePicker } from './menus';
+import { FactionPicker, kingNamesLabel, sureButton, TogglePicker } from './menus';
 import { FACTION_NAMES } from './names';
 import { Pages } from './pages';
 import { restoringPercent, canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
@@ -44,6 +44,8 @@ export class OnlineMenu {
   private wait!: HTMLElement;
   private waitText!: HTMLElement;
   private waitHelp!: HTMLElement;
+  private waitCancel!: HTMLElement;
+  private waitQuit!: HTMLElement;      // luojan lähtö lopettaa ottelun kaikilta, joten se vaatii toisen klikkauksen
   private waitBar!: HTMLProgressElement; // luojan palatessa ottelun palautuksen edistyminen
   private settings: Settings;
 
@@ -71,7 +73,9 @@ export class OnlineMenu {
     this.waitText = h('p', { class: 'johdanto' });
     this.waitHelp = h('p', { class: 'selitys' });
     this.waitBar = h('progress', { max: '1', value: '0', hidden: true });
-    this.wait = h('div', { class: 'pergamentti revittu kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitBar, this.waitHelp, button(tr('Cancel', 'Peru'), () => this.lobby.leave()));
+    this.waitCancel = button(tr('Cancel', 'Peru'), () => this.lobby.leave());
+    this.waitQuit = sureButton(tr('End match', 'Lopeta ottelu'), tr('End it for everyone? Click again.', 'Lopetetaanko kaikilta? Klikkaa uudestaan.'), () => this.lobby.leave());
+    this.wait = h('div', { class: 'pergamentti revittu kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitBar, this.waitHelp, this.waitCancel, this.waitQuit);
     this.el.replaceChildren(this.entry.el, this.wait, this.room.el);
   }
 
@@ -90,6 +94,9 @@ export class OnlineMenu {
     show(this.wait, busy);
     show(this.room.el, s.room !== null && !busy);
     show(this.waitBar, restoring !== null);
+    const ends = restoring !== null && s.room!.seats[s.room!.you]?.host === true;
+    show(this.waitCancel, !ends);
+    show(this.waitQuit, ends);
     if (restoring !== null) {
       const host = s.room!.seats[s.room!.you]?.host === true;
       this.waitBar.value = restoring;
