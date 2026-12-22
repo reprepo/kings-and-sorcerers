@@ -8,6 +8,7 @@ export class PanelFit {
   private key = '';
   private content = '';
   private level = 1;
+  private last: { box: HTMLElement; selection: string } | null = null;
   /** corner = paneelin nurkkaus, jonka leveys vaihtuu (style.css: .leveys-2, .leveys-3, .karsittu). */
   constructor(private corner: HTMLElement) {}
 
@@ -15,6 +16,13 @@ export class PanelFit {
    *  vaihda leveyttään kesken pelin. selection = mitä paneeli näyttää, box = näkyvä paneeli. */
   update(box: HTMLElement | null, selection: string): void {
     if (!box || !box.isConnected) return;
+    if (!this.last) { // ikkunan koko voi vaihtua myös tauolla, jolloin paneelia ei muuten päivitetä
+      const watch = new ResizeObserver(() => {
+        if (!this.corner.isConnected) { watch.disconnect(); this.last = null; } else if (this.last) this.update(this.last.box, this.last.selection);
+      });
+      watch.observe(document.documentElement);
+    }
+    this.last = { box, selection };
     const key = `${selection}|${innerWidth}x${innerHeight}`;
     const content = `${box.querySelectorAll('[hidden]').length}|${box.querySelectorAll('*').length}|${box.textContent?.length ?? 0}`;
     if (key === this.key && content === this.content) return;

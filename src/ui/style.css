@@ -1298,7 +1298,7 @@ input::placeholder { color: #75603f; }
 @media (min-width: 1540px) { .ui-piilotettu .minimap { top: 10px; } }
 
 /* Pitkäkin lista väärennöksistä pysyy omassa laatikossaan, ja napit jäävät näkyviin */
-.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 450px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
+.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 520px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
 .valheet .selaus { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .valheet .selaus[hidden] { display: none; }
 .valheet .selaus button { min-height: 30px; padding: 3px 12px; font-size: 14px; }
@@ -1310,7 +1310,7 @@ input::placeholder { color: #75603f; }
 .verkkonappi { margin-top: 8px; min-height: 38px; border-width: 2px; font-size: 16px; font-weight: 600; }
 .kortti.verkko { width: min(1080px, 100%); }
 .kortti.odotus { min-width: 420px; align-items: flex-start; }
-
+.kortti.odotus progress { width: 100%; height: 12px; accent-color: var(--muste-haalea); }
 .verkko label { font-weight: 600; font-size: 13px; color: var(--muste-haalea); }
 .verkko .takaisin { align-self: flex-start; }
 .nimirivi { display: grid; grid-template-columns: auto 300px; align-items: center; justify-content: start; gap: 12px; }
@@ -1378,6 +1378,7 @@ input.koodi::placeholder { opacity: .45; }
   .huone .huonepaa { padding-bottom: 6px; }
   .kortti.huone .ryhma.valintalaatikko { padding-block: 3px; }
   .huone .palstat { margin-top: 0; }
+  .valheet ol { max-height: max(140px, calc(100vh - 485px)); }
   .huone .puolen-otsikko { min-height: 24px; }
   .huone .paikka { min-height: 37px; padding-block: 1px; row-gap: 2px; }
   .huone .paikka button { min-height: 28px; padding-block: 2px; }
@@ -1491,7 +1492,7 @@ input.koodi::placeholder { opacity: .45; }
 }
 .tutoriaali-teksti {
   font-size: 13.5px;
-  line-height: 1.38;
+  line-height: 19px; /* kokonaisia pikseleitä, jotta sivun korkeus ei pyöristy yli */
   white-space: pre-line;
 }
 .tutoriaali-lista {
@@ -1642,9 +1643,9 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 /* Ryhmän vaihtoehdot yhteisessä musteella piirretyssä laatikossa; tilaa jätetään valinnan ympyrälle. */
 .mustevalikko .ryhma.valintalaatikko { position: relative; padding: 6px 7px; color: var(--muste); }
 .ryhma.valintalaatikko > .mustelaatikko { opacity: .85; }
-/* Lukittu ryhmä (huoneessa muut kuin luoja): sama näkymä haaleana, ei muokattavissa */
-.mustevalikko .ryhma.lukittu { opacity: .5; }
+/* Lukittu ryhmä (huoneessa muut kuin luoja): valinnat näkyvät selvästi, muut vaihtoehdot haaleina */
 .mustevalikko .ryhma.lukittu > button:disabled { opacity: 1; cursor: default; }
+.mustevalikko .ryhma.lukittu > button[aria-pressed="false"]:disabled { opacity: .55; }
 .mustevalikko .ryhma.lukittu > .valintamuste:hover { background: none; }
 .musteympyra {
   position: absolute;

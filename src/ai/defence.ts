@@ -132,19 +132,19 @@ export function lastStand(m: Mind, d: Defence): boolean {
   return true;
 }
 
-const DRY = 5 * MINUTE;
+const DRY = 5 * MINUTE, DRY_TEAM = 8 * MINUTE; // joukkuepelissä liittolainen voi vielä vahvistua tai lahjoittaa, joten odotetaan pidempään
 /**
  * Kultaa ei ole tullut minuutteihin, eikä edes halvimpaan sotilaaseen ole varaa: uutta armeijaa ei enää tule.
  * Kaivosten kultaan ei luoteta: kaukaisten kaivosten määrä on vanhaa tietoa.
- * Kaksinpelissä maalla kuningas ja loput taistelijat hyökkäävät, jottei ottelu jää ikuisesti ratkeamatta.
+ * Maalla kaksinpelissä ja joukkuepelissä kuningas ja loput taistelijat hyökkäävät, jottei ottelu jää ikuisesti ratkeamatta.
  */
 export function lastPush(m: Mind, d: Defence): boolean {
-  const { resources: { gold }, players } = m.v, cheapest = Math.min(TRAINING.swordsman.cost.gold, TRAINING.spearman.cost.gold, TRAINING.archer.cost.gold);
-  const dry = !m.isles && (players?.length ?? 2) <= 2 && minute(m) > 12 && gold < cheapest && m.soldiers.length < 8;
+  const { resources: { gold }, ffa } = m.v, cheapest = Math.min(TRAINING.swordsman.cost.gold, TRAINING.spearman.cost.gold, TRAINING.archer.cost.gold);
+  const dry = !m.isles && !ffa && minute(m) > 12 && gold < cheapest && m.soldiers.length < 8;
   if (!dry) { d.dryAt = -1; return false; }
   if (d.dryAt < 0 || gold > d.dryGold) d.dryAt = m.tick;
   d.dryGold = gold;
-  if (!m.king || m.tick - d.dryAt < DRY) return false;
+  if (!m.king || m.tick - d.dryAt < (m.v.ally ? DRY_TEAM : DRY)) return false;
   if (m.tick - d.kingAt < 5 * SECOND) return true;
   d.kingAt = m.tick;
   const { king } = m, foe = foeKing(m), building = least(m.foeBuildings.values(), (b) => gap(centreOf(b), king) + (b.kind === 'wall' || b.kind === 'gate' ? 60 : 0));

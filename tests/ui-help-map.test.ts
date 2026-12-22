@@ -45,6 +45,7 @@ describe('ohjeet karttatyypin mukaan', () => {
       for (const map of ['classic', 'archipelago'] as const) {
         const pages = helpKeyPages(map);
         expect(pages.flatMap((p) => p.rows)).toEqual(helpKeys(map));
+        expect(helpKeyPages(map, true).map((p) => p.rows.length)).toEqual(pages.map((p) => p.rows.length)); // verkko-ottelussa vain osa teksteistä on omia
         for (const p of pages) expect(p.rows.length, p.name).toBeGreaterThan(3);
       }
     });

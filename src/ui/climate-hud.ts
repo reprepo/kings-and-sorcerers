@@ -114,7 +114,7 @@ export function seasonTooltip(c: ClimateView, sea = false): string {
       : '';
     return (fi
       ? `${name}${left} — Ajoittaiset sade- ja sumujaksot heikentävät näköä 15 %.`
-      : `${name}${left} — Periodic rain & fog spells reduce sight by 15%.`) + active;
+      : `${name}${left} — Showers of rain and fog reduce sight by 15%.`) + active;
   }
   if (c.season === 'winter') {
     const snow = c.weather === 'snow' ? ` ${weatherLabel('snow')}.` : '';

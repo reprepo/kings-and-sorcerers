@@ -8,8 +8,9 @@ import { createClient } from '@supabase/supabase-js';
 import { Hub, type Conn, type HubOptions } from '../server/hub';
 import type { SocketFactory, SocketLike, TokenStore } from './client';
 import { createHostSocket, defaultHubOptions, type HostBackend, type HostSocket } from './host-socket';
+import { createSaveJournal, type HostSave } from './host-save';
 import { SUPABASE_FIRST } from './relay-codes';
-import { PROTOCOL_VERSION, type ClientMessage } from './protocol';
+import { CLOSE, PROTOCOL_VERSION, type ClientMessage } from './protocol';
 
 const CHANNEL_PREFIX = 'peli-room2-'; // vaihdettiin, kun liikenne siirtyi vieraskohtaisille kanaville
 export const ROOM_KEY = 'peli.sb.huone';
@@ -41,6 +42,8 @@ export interface SupabaseTransportOptions {
   subscribeTimeoutMs?: number;
   /** Huoneen luojan yhteys, jos se ajetaan muualla (Web Worker, host-link.ts). Oletus: tässä säikeessä. */
   host?: () => SocketLike;
+  /** Ottelu tallennetaan, jotta luoja voi palata (host-save.ts). */
+  save?: HostSave;
 }
 
 /** Yksi kehys koottua viestiä varten: t = teksti, b = base64-koodatut tavut. */
@@ -124,7 +127,14 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
   const flushMs = o.flushMs ?? FLUSH_MS;
   const subTimeoutMs = o.subscribeTimeoutMs ?? SUBSCRIBE_TIMEOUT_MS;
 
-  const hub = new Hub(defaultHubOptions({ codeFirst: SUPABASE_FIRST, ...o.hub }));
+  const save = o.save, journal = save ? createSaveJournal(save.db, save.id, { server: 'supabase', key: () => '' }) : null;
+  const hub = new Hub(defaultHubOptions({ codeFirst: SUPABASE_FIRST, ...(journal ? { journal } : {}), ...o.hub }));
+  // Palaava luoja kuuntelee saman koodin kanavaa. Vieraat yrittävät sillä välin uudestaan, ja ottelu toistetaan kirjauksesta.
+  const prepare = save?.restore && journal ? journal.load().then((saved) => {
+    if (!saved || saved.meta.server !== 'supabase') throw new Error('Tallennettua ottelua ei löytynyt.');
+    void hub.restore(saved);
+    if (hub.roomCount === 0) throw new Error('Tallennettua ottelua ei voitu rakentaa.');
+  }).catch((e: unknown) => { void save.db.remove(save.id).catch(() => {}); throw e; }) : undefined;
   const peers = new Map<string, RemotePeer>();
   let roomCode = '';
   let channel: BroadcastChannelLike | null = null; // huonekanava, jolla vieraat ilmoittautuvat
@@ -289,13 +299,16 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
       if (subTimer) { clearTimeout(subTimer); subTimer = null; }
       if (channel) { const ch = channel; channel = null; ch.close(); }
     },
-    unload() {
+    unload(keep) {
       for (const peer of peers.values()) {
-        if (peer.ready && !peer.closed) peer.channel.send('s2c', { kind: 'close', code: 1000, gone: true });
+        if (!peer.ready || peer.closed) continue;
+        flushPeer(peer);
+        // Ottelu on tallessa: vieraat odottavat luojan paluuta. Muuten huone loppuu heti.
+        peer.channel.send('s2c', keep ? { kind: 'close', code: CLOSE.hostAway } : { kind: 'close', code: 1000, gone: true });
       }
     },
   };
-  return createHostSocket(hub, backend, pingMs);
+  return createHostSocket(hub, backend, pingMs, prepare);
 }
 
 // ---- Vieraspelaaja ----
@@ -429,7 +442,8 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
     retryTimer = setTimeout(() => { if (!closed && !gotAny) sendOpen(); }, openRetryMs);
     noRoomTimer = setTimeout(() => {
       if (!closed && !gotAny) {
-        if (first.t === 'rejoin') failSynthetic('gone', 'Huonetta ei enää ole.');
+        // Paluu huoneeseen, joka ei vastaa: luoja voi olla poissa hetken ja palata, joten yritetään uudestaan.
+        if (first.t === 'rejoin') shutdown(CLOSE.hostAway, false);
         else failSynthetic('noRoom', 'Tällä koodilla ei löydy huonetta. Tarkista koodi.');
       }
     }, noRoomMs);

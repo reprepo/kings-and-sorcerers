@@ -5,7 +5,8 @@ import {
 } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
 import { pickBotNames } from '../sim/bot-names';
-import { Runner, TIMING, type MatchLike, type Timing } from './runner';
+import type { Journal, MatchRecord, RoomRecord, SavedMatch, SavedOccupant } from './journal';
+import { Runner, TIMING, type MatchLike, type RunnerRestore, type Timing } from './runner';
 
 const randomBytes = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
 const randomHex = (n: number): string => Array.from(randomBytes(n), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -39,6 +40,8 @@ export interface HubOptions {
   codeFirst?: string;
   emptyRoomMs?: number;   // tyhjä huone poistuu
   seatHoldMs?: number;    // odotushuoneen paikka säilyy katkoksen yli
+  /** Ottelun kirjanpito, jotta luoja voi palata sivun sulkeuduttua (journal.ts). Vain selaimen yhden huoneen palvelimelle. */
+  journal?: Journal;
 }
 
 const LETTERS = 'ABCDEFHJKLMNPRTUVWXY'; // ilman sekoittuvia: ei G (C), I, O, Q, S eikä Z
@@ -215,9 +218,11 @@ class Room {
   }
   dispose(): void {
     if (this.cleanup) clearTimeout(this.cleanup);
-    this.runner?.stop();
+    if (this.runner) { this.runner.stop(); this.hub.options.journal?.end(); }
     for (const p of this.humans) { if (p.hold) clearTimeout(p.hold); this.hub.forget(p); }
   }
+  /** Ottelu on käynnissä (myös palautumassa kirjauksesta). */
+  get inMatch(): boolean { return this.phase === 'match'; }
 
   // ---- Odotushuone ----
   receive(p: Human, m: Exclude<ClientMessage, { t: 'create' | 'join' | 'rejoin' | 'pong' }>): void {
@@ -340,8 +345,10 @@ class Room {
     // Botit saavat joka ottelussa uudet hauskat nimet. Huoneessa ne ovat Botti 1, Botti 2 jne.
     const botNames = pickBotNames(seed, active.filter((a) => a.occ.kind === 'ai').length, active.flatMap((a) => (a.occ.kind === 'human' ? [a.occ.name] : [])));
     const names = active.map((a) => (a.occ.kind === 'human' ? a.occ.name : botNames.shift()!));
-    try {
-      const match = this.hub.options.createMatch({
+    let thinkers = 0; // jokainen tekoäly ajattelee eri askelilla, jottei yksittäinen askel veny
+    const record: MatchRecord = {
+      room: this.roomRecord(), number: this.matches + 1, seed, ffa, spectator: { ...this.spectator },
+      setup: {
         seed, mapSize: MAP_SIZES[this.mapSize],
         ...(this.mapKind === 'classic' ? {} : { mapKind: this.mapKind }),
         ...(this.mode === 'teams' ? { teamSpawn: this.teamSpawn } : {}),
@@ -356,33 +363,93 @@ class Room {
           faction: a.occ.faction, team: a.team, control: 'seat', name: names[i]!, // nimi näkyy myös liittolaisille
           ...(ffa ? { color: a.lobbySeat } : {}),
         })),
-      });
-      this.playing = active.map((a) => (a.occ.kind === 'human' ? a.occ : null));
-      let thinkers = 0; // jokainen tekoäly ajattelee eri askelilla, jottei yksittäinen askel veny
-      const players = active.map((a, i) => {
-        const ai = a.occ.kind === 'ai' ? this.hub.options.createAi!(match.seat(i as 0), a.occ.level, randomHex(6), thinkers++) : null; // oma siemen, ei kartan
-        const name = names[i]!;
-        return { team: a.team, human: !ai, name, faction: a.occ.faction, color: a.lobbySeat, ...(ai ? { think: () => ai.think() } : {}) };
-      });
-      this.phase = 'match';
-      this.publish();
-      const playing = this.playing;
-      this.runner = new Runner(match, players, this.speed, seed, ++this.matches, {
-        send: (i, data) => playing[i]?.conn?.send(data),
-        buffered: (i) => playing[i]?.conn?.buffered ?? 0,
-        ended: (results) => {
-          playing.forEach((p, i) => { if (p) { p.last = results[i]; if (!p.conn && this.seats.includes(p)) this.holdSeat(p); } });
-          this.phase = 'over';
-          this.seed = ''; this.seedBy = null; // siemen on nyt kaikkien tiedossa
-          this.publish();
-        },
-      }, { ...TIMING, ...this.hub.options.timing }, { ffa, spectator: { ...this.spectator } });
+      },
+      players: active.map((a, i) => ({ team: a.team, human: a.occ.kind === 'human', name: names[i]!, faction: a.occ.faction, color: a.lobbySeat })),
+      playing: active.map((a) => (a.occ.kind === 'human' ? a.lobbySeat : -1)),
+      ais: active.map((a) => (a.occ.kind === 'ai' ? { level: a.occ.level, seed: randomHex(6), shift: thinkers++ } : null)), // oma siemen, ei kartan
+    };
+    try {
+      this.run(record, null);
     } catch (e) {
       console.error('Ottelun aloitus epäonnistui:', e);
+      this.runner = null;
       this.phase = 'lobby';
       for (const p of this.humans) fail(p.conn, 'failed');
       this.publish();
     }
+  }
+
+  /** Huoneen asetelma tallennettavaksi. */
+  private roomRecord(): RoomRecord {
+    const host = this.host ? this.seats.indexOf(this.host) : -1;
+    return {
+      code: this.code, mode: this.mode, teams: [...this.teams], host, speed: this.speed,
+      seats: this.seats.map((s): SavedOccupant => (s?.kind === 'human' ? { kind: 'human', token: s.token, name: s.name, faction: s.faction } : s ? { ...s } : null)),
+      mapKind: this.mapKind, mapSize: this.mapSize, teamSpawn: this.teamSpawn, seasons: this.seasons, dayNight: this.dayNight,
+      startSeason: this.startSeason, startNight: this.startNight, climatePace: this.climatePace, spectator: { ...this.spectator }, customSeed: this.seed !== '',
+    };
+  }
+
+  /** Kesken jäänyt ottelu rakennetaan uudestaan: huone, pelaajien tunnukset ja ottelu, joka toistetaan kirjauksesta. */
+  restore(saved: SavedMatch, ready: (ok: boolean) => void): void {
+    const r = saved.record.room;
+    this.mode = r.mode; this.teams = [...r.teams]; this.speed = r.speed;
+    this.mapKind = r.mapKind; this.mapSize = r.mapSize; this.teamSpawn = r.teamSpawn; this.seasons = r.seasons; this.dayNight = r.dayNight;
+    this.startSeason = r.startSeason; this.startNight = r.startNight; this.climatePace = r.climatePace; this.spectator = { ...r.spectator };
+    this.seats = r.seats.map((s): Occupant => {
+      if (s?.kind === 'human') {
+        const p: Human = { kind: 'human', token: s.token, name: s.name, faction: s.faction, ready: false, conn: null, room: this, hold: null, last: [] };
+        this.hub.remember(p);
+        return p;
+      }
+      return s?.kind === 'closed' ? CLOSED : s ? { ...s } : null;
+    });
+    const host = this.seats[r.host];
+    this.host = host?.kind === 'human' ? host : this.humans[0] ?? null;
+    if (r.customSeed) { this.seed = saved.record.seed; this.seedBy = this.host; }
+    this.run(saved.record, {
+      entries: saved.entries, tick: saved.tick,
+      done: (ok) => {
+        if (ok && saved.check && this.runner && this.runner.fingerprint() !== saved.check) console.warn('Palautettu ottelu ei ole täsmälleen sama kuin tallennettu.');
+        if (ok) this.hub.options.journal?.resume(() => this.journalState());
+        ready(ok);
+      },
+    });
+    this.touch();
+  }
+  private journalState(): { tick: number; check: string } {
+    return { tick: this.runner?.tick ?? 0, check: this.runner?.fingerprint() ?? '' };
+  }
+
+  /** Ottelu alkaa (restore = null) tai rakennetaan uudestaan kirjauksesta. */
+  private run(record: MatchRecord, restore: RunnerRestore | null): void {
+    const match = this.hub.options.createMatch(record.setup);
+    this.matches = record.number;
+    this.playing = record.playing.map((i) => { const s = i >= 0 ? this.seats[i] : null; return s?.kind === 'human' ? s : null; });
+    const players = record.players.map((p, i) => {
+      const a = record.ais[i], ai = a ? this.hub.options.createAi!(match.seat(i as 0), a.level, a.seed, a.shift) : null;
+      return { ...p, ...(ai ? { think: () => ai.think() } : {}) };
+    });
+    const journal = this.hub.options.journal;
+    this.phase = 'match';
+    this.publish();
+    const playing = this.playing;
+    this.runner = new Runner(match, players, record.room.speed, record.seed, record.number, {
+      send: (i, data) => playing[i]?.conn?.send(data),
+      buffered: (i) => playing[i]?.conn?.buffered ?? 0,
+      ended: (results) => {
+        journal?.end();
+        playing.forEach((p, i) => { if (p) { p.last = results[i]; if (!p.conn && this.seats.includes(p)) this.holdSeat(p); } });
+        this.phase = 'over';
+        this.seed = ''; this.seedBy = null; // siemen on nyt kaikkien tiedossa
+        this.publish();
+      },
+    }, { ...TIMING, ...this.hub.options.timing }, {
+      ffa: record.ffa, spectator: { ...record.spectator },
+      ...(journal ? { log: (e) => journal.add(e) } : {}),
+      ...(restore ? { restore } : {}),
+    });
+    if (!restore) journal?.begin(record, () => this.journalState());
   }
 }
 
@@ -471,6 +538,26 @@ export class Hub {
     return room;
   }
   forget(p: Human): void { this.players.delete(p.token); }
+  remember(p: Human): void { this.players.set(p.token, p); }
+  /**
+   * Rakentaa kesken jääneen ottelun uudestaan samalla koodilla ja pelaajien tunnuksilla. Pelaajat voivat palata heti, ja he
+   * näkevät edistymisen, kunnes ottelu on toistettu kirjatussa askeleessa. Palauttaa false, jos se epäonnistui.
+   */
+  restore(saved: SavedMatch): Promise<boolean> {
+    const code = saved.record.room.code;
+    if (this.rooms.has(code)) return Promise.resolve(false);
+    const room = new Room(code, this);
+    this.rooms.set(code, room);
+    return new Promise((ok) => {
+      try { room.restore(saved, ok); } catch (e) {
+        console.error('Ottelun palautus epäonnistui:', e);
+        this.close(room);
+        ok(false);
+      }
+    });
+  }
+  /** Sivun sulkeutuessa huonetta ei suljeta, jos ottelu on kesken ja tallessa: luoja voi palata siihen. */
+  get resumable(): boolean { return this.options.journal?.live === true && [...this.rooms.values()].some((r) => r.inMatch); }
   close(room: Room): void { room.dispose(); this.rooms.delete(room.code); }
   dispose(): void { for (const r of this.rooms.values()) this.close(r); }
 }

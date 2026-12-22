@@ -32,7 +32,7 @@ export class NetState {
     }
     const at = performance.now(), online = s.connection === 'online';
     this.now = {
-      ...this.now, connection: s.connection, lostAt: online ? null : this.now.lostAt ?? at,
+      ...this.now, connection: s.connection, lostAt: online ? null : this.now.lostAt ?? at, hostAway: s.hostAway,
       ...(s.status !== this.now.status ? { status: s.status, at } : {}),
     };
   }
@@ -132,7 +132,7 @@ export class NetMenu {
         speedLine,
         this.pause, this.pauses,
         this.resign, this.sure, this.quitBtn));
-    const card = matchMenuCard(tr('Menu', 'Valikko'), tr('Match', 'Ottelu'), this.first, menu, o.map ?? 'classic', this.pages?.current ?? 0);
+    const card = matchMenuCard(tr('Menu', 'Valikko'), tr('Match', 'Ottelu'), this.first, menu, o.map ?? 'classic', this.pages?.current ?? 0, true);
     this.pages = card.pages;
     this.el.replaceChildren(card.el);
     this.setSpectating(this.spectating);

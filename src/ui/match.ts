@@ -736,7 +736,10 @@ export class Match {
 
   // ---- Verkko-ottelu ----
   private goOnline(link: NetLink): Online {
-    const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
+    const { lobby, game } = link, chat = new ChatBox((t) => {
+      if (t.trim().startsWith('/')) this.hud.say(tr('Commands only work in single-player. The message was not sent.', 'Komennot toimivat vain yksinpelissä. Viestiä ei lähetetty.'));
+      else lobby.say(t);
+    }, true);
     const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
     const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, team: this.view.ally !== null, audio: this.act.audio, language: this.act.language, map: this.view.mapKind ?? 'classic', kingNames: this.act.kingNames }, {
       close: () => this.openMenu(false),
@@ -2020,7 +2023,8 @@ export class Match {
   private send(given: readonly CommandSpec[]): void {
     // Kaukaisille käsky lähtee kyyhkyllä aina, kun se on mahdollista: lopullisen valinnan tekee simulaatio (belief.ts).
     const far = new Set(this.view.own.filter((u) => !u.live).map((u) => u.id)), birds = this.pigeonsAllowed();
-    const specs = given.map((s) => (birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s));
+    // Toiselle saarelle lähtevät maajoukot hakee vapaa kuljetus: simulaatio päättää, ketä se koskee (ferry.ts).
+    const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true }) }));
     if (specs.length) this.soundCommand(specs);
     for (const spec of specs) {
       this.game.command(spec);

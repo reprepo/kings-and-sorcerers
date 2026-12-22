@@ -1,0 +1,155 @@
+// Autolautta: pelaajan käsky toisen saaren kohteeseen tuo vapaan kuljetuksen hakemaan maajoukot ja vie ne perille.
+import { describe, expect, it } from 'vitest';
+import { FERRY_WAIT } from '../src/sim/ferry';
+import { T, TPS, idx, type Vec } from '../src/sim/types';
+import type { Unit } from '../src/sim/world';
+import { arena, gap, type Arena } from './arena';
+
+// Saari A (oma) x 4..30, saari B x 46..80 (salmi 31..45), vihollisen saari C oikeassa alakulmassa.
+const isles = (t: Uint8Array): void => {
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+    const a = x >= 4 && x <= 30 && y >= 4 && y <= 40, b = x >= 46 && x <= 80 && y >= 4 && y <= 40, c = x >= 60 && x <= 92 && y >= 60 && y <= 92;
+    t[idx(x, y)] = a || b || c ? T.GRASS : T.WATER;
+  }
+};
+const TARGET: Vec = { x: 62.5, y: 20.5 };
+
+function setup(): Arena {
+  const a = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false });
+  const k = a.me.king; k.x = 26.5; k.y = 16.5; k.post = { x: k.x, y: k.y };
+  a.run(2);
+  return a;
+}
+const squad = (a: Arena, n: number, kind: 'swordsman' | 'worker' = 'swordsman'): Unit[] =>
+  Array.from({ length: n }, (_, i) => a.put(0, kind, 22.5 + (i % 4), 18.5 + Math.floor(i / 4)));
+const ashore = (us: Unit[]): boolean => us.every((u) => !u.dead && u.aboard === 0 && u.x > 45);
+const noCarrier = (a: Arena): boolean => a.b.log.some((l) => l.msg?.k === 'noFreeCarrier');
+
+describe('autolautta', () => {
+  it('liikekäsky toiselle saarelle: lähellä oleva laiva hakee joukot rannasta ja vie ne perille, ja laiva jää rantaan', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 3);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(false);
+    expect(ship.current?.kind).toBe('move');
+    expect(ship.queue.map((s) => s.kind)).toEqual(['unload']);
+    for (const u of us) expect(u.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    a.run(1);
+    // Kartalla näkyy laivan reitti noutorantaan ja kohderantaan sekä joukkojen reitti nousupaikan kautta.
+    const routes = a.view().routes, mine = routes.find((r) => r.unitIds.includes(ship.id))!, theirs = routes.find((r) => r.unitIds.includes(us[0].id))!;
+    expect(mine.stops.map((x) => x.kind)).toEqual(['move', 'unload']);
+    expect(mine.stops[1].at.x).toBeGreaterThan(40);
+    expect(theirs.stops.map((x) => x.kind)).toEqual(['board', 'move']);
+    expect(theirs.stops[0].at.x).toBeLessThan(31);
+    a.until(() => us.every((u) => u.aboard === ship.id), 60 * TPS);
+    a.until(() => ashore(us), 120 * TPS);
+    a.until(() => us.every((u) => gap(u, TARGET) < 4), 60 * TPS);
+    expect(ship.cargo).toEqual([]);
+    expect(ship.x).toBeGreaterThan(38); // jäi kohderantaan
+    a.run(10 * TPS);
+    expect(ship.x).toBeGreaterThan(38);
+  }, 120_000);
+
+  it('valittu laiva kuljettaa samassa käskyssä valitut joukot, vaikka toinen vapaa laiva olisi lähempänä', () => {
+    const a = setup();
+    const near = a.put(0, 'transportShip', 33.5, 18.5), picked = a.put(0, 'transportShip', 33.5, 8.5), us = squad(a, 2);
+    a.command({ unitIds: [picked.id, ...us.map((u) => u.id)], points: [TARGET], ferry: true });
+    expect(picked.queue[0]?.riders?.ids).toEqual(us.map((u) => u.id));
+    expect(near.current).toBeNull();
+    a.until(() => ashore(us), 120 * TPS);
+  }, 120_000);
+
+  it('ilman lauttalippua (tekoäly) käsky menee sellaisenaan', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET] });
+    expect(ship.current).toBeNull();
+    for (const u of us) expect(u.current?.kind).toBe('move');
+  });
+
+  it('yhteyden ulkopuolella olevalle laivalle lähtee viestinviejä', () => {
+    const a = setup();
+    a.put(0, 'messenger', 25.5, 16.5);
+    const ship = a.put(0, 'transportShip', 38.5, 33.5), us = squad(a, 2);
+    expect(a.own(ship)?.live).toBe(false);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(a.w.units.some((u) => u.kind === 'messenger' && (u.courier !== null || u.meetChiefId !== 0))).toBe(true);
+    expect(ship.current).toBeNull();
+    for (const u of us) expect(u.current?.kind).toBe('board');
+    a.until(() => ship.current !== null, 60 * TPS);
+    a.until(() => ashore(us), 240 * TPS);
+    a.until(() => us.every((u) => gap(u, TARGET) < 4), 60 * TPS);
+  }, 120_000);
+
+  it('ilman vapaata kuljetusta tulee ilmoitus ja joukot kävelevät rantaan kuten ennen', () => {
+    const a = setup();
+    const busy = a.put(0, 'transportShip', 33.5, 16.5);
+    a.command({ unitIds: [busy.id], points: [{ x: 33.5, y: 50.5 }] }); // käskyssä oleva laiva ei ole vapaa
+    const us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(true);
+    for (const u of us) expect(u.current?.kind).toBe('move');
+    expect(busy.queue).toEqual([]);
+    a.until(() => us.every((u) => u.x > 28), 10 * TPS); // rantaan asti
+  });
+
+  it('kaukaiselle laivalle ei ole viestinviejää: joukot saavat käskyn sellaisenaan', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 38.5, 33.5), us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(a.b.log.some((l) => l.msg?.k === 'noFreeMessengers')).toBe(true);
+    for (const u of us) expect(u.current?.kind).toBe('move');
+    a.run(30 * TPS);
+    expect(ship.current).toBeNull();
+  });
+
+  it('isompi ryhmä kuin yhteen mahtuu jaetaan kahdelle laivalle', () => {
+    const a = setup();
+    const s1 = a.put(0, 'transportShip', 33.5, 14.5), s2 = a.put(0, 'transportShip', 33.5, 22.5), us = squad(a, 12);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(false);
+    expect([s1, s2].map((s) => s.queue[0]?.riders?.ids.length).sort()).toEqual([10, 2]);
+    a.until(() => ashore(us), 240 * TPS);
+    expect(s1.cargo.length + s2.cargo.length).toBe(0);
+  }, 120_000);
+
+  it('ilmakuljetus hakee, kun laivaa ei ole', () => {
+    const a = setup();
+    const air = a.put(0, 'airTransport', 20.5, 22.5), us = squad(a, 3, 'worker');
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(false);
+    expect(air.queue[0]?.riders?.ids).toEqual(us.map((u) => u.id));
+    a.until(() => ashore(us), 120 * TPS);
+    a.until(() => us.every((u) => gap(u, TARGET) < 4), 60 * TPS);
+  }, 120_000);
+
+  it('lautta ei odota uuden käskyn saanutta, ja uuden käskyn saanut lautta jättää matkustajat jatkamaan käskyään', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    a.command({ unitIds: [us[1].id], points: [{ x: 10.5, y: 30.5 }] });
+    a.until(() => us[0].aboard === ship.id, 60 * TPS);
+    a.until(() => us[0].x > 45 && us[0].aboard === 0, 60 * TPS); // ei jäänyt odottamaan toista
+    expect(us[1].aboard).toBe(0);
+
+    const b = setup();
+    const ship2 = b.put(0, 'transportShip', 33.5, 16.5), them = [b.put(0, 'swordsman', 8.5, 20.5), b.put(0, 'swordsman', 9.5, 20.5)];
+    b.command({ unitIds: them.map((u) => u.id), points: [TARGET], ferry: true });
+    b.run(10);
+    expect(them.every((u) => u.current?.kind === 'board')).toBe(true);
+    b.command({ unitIds: [ship2.id], points: [{ x: 33.5, y: 50.5 }] });
+    b.run(2);
+    expect(them.every((u) => u.current?.kind === 'move' && u.aboard === 0)).toBe(true);
+  }, 120_000);
+
+  it('lautta lähtee odotusajan jälkeen niiden kanssa, jotka ehtivät', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    us[1].stunUntil = a.w.tick + 1000 * TPS; // ei pääse liikkeelle
+    a.until(() => us[0].aboard === ship.id, 60 * TPS);
+    a.until(() => ship.ferry?.left === true, FERRY_WAIT + 10 * TPS);
+    a.until(() => us[0].aboard === 0 && us[0].x > 45, 60 * TPS);
+    expect(us[1].x).toBeLessThan(31);
+  }, 120_000);
+});

@@ -17,6 +17,13 @@ export function stun(w: World, u: Unit, seconds: number): boolean {
   return true;
 }
 
+/** Tainnuttaa vähintään seconds sekunniksi: pidempi aiempi tainnutus jää voimaan, lyhyempi pitenee. */
+export function stunAtLeast(w: World, u: Unit, seconds: number): void {
+  if (u.dead) return;
+  u.stunUntil = Math.max(u.stunUntil, w.tick + Math.round(seconds * TPS));
+  u.vx = 0; u.vy = 0;
+}
+
 /** Torjuuko kilpimies vihollisen lähitaisteluiskun. Torjuttu isku ei tee vahinkoa, ja lyöjä on hetken tainnutettu. Toimii ilman kilpimuuriakin. */
 export function parry(w: World, t: Unit, weapon: Weapon, attacker: number): boolean {
   if (t.kind !== 'shieldBearer' || weapon.look !== 'melee' || w.tick < t.parryAt || stunned(w, t)) return false;

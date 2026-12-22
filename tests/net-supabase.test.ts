@@ -5,9 +5,10 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { LobbyClient, type TokenStore } from '../src/net/client';
 import {
-  createSupabaseTransport, fromBase64, toBase64,
+  createSupabaseHost, createSupabaseTransport, fromBase64, toBase64,
   type BroadcastChannelLike, type ChannelFactory,
 } from '../src/net/supabase';
+import { findResumable, memorySaveDb, type SaveDb } from '../src/net/host-save';
 
 function memoryStore(): TokenStore {
   const m = new Map<string, string>();
@@ -245,4 +246,70 @@ describe('Supabase Realtime -moninpeli', () => {
     host.leave();
     guest.leave();
   });
+});
+
+describe('luojan paluu Supabasen kautta', () => {
+  /** Kanavat, jotka sulkeutuvat kerralla kuin välilehti olisi suljettu. */
+  const killable = (bus: ChannelFactory) => {
+    const made: BroadcastChannelLike[] = [];
+    let dead = false;
+    const channels: ChannelFactory = (name) => {
+      const ch = bus(name);
+      made.push(ch);
+      return {
+        onBroadcast: (e, cb) => ch.onBroadcast(e, (p) => { if (!dead) cb(p); }),
+        subscribe: (cb) => ch.subscribe((st) => { if (!dead) cb(st); }),
+        send: (e, p) => { if (!dead) ch.send(e, p); },
+        close: () => ch.close(),
+      };
+    };
+    return { channels, kill: () => { dead = true; for (const c of made) c.close(); }, dead: () => dead };
+  };
+  const frozen = (db: SaveDb, dead: () => boolean): SaveDb => ({
+    write: (m, c) => (dead() ? Promise.resolve() : db.write(m, c)), load: (id) => db.load(id), list: () => db.list(), remove: (id) => (dead() ? Promise.resolve() : db.remove(id)),
+  });
+
+  it('vieras odottaa, ja palaava luoja jatkaa samaa ottelua samalla koodilla', async () => {
+    const bus = createMockBus(), db = memorySaveDb(), old = killable(bus);
+    const hostStore = memoryStore(), guestStore = memoryStore();
+    const first = createSupabaseHost({ channels: old.channels, flushMs: 10, save: { id: 'sb', restore: false, db: frozen(db, old.dead) } });
+    const host = new LobbyClient({ store: hostStore, connect: createSupabaseTransport({ channels: bus, store: hostStore, flushMs: 10, host: () => first }) });
+    const guest = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels: bus, store: guestStore, flushMs: 10, noRoomTimeoutMs: 150, openRetryMs: 60 }) });
+    host.create('Aino', 'brute', 'small');
+    await waitFor(() => host.state.room !== null);
+    const code = host.state.room!.code;
+    guest.join(code, 'Eero', 'noble');
+    await waitFor(() => guest.state.room?.code === code);
+    guest.setReady(true);
+    await waitFor(() => host.state.room?.seats[1]?.ready === true);
+    host.begin();
+    await waitFor(() => host.state.game !== null && guest.state.game !== null);
+    const game = guest.state.game!;
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > 30; });
+
+    // Sivu sulkeutuu: vieras saa tiedon, että luoja on poissa, eikä huone lopu.
+    first.unload();
+    await new Promise((r) => setTimeout(r, 30));
+    old.kill();
+    host.close();
+    await waitFor(() => guest.state.hostAway && guest.state.connection === 'retrying');
+    await new Promise((r) => setTimeout(r, 400)); // vieras yrittää turhaan, kun luojaa ei ole
+    expect(guest.state).toMatchObject({ error: null, hostAway: true });
+
+    const saved = (await findResumable(db, Date.now(), new Set()))!;
+    expect(saved.server).toBe('supabase');
+    const store2 = memoryStore();
+    const host2 = new LobbyClient({ store: store2, connect: createSupabaseTransport({ channels: bus, store: store2, flushMs: 10 }) });
+    host2.restoreHost(saved.token, () => createSupabaseHost({ channels: bus, flushMs: 10, save: { id: saved.id, restore: true, db } }));
+    await waitFor(() => host2.state.game !== null, 10_000);
+    expect(host2.state.room).toMatchObject({ code, phase: 'match' });
+    await waitFor(() => guest.state.connection === 'online' && !guest.state.hostAway, 10_000);
+    const tick = game.view().tick;
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > tick + 5; }, 10_000);
+    expect(guest.state.game).toBe(game);
+
+    host2.leave();
+    await waitFor(() => guest.state.room === null);
+    expect(guest.state.error).toMatch(/luoja sulki huoneen/);
+  }, 30_000);
 });
