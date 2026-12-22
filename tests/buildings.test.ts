@@ -4,7 +4,7 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { syncHoldings } from '../src/sim/belief';
 import { canTrain, cancelTrain, missingFor, train } from '../src/sim/buildings';
-import { BUILDINGS, CANNON_UPGRADE, MAIN_UPGRADES, UPGRADES, trainInfo } from '../src/sim/data';
+import { NO_UPGRADES, BUILDINGS, CANNON_UPGRADE, MAIN_UPGRADES, UPGRADES, trainInfo } from '../src/sim/data';
 import { createGame } from '../src/sim/game';
 import { openTo } from '../src/sim/path';
 import { T, TPS, idx, type ProductKind, type Vec } from '../src/sim/types';
@@ -61,7 +61,7 @@ describe('edellytykset', () => {
 
   it('julkinen rajapinta: canTrain ei osta mitään', () => {
     const g = createGame('raja', 'noble');
-    expect(g.view()).toMatchObject({ faction: 'noble', enemyFaction: 'brute', upgrades: { weapons: 0, armor: 0 } });
+    expect(g.view()).toMatchObject({ faction: 'noble', enemyFaction: 'brute', upgrades: { ...NO_UPGRADES } });
     expect(createGame('raja').view().faction).toBe('brute');
     expect(g.missingFor('workshop')).toBe('castle');
     expect(g.canTrain(999, 'worker')).toBe('notPossible');
@@ -116,10 +116,10 @@ describe('blacksmith', () => {
     expect(buy(a, smith, 'weapons')).toBe('limit'); // yksi taso kerrallaan
     expect(buy(a, smith, 'armor')).toBe('ok');
     a.until(() => a.view().upgrades.armor === 1, 2000);
-    expect(a.view().upgrades).toEqual({ weapons: 1, armor: 1 });
+    expect(a.view().upgrades).toEqual({ ...NO_UPGRADES, weapons: 1, armor: 1 });
     expect(a.texts()).toContain('Aseiden taso 1 valmistui.');
     const [own, foe] = a.w.players.map((p) => p.power);
-    expect(own.swordsman).toEqual({ hp: 120, armor: 4.5, damage: 1.1 });
+    expect(own.swordsman).toMatchObject({ hp: 120, armor: 4.5, damage: 1.1 });
     expect(own.flyingWagon.armor).toBe(1.5);
     expect([own.commander.armor, own.worker.armor, foe.swordsman.armor, foe.swordsman.damage]).toEqual([5, 0, 3, 1]);
     expect(buy(a, smith, 'weapons')).toBe('requires'); // taso 2 vaatii fortressin

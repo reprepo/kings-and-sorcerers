@@ -3,7 +3,7 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { idx, MAP_SIZE, T } from '../src/sim/types';
-import { BUILDINGS, MAIN_UPGRADES, QUEUE_MAX, isBuildingUpgrade, trainInfo, UPGRADES } from '../src/sim/data';
+import { NO_UPGRADES, BUILDINGS, MAIN_UPGRADES, QUEUE_MAX, isBuildingUpgrade, trainInfo, UPGRADES } from '../src/sim/data';
 import type { BuildingKind, BuildingView, GameView, OwnView, ProductKind, TrainResult, UnitKind } from '../src/sim/types';
 import {
   BUILD_GROUPS, buildingAt, buildOptions, buildProblem, canStart, enemyBuildingAt, knownTile, mineAt, nearestResource, nearestSite, placementTile,
@@ -55,23 +55,23 @@ describe('varat', () => {
 
 describe('koulutus, kehitys ja päivitys', () => {
   const town = (o: Partial<GameView> = {}): GameView =>
-    ({ resources: rich, buildings: [], upgrades: { weapons: 0, armor: 0 }, faction: 'brute', ...o }) as GameView;
+    ({ resources: rich, buildings: [], upgrades: { ...NO_UPGRADES }, faction: 'brute', ...o }) as GameView;
   const why = (v: GameView, b: BuildingView, kind: ProductKind, result: TrainResult = 'ok') => productProblem(v, b, kind, result)?.text ?? null;
 
   it('vain oman factionin tuotteet', () => {
     expect(productsOf('barracks', 'brute')).toContain('giant');
     expect(productsOf('barracks', 'brute')).not.toContain('spy');
     expect(productsOf('workshop', 'noble')).toEqual(['catapult', 'mole', 'decoy']);
-    expect(productsOf('blacksmith', 'noble')).toEqual(['weapons', 'armor']);
+    expect(productsOf('blacksmith', 'noble')).toEqual(['weapons', 'armor', 'siege']);
     expect(productsOf('farm', 'noble')).toEqual([]);
   });
   it('hinta tulee factionin mukaan ja kehityksen hinta seuraavasta tasosta', () => {
     expect(productInfo(town(), 'swordsman')).toEqual(trainInfo('swordsman', 'brute'));
     expect(productInfo(town({ faction: 'noble' }), 'swordsman')!.cost.gold).toBeLessThan(productInfo(town(), 'swordsman')!.cost.gold);
-    expect(productInfo(town({ upgrades: { weapons: 1, armor: 0 } }), 'weapons')).toMatchObject({ level: 2, cost: UPGRADES.weapons[1]!.cost });
+    expect(productInfo(town({ upgrades: { ...NO_UPGRADES, weapons: 1 } }), 'weapons')).toMatchObject({ level: 2, cost: UPGRADES.weapons[1]!.cost });
     const smith = building('blacksmith', { queue: [{ kind: 'weapons', progress: 0.5 }] });
     expect(productInfo(town({ buildings: [smith] }), 'weapons')?.level).toBe(2);
-    expect(productInfo(town({ upgrades: { weapons: 3, armor: 0 } }), 'weapons')).toBeNull();
+    expect(productInfo(town({ upgrades: { ...NO_UPGRADES, weapons: 3 } }), 'weapons')).toBeNull();
   });
   it('syyt sanoin: kesken, täynnä, edellytys, enimmäismäärä ja varat', () => {
     const q = { kind: 'worker' as const, progress: 0 }, main = building('main'), v = town({ buildings: [main] });
@@ -81,7 +81,7 @@ describe('koulutus, kehitys ja päivitys', () => {
     expect(why(v, building('main', { queue: Array.from({ length: QUEUE_MAX }, () => q) }), 'worker')).toBe('Jono on täynnä');
     expect(why(v, main, 'minicommander', 'requires')).toBe('Vaatii parakit');
     expect(why(town({ buildings: [building('barracks')] }), main, 'minicommander', 'limit')).toBe('Yksi jokaista päärakennusta kohti');
-    expect(why(town({ upgrades: { weapons: 3, armor: 0 } }), building('blacksmith'), 'weapons', 'limit')).toBe('Kaikki tasot valmiina');
+    expect(why(town({ upgrades: { ...NO_UPGRADES, weapons: 3 } }), building('blacksmith'), 'weapons', 'limit')).toBe('Kaikki tasot valmiina');
     expect(why(v, building('barracks'), 'swordsman', 'notPossible')).toBe('Tätä ei voi tehdä täällä');
     expect(productProblem(town({ resources: { ...rich, gold: 0, foodCap: 0 } }), building('barracks'), 'archer', 'gold')?.lacks).toEqual(['gold', 'food']);
   });
@@ -100,8 +100,8 @@ describe('koulutus, kehitys ja päivitys', () => {
     expect(why(town({ buildings: [busy] }), busy, 'fortress', 'limit')).toBe('Odota, että jono tyhjenee');
     expect(why(town({ buildings: [upgrading] }), upgrading, 'worker', 'limit')).toBe('Päivitys on käynnissä');
     expect(why(town({ buildings: [upgrading] }), upgrading, 'fortress', 'limit')).toBe('Päivitys on jo käynnissä');
-    expect(why(town({ buildings: [main], upgrades: { weapons: 1, armor: 0 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii linnoituksen');
-    expect(why(town({ buildings: [building('fortress')], upgrades: { weapons: 2, armor: 0 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii linnan');
+    expect(why(town({ buildings: [main], upgrades: { ...NO_UPGRADES, weapons: 1 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii linnoituksen');
+    expect(why(town({ buildings: [building('fortress')], upgrades: { ...NO_UPGRADES, weapons: 2 } }), building('blacksmith'), 'weapons', 'requires')).toBe('Vaatii linnan');
   });
 });
 

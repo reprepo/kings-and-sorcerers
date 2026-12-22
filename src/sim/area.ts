@@ -10,7 +10,7 @@ import { STATS, canAttack, canAttackGround, fellsTrees, hitsBuildings, strikesOn
 import { isShip } from './data';
 import { canAim, noticeable } from './weapons';
 import { beginBuild, buildSpot, canAssignMine, gatherSpot, mineWorkers } from './workers';
-import { dist, hostile, spared, tileOf, vec, type AreaState, type Building, type Step, type Unit, type World } from './world';
+import { dist, hostile, spared, tileOf, vec, weaponOf, type AreaState, type Building, type Step, type Unit, type World } from './world';
 
 /** Laiva hakee alueelta paikkansa vedestä, muut maalta. */
 const slotWay = (u: Unit): 'walk' | 'sail' => (isShip(u.kind) ? 'sail' : 'walk');
@@ -402,7 +402,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
   }
 
   // 1. Jos alueella näkyy vielä vihollisyksiköitä, edetään niitä kohti (jakaen kohteita).
-  const weapon = area.kind === 'fight' && strikesOnOrder(u.kind) ? null : STATS[u.kind].weapon; // työläinen ja vakooja kulkevat Taistele-käskyssä vain mukana
+  const weapon = area.kind === 'fight' && strikesOnOrder(u.kind) ? null : weaponOf(w, u); // työläinen ja vakooja kulkevat Taistele-käskyssä vain mukana
   // Tulilaiva räjähtää rannassa vain, kun hyökkäysalueen keskikohta on maalla.
   const shore = u.kind === 'fireShip' && !(area.kind === 'attack' && onLand(w, area.center)) ? null : STATS[u.kind].shore;
   // Laiva ei pääse maakohteen luo: kohde kelpaa vain, jos maatykki yltää siihen lähimmästä vedestä.

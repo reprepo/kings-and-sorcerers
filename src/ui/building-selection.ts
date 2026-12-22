@@ -1,8 +1,7 @@
 // Monen samanlaisen rakennuksen valinta ja se, mille niistä kukin käsky menee. Puhdasta logiikkaa, ei DOMia.
-import { BUILDINGS, TRAINING, isMain, isMainUpgrade, isResearch } from '../sim/data';
+import { BUILDINGS, TRAINING, isMain, isMainUpgrade, isResearch, isUpgrade } from '../sim/data';
 import type { BuildingKind, BuildingView, ProductKind, RallyPoint, UnitKind } from '../sim/types';
 import { isQuotaMode, queuedOf, type Shortage } from './economy';
-import { isUpgrade } from './names';
 
 /** Saman perheen rakennukset voi valita yhdessä: sama laji, ja päärakennus, linnoitus ja linna keskenään. */
 export const buildingFamily = (kind: BuildingKind): BuildingKind => (isMain(kind) ? 'main' : kind);

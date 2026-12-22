@@ -17,7 +17,7 @@ import { razeTarget } from './raze';
 import { digAttack, exposeSpy } from './special';
 import { canAim, canHit, fire, fireAt, hurtSeq, isBuilding, looksArmed, noticeable } from './weapons';
 import { soaked, throughFog } from './weather';
-import { cloaked, damageOf, dist, hostile, spared, tileOf, vec, type ActiveOrder, type Building, type Unit, type World } from './world';
+import { cloaked, damageOf, dist, hostile, rangeOf, spared, tileOf, vec, weaponOf, type ActiveOrder, type Building, type Unit, type World } from './world';
 
 const ACQUIRE_RADIUS = 6;             // fire at will huomaa tätä lähempänä olevat, pitkän kantaman ase kantamansa päästä
 const ASSIST_RADIUS = 5;              // näin lähellä olevaa omaa autetaan
@@ -79,7 +79,7 @@ export function canSee(w: World, u: Unit, t: Vec): boolean {
 /** Hoitaa taistelun tälle askeleelle. Palauttaa true, jos yksikkö taistelee eikä siksi jatka matkaa. */
 export function fightStep(w: World, u: Unit): boolean {
   if (u.cool > 0) u.cool--;
-  const { weapon, shore } = STATS[u.kind];
+  const weapon = weaponOf(w, u), { shore } = STATS[u.kind];
   if (!weapon && !shore) return false;
   if (strikesOnOrder(u.kind) && u.active?.kind !== 'attack') { // työläinen ja vakooja lyövät vain hyökkäyskäskystä
     if (u.target) disengage(u);
@@ -315,7 +315,7 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined, mode = engag
   const foes = hostilesOf(w, u.team);
   if (foes.length === 0) return undefined;
   const paused = w.tick < u.pauseUntil && !pursued(w, u);
-  const weapon = STATS[u.kind].weapon!, range = weapon.range;
+  const weapon = weaponOf(w, u)!, range = weapon.range;
   const acquire = Math.max(ACQUIRE_RADIUS, range);
   const leader = u.followId !== 0 ? followLeader(w, u) : undefined;
   const leaderNear = leader !== undefined && dist(u, leader) <= leashOf(u);
@@ -381,15 +381,15 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined, mode = engag
   candidates.sort((x, y) => x.score - y.score || x.t.id - y.t.id);
   for (let i = 0; i < candidates.length && i < 3; i++) {
     const t = candidates[i].t;
-    if (t === current || reachable(u, t)) return t;
+    if (t === current || reachable(w, u, t)) return t;
     u.rejected.set(t.id, w.tick + REJECT_TICKS);
   }
   return undefined;
 }
 
 /** Pääseekö kohteen luo järkevää reittiä (ei esimerkiksi joen yli kaukaa kiertäen). */
-function reachable(u: Unit, t: Unit): boolean {
-  const range = STATS[u.kind].range;
+function reachable(w: World, u: Unit, t: Unit): boolean {
+  const range = rangeOf(w, u);
   if (dist(u, t) <= range) return true;
   if (u.rooted) return false;
   const way = wayOf(u), N = mapSizeOf(u.nav);
@@ -405,11 +405,11 @@ function reachable(u: Unit, t: Unit): boolean {
 const tileCentre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 
 function approachAndStrike(w: World, u: Unit, t: Unit): void {
-  if (dist(u, t) <= STATS[u.kind].range) {
+  if (dist(u, t) <= rangeOf(w, u)) {
     if (u.goal) halt(u);
     strike(w, u, t);
     if (shootsRunning(u.kind)) ride(w, u, t);
-    else if (kites(u, t)) backOff(w, u, t);
+    else if (kites(w, u, t)) backOff(w, u, t);
     return;
   }
   if (u.rooted || u.landed) return;
@@ -432,10 +432,10 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
  * Väistääkö aseistettu laiva latauksen ajaksi: kohde ampuu lyhyemmältä etäisyydeltä, osuu laivaan ja on omalla kantamallaan.
  * Laiva perääntyy silloin vedessä ja palaa ampumaan, kun ase on taas valmis. Paikkansa pitävä ei väistä.
  */
-function kites(u: Unit, t: Unit): boolean {
+function kites(w: World, u: Unit, t: Unit): boolean {
   if (t.team === u.team || u.cool <= 0 || u.rooted || !canKite(u.kind) || holding(u)) return false;
   const theirs = STATS[t.kind].weapon;
-  if (!theirs || !canHit(theirs, u) || theirs.range >= STATS[u.kind].range) return false;
+  if (!theirs || !canHit(theirs, u) || theirs.range >= rangeOf(w, u)) return false;
   return dist(u, t) <= theirs.range + 1;
 }
 
@@ -446,12 +446,12 @@ function kites(u: Unit, t: Unit): boolean {
 /** Laukaus juostessa tulitilan mukaan lähimpään kantamalla olevaan. Ei muuta kulkua eikä kohdetta, eikä paljasta näkymätöntä. */
 function passingShot(w: World, u: Unit): void {
   if (u.cool > 0 || cloaked(w, u) || (w.tick + u.id) % THINK_EVERY !== 0) return;
-  const t = chooseTarget(w, u, undefined, stanceMode(u), STATS[u.kind].range);
+  const t = chooseTarget(w, u, undefined, stanceMode(u), rangeOf(w, u));
   if (t) strike(w, u, t);
 }
 
 /** Lähin lähitaistelija, jota kentauri väistää: aivan vieressä oleva tai kantamalla sen kimppuun käyvä. Valejoukko käy oikeasta. */
-function chaserOf(w: World, u: Unit, alarm = STATS[u.kind].range - RIDE_ALARM): Unit | undefined {
+function chaserOf(w: World, u: Unit, alarm = rangeOf(w, u) - RIDE_ALARM): Unit | undefined {
   let best: Unit | undefined, bestD = alarm;
   for (const t of hostilesOf(w, u.team)) {
     if (Math.abs(t.x - u.x) > alarm || Math.abs(t.y - u.y) > alarm || t.dead || !hostile(u.team, t) || spared(u.team, t)) continue;
@@ -464,7 +464,7 @@ function chaserOf(w: World, u: Unit, alarm = STATS[u.kind].range - RIDE_ALARM): 
 }
 
 /** Ajaako lähitaistelija kentauria takaa. Takaa-ajon raja tai tauko ei silloin käännä sitä takaisin vihollisen syliin. */
-const pursued = (w: World, u: Unit): boolean => shootsRunning(u.kind) && !holding(u) && chaserOf(w, u, STATS[u.kind].range + RIDE_GAP) !== undefined;
+const pursued = (w: World, u: Unit): boolean => shootsRunning(u.kind) && !holding(u) && chaserOf(w, u, rangeOf(w, u) + RIDE_GAP) !== undefined;
 
 /** Kentaurin liike, kun kohde on kantamalla: pois lähitaistelijan luota tai loittonevan kohteen mukana. Paikkansa pitävä ei liiku. */
 function ride(w: World, u: Unit, t: Unit): void {
@@ -473,10 +473,10 @@ function ride(w: World, u: Unit, t: Unit): void {
   if (chaser) { backOff(w, u, chaser); return; }
   const dx = t.x - u.x, dy = t.y - u.y;
   if (t.mx * dx + t.my * dy <= 1e-6 || !lineClear(u.nav, u, t, wayOf(u))) return;
-  steer(w, u, dist(u, t) > STATS[u.kind].range * 0.6 ? t : { x: u.x + t.mx, y: u.y + t.my }); // lähellä samaa vauhtia kohteen rinnalla
+  steer(w, u, dist(u, t) > rangeOf(w, u) * 0.6 ? t : { x: u.x + t.mx, y: u.y + t.my }); // lähellä samaa vauhtia kohteen rinnalla
 }
 
-function strike(w: World, u: Unit, t: Unit | Building, weapon: Weapon = STATS[u.kind].weapon!): void {
+function strike(w: World, u: Unit, t: Unit | Building, weapon: Weapon = weaponOf(w, u)!): void {
   if (u.kind === 'fireShip') { explode(w, u, weapon === STATS.fireShip.shore); return; } // tulilaiva räjähtää kerran eikä lataa
   if (u.kind === 'powderCart') { detonate(w, u); return; } // märkä kärry odottaa vieressä
   if (u.cool > 0) return;
@@ -801,12 +801,12 @@ function orderedBuilding(w: World, u: Unit): Building | undefined {
   const a = u.active;
   if (!a || a.kind !== 'attack' || a.targetId === 0) return undefined;
   const b = w.buildings.find((o) => o.id === a.targetId && o.team !== u.team && o.hp > 0);
-  return b && (a.onsite || rectDist(u, b) <= STATS[u.kind].range) ? b : undefined;
+  return b && (a.onsite || rectDist(u, b) <= rangeOf(w, u)) ? b : undefined;
 }
 
 function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
   if (u.rooted) return false;
-  if (!hitsBuildings(STATS[u.kind].weapon!)) { // ilmatorjunta ei lyö rakennuksia
+  if (!hitsBuildings(weaponOf(w, u)!)) { // ilmatorjunta ei lyö rakennuksia
     if (u.siege) { u.siege = 0; u.spot = null; halt(u); }
     return false;
   }
@@ -821,7 +821,7 @@ function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
     u.siege = b ? b.id : 0;
   }
   if (!b) return false;
-  const weapon = STATS[u.kind].weapon!, d = rectDist(u, b);
+  const weapon = weaponOf(w, u)!, d = rectDist(u, b);
   if (d < weapon.minRange) { backOff(w, u, centreOf(b)); return true; }
   if (d <= weapon.range) {
     if (u.goal) halt(u);
@@ -857,7 +857,7 @@ function chooseBuilding(w: World, u: Unit): Building | undefined {
   if (ordered) return ordered;
   const blds = hostileBuildingsOf(w, u.team);
   if (blds.length === 0) return undefined;
-  const mode = engageMode(u), reach = mode !== 'any' ? -1 : holding(u) ? STATS[u.kind].range : ACQUIRE_RADIUS;
+  const mode = engageMode(u), reach = mode !== 'any' ? -1 : holding(u) ? rangeOf(w, u) : ACQUIRE_RADIUS;
   const areaR = a.areaRadius ?? ATTACK_AREA_RADIUS;
   let spreadSiege: Map<number, number> | null = null;
   if (a.areaRadius !== undefined) {
