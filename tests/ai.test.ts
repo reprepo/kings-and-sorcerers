@@ -57,6 +57,22 @@ describe('kartalta pyyhitty vihollinen', () => {
   });
 });
 
+it('aloituspaikan arvaus karsitaan vasta, kun lähes koko ympäristö on nähty tyhjänä, ei pelkkä keskusta', () => {
+  // Oikea päärakennus voi olla noin 8 ruudun päässä arvauksesta. Ennen ±4 ruudun näkeminen riitti, ja oikea koti karsittiin (FFA h4-f1).
+  const { game, view } = stage((v) => { v.tick = 200; }), m = createMind(game, SKILLS.hard, new Dice('arvaus'));
+  const p = { x: 60.5, y: 60.5 };
+  m.foeHomes.splice(0, m.foeHomes.length, p, { x: 110.5, y: 110.5 });
+  const see = (r: number): void => {
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) view.chart.seenAt[(60 + y) * m.mapSize + 60 + x] = view.tick;
+    view.tick += TPS; view.chartVersion++;
+    look(m);
+  };
+  see(5);
+  expect(m.foeHomes).toContain(p);
+  see(9);
+  expect(m.foeHomes).not.toContain(p);
+});
+
 describe('rajat', () => {
   it('tuo simistä vain tyypit, luvut ja rajapinnan, eikä käytä kelloa, satunnaisuutta tai paljastusta', () => {
     expect(files.length).toBeGreaterThan(5);

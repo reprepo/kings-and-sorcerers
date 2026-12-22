@@ -1,7 +1,7 @@
 // Loitsujen, hallittujen yksiköiden ja valejoukkojen puhdas logiikka. Ei DOMia.
 import { getLang, localizedRecord, tr } from '../i18n';
 import { FORGE, HEAL_AMOUNT, LIGHTNING, MANA, PUPIL_FORGE, RAISED, MUD_SPEED_MUL, SPELLS, TRAINING, WEATHER, canCast, isCarrierOfNews, isCaster, isForger, isPointSpell, manaMaxOf, spellInfo } from '../sim/data';
-import { canHealPassively, flies, isTrainable } from '../sim/units';
+import { canHealPassively, flies, isTrainable, sketches } from '../sim/units';
 import { TPS } from '../sim/types';
 import type { Faction, OwnView, SpellKind, ThrallView, UnitKind, Vec } from '../sim/types';
 import { isSoldier, KIND_ORDER } from './logic';
@@ -118,7 +118,7 @@ export function spellFail(spell: SpellKind, t: SpellTarget, units: readonly Pick
     case 'decoy': return tr('Cannot mind-control a decoy', 'Valejoukkoa ei voi ottaa hallintaan');
     default: break;
   }
-  if (isCarrierOfNews(t.kind)) return null; // myös kyyhky, ainoana lentävänä
+  if (isCarrierOfNews(t.kind)) return null; // myös kyyhky ja tiedustelukone, ainoina lentävinä
   if (flies(t.kind)) return tr('Cannot mind-control flying units', 'Lentävää ei voi ottaa hallintaan');
   return onlyPupils(units, spell) ? APPRENTICE_HELP.fail : null;
 }
@@ -222,7 +222,7 @@ export const FORGE_LABEL: { readonly sketch: string; readonly order: string } = 
   { sketch: 'Forge map', order: 'Forge order' },
   { sketch: 'Väärennä kartta', order: 'Väärennä käsky' },
 );
-const carriesSketch = (k: UnitKind): boolean => k === 'scout' || k === 'spy';
+const carriesSketch = sketches;
 const near = (u: OwnView, own: readonly OwnView[], ok: (k: UnitKind) => boolean): boolean =>
   own.some((o) => !o.thrall && o.live && ok(o.kind) && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);
 

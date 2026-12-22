@@ -108,6 +108,7 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'submarine'              // vain Noble
   // Uudet joukot (UUDET_JOUKOT.md)
   | 'shieldBearer' | 'centaur' | 'apprentice' | 'pigeon' | 'minelayer' // minelayer vain Saaristossa
+  | 'scoutPlane' | 'scoutShip'        // tiedustelijat ilmassa ja merellä, laiva vain Saaristossa
   | 'powderCart' | 'necromancer'      // vain Brute
   | 'griffinRider' | 'weatherMage'    // vain Noble
   | SkeletonKind;

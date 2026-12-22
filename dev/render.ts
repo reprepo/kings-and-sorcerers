@@ -33,7 +33,7 @@ const truth = Uint8Array.from(ROWS.join(''), (c) => '.t^~=hK'.indexOf(c));
 for (let y = 78; y < 81; y++) truth.fill(T.GRASS, y * N + 77, y * N + 80); // oma päärakennus tulee rakennuslistasta
 for (const [x, y] of [[82, 71], [63, 70], [27, 25], [45, 60]]) for (const i of [y * N + x, (y + 1) * N + x]) truth.fill(T.MINE, i, i + 2);
 const eco = ['village', 'stages', 'fire', 'big', ...NEW_SCENES].includes(scene);
-const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, decoy: 3, fighter: 9, bomber: 8, airTransport: 8, transportShip: 7, fighterShip: 8, antiAirShip: 8, battleship: 8, flagship: 9, fireShip: 6, submarine: 9, shieldBearer: 7, centaur: 8, powderCart: 6, minelayer: 9, pigeon: 5, griffinRider: 9, weatherMage: 8, necromancer: 8, apprentice: 8, skeleton: 7, skeletonArcher: 8, skeletonRider: 8 };
+const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, decoy: 3, fighter: 9, bomber: 8, airTransport: 8, transportShip: 7, fighterShip: 8, antiAirShip: 8, battleship: 8, flagship: 9, fireShip: 6, submarine: 9, shieldBearer: 7, centaur: 8, powderCart: 6, minelayer: 9, pigeon: 5, scoutPlane: 10, scoutShip: 10, griffinRider: 9, weatherMage: 8, necromancer: 8, apprentice: 8, skeleton: 7, skeletonArcher: 8, skeletonRider: 8 };
 const faction = (q.get('faction') ?? 'noble') as Faction;
 
 const view: GameView = {

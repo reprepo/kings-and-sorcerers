@@ -45,7 +45,7 @@ export function suits(u: Unit, t: Unit, spell: SpellKind): boolean {
   if (spell === 'heal') return healable(u, t);
   if (spell === 'lightning') return lightningHits(u.team, t);
   if (spell !== 'mindControl') return friendly(u, t);
-  if (isCarrierOfNews(t.kind)) return t.team !== u.team && !t.thrall; // myös kyyhky, ainoana lentävänä
+  if (isCarrierOfNews(t.kind)) return t.team !== u.team && !t.thrall; // myös kyyhky ja tiedustelukone, ainoina lentävinä
   if (u.kind === 'apprentice') return false;
   return t.team !== u.team && !t.thrall && !t.raised && !isChief(t.kind) && !flies(t.kind) && capturable(t) && !(t.looks && (dist(u, t) <= UNMASK || flies(t.looks)));
 }
