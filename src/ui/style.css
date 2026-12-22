@@ -1114,6 +1114,7 @@ input::placeholder { color: #75603f; }
 .valheet + .pino { display: grid; grid-template-columns: 1fr 1fr; }
 .valheet[hidden] + .pino { grid-template-columns: 1fr; }
 .valheet + .pino > button { padding-inline: 6px; }
+.valheet + .pino > p { grid-column: 1 / -1; }
 .valheet + .pino > button:is(:first-child, :last-child:nth-child(odd)) { grid-column: 1 / -1; }
 .valheet ul { margin: 6px 0 8px; padding-left: 20px; }
 .valheet li { margin-bottom: 5px; }
@@ -1298,7 +1299,7 @@ input::placeholder { color: #75603f; }
 @media (min-width: 1540px) { .ui-piilotettu .minimap { top: 10px; } }
 
 /* Pitkäkin lista väärennöksistä pysyy omassa laatikossaan, ja napit jäävät näkyviin */
-.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 520px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
+.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 545px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
 .valheet .selaus { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .valheet .selaus[hidden] { display: none; }
 .valheet .selaus button { min-height: 30px; padding: 3px 12px; font-size: 14px; }
