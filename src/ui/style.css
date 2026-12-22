@@ -209,6 +209,26 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
   0%, 100% { fill: var(--punainen); }
   50% { fill: #b8402c; }
 }
+/* Elossa olevat kuninkaat: oma puoli sinisellä, viholliset punaisella. Lista aukeaa lukujen alle. */
+.hud-kuninkaat { position: relative; display: inline-flex; align-items: center; }
+.kuningasluvut { gap: 7px; padding: 3px 8px; font-size: 17px; }
+.kuningasluvut .kuvake svg { width: 20px; height: 20px; }
+.kuningasluvut .omat, .kuningaslista .omat h3 { color: var(--sininen); }
+.kuningasluvut .viholliset, .kuningaslista .viholliset h3 { color: var(--punainen); }
+.kuningaslista { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 20; width: 470px; padding: 9px 13px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; white-space: normal; line-height: 1.25; }
+.kuningaslista::before { content: ''; position: absolute; left: 0; right: 0; top: -10px; height: 10px; } /* hiiri pääsee luvuista listaan */
+.kuningaslista section { min-width: 0; }
+.kuningaslista section + section { padding-left: 18px; margin-left: -18px; background: no-repeat left center / 3px 100% var(--viiva-pysty); }
+.kuningaslista h3 { font-size: 15px; }
+.kuningaslista ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.kuningaslista li { display: flex; align-items: baseline; gap: 7px; }
+.kuningaslista li > span:last-child { min-width: 0; }
+.kuningaslista strong, .kuningaslista small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kuningaslista strong { font-size: 14.5px; font-weight: 600; }
+.kuningaslista small { font-size: 13px; color: #543f29; }
+.kuningaslista .kaatunut { opacity: .6; }
+.kuningaslista .kaatunut strong { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.kuningaslista p { margin: 7px 0 0; font-size: 13px; font-style: italic; }
 /* Kapea ikkuna, pitkä kieli tai sääpilleri: Hud.fitTopBar lisää tiivistysasteita, kunnes palkki mahtuu. */
 .nopeus .lyhyt { display: none; }
 .ylapalkki.tiivis-1 { gap: 7px; padding: 6px 9px; }
