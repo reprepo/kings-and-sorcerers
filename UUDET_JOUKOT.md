@@ -64,6 +64,7 @@ Kentauri, griippiratsastaja, ruutikärry, miinalaiva, säävelho ja manaaja vaat
 * **Nopeus on 3,3**, jotta ratsumies (3,9) saa sen kiinni. Nopeudella 3,6 kentauri ehtisi ampua takaa-ajajaa noin 9 kertaa, nopeudella 3,3 noin 5 kertaa.
 * **Heikkous:** hauras. Ratsumiehen × 1,5 -lisävahinko jousimiehiin koskee myös kentauria, samoin keihäsmiehen × 2,5 ratsuväkeen. *(ehdotus)*
 * Osuu maahan, ilmaan ja laivoihin kuten jousimies. *(ehdotus)*
+* Lumber millin jouset (kantama) ja nuolet (vahinko) parantavat myös kentauria (`docs/VAIHE2B.md`, Rakennukset).
 
 ### Ruutikärry (Brute)
 
