@@ -22,9 +22,9 @@ tekoäly rakentuvat sen päälle. Koodi, kommentit, testien nimet ja commit-vies
 
 ## Tiimityö
 
-Tässä projektissa työskentelee usein monta Claude Code -istuntoa rinnakkain: lisäysistuntoja (`/lisays`),
-bugijahti (`/bugijahti`) ja katselmus (`/katselmus`). Yleiset säännöt: `~/.claude/tiimi/SAANNOT.md`.
-Tämä osio täsmentää ne tälle projektille.
+Tässä projektissa työskentelee usein monta Claude Code -istuntoa rinnakkain (`/tiimi`): lisäykset,
+bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja designer. Yleiset säännöt:
+`~/.claude/tiimi/SAANNOT.md`. Tämä osio täsmentää ne tälle projektille.
 
 ### Haarat ja työpuut
 
@@ -36,12 +36,21 @@ Tämä osio täsmentää ne tälle projektille.
 ### Testit
 
 - Yksi tiedosto: `npx vitest run tests/X.test.ts --maxWorkers=1`
-- Koko sarja: `npx vitest run`. Vain koordinoiva istunto, kerran ennen mergeä, eikä samaan aikaan muiden
-  ajojen kanssa.
+- Koko sarja: `npx vitest run`. Vain merge-vuorolla (`tiimi vuoro ota "<istunnon nimi>" --odota 9`),
+  kerran ennen mergeä. Kaksi yhtäaikaista koko sarjan ajoa kaataa koneen.
 - Tyyppitarkistus: `npx tsc --noEmit`
-- `tests/speed.test.ts` mittaa aikaa ja epäonnistuu kuormitetulla koneella. Aja se yksin hiljaisena hetkenä
-  ennen kuin pidät sitä rikkinäisenä.
+- Suorituskyvyn mittaus: `npx vitest run tests/speed.test.ts`. Se mittaa aikaa ja epäonnistuu
+  kuormitetulla koneella: aja se yksin hiljaisena hetkenä ennen kuin pidät sitä rikkinäisenä.
 - vitest piilottaa konsolitulosteen: kirjoita mittausten tulokset tiedostoon (`writeFileSync`).
+
+### Sovellus
+
+- Käynnistys: `npm run dev`, osoite `http://localhost:5173`. Verkkopeliä varten lisäksi `npm run host`.
+- Kehityssivut yksittäisten näkymien katseluun: `dev/render.html?scene=<nimi>` (kohtaukset on lueteltu
+  `dev/render.ts`:n alussa), `dev/ui.html` ja `dev/sea.html`.
+- Kuvakaappaukset tallennetaan kansioon `.claude/screenshots/<aihe>/`. Kansio ei ole versionhallinnassa.
+- Käyttöliittymän vaatimukset: mikään näkymä ei saa vaatia sivun vierittämistä, kun ikkuna on vähintään
+  1366 × 650. Keskustelu ja tapahtumaloki saavat vieriä omassa laatikossaan. Vain työpöytäselain.
 
 ### Kuorma
 
@@ -80,5 +89,3 @@ Näitä ei raportoida bugeina eikä muuteta ilman käyttäjän pyyntöä:
   kehityksessä. Älä tee sääntöä, joka auttaa vain yhtä siementä.
 - **Mainin liike:** mainiin tulee muutoksia muista istunnoista kesken työn. Yhdistä tuore `origin/main`
   ennen lopullista mittausta ja ennen mergeä.
-- **Käyttöliittymä:** mikään näkymä ei saa vaatia sivun vierittämistä, kun ikkuna on vähintään 1366 × 650.
-  Keskustelu ja tapahtumaloki saavat vieriä omassa laatikossaan.
