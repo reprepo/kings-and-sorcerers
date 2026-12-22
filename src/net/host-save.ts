@@ -51,6 +51,7 @@ const tokenOf = (r: MatchRecord): string => { const s = r.room.seats[r.room.host
 export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineServer; key: () => string }, flushMs = FLUSH_MS): SaveJournal {
   let record: MatchRecord | null = null, state: (() => JournalState) | null = null;
   let pending: JournalEntry[] = [], seq = 0, count = 0, ok = false;
+  let held = false; // palvelin sammui yhteyden katkettua: tallennus jää ennalleen, eikä siihen enää kirjoiteta
   let timer: ReturnType<typeof setInterval> | null = null;
   let chain: Promise<void> = Promise.resolve();
   let writing = false, again = false; // kirjoitus on kesken / sen aikana pyydettiin uutta
@@ -74,7 +75,7 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
    * Kirjoittaa kertyneet syötteet ja tilan. Jos edellinen kirjoitus on vielä kesken, tämä tehdään sen valmistuttua
    * silloisella tilalla: tallennus on aina yhden tapahtuman verran ehjä, eikä hidas levy kasaa kirjoituksia jonoon.
    */
-  const flush = (): void => {
+  const write = (): void => {
     if (ok && touch && !state) { touch(); return; }
     if (!ok || !record || !state) return;
     if (writing) { again = true; return; }
@@ -87,31 +88,40 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
       if (!ok) return; // tallennus lopetettiin ennen vuoroa
       await db.write(meta, chunk);
       writing = false;
-      if (again) { again = false; flush(); }
+      if (again) { again = false; write(); }
     });
   };
+  const flush = (): void => { if (!held) write(); };
   const tick = (): void => { if (timer) clearInterval(timer); timer = setInterval(flush, flushMs); };
   return {
-    get live() { return ok; },
+    get live() { return ok && !held; },
     begin(rec, st) {
       stop();
+      held = false;
       record = rec; state = st; seq = 0; count = 0; ok = true;
       queue(() => db.remove(id)); // edellisen ottelun palat pois
       flush();
       tick();
     },
     resume(st) {
-      if (!record) return;
+      if (!record || held) return;
       state = st; ok = true; touch = null;
       flush();
       tick();
     },
     add(e) {
-      if (!ok || !state) return;
+      if (!ok || !state || held) return;
       pending.push(e);
       if (++count > MAX_ENTRIES) { stop(); queue(() => db.remove(id)); }
     },
     flush,
+    keep() {
+      if (held) return;
+      if (timer) { clearInterval(timer); timer = null; }
+      write(); // viimeiset syötteet talteen (palautuksen aikana vain aika uudistuu)
+      touch = null;
+      held = true;
+    },
     end() {
       const was = record !== null;
       stop();
@@ -121,6 +131,7 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
     async load() {
       const got = await db.load(id);
       if (!got || got.meta.build !== BUILD) return null;
+      held = false;
       record = got.meta.record; seq = got.meta.seq; count = got.meta.count; state = null;
       ok = true; // tallennus on ehjä, vaikka ottelu vasta palautuu: sivun sulkeutuessa luoja voi palata yhä
       // Paluuaika alkaa alusta. Poistettua tallennusta ei kirjoiteta takaisin.

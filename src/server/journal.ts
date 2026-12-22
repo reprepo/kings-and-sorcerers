@@ -63,6 +63,11 @@ export interface Journal {
   add(e: JournalEntry): void;
   /** Tallentaa heti, esimerkiksi sivun sulkeutuessa. */
   flush(): void;
+  /**
+   * Palvelin sammuu, mutta kukaan ei lähtenyt tarkoituksella (luojan yhteys katkesi): viimeiset syötteet kirjoitetaan,
+   * ja tallennus jää, jotta luoja voi palata siihen. Tämän jälkeen siihen ei kirjoiteta.
+   */
+  keep(): void;
   /** Ottelu päättyi tai huone suljettiin tarkoituksella: tallennus poistetaan. */
   end(): void;
   /** Tallennus on käynnissä ja ehjä, joten luoja voi palata. */
