@@ -5,7 +5,7 @@ import { haloed, head, type UnitLook } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
 import { arm, beard, fur, hand, helmet, kit, rod, type Kit } from './troops';
 
-export type Aircraft = 'fighter' | 'bomber' | 'airTransport';
+export type Aircraft = 'fighter' | 'bomber' | 'airTransport' | 'scoutPlane';
 
 /** Siiven iskun asennot, iskun kesto ja alaspäin iskun osuus kierroksesta. Isku alas on nopea, nousu verkkainen. */
 export const FLAPS = 12;
@@ -295,15 +295,80 @@ function bruteTransport(p: Pen, k: Kit): void {
   ladder(p, k, 160, 262, 292);
 }
 
+// ---- Tiedustelukone ---- (laatikko 212 x 176, rungon pohja kohdassa 104, 160) Aseeton liidin: kaukoputki ja karttakäärö kertovat tehtävän.
+/** Kaukoputki lentäjän silmästä keulaan päin. */
+function spyglass(p: Pen, k: Kit, x: number, y: number, s = 1): void {
+  rod(p, k, [x, y], [x + 16 * s, y - 3 * s], 5 * s, k.brute ? k.horn : k.gold); rod(p, k, [x + 14 * s, y - 2.6 * s], [x + 30 * s, y - 5.6 * s], 7.5 * s, k.brute ? k.leather : k.main);
+  p.oval(x + 31 * s, y - 5.8 * s, 3 * s, 5.4 * s, k.look === 'live' ? '#bfe3ee' : k.paper, 2.2);
+}
+/** Karttakäärö hihnassa rungon kyljessä. */
+function mapRoll(p: Pen, k: Kit, x: number, y: number): void {
+  p.shape([[x - 17, y - 6], [x + 17, y - 7], [x + 17, y + 6], [x - 17, y + 7]], k.paper, 2.6, k.ink, 0.1);
+  p.oval(x + 17, y, 3.6, 6.6, k.paper, 2.2); p.line([[x - 6, y - 7], [x - 6, y + 7]], 3.4, k.main);
+}
+function noblePlane(p: Pen, k: Kit): void {
+  const live = k.look === 'live';
+  // Pyrstö: pystyvakain ja kultareuna
+  p.shape([[40, 132], [8, 96], [26, 92], [58, 122]], k.main, 3, k.ink, 0.25); p.line([[10, 97], [26, 93]], 3, k.gold);
+  p.shape([[44, 132], [4, 134], [0, 142], [44, 142]], k.paper, 2.6, k.ink, 0.2);
+  // Siro runko, joka kapenee pyrstöön
+  p.within([[30, 128], [70, 126], [130, 122], [168, 122], [186, 132], [170, 146], [120, 158], [88, 156], [50, 142]], k.main, 3.8, () => {
+    p.shape([[0, 146], [212, 136], [212, 176], [0, 176]], k.dark, 0, k.ink, 0);
+    p.line([[36, 134], [110, 140], [186, 132]], 5.5, k.ink); p.line([[36, 134], [110, 140], [186, 132]], 2.8, k.gold);
+    if (live) p.line([[70, 129], [150, 125]], 3, 'rgba(255,255,255,.4)');
+  }, 0.5, k.ink);
+  p.oval(184, 132, 6, 7, k.gold, 2.4);
+  mapRoll(p, k, 84, 150);
+  // Lentäjä kurkistaa kaukoputkeen
+  p.shape([[112, 126], [114, 106], [138, 106], [142, 124]], k.main, 2.8, k.ink, 0.4);
+  head(p, k, 126, 92, 0.72); helmet(p, k, 126, 91, 0.72);
+  arm(p, k, [[132, 112], [146, 106], [148, 96]], 8, k.dark); spyglass(p, k, 138, 93); hand(p, k, 150, 93, 4.6);
+  // Yksi pitkä siipi lentäjän yllä: kangasta, raidat ja tuet
+  for (const x of [92, 156]) { p.line([[x, 56], [x + 4, 128]], 6, k.ink); p.line([[x, 56], [x + 4, 128]], 2.6, k.gold); }
+  p.within([[18, 42], [60, 34], [180, 32], [206, 44], [182, 56], [60, 60], [24, 56]], k.paper, 3.6, () => {
+    for (const x of [44, 104, 164]) p.shape([[x, 20], [x + 24, 20], [x + 26, 70], [x + 2, 70]], k.main, 0, k.ink, 0);
+    if (live) p.shape([[0, 50], [212, 48], [212, 70], [0, 70]], 'rgba(40,30,60,.2)', 0, k.ink, 0);
+  }, 0.5, k.ink);
+  p.line([[20, 42], [60, 34], [180, 32], [204, 43]], 6, k.ink); p.line([[20, 42], [60, 34], [180, 32], [204, 43]], 2.6, k.gold);
+}
+function brutePlane(p: Pen, k: Kit): void {
+  const live = k.look === 'live';
+  // Ohjain: luukolmio, josta tähystäjä riippuu
+  p.line([[100, 56], [84, 132]], 7, k.ink); p.line([[100, 56], [84, 132]], 3.2, k.horn);
+  p.line([[104, 56], [138, 128]], 7, k.ink); p.line([[104, 56], [138, 128]], 3.2, k.horn);
+  // Tähystäjä makaa nahkavaljaissa: jalat taakse, turkki hartioilla
+  p.line([[96, 52], [76, 136]], 2.2, k.ink); p.line([[106, 52], [118, 128]], 2.2, k.ink);
+  p.shape([[22, 138], [18, 128], [54, 128], [60, 146], [26, 148]], k.leather, 3, k.ink, 0.4);
+  p.within([[48, 128], [92, 122], [126, 122], [134, 138], [118, 154], [70, 154], [48, 146]], k.main, 3.6, () => {
+    p.line([[72, 116], [78, 160]], 6, k.ink); p.line([[72, 116], [78, 160]], 3, k.leather);
+    if (live) p.shape([[40, 144], [140, 140], [140, 162], [40, 162]], 'rgba(20,10,10,.25)', 0, k.ink, 0);
+  }, 0.5, k.ink);
+  mapRoll(p, k, 88, 156);
+  fur(p, k, 122, 124, 16, 9);
+  head(p, k, 142, 112, 0.74); beard(p, k, 148, 119, 0.6); helmet(p, k, 142, 111, 0.74);
+  arm(p, k, [[126, 134], [146, 134], [160, 120]], 9, k.main); spyglass(p, k, 156, 114); hand(p, k, 166, 114, 5);
+  // Nahkasiipi: paikat, luukaaret ja repaleinen jättöreuna
+  p.within([[200, 40], [150, 24], [100, 18], [46, 26], [6, 48], [24, 52], [34, 66], [58, 56], [80, 70], [104, 58], [130, 70], [152, 54], [176, 60]], k.fur, 3.8, () => {
+    p.shape([[70, 10], [122, 10], [122, 80], [76, 80]], k.main, 0, k.ink, 0);
+    p.shape([[140, 32], [164, 36], [160, 50], [138, 48]], k.furDark, 2.4, k.ink, 0.1);
+    p.shape([[36, 36], [56, 32], [58, 46], [40, 50]], k.furDark, 2.4, k.ink, 0.1);
+    if (live) p.shape([[0, 50], [212, 46], [212, 80], [0, 80]], 'rgba(40,20,10,.25)', 0, k.ink, 0);
+  }, 0.3, k.ink);
+  for (const [x, y] of [[34, 64], [80, 68], [130, 68], [176, 58]]) { p.line([[102, 20], [x, y]], 5.4, k.ink); p.line([[102, 20], [x, y]], 2.4, k.horn); }
+  p.line([[200, 40], [150, 24], [100, 18], [46, 26], [6, 48]], 7, k.ink); p.line([[200, 40], [150, 24], [100, 18], [46, 26], [6, 48]], 3.2, k.horn);
+  p.shape([[94, 22], [102, 2], [110, 22]], k.horn, 2.4, k.ink, 0.1);
+}
+
 type Draw = (p: Pen, k: Kit, flap: number | null) => void;
 const AIRCRAFT: Record<Aircraft, [Draw, Draw]> = {
-  fighter: [nobleFighter, bruteFighter], bomber: [nobleBomber, bruteBomber], airTransport: [nobleTransport, bruteTransport],
+  fighter: [nobleFighter, bruteFighter], bomber: [nobleBomber, bruteBomber], airTransport: [nobleTransport, bruteTransport], scoutPlane: [noblePlane, brutePlane],
 };
 /** Laatikot: leveys, korkeus, ankkuri ja leveys ruutuina. Ankkuri on koneen pohjassa. Hävittäjän laatikossa on tilaa alas lyödyille siiville. */
 export const AIR_BOX: Record<Aircraft, { w: number; h: number; ax: number; ay: number; tiles: number }> = {
   fighter: { w: 212, h: 196, ax: 98, ay: 146, tiles: 2.5 },
   bomber: { w: 256, h: 232, ax: 122, ay: 214, tiles: 3.45 },
   airTransport: { w: 300, h: 300, ax: 154, ay: 282, tiles: 4.3 },
+  scoutPlane: { w: 218, h: 176, ax: 104, ay: 162, tiles: 2.3 },
 };
 
 /** Kone. flap = siiven iskun asento 0..FLAPS-1, null = siivet ylhäällä paikallaan. */
