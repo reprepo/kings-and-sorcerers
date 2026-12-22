@@ -309,7 +309,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.karsittu .loitsu { padding-block: 2px 5px; min-height: 0; }
 .kulma.karsittu .loitsut { row-gap: 3px; }
 .kulma.karsittu .kaskyt { gap: 2px 5px; }
-.kulma.karsittu .kaskyt button { min-height: 30px; padding-block: 2px; }
+.kulma.karsittu .kaskyt button { min-height: 30px; padding-block: 2px 7px; }
 .kulma.leveys-3 .lajit.monta .statsit { display: none; }
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .kokoontuminen .kaskyt { flex-direction: row; }
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .kokoontuminen .kaskyt > div { flex: 1 1 auto; flex-wrap: nowrap; }
@@ -1213,7 +1213,8 @@ input::placeholder { color: #75603f; }
 .nakymaton { color: #54308c; font-weight: 600; }
 .manarivi { display: flex; align-items: center; gap: 6px; }
 .manarivi > .kuva { width: 20px; height: 20px; }
-.manat { flex: 1; display: flex; gap: 10px; }
+.manat { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.manarivi:has(.manat > :nth-child(4)) h3 { position: absolute; clip-path: inset(50%); } /* neljän loitsijan mana yhdelle riville */
 .manat > span { flex: 1 1 0; display: flex; align-items: center; gap: 5px; font-size: 14px; white-space: nowrap; }
 .manat .palkki { flex: 1 1 auto; min-width: 16px; }
 .manat .vanha .palkki::after { background-image: var(--kehys-haalea); }
