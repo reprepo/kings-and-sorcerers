@@ -401,12 +401,12 @@ describe('kuorman palautus', () => {
 
   it('liikekäskyn jälkeen työläinen jää perille kuorma olalla, ja palautuskäsky vie sen varastoon', () => {
     const a = withMine(), u = loaded(a), { gold } = a.me;
-    a.command({ unitIds: [u.id], points: [p(28.5, 24.5)] });
+    a.command({ unitIds: [u.id], points: [p(24.5, 20.5)] });
     a.until(() => !u.current);
     a.run(5 * TPS);
     expect(u.carrying).toBe('gold');
-    expect(gap(u, p(28.5, 24.5))).toBeLessThan(1);
-    a.command({ unitIds: [u.id], kind: 'deliver', points: [p(28.5, 24.5)], resource: 'gold' });
+    expect(gap(u, p(24.5, 20.5))).toBeLessThan(1);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [p(24.5, 20.5)], resource: 'gold' });
     a.until(() => u.carrying === null);
     expect(a.me.gold).toBe(gold + 10);
     a.run(5 * TPS);
@@ -415,10 +415,10 @@ describe('kuorman palautus', () => {
 
   it('rakentamisen jälkeen kuorma viedään itse, vaikka välissä olisi annettu liikekäsky', () => {
     const a = withMine(), u = loaded(a);
-    a.command({ unitIds: [u.id], points: [p(26.5, 24.5)] });
+    a.command({ unitIds: [u.id], points: [p(24.5, 20.5)] });
     a.until(() => !u.current);
     rich(a);
-    a.command({ unitIds: [u.id], ...build('farm', 28, 24) });
+    a.command({ unitIds: [u.id], ...build('farm', 22, 21) });
     a.until(() => a.w.buildings.some((b) => b.kind === 'farm' && b.done));
     expect(u.carrying).toBe('gold');
     const { gold } = a.me;
