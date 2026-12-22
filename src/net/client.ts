@@ -15,6 +15,7 @@ const RETRY_MS = [300, 700, 1500, 3000];
 const GIVE_UP_MS = 75_000;   // palvelin odottaa 60 s
 const HOST_WAIT_MS = HOST_RETURN_MS; // poissa olevaa huoneen luojaa odotetaan näin kauan
 const SILENCE_MS = 16_000;   // palvelin lähettää jotain vähintään 5 s välein
+const QUIET_MS = 3_000;      // ottelun aikana luoja lähettää näkymän joka askeleella: näin pitkä hiljaisuus on jo merkki
 const LATE_MS = 1_000;       // näin paljon myöhässä lauennut ajastin kertoo nukkuneesta laitteesta
 const CHAT_KEPT = 100;
 
@@ -33,6 +34,11 @@ export interface LobbyState {
   error: string | null;        // viimeisin virhe suomeksi pelaajalle näytettäväksi
   /** Yhteys katkesi, koska huoneen luoja on poissa. Häntä odotetaan HOST_RETURN_MS. */
   hostAway: boolean;
+  /**
+   * Vieraalle: ottelu on käynnissä, mutta luojasta ei ole kuulunut QUIET_MS:iin, vaikka hänen pitäisi lähettää näkymä joka
+   * askeleella. Hän on luultavasti poissa (sivu sulkeutui, verkko katkesi), mutta yhteys on vielä auki.
+   */
+  hostQuiet: boolean;
 }
 export interface TokenStore { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 export interface SocketLike {
@@ -46,7 +52,7 @@ export interface SocketLike {
 export type SocketFactory = (first: ClientMessage) => SocketLike;
 export interface LobbyOptions { url?: string; store?: TokenStore | null; connect?: SocketFactory }
 
-const EMPTY: LobbyState = { connection: 'off', room: null, game: null, status: null, eliminated: null, end: null, matchPlayers: null, spectatorAllowed: null, chat: [], error: null, hostAway: false };
+const EMPTY: LobbyState = { connection: 'off', room: null, game: null, status: null, eliminated: null, end: null, matchPlayers: null, spectatorAllowed: null, chat: [], error: null, hostAway: false, hostQuiet: false };
 const defaultUrl = (): string => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}`;
 const defaultStore = (): TokenStore | null => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
@@ -211,15 +217,31 @@ export class LobbyClient {
       else this.lost(ws, e.code);
     };
   }
-  /** Hiljaiseksi jäänyt yhteys on poikki, vaikka selain ei sitä huomaisi. */
+  /**
+   * Hiljaiseksi jäänyt yhteys on poikki, vaikka selain ei sitä huomaisi. Kutsutaan jokaisella viestillä. Ottelun aikana
+   * vieras näkee jo QUIET_MS:n jälkeen, että luojaa odotetaan (hostQuiet), mutta yhteys suljetaan vasta SILENCE_MS:n jälkeen.
+   */
   private guard(ws: SocketLike): void {
+    if (this.now.hostQuiet) this.set({ hostQuiet: false });
+    this.arm(ws, QUIET_MS, () => {
+      if (this.expectsViews()) this.set({ hostQuiet: true });
+      this.arm(ws, SILENCE_MS - QUIET_MS, () => this.lost(ws));
+    });
+  }
+  private arm(ws: SocketLike, ms: number, fire: () => void): void {
     if (this.watchdog) clearTimeout(this.watchdog);
-    const due = performance.now() + SILENCE_MS;
+    const due = performance.now() + ms;
     this.watchdog = setTimeout(() => {
       if (this.ws !== ws) return;
       // Ajastin itse myöhästyi: laite tai välilehti nukkui. Yhteys voi olla kunnossa, ja luojalla sulkeminen lopettaisi huoneen kaikilta.
-      if (performance.now() - due > LATE_MS) this.guard(ws); else this.lost(ws);
-    }, SILENCE_MS);
+      if (performance.now() - due > LATE_MS) this.guard(ws); else fire();
+    }, ms);
+  }
+  /** Tuleeko vieraalle nyt näkymä joka askeleella: ottelu käynnissä, eikä se ole tauolla, odota ketään tai palaudu. */
+  private expectsViews(): boolean {
+    const { room, game, end, eliminated, status } = this.now;
+    if (!room || room.phase !== 'match' || !game || end || eliminated || room.seats[room.you]?.host) return false;
+    return !status || (!status.paused && status.waiting.length === 0 && status.restoring === undefined);
   }
   /** code = sulkemiskoodi. CLOSE.hostAway kertoo, että huoneen luoja on poissa: häntä odotetaan kauemmin. */
   private lost(ws: SocketLike, code?: number): void {
@@ -230,7 +252,7 @@ export class LobbyClient {
     if (this.now.connection !== 'retrying' && this.now.connection !== 'connecting') { this.lostAt = performance.now(); this.tries = 0; }
     const hostAway = this.now.hostAway || code === CLOSE.hostAway;
     if (performance.now() - this.lostAt > (hostAway ? HOST_WAIT_MS : GIVE_UP_MS)) { this.drop(netErrorText(hostAway ? 'hostLost' : 'lost')); return; }
-    this.set({ connection: 'retrying', hostAway });
+    this.set({ connection: 'retrying', hostAway, hostQuiet: false });
     // Luojan huonetta ei ole muualla kuin hänen omassa selaimessaan: vieraana siihen ei voi palata.
     const make = this.restoring ?? this.connect;
     this.timer = setTimeout(() => this.open({ t: 'rejoin', token }, 'retrying', make), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)]);

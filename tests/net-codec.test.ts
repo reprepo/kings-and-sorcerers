@@ -66,6 +66,18 @@ function mutate(v: GameView, rnd: (n: number) => number): GameView {
 }
 
 describe('näkymän muutokset', () => {
+  it('autolautan ruuman kuormat (OwnView.loads) tulevat perille, muuttuvat ja katoavat', () => {
+    const send = pipe(), v = createMatch(setup('ruuma')).seat(0).view();
+    const withLoads = (loads?: { gold: number; wood: number }): GameView => ({ ...v, own: v.own.map((u, i) => {
+      const { loads: _old, ...rest } = u;
+      return i === 0 && loads ? { ...rest, loads } : rest;
+    }) });
+    for (const view of [withLoads({ gold: 40, wood: 20 }), withLoads({ gold: 0, wood: 30 }), withLoads(), withLoads({ gold: 10, wood: 0 })]) {
+      const { back } = send(view);
+      expect(back).toEqual(view);
+      expect(back.own[0].loads).toEqual(view.own[0].loads);
+    }
+  });
   it('satunnaiset muutokset palautuvat täsmälleen, eikä vanha näkymä muutu jälkikäteen', () => {
     for (let round = 0; round < 6; round++) {
       const rnd = random(round + 1), send = pipe();

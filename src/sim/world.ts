@@ -39,7 +39,8 @@ export interface Step {
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
   ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
-  riders?: { seq: number; ids: number[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts)
+  riders?: { seq: number; ids: number[]; back?: Step }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
+  //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin
   ferried?: boolean;       // unload: kyydissä olevien uusi kohde, jonne heidän lauttansa vie heidät. Noutorannassa ei odoteta (ferry.ts)
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
@@ -50,7 +51,12 @@ export interface FerryState { seq: number; until: number; aboard: number; left: 
 /** Autolautan sukkulointi keräämään viedyille työläisille (ferry.ts). dock = lautan paikka keruusaaren rannassa, board = rannan
  *  kohta, jossa työläiset luovuttavat kuormansa, home = purkupaikka kotisaarella (matkalla sinne), leg = mitä lautta tekee nyt,
  *  lastAt = viimeisin luovutus tai saapuminen laituriin, handed = luovutuksia edellisen lähdön jälkeen. */
-export interface Shuttle { workers: number[]; dock: Vec; board: Vec; home: Vec | null; leg: 'toDock' | 'dock' | 'home'; lastAt: number; handed: number }
+/** Autolautan sukkulointi (ferry.ts). leg: toDock = palaa laituriin, dock = ottaa kuormia vastaan, home = vie kuormat kotisaaren
+ *  rantaan, unload = purkaa niitä kotisaaren rannassa (Hold.unload). */
+export interface Shuttle { workers: number[]; dock: Vec; board: Vec; home: Vec | null; leg: 'toDock' | 'dock' | 'home' | 'unload'; lastAt: number; handed: number }
+/** Kuljetuksen ruuman kuormat. unload = purku käynnissä varastosaaren rannassa: alkoi tikillä since paikassa at, ja kuormat
+ *  kirjataan tuloiksi aikaisintaan tikillä until (työläisen kävely rannasta varastoon, ferry.ts unloadHold). */
+export interface Hold { gold: number; wood: number; unload?: { since: number; until: number; at: Vec } }
 
 /** Käsky sellaisena kuin se lähtee kuninkaalta. */
 export interface Order {
@@ -178,6 +184,7 @@ export interface Report {
   aboard: number; cargo: number[];
   job: Job | null; carrying: Gather['kind'] | null;
   duty?: FerryDuty;         // autolautan tehtävä (ferry.ts)
+  loads?: { gold: number; wood: number }; // autolautan ruuman kuormat, puuttuu tyhjältä
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
   tick: number;
@@ -354,7 +361,7 @@ export interface Unit {
   cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
   ferry: FerryState | null; // autolautta noutorannassa (ferry.ts)
   shuttle: Shuttle | null; // autolautta sukkuloi keräävien työläisten kuormia kotisaarelle (ferry.ts)
-  loads: { gold: number; wood: number } | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
+  loads: Hold | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
@@ -375,13 +382,14 @@ export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
     | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
-    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate';
+    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate' | 'ferryEmpty' | 'holdLost';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
   unit?: UnitKind;    // betrayed: kohteena oleva joukko, caught: automaattihallinnan saalis
   what: BuildingKind | null;
   research?: UpgradeKind | ResearchKind;
-  wood?: number;      // dismantled: palautettu puu
+  wood?: number;      // dismantled: palautettu puu, holdLost: ruuman mukana menetetty puu
+  gold?: number;      // holdLost: ruuman mukana menetetty kulta
   at: Vec;
   unitId: number; // 0 = koskee rakennusta, josta tiedetään aina
 }
@@ -550,6 +558,8 @@ export const damageOf = (w: World, u: Unit): number => u.raised?.damage ?? w.pla
 export const dist = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
 export const tileOf = (v: Vec, size = MAP_SIZE): number => idx(Math.floor(v.x), Math.floor(v.y), size);
 export const vec = (v: Vec): Vec => ({ x: v.x, y: v.y });
+/** Kuljetuksen ruuman kuormat kopiona, tai undefined, kun ruuma on tyhjä (ferry.ts). */
+export const holdOf = (u: Unit): { gold: number; wood: number } | undefined => (u.loads && u.loads.gold + u.loads.wood > 0 ? { gold: u.loads.gold, wood: u.loads.wood } : undefined);
 
 export const NO_AUTOCAST: AutoCast = { mindControl: false, heal: false, raiseDead: false, repair: false };
 

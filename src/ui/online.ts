@@ -205,7 +205,7 @@ export function waitingFor(r: RoomView): string {
 
 // ---- Ottelun aikana ----
 /** Tila ja hetki, jolloin se saapui. Laskurit lasketaan siitä. */
-export interface NetNow { connection: LobbyState['connection']; status: LobbyState['status']; at: number; lostAt: number | null; names: readonly string[]; you: number; hostAway?: boolean }
+export interface NetNow { connection: LobbyState['connection']; status: LobbyState['status']; at: number; lostAt: number | null; names: readonly string[]; you: number; hostAway?: boolean; hostQuiet?: boolean }
 export interface Notice { title: string; text: string; button: 'resume' | 'leave' | null; enabled: boolean }
 const GRACE_MS = 60_000;
 /** Luojan palautuksen edistyminen prosentteina. */
@@ -234,6 +234,14 @@ export function matchNotice(n: NetNow, now: number): Notice | null {
       text: left
         ? (fi ? `Yritetään palata peliin. Peli odottaa sinua vielä noin ${left} s.` : `Trying to reconnect. The match will wait about ${left} s.`)
         : (fi ? 'Yritetään yhä palata peliin.' : 'Still trying to reconnect.'),
+      button: 'leave', enabled: true,
+    };
+  }
+  if (n.hostQuiet) {
+    // Luojasta ei ole kuulunut hetkeen, vaikka ottelu on käynnissä: hänen sivunsa sulkeutui tai yhteys katkesi.
+    return {
+      title: fi ? 'Odotetaan huoneen luojaa…' : 'Waiting for the host…',
+      text: fi ? 'Huoneen luojasta ei ole kuulunut hetkeen. Peli jatkuu, kun yhteys häneen palaa.' : 'The host has gone quiet. The match continues when they are back.',
       button: 'leave', enabled: true,
     };
   }

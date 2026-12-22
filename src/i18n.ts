@@ -531,6 +531,8 @@ export type LogMsg =
   | { k: 'ferryNoShore' } | { k: 'ferryNoMessenger' } | { k: 'ferryComing' } | { k: 'ferryComingAir' }
   | { k: 'noFreeCarrier' } // autolautta: toiselle saarelle lähteville ei ole vapaata kuljetusta
   | { k: 'ferryLate' } // autolautta ei tullut ajoissa: joukot jatkavat ilman sitä
+  | { k: 'ferryEmpty' } // autolautta tuli noutorantaan, mutta kukaan ei tullut kyytiin: se palaa lähtöpaikkaansa
+  | { k: 'holdLost'; gold: number; wood: number } // kuljetus tuhoutui, ja sen ruumassa olleet työläisten kuormat menetettiin
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
   | { k: 'cantBuildThere' }
@@ -627,6 +629,12 @@ export function shownName<S extends string | undefined>(name: S, lang: Lang = cu
   return name.replace(/ \((easy|normal|hard)\)$/, (_all, level: string) => ` (${BOT_LEVELS[level]})`) as S;
 }
 
+/** Kuljetuksen ruuman kuormat tekstinä: "40 kultaa, 20 puuta". Nollat jätetään pois. */
+export const holdText = (l: { gold: number; wood: number }, lang: Lang = currentLang): string => [
+  l.gold > 0 ? (lang === 'fi' ? `${l.gold} kultaa` : `${l.gold} gold`) : '',
+  l.wood > 0 ? (lang === 'fi' ? `${l.wood} puuta` : `${l.wood} wood`) : '',
+].filter(Boolean).join(', ');
+
 /** sea = Saariston ottelu: jää on saarten ympärillä eikä joessa. */
 export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false): string {
   const fi = lang === 'fi', m: LogMsg = 'name' in msg && msg.name ? { ...msg, name: shownName(msg.name, lang) } : msg;
@@ -659,6 +667,10 @@ export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false)
       return fi ? 'Ilmakuljetus hakee joukot.' : 'An air transport will pick the units up.';
     case 'ferryLate':
       return fi ? 'Kuljetusalus ei tullut ajoissa: joukot jatkavat ilman sitä.' : 'The transport did not arrive in time: the units carry on without it.';
+    case 'ferryEmpty':
+      return fi ? 'Lautta saapui, mutta kyytiläiset olivat jo lähteneet; se palaa lähtöpaikkaansa.' : 'The transport arrived, but its passengers had already left; it is returning to where it started.';
+    case 'holdLost':
+      return fi ? `Kuljetus tuhoutui, ja ruuman kuormat menetettiin: ${holdText(m, 'fi')}.` : `A transport was lost with its hold: ${holdText(m, 'en')}.`;
     case 'kingOnlyMain':
       return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
     case 'needBuilding':
