@@ -2,7 +2,7 @@
 // spatiaalisen vaimennuksen ja päällekkäisyyksien rajoituksen.
 import type { Vec } from '../sim/types';
 import { MusicPlayer } from './music';
-import { SfxSynth, type PlayOptions, type SfxName } from './sfx';
+import { ALERTS, SfxSynth, type PlayOptions, type SfxName } from './sfx';
 import { SoundLimiter, spatialize, type CameraView, type SoundPriority } from './spatial';
 
 export interface AudioSettings {
@@ -103,7 +103,11 @@ const SFX_RULE: Record<SfxName, { cooldown: number; priority: SoundPriority }> =
   iceThaw: { cooldown: 500, priority: 'high' },
   dawn: { cooldown: 500, priority: 'high' },
   dusk: { cooldown: 500, priority: 'high' },
-  underAttack: { cooldown: 2000, priority: 'high' },
+  underAttack: { cooldown: 2000, priority: 'alert' },
+  baseAttacked: { cooldown: 2000, priority: 'alert' },
+  kingAttacked: { cooldown: 2000, priority: 'alert' },
+  enemySpotted: { cooldown: 2000, priority: 'alert' },
+  buildingLost: { cooldown: 900, priority: 'alert' },
 };
 
 export class AudioEngine {
@@ -138,6 +142,7 @@ export class AudioEngine {
   play(name: SfxName, opts: PlayOptions = {}): void {
     const rule = SFX_RULE[name];
     if (!this.limiter.allow(name, performance.now(), rule.cooldown, rule.priority)) return;
+    if (ALERTS[name]) this.music.duckForFanfare(ALERTS[name]! * 1000);
     this.sfx.play(name, opts);
   }
 
