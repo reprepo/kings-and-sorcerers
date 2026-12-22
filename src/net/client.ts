@@ -55,6 +55,7 @@ export class LobbyClient {
   private listeners = new Set<(s: LobbyState) => void>();
   private ws: SocketLike | null = null;
   private connect: SocketFactory;
+  private restoring: SocketFactory | null = null; // palaavan luojan oma yhteys: uusintayrityskin avaa sen eikä liity vieraana
   private store: TokenStore | null;
   private token: string | null;
   private first: ClientMessage | null = null;   // lähtee, kun yhteys aukeaa
@@ -112,11 +113,12 @@ export class LobbyClient {
   get seatToken(): string | null { return this.token; }
   /**
    * Huoneen luoja palaa tallennettuun otteluun (host-save.ts): connect avaa luojan oman palvelimen, joka rakentaa ottelun
-   * uudestaan, ja token on luojan paikka siinä.
+   * uudestaan, ja token on luojan paikka siinä. connect kutsutaan uudestaan, jos yhteys katkeaa: jokainen kutsu avaa uuden yhteyden.
    */
   restoreHost(token: string, connect: () => SocketLike): void {
     this.drop(null);
     this.remember(token);
+    this.restoring = connect;
     this.lostAt = performance.now();
     this.tries = 0;
     this.open({ t: 'rejoin', token }, 'connecting', connect);
@@ -229,7 +231,9 @@ export class LobbyClient {
     const hostAway = this.now.hostAway || code === CLOSE.hostAway;
     if (performance.now() - this.lostAt > (hostAway ? HOST_WAIT_MS : GIVE_UP_MS)) { this.drop(netErrorText(hostAway ? 'hostLost' : 'lost')); return; }
     this.set({ connection: 'retrying', hostAway });
-    this.timer = setTimeout(() => this.open({ t: 'rejoin', token }, 'retrying'), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)]);
+    // Luojan huonetta ei ole muualla kuin hänen omassa selaimessaan: vieraana siihen ei voi palata.
+    const make = this.restoring ?? this.connect;
+    this.timer = setTimeout(() => this.open({ t: 'rejoin', token }, 'retrying', make), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)]);
   }
   private detach(): void {
     if (this.timer) clearTimeout(this.timer);
@@ -243,6 +247,7 @@ export class LobbyClient {
     this.detach();
     ws?.close();
     this.remember(null);
+    this.restoring = null;
     this.starting = null;
     this.match = 0;
     if (ws || this.now !== EMPTY || error) this.set({ ...EMPTY, error });

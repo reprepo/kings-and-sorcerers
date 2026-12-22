@@ -45,8 +45,9 @@ export const createEnvoy = (w: World, owner: PlayerId, fake: BridgeSite, real: B
 export function stepEnvoy(w: World, e: Envoy): void {
   const { unit, pupil } = e;
   // Scoutin turva päättyy, kun piirros on perillä (belief.ts), oppilaan kotona tai pelaajan omaan käskyyn.
-  if (unit && pupil && pupil.aboard === unit.id) { stepAshore(w, e, unit, pupil); return; }
-  if (pupil?.safe && (!e.orders.includes(pupil.orderSeq) || atMain(w, pupil))) pupil.safe = false;
+  // Veneessä istuva oppilas ei saa omia käskyjä: vain scoutia ohjataan, kunnes se on rannassa.
+  const riding = unit !== null && pupil !== null && pupil.aboard === unit.id && !stepAshore(w, e, unit, pupil);
+  if (!riding && pupil?.safe && (!e.orders.includes(pupil.orderSeq) || atMain(w, pupil))) pupil.safe = false;
   if (w.players[e.owner].heir !== null) return;
   if (!unit) {
     const main = nearestMain(w, e.owner, w.players[e.owner].king);
@@ -54,20 +55,30 @@ export function stepEnvoy(w: World, e: Envoy): void {
     return;
   }
   if (w.tick % 10 !== 0) return;
-  const lost = [unit, pupil].filter((u): u is Unit => u !== null && u.safe && !u.dead && !u.active && e.orders.includes(u.orderSeq));
+  // Merelle toimettomaksi jäänyt scout vie oppilaan kotirantaan, vaikka pelaajan oma käsky olisi katkaissut kotimatkan:
+  // muuten oppilas istuisi veneessä, kunnes scout sattuu käymään maissa.
+  const lost = [unit, riding ? null : pupil].filter((u): u is Unit => u !== null && u.safe && !u.dead && !u.active
+    && (e.orders.includes(u.orderSeq) || (riding && u === unit && u.rowing && !u.current && u.queue.length === 0)));
   const main = lost.length > 0 ? nearestMain(w, e.owner, lost[0]) : null;
   if (main) sendHome(w, e, lost, main, lost[0].nav.slice());
 }
 
-/** Saaristossa oppilas istuu scoutin veneessä ja nousee maihin, kun scout on päässyt rantaan. Loppumatka kävellään omia reittejä. */
-function stepAshore(w: World, e: Envoy, scout: Unit, pupil: Unit): void {
-  if (scout.dead || scout.rowing) return;
+/**
+ * Saaristossa oppilas istuu scoutin veneessä ja nousee maihin, kun scout on päässyt rantaan. Loppumatka kävellään omia reittejä.
+ * false = oppilas on yhä kyydissä.
+ */
+function stepAshore(w: World, e: Envoy, scout: Unit, pupil: Unit): boolean {
+  if (scout.dead || scout.rowing) return false;
   const main = nearestMain(w, e.owner, scout);
   // Mieluiten kuiva maa scoutin vierestä: rannan viereinen paikka voi olla vettä tai toinen saari.
   const at = slotsAround(w.ground[scout.team], scout, 6).find((p) => dist(p, scout) > 0.5 && sameIsland(w.regions, scout, p)) ?? vec(scout);
   scout.cargo = scout.cargo.filter((id) => id !== pupil.id);
   disembark(w, pupil, at);
-  if (main && !pupil.active && !pupil.current) sendHome(w, e, [pupil], main, pupil.nav.slice());
+  // Pelaajan muualle ohjaama scout voi rantautua toiselle saarelle: sieltä ei kävellä kotiin, ja oppilas jää pelaajan ohjattavaksi.
+  const home = main ? slotsAround(w.ground[scout.team], centreOf(main), 1)[0] : undefined;
+  if (main && home && !sameIsland(w.regions, pupil, home)) pupil.safe = false;
+  else if (main && !pupil.active && !pupil.current) sendHome(w, e, [pupil], main, pupil.nav.slice());
+  return true;
 }
 
 function sendHome(w: World, e: Envoy, units: Unit[], main: Building, chart: Uint8Array): void {
