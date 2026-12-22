@@ -2,7 +2,7 @@
 import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
-import { fieldFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { jobless, fieldFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -23,7 +23,7 @@ export interface SeaHooks {
 }
 export interface War {
   phase: Phase; force: Set<number>; path: Vec[]; leg: number; legAt: number; phaseAt: number;
-  orderedAt: number; target: Vec | null; searched: Vec[]; moved: number;
+  orderedAt: number; unstuckAt: number; target: Vec | null; searched: Vec[]; moved: number;
   restUntil: number;       // epäonnistuneen hyökkäyksen jälkeen kootaan voimia
   flank: number;           // kuinka mielellään tämä tekoäly kiertää
   launches: number; stuck: number;
@@ -34,7 +34,7 @@ export interface War {
   waitUntil: number;       // säävelho tekee joukolle jääsiltaa: matka odottaa tähän askeleeseen asti (mages.ts)
 }
 export const createWar = (m: Mind): War => ({
-  phase: 'home', force: new Set(), path: [], leg: 0, legAt: 0, phaseAt: 0, orderedAt: -1e9, target: null, searched: [], moved: 0,
+  phase: 'home', force: new Set(), path: [], leg: 0, legAt: 0, phaseAt: 0, orderedAt: -1e9, unstuckAt: -1e9, target: null, searched: [], moved: 0,
   restUntil: 0, flank: m.dice.next(), launches: 0, stuck: 0, sent: 0, breachAt: -1, breachUntil: -1, waitUntil: -1, opening: m.skill.firstAttack + m.dice.range(0, 2.5),
 });
 
@@ -99,7 +99,13 @@ function gatherAtHome(m: Mind, w: War): void {
   w.orderedAt = m.tick;
   const warned = warnedOf(m), spot = warned && onHome(m, w, warned) && reaches(fieldFrom(m, 'home', m.home), warned) ? toward(warned, m.home, 3) : rally(m);
   order(m, m.soldiers.filter((u) => u.live && u.state === 'idle' && gap(u, spot) > 6 && onHome(m, w, u)), 'move', [spot], { returnHome: false });
-  const far = m.minis.filter((u) => u.state === 'idle' && gap(u, m.home) > 7 && onHome(m, w, u));
+  // Kerran jumiin jäänyt ei saa muuten uutta käskyä: jos kotoa pääsee sen luo, sekin tulee kokoontumaan.
+  if (m.tick - w.unstuckAt > 25 * SECOND) {
+    w.unstuckAt = m.tick;
+    const field = fieldFrom(m, 'home', m.home);
+    order(m, m.soldiers.filter((u) => u.live && u.state === 'blocked' && !w.force.has(u.id) && gap(u, spot) > 6 && onHome(m, w, u) && reaches(field, u)), 'move', [spot], { returnHome: false });
+  }
+  const far = m.minis.filter((u) => jobless(m, u) && gap(u, m.home) > 7 && onHome(m, w, u));
   order(m, far, 'move', [{ x: m.home.x + m.front.x * 4, y: m.home.y + m.front.y * 4 }]);
 }
 

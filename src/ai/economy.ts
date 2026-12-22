@@ -3,7 +3,7 @@ import { BUILDINGS, FOOD_MAX, isMain, type Cost } from '../sim/data';
 import { T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type Vec } from '../sim/types';
 import { airComplexWanted } from './air';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
-import { fieldFrom, foeBase, foePower, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
+import { jobless, fieldFrom, foeBase, foePower, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
 import { isleOf, navalWants, ownIsles, sameIsle, shipyardSpot } from './naval';
 import { towerWanted } from './research';
 import { foodOf, isTower } from './stats';
@@ -437,8 +437,50 @@ function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: V
     if (Number.isFinite(k)) found.push({ x, y, c: k });
   }
   found.sort((a, b) => a.c - b.c);
-  for (const s of found) if (m.game.canPlace(kind, { x: s.x, y: s.y }) === 'ok') return { x: s.x, y: s.y };
-  return null;
+  let spare: Vec | null = null; // ahtaassa kodissa kelpaa sekin, joka sulkee taskun: ilman farmeja armeija ei kasva
+  for (const s of found) {
+    if (m.game.canPlace(kind, { x: s.x, y: s.y }) !== 'ok') continue;
+    if (!shutsIn(m, kind, s.x, s.y, size)) return { x: s.x, y: s.y };
+    spare ??= { x: s.x, y: s.y };
+  }
+  return spare;
+}
+
+const MUSTERS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['main', 'fortress', 'castle', 'barracks', 'stable', 'workshop', 'manaFountain']);
+const POCKET_R = 9, POCKET_MAX = 12;
+/**
+ * Sulkisiko rakennus umpeen taskun, johon koulutetut joukot jäisivät: metsä, vesi ja muut rakennukset sulkevat muut sivut.
+ * Tutkitaan rakennuksen ympäristö; reunalle asti ulottuva alue on auki. Pieni tasku haittaa vain, jos kouluttava rakennus on sen vieressä.
+ */
+export function shutsIn(m: Pick<Mind, 'mapSize' | 'land' | 'v'>, kind: BuildingKind, x: number, y: number, size: number): boolean {
+  const N = m.mapSize, x0 = x - POCKET_R, y0 = y - POCKET_R, W = size + POCKET_R * 2, seen = new Uint8Array(W * W);
+  const inside = (tx: number, ty: number): boolean => tx >= x && ty >= y && tx < x + size && ty < y + size;
+  const open = (tx: number, ty: number): boolean => {
+    if (!inMap(tx, ty, N) || inside(tx, ty)) return false;
+    const t = m.land[idx(tx, ty, N)];
+    return t === T.GRASS || t === T.BRIDGE || t === T.GATE || t === T.UNKNOWN;
+  };
+  const musters = m.v.buildings.filter((b) => MUSTERS.has(b.kind)).map((b) => ({ x: b.x, y: b.y, size: b.size }));
+  if (MUSTERS.has(kind)) musters.push({ x, y, size });
+  for (let sy = y - 1; sy <= y + size; sy++) for (let sx = x - 1; sx <= x + size; sx++) {
+    if (!open(sx, sy) || seen[(sy - y0) * W + sx - x0]) continue;
+    const stack = [[sx, sy]];
+    let count = 0, out = false, exit = false;
+    seen[(sy - y0) * W + sx - x0] = 1;
+    while (stack.length > 0) {
+      const [cx, cy] = stack.pop()!;
+      count++;
+      if (cx === x0 || cy === y0 || cx === x0 + W - 1 || cy === y0 + W - 1) out = true;
+      if (!exit) exit = musters.some((b) => cx >= b.x - 1 && cy >= b.y - 1 && cx <= b.x + b.size && cy <= b.y + b.size);
+      for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) {
+        if (nx < x0 || ny < y0 || nx >= x0 + W || ny >= y0 + W || seen[(ny - y0) * W + nx - x0] || !open(nx, ny)) continue;
+        seen[(ny - y0) * W + nx - x0] = 1;
+        stack.push([nx, ny]);
+      }
+    }
+    if (!out && (exit || count > POCKET_MAX)) return true;
+  }
+  return false;
 }
 
 /** Kaivos ja pisteet sen ja jokaisen päärakennuksen välillä. Lasketaan kerran paikkahakua kohti, ei jokaiselle ruudulle. */
@@ -471,7 +513,7 @@ function roomy(m: Mind, x: number, y: number, size: number): boolean {
 /** Kuningas rakentaa nopeasti, joten se auttaa kotona, kun on rauhallista. */
 function kingHelps(m: Mind, e: Economy): void {
   const k = m.king;
-  if (!k || k.aboard || m.tick - m.alarm < 12 * SECOND || k.state !== 'idle' || k.job !== null || m.tick - e.helpedAt < 2 * SECOND) return;
+  if (!k || k.aboard || m.tick - m.alarm < 12 * SECOND || !jobless(m, k) || k.job !== null || m.tick - e.helpedAt < 2 * SECOND) return;
   const site = least(m.v.buildings.filter((b) => b.progress < 1 && gap(centreOf(b), m.home) < 16), (b) => gap(centreOf(b), k));
   if (!site) return;
   e.helpedAt = m.tick;
@@ -489,7 +531,7 @@ function repair(m: Mind, e: Economy): void {
 /** Kuningas takaisin kodin suojaan. */
 export function kingHome(m: Mind): void {
   const k = m.king;
-  if (!k || k.aboard || !m.main || k.state !== 'idle' || k.job !== null) return;
+  if (!k || k.aboard || !m.main || !jobless(m, k) || k.job !== null) return;
   const spot = { x: m.home.x - m.front.x * 3.5, y: m.home.y - m.front.y * 3.5 };
   if (gap(k, spot) > 4 && k.live) order(m, [k], 'move', [spot]);
 }

@@ -444,7 +444,9 @@ function ownFerry(w: World, b: Belief, g: Ghost, ids: ReadonlySet<number>): { lo
   if (!isCarrier(g.kind) || g.thrall || g.missing || g.lost) return null;
   if (!g.live) {
     const orders = b.pending.filter((p) => p.unitIds.includes(g.id) && moves(p.order));
-    return orders.length > 0 && g.cargo.length === 0 && orders.every((p) => p.order.steps.some((s) => s.riders?.ids.every((id) => ids.has(id)))) ? { load: 0, left: false } : null;
+    const serves = (steps: readonly Step[]): boolean => steps.some((s) => s.riders?.ids.every((id) => ids.has(id)));
+    // Lähetin palattua käsky ei ole enää matkalla, mutta omistaja tietää lautan yhä noudattavan sitä (queue = viimeksi kuullut vaiheet).
+    return g.cargo.length === 0 && (orders.length > 0 ? orders.every((p) => serves(p.order.steps)) : serves(g.queue)) ? { load: 0, left: false } : null;
   }
   const u = w.byId.get(g.id), leg = u && !u.dead ? [u.current, ...u.queue].find((s) => s?.riders) : undefined;
   if (!u || u.cargo.some((id) => !ids.has(id))) return null;
