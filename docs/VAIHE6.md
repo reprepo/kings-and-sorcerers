@@ -814,3 +814,32 @@ Kokeiltu ja hylätty: kun kultaa on yli 3 000 ja `glutted` pätee, viisi lisäto
 | Koko selain käynnistetty uudelleen | 0,3–0,4 s | 15–22 s | 22–24 s (3/4) |
 
 Kahdessa viimeisessä on mukana 3–4 sekunnin tarkoituksellinen odotus ja sivun avaaminen. Yksi selaimen uudelleenkäynnistys jäi alkuvalikkoon, luultavasti tallennuksen haun 3 sekunnin rajan takia; raja korjattiin commiteissa 4de6f77 ja 977c045. Kuvan otto vei 10–65 ms (mediaani 28) luojan workerissa. Näkyvää nykimistä ei voitu arvioida, koska ohjelmistopiirto oli liian hidas. Paluussa välähtänyt "Aikaa palata 0 s" on korjattu (`runner.ts`).
+
+## FFA:n rauniot: katselmoinnin korjaukset (22.12.2026)
+
+Katselmointi löysi raunioetsinnästä (a8be551) neljä kohtaa. Kaikki neljä pitivät paikkansa, ja mittausskriptin tapahtumaloki näytti kolme ensimmäistä myös otteluissa.
+
+- **Saariston aloituspaikat** (`homeAt`): koti tunnistettiin aina `spawnAnchors`-pisteistä, vaikka Saaristossa aloituspaikat ovat `ringHomes`. Pohjalla 0befd10 p1 kirjasi Saariston h4-f0:ssa p2:n laajennuksen (83,5, 136,5) kodiksi ja sen tuhon raunioiksi. Pohjalla 87e9a54 h4-f0:ssa tunnistettiin vain klassisten ankkurien lähelle osuneet kodit, ja h4-f1:ssä ei yhtäkään. Nyt `createMind` tallentaa ehdokkaat (`homeSpots`), ja `homeAt` käyttää niitä. Korjauksen jälkeen kaikki kodit tunnistuivat oikein.
+- **Useita koteja** (`noteHome`): laajennus käyttämättömällä aloituspaikalla kirjautui omistajansa toiseksi kodiksi (Classicissa h4-f0, h4-f2, h4-f4 ja h4-af). h4-f0:ssa p2 merkitsi 27,7 minuutin kohdalla p0:n laajennuksen raunioiksi. Nyt kullakin omistajalla on yksi koti: ensimmäinen aloituspaikka, jolla sen päärakennus nähtiin. Rajoitus: jos laajennus nähdään ennen oikeaa kotia, laajennus jää kodiksi (h4-f4).
+- **Rauniot eivät siirtyneet** (`ruins`): kun kotipesä on tuhottu ja omistajan päärakennus tuhotaan myöhemmin yli 28 ruudun päässä raunioista, rauniot siirtyvät sinne. Raja on sama kuin piirityksen marssiraja. Ensimmäinen versio siirsi rauniot minkä tahansa tuhotun rakennuksen mukana. Silloin rauniot ajautuivat tukikohdan laidoille, ja h4-f0 hidastui 53,6 → 58,3 minuuttiin. Myös etäisyysrajan kanssa ne ketjuuntuivat laidalta toiselle, ja tulos oli sama, joten siirto rajattiin päärakennuksiin.
+- **Tiedustelija kiersi raunioita** (`scouting.ts`, `send`): kun rakennuksia ei tunneta ja arvauksia on useampi, `baseTour` kiersi `foeBase`n eli jo nähtyjä raunioita. Nyt tiedustelija käy raunioiden jälkeen kerran kunkin karsimattoman aloituspaikka-arvauksen luona (`Scouting.guessed`). Kun kaikissa on käyty, se tutkii karttaa (`landTour`).
+
+Vaikea Noble/Brute/Noble, FFA, 166, raja 60 min, pohja 87e9a54. Pohja 0befd10 antoi Classicissa täsmälleen samat tulokset. Sarake "Arvaukset ensin" on edellisen kierroksen ehdotus korjauksen päällä: haravoinnin (`hunt`) ryhmät käyvät ensin saavutettavat karsimattomat aloituspaikka-arvaukset.
+
+| Siemen | Pohja | Korjaus (valittu) | Arvaukset ensin |
+|---|---|---|---|
+| h4-f0 | p2, 53,6 | p2, 53,6 | p2, 58,9 |
+| h4-f1 | p0, 25,3 | p0, 25,3 | p0, 25,3 |
+| h4-f2 | p1, 29,9 | p1, 27,3 | p1, 27,3 |
+| h4-f3 | p2, 47,1 | p2, 40,2 | p2, 43,0 |
+| h4-f4 | p1, 52,0 | p1, 58,7 | ratkaisematta |
+| h4-f5 | p1, 58,4 | p1, 44,4 | p1, 44,4 |
+| h4-af | p0, 59,2 | p0, 59,2 | p0, 59,2 |
+| Saaristo h4-f0 | p2, 44,3 | p2, 44,3 | – |
+| Saaristo h4-f1 | p1, 38,9 | p1, 38,9 | – |
+
+Classicissa ratkesi korjauksen kanssa 7/7 kuten pohjassakin, ja keskiarvo laski 46,5 minuutista 44,1 minuuttiin. h4-f4 hidastui, koska p1 piti p0:n laajennusta (29,5, 83,5) sen kotina. Kun p1 tuhosi 40. minuutilla p0:n toisen laajennuksen (71, 157), rauniot siirtyivät sinne, vaikka p0:n oikea koti (23,5, 134,5) oli vielä pystyssä. h4-f5 nopeutui 14 minuuttia: rauniot seurasivat p2:n uusia tukikohtia (73,135 → 28,152 → 146,144), ja p1 voitti heti viimeisen siirron jälkeen. Saaristossa tulokset eivät muuttuneet, mutta kaikki kodit tunnistettiin nyt oikein. Pohjassa h4-f1:ssä ei tunnistettu yhtäkään. Ajattelu vie 0,11–0,18 ms askeleelta sekä ennen että jälkeen.
+
+"Arvaukset ensin" hylättiin: h4-f4 jäi ratkaisematta, ja h4-f0 ja h4-f3 hidastuivat.
+
+Havainto, jota ei korjattu: rauniot kirjautuvat joskus jo 4–5 minuutin kohdalla (Classic h4-f3, Saaristo h4-f1), vaikka kotipesä on yhä pystyssä. Todennäköisesti varhainen päärakennus todetaan kadonneeksi piirroksen perusteella. Rauniot vaikuttavat vasta, kun viimeisen vihollisen rakennuksia ei enää tunneta.
