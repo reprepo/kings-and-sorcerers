@@ -391,7 +391,7 @@ export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'at
 }
 
 /** Voiko joukolle antaa uuden tehtävän: joutilas aina, jumiin jäänyt ('blocked' säilyy uuteen käskyyn asti) kerran 20 sekunnissa. */
-export const jobless = (m: Mind, u: OwnView): boolean => u.state === 'idle' || (u.state === 'blocked' && m.tick % (20 * SECOND) < SECOND);
+export const jobless = (m: Mind, u: OwnView): boolean => u.state === 'idle' || (u.state === 'blocked' && m.tick % (20 * SECOND) < Math.max(SECOND, m.skill.pace)); // helppo ajattelee harvemmin kuin sekunnin välein
 export const ownCount = (m: Mind, kind: BuildingKind): number => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind)).length;
 export const ready = (m: Mind, kind: BuildingKind): BuildingView[] => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind) && b.progress === 1);
 export const unitCount = (m: Mind, kind: UnitKind): number =>

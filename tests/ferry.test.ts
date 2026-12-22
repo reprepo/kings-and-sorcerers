@@ -98,7 +98,7 @@ describe('autolautta', () => {
     const a = setup();
     const ship = a.put(0, 'transportShip', 38.5, 33.5), us = squad(a, 2);
     a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
-    expect(a.b.log.some((l) => l.msg?.k === 'noFreeMessengers')).toBe(true);
+    expect(a.b.log.some((l) => l.msg?.k === 'ferryNoMessenger')).toBe(true);
     for (const u of us) expect(u.current?.kind).toBe('move');
     a.run(30 * TPS);
     expect(ship.current).toBeNull();
@@ -286,6 +286,7 @@ describe('autolautta', () => {
     far.put(0, 'transportShip', 38.5, 33.5);
     far.command({ unitIds: squad(far, 2).map((u) => u.id), points: [TARGET], ferry: true });
     expect(said(far)).toEqual(['ferryNoMessenger']);
+    expect(far.b.log.some((l) => l.msg?.k === 'noFreeMessengers')).toBe(false); // sama asia vain kerran
   });
 
   it('kohdesaaresta tunnetaan vain sisäosa: viesti kertoo rannan puuttuvan', () => {
