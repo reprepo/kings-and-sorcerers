@@ -29,6 +29,7 @@ Kohdat ovat Clauden valintoja *(oletus)*, ellei suunnitelma sano muuta.
 ## Missä
 
 - Alkuvalikossa yksinpelin vastustaja valitaan: harjoitusvihollinen (vaihe 2) tai tekoäly kolmella vaikeustasolla. Oletus on tavallinen tekoäly.
+- Botti saa ottelussa nimen, joka arvotaan ottelun siemenestä (`src/sim/bot-names.ts`), ja taso on nimen perässä. Verkkopelin huoneessa se on vielä Botti 1, Botti 2 ja niin edelleen.
 - Verkkopelissä tyhjän paikan voi antaa tekoälylle, jolloin kaksi pelaajaa voi pelata yhdessä tekoälyjä vastaan.
 
 ## Tavoitteet

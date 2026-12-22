@@ -18,7 +18,9 @@ tekoäly rakentuvat sen päälle. Koodi, kommentit, testien nimet ja commit-vies
   jota se ei ole itse nähnyt.
 - `src/net` ja `src/server` ovat verkkopeli, `src/render` piirto, `src/ui` käyttöliittymä, `src/audio` äänet.
 - `tests/ai-match.ts`: `playAis(seed, sides, minuutit, { ffa, mapSize, mapKind, each })` pelaa tekoälyottelun.
-- `docs/VAIHE1.md`–`VAIHE6.md` ovat suunnitelmat ja mittaukset, `docs/VERKKOPALVELIMET.md` palvelimet ja julkaisu.
+- `docs/VAIHE1.md`–`VAIHE6.md` ovat säännöt, suunnitelmat ja mittaukset, `docs/PELAAJAT.md` pelaajien ja
+  ottelun rajapinta, `docs/VERKKOPALVELIMET.md` palvelimet ja julkaisu. Juuren `SAARISTO_JA_ILMASOTA.md`,
+  `UUDET_JOUKOT.md` ja `KAUDET_JA_PAIVA_YO.md` ovat merisodan, erikoisjoukkojen ja vuodenaikojen säännöt.
 
 ## Tiimityö
 
@@ -83,6 +85,12 @@ Näitä ei raportoida bugeina eikä muuteta ilman käyttäjän pyyntöä:
 - **Unit-literaali:** älä lisää kenttiä `addUnit`in `Unit`-literaaliin (`src/sim/world.ts`). Kun kenttiä on
   128 tai enemmän, V8 muuttaa yksiköt hitaiksi hajautustauluiksi ja simulaation askel hidastuu
   kaksinkertaiseksi. Uudet kentät asetetaan literaalin jälkeen tai tehdään valinnaisiksi.
+- **Välimuistit ja luojan paluu:** ottelu jatkuu luojan paluussa tallennetusta kuvasta (`src/sim/image.ts`).
+  Jos simulaatio tai tekoäly muistaa jotain maailman tai `Mind`in ulkopuolella (moduulin muuttuja, `WeakMap`),
+  nollaa se funktiossa `forgetCaches` (`src/sim/dev.ts`) tai tekoälyn `forget`issa (`src/ai/index.ts`).
+  Muuten kuvasta jatkettu ottelu erkanee alkuperäisestä.
+- **Protokollan versio:** kun näkymään tai viesteihin tulee kenttä, tarkista `src/net/codec.ts`, nosta
+  `PROTOCOL_VERSION` (`src/net/protocol.ts`) ja päivitä numero testeihin `naval-war` ja `sea`.
 - **Tekoälytestien siemenet:** tekoälyn muutos voi siirtää yksittäisen siemenen tulosta. Mittaa usealla
   siemenellä ennen ja jälkeen samalta pohjalta. Jos keskiarvo pysyy, vaihda testin siemen ja kirjaa syy
   testin kommenttiin ja `docs/VAIHE6.md`:hen. Tarkista tulos lopuksi siemenillä, joita ei käytetty

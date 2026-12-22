@@ -1,10 +1,10 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
 import { localizedRecord, tr } from '../i18n';
-import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UNIT_LIMITS, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, isResearch, missingResearch, RESEARCH, researchAllowed, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
+import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UNIT_LIMITS, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, isResearch, isUpgrade, missingResearch, RESEARCH, researchAllowed, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
 import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MapKind, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
 import { checkYard, dockSides } from '../render/dock';
-import { isUpgrade, requiresResearchText, requiresText } from './names';
+import { requiresResearchText, requiresText } from './names';
 
 export const isBuilder = (k: UnitKind): boolean => k === 'worker' || k === 'commander';
 /** Kuka saa aloittaa rakennuksen: kuningas vain päärakennuksen, työläinen kaikki. */
