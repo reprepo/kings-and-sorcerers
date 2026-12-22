@@ -519,3 +519,27 @@ Mittaus: iso Saaristo (166), Brute – Noble, paikat vaihdeltu (parittomilla sie
 Ottelut ovat herkkiä: pienet muutokset (sota-alusten ruokaraja, kotiinkutsu) vaihtelivat tulosta samoilla siemenillä 2/6:n ja 4/6:n välillä. Tavallisessa kulta kertyy yhä voittajalle (kymmenentuhatta ja yli kolmessa ottelussa kuudesta), kun maihinnousut upotetaan purkupaikalla.
 
 Siemeniin sidotut testit: uusi `ai-naval` tavallinen–tavallinen ratkeaa (`saari0`, Noble voittaa 23. minuutilla, ennen 45 minuuttia ratkaisematta).
+
+### Uusi pohja (autolautta, työläiset hyökkäävät, fc6a037) ja käyttämätön kulta
+
+Mainiin tulleet muutokset (autolautta, työläisten ja vakoojien hyökkäys, ilmakuljetuksen tuho maalla) siirsivät saariston otteluita. Sama mittaus uudella pohjalla, main ilman näitä korjauksia ja korjausten kanssa:
+
+| Asetelma | Ratkesi main → korjattu | Kulta main → korjattu | Puu main → korjattu |
+|---|---|---|---|
+| tavallinen, `saari0..5` | 3/6 → 2/6 | 4 001 → 4 875 | 1 377 → 3 359 |
+| tavallinen, `saari6..11` | 2/6 → 2/6 | 7 746 → 6 440 | 8 243 → 3 085 |
+| tavallinen, yhteensä | 5/12 → 4/12 | 5 972 → 5 658 | 3 665 → 3 242 |
+| vaikea, `saari0..5` | 3/6 → 5/6 | 5 333 → 7 386 | 11 848 → 4 039 |
+
+Tavallisessa ero on kohinan rajoissa, vaikeassa ratkenneita on enemmän ja häviäjän puuvarasto pienempi. `ai-naval`:n tavallinen–tavallinen-testi vaihtoi siemenen saari0 → saari7, joka ratkeaa molemmissa.
+
+Käyttämättömän kullan pienentämiseksi kokeiltiin tavallisella (`saari0..5`, korjattu pohja 2/6, kulta 4 875):
+
+| Kokeilu | Ratkesi | Kulta | Enintään |
+|---|---|---|---|
+| E: täyden ruoan ja kullan kanssa rannan tyhjennys kuten vaikealla (taistelulaiva + `shoreGate`) | 1/6 | 5 933 | 18 035 |
+| G: täyden ruoan kanssa kaksi maihinnousua yhtä aikaa | 2/6 | 4 838 | 11 112 |
+| E + G | 1/6 | 7 185 | 18 035 |
+| L: täyden ruoan kanssa laivoja odotetaan 6 eikä 3 minuuttia | 2/6 | 5 800 | 18 427 |
+
+Mikään ei pienentänyt kultaa ratkenneiden kärsimättä, joten mitään ei otettu käyttöön. Seurannassa maihinnousu (noin 30 joukkoa kolmella laivalla) nousee maihin, mutta kotona odottaa yli sadan ruoan armeija; aallot hukkuvat rannalle, ja seuraava lähtee vasta, kun edellisen laivat ovat palanneet. Kulta kertyy, koska ruoka on täynnä eikä tappioita tule tarpeeksi.

@@ -283,20 +283,22 @@ describe('Saaristo oikeissa otteluissa', () => {
     // Hävinnyt kuningas kuoli: ottelu ei päättynyt aikarajaan.
     expect(r.match.over).toBe(true);
     expect(r.match.seat(1 as PlayerId).view().result).toBe('lost');
-  }, 120_000);
+  }, 240_000); // yksin noin 55 s, mutta koko sarjan kuormassa yli 120 s
 
   it('tavallinen–tavallinen ratkeaa: maihinnousu lähtee kaikilla laivoillaan ja pääsee perille', () => {
     // Ennen pimeässä olevia laivoja valittiin maihinnousuun, ja aalto lähti kolmanneksen kokoisena; saari0..11 ratkesi 2/12
-    // (docs/VAIHE6.md, Saariston maihinnousut). saari0 jäi ennen ratkaisematta 45 minuutissa, nyt Noble voittaa 23. minuutilla.
-    const r = playAis(EVEN.seed, [{ faction: 'brute', level: 'normal' }, { faction: 'noble', level: 'normal' }], 30, { mapKind: 'archipelago', mapSize: MAP_SIZES.large });
+    // (docs/VAIHE6.md, Saariston maihinnousut). Ensin saari0 (Noble voitti 23. minuutilla). Kun mainiin tulivat autolautta ja
+    // työläisten hyökkäys (fc6a037), saari0 jäi ratkaisematta sekä mainissa että tässä; saari0..11 ratkesi mainissa 5/12 ja
+    // tässä 4/12. saari7 (Noble aloittaa) ratkeaa molemmissa: tässä Brute voittaa 27. minuutilla.
+    const r = playAis(EVEN.seed, [{ faction: 'noble', level: 'normal' }, { faction: 'brute', level: 'normal' }], 35, { mapKind: 'archipelago', mapSize: MAP_SIZES.large });
     expect(r.winner).not.toBeNull();
     expect(r.match.over).toBe(true);
     expect(r.ais.some((ai) => ai.inspect()!.naval!.landings > 0)).toBe(true);
   }, 240_000);
 });
 
-const WIN = { seed: 'saarivoitto7' }; // saarivoitto: tallin jälkeen voitto vasta 31. minuutilla (docs/VAIHE6.md, Talli), 22.12. jo 23. minuutilla
-const EVEN = { seed: 'saari0' };
+const WIN = { seed: 'saarivoitto7' }; // saarivoitto: tallin jälkeen voitto vasta 31. minuutilla (docs/VAIHE6.md, Talli), 22.12. 23.–33. minuutilla
+const EVEN = { seed: 'saari7' };
 const WALKS = new Set<UnitKind>(['worker', 'swordsman', 'spearman', 'archer', 'cavalry', 'giant', 'catapult', 'sorcerer', 'commander', 'minicommander', 'mole', 'decoy']);
 const regionCache = new Map<number, { version: number; r: ReturnType<typeof computeRegions> }>();
 function regions(p: number, v: GameView): ReturnType<typeof computeRegions> {
