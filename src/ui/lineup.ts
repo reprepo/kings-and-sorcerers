@@ -54,6 +54,9 @@ function choices<K extends string>(label: string, all: readonly K[], name: (k: K
 }
 
 export class LineupEditor {
+  /** Pelimuoto, aloituspaikat ja huomautus. */
+  readonly options: HTMLElement = h('div', { class: 'kokoonpano' });
+  /** Pelaajat ja botit. */
   readonly el: HTMLElement = h('div', { class: 'kokoonpano' });
   private s!: Lineup;
 
@@ -62,36 +65,44 @@ export class LineupEditor {
   set(s: Lineup): void {
     this.s = s;
     // Uudelleenpiirto kadottaisi kohdistuksen: se palautetaan samalle napille.
-    const focused = this.el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.k : undefined;
-    this.el.replaceChildren(...this.render());
+    const boxes = [this.options, this.el];
+    const focused = boxes.some((b) => b.contains(document.activeElement)) ? (document.activeElement as HTMLElement).dataset.k : undefined;
+    this.options.replaceChildren(...this.renderOptions());
+    this.el.replaceChildren(...this.renderPlayers());
     if (focused) {
-      const again = this.el.querySelector<HTMLElement>(`[data-k="${CSS.escape(focused)}"]`) ?? this.el.querySelector<HTMLElement>('[data-k^="lisaa"]');
+      const find = `[data-k="${CSS.escape(focused)}"]`;
+      const again = this.options.querySelector<HTMLElement>(find) ?? this.el.querySelector<HTMLElement>(find) ?? this.el.querySelector<HTMLElement>('[data-k^="lisaa"]');
       again?.focus();
     }
   }
 
-  private render(): HTMLElement[] {
+  private renderOptions(): HTMLElement[] {
     const s = this.s, ffa = s.playMode === 'ffa';
     const mode = choices(tr('Game mode', 'Pelimuoto'), ['teams', 'ffa'] as const, modeName, s.playMode, (playMode) => this.onchange({ playMode }), 'muoto', 'pelimuoto');
-    const head = h('div', { class: 'kokoonpano-yla' },
-      h('span', { class: 'otsake' }, tr('Players', 'Pelaajat')),
-      h('span', { class: 'kokoonpano-maara' }, lineupSummary(s)));
-    const body = ffa
-      ? h('div', { class: 'kokoonpano-puolet yksi' }, this.side(null, 'rivals', tr('Add AI', 'Lisää tekoäly')))
-      : h('div', { class: 'kokoonpano-puolet' },
-        this.side(tr('Your side', 'Oma puoli'), 'allies', tr('Add ally', 'Lisää liittolainen')),
-        this.side(tr('Opponents', 'Vastustajat'), 'enemies', tr('Add opponent', 'Lisää vastustaja'))),
-      out = [h('span', { class: 'otsake' }, tr('Game mode', 'Pelimuoto')), mode, head, body];
+    const out = [h('span', { class: 'otsake' }, tr('Game mode', 'Pelimuoto')), mode];
     if (!ffa && playerCount(s) > 2) {
-      out.push(h('div', { class: 'kokoonpano-sijoittelu' },
-        h('span', { class: 'otsake' }, tr('Start positions', 'Aloituspaikat')),
-        choices(tr('Start positions', 'Aloituspaikat'), SPAWNS, (k) => TEAM_SPAWN_NAMES[k], s.teamSpawn, (teamSpawn) => this.onchange({ teamSpawn }), 'sijoittelu')));
+      out.push(h('span', { class: 'otsake' }, tr('Start positions', 'Aloituspaikat')),
+        choices(tr('Start positions', 'Aloituspaikat'), SPAWNS, (k) => TEAM_SPAWN_NAMES[k], s.teamSpawn, (teamSpawn) => this.onchange({ teamSpawn }), 'sijoittelu', 'sijoittelu'));
     }
     out.push(h('p', { class: 'selitys' }, tr(
       `Up to ${MAX_BOTS + 1} players. 5–6 players use at least a large map.`,
       `Enintään ${MAX_BOTS + 1} pelaajaa. 5–6 pelaajaa käyttää vähintään suurta karttaa.`,
     )));
     return out;
+  }
+
+  private renderPlayers(): HTMLElement[] {
+    return [
+      h('div', { class: 'kokoonpano-yla' },
+        h('span', { class: 'otsake' }, tr('Players', 'Pelaajat')),
+        h('span', { class: 'kokoonpano-maara' }, lineupSummary(this.s))),
+      ...(this.s.playMode === 'ffa'
+        ? [this.side(null, 'rivals', tr('Add AI', 'Lisää tekoäly'))]
+        : [
+          this.side(tr('Your side', 'Oma puoli'), 'allies', tr('Add ally', 'Lisää liittolainen')),
+          this.side(tr('Opponents', 'Vastustajat'), 'enemies', tr('Add opponent', 'Lisää vastustaja')),
+        ]),
+    ];
   }
 
   /** Puolen otsikko, sen pelaajat ja lisäysnappi. Oma rivi on oman puolen ja FFA:n alussa. */

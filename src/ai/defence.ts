@@ -1,13 +1,13 @@
 // Puolustus: uhat kotona, kotijoukkojen käyttö ja kuninkaan turva.
 import { BUILDINGS } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
-import { SECOND, centreOf, clampPoint, fieldLimit, gap, least, middle, sum, tileAt, toward } from './geo';
-import { fieldFrom, foeBase, foeKing, foePower, foesNear, order, powerOf, ready, type Foe, type Mind } from './mind';
+import { MINUTE, SECOND, centreOf, clampPoint, fieldLimit, gap, least, middle, sum, tileAt, toward } from './geo';
+import { fieldFrom, foeBase, foeKing, foePower, foesNear, minute, order, powerOf, ready, type Foe, type Mind } from './mind';
 import { sameIsle } from './naval';
 import { AA_TOWER, airValueOf, flies, hitsAir, hitsGround, isArmed, isTower, towerValue, valueOf } from './stats';
 
-export interface Defence { orderedAt: number; kingAt: number; target: Vec | null }
-export const createDefence = (): Defence => ({ orderedAt: -1e9, kingAt: -1e9, target: null });
+export interface Defence { orderedAt: number; kingAt: number; target: Vec | null; dryAt: number; dryGold: number } // dryAt = mistä asti kulta on ollut lopussa eikä ole lisääntynyt, -1 = ei ole
+export const createDefence = (): Defence => ({ orderedAt: -1e9, kingAt: -1e9, target: null, dryAt: -1, dryGold: 0 });
 // at = lähin uhka, ours = kotona olevien voima torneineen, air = uhka on pelkkiä lentäviä (vain ilmaan ampuvat voivat torjua sen)
 export interface Threat { foes: Foe[]; power: number; at: Vec; ours: number; air: boolean }
 
@@ -129,5 +129,38 @@ export function lastStand(m: Mind, d: Defence): boolean {
   d.kingAt = m.tick;
   const foe = foeKing(m) ?? least(m.foes.values(), (f) => gap(f, m.king!)) ?? foeBase(m);
   order(m, [m.king], 'attack', [{ x: foe.x, y: foe.y }], { returnHome: false });
+  return true;
+}
+
+const DRY = 5 * MINUTE, DRY_TEAM = 8 * MINUTE; // joukkuepelissä liittolainen voi vielä vahvistua tai lahjoittaa, joten odotetaan pidempään
+const DRY_GOLD = 200;
+/**
+ * Kultaa ei ole tullut minuutteihin, ja jäljellä on vain muutaman sotilaan hinta, joka voi jäädä säästöön: uutta armeijaa ei enää tule.
+ * Kaivosten kultaan ei luoteta: kaukaisten kaivosten määrä on vanhaa tietoa.
+ * Maalla kaksinpelissä ja joukkuepelissä kuningas ja loput taistelijat hyökkäävät, jottei ottelu jää ikuisesti ratkeamatta.
+ */
+export function lastPush(m: Mind, d: Defence): boolean {
+  const { resources: { gold }, ffa } = m.v;
+  // Kaukana kaatuneista ei kuulla, joten kauan näkemättömiä ei lasketa armeijaksi.
+  const army = m.soldiers.filter((u) => u.live || m.tick - u.seenAt < 3 * MINUTE).length;
+  const dry = !m.isles && !ffa && minute(m) > 12 && gold < DRY_GOLD && army < 8;
+  if (!dry) { d.dryAt = -1; return false; }
+  if (d.dryAt < 0 || gold > d.dryGold) d.dryAt = m.tick;
+  d.dryGold = gold;
+  if (!m.king || m.tick - d.dryAt < (m.v.ally ? DRY_TEAM : DRY)) return false;
+  if (m.tick - d.kingAt < 5 * SECOND) return true;
+  d.kingAt = m.tick;
+  const { king } = m, foe = foeKing(m), building = least(m.foeBuildings.values(), (b) => gap(centreOf(b), king) + (b.kind === 'wall' || b.kind === 'gate' ? 60 : 0));
+  let goal: Vec | null = foe && m.tick - foe.tick < MINUTE ? foe : building ? centreOf(building) : null;
+  if (!goal) {
+    // Vihollisesta ei ole tietoa: ensin sen kotipaikka, sitten sattumanvaraisia paikkoja, joihin pääsee.
+    if (d.target && gap(d.target, king) > 5 && king.state !== 'idle') return true;
+    goal = foeBase(m);
+    const field = fieldFrom(m, 'king', king);
+    for (let i = 0; i < 20 && (gap(goal, king) < 8 || field.cost[tileAt(goal, m.mapSize)] >= fieldLimit); i++) goal = clampPoint({ x: m.dice.next() * m.mapSize, y: m.dice.next() * m.mapSize }, m.mapSize);
+  }
+  d.target = { x: goal.x, y: goal.y };
+  const troops = [king, ...m.minis, ...m.soldiers].filter((u) => u.live && u.state !== 'fighting');
+  order(m, troops, 'attack', [d.target], { returnHome: false });
   return true;
 }

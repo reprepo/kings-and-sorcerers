@@ -42,10 +42,13 @@ export function shortage(r: Resources, need: { gold: number; wood: number; food?
   const prefix = tr('Need ', 'Puuttuu ');
   return lacks.length ? { lacks, missing, text: `${prefix}${lacks.map((k) => `${missing[k]} ${LACK_NAMES[k]}`).join(joiner)}` } : null;
 }
+/** Kaikki vaaditut rakennukset, joita ei ole valmiina. */
+export const missingBuildings = (have: readonly Pick<BuildingView, 'kind' | 'progress'>[], requires: readonly BuildingKind[] = []): BuildingKind[] =>
+  requires.filter((need) => !have.some((x) => satisfiesBuilding(x.kind, need) && x.progress >= 1));
 const reason = (text: string): Shortage => ({ lacks: [], missing: {}, text });
 /** Miksi rakennusta ei voi aloittaa: puuttuva edellytys ensin, sitten varat. */
-export const buildProblem = (r: Resources, b: BuildingKind, missing: BuildingKind | null): Shortage | null =>
-  (missing ? reason(requiresText(missing)) : shortage(r, BUILDINGS[b].cost));
+export const buildProblem = (r: Resources, b: BuildingKind, missing: BuildingKind | readonly BuildingKind[] | null): Shortage | null =>
+  (missing?.length ? reason(requiresText(...(typeof missing === 'string' ? [missing] : missing))) : shortage(r, BUILDINGS[b].cost));
 
 // ---- Koulutus, kehitys ja päivitys ----
 /** Mitä rakennuksessa voi tehdä tällä factionilla. map = ottelun karttatyyppi: merikehitykset näkyvät vain Saaristossa (puuttuu = kaikki). */
@@ -100,8 +103,8 @@ export function productProblem(v: Town, b: BuildingView, kind: ProductKind, resu
     if (isBuildingUpgrade(kind) && b.queue.length > 0) return reason(tr('Wait for the queue to clear', 'Odota, että jono tyhjenee'));
     return reason(LIMITS[kind] ?? (isUpgrade(kind) ? tr('Previous level in progress', 'Edellinen taso on tekeillä') : isResearch(kind) ? tr('Research in progress', 'Kehitys on tekeillä') : TRAIN_FAIL.limit));
   }
-  const missing = info.requires?.find((need) => !v.buildings.some((x) => satisfiesBuilding(x.kind, need) && x.progress >= 1));
-  if (missing) return reason(requiresText(missing));
+  const missing = missingBuildings(v.buildings, info.requires);
+  if (missing.length > 0) return reason(requiresText(...missing));
   const unknown = missingResearch(v.research, kind);
   if (unknown) return reason(requiresResearchText(unknown));
   if (result === 'requires') return reason(info.requires?.[0] ? requiresText(info.requires[0]) : TRAIN_FAIL.requires);

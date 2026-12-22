@@ -290,8 +290,8 @@ function truthOf(w: World, view: GameView, me: PlayerId): GameView {
     const u = w.byId.get(o.id);
     if (!u) return []; // kaatunut, josta pelaaja ei vielä tiedä
     if (o.live) return [o];
-    const { landed: _l, fakeTree: _h, shieldWall: _w, stunned: _s, ...known } = o;
-    return [{ ...known, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), state: stateOf(u), burrowed: u.burrowed, ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.fakeTree ? { fakeTree: true as const } : {}), live: true }];
+    const { landed: _l, fakeTree: _h, shieldWall: _w, stunned: _s, aboard: _a, cargo: _c, ...known } = o;
+    return [{ ...known, x: u.x, y: u.y, px: u.px, py: u.py, hp: Math.ceil(u.hp), state: stateOf(u), burrowed: u.burrowed, ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}), ...(u.fakeTree ? { fakeTree: true as const } : {}), ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}), queue: u.current || u.queue.length > 0 ? o.queue : [], live: true }];
   });
   for (const u of w.units) {
     if (u.dead || (u.aboard && !roosting(u)) || known.has(u.id) || u.owner === me) continue;

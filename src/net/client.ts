@@ -288,6 +288,9 @@ export class LobbyClient {
             end: null, eliminated: null, matchPlayers: s.players ?? null, spectatorAllowed: s.spectator ?? null,
           });
         }
+        // Näkymä tulee vasta, kun palautus on valmis: vanha edistymistieto ei saa jäädä ruudulle seuraavaan tilaviestiin asti.
+        const status = this.now.status;
+        if (status?.restoring !== undefined) { const { restoring: _done, ...rest } = status; this.set({ status: rest }); }
         break;
       }
       case FRAME.delta: { const view = this.decoder.decode(body); game?.push(view); break; }

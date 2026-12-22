@@ -6,7 +6,8 @@ import type { LobbyClient, LobbyState, RemoteGame } from '../net/client';
 import { AudioControls } from './audio-controls';
 import { button, h, setAttr, setText, show } from './dom';
 import { LanguagePicker } from './hud';
-import { helpSection, kingNamesToggle, type TogglePicker } from './menus';
+import { kingNamesToggle, matchMenuCard, type TogglePicker } from './menus';
+import type { Pages } from './pages';
 import { fullscreenButton } from './fullscreen';
 import { inkPlainButtons } from './ink';
 import { matchNotice, pausesText, rematch, speedName, type NetNow, type Notice } from './online';
@@ -78,6 +79,7 @@ export class NetMenu {
   private audioControls!: AudioControls;
   private languagePicker!: LanguagePicker;
   private kingNamesToggle!: TogglePicker;
+  private pages: Pages | null = null;
   private currentAudio: AudioSettings;
   private currentLang: Lang;
   private spectating = false;
@@ -120,19 +122,19 @@ export class NetMenu {
     const speedLine = fi
       ? h('p', {}, 'Nopeus on ', h('strong', {}, speedName(o.speed)), '. Se on kaikilla sama.')
       : h('p', {}, 'Speed is ', h('strong', {}, speedName(o.speed)), '. It is the same for everyone.');
-    const card = h('div', { class: 'pergamentti revittu kortti' },
-      h('h1', {}, tr('Menu', 'Valikko')),
-      h('div', { class: 'palstat' },
-        h('div', { class: 'pino' },
-          h('p', {}, tr('The match continues while this menu is open.', 'Peli jatkuu, vaikka valikko on auki.')),
-          this.first, this.pause, this.pauses,
-          h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
-          h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
-          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
-          speedLine,
-          this.resign, this.sure, this.quitBtn),
-        helpSection(o.map)));
-    this.el.replaceChildren(card);
+    const menu = h('div', { class: 'palstat' },
+      h('div', { class: 'pino' },
+        h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
+        h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
+        h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts),
+      h('div', { class: 'pino' },
+        h('p', {}, tr('The match continues while this menu is open.', 'Peli jatkuu, vaikka valikko on auki.')),
+        speedLine,
+        this.pause, this.pauses,
+        this.resign, this.sure, this.quitBtn));
+    const card = matchMenuCard(tr('Menu', 'Valikko'), tr('Match', 'Ottelu'), this.first, menu, o.map ?? 'classic', this.pages?.current ?? 0, true);
+    this.pages = card.pages;
+    this.el.replaceChildren(card.el);
     this.setSpectating(this.spectating);
     if (this.lastNet) this.update(this.lastNet);
   }
@@ -162,7 +164,7 @@ export class NetMenu {
     setAttr(this.pause, 'aria-disabled', String(!net.paused && left === 0));
     setText(this.pauses, pausesText(left));
   }
-  open(on: boolean): void { this.el.hidden = !on; this.ask(false); if (on) this.first.focus(); }
+  open(on: boolean): void { this.el.hidden = !on; this.ask(false); if (on) { this.pages?.show(0); this.first.focus(); } }
 }
 
 /** Loppuruudun napit: uusintaottelu, huone ja alkuvalikko. */

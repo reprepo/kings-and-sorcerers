@@ -19,7 +19,7 @@ import {
 import { leadMask, seaBand, seaDepth, winterIce, type SeaBand } from '../render/sea';
 import { h, setAttr } from './dom';
 
-export type MinimapPingTone = 'move' | 'attack' | 'build' | 'gather' | 'follow';
+export type MinimapPingTone = 'move' | 'attack' | 'build' | 'gather' | 'follow' | 'alarm';
 
 export interface MinimapActions {
   centerOn(at: Vec): void;
@@ -109,9 +109,11 @@ const PING_COLORS: Record<MinimapPingTone, string> = {
   gather: '#d4a634',
   build: '#4d6132',
   follow: '#2e9a4c',
+  alarm: '#c9382b',
 };
 
-const PING_MS = 550;
+const PING_MS = 550, ALARM_MS = 5000, ALARM_BEAT = 900; // hälytys sykkii samassa kohdassa, jotta sen ehtii huomata
+const pingLife = (p: { tone: MinimapPingTone }): number => (p.tone === 'alarm' ? ALARM_MS : PING_MS);
 
 /** Pikkukartalla näytetään yksiköistä vain kuningas ja minikomentajat. */
 export function isLeader(kind: UnitKind): boolean {
@@ -484,7 +486,7 @@ export class Minimap {
 
     const now = performance.now();
     if (this.pings.length > 0) {
-      this.pings = this.pings.filter((p) => now - p.born < PING_MS);
+      this.pings = this.pings.filter((p) => now - p.born < pingLife(p));
     }
     const hasPings = this.pings.length > 0 || (this.marks?.pings.length ?? 0) > 0;
 
@@ -796,7 +798,7 @@ export class Minimap {
 
     // 8. Aktiiviset pingit
     for (const p of this.pings) {
-      const t = Math.max(0, Math.min(1, (now - p.born) / PING_MS));
+      const t = Math.max(0, Math.min(1, p.tone === 'alarm' ? ((now - p.born) % ALARM_BEAT) / ALARM_BEAT : (now - p.born) / PING_MS));
       const px = p.x * sx;
       const py = p.y * sy;
       const r = 3 + t * 14;

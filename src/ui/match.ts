@@ -12,7 +12,7 @@ import { buildingIcon, magicIcon, unitIcon } from '../render/icons';
 import { MAGIC_ICONS } from '../render/magic-art';
 import { button, h } from './dom';
 import {
-  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, dockHint, enemyBuildingAt, footprintCenter, isBuilder, mineAt, nearestResource, nearestSite, PLACE_FAIL, placementTile, shipyardFail,
+  BUILD_GROUPS, buildingAt, buildOptions, buildProblem, dockHint, enemyBuildingAt, footprintCenter, isBuilder, mineAt, missingBuildings, nearestResource, nearestSite, PLACE_FAIL, placementTile, shipyardFail,
   isDamaged, isQuotaMode, knownTile, machineRepairCost, productClick, productProblem, productsOf, repairCost, resourceAt, resourceCenter, shortage,
   type Resource, type Shortage,
 } from './economy';
@@ -55,6 +55,7 @@ import { KingNames } from './king-names';
 import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText, setHelpMap } from './names';
 import { formatTime, resolveBox } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
+import { freeCenter } from './panel-fit';
 import {
   AREA_MIN_DRAG_RADIUS, areaCursorText, areaDefaultRadius, areaGuideText, areaIntentType, areaStepIntent,
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
@@ -233,6 +234,7 @@ export class Match {
   private tutorialIntroUntil = 0;
   private tutorialSpotWaits = false; // uuden tehtävän paikka näytetään vasta, kun joukkojen käskyt ovat valmiit
   private tutorialPanTarget: Vec | null = null;
+  private framed = false; // kamera on asetettu paneelin viereen, kun näkymä on ensi kerran ruudulla
 
   constructor(seed: string, faction: Faction, private speed: number, private renderer: Renderer, private host: HTMLElement, private act: MatchActions,
     private audio: AudioEngine, make: (seed: string, faction: Faction) => Game = createGame, link: NetLink | null = null,
@@ -245,8 +247,8 @@ export class Match {
     this.worldAudio = new WorldAudioTracker(this.audio);
     this.hud = new Hud({
       faction,
-      speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => renderer.centerOn(p), openPrey: (id, at) => this.openPrey(id, at), openLetter: (id) => this.mail.show(id),
-      cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(),
+      speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, pause: () => this.togglePause(), menu: () => this.openMenu(true), centerOn: (p) => this.lookAt(p), openPrey: (id, at) => this.openPrey(id, at), openLetter: (id) => this.mail.show(id),
+      cancelAim: () => this.cancelAim(), erase: () => this.marks.erase(), home: () => this.centerBase(), quit: () => act.quit(), alarm: (at) => this.minimap.ping(at, 'alarm'),
       spectate: (mode, target) => this.switchSpectate(mode, target), donate: (w, to) => this.donate(w, to),
       audio: act.audio, setAudio: (p) => act.setAudio(p),
       onUiHidden: (hidden) => this.hudBox.classList.toggle('ui-piilotettu', hidden),
@@ -276,7 +278,7 @@ export class Match {
       onRecall: (n, add, center) => this.recallGroup(n, add, center),
       onClear: (n) => this.clearGroup(n),
     });
-    this.thralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
+    this.thralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.lookAt(at); } });
     if (link) this.net = this.goOnline(link);
     else this.pauseMenu = new PauseMenu(this.game.seed, act.audio, act.language, this.view.mapKind ?? 'classic', {
       resume: () => this.openMenu(false), speed: (v) => { this.local?.normalSpeed(); act.speed(v); }, setAudio: (p) => act.setAudio(p), setLanguage: (l) => act.setLanguage(l),
@@ -325,6 +327,7 @@ export class Match {
     } else {
       this.hud.showGoals(true);
     }
+    this.framed = !!carry?.camera;
     if (carry?.camera) renderer.setCamera(carry.camera.x, carry.camera.y, carry.camera.zoom);
     this.selectCommander(); // alussa on vain kuningas
     this.ready = true;
@@ -387,6 +390,7 @@ export class Match {
     this.raf = requestAnimationFrame(this.frame);
     const dt = Math.max(0, (now - this.last) / 1000);
     this.last = now;
+    if (!this.framed && this.el.isConnected) { this.framed = true; this.refresh(); this.lookAt(this.view.commander); }
     const spotIntensity = this.tutorialSpotlightIntensity(now);
     const slowActive = spotIntensity > 0.05 && !!this.tutorialState?.slowMoHint && !this.editor;
     if (this.net) this.netFrame(this.net, now);
@@ -425,8 +429,9 @@ export class Match {
         this.renderer.panBy(pan.x * d, pan.y * d);
       } else if (this.tutorialPanTarget && !this.ended) {
         const cam = this.renderer.camera();
-        const dx = this.tutorialPanTarget.x - cam.x;
-        const dy = this.tutorialPanTarget.y - cam.y;
+        const off = this.renderer.offset(this.freeSpot());
+        const dx = this.tutorialPanTarget.x + off.x - cam.x;
+        const dy = this.tutorialPanTarget.y + off.y - cam.y;
         if (Math.hypot(dx, dy) < 0.18) {
           this.tutorialPanTarget = null;
         } else {
@@ -661,7 +666,7 @@ export class Match {
     if (this.net) this.net.rematch = new RematchBox(this.net.link, () => this.act.quit());
     const end = new EndScreen({
       ...text,
-      tick: this.view.tick, seed: this.game.seed, faction: this.view.faction,
+      tick: this.view.tick, seed: this.game.seed, faction: this.faction, // lähteneellä näkymä on liittolaisen
       note: this.local?.s.used ? tr('Devmode was used in this match.', 'Tässä ottelussa käytettiin devmodea.') : undefined,
       // Paikallisessa FFA:ssa pudonnut näkee lopun ruudun, vaikka muut jatkavat: totuus vasta ottelun päätyttyä.
       reveal: (this.net ? !this.net.link.game.canReveal : this.view.eliminated === true) ? null : () => {
@@ -718,8 +723,8 @@ export class Match {
         h('h1', {}, text.title),
         h('p', { class: 'johdanto' }, text.reason),
         getLang() === 'fi'
-          ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(this.view.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[this.view.faction]))
-          : h('p', {}, 'Duration ', h('strong', {}, formatTime(this.view.tick)), ', faction ', h('strong', {}, FACTION_NAMES[this.view.faction])),
+          ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(this.view.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[this.faction]))
+          : h('p', {}, 'Duration ', h('strong', {}, formatTime(this.view.tick)), ', faction ', h('strong', {}, FACTION_NAMES[this.faction])),
         h('div', { class: 'pino' }, ...(watchBtn ? [watchBtn] : []), leaveBtn),
       ));
     inkPlainButtons(el);
@@ -736,7 +741,10 @@ export class Match {
 
   // ---- Verkko-ottelu ----
   private goOnline(link: NetLink): Online {
-    const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
+    const { lobby, game } = link, chat = new ChatBox((t) => {
+      if (t.trim().startsWith('/')) this.hud.say(tr('Commands only work in single-player. The message was not sent.', 'Komennot toimivat vain yksinpelissä. Viestiä ei lähetetty.'));
+      else lobby.say(t);
+    }, true);
     const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
     const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, team: this.view.ally !== null, audio: this.act.audio, language: this.act.language, map: this.view.mapKind ?? 'classic', kingNames: this.act.kingNames }, {
       close: () => this.openMenu(false),
@@ -795,7 +803,7 @@ export class Match {
       const prevMode = this.view.spectateMode, prevTarget = this.view.spectateTarget;
       this.view = this.game.view();
       if (this.view.spectateMode === 'follow' && (prevMode !== 'follow' || prevTarget !== this.view.spectateTarget)) {
-        this.renderer.centerOn(this.view.base);
+        this.lookAt(this.view.base);
       }
       this.worldAudio.update(this.view, this.renderer.camera());
       this.refresh();
@@ -825,7 +833,7 @@ export class Match {
       togglePause: () => this.togglePause(),
       step: () => { this.game.step(); this.reload(); this.checkEnd(); },
       setSpeed: (v) => this.act.speed(v), setMuted: (on) => { this.act.setAudio({ muted: on }); },
-      setLanguage: (l) => this.act.setLanguage(l), centerOn: (p) => this.renderer.centerOn(p), clearAim: () => this.cancelAim(),
+      setLanguage: (l) => this.act.setLanguage(l), centerOn: (p) => this.lookAt(p), clearAim: () => this.cancelAim(),
       leave: (how) => { if (how === 'restart') this.act.restart(this.game.seed); else if (how === 'new') this.act.fresh(); else this.act.quit(); },
       reopen: (c) => this.act.reopen?.(c),
     });
@@ -914,7 +922,7 @@ export class Match {
     oldPanel.el.replaceWith(nextPanel.el);
     this.panel = nextPanel;
     const oldThralls = this.thralls;
-    const nextThralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.renderer.centerOn(at); } });
+    const nextThralls = new ThrallList(this.view.enemyFaction, (id, at) => { if (!this.editor) { this.select(new Set([id])); this.lookAt(at); } });
     oldThralls.el.replaceWith(nextThralls.el);
     this.thralls = nextThralls;
     const oldMail = this.mail;
@@ -933,7 +941,7 @@ export class Match {
     }
     this.refresh();
   }
-  private makeMail(old?: ReadLetters): ReadLetters { return new ReadLetters({ show: (s) => this.renderer.showLetter(s), centerOn: (p) => this.renderer.centerOn(p) }, old); }
+  private makeMail(old?: ReadLetters): ReadLetters { return new ReadLetters({ show: (s) => this.renderer.showLetter(s), centerOn: (p) => this.lookAt(p) }, old); }
   private syncMusicPause(): void {
     const ducked = !this.ended && (this.paused || (!this.net && this.menuOpen) || (this.net?.state.paused ?? false));
     this.audio.setPaused(ducked);
@@ -1135,7 +1143,7 @@ export class Match {
       const ids = keepAlike(g.ids, this.view.buildings);
       if (!ids.length) { this.groups.delete(n); this.refresh(); return; }
       this.selectBuildings((add ? addBuildings(this.chosen, ids, this.view.buildings) : ids).map((id) => ({ id })));
-      if (center) this.renderer.centerOn(middle(this.view.buildings.filter((b) => ids.includes(b.id)).map(footprintCenter)));
+      if (center) this.lookAt(middle(this.view.buildings.filter((b) => ids.includes(b.id)).map(footprintCenter)));
       return;
     }
     const alive = new Set(this.view.own.map((u) => u.id));
@@ -1147,7 +1155,7 @@ export class Match {
     this.select(new Set(add ? [...this.selected, ...pick] : pick));
     if (center) {
       const u = this.units();
-      if (u.length) this.renderer.centerOn(middle(u));
+      if (u.length) this.lookAt(middle(u));
     }
   }
   clearGroup(n: number): void {
@@ -1155,11 +1163,19 @@ export class Match {
     if (!this.groups.delete(n)) return;
     this.refresh();
   }
+  /** Näyttää paikan kartalla. Jos paneeli tai tutoriaalikortti peittää näytön keskikohdan, paikka tulee vapaan alueen keskelle. */
+  private lookAt(p: Vec): void { this.renderer.centerOn(p, this.freeSpot()); }
+  private freeSpot(): Vec | null {
+    if (!this.el.isConnected || this.hud.isUiHidden()) return null;
+    const box = (e: Element | null): DOMRect | null => e?.getBoundingClientRect() ?? null;
+    const side = box(this.tutorialPanel?.el ?? null) ?? box(this.hud.logBox); // leveä tutoriaalikortti ulottuu lokia vasemmammalle
+    return freeCenter(innerWidth, innerHeight, box(this.panel.el), box(this.minimap.el), box(this.hud.top), side);
+  }
   /** Valitsee joukot, tai näyttää ne, jos ne olivat jo valittuina. */
   private selectOrShow(ids: number[]): void {
     if (!ids.length) return;
     const next = new Set(ids);
-    if (sameSet(next, this.selected)) this.renderer.centerOn(middle(this.units()));
+    if (sameSet(next, this.selected)) this.lookAt(middle(this.units()));
     this.select(next);
   }
   selectCommander(): void {
@@ -1172,7 +1188,7 @@ export class Match {
     const u = nextLeader(this.view.own, this.selected);
     if (!u) return;
     this.select(new Set([u.id]));
-    this.renderer.centerOn(u);
+    this.lookAt(u);
   }
   selectSoldiers(): void {
     const ids = allSoldiers(this.view.own);
@@ -1186,7 +1202,7 @@ export class Match {
     const s = nextIdle(this.view.own, kind, this.selected);
     if (!s) { this.hud.say(none); return; }
     this.select(new Set([s.id]));
-    this.renderer.centerOn(s);
+    this.lookAt(s);
   }
 
   // ---- Käskyt ----
@@ -1796,7 +1812,7 @@ export class Match {
     if (pressed(this.placing, kind, this.input.shift) === null) { this.cancelAim(); return; }
     if (this.placing === kind) return; // jono jatkuu samalla rakennuksella
     const need = this.missingPrereq(kind);
-    if (need) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(need) }); return; }
+    if (need.length > 0) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(...need) }); return; }
     this.setAimMode(null);
     this.setAreaMode(null);
     this.lastAction = null;
@@ -1809,13 +1825,12 @@ export class Match {
     this.spacing = Math.max(0, Math.min(SPACING_MAX, this.spacing + delta));
     this.placedKey = '';
   }
-  /** Puuttuva edellytys, ellei sitä ole jo jonossa tai Shift-kerätyissä rakennuksissa. */
-  private missingPrereq(kind: BuildingKind): BuildingKind | null {
-    const need = this.game.missingFor(kind);
-    if (!need) return null;
-    if (this.view.plannedBuilds?.some((b) => satisfiesBuilding(b.kind, need))) return null;
-    if (this.collected.some((s) => s.intent.type === 'build' && satisfiesBuilding(s.intent.building, need))) return null;
-    return need;
+  /** Puuttuvat edellytykset, paitsi ne, jotka ovat jo jonossa tai Shift-kerätyissä rakennuksissa. */
+  private missingPrereq(kind: BuildingKind): BuildingKind[] {
+    if (!this.game.missingFor(kind)) return [];
+    return missingBuildings(this.view.buildings, BUILDINGS[kind].requires).filter((need) =>
+      !this.view.plannedBuilds?.some((b) => satisfiesBuilding(b.kind, need))
+      && !this.collected.some((s) => s.intent.type === 'build' && satisfiesBuilding(s.intent.building, need)));
   }
   private dragShape(): BuildShape {
     if (!this.dragFrom) return 'single';
@@ -1908,7 +1923,7 @@ export class Match {
     const kind = this.placing;
     if (!kind || this.ended) return;
     const need = this.missingPrereq(kind);
-    if (need) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(need) }); return; }
+    if (need.length > 0) { this.tellShortage({ lacks: [], missing: {}, text: requiresText(...need) }); return; }
     const shape = this.dragShape();
     const { build } = this.planAt(kind, this.renderer.screenToTile(sx, sy));
     if (!build.length) { this.audio.play('uiError'); this.hud.nudge(); return; } // syy lukee jo hiiren vieressä
@@ -2199,7 +2214,7 @@ export class Match {
   private openPrey(id: number, at: Vec): void {
     if (this.frozen || this.ended || this.editor) return;
     const u = this.view.own.find((x) => x.id === id && x.thrall);
-    this.renderer.centerOn(u ?? at);
+    this.lookAt(u ?? at);
     if (!u) { this.hud.say(tr('This unit is no longer under your control', 'Yksikkö ei ole enää hallinnassasi')); return; }
     this.select(new Set([id]));
     if (canForge(u)) this.startForging();
@@ -2234,6 +2249,7 @@ export class Match {
       game: this.game, renderer: this.renderer, close: (t) => this.closeEditor(t), say: (t) => this.hud.say(t),
       nudge: () => { this.audio.play('uiError'); this.hud.nudge(); }, sound: (n) => this.audio.play(n), foes: () => this.foes(), remote: this.net !== null,
     };
+    const before = this.renderer.camera();
     const sketch = u.thrall.edit.what === 'sketch' ? this.game.openSketch(u.id) : null, letter = u.thrall.edit.what === 'order' ? this.game.openLetter(u.id) : null;
     this.editor = sketch ? new SketchMode(host, u, this.view, sketch) : letter ? new LetterMode(host, u, this.view, letter) : null;
     if (!this.editor && this.net) { // palvelin vastaa hetken päästä
@@ -2246,6 +2262,8 @@ export class Match {
     this.panel.setEditor(this.editor.el);
     this.hudBox.classList.add('muokkaa');
     this.refresh();
+    const cam = this.renderer.camera(), at = this.freeSpot(); // muokattava kohta näkyviin leveän paneelin viereen
+    if (at && (cam.x !== before.x || cam.y !== before.y)) this.renderer.panBy(innerWidth / 2 - at.x, innerHeight / 2 - at.y);
   }
   /** Sulkee muokkaustilan ja palauttaa tavallisen paneelin. */
   private closeEditor(text: string | null): void {
@@ -2757,7 +2775,7 @@ export class Match {
     const over = (v: number, lo: number, hi: number): number => (v < lo ? v - lo : v > hi ? v - hi : 0);
     this.renderer.panBy(over(p.x, left, right), over(p.y, top, bottom));
   }
-  centerBase(): void { this.tutorialPanTarget = null; this.renderer.centerOn(this.view.base); }
+  centerBase(): void { this.tutorialPanTarget = null; this.lookAt(this.view.base); }
   panBy(dx: number, dy: number): void { this.tutorialPanTarget = null; this.renderer.panBy(dx, dy); }
   zoomAt(sx: number, sy: number, f: number): void { this.tutorialPanTarget = null; this.renderer.zoomAt(sx, sy, f); }
 

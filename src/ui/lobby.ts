@@ -11,8 +11,9 @@ import { SpeedPicker } from './hud';
 import { icon } from './icons';
 import { inkPlainButtons } from './ink';
 import { KING_NAMES_KEY } from './hotkeys';
-import { FactionPicker, kingNamesLabel, TogglePicker } from './menus';
+import { FactionPicker, kingNamesLabel, sureButton, TogglePicker } from './menus';
 import { FACTION_NAMES } from './names';
+import { Pages } from './pages';
 import { restoringPercent, canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, ONLINE_PLAYERS, cloudflareRecommended, withMapKind, withOnlinePlayers, type Settings } from './settings';
 
@@ -43,6 +44,8 @@ export class OnlineMenu {
   private wait!: HTMLElement;
   private waitText!: HTMLElement;
   private waitHelp!: HTMLElement;
+  private waitCancel!: HTMLElement;
+  private waitQuit!: HTMLElement;      // luojan lähtö lopettaa ottelun kaikilta, joten se vaatii toisen klikkauksen
   private waitBar!: HTMLProgressElement; // luojan palatessa ottelun palautuksen edistyminen
   private settings: Settings;
 
@@ -70,7 +73,9 @@ export class OnlineMenu {
     this.waitText = h('p', { class: 'johdanto' });
     this.waitHelp = h('p', { class: 'selitys' });
     this.waitBar = h('progress', { max: '1', value: '0', hidden: true });
-    this.wait = h('div', { class: 'pergamentti revittu kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitBar, this.waitHelp, button(tr('Cancel', 'Peru'), () => this.lobby.leave()));
+    this.waitCancel = button(tr('Cancel', 'Peru'), () => this.lobby.leave());
+    this.waitQuit = sureButton(tr('End match', 'Lopeta ottelu'), tr('End it for everyone? Click again.', 'Lopetetaanko kaikilta? Klikkaa uudestaan.'), () => this.lobby.leave());
+    this.wait = h('div', { class: 'pergamentti revittu kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitBar, this.waitHelp, this.waitCancel, this.waitQuit);
     this.el.replaceChildren(this.entry.el, this.wait, this.room.el);
   }
 
@@ -89,17 +94,20 @@ export class OnlineMenu {
     show(this.wait, busy);
     show(this.room.el, s.room !== null && !busy);
     show(this.waitBar, restoring !== null);
+    const ends = restoring !== null && s.room!.seats[s.room!.you]?.host === true;
+    show(this.waitCancel, !ends);
+    show(this.waitQuit, ends);
     if (restoring !== null) {
       const host = s.room!.seats[s.room!.you]?.host === true;
       this.waitBar.value = restoring;
       setText(this.waitText, host
         ? tr(`Restoring the match… ${restoringPercent(restoring)}%`, `Palautetaan ottelua… ${restoringPercent(restoring)} %`)
-        : tr(`Waiting for the host… ${restoringPercent(restoring)}%`, `Odotetaan hostia… ${restoringPercent(restoring)} %`));
+        : tr(`Waiting for the host… ${restoringPercent(restoring)}%`, `Odotetaan huoneen luojaa… ${restoringPercent(restoring)} %`));
       setText(this.waitHelp, host
         ? tr('The match is replayed to where it stopped. The other players are waiting for you.', 'Ottelu kelataan kohtaan, johon se jäi. Muut pelaajat odottavat sinua.')
         : tr('The host is back and restoring the match. It will continue where it left off.', 'Huoneen luoja palasi ja palauttaa ottelua. Peli jatkuu siitä, mihin se jäi.'));
     } else if (busy && s.hostAway) {
-      setText(this.waitText, tr('Waiting for the host…', 'Odotetaan hostia…'));
+      setText(this.waitText, tr('Waiting for the host…', 'Odotetaan huoneen luojaa…'));
       setText(this.waitHelp, tr('The host disconnected. The match waits for them for a few minutes.', 'Huoneen luoja katosi. Peli odottaa hänen paluutaan muutaman minuutin.'));
     } else if (busy) {
       const again = s.connection === 'retrying';
@@ -158,11 +166,11 @@ class EntryCard {
     });
     this.el = h('div', { class: 'pergamentti revittu kortti verkko' },
       h('h1', {}, tr('Online', 'Verkkopeli')),
-      h('p', { class: 'johdanto' }, tr('Play against a friend online. One creates a room and the other joins with the code.', 'Pelaa kaveria vastaan verkossa. Toinen luo huoneen, ja toinen liittyy siihen koodilla.')),
+      h('p', { class: 'johdanto' }, tr('Play with friends online. One creates a room and the others join with the code.', 'Pelaa kavereiden kanssa verkossa. Yksi luo huoneen, ja muut liittyvät siihen koodilla.')),
       h('div', { class: 'nimirivi' }, h('label', { for: 'nimi' }, tr('Your name', 'Nimesi')), this.name),
       h('div', { class: 'nimirivi' }, h('span', { class: 'otsake' }, `${kingNamesLabel()} (${KING_NAMES_KEY.label})`), this.kingNames.el),
       h('h2', {}, tr('Choose your faction', 'Valitse puolesi')), this.faction.el,
-      h('div', { class: 'palstat puolikkaat' },
+      h('div', { class: 'palstat' },
         h('div', { class: 'pino' },
           h('h2', {}, tr('Create room', 'Luo huone')),
           h('p', {}, tr('You get a code to share with friends. You choose the speed and map.', 'Saat koodin, jonka voit antaa kaverille. Sinä valitset nopeuden ja kartan.')),
@@ -257,20 +265,26 @@ class RoomCard {
       if (this.mine?.host) lobby.begin(); else lobby.setReady(!this.mine?.ready);
     }, { cls: 'paanappi' });
     this.chat = new ChatBox((t) => lobby.say(t), false);
+    const pages = new Pages(tr('Room', 'Huone'), 'huonesivut', { beside: true });
+    pages.fill([
+      { name: tr('Players', 'Pelaajat'), el: h('div', { class: 'pino' }, this.modes, this.seats, this.serverNote) },
+      { name: tr('Match settings', 'Ottelun asetukset'), el: h('div', { class: 'huone-asetukset' },
+        h('div', { class: 'pino' }, this.mapKind,
+          h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')), this.mapSize, this.mapSizeNote,
+          this.teamSpawn,
+          this.spectator),
+        h('div', { class: 'pino' },
+          this.climate,
+          h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.speed.el,
+          h('div', { class: 'koodikentta' }, h('label', { for: 'huoneseed' }, tr('Map seed', 'Karttakoodi')), this.seed, this.seedText))) },
+    ]);
     this.el = h('div', { class: 'pergamentti revittu kortti verkko huone' },
       h('div', { class: 'huonepaa' },
         h('div', {}, h('span', { class: 'otsake' }, tr('Room code', 'Huoneen koodi')), h('div', { class: 'koodirivi' }, this.code, copyButton(() => lobby.state.room?.code ?? '', tr('Copy code', 'Kopioi koodi')))),
         this.address),
       this.last,
-      h('div', { class: 'palstat puolikkaat' },
-        h('div', { class: 'pino' }, h('h2', {}, tr('Players', 'Pelaajat')), this.modes, this.seats, this.serverNote),
-        h('div', { class: 'pino' }, h('h2', {}, tr('Match settings', 'Ottelun asetukset')), this.mapKind,
-          h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')), this.mapSize, this.mapSizeNote,
-          this.teamSpawn,
-          this.spectator,
-          this.climate,
-          h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.speed.el,
-          h('div', { class: 'koodikentta' }, h('label', { for: 'huoneseed' }, tr('Map seed', 'Karttakoodi')), this.seed, this.seedText))),
+      pages.tabs,
+      pages.body,
       this.chat.el,
       this.error,
       h('div', { class: 'alarivi' }, button(tr('Leave room', 'Poistu huoneesta'), () => lobby.leave()), this.wait, this.ready));
@@ -292,11 +306,13 @@ class RoomCard {
     show(this.modes, r.modes.length > 1);
     this.fill(this.modes, [getLang(), r.mode, r.modes, host], () => [group(tr('Game mode', 'Pelimuoto'), r.modes, MODE_NAMES, r.mode, (m) => this.lobby.setMode(m), undefined, !host)]);
     const groups = seatGroups(r);
-    this.fill(this.seats, [getLang(), groups], () => groups.flatMap((g) => [
-      ...(g.title ? [h('h3', {}, g.title)] : []),
-      ...g.rows.map((row) => this.row(row)),
-      ...(g.canAdd && g.team !== null ? [button(tr('+ Add seat', '+ Lisää paikka'), () => this.lobby.addSeat(g.team!), { cls: 'lisaa-paikka' })] : []),
-    ]));
+    this.fill(this.seats, [getLang(), groups], () => groups.flatMap((g) => {
+      const add = g.canAdd && g.team !== null ? [button(tr('+ Add seat', '+ Lisää paikka'), () => this.lobby.addSeat(g.team!), { cls: 'lisaa-paikka' })] : [];
+      return [
+        ...(g.title ? [h('div', { class: 'puolen-otsikko' }, h('h3', {}, g.title), ...add)] : add),
+        ...g.rows.map((row) => this.row(row)),
+      ];
+    }));
     // Huone ei voi vaihtaa palvelinta kesken, koska koodi kertoo sen. Luoja saa tiedon, jos Cloudflare ei vastannut tai paikkoja tuli yli neljä.
     const wanted = host && !isRelayCode(r.code) ? this.wanted() : null;
     const crowded = wanted !== null && r.mode !== 'ffa' && cloudflareRecommended(r.seats.filter((x) => x.kind !== 'closed').length);

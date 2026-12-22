@@ -50,6 +50,16 @@ describe('nimet kuninkaiden päällä', () => {
     expect(kingLabels(a.view(0), 1).map((l) => [l.id, l.name])).toEqual([[foe.id, a.foe.name]]);
   });
 
+  it('kaksinpelissä vihollisen nimi on punainen kummankin paikan näkymässä', () => {
+    for (const id of [0, 1] as const) {
+      const a = arena('true', undefined, undefined, { seats: DUEL });
+      const me = a.w.players[id]!, foe = a.w.players[1 - id]!;
+      foe.king.x = foe.king.px = me.king.x + 3; foe.king.y = foe.king.py = me.king.y;
+      a.run(2);
+      expect(kingLabels(a.view(id), 1).map((l) => [l.name, l.color])).toEqual([[foe.name, PLAYER_COLOR_HEX[1]]]);
+    }
+  });
+
   it('kuljetuksen kyydissä olevan kuninkaan nimen näkee liittolainen, mutta ei vihollinen', () => {
     const a = arena('true', undefined, undefined, { seats: FOUR });
     const ally = a.w.players[2]!, plane = a.put(2, 'airTransport', a.me.king.x + 2, a.me.king.y + 2);

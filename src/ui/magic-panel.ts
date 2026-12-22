@@ -176,7 +176,7 @@ class DecoyBox {
       decoyLooks(faction).map((k) => ({ key: k, name: cap(KIND_NAMES[k][0]), picture: unitPicture(k, faction) })),
       (k) => act.looks(k),
     );
-    this.el = h('div', { class: 'taika' }, h('h3', {}, tr('How the decoy looks to enemies', 'Miltä valejoukko näyttää viholliselle')), this.palette.el);
+    this.el = h('div', { class: 'taika valeasu' }, h('h3', {}, tr('How the decoy looks to enemies', 'Miltä valejoukko näyttää viholliselle')), this.palette.el);
   }
   update(s: MagicState): void {
     const all = s.units.filter((u) => u.kind === 'decoy');

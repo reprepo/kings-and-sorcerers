@@ -20,16 +20,17 @@ const lerp = (u: { x: number; y: number; px: number; py: number }, a: number): V
 export function kingLabels(v: GameView, a: number): KingLabel[] {
   const players = new Map((v.players ?? []).map((p) => [p.id, p]));
   const allies = new Map((v.allies ?? (v.ally ? [v.ally] : [])).map((p) => [p.id, p]));
-  const who = (owner: PlayerId | undefined): { name: string; color: string } | null => {
+  const who = (owner: PlayerId | undefined, foe: boolean): { name: string; color: string } | null => {
     if (owner === undefined) return null;
     const p = players.get(owner), name = (p?.name ?? allies.get(owner)?.name ?? '').trim();
     if (!name) return null;
-    const color = p?.color ?? allies.get(owner)?.color ?? owner;
+    // Kaksinpelissä joukoilla ei ole pelaajaväriä: oma puoli piirretään sinisenä ja vihollinen punaisena paikasta riippumatta.
+    const color = v.playerColor === undefined ? (foe ? 1 : 0) : p?.color ?? allies.get(owner)?.color ?? owner;
     return { name, color: PLAYER_COLOR_HEX[color % PLAYER_COLOR_HEX.length]! };
   };
   const out: KingLabel[] = [];
-  const add = (u: { id: number; kind: UnitKind; x: number; y: number; px: number; py: number; landed?: true }, owner: PlayerId | undefined, faction: Faction): void => {
-    const p = who(owner);
+  const add = (u: { id: number; kind: UnitKind; x: number; y: number; px: number; py: number; landed?: true }, owner: PlayerId | undefined, faction: Faction, foe = false): void => {
+    const p = who(owner, foe);
     if (p) out.push({ id: u.id, ...p, at: lerp(u, a), kind: u.kind, faction, low: !!u.landed });
   };
   // Katsoja, joka seuraa toista pelaajaa, näkee tämän näkymän omina joukkoina.
@@ -38,7 +39,7 @@ export function kingLabels(v: GameView, a: number): KingLabel[] {
     if (carrier) add(carrier, v.spectateTarget, v.faction);
   }
   for (const u of v.allyUnits) if (u.kind === 'commander' || u.king) add(u, u.owner, u.faction);
-  for (const e of v.enemies) if (e.kind === 'commander') add(e, e.owner, e.faction ?? v.enemyFaction);
+  for (const e of v.enemies) if (e.kind === 'commander') add(e, e.owner, e.faction ?? v.enemyFaction, true);
   return out;
 }
 

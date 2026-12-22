@@ -215,8 +215,11 @@ const NEEDED_FI: Record<BuildingKind, string> = {
   knowledgeTower: 'viisaiden tornin',
 };
 
-export const requiresBuildingText = (b: BuildingKind, lang: Lang = currentLang): string =>
-  lang === 'fi' ? `Vaatii ${NEEDED_FI[b]}` : `Requires ${buildingInline(b, 'en')}`;
+export const requiresBuildingText = (b: BuildingKind | readonly BuildingKind[], lang: Lang = currentLang): string => {
+  const names = (typeof b === 'string' ? [b] : b).map((k) => (lang === 'fi' ? NEEDED_FI[k] : buildingInline(k, 'en')));
+  const list = names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${lang === 'fi' ? 'ja' : 'and'} ${names.at(-1)}`;
+  return `${lang === 'fi' ? 'Vaatii' : 'Requires'} ${list}`;
+};
 
 const HOUSE_WORDS_FI: Record<BuildingKind, [string, string]> = {
   main: ['päärakennus', 'päärakennusta'],
@@ -525,6 +528,7 @@ export type LogMsg =
   | { k: 'defeat' }
   | { k: 'courierSent'; query: boolean }
   | { k: 'noFreeMessengers' }
+  | { k: 'ferryNoShore' } | { k: 'ferryNoMessenger' } | { k: 'ferryComing' } | { k: 'ferryComingAir' }
   | { k: 'noFreeCarrier' } // autolautta: toiselle saarelle lähteville ei ole vapaata kuljetusta
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
@@ -634,9 +638,17 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
         ? (fi ? 'Viestinviejä lähti kysymään tilannetta.' : 'A messenger went to check on your units.')
         : (fi ? 'Viestinviejä lähti viemään käskyä.' : 'A messenger set off with your order.');
     case 'noFreeMessengers':
-      return fi ? 'Ei vapaita viestinviejiä' : 'No free messengers';
+      return fi ? 'Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.' : 'No free messengers. Train more at the town hall.';
     case 'noFreeCarrier':
-      return fi ? 'Ei vapaata kuljetusalusta: joukot kävelevät rantaan' : 'No free transport: the units walk to the shore';
+      return fi ? 'Ei vapaata kuljetusalusta: joukot eivät pääse toiselle saarelle ja palaavat takaisin.' : 'No free transport: the units cannot reach the other island and will come back.';
+    case 'ferryNoShore':
+      return fi ? 'Kohdesaaren rantaa ei ole kartallasi, joten kuljetusalus ei voi viedä joukkoja sinne.' : "The target island's shore is not on your map, so no transport can take the units there.";
+    case 'ferryNoMessenger':
+      return fi ? 'Kuljetusalukselle ei ole vapaata viestinviejää, joten se ei tule hakemaan joukkoja. Kouluta lisää päärakennuksessa.' : 'No free messenger for the transport, so it will not come for the units. Train more at the town hall.';
+    case 'ferryComing':
+      return fi ? 'Kuljetusalus hakee joukot rannasta.' : 'A transport will pick the units up at the shore.';
+    case 'ferryComingAir':
+      return fi ? 'Ilmakuljetus hakee joukot.' : 'An air transport will pick the units up.';
     case 'kingOnlyMain':
       return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
     case 'needBuilding':
@@ -869,7 +881,7 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
     case 'seasonSummer':
       return fi ? 'Kesä alkoi. Muta-alueet ovat kuivuneet.' : 'Summer has begun. The mud has dried.';
     case 'seasonAutumn':
-      return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. Fog and rain spells may reduce visibility.';
+      return fi ? 'Syksy alkoi. Ruska leviää ja sadekuurot heikentävät näkyvyyttä.' : 'Autumn has begun. The leaves turn, and rain showers reduce visibility.';
     case 'seasonWinter':
       if (sea) {
         return fi

@@ -1,7 +1,7 @@
 // Huoneen luojan ottelun tallennus selaimeen, jotta vahingossa suljettu sivu voi palata samaan otteluun (server/journal.ts).
 // Tallennus on IndexedDB:ssä, koska luojan palvelin pyörii Web Workerissa, jossa localStoragea ei ole. Syötteet kirjoitetaan
 // sekunnin välein paloina, ja jokaisen palan kanssa samassa tapahtumassa askel, johon asti kirjaus on ehjä.
-import type { Journal, JournalEntry, JournalState, MatchRecord, SavedMatch } from '../server/journal';
+import type { ClockState, Journal, JournalEntry, JournalState, MatchRecord, SavedMatch } from '../server/journal';
 import { HOST_RETURN_MS } from './protocol';
 import type { OnlineServer } from './servers';
 
@@ -10,6 +10,7 @@ declare const __PELI_VERSIO__: string | undefined;
 export const BUILD: string = typeof __PELI_VERSIO__ === 'string' ? __PELI_VERSIO__ : 'kehitys';
 
 const FLUSH_MS = 1_000;
+const TOUCH_MS = 30_000;       // palautuksen aikana tallennuksen aika uudistetaan näin usein, jottei se vanhene kesken pitkän toiston
 const MAX_ENTRIES = 200_000; // tätä pidempää kirjausta ei säilytetä (noin 20 Mt), eikä luoja voi silloin palata
 
 /** Tallennuksen tiedot. Kirjauspalat ovat erikseen. */
@@ -19,6 +20,7 @@ export interface SaveMeta {
   savedAt: number;           // Date.now() viimeisessä tallennuksessa
   tick: number;              // askel, johon asti kirjaus on ehjä
   check: string;             // ottelun tilan tunniste tuolla askeleella
+  clock?: ClockState;        // tauot ja odotusajat
   seq: number;               // seuraavan kirjauspalan numero
   count: number;             // kirjattuja syötteitä
   server: OnlineServer;
@@ -52,6 +54,7 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
   let chain: Promise<void> = Promise.resolve();
   const stop = (): void => {
     ok = false;
+    touch = null;
     pending = [];
     if (timer) { clearInterval(timer); timer = null; }
   };
@@ -63,12 +66,14 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
       return db.remove(id).catch(() => { /* ei voi mitään */ });
     });
   };
+  let touch: (() => void) | null = null; // palautus on kesken: tallennus säilyy ennallaan, vain aika uudistuu
   const flush = (): void => {
+    if (ok && touch && !state) { touch(); return; }
     if (!ok || !record || !state) return;
     const st = state(), entries = pending, rec = record;
     pending = [];
     const chunk = entries.length > 0 ? { seq: seq++, entries } : null;
-    const meta: SaveMeta = { id, build: BUILD, savedAt: Date.now(), tick: st.tick, check: st.check, seq, count, server: net.server, key: net.key(), token: tokenOf(rec), record: rec };
+    const meta: SaveMeta = { id, build: BUILD, savedAt: Date.now(), tick: st.tick, check: st.check, ...(st.clock ? { clock: st.clock } : {}), seq, count, server: net.server, key: net.key(), token: tokenOf(rec), record: rec };
     queue(() => db.write(meta, chunk));
   };
   const tick = (): void => { if (timer) clearInterval(timer); timer = setInterval(flush, flushMs); };
@@ -83,7 +88,7 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
     },
     resume(st) {
       if (!record) return;
-      state = st; ok = true;
+      state = st; ok = true; touch = null;
       flush();
       tick();
     },
@@ -104,8 +109,12 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
       if (!got || got.meta.build !== BUILD) return null;
       record = got.meta.record; seq = got.meta.seq; count = got.meta.count; state = null;
       ok = true; // tallennus on ehjä, vaikka ottelu vasta palautuu: sivun sulkeutuessa luoja voi palata yhä
-      queue(() => db.write({ ...got.meta, savedAt: Date.now() }, null)); // paluuaika alkaa alusta
-      return { record: got.meta.record, entries: got.entries, tick: got.meta.tick, check: got.meta.check, meta: got.meta };
+      // Paluuaika alkaa alusta. Poistettua tallennusta ei kirjoiteta takaisin.
+      touch = () => queue(async () => { if ((await db.list()).some((m) => m.id === id)) await db.write({ ...got.meta, savedAt: Date.now() }, null); });
+      touch();
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => touch?.(), TOUCH_MS);
+      return { record: got.meta.record, entries: got.entries, tick: got.meta.tick, check: got.meta.check, ...(got.meta.clock ? { clock: got.meta.clock } : {}), meta: got.meta };
     },
   };
 }

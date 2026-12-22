@@ -88,7 +88,7 @@ describe('koulutus, kehitys ja päivitys', () => {
   it('puuttuva rakennus kerrotaan ennen puuttuvia varoja, eikä keskeneräinen kelpaa', () => {
     const v = town({ resources: { ...rich, gold: 0 }, buildings: [building('blacksmith', { progress: 0.5 })] });
     expect(why(v, building('barracks'), 'giant', 'gold')).toBe('Vaatii sepän pajan');
-    expect(why(v, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii linnan');
+    expect(why(v, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii linnan ja sepän pajan');
     const withCastle = town({ resources: { ...rich, gold: 0 }, buildings: [building('castle'), building('blacksmith', { progress: 0.5 })] });
     expect(why(withCastle, building('archerTower'), 'cannonTower', 'requires')).toBe('Vaatii sepän pajan');
   });

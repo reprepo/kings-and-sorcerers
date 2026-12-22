@@ -86,9 +86,10 @@ export class DevPanel {
   private place(): void {
     const { panel } = this.s;
     if (panel.x === null || panel.y === null) return; // oletuspaikka tulee tyyleistä
-    const w = this.el.offsetWidth || 320, x = Math.max(0, Math.min(innerWidth - w, panel.x)), y = Math.max(0, Math.min(innerHeight - 40, panel.y));
+    this.el.style.maxHeight = `${innerHeight - 16}px`;
+    const w = this.el.offsetWidth || 320, x = Math.max(0, Math.min(innerWidth - w, panel.x));
+    const y = Math.max(0, Math.min(innerHeight - 8 - (this.el.offsetHeight || 32), panel.y)); // koko sisältö näkyvissä vierittämättä
     this.el.style.left = `${x}px`; this.el.style.top = `${y}px`; this.el.style.right = 'auto';
-    this.el.style.maxHeight = `${Math.max(160, innerHeight - y - 8)}px`;
   }
   private drag(e: PointerEvent, head: HTMLElement): void {
     if (e.button !== 0 || (e.target instanceof Element && e.target.closest('button'))) return;
@@ -159,6 +160,7 @@ export class DevPanel {
       ? [h('p', {}, tr('The match has ended. You can return to a saved state.', 'Ottelu on päättynyt. Voit palata tallennukseen.'))]
       : this[tab]()));
     for (const w of this.watch) w();
+    this.place();
   }
 
   private sight(): HTMLElement[] {

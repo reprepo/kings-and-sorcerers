@@ -23,6 +23,7 @@ export interface Mind {
   main: BuildingView | null;    // valmis päärakennus, jota pidetään kotina
   mine: Vec | null;             // kotikaivoksen keskikohta
   readonly foeHomes: Vec[];     // mahdolliset vihollisen aloituspaikat, joita ei vielä ole todettu tyhjiksi
+  foeHomesChecked: Vec[];       // ehdokkaat, joista on nähty suurin osa eikä mitään löytynyt: ne ovat viimeisenä vuorossa
   front: Vec;                   // suunta, josta vihollisen odotetaan tulevan
   king: OwnView | null;
   workers: OwnView[]; soldiers: OwnView[]; minis: OwnView[];
@@ -69,7 +70,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   if (foeHomes.length === 0) foeHomes.push({ x: mapSize - start.x, y: mapSize - start.y });
   const m: Mind = {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
-    foeHomes, front: start, king: null, workers: [], soldiers: [], minis: [],
+    foeHomes, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
@@ -309,9 +310,10 @@ function seeFoes(m: Mind): void {
   for (const [id, f] of m.foeFliers) if (m.tick - f.tick > 8 * MINUTE) m.foeFliers.delete(id);
   for (const b of foeBuildings.values()) if (b.kind === 'airComplex') m.foeAirComplexAt = Math.max(m.foeAirComplexAt, b.tick);
   // Karsitaan tutkitut ja tyhjiksi todetut aloituspaikkaehdokkaat (vähintään yksi jätetään aina).
+  m.foeHomesChecked = [];
   for (let i = m.foeHomes.length - 1; i >= 0 && m.foeHomes.length > 1; i--) {
-    const p = m.foeHomes[i];
-    if (!areaSeen(v.chart.seenAt, p, m.mapSize) && !areaSeen(m.landAt, p, m.mapSize)) continue;
+    const p = m.foeHomes[i], share = Math.max(seenShare(v.chart.seenAt, p, m.mapSize), seenShare(m.landAt, p, m.mapSize));
+    if (share < 0.9) { if (share >= 0.6) m.foeHomesChecked.push(p); continue; } // osa voi jäädä vuorten taakse iäksi
     let found = false;
     for (const b of foeBuildings.values()) if (gap(centreOf(b), p) <= 16) { found = true; break; }
     if (!found) for (const f of foes.values()) if (gap(f, p) <= 16) { found = true; break; }
@@ -325,19 +327,19 @@ function seeFoes(m: Mind): void {
   m.foeSeenAt = at > 0 ? at : -1;
 }
 
-/** Onko aloituspaikkaehdokkaan ympäristö nähty: keskusta ja lähes koko ±SEEN_REACH-alue. Oikea päärakennus voi olla
+/** Kuinka suuri osa aloituspaikkaehdokkaan ympäristöstä on nähty (0, jos keskusta on näkemättä): keskusta ja lähes koko ±SEEN_REACH-alue. Oikea päärakennus voi olla
  *  ehdokkaasta noin 8 ruudun päässä (aloituspaikan hajonta ja kaivoksen luo siirretty päärakennus), joten pelkkä lähiympäristö ei riitä. */
 const SEEN_REACH = 9;
-function areaSeen(seenAt: Int32Array, p: Vec, size: number): boolean {
+function seenShare(seenAt: Int32Array, p: Vec, size: number): number {
   const cx = Math.floor(p.x), cy = Math.floor(p.y);
   const at = (dx: number, dy: number): number => {
     const x = Math.max(0, Math.min(size - 1, cx + dx)), y = Math.max(0, Math.min(size - 1, cy + dy));
     return seenAt[y * size + x];
   };
-  if (at(0, 0) < 0) return false;
+  if (at(0, 0) < 0) return 0;
   let seen = 0, all = 0;
   for (let dy = -SEEN_REACH; dy <= SEEN_REACH; dy += 3) for (let dx = -SEEN_REACH; dx <= SEEN_REACH; dx += 3) { all++; if (at(dx, dy) >= 0) seen++; }
-  return seen >= all * 0.9;
+  return seen / all;
 }
 
 /** Missä vihollisen tukikohdan uskotaan olevan: tunnettu päärakennus, muuten muu vihollisen rakennus tai lähin tutkimaton arvaus. */
@@ -346,8 +348,10 @@ export function foeBase(m: Mind): Vec {
   for (const b of m.foeBuildings.values()) if (isMain(b.kind)) mains.push(centreOf(b));
   if (mains.length > 0) return least(mains, (p) => gap(p, m.home))!;
   if (m.foeBuildings.size > 0) return least([...m.foeBuildings.values()].map(centreOf), (p) => gap(p, m.home))!;
-  return least(m.foeHomes, (p) => gap(p, m.home)) ?? m.foeHomes[0];
+  return least(m.foeHomes, (p) => gap(p, m.home) + (m.foeHomesChecked.includes(p) ? 1000 : 0)) ?? m.foeHomes[0];
 }
+/** Kaikki tunnetut vihollisen rakennukset on hävitetty tai todettu kadonneiksi: vihollinen on siirtynyt jonnekin, mitä ei tiedetä. */
+export const foeLost = (m: Mind): boolean => m.foeBuildings.size === 0 && m.clearedBuildings.size > 0;
 export const foeKing = (m: Mind): Foe | null => least([...m.foes.values()].filter((f) => f.kind === 'commander'), (f) => gap(f, m.home) - f.tick * 1e-3) ?? null;
 
 export const upgradesOf = (v: GameView): number => v.upgrades.weapons + v.upgrades.armor;
@@ -386,6 +390,8 @@ export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'at
   return winged;
 }
 
+/** Voiko joukolle antaa uuden tehtävän: joutilas aina, jumiin jäänyt ('blocked' säilyy uuteen käskyyn asti) kerran 20 sekunnissa. */
+export const jobless = (m: Mind, u: OwnView): boolean => u.state === 'idle' || (u.state === 'blocked' && m.tick % (20 * SECOND) < Math.max(SECOND, m.skill.pace)); // helppo ajattelee harvemmin kuin sekunnin välein
 export const ownCount = (m: Mind, kind: BuildingKind): number => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind)).length;
 export const ready = (m: Mind, kind: BuildingKind): BuildingView[] => m.v.buildings.filter((b) => satisfiesBuilding(b.kind, kind) && b.progress === 1);
 export const unitCount = (m: Mind, kind: UnitKind): number =>
