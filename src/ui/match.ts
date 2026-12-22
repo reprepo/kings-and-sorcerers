@@ -601,7 +601,7 @@ export class Match {
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
       hasSite: buildings.some((b) => b.progress < 1),
       own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair', dismantling: picking?.type === 'dismantle',
-      upgrades: upgrades.weapons + upgrades.armor > 0 || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
+      upgrades: Object.values(upgrades).some((n) => n > 0) || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
       messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested), landNext: nextLand(units, this.requested),
       carrier: nextCarrier(own, units, this.view.climate, this.pigeonsAllowed()),
       leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,

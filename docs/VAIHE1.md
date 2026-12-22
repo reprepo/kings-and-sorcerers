@@ -8,10 +8,10 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 | Kansio | Tehtävä | Saa tuoda |
 |---|---|---|
 | `src/sim` | Säännöt. Ei DOMia, Pixiä, `Math.random`ia eikä kelloa: sama seed ja samat käskyt antavat aina saman ottelun. | vain itseään |
-| `src/render` | Piirtää `GameView`n. | `sim/types` |
-| `src/ui` | Valikot, paneeli, hiiri ja näppäimistö. | `sim/types`, `sim/game`, `render` |
+| `src/render` | Piirtää `GameView`n. | `sim/types`, `sim/data` ja simulaation laskenta-apurit ja vakiot |
+| `src/ui` | Valikot, paneeli, hiiri ja näppäimistö. | samat kuin `src/render`, `sim/game`, `render` |
 
-Piirto ja käyttöliittymä eivät koskaan näe totuutta, vain `GameView`n.
+Piirto ja käyttöliittymä eivät koskaan näe totuutta, vain `GameView`n. Siksi ne eivät saa tuoda ottelun tilaa (`World`, `Belief`).
 
 ## Tieto
 

@@ -1,3 +1,4 @@
+import { NO_UPGRADES } from '../src/sim/data';
 import { describe, expect, it, vi } from 'vitest';
 import { MUSIC_TRACKS, nextShuffleQueue } from '../src/audio/music';
 import { SfxSynth, type PlayOptions, type SfxName } from '../src/audio/sfx';
@@ -15,7 +16,7 @@ function makeView(overrides: Partial<GameView> = {}): GameView {
     faction: 'brute',
     enemyFaction: 'noble',
     resources: { gold: 200, wood: 200, foodUsed: 2, foodCap: 10 },
-    upgrades: { weapons: 0, armor: 0 },
+    upgrades: { ...NO_UPGRADES },
     buildings: [],
     mines: [],
     commander: { x: 40, y: 40 },
@@ -230,7 +231,7 @@ describe('maailman ääniseuraaja', () => {
     // Rakennus valmistuu, uusi työmaa alkaa, uusi yksikkö koulutetaan, päivitys valmistuu, mole kaivautuu, cloak + mind control
     tracker.update(makeView({
       tick: 11,
-      upgrades: { weapons: 1, armor: 0 },
+      upgrades: { ...NO_UPGRADES, weapons: 1 },
       own: [
         ownUnit(1, { kind: 'mole', burrowed: true }),
         ownUnit(2, { hidden: 'cloak' }),

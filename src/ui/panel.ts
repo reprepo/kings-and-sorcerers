@@ -1,6 +1,7 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
-import { getLang, localizedRecord, tr } from '../i18n';
+import { UPGRADE_GENITIVE_FI, UPGRADE_NAMES_EN, getLang, localizedRecord, tr } from '../i18n';
 import { AUTO_REPAIR, BUILDINGS, CATAPULT_TREE_HITS, SHIELD_WALL, isCarrier, isShip, SEA_MINE } from '../sim/data';
+import { usesBow } from '../sim/units';
 import type { BuildingKind, Faction, GameView, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
@@ -513,9 +514,12 @@ export class Panel {
     show(this.queryBtn, s.live < s.total && (!tut || tut.commands.query)); // yhteydessä olevilta ei ole mitään kysyttävää
     show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
     if (state.upgrades) {
+      // Jouset, nuolet ja katapultit mainitaan vain, kun ne koskevat valittuja ja tasoja on.
+      const up = state.upgrades, has = (of: (k: UnitKind) => boolean): boolean => units.some((u) => of(u.kind) && !u.thrall);
+      const own = [...(has(usesBow) ? ['bows', 'arrows'] as const : []), ...(has((k) => k === 'catapult') ? ['siege'] as const : [])].filter((k) => up[k] > 0);
       setText(this.gear, fi
-        ? `Aseiden taso ${state.upgrades.weapons}, haarniskojen taso ${state.upgrades.armor}`
-        : `Weapons level ${state.upgrades.weapons}, armor level ${state.upgrades.armor}`);
+        ? [`Aseiden taso ${up.weapons}`, `haarniskojen taso ${up.armor}`, ...own.map((k) => `${UPGRADE_GENITIVE_FI[k].toLowerCase()} taso ${up[k]}`)].join(', ')
+        : [`Weapons level ${up.weapons}`, `armor level ${up.armor}`, ...own.map((k) => `${UPGRADE_NAMES_EN[k].toLowerCase()} level ${up[k]}`)].join(', '));
     }
     const digs = s.burrow.of > 0 && (!tut || tut.commands.burrow), lands = s.land.of > 0 && (!tut || tut.commands.land);
     show(this.burrow, digs); show(this.land, lands);
