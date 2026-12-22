@@ -37,7 +37,7 @@ export interface Mind {
   doubts: Doubt[];
   foeSeenAt: number;            // milloin vihollisen tukikohdasta on viimeksi saatu tietoa, -1 = ei koskaan
   homeOwners: Map<number, PlayerId>; // aloituspaikan (spawnAnchors-indeksi) ensimmäisen siellä nähdyn päärakennuksen omistaja: sen kotipesä
-  ruins: { at: Vec; tick: number; owner: PlayerId } | null; // viimeksi tuhotuksi todettu vihollisen kotipesä ja sen omistaja (fledFrom)
+  ruins: Map<PlayerId, Vec>;    // kunkin vihollisen viimeksi tuhotuksi todettu kotipesä (fledFrom)
   reserve: Cost;                // tähän säästetään: joukkoihin käytetään vain se, mikä jää yli
   outpost: Vec | null;          // minne huijaaminen toivoo väijytystornia
   alarm: number;                // askel, jolloin kotona viimeksi nähtiin uhka
@@ -74,7 +74,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
     foeHomes, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
-    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeOwners: new Map(), ruins: null, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
+    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeOwners: new Map(), ruins: new Map(), reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
     isles: null, walk: new Uint8Array(0), pledge: { gold: 0, wood: 0 }, shore: null, idleIsles: [],
   };
@@ -306,7 +306,7 @@ function seeFoes(m: Mind): void {
       // Elossa olevan vihollisen kotipesä on tuhottu. Kaatuneen rauniot eivät kerro mitään, eikä laajennuksen päärakennus
       // (myös kaatuneen entiselle aloituspaikalle rakennettu): koti on silloin muualla.
       const home = homeAt(m, b);
-      if (home >= 0 && m.homeOwners.get(home) === b.owner && v.players?.some((p) => p.id === b.owner && p.alive)) m.ruins = { at: c, tick: m.tick, owner: b.owner! };
+      if (home >= 0 && m.homeOwners.get(home) === b.owner && v.players?.some((p) => p.id === b.owner && p.alive)) m.ruins.set(b.owner!, c);
     }
   }
   // Lentävät muistetaan pidempään kuin muut: niihin varaudutaan torneilla ja hävittäjillä.
@@ -378,10 +378,12 @@ export function foeBase(m: Mind): Vec {
  * koskaan karsita). Kun vihollisia on vielä kaksi, seuraava hyökkäys menee aloituspaikka-arvauksiin kuten ennenkin.
  */
 export function fledFrom(m: Mind): Vec | null {
-  const r = m.ruins, players = m.v.players;
-  if (!r || !m.v.ffa || !players || m.foeBuildings.size > 0) return null;
+  const players = m.v.players;
+  if (!m.v.ffa || !players || m.foeBuildings.size > 0) return null;
   const alive = players.filter((p) => p.alive);
-  return alive.length === 2 && alive.some((p) => p.id === r.owner) ? r.at : null; // itse ja raunioiden omistaja
+  if (alive.length !== 2) return null; // itse ja viimeinen vihollinen
+  for (const p of alive) { const at = m.ruins.get(p.id); if (at) return at; }
+  return null;
 }
 /** Kaikki tunnetut vihollisen rakennukset on hävitetty tai todettu kadonneiksi: vihollinen on siirtynyt jonnekin, mitä ei tiedetä. */
 export const foeLost = (m: Mind): boolean => m.foeBuildings.size === 0 && m.clearedBuildings.size > 0;
