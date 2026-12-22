@@ -1424,9 +1424,9 @@ input.koodi::placeholder { opacity: .45; }
 .viestit input { font-size: 15px; padding: 3px 8px; min-width: 0; }
 /* Huoneen kortti käyttää ikkunan korkeuden, ja kaikki ylimääräinen tila menee keskustelulle. Viestien määrä ei muuta kortin kokoa. */
 .kortti.huone { min-height: min(100vh - 20px, 1000px); }
-.huone .viestit { flex: 1 1 70px; min-height: 70px; display: grid; grid-template: minmax(0, 1fr) / 1fr 340px; gap: 10px; align-items: end; }
+.huone .viestit { flex: 1 1 78px; min-height: 78px; display: grid; grid-template: minmax(0, 1fr) / 1fr 340px; gap: 10px; align-items: end; }
 .huone .viestit ol { align-self: stretch; border: 1px solid #3b2a1a66; background: #f3e8cc80; }
-@media (max-height: 800px) { .huone .viestit { flex-basis: 44px; min-height: 44px; } }
+@media (max-height: 800px) { .huone .viestit { flex-basis: 52px; min-height: 52px; } } /* kaksi riviä ja kehys */
 .loki .viestit { padding-right: 6px; }
 .loki .viestit ol { height: 84px; }
 .lokivalinta { margin: 0 6px 6px 0; }
