@@ -4,7 +4,7 @@
 import '@fontsource/im-fell-english/latin-400.css';
 import '../src/ui/style.css';
 import type { AudioEngine } from '../src/audio/engine';
-import { getLang, setLang } from '../src/i18n';
+import { getLang, setLang, tr } from '../src/i18n';
 import { Renderer } from '../src/render/renderer';
 import { BUILDINGS, DECOY_MAX, FORGE, MANA, NO_UPGRADES, SPELLS, trainInfo, RESEARCH, UPGRADES } from '../src/sim/data';
 import {
@@ -106,7 +106,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   enthrall(own('scout', 73.6, 70, { hp: 60 }), seconds); enthrall(own('messenger', 76.4, 70), seconds); enthrall(own('swordsman', 79, 69), Math.min(seconds, 25));
   if (q.has('many')) for (let i = 0; i < 7; i++) enthrall(own('archer', 70 + i, 67), 40 + i * 3);
   view.chart.marks.set(900, { id: 900, kind: 'archer', x: 86, y: 66, tick: 500 });
-  log('Tukikohta on valmis.', view.base);
+  log(tr('Your base is ready.', 'Tukikohta on valmis.'), view.base);
 
   const step = (s: QueueStep | CommandSpec, u: OwnView): void => {
     if (s.kind === 'cast') spells.set(u.id, { spell: s.spell, targetId: s.targetId! });
