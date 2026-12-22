@@ -6,6 +6,7 @@ import type { Carry } from './local-controls';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
 import { findResumable } from '../net/host-save';
+import { pickResumable } from './resume';
 import { createOnline } from '../net/transport';
 import { Renderer } from '../render/renderer';
 import { createLocalMatch, createTutorial, practice as practiceSetup } from '../sim/game';
@@ -96,12 +97,15 @@ export class App {
   private async begin(): Promise<void> {
     const code = codeFromHash(location.hash);
     // Huoneen luoja sulki sivun kesken ottelun: hän palaa samaan otteluun, ja muut odottavat. Toisen pelaajan välilehti
-    // samassa selaimessa (oma paikka tallessa) ei ota luojan ottelua.
-    const saved = this.servers.restore ? await findResumable().catch(() => null) : null;
+    // samassa selaimessa (oma paikka tallessa) ei ota luojan ottelua, eikä kaverin kutsu toiseen huoneeseen jää sen alle.
+    const saved = this.servers.restore ? await pickResumable(() => findResumable(), code) : null;
     const mine = saved && (!this.lobby.canResume || this.lobby.seatToken === saved.token);
-    const restore = saved && mine ? this.servers.restore?.(saved) ?? null : null;
-    if (saved && restore) { this.openOnline(''); this.lobby.restoreHost(saved.token, () => restore); }
-    else if (this.lobby.resume()) this.openOnline('');
+    let link = saved && mine ? this.servers.restore?.(saved) ?? null : null;
+    if (saved && link) {
+      this.openOnline('');
+      // Jos yhteys katkeaa kesken palautuksen, uusi yritys avaa luojan palvelimen uudestaan samasta tallennuksesta.
+      this.lobby.restoreHost(saved.token, () => { const s = link ?? this.servers.restore!(saved)!; link = null; return s; });
+    } else if (this.lobby.resume()) this.openOnline('');
     else if (code) this.openOnline(code);
     else {
       this.showcase.setFraming('menu');
