@@ -1,6 +1,7 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { UPGRADE_GENITIVE_FI, UPGRADE_NAMES_EN, getLang, localizedRecord, tr } from '../i18n';
 import { AUTO_REPAIR, BUILDINGS, CATAPULT_TREE_HITS, SHIELD_WALL, isCarrier, isShip, SEA_MINE } from '../sim/data';
+import { sketches } from '../sim/units';
 import type { BuildingKind, Faction, GameView, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
@@ -34,13 +35,13 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 const MANY = 8;  // tätä useammasta ei leveimmässäkään paneelissa näytetä jokaisen arvoja
 
-/** Kotiinpaluun nappi: maajoukot palaavat päärakennukselle, laivat telakalle ja sukellusvene vie sinne piirroksensa. */
-export const homeKind = (units: readonly Pick<OwnView, 'kind'>[]): 'land' | 'ships' | 'submarine' =>
-  units.length > 0 && units.every((u) => u.kind === 'submarine') ? 'submarine' : units.length > 0 && units.every((u) => isShip(u.kind)) ? 'ships' : 'land';
-const HOME_TEXT: Record<'land' | 'ships' | 'submarine', { label: string; help: string }> = {
-  get land() { return { label: tr('Return home when done', 'Palaa kotiin, kun valmis'), help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.') }; },
+/** Kotiinpaluun nappi: maajoukot palaavat päärakennukselle, laivat telakalle, ja sukellusvene ja tiedustelulaiva vievät sinne piirroksensa. */
+export const homeKind = (units: readonly Pick<OwnView, 'kind'>[]): 'land' | 'ships' | 'mapShips' =>
+  units.length > 0 && units.every((u) => isShip(u.kind) && sketches(u.kind)) ? 'mapShips' : units.length > 0 && units.every((u) => isShip(u.kind)) ? 'ships' : 'land';
+const HOME_TEXT: Record<'land' | 'ships' | 'mapShips', { label: string; help: string }> = {
+  get land() { return { label: tr('Return home when done', 'Palaa kotiin, kun valmis'), help: tr('After finishing orders, the unit returns to the nearest main building.', 'Joukko palaa käskyn jälkeen itse lähimmän päärakennuksen luo.') }; },
   get ships() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the ship sails back to your nearest shipyard.', 'Laiva purjehtii käskyn jälkeen itse lähimmälle omalle telakalle.') }; },
-  get submarine() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the submarine sails back to your nearest shipyard and hands over its map there.', 'Sukellusvene purjehtii käskyn jälkeen lähimmälle omalle telakalle ja luovuttaa piirroksensa siellä.') }; },
+  get mapShips() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the ship sails back to your nearest shipyard and hands over its map there.', 'Laiva purjehtii käskyn jälkeen lähimmälle omalle telakalle ja luovuttaa piirroksensa siellä.') }; },
 };
 
 /** ground = joukkojen maahan ampuminen (G), towerGround = valitun tykkitornin maapiste (G), patrol = partio (P). */

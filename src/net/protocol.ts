@@ -192,7 +192,7 @@ const named = <V extends string>(table: Record<V, unknown>): Read<V> => (v) => (
 const UNITS: Record<UnitKind, true> = {
   commander: true, minicommander: true, worker: true, scout: true, messenger: true, sorcerer: true, decoy: true, swordsman: true, spearman: true,
   archer: true, cavalry: true, catapult: true, giant: true, flyingWagon: true, spy: true, mole: true, fighter: true, bomber: true, airTransport: true,
-  transportShip: true, fighterShip: true, antiAirShip: true, battleship: true, flagship: true, fireShip: true, submarine: true,
+  transportShip: true, fighterShip: true, antiAirShip: true, battleship: true, flagship: true, fireShip: true, submarine: true, scoutPlane: true, scoutShip: true,
   shieldBearer: true, centaur: true, powderCart: true, minelayer: true, pigeon: true, griffinRider: true, weatherMage: true, necromancer: true, apprentice: true,
   skeleton: true, skeletonArcher: true, skeletonRider: true,
 };
