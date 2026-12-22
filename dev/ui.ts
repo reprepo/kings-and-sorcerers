@@ -1,10 +1,10 @@
 // Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
-// Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)
+// Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)  &lang=fi|en
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
 import '../src/ui/style.css';
 import type { AudioEngine } from '../src/audio/engine';
-import { getLang } from '../src/i18n';
+import { getLang, setLang } from '../src/i18n';
 import { Renderer } from '../src/render/renderer';
 import { BUILDINGS, DECOY_MAX, FORGE, MANA, SPELLS, trainInfo, RESEARCH, UPGRADES } from '../src/sim/data';
 import {
@@ -16,6 +16,7 @@ import { Match } from '../src/ui/match';
 import { ROWS } from './render-map';
 
 const N = MAP_SIZE, q = new URLSearchParams(location.search), faction = (q.get('faction') ?? 'brute') as Faction;
+setLang(q.get('lang') === 'fi' ? 'fi' : 'en');
 const calls: { name: string; args: unknown[] }[] = [];
 
 function fakeGame(): Game & { finish(): void; view(): GameView } {
