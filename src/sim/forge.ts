@@ -1,3 +1,4 @@
+import { unbindChartBounds } from './chart';
 import { T, mapSizeOf, type BuildingMark, type Chart, type Mark, type SeaMineMark } from './types';
 import { tilesOf } from './places';
 
@@ -19,6 +20,7 @@ export const newest = (chart: Chart): number => chart.seenAt.reduce((a, b) => Ma
  */
 export function forge(chart: Chart, edits: Edit[], latest = newest(chart)): void {
   const N = mapSizeOf(chart.terrain);
+  unbindChartBounds(chart); // muutokset voivat olla missä tahansa
   const paint = (tile: number, value: number): void => {
     chart.terrain[tile] = value;
     if (value === T.UNKNOWN) chart.seenAt[tile] = -1;

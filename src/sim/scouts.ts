@@ -1,5 +1,5 @@
 // Scout ja vakooja piirtävät näkemänsä omaan piirrokseensa ja luovuttavat sen vasta tukikohdassa (belief.ts).
-import { drawDisc, unbindChartBounds } from './chart';
+import { coverTiles, drawDisc, unbindChartBounds } from './chart';
 import { unitSight } from './climate';
 import { BLIND_RADIUS } from './data';
 import { forgeryOf } from './deceit';
@@ -111,6 +111,8 @@ export function drawBuildings(w: World, s: Chart, team: Team, at: Vec, sight: nu
       id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: w.tick, ...(b.wet ? { wet: b.wet } : {}),
       ...(w.colored ? { owner: b.owner, faction: owner.faction, color: owner.color } : {}),
     });
-    for (const t of tilesOf(b, w.mapSize)) { s.terrain[t] = w.ground[team][t]; s.seenAt[t] = w.tick; }
+    const tiles = tilesOf(b, w.mapSize);
+    for (const t of tiles) { s.terrain[t] = w.ground[team][t]; s.seenAt[t] = w.tick; }
+    coverTiles(s, tiles);
   }
 }

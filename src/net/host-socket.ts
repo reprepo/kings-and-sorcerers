@@ -23,7 +23,7 @@ export function defaultHubOptions(override?: Partial<HubOptions>): HubOptions {
     modes: ['duel', 'teams', 'ffa'],
     createAi: (game, level, seed, shift) => {
       const ai = createAi({ seed, level, shift });
-      return { think: () => ai.step(game) };
+      return { think: () => ai.step(game), memory: ai.memory, forget: () => ai.forget() };
     },
     ...override,
   };

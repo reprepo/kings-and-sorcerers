@@ -2,8 +2,8 @@
 import { pack, ViewEncoder } from '../net/codec';
 import { MarkBudget, SERVER_MARKS } from '../net/marks';
 import { FRAME, type EndReason, type GameMessage, type MarkMessage, type MatchEnd, type MatchStatus, type ServerMessage, type TeamMark } from '../net/protocol';
-import { DEFAULT_SPECTATOR, MAX_MAP_SIZE, TPS, type Faction, type Game, type GameView, type PlayerId, type RevealView, type SpectatorMode, type SpectatorSettings, type Team } from '../sim/types';
-import { isMessageEntry, type ClockState, type JournalEntry } from './journal';
+import { DEFAULT_SPECTATOR, MAX_MAP_SIZE, TPS, type Faction, type Game, type GameView, type MatchImage, type PlayerId, type RevealView, type SpectatorMode, type SpectatorSettings, type Team } from '../sim/types';
+import { isMessageEntry, type ClockState, type JournalEntry, type SavedImage } from './journal';
 
 /** MatchHandle ja luovutus. Jos simissä ei ole luovutusta, palvelin ratkaisee tuloksen itse, mutta totuutta ei silloin saa näyttää. */
 export interface MatchLike {
@@ -15,7 +15,12 @@ export interface MatchLike {
   resign?(id: PlayerId): void;
   eliminated?(id: PlayerId): boolean;
   checksum?(): string;
+  forget?(): void;
+  takeImage?(extra: readonly object[]): MatchImage;
+  openImage?(image: MatchImage, extra: readonly object[]): void;
 }
+/** Tekoälyn muisti kuvaa varten: olio, josta kaikki löytyy, ja välitulosten unohtaminen. */
+export interface AiMemory { readonly memory: object; forget(): void }
 
 export interface Timing {
   graceMs: number;       // näin kauan katkennutta yhteyttä odotetaan
@@ -29,13 +34,19 @@ const CATCH_UP = 4;             // enintään näin monta askelta kerralla, lopu
 const QUEUE_MAX = 240;          // käskyjä odottamassa, esimerkiksi tauon aikana
 const BACKLOG = 512 * 1024;     // jos selain ei ehdi lukea, näkymiä jätetään väliin
 const REPLAY_SLICE_MS = 100;    // uudelleentoisto antaa näin pitkien pätkien välissä vuoron viesteille
+/** Näin monen askeleen välein välitulokset unohdetaan ja ottelusta otetaan kuva. Askeleet ovat samat myös toistossa. */
+export const IMAGE_EVERY = 30 * TPS;
+const IMAGE_SHARE = 200;        // kuvan ottaminen saa viedä enintään 1/200 ajasta: hitaalla koneella kuvia jää väliin
 const REPLAY_STATUS_MS = 250;   // edistyminen kerrotaan pelaajille näin usein
 
-export interface RunnerSeat { team: Team; human: boolean; name?: string; faction?: Faction; color?: number; think?: () => void }
+export interface RunnerSeat { team: Team; human: boolean; name?: string; faction?: Faction; color?: number; think?: () => void; mind?: AiMemory }
+export interface LateGiveUp { seat: number; reason: 'resign' | 'timeout' }
 /** Ottelun uudelleenrakennus kirjauksesta (journal.ts). done(ok) kutsutaan, kun ottelu on kiinni kirjatussa askeleessa. */
-export interface RunnerRestore { entries: readonly JournalEntry[]; tick: number; clock?: ClockState; done?: (ok: boolean) => void; sliceMs?: number }
+export interface RunnerRestore { entries: readonly JournalEntry[]; tick: number; clock?: ClockState; done?: (ok: boolean) => void; sliceMs?: number;
+  /** Toisto alkaa kuvasta. Jos tulos ei ole check, kutsutaan retry eikä done: ottelu on toistettava alusta uudella simulaatiolla. */
+  image?: SavedImage; check?: string; retry?: (later: LateGiveUp[]) => void }
 /** clockChanged = tauko alkoi tai päättyi, joten kellon tila kannattaa tallentaa heti. log = jokainen simulaatioon vaikuttava syöte kirjattavaksi. restore = ottelu toistetaan ensin kirjauksesta. */
-export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings; log?: (e: JournalEntry) => void; clockChanged?: () => void; restore?: RunnerRestore }
+export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings; log?: (e: JournalEntry) => void; clockChanged?: () => void; image?: (im: SavedImage) => void; restore?: RunnerRestore }
 export interface RunnerPort {
   send(seat: number, data: string | Uint8Array): void;
   /** Lähettämättä olevat tavut. */
@@ -75,7 +86,10 @@ export class Runner {
   private restoring: number | null = null;
   private replaying = false;        // toistoa ajetaan juuri nyt (ei muiden viestien välissä)
   private restoredAt = 0;           // milloin edistyminen kerrottiin viimeksi
-  private later: (() => void)[] = []; // toiston aikana tulleet luovutukset tehdään sen jälkeen
+  private retry: RunnerRestore['retry'] | null = null; // toisto alkoi kuvasta: epäonnistuminen ei lopeta ottelua
+  private readonly image: ((im: SavedImage) => void) | null;
+  private nextImage = 0;            // performance.now(), jota ennen ei oteta uutta kuvaa
+  private later: LateGiveUp[] = []; // toiston aikana tulleet luovutukset tehdään sen jälkeen
 
   constructor(private match: MatchLike, seats: RunnerSeat[], readonly speed: number, private seed: string, readonly number: number,
     private port: RunnerPort, private timing: Timing = TIMING, meta: RunnerMeta = {}) {
@@ -84,6 +98,7 @@ export class Runner {
     this.spectatorAllowed = !this.ffa ? { omniscient: false, own: true, follow: false } : meta.spectator ? { ...meta.spectator } : { ...DEFAULT_SPECTATOR };
     this.log = meta.log ?? null;
     this.clockChanged = meta.clockChanged ?? null;
+    this.image = meta.image ?? null;
     const clock = meta.restore?.clock;
     this.stepMs = 1000 / (TPS * speed);
     this.next = performance.now() + this.stepMs;
@@ -132,6 +147,7 @@ export class Runner {
     try {
       // Käskyt pelaajan numeron järjestyksessä, jotta ottelu on toistettavissa.
       const tick = this.match.tick, log = this.restoring === null ? this.log : null;
+      if (this.log && tick > 0 && tick % IMAGE_EVERY === 0) this.settle();
       for (const s of this.seats) {
         const queue = s.queue;
         s.queue = [];
@@ -150,6 +166,41 @@ export class Runner {
     if (!this.match.over) this.checkEliminations();
     for (const s of this.seats) this.sendView(s);
     if (this.match.over) this.end('king', null);
+  }
+
+  /** Unohtaa välitulokset, jotta tästä askeleesta alkava toisto kulkee samoin, ja ottaa kuvan, jos ottelu on käynnissä. */
+  private settle(): void {
+    const { match } = this, minds = this.minds();
+    match.forget?.();
+    for (const m of minds ?? []) m.forget();
+    const from = performance.now();
+    if (!this.image || !minds || !match.takeImage || this.restoring !== null || from < this.nextImage) return;
+    try {
+      this.image({
+        tick: match.tick, check: this.fingerprint(), match: match.takeImage(minds.map((m) => m.memory)),
+        seats: this.seats.map((s) => ({ gone: s.gone, eliminated: s.eliminated, reason: s.eliminatedReason, by: s.eliminatedBy })),
+      });
+    } catch (e) { console.warn('Ottelusta ei saatu kuvaa:', e); } // koko kirjaus riittää palautukseen
+    const now = performance.now();
+    this.nextImage = now + (now - from) * IMAGE_SHARE;
+  }
+  /** Tekoälyjen muistit paikkojen järjestyksessä. null = jokin tekoäly ei kerro muistiaan, joten kuvaa ei voi ottaa. */
+  private minds(): AiMemory[] | null {
+    const ais = this.seats.filter((s) => s.think);
+    return ais.every((s) => s.mind) ? ais.map((s) => s.mind!) : null;
+  }
+  private open(im: SavedImage): void {
+    const { match } = this, minds = this.minds();
+    if (!match.openImage || !minds) throw new Error('Kuvaa ei voi avata.');
+    for (const s of this.seats) s.think?.(); // tekoäly luo muistinsa oliot ensimmäisellä kerralla, ja kuva täyttää ne
+    match.openImage(im.match, minds.map((m) => m.memory));
+    for (const m of minds) m.forget();
+    if (match.tick !== im.tick || this.fingerprint() !== im.check) throw new Error('Kuva ei täsmää.');
+    this.seats.forEach((s, i) => {
+      const was = im.seats[i]!;
+      s.gone = was.gone; s.eliminated = was.eliminated; s.eliminatedReason = was.reason; s.eliminatedBy = was.by;
+      if (was.eliminated) s.spectateMode = this.firstAllowedMode();
+    });
   }
 
   private firstAllowedMode(): SpectatorMode | null {
@@ -335,8 +386,21 @@ export class Runner {
    * ehtivät perille, joten pelaajat näkevät edistymisen. Tulos on sama ottelu, koska simulaatio ja tekoälyt ovat siemenellisiä.
    */
   private replay(r: RunnerRestore): void {
-    const { entries, tick: end } = r, from = this.match.tick, total = Math.max(1, end - from);
+    const { entries, tick: end } = r;
     let i = 0;
+    if (r.image && r.retry) {
+      if (this.done) return;
+      this.retry = r.retry;
+      try { this.open(r.image); } catch (e) {
+        console.warn('Kuvan avaaminen epäonnistui:', e);
+        this.end('error', null);
+        return;
+      }
+      while (i < entries.length && entries[i]![0] < this.match.tick) i++;
+    }
+    const from = this.match.tick, total = Math.max(1, end - from), usesImage = this.retry !== null;
+    /** Ottelu loppui kesken toiston. Kuvasta alkanut toisto on silloin jo aloitettu alusta (end). */
+    const failed = (): void => { if (!usesImage) r.done?.(false); };
     const run = (): void => {
       if (this.done) return;
       const until = performance.now() + (r.sliceMs ?? REPLAY_SLICE_MS);
@@ -348,7 +412,7 @@ export class Runner {
             const [, seat, reason] = entries[i++]!;
             this.giveUp(seat, reason === 'timeout' ? 'timeout' : 'resign');
           }
-          if (this.done) { r.done?.(false); return; }
+          if (this.done) { failed(); return; }
           if (this.match.tick >= end || this.match.over) break;
           const tick = this.match.tick;
           if (i < entries.length && entries[i]![0] < tick) throw new Error(`Kirjaus ei täsmää askeleeseen ${tick}.`);
@@ -357,7 +421,7 @@ export class Runner {
             if (s) s.queue.push(JSON.parse(raw) as GameMessage);
           }
           this.step();
-          if (this.done) { r.done?.(false); return; }
+          if (this.done) { failed(); return; }
           if (performance.now() >= until) {
             this.restoring = (this.match.tick - from) / total;
             const now = performance.now();
@@ -371,11 +435,13 @@ export class Runner {
         this.replaying = false;
         this.restoring = null;
         this.end('error', null);
-        r.done?.(false);
+        failed();
         return;
       } finally {
         this.replaying = false;
       }
+      if (this.retry && (i < entries.length || (r.check && this.fingerprint() !== r.check))) { this.end('error', null); return; }
+      this.retry = null;
       if (i < entries.length) console.warn(`Kirjauksesta jäi ${entries.length - i} syötettä käyttämättä.`);
       const by = r.clock?.pausedBy ?? null;
       if (by !== null && this.seats[by]) this.pausedBy = { seat: by, since: performance.now() }; // tauolla ollut ottelu palaa tauolle
@@ -395,7 +461,7 @@ export class Runner {
     }
     const later = this.later;
     this.later = [];
-    for (const act of later) act();
+    for (const l of later) this.giveUp(l.seat, l.reason);
     if (!this.done) this.restart();
   }
   /** Tauot ja odotusajat tallennettavaksi. Parhaillaan poissa olevan aika on kulunut tähän hetkeen asti. */
@@ -415,7 +481,7 @@ export class Runner {
   giveUp(seat: number, reason: 'resign' | 'timeout'): void {
     const s = this.seats[seat];
     if (this.done || !s || s.gone) return;
-    if (this.restoring !== null && !this.replaying) { this.later.push(() => this.giveUp(seat, reason)); return; } // ei kesken toiston
+    if (this.restoring !== null && !this.replaying) { this.later.push({ seat, reason }); return; } // ei kesken toiston
     if (this.restoring === null) this.log?.([this.match.tick, s.id, reason]);
     s.gone = true;
     this.safely(() => {
@@ -436,6 +502,8 @@ export class Runner {
 
   private end(reason: EndReason, loser: Seat | null): void {
     this.stop();
+    // Tallennettu ottelu oli kesken, joten loppu kuvasta alkaneessa toistossa tarkoittaa, ettei kuva kelpaa.
+    if (this.retry) { const again = this.retry; this.retry = null; again(this.later); return; }
     let winner: number | null | undefined;
     if (this.ffa && reason !== 'error') {
       const won = this.seats.find((o) => {
