@@ -19,7 +19,7 @@
 // - lähetti ja lentävät eivät nouse kyytiin, eikä hallittu (mind control) joukko nouse tai pura isännälleen.
 import { TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from './data';
 import { iceRisky } from './climate';
-import { ferryCall, ferryPending, waitAshore } from './ferry';
+import { abandonFerry, ferryCall, ferryLate, ferryPending, waitAshore } from './ferry';
 import { follow, halt, lookAround, plan, regionsOf } from './movement';
 import { unaware } from './follow';
 import { drop, nextStep } from './orders';
@@ -105,6 +105,8 @@ export const capturable = (u: Unit): boolean => u.cargo.length === 0 && u.aboard
 export function boardStep(w: World, u: Unit): void {
   const c = w.byId.get(u.current!.targetId);
   const lift = u.current!.ferry;
+  // Lauttaa on odotettu määräaikaan asti, eikä se ole noutorannassa: jatketaan käskyä ilman sitä.
+  if (ferryLate(w, u, c)) { abandonFerry(w, u); endBoard(u); return; }
   // Lautan käsky on yhä viejällään: odotetaan sen mukaan, mitä omistaja tietää, ei lautan todellisen tilan.
   if (lift !== undefined && !(c && canCarry(c, u) && c.received.has(lift)) && ferryPending(w, u, u.current!.targetId, lift)) {
     if (u.burrowed) u.wantBurrow = false; else waitAshore(w, u);
@@ -144,7 +146,7 @@ export function boardStep(w: World, u: Unit): void {
 /** Rannan kohta, josta laivaan yltää: oman saaren kuljettava ruutu, jonka sisäosa on lähimpänä laivaa. Pelkkä laivan paikka
  *  veisi lähimmän maaruudun keskelle, josta ei välttämättä yllä, vaikka ruudun reunalta yltäisi. null = rantaa ei ole lähellä. */
 export const SHORE_INSET = 0.3; // näin lähelle ruudun reunaa joukko pääsee seisomaan
-function shoreSpot(w: World, u: Unit, c: Unit): Vec | null {
+export function shoreSpot(w: World, u: Unit, c: Unit): Vec | null {
   const N = w.mapSize, r = Math.ceil(SHIP_REACH) + 1, cx = Math.floor(c.x), cy = Math.floor(c.y), regions = regionsOf(w, u);
   const clamp = (v: number, lo: number): number => Math.max(lo + SHORE_INSET, Math.min(lo + 1 - SHORE_INSET, v));
   let best: Vec | null = null, bestCost = Infinity;
