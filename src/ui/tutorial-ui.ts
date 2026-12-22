@@ -33,6 +33,9 @@ export interface TutorialUiActions {
   skipStep(): void;
 }
 
+const WIDE = 576;  // kahden palstan kortin leveys: mahtuu kahden palstan joukkopaneelin viereen, kun ikkuna on 1366 pikseliä leveä
+const GAP = 24;    // kortin ja joukkopaneelin väli
+
 export class TutorialPanel {
   readonly el: HTMLElement;
   private chapter = h('span', { class: 'tutoriaali-luku' });
@@ -50,6 +53,12 @@ export class TutorialPanel {
   private lastState: TutorialState | null = null;
   private lastSlow = false;
   private lastKey = '';
+  private content = h('div', { class: 'tutoriaali-sisus' });
+  private pageAt = h('span', { 'aria-live': 'polite' });
+  private pageNav: HTMLElement;
+  private page = 0;
+  private pageStep = '';
+  private watching = false;
 
   constructor(private act: TutorialUiActions) {
     this.focusBtn = button('', () => this.act.focusSpot(), { cls: 'tutoriaali-nappi' });
@@ -59,14 +68,18 @@ export class TutorialPanel {
     show(this.resumeBtn, false);
     show(this.continueBtn, false);
 
+    this.pageNav = h('div', { class: 'tutoriaali-selaus', role: 'group', hidden: true },
+      button('‹', () => { this.page--; this.fit(); }), this.pageAt, button('›', () => { this.page++; this.fit(); }));
+    this.content.append(this.body, this.checklist, this.tip);
+
     this.el = h('section', { class: 'pergamentti revittu tutoriaali', 'aria-live': 'polite' },
       h('header', { class: 'tutoriaali-yla' },
         h('div', { class: 'tutoriaali-meta' }, this.chapter, this.counter),
         this.slowBadge,
       ),
       h('i', { class: 'palkki tutoriaali-palkki' }, this.barFill),
-      this.title,
-      h('div', { class: 'tutoriaali-sisus' }, this.body, this.checklist, this.tip),
+      h('div', { class: 'tutoriaali-otsikko' }, this.title, this.pageNav),
+      this.content,
       h('footer', { class: 'tutoriaali-ala' },
         this.focusBtn,
         this.resumeBtn,
@@ -88,7 +101,52 @@ export class TutorialPanel {
     setText(this.resumeBtn.firstElementChild!, tr('Resume speed', 'Normaalinopeus'));
     setText(this.continueBtn.firstElementChild!, tr('Continue', 'Jatka'));
     setText(this.skipBtn.firstElementChild!, tr('Skip step', 'Ohita vaihe'));
+    setAttr(this.pageNav, 'aria-label', tr('Pages', 'Sivut'));
+    setAttr(this.pageNav.firstElementChild!, 'title', tr('Previous page', 'Edellinen sivu'));
+    setAttr(this.pageNav.lastElementChild!, 'title', tr('Next page', 'Seuraava sivu'));
     setAttr(this.skipBtn, 'title', tr('Skip ahead to the next tutorial step.', 'Siirry suoraan seuraavaan tutoriaalivaiheeseen.'));
+  }
+
+  /** Koko sisältö näkyviin vierittämättä: kapea kortti, sitten kaksi palstaa ja viimeisenä sivut. */
+  private fit(): void {
+    if (!this.el.isConnected) return;
+    const corner = this.el.closest('.hud')?.querySelector(':scope > .kulma') ?? null;
+    if (!this.watching) { // ikkunan tai joukkopaneelin koko vaihtuu
+      this.watching = true;
+      const watch = new ResizeObserver(() => this.fit());
+      watch.observe(document.documentElement);
+      if (corner) watch.observe(corner);
+    }
+    const parts = [this.body, ...this.checklist.children, this.tip] as HTMLElement[];
+    const over = (): boolean => this.content.scrollHeight > this.content.clientHeight || this.content.scrollWidth > this.content.clientWidth + 1;
+    const wide = (on: boolean): void => { this.el.classList.toggle('levea', on); };
+    this.el.style.setProperty('--levea', `${WIDE}px`);
+    for (const p of [...parts, this.checklist]) p.classList.remove('muulla-sivulla');
+    this.pageNav.hidden = true;
+    wide(false);
+    if (!over()) return;
+    if (innerWidth - WIDE - GAP - 12 >= (corner?.getBoundingClientRect().right ?? 0)) {
+      wide(true);
+      if (!over()) return;
+      wide(false);
+    }
+    // Sivuille täytetään kohtia järjestyksessä niin monta kuin mahtuu.
+    this.pageNav.hidden = false;
+    const shown = parts.filter((p) => !p.hidden), pages: HTMLElement[][] = [[]];
+    const only = (list: readonly HTMLElement[]): void => {
+      for (const p of shown) p.classList.toggle('muulla-sivulla', !list.includes(p));
+      this.checklist.classList.toggle('muulla-sivulla', !list.some((p) => p.parentElement === this.checklist));
+    };
+    for (const p of shown) {
+      const now = pages.at(-1)!;
+      only([...now, p]);
+      if (now.length && over()) pages.push([p]); else now.push(p);
+    }
+    this.page = Math.max(0, Math.min(pages.length - 1, this.page));
+    only(pages[this.page]!);
+    setText(this.pageAt, `${this.page + 1} / ${pages.length}`);
+    setAttr(this.pageNav.firstElementChild!, 'aria-disabled', String(this.page === 0));
+    setAttr(this.pageNav.lastElementChild!, 'aria-disabled', String(this.page === pages.length - 1));
   }
 
   retranslate(): void {
@@ -112,7 +170,7 @@ export class TutorialPanel {
       (fi ? state.tipFi : state.tipEn) ?? '',
       state.checklist.map((c) => `${c.id}:${c.done ? 1 : 0}:${fi ? c.labelFi : c.labelEn}`).join('|'),
     ].join('#');
-    if (key === this.lastKey) return;
+    if (key === this.lastKey) { if (!this.watching) this.fit(); return; }
     this.lastKey = key;
 
     const chTitle = fi ? state.chapterTitleFi : state.chapterTitleEn;
@@ -127,7 +185,9 @@ export class TutorialPanel {
     this.el.classList.toggle('lavavalo', slowMoActive);
     setText(this.title, fi ? state.titleFi : state.titleEn);
     const body = fi ? state.bodyFi : state.bodyEn;
-    if (this.body.textContent !== body) { setText(this.body, body); this.body.parentElement!.scrollTop = 0; } // uusi vaihe alkaa tekstin alusta
+    setText(this.body, body);
+    const step = `${fi}${state.stepId}`;
+    if (step !== this.pageStep) { this.pageStep = step; this.page = 0; this.content.scrollTop = 0; } // uusi vaihe alkaa tekstin alusta
 
     this.checklist.replaceChildren(...state.checklist.map((item, i) => h(
       'li',
@@ -146,5 +206,6 @@ export class TutorialPanel {
     show(this.resumeBtn, slowMoActive && !state.canContinue);
     show(this.continueBtn, state.canContinue);
     show(this.skipBtn, state.stepIndex < state.stepCount - 1);
+    this.fit();
   }
 }

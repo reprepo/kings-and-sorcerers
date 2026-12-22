@@ -1111,6 +1111,10 @@ input::placeholder { color: #75603f; }
 .loppu.sivussa { inset: 6px auto auto 6px; display: block; max-height: calc(100vh - 12px); overflow: auto; padding: 6px; pointer-events: auto; }
 .loppu.sivussa .kortti { width: 372px; padding: 18px 22px 22px; }
 .loppu.sivussa h1 { font-size: 34px; }
+.valheet + .pino { display: grid; grid-template-columns: 1fr 1fr; }
+.valheet[hidden] + .pino { grid-template-columns: 1fr; }
+.valheet + .pino > button { padding-inline: 6px; }
+.valheet + .pino > button:is(:first-child, :last-child:nth-child(odd)) { grid-column: 1 / -1; }
 .valheet ul { margin: 6px 0 8px; padding-left: 20px; }
 .valheet li { margin-bottom: 5px; }
 /* Ottelun jälkeen nämä eivät tee mitään */
@@ -1294,7 +1298,7 @@ input::placeholder { color: #75603f; }
 @media (min-width: 1540px) { .ui-piilotettu .minimap { top: 10px; } }
 
 /* Pitkäkin lista väärennöksistä pysyy omassa laatikossaan, ja napit jäävät näkyviin */
-.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 470px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
+.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 450px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
 .valheet .selaus { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .valheet .selaus[hidden] { display: none; }
 .valheet .selaus button { min-height: 30px; padding: 3px 12px; font-size: 14px; }
@@ -1372,7 +1376,9 @@ input.koodi::placeholder { opacity: .45; }
   .huone .huonepaa { padding-bottom: 6px; }
   .kortti.huone .ryhma.valintalaatikko { padding-block: 3px; }
   .huone .palstat { margin-top: 0; }
-  .huone .paikka { padding-block: 2px; row-gap: 2px; }
+  .huone .puolen-otsikko { min-height: 24px; }
+  .huone .paikka { min-height: 37px; padding-block: 1px; row-gap: 2px; }
+  .huone .paikka .kuka { display: flex; align-items: baseline; gap: 10px; } /* nimi ja kuvaus samalla rivillä */
   .huone .paikka button { min-height: 28px; padding-block: 2px; }
   .huone .koodikentta { margin-top: 2px; }
   .huone .koodikentta input { padding-block: 2px; min-height: 30px; }
@@ -1514,17 +1520,29 @@ input.koodi::placeholder { opacity: .45; }
 }
 .tutoriaali-lista li.valmis .kohta { text-decoration: line-through 1.2px; }
 .tutoriaali-lista .vapaaehtoinen { position: relative; display: inline-block; margin-left: 3px; padding: 1px 6px; font-size: 11.5px; line-height: 1.2; color: var(--muste-haalea); white-space: nowrap; }
-/* Pitkä kortti ei mene matalassa ikkunassa yläpalkin alle: ensin kutistuu tapahtumaloki (pari riviä jää aina näkyviin), sitten kortin sisältö alkaa vieriä.
-   Otsikko ja napit pysyvät paikoillaan. */
+/* Pitkä kortti ei mene matalassa ikkunassa yläpalkin alle: ensin kutistuu tapahtumaloki (pari riviä jää aina näkyviin), sitten kortti levenee
+   kahteen palstaan, ja jos sille ei ole tilaa, sisältö jaetaan sivuihin (tutorial-ui.ts). Otsikko ja napit pysyvät paikoillaan. */
 .oikea:has(> .tutoriaali) { max-height: calc(100vh - 78px); }
 .oikea:has(> .tutoriaali) > .oikea-napit { flex: none; }
-.oikea:has(> .tutoriaali) > .loki { display: flex; flex-direction: column; flex: 0 1000 auto; min-height: 118px; }
+.oikea:has(> .tutoriaali) > .loki { display: flex; flex-direction: column; flex: 0 1000 auto; min-height: 112px; }
 .oikea:has(> .tutoriaali) > .loki > h2 { flex: none; }
 .oikea:has(> .tutoriaali) > .loki > ol { flex: 0 1 auto; min-height: 0; }
 .oikea > .tutoriaali { min-height: 0; }
 .tutoriaali > * { flex: none; }
 .tutoriaali > .tutoriaali-sisus { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; min-height: 56px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; }
 .tutoriaali-sisus > * { flex: none; }
+.oikea > .tutoriaali.levea { align-self: flex-end; width: var(--levea); }
+.tutoriaali.levea > .tutoriaali-sisus { display: block; columns: 2; column-gap: 20px; }
+.tutoriaali.levea > .tutoriaali-sisus > * + * { margin-top: 6px; }
+.tutoriaali.levea :is(li, .tutoriaali-vinkki) { break-inside: avoid; }
+.tutoriaali.levea .tutoriaali-lista { display: block; }
+.tutoriaali.levea .tutoriaali-lista li + li { padding-top: 4px; }
+.muulla-sivulla { display: none !important; }
+.tutoriaali-otsikko { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tutoriaali-selaus { display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; }
+.tutoriaali-selaus[hidden] { display: none; }
+.tutoriaali-selaus button { min-width: 28px; min-height: 26px; padding: 1px 6px; }
+.tutoriaali-selaus button[aria-disabled='true'] { opacity: .4; cursor: default; }
 .tutoriaali-vinkki {
   font-size: 12.5px;
   font-style: italic;
