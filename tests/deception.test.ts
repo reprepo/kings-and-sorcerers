@@ -1098,6 +1098,14 @@ describe('käskyn väärentäminen', () => {
     expect([a.own(u)!.missing, a.own(v)!.missing, a.own(u)!.awaiting]).toEqual([false, false, false]);
   });
 
+  it('lähetin väite poistetusta saajasta ei pyyhi sen ruuman kuormia omistajan tiedosta', () => {
+    const { a, u, x, c, back } = crowd();
+    a.b.ghosts.get(u.id)!.loads = { gold: 40, wood: 20 }; // viimeksi tiedetty ruuma (autolautta, ferry.ts)
+    expect(forgeLetter(a.w, 1, c.id, { ...move(20.5, 60.5), recipients: [x.id] })).toBe('ok');
+    back();
+    expect(a.b.ghosts.get(u.id)!.loads).toEqual({ gold: 40, wood: 20 }); // lähetti ei käynyt luona: mitään uutta ei opittu
+  });
+
   it('vanhentunut merkintä: lähetti etsii merkinnän luota eikä omistaja kuule mitään', () => {
     const { a, u, v, x, c, marks } = crowd();
     x.x = 10.5; x.y = 88.5; x.post = { x: 10.5, y: 88.5 }; // oikea paikka on aivan muualla
