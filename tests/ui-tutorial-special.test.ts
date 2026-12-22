@@ -55,8 +55,8 @@ describe('tutoriaalin valitsin: Erikoisjoukot', () => {
   };
   it('korteissa on kummankin puolen neljä omaa joukkoa, ja ohje neuvoo pelaamaan ensin perusteet', () => {
     const want = {
-      fi: { name: 'Erikoisjoukot', first: /ensin perusteet/, shared: /kyyhkyn, kentaurin ja kilpimiehen/, cards: ['NobleVakooja + M.O.L.E + Säävelho + Griippiratsastaja', 'BruteJätti + Ruutikärry + Manaaja + Lentävä vaunu'] },
-      en: { name: 'Special units', first: /basics first/, shared: /pigeon, centaur and shield bearer/, cards: ['NobleSpy + M.O.L.E + Weather mage + Griffin rider', 'BruteGiant + Powder cart + Necromancer + Flying wagon'] },
+      fi: { name: 'Erikoisjoukot', first: /ensin perusteet/, shared: /kyyhkyn, kentaurin ja kilpimiehen/, cards: ['BruteJätti + Ruutikärry + Manaaja + Lentävä vaunu', 'NobleVakooja + M.O.L.E + Säävelho + Griippiratsastaja'] },
+      en: { name: 'Special units', first: /basics first/, shared: /pigeon, centaur and shield bearer/, cards: ['BruteGiant + Powder cart + Necromancer + Flying wagon', 'NobleSpy + M.O.L.E + Weather mage + Griffin rider'] },
     } as const;
     for (const lang of ['fi', 'en'] as const) {
       setLang(lang);
@@ -75,7 +75,7 @@ describe('tutoriaalin valitsin: Erikoisjoukot', () => {
     const pictures = (): (string | null)[][] => { appear.forEach((f) => f()); appear = []; return cards.map((c) => c.cls('kuva').map((k) => k.getAttribute('src'))); };
     expect(pictures()).toEqual([['scout', 'apprentice'], ['scout', 'apprentice']]);
     parts[1]!.click();
-    expect(pictures()).toEqual([['spy', 'mole', 'weatherMage', 'griffinRider'], ['giant', 'powderCart', 'necromancer', 'flyingWagon']]);
+    expect(pictures()).toEqual([['giant', 'powderCart', 'necromancer', 'flyingWagon'], ['spy', 'mole', 'weatherMage', 'griffinRider']]);
   });
   it('perusteet ei lupaa erikoisjoukkoja, ja puolen klikkaus aloittaa Erikoisjoukot', () => {
     setLang('fi');
@@ -83,7 +83,7 @@ describe('tutoriaalin valitsin: Erikoisjoukot', () => {
     expect(help()).not.toMatch(/erikoisjou/i);
     parts[1]!.click();
     for (const c of cards) c.click();
-    expect(started).toEqual([['noble', 'special'], ['brute', 'special']]);
+    expect(started).toEqual([['brute', 'special'], ['noble', 'special']]);
   });
 });
 
@@ -119,11 +119,12 @@ describe('erikoisjoukkojen näppäimet noudattavat vaiheen lupia', () => {
   /** Ottelun käskyosa ilman piirtoa: vain ne kentät, joita näppäimet käyttävät. */
   async function bench(units: OwnView[], permissions: TutorialPermissions): Promise<Bench> {
     const { Match } = await import('../src/ui/match');
+    const { LineOrders } = await import('../src/ui/line-orders');
     const sent: CommandSpec[] = [], said: string[] = [];
     const none = (): void => { /* ei käytössä */ };
     const m = Object.assign(Object.create(Match.prototype) as object, {
       view: { own: units, buildings: [], spectating: false, climate: undefined, mapKind: 'classic' }, selected: new Set(units.map((u) => u.id)), chosen: [], collected: [], requested: new Map(), wallCrew: new Set(),
-      ended: false, menuOpen: false, editor: null, aimMode: null, area: null, placing: null, picking: null, lastAction: null, input: { shift: false }, overlay: {},
+      ended: false, menuOpen: false, editor: null, aimMode: null, area: null, placing: null, picking: null, lastAction: null, input: { shift: false }, overlay: {}, lineOrders: new LineOrders(),
       tutorialState: { permissions }, tutorial: null,
       game: { command: (s: CommandSpec) => sent.push(s) }, audio: { play: none }, hud: { say: (t: string) => said.push(t) }, refresh: none, reload: none,
     }) as unknown as { handleKey(k: string, shift: boolean): boolean; picking: { type: string; spell?: SpellKind } | null; aimMode: string | null };

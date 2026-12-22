@@ -7,7 +7,7 @@ import { flapArt, teamArt, unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
 import type { LightField } from './light';
-import { hash } from './pen';
+import { hash, TEXT_FONT } from './pen';
 import { CREW_LEVELS, WAKES } from './ships';
 import { SWINGS } from './troops';
 
@@ -20,14 +20,14 @@ const CHIPS = { gold: 'gold', wood: 'wood', build: 'stone', repair: 'stone', dis
 /** Siipien isku nostaa runkoa näin monta ruutua. */
 const FLAP_RISE = 0.05;
 const CLIMB = 0.0024; // nousu ja laskeutuminen, ruutua millisekunnissa
-const ALTITUDE: Partial<Record<UnitKind, number>> = { flyingWagon: 1.55, fighter: 1.55, bomber: 1.55, airTransport: 1.55, pigeon: 1.4, griffinRider: 1.55 };
+const ALTITUDE: Partial<Record<UnitKind, number>> = { flyingWagon: 1.55, fighter: 1.55, bomber: 1.55, airTransport: 1.55, scoutPlane: 1.55, pigeon: 1.4, griffinRider: 1.55 };
 const TOP: Record<UnitKind, number> = {
   commander: 2.1, minicommander: 2.5, worker: 1.58, scout: 1.87, messenger: 1.63, swordsman: 1.5, spearman: 1.98, archer: 1.65,
   cavalry: 2.4, catapult: 2.05, giant: 2.95, flyingWagon: 3.4, spy: 1.45, mole: 1.95,
   sorcerer: 2.15, decoy: 1.55,
   fighter: 1.95, bomber: 2.6, airTransport: 3.75,
   transportShip: 2.35,
-  fighterShip: 1.62, antiAirShip: 1.8, battleship: 2.6, flagship: 3.0, fireShip: 1.4, submarine: 1.08,
+  fighterShip: 1.62, antiAirShip: 1.8, battleship: 2.6, flagship: 3.0, fireShip: 1.4, submarine: 1.08, scoutPlane: 1.75, scoutShip: 1.75,
   shieldBearer: 1.55, centaur: 2.2, powderCart: 1.85, minelayer: 1.78, pigeon: 0.95, griffinRider: 2.25, weatherMage: 2.1, necromancer: 2.15, apprentice: 1.27,
   skeleton: 1.45, skeletonArcher: 1.5, skeletonRider: 2.2,
 };
@@ -42,7 +42,7 @@ const isSling = (kind: UnitKind, faction: Faction): boolean => kind === 'catapul
 const topOf = (kind: UnitKind, faction: Faction, rowing = false): number => (rowing ? ROW_TOP : isSling(kind, faction) ? 2.55 : TOP[kind]);
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
-const ALLY = { alpha: 0.7 } as const; // liittolaisen kummitteleva vartalo; kuva vaalennetaan atlaksessa (Art.pale)
+const ALLY = { alpha: 0.82 } as const; // liittolaisen kummitteleva vartalo; kuva vaalennetaan atlaksessa (Art.pale)
 const DARK = 0x35175c; // hallinnan violetti
 /** Näkymättömyyden aika: palkki kunnon alla, sama sininen kuin paneelissa (--vesi-sininen), ja sekunnit palkkien päällä, jos ne ovat luettavan kokoisia. */
 const CLOAK_TIME = { fill: 0x4f80b4, step: 0.21, text: 0.46, minPx: 9 } as const;
@@ -54,6 +54,7 @@ const GAIT: Partial<Record<UnitKind, typeof WALK>> = {
   shieldBearer: { ms: 112, hop: 0.07, sway: 0.055 }, centaur: { ms: 70, hop: 0.12, sway: 0.05 }, powderCart: { ms: 52, hop: 0.03, sway: 0.016 },
   skeleton: { ms: 76, hop: 0.08, sway: 0.09 }, skeletonArcher: { ms: 76, hop: 0.08, sway: 0.09 }, skeletonRider: { ms: 66, hop: 0.12, sway: 0.07 },
   pigeon: { ms: 180, hop: 0.06, sway: 0.05 }, griffinRider: { ms: 300, hop: 0.07, sway: 0.035 },
+  scoutPlane: { ms: 420, hop: 0.09, sway: 0.05 },
   fighter: { ms: 240, hop: 0.07, sway: 0.035 }, bomber: { ms: 380, hop: 0.08, sway: 0.025 }, airTransport: { ms: 560, hop: 0.09, sway: 0.015 },
 };
 /** Hahmon keskikohta ruutuina paikan yläpuolella: tähän hiirellä osutaan. Laivaan osuu myös rungosta. */
@@ -559,7 +560,7 @@ export class Figure {
     back.tint = 0x2a1a0e; back.anchor.set(0.5); fill.tint = CLOAK_TIME.fill; fill.anchor.set(0, 0.5);
     const size = 44, text = new Text({
       text: '',
-      style: { fontFamily: 'Palatino Linotype, Palatino, Georgia, serif', fontSize: size, fontWeight: '600', fill: '#fbf1d8', stroke: { color: '#2a1a0e', width: 9, join: 'round' } },
+      style: { fontFamily: TEXT_FONT, fontSize: size, fontWeight: '600', fill: '#fbf1d8', stroke: { color: '#2a1a0e', width: 9, join: 'round' } },
     });
     text.anchor.set(0.5, 1); text.scale.set((CLOAK_TIME.text * U) / size);
     this.status.addChild(back, fill, text); // maan alla olevan aika näkyy puiden päällä kuten kuntokin

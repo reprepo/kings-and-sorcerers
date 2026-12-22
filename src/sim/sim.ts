@@ -8,7 +8,7 @@ import { stepDismantle } from './dismantle';
 import { emptyChart } from './chart';
 import { recordFallenSnowMarks, stepClimate, stepSnowMarks } from './climate';
 import { fightStep, stepTowers } from './combat';
-import { recordCorpses, skeletonStep, stepCorpses } from './corpses';
+import { recordCorpses, skeletonStep, stepCorpses, witnessKings } from './corpses';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
 import { GRIFFIN } from './data';
@@ -181,6 +181,7 @@ export function stepScenario(s: Scenario): boolean {
   recordFallenSnowMarks(w);
   dropLetters(w);
   recordCorpses(w);
+  witnessKings(w);
   const home = returned.length > 0 ? returned.filter((r) => !r.unit.dead) : returned;
   if (w.fallen.length > 0) {
     for (const u of w.fallen) cancelAllDispatches(w, u);
@@ -259,6 +260,7 @@ function eliminatePlayer(w: World, fallen: Player): void {
   freezeBelief(w, fallen);
   for (const other of w.players) {
     if (other.id !== fallen.id && !other.eliminated && other.belief) {
+      other.belief.kingsDown.add(fallen.id);
       say(w, other.belief, { k: 'playerEliminated', name: fallen.name }, 'info');
     }
   }

@@ -1,7 +1,7 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
 import { UPGRADE_GENITIVE_FI, UPGRADE_NAMES_EN, getLang, localizedRecord, tr } from '../i18n';
 import { AUTO_REPAIR, BUILDINGS, CATAPULT_TREE_HITS, SHIELD_WALL, isCarrier, isShip, SEA_MINE } from '../sim/data';
-import { usesBow } from '../sim/units';
+import { sketches, usesBow } from '../sim/units';
 import type { BuildingKind, Faction, GameView, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
 import { BuildingPanel, type BuildingActions, type BuildingState } from './building-panel';
 import { MinePanel } from './mine-panel';
@@ -36,13 +36,13 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
 const MANY = 8;  // tätä useammasta ei leveimmässäkään paneelissa näytetä jokaisen arvoja
 
-/** Kotiinpaluun nappi: maajoukot palaavat päärakennukselle, laivat telakalle ja sukellusvene vie sinne piirroksensa. */
-export const homeKind = (units: readonly Pick<OwnView, 'kind'>[]): 'land' | 'ships' | 'submarine' =>
-  units.length > 0 && units.every((u) => u.kind === 'submarine') ? 'submarine' : units.length > 0 && units.every((u) => isShip(u.kind)) ? 'ships' : 'land';
-const HOME_TEXT: Record<'land' | 'ships' | 'submarine', { label: string; help: string }> = {
-  get land() { return { label: tr('Return home when done', 'Palaa kotiin, kun valmis'), help: tr('After finishing orders, the unit walks back to the nearest main building.', 'Joukko kävelee käskyn jälkeen itse lähimmän päärakennuksen luo.') }; },
+/** Kotiinpaluun nappi: maajoukot palaavat päärakennukselle, laivat telakalle, ja sukellusvene ja tiedustelulaiva vievät sinne piirroksensa. */
+export const homeKind = (units: readonly Pick<OwnView, 'kind'>[]): 'land' | 'ships' | 'mapShips' =>
+  units.length > 0 && units.every((u) => isShip(u.kind) && sketches(u.kind)) ? 'mapShips' : units.length > 0 && units.every((u) => isShip(u.kind)) ? 'ships' : 'land';
+const HOME_TEXT: Record<'land' | 'ships' | 'mapShips', { label: string; help: string }> = {
+  get land() { return { label: tr('Return home when done', 'Palaa kotiin, kun valmis'), help: tr('After finishing orders, the unit returns to the nearest main building.', 'Joukko palaa käskyn jälkeen itse lähimmän päärakennuksen luo.') }; },
   get ships() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the ship sails back to your nearest shipyard.', 'Laiva purjehtii käskyn jälkeen itse lähimmälle omalle telakalle.') }; },
-  get submarine() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the submarine sails back to your nearest shipyard and hands over its map there.', 'Sukellusvene purjehtii käskyn jälkeen lähimmälle omalle telakalle ja luovuttaa piirroksensa siellä.') }; },
+  get mapShips() { return { label: tr('Return to shipyard when done', 'Palaa telakalle, kun valmis'), help: tr('After finishing orders, the ship sails back to your nearest shipyard and hands over its map there.', 'Laiva purjehtii käskyn jälkeen lähimmälle omalle telakalle ja luovuttaa piirroksensa siellä.') }; },
 };
 
 /** ground = joukkojen maahan ampuminen (G), towerGround = valitun tykkitornin maapiste (G), patrol = partio (P). */
@@ -218,7 +218,7 @@ export class Panel {
   private kinds = h('div', { class: 'lajit' });
   private gear = h('p', { class: 'tila' });
   private buildBox: HTMLElement;
-  private shop: Shop<BuildingKind>;
+  private shops: Shop<BuildingKind>[]; // yksi ryhmää kohti
   private tabs: HTMLButtonElement[];
   private tabRow: HTMLElement;
   private tab = 0;
@@ -314,12 +314,13 @@ export class Panel {
       h('div', { class: 'lajin-oma' }, this.mineBtn),
       this.assistRow,
       h('div', {}, this.home)); // koko leveydellä alimpana
-    this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
-      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k));
+    this.shops = BUILD_GROUPS.map((g) => new Shop(new Map(g.kinds.map((k) =>
+      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k)));
     this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => this.setTab(i), { key: BUILD_TAB_KEYS[i], cls: 'valinta' }));
     this.tabRow = h('div', { class: 'ryhma valilehdet', role: 'group', 'aria-label': tr('Building categories', 'Rakennusten ryhmät') }, ...this.tabs);
     this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': tr('Build', 'Rakenna') },
-      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow), this.shop.el, this.shop.detail);
+      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow),
+      h('div', { class: 'ryhmapino' }, ...this.shops.map((s) => s.el)), h('div', { class: 'ryhmapino' }, ...this.shops.map((s) => s.detail)));
 
     this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, this.queryBtn);
     for (const k of KIND_ORDER) {
@@ -657,11 +658,13 @@ export class Panel {
       show(t, !tut || openTabs[i]!.any);
       setAttr(t, 'aria-pressed', String(i === this.tab));
     });
-    const kinds = grouped
-      ? BUILD_GROUPS[this.tab]!.kinds.filter((k) => options.includes(k))
-      : options;
-    this.shop.update(new Map(kinds.map((k): [BuildingKind, Offer] =>
-      [k, { cost: BUILDINGS[k].cost, problem: state.buildProblem(k), pressed: state.placing === k }])));
+    // Muidenkin ryhmien napit ovat paikallaan näkymättöminä, joten paneelin koko ja välilehtien paikka eivät vaihdu ryhmän mukana.
+    BUILD_GROUPS.forEach((g, i) => {
+      const shop = this.shops[i]!, kinds = g.kinds.filter((k) => options.includes(k)), on = grouped ? i === this.tab : kinds.length > 0;
+      shop.update(new Map(kinds.map((k): [BuildingKind, Offer] =>
+        [k, { cost: BUILDINGS[k].cost, problem: state.buildProblem(k), pressed: state.placing === k }])));
+      for (const el of [shop.el, shop.detail]) { el.classList.toggle('piilossa', !on); el.inert = !on; }
+    });
     this.buildBox.classList.toggle('yksi', !grouped); // tavoiteruutu neuvoo jo päärakennuksen
   }
 }

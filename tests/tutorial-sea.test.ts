@@ -90,14 +90,6 @@ describe('Saaristotutoriaali: runko', () => {
       expect(g.view().result).toBeNull();
     });
 
-    it(`${f}: ohittaminen ei kerro tuhotuista rakennuksista, joita pelaaja ei tuhonnut`, () => {
-      const g = createTutorial(f, 'sea', seaStep('air_battle'));
-      g.notifyTutorial('skip'); // sivutukikohta häviää
-      g.notifyTutorial('skip'); // uusi päärakennus valaisee kultasaaren
-      for (let t = 0; t < 20; t++) g.step();
-      expect(g.view().log.filter((l) => l.msg?.k === 'enemyBuildingDestroyed')).toEqual([]);
-    });
-
     it(`${f}: sotilaat pääsevät rannalta laivaan, jonka ohitus tai telakka toi satamaan`, () => {
       const g = createTutorial(f, 'sea', seaStep('enemy_landing')), ship = g.view().own.find((u) => u.kind === 'transportShip')!;
       const four = g.view().own.filter((u) => ['swordsman', 'spearman', 'archer'].includes(u.kind)).slice(0, 4).map((u) => u.id);

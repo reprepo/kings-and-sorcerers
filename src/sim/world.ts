@@ -347,7 +347,7 @@ export interface Unit {
 
   // Manaaja ja luurangot (corpses.ts)
   raised: { from: UnitKind; by: number; until: number; hp: number; damage: number } | null; // luuranko: kenestä ja kenen nostama, milloin hajoaa, oma kesto ja vahinkokerroin
-  learned: Memory[];       // manaajan kuolleilta lukemat tiedot, joita pelaaja ei ole vielä saanut
+  learned: Memory[];       // manaajan kuolleilta lukemat tiedot ja nähdyt kuninkaan kaatumiset, joita pelaaja ei ole vielä saanut
 
   // Merellä
   readonly oars: boolean;  // Saariston lähetti tai scout: soutaa vedessä omalla veneellään (kulkutapa 'row')

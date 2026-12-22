@@ -1,7 +1,7 @@
 // Kaatuneet ja manaajan loitsut (UUDET_JOUKOT.md, luku 5): nosta kaatunut, ruumiin räjäytys ja kuolleen muisti.
 // Luurankoa ei käskytetä: se seuraa manaajaa ja hajoaa, kun aika loppuu, manaaja kuolee tai vaihtaa puolta.
 import { mergeChart } from './chart';
-import { unitSight } from './climate';
+import { sightTo, unitSight } from './climate';
 import { canSee } from './combat';
 import { CORPSES, RAISED, isMachine, isSkeleton, spellInfo } from './data';
 import { copyOf, readOrder } from './deceit';
@@ -20,13 +20,26 @@ export interface Corpse {
   id: number; kind: UnitKind; owner: PlayerId; x: number; y: number; tick: number; until: number;
   courier: Courier | null; sketch: Chart | null;
 }
-/** Kuolleesta luettu tieto, jota manaaja kantaa, kunnes on yhteydessä. by = kenelle se luettiin. */
-export interface Memory { by: PlayerId; kind: UnitKind; at: Vec; team: Team; letter: LetterView | null; sketch: Chart | null }
+/** Tieto, jota joukko kantaa, kunnes on yhteydessä: manaajan kuolleesta lukema tai nähty kuninkaan kaatuminen.
+ *  by = kenelle se kerrotaan, king = kenen kuningas kaatui. */
+export interface Memory { by: PlayerId; kind: UnitKind; at: Vec; team: Team; letter: LetterView | null; sketch: Chart | null; king?: PlayerId }
 
 // ---- Kaatuneet ----
 
 /** Jääkö joukosta nostettava ruumis. Kuninkaasta, koneesta, laivasta, valejoukosta, luurangosta ja kyyhkystä ei jää. */
 export const leavesCorpse = (k: UnitKind): boolean => k !== 'commander' && k !== 'decoy' && k !== 'pigeon' && !isMachine(k) && !isSkeleton(k);
+
+/** Vihollisen kuninkaan kaatumisen nähneet joukot muistavat sen ja kertovat pelaajalle, kun ovat yhteydessä (hearMemories). */
+export function witnessKings(w: World): void {
+  for (const k of w.fallen) {
+    if (k.kind !== 'commander' || k.aboard !== 0) continue;
+    const team = w.players[k.owner].team;
+    for (const u of w.units) {
+      if (u.dead || u.aboard !== 0 || u.team === team || dist(u, k) > sightTo(w, u, k)) continue;
+      u.learned.push({ by: u.master, kind: 'commander', at: { x: k.x, y: k.y }, team, letter: null, sketch: null, king: k.owner });
+    }
+  }
+}
 
 /** Tällä askeleella kuolleet jäävät maahan. Hukkuneet, kyydissä olleet ja veden päältä pudonneet katoavat. */
 export function recordCorpses(w: World): void {

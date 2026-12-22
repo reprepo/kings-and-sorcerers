@@ -271,6 +271,7 @@ export class RouteLayer {
       const fight = attack || !!stops[0]?.fight, name: ArtName = fight ? 'goal.attack' : 'goal.move';
       if (done.some((d) => d.name === name && gap(d.e, e) < 0.4)) continue;
       done.push({ e, name });
+      if (o.lines?.some((l) => stops.some((s) => gap(l.goal, s.at) < 0.1))) continue; // linjakäskyn paikat näkyvät palloina
       this.ends.put(name, e.x, e.y, mark * (fight ? 1.1 : 1), chosen ? 1 : 0.85, (hash(Math.round(e.x * 7), Math.round(e.y * 7)) - 0.5) * 0.3);
     }
     for (const q of queues) q.stops.forEach((s, i) => numbered(i + 1, s, q, q.chosen ? 1 : 0.8));
