@@ -826,7 +826,23 @@ Molemmat mitattiin samalta pohjalta (19dcfd0) samoilla sarjoilla kuin yllä: kar
 | Lisäksi palaavaa laivaa ei lasketa kadonneeksi (`silentShips`) | 16/18 | 30,5 | 14/18 | 30,8 | **hylätty** |
 
 - **Purkuranta:** `approach`-varareitti (ranta, jolta pääsee vain kohteen lähelle) koski kaikkia `landings`-kutsuja, joten pakeneva kuningas, uuden saaren työläiset ja kotiin haettavat joukot saattoivat saada rannan, jolta ei pääse perille. Nyt se on vain hyökkäyksen käytössä. 36 ottelusta muuttui yksi (`saari5` vaikea, 35,4 → 29,7 min).
-- **Hiljaiset laivat:** matkansa päättäneet laivat palaavat kotiin pimeässä, ja `silentShips` laskee ne sen ajan kadonneiksi, joten telakka tekee korvaajia ja laivoja kertyy tason rajan (`Skill.ships`) yli. Kokeiltu korjaus (paluuaika = menomatkan kesto × 1,3 + 30 s, ennen sitä laivaa ei lasketa kadonneeksi) muutti 18 ottelua 36:sta ja vähensi ratkenneita 34 → 30. Ylimääräiset laivat ovat siis osa säännön hyötyä. Korjaus jätettiin pois; laivarajan nostaminen avoimesti on käyttäjän päätettävä asia.
+- **Hiljaiset laivat:** matkansa päättäneet laivat palaavat kotiin pimeässä, ja `silentShips` laskee ne sen ajan kadonneiksi, joten telakka tekee korvaajia ja laivoja kertyy tason rajan (`Skill.ships`) yli. Kokeiltu korjaus (paluuaika = menomatkan kesto × 1,3 + 30 s, ennen sitä laivaa ei lasketa kadonneeksi) muutti 18 ottelua 36:sta ja vähensi ratkenneita 34 → 30. Ylimääräiset laivat ovat siis osa säännön hyötyä. Korjaus jätettiin pois. Laivarajan avoin nosto kokeiltiin käyttäjän päätöksellä, ja sekin hylättiin (seuraava osio).
+
+## Laivarajan avoin nosto: hylätty (22.12.2026)
+
+Kokeilussa `silentShips` ei laskenut palaavaa laivaa kadonneeksi (sama korjaus kuin yllä), ja laivarajaa (`Skill.ships`, tavallinen 4, vaikea 6) nostettiin vastaavasti. Kun kultaa on kasassa (`glutted`), raja on kaikissa versioissa vielä 2 suurempi. Ehto sovittiin etukäteen: muutos otetaan vain, jos otteluita ratkeaa vähintään yhtä paljon kuin nyt. Pohja cbdd1b5, kartta 166, raja 45 min, `saari12..35` tavallinen ja `saari0..11` vaikea, parittomissa siemenissä Noble aloittaa. Aika on kaikkien otteluiden keskiarvo, ja ratkeamaton lasketaan 45 minuutiksi. Kulta on voittajan kulta lopussa (ratkenneet ottelut).
+
+| Versio | Raja (tavallinen/vaikea) | Ratkesi | Tavallinen | Vaikea | min | Kulta, mediaani |
+|---|---|---|---|---|---|---|
+| Nykyinen | 4/6 | 34/36 | 23/24 | 11/12 | 31,6 | 5648 |
+| Vain laskennan korjaus | 4/6 | 30/36 | 21/24 | 9/12 | 33,0 | 4054 |
+| Korjaus ja nosto | 6/7 | 30/36 | 19/24 | 11/12 | 33,2 | 5373 |
+| Korjaus ja nosto | 7/8 | 30/36 | 22/24 | 8/12 | 32,4 | 2922 |
+| Korjaus ja nosto | 8/8 | 29/36 | 21/24 | 8/12 | 32,8 | 4855 |
+
+- **Päätös:** mikään versio ei täyttänyt ehtoa, joten koodi jäi ennalleen. Uusia siemeniä ei ajettu, koska yhtään versiota ei ollut tarkistettavana.
+- **Varaus:** ero on 4–5 ottelua 36:sta, joten se voi osin olla siementen hajontaa. Mittaus ei todista nostoa huonommaksi, mutta hyötyä siitä ei näkynyt.
+- **Kulta:** raja 7/8 puolitti voittajan kullan mediaanin, mutta ratkaisi vähemmän otteluita. Sama nähtiin tornikokeilussa: kullan kuluttaminen ei yksin ratkaise otteluita.
 
 ## FFA:n rauniot: katselmoinnin korjaukset (22.12.2026)
 
