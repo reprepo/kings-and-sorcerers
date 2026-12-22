@@ -484,3 +484,38 @@ Mittaus: iso Saaristo (166), siemenet `saari0..5`, raja 45 min, paikat vaihdeltu
 | Brute – Noble, tavallinen | 0–0–6 | 1–0–5 | 17,1 | 3,7 | 13 500 | 12 800 |
 
 Ratkenneita 11/24 → 13/24. Häviäjän puuvarasto kasvoi (keskimäärin 4 300 → 8 400): ennen jouten olleet hakkaavat nyt puuta, mutta ilman kultaa puulle ei ole käyttöä. Kulta kertyy yhä, kun ruoka on täynnä ja maihinnousut upotetaan matkalla; se on merisodan asia, ei talouden.
+
+## Saariston maihinnousut (22.12.2026)
+
+Tavallinen – tavallinen -ottelut Saaristossa jäivät lähes aina ratkaisematta (edellisessä mittauksessa 1–0–5), ja voittajalle kertyi tuhansia kultia täyden ruoan kanssa. Maihinnousut lähtivät (noin 7 ottelua kohti puolta), mutta:
+
+- **Pimeässä oleva laiva valittiin maihinnousuun** (`freeShips`): laiva, johon ei ole yhteyttä, on usein jo upotettu vihollisen rannalla tai vasta paluumatkalla. Sen matkustajat jäivät rantaan odottamaan, ja maihinnousu lähti noin kolmanneksella aallosta. Nyt maihinnousu ja valtaus ottavat vain yhteydessä olevat laivat, ja vapaa laiva, josta ei ole kuulunut 40 sekuntiin, kutsutaan kotitelakalle (`recallShips`). Lisäksi pimeässä olevaa laivaa ei enää lähetetä aikarajan jälkeen heti uuteen purkupaikkaan vihollisen rannalle (`stepSail`), vaan sen annetaan palata yhteyteen 2 minuuttia.
+- **Pienet aallot** (`cross`, `shipGoal`): kun ruoka on täynnä ja kultaa on yli 1 500 (tavallinen ja vaikea), maihinnousuun lähtee laivojen tilan verran kotijoukkoja, ja kuljetuslaivoja saa olla kaksi tason rajaa enemmän (kun sota-aluksia on jo kaksi; muuten kuljetukset veisivät niiden ruoan).
+- **Upotetut kuljetukset**: kokeiltiin kahta tapaa. (A) saattue: maihinnousu odottaa, kunnes kotona on saattajia 80 % reitin varrella nähdyn vihollislaivaston voimasta. (B) meri vapaaksi: reitin varrella (18 ruudun sisällä) tai purkupaikan lähellä nähdyt vihollisen sota-alukset upotetaan ensin koko vartiolaivastolla, kun se on 1,2 kertaa vahvempi, ja maihinnousu odottaa enintään 3 minuuttia (`fleet.ts`, `sweepGate`). B valittiin. Mittauksessa (kaikkien näkymä) kuljetuksista suurin osa upotettiin vasta purkupaikalla maajoukkojen ja tornien tulessa, ei merellä, joten kumpikaan ei auta kaikkeen. Kokeiltiin myös purkupaikan valintaa kauempaa vihollisen joukoista (C), mutta se ei auttanut.
+- **Häviäjän puuvarasto** (`economy.ts`, `shareWork`): kun Saaristossa puuta on yli 3 000 ja kultaa alle 200, puunhakkaajat siirtyvät kaivokselle, tai ellei omalla saarella ole kaivoksessa tilaa, ne jäävät jouten, ja laivasto vie ne saarelle, jolla on (`rehome`).
+
+Maihinnousun odotuksen syyt kirjataan (`stats.waits`): useimmiten edellinen maihinnousu on vielä matkalla, uusi saari vallataan ensin tai laivoja on liian vähän.
+
+Mittaus: iso Saaristo (166), Brute – Noble, paikat vaihdeltu (parittomilla siemenillä Noble aloittaa), raja 45 min. Kulta = voittajan ja tasapelin molempien puolten kulta lopussa keskimäärin, puu = köyhemmän puolen puu lopussa keskimäärin, maihinnousut = lähteneet/perillä, upotetut = kuljetuksia upotettu / joista lastissa.
+
+| Versio, tavallinen, `saari0..5` | Ratkesi | Kulta | Puu | Maihinnousut | Upotetut |
+|---|---|---|---|---|---|
+| Ennen | 1/6 | 4 989 | 10 664 | 81/46 | 83/53 |
+| Vain yhteydessä olevat laivat | 1/6 | 6 086 | 8 728 | 68/39 | 98/54 |
+| + A saattue | 0/6 | 8 915 | 4 528 | 85/44 | 114/68 |
+| + B meri vapaaksi | 3/6 | 8 090 | 8 162 | 69/47 | 91/37 |
+| + pimeän laivan odotus + C | 2/6 | 5 736 | 6 678 | 94/70 | 84/42 |
+| + pimeän laivan odotus + täyden ruoan aallot | 3/6 | 4 364 | 7 304 | 77/44 | 102/60 |
+| + pimeän laivan odotus + B | 1/6 | 5 224 | 6 858 | 68/35 | 95/56 |
+| + pimeän laivan odotus + B + täyden ruoan aallot | 4/6 | 7 046 | 6 030 | 67/32 | 102/59 |
+| Nyt (edellinen + puuvarasto + kotiinkutsu) | 3/6 | 6 497 | 2 193 | 67/29 | 115/64 |
+
+| Asetelma | Ratkesi ennen | Nyt | Kulta ennen | Nyt | Puu ennen | Nyt |
+|---|---|---|---|---|---|---|
+| tavallinen, `saari0..5` | 1/6 | 3/6 | 4 989 | 6 497 | 10 664 | 2 193 |
+| tavallinen, `saari6..11` | 1/6 | 2/6 | 5 535 | 8 390 | 8 602 | 4 513 |
+| vaikea, `saari0..5` | 4/6 | 6/6 | 10 743 | 5 555 | 8 800 | 3 806 |
+
+Ottelut ovat herkkiä: pienet muutokset (sota-alusten ruokaraja, kotiinkutsu) vaihtelivat tulosta samoilla siemenillä 2/6:n ja 4/6:n välillä. Tavallisessa kulta kertyy yhä voittajalle (kymmenentuhatta ja yli kolmessa ottelussa kuudesta), kun maihinnousut upotetaan purkupaikalla.
+
+Siemeniin sidotut testit: uusi `ai-naval` tavallinen–tavallinen ratkeaa (`saari0`, Noble voittaa 23. minuutilla, ennen 45 minuuttia ratkaisematta).
