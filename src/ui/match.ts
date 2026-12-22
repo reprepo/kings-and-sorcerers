@@ -782,7 +782,7 @@ export class Match {
     if ((net.tabs.arrived(fresh.length) || (fresh.length > 0 && this.hud.isUiHidden())) && last) this.hud.say(`${last.name}: ${last.text}`);
     if (s.error && s.room && !this.ended) { this.hud.say(s.error); net.link.lobby.clearError(); }
     const { paused, pausesLeft } = net.state;
-    this.hud.setPauseButton(paused ? tr('Resume', 'Jatka') : `${tr('Pause', 'Tauko')} (${pausesLeft})`, paused || pausesLeft > 0);
+    this.hud.setPauseButton(paused ? tr('Resume', 'Jatka') : `${tr('Pause', 'Tauko')} (${pausesLeft})`, paused || pausesLeft > 0, paused);
     this.syncMusicPause();
     if (s.eliminated && !this.ended) this.showEliminated(s.eliminated);
     if (s.end && s.end.result === null && !this.ended) this.finish(endText(s.end, net.link.game.seat, net.state.nameList));
@@ -798,7 +798,7 @@ export class Match {
     if (this.ended) { net.sign.update(null); return; }
     const f = net.link.game.frame(now);
     this.acc = f.alpha;
-    net.sign.update(net.state.notice());
+    net.sign.update(net.state.notice(), this.view.spectating);
     if (f.steps) {
       const prevMode = this.view.spectateMode, prevTarget = this.view.spectateTarget;
       this.view = this.game.view();
@@ -937,7 +937,7 @@ export class Match {
       this.net.sign.retranslate();
       this.net.rematch?.retranslate();
       const { paused, pausesLeft } = this.net.state;
-      this.hud.setPauseButton(paused ? tr('Resume', 'Jatka') : `${tr('Pause', 'Tauko')} (${pausesLeft})`, paused || pausesLeft > 0);
+      this.hud.setPauseButton(paused ? tr('Resume', 'Jatka') : `${tr('Pause', 'Tauko')} (${pausesLeft})`, paused || pausesLeft > 0, paused);
     }
     this.refresh();
   }
