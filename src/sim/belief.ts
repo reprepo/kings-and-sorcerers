@@ -482,7 +482,8 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   if (!unload || board?.kind !== 'board') return false;
   unload.riders = { seq: ride.seq, ids: riders.map((g) => g.id) };
   board.ferry = lift.seq;
-  const spots = t.air ? [] : slotsAround(map, t.board, riders.length);
+  // Aina maalta, ei jäältä: odotus voi jatkua jään sulamiseen asti.
+  const spots = t.air ? [] : slotsAround(map, t.board, riders.length, undefined, true);
   board.slots = new Map(riders.map((g, i) => [g.id, t.air ? vec(g) : spots[i] ?? vec(t.board)]));
   if (!deliver(w, b, lift, [carrier], !!given.pigeon)) return false;
   deliver(w, b, ride, riders, !!given.pigeon);
@@ -1341,8 +1342,8 @@ function reveal(w: World, b: Belief, at: Vec, sight: number): boolean {
 }
 
 /** Muiden joukon näkyvä työ, kantamus ja kannella oleva miehistö. */
-export function labourOf(u: Unit): { job?: Job; carrying?: 'gold' | 'wood'; crew?: number } {
-  const job = jobOf(u);
+export function labourOf(u: Unit, known = u): { job?: Job; carrying?: 'gold' | 'wood'; crew?: number } {
+  const job = jobOf(known); // known = joukko sellaisena kuin katsoja sen tuntee (hallittu: omistajan käsitys)
   return { ...(job ? { job } : {}), ...(u.carrying ? { carrying: u.carrying } : {}), ...(u.cargo.length > 0 ? { crew: u.cargo.length } : {}) };
 }
 
@@ -1440,9 +1441,9 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
     b.allyUnits.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, owner: u.owner,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction, ...(w.colored ? { color: w.players[u.owner].color } : {}),
-      ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u), ...(fakeTreeKnown(u, asOwned(u)) ? { fakeTree: true as const } : {}),
+      ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u, asOwned(u)), ...(fakeTreeKnown(u, asOwned(u)) ? { fakeTree: true as const } : {}),
       ...(!held && u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),
-      ...labourOf(u),
+      ...labourOf(u, asOwned(u)),
     });
   }
   for (const o of w.buildings) {

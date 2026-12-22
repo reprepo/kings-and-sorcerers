@@ -17,6 +17,7 @@ const STOP_CLOSE = 1.8;       // liikkeen päätteeksi pysähdytään tälle et�
 const DIRECT_MAX = 6;         // tätä lähempänä ohjataan suoraan, jos linja on vapaa
 const REPLAN_DIST = 2.0;      // näin paljon siirtynyt kohde laskee uuden polun
 const REPLAN_EVERY = 6;
+const NOTICE_R = 6;           // näin läheltä joukko itse huomaa, ettei kohde ole enää paikalla tai seurattavissa
 const WOOD_NEAR = 12;         // puunhakkuun katsotaan olevan samassa metsässä tätä lähempänä
 const GOLDEN_ANGLE = 2.3999632;
 const ANGLES = [0, Math.PI / 3, -Math.PI / 3, (2 * Math.PI) / 3, (-2 * Math.PI) / 3, Math.PI];
@@ -26,6 +27,14 @@ export function followLeader(w: World, u: Unit): Unit | undefined {
   if (!u.followId) return undefined;
   const leader = w.byId.get(u.followId);
   return leader && !leader.dead && leader.team === u.team && !(u.raised && leader.aboard !== 0) ? leader : undefined;
+}
+
+/**
+ * Kadonneen kohteen (kuollut tai hallittu) luo kävellään yhä, kun omistaja ei ole kuullut kohteen kuolemasta ja paikka at on vielä kaukana.
+ * Muuten joukon pysähtyminen kertoisi kaukaisen kohteen kohtalon heti, vaikka viestiä siitä ei ole tullut.
+ */
+export function unaware(w: World, u: Unit, targetId: number, at: Vec): boolean {
+  return u.thrall === null && dist(u, at) > NOTICE_R && !!w.players[u.owner]?.belief?.ghosts.has(targetId);
 }
 
 /** Estää kehäseurannan (A -> B -> A). Palauttaa false, jos kehää ei voi katkaista (eri omistajat). */
@@ -76,7 +85,14 @@ function stopFollow(u: Unit): void {
 /** Seurannan askel: toistaa kohteen työn tai kulkee sen mukana. */
 export function followUnitStep(w: World, u: Unit, crews: Crews, unitCrews?: UnitCrews): void {
   const leader = followLeader(w, u);
-  if (!leader) { stopFollow(u); return; }
+  if (!leader) {
+    const at = u.followLast;
+    if (!at || !unaware(w, u, u.followId, at)) { stopFollow(u); return; }
+    clearFollowWork(u);
+    if (!u.goal) plan(w, u, at);
+    if (follow(w, u)) stopFollow(u);
+    return;
+  }
   u.followLast = vec(leader);
 
   const canBuild = (u.kind === 'worker' || u.kind === 'commander') && !u.thrall;

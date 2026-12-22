@@ -21,6 +21,7 @@ import { TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from './data';
 import { iceRisky } from './climate';
 import { ferryCall, ferryPending, waitAshore } from './ferry';
 import { follow, halt, lookAround, plan, regionsOf } from './movement';
+import { unaware } from './follow';
 import { drop, nextStep } from './orders';
 import { slotsAround, walkable } from './path';
 import { sameIsland } from './regions';
@@ -107,6 +108,10 @@ export function boardStep(w: World, u: Unit): void {
   // Lautan käsky on yhä viejällään: odotetaan sen mukaan, mitä omistaja tietää, ei lautan todellisen tilan.
   if (lift !== undefined && !(c && canCarry(c, u) && c.received.has(lift)) && ferryPending(w, u, u.current!.targetId, lift)) {
     if (u.burrowed) u.wantBurrow = false; else waitAshore(w, u);
+    return;
+  }
+  if (lift === undefined && u.goal && u.aboard === 0 && (!c || c.dead || c.thrall !== null || c.owner !== u.owner) && unaware(w, u, u.current!.targetId, u.goal)) {
+    if (follow(w, u)) endBoard(u);
     return;
   }
   if (!c || !canCarry(c, u) || (lift !== undefined && !c.received.has(lift))) { endBoard(u); return; }
