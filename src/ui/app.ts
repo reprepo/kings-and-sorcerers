@@ -5,6 +5,7 @@ import { LocalSession, type LocalBot } from './local';
 import type { Carry } from './local-controls';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
+import { findResumable } from '../net/host-save';
 import { createOnline } from '../net/transport';
 import { Renderer } from '../render/renderer';
 import { createLocalMatch, createTutorial, practice as practiceSetup } from '../sim/game';
@@ -86,17 +87,27 @@ export class App {
       this.audio.play('uiClick', { gain: 0.9 });
     });
     this.lobby.subscribe((s) => this.onLobby(s));
-    // Kesken jäänyt huone tai kaverilta saatu osoite vie suoraan verkkopeliin.
+    void this.begin();
+    // Osoite, joka liitetään jo avoinna olevaan peliin, ei lataa sivua uudestaan.
+    addEventListener('hashchange', () => { const c = codeFromHash(location.hash); if (c && !this.match && !this.lobby.state.room) this.openOnline(c); });
+  }
+
+  /** Kesken jäänyt ottelu, huone tai kaverilta saatu osoite vie suoraan verkkopeliin. Muuten alkuvalikko. */
+  private async begin(): Promise<void> {
     const code = codeFromHash(location.hash);
-    if (this.lobby.resume()) this.openOnline('');
+    // Huoneen luoja sulki sivun kesken ottelun: hän palaa samaan otteluun, ja muut odottavat. Toisen pelaajan välilehti
+    // samassa selaimessa (oma paikka tallessa) ei ota luojan ottelua.
+    const saved = this.servers.restore ? await findResumable().catch(() => null) : null;
+    const mine = saved && (!this.lobby.canResume || this.lobby.seatToken === saved.token);
+    const restore = saved && mine ? this.servers.restore?.(saved) ?? null : null;
+    if (saved && restore) { this.openOnline(''); this.lobby.restoreHost(saved.token, () => restore); }
+    else if (this.lobby.resume()) this.openOnline('');
     else if (code) this.openOnline(code);
     else {
       this.showcase.setFraming('menu');
       this.showcase.start(true);
       this.menu.focus();
     }
-    // Osoite, joka liitetään jo avoinna olevaan peliin, ei lataa sivua uudestaan.
-    addEventListener('hashchange', () => { const c = codeFromHash(location.hash); if (c && !this.match && !this.lobby.state.room) this.openOnline(c); });
   }
 
   /** Yksinpeli asetusten kokoonpanolla. Uusinta ja uusi peli käyttävät samaa kokoonpanoa. */

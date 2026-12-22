@@ -95,8 +95,11 @@ const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 /** Sama raja kuin kartan kuvilla: 0 = muste, 1 = väri. */
 const lit = (light: LightField, p: Vec): number => clamp(light.at(p.x, p.y) / 0.45 + 0.35);
 
-function dress(s: Sprite, art: Art, name: ArtName, width?: number, winter = false): void {
-  const p = winter ? art.winter(name) : art.get(name);
+/** Liittolaisen rakennus kummittelee: väreissä vaalennettu kuva, ja koko kuva on läpikuultava. */
+const ALLY_ALPHA = 0.7;
+
+function dress(s: Sprite, art: Art, name: ArtName, width?: number, winter = false, pale = false): void {
+  const p = pale ? art.pale(name, winter) : winter ? art.winter(name) : art.get(name);
   s.texture = p.texture; s.anchor.set(p.ax, p.ay);
   s.scale.set(((width ?? p.w) * U) / p.texture.width);
 }
@@ -171,7 +174,7 @@ export class House {
     if (pictures !== this.pictures) {
       if (this.stage && (this.stage !== stage || prevKind !== b.kind)) this.stageBorn = now; // ensimmäisellä kerralla ei tupruta
       this.stage = stage; this.pictures = pictures;
-      dress(this.body, this.art, buildingArt(b.kind, stage, 'colour', e.enemy, e.faction, e.mask, e.dock, e.color), undefined, snowy);
+      dress(this.body, this.art, buildingArt(b.kind, stage, 'colour', e.enemy, e.faction, e.mask, e.dock, e.color), undefined, snowy, e.mode === 'ally');
       dress(this.ink, this.art, buildingArt(b.kind, stage, 'ink', e.enemy, e.faction, e.mask, e.dock, e.color));
       if (b.kind === 'shipyard') this.face = e.dock === 'w' ? -1 : 1; // länsi on itä peilattuna
       this.base = this.ink.scale.y;
@@ -180,9 +183,10 @@ export class House {
     if ((b.wet ?? 0) !== this.pierKey) this.pier(b.wet ?? 0);
     this.top = topOf(b.kind, stage);
     this.shade = share;
-    this.body.alpha = share; this.body.visible = share > 0 && e.mode !== 'chart';
+    const ghost = e.mode === 'ally' ? ALLY_ALPHA : 1;
+    this.body.alpha = share * ghost; this.body.visible = share > 0 && e.mode !== 'chart';
     // Näkyvän vihollisen mustekuva on kartan oma merkintä. Omat ja liittolaisen rakennukset näkyvät myös pimeässä musteena.
-    this.ink.alpha = 1 - share; this.ink.visible = share < 1 && e.mode !== 'enemy';
+    this.ink.alpha = (1 - share) * ghost; this.ink.visible = share < 1 && e.mode !== 'enemy';
     for (const s of this.stubs) { const own = s.label === 'ink' ? this.ink : this.body; s.alpha = own.alpha; s.visible = own.visible; }
     if (this.piers) for (const [k, g] of this.piers.entries()) { const own = k ? this.ink : this.body; g.alpha = own.alpha; g.visible = own.visible && this.pierKey !== 0; }
     const base = this.base, pop = (now - this.stageBorn) / 320, hit = (now - this.hurt) / 170;
@@ -247,7 +251,7 @@ export class House {
     for (let i = 0; i < (single ? 1 : 4); i++) if (single ? mask : mask & (1 << i)) for (const look of ['ink', 'colour'] as const) {
       if (look === (mode === 'enemy' || mode === 'truth' ? 'ink' : mode === 'chart' ? 'colour' : '')) continue;
       const s = new Sprite();
-      dress(s, this.art, buildingArt('wall', 'done', look, enemy, faction, single ? mask : 10, undefined, color), undefined, snowy && look === 'colour');
+      dress(s, this.art, buildingArt('wall', 'done', look, enemy, faction, single ? mask : 10, undefined, color), undefined, snowy && look === 'colour', mode === 'ally' && look === 'colour');
       if (!single) s.position.set(((i % 2) - 0.5) * U, ((i >> 1) - 0.5) * U);
       s.label = look;
       this.root.addChildAt(s, i >> 1 ? this.stubs.length : 0); this.stubs.push(s);

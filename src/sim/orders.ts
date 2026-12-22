@@ -356,7 +356,7 @@ export function nextStep(w: World, u: Unit): void {
 
 /** Toistetaanko vaihe: rakentamista, purkamista ja oman kohteen tuhoamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
 function canRepeat(w: World, s: Step): boolean {
-  if (s.kind === 'build' || s.kind === 'dismantle' || s.kind === 'mine' || s.own) return false;
+  if (s.kind === 'build' || s.kind === 'dismantle' || s.kind === 'mine' || s.own || s.ferry !== undefined || s.riders) return false;
   if (s.targetId) {
     const t = w.byId.get(s.targetId);
     if (!t || t.dead) return false;

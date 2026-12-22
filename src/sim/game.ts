@@ -161,6 +161,21 @@ function buildMatch(setup: MatchSetup, stage?: Stage): { match: MatchHandle; dev
     spectatorView(viewer: PlayerId, mode: SpectatorMode, target?: PlayerId): GameView {
       return buildSpectatorView(s.world, viewer, mode, target, terrainVersion);
     },
+    eliminated(id: PlayerId): boolean {
+      const w = s.world, p = w.players[id];
+      if (!p || !w.ffa) return false;
+      return (p.heir !== null ? w.players[p.heir]! : p).eliminated; // näkymä on perijän, kun sellainen on
+    },
+    checksum(): string {
+      const w = s.world;
+      let h = 2166136261;
+      const add = (n: number): void => { h = Math.imul(h ^ (Math.round(n * 4096) | 0), 16777619); };
+      add(w.tick); add(w.rng.state); add(w.units.length); add(w.buildings.length);
+      for (const p of w.players) { add(p.gold); add(p.wood); }
+      for (const u of w.units) { add(u.id); add(u.x); add(u.y); add(u.hp); }
+      for (const b of w.buildings) { add(b.id); add(b.hp); add(b.progress); }
+      return (h >>> 0).toString(36);
+    },
   };
   const seats = setup.players.map((p, i) => (p.control === 'seat' ? createSeat(setup.seed, s, match, i as PlayerId, alone, () => version, dirty) : null));
   const dev = createDevHandle(s, {

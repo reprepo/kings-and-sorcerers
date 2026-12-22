@@ -18,6 +18,8 @@ export interface Art {
   winter(name: ArtName): Piece;
   /** Tekee talviversion etukäteen. Palauttaa false, jos se oli jo olemassa. */
   prepareWinter(name: ArtName): boolean;
+  /** Vaalennettu kuva liittolaisen "kummittelevaan" ilmeeseen (talvella lumikattoinen). Tehdään vasta tarvittaessa. */
+  pale(name: ArtName, winter?: boolean): Piece;
   ground: Record<GroundName, CanvasSource>;
   readonly atlases: readonly TextureSource[];
   /** Lähettää näytönohjaimelle kuvat, jotka on maalattu yhteiselle sivulle edellisen ruudun jälkeen. Kutsutaan ennen piirtoa. */
@@ -56,6 +58,18 @@ function outlineOf(p: Piece): Piece {
   const texture = new Texture({ source: new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiply-alpha-on-upload' }) });
   const unit = p.w / (f.width * k);
   return { texture, w: w * unit, h: h * unit, ax: (pad + p.ax * f.width * k) / w, ay: (pad + p.ay * f.height * k) / h };
+}
+
+const PALE = 0.4; // näin paljon värit siirtyvät kohti valkoista
+
+/** Sama kuva vaaleampana: läpinäkyvyys säilyy, värit ja viivat vaalenevat. */
+function paleOf(p: Piece): Piece {
+  const f = p.texture.frame, w = Math.ceil(f.width), h = Math.ceil(f.height);
+  const [el, c] = newCanvas(w, h);
+  c.drawImage(p.texture.source.resource as CanvasImageSource, f.x, f.y, f.width, f.height, 0, 0, w, h);
+  c.globalCompositeOperation = 'source-atop'; c.fillStyle = `rgba(255,255,255,${PALE})`; c.fillRect(0, 0, w, h);
+  const texture = new Texture({ source: new CanvasSource({ resource: el, autoGenerateMipmaps: true, scaleMode: 'linear', alphaMode: 'premultiply-alpha-on-upload' }) });
+  return { texture, w: p.w, h: p.h, ax: p.ax, ay: p.ay };
 }
 
 /** Lisää talvisen lumikerroksen valmiin rakennuksen, muurin, portin tai kaivoksen katoille ja yläreunoille. */
@@ -484,6 +498,12 @@ export async function loadArt(): Promise<Art> {
   }
   const auras = new Map<ArtName, Piece>();
   const winters = new Map<ArtName, Piece>();
+  const pales = new Map<string, Piece>();
+  const winterOf = (name: ArtName): Piece => {
+    let p = winters.get(name);
+    if (!p) { p = snowRoofOf(get(name), name); winters.set(name, p); }
+    return p;
+  };
   return {
     atlases: sources, ground, get, paintRest,
     get complete() { return complete; },
@@ -492,17 +512,19 @@ export async function loadArt(): Promise<Art> {
       if (!p) { p = outlineOf(get(name)); auras.set(name, p); }
       return p;
     },
-    winter: (name) => {
-      let p = winters.get(name);
-      if (!p) { p = snowRoofOf(get(name), name); winters.set(name, p); }
-      return p;
-    },
+    winter: winterOf,
     prepareWinter: (name) => {
       if (winters.has(name)) return false;
       const p = snowRoofOf(get(name), name);
       winters.set(name, p);
       waiting.push(p.texture.source);
       return true;
+    },
+    pale: (name, winter = false) => {
+      const key = winter ? `${name}|W` : name;
+      let p = pales.get(key);
+      if (!p) { p = paleOf(winter ? winterOf(name) : get(name)); pales.set(key, p); }
+      return p;
     },
     nextPage: () => waiting.shift() ?? null,
     flush: () => {
@@ -524,7 +546,7 @@ export async function loadArt(): Promise<Art> {
       destroyed = true;
       clearTimeout(timer);
       worker?.terminate();
-      for (const p of [...auras.values(), ...winters.values(), ...retired, ...loose.values()]) p.texture.destroy(true);
+      for (const p of [...auras.values(), ...winters.values(), ...pales.values(), ...retired, ...loose.values()]) p.texture.destroy(true);
       for (const [name, p] of pieces) if (!loose.has(name)) p.texture.destroy();
       for (const p of later.values()) p.texture.destroy();
       for (const s of sources) s.destroy();

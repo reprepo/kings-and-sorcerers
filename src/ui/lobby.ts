@@ -13,7 +13,7 @@ import { inkPlainButtons } from './ink';
 import { KING_NAMES_KEY } from './hotkeys';
 import { FactionPicker, kingNamesLabel, TogglePicker } from './menus';
 import { FACTION_NAMES } from './names';
-import { canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
+import { restoringPercent, canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, ONLINE_PLAYERS, cloudflareRecommended, withMapKind, withOnlinePlayers, type Settings } from './settings';
 
 const supabaseCrowded = (): string => tr('With more than 4 players, Supabase may lag or disconnect players.', 'Yli neljän pelaajan ottelussa Supabase voi pätkiä tai katkaista yhteyksiä.');
@@ -43,6 +43,7 @@ export class OnlineMenu {
   private wait!: HTMLElement;
   private waitText!: HTMLElement;
   private waitHelp!: HTMLElement;
+  private waitBar!: HTMLProgressElement; // luojan palatessa ottelun palautuksen edistyminen
   private settings: Settings;
 
   constructor(private lobby: LobbyClient, private servers: readonly OnlineServer[], settings: Settings, private onchange: (s: Settings) => void, private back: () => void) {
@@ -68,7 +69,8 @@ export class OnlineMenu {
     );
     this.waitText = h('p', { class: 'johdanto' });
     this.waitHelp = h('p', { class: 'selitys' });
-    this.wait = h('div', { class: 'pergamentti revittu kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitHelp, button(tr('Cancel', 'Peru'), () => this.lobby.leave()));
+    this.waitBar = h('progress', { max: '1', value: '0', hidden: true });
+    this.wait = h('div', { class: 'pergamentti revittu kortti odotus', role: 'status' }, h('h1', {}, tr('Online', 'Verkkopeli')), this.waitText, this.waitBar, this.waitHelp, button(tr('Cancel', 'Peru'), () => this.lobby.leave()));
     this.el.replaceChildren(this.entry.el, this.wait, this.room.el);
   }
 
@@ -80,11 +82,26 @@ export class OnlineMenu {
 
   open(settings: Settings, code: string): void { this.settings = settings; this.el.hidden = false; this.entry.open(settings, code); this.update(this.lobby.state); }
   update(s: LobbyState): void {
-    const busy = !s.room && s.connection !== 'off';
+    // Ottelua palautetaan kirjauksesta (luoja palasi): latausruutu edistymisineen, kunnes ottelu näkyy.
+    const restoring = s.room?.phase === 'match' && !s.game && s.status?.restoring !== undefined ? s.status.restoring : null;
+    const busy = (!s.room && s.connection !== 'off') || restoring !== null;
     show(this.entry.el, !s.room && !busy);
     show(this.wait, busy);
-    show(this.room.el, s.room !== null);
-    if (busy) {
+    show(this.room.el, s.room !== null && !busy);
+    show(this.waitBar, restoring !== null);
+    if (restoring !== null) {
+      const host = s.room!.seats[s.room!.you]?.host === true;
+      this.waitBar.value = restoring;
+      setText(this.waitText, host
+        ? tr(`Restoring the match… ${restoringPercent(restoring)}%`, `Palautetaan ottelua… ${restoringPercent(restoring)} %`)
+        : tr(`Waiting for the host… ${restoringPercent(restoring)}%`, `Odotetaan hostia… ${restoringPercent(restoring)} %`));
+      setText(this.waitHelp, host
+        ? tr('The match is replayed to where it stopped. The other players are waiting for you.', 'Ottelu kelataan kohtaan, johon se jäi. Muut pelaajat odottavat sinua.')
+        : tr('The host is back and restoring the match. It will continue where it left off.', 'Huoneen luoja palasi ja palauttaa ottelua. Peli jatkuu siitä, mihin se jäi.'));
+    } else if (busy && s.hostAway) {
+      setText(this.waitText, tr('Waiting for the host…', 'Odotetaan hostia…'));
+      setText(this.waitHelp, tr('The host disconnected. The match waits for them for a few minutes.', 'Huoneen luoja katosi. Peli odottaa hänen paluutaan muutaman minuutin.'));
+    } else if (busy) {
       const again = s.connection === 'retrying';
       setText(this.waitText, again
         ? tr('Server not responding. Retrying…', 'Palvelin ei vastaa. Yritetään uudestaan…')

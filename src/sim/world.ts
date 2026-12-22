@@ -37,9 +37,14 @@ export interface Step {
   area?: AreaSpec;         // BAR-tyylinen dynaaminen ympyräalue (repair, assist, gather, attack, fight)
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
+  ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
+  riders?: { seq: number; ids: number[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts)
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
 }
+
+/** Autolautan odotus noutorannassa: seq = lautan käsky, until = lähtee viimeistään, aboard = kyydissä viimeksi, left = lähti. */
+export interface FerryState { seq: number; until: number; aboard: number; left: boolean }
 
 /** Käsky sellaisena kuin se lähtee kuninkaalta. */
 export interface Order {
@@ -340,6 +345,7 @@ export interface Unit {
   aboard: number;          // kuljetus, jonka kyydissä yksikkö on, tai sanctum, jossa oppilas ylennetään, tai viestikyyhkyn kotirakennus. 0 = ei missään näistä
   promotion: Promotion | null; // oppilaan ylennys on käynnissä sanctumin (aboard) sisällä
   cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
+  ferry: FerryState | null; // autolautta noutorannassa (ferry.ts)
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
@@ -554,7 +560,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     siege: 0, shoreTarget: 0, repairOwed: new Map(), shieldWall: false, parryAt: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, fakeTree: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
     mana: CASTERS[kind]?.start ?? 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false, letGo: null,
-    safe: false, sparedBy: null, sketch: null, blind: [], raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [],
+    safe: false, sparedBy: null, sketch: null, blind: [], raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [], ferry: null,
     oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceStuck: 0, iceDodge: 0, icePlow: -1,
   };
   w.units.push(u);

@@ -464,7 +464,7 @@ export const STANCE_LABELS_FI: Record<Stance, { label: string; help: string }> =
 
 export type NetErrorKey =
   | 'badMessage' | 'noRoom' | 'full' | 'started' | 'gone' | 'tooMany' | 'slow' | 'notAllowed' | 'failed'
-  | 'replaced' | 'flood' | 'noConnect' | 'lost' | 'outdated' | 'hostClosed';
+  | 'replaced' | 'flood' | 'noConnect' | 'lost' | 'outdated' | 'hostClosed' | 'hostLost' | 'restoreFailed';
 
 const NET_ERRORS_EN: Record<NetErrorKey, string> = {
   badMessage: 'The server could not understand the message.',
@@ -482,6 +482,8 @@ const NET_ERRORS_EN: Record<NetErrorKey, string> = {
   lost: 'Connection to the server was lost.',
   outdated: 'The game has been updated. Reload the page.',
   hostClosed: 'The host closed the room.',
+  hostLost: 'The host did not return, so the match ended.',
+  restoreFailed: 'The unfinished match could not be restored.',
 };
 
 const NET_ERRORS_FI: Record<NetErrorKey, string> = {
@@ -500,6 +502,8 @@ const NET_ERRORS_FI: Record<NetErrorKey, string> = {
   lost: 'Yhteys palvelimeen katkesi.',
   outdated: 'Peli on päivittynyt. Lataa sivu uudestaan.',
   hostClosed: 'Huoneen luoja sulki huoneen.',
+  hostLost: 'Huoneen luoja ei palannut, joten ottelu päättyi.',
+  restoreFailed: 'Kesken jäänyttä ottelua ei voitu palauttaa.',
 };
 
 export const netErrorText = (key: NetErrorKey, lang: Lang = currentLang): string =>
@@ -524,6 +528,7 @@ export type LogMsg =
   | { k: 'defeat' }
   | { k: 'courierSent'; query: boolean }
   | { k: 'noFreeMessengers' }
+  | { k: 'noFreeCarrier' } // autolautta: toiselle saarelle lähteville ei ole vapaata kuljetusta
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
   | { k: 'cantBuildThere' }
@@ -633,6 +638,8 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
         : (fi ? 'Viestinviejä lähti viemään käskyä.' : 'A messenger set off with your order.');
     case 'noFreeMessengers':
       return fi ? 'Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.' : 'No free messengers. Train more at the town hall.';
+    case 'noFreeCarrier':
+      return fi ? 'Ei vapaata kuljetusalusta: joukot kävelevät rantaan' : 'No free transport: the units walk to the shore';
     case 'kingOnlyMain':
       return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
     case 'needBuilding':

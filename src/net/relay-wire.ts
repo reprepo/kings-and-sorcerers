@@ -3,7 +3,8 @@
 // Vieraan yhteys on tavallinen WebSocket, jossa kulkevat samat viestit kuin `npm run host` -palvelimella. Luojalla on yksi
 // yhteys kaikille vieraille yhteensä, joten saman askeleen näkymät kulkevat yhtenä viestinä.
 //   luoja -> välittäjä, tavuja: peräkkäin [vieras u32][laji u8][pituus u32][sisältö]. Laji: 0 teksti, 1 tavut, 2 sulje (koodi u16)
-//   luoja -> välittäjä, tekstiä: 'ping' (vastaus 'pong' ei herätä välittäjää), 'bye' = huone loppui
+//   luoja -> välittäjä, tekstiä: 'ping' (vastaus 'pong' ei herätä välittäjää), 'bye' = huone loppui. Jos luojan sivu
+//   sulkeutuu kesken ottelun ilman 'bye'-viestiä, huone odottaa häntä HOST_GRACE_MS, ja vieraat yrittävät uudestaan.
 //   välittäjä -> luoja, tekstiä: 'ready', 'pong', '+vieras' = tuli, '-vieras' = lähti, 'vieras:viesti'
 export const RELAY_PATH = '/v1/';
 export const RELAY_CODE = /^[A-Z]{5}$/;
@@ -16,7 +17,7 @@ export const RELAY_CLOSE = {
 } as const;
 export const MAX_GUESTS = 16;
 export const GUEST_MESSAGE = 128 * 1024;   // sama raja kuin pelipalvelimella (LIMITS.message)
-export const HOST_GRACE_MS = 60_000;       // näin kauan poissa olevan luojan huone säilyy
+export const HOST_GRACE_MS = 200_000;      // näin kauan poissa olevan luojan huone säilyy: vieraat odottavat 3 min (HOST_RETURN_MS), ja luoja ehtii palata
 
 const HEAD = 9;
 export interface WireRecord { to: number; kind: number; body: Uint8Array }

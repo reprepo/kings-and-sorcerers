@@ -1202,6 +1202,7 @@ summary:hover { color: var(--muste); }
 .verkkonappi { margin-top: 8px; min-height: 38px; border-width: 2px; font-size: 16px; font-weight: 600; }
 .kortti.verkko { width: min(1080px, 100%); }
 .kortti.odotus { min-width: 420px; align-items: flex-start; }
+.kortti.odotus progress { width: 100%; height: 12px; accent-color: var(--muste-haalea); }
 .puolikkaat { grid-template-columns: 1fr 1fr; }
 .verkko label { font-weight: 600; font-size: 13px; color: var(--muste-haalea); }
 .verkko .takaisin { align-self: flex-start; }

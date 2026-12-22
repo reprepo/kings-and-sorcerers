@@ -4,7 +4,7 @@ import {
   TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI, aiLevelLabel, getLang, localizedRecord, onOffLabel, speedLabel, tr, translateNetError,
 } from '../i18n';
 import type { LobbyState } from '../net/client';
-import { MAX_SEATS, MAX_SIDE_SEATS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
+import { HOST_RETURN_MS, MAX_SEATS, MAX_SIDE_SEATS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, mapKindFits, sideColors, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
 import { FACTION_NAMES } from './names';
 
@@ -205,15 +205,28 @@ export function waitingFor(r: RoomView): string {
 
 // ---- Ottelun aikana ----
 /** Tila ja hetki, jolloin se saapui. Laskurit lasketaan siitä. */
-export interface NetNow { connection: LobbyState['connection']; status: LobbyState['status']; at: number; lostAt: number | null; names: readonly string[]; you: number }
+export interface NetNow { connection: LobbyState['connection']; status: LobbyState['status']; at: number; lostAt: number | null; names: readonly string[]; you: number; hostAway?: boolean }
 export interface Notice { title: string; text: string; button: 'resume' | 'leave' | null; enabled: boolean }
 const GRACE_MS = 60_000;
+/** Luojan palautuksen edistyminen prosentteina. */
+export const restoringPercent = (p: number): number => Math.max(0, Math.min(100, Math.floor(p * 100)));
 const seconds = (ms: number): number => Math.max(0, Math.ceil(ms / 1000));
 const nameOf = (names: readonly string[], seat: number): string => names[seat] || tr('Another player', 'Toinen pelaaja');
 
 /** Kyltti, joka kertoo, miksi peli seisoo. null = peli kulkee. Oma katkos on tärkein, sitten toisen odotus ja tauko. */
 export function matchNotice(n: NetNow, now: number): Notice | null {
   const fi = getLang() === 'fi';
+  if (n.connection !== 'online' && n.hostAway) {
+    // Luojan sivu sulkeutui: hän voi palata, ja ottelu jatkuu siitä, mihin se jäi.
+    const left = seconds(HOST_RETURN_MS - (now - (n.lostAt ?? now)));
+    return {
+      title: fi ? 'Odotetaan hostia…' : 'Waiting for the host…',
+      text: left
+        ? (fi ? `Huoneen luoja katosi. Peli odottaa hänen paluutaan vielä noin ${left} s.` : `The host disconnected. The match will wait for them about ${left} s.`)
+        : (fi ? 'Huoneen luoja ei ole vielä palannut.' : 'The host has not returned yet.'),
+      button: 'leave', enabled: true,
+    };
+  }
   if (n.connection !== 'online') {
     const left = seconds(GRACE_MS - (now - (n.lostAt ?? now)));
     return {
@@ -226,6 +239,13 @@ export function matchNotice(n: NetNow, now: number): Notice | null {
   }
   const { status: s } = n, gone = now - n.at;
   if (!s) return null;
+  if (s.restoring !== undefined) {
+    const pct = restoringPercent(s.restoring);
+    return {
+      title: fi ? 'Odotetaan hostia…' : 'Waiting for the host…', button: 'leave', enabled: true,
+      text: fi ? `Huoneen luoja palasi ja palauttaa ottelua (${pct} %). Peli jatkuu siitä, mihin se jäi.` : `The host is back and restoring the match (${pct}%). It will continue where it left off.`,
+    };
+  }
   const missing = s.waiting.filter((w) => w.seat !== n.you);
   if (missing.length) {
     const sec = seconds(Math.min(...missing.map((w) => w.left)) - gone);
