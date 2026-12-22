@@ -82,6 +82,41 @@ describe('purku ja johto', () => {
     expect(s.view.tick).toBeLessThan(v.due);
   });
 
+  it('laivasta myöhästynyt tai kaatunut minikomentaja: sotilaat eivät jää rantaan odottamaan vaan hyökkäävät kohteeseen', () => {
+    const gather = { x: 30.5, y: 70.5 };
+    const start = () => {
+      const s = stage((v) => { harbour(v, 15); foeHall(v); v.own.push(unit(v, 400, 'minicommander', { x: 66, y: 81 })); }), m = mind(s), nav = navy(m);
+      const troops = s.view.own.filter((u) => u.id >= 200 && u.id < 300), mini = s.view.own.find((u) => u.id === 400)!, ship = s.view.own.find((u) => u.id === 300)!;
+      const isle = isleAt(m.isles!, FOE), drop = landingBeaches(m, isle, FOE, 1, ship);
+      const v = embark(m, nav, 'invade', [mini, ...troops], [ship], { isle, goal: FOE, drop }, (u) => (u.kind === 'minicommander' ? [] : [{ kind: 'attack', points: [gather] }]))!;
+      expect(v.mini).toBe(400);
+      for (const u of troops) Object.assign(u, { aboard: 300, x: ship.x, y: ship.y });
+      ship.cargo = troops.map((u) => u.id);
+      const step = (): void => { s.view.tick += TPS; look(m); runNaval(m, nav, null); };
+      const charge = () => s.orders.filter((o) => o.kind === 'attack' && o.points[0]!.x === FOE.x && o.points[0]!.y === FOE.y);
+      return { s, v, troops, mini, ship, step, charge };
+    };
+
+    // Minikomentaja ei ehdi kyytiin ennen lastauksen aikarajaa.
+    const late = start();
+    for (let i = 0; i < 600 && late.v.phase === 'board'; i++) late.step();
+    expect(late.v.phase).toBe('sail');
+    expect(late.v.mini).toBe(0);
+    expect(late.charge().at(-1)!.unitIds.slice().sort()).toEqual(late.troops.map((u) => u.id).sort());
+
+    // Minikomentaja on kyydissä, laivat lähtevät, ja se kaatuu matkalla.
+    const sunk = start();
+    Object.assign(sunk.mini, { aboard: 300, x: sunk.ship.x, y: sunk.ship.y });
+    sunk.ship.cargo = [400, ...sunk.troops.map((u) => u.id)];
+    sunk.step();
+    expect(sunk.v.phase).toBe('sail');
+    expect(sunk.charge()).toEqual([]);
+    sunk.s.view.own = sunk.s.view.own.filter((u) => u.id !== 400);
+    sunk.ship.cargo = sunk.troops.map((u) => u.id);
+    sunk.step();
+    expect(sunk.charge().at(-1)!.unitIds.slice().sort()).toEqual(sunk.troops.map((u) => u.id).sort());
+  });
+
   it('lastattu laiva, jolla ei ole matkaa, purkaa joukot kotirantaan', () => {
     const s = stage((v) => {
       harbour(v, 15, { soldiers: 3 });
