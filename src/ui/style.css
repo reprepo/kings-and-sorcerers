@@ -323,10 +323,10 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-2 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(4, 1fr); }
 /* Iso rakennusryhmä kolmeen sarakkeeseen: työläisen paneeli mahtuu matalaan ikkunaan ilman kolmatta palstaa. */
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto { min-height: 0; padding-block: 2px; line-height: 1.1; }
+.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto { min-height: 0; padding: 2px; column-gap: 2px; line-height: 1.1; }
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto:last-child { grid-column: span 2; }
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .kuva { grid-row: 1; width: 28px; height: 29px; }
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .nimi { align-self: center; font-size: 13px; }
+.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .kuva { grid-row: 1; width: 24px; height: 25px; }
+.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .nimi { align-self: center; font-size: 12.5px; }
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .ostohinta { grid-column: 1 / -1; }
 .kulma.leveys-3 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(6, 1fr); }
 .kulma.leveys-3 > .rakennus .osto > .kuva { width: 30px; height: 31px; }
