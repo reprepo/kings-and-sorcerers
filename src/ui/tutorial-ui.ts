@@ -113,7 +113,7 @@ export class TutorialPanel {
     const corner = this.el.closest('.hud')?.querySelector(':scope > .kulma') ?? null;
     if (!this.watching) { // ikkunan tai joukkopaneelin koko vaihtuu
       this.watching = true;
-      const watch = new ResizeObserver(() => this.fit());
+      const watch = new ResizeObserver(() => { if (this.el.isConnected) this.fit(); else { watch.disconnect(); this.watching = false; } });
       watch.observe(document.documentElement);
       if (corner) watch.observe(corner);
     }

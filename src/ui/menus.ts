@@ -1083,7 +1083,8 @@ export class EndScreen {
       this.el.classList.add('sivussa');
       if (list) {
         list.fit();
-        new ResizeObserver(() => { if (list.el.isConnected) list.fit(); }).observe(document.documentElement);
+        const watch = new ResizeObserver(() => { if (list.el.isConnected) list.fit(); else watch.disconnect(); });
+        watch.observe(document.documentElement);
       }
     }, { cls: o.first ? '' : 'paanappi' });
     this.primary = o.first ?? this.truth;

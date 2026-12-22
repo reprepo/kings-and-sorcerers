@@ -1170,9 +1170,9 @@ input::placeholder { color: #75603f; }
   .sivuvalinta.rinnakkain { display: none; }
   .sivut.rinnakkain { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 40px; }
   .sivut.rinnakkain > .sivu { grid-area: auto; visibility: visible; }
-  .modaali-pelaa, .kortti.huone { max-width: 1800px; }
+  .modaali-pelaa, .ruutu > .kortti.huone { max-width: 1800px; }
   .huone > .sivut.rinnakkain { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-  .huone-asetukset { grid-template-columns: 1fr; gap: 6px; }
+  .sivut.rinnakkain > .huone-asetukset { grid-template-columns: 1fr; gap: 6px; }
   .modaali-pelaa .ottelu-ruudukko { grid-template-columns: 1fr; gap: 14px; align-content: start; }
 }
 
@@ -1336,6 +1336,8 @@ input.koodi::placeholder { opacity: .45; }
 .varipiste { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #2b1d12; flex: none; }
 .paikat { display: flex; flex-direction: column; gap: 5px; margin-bottom: 4px; }
 .paikka { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; min-height: 52px; border: 1.5px solid #3b2a1a80; border-radius: 3px; background: #fbf0d3; }
+.huone .paikka .kuka { display: flex; align-items: baseline; gap: 10px; } /* nimi ja kuvaus samalla rivillä */
+.huone .paikka { min-height: 44px; }
 .paikka.oma { border-color: var(--muste); box-shadow: inset 4px 0 0 var(--sininen); }
 .paikka.open { border-style: dashed; background: none; }
 .paikka.closed { border-style: dotted; background: none; }
@@ -1378,7 +1380,6 @@ input.koodi::placeholder { opacity: .45; }
   .huone .palstat { margin-top: 0; }
   .huone .puolen-otsikko { min-height: 24px; }
   .huone .paikka { min-height: 37px; padding-block: 1px; row-gap: 2px; }
-  .huone .paikka .kuka { display: flex; align-items: baseline; gap: 10px; } /* nimi ja kuvaus samalla rivillä */
   .huone .paikka button { min-height: 28px; padding-block: 2px; }
   .huone .koodikentta { margin-top: 2px; }
   .huone .koodikentta input { padding-block: 2px; min-height: 30px; }
