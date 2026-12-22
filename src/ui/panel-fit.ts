@@ -71,6 +71,9 @@ export class PanelFit {
   private overflows(box: HTMLElement, level: number): boolean {
     // Kapeissa palstoissa myös leveys voi loppua kesken.
     if (level === 1 && [...box.querySelectorAll<HTMLElement>('.vieritys, .tiedot, .toimet, .taistelu, .kaskyt, .osto, .laji > *, button')].some((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)) return true;
+    // Rakentamisen ja loitsujen alue voi valua samassa palstassa käytöstilan nappien päälle ilman, että paneeli vierittyy.
+    const top = box.querySelector<HTMLElement>('.toimet')?.getBoundingClientRect(), below = box.querySelector<HTMLElement>('.taistelu')?.getBoundingClientRect();
+    if (top?.height && below?.height && below.top >= top.top && top.left < below.right && top.right > below.left && top.bottom > below.top + 1) return true;
     return [box, ...box.querySelectorAll<HTMLElement>(':scope > .vieritys')].some((e) => e.scrollHeight > e.clientHeight + 1);
   }
 }

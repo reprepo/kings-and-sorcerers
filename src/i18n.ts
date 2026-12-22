@@ -644,7 +644,7 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
     case 'ferryNoShore':
       return fi ? 'Kohdesaaren rantaa ei ole kartallasi, joten kuljetusalus ei voi viedä joukkoja sinne.' : "The target island's shore is not on your map, so no transport can take the units there.";
     case 'ferryNoMessenger':
-      return fi ? 'Kuljetusalukselle ei ole vapaata viestinviejää, joten se ei tule hakemaan joukkoja.' : 'No free messenger for the transport, so it will not come for the units.';
+      return fi ? 'Kuljetusalukselle ei ole vapaata viestinviejää, joten se ei tule hakemaan joukkoja. Kouluta lisää päärakennuksessa.' : 'No free messenger for the transport, so it will not come for the units. Train more at the town hall.';
     case 'ferryComing':
       return fi ? 'Kuljetusalus hakee joukot rannasta.' : 'A transport will pick the units up at the shore.';
     case 'ferryComingAir':

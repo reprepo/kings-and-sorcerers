@@ -359,6 +359,7 @@ export class Hud {
     show(this.allyBox, view.ally !== null && !view.spectating);
     if (view.ally && !view.spectating) this.updateAllies(view.allies?.length ? view.allies : [view.ally], r);
     this.updateGoal(view);
+    show(this.factionControl.el, !view.spectating); // katsoja näkee toisen pelaajan varat, joten oma puoli niiden vieressä johtaisi harhaan
     if (view.spectating) show(this.goalBox, false); // katsojalla ei ole omia tavoitteita
     this.fitTopBar();
     const fresh = view.log.filter((e) => e.id > this.lastLog && !(view.spectating && e.msg?.k === 'allyLeft')); // lähtenyt katsoo liittolaisen näkymää, mutta tämä rivi on liittolaiselle
@@ -609,6 +610,11 @@ export class Hud {
   sayCenter(text: string, ms = 2600): void {
     setText(this.centerNotice, text); show(this.centerNotice, true);
     this.centerNoticeUntil = performance.now() + ms;
+    // Paneelin ja oikean laidan ikkunoiden väliin, jos ilmoitus muuten peittäisi niitä.
+    const n = this.centerNotice, panel = n.parentElement?.querySelector('.kulma')?.getBoundingClientRect(), side = this.logBox.getBoundingClientRect();
+    n.style.left = n.style.maxWidth = '';
+    const at = n.getBoundingClientRect(), from = panel && panel.width > 0 && panel.top < at.bottom ? panel.right : 0, end = side.width > 0 && side.top < at.bottom ? side.left : innerWidth;
+    if ((at.left < from + 8 || at.right > end - 8) && end - from >= 260) { n.style.left = `${(from + end) / 2}px`; n.style.maxWidth = `${Math.min(680, end - from - 24)}px`; }
   }
   /** Hiiren vieressä oleva teksti nykäisee, kun klikkaus ei kelpaa. */
   nudge(): void {

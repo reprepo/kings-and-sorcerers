@@ -408,7 +408,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
 }
 
 /** Käsky perille: yhteydessä olevat tottelevat heti, kaukaisille lähtee viestinviejä tai kyyhky. false = kaukaisille ei lähtenyt kukaan. */
-function deliver(w: World, b: Belief, order: Order, group: Ghost[], pigeon: boolean): boolean {
+function deliver(w: World, b: Belief, order: Order, group: Ghost[], pigeon: boolean, quiet = false): boolean {
   const far: Ghost[] = [];
   for (const g of group) {
     if (g.live) {
@@ -419,8 +419,8 @@ function deliver(w: World, b: Belief, order: Order, group: Ghost[], pigeon: bool
   if (far.length > 0) {
     // Kyyhky on nopeampi, joten se vie käskyn aina kun voi. Yöllä se lähtisi vasta aamulla, joten silloin viestinviejä menee edelle.
     const byPigeon = (): boolean => pigeon && !isQuery(order) && dispatchPigeon(w, b, order, far);
-    if (w.climate.isNight) return dispatchFarOrder(w, b, order, far, byPigeon);
-    return byPigeon() || dispatchFarOrder(w, b, order, far);
+    if (w.climate.isNight) return dispatchFarOrder(w, b, order, far, quiet, byPigeon);
+    return byPigeon() || dispatchFarOrder(w, b, order, far, quiet);
   }
   return true;
 }
@@ -492,7 +492,7 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   // Aina maalta, ei jäältä: odotus voi jatkua jään sulamiseen asti.
   const spots = t.air ? [] : slotsAround(map, t.board, riders.length, undefined, true);
   board.slots = new Map(riders.map((g, i) => [g.id, t.air ? vec(g) : spots[i] ?? vec(t.board)]));
-  if (!deliver(w, b, lift, [carrier], !!given.pigeon)) return false;
+  if (!deliver(w, b, lift, [carrier], !!given.pigeon, true)) return false;
   deliver(w, b, ride, riders, !!given.pigeon);
   return true;
 }
@@ -545,8 +545,9 @@ export function pigeonLeaves(w: World, b: Belief, u: Unit, c: Courier): boolean 
 
 /** Etsii vapaan viestinviejän ja lähimmän kuninkaan/komentajan; ojentaa käskyn heti tai lähettää heidät toisiaan vastaan.
  *  Oman kuninkaan kuoltua käskyn voi hakea myös liittolaisen kuninkaalta, joka ei itse lähde vastaan: siksi sinne kelpaa vain yhteydessä oleva.
+ *  quiet = kutsuja kertoo itse, ettei viestinviejää ollut (lautta).
  *  instead = kokeillaan, kun viestinviejää ei ole: palauttaa, lähtikö käsky muuten. */
-function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], instead: () => boolean = () => false): boolean {
+function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], quiet = false, instead: () => boolean = () => false): boolean {
   const chiefs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind));
   const me = w.players[b.me], lent = lentKings(w, b.me);
   const farIds = new Set(far.map((g) => g.id));
@@ -572,7 +573,7 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], inste
   }
   if (chiefs.length + lent.length === 0 || !hasFree) {
     if (instead()) return true;
-    say(w, b, { k: 'noFreeMessengers' }, 'bad');
+    if (!quiet) say(w, b, { k: 'noFreeMessengers' }, 'bad');
     return false;
   }
 
@@ -606,7 +607,7 @@ function dispatchFarOrder(w: World, b: Belief, order: Order, far: Ghost[], inste
   const free = [...b.ghosts.values()].filter((g) => isFreeGhost(g));
   if (free.length === 0) {
     if (instead()) return true;
-    say(w, b, { k: 'noFreeMessengers' }, 'bad');
+    if (!quiet) say(w, b, { k: 'noFreeMessengers' }, 'bad');
     return false;
   }
 

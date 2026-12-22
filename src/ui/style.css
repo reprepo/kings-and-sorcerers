@@ -309,7 +309,9 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.karsittu .loitsu { padding-block: 2px 5px; min-height: 0; }
 .kulma.karsittu .loitsut { row-gap: 3px; }
 .kulma.karsittu .kaskyt { gap: 2px 5px; }
-.kulma.karsittu .kaskyt button { min-height: 30px; padding-block: 2px 7px; }
+.kulma.karsittu .kaskyt button { min-height: 30px; padding-block: 2px 8px; line-height: 1.1; }
+/* Viisi loitsua kahdelle riville, jotta loitsun kuvaus mahtuu käytöstilan nappien yläpuolelle */
+.kulma.leveys-2:not(.kapeat) .loitsut:has(> .loitsu:not([hidden]) ~ .loitsu:not([hidden]) ~ .loitsu:not([hidden]) ~ .loitsu:not([hidden]) ~ .loitsu:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kulma.leveys-3 .lajit.monta .statsit { display: none; }
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .kokoontuminen .kaskyt { flex-direction: row; }
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .kokoontuminen .kaskyt > div { flex: 1 1 auto; flex-wrap: nowrap; }
