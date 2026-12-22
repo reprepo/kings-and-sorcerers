@@ -379,7 +379,8 @@ export class Runner {
     for (const s of this.seats) {
       const status: MatchStatus = {
         paused: p && { by: p.seat, othersMayResumeIn: this.seats[p.seat].gone ? 0 : Math.max(0, Math.round(p.since + this.timing.resumeLockMs - now)) },
-        waiting: this.waiting.map((o) => ({ seat: o.id, left: Math.max(0, Math.round(o.deadline - now)) })),
+        // Palautuksen aikana odotusaika ei ole vielä alkanut (goLive): ilman tätä ruudulla välähtäisi "Aikaa palata 0 s".
+        waiting: this.restoring !== null ? [] : this.waiting.map((o) => ({ seat: o.id, left: Math.max(0, Math.round(o.deadline - now)) })),
         pausesLeft: s.pausesLeft,
         ...(this.restoring !== null ? { restoring: Math.min(1, Math.round(this.restoring * 1000) / 1000) } : {}),
       };
