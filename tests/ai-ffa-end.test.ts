@@ -15,3 +15,13 @@ it('FFA h4-f1: kolmen vaikean tekoälyn ottelu ratkeaa 50 minuutissa', () => {
   const r = playAis('h4-f1', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 50, { ffa: true, mapSize: 166 });
   expect(r.winner).not.toBeNull();
 }, 900_000);
+
+// h4-f0 jäi taas ratkaisematta (main 3e0baaa): p2 tuhosi 47. minuutilla p1:n kotipesän, ja p1:n kuningas pakeni yksin ruutuun 56,15.
+// p2 lähti jäljellä olevaan aloituspaikka-arvaukseen 30,84, joka on vuorten saartama eikä karsiudu koskaan, ja kiersi sen ympärillä
+// 60. minuuttiin asti. Korjaus (ai/mind.ts fledFrom): FFA:ssa viimeisen vihollisen tuhottu kotipesä on vihollisen tukikohta, josta etsintä
+// alkaa. Korjauksen jälkeen h4-f0 ratkesi 47,7 minuutissa. Mainin karttakorjauksen (29a318e) jälkeen p1:n kuningas kaatuu 51. minuutilla,
+// ja viimeisen vihollisen p0:n kuningas löytyy sen omien raunioiden läheltä: 53,6 min. Raja on siksi 60 min (docs/VAIHE6.md).
+it('FFA h4-f0: viimeisen vihollisen paennut kuningas löytyy, ja ottelu ratkeaa 60 minuutissa', () => {
+  const r = playAis('h4-f0', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 60, { ffa: true, mapSize: 166 });
+  expect(r.winner).not.toBeNull();
+}, 1_200_000);
