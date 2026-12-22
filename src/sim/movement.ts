@@ -449,7 +449,7 @@ function updateAim(w: World, u: Unit): void {
   const mud = roughFor(w, u, way);
   const onMud = mud !== null && mud[myTile] !== 0;
   // Alussa saapuva scout oikaisee merellä vain vettä ja maalla vain maata pitkin: muuten ratsu vaihtuisi rannan mutkassa hetkeksi takaisin veneeksi.
-  // Vain kotimatkalla (safe): kaikilla scouteilla ja läheteillä sääntö pidensi Saariston otteluita noin 7 minuuttia (24 siementä).
+  // Vain kotimatkalla (safe): muiden scoutien ja lähettien soutu pysyy ennallaan, jotta sääntö ei muuta Saariston otteluiden kulkua.
   const split = way === 'row' && u.safe, wet = u.nav[myTile] === T.WATER, end = Math.min(n - 1, u.pathI + LOOK_AHEAD), leg = legEnd(u, split, wet, end);
   const legWay: Way = !split ? way : wet ? 'sail' : 'walk';
   const near = !u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD, goalTile = near ? tileOf(u.goal!, N) : 0;
