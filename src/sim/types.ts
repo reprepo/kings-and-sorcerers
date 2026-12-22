@@ -267,6 +267,7 @@ export interface OwnView {
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
   aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka), tai sanctum, jossa oppilas ylennetään. Viestikyyhkyllä kotirakennus, jossa se odottaa
   cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
+  loads?: { gold: number; wood: number }; // autolautan ruumassa olevat työläisten kuormat, puuttuu tyhjältä (ferry.ts)
   rowing?: true;          // lähetti tai scout soutaa vedessä (kerros 'sea')
   submerged?: true;       // sukellusvene on yli SUB_SHORE ruudun päässä rannasta: vihollinen ei näe eikä osu siihen
   shieldWall?: true;      // kilpimies on kilpimuurissa

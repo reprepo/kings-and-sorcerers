@@ -177,6 +177,7 @@ export interface Report {
   aboard: number; cargo: number[];
   job: Job | null; carrying: Gather['kind'] | null;
   duty?: FerryDuty;         // autolautan tehtävä (ferry.ts)
+  loads?: { gold: number; wood: number }; // autolautan ruuman kuormat, puuttuu tyhjältä
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
   tick: number;
@@ -374,13 +375,14 @@ export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
     | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
-    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate';
+    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate' | 'holdLost';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
   unit?: UnitKind;    // betrayed: kohteena oleva joukko, caught: automaattihallinnan saalis
   what: BuildingKind | null;
   research?: UpgradeKind | ResearchKind;
-  wood?: number;      // dismantled: palautettu puu
+  wood?: number;      // dismantled: palautettu puu, holdLost: ruuman mukana menetetty puu
+  gold?: number;      // holdLost: ruuman mukana menetetty kulta
   at: Vec;
   unitId: number; // 0 = koskee rakennusta, josta tiedetään aina
 }
@@ -549,6 +551,8 @@ export const damageOf = (w: World, u: Unit): number => u.raised?.damage ?? w.pla
 export const dist = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
 export const tileOf = (v: Vec, size = MAP_SIZE): number => idx(Math.floor(v.x), Math.floor(v.y), size);
 export const vec = (v: Vec): Vec => ({ x: v.x, y: v.y });
+/** Kuljetuksen ruuman kuormat kopiona, tai undefined, kun ruuma on tyhjä (ferry.ts). */
+export const holdOf = (u: Unit): { gold: number; wood: number } | undefined => (u.loads && u.loads.gold + u.loads.wood > 0 ? { gold: u.loads.gold, wood: u.loads.wood } : undefined);
 
 export const NO_AUTOCAST: AutoCast = { mindControl: false, heal: false, raiseDead: false, repair: false };
 

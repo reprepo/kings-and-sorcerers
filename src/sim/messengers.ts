@@ -12,7 +12,7 @@ import { STATS, isShip } from './units';
 import { forgeryOf, redated } from './deceit';
 import { dutyOf } from './ferry';
 import { shadowOf, stateSeen } from './magic';
-import { asOwned, dist, jobOf, lentKings, stateOf, vec, type Courier, type CourierTarget, type Dispatch, type Errand, type Order, type Player, type Report, type RouteLeg, type Unit, type World } from './world';
+import { asOwned, dist, holdOf, jobOf, lentKings, stateOf, vec, type Courier, type CourierTarget, type Dispatch, type Errand, type Order, type Player, type Report, type RouteLeg, type Unit, type World } from './world';
 import type { Belief } from './belief';
 
 export const HANDOFF_RADIUS = 2.5;
@@ -311,7 +311,7 @@ function deliver(w: World, t: Unit, c: Courier): Report {
     stance: told.stance, hold: told.hold, returnHome: told.returnHome, repeat: told.repeat, autocast: told.autocast, burrowed: t.burrowed, shieldWall: told.shieldWall, landed: t.landed, trap: told.trap, trapAll: told.trapAll, fakeTree: hides(told), aboard: t.aboard, cargo: t.cargo.slice(), job: jobOf(told), carrying: t.carrying,
     followId: told.followId,
     mana: t.mana, cloakUntil: told.cloakUntil, looks: t.looks,
-    tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(), duty: dutyOf(told) ?? undefined,
+    tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(), duty: dutyOf(told) ?? undefined, loads: holdOf(t),
   };
 }
 

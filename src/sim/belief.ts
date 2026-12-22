@@ -34,7 +34,7 @@ import { STATS, TRAIL_TICKS, canAttack, canHealPassively, flies, isChief, isSold
 import { noticeable } from './weapons';
 import { seenAreas, soaked, throughFog } from './weather';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, devRule, dist, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type SeaMine, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, devRule, dist, holdOf, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type SeaMine, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -58,6 +58,7 @@ export interface Ghost {
   trap: boolean; trapAll: boolean; fakeTree: boolean; // ruutikärryn ansa ja sen asetus, fakeTree = näyttää nyt puulta
   job: Job | null; carrying: 'gold' | 'wood' | null;
   duty?: FerryDuty;   // autolautan tehtävä viimeksi tiedettynä (ferry.ts)
+  loads?: { gold: number; wood: number }; // autolautan ruuman kuormat viimeksi tiedettynä, puuttuu tyhjältä
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
   thrall: boolean;    // vihollisen yksikkö pelaajan hallinnassa. Oman yksikön hallinnasta haamu ei tiedä mitään
@@ -170,7 +171,7 @@ export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { c
 /** Näyttääkö kärry puulta tämän pelaajan tiedon mukaan. Omistajalle hallittu ansa näyttää yhä ansalta: kaappaajan ansa tai sen purku ei saa näkyä. */
 const fakeTreeKnown = (u: Unit, o: Unit): boolean => (o === u ? u.fakeTree !== 0 : hides(o));
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'raised' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'trap' | 'trapAll' | 'fakeTree' | 'landed' | 'shieldWall' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'hold' | 'returnHome' | 'repeat' | 'autocast' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'oars' | 'rowing'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'raised' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'trap' | 'trapAll' | 'fakeTree' | 'landed' | 'shieldWall' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'hold' | 'returnHome' | 'repeat' | 'autocast' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'loads' | 'oars' | 'rowing'> {
   const o = knownAs(b, u);
   const held = holds(b, u);
   return {
@@ -178,6 +179,7 @@ function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'raised' | 'y' | 'px' |
     stance: o.stance, hold: o.hold, returnHome: o.returnHome, repeat: o.repeat, autocast: o.autocast, trap: o.trap, trapAll: o.trapAll, fakeTree: fakeTreeKnown(u, o), job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
     busy: (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0),
     aboard: u.aboard, cargo: u.cargo.slice(), oars: u.oars, rowing: u.rowing,
+    ...(!held && holdOf(u) ? { loads: holdOf(u) } : {}), // hallitun vihollisen ruumasta ei kerrota
     ...(u.raised ? { raised: { until: u.raised.until, by: u.raised.by, hp: u.raised.hp } } : {}),
   };
 }
@@ -1252,6 +1254,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.busy = (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0);
     g.aboard = u.aboard; g.rowing = u.rowing;
     if (!sameIds(g.cargo, u.cargo)) g.cargo = u.cargo.slice();
+    g.loads = held ? undefined : holdOf(u);
     if (held && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
     g.live = true; g.seenAt = w.tick; g.missing = false; g.missingAt = 0; g.returnDueAt = 0; g.lost = false; g.primary = primary;
     g.queue = o.queue;
@@ -1578,6 +1581,10 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
       b.betrayedAt.set(n.by!, w.tick);
       continue;
     }
+    if (n.kind === 'holdLost') { // haamu on jo haudattu: menetyksestä kuullaan, jos kuolema tapahtui yhteyden sisällä (buryFallen)
+      if (b.contact.has(n.unitId)) say(w, b, { k: 'holdLost', gold: n.gold ?? 0, wood: n.wood ?? 0 }, 'bad', n.at);
+      continue;
+    }
     if (n.unitId !== 0 && !b.ghosts.get(n.unitId)?.live) continue;
     const cost = n.what ? BUILDINGS[n.what].cost : { gold: 0, wood: 0 };
     if (isWall(n.what) && (n.kind === 'done' || n.kind === 'destroyed')) {
@@ -1798,7 +1805,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
         job: r.job, carrying: r.carrying, followId: r.followId,
         mana: r.mana, cloakUntil: r.cloakUntil, looks: r.looks,
         thrall: false, busy: false, live: false, seenAt: r.tick, missing: false, missingAt: 0, returnDueAt: 0,
-        primary: false, lost: false, route: [...r.ahead], trip: r.trip, queue: r.queue, litX: -99, litY: -99, ...(r.duty ? { duty: r.duty } : {}),
+        primary: false, lost: false, route: [...r.ahead], trip: r.trip, queue: r.queue, litX: -99, litY: -99, ...(r.duty ? { duty: r.duty } : {}), ...(r.loads ? { loads: r.loads } : {}),
       };
       b.ghosts.set(r.unitId, g);
     } else {
@@ -1808,7 +1815,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       g.followId = r.followId;
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
-      g.trip = r.trip; g.queue = r.queue; g.duty = r.duty;
+      g.trip = r.trip; g.queue = r.queue; g.duty = r.duty; g.loads = r.loads;
       const later = g.route.filter((leg) => leg.seq > seq);
       g.route = [...r.ahead, ...later];
     }

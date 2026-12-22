@@ -1,9 +1,11 @@
 // Autolautta: pelaajan käsky toisen saaren kohteeseen tuo vapaan kuljetuksen hakemaan maajoukot ja vie ne perille.
 import { describe, expect, it } from 'vitest';
+import { formatLogMsg, setLang } from '../src/i18n';
 import { setTutorialClimate } from '../src/sim/climate';
 import { FERRY_WAIT, SHUTTLE_WAIT, dutyOf, planFerry, shuttleOf } from '../src/sim/ferry';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
+import { holdLine } from '../src/ui/panel-text';
 import { arena, gap, type Arena } from './arena';
 
 // Saari A (oma) x 4..30, saari B x 46..80 (salmi 31..45), vihollisen saari C oikeassa alakulmassa.
@@ -429,6 +431,42 @@ describe('autolautta', () => {
     const wood = b.me.wood;
     b.until(() => b.me.wood > wood, 90 * TPS); // kuorma menee saaren omaan sahaan
   }, 240_000);
+
+  it('ruuman kuormat näkyvät omassa näkymässä ja paneelissa, ja uppoavan kuljetuksen kuormista kerrotaan', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 35.5, 16.5); // yli UNLOAD_NEAR ruudun päässä rannasta: ei purkua
+    a.run(1);
+    expect(a.own(ship)).toMatchObject({ live: true });
+    expect(a.own(ship)?.loads).toBeUndefined();
+    ship.loads = { gold: 40, wood: 20 };
+    a.run(1);
+    expect(a.own(ship)?.loads).toEqual({ gold: 40, wood: 20 });
+    setLang('fi');
+    expect(holdLine([a.own(ship)!])).toBe('Ruumassa: 40 kultaa, 20 puuta');
+    expect(holdLine([{ loads: { gold: 0, wood: 15 } }, { loads: { gold: 0, wood: 5 } }, {}])).toBe('Ruumassa: 20 puuta');
+    expect(holdLine([{}])).toBeNull();
+    setLang('en');
+    expect(holdLine([a.own(ship)!])).toBe('In the hold: 40 gold, 20 wood');
+    ship.loads = { gold: 0, wood: 0 };
+    a.run(1);
+    expect(a.own(ship)?.loads).toBeUndefined(); // tyhjä ruuma ei näy
+    const near = a.put(0, 'transportShip', 33.5, 20.5), wood = a.me.wood; // kotisaaren rannassa: ruuma puretaan
+    near.loads = { gold: 0, wood: 25 };
+    a.run(1);
+    expect(a.own(near)?.loads).toEqual({ gold: 0, wood: 25 });
+    a.until(() => a.me.wood === wood + 25, 2 * TPS);
+    a.run(1);
+    expect(a.own(near)?.loads).toBeUndefined();
+    ship.loads = { gold: 40, wood: 0 };
+    a.run(1);
+    ship.hp = 0; ship.dead = true;
+    a.run(1);
+    expect(ship.loads).toBeNull();
+    const lost = a.b.log.find((l) => l.msg?.k === 'holdLost');
+    expect(lost?.msg).toEqual({ k: 'holdLost', gold: 40, wood: 0 });
+    expect(formatLogMsg(lost!.msg!, 'fi')).toBe('Kuljetus tuhoutui, ja ruuman kuormat menetettiin: 40 kultaa.');
+    expect(formatLogMsg(lost!.msg!, 'en')).toBe('A transport was lost with its hold: 40 gold.');
+  });
 
   // ---- Pelaaja ottaa lautan ohjat ----
 
