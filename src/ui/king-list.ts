@@ -22,15 +22,15 @@ export function kingSides(v: GameView): KingSides | null {
   if (!v.kings) return null;
   const players = new Map((v.players ?? []).map((p) => [p.id, p]));
   const visible = new Set(v.enemies.flatMap((e) => (e.kind === 'commander' && e.owner !== undefined ? [e.owner] : [])));
-  const allies = new Set((v.allies ?? (v.ally ? [v.ally] : [])).map((p) => p.id)), isMe = (k: KingStatus): boolean => !k.foe && !allies.has(k.id);
+  const allies = new Set((v.allies ?? (v.ally ? [v.ally] : [])).map((p) => p.id)), isMe = (k: KingStatus): boolean => !k.foe && !allies.has(k.player);
   const rows = (foe: boolean): KingRow[] => v.kings!.filter((k) => k.foe === foe).sort((a, b) => Number(isMe(b)) - Number(isMe(a))).map((k) => {
-    const p = players.get(k.id);
+    const p = players.get(k.player);
     // Kaksinpelissä joukoilla ei ole pelaajaväriä: oma puoli on sininen ja vihollinen punainen (kuten king-names.ts).
-    const color = v.playerColor === undefined ? (foe ? 1 : 0) : p?.color ?? k.id;
+    const color = v.playerColor === undefined ? (foe ? 1 : 0) : p?.color ?? k.player;
     return {
-      id: k.id, name: shownName((p?.name ?? '').trim()) || tr(`Player ${k.id + 1}`, `Pelaaja ${k.id + 1}`), color: PLAYER_COLOR_HEX[color % PLAYER_COLOR_HEX.length]!,
+      id: k.player, name: shownName((p?.name ?? '').trim()) || tr(`Player ${k.player + 1}`, `Pelaaja ${k.player + 1}`), color: PLAYER_COLOR_HEX[color % PLAYER_COLOR_HEX.length]!,
       faction: p ? FACTION_NAMES[p.faction] : '', down: k.down,
-      note: k.down ? tr('fallen', 'kaatunut') : foe ? seenText(k.seenAt, v.tick, visible.has(k.id)) : isMe(k) && !v.spectating ? tr('you', 'sinä') : '',
+      note: k.down ? tr('fallen', 'kaatunut') : foe ? seenText(k.seenAt, v.tick, visible.has(k.player)) : isMe(k) && !v.spectating ? tr('you', 'sinä') : '',
     };
   });
   const own = rows(false), foes = rows(true), alive = (list: KingRow[]): number => list.filter((r) => !r.down).length;

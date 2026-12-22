@@ -312,7 +312,7 @@ export interface EnemyBuildingView {
 }
 /** Kuningas pelaajan oman tiedon mukaan. foe = toisen puolen kuningas, down = pelaaja tietää sen kaatuneen,
  *  seenAt = milloin siitä on viimeksi saatu tieto (sekunnin tarkkuudella), null = sitä ei ole vielä nähty tai se on omalta puolelta. */
-export interface KingStatus { id: PlayerId; foe: boolean; down: boolean; seenAt: number | null }
+export interface KingStatus { player: PlayerId; foe: boolean; down: boolean; seenAt: number | null }
 export interface PlayerSummary { id: PlayerId; faction: Faction; color: number; alive: boolean; name?: string }
 /** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai liittolaisen valossa). */
 export interface AllyView {

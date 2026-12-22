@@ -1083,7 +1083,7 @@ function trackKings(w: World, b: Belief): void {
 /** Kaikkien kuninkaat pelaajan tietojen mukaan. Oman puolen kuninkaan kaatumisesta kerrotaan aina. */
 export const kingStatuses = (w: World, b: Belief): KingStatus[] => w.players.map((p) => {
   const foe = p.team !== w.players[b.me].team, seen = b.kingSeen.get(p.id);
-  return { id: p.id, foe, down: foe ? b.kingsDown.has(p.id) : p.king.dead, seenAt: foe && seen !== undefined ? seen - seen % TPS : null };
+  return { player: p.id, foe, down: foe ? b.kingsDown.has(p.id) : p.king.dead, seenAt: foe && seen !== undefined ? seen - seen % TPS : null };
 });
 
 /** Lahjoittaa 100 kultaa tai puuta yhä pelaavalle liittolaiselle. Kumpikaan ei tarvitse elävää kuningasta.

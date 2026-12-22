@@ -441,6 +441,6 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
     ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,
     spectateMode: 'omniscient', spectateTarget: null, players,
-    kings: w.players.map((p) => ({ id: p.id, foe: p.team !== me.team, down: p.king.dead, seenAt: w.tick - w.tick % TPS })),
+    kings: w.players.map((p) => ({ player: p.id, foe: p.team !== me.team, down: p.king.dead, seenAt: w.tick - w.tick % TPS })),
   };
 }
