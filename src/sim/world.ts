@@ -563,11 +563,14 @@ export const holdOf = (u: Unit): { gold: number; wood: number } | undefined => (
 
 export const NO_AUTOCAST: AutoCast = { mindControl: false, heal: false, raiseDead: false, repair: false };
 
+type LateField = 'oars' | 'rowing' | 'dived' | 'iceSlow' | 'iceStuck' | 'iceDodge' | 'icePlow';
 /** given = mitä yksikkö uskoo maastosta. Ilman sitä se tuntee oikean maaston. */
 export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, given?: Uint8Array): Unit {
   const p = w.players[owner], seat = p.control === 'seat', ground = w.ground[p.team];
   const nav = seat ? given ?? ground.slice() : ground;
-  const u: Unit = {
+  // V8 tekee vähintään 128 kentän literaalista hitaan hajautustaulun, ja joukkojen kenttiä luetaan tuhansia kertoja askeleessa.
+  // Siksi viimeiset kentät lisätään literaalin jälkeen. Järjestys säilyy, joten tallennettu kuva on sama. Uudet kentät loppuun.
+  const core: Omit<Unit, LateField> = {
     id: p.ids.next++, owner, master: owner, team: p.team, thrall: null, pen: null, kind, x: at.x, y: at.y, px: at.x, py: at.y,
     hp: p.power[kind].hp, dead: false, rooted: false,
     stance: isChief(kind) && kind !== 'flagship' && seat ? 'whenAttacked' : isArmed(kind) ? 'fireAtWill' : 'dontAttack', hold: isSupport(kind), returnHome: sketches(kind) && seat, repeat: false, autocast: NO_AUTOCAST,
@@ -581,8 +584,10 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, fakeTree: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
     mana: CASTERS[kind]?.start ?? 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false, letGo: null,
     safe: false, sparedBy: null, sketch: null, blind: [], raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [], ferry: null, shuttle: null, loads: null,
-    oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceStuck: 0, iceDodge: 0, icePlow: -1,
   };
+  const u = core as { -readonly [K in keyof Unit]: Unit[K] };
+  u.oars = rowsOn(w.mapKind, kind); u.rowing = false; u.dived = false;
+  u.iceSlow = 0; u.iceStuck = 0; u.iceDodge = 0; u.icePlow = -1;
   w.units.push(u);
   w.byId.set(u.id, u);
   return u;

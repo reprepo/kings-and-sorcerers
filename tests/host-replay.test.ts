@@ -387,6 +387,9 @@ describe('ottelun uudelleentoisto', () => {
     const progress = guest2.inbox.flatMap((m) => (m.t === 'status' && m.status.restoring !== undefined ? [m.status.restoring] : []));
     expect(progress.length).toBeGreaterThan(1);
     expect(progress.at(-1)).toBeLessThanOrEqual(1);
+    // Luoja ei ole vielä palannut, mutta hänen odotusaikansa alkaa vasta, kun ottelu kulkee: siihen asti ei näytetä "0 s".
+    const statuses = guest2.inbox.flatMap((m) => (m.t === 'status' ? [m.status] : []));
+    expect(statuses.filter((s) => s.restoring !== undefined).flatMap((s) => s.waiting)).toEqual([]);
     expect(guest2.last('over')!.end).toMatchObject({ reason: 'resign', result: 'lost' });
     B.hub.dispose();
   }, 60_000);
