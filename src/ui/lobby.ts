@@ -95,12 +95,12 @@ export class OnlineMenu {
       this.waitBar.value = restoring;
       setText(this.waitText, host
         ? tr(`Restoring the match… ${restoringPercent(restoring)}%`, `Palautetaan ottelua… ${restoringPercent(restoring)} %`)
-        : tr(`Waiting for the host… ${restoringPercent(restoring)}%`, `Odotetaan hostia… ${restoringPercent(restoring)} %`));
+        : tr(`Waiting for the host… ${restoringPercent(restoring)}%`, `Odotetaan huoneen luojaa… ${restoringPercent(restoring)} %`));
       setText(this.waitHelp, host
         ? tr('The match is replayed to where it stopped. The other players are waiting for you.', 'Ottelu kelataan kohtaan, johon se jäi. Muut pelaajat odottavat sinua.')
         : tr('The host is back and restoring the match. It will continue where it left off.', 'Huoneen luoja palasi ja palauttaa ottelua. Peli jatkuu siitä, mihin se jäi.'));
     } else if (busy && s.hostAway) {
-      setText(this.waitText, tr('Waiting for the host…', 'Odotetaan hostia…'));
+      setText(this.waitText, tr('Waiting for the host…', 'Odotetaan huoneen luojaa…'));
       setText(this.waitHelp, tr('The host disconnected. The match waits for them for a few minutes.', 'Huoneen luoja katosi. Peli odottaa hänen paluutaan muutaman minuutin.'));
     } else if (busy) {
       const again = s.connection === 'retrying';

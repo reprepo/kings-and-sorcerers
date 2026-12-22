@@ -1,7 +1,7 @@
 // Autolautta: pelaajan käsky toisen saaren kohteeseen tuo vapaan kuljetuksen hakemaan maajoukot ja vie ne perille.
 import { describe, expect, it } from 'vitest';
 import { setTutorialClimate } from '../src/sim/climate';
-import { FERRY_WAIT } from '../src/sim/ferry';
+import { FERRY_WAIT, planFerry } from '../src/sim/ferry';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, gap, type Arena } from './arena';
@@ -273,4 +273,28 @@ describe('autolautta', () => {
     expect(us.every((u) => u.current?.kind === 'board')).toBe(true);
     expect(under.filter((t) => t === T.ICE)).toEqual([]);
   }, 60_000);
+
+  it('pelaaja kuulee, tuleeko lautta: hakee, ranta tuntematon tai viestinviejää ei ole', () => {
+    const said = (a: Arena): string[] => a.b.log.flatMap((l) => (l.msg?.k.startsWith('ferry') ? [l.msg.k] : []));
+    const ok = setup();
+    ok.put(0, 'transportShip', 33.5, 16.5);
+    ok.command({ unitIds: squad(ok, 2).map((u) => u.id), points: [TARGET], ferry: true });
+    expect(said(ok)).toEqual(['ferryComing']);
+    expect(ok.b.log.every((l) => l.unitId === undefined)).toBe(true); // unitId avaisi väärentämisen
+
+    const far = setup();
+    far.put(0, 'transportShip', 38.5, 33.5);
+    far.command({ unitIds: squad(far, 2).map((u) => u.id), points: [TARGET], ferry: true });
+    expect(said(far)).toEqual(['ferryNoMessenger']);
+  });
+
+  it('kohdesaaresta tunnetaan vain sisäosa: viesti kertoo rannan puuttuvan', () => {
+    const map = new Uint8Array(96 * 96).fill(T.UNKNOWN);
+    for (let y = 0; y < 41; y++) for (let x = 0; x < 45; x++) map[idx(x, y)] = x >= 4 && x <= 30 && y >= 4 ? T.GRASS : T.WATER;
+    for (let y = 18; y < 23; y++) for (let x = 60; x < 65; x++) map[idx(x, y)] = T.GRASS;
+    const plan = planFerry(map, TARGET, [{ id: 1, kind: 'swordsman', x: 22.5, y: 18.5 }], [{ id: 2, kind: 'transportShip', x: 33.5, y: 16.5 }])!;
+    expect(plan.trips).toEqual([]);
+    expect(plan.noShore).toBe(true);
+    expect(planFerry(map, TARGET, [{ id: 1, kind: 'swordsman', x: 22.5, y: 18.5 }], [])!.noShore).toBe(false);
+  });
 });

@@ -220,7 +220,7 @@ export function matchNotice(n: NetNow, now: number): Notice | null {
     // Luojan sivu sulkeutui: hän voi palata, ja ottelu jatkuu siitä, mihin se jäi.
     const left = seconds(HOST_RETURN_MS - (now - (n.lostAt ?? now)));
     return {
-      title: fi ? 'Odotetaan hostia…' : 'Waiting for the host…',
+      title: fi ? 'Odotetaan huoneen luojaa…' : 'Waiting for the host…',
       text: left
         ? (fi ? `Huoneen luoja katosi. Peli odottaa hänen paluutaan vielä noin ${left} s.` : `The host disconnected. The match will wait for them about ${left} s.`)
         : (fi ? 'Huoneen luoja ei ole vielä palannut.' : 'The host has not returned yet.'),
@@ -242,7 +242,7 @@ export function matchNotice(n: NetNow, now: number): Notice | null {
   if (s.restoring !== undefined) {
     const pct = restoringPercent(s.restoring);
     return {
-      title: fi ? 'Odotetaan hostia…' : 'Waiting for the host…', button: 'leave', enabled: true,
+      title: fi ? 'Odotetaan huoneen luojaa…' : 'Waiting for the host…', button: 'leave', enabled: true,
       text: fi ? `Huoneen luoja palasi ja palauttaa ottelua (${pct} %). Peli jatkuu siitä, mihin se jäi.` : `The host is back and restoring the match (${pct}%). It will continue where it left off.`,
     };
   }

@@ -528,6 +528,7 @@ export type LogMsg =
   | { k: 'defeat' }
   | { k: 'courierSent'; query: boolean }
   | { k: 'noFreeMessengers' }
+  | { k: 'ferryNoShore' } | { k: 'ferryNoMessenger' } | { k: 'ferryComing' } | { k: 'ferryComingAir' }
   | { k: 'noFreeCarrier' } // autolautta: toiselle saarelle lähteville ei ole vapaata kuljetusta
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
@@ -639,7 +640,15 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
     case 'noFreeMessengers':
       return fi ? 'Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.' : 'No free messengers. Train more at the town hall.';
     case 'noFreeCarrier':
-      return fi ? 'Ei vapaata kuljetusalusta: joukot kävelevät rantaan' : 'No free transport: the units walk to the shore';
+      return fi ? 'Ei vapaata kuljetusalusta: joukot eivät pääse toiselle saarelle ja palaavat takaisin.' : 'No free transport: the units cannot reach the other island and will come back.';
+    case 'ferryNoShore':
+      return fi ? 'Kohdesaaren rantaa ei ole kartallasi, joten kuljetusalus ei voi viedä joukkoja sinne.' : "The target island's shore is not on your map, so no transport can take the units there.";
+    case 'ferryNoMessenger':
+      return fi ? 'Kuljetusalukselle ei ole vapaata viestinviejää, joten se ei tule hakemaan joukkoja.' : 'No free messenger for the transport, so it will not come for the units.';
+    case 'ferryComing':
+      return fi ? 'Kuljetusalus hakee joukot rannasta.' : 'A transport will pick the units up at the shore.';
+    case 'ferryComingAir':
+      return fi ? 'Ilmakuljetus hakee joukot.' : 'An air transport will pick the units up.';
     case 'kingOnlyMain':
       return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
     case 'needBuilding':
