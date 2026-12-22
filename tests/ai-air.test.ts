@@ -307,6 +307,9 @@ describe('ilmasota oikeissa otteluissa', () => {
     // 22.12. (tekoälyn viimeinen hyökkäys ja kadonneen vihollisen etsintä): mitta5 ratkeaa ennen ilmajoukkoja, mitta6:ssa ja mitta7:ssä
     // Brute laskee maihin. Siemenillä mitta0–11 maihinlasku nähtiin 3 ottelussa 12:sta.
     // Kun tekoäly lakkasi rakentamasta omiaan umpeen (22.12.), mitta7:ssä ei nähdä maihinlaskua, mutta mitta6:ssa Brute laskee yhä.
+    // Kun kuningas alkoi merkitä pimeässä kuolleen viestinviejän haamun kadonneeksi (22.12., FFA h4-f0), mitta5:ssä Noble aloittaen
+    // Noble voittaa 12. minuutilla ennen maihinlaskua. mitta6:ssa Brute laskee maihin ennen ja jälkeen. mitta0–11 kummallakin
+    // aloittajalla maihinlasku nähtiin ennen ja jälkeen 7 ottelussa 24:stä (docs/VAIHE6.md).
     const a = played('mitta6', 'hard', 'noble'), b = played('mitta6', 'hard', 'noble');
     expect(a.trace === b.trace).toBe(true);
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);
