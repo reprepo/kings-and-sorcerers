@@ -449,7 +449,8 @@ class Room {
       },
     }, { ...TIMING, ...this.hub.options.timing }, {
       ffa: record.ffa, spectator: { ...record.spectator },
-      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush() } : {}),
+      // Kirjaus tallentuu joka askeleen jälkeen, joten luojan sivun kaatuessa menetetään enintään viimeinen askel.
+      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush(), stepped: () => journal.flush() } : {}),
       ...(restore ? { restore } : {}),
     });
     if (!restore) journal?.begin(record, () => this.journalState());

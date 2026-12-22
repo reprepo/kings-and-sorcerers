@@ -20,6 +20,7 @@ scope.onmessage = ({ data: m }) => {
     case 'start': start(m.config); break;
     case 'send': socket?.send(m.raw); break;
     case 'unload': socket?.unload(); break;
+    case 'flush': socket?.flush(); break;
     case 'close': socket?.close(); scope.postMessage({ t: 'done' }); break;
   }
 };

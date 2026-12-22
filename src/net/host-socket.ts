@@ -5,8 +5,8 @@ import { Hub, type Conn, type HubOptions } from '../server/hub';
 import { createMatch } from '../sim/game';
 import type { SocketLike } from './client';
 
-/** Luojan yhteys. unload = sivu sulkeutuu: muille ehtii vielä kertoa, että huone loppui. */
-export interface HostSocket extends SocketLike { unload(): void }
+/** Luojan yhteys. unload = sivu sulkeutuu: muille ehtii vielä kertoa, että huone loppui. flush = sivu jäi taustalle: ottelu talteen heti. */
+export interface HostSocket extends SocketLike { unload(): void; flush(): void }
 /** Muiden pelaajien reitti huoneeseen. */
 export interface HostBackend {
   /** Avaa huoneen muille. ready = koodilla voi liittyä, fail = yhteyttä ei saatu tai se katkesi lopullisesti. */
@@ -96,6 +96,7 @@ export function createHostSocket(hub: Hub, backend: HostBackend, pingMs = PING_M
     onclose: null,
     send(raw) { if (!closed && readyState === 1) link?.message(raw); },
     close() { shutdown(); },
+    flush() { if (!closed && hub.resumable) hub.options.journal?.flush(); },
     unload() {
       if (closed) return;
       const keep = hub.resumable;

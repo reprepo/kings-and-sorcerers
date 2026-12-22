@@ -10,7 +10,7 @@ import { createSupabaseChannels, createSupabaseHost } from './supabase';
  * save = ottelu tallennetaan selaimeen tällä tunnuksella, jotta luoja voi palata; restore = palataan siihen nyt.
  */
 export type HostConfig = ({ kind: 'supabase'; url: string; key: string } | { kind: 'relay'; url: string }) & { save?: { id: string; restore: boolean } };
-export type HostIn = { t: 'start'; config: HostConfig } | { t: 'send'; raw: string } | { t: 'unload' } | { t: 'close' };
+export type HostIn = { t: 'start'; config: HostConfig } | { t: 'send'; raw: string } | { t: 'unload' } | { t: 'flush' } | { t: 'close' };
 export type HostOut = { t: 'data'; data: string | ArrayBuffer } | { t: 'close'; code: number } | { t: 'done' };
 
 export const createHost = (c: HostConfig): HostSocket => {
@@ -37,11 +37,17 @@ export function createHostLink(config: HostConfig, make: () => WorkerLike = spaw
   // Välilehti pitää lukkoa auki ollessaan, jotta toinen välilehti ei ota tätä ottelua itselleen (host-save.ts).
   const release = config.save ? holdHostLock(config.save.id) : () => {};
   const unload = (): void => { if (inner) inner.unload(); else worker?.postMessage({ t: 'unload' }); };
+  // Taustalle jäänyt välilehti voidaan sulkea varoittamatta (esimerkiksi puhelimessa), joten ottelu talteen heti.
+  const hidden = (): void => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return;
+    if (inner) inner.flush(); else worker?.postMessage({ t: 'flush' });
+  };
   const stop = (): void => {
     over = true;
     readyState = 3;
     release();
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', unload);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', hidden);
   };
   const closed = (code: number): void => { if (over) return; stop(); worker?.terminate(); worker = null; socket.onclose?.({ code }); };
   /** Worker ei käynnistynyt: huonetta ei ole vielä olemassa, joten alusta voi aloittaa täällä. */
@@ -70,6 +76,7 @@ export function createHostLink(config: HostConfig, make: () => WorkerLike = spaw
     },
   };
   if (typeof window !== 'undefined') window.addEventListener('pagehide', unload);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', hidden);
   try {
     const w = make();
     worker = w;
