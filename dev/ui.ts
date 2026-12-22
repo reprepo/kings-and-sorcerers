@@ -1,5 +1,6 @@
 // Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
 // Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)  &lang=fi|en
+//   &all (myös loput isot rakennukset ja Saariston säännöt: telakka, air complex, linnake, torni, talli)
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
 import '../src/ui/style.css';
@@ -96,6 +97,10 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
 
   // ---- Asetelma ----
   house('main', 77, 78); house('barracks', 71, 80, 0.45); house('manaFountain', 73, 74); house('blacksmith', 82, 80); house('workshop', 82, 75, 0.8); house('archerTower', 68, 76, 0.3); house('farm', 78, 83, 1, 0.5); house('lumberMill', 74, 83);
+  if (q.has('all')) {
+    view.mapKind = 'archipelago';
+    house('fortress', 62, 62); house('shipyard', 66, 62); house('airComplex', 70, 62); house('knowledgeTower', 74, 62); house('stable', 78, 62);
+  }
   own('commander', 78.5, 75.5);
   own('sorcerer', 72, 72); own('sorcerer', 80, 72, { mana: 20 });
   for (let i = 0; i < 3; i++) own('worker', 76 + i, 82.5);
