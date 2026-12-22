@@ -269,6 +269,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
    Joustava rivi 1fr ottaa palstojen korkeuserot. Ryhmäpalkki väistää paneelin ja lokin väliin. */
 .hud { --palsta: 344px; }
 .kulma.leveys-2 { width: calc(2 * var(--palsta) + 54px); }
+.kulma.kapeat { --palsta: min(344px, 25vw - 55px); } /* leveys 50vw - 56px: näytön keskikohta jää näkyviin */
+.kulma.kapeat .kaskyt button { white-space: normal; }
 .kulma.leveys-3 { width: 990px; }
 .kulma:is(.leveys-2, .leveys-3) > .paneeli { overflow: hidden auto; }
 .kulma:is(.leveys-2, .leveys-3) > .paneeli > .vieritys:has(> .tiedot) { display: contents; }
@@ -346,7 +348,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .lajirivi { min-height: 24px; display: grid; grid-template-columns: minmax(138px, max-content) 1fr auto; align-items: center; gap: 8px; }
 .laji { justify-content: flex-start; padding: 1px 4px; min-height: 24px; border-color: transparent; background: none; text-decoration: underline dotted 1px; text-underline-offset: 3px; white-space: nowrap; }
 /* Monta lajia: kaksi palstaa ilman pylväitä, jotta kaikki mahtuu näkyviin */
-.lajit.tiivis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; }
+.lajit.tiivis { display: grid; grid-template-columns: minmax(0, auto) minmax(0, auto); gap: 0 10px; }
 .tiivis .lajirivi { grid-template-columns: minmax(0, 1fr) auto; gap: 2px; }
 .tiivis .laji { min-width: 0; }
 .tiivis .laji > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -702,7 +704,10 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kyltit { position: absolute; left: 50%; top: max(76px, calc(var(--ylapalkin-ala, 62px) + 14px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .kyltti { background: var(--muste); color: #fbf1d8; padding: 6px 8px 6px 16px; border-radius: 3px; display: flex; gap: 14px; align-items: center; white-space: nowrap; } /* karttaa voi klikata tekstin läpi */
 .kyltti strong { font: 400 22px/1 var(--otsikko); }
-.kyltti.ohje { font-size: 17px; line-height: 1.25; }
+.kyltti.ohje { font-size: 17px; line-height: 1.25; white-space: normal; max-width: calc(100vw - 2 * var(--loki, 340px) - 52px); } /* pikkukartan ja oikean laidan väliin */
+.kyltti.ohje button { flex: none; }
+.hud:has(.tutoriaali.levea) .kyltit { left: calc((100vw + var(--pk) - 564px) / 2); }
+.hud:has(.tutoriaali.levea) .kyltti.ohje { max-width: calc(100vw - var(--pk) - 636px); }
 .kyltti.ohje small { display: block; font-size: 13px; opacity: .85; }
 .kyltti.katsoja { background: #264838; flex-wrap: wrap; gap: 8px 12px; max-width: min(92vw, 760px); white-space: normal; }
 .kyltti.katsoja small { display: block; font-size: 13px; opacity: .9; }
@@ -1131,6 +1136,12 @@ input::placeholder { color: #75603f; }
   .loki ol { height: 210px; font-size: 16px; }
   .lajirivi { grid-template-columns: minmax(156px, max-content) 1fr auto; }
   .hud { --pk: 228px; }
+}
+
+/* Käskyt peräkkäin niin tiheästi kuin mahtuu: paneeli pysyy useammin yhden palstan levyisenä, eikä peitä näytön keskikohtaa */
+@media (max-height: 899px) {
+  .paneeli > .kaskyt { flex-flow: row wrap; }
+  .paneeli > .kaskyt > div:not([hidden]) { display: contents; }
 }
 
 /* Matala ikkuna: suurin joukkopaneeli (M.O.L.E, kaukainen joukko ja jono) mahtuu ilman vieritystä */

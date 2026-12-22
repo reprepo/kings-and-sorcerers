@@ -33,8 +33,8 @@ export interface TutorialUiActions {
   skipStep(): void;
 }
 
-const WIDE = 576;  // kahden palstan kortin leveys: mahtuu kahden palstan joukkopaneelin viereen, kun ikkuna on 1366 pikseliä leveä
-const GAP = 24;    // kortin ja joukkopaneelin väli
+const WIDE = 576;  // kahden palstan kortin leveys
+const GAP = 200;   // kortin ja joukkopaneelin väliin jää näkyviin kohta, josta vaihe kertoo
 
 export class TutorialPanel {
   readonly el: HTMLElement;
