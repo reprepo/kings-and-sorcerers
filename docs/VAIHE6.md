@@ -679,3 +679,45 @@ Viat ja korjaukset:
 Välivaiheet eivät ole täysiä sarjoja: ilman laivojen etuoikeutta ja suuren armeijan sääntöä ratkesi 3/6 (`saari0, 2, 3, 4, 6, 7`), ja sen kanssa 5/6 samoista. Muita sääntöjä ei mitattu yksitellen, joten niiden osuutta tuloksesta ei tiedetä.
 
 **Avoinna:** `saari14` jää nyt ratkaisematta (pohjalla 39,1 min). `hd-2`:n häviäjä jää yhä ilman kultaa, koska kaikki sen tuntemat kaivokset ovat omia, vihollisen hallussa tai tyhjiä. `saarivoitto6`:n voittajalle kertyi 18 977 kultaa. Aiemmin raportoitu 82 jumissa olevaa sotilasta ei toistunut tällä pohjalla kummallakaan aloituksella.
+
+## FFA h4-f0: viimeisen vihollisen paennut kuningas (22.12.2026)
+
+Seuranta (main 3e0baaa, p2:n sodan tila 10 sekunnin välein ja pelaajien todellinen tila) näytti, että syy oli toinen kuin edellinen arvio. p2 löysi p1:n kodin 41. minuutilla ja tuhosi sen 46.–47. minuutilla kokonaan (35 rakennusta). p1:n kuningas pakeni yksin ruutuun 56,15 eikä liikkunut sen jälkeen. p2 ei nähnyt pakoa, joten se ei tuntenut yhtään rakennusta eikä kuningasta. Silloin `foeBase` palautti lähimmän aloituspaikka-arvauksen 30,84. Se on vuorten saartama, eikä sen keskustaa nähty koskaan, joten sitä ei karsittu eikä edes siirretty viimeiseksi (`foeHomesChecked`). Toinen jäljellä oleva arvaus 84,30 oli jo tarkistettu. Koska arvauksia oli kaksi, `beaten` ei noussut eikä `hunt` alkanut. 45 sotilaan joukko kiersi 47.–56. minuutilla vuorten ympäri (kaksi `detour`ia ja 17 välipisteen reitti) ja vaihteli lopuksi piirityksen ja marssin välillä, kun joukon keskipiste oli vuorotellen alle ja yli 28 ruudun päässä arvauksesta. Marssi tyhjensi `searched`-listan joka kerta, joten haku ei koskaan päättynyt.
+
+Korjaus (`ai/mind.ts`): tekoäly muistaa, kenen päärakennus kullakin aloituspaikalla nähtiin ensimmäisenä (`homeOwners`), ja kun sellainen kotipesä todetaan tuhotuksi omistajan vielä eläessä, paikka jää muistiin omistajittain (`ruins`). FFA:ssa, kun vihollisia on jäljellä enää yksi, sen kotipesä on tuhottu eikä muita rakennuksia tunneta, `foeBase` palauttaa rauniot (`fledFrom`) eikä aloituspaikka-arvausta. Armeija etsii raunioiden ympäriltä (`nextTarget`), ja kun sieltä ei löydy mitään, `hunt` haravoi kartan raunioista alkaen. Kotipesän ehto on tarpeen:
+
+- Viimeisen vihollisen mikä tahansa tuhottu päärakennus (ensimmäinen kokeilu) kaatoi h4-f2:n (p1, 43,3 → ratkaisematta). p1 tuhosi 17. minuutilla p2:n laajennuksen ja jäi haravoimaan pienillä ryhmillä, kun p2:n oikea koti oli muualla.
+- Päärakennus aloituspaikan kohdalla ilman omistajan tarkistusta hidasti h4-f3:a (p2, 31,7 → 37,9) ja h4-f2:a (43,3 → 53,1). h4-f3:ssa p1 oli rakentanut päärakennuksen kaatuneen p0:n entiselle aloituspaikalle, ja sen tuhoaminen käänsi p2:n etsimään, vaikka p1:n koti oli toisella aloituspaikalla.
+- `beaten`in nostaminen myös raunioilla (`war.ts`, `consider`) ei muuttanut yhdenkään siemenen tulosta, joten `war.ts` jäi ennalleen.
+
+Vaikea Noble/Brute/Noble, FFA, 166, raja 60 min:
+
+| Siemen | Main 3e0baaa | Mikä tahansa päärakennus | Päärakennus aloituspaikalla | Kotipesä: ensimmäinen omistaja (valittu) |
+|---|---|---|---|---|
+| h4-f0 | ratkaisematta | p2, 47,7 | p2, 47,7 | p2, 47,7 |
+| h4-f1 | p0, 22,0 | – | p0, 22,0 | p0, 22,0 |
+| h4-af | p2, 37,8 | – | p2, 37,8 | p2, 37,8 |
+| h4-f2 | p1, 43,3 | ratkaisematta | p1, 53,1 | p1, 36,0 |
+| h4-f3 | p2, 31,7 | – | p2, 37,9 | p2, 31,7 |
+| h4-f4 | p0, 44,1 | – | p0, 44,1 | p0, 44,1 |
+| h4-f5 | p1, 47,8 | – | p1, 47,8 | p1, 47,8 |
+
+Ratkenneita 7/7 (ennen 6/7), eikä yksikään ratkennut ottelu hidastunut: h4-f2 ratkeaa 7,3 minuuttia aiemmin, muut ovat samat. Keskiarvo 6 aiemmin ratkenneesta 37,8 → 36,6 min. Mainin `c365eff` (katselmoinnin korjaukset) muuttaa vain Saariston lähettiä ja verkkokoodia, ja valittu versio mitattiin sen päällä.
+
+### Mainin karttakorjauksen jälkeen (29a318e)
+
+feat/avoimet-haaran karttakorjaus (`chart.ts`, `scouts.ts`, `forge.ts`) muutti kaikkia FFA-otteluita. h4-f0 jäi korjauksen kanssakin ensin ratkaisematta: nyt p2 tuhosi p0:n kotipesän 34. minuutilla p1:n vielä eläessä, ja p0:n kuningas pakeni nurkkaan 13,153. Kun p2 tuhosi 47. minuutilla myös p1:n kotipesän, raunioista muistettiin vain viimeisin (p1:n), ja kun p1:n kuningas kaatui 51. minuutilla, viimeisen vihollisen p0:n rauniot olivat unohtuneet. Siksi rauniot muistetaan nyt omistajittain, ja `fledFrom` käyttää viimeisen elossa olevan vihollisen raunioita: p2 lähti 51. minuutilla p0:n raunioille 33,138 ja voitti 53,6 minuutissa.
+
+| Siemen | Main 29a318e | Korjaus |
+|---|---|---|
+| h4-f0 | ratkaisematta | p2, 53,6 |
+| h4-f1 | p0, 25,3 | p0, 25,3 |
+| h4-af | p0, 59,2 | p0, 59,2 |
+| h4-f2 | p1, 28,0 | p1, 29,9 |
+| h4-f3 | p2, 39,1 | p2, 47,1 |
+| h4-f4 | p1, 44,3 | p1, 52,0 |
+| h4-f5 | ratkaisematta | p1, 58,4 |
+
+Mainissa 29a318e ratkesi 5/7, korjauksen kanssa 7/7: h4-f0 ja h4-f5 ratkeavat nyt (h4-f5:tä ei seurattu). Hinta on hitaampi loppu kolmessa ottelussa: h4-f2 +1,9, h4-f3 +8,0 ja h4-f4 +7,7 minuuttia. Todennäköisesti raunioilta alkava haravointi löytää niissä viimeisen vihollisen myöhemmin kuin aloituspaikka-arvaukset, mutta sitä ei ole seurattu. Keskiarvo viidestä molemmissa ratkenneesta 39,2 → 42,7 min. Seuraavaksi voisi kokeilla, että raunioiden ympäristön jälkeen käydään ensin läpi karsimattomat ja saavutettavat aloituspaikka-arvaukset ja vasta sitten haravoidaan.
+
+`tests/ai-ffa-end.test.ts` ajaa nyt myös h4-f0:n ja vaatii voittajan 60 minuutissa.

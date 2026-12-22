@@ -1,6 +1,6 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
 import { BUILDINGS, isMain, satisfiesBuilding, type Cost } from '../sim/data';
-import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type PlayerId, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
 import { islesOf, ringHomes, type Isles } from './isles';
 import type { Skill } from './levels';
@@ -36,6 +36,8 @@ export interface Mind {
   clearedFoes: Map<number, number>; clearedBuildings: Map<number, number>; // tyhjäksi todettu piirrosmerkintä ei palaa kummittelemaan
   doubts: Doubt[];
   foeSeenAt: number;            // milloin vihollisen tukikohdasta on viimeksi saatu tietoa, -1 = ei koskaan
+  homeOwners: Map<number, PlayerId>; // aloituspaikan (spawnAnchors-indeksi) ensimmäisen siellä nähdyn päärakennuksen omistaja: sen kotipesä
+  ruins: Map<PlayerId, Vec>;    // kunkin vihollisen viimeksi tuhotuksi todettu kotipesä (fledFrom)
   reserve: Cost;                // tähän säästetään: joukkoihin käytetään vain se, mikä jää yli
   outpost: Vec | null;          // minne huijaaminen toivoo väijytystornia
   alarm: number;                // askel, jolloin kotona viimeksi nähtiin uhka
@@ -72,7 +74,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
     foeHomes, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
-    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
+    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeOwners: new Map(), ruins: new Map(), reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
     isles: null, walk: new Uint8Array(0), pledge: { gold: 0, wood: 0 }, shore: null, idleIsles: [],
   };
@@ -285,13 +287,15 @@ function seeFoes(m: Mind): void {
 
   for (const b of v.chart.buildings.values()) {
     if (b.tick <= (m.clearedBuildings.get(b.id) ?? -1)) continue;
+    noteHome(m, b);
     const old = foeBuildings.get(b.id);
     if (!old || b.tick > old.tick) foeBuildings.set(b.id, { ...b, hp: old?.hp ?? BUILDINGS[b.kind].hp, ready: true });
   }
   const now = new Set<number>();
   for (const b of v.enemyBuildings) {
     now.add(b.id);
-    foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1 });
+    noteHome(m, b);
+    foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1, owner: b.owner });
   }
   for (const b of foeBuildings.values()) {
     if (now.has(b.id)) continue;
@@ -299,6 +303,10 @@ function seeFoes(m: Mind): void {
     if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c, m.mapSize)] > b.tick + SECOND && !v.chart.buildings.has(b.id))) {
       foeBuildings.delete(b.id);
       m.clearedBuildings.set(b.id, Math.max(m.clearedBuildings.get(b.id) ?? -1, b.tick));
+      // Elossa olevan vihollisen kotipesä on tuhottu. Kaatuneen rauniot eivät kerro mitään, eikä laajennuksen päärakennus
+      // (myös kaatuneen entiselle aloituspaikalle rakennettu): koti on silloin muualla.
+      const home = homeAt(m, b);
+      if (home >= 0 && m.homeOwners.get(home) === b.owner && v.players?.some((p) => p.id === b.owner && p.alive)) m.ruins.set(b.owner!, c);
     }
   }
   // Lentävät muistetaan pidempään kuin muut: niihin varaudutaan torneilla ja hävittäjillä.
@@ -327,6 +335,18 @@ function seeFoes(m: Mind): void {
   m.foeSeenAt = at > 0 ? at : -1;
 }
 
+/** Aloituspaikka (spawnAnchors-indeksi), jonka kohdalla vihollisen päärakennus on, tai -1. Päärakennus voi olla noin 8 ruudun päässä. */
+function homeAt(m: Mind, b: { kind: BuildingKind; x: number; y: number; size: number; owner?: PlayerId }): number {
+  if (!isMain(b.kind) || b.owner === undefined) return -1;
+  const c = centreOf(b);
+  return spawnAnchors(m.mapSize).findIndex((a) => gap(a, c) <= 12);
+}
+/** Ensimmäinen aloituspaikalla nähty päärakennus on omistajansa kotipesä. Myöhemmin samaan paikkaan rakennettu on laajennus. */
+function noteHome(m: Mind, b: { kind: BuildingKind; x: number; y: number; size: number; owner?: PlayerId }): void {
+  const i = homeAt(m, b);
+  if (i >= 0 && !m.homeOwners.has(i)) m.homeOwners.set(i, b.owner!);
+}
+
 /** Kuinka suuri osa aloituspaikkaehdokkaan ympäristöstä on nähty (0, jos keskusta on näkemättä): keskusta ja lähes koko ±SEEN_REACH-alue. Oikea päärakennus voi olla
  *  ehdokkaasta noin 8 ruudun päässä (aloituspaikan hajonta ja kaivoksen luo siirretty päärakennus), joten pelkkä lähiympäristö ei riitä. */
 const SEEN_REACH = 9;
@@ -348,7 +368,22 @@ export function foeBase(m: Mind): Vec {
   for (const b of m.foeBuildings.values()) if (isMain(b.kind)) mains.push(centreOf(b));
   if (mains.length > 0) return least(mains, (p) => gap(p, m.home))!;
   if (m.foeBuildings.size > 0) return least([...m.foeBuildings.values()].map(centreOf), (p) => gap(p, m.home))!;
+  const fled = fledFrom(m);
+  if (fled) return fled;
   return least(m.foeHomes, (p) => gap(p, m.home) + (m.foeHomesChecked.includes(p) ? 1000 : 0)) ?? m.foeHomes[0];
+}
+/**
+ * FFA: viimeisen vihollisen kotipesä (päärakennus aloituspaikalla) ja kaikki muut tunnetut rakennukset on hävitetty. Sen kuningas on paennut raunioilta
+ * jonnekin lähelle, joten etsintä alkaa sieltä eikä aloituspaikka-arvauksista (ne voivat olla vuorten keskellä, jolloin niitä ei
+ * koskaan karsita). Kun vihollisia on vielä kaksi, seuraava hyökkäys menee aloituspaikka-arvauksiin kuten ennenkin.
+ */
+export function fledFrom(m: Mind): Vec | null {
+  const players = m.v.players;
+  if (!m.v.ffa || !players || m.foeBuildings.size > 0) return null;
+  const alive = players.filter((p) => p.alive);
+  if (alive.length !== 2) return null; // itse ja viimeinen vihollinen
+  for (const p of alive) { const at = m.ruins.get(p.id); if (at) return at; }
+  return null;
 }
 /** Kaikki tunnetut vihollisen rakennukset on hävitetty tai todettu kadonneiksi: vihollinen on siirtynyt jonnekin, mitä ei tiedetä. */
 export const foeLost = (m: Mind): boolean => m.foeBuildings.size === 0 && m.clearedBuildings.size > 0;
