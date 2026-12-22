@@ -872,3 +872,34 @@ Classicissa ratkesi korjauksen kanssa 7/7 kuten pohjassakin, ja keskiarvo laski 
 "Arvaukset ensin" hylättiin: h4-f4 jäi ratkaisematta, ja h4-f0 ja h4-f3 hidastuivat.
 
 Havainto, jota ei korjattu: rauniot kirjautuvat joskus jo 4–5 minuutin kohdalla (Classic h4-f3, Saaristo h4-f1), vaikka kotipesä on yhä pystyssä. Todennäköisesti varhainen päärakennus todetaan kadonneeksi piirroksen perusteella. Rauniot vaikuttavat vasta, kun viimeisen vihollisen rakennuksia ei enää tunneta.
+
+## FFA:n rauniot: toisen katselmoinnin korjaukset (22.12.2026)
+
+Katselmointi löysi edellisestä korjauksesta (b2215d9) neljä kohtaa. Kukin on testattu tiedostossa `tests/ai-ffa-ruins.test.ts`.
+
+- **Käymättä jäävä arvaus** (`scouting.ts`, `send`): arvaus merkittiin käydyksi jo lähetyshetkellä, joten matkalla kaatuneen scoutin arvaukseen ei palattu. Nyt arvaus on käyty, kun scout palaa reissulta. Arvaukseen, jonne scout katosi, yritetään vielä kerran muiden jälkeen (`Scouting.missed`); toisen katoamisen jälkeen se jätetään. Arvaus, jota ei voi kiertää (vettä tai jäätä), merkitään heti käydyksi. Kun rauniot siirtyvät, kierros alkaa alusta.
+- **Rauniot siirtyivät vanhempaan tuhoon** (`mind.ts`, `seeFoes`): siirto ei verrannut aikoja, joten ennen kotia tuhottu laajennus, jonka katoaminen huomattiin vasta kodin jälkeen, vei rauniot poispäin pakosuunnasta. Nyt rauniot siirtää vain päärakennus, joka nähtiin pystyssä vielä raunioiden toteamisen jälkeen (`Mind.ruinsAt`).
+- **Laajennus lukittui kodiksi** (`noteHome`): edellisen kierroksen kirjattu rajoitus. Koti on nyt omistajan vanhin nähty päärakennus (pienin id, `Mind.homeIds`), vaikka laajennus nähtäisiin ensin. Kun oikea koti nähdään, laajennuksen tuhosta kirjatut rauniot poistetaan.
+- **Vajaat aallot jäivät kotiin** (`war.ts`): tiedustelija ei enää käy raunioilla, joten `foeSeenAt` vanheni ja "ensin tuoretta tietoa" -ehto pidätteli vajaita aaltoja. Ehto ei enää koske paennutta vihollista (`fledFrom`).
+
+Mittaus samalla ajurilla ja asetuksilla kuin yllä, pohja b2215d9. Siemenet h4-f6…f9 eivät olleet mukana kehityksessä.
+
+| Siemen | Pohja | Korjaukset |
+|---|---|---|
+| h4-f0 | p2, 53,5 | p2, 53,5 |
+| h4-f1 | p0, 25,3 | p0, 25,3 |
+| h4-f2 | p1, 27,3 | p1, 27,3 |
+| h4-f3 | p2, 40,2 | p2, 40,2 |
+| h4-f4 | p1, 58,7 | p1, 58,7 |
+| h4-f5 | p1, 44,4 | p1, 44,4 |
+| h4-af | p0, 59,2 | p0, 59,2 |
+| Saaristo h4-f0 | p2, 44,3 | p2, 44,3 |
+| Saaristo h4-f1 | p1, 38,9 | p1, 38,9 |
+| h4-f6 | ratkaisematta | ratkaisematta |
+| h4-f7 | p0, 51,0 | p0, 51,4 |
+| h4-f8 | p2, 58,0 | p2, 58,0 |
+| h4-f9 | p0, 34,1 | p0, 34,1 |
+
+Yksikään ottelu ei muuttunut ratkaisevasti: korjatut tilanteet ovat harvinaisia, ja ne näkyvät testeissä. Tapahtumalokissa muuttui vain se, mitä pidetään kotina ja raunioina. h4-f4:ssä p1 korjaa p0:n kodin oikeaksi 57. minuutilla, kun se näkee sen ensi kertaa; hidastuminen (52,0 → 58,7) johtuu siis siitä, ettei p1 ole nähnyt oikeaa kotia aiemmin, eikä korjaudu tällä. h4-f5:ssä, h4-f7:ssä ja h4-f8:ssa vanhempi tuho ei enää siirrä raunioita. h4-f6 jää ratkaisematta pohjassakin.
+
+Edellisen kierroksen havainto varhaisista raunioista selvisi: Classic h4-f3:ssa p0 kirjaa p1:n kodin tuhotuksi 4,6 minuutin kohdalla, koska sen tiedustelijan piirroksessa kodin ruudut on nähty tyhjinä. Simulaatio piirtää rakennuksen ruudut tyhjiksi vain hallitun tiedustelijan piirrokseen tai sokealla alueella (`src/sim/scouts.ts`, `drawHeld` ja `hideFootprints`), eli vihollisen huijaus toimii tekoälyyn kuten ihmiseen. Se on tarkoituksellista, eikä sitä muutettu.

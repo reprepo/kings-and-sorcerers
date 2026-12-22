@@ -3,22 +3,31 @@ import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, reaches, tileAt, toward } from './geo';
 import { fieldFrom, fledFrom, foeBase, foeLost, foesNear, isGone, lightMul, minute, order, ready, sightMul, thawWarning, towersNear, unitCount, type Mind } from './mind';
 
-interface Tour { unitId: number; sentAt: number; due: number; goal: 'base' | 'doubt' | 'land' }
-export interface Scouting { tours: Tour[]; side: 1 | -1; lost: number; wait: number; guessed: Vec[] } // guessed: raunioiden jälkeen kierretyt arvaukset
-export const createScouting = (m: Mind): Scouting => ({ tours: [], side: m.dice.next() < 0.5 ? 1 : -1, lost: 0, wait: 0, guessed: [] });
+interface Tour { unitId: number; sentAt: number; due: number; goal: 'base' | 'doubt' | 'land'; guess?: Vec } // guess: arvaus, jota reissu käy katsomassa
+export interface Scouting {
+  tours: Tour[]; side: 1 | -1; lost: number; wait: number;
+  guessed: Vec[];    // raunioiden jälkeen läpikäydyt arvaukset: reissulta palattiin, paikkaa ei voi kiertää tai scout katosi sinne kahdesti
+  missed: Vec[];     // arvaukset, joiden reissulta scout ei kerran palannut: niihin yritetään vielä, mutta muut käydään ensin
+  fled: Vec | null;  // rauniot, joiden jälkeen arvauksia kierretään: kun ne siirtyvät, kierros alkaa alusta
+}
+export const createScouting = (m: Mind): Scouting => ({ tours: [], side: m.dice.next() < 0.5 ? 1 : -1, lost: 0, wait: 0, guessed: [], missed: [], fled: null });
 
 const LIMIT = 100 * SECOND; // pidemmän reissun jälkeen scoutin uskotaan kaatuneen
 
 export function runScouting(m: Mind, s: Scouting): void {
   const { v } = m, seekers = v.own.filter((u) => (u.kind === 'scout' || u.kind === 'spy') && !u.thrall && !isGone(m, u));
-  for (const t of s.tours) if (m.tick > t.due && t.due > 0) { t.due = 0; s.lost++; s.wait = m.tick + Math.min(3, s.lost) * 20 * SECOND; }
+  for (const t of s.tours) if (m.tick > t.due && t.due > 0) {
+    t.due = 0; s.lost++; s.wait = m.tick + Math.min(3, s.lost) * 20 * SECOND;
+    // Arvaus, jonne scout katosi, jää käymättä: sinne yritetään vielä kerran, jottei paennut kuningas jää juuri sinne.
+    if (t.guess) (s.missed.includes(t.guess) ? s.guessed : s.missed).push(t.guess);
+  }
   s.tours = s.tours.filter((t) => t.due > 0 || seekers.some((u) => u.id === t.unitId));
   const free: OwnView[] = [];
   for (const u of seekers) {
     const tour = s.tours.find((t) => t.unitId === u.id);
     if (tour && (!u.live || u.state !== 'idle' || m.tick - tour.sentAt < 5 * SECOND)) continue;
     if (!u.live || !m.main || gap(u, m.home) > 14) continue;
-    if (tour) { if (tour.due > 0) s.lost = 0; s.tours.splice(s.tours.indexOf(tour), 1); }
+    if (tour) { if (tour.due > 0) { s.lost = 0; if (tour.guess) s.guessed.push(tour.guess); } s.tours.splice(s.tours.indexOf(tour), 1); }
     free.push(u);
   }
   for (const u of free) send(m, s, u);
@@ -44,7 +53,7 @@ export const newsAge = (m: Mind): number => (m.foeSeenAt < 0 ? Infinity : m.tick
 
 function send(m: Mind, s: Scouting, u: OwnView): void {
   const others = s.tours.map((t) => t.goal), doubt = m.skill.doubts ? m.doubts.find((d) => !d.checked) : undefined;
-  let goal: Tour['goal'] = 'land', points: Vec[] = [];
+  let goal: Tour['goal'] = 'land', points: Vec[] = [], guess: Vec | undefined;
   const sea = m.isles !== null && u.kind === 'scout'; // Saaristossa scout soutaa: koko kartta on sen ulottuvilla
   if (m.beaten) points = sea ? seaTour(m, u) : landTour(m, u);
   else if (doubt && !others.includes('doubt') && (!thawWarning(m) || m.land[tileAt(doubt.at, m.mapSize)] !== T.ICE)) {
@@ -53,12 +62,14 @@ function send(m: Mind, s: Scouting, u: OwnView): void {
   } else if (!others.includes('base') && ((m.foeBuildings.size === 0 && (m.foeHomes.length > 1 || (newsAge(m) > 45 * SECOND && !foeLost(m)))) || (newsAge(m) > (m.skill.focus ? 75 : 180) * SECOND && !foeLost(m)))) {
     // FFA: viimeisen vihollisen kotipesä on tuhottu, ja foeBase on sen jo nähdyt rauniot (fledFrom). Niitä ei kierretä, vaan kunkin
     // karsimattoman aloituspaikka-arvauksen luona käydään kerran (se karsiutuu, tai paennut kuningas löytyy). Muuten tutkitaan karttaa.
+    // Arvaus on käyty vasta, kun scout palaa reissulta (runScouting): matkalla kaatuneen scoutin arvaukseen palataan.
     const fled = fledFrom(m);
-    const at = fled ? least(m.foeHomes.filter((p) => gap(p, fled) > 16 && !s.guessed.some((q) => gap(p, q) < 1)), (p) => gap(p, m.home) + (m.foeHomesChecked.includes(p) ? 1000 : 0)) : foeBase(m);
+    if (fled && (!s.fled || gap(fled, s.fled) > 1)) { s.fled = fled; s.guessed = []; s.missed = []; } // kuningas pakeni uudestaan
+    const at = fled ? least(m.foeHomes.filter((p) => gap(p, fled) > 16 && !s.guessed.includes(p)), (p) => gap(p, m.home) + (m.foeHomesChecked.includes(p) ? 1000 : 0) + (s.missed.includes(p) ? 500 : 0)) : foeBase(m);
     if (at) {
-      goal = 'base';
       points = baseTour(m, s, u, at);
-      if (fled) s.guessed.push(at);
+      if (!fled) goal = 'base';
+      else if (points.length > 0) { goal = 'base'; guess = at; } else s.guessed.push(at); // kierrettävää ei ole (vettä tai jäätä): ei jäädä yrittämään
     }
   }
   if (points.length === 0) points = sea ? seaTour(m, u) : landTour(m, u);
@@ -66,7 +77,7 @@ function send(m: Mind, s: Scouting, u: OwnView): void {
   let length = 0, at: Vec = u;
   for (const p of [...points, m.home]) { length += gap(at, p); at = p; }
   const speed = u.kind === 'spy' ? 2.4 : sea ? 2.2 : 3.8;
-  s.tours.push({ unitId: u.id, sentAt: m.tick, due: m.tick + Math.max(LIMIT, ((length * 1.5) / speed + 20) * SECOND), goal });
+  s.tours.push({ unitId: u.id, sentAt: m.tick, due: m.tick + Math.max(LIMIT, ((length * 1.5) / speed + 20) * SECOND), goal, guess });
   order(m, [u], 'move', [...points, m.home], { returnHome: true });
 }
 

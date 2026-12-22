@@ -2,7 +2,7 @@
 import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
-import { jobless, fieldFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { jobless, fieldFrom, fledFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -199,7 +199,9 @@ function consider(m: Mind, w: War): void {
   const mini = m.minis.find((u) => u.live && gap(u, m.home) < 20);
   if (!mini && !armyFull && m.v.buildings.some((b) => b.queue.some((q) => q.kind === 'minicommander'))) return;
   const mine = powerOf(m, squad), guess = guessFoe(m);
-  if (newsAge(m) > 4 * MINUTE && !full && unitCount(m, 'scout') > 0) return; // ensin tuoretta tietoa
+  // Ensin tuoretta tietoa. Paenneesta vihollisesta (fledFrom) sitä ei tule: raunioilla ei ole mitään nähtävää, eikä tiedustelija
+  // enää käy siellä (scouting.ts), joten odottaminen pidättelisi vajaat aallot kotona koko loppuottelun.
+  if (newsAge(m) > 4 * MINUTE && !full && unitCount(m, 'scout') > 0 && !fledFrom(m)) return;
   const patience = Math.min(0.35, Math.max(0, minute(m) - w.opening - 4) * 0.03);
   if (mine < guess * (skill.margin - patience) && !full) return;
   launch(m, w, squad);
