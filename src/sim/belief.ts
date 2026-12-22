@@ -15,7 +15,7 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { dutyOf, ferryDrop, giveUpFerry, planFerry, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
+import { dutyOf, ferryDrop, giveUpFerry, planFerry, returning, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
@@ -441,13 +441,27 @@ function deliver(w: World, b: Belief, order: Order, group: Ghost[], pigeon: bool
 
 const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', 'gather', 'build', 'assist', 'repair', 'dismantle']);
 
-/** Vapaa kuljetus pelaajan tiedon mukaan: oma, ei käskyä matkalla eikä tekemässä mitään, ei lastia eikä sukkulointia. */
+/** Vapaa kuljetus pelaajan tiedon mukaan: oma, ei käskyä matkalla eikä tekemässä mitään, ei lastia eikä sukkulointia.
+ *  Myös tyhjäksi jäänyt lautta, joka on vasta palaamassa lähtöpaikkaansa: muuten uusi käsky ei saisi sitä, vaikka se on joutilas. */
 function freeCarrier(w: World, b: Belief, g: Ghost): boolean {
-  if (!isCarrier(g.kind) || g.thrall || g.missing || g.lost || g.aboard !== 0 || g.cargo.length > 0 || g.state !== 'idle' || g.duty) return false;
+  if (!isCarrier(g.kind) || g.thrall || g.missing || g.lost || g.aboard !== 0 || g.cargo.length > 0 || g.duty) return false;
   if (b.pending.some((p) => p.unitIds.includes(g.id) && moves(p.order))) return false;
-  if (!g.live) return g.route.length === 0 && !g.trip;
+  if (!g.live) return g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0;
   const u = w.byId.get(g.id);
-  return !!u && !u.dead && u.cargo.length === 0 && !u.active && !u.current && u.queue.length === 0 && u.followId === 0 && !u.shuttle;
+  if (!u || u.dead || u.cargo.length > 0 || u.queue.length > 0 || u.followId !== 0 || u.shuttle) return false;
+  return returning(u.current) || (g.state === 'idle' && !u.active && !u.current);
+}
+
+/** Lautan laituri: paikka, johon se palaa, jos kukaan ei tule kyytiin. Jo kutsutulla tai kotiin palaavalla lautalla se on
+ *  alkuperäinen lähtöpaikka, ei paikka matkan varrella, jossa lautta sattuu olemaan käskyn uusimisen hetkellä. */
+function berthOf(w: World, b: Belief, carrier: Ghost): Vec {
+  const u = carrier.live ? w.byId.get(carrier.id) : undefined;
+  const steps: (Step | null)[] = u ? [u.current, ...u.queue] : [...b.pending.filter((p) => p.unitIds.includes(carrier.id)).flatMap((p) => p.order.steps), ...carrier.queue];
+  for (const s of steps) {
+    if (s?.riders?.back) return vec(s.riders.back.dest);
+    if (returning(s)) return vec(s!.dest);
+  }
+  return !u && returning(carrier.trip) ? vec(carrier.trip!.dest) : vec(carrier);
 }
 
 /** Lautta, joka palvelee jo vain käskyn saajia: kaikki sen matkustajat ovat ryhmässä. Myös joutilas kuljetus, jonka koko lasti
@@ -528,7 +542,8 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   const got = riders.filter((g) => g.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(g.id)));
   if (got.length === 0) return 'none';
   // Paluu lähtöpaikkaan, jos kukaan ei tule kyytiin (ferry.ts, ferryHold). Saman käskyn vaihe: lautan uusi käsky korvaa sen.
-  const back = dist(carrier, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [vec(carrier)] }, [carrier], map, lift.seq).steps[0] : undefined;
+  const berth = berthOf(w, b, carrier);
+  const back = dist(berth, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [berth] }, [carrier], map, lift.seq).steps[0] : undefined;
   if (back) back.id = `${lift.seq}.back`;
   unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), ...(back ? { back } : {}) };
   return deliver(w, b, lift, [carrier], !!given.pigeon, true) ? 'sent' : 'carrier';

@@ -5,7 +5,7 @@ import { dutyOf, shuttleOf } from '../src/sim/ferry';
 import { settleIn } from '../src/sim/pigeons';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
-import { arena, type Arena } from './arena';
+import { arena, gap, type Arena } from './arena';
 
 // Saari A (oma) x 4..30, saari B x 46..80 (salmi 31..45), metsä saarella B.
 const woods = (t: Uint8Array): void => {
@@ -113,4 +113,54 @@ describe('lautan käsky odottaa aamua kyyhkyn mukana', () => {
     a.until(() => ship.current !== null, 120 * TPS);
     a.until(() => ashore(us), 240 * TPS);
   }, 240_000);
+});
+
+describe('tyhjä autolautta ja sen paluu lähtöpaikkaan', () => {
+  const START: Vec = { x: 33.5, y: 10.5 };
+  const lift = (ship: Unit) => [ship.current, ...ship.queue].find((s) => s?.riders);
+
+  it('lautta ei lähde tyhjänä eikä väitä kyytiläisten lähteneen, kun he ovat vasta tulossa rantaan', () => {
+    const a = forest();
+    const ship = a.put(0, 'transportShip', START.x, START.y), us = squad(a, 2, 'swordsman');
+    a.run(2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    for (const u of us) u.stunUntil = a.w.tick + 35 * TPS; // viivästyvät matkalla rantaan, käsky on yhä voimassa
+    a.until(() => ship.ferry !== null, 30 * TPS);
+    a.run(30 * TPS);
+    expect(said(a, 'ferryEmpty')).toBe(false);
+    expect(us.every((u) => u.current?.kind === 'board')).toBe(true);
+    a.until(() => ashore(us), 180 * TPS);
+    expect(said(a, 'ferryEmpty')).toBe(false);
+  }, 120_000);
+
+  it('uudestaan annettu käsky matkalla olevalle lautalle: tyhjäksi jäänyt lautta palaa alkuperäiseen laituriinsa, ei merelle', () => {
+    const a = forest();
+    const ship = a.put(0, 'transportShip', START.x, START.y), us = squad(a, 2, 'swordsman');
+    a.run(2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(lift(ship)?.riders?.back?.dest).toEqual(START);
+    a.until(() => gap(ship, START) > 3, 20 * TPS);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true }); // sama käsky uudestaan, lautta on jo matkalla
+    expect(lift(ship)?.riders?.back?.dest).toEqual(START);
+    a.command({ unitIds: us.map((u) => u.id), points: [{ x: 10.5, y: 30.5 }] }); // joukot saavatkin muuta tekemistä
+    a.until(() => said(a, 'ferryEmpty'), 90 * TPS);
+    a.until(() => gap(ship, START) < 1.5 && ship.current === null, 90 * TPS);
+  }, 120_000);
+
+  it('tyhjänä kotiin palaava lautta on vapaa: sama käsky uudestaan saa sen heti takaisin, ja laituri pysyy samana', () => {
+    const a = forest();
+    const ship = a.put(0, 'transportShip', START.x, START.y), us = squad(a, 2, 'swordsman');
+    a.run(2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    const by = us[0].current!.ferryBy!;
+    ship.stunUntil = by + 5 * TPS; // lautta myöhästyy, ja matkustajat luopuvat
+    a.until(() => said(a, 'ferryEmpty'), Math.max(0, by - a.w.tick) + 60 * TPS);
+    a.until(() => ship.current?.kind === 'move' && ship.current.id.endsWith('.back'), 5 * TPS);
+    a.run(TPS);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(said(a, 'noFreeCarrier')).toBe(false);
+    for (const u of us) expect(u.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    expect(lift(ship)?.riders?.back?.dest).toEqual(START);
+    a.until(() => ashore(us), 180 * TPS);
+  }, 120_000);
 });
