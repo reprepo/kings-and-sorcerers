@@ -1,9 +1,9 @@
 // Rakennukset: työmaan aloitus, valmistuminen, tuhoutuminen ja joukkojen kouluttaminen.
-import { BUILDINGS, buildingAllowed, UNIT_LIMITS, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, isResearch, machineRepairValue, missingResearch, RESEARCH, researchAllowed, satisfiesBuilding, trainInfo, type Cost } from './data';
+import { BUILDINGS, buildingAllowed, UNIT_LIMITS, TOWER_UPGRADES, isTowerUpgrade, FOOD_MAX, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UPGRADES, canRally, fullBuildingValue, isBuildingUpgrade, isMachine, isMain, isMainUpgrade, isResearch, isUpgrade, machineRepairValue, missingResearch, RESEARCH, researchAllowed, satisfiesBuilding, trainInfo, type Cost } from './data';
 import { changeTerrain } from './movement';
 import { openTo, slotsAround } from './path';
 import { centreOf, inRect, tilesOf } from './places';
-import { T, TPS, inMap, mapSizeOf, type BuildingKind, type MapKind, type Faction, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type TrainResult, type TrainableKind, type UnitKind, type UpgradeKind, type Vec } from './types';
+import { T, TPS, inMap, mapSizeOf, type BuildingKind, type MapKind, type Faction, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type TrainResult, type TrainableKind, type UnitKind, type Vec } from './types';
 import { isTrainable, layerOf } from './units';
 import { checkYard } from './yard';
 import { devRule, maxHpOf, refreshPower, tileOf, vec, type Building, type Product, type Unit, type World } from './world';
@@ -220,7 +220,6 @@ export function removeDestroyed(w: World): void {
 // ---- Kouluttaminen, kehitys ja päivitykset ----
 
 const MAX_LEVEL = 3;
-const isUpgrade = (k: ProductKind): k is UpgradeKind => k in UPGRADES;
 
 /** Onko pelaajalla valmis rakennus, joka täyttää vaatimuksen. */
 const hasBuilding = (w: World, owner: PlayerId, kind: BuildingKind): boolean =>
