@@ -503,3 +503,26 @@ Mittaus, yksi ottelu siementä kohti (siemen ja kartan koko, ennen → nyt):
 | hb-5 (166), siirtynyt tukikohta | ei ratkea 60 min | 48 min |
 | pu-3 (72), helppo | ei ratkea 60 min, ei hyökkäyksiä | 30 min |
 | hb-1 (72), työläisten joutoaika | 16,6 % | 0,8 % |
+
+## Umpeen jääneet ja saarille unohtuneet joukot (22.12.2026)
+
+- **Tekoäly rakensi omansa umpeen** (`shutsIn`, `economy.ts`): rakennuspaikka hylätään, jos se katkaisee kulun niin, että irti jäävä alue on yli 12 ruutua tai sen vieressä on kouluttava rakennus (myös Air complex). Tarkistus käy koko saaren, ei vain lähiympäristöä.
+- **Jumiin jääneet ('blocked') eivät saaneet käskyjä** (`unstuckAt`, `jobless`): ne kootaan ja otetaan taas käyttöön.
+- **Ilmakuljetus purki joukot umpitaskuun**, kun nousu ei onnistunut: nyt kokoontumispaikalle.
+- **Pimeässä uponnut laiva pidätti koko maihinnousun** (`stepSail`): määräajan jälkeen maihin päässeet saavat käskyt.
+- **Omalle sivusaarelle jääneitä sotilaita ei haettu** (`planRescue`): päärakennuksen luo jätetään vartijat ja muut haetaan, kun ylimääräisiä on vähintään neljä. Yritys lasketaan vasta, kun laiva löytyi.
+
+Mittaus: Saaristo 166, yksi ottelu siementä kohti, ottelun kesto minuutteina. hf-4 on 2v2, raja 60 min.
+
+| Siemen | Ennen | Nyt |
+|---|---|---|
+| saarivoitto | 32,5 | 25,1 |
+| saarivoitto1 | 24,1 | 25,7 |
+| saarivoitto2 | 31,8 | 15,3 |
+| saarivoitto3 | 30,1 | 32,5 |
+| saarivoitto4 | 28,0 | 35,1 |
+| saarivoitto7 | 26,5 | 18,1 |
+| hf-3 | ei ratkea | 26,6 |
+| hf-4 | ei ratkea | 40,7 |
+
+Uponneen laivan tapausta ei tullut vastaan näissä otteluissa, joten sen vaikutusta ei ole mitattu. Avoinna: saarivoitto6:ssa häviäjällä oli yhä enimmillään 82 sotilasta jumissa.
