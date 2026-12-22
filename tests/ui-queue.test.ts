@@ -3,7 +3,7 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import type { OwnView, UnitKind } from '../src/sim/types';
-import type { StepIntent } from '../src/ui/logic';
+import { returnsLoad, type StepIntent } from '../src/ui/logic';
 import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, plannedAt, plannedBeside, uncollect, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
 
 let id = 0;
@@ -15,6 +15,24 @@ const sword = unit('swordsman'), far = unit('archer', { live: false }), scout = 
 const p = { x: 5.5, y: 6.5 }, q = { x: 20.5, y: 21.5 };
 const step = (intent: StepIntent, othersMove = false): Step => ({ intent, othersMove });
 const one = (units: OwnView[], intent: StepIntent) => buildSpecs(units, [step(intent)], false);
+
+describe('kuorman palautus', () => {
+  const gold = unit('worker', { carrying: 'gold' }), wood = unit('worker', { carrying: 'wood' });
+  it('hakunappi palauttaa kuorman vain, kun kaikki valitut työläiset kantavat ja joku juuri tätä', () => {
+    expect([returnsLoad([gold], 'gold'), returnsLoad([gold], 'wood'), returnsLoad([gold, wood, sword], 'wood')]).toEqual([true, false, true]);
+    expect([returnsLoad([gold, worker], 'gold'), returnsLoad([worker], 'gold'), returnsLoad([sword], 'gold')]).toEqual([false, false, false]);
+  });
+  it('käsky koskee vain tätä kantavia, ja klikattu rakennus koskee kaikkia kantavia', () => {
+    expect(one([gold, wood, worker], { type: 'deliver', at: p, what: 'gold' })).toEqual([{ unitIds: [gold.id], kind: 'deliver', points: [p], resource: 'gold' }]);
+    expect(one([gold, wood, worker], { type: 'deliver', at: p, buildingId: 9 })).toEqual([{ unitIds: [gold.id, wood.id], kind: 'deliver', points: [p], buildingId: 9 }]);
+  });
+  it('vaurioitunut varasto: kantavat vievät ensin kuorman ja korjaavat sitten, muut rakentajat korjaavat heti', () => {
+    const specs = buildSpecs([gold, worker, sword], [step({ type: 'deliver', buildingId: 9, at: p }), step({ type: 'repair', buildingId: 9, at: p }, true)], false);
+    expect(specs).toMatchObject([
+      { unitIds: [gold.id], kind: 'deliver', then: [{ kind: 'repair', buildingId: 9 }] }, { unitIds: [worker.id], kind: 'repair' }, { unitIds: [sword.id], kind: 'move' },
+    ]);
+  });
+});
 
 describe('yksi käsky', () => {
   it('liike koskee kaikkia paitsi matkalla olevaa viestinviejää eikä muuta fightia', () => {

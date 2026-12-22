@@ -22,7 +22,7 @@ const GOOD: ClientMessage[] = [
     then: [{ kind: 'attack', points: [{ x: 5, y: 5 }], line: [{ x: 2, y: 5 }, { x: 8, y: 5 }] }] } },
   { t: 'cmd', spec: { unitIds: [], kind: 'none', points: [], burrow: true, looks: 'giant' } },
   { t: 'cmd', spec: { unitIds: [3], kind: 'none', points: [], unqueue: { building: 'farm', x: 4, y: 7 } } }, { t: 'cmd', spec: { unitIds: [3], kind: 'move', points: [point], first: true } },
-  { t: 'cmd', spec: { unitIds: [3], kind: 'none', points: [], shieldWall: false } },
+  { t: 'cmd', spec: { unitIds: [3], kind: 'none', points: [], shieldWall: false } }, { t: 'cmd', spec: { unitIds: [3], kind: 'deliver', points: [point], resource: 'wood', then: [{ kind: 'deliver', points: [], buildingId: 5 }] } },
   { t: 'cmd', spec: { unitIds: [3], kind: 'none', points: [], land: true, pigeon: true } },
   { t: 'train', buildingId: 5, kind: 'cannonTower' }, { t: 'train', buildingId: 5, kind: 'fortress' }, { t: 'train', buildingId: 5, kind: 'castle' }, { t: 'cancelTrain', buildingId: 5, index: 0 }, { t: 'cancelBuild', buildingId: 5 }, { t: 'repeat', buildingId: 5, on: true }, { t: 'repeat', buildingId: 5, on: false }, { t: 'towerAim', buildingId: 5, at: { x: 12.5, y: 7 } }, { t: 'towerAim', buildingId: 5, at: null }, { t: 'release', unitId: 4 }, { t: 'openSketch', unitId: 4 }, { t: 'openLetter', unitId: 4 },
   { t: 'forgeSketch', unitId: 4, edits: [{ type: 'terrain', tile: 136 * 136 - 1, value: T.UNKNOWN }, { type: 'addMark', kind: 'giant', x: 135.9, y: 0 }, { type: 'removeMark', id: 3 },

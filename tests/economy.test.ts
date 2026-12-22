@@ -391,6 +391,83 @@ describe('rakentaminen', () => {
   });
 });
 
+describe('kuorman palautus', () => {
+  const loaded = (a: Arena): Unit => {
+    const u = a.put(0, 'worker', 22.5, 18.5);
+    a.command({ unitIds: [u.id], kind: 'gather', points: [p(20.5, 15.5)] });
+    a.until(() => u.carrying === 'gold');
+    return u;
+  };
+
+  it('liikekäskyn jälkeen työläinen jää perille kuorma olalla, ja palautuskäsky vie sen varastoon', () => {
+    const a = withMine(), u = loaded(a), { gold } = a.me;
+    a.command({ unitIds: [u.id], points: [p(28.5, 24.5)] });
+    a.until(() => !u.current);
+    a.run(5 * TPS);
+    expect(u.carrying).toBe('gold');
+    expect(gap(u, p(28.5, 24.5))).toBeLessThan(1);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [p(28.5, 24.5)], resource: 'gold' });
+    a.until(() => u.carrying === null);
+    expect(a.me.gold).toBe(gold + 10);
+    a.run(5 * TPS);
+    expect([u.current, u.gather]).toEqual([null, null]);
+  });
+
+  it('rakentamisen jälkeen kuorma viedään itse, vaikka välissä olisi annettu liikekäsky', () => {
+    const a = withMine(), u = loaded(a);
+    a.command({ unitIds: [u.id], points: [p(26.5, 24.5)] });
+    a.until(() => !u.current);
+    rich(a);
+    a.command({ unitIds: [u.id], ...build('farm', 28, 24) });
+    a.until(() => a.w.buildings.some((b) => b.kind === 'farm' && b.done));
+    expect(u.carrying).toBe('gold');
+    const { gold } = a.me;
+    a.until(() => u.carrying === null);
+    expect(a.me.gold).toBe(gold + 10);
+    a.until(() => !u.current);
+  });
+
+  it('haku, rakentaminen välissä: kuorma säilyy ja haku jatkuu', () => {
+    const a = withMine(), u = loaded(a);
+    rich(a);
+    a.command({ unitIds: [u.id], ...build('farm', 24, 20) });
+    a.until(() => a.w.buildings.some((b) => b.kind === 'farm' && b.done));
+    expect(u.carrying).toBe('gold');
+    const { gold } = a.me;
+    a.until(() => a.me.gold === gold + 10);
+    a.until(() => u.carrying === 'gold');
+  });
+
+  it('klikattu varasto on kohde, ja kultaa kantava vie kuormansa sahan sijaan päärakennukseen', () => {
+    const a = withMine();
+    const far = a.raise('main', 34, 14), mill = a.raise('lumberMill', 28, 22), u = loaded(a);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [], buildingId: far.id });
+    a.until(() => u.carrying === null);
+    expect(u.x).toBeGreaterThan(32);
+    const v = loaded(a);
+    a.command({ unitIds: [v.id], kind: 'deliver', points: [], buildingId: mill.id });
+    a.until(() => v.carrying === null);
+    expect(gap(v, p(15.5, 15.5))).toBeLessThan(5);
+  });
+
+  it('hakeva työläinen jatkaa hakua palautuksen jälkeen, ja jono alkaa vasta kuorman jälkeen', () => {
+    const a = withMine(), u = loaded(a);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [p(20, 15)], resource: 'gold' });
+    a.until(() => u.carrying === null);
+    a.until(() => u.carrying === 'gold');
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [p(20, 15)], resource: 'gold', then: [{ kind: 'move', points: [p(26.5, 26.5)] }] });
+    a.until(() => gap(u, p(26.5, 26.5)) < 1);
+    expect(u.carrying).toBeNull();
+  });
+
+  it('ilman kuormaa tai varastoa palautus raukeaa', () => {
+    const a = withMine(), u = a.put(0, 'worker', 22.5, 18.5);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [p(20, 15)], resource: 'gold' });
+    a.run(2);
+    expect(u.current).toBeNull();
+  });
+});
+
 describe('kouluttaminen', () => {
   it('hinta ja ruoka menevät vasta koulutuksen alkaessa, jono on QUEUE_MAX:n mittainen ja peruminen palauttaa jäljellä olevan osuuden', () => {
     const a = arena();
