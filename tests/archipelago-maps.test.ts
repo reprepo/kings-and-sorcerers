@@ -11,7 +11,9 @@ const MODES: Mode[] = [
   ['ffa3', false, 'sides', 3, 3], ['ffa4', false, 'sides', 4, 4], ['ffa5', false, 'sides', 5, 5], ['ffa6', false, 'sides', 6, 6],
 ];
 const SIZES = ['large', 'huge', 'massive'] as const;
-const OTHERS = { large: [5, 8], huge: [7, 11], massive: [14, 22] } as const;
+const OTHERS = { large: [5, 8], huge: [7, 11], massive: [14, 22] } as const; // ennen lisäsaaria
+/** Muita saaria voi olla enintään näin monta: lisäsaaria tulee puolet kaikista muista saarista, aloitussaaret mukaan lukien. */
+const most = (size: typeof SIZES[number], players: number): number => { const base = Math.max(players, OTHERS[size][1]); return base + Math.round((base + players) / 2); };
 const SEEDS = 14; // 3 kokoa × 7 asetelmaa × 14 seediä = 294 karttaa
 
 const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
@@ -37,7 +39,7 @@ function closestForeign(label: Uint16Array, N: number, reach: number): number {
 }
 
 /** Kartan tarkistus. Palauttaa löydetyt virheet lauseina (tyhjä = kunnossa), jotta tuhansia ruutuja ei tarvitse tarkistaa expect-kutsuin. */
-function problems(map: ArchipelagoMap, N: number, players: number, size: typeof SIZES[number], teams: boolean, spawn: TeamSpawnMode, stats: { rich: number; small: number }): string[] {
+function problems(map: ArchipelagoMap, N: number, players: number, size: typeof SIZES[number], teams: boolean, spawn: TeamSpawnMode, stats: { rich: number; small: number; islands: number; maps: number }): string[] {
   const out: string[] = [];
   const fail = (what: string): void => { if (out.length < 20) out.push(what); };
   const { terrain, islands, mines, bases } = map;
@@ -64,7 +66,8 @@ function problems(map: ArchipelagoMap, N: number, players: number, size: typeof 
   // Saarten määrät.
   const starts = islands.filter((s) => s.kind === 'start'), others = islands.filter((s) => s.kind !== 'start');
   if (starts.map((s) => s.player).join() !== Array.from({ length: players }, (_, i) => i).join()) fail('aloitussaaret');
-  if (others.length < Math.max(players, OTHERS[size][0]) || others.length > Math.max(players, OTHERS[size][1])) fail(`muita saaria ${others.length}`);
+  if (others.length < Math.max(players, OTHERS[size][0]) || others.length > most(size, players)) fail(`muita saaria ${others.length}`);
+  stats.islands += islands.length; stats.maps++;
   if (islands.filter((s) => s.kind === 'centre').length !== (size === 'large' ? 1 : 2)) fail('keskussaaret');
   if (bases.length !== players) fail('aloituspaikat');
 
@@ -164,7 +167,7 @@ function problems(map: ArchipelagoMap, N: number, players: number, size: typeof 
 describe('Saariston kartta', () => {
   for (const size of SIZES) {
     it(`${size}: saaret erillään, kaivokset, telakat, reiluus ja tasaiset aloitussaaret kaikilla asetelmilla`, () => {
-      const N = MAP_SIZES[size], stats = { rich: 0, small: 0 };
+      const N = MAP_SIZES[size], stats = { rich: 0, small: 0, islands: 0, maps: 0 };
       for (const [, teams, spawn, count, players] of MODES) {
         for (let i = 0; i < SEEDS; i++) {
           const seed = `saari-${size}-${players}${teams ? spawn : ''}-${i}`;
@@ -174,6 +177,8 @@ describe('Saariston kartta', () => {
       // Pienistä saarista noin neljäsosa on rikkaita.
       expect(stats.rich / stats.small).toBeGreaterThan(0.12);
       expect(stats.rich / stats.small).toBeLessThan(0.42);
+      // Ennen lisäsaaria (22.12.2026) saaria oli keskimäärin 10, 12 ja 21: nyt noin puolitoistakertaisesti.
+      expect(stats.islands / stats.maps).toBeGreaterThan({ large: 13, huge: 16, massive: 27 }[size]);
     }, 120_000);
   }
 
