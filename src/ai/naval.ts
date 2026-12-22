@@ -23,7 +23,7 @@ import { BUILDINGS, FOOD_MAX, cargoSize, canBoard, isMain, isShip, TRANSPORT_SLO
 import { T, type BuildingKind, type OwnView, type QueueStep, type Vec } from '../sim/types';
 import { hold, release } from './air';
 import type { Threat } from './defence';
-import { createFleet, escortVoyage, runFleet, shoreGate, warships, type Fleet } from './fleet';
+import { createFleet, endSweep, escortVoyage, runFleet, shoreGate, sweepGate, warships, type Fleet } from './fleet';
 import { MINUTE, SECOND, centreOf, gap, least, middle, pointOf, reaches, sum, tileAt } from './geo';
 import { isleAt } from './isles';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Mind } from './mind';
@@ -178,6 +178,7 @@ export interface Naval {
   shipGoal: number;
   saving: boolean;               // uuden saaren päärakennukseen säästetään (vain varat puuttuvat)
   waitFrom: number; waitSeen: number; // milloin valmis hyökkäysaalto alkoi odottaa laivoja ja milloin se viimeksi odotti
+  seaFrom: number; seaSeen: number;   // sama meren tyhjennyksen odotukselle (fleet.ts, sweepGate)
   expand: boolean;               // kannattava vapaa saari on tiedossa, eikä yhtään ole vielä vallattu: maihinnousu odottaa
   fleet: Fleet;                  // sota-alukset (fleet.ts)
   // Tilastoja testeille ja mittauksille.
@@ -189,7 +190,7 @@ export function createNaval(m: Mind, war: War): Naval {
   const [lo, hi] = m.skill.isles;
   const nav: Naval = {
     war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), recalled: new Map(),
-    nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, expand: false, fleet: createFleet(),
+    nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, seaFrom: 0, seaSeen: -1e9, expand: false, fleet: createFleet(),
     stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0, waits: {} },
   };
   fleets.set(m, nav);
@@ -750,10 +751,19 @@ function crossing(m: Mind, nav: Naval, troops: OwnView[], goal: Vec, why: string
   const need = Math.ceil((slots + (mini ? 1 : 0)) / CAPACITY), fleetUsed = fleet.slice(0, need);
   const drop = landingBeaches(m, to, goal, fleetUsed.length, at);
   if (drop.length === 0) { why.push('noDrop'); return 'wait'; }
+  // Reitin varrella on nähty vihollisen sota-aluksia: oma laivasto upottaa ne ensin (fleet.ts, sweepGate), enintään 3 minuuttia.
+  if (w.phase === 'home') {
+    if (sweepGate(m, nav, at, drop[0]) === 'wait') {
+      if (m.tick - nav.seaSeen > 30 * SECOND) nav.seaFrom = m.tick;
+      nav.seaSeen = m.tick;
+      if (m.tick - nav.seaFrom <= 3 * MINUTE) { why.push('sea'); return 'wait'; }
+    }
+    endSweep(m, nav);
+  }
   const riders = mini ? [mini, ...picked] : picked;
   const v = embark(m, nav, 'invade', riders, fleetUsed, { isle: to, goal, drop }, (u) => (u.kind === 'minicommander' ? [] : [{ kind: 'attack', points: [goal] }]), fliers);
   if (!v) { why.push('noEmbark'); return 'wait'; }
-  nav.waitSeen = -1e9; // seuraava aalto odottaa omat laivansa alusta
+  nav.waitSeen = -1e9; nav.seaSeen = -1e9; // seuraava aalto odottaa omat laivansa alusta
   return 'took';
 }
 

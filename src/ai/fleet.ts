@@ -17,7 +17,8 @@
 //   lähtee myös kauas vihollisen laivarykelmään (harbourRaid).
 //
 // Laivojen tehtävät (Fleet.duty): guard = telakan edustalla (port) ja kotivesien puolustus, escort = saattaa kuljetusta,
-// clear = rannan tyhjennys ja peite, fire = tulilaiva matkalla kohteeseen, scout = sukellusvene kierroksella, repair = korjattavana.
+// clear = rannan tyhjennys ja peite, fire = tulilaiva matkalla kohteeseen, scout = sukellusvene kierroksella, repair = korjattavana,
+// sweep = reitin vihollislaivojen upotus ennen maihinnousua (sweepGate).
 // Sota-alukset eivät ole m.soldiers-listassa, joten sota ja puolustus eivät käske niitä.
 import { isShip, missingResearch } from '../sim/data';
 import { T, type OwnView, type UnitKind, type Vec } from '../sim/types';
@@ -34,14 +35,14 @@ const WAR_SET: ReadonlySet<UnitKind> = new Set<UnitKind>(WAR_KINDS);
 /** Sota-alus: kaikki telakan laivat paitsi kuljetuslaiva. */
 export const isWarship = (k: UnitKind): boolean => WAR_SET.has(k);
 
-export type Duty = 'guard' | 'repair' | 'escort' | 'clear' | 'fire' | 'scout';
+export type Duty = 'guard' | 'repair' | 'escort' | 'clear' | 'fire' | 'scout' | 'sweep';
 /** Vaikean rannan tyhjennys: taistelulaivat (ja lippulaiva) ampuvat purkupaikan tornit ja puolustajat ennen maihinnousua. */
 export interface Clearing { isle: number; drop: Vec; ships: number[]; at: number; due: number; done: number; looked: boolean; sail: number } // sail = matka-aika askelina
 /** Saattue: saattajat seuraavat matkan ensimmäistä laivaa. */
 interface Convoy { voyage: Voyage; ids: number[]; lead: number; cover?: Vec; late: number } // cover = suojapaikka purkupaikan edustalla (ei seurata)
 export interface FleetStats {
   built: Record<string, number>; // sota-aluksia valmistunut lajeittain
-  escorts: number; kingEscorts: number; clearings: number; cleared: number; hunts: number; battles: number; fires: number; dives: number; retreats: number;
+  escorts: number; kingEscorts: number; sweeps: number; clearings: number; cleared: number; hunts: number; battles: number; fires: number; dives: number; retreats: number;
 }
 export interface Fleet {
   seen: Map<number, { kind: UnitKind; tick: number }>; // nähdyt vihollisen laivat (myös piirroksista), muistetaan 8 minuuttia
@@ -50,12 +51,12 @@ export interface Fleet {
   convoys: Convoy[];
   clearing: Clearing | null;
   known: Set<number>; stanced: Set<number>; struck: Set<number>;
-  thinkAt: number; scoutAt: number; scoutFrom: number;
+  thinkAt: number; scoutAt: number; scoutFrom: number; sweepAt: number;
   stats: FleetStats;
 }
 export const createFleet = (): Fleet => ({
-  seen: new Map(), duty: new Map(), told: new Map(), convoys: [], clearing: null, known: new Set(), stanced: new Set(), struck: new Set(), thinkAt: -1e9, scoutAt: -1e9, scoutFrom: 0,
-  stats: { built: {}, escorts: 0, kingEscorts: 0, clearings: 0, cleared: 0, hunts: 0, battles: 0, fires: 0, dives: 0, retreats: 0 },
+  seen: new Map(), duty: new Map(), told: new Map(), convoys: [], clearing: null, known: new Set(), stanced: new Set(), struck: new Set(), thinkAt: -1e9, scoutAt: -1e9, scoutFrom: 0, sweepAt: -1e9,
+  stats: { built: {}, escorts: 0, kingEscorts: 0, sweeps: 0, clearings: 0, cleared: 0, hunts: 0, battles: 0, fires: 0, dives: 0, retreats: 0 },
 });
 
 const MEMORY = 8 * MINUTE;
@@ -196,6 +197,7 @@ export function runFleet(m: Mind, nav: Naval): void {
     f.stanced.add(u.id);
   }
   retreat(m, f, all, port);
+  if (m.tick - f.sweepAt > 30 * SECOND) endSweep(m, nav); // maihinnousu ei enää kysy
   stepConvoys(m, nav, f, all, port);
   stepClearing(m, nav, f, all, port);
   for (const u of all) if (u.kind === 'fireShip') fireShip(m, f, u, all, port); else if (u.kind === 'submarine') submarine(m, f, u, port);
@@ -299,6 +301,49 @@ function stepConvoys(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], por
     if (flag.length > 0) { c.ids = flag.map((u) => u.id); continue; }
     f.convoys = f.convoys.filter((o) => o !== c);
   }
+}
+
+// ---- Meri vapaaksi maihinnousulle ----
+
+/** Vihollisen aseistetut laivat, jotka on nähty viimeisen 3 minuutin aikana. */
+const armedFoes = (m: Mind): Foe[] => [...m.foes.values()].filter((o) => isShip(o.kind) && o.kind !== 'transportShip' && o.kind !== 'minelayer' && m.tick - o.tick < 3 * MINUTE);
+const foeSeaPower = (m: Mind, foes: readonly Foe[]): number => sum(foes as Foe[], (o) => seaValueOf(o.kind, m.v.enemyFaction) * (0.35 + 0.65 * o.health));
+const seaPower = (m: Mind, us: readonly OwnView[]): number => sum(us as OwnView[], (u) => seaValueOf(u.kind, m.v.faction) * (0.35 + 0.65 * u.hp / u.maxHp));
+/** Pisteen etäisyys janasta a–b. */
+function offRoute(p: Vec, a: Vec, b: Vec): number {
+  const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len));
+  return gap(p, { x: a.x + t * dx, y: a.y + t * dy });
+}
+
+/**
+ * Maihinnousu kysyy ennen lähtöä (naval.ts, cross): reitin varrella (18 ruudun sisällä) tai purkupaikan lähellä nähdyt
+ * vihollisen sota-alukset upotetaan ensin koko vartiolaivastolla, kun se on 1,2 kertaa vahvempi (duty 'sweep'). Heikompi odottaa
+ * vahvistuksia telakan suojassa. 'go' = reitti on vapaa. Helppo ei kysy. Kokeiltiin myös saattuetta (maihinnousu odottaa, kunnes
+ * kotona on saattajia 80 % nähdyn laivaston voimasta), mutta se jätti kaikki kuusi tavallinen–tavallinen-ottelua ratkaisematta ja
+ * kasvatti kultavarastoja (docs/VAIHE6.md, Saariston maihinnousut).
+ */
+export function sweepGate(m: Mind, nav: Naval, from: Vec, drop: Vec): 'go' | 'wait' {
+  const f = nav.fleet;
+  f.sweepAt = m.tick;
+  const sweepers = warships(m).filter((u) => dutyOf(f, u) === 'sweep');
+  if (m.skill.landing === 'bare') return 'go';
+  const foes = armedFoes(m).filter((o) => offRoute(o, from, drop) < 18 || gap(o, drop) < 25);
+  if (foes.length === 0) { for (const u of sweepers) f.duty.set(u.id, 'guard'); return 'go'; }
+  const fit = warships(m).filter((u) => u.live && u.hp > u.maxHp * 0.5 && u.kind !== 'fireShip' && u.kind !== 'submarine' && (dutyOf(f, u) === 'guard' || dutyOf(f, u) === 'sweep'));
+  if (seaPower(m, fit) < foeSeaPower(m, foes) * 1.2) {
+    // Heikompi: vahvistuksia odotetaan telakan suojassa.
+    for (const u of sweepers) f.duty.set(u.id, 'guard');
+    return 'wait';
+  }
+  const t = least(foes, (o) => gap(o, from))!;
+  for (const u of fit) { if (dutyOf(f, u) !== 'sweep') f.stats.sweeps++; f.duty.set(u.id, 'sweep'); }
+  tell(m, f, fit, `sweep${t.id}`, 8, (us) => order(m, us, 'attack', [{ x: t.x, y: t.y }], { targetId: t.id }));
+  return 'wait';
+}
+/** Lakaisijat, joilla ei ole enää tehtävää (maihinnousu lähti tai odotus päättyi), palaavat vartioon. */
+export function endSweep(m: Mind, nav: Naval): void {
+  for (const u of warships(m)) if (dutyOf(nav.fleet, u) === 'sweep') nav.fleet.duty.set(u.id, 'guard');
 }
 
 // ---- Rannan tyhjennys (vaikea) ----
