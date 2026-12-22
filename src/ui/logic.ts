@@ -357,7 +357,7 @@ export interface Summary {
 export const STANCES: readonly Stance[] = ['dontAttack', 'whenAttacked', 'fireAtWill'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'powderCart',
   'giant', 'skeleton', 'skeletonArcher', 'skeletonRider', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'flagship', 'battleship', 'antiAirShip', 'fighterShip', 'fireShip', 'submarine', 'minelayer', 'transportShip', 'mole', 'spy', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'decoy', 'scout', 'messenger', 'pigeon', 'worker'];
-const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'dismantle', 'gold', 'wood', 'riders', 'shuttle', 'follow', 'moving', 'idle'];
+const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'dismantle', 'gold', 'wood', 'riders', 'shuttle', 'unload', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 
 export function summarize(units: readonly OwnView[], requested: ReadonlyMap<number, Requested> = new Map()): Summary {

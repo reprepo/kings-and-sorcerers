@@ -99,6 +99,10 @@ describe('ottelun kyltit', () => {
     expect(matchNotice(net(s), 99_000)!.text).toMatch(/ 0 s/);
     expect(matchNotice(net(s, { connection: 'retrying', lostAt: 5000 }), 15_000)).toMatchObject({ title: 'Yhteys katkesi', button: 'leave', text: expect.stringMatching(/50 s/) });
   });
+  it('hiljaiseksi jäänyttä luojaa odotetaan, mutta katkos menee edelle', () => {
+    expect(matchNotice(net({}, { hostQuiet: true }), 2000)).toMatchObject({ title: 'Odotetaan huoneen luojaa…', button: 'leave', enabled: true });
+    expect(matchNotice(net({}, { hostQuiet: true, connection: 'retrying', lostAt: 0 }), 2000)?.title).toBe('Yhteys katkesi');
+  });
   it('tauot taipuvat', () => { expect([3, 1, 0].map(pausesText)).toEqual(['Voit pyytää taukoa vielä 3 kertaa.', 'Voit pyytää taukoa vielä 1 kerran.', 'Olet käyttänyt kaikki taukosi.']); });
 });
 

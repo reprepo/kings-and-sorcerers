@@ -27,7 +27,7 @@ import { slotsAround, walkable } from './path';
 import { sameIsland } from './regions';
 import { T, TPS, inMap, idx, type UnitKind, type Vec } from './types';
 import { stunAtLeast } from './shield';
-import { dist, maxHpOf, vec, type Unit, type World } from './world';
+import { dist, holdOf, maxHpOf, vec, type Unit, type World } from './world';
 
 /** Näin läheltä joukko nousee kuljetukseen. */
 export const BOARD_REACH = 2;
@@ -247,6 +247,11 @@ export function sinkCargo(w: World): void {
   const units = w.units;
   for (let i = 0; i < units.length; i++) {
     const c = units[i];
+    if (c.dead && c.loads) { // sukkulan ruumassa olleet kuormat menetetään, ja omistaja kuulee siitä (belief.ts)
+      const lost = holdOf(c);
+      c.loads = null;
+      if (lost) w.news.push({ kind: 'holdLost', owner: c.owner, what: null, at: vec(c), unitId: c.id, ...lost });
+    }
     if (c.cargo.length === 0) continue;
     if (c.dead) {
       const riders = c.cargo.map((id) => w.byId.get(id)).filter((p): p is Unit => p !== undefined && !p.dead && p.aboard === c.id);

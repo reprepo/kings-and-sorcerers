@@ -46,7 +46,12 @@ export interface SupabaseTransportOptions {
   host?: () => SocketLike;
   /** Ottelu tallennetaan, jotta luoja voi palata (host-save.ts). */
   save?: HostSave;
+  /** Luojalle: kutsutaan, kun sivun sulkeutuessa vieraille lähtevä tieto muuttuu (sendWill). */
+  will?: (w: HostWill) => void;
 }
+
+/** Mitä luojan sivu kertoo vieraille sulkeutuessaan: vieraiden kanavat ja jäävätkö he odottamaan luojan paluuta. */
+export interface HostWill { topics: string[]; keep: boolean }
 
 /** Yksi kehys koottua viestiä varten: t = teksti, b = base64-koodatut tavut. */
 interface Item { k: 't' | 'b'; d: string }
@@ -58,6 +63,34 @@ export const defaultStore = (): TokenStore | null => { try { return globalThis.s
 
 const roomTopic = (code: string): string => `${CHANNEL_PREFIX}${code}`;
 const peerTopic = (code: string, peerId: string): string => `${CHANNEL_PREFIX}${code}-${peerId}`;
+
+/** Luojan viimeinen viesti vieraalle. keep = ottelu on tallessa: vieraat odottavat luojan paluuta. Muuten huone loppui. */
+const farewell = (keep: boolean): Record<string, unknown> => (keep ? { kind: 'close', code: CLOSE.hostAway } : { kind: 'close', code: 1000, gone: true });
+
+/**
+ * Sulkeutuvan sivun viesti vieraille Supabasen REST-rajapinnan kautta. Workerin websocketin viesti ei lähde luotettavasti,
+ * kun sivu sulkeutuu tai latautuu uudestaan, mutta pääsäikeen keepalive-pyyntö lähtee loppuun asti sivun sulkeuduttuakin
+ * (selaimessa mitattuna vieras sai sen 0,1–0,2 s:ssa). Kaikki vieraat saavat tiedon yhdellä pyynnöllä.
+ */
+export function willRequest(url: string, key: string, will: HostWill): { url: string; init: RequestInit } {
+  const payload = farewell(will.keep);
+  return {
+    url: `${url.replace(/\/+$/, '')}/realtime/v1/api/broadcast`,
+    init: {
+      method: 'POST',
+      keepalive: true,
+      headers: { apikey: key, 'Content-Type': 'application/json' }, // julkinen avain riittää julkiselle kanavalle
+      body: JSON.stringify({ messages: will.topics.map((topic) => ({ topic, event: 's2c', payload, private: false })) }),
+    },
+  };
+}
+
+/** Lähettää willRequestin. Epäonnistuminen ei haittaa: vieras huomaa luojan poissaolon silloinkin hiljaisuudesta. */
+export function sendWill(url: string, key: string, will: HostWill, send: typeof fetch = globalThis.fetch): void {
+  if (will.topics.length === 0 || typeof send !== 'function') return;
+  const r = willRequest(url, key, will);
+  try { void send(r.url, r.init).catch(() => {}); } catch { /* sivu sulkeutuu jo */ }
+}
 
 export function toBase64(bytes: Uint8Array): string {
   const parts: string[] = [];
@@ -144,11 +177,24 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
   let closed = false;
   let subTimer: ReturnType<typeof setTimeout> | null = null;
   let chunkSeq = 1;
+  let willKeep: boolean | null = null, willDirty = true; // viimeksi kerrottu sendWill-tieto
+
+  /** Kertoo o.willille vieraiden kanavat ja ottelun tallessa olon, kun jompikumpi muuttuu. Halpa: kutsutaan joka lähetyksellä. */
+  const noteWill = (): void => {
+    if (!o.will || closed) return;
+    const keep = hub.resumable;
+    if (!willDirty && keep === willKeep) return;
+    willDirty = false;
+    willKeep = keep;
+    const topics = [...peers].filter(([, p]) => p.ready && !p.closed).map(([id]) => peerTopic(roomCode, id));
+    o.will({ topics, keep });
+  };
 
   /** Lähettää vieraalle kootut kehykset järjestyksessä: pienet yhtenä viestinä, suuret paloina. */
   const flushPeer = (peer: RemotePeer): void => {
     if (peer.flushTimer) { clearTimeout(peer.flushTimer); peer.flushTimer = null; }
     if (peer.closed || !peer.ready || peer.batch.length === 0) return;
+    noteWill();
     const items = peer.batch;
     peer.batch = [];
     peer.batchLen = 0;
@@ -197,6 +243,8 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
     peer.batch = [];
     peer.channel.close();
     peers.delete(peerId);
+    willDirty = true;
+    noteWill();
     if (notifyHub) peer.link.closed();
   };
 
@@ -237,8 +285,10 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
       if (closed || peer.closed) return;
       if (status === 'SUBSCRIBED') {
         peer.ready = true;
+        willDirty = true;
         if (peer.subTimer) { clearTimeout(peer.subTimer); peer.subTimer = null; }
         flushPeer(peer);
+        noteWill();
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         dropPeer(peerId, true);
       }
@@ -272,7 +322,7 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
       clearInterval(peer.beat);
       if (peer.subTimer) clearTimeout(peer.subTimer);
       flushPeer(peer);
-      if (peer.ready) peer.channel.send('s2c', keep ? { kind: 'close', code: CLOSE.hostAway } : { kind: 'close', code: 1000, gone: true });
+      if (peer.ready) peer.channel.send('s2c', farewell(keep));
       peer.closed = true;
       peer.batch = [];
       peer.channel.close();
@@ -307,7 +357,7 @@ export function createSupabaseHost(o: SupabaseTransportOptions): HostSocket {
         if (!peer.ready || peer.closed) continue;
         flushPeer(peer);
         // Ottelu on tallessa: vieraat odottavat luojan paluuta. Muuten huone loppuu heti.
-        peer.channel.send('s2c', keep ? { kind: 'close', code: CLOSE.hostAway } : { kind: 'close', code: 1000, gone: true });
+        peer.channel.send('s2c', farewell(keep));
       }
     },
   };
