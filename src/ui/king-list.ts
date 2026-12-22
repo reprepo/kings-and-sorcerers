@@ -14,7 +14,7 @@ export function seenText(seenAt: number | null, tick: number, inSight: boolean):
   if (inSight) return tr('in sight', 'näkyy nyt');
   if (seenAt === null) return tr('not seen yet', 'ei vielä nähty');
   const min = Math.floor(Math.max(0, tick - seenAt) / TPS / 60);
-  return min < 1 ? tr('seen less than a minute ago', 'nähty alle minuutti sitten') : tr(`seen ${min} min ago`, `nähty ${min} min sitten`);
+  return min < 1 ? tr('seen a moment ago', 'nähty hetki sitten') : tr(`seen ${min} min ago`, `nähty ${min} min sitten`);
 }
 
 /** Kuninkaat puolittain: oma ensin, muut pelaajien järjestyksessä. null, jos näkymä ei kerro kuninkaita. */

@@ -66,7 +66,7 @@ describe('kuningasluvut', () => {
     expect(s.foes.find((r) => r.id === 1)!.note).toBe('näkyy nyt');
     mine.x = home.x; mine.y = home.y;
     a.run(TPS * 5);
-    expect(kingSides(a.view(2))!.foes.find((r) => r.id === 1)!.note).toBe('nähty alle minuutti sitten');
+    expect(kingSides(a.view(2))!.foes.find((r) => r.id === 1)!.note).toBe('nähty hetki sitten');
     expect(seenText(null, 0, false)).toBe('ei vielä nähty');
     expect(seenText(0, TPS * 60 * 3, false)).toBe('nähty 3 min sitten');
   });
