@@ -1839,7 +1839,7 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 @media (max-height: 800px) {
   .dev-paneeli { width: 372px; gap: 6px; }
   .dev-sisus { gap: 7px; }
-  .dev-lista { gap: 1px; }
+  .dev-paneeli .dev-lista { gap: 1px; }
 }
 .ylapalkki .dev-nappi { padding-inline: 7px; }
 .ylapalkki.tiivis-4 .dev-merkki { display: none; } /* kapealla näytöllä punainen nappi on merkki */

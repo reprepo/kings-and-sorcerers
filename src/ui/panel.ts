@@ -394,7 +394,7 @@ export class Panel {
     this.draw(state);
     const { units, building, mine } = state;
     if (this.editor) this.fit.update(this.editor, 'muokkaus');
-    else if (units.length) this.fit.update(this.box, units.map((u) => u.id).join());
+    else if (units.length) this.fit.update(this.box, units.length === 1 ? `${units[0]!.id}` : [...new Set(units.map((u) => u.kind))].sort().join()); // kaatuminen taistelussa ei vaihda leveyttä
     else this.fit.update(building ? this.building.el : mine ? this.mine.el : null, building ? `r${building.all.map((b) => b.id).join()}` : 'kaivos');
   }
   private editor: HTMLElement | null = null;
