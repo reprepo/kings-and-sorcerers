@@ -70,7 +70,8 @@ function inform(w: World): void {
   w.news = []; w.changed = [];
 }
 
-function forgetCaches(): void { forgetCombatCaches(); forgetMarchCache(); forgetNavalCaches(); }
+/** Kaikki simulaation välitulokset uusiksi: maailma on muuttunut askelten välissä. */
+export function forgetCaches(): void { forgetCombatCaches(); forgetMarchCache(); forgetNavalCaches(); }
 
 /** Poistaa yksikön ilman kuolemaa: kukaan ei kuule siitä mitään. */
 function erase(w: World, u: Unit): void {

@@ -127,14 +127,14 @@ describe('laajentuminen otteluissa', () => {
     const normal = play('mitta6', ['normal', 'normal'], 13, 'noble');
     expect(normal[0]).toBeGreaterThanOrEqual(3);
     expect(normal[1]).toBeGreaterThanOrEqual(2);
-  }, 120_000);
+  }, 600_000);
 
   // Helppo laajentuu maltillisemmin, mutta aiemmin kuin ennen (ennen 10,6 ja 11,3 minuuttia, nyt 8,9 ja 9,8).
   it('Classic: helpot tekoälyt laajentuvat kumpikin ennen 11. minuuttia', () => {
     const easy = play('mitta2', ['easy', 'easy'], 11, 'noble');
     expect(easy[0]).toBeGreaterThanOrEqual(2);
     expect(easy[1]).toBeGreaterThanOrEqual(2);
-  }, 120_000);
+  }, 600_000);
 
   // Kun aloituskaivosten kulta nousi 5000:sta 8500:aan, siemenen saari4 viides päärakennus jäi tekemättä (4 kpl), mutta siemen saari1
   // nousi kahdesta viiteen (viides 17,0 minuutilla). 19.12. faction-kertoimilla saari1 jäi neljään ja saari6 nousi neljästä kuuteen;
@@ -142,5 +142,5 @@ describe('laajentuminen otteluissa', () => {
   // Tallin jälkeen saari6 jäi neljään ja saari5 nousi viidestä kuuteen; 16 siemenen keskiarvo pysyi samana (3,3, docs/VAIHE6.md, Talli).
   it('Saaristo: vaikea valtaa saaria ja laajentuu niin, että päärakennuksia on 18. minuutilla vähintään viisi', () => {
     expect(play('saari5', ['hard', 'normal'], 18, 'brute', 'archipelago')[0]).toBeGreaterThanOrEqual(5);
-  }, 120_000);
+  }, 600_000);
 });

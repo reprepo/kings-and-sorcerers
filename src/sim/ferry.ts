@@ -5,20 +5,27 @@
 //   matkustaja kävelee omalle paikalleen rantaan ja odottaa.
 // - lautan käsky: move noutorantaan + unload (Step.riders) kohderantaan. Purkumatka alkaa, kun kaikki ovat kyydissä eikä
 //   kukaan ole enää tulossa, tai kun viimeisestä noususta (tai saapumisesta) on kulunut FERRY_WAIT. Purun jälkeen lautta jää rantaan.
-// - lautan uusi käsky perii lautan: matkustajat jatkavat alkuperäistä käskyään kuten ilman lauttaa (kävelevät rantaan).
-//   Matkustajan uusi käsky perii vain sen osuuden: lautta ei odota sitä.
+// - lautan uusi käsky perii lautan: matkustajat jatkavat alkuperäistä käskyään kuten ilman lauttaa (kävelevät rantaan), ja
+//   kyydissä jo olevat jäävät kyytiin pelaajan purettaviksi. Matkustajan uusi käsky perii vain sen osuuden: lautta ei odota sitä.
+// - matkustajien käsky lähtee ennen lautan käskyä. Jos sitä ei voi viedä kenellekään (ei viestinviejää), lauttaa ei kutsuta; jos
+//   lautalle ei jää viejää, matkustajat jatkavat ilman sitä. Lautta odottaa vain niitä, joiden käsky on omistajan tiedon mukaan perillä
+//   tai matkalla.
+// - matkustaja ei odota loputtomiin: jos lautta ei ole noutorannassa määräaikaan (Step.ferryBy: lautan käskyn vienti ja matka väljästi)
+//   mennessä, se jatkaa käskyään ilman lauttaa ja pelaaja kuulee siitä (ferryLate).
+// - keruukäsky saarelle, jolla ei ole varastoa: lautta jää työläisten sukkulaksi (ks. Sukkulointi alempana).
 // - saman ryhmän uusi käsky käyttää ryhmän omaa lauttaa: noutoa odottava lautta saa uuden kohteen, ja jo lähtenyt vie
 //   kyydissä olevat uuteen kohteeseen (Redirect). Tiedustelija soutaa itse, joten se ei tarvitse lauttaa.
 // - vapaa = oma, ei käskyä, ei lastia. Laivat ensin (meri on niiden työtä ja niihin mahtuu yhtä paljon), lähin ensin;
 //   ilmakuljetus on varalla, kun sopivaa laivaa ei ole. Ryhmälle, joka ei mahdu yhteen, otetaan useampi.
 // - vain pelaajan käsky (CommandSpec.ferry) ja vain Saaristossa. Tekoälyllä on omat kuljetuksensa (ai/naval.ts, ai/air.ts).
 // - saaret lasketaan pelaajan kartasta: kaukana tunnetusta maasta oleva tuntematon on vettä (kuten ai/isles.ts).
-import { TRANSPORT_SLOTS, canBoard, canRow, cargoSize } from './data';
+import { TRANSPORT_SLOTS, canBoard, canRow, cargoSize, isMain } from './data';
 import { follow, halt, holdPost, plan } from './movement';
-import { computeRegions, shoreAt, seaAt, isSea, type Regions } from './regions';
-import { T, TPS, idx, inMap, mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
+import { centreOf, nearestBuilding, nearestDrop } from './places';
+import { computeRegions, sameIsland, shoreAt, seaAt, isSea, type Regions } from './regions';
+import { T, TPS, idx, inMap, mapSizeOf, type FerryDuty, type PlayerId, type UnitKind, type Vec } from './types';
 import { flies } from './units';
-import { dist, vec, type Unit, type World } from './world';
+import { dist, vec, type Building, type Gather, type Unit, type World } from './world';
 
 /** Näin kauan lautta odottaa noutorannassa saapumisen tai viimeisen nousun jälkeen. */
 export const FERRY_WAIT = 20 * TPS;
@@ -192,6 +199,21 @@ export function ferryCall(c: Unit, seq: number): FerryCall {
   return 'gone';
 }
 
+/**
+ * Matkustaja on odottanut lauttaa määräaikaan (Step.ferryBy) asti, eikä lautta ole noutorannassa: viejä on voinut kadota, lautta
+ * upota tai jäädä matkalle. Määräaika riippuu vain kuluneesta ajasta, joten luopuminen ei paljasta omistajalle kaukaisen lautan kohtaloa.
+ */
+export function ferryLate(w: World, u: Unit, c: Unit | undefined): boolean {
+  const s = u.current!, lift = s.ferry;
+  if (lift === undefined || lift === NO_FERRY || s.ferryBy === undefined || w.tick < s.ferryBy) return false;
+  return !c || c.dead || c.owner !== u.owner || c.thrall !== null || !c.received.has(lift) || ferryCall(c, lift) === 'wait';
+}
+/** Matkustaja luopuu lautasta ja jatkaa käskyään ilman sitä. Omistaja kuulee siitä, kun joukko on yhteydessä. */
+export function abandonFerry(w: World, u: Unit): void {
+  u.current = { ...u.current!, ferry: NO_FERRY }; // vaihe voi olla yhteinen muiden kanssa
+  w.news.push({ kind: 'ferryLate', owner: u.owner, what: null, at: vec(u), unitId: u.id });
+}
+
 /** Matkustaja odottaa lauttaa omalla paikallaan rannassa (ilmakuljetusta paikallaan). restUntil -1 = perillä. */
 export function waitAshore(w: World, u: Unit): void {
   const s = u.current!, slot = s.slots.get(u.id) ?? s.dest;
@@ -201,9 +223,10 @@ export function waitAshore(w: World, u: Unit): void {
   holdPost(w, u);
 }
 
-/** Onko matkustaja yhä tulossa tämän lautan kyytiin: käsky on vielä matkalla, tai nousu tähän lauttaan on menossa tai jonossa. */
-function coming(p: Unit, c: Unit, seq: number, riderSeq: number): boolean {
-  if (!p.received.has(riderSeq)) return true;
+/** Onko matkustaja yhä tulossa tämän lautan kyytiin: käsky on omistajan tiedon mukaan vielä matkalla, tai nousu tähän lauttaan
+ *  on menossa tai jonossa. Käsky, jota ei enää viedä (viejä palasi ilman sitä tai se korvattiin), ei tuo ketään. */
+function coming(w: World, p: Unit, c: Unit, seq: number, riderSeq: number): boolean {
+  if (!p.received.has(riderSeq)) return ferryPending(w, p, p.id, riderSeq);
   const mine = (s: { kind: string; targetId: number; ferry?: number } | null): boolean => !!s && s.kind === 'board' && s.targetId === c.id && s.ferry === seq;
   return mine(p.current) || p.queue.some(mine);
 }
@@ -226,7 +249,7 @@ export function ferryHold(w: World, c: Unit): boolean {
     const p = w.byId.get(id);
     if (!p || p.dead) continue;
     if (p.aboard === c.id) aboard++;
-    else if (p.aboard === 0 && coming(p, c, s.seq, f.seq)) waiting++;
+    else if (p.aboard === 0 && coming(w, p, c, s.seq, f.seq)) waiting++;
   }
   if (aboard > st.aboard) { st.aboard = aboard; st.until = w.tick + FERRY_WAIT; }
   if (waiting > 0 && w.tick < st.until) { holdPost(w, c); return true; }
@@ -236,4 +259,138 @@ export function ferryHold(w: World, c: Unit): boolean {
   c.active = null;
   c.stepDone = true;
   return true;
+}
+
+/** Autolautan tehtävä näkymää varten: odottaa kyytiläisiä noutorannassa tai sukkuloi työläisille. */
+export const dutyOf = (u: Unit): FerryDuty | null =>
+  (u.current?.riders && u.ferry?.seq === u.current.seq && !u.ferry.left ? 'riders' : u.shuttle ? 'shuttle' : null);
+
+// ---- Sukkulointi ----
+// Keräämään toiselle saarelle viedyt työläiset eivät pääse kotisaaren varastoon. Jos saarella ei ole omaa päärakennusta (puulle
+// kelpaa myös saha), lautta jää purkurantaan työläisten sukkulaksi: täysi työläinen kävelee rantaan ja luovuttaa kuormansa lautan
+// ruumaan (Unit.loads). Kun jokainen on tuonut kuorman tai viimeisestä luovutuksesta on kulunut SHUTTLE_WAIT, lautta vie kuormat
+// kotisaaren rantaan lähimmän varaston kohdalle, purkaa ne pelaajalle ja palaa laituriin. Tyhjänä se ei lähde. Työläiset, joiden
+// kuorma valmistuu lautan ollessa matkalla, odottavat rannassa.
+// Sukkulointi päättyy, kun pelaaja antaa lautalle käskyn (orders.ts), kun kukaan ei enää tarvitse sitä (työläiset saivat muun käskyn,
+// kaatuivat tai saarelle valmistui oma varasto) tai kun lautta tuhoutuu. Ruumaan jääneet kuormat puretaan, kun kuljetus seuraavan
+// kerran pysähtyy varastosaaren rantaan (unloadHold).
+
+/** Näin kauan lautta odottaa laiturissa viimeisen luovutuksen jälkeen, ennen kuin se vie vajaan ruuman kotiin. */
+export const SHUTTLE_WAIT = 15 * TPS;
+const UNLOAD_NEAR = 4;    // näin läheltä varastosaaren maata kuljetus purkaa ruumansa
+const CHECK_EVERY = 10;   // näin usein sukkulan työläisten tilanne tarkistetaan
+
+const takes = (b: Building, what: Gather['kind']): boolean => b.done && b.hp > 0 && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill'));
+
+/** Pelaajan lähin kuorman vastaanottava rakennus samalla saarella kuin at. Muualla kuin Saaristossa sama kuin nearestDrop. */
+export function islandDrop(w: World, owner: PlayerId, at: Vec, what: Gather['kind']): Building | null {
+  if (w.mapKind !== 'archipelago') return nearestDrop(w, owner, at, what);
+  return nearestBuilding(w, at, (b) => b.owner === owner && takes(b, what) && sameIsland(w.regions, at, centreOf(b)));
+}
+
+/** Tarvitseeko työläinen sukkulaa: se kerää saarella, jolla ei ole sen kuormalle varastoa. */
+const needsShuttle = (w: World, p: Unit): boolean =>
+  w.mapKind === 'archipelago' && p.gather !== null && !islandDrop(w, p.owner, p, p.carrying ?? p.gather.kind);
+
+/** Lautta, joka sukkuloi tämän työläisen kuormia. null = ei mikään. */
+export function shuttleOf(w: World, u: Unit): Unit | null {
+  for (const c of w.units) if (c.shuttle && !c.dead && c.owner === u.owner && c.thrall === null && c.shuttle.workers.includes(u.id)) return c;
+  return null;
+}
+
+/** Autolautta purki keräämään lähteneet työläiset saarelle, jolla ei ole varastoa: lautta jää niiden sukkulaksi. */
+export function startShuttle(w: World, c: Unit, landed: readonly Unit[]): void {
+  const workers = landed.filter((p) => !p.dead && p.aboard === 0 && needsShuttle(w, p));
+  if (workers.length === 0) return;
+  const board = vec(workers.slice().sort((a, b) => dist(a, c) - dist(b, c) || a.id - b.id)[0]);
+  c.shuttle = { workers: workers.map((p) => p.id), dock: vec(c), board: c.kind === 'airTransport' ? vec(c) : board, home: null, leg: 'dock', lastAt: w.tick, handed: 0 };
+  halt(c);
+  c.post = vec(c);
+}
+
+/** Kuljetus liikkuu kohti pistettä. true = perillä tai lähemmäs ei pääse. */
+function travel(w: World, c: Unit, to: Vec): boolean {
+  if (c.goal) {
+    if (!follow(w, c)) return false;
+    halt(c);
+    c.post = vec(c);
+    return true;
+  }
+  if (dist(c, to) <= 1) { c.post = vec(c); return true; }
+  plan(w, c, to);
+  return false;
+}
+
+/** Purkupaikka kotisaarella: lähimmän ruuman kuormat vastaanottavan rakennuksen saaren ranta sen kohdalla. null = ei mitään. */
+function homeBerth(w: World, c: Unit): Vec | null {
+  const l = c.loads!, what: Gather['kind'] = l.gold > 0 ? 'gold' : 'wood', r = w.regions, map = w.ground[c.team];
+  const drops = w.buildings.filter((b) => b.owner === c.owner && takes(b, what))
+    .sort((a, b) => dist(c, centreOf(a)) - dist(c, centreOf(b)) || a.id - b.id);
+  const sea = seaAt(r, c);
+  for (const b of drops) {
+    const island = shoreAt(r, centreOf(b));
+    if (island === 0) continue;
+    const spot = c.kind === 'airTransport' ? landing(r, map, island, centreOf(b)) : sea ? beach(r, map, island, sea, centreOf(b), [])?.water ?? null : null;
+    if (spot) return spot;
+  }
+  return null;
+}
+
+/** Kuljetus purkaa ruumansa pelaajalle, jos se on sellaisen saaren rannassa, jolla on kuormat vastaanottava oma rakennus. */
+export function unloadHold(w: World, c: Unit): void {
+  const l = c.loads;
+  if (!l) return;
+  const r = w.regions, N = w.mapSize, cx = Math.floor(c.x), cy = Math.floor(c.y), isles = new Set<number>();
+  for (let y = cy - UNLOAD_NEAR; y <= cy + UNLOAD_NEAR; y++) for (let x = cx - UNLOAD_NEAR; x <= cx + UNLOAD_NEAR; x++) {
+    if (inMap(x, y, N) && r.island[idx(x, y, N)] !== 0) isles.add(r.island[idx(x, y, N)]);
+  }
+  if (isles.size === 0) return;
+  const ok = (what: Gather['kind']): boolean => w.buildings.some((b) => b.owner === c.owner && takes(b, what) && isles.has(shoreAt(r, centreOf(b))));
+  const p = w.players[c.owner];
+  if (l.gold > 0 && ok('gold')) { p.gold += l.gold; l.gold = 0; }
+  if (l.wood > 0 && ok('wood')) { p.wood += l.wood; l.wood = 0; }
+  if (l.gold + l.wood === 0) c.loads = null;
+}
+
+/** Sukkuloivan lautan askel, kun sillä ei ole käskyä. */
+export function shuttleStep(w: World, c: Unit): void {
+  const s = c.shuttle!;
+  if ((w.tick + c.id) % CHECK_EVERY === 0) {
+    s.workers = s.workers.filter((id) => {
+      const p = w.byId.get(id);
+      return !!p && !p.dead && p.owner === c.owner && p.thrall === null && p.aboard === 0 && sameIsland(w.regions, p, s.board) && needsShuttle(w, p);
+    });
+  }
+  const loaded = !!c.loads && c.loads.gold + c.loads.wood > 0;
+  if (s.workers.length === 0 && !loaded) { c.shuttle = null; halt(c); c.post = vec(c); return; } // kukaan ei enää tarvitse sitä
+  if (s.leg === 'toDock') {
+    if (travel(w, c, s.dock)) { s.leg = 'dock'; s.lastAt = w.tick; }
+    return;
+  }
+  if (s.leg === 'home') {
+    if (!travel(w, c, s.home!)) return;
+    unloadHold(w, c);
+    s.home = null;
+    s.leg = 'toDock';
+    if (s.workers.length === 0) { c.shuttle = null; c.post = vec(c); }
+    return;
+  }
+  holdPost(w, c);
+  if (!loaded || (s.workers.length > 0 && s.handed < s.workers.length && w.tick - s.lastAt < SHUTTLE_WAIT)) return;
+  const home = homeBerth(w, c);
+  if (!home) { s.lastAt = w.tick; return; } // varastoa ei ole: odotetaan, että sellainen valmistuu
+  s.home = home; s.leg = 'home'; s.handed = 0;
+  halt(c);
+}
+
+/** Paikka, johon sukkulan työläinen kävelee luovuttamaan kuormansa tai odottamaan lauttaa. */
+export const shuttleBoard = (c: Unit): Vec => c.shuttle!.board;
+/** Onko sukkula laiturissa vastaanottamassa kuormia. */
+export const shuttleDocked = (c: Unit): boolean => c.shuttle?.leg === 'dock';
+/** Työläinen luovuttaa kuorman sukkulan ruumaan. */
+export function handLoad(w: World, c: Unit, what: Gather['kind'], amount: number): void {
+  const l = c.loads ??= { gold: 0, wood: 0 };
+  l[what] += amount;
+  c.shuttle!.handed++;
+  c.shuttle!.lastAt = w.tick;
 }

@@ -2,6 +2,7 @@
 // Vihollisen nimi näkyy vain, kun sen kuningas näkyy. Kuljetuksen kyydissä olevan kuninkaan nimen näkevät vain liittolaiset:
 // vihollisen näkymässä ei kerrota, kuka kyydissä on.
 import { PLAYER_COLOR_HEX, type Faction, type GameView, type PlayerId, type UnitKind, type Vec } from '../sim/types';
+import { shownName } from '../i18n';
 import { h } from './dom';
 
 export interface KingLabel {
@@ -22,7 +23,7 @@ export function kingLabels(v: GameView, a: number): KingLabel[] {
   const allies = new Map((v.allies ?? (v.ally ? [v.ally] : [])).map((p) => [p.id, p]));
   const who = (owner: PlayerId | undefined, foe: boolean): { name: string; color: string } | null => {
     if (owner === undefined) return null;
-    const p = players.get(owner), name = (p?.name ?? allies.get(owner)?.name ?? '').trim();
+    const p = players.get(owner), name = shownName((p?.name ?? allies.get(owner)?.name ?? '').trim());
     if (!name) return null;
     // Kaksinpelissä joukoilla ei ole pelaajaväriä: oma puoli piirretään sinisenä ja vihollinen punaisena paikasta riippumatta.
     const color = v.playerColor === undefined ? (foe ? 1 : 0) : p?.color ?? allies.get(owner)?.color ?? owner;

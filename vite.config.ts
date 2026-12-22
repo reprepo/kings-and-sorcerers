@@ -8,6 +8,7 @@ export default defineConfig({
   // Kehityspalvelin välittää verkkopelin yhteyden palvelimelle, jonka `npm run host` käynnistää.
   server: { proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } } },
   test: {
+    testTimeout: 30_000, // rinnakkainen kuorma moninkertaistaa kestot; oletus 5 s katkaisi terveitäkin testejä
     // Suorituskykytestit ajetaan vasta muiden jälkeen ja yksi tiedosto kerrallaan, ettei rinnakkainen kuorma vääristä mittauksia.
     projects: [
       { extends: true, test: { name: 'perus', include: ['tests/**/*.test.ts'], exclude: [...configDefaults.exclude, 'tests/speed.test.ts'], sequence: { groupOrder: 0 } } },

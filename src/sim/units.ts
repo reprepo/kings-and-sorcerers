@@ -198,7 +198,8 @@ export const hitsBuildings = (weapon: Weapon): boolean => weapon.building > 0;
 /** Ilmassa, kyydissä tai vedessä: ei kävele maassa, joten ei huku, ei jätä jälkiä eikä hidastu mudassa. */
 export const offGround = (u: Placed): boolean => flies(u.kind) || Boolean(u.aboard) || isShip(u.kind) || Boolean(u.rowing);
 /** Kulkutapa: lentävä lentää, laiva purjehtii, kaivautunut kaivaa, Saariston lähetti ja scout soutavat tarvittaessa, muut kävelevät. */
-export const wayOf = (u: Placed): Way => (flies(u.kind) ? 'fly' : isShip(u.kind) ? 'sail' : u.burrowed ? 'dig' : u.oars ? 'row' : 'walk');
+const HULL = Object.fromEntries((Object.keys(STATS) as UnitKind[]).map((k) => [k, flies(k) ? 'fly' : isShip(k) ? 'sail' : null])) as Record<UnitKind, 'fly' | 'sail' | null>; // kysytään joka joukolta monta kertaa askeleessa
+export const wayOf = (u: Placed): Way => HULL[u.kind] ?? (u.burrowed ? 'dig' : u.oars ? 'row' : 'walk');
 /** Alussa saapuva oppilas (safe) pysyy scoutin vauhdissa perille asti. */
 export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : u.rowing ? ROW_SPEED / TPS : STATS[u.safe ? 'scout' : u.kind].speed * (u.shieldWall ? SHIELD_WALL.speed : 1));
 

@@ -35,6 +35,12 @@ export function clearChart(c: Chart): void {
 /** Merkitsee kartan kokonaan käsiteltäväksi (kun siihen kirjoitetaan drawDiscin ohi). */
 export function unbindChartBounds(c: Chart): void { chartBounds.delete(c); }
 
+/** Kertoo, että karttaan kirjoitettiin nämä ruudut drawDiscin ohi: muuten ne jäisivät siirtämättä ja tyhjentämättä. */
+export function coverTiles(c: Chart, tiles: readonly number[]): void {
+  const b = chartBounds.get(c);
+  if (b) for (const t of tiles) { if (t < b.min) b.min = t; if (t > b.max) b.max = t; }
+}
+
 /** Piirtää oikean maaston ympyrään (ruudun keskipiste ratkaisee). Palauttaa, muuttuiko maasto. */
 export function drawDisc(chart: Chart, truth: Uint8Array, x: number, y: number, r: number, tick: number): boolean {
   let changed = false;

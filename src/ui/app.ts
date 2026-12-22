@@ -18,7 +18,7 @@ import { randomSeed } from './logic';
 import { Match } from './match';
 import { StartMenu } from './menus';
 import { codeFromHash } from './online';
-import { pickBotNames } from '../sim/bot-names';
+import { botTitle, pickBotNames } from '../sim/bot-names';
 import { fixLineup, lineupOf, loadSettings, saveSettings, type Settings } from './settings';
 import { MenuShowcase } from './showcase';
 
@@ -132,7 +132,7 @@ export class App {
       const code = seed || randomSeed();
       // Botit saavat joka ottelussa uudet hauskat nimet ottelun siemenestä.
       const funNames = pickBotNames(code, lineup.length - 1, cfg.name ? [cfg.name] : []);
-      const botName = lineup.map((p, i) => (p.bot ? funNames[i - 1]! : null));
+      const botName = lineup.map((p, i) => (p.bot ? (p.bot === 'practice' ? funNames[i - 1]! : botTitle(funNames[i - 1]!, p.bot)) : null));
       const nameOf = (i: number): string => botName[i] ?? (cfg.name || tr('You', 'Sinä'));
       const drill = practiceSetup(code, faction, mapSize, seasons, dayNight, climate);
       const { match, dev } = createLocalMatch(practice ? { ...drill, players: drill.players.map((p, i) => ({ ...p, name: nameOf(i) })) } : {

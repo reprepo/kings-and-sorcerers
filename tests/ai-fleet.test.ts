@@ -349,5 +349,5 @@ describe('Classic ja oikeat ottelut', () => {
     expect(built[0].submarine ?? 0).toBe(0);
     expect(built[1].fireShip ?? 0).toBe(0);
     expect(most[0].transportShip + most[1].transportShip).toBeGreaterThan(1);
-  }, 180_000);
+  }, 900_000);
 });

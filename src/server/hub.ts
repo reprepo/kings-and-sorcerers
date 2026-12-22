@@ -4,9 +4,9 @@ import {
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
-import { pickBotNames } from '../sim/bot-names';
-import type { Journal, JournalState, MatchRecord, RoomRecord, SavedMatch, SavedOccupant } from './journal';
-import { Runner, TIMING, type MatchLike, type RunnerRestore, type Timing } from './runner';
+import { botTitle, pickBotNames } from '../sim/bot-names';
+import type { Journal, JournalState, MatchRecord, RoomRecord, SavedImage, SavedMatch, SavedOccupant } from './journal';
+import { Runner, TIMING, type MatchLike, type AiMemory, type RunnerRestore, type Timing } from './runner';
 
 const randomBytes = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
 const randomHex = (n: number): string => Array.from(randomBytes(n), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -32,7 +32,7 @@ export interface Conn {
 export interface HubOptions {
   createMatch: (setup: MatchSetup) => MatchLike;
   /** Tekoäly paikalle. Ilman tätä tyhjää paikkaa ei voi antaa tekoälylle. */
-  createAi?: (game: Game, level: AiLevel, seed: string, shift: number) => { think(): void };
+  createAi?: (game: Game, level: AiLevel, seed: string, shift: number) => { think(): void } & Partial<AiMemory>;
   modes?: Mode[];
   timing?: Partial<Timing>;
   maxRooms?: number;
@@ -197,6 +197,8 @@ class Room {
     this.seats[i] = null;
     if (p.hold) clearTimeout(p.hold);
     this.hub.forget(p);
+    // Luojan selain ajaa huonetta: tarkoituksella poistuva luoja lopettaa sen, joten ottelua ei säilytetä paluuta varten.
+    if (this.host === p && this.phase === 'match') this.hub.options.journal?.end();
     if (this.host === p) this.host = this.humans.find((h) => h.conn) ?? this.humans[0] ?? null;
     tell(p.conn, { t: 'left' });
     p.conn = null;
@@ -217,9 +219,10 @@ class Room {
     if (this.cleanup) clearTimeout(this.cleanup);
     this.cleanup = this.humans.some((h) => h.conn) ? null : setTimeout(() => this.hub.close(this), this.hub.emptyRoomMs);
   }
-  dispose(): void {
+  /** keep = palvelin sammuu luojan yhteyden katkettua: kesken oleva ottelu jää talteen, jotta luoja voi palata. */
+  dispose(keep = false): void {
     if (this.cleanup) clearTimeout(this.cleanup);
-    if (this.runner) { this.runner.stop(); this.hub.options.journal?.end(); }
+    if (this.runner) { this.runner.stop(); if (keep) this.hub.options.journal?.keep(); else this.hub.options.journal?.end(); }
     for (const p of this.humans) { if (p.hold) clearTimeout(p.hold); this.hub.forget(p); }
   }
   /** Ottelu on käynnissä (myös palautumassa kirjauksesta). */
@@ -345,9 +348,9 @@ class Room {
     });
     const seed = this.seed || randomHex(6);
     for (const p of this.humans) { p.ready = false; p.last = []; }
-    // Botit saavat joka ottelussa uudet hauskat nimet. Huoneessa ne ovat Botti 1, Botti 2 jne.
+    // Botit saavat joka ottelussa uudet hauskat nimet. Huoneessa ne ovat Botti 1, Botti 2 jne., joten taso kerrotaan nimessä.
     const botNames = pickBotNames(seed, active.filter((a) => a.occ.kind === 'ai').length, active.flatMap((a) => (a.occ.kind === 'human' ? [a.occ.name] : [])));
-    const names = active.map((a) => (a.occ.kind === 'human' ? a.occ.name : botNames.shift()!));
+    const names = active.map((a) => (a.occ.kind === 'human' ? a.occ.name : botTitle(botNames.shift()!, a.occ.level)));
     let thinkers = 0; // jokainen tekoäly ajattelee eri askelilla, jottei yksittäinen askel veny
     const record: MatchRecord = {
       room: this.roomRecord(), number: this.matches + 1, seed, ffa, spectator: { ...this.spectator },
@@ -365,6 +368,7 @@ class Room {
         players: active.map((a, i) => ({
           faction: a.occ.faction, team: a.team, control: 'seat', name: names[i]!, // nimi näkyy myös liittolaisille
           ...(ffa ? { color: a.lobbySeat } : {}),
+          ...(a.occ.kind === 'ai' ? { bot: true } : {}), // tekoälyn reittejä ei lasketa turhaan
         })),
       },
       players: active.map((a, i) => ({ team: a.team, human: a.occ.kind === 'human', name: names[i]!, faction: a.occ.faction, color: a.lobbySeat })),
@@ -410,14 +414,21 @@ class Room {
     const host = this.seats[r.host];
     this.host = host?.kind === 'human' ? host : this.humans[0] ?? null;
     if (r.customSeed) { this.seed = saved.record.seed; this.seedBy = this.host; }
-    this.run(saved.record, {
-      entries: saved.entries, tick: saved.tick, ...(saved.clock ? { clock: saved.clock } : {}),
+    const from = (image: SavedImage | undefined): RunnerRestore => ({
+      entries: saved.entries, tick: saved.tick, check: saved.check, ...(saved.clock ? { clock: saved.clock } : {}),
+      ...(image ? { image, retry: (later) => {
+        console.warn('Ottelun kuva ei kelvannut, joten ottelu toistetaan alusta.');
+        this.run(saved.record, from(undefined));
+        this.playing.forEach((p, i) => { if (p?.conn) this.runner?.reconnect(i); });
+        for (const l of later) this.runner?.giveUp(l.seat, l.reason);
+      } } : {}),
       done: (ok) => {
         if (ok && saved.check && this.runner && this.runner.fingerprint() !== saved.check) console.warn('Palautettu ottelu ei ole täsmälleen sama kuin tallennettu.');
         if (ok) this.hub.options.journal?.resume(() => this.journalState());
         ready(ok);
       },
     });
+    this.run(saved.record, from(saved.image));
     this.touch();
   }
   private journalState(): JournalState {
@@ -431,7 +442,7 @@ class Room {
     this.playing = record.playing.map((i) => { const s = i >= 0 ? this.seats[i] : null; return s?.kind === 'human' ? s : null; });
     const players = record.players.map((p, i) => {
       const a = record.ais[i], ai = a ? this.hub.options.createAi!(match.seat(i as 0), a.level, a.seed, a.shift) : null;
-      return { ...p, ...(ai ? { think: () => ai.think() } : {}) };
+      return { ...p, ...(ai ? { think: () => ai.think(), ...(ai.memory && ai.forget ? { mind: { memory: ai.memory, forget: () => ai.forget!() } } : {}) } : {}) };
     });
     const journal = this.hub.options.journal;
     this.phase = 'match';
@@ -449,7 +460,8 @@ class Room {
       },
     }, { ...TIMING, ...this.hub.options.timing }, {
       ffa: record.ffa, spectator: { ...record.spectator },
-      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush() } : {}),
+      // Kirjaus tallentuu joka askeleen jälkeen, joten luojan sivun kaatuessa menetetään enintään viimeinen askel.
+      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush(), stepped: () => journal.flush(), ...(journal.image ? { image: (im) => journal.image!(im) } : {}) } : {}),
       ...(restore ? { restore } : {}),
     });
     if (!restore) journal?.begin(record, () => this.journalState());
@@ -561,6 +573,7 @@ export class Hub {
   }
   /** Sivun sulkeutuessa huonetta ei suljeta, jos ottelu on kesken ja tallessa: luoja voi palata siihen. */
   get resumable(): boolean { return this.options.journal?.live === true && [...this.rooms.values()].some((r) => r.inMatch); }
-  close(room: Room): void { room.dispose(); this.rooms.delete(room.code); }
-  dispose(): void { for (const r of this.rooms.values()) this.close(r); }
+  close(room: Room, keep = false): void { room.dispose(keep); this.rooms.delete(room.code); }
+  /** keep = kesken oleva ottelu jää talteen (journal.keep), muuten tallennus poistetaan. */
+  dispose(keep = false): void { for (const r of this.rooms.values()) this.close(r, keep); }
 }

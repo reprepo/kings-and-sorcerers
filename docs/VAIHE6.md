@@ -650,6 +650,36 @@ Vaikea Noble/Brute/Noble, FFA, 166, raja 60 min:
 
 **Avoin: h4-f0 mainissa.** p0 hävisi noin 35. minuutilla. p2:lla oli 95 sotilasta ja 3 000–6 000 kultaa, mutta se ei tuntenut yhtään p1:n rakennusta. Se marssi arvaukseen 29,83 ja etsi p0:n entisen kodin seudulta (20,105) 60. minuuttiin asti, eikä mennyt p1:n aloituspaikalle 30,20. Sotilaat kävivät 40. minuutilla 15–25 ruudun päässä siitä. p1 ei pystynyt enää mihinkään: kultaa 7, kaivosta ei ollut, sotilaita ei ollut, ja puuta kertyi 36 000. Seuraava korjaus voisi olla, että `foeBase` tai `hunt` valitsee ehdokkaista lähimmän armeijan nykyiseen sijaintiin nähden eikä kodin, tai että viimeisen vihollisen etsintä käy läpi kaikki karsimattomat ehdokkaat.
 
+## Saariston maihinnousut 2 ja säästö uuteen päärakennukseen (22.12.2026)
+
+Pohja c18503d, kartta 166. Saaristossa raja on 45 min, Classicissa 60 min. Parittomissa siemenissä Noble aloittaa. Kulta = pelaajan kulta lopussa, keskiarvo. Kuiva = osuus pelaajaminuuteista (8. minuutin jälkeen), joina omien päärakennusten kaivoksissa oli alle 1 000 kultaa.
+
+| Asetelma | Ratkesi ennen → nyt | Keskiaika, min | Kulta | Jumissa enintään | Kuiva |
+|---|---|---|---|---|---|
+| Saaristo tavallinen, `saari0..11` | 4/12 → 12/12 | 42,7 → 36,9 | 5 956 → 3 080 | 25 → 19 | 10 % → 8 % |
+| Saaristo tavallinen, `saari12..17` (ei käytetty kehityksessä) | 4/6 → 5/6 | 40,7 → 35,2 | 6 219 → 2 013 | 31 → 18 | – |
+| Saaristo vaikea, `saari0..5` | 5/6 → 6/6 | 33,1 → 34,6 | 1 666 → 1 589 | 51 → 19 | 14 % → 8 % |
+| Saaristo vaikea, `saarivoitto6`, molemmat aloitukset | 2/2 → 2/2 | 29,8 → 32,7 | 3 219 → 5 784 | 6 → 17 | 29 % → 7 % |
+| Classic vaikea, `kulta0..7` | 8/8 → 8/8 | 37,9 → 36,5 | 1 739 → 1 594 | 0 → 0 | 17 % → 11 % |
+| Classic `hd-2` vaikea, `kulta1` ja `kulta3` tavallinen | 3/3 → 3/3 | 39,2 → 40,7 | 316 → 623 | 0 → 0 | 17 % → 10 % |
+
+Pohjan vaikeista kaksi (`saari1`, `saari4`) ratkesi vain siihen, että kuningas hukkui jäiden lähtiessä 22,8 minuutin kohdalla. Uusilla siemenillä parannus on pienempi kuin niillä, joista viat etsittiin. Ajattelu vie enimmillään 0,44 ms askeleelta.
+
+Viat ja korjaukset:
+
+- **Suora reitti** kulki välisaarten rantoja pitkin: kaksi jousimiestä upotti `saari4`:ssä viisi peräkkäistä maihinnousua. `seaLane` kiertää vieraat rannat, tornit ja äskettäin nähdyt laivoja ampuvat viholliset.
+- **Aalto hajosi rannalle** jopa 30 ruudun päähän toisistaan. Kaikki laivat purkavat nyt 14 ruudun sisään, eivät vihollisen telakan viereen, ja minikomentajan joukko kokoontuu ensin rantaan.
+- **Johto alkoi myöhässä**: yksikin pimeään jäänyt matkustaja piti joukon rannalla ilman käskyjä aikarajaan asti. Nyt odotetaan 5 sekuntia ensimmäisestä maihin noussusta.
+- **Umpinainen tukikohta** ("noDrop"): kohteeseen ei päässyt yhdeltäkään rannalta, ja maihinnousu odotti yli 20 minuuttia. Nyt noustaan maihin alle 14 ruudun päähän kohteesta.
+- **Laivoja puuttui**: upotetut mutta vielä tuntemattomat laivat täyttivät tavoitteen, ja päärakennuksen puuvaraus esti uusien oston. Hiljaisia laivoja ei lasketa, niiden ruoka varataan, ja suuren armeijan ja yli 1 500 kullan kanssa laiva menee varauksen edelle. `glutted` pätee myös, kun sotilaissa on vähintään 100 ruokaa.
+- **Lastattu laiva ilman matkaa** jäi merelle joukkoineen; nyt se purkaa kotirantaan. Alle kolmea joukkoa ei haeta vihollisen saarelta.
+- **Kuningas hukkui jäiden lähtiessä.** `offIce` vie sen kuivalle sulamisvaroituksen aikana.
+- **Säästö alkoi vasta tyhjällä kaivoksella.** `dwindling` aloittaa sen, kun kultaa on enää noin neljäksi minuutiksi (300 / kaivaja). Jos kultaa on yli 1 500 ja puuta alle 500, puuta hakataan enemmän.
+
+Välivaiheet eivät ole täysiä sarjoja: ilman laivojen etuoikeutta ja suuren armeijan sääntöä ratkesi 3/6 (`saari0, 2, 3, 4, 6, 7`), ja sen kanssa 5/6 samoista. Muita sääntöjä ei mitattu yksitellen, joten niiden osuutta tuloksesta ei tiedetä.
+
+**Avoinna:** `saari14` jää nyt ratkaisematta (pohjalla 39,1 min). `hd-2`:n häviäjä jää yhä ilman kultaa, koska kaikki sen tuntemat kaivokset ovat omia, vihollisen hallussa tai tyhjiä. `saarivoitto6`:n voittajalle kertyi 18 977 kultaa. Aiemmin raportoitu 82 jumissa olevaa sotilasta ei toistunut tällä pohjalla kummallakaan aloituksella.
+
 ## FFA h4-f0: viimeisen vihollisen paennut kuningas (22.12.2026)
 
 Seuranta (main 3e0baaa, p2:n sodan tila 10 sekunnin välein ja pelaajien todellinen tila) näytti, että syy oli toinen kuin edellinen arvio. p2 löysi p1:n kodin 41. minuutilla ja tuhosi sen 46.–47. minuutilla kokonaan (35 rakennusta). p1:n kuningas pakeni yksin ruutuun 56,15 eikä liikkunut sen jälkeen. p2 ei nähnyt pakoa, joten se ei tuntenut yhtään rakennusta eikä kuningasta. Silloin `foeBase` palautti lähimmän aloituspaikka-arvauksen 30,84. Se on vuorten saartama, eikä sen keskustaa nähty koskaan, joten sitä ei karsittu eikä edes siirretty viimeiseksi (`foeHomesChecked`). Toinen jäljellä oleva arvaus 84,30 oli jo tarkistettu. Koska arvauksia oli kaksi, `beaten` ei noussut eikä `hunt` alkanut. 45 sotilaan joukko kiersi 47.–56. minuutilla vuorten ympäri (kaksi `detour`ia ja 17 välipisteen reitti) ja vaihteli lopuksi piirityksen ja marssin välillä, kun joukon keskipiste oli vuorotellen alle ja yli 28 ruudun päässä arvauksesta. Marssi tyhjensi `searched`-listan joka kerta, joten haku ei koskaan päättynyt.

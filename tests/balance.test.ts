@@ -3,7 +3,7 @@ import { arena } from './arena';
 import { playBot, SENSIBLE, sensibleWins } from './bot';
 
 describe('tasapaino', () => {
-  it('Brute: järkevä rakennusjärjestys kestää hyökkäykset ja voittaa noin 10-20 minuutissa', () => sensibleWins('brute'), 120_000);
+  it('Brute: järkevä rakennusjärjestys kestää hyökkäykset ja voittaa noin 10-20 minuutissa', () => sensibleWins('brute'), 600_000);
 
   it('ilman sotilaita tukikohta ei kestä', () => {
     for (let i = 0; i < 3; i++) {
@@ -11,7 +11,7 @@ describe('tasapaino', () => {
       expect(g.result).toBe('lost');
       expect(g.minutes).toBeGreaterThan(7);
     }
-  }, 60_000);
+  }, 300_000);
 
   it('aloittelija selviää ensimmäisestä hyökkäyksestä: kuningas ja kaksi miekkamiestä', () => {
     for (let k = 0; k < 4; k++) {

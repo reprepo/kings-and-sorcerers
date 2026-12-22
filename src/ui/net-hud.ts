@@ -1,7 +1,7 @@
 // Verkkopelin osat ottelussa: kyltti, joka kertoo, miksi peli seisoo, valikko ja uusintaottelu.
 import type { AudioSettings } from '../audio/engine';
 import type { MapKind } from '../sim/types';
-import { getLang, tr, type Lang } from '../i18n';
+import { getLang, shownName, tr, type Lang } from '../i18n';
 import type { LobbyClient, LobbyState, RemoteGame } from '../net/client';
 import { AudioControls } from './audio-controls';
 import { button, h, setAttr, setText, show } from './dom';
@@ -26,7 +26,7 @@ export class NetState {
   constructor(you: number) { this.now = { connection: 'online', status: null, at: 0, lostAt: null, names: this.names, you }; }
   update(s: LobbyState): void {
     if (s.matchPlayers?.length) {
-      for (const p of s.matchPlayers) this.names[p.seat] = p.name;
+      for (const p of s.matchPlayers) this.names[p.seat] = shownName(p.name);
     } else {
       s.room?.seats.forEach((x, i) => { if (x.kind !== 'open') this.names[i] = x.name; });
     }

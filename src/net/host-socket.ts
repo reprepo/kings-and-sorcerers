@@ -5,13 +5,14 @@ import { Hub, type Conn, type HubOptions } from '../server/hub';
 import { createMatch } from '../sim/game';
 import type { SocketLike } from './client';
 
-/** Luojan yhteys. unload = sivu sulkeutuu: muille ehtii vielä kertoa, että huone loppui. */
-export interface HostSocket extends SocketLike { unload(): void }
+/** Luojan yhteys. unload = sivu sulkeutuu: muille ehtii vielä kertoa, että huone loppui. flush = sivu jäi taustalle: ottelu talteen heti. */
+export interface HostSocket extends SocketLike { unload(): void; flush(): void }
 /** Muiden pelaajien reitti huoneeseen. */
 export interface HostBackend {
   /** Avaa huoneen muille. ready = koodilla voi liittyä, fail = yhteyttä ei saatu tai se katkesi lopullisesti. */
   open(code: string, ready: () => void, fail: () => void): void;
-  close(): void;
+  /** keep = ottelu jää talteen, ja luoja voi palata: vieraille ei kerrota huoneen loppuneen, vaan he odottavat luojaa. */
+  close(keep?: boolean): void;
   /** Sivu sulkeutuu. keep = ottelu on tallessa ja luoja voi palata, joten huonetta ei suljeta: vieraat odottavat. */
   unload(keep: boolean): void;
 }
@@ -23,7 +24,7 @@ export function defaultHubOptions(override?: Partial<HubOptions>): HubOptions {
     modes: ['duel', 'teams', 'ffa'],
     createAi: (game, level, seed, shift) => {
       const ai = createAi({ seed, level, shift });
-      return { think: () => ai.step(game) };
+      return { think: () => ai.step(game), memory: ai.memory, forget: () => ai.forget() };
     },
     ...override,
   };
@@ -47,20 +48,25 @@ export function createHostSocket(hub: Hub, backend: HostBackend, pingMs = PING_M
     if (typeof data === 'string') socket.onmessage({ data });
     else socket.onmessage({ data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer });
   };
+  /**
+   * Luojan yhteys suljetaan. Tarkoituksella poistuva luoja on jo lopettanut tallennuksen (hub: 'leave'), joten jos kesken
+   * oleva ottelu on yhä tallessa, yhteys katkesi muusta syystä (hiljaisuus, verkko): ottelu jää talteen, ja vieraat odottavat.
+   */
   const shutdown = (code?: number): void => {
     if (closed) return;
-    backend.close();
+    const keep = hub.resumable;
+    if (keep) hub.options.journal?.flush();
+    backend.close(keep);
     closed = true;
     readyState = 3;
     if (beat) { clearInterval(beat); beat = null; }
-    hub.dispose();
+    hub.dispose(keep);
     pending = [];
     if (code !== undefined) socket.onclose?.({ code });
   };
   const ready = (): void => {
     if (closed || open) return;
     open = true;
-    beat = setInterval(() => emit('{"t":"ping"}'), pingMs);
     const queued = pending;
     pending = [];
     for (const item of queued) emit(item);
@@ -96,6 +102,7 @@ export function createHostSocket(hub: Hub, backend: HostBackend, pingMs = PING_M
     onclose: null,
     send(raw) { if (!closed && readyState === 1) link?.message(raw); },
     close() { shutdown(); },
+    flush() { if (!closed && hub.resumable) hub.options.journal?.flush(); },
     unload() {
       if (closed) return;
       const keep = hub.resumable;
@@ -108,6 +115,9 @@ export function createHostSocket(hub: Hub, backend: HostBackend, pingMs = PING_M
     readyState = 1;
     link = hub.connect(conn);
   };
+  // Merkki elämästä alusta asti: palautuksen aikana LobbyClientin hiljaisuusvahti ei saa sulkea yhteyttä, vaikka huone ei
+  // ole vielä auki muille. Ennen yhteyden avautumista vastaus jää lähettämättä, ja palvelin ohittaa pongin.
+  beat = setInterval(() => emit('{"t":"ping"}'), pingMs);
   if (!prepare) queueMicrotask(begin);
   else {
     prepare.then(begin, (e: unknown) => {
