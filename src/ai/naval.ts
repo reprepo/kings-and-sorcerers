@@ -765,7 +765,7 @@ function planRescue(m: Mind, nav: Naval): void {
   for (const u of m.v.own) {
     if (u.thrall || u.aboard || busy.has(u.id) || m.held.has(u.id) || w.force.has(u.id) || isGone(m, u)) continue;
     if (!(isSoldier(u.kind) || u.kind === 'worker' || u.kind === 'minicommander') || !canBoard(u.kind) || flies(u.kind)) continue;
-    if ((u.live && u.state !== 'idle') || (nav.tries.get(u.id) ?? 0) >= 2) continue;
+    if ((u.live && u.state !== 'idle' && u.state !== 'blocked') || (nav.tries.get(u.id) ?? 0) >= 2) continue;
     const isle = isleOf(m, u);
     if (isle === 0 || isle === home || own.has(isle)) continue;
     // Vihollisen saarella käynnissä oleva hyökkäys hoitaa omansa.
