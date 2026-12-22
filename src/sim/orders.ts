@@ -295,7 +295,7 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     // Seuraava tai partioiva kärry ei pysähtyisi koskaan, eikä ansa naamioituisi: ansan kytkeminen lopettaa liikkeen.
     if (order.trap && u.trap && order.seq > u.orderSeq && (u.followId !== 0 || isPatrolling(u))) { u.queue = []; drop(u); halt(u); u.post = vec(u); }
     // Käskynsä jo täyttänyt joukko noudattaa muuttunutta asetusta heti.
-    if (homeNews && u.returnHome) goHome(w, u);
+    if (homeNews && u.returnHome && !u.shuttle) goHome(w, u); // sukkula ei palaa kotiin kesken sukkuloinnin
     else if (homeNews && u.active?.home) { u.active = null; u.post = vec(u); halt(u); }
     return;
   }
@@ -360,7 +360,7 @@ export function nextStep(w: World, u: Unit): void {
 
 /** Toistetaanko vaihe: rakentamista, purkamista ja oman kohteen tuhoamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
 function canRepeat(w: World, s: Step): boolean {
-  if (s.kind === 'build' || s.kind === 'dismantle' || s.kind === 'mine' || s.own || s.ferry !== undefined || s.riders) return false;
+  if (s.kind === 'build' || s.kind === 'dismantle' || s.kind === 'mine' || s.own || s.ferry !== undefined || s.riders || s.ferried) return false;
   if (s.targetId) {
     const t = w.byId.get(s.targetId);
     if (!t || t.dead) return false;

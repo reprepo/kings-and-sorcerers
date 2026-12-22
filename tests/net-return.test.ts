@@ -8,6 +8,7 @@ import { RESTORE_FAILED } from '../src/net/host-socket';
 import type { SaveMeta } from '../src/net/host-save';
 import { HOST_RETURN_MS, type ClientMessage } from '../src/net/protocol';
 import { HEARD_KEY, ROOM_KEY, createSupabaseTransport, type BroadcastChannelLike, type ChannelFactory } from '../src/net/supabase';
+import { returningHost, withSpare, type Hosted } from '../src/net/transport';
 import { pickResumable } from '../src/ui/resume';
 
 function memoryStore(): TokenStore {
@@ -59,6 +60,57 @@ describe('palaavan luojan yhteys katkeaa kesken palautuksen', () => {
     c.join('ABCDE', 'Eero', 'noble');
     expect(asGuest.map((m) => m.t)).toEqual(['join']);
     expect(links).toHaveLength(1);
+  });
+});
+
+describe('huoneen luojan oma yhteys katkeaa sivun ollessa auki', () => {
+  it('paluu avaa luojan palvelimen tallennuksesta eikä liity omaan huoneeseen vieraana', () => {
+    const hosted: { now: Hosted | null } = { now: null }, asGuest: string[] = [], restored: Hosted[] = [];
+    const connect = returningHost((first) => {
+      asGuest.push(first.t);
+      if (first.t === 'create') hosted.now = { server: 'cloudflare', id: 'tallennus' }; // kuten createOnline tekee huonetta luodessaan
+      return fakeSocket();
+    }, hosted, (h) => { restored.push(h); return fakeSocket(); });
+
+    connect({ t: 'create', name: 'Aino', faction: 'brute' });
+    connect({ t: 'rejoin', token: 'paikka' });
+    connect({ t: 'rejoin', token: 'paikka' });
+    expect(asGuest).toEqual(['create']);
+    expect(restored).toEqual([{ server: 'cloudflare', id: 'tallennus' }, { server: 'cloudflare', id: 'tallennus' }]);
+
+    // Toiseen huoneeseen vieraana liittynyt palaa sinne tavallista reittiä.
+    connect({ t: 'join', code: 'ABCDE', name: 'Aino', faction: 'brute' });
+    connect({ t: 'rejoin', token: 'toinen' });
+    expect(asGuest).toEqual(['create', 'join', 'rejoin']);
+    expect(restored).toHaveLength(2);
+  });
+
+  it('palvelin, jota ei ole tässä versiossa, jättää paluun tavalliselle reitille', () => {
+    const hosted: { now: Hosted | null } = { now: { server: 'supabase', id: 'a' } }, asGuest: string[] = [];
+    const connect = returningHost((first) => { asGuest.push(first.t); return fakeSocket(); }, hosted, () => null);
+    connect({ t: 'rejoin', token: 'paikka' });
+    expect(asGuest).toEqual(['rejoin']);
+  });
+});
+
+describe('varapalvelin, kun ensisijainen ei avaa huonetta', () => {
+  it('luojan palvelimen elonmerkki ennen huoneen avautumista ei estä siirtymistä varapalvelimelle', () => {
+    const made: SocketLike[] = [], seen: string[] = [];
+    const make = (): SocketLike => { const s = fakeSocket(); made.push(s); return s; };
+    const socket = withSpare(make, make)({ t: 'create', name: 'Aino', faction: 'brute' });
+    socket.onmessage = (e) => seen.push((JSON.parse(e.data as string) as { t: string }).t);
+    let closed = 0;
+    socket.onclose = () => closed++;
+    made[0]!.onmessage?.({ data: '{"t":"hello","version":1}' });
+    made[0]!.onmessage?.({ data: '{"t":"ping"}' }); // 5 s: huone ei ole vielä auki
+    made[0]!.onclose?.({ code: 1006 });               // 6 s: ensisijainen palvelin ei vastannut
+    expect(made).toHaveLength(2);
+    expect(closed).toBe(0);
+    made[1]!.onmessage?.({ data: '{"t":"hello","version":1}' });
+    made[1]!.onmessage?.({ data: '{"t":"joined","token":"t"}' });
+    expect(seen).toEqual(['hello', 'ping', 'hello', 'joined']);
+    made[1]!.onclose?.({ code: 1006 }); // auki ollut huone ei vaihda palvelinta
+    expect([made.length, closed]).toEqual([2, 1]);
   });
 });
 
