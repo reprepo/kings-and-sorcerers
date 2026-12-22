@@ -1,5 +1,6 @@
 // Autolautta: pelaajan käsky toisen saaren kohteeseen tuo vapaan kuljetuksen hakemaan maajoukot ja vie ne perille.
 import { describe, expect, it } from 'vitest';
+import { setTutorialClimate } from '../src/sim/climate';
 import { FERRY_WAIT } from '../src/sim/ferry';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
@@ -258,4 +259,18 @@ describe('autolautta', () => {
       a.until(() => us.every((u) => u.current?.kind !== 'board'), 240 * TPS); // lähetti on myöhässä
     }
   }, 120_000);
+
+  it('talvella lauttaa odotetaan maalla, ei rantajäällä', () => {
+    const a = setup();
+    setTutorialClimate(a.w, 'winter', false);
+    a.put(0, 'messenger', 25.5, 16.5);
+    a.put(0, 'transportShip', 33.5, 85.5);
+    const us = squad(a, 10);
+    a.run(3);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    a.run(15 * TPS);
+    const under = us.map((u) => a.w.ground[0][idx(Math.floor(u.x), Math.floor(u.y))]);
+    expect(us.every((u) => u.current?.kind === 'board')).toBe(true);
+    expect(under.filter((t) => t === T.ICE)).toEqual([]);
+  }, 60_000);
 });

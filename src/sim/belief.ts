@@ -482,7 +482,8 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   if (!unload || board?.kind !== 'board') return false;
   unload.riders = { seq: ride.seq, ids: riders.map((g) => g.id) };
   board.ferry = lift.seq;
-  const spots = t.air ? [] : slotsAround(map, t.board, riders.length);
+  // Aina maalta, ei jäältä: odotus voi jatkua jään sulamiseen asti.
+  const spots = t.air ? [] : slotsAround(map, t.board, riders.length, undefined, true);
   board.slots = new Map(riders.map((g, i) => [g.id, t.air ? vec(g) : spots[i] ?? vec(t.board)]));
   if (!deliver(w, b, lift, [carrier], !!given.pigeon)) return false;
   deliver(w, b, ride, riders, !!given.pigeon);
