@@ -5,7 +5,7 @@ import { isDamaged, isMachineDamaged } from './buildings';
 import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
 import { breaksIce, iceToAvoid, occupiedIce } from './naval';
 import { homeSpot, isHome } from './places';
-import { OPEN, findPath, lineClear, openTo, searchCost, type Way } from './path';
+import { OPEN, SHORE_ONLY, findPath, lineClear, openTo, searchCost, type Way } from './path';
 import type { Regions } from './regions';
 import { stunned } from './shield';
 import { MAP_SIZE, T, TPS, passable, type PlayerId, type Vec } from './types';
@@ -451,16 +451,16 @@ function updateAim(w: World, u: Unit): void {
   // Alussa saapuva scout oikaisee merellä vain vettä ja maalla vain maata pitkin: muuten ratsu vaihtuisi rannan mutkassa hetkeksi takaisin veneeksi.
   // Vain kotimatkalla (safe): muiden scoutien ja lähettien soutu pysyy ennallaan, jotta sääntö ei muuta Saariston otteluiden kulkua.
   const split = way === 'row' && u.safe, wet = u.nav[myTile] === T.WATER, end = Math.min(n - 1, u.pathI + LOOK_AHEAD), leg = legEnd(u, split, wet, end);
-  const legWay: Way = !split ? way : wet ? 'sail' : 'walk';
+  const legWay: Way = !split ? way : wet ? 'sail' : 'walk', only = !split ? undefined : wet ? SHORE_ONLY.wet : SHORE_ONLY.dry;
   const near = !u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD, goalTile = near ? tileOf(u.goal!, N) : 0;
-  if (near && leg === n - 1 && lineClear(u.nav, u, u.goal!, legWay, !iceFine && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
+  if (near && leg === n - 1 && lineClear(u.nav, u, u.goal!, legWay, !iceFine && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null, only)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = leg; i > u.pathI; i--) {
     const t = path[i];
     aimCand.x = (t % N) + 0.5;
     aimCand.y = Math.floor(t / N) + 0.5;
     const avoid = !iceFine && u.nav[t] !== T.ICE;
     const avoidMud = !onMud && mud && mud[t] === 0 ? mud : null;
-    if (lineClear(u.nav, u, aimCand, legWay, avoid, avoidMud)) { u.pathI = i; u.aim = { x: aimCand.x, y: aimCand.y }; return; }
+    if (lineClear(u.nav, u, aimCand, legWay, avoid, avoidMud, only)) { u.pathI = i; u.aim = { x: aimCand.x, y: aimCand.y }; return; }
   }
   const next = centre(path[u.pathI], N);
   if (dist(u, next) > 2.5 && !lineClear(u.nav, u, next, way)) { plan(w, u, u.goal!); if (u.pathI < u.path.length) u.aim = centre(u.path[u.pathI], N); return; }

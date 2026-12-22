@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { UNKNOWN_COST, findPath, lineClear, slotsAround, walkable } from '../src/sim/path';
+import { SHORE_ONLY, UNKNOWN_COST, findPath, lineClear, slotsAround, walkable } from '../src/sim/path';
 import { Rng } from '../src/sim/rng';
 import { MAP_SIZE, T, idx, inMap, type Vec } from '../src/sim/types';
 
@@ -236,5 +236,67 @@ describe('slotsAround', () => {
     expect(slotsAround(nav, at(3, 3), 0)).toEqual([]);
     const corner = slotsAround(grass(), at(0, 0), 60);
     expect(corner.every((s) => inMap(Math.floor(s.x), Math.floor(s.y)))).toBe(true);
+  });
+});
+
+// Alun kotimatkan scout (envoy.ts): reitti ja oikaisu eivät saa vaihtaa hetkeksi venettä ja ratsua (findPath strictShore, SHORE_ONLY).
+describe('soutajan tiukka rantareitti', () => {
+  const sea = (): Uint8Array => grass().fill(T.WATER);
+  const strict = (nav: Uint8Array, from: Vec, to: Vec): number[] => findPath(nav, from, to, 'row', null, 1, null, true);
+  const swaps = (nav: Uint8Array, from: Vec, path: number[]): number => {
+    let n = 0, wet = nav[idx(Math.floor(from.x), Math.floor(from.y))] === T.WATER;
+    for (const t of path) { const w = nav[t] === T.WATER; if (w !== wet) n++; wet = w; }
+    return n;
+  };
+
+  it('vain kulmastaan koskettavat vesiruudut: reitti kulkee kulman kautta eikä maaruudun yli', () => {
+    const nav = grass().fill(T.MOUNTAIN);
+    for (const [x, y] of [[9, 9], [10, 9], [9, 10], [10, 10], [11, 11], [12, 11], [11, 12], [12, 12]]) nav[idx(x, y)] = T.WATER;
+    nav[idx(11, 10)] = T.GRASS; nav[idx(10, 11)] = T.GRASS;
+    const path = strict(nav, at(9, 9), at(12, 12));
+    expect(path.at(-1)).toBe(idx(12, 12));
+    expect(swaps(nav, at(9, 9), path)).toBe(0);
+  });
+
+  it('yhden vesiruudun lovi rannassa kierretään maata pitkin, ja leveä lahti soudetaan yli', () => {
+    const nav = grass();
+    nav[idx(20, 20)] = T.WATER; nav[idx(21, 20)] = T.WATER; // lovi idästä polun kohdalle
+    for (let x = 21; x < 40; x++) for (let y = 10; y < 31; y++) nav[idx(x, y)] = T.WATER;
+    const round = strict(nav, at(20, 17), at(20, 23));
+    expect(round.at(-1)).toBe(idx(20, 23));
+    expect(swaps(nav, at(20, 17), round)).toBe(0);
+    // Leveän veden yli soudetaan yhä: yksi vaihto veneeseen ja yksi takaisin.
+    const bay = grass();
+    for (let y = 0; y < N; y++) for (let x = 30; x < 36; x++) bay[idx(x, y)] = T.WATER;
+    expect(swaps(bay, at(20, 20), strict(bay, at(20, 20), at(45, 20)))).toBe(2);
+  });
+
+  it('tuntemattoman vieressä ei oikaista kulmaa: maasto voi paljastua vedeksi tai maaksi', () => {
+    const nav = grass();
+    for (let y = 20; y <= 30; y++) for (let x = 20; x <= 30; x++) nav[idx(x, y)] = T.UNKNOWN;
+    let prev = idx(18, 18);
+    for (const t of strict(nav, at(18, 18), at(32, 32))) {
+      const dx = (t % N) - (prev % N), dy = Math.floor(t / N) - Math.floor(prev / N);
+      if (dx !== 0 && dy !== 0) for (const c of [t, prev, idx(prev % N + dx, Math.floor(prev / N)), idx(prev % N, Math.floor(prev / N) + dy)]) expect(nav[c]).not.toBe(T.UNKNOWN);
+      prev = t;
+    }
+    expect(prev).toBe(idx(32, 32));
+  });
+
+  it('oikaisu merellä ei kulje jään eikä tuntemattoman yli, eikä maalla veden tai tuntemattoman yli', () => {
+    const nav = sea();
+    nav[idx(25, 20)] = T.ICE;
+    expect(lineClear(nav, at(20, 20), at(30, 20), 'sail')).toBe(true); // laivalle jää on vettä
+    expect(lineClear(nav, at(20, 20), at(30, 20), 'sail', false, null, SHORE_ONLY.wet)).toBe(false);
+    expect(lineClear(nav, at(20, 22), at(30, 22), 'sail', false, null, SHORE_ONLY.wet)).toBe(true);
+    nav[idx(25, 22)] = T.UNKNOWN;
+    expect(lineClear(nav, at(20, 22), at(30, 22), 'sail', false, null, SHORE_ONLY.wet)).toBe(false);
+    const land = grass();
+    expect(lineClear(land, at(20, 20), at(30, 20), 'walk', false, null, SHORE_ONLY.dry)).toBe(true);
+    land[idx(25, 20)] = T.UNKNOWN;
+    expect(lineClear(land, at(20, 20), at(30, 20), 'walk')).toBe(true); // kävelijä uskaltaa tuntemattomaan
+    expect(lineClear(land, at(20, 20), at(30, 20), 'walk', false, null, SHORE_ONLY.dry)).toBe(false);
+    land[idx(25, 20)] = T.ICE;
+    expect(lineClear(land, at(20, 20), at(30, 20), 'walk', false, null, SHORE_ONLY.dry)).toBe(true); // jää on scoutille maata
   });
 });
