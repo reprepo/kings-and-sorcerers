@@ -191,6 +191,11 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
+      // Soutaja ei hipaise vinottain veden kulmaa maalla eikä maan kulmaa merellä: se vaihtaisi hetkeksi venettä ja ratsua.
+      if (diagonal && way === 'row') {
+        const wet = kind === WATER;
+        if ((nav[cur] === WATER) === wet && ((nav[cy * N + x] === WATER) !== wet || (nav[y * N + cx] === WATER) !== wet)) continue;
+      }
       const baseMult = kind === UNKNOWN ? UNKNOWN_COST : kind === BUILDING && way === 'breach' ? BREACH_COST
         : kind === ICE ? (way === 'sail' ? SAIL_ICE_COST : iceCost) : kind === WATER && way === 'row' ? ROW_WATER_COST : 1;
       const mult = hasMud && kind !== dry && mud[next] !== 0 ? baseMult * mudCost : baseMult;
