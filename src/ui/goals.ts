@@ -3,6 +3,7 @@ import { getLang } from '../i18n';
 import { BUILDINGS, isMain } from '../sim/data';
 import type { BuildingKind, GameView } from '../sim/types';
 import { isSoldier, ownOnly } from './logic';
+import { helpOnArchipelago } from './names';
 
 export interface Goal { title: string; how: string; optional?: boolean }
 type Info = Pick<GameView, 'own' | 'buildings' | 'resources'>;
@@ -68,28 +69,29 @@ export function goalText(v: Info, i: number): Goal {
       return fi
         ? {
           title: 'Rakenna sepän paja tai torneja', optional: true,
-          how: (fort ? '' : 'Molemmat vaativat linnoituksen: klikkaa päärakennusta ja paranna se linnoitukseksi. ')
+          how: (fort ? '' : 'Sepän paja ja jousitorni vaativat linnoituksen: klikkaa päärakennusta ja paranna se linnoitukseksi. ')
             + 'Valitse työläinen ja avaa Kehitys tai Puolustus. Sepän paja parantaa aseita, ja tornit suojaavat tukikohtaa.',
         }
         : {
           title: 'Build a blacksmith or towers', optional: true,
-          how: (fort ? '' : 'Both need a fortress: click the town hall and upgrade it into a fortress. ')
+          how: (fort ? '' : 'The blacksmith and archer tower need a fortress: click the town hall and upgrade it into a fortress. ')
             + 'Select a worker and open Tech or Defense. The blacksmith upgrades weapons, and towers protect your base.',
         };
     }
     case 5: {
+      const fort = ready(v, 'fortress', 'castle');
       if (fi) {
-        const need = !ready(v, 'blacksmith') ? 'Rakenna ensin sepän paja ja sitten taian pyhäkkö. Molemmat ovat Kehitys-välilehdellä.'
+        const need = !ready(v, 'blacksmith') ? `${fort ? '' : 'Paranna päärakennus linnoitukseksi. '}Rakenna ensin sepän paja ja sitten taian pyhäkkö. Molemmat ovat Kehitys-välilehdellä.`
           : !ready(v, 'manaFountain') ? 'Valitse työläinen, avaa Kehitys ja paina Taian pyhäkkö.' : 'Klikkaa taian pyhäkköä ja paina Velho.';
         return { title: 'Kouluta velho', optional: true, how: `${need} Velho voi ottaa vihollisen tiedustelijan tai viestinviejän hallintaansa.` };
       }
-      const need = !ready(v, 'blacksmith') ? 'First build a blacksmith and then a magical sanctum. Both are in the Tech tab.'
+      const need = !ready(v, 'blacksmith') ? `${fort ? '' : 'Upgrade the town hall into a fortress. '}First build a blacksmith and then a magical sanctum. Both are in the Tech tab.`
         : !ready(v, 'manaFountain') ? 'Select a worker, open Tech, and press Magical sanctum.' : 'Click the magical sanctum and press Sorcerer.';
       return { title: 'Train a sorcerer', optional: true, how: `${need} A sorcerer can mind-control an enemy scout or messenger.` };
     }
     default:
       return fi
-        ? { title: 'Etsi vihollisen kuningas', how: 'Kouluta tiedustelija ja lähetä se tutkimaan karttaa. Voitat, kun vihollisen kuningas kuolee.' }
-        : { title: 'Find the enemy king', how: 'Train a scout and send them to explore the map. You win when the enemy king dies.' };
+        ? { title: 'Etsi vihollisen kuningas', how: `Kouluta tiedustelija ja lähetä se tutkimaan karttaa. ${helpOnArchipelago() ? 'Sotilaat pääsevät toiselle saarelle laivalla tai ilmakuljetuksella. ' : ''}Voitat, kun vihollisen kuningas kuolee.` }
+        : { title: 'Find the enemy king', how: `Train a scout and send them to explore the map. ${helpOnArchipelago() ? 'Soldiers reach another island by ship or air transport. ' : ''}You win when the enemy king dies.` };
   }
 }

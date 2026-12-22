@@ -348,6 +348,8 @@ export function foeBase(m: Mind): Vec {
   if (m.foeBuildings.size > 0) return least([...m.foeBuildings.values()].map(centreOf), (p) => gap(p, m.home))!;
   return least(m.foeHomes, (p) => gap(p, m.home)) ?? m.foeHomes[0];
 }
+/** Kaikki tunnetut vihollisen rakennukset on hävitetty tai todettu kadonneiksi: vihollinen on siirtynyt jonnekin, mitä ei tiedetä. */
+export const foeLost = (m: Mind): boolean => m.foeBuildings.size === 0 && m.clearedBuildings.size > 0;
 export const foeKing = (m: Mind): Foe | null => least([...m.foes.values()].filter((f) => f.kind === 'commander'), (f) => gap(f, m.home) - f.tick * 1e-3) ?? null;
 
 export const upgradesOf = (v: GameView): number => v.upgrades.weapons + v.upgrades.armor;

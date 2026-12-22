@@ -122,7 +122,7 @@ describe('käsky kyyhkyn mukana', () => {
     expect(a.own(v)!.awaiting).toBe(true);
     const w = a.put(0, 'swordsman', 40.5, 60.5);
     fly(a, [w]);
-    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä');
+    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.');
     expect(a.own(w)!.awaiting).toBe(false);
   });
   it('etsii siirtyneen joukon noin 15 ruudun säteeltä', () => {
@@ -175,7 +175,7 @@ describe('yö', () => {
     a.w.climate.isNight = true;
     fly(a, [u]);
     expect(p.courier).toBeNull();
-    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä');
+    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.');
     expect(nextCarrier(a.view().own, a.view().own.filter((o) => o.id === u.id), a.view().climate)).toBeNull();
     const m = a.put(0, 'messenger', 18.5, 15.5);
     a.run(1);

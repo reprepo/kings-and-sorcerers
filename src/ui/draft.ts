@@ -1,6 +1,6 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
 import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, TRAINING } from '../sim/data';
+import { BUILDINGS, isShip, TRAINING } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
@@ -22,9 +22,10 @@ export const TERRAINS: readonly { value: number; readonly name: string }[] = TER
   get name(): string { return (getLang() === 'fi' ? TERRAIN_NAMES_FI : TERRAIN_NAMES_EN)[value]!; },
 }));
 /** Joukot, joita karttaan voi piirtää: oman factionin omat, koska ne ovat pelaajan joukkoja. */
-export const markKinds = (faction: Faction): UnitKind[] =>
-  KIND_ORDER.filter((k) => k === 'commander' || (isTrainable(k) && [undefined, faction].includes(TRAINING[k].faction)));
-export const HOUSE_KINDS = Object.keys(BUILDINGS) as BuildingKind[];
+export const markKinds = (faction: Faction, sea = true): UnitKind[] =>
+  KIND_ORDER.filter((k) => (sea || !isShip(k)) && (k === 'commander' || (isTrainable(k) && [undefined, faction].includes(TRAINING[k].faction))));
+/** Laivat ja telakka vain Saaristoon: muualla niitä ei voi olla, ja väärennös paljastuisi heti. */
+export const houseKinds = (sea = true): BuildingKind[] => (Object.keys(BUILDINGS) as BuildingKind[]).filter((k) => sea || k !== 'shipyard');
 
 // ---- Sivellin ----
 /** Siveltimen ruudut hiiren ympärillä. Kartan ulkopuoli jää pois. */

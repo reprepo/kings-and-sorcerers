@@ -6,7 +6,7 @@ import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import {
-  applyDraft, brushTiles, eraseAction, HOUSE_KINDS, houseSpot, manaFail, markKinds, mineFail, paintable, strokeTiles, TERRAINS, toEdits,
+  applyDraft, brushTiles, eraseAction, houseKinds, houseSpot, manaFail, markKinds, mineFail, paintable, strokeTiles, TERRAINS, toEdits,
   type Action, type Tool,
 } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
@@ -59,8 +59,8 @@ export class SketchMode extends Editor {
       this.tabs.set(t.tool, b);
       row.append(b);
     }
-    this.marks = new Palette(tr('Unit', 'Joukko'), markKinds(f).map((k) => ({ key: k, name: cap(KIND_NAMES[k][0]), picture: unitPicture(k, f) })), (k) => { this.kind = k; this.sync(); });
-    this.houses = new Palette(tr('Building', 'Rakennus'), HOUSE_KINDS.map((k) => ({ key: k, name: BUILDING_NAMES[k], picture: buildingPicture(k, f) })), (k) => { this.house = k; this.sync(); });
+    this.marks = new Palette(tr('Unit', 'Joukko'), markKinds(f, this.sea).map((k) => ({ key: k, name: cap(KIND_NAMES[k][0]), picture: unitPicture(k, f) })), (k) => { this.kind = k; this.sync(); });
+    this.houses = new Palette(tr('Building', 'Rakennus'), houseKinds(this.sea).map((k) => ({ key: k, name: BUILDING_NAMES[k], picture: buildingPicture(k, f) })), (k) => { this.house = k; this.sync(); });
     this.grounds = new Palette(tr('Terrain', 'Maasto'), TERRAINS.map((t) => ({ key: t.value, name: t.name, picture: terrainPicture(t.value) })), (k) => { this.ground = k; this.sync(); }, { labels: true });
     const sizes = h('div', { class: 'ryhma', role: 'group', 'aria-label': tr('Brush size', 'Siveltimen koko') });
     for (const n of [1, 3] as const) {
