@@ -632,7 +632,7 @@ export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): 
         ? (fi ? 'Viestinviejä lähti kysymään tilannetta.' : 'A messenger went to check on your units.')
         : (fi ? 'Viestinviejä lähti viemään käskyä.' : 'A messenger set off with your order.');
     case 'noFreeMessengers':
-      return fi ? 'Ei vapaita viestinviejiä' : 'No free messengers';
+      return fi ? 'Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.' : 'No free messengers. Train more at the town hall.';
     case 'kingOnlyMain':
       return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
     case 'needBuilding':

@@ -124,12 +124,12 @@ function shareWork(m: Mind, e: Economy): void {
   if (wood > 700 && gold < wood) share -= 0.12;
   if (wood > 1400 && gold < 600) share = 0.06;
   const want = Math.round(m.workers.length * share);
-  // Saaristossa kaivos on saaren oma ja täyttyy: kun kultaa ei saa, hakataan puuta, eikä jäädä seisomaan.
+  // Kaivos täyttyy (Saaristossa se on saaren oma): kun kultaa ei saa, hakataan puuta, eikä jäädä seisomaan.
   const idle = new Set<number>();
   for (const u of free) {
     const toWood = cutters.length < want || !m.mine;
     const job = toWood ? (sendToWood(m, u) || sendToGold(m, u) ? 'wood' : null)
-      : sendToGold(m, u) ? 'gold' : m.isles && sendToWood(m, u) ? 'wood' : null;
+      : sendToGold(m, u) ? 'gold' : sendToWood(m, u) ? 'wood' : null;
     if (!job) { if (m.isles) idle.add(isleOf(m, u)); continue; }
     (job === 'wood' ? cutters : diggers).push(u);
   }

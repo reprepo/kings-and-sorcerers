@@ -1,5 +1,5 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
-import { getLang, localizedRecord, tr } from '../i18n';
+import { researchName, getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade, isResearch } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
@@ -122,7 +122,7 @@ export class BuildingPanel {
   constructor(faction: Faction, private act: BuildingActions) {
     const wares = new Map<ProductKind, Ware>();
     for (const b of Object.keys(BUILDINGS) as BuildingKind[]) for (const k of productsOf(b, faction)) {
-      wares.set(k, { name: productName(k), picture: productPicture(k, faction), ...(isTrainable(k) ? { help: UNIT_HELP[k] } : isResearch(k) ? { help: researchHelp(k, faction) } : { help: UPGRADE_HELP[k as keyof typeof UPGRADE_HELP] }) });
+      wares.set(k, { name: productName(k), picture: productPicture(k, faction), ...(isTrainable(k) ? { help: TRAINING[k].research ? `${UNIT_HELP[k]} ${tr('Needs research at the tower of knowledge', 'Vaatii kehityksen viisaiden tornissa')}: ${researchName(TRAINING[k].research)}.` : UNIT_HELP[k] } : isResearch(k) ? { help: researchHelp(k, faction) } : { help: UPGRADE_HELP[k as keyof typeof UPGRADE_HELP] }) });
       this.pictures.set(k, productPicture(k, faction));
     }
     this.shop = new Shop(wares, (k, how) => act.adjustProduct(k, how.right, how.shift), true);

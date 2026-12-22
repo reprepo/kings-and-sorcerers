@@ -192,6 +192,7 @@ export class Hud {
   private time = h('span', { class: 'kello' }, '0:00');
   private climate = new ClimateWidget();
   private pauseBtn: HTMLButtonElement;
+  private netPause = false;
   private homeBtn: HTMLButtonElement;
   private menuBtn: HTMLButtonElement;
   private quitBtn: HTMLButtonElement;
@@ -353,10 +354,12 @@ export class Hud {
     this.stocks.food.parentElement!.classList.toggle('taynna', r.foodCap > 0 && r.foodUsed >= r.foodCap);
     const specLive = view.spectating && (view.result === null || !!view.eliminated);
     show(this.spectatorSign, specLive);
+    show(this.pauseBtn, !(this.netPause && view.spectating)); // verkossa katsoja ei voi pysäyttää ottelua
     if (specLive) this.updateSpectatorBar(view);
     show(this.allyBox, view.ally !== null && !view.spectating);
     if (view.ally && !view.spectating) this.updateAllies(view.allies?.length ? view.allies : [view.ally], r);
     this.updateGoal(view);
+    if (view.spectating) show(this.goalBox, false); // katsojalla ei ole omia tavoitteita
     this.fitTopBar();
     const fresh = view.log.filter((e) => e.id > this.lastLog);
     if (!fresh.length) return;
@@ -498,6 +501,7 @@ export class Hud {
   }
   /** Tauko verkko-ottelussa: jäljellä olevat pyynnöt näkyvät napissa. */
   setPauseButton(label: string, enabled: boolean): void {
+    this.netPause = true;
     setTopLabel(this.pauseBtn, label, GLOBAL_KEYS.pause);
     setAttr(this.pauseBtn, 'aria-disabled', String(!enabled));
     this.fitTopBar();

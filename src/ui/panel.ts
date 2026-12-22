@@ -495,6 +495,7 @@ export class Panel {
       : s.awaiting === s.total
         ? tr('Order on the way', 'Käsky matkalla')
         : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));
+    setAttr(this.awaiting, 'title', !atDawn && !s.awaiting && state.carrier === null ? tr('Train more messengers at the town hall.', 'Kouluta lisää viestinviejiä päärakennuksessa.') : '');
 
     const tut = state.tutorial ?? null;
     const builders = units.every((u) => isBuilder(u.kind) && !u.thrall);

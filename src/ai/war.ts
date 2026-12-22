@@ -2,7 +2,7 @@
 import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, tileAt, toward, trace } from './geo';
-import { fieldFrom, foeBase, foeKing, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { fieldFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -183,7 +183,7 @@ function consider(m: Mind, w: War): void {
   const need = stalled ? (m.v.resources.gold < 60 ? 1 : 2) : m.beaten ? 8 : armyFull ? Math.min(food, minWave) : minWave;
   // Tyhjä joukko ei lähde: ruoka voi olla täynnä (laivat, työläiset), vaikka kotona ei ole yhtään sotilasta (need olisi 0).
   if (troops.length === 0 || !m.main || minute(m) < w.opening || m.tick < w.restUntil || food < need || budget < (stalled ? 1 : Math.min(skill.launch, need))) return;
-  if (!m.beaten && w.launches > 0 && m.foeBuildings.size === 0 && !foeKing(m) && m.foeSeenAt > 0 && m.tick - m.foeSeenAt < 3 * MINUTE && m.foeHomes.length <= 1) m.beaten = true;
+  if (!m.beaten && w.launches > 0 && m.foeBuildings.size === 0 && !foeKing(m) && m.foeSeenAt > 0 && m.tick - m.foeSeenAt < (foeLost(m) ? 10 : 3) * MINUTE && m.foeHomes.length <= 1) m.beaten = true;
   if (m.beaten) {
     if (foeKing(m) || m.foeBuildings.size > 0) m.beaten = false; else { hunt(m, w, troops); return; }
   }

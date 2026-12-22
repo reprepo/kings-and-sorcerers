@@ -280,7 +280,7 @@ export class Runner {
     const now = performance.now(), p = this.pausedBy;
     for (const s of this.seats) {
       const status: MatchStatus = {
-        paused: p && { by: p.seat, othersMayResumeIn: Math.max(0, Math.round(p.since + this.timing.resumeLockMs - now)) },
+        paused: p && { by: p.seat, othersMayResumeIn: this.seats[p.seat].gone ? 0 : Math.max(0, Math.round(p.since + this.timing.resumeLockMs - now)) },
         waiting: this.waiting.map((o) => ({ seat: o.id, left: Math.max(0, Math.round(o.deadline - now)) })),
         pausesLeft: s.pausesLeft,
       };
