@@ -7,7 +7,7 @@ import { flapArt, teamArt, unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
 import type { LightField } from './light';
-import { hash } from './pen';
+import { hash, TEXT_FONT } from './pen';
 import { CREW_LEVELS, WAKES } from './ships';
 import { SWINGS } from './troops';
 
@@ -42,7 +42,7 @@ const isSling = (kind: UnitKind, faction: Faction): boolean => kind === 'catapul
 const topOf = (kind: UnitKind, faction: Faction, rowing = false): number => (rowing ? ROW_TOP : isSling(kind, faction) ? 2.55 : TOP[kind]);
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
-const ALLY = { alpha: 0.7 } as const; // liittolaisen kummitteleva vartalo; kuva vaalennetaan atlaksessa (Art.pale)
+const ALLY = { alpha: 0.82 } as const; // liittolaisen kummitteleva vartalo; kuva vaalennetaan atlaksessa (Art.pale)
 const DARK = 0x35175c; // hallinnan violetti
 /** Näkymättömyyden aika: palkki kunnon alla, sama sininen kuin paneelissa (--vesi-sininen), ja sekunnit palkkien päällä, jos ne ovat luettavan kokoisia. */
 const CLOAK_TIME = { fill: 0x4f80b4, step: 0.21, text: 0.46, minPx: 9 } as const;
@@ -560,7 +560,7 @@ export class Figure {
     back.tint = 0x2a1a0e; back.anchor.set(0.5); fill.tint = CLOAK_TIME.fill; fill.anchor.set(0, 0.5);
     const size = 44, text = new Text({
       text: '',
-      style: { fontFamily: 'Palatino Linotype, Palatino, Georgia, serif', fontSize: size, fontWeight: '600', fill: '#fbf1d8', stroke: { color: '#2a1a0e', width: 9, join: 'round' } },
+      style: { fontFamily: TEXT_FONT, fontSize: size, fontWeight: '600', fill: '#fbf1d8', stroke: { color: '#2a1a0e', width: 9, join: 'round' } },
     });
     text.anchor.set(0.5, 1); text.scale.set((CLOAK_TIME.text * U) / size);
     this.status.addChild(back, fill, text); // maan alla olevan aika näkyy puiden päällä kuten kuntokin
