@@ -1441,7 +1441,7 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
     b.allyUnits.push({
       id: u.id, kind: u.kind, x: u.x, y: u.y, px: u.px, py: u.py, owner: u.owner,
       hp: Math.ceil(u.hp), maxHp: maxHpOf(w, u), state: stateSeen(u), burrowed: u.burrowed, faction: w.players[u.owner].faction, ...(w.colored ? { color: w.players[u.owner].color } : {}),
-      ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u), ...(fakeTreeKnown(u, asOwned(u)) ? { fakeTree: true as const } : {}),
+      ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u, asOwned(u)), ...(fakeTreeKnown(u, asOwned(u)) ? { fakeTree: true as const } : {}),
       ...(!held && u.cargo.length > 0 && u.cargo.some((id) => w.byId.get(id)?.kind === 'commander') ? { king: true as const } : {}),
       ...labourOf(u, asOwned(u)),
     });

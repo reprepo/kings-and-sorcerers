@@ -51,5 +51,5 @@ export function arrowShare(w: World, from: Vec, t: Unit): number {
 
 /** Näkymän kentät, jotka kertovat kilpimuurista ja tainnutuksesta niille, jotka näkevät yksikön. */
 const PLAIN: { shieldWall?: true; stunned?: true } = {};
-export const poseOf = (w: World, u: Unit): typeof PLAIN =>
-  (u.shieldWall || stunned(w, u) ? { ...(u.shieldWall ? { shieldWall: true as const } : {}), ...(stunned(w, u) ? { stunned: true as const } : {}) } : PLAIN);
+export const poseOf = (w: World, u: Unit, known = u): typeof PLAIN => // known = hallitun omistajan käsitys (liittolaisen näkymä)
+  (known.shieldWall || stunned(w, u) ? { ...(known.shieldWall ? { shieldWall: true as const } : {}), ...(stunned(w, u) ? { stunned: true as const } : {}) } : PLAIN);

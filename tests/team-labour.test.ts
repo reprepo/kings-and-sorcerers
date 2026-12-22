@@ -59,4 +59,20 @@ describe('muiden joukkojen työ näkymässä', () => {
     expect(mate.thrall).not.toBeNull();
     expect(see().job).toBe('wood');
   });
+
+  it('kaappaajan nostama kilpimuuri ei näy omistajan liittolaiselle', () => {
+    const s = createScenario(setup);
+    const w = s.world, b0 = w.players[0]!.belief!;
+    stepScenario(s);
+    const mate = addUnit(w, 1, 'shieldBearer', { x: w.players[1]!.base.x + 2, y: w.players[1]!.base.y });
+    const z = addUnit(w, 2, 'sorcerer', { x: mate.x + 1.5, y: mate.y });
+    z.mana = 100;
+    castNow(w, z, mate, 'mindControl');
+    expect(mate.thrall).not.toBeNull();
+    mate.shieldWall = true;
+    for (const p of w.players) observeOwn(w, p.belief!);
+    linkAllies(w);
+    seeWorld(w, b0);
+    expect(buildView(w, b0).allyUnits.find((u) => u.id === mate.id)!.shieldWall).toBeUndefined();
+  });
 });
