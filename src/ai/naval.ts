@@ -185,7 +185,6 @@ export interface Voyage {
   site: Vec | null;           // uuden päärakennuksen paikka
   back: Vec;                  // minne laivat palaavat purun jälkeen
   at: number; due: number;    // vaiheen alku ja aikaraja
-  sailed: number;             // kuinka kauan menomatka kesti (0 = ei vielä perillä): paluu vie suunnilleen saman
   idle: Map<number, number>;  // laiva → milloin se pysähtyi lasti kyydissä
   touch: Map<number, number>; // laiva → milloin sen ensimmäinen matkustaja nähtiin rannalla
   tries: number;
@@ -199,7 +198,6 @@ export interface Naval {
   failed: Map<number, number>;   // saari → montako valtausta siellä on epäonnistunut (päärakennusta ei syntynyt)
   nextSettle: number; nextRescue: number; watchAt: number; repairAt: number; askedAt: number;
   recalled: Map<number, number>; // pimeässä seisova laiva → milloin se kutsuttiin kotiin (recallShips)
-  homeBy: Map<number, number>;   // päättyneen matkan laiva → mihin mennessä sen pitäisi olla taas kotona (silentShips)
   shipGoal: number;
   saving: boolean;               // uuden saaren päärakennukseen säästetään (vain varat puuttuvat)
   waitFrom: number; waitSeen: number; // milloin valmis hyökkäysaalto alkoi odottaa laivoja ja milloin se viimeksi odotti
@@ -214,7 +212,7 @@ const fleets = new WeakMap<Mind, Naval>();
 export function createNaval(m: Mind, war: War): Naval {
   const [lo, hi] = m.skill.isles;
   const nav: Naval = {
-    war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), recalled: new Map(), homeBy: new Map(),
+    war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), recalled: new Map(),
     nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, seaFrom: 0, seaSeen: -1e9, expand: false, fleet: createFleet(),
     stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0, waits: {} },
   };
@@ -306,15 +304,14 @@ export function shipsWanted(m: Mind): number {
  * uppoamisesta tulee vasta viestinviejän mukana (isGone), ja siihen asti haamut täyttivät laivojen tavoitteen: uusia ei tehty, ja
  * täyden ruoan maihinnousu lähti kahdella laivalla, vaikka kotona oli yli 80 sotilasta (docs/VAIHE6.md, Saariston maihinnousut 2).
  */
+// Huom. matkansa päättäneet laivat ovat paluumatkalla pimeässä ja lasketaan sen ajan kadonneiksi, joten telakka tekee niille
+// korvaajia ja laivoja kertyy tason rajan (Skill.ships) yli. Korjaus kokeiltiin 22.12.2026 (paluuaika ennen kuin laiva lasketaan
+// kadonneeksi), ja ratkenneet ottelut vähenivät 34/36 → 30/36 (docs/VAIHE6.md): ylimääräiset laivat ovat osa säännön hyötyä.
 function silentShips(m: Mind, nav: Naval): number {
-  const due = new Map<number, number>(), all = ships(m);
-  // Matkansa päättäneet laivat ovat paluumatkalla pimeässä: ilman paluuaikaa jokainen onnistunutkin maihinnousu näytti hetken
-  // menettäneen laivansa, telakka teki korvaajan, ja laivoja kertyi tason rajan (Skill.ships) yli.
-  for (const [id, by] of nav.homeBy) { const u = all.find((s) => s.id === id); if (!u || u.live) nav.homeBy.delete(id); else due.set(id, by); }
+  const due = new Map<number, number>();
   for (const v of nav.voyages) for (const id of v.ships) due.set(id, v.tries === 0 ? v.due : 0);
-  return all.filter((u) => !u.live && m.tick - u.seenAt > MINUTE && m.tick > (due.get(u.id) ?? 0)).length;
+  return ships(m).filter((u) => !u.live && m.tick - u.seenAt > MINUTE && m.tick > (due.get(u.id) ?? 0)).length;
 }
-const RETURN_SLACK = 1.3; // paluumatkan vara menomatkan kestoon nähden
 
 /**
  * Ruoka on täynnä tai armeija on suuri, ja kultaa kertyy (tavallinen ja vaikea): laivat rajoittavat, joten maihinnousuun lähtee
@@ -410,7 +407,7 @@ export function embark(
   const v: Voyage = {
     kind, phase: 'board', ships: loaded.map((s) => s.id), riders: used.map((u) => u.id), seat, plan, fliers: fliers.map((u) => u.id), pickup, drop, failed: [],
     mini: kind === 'invade' ? used.find((u) => u.kind === 'minicommander')?.id ?? 0 : 0,
-    isle: to.isle, goal: to.goal, site: to.site ?? null, back, sailed: 0, at: m.tick, due: m.tick + Math.round((Math.max(length / SAIL_SPEED, walk / 1.5) * 1.5 + 40) * SECOND), idle: new Map(), touch: new Map(), tries: 0,
+    isle: to.isle, goal: to.goal, site: to.site ?? null, back, at: m.tick, due: m.tick + Math.round((Math.max(length / SAIL_SPEED, walk / 1.5) * 1.5 + 40) * SECOND), idle: new Map(), touch: new Map(), tries: 0,
   };
   hold(m, v.riders.concat(v.fliers));
   nav.voyages.push(v);
@@ -426,8 +423,6 @@ function boardShip(m: Mind, us: readonly OwnView[], ship: number, then: string):
 }
 
 function finishVoyage(m: Mind, nav: Naval, v: Voyage): void {
-  // Laivat palaavat nyt telakalle pimeässä samaa reittiä: siihen asti niitä ei lasketa kadonneiksi (silentShips).
-  if (v.sailed > 0) for (const id of v.ships) nav.homeBy.set(id, m.tick + Math.round(v.sailed * RETURN_SLACK) + 30 * SECOND);
   release(m, v.riders.concat(v.fliers));
   nav.voyages = nav.voyages.filter((o) => o !== v);
 }
@@ -612,7 +607,7 @@ function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): vo
     unload(m, sid, [v.drop[i]], null);
   });
   if (busy > 0) return;
-  v.phase = 'ashore'; v.sailed = m.tick - v.at; v.at = m.tick; v.tries = 0;
+  v.phase = 'ashore'; v.at = m.tick; v.tries = 0;
 }
 
 /** Paikka, jossa kartta oli väärässä: vaikea lähettää scoutin katsomaan (scouting.ts). */

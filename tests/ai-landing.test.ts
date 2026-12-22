@@ -151,30 +151,6 @@ describe('haamulaivat', () => {
     expect(shipsWanted(ghosts(20 * MIN - 5 * TPS).m)).toBe(0); // juuri nähdyt lasketaan
   });
 
-  it('onnistuneen maihinnousun laiva on paluumatkalla pimeässä: sitä ei lasketa kadonneeksi ennen kuin sen pitäisi olla kotona', () => {
-    const s = stage((v) => { harbour(v, 15); foeHall(v); }), m = mind(s), nav = navy(m);
-    const troops = s.view.own.filter((u) => u.id >= 200 && u.id < 300), ship = s.view.own.find((u) => u.id === 300)!;
-    const isle = isleAt(m.isles!, FOE), drop = landingBeaches(m, isle, FOE, 1, ship);
-    const v = embark(m, nav, 'invade', troops, [ship], { isle, goal: FOE, drop }, () => [])!;
-    for (const u of troops) Object.assign(u, { aboard: 300, x: ship.x, y: ship.y });
-    ship.cargo = troops.map((u) => u.id);
-    const step = (n = 1): void => { for (let i = 0; i < n; i++) { s.view.tick += TPS; look(m); runNaval(m, nav, null); } };
-    step();
-    expect(v.phase).toBe('sail');
-    step(90); // menomatka pimeässä
-    Object.assign(ship, { live: false, x: drop[0]!.x - 1, y: drop[0]!.y, cargo: [], seenAt: s.view.tick - 90 * TPS });
-    for (const u of troops) Object.assign(u, { aboard: 0, x: drop[0]!.x, y: drop[0]!.y });
-    step(3);
-    expect(nav.voyages.includes(v)).toBe(false);
-    nav.shipGoal = 1;
-    expect(shipsWanted(m)).toBe(0); // laiva on tulossa kotiin, korvaajaa ei tehdä
-    s.view.tick += 4 * MIN; look(m);
-    expect(shipsWanted(m)).toBe(1); // ei palannut ajallaan: nyt se on kadonnut
-    Object.assign(ship, { live: true, seenAt: s.view.tick });
-    look(m);
-    expect(shipsWanted(m)).toBe(0);
-  });
-
   it('parakit jättävät puuttuville laivoille ruokaa', () => {
     const { s, m } = ghosts(18 * MIN);
     // Telakka tekee jo laivaa, ja ruokaa on vapaana vain kahdelle vielä puuttuvalle (2 × 2).
