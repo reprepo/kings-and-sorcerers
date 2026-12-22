@@ -200,7 +200,7 @@ describe('käyttöliittymä ja verkko', () => {
       tracker.update(a.view(), cam);
       return out;
     };
-    expect(played('foe')).toContain('underAttack');
-    expect(played('own')).not.toContain('underAttack');
+    expect(played('foe')).toContain('baseAttacked');
+    expect(played('own').filter((n) => n.endsWith('Attacked') || n === 'underAttack')).toEqual([]);
   });
 });

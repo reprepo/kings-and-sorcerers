@@ -437,7 +437,7 @@ describe('maailman ääniseuraaja', () => {
 describe('äänisyntetisaattori', () => {
   it('jokaisella uusien joukkojen äänellä on oma syntetisoitu äänensä', () => {
     let sources = 0;
-    const param = (): object => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime(v: number) { expect(v).toBeGreaterThan(0); }, setTargetAtTime() {} });
+    const param = (): object => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime(v: number) { expect(v).toBeGreaterThan(0); }, setTargetAtTime() {}, cancelScheduledValues() {} });
     const node = (): object => ({
       gain: param(), frequency: param(), Q: param(), pan: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
       connect() {}, start() { sources++; }, stop() {},
@@ -451,7 +451,7 @@ describe('äänisyntetisaattori', () => {
     try {
       const synth = new SfxSynth();
       const names: SfxName[] = ['shieldParry', 'stun', 'powderBlast', 'pigeonWings', 'pigeonFall', 'griffinDive', 'griffinLand', 'mineDrop', 'mineBlast',
-        'iceCrack', 'thunder', 'windGust', 'mudSplash', 'fogHiss', 'raiseDead', 'corpseBlast', 'autocastCatch'];
+        'iceCrack', 'thunder', 'windGust', 'mudSplash', 'fogHiss', 'raiseDead', 'corpseBlast', 'autocastCatch', 'underAttack', 'baseAttacked', 'kingAttacked', 'enemySpotted', 'buildingLost'];
       for (const name of names) { sources = 0; synth.play(name); expect(sources, name).toBeGreaterThan(2); }
     } finally { vi.unstubAllGlobals(); }
   });
