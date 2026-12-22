@@ -209,6 +209,7 @@ class Room {
     }
     this.touch();
     this.publish();
+    this.tryRematch();
   }
 
   /** Huone poistuu, kun siellä ei ole ollut ketään vähään aikaan. */
@@ -244,8 +245,10 @@ class Room {
     }
     if (live || !this.change(p, m)) { fail(p.conn, 'notAllowed'); return; }
     this.publish();
-    if (this.phase === 'over' && this.canStart(null)) this.start(); // uusintaottelu alkaa, kun kaikki haluavat sen
+    this.tryRematch();
   }
+  /** Uusintaottelu alkaa, kun kaikki haluavat sen: myös silloin, kun viimeinen epäröijä lähtee. */
+  private tryRematch(): void { if (this.phase === 'over' && this.canStart(null)) this.start(); }
 
   /** Palauttaa false, jos muutosta ei saa tehdä. */
   private change(p: Human, m: Exclude<LobbyMessage, { t: 'create' | 'join' | 'rejoin' | 'leave' | 'begin' }>): boolean {
