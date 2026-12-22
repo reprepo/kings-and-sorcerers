@@ -904,3 +904,21 @@ Mittaus samalla ajurilla ja asetuksilla kuin yllä, pohja b2215d9. Siemenet h4-f
 Yksikään ottelu ei muuttunut ratkaisevasti: korjatut tilanteet ovat harvinaisia, ja ne näkyvät testeissä. Tapahtumalokissa muuttui vain se, mitä pidetään kotina ja raunioina. h4-f4:ssä p1 korjaa p0:n kodin oikeaksi 57. minuutilla, kun se näkee sen ensi kertaa; hidastuminen (52,0 → 58,7) johtuu siis siitä, ettei p1 ole nähnyt oikeaa kotia aiemmin, eikä korjaudu tällä. h4-f5:ssä, h4-f7:ssä ja h4-f8:ssa vanhempi tuho ei enää siirrä raunioita. h4-f6 jää ratkaisematta pohjassakin.
 
 Edellisen kierroksen havainto varhaisista raunioista selvisi: Classic h4-f3:ssa p0 kirjaa p1:n kodin tuhotuksi 4,6 minuutin kohdalla, koska sen tiedustelijan piirroksessa kodin ruudut on nähty tyhjinä. Simulaatio piirtää rakennuksen ruudut tyhjiksi vain hallitun tiedustelijan piirrokseen tai sokealla alueella (`src/sim/scouts.ts`, `drawHeld` ja `hideFootprints`), eli vihollisen huijaus toimii tekoälyyn kuten ihmiseen. Se on tarkoituksellista, eikä sitä muutettu.
+
+## Tekoäly ja jousien, nuolien ja katapulttien kehitykset (23.12.2026)
+
+Tekoäly ostaa kehitykset armeijansa mukaan (`src/ai/training.ts`, `trainSpecial`): sahalta vuorotellen nuolia ja jousia, kun jousimiehiä ja kentaureja on vähintään 8 ruoan verran (+5 jokaista valmista tasoa kohti), ja sepältä katapulttien vahinkoa, kun katapultteja on vähintään 6 ruoan verran (+6 tasoa kohti) ja aseiden taso on edellä. Tasojen yläraja on sama kuin muilla kehityksillä (`Skill.upgrades`), eikä muuhun säästettyjä varoja käytetä.
+
+Mittaus: ostava tekoäly pelaa samassa ottelussa mainin (5f61974) tekoälyä vastaan, sama rotu ja taso, puolet vaihdetaan joka toisessa ottelussa. Classic, raja 45 min, siemenet kehitys-0…5, 12 ottelua riviä kohti.
+
+| Rotu ja taso | Ostava voitti | Mainin voitti | Ratkaisematta |
+|---|---|---|---|
+| Brute, helppo | 4 | 7 | 1 |
+| Noble, helppo | 6 | 5 | 1 |
+| Brute, tavallinen | 5 | 7 | 0 |
+| Noble, tavallinen | 8 | 4 | 0 |
+| Brute, vaikea | 7 | 4 | 1 |
+| Noble, vaikea | 6 | 6 | 0 |
+| Yhteensä | 36 | 33 | 3 |
+
+Ero on sattuman rajoissa: kehitykset eivät mitattavasti vahvista eivätkä heikennä tekoälyä. Ne jätettiin mukaan, koska tekoälyn haluttiin käyttävän samoja kehityksiä kuin ihminen.
