@@ -13,7 +13,7 @@ import { believedSteps, queueOf, stopOf } from './routes';
 import { poseOf, stunned } from './shield';
 import { hitView, shotView } from './shots';
 import { areaView } from './weather';
-import { alliesOf, dist, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Player, type Step, type Trail, type World } from './world';
+import { alliesOf, dist, holdOf, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Player, type Step, type Trail, type World } from './world';
 
 const allSeenCache = new Map<number, Int32Array>();
 function allSeenFor(size: number): Int32Array {
@@ -72,6 +72,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (hasAutocast(g.kind) && !g.thrall) item.autocast = g.autocast;
     if (g.aboard) item.aboard = g.aboard;
     if (g.duty) item.duty = g.duty;
+    if (g.loads) item.loads = { ...g.loads };
     const pupil = g.live && g.kind === 'apprentice' && !g.thrall ? unitOf(w, b, g.id) : null, rise = pupil?.promotion;
     if (rise) item.promoting = 1 - rise.left / rise.total;
     else if (pupil?.current?.kind === 'promote') item.promoting = 0;
@@ -329,7 +330,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         ...(w.tick < u.cloakUntil ? { hiddenUntil: u.cloakUntil } : {}),
         ...(hasAutocast(u.kind) ? { autocast: u.autocast } : {}),
         ...(u.courier || u.meetChiefId ? { busy: true } : {}), ...(u.raised ? { raised: { until: u.raised.until, by: u.raised.by } } : {}),
-        ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}), ...(dutyOf(u) ? { duty: dutyOf(u)! } : {}),
+        ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}), ...(dutyOf(u) ? { duty: dutyOf(u)! } : {}), ...(holdOf(u) ? { loads: holdOf(u)! } : {}),
         ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u),
       });
     } else if (!u.burrowed && !u.aboard) {

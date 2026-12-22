@@ -1,9 +1,12 @@
 // Autolautta: pelaajan käsky toisen saaren kohteeseen tuo vapaan kuljetuksen hakemaan maajoukot ja vie ne perille.
 import { describe, expect, it } from 'vitest';
+import { formatLogMsg, setLang } from '../src/i18n';
 import { setTutorialClimate } from '../src/sim/climate';
 import { FERRY_WAIT, SHUTTLE_WAIT, dutyOf, planFerry, shuttleOf } from '../src/sim/ferry';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
+import { STATS } from '../src/sim/units';
 import type { Unit } from '../src/sim/world';
+import { holdLine } from '../src/ui/panel-text';
 import { arena, gap, type Arena } from './arena';
 
 // Saari A (oma) x 4..30, saari B x 46..80 (salmi 31..45), vihollisen saari C oikeassa alakulmassa.
@@ -344,6 +347,64 @@ describe('autolautta', () => {
     a.until(() => us.every((u) => u.x > 27), 30 * TPS); // jatkavat käskyä kuten ilman lauttaa: rantaan
   }, 120_000);
 
+  it('lautta saapuu vasta matkustajien luovuttua: se palaa lähtöpaikkaansa, reitti näkyy ja pelaaja kuulee siitä kerran', () => {
+    const a = setup();
+    const start = { x: 33.5, y: 10.5 }, ship = a.put(0, 'transportShip', start.x, start.y), us = squad(a, 2);
+    a.run(2);
+    expect(a.own(ship)?.live).toBe(true);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    const by = us[0].current!.ferryBy!;
+    ship.stunUntil = by + 5 * TPS; // lautta myöhästyy määräajasta
+    a.until(() => us.every((u) => u.current?.kind !== 'board'), Math.max(0, by - a.w.tick) + 2 * TPS);
+    expect(said(a, 'ferryLate')).toBe(true);
+    expect(said(a, 'ferryEmpty')).toBe(false);
+    a.until(() => said(a, 'ferryEmpty'), 60 * TPS);
+    expect(ship.current?.kind).toBe('move');
+    expect(ship.current?.dest).toEqual(start);
+    a.run(1);
+    const mine = a.view().routes.find((r) => r.unitIds.includes(ship.id));
+    expect(mine?.stops.at(-1)?.at).toEqual(start);
+    a.until(() => gap(ship, start) < 1.5 && ship.current === null, 60 * TPS);
+    a.run(10 * TPS);
+    expect(a.b.log.filter((l) => l.msg?.k === 'ferryEmpty').length).toBe(1);
+    expect(us.every((u) => u.aboard === 0)).toBe(true);
+    expect(formatLogMsg({ k: 'ferryEmpty' }, 'fi')).toContain('kyytiläiset olivat jo lähteneet');
+  }, 120_000);
+
+  it('pelaajan uusi käsky korvaa lautan paluun lähtöpaikkaan', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 10.5), us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    const by = us[0].current!.ferryBy!;
+    ship.stunUntil = by + 5 * TPS;
+    a.until(() => said(a, 'ferryEmpty'), Math.max(0, by - a.w.tick) + 60 * TPS);
+    const there = { x: 33.5, y: 50.5 };
+    a.command({ unitIds: [ship.id], points: [there] });
+    expect(ship.current?.dest).toEqual(there);
+    expect(ship.queue).toEqual([]);
+  }, 120_000);
+
+  it('lautan pitkä kierto saaren ympäri: matkustajat odottavat, kunnes lautta ehtii perille (määräaika reitinhaulla)', () => {
+    // Saarten A ja B välissä on pitkä kapea saari, joka ulottuu kartan yläreunasta y = 75 asti: suora matka lyhyt, purjehdus pitkä.
+    const a = arena('true', (t) => {
+      isles(t);
+      for (let y = 0; y <= 75; y++) for (let x = 33; x <= 35; x++) t[idx(x, y)] = T.GRASS;
+    }, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false });
+    const k = a.me.king; k.x = 29.5; k.y = 18.5; k.post = { x: k.x, y: k.y };
+    const ship = a.put(0, 'transportShip', 37.5, 18.5), us = squad(a, 2);
+    a.run(2);
+    expect(a.own(ship)?.live).toBe(true);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(ship.queue[0]?.riders?.ids).toEqual(us.map((u) => u.id));
+    const pickup = ship.current!.dest, by = us[0].current!.ferryBy!;
+    expect(gap(ship, pickup)).toBeLessThan(10);
+    const arrived = a.until(() => ship.ferry !== null, 200 * TPS);
+    expect(arrived).toBeGreaterThan(50 * TPS); // kierto kestää kauemmin kuin suoran matkan määräaika (noin 40 s)
+    expect(a.w.tick).toBeLessThan(by);
+    expect(said(a, 'ferryLate')).toBe(false);
+    a.until(() => us.every((u) => u.aboard === ship.id), 60 * TPS);
+  }, 120_000);
+
   it('vain yksi viestinviejä, kun sekä lautta että joukot ovat kaukana: lautta ei lähde turhaan, ja joukot jatkavat ilman sitä', () => {
     const a = setup();
     a.put(0, 'messenger', 25.5, 16.5);
@@ -390,6 +451,9 @@ describe('autolautta', () => {
     const wood = a.me.wood;
     a.until(() => ship.loads !== null && ship.loads.wood > 0, 120 * TPS); // ensimmäinen kuorma ruumaan
     a.until(() => ship.x < 36, SHUTTLE_WAIT + 60 * TPS); // vie ne kotisaaren rantaan
+    a.until(() => ship.shuttle?.leg === 'unload', 60 * TPS); // ja purkaa ne: tulot vasta kävelyajan päästä
+    expect(dutyOf(ship)).toBe('unload');
+    expect(a.me.wood).toBe(wood);
     a.until(() => a.me.wood >= wood + 30, 60 * TPS);
     a.until(() => ship.shuttle?.leg === 'dock', 120 * TPS); // ja palaa
     expect(ship.x).toBeGreaterThan(38);
@@ -430,6 +494,42 @@ describe('autolautta', () => {
     b.until(() => b.me.wood > wood, 90 * TPS); // kuorma menee saaren omaan sahaan
   }, 240_000);
 
+  it('ruuman kuormat näkyvät omassa näkymässä ja paneelissa, ja uppoavan kuljetuksen kuormista kerrotaan', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 35.5, 16.5); // yli UNLOAD_NEAR ruudun päässä rannasta: ei purkua
+    a.run(1);
+    expect(a.own(ship)).toMatchObject({ live: true });
+    expect(a.own(ship)?.loads).toBeUndefined();
+    ship.loads = { gold: 40, wood: 20 };
+    a.run(1);
+    expect(a.own(ship)?.loads).toEqual({ gold: 40, wood: 20 });
+    setLang('fi');
+    expect(holdLine([a.own(ship)!])).toBe('Ruumassa: 40 kultaa, 20 puuta');
+    expect(holdLine([{ loads: { gold: 0, wood: 15 } }, { loads: { gold: 0, wood: 5 } }, {}])).toBe('Ruumassa: 20 puuta');
+    expect(holdLine([{}])).toBeNull();
+    setLang('en');
+    expect(holdLine([a.own(ship)!])).toBe('In the hold: 40 gold, 20 wood');
+    ship.loads = { gold: 0, wood: 0 };
+    a.run(1);
+    expect(a.own(ship)?.loads).toBeUndefined(); // tyhjä ruuma ei näy
+    const near = a.put(0, 'transportShip', 33.5, 20.5), wood = a.me.wood; // kotisaaren rannassa: ruuma puretaan
+    near.loads = { gold: 0, wood: 25 };
+    a.run(1);
+    expect(a.own(near)?.loads).toEqual({ gold: 0, wood: 25 });
+    a.until(() => a.me.wood === wood + 25, 20 * TPS); // purku vie kävelyn rannasta varastoon verran aikaa
+    a.run(1);
+    expect(a.own(near)?.loads).toBeUndefined();
+    ship.loads = { gold: 40, wood: 0 };
+    a.run(1);
+    ship.hp = 0; ship.dead = true;
+    a.run(1);
+    expect(ship.loads).toBeNull();
+    const lost = a.b.log.find((l) => l.msg?.k === 'holdLost');
+    expect(lost?.msg).toEqual({ k: 'holdLost', gold: 40, wood: 0 });
+    expect(formatLogMsg(lost!.msg!, 'fi')).toBe('Kuljetus tuhoutui, ja ruuman kuormat menetettiin: 40 kultaa.');
+    expect(formatLogMsg(lost!.msg!, 'en')).toBe('A transport was lost with its hold: 40 gold.');
+  });
+
   // ---- Pelaaja ottaa lautan ohjat ----
 
   it('lautan uusi käsky matkustajien ollessa kyydissä: autolautta päättyy, matkustajat jäävät kyytiin ja pelaaja purkaa', () => {
@@ -466,5 +566,74 @@ describe('autolautta', () => {
     a.until(() => ship.ferry?.left === true, FERRY_WAIT + 30 * TPS);
     a.run(1);
     expect(a.own(ship)?.duty).toBeUndefined();
+  }, 120_000);
+});
+
+// ---- Purku kotisaaren rannassa vie aikaa (KORJAUSOHJEET M) ----
+
+describe('ruuman purku: tulot vasta kävelyajan päästä', () => {
+  const SHORE: Vec = { x: 33.5, y: 20.5 }; // kotisaaren A rannassa (maa x <= 30)
+  /** Kuljetus, jonka ruumassa on puuta kotisaaren rannassa. Palauttaa tikit, joiden päästä puu kirjattiin. */
+  function unloadTicks(a: Arena): number {
+    const ship = a.put(0, 'transportShip', SHORE.x, SHORE.y), wood = a.me.wood;
+    ship.loads = { gold: 0, wood: 25 };
+    a.until(() => ship.loads?.unload !== undefined, 2 * TPS);
+    const start = a.w.tick;
+    expect(a.me.wood).toBe(wood); // ei heti rannassa
+    a.run(1);
+    expect(dutyOf(ship)).toBe('unload');
+    a.until(() => a.me.wood === wood + 25, 30 * TPS);
+    expect(ship.loads).toBeNull();
+    return a.w.tick - start;
+  }
+
+  it('kuormat kirjataan vasta, kun työläinen olisi kävellyt rannasta varastoon, ja kaukainen varasto hidastaa', () => {
+    const far = setup(); // päärakennus 14..16: noin 17 ruudun kävely
+    const slow = unloadTicks(far);
+    expect(slow).toBeGreaterThanOrEqual(Math.floor(17 / STATS.worker.speed));
+    const near = setup();
+    near.raise('lumberMill', 27, 19); // saha rannan tuntumassa
+    const quick = unloadTicks(near);
+    expect(quick).toBeGreaterThan(0);
+    expect(quick).toBeLessThan(slow / 2);
+  }, 120_000);
+
+  it('käsky keskeyttää purun: kuormat jäävät ruumaan, ja purku alkaa alusta seuraavassa rannassa', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', SHORE.x, SHORE.y), wood = a.me.wood;
+    a.run(1);
+    ship.loads = { gold: 0, wood: 25 };
+    a.until(() => ship.loads?.unload !== undefined, 2 * TPS);
+    const until = ship.loads!.unload!.until;
+    a.command({ unitIds: [ship.id], points: [{ x: 40.5, y: 50.5 }] });
+    a.until(() => ship.current !== null, 60 * TPS);
+    expect(ship.loads?.unload).toBeUndefined();
+    a.until(() => a.w.tick > until + TPS, 60 * TPS);
+    expect(a.me.wood).toBe(wood);
+    expect(ship.loads).toMatchObject({ gold: 0, wood: 25 });
+  }, 120_000);
+
+  it('varasto tuhoutuu purun aikana: purku siirtyy seuraavaan varastoon, tai kuormat jäävät ruumaan', () => {
+    const a = setup();
+    const mill = a.raise('lumberMill', 27, 19);
+    const ship = a.put(0, 'transportShip', SHORE.x, SHORE.y), wood = a.me.wood;
+    ship.loads = { gold: 0, wood: 25 };
+    a.until(() => ship.loads?.unload !== undefined, 2 * TPS);
+    const first = ship.loads!.unload!.until;
+    mill.hp = 0; a.w.buildings = a.w.buildings.filter((b) => b !== mill);
+    a.until(() => a.w.tick > first + TPS, 10 * TPS); // joutilas kuljetus tarkistaa purun kerran sekunnissa
+    expect(a.me.wood).toBe(wood); // saha ehti tuhoutua: kävely jatkuu päärakennukseen
+    expect(ship.loads?.unload?.until).toBeGreaterThan(first);
+    a.until(() => a.me.wood === wood + 25, 30 * TPS);
+
+    const b = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false, main: false });
+    const k = b.me.king; k.x = 26.5; k.y = 16.5; k.post = { x: k.x, y: k.y };
+    const only = b.raise('lumberMill', 27, 19), boat = b.put(0, 'transportShip', SHORE.x, SHORE.y), wood2 = b.me.wood;
+    boat.loads = { gold: 0, wood: 25 };
+    b.until(() => boat.loads?.unload !== undefined, 2 * TPS);
+    only.hp = 0; b.w.buildings = b.w.buildings.filter((x) => x !== only);
+    b.run(10 * TPS);
+    expect(b.me.wood).toBe(wood2);
+    expect(boat.loads).toEqual({ gold: 0, wood: 25 }); // ei varastoa: kuormat jäävät ruumaan
   }, 120_000);
 });

@@ -40,7 +40,8 @@ export function withSpare(main: SocketFactory, spare: SocketFactory): SocketFact
         if (over || inner !== s) return;
         const t = opened || typeof e.data !== 'string' ? '' : (JSON.parse(e.data) as { t?: string }).t;
         if (t === 'hello' && moved) for (const raw of sent.splice(0)) s.send(raw); // pelaaja on jo pyytänyt huonetta
-        else if (t !== 'hello' && t !== 'error') { opened = true; sent.length = 0; }
+        // Luojan palvelimen elonmerkki (ping) tulee jo ennen kuin huone on auki muille, joten se ei kerro huoneen syntyneen.
+        else if (t !== 'hello' && t !== 'error' && t !== 'ping') { opened = true; sent.length = 0; }
         socket.onmessage?.(e);
       };
       s.onclose = (e) => {
@@ -52,6 +53,20 @@ export function withSpare(main: SocketFactory, spare: SocketFactory): SocketFact
     };
     use(main);
     return socket;
+  };
+}
+
+/** Tämän välilehden luoma huone: palvelin, jolla se on, ja ottelun tallennuksen tunnus. */
+export interface Hosted { server: OnlineServer; id: string }
+/**
+ * Luojan oman yhteyden katkettua sivun ollessa auki LobbyClient yrittää palata huoneeseen (rejoin). Luojan huone on vain hänen
+ * omassa selaimessaan, joten vieraana sinne ei voi palata: paluu avaa luojan palvelimen uudestaan tallennuksesta (restore).
+ * hosted.now asetetaan, kun huone luodaan, ja se unohtuu, kun pelaaja luo uuden huoneen tai liittyy toiseen.
+ */
+export function returningHost(connect: SocketFactory, hosted: { now: Hosted | null }, restore: (h: Hosted) => SocketLike | null): SocketFactory {
+  return (first) => {
+    if (first.t !== 'rejoin') { hosted.now = null; return connect(first); }
+    return (hosted.now ? restore(hosted.now) : null) ?? connect(first);
   };
 }
 
@@ -68,7 +83,13 @@ export function createOnline(c: OnlineConfig, chosen: () => OnlineServer): Onlin
     ...(url && key ? { supabase: { kind: 'supabase', url, key } } : {}),
   };
   // Jokainen uusi huone saa oman tallennuksen, jotta luoja voi palata otteluun, jos sivu sulkeutuu.
-  const host = (to: OnlineServer) => (): SocketLike => createHostLink({ ...configs[to]!, save: { id: newSaveId(), restore: false } });
+  const hosted: { now: Hosted | null } = { now: null };
+  const host = (to: OnlineServer) => (): SocketLike => {
+    const id = newSaveId();
+    hosted.now = { server: to, id };
+    return createHostLink({ ...configs[to]!, save: { id, restore: false } });
+  };
+  const reopen = (h: Hosted): SocketLike | null => (configs[h.server] ? createHostLink({ ...configs[h.server]!, save: { id: h.id, restore: true } }) : null);
   const cloudflare = relay ? createRelayTransport({ url: relay, host: host('cloudflare') }) : null;
   const supabase = url && key ? createSupabaseTransport({ channels: createSupabaseChannels(url, key), host: host('supabase') }) : null;
   const servers = ONLINE_SERVERS.filter((s) => (s === 'cloudflare' ? cloudflare : supabase) !== null);
@@ -78,8 +99,8 @@ export function createOnline(c: OnlineConfig, chosen: () => OnlineServer): Onlin
   };
   if (cloudflare && supabase) {
     const create = withSpare(cloudflare, supabase);
-    return { servers, restore, connect: routeByCode({ cloudflare: (first) => (first.t === 'create' ? create : cloudflare)(first), supabase }, chosen) };
+    return { servers, restore, connect: returningHost(routeByCode({ cloudflare: (first) => (first.t === 'create' ? create : cloudflare)(first), supabase }, chosen), hosted, reopen) };
   }
   const only = cloudflare ?? supabase;
-  return only ? { servers, restore, connect: only } : { servers };
+  return only ? { servers, restore, connect: returningHost(only, hosted, reopen) } : { servers };
 }

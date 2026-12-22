@@ -15,7 +15,7 @@ import { PromoteBox } from './promote';
 import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { PanelFit } from './panel-fit';
-import { cargoText, STANCE_UI } from './panel-text';
+import { cargoText, holdLine, STANCE_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
 import { StatLine, unitStats } from './unit-stats';
 
@@ -23,12 +23,12 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
   {
     idle: 'idle', moving: 'moving', fighting: 'fighting', blocked: 'blocked, awaiting orders',
     gold: 'gathering gold', wood: 'gathering wood', build: 'building', repair: 'repairing', dismantle: 'dismantling', follow: 'following',
-    riders: 'waiting for passengers', shuttle: "shuttling the workers' loads",
+    riders: 'waiting for passengers', shuttle: "shuttling the workers' loads", unload: 'unloading the hold',
   },
   {
     idle: 'paikallaan', moving: 'liikkuu', fighting: 'taistelee', blocked: 'este edessä, odottaa käskyä',
     gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa', dismantle: 'purkaa', follow: 'seuraa',
-    riders: 'odottaa kyytiläisiä', shuttle: 'sukkuloi työläisten kuormia',
+    riders: 'odottaa kyytiläisiä', shuttle: 'sukkuloi työläisten kuormia', unload: 'purkaa kuormia',
   },
 );
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
@@ -185,6 +185,7 @@ export class Panel {
   private aims: Record<'move' | 'attack' | 'ground' | 'fight' | 'patrol', HTMLButtonElement>;
   private unload: HTMLButtonElement;
   private cargo = h('p', { class: 'tila kyydissa' });
+  private loads = h('p', { class: 'tila ruuma' }); // autolautan ruumassa olevat työläisten kuormat
   private queryBtn: HTMLButtonElement;
   private gathers: HTMLButtonElement[];
   private assistRow: HTMLElement;
@@ -348,7 +349,7 @@ export class Panel {
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
       // Leveässä paneelissa (panel-fit.ts) tiedot, toimet ja käskyt ovat omissa palstoissaan.
       h('div', { class: 'vieritys' },
-        h('div', { class: 'tiedot' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.cargo, this.hidden, this.gear, this.queue.el, this.collected.el, this.farRow),
+        h('div', { class: 'tiedot' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.loads, this.cargo, this.hidden, this.gear, this.queue.el, this.collected.el, this.farRow),
         h('div', { class: 'toimet' }, this.promote.el, ...this.magic.els, this.buildBox),
         this.combat),
       commands,
@@ -581,6 +582,9 @@ export class Panel {
     setAttr(this.unload, 'aria-pressed', String(aim === 'unload'));
     show(this.cargo, carriers.length > 0);
     if (carriers.length) setText(this.cargo, cargoText(carriers.map((c) => loadOf(c, state.own)), carriers.length));
+    const hold = holdLine(carriers);
+    show(this.loads, hold !== null);
+    if (hold) setText(this.loads, hold);
     show(this.home, !tut || tut.commands.returnHome);
     // Laivat palaavat telakalle: sukellusvene luovuttaa piirroksensa siellä.
     const home = HOME_TEXT[homeKind(units)];

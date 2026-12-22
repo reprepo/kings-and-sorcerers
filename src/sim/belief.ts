@@ -16,7 +16,7 @@ import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, star
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
 import { dutyOf, ferryDrop, giveUpFerry, planFerry, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
-import { ROW_WATER_COST, SAIL_ICE_COST, findPath, slotsAround, type Way } from './path';
+import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
@@ -34,7 +34,7 @@ import { STATS, TRAIL_TICKS, canAttack, canHealPassively, flies, isChief, isSold
 import { noticeable } from './weapons';
 import { seenAreas, soaked, throughFog } from './weather';
 import { canStart, mineAt, mineByTile } from './workers';
-import { alliesOf, asOwned, devRule, dist, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type SeaMine, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
+import { alliesOf, asOwned, devRule, dist, holdOf, isPlaying, jobOf, lentKings, maxHpOf, rowsOn, tileOf, vec, type Building, type Courier, type Dispatch, type Order, type Player, type SeaMine, type RouteLeg, type Step, type Trail, type Unit, type World } from './world';
 
 const LOG_LIMIT = 50;
 const EDGE = 0.75;            // valaisee myös ruudut, joihin valon reuna vain osuu
@@ -58,6 +58,7 @@ export interface Ghost {
   trap: boolean; trapAll: boolean; fakeTree: boolean; // ruutikärryn ansa ja sen asetus, fakeTree = näyttää nyt puulta
   job: Job | null; carrying: 'gold' | 'wood' | null;
   duty?: FerryDuty;   // autolautan tehtävä viimeksi tiedettynä (ferry.ts)
+  loads?: { gold: number; wood: number }; // autolautan ruuman kuormat viimeksi tiedettynä, puuttuu tyhjältä
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
   thrall: boolean;    // vihollisen yksikkö pelaajan hallinnassa. Oman yksikön hallinnasta haamu ei tiedä mitään
@@ -170,7 +171,7 @@ export const unitOf = (w: World, b: Belief, id: number): Unit | undefined => { c
 /** Näyttääkö kärry puulta tämän pelaajan tiedon mukaan. Omistajalle hallittu ansa näyttää yhä ansalta: kaappaajan ansa tai sen purku ei saa näkyä. */
 const fakeTreeKnown = (u: Unit, o: Unit): boolean => (o === u ? u.fakeTree !== 0 : hides(o));
 /** Yhteydessä olevan joukon tiedot juuri nyt. */
-function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'raised' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'trap' | 'trapAll' | 'fakeTree' | 'landed' | 'shieldWall' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'hold' | 'returnHome' | 'repeat' | 'autocast' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'oars' | 'rowing'> {
+function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'raised' | 'y' | 'px' | 'py' | 'hp' | 'state' | 'burrowed' | 'trap' | 'trapAll' | 'fakeTree' | 'landed' | 'shieldWall' | 'carrying' | 'followId' | 'mana' | 'looks' | 'stance' | 'hold' | 'returnHome' | 'repeat' | 'autocast' | 'job' | 'cloakUntil' | 'thrall' | 'busy' | 'aboard' | 'cargo' | 'loads' | 'oars' | 'rowing'> {
   const o = knownAs(b, u);
   const held = holds(b, u);
   return {
@@ -178,6 +179,7 @@ function looksNow(b: Belief, u: Unit): Pick<Ghost, 'x' | 'raised' | 'y' | 'px' |
     stance: o.stance, hold: o.hold, returnHome: o.returnHome, repeat: o.repeat, autocast: o.autocast, trap: o.trap, trapAll: o.trapAll, fakeTree: fakeTreeKnown(u, o), job: jobOf(o), cloakUntil: o.cloakUntil, thrall: held,
     busy: (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0),
     aboard: u.aboard, cargo: u.cargo.slice(), oars: u.oars, rowing: u.rowing,
+    ...(!held && holdOf(u) ? { loads: holdOf(u) } : {}), // hallitun vihollisen ruumasta ei kerrota
     ...(u.raised ? { raised: { until: u.raised.until, by: u.raised.by, hp: u.raised.hp } } : {}),
   };
 }
@@ -394,7 +396,11 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   }
   if (group.length > 0) deliver(w, b, makeOrder(w, b.me, spec, group, planningMap(b)), group, !!given.pigeon);
   // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan.
-  if (plan) for (const { carrier, drop } of plan.redirects) deliver(w, b, makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b)), [carrier], !!given.pigeon);
+  if (plan) for (const { carrier, drop } of plan.redirects) {
+    const order = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b));
+    for (const s of order.steps) if (s.kind === 'unload') s.ferried = true; // lautan purku: keräämään menevien lautta jää sukkulaksi
+    deliver(w, b, order, [carrier], !!given.pigeon);
+  }
   // Lautta, jolle käsky ei lähtenyt (ei viestinviejää), ei tule: sen matkustajat jatkavat käskyä ilman sitä. Yhteydessä olevat
   // saavat käskyn sellaisenaan heti, kaukaiset luopuvat lautasta saatuaan käskyn (lautta ei saanut omaansa).
   let told = false;
@@ -486,9 +492,13 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
 const FERRY_SLACK = 30 * TPS; // lautan odotuksen vara matka-arvion päälle
 
 /** Kuinka kauan matkustajat odottavat lauttaa: kaukaisen lautan käskyn vienti lähimmän kuninkaan tai komentajan luota ja lautan
- *  matka noutorantaan, molemmat väljästi. Sen jälkeen ne jatkavat käskyään ilman lauttaa (ferry.ts, ferryLate). */
+ *  matka noutorantaan, molemmat väljästi. Sen jälkeen ne jatkavat käskyään ilman lauttaa (ferry.ts, ferryLate).
+ *  Laivan matka haetaan pelaajan kartalta laivan reitinhaulla (kierto saarten ympäri), kerran käskyä kohden. */
 function ferryPatience(w: World, b: Belief, carrier: Ghost, pickup: Vec): number {
-  const sail = Math.ceil((dist(carrier, pickup) * 2 * LATE_FACTOR) / STATS[carrier.kind].speed) + FERRY_SLACK;
+  const map = planningMap(b), way = wayOf(carrier);
+  // Avoimella suoralla ei tarvita hakua. Haku: muutama millisekunti pahimmillaankin suurella kartalla; tulos on vähintään suora matka.
+  const length = lineClear(map, carrier, pickup, way) ? dist(carrier, pickup) : knownDistance(map, carrier, pickup, way);
+  const sail = Math.ceil((length * 2 * LATE_FACTOR) / STATS[carrier.kind].speed) + FERRY_SLACK;
   if (carrier.live) return sail;
   const chiefs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind)).sort((p, q) => dist(p, carrier) - dist(q, carrier) || p.id - q.id);
   return sail + tripLimit(b, chiefs[0] ?? carrier, [{ x: carrier.x, y: carrier.y, route: [] }]);
@@ -517,7 +527,10 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   deliver(w, b, ride, riders, !!given.pigeon);
   const got = riders.filter((g) => g.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(g.id)));
   if (got.length === 0) return 'none';
-  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id) };
+  // Paluu lähtöpaikkaan, jos kukaan ei tule kyytiin (ferry.ts, ferryHold). Saman käskyn vaihe: lautan uusi käsky korvaa sen.
+  const back = dist(carrier, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [vec(carrier)] }, [carrier], map, lift.seq).steps[0] : undefined;
+  if (back) back.id = `${lift.seq}.back`;
+  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), ...(back ? { back } : {}) };
   return deliver(w, b, lift, [carrier], !!given.pigeon, true) ? 'sent' : 'carrier';
 }
 
@@ -1252,6 +1265,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.busy = (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0);
     g.aboard = u.aboard; g.rowing = u.rowing;
     if (!sameIds(g.cargo, u.cargo)) g.cargo = u.cargo.slice();
+    g.loads = held ? undefined : holdOf(u);
     if (held && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
     g.live = true; g.seenAt = w.tick; g.missing = false; g.missingAt = 0; g.returnDueAt = 0; g.lost = false; g.primary = primary;
     g.queue = o.queue;
@@ -1578,6 +1592,10 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
       b.betrayedAt.set(n.by!, w.tick);
       continue;
     }
+    if (n.kind === 'holdLost') { // haamu on jo haudattu: menetyksestä kuullaan, jos kuolema tapahtui yhteyden sisällä (buryFallen)
+      if (b.contact.has(n.unitId)) say(w, b, { k: 'holdLost', gold: n.gold ?? 0, wood: n.wood ?? 0 }, 'bad', n.at);
+      continue;
+    }
     if (n.unitId !== 0 && !b.ghosts.get(n.unitId)?.live) continue;
     const cost = n.what ? BUILDINGS[n.what].cost : { gold: 0, wood: 0 };
     if (isWall(n.what) && (n.kind === 'done' || n.kind === 'destroyed')) {
@@ -1613,6 +1631,7 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
         : n.kind === 'unreachable' ? { k: 'siteUnreachable' }
         : n.kind === 'noShore' ? { k: 'noShore' }
         : n.kind === 'ferryLate' ? { k: 'ferryLate' }
+        : n.kind === 'ferryEmpty' ? { k: 'ferryEmpty' }
         : n.kind === 'repair' ? { k: 'repairLack' }
         : n.kind === 'seaMineMax' ? { k: 'seaMineMax', max: SEA_MINE.max }
         : n.kind === 'seaMineGold' ? { k: 'seaMineGold', gold: SEA_MINE.gold }
@@ -1798,7 +1817,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
         job: r.job, carrying: r.carrying, followId: r.followId,
         mana: r.mana, cloakUntil: r.cloakUntil, looks: r.looks,
         thrall: false, busy: false, live: false, seenAt: r.tick, missing: false, missingAt: 0, returnDueAt: 0,
-        primary: false, lost: false, route: [...r.ahead], trip: r.trip, queue: r.queue, litX: -99, litY: -99, ...(r.duty ? { duty: r.duty } : {}),
+        primary: false, lost: false, route: [...r.ahead], trip: r.trip, queue: r.queue, litX: -99, litY: -99, ...(r.duty ? { duty: r.duty } : {}), ...(r.loads ? { loads: r.loads } : {}),
       };
       b.ghosts.set(r.unitId, g);
     } else {
@@ -1808,7 +1827,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       g.followId = r.followId;
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
-      g.trip = r.trip; g.queue = r.queue; g.duty = r.duty;
+      g.trip = r.trip; g.queue = r.queue; g.duty = r.duty; g.loads = r.loads;
       const later = g.route.filter((leg) => leg.seq > seq);
       g.route = [...r.ahead, ...later];
     }

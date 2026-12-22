@@ -135,8 +135,9 @@ export interface RallyPoint {
   targetId?: number;
 }
 export type Job = 'gold' | 'wood' | 'build' | 'repair' | 'dismantle';
-/** Autolautan tehtävä: riders = odottaa kyytiläisiä noutorannassa, shuttle = sukkuloi keräävien työläisten kuormia (ferry.ts). */
-export type FerryDuty = 'riders' | 'shuttle';
+/** Autolautan tehtävä: riders = odottaa kyytiläisiä noutorannassa, shuttle = sukkuloi keräävien työläisten kuormia, unload = purkaa
+ *  ruuman kuormia varastosaaren rannassa (ferry.ts). */
+export type FerryDuty = 'riders' | 'shuttle' | 'unload';
 /** cloak = näkymättömyys (kaikilta), heal = parannus elävälle yksikölle, fireball = tulipallo pisteeseen.
  *  Säävelho: iceBridge, fog, mud ja headwind pisteeseen, lightning yhteen kohteeseen. Manaaja: kaikki kolme kaatuneeseen, joka on lähinnä pistettä. */
 export type SpellKind = 'mindControl' | 'cloak' | 'heal' | 'fireball'
@@ -267,6 +268,7 @@ export interface OwnView {
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
   aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka), tai sanctum, jossa oppilas ylennetään. Viestikyyhkyllä kotirakennus, jossa se odottaa
   cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
+  loads?: { gold: number; wood: number }; // autolautan ruumassa olevat työläisten kuormat, puuttuu tyhjältä (ferry.ts)
   rowing?: true;          // lähetti tai scout soutaa vedessä (kerros 'sea')
   submerged?: true;       // sukellusvene on yli SUB_SHORE ruudun päässä rannasta: vihollinen ei näe eikä osu siihen
   shieldWall?: true;      // kilpimies on kilpimuurissa

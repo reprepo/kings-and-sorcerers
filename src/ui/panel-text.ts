@@ -1,6 +1,6 @@
 // Käytöstilojen nimet ja selitykset. Samat paneelissa ja käskyn väärentämisessä.
-import { getLang, localizedRecord, STANCE_LABELS_EN, STANCE_LABELS_FI } from '../i18n';
-import type { Stance, UnitKind } from '../sim/types';
+import { getLang, holdText, localizedRecord, STANCE_LABELS_EN, STANCE_LABELS_FI } from '../i18n';
+import type { OwnView, Stance, UnitKind } from '../sim/types';
 import type { Load } from './logic';
 import { KIND_NAMES } from './names';
 
@@ -15,4 +15,12 @@ export function cargoText(loads: readonly Load[], carriers = loads.length): stri
   const list = [...kinds].map(([k, n]) => `${n} ${KIND_NAMES[k][n === 1 ? 0 : 1]}`).join(', ');
   const head = `${fi ? 'Kyydissä' : 'Aboard'} ${used}/${slots}${carriers > 1 ? (fi ? ` (${carriers} kuljetusta)` : ` (${carriers} transports)`) : ''}`;
   return used ? `${head}: ${list}` : `${head}${fi ? ', tyhjä' : ', empty'}`;
+}
+
+/** Autolauttojen ruumassa olevat työläisten kuormat yhteensä: "Ruumassa: 40 kultaa, 20 puuta", tai null, kun ruumat ovat tyhjiä. */
+export function holdLine(units: readonly Pick<OwnView, 'loads'>[]): string | null {
+  const sum = { gold: 0, wood: 0 };
+  for (const u of units) if (u.loads) { sum.gold += u.loads.gold; sum.wood += u.loads.wood; }
+  if (sum.gold + sum.wood === 0) return null;
+  return `${getLang() === 'fi' ? 'Ruumassa' : 'In the hold'}: ${holdText(sum)}`;
 }

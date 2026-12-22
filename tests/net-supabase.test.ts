@@ -5,9 +5,11 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { LobbyClient, type TokenStore } from '../src/net/client';
 import {
-  createSupabaseHost, createSupabaseTransport, fromBase64, toBase64,
-  type BroadcastChannelLike, type ChannelFactory,
+  createSupabaseHost, createSupabaseTransport, fromBase64, sendWill, toBase64, willRequest,
+  type BroadcastChannelLike, type ChannelFactory, type HostWill,
 } from '../src/net/supabase';
+import { createHostLink, type HostIn, type HostOut, type WorkerLike } from '../src/net/host-link';
+import { CLOSE } from '../src/net/protocol';
 import { findResumable, memorySaveDb, type SaveDb } from '../src/net/host-save';
 
 function memoryStore(): TokenStore {
@@ -312,4 +314,146 @@ describe('luojan paluu Supabasen kautta', () => {
     await waitFor(() => guest.state.room === null);
     expect(guest.state.error).toMatch(/luoja sulki huoneen/);
   }, 30_000);
+
+  /** Luoja ja vieras kesken ottelun. will = luojan sendWill-tiedot järjestyksessä. */
+  const inMatch = async () => {
+    const bus = createMockBus(), db = memorySaveDb(), old = killable(bus), wills: HostWill[] = [];
+    const hostStore = memoryStore(), guestStore = memoryStore();
+    const first = createSupabaseHost({ channels: old.channels, flushMs: 10, save: { id: 'sb', restore: false, db: frozen(db, old.dead) }, will: (w) => wills.push(w) });
+    const host = new LobbyClient({ store: hostStore, connect: createSupabaseTransport({ channels: bus, store: hostStore, flushMs: 10, host: () => first }) });
+    const guest = new LobbyClient({ store: guestStore, connect: createSupabaseTransport({ channels: bus, store: guestStore, flushMs: 10, noRoomTimeoutMs: 150, openRetryMs: 60 }) });
+    host.create('Aino', 'brute', 'small');
+    await waitFor(() => host.state.room !== null);
+    const code = host.state.room!.code;
+    guest.join(code, 'Eero', 'noble');
+    await waitFor(() => guest.state.room?.code === code);
+    guest.setReady(true);
+    await waitFor(() => host.state.room?.seats[1]?.ready === true);
+    host.begin();
+    await waitFor(() => host.state.game !== null && guest.state.game !== null);
+    const game = guest.state.game!;
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > 10; });
+    return { bus, db, old, wills, first, host, guest, code };
+  };
+
+  it('luoja kertoo vieraiden kanavat ja ottelun tallessa olon sivun sulkeutumisen varalle', async () => {
+    const { wills, host, guest, code } = await inMatch();
+    const topic = expect.stringMatching(new RegExp(`^peli-room2-${code}-[0-9a-f]{16}$`));
+    expect(wills).toContainEqual({ topics: [topic], keep: false }); // huoneessa: huone loppuu luojan mukana
+    expect(wills.at(-1)).toEqual({ topics: [topic], keep: true }); // ottelu kesken ja tallessa: vieraat odottavat
+    const n = wills.length;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(wills.length).toBe(n); // ei kerrota uudestaan joka lähetyksellä
+    host.leave();
+    await waitFor(() => guest.state.room === null);
+  });
+
+  it('sulkeutuvan sivun REST-viesti kertoo vieraalle heti, että luoja on poissa', async () => {
+    const { bus, old, wills, host, guest } = await inMatch();
+    // Sivu sulkeutuu: luojan websocket ja worker eivät ehdi lähettää mitään. Vain pääsäikeen keepalive-pyyntö menee perille.
+    old.kill();
+    host.close();
+    const will = wills.at(-1)!;
+    const sent: { url: string; init: RequestInit }[] = [];
+    sendWill('https://x.supabase.co/', 'avain', will, ((url: string, init: RequestInit) => { sent.push({ url, init }); return Promise.resolve(new Response(null, { status: 202 })); }) as typeof fetch);
+    expect(sent).toHaveLength(1);
+    const body = JSON.parse(String(sent[0]!.init.body)) as { messages: { topic: string; event: string; payload: Record<string, unknown> }[] };
+    // Supabase välittää viestin kanavan kuuntelijoille kuten websocketin kautta lähetetyn.
+    const rest = bus(body.messages[0]!.topic);
+    rest.subscribe(() => { for (const m of body.messages) rest.send(m.event, m.payload); });
+    const t0 = performance.now();
+    await waitFor(() => guest.state.hostAway && guest.state.connection === 'retrying', 2_000);
+    expect(performance.now() - t0).toBeLessThan(1_000); // ei hiljaisuusvahdin 16 s
+    expect(guest.state.error).toBeNull();
+    rest.close();
+    guest.leave();
+  });
+
+  it('lopullisesti suljettu luojan palvelin ei jää vastaamaan: vieraat odottavat, ja ottelu jää talteen', async () => {
+    const { db, first, host, guest } = await inMatch();
+    first.close(); // worker: unload final
+    await waitFor(() => guest.state.hostAway && guest.state.connection === 'retrying');
+    await new Promise((r) => setTimeout(r, 400)); // vieras yrittää uudestaan, eikä suljettu palvelin vastaa
+    expect(guest.state).toMatchObject({ connection: 'retrying', hostAway: true, error: null });
+    expect((await findResumable(db, Date.now(), new Set()))?.server).toBe('supabase');
+    host.close();
+    guest.leave();
+  });
+
+  // Hiljaiseksi jäänyt luoja
+  it('vieras näkee jo muutamassa sekunnissa, että luojaa odotetaan, vaikka yhteys on vielä auki', async () => {
+    const { old, host, guest } = await inMatch();
+    await new Promise((r) => setTimeout(r, 3_500)); // tavallinen peli: ei turhaa kylttiä
+    expect(guest.state.hostQuiet).toBe(false);
+    expect(host.state.hostQuiet).toBe(false);
+    old.kill(); // luojan sivu katosi sanomatta mitään (kaatui, verkko katkesi, viesti ei mennyt perille)
+    const t0 = performance.now();
+    await waitFor(() => guest.state.hostQuiet, 5_000);
+    expect(performance.now() - t0).toBeLessThan(4_500);
+    expect(guest.state).toMatchObject({ connection: 'online', hostAway: false });
+    host.close();
+    guest.leave();
+  }, 20_000);
+
+  it('tauolla luoja ei lähetä näkymiä, joten hiljaisuus ei ole merkki poissaolosta', async () => {
+    const { host, guest } = await inMatch();
+    guest.pause();
+    await waitFor(() => !!guest.state.status?.paused);
+    await new Promise((r) => setTimeout(r, 3_500));
+    expect(guest.state.hostQuiet).toBe(false);
+    host.leave();
+    await waitFor(() => guest.state.room === null);
+  }, 20_000);
+});
+
+describe('sulkeutuvan sivun viesti Supabasen REST-rajapinnan kautta', () => {
+  it('willRequest: yksi keepalive-pyyntö kaikille vieraille, luoja poissa tai huone loppui', () => {
+    const away = willRequest('https://abc.supabase.co/', 'julkinen', { topics: ['peli-room2-ABCDE-0123456789abcdef', 'peli-room2-ABCDE-fedcba9876543210'], keep: true });
+    expect(away.url).toBe('https://abc.supabase.co/realtime/v1/api/broadcast');
+    expect(away.init).toMatchObject({ method: 'POST', keepalive: true, headers: { apikey: 'julkinen', 'Content-Type': 'application/json' } });
+    expect(away.init.headers).not.toHaveProperty('Authorization'); // julkaistava avain ei kelpaa Bearer-tunnisteeksi
+    expect(JSON.parse(String(away.init.body))).toEqual({ messages: [
+      { topic: 'peli-room2-ABCDE-0123456789abcdef', event: 's2c', payload: { kind: 'close', code: CLOSE.hostAway }, private: false },
+      { topic: 'peli-room2-ABCDE-fedcba9876543210', event: 's2c', payload: { kind: 'close', code: CLOSE.hostAway }, private: false },
+    ] });
+    const gone = willRequest('https://abc.supabase.co', 'k', { topics: ['t'], keep: false });
+    expect(JSON.parse(String(gone.init.body)).messages[0].payload).toEqual({ kind: 'close', code: 1000, gone: true });
+  });
+
+  it('sendWill ei lähetä ilman vieraita eikä kaadu, jos pyyntö epäonnistuu', async () => {
+    let calls = 0;
+    const fail = (() => { calls++; return Promise.reject(new Error('verkko')); }) as typeof fetch;
+    sendWill('https://a.supabase.co', 'k', { topics: [], keep: true }, fail);
+    expect(calls).toBe(0);
+    sendWill('https://a.supabase.co', 'k', { topics: ['t'], keep: true }, fail);
+    expect(calls).toBe(1);
+    sendWill('https://a.supabase.co', 'k', { topics: ['t'], keep: true }, (() => { throw new Error('sivu sulkeutuu'); }) as typeof fetch);
+    await new Promise((r) => setTimeout(r, 0)); // hylätty lupaus ei jää käsittelemättä
+  });
+
+  it('pagehide: pääsäie lähettää viestin itse ja sulkee workerin palvelimen, ellei sivu jää bfcacheen', () => {
+    const win = new EventTarget(), g = globalThis as { window?: unknown };
+    const had = 'window' in g, before = g.window;
+    g.window = win;
+    try {
+      const posted: HostIn[] = [], sent: string[] = [];
+      const worker: WorkerLike = { onmessage: null, onerror: null, terminate() {}, postMessage: (m) => void posted.push(m) };
+      const link = createHostLink({ kind: 'supabase', url: 'https://a.supabase.co', key: 'k' }, () => worker, () => { throw new Error('ei käytetä'); },
+        ((url: string, init: RequestInit) => { sent.push(`${url} ${String(init.body)}`); return Promise.resolve(new Response(null)); }) as typeof fetch);
+      const hide = (persisted: boolean): void => void win.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+      hide(false);
+      expect(sent).toEqual([]); // vieraita ei vielä ole
+      const out: HostOut = { t: 'will', will: { topics: ['peli-room2-ABCDE-0123456789abcdef'], keep: true } };
+      worker.onmessage!({ data: out });
+      hide(true);
+      expect(posted.at(-1)).toEqual({ t: 'unload' }); // sivu voi palata bfcachesta: palvelin jää
+      hide(false);
+      expect(posted.at(-1)).toEqual({ t: 'unload', final: true });
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toContain('"code":4010');
+      link.close();
+    } finally {
+      if (had) g.window = before; else delete g.window;
+    }
+  });
 });

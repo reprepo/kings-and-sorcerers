@@ -32,7 +32,7 @@ export class NetState {
     }
     const at = performance.now(), online = s.connection === 'online';
     this.now = {
-      ...this.now, connection: s.connection, lostAt: online ? null : this.now.lostAt ?? at, hostAway: s.hostAway,
+      ...this.now, connection: s.connection, lostAt: online ? null : this.now.lostAt ?? at, hostAway: s.hostAway, hostQuiet: s.hostQuiet,
       ...(s.status !== this.now.status ? { status: s.status, at } : {}),
     };
   }
