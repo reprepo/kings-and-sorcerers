@@ -115,7 +115,7 @@ Säävelholla ja manaajalla on mana kuten velholla: enintään 100, ja magical s
 
 ### Velhon oppilas
 
-Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhden koko ottelussa** *(päätetty 20.12.2026)*. Se saapuu alun scoutin rinnalla, kun town hall valmistuu, kulkee scoutin vauhtia ja on perille asti yhtä turvassa kuin scout. Jos pelaaja käskee sitä matkalla itse, turva ja vauhti päättyvät. Perusteiden tutoriaali opettaa oppilaan: se tulee alun scoutin mukana, väärentää käskyn ja kartan, ja se ylennetään velhoksi magical sanctumissa. Muissa tutoriaaleissa oppilasta ei ole. Velho vaatii fortressin, blacksmithin ja magical sanctumin, joten oppilas tuo huijaamisen jo alkupeliin.
+Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhden koko ottelussa** *(päätetty 20.12.2026)*. Se saapuu alun scoutin rinnalla, kun town hall valmistuu, kulkee scoutin vauhtia ja on perille asti yhtä turvassa kuin scout. Jos pelaaja käskee sitä matkalla itse, turva ja vauhti päättyvät. Saaristossa se tulee scoutin veneen kyydissä, nousee rannassa maihin ja kävelee loppumatkan itse. Perusteiden tutoriaali opettaa oppilaan: se tulee alun scoutin mukana, väärentää käskyn ja kartan, ja se ylennetään velhoksi magical sanctumissa. Muissa tutoriaaleissa oppilasta ei ole. Velho vaatii fortressin, blacksmithin ja magical sanctumin, joten oppilas tuo huijaamisen jo alkupeliin.
 
 | | Velhon oppilas | Velho |
 |---|---|---|
@@ -241,7 +241,7 @@ Nämä näppäimet ovat vapaita omissa rakennuksissaan. Kykyjen näppäimet: kil
 | Sää | `climate.ts` | Paikallinen jää, sumu, muta ja tuuli nykyisten sääntöjen päälle |
 | Tieto | `view.ts`, `belief.ts`, `scouts.ts`, `chart.ts` | Miinat kartassa. Näkymä ei saa paljastaa miinoja, ansaa tai kaatuneita, joita pelaaja ei voi nähdä. |
 | Tekoäly | `src/ai/` | Luku 10 |
-| Verkkopeli | `src/net/protocol.ts`, `codec.ts` | Uudet joukot, käskyt ja näkymän kentät, `PROTOCOL_VERSION` on nyt 8 |
+| Verkkopeli | `src/net/protocol.ts`, `codec.ts` | Uudet joukot, käskyt ja näkymän kentät, `PROTOCOL_VERSION` 8. Nykyinen numero ja jokaisen version muutos ovat tiedostossa `protocol.ts` |
 | Käyttöliittymä | `panel.ts`, `magic.ts`, `hotkeys.ts`, `match.ts`, `style.css`, `i18n.ts` | Uudet painikkeet, kultainen kimallus, ilmoitus kaappauksesta, tekstit suomeksi ja englanniksi |
 | Piirto ja äänet | `src/render/`, `src/audio/` | Yhteiset joukot kummankin factionin ulkoasulla, luurangot, miinat, loitsut ja äänet |
 
