@@ -512,3 +512,25 @@ Mainin yhdistämisen jälkeen (fc6a037: autolautta, liittolaisten haamut, työl�
 | h4-f5 | p1, 36,0 | p1, 36,0 |
 
 60 minuutissa ratkesi ennen ja jälkeen 4/7, ja h4-f2..f5 pysyivät samoina, joten kyse on siemenen tuloksen siirtymisestä. `tests/ai-ffa-end.test.ts` pitää siemenen h4-f0, koska se jäi jumiin, mutta raja nousi 45:stä 50 minuuttiin. h4-f2 ja h4-f3 jäävät ratkaisematta jo ennen yhdistämistä: FFA:n loppupeli on yhä hidas.
+
+## FFA:n loppupeli: tyhjät aloituspaikka-arvaukset ja jumiin jääneet sotilaat (23.12.2026)
+
+Seuranta (`war.ts`:n päätösten syyt minuutin välein) näytti kolme tapaa, joilla FFA-ottelu pysähtyi:
+
+- **Tyhjä aloituspaikka-arvaus** (h4-f3): isolla kartalla aloituspaikkaehdokkaita on kahdeksan, vihollisia kaksi. Ehdokas karsitaan vasta, kun 90 % sen ±9 ruudun ympäristöstä on nähty, ja metsän tai vuorten keskellä se ei toteudu. p2 (100 sotilasta, 8 000 kultaa) piiritti tyhjää ehdokasta 136,136 yli 20 minuuttia. Nyt piiritys, joka ei ole löytänyt arvatulta paikalta mitään 3 minuutissa (kartan koon mukaan, isolla 5 min), poistaa arvauksen, ja armeija lähtee seuraavaan (`dropGuess`, `siege`).
+- **Kotimatkalla jumiin jääneet** (h4-f1): 37 sotilasta seisoi tilassa `blocked` kodin lähellä 15 minuuttia. `homeTroops` ja `gatherAtHome` eivät käskeneet niitä. Nyt `gatherAtHome` kutsuu ne 30 sekunnin välein kokoontumispaikalle, joka siirretään lähimpään saavutettavaan ruutuun, jos se on suljetussa taskussa (`geo.ts`, `reachNear`).
+- **Reitti suljettuun taskuun** (h4-f2, h4-f0): `routeTo` hakee kohteen lähimmän avoimen ruudun, ja jos se on metsän ja rakennuksen välissä suljettu tasku, reittiä ei löydy, ja hyökkäys jää lähtemättä joka kerta (h4-f2: p0 40 minuuttia kotona 100 sotilaan kanssa). Korjaus (reitti lähimpään saavutettavaan ruutuun, kokeiltu myös vain tunnettuihin rakennuksiin ja vain hyökkäyksen lähtöön) muutti h4-f0:n alkupeliä niin, että p0 hävisi ja ottelu jäi ratkaisematta, joten sitä **ei otettu mukaan**. h4-f2 ratkeaa nyt kahdella muulla korjauksella, koska ottelu kulkee toisin jo ennen 20. minuuttia.
+
+Vaikea Noble/Brute/Noble, FFA, 166, raja 60 min:
+
+| Siemen | Ennen | Nyt |
+|---|---|---|
+| h4-f0 | p0, 46,1 | p0, 40,4 |
+| h4-f1 | ratkaisematta (75 min: p0, 69,0) | p0, 51,3 |
+| h4-af | p2, 52,7 | p2, 29,2 |
+| h4-f2 | ratkaisematta | p1, 39,4 |
+| h4-f3 | ratkaisematta | p2, 34,6 |
+| h4-f4 | p0, 46,7 | p1, 28,4 |
+| h4-f5 | p1, 36,0 | p1, 45,4 |
+
+Ratkenneita 4/7 → 7/7, 45 minuutissa 1/7 → 5/7. Muunnelmat h4-f0:lla: pelkkä piirityskarsinta 37,4 min, pelkkä jumiin jääneiden kutsu 43,9 min, molemmat 40,4 min; kaikki reittitaskukorjauksen sisältävät muunnelmat jäivät ratkaisematta.

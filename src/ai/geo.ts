@@ -123,6 +123,17 @@ export function openNear(land: Uint8Array, at: Vec): number {
   return t;
 }
 export const reaches = (f: Field, at: Vec): boolean => f.cost[tileAt(at, f.size)] < FAR;
+/** Lähin ruutu enintään r ruudun päässä, johon kentän lähdöstä pääsee, tai -1. Kohteen viereinen avoin ruutu voi olla suljettu tasku
+ *  (esimerkiksi metsän ja rakennuksen välissä), vaikka kohteen toiselle puolelle pääsee. */
+export function reachNear(f: Field, at: Vec, r: number): number {
+  const N = f.size, cx = Math.floor(at.x), cy = Math.floor(at.y);
+  let best = -1, bestD = r * r + 1e-9;
+  for (let y = Math.max(0, cy - r); y <= Math.min(N - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(N - 1, cx + r); x++) {
+    const d = (x + 0.5 - at.x) * (x + 0.5 - at.x) + (y + 0.5 - at.y) * (y + 0.5 - at.y);
+    if (d < bestD && f.cost[y * N + x]! < FAR) { best = y * N + x; bestD = d; }
+  }
+  return best;
+}
 /** Matka ruutuina, tai Infinity. */
 export const distanceTo = (f: Field, at: Vec): number => { const c = f.cost[tileAt(at, f.size)]; return c < FAR ? c / STRAIGHT : Infinity; };
 
