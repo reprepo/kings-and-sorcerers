@@ -1,7 +1,7 @@
 // Luojan paluu: ottelu rakennetaan uudestaan kirjauksesta (server/journal.ts), ja tuloksen on oltava täsmälleen sama ottelu.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAi } from '../src/ai/index';
-import { createSaveJournal, memorySaveDb, type SaveDb } from '../src/net/host-save';
+import { createSaveJournal, findResumable, memorySaveDb, type SaveDb } from '../src/net/host-save';
 import type { ClientMessage, ServerMessage } from '../src/net/protocol';
 import { Hub, type Conn } from '../src/server/hub';
 import type { SavedMatch } from '../src/server/journal';
@@ -173,6 +173,28 @@ describe('ottelun uudelleentoisto', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(B.matches[0]!.tick).toBeGreaterThan(later);
     B.hub.dispose();
+  }, 60_000);
+
+  it('pitkän palautuksen aikana tallennus ei vanhene, eikä poistettu tallennus palaa', async () => {
+    fake();
+    const db = memorySaveDb(), A = makeHub(db, 'hidas');
+    const host = player(A.hub), guest = player(A.hub);
+    host.send({ t: 'create', name: 'Aino', faction: 'brute', mapSize: 'small' });
+    guest.send({ t: 'join', code: host.last('room')!.room.code, name: 'Eero', faction: 'noble' });
+    guest.send({ t: 'ready', ready: true });
+    host.send({ t: 'begin' });
+    await vi.advanceTimersByTimeAsync(3_000);
+    A.journal.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const copy = await copyOf(db, 'hidas'), C = makeHub(copy, 'hidas');
+    A.hub.dispose();
+    expect(await C.journal.load()).toBeTruthy(); // toisto ei valmistu
+    await vi.advanceTimersByTimeAsync(400_000);
+    expect(await findResumable(copy, Date.now(), new Set())).toBeTruthy();
+    await copy.remove('hidas');
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(await copy.list()).toEqual([]);
+    C.journal.end();
   }, 60_000);
 
   it('kaikki kaikkia vastaan: pudonnut pelaaja katsoo, ja toisto on sama', async () => {
