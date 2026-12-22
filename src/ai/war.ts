@@ -41,7 +41,8 @@ export const createWar = (m: Mind): War => ({
 const SPREAD = 9;
 
 export const forceOf = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => w.force.has(u.id));
-export const homeTroops = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => !w.force.has(u.id) && u.live && u.state !== 'blocked' && gap(u, m.home) < 32 && onHome(m, w, u));
+/** Kotona käytettävissä olevat. Kokoontumispaikan viereen jumiin jäänyt on jo perillä: sitä ei käsketä sinne uudestaan, joten se lasketaan mukaan. */
+export const homeTroops = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => !w.force.has(u.id) && u.live && (u.state !== 'blocked' || gap(u, rally(m)) <= 6) && gap(u, m.home) < 32 && onHome(m, w, u));
 /** Saaristossa kotijoukot ovat kotisaarella. Mantereella aina tosi. */
 const onHome = (m: Mind, w: War, u: Vec): boolean => !w.sea || !w.sea.parted(m, u, m.home);
 

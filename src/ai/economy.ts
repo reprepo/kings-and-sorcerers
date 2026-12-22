@@ -111,8 +111,9 @@ function trainWorkers(m: Mind): void {
 }
 
 // Jumiin jäänyt (blocked: kotimatka katkesi, Saaristossa usein meri välissä) odottaa uutta käskyä kuten jouten oleva.
+// Mantereella kaukanakin jouten seisova saa työtä; Saaristossa toiselle saarelle jääneen hoitaa laivasto (naval.ts).
 const isFree = (m: Mind, u: OwnView): boolean =>
-  u.live && u.job === null && (u.state === 'idle' || u.state === 'blocked') && !u.awaiting && (gap(u, m.home) < 40 || ready(m, 'main').some((b) => gap(u, centreOf(b)) < 40));
+  u.live && u.job === null && (u.state === 'idle' || u.state === 'blocked') && !u.awaiting && (!m.isles || gap(u, m.home) < 40 || ready(m, 'main').some((b) => gap(u, centreOf(b)) < 40));
 
 /** Saaristossa puuta näin paljon ja kultaa alle 200: puunhakkaajat kaivokselle tai toiselle saarelle (shareWork). */
 const WOOD_GLUT = 3000;
