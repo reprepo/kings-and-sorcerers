@@ -1,8 +1,8 @@
 // Ottelun kirjanpito luojan paluuta varten. Kun luojan sivu sulkeutuu vahingossa, sama ottelu rakennetaan uudestaan:
 // alkuasetelmasta luodaan sama simulaatio ja tekoälyt, ja jokainen simulaatioon vaikuttanut syöte annetaan samalla
 // askeleella samassa järjestyksessä. Simulaatio ja tekoälyt ovat siemenellisiä, joten tulos on sama ottelu.
-import type { AiLevel, Mode } from '../net/protocol';
-import type { ClimatePace, Faction, MapKind, MapSizeKey, MatchSetup, Season, SpectatorSettings, Team, TeamSpawnMode } from '../sim/types';
+import type { AiLevel, EndReason, Mode } from '../net/protocol';
+import type { ClimatePace, Faction, MapKind, MapSizeKey, MatchImage, MatchSetup, Season, SpectatorSettings, Team, TeamSpawnMode } from '../sim/types';
 
 /**
  * Yksi syöte: [askel, pelaajan numero, mitä]. mitä = pelaajan viesti JSON-muodossa (alkaa '{'), tai luovutus
@@ -48,8 +48,18 @@ export interface MatchRecord {
 
 /** Kellon tila, joka ei ole simulaatiossa: tauot ja odotusaika jäljellä paikoittain, ja kuka on pysäyttänyt pelin (null = peli kulkee). */
 export interface ClockState { pausesLeft: number[]; graceLeft: number[]; pausedBy: number | null }
+/**
+ * Ottelun koko tila yhdellä askeleella, ennen sen askeleen syötteitä. Palautus avaa kuvan ja toistaa vain sen jälkeiset
+ * syötteet. Jos tulos ei täsmää, ottelu toistetaan alusta, joten koko kirjaus säilyy aina kuvan rinnalla.
+ */
+export interface SavedImage {
+  tick: number;
+  check: string;             // tilan tunniste kuvan askeleella
+  match: MatchImage;
+  seats: { gone: boolean; eliminated: boolean; reason: EndReason; by: number | null }[];
+}
 /** Tallennettu ottelu: alkuasetelma, syötteet ja askel, johon asti ne on kirjattu. check = tilan tunniste tuolla askeleella. */
-export interface SavedMatch { record: MatchRecord; entries: JournalEntry[]; tick: number; check: string; clock?: ClockState }
+export interface SavedMatch { record: MatchRecord; entries: JournalEntry[]; tick: number; check: string; clock?: ClockState; image?: SavedImage }
 
 /** Ottelun tila tallennushetkellä. */
 export interface JournalState { tick: number; check: string; clock?: ClockState }
@@ -61,6 +71,8 @@ export interface Journal {
   /** Palautettu ottelu jatkuu: kirjaus jatkuu entisen perään. */
   resume(state: () => JournalState): void;
   add(e: JournalEntry): void;
+  /** Uusi kuva korvaa edellisen. Se tallentuu yhdessä siihen asti kirjattujen syötteiden kanssa. */
+  image?(im: SavedImage): void;
   /** Tallentaa heti, esimerkiksi sivun sulkeutuessa. */
   flush(): void;
   /**

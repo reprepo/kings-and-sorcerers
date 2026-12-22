@@ -126,6 +126,8 @@ function shareWork(m: Mind, e: Economy): void {
   if (wood > 350 && gold < wood) share -= 0.14;
   if (wood > 700 && gold < wood) share -= 0.12;
   if (wood > 1400 && gold < 600) share = 0.06;
+  // Kultaa on kasassa, mutta puu loppu: laivat, tornit, koneet ja uudet päärakennukset odottavat puuta, joten puuta hakataan enemmän.
+  if (gold > 1500 && wood < 500) share = 0.65;
   const want = Math.round(m.workers.length * share);
   // Saaristossa puuta on kasassa, mutta kultaa ei (yleensä häviäjä, jonka kaivos on tyhjä): puu ei kelpaa mihinkään, joten
   // puunhakkaajat siirtyvät kaivokselle. Ellei omalla saarella ole kaivoksessa tilaa, ne jäävät jouten, ja laivasto vie ne
@@ -242,9 +244,12 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   const activeMains = goldMains(m) + e.projects.filter((p) => p.kind === 'main').length;
   const mineFar = m.mine !== null && !m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), m.mine!) < 16) && !e.projects.some((p) => p.kind === 'main');
   e.expansion = mineFar ? m.mine : expansionSite(m);
-  const needMain = mainCount < skill.mains || ((activeMains <= 1 || mineFar) && mainCount < skill.mains + 2);
+  // Kulta on vähissä (dwindling): uuteen kaivokseen säästetään, kun tuloja vielä on, eikä vasta tyhjillä kaivoksilla. Silloin ei
+  // odoteta tason tahtia eikä 140 kullan alkua, joka jäi koulutuksen takia saamatta, ja vain kultaa kaivavat päärakennukset lasketaan.
+  const low = dwindling(m);
+  const needMain = mainCount < skill.mains || ((activeMains <= 1 || mineFar) && mainCount < skill.mains + 2) || (low && activeMains < skill.mains);
   const due = skill.expandAt + Math.max(0, activeMains - 1) * skill.expandEvery;
-  if (e.expansion && needMain && (t > due || activeMains === 0 || mineFar) && (army >= skill.expandArmy || activeMains === 0) && (r.gold > 140 || activeMains === 0 || mineFar)) out.push('main');
+  if (e.expansion && needMain && (t > due || activeMains === 0 || mineFar || low) && (army >= skill.expandArmy || activeMains === 0) && (r.gold > 140 || activeMains === 0 || mineFar || low)) out.push('main');
   // Laajennuksen torni ennen kodin lisätorneja: kotia puolustaa koko armeija, laajennusta vain se.
   e.guard = unguarded(m, e);
   if (e.guard && army >= 6) out.push('archerTower');
@@ -277,6 +282,18 @@ const mineCentre = (o: { x: number; y: number; size?: number }): Vec => ({ x: o.
 /** Päärakennukset (myös työmaat), joiden lähellä on kaivos, jossa on vielä kultaa. */
 export const goldMains = (m: Mind): number =>
   m.v.buildings.filter((b) => isMain(b.kind) && m.v.mines.some((o) => o.gold > 0 && gap(centreOf(b), mineCentre(o)) < 16)).length;
+
+/** Yksi kaivaja tuo noin 75 kultaa minuutissa, ja uusi päärakennus (säästö, matka ja 90 s työtä) vie noin 4 minuuttia. */
+const DIG_AHEAD = 300;
+/** Omien päärakennusten kaivoksissa on kultaa enää noin neljäksi minuutiksi nykyisillä kaivajilla. Alussa ei koskaan. */
+export function dwindling(m: Mind): boolean {
+  if (minute(m) < m.skill.expandAt) return false;
+  const halls = m.v.buildings.filter((b) => isMain(b.kind)).map(centreOf);
+  const left = sum(m.v.mines.filter((o) => o.gold > 0 && halls.some((c) => gap(c, mineCentre(o)) < 16)), (o) => o.gold);
+  return left < digAhead(m);
+}
+/** Kulta, jonka nykyiset kaivajat kaivavat, ennen kuin uusi päärakennus on valmis. */
+export const digAhead = (m: Mind): number => Math.max(5, m.workers.filter((u) => u.job === 'gold').length) * DIG_AHEAD;
 
 /**
  * Paras kaivos uudelle päärakennukselle: paljon kultaa, metsää lähellä, lyhyt kävelymatka kotoa ja turvassa

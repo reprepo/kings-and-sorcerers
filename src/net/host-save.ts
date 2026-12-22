@@ -2,7 +2,7 @@
 // Tallennus on IndexedDB:ssä, koska luojan palvelin pyörii Web Workerissa, jossa localStoragea ei ole. Syötteet kirjoitetaan
 // joka askeleen jälkeen paloina, ja jokaisen palan kanssa samassa tapahtumassa askel, johon asti kirjaus on ehjä. Kesken olevan
 // kirjoituksen aikana kertyneet askeleet kirjoitetaan yhtenä palana sen valmistuttua, joten kirjoituksia ei kasaannu jonoon.
-import type { ClockState, Journal, JournalEntry, JournalState, MatchRecord, SavedMatch } from '../server/journal';
+import type { ClockState, Journal, JournalEntry, JournalState, MatchRecord, SavedImage, SavedMatch } from '../server/journal';
 import { HOST_RETURN_MS } from './protocol';
 import type { OnlineServer } from './servers';
 
@@ -31,8 +31,8 @@ export interface SaveMeta {
 }
 export interface SaveDb {
   /** Kirjoittaa tiedot ja palan yhdessä: kesken jäänyt kirjoitus ei jätä ristiriitaista tallennusta. */
-  write(meta: SaveMeta, chunk: { seq: number; entries: JournalEntry[] } | null): Promise<void>;
-  load(id: string): Promise<{ meta: SaveMeta; entries: JournalEntry[] } | null>;
+  write(meta: SaveMeta, chunk: { seq: number; entries: JournalEntry[] } | null, image?: SavedImage | null): Promise<void>;
+  load(id: string): Promise<{ meta: SaveMeta; entries: JournalEntry[]; image?: SavedImage } | null>;
   list(): Promise<SaveMeta[]>;
   remove(id: string): Promise<void>;
 }
@@ -50,6 +50,8 @@ const tokenOf = (r: MatchRecord): string => { const s = r.room.seats[r.room.host
 /** Kirjanpito tallennuspaikkaan. Hub kutsuu tätä (journal.ts). */
 export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineServer; key: () => string }, flushMs = FLUSH_MS): SaveJournal {
   let record: MatchRecord | null = null, state: (() => JournalState) | null = null;
+  let picture: SavedImage | null = null; // seuraavan tallennuksen kuva
+  let pictures = true;                   // false = kuvat eivät mahdu tallennuspaikkaan, ja pelkkä kirjaus riittää
   let pending: JournalEntry[] = [], seq = 0, count = 0, ok = false;
   let held = false; // palvelin sammui yhteyden katkettua: tallennus jää ennalleen, eikä siihen enää kirjoiteta
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -58,7 +60,7 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
   const stop = (): void => {
     ok = false;
     touch = null;
-    pending = [];
+    pending = []; picture = null;
     writing = again = false;
     if (timer) { clearInterval(timer); timer = null; }
   };
@@ -79,14 +81,18 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
     if (ok && touch && !state) { touch(); return; }
     if (!ok || !record || !state) return;
     if (writing) { again = true; return; }
-    const st = state(), entries = pending, rec = record;
-    pending = [];
+    const st = state(), entries = pending, rec = record, im = picture;
+    pending = []; picture = null;
     const chunk = entries.length > 0 ? { seq: seq++, entries } : null;
     const meta: SaveMeta = { id, build: BUILD, savedAt: Date.now(), tick: st.tick, check: st.check, ...(st.clock ? { clock: st.clock } : {}), seq, count, server: net.server, key: net.key(), token: tokenOf(rec), record: rec };
     writing = true;
     queue(async () => {
       if (!ok) return; // tallennus lopetettiin ennen vuoroa
-      await db.write(meta, chunk);
+      let saved = false;
+      if (im && pictures) {
+        try { await db.write(meta, chunk, im); saved = true; } catch (e) { pictures = false; console.warn('Ottelun kuva ei tallentunut, joten paluu toistaa ottelun alusta tai edellisestä kuvasta:', e); }
+      }
+      if (!saved) await db.write(meta, chunk);
       writing = false;
       if (again) { again = false; write(); }
     });
@@ -114,6 +120,11 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
       pending.push(e);
       if (++count > MAX_ENTRIES) { stop(); queue(() => db.remove(id)); }
     },
+    image(im) {
+      if (!ok || !state || !pictures) return;
+      picture = im;
+      flush();
+    },
     flush,
     keep() {
       if (held) return;
@@ -139,18 +150,19 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
       touch();
       if (timer) clearInterval(timer);
       timer = setInterval(() => touch?.(), TOUCH_MS);
-      return { record: got.meta.record, entries: got.entries, tick: got.meta.tick, check: got.meta.check, ...(got.meta.clock ? { clock: got.meta.clock } : {}), meta: got.meta };
+      return { record: got.meta.record, entries: got.entries, tick: got.meta.tick, check: got.meta.check, ...(got.meta.clock ? { clock: got.meta.clock } : {}), ...(got.image ? { image: got.image } : {}), meta: got.meta };
     },
   };
 }
 
 /** Tallennuspaikka muistissa (testit, ja selain ilman IndexedDB:tä ei tallenna mitään pysyvää). */
 export function memorySaveDb(): SaveDb & { metas: Map<string, SaveMeta> } {
-  const metas = new Map<string, SaveMeta>(), chunks = new Map<string, Map<number, JournalEntry[]>>();
+  const metas = new Map<string, SaveMeta>(), chunks = new Map<string, Map<number, JournalEntry[]>>(), images = new Map<string, SavedImage>();
   const copy = <T>(v: T): T => structuredClone(v);
   return {
     metas,
-    async write(meta, chunk) {
+    async write(meta, chunk, image) {
+      if (image) images.set(meta.id, copy(image));
       if (chunk) { const of = chunks.get(meta.id) ?? new Map<number, JournalEntry[]>(); of.set(chunk.seq, copy(chunk.entries)); chunks.set(meta.id, of); }
       metas.set(meta.id, copy(meta));
     },
@@ -159,10 +171,11 @@ export function memorySaveDb(): SaveDb & { metas: Map<string, SaveMeta> } {
       if (!meta) return null;
       const of = chunks.get(id) ?? new Map<number, JournalEntry[]>();
       const entries = [...of].filter(([n]) => n < meta.seq).sort((a, b) => a[0] - b[0]).flatMap(([, e]) => copy(e));
-      return { meta: copy(meta), entries };
+      const image = images.get(id);
+      return { meta: copy(meta), entries, ...(image ? { image: copy(image) } : {}) };
     },
     async list() { return [...metas.values()].map(copy); },
-    async remove(id) { metas.delete(id); chunks.delete(id); },
+    async remove(id) { metas.delete(id); chunks.delete(id); images.delete(id); },
   };
 }
 
@@ -188,13 +201,15 @@ export function idbSaveDb(factory: IDBFactory | undefined = globalThis.indexedDB
       work(t.objectStore(META), t.objectStore(LOG));
     });
   };
+  const imageKey = (id: string): IDBValidKey => [id, 'kuva']; // kirjauspalojen numeroiden ulkopuolella
   const range = (id: string): IDBKeyRange => IDBKeyRange.bound([id, 0], [id, Infinity]);
   return {
-    write: (meta, chunk) => run('readwrite', (m, l) => { if (chunk) l.put(chunk.entries, [meta.id, chunk.seq]); m.put(meta); }),
+    write: (meta, chunk, image) => run('readwrite', (m, l) => { if (image) l.put(image, imageKey(meta.id)); if (chunk) l.put(chunk.entries, [meta.id, chunk.seq]); m.put(meta); }),
     async load(id) {
-      let meta: SaveMeta | undefined, keys: IDBValidKey[] = [], values: JournalEntry[][] = [];
+      let meta: SaveMeta | undefined, keys: IDBValidKey[] = [], values: JournalEntry[][] = [], image: SavedImage | undefined;
       await run('readonly', (m, l) => {
-        const a = m.get(id), b = l.getAllKeys(range(id)), c = l.getAll(range(id));
+        const a = m.get(id), b = l.getAllKeys(range(id)), c = l.getAll(range(id)), d = l.get(imageKey(id));
+        d.onsuccess = () => { image = d.result as SavedImage | undefined; };
         a.onsuccess = () => { meta = a.result as SaveMeta | undefined; };
         b.onsuccess = () => { keys = b.result; };
         c.onsuccess = () => { values = c.result as JournalEntry[][]; };
@@ -202,14 +217,14 @@ export function idbSaveDb(factory: IDBFactory | undefined = globalThis.indexedDB
       if (!meta) return null;
       const limit = meta.seq, entries: JournalEntry[] = [];
       values.forEach((v, i) => { if ((keys[i] as [string, number])[1] < limit) for (const e of v) entries.push(e); }); // avaimen mukaan järjestyksessä
-      return { meta, entries };
+      return { meta, entries, ...(image ? { image } : {}) };
     },
     async list() {
       let all: SaveMeta[] = [];
       await run('readonly', (m) => { const r = m.getAll(); r.onsuccess = () => { all = r.result as SaveMeta[]; }; });
       return all;
     },
-    remove: (id) => run('readwrite', (m, l) => { m.delete(id); l.delete(range(id)); }),
+    remove: (id) => run('readwrite', (m, l) => { m.delete(id); l.delete(range(id)); l.delete(imageKey(id)); }),
   };
 }
 

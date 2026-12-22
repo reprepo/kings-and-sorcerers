@@ -1,3 +1,4 @@
+import type { StateImage } from './image';
 import type { LieMsg, LogMsg } from '../i18n';
 
 // Yhteiset tyypit ja vakiot. Tämä tiedosto on pelin osien välinen sopimus:
@@ -573,7 +574,16 @@ export interface MatchHandle {
   eliminated?(id: PlayerId): boolean;
   /** Tarkistussumma koko simulaation tilasta: sama syöte samasta alusta antaa saman summan. */
   checksum?(): string;
+  /** Unohtaa simulaation välitulokset. Kuvasta jatkava ottelu aloittaa ilman niitä, joten toistettavissa oleva ottelu unohtaa ne samoilla askelilla. */
+  forget?(): void;
+  /** Tilan kuva luojan paluuta varten (image.ts). extra = tekoälyjen muistit. Kutsu ensin forget(). */
+  takeImage?(extra: readonly object[]): MatchImage;
+  /** Avaa kuvan samoilla asetuksilla juuri luotuun otteluun. Heittää virheen, jos kuva ei sovi. */
+  openImage?(image: MatchImage, extra: readonly object[]): void;
 }
+
+/** Ottelun tila yhdellä askeleella. Pelkkää dataa. */
+export interface MatchImage { tick: number; over: boolean; terrainVersion: number; resigned: PlayerId[]; state: StateImage }
 
 /** Alkuvalikon taustapeli: normaali ottelu sekä kaikkinäkevä näkymä esittelyä varten. */
 export interface ShowcaseMatch extends MatchHandle {

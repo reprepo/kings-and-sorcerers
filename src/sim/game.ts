@@ -9,7 +9,8 @@ import { perchOf, roosting } from './pigeons';
 import { areaView } from './weather';
 import { release } from './magic';
 import { aimTower } from './combat';
-import { createDevHandle } from './dev';
+import { createDevHandle, forgetCaches } from './dev';
+import { openImage, takeImage } from './image';
 import { createScenario, practice, type Scenario } from './scenario';
 import type { Stage } from './staging';
 import { createTutorialDirector, TUTORIAL_SEED } from './tutorial';
@@ -175,6 +176,19 @@ function buildMatch(setup: MatchSetup, stage?: Stage): { match: MatchHandle; dev
       for (const u of w.units) { add(u.id); add(u.x); add(u.y); add(u.hp); }
       for (const b of w.buildings) { add(b.id); add(b.hp); add(b.progress); }
       return (h >>> 0).toString(36);
+    },
+    forget: forgetCaches,
+    takeImage(extra) {
+      return { tick: s.world.tick, over: match.over, terrainVersion, resigned: [...resigned].map((p) => p.id), state: takeImage([s, ...extra]) };
+    },
+    openImage(image, extra) {
+      openImage(image.state, [s, ...extra]);
+      match.over = image.over;
+      terrainVersion = image.terrainVersion;
+      resigned.clear();
+      for (const id of image.resigned) resigned.add(s.world.players[id]!);
+      forgetCaches();
+      dirty();
     },
   };
   const seats = setup.players.map((p, i) => (p.control === 'seat' ? createSeat(setup.seed, s, match, i as PlayerId, alone, () => version, dirty) : null));

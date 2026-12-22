@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawDisc, emptyChart, mergeChart } from '../src/sim/chart';
+import { clearChart, coverTiles, drawDisc, emptyChart, mergeChart } from '../src/sim/chart';
 import { forge } from '../src/sim/forge';
 import { MAP_SIZE, T, idx, type Mark } from '../src/sim/types';
 
@@ -89,5 +89,28 @@ describe('forge', () => {
     expect(into.terrain[idx(50, 50)]).toBe(T.BRIDGE);
     expect(into.terrain[idx(21, 20)]).toBe(T.UNKNOWN);
     expect([...into.marks.values()]).toEqual([fake]);
+  });
+});
+
+describe('uudelleen käytetty piirros', () => {
+  it('ympyrän ulkopuolelle piirretyt ruudut siirtyvät kartalle ja tyhjenevät seuraavalla kerralla', () => {
+    const sketch = emptyChart(), into = emptyChart(), far = [idx(60, 60), idx(61, 60)];
+    clearChart(sketch); // tästä alkaen piirros muistaa vain muuttuneen välin
+    drawDisc(sketch, truth, 20.5, 20.5, 3, 7);
+    for (const t of far) { sketch.terrain[t] = T.BUILDING; sketch.seenAt[t] = 7; }
+    coverTiles(sketch, far);
+    mergeChart(into, sketch);
+    for (const t of far) expect(into.terrain[t]).toBe(T.BUILDING);
+    clearChart(sketch);
+    expect(known(sketch.terrain)).toBe(0);
+    expect(sketch.seenAt.every((v) => v === -1)).toBe(true);
+  });
+  it('väärennetty ruutu kaukana muusta piirroksesta siirtyy kartalle', () => {
+    const sketch = emptyChart(), into = emptyChart();
+    clearChart(sketch);
+    drawDisc(sketch, truth, 20.5, 20.5, 3, 7);
+    forge(sketch, [{ type: 'terrain', tile: idx(70, 70), value: T.BRIDGE }]);
+    mergeChart(into, sketch);
+    expect(into.terrain[idx(70, 70)]).toBe(T.BRIDGE);
   });
 });

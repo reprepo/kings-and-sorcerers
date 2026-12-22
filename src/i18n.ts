@@ -620,9 +620,16 @@ const COURIER_STATE_EN: Record<UnitState, [string, string]> = {
   idle: ['a unit was idle', 'units were idle'],
 };
 
+const BOT_LEVELS: Record<string, string> = { easy: 'helppo', normal: 'tavallinen', hard: 'vaikea' };
+/** Pelaajan nimi näytölle: botin nimen perässä oleva taso (bot-names.ts, botTitle) lukijan kielellä. Muut nimet sellaisenaan. */
+export function shownName<S extends string | undefined>(name: S, lang: Lang = currentLang): S {
+  if (!name || lang !== 'fi') return name;
+  return name.replace(/ \((easy|normal|hard)\)$/, (_all, level: string) => ` (${BOT_LEVELS[level]})`) as S;
+}
+
 /** sea = Saariston ottelu: jää on saarten ympärillä eikä joessa. */
-export function formatLogMsg(m: LogMsg, lang: Lang = currentLang, sea = false): string {
-  const fi = lang === 'fi';
+export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false): string {
+  const fi = lang === 'fi', m: LogMsg = 'name' in msg && msg.name ? { ...msg, name: shownName(msg.name, lang) } : msg;
   switch (m.k) {
     case 'openingScout':
       return fi
