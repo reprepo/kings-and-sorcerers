@@ -163,7 +163,7 @@ describe('kesken jäänyt oma ottelu sivun avautuessa', () => {
 
   it('roikkumaan jäävä tai kaatuva tallennuspaikka ei estä alkuvalikkoa', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const hanging = pickResumable(() => new Promise<SaveMeta | null>(() => {}), '', 500);
+    const hanging = pickResumable(() => new Promise<SaveMeta | null>(() => {}), '', { ms: 500 });
     vi.advanceTimersByTime(600);
     expect(await hanging).toBeNull();
     expect(await pickResumable(() => Promise.reject(new Error('ei tietokantaa')), '')).toBeNull();
@@ -173,7 +173,7 @@ describe('kesken jäänyt oma ottelu sivun avautuessa', () => {
   it('hitaasti käynnistyvä sivu: tukossa ollut pääsäie ei kuluta aikarajaa, ja myöhässä vastaava tallennuspaikka kelpaa', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let clock = 0, answer: (m: SaveMeta | null) => void = () => {}, done: SaveMeta | null | undefined;
-    const slow = pickResumable(() => new Promise<SaveMeta | null>((ok) => { answer = ok; }), '', 3000, () => clock);
+    const slow = pickResumable(() => new Promise<SaveMeta | null>((ok) => { answer = ok; }), '', { ms: 3000, now: () => clock });
     void slow.then((m) => { done = m; });
     // Sivu käynnistyy 40 s, ja sen jälkeenkin pääsäie on tukossa sekunnin kerrallaan: ajastin laukeaa aina myöhässä.
     clock += 40_000; await vi.advanceTimersByTimeAsync(250);
@@ -184,12 +184,37 @@ describe('kesken jäänyt oma ottelu sivun avautuessa', () => {
 
     // Roikkuva tallennuspaikka tukkoisella sivulla: ehdoton yläraja (minuutti) päästää alkuvalikkoon.
     clock = 0; done = undefined;
-    const stuck = pickResumable(() => new Promise<SaveMeta | null>(() => {}), '', 3000, () => clock);
+    const stuck = pickResumable(() => new Promise<SaveMeta | null>(() => {}), '', { ms: 3000, now: () => clock });
     void stuck.then((m) => { done = m; });
     for (let i = 0; i < 59; i++) { clock += 1000; await vi.advanceTimersByTimeAsync(250); }
     expect(done).toBeUndefined();
     clock += 1000; await vi.advanceTimersByTimeAsync(250);
     expect(await stuck).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('aidosti hidas tallennuspaikka: aikarajan jälkeen löytynyt tallennus annetaan myöhässä, jotta luoja palaa alkuvalikosta', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let clock = 0;
+    const run = async (code: string, wait: number) => {
+      clock = 0;
+      const late: SaveMeta[] = [];
+      let answer: (m: SaveMeta | null) => void = () => {};
+      const first = pickResumable(() => new Promise<SaveMeta | null>((ok) => { answer = ok; }), code, { ms: 3000, now: () => clock, late: (s) => late.push(s) });
+      for (let i = 0; i < 12; i++) { clock += 250; await vi.advanceTimersByTimeAsync(250); } // sivu vastaa koko ajan: aikaraja kuluu
+      expect(await first).toBeNull();
+      clock += wait;
+      answer(saved);
+      await vi.advanceTimersByTimeAsync(0);
+      return late;
+    };
+    expect(await run('', 300)).toEqual([saved]);
+    expect(await run('KAVER', 300)).toEqual([]);  // kaverin kutsu toiseen huoneeseen menee yhä edelle
+    expect(await run('', 60_000)).toEqual([]);    // ylärajan jälkeen ei enää: pelaaja on jo muualla
+    // Ajoissa löytynyt tallennus palautetaan tavallisesti, ei toista kertaa myöhässä.
+    const late: SaveMeta[] = [];
+    expect(await pickResumable(async () => saved, '', { late: (s) => late.push(s) })).toBe(saved);
+    expect(late).toEqual([]);
     vi.useRealTimers();
   });
 });
