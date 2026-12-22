@@ -320,7 +320,7 @@ export class Renderer {
 
   /** Muokkaustila: näyttää oman näkymän sijaan vain tämän piirroksen. Saa kutsua joka kuvassa tai napsautuksella, myös
    *  samalla muutetulla Chartilla: vain muuttunut piirretään. hover = esikatselu siitä, mitä napsautus lisäisi tai maalaisi.
-   *  limit = oppilaan kaappauspaikka: sen ympärille piirretään näkemisen ja muuttamisen rajat. */
+   *  limit = oppilaan kaappauspaikka: sen ympärille piirretään muokattavan alueen raja. */
   showSketch(chart: Chart | null, hover: SketchHover | null = null, limit?: Vec): void {
     if (!chart && this.sketch.open) this.liveVersion = -1; // piilossa kaadetut puut eivät kaadu uudelleen
     this.sketch.show(chart, hover, limit);

@@ -115,7 +115,6 @@ export class SketchLayer {
     };
     if (this.limit) {
       const { x, y } = this.limit, w = Math.max(2.2, 2 * px);
-      g.circle(x * U, y * U, PUPIL_FORGE.see * U).stroke({ width: w, color: VIOLET, alpha: 0.35 });
       g.circle(x * U, y * U, PUPIL_FORGE.edit * U).stroke({ width: w * 2.4, color: PALE, alpha: 0.8 }).circle(x * U, y * U, PUPIL_FORGE.edit * U).stroke({ width: w * 1.3, color: GREEN, alpha: 1 });
     }
     if (o && 'tile' in o) {
