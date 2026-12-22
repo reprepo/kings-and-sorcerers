@@ -84,13 +84,13 @@ export const PRODUCT_KEYS: Partial<Record<BuildingKind, Partial<Record<ProductKi
   barracks: { swordsman: 's', spearman: 'e', archer: 'a', scout: 'o', giant: 'g', spy: 'y', shieldBearer: 'h' },
   stable: { cavalry: 'c', centaur: 'n' },
   workshop: { catapult: 'c', mole: 'm', decoy: 'd', powderCart: 'p' },
-  airComplex: { fighter: 'h', bomber: 'b', airTransport: 't', flyingWagon: 'f', griffinRider: 'g' },
+  airComplex: { fighter: 'h', bomber: 'b', airTransport: 't', flyingWagon: 'f', griffinRider: 'g', scoutPlane: 'o' },
   manaFountain: { sorcerer: 'o', weatherMage: 'w', necromancer: 'n' },
   lumberMill: { bows: 'b', arrows: 'a' },
   blacksmith: { weapons: 'w', armor: 'a', siege: 'c' },
   knowledgeTower: { explosives: 'e', beasts: 'b', forbiddenMagic: 'm', heavyShips: 'h', diving: 'd' },
   archerTower: { cannonTower: 'c', rocketTower: 'k' },
-  shipyard: { transportShip: 't', fighterShip: 'h', antiAirShip: 'a', battleship: 'b', flagship: 'f', fireShip: 'i', submarine: 's', minelayer: 'm' },
+  shipyard: { transportShip: 't', fighterShip: 'h', antiAirShip: 'a', battleship: 'b', flagship: 'f', fireShip: 'i', submarine: 's', minelayer: 'm', scoutShip: 'o' },
 };
 
 export function productKey(building: BuildingKind, product: ProductKind): string | undefined {

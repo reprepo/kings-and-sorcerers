@@ -13,8 +13,8 @@ import { Pen, type Ctx, type Pt } from './pen';
 import { beard, helmet, horn, kit, rod, type Kit } from './troops';
 
 /** Laivat, joilla on oma piirros. */
-export type ShipArt = 'transportShip' | 'fighterShip' | 'antiAirShip' | 'battleship' | 'flagship' | 'fireShip' | 'submarine' | 'minelayer';
-export const SHIP_KINDS: readonly ShipArt[] = ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer'];
+export type ShipArt = 'transportShip' | 'fighterShip' | 'antiAirShip' | 'battleship' | 'flagship' | 'fireShip' | 'submarine' | 'minelayer' | 'scoutShip';
+export const SHIP_KINDS: readonly ShipArt[] = ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer', 'scoutShip'];
 /** Laivat, joiden kannella näkyy kuorma (kyydissä olevat). */
 export type CargoShip = 'transportShip';
 export const CARGO_SHIPS: readonly CargoShip[] = ['transportShip'];
@@ -32,6 +32,7 @@ export const SHIP_BOX: Record<ShipArt, ShipBox> = {
   fireShip: { w: 212, h: 210, ax: 106, ay: 178, tiles: 2.2, deck: 146, bow: 204, stern: 8 },
   submarine: { w: 252, h: 150, ax: 126, ay: 116, tiles: 2.6, deck: 88, bow: 246, stern: 4 },
   minelayer: { w: 276, h: 232, ax: 138, ay: 192, tiles: 2.8, deck: 144, bow: 266, stern: 6 },
+  scoutShip: { w: 208, h: 210, ax: 104, ay: 178, tiles: 2.1, deck: 146, bow: 202, stern: 6 },
 };
 
 const FOAM = 'rgba(255,255,255,.9)', DEEP = 'rgba(28,70,92,.38)';
@@ -799,6 +800,47 @@ function minelayer(p: Pen, k: Kit): void {
   if (live) p.line([[6, 190], [14, 185], [22, 190], [30, 185], [38, 190]], 4, FOAM);
 }
 
+// ---- Tiedustelulaiva ---- (laatikko 208 x 210, vesiraja y = 178) Aseeton ja siro: korkea masto, jonka korissa tähystäjä katsoo kaukoputkeen.
+/** Tähystäjä märssykorissa kohdassa (x, y) = korin yläreuna. */
+function lookout(p: Pen, k: Kit, x: number, y: number): void {
+  head(p, k, x, y - 9, 0.6); if (k.brute) beard(p, k, x + 4, y - 4, 0.4); helmet(p, k, x, y - 10, 0.6);
+  rod(p, k, [x + 9, y - 9], [x + 24, y - 13], 4, k.brute ? k.horn : k.gold); rod(p, k, [x + 23, y - 12.6], [x + 36, y - 16], 6, k.brute ? k.leather : k.main);
+  p.oval(x + 37, y - 16.2, 2.6, 4.8, k.look === 'live' ? '#bfe3ee' : k.paper, 2);
+  p.shape([[x - 16, y - 2], [x + 16, y - 2], [x + 12, y + 14], [x - 12, y + 14]], k.brute ? k.furDark : k.wood, 2.8, k.ink, 0.1);
+  p.line([[x - 16, y - 1], [x + 16, y - 1]], 4, k.brute ? k.leather : k.gold);
+}
+function scoutShip(p: Pen, k: Kit): void {
+  const live = k.look === 'live', B = k.brute, ay = SHIP_BOX.scoutShip.ay, mast = 96, spar = B ? k.furDark : k.wood;
+  p.line([[mast, 44], [192, 124]], 1.8, k.ink); p.line([[mast, 44], [20, 128]], 1.8, k.ink);
+  rod(p, k, [mast, 150], [mast, 40], 5.4, spar);
+  // Vino latinalaispurje: Noblella raidat, Brutella paikattu nahka
+  const sail: Pt[] = [[mast + 6, 62], [mast + 84, 124], [mast + 52, 136], [mast + 4, 138]];
+  p.within(sail, B ? k.fur : live ? '#f4ead0' : k.paper, 3.2, () => {
+    if (B) { p.shape([[80, 98], [200, 100], [200, 116], [80, 114]], k.main, 0, k.ink, 0); p.shape([[108, 118], [126, 118], [126, 132], [110, 132]], k.furDark, 2, k.ink, 0.1); }
+    else for (const x of [mast + 4, mast + 40]) p.shape([[x, 50], [x + 17, 50], [x + 19, 150], [x + 2, 150]], k.main, 0, k.ink, 0);
+    if (live) p.shape([[mast, 128], [200, 118], [200, 150], [mast, 150]], 'rgba(60,40,20,.16)', 0, k.ink, 0);
+  }, 0.35, k.ink);
+  p.within([[mast - 6, 74], [mast - 8, 136], [mast - 62, 138], [mast - 44, 112]], B ? k.fur : k.main, 3, () => {
+    if (!B) p.line([[mast - 66, 130], [mast, 122]], 4, k.gold);
+  }, 0.35, k.ink);
+  lookout(p, k, mast, 42);
+  // Matala, terävä runko
+  const hull: Pt[] = B ? [[10, 116], [20, 138], [48, 150], [110, 153], [164, 146], [190, 122], [196, 138], [178, 164], [160, ay], [46, ay], [24, 162]]
+    : [[14, 134], [48, 148], [110, 152], [164, 144], [202, 122], [192, 146], [172, 166], [154, ay], [48, ay], [24, 160]];
+  p.within(hull, k.wood, 3.8, () => {
+    strakes(p, k, 14, 194, [162, 171], 3);
+    if (B) p.line([[14, 146], [110, 157], [190, 136]], 4.6, k.leather);
+    else { p.shape([[0, 144], [208, 134], [208, 149], [0, 160]], k.main, 0, k.ink, 0); p.line([[12, 142], [110, 155], [200, 132]], 3.6, k.gold); }
+    if (live) p.shape([[0, 168], [208, 162], [208, 200], [0, 200]], 'rgba(40,20,10,.24)', 0, k.ink, 0);
+  }, 0.2, k.ink);
+  if (B) {
+    for (const x of [58, 90, 122]) shield(p, k, x, 155, 9.5);
+    p.shape([[178, 124], [190, 104], [206, 106], [203, 124], [191, 132]], k.horn, 2.6, k.ink, 0.4); p.oval(195, 115, 2.8, 3.2, k.ink); horn(p, k, 184, 108, -1, 0.55);
+    p.shape([[10, 116], [4, 100], [14, 92], [22, 100], [16, 106]], k.wood, 2.8, k.ink, 0.6);
+  } else { lantern(p, k, 24, 114, 0.8); p.oval(196, 127, 5, 5, k.gold, 2.4); }
+  waterline(p, k, 34, 174, ay);
+}
+
 const SHIP_DRAW: Record<ShipArt, [(p: Pen, k: Kit, load: number) => void, (p: Pen, k: Kit, load: number) => void]> = {
   transportShip: [nobleTransport, bruteTransport],
   fighterShip: [nobleFighter, bruteFighter],
@@ -808,6 +850,7 @@ const SHIP_DRAW: Record<ShipArt, [(p: Pen, k: Kit, load: number) => void, (p: Pe
   fireShip: [fireShip, fireShip],
   submarine: [submarine, submarine],
   minelayer: [minelayer, minelayer],
+  scoutShip: [scoutShip, scoutShip],
 };
 
 /** Sukelluksissa oleva sukellusvene omistajalle ja liittolaiselle (vihollinen ei näe sitä lainkaan). */
