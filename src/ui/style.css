@@ -348,7 +348,9 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .kuva { grid-row: 1; width: 24px; height: 25px; }
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .nimi { align-self: center; font-size: 12.5px; }
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .ostohinta { grid-column: 1 / -1; }
-.kulma.leveys-3 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(6, 1fr); }
+/* Viisi saraketta: hinta, ruoka ja aika mahtuvat nappiin, ja telakan tuotteet kahdelle riville. Tasan kuusi tuotetta pysyy yhdellä rivillä. */
+.kulma.leveys-3 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.kulma.leveys-3 > .rakennus .ostot:not(.yksin):has(> :nth-child(6):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .kulma.leveys-3 > .rakennus .osto > .kuva { width: 30px; height: 31px; }
 .kulma.leveys-3 > .rakennus .ostot:has(> :nth-child(7)) .osto { min-height: 0; }
 .kulma.leveys-3 > .rakennus:has(.osto:nth-child(7)) :is(.vieritys > .selitys, .koulutus > h3:first-child) { display: none; }
