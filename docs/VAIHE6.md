@@ -511,4 +511,4 @@ Mainin yhdistämisen jälkeen (fc6a037: autolautta, liittolaisten haamut, työl�
 | h4-f4 | p0, 46,7 | p0, 46,7 |
 | h4-f5 | p1, 36,0 | p1, 36,0 |
 
-60 minuutissa ratkesi ennen ja jälkeen 4/7, ja h4-f2..f5 pysyivät samoina, joten kyse on siemenen tuloksen siirtymisestä. `tests/ai-ffa-end.test.ts` käyttää nyt siementä h4-f5. h4-f2 ja h4-f3 jäävät ratkaisematta jo ennen yhdistämistä: FFA:n loppupeli on yhä hidas.
+60 minuutissa ratkesi ennen ja jälkeen 4/7, ja h4-f2..f5 pysyivät samoina, joten kyse on siemenen tuloksen siirtymisestä. `tests/ai-ffa-end.test.ts` pitää siemenen h4-f0, koska se jäi jumiin, mutta raja nousi 45:stä 50 minuuttiin. h4-f2 ja h4-f3 jäävät ratkaisematta jo ennen yhdistämistä: FFA:n loppupeli on yhä hidas.
