@@ -38,6 +38,7 @@ Tämä tiedosto sisältää vahvistetun pelisuunnitelman ja teknisen toteutussuu
 
   * Yöllä vakooja on **kokonaan näkymätön kaikille vihollisille** (vastaa vahvaa `cloak`-tilaa).
   * Edes vihollisen kuningas tai tornit eivät paljasta vakoojaa yöllä (`stepSpies` ei paljasta yöllä, eikä päivältä jäänyt `exposed`-tila näytä vakoojaa yöllä).
+  * Vain vakoojan oma isku paljastaa sen yölläkin, 8 sekunniksi.
 
 ### 2.2 Yläpalkin Warcraft III -tyylinen aurinko–kuu-pallo ja vuodenaikanäyttö
 

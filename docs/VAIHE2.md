@@ -50,7 +50,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 - Kaivoksen kulta ei lopu vielä. *(oletus)*
 - Uusi työläinen alkaa hakea kultaa itse. Sen voi käskeä puuhun, kultaan tai rakentamaan.
 - Rakentamisen jälkeen työläinen palaa aiempaan työhönsä. *(oletus)*
-- Työläinen ei taistele. *(oletus)*
+- Työläinen lyö kirveellä (3–5 vahinkoa) vain hyökkäyskäskystä. Itsestään se ei taistele.
 
 ## Rakennukset
 
