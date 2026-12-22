@@ -2,7 +2,7 @@
 import { isMain, isShip } from './data';
 import { slotsAround, walkable } from './path';
 import { occupiedIce } from './naval';
-import { isSea } from './regions';
+import { isSea, sameIsland } from './regions';
 import { BASE_RADIUS, MAP_SIZE, T, idx, inMap, passable, type PlayerId, type SeaSide, type UnitKind, type Vec } from './types';
 import { cloaked, dist, vec, type Building, type Gather, type RouteLeg, type Step, type Unit, type World } from './world';
 
@@ -44,10 +44,14 @@ export function ringOf(r: Rect, gap = 1, mapSize = MAP_SIZE): number[] {
 
 /** Pelaajan lähin valmis päärakennus. */
 export const nearestMain = (w: World, owner: PlayerId, at: Vec): Building | null =>
-  nearestBuilding(w, at, (b) => b.owner === owner && isMain(b.kind) && b.done);
+  nearestAshore(w, at, (b) => b.owner === owner && isMain(b.kind) && b.done);
 /** Minne kuorma viedään: päärakennukseen, puu myös lumber milliin. */
 export const nearestDrop = (w: World, owner: PlayerId, at: Vec, what: Gather['kind']): Building | null =>
-  nearestBuilding(w, at, (b) => b.owner === owner && b.done && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill')));
+  nearestAshore(w, at, (b) => b.owner === owner && b.done && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill')));
+
+/** Lähin rakennus, jonne pääsee kävellen: Saaristossa ensin saman saaren rakennukset, ja vasta niiden puuttuessa salmen takaiset. */
+export const nearestAshore = (w: World, at: Vec, ok: (b: Building) => boolean): Building | null =>
+  (w.mapKind === 'archipelago' ? nearestBuilding(w, at, (b) => ok(b) && sameIsland(w.regions, at, centreOf(b))) : null) ?? nearestBuilding(w, at, ok);
 
 export function nearestBuilding(w: World, at: Vec, ok: (b: Building) => boolean): Building | null {
   let best: Building | null = null, bestD = Infinity;

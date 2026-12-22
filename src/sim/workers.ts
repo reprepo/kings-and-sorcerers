@@ -6,7 +6,7 @@ import { hostilesOf } from './combat';
 import { BUILDINGS, isMain, isShip } from './data';
 import { beingDismantled, canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
-import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
+import { REACH, centreOf, centreOfTile, inRect, nearestAshore, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, lineClear, walkable } from './path';
 import { handLoad, islandDrop, shuttleBoard, shuttleDocked, shuttleOf } from './ferry';
 import { boardReach, shoreSpot } from './transport';
@@ -100,8 +100,37 @@ export function canAssignMine(w: World, u: Unit, tile: number): 'ok' | 'full' | 
   return 'ok';
 }
 
-/** Lähin puu, jonka viereen pääsee paikasta from kävellen. Muiden hakkaamia puita vältetään. */
-export function nearestTree(w: World, u: Unit, from: Vec): number | null {
+/** Onko ruutu vihollisen tornin tulessa: pelaajan kartalle piirretyt tornit ja se, joka juuri ampui työläistä. null = torneja ei tunneta. */
+function underTowers(w: World, u: Unit, by?: Building): ((t: number) => boolean) | null {
+  const N = w.mapSize, known = w.players[u.owner].belief?.chart.buildings.values() ?? []; // kartalla on vain vihollisen rakennuksia
+  const towers = [...known, ...(by ? [by] : [])].filter((b) => hitsWalkers(b.kind)).map((b) => ({ at: centreOf(b), r: TOWERS[b.kind]!.range + 1.5 })); // hakkaaja seisoo puun vieressä
+  return towers.length === 0 ? null : (t) => towers.some((o) => dist(o.at, centreOfTile(t, N)) <= o.r);
+}
+const hitsWalkers = (k: Building['kind']): boolean => TOWERS[k]?.hits.includes('ground') === true;
+
+/** Torni ampui hakkaajaa: työ jatkuu puulla, johon torni ei yllä. Muuten työläinen palaisi pakonsa jälkeen samaan tuleen, kunnes kuolee. */
+function leaveTower(w: World, u: Unit): void {
+  if (u.gather?.kind !== 'wood') return;
+  const by = w.buildings.find((b) => b.id === u.attacker && b.team !== u.team);
+  const danger = by ? underTowers(w, u, by) : null;
+  if (!danger || !danger(u.gather.tile)) return;
+  if (u.active) { // matka alkuperäiselle puulle päättyy kuin perillä: muuten se jatkuisi pakon jälkeen
+    u.active = null;
+    if (!u.area) u.stepDone = true;
+  }
+  if (u.area?.kind === 'gather' && u.area.resource === 'wood') {
+    for (let t = 0; t < u.nav.length; t++) if (u.nav[t] === T.FOREST && danger(t)) u.area.skip.add(t);
+    advanceAreaWood(w, u);
+    return;
+  }
+  const tile = nearestTree(w, u, u, danger);
+  if (tile !== null) { u.gather = { kind: 'wood', tile }; u.worked = 0; u.spot = null; u.misses = 0; return; }
+  w.news.push({ kind: 'noTrees', owner: u.owner, what: null, at: vec(u), unitId: u.id });
+  u.gather = null; u.worked = 0;
+}
+
+/** Lähin puu, jonka viereen pääsee paikasta from kävellen. Muiden hakkaamia puita vältetään, eikä vihollisen tunnetun tornin alle mennä. */
+export function nearestTree(w: World, u: Unit, from: Vec, danger = underTowers(w, u)): number | null {
   const N = w.mapSize;
   const taken = new Map<number, number>();
   for (const o of w.units) if (o.id !== u.id && o.team === u.team && o.gather?.kind === 'wood') taken.set(o.gather.tile, (taken.get(o.gather.tile) ?? 0) + 1);
@@ -116,6 +145,7 @@ export function nearestTree(w: World, u: Unit, from: Vec): number | null {
       if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
       const n = idx(nx, ny, N);
       if (u.nav[n] === T.FOREST) {
+        if (danger?.(n)) continue;
         const cost = d + TREE_CROWD * (taken.get(n) ?? 0);
         if (cost < bestCost) { best = n; bestCost = cost; }
       } else if (walkable(u.nav, nx, ny) && !steps.has(n)) steps.set(n, d + 1);
@@ -134,7 +164,7 @@ export function chooseTree(w: World, u: Unit, tile: number): number | null {
     const p = { x: x + dx + 0.5, y: y + dy + 0.5 }, d = dx * dx + dy * dy + dist(p, u) * 0.01;
     if (d < bestD) { best = p; bestD = d; }
   }
-  return (best && nearestTree(w, u, best)) ?? nearestTree(w, u, u);
+  return (best && nearestTree(w, u, best, null)) ?? nearestTree(w, u, u, null); // pelaajan osoittama metsä kelpaa tornin allakin
 }
 
 /** Paikka, johon keruukäskyn saanut ensin kävelee. */
@@ -344,13 +374,14 @@ export function fleeStep(w: World, u: Unit): boolean {
     const ordered = u.current?.kind === 'attack' || u.active !== null && (u.active.home || u.current?.kind === 'move');
     if (!before && (ordered || (u.build && !hit))) return false;
     const ws = unitSight(w, 'worker', u);
+    if (hit) leaveTower(w, u);
     if (hit || threat(w, u, u, before ? ws : DANGER) || (before && threat(w, u, workplace(w, u), ws))) u.fleeUntil = w.tick + CALM_TICKS;
   }
   if (w.tick >= u.fleeUntil) {
     if (before) endFlight(u);
     return false;
   }
-  const to = nearestBuilding(w, u, (b) => b.owner === u.owner && b.done && (isMain(b.kind) || TOWERS[b.kind] !== undefined));
+  const to = nearestAshore(w, u, (b) => b.owner === u.owner && b.done && (isMain(b.kind) || TOWERS[b.kind] !== undefined));
   if (!to) { endFlight(u); return false; }
   if (!before) { endFlight(u); u.fleeUntil = w.tick + CALM_TICKS; }
   u.spot ??= ringSpot(w, u, to);
