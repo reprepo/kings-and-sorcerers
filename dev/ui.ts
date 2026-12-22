@@ -6,7 +6,7 @@ import '../src/ui/style.css';
 import type { AudioEngine } from '../src/audio/engine';
 import { getLang, setLang } from '../src/i18n';
 import { Renderer } from '../src/render/renderer';
-import { BUILDINGS, DECOY_MAX, FORGE, MANA, SPELLS, trainInfo, RESEARCH, UPGRADES } from '../src/sim/data';
+import { BUILDINGS, DECOY_MAX, FORGE, MANA, NO_UPGRADES, SPELLS, trainInfo, RESEARCH, UPGRADES } from '../src/sim/data';
 import {
   COMMAND_RADIUS, MAP_SIZE, T, TPS,
   type BuildingKind, type BuildingView, type Chart, type CommandSpec, type EnemyView, type Faction, type Game, type GameView, type Letter, type LetterView,
@@ -29,7 +29,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   const charts = new Map<number, Chart>(), letters = new Map<number, LetterView>();
   const view: GameView = {
     tick: 2000, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 75.5 }, faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute',
-    resources: { gold: 900, wood: 600, foodUsed: 24, foodCap: 60 }, upgrades: { weapons: 1, armor: 0 }, buildings: [], commandAreas: [],
+    resources: { gold: 900, wood: 600, foodUsed: 24, foodCap: 60 }, upgrades: { ...NO_UPGRADES, weapons: 1 }, buildings: [], commandAreas: [],
     chart: { terrain: truth.slice(), seenAt: new Int32Array(N * N).fill(0), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() }, chartVersion: 1, mines: [], ally: null, allyUnits: [], allyBuildings: [], spectating: false,
     lights: [], liveTerrain: truth.slice(), liveTerrainVersion: 1, own: [], enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],
   };
@@ -95,7 +95,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   };
 
   // ---- Asetelma ----
-  house('main', 77, 78); house('barracks', 71, 80, 0.45); house('manaFountain', 73, 74); house('blacksmith', 82, 80); house('workshop', 82, 75, 0.8); house('archerTower', 68, 76, 0.3); house('farm', 78, 83, 1, 0.5);
+  house('main', 77, 78); house('barracks', 71, 80, 0.45); house('manaFountain', 73, 74); house('blacksmith', 82, 80); house('workshop', 82, 75, 0.8); house('archerTower', 68, 76, 0.3); house('farm', 78, 83, 1, 0.5); house('lumberMill', 74, 83);
   own('commander', 78.5, 75.5);
   own('sorcerer', 72, 72); own('sorcerer', 80, 72, { mana: 20 });
   for (let i = 0; i < 3; i++) own('worker', 76 + i, 82.5);

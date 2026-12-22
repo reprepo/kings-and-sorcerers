@@ -41,7 +41,7 @@ export function seaPermissions(step: number, faction: Faction): TutorialPermissi
   ];
   const p: ProductKind[] = [
     'worker', 'messenger', 'minicommander', 'scout', 'swordsman', 'spearman', 'archer', 'cavalry', 'catapult', 'decoy', 'sorcerer',
-    'fortress', 'cannonTower', 'weapons', 'armor',
+    'fortress', 'cannonTower', 'weapons', 'armor', 'siege', 'bows', 'arrows',
   ];
   if (faction === 'brute') p.push('giant'); else p.push('spy', 'mole');
   const s: SpellKind[] = ['cloak', 'heal', 'fireball', 'mindControl'];
