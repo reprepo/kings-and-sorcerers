@@ -10,6 +10,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Käyttäjän päätös: 
 - **Tauko:** kumpikin voi pyytää taukoa kolme kertaa. *(oletus)*
 - **Yhteys katkeaa:** peli pysähtyy enintään 60 sekunniksi ja odottaa. Samalla selaimella pääsee takaisin automaattisesti. Jos pelaaja ei palaa, hän häviää. *(oletus)*
 - Pelissä on yksinkertainen tekstichat. *(oletus)*
+- Muiden pelaajien kuninkaiden päällä näkyy pelaajan nimi hänen värillään: liittolaisen aina, vihollisen vain, kun kuningas näkyy. Kuljetuksen kyydissä olevan kuninkaan nimen näkevät vain liittolaiset. Nimet saa pois näppäimillä Alt+N, ottelun valikosta ja huoneesta.
 - Ottelun voi luovuttaa valikosta.
 - Verkkopelin alussa kummankin palaavan scoutin piirros on tosi. *(oletus)*
 

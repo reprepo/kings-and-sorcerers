@@ -1,6 +1,6 @@
 # Saaristokartta, laivat ja ilmajoukot: suunnitelma
 
-Päivitetty 18.12.2026
+Päivitetty 23.12.2026
 
 Uusi karttatyyppi **Archipelago (suom. Saaristo)**, laivasto ja molempiin karttoihin tulevat ilmajoukot.
 
@@ -10,7 +10,7 @@ Merkinnät: *(ehdotus)* = Clauden ehdotus. **Vahvistit kaikki ehdotukset 17.12.2
 
 ## 1. Yhteenveto
 
-| | Classic (Klassinen) | Archipelago (Saaristo) |
+| | Manner (Continent) | Saaristo (Archipelago) |
 |---|---|---|
 | Kartta | Nykyinen, ei muutu | Satunnainen meri ja erillisiä saaria |
 | Karttakoot | Kaikki | Vain suuri, hyvin suuri ja massiivinen |
@@ -25,7 +25,7 @@ Eteneminen ottelussa:
 
 ## 2. Valinta aloitusruudussa
 
-* Valinta **Kartta: Klassinen / Saaristo** on sekä yksinpelin valikossa että verkkopelin huoneessa. Oletus on Klassinen. *(oletus on ehdotus)*
+* Valinta **Kartta: Manner / Saaristo** on sekä yksinpelin valikossa että verkkopelin huoneessa. Oletus on Manner. *(oletus on ehdotus)* Mannerkartan aiempi nimi oli Klassinen (Classic). Koodissa sen tunnus on yhä `classic`, ja näissä dokumenteissa Classic tarkoittaa samaa karttaa.
 * Verkkopelissä huoneen luoja valitsee kartan, ja muut näkevät valinnan.
 * Kun Saaristo on valittu, pieni ja keskikokoinen kartta ovat pois käytöstä. Jos jompikumpi oli valittuna, koko vaihtuu suureksi. *(ehdotus)*
 * Palvelin tarkistaa saman rajan, joten liian pientä saaristoa ei voi aloittaa.
@@ -67,16 +67,29 @@ Eteneminen ottelussa:
 * **Lähetti ja scout** vaihtavat rannassa itsestään soutuveneeseen ja nousevat perillä maihin. Vene on ilmainen eikä vaadi shipyardia.
 * Vene on hidas (1,8 ruutua sekunnissa) ja helppo upottaa. *(nopeus on ehdotus)*
 * Lähettejä ja scoutteja voi siis yhä siepata ja huijata myös merellä.
-* Kaikki muut, myös kuningas, työläiset ja vakooja, tarvitsevat kuljetuksen. *(ehdotus)*
+* Kaikki muut, myös kuningas, työläiset ja vakooja, tarvitsevat kuljetuksen. *(ehdotus)* Poikkeus on velhon oppilas, joka saapuu ottelun alussa scoutin veneen kyydissä.
 
 ### Kuljetukset
 
 * Transport shipiin ja air transportiin mahtuu kumpaankin **10 joukkoa**. Jokainen joukko vie yhden paikan, paitsi **jätti kaksi**.
-* Jos kuljetus tuhoutuu, **kaikki kyydissä olevat kuolevat**. Jos kuningas on kyydissä, pelaaja häviää.
+* Jos kuljetus tuhoutuu, **kaikki kyydissä olevat kuolevat**. Jos kuningas on kyydissä, pelaaja häviää. Poikkeus: maan yllä putoavasta air transportista voi selvitä. Kyydissä olevat menettävät 60 % enimmäiskestostaan, ja eloonjääneet ovat hylyn ympärillä tainnutettuina 10 sekuntia.
 * Kun kuningas tai minikomentaja on transport shipissä, laivan ympärillä on yhtä suuri käskytyskehä kuin hänellä on maalla. Sama koskee air transportia. *(air transport on ehdotus)*
 * **Kyytiin:** valitse joukot ja klikkaa kuljetusta. **Maihin:** valitse kuljetus ja klikkaa Pura-painikkeen jälkeen rantaa. Molemmat voi laittaa jonoon Shiftillä. *(ehdotus)*
 * Transport ship lastaa ja purkaa rannassa, air transport missä tahansa kuljettavassa maastossa. *(ehdotus)*
 * Kyydissä olevat eivät ammu, eikä niihin voi tähdätä erikseen. *(ehdotus)*
+* Kun kuljetus näkyy, myös vihollinen näkee, kuinka monta joukkoa siinä on. Se ei näe, keitä he ovat.
+
+### Autolautta
+
+Kun pelaaja käskee maajoukkoja toisen saaren kohteeseen (liiku, hyökkää, rakenna, auta, korjaa, pura rakennus tai kerää), vapaa kuljetus hakee ne itse. Säännöt ovat tiedostossa `src/sim/ferry.ts`.
+
+* Kuljetus on vapaa, kun sillä ei ole käskyä eikä lastia. Transport ship valitaan ennen air transportia ja lähin ensin. Isolle ryhmälle tulee useampi.
+* Joukot kävelevät rantaan ja nousevat kyytiin. Lautta odottaa enintään 20 sekuntia saapumisestaan tai viimeisestä noususta, ja tyhjänä enintään minuutin, jos joku on vielä tulossa. Sitten se vie joukot kohdesaaren rantaan, josta ne jatkavat käskyään.
+* Purun jälkeen lautta jää rantaan. Jos kukaan ei tullut kyytiin, se palaa lähtöpaikkaansa.
+* Kaukainen lautta ja kaukaiset joukot saavat käskynsä viestinviejältä kuten muutkin. Jos lautta ei tule ajoissa, joukot jatkavat käskyään ilman sitä, ja pelaaja saa siitä ilmoituksen. Määräaika lasketaan vain siitä, mitä pelaaja tietää, joten se ei paljasta kaukaisen lautan kohtaloa.
+* Joukkojen uusi käsky toiselle saarelle käyttää samaa lauttaa. Pelaajan oma käsky lautalle päättää noudon, ja kyydissä jo olevat jäävät pelaajan purettaviksi.
+* **Keräys:** jos kohdesaarella ei ole varastoa, lautta jää työläisten sukkulaksi. Työläiset tuovat kuormansa ruumaan, ja lautta vie ne kotisaaren rantaan. Purku kestää yhtä kauan kuin työläiseltä kestäisi kävellä rannasta varastoon. Paneeli näyttää ruuman sisällön, ja jos lautta tuhoutuu, kuormat menetetään.
+* Tekoäly ei käytä autolauttaa, vaan ohjaa kuljetuksiaan itse.
 
 ### Käskyt ja väärentäminen
 

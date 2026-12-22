@@ -20,6 +20,7 @@ Tarkennukset *(oletus)*:
 - **Jaettu näkyvyys:** pelissä olevat liittolaiset ovat myös kuninkaan kuoltua jatkuvassa yhteydessä etäisyydestä riippumatta. Molemmat näkevät aina toistensa valaisemat alueet, liittolaisen joukot niissä sekä kaikki liittolaisen rakennukset (myös muurit ja työmaat), ja kartat yhdistyvät automaattisesti (uudempi tieto voittaa).
 - Yhdistyvä kartta voi tuoda mukanaan väärennöksen. Peli ei kerro siitä.
 - Kuninkaasta tiedetään aina, onko hän elossa.
+- Liittolaisen joukot ja rakennukset piirretään vaaleampina ja läpikuultavina, jotta ne erottuvat omista. Liittolaisen työläisistä näkyy, mitä ne tekevät ja kantavat, ja kuljetuslaivan kannella näkyy miehistö.
 
 ## Kuninkaan kuolema
 
