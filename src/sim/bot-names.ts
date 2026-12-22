@@ -20,3 +20,6 @@ export function pickBotNames(seed: string, count: number, taken: readonly string
   }
   return out;
 }
+
+/** Botin nimi ottelussa: vaikeustaso perässä, jotta sen tunnistaa. Taso on kieletön, ja shownName (i18n.ts) kääntää sen näytölle. */
+export const botTitle = (name: string, level: 'easy' | 'normal' | 'hard'): string => `${name} (${level})`;

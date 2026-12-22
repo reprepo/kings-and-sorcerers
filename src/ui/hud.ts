@@ -1,6 +1,6 @@
 // Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
 import type { AudioSettings } from '../audio/engine';
-import { formatLogMsg, getLang, LANGUAGES, tr, type Lang } from '../i18n';
+import { formatLogMsg, getLang, LANGUAGES, shownName, tr, type Lang } from '../i18n';
 import { SPECTATOR_MODES } from '../net/protocol';
 import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type AllyInfo, type Faction, type GameView, type LogEntry, type PlayerId, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
 import { HudAudioControl } from './audio-controls';
@@ -415,7 +415,7 @@ export class Hud {
     const desc = mode === 'omniscient'
       ? tr('You see the entire map in real time.', 'Näet koko kartan reaaliajassa.')
       : mode === 'follow' && targetPlayer
-        ? (fi ? `Seuraat pelaajaa ${targetPlayer.name ?? playerFallback(targetPlayer.id)}.` : `Following ${targetPlayer.name ?? playerFallback(targetPlayer.id)}.`)
+        ? (fi ? `Seuraat pelaajaa ${shownName(targetPlayer.name) ?? playerFallback(targetPlayer.id)}.` : `Following ${shownName(targetPlayer.name) ?? playerFallback(targetPlayer.id)}.`)
         : tr('You only see your own last map.', 'Näet vain oman viimeisen karttasi.');
     setText(this.spectatorText, desc);
     const allowed = this.spectatorAllowed;
@@ -437,7 +437,7 @@ export class Hud {
     if (mode === 'follow' && alive.length > 0) {
       parts.push(h('div', { class: 'katsoja-pelaajat', role: 'group', 'aria-label': tr('Followed player', 'Seurattava pelaaja') }, ...alive.map((p) => {
         const dot = h('span', { class: 'varipiste', style: `background:${PLAYER_COLOR_HEX[p.color % PLAYER_COLOR_HEX.length]}`, 'aria-hidden': 'true' });
-        const b = h('button', { type: 'button', onclick: () => this.act.spectate?.('follow', p.id) }, dot, h('span', {}, p.name ?? playerFallback(p.id)));
+        const b = h('button', { type: 'button', onclick: () => this.act.spectate?.('follow', p.id) }, dot, h('span', {}, shownName(p.name) ?? playerFallback(p.id)));
         setAttr(b, 'aria-pressed', String(p.id === targetPlayer?.id));
         return b;
       })));
@@ -528,9 +528,9 @@ export class Hud {
       const state = a.kingAlive ? tr('Ally', 'Liittolainen')
         : a.linked ? tr('Ally (king dead)', 'Liittolainen (kuningas kuollut)')
           : tr('Ally is out', 'Liittolainen on poissa');
-      if (row.name !== (a.name ?? '')) { row.name = a.name ?? ''; this.labelAllyRow(row); }
-      setText(row.text, many && a.name ? a.name : state);
-      setAttr(row.text, 'title', a.name ? `${state}: ${a.name}` : state);
+      if (row.name !== (shownName(a.name) ?? '')) { row.name = shownName(a.name) ?? ''; this.labelAllyRow(row); }
+      setText(row.text, many && a.name ? shownName(a.name) : state);
+      setAttr(row.text, 'title', a.name ? `${state}: ${shownName(a.name)}` : state);
       if (a.color !== undefined) row.text.style.setProperty('--liittolaisvari', PLAYER_COLOR_HEX[a.color % PLAYER_COLOR_HEX.length]!);
       row.el.classList.toggle('yhteys', a.linked);
       show(row.gold, a.linked);

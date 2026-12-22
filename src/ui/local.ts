@@ -1,7 +1,7 @@
 // Yksinpelin istunto: ottelu, botit, chat ja devmoden tila. Elää koko ottelun ajan, vaikka näkymä (Match) rakennetaan
 // uudestaan paikan vaihtuessa tai tallennukseen palatessa.
 import type { Ai, Level } from '../ai/index';
-import { tr } from '../i18n';
+import { shownName, tr } from '../i18n';
 import type { ChatLine } from '../net/client';
 import type { DevHandle, DevPlayer, DevRules, DevSave, Game, MatchHandle, PlayerId } from '../sim/types';
 import { FACTION_NAMES } from './names';
@@ -116,7 +116,7 @@ export class LocalSession {
   /** Pelaajan nimi paneelissa ja viesteissä. */
   label(id: PlayerId): string {
     const p = this.player(id), bot = this.bots.find((b) => b.seat === id);
-    const who = id === this.home ? tr('You', 'Sinä') : bot ? bot.name ?? (this.bots.length > 1 ? `${tr('Bot', 'Botti')} ${id}` : tr('Bot', 'Botti')) : tr('Practice enemy', 'Harjoitusvihollinen');
+    const who = id === this.home ? tr('You', 'Sinä') : bot ? shownName(bot.name) ?? (this.bots.length > 1 ? `${tr('Bot', 'Botti')} ${id}` : tr('Bot', 'Botti')) : tr('Practice enemy', 'Harjoitusvihollinen');
     return `${who} (${FACTION_NAMES[p.faction]})`;
   }
 }

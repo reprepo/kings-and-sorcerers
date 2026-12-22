@@ -4,7 +4,7 @@ import {
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
-import { pickBotNames } from '../sim/bot-names';
+import { botTitle, pickBotNames } from '../sim/bot-names';
 import type { Journal, JournalState, MatchRecord, RoomRecord, SavedMatch, SavedOccupant } from './journal';
 import { Runner, TIMING, type MatchLike, type RunnerRestore, type Timing } from './runner';
 
@@ -345,9 +345,9 @@ class Room {
     });
     const seed = this.seed || randomHex(6);
     for (const p of this.humans) { p.ready = false; p.last = []; }
-    // Botit saavat joka ottelussa uudet hauskat nimet. Huoneessa ne ovat Botti 1, Botti 2 jne.
+    // Botit saavat joka ottelussa uudet hauskat nimet. Huoneessa ne ovat Botti 1, Botti 2 jne., joten taso kerrotaan nimessä.
     const botNames = pickBotNames(seed, active.filter((a) => a.occ.kind === 'ai').length, active.flatMap((a) => (a.occ.kind === 'human' ? [a.occ.name] : [])));
-    const names = active.map((a) => (a.occ.kind === 'human' ? a.occ.name : botNames.shift()!));
+    const names = active.map((a) => (a.occ.kind === 'human' ? a.occ.name : botTitle(botNames.shift()!, a.occ.level)));
     let thinkers = 0; // jokainen tekoäly ajattelee eri askelilla, jottei yksittäinen askel veny
     const record: MatchRecord = {
       room: this.roomRecord(), number: this.matches + 1, seed, ffa, spectator: { ...this.spectator },

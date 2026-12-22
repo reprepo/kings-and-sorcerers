@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LANG, setLang } from '../src/i18n';
+import { DEFAULT_LANG, formatLogMsg, setLang, shownName } from '../src/i18n';
 import type { RoomView } from '../src/net/protocol';
-import { BOT_NAMES, pickBotNames } from '../src/sim/bot-names';
+import { BOT_NAMES, botTitle, pickBotNames } from '../src/sim/bot-names';
 import { embark } from '../src/sim/transport';
 import { PLAYER_COLOR_HEX, type PlayerId } from '../src/sim/types';
 import { kingLabels } from '../src/ui/king-names';
@@ -22,6 +22,16 @@ describe('bottien nimet', () => {
   it('nimet eivät lopu kesken', () => {
     const many = pickBotNames('x', BOT_NAMES.length + 2, ['Duck']);
     expect(new Set(many).size).toBe(many.length);
+  });
+});
+
+describe('botin taso nimessä', () => {
+  it('taso näkyy lukijan kielellä, eikä ihmisen nimi muutu', () => {
+    const name = botTitle('Burp', 'hard');
+    expect(shownName(name, 'fi')).toBe('Burp (vaikea)');
+    expect(shownName(name, 'en')).toBe('Burp (hard)');
+    expect(shownName('Aino (kova)', 'fi')).toBe('Aino (kova)');
+    expect(formatLogMsg({ k: 'playerEliminated', name }, 'fi')).toBe('Burp (vaikea) on pudonnut ottelusta.');
   });
 });
 

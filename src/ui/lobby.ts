@@ -1,5 +1,5 @@
 // Verkkopelin valikot: huoneen luominen, liittyminen ja odotushuone.
-import { CLIMATE_LABELS, CLIMATE_PACE_NAMES, DAY_PHASE_LABELS, MAP_KIND_NAMES, MAP_KIND_TEXTS, SEASON_NAMES, getLang, onOffLabel, tr } from '../i18n';
+import { CLIMATE_LABELS, CLIMATE_PACE_NAMES, DAY_PHASE_LABELS, MAP_KIND_NAMES, MAP_KIND_TEXTS, SEASON_NAMES, getLang, onOffLabel, shownName, tr } from '../i18n';
 import type { LobbyClient, LobbyState } from '../net/client';
 import { isRelayCode } from '../net/relay-codes';
 import type { OnlineServer } from '../net/servers';
@@ -397,7 +397,7 @@ class RoomCard {
     show(this.seed, host); show(this.seedText, !host);
     if (document.activeElement !== this.seed) this.seed.value = r.seed ?? '';
     setText(this.seedText, r.customSeed ? tr('The host chose a custom map.', 'Huoneen luoja on valinnut kartan.') : tr('Random map.', 'Kartta arvotaan.'));
-    const endNames = s.matchPlayers?.length ? s.matchPlayers.map((x) => x.name) : r.seats.map((x) => x.name);
+    const endNames = s.matchPlayers?.length ? s.matchPlayers.map((x) => shownName(x.name)) : r.seats.map((x) => x.name);
     const end = s.end && endText(s.end, s.game?.seat ?? r.you, endNames);
     show(this.last, !!end && live);
     if (end) setText(this.last, fi ? `Viime ottelu: ${end.title.toLowerCase()}. ${end.reason}` : `Last match: ${end.title.toLowerCase()}. ${end.reason}`);

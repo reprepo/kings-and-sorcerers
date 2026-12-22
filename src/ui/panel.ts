@@ -188,6 +188,7 @@ export class Panel {
   private assistRow: HTMLElement;
   private assistBtn: HTMLButtonElement;
   private repairBtn: HTMLButtonElement;
+  private attackHelp: string;
   private repairHelp = '';
   private dismantleBtn: HTMLButtonElement;
   private hidden = h('p', { class: 'tila nakymaton' });
@@ -244,6 +245,7 @@ export class Panel {
           'Klikkaa sitten karttaa: joukot partioivat edestakaisin nykyisen paikkansa ja kohdan välillä ja taistelevat matkalla käytöstilansa mukaan. Shift-klikkauksilla lisää pisteitä kierrokseen. Työläiset korjaavat matkan varrella vaurioituneet rakennukset.'),
       }),
     };
+    this.attackHelp = this.aims.attack.title;
     this.unload = button(tr('Unload', 'Pura'), () => act.aim('unload'), {
       toggle: true, key: CARRIER_KEYS.unload,
       help: tr('Then click the map: the transport goes there and sets everyone aboard down. Hold Shift to queue. To board, select units and right-click your transport.',
@@ -544,6 +546,8 @@ export class Panel {
         + ` ${tr('Shortcut', 'Pikanäppäin')} ${COMBAT_KEYS.ground.toUpperCase()}.`);
     }
     const areaMode = state.areaMode ?? null;
+    // Vakooja paljastuu iskiessään, joten nappi varoittaa siitä ennen käskyä.
+    setAttr(this.aims.attack, 'title', (units.some((u) => u.kind === 'spy') ? tr('A spy is revealed to the enemy for 8 seconds each time it strikes. ', 'Vakooja paljastuu viholliselle 8 sekunniksi joka iskusta. ') : '') + this.attackHelp);
     const strikers = units.some((u) => canAttack(u.kind)); // myös työläiset ja vakoojat, joilla ei ole käytöstilaa
     for (const [k, b] of Object.entries(this.aims)) {
       const allowed = !tut || (k === 'move' ? tut.commands.move : k === 'attack' || k === 'ground' ? tut.commands.attack : k === 'patrol' ? tut.commands.patrol : tut.commands.fight);
