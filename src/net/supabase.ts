@@ -10,10 +10,12 @@ import type { SocketFactory, SocketLike, TokenStore } from './client';
 import { createHostSocket, defaultHubOptions, type HostBackend, type HostSocket } from './host-socket';
 import { createSaveJournal, type HostSave } from './host-save';
 import { SUPABASE_FIRST } from './relay-codes';
-import { CLOSE, PROTOCOL_VERSION, type ClientMessage } from './protocol';
+import { CLOSE, HOST_RETURN_MS, PROTOCOL_VERSION, type ClientMessage } from './protocol';
 
 const CHANNEL_PREFIX = 'peli-room2-'; // vaihdettiin, kun liikenne siirtyi vieraskohtaisille kanaville
 export const ROOM_KEY = 'peli.sb.huone';
+export const HEARD_KEY = 'peli.sb.kuultu'; // Date.now(), kun vieras viimeksi kuuli huoneen luojasta
+const HEARD_EVERY_MS = 5_000;  // kuulemisen aika kirjataan enintään näin usein
 const CHUNK_SIZE = 60_000;     // yhden viestin enimmäiskoko merkkeinä (Supabasen raja on 256 kt)
 const FLUSH_MS = 100;          // isäntä kerää vieraan kehykset näin pitkältä ajalta yhteen viestiin
 const PING_MS = 5_000;
@@ -400,8 +402,23 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
     return socket;
   }
 
+  let heardSaved = 0;
+  const heard = (): void => {
+    const now = Date.now();
+    if (now - heardSaved < HEARD_EVERY_MS) return;
+    heardSaved = now;
+    try { store?.setItem(HEARD_KEY, String(now)); } catch { /* yksityinen ikkuna */ }
+  };
+  /** Onko luojasta kuultu niin äskettäin, että hän voi vielä palata. Palvelinta ei ole, joten muuta tietoa huoneesta ei saa. */
+  const hostMayReturn = (): boolean => {
+    let at = 0;
+    try { at = Number(store?.getItem(HEARD_KEY) ?? 0); } catch { /* yksityinen ikkuna */ }
+    return Date.now() - at < HOST_RETURN_MS;
+  };
+
   const onHost = (payload: Record<string, unknown>): void => {
     if (closed) return;
+    heard();
     if (!gotAny) {
       gotAny = true;
       if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
@@ -443,8 +460,11 @@ function createGuestSocket(first: ClientMessage, o: SupabaseTransportOptions, st
     retryTimer = setTimeout(() => { if (!closed && !gotAny) sendOpen(); }, openRetryMs);
     noRoomTimer = setTimeout(() => {
       if (!closed && !gotAny) {
-        // Paluu huoneeseen, joka ei vastaa: luoja voi olla poissa hetken ja palata, joten yritetään uudestaan.
-        if (first.t === 'rejoin') shutdown(CLOSE.hostAway, false);
+        // Paluu huoneeseen, joka ei vastaa: luoja voi olla poissa hetken ja palata, joten yritetään uudestaan. Luojaa odotetaan
+        // HOST_RETURN_MS siitä, kun hänestä viimeksi kuultiin: sitä kauemmin hiljaa ollut huone on poissa (vieraan välilehti
+        // oli kiinni tai laite nukkui, kun huone suljettiin), eikä sitä jäädä odottamaan.
+        if (first.t === 'rejoin' && hostMayReturn()) shutdown(CLOSE.hostAway, false);
+        else if (first.t === 'rejoin') failSynthetic('gone', 'Huonetta ei enää ole.');
         else failSynthetic('noRoom', 'Tällä koodilla ei löydy huonetta. Tarkista koodi.');
       }
     }, noRoomMs);

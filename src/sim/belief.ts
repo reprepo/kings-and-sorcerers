@@ -1400,6 +1400,7 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
       // Kuninkaan omistaja kerrotaan aina, jotta sen päälle voi kirjoittaa pelaajan nimen. Valejoukko näyttää omistajansa kuninkaalta.
       ...(w.colored ? { owner: u.owner, faction: owner.faction, color: owner.color } : kind === 'commander' ? { owner: u.owner } : {}),
       ...(u.rowing ? { rowing: true as const } : {}), ...poseOf(w, u), ...(u.landed ? { landed: true as const } : {}),
+      // Työ, kantamus ja kuljetuksen miehistön määrä näkyvät tarkoituksella myös vihollisesta: täyden ja tyhjän aluksen erottaa.
       ...(kind === u.kind ? labourOf(u) : {}), // valejoukko ei tee töitä
     });
   }
