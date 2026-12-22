@@ -31,7 +31,7 @@ import { LetterMode } from './letter-mode';
 import { ReadLetters } from './read-letter';
 import { isCorpseSpell, judgeCorpse } from './corpse-cast';
 import {
-  advance, allSoldiers, applySelection, autoCasters, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
+  advance, allSoldiers, applySelection, attacksOnClick, autoCasters, canAttack, canHold, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
   nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -548,7 +548,7 @@ export class Match {
       this.setAimMode(null);
     } else if (this.aimMode === 'mine') {
       if (!recipients(units, 'mine').length) { this.setAimMode(null); this.stopDrawing(); }
-    } else if (this.aimMode === 'unload' ? !units.some((u) => isCarrier(u.kind) && !u.thrall) : this.aimMode !== null && !units.some((u) => isArmed(u.kind) || this.aimMode === 'move' || this.aimMode === 'follow')) {
+    } else if (this.aimMode === 'unload' ? !units.some((u) => isCarrier(u.kind) && !u.thrall) : this.aimMode !== null && !units.some((u) => this.aimMode === 'move' || this.aimMode === 'follow' || this.aimMode === 'patrol' || (this.aimMode === 'attack' ? canAttack(u.kind) : isArmed(u.kind)))) {
       this.setAimMode(null);
     }
     if (this.placing && !buildOptions(units, this.view.mapKind).includes(this.placing)) this.stopPlacing();
@@ -1202,7 +1202,7 @@ export class Match {
       this.hud.say(tr('Only catapults, bombers, flying wagons, battleships and flagships can attack the ground', 'Vain katapultti, pommittaja, lentävä vaunu, taistelulaiva ja lippulaiva voivat ampua kohtaan'));
       return;
     }
-    if (mode !== 'move' && mode !== 'follow' && mode !== 'unload' && mode !== 'mine' && mode !== 'patrol' && !units.some((u) => isArmed(u.kind))) { this.hud.say(tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella')); return; }
+    if (mode !== 'move' && mode !== 'follow' && mode !== 'unload' && mode !== 'mine' && mode !== 'patrol' && !units.some((u) => (mode === 'attack' ? canAttack : isArmed)(u.kind))) { this.hud.say(tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella')); return; }
     if (mode === 'attack' || mode === 'fight') {
       const now = performance.now();
       if (this.lastAction?.id === mode && now - this.lastAction.t < ACTION_DOUBLE_MS) {
@@ -1587,6 +1587,7 @@ export class Match {
     const gather = builders && units.some((u) => u.kind === 'worker');
     const armed = units.some((u) => isArmed(u.kind));
     const fighters = armed && !gather;
+    if (key === COMBAT_KEYS.attack && units.some((u) => canAttack(u.kind))) { this.setAim('attack'); return true; }
 
     if (builders) {
       if (gather) {
@@ -1623,11 +1624,10 @@ export class Match {
     }
 
     if (fighters) {
-      if (key === COMBAT_KEYS.attack) { this.setAim('attack'); return true; }
       if (key === COMBAT_KEYS.ground && units.some((u) => canAttackGround(u.kind))) { this.setAim('ground'); return true; }
       if (key === COMBAT_KEYS.fight) { this.setAim('fight'); return true; }
       if (key === STANCE_KEYS.cycle) { this.cycleStance(shift ? -1 : 1); return true; }
-      if (key === STANCE_KEYS.hold) { this.toggleHold(); return true; }
+      if (key === STANCE_KEYS.hold && units.some((u) => canHold(u.kind))) { this.toggleHold(); return true; }
     }
 
     if (!builders) {
@@ -2355,7 +2355,7 @@ export class Match {
   /** Mitä klikkaus tässä kohdassa tarkoittaisi. 'smart' on tavallinen oikea klikkaus. */
   private targetAt(sx: number, sy: number, mode: 'smart' | 'move' | 'attack' | 'fight' | 'patrol', click = false): { type: 'move' | 'attack' | 'fight' | 'patrol'; at: Vec; foe: Foe | null; raze: Raze | null } {
     const seeksFoe = mode === 'smart' || mode === 'attack';
-    const foe = seeksFoe && this.units().some((u) => isArmed(u.kind)) ? this.foeAt(sx, sy) ?? (click && mode === 'attack' ? this.fakeTreeAt(sx, sy) : null) : null;
+    const foe = seeksFoe && this.units().some((u) => (mode === 'attack' ? canAttack : attacksOnClick)(u.kind)) ? this.foeAt(sx, sy) ?? (click && mode === 'attack' ? this.fakeTreeAt(sx, sy) : null) : null;
     const type = mode === 'smart' ? (foe ? 'attack' : 'move') : mode;
     const raze = mode === 'attack' && !foe ? this.razeAt(sx, sy) : null;
     return { type, at: foe?.at ?? raze?.at ?? this.renderer.screenToTile(sx, sy), foe, raze };
@@ -2684,7 +2684,7 @@ export class Match {
     this.setAreaMode(null);
     this.stopPlacing();
     const allowAtk = !tut || tut.commands.attack;
-    if (allowAtk && units.some((u) => isArmed(u.kind))) {
+    if (allowAtk && units.some((u) => attacksOnClick(u.kind))) {
       const eb = enemyBuildingAt(this.view, p);
       if (eb) {
         this.issue({ type: 'attack', at: eb.at, targetId: eb.id }, shift);
@@ -2803,7 +2803,7 @@ export class Match {
         return;
       }
       const aim = this.aimMode;
-      const foe = armed && !this.placing && !this.picking && (!aim || aim === 'attack') ? this.foeAt(this.input.x, this.input.y) : null;
+      const foe = armed && (aim === 'attack' || units.some((u) => attacksOnClick(u.kind))) && !this.placing && !this.picking && (!aim || aim === 'attack') ? this.foeAt(this.input.x, this.input.y) : null;
       const raze = armed && aim === 'attack' && !foe && !this.placing && !this.picking ? this.razeAt(this.input.x, this.input.y) : null;
       this.overlay.raze = raze?.kept ? null : raze;
       const towers = aim === 'towerGround' ? this.aimableTowers() : [], tower = towers[0];
