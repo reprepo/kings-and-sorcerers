@@ -104,8 +104,10 @@ const SHORE = 2; // näin lähellä jäätä kuningas ei ole sulamisvaroituksen 
  * Jää sulaa parinkymmenen sekunnin päästä (oman näkymän varoitus), ja jäällä seisova kuningas hukkuisi: ottelu päättyisi siihen.
  * Näin kävi vaikean ja tavallisen Saaristossa aina 22,8 minuutin kohdalla, saari0:ssa molemmille yhtä aikaa (docs/VAIHE6.md).
  * Kuningas kävelee lähimpään kuivaan paikkaan. Kutsutaan taisteluajatuksen lopussa, jotta tämä käsky jää voimaan.
+ * fleeing = kuningas pakenee laivalla tai ilmateitse ja on matkalla noutopaikalle: rannassa jään vieressä saa silloin odottaa
+ * kyytiä (muuten tämä käsky veisi sen joka ajatuksella pois rannasta, ja pako jäisi tekemättä). Itse jäältä lähdetään silti.
  */
-export function offIce(m: Mind): void {
+export function offIce(m: Mind, fleeing = false): void {
   const k = m.king, N = m.mapSize;
   if (!k || k.aboard || !thawWarning(m)) return;
   const icy = (t: number, r: number): boolean => {
@@ -113,7 +115,7 @@ export function offIce(m: Mind): void {
     for (let b = Math.max(0, y - r); b <= Math.min(N - 1, y + r); b++) for (let a = Math.max(0, x - r); a <= Math.min(N - 1, x + r); a++) if (m.land[b * N + a] === T.ICE) return true;
     return false;
   };
-  if (!icy(tileAt(k, N), SHORE)) return;
+  if (!icy(tileAt(k, N), fleeing ? 0 : SHORE)) return;
   const f = explore(m.land, k, null); // kävelykartta (m.walk) pitää Saariston jäätä vetenä
   let best = -1;
   for (let t = 0; t < f.cost.length; t++) if (f.cost[t]! < fieldLimit && (best < 0 || f.cost[t]! < f.cost[best]!) && m.land[t] !== T.BRIDGE && !icy(t, SHORE)) best = t;

@@ -130,9 +130,11 @@ export function stepScenario(s: Scenario): boolean {
       if (u.loads && (tick + u.id) % TPS === 0) unloadHold(w, u); // sukkuloinnista jääneet kuormat puretaan varastosaaren rantaan
     }
     if (u.stepDone) {
-      const ferried = u.current?.kind === 'unload' && u.current.riders !== undefined;
-      const landed = u.current?.kind === 'unload' ? unloadAll(w, u) : [];
-      if (ferried) { u.ferry = null; startShuttle(w, u, landed); }
+      const unload = u.current?.kind === 'unload' ? u.current : null;
+      const landed = unload ? unloadAll(w, u) : [];
+      if (unload?.riders) u.ferry = null;
+      // Autolautan purku, myös kyydissä olleiden uuteen kohteeseen (ferried): keräämään tulleiden lautta jää sukkulaksi.
+      if (unload && (unload.riders || unload.ferried)) startShuttle(w, u, landed);
       nextStep(w, u);
       if (u.shuttle && u.active?.home) { u.active = null; halt(u); u.post = vec(u); } // sukkula ei palaa kotiin
     }
