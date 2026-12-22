@@ -8,7 +8,7 @@ import { BOARD_REACH, capturable, freeSlots } from '../src/sim/transport';
 import { T, TPS, idx, type ProductKind, type UnitKind } from '../src/sim/types';
 import { STATS, TOWERS, layerOf } from '../src/sim/units';
 import type { Building, Unit } from '../src/sim/world';
-import { DUEL, FOUR, arena, gap, type Arena, type Seats } from './arena';
+import { DUEL, FOUR, arena, gap, river, type Arena, type Seats } from './arena';
 
 const rich = (a: Arena): void => { a.me.gold = 20000; a.me.wood = 20000; };
 const buy = (a: Arena, b: Building, kind: ProductKind) => { const r = train(a.w, 0, b.id, kind, a.b.resources.foodUsed); syncHoldings(a.w, a.b); return r; };
@@ -251,20 +251,61 @@ describe('kuljetukset', () => {
     a.until(() => gap(sw, { x: 20.5, y: 40.5 }) < 1, 20 * TPS);
   });
 
-  it('tuhoutuvan kuljetuksen matkustajat kuolevat, ja kyydissä oleva kuningas häviää ottelun', () => {
-    const a = field();
+  it('veden yllä tuhoutuvan kuljetuksen matkustajat kuolevat, ja kyydissä oleva kuningas häviää ottelun', () => {
+    const a = field('true', river);
     const c = a.put(0, 'airTransport', 30.5, 30.5);
     const sw = a.put(0, 'swordsman', 29.5, 33.5), king = a.me.king;
     board(a, [sw, king], c);
     a.until(() => sw.aboard === c.id && king.aboard === c.id, 20 * TPS);
     a.run(5);
     expect(a.result).toBeNull();
+    Object.assign(c, { x: 41.5, px: 41.5, y: 30.5, py: 30.5, goal: null }); // joen yllä
+    a.run(1);
     c.hp = 0; c.dead = true;
     a.run(2);
     expect(sw.dead).toBe(true);
     expect(king.dead).toBe(true);
     expect(c.cargo).toEqual([]);
     expect(a.result).toBe('lost');
+  });
+
+  it('maan yllä putoavan ilmakuljetuksen matkustajat menettävät 60 % enimmäiskunnostaan, henkiin jääneet sirotellaan ja tainnutetaan 10 s', () => {
+    const a = field();
+    const c = a.put(0, 'airTransport', 30.5, 30.5);
+    const sw = a.put(0, 'swordsman', 29.5, 31.5), arch = a.put(0, 'archer', 30.5, 32.5), wk = a.put(0, 'worker', 31.5, 31.5);
+    board(a, [sw, arch, wk], c);
+    a.until(() => [sw, arch, wk].every((u) => u.aboard === c.id), 20 * TPS);
+    a.command({ unitIds: [sw.id], kind: 'move', points: [{ x: 22.5, y: 30.5 }] }); // odottaa kyydissä
+    a.run(2);
+    const max = (u: Unit): number => a.me.power[u.kind].hp;
+    wk.hp = max(wk) * 0.55;                     // alle 60 %: kuolee
+    arch.stunUntil = a.w.tick + 30 * TPS;       // pidempi tainnutus jää voimaan
+    sw.stunUntil = a.w.tick + 2 * TPS;          // lyhyempi pitenee
+    const lostBefore = a.b.log.filter((l) => l.msg?.k === 'unitLost').length;
+    c.hp = 0; c.dead = true;
+    a.run(1);
+    const at = a.w.tick;
+    expect(wk.dead).toBe(true);
+    for (const u of [sw, arch]) {
+      expect(u.dead).toBe(false);
+      expect(u.aboard).toBe(0);
+      expect(u.hp).toBeCloseTo(max(u) * 0.4, 0); // askeleen passiivinen paraneminen mukana
+      expect(gap(u, c)).toBeLessThan(4);
+      expect(a.w.ground[0][idx(Math.floor(u.x), Math.floor(u.y))]).not.toBe(T.WATER);
+      expect(a.w.byId.get(u.id)).toBe(u);
+    }
+    expect(Math.floor(sw.x) !== Math.floor(arch.x) || Math.floor(sw.y) !== Math.floor(arch.y)).toBe(true); // eri ruuduissa
+    expect(sw.stunUntil).toBe(at + 10 * TPS);
+    expect(arch.stunUntil).toBe(at - 1 + 30 * TPS);
+    expect(a.own(sw)?.aboard).toBeFalsy();
+    expect(a.own(sw)?.stunned).toBe(true);
+    // Vain kuollut kerrotaan menetettynä.
+    expect(a.b.log.filter((l) => l.msg?.k === 'unitLost').map((l) => (l.msg as { kind: UnitKind }).kind).slice(lostBefore).sort()).toEqual(['airTransport', 'worker']);
+    // Tainnutettu ei liiku, vaikka kyydissä saatu käsky odottaa. Sen jälkeen käsky jatkuu.
+    const still = { x: sw.x, y: sw.y };
+    a.run(10 * TPS - 3);
+    expect(gap(sw, still)).toBe(0);
+    a.until(() => gap(sw, { x: 22.5, y: 30.5 }) < 1, 20 * TPS);
   });
 
   it('kyydissä oleva kuningas tuo käskyalueen kuljetuksen ympärille', () => {
@@ -362,6 +403,7 @@ describe('kuljetukset', () => {
     const c = a.put(0, 'airTransport', 30.5, 30.5), king = a.me.king;
     board(a, [king], c);
     a.until(() => king.aboard === c.id, 20 * TPS);
+    king.hp = a.me.power.commander.hp * 0.5; // maan yllä alle 60 %:n kunnolla putoamista ei kestä
     c.hp = 0; c.dead = true;
     a.run(2);
     expect(king.dead).toBe(true);
@@ -376,6 +418,7 @@ describe('kuljetukset', () => {
     const c = a.put(0, 'airTransport', 30.5, 30.5), king = a.me.king, sw = a.put(0, 'swordsman', 29.5, 32.5);
     board(a, [king, sw], c);
     a.until(() => king.aboard === c.id && sw.aboard === c.id, 20 * TPS);
+    king.hp = a.me.power.commander.hp * 0.5; // maan yllä alle 60 %:n kunnolla putoamista ei kestä
     c.hp = 0; c.dead = true;
     a.run(2);
     expect(king.dead).toBe(true);

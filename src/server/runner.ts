@@ -3,6 +3,7 @@ import { pack, ViewEncoder } from '../net/codec';
 import { MarkBudget, SERVER_MARKS } from '../net/marks';
 import { FRAME, type EndReason, type GameMessage, type MarkMessage, type MatchEnd, type MatchStatus, type ServerMessage, type TeamMark } from '../net/protocol';
 import { DEFAULT_SPECTATOR, MAX_MAP_SIZE, TPS, type Faction, type Game, type GameView, type PlayerId, type RevealView, type SpectatorMode, type SpectatorSettings, type Team } from '../sim/types';
+import { isMessageEntry, type JournalEntry } from './journal';
 
 /** MatchHandle ja luovutus. Jos simissä ei ole luovutusta, palvelin ratkaisee tuloksen itse, mutta totuutta ei silloin saa näyttää. */
 export interface MatchLike {
@@ -12,6 +13,8 @@ export interface MatchLike {
   readonly tick: number;
   readonly over: boolean;
   resign?(id: PlayerId): void;
+  eliminated?(id: PlayerId): boolean;
+  checksum?(): string;
 }
 
 export interface Timing {
@@ -25,9 +28,14 @@ export const TIMING: Timing = { graceMs: 60_000, graceTotalMs: 180_000, pauses: 
 const CATCH_UP = 4;             // enintään näin monta askelta kerralla, loput viiveestä unohdetaan
 const QUEUE_MAX = 240;          // käskyjä odottamassa, esimerkiksi tauon aikana
 const BACKLOG = 512 * 1024;     // jos selain ei ehdi lukea, näkymiä jätetään väliin
+const REPLAY_SLICE_MS = 100;    // uudelleentoisto antaa näin pitkien pätkien välissä vuoron viesteille
+const REPLAY_STATUS_MS = 250;   // edistyminen kerrotaan pelaajille näin usein
 
 export interface RunnerSeat { team: Team; human: boolean; name?: string; faction?: Faction; color?: number; think?: () => void }
-export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings }
+/** Ottelun uudelleenrakennus kirjauksesta (journal.ts). done(ok) kutsutaan, kun ottelu on kiinni kirjatussa askeleessa. */
+export interface RunnerRestore { entries: readonly JournalEntry[]; tick: number; done?: (ok: boolean) => void; sliceMs?: number }
+/** log = jokainen simulaatioon vaikuttava syöte kirjattavaksi. restore = ottelu toistetaan ensin kirjauksesta. */
+export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings; log?: (e: JournalEntry) => void; restore?: RunnerRestore }
 export interface RunnerPort {
   send(seat: number, data: string | Uint8Array): void;
   /** Lähettämättä olevat tavut. */
@@ -38,6 +46,7 @@ export interface RunnerPort {
 interface Seat extends RunnerSeat {
   id: PlayerId; game: Game; queue: GameMessage[]; encoder: ViewEncoder | null; // null = ei yhteyttä
   lostAt: number; deadline: number; graceLeft: number; pausesLeft: number; gone: boolean;
+  excused: boolean; // katkos johtui luojan poissaolosta: sitä ei lasketa pelaajan odotusajaksi
   eliminated: boolean; eliminatedReason: EndReason; eliminatedBy: number | null;
   spectateMode: SpectatorMode | null; spectateTarget: PlayerId | undefined;
   marks: Record<MarkMessage['t'], MarkBudget>; // säilyy katkoksen yli, jottei uusi yhteys nollaa rajaa
@@ -60,18 +69,32 @@ export class Runner {
   private done = false;
   private readonly ffa: boolean;
   private readonly spectatorAllowed: SpectatorSettings;
+  private readonly log: ((e: JournalEntry) => void) | null;
+  /** null = ottelu kulkee. Muuten ottelua toistetaan kirjauksesta, ja luku on edistyminen 0..1. */
+  private restoring: number | null = null;
+  private replaying = false;        // toistoa ajetaan juuri nyt (ei muiden viestien välissä)
+  private restoredAt = 0;           // milloin edistyminen kerrottiin viimeksi
+  private later: (() => void)[] = []; // toiston aikana tulleet luovutukset tehdään sen jälkeen
 
   constructor(private match: MatchLike, seats: RunnerSeat[], readonly speed: number, private seed: string, readonly number: number,
     private port: RunnerPort, private timing: Timing = TIMING, meta: RunnerMeta = {}) {
     this.ffa = meta.ffa === true;
     this.spectatorAllowed = meta.spectator ? { ...meta.spectator } : { ...DEFAULT_SPECTATOR };
+    this.log = meta.log ?? null;
     this.stepMs = 1000 / (TPS * speed);
     this.next = performance.now() + this.stepMs;
     this.seats = seats.map((s, i) => ({
       ...s, id: i as PlayerId, game: match.seat(i as PlayerId), queue: [], encoder: null, lostAt: 0, deadline: 0, graceLeft: timing.graceTotalMs, pausesLeft: timing.pauses, gone: false,
-      eliminated: false, eliminatedReason: 'king', eliminatedBy: null, spectateMode: null, spectateTarget: undefined,
+      excused: false, eliminated: false, eliminatedReason: 'king', eliminatedBy: null, spectateMode: null, spectateTarget: undefined,
       marks: { teamPing: new MarkBudget(SERVER_MARKS.teamPing), teamDraw: new MarkBudget(SERVER_MARKS.teamDraw) },
     }));
+    if (meta.restore) {
+      // Pelaajat liittyvät vasta, kun ottelu on kiinni kirjatussa askeleessa. Siihen asti he näkevät edistymisen.
+      this.restoring = 0;
+      const r = meta.restore;
+      setTimeout(() => this.replay(r), 0);
+      return;
+    }
     for (const s of this.seats) if (s.human) this.welcome(s);
     this.sendStatus();
     this.schedule();
@@ -79,10 +102,11 @@ export class Runner {
 
   // ---- Kello ----
   private get waiting(): Seat[] { return this.seats.filter((s) => s.human && !s.gone && !s.encoder); }
-  private get halted(): boolean { return this.pausedBy !== null || this.waiting.length > 0; }
+  private get halted(): boolean { return this.restoring !== null || this.pausedBy !== null || this.waiting.length > 0; }
+  get tick(): number { return this.match.tick; }
 
   private schedule(): void {
-    if (this.done) return;
+    if (this.done || this.restoring !== null) return;
     if (this.timer) clearTimeout(this.timer);
     const now = performance.now();
     const wake = this.halted ? Math.min(250, ...this.waiting.map((s) => s.deadline - now)) : this.next - now;
@@ -103,10 +127,14 @@ export class Runner {
   private step(): void {
     try {
       // Käskyt pelaajan numeron järjestyksessä, jotta ottelu on toistettavissa.
+      const tick = this.match.tick, log = this.restoring === null ? this.log : null;
       for (const s of this.seats) {
         const queue = s.queue;
         s.queue = [];
-        for (const m of queue) this.apply(s, m);
+        for (const m of queue) {
+          log?.([tick, s.id, JSON.stringify(m)]); // ennen käskyä: simulaatio saa muokata viestin olioita
+          this.apply(s, m);
+        }
         if (!s.gone) s.think?.();
       }
       this.match.step();
@@ -128,7 +156,7 @@ export class Runner {
   private checkEliminations(): void {
     for (const s of this.seats) {
       if (s.eliminated) continue;
-      if (s.game.view().eliminated) this.markEliminated(s, 'king', null);
+      if (this.match.eliminated ? this.match.eliminated(s.id) : s.game.view().eliminated) this.markEliminated(s, 'king', null);
     }
   }
 
@@ -163,7 +191,7 @@ export class Runner {
   // ---- Viestit ----
   receive(seat: number, m: GameMessage): void {
     const s = this.seats[seat];
-    if (this.done || s.gone) return;
+    if (this.done || s.gone || this.restoring !== null) return;
     if (m.t === 'openSketch') this.safely(() => this.sendSketch(s, m.unitId));
     else if (m.t === 'openLetter') this.safely(() => this.sendLetter(s, m.unitId));
     else if (s.queue.length < QUEUE_MAX) s.queue.push(m);
@@ -172,7 +200,7 @@ export class Runner {
    *  Väri on ottelun pelaajaväri; ilman erikseen annettua väriä se on simulaatiossa pelaajan numero. */
   mark(seat: number, m: MarkMessage): void {
     const s = this.seats[seat];
-    if (this.done || !s || s.gone || !s.marks[m.t].take()) return;
+    if (this.done || !s || s.gone || this.restoring !== null || !s.marks[m.t].take()) return;
     this.safely(() => {
       const v = s.game.view(), size = v.mapSize ?? MAX_MAP_SIZE;
       if (v.spectating || v.eliminated) return;
@@ -212,9 +240,12 @@ export class Runner {
       }
     });
   }
-  private sendSketch(s: Seat, unitId: number): void { this.port.send(s.id, frame(FRAME.sketch, pack({ unitId, chart: s.game.openSketch(unitId) }))); }
-  private sendLetter(s: Seat, unitId: number): void { this.say(s, { t: 'letter', unitId, letter: s.game.openLetter(unitId) }); }
-  private say(s: Seat, m: ServerMessage): void { if (s.encoder) this.port.send(s.id, json(m)); }
+  private sendSketch(s: Seat, unitId: number): void {
+    if (this.restoring === null) this.port.send(s.id, frame(FRAME.sketch, pack({ unitId, chart: s.game.openSketch(unitId) })));
+  }
+  private sendLetter(s: Seat, unitId: number): void { if (this.restoring === null) this.say(s, { t: 'letter', unitId, letter: s.game.openLetter(unitId) }); }
+  /** Toiston aikana pelaajille kerrotaan vain edistyminen. */
+  private say(s: Seat, m: ServerMessage): void { if (s.encoder && (this.restoring === null || m.t === 'status')) this.port.send(s.id, json(m)); }
 
   private viewFor(s: Seat): GameView {
     if (s.eliminated && !this.match.over && this.match.spectatorView) {
@@ -224,7 +255,7 @@ export class Runner {
     return s.game.view();
   }
   private sendView(s: Seat, kind: number = FRAME.delta): void {
-    if (!s.encoder || (kind === FRAME.delta && this.port.buffered(s.id) > BACKLOG)) return;
+    if (!s.encoder || this.restoring !== null || (kind === FRAME.delta && this.port.buffered(s.id) > BACKLOG)) return;
     this.port.send(s.id, frame(kind, s.encoder.encode(this.viewFor(s))));
   }
   private welcome(s: Seat): void {
@@ -240,14 +271,14 @@ export class Runner {
   // ---- Tauko ja yhteys ----
   pause(seat: number): void {
     const s = this.seats[seat];
-    if (this.done || s.gone || this.pausedBy || s.pausesLeft <= 0) return;
+    if (this.done || s.gone || this.pausedBy || this.restoring !== null || s.pausesLeft <= 0) return;
     s.pausesLeft--;
     this.pausedBy = { seat, since: performance.now() };
     this.sendStatus();
   }
   resume(seat: number): void {
     const p = this.pausedBy;
-    if (this.done || !p || this.seats[seat].gone) return;
+    if (this.done || !p || this.seats[seat].gone || this.restoring !== null) return;
     if (p.seat !== seat && !this.seats[p.seat].gone && performance.now() - p.since < this.timing.resumeLockMs) return;
     this.pausedBy = null;
     this.restart();
@@ -257,6 +288,8 @@ export class Runner {
     if (this.done || !s || !s.encoder) return;
     s.encoder = null;
     if (s.gone) return;
+    if (this.restoring !== null) { this.sendStatus(); return; } // odotusaika alkaa vasta, kun ottelu kulkee
+    s.excused = false;
     s.lostAt = performance.now();
     s.deadline = s.lostAt + Math.min(this.timing.graceMs, s.graceLeft);
     this.sendStatus();
@@ -265,7 +298,9 @@ export class Runner {
   reconnect(seat: number): void {
     const s = this.seats[seat];
     if (this.done || !s || (s.gone && !s.eliminated)) return;
-    if (!s.encoder && !s.gone) s.graceLeft = Math.max(0, s.graceLeft - (performance.now() - s.lostAt));
+    if (this.restoring !== null) { s.encoder = new ViewEncoder(); this.sendStatus(); return; } // näkymä tulee, kun toisto on valmis
+    if (!s.encoder && !s.gone && !s.excused) s.graceLeft = Math.max(0, s.graceLeft - (performance.now() - s.lostAt));
+    s.excused = false;
     this.welcome(s);
     if (!s.gone) this.restart();
     else this.sendStatus();
@@ -282,16 +317,89 @@ export class Runner {
         paused: p && { by: p.seat, othersMayResumeIn: Math.max(0, Math.round(p.since + this.timing.resumeLockMs - now)) },
         waiting: this.waiting.map((o) => ({ seat: o.id, left: Math.max(0, Math.round(o.deadline - now)) })),
         pausesLeft: s.pausesLeft,
+        ...(this.restoring !== null ? { restoring: Math.min(1, Math.round(this.restoring * 1000) / 1000) } : {}),
       };
       this.say(s, { t: 'status', status });
     }
   }
+
+  // ---- Uudelleentoisto ----
+  /**
+   * Ajaa ottelun kirjauksen mukaan askeleeseen r.tick samoilla kutsuilla kuin oikeassa ottelussa. Pätkien välissä viestit
+   * ehtivät perille, joten pelaajat näkevät edistymisen. Tulos on sama ottelu, koska simulaatio ja tekoälyt ovat siemenellisiä.
+   */
+  private replay(r: RunnerRestore): void {
+    const { entries, tick: end } = r, from = this.match.tick, total = Math.max(1, end - from);
+    let i = 0;
+    const run = (): void => {
+      if (this.done) return;
+      const until = performance.now() + (r.sliceMs ?? REPLAY_SLICE_MS);
+      this.replaying = true;
+      try {
+        for (;;) {
+          // Luovutus tapahtui askelten välissä, kun ottelu oli kirjatussa askeleessa.
+          while (i < entries.length && entries[i]![0] === this.match.tick && !isMessageEntry(entries[i]!)) {
+            const [, seat, reason] = entries[i++]!;
+            this.giveUp(seat, reason === 'timeout' ? 'timeout' : 'resign');
+          }
+          if (this.done) { r.done?.(false); return; }
+          if (this.match.tick >= end || this.match.over) break;
+          const tick = this.match.tick;
+          if (i < entries.length && entries[i]![0] < tick) throw new Error(`Kirjaus ei täsmää askeleeseen ${tick}.`);
+          for (; i < entries.length && entries[i]![0] === tick && isMessageEntry(entries[i]!); i++) {
+            const [, seat, raw] = entries[i]!, s = this.seats[seat];
+            if (s) s.queue.push(JSON.parse(raw) as GameMessage);
+          }
+          this.step();
+          if (this.done) { r.done?.(false); return; }
+          if (performance.now() >= until) {
+            this.restoring = (this.match.tick - from) / total;
+            const now = performance.now();
+            if (now - this.restoredAt >= REPLAY_STATUS_MS) { this.restoredAt = now; this.sendStatus(); }
+            setTimeout(run, 0);
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('Ottelun palautus epäonnistui:', e);
+        this.replaying = false;
+        this.restoring = null;
+        this.end('error', null);
+        r.done?.(false);
+        return;
+      } finally {
+        this.replaying = false;
+      }
+      if (i < entries.length) console.warn(`Kirjauksesta jäi ${entries.length - i} syötettä käyttämättä.`);
+      r.done?.(true); // ennen kuin toiston aikana tulleet luovutukset muuttavat ottelua
+      this.goLive();
+    };
+    run();
+  }
+  /** Toisto valmis: paikalla olevat saavat näkymän, ja muita odotetaan tavalliseen tapaan, kuitenkaan lukematta luojan poissaoloa heille. */
+  private goLive(): void {
+    this.restoring = null;
+    const now = performance.now();
+    for (const s of this.seats) {
+      if (!s.human) continue;
+      if (s.encoder) this.welcome(s);
+      else if (!s.gone) { s.lostAt = now; s.deadline = now + this.timing.graceMs; s.excused = true; }
+    }
+    const later = this.later;
+    this.later = [];
+    for (const act of later) act();
+    if (!this.done) this.restart();
+  }
+  /** Tarkistussumma ottelun tilasta: kirjattu ja toistettu ottelu antavat saman. '' = simulaatio ei kerro sitä. */
+  fingerprint(): string { return this.match.checksum?.() ?? ''; }
 
   // ---- Loppu ----
   /** Pelaaja luovuttaa tai ei palannut ajoissa. Ottelu päättyy, kun enintään yksi puoli on jäljellä. */
   giveUp(seat: number, reason: 'resign' | 'timeout'): void {
     const s = this.seats[seat];
     if (this.done || !s || s.gone) return;
+    if (this.restoring !== null && !this.replaying) { this.later.push(() => this.giveUp(seat, reason)); return; } // ei kesken toiston
+    if (this.restoring === null) this.log?.([this.match.tick, s.id, reason]);
     s.gone = true;
     this.safely(() => {
       if (!this.match.resign) return;

@@ -12,6 +12,7 @@ import { recordCorpses, skeletonStep, stepCorpses } from './corpses';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
 import { GRIFFIN } from './data';
+import { ferryHold } from './ferry';
 import { followUnitStep } from './follow';
 import { griffinStep, stepGriffins } from './griffins';
 import { castStep, release, stepMagic } from './magic';
@@ -113,6 +114,7 @@ export function stepScenario(s: Scenario): boolean {
     else if (u.current?.kind === 'board') boardStep(w, u);
     else if (u.current?.kind === 'promote') promoteStep(w, u);
     else if (u.current?.kind === 'mine') layStep(w, u);
+    else if (u.current?.riders && ferryHold(w, u)) { /* autolautta odottaa matkustajia noutorannassa */ }
     else if (u.active !== null) followOrder(w, u);
     else if (u.followId !== 0) followUnitStep(w, u, crews, unitCrews);
     else if (u.build !== null || u.gather !== null) { if (!workStep(w, u, crews, unitCrews)) holdPost(w, u); }

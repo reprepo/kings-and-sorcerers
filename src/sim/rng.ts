@@ -18,4 +18,6 @@ export class Rng {
   /** Kokonaisluku väliltä a..b, molemmat mukana. */
   int(a: number, b: number): number { return Math.floor(this.range(a, b + 1)); }
   pick<X>(xs: readonly X[]): X { return xs[this.int(0, xs.length - 1)]; }
+  /** Sisäinen tila tarkistussummaa varten (server/journal.ts: toistettu ottelu on sama). */
+  get state(): number { return this.s; }
 }

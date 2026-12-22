@@ -50,12 +50,12 @@ export const BUILD_KEYS: Record<BuildingKind, string> = {
   stable: 'l',
   workshop: 'k',
   airComplex: 'e',
-  manaFountain: 'a',
+  manaFountain: 'j', // A on hyökkäys, myös työläisillä
   futuristicTech: 't',
   knowledgeTower: 'n',
   // Defense (v)
   scoutTower: 't',
-  archerTower: 'a',
+  archerTower: 'u',
   wall: 'l',
   gate: 'e',
   // Upgrades (fallback entries to satisfy Record)

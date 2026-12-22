@@ -172,9 +172,20 @@ function oar(p: Pen, k: Kit, hand: Pt, stroke: 0 | 1, back: boolean): void {
   if (k.look === 'live' && !back) p.line([[blade[0] - 12, blade[1] + 8], [blade[0] + 12, blade[1] + 6]], 3, FOAM);
 }
 
-function rowboat(p: Pen, k: Kit, who: Rower, stroke: 0 | 1): void {
+/** Matkustaja veneen perässä: velhon oppilas ylisuuressa hupussaan. */
+function pupilAboard(p: Pen, k: Kit): void {
+  const x = 40, hood = k.brute ? k.furDark : k.main;
+  p.shape([[x - 13, 50], [x - 19, 82], [x + 17, 82], [x + 12, 50]], k.main, 3, k.ink, 0.4);
+  p.line([[x - 17, 74], [x, 77], [x + 15, 74]], 3.4, k.brute ? k.fur : k.gold);
+  head(p, k, x + 3, 40, 0.78);
+  p.shape([[x - 14, 54], [x - 18, 40], [x - 12, 26], [x + 2, 21], [x + 14, 26], [x + 19, 38], [x + 8, 34], [x - 3, 37], [x - 6, 54]], hood, 3, k.ink, 0.6);
+  p.shape([[x - 10, 28], [x - 22, 22], [x - 28, 32], [x - 20, 32], [x - 14, 38]], hood, 2.6, k.ink, 0.6);
+}
+
+function rowboat(p: Pen, k: Kit, who: Rower, stroke: 0 | 1, pupil: boolean): void {
   const live = k.look === 'live', x = 84, lean = stroke === 0 ? 6 : -6, hand: Pt = [x + 14 + lean, 66];
   oar(p, k, [hand[0] - 4, hand[1] - 2], stroke, true);
+  if (pupil) pupilAboard(p, k);
   // Soutaja: vartalo, pää ja päähine
   p.shape([[x - 16 + lean * 0.4, 40], [x - 20, 80], [x + 16, 80], [x + 14 + lean * 0.4, 40]], k.main, 3, k.ink, 0.4);
   if (who === 'messenger') { // viestilaukku ja kääre
@@ -803,16 +814,16 @@ const SHIP_DRAW: Record<ShipArt, [(p: Pen, k: Kit, load: number) => void, (p: Pe
 export const DIVED_BOX = { w: 252, h: 110, ax: 130, ay: 76, tiles: 2.6 };
 export function drawSubmarineDived(c: Ctx, look: UnitLook = 'own'): void { c.save(); c.translate(0, 4); submarineDived(c, look); c.restore(); }
 
-/** Laiva. load = kyydissä olevien taso 0..CREW_LEVELS (näkyy vain omana). */
+/** Laiva. load = kyydissä olevien taso 0..CREW_LEVELS. */
 export function drawShip(c: Ctx, kind: ShipArt, faction: Faction, look: UnitLook, load = 0): void {
   const k = kit(look, faction), draw = SHIP_DRAW[kind][k.brute ? 1 : 0];
   haloed(c, look, (f) => { f.translate(4, 5); draw(new Pen(f, 360, k.ink, 0.7), k, load); }, 0.94);
 }
 
-/** Soutava lähetti tai scout. stroke = airojen asento. */
-export function drawRowboat(c: Ctx, who: Rower, faction: Faction, look: UnitLook, stroke: 0 | 1): void {
+/** Soutava lähetti tai scout. stroke = airojen asento, pupil = velhon oppilas kyydissä. */
+export function drawRowboat(c: Ctx, who: Rower, faction: Faction, look: UnitLook, stroke: 0 | 1, pupil = false): void {
   const k = kit(look, faction);
-  haloed(c, look, (f) => { f.translate(4, 4); rowboat(new Pen(f, who === 'scout' ? 371 : 372, k.ink, 0.6), k, who, stroke); }, 0.94);
+  haloed(c, look, (f) => { f.translate(4, 4); rowboat(new Pen(f, who === 'scout' ? 371 : 372, k.ink, 0.6), k, who, stroke, pupil); }, 0.94);
 }
 
 // ---- Vesi laivan ympärillä ----

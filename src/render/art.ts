@@ -59,14 +59,14 @@ type BaseArt =
   // Muurin numero: naapurit pohjoisessa 1, idässä 2, etelässä 4, lännessä 8
   | `wall.${number}.${Faction}.${'low' | Side}.${Look}` | `gate.${'h' | 'v'}.${Faction}.${'low' | Side}.${Look}`
   | `unit.${Special}.${UnitLook}` | `unit.${Common}.${Faction}.${UnitLook}`
-  | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost'}`
+  | `unit.worker.${Faction}.busy${'' | '.enemy'}` | `unit.worker.${Faction}.${'wood' | 'build'}.${'own' | 'ghost' | 'enemy'}`
   | `fallen.${UnitKind}.${Faction}.${Side | 'snow'}`
   | `unit.mole.under.${'own' | 'ghost'}` | `unit.catapult.brute.swing.${number}.${'own' | 'enemy'}`
   // Siipien räpytys: hävittäjät, Bruten pommittaja, kyyhky ja griippi, vain näkyvissä olevat. Maassa lepäävä griippi siivet supussa.
   | `unit.${'fighter' | 'bomber' | 'pigeon'}.${Faction}.flap${number}.${'own' | 'enemy'}` | `unit.griffinRider.flap${number}.${'own' | 'enemy'}`
   | `unit.griffinRider.landed.${UnitLook}`
-  // Laivat: kyydissä olevat näkyvät omassa laivassa, soutava lähetti tai scout veneessä (kaksi airojen asentoa), vana ja vesirengas.
-  | `unit.${CargoShip}.${Faction}.own.crew${number}` | `unit.${Rower}.${Faction}.row${0 | 1}.${UnitLook}` | `wake.${number}` | 'ripple'
+  // Laivat: kyydissä olevat näkyvät kannella (oma, liittolaisen ja vihollisen laiva), soutava lähetti tai scout veneessä (kaksi airojen asentoa), vana ja vesirengas.
+  | `unit.${CargoShip}.${Faction}.${Side}.crew${number}` | `unit.${Rower}.${Faction}.row${0 | 1}.${UnitLook}` | `unit.scout.${Faction}.row${0 | 1}.pupil.${UnitLook}` | `wake.${number}` | 'ripple'
   // Sukelluksissa oleva sukellusvene omistajalle ja liittolaiselle
   | 'unit.submarine.dived'
   // Merimiina: oma, nähty vihollisen ja musteella muokkaustilassa.
@@ -266,11 +266,12 @@ for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   }
   for (const who of ['messenger', 'scout'] as const) for (const f of FACTIONS) for (const s of [0, 1] as const) {
     def(`unit.${who}.${f}.row${s}.${look}`, ROWBOAT.w, ROWBOAT.h, 1.4, ROWBOAT.ax, ROWBOAT.ay, ROWBOAT.tiles, (c) => drawRowboat(c, who, f, look, s));
+    if (who === 'scout') def(`unit.scout.${f}.row${s}.pupil.${look}`, ROWBOAT.w, ROWBOAT.h, 1.4, ROWBOAT.ax, ROWBOAT.ay, ROWBOAT.tiles, (c) => drawRowboat(c, who, f, look, s, true));
   }
 }
-for (const kind of CARGO_SHIPS) for (const f of FACTIONS) for (let n = 1; n <= CREW_LEVELS; n++) {
+for (const kind of CARGO_SHIPS) for (const f of FACTIONS) for (const side of SIDES) for (let n = 1; n <= CREW_LEVELS; n++) {
   const b = SHIP_BOX[kind];
-  def(`unit.${kind}.${f}.own.crew${n}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawShip(c, kind, f, 'own', n));
+  def(`unit.${kind}.${f}.${side}.crew${n}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawShip(c, kind, f, side, n));
 }
 // Kaatuneet maassa: ankkuri kohdassa, jossa joukko kuoli.
 for (const kind of FALLEN_KINDS) for (const f of FACTIONS) {
@@ -298,7 +299,7 @@ export const unitArt = (kind: UnitKind, faction: Faction, look: UnitLook): ArtNa
 for (const f of FACTIONS) {
   def(`unit.worker.${f}.busy`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBusy', f, 'own'));
   def(`unit.worker.${f}.busy.enemy`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBusy', f, 'enemy')); // hallittu työläinen
-  for (const l of ['own', 'ghost'] as const) {
+  for (const l of ['own', 'ghost', 'enemy'] as const) {
     def(`unit.worker.${f}.wood.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerWood', f, l));
     def(`unit.worker.${f}.build.${l}`, 128, 128, 1.5, 62, 114, SIZE.worker, (c) => drawCivic(c, 'workerBuild', f, l));
   }

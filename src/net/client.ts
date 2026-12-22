@@ -2,7 +2,7 @@
 import { netErrorText, translateNetError } from '../i18n';
 import { ViewDecoder, unpack } from './codec';
 import {
-  CLOSE, FRAME, LIMITS, PROTOCOL_VERSION, WS_PATH, parseServerMessage,
+  CLOSE, FRAME, HOST_RETURN_MS, LIMITS, PROTOCOL_VERSION, WS_PATH, parseServerMessage,
   type AiLevel, type ClientMessage, type EliminatedNotice, type MarkMessage, type MatchEnd, type MatchStatus, type Mode, type RoomView, type StartPlayer,
 } from './protocol';
 import { RemoteGame } from './remote-game';
@@ -13,6 +13,7 @@ export { RemoteGame } from './remote-game';
 const TOKEN_KEY = 'peli.verkkopaikka';
 const RETRY_MS = [300, 700, 1500, 3000];
 const GIVE_UP_MS = 75_000;   // palvelin odottaa 60 s
+const HOST_WAIT_MS = HOST_RETURN_MS; // poissa olevaa huoneen luojaa odotetaan näin kauan
 const SILENCE_MS = 16_000;   // palvelin lähettää jotain vähintään 5 s välein
 const LATE_MS = 1_000;       // näin paljon myöhässä lauennut ajastin kertoo nukkuneesta laitteesta
 const CHAT_KEPT = 100;
@@ -30,6 +31,8 @@ export interface LobbyState {
   spectatorAllowed: SpectatorSettings | null;
   chat: readonly ChatLine[];
   error: string | null;        // viimeisin virhe suomeksi pelaajalle näytettäväksi
+  /** Yhteys katkesi, koska huoneen luoja on poissa. Häntä odotetaan HOST_RETURN_MS. */
+  hostAway: boolean;
 }
 export interface TokenStore { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 export interface SocketLike {
@@ -43,7 +46,7 @@ export interface SocketLike {
 export type SocketFactory = (first: ClientMessage) => SocketLike;
 export interface LobbyOptions { url?: string; store?: TokenStore | null; connect?: SocketFactory }
 
-const EMPTY: LobbyState = { connection: 'off', room: null, game: null, status: null, eliminated: null, end: null, matchPlayers: null, spectatorAllowed: null, chat: [], error: null };
+const EMPTY: LobbyState = { connection: 'off', room: null, game: null, status: null, eliminated: null, end: null, matchPlayers: null, spectatorAllowed: null, chat: [], error: null, hostAway: false };
 const defaultUrl = (): string => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}`;
 const defaultStore = (): TokenStore | null => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
@@ -105,6 +108,19 @@ export class LobbyClient {
   join(code: string, name: string, faction: Faction): void { this.enter({ t: 'join', code: code.slice(0, 20), name, faction }); }
   /** Onko tällä välilehdellä kesken jäänyt huone, johon voi palata. */
   get canResume(): boolean { return this.token !== null; }
+  /** Tämän välilehden paikka huoneessa, jos sellainen on. */
+  get seatToken(): string | null { return this.token; }
+  /**
+   * Huoneen luoja palaa tallennettuun otteluun (host-save.ts): connect avaa luojan oman palvelimen, joka rakentaa ottelun
+   * uudestaan, ja token on luojan paikka siinä.
+   */
+  restoreHost(token: string, connect: () => SocketLike): void {
+    this.drop(null);
+    this.remember(token);
+    this.lostAt = performance.now();
+    this.tries = 0;
+    this.open({ t: 'rejoin', token }, 'connecting', connect);
+  }
   /** Palaa huoneeseen sivun lataamisen jälkeen. false = ei ole mihin palata. */
   resume(): boolean {
     if (!this.token || this.ws) return false;
@@ -169,10 +185,10 @@ export class LobbyClient {
   }
   private send(m: ClientMessage): void { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
 
-  private open(first: ClientMessage, connection: LobbyState['connection']): void {
+  private open(first: ClientMessage, connection: LobbyState['connection'], make: SocketFactory = this.connect): void {
     this.first = first;
     this.set({ connection, error: connection === 'connecting' ? null : this.now.error });
-    const ws = this.connect(first);
+    const ws = make(first);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     this.guard(ws);
@@ -190,7 +206,7 @@ export class LobbyClient {
       if (this.ws !== ws) return;
       if (e.code === CLOSE.replaced) this.drop(netErrorText('replaced'));
       else if (e.code === CLOSE.flood) this.drop(netErrorText('flood'));
-      else this.lost(ws);
+      else this.lost(ws, e.code);
     };
   }
   /** Hiljaiseksi jäänyt yhteys on poikki, vaikka selain ei sitä huomaisi. */
@@ -203,14 +219,16 @@ export class LobbyClient {
       if (performance.now() - due > LATE_MS) this.guard(ws); else this.lost(ws);
     }, SILENCE_MS);
   }
-  private lost(ws: SocketLike): void {
+  /** code = sulkemiskoodi. CLOSE.hostAway kertoo, että huoneen luoja on poissa: häntä odotetaan kauemmin. */
+  private lost(ws: SocketLike, code?: number): void {
     this.detach();
     ws.close();
     const token = this.token;
     if (!token) { this.drop(netErrorText('noConnect')); return; }
     if (this.now.connection !== 'retrying' && this.now.connection !== 'connecting') { this.lostAt = performance.now(); this.tries = 0; }
-    if (performance.now() - this.lostAt > GIVE_UP_MS) { this.drop(netErrorText('lost')); return; }
-    this.set({ connection: 'retrying' });
+    const hostAway = this.now.hostAway || code === CLOSE.hostAway;
+    if (performance.now() - this.lostAt > (hostAway ? HOST_WAIT_MS : GIVE_UP_MS)) { this.drop(netErrorText(hostAway ? 'hostLost' : 'lost')); return; }
+    this.set({ connection: 'retrying', hostAway });
     this.timer = setTimeout(() => this.open({ t: 'rejoin', token }, 'retrying'), RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)]);
   }
   private detach(): void {
@@ -238,11 +256,11 @@ export class LobbyClient {
         else if (this.first) { this.send(this.first); this.first = null; }
         break;
       case 'ping': this.send({ t: 'pong' }); break;
-      case 'joined': this.remember(m.token); this.set({ connection: 'online', error: null }); break;
+      case 'joined': this.remember(m.token); this.set({ connection: 'online', error: null, hostAway: false }); break;
       case 'room': this.set({ room: m.room }); break;
       case 'left': this.drop(null); break;
       case 'error': {
-        const text = translateNetError(m.text);
+        const text = m.code === 'gone' && this.now.hostAway ? netErrorText('hostLost') : translateNetError(m.text);
         if (!this.now.room || m.code === 'gone') this.drop(text); else this.set({ error: text });
         break;
       }

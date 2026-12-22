@@ -624,7 +624,7 @@ describe('verkko ja determinismi', () => {
       const m = { t: 'train', buildingId: 5, kind };
       expect(parseClientMessage(JSON.stringify(m))).toEqual(m);
     }
-    expect(PROTOCOL_VERSION).toBe(14);
+    expect(PROTOCOL_VERSION).toBe(15);
     const a = isles({ faction: 'noble', seasons: true });
     a.w.tick = a.w.climate.seasonTicks * 2 - 1;
     a.run(1);

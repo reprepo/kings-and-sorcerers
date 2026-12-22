@@ -12,7 +12,8 @@ export interface HostBackend {
   /** Avaa huoneen muille. ready = koodilla voi liittyä, fail = yhteyttä ei saatu tai se katkesi lopullisesti. */
   open(code: string, ready: () => void, fail: () => void): void;
   close(): void;
-  unload(): void;
+  /** Sivu sulkeutuu. keep = ottelu on tallessa ja luoja voi palata, joten huonetta ei suljeta: vieraat odottavat. */
+  unload(keep: boolean): void;
 }
 const PING_MS = 5_000;
 
@@ -28,7 +29,11 @@ export function defaultHubOptions(override?: Partial<HubOptions>): HubOptions {
   };
 }
 
-export function createHostSocket(hub: Hub, backend: HostBackend, pingMs = PING_MS): HostSocket {
+/** Virhe, jonka luoja saa, kun tallennettua ottelua ei saatu palautettua. */
+export const RESTORE_FAILED = 'Kesken jäänyttä ottelua ei voitu palauttaa.';
+
+/** prepare = luojan yhteys avataan vasta, kun tämä on valmis (tallennetun ottelun palautus). */
+export function createHostSocket(hub: Hub, backend: HostBackend, pingMs = PING_MS, prepare?: Promise<void>): HostSocket {
   let open = false;            // koodilla voi liittyä
   let closed = false;
   let created = false;
@@ -91,12 +96,27 @@ export function createHostSocket(hub: Hub, backend: HostBackend, pingMs = PING_M
     onclose: null,
     send(raw) { if (!closed && readyState === 1) link?.message(raw); },
     close() { shutdown(); },
-    unload() { if (!closed) backend.unload(); },
+    unload() {
+      if (closed) return;
+      const keep = hub.resumable;
+      if (keep) hub.options.journal?.flush();
+      backend.unload(keep);
+    },
   };
-  queueMicrotask(() => {
+  const begin = (): void => {
     if (closed) return;
     readyState = 1;
     link = hub.connect(conn);
-  });
+  };
+  if (!prepare) queueMicrotask(begin);
+  else {
+    prepare.then(begin, (e: unknown) => {
+      console.error('Ottelun palautus epäonnistui:', e);
+      if (closed) return;
+      emit(JSON.stringify({ t: 'error', code: 'gone', text: RESTORE_FAILED }));
+      hub.options.journal?.end();
+      shutdown(1000);
+    });
+  }
   return socket;
 }
