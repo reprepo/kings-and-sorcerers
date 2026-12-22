@@ -191,7 +191,7 @@ export function permissionsForStep(step: number, _faction?: Faction): TutorialPe
   if (from('build_sorcerer')) { b.push('manaFountain'); p.push('apprentice', 'sorcerer'); } // molemmat = ylennys (canPromoteIn)
   if (from('practice_spells')) { s.push('cloak', 'heal', 'fireball'); }
   if (from('castle_workshop_catapult_decoy')) { b.push('workshop'); p.push('castle', 'cannonTower', 'catapult', 'decoy'); c.push('looks'); }
-  if (from('final_battle')) { b.push('futuristicTech'); }
+  if (from('final_battle')) { b.push('futuristicTech'); p.push('siege', 'bows', 'arrows'); }
 
   return makePermissions(b, p, s, c);
 }

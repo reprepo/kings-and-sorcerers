@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
-import { DECOY_MAX, FIREBALL, SPELLS } from '../src/sim/data';
+import { NO_UPGRADES, DECOY_MAX, FIREBALL, SPELLS } from '../src/sim/data';
 import { TPS } from '../src/sim/types';
 import type { BuildingView, OwnView, ThrallView, UnitKind } from '../src/sim/types';
 import { isDamaged, isDamagedMachine, machineRepairCost, productProblem, repairCost } from '../src/ui/economy';
@@ -196,7 +196,7 @@ describe('valejoukot', () => {
   });
   it('raja kerrotaan lukuna', () => {
     const shop: BuildingView = { id: 1, kind: 'workshop', x: 0, y: 0, size: 3, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] };
-    expect(productProblem({ resources: rich, buildings: [shop], upgrades: { weapons: 0, armor: 0 }, faction: 'brute' }, shop, 'decoy', 'limit')?.text).toBe(`Valejoukkoja voi olla enintään ${DECOY_MAX}`);
+    expect(productProblem({ resources: rich, buildings: [shop], upgrades: { ...NO_UPGRADES }, faction: 'brute' }, shop, 'decoy', 'limit')?.text).toBe(`Valejoukkoja voi olla enintään ${DECOY_MAX}`);
   });
 });
 

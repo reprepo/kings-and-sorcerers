@@ -114,7 +114,8 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
 /** Manaajan nostamat luurangot. Niitä ei voi kouluttaa, valita eikä käskeä erikseen. */
 export type SkeletonKind = 'skeleton' | 'skeletonArcher' | 'skeletonRider';
 export type TrainableKind = Exclude<UnitKind, 'commander' | SkeletonKind>;
-export type UpgradeKind = 'weapons' | 'armor';
+/** Tasoittain kehitettävät (UPGRADES, data.ts): sepän aseet, haarniskat ja katapultit (siege) sekä sahan jouset (bows) ja nuolet (arrows). */
+export type UpgradeKind = 'weapons' | 'armor' | 'siege' | 'bows' | 'arrows';
 /** Viisaiden tornin kehitykset: kukin avaa joukkoja (RESEARCH ja TrainInfo.research, data.ts). */
 export type ResearchKind = 'explosives' | 'beasts' | 'forbiddenMagic' | 'heavyShips' | 'diving';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */

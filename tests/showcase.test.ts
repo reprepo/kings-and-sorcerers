@@ -1,3 +1,4 @@
+import { NO_UPGRADES } from '../src/sim/data';
 import { describe, expect, it } from 'vitest';
 import { createAi } from '../src/ai/index';
 import { createShowcase } from '../src/sim/game';
@@ -45,7 +46,7 @@ const EMPTY_SEEN = new Int32Array(MAP_SIZE * MAP_SIZE);
 const makeView = (o: Partial<GameView> = {}): GameView => ({
   tick: 100, result: null, base: { x: 20, y: 20 }, faction: 'brute', enemyFaction: 'noble',
   resources: { gold: 400, wood: 200, foodUsed: 0, foodCap: 10 },
-  upgrades: { weapons: 0, armor: 0 },
+  upgrades: { ...NO_UPGRADES },
   buildings: [], mines: [], commander: { x: 20, y: 20 }, commandAreas: [],
   chart: { terrain: EMPTY_TERRAIN, seenAt: EMPTY_SEEN, marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
   chartVersion: 1, lights: [], liveTerrain: EMPTY_TERRAIN, liveTerrainVersion: 1,

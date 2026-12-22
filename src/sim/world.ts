@@ -1,6 +1,6 @@
 // Totuus: mitä pelissä oikeasti on ja tapahtuu. Pelaaja näkee siitä vain sen, minkä belief.ts päästää läpi.
 import { Rng } from './rng';
-import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, CASTERS, FACTIONS, MINE_GOLD, MINE_SIZE, MINE_WORKERS, canRow, type Cost } from './data';
+import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, CASTERS, FACTIONS, MINE_GOLD, MINE_SIZE, MINE_WORKERS, NO_UPGRADES, canRow, type Cost } from './data';
 import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
@@ -488,7 +488,7 @@ export function createWorld(
   const sides = sideColors(setups.map((p) => p.team)), isFfa = ffa || new Set(setups.map((p) => p.team)).size > 2;
   const players = setups.map(({ team, faction, control, base, color, name, bot }, i): Player => ({
     id: i as PlayerId, team, faction, control, bot: bot === true, color: color ?? (isFfa ? i : sides[i]!), name: name ?? `Pelaaja ${i + 1}`, base,
-    gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, research: [], multipliers: FACTIONS[faction], power: null!,
+    gold: 0, wood: 0, upgrades: { ...NO_UPGRADES }, research: [], multipliers: FACTIONS[faction], power: null!,
     king: null!, left: false, heir: null, errands: [], eliminated: false, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
   }));
   players.forEach(refreshPower);
@@ -555,6 +555,11 @@ export const knowsGround = (w: World, u: Unit): boolean => u.nav === w.ground[u.
 export const maxHpOf = (w: World, u: { owner: PlayerId; kind: UnitKind; raised?: Unit['raised'] }): number => u.raised?.hp ?? w.players[u.owner].power[u.kind].hp;
 /** Joukon vahinkokerroin: luurangolla omansa, muilla lajin ja kehitystason mukaan. */
 export const damageOf = (w: World, u: Unit): number => u.raised?.damage ?? w.players[u.owner].power[u.kind].damage;
+
+/** Joukon varsinainen ase kehityksineen: jousimiehen ja kentaurin kantama kasvaa jousien mukana. */
+export const weaponOf = (w: World, u: Unit): Weapon | null => w.players[u.owner].power[u.kind].weapon;
+/** Aseen kantama ruutuina, 0 = aseeton. */
+export const rangeOf = (w: World, u: Unit): number => weaponOf(w, u)?.range ?? 0;
 
 export const dist = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
 export const tileOf = (v: Vec, size = MAP_SIZE): number => idx(Math.floor(v.x), Math.floor(v.y), size);

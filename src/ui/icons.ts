@@ -3,7 +3,7 @@ import { localizedRecord, tr } from '../i18n';
 import { h, setAttr } from './dom';
 import type { Shortage } from './economy';
 import { buildingIcon, magicIcon, unitIcon, type MagicIcon } from '../render/icons';
-import { isBuildingUpgrade, isResearch } from '../sim/data';
+import { isBuildingUpgrade, isResearch, isUpgrade } from '../sim/data';
 import { T } from '../sim/types';
 import type { BuildingKind, Faction, ProductKind, ResearchKind, UnitKind, UpgradeKind } from '../sim/types';
 
@@ -32,6 +32,12 @@ export function icon(name: IconName): HTMLElement {
 const TOOLS: Record<UpgradeKind | ResearchKind, string> = {
   weapons: `<path d="M12.8 1.6l1.6 1.6-7 8-2.6-2.6z" fill="#dfe4e6" ${INK}/><path d="M3.4 8.2l4.4 4.4M5 11l-2.9 2.9" fill="none" stroke="#3b2a1a" stroke-width="2" stroke-linecap="round"/>`,
   armor: `<path d="M8 1.6c1.9 1.3 3.8 1.8 5.6 1.8 0 5.4-1.5 9-5.6 11-4.1-2-5.6-5.6-5.6-11 1.8 0 3.7-.5 5.6-1.8z" fill="#b9c3c9" ${INK}/><path d="M8 3.6v8.6M4.4 6.8h7.2" stroke="#3b2a1a" stroke-width="1.1"/>`,
+  // Katapultti: runko, pyörät ja heittovarsi, jossa on kivi
+  siege: `<path d="M1.6 11.2h12.6" stroke="#3b2a1a" stroke-width="3" stroke-linecap="round"/><path d="M1.8 11.2h12.2" stroke="#a8743f" stroke-width="1.5" stroke-linecap="round"/><path d="M7.200 11l1.600-5.800 1.800 5.800" fill="none" stroke="#3b2a1a" stroke-width="1.500" stroke-linejoin="round"/><path d="M11.800 10L4.200 4.400" stroke="#3b2a1a" stroke-width="2" stroke-linecap="round"/><circle cx="3.900" cy="3.700" r="2.300" fill="#a39a8c" ${INK}/><circle cx="4" cy="12.800" r="1.900" fill="#c99a5b" ${INK}/><circle cx="11.800" cy="12.800" r="1.900" fill="#c99a5b" ${INK}/>`,
+  // Jännitetty jousi
+  bows: `<path d="M4.200 1.600q9.400 1.200 10.200 10.200" fill="none" stroke="#3b2a1a" stroke-width="3.200" stroke-linecap="round"/><path d="M4.200 1.600q9.400 1.200 10.200 10.200" fill="none" stroke="#b07a3e" stroke-width="1.500" stroke-linecap="round"/><path d="M4.200 1.600L4.600 11.400 14.400 11.800" fill="none" stroke="#3b2a1a" stroke-width=".9" stroke-linejoin="round"/><path d="M2 14L11 5" stroke="#3b2a1a" stroke-width="1.300" stroke-linecap="round"/><path d="M12.800 3.200l-.6 3-2.400-2.400z" fill="#dfe4e6" stroke="#3b2a1a" stroke-width=".9" stroke-linejoin="round"/>`,
+  // Kaksi nuolta, joissa on leveä kärki ja punaiset sulat
+  arrows: `<path d="M3 13L11.400 4.600M7.600 14.200l5-5" stroke="#3b2a1a" stroke-width="1.500" stroke-linecap="round"/><path d="M14.200 1.800l-1 4.200-3.200-3.200z" fill="#dfe4e6" ${INK}/><path d="M14.800 7l-.8 3.200L11.600 7.800z" fill="#dfe4e6" ${INK}/><path d="M1.400 12.200l2.400-2.400.6 1.800 1.800.6-2.400 2.400-.6-1.800z" fill="#b8432f" ${INK}/>`,
   // Pommi ja palava sytytyslanka
   explosives: `<circle cx="6.8" cy="9.8" r="4.7" fill="#4a4f55" ${INK}/><path d="M4.4 8.6q.6-1.6 2-2" fill="none" stroke="#c9d0d4" stroke-width="1.1" stroke-linecap="round"/><path d="M9.2 4.6l1.9 1.9-1.3 1.2-1.8-1.8z" fill="#8e959c" ${INK}/><path d="M10.4 5.3q.7-2.3 2.5-1.8" fill="none" stroke="#3b2a1a" stroke-width="1.2" stroke-linecap="round"/><path d="M13.2 1l.5 1.4 1.5.2-1.1 1 .4 1.5-1.3-.8-1.4.7.4-1.5-1-1.1 1.5-.1z" fill="#f2a32c" stroke="#9c3d16" stroke-width=".7" stroke-linejoin="round"/>`,
   // Tassunjälki
@@ -59,7 +65,7 @@ export function unitPictureRow(kinds: readonly UnitKind[], f: Faction): HTMLElem
 export const buildingPicture = (k: BuildingKind, f: Faction): HTMLElement | null => picture(buildingIcon(k, f));
 export function productPicture(k: ProductKind, f: Faction): HTMLElement | null {
   if (isBuildingUpgrade(k)) return buildingPicture(k, f);
-  if (k !== 'weapons' && k !== 'armor' && !isResearch(k)) return unitPicture(k, f);
+  if (!isUpgrade(k) && !isResearch(k)) return unitPicture(k, f);
   const el = h('span', { class: 'kuva', 'aria-hidden': 'true' });
   el.innerHTML = `<svg viewBox="0 0 16 16">${TOOLS[k]}</svg>`;
   return el;
