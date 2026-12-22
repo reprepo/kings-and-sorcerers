@@ -603,7 +603,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .pingi-nuoli[data-reuna~='oikea'] .pingi-lappu { left: auto; right: -24px; transform: none; }
 /* Pelaajien nimet kuninkaiden päällä: pelaajan väri ja tumma reunus. Paneelien ja pingien alla. */
 .kuninkaiden-nimet { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.kuninkaan-nimi { position: absolute; left: 0; top: 0; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 400 16px/1.35 var(--teksti); color: var(--nimi); -webkit-text-stroke: 3px #17120c; paint-order: stroke fill; padding: 0 2px; }
+.kuninkaan-nimi { position: absolute; left: 0; top: 0; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 600 15px/1.35 var(--teksti); color: color-mix(in srgb, var(--nimi) 72%, #17120c); -webkit-text-stroke: 4px #fbf1d2; paint-order: stroke fill; padding: 0 3px; }
 .pingi-kentta { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); pointer-events: auto; padding: 5px; background: var(--muste); border-radius: 3px; }
 .pingi-kentta input { width: 380px; max-width: calc(100vw - 40px); font-size: 17px; }
 @media (prefers-reduced-motion: reduce) { .pingi > i, .pingi-nelio { animation: none; } .pingi > i + i { display: none; } }
