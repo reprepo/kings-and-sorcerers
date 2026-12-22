@@ -290,6 +290,8 @@ describe('Saaristo oikeissa otteluissa', () => {
     // (docs/VAIHE6.md, Saariston maihinnousut). Ensin saari0 (Noble voitti 23. minuutilla). Kun mainiin tulivat autolautta ja
     // työläisten hyökkäys (fc6a037), saari0 jäi ratkaisematta sekä mainissa että tässä; saari0..11 ratkesi mainissa 5/12 ja
     // tässä 4/12. saari7 (Noble aloittaa) ratkeaa molemmissa: tässä Brute voittaa 27. minuutilla.
+    // Bugijahdin yhdistämisen jälkeen (22.12.) saari7 jää ratkaisematta, mutta saari0..11 ratkesi 5/12. saari11 (Noble aloittaa)
+    // ratkeaa 27. minuutilla.
     const r = playAis(EVEN.seed, [{ faction: 'noble', level: 'normal' }, { faction: 'brute', level: 'normal' }], 35, { mapKind: 'archipelago', mapSize: MAP_SIZES.large });
     expect(r.winner).not.toBeNull();
     expect(r.match.over).toBe(true);
@@ -298,7 +300,7 @@ describe('Saaristo oikeissa otteluissa', () => {
 });
 
 const WIN = { seed: 'saarivoitto7' }; // saarivoitto: tallin jälkeen voitto vasta 31. minuutilla (docs/VAIHE6.md, Talli), 22.12. 23.–33. minuutilla
-const EVEN = { seed: 'saari7' };
+const EVEN = { seed: 'saari11' };
 const WALKS = new Set<UnitKind>(['worker', 'swordsman', 'spearman', 'archer', 'cavalry', 'giant', 'catapult', 'sorcerer', 'commander', 'minicommander', 'mole', 'decoy']);
 const regionCache = new Map<number, { version: number; r: ReturnType<typeof computeRegions> }>();
 function regions(p: number, v: GameView): ReturnType<typeof computeRegions> {

@@ -63,7 +63,7 @@ const MAX_ZOOM = 60;      // pikseleitä ruutua kohti
 const START_ZOOM = 32;
 const WINTER_NOTICE = 30 * TPS; // askelia ennen talvea, jolloin rakennusten lumisia kuvia aletaan tehdä
 const AREA_MARGIN = 8;    // ruutuja näkymän ympärillä: suurinkin kuva ulottuu korkeintaan näin kauas paikastaan
-const SLACK = 200;        // pikseleitä, jotka kartan reunan yli voi siirtyä, jotta paneelit eivät peitä kulmia
+const SLACK = 320;        // pikseleitä, jotka kartan reunan yli voi siirtyä, jotta paneelit ja leveä tutoriaalikortti eivät peitä kulmia
 
 export class Renderer {
   private stage = new Container();
@@ -259,10 +259,16 @@ export class Renderer {
     this.placed = true;
     this.clamp();
   }
-  centerOn(p: Vec): void {
-    this.cam.x = p.x; this.cam.y = p.y;
+  /** at = näytön kohta (pikseleinä), johon paikka tulee. Puuttuu = näytön keskelle. */
+  centerOn(p: Vec, at: Vec | null = null): void {
+    const { x, y } = this.offset(at);
+    this.cam.x = p.x + x; this.cam.y = p.y + y;
     this.placed = true;
     this.clamp();
+  }
+  /** Montako ruutua kameran keskikohta on näytön kohdasta at. */
+  offset(at: Vec | null): Vec {
+    return at ? { x: (this.size.w / 2 - at.x) / this.cam.zoom, y: (this.size.h / 2 - at.y) / this.cam.zoom } : { x: 0, y: 0 };
   }
   /** Asettaa kameran paikan ja lähennyksen suoraan (esim. alkuvalikon taustapeli). */
   setCamera(x: number, y: number, zoom: number): void {

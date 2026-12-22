@@ -19,8 +19,9 @@
 // - lähetti ja lentävät eivät nouse kyytiin, eikä hallittu (mind control) joukko nouse tai pura isännälleen.
 import { TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from './data';
 import { iceRisky } from './climate';
-import { ferryCall, waitAshore } from './ferry';
+import { ferryCall, ferryPending, waitAshore } from './ferry';
 import { follow, halt, lookAround, plan, regionsOf } from './movement';
+import { unaware } from './follow';
 import { drop, nextStep } from './orders';
 import { slotsAround, walkable } from './path';
 import { sameIsland } from './regions';
@@ -103,9 +104,18 @@ export const capturable = (u: Unit): boolean => u.cargo.length === 0 && u.aboard
 /** Nousuvaihe (step.kind === 'board'): kävellään kuljetuksen luo ja noustaan kyytiin, kun ollaan tarpeeksi lähellä. */
 export function boardStep(w: World, u: Unit): void {
   const c = w.byId.get(u.current!.targetId);
-  if (!c || !canCarry(c, u)) { endBoard(u); return; }
-  if (u.burrowed) { u.wantBurrow = false; return; } // M.O.L.E nousee ensin pintaan
   const lift = u.current!.ferry;
+  // Lautan käsky on yhä viejällään: odotetaan sen mukaan, mitä omistaja tietää, ei lautan todellisen tilan.
+  if (lift !== undefined && !(c && canCarry(c, u) && c.received.has(lift)) && ferryPending(w, u, u.current!.targetId, lift)) {
+    if (u.burrowed) u.wantBurrow = false; else waitAshore(w, u);
+    return;
+  }
+  if (lift === undefined && u.goal && u.aboard === 0 && (!c || c.dead || c.thrall !== null || c.owner !== u.owner) && unaware(w, u, u.current!.targetId, u.goal)) {
+    if (follow(w, u)) endBoard(u);
+    return;
+  }
+  if (!c || !canCarry(c, u) || (lift !== undefined && !c.received.has(lift))) { endBoard(u); return; }
+  if (u.burrowed) { u.wantBurrow = false; return; } // M.O.L.E nousee ensin pintaan
   if (lift !== undefined) { // autolautta: odotetaan rannassa, kunnes lautta on noutopaikalla, ja jatketaan käskyä ilman sitä, jos se lähti
     const call = ferryCall(c, lift);
     if (call === 'gone') { endBoard(u); return; }

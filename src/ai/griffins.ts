@@ -1,6 +1,6 @@
 // Griippiratsastajat (Noble; UUDET_JOUKOT.md, luku 10): tavallinen iskee työläisten kimppuun, vaikea ajaa myös viestinviejiä,
 // tiedustelijoita ja viestikyyhkyjä. Hyökkäyksen aikana kotona ne puolustavat, katapultit ensin. Haavoittunut laskeutuu kotona lepäämään.
-import { isCarrierOfNews, missingResearch } from '../sim/data';
+import { isCarrierOfNews, isMain, missingResearch } from '../sim/data';
 import type { OwnView, Vec } from '../sim/types';
 import { aaRisk, flightPath } from './air';
 import { MINUTE, SECOND, centreOf, gap, least, middle } from './geo';
@@ -90,7 +90,7 @@ export function workerSpot(m: Mind, riders: number): { at: Vec; id: number } | n
   const workers = [...m.foes.values()].filter((f) => f.kind === 'worker' && m.tick - f.tick < 3 * MINUTE);
   for (const f of workers) consider(f, f.id, 3 + workers.filter((o) => gap(o, f) < 5).length);
   for (const b of m.foeBuildings.values()) {
-    if (b.kind !== 'main' && b.kind !== 'fortress') continue;
+    if (!isMain(b.kind)) continue;
     const mine = least(m.v.mines.map((o) => centreOf({ x: o.x, y: o.y, size: o.size ?? 2 })), (o) => gap(o, centreOf(b)));
     if (mine && gap(mine, centreOf(b)) < 12) consider(mine, 0, 3.5);
   }

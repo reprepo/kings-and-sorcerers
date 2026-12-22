@@ -1,7 +1,7 @@
 // Tiedustelu: minne scoutit ja vakoojat lähetetään, milloin tieto on liian vanhaa ja milloin karttaan ei voi luottaa.
 import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, reaches, tileAt, toward } from './geo';
-import { fieldFrom, foeBase, foesNear, isGone, lightMul, minute, order, ready, sightMul, thawWarning, towersNear, unitCount, type Mind } from './mind';
+import { fieldFrom, foeBase, foeLost, foesNear, isGone, lightMul, minute, order, ready, sightMul, thawWarning, towersNear, unitCount, type Mind } from './mind';
 
 interface Tour { unitId: number; sentAt: number; due: number; goal: 'base' | 'doubt' | 'land' }
 export interface Scouting { tours: Tour[]; side: 1 | -1; lost: number; wait: number }
@@ -50,7 +50,7 @@ function send(m: Mind, s: Scouting, u: OwnView): void {
   else if (doubt && !others.includes('doubt') && (!thawWarning(m) || m.land[tileAt(doubt.at, m.mapSize)] !== T.ICE)) {
     goal = 'doubt'; doubt.checked = true;
     points = [doubt.at];
-  } else if (!others.includes('base') && ((m.foeBuildings.size === 0 && (m.foeHomes.length > 1 || newsAge(m) > 45 * SECOND)) || newsAge(m) > (m.skill.focus ? 75 : 180) * SECOND)) {
+  } else if (!others.includes('base') && ((m.foeBuildings.size === 0 && (m.foeHomes.length > 1 || (newsAge(m) > 45 * SECOND && !foeLost(m)))) || (newsAge(m) > (m.skill.focus ? 75 : 180) * SECOND && !foeLost(m)))) {
     goal = 'base';
     points = baseTour(m, s, u);
   }
@@ -89,7 +89,7 @@ function awayFromTowers(m: Mind, p: Vec, r: number): Vec {
 
 /** Tutkimattomat ja vanhentuneet alueet: ensin oma puoli ja tie vihollisen luo. */
 function landTour(m: Mind, u: OwnView): Vec[] {
-  const base = foeBase(m), f = fieldFrom(m, 'home', m.home), line = gap(m.home, base) || 1, early = minute(m) < 6;
+  const base = foeBase(m), f = fieldFrom(m, 'home', m.home), line = gap(m.home, base) || 1, early = minute(m) < 6, lost = foeLost(m), oldest = lost ? 6 : 1; // siirtynyttä vihollista etsitään sieltä, missä on käyty kauimmin sitten
   const N = m.mapSize, scale = Math.max(1, N / 96), earlyCap = Math.round(55 * (N / 96)), avoidIce = thawWarning(m);
   const spots: { p: Vec; score: number }[] = [];
   for (let gy = 4; gy < N; gy += 8) for (let gx = 4; gx < N; gx += 8) {
@@ -100,12 +100,12 @@ function landTour(m: Mind, u: OwnView): Vec[] {
       if (y < 0 || y >= N || x < 0 || x >= N) continue;
       const i = y * N + x, at = m.landAt[i];
       n++;
-      if (at < 0) dark++; else age += Math.min(1, (m.tick - at) / ((m.beaten ? 3 : 8) * MINUTE));
+      if (at < 0) dark++; else age += Math.min(oldest, (m.tick - at) / ((m.beaten ? 3 : 8) * MINUTE));
     }
     if (n === 0) continue;
-    const p = { x: gx + 0.5, y: gy + 0.5 }, worth = (dark * 3 + age) / n;
+    const p = { x: gx + 0.5, y: gy + 0.5 }, worth = (dark * (lost ? oldest : 3) + age) / n;
     if (worth < 0.4 || !reaches(f, p) || foesNear(m, p, 10, 2 * MINUTE).length > 0 || towersNear(m, p, 10).length > 0) continue;
-    const detour = (gap(m.home, p) + gap(p, base)) / line - 1, far = distanceTo(f, p);
+    const detour = lost ? 0 : (gap(m.home, p) + gap(p, base)) / line - 1, far = distanceTo(f, p);
     if (early && far > earlyCap) continue;
     spots.push({ p, score: worth * 2 - detour * 1.6 - far * (0.008 / scale) + m.dice.next() * 0.5 });
   }
@@ -126,7 +126,7 @@ function landTour(m: Mind, u: OwnView): Vec[] {
  * sitten kohti vihollisen arvattua kotia. Matka lasketaan suoraan (soutu on hidasta, joten kaukaiset paikat ovat kalliita).
  */
 function seaTour(m: Mind, u: OwnView): Vec[] {
-  const base = foeBase(m), line = gap(m.home, base) || 1, early = minute(m) < 6;
+  const base = foeBase(m), line = gap(m.home, base) || 1, early = minute(m) < 6, lost = foeLost(m), oldest = lost ? 6 : 1; // siirtynyttä vihollista etsitään sieltä, missä on käyty kauimmin sitten
   const N = m.mapSize, scale = Math.max(1, N / 96), earlyCap = Math.round(48 * (N / 96)), avoidIce = thawWarning(m);
   const spots: { p: Vec; score: number }[] = [];
   for (let gy = 4; gy < N; gy += 8) for (let gx = 4; gx < N; gx += 8) {
@@ -137,12 +137,12 @@ function seaTour(m: Mind, u: OwnView): Vec[] {
       if (y < 0 || y >= N || x < 0 || x >= N) continue;
       const i = y * N + x, at = m.landAt[i];
       n++;
-      if (at < 0) dark++; else age += Math.min(1, (m.tick - at) / ((m.beaten ? 3 : 8) * MINUTE));
+      if (at < 0) dark++; else age += Math.min(oldest, (m.tick - at) / ((m.beaten ? 3 : 8) * MINUTE));
     }
     if (n === 0) continue;
-    const p = { x: gx + 0.5, y: gy + 0.5 }, worth = (dark * 3 + age) / n;
+    const p = { x: gx + 0.5, y: gy + 0.5 }, worth = (dark * (lost ? oldest : 3) + age) / n;
     if (worth < 0.4 || foesNear(m, p, 10, 2 * MINUTE).length > 0 || towersNear(m, p, 10).length > 0) continue;
-    const detour = (gap(m.home, p) + gap(p, base)) / line - 1, far = gap(m.home, p) * 1.6;
+    const detour = lost ? 0 : (gap(m.home, p) + gap(p, base)) / line - 1, far = gap(m.home, p) * 1.6;
     if (early && far > earlyCap * 1.6) continue;
     spots.push({ p, score: worth * 2 - detour * 1.2 - far * (0.008 / scale) + m.dice.next() * 0.5 });
   }

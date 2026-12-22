@@ -129,11 +129,13 @@ export class App {
       // Botit saavat joka ottelussa uudet hauskat nimet ottelun siemenestä.
       const funNames = pickBotNames(code, lineup.length - 1, cfg.name ? [cfg.name] : []);
       const botName = lineup.map((p, i) => (p.bot ? funNames[i - 1]! : null));
-      const { match, dev } = createLocalMatch(practice ? practiceSetup(code, faction, mapSize, seasons, dayNight, climate) : {
+      const nameOf = (i: number): string => botName[i] ?? (cfg.name || tr('You', 'Sinä'));
+      const drill = practiceSetup(code, faction, mapSize, seasons, dayNight, climate);
+      const { match, dev } = createLocalMatch(practice ? { ...drill, players: drill.players.map((p, i) => ({ ...p, name: nameOf(i) })) } : {
         seed: code, mapSize, ...(mapKind === 'classic' ? {} : { mapKind }), forgedStart: false, seasons, dayNight, ...climate,
         ...(ffa ? { ffa: true } : lineup.length > 2 ? { teamSpawn } : {}),
         players: lineup.map((p, i) => ({
-          faction: i === 0 ? faction : p.faction, team: p.team, control: 'seat' as const, name: botName[i] ?? (cfg.name || tr('You', 'Sinä')), // nimi näkyy myös liittolaisille
+          faction: i === 0 ? faction : p.faction, team: p.team, control: 'seat' as const, name: nameOf(i), // nimi näkyy myös liittolaisille
           ...(ffa ? { color: i } : {}),
         })),
       });

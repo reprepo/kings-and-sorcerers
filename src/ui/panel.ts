@@ -14,6 +14,7 @@ import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
 import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
+import { PanelFit } from './panel-fit';
 import { cargoText, STANCE_UI } from './panel-text';
 import { Shop, type Offer } from './shop';
 import { StatLine, unitStats } from './unit-stats';
@@ -29,6 +30,7 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
   },
 );
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa
+const MANY = 8;  // tätä useammasta ei leveimmässäkään paneelissa näytetä jokaisen arvoja
 
 /** Kotiinpaluun nappi: maajoukot palaavat päärakennukselle, laivat telakalle ja sukellusvene vie sinne piirroksensa. */
 export const homeKind = (units: readonly Pick<OwnView, 'kind'>[]): 'land' | 'ships' | 'submarine' =>
@@ -223,6 +225,7 @@ export class Panel {
   private workerCount = h('b', { class: 'maara' });
   private building: BuildingPanel;
   private mine: MinePanel;
+  private fit: PanelFit;
 
   constructor(private faction: Faction, act: PanelActions, initialTab = 0) {
     this.tab = initialTab;
@@ -296,10 +299,10 @@ export class Panel {
       h('div', {}, this.aims.move, this.aims.attack, this.aims.ground, this.aims.fight, ...this.gathers),
       h('div', {}, this.aims.patrol, stop, this.repeat),
       h('div', {}, this.unload),
-      h('div', {}, this.burrow, this.land),
-      h('div', {}, this.shieldWall),
-      h('div', {}, this.trap, this.trapAll),
-      h('div', {}, this.mineBtn),
+      h('div', { class: 'lajin-oma' }, this.burrow, this.land),
+      h('div', { class: 'lajin-oma' }, this.shieldWall),
+      h('div', { class: 'lajin-oma' }, this.trap, this.trapAll),
+      h('div', { class: 'lajin-oma' }, this.mineBtn),
       this.assistRow,
       h('div', {}, this.home)); // koko leveydellä alimpana
     this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
@@ -339,7 +342,11 @@ export class Panel {
 
     this.box = h('section', { class: 'pergamentti paneeli', 'aria-label': tr('Selected units', 'Valitut joukot'), hidden: true },
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
-      h('div', { class: 'vieritys' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.cargo, this.hidden, this.promote.el, ...this.magic.els, this.gear, this.queue.el, this.collected.el, this.farRow, this.buildBox, this.combat),
+      // Leveässä paneelissa (panel-fit.ts) tiedot, toimet ja käskyt ovat omissa palstoissaan.
+      h('div', { class: 'vieritys' },
+        h('div', { class: 'tiedot' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.cargo, this.hidden, this.gear, this.queue.el, this.collected.el, this.farRow),
+        h('div', { class: 'toimet' }, this.promote.el, ...this.magic.els, this.buildBox),
+        this.combat),
       commands,
     );
 
@@ -355,6 +362,7 @@ export class Panel {
       this.quick = h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': tr('Select units', 'Valitse joukot') },
         button(tr('King', 'Kuningas'), () => act.commander(), { key: QUICK_KEYS.king, help: tr('Selects the king. Click again to center on them.', 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.') }),
         this.leaderBtn, this.soldierBtn, this.workerBtn, this.scoutBtn));
+    this.fit = new PanelFit(this.el);
   }
 
   get currentTab(): number { return this.tab; }
@@ -377,11 +385,21 @@ export class Panel {
 
   /** Muokkaustilan työkalut paneelin tilalle. null palauttaa paneelin. */
   setEditor(el: HTMLElement | null): void {
+    this.editor = el;
     this.el.classList.toggle('muokataan', el !== null);
     if (el) this.el.prepend(el);
   }
 
   update(state: PanelState): void {
+    this.draw(state);
+    const { units, building, mine } = state;
+    if (this.editor) this.fit.update(this.editor, 'muokkaus');
+    else if (units.length) this.fit.update(this.box, units.length === 1 ? `${units[0]!.id}` : [...new Set(units.map((u) => u.kind))].sort().join()); // kaatuminen taistelussa ei vaihda leveyttä
+    else this.fit.update(building ? this.building.el : mine ? this.mine.el : null, building ? `r${building.all.map((b) => b.id).join()}` : 'kaivos');
+  }
+  private editor: HTMLElement | null = null;
+
+  private draw(state: PanelState): void {
     const fi = getLang() === 'fi';
     const { units, requested, aim } = state;
     // Ei disabled-tilaa: sellainen nappi nielisi hiiren noston, jos valintalaatikko päättyy sen päälle.
@@ -420,6 +438,7 @@ export class Panel {
         : (fi ? `${cloaked.length} näkymätöntä joukkoa` : `${cloaked.length} invisible units`));
     }
     this.kinds.classList.toggle('tiivis', s.kinds.length > TIGHT);
+    this.kinds.classList.toggle('monta', s.kinds.length > MANY);
     for (const [kind, r] of this.rows) {
       const k = s.kinds.find((x) => x.kind === kind);
       show(r.row, !!k && s.total > 1);
@@ -428,6 +447,8 @@ export class Panel {
       setText(r.name, `${n} ${KIND_NAMES[kind][n === 1 ? 0 : 1]}`);
       const hp = k.units.reduce((a, u) => a + u.hp, 0), max = k.units.reduce((a, u) => a + u.maxHp, 0);
       setText(r.hp, `${percent(hp, max)} %`);
+      setAttr(r.hp, 'style', `--osa:${percent(hp, max)}%`);
+      r.hp.classList.toggle('heikko', percent(hp, max) <= 35);
       r.cloak.set(cloakLeft(k.units, state.tick));
       r.stats.set(unitStats(kind, this.faction, state.upgrades));
       while (r.cells.childElementCount > n) r.cells.lastElementChild!.remove();
@@ -474,6 +495,7 @@ export class Panel {
       : s.awaiting === s.total
         ? tr('Order on the way', 'Käsky matkalla')
         : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));
+    setAttr(this.awaiting, 'title', !atDawn && !s.awaiting && state.carrier === null ? tr('Train more messengers at the town hall.', 'Kouluta lisää viestinviejiä päärakennuksessa.') : '');
 
     const tut = state.tutorial ?? null;
     const builders = units.every((u) => isBuilder(u.kind) && !u.thrall);

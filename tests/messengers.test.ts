@@ -229,11 +229,11 @@ describe('koulutettava viestinviejä ja kohtaaminen', () => {
     a.command({ unitIds: [u.id], points: [{ x: 50.5, y: 30.5 }] });
     expect(a.view().pending).toHaveLength(0);
     expect(a.own(u)!.awaiting).toBe(false);
-    expect(a.texts()).toContain('Ei vapaita viestinviejiä');
+    expect(a.texts()).toContain('Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.');
 
     setLang('en');
     a.command({ unitIds: [u.id], kind: 'none' });
-    expect(a.texts().at(-1)).toBe('No free messengers');
+    expect(a.texts().at(-1)).toBe('No free messengers. Train more at the town hall.');
     setLang('fi');
   });
 
@@ -253,7 +253,7 @@ describe('koulutettava viestinviejä ja kohtaaminen', () => {
 
     a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 35.5 }] });
     expect(king.dispatches).toHaveLength(0);
-    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä');
+    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.');
   });
 
   it('kuningas ja viestinviejä kävelevät toisiaan vastaan, ojentavat käskyn ja viestinviejä palaa uudelleen käytettäväksi', () => {

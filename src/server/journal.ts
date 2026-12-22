@@ -46,11 +46,13 @@ export interface MatchRecord {
   spectator: SpectatorSettings;
 }
 
+/** Kellon tila, joka ei ole simulaatiossa: tauot ja odotusaika jäljellä paikoittain, ja kuka on pysäyttänyt pelin (null = peli kulkee). */
+export interface ClockState { pausesLeft: number[]; graceLeft: number[]; pausedBy: number | null }
 /** Tallennettu ottelu: alkuasetelma, syötteet ja askel, johon asti ne on kirjattu. check = tilan tunniste tuolla askeleella. */
-export interface SavedMatch { record: MatchRecord; entries: JournalEntry[]; tick: number; check: string }
+export interface SavedMatch { record: MatchRecord; entries: JournalEntry[]; tick: number; check: string; clock?: ClockState }
 
 /** Ottelun tila tallennushetkellä. */
-export interface JournalState { tick: number; check: string }
+export interface JournalState { tick: number; check: string; clock?: ClockState }
 
 /** Kirjanpito. Hub kutsuu tätä; tallennuspaikka (selaimen IndexedDB, testeissä muisti) on toteutuksen asia. */
 export interface Journal {

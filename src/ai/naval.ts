@@ -465,6 +465,8 @@ function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): vo
     // Laiva on pimeässä (vanha tieto), mutta sen matkustajat näkyvät maissa: purku on tehty.
     const seated = v.riders.filter((id) => v.seat.get(id) === sid).map((id) => own.get(id));
     if (!s.live && seated.length > 0 && seated.every((u) => u && u.live && !u.aboard)) return;
+    // Myöhässä oleva laiva pimeässä on voinut upota: maihin päässeitä ei jätetä odottamaan sitä ilman käskyjä.
+    if (v.kind === 'invade' && !s.live && m.tick > v.due && v.riders.some((id) => { const u = own.get(id); return !!u && u.live && !u.aboard; })) return;
     busy++;
     // Pimeässä olevasta laivasta ei tiedetä mitään uutta: se on voinut jo purkaa ja olla paluumatkalla (tai upotettu). Ennen
     // purku todettiin aikarajan jälkeen epäonnistuneeksi, ja tyhjä laiva lähetettiin takaisin vihollisen rannalle uuteen
@@ -503,8 +505,8 @@ function doubtAt(m: Mind, at: Vec): void {
 }
 
 function stepAshore(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): void {
-  // Pimeässä olevista tieto on vanha (kyydissä), mutta laiva on tyhjä: ne ovat maissa.
-  const riders = v.riders.map((id) => own.get(id)!).filter((u) => u && !(u.live && u.aboard));
+  // Pimeässä olevista tieto on vanha (kyydissä): jos laiva on tyhjä, ne ovat maissa, muuten ne ovat kadonneen laivan kyydissä.
+  const riders = v.riders.map((id) => own.get(id)!).filter((u) => u && !(u.aboard && (u.live || own.get(v.seat.get(u.id) ?? 0)?.cargo?.length)));
   if (v.kind === 'invade') {
     nav.stats.landings++;
     const troops = riders.filter((u) => isSoldier(u.kind)).concat(v.fliers.map((id) => own.get(id)).filter((u): u is OwnView => u !== undefined));
@@ -797,7 +799,9 @@ function ferryHome(m: Mind, nav: Naval, units: OwnView[], isle: number, kind: 'e
   return true;
 }
 
-/** Saarille jääneet (ei omaa päärakennusta, ei tehtävää) haetaan kotiin. */
+const SPARE_MIN = 4; // vähemmän ylimääräisiä sotilaita ei haeta omalta sivusaarelta
+
+/** Saarille jääneet (ei tehtävää) haetaan kotiin. Omalle sivusaarelle jätetään työläiset ja vartijat. */
 function planRescue(m: Mind, nav: Naval): void {
   nav.nextRescue = m.tick + 15 * SECOND;
   if (nav.voyages.some((v) => v.kind === 'rescue' || v.kind === 'evacuate' || v.kind === 'flee' || (v.kind === 'invade' && v.phase === 'board'))) return;
@@ -806,17 +810,26 @@ function planRescue(m: Mind, nav: Naval): void {
   for (const u of m.v.own) {
     if (u.thrall || u.aboard || busy.has(u.id) || m.held.has(u.id) || w.force.has(u.id) || isGone(m, u)) continue;
     if (!(isSoldier(u.kind) || u.kind === 'worker' || u.kind === 'minicommander') || !canBoard(u.kind) || flies(u.kind)) continue;
-    if ((u.live && u.state !== 'idle') || (nav.tries.get(u.id) ?? 0) >= 2) continue;
+    if ((u.live && u.state !== 'idle' && u.state !== 'blocked') || (nav.tries.get(u.id) ?? 0) >= 2) continue;
     const isle = isleOf(m, u);
-    if (isle === 0 || isle === home || own.has(isle)) continue;
+    if (isle === 0 || isle === home || (own.has(isle) && !isSoldier(u.kind))) continue;
     // Vihollisen saarella käynnissä oleva hyökkäys hoitaa omansa.
     if ((w.phase === 'march' || w.phase === 'siege') && w.force.size > 0 && m.minis.some((o) => isleOf(m, o) === isle)) continue;
     groups.set(isle, [...(groups.get(isle) ?? []), u]);
   }
+  for (const [isle, us] of groups) {
+    if (!own.has(isle)) continue;
+    const main = least(m.v.buildings.filter((b) => isMain(b.kind) && isleOf(m, centreOf(b)) === isle), (b) => gap(centreOf(b), us[0]!));
+    const at = main ? centreOf(main) : middle(us);
+    const spare = [...us].sort((a, b) => gap(a, at) - gap(b, at) || a.id - b.id).slice(m.skill.guards);
+    if (spare.length < SPARE_MIN || foesNear(m, at, 14, MINUTE).length > 0) groups.delete(isle);
+    else groups.set(isle, spare);
+  }
   const best = least([...groups.entries()], ([, us]) => -us.length);
   if (!best) return;
-  for (const u of best[1]) nav.tries.set(u.id, (nav.tries.get(u.id) ?? 0) + 1);
-  ferryHome(m, nav, best[1], best[0], 'rescue');
+  // Yritys lasketaan vasta, kun laiva löytyi: muuten laivaa odottavat jäisivät saarelle lopullisesti.
+  if (ferryHome(m, nav, best[1], best[0], 'rescue')) for (const u of best[1]) nav.tries.set(u.id, (nav.tries.get(u.id) ?? 0) + 1);
+  else nav.nextRescue = m.tick + MINUTE;
 }
 
 /** Sodan koukku: kuninkaan etsintä toiselta saarelta, kun omalla ei ole enää etsittävää. */

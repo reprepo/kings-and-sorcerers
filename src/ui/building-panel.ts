@@ -1,5 +1,5 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
-import { getLang, localizedRecord, tr } from '../i18n';
+import { researchName, getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade, isResearch } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
@@ -8,7 +8,7 @@ import { button, h, setAttr, setText, show } from './dom';
 import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
-import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, researchHelp, UNIT_HELP } from './names';
+import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, researchHelp, UNIT_HELP, UPGRADE_HELP } from './names';
 import { PigeonBox } from './pigeon-box';
 import { PromoteBox } from './promote';
 import { Shop, type Offer, type Ware } from './shop';
@@ -122,7 +122,7 @@ export class BuildingPanel {
   constructor(faction: Faction, private act: BuildingActions) {
     const wares = new Map<ProductKind, Ware>();
     for (const b of Object.keys(BUILDINGS) as BuildingKind[]) for (const k of productsOf(b, faction)) {
-      wares.set(k, { name: productName(k), picture: productPicture(k, faction), ...(isTrainable(k) ? { help: UNIT_HELP[k] } : isResearch(k) ? { help: researchHelp(k, faction) } : {}) });
+      wares.set(k, { name: productName(k), picture: productPicture(k, faction), ...(isTrainable(k) ? { help: TRAINING[k].research ? `${UNIT_HELP[k]} ${tr('Needs research at the tower of knowledge', 'Vaatii kehityksen viisaiden tornissa')}: ${researchName(TRAINING[k].research)}.` : UNIT_HELP[k] } : isResearch(k) ? { help: researchHelp(k, faction) } : { help: UPGRADE_HELP[k as keyof typeof UPGRADE_HELP] }) });
       this.pictures.set(k, productPicture(k, faction));
     }
     this.shop = new Shop(wares, (k, how) => act.adjustProduct(k, how.right, how.shift), true);

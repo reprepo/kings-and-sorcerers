@@ -10,9 +10,10 @@ import { KING_NAMES_KEY } from './hotkeys';
 import { icon, unitPictureRow } from './icons';
 import { ensureInkFilters, inkBox, inkCrestSvg, inkPlainButtons, inkRuleSvg } from './ink';
 import { formatTime, randomSeed } from './logic';
-import { FACTION_NAMES } from './names';
+import { FACTION_NAMES, FACTION_TRAITS } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, SEASON_CHOICES, fixLineup, playerCount, sizeAllowed, withMapKind, type Settings } from './settings';
 import { LineupEditor, lineupNote } from './lineup';
+import { moveFocusByArrow, PagedList, Pages } from './pages';
 import type { ShowcaseInfo } from './showcase';
 
 /** Ohjeen rivi: otsikko, teksti ja karttatyyppi, jolla rivi näkyy (puuttuu = molemmilla). */
@@ -30,6 +31,7 @@ function allSteps(): readonly HelpRow[] {
       ['Valitse joukkoja', 'Klikkaa joukkoa tai vedä laatikko joukkojen ympärille.'],
       ['Rakenna ja kouluta', 'Valitse kuningas tai työläinen ja paina rakennusta paneelista. Joukot koulutetaan klikkaamalla valmista rakennusta.'],
       ['Anna käsky', 'Paina käskyä paneelista ja klikkaa karttaa. Shift pohjassa käsky menee jonoon.'],
+      ['Kaukaiset joukot', 'Kuninkaan, komentajien ja omien rakennusten lähellä joukot tottelevat heti, mutta kauemmas käskyn vie päärakennuksessa koulutettu viestinviejä. Kaukaisista näet vain viimeisimmän tiedon.'],
       ['Pelaa yhdessä', 'Puolesi häviää vasta, kun sen kaikki kuninkaat ovat kuolleet. Jos omasi kaatuu, pelaat edelleen omilla joukoillasi, ja ne tottelevat heti myös liittolaisen kuninkaan lähellä.'],
       ['Oikea klikkaus', 'Nopein käsky: joukko liikkuu, hyökkää, hakee tai korjaa kohteen mukaan.'],
       ['Saaret', 'Tiedustelijat ja viestinviejät soutavat itse, muut tarvitsevat laivan tai ilmakuljetuksen. Laajenna viemällä työläisiä vapaalle saarelle ja rakentamalla päärakennus kultakaivoksen viereen.', 'archipelago'],
@@ -43,6 +45,7 @@ function allSteps(): readonly HelpRow[] {
       ['Select units', 'Click a unit or drag a box around units.'],
       ['Build and train', 'Select the king or a worker and pick a building from the panel. Click a finished building to train units.'],
       ['Give orders', 'Click an order in the panel, then click the map. Hold Shift to queue orders.'],
+      ['Distant units', 'Units near your king, commanders or buildings obey immediately; farther away, a messenger trained at the town hall carries the order. You only see the last known state of distant units.'],
       ['Play as a team', "Your side loses only when all its kings are dead. If yours falls, you keep playing with your own units, and they also obey immediately near an ally's king."],
       ['Right-click', 'The fastest order: units move, attack, gather or repair, depending on the target.'],
       ['Islands', 'Scouts and messengers row by themselves; everyone else needs a ship or an air transport. To expand, carry workers to a free island and build a main building next to its gold mine.', 'archipelago'],
@@ -66,12 +69,15 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
       ['L, Shift + L, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka'],
       ['Klikkaus käytöstilanappiin', 'vasen: seuraava tila, oikea: edellinen'],
-      ['G, W, I, R', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa'],
+      ['G, W, I, R, D', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa, pura rakennus'],
+      ['X', 'työmaa: peru rakentaminen'],
       ['Z, X, V', 'rakennusvälilehdet: Perus, Kehitys, Puolustus (ja rakennuksen näppäin)'],
       ['R, L, Q', 'rakennus: kokoontumispiste, nollaa lippu, jono/kiintiö-tila'],
       ['Klikkaus yksikkönappiin', 'vasen +1 (Shift +5), oikea −1 (Shift −5)'],
       ['Shift + R', 'toista: käskyjono tai koulutusjono kiertää loputtomasti'],
       ['I, V, Y, E', 'Mielenhallinta, näkymättömyys, parannus ja tulipallo'],
+      ['J, U, N, W, K', 'säävelho (Noble): jääsilta, sumu, muta, vastatuuli, salama'],
+      ['J, U, N', 'manaaja (Brute): nosta kaatunut, ruumiin räjäytys, kuolleen muisti'],
       ['Shift + X, Shift + Z', 'velho: automaattinen hallinta, automaattinen parannus (tai loitsun painikkeen oikea nappi)'],
       ['Shift + C', 'manaaja: automaattinen nosto, työläinen ja kuningas: automaattinen korjaus (tai painikkeen oikea nappi)'],
       ['P', 'taian pyhäkkö: ylennä lähin oppilas velhoksi'],
@@ -105,12 +111,15 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
       ['L, Shift + L, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position"],
       ['Click the stance button', 'left: next stance, right: previous'],
-      ['G, W, I, R', 'workers: gather gold, gather wood, help build, repair'],
+      ['G, W, I, R, D', 'workers: gather gold, gather wood, help build, repair, dismantle'],
+      ['X', 'construction site: cancel'],
       ['Z, X, V', 'build tabs: Basic, Tech, Defense (then building key)'],
       ['R, L, Q', 'building: set rally point, clear rally, queue/quota mode'],
       ['Click a unit button', 'left +1 (Shift +5), right −1 (Shift −5)'],
       ['Shift + R', 'repeat: order queue or training queue loops forever'],
       ['I, V, Y, E', 'Mind control, invisibility, heal, and fireball'],
+      ['J, U, N, W, K', 'weather mage (Noble): ice bridge, fog, mud, headwind, lightning'],
+      ['J, U, N', 'necromancer (Brute): raise dead, corpse blast, memory of the dead'],
       ['Shift + X, Shift + Z', 'sorcerer: automatic mind control, automatic heal (or right-click the spell button)'],
       ['Shift + C', 'necromancer: automatic raise dead, workers and king: automatic repair (or right-click the button)'],
       ['P', 'magical sanctum: promote the nearest apprentice to sorcerer'],
@@ -140,22 +149,43 @@ function keys(): readonly HelpRow[] {
     ];
 }
 
+/** Pikanäppäimet sivuittain. Sivu alkaa annetusta näppäinrivistä, ja järjestys on sama kuin luettelossa. */
+const KEY_PAGES: readonly { from: string; name(map: MapKind): string }[] = [
+  { from: 'M, A, G, F, O, P', name: () => tr('Orders and building', 'Käskyt ja rakentaminen') },
+  { from: 'I, V, Y, E', name: (map) => (map === 'archipelago' ? tr('Special units and ships', 'Erikoisjoukot ja laivat') : tr('Special units', 'Erikoisjoukot')) },
+  { from: 'F1–F5', name: () => tr('Selection and map', 'Valinnat ja kartta') },
+];
+export function helpKeyPages(map: MapKind = 'classic', online = false): { name: string; rows: readonly [keys: string, what: string][] }[] {
+  const rows = online ? onlineKeys(map) : helpKeys(map), at = KEY_PAGES.map((p) => rows.findIndex(([k]) => k === p.from));
+  return KEY_PAGES.map((p, i) => ({ name: p.name(map), rows: rows.slice(at[i], at[i + 1]) }));
+}
+
 const list = (cls: string, rows: readonly (readonly [string, string])[]): HTMLElement =>
-  h('dl', { class: cls }, ...rows.flatMap(([k, w]) => [h('dt', {}, k), h('dd', {}, w)]));
+  h('dl', { class: cls }, ...rows.map(([k, w]) => h('div', {}, h('dt', {}, k), h('dd', {}, w))));
 
 const mapKindName = (map: MapKind): string => MAP_KIND_CHOICES.find((c) => c.value === map)?.label ?? map;
 
-/** Ottelun aikainen ohje: vain sen karttatyypin ohjeet, jolla pelataan. */
-export function helpSection(map: MapKind = 'classic'): HTMLElement {
-  return h('section', { class: 'ohje', 'data-map': map },
-    h('h2', {}, tr('How to play', 'Näin pelaat')),
-    h('p', { class: 'selitys ohje-kartta' }, `${MAP_KIND_TEXTS.map}: ${mapKindName(map)}`),
-    list('vaiheet', helpSteps(map)),
-    shortcuts(map));
+/** Ohjeen sivut: ensin pelin kulku, sitten pikanäppäimet aiheittain. intro = tekstit ennen pelin kulkua. */
+function helpPages(map: MapKind, online: boolean, ...intro: HTMLElement[]): { name: string; el: HTMLElement }[] {
+  return [
+    { name: tr('Basics', 'Pelin kulku'), el: h('div', { class: 'ohje', 'data-map': map }, ...intro, list('vaiheet', helpSteps(map))) },
+    ...helpKeyPages(map, online).map((p) => ({ name: p.name, el: h('div', { class: 'ohje', 'data-map': map }, h('span', { class: 'otsake' }, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', p.rows)) })),
+  ];
 }
-export function shortcuts(map: MapKind = 'classic'): HTMLElement {
-  return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', helpKeys(map)));
+
+/** Ottelun aikainen valikko (online = verkko-ottelussa): otsikko, välilehdet ja aina näkyvä paluunappi. Ensimmäisellä sivulla ovat valikon omat osat,
+ *  muilla sen karttatyypin ohjeet, jolla pelataan. */
+export function matchMenuCard(title: string, name: string, first: HTMLButtonElement, menu: HTMLElement, map: MapKind, open: number, online = false): { el: HTMLElement; pages: Pages } {
+  const pages = new Pages(title, 'ohjesivut');
+  pages.fill([{ name, el: menu }, ...helpPages(map, online, h('p', { class: 'selitys' }, `${MAP_KIND_TEXTS.map}: ${mapKindName(map)}`))]);
+  pages.show(open);
+  const el = h('div', { class: 'pergamentti revittu kortti otteluvalikko' },
+    h('div', { class: 'modaali-yla' }, h('h1', {}, title), first), pages.tabs, pages.body);
+  return { el, pages };
 }
+/** Verkossa ei ole komentoja, ja nopeus on huoneen asetus. */
+const onlineKeys = (map: MapKind): readonly [keys: string, what: string][] => helpKeys(map).map(([k, what]) =>
+  k === 'Enter' ? [k, tr('write a chat message', 'kirjoita viesti')] : k.startsWith('Pause, Esc') ? ['Pause, Esc', tr('pause, menu', 'tauko, valikko')] : [k, what]);
 
 /** Alkuvalikon ohjeen karttatyyppi tämän istunnon ajan: viimeksi ohjeesta tai ottelun asetuksista valittu. */
 let helpChoice: MapKind | null = null;
@@ -165,10 +195,11 @@ export const rememberHelpMap = (map: MapKind | null): void => { helpChoice = map
 /** Alkuvalikon ohje: Classic / Saaristo -valitsin ja valitun karttatyypin ohjeet. */
 export class HelpBrowser {
   readonly el: HTMLElement;
-  private body = h('div', { class: 'ohje-runko' });
+  private pages = new Pages(tr('Instructions', 'Ohjeet'), 'ohjesivut');
   private picker = new Map<MapKind, HTMLButtonElement>();
   private map: MapKind;
-  constructor(fallback: MapKind) {
+  /** intro = peliä esittelevä teksti pelin kulun alussa. */
+  constructor(fallback: MapKind, private intro: string) {
     this.map = helpMapChoice(fallback);
     const group = h('div', { class: 'ryhma karttatyyppi ohje-valinta', role: 'group', 'aria-label': tr('Instructions for map', 'Ohjeet kartalle') });
     for (const m of MAP_KIND_CHOICES) {
@@ -176,7 +207,7 @@ export class HelpBrowser {
       this.picker.set(m.value, b);
       group.append(b);
     }
-    this.el = h('div', { class: 'ohje-selain' }, group, this.body);
+    this.el = h('div', { class: 'ohje-selain' }, h('div', { class: 'ohje-yla' }, this.pages.tabs, group), this.pages.body);
     this.set(this.map, false);
   }
   get current(): MapKind { return this.map; }
@@ -185,8 +216,7 @@ export class HelpBrowser {
     this.map = map;
     if (remember) rememberHelpMap(map);
     for (const [k, b] of this.picker) setAttr(b, 'aria-pressed', String(k === map));
-    this.body.replaceChildren(list('vaiheet', helpSteps(map)), shortcuts(map));
-    this.body.setAttribute('data-map', map);
+    this.pages.fill(helpPages(map, false, h('p', { class: 'johdanto' }, this.intro)));
   }
 }
 
@@ -204,7 +234,7 @@ export class FactionPicker {
     const cards = factionCards();
     for (const f of ['brute', 'noble'] as const) {
       const c = cards[f];
-      const b = h('button', { type: 'button', class: 'puoli', onclick: () => onpick(f) },
+      const b = h('button', { type: 'button', class: 'puoli', title: FACTION_TRAITS[f], onclick: () => onpick(f) },
         h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.army)),
         unitPictureRow(c.kinds, f));
       this.cards.set(f, b);
@@ -412,25 +442,6 @@ function menuRule(): HTMLElement {
   return el;
 }
 
-const ARROW_STEP: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
-const usable = (b: HTMLButtonElement): boolean => !b.disabled && b.getClientRects().length > 0;
-
-/** Nuolinäppäimet siirtävät fokusta napista toiseen ja kiertävät ympäri: päävalikossa, valitsinryhmässä
- *  (role=group) tai muuten saman ikkunan napeissa. Tekstikentät ja liukusäätimet pitävät nuolensa. */
-function moveFocusByArrow(e: KeyboardEvent): void {
-  const step = ARROW_STEP[e.key];
-  if (!step || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const from = e.target;
-  if (!(from instanceof HTMLButtonElement)) return;
-  const scope = from.closest('nav, [role="group"], [role="dialog"]');
-  if (!scope) return;
-  const buttons = [...scope.querySelectorAll('button')].filter(usable);
-  const at = buttons.indexOf(from);
-  if (at < 0 || buttons.length < 2) return;
-  e.preventDefault();
-  buttons[(at + step + buttons.length) % buttons.length].focus();
-}
-
 export interface StartMenuCallbacks {
   onchange: (s: Settings) => void;
   onstart: (seed: string) => void;
@@ -462,6 +473,7 @@ export class StartMenu {
   private climatePaceBox!: HTMLElement;
   private faction!: FactionPicker;
   private audioControls!: AudioControls;
+  private playPages!: Pages;
   private playBtn!: HTMLButtonElement;
   private tutorialBtn!: HTMLButtonElement;
   private start!: HTMLButtonElement;
@@ -695,13 +707,26 @@ export class StartMenu {
     // 1) Uusi ottelu -modaali
     this.start = h('button', { type: 'submit', class: 'paanappi' }, h('span', { class: 'nimi' }, this.isBusy ? tr('Drawing map…', 'Piirretään karttaa…') : tr('Start match', 'Aloita ottelu')));
     this.start.disabled = this.isBusy;
-    const playForm = h('form', { class: 'ottelu-lomake' },
-      h('div', { class: 'ottelu-puolet' },
-        h('span', { class: 'otsake' }, tr('Choose your faction', 'Valitse puolesi')),
-        this.faction.el,
-      ),
-      this.lineup.el,
-      h('div', { class: 'ottelu-ruudukko' },
+    this.playPages = new Pages(tr('Match settings', 'Ottelun asetukset'), 'ottelusivut', { beside: true });
+    this.playPages.fill([
+      { name: tr('Players', 'Pelaajat'), el: h('div', { class: 'ottelu-sivu' },
+        h('div', { class: 'ottelu-puolet' },
+          h('span', { class: 'otsake' }, tr('Choose your faction', 'Valitse puolesi')),
+          this.faction.el,
+          this.lineup.options,
+        ),
+        this.lineup.el) },
+      { name: tr('Map and conditions', 'Kartta ja olosuhteet'), el: h('div', { class: 'ottelu-ruudukko' },
+        h('div', { class: 'ottelu-sarake' },
+          h('span', { class: 'otsake' }, MAP_KIND_TEXTS.map),
+          this.mapKind.el,
+          this.mapKindHelp,
+          h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
+          this.mapSize.el,
+          h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
+          h('label', { for: 'seed' }, tr('Seed', 'Karttakoodi')),
+          h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
+        ),
         h('div', { class: 'ottelu-sarake' },
           h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')),
           this.playSpeed.el,
@@ -725,20 +750,14 @@ export class StartMenu {
             this.climatePaceBox,
           ),
         ),
-        h('div', { class: 'ottelu-sarake' },
-          h('span', { class: 'otsake' }, MAP_KIND_TEXTS.map),
-          this.mapKind.el,
-          this.mapKindHelp,
-          this.mapKindNote,
-          h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
-          this.mapSize.el,
-          h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
-          h('label', { for: 'seed' }, tr('Seed', 'Karttakoodi')),
-          h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
-        ),
-      ),
+      ) },
+    ]);
+    const playForm = h('form', { class: 'ottelu-lomake' },
+      this.playPages.tabs,
+      this.playPages.body,
       this.error,
       h('div', { class: 'modaali-ala' },
+        this.mapKindNote, // kokoonpanokin voi vaihtaa kartan koon, joten huomautus näkyy molemmilla sivuilla
         button(tr('Back', 'Takaisin'), () => this.closeModal()),
         this.start,
       ),
@@ -762,7 +781,7 @@ export class StartMenu {
     );
 
     // 2) Näin pelaat -modaali: Classic / Saaristo -valitsin, oletuksena ottelun asetusten karttatyyppi
-    this.help = new HelpBrowser(this.help?.current ?? settings.mapKind);
+    this.help = new HelpBrowser(this.help?.current ?? settings.mapKind, introText());
     this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const helpModal = h('div', {
       class: 'pergamentti revittu kortti modaali-kortti modaali-ohje',
@@ -772,10 +791,7 @@ export class StartMenu {
         h('h2', { id: 'modaali-otsikko-ohje' }, tr('How to play', 'Näin pelaat')),
         this.helpCloseBtn,
       ),
-      h('div', { class: 'modaali-sisalto' },
-        h('p', { class: 'johdanto' }, introText()),
-        this.help.el,
-      ),
+      this.help.el,
     );
 
     // 3) Asetukset -modaali
@@ -867,7 +883,7 @@ export class StartMenu {
     show(this.modalOverlay, true);
     this.el.classList.add('modaali-auki');
     if (!wasOpen) this.cb.onViewChange?.(true);
-    if (kind === 'play') this.start.focus();
+    if (kind === 'play') { this.playPages.show(0); this.start.focus(); }
     else if (kind === 'help') this.helpCloseBtn.focus();
     else if (kind === 'tutorial') { this.tutorial.set('basics'); this.tutorial.focus(); }
     else this.settingsCloseBtn.focus();
@@ -960,6 +976,16 @@ export class StartMenu {
   }
 }
 
+/** Nappi, joka lopettaa ottelun: ensimmäinen klikkaus kysyy, toinen tekee. Kysymys peruuntuu, kun nappi menettää valinnan tai hiiri lähtee. */
+export function sureButton(label: string, question: string, act: () => void): HTMLButtonElement {
+  let armed = false;
+  const set = (on: boolean): void => { armed = on; setText(b.firstElementChild!, on ? question : label); b.classList.toggle('varma', on); };
+  const b = button(label, () => { if (armed) { set(false); act(); } else set(true); });
+  b.addEventListener('blur', () => set(false));
+  b.addEventListener('pointerleave', () => set(false));
+  return b;
+}
+
 export class PauseMenu {
   readonly el: HTMLElement = h('div', { class: 'ruutu himmennys', role: 'dialog', 'aria-modal': 'true', hidden: true });
   private first!: HTMLButtonElement;
@@ -968,6 +994,7 @@ export class PauseMenu {
   private audioControls!: AudioControls;
   private currentSpeed = 1;
   private kingNamesToggle!: TogglePicker;
+  private pages: Pages | null = null;
   private currentAudio: AudioSettings;
   private currentLang: Lang;
 
@@ -1006,20 +1033,19 @@ export class PauseMenu {
     this.audioControls = new AudioControls(this.currentAudio, (p) => this.act.setAudio(p));
     const names = kingNamesToggle(this.kingNames, (on) => this.act.setKingNames(on));
     this.kingNamesToggle = names.toggle;
-    const card = h('div', { class: 'pergamentti revittu kortti' },
-      h('h1', {}, tr('Paused', 'Tauko')),
-      h('div', { class: 'palstat' },
-        h('div', { class: 'pino' }, this.first,
-          h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.picker.el,
-          h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
-          h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el,
-          h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
-          h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
-          button(tr('Restart same map', 'Aloita sama kartta alusta'), this.act.restart),
-          button(tr('Quit match', 'Lopeta ottelu'), this.act.quit)),
-        helpSection(this.map)),
-    );
-    this.el.replaceChildren(card);
+    const menu = h('div', { class: 'palstat' },
+      h('div', { class: 'pino' },
+        h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.picker.el,
+        h('span', { class: 'otsake' }, tr('Audio', 'Äänet')), this.audioControls.el,
+        h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el),
+      h('div', { class: 'pino' },
+        h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
+        h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
+        sureButton(tr('Restart same map', 'Aloita sama kartta alusta'), tr('End this match and restart?', 'Lopetetaanko ja aloitetaan alusta?'), this.act.restart),
+        sureButton(tr('Quit match', 'Lopeta ottelu'), tr('Quit for good? Click again.', 'Lopetetaanko varmasti? Klikkaa uudestaan.'), this.act.quit)));
+    const card = matchMenuCard(tr('Paused', 'Tauko'), tr('Menu', 'Valikko'), this.first, menu, this.map, this.pages?.current ?? 0);
+    this.pages = card.pages;
+    this.el.replaceChildren(card.el);
   }
 
   retranslate(lang: Lang): void {
@@ -1032,7 +1058,7 @@ export class PauseMenu {
   setSpeed(v: number): void { this.currentSpeed = v; this.picker.set(v); }
   setAudio(s: AudioSettings): void { this.currentAudio = { ...s }; this.audioControls.sync(s); }
   setKingNames(on: boolean): void { this.kingNames = on; this.kingNamesToggle.set(on); }
-  open(on: boolean): void { this.el.hidden = !on; if (on) this.first.focus(); }
+  open(on: boolean): void { this.el.hidden = !on; if (on) { this.pages?.show(0); this.first.focus(); } }
 }
 
 /** first = tärkein nappi ylimpänä (esim. lopputaistelun uusinta). */
@@ -1045,18 +1071,24 @@ export class EndScreen {
     const fi = getLang() === 'fi';
     this.truth = button(tr('Show true map', 'Näytä oikea kartta'), () => {
       const lies = o.reveal!();
+      const list = lies.length ? new PagedList(tr('Forgeries', 'Väärennökset'), lies.map((t) => h('li', {}, t))) : null;
       this.lies.replaceChildren(
         h('h2', {}, lies.length
           ? (fi ? `Ottelun väärennökset (${lies.length})` : `Match forgeries (${lies.length})`)
           : tr('Match forgeries', 'Ottelun väärennökset')),
         lies.length
-          ? h('ol', { tabindex: '0', 'aria-label': tr('Forgeries', 'Väärennökset') }, ...lies.map((t) => h('li', {}, t)))
+          ? list!.el
           : h('p', {}, tr('No one forged anything.', 'Kukaan ei väärentänyt mitään.')),
         h('p', { class: 'selitys' }, tr('You are now viewing the true map. You can zoom and pan it.', 'Näet nyt oikean kartan. Voit suurentaa ja siirtää sitä.')),
       );
       this.lies.hidden = false;
       this.truth.hidden = true;
       this.el.classList.add('sivussa');
+      if (list) {
+        list.fit();
+        const watch = new ResizeObserver(() => { if (list.el.isConnected) list.fit(); else watch.disconnect(); });
+        watch.observe(document.documentElement);
+      }
     }, { cls: o.first ? '' : 'paanappi' });
     this.primary = o.first ?? this.truth;
     this.el = h('section', { class: `loppu ${o.tone}`, 'aria-label': tr('Match ended', 'Ottelu päättyi') },

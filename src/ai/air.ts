@@ -362,7 +362,7 @@ function stepLanding(m: Mind, a: Air): void {
     if (!ready) {
       if (waited > 45 * SECOND) {
         order(m, l.troops.map((id) => ({ id })), 'move', [rally(m)]);
-        if (aboard.length > 0) unloadOrder(m, l.carrier, [{ x: c.x, y: c.y }], null);
+        if (aboard.length > 0) unloadOrder(m, l.carrier, [rally(m)], null); // ei kuljetuksen omaan paikkaan: se voi olla umpinainen tasku
         end(90);
       }
       return;

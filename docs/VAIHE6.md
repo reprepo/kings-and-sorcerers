@@ -485,6 +485,48 @@ Mittaus: iso Saaristo (166), siemenet `saari0..5`, raja 45 min, paikat vaihdeltu
 
 Ratkenneita 11/24 → 13/24. Häviäjän puuvarasto kasvoi (keskimäärin 4 300 → 8 400): ennen jouten olleet hakkaavat nyt puuta, mutta ilman kultaa puulle ei ole käyttöä. Kulta kertyy yhä, kun ruoka on täynnä ja maihinnousut upotetaan matkalla; se on merisodan asia, ei talouden.
 
+## Ratkeamattomat ottelut maalla (22.12.2026)
+
+Bugijahdissa osa Classicin otteluista ei ratkennut koskaan, tai toinen puoli ei hyökännyt kertaakaan. Syyt ja korjaukset (`defence.ts`, `mind.ts`, `scouting.ts`, `war.ts`, `economy.ts`):
+
+- **Kulta loppui molemmilta** (`lastPush`): kun 12. minuutin jälkeen kulta ei riitä halvimpaan sotilaaseen eikä ole lisääntynyt viiteen minuuttiin (joukkuepelissä kahdeksaan) ja sotilaita on alle kahdeksan, kuningas, minikomentajat ja sotilaat hyökkäävät. Kaivosten kultamäärään ei luoteta, koska kaukaisten kaivosten tieto on vanhaa. Ei käytössä Saaristossa eikä vapaassa ottelussa.
+- **Vihollinen siirsi tukikohtansa** (`foeLost`): kun kaikki tunnetut rakennukset ovat kadonneet, scoutit etsivät ensin sieltä, missä on käyty kauimmin sitten, eivätkä vanhan arvauksen suunnasta, ja kuninkaan etsintä alkaa aiemmin.
+- **Arvattuun tukikohtaan ei päässyt** (`reachableNear`): maaliksi valittiin lähin vapaa ruutu, vaikka se oli vuorten tai metsän sulkema, ja hyökkäys jäi lähtemättä. Nyt mennään lähimpään ruutuun, johon pääsee.
+- **Tyhjä nurkka pysyi arvauksena** (`foeHomesChecked`): ehdokas, josta on nähty vähintään 60 % eikä mitään löytynyt, on viimeisenä vuorossa.
+- **Täysi kaivos jätti työläisen seisomaan** myös Classicissa: varalla hakataan puuta.
+
+Mittaus, yksi ottelu siementä kohti (siemen ja kartan koko, ennen → nyt):
+
+| Ottelu | Ennen | Nyt |
+|---|---|---|
+| ha-7 (72), kulta loppu | ei ratkea 45 min | 29 min |
+| hb-5 (166), siirtynyt tukikohta | ei ratkea 60 min | 48 min |
+| pu-3 (72), helppo | ei ratkea 60 min, ei hyökkäyksiä | 30 min |
+| hb-1 (72), työläisten joutoaika | 16,6 % | 0,8 % |
+
+## Umpeen jääneet ja saarille unohtuneet joukot (22.12.2026)
+
+- **Tekoäly rakensi omansa umpeen** (`shutsIn`, `economy.ts`): rakennuspaikka hylätään, jos se katkaisee kulun niin, että irti jäävä alue on yli 12 ruutua tai sen vieressä on kouluttava rakennus (myös Air complex). Tarkistus käy koko saaren, ei vain lähiympäristöä.
+- **Jumiin jääneet ('blocked') eivät saaneet käskyjä** (`unstuckAt`, `jobless`): ne kootaan ja otetaan taas käyttöön.
+- **Ilmakuljetus purki joukot umpitaskuun**, kun nousu ei onnistunut: nyt kokoontumispaikalle.
+- **Pimeässä uponnut laiva pidätti koko maihinnousun** (`stepSail`): määräajan jälkeen maihin päässeet saavat käskyt.
+- **Omalle sivusaarelle jääneitä sotilaita ei haettu** (`planRescue`): päärakennuksen luo jätetään vartijat ja muut haetaan, kun ylimääräisiä on vähintään neljä. Yritys lasketaan vasta, kun laiva löytyi.
+
+Mittaus: Saaristo 166, yksi ottelu siementä kohti, ottelun kesto minuutteina. hf-4 on 2v2, raja 60 min.
+
+| Siemen | Ennen | Nyt |
+|---|---|---|
+| saarivoitto | 32,5 | 25,1 |
+| saarivoitto1 | 24,1 | 25,7 |
+| saarivoitto2 | 31,8 | 15,3 |
+| saarivoitto3 | 30,1 | 32,5 |
+| saarivoitto4 | 28,0 | 35,1 |
+| saarivoitto7 | 26,5 | 18,1 |
+| hf-3 | ei ratkea | 26,6 |
+| hf-4 | ei ratkea | 40,7 |
+
+Uponneen laivan tapausta ei tullut vastaan näissä otteluissa, joten sen vaikutusta ei ole mitattu. Avoinna: saarivoitto6:ssa häviäjällä oli yhä enimmillään 82 sotilasta jumissa.
+
 ## FFA h4-f0: haamuviestinviejä (22.12.2026)
 
 `h4-f0` (Noble/Brute/Noble vaikea, FFA, 166) jäi ratkaisematta vielä 75 minuutissa. Seuranta näytti syyn: p0:n molemmat viestinviejät kuolivat pimeässä noin 15. minuutilla, mutta toisen haamu jäi pelaajan tietoon vapaaksi viestinviejäksi. Kuningas kävi hakemassa sitä joka kaukokäskyllä, nouto peruttiin perillä, eikä yksikään käsky tai tilannekysely lähtenyt koskaan. Lokiin ei tullut "Ei vapaita viestinviejiä", ja tekoäly ei kouluttanut uutta, koska se laski haamun. Kysytyt joukot unohtuivat (`isGone`): 34. minuutin jälkeen tekoälyn mielestä sillä ei ollut sotilaita eikä työläisiä, vaikka 34 sotilasta seisoi jouten ympäri karttaa. Lopuksi kotikaivokset tyhjenivät 30. minuutilla, kaukaiselle kaivokselle lähteneet työläiset kuolivat, ja kultaa jäi 12. Ohjeen muut epäillyt syyt eivät pitäneet paikkaansa: `beaten` nousi vasta 62. minuutilla, kun tekoäly ei enää tuntenut omia joukkojaan, ja 15.–29. minuutilla kultaa oli viestinviejään (25) runsaasti (40–245).
@@ -571,3 +613,15 @@ Käyttämättömän kullan pienentämiseksi kokeiltiin tavallisella (`saari0..5`
 | L: täyden ruoan kanssa laivoja odotetaan 6 eikä 3 minuuttia | 2/6 | 5 800 | 18 427 |
 
 Mikään ei pienentänyt kultaa ratkenneiden kärsimättä, joten mitään ei otettu käyttöön. Seurannassa maihinnousu (noin 30 joukkoa kolmella laivalla) nousee maihin, mutta kotona odottaa yli sadan ruoan armeija; aallot hukkuvat rannalle, ja seuraava lähtee vasta, kun edellisen laivat ovat palanneet. Kulta kertyy, koska ruoka on täynnä eikä tappioita tule tarpeeksi.
+
+## Bugijahdin ja saaristokorjausten yhdistäminen (22.12.2026)
+
+Molemmat haarat muuttivat maihinnousua (`stepSail`, `planRescue`), joten samat siemenet ajettiin yhdistetyllä versiolla. Main = 53a43b7:n mittaukset yllä.
+
+| Asetelma | Ratkesi mainissa | Yhdistettynä |
+|---|---|---|
+| FFA vaikea, `h4-f0..f5`, 60 min | 3/6 | 5/6 (h4-f0 ei) |
+| Saaristo tavallinen, `saari0..11`, 45 min | 4/12 | 5/12 |
+| Saaristo vaikea, `saari0..5`, 45 min | 5/6 | 5/6 |
+
+Siemeniin sidotut testit: `ai-ffa-end` h4-f0 → h4-f1 ja `ai-naval` tavallinen–tavallinen saari7 → saari11.

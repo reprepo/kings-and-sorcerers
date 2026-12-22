@@ -1,7 +1,7 @@
 // Ohjetekstit karttatyypin mukaan: Classicissa ei puhuta laivoista, ja pitkät suomenkieliset nimet rivittyvät napeissa.
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
-import { helpKeys, helpMapChoice, helpSteps, rememberHelpMap } from '../src/ui/menus';
+import { helpKeyPages, helpKeys, helpMapChoice, helpSteps, rememberHelpMap } from '../src/ui/menus';
 import { TRAINING } from '../src/sim/data';
 import type { TrainableKind } from '../src/sim/types';
 import { isChief } from '../src/sim/units';
@@ -38,6 +38,16 @@ describe('ohjeet karttatyypin mukaan', () => {
       // Saariston ohjeessa on myös ilmasota, ja oletus on Classic.
       expect(titles('archipelago')).toContain(lang === 'fi' ? 'Lennä' : 'Take to the air');
       expect(titles()).toEqual(titles('classic'));
+    });
+
+    it(`pikanäppäinten sivuilla on jokainen rivi täsmälleen kerran (${lang})`, () => {
+      setLang(lang);
+      for (const map of ['classic', 'archipelago'] as const) {
+        const pages = helpKeyPages(map);
+        expect(pages.flatMap((p) => p.rows)).toEqual(helpKeys(map));
+        expect(helpKeyPages(map, true).map((p) => p.rows.length)).toEqual(pages.map((p) => p.rows.length)); // verkko-ottelussa vain osa teksteistä on omia
+        for (const p of pages) expect(p.rows.length, p.name).toBeGreaterThan(3);
+      }
     });
 
     it(`telakan ohje on lyhyt (${lang})`, () => {
